@@ -1,6 +1,6 @@
-import { formatBytes } from "../../../shared/attachments";
+import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, BookOpen, ChevronUp, CornerDownLeft, FileText, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, BookOpen, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, RotateCw, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -17,6 +17,7 @@ import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { matchCommands, selectedCommand, type SlashCommand } from "./slash";
 import { SlashMenu } from "./SlashMenu";
+import { AttachmentIcon } from "./AttachmentIcon";
 import { t } from "@/lib/i18n";
 
 type Props = {
@@ -40,17 +41,42 @@ type Props = {
   commands?: SlashCommand[];
   /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
   editing?: { text: string; onCancel: () => void } | null;
-  /** 附件：任意文件（图片在支持图片的连接上同时作为图片发给模型）；粘贴或点「添加附件」加入，随下一条消息发送 */
+  /**
+   * 附件：任意文件（图片在支持图片的连接上同时作为图片发给模型）；选择、粘贴或拖入就开始上传，
+   * 全部上传成功后才能发送，随下一条消息发出
+   */
   attachments?: ComposerAttachment[];
   onAttach?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
+  onRetryAttachment?: (id: string) => void;
 };
-export type ComposerAttachment = { id: string; name: string; mimeType: string; dataUrl: string; size?: number };
+/** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
+export type ComposerAttachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  status: "uploading" | "done" | "error";
+  /** 0–1；拿不到进度时没有 */
+  progress?: number;
+  error?: string;
+  previewUrl?: string;
+  uploadId?: string;
+};
+
+/** 附件还没全部传好时，发送按钮不可用，提示行说明原因 */
+export function attachmentsBlocker(attachments: ComposerAttachment[] | undefined): string | null {
+  if (attachments?.some((a) => a.status === "uploading")) return t("附件上传中，传完才能发送");
+  if (attachments?.some((a) => a.status === "error")) return t("有附件上传失败，请重试或移除");
+  return null;
+}
 
 const CHIP_PLACEHOLDER = { skill: t("补充要求（可选），回车运行技能"), template: t("填写模板参数（可选），回车发送") } as const;
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
   const toggleSendKey = () => {
     const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";
@@ -94,21 +120,39 @@ export function Composer(p: Props) {
     );
 
   const readonly = p.mode === "readonly";
-  const fileInput = useRef<HTMLInputElement>(null);
   const attachments = p.attachments ?? [];
   const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
-  const tooLong = limitHint !== null;
+  const blocker = p.mode === "idle" ? attachmentsBlocker(attachments) : null;
+  const tooLong = limitHint !== null || blocker !== null;
   // 空闲时的默认提示写明当前发送键，点它切换（日文评审 #41）
-  const sendKeyHint = !limitHint && p.hint === undefined && p.mode === "idle";
-  const hint = limitHint ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
+  const sendKeyHint = !limitHint && !blocker && p.hint === undefined && p.mode === "idle";
+  const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
   return (
     <div
       className={cn(
         "rounded-xl border border-border-strong bg-surface px-4 pt-3 pb-2.5 shadow-composer transition-[border-color] duration-120 focus-within:border-accent-ink",
         readonly && "bg-surface-2 shadow-none",
+        dragging && "border-accent-ink bg-accent-soft/40",
       )}
+      // 拖入文件：与粘贴、点「添加附件」一样加入附件
+      onDragOver={(e) => {
+        if (!canAttach || !Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
+        e.preventDefault();
+        if (!dragging) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!canAttach) return;
+        const files = Array.from(e.dataTransfer?.files ?? []);
+        if (!files.length) return;
+        e.preventDefault();
+        p.onAttach!(files);
+      }}
     >
       {p.editing && (
         <div className="mb-2 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2">
@@ -186,29 +230,7 @@ export function Composer(p: Props) {
       {attachments.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("待发送的附件")}>
           {attachments.map((a) => (
-            <li key={a.id} className="relative">
-              {a.mimeType.startsWith("image/") ? (
-                <img src={a.dataUrl} alt={a.name} className="size-16 rounded-md border border-border-soft object-cover" />
-              ) : (
-                <div className="flex h-16 w-44 items-center gap-2 rounded-md border border-border-soft bg-surface-2 px-2.5">
-                  <FileText className="size-5 shrink-0 text-ink-3" />
-                  <div className="min-w-0">
-                    <div className="truncate text-caption text-ink">{a.name}</div>
-                    {typeof a.size === "number" && <div className="text-micro text-ink-3">{formatBytes(a.size)}</div>}
-                  </div>
-                </div>
-              )}
-              {p.onRemoveAttachment && (
-                <button
-                  type="button"
-                  aria-label={t("移除附件 {name}", { name: a.name })}
-                  className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-ink text-surface"
-                  onClick={() => p.onRemoveAttachment!(a.id)}
-                >
-                  <X className="size-3" />
-                </button>
-              )}
-            </li>
+            <AttachmentChip key={a.id} a={a} onRemove={p.onRemoveAttachment} onRetry={p.onRetryAttachment} />
           ))}
         </ul>
       )}
@@ -216,7 +238,7 @@ export function Composer(p: Props) {
         {p.leading}
         {p.onAttach && (
           <>
-            <Button variant="ghost" size="icon-sm" aria-label={t("添加附件")} title={t("添加附件：任意文件，图片也可以直接粘贴")} disabled={!canAttach} onClick={() => fileInput.current?.click()}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("添加附件")} title={t("添加附件：任意文件，也可以粘贴或拖进来")} disabled={!canAttach} onClick={() => fileInput.current?.click()}>
               <Paperclip />
             </Button>
             <input
@@ -243,7 +265,7 @@ export function Composer(p: Props) {
               {hint}
             </button>
           ) : (
-            <span className={cn("min-w-0 truncate text-caption", tooLong ? "text-err-fg" : "text-ink-3")}>{hint}</span>
+            <span className={cn("min-w-0 truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")}>{hint}</span>
           ))}
         <span className="ml-auto" />
         <PrimaryAction {...p} tooLong={tooLong} />
@@ -320,4 +342,85 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
     default:
       return null;
   }
+}
+
+/** 输入框里的一个附件：缩略图（图片）或类型图标、名字，下面一行是大小 / 上传进度 / 失败原因 */
+function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRemove?: (id: string) => void; onRetry?: (id: string) => void }) {
+  // 字节发完、等服务端存好的那一下停在 99%，不显示「上传中 100%」
+  const pct = a.progress === undefined ? undefined : Math.min(99, Math.round(a.progress * 100));
+  const failed = a.status === "error";
+  return (
+    <li
+      data-attachment-status={a.status}
+      className={cn(
+        "relative flex h-14 w-56 items-center gap-2.5 overflow-hidden rounded-lg border bg-surface-2 py-1.5 pl-1.5 pr-2",
+        failed ? "border-err-fg/50" : "border-border-soft",
+      )}
+      title={failed && a.error ? a.error : a.name}
+    >
+      <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface">
+        {a.previewUrl && isPreviewImage(a.mimeType) ? (
+          <img src={a.previewUrl} alt={a.name} className={cn("size-full object-cover", a.status === "uploading" && "opacity-60")} />
+        ) : (
+          <AttachmentIcon name={a.name} mimeType={a.mimeType} className="size-5 text-ink-3" />
+        )}
+        {a.status === "uploading" && (
+          <span className="absolute inset-0 flex items-center justify-center bg-surface/30">
+            <Spinner label={t("上传中")} className="size-4" />
+          </span>
+        )}
+        {failed && (
+          <span className="absolute inset-0 flex items-center justify-center bg-surface/70">
+            <CircleAlert className="size-4 text-err-fg" />
+          </span>
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-caption text-ink">{a.name}</div>
+        <div className={cn("truncate text-micro", failed ? "text-err-fg" : "text-ink-3")}>
+          {failed
+            ? a.error || t("上传失败")
+            : a.status === "uploading"
+              ? pct === undefined
+                ? t("上传中…")
+                : t("上传中 {pct}%", { pct })
+              : formatBytes(a.size)}
+        </div>
+      </div>
+      {failed && onRetry && (
+        <button
+          type="button"
+          aria-label={t("重试上传 {name}", { name: a.name })}
+          title={t("重试")}
+          className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
+          onClick={() => onRetry(a.id)}
+        >
+          <RotateCw className="size-3.5" />
+        </button>
+      )}
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={t("移除附件 {name}", { name: a.name })}
+          title={t("移除")}
+          className="flex size-6 shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
+          onClick={() => onRemove(a.id)}
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
+      {a.status === "uploading" && (
+        <div
+          role="progressbar"
+          aria-label={t("{name} 上传进度", { name: a.name })}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          {...(pct !== undefined ? { "aria-valuenow": pct } : {})}
+          className="absolute inset-x-0 bottom-0 h-0.5 bg-border-soft"
+        >
+          <div className={cn("h-full bg-accent-ink transition-[width] duration-200", pct === undefined && "w-1/3 animate-pulse")} style={pct !== undefined ? { width: `${Math.max(4, pct)}%` } : undefined} />
+        </div>
+      )}
+    </li>
+  );
 }

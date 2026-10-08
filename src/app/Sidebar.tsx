@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode } from "react";
-import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search } from "lucide-react";
+import { Bell, Bot, FileCode, Gauge, PanelLeftClose, Plug, Search, Settings } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,7 @@ import { badgeText } from "./notifications";
 import { NotificationsPopover } from "./NotificationsPopover";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
+import { SETTINGS_ENTRY, settingsEntryVisible } from "@/features/settings/nav";
 
 function NavItem({
   active,
@@ -129,6 +130,12 @@ export function Sidebar({
       </div>
 
       <div className="flex flex-col gap-px border-t border-border-strong pt-2">
+        {/* 设置（走查 K-06）：之前只能从工作空间菜单进；全站文案里的路径都从这里写起：「设置 → 模型连接」 */}
+        {settingsEntryVisible(data.workspace.role) && (
+          <NavItem active={route.name === "settings"} onClick={() => go({ name: "settings", tab: "models" })} icon={<Settings />}>
+            {SETTINGS_ENTRY}
+          </NavItem>
+        )}
         <WorkspaceMenu data={data} refresh={refresh} />
         <UserMenu user={data.user} onSignedOut={onSignedOut} />
       </div>

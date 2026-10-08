@@ -9,10 +9,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Segmented } from "@/components/ui/segmented";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
-import { sessionBadges } from "@/app/sessions";
+import { sessionBadges, sessionDisplayName } from "@/app/sessions";
 import { go } from "@/app/useRoute";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { sessionsEmptyText } from "@/features/home/SharedHome";
 import { filterSessions } from "./filter";
 
 /** 全部会话（spec §7.8）：搜索、进行中 / 已归档切换；数据受 bootstrap 最多 300 条的限制。 */
@@ -44,7 +45,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
           <EmptyState
             compact
             title={q.trim() ? t("没有匹配「{q}」的会话", { q: q.trim() }) : archived ? t("没有已归档的会话") : t("还没有会话")}
-            description={!q.trim() && !archived ? t("在首页选一个 Agent，开始第一个会话。") : undefined}
+            description={!q.trim() && !archived ? sessionsEmptyText(data.workspace.role) : undefined}
             action={
               q.trim() ? (
                 <Button variant="secondary" size="sm" onClick={() => setQ("")}>
@@ -63,7 +64,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <SessionBadges badges={b}>
-                          <span className="truncate text-ui font-medium text-ink">{s.name}</span>
+                          <span className="truncate text-ui font-medium text-ink">{sessionDisplayName(s)}</span>
                         </SessionBadges>
                       </span>
                       <span className="block truncate text-caption text-ink-3">{agentName(s.agentId)}</span>
@@ -72,7 +73,7 @@ export function SessionsPage({ data, refresh }: { data: Bootstrap; refresh: () =
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon-sm" aria-label={t("会话操作 · {name}", { name: s.name })}>
+                      <Button variant="ghost" size="icon-sm" aria-label={t("会话操作 · {name}", { name: sessionDisplayName(s) })}>
                         <MoreHorizontal />
                       </Button>
                     </DropdownMenuTrigger>

@@ -98,7 +98,6 @@ const header = (over: any = {}) =>
       saving: false,
       saveDisabledReason: null,
       onBack() {},
-      onToggleStatus() {},
       onSave() {},
       onHistory() {},
       onCopy() {},
@@ -109,13 +108,13 @@ const header = (over: any = {}) =>
     }),
   );
 
-test("EditorHeader：可编辑的用户有保存、⋯、历史版本，状态可以点击切换，名称用衬线；页头带 aria-label 供脚本定位", () => {
+test("EditorHeader：可编辑的用户有保存、⋯、历史版本，状态只显示（发布 / 改回草稿是明确的操作），名称用衬线；页头带 aria-label 供脚本定位", () => {
   const html = header();
   assert.match(html, /<header[^>]*aria-label="编辑器页头"/);
   assert.match(html, />保存<\/button>/);
   assert.match(html, /aria-label="Agent 操作"/);
   assert.match(html, /历史版本/);
-  assert.match(html, /aria-label="状态：就绪，点击切换为草稿"/);
+  assert.match(html, /已发布/);
   assert.match(html, /上次保存 /);
   assert.match(html, /font-serif/);
 });

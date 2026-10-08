@@ -11,7 +11,7 @@ import { translate, type Locale } from "../shared/i18n/index.ts";
 
 type Entry = Awaited<ReturnType<typeof auditEntries>>["entries"][number];
 /** targetAvailable：对象是资产且还在（没进回收站、没被删）——界面据此决定能不能点开 */
-export type DescribedEntry = Entry & { actorName: string | null; targetName: string | null; targetKind: string | null; targetAvailable: boolean; targetHidden?: boolean };
+export type DescribedEntry = Entry & { actorName: string | null; targetName: string | null; targetKind: string | null; targetAvailable: boolean; targetHidden?: boolean; targetPrivate?: boolean };
 
 const API_KEY_ACTOR = "api-key:";
 const assetIdOf = (e: Entry): string | null => {
@@ -19,14 +19,19 @@ const assetIdOf = (e: Entry): string | null => {
   // 评估集、评估报告是资产；修改自动评估的对象是 Agent（也是资产）
   if (e.action.startsWith("eval.set.") || e.action === "eval.report.save" || e.action === "eval.policy") return e.target || null;
   if (e.action.startsWith("app.") && e.target.startsWith("res:")) return e.target.slice(4);
+  // 系统集成的授权、凭据、调用：对象是集成（资产）；开始做应用：对象是构建会话（资产）。补名字，不露出内部 ID（K-19）
+  if (e.action.startsWith("integration.") || e.action === "app.build.start") return e.target || null;
   return null;
 };
 
 /**
  * 按批补名字。查不到（已彻底删除、已移出）时用条目自己记下的名字（detail.name / email），再查不到就是 null，界面显示 ID。
- * 资产名按查看者的权限：工作空间所有者也看不到成员私有内容（隐私优先，server/assets/acl.ts）——
- * 看不到的资产不给名字，条目里记下的 detail 也不返回（targetHidden）；已彻底删除的资产只有操作者本人能看到当时记下的名字。
+ * 资产名按查看者的权限：看不到的资产条目里记下的 detail 不返回；工作空间所有者看得到名称但打不开（targetPrivate，K-19），
+ * 其他人连名称也不给（targetHidden）；已彻底删除的资产只有操作者本人与所有者能看到当时记下的名字。
  */
+/** 对象是成员（用户 id）的动作 */
+const MEMBER_TARGET = new Set(["member.remove", "member.join", "member.role", "member.owner.transfer"]);
+
 export async function describeAuditEntries(ctx: Context, entries: Entry[]): Promise<DescribedEntry[]> {
   const workspaceId = ctx.workspaceId;
   const userIds = new Set<string>();
@@ -39,7 +44,7 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
     else if (e.userId) userIds.add(e.userId);
     const a = assetIdOf(e);
     if (a) assetIds.add(a);
-    else if (e.action === "member.remove" || e.action === "member.join") userIds.add(e.target);
+    else if (MEMBER_TARGET.has(e.action)) userIds.add(e.target);
     else if (e.action.startsWith("member.invite")) inviteIds.add(e.target);
     else if (e.action.startsWith("apikey.")) keyIds.add(e.target);
     else if (e.action.startsWith("store.")) listingIds.add(e.target);
@@ -69,11 +74,15 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
     if (a) {
       const row = asset.get(a);
       const visible = row ? (seeable.get(row.id) ?? "none") !== "none" : e.userId === ctx.userId;
-      if (!visible) return { ...e, detail: {}, actorName, targetName: null, targetKind: row?.kind ?? null, targetAvailable: false, targetHidden: true };
+      if (!visible) {
+        // 工作空间所有者：看得到名称（元数据，追溯需要），看不到内容——不给打开、不返回记下的细节（K-19）；其他人连名称也不给
+        if (ctx.role === "owner") return { ...e, detail: {}, actorName, targetName: row?.name ?? (typeof d.name === "string" ? d.name : null), targetKind: row?.kind ?? (typeof d.kind === "string" ? d.kind : null), targetAvailable: false, targetPrivate: true };
+        return { ...e, detail: {}, actorName, targetName: null, targetKind: row?.kind ?? null, targetAvailable: false, targetHidden: true };
+      }
       targetAvailable = !!row && row.deletedAt == null;
       targetName = row?.name ?? (typeof d.name === "string" ? d.name : null);
       targetKind = row?.kind ?? (typeof d.kind === "string" ? d.kind : null);
-    } else if (e.action === "member.remove" || e.action === "member.join") targetName = userName.get(e.target) ?? null;
+    } else if (MEMBER_TARGET.has(e.action)) targetName = userName.get(e.target) ?? null;
     else if (e.action.startsWith("member.invite")) targetName = inviteEmail.get(e.target) ?? (typeof d.email === "string" ? d.email : null);
     else if (e.action.startsWith("apikey.")) targetName = keyName.get(e.target) ?? (typeof d.name === "string" ? d.name : null);
     else if (e.action.startsWith("store.")) targetName = listingName.get(e.target) ?? null;

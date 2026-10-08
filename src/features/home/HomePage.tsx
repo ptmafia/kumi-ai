@@ -6,7 +6,8 @@ import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canConfigure, canRun as canEditRole } from "@/app/permissions";
+import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
@@ -15,7 +16,8 @@ import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
 import { AgentPicker } from "./AgentPicker";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
-import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
+import { builderAgentIds, pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
+import { canStartWith } from "@/features/agents/publish";
 
 /**
  * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
@@ -24,8 +26,11 @@ import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
   const canEdit = canEditRole(data.workspace.role);
-  const agents = data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[];
-  const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws) })?.id);
+  // 草稿只有能编辑它的人能用它开始会话（发布规范）：首页只列我能用的
+  const agents = data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) as Resource<AgentConfig>[];
+  // 没有「上次用的」时选团队推荐，构建助手不当默认（走查 K-20）
+  const defaults = { recommendedAgentId: data.recommendedAgentId, builderIds: builderAgentIds(data.settings) };
+  const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws), ...defaults })?.id);
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
@@ -33,7 +38,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     if (agentId && agents.some((a) => a.id === agentId)) setChosen(agentId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化
   }, [agentId]);
-  const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws) })) as Resource<AgentConfig> | undefined;
+  const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws), ...defaults })) as Resource<AgentConfig> | undefined;
 
   const choose = (id: string) => {
     setChosen(id);
@@ -56,10 +61,12 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     }
   };
 
+  // 查看者不能发起会话：首页换成「共享给我的」（K-24）
+  if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
   if (!agents.length)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        {canEdit ? (
+        {canConfigure(data.workspace.role) ? (
           <EmptyState icon={Bot} title={t("先创建一个 Agent")} description={t("Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。")} action={<Button onClick={() => go({ name: "agent", agentId: "new" })}>{t("新建 Agent")}</Button>} />
         ) : (
           <EmptyState icon={Bot} title={t("这个工作空间还没有 Agent")} description={t("请联系工作空间所有者创建。")} />
@@ -121,7 +128,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   );
 }
 
-function DemoNotice({ text, link }: ReturnType<typeof demoNotice>) {
+function DemoNotice({ text, link, primary }: ReturnType<typeof demoNotice>) {
+  if (primary && link)
+    return (
+      <div role="note" className="mt-6 flex w-full max-w-[640px] items-center gap-3 rounded-lg border border-border-soft bg-surface px-4 py-3">
+        <p className="m-0 min-w-0 flex-1 text-ui text-ink-2">{text}</p>
+        <Button asChild size="sm" className="shrink-0">
+          <a href={link.href}>{link.label}</a>
+        </Button>
+      </div>
+    );
   return (
     <p className="absolute bottom-4 m-0 text-caption text-ink-3">
       {text}

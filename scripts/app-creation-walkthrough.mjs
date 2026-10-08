@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { startFakeCloudflare } from "../tests/helpers/fake-cloudflare.ts";
+import { walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -25,8 +26,7 @@ await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-appwalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: {
-    ...process.env,
+  env: walkthroughEnv({
     HOST: "127.0.0.1",
     PORT: String(port),
     DATA_DIR: dataDir,
@@ -38,7 +38,7 @@ const server = spawn(process.execPath, ["dist/server.js", "--production"], {
     CF_API_TOKEN: CF.token,
     CF_PUBLISH_NAMESPACE: CF.namespace,
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
-  },
+  }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -55,7 +55,8 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, ...(storageState ? { storageState } : {}) });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`[${label}] ${e}`));
-    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
+    // 走查里应用发布在假域名上：应用页探测地址（K-40）会得到 ERR_NAME_NOT_RESOLVED，属于环境原因
+    page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_NAME_NOT_RESOLVED/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
     return page;
   };
   const owner = await mk("owner");

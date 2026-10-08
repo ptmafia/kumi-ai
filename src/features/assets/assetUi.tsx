@@ -18,7 +18,7 @@ export function NameChip({ name, className }: { name: string; className?: string
 }
 
 /** 公开范围（日文评审 #4）：有公开链接时地球图标 + 警示色 */
-export function ExposureLabel({ item, className }: { item: Pick<LibraryItem, "visibility" | "exposure">; className?: string }) {
+export function ExposureLabel({ item, className }: { item: Pick<LibraryItem, "visibility" | "exposure" | "grants">; className?: string }) {
   const e = exposureOf(item);
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1", e.tone === "warn" && "text-warn-fg", className)} title={e.label}>

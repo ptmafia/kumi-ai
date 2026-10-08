@@ -12,8 +12,9 @@ import {
 import type { AgentResource } from "../listModel";
 import { t } from "@/lib/i18n";
 import { STATUS_LABEL } from "../model";
+import { canStartWith } from "../publish";
 
-/** 就绪 / 草稿（三重编码）。编辑器页头也用它；文字取自 STATUS_LABEL。 */
+/** 已发布 / 草稿（三重编码）。编辑器页头也用它；文字取自 STATUS_LABEL。 */
 export function AgentStatusPill({ status }: { status?: string }) {
   return status === "ready" ? (
     <StatusPill tone="ok">{STATUS_LABEL.ready}</StatusPill>
@@ -31,6 +32,7 @@ export function AgentCard({
   runsText,
   runsTitle,
   canEdit,
+  canStart = canEdit,
   deleteBlockedReason,
   onStart,
   onOpen,
@@ -42,6 +44,8 @@ export function AgentCard({
   runsText: string;
   runsTitle?: string;
   canEdit: boolean;
+  /** 能开始会话（成员也能，K-23）；默认同 canEdit */
+  canStart?: boolean;
   deleteBlockedReason: string | null;
   onStart: () => void;
   onOpen: () => void;
@@ -88,7 +92,8 @@ export function AgentCard({
         {meta}
       </p>
       <div className="mt-0.5 flex items-center gap-1.5 border-t border-divider pt-2.5">
-        {canEdit && (
+        {/* 角色能开会话（成员也能，K-23）且这个 Agent 我能用：已发布，或草稿但我对它有编辑权限 */}
+        {canStart && canStartWith(agent) && (
           <Button variant="secondary" size="sm" onClick={onStart}>
             {t("开始会话")}
           </Button>

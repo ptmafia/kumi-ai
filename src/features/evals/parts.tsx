@@ -12,6 +12,8 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { formatFullTime } from "@/lib/format";
+import type { CompareTone, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
 import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
 import { DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
 import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
@@ -179,7 +181,7 @@ export function StartEvalDialog({
           <DialogTitle>{single ? t("评估这次回答") : t("开始评估")}</DialogTitle>
           <DialogDescription>
             {kind === "records"
-              ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。只评估你看得到的会话。")
+              ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。有这个 Agent 的管理权限时评估它的全部运行（看不到的会话只显示分数），否则只评估你看得到的会话。")
               : t("让 Agent 逐条回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。")}
           </DialogDescription>
         </DialogHeader>
@@ -276,12 +278,27 @@ export function StartEvalDialog({
   );
 }
 
-/** 加入评估集：选评估集（或新建），期望输出默认是这次回答，可以改 */
-export function AddToSetDialog({ source, defaultExpected, onClose }: { source: { resultId: string } | { runId: string }; defaultExpected: string; onClose: () => void }) {
+/**
+ * 加入评估集时期望输出的默认值（K-16）：沿用已有的期望输出；评估通过的回答可以预填并说明来源；
+ * 没通过或不知道好坏的不预填——错答案当标准会让「正确性」奖励错误、惩罚修好的回答。
+ */
+export function addToSetDefaults({ answer, passed, expected }: { answer: string; passed: boolean | null; expected?: string }): { initial: string; hint: string; offerAnswer: boolean } {
+  if (expected?.trim()) return { initial: expected, hint: t("已填入这条用例原来的期望输出。"), offerAnswer: false };
+  if (passed === true && answer) return { initial: answer, hint: t("已填入这次的回答（这次评估通过），可以改成更准确的答案。"), offerAnswer: false };
+  return {
+    initial: "",
+    hint: passed === false ? t("这次回答没有通过评估，不要用它当标准。写下正确的回答；留空则只用不需要期望输出的指标打分。") : t("写下正确的回答；留空则只用不需要期望输出的指标打分。"),
+    offerAnswer: !!answer,
+  };
+}
+
+/** 加入评估集：选评估集（或新建）；期望输出按 addToSetDefaults 给默认值，这次的回答在旁边只读可查 */
+export function AddToSetDialog({ source, answer, passed, expected: existing, onClose }: { source: { resultId: string } | { runId: string }; answer: string; passed: boolean | null; expected?: string; onClose: () => void }) {
+  const defaults = addToSetDefaults({ answer, passed, expected: existing });
   const [sets, setSets] = useState<{ id: string; name: string }[] | null>(null);
   const [setId, setSetId] = useState("");
   const [newName, setNewName] = useState("");
-  const [expected, setExpected] = useState(defaultExpected);
+  const [expected, setExpected] = useState(defaults.initial);
   const [busy, setBusy] = useState(false);
   // 新建评估集成功、但追加失败时：重试用刚建的，不重复建
   const [created, setCreated] = useState<string | null>(null);
@@ -342,11 +359,26 @@ export function AddToSetDialog({ source, defaultExpected, onClose }: { source: {
               <p className="m-0 text-caption text-ink-3">{t("新评估集默认工作空间成员都可以查看（用例里有这段对话的输入与期望输出）；建好后可以在评估集页改分享范围。")}</p>
             </>
           )}
-          <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("期望输出")}</span>
-            <Textarea rows={5} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
-            <span className="text-caption text-ink-3">{t("可以改成正确答案；留空则只用回答相关性等不需要标准答案的指标打分。")}</span>
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-baseline gap-2">
+              <label htmlFor="eval-add-expected" className="flex-1 text-caption font-medium text-ink-2">
+                {t("期望输出")}
+              </label>
+              {defaults.offerAnswer && expected !== answer && (
+                <Button type="button" variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExpected(answer)}>
+                  {t("用这次的回答")}
+                </Button>
+              )}
+            </div>
+            <Textarea id="eval-add-expected" autoFocus={!defaults.initial} rows={5} maxLength={20_000} value={expected} placeholder={t("写下正确的回答（可选）")} onChange={(e) => setExpected(e.target.value)} />
+            <span className={cn("text-caption", passed === false && !defaults.initial ? "text-warn-fg" : "text-ink-3")}>{defaults.hint}</span>
+          </div>
+          {answer && (
+            <details className="rounded-md border border-border-soft bg-surface-2 px-3 py-2">
+              <summary className="cursor-pointer text-caption font-medium text-ink-2">{t("这次的回答")}</summary>
+              <p className="m-0 mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-ui text-ink-2 [overflow-wrap:anywhere]">{answer}</p>
+            </details>
+          )}
         </div>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
@@ -358,6 +390,42 @@ export function AddToSetDialog({ source, defaultExpected, onClose }: { source: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const TONE_CLASS: Record<CompareTone, string> = { improved: "text-ok-fg", regressed: "text-err-fg", unchanged: "text-ink-3" };
+const TONE_MARK: Record<CompareTone, string> = { improved: "▲", regressed: "▼", unchanged: "" };
+
+/** 一条用例与之前的分数对比（K-18）：「加入时 0.20 → 0.85 ▲」 */
+export function CompareChip({ label, c, at }: { label: string; c: ScoreCompare; at?: number }) {
+  const how = c.metrics.length ? t("按{metrics}的平均分比较", { metrics: c.metrics.map((id) => metricLabel({ key: id, name: id })).join("、") }) : t("两次的指标不同，按各自的平均分比较");
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-sm px-1 text-caption tabular-nums", TONE_CLASS[c.tone])} title={at ? `${formatFullTime(at)} · ${how}` : how}>
+      {`${label} ${c.before.toFixed(2)} → ${c.after.toFixed(2)}`}
+      {TONE_MARK[c.tone] && <span aria-hidden>{TONE_MARK[c.tone]}</span>}
+    </span>
+  );
+}
+
+/** 评估集回归的汇总：与加入时、与上一次相比，改善 / 退步 / 持平各几条 */
+export function ComparisonSummary({ comparison }: { comparison: { baseline: ToneTally | null; previous: ToneTally | null } | null | undefined }) {
+  const rows = [
+    { label: t("与加入评估集时相比"), v: comparison?.baseline },
+    { label: t("与上一次相比"), v: comparison?.previous },
+  ].filter((r): r is { label: string; v: ToneTally } => !!r.v && r.v.n > 0);
+  if (!rows.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-border-soft bg-surface px-4 py-3">
+      <span className="text-caption text-ink-3">{t("逐条对比")}</span>
+      {rows.map((r) => (
+        <p key={r.label} className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-ui tabular-nums">
+          <span className="min-w-36 text-ink-2">{r.label}</span>
+          <span className="text-ok-fg">{t("改善 {n}", { n: r.v.improved })}</span>
+          <span className="text-err-fg">{t("退步 {n}", { n: r.v.regressed })}</span>
+          <span className="text-ink-3">{t("持平 {n}", { n: r.v.unchanged })}</span>
+        </p>
+      ))}
+    </div>
   );
 }
 

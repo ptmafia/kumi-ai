@@ -233,9 +233,10 @@ function ApiKeyDrawer({
                 {...a}
                 label={t("权限")}
                 value={draft.role}
-                onChange={(v) => setDraft({ ...draft, role: v as "editor" | "viewer" })}
+                onChange={(v) => setDraft({ ...draft, role: v as "editor" | "member" | "viewer" })}
                 options={[
                   { value: "editor", label: t("可编辑（可发起运行）") },
+                  { value: "member", label: t("可使用（可发起运行，不能改配置）") },
                   { value: "viewer", label: t("只读") },
                 ]}
               />

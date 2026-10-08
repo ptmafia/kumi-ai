@@ -1,6 +1,7 @@
 import type { Resource, SkillConfig } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
+import { skillDescription, skillDisplayName } from "./builtin";
 
 /** 上传前就告诉用户的服务端限制（server/skills.ts，spec §10.3「服务端的限制条件在上传前就提示给用户」）。 */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -56,5 +57,6 @@ export function skillPills(skill: Resource<SkillConfig>): Pill[] {
 
 export function filterSkills(list: Resource[], query: string): Resource[] {
   const q = query.trim().toLowerCase();
-  return q ? list.filter((r) => `${r.name} ${r.data?.description ?? ""}`.toLowerCase().includes(q)) : list;
+  // 标识、显示名、界面上的说明都能搜（内置技能显示的是本地化名字，走查 K-21）
+  return q ? list.filter((r) => `${r.name} ${skillDisplayName(r)} ${skillDescription(r)}`.toLowerCase().includes(q)) : list;
 }

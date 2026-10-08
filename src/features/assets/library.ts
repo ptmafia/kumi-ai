@@ -3,6 +3,8 @@ import type { Route } from "@/app/routes";
 import { assetRoute } from "@/app/assetRoute";
 import type { AssetKind, AssetPermission, AssetVisibility } from "../../../shared/types";
 import { t } from "@/lib/i18n";
+import { formatBytes } from "../../../shared/attachments";
+import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 
 /** GET /assets 的列表项（server/assets/api.ts item()） */
 export type LibraryItem = {
@@ -24,6 +26,8 @@ export type LibraryItem = {
   purgeAt?: number | null;
   /** 最高暴露程度（server/assets/links.ts exposureOf）：公开链接 > 全体成员 > 空间内链接 > 私有 */
   exposure?: Exposure;
+  /** 单独分享给了几位成员（不含所有者；K-09） */
+  grants?: number;
 };
 
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
@@ -68,17 +72,36 @@ export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   ...(["page", "file", "app", "template", "evalset", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
+/**
+ * 「所有类型」要不要排除会话（K-10）：每个会话（含调试会话）都是资产，混在产出里会把资产库淹没。
+ * 根目录、「我的」、搜索默认不列会话（会话在「全部会话」页里）；放进目录的、共享给我的、回收站里的照常列出；
+ * 类型筛选里选「会话」时只看会话。
+ */
+export const hidesConversations = (o: { folderId?: string; scope: LibraryScope; q: string }) => o.scope === "mine" || (o.scope === "all" && (!o.folderId || !!o.q.trim()));
+
+/** 类型下拉：排除会话时「所有类型」写明 */
+export function kindOptions(o: { folderId?: string; scope: LibraryScope; q: string }): { value: LibraryKindFilter; label: string }[] {
+  if (!hidesConversations(o)) return KIND_OPTIONS;
+  return KIND_OPTIONS.map((x) => (x.value === "all" ? { ...x, label: t("所有类型（不含会话）") } : x));
+}
+
+/** 「我的权限」（K-09）：公开范围说的是别人，这里说当前用户自己能做什么 */
+export const PERMISSION_LABEL: Record<AssetPermission, string> = { none: t("无权限"), view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
+
 export const VISIBILITY_SHORT: Record<AssetVisibility, string> = { private: t("私有"), view: t("成员可查看"), edit: t("成员可编辑") };
 
 /**
  * 「公开范围」的显示（日文评审 #4）：按最高暴露程度——有公开链接时不能再写「私有」。
  * tone = warn 时用地球图标 + 警示色（任何人无需登录都能看）。
  */
-export function exposureOf(item: Pick<LibraryItem, "visibility" | "exposure">): { label: string; tone: "warn" | "normal"; exposure: Exposure } {
+export function exposureOf(item: Pick<LibraryItem, "visibility" | "exposure" | "grants">): { label: string; tone: "warn" | "normal"; exposure: Exposure } {
   const e: Exposure = item.exposure ?? (item.visibility === "private" ? "private" : "members");
+  const n = item.grants ?? 0;
   if (e === "public") return { label: t("有公开链接（任何人可查看）"), tone: "warn", exposure: e };
   if (e === "link") return { label: t("知道链接的成员"), tone: "normal", exposure: e };
-  if (e === "folder") return { label: t("跟随目录"), tone: "normal", exposure: e };
+  // 单独分享给了成员（K-09）：不能再写「私有」
+  if (e === "folder") return { label: n ? t("跟随目录，另分享给 {n} 位成员", { n }) : t("跟随目录"), tone: "normal", exposure: e };
+  if (e === "private" && n) return { label: t("分享给 {n} 位成员", { n }), tone: "normal", exposure: e };
   return { label: VISIBILITY_SHORT[e === "members" && item.visibility === "private" ? "view" : item.visibility], tone: "normal", exposure: e };
 }
 
@@ -114,7 +137,7 @@ export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "con
  */
 export function listPath(o: { folderId?: string; scope: LibraryScope; kind: LibraryKindFilter; q: string; cursor?: string | null }): string {
   const p = new URLSearchParams();
-  p.set("kind", o.kind === "all" ? LIBRARY_KINDS.join(",") : o.kind);
+  p.set("kind", o.kind === "all" ? (hidesConversations(o) ? LIBRARY_KINDS.filter((k) => k !== "conversation") : LIBRARY_KINDS).join(",") : o.kind);
   if (o.scope !== "all") p.set("scope", o.scope);
   if (o.q.trim()) p.set("q", o.q.trim());
   else if (o.scope === "all" && o.folderId) p.set("parentId", o.folderId);
@@ -151,7 +174,7 @@ export const PUBLIC_LINK_KINDS: AssetKind[] = ["page", "file", "message"];
 export const canOfferPublic = (kind: AssetKind | undefined, publicLinksEnabled: boolean) => publicLinksEnabled && !!kind && PUBLIC_LINK_KINDS.includes(kind);
 /** 公开链接的说明：不能公开的类型不提；类型可以但空间没开启时提示去设置里开 */
 export const publicLinkNote = (kind: AssetKind | undefined, publicLinksEnabled: boolean): string | null =>
-  !kind || !PUBLIC_LINK_KINDS.includes(kind) || publicLinksEnabled ? null : t("公开链接未开启，工作空间所有者可以在「工作空间设置 → 分享」里开启");
+  !kind || !PUBLIC_LINK_KINDS.includes(kind) || publicLinksEnabled ? null : t("公开链接未开启，工作空间所有者可以在「设置 → 分享」里开启");
 
 /** 链接地址：工作空间链接 #/l/:token，公开链接 #/s/:token */
 export const linkUrl = (audience: LinkAudience, token: string, origin: string) => `${origin}/#/${audience === "public" ? "s" : "l"}/${token}`;
@@ -173,9 +196,9 @@ export const canTransfer = (item: Pick<LibraryItem, "ownerId">, me: { userId: st
 /** 没有可以接收的成员时，转移菜单项禁用并写明原因（日文评审 #18） */
 export const noTransferCandidatesReason = () => t("没有可以接收的成员（所有者或编辑者）");
 
-/** 接收人候选：本空间成员中不是当前所有者、角色不是查看者的人 */
+/** 接收人候选：本空间成员中不是当前所有者、角色是所有者或编辑者的人（成员、查看者不能管理配置类资产） */
 export function transferCandidates<P extends { id: string; role: string }>(people: P[], ownerId: string): P[] {
-  return people.filter((p) => p.id !== ownerId && p.role !== "viewer");
+  return people.filter((p) => p.id !== ownerId && (p.role === "owner" || p.role === "editor"));
 }
 
 /** 是在浏览目录（显示面包屑、能在当前目录新建目录）还是在看一个跨目录的结果 */
@@ -192,6 +215,38 @@ export function itemMeta(item: LibraryItem): string {
     item.kind === "file" ? s.fileName || "" : item.kind === "table" ? (Number(s.rows) === 1 ? t("1 行") : t("{n} 行", { n: Number(s.rows) || 0 })) : item.kind === "app" && s.unpublishedAt ? t("已下线") : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
+
+/**
+ * 列表第二行（K-33）：类型 · 补充信息 · 大小。消息不写字节数（「300 B」对用户没意义），写来源 Agent。
+ * agentName：Agent id → 名字（看不到的 Agent 不写来源）。
+ */
+export function itemMetaLine(item: LibraryItem, agentName: (id: string) => string | undefined): string {
+  if (item.kind === "message") {
+    const agent = item.summary?.agentId ? agentName(String(item.summary.agentId)) : undefined;
+    const from = agent ? t("来自 {agent}", { agent }) : "";
+    return [itemMeta(item), from].filter(Boolean).join(" · ");
+  }
+  return item.size > 0 ? `${itemMeta(item)} · ${formatBytes(item.size)}` : itemMeta(item);
+}
+
+/** 存到资产库的默认目录（K-33）：上次把东西移进的目录，记在本机、按工作空间分开；移回根目录就清掉 */
+type FolderRef = { id: string; name: string };
+type StorageIO = { read: (k: string) => string | null; write: (k: string, v: string) => void; remove: (k: string) => void };
+const defaultIO: StorageIO = { read: readStorage, write: writeStorage, remove: removeStorage };
+const folderKey = (ws: string) => `kumi.library.lastFolder.${ws}`;
+export function rememberFolder(ws: string, folder: FolderRef | null, io: StorageIO = defaultIO): void {
+  if (folder) io.write(folderKey(ws), JSON.stringify(folder));
+  else io.remove(folderKey(ws));
+}
+export function lastFolder(ws: string, io: StorageIO = defaultIO): FolderRef | null {
+  try {
+    const v = JSON.parse(io.read(folderKey(ws)) ?? "null");
+    return v && typeof v.id === "string" && typeof v.name === "string" ? { id: v.id, name: v.name } : null;
+  } catch {
+    return null;
+  }
+}
+export const forgetFolder = (ws: string, io: StorageIO = defaultIO) => io.remove(folderKey(ws));
 
 export const canManage = (item: Pick<LibraryItem, "permission">) => item.permission === "manage";
 export const canEditItem = (item: Pick<LibraryItem, "permission">) => item.permission === "edit" || item.permission === "manage";

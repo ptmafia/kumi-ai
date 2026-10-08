@@ -18,6 +18,7 @@ import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, integration
 import { FIELD_LABEL, LIMITS, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
 import { Section } from "./FormField";
+import { bindableSkills, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
 import type { AgentForm, SectionProps } from "./useAgentForm";
 
 type Item = { id: string; title: string; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
@@ -128,9 +129,10 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
         dangling={countOf(dangling, "skillIds")}
         hidden={countOf(hidden, "skillIds")}
         empty={t("还没有技能。先上传 SKILL.md 或完整的 ZIP 技能包，再绑定给 Agent。")}
-        items={of("skill").map((s) => ({
+        // 内置技能由下面「记忆与资产」里的开关提供，不在这里勾（走查 K-21）；已勾上的仍列出来，好取消
+        items={bindableSkills(of("skill"), form.draft.skillIds).map((s) => ({
           id: s.id,
-          title: s.name,
+          title: skillDisplayName(s),
           tags: (
             <StatusPill tone="neutral" icon={null} className="font-mono">
               {`v${s.data?.version ?? "1.0"}`}
@@ -138,7 +140,7 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           ),
           description: (
             <>
-              {s.data?.description}
+              {skillDescription(s)}
               <span className="block text-ink-3">{(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}</span>
             </>
           ),

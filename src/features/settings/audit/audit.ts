@@ -23,6 +23,8 @@ export type AuditEntry = {
   targetAvailable?: boolean;
   /** 查看者无权看到的资产（成员私有内容）：服务端不给名字 */
   targetHidden?: boolean;
+  /** 所有者看不到内容的私有资产：有名字、打不开（K-19） */
+  targetPrivate?: boolean;
 };
 
 /** action 代码 → 可读标签（shared/audit.ts 列出 server/ 里每一处 audit(...) 的代码，日文评审第 5 条）。 */
@@ -66,11 +68,17 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   const d = e.detail ?? {};
   if (e.action === "settings.sharing") return { text: t("分享设置"), mono: false };
   if (e.action === "settings.publish") return { text: t("应用发布设置"), mono: false };
+  // 清空默认模型时没有具体的连接
+  if (e.action === "settings.defaultModel" && !d.providerId) return { text: t("默认模型"), mono: false };
   if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };
-  // 成员私有的资产：工作空间所有者也看不到名字（隐私优先），只写类型
+  // 看不到名字的私有资产（非所有者）：只写类型
   if (e.targetHidden) {
     const kind = KIND_LABEL[e.targetKind ?? ""];
     return { text: kind ? t("{kind}（非公开）", { kind }) : t("非公开的资产"), mono: false };
+  }
+  if (e.targetPrivate && e.targetName) {
+    const kind = KIND_LABEL[e.targetKind ?? ""];
+    return { text: kind ? t("{kind}「{name}」（非公开）", { kind, name: e.targetName }) : t("「{name}」（非公开）", { name: e.targetName }), mono: false };
   }
   // 服务端补好的名字：资产带类型（「页面「周报」」），其余直接用名字
   if (e.targetName && !e.action.startsWith("resource.") && !e.action.startsWith("member.") && !e.action.startsWith("mcp.authorize.")) {
@@ -88,6 +96,12 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   }
   if (e.action.startsWith("member.")) {
     const m = l.members.find((x) => x.id === e.target);
+    // 改角色、转让：写出之前 → 之后
+    if ((e.action === "member.role" || e.action === "member.owner.transfer") && d.role && d.previous) {
+      const name = m?.name ?? e.targetName ?? e.target;
+      const change = `${ROLE_LABEL[d.previous as Role] ?? d.previous} → ${ROLE_LABEL[d.role as Role] ?? d.role}`;
+      return { text: t("{name}（{role}）", { name, role: change }), mono: !(m?.name ?? e.targetName) };
+    }
     const role = d.role ? (ROLE_LABEL[d.role as Role] ?? d.role) : "";
     const who = (name: string) => (role ? t("{name}（{role}）", { name, role }) : name);
     const name = m?.name ?? e.targetName ?? (typeof d.email === "string" ? d.email : null);

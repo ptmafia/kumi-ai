@@ -46,7 +46,8 @@ export const integrationSchema = z.object({
         authorizeUrl: z.string().min(1).max(2048),
         tokenUrl: z.string().min(1).max(2048),
         scopes: z.array(z.string().min(1).max(300)).max(100).default([]),
-        clientId: z.string().min(1).max(500),
+        // 可以先留空（K-02）：集成构建助手不知道客户的 Client ID，由所有者在集成详情里登记（PUT /integrations/:id/oauth-app）
+        clientId: z.string().trim().max(500).default(""),
         authParams: z.record(z.string().max(1000)).optional(),
         tokenAuth: z.enum(["body", "basic"]).default("body"),
       })

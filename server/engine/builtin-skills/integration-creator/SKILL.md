@@ -1,6 +1,6 @@
 ---
 name: integration-creator
-description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；可用后绑定给 Agent（每个动作是一个工具）或在应用里调用。
+description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
   version: "1.2"
@@ -42,10 +42,10 @@ metadata:
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
    - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
    - `headers` 只放固定的非敏感头（API 版本之类）。
-   - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`、`clientId`；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
+   - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`，`clientId` 留空（`""`）——你不知道客户的 OAuth 应用，Client ID 由所有者在界面里登记；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
 5. **保存并请用户连接**：调用 `save_integration`。把结果里的 `connectUrl` 给用户，告诉用户去那里做什么：
    - 令牌类：填哪个值、到平台哪里生成、需要勾哪些权限。
-   - OAuth：先在平台上注册 OAuth 应用，回调地址填结果里的 `redirectUri`（没有就是「Kumi 访问地址 + `/api/integrations/oauth/callback`」）；工作空间所有者在界面里填 client secret，然后点「授权」或「连接我的账号」。
+   - OAuth：请工作空间所有者打开结果里的 `connectUrl`，按集成详情「认证与连接」里的三步走：① 在平台上创建 OAuth 应用（回调地址和需要的 scope 在那一步可以复制）→ ② 填 Client ID 与 Client Secret → ③ 点「授权」或让成员「连接我的账号」。所有者还没完成时，其他成员在那里可以一键通知所有者。在对话里简单说明在平台的哪个后台创建应用即可，不要让用户把 Client ID 或 secret 发给你。
    连接完成前不要反复试调，等用户说好了再继续。
 6. **逐个试调读操作**：`test_integration`，每个读操作至少调一次，用真实的参数（向用户要表格 id、频道名这类非敏感的值）。看返回：
    - 401 / 403：凭据或权限不对，按平台的错误信息告诉用户该补什么权限、重新连接。
@@ -53,7 +53,7 @@ metadata:
    - 返回很大：在 `description` 里提示用字段筛选或分页参数，必要时加上这些参数（Agent 调用时结果超过 64 KB 会被截断）。
    - `needsConnection: true`：用户还没连接（或授权失效），把 `connectUrl` 再给用户。
 7. **写操作先说明再试**：告诉用户这一步会在平台上实际做什么（例如「会在 #test 频道发一条测试消息」），用户同意后再调用 `test_integration`；尽量用测试数据、测试频道。
-8. **标记可用**：所有动作都试过、结果对了，用 `save_integration` 把 `status` 改成 `ready`（只有 `ready` 的集成会给 Agent 提供工具）。
+8. **请用户发布**：所有动作都试过、结果对了，告诉用户到集成详情（`connectUrl`）里点「发布」——发布由人来决定，`save_integration` 只保存草稿，改已有集成时保持原来的状态。只有已发布的集成会给 Agent 提供工具；发布后可以在那里「绑定到 Agent…」。
 9. **告诉用户怎么用**：
    - 给 Agent 用：在 Agent 编辑页「能力 → 系统集成」里勾选它，每个动作会成为这个 Agent 的一个工具；`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
    - 在应用里用：应用的 `kumi-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `kumi.integrations.call("<slug>", "<动作名>", { ...参数 })`，以使用者的身份和凭据执行。错误处理与权限限制见 app-creator 技能的「调用系统集成」一节。
@@ -62,7 +62,7 @@ metadata:
 
 ## 改已有集成
 
-先 `get_integration` 读出完整定义，在它的基础上改，`save_integration` 时带上 `id` 和**完整的**定义（不是只传改动的部分）。改了 `baseUrl` 或 OAuth 令牌地址的主机，已经保存的凭据会被清空，用户要重新连接——改之前告诉用户。
+先 `get_integration` 读出完整定义，在它的基础上改，`save_integration` 时带上 `id` 和**完整的**定义（不是只传改动的部分）。改了 `baseUrl`、OAuth 令牌地址的主机或 `clientId`，已经保存的凭据会被清空；改已有集成时 `clientId` 原样带上（所有者登记的值），用户要重新连接——改之前告诉用户。
 
 ## 例子：只读的 API Key 集成
 

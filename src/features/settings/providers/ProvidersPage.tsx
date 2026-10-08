@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { pickDefaultProvider } from "../../../../shared/default-model.ts";
+import { replaceRoute } from "@/app/useRoute";
 import { Plus, Server } from "lucide-react";
 import { toast } from "sonner";
-import { del, post } from "@/api";
+import { del, patch, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import type { Bootstrap, Resource } from "../../../../shared/types";
@@ -25,9 +27,11 @@ const DRAWER_EXIT_MS = 180;
  * 抽屉关闭动画（参考 ConnectionsTab.tsx，F5）：open={!!drawer} 先触发 Sheet 的退场动画，mounted 延迟 180ms 才变 false，
  * 动画播完再真正卸载；key 只在打开抽屉时递增（新建的连接保存后抽屉换成这一条，onSaved 只改 id，不重新挂载）。
  */
-export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; refresh: () => Promise<void>; openAdd?: true }) {
   const owner = isOwner(data.workspace.role);
   const providers = data.resources.filter((r) => r.kind === "provider");
+  // 工作空间默认模型（走查 K-03）：新建 Agent 默认用它；没设时是第一个有密钥的连接，同样标出来
+  const defaultProvider = pickDefaultProvider(providers, data.settings.defaultProviderId);
   // key 只在打开抽屉时变：新建后第一次保存会把 id 换成新连接，抽屉不重新挂载（测试结果不丢）
   const [drawer, setDrawer] = useState<{ key: number; id: string | null } | null>(null);
   const opened = useRef(0);
@@ -67,6 +71,22 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
     toast.info(t("这条模型连接已在别处被删除"));
   }, [drawer?.id, current, owner]);
   const target = deleting ?? shown.current;
+  // 首页「去添加模型」带 ?add=1：直接打开添加表单（走查 K-05），然后把参数去掉，刷新页面不会再弹
+  useEffect(() => {
+    if (!openAdd) return;
+    if (owner) open(null);
+    replaceRoute({ name: "settings", tab: "models" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开时处理一次
+  }, []);
+  const makeDefault = async (p: Resource) => {
+    try {
+      await patch("/settings/default-model", { providerId: p.id });
+      await refresh().catch(() => {});
+      toast.success(t("已把「{name}」设为默认模型", { name: p.name }));
+    } catch (e) {
+      toast.error(t("没能设为默认模型：{error}", { error: (e as Error).message }));
+    }
+  };
 
   const test = async (p: Resource) => {
     setTesting(p);
@@ -89,7 +109,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
 
   return (
     <>
-      <SettingsHeader title={t("nav::模型连接")} description={t("保存后，在 Agent 的「模型与运行」里选择它。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
+      <SettingsHeader title={t("nav::模型连接")} description={t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「模型与运行」里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
       {testing && (
         <p role="status" className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">
           {t("正在测试「{name}」，一次只能测试一个连接。", { name: testing.name })}
@@ -111,7 +131,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
               icon={<Server />}
               name={p.name}
               description={{ text: `${p.data?.model ?? ""} · ${p.data?.baseUrl ?? ""}`, tone: "muted", mono: true }}
-              pills={providerPills(p)}
+              pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p)]}
               usage={usageText(agentsUsing(p, data.resources).length)}
               primary={
                 owner
@@ -122,6 +142,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
                 owner
                   ? [
                       { key: "edit", label: t("编辑"), onSelect: () => open(p.id) },
+                      ...(p.id === defaultProvider?.id && data.settings.defaultProviderId === p.id ? [] : [{ key: "default", label: t("设为默认模型"), onSelect: () => void makeDefault(p) }]),
                       {
                         key: "delete",
                         label: t("删除"),
@@ -143,6 +164,7 @@ export function ProvidersPage({ data, refresh }: { data: Bootstrap; refresh: () 
         <ProviderDrawer
           key={slot.key}
           provider={current}
+          data={data}
           open={!!drawer}
           readOnly={!owner}
           refresh={refresh}

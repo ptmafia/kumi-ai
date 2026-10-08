@@ -19,6 +19,7 @@ import { requestLeave } from "./leaveGuard";
 import { isOwner, ROLE_LABEL } from "./permissions";
 import { go, replaceRoute } from "./useRoute";
 import { t } from "@/lib/i18n";
+import { SETTINGS_ENTRY } from "@/features/settings/nav";
 
 function WorkspaceTile({ name, current }: { name: string; current?: boolean }) {
   return (
@@ -114,7 +115,7 @@ export function WorkspaceMenu({ data, refresh }: { data: Bootstrap; refresh: () 
           <DropdownMenuItem className="items-start" onSelect={() => go({ name: "settings", tab: "models" })}>
             <Settings className="mt-0.5" />
             <span className="flex flex-col">
-              {t("工作空间设置")}
+              {SETTINGS_ENTRY}
               {/* mockup 04 的说明行（M0 报告遗留第 10 条）；非所有者只看得到两个子页 */}
               <span className="text-micro text-ink-3">{isOwner(data.workspace.role) ? t("模型 · 成员 · API Key · 执行服务") : t("模型连接 · 数据与存储")}</span>
             </span>

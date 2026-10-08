@@ -40,6 +40,7 @@ import {
   updateResource,
   validateResource,
   requireEdit,
+  requireRun,
   authorize,
   ownSession,
   fail,
@@ -211,6 +212,11 @@ export type ToolContext = {
   approvalPolicy: Map<string, (args?: unknown) => boolean | Promise<boolean>>;
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
+  /**
+   * 沙箱在后台打开（不阻塞这一轮开始）：打开、同步技能包与附件都完成后落定（失败也落定，env 仍为空）。
+   * 用到 env 的工具先 await 它（sandboxEnvOf）。
+   */
+  sandboxReady?: Promise<void>;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
   sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
   /**
@@ -289,7 +295,7 @@ export function childToolContextFor(
   subTc: ToolContext,
   o: { childRunId: string; targetId: string },
 ): ToolContext {
-  return {
+  const child: ToolContext = {
     ...subTc,
     runId: o.childRunId,
     sessionId: parent.sessionId,
@@ -299,6 +305,15 @@ export function childToolContextFor(
     subToolsets: parent.subToolsets,
     env: parent.env,
   };
+  // 父运行的沙箱还在后台打开：就绪后子 Agent 也拿到同一个
+  if (parent.sandboxReady) child.sandboxReady = parent.sandboxReady.then(() => void (child.env = parent.env));
+  return child;
+}
+
+/** 等沙箱就绪（后台打开、同步附件）后返回它；没有配置或打不开时是 undefined。 */
+export async function sandboxEnvOf(tc: ToolContext): Promise<import("./sandbox").SandboxEnv | undefined> {
+  if (tc.sandboxReady) await tc.sandboxReady;
+  return tc.env;
 }
 
 /** 为一个子 Agent 编译工具集；MCP 连接并入 rootTc.mcpConnections，随父运行开关。 */
@@ -448,8 +463,8 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
  */
 async function check(tc: ToolContext, context: ChordContext) {
   context.abortSignal?.throwIfAborted();
-  if (tc.ctx.apiKeyId) requireEdit(tc.ctx);
-  else requireEdit(await authorize(tc.ctx.userId, tc.ctx.workspaceId));
+  if (tc.ctx.apiKeyId) requireRun(tc.ctx);
+  else requireRun(await authorize(tc.ctx.userId, tc.ctx.workspaceId));
   await ownSession(tc.ctx, tc.sessionId);
   await resource(tc.ctx, tc.agentId, "agent");
 }
@@ -639,7 +654,12 @@ const previewAppParams = Type.Object({
 
 const publishAppParams = Type.Object({
   path: Type.String({ description: "沙箱里要发布的目录：根部有 index.html 的静态站点或构建产物（如 /home/user/projects/app/dist）" }),
-  name: Type.Optional(Type.String({ description: "应用名（英文小写最好，会出现在访问地址里）；同名再次发布会更新同一个应用。传了 appId 时不用填（沿用原名）" })),
+  name: Type.Optional(
+    Type.String({ description: "地址标识：英文小写字母、数字和 -，会出现在访问地址里；同一个标识再次发布会更新同一个应用。传了 appId 时不用填" }),
+  ),
+  title: Type.Optional(
+    Type.String({ description: "显示名：给人看的应用名，用用户的语言（例如「活动报名登记」），出现在侧边栏、卡片和商店。新应用要填；之后不填就沿用原来的显示名" }),
+  ),
   appId: Type.Optional(
     Type.String({ description: "给已有应用发布新版本时传它的 id（open_app_project 返回的 app.id）：别人做的应用也能更新（需要编辑权限），名字与作者不变" }),
   ),
@@ -687,12 +707,11 @@ const saveIntegrationParams = Type.Object({
     type: "object",
     description:
       '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
-      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }。这里绝不放密钥，凭据由用户在界面里填。',
+      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上。这里绝不放密钥，凭据由用户在界面里填。',
   }),
   credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
   headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "固定的非敏感请求头（例如 API 版本）；不能放 Authorization、Cookie 或任何密钥" })),
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
-  status: Type.Optional(Type.Union([Type.Literal("draft"), Type.Literal("ready")], { description: "draft：还在调试，不给 Agent 提供；ready：试调通过、可以使用。默认 draft" })),
 });
 const getIntegrationParams = Type.Object({
   id: Type.String({ description: "集成 id 或 slug" }),
@@ -1777,7 +1796,7 @@ export async function compileTools(
         );
         if (sandboxSettings.mode === "e2b") {
           // 内置 E2B：直接在本会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）
-          const env = toolContext.env ?? (await openSandboxFor(toolContext.ctx, toolContext.sessionId, sandboxSettings, context.abortSignal));
+          const env = (await sandboxEnvOf(toolContext)) ?? (await openSandboxFor(toolContext.ctx, toolContext.sessionId, sandboxSettings, context.abortSignal));
           const r = await runSkillScriptInEnv(
             env,
             { skill: s.name, files: rawFiles, scriptPath: params.path, args: params.arguments, executionId },
@@ -1838,7 +1857,7 @@ export async function compileTools(
         if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「允许创建技能」");
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
-          const env = toolContext.env;
+          const env = await sandboxEnvOf(toolContext);
           if (!env) fail(400, "当前运行没有沙箱，不能用 source_dir；请改用 files 参数直接给出文件内容");
           const rootR = await env!.absolutePath(params.source_dir, context);
           if (!rootR.ok) fail(400, "沙箱路径无效：{error}", { error: rootR.error.message });
@@ -1886,10 +1905,11 @@ export async function compileTools(
         const rec = runOf(toolContext.runId);
         if (rec && !rec.agent.data.skillIds.includes(fresh.id))
           rec.agent = { ...rec.agent, data: { ...rec.agent.data, skillIds: [...rec.agent.data.skillIds, fresh.id] } };
-        if (toolContext.env) {
-          const base = `${toolContext.env.cwd}/skills/${fresh.name}`;
+        const skillEnv = await sandboxEnvOf(toolContext);
+        if (skillEnv) {
+          const base = `${skillEnv.cwd}/skills/${fresh.name}`;
           for (const f of fresh.data.files) {
-            const w = await toolContext.env.writeFile(`${base}/${f.path}`, (await skillFile(toolContext.ctx, fresh.id, f.path)).bytes, context);
+            const w = await skillEnv.writeFile(`${base}/${f.path}`, (await skillFile(toolContext.ctx, fresh.id, f.path)).bytes, context);
             if (!w.ok) console.warn(`[create_skill] 同步 ${f.path} 到沙箱失败：${w.error.message}`);
           }
         }
@@ -1940,7 +1960,7 @@ export async function compileTools(
       description:
         "新建或更新一个系统集成（按 integration-creator 技能的流程起草）。参数就是集成定义；传 id 是更新已有集成（带上完整定义，不是只传改动），每次保存留版本历史。" +
         "定义里不能有任何密钥（Authorization / Cookie / token / secret / key / password 一类的请求头或参数默认值会被拒绝），凭据由用户在界面里填。" +
-        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。需要用户确认。",
+        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。新建的集成是草稿，更新保持原来的状态；发布由用户在集成详情里点「发布」。需要用户确认。",
       parameters: saveIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1948,8 +1968,10 @@ export async function compileTools(
         await creatorOn(toolContext);
         const ctx = asUser(toolContext);
         requireEdit(ctx);
-        const { id: targetId, name: rawName, ...definition } = params as typeof params & Record<string, unknown>;
+        const { id: targetId, name: rawName, status: _status, ...rest } = params as typeof params & Record<string, unknown>;
         const old = targetId ? await findIntegration(ctx, targetId) : null;
+        // 发布由人在界面里点（用户反馈：草稿 → 已发布要是明确的操作）：新建一律是草稿，更新沿用原来的状态
+        const definition = { ...rest, status: old?.data.status === "ready" ? "ready" : "draft" };
         if (old && old.permission !== "edit" && old.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: old.name });
         const name = String(rawName ?? "").trim() || old?.name || "";
         if (!name) fail(400, "新建系统集成要给一个名称（name）");
@@ -2097,15 +2119,16 @@ export async function compileTools(
       parameters: previewAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        if (!toolContext.env?.exposePort)
+        const env = await sandboxEnvOf(toolContext);
+        if (!env?.exposePort)
           return { content: [{ type: "text", text: "沙箱不可用，无法预览。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
-        const ready = await waitForHttp(toolContext.env, params.port, params.wait_seconds ?? 30, context);
+        const ready = await waitForHttp(env, params.port, params.wait_seconds ?? 30, context);
         if (!ready) fail(400, "沙箱里端口 {port} 上没有服务在监听（等了 {seconds} 秒）。请确认服务已在后台启动、绑定 0.0.0.0，必要时看日志排查。", { port: params.port, seconds: params.wait_seconds ?? 30 });
-        const base = await toolContext.env.exposePort(params.port, context);
+        const base = await env.exposePort(params.port, context);
         if (!base) fail(400, "当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
         const url = base!.replace(/\/?$/, "/") + String(params.path ?? "").replace(/^\/+/, "");
-        const blocked = await hostBlockedHint(toolContext.env, params.port, url, context);
+        const blocked = await hostBlockedHint(env, params.port, url, context);
         if (blocked) fail(400, blocked);
         const title = (params.title?.trim() || `端口 ${params.port}`).slice(0, 80);
         emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title });
@@ -2133,7 +2156,8 @@ export async function compileTools(
       parameters: publishAppParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        if (!toolContext.env)
+        const env = await sandboxEnvOf(toolContext);
+        if (!env)
           return { content: [{ type: "text", text: "沙箱不可用，无法读取要发布的文件。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
@@ -2146,17 +2170,17 @@ export async function compileTools(
           if (target.data?.format !== "app") fail(400, "appId 不是应用");
           if (target.permission !== "edit" && target.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
         }
-        const absR = await toolContext.env.absolutePath(params.path, context);
+        const absR = await env.absolutePath(params.path, context);
         if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
         const publishDir = absR.value.replace(/\/+$/, "") || "/";
         // 应用即扩展：项目里的 kumi-app.json（发布目录或其上两级）是应用的 manifest；没有就是纯展示应用
-        const found = await readSandboxManifest(toolContext.env, publishDir, context);
+        const found = await readSandboxManifest(env, publishDir, context);
         const manifest = found?.manifest;
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
-        const files = await readSandboxDirFiles(toolContext.env, publishDir, context);
+        const files = await readSandboxDirFiles(env, publishDir, context);
         // 源码快照（持续迭代）：在改动发布文件之前取，项目根就是发布目录时直接复用
-        const source = await captureSource(toolContext.env, publishDir, found?.dir, files, context);
+        const source = await captureSource(env, publishDir, found?.dir, files, context);
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
         // 发布目录就是项目根目录时，manifest 与工具源码不能作为公开静态文件（审查 I6）
         if (found && found.dir.replace(/\/+$/, "") === publishDir) {
@@ -2165,6 +2189,7 @@ export async function compileTools(
         }
         const app = await publishFilesAsApp(toolContext.ctx, cfg!, params.name?.trim() ?? "", files, {
           ...(params.appId ? { appId: params.appId } : {}),
+          ...(params.title?.trim() ? { title: params.title.trim() } : {}),
           ...(source.files ? { source: source.files } : {}),
           ...(params.changes ? { changes: params.changes } : {}),
           description: params.description,
@@ -2216,10 +2241,11 @@ export async function compileTools(
       parameters: openAppProjectParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        if (!toolContext.env)
+        const env = await sandboxEnvOf(toolContext);
+        if (!env)
           return { content: [{ type: "text", text: "沙箱不可用，无法恢复源码。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
-        const opened = await openProject(toolContext.ctx, toolContext.env, params, context);
+        const opened = await openProject(toolContext.ctx, env, params, context);
         const build = opened.hasPackageJson ? `cd ${opened.path} && npm install && npm run build` : "（纯静态项目，不需要构建）";
         const publishPath = opened.hasPackageJson ? `${opened.path}/dist` : opened.path;
         const next = opened.app
@@ -2257,10 +2283,11 @@ export async function compileTools(
       parameters: saveAssetParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        if (!toolContext.env)
+        const env = await sandboxEnvOf(toolContext);
+        if (!env)
           return { content: [{ type: "text", text: "沙箱不可用：执行服务没有打开成功，无法从沙箱保存文件到资产库。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
-        const payload = await readSandboxPath(toolContext.env, params.path, context);
+        const payload = await readSandboxPath(env, params.path, context);
         const name = (params.name?.trim() || payload.name).slice(0, 120);
         const base = { description: (params.description ?? "").slice(0, 500), agentId: toolContext.agentId, sessionId: toolContext.sessionId };
         const data =

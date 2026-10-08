@@ -20,8 +20,9 @@ import { metricLabel, pct, score2 } from "./model";
 import { AddToSetDialog, EvalUnavailable, LoadFailed, PassRate, ScoreChip, StartEvalDialog } from "./parts";
 import type { AgentQuality, EvalRun, EvalStatus } from "./types";
 import { t } from "@/lib/i18n";
+import { EVAL_TAB_SOURCE } from "./tabs";
 
-const TAB_LABEL: Record<EvalTab, string> = { overview: t("质量概览"), runs: t("评估任务"), sets: t("评估集") };
+const TAB_LABEL = Object.fromEntries(Object.entries(EVAL_TAB_SOURCE).map(([k, v]) => [k, t(v)])) as Record<EvalTab, string>;
 export const KIND_LABEL: Record<EvalRun["kind"], string> = { records: t("运行记录"), dataset: t("评估集"), auto: t("自动评估") };
 export const STATUS_LABEL: Record<EvalRun["status"], string> = { running: t("进行中"), completed: t("已完成"), cancelled: t("已取消"), failed: t("失败") };
 
@@ -203,7 +204,7 @@ const labelOfMetricName = (name: string) => metricLabel({ key: name, name });
 export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false }: { agentId: string; canRun: boolean; onEvaluate?: (agentId: string) => void; compact?: boolean }) {
   const [q, setQ] = useState<AgentQuality | null>(null);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState<{ resultId: string; expected: string } | null>(null);
+  const [adding, setAdding] = useState<{ resultId: string; answer: string; passed: boolean | null } | null>(null);
   useEffect(() => {
     api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`)
       .then(setQ)
@@ -230,8 +231,8 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
           )}
         </div>
       )}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label={t("最近 30 天通过率")} value={<PassRate value={q.passRate} />} hint={t("共评估 {n} 条", { n: q.evaluated })} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label={t("最近 30 天通过率")} value={<PassRate value={q.passRate} />} hint={t("真实运行 {n} 条（同一条记录只算最近一次评分）", { n: q.evaluated })} />
         <Stat
           label={t("各指标平均分")}
           value={
@@ -248,6 +249,11 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
               <span className="text-ui text-ink-3">—</span>
             )
           }
+        />
+        <Stat
+          label={t("评估集回归")}
+          value={<PassRate value={q.regression?.evaluated ? q.regression.passRate : null} />}
+          hint={q.regression?.evaluated ? t("回归 {n} 条，单独统计", { n: q.regression.evaluated }) : t("还没有跑过评估集")}
         />
         <Stat label={t("自动评估")} value={<span className="text-ui text-ink">{q.policy.enabled ? t("开启 · 抽样 {n}%", { n: q.policy.samplePercent }) : t("未开启")}</span>} />
       </div>
@@ -291,7 +297,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
                     </Button>
                   )}
                   {!r.hidden && canRun && (
-                    <Button variant="ghost" size="sm" onClick={() => setAdding({ resultId: r.id, expected: r.actualOutput })}>
+                    <Button variant="ghost" size="sm" onClick={() => setAdding({ resultId: r.id, answer: r.actualOutput, passed: r.passed })}>
                       {t("加入评估集")}
                     </Button>
                   )}
@@ -301,7 +307,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
           </ul>
         )}
       </section>
-      {adding && <AddToSetDialog source={{ resultId: adding.resultId }} defaultExpected={adding.expected} onClose={() => setAdding(null)} />}
+      {adding && <AddToSetDialog source={{ resultId: adding.resultId }} answer={adding.answer} passed={adding.passed} onClose={() => setAdding(null)} />}
     </div>
   );
 }
@@ -385,7 +391,7 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
       ) : !sets.length ? (
         <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估集")} description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")} />
       ) : (
-        <ul aria-label={t("评估集")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+        <ul aria-label={t("tab::评估集")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
           {sets.map((s) => (
             <li key={s.id} className="border-b border-divider last:border-b-0">
               <button type="button" onClick={() => go({ name: "evalSet", setId: s.id })} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">

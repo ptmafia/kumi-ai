@@ -10,16 +10,19 @@ import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/type
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
+import { CircleAlert } from "lucide-react";
 import { ApprovalCard } from "./ApprovalCard";
+import { connectionNeeds, failedPublishes, failureNotice, firstSentence, integrationCards } from "./model";
+import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "./ArtifactCard";
 import { AppPublishedCard } from "../apps/AppPublishedCard";
-import { IntegrationCard } from "./IntegrationCard";
+import { IntegrationCard, NeedsConnectionCard } from "./IntegrationCard";
 import { go } from "@/app/useRoute";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
-import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
+import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
@@ -38,13 +41,15 @@ export type ConversationArtifacts = {
   loading?: boolean;
 };
 
-export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number };
+export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
 
 /** useConversation 给出的内容区数据 */
 export type TranscriptData = {
   turns: Turn[];
   agent?: Resource<AgentConfig>;
   canEdit: boolean;
+  /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
+  canConfigure?: boolean;
   running: boolean;
   /** 已经有看得见的进展（流式文本、审批、进行中的步骤）：不再显示"正在思考…" */
   busy: boolean;
@@ -60,6 +65,10 @@ export type TranscriptData = {
   onReconnect: () => void;
   /** 被中断的运行上的「继续」（F8）；undefined：不给按钮（查看者、运行中、发送中） */
   onContinue?: () => void;
+  /** 「需要连接」卡片连上后的「重试这一步」：让 Agent 重新执行刚才因为没连接而失败的那一步（K-13） */
+  onRetryConnected?: (integrationName: string) => void;
+  /** 发布应用失败卡片的「重试」（K-37）：让 Agent 检查原因、修正后重新发布 */
+  onRetryPublish?: () => void;
   /** 事件连接正在自动重连（F1）：显示一行安静的"重新连接中…" */
   reconnecting?: boolean;
   /** 已归档的会话不能发起运行，也就不显示分支操作（评审 I1） */
@@ -71,6 +80,10 @@ export type TranscriptData = {
   onLabel?: (turn: Turn) => void;
   /** 用户消息里图片的可显示地址（按条目 id + 内容块 index），没有则显示占位 */
   imageSrc?: (entryId: string, index: number) => string | undefined;
+  /** 用户消息里图片附件的可显示地址（按 upload id），没有则显示占位 */
+  fileSrc?: (uploadId: string) => string | undefined;
+  /** 运行当前的阶段（run_phase）：「正在思考…」换成具体在做什么 */
+  phase?: string | null;
   /** 下载用户消息里的附件 */
   onDownloadFile?: (uploadId: string, name: string) => void;
   /** 下载保存到资产库的文件资产 */
@@ -89,6 +102,9 @@ export type TranscriptProps = TranscriptData & {
   /** 正在查看的资产内容（它的卡片标"正在查看"） */
   activeArtifact?: string | null;
   onOpenArtifact: (a: OpenArtifact) => void;
+  /** 空会话里显示的开场问题（走查 K-17）：点了填进输入框；不传就不显示 */
+  starters?: string[];
+  onStarter?: (text: string) => void;
 };
 
 /** 一条内容渲染不出来时（MessageBoundary 的兜底）给用户看的原文 */
@@ -130,6 +146,8 @@ type TurnCallbacks = {
   downloadFile: (uploadId: string, name: string) => void;
   downloadAsset: (assetId: string, name: string) => void;
   continueRun: () => void;
+  retryConnected: (integrationName: string) => void;
+  retryPublish: () => void;
   saveMessage?: (entryId: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
 };
@@ -139,12 +157,14 @@ type TurnViewProps = {
   isLast: boolean;
   agent?: Resource<AgentConfig>;
   canEdit: boolean;
+  canConfigure: boolean;
   branchOps: boolean;
   running: boolean;
   artifacts: ConversationArtifacts;
   liveStepIds: ReadonlySet<string>;
   activeArtifact?: string | null;
   imageSrc?: TranscriptData["imageSrc"];
+  fileSrc?: TranscriptData["fileSrc"];
   /** 对应回调是否存在（存在与否决定控件显不显示；调用走 cb） */
   canSwitch: boolean;
   canEditResend: boolean;
@@ -153,6 +173,7 @@ type TurnViewProps = {
   canRetry: boolean;
   canDownloadFile: boolean;
   canContinue: boolean;
+  canRetryConnected: boolean;
   savedMessages?: ReadonlyMap<string, string>;
   cb: TurnCallbacks;
 };
@@ -165,6 +186,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const { turn: t, agent, canEdit, artifacts, cb, branchOps } = v;
   // 「重新生成」放在最后一段回复的操作行里（日文评审 #13）；这一轮没有文字回复（只有步骤）时单独一行
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
+  const needs = connectionNeeds(t);
+  const cards = integrationCards(t);
+  const failNote = failureNotice(t);
+  const publishFails = failedPublishes(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
@@ -194,10 +219,30 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   onOpen={() => cb.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
                 />
               ))}
-            {i.steps
-              .filter((s) => s.integration)
-              .map((s) => (
-                <IntegrationCard key={`${i.id}-${s.id}-integration`} integration={s.integration!} />
+            {cards
+              .filter((c) => i.steps.some((s) => s.id === c.stepId))
+              .map((c) => (
+                // 「发布…」「绑定到 Agent…」改的是配置：成员（K-23）能运行会话但不能改配置，不显示
+                <IntegrationCard key={`${i.id}-${c.stepId}-integration`} integration={c.integration} canBind={canEdit && v.canConfigure} />
+              ))}
+            {publishFails
+              .filter((f) => i.steps.some((s) => s.id === f.id))
+              .map((f) => (
+                <PublishFailedCard
+                  key={`${i.id}-${f.id}-publish-failed`}
+                  reason={firstSentence(f.result)}
+                  onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryPublish() : undefined}
+                />
+              ))}
+            {needs
+              .filter((n) => i.steps.some((s) => s.id === n.stepId))
+              .map((n) => (
+                <NeedsConnectionCard
+                  key={`${i.id}-${n.stepId}-needs`}
+                  integration={n.integration}
+                  kind={n.kind}
+                  onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryConnected(n.integration.name) : undefined}
+                />
               ))}
             {i.steps
               .filter((s) => s.artifactId)
@@ -270,8 +315,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   approval={a}
                   source={view.source}
                   label={view.label}
+                  summary={view.summary}
                   timeoutSeconds={view.timeoutSeconds}
                   canEdit={canEdit}
+                  canAutoApprove={v.canConfigure}
                   onDecide={(d) => cb.decide(a, d)}
                 />
               );
@@ -307,6 +354,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             images={t.user.images}
             imageSrc={v.imageSrc ? (i) => v.imageSrc!(t.user!.id, i) : undefined}
             files={t.user.files}
+            fileSrc={v.fileSrc}
             onDownloadFile={v.canDownloadFile ? cb.downloadFile : undefined}
           />
         </MessageBoundary>
@@ -317,6 +365,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           {renderItem(i)}
         </MessageBoundary>
       ))}
+      {failNote && (
+        <p role="note" className="m-0 flex items-center gap-1.5 text-caption text-err-fg">
+          <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+          {failNote}
+        </p>
+      )}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
@@ -347,6 +401,8 @@ export function Transcript(p: TranscriptProps) {
       downloadFile: (id, name) => latest.current.onDownloadFile?.(id, name),
       downloadAsset: (id, name) => latest.current.onDownloadAsset?.(id, name),
       continueRun: () => latest.current.onContinue?.(),
+      retryConnected: (name) => latest.current.onRetryConnected?.(name),
+      retryPublish: () => latest.current.onRetryPublish?.(),
       saveMessage: p.onSaveMessage ? (id) => latest.current.onSaveMessage?.(id) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
     }),
@@ -364,12 +420,14 @@ export function Transcript(p: TranscriptProps) {
           isLast={t === last}
           agent={agent}
           canEdit={canEdit}
+          canConfigure={p.canConfigure ?? canEdit}
           branchOps={branchOps}
           running={p.running}
           artifacts={artifacts}
           liveStepIds={p.liveStepIds}
           activeArtifact={p.activeArtifact}
           imageSrc={p.imageSrc}
+          fileSrc={p.fileSrc}
           canSwitch={!!p.onSwitchBranch}
           canEditResend={!!p.onEditResend}
           canLabel={!!p.onLabel}
@@ -377,6 +435,7 @@ export function Transcript(p: TranscriptProps) {
           canRetry={!!p.onRetry}
           canDownloadFile={!!p.onDownloadFile}
           canContinue={!!p.onContinue}
+          canRetryConnected={!!p.onRetryConnected}
           savedMessages={p.savedMessages}
           cb={cb}
         />
@@ -392,9 +451,26 @@ export function Transcript(p: TranscriptProps) {
         />
       ))}
       {p.running && p.reconnecting && <ReconnectingLine />}
-      {p.running && !p.busy && <Thinking />}
+      {p.running && !p.busy && <Thinking phase={p.phase} />}
       {!turns.length && !p.running && (
-        <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
+        <div className="flex flex-col gap-4">
+          <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
+          {p.onStarter && !!p.starters?.length && (
+            <ul aria-label={tr("开场问题")} className="mx-auto my-0 grid w-full max-w-[640px] list-none grid-cols-2 gap-2 p-0">
+              {p.starters.map((s) => (
+                <li key={s} className="flex">
+                  <button
+                    type="button"
+                    onClick={() => p.onStarter?.(s)}
+                    className="w-full rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus"
+                  >
+                    <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );

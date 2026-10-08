@@ -33,7 +33,7 @@ test("filterAgents：按状态筛选；按名称或描述搜索，不区分大�
   assert.deepEqual(filterAgents(agents, { query: "转化", status: "all" }).map((a) => a.id), ["agent_1"]);
 });
 
-test("statusCounts：全部 / 就绪 / 草稿（没有 status 的老数据算草稿）", () => {
+test("statusCounts：全部 / 已发布 / 草稿（没有 status 的老数据算草稿）", () => {
   assert.deepEqual(statusCounts([...agents, agent("agent_5", "老数据", { status: undefined })]), { all: 5, ready: 2, draft: 3 });
 });
 
@@ -116,7 +116,7 @@ test("AgentCard：可编辑的用户看到开始会话、编辑和 ⋯ 菜单；
   assert.match(html, />编辑</);
   assert.match(html, /aria-label="Agent 操作 · 落地页诊断助手"/);
   assert.match(html, /font-serif/);
-  assert.match(html, /就绪/);
+  assert.match(html, /已发布/);
   // 状态胶囊本身带图标（⋯ 按钮和头像也有 svg，所以要锁定在胶囊里）
   assert.match(html, /bg-ok-bg[^"]*"><svg[^>]*lucide-circle-check/);
 });
@@ -135,7 +135,7 @@ test("AgentCard：没有描述时显示基线 §2 的兜底文案，草稿用中
   assert.match(html, /bg-neutral-bg/);
 });
 
-test("AgentStatusPill（终审 Minor 6）：就绪 / 草稿的写法与版本差异、页头共用 STATUS_LABEL", () => {
+test("AgentStatusPill（终审 Minor 6）：已发布 / 草稿的写法与版本差异、页头共用 STATUS_LABEL", () => {
   assert.match(renderToStaticMarkup(h(AgentStatusPill, { status: "ready" })), new RegExp(`>${STATUS_LABEL.ready}<`));
   assert.match(renderToStaticMarkup(h(AgentStatusPill, { status: "draft" })), new RegExp(`${STATUS_LABEL.draft}</span>`));
 });

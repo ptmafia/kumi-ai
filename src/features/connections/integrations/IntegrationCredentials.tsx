@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { integrationTags } from "@/features/agents/capabilities";
 import { t } from "@/lib/i18n";
-import { startOAuth, useOAuthDone } from "./api";
+import { requestIntegrationSetup, startOAuth, useOAuthDone } from "./api";
+import { OAuthSetupSteps } from "./IntegrationOAuthSetup";
 import {
   CREDENTIAL_LABEL,
   canSaveCredentials,
@@ -53,7 +54,7 @@ function CredentialForm({
       }}
     >
       {fields.map((f) => (
-        <FormRow key={f} id={`${id}-${f}`} label={CREDENTIAL_LABEL[f]()} help={f === "clientSecret" ? t("公开客户端（只用 PKCE）可以不填。") : undefined}>
+        <FormRow key={f} id={`${id}-${f}`} label={CREDENTIAL_LABEL[f]()}>
           {(a11y) => (
             <Input
               {...a11y}
@@ -149,32 +150,76 @@ export function IntegrationCredentials({
       }
     });
 
+  // OAuth 应用登记（K-02 第 2 步）：Client ID 写进定义（不是密钥），Client Secret 进工作空间凭据
+  const saveApp = async (v: { clientId: string; clientSecret: string }) => {
+    let saved = false;
+    await run("oauth-app", async () => {
+      const c = await put<Connection>(`/integrations/${resource.id}/oauth-app`, { clientId: v.clientId, ...(v.clientSecret ? { clientSecret: v.clientSecret } : {}) });
+      const { redirectUri: _uri, ...rest } = c;
+      onConnection(rest);
+      await refresh().catch(() => {});
+      toast.success(t("OAuth 应用已登记"));
+      saved = true;
+    });
+    return saved;
+  };
+  const requestSetup = () => run("request", () => requestIntegrationSetup(resource.id));
+
   const wsFields = credentialFields(auth, scope, "workspace");
   const userFields = credentialFields(auth, scope, "user");
   const oauth = auth === "oauth2";
-  // 全空间这一块：凭据是全空间的（认证方式不是 none），或者每个人 OAuth 需要的 Client Secret
-  const showWorkspace = auth !== "none" && (scope === "workspace" || wsFields.length > 0);
+  const showWorkspace = auth !== "none" && scope === "workspace";
   const callback = redirectUri ?? "";
 
+  const header = (
+    <div className="flex flex-wrap items-center gap-2">
+      <StatusPill tone="neutral" icon={null}>
+        {integrationTags(resource).authLabel}
+      </StatusPill>
+      <span className="text-caption text-ink-3">{auth === "none" ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}</span>
+      {pill && auth !== "none" && (
+        <StatusPill tone={pill.tone} className="ml-auto">
+          {pill.label}
+        </StatusPill>
+      )}
+    </div>
+  );
+  const authHint = authUrl && (
+    <p className="m-0 text-caption text-ink-3">
+      {t("授权页已在新窗口打开。没有看到？")}{" "}
+      <a href={authUrl} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline underline-offset-4">
+        {t("打开授权页 ↗")}
+      </a>
+    </p>
+  );
+  // OAuth：分步设置（K-02）
+  if (oauth)
+    return (
+      <div className="flex flex-col gap-3">
+        {header}
+        <OAuthSetupSteps
+          resource={resource}
+          connection={connection}
+          redirectUri={callback || undefined}
+          owner={owner}
+          busy={busy}
+          onSaveApp={saveApp}
+          onAuthorize={(s) => void authorize(s)}
+          onDisconnect={(s) => void disconnect(s)}
+          onRequestSetup={() => void requestSetup()}
+        />
+        {authHint}
+      </div>
+    );
+
+  // 其余认证方式（API Key、Bearer、Basic）：全空间凭据由所有者填；每个人凭据各自填
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusPill tone="neutral" icon={null}>
-          {integrationTags(resource).authLabel}
-        </StatusPill>
-        <span className="text-caption text-ink-3">{auth === "none" ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}</span>
-        {pill && auth !== "none" && (
-          <StatusPill tone={pill.tone} className="ml-auto">
-            {pill.label}
-          </StatusPill>
-        )}
-      </div>
-      {state === "reauth" && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("授权已失效，请重新授权。")}</p>}
-
-      {showWorkspace && (
+      {header}
+      {showWorkspace && scope === "workspace" && (
         <section className={box} aria-label={t("工作空间凭据")}>
           <div className="flex items-center gap-2">
-            <h4 className="m-0 text-ui font-semibold text-ink">{scope === "user" ? t("OAuth 应用凭据（工作空间）") : t("工作空间凭据")}</h4>
+            <h4 className="m-0 text-ui font-semibold text-ink">{t("工作空间凭据")}</h4>
             {resource.hasSecret && <span className="text-caption text-ink-3">{t("已保存")}</span>}
           </div>
           {!owner ? (
@@ -191,20 +236,14 @@ export function IntegrationCredentials({
                   onSubmit={(v) => save("workspace", wsFields, v)}
                 />
               )}
-              <div className="flex flex-wrap gap-2">
-                {oauth && scope === "workspace" && (
-                  <Button size="sm" variant={state === "connected" ? "secondary" : "primary"} disabled={!!busy} onClick={() => void authorize("workspace")}>
-                    {busy === "oauth-workspace" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                    {state === "connected" ? t("重新授权") : t("授权")}
-                  </Button>
-                )}
-                {resource.hasSecret && (
+              {resource.hasSecret && (
+                <div>
                   <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("workspace")}>
                     {busy === "clear-workspace" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                    {scope === "workspace" ? t("断开") : t("清除")}
+                    {t("断开")}
                   </Button>
-                )}
-              </div>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -214,22 +253,13 @@ export function IntegrationCredentials({
         <section className={box} aria-label={t("我的账号")}>
           <h4 className="m-0 text-ui font-semibold text-ink">{t("我的账号")}</h4>
           {state === "connected" && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
-          {oauth ? (
-            <div>
-              <Button size="sm" variant={state === "connected" ? "secondary" : "primary"} disabled={!!busy} onClick={() => void authorize("user")}>
-                {busy === "oauth-user" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                {state === "connected" ? t("重新授权") : t("连接我的账号")}
-              </Button>
-            </div>
-          ) : (
-            <CredentialForm
-              id={`int-user-${resource.id}`}
-              fields={userFields}
-              submitLabel={state === "connected" ? t("更新我的凭据") : t("连接我的账号")}
-              busy={busy === "save-user"}
-              onSubmit={(v) => save("user", userFields, v)}
-            />
-          )}
+          <CredentialForm
+            id={`int-user-${resource.id}`}
+            fields={userFields}
+            submitLabel={state === "connected" ? t("更新我的凭据") : t("连接我的账号")}
+            busy={busy === "save-user"}
+            onSubmit={(v) => save("user", userFields, v)}
+          />
           {(state === "connected" || state === "reauth") && (
             <div>
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("user")}>
@@ -239,27 +269,6 @@ export function IntegrationCredentials({
             </div>
           )}
         </section>
-      )}
-
-      {authUrl && (
-        <p className="m-0 text-caption text-ink-3">
-          {t("授权页已在新窗口打开。没有看到？")}{" "}
-          <a href={authUrl} target="_blank" rel="noopener noreferrer" className="text-accent-ink underline underline-offset-4">
-            {t("打开授权页 ↗")}
-          </a>
-        </p>
-      )}
-
-      {oauth && callback && (
-        <div className="flex flex-col gap-1">
-          <p className="m-0 text-caption text-ink-3">{t("在平台的应用设置里登记这个回调地址：")}</p>
-          <div className="flex items-center gap-1 rounded-md bg-surface-2 py-0.5 pr-1 pl-2.5">
-            <code className="min-w-0 flex-1 truncate font-mono text-caption text-ink-2" title={callback}>
-              {callback}
-            </code>
-            <CopyButton text={callback} />
-          </div>
-        </div>
       )}
     </div>
   );

@@ -103,8 +103,8 @@ test("canSubmitProvider：没打开（含退场动画）、只读、忙碌中、
   assert.equal(canSubmitProvider({ deletedElsewhere: true, readOnly: false, busy: false, open: true, hasResource: false, dirty: true }), false);
 });
 
-test("测试结果文案：成功取回复前 70 个字（基线 §6）", () => {
-  assert.equal(testSuccessText("O".repeat(100)), "连接成功：" + "O".repeat(70));
+test("测试结果文案：成功只给一句结论，回复原文在抽屉里展开看（走查 K-04）", () => {
+  assert.equal(testSuccessText("O".repeat(100)), "连接成功，模型可以正常回答");
   assert.equal(testFailureText("请先保存模型 API Key"), "连接测试失败：请先保存模型 API Key，请检查 Base URL、API Key 与网络连通性");
 });
 
@@ -211,7 +211,7 @@ test("SandboxFields：E2B 模式显示 API Key 与模板输入；外部模式显
   assert.match(external, /执行服务 URL/);
   assert.match(external, /认证 Token/);
   assert.match(external, /密钥已保存/);
-  assert.match(external, /E2B（内置）/);
+  assert.match(external, /E2B（自带 API Key）/);
   assert.match(external, /自建执行服务/);
 });
 
@@ -222,15 +222,21 @@ test("sandboxForm：Cloudflare 模式（平台内置）不需要填写任何字�
   assert.deepEqual(sandboxPayload({ ...f, url: "https://ignored/", key: "ignored" }), { sandboxMode: "cloudflare" });
 });
 
-test("SandboxFields：平台开通了 Cloudflare 才出现该选项；选中后只显示「平台内置、无需配置」，没有地址 / Token 输入", () => {
+test("SandboxFields（K-22）：平台开通了托管执行服务时默认就是它——显示「已开启 · 平台托管」，自带 E2B / 自建收进「高级」；平台没开通时不提托管", () => {
   const off = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: false, error: null, onChange: () => {} }));
-  assert.doesNotMatch(off, /Cloudflare/);
+  assert.doesNotMatch(off, /Cloudflare|平台托管/);
   const html = renderToStaticMarkup(h(SandboxFields, { form: { mode: "cloudflare", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: true, error: null, onChange: () => {} }));
-  assert.match(html, /E2B（内置）/);
-  assert.match(html, /Cloudflare（内置）/);
-  assert.match(html, /自建执行服务/);
-  assert.match(html, /无需配置/);
-  assert.doesNotMatch(html, /桥接 Worker 地址|Token|预览域名|<input/);
+  assert.match(html, /已开启 · 平台托管的执行环境/);
+  assert.match(html, /无需任何配置/);
+  assert.match(html, /高级：使用自己的执行服务/);
+  assert.doesNotMatch(html, /E2B（自带 API Key）|自建执行服务/, "高级选项默认收起");
+  assert.doesNotMatch(html, /桥接 Worker 地址|Token|预览域名|<input|docs\/SANDBOX\.md/);
+  // 已经在用自带 E2B / 自建的：高级展开，并能改回平台托管
+  const own = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/x", template: "" }, hasKey: true, cloudflareAvailable: true, error: null, onChange: () => {} }));
+  assert.match(own, /改用平台托管/);
+  assert.match(own, /E2B（自带 API Key）/);
+  assert.match(own, /自建执行服务/);
+  assert.match(own, /执行服务 URL/);
 });
 
 test("PublishToggle：平台已开通时是一个开关；没开通时说明需要服务端配置，不给开关；不出现任何凭据输入", async () => {

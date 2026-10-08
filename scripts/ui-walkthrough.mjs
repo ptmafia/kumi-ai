@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { chromium } from "playwright-core";
+import { walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -23,7 +24,7 @@ const out = process.env.WALKTHROUGH_OUT || join("/tmp/kumi-ui-walkthrough", new 
 mkdirSync(out, { recursive: true });
 
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false" },
+  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false" }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -391,7 +392,9 @@ try {
     const dlg = page.getByRole("dialog").filter({ hasText: "分享设置" });
     await dlg.getByText("走查资产").first().waitFor();
     await dlg.getByRole("combobox", { name: "工作空间成员的权限" }).waitFor();
-    await dlg.getByRole("button", { name: "取消", exact: true }).click();
+    // 没有改动时左边按钮是「关闭」，「保存成员设置」不可点（K-34）
+    if (!(await dlg.getByRole("button", { name: "保存成员设置" }).isDisabled())) throw new Error("没有改动时「保存成员设置」应不可点");
+    await dlg.getByRole("button", { name: "关闭", exact: true }).last().click();
     await dlg.waitFor({ state: "detached" });
   });
   await step("资产库-回收站与恢复", async () => {
@@ -474,11 +477,11 @@ try {
 
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();
-    await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
+    await page.getByPlaceholder("搜索会话、Agent、页面与设置…").fill("落地页");
   });
   await page.keyboard.press("Escape");
   await step("⌘K 打开搜索", async () => {
-    const search = page.getByPlaceholder("搜索会话和 Agent…");
+    const search = page.getByPlaceholder("搜索会话、Agent、页面与设置…");
     const keys = await page.getByRole("button", { name: "搜索", exact: true }).getAttribute("aria-keyshortcuts");
     if (!/^(Meta|Control)\+K$/.test(keys ?? "")) throw new Error(`侧栏「搜索」应写明快捷键（aria-keyshortcuts），实测 ${keys}`);
     // 焦点在输入框里时不抢（输入框里的 ⌘K 可能是别的用途）

@@ -26,8 +26,10 @@ export const CONFIG_LIKE = ["agent", "skill", "tool", "mcp", "provider", "memory
 
 export type AclAsset = Pick<AssetRow, "id" | "kind" | "ownerId" | "visibility"> & { summary: string | Record<string, unknown> };
 
-export function roleCap(ctx: Context): Level {
+export function roleCap(ctx: Context, kind?: string): Level {
   if (ctx.role === "viewer") return "view";
+  // 成员只能使用配置（Agent、技能、工具、MCP、模型连接、系统集成），不能修改——自己名下的也一样（K-23）
+  if (ctx.role === "member" && kind && OWNER_MANAGED_SET.has(kind)) return "view";
   if (ctx.apiKeyId) return ctx.role === "owner" ? "manage" : "edit";
   return "manage";
 }
@@ -91,8 +93,8 @@ export async function permissionsOf(ctx: Context, rows: AclAsset[]): Promise<Map
   if (!rows.length) return out;
   const ancestors = await ancestorsOf(rows.map((r) => r.id));
   const grants = await grantsOn(ctx, [...new Set([...rows.map((r) => r.id), ...[...ancestors.values()].flat().map((a) => a.ancestorId)])]);
-  const cap = roleCap(ctx);
   for (const a of rows) {
+    const cap = roleCap(ctx, a.kind);
     if (outOfAgentScope(ctx, a)) {
       out.set(a.id, "none");
       continue;

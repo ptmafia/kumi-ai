@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Sparkles } from "lucide-react";
+import { ArrowUpRight, Link2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
-import type { Role } from "@/app/permissions";
+import { canEdit as canEditRole, type Role } from "@/app/permissions";
 import { Drawer } from "@/components/Drawer";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Segmented } from "@/components/ui/segmented";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,13 +18,15 @@ import { HistoryPanel } from "../HistoryPanel";
 import { openIntegrationAssistant } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
+import { BindAgentsDialog } from "./BindAgentsDialog";
+import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
 import { basicsDirty, basicsError, basicsOf, configOf, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
 
 export type IntegrationDrawerTab = "overview" | "actions" | "test" | "history";
 
 /**
  * 系统集成的详情抽屉（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：
- * 「概览」说明、文档链接、可编辑的名称 / 说明 / 状态（完整定义交给 AI）、认证与连接；「动作」；「试调用」；「历史」。
+ * 头部是状态（草稿 / 已发布）与「发布 / 改回草稿」；「概览」说明、文档链接、可编辑的名称 / 说明（完整定义交给 AI）、认证与连接；「动作」；「试调用」；「历史」。
  * 底部「让 AI 接着完善」打开集成构建助手的新会话并预填；有 manage 权限时可以删除（由列表的确认框处理）。
  */
 export function IntegrationDrawer({
@@ -55,6 +56,8 @@ export function IntegrationDrawer({
   const [draft, setDraft] = useState<BasicsDraft>(base);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [binding, setBinding] = useState(false);
+  const [publishMode, setPublishMode] = useState<"publish" | "unpublish" | null>(null);
   // OAuth 回调地址由服务端给（与发起授权时实际用的一致），不按浏览器地址自己拼
   const [redirectUri, setRedirectUri] = useState<string | undefined>(undefined);
   const dirty = can.edit && open && basicsDirty(draft, base);
@@ -95,7 +98,8 @@ export function IntegrationDrawer({
       const saved = await put<Resource>(`/resources/${resource.id}`, {
         kind: "integration",
         name: draft.name.trim(),
-        data: { ...latest.data, description: draft.description.trim(), status: draft.status },
+        // 只保存名称、说明；状态用头部的「发布 / 改回草稿」（明确的操作，带检查与确认）
+        data: { ...latest.data, description: draft.description.trim() },
       });
       const next = basicsOf(saved);
       setBase(next);
@@ -126,6 +130,13 @@ export function IntegrationDrawer({
           {t("让集成构建助手接着完善")}
         </Button>
       )}
+      {/* 绑定改的是 Agent 配置：成员（K-23）对 Agent 只有查看，不给入口 */}
+      {canEditRole(role) && (
+        <Button variant="ghost" onClick={() => setBinding(true)}>
+          <Link2 />
+          {t("绑定到 Agent…")}
+        </Button>
+      )}
       <span className="ml-auto" />
       {can.remove && (
         <Button variant="ghost" className="text-err-fg" onClick={() => onDelete(resource)}>
@@ -141,7 +152,8 @@ export function IntegrationDrawer({
   return (
     <>
       <Drawer open={open} onClose={guard.requestClose} busy={saving} eyebrow={t("系统集成")} title={resource.name} width={560} footer={footer}>
-        <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)}>
+        <IntegrationStatusBar resource={resource} canEdit={can.edit} onPublish={() => setPublishMode("publish")} onUnpublish={() => setPublishMode("unpublish")} />
+        <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)} className="mt-3">
           <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">
             <TabsTrigger value="overview">{t("概览")}</TabsTrigger>
             <TabsTrigger value="actions">
@@ -181,19 +193,6 @@ export function IntegrationDrawer({
                   <FormRow id="int-description" label={t("说明")}>
                     {(a11y) => <Textarea {...a11y} rows={3} value={draft.description} onChange={(e) => setDraft((x) => ({ ...x, description: e.target.value }))} />}
                   </FormRow>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-ui font-medium text-ink">{t("状态")}</span>
-                    <Segmented
-                      aria-label={t("状态")}
-                      value={draft.status}
-                      onChange={(status) => setDraft((x) => ({ ...x, status }))}
-                      options={[
-                        { value: "draft", label: t("草稿") },
-                        { value: "ready", label: t("可用") },
-                      ]}
-                    />
-                    <span className="text-caption text-ink-3">{draft.status === "ready" ? t("绑定的 Agent 和应用可以调用。") : t("Agent 和应用还不能调用它的动作。")}</span>
-                  </div>
                   <p className="m-0 text-caption text-ink-3">{t("地址、认证和动作请让集成构建助手修改。")}</p>
                   <div>
                     <Button type="submit" size="sm" disabled={!dirty || !!error || saving}>
@@ -217,7 +216,7 @@ export function IntegrationDrawer({
             <IntegrationActionList resource={resource} />
           </TabsContent>
           <TabsContent value="test">
-            <IntegrationTestPanel key={resource.updatedAt} resource={resource} canWrite={role !== "viewer"} />
+            <IntegrationTestPanel key={resource.updatedAt} resource={resource} canWrite={role === "owner" || role === "editor"} />
           </TabsContent>
           <TabsContent value="history">
             <HistoryPanel
@@ -233,6 +232,10 @@ export function IntegrationDrawer({
         </Tabs>
       </Drawer>
       {guard.dialog}
+      <IntegrationPublishDialog integration={resource} mode={publishMode} onClose={() => setPublishMode(null)} onDone={() => refresh().catch(() => {})} />
+      {canEditRole(role) && (
+        <BindAgentsDialog integration={resource} open={binding} onClose={() => setBinding(false)} onBound={() => refresh().catch(() => {})} />
+      )}
     </>
   );
 }

@@ -164,7 +164,8 @@ test("DataPage：运行时版本只给平台管理员看，标签不出现内部
   );
   assert.doesNotMatch(owner, /Pi Core|运行时/);
   assert.match(html, />查看者</);
-  assert.match(html, />PostgreSQL</);
+  // 数据库类型只给平台管理员看（走查 K-48）
+  assert.doesNotMatch(html, /PostgreSQL/);
   // 普通成员看到数据处理说明（保留天数来自服务端），看不到自建部署的说明（.env、data 目录）
   assert.match(html, /数据处理说明/);
   assert.match(html, /运行结束 30 天后删除/);

@@ -2,8 +2,8 @@ import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
-import { deleteSessionUploads, readUpload } from "./engine/uploads";
-import { destroySessionSandbox } from "./engine/sandbox";
+import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
+import { destroySessionSandbox, effectiveSandboxMode } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -44,6 +44,7 @@ import {
   fail,
   ApiError,
   requireEdit,
+  requireRun,
   requireOwner,
   authorize,
   ownSession,
@@ -114,6 +115,8 @@ import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
+import { changeMemberRole, transferOwnership } from "./members";
+import { sendInviteMail } from "./mail";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
 import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
 import { builtinCatalog } from "./engine/catalog";
@@ -288,10 +291,11 @@ async function workspaceData(ctx: Context) {
   const { publish: storedPublish, previewDomain: _legacyPreviewDomain, ...stored } = JSON.parse(w.settings || "{}");
   const platformPublish = platformPublishConfig();
   return {
-    sandboxMode: stored.sandboxMode === "e2b" || stored.sandboxMode === "cloudflare" ? stored.sandboxMode : "external",
     sandboxUrl: "",
     e2bTemplate: "",
     ...stored,
+    // 没设置过执行服务、平台有托管的：显示为平台托管（K-22，与 parseSandboxSettings 的回落一致）
+    sandboxMode: effectiveSandboxMode(stored),
     // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
@@ -550,13 +554,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (batch.length < 300) break;
       }
       const sessions = sessionRows.map(wireSession);
+      // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
+      // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
+      const resources = await listConfigResources(ctx);
+      const settings = await workspaceData(ctx);
+      // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手不推荐
+      const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string"));
+      const { recommendedAgentId } = await import("./recommend");
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
-        // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
-        // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
-        resources: await listConfigResources(ctx),
+        resources,
+        recommendedAgentId: await recommendedAgentId(ctx.workspaceId, new Set(resources.filter((r) => r.kind === "agent").map((r) => r.id)), builders),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
@@ -564,7 +574,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           order: { createdAt: "DESC" },
           take: 100,
         }),
-        settings: (await workspaceData(ctx)),
+        settings,
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
         unreadNotifications: await unreadCount(ctx),
@@ -595,15 +605,32 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts.length === 1) {
         // 添加成员 = 生成一次性邀请链接（不再用所有者设的密码建号、不再静默复用已有账号，安全审查 C1）
         const { token, invite } = await createInvite(ctx, (await json(req, 10000)) as { email: string; role: string });
-        return send(res, { invite, inviteUrl: inviteUrlOf(req, token) });
+        const inviteUrl = inviteUrlOf(req, token);
+        // 发信是可替换的占位（server/mail.ts）：默认不发，界面照旧给链接；emailed 表示这次是否已发出
+        const emailed = await sendInviteMail({ to: invite.email, workspaceName: (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "", inviterName: (await repo(Users).findOne({ where: { id: ctx.userId }, select: { id: true, name: true } }))?.name ?? "", inviteUrl, role: invite.role, expiresAt: invite.expiresAt, locale: requestLocale(req) });
+        return send(res, { invite, inviteUrl, emailed });
       }
       // 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话
       if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));
+      // 改成员角色（K-15）：所有者 / 编辑者 / 查看者；不能改自己，至少保留一位所有者（server/members.ts）
+      if (method === "PATCH" && parts[1] && parts.length === 2) {
+        const b = parse(z.object({ role: z.enum(["owner", "editor", "member", "viewer"]) }), await json(req, 1000));
+        const r = await changeMemberRole(ctx, parts[1], b.role);
+        if (r.changed) await audit(ctx, "member.role", parts[1], { role: r.role, previous: r.previous });
+        return send(res, { ok: true, role: r.role, previous: r.previous });
+      }
+      // 转让所有者身份：对方成为所有者，自己改为编辑者；要输入工作空间名称确认
+      if (method === "POST" && parts[1] && parts[2] === "transfer-owner" && parts.length === 3) {
+        const b = parse(z.object({ confirmName: z.string().max(200) }), await json(req, 1000));
+        const r = await transferOwnership(ctx, parts[1], b.confirmName);
+        await audit(ctx, "member.owner.transfer", parts[1], { role: "owner", previous: r.previous, self: "editor" });
+        return send(res, { ok: true });
+      }
       // 移出成员：名下有资产时 ?transferTo= 指定接收人（docs/superpowers/specs/2026-10-07-asset-governance-design.md §5）
       if (method === "DELETE" && parts[1] && parts.length === 2) {
         const transferTo = url.searchParams.get("transferTo") || null;
         const r = await removeMember(ctx, parts[1], transferTo);
-        await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys });
+        await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys, archivedConversations: r.archivedConversations });
         return send(res, { ok: true, ...r });
       }
     }
@@ -621,6 +648,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...prev, sharing: { ...(prev.sharing ?? {}), publicLinks: b.publicLinks } }) });
       await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
       return send(res, { publicLinks: b.publicLinks });
+    }
+    // 工作空间默认模型（走查 K-03）：新建 Agent、构建助手默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
+    if (parts[0] === "settings" && parts[1] === "default-model" && parts.length === 2 && method === "PATCH") {
+      requireOwner(ctx);
+      const b = parse(z.object({ providerId: z.string().min(1).max(100).nullable() }), await json(req, 1000));
+      if (b.providerId) await resource(ctx, b.providerId, "provider");
+      const { setDefaultProviderId } = await import("./default-model");
+      await setDefaultProviderId(ctx.workspaceId, b.providerId);
+      await audit(ctx, "settings.defaultModel", b.providerId ?? ctx.workspaceId, { providerId: b.providerId });
+      return send(res, { defaultProviderId: b.providerId });
     }
     if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
       requireOwner(ctx);
@@ -780,6 +817,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
         const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
         const data = await validateResource(ctx, b.kind as Kind, input, old?.kind === "agent" ? new Set(agentRefIds(old.data)) : undefined);
+        // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
+        if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";
         if (b.kind === "provider") await validateUrl(data.baseUrl);
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
@@ -926,6 +965,46 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
         return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
       }
+      // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
+      // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
+      if (parts[2] === "oauth-app" && method === "PUT") {
+        requireInteractive(ctx);
+        requireOwner(ctx);
+        const b = parse(z.object({ clientId: z.string().trim().min(1, msg("请填写 Client ID")).max(500), clientSecret: z.string().trim().max(4000).optional() }).strict(), await json(req, 10_000));
+        const cur = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (cur.data.auth?.type !== "oauth2" || !cur.data.auth.oauth) fail(400, "这个集成不使用 OAuth 授权");
+        if (cur.data.auth.oauth!.clientId !== b.clientId)
+          await updateResource(ctx, cur.id, cur.name, { ...cur.data, auth: { ...cur.data.auth, oauth: { ...cur.data.auth.oauth, clientId: b.clientId } } });
+        if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });
+        await audit(ctx, "integration.oauth_app", cur.id, { clientSecret: !!b.clientSecret });
+        const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
+        return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
+      }
+      // 发布（草稿 → 已发布）与改回草稿：要能编辑这个集成；发布前检查与通用更新同一套（server/integrations/publish.ts）
+      if (parts[2] === "publish-check" && method === "GET") {
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        const { publishCheck } = await import("./integrations/publish");
+        const c = await publishCheck(ctx, r);
+        const loc = requestLocale(req);
+        return send(res, { ...c, problems: c.problems.map((x) => translate(loc, x)), warnings: c.warnings.map((x) => translate(loc, x)) });
+      }
+      if ((parts[2] === "publish" || parts[2] === "unpublish") && method === "POST") {
+        requireEdit(ctx);
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (r.permission !== "edit" && r.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: r.name });
+        const status = parts[2] === "publish" ? "ready" : "draft";
+        if (r.data.status === status) return send(res, r);
+        return send(res, await updateResource(ctx, r.id, r.name, { ...r.data, status }));
+      }
+      // 成员请所有者完成设置（K-02）：给每位所有者发一条站内通知，点开就是这个集成；同一个人对同一个集成的未读提醒不重复发
+      if (parts[2] === "setup-request" && method === "POST") {
+        requireInteractive(ctx);
+        if (ctx.role === "owner") fail(400, "你就是工作空间所有者，可以直接完成设置");
+        const r = await resource(ctx, parts[1], "integration");
+        const { requestIntegrationSetup } = await import("./assets/notifications");
+        const sent = await requestIntegrationSetup(ctx, r.id, r.name);
+        return send(res, { sent });
+      }
       // 凭据只能由登录用户在界面里设置 / 清除：API Key 是给自动化调用 Agent 的，不能用来改连接
       if (parts[2] === "credentials") requireInteractive(ctx);
       if (parts[2] === "credentials" && method === "PUT") {
@@ -1003,13 +1082,35 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       requireOwner(ctx);
       return send(res, { providers: builtinCatalog() });
     }
+    // 先测再存（走查 K-32）：用表单里的配置测试，不落库
+    if (parts[0] === "providers" && parts[1] === "test" && parts.length === 2 && method === "POST") {
+      requireOwner(ctx);
+      const b = parse(z.object({ id: z.string().max(100).optional(), name: z.string().trim().min(1).max(80), data: z.any(), secret: z.string().max(12000).optional() }), await json(req, 150000));
+      const { testProviderDraft } = await import("./runtime");
+      return send(res, await testProviderDraft(ctx, b));
+    }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));
     }
+    // Agent 发布 / 改回草稿（统一规范）：要能编辑它；发布前做与前端一致的检查（shared/agent-publish.ts），缺项时 400 列出；写审计
+    if (parts[0] === "agents" && parts[1] && (parts[2] === "publish" || parts[2] === "unpublish") && parts.length === 3 && method === "POST") {
+      requireEdit(ctx);
+      requireInteractive(ctx);
+      const a = await resource(ctx, parts[1], "agent");
+      const publish = parts[2] === "publish";
+      if (publish) {
+        const { publishMissing } = await import("../shared/agent-publish.ts");
+        const missing = publishMissing(a.name, a.data, new Set((await resources(ctx, "provider")).map((p) => p.id)));
+        if (missing.length) fail(400, "还不能发布：{items}", { items: missing.map((m) => translate(requestLocale(req), m)).join(requestLocale(req) === "en" ? ", " : "、") }, { code: "publish_blocked" });
+      }
+      const saved = await updateResource(ctx, a.id, a.name, { ...a.data, status: publish ? "ready" : "draft" });
+      await audit(ctx, publish ? "agent.publish" : "agent.unpublish", a.id, { name: a.name });
+      return send(res, saved);
+    }
     if (parts[0] === "sessions") {
       if (method === "POST" && parts.length === 1) {
-        requireEdit(ctx);
+        requireRun(ctx);
         const b = parse(
           z.object({
             agentId: z.string(),
@@ -1018,6 +1119,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           await json(req, 5000),
         );
         requireAgentScope(ctx, b.agentId);
+        // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
+        const agent = await resource(ctx, b.agentId, "agent");
+        if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
         return send(
           res,
           wireSession(await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME))),
@@ -1025,11 +1129,44 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
-      const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" ? "manage" : "edit");
+      // 移除待发送的附件（DELETE /sessions/:id/uploads/:uploadId）是编辑操作，不是删除会话
+      const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" && parts.length === 2 ? "manage" : "edit");
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
       if (method === "GET" && parts[2] === "artifacts" && parts.length === 3) return send(res, await sessionArtifacts(ctx, s.id));
-      if (method === "GET" && parts[2] === "uploads" && parts[3]) {
+      if (method === "POST" && parts[2] === "uploads" && parts.length === 3) {
+        // 附件预上传（输入框里选好文件就开始传，显示进度）：请求体是文件原始字节，文件名在 ?name=，类型在 Content-Type。
+        // 存成待发送，发消息时 POST runs 的 attachments 按 id 认领
+        if (s.archived) fail(409, "请先取消归档再继续会话");
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > FILE_MAX_BYTES) fail(413, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: url.searchParams.get("name") ?? "" });
+          chunks.push(chunk);
+        }
+        const mimeType = String(req.headers["content-type"] || "application/octet-stream").split(";")[0].trim().toLowerCase();
+        const meta = await saveUpload(ctx, s.id, { name: url.searchParams.get("name") ?? "", mimeType, bytes: Buffer.concat(chunks) });
+        return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size }, 201);
+      }
+      if (method === "DELETE" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
+        await deletePendingUpload(ctx, s.id, parts[3]);
+        return send(res, { ok: true });
+      }
+      if (method === "GET" && parts[2] === "uploads" && parts[3] && parts[4] === "preview") {
+        // 附件缩略图 / 大图：只把位图内联给浏览器（svg、html 等可执行内容一律 404，走下载），并加 CSP 沙箱
+        const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);
+        if (!INLINE_IMAGE_TYPES.has(meta.mimeType)) fail(404, "附件不存在");
+        res.writeHead(200, {
+          "Content-Type": meta.mimeType,
+          "Content-Length": bytes.byteLength,
+          "Cache-Control": "private, max-age=3600",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+        });
+        res.end(bytes);
+        return;
+      }
+      if (method === "GET" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
         // 附件下载：一律 attachment（不在站内内联渲染用户上传的任意内容），nosniff 由全局头保证
         const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);
         res.writeHead(200, {
@@ -1093,7 +1230,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         return send(res, result);
       }
-      requireEdit(ctx);
+      requireRun(ctx);
       if (method === "POST" && parts[2] === "navigate") {
         const b = parse(z.object({ targetId: z.string().nullable() }), await json(req, 5000));
         return send(res, await navigateSession(ctx, s.id, b.targetId));
@@ -1158,6 +1295,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               images: z.array(z.object({ data: z.string().min(1), mimeType: z.string().max(100) })).max(8).optional(),
               // 任意文件附件（server/engine/uploads.ts）：base64，数量 / 大小在 runWithHarness 里校验
               files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
+              // 预先上传的附件（POST /sessions/:id/uploads 返回的 id）：会话页用它，发送不再带文件内容
+              attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -1168,8 +1307,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             .refine((v) => v.args === undefined || v.template !== undefined, {
               message: msg("args 只能配合 template 使用"),
             })
-            .refine((v) => (!v.images?.length && !v.files?.length) || (v.input !== undefined && !v.skill && !v.template), {
-              message: msg("images / files 只能配合 input 使用"),
+            .refine((v) => (!v.images?.length && !v.files?.length && !v.attachments?.length) || (v.input !== undefined && !v.skill && !v.template), {
+              message: msg("images / files / attachments 只能配合 input 使用"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1178,7 +1317,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? { kind: "template", name: b.template, ...(b.args ? { args: b.args } : {}) }
           : b.skill
             ? { kind: "skill", name: b.skill, ...(b.input ? { additionalInstructions: b.input } : {}) }
-            : { kind: "prompt", text: b.input!, ...(b.images?.length ? { images: b.images } : {}), ...(b.files?.length ? { files: b.files } : {}) };
+            : {
+                kind: "prompt",
+                text: b.input!,
+                ...(b.images?.length ? { images: b.images } : {}),
+                ...(b.files?.length ? { files: b.files } : {}),
+                ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
+              };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);
         // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行
@@ -1326,7 +1471,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(
           z.object({
             name: z.string().trim().min(1).max(80),
-            role: z.enum(["editor", "viewer"]).optional(),
+            role: z.enum(["editor", "member", "viewer"]).optional(),
             agentIds: z.array(z.string()).max(50).default([]),
             // 不传 = 默认 90 天（与界面推荐的一致，忘了设的 Key 不会永久有效）；显式 null = 长期有效
             expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
@@ -1355,7 +1500,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       fail(404, "接口不存在");
     }
     if (parts[0] === "agents" && parts[2] === "runs" && method === "POST") {
-      requireEdit(ctx);
+      requireRun(ctx);
       requireAgentScope(ctx, parts[1]);
       const agent = await resource(ctx, parts[1], "agent");
       const b = parse(

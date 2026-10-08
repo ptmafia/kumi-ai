@@ -36,14 +36,14 @@ const AUTH_LABEL: Record<IntegrationConfig["auth"]["type"], () => string> = {
   oauth2: () => "OAuth 2.0",
 };
 
-/** 系统集成行的标签：草稿（运行时不提供它的动作）/ 可用、动作数、认证方式。 */
+/** 系统集成行的标签：草稿（运行时不提供它的动作）/ 已发布、动作数、认证方式。 */
 export function integrationTags(integration: Pick<Resource, "data">): { draft: boolean; statusLabel: string; actionsText: string; authLabel: string } {
   const d = (integration.data ?? {}) as Partial<IntegrationConfig>;
   const draft = d.status !== "ready";
   const n = d.actions?.length ?? 0;
   return {
     draft,
-    statusLabel: draft ? t("草稿") : t("可用"),
+    statusLabel: draft ? t("草稿") : t("status::已发布"),
     actionsText: n === 1 ? t("1 个动作") : t("{n} 个动作", { n }),
     authLabel: (AUTH_LABEL[d.auth?.type ?? "none"] ?? AUTH_LABEL.none)(),
   };

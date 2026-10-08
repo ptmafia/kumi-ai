@@ -11,18 +11,23 @@ export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;
 export type EvalTab = (typeof EVAL_TABS)[number];
 export type AppTab = (typeof APP_TABS)[number];
+/** Agent 编辑页的分区（与 src/features/agents/sections.ts 的 SECTIONS 一致）：?section= 打开时滚动到这一区 */
+export const AGENT_SECTIONS = ["basic", "prompt", "capabilities", "subagents", "approvals", "memory", "runtime", "quality"] as const;
+export type AgentSection = (typeof AGENT_SECTIONS)[number];
 
 export type Route =
   | { name: "home"; agentId?: string }
   | { name: "chat"; sessionId: string }
   | { name: "sessions" }
   | { name: "agents" }
-  | { name: "agent"; agentId: string }
+  /** section：打开后定位到这个分区（首页「去选择模型」→ 模型与运行，走查 K-05） */
+  | { name: "agent"; agentId: string; section?: AgentSection }
   /** id：打开页签里的某一项（系统集成详情） */
   | { name: "connections"; tab: ConnectionTab; id?: string }
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
-  | { name: "settings"; tab: SettingsTab }
+  /** add：模型连接页打开时直接打开「添加模型」表单（首页「去添加模型」） */
+  | { name: "settings"; tab: SettingsTab; add?: true }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
   /** Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览 / 评估任务 / 评估集；agentId 打开某个 Agent 的质量 */
@@ -63,7 +68,7 @@ export function toHash(r: Route): string {
     case "agents":
       return "#/agents";
     case "agent":
-      return `#/agents/${e(r.agentId)}`;
+      return `#/agents/${e(r.agentId)}${r.section ? `?section=${r.section}` : ""}`;
     case "connections":
       return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : ""}`;
     case "assets":
@@ -71,7 +76,7 @@ export function toHash(r: Route): string {
     case "asset":
       return `#/assets/${e(r.assetId)}`;
     case "settings":
-      return `#/settings/${r.tab}`;
+      return `#/settings/${r.tab}${r.add ? "?add=1" : ""}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
@@ -141,8 +146,11 @@ function parse(raw: string): Route {
       return seg[1] ? { name: "chat", sessionId: seg[1] } : HOME;
     case "sessions":
       return { name: "sessions" };
-    case "agents":
-      return seg[1] ? { name: "agent", agentId: seg[1] } : { name: "agents" };
+    case "agents": {
+      if (!seg[1]) return { name: "agents" };
+      const section = new URLSearchParams(query).get("section") ?? undefined;
+      return { name: "agent", agentId: seg[1], ...(inList(AGENT_SECTIONS, section) ? { section } : {}) };
+    }
     case "connections": {
       const id = new URLSearchParams(query).get("id");
       return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : {}) };
@@ -150,8 +158,10 @@ function parse(raw: string): Route {
     case "assets":
       if (seg[1]) return { name: "asset", assetId: seg[1] };
       return new URLSearchParams(query).get("folder") ? { name: "assets", folderId: new URLSearchParams(query).get("folder")! } : { name: "assets" };
-    case "settings":
-      return { name: "settings", tab: inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models" };
+    case "settings": {
+      const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";
+      return { name: "settings", tab, ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}) };
+    }
     case "store":
       return { name: "store" };
     case "evals": {

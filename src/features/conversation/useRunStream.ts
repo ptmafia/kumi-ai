@@ -8,6 +8,7 @@
  * 交给 reducer 判断是否过期；订阅的依赖数组包含 epoch，所以"重新连接"（重新 load() 触发 reset）
  * 即使 activeRun 没变也会重新以 after=0 订阅一次，回放期间的审批与流式文本才能被重建。
  */
+import type { AttachmentRef } from "../../../shared/attachments";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
@@ -128,10 +129,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
    * 409（会话正在运行）或网络错误时，运行可能其实已经在服务端建好了。
    */
   const send = useCallback(
-    async (input: string, files?: { name: string; data: string; mimeType: string }[]): Promise<SendResult> => {
-      dispatch({ type: "sending", input });
+    async (input: string, attachments?: AttachmentRef[]): Promise<SendResult> => {
+      // 附件（已预先上传好的）随这条消息乐观显示，请求里只带 upload id
+      dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}) });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, files?.length ? { input, files } : { input });
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, attachments?.length ? { input, attachments: attachments.map((a) => a.id) } : { input });
         dispatch({ type: "sent", runId: r.runId, input });
         return { ok: true };
       } catch (e) {

@@ -7,6 +7,7 @@
  * 以前是"下次 turns 变化时重试"——流式输出时每个 token 都会重试一次。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isPreviewImage } from "../../../shared/attachments";
 import { apiFetch } from "@/api";
 import { backoffDelay } from "@/lib/backoff";
 import type { Turn } from "./types";
@@ -71,4 +72,56 @@ export function useEntryImages(sessionId: string, turns: Turn[]): (entryId: stri
 
   // 引用只随取到的图片变化（F6：会话的 TurnView 是 memo 的）
   return useCallback((entryId: string, index: number) => urls[keyOf(entryId, index)], [urls]);
+}
+
+/**
+ * 用户消息里图片附件的可显示地址（按 upload id）。刚发出的消息先用本地预览（local，选文件时生成的 blob:），
+ * 没有本地预览的（刷新后的历史消息、别人发的）按 GET /sessions/:id/uploads/:uploadId/preview 取回生成 blob:。
+ * 重试规则同上面的图片块。
+ */
+export function useUploadPreviews(sessionId: string, turns: Turn[], local: ReadonlyMap<string, string>): (uploadId: string) => string | undefined {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [retryTick, setRetryTick] = useState(0);
+  const requested = useRef(new Set<string>());
+  const attempts = useRef(new Map<string, number>());
+  const created = useRef<string[]>([]);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    for (const t of turns)
+      for (const f of t.user?.files ?? []) {
+        if (!isPreviewImage(f.mimeType) || local.has(f.id) || requested.current.has(f.id)) continue;
+        const k = f.id;
+        requested.current.add(k);
+        void apiFetch(`/sessions/${sessionId}/uploads/${encodeURIComponent(k)}/preview`)
+          .then(async (r) => {
+            if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status });
+            const url = URL.createObjectURL(await r.blob());
+            created.current.push(url);
+            setUrls((m) => ({ ...m, [k]: url }));
+          })
+          .catch((e) => {
+            const n = attempts.current.get(k) ?? 0;
+            const delay = imageRetryDelay((e as { status?: number }).status, n);
+            if (delay === null) return;
+            attempts.current.set(k, n + 1);
+            const timer = setTimeout(() => {
+              timers.current.delete(timer);
+              requested.current.delete(k);
+              setRetryTick((x) => x + 1);
+            }, delay);
+            timers.current.add(timer);
+          });
+      }
+  }, [sessionId, turns, local, retryTick]);
+
+  useEffect(
+    () => () => {
+      for (const t of timers.current) clearTimeout(t);
+      for (const u of created.current) URL.revokeObjectURL(u);
+    },
+    [],
+  );
+
+  return useCallback((uploadId: string) => local.get(uploadId) ?? urls[uploadId], [urls, local]);
 }

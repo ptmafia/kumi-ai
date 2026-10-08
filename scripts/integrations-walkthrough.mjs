@@ -1,6 +1,6 @@
 // 系统集成界面走查（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：在临时数据目录上启动生产构建，
 // 本地假平台（API Key 接口 + OAuth 授权 / 令牌端点 + Bearer 接口）用 ALLOW_PRIVATE_INTEGRATIONS 放行。
-// 空状态 → 用集成构建助手新建（打开集成构建助手的新会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
+// 空状态 → 用集成构建助手新建（回首页选中集成构建助手，发第一条消息才建会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
 // 「让集成构建助手接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -64,7 +65,7 @@ await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-intwalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" },
+  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true" }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -118,10 +119,11 @@ try {
     await page.goto(base + "/#/connections/integrations");
     await page.getByText("还没有系统集成").waitFor({ timeout: 10000 });
   });
-  await step(page, "用集成构建助手新建-助手新会话", async () => {
+  await step(page, "用集成构建助手新建-首页选中助手", async () => {
     await page.getByRole("button", { name: "用集成构建助手新建" }).first().click();
-    await page.waitForURL(/#\/c\//, { timeout: 15000 });
-    await page.getByText("集成构建助手").first().waitFor({ timeout: 15000 });
+    // 不先建空会话（走查 K-17）：回首页选中助手，开场问题在输入框下面
+    await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
+    await page.getByRole("button", { name: "选择 Agent" }).filter({ hasText: "集成构建助手" }).waitFor({ timeout: 15000 });
   });
 
   // ---- 模拟 AI 的 save_integration：经接口建三个集成
@@ -192,17 +194,26 @@ try {
   await step(page, "API-Key集成-试调读操作", async () => {
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("tab", { name: "试调用" }).click();
-    const input = dlg.getByLabel("参数（JSON）");
-    if (!(await input.inputValue()).includes('"limit"')) throw new Error("没有预填必填参数");
-    await input.fill('{ "limit": 2 }');
+    // 按参数定义生成的表单（标签用 description，必填标星）；必填没填时先提示
+    const limit = dlg.getByLabel(/最多返回几条/);
     await dlg.getByRole("button", { name: "调用", exact: true }).click();
-    await dlg.getByText("状态 200").waitFor({ timeout: 15000 });
+    await dlg.getByText("请填写这一项").waitFor({ timeout: 5000 });
+    await limit.fill("2");
+    // 表单与 JSON 互切不丢值
+    await dlg.getByRole("button", { name: "编辑 JSON" }).click();
+    if (!(await dlg.getByLabel("参数（JSON）").inputValue()).includes('"limit": 2')) throw new Error("切到 JSON 后没有带上表单里的值");
+    await dlg.getByRole("button", { name: "用表单填写" }).click();
+    if ((await dlg.getByLabel(/最多返回几条/).inputValue()) !== "2") throw new Error("切回表单后值丢了");
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("成功", { exact: true }).waitFor({ timeout: 15000 });
     await dlg.getByText("北辰贸易", { exact: false }).first().waitFor();
   });
   await step(page, "API-Key集成-写操作要确认", async () => {
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("combobox", { name: "动作" }).click();
     await page.getByRole("option", { name: /更新阶段/ }).click();
+    await dlg.getByLabel(/^id/).fill("c1");
+    await dlg.getByLabel(/^stage/).fill("已签约");
     await dlg.getByRole("button", { name: "调用（写操作）" }).click();
     await page.getByRole("alertdialog").getByText("这会修改", { exact: false }).waitFor();
   });
@@ -230,7 +241,7 @@ try {
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("tab", { name: "试调用" }).click();
     await dlg.getByRole("button", { name: "调用", exact: true }).click();
-    await dlg.getByText("状态 200").waitFor({ timeout: 15000 });
+    await dlg.getByText(/^成功/).waitFor({ timeout: 15000 });
   });
   await step(page, "列表-连接状态已更新", async () => {
     await page.keyboard.press("Escape");
@@ -239,7 +250,7 @@ try {
   await step(page, "让集成构建助手接着完善", async () => {
     await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
     await page.getByRole("dialog").getByRole("button", { name: "让集成构建助手接着完善" }).click();
-    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 10000 });
     const v = await box.inputValue();

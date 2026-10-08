@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PermissionNote } from "@/components/PermissionNote";
 import { Button } from "@/components/ui/button";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canEditRole, canRun } from "@/app/permissions";
 import { toHash } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
@@ -17,7 +17,9 @@ import { useViewport } from "@/lib/useViewport";
 import { useAgentActions } from "../agentActions";
 import { EMPTY_DEBUG, SAVE_AND_RETRY, handoffDraft, peekEditorHandoff, setEditorHandoff, takeEditorHandoff, unsavedBarState, type DebugStatus } from "../debug";
 import { deleteBlockedReason } from "../listModel";
-import { FIELD_LABEL, type DraftKey } from "../model";
+import { FIELD_LABEL, joinList, type DraftKey } from "../model";
+import { canStartWith, publishBlockers, unpublishImpact } from "../publish";
+import { post } from "@/api";
 import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel, type SectionId } from "../sections";
 import { BasicSection, PromptSection } from "./BasicSections";
 import { ApprovalSection, CapabilitySection, SubAgentSection } from "./CapabilitySections";
@@ -40,6 +42,9 @@ type Created = { saved: Resource<AgentConfig>; send: string | null };
 const announceCreated = (saved: Resource<AgentConfig>) =>
   toast.success(t("Agent 已保存"), { action: { label: t("打开"), onClick: () => go({ name: "agent", agentId: saved.id }) } });
 
+/** 定位到的控件短暂高亮（ring 不占布局） */
+const SECTION_HIGHLIGHT = ["ring-2", "ring-accent-ink", "ring-offset-2"];
+
 const motion = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
 /**
@@ -58,7 +63,7 @@ function focusField(field: string) {
 }
 
 /** Agent 编辑器（spec §9）：左边约 52% 是配置，右栏是调试对话（DebugPanel，查看者没有）。 */
-export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; agentId: string; refresh: () => Promise<void> }) {
+export function AgentEditorPage({ data, agentId, section, refresh }: { data: Bootstrap; agentId: string; section?: SectionId; refresh: () => Promise<void> }) {
   const isNew = agentId === "new";
   const canEdit = canEditRole(data.workspace.role);
   // 新建保存后交接过来的内容（裁定 M2-12，终审 Minor 1、2）：渲染时先读一份给表单和调试框做初始值，下面的 effect 再取走
@@ -90,6 +95,7 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     askOverwrite: overwrite.ask,
     onInvalid: focusField,
     initialDraft: (base) => handoffDraft(base, handoff),
+    defaultProviderId: data.settings.defaultProviderId,
   });
   const blocking = canEdit && form.dirty && !removed;
   // 离开确认框开着时新建保存成功了：等用户选完再决定换到新地址还是只提示（终审 I1）
@@ -97,6 +103,8 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
   const mounted = useRef(false);
   const [discarding, setDiscarding] = useState(false);
   const [sharing, setSharing] = useState(false);
+  // 发布 / 改回草稿（统一规范：明确的操作 + 检查 + 写清影响的确认；「保存」只保存内容）
+  const [publishing, setPublishing] = useState<"publish" | "unpublish" | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   // 窄屏（< 768px）：编辑区占满宽度，调试区改成覆盖层（宽屏、中屏仍是左右两栏）
   const narrow = useViewport() === "narrow";
@@ -233,6 +241,22 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
     else timer = setTimeout(unlock, 800);
   };
 
+  // 带 ?section= 打开（首页「去选择模型」，走查 K-05）：滚到那一区；模型与运行区再聚焦「模型连接」下拉并高亮 2 秒
+  useEffect(() => {
+    if (!section || (!isNew && !original)) return;
+    const frame = requestAnimationFrame(() => {
+      jump(section);
+      if (section !== "runtime") return;
+      const el = document.getElementById(fieldDomId("providerId"));
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.classList.add(...SECTION_HIGHLIGHT);
+      setTimeout(() => el.classList.remove(...SECTION_HIGHLIGHT), 2000);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开时定位一次
+  }, []);
+
   if (isNew && !canEdit)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -265,14 +289,18 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
       <EditorHeader
         name={title}
         color={d.color}
-        status={d.status}
+        status={original?.data?.status === "ready" ? "ready" : "draft"}
         isNew={isNew}
         canEdit={canEdit}
         savedAt={lastSavedAt.current}
         saving={form.saving}
         saveDisabledReason={removed ? t("这个 Agent 已被删除，无法保存") : form.canSave ? null : t("没有需要保存的更改")}
         onBack={() => go({ name: "agents" })}
-        onToggleStatus={() => form.set("status", d.status === "ready" ? "draft" : "ready")}
+        // 成员也能用（K-23），但草稿只有对它有编辑权限的人能用（与首页、列表、服务端一致）
+        onStart={original && !removed && canRun(data.workspace.role) && canStartWith(original) ? () => go({ name: "home", agentId: original.id }) : undefined}
+        onPublish={original && !removed ? () => setPublishing("publish") : undefined}
+        onUnpublish={original && !removed ? () => setPublishing("unpublish") : undefined}
+        dirty={form.dirty}
         onSave={() => void saveAgent()}
         onHistory={original ? () => setHistoryOpen(true) : undefined}
         onCopy={original ? () => void actions.copy(original) : undefined}
@@ -282,7 +310,11 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         deleteBlockedReason={original ? deleteBlockedReason(original.id, data.sessions) : null}
       />
       {!canEdit && (
-        <PermissionNote className="mx-5 mt-3">{t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
+        <PermissionNote className="mx-5 mt-3">{data.workspace.role === "member"
+            ? original && !canStartWith(original)
+              ? t("你是成员：这个 Agent 还是草稿，发布后才能用它开始会话；可以查看全部配置，但不能修改。")
+              : t("你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")
+            : t("你是查看者：可以查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。")}</PermissionNote>
       )}
       {removed && (
         <p role="alert" className="mx-5 mt-3 mb-0 flex items-center gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
@@ -382,6 +414,46 @@ export function AgentEditorPage({ data, agentId, refresh }: { data: Bootstrap; a
         confirmLabel={t("放弃更改")}
         onConfirm={async () => form.discard()}
       />
+      {original && (
+        <ConfirmDialog
+          open={publishing === "publish"}
+          onClose={() => setPublishing(null)}
+          tone="primary"
+          title={t("发布「{name}」？", { name: original.name })}
+          description={t("发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有能编辑它的人可以用。")}
+          blockedReason={(() => {
+            const missing = publishBlockers(original, data.resources, { dirty: form.dirty });
+            return missing.length ? t("还不能发布：{items}", { items: joinList(missing) }) : null;
+          })()}
+          confirmLabel={t("发布")}
+          errorPrefix={t("发布失败：")}
+          successMessage={t("已发布「{name}」", { name: original.name })}
+          onConfirm={async () => {
+            await post(`/agents/${original.id}/publish`, {});
+            await refresh().catch(() => {});
+          }}
+        />
+      )}
+      {original && (
+        <ConfirmDialog
+          open={publishing === "unpublish"}
+          onClose={() => setPublishing(null)}
+          title={t("把「{name}」改回草稿？", { name: original.name })}
+          description={(() => {
+            const { parents } = unpublishImpact(original, data.resources);
+            const base = t("改回草稿后，只有能编辑它的人可以用它开始新会话，只能查看它的成员首页上不再显示它；已有的会话不受影响。");
+            const extra = parents === 1 ? t("另有 1 个 Agent 把它作为子 Agent，这个委派不受影响。") : parents > 1 ? t("另有 {n} 个 Agent 把它作为子 Agent，这些委派不受影响。", { n: parents }) : "";
+            return base + extra;
+          })()}
+          confirmLabel={t("改回草稿")}
+          errorPrefix={t("改回草稿失败：")}
+          successMessage={t("已把「{name}」改回草稿", { name: original.name })}
+          onConfirm={async () => {
+            await post(`/agents/${original.id}/unpublish`, {});
+            await refresh().catch(() => {});
+          }}
+        />
+      )}
       {sharing && original && <ShareDialog assetId={original.id} name={original.name} kind="agent" onClose={() => setSharing(false)} onSaved={() => void refresh().catch(() => {})} />}
     </div>
   );

@@ -466,10 +466,27 @@ export async function openrouterModels(
   }
 }
 export async function testProvider(ctx: Context, rid: string) {
-  const p = await resource(ctx, rid, "provider"),
-    model = modelFor(p, "", 32);
+  const p = await resource(ctx, rid, "provider");
   const apiKey = await resourceSecret(ctx, rid);
   if (!apiKey) fail(400, "请先保存模型 API Key");
+  return testProviderConfig(p, apiKey);
+}
+/**
+ * 用表单里还没保存的配置测试（走查 K-32：先测再存，测试失败不留下坏连接）。id：改已有连接时传，没填新密钥就用已存的那个。
+ * 配置经与保存相同的校验（validateResource + 地址检查），不落库。
+ */
+export async function testProviderDraft(ctx: Context, b: { id?: string; name: string; data?: unknown; secret?: string }) {
+  const { validateResource } = await import("./store");
+  const { validateUrl } = await import("./network");
+  const data = await validateResource(ctx, "provider", b.data);
+  if (data.baseUrl) await validateUrl(data.baseUrl);
+  const existing = b.id ? await resource(ctx, b.id, "provider") : null;
+  const apiKey = b.secret?.trim() || (existing ? await resourceSecret(ctx, existing.id) : "");
+  if (!apiKey) fail(400, "请填写 API Key；无密钥的本地兼容服务可以填 local");
+  return testProviderConfig({ ...(existing ?? { id: "provider_draft", workspaceId: ctx.workspaceId, kind: "provider", hasSecret: true, createdAt: 0, updatedAt: 0 }), name: b.name, data } as Resource, apiKey);
+}
+async function testProviderConfig(p: Resource, apiKey: string) {
+  const model = modelFor(p, "", 32);
   const result = await streamFor(p)(
     model as any,
     {

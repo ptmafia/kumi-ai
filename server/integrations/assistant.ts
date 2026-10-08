@@ -1,13 +1,14 @@
 // 集成构建助手（docs/superpowers/specs/2026-10-07-integrations-design.md §5「用 AI 新建集成」）：
 // 开了「允许创建系统集成」（integrationCreator）的 Agent，每个工作空间一个，第一次用时自动建，id 记在工作空间设置 integrationBuilder.agentId。
 // 做法与应用构建助手一致（server/engine/apps/creation.ts ensureBuilderAgent）：锁工作空间行，并发只建一个；
-// 模型用工作空间第一个模型连接，没有就是演示模型（之后有了模型连接时自动换上）。
+// 模型用工作空间默认模型（server/default-model.ts），没有就是演示模型（之后有了模型连接时自动换上）。
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
-import { addResource, agentSchema, parse, requireEdit, resource, resources, transaction, updateResource, type Context } from "../store";
+import { addResource, agentSchema, parse, requireEdit, resource, transaction, updateResource, type Context } from "../store";
 import { lockTree } from "../assets/paths";
+import { workspaceDefaultProvider } from "../default-model.ts";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import type { AgentConfig, Resource } from "../../shared/types.ts";
+import type { AgentConfig } from "../../shared/types.ts";
 
 /** 助手的名称、说明、提示词、开场问题（中文是键，按发起人的语言写入） */
 export const ASSISTANT_NAME = msg("集成构建助手");
@@ -32,7 +33,7 @@ const assistantIdOf = (settings: string | null | undefined): string | null => {
 
 /**
  * 返回集成构建助手的 Agent id，没有（或已被删、调用者看不到）就新建一个。要编辑者以上（建 Agent 的权限）。
- * 已有的助手只在还用着演示模型、而工作空间已经有模型连接时换上第一个模型连接，其余配置不动（用户可能改过）。
+ * 已有的助手只在还用着演示模型、而工作空间已经有模型连接时换上默认模型，其余配置不动（用户可能改过）。
  */
 export async function ensureIntegrationAssistant(ctx: Context, locale: Locale): Promise<string> {
   requireEdit(ctx);
@@ -40,7 +41,7 @@ export async function ensureIntegrationAssistant(ctx: Context, locale: Locale): 
     await lockTree(ctx.workspaceId);
     const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
     const settings = row?.settings ?? "{}";
-    const first = (await resources(ctx, "provider"))[0] as Resource | undefined;
+    const first = await workspaceDefaultProvider(ctx);
     const existingId = assistantIdOf(settings);
     if (existingId) {
       const a = await resource(ctx, existingId, "agent").catch(() => null);

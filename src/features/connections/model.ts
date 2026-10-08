@@ -14,6 +14,14 @@ export const joinList = (items: string[]) => items.join(locale() === "en" ? ", "
 
 export type ConnKind = "tool" | "mcp";
 export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("技能"), memory: t("记忆"), integrations: t("系统集成") };
+/** 每个页签一句话（走查 K-42）：业务用户分不清工具、MCP、系统集成，说清各自是什么、什么时候用 */
+export const TAB_DESCRIPTION: Record<ConnectionTab, string> = {
+  tools: t("工具：Agent 能做的单个动作，比如查一个接口、算一个指标。"),
+  mcp: t("MCP：别的服务提供的一整组现成工具，接上就能用。"),
+  skills: t("技能：整理好的做法和业务知识，Agent 做相关任务时按需读取。"),
+  memory: t("记忆：希望 Agent 长期记住的事实和偏好。"),
+  integrations: t("系统集成：连接 Google、Slack 等平台的账号，让 Agent 读写那里的数据。"),
+};
 
 /** Tab 上显示的是未过滤的总数（基线 §4）。 */
 export function tabCounts(resources: Resource[]): Record<ConnectionTab, number> {

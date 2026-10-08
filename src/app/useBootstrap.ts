@@ -1,4 +1,5 @@
-import { adoptAccountLocale } from "@/lib/i18n";
+import { adoptAccountLocale, locale } from "@/lib/i18n";
+import { localizeExamples } from "../../shared/example-content.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, patch, setWorkspace, workspaceId } from "@/api";
 import type { Bootstrap } from "../../shared/types";
@@ -22,7 +23,8 @@ export function useBootstrap(currentSessionId: string | null) {
   const loaderRef = useRef<ReturnType<typeof createBootstrapLoader> | null>(null);
   if (!loaderRef.current)
     loaderRef.current = createBootstrapLoader({
-      fetchBootstrap: () => api<Bootstrap>("/bootstrap"),
+      // 示例内容（新工作空间自带的 Agent、工具、技能）按看的人的界面语言显示（走查 K-50）
+      fetchBootstrap: () => api<Bootstrap>("/bootstrap").then((b) => ({ ...b, resources: localizeExamples(b.resources ?? [], locale()) })),
       fetchAuthStatus: () => api<{ setupRequired: boolean; user: unknown }>("/auth/status"),
       getWorkspaceId: () => workspaceId,
       setWorkspace,

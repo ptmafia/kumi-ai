@@ -17,8 +17,20 @@ export type Connection = {
   needsReauth?: boolean;
   /** 只有单个接口、OAuth 集成才有：要在平台登记的回调地址（服务端按实际使用的地址给） */
   redirectUri?: string;
+  /** OAuth 集成还没登记 Client ID（K-02）：所有者完成设置之前谁都连不上 */
+  setupRequired?: boolean;
 };
 export type ConnectionMap = Record<string, Connection>;
+
+/**
+ * OAuth 集成的分步设置（K-02）：① 在平台创建 OAuth 应用 ② 所有者填 Client ID 与 Client Secret ③ 授权 / 每个人连接自己的账号。
+ * 平台那边做没做完无从得知：登记了 Client ID 就当前两步完成；第三步看当前用户（或工作空间）连上没有。
+ */
+export function oauthSteps(r: Pick<Resource, "data">, c: Partial<Connection> | undefined): { app: boolean; credentials: boolean; connect: boolean; current: "app" | "credentials" | "connect" | null } {
+  const registered = !!configOf(r).auth?.oauth?.clientId;
+  const connect = registered && !!c?.connected;
+  return { app: registered, credentials: registered, connect, current: !registered ? "app" : !connect ? "connect" : null };
+}
 /** 连接状态：还没查到（loading）时不显示 */
 export type ConnectionState = "connected" | "disconnected" | "reauth" | "unknown";
 
@@ -206,8 +218,8 @@ export function basicsError(d: BasicsDraft): string | null {
 }
 
 /** 当前用户对这个集成能做什么：编辑看资产权限（没有资产权限信息时按角色），删除要 manage */
-export function integrationAbilities(r: Pick<Resource, "permission">, role: "owner" | "editor" | "viewer") {
-  const edit = r.permission ? r.permission === "edit" || r.permission === "manage" : role !== "viewer";
+export function integrationAbilities(r: Pick<Resource, "permission">, role: "owner" | "editor" | "member" | "viewer") {
+  const edit = r.permission ? r.permission === "edit" || r.permission === "manage" : role === "owner" || role === "editor";
   const remove = r.permission ? r.permission === "manage" : role === "owner";
   return { edit, remove };
 }

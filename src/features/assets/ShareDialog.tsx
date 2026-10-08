@@ -6,6 +6,7 @@ import { go } from "@/app/useRoute";
 import { joinList } from "../connections/model";
 import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,6 +26,33 @@ type Person = { id: string; name: string; email: string; role: string };
 
 export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("工作空间成员都可以查看"), edit: t("工作空间成员都可以编辑") };
 const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
+
+/**
+ * 按类型换词（K-34）：应用是「使用 / 修改」，Agent 是「使用 / 编辑」，其余是「查看 / 编辑」；
+ * 「分享目录时，目录里的内容一起分享」只在目录上说。
+ */
+export function shareWords(kind: AssetKind | undefined): { permission: Record<Grant["permission"], string>; visibility: Record<AssetVisibility, string>; description: string } {
+  const base = t("所有者和被授予「可管理」的人可以修改分享设置。");
+  if (kind === "app")
+    return {
+      permission: { view: t("可以使用"), edit: t("可以修改"), manage: t("可管理") },
+      visibility: { private: VISIBILITY_LABEL.private, view: t("工作空间成员都可以使用"), edit: t("工作空间成员都可以修改") },
+      description: base,
+    };
+  if (kind === "agent")
+    return {
+      permission: { view: t("可以使用"), edit: t("可以编辑"), manage: t("可管理") },
+      visibility: { private: VISIBILITY_LABEL.private, view: t("工作空间成员都可以使用"), edit: VISIBILITY_LABEL.edit },
+      description: base,
+    };
+  return { permission: PERMISSION_LABEL, visibility: VISIBILITY_LABEL, description: kind === "folder" ? t("所有者和被授予「可管理」的人可以修改分享设置。分享目录时，目录里的内容一起分享。") : base };
+}
+
+/** 成员这一段有没有改动（K-34：只有它要点「保存成员设置」，链接是即时生效的） */
+export function membersDirty(a: Pick<Sharing, "visibility" | "grants">, b: Pick<Sharing, "visibility" | "grants">): boolean {
+  if (a.visibility !== b.visibility || a.grants.length !== b.grants.length) return true;
+  return a.grants.some((g, i) => g.userId !== b.grants[i].userId || g.permission !== b.grants[i].permission);
+}
 /** 每种链接的显示文案（整句，不拼接：英文 / 日文的语序与大小写不同） */
 const AUDIENCE: Record<LinkAudience, { label: string; url: string; copy: string; revoke: string }> = {
   workspace: { label: t("工作空间链接"), url: t("工作空间链接地址"), copy: t("复制工作空间链接"), revoke: t("撤销工作空间链接") },
@@ -60,11 +88,17 @@ export function ShareDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState("");
+  const [loaded, setLoaded] = useState<Sharing | null>(null);
+  const words = shareWords(kind);
+  // K-39：应用从「不对全员开放」改成对全员开放时，可以顺便通知工作空间成员（默认勾上）
+  const [notifyMembers, setNotifyMembers] = useState(true);
+  const offerNotify = kind === "app" && loaded?.visibility === "private" && !!sharing && sharing.visibility !== "private";
 
   useEffect(() => {
     Promise.all([api<Sharing>(`/assets/${assetId}/sharing`), api<Person[]>("/workspace/people")])
       .then(([s, p]) => {
         setSharing(s);
+        setLoaded(s);
         setPeople(p);
       })
       .catch((e) => setError((e as Error).message));
@@ -74,11 +108,12 @@ export function ShareDialog({
   const candidates = sharing ? people.filter((p) => p.id !== sharing.ownerId && !sharing.grants.some((g) => g.userId === p.id)) : [];
   const setGrants = (grants: Grant[]) => setSharing((s) => (s ? { ...s, grants } : s));
 
+  const dirty = !!sharing && !!loaded && membersDirty(loaded, sharing);
   const save = async () => {
     if (!sharing) return;
     setSaving(true);
     try {
-      const out = await put<Sharing>(`/assets/${assetId}/sharing`, { visibility: sharing.visibility, grants: sharing.grants });
+      const out = await put<Sharing>(`/assets/${assetId}/sharing`, { visibility: sharing.visibility, grants: sharing.grants, ...(offerNotify && notifyMembers ? { notifyMembers: true } : {}) });
       toast.success(t("分享设置已保存"));
       onSaved?.(out);
       onClose();
@@ -95,7 +130,7 @@ export function ShareDialog({
         <DialogHeader>
           {/* 标题用固定短句，名字放在下面的芯片里（日文评审 #12） */}
           <DialogTitle>{t("分享设置")}</DialogTitle>
-          <DialogDescription>{t("所有者和被授予「可管理」的人可以修改分享设置。分享目录时，目录里的内容一起分享。")}</DialogDescription>
+          <DialogDescription>{words.description}</DialogDescription>
         </DialogHeader>
         <NameChip name={name} className="mb-0" />
         {error ? (
@@ -113,7 +148,7 @@ export function ShareDialog({
               <h3 id={`members-${assetId}`} className="m-0 text-ui font-semibold text-ink">
                 {t("成员")}
               </h3>
-              <span className="text-caption text-ink-3">{t("点「保存」后生效")}</span>
+              <span className="text-caption text-ink-3">{t("点「保存成员设置」后生效")}</span>
             </header>
             {sharing.inherited && (
               // 跟随目录（docs/superpowers/specs/2026-10-07-folder-permissions-design.md §4）：目录给的权限对它同样生效，这里只能在其上「多给」
@@ -155,12 +190,18 @@ export function ShareDialog({
                 <SelectContent>
                   {(Object.keys(VISIBILITY_LABEL) as AssetVisibility[]).map((v) => (
                     <SelectItem key={v} value={v}>
-                      {v === "private" && sharing.inherited ? t("跟随目录（不额外开放）") : VISIBILITY_LABEL[v]}
+                      {v === "private" && sharing.inherited ? t("跟随目录（不额外开放）") : words.visibility[v]}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </label>
+            {offerNotify && (
+              <label className="flex items-center gap-2 text-caption text-ink-2">
+                <Checkbox checked={notifyMembers} onCheckedChange={(v) => setNotifyMembers(!!v)} />
+                {t("通知工作空间成员（站内通知）")}
+              </label>
+            )}
             <div className="flex flex-col gap-1.5">
               <span className="text-caption font-medium text-ink-2">{t("指定成员")}</span>
               <ul aria-label={t("已授权的成员")} className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -177,9 +218,9 @@ export function ShareDialog({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {(Object.keys(PERMISSION_LABEL) as Grant["permission"][]).map((p) => (
+                          {(Object.keys(words.permission) as Grant["permission"][]).map((p) => (
                             <SelectItem key={p} value={p}>
-                              {PERMISSION_LABEL[p]}
+                              {words.permission[p]}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -191,7 +232,7 @@ export function ShareDialog({
                   </li>
                 ))}
               </ul>
-              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「工作空间设置 → 成员」里邀请后就可以分享给对方。")}</p>}
+              {candidates.length === 0 && sharing.grants.length === 0 && <p className="m-0 text-caption text-ink-3">{t("工作空间里还没有其他成员；在「设置 → 成员」里邀请后就可以分享给对方。")}</p>}
               {candidates.length > 0 && (
                 <Select
                   value={adding}
@@ -230,11 +271,12 @@ export function ShareDialog({
           </div>
         )}
         <DialogFooter>
+          {/* K-34：底部按钮只管成员这一段（链接即时生效）；没有改动时「保存成员设置」不可点，按钮写「关闭」 */}
           <Button variant="secondary" onClick={onClose}>
-            {t("取消")}
+            {dirty ? t("取消") : t("关闭")}
           </Button>
-          <Button disabled={!sharing || saving} onClick={() => void save()}>
-            {saving ? t("保存中…") : t("保存")}
+          <Button disabled={!sharing || saving || !dirty} onClick={() => void save()}>
+            {saving ? t("保存中…") : t("保存成员设置")}
           </Button>
         </DialogFooter>
       </DialogContent>

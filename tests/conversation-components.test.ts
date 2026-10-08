@@ -374,14 +374,14 @@ test("Composer：有附件时显示缩略图与移除按钮；附件按钮存在
       onSend: () => {},
       onSteer: () => {},
       onStop: () => {},
-      attachments: [{ id: "a1", name: "shot.png", mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" }],
+      attachments: [{ id: "a1", name: "shot.png", mimeType: "image/png", size: 4, previewUrl: "blob:shot", status: "done", uploadId: "up_0123456789abcdef0123" }],
       onAttach: () => {},
       onRemoveAttachment: () => {},
     }),
   );
   assert.match(html, /aria-label="移除附件 shot\.png"/);
   assert.match(html, /aria-label="添加附件"/);
-  assert.match(html, /<img[^>]*src="data:image\/png;base64,AAAA"/);
+  assert.match(html, /<img[^>]*src="blob:shot"/);
 });
 
 test("Composer：非图片附件显示为文件卡（名称与大小），不渲染 <img>；附件选择器接受任意文件", async () => {
@@ -395,7 +395,7 @@ test("Composer：非图片附件显示为文件卡（名称与大小），不渲
       onSend: () => {},
       onSteer: () => {},
       onStop: () => {},
-      attachments: [{ id: "a2", name: "报表.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", dataUrl: "data:application/octet-stream;base64,AAAA", size: 3 * 1024 }],
+      attachments: [{ id: "a2", name: "报表.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 3 * 1024, status: "done", uploadId: "up_0123456789abcdef0125" }],
       onAttach: () => {},
       onRemoveAttachment: () => {},
     }),
@@ -405,6 +405,23 @@ test("Composer：非图片附件显示为文件卡（名称与大小），不渲
   assert.doesNotMatch(html, /<img[^>]*报表/);
   assert.match(html, /aria-label="添加附件"/);
   assert.doesNotMatch(html, /accept="image/);
+});
+
+test("UserMessage：图片附件显示缩略图（地址由 fileSrc 给出，可点开大图），非图片附件显示文件卡；有图片附件时不重复显示图片块", () => {
+  const files = [
+    { id: "up_0123456789abcdef0123", name: "shot.png", mimeType: "image/png", size: 2048 },
+    { id: "up_0123456789abcdef0124", name: "说明.pdf", mimeType: "application/pdf", size: 4096 },
+  ];
+  const html = renderToStaticMarkup(
+    h(UserMessage, { text: "看图", createdAt: 0, files, images: [{ index: 1, mimeType: "image/png" }], imageSrc: () => "blob:block", fileSrc: (id: string) => (id.endsWith("23") ? "blob:local-shot" : undefined), onDownloadFile: () => {} }),
+  );
+  assert.match(html, /<img[^>]*src="blob:local-shot"[^>]*alt="shot\.png"|<img[^>]*alt="shot\.png"[^>]*src="blob:local-shot"/);
+  assert.match(html, /aria-label="查看大图 shot\.png"/);
+  assert.match(html, /aria-label="下载附件 说明\.pdf"/);
+  assert.doesNotMatch(html, /blob:block/, "图片附件已显示缩略图，不再重复显示图片块");
+  // 地址还没取到：显示占位，不是空白
+  const loading = renderToStaticMarkup(h(UserMessage, { text: "看图", createdAt: 0, files: files.slice(0, 1), fileSrc: () => undefined }));
+  assert.match(loading, /data-attachment-loading/);
 });
 
 test("UserMessage：带文件附件时渲染下载按钮（aria-label 含文件名）", () => {
@@ -461,4 +478,19 @@ test("UserMessage：调用技能的消息把技能名显示成标签，气泡里
   assert.doesNotMatch(html, />\/app-creator 做个待办</);
   const plain = renderToStaticMarkup(h(UserMessage, { text: "/etc/hosts 怎么改", createdAt: 0 }));
   assert.doesNotMatch(plain, /data-skill-chip/);
+});
+
+test("Transcript（跨分支：集成卡片 × 成员角色）：成员能看集成卡片、去连接，但没有「发布…」「绑定到 Agent…」；能改配置的人有", () => {
+  const integ = (status: string) => ({
+    type: "steps",
+    id: "steps-i",
+    steps: [step({ id: "c7", kind: "tool", kindLabel: "工具", name: "试调用", toolName: "test_integration", integration: { id: "integration_1", name: "Google Sheets", status, connected: true } })],
+  });
+  const member = (status: string) => transcript({ turns: [turnWith(integ(status))], canEdit: true, canConfigure: false });
+  const editor = (status: string) => transcript({ turns: [turnWith(integ(status))], canEdit: true, canConfigure: true });
+  assert.match(member("draft"), /Google Sheets/);
+  assert.doesNotMatch(member("draft"), /发布…/);
+  assert.doesNotMatch(member("ready"), /绑定到 Agent…/);
+  assert.match(editor("draft"), /发布…/);
+  assert.match(editor("ready"), /绑定到 Agent…/);
 });

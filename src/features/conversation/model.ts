@@ -33,6 +33,8 @@ export type BuildInput = {
   label: Labeler;
   /** 发送下一条消息后、后端确认（新一轮消息真正落到 messages 里）之前，先临时显示这一轮（fix F9）。 */
   pendingUser?: string | null;
+  /** 随 pendingUser 一起发出的附件：乐观显示在那条用户消息里 */
+  pendingAttachments?: { id: string; name: string; mimeType: string; size: number }[] | null;
   /**
    * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
    * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
@@ -157,8 +159,8 @@ function sameArgs(a: unknown, b: unknown) {
 }
 
 function makeStep(id: string, toolName: string, args: Record<string, unknown>, label: Labeler): Step {
-  const info = label(toolName, args);
-  return { id, ...info, toolName, args, argsSummary: argsSummary(toolName, args), status: "running", children: [] };
+  const { integration, ...info } = label(toolName, args);
+  return { id, ...info, ...(integration ? { integrationTool: integration } : {}), toolName, args, argsSummary: argsSummary(toolName, args), status: "running", children: [] };
 }
 
 type StepMeta = { step: Step; msgId: string; index: number; startedAt: number };
@@ -177,7 +179,7 @@ function stepInterval(
 }
 
 export function buildTurns(input: BuildInput): Turn[] {
-  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, lastRun } = input;
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, lastRun } = input;
   const turns: Turn[] = [];
   const stepById = new Map<string, StepMeta>();
   /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
@@ -287,7 +289,12 @@ export function buildTurns(input: BuildInput): Turn[] {
   // fix F9：已经发出下一条消息、后端还没确认时，先追加一轮 pending 用户消息；后面所有"最后一轮"相关的
   // 逻辑（运行中标记、awaiting、流式文本、提示、错误）都落在这一轮上，上一轮不再被当成运行中。
   if (pendingUser) {
-    turns.push({ id: "pending-user", user: { id: "pending-user", text: pendingUser, createdAt: Date.now() }, items: [], running: false });
+    turns.push({
+      id: "pending-user",
+      user: { id: "pending-user", text: pendingUser, createdAt: Date.now(), ...(pendingAttachments?.length ? { files: pendingAttachments } : {}) },
+      items: [],
+      running: false,
+    });
   }
 
   // 实时状态合并（只影响最后一轮）
@@ -406,7 +413,59 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
   if (running) current().running = true;
+  for (const turn of turns)
+    for (const item of turn.items) {
+      if (item.type !== "steps") continue;
+      for (const st of item.steps) {
+        const kind = st.integrationTool && st.status === "error" ? notConnectedKind(st.result) : null;
+        if (kind) st.needsConnection = kind;
+      }
+    }
   return turns;
+}
+
+/**
+ * 系统集成动作因为「没连接 / 授权失效」而失败（K-13）：认服务端写给模型的报错（server/engine/tools.ts 的集成动作工具，
+ * 写进会话的总是中文源文案）。返回 connect（还没连接）/ reauth（授权已失效），其余错误 null。
+ */
+export function notConnectedKind(resultText: string | undefined): "connect" | "reauth" | null {
+  if (!resultText) return null;
+  // i18n-ignore：匹配服务端固定输出的报错，不是界面文案
+  if (/^还没有连接「[^」]*」：/.test(resultText)) return "connect";
+  // i18n-ignore：同上
+  if (/^「[^」]*」的授权已失效：/.test(resultText)) return "reauth";
+  return null;
+}
+
+/**
+ * 这一轮要挂的集成卡片（K-36）：save / test_integration 每次都带回集成，同一个集成只显示一张——挂在它最后出现的那一步后面，
+ * 用那一步的状态（最新的）。
+ */
+export function integrationCards(turn: Turn): { stepId: string; integration: IntegrationRef }[] {
+  const last = new Map<string, { stepId: string; integration: IntegrationRef }>();
+  for (const i of turn.items) if (i.type === "steps") for (const s of i.steps) if (s.integration) {
+    last.delete(s.integration.id);
+    last.set(s.integration.id, { stepId: s.id, integration: s.integration });
+  }
+  return [...last.values()];
+}
+
+export type ConnectionNeed = { stepId: string; integration: { id: string; name: string }; kind: "connect" | "reauth" };
+
+/**
+ * 这一轮要挂的「需要连接」卡片：每个集成一张（挂在它第一次失败的步骤后面）；同一轮里这个集成之后又调用成功了就不挂。
+ */
+export function connectionNeeds(turn: Turn): ConnectionNeed[] {
+  const steps = turn.items.flatMap((i) => (i.type === "steps" ? i.steps : []));
+  const out: ConnectionNeed[] = [];
+  for (const [index, s] of steps.entries()) {
+    if (!s.needsConnection || !s.integrationTool) continue;
+    const id = s.integrationTool.id;
+    if (out.some((x) => x.integration.id === id)) continue;
+    if (steps.slice(index + 1).some((x) => x.integrationTool?.id === id && x.status === "done")) continue;
+    out.push({ stepId: s.id, integration: s.integrationTool, kind: s.needsConnection });
+  }
+  return out;
 }
 
 /**
@@ -463,15 +522,41 @@ export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
   return allSame ? prev : out;
 }
 
+/** 失败原因的第一句（K-37）：到第一个句号 / 换行为止，最多 120 个字 */
+export function firstSentence(text: string | undefined): string {
+  const t = (text ?? "").trim().split("\n")[0];
+  const m = /^.*?[。！？.!?](?=\s|$|[^\d])/.exec(t);
+  const one = (m ? m[0] : t).trim();
+  return one.length > 120 ? one.slice(0, 119) + "…" : one;
+}
+
 export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
+  const firstFailed = steps.find((s) => s.status === "error");
   return {
     count: steps.length,
     names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     failed: steps.filter((s) => s.status === "error").length,
+    firstError: firstFailed ? { name: firstFailed.name, reason: firstSentence(firstFailed.result) } : null,
   };
 }
+
+const turnSteps = (turn: Turn) => turn.items.flatMap((i) => (i.type === "steps" ? i.steps : []));
+
+/**
+ * 这一轮跑完后有失败的步骤（K-37）：在回答下面提示「以上面的步骤为准」——模型可能照样说「已经发布好了」。
+ * 「需要连接」的失败有自己的卡片，不重复算；运行中不提示。
+ */
+export function failureNotice(turn: Turn): string | null {
+  if (turn.running) return null;
+  const n = turnSteps(turn).filter((s) => s.status === "error" && !s.needsConnection).length;
+  if (!n) return null;
+  return n === 1 ? t("这次运行有 1 个步骤失败，回答里说的结果以上面的步骤为准。") : t("这次运行有 {n} 个步骤失败，回答里说的结果以上面的步骤为准。", { n });
+}
+
+/** 发布应用失败的步骤（K-37）：会话里给失败卡片（原因 + 重试），不显示发布卡片 */
+export const failedPublishes = (turn: Turn): Step[] => turnSteps(turn).filter((s) => s.toolName === "publish_app" && s.status === "error");
 
 export function stepArtifactIds(turns: Turn[]): Set<string> {
   const ids = new Set<string>();

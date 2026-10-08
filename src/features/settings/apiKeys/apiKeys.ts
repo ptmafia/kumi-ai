@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 export type ApiKeyRecord = {
   id: string;
   name: string;
-  role: "editor" | "viewer";
+  role: "editor" | "member" | "viewer";
   agentIds: string[];
   createdAt: number;
   lastUsedAt: number | null;
@@ -28,7 +28,7 @@ export function keyStatus(k: Pick<ApiKeyRecord, "revokedAt" | "expiresAt">, now:
 export function keyPills(k: ApiKeyRecord, now: number): Pill[] {
   const status = keyStatus(k, now);
   return [
-    { tone: "neutral", icon: null, label: k.role === "editor" ? t("可编辑") : t("只读") },
+    { tone: "neutral", icon: null, label: k.role === "editor" ? t("可编辑") : k.role === "member" ? t("可使用") : t("只读") },
     status === "active"
       ? { tone: "ok", icon: "check", label: t("启用中") }
       : status === "expired"
@@ -50,7 +50,7 @@ export function keyDescription(k: ApiKeyRecord): string {
   ].join(" · ");
 }
 
-export type ApiKeyDraft = { name: string; role: "editor" | "viewer"; agentIds: string[]; days: string };
+export type ApiKeyDraft = { name: string; role: "editor" | "member" | "viewer"; agentIds: string[]; days: string };
 /** 有效期选项（日文评审第 21 条）：默认 90 天；"0" 表示长期有效（不建议） */
 export const KEY_EXPIRY_OPTIONS: { value: string; label: string }[] = [
   { value: "30", label: t("30 天") },

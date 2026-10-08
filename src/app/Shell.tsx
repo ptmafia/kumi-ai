@@ -13,6 +13,7 @@ import { Sidebar } from "./Sidebar";
 import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut, searchShortcut } from "./search";
+import { pendingApprovalCount, titleWithPending } from "./sessions";
 import { go } from "./useRoute";
 import { NotificationsPopover } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
@@ -82,6 +83,11 @@ export function Shell({
     writeStorage(KEY, v ? "1" : "0");
   };
   const unread = data.unreadNotifications ?? 0;
+  // K-31：有会话在等人确认时，浏览器标签标题前面提醒（切到别的标签页也看得到）
+  const pendingApprovals = pendingApprovalCount(data.sessions, data.runs);
+  useEffect(() => {
+    document.title = titleWithPending(t("Kumi · 组建你的 Agent 团队"), pendingApprovals);
+  }, [pendingApprovals]);
   const bell = (
     <NotificationsPopover unread={unread} refresh={refresh}>
       {(n) => (

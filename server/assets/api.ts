@@ -4,14 +4,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
+import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
 import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
-import { audit, fail, parse, requireEdit, type Context } from "../store";
+import { audit, fail, parse, requireEdit, requireRun, type Context } from "../store";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
 import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
 import { permissionsOf } from "./acl";
-import { listNotifications, markRead, unreadCount } from "./notifications";
+import { listNotifications, markRead, notify, unreadCount } from "./notifications";
 import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
 
 /** Agent 上不能被删掉的引用列表（子 Agent 不在其中） */
@@ -106,7 +106,19 @@ async function ownerNames(ids: string[]): Promise<Map<string, string>> {
 
 const DAY = 86_400_000;
 
-function item(a: AssetMeta & { permission: string }, names: Map<string, string>, exposure: Map<string, Exposure>) {
+/** 每个资产单独分享给了几位成员（K-09：列表「分享」列写「分享给 2 位成员」而不是「私有」）；不含资产所有者自己 */
+async function grantCounts(list: { id: string; ownerId: string }[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const owner = new Map(list.map((a) => [a.id, a.ownerId]));
+  const ids = [...owner.keys()];
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = await repo(AssetGrants).find({ where: { assetId: In(ids.slice(i, i + 500)) }, select: { assetId: true, userId: true } });
+    for (const g of rows) if (g.userId !== owner.get(g.assetId)) out.set(g.assetId, (out.get(g.assetId) ?? 0) + 1);
+  }
+  return out;
+}
+
+function item(a: AssetMeta & { permission: string }, names: Map<string, string>, exposure: Map<string, Exposure>, grants: Map<string, number>) {
   return {
     id: a.id,
     kind: a.kind,
@@ -126,13 +138,14 @@ function item(a: AssetMeta & { permission: string }, names: Map<string, string>,
     // 回收站里的条目：哪天被保留期清理彻底删除
     purgeAt: a.deletedAt ? Number(a.deletedAt) + TRASH_DAYS * DAY : null,
     exposure: exposure.get(a.id) ?? (a.visibility === "private" ? "private" : "members"),
+    grants: grants.get(a.id) ?? 0,
   };
 }
 
 /** 一批资产 → 对外形状：所有者名字与链接暴露程度各一次批量查询 */
 async function present(ctx: Context, list: (AssetMeta & { permission: string })[]) {
-  const [names, exposure] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list)]);
-  return list.map((a) => item(a, names, exposure));
+  const [names, exposure, grants] = await Promise.all([ownerNames(list.map((a) => a.ownerId)), exposureOf(ctx.workspaceId, list), grantCounts(list)]);
+  return list.map((a) => item(a, names, exposure, grants));
 }
 const presentOne = async (ctx: Context, a: AssetMeta & { permission: string }) => (await present(ctx, [a]))[0];
 
@@ -206,7 +219,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
 
   // POST /assets/folders {name, parentId?}
   if (method === "POST" && parts[1] === "folders" && parts.length === 2) {
-    requireEdit(ctx);
+    requireRun(ctx);
     const b = parse(z.object({ name: z.string().trim().min(1).max(200), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
     const f = await createAsset(ctx, "folder", b.name, {}, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.folder.create", f.id, { name: b.name });
@@ -216,7 +229,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
 
   // POST /assets/messages {sessionId, entryId}：把会话里的一条消息存成资产
   if (method === "POST" && parts[1] === "messages" && parts.length === 2) {
-    requireEdit(ctx);
+    requireRun(ctx);
     const b = parse(z.object({ sessionId: z.string().min(1), entryId: z.string().min(1), name: z.string().trim().max(200).optional(), parentId: z.string().nullable().optional() }), await h.json(req, 5000));
     const { ownSession } = await import("../store");
     const s = await ownSession(ctx, b.sessionId);
@@ -285,10 +298,20 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
         z.object({
           visibility: visibilitySchema.optional(),
           grants: z.array(z.object({ userId: z.string().min(1), permission: z.enum(["view", "edit", "manage"]) })).max(200).optional(),
+          /** K-39：分享到工作空间时通知全体成员（应用分享对话框里的勾选） */
+          notifyMembers: z.boolean().optional(),
         }),
         await h.json(req, 20000),
       );
-      const out = await shareAsset(ctx, id, b);
+      const { notifyMembers, ...change } = b;
+      const before = notifyMembers ? await getAsset(ctx, id, { need: "manage", withData: false }) : null;
+      const out = await shareAsset(ctx, id, change);
+      // 从「不对全员开放」变成对全员开放，且勾了通知：给除自己以外的每位成员发一条
+      if (notifyMembers && before && before.visibility === "private" && b.visibility && b.visibility !== "private") {
+        const members = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId }, select: { userId: true } });
+        for (const m of members)
+          await notify({ workspaceId: ctx.workspaceId, userId: m.userId, actorId: ctx.userId, kind: "share", assetId: id, data: { name: before.name, assetKind: before.kind, permission: b.visibility, workspace: true } });
+      }
       await audit(ctx, "asset.share", id, { visibility: b.visibility, grants: b.grants?.length ?? undefined });
       h.send(res, out);
       return true;

@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { AlertTriangle, Plus } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,6 +11,7 @@ import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { splitForwardedName } from "./labels";
 import type { PendingApproval } from "./types";
+import type { ApprovalCode, ApprovalSummary } from "./approvalSummary";
 import { t } from "@/lib/i18n";
 
 export function splitApprovalName(name: string): { source: string | null; name: string } {
@@ -54,8 +55,10 @@ export function ApprovalCard({
   approval,
   source,
   label: name,
+  summary,
   timeoutSeconds,
   canEdit,
+  canAutoApprove = true,
   onDecide,
 }: {
   approval: PendingApproval;
@@ -63,12 +66,17 @@ export function ApprovalCard({
   source: string | null;
   /** 标题里的工具名（已去掉子 Agent 前缀） */
   label: string;
+  /** 内置工具 / 系统集成动作的人话摘要（approvalSummary.ts）；有它时原始参数折叠进「查看详情」 */
+  summary?: ApprovalSummary | null;
   timeoutSeconds: number;
   canEdit: boolean;
+  /** 「以后自动允许」会改 Agent 的配置：成员不能改配置，不显示（K-23） */
+  canAutoApprove?: boolean;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
   const [raw, setRaw] = useState(false);
+  const [details, setDetails] = useState(false);
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [always, setAlways] = useState(false);
@@ -83,6 +91,31 @@ export function ApprovalCard({
       setBusy(null);
     }
   };
+
+  const paramsView = (
+      <div className="rounded-md border border-warn-border bg-surface">
+        <div className="flex items-center border-b border-divider py-0.5 pr-1 pl-2.5 text-caption text-ink-3">
+          <span>{t("参数")}</span>
+          {entries && (
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setRaw(!raw)}>
+              {raw ? t("键值视图") : t("原始 JSON")}
+            </Button>
+          )}
+        </div>
+        {raw || !entries ? (
+          <pre className="m-0 max-h-60 overflow-auto px-2.5 py-2 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{formatJson(approval.args)}</pre>
+        ) : (
+          <dl className="m-0 grid grid-cols-[minmax(80px,max-content)_1fr] gap-x-3 gap-y-1 px-2.5 py-2 text-caption">
+            {entries.map(([k, v]) => (
+              <Fragment key={k}>
+                <dt className="font-mono text-ink-3">{k}</dt>
+                <dd className="m-0 break-all text-ink">{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        )}
+      </div>
+  );
 
   return (
     <section
@@ -114,28 +147,30 @@ export function ApprovalCard({
           <p className="m-0 text-ui text-ink-2">{name}</p>
         </>
       )}
-      <div className="rounded-md border border-warn-border bg-surface">
-        <div className="flex items-center border-b border-divider py-0.5 pr-1 pl-2.5 text-caption text-ink-3">
-          <span>{t("参数")}</span>
-          {entries && (
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setRaw(!raw)}>
-              {raw ? t("键值视图") : t("原始 JSON")}
-            </Button>
-          )}
-        </div>
-        {raw || !entries ? (
-          <pre className="m-0 max-h-60 overflow-auto px-2.5 py-2 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{formatJson(approval.args)}</pre>
-        ) : (
-          <dl className="m-0 grid grid-cols-[minmax(80px,max-content)_1fr] gap-x-3 gap-y-1 px-2.5 py-2 text-caption">
-            {entries.map(([k, v]) => (
-              <Fragment key={k}>
-                <dt className="font-mono text-ink-3">{k}</dt>
-                <dd className="m-0 break-all text-ink">{typeof v === "string" ? v : JSON.stringify(v)}</dd>
-              </Fragment>
+      {summary ? (
+        <>
+          <div className="flex flex-col gap-1.5 rounded-md border border-warn-border bg-surface px-3 py-2">
+            <p className="m-0 text-ui break-words text-ink">{summary.title}</p>
+            {summary.facts.length > 0 && (
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
+                {summary.facts.map((f, i) => (
+                  <li key={i}>{f}</li>
+                ))}
+              </ul>
+            )}
+            {summary.code.map((c, i) => (
+              <CodeBlock key={i} code={c} />
             ))}
-          </dl>
-        )}
-      </div>
+          </div>
+          <Button variant="ghost" size="sm" className="self-start" aria-expanded={details} onClick={() => setDetails(!details)}>
+            {details ? <ChevronDown /> : <ChevronRight />}
+            {t("查看详情")}
+          </Button>
+          {details && paramsView}
+        </>
+      ) : (
+        paramsView
+      )}
       {canEdit ? (
         <>
           {reasonOpen ? (
@@ -155,7 +190,7 @@ export function ApprovalCard({
             </Button>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            {approval.tool && !retry && (
+            {approval.tool && !retry && canAutoApprove && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动允许「{name}」", { name })}
@@ -176,5 +211,23 @@ export function ApprovalCard({
         <p className="m-0 text-caption text-ink-3">{t("查看者无法处理审批。")}</p>
       )}
     </section>
+  );
+}
+
+/** 摘要里的命令 / 源码：等宽、可滚动；长的默认折叠成一行「查看内容（N 行）」 */
+function CodeBlock({ code }: { code: ApprovalCode }) {
+  const [open, setOpen] = useState(!code.collapsed);
+  return (
+    <div className="flex flex-col gap-1">
+      {code.collapsed && (
+        <Button variant="ghost" size="sm" className="self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? <ChevronDown /> : <ChevronRight />}
+          {code.toggle}
+        </Button>
+      )}
+      {open && (
+        <pre aria-label={code.label} className="m-0 max-h-72 overflow-auto rounded-md border border-divider bg-surface-2 px-2.5 py-2 font-mono text-caption whitespace-pre text-ink-2">{code.text}</pre>
+      )}
+    </div>
   );
 }

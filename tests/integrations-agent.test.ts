@@ -218,8 +218,9 @@ test("确认与幂等：写操作默认要确认，approval 显式值优先；�
   assert.equal(await toolNeedsApproval(tc, nameOf(integ.id, "get_item")), true);
 });
 
-test("草稿集成可以绑定，但不编译出工具；改成可用后下一次运行就有", async () => {
+test("草稿集成可以绑定，但不编译出工具；发布后下一次运行就有（发布前要有凭据）", async () => {
   const draft = await makeIntegration({ status: "draft" });
+  await setCredential(alice, draft.id, "user", { token: "alice-token-draft" });
   const agent = await makeAgent(ALICE, [draft.id]);
   assert.deepEqual(agent.data.integrationIds, [draft.id]);
   const tc = await runTc(alice, agent.id);

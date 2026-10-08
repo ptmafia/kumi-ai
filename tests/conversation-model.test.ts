@@ -46,8 +46,9 @@ test("labels：内置工具、业务工具、MCP、未知名", () => {
 
 test("labels：系统集成的动作按 int_<集成 id 后 8 位>_<动作名> 还原成「集成名 · 动作标题」；不认识的 int_ 显示内部名", () => {
   const l = createLabeler([{ id: "integration_0123456789abcdef", kind: "integration", name: "Sheets", data: { actions: [{ name: "append_row", title: "追加一行" }, { name: "list" }] } }] as any);
-  assert.deepEqual(l("int_89abcdef_append_row", {}), { kind: "tool", kindLabel: "系统集成", name: "Sheets · 追加一行" });
-  assert.deepEqual(l("int_89abcdef_list", {}), { kind: "tool", kindLabel: "系统集成", name: "Sheets · list" });
+  const sheets = { id: "integration_0123456789abcdef", name: "Sheets" };
+  assert.deepEqual(l("int_89abcdef_append_row", {}), { kind: "tool", kindLabel: "系统集成", name: "Sheets · 追加一行", integration: sheets });
+  assert.deepEqual(l("int_89abcdef_list", {}), { kind: "tool", kindLabel: "系统集成", name: "Sheets · list", integration: sheets });
   assert.deepEqual(l("int_00000000_x", {}), { kind: "tool", kindLabel: "系统集成", name: "int_00000000_x" });
 });
 
@@ -353,7 +354,7 @@ test("M8 buildTurns：实时工具结果与历史 toolResult 用同一套取文�
 
 test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => {
   const s = (name: string, durationMs: number | undefined, status = "done") => ({ kindLabel: "工具", name, durationMs, status }) as any;
-  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1 });
+  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1, firstError: { name: "C", reason: "" } });
   assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
 });
 

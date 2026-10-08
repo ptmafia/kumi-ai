@@ -53,6 +53,8 @@ export type LoadedApp = {
   unavailableReason?: string;
   /** source=workspace：当前用户对应用资产的权限、有没有源码快照、发布过几个版本（历史条数）、最近一次发布的会话 */
   permission?: string;
+  /** 地址标识（K-14）：访问地址里的英文标识 */
+  address?: string;
   hasSource?: boolean;
   versions?: number;
   sessionId?: string;
@@ -99,6 +101,8 @@ export type AppSummary = {
   listed: boolean;
   versions: number;
   buildSessionId?: string;
+  /** 地址标识（K-14）：只给能编辑的人（改地址要编辑权限） */
+  address?: string;
 };
 
 const json = <T>(s: string | null | undefined, d: T): T => {
@@ -118,7 +122,8 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean
     ref: refOf(asset.id),
     source: "workspace",
     assetId: asset.id,
-    name: d.manifest.name || asset.name,
+    // 显示名就是资产名（K-14：发布时的 title、之后可以改）；manifest.name 是项目里的技术名，不拿来显示
+    name: asset.name || d.manifest.name,
     description: d.manifest.description || d.description,
     manifest: d.manifest,
     url: d.url,
@@ -130,6 +135,7 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean
     available: !unavailableReason,
     ...(unavailableReason ? { unavailableReason } : {}),
     permission: asset.permission,
+    ...(d.nameKey ? { address: d.nameKey } : {}),
     hasSource: !!d.sourceSha,
     versions: d.version,
     ...(d.sessionId ? { sessionId: d.sessionId } : {}),
@@ -173,9 +179,11 @@ export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
   }
   const r = (await resource(ctx, ref.slice(4), "artifact", { includeHidden: true })) as Resource<AppAssetData>;
   if (r.data.format !== "app") fail(404, "找不到这个应用");
-  const visible = atLeast(await permissionOf(ctx, { id: r.id, kind: "app", ownerId: r.ownerId ?? "", visibility: r.visibility ?? "private", summary: "{}" }), "view");
+  const permission = await permissionOf(ctx, { id: r.id, kind: "app", ownerId: r.ownerId ?? "", visibility: r.visibility ?? "private", summary: "{}" });
+  const visible = atLeast(permission, "view");
   if (!visible && !(await installRow(ctx, ref))) fail(404, "找不到这个应用");
-  return fromAsset(ctx, r, visible);
+  // includeHidden 读出的资产不带当前用户的真实权限：按上面算出的为准（能不能编辑、看不看得到地址标识）
+  return fromAsset(ctx, { ...r, permission }, visible);
 }
 
 /** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent 也算未绑定。 */
@@ -393,6 +401,7 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
       hasSource: !!app.hasSource,
       listed: app.source === "store" || (!!app.assetId && listedIds.has(app.assetId)),
       versions: app.versions ?? app.version,
+      ...(app.address && (app.permission === "edit" || app.permission === "manage") ? { address: app.address } : {}),
       ...(app.sessionId && visibleSessions.has(app.sessionId) ? { buildSessionId: app.sessionId } : {}),
     };
   });

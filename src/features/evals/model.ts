@@ -129,3 +129,9 @@ export function parseCsv(text: string): string[][] {
   }
   return rows.filter((r) => r.some((c) => c.trim()));
 }
+
+/** 一个指标的分数与理由；评判模型没给理由时说清是它没给（K-45），不写成「没有理由」 */
+export function reasonLine(m: MetricResult): string {
+  const score = (m.score ?? 0).toFixed(2);
+  return m.reason?.trim() ? t("{score}（通过线 {th}）— {reason}", { score, th: m.threshold, reason: m.reason }) : t("{score}（通过线 {th}）· 评判模型没有给出理由", { score, th: m.threshold });
+}

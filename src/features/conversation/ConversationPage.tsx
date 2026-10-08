@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Activity, ArrowDown, CircleAlert, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
+import { Activity, ArrowDown, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { ShareDialog } from "../assets/ShareDialog";
 import { useComposerPrefill } from "@/lib/composerBus";
 import { AddToSetDialog, StartEvalDialog } from "../evals/parts";
 import { Transcript } from "./Transcript";
+import { emptySessionStarters } from "./starters";
 import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
 import { useStickToBottom } from "./useStickToBottom";
@@ -51,6 +52,22 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           title={t("会话不存在")}
           description={t("它可能已被删除。")}
           action={<Button onClick={() => go({ name: "home" })}>{t("返回首页")}</Button>}
+        />
+      </div>
+    );
+  // 没有权限（走查 K-27）：不是「不存在」；说明可以请谁分享，给回到会话列表的出路
+  if (c.status === "forbidden")
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyState
+          icon={Lock}
+          title={t("没有权限查看这个会话")}
+          description={c.forbidden || t("可以请会话的所有者分享给你。")}
+          action={
+            <Button variant="secondary" onClick={() => go({ name: "sessions" })}>
+              {t("回到会话列表")}
+            </Button>
+          }
         />
       </div>
     );
@@ -128,6 +145,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             activeArtifact={open?.url ?? open?.content}
             onOpenArtifact={setOpen}
             onEvalRun={canEdit && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
+            starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
+            onStarter={c.setDraft}
           />
         </div>
         <div className="relative shrink-0 px-6 pb-4">
@@ -165,7 +184,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       {evalTarget?.mode === "evaluate" && session && (
         <StartEvalDialog agents={[{ id: session.agentId, name: c.agent?.name ?? "" }]} sets={[]} initial={{ kind: "records", agentId: session.agentId, runIds: [evalTarget.runId] }} onClose={() => setEvalTarget(null)} />
       )}
-      {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} defaultExpected={evalTarget.answer} onClose={() => setEvalTarget(null)} />}
+      {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} answer={evalTarget.answer} passed={null} onClose={() => setEvalTarget(null)} />}
       {sharing && <ShareDialog assetId={sessionId} name={c.title} kind="conversation" onClose={() => setSharing(false)} />}
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>

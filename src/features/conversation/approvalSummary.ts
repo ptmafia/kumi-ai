@@ -1,0 +1,181 @@
+/**
+ * 审批卡的人话摘要（K-07）：内置工具（沙箱命令、读写文件、技能脚本、保存系统集成、发布应用…）和系统集成动作
+ * 用一句话说清「要做什么」，原始参数留给卡片上的「查看详情」。
+ * 长命令 / 源码放进 code：等宽、可滚动，超过 CODE_FOLD_LINES 行或很长时默认折叠。
+ * 不认识的工具返回 null：审批卡照旧显示参数键值表。
+ */
+import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
+import { joinList, t } from "@/lib/i18n";
+
+/** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
+export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[] };
+
+/** 超过这么多行（或字符）的代码块默认折叠 */
+const CODE_FOLD_LINES = 8;
+const CODE_FOLD_CHARS = 600;
+/** 一行写得下的短命令直接放进标题 */
+const INLINE_COMMAND_CHARS = 80;
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const lineCount = (s: string) => (s ? s.replace(/\n$/, "").split("\n").length : 0);
+const linesText = (n: number) => (n === 1 ? t("lines::1 行") : t("lines::{n} 行", { n }));
+
+const CODE_TEXT = {
+  command: () => ({ label: t("命令"), toggle: (lines: string) => t("查看命令（{lines}）", { lines }) }),
+  content: () => ({ label: t("文件内容"), toggle: (lines: string) => t("查看内容（{lines}）", { lines }) }),
+  diff: () => ({ label: t("修改内容"), toggle: (lines: string) => t("查看修改（{lines}）", { lines }) }),
+};
+
+function code(kind: keyof typeof CODE_TEXT, text: string): ApprovalCode {
+  const lines = lineCount(text);
+  const c = CODE_TEXT[kind]();
+  return { label: c.label, toggle: c.toggle(linesText(lines)), text, lines, collapsed: lines > CODE_FOLD_LINES || text.length > CODE_FOLD_CHARS };
+}
+
+function valueText(v: unknown): string {
+  if (typeof v === "string") return v;
+  return JSON.stringify(v);
+}
+
+/** 参数逐个写成「标签：值」：标签优先用 schema 里的 description / title，没有才用键名 */
+function argFacts(args: unknown, schema?: Record<string, any>): string[] {
+  if (!isObj(args)) return [];
+  const props = isObj(schema?.properties) ? (schema!.properties as Record<string, any>) : {};
+  return Object.entries(args).map(([k, v]) => {
+    const p = isObj(props[k]) ? props[k] : {};
+    const label = str(p.title) || str(p.description) || k;
+    return t("{label}：{value}", { label, value: valueText(v) });
+  });
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+function authFact(auth: unknown, scope: unknown): string {
+  const type = isObj(auth) ? str(auth.type) : "";
+  if (type === "none") return t("不需要凭据");
+  if (type === "oauth2") return scope === "user" ? t("每个人用自己的账号授权") : t("工作空间共用一个授权账号（所有者授权）");
+  if (!type) return "";
+  return scope === "user" ? t("每个人填自己的凭据") : t("工作空间共用一份凭据（所有者填写）");
+}
+
+const actionText = (a: Partial<IntegrationAction>) =>
+  t("{title}（{effect}）", { title: str(a.title) || str(a.name), effect: a.effect === "write" ? t("会修改数据") : t("只读") });
+
+type Integration = Resource<IntegrationConfig>;
+const integrationsOf = (resources: Resource[]) => resources.filter((r): r is Integration => r.kind === "integration");
+
+function findIntegration(resources: Resource[], idOrSlug: string): Integration | undefined {
+  return integrationsOf(resources).find((r) => r.id === idOrSlug || r.data?.slug === idOrSlug);
+}
+
+const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]) => ApprovalSummary> = {
+  bash: (a) => {
+    const cmd = str(a.command);
+    if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在沙箱里执行命令：{command}", { command: cmd }), facts: [], code: [] };
+    return { title: t("在沙箱里执行命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [code("command", cmd)] };
+  },
+  write: (a) => {
+    const content = typeof a.content === "string" ? a.content : "";
+    return {
+      title: t("写入文件 {path}（{lines}）", { path: str(a.path), lines: linesText(lineCount(content)) }),
+      facts: [],
+      code: [code("content", content)],
+    };
+  },
+  edit: (a) => {
+    const edits = Array.isArray(a.edits) ? (a.edits as unknown[]).filter(isObj) : [];
+    const diff = edits
+      .map((e) => [
+        ...String(e.oldText ?? "").split("\n").map((l) => `- ${l}`),
+        ...String(e.newText ?? "").split("\n").map((l) => `+ ${l}`),
+      ].join("\n"))
+      .join("\n\n");
+    const n = edits.length;
+    return {
+      title: n === 1 ? t("编辑文件 {path}（1 处修改）", { path: str(a.path) }) : t("编辑文件 {path}（{n} 处修改）", { path: str(a.path), n }),
+      facts: [],
+      code: diff ? [code("diff", diff)] : [],
+    };
+  },
+  run_skill_script: (a) => {
+    const args = Array.isArray(a.arguments) ? (a.arguments as unknown[]).map(String) : [];
+    return {
+      title: t("执行技能「{name}」的脚本 {path}", { name: str(a.name), path: str(a.path) }),
+      facts: args.length ? [t("参数：{args}", { args: args.join(" ") })] : [],
+      code: [],
+    };
+  },
+  create_skill: (a) => {
+    const dir = str(a.source_dir).replace(/\/+$/, "");
+    const files = Array.isArray(a.files) ? (a.files as unknown[]).filter(isObj) : [];
+    const skillMd = files.find((f) => str(f.path) === "SKILL.md");
+    const nameFromMd = skillMd ? /^name:\s*(.+)$/m.exec(String(skillMd.content ?? ""))?.[1]?.trim() : undefined;
+    const name = dir ? dir.slice(dir.lastIndexOf("/") + 1) : (nameFromMd ?? "");
+    const facts: string[] = [];
+    if (files.length) facts.push(files.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: files.length }));
+    if (a.replace_existing === true) facts.push(t("覆盖同名技能（保留版本历史）"));
+    return { title: name ? t("创建技能「{name}」", { name }) : t("创建技能"), facts, code: [] };
+  },
+  save_integration: (a) => {
+    const actions = Array.isArray(a.actions) ? (a.actions as unknown[]).filter(isObj) : [];
+    const name = str(a.name) || str(a.slug);
+    const n = actions.length;
+    const title = str(a.id)
+      ? n === 1
+        ? t("更新系统集成「{name}」：1 个动作", { name })
+        : t("更新系统集成「{name}」：{n} 个动作", { name, n })
+      : n === 1
+        ? t("保存系统集成「{name}」：1 个动作", { name })
+        : t("保存系统集成「{name}」：{n} 个动作", { name, n });
+    const host = hostOf(str(a.baseUrl));
+    const facts = [
+      host && t("连接到 {host}", { host }),
+      authFact(a.auth, a.credentialScope),
+      n ? t("动作：{list}", { list: joinList(actions.map((x) => actionText(x as Partial<IntegrationAction>))) }) : "",
+      a.status === "ready" ? t("标记为可用，Agent 可以使用") : "",
+    ].filter(Boolean);
+    return { title, facts, code: [] };
+  },
+  test_integration: (a, resources) => {
+    const r = findIntegration(resources, str(a.id));
+    const action = r?.data?.actions?.find((x) => x.name === a.action);
+    return {
+      title: t("试调用「{name}」的动作「{action}」", { name: r?.name ?? str(a.id), action: action?.title || str(a.action) }),
+      facts: argFacts(a.input, action?.input),
+      code: [],
+    };
+  },
+  publish_app: (a) => {
+    const appId = str(a.appId);
+    const facts = [str(a.description), str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) }), appId ? "" : t("发布后只有你能看到，可以再分享")].filter(Boolean);
+    return { title: appId ? t("发布应用新版本") : t("发布应用「{name}」", { name: str(a.name) }), facts, code: [] };
+  },
+};
+
+/** tool：原始工具名（approval_required.tool）；resources 用来找系统集成动作的显示名与参数说明 */
+export function summarizeApproval(tool: string | undefined, args: unknown, resources: Resource[] = []): ApprovalSummary | null {
+  if (!tool) return null;
+  const a = isObj(args) ? args : {};
+  const builtin = BUILTIN[tool];
+  if (builtin) return builtin(a, resources);
+  if (tool.startsWith("int_")) {
+    for (const r of integrationsOf(resources)) {
+      // 工具名 int_<集成 id 后 N 位>_<动作名>：撞名时服务端会用更长的 id 后缀，所以按「id 以中间段结尾」匹配
+      const action = r.data?.actions?.find((x) => {
+        if (!tool.endsWith(`_${x.name}`)) return false;
+        const idPart = tool.slice(4, tool.length - x.name.length - 1);
+        return idPart.length >= 8 && r.id.endsWith(idPart);
+      });
+      if (action) return { title: `${r.name} · ${action.title || action.name}`, facts: argFacts(a, action.input), code: [] };
+    }
+  }
+  return null;
+}

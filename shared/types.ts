@@ -119,6 +119,8 @@ export type AgentConfig = {
   /** Phase 9：是否装上 harness 内置的 bash / read / write / edit 工具（在工作空间配置的执行服务沙箱里执行）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   sandboxTools: boolean;
+  /** 沙箱里的执行命令、写入 / 编辑文件也逐次确认（K-08）。默认关（沙箱是隔离的）；老数据按 `=== true` 判定。 */
+  sandboxConfirm?: boolean;
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具（需确认）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   skillCreator?: boolean;
@@ -249,7 +251,7 @@ export type Run = {
 export type Workspace = {
   id: string;
   name: string;
-  role: "owner" | "editor" | "viewer";
+  role: "owner" | "editor" | "member" | "viewer";
 };
 export type Bootstrap = {
   /** locale：账号上存的界面语言（zh / en / ja），空 = 跟随浏览器 */
@@ -272,6 +274,11 @@ export type Bootstrap = {
     allowPrivateIntegrations: boolean;
     /** 分享设置（工作空间所有者在「设置 · 分享」里改）：是否允许公开链接 */
     sharing?: { publicLinks?: boolean };
+    /** 工作空间默认模型（所有者在「设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */
+    defaultProviderId?: string | null;
+    /** 应用构建助手、集成构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们） */
+    appBuilder?: { agentId?: string };
+    integrationBuilder?: { agentId?: string };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };
@@ -279,6 +286,8 @@ export type Bootstrap = {
   isPlatformAdmin: boolean;
   /** 未读的站内通知数 */
   unreadNotifications?: number;
+  /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
+  recommendedAgentId?: string | null;
 };
 export const defaultAgent: AgentConfig = {
   description: "",
@@ -297,13 +306,14 @@ export const defaultAgent: AgentConfig = {
   memoryWrite: false,
   artifactEnabled: true,
   sandboxTools: false,
+  sandboxConfirm: false,
   skillCreator: false,
   integrationCreator: false,
   soloMode: false,
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,
-  approvalTimeoutSeconds: 300,
+  approvalTimeoutSeconds: 1800,
   autoApprove: [],
   subAgentIds: [],
   reasoningLevel: "off" as const,
@@ -372,11 +382,13 @@ export type AppSummary = {
   listed: boolean;
   versions: number;
   buildSessionId?: string;
+  /** 地址标识（K-14）：访问地址里的英文标识；只给能编辑的人 */
+  address?: string;
 };
 /** 做应用的前置条件（GET /apps/create/readiness） */
 export type AppCreateReadiness = {
   canCreate: boolean;
-  missing: ("viewer" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
+  missing: ("viewer" | "member" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
   isOwner: boolean;
   agents: { id: string; name: string }[];
   builderAgentId: string | null;

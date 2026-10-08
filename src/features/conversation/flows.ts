@@ -19,7 +19,7 @@ const NETWORK_LOAD_FAILED = t("网络连接失败，请检查网络后重试。"
 
 /**
  * 打开会话：加载 → 先把会话显示出来 → 再按规则取用 outbox（spec §6）。
- * 404 是"会话不存在"；其他错误（网络断开、500、代理 502）原地报错并提供重试（I2，spec §14.2）。
+ * 404 是"会话不存在"；403 是"没有权限看"（走查 K-27）；其他错误（网络断开、500、代理 502）原地报错并提供重试（I2，spec §14.2）。
  * 加载失败时不碰 outbox：重试成功后它还在，照原规则取用。
  * isStale：这次调用已经过期（切走了，或 StrictMode 的第一次 effect 被清理了）就什么都不做。
  */
@@ -30,6 +30,8 @@ export async function openConversation(deps: {
   send: (input: string) => Promise<void>;
   onLoaded: (d: SessionDetail) => void;
   onNotFound: () => void;
+  /** 403：会话在、但我没有权限看（走查 K-27），message 是服务端的说明（可以请谁分享） */
+  onForbidden: (message: string) => void;
   onError: (message: string) => void;
   isStale: () => boolean;
 }): Promise<void> {
@@ -40,6 +42,7 @@ export async function openConversation(deps: {
     if (deps.isStale()) return;
     const status = statusOf(e);
     if (status === 404) deps.onNotFound();
+    else if (status === 403) deps.onForbidden(errorMessage(e));
     else deps.onError(status === undefined ? NETWORK_LOAD_FAILED : errorMessage(e));
     return;
   }

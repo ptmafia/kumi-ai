@@ -13,7 +13,7 @@ import { modelFor, streamFor, streamOptionsFor } from "../runtime";
 import { safeFetch } from "../network";
 import type { AgentConfig } from "../../shared/types";
 import { detectTextLocale, type Locale } from "../../shared/i18n/index.ts";
-import { clipTitle } from "../../shared/session-title.ts";
+import { clipTitle, plainTitle } from "../../shared/session-title.ts";
 
 export { provisionalTitle } from "../../shared/session-title.ts";
 
@@ -36,6 +36,8 @@ export function sanitizeTitle(raw: string, lang: Locale = "zh"): string | null {
       .split(/\r?\n/)
       .map((l) => l.trim())
       .find(Boolean) ?? "";
+  // Markdown 符号（「## 结论」「**周报**」）先去掉（走查 K-41）
+  t = plainTitle(t);
   t = t.replace(/^(标题|题目|title|タイトル)\s*[:：]\s*/i, "");
   t = t.replace(/^["'“”‘’「」『』《》【】\s]+|["'“”‘’「」『』《》【】\s]+$/g, "");
   t = t.replace(/[。．.！!？?；;，,、]+$/u, "").trim();

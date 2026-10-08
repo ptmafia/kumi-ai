@@ -20,6 +20,7 @@ import type { AgentConfig, EvalMetricKey, EvalMetricSpec } from "../../../shared
 import { DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
 import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
+import { useDialogGuard } from "@/components/useDialogGuard";
 
 const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness"];
 
@@ -176,9 +177,11 @@ export function StartEvalDialog({
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{single ? t("评估这次回答") : t("开始评估")}</DialogTitle>
           <DialogDescription>
@@ -250,7 +253,7 @@ export function StartEvalDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={!ready || busy} onClick={() => void submit()}>
@@ -313,9 +316,11 @@ export function AddToSetDialog({ source, answer, passed, expected: existing, onC
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: expected !== defaults.initial || !!newName.trim(), onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("加入评估集")}</DialogTitle>
           <DialogDescription>{t("这次的输入会成为一条回归用例。改好 Agent 之后重跑评估集，就能确认这个问题已经解决、且没有影响别的。")}</DialogDescription>
@@ -362,7 +367,7 @@ export function AddToSetDialog({ source, answer, passed, expected: existing, onC
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={busy || !setId || (setId === "__new__" && !newName.trim())} onClick={() => void submit()}>

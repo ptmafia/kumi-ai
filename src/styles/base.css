@@ -9,6 +9,10 @@
   #root {
     height: 100%;
   }
+  /* 只有浅色主题（docs/design-system.md「暗色模式」）：表单控件、滚动条不跟随系统暗色 */
+  html {
+    color-scheme: light;
+  }
   body {
     margin: 0;
     background: var(--canvas);
@@ -81,6 +85,15 @@
      均衡后断点落在词组之间 */
   :lang(ja) [data-slot="empty-description"] {
     text-wrap: balance;
+  }
+  /*
+   * 词组断行与严格禁则只管界面文案（设计走查 C-06）：模型写的回答、卡片内容、用户自己输入的消息可能是中文或任何语言，
+   * 在日文界面里套上 auto-phrase 会让中文在标点处提前折行，对比卡片的正文因此更早被收进「全文を表示」。
+   * 这些内容区标 data-content（会话 Markdown 是 .prose-chat），恢复普通断行。
+   */
+  :lang(ja) :is(.prose-chat, [data-content]) {
+    word-break: normal;
+    line-break: auto;
   }
   /* 中文段落同样避免末行只剩一两个字（不支持的浏览器忽略） */
   :lang(zh) :is(p, li, dd, blockquote, figcaption) {
@@ -218,5 +231,45 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * 横向滚动条（窄屏的设置分区、Agent 编辑器分区、页签、筛选行）边缘淡出（设计走查 C-03）：
+ * 以前右边被裁掉的项看不出还能往右滑。用滚动驱动动画按滚动位置改两端的淡出宽度：
+ * 在最左边时只有右边淡出，滑到最右边时只有左边淡出；内容放得下时滚动时间线不生效，没有淡出。
+ * 不支持滚动驱动动画的浏览器照旧（没有淡出）。
+ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade-x {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 28px;
+  }
+  8%,
+  92% {
+    --fade-start: 28px;
+    --fade-end: 28px;
+  }
+  100% {
+    --fade-start: 28px;
+    --fade-end: 0px;
+  }
+}
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
+    animation-duration: auto !important;
   }
 }

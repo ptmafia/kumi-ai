@@ -25,6 +25,7 @@ import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
+import { useDialogGuard } from "@/components/useDialogGuard";
 import {
   kindOptions,
   PERMISSION_LABEL,
@@ -240,7 +241,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           <FilterChips aria-label={t("范围")} value={scope} onChange={setScope} options={SCOPE_OPTIONS} />
           <span aria-hidden className="h-4 w-px bg-divider" />
           <Select value={kind} onValueChange={(v) => setKind(v as LibraryKindFilter)}>
-            <SelectTrigger size="sm" className="w-56" aria-label={t("类型")}>
+            <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("类型")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -252,7 +253,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             </SelectContent>
           </Select>
           <Select value={sort} onValueChange={(v) => setSort(v as LibrarySort)}>
-            <SelectTrigger size="sm" className="w-40" aria-label={t("排序")}>
+            <SelectTrigger size="sm" className="w-auto max-w-80" aria-label={t("排序")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -296,7 +297,19 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           }
         />
       ) : items.length === 0 ? (
-        <EmptyState className="flex-none" icon={FileCode} title={emptyTitle(scope, q, !!folderId)} description={emptyDescription(scope, q)} />
+        <EmptyState
+          className="flex-none"
+          icon={FileCode}
+          title={emptyTitle(scope, q, !!folderId)}
+          description={emptyDescription(scope, q)}
+          action={
+            q ? (
+              <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
+                {t("清空搜索")}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="mx-4 md:mx-8 mt-1 mb-8 rounded-lg border border-border-soft bg-surface">
           {/* 表头（日文评审 #24）：滚动时贴在顶部；顺序由服务端决定（目录在前、其余按更新时间倒序） */}
@@ -647,9 +660,11 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
       setBusy(false);
     }
   };
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("移动到")}</DialogTitle>
           <DialogDescription>{t("移到目录后，目录的分享设置对它同样生效。")}</DialogDescription>
@@ -727,7 +742,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: LibraryItem; onClose: ()
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button variant={impact?.narrows ? "danger" : "primary"} disabled={busy || target === item.parentId || !impact} onClick={() => void submit()}>

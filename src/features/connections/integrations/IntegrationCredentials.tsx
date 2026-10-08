@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirm } from "@/components/useConfirm";
 import { toast } from "sonner";
 import { del, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
@@ -135,13 +136,24 @@ export function IntegrationCredentials({
     });
     return saved;
   };
-  const disconnect = (formScope: CredentialScope) =>
-    run(`clear-${formScope}`, async () => {
-      const c = await del(`/integrations/${resource.id}/credentials?scope=${formScope}`);
-      if (formScope === scope) onConnection(c as Connection);
-      await refresh().catch(() => {});
-      toast.success(formScope === "user" ? t("已断开你的账号") : t("工作空间凭据已清除"));
+  const clear = async (formScope: CredentialScope) => {
+    const c = await del(`/integrations/${resource.id}/credentials?scope=${formScope}`);
+    if (formScope === scope) onConnection(c as Connection);
+    await refresh().catch(() => {});
+    toast.success(formScope === "user" ? t("已断开你的账号") : t("工作空间凭据已清除"));
+  };
+  // 断开工作空间的连接影响所有人，先确认（设计走查 D-08）；断开自己的账号只影响自己，直接执行
+  const [confirmEl, ask] = useConfirm();
+  const disconnect = async (formScope: CredentialScope) => {
+    if (formScope === "user") return run("clear-user", () => clear("user"));
+    ask({
+      title: t("断开工作空间的连接？"),
+      description: t("断开后，所有成员经这个集成的调用都会失败，直到所有者重新填写凭据或授权。"),
+      confirmLabel: t("断开"),
+      errorPrefix: t("断开失败："),
+      onConfirm: () => clear("workspace"),
     });
+  };
   const authorize = (formScope: CredentialScope) =>
     run(`oauth-${formScope}`, async () => {
       const url = await startOAuth(resource.id, formScope);
@@ -210,6 +222,7 @@ export function IntegrationCredentials({
           onRequestSetup={() => void requestSetup()}
         />
         {authHint}
+        {confirmEl}
       </div>
     );
 
@@ -240,8 +253,8 @@ export function IntegrationCredentials({
               {resource.hasSecret && (
                 <div>
                   <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("workspace")}>
-                    {busy === "clear-workspace" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                    {t("断开")}
+                    {busy === "clear-workspace" && <Spinner aria-hidden className="size-3.5" />}
+                    {busy === "clear-workspace" ? t("处理中…") : t("断开")}
                   </Button>
                 </div>
               )}
@@ -264,13 +277,14 @@ export function IntegrationCredentials({
           {(state === "connected" || state === "reauth") && (
             <div>
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("user")}>
-                {busy === "clear-user" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                {t("断开")}
+                {busy === "clear-user" && <Spinner aria-hidden className="size-3.5" />}
+                {busy === "clear-user" ? t("处理中…") : t("断开")}
               </Button>
             </div>
           )}
         </section>
       )}
+      {confirmEl}
     </div>
   );
 }

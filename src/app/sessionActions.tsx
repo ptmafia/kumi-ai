@@ -140,7 +140,7 @@ function RenameDialog({
     >
       <DialogContent
         onOpenAutoFocus={() => setName(session?.name ?? "")}
-        className="w-[min(420px,calc(100vw-32px))]"
+        size="sm"
       >
         <DialogHeader>
           <DialogTitle>{t("重命名会话")}</DialogTitle>

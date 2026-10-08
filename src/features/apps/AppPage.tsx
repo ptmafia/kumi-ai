@@ -161,15 +161,22 @@ export function AppPage({
       toast.error(t("上架失败：{error}", { error: (e as Error).message }));
     }
   };
+  // 卸载统一先确认（设计走查 D-07：以前「不可用」页上的卸载直接执行）；失败时确认框不关、提示原因
   const uninstall = async () => {
-    try {
-      await del(`/apps/${encodeURIComponent(appRef)}/install`);
-      await refresh().catch(() => {});
-      go({ name: "apps", tab: "installed" });
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
+    await del(`/apps/${encodeURIComponent(appRef)}/install`);
+    toast.success(t("已卸载"));
+    await refresh().catch(() => {});
+    go({ name: "apps", tab: "installed" });
   };
+  const askUninstall = (name: string) =>
+    // 卸载会丢掉插槽绑定、已授权的权限和给 Agent 的工具；再装要重新授权（应用数据保留）
+    ask({
+      title: t("卸载「{name}」？", { name }),
+      description: t("会从侧边栏移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
+      confirmLabel: t("卸载"),
+      errorPrefix: t("卸载失败："),
+      onConfirm: uninstall,
+    });
 
   if (error)
     return (
@@ -198,13 +205,14 @@ export function AppPage({
           description={t("安装记录和你的数据都还在，应用恢复后可以继续使用。")}
           action={
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => void uninstall()}>
+              <Button variant="secondary" onClick={() => askUninstall(detail.name)}>
                 {t("卸载")}
               </Button>
               <Button onClick={() => go({ name: "apps", tab: "installed" })}>{t("返回已安装")}</Button>
             </div>
           }
         />
+        {confirmEl}
       </div>
     );
   if (needsConsent(detail))
@@ -230,15 +238,7 @@ export function AppPage({
         onDecide={(id, ok) => void decide(id, ok)}
         onTogglePin={(v) => void togglePin(v)}
         onShare={() => setSharing(true)}
-        onUninstall={() =>
-          // 卸载会丢掉插槽绑定、已授权的权限和给 Agent 的工具；再装要重新授权（应用数据保留）
-          ask({
-            title: t("卸载「{name}」？", { name: detail.name }),
-            description: t("会从侧边栏移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。"),
-            confirmLabel: t("卸载"),
-            onConfirm: uninstall,
-          })
-        }
+        onUninstall={() => askUninstall(detail.name)}
         isPlatformAdmin={isPlatformAdmin}
         onListInStore={() =>
           ask({
@@ -274,7 +274,7 @@ export function AppPage({
         />
       )}
       <Dialog open={permsOpen} onOpenChange={(o) => !o && setPermsOpen(false)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("「{name}」的权限", { name: detail.name })}</DialogTitle>
             <DialogDescription>{t("撤销立即生效，确认新版本时也不会被重新授予；撤销过的可以在这里恢复。")}</DialogDescription>

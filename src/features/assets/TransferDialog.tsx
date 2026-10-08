@@ -10,6 +10,7 @@ import type { AssetKind } from "../../../shared/types";
 import { NameChip } from "./assetUi";
 import { transferCandidates } from "./library";
 import { t } from "@/lib/i18n";
+import { useDialogGuard } from "@/components/useDialogGuard";
 
 type Person = { id: string; name: string; email: string; role: string };
 
@@ -65,9 +66,11 @@ export function TransferDialog({
     }
   };
 
+  const guard = useDialogGuard({ busy, dirty: false, onClose });
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      {guard.dialog}
+      <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("转移所有权")}</DialogTitle>
           <DialogDescription>{t("新所有者可以管理、分享和删除它。只能转给不是查看者的工作空间成员。")}</DialogDescription>
@@ -117,7 +120,7 @@ export function TransferDialog({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
           <Button disabled={!to || busy} onClick={() => void submit()}>

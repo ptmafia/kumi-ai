@@ -54,7 +54,7 @@ export function DropdownMenuCheckboxItem({ className, children, checked, ...prop
       className={cn("relative flex cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover", className)}
       {...props}
     >
-      <span className="absolute left-2 flex size-3.5 items-center justify-center">
+      <span className="absolute left-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check className="size-4 text-ink" />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -74,7 +74,7 @@ export function DropdownMenuRadioItem({ className, children, ...props }: React.C
       className={cn("relative flex cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover", className)}
       {...props}
     >
-      <span className="absolute top-2 left-2 flex size-3.5 items-center justify-center">
+      <span className="absolute top-2 left-2 flex size-4 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check className="size-4 text-ink" />
         </DropdownMenuPrimitive.ItemIndicator>

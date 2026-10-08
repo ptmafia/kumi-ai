@@ -342,5 +342,6 @@ const dict: Record<string, string> = {
   "说明（可选）": "Description (optional)",
   "模板 {n} 参数 {k} 必填": "Template {n} argument {k} required",
   "会话输入框里输入 / 选择模板；有参数时会弹出表单，也可以直接写 `/名字 参数`。": "Type / in the message box to pick a template. If it has arguments a form appears, or write `/name arguments` directly.",
+  "查看全部": "View all",
 };
 export default dict;

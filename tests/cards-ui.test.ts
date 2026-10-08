@@ -191,7 +191,8 @@ test("真实模型走查 #5：有动作的卡片，动作栏吸在滚动区底�
   const ro = render(details({ type: "kpi", title: "k", sources: [{ stepId: "call_m" }], data: { items: [{ label: "a", value: { $ref: "call_m#/a" } }] } }), {}, { readOnly: true });
   assert.doesNotMatch(ro, /sticky bottom-0/);
   assert.doesNotMatch(ro, /data-card-actions/);
-  assert.match(readFileSync("src/features/conversation/useActionCardInView.ts", "utf8"), /\[data-card-actions\]/);
+  // 「回到最新」放在输入框底栏（设计走查 C-02），不浮在滚动区上，盖不住吸底的动作栏
+  assert.match(readFileSync("src/features/conversation/ConversationPage.tsx", "utf8"), /trailing=\{<JumpToLatest\b/);
 });
 
 test("真实模型走查 #6：存卡片先起名（默认卡片标题，可改）；资产详情页的 ⋯ 里能重命名（存下来的消息与页面 / 文件 / 应用都能）", () => {

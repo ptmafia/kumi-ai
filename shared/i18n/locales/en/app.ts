@@ -184,5 +184,9 @@ const dict: Record<string, string> = {
   "search::文件 页面 目录 回收站": "files pages folders trash assets",
   "search::质量 评估集 评分": "quality eval sets score evaluation",
   "search::应用 安装": "apps install explore",
+  "{actor} 把工作空间所有者身份转让给了你": "{actor} transferred workspace ownership to you",
+  "工作空间所有者身份已转让给你": "Workspace ownership was transferred to you",
+  "{actor} 把你的角色改为「{role}」": "{actor} changed your role to \"{role}\"",
+  "你的角色已改为「{role}」": "Your role was changed to \"{role}\"",
 };
 export default dict;

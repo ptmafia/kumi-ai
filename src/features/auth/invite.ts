@@ -1,5 +1,5 @@
 /** 邀请页（#/invite/<token>）的数据与下一步判断。服务端见 server/invites.ts。 */
-export type InviteInfo = { workspaceName: string; inviterName: string; email: string; role: "editor" | "viewer"; expiresAt: number; accountExists: boolean };
+export type InviteInfo = { workspaceName: string; inviterName: string; email: string; role: "editor" | "member" | "viewer"; expiresAt: number; accountExists: boolean };
 export type InviteStep = "create" | "accept" | "login" | "switch";
 
 /**

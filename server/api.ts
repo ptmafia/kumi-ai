@@ -44,6 +44,7 @@ import {
   fail,
   ApiError,
   requireEdit,
+  requireRun,
   requireOwner,
   authorize,
   ownSession,
@@ -114,6 +115,8 @@ import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { registerGauge } from "./metrics";
+import { changeMemberRole, transferOwnership } from "./members";
+import { sendInviteMail } from "./mail";
 import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, revokeInvite } from "./invites";
 import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
 import { builtinCatalog } from "./engine/catalog";
@@ -601,15 +604,32 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts.length === 1) {
         // 添加成员 = 生成一次性邀请链接（不再用所有者设的密码建号、不再静默复用已有账号，安全审查 C1）
         const { token, invite } = await createInvite(ctx, (await json(req, 10000)) as { email: string; role: string });
-        return send(res, { invite, inviteUrl: inviteUrlOf(req, token) });
+        const inviteUrl = inviteUrlOf(req, token);
+        // 发信是可替换的占位（server/mail.ts）：默认不发，界面照旧给链接；emailed 表示这次是否已发出
+        const emailed = await sendInviteMail({ to: invite.email, workspaceName: (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, name: true } }))?.name ?? "", inviterName: (await repo(Users).findOne({ where: { id: ctx.userId }, select: { id: true, name: true } }))?.name ?? "", inviteUrl, role: invite.role, expiresAt: invite.expiresAt, locale: requestLocale(req) });
+        return send(res, { invite, inviteUrl, emailed });
       }
       // 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话
       if (method === "GET" && parts[1] && parts[2] === "handover" && parts.length === 3) return send(res, await handoverSummary(ctx, parts[1]));
+      // 改成员角色（K-15）：所有者 / 编辑者 / 查看者；不能改自己，至少保留一位所有者（server/members.ts）
+      if (method === "PATCH" && parts[1] && parts.length === 2) {
+        const b = parse(z.object({ role: z.enum(["owner", "editor", "member", "viewer"]) }), await json(req, 1000));
+        const r = await changeMemberRole(ctx, parts[1], b.role);
+        if (r.changed) await audit(ctx, "member.role", parts[1], { role: r.role, previous: r.previous });
+        return send(res, { ok: true, role: r.role, previous: r.previous });
+      }
+      // 转让所有者身份：对方成为所有者，自己改为编辑者；要输入工作空间名称确认
+      if (method === "POST" && parts[1] && parts[2] === "transfer-owner" && parts.length === 3) {
+        const b = parse(z.object({ confirmName: z.string().max(200) }), await json(req, 1000));
+        const r = await transferOwnership(ctx, parts[1], b.confirmName);
+        await audit(ctx, "member.owner.transfer", parts[1], { role: "owner", previous: r.previous, self: "editor" });
+        return send(res, { ok: true });
+      }
       // 移出成员：名下有资产时 ?transferTo= 指定接收人（docs/superpowers/specs/2026-10-07-asset-governance-design.md §5）
       if (method === "DELETE" && parts[1] && parts.length === 2) {
         const transferTo = url.searchParams.get("transferTo") || null;
         const r = await removeMember(ctx, parts[1], transferTo);
-        await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys });
+        await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys, archivedConversations: r.archivedConversations });
         return send(res, { ok: true, ...r });
       }
     }
@@ -1049,7 +1069,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "sessions") {
       if (method === "POST" && parts.length === 1) {
-        requireEdit(ctx);
+        requireRun(ctx);
         const b = parse(
           z.object({
             agentId: z.string(),
@@ -1136,7 +1156,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         return send(res, result);
       }
-      requireEdit(ctx);
+      requireRun(ctx);
       if (method === "POST" && parts[2] === "navigate") {
         const b = parse(z.object({ targetId: z.string().nullable() }), await json(req, 5000));
         return send(res, await navigateSession(ctx, s.id, b.targetId));
@@ -1369,7 +1389,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(
           z.object({
             name: z.string().trim().min(1).max(80),
-            role: z.enum(["editor", "viewer"]).optional(),
+            role: z.enum(["editor", "member", "viewer"]).optional(),
             agentIds: z.array(z.string()).max(50).default([]),
             // 不传 = 默认 90 天（与界面推荐的一致，忘了设的 Key 不会永久有效）；显式 null = 长期有效
             expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
@@ -1398,7 +1418,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       fail(404, "接口不存在");
     }
     if (parts[0] === "agents" && parts[2] === "runs" && method === "POST") {
-      requireEdit(ctx);
+      requireRun(ctx);
       requireAgentScope(ctx, parts[1]);
       const agent = await resource(ctx, parts[1], "agent");
       const b = parse(

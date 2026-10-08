@@ -15,6 +15,7 @@ import { EvalsPage } from "@/features/evals/EvalsPage";
 import { EvalRunPage } from "@/features/evals/EvalRunPage";
 import { EvalSetPage } from "@/features/evals/EvalSetPage";
 import type { Route } from "./routes";
+import { canEdit } from "./permissions";
 import { LinkLandingPage } from "./LinkLandingPage";
 
 /**
@@ -52,13 +53,13 @@ export function RouteView({
     case "apps":
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":
-      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={data.workspace.role !== "viewer"} />;
+      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} />;
     case "store":
       return <StorePage isPlatformAdmin={!!data.isPlatformAdmin} />;
     case "evals":
       return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
     case "evalRun":
-      return <EvalRunPage key={route.runId} runId={route.runId} canEdit={data.workspace.role !== "viewer"} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
+      return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":
       return <EvalSetPage key={route.setId} setId={route.setId} data={data} />;
     case "link":

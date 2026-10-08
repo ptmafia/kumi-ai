@@ -1,10 +1,10 @@
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { loadDotenv } from "./dotenv";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 // 环境变量必须在导入数据库等模块之前加载。
-if (existsSync(".env")) process.loadEnvFile(".env");
+loadDotenv();
 const { validateConfig } = await import("./config");
 const { log } = await import("./log");
 

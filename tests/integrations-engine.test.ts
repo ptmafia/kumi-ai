@@ -146,7 +146,7 @@ const make = async (extra: any = {}, envelope?: object) => {
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body.id as string;
 };
-const load = (ctx: { workspaceId: string; userId: string; role: "owner" | "editor" | "viewer" }, id: string) => resource(ctx, id, "integration");
+const load = (ctx: { workspaceId: string; userId: string; role: "owner" | "editor" | "member" | "viewer" }, id: string) => resource(ctx, id, "integration");
 const rejects409 = async (p: Promise<unknown>) => {
   await assert.rejects(p, (e: any) => e instanceof ApiError && e.status === 409 && (e as any).code === "integration_not_connected");
 };

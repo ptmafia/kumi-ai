@@ -327,5 +327,7 @@ const dict: Record<string, string> = {
   "还不能发布：{items}": "Can't publish yet: {items}",
   "发布后，工作空间里能看到它的成员都能在首页选它开始会话。草稿期间只有能编辑它的人可以用。": "Once published, members who can see it can pick it on Home and start conversations. While it's a draft, only people who can edit it can use it.",
   "改回草稿后，只有能编辑它的人可以用它开始新会话，只能查看它的成员首页上不再显示它；已有的会话不受影响。": "As a draft, only people who can edit it can start new conversations with it, and it disappears from Home for members who can only view it. Existing conversations aren't affected.",
+  "你是成员：可以用 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。": "You're a member: you can start conversations with agents and view their settings. Creating, editing, copying, and deleting need owner or editor access.",
+  "你是成员：可以使用这个 Agent、查看全部配置，但不能修改。需要编辑请联系工作空间的所有者或编辑者。": "You're a member: you can use this agent and view all its settings, but not change them. To edit, ask a workspace owner or editor.",
 };
 export default dict;

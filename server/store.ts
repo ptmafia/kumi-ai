@@ -149,7 +149,7 @@ export function transaction<T>(
 export type Context = {
   workspaceId: string;
   userId: string;
-  role: "owner" | "editor" | "viewer";
+  role: "owner" | "editor" | "member" | "viewer";
   /** Present only for API-key contexts: an empty array means every agent. */
   agentScope?: string[];
   apiKeyId?: string;
@@ -164,7 +164,15 @@ export async function authorize(userId: string, workspaceId: string): Promise<Co
   if (!row) fail(403, "你无权访问这个工作空间");
   return { workspaceId, userId, role: row.role as Context["role"] };
 }
+/** 角色顺序：所有者 > 编辑者 > 成员 > 查看者（K-23） */
+export const ROLE_RANK: Record<Context["role"], number> = { viewer: 0, member: 1, editor: 2, owner: 3 };
+/** 新建、修改配置与共享内容（Agent、技能、工具、连接、评估、应用发布…）：编辑者以上 */
 export function requireEdit(ctx: Context) {
+  if (ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
+  if (ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
+}
+/** 使用：发起会话、运行 Agent、处理自己会话里的确认、整理自己的产出——成员以上（查看者不行） */
+export function requireRun(ctx: Context) {
   if (ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
 }
 export function requireOwner(ctx: Context) {
@@ -621,7 +629,7 @@ export type ApiKeyRecord = {
   workspaceId: string;
   userId: string;
   name: string;
-  role: "owner" | "editor" | "viewer";
+  role: "owner" | "editor" | "member" | "viewer";
   agentIds: string[];
   createdAt: number;
   lastUsedAt: number | null;
@@ -643,7 +651,7 @@ const unpackKey = (row: any): ApiKeyRecord => ({
 export async function createApiKey(
   ctx: Context,
   name: string,
-  role: "owner" | "editor" | "viewer",
+  role: "owner" | "editor" | "member" | "viewer",
   agentIds: string[],
   expiresAt: number | null,
 ) {
@@ -695,7 +703,6 @@ export async function contextForApiKey(token: string): Promise<Context | null> {
   // Key 跟着创建者的成员资格走：成员被移出后 Key 失效；有效角色取 Key 的角色与成员当前角色中较低的（成员被降级，Key 同步降级）
   const member = await repo(Memberships).findOneBy({ workspaceId: row.workspaceId, userId: row.userId });
   if (!member) return null;
-  const ROLE_RANK = { viewer: 0, editor: 1, owner: 2 } as const;
   const keyRole = row.role as Context["role"];
   const role = (ROLE_RANK[member.role as Context["role"]] ?? 0) < (ROLE_RANK[keyRole] ?? 0) ? (member.role as Context["role"]) : keyRole;
   // 最近使用时间按分钟更新：每个请求都写一次会放大写入、在热点行上争锁

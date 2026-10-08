@@ -373,5 +373,8 @@ const dict: Record<string, string> = {
   "技能：整理好的做法和业务知识，Agent 做相关任务时按需读取。": "Skills: documented ways of working and business know-how that an agent reads when a task calls for it.",
   "记忆：希望 Agent 长期记住的事实和偏好。": "Memory: facts and preferences you want agents to remember.",
   "系统集成：连接 Google、Slack 等平台的账号，让 Agent 读写那里的数据。": "Integrations: connect accounts on platforms like Google and Slack so agents can read and write data there.",
+  "你是成员：可以查看记忆；添加、修改、启停和删除需要所有者或编辑者权限。": "You're a member: you can view memory. Adding, editing, turning on or off, and deleting need owner or editor access.",
+  "你是成员：可以查看和下载技能；上传和删除需要所有者或编辑者权限。": "You're a member: you can view and download skills. Uploading and deleting need owner or editor access.",
+  "你是成员：可以查看集成、连接自己的账号、试调用读操作；新建和修改需要所有者或编辑者权限。": "You're a member: you can view integrations, connect your own account, and try read actions. Creating and changing them need owner or editor access.",
 };
 export default dict;

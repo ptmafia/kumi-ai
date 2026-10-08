@@ -40,6 +40,7 @@ import {
   updateResource,
   validateResource,
   requireEdit,
+  requireRun,
   authorize,
   ownSession,
   fail,
@@ -448,8 +449,8 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
  */
 async function check(tc: ToolContext, context: ChordContext) {
   context.abortSignal?.throwIfAborted();
-  if (tc.ctx.apiKeyId) requireEdit(tc.ctx);
-  else requireEdit(await authorize(tc.ctx.userId, tc.ctx.workspaceId));
+  if (tc.ctx.apiKeyId) requireRun(tc.ctx);
+  else requireRun(await authorize(tc.ctx.userId, tc.ctx.workspaceId));
   await ownSession(tc.ctx, tc.sessionId);
   await resource(tc.ctx, tc.agentId, "agent");
 }

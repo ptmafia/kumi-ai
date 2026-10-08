@@ -358,7 +358,7 @@ function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () 
           );
         })}
       </ul>
-      {!ready.isOwner && !ready.missing.includes("viewer") && <p className="m-0 text-caption text-ink-3">{t("这些需要工作空间所有者来设置，请联系所有者。")}</p>}
+      {!ready.isOwner && !ready.missing.includes("viewer") && !ready.missing.includes("member") && <p className="m-0 text-caption text-ink-3">{t("这些需要工作空间所有者来设置，请联系所有者。")}</p>}
     </div>
   );
 }

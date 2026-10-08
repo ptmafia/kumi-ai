@@ -184,7 +184,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       {evalTarget?.mode === "evaluate" && session && (
         <StartEvalDialog agents={[{ id: session.agentId, name: c.agent?.name ?? "" }]} sets={[]} initial={{ kind: "records", agentId: session.agentId, runIds: [evalTarget.runId] }} onClose={() => setEvalTarget(null)} />
       )}
-      {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} defaultExpected={evalTarget.answer} onClose={() => setEvalTarget(null)} />}
+      {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} answer={evalTarget.answer} passed={null} onClose={() => setEvalTarget(null)} />}
       {sharing && <ShareDialog assetId={sessionId} name={c.title} kind="conversation" onClose={() => setSharing(false)} />}
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
     </div>

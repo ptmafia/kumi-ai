@@ -32,6 +32,7 @@ export function AgentCard({
   runsText,
   runsTitle,
   canEdit,
+  canStart = canEdit,
   deleteBlockedReason,
   onStart,
   onOpen,
@@ -43,6 +44,8 @@ export function AgentCard({
   runsText: string;
   runsTitle?: string;
   canEdit: boolean;
+  /** 能开始会话（成员也能，K-23）；默认同 canEdit */
+  canStart?: boolean;
   deleteBlockedReason: string | null;
   onStart: () => void;
   onOpen: () => void;
@@ -89,7 +92,8 @@ export function AgentCard({
         {meta}
       </p>
       <div className="mt-0.5 flex items-center gap-1.5 border-t border-divider pt-2.5">
-        {canEdit && canStartWith(agent) && (
+        {/* 角色能开会话（成员也能，K-23）且这个 Agent 我能用：已发布，或草稿但我对它有编辑权限 */}
+        {canStart && canStartWith(agent) && (
           <Button variant="secondary" size="sm" onClick={onStart}>
             {t("开始会话")}
           </Button>

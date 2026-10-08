@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { canEdit, type Role } from "./permissions";
+import { canRun, type Role } from "./permissions";
 import { go } from "./useRoute";
 
 /**
@@ -13,7 +13,7 @@ import { go } from "./useRoute";
  * 原因就没处显示；用 aria-disabled + 拦下点击，读屏也能读到原因。
  */
 export function NewConversationButton({ role, variant, side = "right" }: { role: Role; variant: "sidebar" | "icon"; side?: "right" | "bottom" }) {
-  const blocked = !canEdit(role);
+  const blocked = !canRun(role);
   const reason = t("你是查看者，无法发起会话");
   const label = t("新会话");
   const reasonId = useId();

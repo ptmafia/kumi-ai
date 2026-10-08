@@ -6,7 +6,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, countRows, findRow } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, countRows, findRow, findRows } from "./helpers/db.ts";
 
 await setupTestDb("evals");
 await import("../server/assets/hooks");
@@ -155,21 +155,44 @@ test("权限：别人能看汇总分数，但看不到别人会话里的对话�
 });
 
 let setId = "";
-test("闭环：评估结果 / 运行记录一键加入评估集（期望输出默认是这次回答，可改）", async () => {
+test("闭环：评估结果 / 运行记录加入评估集——低分不把这次回答当期望输出（K-16），用例记下加入时的分数作基线（K-18）", async () => {
   const set = await call(EDITOR, "/evals/sets", "POST", { name: "客服回归集", cases: [{ input: "营业时间？", expectedOutput: "9 点到 18 点" }] });
   assert.equal(set.status, 201, JSON.stringify(set.body));
   setId = set.body.id;
   const run = await call(EDITOR, `/evals/runs/${recordsRunId}`);
-  const row = run.body.results[0];
-  const added = await call(EDITOR, `/evals/results/${row.id}/to-set`, "POST", { setId });
+  const low = run.body.results.find((x: any) => x.input === "怎么修改收货地址？");
+  const high = run.body.results.find((x: any) => x.input === "退货要多久到账？");
+  await updateRows("eval_results", { id: low.id }, { passed: false });
+  await updateRows("eval_results", { id: high.id }, { passed: true });
+  // 低分：不传期望输出时留空（不把错答案固化成标准）；记下当时的分数
+  const added = await call(EDITOR, `/evals/results/${low.id}/to-set`, "POST", { setId });
   assert.equal(added.status, 200, JSON.stringify(added.body));
   assert.equal(added.body.data.cases.length, 2);
-  assert.equal(added.body.data.cases[1].input, row.input);
-  assert.equal(added.body.data.cases[1].expectedOutput, row.actualOutput);
+  const c2 = added.body.data.cases[1];
+  assert.equal(c2.input, low.input);
+  assert.equal(c2.expectedOutput, undefined, "低分回答不当期望输出");
+  assert.equal(c2.baseline.passed, false);
+  assert.equal(c2.baseline.evalRunId, recordsRunId);
+  assert.deepEqual(c2.baseline.scores.map((s: any) => s.id).sort(), ["answer_relevancy", "task_completion"]);
+  for (const s of c2.baseline.scores) assert.equal(typeof s.score, "number");
+  // 高分：默认用这次回答作期望输出（另一个评估集，不影响下面的回归）
+  const side = await call(EDITOR, "/evals/sets", "POST", { name: "旁路集" });
+  const hi = await call(EDITOR, `/evals/results/${high.id}/to-set`, "POST", { setId: side.body.id });
+  assert.equal(hi.body.data.cases[0].expectedOutput, high.actualOutput.trim(), "通过的回答可以作期望输出");
+  assert.equal(hi.body.data.cases[0].baseline.passed, true);
+  // 从会话里的运行记录加入：不知道好坏，不预填；这次运行评过分就用那次分数作基线
+  const plain = await call(EDITOR, `/evals/sets/${side.body.id}/cases`, "POST", { fromRunId: record1.runId });
+  assert.equal(plain.status, 200, JSON.stringify(plain.body));
+  assert.equal(plain.body.data.cases[1].expectedOutput, undefined, "运行记录不预填期望输出");
+  assert.equal(plain.body.data.cases[1].baseline.evalRunId, recordsRunId, "用这次运行最近的评估分数作基线");
   const fromRun = await call(EDITOR, `/evals/sets/${setId}/cases`, "POST", { fromRunId: record1.runId, expectedOutput: "3–5 个工作日到账" });
   assert.equal(fromRun.body.data.cases.length, 3);
   assert.equal(fromRun.body.data.cases[2].expectedOutput, "3–5 个工作日到账");
   assert.equal(fromRun.body.data.cases[2].sourceRunId, record1.runId);
+  assert.ok(fromRun.body.data.cases[2].baseline, "运行记录评过分，有基线");
+  // 编辑保存用例不丢基线
+  const kept = await call(EDITOR, `/evals/sets/${setId}`, "PUT", { cases: fromRun.body.data.cases });
+  assert.deepEqual(kept.body.data.cases[1].baseline, c2.baseline);
   const lib = await call(OTHER, "/assets?kind=evalset");
   assert.ok(JSON.stringify(lib.body).includes(setId), "评估集是资产，默认全员可查看");
   assert.equal((await call(OTHER, `/evals/sets/${setId}`, "PUT", { cases: [] })).status, 403, "别人只能查看");
@@ -180,7 +203,7 @@ test("评估集重跑：每条新会话里让 Agent 真实回答再打分（评�
   const first = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   assert.equal(first.body.total, 3);
-  assert.deepEqual(first.body.config.metrics.map((m: any) => m.key), ["correctness", "answer_relevancy"], "有期望输出时默认带上正确性");
+  assert.deepEqual(first.body.config.metrics.map((m: any) => m.key), ["correctness", "answer_relevancy", "task_completion"], "有期望输出时默认带上正确性；加入时评过的任务完成度也带上，才能和当时比较（K-18）");
   await evals._drainEvals();
   const done = await call(EDITOR, `/evals/runs/${first.body.id}`);
   assert.equal(done.body.status, "completed", JSON.stringify(done.body.results.map((r: any) => r.error)));
@@ -207,10 +230,27 @@ test("评估集重跑：每条新会话里让 Agent 真实回答再打分（评�
     for (const m of r.scores) assert.equal(m.reason, undefined);
   }
   assert.equal(done.body.previous, null);
+  // 第一次回归就有基线：来自评估结果 / 评过分的运行记录的两条与加入时的分数对比；手写的用例没有基线
+  const byInput = (rs: any[], s: string) => rs.find((r: any) => r.input === s);
+  assert.equal(byInput(done.body.results, "营业时间？").vsBaseline, null);
+  for (const s of ["怎么修改收货地址？", "退货要多久到账？"]) {
+    const v = byInput(done.body.results, s).vsBaseline;
+    assert.ok(v && typeof v.before === "number" && typeof v.after === "number" && v.at > 0, s);
+    assert.ok(["improved", "regressed", "unchanged"].includes(v.tone));
+    assert.equal(byInput(done.body.results, s).vsPrevious, null);
+  }
+  assert.equal(done.body.comparison.baseline.n, 2);
+  assert.equal(done.body.comparison.previous, null);
   const second = await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: agent.id, setId });
   await evals._drainEvals();
   const again = await call(EDITOR, `/evals/runs/${second.body.id}`);
   assert.equal(again.body.previous.id, first.body.id, "和上一次（同 Agent、同评估集）对比");
+  // 逐条和上一次比（按用例）；汇总改善 / 退步 / 持平
+  for (const r of again.body.results) assert.ok(r.vsPrevious, "每条用例都有上一次的分数");
+  const cmp = again.body.comparison.previous;
+  assert.equal(cmp.n, 3);
+  assert.equal(cmp.improved + cmp.regressed + cmp.unchanged, 3);
+  assert.equal(again.body.comparison.baseline.n, 2);
   // 评估会话不会被「评估运行记录」选中
   const rec = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, limit: 50 });
   assert.equal(rec.body.total, 2, "只有那两条真实对话");
@@ -237,8 +277,10 @@ test("自动评估：Agent 开启后运行结束按抽样入队（每个 Agent �
   assert.equal(autos[0].done, 2);
   const q = await call(EDITOR, `/evals/agents/${agent.id}/quality?days=7`);
   assert.equal(q.status, 200);
-  assert.ok(q.body.evaluated >= 2);
-  assert.ok(q.body.metrics.tone, "自定义指标进了质量统计");
+  // 两次自动评估评的是同一条记录：质量里只算最近一次（K-44）；自定义指标在第一次的评分里
+  assert.ok(q.body.evaluated >= 1);
+  const autoRun = await call(EDITOR, `/evals/runs/${autos[0].id}`);
+  assert.ok(autoRun.body.results.some((r: any) => r.scores.some((m: any) => m.id === "tone")), "自定义指标打了分");
   assert.equal(q.body.policy.enabled, true);
   const ov = await call(VIEWER, "/evals/overview");
   assert.equal(ov.status, 200);
@@ -392,4 +434,65 @@ test("存为评估报告：页面资产（默认私有），按生成者能看�
   assert.ok(!theirHtml.includes("报告里的问题") && !theirHtml.includes("退货要多久到账"), "不含别人会话的内容");
   assert.match(theirHtml, /看不到的会话只列出分数（2 条）/);
   assert.equal((await call(VIEWER, `/evals/runs/${r.body.id}/report`, "POST", {})).status, 403);
+});
+
+test("K-01：对 Agent 有管理权限的人能评估它的全部运行；看不到的会话只给分数，不能加入评估集；没有管理权限的只评自己看得到的", async () => {
+  const theirs = await chat(OTHER, "K01 别人的私密问题");
+  const mine = await chat(EDITOR, "K01 编辑者自己的问题");
+  // 编辑者对所有者建的 Agent 没有管理权限：只评自己看得到的
+  const ed = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [theirs.runId, mine.runId] });
+  assert.equal(ed.status, 201, JSON.stringify(ed.body));
+  assert.equal(ed.body.total, 1, "编辑者看不到别人的会话");
+  // 所有者（对配置类有管理权）：两条都评；看不到的会话只显示分数
+  const own = await call(OWNER, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [theirs.runId, mine.runId] });
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+  assert.equal(own.body.total, 2);
+  await evals._drainEvals();
+  const done = await call(OWNER, `/evals/runs/${own.body.id}`);
+  assert.equal(done.body.done, 2);
+  for (const r of done.body.results) {
+    assert.equal(r.status, "done", r.error);
+    assert.equal(r.hidden, true, "所有者看不到成员的私有会话");
+    assert.equal(r.input, "");
+    assert.equal(r.actualOutput, "");
+    assert.ok(r.scores.length > 0 && r.scores.every((m: any) => typeof m.score === "number" && m.reason === undefined), "只有分数");
+  }
+  assert.ok(!JSON.stringify(done.body).includes("K01 别人的私密问题"));
+  const set = await call(OWNER, "/evals/sets", "POST", { name: "K01 集" });
+  assert.equal((await call(OWNER, `/evals/results/${done.body.results[0].id}/to-set`, "POST", { setId: set.body.id })).status, 403, "看不到的不能加入评估集");
+  // 默认范围（不指定 runIds）同一规则：所有者选得到别人的记录
+  const all = await call(OWNER, "/evals/runs", "POST", { kind: "records", agentId: agent.id, limit: 200 });
+  const allEd = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, limit: 200 });
+  assert.ok(all.body.total > allEd.body.total, `所有者 ${all.body.total} 条，编辑者 ${allEd.body.total} 条`);
+  await evals._drainEvals();
+});
+
+test("K-44：质量统计里同一条运行记录只算最近一次评分；评估集回归单独统计；内置构建助手不出现在概览", async () => {
+  const qa = await addResource(owner, "agent", "K44 助手", agentData);
+  const c = await chat(EDITOR, "K44 问题", qa.id);
+  for (let i = 0; i < 3; i++) {
+    await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: qa.id, runIds: [c.runId] });
+    await evals._drainEvals();
+  }
+  // 旧的两次评分记成不通过，最近一次通过：只算最近一次
+  const rows = (await findRows("eval_results", { agentId: qa.id }, { createdAt: "ASC" })) as any[];
+  assert.equal(rows.length, 3);
+  for (const r of rows.slice(0, 2)) await updateRows("eval_results", { id: r.id }, { passed: false });
+  await updateRows("eval_results", { id: rows[2].id }, { passed: true });
+  // 一次评估集回归（单独统计）
+  const set = await call(EDITOR, "/evals/sets", "POST", { name: "K44 集", cases: [{ input: "K44 回归问题" }] });
+  await call(EDITOR, "/evals/runs", "POST", { kind: "dataset", agentId: qa.id, setId: set.body.id });
+  await evals._drainEvals();
+  const q = await call(EDITOR, `/evals/agents/${qa.id}/quality?days=30`);
+  assert.equal(q.body.evaluated, 1, "三次评同一条记录只算一条");
+  assert.equal(q.body.passRate, 1, "按最近一次（通过）");
+  assert.equal(q.body.low.length, 0, "旧的不通过评分不再算作「最近未通过」");
+  assert.equal(q.body.regression.evaluated, 1, "评估集回归单独统计");
+  assert.equal(q.body.daily.reduce((n: number, d: any) => n + d.n, 0), 1, "每天的趋势只算真实运行");
+  // 内置构建助手：工作空间设置里记着的那两个 Agent 不出现在概览
+  const builder = await addResource(owner, "agent", "应用构建助手", agentData);
+  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ appBuilder: { agentId: builder.id } }) });
+  const ov = await call(EDITOR, "/evals/overview");
+  assert.ok(ov.body.agents.some((a: any) => a.agentId === qa.id));
+  assert.ok(!ov.body.agents.some((a: any) => a.agentId === builder.id), "构建助手不在质量概览里");
 });

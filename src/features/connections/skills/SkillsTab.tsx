@@ -92,7 +92,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         </Button>
         {upload}
       </div>
-      {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
+      {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{data.workspace.role === "member" ? t("你是成员：可以查看和下载技能；上传和删除需要所有者或编辑者权限。") : t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
       <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。")}</p>
       {all.length === 0 ? (
         <EmptyState

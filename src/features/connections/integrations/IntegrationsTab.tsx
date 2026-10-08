@@ -96,7 +96,7 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
         <span className="ml-auto" />
         {add}
       </div>
-      {!editor && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("你是查看者：可以查看集成、连接自己的账号、试调用读操作；新建和修改需要所有者或编辑者权限。")}</PermissionNote>}
+      {!editor && <PermissionNote className="mx-4 md:mx-8 mb-3">{role === "member" ? t("你是成员：可以查看集成、连接自己的账号、试调用读操作；新建和修改需要所有者或编辑者权限。") : t("你是查看者：可以查看集成、连接自己的账号、试调用读操作；新建和修改需要所有者或编辑者权限。")}</PermissionNote>}
       {all.length === 0 ? (
         <EmptyState
           icon={Cable}

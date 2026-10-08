@@ -443,5 +443,13 @@ const dict: Record<string, string> = {
   "以你的身份调用系统集成（{slug}）": "Call an integration as you ({slug})",
   "你没有权限查看这个会话，可以请 {owner} 分享给你": "You don't have access to this conversation. Ask {owner} to share it with you",
   "这个 Agent 还是草稿，发布后才能用它开始会话": "This agent is still a draft. You can start conversations with it once it's published",
+  "不能修改自己的角色；要交出所有者身份，请用「转让所有者身份」": "You can't change your own role. To hand over ownership, use \"Transfer ownership\".",
+  "工作空间至少要有一位所有者": "A workspace needs at least one owner",
+  "不能把所有者身份转让给自己": "You can't transfer ownership to yourself",
+  "对方已经是所有者": "They're already an owner",
+  "输入的工作空间名称不一致": "The workspace name doesn't match",
+  "不能转给成员：成员不能修改配置类资产": "Can't transfer to a member: members can't change settings-type assets",
+  "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。": "As a member, you can use agents but not change settings. Ask the owner if you need edit access.",
+  "角色只能是所有者、编辑者、成员或查看者": "Role must be owner, editor, member, or viewer",
 };
 export default dict;

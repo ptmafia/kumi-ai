@@ -217,7 +217,7 @@ export function IntegrationDrawer({
             <IntegrationActionList resource={resource} />
           </TabsContent>
           <TabsContent value="test">
-            <IntegrationTestPanel key={resource.updatedAt} resource={resource} canWrite={role !== "viewer"} />
+            <IntegrationTestPanel key={resource.updatedAt} resource={resource} canWrite={role === "owner" || role === "editor"} />
           </TabsContent>
           <TabsContent value="history">
             <HistoryPanel

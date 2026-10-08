@@ -37,6 +37,7 @@ import {
   ownSession,
   ownRun,
   requireEdit,
+  requireRun,
   requireAgentScope,
   transaction,
   fail,
@@ -324,7 +325,7 @@ async function acceptPromptWithLaneBusyRecovery(
  */
 export async function cancelKumiRun(ctx: Context, runId: string) {
   const run = await ownRun(ctx, runId);
-  requireEdit(ctx);
+  requireRun(ctx);
   // 不能只看 harnessRunLanes：lane 登记之前到达的取消曾经在这里被静默丢弃——
   // 接口照样返回 ok，运行却一路跑到 completed（这就是限制 H 的真正根因，不是
   // "流上没有检查点"）。现在只要运行还在途就记下原因，lane 已在就立即级联中止，
@@ -369,7 +370,7 @@ export async function steerKumiRun(
   mode: SteerMode,
 ) {
   const run = await ownRun(ctx, runId);
-  requireEdit(ctx);
+  requireRun(ctx);
   const lane = harnessRunLanes.get(run.id);
   const cmd = { kind: "steer", input, mode } as const;
   if (!lane) {
@@ -397,7 +398,7 @@ export async function cancelQueuedKumiRun(
   entryId: string,
 ): Promise<{ ok: true; kind: "cancelled" | "already_consumed" | "not_found" }> {
   const run = await ownRun(ctx, runId);
-  requireEdit(ctx);
+  requireRun(ctx);
   const lane = harnessRunLanes.get(run.id);
   const cmd = { kind: "cancelQueued", entryId } as const;
   if (!lane) {
@@ -441,7 +442,7 @@ export async function runWithHarness(
   sessionId: string,
   input: string | RunRequest,
 ): Promise<{ runId: string; status: string }> {
-  requireEdit(ctx);
+  requireRun(ctx);
   requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
   const request = normalizeRunRequest(input);

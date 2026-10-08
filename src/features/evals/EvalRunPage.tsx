@@ -11,8 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownBody } from "../conversation/Messages";
-import { metricLabel, score2, scoreState, skippedReason } from "./model";
-import { AddToSetDialog, PassRate, ScoreChip } from "./parts";
+import { metricLabel, reasonLine, score2, scoreState, skippedReason } from "./model";
+import { AddToSetDialog, CompareChip, ComparisonSummary, PassRate, ScoreChip } from "./parts";
 import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
 import type { EvalResult, EvalRunDetail } from "./types";
 import { t } from "@/lib/i18n";
@@ -186,6 +186,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
             )}
           </div>
         </div>
+        <ComparisonSummary comparison={run.comparison} />
         <div className="flex items-center gap-2">
           <h2 className="m-0 flex-1 text-caption font-semibold text-ink-2">{t("逐条结果")}</h2>
           <Button variant={filter === "all" ? "secondary" : "ghost"} size="sm" onClick={() => setFilter("all")}>
@@ -209,6 +210,8 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
                       {r.scores.map((m) => (
                         <ScoreChip key={m.id} m={m} />
                       ))}
+                      {r.vsBaseline && <CompareChip label={t("加入时")} c={r.vsBaseline} at={r.vsBaseline.at} />}
+                      {r.vsPrevious && <CompareChip label={t("上一次")} c={r.vsPrevious} />}
                     </span>
                   </span>
                   {r.status === "done" && <Badge variant={r.passed ? "ok" : "err"}>{r.passed ? t("通过") : t("未通过")}</Badge>}
@@ -236,7 +239,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
                         <p key={m.id} className="m-0 text-ui text-ink-2 [overflow-wrap:anywhere]">
                           <span className="font-medium text-ink">{metricLabel(m)}</span>
                           {" · "}
-                          {scoreState(m) === "skipped" ? skippedReason(m) : scoreState(m) === "error" ? m.error : t("{score}（通过线 {th}）— {reason}", { score: (m.score ?? 0).toFixed(2), th: m.threshold, reason: m.reason || t("没有理由") })}
+                          {scoreState(m) === "skipped" ? skippedReason(m) : scoreState(m) === "error" ? m.error : reasonLine(m)}
                         </p>
                       ))}
                     </div>
@@ -260,7 +263,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
           {!shown.length && <li className="px-4 py-6 text-center text-ui text-ink-3">{filter === "failed" ? t("没有未通过的。") : t("还没有结果。")}</li>}
         </ul>
       </div>
-      {adding && <AddToSetDialog source={{ resultId: adding.id }} defaultExpected={adding.expectedOutput || adding.actualOutput} onClose={() => setAdding(null)} />}
+      {adding && <AddToSetDialog source={{ resultId: adding.id }} answer={adding.actualOutput} passed={adding.passed} expected={adding.expectedOutput} onClose={() => setAdding(null)} />}
       {confirmEl}
     </div>
   );

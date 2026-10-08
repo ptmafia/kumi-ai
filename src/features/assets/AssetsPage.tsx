@@ -5,7 +5,7 @@ import type { Bootstrap, AssetKind, AssetVisibility } from "../../../shared/type
 import { api, del, patch, post } from "@/api";
 import { toHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canRun as canEditRole } from "@/app/permissions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";

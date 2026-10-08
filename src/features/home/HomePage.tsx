@@ -6,7 +6,8 @@ import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canConfigure, canRun as canEditRole } from "@/app/permissions";
+import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
@@ -60,10 +61,12 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     }
   };
 
+  // 查看者不能发起会话：首页换成「共享给我的」（K-24）
+  if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
   if (!agents.length)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        {canEdit ? (
+        {canConfigure(data.workspace.role) ? (
           <EmptyState icon={Bot} title={t("先创建一个 Agent")} description={t("Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。")} action={<Button onClick={() => go({ name: "agent", agentId: "new" })}>{t("新建 Agent")}</Button>} />
         ) : (
           <EmptyState icon={Bot} title={t("这个工作空间还没有 Agent")} description={t("请联系工作空间所有者创建。")} />

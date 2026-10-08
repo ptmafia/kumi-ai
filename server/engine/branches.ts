@@ -15,7 +15,7 @@ import { BACKGROUND_CONTEXT, type Entry } from "@earendil-works/pi-agent-core";
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Runs, Sessions } from "../db/entities.ts";
-import { ownSession, resource, requireEdit, fail, type Context } from "../store";
+import { ownSession, resource, requireRun, fail, type Context } from "../store";
 import { openSessionStore } from "./sessions";
 import { acquireHarness } from "./registry";
 import { createHarness } from "./harness";
@@ -178,7 +178,7 @@ export async function navigateSession(
   sessionId: string,
   targetId: string | null,
 ): Promise<{ tipId: string | null }> {
-  requireEdit(ctx);
+  requireRun(ctx);
   const s = await idleSession(ctx, sessionId);
   if (targetId !== null) {
     const tree = await sessionTree(ctx, sessionId);
@@ -208,7 +208,7 @@ export async function resendFrom(
   userEntryId: string,
   text?: string,
 ): Promise<{ runId: string }> {
-  requireEdit(ctx);
+  requireRun(ctx);
   const s = await idleSession(ctx, sessionId);
   const session = await openSessionStore(ctx, sessionId);
   const entry = await session.getEntry(userEntryId, BACKGROUND_CONTEXT);
@@ -251,7 +251,7 @@ export async function labelEntry(
   entryId: string,
   label: string | null,
 ): Promise<void> {
-  requireEdit(ctx);
+  requireRun(ctx);
   await idleSession(ctx, sessionId);
   const session = await openSessionStore(ctx, sessionId);
   const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);

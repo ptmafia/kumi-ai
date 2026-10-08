@@ -72,6 +72,7 @@ import {
   now,
   fail,
   requireEdit,
+  requireRun,
   authorize,
   type Context,
 } from "../store";
@@ -365,8 +366,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 时已经裁定过；cookie 会话上下文必须重新查一遍 memberships 表——审批是比工具
     // 执行更敏感的路径，运行期间被撤权必须能被这里感知到，不能只信任闭包捕获的
     // ctx.role 快照。
-    if (ctx.apiKeyId) requireEdit(ctx);
-    else requireEdit(await authorize(ctx.userId, ctx.workspaceId));
+    if (ctx.apiKeyId) requireRun(ctx);
+    else requireRun(await authorize(ctx.userId, ctx.workspaceId));
 
     const rid = event.runId;
     const args = event.args;
@@ -593,7 +594,7 @@ export async function decideApproval(
   approved: boolean,
   reason = "",
 ) {
-  requireEdit(ctx);
+  requireRun(ctx);
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
   if (a.status !== "awaiting_approval" || deciding.has(actionId))

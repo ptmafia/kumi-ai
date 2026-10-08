@@ -206,8 +206,8 @@ export function basicsError(d: BasicsDraft): string | null {
 }
 
 /** 当前用户对这个集成能做什么：编辑看资产权限（没有资产权限信息时按角色），删除要 manage */
-export function integrationAbilities(r: Pick<Resource, "permission">, role: "owner" | "editor" | "viewer") {
-  const edit = r.permission ? r.permission === "edit" || r.permission === "manage" : role !== "viewer";
+export function integrationAbilities(r: Pick<Resource, "permission">, role: "owner" | "editor" | "member" | "viewer") {
+  const edit = r.permission ? r.permission === "edit" || r.permission === "manage" : role === "owner" || role === "editor";
   const remove = r.permission ? r.permission === "manage" : role === "owner";
   return { edit, remove };
 }

@@ -178,7 +178,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 
 **现状**：没有。没有任何 `dark:` 类与 `prefers-color-scheme`；2026-10-08 起 `html { color-scheme: light }`，系统暗色时表单控件与滚动条也保持浅色，不会出现浅色页面里夹着深色控件。
 
-**建议（本轮不做）**：
+**建议**（2026-10-09 用户决定：上线前不做，记在 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「上线后」）：
 
 1. 颜色已经全部走 CSS 变量，做暗色的主要工作是在 tokens.css 加一组 `:root[data-theme="dark"]` 取值，业务代码基本不用动。
 2. 先清掉三类阻碍：页面里的透明度修饰（`/60`、`/90`）、以 `bg-ink` 做的反色块（主按钮、提示气泡、未保存浮条——暗色下要换成浅底深字）、阴影里写死的暖棕 rgb。

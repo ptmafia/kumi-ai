@@ -37,6 +37,7 @@ export function pickerKeyAction(key: string, o: { activeIsFolder?: boolean; inFo
 export type PickerHandle = { key: (key: string) => boolean };
 
 type ViewProps = {
+  maxHeight?: number;
   /** @ 唤起：查询词来自输入框（不显示搜索框）；按钮唤起：自带搜索框 */
   inline: boolean;
   query: string;
@@ -112,7 +113,7 @@ export function ReferencePickerView(p: ViewProps) {
   const itemMeta = (it: PickerItem) =>
     [REFERENCE_KIND_LABEL[it.kind], it.kind === "folder" ? "" : formatBytes(it.size), formatDay(it.updatedAt), it.description].filter(Boolean).join(" · ");
   return (
-    <div className="flex max-h-[min(420px,60vh)] flex-col overflow-hidden rounded-xl border border-border-strong bg-surface shadow-pop" data-reference-picker>
+    <div className="flex max-h-[min(420px,60vh)] flex-col overflow-hidden rounded-xl border border-border-strong bg-surface shadow-pop" style={p.maxHeight ? { maxHeight: p.maxHeight } : undefined} data-reference-picker>
       {p.inline ? (
         <div className="flex items-center gap-2 border-b border-divider px-3 py-2 text-caption text-ink-3">
           <span className="font-medium text-ink-2">{t("引用资产")}</span>
@@ -216,6 +217,8 @@ const storageIO = { read: readStorage, write: writeStorage };
  */
 export function ReferencePicker(p: {
   inline: boolean;
+  /** 最高多少像素（输入框按上下可用空间算好传进来，避免超出窗口） */
+  maxHeight?: number;
   /** inline 时的查询词（@ 后面的字） */
   query?: string;
   selectedIds: ReadonlySet<string>;
@@ -348,6 +351,7 @@ export function ReferencePicker(p: {
 
   return (
     <ReferencePickerView
+      maxHeight={p.maxHeight}
       inline={p.inline}
       query={query}
       filter={filter}

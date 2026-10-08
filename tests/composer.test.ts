@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { composerLimitHint, composerMode, pasteIntent, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
+import { composerLimitHint, composerMode, pasteIntent, pickerPlacement, shouldSubmitOnKey } from "../src/features/conversation/composerMode.ts";
 import { Composer } from "../src/features/conversation/Composer.tsx";
 
 const base = { draft: "", running: false, sending: false, archived: false, canEdit: true };
@@ -175,4 +175,17 @@ test("粘贴：带文字的内容（Excel、Word、飞书、网页复制时剪�
   assert.equal(pasteIntent({ files: [f("image.png")], text: "", html: "<img src=x>" }), "files", "只有一张图的富文本（网页里复制图片）当附件");
   // 没有文件 → 文字
   assert.equal(pasteIntent({ files: [], text: "hello", html: "" }), "text");
+});
+
+test("@ 选择器的位置：上方放得下就往上；首页输入框靠近窗口顶部时往下，高度不超过可用空间", () => {
+  // 会话页：输入框在底部，上方很宽裕
+  assert.deepEqual(pickerPlacement({ top: 700, bottom: 820, viewportHeight: 900 }), { side: "above", maxHeight: 420 });
+  // 首页：输入框在窗口上部（截图里上方只有约 150px）
+  const home = pickerPlacement({ top: 150, bottom: 300, viewportHeight: 900 });
+  assert.equal(home.side, "below");
+  assert.ok(home.maxHeight <= 900 - 300 - 8 - 12 && home.maxHeight >= 160);
+  // 两边都窄（小窗口）：选宽裕的一侧，至少 160
+  const tiny = pickerPlacement({ top: 120, bottom: 300, viewportHeight: 480 });
+  assert.equal(tiny.side, "below");
+  assert.equal(tiny.maxHeight, 160);
 });

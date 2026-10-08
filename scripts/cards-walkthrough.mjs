@@ -476,7 +476,26 @@ try {
       heights[l] = await card.evaluate((el) => {
         const p = [...el.querySelectorAll("p")].find((x) => /满 300 减 80 的力度/.test(x.textContent || ""));
         if (!p) return null;
-        const lines = () => Math.round(p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight));
+        // 每一行开头是第几个字（按字符的位置量折行点），比较行数也比较折在哪
+        const lines = () => {
+          const starts = [];
+          let lastTop = -1;
+          let i = 0;
+          const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            for (let k = 0; k < n.data.length; k++, i++) {
+              const r = document.createRange();
+              r.setStart(n, k);
+              r.setEnd(n, k + 1);
+              const top = Math.round(r.getBoundingClientRect().top);
+              if (top > lastTop + 2) {
+                starts.push(i);
+                lastTop = top;
+              }
+            }
+          }
+          return starts.join(",");
+        };
         const now = lines();
         // 对照：模拟修复前（日文界面的词组断行与严格禁则也套在内容上）
         p.style.wordBreak = "auto-phrase";
@@ -490,8 +509,8 @@ try {
     }
     checks++;
     if (!heights.zh || !heights.ja) throw new Error("没找到对比卡片的长正文");
-    if (heights.zh.now !== heights.ja.now) errors.push(`[日文断行] 同一段中文正文：中文界面 ${heights.zh.now} 行，日文界面 ${heights.ja.now} 行`);
-    console.log(`  对比卡片长正文行数：中文界面 ${heights.zh.now}，日文界面 ${heights.ja.now}（日文界面若套用词组断行：${heights.ja.before}）`);
+    if (heights.zh.now !== heights.ja.now) errors.push(`[日文断行] 同一段中文正文的折行点不同：中文界面 ${heights.zh.now}；日文界面 ${heights.ja.now}`);
+    console.log(`  对比卡片长正文的折行点（每行第一个字的序号）：中文界面 ${heights.zh.now}；日文界面 ${heights.ja.now}；日文界面若套用词组断行 ${heights.ja.before}`);
   });
   await setLocale("zh");
   await page.setViewportSize({ width: 1280, height: 800 });

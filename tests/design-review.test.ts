@@ -115,3 +115,15 @@ test("日文界面的词组断行只管界面文案：模型 / 用户写的内�
   const msg = readFileSync(new URL("../src/features/conversation/Messages.tsx", import.meta.url), "utf8");
   assert.match(msg, /data-content[^>]*bg-user-bubble|bg-user-bubble[^>]*data-content/, "用户消息气泡标成 data-content");
 });
+
+test("对话框里的输入框 autoFocus 抢在打开事件之前拿到焦点时，还给打开前最后一个在对话框外的元素（D-01）", async () => {
+  const { pickReturnTarget } = await import("../src/components/ui/returnFocus.ts");
+  const body = { isConnected: true, focus() {} };
+  const trigger = { isConnected: true, focus() {} };
+  const input = { isConnected: true, focus() {} };
+  const content = { contains: (x: unknown) => x === input };
+  assert.equal(pickReturnTarget(input, content, [trigger, input], body), trigger);
+  assert.equal(pickReturnTarget(trigger, content, [trigger], body), trigger);
+  assert.equal(pickReturnTarget(body, content, [body], body), null);
+  assert.equal(pickReturnTarget(input, content, [input], body), null);
+});

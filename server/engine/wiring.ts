@@ -371,7 +371,7 @@ async function acceptPromptWithLaneBusyRecovery(
  * 必须换成 `abortRunCascade()`（./concurrency）——原因两条：(a) 如果这次运行
  * 正卡在等待人工审批，`requestAbort` 单独发出去毫无作用（gate.admit() 只在调用
  * 发起那一刻做同步检查，不会去 race 一个已经在途、卡在裸 Promise 里的审批
- * 等待，见 approval.ts 的 forceRejectPendingApprovals 注释），必须同时强制拒绝
+ * 等待，见 approval.ts 的 releasePendingWaits 注释），必须同时强制拒绝
  * 该 runId 名下所有待决审批；(b) 如果这次运行卡在 call_agent 派生的子运行上，
  * 子运行用的是 tools.ts 自建的另一个独立 AgentLane，只对父运行的 lane 调用
  * requestAbort 完全触达不到它，子运行会变成孤儿、永久占用并发槽位。
@@ -825,7 +825,7 @@ async function driveKumiRun(
   // 切换前最后一批修复·第四轮·问题 1/2：与上面 cancelKumiRun 同一处修正——
   // 单独 requestAbort 在"卡在审批等待"或"卡在 call_agent 子运行"这两种状态下
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
-  // forceRejectPendingApprovals 的注释）。
+  // releasePendingWaits 的注释）。
   // 配置里没有或不合法的时间上限（老数据、内部建的 Agent）回落到默认值：NaN 会让计时器立刻触发、运行一开始就被中止
   const runTimeoutMs = (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
   // K-31：运行时间上限不算等人确认的时间（approvalWaitMs）——到点时先看扣掉等待后还剩多少，有剩余就顺延

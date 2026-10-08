@@ -19,7 +19,7 @@ import { splitForwardedName } from "./labels";
 import { referenceStepName } from "./references";
 import { failureReason, firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
-import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
+import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 
@@ -51,6 +51,8 @@ export type BuildInput = {
   lastRun?: { status: string; error?: string | null };
   /** 本页面实时收到的运行中断（F8，runState 的 interrupted） */
   interrupted?: string | null;
+  /** 等你回答的提问（ask_user 的 input_required）：挂到对应的提问步骤上；子 Agent 转发来的没有步骤，放在最后一轮 */
+  questions?: PendingQuestion[];
   /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
   subRuns?: SubRun[];
 };
@@ -449,6 +451,7 @@ export function buildTurns(input: BuildInput): Turn[] {
   }
   if (running) current().running = true;
   splitCardSteps(turns);
+  attachQuestions(turns, input.questions ?? [], running);
   for (const turn of turns)
     for (const item of turn.items) {
       if (item.type !== "steps") continue;
@@ -461,6 +464,9 @@ export function buildTurns(input: BuildInput): Turn[] {
 }
 
 export const SHOW_CARD = "show_card";
+export const ASK_USER = "ask_user";
+/** 不收进步骤列表、作为独立块出现在原位置的工具 */
+const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
 
 /**
  * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
@@ -468,10 +474,10 @@ export const SHOW_CARD = "show_card";
  */
 function splitCardSteps(turns: Turn[]) {
   for (const t of turns) {
-    if (!t.items.some((i) => i.type === "steps" && i.steps.some((s) => s.toolName === SHOW_CARD))) continue;
+    if (!t.items.some((i) => i.type === "steps" && i.steps.some((s) => STANDALONE.has(s.toolName)))) continue;
     const out: TurnItem[] = [];
     for (const item of t.items) {
-      if (item.type !== "steps" || !item.steps.some((s) => s.toolName === SHOW_CARD)) {
+      if (item.type !== "steps" || !item.steps.some((s) => STANDALONE.has(s.toolName))) {
         out.push(item);
         continue;
       }
@@ -482,16 +488,33 @@ function splitCardSteps(turns: Turn[]) {
         group = [];
       };
       for (const s of item.steps) {
-        if (s.toolName !== SHOW_CARD) group.push(s);
+        if (!STANDALONE.has(s.toolName)) group.push(s);
         else {
           flush();
-          out.push({ type: "card", id: `card-${s.id}`, step: s });
+          out.push(s.toolName === SHOW_CARD ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
         }
       }
       flush();
     }
     t.items = out;
   }
+}
+
+/**
+ * 等你回答的提问挂到对应的 ask_user 步骤上（按 toolCallId）；找不到步骤的（子 Agent 转发来的）作为独立的提问项放在最后一轮末尾。
+ * 运行结束后没有待回答的提问（服务端已按超时 / 取消落定）。
+ */
+function attachQuestions(turns: Turn[], questions: PendingQuestion[], running: boolean) {
+  if (!questions.length || !running) return;
+  const items = turns.flatMap((t) => t.items);
+  const rest: PendingQuestion[] = [];
+  for (const q of questions) {
+    const item = items.find((i) => i.type === "question" && i.step && i.step.id === q.toolCallId) as Extract<TurnItem, { type: "question" }> | undefined;
+    if (item && !q.source) item.pending = q;
+    else rest.push(q);
+  }
+  const last = turns.at(-1);
+  if (last) for (const q of rest) last.items.push({ type: "question", id: `question-${q.actionId}`, pending: q });
 }
 
 /**

@@ -46,11 +46,13 @@ const params = Type.Object({
 const DESCRIPTION = [
   "在会话里用卡片展示结构化信息：要人查看、比较、选择、确认的数据、多个版本、问题清单。简单结论直接写文字，不要为一两个数字做卡片；关键结论仍写在回复里。",
   "每个工具结果开头有一行 [step:<id>]。卡片里的数字必须来自工具结果：用 { \"$ref\": \"<id>#/JSON Pointer\" } 引用，派生指标（CTR、ROAS、CPA、环比）用 { \"$calc\": { \"op\": \"ratio\", \"args\": [值, 值] } }（op：sum / avg / min / max / ratio / diff / pct_change / share），不要自己算好再写；直接写的数字要在 sources 引用的结果里找得到。找不到出处的数字会让整张卡片改用文字显示。",
+  "sources 的 stepId 只能取工具结果开头 [step:…] 里的 id，不能用 show_card 自己的 id 或附件 id。用户上传的数据文件（CSV / XLSX 等）本身不算出处：先用工具读出来（read_reference 或读文件的工具），再引用那次结果的 [step:…]。",
+  "data 直接传对象，不要先转成 JSON 字符串。",
   "type 与 data：",
-  "kpi：{ items[1..6]: { label, value, unit?（currency:CNY / percent / 文字）, compare?: { value, label }, goodWhen?: up|down } }",
+  "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label }, goodWhen?: up|down } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；数据里没有写明币种时不要猜币种，用 currency 之外的写法。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
   "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3 }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
   "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
-  "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿",
+  "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
   "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low } }——问题清单，用户逐条采纳 / 忽略",
   "timeline：{ items[1..60]: { id, start, end?, title, channel?, status? } }",
   "diff：{ rows[1..30]: { label, before, after, unit? } }——预算 / 出价 / 配置变更",
@@ -59,8 +61,8 @@ const DESCRIPTION = [
   "email：{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?, sendAt? }",
   "channel_post：{ platform, account, text, media?, link?, scheduledAt? }",
   "图片写 { assetId } 或 { url }（https，且出现在本会话的工具结果或引用里）。",
-  "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。",
-  `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。`,
+  "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。requires: selection 的按钮要等用户选了才能点，所以卡片必须设 select（table / compare 的 select: single 或 multi）。",
+  `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
 export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, CardDetails> {
@@ -95,7 +97,7 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
       if (v.status === "verified") parts.push(`数字核对：${v.checked} 个全部有出处`);
       else if (v.status === "degraded")
-        parts.push(`数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。要显示图表，请用 $ref 引用工具结果里的值，或在 sources 里补上出处`);
+        parts.push(`数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）`);
       else parts.push("卡片里没有要核对的数字");
       if (v.invalidSources.length) parts.push(`这些出处无效（找不到，或是出错的结果、卡片本身）：${v.invalidSources.join("、")}`);
       if (card.warnings.length) parts.push(`渠道提示：${card.warnings.map(warningText).join("；")}`);

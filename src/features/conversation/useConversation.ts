@@ -123,14 +123,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     };
   }, [sessionId]);
   const saveMessage = useCallback(
-    (entryId: string) => {
+    (entryId: string, name?: string) => {
       const existing = savedMessages.get(entryId);
       if (existing) return go({ name: "asset", assetId: existing });
       if (savingMessages.current.has(entryId)) return;
       savingMessages.current.add(entryId);
       // K-33：默认存进上次移入的目录（目录没了 / 没有权限时退回根目录，并忘掉它）
       const folder = lastFolder(workspaceId);
-      const save = (parentId: string | null) => post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId, ...(parentId ? { parentId } : {}) });
+      const save = (parentId: string | null) => post<{ id: string; name: string }>("/assets/messages", { sessionId, entryId, ...(name ? { name } : {}), ...(parentId ? { parentId } : {}) });
       void save(folder?.id ?? null)
         .catch((e) => {
           if (!folder) throw e;
@@ -181,7 +181,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval } = stream;
+  const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval, dismissQuestion } = stream;
 
   /** 点名的 Agent 不能用了（删除、取消分享、改回草稿）：底栏回到主 Agent，按名字说明原因 */
   const mentionFailed = useCallback((r: { code?: string }, m: MentionRef) => {
@@ -413,6 +413,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         partial: live.partial,
         tools: live.tools,
         approvals: live.approvals,
+        questions: live.questions,
         notices: live.notices,
         error: live.error,
         errorKind: live.errorKind,
@@ -492,6 +493,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const busy =
     !!live.partial ||
     live.approvals.length > 0 ||
+    live.questions.length > 0 ||
     !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
   // 重试时带上原来的引用（不只发文字）
@@ -584,6 +586,27 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onSaveMessage: canEdit ? saveMessage : undefined,
     savedMessages,
     sessionId,
+    // 回答 Agent 的提问（ask_user）：400 带逐字段错误交回提问卡；409（已回答 / 已过期）收起它
+    onAnswer: canEdit
+      ? async (actionId, body) => {
+          // 用原始请求：400 的响应体里有逐字段错误（fields），要交回提问卡标在字段下面
+          try {
+            const r = await apiFetch(`/actions/${actionId}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), timeoutMs: 30_000 });
+            const res = (await r.json().catch(() => null)) as { error?: string; fields?: Record<string, string> } | null;
+            if (r.ok) {
+              dismissQuestion(actionId);
+              return { ok: true };
+            }
+            // 409：已经回答过或已过期（别人答了、超时了）——收起这张表单
+            if (r.status === 409) dismissQuestion(actionId);
+            if (r.status !== 400) toast.error(res?.error ?? t("提交失败，请稍后重试"));
+            return { ok: false, fields: res?.fields, message: r.status === 400 ? res?.error : undefined };
+          } catch (e) {
+            toast.error((e as Error).message);
+            return { ok: false };
+          }
+        }
+      : undefined,
     onCardAction:
       canEdit && !session?.archived
         ? async (stepId, actionId, state) => {

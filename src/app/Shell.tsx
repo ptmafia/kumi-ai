@@ -4,6 +4,7 @@ import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useViewport } from "@/lib/useViewport";
+import { cn } from "@/lib/utils";
 import { BrandMark } from "./Brand";
 import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -102,9 +103,12 @@ function ShellLayout({
       />
     </Boundary>
   );
-  if (viewport === "narrow")
-    return (
-      <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
+  const narrow = viewport === "narrow";
+  // 宽窄两种布局用同一棵树：页面（main 里的 children）在每一档的位置都一样，窗口跨过 768px 时不会被卸载重建
+  // ——否则正在写的草稿、卡片上的选择都会丢（交互卡片走查）
+  return (
+    <div className={cn("flex h-dvh overflow-hidden bg-canvas text-ink", narrow && "flex-col")}>
+      {narrow ? (
         <header className="flex h-12 shrink-0 items-center gap-1 border-b border-divider bg-surface-2 px-2">
           <Button variant="ghost" size="icon-sm" aria-label={t("打开菜单")} aria-expanded={drawer} onClick={() => setDrawer(true)}>
             <Menu />
@@ -116,6 +120,8 @@ function ShellLayout({
           {bell}
           <NewConversationButton role={data.workspace.role} variant="icon" side="bottom" />
         </header>
+      ) : null}
+      {narrow ? (
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent side="left" showCloseButton={false} className="w-auto max-w-[85vw] border-r-0">
             <SheetTitle className="sr-only">{t("导航菜单")}</SheetTitle>
@@ -123,21 +129,15 @@ function ShellLayout({
             {sidebar(true)}
           </SheetContent>
         </Sheet>
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
-          <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
-        </main>
-        {search}
-      </div>
-    );
-  return (
-    <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
-      {/* 展开 / 收起有过渡：宽度变化 + 交叉淡入淡出，展开的侧栏被裁切而不是挤窄（docs/ui-patterns.md「动效」） */}
-      <SidebarFrame
-        collapsed={collapsed}
-        full={sidebar(false)}
-        rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} onSignedOut={onSignedOut} />}
-      />
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">
+      ) : (
+        /* 展开 / 收起有过渡：宽度变化 + 交叉淡入淡出，展开的侧栏被裁切而不是挤窄（docs/ui-patterns.md「动效」） */
+        <SidebarFrame
+          collapsed={collapsed}
+          full={sidebar(false)}
+          rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} onSignedOut={onSignedOut} />}
+        />
+      )}
+      <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-y-auto", narrow && "min-h-0 overflow-x-hidden")}>
         <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
       </main>
       {search}

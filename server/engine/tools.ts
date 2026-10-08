@@ -60,6 +60,7 @@ import { appToolName, callAppTool } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
 import { uiAvailability } from "./interactive";
 import { showCardTool } from "./cards/show-card";
+import { askUserTool } from "./cards/ask-user";
 import { integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
@@ -221,6 +222,10 @@ export type ToolContext = {
    * 审批钩子在插入确认记录前调用它。没有预览声明的工具不登记。
    */
   previews?: Map<string, (args: unknown, context?: ChordContext) => Promise<import("../../shared/cards/types.ts").PreviewView | undefined>>;
+  /** 这次运行没有人能回答问题（Solo、API Key、应用 / 外部发起，server/engine/interactive.ts）：系统提示词据此加一段 */
+  noOneToAnswer?: boolean;
+  /** 这次运行有没有 show_card（没有时系统提示词不列交互卡片的内置技能） */
+  showCard?: boolean;
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /**
@@ -421,6 +426,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "update_memory",
   "forget_memory",
   "show_card",
+  "ask_user",
 ]);
 const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
 
@@ -1240,11 +1246,22 @@ export async function compileTools(
 
   // 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）：show_card 纯展示，不需要确认、幂等。
   // 按运行的可用性提供（API Key、应用发起的运行没有；Agent 关了「交互卡片」也没有，server/engine/interactive.ts）。
-  if ((await uiAvailability(tc, memoryCfg)).showCard) {
+  const ui = await uiAvailability(tc, memoryCfg);
+  // 没有人能回答问题的运行（Solo、API Key、应用 / 外部发起）：系统提示词加一段「按合理假设继续并写明假设」
+  tc.noOneToAnswer = ui.noOneToAnswer;
+  tc.showCard = ui.showCard;
+  if (ui.showCard) {
     tc.labels.set("show_card", "展示卡片");
     tc.approvalPolicy.set("show_card", () => false);
     markIdempotent(tc, "show_card", true);
     tools.push(showCardTool() as unknown as AgentHarnessTool<ToolContext>);
+  }
+  // ask_user（§3.3）：等人回答不经过审批钩子（它自己就是等人）；评估运行里是记录模式
+  if (ui.askUser !== "off") {
+    tc.labels.set("ask_user", "提问");
+    tc.approvalPolicy.set("ask_user", () => false);
+    markIdempotent(tc, "ask_user", true);
+    tools.push(askUserTool() as unknown as AgentHarnessTool<ToolContext>);
   }
 
   for (const tid of memoryCfg.toolIds || []) {

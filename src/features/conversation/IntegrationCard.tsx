@@ -3,11 +3,17 @@ import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { go } from "@/app/useRoute";
-import { requestIntegrationSetup, useOAuthDone } from "@/features/connections/integrations/api";
+import {
+  requestIntegrationSetup,
+  useOAuthDone,
+} from "@/features/connections/integrations/api";
 import { BindAgentsDialog } from "@/features/connections/integrations/BindAgentsDialog";
 import { IntegrationPublishDialog } from "@/features/connections/integrations/IntegrationPublish";
 import { integrationTags } from "@/features/agents/capabilities";
-import { connectionState, type Connection } from "@/features/connections/integrations/model";
+import {
+  connectionState,
+  type Connection,
+} from "@/features/connections/integrations/model";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import type { IntegrationRef } from "./types";
@@ -41,9 +47,16 @@ function useLiveConnection(id: string): Connection | null {
   return live;
 }
 
-const openIntegration = (id: string) => go({ name: "connections", tab: "integrations", id });
+const openIntegration = (id: string) =>
+  go({ name: "connections", tab: "integrations", id });
 
-export function IntegrationCard({ integration, canBind = false }: { integration: IntegrationRef; canBind?: boolean }) {
+export function IntegrationCard({
+  integration,
+  canBind = false,
+}: {
+  integration: IntegrationRef;
+  canBind?: boolean;
+}) {
   const open = () => openIntegration(integration.id);
   // 发布由人来点（集成构建助手只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
   const [published, setPublished] = useState(integration.status === "ready");
@@ -62,45 +75,95 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [integration.id]);
-  const state = integrationTags({ data: { status: published ? "ready" : "draft" } }).statusLabel;
+  const state = integrationTags({
+    data: { status: published ? "ready" : "draft" },
+  }).statusLabel;
   const live = useLiveConnection(integration.id);
   const [binding, setBinding] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const status = live ? connectionState(live) : integration.connected === true ? "connected" : integration.connected === false ? "disconnected" : "unknown";
-  const connection = status === "connected" ? t("已连接") : status === "disconnected" ? t("未连接") : status === "reauth" ? t("需要重新授权") : null;
+  const status = live
+    ? connectionState(live)
+    : integration.connected === true
+      ? "connected"
+      : integration.connected === false
+        ? "disconnected"
+        : "unknown";
+  const connection =
+    status === "connected"
+      ? t("已连接")
+      : status === "disconnected"
+        ? t("未连接")
+        : status === "reauth"
+          ? t("需要重新授权")
+          : null;
   return (
-    <div className="flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5">
-      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2">
+    // K-46：文字区占满剩余宽度、元信息每项不断行；按钮另成一组，窄了整组换到下一行（日文的按钮更长）
+    <div className="flex max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-soft bg-surface px-3 py-2.5">
+      <span
+        aria-hidden
+        className="flex h-10 w-13 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface-2"
+      >
         <Cable className="size-4 text-ink-3" />
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="m-0 truncate text-ui font-medium text-ink">{integration.name}</p>
-        <p className="m-0 text-caption text-ink-3">
-          {t("系统集成")} · {state}
-          {connection && ` · ${connection}`}
+      <div className="min-w-48 flex-1">
+        <p className="m-0 truncate text-ui font-medium text-ink">
+          {integration.name}
+        </p>
+        <p className="m-0 flex flex-wrap gap-x-1 text-caption text-ink-3">
+          <span className="whitespace-nowrap">{t("系统集成")}</span>
+          <span aria-hidden>·</span>
+          <span className="whitespace-nowrap">{state}</span>
+          {connection && (
+            <>
+              <span aria-hidden>·</span>
+              <span className="whitespace-nowrap">{connection}</span>
+            </>
+          )}
         </p>
       </div>
-      {/* 没连接时「去连接」是主按钮（K-36） */}
-      {status !== "connected" && (
-        <Button size="sm" onClick={open}>
-          {t("去连接")}
+      <div
+        data-actions="true"
+        className="ml-auto flex flex-wrap items-center gap-2"
+      >
+        {/* 没连接时「去连接」是主按钮（K-36） */}
+        {status !== "connected" && (
+          <Button size="sm" onClick={open}>
+            {t("去连接")}
+          </Button>
+        )}
+        {canBind && !published && (
+          <Button variant="ghost" size="sm" onClick={() => setPublishing(true)}>
+            {t("发布…")}
+          </Button>
+        )}
+        {canBind && published && (
+          <Button variant="ghost" size="sm" onClick={() => setBinding(true)}>
+            {t("绑定到 Agent…")}
+          </Button>
+        )}
+        <Button
+          variant={status !== "connected" ? "ghost" : "secondary"}
+          size="sm"
+          onClick={open}
+        >
+          {t("打开集成")}
         </Button>
+      </div>
+      {canBind && (
+        <BindAgentsDialog
+          integration={integration}
+          open={binding}
+          onClose={() => setBinding(false)}
+        />
       )}
-      {canBind && !published && (
-        <Button variant="ghost" size="sm" onClick={() => setPublishing(true)}>
-          {t("发布…")}
-        </Button>
+      {canBind && (
+        <IntegrationPublishDialog
+          integration={integration}
+          mode={publishing ? "publish" : null}
+          onClose={() => setPublishing(false)}
+          onDone={() => setPublished(true)}
+        />
       )}
-      {canBind && published && (
-        <Button variant="ghost" size="sm" onClick={() => setBinding(true)}>
-          {t("绑定到 Agent…")}
-        </Button>
-      )}
-      <Button variant={status !== "connected" ? "ghost" : "secondary"} size="sm" onClick={open}>
-        {t("打开集成")}
-      </Button>
-      {canBind && <BindAgentsDialog integration={integration} open={binding} onClose={() => setBinding(false)} />}
-      {canBind && <IntegrationPublishDialog integration={integration} mode={publishing ? "publish" : null} onClose={() => setPublishing(false)} onDone={() => setPublished(true)} />}
     </div>
   );
 }
@@ -127,17 +190,30 @@ export function NeedsConnectionCard({
 }) {
   const live = useLiveConnection(integration.id);
   const [requesting, setRequesting] = useState(false);
-  const setupRequired = live ? live.setupRequired === true : initialSetupRequired === true;
-  const connected = live ? connectionState(live) === "connected" : initialConnected === true;
+  const setupRequired = live
+    ? live.setupRequired === true
+    : initialSetupRequired === true;
+  const connected = live
+    ? connectionState(live) === "connected"
+    : initialConnected === true;
   if (setupRequired)
     return (
-      <section aria-label={t("「{name}」还没有设置好", { name: integration.name })} className="flex max-w-md flex-wrap items-center gap-3 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5">
+      <section
+        aria-label={t("「{name}」还没有设置好", { name: integration.name })}
+        className="flex max-w-md flex-wrap items-center gap-3 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5"
+      >
         <span aria-hidden className="text-warn-fg">
           <AlertTriangle className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-ui font-medium text-ink">{t("「{name}」还没有设置好", { name: integration.name })}</p>
-          <p className="m-0 text-caption text-ink-2">{t("请工作空间所有者完成设置（登记平台的 OAuth 应用），之后就能连接自己的账号。")}</p>
+          <p className="m-0 text-ui font-medium text-ink">
+            {t("「{name}」还没有设置好", { name: integration.name })}
+          </p>
+          <p className="m-0 text-caption text-ink-2">
+            {t(
+              "请工作空间所有者完成设置（登记平台的 OAuth 应用），之后就能连接自己的账号。",
+            )}
+          </p>
         </div>
         <Button
           size="sm"
@@ -151,7 +227,11 @@ export function NeedsConnectionCard({
         >
           {t("通知所有者")}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => openIntegration(integration.id)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => openIntegration(integration.id)}
+        >
           {t("打开集成")}
         </Button>
       </section>
@@ -171,10 +251,18 @@ export function NeedsConnectionCard({
   return (
     <section
       aria-label={title}
-      className={connected ? "flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5" : "flex max-w-md items-center gap-3 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5"}
+      className={
+        connected
+          ? "flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5"
+          : "flex max-w-md items-center gap-3 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5"
+      }
     >
       <span aria-hidden className={connected ? "text-ok-fg" : "text-warn-fg"}>
-        {connected ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}
+        {connected ? (
+          <CheckCircle2 className="size-4" />
+        ) : (
+          <AlertTriangle className="size-4" />
+        )}
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 text-ui font-medium text-ink">{title}</p>

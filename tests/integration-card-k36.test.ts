@@ -27,3 +27,12 @@ test("没连接时「去连接」是主按钮，「打开集成」是次要按�
   assert.match(connect![1], /bg-ink|bg-accent|text-ink-inverse/, "去连接是实心主按钮");
   assert.doesNotMatch(open![1], /text-ink-inverse/, "打开集成不是主按钮");
 });
+
+test("K-46：卡片文字区占满剩余宽度、按钮另起一组可换行；元信息每一项不在中间断行", () => {
+  const html = renderToStaticMarkup(h(IntegrationCard, { integration: { id: "i1", name: "Sheets", status: "draft", connected: false }, canBind: true }));
+  assert.doesNotMatch(html, /max-w-md/);
+  assert.match(html, /<span class="whitespace-nowrap">系统集成<\/span>/);
+  assert.match(html, /<span class="whitespace-nowrap">草稿<\/span>/);
+  assert.match(html, /<span class="whitespace-nowrap">未连接<\/span>/);
+  assert.match(html, /data-actions="true"[^>]*class="[^"]*flex-wrap/);
+});

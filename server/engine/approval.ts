@@ -83,11 +83,17 @@ import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
-import type { HookHandler } from "@earendil-works/pi-agent-core";
+import type { HookHandler, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import { changedPaths } from "../../shared/cards/preview.ts";
+import { getPointer, setPointer as setPointerValue } from "../../shared/cards/values.ts";
+import { validateToolArguments } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { recordEditNote } from "./tool-hooks";
 
 /** human：这个决定来自人（decideApproval），而不是超时或运行终止时的强制拒绝。
  * 只有人的决定才算"确认过"一条中断记录（限制 A 的 A-2）。 */
-export type ApprovalVerdict = { approved: boolean; reason: string; human?: boolean };
+export type ApprovalVerdict = { approved: boolean; reason: string; human?: boolean; editedArgs?: Record<string, unknown> };
 
 /** 可以直接传给 `harness.hooks.on("before_tool", registration.handler)` 的注册体。 */
 export type HookRegistration = {
@@ -340,6 +346,8 @@ export type ApprovalRunInfo = {
   needsApproval: ApprovalPolicy;
   labelFor: ToolLabelFor;
   retryGuard?: RetryGuard;
+  /** 写操作的预览（交互卡片 §3.7.2）：插入确认记录前生成，存进 actions.preview、随 approval_required 发 */
+  previewFor?: (toolName: string, args: unknown, context?: ChordContext) => Promise<PreviewView | undefined>;
 };
 export type ApprovalInfoResolver = (
   runId: string,
@@ -366,7 +374,7 @@ async function soloModeFor(ctx: Context, cfg: AgentConfig, runId: string): Promi
 }
 
 export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistration {
-  const handler: HookHandler<"before_tool"> = async (event) => {
+  const handler: HookHandler<"before_tool"> = async (event, context) => {
     const info = await resolve(event.runId);
     // 解析不到就拒绝，不能放行：放行等于"没有运行上下文的工具调用不需要审批"，
     // 这是安全默认值的反面。
@@ -419,6 +427,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // pending 里时才生效——decideApproval 取走 resolver（正在落库决策）期间计时器
     // 到点不抢跑，决策方保证之后一定会调用 settle。
     const windowMs = (cfg.approvalTimeoutSeconds || 1800) * 1000;
+    let preview: PreviewView | undefined;
+    const previewText = () => (preview ? JSON.stringify(liveRedactor(ctx.workspaceId)(preview)) : null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let resolveVerdict!: (verdict: ApprovalVerdict) => void;
     const verdictPromise = new Promise<ApprovalVerdict>((r) => {
@@ -448,9 +458,15 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
     };
 
+    /** 修改后执行：登记给 after_tool 的说明，把改后的参数交回 harness（applyBeforeToolDecision 会再校验一次） */
+    const runEdited = (edited: Record<string, unknown>) => {
+      recordEditNote(rid, event.toolCallId, editChanges(args, edited, liveRedactor(ctx.workspaceId)));
+      return { args: edited as Record<string, any> };
+    };
     const old = await repo(Actions).findOneBy({ id: aid });
     if (old) {
-      if (old.status === "approved") return undefined;
+      // 崩溃重放：已批准且改过参数的，必须用改后的参数执行（返回 undefined 会退回原参数）
+      if (old.status === "approved") return old.editedArgs ? runEdited(JSON.parse(old.editedArgs)) : undefined;
       if (old.status === "rejected")
         return {
           block: { reason: old.reason || "用户拒绝了本次工具调用" },
@@ -466,6 +482,13 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       // 可见，登记与上面的 findOneBy 之间没有 await。
       register();
     } else {
+      // 写操作的预览：Solo、免确认名单命中时同样生成并存档（审计能看到当时「发出去的样子」），只是不等人。
+      // 生成失败（定义读不到、lookup 全挂）不阻塞确认。
+      try {
+        preview = (await info.previewFor?.(name, args, context)) ?? undefined;
+      } catch (e) {
+        console.warn("[approval] 预览生成失败：" + (e instanceof Error ? e.message : String(e)));
+      }
       // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时
       // 再执行一遍也不用问"。
       const autoApproved = !isRetry && (solo || (cfg.autoApprove || []).includes(name));
@@ -481,6 +504,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           args: JSON.stringify(args),
           status: "rejected",
           result: null,
+          kind: "approval",
+          preview: previewText(),
           decidedBy: "solo",
           reason,
           createdAt: now(),
@@ -499,6 +524,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           args: JSON.stringify(args),
           status: autoApproved ? "approved" : "awaiting_approval",
           result: null,
+          kind: "approval",
+          preview: previewText(),
           createdAt: now(),
           updatedAt: now(),
         });
@@ -541,6 +568,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         // 按原参数比对，GET /runs/:id 读出时再脱敏）。缓存已由本运行的
         // subscribeLaneEvents 预热，这里用同步版，不在"settled 检查 → emit"之间插 await。
         args: liveRedactor(ctx.workspaceId)(args),
+        // 写操作的预览（已脱敏）：确认卡在参数表上方渲染「发出去的样子」；重放时用存档的那份
+        ...(preview ? { preview: liveRedactor(ctx.workspaceId)(preview) } : old?.preview ? { preview: JSON.parse(old.preview) } : {}),
         // 前端据此在审批卡片上写明"上次执行结果未知"。
         ...(isRetry
           ? {
@@ -585,7 +614,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         const row = await repo(Actions).findOneBy({ id: aid });
         if (settled || !row) return;
         if (row.status === "approved")
-          settle({ approved: true, reason: row.reason || "", human: row.decidedBy !== "auto" });
+          settle({ approved: true, reason: row.reason || "", human: row.decidedBy !== "auto", ...(row.editedArgs ? { editedArgs: JSON.parse(row.editedArgs) } : {}) });
         else if (row.status === "rejected")
           settle({ approved: false, reason: row.reason || "用户拒绝了本次工具调用", human: true });
       })()
@@ -624,9 +653,15 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         block: { reason: verdict.reason || "用户拒绝了本次工具调用" },
       };
     }
+    if (verdict.editedArgs) return runEdited(verdict.editedArgs);
     return undefined;
   };
   return { handler };
+}
+
+/** 原参数 → 改后参数的逐条改动（值经脱敏；给 after_tool 的说明与审计 action.edit 用） */
+export function editChanges(before: unknown, after: unknown, hide: (v: unknown) => unknown = (v) => v): { path: string; before: unknown; after: unknown }[] {
+  return changedPaths(before, after).map((path) => ({ path, before: hide(getPointer(before, path) ?? null), after: hide(getPointer(after, path) ?? null) }));
 }
 
 /**
@@ -641,12 +676,15 @@ export async function decideApproval(
   actionId: string,
   approved: boolean,
   reason = "",
+  submittedArgs?: Record<string, unknown>,
 ) {
   requireRun(ctx);
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
   if (a.status !== "awaiting_approval" || deciding.has(actionId))
     fail(409, "这条审批已经处理或已过期");
+  // 修改后执行（交互卡片 §3.7.3）：只在允许执行时有效；改动只能落在预览声明的 editable 里，再按参数 schema 校验
+  const edit = approved && submittedArgs ? editedArgsFor(ctx, a!, submittedArgs) : null;
   // 从这里到 resolve 之间有 await：先同步占住这次决策、取走 resolver（计时器与
   // forceRejectPendingApprovals 只认仍登记在 pending 里的 resolver，取走后不会
   // 抢跑），保证决策先落库、再唤醒等待方——等待方醒来就会执行工具，
@@ -666,6 +704,7 @@ export async function decideApproval(
         decidedBy: ctx.userId,
         reason: reason || null,
         updatedAt: now(),
+        ...(edit ? { editedArgs: JSON.stringify(edit.args) } : {}),
       },
     );
     if (!changed.affected) {
@@ -681,13 +720,51 @@ export async function decideApproval(
   } finally {
     deciding.delete(actionId);
   }
-  resolve?.({ approved, reason: reason || "", human: true });
-  emit(ctx, a!.runId, "approval_decided", { actionId, approved, reason });
+  if (edit) {
+    const { audit } = await import("../store");
+    await audit(ctx, "action.edit", actionId, { actionId, tool: a!.name, changes: edit.changes });
+  }
+  resolve?.({ approved, reason: reason || "", human: true, ...(edit ? { editedArgs: edit.args } : {}) });
+  const decided = { actionId, approved, reason, edited: !!edit };
+  emit(ctx, a!.runId, "approval_decided", decided);
   // 与 approval_required 对称：顶层也要收到，前端才会把这条待批项移除。
   const root = rootRunOf(a!.runId);
   if (root !== a!.runId)
-    emit(ctx, root, "approval_decided", { actionId, approved, reason });
+    emit(ctx, root, "approval_decided", decided);
   return resolve
     ? { ok: true, resumed: true }
     : { ok: true, resumed: false, message: msg("已记录你的选择，运行稍后会继续。") };
+}
+
+/**
+ * 修改后执行的参数：以原参数为底，只取提交里 editable 路径上的值。
+ *   - 提交的参数来自确认卡（展示时已脱敏）：非可编辑路径上的值等于原值或原值的脱敏版都算没改；别的改动一律 400；
+ *   - 用预览里存的参数 schema 校验（与 harness 同一个 validateToolArguments），不通过 400 带原因；
+ *   - 没有实际改动时返回 null（按普通的允许执行处理）。
+ */
+function editedArgsFor(ctx: Context, row: { args: string; preview?: string | null; name: string }, submitted: Record<string, unknown>): { args: Record<string, unknown>; changes: ReturnType<typeof editChanges> } | null {
+  const original = JSON.parse(row.args) as Record<string, unknown>;
+  const preview = row.preview ? (JSON.parse(row.preview) as PreviewView) : null;
+  const editable = preview?.editable ?? [];
+  const hide = liveRedactor(ctx.workspaceId);
+  const shown = hide(original);
+  const out = structuredClone(original);
+  for (const path of changedPaths(original, submitted)) {
+    if (editable.some((e) => path === e || path.startsWith(e + "/"))) continue;
+    // 确认卡上看到的是脱敏后的参数：原样交回来的脱敏值不算改动
+    if (JSON.stringify(getPointer(submitted, path)) === JSON.stringify(getPointer(shown, path))) continue;
+    fail(400, "只能修改预览里标出的内容");
+  }
+  for (const e of editable) {
+    const v = getPointer(submitted, e);
+    if (v !== undefined) setPointerValue(out, e, v);
+  }
+  const changes = editChanges(original, out, hide);
+  if (!changes.length) return null;
+  try {
+    validateToolArguments({ name: row.name, description: "", parameters: Type.Unsafe(preview!.schema as any) } as any, { type: "toolCall", id: "edit", name: row.name, arguments: out } as any);
+  } catch (e) {
+    fail(400, "修改后的参数不符合要求：{reason}", { reason: (e instanceof Error ? e.message : String(e)).slice(0, 500) });
+  }
+  return { args: out, changes };
 }

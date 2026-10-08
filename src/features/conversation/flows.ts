@@ -99,7 +99,8 @@ export async function sendWithResync(
   }
 }
 
-export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow: boolean };
+/** args：修改后执行时改过的参数（只在 approved 时有效） */
+export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow: boolean; args?: Record<string, unknown> };
 
 /**
  * 提交审批决策。"以后自动允许"要先调 auto-approve 再调 decision（基线 §1）；auto-approve 成功后安静刷新
@@ -121,7 +122,7 @@ export async function decideApproval(
       await deps.post(`/agents/${a.agentId}/auto-approve`, { tool: a.tool, enabled: true });
       deps.refreshQuietly();
     }
-    await deps.post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason });
+    await deps.post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason, ...(d.approved && d.args ? { args: d.args } : {}) });
     deps.dismiss(a.actionId);
   } catch (e) {
     if (statusOf(e) === 409) deps.dismiss(a.actionId);

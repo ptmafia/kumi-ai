@@ -477,6 +477,8 @@ export const agentSchema = z.object({
   integrationCreator: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
+  /** 交互卡片：show_card / ask_user 与配套的内置技能（spec 2026-10-08-interactive-ui-design §3.1）。默认开。 */
+  interactiveUi: z.boolean().default(true),
   maxTurns: z.number().int().min(1).max(200).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
   timeoutSeconds: z.number().int().min(15).max(7200).default(180),

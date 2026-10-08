@@ -6,6 +6,9 @@ import { msg } from "../../shared/i18n/index.ts";
 import type { CredentialEnvelope, IntegrationAction, IntegrationConfig } from "../../shared/types.ts";
 import { fail, parse } from "../store";
 import { privateHostAllowed, safeHeaders, validateUrl } from "../network";
+import { PREVIEW_COMPONENTS } from "../../shared/cards/types.ts";
+import { LOOKUP_ID, LOOKUP_REF } from "../../shared/cards/preview.ts";
+import { isPointer } from "../../shared/cards/values.ts";
 
 export type { CredentialEnvelope, IntegrationAction, IntegrationConfig };
 
@@ -22,6 +25,22 @@ export const integrationActionSchema = z.object({
   input: z.record(z.any()).default({ type: "object", properties: {} }),
   effect: z.enum(["read", "write"]),
   approval: z.boolean().optional(),
+  /** 写操作的预览（交互卡片 §3.7）：确认卡上显示「发出去的样子」，可以声明哪些参数允许用户改了再执行 */
+  preview: z
+    .object({
+      component: z.enum(PREVIEW_COMPONENTS),
+      fields: z.record(z.union([z.string().max(500), z.number(), z.boolean()])),
+      lookups: z
+        .array(z.object({ id: z.string().regex(LOOKUP_ID), action: z.string().max(40), input: z.record(z.union([z.string().max(500), z.number(), z.boolean()])).optional() }))
+        .max(3)
+        .optional(),
+      impact: z
+        .array(z.object({ label: z.string().trim().min(1).max(40), value: z.string().max(500), format: z.enum(["count", "currency", "percent", "datetime", "text"]).optional() }))
+        .max(4)
+        .optional(),
+      editable: z.array(z.string().max(500)).max(30).optional(),
+    })
+    .optional(),
   /** 不论方法都放进查询串的参数名（POST 接口也要查询参数时用，例如 Google Sheets 的 valueInputOption） */
   query: z
     .array(z.string().min(1).max(100))
@@ -199,7 +218,69 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
       if (cfg.auth.type === "api_key" && cfg.auth.in === "query" && cfg.auth.name === q)
         fail(400, "动作「{name}」的查询参数「{param}」与 API Key 的参数名相同", { name: a.name, param: q });
     }
+    if (a.preview) assertPreviewRules(cfg, a);
   }
+}
+
+/** 参数 schema 里有没有这个 JSON Pointer 指向的属性（逐层走 properties；遇到没有声明子属性的对象就算有） */
+function schemaHasPath(schema: any, pointer: string): boolean {
+  let cur = schema;
+  for (const raw of pointer.slice(1).split("/")) {
+    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (!cur || typeof cur !== "object") return false;
+    if (cur.type === "array" || cur.items) {
+      if (!/^\d+$/.test(key)) return false;
+      cur = cur.items;
+      continue;
+    }
+    const props = cur.properties;
+    if (!props || typeof props !== "object") return cur.type === "object" && !cur.properties;
+    if (!Object.hasOwn(props, key)) return false;
+    cur = props[key];
+  }
+  return true;
+}
+
+/**
+ * 写操作的预览声明（交互卡片 §3.7.1）：只能声明在写操作上；字段与影响面的值只能是参数的 JSON Pointer（且参数里有）、
+ * 同一集成读操作的 lookup 结果（lookup:<id>#<pointer>）或常量；editable 必须是参数里的路径；lookup 只能调同一集成的读操作。
+ */
+function assertPreviewRules(cfg: IntegrationConfig, a: IntegrationAction): void {
+  const p = a.preview!;
+  if (a.effect !== "write") fail(400, "动作「{name}」是读操作，不需要预览：预览只用在写操作的确认上", { name: a.name });
+  const ids = new Set<string>();
+  for (const l of p.lookups ?? []) {
+    if (ids.has(l.id)) fail(400, "动作「{name}」的预览查数 id「{id}」重复了", { name: a.name, id: l.id });
+    ids.add(l.id);
+    const target = cfg.actions.find((x) => x.name === l.action);
+    if (!target) fail(400, "动作「{name}」的预览查数用了不存在的动作「{action}」", { name: a.name, action: l.action });
+    if (target!.effect !== "read") fail(400, "动作「{name}」的预览查数只能调用同一集成的读操作，「{action}」是写操作", { name: a.name, action: l.action });
+    for (const v of Object.values(l.input ?? {}))
+      if (typeof v === "string" && v.startsWith("/") && !schemaHasPath(a.input, v)) fail(400, "动作「{name}」的预览里「{path}」不在参数里", { name: a.name, path: v });
+  }
+  const checkRef = (v: unknown) => {
+    if (typeof v !== "string") return;
+    if (v.startsWith("/")) {
+      if (!isPointer(v) || !schemaHasPath(a.input, v)) fail(400, "动作「{name}」的预览里「{path}」不在参数里", { name: a.name, path: v });
+      return;
+    }
+    if (v.startsWith("lookup:")) {
+      const m = LOOKUP_REF.exec(v);
+      if (!m || !ids.has(m[1])) fail(400, "动作「{name}」的预览引用了没有声明的查数「{ref}」", { name: a.name, ref: v });
+      return;
+    }
+  };
+  for (const [field, v] of Object.entries(p.fields)) {
+    // 组件字段只能取参数或查数结果：常量写成不以 / 开头的值（例如固定的 CTA），但看起来像参数名的裸字符串多半是漏了 /
+    if (typeof v === "string" && /^[a-z_][a-z0-9_]*$/i.test(v) && Object.hasOwn(a.input?.properties ?? {}, v))
+      fail(400, "动作「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}", { name: a.name, field, value: v });
+    checkRef(v);
+  }
+  for (const i of p.impact ?? []) {
+    if (!i.value.startsWith("/") && !i.value.startsWith("lookup:")) fail(400, "动作「{name}」的影响面「{label}」只能取参数或查数结果", { name: a.name, label: i.label });
+    checkRef(i.value);
+  }
+  for (const e of p.editable ?? []) if (!isPointer(e) || !e.startsWith("/") || !schemaHasPath(a.input, e)) fail(400, "动作「{name}」的可修改字段「{path}」不在参数里", { name: a.name, path: e });
 }
 
 /** 校验一份集成定义：结构 + 规则 + 出站地址（DNS 解析、私网保护：与调用时同一道 validateUrl） */

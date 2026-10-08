@@ -115,7 +115,8 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
       return { nameKey: str(nameKey), scriptName: str(scriptName), data: json(rest) };
     }
     case "message":
-      return { content: str(data?.content), sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId) };
+      // card：存下来的交互卡片（ResolvedCard + 核对结果），普通消息没有
+      return { content: str(data?.content), sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId), card: data?.card ? JSON.stringify(data.card) : null };
     case "table":
       return { workspaceId: str(data?.workspaceId), appRef: str(data?.appRef), scope: data?.scope === "shared" ? "shared" : "user", userId: str(data?.userId) };
     case "evalset":
@@ -168,7 +169,7 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
         visibility: asset.visibility !== "private" ? "workspace" : asset.parentId ? "folder" : "private",
       };
     case "message":
-      return { content: str(row?.content), sessionId: str(row?.sessionId), entryId: str(row?.entryId), agentId: str(row?.agentId) };
+      return { content: str(row?.content), sessionId: str(row?.sessionId), entryId: str(row?.entryId), agentId: str(row?.agentId), ...(row?.card ? { card: parse(row.card, null) } : {}) };
     case "table":
       return { appRef: str(row?.appRef), scope: str(row?.scope), userId: str(row?.userId) };
     case "evalset": {

@@ -1,0 +1,60 @@
+// 卡片里的数字、货币、百分比、日期按界面语言格式化（spec §11）：币种来自数据（currency:USD），不按界面语言换币种。
+// 百分比的约定：值是比例（0.025 → 2.5%），$calc 的 ratio / pct_change / share 算出来就是比例；
+// 绝对值大于 1.5 的按「已经是百分数」处理（模型直接写了 12.3）。
+import { localeTag } from "@/lib/i18n";
+
+const currencyOf = (unit?: string) => (unit?.startsWith("currency:") ? unit.slice(9).toUpperCase() : null);
+
+export function formatNumber(v: number | null | undefined, unit?: string, o: { compact?: boolean } = {}): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  const tag = localeTag();
+  if (unit === "percent") {
+    const ratio = Math.abs(v) > 1.5 ? v / 100 : v;
+    return new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: Math.abs(ratio) < 0.1 ? 2 : 1 }).format(ratio);
+  }
+  const cur = currencyOf(unit);
+  if (cur) {
+    try {
+      return new Intl.NumberFormat(tag, { style: "currency", currency: cur, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2, ...(o.compact ? { notation: "compact" } : {}) }).format(v);
+    } catch {
+      /* 认不出的币种：退回数字 + 代码 */
+      return `${new Intl.NumberFormat(tag, { maximumFractionDigits: 2 }).format(v)} ${cur}`;
+    }
+  }
+  const n = new Intl.NumberFormat(tag, { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2, ...(o.compact ? { notation: "compact" } : {}) }).format(v);
+  return unit ? `${n} ${unit}` : n;
+}
+
+/** 变化率（(a − b) / b）的显示：+12.3% / −4.0% */
+export function formatChange(ratio: number): string {
+  return new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(ratio);
+}
+
+/** 日期 / 日期时间字符串：认得的 ISO 写法按界面语言显示，认不出原样返回 */
+export function formatDateText(s: string | undefined | null, withTime = false): string {
+  if (!s) return "";
+  const iso = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(s.trim());
+  if (!iso) return s;
+  const d = new Date(s.trim().length === 10 ? s.trim() + "T00:00:00" : s.trim());
+  if (Number.isNaN(d.getTime())) return s;
+  const time = withTime || /[T ]\d/.test(s);
+  return d.toLocaleString(localeTag(), time ? { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" } : { year: "numeric", month: "numeric", day: "numeric" });
+}
+
+/** 表格单元格按列类型显示 */
+export function formatCell(v: unknown, type: string, unit?: string): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (type === "number" || type === "currency" || type === "percent")
+    return typeof v === "number" ? formatNumber(v, type === "percent" ? "percent" : unit) : String(v);
+  if (type === "date") return formatDateText(String(v));
+  return String(v);
+}
+
+/** 主机名（外链图片、链接的提示） */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}

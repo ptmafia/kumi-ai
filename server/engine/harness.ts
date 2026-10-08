@@ -56,6 +56,7 @@ import { runOf, runIdOf } from "./run-context";
 import { sessionApprovalMode } from "./approval-mode";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
+import { createAfterToolHook } from "./tool-hooks";
 import { builtinSkillsFor } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import {
@@ -233,6 +234,7 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
     agent: rec.agent,
     needsApproval: (name, args) => toolNeedsApproval(rec.tc, name, args),
     labelFor: (name) => rec.tc.labels.get(name) ?? name,
+    previewFor: (name, args, context) => rec.tc.previews?.get(name)?.(args, context) ?? Promise.resolve(undefined),
     retryGuard: {
       sessionId: rec.sessionId,
       isIdempotent: (name) => rec.tc.idempotent?.get(name) ?? false,
@@ -542,6 +544,8 @@ export async function createHarness(
   // temperature / max_tokens 写进请求体；turn_end 计数达到 maxTurns 即中止。两者都
   // 按 event.runId 到运行注册表（server/engine/run-context.ts）反查这次运行的配置，
   // 所以同一个 harness 被多次运行复用也不会串。
+  // 每个成功的工具结果前加 [step:id]（卡片引用出处）；修改后执行的说明（server/engine/tool-hooks.ts）
+  harness.hooks.on("after_tool", createAfterToolHook());
   harness.hooks.on("before_payload", createPayloadHook());
   harness.events.on("turn_end", createTurnGuard());
   return harness;

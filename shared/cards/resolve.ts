@@ -1,0 +1,206 @@
+// 数据来源核对（spec §3.5）：把 show_card 的参数算成渲染用的 ResolvedCard，并判定每个要核对的数字有没有出处。
+// 纯函数：出处（本会话的工具结果）由调用方的 lookup 给出——服务端从会话里读（server/engine/cards/verify.ts）。
+//
+// 规则：
+//   - 能当出处的步骤由 lookup 决定（ok=false：出错的结果、show_card 自己）；找不到 / 无效的 stepId 记进 invalidSources。
+//   - $ref 取到数字（或数字字符串）就通过，并自动记为卡片的出处；取不到或不是数字 → 未核对（值为 null）。
+//   - 直接写的数字要在出处（sources 写的 + $ref 引用到的步骤）的数字里找得到：容差是显示精度的半个单位，百分比互认。
+//   - $calc 的参数逐个核对，全部通过才算通过；没通过时照样算出值（降级时按文字显示），算不出（除以 0）为 null。
+//   - 要核对的字段：kpi 的 value / compare，table 的 number / currency / percent 列，chart 的系列值，diff 的数字 before / after，
+//     email.recipients。文案类字段不核对。
+import { channelWarnings } from "../channel-rules.ts";
+import type {
+  CardData,
+  CardSpec,
+  CardVerification,
+  ImageRef,
+  ResolvedCard,
+  ResolvedImage,
+  TableRow,
+} from "./types.ts";
+import { MAX_CHART_POINTS, MAX_TABLE_ROWS } from "./schema.ts";
+import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, parseNumberLike, splitRef } from "./values.ts";
+
+/** 一个可以当出处的步骤：value 是结果文本按 JSON 解析后的值（解析不了为 undefined），text 是原文 */
+export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string };
+export type SourceLookup = (stepId: string) => StepSource | undefined;
+
+type Resolved = { value: number | null; ok: boolean };
+
+const NUMERIC_COLUMNS = new Set(["number", "currency", "percent"]);
+
+/** 卡片里所有 $ref 引用到的 stepId */
+function refStepIds(v: unknown, out: Set<string>, depth = 0): Set<string> {
+  if (depth > 40) return out;
+  if (isRef(v)) out.add(splitRef(v.$ref).stepId);
+  else if (Array.isArray(v)) for (const x of v) refStepIds(x, out, depth + 1);
+  else if (isObject(v)) for (const x of Object.values(v)) refStepIds(x, out, depth + 1);
+  return out;
+}
+
+export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownUrls?: ReadonlySet<string> } = {}): { card: ResolvedCard; verification: CardVerification } {
+  const invalid: string[] = [];
+  const used = new Map<string, StepSource>();
+  const source = (stepId: string): StepSource | undefined => {
+    if (used.has(stepId)) return used.get(stepId);
+    const s = lookup(stepId);
+    if (!s || !s.ok) {
+      if (!invalid.includes(stepId)) invalid.push(stepId);
+      return undefined;
+    }
+    used.set(stepId, s);
+    return s;
+  };
+  // 出处的顺序：sources 里写的在前，$ref 引用到的随后
+  for (const s of spec.sources ?? []) source(s.stepId);
+  for (const id of refStepIds(spec.data, new Set())) source(id);
+  const docOf = (s: StepSource) => (s.value !== undefined ? s.value : s.text);
+  let poolCache: number[] | null = null;
+  const pool = () => (poolCache ??= [...used.values()].flatMap((s) => collectNumbers(docOf(s))));
+
+  const unverified: string[] = [];
+  let numbers = 0;
+  const mark = (path: string, r: Resolved) => {
+    numbers++;
+    if (!r.ok) unverified.push(path);
+    return r.value;
+  };
+
+  /** 一个参数可能引用数组（sum / avg 展开）：返回数值列表 */
+  const resolveArg = (v: unknown): { values: number[]; ok: boolean } | null => {
+    if (isRef(v)) {
+      const { stepId, pointer } = splitRef(v.$ref);
+      const s = source(stepId);
+      if (!s) return null;
+      const x = getPointer(docOf(s), pointer);
+      if (Array.isArray(x)) {
+        const nums = x.map(parseNumberLike);
+        return nums.every((n) => n) ? { values: nums.map((n) => n!.value), ok: true } : null;
+      }
+      const n = parseNumberLike(x);
+      return n ? { values: [n.value], ok: true } : null;
+    }
+    const r = resolveValue(v);
+    return r.value === null ? null : { values: [r.value], ok: r.ok };
+  };
+
+  const resolveValue = (v: unknown): Resolved => {
+    if (isCalc(v)) {
+      const args = (v.$calc.args ?? []).map(resolveArg);
+      if (args.some((a) => a === null)) return { value: null, ok: false };
+      const value = calc(v.$calc.op, args.map((a) => a!.values));
+      return { value, ok: value !== null && args.every((a) => a!.ok) };
+    }
+    if (isRef(v)) {
+      const a = resolveArg(v);
+      return a && a.values.length === 1 ? { value: a.values[0], ok: true } : { value: null, ok: false };
+    }
+    const n = parseNumberLike(v);
+    if (!n) return { value: null, ok: false };
+    return { value: n.value, ok: matchesAny(n.value, n.decimals, pool()) };
+  };
+
+  const image = (v: unknown): ResolvedImage | undefined => {
+    if (!isObject(v)) return undefined;
+    if (typeof v.assetId === "string") return { assetId: v.assetId };
+    if (typeof v.url === "string") return { url: v.url, trusted: !!opts.knownUrls?.has(v.url) };
+    return undefined;
+  };
+
+  /** 行：数组原样（逐格解析），或整行 $ref + map */
+  const resolveRows = (raw: unknown, numericKeys: Set<string>, max: number, path: string): TableRow[] => {
+    let rows: Record<string, unknown>[];
+    let fromRef = false;
+    if (isObject(raw) && typeof raw.$ref === "string") {
+      const { stepId, pointer } = splitRef(raw.$ref);
+      const s = source(stepId);
+      const x = s ? getPointer(docOf(s), pointer) : undefined;
+      if (!Array.isArray(x) || x.length > max) {
+        mark(path, { value: null, ok: false });
+        return [];
+      }
+      const map = isObject(raw.map) ? (raw.map as Record<string, string>) : null;
+      rows = x.map((row) => (map ? Object.fromEntries(Object.entries(map).map(([k, p]) => [k, getPointer(row, p)])) : isObject(row) ? row : { value: row }));
+      fromRef = true;
+    } else rows = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+    return rows.map((row, i) => {
+      const out: TableRow = {};
+      for (const [k, cell] of Object.entries(row)) {
+        if (numericKeys.has(k)) {
+          if (fromRef) {
+            // 整行引用：数字来自出处，算通过；不是数字的格子留空
+            const n = parseNumberLike(cell);
+            numbers++;
+            out[k] = n ? n.value : null;
+          } else if (cell === null || cell === undefined || cell === "") out[k] = null;
+          else out[k] = mark(`${path}/${i}/${k}`, resolveValue(cell));
+        } else if (isRef(cell) || isCalc(cell)) out[k] = resolveValue(cell).value;
+        else out[k] = typeof cell === "number" || typeof cell === "string" || cell === null ? cell : cell === undefined ? null : String(cell);
+      }
+      return out;
+    });
+  };
+
+  const d = spec.data as Record<string, any>;
+  let data: CardData[keyof CardData];
+  switch (spec.type) {
+    case "kpi":
+      data = {
+        items: (d.items as any[]).map((it, i) => ({
+          label: it.label,
+          value: mark(`data/items/${i}/value`, resolveValue(it.value)),
+          ...(it.unit ? { unit: it.unit } : {}),
+          ...(it.compare ? { compare: { value: mark(`data/items/${i}/compare/value`, resolveValue(it.compare.value)), label: it.compare.label } } : {}),
+          ...(it.goodWhen ? { goodWhen: it.goodWhen } : {}),
+        })),
+      };
+      break;
+    case "table": {
+      const numeric = new Set<string>((d.columns as any[]).filter((c) => NUMERIC_COLUMNS.has(c.type)).map((c) => c.key));
+      data = { columns: d.columns, rows: resolveRows(d.rows, numeric, MAX_TABLE_ROWS, "data/rows"), ...(d.select ? { select: d.select } : {}) };
+      break;
+    }
+    case "chart": {
+      const numeric = new Set<string>((d.series as any[]).map((s) => s.key));
+      data = { kind: d.kind, x: d.x, series: d.series, rows: resolveRows(d.rows, numeric, MAX_CHART_POINTS, "data/rows"), ...(d.unit ? { unit: d.unit } : {}) };
+      break;
+    }
+    case "diff":
+      data = {
+        rows: (d.rows as any[]).map((r, i) => {
+          const side = (v: unknown, key: "before" | "after") =>
+            typeof v === "string" && parseNumberLike(v) === null ? v : mark(`data/rows/${i}/${key}`, resolveValue(v));
+          return { label: r.label, before: side(r.before, "before"), after: side(r.after, "after"), ...(r.unit ? { unit: r.unit } : {}) };
+        }),
+      };
+      break;
+    case "email":
+      data = { ...d, ...(d.recipients !== undefined ? { recipients: mark("data/recipients", resolveValue(d.recipients)) } : {}) } as CardData["email"];
+      break;
+    case "compare":
+      data = { ...d, items: (d.items as any[]).map((it) => ({ ...it, ...(it.image ? { image: image(it.image) } : {}) })) } as CardData["compare"];
+      break;
+    case "meta_ad":
+      data = { ...d, media: (d.media as ImageRef[]).map(image).filter(Boolean), ...(d.pageAvatar ? { pageAvatar: image(d.pageAvatar) } : {}) } as CardData["meta_ad"];
+      break;
+    case "channel_post":
+      data = { ...d, ...(d.media ? { media: (d.media as ImageRef[]).map(image).filter(Boolean) } : {}), ...(d.avatar ? { avatar: image(d.avatar) } : {}) } as CardData["channel_post"];
+      break;
+    default:
+      data = d as CardData[keyof CardData];
+  }
+
+  const labels = new Map((spec.sources ?? []).map((s) => [s.stepId, s.label]));
+  const card: ResolvedCard = {
+    type: spec.type,
+    title: spec.title,
+    ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
+    data,
+    sources: [...used.values()].map((s) => ({ stepId: s.stepId, label: labels.get(s.stepId) || s.label })),
+    actions: spec.actions ?? [],
+    ...(spec.note ? { note: spec.note } : {}),
+    warnings: channelWarnings(spec.type, data as Record<string, unknown>),
+  };
+  const status: CardVerification["status"] = numbers === 0 ? "no_numbers" : unverified.length ? "degraded" : "verified";
+  return { card, verification: { status, checked: numbers, unverified, invalidSources: invalid } };
+}

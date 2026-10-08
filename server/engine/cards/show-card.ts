@@ -1,0 +1,105 @@
+// show_card：声明式卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）。
+// 卡片规格与核对结果放在工具结果的 details（只给界面、随 toolResult 持久化进会话）；模型只拿到一句摘要——
+// 展示了什么、数字核对的结果、没核对上时怎么改。纯展示、没有副作用：replay safe、不需要确认。
+import { Type } from "typebox";
+import { getTelemetryContext, type AgentHarnessTool } from "@earendil-works/pi-agent-core";
+import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
+import { resolveCard } from "../../../shared/cards/resolve.ts";
+import { CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
+import { warningText } from "../../../shared/channel-rules.ts";
+import { stepMarker } from "../../../shared/step-marker.ts";
+import { onRunFinished } from "../run-hooks";
+import { stepSourcesFor, SHOW_CARD } from "./sources";
+import type { ToolContext } from "../tools";
+
+export const MAX_CARDS_PER_RUN = 8;
+
+/** 每次运行已经展示了几张卡片（运行结束清掉） */
+const shown = new Map<string, number>();
+onRunFinished((e) => void shown.delete(e.runId));
+
+const params = Type.Object({
+  type: Type.Union(CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
+  title: Type.String({ maxLength: 80, description: "卡片标题" }),
+  subtitle: Type.Optional(Type.String({ maxLength: 160, description: "副标题，例如时间范围「10/1–10/7 · 对比上周」" })),
+  data: Type.Record(Type.String(), Type.Unknown(), { description: "按 type 的结构，见工具说明" }),
+  sources: Type.Optional(
+    Type.Array(Type.Object({ stepId: Type.String({ description: "工具结果开头 [step:…] 里的 id" }), label: Type.Optional(Type.String()) }), { maxItems: 10 }),
+  ),
+  actions: Type.Optional(
+    Type.Array(
+      Type.Object({
+        id: Type.String(),
+        label: Type.String({ maxLength: 20 }),
+        kind: Type.Union([Type.Literal("reply"), Type.Literal("save"), Type.Literal("review"), Type.Literal("open")]),
+        style: Type.Optional(Type.Union([Type.Literal("primary"), Type.Literal("default")])),
+        requires: Type.Optional(Type.Literal("selection")),
+        target: Type.Optional(Type.Unknown()),
+      }),
+      { maxItems: 4 },
+    ),
+  ),
+  note: Type.Optional(Type.String({ maxLength: 300, description: "卡片下方的一句说明" })),
+});
+
+// i18n-ignore：以下是给模型看的工具说明（中文，与其他内置工具一致）
+const DESCRIPTION = [
+  "在会话里用卡片展示结构化信息：要人查看、比较、选择、确认的数据、多个版本、问题清单。简单结论直接写文字，不要为一两个数字做卡片；关键结论仍写在回复里。",
+  "每个工具结果开头有一行 [step:<id>]。卡片里的数字必须来自工具结果：用 { \"$ref\": \"<id>#/JSON Pointer\" } 引用，派生指标（CTR、ROAS、CPA、环比）用 { \"$calc\": { \"op\": \"ratio\", \"args\": [值, 值] } }（op：sum / avg / min / max / ratio / diff / pct_change / share），不要自己算好再写；直接写的数字要在 sources 引用的结果里找得到。找不到出处的数字会让整张卡片改用文字显示。",
+  "type 与 data：",
+  "kpi：{ items[1..6]: { label, value, unit?（currency:CNY / percent / 文字）, compare?: { value, label }, goodWhen?: up|down } }",
+  "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3 }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
+  "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
+  "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿",
+  "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low } }——问题清单，用户逐条采纳 / 忽略",
+  "timeline：{ items[1..60]: { id, start, end?, title, channel?, status? } }",
+  "diff：{ rows[1..30]: { label, before, after, unit? } }——预算 / 出价 / 配置变更",
+  "meta_ad：{ pageName, placement: feed|story, primaryText, headline?, description?, media[1..10]: 图片, cta, linkUrl, displayUrl? }",
+  "google_ad：{ type: responsive_search, headlines[3..15], descriptions[2..4], finalUrl, path1?, path2?, sitelinks? }",
+  "email：{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?, sendAt? }",
+  "channel_post：{ platform, account, text, media?, link?, scheduledAt? }",
+  "图片写 { assetId } 或 { url }（https，且出现在本会话的工具结果或引用里）。",
+  "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。",
+  `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。`,
+].join("\n");
+
+export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, CardDetails> {
+  return {
+    name: SHOW_CARD,
+    label: "展示卡片",
+    description: DESCRIPTION,
+    parameters: params,
+    executionMode: "sequential",
+    replay: "safe",
+    prepareArguments: (raw: unknown) => prepareCardArgs(raw) as any,
+    async execute(toolCallId, raw, _onUpdate, toolContext, _invocation, context) {
+      context.abortSignal?.throwIfAborted();
+      const parsed = parseCardSpec(raw);
+      if (!parsed.ok) throw new Error(`卡片参数不对：${parsed.error}`);
+      const count = (shown.get(toolContext.runId) ?? 0) + 1;
+      if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
+      shown.set(toolContext.runId, count);
+      const spec = parsed.spec;
+      const { card, verification } = await getTelemetryContext(context).startSpan(
+        { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },
+        async (span) => {
+          const { lookup, knownUrls } = await stepSourcesFor(toolContext, context);
+          const out = resolveCard(spec, lookup, { knownUrls });
+          span.setAttributes({ status: out.verification.status, checked: out.verification.checked, unverified: out.verification.unverified.length, invalidSources: out.verification.invalidSources.length });
+          return out;
+        },
+      );
+      // review 动作随评审单（P1）一起提供；在这之前模型写了也不显示
+      card.actions = card.actions.filter((a) => a.kind !== "review");
+      const v = verification;
+      const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
+      if (v.status === "verified") parts.push(`数字核对：${v.checked} 个全部有出处`);
+      else if (v.status === "degraded")
+        parts.push(`数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。要显示图表，请用 $ref 引用工具结果里的值，或在 sources 里补上出处`);
+      else parts.push("卡片里没有要核对的数字");
+      if (v.invalidSources.length) parts.push(`这些出处无效（找不到，或是出错的结果、卡片本身）：${v.invalidSources.join("、")}`);
+      if (card.warnings.length) parts.push(`渠道提示：${card.warnings.map(warningText).join("；")}`);
+      return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };
+    },
+  };
+}

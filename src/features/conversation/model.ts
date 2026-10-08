@@ -20,6 +20,7 @@ import { failureReason, firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
+import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -98,7 +99,8 @@ function blocks(m: ChatMessage): any[] {
 /** 内容块里的文本：只取 text 块，用空行拼起来再 trim。历史消息与实时工具结果共用这一条规则（M8）。 */
 function blocksText(content: unknown[]): string {
   return content
-    .filter((b: any) => b && b.type === "text")
+    // 步骤标记 [step:id] 与修改后执行的说明是给模型的约定（shared/step-marker.ts），界面不显示
+    .filter((b: any) => b && b.type === "text" && !isStepMarker(b.text) && !isEditNote(b.text))
     .map((b: any) => b.text as string)
     .join("\n\n")
     .trim();
@@ -281,6 +283,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       const prevId = meta.index > 0 ? siblingIds[meta.index - 1] : undefined;
       const start = prevId !== undefined ? (resultTsByStep.get(prevId) ?? meta.startedAt) : meta.startedAt;
       meta.step.durationMs = Math.max(0, ts - start);
+      if (m.data?.details !== undefined) meta.step.details = m.data.details;
+      meta.step.resultEntryId = m.id;
       // fix F6：运行中止时补写的取消文本不算失败，标记为 stopped；被拒绝的审批仍然是 error。
       const isError = Boolean(m.data?.isError);
       meta.step.status = isError && resultText.includes(CANCELLED_TEXT) ? "stopped" : isError ? "error" : "done";
@@ -326,6 +330,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       if (meta.step.result === undefined && tool.status !== "running") {
         meta.step.status = tool.status;
         meta.step.result = liveResultText(tool.result);
+        const details = (tool.result as { details?: unknown } | undefined)?.details;
+        if (details !== undefined) meta.step.details = details;
         if (tool.status === "done") {
           const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result);
           if (refName) meta.step.name = refName;
@@ -435,6 +441,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
   if (running) current().running = true;
+  splitCardSteps(turns);
   for (const turn of turns)
     for (const item of turn.items) {
       if (item.type !== "steps") continue;
@@ -444,6 +451,40 @@ export function buildTurns(input: BuildInput): Turn[] {
       }
     }
   return turns;
+}
+
+export const SHOW_CARD = "show_card";
+
+/**
+ * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
+ * 前后的步骤各自成组。步骤对象不变（结果、状态照常由上面的逻辑填好）。
+ */
+function splitCardSteps(turns: Turn[]) {
+  for (const t of turns) {
+    if (!t.items.some((i) => i.type === "steps" && i.steps.some((s) => s.toolName === SHOW_CARD))) continue;
+    const out: TurnItem[] = [];
+    for (const item of t.items) {
+      if (item.type !== "steps" || !item.steps.some((s) => s.toolName === SHOW_CARD)) {
+        out.push(item);
+        continue;
+      }
+      let group: Step[] = [];
+      let k = 0;
+      const flush = () => {
+        if (group.length) out.push({ type: "steps", id: k++ === 0 ? item.id : `${item.id}-${k}`, steps: group });
+        group = [];
+      };
+      for (const s of item.steps) {
+        if (s.toolName !== SHOW_CARD) group.push(s);
+        else {
+          flush();
+          out.push({ type: "card", id: `card-${s.id}`, step: s });
+        }
+      }
+      flush();
+    }
+    t.items = out;
+  }
 }
 
 /**

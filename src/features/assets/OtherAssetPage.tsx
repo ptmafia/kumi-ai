@@ -12,6 +12,8 @@ import { canEdit as canEditRole } from "@/app/permissions";
 import type { Bootstrap } from "../../../shared/types";
 import { formatFullTime, formatListTime, formatTime } from "@/lib/format";
 import { MarkdownBody } from "../conversation/Messages";
+import { CardView } from "../cards/CardView";
+import { CardEnvContext } from "../cards/CardImage";
 import { KIND_LABEL, TRASHABLE, canTransfer, deleteCopy, openRoute, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
@@ -134,7 +136,14 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         {asset.kind === "message" ? (
           <article className="mx-auto max-w-[720px]">
-            <MarkdownBody markdown={String(data?.content ?? "")} />
+            {data?.card?.card ? (
+              // 存下来的交互卡片：用会话里同一套卡片组件只读渲染（图片按原会话代取，没有会话权限时显示占位）
+              <CardEnvContext.Provider value={{ sessionId: String(data.sessionId ?? "") || undefined, readOnly: true }}>
+                <CardView details={{ kind: "card", v: 1, card: data.card.card, verification: data.card.verification }} />
+              </CardEnvContext.Provider>
+            ) : (
+              <MarkdownBody markdown={String(data?.content ?? "")} />
+            )}
           </article>
         ) : asset.kind === "table" ? (
           <TableRows assetId={asset.id} />

@@ -150,13 +150,14 @@
 | POST | /sessions/:id/resend | `{ entryId, input? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支 |
 | PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET | /sessions/:id/entries/:entryId/images/:index | 取消息里的原图 |
-| GET | /runs/:id | 运行状态、快照、工具操作记录 |
+| GET | /sessions/:id/card-image?url= | 卡片与确认卡里的外链图片：服务端代取（只取这个会话里出现过的 https 地址，只收位图、≤ 5 MB），没出现过 404 |
+| GET | /runs/:id | 运行状态、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
-| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话 |
+| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
-| POST | /actions/:id/decision | `{ approved, reason? }` 确认或拒绝一次工具调用 |
+| POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话 |
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
 
 `POST /sessions/:id/runs` 的请求体三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换）。不存在的模板返回 404，不留运行记录。
@@ -164,6 +165,8 @@
 技能：Agent 已绑定的技能、按开关提供的内置技能直接用；都不是时按名字在**发送人看得到**的技能里找，作为「临时使用」只对这一条消息生效（加进这次运行的可用技能，`load_skill` / `read_skill_file` / 沙箱同步都能用），不改 Agent 配置；`run_started` 带 `adHocSkill: { id, name }`，操作审计记一条 `skill.adhoc`（target 是技能 id，detail `{ sessionId, runId, agentId, name }`）。内置技能不能临时使用。找不到或看不到返回 404「没有这个技能，或你没有查看权限：{name}」，不留运行记录。
 
 三种形态都能带 `references`（引用）与 `attachments`（预上传附件）；base64 的 `images` / `files` 只能配合 `input`。技能命令的引用块、附件块接在补充要求后面，存下的用户消息形如 `<skill name="…" location="…">…</skill>\n\n补充要求\n\n<references>…</references>\n\n<attachments>…</attachments>`（没有补充要求时 `</skill>` 后直接是块）；附件或引用里有图片、且模型支持图片时，这条消息按同样文字的普通消息连图片一起发。模板带了引用或附件时在服务端展开（与 harness 相同的 `$1` / `${@:N}` / `$ARGUMENTS` 替换），按普通消息发出：`展开后的正文\n\n<references>…`；不带时仍走模板。
+
+卡片动作（[CARDS.md](CARDS.md) 第 4 节）：`{ "cardAction": { "stepId": "call_…", "actionId": "use", "state": { "selected": ["B"], "scores": { "B": 5 }, "comments": { "B": "…" }, "decisions": { "1": "accept" } } }, "input": "补一句（可选）" }`。`stepId` 必须是本会话的 `show_card` 结果、`actionId` 是卡片上的 `reply` 按钮、`state` 里的 id 都在卡片里（表格行用 `id` 列，没有时用序号）、单选卡片最多选一项、要求选择的按钮必须有选择、打星 1–5、批注每条 ≤ 500 字，否则 400。存下的用户消息 = 一行给人看的话（按请求的语言）+ `\n\n<card_action>\n{…}\n</card_action>`；不能与技能、模板、附件、引用同时发。
 
 推理深度：可选 `reasoningLevel`（`off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`）只覆盖这一条消息；模型连接没勾选「支持推理」（或 demo）时忽略。`run_started` 带 `reasoningLevel`（这次实际生效的值，不支持推理时为 `off`）。每次运行都会把会话的推理深度对齐到这个值，Agent 改了推理深度，已有会话的下一条消息就生效。
 
@@ -183,9 +186,13 @@
 
 `GET /sessions/:id` 的每条主分支用户消息带 `siblings: { index, total, targets }`，带标签的消息有 `label`；`subRuns` 列出子 Agent 的运行（`runId`、`lane`、`parentRunId`、`parentToolCallId`、`agentId`、`agentName`、`status`、`messages`）。没有权限看的会话返回 403（说明可以请谁分享）；所有者已被移出工作空间的会话返回 404。
 
+先预览后确认（[CARDS.md](CARDS.md) 第 5 节）：系统集成的写操作声明了 `preview` 时，确认记录的 `preview` 是「发出去的样子」与影响面。`POST /actions/:id/decision` 带 `args` 时，服务端只采纳 `preview.editable` 路径上的改动——别的路径改了（与原值、原值的脱敏版都不同）返回 400「只能修改预览里标出的内容」；改后的参数按动作的参数 schema 校验，不通过 400「修改后的参数不符合要求：…」；通过后原参数留在 `args`、改后的写进 `editedArgs`，操作审计 `action.edit`（detail `{ actionId, tool, changes: [{ path, before, after }] }`，值已脱敏），工具按改后的参数执行。
+
+工具结果：每个成功的工具结果开头多一个文本块 `[step:<toolCallId>]`（交互卡片引用出处用），会话界面不显示；`show_card` 的结果 `details` 是 `{ kind: "card", v: 1, card, verification }`（[CARDS.md](CARDS.md) 第 1 节）。
+
 主要 SSE 事件：run_started、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
-- `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
+- `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
 - `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。
 
@@ -196,7 +203,7 @@
 | GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
-| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产 |
+| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题） |
 | GET | /assets/messages?sessionId= | 这个会话里哪些回复已经存过 |
 | GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除 |
 | POST | /assets/:id/restore | 从回收站恢复（上级目录已不在时放回根目录） |

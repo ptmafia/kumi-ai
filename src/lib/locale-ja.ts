@@ -13,4 +13,5 @@ import apps from "../../shared/i18n/locales/ja/apps.ts";
 import settings from "../../shared/i18n/locales/ja/settings.ts";
 import server from "../../shared/i18n/locales/ja/server.ts";
 import evals from "../../shared/i18n/locales/ja/evals.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals) as Record<string, string>;
+import cards from "../../shared/i18n/locales/ja/cards.ts";
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards) as Record<string, string>;

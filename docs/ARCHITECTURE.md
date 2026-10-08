@@ -46,7 +46,7 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
 6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/engine/commands.ts`）。每次运行的 Context 带 telemetry：`kumi.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/engine/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
-7. 需要确认的工具先写操作记录，再暂停等待（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。会话设置了确认方式（`sessions.approvalMode`，`server/engine/approval-mode.ts`）时以它为准（`solo` 自动放行，`ask` / `sandbox` 照常确认，整条委派链一致）；没设置时，Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
+7. 需要确认的工具先写操作记录（写操作声明了预览时先生成「发出去的样子」，见「会话内交互界面」），再暂停等待（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。会话设置了确认方式（`sessions.approvalMode`，`server/engine/approval-mode.ts`）时以它为准（`solo` 自动放行，`ask` / `sandbox` 照常确认，整条委派链一致）；没设置时，Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
@@ -69,6 +69,18 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - OAuth（`server/integrations/oauth.ts`）：授权码 + PKCE，state 一次性、10 分钟有效，与 MCP 共用 `oauth_states`；回调地址 `/api/integrations/oauth/callback`。常见平台的 OAuth 应用由客户自己在向导里登记（Client ID / Secret）；非所有者可以「通知所有者」完成设置。
 - 使用方：Agent 绑定（`integrationIds`，最多 10 个）后每个动作是一个工具，写操作默认要确认，执行时以运行者的凭据调用；应用经 `kumi.integrations.call` 调用（[APPS.md](APPS.md)）；集成页的「试调用」。
 - 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
+
+## 会话内交互界面（交互卡片）
+
+设计：[2026-10-08-interactive-ui-design.md](superpowers/specs/2026-10-08-interactive-ui-design.md)；组件与 JSON 写法：[CARDS.md](CARDS.md)。分三层：平台能力（`show_card`、提问、先预览后确认、组件目录、来源核对）、内置技能（教模型何时用哪种卡片）、应用界面（MCP Apps，后续阶段）。所有副作用仍只经 harness 的工具管道（确认、审计、幂等、崩溃恢复），界面不开第二条执行路径。
+
+- **可用性**（`server/engine/interactive.ts` 的 `uiAvailability`，编译工具与内置技能共用）：会话与调试运行有 `show_card`；API Key、应用（`kind=app`）、外部调用（`kind=api`）的运行没有；Agent 关了「交互卡片」（`interactiveUi === false`）也没有。写操作的预览不受开关影响。
+- **show_card**（`server/engine/cards/show-card.ts`）：参数先经 `prepareArguments` 纠正常见格式偏差，再过 TypeBox 与 zod 结构校验（`shared/cards/schema.ts`）；`replay: "safe"`、免确认、每次运行最多 8 张。卡片规格与核对结果放在工具结果的 `details`（只给界面，随 toolResult 持久化），模型只拿到一句摘要。
+- **步骤标记**（`server/engine/tool-hooks.ts` 的 `after_tool` 钩子）：每个成功的工具结果前加一个独立文本块 `[step:<toolCallId>]`，不改工具自己的实现；前端、评估、来源核对读结果时剥掉（`shared/step-marker.ts`）。
+- **来源核对**（`shared/cards/resolve.ts`，在 `show_card` 里同步执行，span `kumi.card.verify`）：出处是本会话主分支与这次运行派生的子 lane 上的工具结果（`server/engine/cards/sources.ts`）；`$ref` / `$calc` 由服务端取值计算；直接写的数字按显示精度的容差在出处里找。任何一个没核对上，整张卡片降级为文字。
+- **卡片动作**：按钮只发消息——`POST /sessions/:id/runs`（运行中 `POST /runs/:id/steer`，排进 `nextRun`）带 `cardAction`，服务端按会话里的卡片校验状态，生成「人话一行 + `<card_action>` 块」的用户消息（`shared/card-action.ts`），之后照常走工具管道。
+- **先预览后确认**：集成动作的 `preview` 声明在编译工具时登记进 `ToolContext.previews`（与 `approvalPolicy` 同一模式，每次现读最新定义）；审批钩子插入确认记录前跑 lookups（同一集成的读操作、运行者凭据、5 秒、span `kumi.preview.lookup`）生成 `PreviewView`，脱敏后存 `actions.preview` 并随 `approval_required` 发出，Solo / 免确认名单同样存档。修改后执行：`decideApproval` 只采纳 `editable` 路径的改动并按参数 schema 校验，写 `editedArgs`、审计 `action.edit`；钩子返回 `{ args }`，harness 的 `applyBeforeToolDecision` 再校验一次后执行；`after_tool` 在结果前加修改说明；崩溃重放时钩子从 `actions.editedArgs` 取回改后参数。HTTP 工具的幂等键按实际执行的参数计算。
+- **前端**（`src/features/cards/`）：注册表两半——`type → 正文组件`（11 种）与`工具名 → 卡片`（原来 Transcript 里按工具名硬编码的资产、预览、集成、需要连接、发布失败卡片）；`show_card` 的步骤从步骤列表里拿出来，作为独立块出现在原位置。图表自绘 SVG（数据色板在 `tokens.css`，已做色觉校验，图表随时可切表格）。外链图片经 `GET /sessions/:id/card-image` 代取（只取本会话出现过的地址）；邮件 HTML 用 `AssetFrame` 的无脚本模式（空 sandbox + CSP）。
 
 ## 评估
 
@@ -122,7 +134,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_tables / table_rows | 应用的持久化数据表（按应用 × 用户 / 共享）与行 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
-| actions                  | 工具参数、确认状态、执行结果               |
+| actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |
 | asset_integrations / integration_credentials | 系统集成定义与工作空间凭据、每个人的凭据（加密） |
 | asset_evalsets / eval_runs / eval_results / eval_policies | 评估集、评估任务、逐条结果（兼作队列）、自动评估设置 |
 | asset_paths / asset_links / notifications | 目录闭包表、分享链接、站内通知 |

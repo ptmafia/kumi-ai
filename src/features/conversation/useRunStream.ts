@@ -208,6 +208,37 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     [sessionId],
   );
 
+  /**
+   * 卡片动作（交互卡片 §3.6）：会话空闲时发起新运行；运行中排进 nextRun（本次运行结束后作为新一轮开始）。
+   * 卡片按钮从不直接执行工具：发出去的是一条用户消息，服务端按卡片校验状态后生成。
+   */
+  const sendCardAction = useCallback(
+    async (cardAction: { stepId: string; actionId: string; state: unknown }, display: string): Promise<SendResult> => {
+      if (runId && running) {
+        try {
+          await post(`/runs/${runId}/steer`, { cardAction });
+          toast.success(t("已排队，本次运行结束后作为新一轮开始"));
+          return { ok: true };
+        } catch (e) {
+          toast.error((e as Error).message);
+          return { ok: false, status: (e as { status?: number }).status, message: (e as Error).message };
+        }
+      }
+      dispatch({ type: "sending", input: display });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, { cardAction });
+        dispatch({ type: "sent", runId: r.runId, input: display });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input: display, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId, runId, running],
+  );
+
   /** 从主分支上的一条用户消息重发（input 缺省 = 原文，即重新生成）：形成新的兄弟分支。 */
   const resend = useCallback(
     async (entryId: string, input: string | undefined, display: string): Promise<SendResult> => {
@@ -292,5 +323,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   /** 审批决策提交成功后立即移除卡片（旧版同样本地先移除，approval_decided 事件随后到达，两者幂等）。 */
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
 
-  return { live, load, reload, loadOlder, history, send, sendCommand, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval };
+  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval };
 }

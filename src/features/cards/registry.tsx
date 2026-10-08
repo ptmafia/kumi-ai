@@ -1,0 +1,136 @@
+/**
+ * 卡片注册表（spec §3.8）：
+ *   - type → 正文组件：show_card 的卡片，见 CardView.tsx 的 CARD_BODIES；
+ *   - 工具名 → 卡片：原来在 Transcript.tsx 里按工具名硬编码的卡片（资产、文件、应用发布、预览、集成、需要连接、发布失败）。
+ * 会话里每个步骤先查这张表，查不到就只显示步骤摘要。
+ */
+import type { ReactNode } from "react";
+import type { ArtifactConfig, Resource } from "../../../shared/types";
+import type { Step, IntegrationRef } from "../conversation/types";
+import type { OpenArtifact } from "../conversation/ArtifactSplit";
+import type { ConversationArtifacts } from "../conversation/Transcript";
+import { ArtifactCard, FileArtifactCard, PreviewCard } from "../conversation/ArtifactCard";
+import { AppPublishedCard } from "../apps/AppPublishedCard";
+import { IntegrationCard, NeedsConnectionCard } from "../conversation/IntegrationCard";
+import { PublishFailedCard } from "../conversation/Notices";
+import { firstSentence } from "../conversation/stepSummary";
+import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
+import { go } from "@/app/useRoute";
+import { t } from "@/lib/i18n";
+
+/** 渲染工具卡片时需要的这一轮上下文 */
+export type StepCardEnv = {
+  /** 当前步骤所在的一轮是不是最后一轮、是否在跑 */
+  isLast: boolean;
+  turnRunning: boolean;
+  running: boolean;
+  canEdit: boolean;
+  canConfigure: boolean;
+  /** 能不能让 Agent 重试（「需要连接」卡片的「重试这一步」、发布失败的「重试」） */
+  canRetry: boolean;
+  activeArtifact?: string | null;
+  artifacts: ConversationArtifacts;
+  liveStepIds: ReadonlySet<string>;
+  /** 这一轮要挂的集成卡片（同一个集成只挂在最后出现的那一步后面） */
+  integrations: { stepId: string; integration: IntegrationRef }[];
+  /** 这一轮要挂的「需要连接」卡片（每个集成一张，挂在第一次失败的那一步后面） */
+  needs: { stepId: string; integration: { id: string; name: string }; kind: "connect" | "reauth" }[];
+  openArtifact: (a: OpenArtifact) => void;
+  downloadAsset: (assetId: string, name: string) => void;
+  retryConnected: (integrationName: string) => void;
+  retryPublish: () => void;
+};
+
+const contentOf = (r: Resource) => (r.data as { content: string }).content;
+const bytesOf = (s: string) => new Blob([s]).size;
+
+/** 产出资产的步骤（create_artifact / save_asset / publish_app）：页面、文件、应用三种卡片 */
+function artifactCard(s: Step, env: StepCardEnv): ReactNode {
+  if (!s.artifactId) return null;
+  const r = env.artifacts.byId.get(s.artifactId);
+  const key = `${s.id}-artifact`;
+  if (r && (r.data as ArtifactConfig).format === "app")
+    return <AppPublishedCard key={key} assetId={r.id} name={r.name} url={(r.data as ArtifactConfig).url ?? ""} version={s.artifactVersion} canEdit={env.canEdit} />;
+  if (r && (r.data as ArtifactConfig).format === "file")
+    return (
+      <FileArtifactCard
+        key={key}
+        name={r.name}
+        kindLabel={ASSET_KIND_LABEL[assetKind(r as Asset)]}
+        size={(r.data as ArtifactConfig).size ?? 0}
+        onOpen={() => go({ name: "asset", assetId: r.id })}
+        onDownload={() => env.downloadAsset(r.id, (r.data as ArtifactConfig).fileName ?? r.name)}
+      />
+    );
+  if (r) {
+    const content = contentOf(r);
+    const saved = !!env.artifacts.loading || env.artifacts.sessionArtifacts.some((x) => contentOf(x) === content);
+    return <ArtifactCard key={key} title={r.name} bytes={bytesOf(content)} saved={saved} active={env.activeArtifact === content} onOpen={() => env.openArtifact({ title: r.name, content })} />;
+  }
+  // 运行中、刚在本页创建的、或会话的产出还没读回来——正在载入；其余情况是资产已经不在了
+  const loading = env.running || env.liveStepIds.has(s.id) || !!env.artifacts.loading;
+  return (
+    <p key={key} className="m-0 text-caption text-ink-3">
+      {loading ? t("资产已创建，正在载入…") : t("资产已删除或不可用")}
+    </p>
+  );
+}
+
+function integrationCard(s: Step, env: StepCardEnv): ReactNode {
+  const c = env.integrations.find((x) => x.stepId === s.id);
+  // 「发布…」「绑定到 Agent…」改的是配置：成员能运行会话但不能改配置，不显示
+  return c ? <IntegrationCard key={`${s.id}-integration`} integration={c.integration} canBind={env.canEdit && env.canConfigure} /> : null;
+}
+
+/** 工具名 → 卡片 */
+export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode> = {
+  create_artifact: artifactCard,
+  save_asset: artifactCard,
+  publish_app: (s, env) =>
+    s.status === "error" ? (
+      <PublishFailedCard key={`${s.id}-publish-failed`} reason={firstSentence(s.result)} onRetry={env.isLast && env.canRetry && !env.turnRunning ? () => env.retryPublish() : undefined} />
+    ) : (
+      artifactCard(s, env)
+    ),
+  preview_app: (s, env) =>
+    s.preview ? (
+      <PreviewCard
+        key={`${s.id}-preview`}
+        title={s.preview.title}
+        url={s.preview.url}
+        active={env.activeArtifact === s.preview.url}
+        onOpen={() => env.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
+      />
+    ) : null,
+  save_integration: integrationCard,
+  test_integration: integrationCard,
+};
+
+/** 不按工具名、按步骤状态挂的卡片：系统集成动作因为没连接 / 授权失效而失败 */
+const MATCHED_CARDS: ((s: Step, env: StepCardEnv) => ReactNode)[] = [
+  (s, env) => {
+    const n = env.needs.find((x) => x.stepId === s.id);
+    return n ? (
+      <NeedsConnectionCard
+        key={`${s.id}-needs`}
+        integration={n.integration}
+        kind={n.kind}
+        onRetry={env.isLast && env.canRetry && !env.turnRunning ? () => env.retryConnected(n.integration.name) : undefined}
+      />
+    ) : null;
+  },
+];
+
+/** 一组步骤后面要挂的卡片（按步骤顺序） */
+export function stepCards(steps: Step[], env: StepCardEnv): ReactNode[] {
+  const out: ReactNode[] = [];
+  for (const s of steps) {
+    const own = TOOL_CARDS[s.toolName]?.(s, env);
+    if (own) out.push(own);
+    for (const m of MATCHED_CARDS) {
+      const c = m(s, env);
+      if (c) out.push(c);
+    }
+  }
+  return out;
+}

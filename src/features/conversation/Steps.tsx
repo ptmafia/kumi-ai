@@ -111,7 +111,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
       stopped ? t("{n} 个未完成", { n: stopped }) : "",
     ].filter(Boolean);
     return (
-      <div className="flex flex-col gap-0.5 self-start" data-step-status={sum.failed ? "error" : undefined}>
+      <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex max-w-full min-w-0 flex-col gap-0.5 self-start" data-step-status={sum.failed ? "error" : undefined}>
         <button
           type="button"
           aria-expanded={false}
@@ -122,7 +122,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
           )}
         >
           <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : "done"} />
-          <span className="truncate">{[head, ...tail].join(" · ")}</span>
+          <span className="truncate" title={[head, ...tail].join(" · ")}>{[head, ...tail].join(" · ")}</span>
           <ChevronRight className="size-3.5 shrink-0" />
         </button>
         {/* K-37：失败原因直接写出来，不用展开才看到 */}
@@ -133,7 +133,7 @@ export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[
     );
   }
   return (
-    <div className="flex flex-col gap-1">
+    <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex flex-col gap-1">
       {!active && (
         <button type="button" onClick={() => setExpanded(false)} className="self-start text-caption text-ink-3 hover:text-ink-2">
           {t("收起步骤")}

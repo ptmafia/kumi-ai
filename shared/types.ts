@@ -284,6 +284,8 @@ export type Bootstrap = {
   isPlatformAdmin: boolean;
   /** 未读的站内通知数 */
   unreadNotifications?: number;
+  /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
+  recommendedAgentId?: string | null;
 };
 export const defaultAgent: AgentConfig = {
   description: "",

@@ -550,13 +550,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (batch.length < 300) break;
       }
       const sessions = sessionRows.map(wireSession);
+      // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
+      // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
+      const resources = await listConfigResources(ctx);
+      const settings = await workspaceData(ctx);
+      // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手不推荐
+      const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string"));
+      const { recommendedAgentId } = await import("./recommend");
       return send(res, {
         user,
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
-        // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
-        // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
-        resources: await listConfigResources(ctx),
+        resources,
+        recommendedAgentId: await recommendedAgentId(ctx.workspaceId, new Set(resources.filter((r) => r.kind === "agent").map((r) => r.id)), builders),
         sessions,
         runs: await repo(Runs).find({
           where: { workspaceId: ctx.workspaceId, sessionId: In(sessionRows.length ? sessionRows.map((x) => x.id) : ["-"]) },
@@ -564,7 +570,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           order: { createdAt: "DESC" },
           take: 100,
         }),
-        settings: (await workspaceData(ctx)),
+        settings,
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
         unreadNotifications: await unreadCount(ctx),

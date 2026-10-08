@@ -15,7 +15,7 @@ import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
 import { AgentPicker } from "./AgentPicker";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
-import { pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
+import { builderAgentIds, pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
 
 /**
  * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
@@ -25,7 +25,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const ws = data.workspace.id;
   const canEdit = canEditRole(data.workspace.role);
   const agents = data.resources.filter((r) => r.kind === "agent") as Resource<AgentConfig>[];
-  const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws) })?.id);
+  // 没有「上次用的」时选团队推荐，构建助手不当默认（走查 K-20）
+  const defaults = { recommendedAgentId: data.recommendedAgentId, builderIds: builderAgentIds(data.settings) };
+  const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws), ...defaults })?.id);
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
@@ -33,7 +35,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     if (agentId && agents.some((a) => a.id === agentId)) setChosen(agentId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化
   }, [agentId]);
-  const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws) })) as Resource<AgentConfig> | undefined;
+  const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws), ...defaults })) as Resource<AgentConfig> | undefined;
 
   const choose = (id: string) => {
     setChosen(id);

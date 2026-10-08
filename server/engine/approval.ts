@@ -90,6 +90,7 @@ import { getPointer, setPointer as setPointerValue } from "../../shared/cards/va
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { recordEditNote } from "./tool-hooks";
+import { openWait, takeWaiter, waitForHuman, type WaitHandle } from "./human-wait";
 
 /** human：这个决定来自人（decideApproval），而不是超时或运行终止时的强制拒绝。
  * 只有人的决定才算"确认过"一条中断记录（限制 A 的 A-2）。 */
@@ -166,108 +167,14 @@ async function unacknowledgedInterruptions(
   });
 }
 
-/** 等待中的审批：actionId -> 决策 resolver。全局一张 Map 就够，因为 actionId 本身
- * 就是 (runId, toolName, args) 的内容寻址哈希，天然跨 run 不会撞。进程重启后这张
- * 表随进程一起清空——"崩溃后不重复问"靠的是查 actions 表，不靠这张内存表。 */
-const pending = new Map<string, (verdict: ApprovalVerdict) => void>();
-
-/** aid -> runId，与 pending 同步维护，只用于 forceRejectPendingApprovals 按 runId
- * 批量查找——actionId 本身是内容寻址哈希，反推不出 runId，所以需要这张额外的
- * 索引。一个 aid 进/出 pending 的同时也进/出这张表（见下面 createApprovalHook
- * 里两处对称的 set/delete）。 */
-const pendingRunIds = new Map<string, string>();
-
-// K-31：等人确认的时间按运行累计（这次运行与它的顶层运行都算），运行时间上限不把它算进去——
-// 否则「单次审批等待上限」再长，也会被 3 分钟的运行时限先截断。
-const waitStarts = new Map<string, { runs: string[]; t: number }>();
-const waitTotals = new Map<string, number>();
-/** 这次运行到现在为止等人确认的总时长（含正在等的） */
-export function approvalWaitMs(runId: string, at = Date.now()): number {
-  let n = waitTotals.get(runId) ?? 0;
-  for (const w of waitStarts.values()) if (w.runs.includes(runId)) n += at - w.t;
-  return n;
-}
-/** 等了这么久还没人确认，就给发起人发一条站内通知（K-31：业务用户会离开页面） */
-let approvalRemindMs = 60_000;
-export function _setApprovalRemindMsForTests(ms: number | undefined) {
-  approvalRemindMs = ms ?? 60_000;
-}
-
-/** 运行结束时清掉累计 */
-export function clearApprovalWait(runId: string): void {
-  waitTotals.delete(runId);
-}
-/** 运行还剩多少时间：已用时间扣掉等人确认的时间 */
-export function runTimeLeftMs(o: { startedAt: number; limitMs: number; waitedMs: number; now: number }): number {
-  return Math.max(0, o.limitMs - (o.now - o.startedAt - o.waitedMs));
-}
-
-/**
- * 审批跨实例（spec Phase 10）：决策可能由另一个实例的 decideApproval 写进 actions 行，本进程的
- * pending 里没有人会被唤醒。钩子在等待期间每 approvalPollMs 读一次自己的 actions 行，
- * 状态变成 approved / rejected 就落定。默认 1000ms（APPROVAL_POLL_MS），测试可调快。
- */
-let approvalPollMs = Math.max(20, Number(process.env.APPROVAL_POLL_MS) || 1000);
-export function _setApprovalPollMsForTests(ms: number | undefined) {
-  approvalPollMs = ms === undefined ? Math.max(20, Number(process.env.APPROVAL_POLL_MS) || 1000) : Math.max(5, ms);
-}
+// 等人处理的机制（进程内 resolver、跨实例轮询、超时、提醒、等待时间不算进运行时限）在 server/engine/human-wait.ts，
+// 提问（ask_user）与这里共用。这几个名字从这里转出，原来的调用方不用改。
+export { approvalWaitMs, clearApprovalWait, runTimeLeftMs, _setApprovalPollMsForTests, _setApprovalRemindMsForTests, releasePendingWaits } from "./human-wait";
 
 /** 正在被 decideApproval 处理的 actionId。decideApproval 异步化后，读行、取
  * resolver、落库之间有调度点：同一审批的两次并发决策必须只让一次生效（原先同步
  * 执行天然互斥），另一次按"已经处理"返回 409。 */
 const deciding = new Set<string>();
-
-/**
- * 强制拒绝某个 runId 名下所有仍在等待人工决策的审批（切换前最后一批修复·第四轮
- * ·问题 1）。
- *
- * 根因：createApprovalHook 里的审批等待是一个裸 Promise（见下面 `await new
- * Promise<ApprovalVerdict>(...)`），只被 decideApproval()（人工决策）或它自己的
- * approvalTimeoutSeconds 计时器（默认 1800s）resolve——从不读取
- * context.abortSignal。lane.requestAbort() 经 drive.gate.signal 传导，但已用
- * pi-agent-core dist/harness/execution/effect-gate.js 的 createGate() 源码确认：
- * `gate.admit(invoke) { check(); return invoke(); }` 只在调用发起那一刻做一次同步
- * check()，之后直接执行 invoke()，不会把已经进入 invoke() 的 Promise 去 race 一个
- * 后来才触发的 abort。一旦某次工具调用已经通过 admit() 进入这个 before_tool 钩子、
- * 卡在等待人工审批的这个 await 上，之后无论调用多少次 requestAbort，这个 await
- * 本身都不会被打断。
- *
- * 与旧实现（server/runtime.ts:445/511，cancelRun 与 executeRun 里那个整体超时
- * 计时器）逐字对齐：两处都是
- * `for (const resolve of live.approvals.values()) resolve({approved:false,
- * reason:"运行已终止"})`——固定字面量"运行已终止"，不随触发原因（超时/用户停止）
- * 变化；`runs.error` 那条不同原因的文案（"已达到运行时间上限"/"用户停止了运行"）
- * 是另一个字段，由调用方（wiring.ts 的 harnessCancelReasons）自己写，不经过这里。
- *
- * 调用方（wiring.ts 的取消分支与超时分支，经 concurrency.ts 的 abortRunCascade）
- * 必须把这个函数与 lane.requestAbort() 一起调用，缺一不可：requestAbort 让*下一次*
- * 被 gate 挡住的操作（比如这次工具调用结束后 after_tool 钩子的 gate 检查、或再往后
- * 一轮的模型请求）真正落定为 aborted outcome；这个函数负责解除*当前*正卡在审批
- * 等待里的这一次调用，让 before_tool 钩子的 await 能继续往下走、把这次工具调用
- * 标记为 rejected 并返回 block，工具调用"完成"后代理循环才会走到下一次 gate
- * 检查、被 requestAbort 设置的中止信号真正拦住。两者缺一，运行都会继续卡住。
- *
- * 审计完整性：解除等待后，createApprovalHook 里等待这个 Promise 的那段代码会
- * 按原有逻辑把 actions 行的 status 落成 "rejected"、reason 落成这里传入的
- * reason——不是"只 resolve 内存 Promise 不落库"，人在回路的审计记录照常完整。
- *
- * 返回值：实际唤醒了多少条等待中的审批，仅供测试/日志观察，调用方不需要据此分支。
- */
-export function forceRejectPendingApprovals(
-  runId: string,
-  reason: string,
-): number {
-  let count = 0;
-  for (const [aid, rid] of pendingRunIds) {
-    if (rid !== runId) continue;
-    const resolve = pending.get(aid);
-    if (resolve) {
-      resolve({ approved: false, reason });
-      count++;
-    }
-  }
-  return count;
-}
 
 /** 仅供测试观察："这一次是否真的向人发起了一轮新的审批请求"（跳过了 auto-approve
  * 与崩溃去重复用旧决策的路径）。生产代码不应订阅这个——SSE 的 approval_required
@@ -422,41 +329,18 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 分支被改成 expired。所以先构造 Promise 与 settle、登记进 pending，再 INSERT；
     // INSERT 失败则撤销登记。行还不可见时 decideApproval 只会 404，不会误取 resolver。
     //
-    // settle 是唯一的落定入口：计时器、forceRejectPendingApprovals、
+    // settle 是唯一的落定入口：计时器、releasePendingWaits（server/engine/human-wait.ts）、
     // decideApproval 都经它 resolve，重复调用无害。计时器只在 resolver 仍登记在
     // pending 里时才生效——decideApproval 取走 resolver（正在落库决策）期间计时器
     // 到点不抢跑，决策方保证之后一定会调用 settle。
     const windowMs = (cfg.approvalTimeoutSeconds || 1800) * 1000;
     let preview: PreviewView | undefined;
     const previewText = () => (preview ? JSON.stringify(liveRedactor(ctx.workspaceId)(preview)) : null);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let resolveVerdict!: (verdict: ApprovalVerdict) => void;
-    const verdictPromise = new Promise<ApprovalVerdict>((r) => {
-      resolveVerdict = r;
-    });
-    let settled = false;
-    const settle = (verdict: ApprovalVerdict) => {
-      if (settled) return;
-      settled = true;
-      const w = waitStarts.get(aid);
-      if (w) {
-        waitStarts.delete(aid);
-        for (const r of w.runs) waitTotals.set(r, (waitTotals.get(r) ?? 0) + (Date.now() - w.t));
-      }
-      resolveVerdict(verdict);
-    };
+    let wait: WaitHandle<ApprovalVerdict> | undefined;
     const register = () => {
-      pending.set(aid, settle);
-      pendingRunIds.set(aid, rid);
-      waitStarts.set(aid, { runs: [...new Set([rid, rootRunOf(rid)])], t: Date.now() });
+      wait = openWait<ApprovalVerdict>({ actionId: aid, runId: rid, onRelease: (reason) => ({ approved: false, reason }) });
     };
-    const unregister = () => {
-      if (pending.get(aid) === settle) {
-        pending.delete(aid);
-        pendingRunIds.delete(aid);
-        waitStarts.delete(aid);
-      }
-    };
+    const settled = () => !!wait?.settled;
 
     /** 修改后执行：登记给 after_tool 的说明，把改后的参数交回 harness（applyBeforeToolDecision 会再校验一次） */
     const runEdited = (edited: Record<string, unknown>) => {
@@ -530,7 +414,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           updatedAt: now(),
         });
       } catch (e) {
-        unregister();
+        wait?.unregister();
         throw e;
       }
       if (autoApproved) {
@@ -542,15 +426,10 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
     }
 
-    timer = setTimeout(() => {
-      if (pending.get(aid) === settle)
-        settle({ approved: false, reason: "审批超时未处理" });
-    }, windowMs);
-
     // 决策已经在 INSERT 之后、这里之前落定（只有机器客户端能这么快）：
     // approval_decided 已经入队，再发 approval_required 会排在它后面，前端会留下
     // 一张点了只能 409 的过期卡片，所以不再发起通知。
-    if (!settled) {
+    if (!settled()) {
       for (const cb of listeners) cb();
       // 限制 C：前端只订阅顶层运行的事件流。call_agent 子运行里的审批只发在子
       // runId 上的话，没人看得见、也就没人能批，只能干等到超时被拒——所以同时
@@ -580,18 +459,6 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
           : {}),
       };
       emit(ctx, rid, "approval_required", required);
-      // K-31：一段时间还没人处理，进发起人的通知中心（点开回到会话）；处理了就不发
-      const remind = setTimeout(() => {
-        if (settled) return;
-        void (async () => {
-          const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
-          if (!run || settled) return;
-          const { notify } = await import("../assets/notifications");
-          await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), assetKind: "conversation" } });
-        })().catch(() => undefined);
-      }, approvalRemindMs);
-      remind.unref?.();
-      void verdictPromise.finally(() => clearTimeout(remind));
       const root = rootRunOf(rid);
       // 转发到顶层时标签加子 Agent 名前缀，与 events.ts 转发工具事件的口径一致——
       // 否则审批卡片看不出是哪个子 Agent 要执行这个工具。
@@ -602,39 +469,28 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         });
     }
 
-    // 跨实例落定：另一实例写库后本进程没人 resolve，轮询自己的 actions 行兜住。
-    // 本进程 decideApproval 先改行再 resolve，轮询可能先一步看到 approved——settle 幂等，无害。
-    let polling = false;
-    const poller = setInterval(() => {
-      if (settled || polling) return;
-      polling = true;
-      // 整段 try/catch：repo() 在数据源已关闭时是同步抛错（测试里模拟崩溃的用例会遇到），
-      // 不能让它变成 uncaughtException。
-      (async () => {
+    // K-31：一段时间还没人处理，进发起人的通知中心（点开回到会话）；处理了就不发
+    const remind = async () => {
+      const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
+      if (!run || settled()) return;
+      const { notify } = await import("../assets/notifications");
+      await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), assetKind: "conversation" } });
+    };
+    // 跨实例落定：另一实例写库后本进程没人唤醒，轮询自己的 actions 行兜住（本进程 decideApproval 先改行再唤醒，
+    // 轮询可能先一步看到 approved——settle 幂等，无害）
+    const verdict: ApprovalVerdict = await waitForHuman<ApprovalVerdict>(wait!, {
+      runId: rid,
+      timeoutMs: windowMs,
+      onTimeout: () => ({ approved: false, reason: "审批超时未处理" }),
+      remind,
+      poll: async () => {
         const row = await repo(Actions).findOneBy({ id: aid });
-        if (settled || !row) return;
-        if (row.status === "approved")
-          settle({ approved: true, reason: row.reason || "", human: row.decidedBy !== "auto", ...(row.editedArgs ? { editedArgs: JSON.parse(row.editedArgs) } : {}) });
-        else if (row.status === "rejected")
-          settle({ approved: false, reason: row.reason || "用户拒绝了本次工具调用", human: true });
-      })()
-        .catch(() => undefined)
-        .finally(() => {
-          polling = false;
-        });
-    }, approvalPollMs);
-    // 轮询不该独自撑着进程不退出（等待方 verdictPromise 已经在撑）
-    poller.unref();
-    let verdict: ApprovalVerdict;
-    try {
-      if (!settled) await repo(Runs).update({ id: rid }, { status: "awaiting_approval" });
-      verdict = await verdictPromise;
-    } finally {
-      clearInterval(poller);
-      clearTimeout(timer);
-      unregister();
-    }
-    await repo(Runs).update({ id: rid }, { status: "running" });
+        if (row?.status === "approved")
+          return { approved: true, reason: row.reason || "", human: row.decidedBy !== "auto", ...(row.editedArgs ? { editedArgs: JSON.parse(row.editedArgs) } : {}) };
+        if (row?.status === "rejected") return { approved: false, reason: row.reason || "用户拒绝了本次工具调用", human: true };
+        return undefined;
+      },
+    });
 
     // 人做过决定（批准或拒绝）才算确认过这条中断记录；超时、运行终止的强制拒绝
     // 不算，下次同样的重调仍要问。
@@ -686,15 +542,11 @@ export async function decideApproval(
   // 修改后执行（交互卡片 §3.7.3）：只在允许执行时有效；改动只能落在预览声明的 editable 里，再按参数 schema 校验
   const edit = approved && submittedArgs ? editedArgsFor(ctx, a!, submittedArgs) : null;
   // 从这里到 resolve 之间有 await：先同步占住这次决策、取走 resolver（计时器与
-  // forceRejectPendingApprovals 只认仍登记在 pending 里的 resolver，取走后不会
+  // releasePendingWaits（server/engine/human-wait.ts） 只认仍登记在 pending 里的 resolver，取走后不会
   // 抢跑），保证决策先落库、再唤醒等待方——等待方醒来就会执行工具，
   // events.ts 的 tool_end 只推进 status='approved' 的行，决策必须已经可见。
   deciding.add(actionId);
-  const resolve = pending.get(actionId);
-  if (resolve) {
-    pending.delete(actionId);
-    pendingRunIds.delete(actionId);
-  }
+  const resolve = takeWaiter<ApprovalVerdict>(actionId);
   try {
     // 条件更新 + 受影响行数：行已不是 awaiting_approval（被别处改过）就按已处理返回
     const changed = await repo(Actions).update(

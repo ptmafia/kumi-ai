@@ -2784,13 +2784,13 @@ test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同�
   }
 });
 
-test("限制 A-2(g)：运行被终止时的强制拒绝（forceRejectPendingApprovals）不算确认——记录保留", async () => {
-  const { forceRejectPendingApprovals } = await import("../server/engine/approval");
+test("限制 A-2(g)：运行被终止时的强制拒绝（releasePendingWaits）不算确认——记录保留", async () => {
+  const { releasePendingWaits } = await import("../server/engine/approval");
   const s = await crashedRetryScene("a2-forcereject");
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（被终止）");
     await waitForAwaitingApproval(r.runId, 8000);
-    assert.equal(forceRejectPendingApprovals(r.runId, "运行已终止"), 1);
+    assert.equal(releasePendingWaits(r.runId, "运行已终止"), 1);
     await waitForRunSettled(r.runId, 15000);
     assert.equal(s.mcp.callCount(), 1);
     const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });

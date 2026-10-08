@@ -268,8 +268,6 @@ const dict: Record<string, string> = {
   "对方有 1 个会话正在运行，建议等运行结束后再移除。": "They have 1 conversation running. Consider waiting until it finishes before removing them.",
   "对方有 {n} 个会话正在运行，建议等运行结束后再移除。": "They have {n} conversations running. Consider waiting until they finish before removing them.",
   "正在加载…": "Loading…",
-  "工作空间的 Agent、会话、资产与设置保存在本服务的 {db} 数据库中；上传的文件和技能包保存在服务端的数据目录。": "Your workspace's agents, conversations, assets and settings are stored in this service's {db} database. Uploaded files and skill packages are stored in the server's data directory.",
-  "模型连接、执行服务、MCP 与工具的密钥用 AES-256-GCM 加密后保存；登录密码与 API Key 只保存哈希值，无法还原。会话与资产内容不做额外加密。": "Keys for model connections, the execution service, MCP and tools are stored encrypted with AES-256-GCM. Sign-in passwords and API keys are stored only as hashes and can't be recovered. Conversation and asset content isn't additionally encrypted.",
   "运行的事件与追踪明细在运行结束 {n} 天后删除（运行记录本身保留）；回收站里的内容 30 天后彻底删除；操作审计不会自动删除。": "Run events and trace details are deleted {n} days after a run ends (the run record itself is kept). Items in Trash are permanently deleted after 30 days. The audit log is never deleted automatically.",
   "运行 Agent 时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型服务商；服务商是否保存或用于训练，以服务商的条款为准。": "When an agent runs, prompts, conversation history, tool results and the skills and memory it uses are sent to the model provider configured under Model connections. Whether the provider stores them or uses them for training depends on that provider's terms.",
   "数据库": "Database",
@@ -413,5 +411,8 @@ const dict: Record<string, string> = {
   "测试通过并保存后，可以让现有的 Agent 改用它。": "Once the test passes and it is saved, you can switch existing agents to it.",
   "测试并保存": "Test and save",
   "测试没通过，这次没有保存。改好后再试一次。": "The test failed, so nothing was saved. Fix it and try again.",
+  "工作空间的 Agent、会话、资产、上传的文件与设置都保存在 Kumi 的服务端，只有有权限的成员能看到。": "Your workspace's agents, conversations, assets, uploaded files and settings are stored on Kumi's servers, and only members with access can see them.",
+  "模型连接、执行服务、MCP、工具与系统集成的密钥加密后保存；登录密码与 API Key 不保存原文，任何人都无法查看。": "Keys for model connections, the execution service, MCP servers, tools and integrations are stored encrypted. Sign-in passwords and API keys are never stored in readable form, so no one can view them.",
+  "数据存在 {db} 数据库与服务端数据目录；密钥用 AES-256-GCM 加密，登录密码与 API Key 只存哈希。": "Data lives in the {db} database and the server data directory. Keys are encrypted with AES-256-GCM; sign-in passwords and API keys are stored only as hashes.",
 };
 export default dict;

@@ -73,3 +73,38 @@ test("页面错误边界：出错时显示「页面出错了」、错误信息�
   assert.match(html, />重试</);
   assert.doesNotMatch(html, /正常内容/);
 });
+
+test("⌘K / Ctrl+K 打开搜索：两种修饰键都认；焦点在输入框、文本框、可编辑区域里不抢；带 Shift / Alt、输入法变换中不算", async () => {
+  const { isSearchShortcut, searchShortcut } = await import("../src/app/search.ts");
+  const k = (o: Partial<{ key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing: boolean }>) => ({ key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });
+  const body = { tagName: "BODY" };
+  assert.equal(isSearchShortcut(k({ metaKey: true }), body), true);
+  assert.equal(isSearchShortcut(k({ ctrlKey: true, key: "K" }), body), true);
+  assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName: "BUTTON" }), true);
+  assert.equal(isSearchShortcut(k({}), body), false);
+  assert.equal(isSearchShortcut(k({ metaKey: true, shiftKey: true }), body), false);
+  assert.equal(isSearchShortcut(k({ ctrlKey: true, altKey: true }), body), false);
+  assert.equal(isSearchShortcut(k({ metaKey: true, isComposing: true }), body), false);
+  for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName }), false, tagName);
+  assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName: "DIV", isContentEditable: true }), false);
+  assert.deepEqual(searchShortcut(true), { aria: "Meta+K", hint: "⌘K" });
+  assert.deepEqual(searchShortcut(false), { aria: "Control+K", hint: "Ctrl K" });
+});
+
+test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼进按钮名字；查看者的「新会话」保留可见但不可用，并说明原因", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
+  const data = (role: string) =>
+    ({ user: { id: "u", name: "小王", email: "w@example.com" }, workspaces: [], workspace: { id: "w", name: "工作空间", role }, resources: [], sessions: [], runs: [], settings: {} }) as any;
+  const render = (role: string) =>
+    renderToStaticMarkup(h(TooltipProvider, null, h(Sidebar, { data: data(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
+  const owner = render("owner");
+  assert.match(owner, /<button[^>]*aria-keyshortcuts="(Meta|Control)\+K"[^>]*>[\s\S]*?搜索[\s\S]*?<kbd aria-hidden="true"[^>]*>(⌘K|Ctrl K)<\/kbd>/);
+  const ownerNew = owner.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
+  assert.doesNotMatch(ownerNew, /aria-disabled/);
+  const viewer = render("viewer");
+  const viewerNew = viewer.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
+  assert.match(viewerNew, /aria-disabled="true"/);
+  const describedBy = viewerNew.match(/aria-describedby="([^"]+)"/)![1];
+  assert.match(viewer, new RegExp(`<span id="${describedBy}" hidden="">你是查看者，无法发起会话</span>`));
+});

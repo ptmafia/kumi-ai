@@ -477,6 +477,21 @@ try {
     await page.getByPlaceholder("搜索会话和 Agent…").fill("落地页");
   });
   await page.keyboard.press("Escape");
+  await step("⌘K 打开搜索", async () => {
+    const search = page.getByPlaceholder("搜索会话和 Agent…");
+    const keys = await page.getByRole("button", { name: "搜索", exact: true }).getAttribute("aria-keyshortcuts");
+    if (!/^(Meta|Control)\+K$/.test(keys ?? "")) throw new Error(`侧栏「搜索」应写明快捷键（aria-keyshortcuts），实测 ${keys}`);
+    // 焦点在输入框里时不抢（输入框里的 ⌘K 可能是别的用途）
+    await page.goto(base + "/#/");
+    await composer().click();
+    await page.keyboard.press(`${keys.split("+")[0]}+k`);
+    await page.waitForTimeout(300);
+    if (await search.count()) throw new Error("焦点在输入框里时，⌘K 不应打开搜索");
+    await page.locator("main").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press(`${keys.split("+")[0]}+k`);
+    await search.waitFor({ timeout: 3000 });
+  });
+  await page.keyboard.press("Escape");
   await step("工作空间菜单", async () => {
     await page.getByText("走查员的工作空间").first().click();
   });
@@ -499,7 +514,15 @@ try {
     await page.locator('input[type="password"]').fill("viewer-pass-123");
     await page.locator('button[type="submit"]').click();
     await page.getByText("新会话").first().waitFor({ timeout: 15000 });
+    // 查看者不能发起会话：侧栏「新会话」保留可见，但标成不可用、说明原因，点了不跳走
+    const newBtn = page.getByRole("button", { name: "新会话", exact: true }).first();
+    if ((await newBtn.getAttribute("aria-disabled")) !== "true") throw new Error("查看者的「新会话」应不可用（aria-disabled）");
+    const why = await newBtn.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent);
+    if (why !== "你是查看者，无法发起会话") throw new Error(`查看者的「新会话」应说明原因，实测 ${why}`);
     await page.goto(base + "/#/agents");
+    await newBtn.click({ force: true });
+    await page.waitForTimeout(300);
+    if (!page.url().includes("#/agents")) throw new Error("查看者点「新会话」不应跳走");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
     if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
     // 权限说明各页同一种写法（PermissionNote：纸色底 + 图标），不是一行灰字（M3 验收）

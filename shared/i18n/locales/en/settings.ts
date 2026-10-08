@@ -403,7 +403,6 @@ const dict: Record<string, string> = {
   "切换中…": "Switching…",
   "切换 1 个 Agent": "Switch 1 agent",
   "切换 {n} 个 Agent": "Switch {n} agents",
-  "保存并测试通过后，可以让现有的 Agent 改用它。": "Once it's saved and the test passes, you can switch existing agents to it.",
   "让 Agent 用它": "Use in agents",
   "查看测试回复": "Show test reply",
   "连接成功，模型可以正常回答": "Connected. The model is responding.",
@@ -411,5 +410,8 @@ const dict: Record<string, string> = {
   "开始会话": "Start a conversation",
   "选好模型后，这些值会按服务商的公开信息自动填好，一般不用改。": "Once you pick a model, these are filled in from the provider's public information. You usually don't need to change them.",
   "常用服务商直接从列表里选；接自建或其他兼容服务时再换。": "Pick a common provider from the list. Switch only for a self-hosted or other compatible service.",
+  "测试通过并保存后，可以让现有的 Agent 改用它。": "Once the test passes and it is saved, you can switch existing agents to it.",
+  "测试并保存": "Test and save",
+  "测试没通过，这次没有保存。改好后再试一次。": "The test failed, so nothing was saved. Fix it and try again.",
 };
 export default dict;

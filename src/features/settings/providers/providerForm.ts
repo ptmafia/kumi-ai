@@ -198,3 +198,18 @@ export function providerPills(r: Resource): Pill[] {
  */
 export const testSuccessText = (_message: string) => t("连接成功，模型可以正常回答");
 export const testFailureText = (message: string) => t("连接测试失败：{message}，请检查 Base URL、API Key 与网络连通性", { message });
+
+/**
+ * 「测试并保存」（走查 K-32）：先用表单里的配置测试（POST /providers/test，不落库），通过了才保存。
+ * 之前是先保存再测，测试失败也留下一条坏连接。error 为 null：测试通过了，但保存没成功（原因由 save 自己提示）。
+ */
+export async function testThenSave<T>(deps: { test: () => Promise<{ message: string }>; save: () => Promise<T | null> }): Promise<{ ok: true; reply: string; saved: T } | { ok: false; error: string | null }> {
+  let reply: string;
+  try {
+    reply = (await deps.test()).message;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  const saved = await deps.save();
+  return saved ? { ok: true, reply, saved } : { ok: false, error: null };
+}

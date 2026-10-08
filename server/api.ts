@@ -1019,6 +1019,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       requireOwner(ctx);
       return send(res, { providers: builtinCatalog() });
     }
+    // 先测再存（走查 K-32）：用表单里的配置测试，不落库
+    if (parts[0] === "providers" && parts[1] === "test" && parts.length === 2 && method === "POST") {
+      requireOwner(ctx);
+      const b = parse(z.object({ id: z.string().max(100).optional(), name: z.string().trim().min(1).max(80), data: z.any(), secret: z.string().max(12000).optional() }), await json(req, 150000));
+      const { testProviderDraft } = await import("./runtime");
+      return send(res, await testProviderDraft(ctx, b));
+    }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));

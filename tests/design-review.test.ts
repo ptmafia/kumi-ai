@@ -127,3 +127,32 @@ test("对话框里的输入框 autoFocus 抢在打开事件之前拿到焦点时
   assert.equal(pickReturnTarget(body, content, [body], body), null);
   assert.equal(pickReturnTarget(input, content, [input], body), null);
 });
+
+test("对话框打开时焦点已经在里面（autoFocus，Radix 不触发打开事件）：关闭时按焦点记录找回打开前的元素（D-01）", async () => {
+  const { returnFocusHandlers, rememberFocus } = await import("../src/components/ui/returnFocus.ts");
+  let focused = 0;
+  const trigger = { isConnected: true, focus: () => void focused++ };
+  const input = { isConnected: false, focus() {} };
+  rememberFocus(trigger);
+  rememberFocus(input);
+  const h = returnFocusHandlers(() => ({ activeElement: null, body: {} }));
+  const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, currentTarget: { contains: (x: unknown) => x === input } };
+  h.onCloseAutoFocus()(e as unknown as Event);
+  assert.equal(focused, 1);
+  assert.equal(e.defaultPrevented, true);
+});
+
+test("从菜单项打开的对话框：记下的菜单项已经卸载时，按焦点记录还给菜单的触发按钮（D-01）", async () => {
+  const { returnFocusHandlers, rememberFocus } = await import("../src/components/ui/returnFocus.ts");
+  let focused = 0;
+  const menuTrigger = { isConnected: true, focus: () => void focused++ };
+  const menuItem = { isConnected: true, focus() {} };
+  rememberFocus(menuTrigger);
+  rememberFocus(menuItem);
+  const h = returnFocusHandlers(() => ({ activeElement: menuItem, body: {} }));
+  h.onOpenAutoFocus()({ currentTarget: { contains: () => false } } as unknown as Event);
+  menuItem.isConnected = false;
+  const e = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, currentTarget: { contains: () => false } };
+  h.onCloseAutoFocus()(e as unknown as Event);
+  assert.equal(focused, 1);
+});

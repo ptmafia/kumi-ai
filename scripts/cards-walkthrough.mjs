@@ -472,7 +472,11 @@ try {
     await act("填批注", () => compare.getByRole("textbox").first().fill("语气再强一点", { timeout: 5000 }));
     await shot("卡片动作-点之前", compare);
     const before = bodies.length;
-    await btn.click();
+    await act("点「用选中的版本」", async () => {
+      await btn.scrollIntoViewIfNeeded();
+      if (await btn.isDisabled()) throw new Error("选了两个版本后按钮仍不可点");
+      await btn.click({ timeout: 5000 });
+    });
     for (let i = 0; i < 100 && !bodies.slice(before).some((b) => (b.messages ?? []).some((m) => m.role === "user" && textOf(m).includes("<card_action>"))); i++) await page.waitForTimeout(100);
     const req = bodies.slice(before).find((b) => (b.messages ?? []).some((m) => m.role === "user" && textOf(m).includes("<card_action>")));
     if (!req) throw new Error("模型没收到 <card_action>");

@@ -323,7 +323,8 @@ try {
   await m3close();
   await step("连接-Skills 抽屉", async () => {
     await page.goto(base + "/#/connections/skills");
-    await page.getByRole("list", { name: "技能", exact: true }).getByRole("button", { name: "查看", exact: true }).first().click();
+    // 列表里还有 Agent 运行时装上的内置技能（交互卡片等），按名字找示例技能那一行
+    await page.getByRole("list", { name: "技能", exact: true }).getByRole("listitem").filter({ hasText: "落地页诊断" }).getByRole("button", { name: "查看", exact: true }).first().click();
     await m3drawer().getByRole("combobox", { name: "选择文件" }).waitFor();
     await m3drawer().getByText("落地页诊断").first().waitFor();
   });

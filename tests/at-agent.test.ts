@@ -344,3 +344,23 @@ test("「排到下一轮」接力的新运行由主 Agent 回答", async () => {
   assert.equal((await findRow("runs", { id: next.id })).agentId, X.id);
   void updateRows;
 });
+
+test("被点名的 Agent 用 ask_user 提问：提问卡来源是它，回答后它接着答、署名是它", async () => {
+  const asker = await agent("活动策划", { prompt: "你是活动策划", providerId: pX.id, model: "ask-model", interactiveUi: true });
+  const form = { type: "object", properties: { goal: { type: "string", title: "目标" } }, required: ["goal"] };
+  model.setScript("ask-model", (i) => (i.toolResults.length ? { text: "按「" + i.toolResults.at(-1)!.content + "」策划" } : { calls: [{ id: "call_ask_m", name: "ask_user", args: { title: "更看重什么？", form } }] }));
+  xScript = () => ({ text: "X 答" });
+  const sid = await newSession();
+  await ask(sid, { input: "开头" });
+  const r = await send(sid, { input: "帮我出个活动方案", agentId: asker.id });
+  assert.equal(r.status, 201, r.text);
+  const waiting = await app.waitRun(r.body.runId, (x) => x.status === "awaiting_approval");
+  const q = JSON.parse((await eventsOfRun(r.body.runId, "input_required"))[0].data);
+  assert.equal(q.agentId, asker.id, "提问的来源是被点名的 Agent");
+  assert.equal(waiting.actions[0].kind, "question");
+  const a = await app.request(`/actions/${waiting.actions[0].id}/answer`, "POST", { values: { goal: "拉新" } });
+  assert.equal(a.status, 200, a.text);
+  const done = await app.waitRun(r.body.runId);
+  assert.equal(done.status, "completed", done.error);
+  assert.equal(done.agentId, asker.id);
+});

@@ -3,7 +3,7 @@ import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deleteSessionUploads, readUpload } from "./engine/uploads";
-import { destroySessionSandbox } from "./engine/sandbox";
+import { destroySessionSandbox, effectiveSandboxMode } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -288,10 +288,11 @@ async function workspaceData(ctx: Context) {
   const { publish: storedPublish, previewDomain: _legacyPreviewDomain, ...stored } = JSON.parse(w.settings || "{}");
   const platformPublish = platformPublishConfig();
   return {
-    sandboxMode: stored.sandboxMode === "e2b" || stored.sandboxMode === "cloudflare" ? stored.sandboxMode : "external",
     sandboxUrl: "",
     e2bTemplate: "",
     ...stored,
+    // 没设置过执行服务、平台有托管的：显示为平台托管（K-22，与 parseSandboxSettings 的回落一致）
+    sandboxMode: effectiveSandboxMode(stored),
     // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },

@@ -60,14 +60,23 @@ export function parseSandboxSettings(settingsJson: string | null | undefined, se
     if (!secret) return undefined;
     return { mode: "e2b", apiKey: secret, template: String(raw.e2bTemplate || "").trim() || E2B_DEFAULT_TEMPLATE };
   }
-  if (raw.sandboxMode === "cloudflare") {
-    // 平台内置：桥接 Worker 的地址与 token 在服务端 env，工作空间只选模式（存的旧地址 / 密钥不再使用）
-    const cf = platformCloudflareSandbox();
-    return cf ? { mode: "external", provider: "cloudflare", url: cf.url, token: cf.token, ...(cf.previewDomain ? { previewDomain: cf.previewDomain } : {}) } : undefined;
-  }
+  if (raw.sandboxMode === "cloudflare") return platformHosted();
   const url = String(raw.sandboxUrl ?? "");
-  if (!url) return undefined;
+  // 没设置过（或选了自建却没填地址）：平台配置了托管执行服务就用它（K-22，开箱即用），否则视为未配置
+  if (!url) return platformHosted();
   return { mode: "external", url, ...(secret ? { token: secret } : {}) };
+}
+
+/** 平台托管的执行服务（Cloudflare 桥接 Worker）：地址与 token 在服务端 env，工作空间只选模式（存的旧地址 / 密钥不再使用） */
+function platformHosted(): SandboxSettings | undefined {
+  const cf = platformCloudflareSandbox();
+  return cf ? { mode: "external", provider: "cloudflare", url: cf.url, token: cf.token, ...(cf.previewDomain ? { previewDomain: cf.previewDomain } : {}) } : undefined;
+}
+
+/** 设置页显示的模式（K-22）：存了 e2b / cloudflare 就是它；自建填了地址是 external；都没有时平台托管可用就是 cloudflare */
+export function effectiveSandboxMode(raw: StoredSandboxSettings): "e2b" | "cloudflare" | "external" {
+  if (raw.sandboxMode === "e2b" || raw.sandboxMode === "cloudflare") return raw.sandboxMode;
+  return !raw.sandboxUrl && platformCloudflareSandbox() ? "cloudflare" : "external";
 }
 
 /** 工作空间的执行服务配置；未配置返回 undefined。 */

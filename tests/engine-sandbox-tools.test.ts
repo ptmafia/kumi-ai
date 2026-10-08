@@ -298,3 +298,21 @@ test("Cloudflare 模式（平台内置）：桥接 Worker 地址 / Token / 预�
     for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
 });
+
+test("K-22：平台配置了 Cloudflare 执行服务时，没设置过执行服务的工作空间默认用它（开箱即用）；自带 E2B / 自建照常优先", async () => {
+  const { parseSandboxSettings } = await import("../server/engine/sandbox");
+  const saved = { ...process.env };
+  try {
+    Object.assign(process.env, { CF_SANDBOX_URL: "https://sbx.example.workers.dev/", CF_SANDBOX_TOKEN: "cf-token" });
+    const hosted = { mode: "external", provider: "cloudflare", url: "https://sbx.example.workers.dev/", token: "cf-token" };
+    assert.deepEqual(parseSandboxSettings("{}", undefined), hosted, "新工作空间");
+    assert.deepEqual(parseSandboxSettings(null, undefined), hosted);
+    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "external", sandboxUrl: "" }), undefined), hosted, "选过自建但没填地址：同样回落到平台托管");
+    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "external", sandboxUrl: "https://mine.example.com/" }), "tok"), { mode: "external", url: "https://mine.example.com/", token: "tok" });
+    assert.equal((parseSandboxSettings(JSON.stringify({ sandboxMode: "e2b" }), "e2b-key") as any).mode, "e2b");
+    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN"]) delete process.env[k];
+    assert.equal(parseSandboxSettings("{}", undefined), undefined, "平台没配置时仍是未配置");
+  } finally {
+    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+  }
+});

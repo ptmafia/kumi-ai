@@ -324,6 +324,8 @@ try {
       await shot(page, `${name}-${w}x${h}`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    // 窗口变宽后抽屉的排版跟着变，等它稳定再往下填
+    await page.waitForTimeout(800);
   };
 
   const ses = await mkInt("Amazon SES", {
@@ -361,6 +363,7 @@ try {
     await dlg.getByLabel("Access Key ID").fill(AWS.accessKeyId);
     await dlg.getByLabel("Secret Access Key").fill(AWS.secretAccessKey);
     await dlg.getByLabel("Session Token（可选）").fill(AWS.sessionToken);
+    if ((await dlg.getByLabel("Access Key ID").inputValue()) !== AWS.accessKeyId) throw new Error("Access Key ID 填进去后丢了");
     await dlg.getByRole("button", { name: "保存凭据" }).click();
     await page.getByText("凭据已保存").first().waitFor({ timeout: 10000 });
     await dlg.getByText("已连接", { exact: true }).first().waitFor({ timeout: 10000 });

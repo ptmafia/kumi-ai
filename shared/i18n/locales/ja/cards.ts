@@ -120,5 +120,6 @@ const dict: Record<string, string> = {
   "动作「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}": "アクション「{name}」のプレビュー項目「{field}」が「{value}」になっています。パラメーターを参照するには /{value} のように JSON Pointer で書いてください",
   "动作「{name}」的影响面「{label}」只能取参数或查数结果": "アクション「{name}」の影響範囲「{label}」には、パラメーターか照会結果のみ使えます",
   "动作「{name}」的可修改字段「{path}」不在参数里": "アクション「{name}」の修正可能な項目「{path}」はパラメーターにありません",
+  "audit::修改后执行": "修正して実行",
 };
 export default dict;

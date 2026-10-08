@@ -66,6 +66,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "store.update": msg("audit::更新商店中的应用"),
   "store.delist": msg("audit::从应用商店下架"),
   "store.relist": msg("audit::重新上架到应用商店"),
+  "action.edit": msg("audit::修改后执行"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

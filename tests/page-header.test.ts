@@ -1,6 +1,6 @@
 /**
- * 页头吸顶（docs/ui-patterns.md「页头与表头吸顶」）：长列表滚下去后，标题、搜索、主操作、筛选 / 排序、面包屑仍在；
- * 滚动后页头收紧（说明收起、标题变小、下方出现分隔线），表头贴在页头下面（top = --page-header-h）。
+ * 页头吸顶（docs/ui-patterns.md「页头与表头吸顶」）：长列表滚下去后，搜索、主操作、筛选 / 排序、面包屑仍在（吸顶工具条）；
+ * 大标题随内容滚走、不缩放，滚走后工具条里的小标题淡入（只改透明度，布局不变，不会闪）；表头贴在工具条下面（top = --page-header-h）。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,45 +9,41 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
-const { FilterRow, PageHeader, PageHeaderView, StickyBar, compactAllowed } = await import("../src/components/PageHeader.tsx");
+const { FilterRow, PageHeader, PageHeaderView, StickyBar } = await import("../src/components/PageHeader.tsx");
 const { SettingsHeader } = await import("../src/features/settings/SettingsHeader.tsx");
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
-test("PageHeader：吸顶（sticky top-0、z-20、页面底色），前面有一个探测是否滚动的哨兵；默认是完整形态", () => {
+test("PageHeader：大标题区是普通内容（不吸顶），吸顶的是后面的工具条；小标题一直占位、默认透明且 aria-hidden", () => {
   const html = renderToStaticMarkup(h(PageHeader, { title: "资产库", description: "团队的资产都在这里", actions: h("button", null, "新建目录") }, h("div", null, "筛选行")));
-  assert.match(html, /^<div aria-hidden="true" data-slot="page-header-sentinel"[^>]*><\/div><header data-slot="page-header" data-compact="false" class="([^"]*)"/);
-  const cls = html.match(/<header[^>]*class="([^"]*)"/)![1].split(" ");
-  for (const c of ["sticky", "top-0", "z-20", "bg-canvas"]) assert.ok(cls.includes(c), c);
-  assert.match(html, /团队的资产都在这里/);
-  assert.match(html, /text-title"/);
-  assert.match(html, /筛选行/);
+  assert.match(html, /^<div data-slot="page-title" class="([^"]*)"><div[^>]*><h1[^>]*>资产库<\/h1><p[^>]*>团队的资产都在这里<\/p>/);
+  assert.doesNotMatch(html.match(/data-slot="page-title" class="([^"]*)"/)![1], /sticky/);
+  const bar = html.match(/<header data-slot="page-toolbar" data-stuck="false" class="([^"]*)"/)![1].split(" ");
+  for (const c of ["sticky", "top-0", "z-20", "bg-canvas"]) assert.ok(bar.includes(c), c);
+  assert.match(html, /<span data-slot="page-mini-title" aria-hidden="true" class="[^"]*opacity-0[^"]*">资产库<\/span>/);
+  assert.match(html, /新建目录[\s\S]*筛选行/);
 });
 
-test("收紧形态：说明收起、标题变小、下方出现分隔线；标题、操作、筛选行都还在", () => {
-  const html = renderToStaticMarkup(h(PageHeaderView, { compact: true, title: "资产库", description: "团队的资产都在这里", actions: h("button", null, "新建目录") }, h("div", null, "筛选行")));
-  assert.match(html, /data-compact="true"/);
-  assert.match(html, /border-divider/);
-  assert.match(html, /text-title-sm/);
-  assert.doesNotMatch(html, /团队的资产都在这里/);
-  assert.match(html, /新建目录/);
-  assert.match(html, /筛选行/);
+test("大标题滚走后：只改小标题与分隔线的透明度，工具条的布局类不变（高度从头到尾一样）；小标题不再 aria-hidden", () => {
+  const props = { title: "资产库", description: "说明", actions: h("button", null, "新建目录") };
+  const off = renderToStaticMarkup(h(PageHeaderView, { ...props, stuck: false }, h("div", null, "筛选行")));
+  const on = renderToStaticMarkup(h(PageHeaderView, { ...props, stuck: true }, h("div", null, "筛选行")));
+  const strip = (x: string) => x.replace(/opacity-(0|100)/g, "").replace(/ aria-hidden="true"/g, "").replace(/data-stuck="(true|false)"/, "");
+  assert.equal(strip(off), strip(on), "除了透明度与 aria-hidden，两种状态的结构和类完全一样");
+  assert.match(on, /data-slot="page-mini-title" class="[^"]*opacity-100/);
+  assert.match(on, /data-slot="page-toolbar-divider" class="[^"]*opacity-100/);
+  assert.match(on, /说明/, "大标题区的说明不收起");
+  assert.match(on, /motion-reduce:transition-none/);
 });
 
-test("SettingsHeader 同样吸顶，可以带筛选行（children）", () => {
-  const html = renderToStaticMarkup(h(SettingsHeader, { title: "成员", description: "用邀请链接添加成员" }, h("div", null, "搜索与角色筛选")));
-  const cls = html.match(/data-slot="page-header"[^>]*class="([^"]*)"/)![1].split(" ");
-  assert.ok(cls.includes("sticky") && cls.includes("top-0"));
-  assert.match(html, /搜索与角色筛选/);
+test("SettingsHeader 同一个组件：大标题小一号，主操作与筛选行在吸顶工具条里", () => {
+  const html = renderToStaticMarkup(h(SettingsHeader, { title: "成员", description: "用邀请链接添加成员", action: h("button", null, "邀请成员") }, h("div", null, "搜索与角色筛选")));
+  assert.match(html, /<h1 class="[^"]*text-title-sm[^"]*">成员<\/h1>/);
+  assert.match(html, /data-slot="page-toolbar"[\s\S]*邀请成员[\s\S]*搜索与角色筛选/);
 });
 
 test("StickyBar：页签下面的工具条贴在页头下面", () => {
   const html = renderToStaticMarkup(h(StickyBar, null, h("input", null)));
   assert.match(html, /class="[^"]*sticky top-\(--page-header-h\)/);
-});
-
-test("内容不够长时不收紧（收紧会让内容变短、又滚回顶部，来回跳）", () => {
-  assert.equal(compactAllowed({ scrollHeight: 900, clientHeight: 800 }), false);
-  assert.equal(compactAllowed({ scrollHeight: 2000, clientHeight: 800 }), true);
 });
 
 test("表头贴在页头下面：资产库的表头、审计日志的表头用 top-(--page-header-h)，并把自己的高度算进 scroll-padding（useStickyBelow）", () => {
@@ -82,8 +78,8 @@ test("FilterRow：窄屏排成一行横向滑动（吸顶区不被几行筛选�
   for (const c of ["md:flex-wrap", "max-md:overflow-x-auto", "max-md:*:shrink-0"]) assert.ok(cls.includes(c), c);
 });
 
-test("吸顶区太高时退回普通页头（sticky=false 时不吸顶）", () => {
-  const html = renderToStaticMarkup(h(PageHeaderView, { compact: false, sticky: false, title: "审计" }));
+test("吸顶条太高时退回普通布局（sticky=false 时不吸顶）", () => {
+  const html = renderToStaticMarkup(h(PageHeaderView, { stuck: false, sticky: false, title: "审计" }));
   const cls = html.match(/<header[^>]*class="([^"]*)"/)![1].split(" ");
   assert.ok(!cls.includes("sticky") && cls.includes("relative"));
 });

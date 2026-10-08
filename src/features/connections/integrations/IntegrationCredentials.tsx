@@ -253,8 +253,8 @@ export function IntegrationCredentials({
               {resource.hasSecret && (
                 <div>
                   <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("workspace")}>
-                    {busy === "clear-workspace" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                    {t("断开")}
+                    {busy === "clear-workspace" && <Spinner aria-hidden className="size-3.5" />}
+                    {busy === "clear-workspace" ? t("处理中…") : t("断开")}
                   </Button>
                 </div>
               )}
@@ -277,8 +277,8 @@ export function IntegrationCredentials({
           {(state === "connected" || state === "reauth") && (
             <div>
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("user")}>
-                {busy === "clear-user" && <Spinner label={t("处理中…")} className="size-3.5" />}
-                {t("断开")}
+                {busy === "clear-user" && <Spinner aria-hidden className="size-3.5" />}
+                {busy === "clear-user" ? t("处理中…") : t("断开")}
               </Button>
             </div>
           )}

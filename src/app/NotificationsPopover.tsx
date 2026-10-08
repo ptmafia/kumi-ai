@@ -177,8 +177,8 @@ export function NotificationsPopover({
           {load.status === "ready" && load.nextCursor && (
             <div className="flex justify-center px-3 pt-1 pb-3">
               <Button variant="ghost" size="sm" disabled={load.more} onClick={loadMore}>
-                {load.more && <Spinner label={t("正在加载…")} className="size-3.5" />}
-                {t("加载更多")}
+                {load.more && <Spinner aria-hidden className="size-3.5" />}
+                {load.more ? t("正在加载…") : t("加载更多")}
               </Button>
             </div>
           )}

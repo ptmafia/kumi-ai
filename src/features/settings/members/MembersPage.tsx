@@ -416,8 +416,8 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
                   {t("取消")}
                 </Button>
                 <Button type="submit" form="member-form" disabled={!canSubmit}>
-                  {saving && <Spinner label={t("生成中…")} className="size-3.5" />}
-                  {t("生成邀请链接")}
+                  {saving && <Spinner aria-hidden className="size-3.5" />}
+                  {saving ? t("生成中…") : t("生成邀请链接")}
                 </Button>
               </>
             )}
@@ -555,8 +555,8 @@ function ReissueDialog({ invite, onClose, onDone }: { invite: PendingInvite; onC
                 {t("取消")}
               </Button>
               <Button disabled={busy} onClick={() => void reissue()}>
-                {busy && <Spinner label={t("生成中…")} className="size-3.5" />}
-                {t("重新生成链接")}
+                {busy && <Spinner aria-hidden className="size-3.5" />}
+                {busy ? t("生成中…") : t("重新生成链接")}
               </Button>
             </>
           )}

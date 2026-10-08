@@ -264,14 +264,14 @@ export function AuditPage({ data }: { data: Bootstrap }) {
               <>
                 <span className="text-caption text-err-fg">{t("加载更多失败：{message}", { message: load.moreError })}</span>
                 <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                  {more && <Spinner label={t("正在加载…")} className="size-3.5" />}
-                  {t("重试")}
+                  {more && <Spinner aria-hidden className="size-3.5" />}
+                  {more ? t("正在加载…") : t("重试")}
                 </Button>
               </>
             ) : load.hasMore ? (
               <Button size="sm" variant="secondary" disabled={more} onClick={() => void loadMore(load.entries)}>
-                {more && <Spinner label={t("正在加载…")} className="size-3.5" />}
-                {t("加载更多")}
+                {more && <Spinner aria-hidden className="size-3.5" />}
+                {more ? t("正在加载…") : t("加载更多")}
               </Button>
             ) : (
               <span className="text-caption text-ink-3">{t("已经是全部记录")}</span>

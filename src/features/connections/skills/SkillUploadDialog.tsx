@@ -109,8 +109,8 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             {t("取消")}
           </Button>
           <Button disabled={busy || !file || !!problem} onClick={() => void submit()}>
-            {busy && <Spinner label={t("上传中…")} className="size-3.5" />}
-            {t("上传技能")}
+            {busy && <Spinner aria-hidden className="size-3.5" />}
+            {busy ? t("上传中…") : t("上传技能")}
           </Button>
         </DialogFooter>
       </DialogContent>

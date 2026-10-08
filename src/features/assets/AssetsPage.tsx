@@ -18,10 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { isImeComposing } from "@/lib/ime";
+import { NameDialog } from "@/components/NameDialog";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { joinList } from "../connections/model";
@@ -560,75 +559,6 @@ function RowMenu({ item, transferable, transferBlocked, onPick }: { item: Librar
         )}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-function NameDialog({
-  title,
-  initial,
-  confirm,
-  failure,
-  onClose,
-  onSubmit,
-}: {
-  title: string;
-  initial: string;
-  confirm: string;
-  /** 失败提示（整句翻译，不拼接标题） */
-  failure: (error: string) => string;
-  onClose: () => void;
-  onSubmit: (name: string) => Promise<void>;
-}) {
-  const [name, setName] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!name.trim() || name.trim() === initial) return;
-    setBusy(true);
-    try {
-      await onSubmit(name.trim());
-      onClose();
-    } catch (e) {
-      toast.error(failure((e as Error).message));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">{t("输入名称")}</DialogDescription>
-        </DialogHeader>
-        <form className="contents"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-        <DialogBody>
-            <Input
-              autoFocus
-              aria-label={t("名称")}
-              placeholder={t("名称")}
-              value={name}
-              maxLength={200}
-              onChange={(e) => setName(e.target.value)}
-              // 输入法变换中按 Enter 是确定候选，不能提交表单
-              onKeyDown={(e) => e.key === "Enter" && isImeComposing(e) && e.preventDefault()}
-            />
-        </DialogBody>
-        </form>
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
-            {t("取消")}
-          </Button>
-          <Button disabled={!name.trim() || busy || name.trim() === initial} onClick={() => void submit()}>
-            {busy ? t("保存中…") : confirm}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

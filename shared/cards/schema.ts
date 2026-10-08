@@ -359,6 +359,18 @@ export function prepareCardArgs(raw: unknown): unknown {
   }
   if (!isObject(v)) return v;
   const out: Record<string, unknown> = { ...v };
-  for (const k of ["data", "sources", "actions"]) if (k in out) out[k] = tryJson(out[k]);
+  for (const k of ["sources", "actions"]) if (k in out) out[k] = tryJson(out[k]);
+  if (typeof out.data === "string") out.data = parseDataString(out.data);
   return out;
+}
+
+/** data 被模型序列化成字符串：合法 JSON 就解析回来；不合法时直接说清是什么问题、在哪（真实模型常写出截断或多逗号的 JSON）。 */
+function parseDataString(s: string): unknown {
+  try {
+    return JSON.parse(s.trim());
+  } catch (e) {
+    const m = /position (\d+)/.exec((e as Error).message);
+    const at = m ? Number(m[1]) + 1 : s.trim().length;
+    throw new Error(`data 是字符串且不是合法 JSON（第 ${at} 个字符附近），请直接传对象`);
+  }
 }

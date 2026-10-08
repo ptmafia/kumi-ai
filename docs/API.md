@@ -3,7 +3,7 @@
 前缀 `/api`，JSON 请求与响应。认证有两种：
 
 - **登录 cookie**（管理界面）：工作空间请求带 `x-workspace-id`。该头只是工作空间选择，服务端必须同时验证登录用户的成员关系。
-- **API Key**（外部系统）：`Authorization: Bearer pi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批，只能修改这些 Agent 本身，不能建或改其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
+- **API Key**（外部系统）：`Authorization: Bearer kumi_...`。Key 自带工作空间、角色与 Agent 作用域，不需要 `x-workspace-id`。限定了 Agent 的 Key 只能访问这些 Agent 的会话、运行、审批，只能修改这些 Agent 本身，不能建或改其他资源；任何 Key 都不能建工作空间。Bearer 请求跳过 Origin 校验（CSRF 只对浏览器 Cookie 有意义），但受每分钟 60 次的限流。
 
 | 方法                 | 路径                         | 用途                                     |
 | -------------------- | ---------------------------- | ---------------------------------------- |

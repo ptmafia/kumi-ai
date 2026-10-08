@@ -128,10 +128,10 @@ test("正常文本不被误伤", () => {
     "basic configuration required",
     "https://api.test/items?sort_key=createdAt&page_token=CiAKGjBpNDd2Nmp2Zml2cXRwYjBpOXA&next_page_token=abc123def",
     "https://api.test/items?cursor=abc123def&pageToken=xyz789abc",
-    // pi_ 前缀但长度不是生成的 43 位，或嵌在更长的标识符里
+    // kumi_ 前缀但长度不是生成的 43 位，或嵌在更长的标识符里
     "kumi_" + "A".repeat(20),
     "kumi_" + "A".repeat(50),
-    "x_pi_" + "A".repeat(43) + "B",
+    "x_kumi_" + "A".repeat(43) + "B",
     "email me at someone@example.test",
     "中文内容也不应该被改动：密钥、令牌这些词本身不是密钥。",
   ];

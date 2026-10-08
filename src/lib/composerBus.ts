@@ -4,7 +4,7 @@ import { useEffect } from "react";
  * 页面里别处（例如会话里的应用发布卡片「继续迭代」）把一段文字放进当前会话的输入框并聚焦，
  * 不需要把回调一路传过 Transcript：发一个窗口事件，会话页监听。
  */
-const EVENT = "pi:composer-prefill";
+const EVENT = "kumi:composer-prefill";
 
 export function prefillComposer(text: string): void {
   window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: text }));

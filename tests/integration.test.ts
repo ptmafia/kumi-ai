@@ -1138,7 +1138,7 @@ test("API Key 可从外部驱动 Agent：作用域、幂等、吊销与跨站放
   );
   assert.equal(created.status, 201, JSON.stringify(created.result));
   const secret = created.result.key as string;
-  assert.ok(secret.startsWith("kumi_"), "明文 key 应带 pi_ 前缀");
+  assert.ok(secret.startsWith("kumi_"), "明文 key 应带 kumi_ 前缀");
   assert.equal(created.result.record.key, undefined, "记录中不应回显明文");
   assert.ok(
     !String(

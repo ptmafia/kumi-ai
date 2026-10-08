@@ -9,7 +9,7 @@
 //   1. 已知密钥：应用自己解密得到的值（collectWorkspaceSecrets），精确替换，外加
 //      URL 编码与 base64 / base64url 形式（Basic 认证、被编码进 URL 的 token）。
 //   2. 模式：sk-…、Bearer …、Basic …、JWT、GitHub / Slack / AWS 令牌、本应用的
-//      API Key（pi_ 前缀，库里只存哈希，只能靠模式认）、查询串里的 token/key/
+//      API Key（kumi_ 前缀，库里只存哈希，只能靠模式认）、查询串里的 token/key/
 //      secret/password 值。
 // 误伤只影响展示，不影响模型——这正是当初不修 F 的理由不再成立的原因。
 //

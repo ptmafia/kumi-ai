@@ -34,7 +34,7 @@ export const COMPOSER_HINT: Partial<Record<ComposerMode, string>> = {
  * mod-enter = ⌘/Ctrl+Enter 发送、Enter 换行（习惯用 Enter 换行写长文的人）。存在本机（localStorage），所有输入框共用。
  */
 export type SendKey = "enter" | "mod-enter";
-export const SEND_KEY_STORAGE = "pi.composer.sendKey";
+export const SEND_KEY_STORAGE = "kumi.composer.sendKey";
 export const parseSendKey = (raw: string | null | undefined): SendKey => (raw === "mod-enter" ? "mod-enter" : "enter");
 
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");

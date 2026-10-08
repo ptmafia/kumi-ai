@@ -63,7 +63,7 @@ test("限定 Agent 的 Key：别的 Agent 的会话 / 运行看不到也动不�
   if (listed.status === 200 && Array.isArray(listed.body)) assert.ok(listed.body.every((s: any) => s.agentId === agentA));
 });
 
-test("无效的 Bearer pi_… 不能走到建工作空间（401，不是 500）", async () => {
+test("无效的 Bearer kumi_… 不能走到建工作空间（401，不是 500）", async () => {
   assert.equal((await call("kumi_not-a-real-key", "/workspaces", "POST", { name: "x" })).status, 401);
 });
 

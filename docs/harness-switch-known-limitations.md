@@ -247,7 +247,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 的失败消息、接口错误响应），这些地方的行为没有变。
 
 工具输出、消息正文等展示路径改由 `server/redact.ts` 处理（见 F）：那边认识应用自己
-知道的全部密钥明文，外加 Basic、JWT、GitHub/Slack/AWS 令牌、`pi_` API Key、查询串
+知道的全部密钥明文，外加 Basic、JWT、GitHub/Slack/AWS 令牌、`kumi_` API Key、查询串
 token 等常见格式，且不截断。两者都不是万能防护：不在应用密钥清单里、又不符合任何
 常见格式的凭据仍会原样显示。
 
@@ -267,7 +267,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
 - 已知密钥（≥ 8 字符，长的先换）：原值、URL 编码形式、base64 / base64url 形式。
 - 模式：`sk-…`、`Bearer …`（值须像令牌：≥ 20 个令牌字符且含数字）/ `Basic …`（值须
   能解码成 `user:pass`），两者大小写不敏感、保留前缀只遮值；JWT、`gh[pousr]_` /
-  `github_pat_`、`xox[abpr]-`、`AKIA…`、`pi_` + 43 位（本应用 API Key 的生成长度，库里
+  `github_pat_`、`xox[abpr]-`、`AKIA…`、`kumi_` + 43 位（本应用 API Key 的生成长度，库里
   只存哈希）；查询串里 `token/key/secret/password/api_key` 之类参数的值（`page_token`、
   `sort_key` 等分页 / 排序游标除外）。
 - `collectWorkspaceSecrets(workspaceId)`：解密后的全部资源密钥（provider API Key、

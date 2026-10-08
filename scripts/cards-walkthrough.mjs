@@ -4,6 +4,7 @@
 //      超限的 Google 广告、长 HTML 邮件、通用帖子、数字对不上出处的降级卡片、环形图；右侧分栏开 / 关；
 //   2. 带预览与可编辑字段的确认卡（邮件、Meta、Google）：改了主题再执行，平台收到的是改后的值；
 //   3. 卡片动作（选两个版本、打星、批注后点按钮 → 模型收到 <card_action>）、存为资产；
+//   3b. 提问卡（7 个字段的表单）：填写后提交 → 模型拿到值，收起成「你的回答」；跳过；1280×640 下「提交」吸底可点；
 //   4. 在 1280×800、1280×640 与窄屏（390×844）、中英日三种语言下做几何检查并截图：
 //      页面与正文列不横向滚动；卡片在正文列内；卡片里的文字不被裁掉（只有带 title 的 truncate 单行可以省略）；
 //      图表宽度等于容器、图例不溢出；1280×640 下确认卡的主按钮在卡片比视口高时仍可点（吸底）。
@@ -107,6 +108,25 @@ const CARDS_2 = [
 ];
 const ARTIFACT = `<!doctype html><html><body><h1>投放周报</h1><p>${"内容".repeat(200)}</p></body></html>`;
 
+// 一张多字段的提问表单（7 个字段：按钮组、金额、日期、多选、多行、开关、长说明）
+const QUESTION = {
+  title: "双十一活动有几个关键信息要你确认一下，确认后我再写 brief 并分配各渠道的预算",
+  description: "这些决定预算怎么在渠道之间分、文案往哪个方向写。能推断的我已经预填了，只改不对的地方即可。".repeat(2),
+  form: {
+    type: "object",
+    properties: {
+      goal: { type: "string", title: "目标", oneOf: [{ const: "acquire", title: "拉新" }, { const: "convert", title: "转化" }, { const: "brand", title: "品牌" }], "x-kumi-widget": "choice", default: "convert" },
+      budget: { type: "number", title: "总预算", minimum: 1000, "x-kumi-unit": "currency:CNY", default: 50000 },
+      start: { type: "string", title: "开始日期", format: "date" },
+      channels: { type: "array", title: "渠道", items: { oneOf: [{ const: "meta", title: "Meta" }, { const: "google", title: "Google" }, { const: "email", title: "邮件" }, { const: "line", title: "LINE" }] }, minItems: 1, default: ["meta", "google"] },
+      audience: { type: "string", title: "目标人群", "x-kumi-widget": "textarea", default: "25–40 岁、一二线城市、近 90 天浏览过但没有下单的用户" },
+      rush: { type: "boolean", title: "需要加急上线" },
+      banned: { type: "string", title: "禁用词 / 品牌要求", description: "例如不能出现「最」「第一」；品牌色只能用深蓝", maxLength: 500 },
+    },
+    required: ["goal", "budget", "channels"],
+  },
+};
+
 // ---- 假模型 -------------------------------------------------------------------------------------
 const bodies = [];
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
@@ -136,6 +156,7 @@ function decide(j) {
   if (user.includes("[确认 Meta]")) return results === 0 ? call("call_meta", pick(tools, "_create_ad"), baseMeta) : { text: "广告已创建。" };
   if (user.includes("[确认 Google]")) return results === 0 ? call("call_rsa", pick(tools, "_create_rsa"), baseRsa) : { text: "搜索广告已创建。" };
   if (user.includes("[确认 预算]")) return results === 0 ? call("call_budget", pick(tools, "_update_budget"), { campaign_id: "c1", daily_budget: 80000 }) : { text: "预算已调整。" };
+  if (user.includes("[提问]")) return results === 0 ? call("call_ask", "ask_user", QUESTION) : { text: "收到：" + textOf(msgs.at(-1)).slice(0, 200) };
   if (user.includes("<card_action>")) return { text: "收到你的选择，我按选中的版本改。" };
   return { text: "好的。" };
 }
@@ -229,7 +250,7 @@ function geometry() {
   while (scroller && getComputedStyle(scroller).overflowY === "visible") scroller = scroller.parentElement;
   if (scroller && scroller.scrollWidth > scroller.clientWidth + 1) bad.push(`会话滚动区横向溢出 ${scroller.scrollWidth}>${scroller.clientWidth}`);
   const colBox = col.getBoundingClientRect();
-  for (const card of col.querySelectorAll("[data-card],[data-approval]")) {
+  for (const card of col.querySelectorAll("[data-card],[data-approval],[data-question]")) {
     const name = card.getAttribute("aria-label") || card.getAttribute("data-card") || "卡片";
     const box = card.getBoundingClientRect();
     if (box.left < colBox.left - 1 || box.right > colBox.right + 1) bad.push(`「${name}」超出正文列（${Math.round(box.left)}–${Math.round(box.right)} vs ${Math.round(colBox.left)}–${Math.round(colBox.right)}）`);
@@ -335,9 +356,9 @@ try {
     await page.goto(base + `/#/c/${sid}`);
     await page.reload();
     await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
-    await page.locator("[data-card],[data-approval]").first().waitFor({ timeout: 15000 });
+    await page.locator("[data-card],[data-approval],[data-question]").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(600);
-    const cards = page.locator("[data-card],[data-approval]");
+    const cards = page.locator("[data-card],[data-approval],[data-question]");
     const count = await cards.count();
     for (let i = 0; i < count; i++) {
       const c = cards.nth(i);
@@ -556,6 +577,61 @@ try {
     await shot("确认-预算", card);
     await card.getByRole("button", { name: "拒绝" }).click();
     await waitRun(r.body.runId);
+  });
+  // ---- 4. 提问卡
+  await step("提问卡：几何检查、吸底的提交按钮、填写后提交", async () => {
+    const s = await newSession();
+    const r = await api("POST", `/sessions/${s}/runs`, { input: "[提问] 帮我策划双十一活动" });
+    await waitRun(r.body.runId, (x) => x.status === "awaiting_approval");
+    for (const l of LOCALES) {
+      await setLocale(l);
+      for (const vp of VIEWPORTS) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await inspect(`提问-${l}-${vp.name}`, s);
+        const card = page.locator("[data-question]").first();
+        await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForTimeout(150);
+        const submit = card.getByRole("button", { name: /^(提交|Submit|送信)$/ });
+        const box = await submit.boundingBox({ timeout: 5000 });
+        if (!box || box.y < 0 || box.y + box.height > vp.height + 1) errors.push(`[提问-${l}-${vp.name}] 「提交」不在视口内（${box ? Math.round(box.y) : "无"} / ${vp.height}）`);
+        const covered = await submit.evaluate((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit && !b.contains(hit) ? hit.textContent?.trim().slice(0, 20) || hit.tagName : null;
+        });
+        if (covered) errors.push(`[提问-${l}-${vp.name}] 「提交」被「${covered}」盖住`);
+        await shot(`提问-${l}-${vp.name}-按钮`);
+      }
+    }
+    await setLocale("zh");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(base + `/#/c/${s}`);
+    await page.reload();
+    const card = page.locator("[data-question]").first();
+    await card.getByRole("radio", { name: "拉新" }).click();
+    await card.getByLabel("总预算").fill("80000");
+    await card.getByLabel("开始日期").fill("2026-11-01");
+    await card.getByRole("checkbox", { name: "邮件" }).click();
+    await shot("提问-填写中", card);
+    const before = bodies.length;
+    await card.getByRole("button", { name: "提交" }).click();
+    const done = await waitRun(r.body.runId);
+    if (done.status !== "completed") throw new Error("运行没完成：" + done.status);
+    const got = textOf(bodies.slice(before).flatMap((b) => b.messages ?? []).filter((m) => m.role === "tool").at(-1));
+    if (!/"goal":"acquire"/.test(got) || !/"budget":80000/.test(got) || !/"channels":\["meta","google","email"\]/.test(got)) throw new Error("模型拿到的回答不对：" + got.slice(0, 300));
+    await page.getByText("你的回答：", { exact: false }).first().waitFor({ timeout: 10000 });
+    await shot("提问-回答后");
+  });
+  await step("提问卡：跳过，让 Agent 自己判断", async () => {
+    const s = await newSession();
+    const r = await api("POST", `/sessions/${s}/runs`, { input: "[提问] 再策划一个" });
+    await waitRun(r.body.runId, (x) => x.status === "awaiting_approval");
+    await page.goto(base + `/#/c/${s}`);
+    await page.reload();
+    await page.locator("[data-question]").getByRole("button", { name: "跳过，让 Agent 自己判断" }).click();
+    await waitRun(r.body.runId);
+    await page.getByText("已跳过，Agent 按自己的判断继续").first().waitFor({ timeout: 10000 });
+    await shot("提问-跳过后");
   });
 } catch (e) {
   errors.push("走查中断：" + e.message);

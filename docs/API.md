@@ -157,6 +157,7 @@
 | POST | /runs/:id/cancel | 停止运行 |
 | POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
+| POST | /actions/:id/answer | `{ values }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
 | POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话 |
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
 
@@ -190,9 +191,12 @@
 
 工具结果：每个成功的工具结果开头多一个文本块 `[step:<toolCallId>]`（交互卡片引用出处用），会话界面不显示；`show_card` 的结果 `details` 是 `{ kind: "card", v: 1, card, verification }`（[CARDS.md](CARDS.md) 第 1 节）。
 
+提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
+
 主要 SSE 事件：run_started、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
+- `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
 - `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。
 

@@ -99,6 +99,36 @@ Value 有三种写法：
 
 接口：`POST /sessions/:id/runs` 或 `POST /runs/:id/steer` 带 `cardAction: { stepId, actionId, state }`，`state` 里的 id 必须在卡片里，批注每条 ≤ 500 字；查看者不能点。
 
+## 4b. 向用户提问（ask_user）
+
+```jsonc
+ask_user({
+  "title": "这次活动更看重什么？",          // ≤ 80，问题本身
+  "description": "决定预算怎么在渠道间分",    // ≤ 500，可选
+  "form": { "type": "object", "properties": { … }, "required": [ … ] },   // 表单子集，见下
+  "submitLabel": "就这样",                  // ≤ 20，可选，默认「提交」
+  "allowSkip": true                         // 默认 true：用户可以「跳过，让 Agent 自己判断」
+})
+```
+
+`form` 是扁平的 JSON Schema 子集（与 MCP elicitation 的 `requestedSchema` 对齐，`shared/schema-form.ts`），最多 12 个字段、8 KB：
+
+| 类型 | 关键字 | 界面 |
+|---|---|---|
+| `string` | `title` `description` `default` `minLength` `maxLength` `pattern` `format`（`date` / `date-time` / `email` / `uri`） | 单行；`x-kumi-widget: "textarea"` 多行 |
+| `string` + `enum` / `oneOf: [{ const, title }]` | `x-kumi-widget: "choice"`（按钮组，≤ 6 项） | 默认 ≤ 8 项单选、更多时搜索下拉 |
+| `number` / `integer` | `minimum` `maximum` `multipleOf` `default` `x-kumi-unit`（`currency:CNY` / `percent` / 文字） | 数字输入；`x-kumi-widget: "slider"` 滑杆 |
+| `boolean` | `default` | 开关 |
+| `array` + `items.enum` / `items.oneOf` | `minItems` `maxItems` `uniqueItems` | 多选 |
+
+嵌套 object、`$ref`、`anyOf`、`if/then` 一律拒绝（工具错误，模型改了再调）。
+
+- 返回：回答了 `{"answered": true, "values": {…}}`；跳过 / 超时 / 评估运行 / 这次运行没人能回答 `{"answered": false, "reason": "skipped" | "timeout" | "eval" | "unavailable", "note": "没人回答：按最合理的假设继续…"}`——不是工具错误，模型照常往下走。
+- 等待复用工具确认的机制（`server/engine/human-wait.ts`）：问题写成操作记录（`kind: question`，`awaiting_input`），运行状态是 `awaiting_approval`（「等人处理」）；默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`），等待时间不算进运行时限，等了 1 分钟没人回答给发起人发站内通知；超时落 `expired`，模型按假设继续；停止运行时解除等待。崩溃重放时已回答的直接返回答案，不重复问。子 Agent 的提问转发到顶层运行，在同一处回答。
+- 会话里显示成提问卡：标题、说明、表单、「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住；回答后收起成「你的回答：……」。输入框上方的运行状态条把提问和待确认一起算成「N 项等你处理」。
+- 哪些运行有它：会话与调试运行有；会话的确认方式是「全自动」或 Agent 开了 Solo（委派链顶层的也算）时没有；API Key、应用、外部调用发起的运行没有，系统提示词里要求「按最合理的假设继续，并在最终回复里列出我做的假设」；评估运行是记录模式（工具在，调用立即返回 `reason: "eval"`，用来评「该不该问」）。
+- 接口：`POST /actions/:id/answer`，`{ values }` 或 `{ skipped: true }`（见 API.md）。
+
 ## 5. 写操作的预览
 
 系统集成的写操作（应用工具的随应用界面一起提供）可以声明 `preview`：确认卡在参数上方显示「发出去的样子」与影响面，`editable` 里的参数允许用户改了再执行。
@@ -130,12 +160,27 @@ Value 有三种写法：
 - **修改后执行**：确认卡上「修改」把可编辑字段变成输入框，改动实时重新渲染预览与渠道提示，按钮变成「修改后执行」。服务端只采纳 `editable` 路径上的改动（别的改动 400「只能修改预览里标出的内容」），按参数 schema 校验（与 harness 同一个 `validateToolArguments`），原参数留在 `args`、改后的写进 `editedArgs`，审计 `action.edit` 记逐条前后值；harness 用改后的参数执行，模型在结果前看到「用户在确认前修改了参数：subject「旧」→「新」。后续以修改后的为准。」崩溃重放时仍用改后的参数。
 - 各平台的写法例子：内置技能 integration-creator 的 `references/meta.md`、`references/google.md`、`references/email.md`。
 
+## 5b. 内置技能
+
+Agent 的「交互卡片」开着（默认）时自动带上五个内置技能，正文按需加载（`server/engine/builtin-skills/`）：
+
+| 技能 | 什么时候加载 |
+|---|---|
+| `kumi-cards`（交互卡片） | 要展示数据、多个选项、清单，或要向用户要结构化信息时：卡片怎么选、数字怎么引用、何时提问、按钮怎么用；`references/examples.md` 有范例 |
+| `marketing-dashboard`（营销看板） | 投放复盘、渠道分析、周报日报、异常排查：KPI / 趋势 / 明细的结构、指标口径、对比期、异常阈值 |
+| `channel-preview`（渠道预览） | 要在 Meta、Google Ads、邮件上发布或改预算之前：流程、各渠道字数与审核规则（含中国大陆广告法、日本景品表示法）、影响面、改过的参数以改后为准 |
+| `creative-review`（创意评审） | 多版文案 / 素材要挑，或要请同事、主管、法务看时 |
+| `campaign-brief`（活动 brief） | 策划活动、写 brief 但信息不全时：一张表单问齐、没人回答时怎么假设 |
+
+没有卡片的运行（API Key、应用、外部调用发起）不把它们列进系统提示词。用户自己上传的技能同样可以教模型用 `show_card` 与 `ask_user`，不需要注册。
+
 ## 6. 在哪里实现
 
 | 位置 | 内容 |
 |---|---|
 | `shared/cards/types.ts`、`schema.ts`、`values.ts`、`resolve.ts`、`preview.ts`、`text.ts` | 类型、结构校验、Value 与 JSON Pointer、来源核对、预览映射、文字版 |
 | `shared/channel-rules.ts`、`shared/card-action.ts`、`shared/step-marker.ts` | 渠道规则、卡片动作消息、步骤标记 |
-| `server/engine/cards/` | `show_card` 工具、出处收集、卡片动作校验、集成预览、外链图片代取 |
+| `server/engine/cards/` | `show_card` 与 `ask_user` 工具、出处收集、卡片动作校验、集成预览、外链图片代取 |
+| `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
-| `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览 |
+| `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |

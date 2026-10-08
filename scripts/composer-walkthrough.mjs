@@ -1,0 +1,448 @@
+// 输入框改版走查（docs/superpowers/specs/2026-10-08-composer-design.md §1、§2）：在临时数据目录上启动生产构建，模型是脚本里的假
+// OpenAI 兼容服务。只用键盘走一遍：首页 / 选「本次临时使用」的技能 + @ 资产一起发 → 会话里改确认方式、推理深度 → / 选带参数的模板
+// 弹出表单（缺必填时标出来）→ 运行状态条（运行中、待确认）。每一步量几何：1280×800、1280×640、窄屏 390×844，首页居中与会话底部，
+// 弹出的列表与表单不被裁掉、不被盖住、页面没有横向滚动；中英日各截一套图。
+// 用法：npm run build && node scripts/composer-walkthrough.mjs
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { walkthroughEnv } from "./walkthrough-env.mjs";
+
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
+const out = process.env.COMPOSER_WALK_OUT || join("/tmp/kumi-composer-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+mkdirSync(out, { recursive: true });
+
+// ---- 假模型：「慢慢来」先等 4 秒再回答；「调用工具」先调确认类工具（等人确认）；其余直接回答
+const bodies = [];
+let approvalTool = "";
+const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+const model = createHttp((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", async () => {
+    const j = JSON.parse(raw || "{}");
+    bodies.push(j);
+    const msgs = j.messages ?? [];
+    const last = msgs.at(-1);
+    const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+    const userText = textOf(lastUser);
+    let step = { text: "收到。" };
+    if (msgs.some((m) => (m.role === "system" || m.role === "developer") && /起标题|write titles|タイトル/.test(textOf(m)))) step = { text: "输入框走查" };
+    else if (last?.role === "tool") step = { text: "工具已经执行。" };
+    else if (userText.includes("慢慢来")) {
+      await new Promise((r) => setTimeout(r, 4000));
+      step = { text: "想好了。" };
+    } else if (userText.includes("调用工具")) {
+      approvalTool = (j.tools ?? []).map((t) => t.function?.name).find((n) => n?.startsWith("tool_")) ?? "";
+      step = approvalTool ? { tool: approvalTool, args: { q: "x" } } : { text: "没有工具。" };
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    chunk({ role: "assistant" });
+    if (step.tool) {
+      chunk({ tool_calls: [{ index: 0, id: `call_${bodies.length}`, type: "function", function: { name: step.tool, arguments: JSON.stringify(step.args) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: step.text });
+      chunk({}, "stop");
+    }
+    res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+});
+await new Promise((r) => model.listen(0, "127.0.0.1", r));
+const modelPort = model.address().port;
+const modelBase = `http://127.0.0.1:${modelPort}/v1`;
+
+const probe = createServer();
+await new Promise((r) => probe.listen(0, "127.0.0.1", r));
+const port = probe.address().port;
+await new Promise((r) => probe.close(r));
+const base = `http://127.0.0.1:${port}`;
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-composerwalk-"));
+const server = spawn(process.execPath, ["dist/server.js", "--production"], {
+  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true", ALLOW_PRIVATE_NETWORK: "true" }),
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let logs = "";
+server.stdout.on("data", (d) => (logs += d));
+server.stderr.on("data", (d) => (logs += d));
+for (let i = 0; i < 150 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
+
+const errors = [];
+const passed = [];
+let browser;
+let n = 0;
+const SKILL = (name, desc, body) => `---\nname: ${name}\ndescription: ${desc}\n---\n\n${body}\n`;
+try {
+  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN" });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
+  p.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[控制台] ${m.text()}`));
+  const shot = async (name) => {
+    await p.waitForTimeout(350);
+    await p.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-${name}.png`) });
+  };
+  const step = async (name, fn) => {
+    try {
+      await fn();
+      passed.push(name);
+      await shot(name);
+    } catch (e) {
+      errors.push(`[${name}] ${e.message.split("\n")[0]}`);
+      await shot(name + "-失败").catch(() => {});
+    }
+  };
+  const check = (cond, msg) => {
+    if (!cond) throw new Error(msg);
+  };
+  const api = (method, path, body) =>
+    p.evaluate(
+      async ({ method, path, body }) => {
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      },
+      { method, path, body },
+    );
+  const until = async (cond, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (!(await cond())) {
+      if (Date.now() > end) throw new Error("等待超时");
+      await new Promise((r) => setTimeout(r, 80));
+    }
+  };
+  /**
+   * 几何：弹出的选择列表 / 表单完整落在窗口里、不被输入框或页头盖住（中心点能点到它自己）；页面没有横向滚动；
+   * 输入框底栏一行放得下（没有元素超出输入框）。
+   */
+  const geometry = async (label, popupSel) => {
+    const g = await p.evaluate((sel) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const r = (el) => el && el.getBoundingClientRect();
+      const pop = sel ? document.querySelector(sel) : null;
+      const pr = r(pop);
+      const root = document.querySelector("[data-composer-root]");
+      const rr = r(root);
+      const hit = pr ? document.elementFromPoint(pr.left + pr.width / 2, pr.top + Math.min(20, pr.height / 2)) : null;
+      const overflowing = root ? [...root.querySelectorAll("button, [data-agent-badge]")].filter((b) => { const x = r(b); return x.width && (x.right > rr.right + 1 || x.left < rr.left - 1); }).map((b) => b.getAttribute("aria-label") || b.textContent.trim().slice(0, 20)) : [];
+      return {
+        vw,
+        vh,
+        scrollW: document.documentElement.scrollWidth,
+        pop: pr && { top: pr.top, bottom: pr.bottom, left: pr.left, right: pr.right, height: pr.height },
+        popCovered: !!pop && !!hit && !pop.contains(hit),
+        overflowing,
+      };
+    }, popupSel ?? null);
+    check(g.scrollW <= g.vw, `${label}：页面有横向滚动（${g.scrollW} > ${g.vw}）`);
+    check(!g.overflowing.length, `${label}：底栏有元素超出输入框：${g.overflowing.join("、")}`);
+    if (popupSel) {
+      check(g.pop, `${label}：没有找到弹出层 ${popupSel}`);
+      check(g.pop.top >= 0 && g.pop.bottom <= g.vh && g.pop.left >= 0 && g.pop.right <= g.vw, `${label}：弹出层被窗口裁掉 ${JSON.stringify(g.pop)}（窗口 ${g.vw}×${g.vh}）`);
+      check(!g.popCovered, `${label}：弹出层被别的元素盖住`);
+      check(g.pop.height >= 120, `${label}：弹出层太矮（${g.pop.height}px）`);
+    }
+    return g;
+  };
+  const box = () => p.locator("textarea[data-composer]");
+  /** 等这个会话的运行结束：服务端没有在途运行、界面也回到空闲（输入框里没有「停止」按钮、没有运行状态条） */
+  const settled = async (sid, ms = 20000) => {
+    await until(async () => !(await api("GET", `/sessions/${sid}`)).body?.session?.activeRun, ms);
+    await until(async () => !(await p.locator('[aria-label="停止运行"], [data-run-status]').count()), ms);
+  };
+  /** 清空输入框：文字清掉，再按退格去掉选定的 / 标签 */
+  const clear = async () => {
+    await box().fill("");
+    if (await p.locator('[data-composer-chip="command"]').count()) {
+      await box().focus();
+      await p.keyboard.press("Backspace");
+    }
+  };
+  const lastBody = () => JSON.stringify(bodies.filter((b) => !(b.messages ?? []).some((m) => /起标题|write titles|タイトル/.test(textOf(m)))).at(-1) ?? {});
+
+  // ---- 注册、模型连接（支持推理）、技能（一个绑定、一个不绑定）、带模板的 Agent、要确认的工具、一份页面资产
+  await p.goto(base);
+  await p.locator("input").first().fill("所有者");
+  await p.locator('input[type="email"]').fill("owner@example.com");
+  await p.locator('input[type="password"]').fill("composer-pass-1");
+  await p.locator('button[type="submit"]').click();
+  await p.getByText("好，所有者", { exact: false }).first().waitFor({ timeout: 15000 });
+  const prov = await api("POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "fake-1", supportsReasoning: true }, secret: "sk-walk" });
+  check(prov.status === 201 || prov.status === 200, "建模型连接失败：" + JSON.stringify(prov.body));
+  const up = async (name, desc, body) => (await api("POST", "/skills", { filename: "SKILL.md", base64: Buffer.from(SKILL(name, desc, body)).toString("base64") })).body;
+  const bound = await up("campaign-analysis", "分析营销活动表现", "分析活动的正文");
+  await up("ad-copy", "写广告文案（标题、正文、行动号召）", "写文案的正文：ADCOPY-BODY");
+  const tool = await api("POST", "/resources", { kind: "tool", name: "发布到渠道", data: { description: "把内容发布到外部渠道（需要确认）", type: "http", url: `http://127.0.0.1:${modelPort}/tool`, method: "POST", schema: { type: "object", properties: { q: { type: "string" } } }, approval: true } });
+  check(tool.status === 201, "建工具失败：" + JSON.stringify(tool.body));
+  check(bound?.id, "上传技能失败：" + JSON.stringify(bound));
+  const agentRes = (
+    await api("POST", "/resources", {
+      kind: "agent",
+      name: "营销助手",
+      data: {
+        description: "写文案、做周报",
+        prompt: "你是营销助手。",
+        providerId: prov.body.id,
+        model: "",
+        status: "ready",
+        sandboxTools: false,
+        reasoningLevel: "off",
+        skillIds: [bound?.id].filter(Boolean),
+        toolIds: [tool.body?.id].filter(Boolean),
+        promptTemplates: [
+          { name: "weekly", description: "部门周报", content: "写一份 $1 的周报，重点是 $2", params: [{ name: "部门", description: "例如 销售部" }, { name: "重点", required: false, options: ["转化", "留存"] }] },
+          { name: "hello", description: "打个招呼", content: "向团队打个招呼" },
+        ],
+      },
+    })
+  );
+  const agent = agentRes.body;
+  check(agent?.id, "建 Agent 失败：" + JSON.stringify(agentRes.body));
+  await api("POST", "/resources", { kind: "artifact", name: "Q3 投放复盘", data: { format: "html", content: "<h1>Q3</h1><p>REF-MARK</p>", description: "第三季度复盘", agentId: "", sessionId: "" } });
+
+  // ---- 首页：提示语、/ 选择（分组、临时使用）、键盘选中、@ 资产、一起发
+  let sid = "";
+  await step("首页-提示语与底栏", async () => {
+    await p.goto(base + `/#/?agent=${agent.id}`);
+    await p.reload();
+    await box().waitFor();
+    check((await box().getAttribute("placeholder")) === "给 Agent 发消息，@ 引用资产，/ 使用技能或模板", "提示语不对");
+    for (const sel of ['[aria-label="添加附件、引用资产、使用技能或模板"]', '[aria-label="选择 Agent"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
+    await geometry("首页 1280×800");
+  });
+  await step("首页-输入斜杠打开技能与模板选择", async () => {
+    await box().focus();
+    await p.keyboard.type("/");
+    await p.locator("[data-slash-picker]").waitFor();
+    const text = await p.locator("[data-slash-picker]").innerText();
+    for (const s of ["模板", "已绑定的技能", "其他技能 · 本次临时使用", "/ad-copy", "/weekly", "/campaign-analysis"]) check(text.includes(s), "选择列表里缺：" + s);
+    await geometry("首页 / 选择 1280×800", "[data-slash-picker]");
+  });
+  await step("首页-键盘选中临时技能", async () => {
+    await p.keyboard.type("ad");
+    await p.keyboard.press("Enter");
+    await p.locator('[data-composer-chip="command"]').waitFor();
+    check((await p.locator('[data-composer-chip="command"]').innerText()).includes("本次临时使用"), "标签没有标出临时使用");
+    check(!(await p.locator("[data-slash-picker]").count()), "选中后选择列表没有收起");
+    await p.keyboard.type("写三条标题 ");
+  });
+  await step("首页-@引用资产与技能同用", async () => {
+    await p.keyboard.type("@Q3");
+    await p.locator("[data-reference-picker]").waitFor();
+    await geometry("首页 @ 选择 1280×800", "[data-reference-picker]");
+    await p.locator('[data-reference-picker] [role="option"]').first().waitFor();
+    await p.keyboard.press("Enter");
+    await p.locator('[data-composer-chip="reference"]').waitFor();
+    const h = await p.evaluate(() => [...document.querySelectorAll("[data-composer-chip]")].map((e) => e.getBoundingClientRect().height));
+    check(new Set(h.map(Math.round)).size === 1, "标签高度不一致：" + h.join(","));
+  });
+  await step("首页-发送后会话里模型收到技能正文与引用", async () => {
+    const before = bodies.length;
+    await box().press("Enter");
+    await p.waitForURL(/#\/c\//, { timeout: 15000 });
+    sid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    await until(() => bodies.length > before);
+    await settled(sid);
+    const b = lastBody();
+    check(b.includes("ADCOPY-BODY"), "模型请求里没有临时技能的正文");
+    check(b.includes("写三条标题"), "模型请求里没有补充要求");
+    check(b.includes("REF-MARK") || b.includes("Q3 投放复盘"), "模型请求里没有引用的资产");
+    const ag = (await api("GET", "/bootstrap")).body.resources.find((r) => r.id === agent.id);
+    check(ag.data.skillIds.length === 1, "临时使用改了 Agent 的技能绑定");
+  });
+
+  // ---- 会话：底栏、确认方式、推理深度
+  await step("会话-底栏与确认方式（键盘）", async () => {
+    await box().waitFor();
+    check(await p.locator("[data-agent-badge]").count(), "会话底栏没有当前 Agent");
+    await geometry("会话 1280×800");
+    await p.locator("[data-approval-mode]").focus();
+    await p.keyboard.press("Enter");
+    await p.getByRole("menuitemradio", { name: /逐次确认/ }).waitFor();
+    await shot("会话-确认方式菜单");
+    await p.getByRole("menuitemradio", { name: /逐次确认/ }).focus();
+    await p.keyboard.press("Enter");
+    await until(async () => (await api("GET", `/sessions/${sid}`)).body?.session?.approvalMode === "ask");
+    check((await p.locator("[data-approval-mode]").getAttribute("data-approval-mode")) === "ask", "底栏没有更新");
+  });
+  await step("会话-推理深度只对这一条生效", async () => {
+    await p.locator("[data-reasoning]").focus();
+    await p.keyboard.press("Enter");
+    await p.getByRole("menuitemradio", { name: "高", exact: true }).waitFor();
+    await p.getByRole("menuitemradio", { name: "高", exact: true }).focus();
+    await p.keyboard.press("Enter");
+    check((await p.locator("[data-reasoning]").getAttribute("data-reasoning")) === "override", "改了推理深度没有高亮");
+    const before = bodies.length;
+    await box().fill("这一条想深一点");
+    await box().press("Enter");
+    await until(() => bodies.length > before);
+    check(/reasoning/i.test(lastBody()), "模型请求里没有推理参数");
+    await until(async () => (await p.locator("[data-reasoning]").getAttribute("data-reasoning")) === "agent");
+    await settled(sid);
+    const before2 = bodies.length;
+    await box().fill("下一条回到默认");
+    await box().press("Enter");
+    await until(() => bodies.length > before2);
+    check(!/"reasoning(_effort)?":\s*"(high|medium|low|minimal|xhigh|max)"/.test(lastBody()), "下一条仍带着推理参数");
+    await settled(sid);
+  });
+
+  // ---- 模板参数表单
+  await step("会话-选带参数的模板弹出表单", async () => {
+    await box().focus();
+    await p.keyboard.type("/week");
+    await p.locator("[data-slash-picker]").waitFor();
+    await p.keyboard.press("Enter");
+    await p.locator("[data-template-form]").waitFor();
+    check(await p.evaluate(() => !!document.activeElement?.closest("[data-template-form]")), "表单打开后焦点不在表单里");
+    await geometry("会话 模板表单 1280×800", "[data-template-form]");
+  });
+  await step("会话-缺必填时标出来", async () => {
+    await p.keyboard.press("Enter");
+    await p.locator('[data-template-form] [role="alert"]').waitFor();
+    check((await p.locator('[data-template-form] [role="alert"]').innerText()).includes("请填写部门"), "没有说明缺什么");
+  });
+  await step("会话-填好后发送模板", async () => {
+    await p.keyboard.type("销售部");
+    await p.keyboard.press("Enter");
+    await p.locator("[data-template-form]").waitFor({ state: "detached" });
+    check((await box().inputValue()) === "销售部", "参数没有写回输入框：" + (await box().inputValue()));
+    const before = bodies.length;
+    await box().press("Enter");
+    await until(() => bodies.length > before);
+    check(lastBody().includes("写一份 销售部 的周报"), "模型没收到展开后的模板");
+    await settled(sid);
+  });
+
+  // ---- 运行状态条
+  await step("会话-运行状态条（运行中）", async () => {
+    await box().fill("慢慢来");
+    await box().press("Enter");
+    await p.locator("[data-run-status]").waitFor();
+    check((await p.locator("[data-run-status]").innerText()).includes("运行中"), "状态条没有写运行中");
+    await geometry("会话 运行中 1280×800");
+    await settled(sid);
+  });
+  await step("会话-运行状态条（待确认，点了跳过去）", async () => {
+    await box().fill("调用工具");
+    await box().press("Enter");
+    await p.locator("[data-run-status]").getByText(/项待确认/).waitFor({ timeout: 20000 });
+    await p.locator("[data-run-status]").getByText(/项待确认/).click();
+    await p.waitForTimeout(600);
+    check(await p.locator("[data-approval]").first().isVisible(), "点了没有跳到确认卡片");
+    await p.getByRole("button", { name: "拒绝" }).first().click().catch(() => {});
+  });
+
+  // ---- 其他尺寸：1280×640、窄屏；首页居中、会话底部
+  for (const [w, h] of [[1280, 640], [390, 844]]) {
+    await step(`尺寸 ${w}×${h}-会话 斜杠选择`, async () => {
+      await p.setViewportSize({ width: w, height: h });
+      await settled(sid).catch(() => {});
+      await clear();
+      await box().focus();
+      await p.keyboard.type("/");
+      await p.locator("[data-slash-picker]").waitFor();
+      await geometry(`会话 / 选择 ${w}×${h}`, "[data-slash-picker]");
+      await shot(`尺寸 ${w}×${h}-会话 斜杠选择-展开`);
+      await p.keyboard.press("Escape");
+      await clear();
+    });
+    await step(`尺寸 ${w}×${h}-会话 模板表单`, async () => {
+      await box().focus();
+      await p.keyboard.type("/week");
+      await p.keyboard.press("Enter");
+      await p.locator("[data-template-form]").waitFor();
+      await geometry(`会话 模板表单 ${w}×${h}`, "[data-template-form]");
+      await shot(`尺寸 ${w}×${h}-会话 模板表单-展开`);
+      await p.keyboard.press("Escape");
+      await clear();
+    });
+    await step(`尺寸 ${w}×${h}-首页 斜杠与@选择`, async () => {
+      await p.goto(base + `/#/?agent=${agent.id}`);
+      await box().waitFor();
+      await box().focus();
+      await p.keyboard.type("/");
+      await p.locator("[data-slash-picker]").waitFor();
+      await geometry(`首页 / 选择 ${w}×${h}`, "[data-slash-picker]");
+      await shot(`尺寸 ${w}×${h}-首页 斜杠选择-展开`);
+      await p.keyboard.press("Escape");
+      await clear();
+      await p.keyboard.type("@");
+      await p.locator("[data-reference-picker]").waitFor();
+      await geometry(`首页 @ 选择 ${w}×${h}`, "[data-reference-picker]");
+      await shot(`尺寸 ${w}×${h}-首页 @选择-展开`);
+      await p.keyboard.press("Escape");
+      await clear();
+      await p.goto(base + `/#/c/${sid}`);
+      await box().waitFor();
+    });
+  }
+  await p.setViewportSize({ width: 1280, height: 800 });
+
+  // ---- 「+」菜单（键盘）：引用资产打开带搜索框的选择
+  await step("会话-加号菜单键盘打开引用资产", async () => {
+    // 会话页加载完会把焦点放进输入框，等它放完再开菜单（焦点被抢走菜单会关）
+    await p.waitForTimeout(1000);
+    await p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]').focus();
+    await p.keyboard.press("Enter");
+    await p.getByRole("menuitem", { name: /引用资产/ }).waitFor();
+    await shot("会话-加号菜单");
+    await p.getByRole("menuitem", { name: /引用资产/ }).focus();
+    await p.keyboard.press("Enter");
+    await p.locator("[data-reference-picker] input[role=combobox]").waitFor();
+    await until(async () => p.evaluate(() => document.activeElement?.getAttribute("role") === "combobox"), 3000);
+    await geometry("会话 @ 选择（按钮打开）", "[data-reference-picker]");
+    await shot("会话-加号菜单打开的引用资产-展开");
+    await p.keyboard.press("Escape");
+  });
+
+  // ---- 中英日截图
+  for (const lang of ["en", "ja", "zh"]) {
+    await step(`截图-${lang}-首页 斜杠选择`, async () => {
+      await api("PATCH", "/auth/locale", { locale: lang });
+      await p.evaluate((l) => localStorage.setItem("kumi-locale", l), lang);
+      await p.goto(base + `/#/?agent=${agent.id}`);
+      await p.reload();
+      await box().waitFor();
+      check((await p.evaluate(() => document.documentElement.lang)).startsWith(lang), "界面语言没有切到 " + lang);
+      await box().focus();
+      await p.keyboard.type("/");
+      await p.locator("[data-slash-picker]").waitFor();
+      await geometry(`${lang} 首页 / 选择`, "[data-slash-picker]");
+      await shot(`${lang}-首页 斜杠选择-展开`);
+      await p.keyboard.press("Escape");
+      await clear();
+    });
+    await step(`截图-${lang}-会话 模板表单`, async () => {
+      await p.goto(base + `/#/c/${sid}`);
+      await box().waitFor();
+      await box().focus();
+      await p.keyboard.type("/week");
+      await p.keyboard.press("Enter");
+      await p.locator("[data-template-form]").waitFor();
+      await geometry(`${lang} 会话 模板表单`, "[data-template-form]");
+      await shot(`${lang}-会话 模板表单-展开`);
+      await p.keyboard.press("Escape");
+      await clear();
+    });
+  }
+} catch (e) {
+  errors.push(`[走查中断] ${e.stack ?? e}`);
+} finally {
+  await browser?.close();
+  server.kill();
+  model.close();
+}
+console.log(`截图：${out}`);
+console.log(`通过 ${passed.length} 步`);
+if (errors.length) {
+  console.error(`有 ${errors.length} 处问题：\n` + errors.join("\n"));
+  process.exitCode = 1;
+} else console.log("输入框走查全部通过");

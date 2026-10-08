@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Search } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -68,6 +68,18 @@ export function PickerFrame({
   maxHeight?: number;
   children: ReactNode;
 } & Record<`data-${string}`, string | boolean | undefined>) {
+  // 从「+」菜单打开时：菜单关闭时会把焦点还给触发按钮，等它还完再把焦点放进搜索框（只用 autoFocus 会被抢走）
+  const input = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (inline) return;
+    const id = setTimeout(() => input.current?.focus(), 0);
+    return () => clearTimeout(id);
+  }, [inline]);
+  const setInput = (el: HTMLInputElement | null) => {
+    input.current = el;
+    if (typeof searchRef === "function") searchRef(el);
+    else if (searchRef) (searchRef as { current: HTMLInputElement | null }).current = el;
+  };
   return (
     <div className="flex max-h-[min(420px,60vh)] flex-col overflow-hidden rounded-xl border border-border-strong bg-surface shadow-pop" style={maxHeight ? { maxHeight } : undefined} {...data}>
       {inline ? (
@@ -79,7 +91,7 @@ export function PickerFrame({
         <div className="flex items-center gap-2 border-b border-divider px-3 py-2">
           <Search className="size-4 shrink-0 text-ink-3" aria-hidden />
           <input
-            ref={searchRef}
+            ref={setInput}
             autoFocus
             role="combobox"
             aria-expanded

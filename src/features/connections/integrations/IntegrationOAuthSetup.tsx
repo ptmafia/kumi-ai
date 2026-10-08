@@ -82,7 +82,8 @@ export function OAuthSetupSteps({
   const [clientSecret, setClientSecret] = useState("");
   const changed = clientId.trim() !== (oauth?.clientId ?? "");
   const canSave = !!clientId.trim() && (changed || !!clientSecret.trim()) && busy === null;
-  const connected = !!connection?.connected;
+  // 授权本身做没做（额外请求头没填完时 connected 是 false，但授权已经有了）
+  const connected = !!(connection?.authorized ?? connection?.connected);
 
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>

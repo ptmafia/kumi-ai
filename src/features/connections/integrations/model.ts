@@ -21,6 +21,8 @@ export type Connection = {
   setupRequired?: boolean;
   /** 定义里声明的每个额外请求头填了没有（只有是否，值永不返回） */
   headers?: Record<string, boolean>;
+  /** 声明了额外请求头时才有：主认证（授权 / Token / AWS Key）本身齐了没有；connected 还要求必填请求头都填了 */
+  authorized?: boolean;
 };
 export type ConnectionMap = Record<string, Connection>;
 
@@ -30,7 +32,8 @@ export type ConnectionMap = Record<string, Connection>;
  */
 export function oauthSteps(r: Pick<Resource, "data">, c: Partial<Connection> | undefined): { app: boolean; credentials: boolean; connect: boolean; current: "app" | "credentials" | "connect" | null } {
   const registered = !!configOf(r).auth?.oauth?.clientId;
-  const connect = registered && !!c?.connected;
+  // 第三步只看授权本身（额外请求头在下面单独一节，没填完不该让「授权」看起来没做）
+  const connect = registered && !!(c?.authorized ?? c?.connected);
   return { app: registered, credentials: registered, connect, current: !registered ? "app" : !connect ? "connect" : null };
 }
 /** 连接状态：还没查到（loading）时不显示 */

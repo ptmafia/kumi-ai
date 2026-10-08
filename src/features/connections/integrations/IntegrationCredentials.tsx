@@ -305,6 +305,8 @@ export function IntegrationCredentials({
   const requestSetup = () => run("request", () => requestIntegrationSetup(resource.id));
 
   const hasHeaders = (d.secretHeaders?.length ?? 0) > 0;
+  // 我的主凭据填了没有（声明了额外请求头时 connected 还要求请求头填齐，这里只看主凭据）
+  const mineConnected = connection ? !!(connection.authorized ?? connection.connected) && !connection.needsReauth : false;
   const headersSection = <SecretHeadersSection resource={resource} connection={connection} owner={owner} onConnection={onConnection} refresh={refresh} />;
   const wsFields = credentialFields(auth, scope, "workspace");
   const userFields = credentialFields(auth, scope, "user");
@@ -404,15 +406,15 @@ export function IntegrationCredentials({
         <section className={box} aria-label={t("我的账号")}>
           <h4 className="m-0 text-ui font-semibold text-ink">{t("我的账号")}</h4>
           {awsInfo}
-          {state === "connected" && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
+          {mineConnected && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
           <CredentialForm
             id={`int-user-${resource.id}`}
             fields={userFields}
-            submitLabel={state === "connected" ? t("更新我的凭据") : t("连接我的账号")}
+            submitLabel={mineConnected ? t("更新我的凭据") : t("连接我的账号")}
             busy={busy === "save-user"}
             onSubmit={(v) => save("user", userFields, v)}
           />
-          {(state === "connected" || state === "reauth") && (
+          {(mineConnected || state === "reauth") && (
             <div>
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("user")}>
                 {busy === "clear-user" && <Spinner label={t("处理中…")} className="size-3.5" />}

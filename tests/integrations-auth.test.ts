@@ -229,7 +229,7 @@ test("凭据信封：aws 与 headers 字段；请求头的值不能有换行；�
 test("额外请求头：所有者逐个设置（空串清除），连接状态只有已配置 / 未配置；必填没填算没连接；重填主凭据保留请求头", async () => {
   const integ = await make({ secretHeaders: [{ name: "developer-token", description: "开发者令牌" }, { name: "x-optional", required: false }] }, { token: "bearer-token-abc" });
   let c = await call(OWNER, `/integrations/${integ.id}/connection`);
-  assert.deepEqual(c.body, { connected: false, scope: "workspace", headers: { "developer-token": false, "x-optional": false } });
+  assert.deepEqual(c.body, { connected: false, scope: "workspace", headers: { "developer-token": false, "x-optional": false }, authorized: true });
 
   // 编辑者、查看者不能设全空间的请求头；没声明的头 400
   assert.equal((await call(ALICE, `/integrations/${integ.id}/credentials/headers`, "PUT", { scope: "workspace", headers: { "developer-token": "x" } })).status, 403);
@@ -239,7 +239,7 @@ test("额外请求头：所有者逐个设置（空串清除），连接状态�
 
   const set = await call(OWNER, `/integrations/${integ.id}/credentials/headers`, "PUT", { scope: "workspace", headers: { "Developer-Token": DEV_TOKEN } });
   assert.equal(set.status, 200, set.text);
-  assert.deepEqual(set.body, { connected: true, scope: "workspace", headers: { "developer-token": true, "x-optional": false } });
+  assert.deepEqual(set.body, { connected: true, scope: "workspace", headers: { "developer-token": true, "x-optional": false }, authorized: true });
   assert.ok(!set.text.includes(DEV_TOKEN));
   // 所有角色看到的都只是是否
   c = await call(VIEWER, `/integrations/${integ.id}/connection`);
@@ -280,7 +280,7 @@ test("每个人凭据的集成：共享请求头由所有者在全空间填一�
   assert.equal((await call(OWNER, `/integrations/${integ.id}/credentials/headers`, "PUT", { scope: "workspace", headers: { "x-user-key": "x" } })).status, 400);
   assert.equal((await call(OWNER, `/integrations/${integ.id}/credentials/headers`, "PUT", { scope: "workspace", headers: { "developer-token": DEV_TOKEN } })).status, 200);
   let c = await connectionOf(alice, await load(alice, integ.id));
-  assert.deepEqual(c, { connected: false, scope: "user", headers: { "developer-token": true, "x-user-key": false } });
+  assert.deepEqual(c, { connected: false, scope: "user", headers: { "developer-token": true, "x-user-key": false }, authorized: true }, "主凭据有了、请求头没填齐");
   assert.equal((await call(ALICE, `/integrations/${integ.id}/credentials/headers`, "PUT", { scope: "user", headers: { "x-user-key": "alice-user-key-1" } })).status, 200);
   c = await connectionOf(alice, await load(alice, integ.id));
   assert.equal(c.connected, true);
@@ -288,7 +288,7 @@ test("每个人凭据的集成：共享请求头由所有者在全空间填一�
   assert.deepEqual(batch[integ.id], c);
   // bob 没连接：共享头填了也没用，他自己的不全
   const cb = await connectionOf(bob, await load(bob, integ.id));
-  assert.deepEqual(cb, { connected: false, scope: "user", headers: { "developer-token": true, "x-user-key": false } });
+  assert.deepEqual(cb, { connected: false, scope: "user", headers: { "developer-token": true, "x-user-key": false }, authorized: false });
 
   await callIntegration(alice, await load(alice, integ.id), "get_item", { id: "1" });
   assert.equal(last().headers["developer-token"], DEV_TOKEN);
@@ -299,7 +299,7 @@ test("每个人凭据的集成：共享请求头由所有者在全空间填一�
 
 test("组合：无认证 + 额外请求头、OAuth + developer-token（Google Ads 的样子）；输入里同名参数盖不掉请求头", async () => {
   const none = await make({ auth: { type: "none" }, secretHeaders: [{ name: "x-api-secret" }] });
-  assert.deepEqual(await connectionOf(owner, await load(owner, none.id)), { connected: false, scope: "workspace", headers: { "x-api-secret": false } });
+  assert.deepEqual(await connectionOf(owner, await load(owner, none.id)), { connected: false, scope: "workspace", headers: { "x-api-secret": false }, authorized: true });
   await rejects409(callIntegration(owner, await load(owner, none.id), "get_item", { id: "1" }));
   await setCredentialHeaders(owner, none.id, "workspace", { "x-api-secret": "none-secret-123456" });
   assert.equal((await connectionOf(owner, await load(owner, none.id))).connected, true);
@@ -337,7 +337,7 @@ test("组合：无认证 + 额外请求头、OAuth + developer-token（Google Ad
 test("SigV4：假 AWS 服务端用 aws4 重算签名——GET 查询串（空格、中文、重复键、特殊字符）、路径参数、POST 中文请求体、Session Token、额外请求头一起签", async () => {
   const ses = await make(sesDef({ secretHeaders: [{ name: "x-kumi-tenant" }], headers: { "X-Api-Version": "2019-09-27" } }));
   // 没有 AWS 凭据：未连接
-  assert.deepEqual(await connectionOf(owner, await load(owner, ses.id)), { connected: false, scope: "workspace", headers: { "x-kumi-tenant": false } });
+  assert.deepEqual(await connectionOf(owner, await load(owner, ses.id)), { connected: false, scope: "workspace", headers: { "x-kumi-tenant": false }, authorized: false });
   const put = await call(OWNER, `/integrations/${ses.id}/credentials`, "PUT", { scope: "workspace", credentials: { aws: AWS } });
   assert.equal(put.status, 200, put.text);
   assert.ok(!put.text.includes(AWS.secretAccessKey));

@@ -16,8 +16,17 @@ export type OAuthTokens = NonNullable<CredentialEnvelope["oauth"]>;
 /**
  * setupRequired：OAuth 集成还没登记 Client ID（K-02），所有者完成设置之前谁都连不上。
  * headers：定义里声明的每个额外密钥请求头填了没有（只有是否，没有值；所有角色看到的都一样）。
+ * authorized：声明了额外请求头时才有——主认证（授权、Token、AWS Key）本身齐了没有；connected 还要求必填的请求头也都填了。
  */
-export type Connection = { connected: boolean; scope: CredentialScope; expiresAt?: number; needsReauth?: boolean; setupRequired?: boolean; headers?: Record<string, boolean> };
+export type Connection = {
+  connected: boolean;
+  scope: CredentialScope;
+  expiresAt?: number;
+  needsReauth?: boolean;
+  setupRequired?: boolean;
+  headers?: Record<string, boolean>;
+  authorized?: boolean;
+};
 
 /** 库里的信封解析不了（被改坏、旧格式）时当作没有，不抛出带内容的错误 */
 function parseStored(raw: string | null | undefined): CredentialEnvelope | null {
@@ -235,10 +244,11 @@ function connectionFrom(integration: Resource<IntegrationConfig>, env: Credentia
   const values = headerStatus(integration, env, wsEnv);
   const headers = cfg.secretHeaders?.length ? Object.fromEntries(cfg.secretHeaders.map((h) => [h.name, !!values[h.name]])) : undefined;
   if (!needsCredential(cfg)) return { connected: true, scope };
-  const out: Connection = { connected: usable(cfg, env, values), scope, ...(headers ? { headers } : {}) };
+  const out: Connection = { connected: usable(cfg, env, values), scope, ...(headers ? { headers, authorized: authUsable(cfg, env) } : {}) };
   if (cfg.auth?.type === "oauth2" && !cfg.auth.oauth?.clientId) {
     out.setupRequired = true;
     out.connected = false;
+    if (out.authorized !== undefined) out.authorized = false;
   }
   if (cfg.auth?.type === "oauth2" && env?.oauth?.expiresAt) out.expiresAt = env.oauth.expiresAt;
   if (env?.needsReauth) out.needsReauth = true;

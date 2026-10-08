@@ -27,6 +27,7 @@ import {
   requiredFields,
   secretHeaderPatches,
   secretHeaderRows,
+  oauthSteps,
 } from "../src/features/connections/integrations/model.ts";
 import { changedFieldLabels } from "../src/features/connections/model.ts";
 
@@ -233,4 +234,11 @@ test("额外请求头：每行的范围、是否已配置、能不能填；保�
   const ownerRows = secretHeaderRows(user, undefined, true);
   assert.deepEqual(secretHeaderPatches(ownerRows, { "developer-token": "x", "x-user-key": "" }), { workspace: { "developer-token": "x" } });
   assert.deepEqual(secretHeaderPatches(ownerRows, {}), {});
+});
+
+test("OAuth 第三步只看授权本身：授权了、额外请求头还没填齐时仍算完成", () => {
+  const r = integration({ auth: { type: "oauth2", oauth: { clientId: "c" } }, secretHeaders: [{ name: "developer-token" }] });
+  assert.equal(oauthSteps(r, { connected: false, scope: "workspace", authorized: true, headers: { "developer-token": false } }).connect, true);
+  assert.equal(oauthSteps(r, { connected: false, scope: "workspace", authorized: false, headers: { "developer-token": true } }).connect, false);
+  assert.equal(oauthSteps(r, { connected: true, scope: "workspace" }).connect, true, "没有额外请求头时照旧看 connected");
 });

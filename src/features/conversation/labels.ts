@@ -11,6 +11,7 @@
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import type { StepKind } from "./types";
 import { t } from "@/lib/i18n";
+import { referenceStepName } from "./references";
 
 /** integration：系统集成动作所属的集成（会话里「需要连接」卡片用） */
 export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integration?: { id: string; name: string } };
@@ -39,6 +40,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: str(a.name) || t("加载技能") }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
+  // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
+  read_reference: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("read_reference", a, undefined)! }),
+  search_references: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("search_references", a, undefined)! }),
   remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存记忆") }),
   update_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("更新「{name}」", { name: str(a.name) }) : t("更新记忆") }),
   forget_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("停用记忆") }),

@@ -1,4 +1,6 @@
-export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script";
+import type { ReferenceRef } from "../../../shared/references";
+
+export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference";
 /** running 进行中 · done 完成 · error 失败 · awaiting 等待人工确认 · stopped 运行已结束但这一步没有结果（被停止或中断） */
 export type StepStatus = "running" | "done" | "error" | "awaiting" | "stopped";
 
@@ -97,6 +99,8 @@ export type Turn = {
     images?: { index: number; mimeType: string }[];
     /** 随消息上传的文件（附件清单块解析而来），按 id 下载 */
     files?: { id: string; name: string; mimeType: string; size: number }[];
+    /** 这条消息 @ 的资产（引用块解析而来，刷新后也在） */
+    references?: ReferenceRef[];
   } | null;
   items: TurnItem[];
   running: boolean;

@@ -21,6 +21,7 @@ import { go } from "@/app/useRoute";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
+import type { ReferenceRef } from "./references";
 import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
 import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
@@ -86,6 +87,10 @@ export type TranscriptData = {
   phase?: string | null;
   /** 下载用户消息里的附件 */
   onDownloadFile?: (uploadId: string, name: string) => void;
+  /** 用户消息里引用的资产还看不看得到：false = 已删除或无权（灰色、不可打开）；undefined = 还不知道 */
+  referenceAvailable?: (assetId: string) => boolean | undefined;
+  /** 打开用户消息里引用的资产 */
+  onOpenReference?: (r: ReferenceRef) => void;
   /** 下载保存到资产库的文件资产 */
   onDownloadAsset?: (assetId: string, name: string) => void;
   /** 把一条 Agent 回复存成资产（entryId = 会话条目 id）；undefined 时不显示 */
@@ -144,6 +149,7 @@ type TurnCallbacks = {
   switchBranch: (targetId: string) => void;
   label: (t: Turn) => void;
   downloadFile: (uploadId: string, name: string) => void;
+  openReference: (r: ReferenceRef) => void;
   downloadAsset: (assetId: string, name: string) => void;
   continueRun: () => void;
   retryConnected: (integrationName: string) => void;
@@ -165,6 +171,8 @@ type TurnViewProps = {
   activeArtifact?: string | null;
   imageSrc?: TranscriptData["imageSrc"];
   fileSrc?: TranscriptData["fileSrc"];
+  referenceAvailable?: TranscriptData["referenceAvailable"];
+  canOpenReference: boolean;
   /** 对应回调是否存在（存在与否决定控件显不显示；调用走 cb） */
   canSwitch: boolean;
   canEditResend: boolean;
@@ -356,6 +364,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             files={t.user.files}
             fileSrc={v.fileSrc}
             onDownloadFile={v.canDownloadFile ? cb.downloadFile : undefined}
+            references={t.user.references}
+            referenceAvailable={v.referenceAvailable}
+            onOpenReference={v.canOpenReference ? cb.openReference : undefined}
           />
         </MessageBoundary>
       )}
@@ -399,6 +410,7 @@ export function Transcript(p: TranscriptProps) {
       switchBranch: (id) => latest.current.onSwitchBranch?.(id),
       label: (t) => latest.current.onLabel?.(t),
       downloadFile: (id, name) => latest.current.onDownloadFile?.(id, name),
+      openReference: (r) => latest.current.onOpenReference?.(r),
       downloadAsset: (id, name) => latest.current.onDownloadAsset?.(id, name),
       continueRun: () => latest.current.onContinue?.(),
       retryConnected: (name) => latest.current.onRetryConnected?.(name),
@@ -428,6 +440,8 @@ export function Transcript(p: TranscriptProps) {
           activeArtifact={p.activeArtifact}
           imageSrc={p.imageSrc}
           fileSrc={p.fileSrc}
+          referenceAvailable={p.referenceAvailable}
+          canOpenReference={!!p.onOpenReference}
           canSwitch={!!p.onSwitchBranch}
           canEditResend={!!p.onEditResend}
           canLabel={!!p.onLabel}

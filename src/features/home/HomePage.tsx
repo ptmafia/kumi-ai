@@ -12,6 +12,7 @@ import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
+import { addReference, type ReferenceRef } from "@/features/conversation/references";
 import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
 import { AgentPicker } from "./AgentPicker";
 import { demoNotice } from "./demoNotice";
@@ -34,6 +35,14 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
+  /** 首页也能 @ 资产：建好会话后随第一条输入一起发出 */
+  const [references, setReferences] = useState<ReferenceRef[]>([]);
+  const addRef = (r: ReferenceRef) =>
+    setReferences((cur) => {
+      const out = addReference(cur, r);
+      if (out.error) toast.error(out.error);
+      return out.list;
+    });
   useEffect(() => {
     if (agentId && agents.some((a) => a.id === agentId)) setChosen(agentId);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化
@@ -51,8 +60,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     try {
       const s = await post<Session>("/sessions", { agentId: agent.id });
       writeLastAgent(ws, agent.id);
-      setOutbox(s.id, input);
+      setOutbox(s.id, input, references);
       setDraft("");
+      setReferences([]);
       go({ name: "chat", sessionId: s.id });
       void refresh().catch(() => {});
     } catch (e) {
@@ -96,6 +106,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           onStop={() => {}}
           hint={null}
           autoFocus
+          references={references}
+          onAddReference={canEdit ? addRef : undefined}
+          onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
           leading={
             <>
               <AgentPicker agents={agents} value={agent} resources={data.resources} onChange={choose} />

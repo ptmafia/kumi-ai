@@ -4,6 +4,7 @@
  * 这里不能 import "@/api"：它在模块顶层读 localStorage，Node 测试里没有。
  */
 import { provisionalTitle } from "../../../shared/session-title";
+import { splitUserContent } from "../../../shared/references";
 import type { ChatMessage } from "../../../shared/types";
 import { shouldSendOutbox } from "./outbox";
 import { resyncOutcome } from "./resync";
@@ -135,7 +136,8 @@ export async function decideApproval(
 const provisionalNames = (messages: ChatMessage[]): string[] => {
   const first = messages.find((m) => m.role === "user");
   if (!first) return [];
-  const text = (first.content ?? "").trim();
+  // 带附件 / 引用的第一条消息：临时名按用户原文起（与服务端一致）
+  const text = splitUserContent(first.content ?? "").text.trim();
   return [provisionalTitle(text), text.slice(0, 32)];
 };
 

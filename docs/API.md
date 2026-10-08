@@ -145,7 +145,7 @@
 | GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
-| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
@@ -154,11 +154,11 @@
 | POST | /sessions/:id/runs | 开始运行，返回 `runId`（见下文请求体） |
 | GET | /sessions/:id/tree | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
 | POST | /sessions/:id/navigate | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
-| POST | /sessions/:id/resend | `{ entryId, input? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支 |
+| POST | /sessions/:id/resend | `{ entryId, input?, agentId? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支；`agentId` 见下文「会话里 @ 点名 Agent」 |
 | PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET | /sessions/:id/entries/:entryId/images/:index | 取消息里的原图 |
 | GET | /sessions/:id/card-image?url= | 卡片与确认卡里的外链图片：服务端代取（只取这个会话里出现过的 https 地址，只收位图、≤ 5 MB），没出现过 404 |
-| GET | /runs/:id | 运行状态、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
+| GET | /runs/:id | 运行状态（含 `agentId`：实际回答的 Agent）、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
@@ -180,6 +180,8 @@
 
 确认方式：会话的 `approvalMode` 为 `ask`（逐次确认：需要确认的工具都问，沙箱里的 bash / write / edit 也问）、`sandbox`（沙箱内自动：沙箱工具自动执行，其余照常问）、`solo`（全自动 Solo：与 Agent 打开 Solo 模式相同，自动放行并留痕、系统提示词带 Solo 一节），`null` 跟随 Agent。会话详情 `session` 与 POST / PATCH 的返回带 `approvalMode`（会话自己的设置）和 `effectiveApprovalMode`（实际生效的：没设置时 Agent 开了 Solo 为 `solo`，开了「沙箱里的操作也要确认」为 `ask`，否则 `sandbox`）；会话列表不带。设置或修改要能编辑这个会话的 Agent（编辑者以上，且对这个 Agent 有编辑权限），否则 403「只有能编辑这个 Agent 的人能改确认方式」；改动记操作审计 `session.approvalMode`（detail `{ from, to, agentId }`）。运行中修改，下一次工具调用就按新方式；子 Agent 的运行跟随所在会话。免确认名单（autoApprove）在 `ask` / `sandbox` 下照常生效。
 
+会话里 @ 点名 Agent（[设计](superpowers/specs/2026-10-08-at-agent-design.md)）：`POST /sessions/:id/runs` 可以带 `agentId`，这一条由这个 Agent 回答——它在会话的主 lane 上以自己的配置（指令、模型、推理深度、工具、技能、记忆、子 Agent）跑一次顶层运行，读得到整段会话；会话归属（`sessions.agentId`）不变。不传或等于主 Agent 时按没传处理。服务端在这条用户消息开头写一个点名块 `<mention agent="名字" id="ag_…">这一条由「名字」回答。</mention>`（用户自己打的同名标签先被去掉；前端剥掉后显示成「@ 名字」）。按发送人的权限校验：看不到或已删除 → 404 `code: "agent_unavailable"`；草稿且发送人不能编辑它 → 403 `code: "agent_draft"`；会话类型不是 `conversation`（调试、评估、应用、外部调用）、会话正在运行、或它是构建助手 → 409 `code: "mention_not_allowed"`；对会话没有编辑权限 → 403（与普通发消息相同）；它的模型连接没设 API Key → 400。确认方式：会话设了 `approvalMode` 用会话的，没设用被点名 Agent 自己的。`run_started` 带 `agentId`、`agentName`、`mentioned`（是否是被点名的）；`kumi.run` 根 span 带 `mainAgentId` 与 `mentioned`；操作审计记一条 `agent.mention`（target 是被点名的 Agent，detail `{ sessionId, runId, mainAgentId, name }`）。用量与费用记在运行行的 `agentId` 名下，按 Agent 的统计（bootstrap 的 `agentRuns7d`、评估的「运行记录」）都按它算。`POST /sessions/:id/resend` 的 `agentId`：不传 = 沿用原消息点名块里的 Agent（没有就是主 Agent），`null` = 改回主 Agent，字符串 = 改由它回答；沿用的 Agent 不能用了时 409 `code: "agent_unavailable"`（带 `agentId: null` 重发即可由主 Agent 回答）。运行中插话进正在运行的那个 Agent；「排到下一轮」（`nextRun`）接力的新运行由主 Agent 回答。外部调用 `POST /agents/:id/runs` 不支持点名，仍然拒绝「会话不属于这个 Agent」（安全审查 C2 只针对外部调用）。
+
 会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；`read_reference` 读 CSV / TSV / XLSX / JSON 文件时返回结构化的行，`offset` 按行；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
 
 附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；CSV / TSV / XLSX / JSON 附件不需要沙箱，Agent 用内置的只读工具 `read_attachment` 读成结构化的行（`{ columns, rows, totalRows, truncated }`，一次默认 200 行、最多 500 行、64 KB，见 [CARDS.md](CARDS.md) 第 3 节）；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
@@ -200,7 +202,7 @@
 
 提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
 
-主要 SSE 事件：run_started、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
+主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
 - `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。

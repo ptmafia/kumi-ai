@@ -1,3 +1,4 @@
+import type { MentionRef } from "../../../shared/mention";
 import type { ReferenceRef } from "../../../shared/references";
 
 export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference";
@@ -126,7 +127,11 @@ export type Turn = {
     files?: { id: string; name: string; mimeType: string; size: number }[];
     /** 这条消息 @ 的资产（引用块解析而来，刷新后也在） */
     references?: ReferenceRef[];
+    /** 这条消息点名由谁回答（点名块解析而来，shared/mention.ts）：气泡上方的「@ Y」 */
+    mention?: MentionRef;
   } | null;
   items: TurnItem[];
   running: boolean;
+  /** 这一轮属于哪次运行（用户消息或回复上的 runId）：署名按运行的 Agent */
+  runId?: string;
 };

@@ -161,15 +161,19 @@ export async function activeSessions(ctx: Context): Promise<ListedSession[]> {
   return wire(ctx, ok ? rows.filter((r) => ok.has(r.id)) : rows);
 }
 
-/** 近 days 天每个 Agent 的顶层运行次数（Agent 列表的「近 7 天 n 次运行」），只数自己看得到的会话 */
+/**
+ * 近 days 天每个 Agent 的顶层运行次数（Agent 列表的「近 7 天 n 次运行」），只数自己看得到的会话。
+ * 按运行实际回答的 Agent（runs.agentId）算：会话里 @ 点名的回答记在被点名的 Agent 名下（at-agent 设计 §3.6）。
+ */
 export async function agentRunCounts(ctx: Context, days = 7): Promise<Record<string, number>> {
   const qb = base(ctx, { kinds: SESSION_KINDS, archived: null })
     .innerJoin("runs", "r", "r.sessionId = s.id")
     .andWhere("r.createdAt >= :since", { since: now() - days * 86400_000 })
     .andWhere("r.parentRunId IS NULL")
-    .select("s.agentId", "agentId")
+    .andWhere("r.agentId <> ''")
+    .select("r.agentId", "agentId")
     .addSelect("COUNT(*)", "n")
-    .groupBy("s.agentId");
+    .groupBy("r.agentId");
   const out: Record<string, number> = {};
   for (const r of await qb.getRawMany<{ agentId: string; n: string | number }>()) out[r.agentId] = Number(r.n);
   return out;

@@ -11,6 +11,7 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
+import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
@@ -40,6 +41,8 @@ export type BuildInput = {
   pendingAttachments?: { id: string; name: string; mimeType: string; size: number }[] | null;
   /** 随 pendingUser 一起发出的引用 */
   pendingReferences?: ReferenceRef[] | null;
+  /** 随待发送输入一起的点名（会话里 @ 点名 Agent） */
+  pendingMention?: MentionRef | null;
   /**
    * 最后一次已结束的运行（I5，由 lastSettledRun 选出）：它的失败或停止原因只在 runs 表里，
    * 重新打开会话后没有任何事件会再带来它。failed + error → 补一个 kind:run 的错误项；
@@ -189,7 +192,7 @@ function stepInterval(
 }
 
 export function buildTurns(input: BuildInput): Turn[] {
-  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, pendingReferences, lastRun } = input;
+  const { messages, running, partial, tools, approvals, notices, error, errorKind, label, pendingUser, pendingAttachments, pendingReferences, pendingMention, lastRun } = input;
   const turns: Turn[] = [];
   const stepById = new Map<string, StepMeta>();
   /** 同一条 assistant 消息里，各 toolCall 的 id 按出现顺序排列（fix F3 算耗时用）。 */
@@ -219,6 +222,7 @@ export function buildTurns(input: BuildInput): Turn[] {
           ...(SKILL_INVOCATION.exec(m.content || textOf(m)) ? { skill: SKILL_INVOCATION.exec(m.content || textOf(m))![1] } : {}),
           ...(parts.files.length ? { files: parts.files } : {}),
           ...(parts.refs.length ? { references: parts.refs } : {}),
+          ...(parts.mention ? { mention: parts.mention } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),
@@ -226,10 +230,12 @@ export function buildTurns(input: BuildInput): Turn[] {
         },
         items: [],
         running: false,
+        ...(m.runId ? { runId: m.runId } : {}),
       });
       continue;
     }
     const t = current();
+    if (!t.runId && m.runId) t.runId = m.runId;
     if (m.role === "assistant") {
       const ts = (m.data?.timestamp as number) ?? m.createdAt;
       const msgBlocks = blocks(m);
@@ -315,6 +321,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         createdAt: Date.now(),
         ...(pendingAttachments?.length ? { files: pendingAttachments } : {}),
         ...(pendingReferences?.length ? { references: pendingReferences } : {}),
+        ...(pendingMention ? { mention: pendingMention } : {}),
       },
       items: [],
       running: false,
@@ -627,7 +634,7 @@ export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
       return o && deepEqual(o, i) ? o : i;
     });
     const user = old.user && t.user && deepEqual(old.user, t.user) ? old.user : t.user;
-    const same = user === old.user && old.running === t.running && items.length === old.items.length && items.every((i, k) => i === old.items[k]);
+    const same = user === old.user && old.running === t.running && old.runId === t.runId && items.length === old.items.length && items.every((i, k) => i === old.items[k]);
     if (!same || prev[idx] !== old) allSame = false;
     return same ? old : { ...t, user, items };
   });

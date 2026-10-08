@@ -77,6 +77,11 @@
   :lang(ja) :is(h1, h2, h3, h4, h5, h6, label, button, [role="button"], th) {
     text-wrap: balance;
   }
+  /* 空状态的说明居中、只有一两行：按行长均衡。Chrome 的词组切分偶尔会把片假名词切开（「バージ / ョン」），
+     均衡后断点落在词组之间 */
+  :lang(ja) [data-slot="empty-description"] {
+    text-wrap: balance;
+  }
   /* 中文段落同样避免末行只剩一两个字（不支持的浏览器忽略） */
   :lang(zh) :is(p, li, dd, blockquote, figcaption) {
     text-wrap: pretty;

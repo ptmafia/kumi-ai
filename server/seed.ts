@@ -4,10 +4,11 @@ import { repo } from "./db/data-source.ts";
 import { Workspaces, Memberships } from "./db/entities.ts";
 import { importSkill } from "./skills";
 import { translate, type Locale } from "../shared/i18n/index.ts";
+import { EXAMPLE_AGENT, EXAMPLE_SKILL_DESCRIPTION, EXAMPLE_TOOLS } from "../shared/example-content.ts";
 
 export const exampleSkill = `---
 name: landing-page-diagnosis
-description: 分析落地页转化下降、广告流量质量与漏斗问题。当用户询问转化率、页面效果或营销优化时使用。
+description: ${EXAMPLE_SKILL_DESCRIPTION.zh}
 license: MIT
 metadata:
   author: Kumi
@@ -31,7 +32,7 @@ metadata:
 /** 示例技能的英文、日文版本（技能正文是给模型读的，按工作空间创建者的语言写） */
 const exampleSkillEn = `---
 name: landing-page-diagnosis
-description: Analyze landing page conversion drops, ad traffic quality and funnel issues. Use when the user asks about conversion rates, page performance or marketing optimization.
+description: ${EXAMPLE_SKILL_DESCRIPTION.en}
 license: MIT
 metadata:
   author: Kumi
@@ -54,7 +55,7 @@ metadata:
 `;
 const exampleSkillJa = `---
 name: landing-page-diagnosis
-description: ランディングページのコンバージョン低下、広告流入の質、ファネルの問題を分析する。コンバージョン率、ページの成果、マーケティング改善について聞かれたときに使う。
+description: ${EXAMPLE_SKILL_DESCRIPTION.ja}
 license: MIT
 metadata:
   author: Kumi
@@ -98,9 +99,9 @@ export async function createWorkspace(
   });
   if (withExample) {
     const skill = await importSkill(ctx, "SKILL.md", Buffer.from(EXAMPLE_SKILL[locale]));
-    const metrics = await addResource(ctx, "tool", tr("示例营销指标"), {
+    const metrics = await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.metrics_demo.name), {
       description:
-        tr("返回明确标注为示例的落地页与渠道数据，用来验证工具调用流程。"),
+        tr(EXAMPLE_TOOLS.metrics_demo.description),
       type: "builtin",
       builtin: "metrics_demo",
       url: "",
@@ -114,8 +115,8 @@ export async function createWorkspace(
       approval: false,
       enabled: true,
     });
-    const calculator = await addResource(ctx, "tool", tr("指标计算器"), {
-      description: tr("计算加减乘除、转化率和变化率。"),
+    const calculator = await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.calculator.name), {
+      description: tr(EXAMPLE_TOOLS.calculator.description),
       type: "builtin",
       builtin: "calculator",
       url: "",
@@ -137,16 +138,16 @@ export async function createWorkspace(
       approval: false,
       enabled: true,
     });
-    await addResource(ctx, "agent", tr("落地页诊断助手"), {
+    await addResource(ctx, "agent", tr(EXAMPLE_AGENT.name), {
       ...defaultAgent,
       // 示例 Agent 的人设；新建 Agent 用 defaultAgent 的中性模板
       prompt: tr(
         "你是营销分析助手。\n\n先弄清用户要什么，再选技能和工具。\n结论要有数据或明确的依据，分清事实、推测和建议。\n缺信息就直说，不编数据。要写外部系统时，先给出建议，等用户确认后再做。",
       ),
-      description: tr("分析转化漏斗与流量质量，给出有依据、可验证的优化建议。"),
+      description: tr(EXAMPLE_AGENT.description),
       skillIds: [skill.id],
       toolIds: [metrics.id, calculator.id],
-      starters: [tr("诊断本周落地页的转化漏斗"), tr("对比移动端和桌面端的转化率")],
+      starters: EXAMPLE_AGENT.starters.map(tr),
       status: "ready",
     });
   }

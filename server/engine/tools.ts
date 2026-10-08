@@ -60,6 +60,7 @@ import { appToolName, callAppTool } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
 import { uiAvailability } from "./interactive";
 import { showCardTool } from "./cards/show-card";
+import { integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -213,6 +214,11 @@ export type ToolContext = {
    * （安全默认值，见该函数实现）。
    */
   approvalPolicy: Map<string, (args?: unknown) => boolean | Promise<boolean>>;
+  /**
+   * 工具名 -> 这次调用的写操作预览（交互卡片 §3.7.2）。与 approvalPolicy 同一模式：边编译边登记，每次现读最新定义；
+   * 审批钩子在插入确认记录前调用它。没有预览声明的工具不登记。
+   */
+  previews?: Map<string, (args: unknown, context?: ChordContext) => Promise<import("../../shared/cards/types.ts").PreviewView | undefined>>;
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /**
@@ -1371,6 +1377,8 @@ export async function compileTools(
       });
       // 只把 GET 当作幂等（远端是否真的幂等无从核实，与 HTTP 自定义工具一致）
       markIdempotent(tc, name, action.method === "GET");
+      // 写操作的预览：按最新定义现算（定义里没有 preview 时返回 undefined）
+      (tc.previews ??= new Map()).set(name, (args: unknown, context?: ChordContext) => integrationPreview(tc.ctx, iid, action.name, args, context));
       tools.push({
         name,
         label,

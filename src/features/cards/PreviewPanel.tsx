@@ -1,0 +1,145 @@
+import { useMemo, useState, type ComponentType } from "react";
+import { AlertTriangle, CircleSlash } from "lucide-react";
+import type { CardActionState } from "../../../shared/card-action";
+import type { PreviewView } from "../../../shared/cards/types";
+import { previewCard } from "../../../shared/cards/preview";
+import { getPointer, setPointer } from "../../../shared/cards/values";
+import { CARD_BODIES, warnLookup } from "./CardView";
+import type { BodyProps } from "./bodies/props";
+import { formatDateText, formatNumber } from "./format";
+import { warningText } from "./warnings";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/lib/i18n";
+
+/** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
+function impactText(i: PreviewView["impact"][number]): string {
+  if (i.failed) return t("没能取到");
+  const v = i.value;
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "number") return i.format === "percent" ? formatNumber(v, "percent") : formatNumber(v);
+  if (i.format === "datetime") return formatDateText(String(v), true);
+  return typeof v === "string" ? v : JSON.stringify(v);
+}
+
+/** ISO 时间 ↔ 日期时间输入框（保留原来的时区写法：+08:00 / Z） */
+const ISO = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+function editorKind(path: string, value: unknown): "datetime" | "long" | "text" | "number" {
+  if (typeof value === "number") return "number";
+  const s = typeof value === "string" ? value : "";
+  if (ISO.test(s) || /(_at|At|time|date)$/.test(path)) return ISO.test(s) || !s ? "datetime" : "text";
+  if (s.length > 80 || s.includes("\n") || /html|body|content|text|description/i.test(path)) return "long";
+  return "text";
+}
+
+/**
+ * 确认卡上的「发出去的样子」（spec §3.7.3）：影响面、渠道组件的预览、渠道规则提示；
+ * editing 时 editable 里的字段变成输入框，改动实时重新渲染预览、重新算渠道提示。参数由调用方持有（args / onArgs）。
+ */
+export function PreviewPanel({ preview, args, editing, onArgs }: { preview: PreviewView; args: Record<string, unknown>; editing: boolean; onArgs: (next: Record<string, unknown>) => void }) {
+  // 预览的组件字段：可编辑的按当前参数重新取值，其余保持服务端生成时的值（lookup 的结果不会随修改变）
+  const data = useMemo(() => {
+    const d = { ...preview.data };
+    for (const [field, ptr] of Object.entries(preview.fields)) {
+      const v = getPointer(args, ptr);
+      if (v !== undefined) d[field] = v;
+    }
+    return d;
+  }, [preview, args]);
+  const card = useMemo(() => previewCard({ component: preview.component, data }), [preview.component, data]);
+  const Body = CARD_BODIES[preview.component] as ComponentType<BodyProps>;
+  const [state, setState] = useState<CardActionState>({});
+  const editablePaths = preview.editable;
+  const set = (ptr: string, v: unknown) => {
+    const next = structuredClone(args);
+    setPointer(next, ptr, v);
+    onArgs(next);
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5">
+      {preview.impact.length > 0 && (
+        <dl aria-label={t("影响面")} className="m-0 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
+          {preview.impact.map((i) => (
+            <div key={i.label} className="flex min-w-0 flex-col rounded-md border border-warn-border bg-surface px-3 py-2">
+              <dt className="break-words text-caption text-ink-3">{i.label}</dt>
+              <dd className="m-0 flex items-center gap-1 break-words text-heading font-semibold text-ink tabular-nums">
+                {i.failed && <CircleSlash aria-hidden className="size-3.5 shrink-0 text-ink-4" />}
+                <span className={i.failed ? "text-ui font-normal text-ink-3" : ""}>{impactText(i)}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div className="min-w-0 rounded-md border border-warn-border bg-surface p-3">
+        <Body card={card} degraded={false} state={state} setState={setState} readOnly warnAt={warnLookup(card.warnings)} />
+      </div>
+      {card.warnings.length > 0 && (
+        <ul aria-label={t("渠道提示")} className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {card.warnings.map((w) => (
+            <li key={w.path + w.rule} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
+              <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              {warningText(w)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing && (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
+          <legend className="mb-1 p-0 text-caption text-ink-3">{t("只能修改下面这些内容，其余按原样执行")}</legend>
+          {editablePaths.map((ptr) => {
+            const value = getPointer(args, ptr);
+            if (value !== undefined && typeof value === "object") return null;
+            const kind = editorKind(ptr, value);
+            const label = Object.entries(preview.fields).find(([, p]) => p === ptr)?.[0] ?? ptr.replace(/^\//, "");
+            const id = `edit-${ptr.replace(/[^\w-]/g, "_")}`;
+            return (
+              <div key={ptr} className="flex min-w-0 flex-col gap-1">
+                <label htmlFor={id} className="text-caption font-medium text-ink-2">
+                  {fieldLabel(label)}
+                </label>
+                {kind === "long" ? (
+                  <Textarea id={id} rows={5} className="font-mono text-caption" value={String(value ?? "")} onChange={(e) => set(ptr, e.target.value)} />
+                ) : kind === "datetime" ? (
+                  <DateTimeInput id={id} value={typeof value === "string" ? value : ""} onChange={(v) => set(ptr, v)} />
+                ) : kind === "number" ? (
+                  <Input id={id} type="number" value={String(value ?? "")} onChange={(e) => set(ptr, e.target.value === "" ? undefined : Number(e.target.value))} />
+                ) : (
+                  <Input id={id} value={String(value ?? "")} onChange={(e) => set(ptr, e.target.value)} />
+                )}
+              </div>
+            );
+          })}
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+/** 组件字段名 → 给人看的标签（常见的几个；其余显示参数名） */
+function fieldLabel(key: string): string {
+  const map: Record<string, () => string> = {
+    subject: () => t("主题"),
+    preheader: () => t("预览文本"),
+    html: () => t("邮件内容（HTML）"),
+    text: () => t("正文"),
+    sendAt: () => t("发送时间"),
+    primaryText: () => t("正文"),
+    headline: () => t("标题"),
+    description: () => t("描述"),
+    linkUrl: () => t("链接"),
+    scheduledAt: () => t("计划发布时间"),
+  };
+  return map[key]?.() ?? key;
+}
+
+function DateTimeInput({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const m = ISO.exec(value);
+  const zone = m?.[3] ?? "";
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <Input id={id} type="datetime-local" className="w-auto min-w-0" value={m ? `${m[1]}T${m[2]}` : ""} onChange={(e) => onChange(e.target.value ? `${e.target.value}:00${zone}` : "")} />
+      {zone && <span className="text-caption text-ink-3">{t("时区 {zone}", { zone: zone === "Z" ? "UTC" : zone })}</span>}
+    </div>
+  );
+}
+

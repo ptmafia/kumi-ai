@@ -59,6 +59,8 @@ export type IntegrationAction = {
   approval?: boolean;
   /** 不论方法都放进查询串的参数名（须在 input.properties 里声明、不能是路径参数）；其余参数 GET / DELETE 进查询串、其他方法进 JSON 请求体 */
   query?: string[];
+  /** 写操作的预览（交互卡片 §3.7.1）：确认卡上显示「发出去的样子」与影响面，editable 里的参数允许改了再执行 */
+  preview?: import("./cards/types.ts").PreviewSpec;
 };
 /** 系统集成的定义（资产的 config）：不含任何密钥，凭据另存（CredentialEnvelope） */
 export type IntegrationConfig = {

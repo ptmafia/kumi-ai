@@ -177,6 +177,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     skillCreator: d.skillCreator === true,
     integrationCreator: d.integrationCreator === true,
     soloMode: d.soloMode === true,
+    // 交互卡片默认开：老数据没有这个键时按开
+    interactiveUi: d.interactiveUi !== false,
     maxTurns: num(d.maxTurns, 12),
     maxTokens: num(d.maxTokens, 4096),
     timeoutSeconds: num(d.timeoutSeconds, 180),

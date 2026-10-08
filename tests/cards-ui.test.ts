@@ -146,3 +146,38 @@ test("会话：show_card 的步骤变成独立的卡片项（前后步骤各成�
   assert.equal(card.step.resultEntryId, "t2");
   assert.deepEqual(card.step.details, { kind: "card", v: 1 });
 });
+
+test("确认卡带预览：影响面、渠道组件、提示；有可修改字段时给「修改」；编辑时只出现 editable 的输入框", async () => {
+  const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
+  const { PreviewPanel } = await import("../src/features/cards/PreviewPanel.tsx");
+  const preview = {
+    component: "email" as const,
+    data: { subject: "十月上新", fromName: "Kumi", fromAddress: "a@b.co", html: "<p>hi</p>", recipients: 4200 },
+    impact: [
+      { label: "收件人数", value: 4200, format: "count" as const },
+      { label: "发送时间", value: null, failed: true },
+    ],
+    editable: ["/subject", "/send_at"],
+    schema: { type: "object" },
+    fields: { subject: "/subject", html: "/html", sendAt: "/send_at" },
+    warnings: [{ path: "html", rule: "email_unsubscribe_missing" as const }],
+  };
+  const approval = { actionId: "act_1", name: "邮件 · 发送", tool: "int_x_send", agentId: "a", args: { subject: "十月上新", html: "<p>hi</p>", send_at: "2026-10-10T09:00:00+08:00" }, preview };
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "邮件 · 发送", timeoutSeconds: 1800, canEdit: true, onDecide: async () => {} }));
+  assert.match(html, /aria-label="影响面"/);
+  assert.match(html, /4,200/);
+  assert.match(html, /没能取到/);
+  assert.match(html, /没有找到退订链接/);
+  assert.match(html, /<iframe[^>]*sandbox=""/);
+  assert.match(html, />修改</);
+  assert.match(html, />允许执行</);
+  assert.match(html, /sticky bottom-0/, "按钮栏在卡片底部吸住，卡片高于视口时仍可点");
+  const editing = renderToStaticMarkup(h(PreviewPanel, { preview, args: approval.args, editing: true, onArgs: () => {} }));
+  assert.match(editing, /只能修改下面这些内容/);
+  assert.match(editing, /<input[^>]*value="十月上新"/);
+  assert.match(editing, /type="datetime-local"[^>]*value="2026-10-10T09:00"/);
+  assert.match(editing, /时区 \+08:00/);
+  assert.doesNotMatch(editing, /<textarea/, "html 不在 editable 里，不给输入框");
+  const viewer = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "x", timeoutSeconds: 1800, canEdit: false, onDecide: async () => {} }));
+  assert.doesNotMatch(viewer, />修改</);
+});

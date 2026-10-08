@@ -1483,6 +1483,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             ...a,
             args: hide(JSON.parse(a.args)),
             result: a.result ? hide(JSON.parse(a.result)) : null,
+            // 交互卡片：预览快照（写入时已脱敏）、修改后执行的参数、问题的回答
+            preview: a.preview ? JSON.parse(a.preview) : null,
+            editedArgs: a.editedArgs ? hide(JSON.parse(a.editedArgs)) : null,
+            answer: a.answer ? hide(JSON.parse(a.answer)) : null,
           })),
         });
       }
@@ -1704,10 +1708,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         z.object({
           approved: z.boolean(),
           reason: z.string().max(500).default(""),
+          // 修改后执行（交互卡片 §3.7.3）：用户在确认卡上改过的参数，只在 approved 时有效
+          args: z.record(z.unknown()).optional(),
         }),
-        await json(req, 5000),
+        await json(req, 2 * 1024 * 1024),
       );
-      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason);
+      const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     fail(404, "接口不存在");

@@ -55,6 +55,8 @@ export type PendingApproval = {
   /** "retry_after_interrupt"：上次执行到一半服务中断、结果未知的重试确认（并行分支 feat/orm-multi-database 引入） */
   reason?: string;
   interruptedAt?: number;
+  /** 写操作的预览（交互卡片 §3.7）：发出去的样子、影响面、允许修改的参数 */
+  preview?: import("../../../shared/cards/types").PreviewView;
 };
 
 export type LiveTool = {

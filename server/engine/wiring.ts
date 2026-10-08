@@ -139,13 +139,14 @@ export async function decideKumiAction(
   actionId: string,
   approved: boolean,
   reason = "",
+  args?: Record<string, unknown>,
 ) {
   const a = await repo(Actions).findOne({
     where: { id: actionId, workspaceId: ctx.workspaceId },
     select: { id: true, runId: true },
   });
   if (!a) fail(404, "审批不存在");
-  return decideApproval(ctx, actionId, approved, reason);
+  return decideApproval(ctx, actionId, approved, reason, args);
 }
 
 /**

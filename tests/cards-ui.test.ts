@@ -181,3 +181,29 @@ test("确认卡带预览：影响面、渠道组件、提示；有可修改字�
   const viewer = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "x", timeoutSeconds: 1800, canEdit: false, onDecide: async () => {} }));
   assert.doesNotMatch(viewer, />修改</);
 });
+
+test("真实模型走查 #5：有动作的卡片，动作栏吸在滚动区底部（长的对比卡片滚动时按钮一直看得见），「回到最新」不盖住它", () => {
+  const d = details({ type: "compare", title: "选稿", data: { items: [{ id: "A", title: "A", body: "x" }, { id: "B", title: "B", body: "y" }], select: "single" }, actions: [{ id: "use", label: "用这个", kind: "reply", requires: "selection" }] });
+  const html = render(d, { onAction: async () => true });
+  assert.match(html, /<section[^>]*data-card-actions=""/);
+  assert.match(html, /<footer class="[^"]*sticky bottom-0[^"]*"/);
+  // 只读（存下来的卡片、查看者）没有动作：不吸底
+  const ro = render(details({ type: "kpi", title: "k", sources: [{ stepId: "call_m" }], data: { items: [{ label: "a", value: { $ref: "call_m#/a" } }] } }), {}, { readOnly: true });
+  assert.doesNotMatch(ro, /sticky bottom-0/);
+  assert.doesNotMatch(ro, /data-card-actions/);
+  // 「回到最新」放在输入框底栏（设计走查 C-02），不浮在滚动区上，盖不住吸底的动作栏
+  assert.match(readFileSync("src/features/conversation/ConversationPage.tsx", "utf8"), /trailing=\{<JumpToLatest\b/);
+});
+
+test("真实模型走查 #6：存卡片先起名（默认卡片标题，可改）；资产详情页的 ⋯ 里能重命名（存下来的消息与页面 / 文件 / 应用都能）", () => {
+  const card = readFileSync("src/features/cards/CardView.tsx", "utf8");
+  assert.match(card, /<NameDialog[\s\S]*?initial=\{card\.title\}[\s\S]*?allowUnchanged/);
+  assert.match(readFileSync("src/features/conversation/useConversation.ts", "utf8"), /\(entryId: string, name\?: string\)[\s\S]*?\/assets\/messages", \{ sessionId, entryId, \.\.\.\(name \? \{ name \} : \{\}\)/);
+  const other = readFileSync("src/features/assets/OtherAssetPage.tsx", "utf8");
+  assert.match(other, /onSelect=\{\(\) => setRenaming\(true\)\}>\{t\("重命名"\)\}/);
+  assert.match(other, /<NameDialog[\s\S]*?patch\(`\/assets\/\$\{asset\.id\}`, \{ name \}\)/);
+  assert.match(readFileSync("src/features/assets/AssetHeader.tsx", "utf8"), /onRename && <DropdownMenuItem onSelect=\{onRename\}>\{t\("重命名"\)\}/);
+  assert.match(readFileSync("src/features/assets/AssetDetailPage.tsx", "utf8"), /onRename=\{canEdit && !old \?/);
+  // 同一个对话框（资产库列表的重命名 / 新建目录也用它），不写第二份
+  assert.match(readFileSync("src/features/assets/AssetsPage.tsx", "utf8"), /import \{ NameDialog \} from "@\/components\/NameDialog"/);
+});

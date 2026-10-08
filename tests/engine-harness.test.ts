@@ -138,6 +138,8 @@ async function makeAgent(
     memoryEnabled: false,
     memoryWrite: false,
     artifactEnabled: true,
+    // 交互卡片的内置技能会进系统提示词的技能目录；这些用例比的是拼接本身，关掉它们
+    interactiveUi: false,
     sandboxTools: false,
     maxTurns: 12,
     maxTokens: 4096,

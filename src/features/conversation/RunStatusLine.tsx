@@ -5,7 +5,7 @@ import type { Step, TurnItem } from "./types";
 
 export type RunCounts = { running: number; failed: number; awaiting: number };
 
-/** 这次运行的步骤里有几个在跑、几个失败（含子 Agent 的步骤）；awaiting 是待确认的操作数 */
+/** 这次运行的步骤里有几个在跑、几个失败（含子 Agent 的步骤）；awaiting 是等你处理的确认与提问数 */
 export function runStatusCounts(steps: Pick<Step, "status" | "children">[], awaiting: number): RunCounts {
   let running = 0;
   let failed = 0;
@@ -56,10 +56,11 @@ export function RunStatusLine({ running, counts, scrollRoot }: { running: boolea
     },
     counts.awaiting > 0 && {
       key: "awaiting",
-      text: t("{n} 项待确认", { n: counts.awaiting }),
+      // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项
+      text: t("{n} 项等你处理", { n: counts.awaiting }),
       icon: <AlertTriangle className="size-3.5" />,
       cls: "text-warn-fg",
-      go: () => jump(scrollRoot, "[data-approval]"),
+      go: () => jump(scrollRoot, "[data-approval],[data-question]"),
     },
   ].filter((x): x is Exclude<typeof x, false> => !!x);
   return (

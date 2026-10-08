@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileCode } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, post, put } from "@/api";
+import { api, del, patch, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Bootstrap, ResourceVersion, Session, SessionPage } from "../../../shared/types";
 import { canRun as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { NameDialog } from "@/components/NameDialog";
 import { useConfirm } from "@/components/useConfirm";
 import { isImeComposing } from "@/lib/ime";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -88,6 +89,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   const [naming, setNaming] = useState<string | null>(null);
   const [confirmEl, ask] = useConfirm();
   const [transferring, setTransferring] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   // 公开范围（有公开链接时不能显示「私有」，日文评审 #4）：bootstrap 不带链接信息，单独取一次资产本身
   const [meta, setMeta] = useState<Pick<LibraryItem, "visibility" | "exposure"> | null>(null);
   const [metaTick, setMetaTick] = useState(0);
@@ -301,6 +303,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
         }
         deleteLabel={isApp ? t("删除") : t("移到回收站")}
         onShare={asset.permission === "manage" ? () => setSharing(true) : undefined}
+        onRename={canEdit && !old ? () => setRenaming(true) : undefined}
         onTransfer={asset.ownerId && canEditRole(data.workspace.role) && canTransfer({ ownerId: asset.ownerId }, { userId: data.user.id, role: data.workspace.role }) ? () => setTransferring(true) : undefined}
       />
       {sharing && (
@@ -315,6 +318,19 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
             setMetaTick((n) => n + 1);
           }}
           onSaved={() => void refresh().catch(() => {})}
+        />
+      )}
+      {renaming && (
+        <NameDialog
+          title={t("重命名")}
+          initial={asset.name}
+          confirm={t("保存")}
+          failure={(error) => t("重命名失败：{error}", { error })}
+          onClose={() => setRenaming(false)}
+          onSubmit={async (name) => {
+            await patch(`/assets/${asset.id}`, { name });
+            await refresh().catch(() => {});
+          }}
         />
       )}
       {transferring && asset.ownerId && (

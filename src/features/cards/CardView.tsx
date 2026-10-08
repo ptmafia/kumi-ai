@@ -19,6 +19,7 @@ import { warningText } from "./warnings";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -47,8 +48,8 @@ export type CardViewProps = {
   details: CardDetails;
   /** reply 按钮：把卡片上的状态连同按钮发给 Agent；返回是否发出去了 */
   onAction?: (actionId: string, state: CardActionState) => Promise<boolean>;
-  /** 存进资产库（save 按钮与 ⋯ 菜单）；undefined 时不显示 */
-  onSave?: () => void;
+  /** 存进资产库（save 按钮与 ⋯ 菜单；name 是用户起的名字）；已经存过时不带名字，打开那份资产；undefined 时不显示 */
+  onSave?: (name?: string) => void;
   saved?: boolean;
 };
 
@@ -63,11 +64,14 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
   const degraded = verification.status === "degraded";
   const [state, setState] = useState<CardActionState>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // 存进资产库前先起名（默认卡片标题，可改；真实模型走查 #6）；存过的直接打开
+  const [naming, setNaming] = useState(false);
+  const save = () => (saved ? onSave?.() : setNaming(true));
   const Body = CARD_BODIES[card.type] as ComponentType<BodyProps>;
   const warnAt = useMemo(() => warnLookup(card.warnings), [card.warnings]);
   const actions = card.actions.filter((a) => a.kind !== "review" && (a.kind !== "reply" || !readOnly) && (a.kind !== "save" || !!onSave));
   const run = async (a: CardAction) => {
-    if (a.kind === "save") return onSave?.();
+    if (a.kind === "save") return save();
     if (a.kind === "open" && a.target && "assetId" in a.target) return go({ name: "asset", assetId: a.target.assetId });
     if (a.kind !== "reply" || !onAction) return;
     setBusy(a.id);
@@ -81,8 +85,10 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
   // 要先选择才能点的按钮：不可点的原因写成一行字（docs/ui-patterns.md「状态」），不只放在 title 里
   const pickFirst = actions.find((a) => a.requires === "selection" && !state.selected?.length);
   const pickHint = pickFirst ? t("先在卡片上选择，再点「{label}」", { label: pickFirst.label }) : null;
+  // 有动作时动作栏吸在滚动区底部：长的对比卡片往下看时按钮一直在（与确认卡一致，真实模型走查 #5）
+  const sticky = actions.length > 0;
   return (
-    <section aria-label={card.title} data-card={card.type} className="flex w-full min-w-0 flex-col rounded-lg border border-border-soft bg-surface">
+    <section aria-label={card.title} data-card={card.type} data-card-actions={sticky ? "" : undefined} className="flex w-full min-w-0 flex-col rounded-lg border border-border-soft bg-surface">
       <header className="flex items-start gap-2 px-4 pt-3">
         <div data-content className="flex min-w-0 flex-1 flex-col">
           <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
@@ -96,7 +102,7 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => onSave()}>
+              <DropdownMenuItem onSelect={save}>
                 {saved ? <BookmarkCheck /> : <Bookmark />}
                 {saved ? t("查看存下来的卡片") : t("存到资产库")}
               </DropdownMenuItem>
@@ -130,7 +136,7 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
         </p>
       )}
       {(showSources || actions.length > 0) && (
-        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5">
+        <footer className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5", sticky && "sticky bottom-0 rounded-b-lg bg-surface")}>
           {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} />}
           {pickHint && <p className="m-0 min-w-0 flex-1 basis-40 text-caption text-ink-3">{pickHint}</p>}
           {actions.length > 0 && (
@@ -163,6 +169,17 @@ export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
             </div>
           )}
         </footer>
+      )}
+      {naming && (
+        <NameDialog
+          title={t("存到资产库")}
+          initial={card.title}
+          allowUnchanged
+          confirm={t("保存")}
+          failure={(error) => t("保存失败：{message}", { message: error })}
+          onClose={() => setNaming(false)}
+          onSubmit={async (name) => onSave?.(name)}
+        />
       )}
     </section>
   );

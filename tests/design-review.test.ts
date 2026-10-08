@@ -156,3 +156,9 @@ test("从菜单项打开的对话框：记下的菜单项已经卸载时，按�
   h.onCloseAutoFocus()(e as unknown as Event);
   assert.equal(focused, 1);
 });
+
+test("窗口宽度跨过 768px 时页面不重新挂载：外壳只有一棵树、一个 <main>（设计走查 C-09：以前窄屏与宽屏是两棵树，缩放窗口会丢掉输入框焦点、草稿与滚动位置）", () => {
+  const s = readFileSync(new URL("../src/app/Shell.tsx", import.meta.url), "utf8");
+  assert.equal(s.split("<main").length - 1, 1);
+  assert.doesNotMatch(s, /if \(viewport === "narrow"\)\s*return/);
+});

@@ -121,7 +121,7 @@ export function DebugConversation({
       </div>
       <div className="relative shrink-0 px-4 pb-3">
         {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项待确认，点了跳过去（查看者处理不了确认，不显示） */}
-        {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length)} scrollRoot={scrollEl} />}
+        {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} scrollRoot={scrollEl} />}
         <Composer
           {...c.composer}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}

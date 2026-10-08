@@ -206,39 +206,35 @@ try {
     await page.getByText("评估设置已保存").first().waitFor({ timeout: 10000 });
     await page.getByRole("switch", { name: "自动评估" }).scrollIntoViewIfNeeded();
   });
-  // 加载失败（503 只由下面拦截的请求产生）：显示原因与「重试」，不一直「正在加载…」、不显示误导的「还没有评估集」
-  const failOnce = async (pattern) => {
-    let failed = false;
-    await page.route(pattern, (route) => {
-      if (failed) return route.continue();
-      failed = true;
-      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "服务暂时不可用" }) });
-    });
+  // 加载失败（503 只由下面拦截的请求产生；GET 遇到 503 会自动重试一次，所以拦截一直生效到 restore）：
+  // 显示原因与「重试」，不一直「正在加载…」、不显示误导的「还没有评估集」；恢复后点「重试」能加载出来
+  const failUntilRestored = async (pattern) => {
+    await page.route(pattern, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "服务暂时不可用" }) }));
     return () => page.unroute(pattern);
   };
   await step(page, "加载失败-Agent 评估设置", async () => {
-    const restore = await failOnce("**/api/evals/status");
+    await page.goto(base + "/#/");
+    const restore = await failUntilRestored("**/api/evals/status");
     await page.goto(base + `/#/agents/${agent.id}`);
-    await page.reload();
     const alert = page.getByRole("alert").filter({ hasText: "服务暂时不可用" });
     await alert.waitFor({ timeout: 15000 });
     await alert.scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-加载失败-Agent 评估设置-错误.png`) });
+    await restore();
     await alert.getByRole("button", { name: "重试" }).click();
     await page.getByRole("switch", { name: "自动评估" }).waitFor({ timeout: 10000 });
-    await restore();
   });
   await step(page, "加载失败-评估集列表", async () => {
-    const restore = await failOnce("**/api/assets?kind=evalset*");
+    await page.goto(base + "/#/");
+    const restore = await failUntilRestored("**/api/assets?kind=evalset*");
     await page.goto(base + "/#/evals/sets");
-    await page.reload();
     const alert = page.getByRole("alert").filter({ hasText: "服务暂时不可用" });
     await alert.waitFor({ timeout: 15000 });
     if (await page.getByText("还没有评估集").count()) throw new Error("加载失败时不应显示「还没有评估集」");
     await page.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-加载失败-评估集列表-错误.png`) });
+    await restore();
     await alert.getByRole("button", { name: "重试" }).click();
     await page.getByRole("list", { name: "评估集" }).getByRole("listitem").first().waitFor({ timeout: 10000 });
-    await restore();
   });
   await step(page, "会话-评估这次回答", async () => {
     await page.goto(base + `/#/c/${sid2}`);

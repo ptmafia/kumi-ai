@@ -122,5 +122,6 @@ const dict: Record<string, string> = {
   "动作「{name}」的可修改字段「{path}」不在参数里": "Editable field \"{path}\" of action \"{name}\" isn't one of its parameters",
   "audit::修改后执行": "Edited and ran a tool call",
   "打开后，Agent 可以用卡片展示数据和选项，也可以用表单向你提问。": "When on, the agent can show data and options as cards and ask you questions with a form.",
+  "chart::其他": "Other",
 };
 export default dict;

@@ -18,7 +18,19 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
  * 细线 2px、柱子数据端 4px 圆角、相邻柱之间 2px 空隙、网格线淡；悬停显示这一列的所有数值；
  * 图例可以点击开关系列，换行不截断（≥ 2 个系列才显示）。
  */
-export function Chart({ data, title }: { data: ChartData; title: string }) {
+/** 环形图最多 8 个扇区（8 个数据色）：按值排序后第 8 个起合成「其他」，颜色不循环、不重复 */
+export function foldDonut(data: ChartData, other: string): ChartData {
+  const key = data.series[0]?.key;
+  if (!key || data.rows.length <= 8) return data;
+  // 数据里本来就有「其他」这一类时并进去，不出现两个「其他」
+  const isOther = (r: ChartData["rows"][number]) => String(r[data.x.key] ?? "") === other;
+  const sorted = data.rows.filter((r) => !isOther(r)).sort((a, b) => (num(b[key]) ?? 0) - (num(a[key]) ?? 0));
+  const rest = [...sorted.slice(7), ...data.rows.filter(isOther)].reduce((sum, r) => sum + (num(r[key]) ?? 0), 0);
+  return { ...data, rows: [...sorted.slice(0, 7), { [data.x.key]: other, [key]: rest }] };
+}
+
+export function Chart({ data: raw, title }: { data: ChartData; title: string }) {
+  const data = raw.kind === "donut" ? foldDonut(raw, t("chart::其他")) : raw;
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
@@ -153,7 +165,7 @@ function Cartesian({
   const y0 = y(0);
   return (
     <>
-      <svg width={width} height={CHART_HEIGHT} role="img" aria-label={title} className="block overflow-visible">
+      <svg width={width} height={CHART_HEIGHT} role="img" aria-label={title} className="block overflow-hidden">
         {ticks.map((v, k) => (
           <g key={k}>
             <line x1={left} x2={left + plotW} y1={y(v)} y2={y(v)} style={{ stroke: v === 0 ? "var(--border-strong)" : "var(--divider)" }} strokeWidth={1} />
@@ -164,7 +176,7 @@ function Cartesian({
         ))}
         {rows.map((r, i) =>
           i % every === 0 ? (
-            <text key={i} x={cx(i)} y={CHART_HEIGHT - 6} textAnchor="middle" className="fill-ink-3 text-micro">
+            <text key={i} x={cx(i)} y={CHART_HEIGHT - 6} textAnchor={isBar ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className="fill-ink-3 text-micro">
               {clip(label(r[data.x.key], data.x.type), Math.max(4, Math.floor((band * every) / 7)))}
             </text>
           ) : null,

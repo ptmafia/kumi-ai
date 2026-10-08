@@ -160,14 +160,15 @@ export function ApprovalCard({
         <>
           <div className="flex flex-col gap-1.5 rounded-md border border-warn-border bg-surface px-3 py-2">
             <p className="m-0 text-ui break-words text-ink">{summary.title}</p>
-            {summary.facts.length > 0 && (
+            {/* 有预览时参数已经以「发出去的样子」显示，不再逐条列一遍（原始参数仍在「查看详情」里） */}
+            {!preview && summary.facts.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
                 {summary.facts.map((f, i) => (
                   <li key={i}>{f}</li>
                 ))}
               </ul>
             )}
-            {summary.code.map((c, i) => (
+            {!preview && summary.code.map((c, i) => (
               <CodeBlock key={i} code={c} />
             ))}
           </div>

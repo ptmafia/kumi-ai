@@ -27,7 +27,9 @@ show_card({
 已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）
 ```
 
-结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正。
+结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正；字符串不是合法 JSON 时报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`sources` / `actions` 是「……请直接传数组」）。所有工具都是同一种处理（`shared/tool-args.ts`）：`ask_user` 的 `form`、集成 / 应用 / MCP / 自定义工具里只接受对象或数组的参数、整份参数被写成字符串，都按 schema 解析回来，不合法就这样报错，不再交给 schema 报「must be object」。
+
+同一轮里一张卡片因为数字没核对上降级了、后面又展示了同标题或同类型且核对通过的卡片时，前一张在会话里收起成一行「「标题」已被下面的卡片取代」，点开能看原样（不删除，审计看得到模型最初展示了什么）。
 
 ## 2. 组件目录
 
@@ -49,7 +51,7 @@ show_card({
 
 `cta` 取 Meta 的枚举：`LEARN_MORE`、`SHOP_NOW`、`SIGN_UP`、`SUBSCRIBE`、`CONTACT_US`、`DOWNLOAD`、`BOOK_TRAVEL`、`GET_OFFER`、`GET_QUOTE`、`APPLY_NOW`、`ORDER_NOW`、`WATCH_MORE`、`SEND_MESSAGE`、`NO_BUTTON`；按钮文字按界面语言显示，广告正文原样。
 
-`unit`：`currency:USD`（币种来自数据，不按界面语言换算）、`percent`（值是比例，0.025 显示 2.5%；绝对值大于 1.5 的按已经是百分数处理）、或任意文字（「次」「人」）。
+`unit`：`currency:USD`（币种来自数据，不按界面语言换算）、`percent`（值是比例，0.025 显示 2.5%；绝对值大于 1.5 的按已经是百分数处理）、或任意文字（「次」「人」）。不知道单位（例如数据里没写币种）就不设 `unit`；`unit` 里不写说明文字（「（币种未标注）」），要说明写在 `subtitle` 或 `note`。
 
 ### 渠道规则（提示，不阻止）
 
@@ -76,11 +78,21 @@ Value 有三种写法：
 
 核对规则（`shared/cards/resolve.ts`，在 `show_card` 里同步执行，记 span `kumi.card.verify`）：
 
-1. 能当出处的步骤：本会话主分支与这次运行派生的子 Agent 上的工具结果，不含出错的结果与 `show_card` 自己；`read_reference` 读到的内容、提问的回答也算。用户在消息里打的字不算；用户上传或 @ 的数据文件（CSV / XLSX）本身也不算——模型要先用 `read_reference` 或读文件的工具读出来，引用那次结果的 `[step:…]`（拿附件 id 当出处是无效出处）。找不到的 `stepId` 记为无效出处。`data` 写成不合法的 JSON 字符串时直接报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」。
+1. 能当出处的步骤：本会话主分支与这次运行派生的子 Agent 上的工具结果，不含出错的结果与 `show_card` 自己；`read_reference`、`read_attachment` 读到的内容、提问的回答（`{ "$ref": "<id>#/values/budget" }`）也算。用户在消息里打的字不算；用户上传或 @ 的数据文件本身也不算——模型要先用工具读出来，引用那次结果的 `[step:…]`（拿附件 id 当出处是无效出处）。找不到的 `stepId` 记为无效出处。`sources` 里写了 `show_card` 的 id（这张卡片自己，或之前的卡片）：静默忽略，不算无效出处、不影响核对（卡片不是数据，模型常顺手写上自己的 id）。`data` 写成不合法的 JSON 字符串时直接报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」。
 2. `$ref` 取到数字或数字字符串（`"1,234.5"`、`"12.3%"`、`"¥38.6"`）就通过；取不到或不是数字算没核对上。
 3. 直接写的数字：在出处的所有数字里找，容差是写法显示精度的半个单位（写 12.3 能对上 12.34），百分比互认（12.3 ↔ 0.123）。
 4. `$calc` 的参数逐个核对，全部通过才算通过。
 5. 要核对的字段：`kpi` 的 value / compare，`table` 的 number / currency / percent 列，`chart` 的系列值，`diff` 里的数字，`email.recipients`。文案不核对。
+
+### 数据文件与纯文本怎么当出处
+
+| 来源 | 工具 | 结果 | 卡片里怎么写 |
+|---|---|---|---|
+| 会话里上传的 CSV / TSV / XLSX / JSON 附件 | `read_attachment`（内置、只读、免确认、**不需要沙箱**；会话有已发送的附件时才有） | `{ id, name, type: "table", columns, rows: [{ 列名: 值 }], totalRows, offset, truncated, note?, sheet?, sheets? }`；JSON 不是表格形状时 `{ type: "json", value }` | `{ "$ref": "<id>#/rows/3/revenue" }`、整列 `"rows": { "$ref": "<id>#/rows", "map": { … } }` |
+| @ 的 CSV / TSV / XLSX / JSON 文件资产 | `read_reference` | 同上（`offset` 按行） | 同上 |
+| 页面、消息、文本文件等纯文本 | `read_reference` | `{ content, … }` | `$ref` 指不进文本：把原文里的数字直接写进 `$calc` 的参数（`{ "$calc": { "op": "sum", "args": [52000, 61000] } }`），`sources` 写那次的 id；每个数字都要在原文里出现过（「5.2 万」对不上 52000） |
+
+表格解析（`server/engine/tabular.ts`）：第一行是表头（空的叫 `col_N`，重名的加 `_2`）；纯数字的格子转成数字，「1,234」「12%」这类原样保留（核对时也认得）；XLSX 读共享字符串、行内字符串、数值、布尔，默认第一个工作表，`sheet` 选别的。一次默认 200 行、最多 500 行，结果不超过 64 KB，最多 60 列；截断时 `truncated: true`，`note` 写明「只返回了第 1–200 行（共 600 行），用 offset=200 继续读」。附件清单块里表格类附件旁写着用 `read_attachment` 读。
 
 **任何一个没核对上，整张卡片降级为文字**：顶部写「这些数字没有找到出处，只按文字显示」，`kpi` / `diff` 变成「标签：值」列表，`chart` 不画图、改成表格。全部通过的卡片底部显示出处，点了滚到对应的步骤。
 
@@ -127,7 +139,8 @@ ask_user({
 
 - 返回：回答了 `{"answered": true, "values": {…}}`；跳过 / 超时 / 评估运行 / 这次运行没人能回答 `{"answered": false, "reason": "skipped" | "timeout" | "eval" | "unavailable", "note": "没人回答：按最合理的假设继续…"}`——不是工具错误，模型照常往下走。
 - 等待复用工具确认的机制（`server/engine/human-wait.ts`）：问题写成操作记录（`kind: question`，`awaiting_input`），运行状态是 `awaiting_approval`（「等人处理」）；默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`），等待时间不算进运行时限，等了 1 分钟没人回答给发起人发站内通知；超时落 `expired`，模型按假设继续；停止运行时解除等待。崩溃重放时已回答的直接返回答案，不重复问。子 Agent 的提问转发到顶层运行，在同一处回答。
-- 会话里显示成提问卡：标题、说明、表单、「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住；回答后收起成「你的回答：……」。输入框上方的运行状态条把提问和待确认一起算成「N 项等你处理」。
+- 会话里显示成提问卡：标题、说明、表单、「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住；回答后收起成「你的回答：……」。输入框上方的运行状态条把提问和待确认一起算成「N 项等你处理」；侧栏的「等你处理 N」与浏览器标签标题「（N 项等你处理）」是同一个词、同一个口径（各会话 `pendingCount` 之和，见 API.md `GET /sessions/active`）。
+- 预算、目标值这类关键数字不预填（`default` 留空），由用户自己填；用户填的数字可以在卡片里用 `$ref` 引用。
 - 哪些运行有它：会话与调试运行有；会话的确认方式是「全自动」或 Agent 开了 Solo（委派链顶层的也算）时没有；API Key、应用、外部调用发起的运行没有，系统提示词里要求「按最合理的假设继续，并在最终回复里列出我做的假设」；评估运行是记录模式（工具在，调用立即返回 `reason: "eval"`，用来评「该不该问」）。
 - 接口：`POST /actions/:id/answer`，`{ values }` 或 `{ skipped: true }`（见 API.md）。
 
@@ -172,9 +185,19 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `marketing-dashboard`（营销看板） | 投放复盘、渠道分析、周报日报、异常排查：KPI / 趋势 / 明细的结构、指标口径、对比期、异常阈值 |
 | `channel-preview`（渠道预览） | 要在 Meta、Google Ads、邮件上发布或改预算之前：流程、各渠道字数与审核规则（含中国大陆广告法、日本景品表示法）、影响面、改过的参数以改后为准 |
 | `creative-review`（创意评审） | 多版文案 / 素材要挑，或要请同事、主管、法务看时 |
-| `campaign-brief`（活动 brief） | 策划活动、写 brief 但信息不全时：一张表单问齐、没人回答时怎么假设 |
+| `campaign-brief`（活动 brief） | 策划活动、写 brief 但信息不全时：一张表单问齐（预算等关键数字不预填）、没人回答时怎么假设；顶部 kpi 只放数字，预算 `$ref` 引用表单的回答，目标、周期写副标题或清单 |
 
-没有卡片的运行（API Key、应用、外部调用发起）不把它们列进系统提示词。用户自己上传的技能同样可以教模型用 `show_card` 与 `ask_user`，不需要注册。
+技能与卡片规则一致：kpi 只放数字；`$calc` 没有乘法（CPM 用工具返回的值）；`diff` 的改后值是提议值时引用提问的回答或写成带说明的文字。
+
+没有卡片的运行（API Key、应用、外部调用发起）不把它们列进系统提示词。
+
+### 回复语言
+
+系统提示词的运行约束里写了「用用户使用的语言回复」，但对有的模型（deepseek）不够。`transform_context` 钩子（`server/engine/language-reminder.ts`）在每次请求模型前，把一句短提醒追加到上下文最后一条消息（用户消息或工具结果）末尾，按最后一条用户消息的语言写：「（提醒：用户在用中文。从第一句起用中文回复。）」/ English / 日本語（判断不了时用一句不指定语言的英文）。只改这次请求，不进会话记录，不到 100 字。
+
+### 技能脚本
+
+`run_skill_script` 的脚本不存在、或路径在技能 `scripts/` 目录之外时，在确认之前（`prepareArguments`）就是工具错误，列出这个技能真有的脚本——不会让用户去确认一个注定失败的调用。用户自己上传的技能同样可以教模型用 `show_card` 与 `ask_user`，不需要注册。
 
 ## 6. 在哪里实现
 
@@ -183,6 +206,9 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `shared/cards/types.ts`、`schema.ts`、`values.ts`、`resolve.ts`、`preview.ts`、`text.ts` | 类型、结构校验、Value 与 JSON Pointer、来源核对、预览映射、文字版 |
 | `shared/channel-rules.ts`、`shared/card-action.ts`、`shared/step-marker.ts` | 渠道规则、卡片动作消息、步骤标记 |
 | `server/engine/cards/` | `show_card` 与 `ask_user` 工具、出处收集、卡片动作校验、集成预览、外链图片代取 |
+| `server/engine/tabular.ts`、`server/engine/attachments-read.ts` | 表格文件解析（CSV / TSV / XLSX / JSON）、`read_attachment` |
+| `shared/tool-args.ts` | 所有工具共用的参数容错（字符串化的对象 / 数组） |
+| `server/engine/language-reminder.ts` | 每次请求末尾的回复语言提醒 |
 | `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
 | `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |

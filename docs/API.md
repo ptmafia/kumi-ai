@@ -35,7 +35,7 @@
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
-| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
 | POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
 
 ## 成员与邀请（所有者）
@@ -143,7 +143,7 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
-| GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
+| GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
 | GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
@@ -180,9 +180,9 @@
 
 确认方式：会话的 `approvalMode` 为 `ask`（逐次确认：需要确认的工具都问，沙箱里的 bash / write / edit 也问）、`sandbox`（沙箱内自动：沙箱工具自动执行，其余照常问）、`solo`（全自动 Solo：与 Agent 打开 Solo 模式相同，自动放行并留痕、系统提示词带 Solo 一节），`null` 跟随 Agent。会话详情 `session` 与 POST / PATCH 的返回带 `approvalMode`（会话自己的设置）和 `effectiveApprovalMode`（实际生效的：没设置时 Agent 开了 Solo 为 `solo`，开了「沙箱里的操作也要确认」为 `ask`，否则 `sandbox`）；会话列表不带。设置或修改要能编辑这个会话的 Agent（编辑者以上，且对这个 Agent 有编辑权限），否则 403「只有能编辑这个 Agent 的人能改确认方式」；改动记操作审计 `session.approvalMode`（detail `{ from, to, agentId }`）。运行中修改，下一次工具调用就按新方式；子 Agent 的运行跟随所在会话。免确认名单（autoApprove）在 `ask` / `sandbox` 下照常生效。
 
-会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
+会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；`read_reference` 读 CSV / TSV / XLSX / JSON 文件时返回结构化的行，`offset` 按行；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
 
-附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
+附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；CSV / TSV / XLSX / JSON 附件不需要沙箱，Agent 用内置的只读工具 `read_attachment` 读成结构化的行（`{ columns, rows, totalRows, truncated }`，一次默认 200 行、最多 500 行、64 KB，见 [CARDS.md](CARDS.md) 第 3 节）；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
 
 图片：`images: [{ data: base64, mimeType }]` 最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接要勾选「支持图片输入」，否则 400。附件里的图片在连接支持图片时会同时作为图片内容发给模型，不支持时按普通文件处理。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`。
 

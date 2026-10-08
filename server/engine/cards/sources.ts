@@ -92,6 +92,7 @@ export async function stepSourcesFor(
       stepId,
       label: labelOf(r.toolName),
       ok: !r.isError && r.toolName !== SHOW_CARD,
+      ...(r.toolName === SHOW_CARD ? { card: true } : {}),
       value: parse(text),
       text,
     };

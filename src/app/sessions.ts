@@ -42,13 +42,17 @@ export function sessionBadges(s: Session): SessionBadges {
 }
 
 const waiting = (s: Pick<Session, "activeRun" | "activeRunStatus">) => !!s.activeRun && s.activeRunStatus === "awaiting_approval";
-/** 正在等人确认的会话数（K-31：浏览器标签标题上提醒，离开页面也看得到）；active = bootstrap / 轮询给的运行中会话 */
-export const pendingApprovalCount = (active: Pick<Session, "activeRun" | "activeRunStatus">[]) => active.filter(waiting).length;
-/** 「待确认」点了去哪：最近一个在等人确认的会话（调试会话也算——它不在「最近」里，更需要这个入口） */
+/**
+ * 等你处理的确认与提问总数（K-31：浏览器标签标题上提醒，离开页面也看得到；侧栏「等你处理 N」）：在等人的会话各自的 pendingCount 加起来，
+ * 与会话里运行状态条的「N 项等你处理」是同一个口径。服务端还没给出数（旧数据、刚变成等人）时这个会话按 1 算。
+ */
+export const pendingApprovalCount = (active: Pick<Session, "activeRun" | "activeRunStatus" | "pendingCount">[]) =>
+  active.filter(waiting).reduce((n, s) => n + Math.max(1, s.pendingCount ?? 0), 0);
+/** 「等你处理」点了去哪：最近一个在等人的会话（调试会话也算——它不在「最近」里，更需要这个入口） */
 export function nextPendingSession(active: Session[]): Session | null {
   return active.filter(waiting).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
 }
-export const titleWithPending = (base: string, n: number) => (n > 0 ? t("（{n} 项待确认）", { n }) + base : base);
+export const titleWithPending = (base: string, n: number) => (n > 0 ? t("（{n} 项等你处理）", { n }) + base : base);
 
 /** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要轮询运行状态（spec §5.4，轻量接口 GET /sessions/active）。 */
 export function shouldPoll(active: Pick<Session, "id" | "activeRun">[], currentSessionId: string | null): boolean {
@@ -56,8 +60,11 @@ export function shouldPoll(active: Pick<Session, "id" | "activeRun">[], currentS
 }
 
 /** 两次轮询之间运行中的会话有没有变化（增减、换了运行、状态变了）：变了才刷新「最近」等 */
-export function activityChanged(prev: Pick<Session, "id" | "activeRun" | "activeRunStatus">[], next: Pick<Session, "id" | "activeRun" | "activeRunStatus">[]): boolean {
-  const key = (l: typeof prev) => l.map((s) => `${s.id}:${s.activeRun ?? ""}:${s.activeRunStatus ?? ""}`).sort().join("|");
+export function activityChanged(
+  prev: Pick<Session, "id" | "activeRun" | "activeRunStatus" | "pendingCount">[],
+  next: Pick<Session, "id" | "activeRun" | "activeRunStatus" | "pendingCount">[],
+): boolean {
+  const key = (l: typeof prev) => l.map((s) => `${s.id}:${s.activeRun ?? ""}:${s.activeRunStatus ?? ""}:${s.pendingCount ?? ""}`).sort().join("|");
   return key(prev) !== key(next);
 }
 

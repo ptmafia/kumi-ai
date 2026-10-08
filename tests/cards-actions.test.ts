@@ -11,6 +11,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, insertRow } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { stripReminder } from "./helpers/scripted-model.ts";
 
 await setupTestDb("cards-actions");
 const model = await startScriptedModel();
@@ -70,7 +71,7 @@ test("点 reply 按钮：消息里是人话一行 + <card_action> 块；模型�
   assert.equal(r.status, 201, r.text);
   await app.waitRun(r.body.runId);
   const sent = model.bodies.at(-1).messages.filter((m: any) => m.role === "user").at(-1);
-  const text = typeof sent.content === "string" ? sent.content : sent.content.map((c: any) => c.text).join("");
+  const text = stripReminder(typeof sent.content === "string" ? sent.content : sent.content.map((c: any) => c.text).join(""));
   assert.match(text, /^点了「用选中的版本」；选了「版本 B」「版本 C」；「版本 B」 5 星；「版本 B」批注：语气再强一点\n顺便出个英文版\n\n<card_action>\n/);
   const block = JSON.parse(text.slice(text.indexOf("<card_action>") + 14, text.indexOf("</card_action>")));
   assert.deepEqual(block.selected, [{ id: "B", title: "版本 B" }, { id: "C", title: "版本 C" }]);
@@ -89,7 +90,7 @@ test("英文界面发出的卡片动作用英文写人话那一行", async () =>
   assert.equal(r.status, 201);
   await app.waitRun((await r.json()).runId);
   const sent = model.bodies.at(-1).messages.filter((m: any) => m.role === "user").at(-1);
-  const text = typeof sent.content === "string" ? sent.content : sent.content.map((c: any) => c.text).join("");
+  const text = stripReminder(typeof sent.content === "string" ? sent.content : sent.content.map((c: any) => c.text).join(""));
   assert.match(text, /^Clicked "用选中的版本"; selected "版本 A"\n/);
 });
 

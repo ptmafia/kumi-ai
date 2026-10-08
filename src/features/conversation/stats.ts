@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { plainTitle } from "../../../shared/session-title.ts";
 
 /**
- * 页头统计是整场会话的累计值（spec §7.1）；只有存在真实模型运行时才显示 token，不显示成本。
+ * 页头统计是整场会话的累计值（spec §7.1）；只有存在真实模型运行、且已经有用量时才显示 token，不显示成本。
  * 同一行的数字口径一致，都按整个会话（含没在显示的其他分支）：工具调用、tokens、费用是全部顶层运行的合计
  * （运行不记录属于哪条分支，按分支拆只能按时间猜，不可靠）；「轮」= 用户提问的次数（一问一答算一轮）=
  * 当前显示的用户消息数 + 其他分支上的提问数（otherBranches，来自会话详情）。
@@ -16,7 +16,8 @@ export function sessionStats(runs: Run[], turns: Pick<Turn, "user">[], otherBran
   return {
     turns: turns.filter((x) => x.user).length + otherBranches,
     toolCalls: runs.reduce((a, r) => a + (r.toolCalls || 0), 0),
-    tokens: live ? runs.reduce((a, r) => a + (r.inputTokens || 0) + (r.outputTokens || 0), 0) : null,
+    // 还没有用量（运行刚开始、模型还没返回）时不显示，避免页头出现「0 tokens」
+    tokens: live ? runs.reduce((a, r) => a + (r.inputTokens || 0) + (r.outputTokens || 0), 0) || null : null,
     /** 模型费用（美元）：按连接单价累计；只有演示运行时为 null */
     cost: live ? runs.reduce((a, r) => a + (r.cost || 0), 0) : null,
   };

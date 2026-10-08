@@ -303,6 +303,8 @@ const ALL_VIEWPORTS = [
 ];
 const VIEWPORTS = ALL_VIEWPORTS.filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
 const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
+/** 只跑部分（调试用）：CARDS_WALK_SECTIONS=cards,action,confirm,question */
+const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "cards,action,confirm,question").split(","));
 const errors = [];
 let shots = 0;
 let checks = 0;
@@ -348,8 +350,11 @@ try {
     if (r.status !== 201) throw new Error("发起运行失败：" + JSON.stringify(r.body));
     return waitRun(r.body.runId, done);
   };
+  // 账号语言与本机记下的不同时，应用加载后会自己整页刷新一次（src/lib/i18n.ts adoptAccountLocale）：
+  // 本机也一起改掉，免得之后的操作做到一半页面被刷新、卡片上的选择被清空
   const setLocale = async (l) => {
     await api("PATCH", "/auth/locale", { locale: l });
+    await page.evaluate((l) => localStorage.setItem("kumi-locale", l), l);
   };
   /** 几何检查 + 每张卡片截图 */
   const inspect = async (label, sid) => {
@@ -411,7 +416,7 @@ try {
     if (cards.some((m) => m.data.isError)) throw new Error("有卡片报错：" + cards.filter((m) => m.data.isError).map((m) => textOf(m.data)).join(" | "));
   });
 
-  for (const l of LOCALES) {
+  for (const l of SECTIONS.has("cards") ? LOCALES : []) {
     await setLocale(l);
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -445,7 +450,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // ---- 2. 卡片动作与存为资产
-  await step("卡片动作：选两版、打星、批注后点按钮", async () => {
+  if (SECTIONS.has("action")) await step("卡片动作：选两版、打星、批注后点按钮", async () => {
     await page.goto(base + `/#/c/${sid}`);
     await page.reload();
     // 先像用户一样往上滚一下，离开「贴底跟随」，再滚到对比卡片
@@ -463,10 +468,25 @@ try {
       }
     };
     const btn = compare.getByRole("button", { name: "用选中的版本" });
+    // 对比卡片比视口高：滚到卡片顶部时，吸底的动作栏仍在视口里
+    {
+      const card = await compare.boundingBox();
+      const vh = page.viewportSize().height;
+      const b = await btn.boundingBox();
+      if (card && card.height > vh - 120 && (!b || b.y + b.height > vh)) throw new Error(`动作栏没有吸底：按钮底边 ${b && Math.round(b.y + b.height)}，视口高 ${vh}`);
+    }
     if (!(await btn.isDisabled())) throw new Error("没选时按钮应该不可点");
     await act("提示没选", () => compare.getByText("先在卡片上选择，再点「用选中的版本」").waitFor({ timeout: 5000 }));
     await act("选版本 2", () => compare.getByRole("checkbox", { name: /选择「版本 2」/ }).click({ timeout: 5000 }));
     await act("选版本 3", () => compare.getByRole("checkbox", { name: /选择「版本 3」/ }).click({ timeout: 5000 }));
+    // 窗口在宽窄档之间切换（外壳换布局）时，页面不能被重新挂载：卡片上的选择要还在
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(300);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(300);
+    await compare.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    const checked = await compare.getByRole("checkbox", { name: /选择「版本 [23]」/ }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-checked")));
+    if (checked.length !== 2 || checked.some((c) => c !== "true")) throw new Error("窗口宽窄切换后，卡片上的选择没了：" + checked.join(","));
     await act("打星", () => compare.getByRole("radio", { name: "4 星" }).nth(1).click({ timeout: 5000 }));
     await act("写批注", () => compare.getByRole("button", { name: "写批注" }).nth(1).click({ timeout: 5000 }));
     await act("填批注", () => compare.getByRole("textbox").first().fill("语气再强一点", { timeout: 5000 }));
@@ -487,16 +507,34 @@ try {
     await page.getByText("收到你的选择", { exact: false }).first().waitFor({ timeout: 15000 });
     await shot("卡片动作-发出后");
   });
-  await step("存为资产并在资产库打开", async () => {
+  if (SECTIONS.has("action")) await step("存为资产并在资产库打开", async () => {
     const kpi = page.locator('[data-card="kpi"]').first();
     await kpi.scrollIntoViewIfNeeded();
     await kpi.getByRole("button", { name: "卡片操作" }).click();
     await page.getByRole("menuitem", { name: "存到资产库" }).click();
-    await page.getByText("已存到资产库", { exact: false }).first().waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "查看" }).first().click();
-    await page.waitForURL(/#\/(assets|a)\//, { timeout: 10000 }).catch(() => undefined);
-    await page.locator('[data-card="kpi"]').first().waitFor({ timeout: 10000 });
+    // 先起名：默认是卡片标题，可以改
+    const title = await kpi.locator("h3").first().innerText();
+    const dialog = page.getByRole("dialog");
+    const input = dialog.getByRole("textbox", { name: "名称" });
+    if ((await input.inputValue()) !== title) throw new Error(`起名默认值不是卡片标题：${await input.inputValue()}`);
+    await page.waitForTimeout(300); // 等对话框的入场动画播完再截图
+    await shot("存卡片-起名");
+    await input.fill(title + "（复盘）");
+    await dialog.getByRole("button", { name: "保存" }).click();
+    const must = (what, p) => p.catch((e) => { throw new Error(`${what}：${e.message.split("\n")[0]}`); });
+    await must("保存后的提示", page.getByText("已存到资产库", { exact: false }).first().waitFor({ timeout: 10000 }));
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "查看", exact: true }).first().click();
+    await must("打开资产详情", page.waitForURL(/#\/(assets|a)\//, { timeout: 10000 }));
+    await must("资产详情里的卡片", page.locator('[data-card="kpi"]').first().waitFor({ timeout: 10000 }));
+    await must("资产名是起的名字", page.getByRole("heading", { level: 1, name: title + "（复盘）" }).waitFor({ timeout: 10000 }));
     await shot("资产详情-卡片");
+    // 资产详情页 ⋯ 里重命名
+    await page.getByRole("button", { name: "资产操作" }).click();
+    await page.getByRole("menuitem", { name: "重命名" }).click();
+    await page.getByRole("dialog").getByRole("textbox", { name: "名称" }).fill("上周总览");
+    await page.getByRole("dialog").getByRole("button", { name: "保存" }).click();
+    await must("重命名后的标题", page.getByRole("heading", { level: 1, name: "上周总览" }).waitFor({ timeout: 10000 }));
+    await shot("资产详情-重命名后");
   });
 
   // ---- 3. 带预览的确认卡
@@ -537,7 +575,7 @@ try {
     await page.reload();
     await verify(page.locator("[data-approval]").first(), r.body.runId);
   };
-  await step("确认卡：邮件（改主题与时间后执行）", () =>
+  if (SECTIONS.has("confirm")) await step("确认卡：邮件（改主题与时间后执行）", () =>
     confirm("[确认 邮件] 把召回邮件发出去", "邮件", async (card, runId) => {
       await card.getByText("48,210").first().waitFor({ timeout: 10000 });
       await card.getByRole("button", { name: "修改" }).click();
@@ -553,7 +591,7 @@ try {
       await shot("确认-邮件-执行后");
     }),
   );
-  await step("确认卡：Meta 广告", () =>
+  if (SECTIONS.has("confirm")) await step("确认卡：Meta 广告", () =>
     confirm("[确认 Meta] 建广告", "Meta", async (card, runId) => {
       await card.getByText("立即购买").first().waitFor();
       await card.getByRole("button", { name: "允许执行" }).click();
@@ -561,7 +599,7 @@ try {
       if (sent.meta.length !== 1) throw new Error("平台没收到建广告请求");
     }),
   );
-  await step("确认卡：Google 搜索广告", () =>
+  if (SECTIONS.has("confirm")) await step("确认卡：Google 搜索广告", () =>
     confirm("[确认 Google] 建搜索广告", "Google", async (card, runId) => {
       await card.getByText("第 1 条标题长度 34，超过上限 30", { exact: false }).first().waitFor();
       await card.getByRole("button", { name: "允许执行" }).click();
@@ -569,7 +607,7 @@ try {
       if (sent.google.length !== 1) throw new Error("平台没收到建广告请求");
     }),
   );
-  await step("确认卡：改预算（只有影响面）", async () => {
+  if (SECTIONS.has("confirm")) await step("确认卡：改预算（只有影响面）", async () => {
     const s = await newSession();
     const r = await api("POST", `/sessions/${s}/runs`, { input: "[确认 预算] 把日预算降到 8 万" });
     const run = await waitRun(r.body.runId, (x) => x.status === "awaiting_approval");
@@ -583,7 +621,7 @@ try {
     await waitRun(r.body.runId);
   });
   // ---- 4. 提问卡
-  await step("提问卡：几何检查、吸底的提交按钮、填写后提交", async () => {
+  if (SECTIONS.has("question")) await step("提问卡：几何检查、吸底的提交按钮、填写后提交", async () => {
     const s = await newSession();
     const r = await api("POST", `/sessions/${s}/runs`, { input: "[提问] 帮我策划双十一活动" });
     await waitRun(r.body.runId, (x) => x.status === "awaiting_approval");
@@ -626,7 +664,7 @@ try {
     await page.getByText("你的回答：", { exact: false }).first().waitFor({ timeout: 10000 });
     await shot("提问-回答后");
   });
-  await step("提问卡：跳过，让 Agent 自己判断", async () => {
+  if (SECTIONS.has("question")) await step("提问卡：跳过，让 Agent 自己判断", async () => {
     const s = await newSession();
     const r = await api("POST", `/sessions/${s}/runs`, { input: "[提问] 再策划一个" });
     await waitRun(r.body.runId, (x) => x.status === "awaiting_approval");

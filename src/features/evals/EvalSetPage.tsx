@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CircleAlert, Download, Pencil, Plus, Share2, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, put } from "@/api";
+import { api, del, patch, post } from "@/api";
+import { SearchInput } from "@/components/SearchInput";
+import { usePinyin } from "@/lib/search";
 import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
 import { EmptyState } from "@/components/EmptyState";
@@ -12,7 +14,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { Bootstrap } from "../../../shared/types";
 import { ShareDialog } from "../assets/ShareDialog";
-import { metricLabel, parseCases } from "./model";
+import { CASE_PAGE, casePatch, filterCases, metricLabel, parseCases } from "./model";
+
+/** 用例超过 8 条时出现搜索框 */
+const CASE_SEARCH_THRESHOLD = 8;
 import { StartEvalDialog } from "./parts";
 import type { EvalSet, EvalSetCase } from "./types";
 import { t } from "@/lib/i18n";
@@ -35,17 +40,38 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
     }
   }, [setId]);
   useEffect(() => void load(), [load]);
-  const save = async (cases: EvalSetCase[], done: string) => {
+  // 增删改按条调用接口（不再整份覆盖，两人同时改不同的用例不会互相冲掉）；失败时提示并保持原样
+  const attempt = async (work: () => Promise<void>, done: string) => {
     try {
-      // 新建 / 导入的用例还没有 id：交给服务端生成
-      setSet(await put<EvalSet>(`/evals/sets/${encodeURIComponent(setId)}`, { cases: cases.map(({ id, ...c }) => (id ? { id, ...c } : c)) }));
+      await work();
       toast.success(done);
       return true;
     } catch (e) {
       toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+      // 用例可能已被别人删掉：重新拉一次，界面和服务端一致
+      if ((e as { status?: number }).status === 404) void load();
       return false;
     }
   };
+  const base = `/evals/sets/${encodeURIComponent(setId)}`;
+  // 新建 / 导入：追加，id 由服务端生成；返回整个评估集
+  const addCases = (added: Omit<EvalSetCase, "id">[], done: string) => attempt(async () => setSet(await post<EvalSet>(`${base}/cases`, { cases: added })), done);
+  const updateCase = (c: EvalSetCase) =>
+    attempt(async () => {
+      const r = await patch<{ case: EvalSetCase }>(`${base}/cases/${encodeURIComponent(c.id)}`, casePatch(c));
+      setSet((s) => (s ? { ...s, data: { ...s.data, cases: (s.data.cases ?? []).map((x) => (x.id === r.case.id ? r.case : x)) } } : s));
+    }, t("已保存"));
+  const removeCase = (c: EvalSetCase) =>
+    attempt(async () => {
+      await del(`${base}/cases/${encodeURIComponent(c.id)}`);
+      setSet((s) => (s ? { ...s, data: { ...s.data, cases: (s.data.cases ?? []).filter((x) => x.id !== c.id) } } : s));
+    }, t("已删除"));
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(CASE_PAGE);
+  useEffect(() => setLimit(CASE_PAGE), [query]);
+  const pinyin = usePinyin(query);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
+  const shown = useMemo(() => filterCases(set?.data.cases ?? [], query), [set, query, pinyin]);
   if (error)
     return (
       <EmptyState
@@ -147,8 +173,24 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
             }
           />
         ) : (
+          <>
+          {cases.length > CASE_SEARCH_THRESHOLD && (
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <SearchInput value={query} onChange={setQuery} placeholder={t("搜索用例（输入、期望输出、工具、标签）")} className="w-80" />
+              {query.trim() && <span className="text-caption tabular-nums text-ink-3">{t("{n} 条匹配", { n: shown.length })}</span>}
+            </div>
+          )}
+          {!shown.length && (
+            <div className="rounded-lg border border-border-soft bg-surface px-4 py-6 text-center">
+              <p className="m-0 text-ui text-ink-2">{t("没有匹配「{q}」的用例", { q: query.trim() })}</p>
+              <Button variant="ghost" size="sm" className="mt-1" onClick={() => setQuery("")}>
+                {t("清空搜索")}
+              </Button>
+            </div>
+          )}
+          {shown.length > 0 && (
           <ol aria-label={t("用例")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
-            {cases.map((c, i) => (
+            {shown.slice(0, limit).map(({ c, index: i }) => (
               <li key={c.id} className="flex items-start gap-3 border-b border-divider px-4 py-3 last:border-b-0">
                 <span className="w-6 shrink-0 pt-0.5 text-right text-caption tabular-nums text-ink-3">{i + 1}</span>
                 <div className="min-w-0 flex-1">
@@ -179,7 +221,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                           description: c.input.slice(0, 200),
                           confirmLabel: t("删除"),
                           onConfirm: async () => {
-                            if (!(await save(cases.filter((x) => x.id !== c.id), t("已删除")))) throw new Error(t("保存失败"));
+                            if (!(await removeCase(c))) throw new Error(t("保存失败"));
                           },
                         })
                       }
@@ -191,6 +233,16 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
               </li>
             ))}
           </ol>
+          )}
+          {shown.length > limit && (
+            <div className="mt-3 flex items-center gap-3 text-caption text-ink-3">
+              <span className="tabular-nums">{t("已显示 {shown} / 共 {total} 项", { shown: limit, total: shown.length })}</span>
+              <Button variant="secondary" size="sm" onClick={() => setLimit((n) => n + CASE_PAGE)}>
+                {t("再显示 {n} 个", { n: Math.min(CASE_PAGE, shown.length - limit) })}
+              </Button>
+            </div>
+          )}
+          </>
         )}
       </div>
       {editing && (
@@ -198,8 +250,8 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
           initial={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSave={async (c) => {
-            const next = editing === "new" ? [...cases, c] : cases.map((x) => (x.id === c.id ? c : x));
-            if (await save(next, editing === "new" ? t("已添加") : t("已保存"))) setEditing(null);
+            const ok = editing === "new" ? await addCases([(({ id: _id, ...rest }) => rest)(c)], t("已添加")) : await updateCase(c);
+            if (ok) setEditing(null);
           }}
         />
       )}
@@ -207,7 +259,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
         <ImportDialog
           onClose={() => setImporting(false)}
           onImport={async (added) => {
-            if (await save([...cases, ...added.map((c) => ({ ...c, id: "" }) as EvalSetCase)], t("已导入 {n} 条", { n: added.length }))) setImporting(false);
+            if (await addCases(added, t("已导入 {n} 条", { n: added.length }))) setImporting(false);
           }}
         />
       )}

@@ -477,5 +477,6 @@ const dict: Record<string, string> = {
   "audit::发布系统集成": "Published integration",
   "audit::把系统集成改回草稿": "Reverted integration to draft",
   "排序方式无效": "Invalid sort order",
+  "找不到这条用例，可能已被删除": "Case not found. It may have been deleted.",
 };
 export default dict;

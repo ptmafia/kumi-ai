@@ -61,15 +61,15 @@
    */
   :lang(ja) body {
     line-break: strict;
+    /* word-break 会继承：放在 body 上，div / span 里的说明文字也按词组断行（只写在 p、label 等元素上时，
+       放在 div 里的说明会断成「バージョンと / して」）。不影响 truncate、whitespace-nowrap：那是 white-space，不是 word-break */
+    word-break: auto-phrase;
     /* break-word 不改变最小内容宽度：表格单元格、flex 子项不会被挤成一两个字宽；
        超长不可断的串（URL、ID）只在正文段落里用 anywhere 强制断开 */
     overflow-wrap: break-word;
   }
   :lang(ja) :is(p, li, dd, blockquote) {
     overflow-wrap: anywhere;
-  }
-  :lang(ja) :is(h1, h2, h3, h4, h5, h6, p, li, dt, dd, label, button, [role="button"], th, td, figcaption, blockquote) {
-    word-break: auto-phrase;
   }
   :lang(ja) :is(p, li, dd, blockquote, figcaption) {
     text-wrap: pretty;

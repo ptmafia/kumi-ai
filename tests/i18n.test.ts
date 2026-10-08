@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DICTS, BY_MODULE } from "../shared/i18n/locales/index.ts";
-import { interpolate, normalizeLocale, parseAcceptLanguage, pickLocale, translate } from "../shared/i18n/index.ts";
+import { interpolate, keepNumberWithUnit, normalizeLocale, parseAcceptLanguage, pickLocale, translate } from "../shared/i18n/index.ts";
 
 import { found } from "./helpers/i18n-scan.ts";
 
@@ -75,4 +75,11 @@ test("日文译文守 docs/copy-style.md 日文节：半角英数与假名・汉
     if (anata.test(v) && v !== "（あなた）") bad.push(`第 10 条：「${k}」→「${v}」`);
   }
   assert.deepEqual(bad, []);
+});
+
+test("日文界面：数字与后面的单位之间用不换行空格（窄处不断成「最新の 20 / 件」），其余空格不动", () => {
+  assert.equal(keepNumberWithUnit("最新の 20 件まで保持されます。"), "最新の 20\u00a0件まで保持されます。");
+  assert.equal(keepNumberWithUnit("4 つのツール"), "4\u00a0つのツール");
+  assert.equal(keepNumberWithUnit("API キー · v3 の内容"), "API キー · v3\u00a0の内容");
+  assert.equal(keepNumberWithUnit("Studio が 2 MB"), "Studio が 2 MB");
 });

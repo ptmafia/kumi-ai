@@ -70,6 +70,21 @@ try {
         await page.waitForLoadState("networkidle");
         await page.waitForTimeout(500);
         await page.screenshot({ path: join(out, `${lang}-${name}.png`) });
+        if (lang === "ja") {
+          // 日文按词组断行要覆盖所有说明文字（div、span 里的也算），否则会断成「バージョンと / して」；显式 break-all 的除外
+          const loose = await page.evaluate(() => {
+            const found = [];
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              const el = n.parentElement;
+              if (!el || !el.offsetParent || !/[ぁ-ヿ]/.test(n.textContent)) continue;
+              const wb = getComputedStyle(el).wordBreak;
+              if (wb !== "auto-phrase" && wb !== "break-all") found.push(`${el.tagName.toLowerCase()}「${n.textContent.trim().slice(0, 20)}」word-break=${wb}`);
+            }
+            return found;
+          });
+          for (const s of loose.slice(0, 5)) problems.push(`[ja ${name}] ${s}`);
+        }
         if (lang === "en") {
           // 侧栏里的会话名、工作空间名是用户内容；其余可见文字里不能有汉字
           const leftovers = await page.evaluate((re) => {

@@ -43,23 +43,21 @@ const EMPTY_TITLE: Record<AgentFilter, string> = {
 };
 
 /** Agent 列表（spec §8）：搜索（名称、拼音、描述）、筛选（全部 / 我的 / 共享给我 / 已发布 / 草稿）、排序（最近更新 / 名称 / 最近使用）、三列卡片。 */
-export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refresh: () => Promise<void>; q?: string }) {
   // 权限判断统一走 permissions（M1 终审 M8 之后 src 里不再直接比较 role）
   const canEdit = canEditRole(data.workspace.role);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(q);
   const [filter, setFilter] = useState<AgentFilter>("all");
   const [sort, setSort] = useState<AgentSort>("updated");
   const agents = useMemo(() => data.resources.filter((r) => r.kind === "agent") as AgentResource[], [data.resources]);
   const me = data.user.id;
   const counts = agentFilterCounts(agents, me);
-  const lastUsed = useMemo(() => agentLastUsed(data.sessions), [data.sessions]);
+  const lastUsed = useMemo(() => agentLastUsed(data.agentLastUsed), [data.agentLastUsed]);
   // 拼音库加载完（第一次输入字母时才拉）重算一次
   const pinyin = usePinyin(query);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 只用来触发重算
   const list = useMemo(() => filterAgents(agents, { query, filter, sort, me, lastUsed }), [agents, query, filter, sort, me, lastUsed, pinyin]);
   const actions = useAgentActions({ data, refresh });
-  const now = Date.now();
-  const runsTitle = data.runs.length >= 100 ? t("按最近 100 次运行统计，可能少算") : undefined;
   const create = canEdit ? (
     <Button onClick={() => go({ name: "agent", agentId: "new" })}>
       <Plus />
@@ -150,11 +148,10 @@ export function AgentListPage({ data, refresh }: { data: Bootstrap; refresh: () 
               key={a.id}
               agent={a}
               meta={agentMetaLine(a, data.resources)}
-              runsText={recentRunsText(recentRunCount(a.id, data.sessions, data.runs, now))}
-              runsTitle={runsTitle}
+              runsText={recentRunsText(recentRunCount(a.id, data.agentRuns7d ?? {}))}
               canEdit={canEdit}
               canStart={canRun(data.workspace.role)}
-              deleteBlockedReason={deleteBlockedReason(a.id, data.sessions)}
+              deleteBlockedReason={deleteBlockedReason(a.id, data.activeSessions)}
               onStart={() => go({ name: "home", agentId: a.id })}
               onOpen={() => go({ name: "agent", agentId: a.id })}
               onCopy={() => void actions.copy(a)}

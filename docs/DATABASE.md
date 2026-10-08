@@ -92,6 +92,16 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000024000-AppCreation`：`asset_templates`（团队模板）、`app_builds`（应用制作中的记录）。
 - `1758000025000-AgentEval`：`asset_evalsets`（评估集）、`eval_runs`（评估任务）、`eval_results`（逐条结果，兼作队列）、`eval_policies`（Agent 的自动评估设置）。
 - `1758000026000-Integrations`：`asset_integrations`（系统集成定义与工作空间凭据）、`integration_credentials`（每个人的凭据，一人一份）、`oauth_states.data`（PKCE verifier 与发起类型）。mysql 上这两张表的凭据列是 `MEDIUMTEXT`。
+- `1758000028500-SessionKind`：`sessions.kind`（`conversation` / `debug` / `eval` / `app` / `api`，默认 `conversation`）与发起人
+  `sessions.createdBy`。存量会话按旧规则回填（带 `appRef` → `app`；名称以三种语言的「调试 · 」开头 → `debug`；以「[评估]」开头 → `eval`），
+  发起人取会话资产的所有者（应用会话是使用者）；只动 `createdBy` 为空的旧行，重复执行不会把新会话按名字改类型。
+  索引 `idx_sessions_kind (workspaceId, kind, archived, updatedAt)`（会话列表、侧边栏「最近」）与
+  `idx_sessions_creator (workspaceId, createdBy, kind, updatedAt)`（按发起人查），pg 上 `CONCURRENTLY`。之后类型只在建会话时写入，不再看名称。
+- `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`（pg 上 `CONCURRENTLY`），评估任务列表不限定 Agent 时按时间倒序翻页。
+
+会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
+（自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
+的 `LIKE`（转义 `% _ !`）。`lastPreview` 在每次运行开始时写入（最后一次提问的前 200 字）。
 ### 存量 sqlite 升级注意事项
 
 只有当 `showMigrations()` 判断确实有待执行的迁移时，`initDb()` 才会在跑迁移之前对 sqlite

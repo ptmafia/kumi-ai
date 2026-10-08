@@ -487,5 +487,10 @@ const dict: Record<string, string> = {
   "把文件放进沙箱失败：{error}": "Couldn't put the file in the sandbox: {error}",
   "排序方式无效": "Invalid sort order",
   "找不到这条用例，可能已被删除": "Case not found. It may have been deleted.",
+  "会话类型不正确": "Invalid conversation type",
+  "archived 只能是 0、1 或 all": "archived must be 0, 1, or all",
+  "这份内容不完整，请刷新后再保存": "This content is incomplete. Refresh and save again.",
+  "评估类型不正确": "Invalid eval type",
+  "评估状态不正确": "Invalid eval status",
 };
 export default dict;

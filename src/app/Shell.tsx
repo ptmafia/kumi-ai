@@ -79,7 +79,7 @@ function ShellLayout({
   };
   const unread = data.unreadNotifications ?? 0;
   // K-31：有会话在等人确认时，浏览器标签标题前面提醒（切到别的标签页也看得到）
-  const pendingApprovals = pendingApprovalCount(data.sessions, data.runs);
+  const pendingApprovals = pendingApprovalCount(data.activeSessions);
   useEffect(() => {
     document.title = titleWithPending(t("Kumi · 组建你的 Agent 团队"), pendingApprovals);
   }, [pendingApprovals]);

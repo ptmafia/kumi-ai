@@ -6,43 +6,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
 const { SessionList } = await import("../src/app/SessionList.tsx");
-const { sessionKind } = await import("../shared/session-kind.ts");
-const { filterSessions } = await import("../src/features/sessions/filter.ts");
 const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
 const tip = (el: any) => h(TooltipProvider, null, el);
 
 const session = (id: string, extra: any = {}) =>
-  ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, ...extra }) as any;
-const boot = (sessions: any[], role = "owner") => ({ sessions, runs: [], resources: [], workspace: { id: "w", name: "工作空间", role } }) as any;
+  ({ id, agentId: "a", name: "会话 " + id, archived: 0, createdAt: 1, updatedAt: Date.now(), activeRun: null, kind: "conversation", ...extra }) as any;
+const boot = (recentSessions: any[], role = "owner", activeSessions: any[] = []) => ({ recentSessions, activeSessions, agentRuns7d: {}, resources: [], workspace: { id: "w", name: "工作空间", role } }) as any;
 const noop = async () => {};
 
-test("sessionKind：调试（三种语言的前缀）、评估、应用发起的会话各自认得出来，其余是真实会话", () => {
-  assert.equal(sessionKind({ name: "周报" }), "chat");
-  assert.equal(sessionKind({ name: "调试 · 助手" }), "debug");
-  assert.equal(sessionKind({ name: "Debug · Helper" }), "debug");
-  assert.equal(sessionKind({ name: "[评估] 回归集 · 3" }), "eval");
-  assert.equal(sessionKind({ name: "周报", appRef: "res:x" }), "app");
-});
-
-test("侧栏「最近」只列真实会话：调试、评估、应用发起的会话都不列", () => {
-  const html = renderToStaticMarkup(
-    h(SessionList, {
-      data: boot([session("real", { name: "真实会话" }), session("d", { name: "调试 · lovable" }), session("e", { name: "[评估] 集 · 1" }), session("app", { name: "应用里的会话", appRef: "res:1" })]),
-      route: { name: "home" },
-      refresh: noop,
-    }),
-  );
+test("侧栏「最近」= bootstrap 的 recentSessions（服务端按类型取的真实会话，评估会话再多也挤不掉）；没有时写「还没有会话」", () => {
+  const html = renderToStaticMarkup(h(SessionList, { data: boot([session("real", { name: "真实会话" })]), route: { name: "home" }, refresh: noop }));
   assert.match(html, /真实会话/);
-  assert.doesNotMatch(html, /lovable/);
-  assert.doesNotMatch(html, /\[评估\]/);
-  assert.doesNotMatch(html, /应用里的会话/);
-});
-
-test("全部会话：默认不显示调试与评估会话；「调试」「评估」筛选各自列出", () => {
-  const list = [session("real", { name: "真实" }), session("app", { name: "应用", appRef: "res:1" }), session("d", { name: "调试 · x" }), session("e", { name: "[评估] y" })];
-  assert.deepEqual(filterSessions(list, { archived: false, query: "" }).map((s) => s.id).sort(), ["app", "real"]);
-  assert.deepEqual(filterSessions(list, { archived: false, query: "", kind: "debug" }).map((s) => s.id), ["d"]);
-  assert.deepEqual(filterSessions(list, { archived: false, query: "", kind: "eval" }).map((s) => s.id), ["e"]);
+  assert.match(renderToStaticMarkup(h(SessionList, { data: boot([]), route: { name: "home" }, refresh: noop })), /还没有会话/);
 });
 
 test("「商店管理」不在侧边栏的「应用」里（平台管理员也不在）", async () => {
@@ -79,8 +54,9 @@ const fullBoot = (role: string, extra: any = {}) =>
     workspaces: [{ id: "w", name: "工作空间", role }],
     workspace: { id: "w", name: "工作空间", role },
     resources: [1, 2, 3, 4, 5].map((i) => ({ id: "a" + i, kind: "agent", name: "Agent " + i, data: {} })),
-    sessions: [session("s1", { name: "真实会话", agentId: "a1" })],
-    runs: [],
+    recentSessions: [session("s1", { name: "真实会话", agentId: "a1" })],
+    activeSessions: [],
+    agentRuns7d: {},
     apps: { pinned: [] },
     isPlatformAdmin: false,
     unreadNotifications: 0,
@@ -160,10 +136,13 @@ test("有等你确认的会话时：侧栏顶部「待确认」带数量（与�
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const { pendingApprovalCount } = await import("../src/app/sessions.ts");
   const data = fullBoot("member", {
-    sessions: [session("s1", { name: "真实会话", activeRun: "r1" }), session("s2", { name: "调试 · x", activeRun: "r2" }), session("s3", { name: "跑着", activeRun: "r3" })],
-    runs: [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "awaiting_approval" }, { id: "r3", status: "running" }],
+    activeSessions: [
+      session("s1", { name: "真实会话", activeRun: "r1", activeRunStatus: "awaiting_approval" }),
+      session("s2", { name: "x", kind: "debug", activeRun: "r2", activeRunStatus: "awaiting_approval" }),
+      session("s3", { name: "跑着", activeRun: "r3", activeRunStatus: "running" }),
+    ],
   });
-  assert.equal(pendingApprovalCount(data.sessions, data.runs), 2);
+  assert.equal(pendingApprovalCount(data.activeSessions), 2);
   const html = renderToStaticMarkup(tip(h(Sidebar, { data, route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   order(html, ['aria-label="通知"', "新会话", "搜索", 'aria-label="2 项待确认"', ">团队<"]);
   const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
@@ -175,18 +154,22 @@ test("有等你确认的会话时：侧栏顶部「待确认」带数量（与�
 
 test("「待确认」点了去最近一个在等确认的会话", async () => {
   const { nextPendingSession } = await import("../src/app/sessions.ts");
-  const sessions = [session("old", { activeRun: "r1", updatedAt: 1 }), session("new", { activeRun: "r2", updatedAt: 5 }), session("run", { activeRun: "r3", updatedAt: 9 })];
-  const runs = [{ id: "r1", status: "awaiting_approval" }, { id: "r2", status: "awaiting_approval" }, { id: "r3", status: "running" }] as any;
-  assert.equal(nextPendingSession(sessions, runs)?.id, "new");
-  assert.equal(nextPendingSession([], runs), null);
+  const active = [
+    session("old", { activeRun: "r1", activeRunStatus: "awaiting_approval", updatedAt: 1 }),
+    session("new", { activeRun: "r2", activeRunStatus: "awaiting_approval", updatedAt: 5 }),
+    session("run", { activeRun: "r3", activeRunStatus: "running", updatedAt: 9 }),
+  ];
+  assert.equal(nextPendingSession(active)?.id, "new");
+  assert.equal(nextPendingSession([]), null);
 });
 
 // —— 5. 最近会话更好区分 ——
 test("「最近」每条会话前有所属 Agent 的小标识（AgentAvatar 的颜色），悬停看得到 Agent 名与完整标题；状态图标保留", () => {
+  const s1 = session("s1", { name: "很长很长的会话标题", agentId: "w", activeRun: "r1" });
   const data = {
-    ...boot([session("s1", { name: "很长很长的会话标题", agentId: "w", activeRun: "r1" }), session("s2", { name: "另一个", agentId: "gone" })]),
+    // 运行状态以运行中的会话为准（轮询更新）
+    ...boot([s1, session("s2", { name: "另一个", agentId: "gone" })], "owner", [{ ...s1, activeRunStatus: "awaiting_approval" }]),
     resources: [{ id: "w", kind: "agent", name: "写手", data: { color: "violet" } }],
-    runs: [{ id: "r1", status: "awaiting_approval" }],
   };
   const html = renderToStaticMarkup(h(SessionList, { data, route: { name: "home" }, refresh: noop }));
   assert.match(html, /title="写手 · 很长很长的会话标题"[\s\S]*?bg-agent-violet-bg[\s\S]*?很长很长的会话标题/);

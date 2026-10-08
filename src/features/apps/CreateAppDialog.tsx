@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
   BookOpenText,
@@ -28,7 +28,11 @@ import { cn } from "@/lib/utils";
 import type { AppCreateReadiness, AppSummary } from "../../../shared/types";
 import type { LibraryItem } from "../assets/library";
 import { AppIcon } from "./AppIcon";
-import { BUILTIN_TEMPLATES, missingInfo, titleOf, type CreateMode } from "./creation";
+import { BUILTIN_TEMPLATES, materialsPath, missingInfo, titleOf, type CreateMode } from "./creation";
+import { SearchInput } from "@/components/SearchInput";
+import { Spinner } from "@/components/ui/spinner";
+import { pageFooter } from "@/lib/pagedList";
+import { usePagedList } from "@/lib/usePagedList";
 import { t } from "@/lib/i18n";
 
 const ICONS: Record<string, LucideIcon> = { ClipboardList, LayoutDashboard, BadgeCheck, Contact, NotebookPen, KanbanSquare, ListChecks, BookOpenText };
@@ -63,7 +67,8 @@ export function CreateAppDialog({
   // 迭代：默认回到最近一次发布所在的会话（完整对话上下文还在）；也可以开新会话（Agent 先读项目说明和改动记录）
   const [continueSession, setContinueSession] = useState(true);
   const [teamTemplates, setTeamTemplates] = useState<LibraryItem[] | null>(null);
-  const [assets, setAssets] = useState<LibraryItem[] | null>(null);
+  /** 选中的素材（列表翻页、搜索后它可能不在当前列表里，名字要记住） */
+  const [assetName, setAssetName] = useState("");
   const [apps, setApps] = useState<AppSummary[] | null>(null);
 
   useEffect(() => {
@@ -80,15 +85,11 @@ export function CreateAppDialog({
       api<Page>("/assets?kind=template&flat=1&limit=100")
         .then((p) => setTeamTemplates(p.items))
         .catch(() => setTeamTemplates([]));
-    if (mode === "asset" && !assets)
-      api<Page>("/assets?kind=page,file&flat=1&limit=100")
-        .then((p) => setAssets(p.items.filter((a) => a.permission !== "view" && (a.kind === "page" || a.summary?.mimeType === "application/zip"))))
-        .catch(() => setAssets([]));
     if (mode === "iterate" && !apps)
       api<AppSummary[]>("/apps")
         .then((list) => setApps(list.filter((a) => a.source === "workspace" && a.canEdit && a.available)))
         .catch(() => setApps([]));
-  }, [mode, teamTemplates, assets, apps]);
+  }, [mode, teamTemplates, apps]);
 
   const selectedApp = apps?.find((a) => a.ref === `res:${appId}`);
   const continuing = mode === "iterate" && !!selectedApp?.buildSessionId && continueSession;
@@ -211,21 +212,15 @@ export function CreateAppDialog({
               {mode === "asset" && (
                 <div className="flex flex-col gap-3">
                   <p className="m-0 text-caption text-ink-3">{t("已经有做好的 HTML 页面或项目包（zip）时，直接发布成应用；之后也能在会话里接着改。")}</p>
-                  {!assets ? (
-                    <Skeleton className="h-20 w-full" />
-                  ) : assets.length === 0 ? (
-                    <p className="m-0 text-ui text-ink-3">{t("资产库里没有你能编辑的 HTML 页面或项目包。")}</p>
-                  ) : (
-                    <ChoiceList
-                      label={t("选择资产")}
-                      items={assets.map((a) => ({ id: a.id, title: a.name, meta: a.kind === "page" ? t("HTML 页面") : t("项目包（zip）") }))}
-                      selected={assetId}
-                      onSelect={(id) => {
-                        setAssetId(id);
-                        if (!appName) setAppName(assets.find((a) => a.id === id)?.name.replace(/\.(zip|html?)$/i, "") ?? "");
-                      }}
-                    />
-                  )}
+                  <MaterialPicker
+                    selected={assetId}
+                    selectedName={assetName}
+                    onSelect={(a) => {
+                      setAssetId(a.id);
+                      setAssetName(a.name);
+                      if (!appName) setAppName(a.name.replace(/\.(zip|html?)$/i, ""));
+                    }}
+                  />
                   <label className="flex flex-col gap-1.5">
                     <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
                     <Input value={appName} maxLength={80} onChange={(e) => setAppName(e.target.value)} placeholder={t("英文小写最好，会出现在访问地址里")} />
@@ -483,7 +478,78 @@ function ContextOption({ checked, onSelect, title, hint }: { checked: boolean; o
   );
 }
 
-/** 单选列表（资产、应用、团队模板） */
+/**
+ * 「选素材」（规模化审查 S-48）：服务端只给我能编辑的 HTML 页面与 zip 项目包，按名称搜索（停顿 250ms）、
+ * 滚到底自动加载下一页、「已显示 n / 共 m 项」。以前取前 100 个再在前端筛，之后的素材永远选不到。
+ */
+function MaterialPicker({ selected, selectedName, onSelect }: { selected: string; selectedName: string; onSelect: (a: LibraryItem) => void }) {
+  const [query, setQuery] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(query), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const root = useRef<HTMLUListElement>(null);
+  const list = usePagedList<LibraryItem>((cursor) => materialsPath(q, cursor), [q], root);
+  const st = list.state;
+  const footer = st.status === "ready" ? pageFooter(st.items.length, st.total, !!st.nextCursor) : null;
+  return (
+    <div className="flex flex-col gap-2">
+      <SearchInput value={query} onChange={setQuery} placeholder={t("搜索页面或项目包")} />
+      {st.status === "loading" ? (
+        <Skeleton className="h-20 w-full" />
+      ) : st.status === "error" ? (
+        <p role="alert" className="m-0 flex items-center gap-2 text-caption text-err-fg">
+          {t("加载失败：{error}", { error: st.message })}
+          <Button variant="link" size="sm" onClick={() => void list.reload()}>
+            {t("重试")}
+          </Button>
+        </p>
+      ) : st.items.length === 0 ? (
+        <p className="m-0 text-ui text-ink-3">{q.trim() ? t("没有匹配「{q}」的页面或项目包", { q: q.trim() }) : t("资产库里没有你能编辑的 HTML 页面或项目包。")}</p>
+      ) : (
+        <ul ref={root} role="radiogroup" aria-label={t("选择资产")} className="m-0 flex max-h-56 list-none flex-col overflow-y-auto rounded-md border border-border-soft p-0">
+          {st.items.map((a) => (
+            <li key={a.id} className="border-b border-divider last:border-b-0">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selected === a.id}
+                onClick={() => onSelect(a)}
+                className={cn("flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:shadow-focus", selected === a.id && "bg-selected")}
+              >
+                <AppIcon name={a.name} className="size-6 rounded-md text-caption" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-ui font-medium text-ink" title={a.name}>
+                    {a.name}
+                  </span>
+                  <span className="block truncate text-caption text-ink-3">{a.kind === "page" ? t("HTML 页面") : t("项目包（zip）")}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {st.nextCursor && (
+            <li ref={(el) => void (list.sentinel.current = el)} className="flex items-center justify-center px-3 py-2 text-caption text-ink-3">
+              {st.append.status === "loading" ? (
+                <Spinner label={t("正在加载更多…")} className="size-3.5" />
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => void list.loadMore()}>
+                  {st.append.status === "error" ? t("重试") : t("加载更多")}
+                </Button>
+              )}
+            </li>
+          )}
+        </ul>
+      )}
+      <div className="flex items-center justify-between gap-2 text-caption text-ink-3">
+        <span className="min-w-0 truncate">{selected && selectedName ? t("已选：{name}", { name: selectedName }) : ""}</span>
+        {footer && <span className="shrink-0 tabular-nums">{footer}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** 单选列表（应用、团队模板） */
 function ChoiceList({ label, items, selected, onSelect }: { label: string; items: { id: string; title: string; meta?: string; iconUrl?: string }[]; selected: string; onSelect: (id: string) => void }) {
   return (
     <ul role="radiogroup" aria-label={label} className="m-0 flex max-h-56 list-none flex-col overflow-y-auto rounded-md border border-border-soft p-0">

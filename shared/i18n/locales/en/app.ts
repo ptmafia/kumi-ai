@@ -194,5 +194,11 @@ const dict: Record<string, string> = {
   "nav::团队": "Team",
   "nav::待确认": "Awaiting approval",
   "{n} 项待确认": "{n} awaiting approval",
+  "搜索结果": "Search results",
+  "正在搜索会话…": "Searching conversations…",
+  "会话搜索失败，请稍后重试": "Couldn't search conversations. Try again later.",
+  "查看全部 {n} 个系统集成": "View all {n} integrations",
+  "查看全部 {n} 个会话": "View all {n} conversations",
+  "查看全部 {n} 个 Agent": "View all {n} agents",
 };
 export default dict;

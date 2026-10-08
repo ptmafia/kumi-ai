@@ -87,7 +87,7 @@ export function Sidebar({
 }) {
   const shortcut = searchShortcut();
   // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你确认的会话数
-  const pending = pendingApprovalCount(data.sessions, data.runs);
+  const pending = pendingApprovalCount(data.activeSessions);
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
@@ -113,7 +113,7 @@ export function Sidebar({
           badgeTone="warn"
           aria-label={t("{n} 项待确认", { n: pending })}
           onClick={() => {
-            const s = nextPendingSession(data.sessions, data.runs);
+            const s = nextPendingSession(data.activeSessions);
             if (s) go({ name: "chat", sessionId: s.id });
           }}
         >

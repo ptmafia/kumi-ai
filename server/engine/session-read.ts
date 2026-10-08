@@ -174,3 +174,48 @@ export async function readSessionDetail(
   }
   return { messages, runs, subRuns };
 }
+
+/**
+ * 长会话分段读取（规模化审查 S-11）：按「轮」（一条用户提问起算）取一段主分支消息。
+ *   turns：最多几轮；limit：消息条数够了也停（在一轮的开头停）；before：取这条消息之前的；from：从这条消息起到最后（找不到就退回最近 turns 轮）。
+ * 返回窗口里的消息、更早的还有没有（hasMore）、窗口第一条的 id（下一次往上取的游标）、窗口之前有几条提问（earlier）。
+ */
+export function historyWindow<M extends { id: string; role: string }>(
+  messages: M[],
+  o: { turns: number; limit?: number; before?: string | null; from?: string | null },
+): { messages: M[]; hasMore: boolean; first: string | null; earlier: number } {
+  /** 窗口之前还有几条提问（页头「N 轮」按整个会话算） */
+  const earlierThan = (i: number) => messages.slice(0, i).filter((m) => m.role === "user").length;
+  let end = messages.length;
+  if (o.from) {
+    const i = messages.findIndex((m) => m.id === o.from);
+    if (i >= 0) return { messages: messages.slice(i), hasMore: i > 0, first: messages[i]?.id ?? null, earlier: earlierThan(i) };
+  } else if (o.before) {
+    const i = messages.findIndex((m) => m.id === o.before);
+    if (i >= 0) end = i;
+  }
+  let start = 0;
+  let turns = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    // 到了轮数，或者消息条数已到上限（在一轮的开头停，不把一轮切成两半）；一直没停 = 取到开头
+    // （第一轮之前的非提问消息——系统提示、通知——一并带上）
+    if (messages[i].role === "user" && (++turns >= o.turns || (o.limit !== undefined && end - i >= o.limit))) {
+      start = i;
+      break;
+    }
+  }
+  const slice = messages.slice(start, end);
+  return { messages: slice, hasMore: start > 0, first: slice[0]?.id ?? null, earlier: earlierThan(start) };
+}
+
+/** 窗口里的运行派生出来的子 Agent 运行（含多层嵌套），其余的不带 */
+export function subRunsFor<S extends { runId: string; parentRunId: string | null }>(subRuns: S[], runIds: Set<string>): S[] {
+  const keep = new Set(runIds);
+  const out: S[] = [];
+  for (const s of subRuns)
+    if (s.parentRunId && keep.has(s.parentRunId)) {
+      keep.add(s.runId);
+      out.push(s);
+    }
+  return out;
+}

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { fetchFullResource } from "@/lib/useFullResource";
 import { del, post } from "@/api";
 import type { Bootstrap } from "../../../shared/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -27,7 +28,8 @@ export function useAgentActions({
 
   const copy = async (agent: AgentResource) => {
     try {
-      const created = await post<AgentResource>("/resources", copyPayload(agent, data.resources));
+      // 列表里是摘要（不带提示词）：复制前取全文
+      const created = await post<AgentResource>("/resources", copyPayload(await fetchFullResource(agent), data.resources));
       await refresh().catch(() => {});
       toast.success(t("已复制为「{name}」", { name: created.name }), {
         action: { label: t("打开"), onClick: () => go({ name: "agent", agentId: created.id }) },

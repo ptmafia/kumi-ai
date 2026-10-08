@@ -14,16 +14,20 @@ export type AppTab = (typeof APP_TABS)[number];
 /** Agent 编辑页的分区（与 src/features/agents/sections.ts 的 SECTIONS 一致）：?section= 打开时滚动到这一区 */
 export const AGENT_SECTIONS = ["basic", "prompt", "capabilities", "subagents", "approvals", "memory", "runtime", "quality"] as const;
 export type AgentSection = (typeof AGENT_SECTIONS)[number];
+/** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
+export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
+export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
 export type Route =
   | { name: "home"; agentId?: string }
   | { name: "chat"; sessionId: string }
-  | { name: "sessions" }
-  | { name: "agents" }
+  /** q：搜索词；kind：类型筛选（⌘K「查看全部」带过来） */
+  | { name: "sessions"; q?: string; kind?: SessionPageKind }
+  | { name: "agents"; q?: string }
   /** section：打开后定位到这个分区（首页「去选择模型」→ 模型与运行，走查 K-05） */
   | { name: "agent"; agentId: string; section?: AgentSection }
-  /** id：打开页签里的某一项（系统集成详情） */
-  | { name: "connections"; tab: ConnectionTab; id?: string }
+  /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
+  | { name: "connections"; tab: ConnectionTab; id?: string; q?: string }
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
   /** add：模型连接页打开时直接打开「添加模型」表单（首页「去添加模型」） */
@@ -63,14 +67,19 @@ export function toHash(r: Route): string {
       return r.agentId ? `#/?agent=${e(r.agentId)}` : "#/";
     case "chat":
       return `#/c/${e(r.sessionId)}`;
-    case "sessions":
-      return "#/sessions";
+    case "sessions": {
+      const p = new URLSearchParams();
+      if (r.q) p.set("q", r.q);
+      if (r.kind) p.set("kind", r.kind);
+      const qs = p.toString().replace(/\+/g, "%20");
+      return qs ? `#/sessions?${qs}` : "#/sessions";
+    }
     case "agents":
-      return "#/agents";
+      return r.q ? `#/agents?q=${e(r.q)}` : "#/agents";
     case "agent":
       return `#/agents/${e(r.agentId)}${r.section ? `?section=${r.section}` : ""}`;
     case "connections":
-      return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : ""}`;
+      return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}`;
     case "assets":
       return r.folderId ? `#/assets?folder=${e(r.folderId)}` : "#/assets";
     case "asset":
@@ -144,16 +153,25 @@ function parse(raw: string): Route {
     }
     case "c":
       return seg[1] ? { name: "chat", sessionId: seg[1] } : HOME;
-    case "sessions":
-      return { name: "sessions" };
+    case "sessions": {
+      const p = new URLSearchParams(query);
+      const q = p.get("q") || "";
+      const kind = p.get("kind") ?? undefined;
+      return { name: "sessions", ...(q ? { q } : {}), ...(inList(SESSION_PAGE_KINDS, kind) ? { kind } : {}) };
+    }
     case "agents": {
-      if (!seg[1]) return { name: "agents" };
+      if (!seg[1]) {
+        const q = new URLSearchParams(query).get("q") || "";
+        return q ? { name: "agents", q } : { name: "agents" };
+      }
       const section = new URLSearchParams(query).get("section") ?? undefined;
       return { name: "agent", agentId: seg[1], ...(inList(AGENT_SECTIONS, section) ? { section } : {}) };
     }
     case "connections": {
-      const id = new URLSearchParams(query).get("id");
-      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : {}) };
+      const p = new URLSearchParams(query);
+      const id = p.get("id");
+      const q = p.get("q");
+      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : q ? { q } : {}) };
     }
     case "assets":
       if (seg[1]) return { name: "asset", assetId: seg[1] };

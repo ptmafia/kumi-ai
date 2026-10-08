@@ -16,7 +16,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import type { Bootstrap } from "../../../shared/types";
-import { metricLabel, pct, score2 } from "./model";
+import { evalRunsPath, metricLabel, pct, score2 } from "./model";
+import { Pick } from "@/components/Field";
+import { AgentCombobox } from "@/components/AgentCombobox";
+import { Spinner } from "@/components/ui/spinner";
+import { pageFooter } from "@/lib/pagedList";
+import { usePagedList } from "@/lib/usePagedList";
 import { AddToSetDialog, EvalUnavailable, LoadFailed, PassRate, ScoreChip, StartEvalDialog } from "./parts";
 import type { AgentQuality, EvalRun, EvalStatus } from "./types";
 import { t } from "@/lib/i18n";
@@ -72,7 +77,7 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
         {status && !status.available && <EvalUnavailable status={status} />}
         {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
         {tab === "overview" && (agentId ? <AgentQualityView agentId={agentId} canRun={canRun} onEvaluate={(id) => setStarting({ kind: "records", agentId: id })} /> : <Overview />)}
-        {tab === "runs" && <RunsList />}
+        {tab === "runs" && <RunsList data={data} />}
         {tab === "sets" && <SetsList sets={sets} error={setsError} onRetry={loadSets} editable={editable} onCreated={loadSets} />}
       </div>
       {starting && (
@@ -324,42 +329,101 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
   );
 }
 
-function RunsList() {
-  const [list, setList] = useState<EvalRun[] | null>(null);
-  useEffect(() => {
-    api<EvalRun[]>("/evals/runs?limit=100")
-      .then(setList)
-      .catch((e) => {
-        toast.error((e as Error).message);
-        setList([]);
-      });
-  }, []);
-  if (!list) return <Skeleton className="h-40" />;
-  if (!list.length) return <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")} />;
+/**
+ * 评估任务（规模化审查 S-50）：服务端分页（滚到底自动加载，也可点「加载更多」）+ 按 Agent、类型、状态筛选 +「已显示 n / 共 m 项」。
+ * 以前固定取前 100 个，更早的任务静默消失。
+ */
+function RunsList({ data }: { data: Bootstrap }) {
+  const [agentId, setAgentId] = useState("");
+  const [kind, setKind] = useState("");
+  const [status, setStatus] = useState("");
+  const list = usePagedList<EvalRun>((cursor) => evalRunsPath({ agentId, kind, status, cursor }), [agentId, kind, status]);
+  const agents = data.resources.filter((r) => r.kind === "agent");
+  const st = list.state;
+  const filtered = !!(agentId || kind || status);
+  const filters = (
+    <div className="flex flex-wrap items-center gap-3">
+      <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
+      <div className="w-40">
+        <Pick label={t("按类型筛选")} value={kind} onChange={(v) => setKind(v === "__none" ? "" : v)} options={[{ value: "", label: t("全部类型") }, ...(["records", "dataset", "auto"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] }))]} />
+      </div>
+      <div className="w-40">
+        <Pick label={t("按状态筛选")} value={status} onChange={(v) => setStatus(v === "__none" ? "" : v)} options={[{ value: "", label: t("全部状态") }, ...(["running", "completed", "cancelled"] as const).map((k) => ({ value: k, label: STATUS_LABEL[k] }))]} />
+      </div>
+    </div>
+  );
+  if (st.status === "loading")
+    return (
+      <div className="flex flex-col gap-3">
+        {filters}
+        <Skeleton className="h-40" />
+      </div>
+    );
+  if (st.status === "error")
+    return (
+      <div className="flex flex-col gap-3">
+        {filters}
+        <LoadFailed message={st.message} onRetry={() => void list.reload()} />
+      </div>
+    );
+  const footer = pageFooter(st.items.length, st.total, !!st.nextCursor);
   return (
-    <ul aria-label={t("评估任务")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
-      {list.map((r) => (
-        <li key={r.id} className="border-b border-divider last:border-b-0">
-          <button type="button" onClick={() => go({ name: "evalRun", runId: r.id })} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-ui font-medium text-ink">
-                {r.agentName}
-                <span className="ml-2 font-normal text-ink-3">
-                  {KIND_LABEL[r.kind]}
-                  {r.kind === "dataset" && r.config.setName ? ` · ${r.config.setName}` : r.kind === "auto" && r.day ? ` · ${r.day}` : ""}
+    <div className="flex flex-col gap-3">
+      {filters}
+      {!st.items.length ? (
+        filtered ? (
+          <EmptyState className="flex-none" icon={ListChecks} title={t("没有符合筛选条件的评估任务")} />
+        ) : (
+          <EmptyState className="flex-none" icon={ListChecks} title={t("还没有评估任务")} description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")} />
+        )
+      ) : (
+        <ul aria-label={t("评估任务")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+          {st.items.map((r) => (
+            <li key={r.id} className="border-b border-divider last:border-b-0">
+              <button type="button" onClick={() => go({ name: "evalRun", runId: r.id })} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-ui font-medium text-ink">
+                    {r.agentName}
+                    <span className="ml-2 font-normal text-ink-3">
+                      {KIND_LABEL[r.kind]}
+                      {r.kind === "dataset" && r.config.setName ? ` · ${r.config.setName}` : r.kind === "auto" && r.day ? ` · ${r.day}` : ""}
+                    </span>
+                  </span>
+                  <span className="block truncate text-caption text-ink-3">
+                    {r.status === "running" && r.kind !== "auto" ? t("进行中：{done}/{total}", { done: r.done, total: r.total }) : t("{n} 条", { n: r.done })} ·{" "}
+                    <span title={formatFullTime(r.createdAt)}>{formatListTime(r.createdAt)}</span>
+                  </span>
                 </span>
-              </span>
-              <span className="block truncate text-caption text-ink-3">
-                {r.status === "running" && r.kind !== "auto" ? t("进行中：{done}/{total}", { done: r.done, total: r.total }) : t("{n} 条", { n: r.done })} ·{" "}
-                <span title={formatFullTime(r.createdAt)}>{formatListTime(r.createdAt)}</span>
-              </span>
-            </span>
-            {r.kind !== "auto" && r.status !== "completed" && <Badge variant={r.status === "running" ? "info" : "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
-            <span className="w-14 text-right text-ui font-semibold tabular-nums text-ink">{pct(r.summary.passRate)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+                {r.kind !== "auto" && r.status !== "completed" && <Badge variant={r.status === "running" ? "info" : "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
+                <span className="w-14 text-right text-ui font-semibold tabular-nums text-ink">{pct(r.summary.passRate)}</span>
+              </button>
+            </li>
+          ))}
+          {st.nextCursor && (
+            <li ref={(el) => void (list.sentinel.current = el)} className="flex items-center justify-center gap-2 px-4 py-2.5 text-caption text-ink-3">
+              {st.append.status === "loading" ? (
+                <>
+                  <Spinner label={t("正在加载更多…")} className="size-3.5" />
+                  {t("正在加载更多…")}
+                </>
+              ) : st.append.status === "error" ? (
+                <span role="alert" className="flex items-center gap-2 text-err-fg">
+                  {t("加载更多失败：{error}", { error: st.append.message })}
+                  <Button variant="link" size="sm" onClick={() => void list.loadMore()}>
+                    {t("重试")}
+                  </Button>
+                </span>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => void list.loadMore()}>
+                  {t("加载更多")}
+                </Button>
+              )}
+            </li>
+          )}
+        </ul>
+      )}
+      {footer && <p className="m-0 text-right text-caption tabular-nums text-ink-3">{footer}</p>}
+    </div>
   );
 }
 

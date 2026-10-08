@@ -63,19 +63,10 @@ test("agentMetaLine：模型取值与基线 §2 一致，只列非零计数，�
   assert.deepEqual(subAgentParents("agent_3", agents).map((a) => a.name), ["总控"]);
 });
 
-test("recentRunCount：只算这个 Agent 的会话在近 7 天内的运行", () => {
-  const now = 1000 * DAY;
-  const sessions = [
-    { id: "s1", agentId: "agent_1" },
-    { id: "s2", agentId: "agent_2" },
-  ] as any;
-  const runs = [
-    { sessionId: "s1", createdAt: now - 1000 },
-    { sessionId: "s1", createdAt: now - 7 * DAY + 1 },
-    { sessionId: "s1", createdAt: now - 7 * DAY - 1 },
-    { sessionId: "s2", createdAt: now - 1000 },
-  ] as any;
-  assert.equal(recentRunCount("agent_1", sessions, runs, now), 2);
+test("recentRunCount：读服务端算好的近 7 天运行次数（不再按 bootstrap 里最近 100 条运行估算）", () => {
+  const counts = { agent_1: 2, agent_2: 1 };
+  assert.equal(recentRunCount("agent_1", counts), 2);
+  assert.equal(recentRunCount("agent_9", counts), 0);
   assert.equal(recentRunsText(2), "近 7 天 2 次运行");
   assert.equal(recentRunsText(0), "近 7 天未运行");
 });

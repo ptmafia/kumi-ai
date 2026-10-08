@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Activity, ArrowDown, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,6 +25,8 @@ import { useApprovalInView } from "./useApprovalInView";
 import { useConversation } from "./useConversation";
 import { useStickToBottom } from "./useStickToBottom";
 import { t } from "@/lib/i18n";
+import { Spinner } from "@/components/ui/spinner";
+import { keepScrollAfterPrepend } from "./history";
 
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
@@ -39,7 +41,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   /** 会话也是资产：分享给成员查看或一起继续 */
   const [sharing, setSharing] = useState(false);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
-  const actions = useSessionActions({ data, refresh, currentSessionId: sessionId });
+  const actions = useSessionActions({ data, refresh, currentSessionId: sessionId, onChanged: (id, p) => id === sessionId && c.patchSession(p) });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
@@ -99,7 +101,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           data={data}
           runs={c.detail.runs}
           turns={c.transcript.turns}
-          otherBranchTurns={c.detail.otherBranchUserMessages ?? 0}
+          otherBranchTurns={(c.detail.otherBranchUserMessages ?? 0) + c.history.earlier}
           canEdit={canEdit}
           onRename={c.rename}
           onShare={canEdit ? () => setSharing(true) : undefined}
@@ -115,7 +117,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
               <DropdownMenuContent align="end" className="min-w-[200px] whitespace-nowrap">
                 {/* 窄屏页头放不下统计：放在菜单顶上 */}
                 <DropdownMenuLabel className="font-sans text-caption font-normal tabular-nums text-ink-3 sm:hidden">
-                  {sessionStatsText(c.detail.runs, c.transcript.turns, c.detail.otherBranchUserMessages ?? 0)}
+                  {sessionStatsText(c.detail.runs, c.transcript.turns, (c.detail.otherBranchUserMessages ?? 0) + c.history.earlier)}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator className="sm:hidden" />
                 {canEdit && (
@@ -140,7 +142,9 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             </DropdownMenu>
           }
         />
-        <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
+        {/* overflow-anchor: none —— 往上拼进更早的消息后由 OlderMessages 自己校正滚动位置，不让浏览器的滚动锚定再挪一次 */}
+        <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
+          <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />
           <Transcript
             variant="page"
             {...c.transcript}
@@ -189,6 +193,66 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       {evalTarget?.mode === "addToSet" && <AddToSetDialog source={{ runId: evalTarget.runId }} answer={evalTarget.answer} passed={null} onClose={() => setEvalTarget(null)} />}
       {sharing && <ShareDialog assetId={sessionId} name={c.title} kind="conversation" onClose={() => setSharing(false)} />}
       <RunTraceDialog runId={live.runId ?? c.detail.runs.at(-1)?.id ?? null} open={traceOpen} onClose={() => setTraceOpen(false)} />
+    </div>
+  );
+}
+
+/**
+ * 长会话往上滚（规模化审查 S-11）：首屏只有最近 100 轮；顶部这一条进入可视区（提前 400px）就取更早的一段，
+ * 也可以点「加载更早的消息」。拼到前面后把 scrollTop 加上内容增高的部分，正在看的那一屏不动。
+ */
+function OlderMessages({
+  root,
+  history,
+  onLoad,
+  firstId,
+}: {
+  root: HTMLDivElement | null;
+  history: { hasMore: boolean; loading: boolean; error: string | null };
+  onLoad: () => Promise<boolean>;
+  firstId: string | null;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ top: number; height: number } | null>(null);
+  const load = useCallback(() => {
+    if (root) anchor.current = { top: root.scrollTop, height: root.scrollHeight };
+    void onLoad().then((ok) => {
+      if (!ok) anchor.current = null;
+    });
+  }, [root, onLoad]);
+  // 更早的消息拼进来（第一条变了）：在浏览器绘制前校正滚动位置
+  useLayoutEffect(() => {
+    if (!root || !anchor.current) return;
+    root.scrollTop = keepScrollAfterPrepend(anchor.current, root.scrollHeight);
+    anchor.current = null;
+  }, [firstId, root]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!root || !el || !history.hasMore || history.loading || history.error || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && load(), { root, rootMargin: "400px 0px 0px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root, history.hasMore, history.loading, history.error, load]);
+  if (!history.hasMore) return null;
+  return (
+    <div ref={ref} className="flex items-center justify-center gap-2 pt-4 text-caption text-ink-3">
+      {history.loading ? (
+        <>
+          <Spinner label={t("正在加载更早的消息…")} className="size-3.5" />
+          {t("正在加载更早的消息…")}
+        </>
+      ) : history.error ? (
+        <span role="alert" className="flex items-center gap-2 text-err-fg">
+          {t("加载更早的消息失败：{error}", { error: history.error })}
+          <Button variant="link" size="sm" onClick={load}>
+            {t("重试")}
+          </Button>
+        </span>
+      ) : (
+        <Button variant="ghost" size="sm" onClick={load}>
+          {t("加载更早的消息")}
+        </Button>
+      )}
     </div>
   );
 }

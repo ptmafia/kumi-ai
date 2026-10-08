@@ -15,6 +15,7 @@ import {
   currentVersion,
   filterAssets,
   sourceSessionState,
+  sourceSessionPath,
   thumbScale,
   updateBytesWith,
 } from "../src/features/assets/model.ts";
@@ -67,13 +68,12 @@ test("assetSourceOptionsKey：内容一样时 key 相等，来源真的变了才
   assert.notEqual(assetSourceOptionsKey(a), assetSourceOptionsKey(assetSourceOptions(list.slice(0, 1), resources)), "少了「没有来源 Agent」一组，key 跟着变");
 });
 
-test("sourceSessionState：在最近 300 个会话里 → 可打开；不在且不满 300 → 已删除；满 300 → 不确定，按可打开处理（裁定 M3-7）", () => {
-  const few = [{ id: "s1" }, { id: "s2" }];
-  assert.equal(sourceSessionState("", few), "none");
-  assert.equal(sourceSessionState("s1", few), "ok");
-  assert.equal(sourceSessionState("s9", few), "deleted");
-  const full = Array.from({ length: 300 }, (_, i) => ({ id: `s${i}` }));
-  assert.equal(sourceSessionState("old", full), "unknown");
+test("sourceSessionState：按 id 查到 → 可打开；查过但没有 → 已删除；还没查到（加载中、出错）→ 不确定，按可打开处理", () => {
+  assert.equal(sourceSessionState("", null), "none");
+  assert.equal(sourceSessionState("s1", [{ id: "s1" }]), "ok");
+  assert.equal(sourceSessionState("s9", []), "deleted");
+  assert.equal(sourceSessionState("s9", null), "unknown");
+  assert.equal(sourceSessionPath("s 1"), "/sessions?kind=all&archived=all&ids=s%201");
 });
 
 test("assetUpdateBody：来源 Agent 已删除时 agentId 置空，否则服务端必然 404（裁定 M3-6）", () => {

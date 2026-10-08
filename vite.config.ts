@@ -36,10 +36,26 @@ export function versionJsonPlugin(version: string): Plugin {
   };
 }
 
+/**
+ * 译文字典按语言拆分（规模化审查 S-84）：shared/i18n/index.ts 里的 `./locales/index.ts`（服务端与测试用，静态打包全部语言）
+ * 在前端换成 src/lib/i18nDicts.ts——启动时只下载当前语言的那一份。
+ */
+export function kumiLocaleSplit(): Plugin {
+  const target = fileURLToPath(new URL("./src/lib/i18nDicts.ts", import.meta.url));
+  return {
+    name: "kumi-locale-split",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (source === "./locales/index.ts" && importer && /[\\/]shared[\\/]i18n[\\/]index\.ts$/.test(importer)) return target;
+      return null;
+    },
+  };
+}
+
 export default defineConfig(({ command }) => {
   const appVersion = command === "build" ? computeAppVersion(process.env, readJson("./package.json").version, Date.now()) : "dev";
   return {
-    plugins: [react(), tailwindcss(), versionJsonPlugin(appVersion)],
+    plugins: [kumiLocaleSplit(), react(), tailwindcss(), versionJsonPlugin(appVersion)],
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     define: { __PI_CORE_VERSION__: JSON.stringify(coreVersion()), __APP_VERSION__: JSON.stringify(appVersion) },
     build: { outDir: "dist/client" },

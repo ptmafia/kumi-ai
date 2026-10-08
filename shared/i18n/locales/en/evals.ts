@@ -260,5 +260,10 @@ const dict: Record<string, string> = {
   "搜索用例（输入、期望输出、工具、标签）": "Search cases (input, expected output, tools, tags)",
   "{n} 条匹配": "{n} matches",
   "没有匹配「{q}」的用例": "No cases match \"{q}\"",
+  "按类型筛选": "Filter by type",
+  "全部类型": "All types",
+  "按状态筛选": "Filter by status",
+  "全部状态": "All statuses",
+  "没有符合筛选条件的评估任务": "No eval runs match these filters",
 };
 export default dict;

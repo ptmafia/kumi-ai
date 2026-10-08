@@ -3,7 +3,7 @@ import { FileCode } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
-import type { Bootstrap, ResourceVersion } from "../../../shared/types";
+import type { Bootstrap, ResourceVersion, Session, SessionPage } from "../../../shared/types";
 import { canRun as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
@@ -28,7 +28,7 @@ import { TransferDialog } from "./TransferDialog";
 import { TRASHABLE, canTransfer, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
-import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
@@ -135,6 +135,21 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   }, [exists, loadVersions, asset?.updatedAt]);
   // 正文不变，只有描述在变：请求体的其余部分只算一次（正文最大 1MB）
   const baseBytes = useMemo(() => (asset ? assetUpdateBaseBytes(asset, data.resources) : 0), [asset, data.resources]);
+  // 「来自会话 ↗」：按 id 查一次那个会话还在不在（bootstrap 不再带会话全量）
+  const sourceId: string | undefined = asset?.data?.sessionId;
+  const [sourceSession, setSourceSession] = useState<Session[] | null>(null);
+  useEffect(() => {
+    setSourceSession(null);
+    if (!sourceId) return;
+    let alive = true;
+    api<SessionPage>(sourceSessionPath(sourceId)).then(
+      (r) => alive && setSourceSession(r.items),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [sourceId]);
 
   if (!asset)
     return (
@@ -171,7 +186,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
           ...list.map((v) => ({ value: String(v.version), label: t("v{n} · 存档于 {time}", { n: v.version, time: formatTime(v.createdAt) }) })),
         ]
       : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本") }];
-  const session = sourceSessionState(asset.data.sessionId, data.sessions);
+  const session = sourceSessionState(asset.data.sessionId, sourceSession);
 
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
   const publish = async (appName: string) => {

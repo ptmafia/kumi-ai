@@ -87,3 +87,19 @@ test("畸形的百分号编码不抛错，回落到首页", () => {
   assert.deepEqual(parseHash("#/c/%E0%A4%A"), { name: "home" });
   assert.deepEqual(parseHash("#sessions/%E0%A4%A"), { name: "home" });
 });
+
+test("全部会话 / Agent 列表带搜索词与类型（⌘K「查看全部」跳过去）：来回转换一致；不认识的类型忽略", () => {
+  const withQuery: [string, Route][] = [
+    ["#/sessions?q=%E5%91%A8%E6%8A%A5", { name: "sessions", q: "周报" }],
+    ["#/sessions?kind=debug", { name: "sessions", kind: "debug" }],
+    ["#/sessions?q=a%20b&kind=api", { name: "sessions", q: "a b", kind: "api" }],
+    ["#/agents?q=%E5%AE%A2%E6%9C%8D", { name: "agents", q: "客服" }],
+    ["#/connections/integrations?q=Sheets", { name: "connections", tab: "integrations", q: "Sheets" }],
+  ];
+  for (const [hash, route] of withQuery) {
+    assert.deepEqual(parseHash(hash), route, hash);
+    assert.equal(toHash(route), hash);
+  }
+  assert.deepEqual(parseHash("#/sessions?kind=eval"), { name: "sessions" }, "评估会话从评估页进入，不在全部会话里");
+  assert.deepEqual(parseHash("#/sessions?q="), { name: "sessions" });
+});

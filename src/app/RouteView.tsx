@@ -1,26 +1,66 @@
+import { lazy, Suspense, type ComponentType } from "react";
 import type { Bootstrap } from "../../shared/types";
-import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
-import { ConversationPage } from "@/features/conversation/ConversationPage";
-import { AgentEditorPage } from "@/features/agents/editor/AgentEditorPage";
-import { AgentListPage } from "@/features/agents/list/AgentListPage";
-import { AssetDetailPage } from "@/features/assets/AssetDetailPage";
-import { AssetsPage } from "@/features/assets/AssetsPage";
 import { HomePage } from "@/features/home/HomePage";
-import { SessionsPage } from "@/features/sessions/SessionsPage";
-import { SettingsPage } from "@/features/settings/SettingsPage";
-import { AppPage } from "@/features/apps/AppPage";
-import { ExplorePage } from "@/features/apps/ExplorePage";
-import { EvalsPage } from "@/features/evals/EvalsPage";
-import { EvalRunPage } from "@/features/evals/EvalRunPage";
-import { EvalSetPage } from "@/features/evals/EvalSetPage";
+import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/lib/i18n";
+
+/**
+ * 按路由拆包（规模化审查 S-84）：首页随入口加载，其余页面各自一个分块，第一次打开那一页时才下载。
+ * 构建产物在 dist/client/assets 下带内容哈希；部署替换版本后，旧页面去取已删掉的分块会得到 404（http-static.ts），这时自动整页刷新一次（onChunkError）；
+ * 前端的版本检查（x-app-version）会提示刷新。
+ */
+const RELOADED_KEY = "kumi-chunk-reload";
+/**
+ * 分块下载失败（多半是发布了新版本、旧分块已删掉）：整页刷新一次拿新版本；10 秒内刚刷过还失败，就交给错误边界显示原因与「重试」
+ */
+function onChunkError(e: unknown): never {
+  const last = Number(sessionStorage.getItem(RELOADED_KEY) || 0);
+  if (Date.now() - last > 10_000) {
+    sessionStorage.setItem(RELOADED_KEY, String(Date.now()));
+    window.location.reload();
+  }
+  throw e;
+}
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] }), onChunkError));
+const ConnectionsPage = page(() => import("@/features/connections/ConnectionsPage"), "ConnectionsPage");
+const ConversationPage = page(() => import("@/features/conversation/ConversationPage"), "ConversationPage");
+const AgentEditorPage = page(() => import("@/features/agents/editor/AgentEditorPage"), "AgentEditorPage");
+const AgentListPage = page(() => import("@/features/agents/list/AgentListPage"), "AgentListPage");
+const AssetDetailPage = page(() => import("@/features/assets/AssetDetailPage"), "AssetDetailPage");
+const AssetsPage = page(() => import("@/features/assets/AssetsPage"), "AssetsPage");
+const SessionsPage = page(() => import("@/features/sessions/SessionsPage"), "SessionsPage");
+const SettingsPage = page(() => import("@/features/settings/SettingsPage"), "SettingsPage");
+const AppPage = page(() => import("@/features/apps/AppPage"), "AppPage");
+const ExplorePage = page(() => import("@/features/apps/ExplorePage"), "ExplorePage");
+const EvalsPage = page(() => import("@/features/evals/EvalsPage"), "EvalsPage");
+const EvalRunPage = page(() => import("@/features/evals/EvalRunPage"), "EvalRunPage");
+const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetPage");
+const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
-import { LinkLandingPage } from "./LinkLandingPage";
+
+/** 页面分块下载中：居中一个转圈（通常一闪而过） */
+function PageLoading() {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center">
+      <Spinner label={t("正在加载…")} />
+    </div>
+  );
+}
 
 /**
  * 路由 → 页面（spec §5.5）。M3 之后全部是新页面：旧页面的包装层和旧式导航适配都已删除。
  */
-export function RouteView({
+export function RouteView(props: { route: Route; data: Bootstrap; refresh: () => Promise<void> }) {
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <RouteSwitch {...props} />
+    </Suspense>
+  );
+}
+
+function RouteSwitch({
   route,
   data,
   refresh,
@@ -34,15 +74,15 @@ export function RouteView({
     case "home":
       return <HomePage key={ws} data={data} agentId={route.agentId} refresh={refresh} />;
     case "sessions":
-      return <SessionsPage data={data} refresh={refresh} />;
+      return <SessionsPage key={`${route.q ?? ""}/${route.kind ?? ""}`} data={data} refresh={refresh} q={route.q} kind={route.kind} />;
     case "chat":
       return <ConversationPage key={route.sessionId} data={data} sessionId={route.sessionId} refresh={refresh} />;
     case "agents":
-      return <AgentListPage data={data} refresh={refresh} />;
+      return <AgentListPage key={route.q ?? ""} data={data} refresh={refresh} q={route.q} />;
     case "agent":
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} section={route.section} refresh={refresh} />;
     case "connections":
-      return <ConnectionsPage key={ws} tab={route.tab} id={route.id} data={data} refresh={refresh} />;
+      return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} data={data} refresh={refresh} />;
     case "assets":
       return <AssetsPage key={route.folderId ?? "root"} data={data} folderId={route.folderId} refresh={refresh} />;
     case "asset":

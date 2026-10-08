@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { openIntegrationAssistant, useIntegrationConnections } from "./api";
 import { IntegrationDrawer } from "./IntegrationDrawer";
+import { useFullResource } from "@/lib/useFullResource";
 import { configOf, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
 
 /** Sheet 的退场动画时长（同 ConnectionsTab） */
@@ -26,11 +27,11 @@ const DRAWER_EXIT_MS = 180;
  * 列表（名称、slug、状态、我的连接状态、认证方式、动作数）、「用 AI 新建集成」、详情抽屉。
  * 抽屉由路由的 id 决定（#/connections/integrations?id=…）：资产库、会话卡片、通知都能直接打开某一个；关掉时换回不带 id 的地址。
  */
-export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; refresh: () => Promise<void>; routeId?: string }) {
+export function IntegrationsTab({ data, refresh, routeId, initialQuery = "" }: { data: Bootstrap; refresh: () => Promise<void>; routeId?: string; initialQuery?: string }) {
   const role = data.workspace.role;
   const owner = isOwner(role);
   const editor = canEditRole(role);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [creating, setCreating] = useState(false);
   const all = data.resources.filter((r) => r.kind === "integration");
   const list = filterIntegrations(all, query);
@@ -88,7 +89,8 @@ export function IntegrationsTab({ data, refresh, routeId }: { data: Bootstrap; r
     </Button>
   ) : null;
 
-  const drawerResource = current ?? last.current;
+  // 列表里是摘要（动作不带参数定义）：抽屉要全文，按需取回（规模化审查 S-81）
+  const drawerResource = useFullResource(current ?? last.current ?? undefined).resource;
   return (
     <>
       <div className="flex items-center gap-2 px-4 md:px-8 pt-4 pb-3">

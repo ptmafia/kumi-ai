@@ -259,5 +259,8 @@ const dict: Record<string, string> = {
   "更多应用（{n}）": "More apps ({n})",
   "这个应用没有保存源码，Agent 从已发布的页面起步重建项目。": "This app has no saved source. The agent rebuilds the project from the published pages.",
   "会在新会话里接着改：这个应用没有保存源码，Agent 从已发布的页面起步重建项目，再按你的要求改。": "Changes continue in a new conversation. This app has no saved source, so the agent rebuilds the project from the published pages, then makes your changes.",
+  "搜索页面或项目包": "Search pages or project packages",
+  "没有匹配「{q}」的页面或项目包": "No pages or project packages match \"{q}\"",
+  "已选：{name}": "Selected: {name}",
 };
 export default dict;

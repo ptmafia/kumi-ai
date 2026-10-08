@@ -195,7 +195,7 @@ try {
     const row = owner.getByRole("list", { name: "资产" }).getByRole("listitem").filter({ hasText: "走查页面 20" });
     await row.getByRole("button", { name: /的操作$/ }).click();
     await owner.getByRole("menuitem", { name: "转移所有权…" }).click();
-    // 按标题认对话框：成员下拉（Popover，role=dialog）关闭时有 180ms 的退场动画，期间页面上有两个 dialog
+    // 按标题认对话框：选人的下拉打开时也是一个 dialog（Popover），只按角色找会同时命中两个
     const dlg = owner.getByRole("dialog", { name: "转移所有权" });
     await dlg.getByRole("combobox", { name: "新所有者" }).click();
     await owner.getByRole("option", { name: /Bob/ }).click();
@@ -214,7 +214,7 @@ try {
     await dlg.getByText(/名下有 \d+ 个资产/).waitFor({ timeout: 10000 });
     await dlg.getByRole("combobox", { name: "选择接收人" }).click();
     await owner.getByRole("option", { name: /所有者/ }).first().click();
-    await dlg.getByRole("button", { name: "移除", exact: true }).click();
+    await dlg.getByRole("button", { name: "确认移除" }).click();
     await dlg.waitFor({ state: "detached", timeout: 10000 });
     const members = (await api(owner, "GET", "/members")).body;
     if (members.some((m) => m.id === bobId)) throw new Error("Bob 还在成员列表里");

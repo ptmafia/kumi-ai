@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Bot, Plus } from "lucide-react";
 import type { Bootstrap } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
-import { PageHeader } from "@/components/PageHeader";
+import { PageHeader, FilterRow } from "@/components/PageHeader";
 import { PermissionNote } from "@/components/PermissionNote";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
@@ -78,19 +78,21 @@ export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refr
             </>
           ) : undefined
         }
+        // spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明）；页头收紧后收起
+        notice={
+          !canEdit && agents.length > 0 ? (
+            <PermissionNote>
+              {data.workspace.role === "member"
+                ? t("你是成员：可以用已发布的 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。")
+                : t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。")}
+            </PermissionNote>
+          ) : undefined
+        }
       >
-        {/* spec §14.1 规则 1：隐藏了写入口，就在页顶写清谁可以做（没有 Agent 时空状态里另有说明） */}
-        {!canEdit && agents.length > 0 && (
-          <PermissionNote>
-            {data.workspace.role === "member"
-              ? t("你是成员：可以用已发布的 Agent 开始会话、查看配置；新建、编辑、复制和删除需要所有者或编辑者权限。")
-              : t("你是查看者：可以查看 Agent 的配置；新建、编辑、复制、删除和开始会话需要所有者或编辑者权限。")}
-          </PermissionNote>
-        )}
         {agents.length > 0 && (
           // PageHeader 的 children 是 flex-col 的直接子项，默认会被拉伸铺满整行；
           // 包一层 self-start 让筛选条按内容取宽，和 #/sessions 的筛选条一致（补充说明 A）。
-          <div className="flex flex-wrap items-center gap-3">
+          <FilterRow>
             <Segmented
               aria-label={t("筛选 Agent")}
               value={filter}
@@ -116,7 +118,7 @@ export function AgentListPage({ data, refresh, q = "" }: { data: Bootstrap; refr
               </SelectContent>
             </Select>
             {(query.trim() || filter !== "all") && <span className="text-caption tabular-nums text-ink-3">{t("{n} 个结果", { n: list.length })}</span>}
-          </div>
+          </FilterRow>
         )}
       </PageHeader>
       {agents.length === 0 ? (

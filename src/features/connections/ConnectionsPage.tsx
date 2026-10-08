@@ -15,16 +15,18 @@ export function ConnectionsPage({ tab, id, q, data, refresh }: { tab: Connection
   const counts = tabCounts(data.resources);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader title={t("连接与能力")} description={t("Agent 能用的工具、技能、记忆和系统集成，绑定到 Agent 后生效。")} className="pb-2" />
+      {/* 页签在吸顶页头里；各页签的搜索与「添加」是页头下面的 StickyBar（docs/ui-patterns.md「页头与表头吸顶」） */}
       <Tabs value={tab} onValueChange={(v) => go({ name: "connections", tab: v as ConnectionTab })}>
-        <TabsList aria-label={t("连接类型")} className="px-6">
-          {CONNECTION_TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
-              {TAB_LABEL[t]}
-              <span className="text-micro tabular-nums text-ink-3">{counts[t]}</span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <PageHeader title={t("连接与能力")} description={t("Agent 能用的工具、技能、记忆和系统集成，绑定到 Agent 后生效。")} className="border-b-0 pb-0">
+          <TabsList aria-label={t("连接类型")} className="-mx-4 px-6 md:-mx-8">
+            {CONNECTION_TABS.map((t) => (
+              <TabsTrigger key={t} value={t}>
+                {TAB_LABEL[t]}
+                <span className="text-micro tabular-nums text-ink-3">{counts[t]}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </PageHeader>
         <TabsContent value={tab}>
           <p className="mx-4 mt-3 mb-0 text-caption text-ink-3 md:mx-8">{TAB_DESCRIPTION[tab]}</p>
           {tab === "tools" || tab === "mcp" ? (

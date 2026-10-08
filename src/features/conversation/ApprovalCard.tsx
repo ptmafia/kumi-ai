@@ -223,7 +223,7 @@ function CodeBlock({ code }: { code: ApprovalCode }) {
         </Button>
       )}
       {open && (
-        <pre aria-label={code.label} className="m-0 max-h-72 overflow-auto rounded border border-divider bg-surface-2 px-2.5 py-2 font-mono text-caption whitespace-pre text-ink-2">{code.text}</pre>
+        <pre aria-label={code.label} className="m-0 max-h-72 overflow-auto rounded-md border border-divider bg-surface-2 px-2.5 py-2 font-mono text-caption whitespace-pre text-ink-2">{code.text}</pre>
       )}
     </div>
   );

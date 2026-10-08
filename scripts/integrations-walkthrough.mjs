@@ -210,6 +210,8 @@ try {
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("combobox", { name: "动作" }).click();
     await page.getByRole("option", { name: /更新阶段/ }).click();
+    await dlg.getByLabel(/^id/).fill("c1");
+    await dlg.getByLabel(/^stage/).fill("已签约");
     await dlg.getByRole("button", { name: "调用（写操作）" }).click();
     await page.getByRole("alertdialog").getByText("这会修改", { exact: false }).waitFor();
   });

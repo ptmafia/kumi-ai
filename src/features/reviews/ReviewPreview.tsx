@@ -11,7 +11,7 @@ import { ReviewerPicker } from "./ReviewerPicker";
 import { fromLocalInput, toLocalInput } from "./time";
 import type { Person } from "./types";
 
-type Data = { card?: { type?: string; title?: string }; reviewers?: { userId: string; name: string }[]; unknownReviewers?: string[] };
+type Data = { card?: { type?: string; title?: string }; reviewers?: { userId: string; name: string; email?: string }[]; unknownReviewers?: string[] };
 
 /**
  * start_review 的确认卡（交互卡片 §6.2）：要评审的卡片、评审人、截止时间、说明。修改时评审人用成员选择器改、截止时间用日期时间、
@@ -27,7 +27,7 @@ export function ReviewPreview({ preview, args, editing, onArgs }: { preview: Pre
   /** 参数里的评审人可能是 id、邮箱或名字：能认出来的换成成员 */
   const find = (ref: string) => {
     const r = ref.toLowerCase();
-    return people?.find((p) => p.id === ref || p.email.toLowerCase() === r || (p.name || "").toLowerCase() === r) ?? data.reviewers?.find((x) => x.userId === ref || x.name.toLowerCase() === r);
+    return people?.find((p) => p.id === ref || p.email.toLowerCase() === r || (p.name || "").toLowerCase() === r) ?? data.reviewers?.find((x) => x.userId === ref || x.name.toLowerCase() === r || (x.email ?? "").toLowerCase() === r);
   };
   const names = useMemo(() => refs.map((ref) => { const p = find(ref); return p ? ("email" in p ? p.name || p.email : p.name) : ref; }), [refs, people, data]);
   const due = typeof args.dueAt === "string" && args.dueAt ? Date.parse(args.dueAt) : NaN;

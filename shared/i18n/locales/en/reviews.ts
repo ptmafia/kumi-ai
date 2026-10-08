@@ -100,5 +100,6 @@ const dict: Record<string, string> = {
   "评审结束了，按评审结论修改。": "The review is closed. Revise based on the review result.",
   "audit::发起评审": "Requested review",
   "audit::结束评审": "Closed review",
+  "请同事评审这张卡片，确认后会通知评审人": "Ask teammates to review this card. Reviewers are notified once you confirm",
 };
 export default dict;

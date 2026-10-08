@@ -77,6 +77,8 @@ function findIntegration(resources: Resource[], idOrSlug: string): Integration |
 }
 
 const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]) => ApprovalSummary> = {
+  // 评审单的样子在预览里（ReviewPreview），原始参数收进「查看详情」
+  start_review: () => ({ title: t("请同事评审这张卡片，确认后会通知评审人"), facts: [], code: [] }),
   bash: (a) => {
     const cmd = str(a.command);
     if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在沙箱里执行命令：{command}", { command: cmd }), facts: [], code: [] };

@@ -51,6 +51,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
   get_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.id) ? t("读取「{name}」", { name: str(a.id) }) : t("读取系统集成") }),
   test_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.action) ? t("试调用「{action}」", { action: str(a.action) }) : t("step::试调用系统集成") }),
+  // 评审单（交互卡片 §6.2）
+  start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
 

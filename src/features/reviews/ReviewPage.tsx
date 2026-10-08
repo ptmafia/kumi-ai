@@ -100,7 +100,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
   };
   const statusBadge = r.status === "open" ? <Badge variant="info">{t("评审中")}</Badge> : r.status === "cancelled" ? <Badge variant="neutral">{t("已撤销")}</Badge> : <Badge variant="ok">{t("已结束")}</Badge>;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div data-review-page={r.status} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {confirmEl}
       <StickyPageBar className="flex flex-wrap items-center gap-2 px-6 py-3">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回")} onClick={() => (history.length > 1 ? history.back() : go({ name: "assets" }))}>

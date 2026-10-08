@@ -1,0 +1,188 @@
+import { useMemo, useState, type ComponentType } from "react";
+import { AlertTriangle, Bookmark, BookmarkCheck, ExternalLink, MoreHorizontal } from "lucide-react";
+import type { CardActionState } from "../../../shared/card-action";
+import type { CardAction, CardDetails, CardType, ChannelWarning } from "../../../shared/cards/types";
+import type { BodyProps } from "./bodies/props";
+import { KpiBody } from "./bodies/Kpi";
+import { TableBody } from "./bodies/Table";
+import { ChartBody } from "./bodies/ChartBody";
+import { CompareBody } from "./bodies/Compare";
+import { ChecklistBody } from "./bodies/Checklist";
+import { TimelineBody } from "./bodies/Timeline";
+import { DiffBody } from "./bodies/Diff";
+import { MetaAdBody } from "./bodies/MetaAd";
+import { GoogleAdBody } from "./bodies/GoogleAd";
+import { EmailBody } from "./bodies/Email";
+import { ChannelPostBody } from "./bodies/ChannelPost";
+import { useCardEnv } from "./CardImage";
+import { warningText } from "./warnings";
+import { go } from "@/app/useRoute";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { joinList, t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+/** 卡片注册表的第一半：show_card 的 type → 正文组件（另一半是工具名 → 卡片，见 registry.tsx） */
+export const CARD_BODIES: { [K in CardType]: ComponentType<BodyProps<K>> } = {
+  kpi: KpiBody,
+  table: TableBody,
+  chart: ChartBody,
+  compare: CompareBody,
+  checklist: ChecklistBody,
+  timeline: TimelineBody,
+  diff: DiffBody,
+  meta_ad: MetaAdBody,
+  google_ad: GoogleAdBody,
+  email: EmailBody,
+  channel_post: ChannelPostBody,
+};
+
+export function warnLookup(warnings: ChannelWarning[]) {
+  const by = new Map(warnings.map((w) => [w.path, w]));
+  return (path: string) => by.get(path);
+}
+
+export type CardViewProps = {
+  details: CardDetails;
+  /** reply 按钮：把卡片上的状态连同按钮发给 Agent；返回是否发出去了 */
+  onAction?: (actionId: string, state: CardActionState) => Promise<boolean>;
+  /** 存进资产库（save 按钮与 ⋯ 菜单）；undefined 时不显示 */
+  onSave?: () => void;
+  saved?: boolean;
+};
+
+/**
+ * 一张交互卡片（spec §3.4、§3.8）：统一外壳——标题、副标题、降级说明、正文、渠道提示、说明、出处、动作栏。
+ * 卡片宽度 = 会话正文列宽，不横向滚动；长文本一律换行，只有带 title 的单行标签可以省略号。
+ */
+export function CardView({ details, onAction, onSave, saved }: CardViewProps) {
+  const env = useCardEnv();
+  const { card, verification } = details;
+  const readOnly = !!env.readOnly || !onAction;
+  const degraded = verification.status === "degraded";
+  const [state, setState] = useState<CardActionState>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const Body = CARD_BODIES[card.type] as ComponentType<BodyProps>;
+  const warnAt = useMemo(() => warnLookup(card.warnings), [card.warnings]);
+  const actions = card.actions.filter((a) => a.kind !== "review" && (a.kind !== "reply" || !readOnly) && (a.kind !== "save" || !!onSave));
+  const run = async (a: CardAction) => {
+    if (a.kind === "save") return onSave?.();
+    if (a.kind === "open" && a.target && "assetId" in a.target) return go({ name: "asset", assetId: a.target.assetId });
+    if (a.kind !== "reply" || !onAction) return;
+    setBusy(a.id);
+    try {
+      if (await onAction(a.id, state)) setState({});
+    } finally {
+      setBusy(null);
+    }
+  };
+  const showSources = !degraded && card.sources.length > 0;
+  // 要先选择才能点的按钮：不可点的原因写成一行字（docs/ui-patterns.md「状态」），不只放在 title 里
+  const pickFirst = actions.find((a) => a.requires === "selection" && !state.selected?.length);
+  const pickHint = pickFirst ? t("先在卡片上选择，再点「{label}」", { label: pickFirst.label }) : null;
+  return (
+    <section aria-label={card.title} data-card={card.type} className="flex w-full min-w-0 flex-col rounded-lg border border-border-soft bg-surface">
+      <header className="flex items-start gap-2 px-4 pt-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
+          {card.subtitle && <p className="m-0 text-caption break-words text-ink-3">{card.subtitle}</p>}
+        </div>
+        {onSave && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={t("卡片操作")}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => onSave()}>
+                {saved ? <BookmarkCheck /> : <Bookmark />}
+                {saved ? t("查看存下来的卡片") : t("存到资产库")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </header>
+      {degraded && (
+        <p role="note" className="mx-4 mt-2 mb-0 flex items-start gap-1.5 rounded-md border border-warn-border bg-warn-surface px-3 py-1.5 text-caption text-warn-fg">
+          <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {t("这些数字没有找到出处，只按文字显示")}
+        </p>
+      )}
+      <div className="min-w-0 px-4 py-3">
+        <Body card={card} degraded={degraded} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
+      </div>
+      {card.warnings.length > 0 && (
+        <ul aria-label={t("渠道提示")} className="m-0 mx-4 mb-2 flex list-none flex-col gap-0.5 p-0">
+          {card.warnings.map((w) => (
+            <li key={w.path + w.rule} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
+              <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              {warningText(w)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {card.note && <p className="m-0 px-4 pb-2 text-caption break-words text-ink-2">{card.note}</p>}
+      {(showSources || actions.length > 0) && (
+        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5">
+          {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} />}
+          {pickHint && <p className="m-0 min-w-0 flex-1 basis-40 text-caption text-ink-3">{pickHint}</p>}
+          {actions.length > 0 && (
+            <div className={cn("flex flex-wrap items-center gap-2", !showSources && "ml-auto")}>
+              {actions.map((a) => {
+                const needsPick = a.requires === "selection" && !state.selected?.length;
+                const primary = a.style === "primary";
+                if (a.kind === "open" && a.target && "url" in a.target)
+                  return (
+                    <Button key={a.id} asChild variant={primary ? "primary" : "secondary"} size="sm">
+                      <a href={a.target.url} target="_blank" rel="noopener noreferrer">
+                        {a.label}
+                        <ExternalLink />
+                      </a>
+                    </Button>
+                  );
+                return (
+                  <Button
+                    key={a.id}
+                    variant={primary ? "primary" : "secondary"}
+                    size="sm"
+                    disabled={!!busy || needsPick}
+                    onClick={() => void run(a)}
+                  >
+                    {busy === a.id && <Spinner aria-hidden />}
+                    {a.kind === "save" && saved ? t("已存到资产库") : a.label}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+        </footer>
+      )}
+    </section>
+  );
+}
+
+/** 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤 */
+function Sources({ sources, onOpen }: { sources: { stepId: string; label: string }[]; onOpen?: (stepId: string) => void }) {
+  const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
+  const sep = joinList(["", ""]);
+  return (
+    <p className="m-0 min-w-0 flex-1 basis-48 text-caption break-words text-ink-3">
+      {before}
+      {sources.map((s, i) => (
+        <span key={s.stepId}>
+          {i > 0 && sep}
+          {onOpen ? (
+            <button type="button" onClick={() => onOpen(s.stepId)} className="rounded-xs text-ink-2 underline decoration-border-strong underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus">
+              {s.label}
+            </button>
+          ) : (
+            <span className="text-ink-2">{s.label}</span>
+          )}
+        </span>
+      ))}
+      {after}
+    </p>
+  );
+}

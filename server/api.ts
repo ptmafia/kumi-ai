@@ -1223,6 +1223,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         res.end(bytes);
         return;
       }
+      // 卡片与确认卡里的外链图片：服务端代取本会话出现过的 https 图片（server/engine/cards/images.ts）
+      if (method === "GET" && parts[2] === "card-image" && parts.length === 3) {
+        const { fetchCardImage } = await import("./engine/cards/images");
+        const img = await fetchCardImage(ctx, s.id, url.searchParams.get("url") || "");
+        res.writeHead(200, {
+          "Content-Type": img.mimeType,
+          "Content-Length": img.bytes.byteLength,
+          "Cache-Control": "private, max-age=3600",
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+        });
+        res.end(img.bytes);
+        return;
+      }
       if (method === "GET" && parts[2] === "entries" && parts[3] && parts[4] === "images" && parts[5]) {
         const idx = Number(parts[5]);
         if (!Number.isInteger(idx) || idx < 0) fail(400, "图片序号无效");

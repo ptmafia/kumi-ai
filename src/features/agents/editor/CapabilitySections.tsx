@@ -19,6 +19,7 @@ import { fieldDomId } from "../sections";
 import { Section } from "./FormField";
 import { bindableSkills, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
 import type { AgentForm, SectionProps } from "./useAgentForm";
+import { builderAgentIds } from "@/features/home/lastAgent";
 
 type Item = { id: string; title: string; searchText?: string; leading?: ReactNode; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
 
@@ -260,9 +261,12 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
   );
 }
 
-/** 子 Agent（spec §9.2）：除自己以外的所有 Agent，最多 5 个。 */
+/** 子 Agent（spec §9.2）：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
 export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps) {
-  const others = data.resources.filter((r) => r.kind === "agent" && r.id !== agentId) as Resource<AgentConfig>[];
+  const builders = builderAgentIds(data.settings ?? {});
+  const others = data.resources.filter(
+    (r) => r.kind === "agent" && r.id !== agentId && (!builders.includes(r.id) || form.draft.subAgentIds.includes(r.id)),
+  ) as Resource<AgentConfig>[];
   return (
     <Section id="subagents" title={t("子 Agent")} description={t("这个 Agent 可以把任务交给子 Agent。最多套 3 层，子 Agent 用掉的 token 计入这次运行。")}>
       <ChoiceGroup

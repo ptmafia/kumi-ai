@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bell, Menu } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,8 @@ import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
+import { BuilderAgentsProvider } from "./builderAgents";
+import { builderAgentIds } from "@/features/home/lastAgent";
 import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut } from "./search";
@@ -20,7 +22,18 @@ import { t } from "@/lib/i18n";
 
 const KEY = "kumi-sidebar-collapsed";
 
-export function Shell({
+/** 外壳：内置构建助手的 id 放进上下文（「绑定到 Agent」等深层组件用），再渲染侧栏与主区 */
+export function Shell(props: { data: Bootstrap; route: Route; refresh: () => Promise<void>; onSignedOut: () => void; children: ReactNode }) {
+  const settings = props.data.settings;
+  const builders = useMemo(() => builderAgentIds(settings ?? {}), [settings]);
+  return (
+    <BuilderAgentsProvider value={builders}>
+      <ShellLayout {...props} />
+    </BuilderAgentsProvider>
+  );
+}
+
+function ShellLayout({
   data,
   route,
   refresh,

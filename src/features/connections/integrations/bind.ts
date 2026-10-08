@@ -8,9 +8,10 @@ import { joinList, t } from "@/lib/i18n";
 
 export type BindOption = { id: string; name: string; description?: string; bound: boolean; selectable: boolean; reason?: string };
 
-export function bindOptions(resources: Resource[], integrationId: string): BindOption[] {
+/** builderIds：内置构建助手（应用构建助手、集成构建助手）不列——它们有自己的用途，绑上集成只会让列表更乱 */
+export function bindOptions(resources: Resource[], integrationId: string, builderIds: string[] = []): BindOption[] {
   return resources
-    .filter((r) => r.kind === "agent")
+    .filter((r) => r.kind === "agent" && !builderIds.includes(r.id))
     .map((r) => {
       const ids = (r.data as Partial<AgentConfig> | undefined)?.integrationIds ?? [];
       const bound = ids.includes(integrationId);

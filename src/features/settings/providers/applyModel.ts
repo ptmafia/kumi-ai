@@ -5,17 +5,18 @@
  */
 import type { AgentConfig, Resource } from "../../../../shared/types";
 
-export type ApplyCandidate = { agent: Resource<AgentConfig>; checked: boolean };
+/** builtin：内置构建助手（应用构建助手、集成构建助手）——对话框里单独分组为「内置助手」放最后，仍可勾选 */
+export type ApplyCandidate = { agent: Resource<AgentConfig>; checked: boolean; builtin?: boolean };
 
 const canEditAsset = (r: Resource) => r.permission === "edit" || r.permission === "manage";
 
-export function applyModelCandidates(resources: Resource[], providerId: string): ApplyCandidate[] {
+export function applyModelCandidates(resources: Resource[], providerId: string, builderIds: string[] = []): ApplyCandidate[] {
   const providers = new Set(resources.filter((r) => r.kind === "provider").map((r) => r.id));
   return (resources.filter((r) => r.kind === "agent" && canEditAsset(r)) as Resource<AgentConfig>[])
     .filter((a) => a.data?.providerId !== providerId)
     .map((agent) => {
       const current = agent.data?.providerId ?? "demo";
-      return { agent, checked: current === "demo" || !providers.has(current) };
+      return { agent, checked: current === "demo" || !providers.has(current), ...(builderIds.includes(agent.id) ? { builtin: true } : {}) };
     });
 }
 

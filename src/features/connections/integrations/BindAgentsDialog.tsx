@@ -5,6 +5,7 @@ import type { AgentConfig, Resource } from "../../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { ChoiceList } from "@/components/ChoiceList";
+import { useBuilderAgentIds } from "@/app/builderAgents";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
@@ -29,6 +30,7 @@ export function BindAgentsDialog({
   const [failed, setFailed] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
+  const builders = useBuilderAgentIds();
 
   useEffect(() => {
     if (!open) return;
@@ -37,11 +39,12 @@ export function BindAgentsDialog({
     setFailed(null);
     setPicked(new Set());
     api<Resource[]>("/resources")
-      .then((list) => live && setOptions(bindOptions(list, integration.id)))
+      .then((list) => live && setOptions(bindOptions(list, integration.id, builders)))
       .catch((e) => live && setFailed((e as Error).message));
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 打开时取一次；构建助手的 id 不会在对话框打开期间变化
   }, [open, integration.id]);
 
   const save = async () => {

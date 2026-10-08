@@ -11,13 +11,14 @@ import { ChoiceList } from "@/components/ChoiceList";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
 import { applyModelCandidates, withProvider } from "./applyModel";
+import { builderAgentIds } from "@/features/home/lastAgent";
 
 /**
  * 「让 Agent 用它」（走查 K-03、K-04）：模型连接测试成功后，选哪些 Agent 改用这个连接（默认勾上还在用演示模型的），
  * 顺便把它设为工作空间默认模型（以后新建的 Agent 默认用它）。逐个保存 Agent，失败的单独说明。
  */
 export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: { provider: Resource; data: Bootstrap; refresh: () => Promise<void>; onClose: () => void; onDone: () => void }) {
-  const candidates = applyModelCandidates(data.resources, provider.id);
+  const candidates = applyModelCandidates(data.resources, provider.id, builderAgentIds(data.settings));
   const [checked, setChecked] = useState<Set<string>>(() => new Set(candidates.filter((c) => c.checked).map((c) => c.agent.id)));
   const isDefault = data.settings.defaultProviderId === provider.id;
   // 还没设过默认模型时默认勾上：第一条模型连接通常就是团队要用的那一条
@@ -69,12 +70,14 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
         ) : (
           <ChoiceList
             label={t("要切换的 Agent")}
-            items={candidates.map(({ agent }) => ({
+            groups={[{ key: "builtin", title: t("内置助手") }]}
+            items={candidates.map(({ agent, builtin }) => ({
               id: agent.id,
               label: agent.name,
               searchText: agent.data?.description,
               checked: checked.has(agent.id),
               leading: <AgentAvatar color={agent.data?.color} size="xs" />,
+              ...(builtin ? { group: "builtin" } : {}),
               description: t("现在：{model}", { model: agentModelLabel(agent, data.resources) }),
             }))}
             onToggle={(id) => toggle(id)}

@@ -177,7 +177,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     maxTurns: num(d.maxTurns, 12),
     maxTokens: num(d.maxTokens, 4096),
     timeoutSeconds: num(d.timeoutSeconds, 180),
-    approvalTimeoutSeconds: num(d.approvalTimeoutSeconds, 300),
+    approvalTimeoutSeconds: num(d.approvalTimeoutSeconds, 1800),
     autoApprove: strings(d.autoApprove),
     subAgentIds: strings(d.subAgentIds),
     reasoningLevel: REASONING.includes(d.reasoningLevel as AgentConfig["reasoningLevel"])

@@ -8,7 +8,8 @@ import { fail, now, type Context } from "../store";
 import { log } from "../log";
 
 /** setup_request：成员请所有者完成系统集成的设置（K-02） */
-export type NotificationKind = "share" | "transfer" | "handover" | "setup_request";
+/** approval_pending：有操作等你确认了一段时间（K-31） */
+export type NotificationKind = "share" | "transfer" | "handover" | "setup_request" | "approval_pending";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

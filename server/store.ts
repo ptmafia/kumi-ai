@@ -460,7 +460,8 @@ export const agentSchema = z.object({
   maxTurns: z.number().int().min(1).max(200).default(12),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
   timeoutSeconds: z.number().int().min(15).max(7200).default(180),
-  approvalTimeoutSeconds: z.number().int().min(30).max(3600).default(300),
+  /** 单次审批等不到人就自动拒绝的时限（K-31：默认 30 分钟，业务用户会离开座位；运行时间上限不算等人的时间） */
+  approvalTimeoutSeconds: z.number().int().min(30).max(3600).default(1800),
   autoApprove: z.array(z.string().max(80)).max(40).default([]),
   subAgentIds: z.array(z.string()).max(5).default([]),
   reasoningLevel: z

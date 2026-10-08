@@ -20,6 +20,8 @@ const {
   createApprovalHook,
   computeActionId,
   decideApproval,
+  approvalWaitMs,
+  _setApprovalRemindMsForTests,
   onApprovalRequired,
   _setApprovalPollMsForTests,
 } = await import("../server/engine/approval");
@@ -1050,5 +1052,58 @@ test("Solo：子 Agent 自己没开 Solo，但顶层运行的 Agent 开了——
   } finally {
     cascadeParent.delete(childRun);
     unregister();
+  }
+});
+
+test("K-31：等人确认的时间按运行累计（approvalWaitMs），运行时间上限不把它算进去；默认审批等待 30 分钟", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent();
+  const hook = hookWith(ctx, agent);
+  assert.equal(approvalWaitMs(runId), 0);
+  const p = hook.handler({ lane: "main", runId, toolCallId: "tcw", toolName: "risky_tool", args: { w: 1 } }, chordContext);
+  const pendingRow = await waitForAwaitingApproval(runId);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(approvalWaitMs(runId) >= 100, "等待中的也算");
+  await decideApproval(ctx, pendingRow.id, true, "");
+  await p;
+  const after = approvalWaitMs(runId);
+  assert.ok(after >= 100);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(approvalWaitMs(runId), after, "确认之后不再累计");
+  const { agentSchema } = await import("../server/store");
+  assert.equal(agentSchema.shape.approvalTimeoutSeconds.parse(undefined), 1800);
+  const { runTimeLeftMs } = await import("../server/engine/approval");
+  assert.equal(runTimeLeftMs({ startedAt: 1000, limitMs: 180_000, waitedMs: 600_000, now: 601_000 + 60_000 }), 120_000, "扣掉等人确认的 10 分钟，只用了 1 分钟");
+  assert.equal(runTimeLeftMs({ startedAt: 0, limitMs: 1000, waitedMs: 0, now: 5000 }), 0);
+});
+
+test("K-31：等了一会儿还没人确认，给发起人发一条站内通知（点开回到会话）；确认得快就不发", async () => {
+  _setApprovalRemindMsForTests(80);
+  try {
+    const runId = id("run");
+    await makeRun(runId);
+    const agent = await makeAgent();
+    const hook = hookWith(ctx, agent);
+    const p = hook.handler({ lane: "main", runId, toolCallId: "tcr", toolName: "risky_tool", args: { r: 1 } }, chordContext);
+    const row = await waitForAwaitingApproval(runId);
+    await new Promise((r) => setTimeout(r, 250));
+    const { findRows } = await import("./helpers/db.ts");
+    const ntf = (await findRows("notifications", { userId: ctx.userId, kind: "approval_pending" })).filter((n: any) => n.assetId === "session_for_" + runId);
+    assert.equal(ntf.length, 1);
+    assert.equal(JSON.parse(ntf[0].data).name, "risky_tool");
+    await decideApproval(ctx, row.id, true, "");
+    await p;
+
+    const quick = id("run");
+    await makeRun(quick);
+    const p2 = hook.handler({ lane: "main", runId: quick, toolCallId: "tcq", toolName: "risky_tool", args: { r: 2 } }, chordContext);
+    const row2 = await waitForAwaitingApproval(quick);
+    await decideApproval(ctx, row2.id, true, "");
+    await p2;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await findRows("notifications", { userId: ctx.userId, kind: "approval_pending" })).filter((n: any) => n.assetId === "session_for_" + quick).length, 0);
+  } finally {
+    _setApprovalRemindMsForTests(undefined);
   }
 });

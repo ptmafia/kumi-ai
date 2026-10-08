@@ -306,7 +306,7 @@ export const defaultAgent: AgentConfig = {
   maxTurns: 12,
   maxTokens: 4096,
   timeoutSeconds: 180,
-  approvalTimeoutSeconds: 300,
+  approvalTimeoutSeconds: 1800,
   autoApprove: [],
   subAgentIds: [],
   reasoningLevel: "off" as const,

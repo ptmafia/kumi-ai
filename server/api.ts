@@ -3,6 +3,8 @@ import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from
 import { requestLocale } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
+import { removeFromScope, scopeView } from "./engine/references";
+import { REFERENCE_MAX_COUNT } from "../shared/references";
 import { destroySessionSandbox, effectiveSandboxMode } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -1134,6 +1136,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
       if (method === "GET" && parts[2] === "artifacts" && parts.length === 3) return send(res, await sessionArtifacts(ctx, s.id));
+      // 本会话引用（页头）：用户在会话里 @ 过的资产；看不到的标为不可用
+      if (method === "GET" && parts[2] === "references" && parts.length === 3) return send(res, await scopeView(ctx, s.id));
+      // 从引用范围里移除一项：之后的轮次不再能读，已经写进历史的内容不变
+      if (method === "DELETE" && parts[2] === "references" && parts[3] && parts.length === 4) {
+        requireRun(ctx);
+        await removeFromScope(ctx, s.id, parts[3]);
+        return send(res, { ok: true });
+      }
       if (method === "POST" && parts[2] === "uploads" && parts.length === 3) {
         // 附件预上传（输入框里选好文件就开始传，显示进度）：请求体是文件原始字节，文件名在 ?name=，类型在 Content-Type。
         // 存成待发送，发消息时 POST runs 的 attachments 按 id 认领
@@ -1297,6 +1307,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               files: z.array(z.object({ name: z.string().max(400), mimeType: z.string().max(200), data: z.string() })).max(8).optional(),
               // 预先上传的附件（POST /sessions/:id/uploads 返回的 id）：会话页用它，发送不再带文件内容
               attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
+              // 会话里 @ 的资产（server/engine/references.ts）：用发送人的权限校验，内容写进这条消息、引用写进会话的引用范围
+              references: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(REFERENCE_MAX_COUNT).optional(),
             })
             .refine((v) => [v.input, v.skill, v.template].filter((x) => x !== undefined).length >= 1, {
               message: msg("需要 input、skill 或 template 之一"),
@@ -1309,6 +1321,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
             .refine((v) => (!v.images?.length && !v.files?.length && !v.attachments?.length) || (v.input !== undefined && !v.skill && !v.template), {
               message: msg("images / files / attachments 只能配合 input 使用"),
+            })
+            .refine((v) => !v.references?.length || (v.input !== undefined && !v.skill && !v.template), {
+              message: msg("引用只能随普通消息发送，不能配合模板或技能命令"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1323,6 +1338,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 ...(b.images?.length ? { images: b.images } : {}),
                 ...(b.files?.length ? { files: b.files } : {}),
                 ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
+                ...(b.references?.length ? { referenceIds: b.references } : {}),
               };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, s.agentId, s.id, request);

@@ -202,8 +202,11 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const parentParam = url.searchParams.get("parentId");
     // 搜索、「我的 / 共享给我 / 回收站」、flat=1 时不按目录过滤（看全部）；否则 parentId 缺省 = 根目录。kind 两种情况下都可以叠加
     const q = (url.searchParams.get("q") || "").slice(0, 200);
-    const flat = !!q.trim() || scope !== "all" || url.searchParams.get("flat") === "1";
+    // ids=a,b,c：只看这几项里当前用户看得到的（会话里的引用标签据此显示「已删除或无权查看」），最多 200 个
+    const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => /^[A-Za-z0-9_-]{1,64}$/.test(x)).slice(0, 200);
+    const flat = !!q.trim() || scope !== "all" || url.searchParams.get("flat") === "1" || ids.length > 0;
     const page = await pageAssets(ctx, {
+      ...(ids.length ? { ids } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),
       scope,

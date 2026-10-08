@@ -100,6 +100,8 @@ test("编辑者能新建、能读回；默认全员可查看、在资产列表�
 test("查看者不能建、不能改；编辑者改自己建的会留版本历史", async () => {
   assert.equal((await create(VIEWER, def({ slug: "viewer-made" }))).status, 403);
   assert.equal((await call(VIEWER, `/resources/${intId}`, "PUT", { kind: "integration", name: "x", data: def() })).status, 403);
+  // 发布前检查要有工作空间凭据（server/integrations/publish.ts）
+  assert.equal((await call(OWNER, `/integrations/${intId}/credentials`, "PUT", { scope: "workspace", credentials: { token: "t-data" } })).status, 200);
   const upd = await call(ED, `/resources/${intId}`, "PUT", { kind: "integration", name: "Acme CRM", data: def({ status: "ready", description: "改过的说明" }) });
   assert.equal(upd.status, 200, JSON.stringify(upd.body));
   assert.equal(upd.body.data.status, "ready");

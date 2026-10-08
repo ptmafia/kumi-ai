@@ -697,7 +697,6 @@ const saveIntegrationParams = Type.Object({
   credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
   headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "固定的非敏感请求头（例如 API 版本）；不能放 Authorization、Cookie 或任何密钥" })),
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
-  status: Type.Optional(Type.Union([Type.Literal("draft"), Type.Literal("ready")], { description: "draft：还在调试，不给 Agent 提供；ready：试调通过、可以使用。默认 draft" })),
 });
 const getIntegrationParams = Type.Object({
   id: Type.String({ description: "集成 id 或 slug" }),
@@ -1945,7 +1944,7 @@ export async function compileTools(
       description:
         "新建或更新一个系统集成（按 integration-creator 技能的流程起草）。参数就是集成定义；传 id 是更新已有集成（带上完整定义，不是只传改动），每次保存留版本历史。" +
         "定义里不能有任何密钥（Authorization / Cookie / token / secret / key / password 一类的请求头或参数默认值会被拒绝），凭据由用户在界面里填。" +
-        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。需要用户确认。",
+        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。新建的集成是草稿，更新保持原来的状态；发布由用户在集成详情里点「发布」。需要用户确认。",
       parameters: saveIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -1953,8 +1952,10 @@ export async function compileTools(
         await creatorOn(toolContext);
         const ctx = asUser(toolContext);
         requireEdit(ctx);
-        const { id: targetId, name: rawName, ...definition } = params as typeof params & Record<string, unknown>;
+        const { id: targetId, name: rawName, status: _status, ...rest } = params as typeof params & Record<string, unknown>;
         const old = targetId ? await findIntegration(ctx, targetId) : null;
+        // 发布由人在界面里点（用户反馈：草稿 → 已发布要是明确的操作）：新建一律是草稿，更新沿用原来的状态
+        const definition = { ...rest, status: old?.data.status === "ready" ? "ready" : "draft" };
         if (old && old.permission !== "edit" && old.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: old.name });
         const name = String(rawName ?? "").trim() || old?.name || "";
         if (!name) fail(400, "新建系统集成要给一个名称（name）");

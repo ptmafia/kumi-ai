@@ -294,7 +294,6 @@ const dict: Record<string, string> = {
   "开启": "Turn on",
   "另有 {n} 项绑定在你无权查看的目录里，保存时会保留。": "{n} more attached items are in folders you can't view. They're kept when you save.",
   "无需认证": "No authentication",
-  "可用": "Available",
   "1 个动作": "1 action",
   "{n} 个动作": "{n} actions",
   "草稿，运行时不提供": "Draft — not available when the agent runs",
@@ -312,5 +311,6 @@ const dict: Record<string, string> = {
   "给 Agent 加上执行命令、读文件、写文件、编辑文件四个工具，在「工作空间设置 → 执行服务」的隔离沙箱里运行，默认不用你逐次确认（每一步都能在会话里查看）；发布应用、写外部系统仍然要确认。没配置执行服务时不生效。": "Gives the agent four tools — run commands, read, write, and edit files — that run in the isolated sandbox from \"Workspace settings → Execution service\". By default they don't ask for your approval each time (every step shows in the conversation); publishing apps and writing to external systems still need approval. Has no effect until an execution service is set up.",
   "打开后，沙箱里每次执行命令、写入或编辑文件前都要你确认。": "When on, every command, file write, or file edit in the sandbox needs your approval first.",
   "沙箱里的操作也要确认": "Require approval in the sandbox too",
+  "status::已发布": "Published",
 };
 export default dict;

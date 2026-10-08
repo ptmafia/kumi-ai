@@ -52,11 +52,11 @@ test("connectionState / connectionPill：未取到不显示；需要重新授权
   assert.equal(connectionPill({ connected: false, scope: "user", needsReauth: true })!.label, "需要重新授权");
 });
 
-test("integrationPills：状态（草稿 / 可用）、连接状态（取到时）、认证方式、动作数", () => {
+test("integrationPills：状态（草稿 / 已发布）、连接状态（取到时）、认证方式、动作数", () => {
   const r = integration({ status: "ready", actions: [{ name: "a" }, { name: "b" }] });
   assert.deepEqual(
     integrationPills(r, undefined).map((p) => p.label),
-    ["可用", "API Key", "2 个动作"],
+    ["已发布", "API Key", "2 个动作"],
   );
   assert.deepEqual(
     integrationPills(integration({ auth: { type: "oauth2" }, credentialScope: "user" }), { connected: false, scope: "user" }).map((p) => p.label),

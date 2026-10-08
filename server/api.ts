@@ -942,6 +942,22 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
         return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
       }
+      // 发布（草稿 → 已发布）与改回草稿：要能编辑这个集成；发布前检查与通用更新同一套（server/integrations/publish.ts）
+      if (parts[2] === "publish-check" && method === "GET") {
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        const { publishCheck } = await import("./integrations/publish");
+        const c = await publishCheck(ctx, r);
+        const loc = requestLocale(req);
+        return send(res, { ...c, problems: c.problems.map((x) => translate(loc, x)), warnings: c.warnings.map((x) => translate(loc, x)) });
+      }
+      if ((parts[2] === "publish" || parts[2] === "unpublish") && method === "POST") {
+        requireEdit(ctx);
+        const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
+        if (r.permission !== "edit" && r.permission !== "manage") fail(403, "你对系统集成「{name}」只有查看权限，不能修改", { name: r.name });
+        const status = parts[2] === "publish" ? "ready" : "draft";
+        if (r.data.status === status) return send(res, r);
+        return send(res, await updateResource(ctx, r.id, r.name, { ...r.data, status }));
+      }
       // 成员请所有者完成设置（K-02）：给每位所有者发一条站内通知，点开就是这个集成；同一个人对同一个集成的未读提醒不重复发
       if (parts[2] === "setup-request" && method === "POST") {
         requireInteractive(ctx);

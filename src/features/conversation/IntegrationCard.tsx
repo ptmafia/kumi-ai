@@ -5,6 +5,8 @@ import { api } from "@/api";
 import { go } from "@/app/useRoute";
 import { requestIntegrationSetup, useOAuthDone } from "@/features/connections/integrations/api";
 import { BindAgentsDialog } from "@/features/connections/integrations/BindAgentsDialog";
+import { IntegrationPublishDialog } from "@/features/connections/integrations/IntegrationPublish";
+import { integrationTags } from "@/features/agents/capabilities";
 import { connectionState, type Connection } from "@/features/connections/integrations/model";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
@@ -12,7 +14,7 @@ import type { IntegrationRef } from "./types";
 
 /**
  * 会话里 save_integration / test_integration 之后的集成卡片（docs/superpowers/specs/2026-10-07-integrations-design.md §4）：
- * 名称、状态（草稿 / 可用）、连接状态；「去连接」（还没连接时）与「打开集成」都去「连接与能力 → 系统集成」里这个集成的详情。
+ * 名称、状态（草稿 / 已发布）、连接状态；「去连接」（还没连接时）与「打开集成」都去「连接与能力 → 系统集成」里这个集成的详情。
  * 凭据只在那里填，对话里不出现。
  * 连接状态以 GET /integrations/:id/connection 为准（显示时取一次、回到页面或授权完成时再取）：工具结果只是当时的状态，
  * 用户可能已经去连接过了；取不到（集成被删、没有权限）时退回工具结果里的。
@@ -43,9 +45,12 @@ const openIntegration = (id: string) => go({ name: "connections", tab: "integrat
 
 export function IntegrationCard({ integration, canBind = false }: { integration: IntegrationRef; canBind?: boolean }) {
   const open = () => openIntegration(integration.id);
-  const state = integration.status === "ready" ? t("可用") : t("草稿");
+  // 发布由人来点（集成构建助手只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
+  const [published, setPublished] = useState(integration.status === "ready");
+  const state = integrationTags({ data: { status: published ? "ready" : "draft" } }).statusLabel;
   const live = useLiveConnection(integration.id);
   const [binding, setBinding] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const status = live ? connectionState(live) : integration.connected === true ? "connected" : integration.connected === false ? "disconnected" : "unknown";
   const connection = status === "connected" ? t("已连接") : status === "disconnected" ? t("未连接") : status === "reauth" ? t("需要重新授权") : null;
   return (
@@ -65,7 +70,12 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
           {t("去连接")}
         </Button>
       )}
-      {canBind && integration.status === "ready" && (
+      {canBind && !published && (
+        <Button variant="ghost" size="sm" onClick={() => setPublishing(true)}>
+          {t("发布…")}
+        </Button>
+      )}
+      {canBind && published && (
         <Button variant="ghost" size="sm" onClick={() => setBinding(true)}>
           {t("绑定到 Agent…")}
         </Button>
@@ -74,6 +84,7 @@ export function IntegrationCard({ integration, canBind = false }: { integration:
         {t("打开集成")}
       </Button>
       {canBind && <BindAgentsDialog integration={integration} open={binding} onClose={() => setBinding(false)} />}
+      {canBind && <IntegrationPublishDialog integration={integration} mode={publishing ? "publish" : null} onClose={() => setPublishing(false)} onDone={() => setPublished(true)} />}
     </div>
   );
 }

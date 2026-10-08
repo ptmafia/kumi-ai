@@ -283,5 +283,6 @@ const dict: Record<string, string> = {
   "通知所有者": "Notify owner",
   "「{name}」还没有设置好": "\"{name}\" isn't set up yet",
   "请工作空间所有者完成设置（登记平台的 OAuth 应用），之后就能连接自己的账号。": "The workspace owner needs to finish setup (register the platform's OAuth app). Then you can connect your own account.",
+  "发布…": "Publish…",
 };
 export default dict;

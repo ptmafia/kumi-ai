@@ -340,7 +340,15 @@ export async function updateResource(
  */
 async function updateIntegration(ctx: Context, old: Resource, name: string, data: any, secret?: string) {
   const { originOf } = await import("./integrations/schema.ts");
-  return transaction(async () => {
+  // 草稿 → 已发布：所有更新路径都过同一套发布前检查（server/integrations/publish.ts），不满足就拒绝；状态切换写审计
+  const publishing = old.data?.status !== "ready" && data?.status === "ready";
+  const unpublishing = old.data?.status === "ready" && data?.status === "draft";
+  if (publishing) {
+    const { publishProblems } = await import("./integrations/publish.ts");
+    const { problems } = await publishProblems(ctx, { ...old, data } as Resource<any>);
+    if (problems.length) fail(409, problems[0]);
+  }
+  const out = await transaction(async () => {
     await lockTree(ctx.workspaceId);
     await assertSlugFree(ctx, data?.slug, old.id);
     // 锁内重读：比较的是此刻库里的地址，并发的另一次修改已经提交的话以它为准
@@ -355,6 +363,9 @@ async function updateIntegration(ctx: Context, old: Resource, name: string, data
     if (moved) await repo(IntegrationCredentials).delete({ integrationId: old.id, workspaceId: ctx.workspaceId });
     return updated;
   });
+  if (publishing) await audit(ctx, "integration.publish", old.id, {});
+  if (unpublishing) await audit(ctx, "integration.unpublish", old.id, {});
+  return out;
 }
 /** 限定了 Agent 的 API Key 是否能碰这个 Agent 的东西（不在范围内的会话 / 运行一律当作不存在） */
 export const inAgentScope = (ctx: Context, agentId: string) => !ctx.agentScope?.length || ctx.agentScope.includes(agentId);

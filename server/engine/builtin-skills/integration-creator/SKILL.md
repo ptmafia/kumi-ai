@@ -1,6 +1,6 @@
 ---
 name: integration-creator
-description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；可用后绑定给 Agent（每个动作是一个工具）或在应用里调用。
+description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
   version: "1.2"
@@ -53,7 +53,7 @@ metadata:
    - 返回很大：在 `description` 里提示用字段筛选或分页参数，必要时加上这些参数（Agent 调用时结果超过 64 KB 会被截断）。
    - `needsConnection: true`：用户还没连接（或授权失效），把 `connectUrl` 再给用户。
 7. **写操作先说明再试**：告诉用户这一步会在平台上实际做什么（例如「会在 #test 频道发一条测试消息」），用户同意后再调用 `test_integration`；尽量用测试数据、测试频道。
-8. **标记可用**：所有动作都试过、结果对了，用 `save_integration` 把 `status` 改成 `ready`（只有 `ready` 的集成会给 Agent 提供工具）。
+8. **请用户发布**：所有动作都试过、结果对了，告诉用户到集成详情（`connectUrl`）里点「发布」——发布由人来决定，`save_integration` 只保存草稿，改已有集成时保持原来的状态。只有已发布的集成会给 Agent 提供工具；发布后可以在那里「绑定到 Agent…」。
 9. **告诉用户怎么用**：
    - 给 Agent 用：在 Agent 编辑页「能力 → 系统集成」里勾选它，每个动作会成为这个 Agent 的一个工具；`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
    - 在应用里用：应用的 `kumi-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `kumi.integrations.call("<slug>", "<动作名>", { ...参数 })`，以使用者的身份和凭据执行。错误处理与权限限制见 app-creator 技能的「调用系统集成」一节。

@@ -217,12 +217,12 @@ test("save_integration 新建与更新：返回 id / slug / status / version / c
   // 同名 slug 再建：409
   await assert.rejects(run(save_integration, tc, { name: "重复", ...def({ slug: d.slug }) }), (e: any) => e instanceof ApiError && e.status === 409);
 
-  // 更新：不传 name 沿用原名；status 改成 ready；多了一版历史
+  // 更新：不传 name 沿用原名；status 传了也不生效（发布由人在界面里点）；多了一版历史
   const updated = json(await run(save_integration, tc, { id: created.id, ...d, description: "改过的说明", status: "ready" }));
   assert.equal(updated.created, false);
   assert.equal(updated.id, created.id);
   assert.equal(updated.name, "条目平台");
-  assert.equal(updated.status, "ready");
+  assert.equal(updated.status, "draft", "集成构建助手只能保存草稿");
   assert.equal(updated.version, 2);
   const versions = await resourceVersions(alice, created.id);
   assert.equal(versions.length, 1);

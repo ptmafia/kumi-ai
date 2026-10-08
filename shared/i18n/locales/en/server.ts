@@ -453,5 +453,13 @@ const dict: Record<string, string> = {
   "你就是工作空间所有者，可以直接完成设置": "You're the workspace owner, so you can finish setup yourself",
   "还没有登记「{name}」的 OAuth 应用：需要工作空间所有者在集成详情里填好 Client ID": "The OAuth app for \"{name}\" isn't registered yet: the workspace owner needs to enter the client ID in the integration details",
   "audit::登记系统集成的 OAuth 应用": "Registered integration OAuth app",
+  "至少要有一个动作": "Add at least one action",
+  "还没有登记 OAuth 应用（Client ID）": "The OAuth app (client ID) isn't registered yet",
+  "还没有成员连接过自己的账号": "No member has connected their account yet",
+  "工作空间还没有授权": "The workspace hasn't been authorized yet",
+  "还没有填写工作空间凭据": "Workspace credentials aren't set yet",
+  "还没有成功的试调用，建议先在「试调用」里试一次": "No successful test call yet. Try one in \"Try it\" first.",
+  "audit::发布系统集成": "Published integration",
+  "audit::把系统集成改回草稿": "Reverted integration to draft",
 };
 export default dict;

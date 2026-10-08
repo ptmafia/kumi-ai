@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownBody } from "../conversation/Messages";
-import { metricLabel, score2, scoreState, skippedReason } from "./model";
+import { metricLabel, reasonLine, score2, scoreState, skippedReason } from "./model";
 import { AddToSetDialog, CompareChip, ComparisonSummary, PassRate, ScoreChip } from "./parts";
 import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
 import type { EvalResult, EvalRunDetail } from "./types";
@@ -239,7 +239,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
                         <p key={m.id} className="m-0 text-ui text-ink-2 [overflow-wrap:anywhere]">
                           <span className="font-medium text-ink">{metricLabel(m)}</span>
                           {" · "}
-                          {scoreState(m) === "skipped" ? skippedReason(m) : scoreState(m) === "error" ? m.error : t("{score}（通过线 {th}）— {reason}", { score: (m.score ?? 0).toFixed(2), th: m.threshold, reason: m.reason || t("没有理由") })}
+                          {scoreState(m) === "skipped" ? skippedReason(m) : scoreState(m) === "error" ? m.error : reasonLine(m)}
                         </p>
                       ))}
                     </div>

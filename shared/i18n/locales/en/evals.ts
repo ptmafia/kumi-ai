@@ -127,7 +127,6 @@ const dict: Record<string, string> = {
   "未通过": "Failed",
   "调用的工具": "Tools called",
   "评判理由": "Judge's reasons",
-  "没有理由": "no reason given",
   "没有未通过的。": "No failures.",
   "还没有结果。": "No results yet.",
   "评估任务不存在": "Eval run not found",
@@ -253,5 +252,6 @@ const dict: Record<string, string> = {
   "退步 {n}": "Regressed {n}",
   "持平 {n}": "No change {n}",
   "没有可以评估的运行记录（只评估已完成的会话）": "No run records to evaluate (only completed runs are evaluated)",
+  "{score}（通过线 {th}）· 评判模型没有给出理由": "{score} (pass threshold {th}) · The judge model gave no reason",
 };
 export default dict;

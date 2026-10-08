@@ -44,3 +44,11 @@ test("汇总：与加入时、与上一次的改善 / 退步 / 持平条数；�
   assert.equal(renderToStaticMarkup(h(ComparisonSummary, { comparison: { baseline: null, previous: null } })), "");
   assert.equal(renderToStaticMarkup(h(ComparisonSummary, { comparison: null })), "");
 });
+
+test("K-45：评判理由为空时说明是评判模型没给，不写「没有理由」", async () => {
+  const { reasonLine } = await import("../src/features/evals/model.ts");
+  const m = { id: "task_completion", key: "task_completion", name: "task_completion", threshold: 0.5, score: 0.2, success: false } as any;
+  assert.equal(reasonLine({ ...m, reason: "没有说清到账时间" }), "0.20（通过线 0.5）— 没有说清到账时间");
+  assert.equal(reasonLine(m), "0.20（通过线 0.5）· 评判模型没有给出理由");
+  assert.equal(reasonLine({ ...m, reason: "  " }), "0.20（通过线 0.5）· 评判模型没有给出理由");
+});

@@ -176,7 +176,7 @@ export function validateCard(c: CardState, resources: Resource[]): CardErrors {
   // 提示词模板：与编辑页同一套校验（名字规则、正文不能为空、不重名）
   const tpl = Object.entries(validateAgent({ ...newAgentDraft({ resources }), prompt: " ", promptTemplates: c.templates }, { resources })).find(([k]) => k.startsWith("promptTemplates"));
   if (tpl) e.templates = tpl[1];
-  if (c.evalCases.some((x) => !x.input.trim())) e.evalCases = t("评估用例的输入不能为空");
+  if (c.evalCases.some((x) => !x.input.trim())) e.evalCases = t("测试用例的输入不能为空");
   return e;
 }
 

@@ -1,5 +1,5 @@
 // 数据表走查（scripts/app-tables-walkthrough.mjs）的准备：在走查服务启动之前、同一个数据目录上，用 Kumi 自己的接口
-// 建好所有者、模型连接、两个 Agent（应用构建：开沙箱工具；分析助手：开交互卡片），把工作空间的执行服务指向本机的
+// 建好所有者、模型连接、两个 Agent（应用构建：开「能做应用」（含沙箱）；分析助手：开交互卡片），把工作空间的执行服务指向本机的
 // sandbox/local-executor、打开应用发布。之后的一切（做应用、发布、安装、写数据、@ 表）都在走查里经界面与假模型完成。
 // 用法：node --import tsx scripts/app-tables-walk-setup.ts（环境变量由走查传入）；结果以一行 JSON 打到标准输出。
 import http from "node:http";
@@ -31,7 +31,7 @@ const provider = await request("/resources", "POST", { kind: "provider", name: "
 const builder = await request("/resources", "POST", {
   kind: "agent",
   name: "应用构建",
-  data: { prompt: "你帮团队做应用", providerId: provider.id, model: "", status: "draft", sandboxTools: true, memoryEnabled: false, interactiveUi: false, toolIds: [] },
+  data: { prompt: "你帮团队做应用", providerId: provider.id, model: "", status: "draft", sandboxTools: true, appCreator: true, memoryEnabled: false, interactiveUi: false, toolIds: [] },
 });
 const analyst = await request("/resources", "POST", {
   kind: "agent",

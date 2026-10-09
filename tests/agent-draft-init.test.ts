@@ -228,12 +228,12 @@ test("摘要卡渲染：模板、运行、评估用例各一行，能改能去�
   assert.match(html, /\/weekly-report/);
   assert.match(html, /aria-label="移除「\/weekly-report」"/);
   assert.match(html, /data-draft-run/);
-  assert.match(html, /aria-label="推理深度"/);
+  assert.match(html, /aria-label="推理档位"/);
   assert.match(html, /读数据写报告，一小时够用/);
   assert.match(html, /data-draft-evals/);
   assert.match(html, /3 条 · 起草生成，可修改/);
   assert.doesNotMatch(html, /::/, "语境前缀不漏到界面上");
-  assert.doesNotMatch(render("p_n"), /aria-label="推理深度"/, "不支持推理的连接不显示推理");
+  assert.doesNotMatch(render("p_n"), /aria-label="推理档位"/, "不支持推理的连接不显示推理");
 });
 
 test("评估用例写进这个 Agent 的默认评估集：标「起草生成」，策略记 defaultSetId；再写一次追加进同一份；要能编辑这个 Agent", async () => {

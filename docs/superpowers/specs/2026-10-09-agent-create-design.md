@@ -312,10 +312,12 @@ README、docs/API.md（`POST /agents/draft`、头像字段、请求体上限）�
 | 开场问题 | 2–4 句贴近场景、带具体数字或名字的完整请求，不要寒暄 | 去重、每条 ≤ 120 字、最多 4 条 | `starters` |
 | 推理深度 | 分析 / 策划 / 诊断用中，简单问答关 | 只在默认模型连接 `supportsReasoning` 时给模型看这个字段、也只在那时收；模型没给时按档位推（轻量问答关，其余中） | `reasoningLevel`（卡片上选的连接支持推理时） |
 | 运行限制 | 三档：轻量问答 20 轮 · 10 分钟 / 分析 60 轮 · 1 小时 / 长任务 200 轮 · 6 小时（默认、上限）；挑低档要写理由 | 只认三个档名，缺省长任务；轮数、时间不在 schema 里 | `maxTurns`、`timeoutSeconds` |
-| 评估用例 | 3–5 条典型输入 + 期望要点，覆盖主任务和一条信息不全的 | 去重去空、最多 5 条；少于 3 条记软规则 `evalCases`，不重试 | 这个 Agent 的默认评估集（`POST /evals/agents/:id/draft-set`，`eval_policies.defaultSetId`，迁移 `1758000038000-EvalDefaultSet`），用例标 `draft` |
+| 测试用例 | 3–5 条典型输入 + 期望要点，覆盖主任务和一条信息不全的 | 去重去空、最多 5 条；少于 3 条记软规则 `evalCases`，不重试 | 这个 Agent 的默认评估集（`POST /evals/agents/:id/draft-set`，`eval_policies.defaultSetId`，迁移 `1758000038000-EvalDefaultSet`），用例标 `draft` |
 | 建议连接 | 没接入的系统写成「建议连接 X」+「去连接」 | 与目录同名的不算；另：选中的系统集成没设置凭据 / 要重新授权、每个人凭据还没连自己账号的，都在能力下面写明 | — |
 | 能做应用等权限 | 规则不变（只会更严） | 同上 | 同上 |
 
 - 这几项类型不对的整项丢掉、越界的修正，**不为它们重试**——重试次数与起草时长不变；审计 `agent.draft` 照记次数 `attempts`、耗时 `ms`，另记 `templates`、`evalCases`、`runTier`、`reasoning`。
 - 提示注入：schema 外的字段（Solo、轮数、免确认）到不了结果；权限只会更严。
 - 评估用例写进评估集失败不影响 Agent 已经建好，原地提示。
+
+- 命名（2026-10-10 用户规则：设置与功能的名字跟主流产品的叫法走，口语解释只放说明行）：新加的卡片行用业界叫法——「测试用例」（Test cases）、「运行设置」（Run settings）、推理沿用编辑页的「推理档位」；提示词模板、开场问题沿用现有字段名，等 polish/settings-clarity 的术语表统一改名。

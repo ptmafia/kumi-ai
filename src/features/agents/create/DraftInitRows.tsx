@@ -119,8 +119,8 @@ export function RunRow({
         {showReasoning && (
           <div className="w-40">
             <Pick
-              label={t("推理深度")}
-              aria-label={t("推理深度")}
+              label={FIELD_LABEL.reasoningLevel}
+              aria-label={FIELD_LABEL.reasoningLevel}
               value={reasoning?.level ?? "off"}
               onChange={(v) => onReasoning(v as AgentConfig["reasoningLevel"])}
               options={REASONING_OPTIONS.map((o) => ({ value: o.value, label: t("推理：{level}", { level: o.label }) }))}
@@ -162,7 +162,7 @@ export function EvalCasesRow({ cases, error, onChange }: { cases: DraftEvalCase[
       <Dialog open={open} onOpenChange={(o) => !o && setOpen(false)}>
         <DialogContent size="lg">
           <DialogHeader>
-            <DialogTitle>{t("评估用例")}</DialogTitle>
+            <DialogTitle>{t("测试用例")}</DialogTitle>
             <DialogDescription>{t("起草生成，可修改。每条是一个典型输入和好回答该有的要点；创建后写进这个 Agent 的评估集。")}</DialogDescription>
           </DialogHeader>
           <DialogBody>

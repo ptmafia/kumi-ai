@@ -793,7 +793,7 @@ export async function savePolicy(ctx: Context, agentId: string, b: { enabled: bo
 }
 
 /** 起草生成的评估集的名字与说明（中文是键，按发起人的语言写入） */
-export const DRAFT_SET_NAME = msg("「{name}」的评估用例");
+export const DRAFT_SET_NAME = msg("「{name}」的测试用例");
 export const DRAFT_SET_DESCRIPTION = msg("起草生成，可修改。新建 Agent 时按描述生成的典型输入与期望要点。");
 
 /**

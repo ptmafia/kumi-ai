@@ -289,7 +289,7 @@
 | GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null；概览里每个 Agent 也带） |
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限）。GET 另带 `defaultSetId`：这个 Agent 的默认评估集（新建时起草生成的用例写在这里；没有时 `null`），PUT 不改它 |
-| POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的评估用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（名字「「Agent 名」的评估用例」、说明「起草生成，可修改。…」，按发起人的语言），记进策略的 `defaultSetId`，不打开自动评估；已有时追加进去。用例带 `tags: ["draft"]`，评估集页标「起草生成，可修改」。要能编辑这个 Agent。审计 `eval.set.create`（`{ cases, agentId, fromDraft: true }`） |
+| POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的测试用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（名字「「Agent 名」的测试用例」、说明「起草生成，可修改。…」，按发起人的语言），记进策略的 `defaultSetId`，不打开自动评估；已有时追加进去。用例带 `tags: ["draft"]`，评估集页标「起草生成，可修改」。要能编辑这个 Agent。审计 `eval.set.create`（`{ cases, agentId, fromDraft: true }`） |
 | POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404 |
 | GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用；界面不再用它） |
 | POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集 |

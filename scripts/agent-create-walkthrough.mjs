@@ -469,7 +469,7 @@ try {
     await tpl.getByText("/campaign-plan").waitFor();
     await tpl.getByText("/weekly-review").waitFor();
     await card().locator("[data-draft-run]").getByText("出方案要读数据、算预算，一小时够用。").waitFor();
-    check(!(await card().getByRole("combobox", { name: "推理深度" }).count()), "连接不支持推理时不显示推理深度");
+    check(!(await card().getByRole("combobox", { name: "推理档位" }).count()), "连接不支持推理时不显示推理深度");
     await card().locator("[data-draft-evals]").getByText(/3 条 · 起草生成，可修改/).waitFor();
     await geometry("确认卡（按意图初始化）");
     await shot("确认卡-按意图初始化");

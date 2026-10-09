@@ -148,7 +148,7 @@ export function AgentCreatePage({ data, refresh }: { data: Bootstrap; refresh: (
       const cases = card.evalCases.filter((c) => c.input.trim());
       if (cases.length)
         await post(`/evals/agents/${encodeURIComponent(saved.id)}/draft-set`, { cases: cases.map((c) => ({ input: c.input.trim(), ...(c.expected.trim() ? { expected: c.expected.trim() } : {}) })) }).catch((err) =>
-          toast.error(t("评估用例没能写进评估集：{message}", { message: (err as Error).message })),
+          toast.error(t("测试用例没能写进评估集：{message}", { message: (err as Error).message })),
         );
       done.current = true;
       leave.release();

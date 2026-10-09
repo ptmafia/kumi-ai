@@ -235,7 +235,7 @@ export function DraftCard({
       <Row label={t("开场问题")}>
         <StarterChips starters={card.starters} onChange={(s) => set("starters", s)} error={errors.starters} emptyHint={t("首页输入框下方的几个问题，点一下填进输入框。")} />
       </Row>
-      <Row label={t("运行")}>
+      <Row label={t("运行设置")}>
         <RunRow
           reasoning={card.reasoning}
           showReasoning={reasoningSupported(card.providerId, data.resources)}
@@ -244,7 +244,7 @@ export function DraftCard({
           onTier={(tier) => set("runLimit", { ...card.runLimit, tier })}
         />
       </Row>
-      <Row label={t("评估用例")}>
+      <Row label={t("测试用例")}>
         <EvalCasesRow cases={card.evalCases} error={errors.evalCases} onChange={(v) => set("evalCases", v)} />
       </Row>
       <Row label={t("模型")} htmlFor={cardFieldId("model")} last>

@@ -44,17 +44,16 @@ test("/ 选择与 @ 选择是同一个列表组件：同样的外框、搜索提
   assert.match(slash, /没有匹配「复盘」的技能或模板/);
 });
 
-test("提示语教用法；底栏「+」菜单、当前 Agent、推理深度、确认方式依次排列，发送在最右", () => {
+test("提示语教用法；底栏「+」菜单、推理深度、确认方式依次排列，发送在最右（底栏不放 Agent：会话的在页头，首页的在输入框上方）", () => {
   const html = render({
     commands,
     onAddReference: noop,
     onAttach: noop,
-    agent: h("span", { "data-agent-slot": true }, "客服助手"),
     reasoning: { value: null, agentLevel: "medium", onChange: noop },
     approval: { value: "sandbox", canChange: true, onChange: noop },
   });
   assert.match(html, /placeholder="给 Agent 发消息，@ 引用资产，\/ 使用技能或模板"/);
-  const order = ["aria-label=\"添加附件、引用资产、使用技能或模板\"", "data-agent-slot", "data-reasoning", "data-approval-mode", "aria-label=\"发送\""].map((s) => html.indexOf(s));
+  const order = ["aria-label=\"添加附件、引用资产、使用技能或模板\"", "data-reasoning", "data-approval-mode", "aria-label=\"发送\""].map((s) => html.indexOf(s));
   assert.ok(order.every((x) => x > 0), JSON.stringify(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.match(html, /推理：中/);

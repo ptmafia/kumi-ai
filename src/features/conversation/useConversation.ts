@@ -47,7 +47,7 @@ import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approv
 import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
-import { agentGroup, mentionableAgents, readRecentMentions, rememberMention, responderOf } from "./mentionAgents";
+import { agentGroup, mentionableAgents, readRecentMentions, recallLast, rememberMention, responderOf } from "./mentionAgents";
 import { builderAgentIds } from "@/features/home/lastAgent";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
@@ -224,7 +224,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
               ? await sendCommand(opts.command, text, { attachments: refs, references: sentRefs, reasoningLevel: opts.reasoningLevel, mention: opts.mention })
               : await send(text, refs, sentRefs, opts.reasoningLevel, opts.mention);
             if (r.ok && opts.reasoningLevel !== undefined) setReasoning(null);
-            if (r.ok && opts.mention) rememberMention(workspaceId, opts.mention.id, { read: readStorage, write: writeStorage });
+            if (r.ok && opts.mention) {
+              rememberMention(workspaceId, opts.mention.id, { read: readStorage, write: writeStorage });
+              // 发送后改回主 Agent（2026-10-09 方案 A 的决定 1）：点名只管这一条；要接着问它，按 ↑ 取回或再 @
+              const id = opts.mention.id;
+              setResponderId((cur) => (cur === id ? null : cur));
+            }
             if (!r.ok && opts.mention) mentionFailed(r, opts.mention);
             if (sentRefs?.length) {
               if (r.ok) {
@@ -706,7 +711,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
-    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent ? t("给 {name} 发消息，@ 引用资产，/ 使用技能或模板", { name: responderAgent.name }) : COMPOSER_PLACEHOLDER,
+    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
+        ? t("给 {name} 发消息", { name: responderAgent.name })
+        : agent && mentionable.length
+          ? t("给 {name} 发消息，@ 点名其他 Agent 或引用资产，/ 使用技能或模板", { name: agent.name })
+          : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
     enableCommand,
@@ -719,7 +728,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onAddReference: canEdit ? addRef : undefined,
     onRemoveReference: removeRef,
     unavailableReferences: unavailableRefs,
-    responder: agent
+    // 点名（方案 A）：输入框开头的「↪ Y ×」与上方一行；底栏不显示 Agent
+    mention: agent
       ? {
           main: agent,
           current: responderAgent,
@@ -737,6 +747,15 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           currentId: responderId,
         }
       : undefined,
+    // ↑ 取回上一条（连同点名）：只在不是编辑重发、输入框为空时（Composer 判断）
+    onRecall: () => {
+      if (editing || live.running || sending) return false;
+      const last = recallLast(turns, mentionable);
+      if (!last) return false;
+      setDraft(last.text);
+      setResponderId(last.mentionId);
+      return true;
+    },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
     approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
@@ -748,6 +767,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
             if (r.ok) {
               setDraft("");
               setEditing(null);
+              setResponderId(null);
             } else toast.error(r.message);
           })
           .finally(() => setSending(false));

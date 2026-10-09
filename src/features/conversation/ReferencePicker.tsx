@@ -26,7 +26,7 @@ export function withoutRecent<T extends { id: string }>(items: T[], recent: Refe
   return items.filter((i) => !seen.has(i.id));
 }
 
-/** 「Agent」组（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md §2.1）：按查询词给出要列的 Agent，选中由谁回答 */
+/** 「请它来回答」组（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md §2.1）：按查询词给出要列的 Agent，选中由谁回答 */
 export type AgentGroupSource = {
   /** limit：最多几个（不给按组的默认上限；「Agent」筛选下列更多） */
   forQuery: (query: string, limit?: number) => Resource<AgentConfig>[];
@@ -75,7 +75,9 @@ export function ReferencePickerView(p: ViewProps) {
   const recent = showRecent ? p.recent : [];
   const items = agentOnly ? [] : p.items;
   const agents = p.agents ?? [];
-  const filters = REFERENCE_FILTERS.filter((f) => f.value !== "agent" || (p.agentFilter ?? agents.length > 0));
+  // 会话里（能点名）：选择器分「请它来回答」「资产」两组，行尾写「点名」/「引用」（2026-10-09 方案 A）；首页与试用只有资产
+  const canMention = p.agentFilter ?? agents.length > 0;
+  const filters = REFERENCE_FILTERS.filter((f) => f.value !== "agent" || canMention);
   const base = agents.length;
   const listId = "reference-picker-list";
   // key 按区块 + id（不用序号）：进出目录时「最近使用」出现 / 消失，序号会整体移动，按钮被重建，正在点的那个会脱离文档
@@ -88,6 +90,7 @@ export function ReferencePickerView(p: ViewProps) {
       label={r.name}
       meta={meta}
       badge={p.selectedIds.has(r.id) ? <PickerBadge>{t("已引用")}</PickerBadge> : undefined}
+      action="reference"
       onPick={() => p.onPick({ id: r.id, kind: r.kind, name: r.name })}
       onHover={() => p.onHover(base + i)}
       trailing={
@@ -152,7 +155,7 @@ export function ReferencePickerView(p: ViewProps) {
   return (
     <PickerFrame
       data-reference-picker
-      title={base > 0 ? t("选择 Agent 或资产") : t("引用资产")}
+      title={canMention ? t("点名或引用") : t("引用资产")}
       label={t("可以引用的资产")}
       inline={p.inline}
       query={p.query}
@@ -165,15 +168,17 @@ export function ReferencePickerView(p: ViewProps) {
       activeId={`${listId}-${p.activeIndex}`}
       maxHeight={p.maxHeight}
       toolbar={toolbar}
-      footer={agentOnly ? t("↑↓ 选择 · Enter 确定 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
+      footer={agentOnly ? t("↑↓ 选择 · Enter 点名 · Esc 关闭") : canMention ? t("↑↓ 选择 · Enter 点名 / 引用 · → 进入目录 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
     >
-      {base > 0 && !agentOnly && <PickerGroup first title={t("picker-group::Agent")} />}
+      {base > 0 && !agentOnly && <PickerGroup first title={t("请它来回答")} />}
       {agents.map((a, i) => (
         <AgentOption key={`agent:${a.id}`} id={`${listId}-${i}`} agent={a} active={i === p.activeIndex} current={a.id === p.currentAgentId} onPick={() => p.onPickAgent?.(a)} onHover={() => p.onHover(i)} />
       ))}
-      {showRecent && <PickerGroup first={!base} title={t("最近使用")} />}
+      {/* 有「请它来回答」时，最近使用与资产库并成一组「资产」（最近使用的排在前面），两组一眼分开 */}
+      {base > 0 && !agentOnly && <PickerGroup title={t("资产")} />}
+      {showRecent && !base && <PickerGroup first title={t("最近使用")} />}
       {recent.map((r, i) => row(r, i, REFERENCE_KIND_LABEL[r.kind], "recent"))}
-      {(showRecent || base > 0) && !agentOnly && <PickerGroup title={t("资产库")} />}
+      {showRecent && !base && <PickerGroup title={t("资产库")} />}
       {items.map((it, i) => row(it, recent.length + i, itemMeta(it), "list"))}
       {agentOnly && !base && <PickerNote>{p.query.trim() ? t("没有匹配「{q}」的 Agent", { q: p.query.trim() }) : t("没有能点名的 Agent")}</PickerNote>}
       {!agentOnly && p.status === "loading" && <PickerLoading />}
@@ -417,6 +422,7 @@ export function AgentOption({ id, agent, active, current, onPick, onHover, meta 
       label={agent.name}
       meta={meta ?? agent.data?.description ?? undefined}
       badge={current ? <PickerBadge>{t("当前")}</PickerBadge> : undefined}
+      action="mention"
       onPick={onPick}
       onHover={onHover}
     />

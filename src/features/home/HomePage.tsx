@@ -9,8 +9,7 @@ import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo
 import { canEdit as canConfigure, canRun as canEditRole } from "@/app/permissions";
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
-import { locale, t } from "@/lib/i18n";
-import { agentGroup } from "@/features/conversation/mentionAgents";
+import { t } from "@/lib/i18n";
 import { Composer, attachmentsBlocker, type ComposerAttachment } from "@/features/conversation/Composer";
 import { useComposerAttachments } from "@/features/conversation/useComposerAttachments";
 import { isPreviewImage } from "../../../shared/attachments";
@@ -148,6 +147,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     );
 
   const caps = agent ? agentCapabilities(agent) : null;
+  const [startBefore, startAfter = ""] = t("开始新会话 · 和 {agent} 聊").split("{agent}");
   const starters = (agent?.data.starters ?? []).slice(0, 4);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
@@ -160,6 +160,22 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           </h1>
           <p className="mt-2 mb-0 text-body text-ink-3">{t("选一个 Agent，告诉它你想完成什么。")}</p>
         </div>
+        {/* 选 Agent 只在这一处（2026-10-09 方案 A）：「开始新会话 · 和 [X ⌄] 聊」——这里有 ⌄，是唯一真正的切换；首页的 @ 只列资产 */}
+        <div className="flex flex-col gap-2">
+        <p data-home-start className="m-0 flex min-w-0 items-center gap-2 pl-1 text-caption text-ink-3">
+          {startBefore.trim() && <span className="shrink-0">{startBefore.trim()}</span>}
+          <AgentPicker
+            agents={agents}
+            value={agent}
+            resources={data.resources}
+            onChange={choose}
+            recentIds={data.recentAgentIds?.length ? data.recentAgentIds : [readLastAgent(ws)].filter((x): x is string => !!x)}
+            popularIds={data.popularAgentIds ?? []}
+            builderIds={defaults.builderIds}
+            canCreate={canConfigure(data.workspace.role)}
+          />
+          {startAfter.trim() && <span className="shrink-0">{startAfter.trim()}</span>}
+        </p>
         <Composer
           value={draft}
           onChange={setDraft}
@@ -180,35 +196,10 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           references={references}
           onAddReference={canEdit ? addRef : undefined}
           onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
-          // 首页还没有会话：@ 选 Agent 等于在底栏换「用哪个 Agent 开始」，不产生点名（at-agent 设计 §2.1）
-          agentGroup={
-            canEdit && agents.length > 1
-              ? {
-                  forQuery: (q, limit) =>
-                    agentGroup(
-                      agents.filter((a) => a.id !== agent?.id && !defaults.builderIds.includes(a.id)),
-                      { query: q, recentIds: data.recentAgentIds ?? [], popularIds: data.popularAgentIds ?? [], locale: locale(), limit },
-                    ),
-                  onPick: (a) => choose(a.id),
-                  currentId: agent?.id,
-                }
-              : undefined
-          }
-          agent={
-            <AgentPicker
-              agents={agents}
-              value={agent}
-              resources={data.resources}
-              onChange={choose}
-              recentIds={data.recentAgentIds?.length ? data.recentAgentIds : [readLastAgent(ws)].filter((x): x is string => !!x)}
-              popularIds={data.popularAgentIds ?? []}
-              builderIds={defaults.builderIds}
-              canCreate={canConfigure(data.workspace.role)}
-            />
-          }
           reasoning={reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
           approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval } : undefined}
         />
+        </div>
         {agent && caps && (
           <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3">
             {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
@@ -223,7 +214,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 onClick={() => setDraft(s)}
                 className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
               >
-                {/* 不再重复 Agent 名（日文评审 #30）：上面的胶囊已经写明是谁 */}
+                {/* 不再重复 Agent 名（日文评审 #30）：输入框上方的胶囊已经写明是谁 */}
                 <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
               </button>
             ))}

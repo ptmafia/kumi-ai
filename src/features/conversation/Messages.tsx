@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
+import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, Gauge, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
@@ -72,19 +72,6 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
   };
   return (
     <div className="group flex flex-col items-end gap-1">
-      {mention && (
-        <span
-          data-user-mention
-          title={mention.gone ? t("「{name}」已删除或你看不到", { name: mention.name }) : t("这条消息由「{name}」回答", { name: mention.name })}
-          className={cn(
-            "inline-flex h-6 max-w-[min(80%,16rem)] min-w-0 items-center gap-1 rounded-md border border-border-soft bg-surface-2 px-1.5 text-caption",
-            mention.gone ? "text-ink-4" : "text-ink-2",
-          )}
-        >
-          <AgentAvatar name={mention.name} color={mention.color} avatar={mention.avatar} gone={mention.gone} size="2xs" />
-          <span className={cn("min-w-0 truncate", mention.gone && "line-through")}>@ {mention.name}</span>
-        </span>
-      )}
       {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
       {fromApp && (
         <span className="inline-flex items-center gap-1 text-micro text-ink-3">
@@ -198,8 +185,22 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
           )}
         </DialogContent>
       </Dialog>
-      {text && (
+      {(text || mention) && (
         <div data-content className="max-w-[80%] rounded-xl rounded-br-xs bg-user-bubble px-3.5 py-2 text-body whitespace-pre-wrap break-words text-ink">
+          {/* 点名（方案 A）：与输入框开头同样的「↪ Y」标记，小号；看不到的 Agent 灰色划线 */}
+          {mention && (
+            <span
+              data-user-mention
+              title={mention.gone ? t("「{name}」已删除或你看不到", { name: mention.name }) : t("这条由「{name}」回答", { name: mention.name })}
+              className={cn(
+                "mr-1.5 inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-xs px-1.5 align-[1px] text-caption font-medium",
+                mention.gone ? "bg-surface-2 text-ink-4" : "bg-accent-soft text-accent-ink",
+              )}
+            >
+              <CornerDownRight className="size-3 shrink-0" aria-hidden />
+              <span className={cn("min-w-0 truncate", mention.gone && "line-through")}>{mention.name}</span>
+            </span>
+          )}
           {skill && text.startsWith(`/${skill}`) ? (
             <>
               <span data-skill-chip={skill} className="mr-1.5 inline-flex items-center gap-1 rounded-md bg-accent-soft px-1.5 align-[1px] text-caption text-accent-ink">
@@ -255,11 +256,15 @@ export function AgentByline({ name, color, avatar, mentioned, live, status, belo
       <div
         data-agent-byline={mentioned ? "mentioned" : "main"}
         data-live={live ? "" : undefined}
-        title={mentioned ? t("由你点名回答") : undefined}
         className="flex min-h-5 min-w-0 items-center gap-2 text-caption text-ink-3"
       >
         <AgentAvatar name={name} color={color} avatar={avatar} size="xs" className={cn(live && "run-breathe")} />
         <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
+        {mentioned && (
+          <span data-mention-tag title={t("由你点名回答")} className="shrink-0 rounded-xs bg-accent-soft px-1.5 text-micro text-accent-ink">
+            {t("mention-tag::点名")}
+          </span>
+        )}
         {status}
       </div>
       {below}

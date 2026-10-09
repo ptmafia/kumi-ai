@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { KumiLogo } from "@/components/brand/KumiLogo";
 import { reportError } from "@/lib/errorReporting";
 import { t } from "@/lib/i18n";
 
@@ -49,8 +50,9 @@ export class Boundary extends Component<Props, State> {
 /** 根边界的兜底：整个应用都渲染不出来时，给一个刷新按钮 */
 export function RootCrash({ error }: { error: Error }) {
   return (
-    <div className="flex h-dvh items-center justify-center bg-canvas p-6">
-      <div role="alert" className="flex w-[360px] flex-col items-center gap-3 rounded-lg border border-border-soft bg-surface p-6 text-center">
+    <div className="flex h-dvh flex-col items-center justify-center gap-6 bg-canvas p-6">
+      <KumiLogo height={24} />
+      <div role="alert" className="flex w-[360px] max-w-full flex-col items-center gap-3 rounded-lg border border-border-soft bg-surface p-6 text-center">
         <AlertTriangle className="size-6 text-ink-3" aria-hidden />
         <h1 className="m-0 font-serif text-title-sm font-semibold">{BOUNDARY_TEXT.root.title}</h1>
         <p className="m-0 text-ui text-ink-3">{BOUNDARY_TEXT.root.description}</p>

@@ -9,7 +9,7 @@
 ## 0. 方向
 
 - **暖纸色基调**：画布是带暖调的纸色（canvas），卡片与输入是白（surface），悬停、选中、次级底色都是米灰，不用冷灰。
-- **墨色为主、墨靛为点**：主按钮是近黑的墨色（`bg-ink`），不是品牌色；墨靛（accent-ink）只做品牌标记、焦点环、链接和「当前」指示等小点缀。
+- **墨色为主、品牌蓝为点**：主按钮是近黑的墨色（`bg-ink`），不是品牌色；品牌蓝（accent-ink = `brand-600 #3B5BDB`，2026-10-09 起取代原来的墨靛 `#3D4F8C`）只做焦点环、链接和「当前」指示等小点缀。标志与色板见 [brand.md](brand.md)。
 - **标题衬线、正文无衬线**：中文与英文的标题用衬线（宋体 / Georgia），日文全部用无衬线（明朝体在界面里生硬）。
 - **紧凑的工具型界面**：界面主字号 13px，正文 14px 只用在对话内容里。
 - **圆角偏柔、阴影极少**：只有弹层与输入框两种投影；层次靠边框与底色，不靠阴影。
@@ -44,9 +44,15 @@
 
 ### 强调
 
-**主按钮与主要操作一律墨色**（用户决定 2026-10-09）：`Button` 的 `primary`（默认）是 `bg-ink`，输入框的发送、插话、模板参数表单的提交也用它；按钮没有墨靛一档（design-lint 规则 13 检查 `buttonVariants` 里没有 `accent`、代码里没有 `variant="accent"`）。
+**主按钮与主要操作一律墨色**（用户决定 2026-10-09）：`Button` 的 `primary`（默认）是 `bg-ink`，输入框的发送、插话、模板参数表单的提交也用它；按钮没有品牌蓝一档（design-lint 规则 13 检查 `buttonVariants` 里没有 `accent`、代码里没有 `variant="accent"`）。
 
-`accent-ink`（墨靛）与 `accent-soft`。允许的用途：品牌 K 标记、焦点环（`shadow-focus`）、链接、导航「当前」细条、**选中态的标签 / 芯片**（Composer 里选中的技能与引用、SchemaForm 的选中项）、未读圆点与侧栏计数、进度条。最后三类是走查时发现已成惯例的用法，正式收进规范；除此之外不要用墨靛做装饰。
+`accent-ink`（品牌蓝 `brand-600`）与 `accent-soft`（`brand-100`）。允许的用途：焦点环（`shadow-focus`）、链接、导航「当前」细条、**选中态的标签 / 芯片**（Composer 里选中的技能与引用、SchemaForm 的选中项）、未读圆点与侧栏计数、进度条。最后三类是走查时发现已成惯例的用法，正式收进规范；除此之外不要用品牌蓝做装饰。
+
+### 品牌色板
+
+`brand-600 #3B5BDB`、`brand-500 #6366F1`、`brand-300 #A5B4FC`、`brand-100 #E0E7FF`、`brand-ink #1F2937`（来自品牌图，详见 [brand.md](brand.md)「色板」）。业务代码不直接写 `brand-*`：
+强调色走 `accent-ink`（= brand-600）、`accent-soft`（= brand-100）；brand-500 / 300 只给标志；`brand-ink` 只给字标——界面文字仍是暖墨 `ink`（与 #1F2937 的 ΔE2000 = 10.7，冷暖不同）。
+对比度：brand-600 在白底 5.67:1、canvas 5.34:1、surface-2 4.94:1、accent-soft 4.60:1（文字 AA）；在 `selected` 上 4.39:1，只能做焦点环与细条，不在选中行上写品牌蓝的字。
 
 ### 状态
 
@@ -64,7 +70,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 
 ### 已知的重复取值（不改值，记录在案）
 
-- `--hover` 与 `--divider` 同为 `#f1ece3`；`--info-*` 与 `--accent-*`、`--agent-blue-fg` 同值；`--neutral-bg` 与 `--surface-2` 肉眼几乎一样。
+- `--hover` 与 `--divider` 同为 `#f1ece3`；`--info-*` 与 `--accent-*` 同值（都引用 `--brand-600` / `--brand-100`）；`--agent-blue-*` 是 Agent 标识色，保留原来的墨靛，不跟品牌色走；`--neutral-bg` 与 `--surface-2` 肉眼几乎一样。
 - 它们语义不同，保留独立 token，以后调色时可以分别动；但新代码按语义选，不要因为「同色」混用。
 
 ### 透明度修饰
@@ -154,7 +160,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 
 ## 7. 动效
 
-三档时长、一条缓动（详见 `docs/ui-patterns.md`「动效」）：`duration-fast` 120ms（悬停、颜色）、`duration-base` 180ms（弹层进出场）、`duration-panel` 200ms（改变布局的面板），`ease-standard`。
+三档时长、一条缓动（详见 `docs/ui-patterns.md`「动效」）：`duration-fast` 120ms（悬停、颜色）、`duration-base` 180ms（弹层进出场）、`duration-panel` 200ms（改变布局的面板），`ease-standard`。运行中的循环动效（呼吸、光扫）只有两种，见 `docs/ui-patterns.md`「运行中与等待」。
 
 - 不写数字时长（规则 10）；**写了 `transition*` 就要写 tokens 时长**（规则 12，2026-10-08 补了 14 处只写 `transition-colors`、悄悄用 Tailwind 默认 150ms 的地方）。
 - `prefers-reduced-motion` 时全部关掉。
@@ -182,7 +188,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 
 1. 颜色已经全部走 CSS 变量，做暗色的主要工作是在 tokens.css 加一组 `:root[data-theme="dark"]` 取值，业务代码基本不用动。
 2. 先清掉三类阻碍：页面里的透明度修饰（`/60`、`/90`）、以 `bg-ink` 做的反色块（主按钮、提示气泡、未保存浮条——暗色下要换成浅底深字）、阴影里写死的暖棕 rgb。
-3. 暗色的纸色方向：暖炭底（而不是纯黑）+ 米白文字，墨靛提亮一档保证焦点环可见；状态色的底改为低明度、字改为高明度。
+3. 暗色的纸色方向：暖炭底（而不是纯黑）+ 米白文字，品牌蓝提亮一档保证焦点环可见；状态色的底改为低明度、字改为高明度。
 4. 入口放在账号菜单「外观：跟随系统 / 浅色 / 深色」，默认跟随系统。
 
 ## 11. 守门的 lint（tests/design-lint.test.ts）
@@ -195,4 +201,4 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 | 10 | 动效时长只用 tokens |
 | 11 | 对话框宽度只用 `DialogContent size`，不在 className 里写 `max-w` / `w`（以前 `max-w-xl`、`max-w-2xl` 共 17 处根本不起作用） |
 | 12 | 写了 `transition*` 的类名同时写 `duration-fast|base|panel` |
-| 13 | 主按钮都是墨色：按钮没有 `accent` 一档；实心墨靛底 `bg-accent-ink` 只允许在品牌标记、导航细条、计数徽标、未读点、步骤点、进度条这几个文件里 |
+| 13 | 主按钮都是墨色：按钮没有 `accent` 一档；实心品牌蓝底 `bg-accent-ink` 只允许在导航细条、计数徽标、未读点、步骤点、进度条这几个文件里（品牌标记改用 `KumiMark` / `KumiLogo`，见 brand.md） |

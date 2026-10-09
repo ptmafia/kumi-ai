@@ -30,14 +30,19 @@ export function groupSessionsByDate(sessions: Session[], now: number, limit = 30
   return groups.filter((g) => g.items.length > 0);
 }
 
-export type SessionBadges = { running: boolean; awaitingApproval: boolean; debug: boolean };
+export type SessionBadges = { running: boolean; awaitingApproval: boolean; debug: boolean; unread: boolean };
 
-/** 运行中 / 等人确认看列表接口给的运行状态（activeRunStatus），调试看类型 */
-export function sessionBadges(s: Session): SessionBadges {
+/**
+ * 运行中 / 等人确认看列表接口给的运行状态（activeRunStatus），调试看类型；
+ * 有新结果看 unread（正在看的会话不显示，等你处理的显示时钟标记、不叠加圆点，见 unread.ts showUnread）
+ */
+export function sessionBadges(s: Session, currentSessionId: string | null = null): SessionBadges {
+  const awaitingApproval = !!s.activeRun && s.activeRunStatus === "awaiting_approval";
   return {
     running: !!s.activeRun,
-    awaitingApproval: !!s.activeRun && s.activeRunStatus === "awaiting_approval",
+    awaitingApproval,
     debug: sessionKind(s) === "debug",
+    unread: !!s.unread && s.id !== currentSessionId && !awaitingApproval,
   };
 }
 
@@ -52,6 +57,7 @@ export const pendingApprovalCount = (active: Pick<Session, "activeRun" | "active
 export function nextPendingSession(active: Session[]): Session | null {
   return active.filter(waiting).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
 }
+/** 只有等你处理时的标题前缀；同时有新结果时用 unread.ts 的 titleWith（规则见 docs/ui-patterns.md「运行中与等待」） */
 export const titleWithPending = (base: string, n: number) => (n > 0 ? t("（{n} 项等你处理）", { n }) + base : base);
 
 /** 当前正在看的会话走 SSE；只有别的会话有运行时，才需要轮询运行状态（spec §5.4，轻量接口 GET /sessions/active）。 */

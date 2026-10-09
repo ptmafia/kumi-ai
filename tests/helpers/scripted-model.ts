@@ -5,7 +5,13 @@ import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
-export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[] }) & { reasoning?: string; /** 报给 harness 的输入 tokens（默认 5）：测 compaction 阈值用 */ usage?: number };
+export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[] }) & {
+  reasoning?: string;
+  /** 报给 harness 的输入 tokens（默认 5）：测 compaction 阈值用 */ usage?: number;
+  /** 第一个分片之前等多久（毫秒）：模拟模型首字慢 */ delayMs?: number;
+  /** 推理块之后、正文 / 工具调用之前等多久（毫秒）：让推理时长可测 */ reasoningDelayMs?: number;
+  /** 正文之后再分几段流出（每段先等 delayMs）：模拟逐段输出 */ chunks?: { text: string; delayMs: number }[];
+};
 export type ScriptInput = {
   /** 最后一条用户消息的文本 */
   lastUser: string;
@@ -25,6 +31,7 @@ export const stripReminder = (text: string): string => {
   for (const r of Object.values(LANGUAGE_REMINDERS)) text = text.split("\n" + r).join("").split(r).join("");
   return text;
 };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const textOf = (c: unknown): string =>
   stripReminder(typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (typeof b === "string" ? b : b?.text ?? "")).join("") : "");
 
@@ -83,8 +90,10 @@ export async function startScriptedModel() {
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const chunk = (delta: unknown, finish: string | null = null) =>
       res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    if (reply.delayMs) await sleep(reply.delayMs);
     chunk({ role: "assistant" });
     if (reply.reasoning) chunk({ reasoning_content: reply.reasoning });
+    if (reply.reasoningDelayMs) await sleep(reply.reasoningDelayMs);
     if ("calls" in reply) {
       reply.calls.forEach((c, index) => {
         const name = typeof c.name === "function" ? c.name(input.tools) : c.name;
@@ -93,6 +102,10 @@ export async function startScriptedModel() {
       chunk({}, "tool_calls");
     } else {
       chunk({ content: reply.text });
+      for (const c of reply.chunks ?? []) {
+        await sleep(c.delayMs);
+        chunk({ content: c.text });
+      }
       chunk({}, "stop");
     }
     res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: reply.usage ?? 5, completion_tokens: 3, total_tokens: (reply.usage ?? 5) + 3 } })}\n\n`);

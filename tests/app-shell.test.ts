@@ -29,15 +29,19 @@ test("侧栏会话列表：「全部会话 ›」只出现一次，在「最近�
   assert.ok(html.indexOf("最近") < html.indexOf("全部会话 ›") && html.indexOf("全部会话 ›") < html.indexOf("今天"));
 });
 
-test("SessionBadges（M8）：运行中转圈在名字前，待审批、调试标签在名字后；dense 用侧栏的小号标签", () => {
-  const all = { running: true, awaitingApproval: true, debug: true };
+test("SessionBadges（M8）：运行中的静态点在名字前，待审批、调试标签与未读点在名字后；dense 用侧栏的小号标签", () => {
+  const all = { running: true, awaitingApproval: true, debug: true, unread: false };
   const html = renderToStaticMarkup(h("div", null, h(SessionBadges, { badges: all, dense: true }, h("b", null, "名字"))));
   assert.match(html, /aria-label="运行中"[\s\S]*<b>名字<\/b>[\s\S]*待审批[\s\S]*调试/);
   assert.equal(html.match(/px-1\.5 text-micro/g)?.length, 2);
   const roomy = renderToStaticMarkup(h("div", null, h(SessionBadges, { badges: all }, h("b", null, "名字"))));
   assert.doesNotMatch(roomy, /text-micro/);
-  const none = renderToStaticMarkup(h("div", null, h(SessionBadges, { badges: { running: false, awaitingApproval: false, debug: false } }, h("b", null, "名字"))));
+  assert.doesNotMatch(html, /animate-spin/, "运行中不转圈");
+  const none = renderToStaticMarkup(h("div", null, h(SessionBadges, { badges: { running: false, awaitingApproval: false, debug: false, unread: false } }, h("b", null, "名字"))));
   assert.equal(none, "<div><b>名字</b></div>");
+  const unread = renderToStaticMarkup(h("div", null, h(SessionBadges, { badges: { running: false, awaitingApproval: false, debug: false, unread: true }, dense: true }, h("b", null, "名字"))));
+  assert.match(unread, /<b>名字<\/b>[\s\S]*data-session-unread[\s\S]*bg-accent-ink/);
+  assert.match(unread, /aria-label="有新结果"/);
 });
 
 test("侧栏会话行用 SessionBadges 显示状态（调试会话不进「最近」，调试标签只在全部会话页出现）", () => {

@@ -69,7 +69,7 @@ const order = (html: string, labels: string[]) => {
 test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, [">Kumi<", 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
+  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(html, />构建</);
   // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
   assert.doesNotMatch(html, /truncate">通知</);

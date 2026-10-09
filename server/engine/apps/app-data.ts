@@ -1,4 +1,5 @@
 // 应用自己的数据（spec 2026-10-06 §2.3；资产模型 2026-10-07：应用的持久化存储 = 一张「数据表」资产）。
+// 键值存储：表名为空串的那张表（结构化数据表见 server/engine/tables/，docs/superpowers/specs/2026-10-09-app-tables-design.md）。
 // 每个 (应用, 工作空间, 用户) 一张表：个人数据表归这个用户、默认私有；userId 为空串是空间共享表，全体成员可编辑。
 // 表在第一次写入时建成资产（出现在资产库里，可以分享、删除）；行在 table_rows。
 // 值是 JSON；单值 ≤ 256 KB，每个 (应用, 空间) 所有表合计 ≤ APP_DATA_MAX_BYTES（默认 20 MB）。
@@ -8,6 +9,7 @@ import { Assets, AssetTables, TableRows } from "../../db/entities.ts";
 import { fail, now, transaction, type Context } from "../../store";
 import { createAsset, workspaceOwner } from "../../assets/repo";
 import { deletePaths } from "../../assets/paths";
+import { refreshSummary } from "../tables/store";
 
 const VALUE_MAX = 256 * 1024;
 const totalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
@@ -22,7 +24,7 @@ function checkKey(key: string) {
 
 /** 这张表的明细 id（table_rows.tableId）；还没有就是 null */
 async function tableIdOf(w: Where): Promise<string | null> {
-  const t = await repo(AssetTables).findOne({ where: { workspaceId: w.workspaceId, appRef: w.appRef, userId: w.userId }, select: { id: true } });
+  const t = await repo(AssetTables).findOne({ where: { workspaceId: w.workspaceId, appRef: w.appRef, userId: w.userId, name: "" }, select: { id: true } });
   return t?.id ?? null;
 }
 
@@ -37,7 +39,7 @@ async function ensureTable(w: Where): Promise<string> {
       { ...w.ctx!, system: true },
       "table",
       `${w.appName || "应用"} · ${shared ? "共享数据" : "我的数据"}`,
-      { appRef: w.appRef, scope: shared ? "shared" : "user", userId: w.userId },
+      { appRef: w.appRef, scope: shared ? "shared" : "user", userId: w.userId, name: "" },
       // 共享表归工作空间所有者（不是第一个写入的成员——否则那个人能删掉、私有化所有人的共享数据）
       { ownerId: shared ? await workspaceOwner(w.workspaceId) : w.userId },
     );
@@ -56,20 +58,6 @@ async function ensureTable(w: Where): Promise<string> {
 async function appTableIds(w: Where): Promise<string[]> {
   const rows = await repo(AssetTables).find({ where: { workspaceId: w.workspaceId, appRef: w.appRef }, select: { id: true } });
   return rows.map((r) => r.id);
-}
-
-/** 数据表资产的冗余字段：行数与大小 */
-async function refreshTableSummary(tableId: string) {
-  const agg = await repo(TableRows).createQueryBuilder("r").select("COUNT(*)", "n").addSelect("COALESCE(SUM(r.size), 0)", "bytes").where("r.tableId = :t", { t: tableId }).getRawOne<{ n: string | number; bytes: string | number }>();
-  const asset = await repo(Assets).findOne({ where: { locatorId: tableId, kind: "table" }, select: { id: true, summary: true } });
-  if (!asset) return;
-  let summary: Record<string, unknown> = {};
-  try {
-    summary = JSON.parse(asset.summary || "{}");
-  } catch {
-    /* 坏数据当空 */
-  }
-  await repo(Assets).update({ id: asset.id }, { summary: JSON.stringify({ ...summary, rows: Number(agg?.n ?? 0) }), size: Number(agg?.bytes ?? 0), updatedAt: now() });
 }
 
 export async function dataGet(w: Where, key: string): Promise<unknown> {
@@ -99,8 +87,8 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
         .where("d.tableId IN (:...ids) AND NOT (d.tableId = :t AND d.key = :key)", { ids, t: tableId, key })
         .getRawOne<{ total: string | number }>();
       if (Number(row?.total ?? 0) + size > limit) fail(413, "应用数据总量超过上限（{mb} MB）", { mb: Math.round(limit / 1024 / 1024) || 1 });
-      const updated = await repo(TableRows).update({ tableId, key }, { value: text, size, updatedAt: now() });
-      if (!updated.affected) await repo(TableRows).insert({ tableId, key, value: text, size, updatedAt: now() });
+      const updated = await repo(TableRows).update({ tableId, key }, { value: text, size, updatedAt: now(), updatedBy: w.ctx?.userId ?? "" });
+      if (!updated.affected) await repo(TableRows).insert({ tableId, key, value: text, size, updatedAt: now(), createdAt: now(), createdBy: w.ctx?.userId ?? "", updatedBy: w.ctx?.userId ?? "" });
     });
   // mysql 下并发首写还会因间隙锁死锁（实测 ER_LOCK_DEADLOCK），pg 可能序列化失败：都按数据库的建议重试事务
   for (let attempt = 0; ; attempt++) {
@@ -112,7 +100,7 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
       await new Promise((r) => setTimeout(r, 10 * 2 ** attempt + Math.random() * 10));
     }
   }
-  await refreshTableSummary(tableId).catch(() => undefined);
+  await refreshSummary(tableId).catch(() => undefined);
 }
 
 export async function dataList(w: Where, prefix = ""): Promise<{ key: string; size: number }[]> {
@@ -127,7 +115,7 @@ export async function dataDelete(w: Where, key: string): Promise<void> {
   const t = await tableIdOf(w);
   if (!t) return;
   await repo(TableRows).delete({ tableId: t, key });
-  await refreshTableSummary(t).catch(() => undefined);
+  await refreshSummary(t).catch(() => undefined);
 }
 
 /** 一张数据表的行（资产库里查看用；调用方先检查过资产权限） */

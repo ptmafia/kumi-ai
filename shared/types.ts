@@ -414,6 +414,8 @@ export type AppManifest = {
   tools: AppToolSpec[];
   network: string[];
   backend: null;
+  /** 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §2）；老的应用没有这个键 */
+  tables?: import("./tables.ts").TableSpec[];
 };
 
 /** 应用工具的界面（manifest v2，交互卡片 §5.3）：构建产物里的页面；会话里调用这个工具后在原位置显示 */

@@ -120,7 +120,16 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
       // card：存下来的交互卡片（ResolvedCard + 核对结果），普通消息没有
       return { content: str(data?.content), sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId), card: data?.card ? JSON.stringify(data.card) : null };
     case "table":
-      return { workspaceId: str(data?.workspaceId), appRef: str(data?.appRef), scope: data?.scope === "shared" ? "shared" : "user", userId: str(data?.userId) };
+      // name：manifest 里的表名（'' = 应用的键值存储）；schema：当前生效的表结构（docs/superpowers/specs/2026-10-09-app-tables-design.md）
+      return {
+        workspaceId: str(data?.workspaceId),
+        appRef: str(data?.appRef),
+        scope: data?.scope === "shared" ? "shared" : "user",
+        userId: str(data?.userId),
+        name: str(data?.name),
+        schema: data?.schema ? JSON.stringify(data.schema) : null,
+        schemaHash: str(data?.schemaHash),
+      };
     case "evalset":
       return { cases: JSON.stringify(Array.isArray(data?.cases) ? data.cases : []) };
     case "template":
@@ -173,7 +182,7 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
     case "message":
       return { content: str(row?.content), sessionId: str(row?.sessionId), entryId: str(row?.entryId), agentId: str(row?.agentId), ...(row?.card ? { card: parse(row.card, null) } : {}) };
     case "table":
-      return { appRef: str(row?.appRef), scope: str(row?.scope), userId: str(row?.userId) };
+      return { appRef: str(row?.appRef), scope: str(row?.scope), userId: str(row?.userId), name: str(row?.name), schema: row?.schema ? parse(row.schema, null) : null };
     case "evalset": {
       let cases: unknown[] = [];
       try {
@@ -269,7 +278,7 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
     case "message":
       return { sessionId: str(data?.sessionId), entryId: str(data?.entryId), agentId: str(data?.agentId) };
     case "table":
-      return { appRef: str(data?.appRef), scope: str(data?.scope), rows: num(data?.rows) };
+      return { appRef: str(data?.appRef), scope: str(data?.scope), rows: num(data?.rows), table: str(data?.name), columns: Array.isArray(data?.schema?.columns) ? data.schema.columns.filter((c: any) => !c?.archived).length : 0 };
     case "conversation":
       return { agentId: str(data?.agentId), appRef: str(data?.appRef) };
     case "evalset":

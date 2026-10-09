@@ -41,6 +41,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["eval_results", "scores"],
   ["eval_policies", "metrics"],
   ["table_rows", "value"],
+  ["asset_tables", "schema"],
   ["interrupted_effects", "args"],
   ["store_listings", "iconData"],
   ["store_listings", "manifest"],
@@ -172,8 +173,29 @@ export type EvalResultRow = {
 };
 /** 应用制作记录（§4）：一次「做应用 / 迭代应用」的会话；发布后记上应用 id */
 export type AppBuildRow = { sessionId: string; workspaceId: string; userId: string; title: string; mode: string; appId: string | null; publishedAt: number | null; createdAt: number; updatedAt: number };
-export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string };
-export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
+/** 数据表明细（迁移 1758000036000-AppTables 加 name / schema / schemaHash）：name 是 manifest 里的表名，'' 是应用的键值存储 */
+export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string; name: string; schema: string | null; schemaHash: string };
+/** 数据表的一行：value 是这一行的 JSON；t1..t4 / n1..n4 / u1、u2 是索引列的槽位（docs/superpowers/specs/2026-10-09-app-tables-design.md §3.2） */
+export type TableRowRow = {
+  tableId: string;
+  key: string;
+  value: string;
+  size: number;
+  updatedAt: number;
+  createdAt: number;
+  createdBy: string;
+  updatedBy: string;
+  t1?: string | null;
+  t2?: string | null;
+  t3?: string | null;
+  t4?: string | null;
+  n1?: number | null;
+  n2?: number | null;
+  n3?: number | null;
+  n4?: number | null;
+  u1?: string | null;
+  u2?: string | null;
+};
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number };
@@ -702,8 +724,11 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       appRef: key({ nullable: false, length: 128 }),
       scope: key({ nullable: false, length: 16 }),
       userId: key({ nullable: false, length: 64 }),
+      name: key({ nullable: false, length: 64, default: "" }),
+      schema: big({ nullable: true }),
+      schemaHash: key({ nullable: false, length: 64, default: "" }),
     },
-    indices: [{ name: "uq_asset_tables_app", columns: ["workspaceId", "appRef", "userId"], unique: true }],
+    indices: [{ name: "uq_asset_tables_name", columns: ["workspaceId", "appRef", "name", "userId"], unique: true }],
   });
   TableRows = new EntitySchema<TableRowRow>({
     name: "table_rows",
@@ -713,7 +738,26 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       value: big({ nullable: false }),
       size: int({ nullable: false }),
       updatedAt: ms({ nullable: false }),
+      createdAt: ms({ nullable: false, default: 0 }),
+      createdBy: key({ nullable: false, length: 64, default: "" }),
+      updatedBy: key({ nullable: false, length: 64, default: "" }),
+      t1: key({ nullable: true, length: 255 }),
+      t2: key({ nullable: true, length: 255 }),
+      t3: key({ nullable: true, length: 255 }),
+      t4: key({ nullable: true, length: 255 }),
+      n1: { type: moneyType, nullable: true } as EntitySchemaColumnOptions,
+      n2: { type: moneyType, nullable: true } as EntitySchemaColumnOptions,
+      n3: { type: moneyType, nullable: true } as EntitySchemaColumnOptions,
+      n4: { type: moneyType, nullable: true } as EntitySchemaColumnOptions,
+      u1: key({ nullable: true, length: 255 }),
+      u2: key({ nullable: true, length: 255 }),
     },
+    indices: [
+      ...["t1", "t2", "t3", "t4", "n1", "n2", "n3", "n4"].map((s) => ({ name: `idx_table_rows_${s}`, columns: ["tableId", s] })),
+      { name: "idx_table_rows_created", columns: ["tableId", "createdAt"] },
+      { name: "uq_table_rows_u1", columns: ["tableId", "u1"], unique: true },
+      { name: "uq_table_rows_u2", columns: ["tableId", "u2"], unique: true },
+    ],
   });
 
   Sessions = new EntitySchema<SessionRow>({

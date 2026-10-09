@@ -90,9 +90,9 @@ export async function invokeCapability(
   if (!parsed.success) fail(400, "参数不合法：{details}", { details: parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；") });
   // 限流放在所有拒绝之前：缺权限的调用同样计数，坏掉或恶意的应用刷不爆审计表
   takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
-  const deny = async (status: number, message: string, params?: Params): Promise<never> => {
+  const deny = async (status: number, message: string, params?: Params, code?: string): Promise<never> => {
     await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: interpolate(message, params).slice(0, 200) });
-    fail(status, message, params);
+    fail(status, message, params, code ? { code } : {});
   };
   const scope = cap!.scope(parsed.data, app);
   let write: boolean | undefined;
@@ -100,7 +100,9 @@ export async function invokeCapability(
   // 工具后端（应用令牌）不能调 Agent：否则「Agent → 应用工具 → agents.chat → 同一个 Agent → 工具……」会无限递归
   if (token && cap!.name === "agents.chat") await deny(403, msg("应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 kumi.agents.chat"));
   if (token?.readOnly && (await isWrite())) await deny(403, msg("只读工具不能调用有副作用的能力（在 kumi-app.json 里把这个工具的 effect 改成 write）"));
-  if (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))) await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) });
+  // 权限为空串的能力（tables.list：只返回应用自己的声明）不检查授权
+  if (scope && (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))))
+    await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) }, "permission_denied");
   try {
     const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly }, parsed.data, emit);
     // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记
@@ -111,6 +113,8 @@ export async function invokeCapability(
     throw e;
   }
 }
+
+export type { LoadedApp };
 
 // ---- v1 能力 ----
 
@@ -288,3 +292,7 @@ registerCapability({
 // agents.chat 依赖运行时（wiring），单独成文件，在这里注册（它只引用本文件的类型）
 import { agentsChatCapability } from "./agents-capability";
 registerCapability(agentsChatCapability);
+
+// 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §4.1）
+import { tableCapabilities } from "./tables-capability";
+for (const c of tableCapabilities) registerCapability(c);

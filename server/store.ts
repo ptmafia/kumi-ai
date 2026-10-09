@@ -118,23 +118,26 @@ export class ApiError extends Error {
   public params?: Params;
   /** 给程序判断用的错误代码（例如 integration_not_connected）：随响应一起发给客户端 */
   public code?: string;
+  /** 给程序用的细节（例如数据表校验失败的列：{ column, reason }）：随响应一起发给客户端，不含敏感信息 */
+  public details?: Record<string, unknown>;
   constructor(
     public status: number,
     message: string,
-    extra: { retryAfter?: number; params?: Params; code?: string } = {},
+    extra: { retryAfter?: number; params?: Params; code?: string; details?: Record<string, unknown> } = {},
   ) {
     super(interpolate(message, extra.params));
     this.source = message;
     if (extra.params) this.params = extra.params;
     if (extra.retryAfter) this.retryAfter = extra.retryAfter;
     if (extra.code) this.code = extra.code;
+    if (extra.details) this.details = extra.details;
   }
   /** 按语言渲染 */
   localized(locale: Locale): string {
     return translate(locale, this.source, this.params);
   }
 }
-export function fail(status: number, message: string, params?: Params, extra: { code?: string } = {}): never {
+export function fail(status: number, message: string, params?: Params, extra: { code?: string; details?: Record<string, unknown> } = {}): never {
   throw new ApiError(status, message, { ...(params ? { params } : {}), ...extra });
 }
 export function transaction<T>(

@@ -429,13 +429,20 @@ try {
   const boot = await api(page, "GET", "/bootstrap");
   const agent = boot.body.resources.find((r) => r.kind === "agent" && !/集成构建助手/.test(r.name));
   await step(page, "Agent编辑页-勾选集成", async () => {
-    await page.goto(base + `/#/agents/${agent.id}`);
-    await page.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
-    await page.locator("label").filter({ hasText: "Acme CRM" }).getByRole("checkbox").click();
-    await page.locator("label").filter({ hasText: "Acme 账单" }).getByRole("checkbox").click();
-    await page.getByText("草稿，运行时不提供").first().waitFor();
-    await page.getByText("未连接", { exact: true }).first().waitFor({ timeout: 10000 });
-    await page.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded();
+    // 编辑页的「能力」页签 →「添加能力」对话框里勾（2026-10-09 起编辑页分 4 个页签）
+    await page.goto(base + `/#/agents/${agent.id}?tab=capabilities`);
+    await page.getByRole("button", { name: "添加能力" }).click({ timeout: 15000 });
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+    await dlg.locator("label").filter({ hasText: "Acme CRM" }).getByRole("checkbox").click();
+    await dlg.locator("label").filter({ hasText: "Acme 账单" }).getByRole("checkbox").click();
+    await dlg.getByText("草稿，运行时不提供").first().waitFor();
+    await dlg.getByText("未连接", { exact: true }).first().waitFor({ timeout: 10000 });
+    await dlg.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded();
+    await dlg.getByRole("button", { name: "完成" }).click();
+    // 已添加的列表里两个都在，草稿也标出来
+    await page.locator("[data-capability-list]").getByText("Acme CRM").waitFor();
+    await page.locator("[data-capability-list]").getByText("草稿，运行时不提供").waitFor();
   });
   await step(page, "Agent编辑页-保存绑定", async () => {
     await page.getByRole("button", { name: "保存", exact: true }).first().click();

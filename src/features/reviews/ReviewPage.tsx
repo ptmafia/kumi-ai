@@ -111,7 +111,8 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
           <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink" title={r.name}>
             {r.name}
           </h1>
-          <p className="m-0 truncate text-caption text-ink-3">
+          {/* 窄屏放不下时换行（不截断：截止时间是要看全的） */}
+          <p className="m-0 text-caption break-words text-ink-3">
             {t("{name} 发起", { name: r.createdBy.name })} · <span title={formatFullTime(r.dueAt)}>{t("截止 {time}", { time: formatListTime(r.dueAt) })}</span>
           </p>
         </div>
@@ -213,7 +214,8 @@ function ItemOpinion({ title, overall, stars, value, onChange }: { title: string
     <fieldset data-review-item={overall ? "overall" : title} className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3">
       <legend className="sr-only">{title}</legend>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className={cn("min-w-0 flex-1 text-ui break-words text-ink", overall && "font-semibold")}>
+        {/* 至少留出一行标题的宽度：放不下时结论按钮换到下一行，而不是把标题挤成一个字一行 */}
+        <span className={cn("min-w-32 flex-1 basis-40 text-ui break-words text-ink", overall && "font-semibold")}>
           {title}
         </span>
         <Segmented<ReviewVerdict | "">

@@ -3,6 +3,7 @@
 //   - 过期的登录会话、OAuth state、应用令牌、过期 30 天以上的邀请；
 //   - 回收站里超过 30 天的资产彻底删除（走各类型的清理钩子；在跑的会话跳过，下次再试）；
 //   - 文件正文（DATA_DIR/artifacts/<空间>/<sha>）没有任何资产引用（当前、历史版本、回收站都算）且超过 7 天的删除；
+//   - 首页附件（还没有会话时上传的）超过 24 小时没认领的删除；
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个实例同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
@@ -76,6 +77,9 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   // 评审单：关掉过了截止时间的，补写没写进来源会话的结论（server/engine/reviews.ts）
   const { sweepReviews } = await import("./reviews");
   expired += await sweepReviews(t).catch(() => 0);
+  // 首页附件（还没有会话时上传、24 小时内没认领的）：server/engine/uploads.ts
+  const { pruneHomeUploads } = await import("./uploads");
+  expired += await pruneHomeUploads(t).catch(() => 0);
   // 起运行前就中断留下的幂等空占位
   expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
   return { runs, expired, trash: await purgeExpiredTrash(), blobs: await collectBlobs() };

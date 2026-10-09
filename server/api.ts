@@ -2,7 +2,7 @@ import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
-import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
+import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
 import { destroySessionSandbox, effectiveSandboxMode, sandboxSettingsFor } from "./engine/sandbox";
@@ -207,6 +207,29 @@ function oauthPage(res: ServerResponse, status: number, title: string, body: str
   res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p>${o.notify ? OAUTH_DONE_SCRIPT : ""}</body>`);
 }
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** 附件预上传的请求体：文件原始字节，文件名在 ?name=，类型在 Content-Type；超过单个上限立即 413 */
+async function uploadBody(req: IncomingMessage, url: URL): Promise<{ name: string; mimeType: string; bytes: Buffer }> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > FILE_MAX_BYTES) fail(413, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: url.searchParams.get("name") ?? "" });
+    chunks.push(chunk);
+  }
+  const mimeType = String(req.headers["content-type"] || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  return { name: url.searchParams.get("name") ?? "", mimeType, bytes: Buffer.concat(chunks) };
+}
+/** 附件缩略图 / 大图：只把位图内联给浏览器（svg、html 等可执行内容一律 404，走下载），并加 CSP 沙箱 */
+function sendUploadPreview(res: ServerResponse, meta: { mimeType: string }, bytes: Buffer) {
+  if (!INLINE_IMAGE_TYPES.has(meta.mimeType)) fail(404, "附件不存在");
+  res.writeHead(200, {
+    "Content-Type": meta.mimeType,
+    "Content-Length": bytes.byteLength,
+    "Cache-Control": "private, max-age=3600",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+  });
+  res.end(bytes);
+}
 /** 首次初始化是否需要口令：生产环境一律需要（新部署谁先访问谁成为所有者，安全审查 C6）；设了 SETUP_TOKEN 也需要 */
 const setupTokenRequired = () => process.env.NODE_ENV === "production" || !!process.env.SETUP_TOKEN;
 function checkSetupToken(given: unknown) {
@@ -1257,6 +1280,24 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (parts[1] && parts[2] === "cancel" && parts.length === 3 && method === "POST") return send(res, await reviews.cancelReview(ctx, parts[1]));
       fail(404, "接口不存在");
     }
+    if (parts[0] === "uploads") {
+      // 首页附件（还没有会话时上传的，server/engine/uploads.ts）：只属于上传人、24 小时有效，建会话时认领（POST /sessions 的 attachments）
+      requireRun(ctx);
+      if (method === "GET" && parts.length === 1) return send(res, await listHomeUploads(ctx));
+      if (method === "POST" && parts.length === 1) {
+        const meta = await saveHomeUpload(ctx, await uploadBody(req, url));
+        return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size, expiresAt: meta.expiresAt }, 201);
+      }
+      if (method === "DELETE" && parts[1] && parts.length === 2) {
+        await deleteHomeUpload(ctx, parts[1]);
+        return send(res, { ok: true });
+      }
+      if (method === "GET" && parts[1] && parts[2] === "preview" && parts.length === 3) {
+        const { meta, bytes } = await readHomeUpload(ctx, parts[1]);
+        return sendUploadPreview(res, meta, bytes);
+      }
+      fail(404, "接口不存在");
+    }
     if (parts[0] === "sessions") {
       // 会话列表（服务端分页 / 筛选 / 搜索，见 server/engine/session-list.ts）与运行中轮询的轻量接口
       if (method === "GET" && parts.length === 1) {
@@ -1278,6 +1319,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             kind: z.enum(["conversation", "debug"]).optional(),
             // 确认方式（shared/approval-mode.ts）：不传 / null = 跟随 Agent；设置要能编辑这个 Agent
             approvalMode: z.enum(APPROVAL_MODES).nullable().optional(),
+            // 首页上传的附件（POST /uploads 返回的 id）：认领进新会话，仍是待发送，随第一条消息（POST runs 的 attachments）发出
+            attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(32).optional(), // 一条最多 8 个由 peekHomeUploads 校验（提示写明上限）
           }),
           await json(req, 5000),
         );
@@ -1286,7 +1329,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const agent = await resource(ctx, b.agentId, "agent");
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
         if (b.approvalMode) await requireAgentEditable(ctx, b.agentId);
+        // 先校验附件（是自己的、没过期、没超限），不通过就不建会话
+        if (b.attachments?.length) await peekHomeUploads(ctx, b.attachments);
         const created = await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation", approvalMode: b.approvalMode ?? null });
+        if (b.attachments?.length)
+          await claimHomeUploads(ctx, created.id, b.attachments).catch(async (e) => {
+            // 认领失败（并发移除、磁盘错误）：删掉刚建的会话，不留空会话；首页那份附件还在
+            await purgeAsset(ctx, created.id).catch(() => {});
+            throw e;
+          });
         if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId: b.agentId });
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
       }
@@ -1317,15 +1368,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 附件预上传（输入框里选好文件就开始传，显示进度）：请求体是文件原始字节，文件名在 ?name=，类型在 Content-Type。
         // 存成待发送，发消息时 POST runs 的 attachments 按 id 认领
         if (s.archived) fail(409, "请先取消归档再继续会话");
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const chunk of req) {
-          size += chunk.length;
-          if (size > FILE_MAX_BYTES) fail(413, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: url.searchParams.get("name") ?? "" });
-          chunks.push(chunk);
-        }
-        const mimeType = String(req.headers["content-type"] || "application/octet-stream").split(";")[0].trim().toLowerCase();
-        const meta = await saveUpload(ctx, s.id, { name: url.searchParams.get("name") ?? "", mimeType, bytes: Buffer.concat(chunks) });
+        const meta = await saveUpload(ctx, s.id, await uploadBody(req, url));
         return send(res, { id: meta.id, name: meta.name, mimeType: meta.mimeType, size: meta.size }, 201);
       }
       if (method === "DELETE" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
@@ -1333,17 +1376,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true });
       }
       if (method === "GET" && parts[2] === "uploads" && parts[3] && parts[4] === "preview") {
-        // 附件缩略图 / 大图：只把位图内联给浏览器（svg、html 等可执行内容一律 404，走下载），并加 CSP 沙箱
         const { meta, bytes } = await readUpload(ctx, s.id, parts[3]);
-        if (!INLINE_IMAGE_TYPES.has(meta.mimeType)) fail(404, "附件不存在");
-        res.writeHead(200, {
-          "Content-Type": meta.mimeType,
-          "Content-Length": bytes.byteLength,
-          "Cache-Control": "private, max-age=3600",
-          "Content-Security-Policy": "sandbox; default-src 'none'",
-        });
-        res.end(bytes);
-        return;
+        return sendUploadPreview(res, meta, bytes);
       }
       if (method === "GET" && parts[2] === "uploads" && parts[3] && parts.length === 4) {
         // 附件下载：一律 attachment（不在站内内联渲染用户上传的任意内容），nosniff 由全局头保证

@@ -203,7 +203,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
 | workspaces.settings      | 执行服务、应用发布开关、公开链接开关、默认模型（`defaultProviderId`）、评判模型（`eval`）、构建助手的 Agent id。发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），Cloudflare 凭据来自服务端环境变量（`server/engine/cloudflare-platform.ts`） |
 | data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；`asset_files` 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取；没有任何资产引用且超过 7 天的正文由保留期任务回收） |
-| data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据） |
+| data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据；`.pending/<用户>/` 是首页还没发出的附件） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |
 | data/skills              | 原始技能包文件                             |
 

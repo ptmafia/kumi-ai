@@ -4,6 +4,7 @@
 // 弹出的列表与表单不被裁掉、不被盖住、页面没有横向滚动；中英日各截一套图。
 // 2026-10-09：首页 / 里有按开关提供的内置技能、没开启的灰着在最后；直接输入没开启的 /app-creator 不发出去、输入框里说明；
 //   直接输入可用的 /kumi-cards 与从菜单选一样；会话页的 / 与首页同一份。
+// 附件：首页选文件 / 粘贴图片 / 拖入文件、移除、离开再回来还在、发送后在会话里；会话里粘贴、拖入多个、超过 8 个与 20 MB、XLSX + PDF。
 // 用法：npm run build && node scripts/composer-walkthrough.mjs
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
@@ -475,6 +476,124 @@ try {
     await geometry("会话 @ 选择（按钮打开）", "[data-reference-picker]");
     await shot("会话-加号菜单打开的引用资产-展开");
     await p.keyboard.press("Escape");
+  });
+
+  // ---- 附件：首页选文件 / 粘贴图片 / 拖入文件 → 移除一个 → 离开再回来还在 → 发送后附件在会话里（模型收到附件块）；
+  //      会话里：粘贴图片、拖入多个、超过 20 MB、超过 8 个、XLSX + PDF
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  /** 在页面里造文件，派发粘贴（到输入框）或拖入（到输入框外框）；返回浏览器默认行为有没有被拦下 */
+  const inject = (kind, files) =>
+    p.evaluate(
+      ({ kind, files }) => {
+        const dt = new DataTransfer();
+        for (const f of files) dt.items.add(new File([f.size ? new Uint8Array(f.size) : Uint8Array.from(atob(f.b64 ?? btoa(f.text ?? "x")), (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+        const ta = document.querySelector("textarea[data-composer]");
+        if (kind === "paste") {
+          ta.focus();
+          const e = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+          ta.dispatchEvent(e);
+          return e.defaultPrevented;
+        }
+        const root = document.querySelector("[data-composer-root]");
+        const over = new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true });
+        root.dispatchEvent(over);
+        const drop = new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true });
+        root.dispatchEvent(drop);
+        return over.defaultPrevented && drop.defaultPrevented;
+      },
+      { kind, files },
+    );
+  const chipNames = () => p.locator('[data-composer-chip="attachment"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("title")}:${e.getAttribute("data-attachment-status")}`));
+  const allDone = (n) => until(async () => { const c = await chipNames(); return c.length === n && c.every((x) => x.endsWith(":done")); });
+  let homeSid = "";
+  await step("附件-首页加号菜单有上传附件", async () => {
+    await p.goto(base + `/#/?agent=${agent.id}`);
+    await p.reload();
+    await box().waitFor();
+    check((await p.locator('input[type="file"]').count()) === 1, "首页没有文件选择框");
+    await p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]').click();
+    await p.getByRole("menuitem", { name: /上传附件/ }).waitFor();
+    check(!(await p.getByRole("menuitem", { name: /上传附件/ }).isDisabled()), "首页「上传附件」不可用");
+    await shot("附件-首页加号菜单-展开");
+    await p.keyboard.press("Escape");
+  });
+  await step("附件-首页选文件上传", async () => {
+    await p.locator('input[type="file"]').setInputFiles({ name: "数据.csv", mimeType: "text/csv", buffer: Buffer.from("city,sales\nSH,42\n") });
+    await allDone(1);
+  });
+  await step("附件-首页粘贴图片", async () => {
+    check(await inject("paste", [{ name: "截图.png", type: "image/png", b64: PNG }]), "首页粘贴图片没有当成附件");
+    await allDone(2);
+    check(await p.locator('[data-composer-chip="attachment"][title="截图.png"] img').count(), "图片附件没有预览");
+  });
+  await step("附件-首页拖入文件", async () => {
+    check(await inject("drop", [{ name: "说明.pdf", type: "application/pdf", text: "%PDF-1.4 walk" }, { name: "多余.txt", type: "text/plain", text: "x" }]), "首页拖入没有拦下浏览器默认行为");
+    await allDone(4);
+  });
+  await step("附件-首页移除一个、超过 20 MB 有提示", async () => {
+    await p.getByRole("button", { name: "移除附件 多余.txt" }).click();
+    await allDone(3);
+    await until(async () => (await api("GET", "/uploads")).body?.length === 3);
+    await inject("drop", [{ name: "大文件.bin", type: "application/octet-stream", size: 21 * 1024 * 1024 }]);
+    await p.locator("[data-sonner-toast]").filter({ hasText: "超过 20 MB" }).last().waitFor();
+    await allDone(3);
+  });
+  await step("附件-首页离开再回来附件还在", async () => {
+    await p.goto(base + "/#/assets");
+    await p.waitForTimeout(500);
+    await p.goto(base + `/#/?agent=${agent.id}`);
+    await box().waitFor();
+    await allDone(3);
+    const names = (await chipNames()).map((x) => x.split(":")[0]).sort();
+    check(JSON.stringify(names) === JSON.stringify(["数据.csv", "截图.png", "说明.pdf"].sort()), "恢复的附件不对：" + names.join("、"));
+    await until(async () => (await p.locator('[data-composer-chip="attachment"][title="截图.png"] img').count()) === 1, 5000);
+  });
+  await step("附件-首页发送后附件在会话里", async () => {
+    await box().fill("看下这几个附件 ATTACH-WALK");
+    const before = bodies.length;
+    await box().press("Enter");
+    await p.waitForURL(/#\/c\//, { timeout: 15000 });
+    homeSid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    await until(() => bodies.length > before);
+    await settled(homeSid);
+    const sentBody = JSON.stringify(bodies.slice(before));
+    for (const n of ["数据.csv", "截图.png", "说明.pdf", "city,sales", "read_attachment"]) check(sentBody.includes(n), "模型请求里缺：" + n);
+    check(!(await p.locator('[data-composer-chip="attachment"]').count()), "发出后输入框里还有附件");
+    await p.getByRole("button", { name: "下载附件 数据.csv" }).waitFor();
+    await p.getByRole("button", { name: "下载附件 说明.pdf" }).waitFor();
+    await p.getByRole("button", { name: "查看大图 截图.png" }).waitFor();
+    check((await api("GET", "/uploads")).body.length === 0, "发出后首页附件没有清空");
+    const msgs = (await api("GET", `/sessions/${homeSid}`)).body.messages;
+    check(msgs.filter((m) => m.role === "user").length === 1 && /<attachments>[\s\S]*数据\.csv/.test(msgs.find((m) => m.role === "user").content), "会话里的第一条消息没带附件");
+  });
+  await step("附件-会话里粘贴图片、拖入多个", async () => {
+    check(await inject("paste", [{ name: "图2.png", type: "image/png", b64: PNG }]), "会话里粘贴图片没有当成附件");
+    check(await inject("drop", [{ name: "a.txt", type: "text/plain", text: "a" }, { name: "b.json", type: "application/json", text: "{}" }]), "会话里拖入没有拦下");
+    await allDone(3);
+  });
+  await step("附件-会话里超过 8 个与 20 MB 有提示", async () => {
+    await inject("drop", Array.from({ length: 7 }, (_, i) => ({ name: `f${i}.txt`, type: "text/plain", text: "x" })));
+    await p.locator("[data-sonner-toast]").filter({ hasText: "最多带 8 个附件" }).last().waitFor();
+    await allDone(8);
+    await inject("drop", [{ name: "大.bin", type: "application/octet-stream", size: 21 * 1024 * 1024 }]);
+    await p.locator("[data-sonner-toast]").filter({ hasText: "超过 20 MB" }).last().waitFor();
+    check((await chipNames()).length === 8, "超限后附件数不对");
+  });
+  await step("附件-会话里 XLSX 与 PDF 发出", async () => {
+    while (await p.locator('[data-composer-chip="attachment"]').count()) await p.locator('[data-composer-chip="attachment"] [aria-label^="移除附件"]').first().click();
+    await p.locator('input[type="file"]').setInputFiles([
+      { name: "销售.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("UEsDBBQAAAAIAA==", "base64") },
+      { name: "合同.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 c") },
+    ]);
+    await allDone(2);
+    await box().fill("再看这两个");
+    const before = bodies.length;
+    await box().press("Enter");
+    await until(() => bodies.length > before);
+    await settled(homeSid);
+    const sentBody = JSON.stringify(bodies.slice(before));
+    check(sentBody.includes("销售.xlsx") && sentBody.includes("合同.pdf"), "模型请求里没有 XLSX / PDF 附件");
+    await p.getByRole("button", { name: "下载附件 销售.xlsx" }).waitFor();
   });
 
   // ---- 中英日截图

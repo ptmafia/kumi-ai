@@ -3,12 +3,15 @@
 //   - 按会话存盘：DATA_DIR/uploads/<workspaceId>/<sessionId>/<uploadId>，元数据在同目录 index.json；
 //   - 会话页先单独上传（POST /sessions/:id/uploads，saveUpload）：存成「待发送」（pending），输入框里显示进度，
 //     发消息时按 upload id 认领（claimUploads）；待发送的不进沙箱、可以删除。API 仍可随运行请求带 base64（saveUploads）。
+//   - 首页（还没有会话）先上传（POST /uploads，saveHomeUpload）：存在 DATA_DIR/uploads/<workspaceId>/.pending/<userId>/，
+//     只属于上传人、24 小时有效；首页发送时 POST /sessions 带 attachments，claimHomeUploads 把它们搬进新会话、仍是待发送，
+//     之后与会话里上传的完全一样。过期没认领的由保留期任务清掉（pruneHomeUploads，server/engine/retention.ts）。
 //   - 开了沙箱工具的 Agent：沙箱在后台打开，打开后把会话已发送的附件同步到 /home/user/uploads/（不阻塞这一轮开始；
 //     沙箱工具第一次执行前等它完成），模型用 bash / python 自己处理（解析 pdf、读表格、解压……）；
 //   - 文本类文件（≤ 64 KB）内容直接内联进提示；
 //   - 提示里附一段 <attachments> 清单（名称 / 类型 / 大小 / 沙箱路径），前端据此显示附件、并从展示文本里剥掉。
 //   - 图片：模型连接支持图片时照旧另作为图片块发给模型（wiring.ts）；不支持时只当普通文件，不再 400。
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -30,6 +33,10 @@ export const SANDBOX_UPLOADS_DIR = "/home/user/uploads";
 const INLINE_MAX_BYTES = 64 * 1024;
 const INLINE_TOTAL_MAX_BYTES = 160 * 1024;
 const PENDING_MAX_COUNT = 32;
+/** 首页附件（还没有会话时上传的）多久不认领就过期 */
+export const HOME_UPLOAD_TTL_MS = 24 * 3600_000;
+/** 首页附件目录名：以点开头，不可能与会话 ID 重名 */
+const HOME_DIR = ".pending";
 
 const base64Bytes = (b64: string) => Math.floor((b64.replace(/=+$/, "").length * 3) / 4);
 
@@ -65,6 +72,12 @@ const SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;
 function dirOf(ctx: Context, sessionId: string): string {
   if (!SEGMENT.test(ctx.workspaceId) || !SEGMENT.test(sessionId)) fail(400, "会话 ID 无效");
   return join(dataDir, "uploads", ctx.workspaceId, sessionId);
+}
+
+/** 当前用户的首页附件目录（工作空间级、按上传人分开） */
+function homeDirOf(ctx: Context): string {
+  if (!SEGMENT.test(ctx.workspaceId) || !SEGMENT.test(ctx.userId)) fail(400, "用户 ID 无效");
+  return join(dataDir, "uploads", ctx.workspaceId, HOME_DIR, ctx.userId);
 }
 
 /** 同一会话的 index.json 读改写串行化 */
@@ -104,8 +117,7 @@ function uniqueSandboxName(name: string, taken: Set<string>): string {
 }
 
 /** 存盘并返回元数据（按传入顺序）。 */
-async function storeFiles(ctx: Context, sessionId: string, files: { name: string; mimeType: string; bytes: Buffer }[], pending: boolean): Promise<UploadMeta[]> {
-  const dir = dirOf(ctx, sessionId);
+async function storeFiles(dir: string, files: { name: string; mimeType: string; bytes: Buffer }[], pending: boolean): Promise<UploadMeta[]> {
   return withLock(dir, async () => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const index = await readIndex(dir);
@@ -135,17 +147,127 @@ async function storeFiles(ctx: Context, sessionId: string, files: { name: string
 /** 随运行请求带来的 base64 附件（API 调用方）：校验后直接存成已发送。 */
 export async function saveUploads(ctx: Context, sessionId: string, files: RunFile[]): Promise<UploadMeta[]> {
   validateRunFiles(files);
-  return storeFiles(ctx, sessionId, files.map((f) => ({ name: f.name, mimeType: f.mimeType, bytes: Buffer.from(f.data, "base64") })), false);
+  return storeFiles(dirOf(ctx, sessionId), files.map((f) => ({ name: f.name, mimeType: f.mimeType, bytes: Buffer.from(f.data, "base64") })), false);
 }
 
 /** 会话页单独上传的一个附件：存成待发送（pending），发消息时再认领。 */
 export async function saveUpload(ctx: Context, sessionId: string, file: { name: string; mimeType: string; bytes: Buffer }): Promise<UploadMeta> {
+  return savePending(dirOf(ctx, sessionId), file);
+}
+
+async function savePending(dir: string, file: { name: string; mimeType: string; bytes: Buffer }, alive: (u: UploadMeta) => boolean = () => true): Promise<UploadMeta> {
   if (!file.bytes.length) fail(400, "附件「{name}」内容为空", { name: file.name });
   if (file.bytes.length > FILE_MAX_BYTES) fail(400, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: file.name });
-  const index = await readIndex(dirOf(ctx, sessionId));
+  const index = await readIndex(dir);
   // 待发送的附件有上限：防止反复上传不发、把磁盘塞满（发出去的随会话保留）
-  if (index.filter((u) => u.pending).length >= PENDING_MAX_COUNT) fail(400, "待发送的附件太多了，请先发送或移除一些");
-  return (await storeFiles(ctx, sessionId, [file], true))[0];
+  if (index.filter((u) => u.pending && alive(u)).length >= PENDING_MAX_COUNT) fail(400, "待发送的附件太多了，请先发送或移除一些");
+  return (await storeFiles(dir, [file], true))[0];
+}
+
+// ---- 首页附件（还没有会话时上传的）
+
+const homeAlive = (u: UploadMeta, at = Date.now()) => u.createdAt + HOME_UPLOAD_TTL_MS > at;
+export type HomeUploadMeta = UploadMeta & { expiresAt: number };
+const withExpiry = (u: UploadMeta): HomeUploadMeta => ({ ...u, expiresAt: u.createdAt + HOME_UPLOAD_TTL_MS });
+
+/** 首页上传的一个附件：存进当前用户的首页附件目录（待发送，24 小时内认领） */
+export async function saveHomeUpload(ctx: Context, file: { name: string; mimeType: string; bytes: Buffer }): Promise<HomeUploadMeta> {
+  return withExpiry(await savePending(homeDirOf(ctx), file, (u) => homeAlive(u)));
+}
+
+/** 当前用户还没过期的首页附件（按上传顺序） */
+export async function listHomeUploads(ctx: Context): Promise<HomeUploadMeta[]> {
+  return (await readIndex(homeDirOf(ctx))).filter((u) => homeAlive(u)).map(withExpiry);
+}
+
+/** 读当前用户的一个首页附件（预览用）；别人的、过期的一律 404 */
+export async function readHomeUpload(ctx: Context, uploadId: string): Promise<{ meta: UploadMeta; bytes: Buffer }> {
+  if (!/^up_[a-f0-9]{20}$/.test(uploadId)) fail(404, "附件不存在");
+  const dir = homeDirOf(ctx);
+  const meta = (await readIndex(dir)).find((u) => u.id === uploadId && homeAlive(u));
+  if (!meta || !existsSync(join(dir, uploadId))) fail(404, "附件不存在");
+  return { meta: meta!, bytes: await readFile(join(dir, uploadId)) };
+}
+
+/** 移除当前用户的一个首页附件 */
+export async function deleteHomeUpload(ctx: Context, uploadId: string): Promise<void> {
+  const dir = homeDirOf(ctx);
+  await withLock(dir, async () => {
+    const index = await readIndex(dir);
+    if (!index.some((x) => x.id === uploadId)) fail(404, "附件不存在");
+    await rm(join(dir, uploadId), { force: true });
+    await writeFile(join(dir, "index.json"), JSON.stringify(index.filter((x) => x.id !== uploadId)), { mode: 0o600 });
+  });
+}
+
+/** 校验这些首页附件都是当前用户的、没过期，数量与合计大小在上限内（建会话之前调，不改状态） */
+export async function peekHomeUploads(ctx: Context, ids: string[]): Promise<UploadMeta[]> {
+  if (ids.length > FILE_MAX_COUNT) fail(400, "一条消息最多 {n} 个附件", { n: FILE_MAX_COUNT });
+  if (new Set(ids).size !== ids.length) fail(400, "附件重复了");
+  const index = await readIndex(homeDirOf(ctx));
+  const out = ids.map((id) => {
+    const u = index.find((x) => x.id === id);
+    if (!u || !homeAlive(u)) fail(400, "附件不存在或已过期，请重新添加");
+    return u!;
+  });
+  if (out.reduce((n, u) => n + u.size, 0) > FILE_MAX_TOTAL_BYTES) fail(400, "附件合计不能超过 {mb} MB", { mb: FILE_MAX_TOTAL_BYTES / 1024 / 1024 });
+  return out;
+}
+
+/**
+ * 把首页附件认领进一个会话：复制进会话目录（仍是待发送、id 不变，沙箱文件名按会话里已有的去重），
+ * 会话清单写好后才从首页目录删掉——中途失败时首页那份还在，调用方删掉新会话即可（复制进会话的随会话清掉）。
+ */
+export async function claimHomeUploads(ctx: Context, sessionId: string, ids: string[]): Promise<UploadMeta[]> {
+  if (!ids.length) return [];
+  const home = homeDirOf(ctx);
+  const dir = dirOf(ctx, sessionId);
+  return withLock(home, () =>
+    withLock(dir, async () => {
+      const metas = await peekHomeUploads(ctx, ids);
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const index = await readIndex(dir);
+      const taken = new Set(index.map((u) => u.sandboxName));
+      const out: UploadMeta[] = [];
+      for (const m of metas) {
+        if (index.some((u) => u.id === m.id)) fail(409, "附件已经在这个会话里了");
+        await copyFile(join(home, m.id), join(dir, m.id));
+        const meta: UploadMeta = { ...m, sandboxName: uniqueSandboxName(m.name, taken), pending: true };
+        taken.add(meta.sandboxName);
+        index.push(meta);
+        out.push(meta);
+      }
+      await writeFile(join(dir, "index.json"), JSON.stringify(index), { mode: 0o600 });
+      const rest = (await readIndex(home)).filter((u) => !ids.includes(u.id));
+      await writeFile(join(home, "index.json"), JSON.stringify(rest), { mode: 0o600 });
+      for (const id of ids) await rm(join(home, id), { force: true });
+      return out;
+    }),
+  );
+}
+
+/** 保留期清理：删掉所有工作空间里过期的首页附件；某个用户的全过期了就删掉整个目录。返回删掉的附件数。 */
+export async function pruneHomeUploads(at = Date.now()): Promise<number> {
+  const root = join(dataDir, "uploads");
+  let removed = 0;
+  for (const ws of await readdir(root).catch(() => [] as string[])) {
+    if (!SEGMENT.test(ws)) continue;
+    const pending = join(root, ws, HOME_DIR);
+    for (const user of await readdir(pending).catch(() => [] as string[])) {
+      if (!SEGMENT.test(user)) continue;
+      const dir = join(pending, user);
+      await withLock(dir, async () => {
+        const index = await readIndex(dir);
+        const keep = index.filter((u) => homeAlive(u, at));
+        if (keep.length === index.length && index.length) return;
+        removed += index.length - keep.length;
+        if (!keep.length) return void (await rm(dir, { recursive: true, force: true }));
+        for (const u of index) if (!homeAlive(u, at)) await rm(join(dir, u.id), { force: true });
+        await writeFile(join(dir, "index.json"), JSON.stringify(keep), { mode: 0o600 });
+      });
+    }
+  }
+  return removed;
 }
 
 /** 校验这些待发送附件（存在、还没发出、数量与合计大小在上限内），不改状态。 */

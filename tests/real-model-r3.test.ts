@@ -41,9 +41,10 @@ const TEMPLATES = [
   { name: "weekly-ja", description: "週報", content: "$1 の先週の数字で週報を書いてください" },
   { name: "weekly-en", description: "weekly", content: "Write a weekly report for $1 based on last week's numbers" },
 ];
-const agent = await created("agent", "走查三", { prompt: "p", providerId: provider.id, model: "r3-model", memoryEnabled: false, status: "ready", promptTemplates: TEMPLATES });
-const other = await created("agent", "品牌审核助手", { prompt: "q", providerId: provider.id, model: "r3-other", memoryEnabled: false, interactiveUi: false, status: "ready" });
-assert.equal((await app.request(`/agents/${other.id}/publish`, "POST", {})).status, 200);
+// 新建只能是草稿（传 ready 会 400），再发布
+const agent = await created("agent", "走查三", { prompt: "p", providerId: provider.id, model: "r3-model", memoryEnabled: false, promptTemplates: TEMPLATES });
+const other = await created("agent", "品牌审核助手", { prompt: "q", providerId: provider.id, model: "r3-other", memoryEnabled: false, interactiveUi: false });
+for (const a of [agent, other]) assert.equal((await app.request(`/agents/${a.id}/publish`, "POST", {})).status, 200);
 
 async function newSession() {
   const s = await app.request("/sessions", "POST", { agentId: agent.id });
@@ -89,13 +90,16 @@ async function pageAsset(name: string, content: string) {
 
 // ---------------------------------------------------------------- 3
 
-test("3. 提醒写明调用工具前的那句说明也用用户的语言（三种语言各自写，长度有限）", () => {
+test("3. 提醒写明调用工具前的那句说明也用用户的语言（三种语言各自写，长度有限）", async () => {
   assert.match(LANGUAGE_REMINDERS.zh, /调用工具前/);
   assert.match(LANGUAGE_REMINDERS.en, /before a tool call/);
   assert.match(LANGUAGE_REMINDERS.ja, /ツール/);
   for (const r of Object.values(LANGUAGE_REMINDERS)) assert.ok(r.length <= 100, r);
-  // 脚本化的模型都用 stripReminder 去掉它
+  // 脚本化的模型都用 stripReminder 去掉它（测试与走查脚本各一份，跟着提醒的写法走）
   for (const r of Object.values(LANGUAGE_REMINDERS)) assert.equal(stripReminder("你好\n" + r), "你好");
+  // @ts-expect-error 走查脚本是没有类型声明的 .mjs
+  const { stripReminder: walkStrip } = (await import("../scripts/walkthrough-env.mjs")) as { stripReminder: (s: string) => string };
+  for (const r of Object.values(LANGUAGE_REMINDERS)) assert.equal(walkStrip("调用工具\n" + r), "调用工具");
 });
 
 test("3. 语言判断：点名块、技能正文、引用 / 附件 / 卡片动作块都不算用户的话；判断不出时用发送人的界面语言", async () => {

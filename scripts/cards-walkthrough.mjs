@@ -19,7 +19,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -106,6 +106,8 @@ const CARDS_2 = [
   { type: "email", title: "会员召回邮件", data: { fromName: "Kumi 会员中心", fromAddress: "members@news.example.com", subject: "【秋季大促】满 300 减 80 只剩最后 3 天，你的专属券还没用：新客首单再送 50 元", preheader: "叠加会员折扣最低五折，库存有限先到先得", html: LONG_HTML, text: "秋季大促满 300 减 80。退订请回复 TD。", recipients: R("/totals/conversions"), sendAt: "2026-10-10T09:00:00+09:00" }, sources: [{ stepId: "call_report" }] },
   { type: "channel_post", title: "LINE 推送", data: { platform: "LINE 官方账号", account: "@kumi_official_store_with_a_long_name", text: "秋季大促开始啦！\n全场满 300 减 80，点击下方链接领取专属券 👉 https://example.com/line/coupon/very-long-link-that-must-wrap", media: [{ url: "https://cdn.example.com/line.png" }], link: "https://example.com/line", scheduledAt: "2026-10-06T12:00:00+09:00" } },
   { type: "kpi", title: "没有出处的数字（应降级为文字）", data: { items: [{ label: "收入", value: 99999999 }, { label: "转化", value: 1234 }] } },
+  // 第三轮真实模型走查：声明了 CPA 列却一个值都没给——工具结果告诉模型，界面不显示这一列
+  { type: "table", title: "各渠道投放明细（CPA 没给）", data: { columns: [{ key: "name", label: "渠道", type: "text" }, { key: "spend", label: "花费", type: "currency", unit: "currency:JPY" }, { key: "cpa", label: "CPA", type: "currency", unit: "currency:JPY" }], rows: { $ref: "call_report#/rows", map: { name: "/name", spend: "/metrics/spend" } } } },
   { type: "chart", title: "花费占比", data: { kind: "donut", x: { key: "name", label: "渠道", type: "category" }, series: [{ key: "spend", label: "花费" }], rows: { $ref: "call_report#/rows", map: { name: "/name", spend: "/metrics/spend" } } } },
 ];
 const ARTIFACT = `<!doctype html><html><body><h1>投放周报</h1><p>${"内容".repeat(200)}</p></body></html>`;
@@ -123,7 +125,8 @@ const QUESTION = {
       channels: { type: "array", title: "渠道", items: { oneOf: [{ const: "meta", title: "Meta" }, { const: "google", title: "Google" }, { const: "email", title: "邮件" }, { const: "line", title: "LINE" }] }, minItems: 1, default: ["meta", "google"] },
       audience: { type: "string", title: "目标人群", "x-kumi-widget": "textarea", default: "25–40 岁、一二线城市、近 90 天浏览过但没有下单的用户" },
       rush: { type: "boolean", title: "需要加急上线" },
-      banned: { type: "string", title: "禁用词 / 品牌要求", description: "例如不能出现「最」「第一」；品牌色只能用深蓝", maxLength: 500 },
+      // 第三轮真实模型走查：模型自己在标题里写了「（可选）」，界面不能再加一个
+      banned: { type: "string", title: "禁用词 / 品牌要求（可选）", description: "例如不能出现「最」「第一」；品牌色只能用深蓝", maxLength: 500 },
     },
     required: ["goal", "budget", "channels"],
   },
@@ -131,7 +134,8 @@ const QUESTION = {
 
 // ---- 假模型 -------------------------------------------------------------------------------------
 const bodies = [];
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+// 去掉请求末尾的回复语言提醒（只在请求里，不是用户说的话）
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 const pick = (tools, suffix) => tools.find((t) => t.endsWith(suffix)) ?? suffix;
 const baseEmail = { list_id: "main", subject: "【秋季大促】满 300 减 80 只剩最后 3 天", preheader: "叠加会员折扣最低五折", content: { html: LONG_HTML }, from: { name: "Kumi 会员中心", email: "members@news.example.com" }, send_at: "2026-10-10T09:00:00+09:00" };
 const baseMeta = { page_name: "Kumi 旗舰店（官方）", message: LONG_META, name: "满 300 减 80 · 只到 10 月 15 日", description: "新客首单再送 50 元券", picture: "https://cdn.example.com/meta-1.png", link: "https://example.com/autumn", cta: "SHOP_NOW" };
@@ -431,6 +435,17 @@ try {
     const degraded = status.filter((s) => s === "degraded").length;
     if (degraded !== 1) throw new Error("只应有一张降级卡片：" + status.join(","));
     if (cards.some((m) => m.data.isError)) throw new Error("有卡片报错：" + cards.filter((m) => m.data.isError).map((m) => textOf(m.data)).join(" | "));
+    // 整列为空：工具结果写明，界面不显示这一列
+    const empty = cards.find((m) => m.data.details?.card?.title === "各渠道投放明细（CPA 没给）");
+    const emptyText = String(empty?.content ?? "");
+    if (!/列「CPA」没有任何值/.test(emptyText)) throw new Error("整列为空的表格，工具结果没告诉模型：" + emptyText.slice(0, 200));
+    await page.goto(base + `/#/c/${sid}`);
+    await page.reload();
+    const table = page.locator("[data-card]", { hasText: "各渠道投放明细（CPA 没给）" }).first();
+    await table.scrollIntoViewIfNeeded();
+    const heads = await table.locator("th").allInnerTexts();
+    if (heads.some((h) => h.trim() === "CPA") || !heads.some((h) => h.trim() === "花费")) throw new Error("整列为空的 CPA 还在表头里：" + heads.join(" / "));
+    await shot("整列为空的列不显示", table);
   });
 
   for (const l of SECTIONS.has("cards") ? LOCALES : []) {
@@ -763,6 +778,9 @@ try {
     await page.goto(base + `/#/c/${s}`);
     await page.reload();
     const card = page.locator("[data-question]").first();
+    // 标题自己写了「（可选）」的字段不再加一个
+    const qText = await card.innerText();
+    if (/品牌要求（可选）\s*（可选）/.test(qText)) throw new Error("「（可选）」重复了");
     await card.getByRole("radio", { name: "拉新" }).click();
     await card.getByLabel("总预算").fill("80000");
     await card.getByLabel("开始日期").fill("2026-11-01");

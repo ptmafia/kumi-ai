@@ -209,7 +209,7 @@
 | GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
-| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题） |
+| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent） |
 | GET | /assets/messages?sessionId= | 这个会话里哪些回复已经存过 |
 | GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除 |
 | POST | /assets/:id/restore | 从回收站恢复（上级目录已不在时放回根目录） |

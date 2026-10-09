@@ -165,7 +165,7 @@ export function ReferencePickerView(p: ViewProps) {
       activeId={`${listId}-${p.activeIndex}`}
       maxHeight={p.maxHeight}
       toolbar={toolbar}
-      footer={t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
+      footer={agentOnly ? t("↑↓ 选择 · Enter 确定 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
     >
       {base > 0 && !agentOnly && <PickerGroup first title={t("picker-group::Agent")} />}
       {agents.map((a, i) => (

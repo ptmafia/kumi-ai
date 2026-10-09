@@ -95,6 +95,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   name: t("名称"),
   description: t("描述"),
   color: t("颜色"),
+  avatar: t("头像"),
   starters: t("开场问题"),
   promptTemplates: t("提示词模板"),
   prompt: t("系统提示词"),

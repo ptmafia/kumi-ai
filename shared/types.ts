@@ -119,7 +119,11 @@ export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number
 export type AgentConfig = {
   description: string;
   prompt: string;
+  /** 底色：默认头像（首字）、表情与图标头像的底色（blue / violet / teal） */
   color: string;
+  /** 头像（docs/superpowers/specs/2026-10-09-agent-create-design.md §5）：没有 = 默认（底色 + 名称首字）。
+   * 图片是浏览器裁好的 256px 与 64px 两份 data URL；bootstrap / 列表的摘要只带 64px 的 thumb。 */
+  avatar?: import("./agent-avatar.ts").AgentAvatar;
   providerId: string;
   model: string;
   skillIds: string[];

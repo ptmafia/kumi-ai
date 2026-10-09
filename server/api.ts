@@ -836,7 +836,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             data: z.any(),
             secret: z.string().max(12000).optional(),
           }),
-          await json(req, 150000),
+          // 400 KB：Agent 的指令最长 40000 字（中文按 UTF-8 约 120 KB）再加内联的头像（256px + 64px，spec 2026-10-09-agent-create §5.1）
+          await json(req, 400_000),
         );
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
         // 系统集成：编辑者以上就能建、能改（出站地址受校验、定义里不能有密钥）；全空间凭据只有工作空间所有者能设

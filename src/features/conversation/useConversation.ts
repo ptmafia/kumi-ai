@@ -724,7 +724,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       : undefined,
     agentGroup: mentionable.length
       ? {
-          forQuery: (q: string) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale() }),
+          forQuery: (q: string, limit?: number) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale(), limit }),
           onPick: (a: Resource<AgentConfig>) => setResponderId(a.id),
           currentId: responderId,
         }

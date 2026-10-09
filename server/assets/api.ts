@@ -261,7 +261,9 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const content = card ? cardToMarkdown(card.card) : String(m!.content || "").trim();
     if (!content) fail(400, "这条消息没有文字内容");
     const name = b.name || (card ? card.card.title : messageAssetName(s.name, content, Date.now())) || "保存的消息";
-    const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: s.agentId, ...(card ? { card: { card: card.card, verification: card.verification } } : {}) }, { parentId: b.parentId ?? null });
+    // 来源 Agent 是实际回答这条的那个（会话里 @ 点名时不是主 Agent）：按这条消息所属运行的 runs.agentId
+    const answeredBy = (detail.runs as { id: string; agentId?: string | null }[]).find((r) => r.id === m!.runId)?.agentId || s.agentId;
+    const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: answeredBy, ...(card ? { card: { card: card.card, verification: card.verification } } : {}) }, { parentId: b.parentId ?? null });
     await audit(ctx, "asset.message.save", a.id, { sessionId: s.id });
     h.send(res, await presentOne(ctx, a), 201);
     return true;

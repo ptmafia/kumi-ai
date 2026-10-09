@@ -2,8 +2,9 @@
 // 假 OpenAI 兼容服务（按系统提示词里有没有「被点名回答」一节分辨是谁在答）。只用键盘走：
 //   首页 @ 出 Agent 组（选了 = 换开始用的 Agent）→ 会话里打 @ → 选 Y → 发送 → 用户气泡「@ Y」、署名是 Y →
 //   不清选择再问一句（保持选中）→ 重新生成 Y 的回答（仍由 Y 答）→ × 回到 X 再问 → 编辑重发换成 Z → 运行中不能换回答者。
-// 几何：1280×800、1280×640、420×800，首页居中与会话底部：@ 选择器（Agent 组 + 资产）、「谁来回答」选择器、底栏选中态（长名字截断、
-// × 命中区 ≥ 24px、窄输入框只剩头像时与推理深度 / 确认方式 / 发送键不重叠）、气泡「@ Y」与署名不溢出正文列、没有横向滚动。
+// 几何：1280×800、1280×640、420×800、390×844，首页居中与会话底部：@ 选择器（Agent 组 + 资产）、「谁来回答」选择器、底栏选中态（长名字截断、
+// × 命中区 ≥ 24px、窄屏也看得到名字开头，与推理深度 / 确认方式 / 发送键不重叠）、气泡「@ Y」与署名不溢出正文列、回复下面的操作行不换行、
+// 没有横向滚动。第三轮真实模型走查的修正：选择器里当前回答者标「当前」、@ 选择器的「Agent」筛选、截断的资产说明悬停看全文。
 // 中英日各截一套图。
 // 用法：npm run build && node scripts/at-agent-walkthrough.mjs
 import { spawn } from "node:child_process";
@@ -13,7 +14,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -22,7 +23,8 @@ mkdirSync(out, { recursive: true });
 
 // ---- 假模型：系统提示词里有「被点名回答」= 被点名的 Agent；「调用工具」先调确认类工具（等人确认）
 const bodies = [];
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+// 去掉请求末尾的回复语言提醒（只在请求里，不是用户说的话）
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 const isTitle = (j) => (j.messages ?? []).some((m) => (m.role === "system" || m.role === "developer") && /起标题|write titles|タイトル/.test(textOf(m)));
 const model = createHttp((req, res) => {
   let raw = "";
@@ -149,7 +151,21 @@ try {
       const cr = r(column);
       const marks = [...document.querySelectorAll("[data-user-mention], [data-agent-byline]")].filter(visible).filter((el) => cr && (r(el).right > cr.right + 1 || r(el).left < cr.left - 1)).map((el) => el.textContent.trim().slice(0, 20));
       const scroller = column?.closest("[data-scroll-root], main, .overflow-y-auto");
+      // 底栏「谁来回答」的名字：窄屏也要看得到（截断也行）
+      const nameEl = document.querySelector("[data-responder-name]");
+      const nameBox = nameEl && visible(nameEl) ? r(nameEl) : null;
+      // 回复下面的操作行：一行（所有按钮同一行），放不下时横向滑动
+      const rows = [...document.querySelectorAll("[data-message-actions]")].filter(visible);
+      const wrapped = rows.filter((row) => {
+        // 同一行 = 垂直中线一致（时间是文字、按钮高 24px，上边不齐但中线齐）
+        const mids = [...row.children].filter(visible).map((c) => r(c).top + r(c).height / 2);
+        return mids.length && Math.max(...mids) - Math.min(...mids) > 2;
+      }).length;
       return {
+        hasResponder: !!document.querySelector("[data-responder]"),
+        name: nameBox ? { w: nameBox.width, text: nameEl.textContent } : null,
+        actionRows: rows.length,
+        wrapped,
         vw,
         vh,
         scrollW: document.documentElement.scrollWidth,
@@ -168,6 +184,8 @@ try {
     check(!g.overlaps.length, `${label}：底栏元素重叠：${g.overlaps.join("、")}`);
     if (g.x) check(g.x.w >= 24 && g.x.h >= 24, `${label}：× 命中区太小（${g.x.w}×${g.x.h}）`);
     check(!g.marks.length, `${label}：「@ Y」或署名溢出正文列：${g.marks.join("、")}`);
+    check(!g.hasResponder || (g.name && g.name.w >= 24), `${label}：底栏「谁来回答」看不到名字（${JSON.stringify(g.name)}）`);
+    check(!g.wrapped, `${label}：回复下面的操作行换行了（${g.wrapped} 行）`);
     if (popupSel) {
       check(g.pop, `${label}：没有找到弹出层 ${popupSel}`);
       check(g.pop.top >= 0 && g.pop.bottom <= g.vh && g.pop.left >= 0 && g.pop.right <= g.vw, `${label}：弹出层被窗口裁掉 ${JSON.stringify(g.pop)}（窗口 ${g.vw}×${g.vh}）`);
@@ -210,7 +228,7 @@ try {
   check(prov.status === 201, "建模型连接失败：" + JSON.stringify(prov.body));
   const tool = await api("POST", "/resources", { kind: "tool", name: "发布到渠道", data: { description: "把内容发布到外部渠道（需要确认）", type: "http", url: `http://127.0.0.1:${modelPort}/tool`, method: "POST", schema: { type: "object", properties: {} }, approval: true } });
   const mk = async (name, model, extra = {}) => {
-    const r = await api("POST", "/resources", { kind: "agent", name, data: { description: `${name}：负责这一块`, prompt: `你是${name}。`, providerId: prov.body.id, model, status: "ready", sandboxTools: false, reasoningLevel: "off", ...extra } });
+    const r = await api("POST", "/resources", { kind: "agent", name, data: { description: `${name}：负责这一块`, prompt: `你是${name}。`, providerId: prov.body.id, model, sandboxTools: false, reasoningLevel: "off", ...extra } });
     check(r.body?.id, "建 Agent 失败：" + JSON.stringify(r.body));
     await api("POST", `/agents/${r.body.id}/publish`, {});
     return r.body;
@@ -219,6 +237,8 @@ try {
   const Y = await mk(LONG, "fake-review", { color: "teal", soloMode: true });
   const Z = await mk("数据分析", "fake-data", { color: "violet" });
   await api("POST", "/resources", { kind: "artifact", name: "Q3 投放复盘", data: { format: "html", content: "<h1>Q3</h1>", description: "第三季度复盘", agentId: "", sessionId: "" } });
+  const LONG_DESC = "最近 7 天 vs 前 7 天 · 转化概览 示例数据（DEMO_ONLY）· 转化事件 purchase · 时区 Asia/Tokyo · 无币种信息 · 渠道 Meta / Google / LINE / TikTok 全部汇总后的结论与下一步建议";
+  await api("POST", "/resources", { kind: "artifact", name: "转化概览 KPI", data: { format: "html", content: "<h1>KPI</h1>", description: LONG_DESC, agentId: "", sessionId: "" } });
 
   // ---- 首页：@ 出 Agent 组；选了 = 换开始用的 Agent，不产生点名
   let sid = "";
@@ -350,8 +370,43 @@ try {
     await settled(sid);
   });
 
-  // ---- 尺寸：1280×640、420×800；会话底部（@ 选择、谁来回答选择、选中态）与首页居中（@ 选择）
-  for (const [w, h] of [[1280, 800], [1280, 640], [420, 800]]) {
+  // ---- 第三轮走查：选择器里当前回答者标「当前」；@ 选择器的「Agent」筛选；截断的资产说明悬停看全文
+  await step("会话-谁来回答选择器标「当前」", async () => {
+    await p.locator("[data-responder] button").first().focus();
+    await p.keyboard.press("Enter");
+    await p.locator("[data-responder-picker]").waitFor();
+    const text = await p.locator("[data-responder-picker]").innerText();
+    check(text.includes("当前") && !text.includes("回答中"), "当前回答者的标签不是「当前」：" + text.slice(0, 200));
+    await p.keyboard.press("Escape");
+  });
+  await step("会话-@选择的Agent筛选只列Agent", async () => {
+    await box().focus();
+    await p.keyboard.type("@");
+    const picker = p.locator("[data-reference-picker]");
+    await picker.waitFor();
+    const tabs = await picker.locator("[aria-pressed]").allInnerTexts();
+    check(JSON.stringify(tabs) === JSON.stringify(["全部", "Agent", "页面", "文件", "消息", "目录"]), "类型筛选不对：" + tabs.join(" / "));
+    await picker.locator("[aria-pressed]", { hasText: /^Agent$/ }).click();
+    await until(async () => (await picker.locator("[aria-pressed=true]").innerText()) === "Agent", 3000);
+    const text = await picker.innerText();
+    check(text.includes(LONG) && text.includes("数据分析"), "Agent 筛选下没有列出 Agent");
+    check(!text.includes("Q3 投放复盘") && !text.includes("资产库"), "Agent 筛选下还列着资产");
+    await shot("会话-@选择-Agent筛选");
+    await picker.locator("[aria-pressed]", { hasText: /^全部$/ }).click();
+    await until(async () => (await picker.innerText()).includes("转化概览 KPI"), 5000);
+    // 资产的说明行被截断：悬停时（自己或上层）有全文
+    const meta = picker.locator('[role="option"]', { hasText: "转化概览 KPI" }).locator("span.truncate").last();
+    check(await meta.evaluate((el) => el.scrollWidth > el.clientWidth + 1), "说明行没有被截断，换更长的说明再测");
+    await meta.hover();
+    await p.waitForTimeout(150);
+    const title = await meta.evaluate((el) => el.closest("[title]")?.getAttribute("title") ?? "");
+    check(title.includes(LONG_DESC), "截断的说明悬停看不到全文：" + title.slice(0, 80));
+    await p.keyboard.press("Escape");
+    await box().fill("");
+  });
+
+  // ---- 尺寸：1280×640、420×800、390×844；会话底部（@ 选择、谁来回答选择、选中态）与首页居中（@ 选择）
+  for (const [w, h] of [[1280, 800], [1280, 640], [420, 800], [390, 844]]) {
     await step(`尺寸 ${w}×${h}-会话 @选择`, async () => {
       await p.setViewportSize({ width: w, height: h });
       await p.goto(base + `/#/c/${sid}`);

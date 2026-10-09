@@ -131,10 +131,10 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           agentGroup={
             canEdit && agents.length > 1
               ? {
-                  forQuery: (q) =>
+                  forQuery: (q, limit) =>
                     agentGroup(
                       agents.filter((a) => a.id !== agent?.id && !defaults.builderIds.includes(a.id)),
-                      { query: q, recentIds: data.recentAgentIds ?? [], popularIds: data.popularAgentIds ?? [], locale: locale() },
+                      { query: q, recentIds: data.recentAgentIds ?? [], popularIds: data.popularAgentIds ?? [], locale: locale(), limit },
                     ),
                   onPick: (a) => choose(a.id),
                   currentId: agent?.id,

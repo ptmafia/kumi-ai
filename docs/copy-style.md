@@ -80,7 +80,7 @@
 | 执行环境 | 执行服务提供的「隔离环境 / 执行环境」（Agent 在里面跑命令、改文件、运行技能脚本、做应用）；界面不写「沙箱」「容器」、版本号（2026-10-09 设置清晰度走查） | isolated / execution environment | 隔離環境／実行環境 |
 | 令牌 | 访问令牌（MCP、工具、自建执行服务的 Bearer 令牌；标签不写「Bearer Token」「认证 Token」，说明里可以写「以 Bearer 方式发送」） | access token | アクセストークン |
 | 深度思考 | 深度思考（模型先想清楚再回答：Agent「高级 → 模型与运行」里的设置、输入框底栏「深度思考：中」、模型连接的能力标签；档位 关闭 / 最少 / 低 / 中 / 高 / 很高 / 最大）；不再写「推理 / 推理档位 / 推理深度 / 推理强度」。运行中的状态「正在深入思考…」「思考了 N 秒」不变 | extended thinking（底栏 Thinking: {level}） | じっくり思考 |
-| 确认方式 | 逐次确认 / 外部操作才确认 / 全自动（会话的三档；Agent 没有执行环境工具时只列「逐次确认 / 全自动」）。「全自动」也是编辑页 Solo 开关的目标名：界面不写「Solo」「沙箱内自动」「免确认独立运行」（编辑页「高级 · 权限」的改名随 fix/builtin-skills-ux 合入后做） | Ask every time / Ask before external actions / Fully automatic | 毎回確認 / 外部への操作だけ確認 / 全自動 |
+| 确认方式 | 逐次确认 / 外部操作才确认 / 全自动（会话的三档；Agent 没有执行环境工具时只列「逐次确认 / 全自动」）。编辑页的开关叫「全自动运行」（字段 `soloMode`，组摘要「全自动运行开 / 关」）；界面不写「Solo」「沙箱内自动」「免确认独立运行」。「沙箱」只留在开关名「能运行代码、处理文件（沙箱）」的括号里；「沙箱里的操作也要确认」改叫「运行代码、改文件前也要确认」；能力页签的「默认开启」改叫「基础能力」 | Ask every time / Ask before external actions / Fully automatic | 毎回確認 / 外部への操作だけ確認 / 全自動 |
 | Agent 的运行参数 | 指定模型（不写「模型名称覆盖」）、回答的随机性（不写 Temperature）、单次回复长度上限（不写「最大输出 tokens」）、最大轮数、运行时间上限（按分钟填）、等你处理的时长上限（不写「审批等待」）；这一组叫「模型与运行」（不再叫「运行限制」） | Model override、Answer randomness、Max reply length、Max turns、Run time limit、Wait limit for you；Model & run | モデルを指定、回答のランダムさ、1 回の応答の長さ上限、最大ターン数、実行時間の上限、対応待ちの時間上限；モデルと実行 |
 | 评判模型设置 | 评判模型与时限（评估页工作空间级的设置；不叫「评估设置」）；Agent 的叫「自动评估设置」 | Judge model and time limit；Auto eval settings | 判定モデルと制限時間；自動評価の設定 |
 | 试调用 | 试调用（不用 试调 / 试调读） | 按钮 Try it，正文 test call | テスト呼び出し |

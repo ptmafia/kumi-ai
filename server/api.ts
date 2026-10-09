@@ -5,7 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { destroySessionSandbox, effectiveSandboxMode } from "./engine/sandbox";
+import { destroySessionSandbox, effectiveSandboxMode, sandboxSettingsFor } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -107,7 +107,6 @@ import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { cardActionInput } from "./engine/cards/actions";
 import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
-import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
@@ -320,7 +319,8 @@ async function listConfigResources(ctx: Context) {
   return (await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource))).map(summarizeResource);
 }
 
-async function workspaceData(ctx: Context) {
+/** bootstrap 的 settings（导出给测试：前端的内置技能条件按它算，tests/engine-app-creator.test.ts 校验与服务端一致） */
+export async function workspaceData(ctx: Context) {
   const w = (await repo(Workspaces).findOne({
     where: { id: ctx.workspaceId },
     select: { id: true, settings: true, secret: true },
@@ -334,6 +334,8 @@ async function workspaceData(ctx: Context) {
     ...stored,
     // 没设置过执行服务、平台有托管的：显示为平台托管（K-22，与 parseSandboxSettings 的回落一致）
     sandboxMode: effectiveSandboxMode(stored),
+    // 执行服务配好没有（与服务端 sandboxSettingsFor 同一判断）：内置技能「应用构建」的条件，前端按 shared/builtin-skills.ts 算
+    sandboxReady: !!(await sandboxSettingsFor(ctx)),
     // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
@@ -1420,8 +1422,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           subRuns: detail.subRuns.map((sr) => ({ ...sr, messages: redactMessages(sr.messages) })),
           // 页头统计：当前分支之外的提问数（轮数与工具调用、tokens、费用一样按整个会话算）
           otherBranchUserMessages: otherBranchUserMessages(tree),
-          // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
-          builtinSkills: await builtinSkillCommands(ctx, (agentRes?.data ?? {}) as AgentConfig),
           // 交互卡片的评审状态（卡片下方「评审中 · n/total」，server/engine/reviews.ts）
           reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id),
           ...(history ? { history } : {}),

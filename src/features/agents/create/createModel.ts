@@ -6,6 +6,7 @@
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import type { AgentAvatar } from "../../../../shared/agent-avatar.ts";
 import { clampMemory, setMemoryEnabled, setMemoryWrite, type MemoryFlags } from "../../../../shared/agent-memory.ts";
+import { setAppCreator, setSandboxTools } from "../../../../shared/agent-sandbox.ts";
 import {
   BUILTIN_CAPABILITIES,
   CAPABILITY_FIELD,
@@ -126,6 +127,7 @@ export function cardToPayload(c: CardState, resources: Resource[]): { name: stri
     sandboxTools: c.permissions.sandboxTools,
     sandboxConfirm: c.permissions.sandboxTools && c.permissions.sandboxConfirm,
     skillCreator: c.permissions.skillCreator,
+    appCreator: c.permissions.appCreator && c.permissions.sandboxTools,
     integrationCreator: c.permissions.integrationCreator,
   };
   return toSavePayload(draft, resources);
@@ -174,24 +176,33 @@ function withMemory(c: CardState, m: MemoryFlags): CardState {
   return { ...c, capabilities, permissions: { ...c.permissions, memoryWrite: m.memoryWrite } };
 }
 
-/** 改一个权限开关（关掉沙箱时「沙箱里的操作也要确认」跟着关；打开允许保存记忆时一并打开长期记忆——shared/agent-memory.ts，与编辑页同一条规则） */
+/**
+ * 改一个权限开关（关掉沙箱时「沙箱里的操作也要确认」与「能做应用」跟着关、打开能做应用时一并打开沙箱——shared/agent-sandbox.ts；
+ * 打开允许保存记忆时一并打开长期记忆——shared/agent-memory.ts；都与编辑页同一条规则）
+ */
 export function setPermission(c: CardState, key: DraftPermissionSwitch, on: boolean): CardState {
   if (key === "memoryWrite") return withMemory(c, setMemoryWrite(memoryOf(c), on));
-  const p = { ...c.permissions, [key]: on };
+  if (key === "appCreator") return { ...c, permissions: setAppCreator(c.permissions, on) };
+  const p = key === "sandboxTools" ? setSandboxTools(c.permissions, on) : { ...c.permissions, [key]: on };
   if (key === "sandboxTools" && !on) p.sandboxConfirm = false;
   return { ...c, permissions: p };
 }
 
-/** 「权限」行的一句摘要：写入前需确认 · 可保存记忆 · 沙箱开（与编辑页「高级 · 权限」的开关一一对应） */
+/**
+ * 「权限」行的一句摘要：需要确认的操作都先问你 · 可保存记忆 · 能运行代码 · 能做应用（与编辑页「高级 · 权限」的开关一一对应）。
+ * 第一项以前写「写入前需确认」——能运行代码时执行环境里的写入默认不问，说的不是真的（设置清晰度走查 A-05）；新建时全自动运行永远关、
+ * 没有免确认的工具，所以「需要确认的操作都先问你」总是成立。
+ */
 export function permissionSummary(c: CardState): string {
   const p = c.permissions;
   const memoryOn = clampMemory(memoryOf(c)).memoryWrite;
   return [
-    t("写入前需确认"),
+    t("需要确认的操作都先问你"),
     memoryOn ? t("可保存记忆") : null,
-    p.sandboxTools ? (p.sandboxConfirm ? t("沙箱开（操作也确认）") : t("沙箱开")) : null,
-    p.skillCreator ? t("可创建技能") : null,
-    p.integrationCreator ? t("可创建系统集成") : null,
+    p.sandboxTools ? (p.sandboxConfirm ? t("能运行代码（操作也确认）") : t("能运行代码")) : null,
+    p.skillCreator ? t("能创建技能") : null,
+    p.appCreator && p.sandboxTools ? t("能做应用") : null,
+    p.integrationCreator ? t("能接入新系统") : null,
   ]
     .filter(Boolean)
     .join(" · ");

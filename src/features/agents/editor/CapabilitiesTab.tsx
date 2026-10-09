@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, Plug, Plus, Server, Wrench, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, Plug, Plus, Server, Sparkles, Wrench, X } from "lucide-react";
 import { memoryFlags, setMemoryEnabled } from "../../../../shared/agent-memory";
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -11,7 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { go } from "@/app/useRoute";
 import { useIntegrationConnections } from "@/features/connections/integrations/api";
 import { connectionState } from "@/features/connections/integrations/model";
-import { skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
+import { BUILTIN_GROUP_TEXT, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
+import { BUILTIN_GROUPS, builtinEnvOf, groupActive, setBuiltinGroup, type BuiltinEnv, type BuiltinFlags, type BuiltinGroupId } from "../../../../shared/builtin-skills.ts";
 import { t } from "@/lib/i18n";
 import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, mcpState, toolTags } from "../capabilities";
 import { FIELD_LABEL, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
@@ -28,8 +29,12 @@ const KIND: Record<"skillIds" | "toolIds" | "mcpIds" | "integrationIds", { kind:
 };
 const LISTS = Object.keys(KIND) as (keyof typeof KIND)[];
 
-/** 能力页签上「已添加」的数量（页签上的角标） */
-export const capabilityCount = (d: Pick<AgentConfig, IdListKey>): number => d.skillIds.length + d.toolIds.length + d.mcpIds.length + d.integrationIds.length + d.subAgentIds.length;
+/** 「已添加」里列出的内置技能组：现在提供给 Agent 的（开关开着、条件满足；shared/builtin-skills.ts） */
+export const activeBuiltinGroups = (d: BuiltinFlags, env: BuiltinEnv): BuiltinGroupId[] => BUILTIN_GROUPS.filter((g) => groupActive(d, g.id, env)).map((g) => g.id);
+
+/** 能力页签上「已添加」的数量（页签上的角标）：与「已添加」列表一致，内置技能按组算一项 */
+export const capabilityCount = (d: Pick<AgentConfig, IdListKey> & BuiltinFlags, env: BuiltinEnv): number =>
+  d.skillIds.length + d.toolIds.length + d.mcpIds.length + d.integrationIds.length + d.subAgentIds.length + activeBuiltinGroups(d, env).length;
 
 /**
  * 「能力」页签（spec 2026-10-09-agent-create §4.3）：已添加的能力一张列表（状态、移除）+「添加能力」对话框（四类合在一起、可搜索）；
@@ -48,6 +53,9 @@ export function CapabilitiesTab(props: SectionProps) {
   const rows = LISTS.flatMap((key) => d[key].flatMap((id) => (byId.get(id)?.kind === KIND[key].kind ? [{ key, r: byId.get(id)! }] : [])));
   const subAgents = d.subAgentIds.flatMap((id) => (byId.get(id)?.kind === "agent" ? [byId.get(id) as Resource<AgentConfig>] : []));
   const remove = (key: IdListKey, id: string) => form.set(key, d[key].filter((x) => x !== id));
+  // 内置技能（开关的视图）：现在提供给 Agent 的列在已添加里，移除 = 关掉对应开关
+  const builtins = activeBuiltinGroups(d, builtinEnvOf(data.settings));
+  const removeBuiltin = (id: BuiltinGroupId) => form.update(setBuiltinGroup({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, interactiveUi: d.interactiveUi !== false }, id, false));
   const notes = (keys: IdListKey[]) =>
     keys.map((key) => {
       const n = dangling.filter((x) => x.key === key).length;
@@ -75,7 +83,7 @@ export function CapabilitiesTab(props: SectionProps) {
         }
       >
         <div id={fieldDomId("skillIds")} tabIndex={-1} className="flex flex-col gap-2 outline-none">
-          {rows.length === 0 ? (
+          {rows.length === 0 && builtins.length === 0 ? (
             <p className="m-0 text-caption text-ink-3">{t("还没有添加技能、工具、MCP 服务或系统集成。")}</p>
           ) : (
             <ul className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0 px-3" data-capability-list>
@@ -106,12 +114,33 @@ export function CapabilitiesTab(props: SectionProps) {
                   </li>
                 );
               })}
+              {builtins.map((id) => (
+                <li key={`builtin:${id}`} data-builtin-row={id} className="flex items-start gap-3 border-b border-divider py-2.5 last:border-0">
+                  <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="min-w-0 truncate text-ui font-medium text-ink">{t(BUILTIN_GROUP_TEXT[id].name)}</span>
+                      <StatusPill tone="neutral" icon={null}>
+                        {t("内置")}
+                      </StatusPill>
+                    </span>
+                    <span className="line-clamp-2 text-caption text-ink-3">
+                      {t("内置技能")} · {t(BUILTIN_GROUP_TEXT[id].description)}
+                    </span>
+                  </span>
+                  {!readOnly && (
+                    <Button variant="ghost" size="icon-sm" aria-label={t("移除「{name}」", { name: t(BUILTIN_GROUP_TEXT[id].name) })} onClick={() => removeBuiltin(id)}>
+                      <X />
+                    </Button>
+                  )}
+                </li>
+              ))}
             </ul>
           )}
           {notes(LISTS)}
         </div>
       </Group>
-      <Group id="defaults" title={t("默认开启")}>
+      <Group id="defaults" title={t("基础能力")}>
         <div className="rounded-lg border border-border-soft bg-surface px-3">
           <SwitchRow id={fieldDomId("interactiveUi")} title={FIELD_LABEL.interactiveUi} description={t("用卡片展示数据和选项，用表单向你提问。")}>
             <Switch checked={d.interactiveUi !== false} onCheckedChange={(v) => form.set("interactiveUi", v)} aria-label={FIELD_LABEL.interactiveUi} {...guard} />

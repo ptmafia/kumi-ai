@@ -24,6 +24,7 @@ import { StarterChips } from "../StarterChips";
 import { Switch } from "@/components/ui/switch";
 import { DRAFT_PERMISSION_SWITCHES } from "../../../../shared/agent-draft.ts";
 import { FIELD_LABEL } from "../model";
+import { AppGapNote, SandboxGapNote, appGapOf } from "../appReadiness";
 import { capabilityName, hasCapability, optionalLeft, permissionSummary, setPermission, toggleCapability, type CardErrors, type CardState } from "./createModel";
 
 const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: BookOpen, tool: Wrench, mcp: Server, integration: Plug, agent: Bot, builtin: Sparkles };
@@ -213,7 +214,7 @@ export function DraftCard({
         </div>
       </Row>
       <Row label={t("权限")}>
-        <PermissionLine card={card} onChange={onChange} />
+        <PermissionLine card={card} onChange={onChange} data={data} />
       </Row>
       <Row label={t("开场问题")}>
         <StarterChips starters={card.starters} onChange={(s) => set("starters", s)} error={errors.starters} emptyHint={t("首页输入框下方的几个问题，点一下填进输入框。")} />
@@ -296,9 +297,10 @@ function CapabilityAdder({ card, options, onChange }: { card: CardState; options
 /** 权限开关的说明（与编辑页「高级 · 权限」一致） */
 const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string> = {
   memoryWrite: t("跨会话记住你的偏好和背景；打开时会一并打开「长期记忆」。"),
-  sandboxTools: t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。"),
-  sandboxConfirm: t("打开后，每次执行命令、写入或编辑文件前都要你确认。"),
+  sandboxTools: t("能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。"),
+  sandboxConfirm: t("打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。"),
   skillCreator: t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。"),
+  appCreator: t("让它按你的需求做成应用并发布，发布前都要你确认。"),
   integrationCreator: t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。"),
 };
 
@@ -306,7 +308,9 @@ const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string
  * 「权限」行（2026-10-09 用户裁定）：编辑页「高级 · 权限」那一组开关的摘要，「修改」里原地开关。
  * Solo 与免确认的工具不在这里：起草与新建永远不开，创建后在编辑页改。
  */
-function PermissionLine({ card, onChange }: { card: CardState; onChange: (c: CardState) => void }) {
+function PermissionLine({ card, onChange, data }: { card: CardState; onChange: (c: CardState) => void; data: Bootstrap }) {
+  // 能做应用：工作空间没准备好时不能打开，写明原因（所有者有「去设置」），与编辑页同一份（appReadiness.tsx）
+  const appGap = appGapOf(data);
   const memoryOn = card.capabilities.some((x) => x.kind === "builtin" && x.id === "memoryEnabled");
   const shown = DRAFT_PERMISSION_SWITCHES.filter((k) => k !== "sandboxConfirm" || card.permissions.sandboxTools);
   return (
@@ -321,18 +325,41 @@ function PermissionLine({ card, onChange }: { card: CardState; onChange: (c: Car
             {t("调整")}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="flex w-[min(360px,calc(100vw-16px))] flex-col gap-1 p-2" aria-label={t("权限")}>
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          // 开关多了（能做应用、工作空间缺什么的说明）在矮窗口里放不下：限高、内部滚动，第一项不被顶边裁掉
+          className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(360px,calc(100vw-16px))] flex-col gap-1 overflow-y-auto p-2"
+          aria-label={t("权限")}
+        >
           {shown.map((k) => (
             // 允许保存记忆：打开时一并打开长期记忆（setPermission），不再灰掉让人去找长期记忆在哪（第五轮走查）
             <label key={k} className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 hover:bg-hover">
               <span className="min-w-0 flex-1">
                 <span className="block text-ui text-ink">{FIELD_LABEL[k]}</span>
                 <span className="block text-caption text-ink-3">{PERMISSION_HELP[k]}</span>
+                {k === "appCreator" && appGap && (
+                  <span className="block text-caption">
+                    <AppGapNote data={data} />
+                  </span>
+                )}
+                {k === "sandboxTools" && card.permissions.sandboxTools && (
+                  <span className="block text-caption">
+                    <SandboxGapNote data={data} />
+                  </span>
+                )}
+                {k === "sandboxTools" && card.permissions.appCreator && <span className="block text-caption text-ink-3">{t("「{field}」需要它，关掉会一并关掉", { field: FIELD_LABEL.appCreator })}</span>}
               </span>
-              <Switch className="mt-0.5" checked={k === "memoryWrite" ? card.permissions.memoryWrite && memoryOn : card.permissions[k]} onCheckedChange={(v) => onChange(setPermission(card, k, v))} aria-label={FIELD_LABEL[k]} />
+              <Switch
+                className="mt-0.5"
+                checked={k === "memoryWrite" ? card.permissions.memoryWrite && memoryOn : card.permissions[k]}
+                disabled={k === "appCreator" && !!appGap && !card.permissions.appCreator}
+                onCheckedChange={(v) => onChange(setPermission(card, k, v))}
+                aria-label={FIELD_LABEL[k]}
+              />
             </label>
           ))}
-          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("写操作一律先问你。Solo 模式和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
+          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("需要确认的操作都会先问你。全自动运行和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
         </PopoverContent>
       </Popover>
     </div>

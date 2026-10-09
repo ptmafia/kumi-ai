@@ -122,7 +122,6 @@ const dict: Record<string, string> = {
   "导出失败：{error}": "Export failed: {error}",
   "导出条件不是合法的 JSON": "The export conditions aren't valid JSON",
   "共 {n} 行": "{n} rows",
-  "会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。": "When you @ a data table in a conversation, it can add and edit rows. You confirm each time.",
   "加一行": "Add row",
   "列": "Column",
   "列名要是字符串": "Column name must be a string",

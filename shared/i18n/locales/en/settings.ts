@@ -415,7 +415,6 @@ const dict: Record<string, string> = {
   "平台托管的执行环境": "Hosted execution environment",
   "高级：使用自己的执行服务": "Advanced: use your own execution service",
   "已不再提供平台托管的执行环境，请换成其他执行服务。": "The hosted execution environment is no longer available. Switch to another execution service.",
-  "沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱工具」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。": "Commands and file reads and writes in the sandbox don't need approval each time by default (change this in the agent's \"Sandbox tools\"); running a skill script always needs approval. Kumi itself never runs uploaded Shell, Python, or JavaScript.",
   "平台托管": "Hosted",
   "E2B（自带 API Key）": "E2B (your API key)",
   "平台管理": "Platform admin",
@@ -481,5 +480,6 @@ const dict: Record<string, string> = {
   "Kumi 提供的隔离环境，不用配置。每个会话单独一份，会话空闲一段时间后里面的临时文件会被清掉，要保留的请存到资产库。": "An isolated environment provided by Kumi, no setup needed. Each conversation gets its own; temporary files are cleared after the conversation has been idle for a while, so save anything you want to keep to the Library.",
   "用你们自己的 E2B 账号：填入 E2B API Key，Kumi 会为每个会话在你们的账号里创建隔离环境。适合要求数据留在自己账号里的团队。": "Use your own E2B account: enter your E2B API key and Kumi creates an isolated environment in your account for each conversation. Good for teams that need data to stay in their own account.",
   "用你们自己部署的执行服务：填地址与访问令牌，一般由技术同事提供。": "Use an execution service you run yourselves: enter its URL and access token, usually provided by your technical team.",
+  "Agent 在执行环境里运行代码、改文件默认不用逐次确认（可以在 Agent 的「运行代码、改文件前也要确认」里改），运行技能里的脚本每次都要确认。": "By default, agents run code and edit files in the execution environment without asking each time (change this with the agent's \"Ask before running code or editing files\"). Running scripts in skills always asks.",
 };
 export default dict;

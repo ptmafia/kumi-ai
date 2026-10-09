@@ -132,7 +132,7 @@ test("referencesBlock：文本文件内联原文；图片在模型支持时写�
   assert.match(seen, /报告\.pdf[\s\S]*?application\/pdf，二进制或较大的文件，没有内联。需要处理时调用 read_reference，它会把文件放进沙箱/);
   const plain = await refs.referencesBlock(alice, [png, pdf], { supportsImages: false, sandbox: false });
   assert.match(plain, /当前模型不支持图片输入/);
-  assert.match(plain, /当前 Agent 未开启沙箱工具，无法读取该文件内容/);
+  assert.match(plain, /当前 Agent 不能运行代码、处理文件，无法读取该文件内容/);
 });
 
 test("目录清单：名称、类型、描述摘要、大小、更新时间，递归到子目录；有条数上限并写明；只列这个用户看得到的", async () => {

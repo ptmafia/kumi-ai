@@ -87,8 +87,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   start_review: () => ({ title: t("请同事评审这张卡片，确认后会通知评审人"), facts: [], code: [] }),
   bash: (a) => {
     const cmd = str(a.command);
-    if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在沙箱里执行命令：{command}", { command: cmd }), facts: [], code: [] };
-    return { title: t("在沙箱里执行命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [code("command", cmd)] };
+    if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在执行环境里执行命令：{command}", { command: cmd }), facts: [], code: [] };
+    return { title: t("在执行环境里执行命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [code("command", cmd)] };
   },
   write: (a) => {
     const content = typeof a.content === "string" ? a.content : "";

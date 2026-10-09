@@ -28,8 +28,6 @@ export type SessionDetail = {
   messages: ChatMessage[];
   runs: Run[];
   subRuns?: SubRun[];
-  /** 这个 Agent 现在能用的内置技能（app-creator 等），斜杠菜单用 */
-  builtinSkills?: { name: string; description: string }[];
   /** 各张卡片的评审状态（卡片下方「评审中 · n/total」） */
   reviews?: import("../reviews/types").SessionReview[];
   /** 当前分支之外的用户提问数（页头「N 轮」按整个会话算） */

@@ -63,7 +63,7 @@ await configure();
 
 const agentData = {
   description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [],
-  memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+  memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, appCreator: true, maxTurns: 12, maxTokens: 4096,
   timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
   temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
 } as unknown as AgentConfig;
@@ -298,6 +298,7 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   assert.equal(a.body.agentId, b.body.agentId, "并发创建只建一个构建助手");
   const builder = await resource(owner, a.body.agentId, "agent");
   assert.equal(builder.data.sandboxTools, true);
+  assert.equal(builder.data.appCreator, true, "构建助手开着「能做应用」");
   assert.equal(builder.name, "应用构建助手");
   assert.equal(builder.data.status, "ready");
   assert.equal((await call(OWNER, "/apps/create/readiness")).body.builderAgentId, a.body.agentId);
@@ -326,9 +327,14 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   assert.equal((await call(EDITOR, "/apps/create", "POST", { mode: "describe", description: "  " })).status, 400);
 });
 
-test("创建入口：选了没开沙箱工具的 Agent 拒绝；迭代模式要编辑权限，第一条消息带上 appId 与 open_app_project", async () => {
-  const plain = await addResource(owner, "agent", "普通 Agent", { ...agentData, sandboxTools: false } as AgentConfig);
+test("创建入口：选了没开「能做应用」的 Agent 拒绝（只开沙箱也不行）；迭代模式要编辑权限，第一条消息带上 appId 与 open_app_project", async () => {
+  const plain = await addResource(owner, "agent", "普通 Agent", { ...agentData, sandboxTools: false, appCreator: false } as AgentConfig);
   assert.equal((await call(OWNER, "/apps/create", "POST", { mode: "describe", description: "x", agentId: plain.id })).status, 400);
+  const sandboxOnly = await addResource(owner, "agent", "只能运行代码", { ...agentData, sandboxTools: true, appCreator: false } as AgentConfig);
+  const refused = await call(OWNER, "/apps/create", "POST", { mode: "describe", description: "x", agentId: sandboxOnly.id });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /还不能做应用/);
+  assert.doesNotMatch(refused.body.error, /沙箱工具/);
   assert.equal((await call(OTHER, "/apps/create", "POST", { mode: "iterate", description: "加一个导出按钮", appId })).status, 403, "只有查看权限");
   const r = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", description: "加一个导出按钮", appId, agentId: agent.id });
   assert.equal(r.status, 201, JSON.stringify(r.body));

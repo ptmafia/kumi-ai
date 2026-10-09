@@ -6,10 +6,10 @@ import { createLabeler } from "../src/features/conversation/labels.ts";
 const label = createLabeler([]);
 
 test("沙箱工具：执行命令、读取 / 写入 / 编辑文件（显示文件名）", () => {
-  assert.deepEqual(label("bash", { command: "npm run build" }), { kind: "script", kindLabel: "沙箱", name: "执行命令" });
-  assert.deepEqual(label("write", { path: "/home/user/projects/demo/src/main.ts" }), { kind: "script", kindLabel: "沙箱", name: "写入 main.ts" });
-  assert.deepEqual(label("read", { path: "dist/index.html" }), { kind: "script", kindLabel: "沙箱", name: "读取 index.html" });
-  assert.deepEqual(label("edit", { path: "a/b.css" }), { kind: "script", kindLabel: "沙箱", name: "编辑 b.css" });
+  assert.deepEqual(label("bash", { command: "npm run build" }), { kind: "script", kindLabel: "执行环境", name: "执行命令" });
+  assert.deepEqual(label("write", { path: "/home/user/projects/demo/src/main.ts" }), { kind: "script", kindLabel: "执行环境", name: "写入 main.ts" });
+  assert.deepEqual(label("read", { path: "dist/index.html" }), { kind: "script", kindLabel: "执行环境", name: "读取 index.html" });
+  assert.deepEqual(label("edit", { path: "a/b.css" }), { kind: "script", kindLabel: "执行环境", name: "编辑 b.css" });
   assert.equal(label("write", {}).name, "写入文件");
 });
 

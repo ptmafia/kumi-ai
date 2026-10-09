@@ -46,6 +46,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     sandboxTools: false,
     sandboxConfirm: false,
     skillCreator: false,
+    appCreator: false,
     integrationCreator: false,
     tableWrite: false,
     soloMode: false,
@@ -326,21 +327,21 @@ test("Phase 9：normalizeAgent 把缺失的 sandboxTools 读成 false（默认�
   assert.equal(normalizeAgent({}).sandboxTools, false);
   assert.equal(normalizeAgent({ sandboxTools: true } as any).sandboxTools, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("sandboxTools"));
-  assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "沙箱工具");
+  assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "能运行代码、处理文件（沙箱）");
 });
 
 test("skillCreator：缺失读成 false（默认关），DRAFT_KEYS 与 FIELD_LABEL 都有这个字段", () => {
   assert.equal(normalizeAgent({}).skillCreator, false);
   assert.equal(normalizeAgent({ skillCreator: true } as any).skillCreator, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("skillCreator"));
-  assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "允许创建技能");
+  assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "能创建技能");
 });
 
 test("Solo：normalizeAgent 缺失读成 false；字段与标签齐全；数字范围放宽到 200 轮 / 21600 秒（6 小时）", () => {
   assert.equal(normalizeAgent({}).soloMode, false);
   assert.equal(normalizeAgent({ soloMode: true } as any).soloMode, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("soloMode"));
-  assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "Solo 模式");
+  assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "全自动运行");
   assert.equal(NUMBER_FIELDS.maxTurns.max, 200);
   assert.equal(NUMBER_FIELDS.timeoutSeconds.max, 21600);
 });
@@ -360,7 +361,7 @@ test("系统集成：integrationIds 缺失读成 []、上限 10、字段与标�
   assert.equal(normalizeAgent({ integrationCreator: true } as any).integrationCreator, true);
   for (const k of ["integrationIds", "integrationCreator"]) assert.ok((DRAFT_KEYS as readonly string[]).includes(k), k);
   assert.equal((FIELD_LABEL as Record<string, string>).integrationIds, "系统集成");
-  assert.equal((FIELD_LABEL as Record<string, string>).integrationCreator, "允许创建系统集成");
+  assert.equal((FIELD_LABEL as Record<string, string>).integrationCreator, "能接入新系统");
   const ok = { ...valid(), integrationIds: Array.from({ length: 10 }, (_, i) => `int_${i}`) };
   assert.equal(validateAgent(ok).integrationIds, undefined);
   assert.equal(validateAgent({ ...ok, integrationIds: [...ok.integrationIds, "int_x"] }).integrationIds, "最多选 10 个系统集成");

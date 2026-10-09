@@ -2,27 +2,29 @@
  * 平台内置技能在界面上的样子（走查 K-21）。纯函数，node 测试直接加载。
  * - 显示名与说明按界面语言（源文案在这里，en / ja 在字典里）；SKILL.md 的 name / description 是给模型看的，
  *   中文、带工具名，不拿来给人看。标识（skill-creator…）只在技能详情里出现。
- * - 内置技能由 Agent 的开关提供（「允许创建技能」「允许创建系统集成」、沙箱工具 + 应用发布），不在技能勾选列表里；
- *   已经勾上的（老配置）仍列出来，好取消。
+ * - 内置技能由 Agent 的开关提供（「允许创建技能」「允许创建系统集成」、沙箱工具 + 应用发布、交互卡片）。编辑页「添加能力」里
+ *   单独有一组「内置技能」，勾选框是开关的视图（shared/builtin-skills.ts，2026-10-09 取代 K-21「不在勾选列表里」）；
+ *   普通技能列表里不列内置技能的资源，已经勾进 skillIds 的（老配置）仍列出来，好取消。
  * 判断与服务端 server/engine/builtin-skills.ts 的 isBuiltinSkill 一致：名字是内置的，且 frontmatter.metadata.builtin = "true"
  * （用户自己上传的同名技能不算）。
  */
 import type { Resource } from "../../../../shared/types";
+import { BUILTIN_GROUPS, builtinGroupOf, builtinLockReason, builtinNamesFor, type BuiltinEnv, type BuiltinFlags, type BuiltinGroupId } from "../../../../shared/builtin-skills.ts";
 import { msg } from "../../../../shared/i18n/index.ts";
 import { t } from "@/lib/i18n";
 
 export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: string }> = {
   "skill-creator": {
     name: msg("技能构建"),
-    description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 打开「允许创建技能」后自动带上。"),
+    description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 开启「能创建技能」后自动带上。"),
   },
   "app-creator": {
     name: msg("应用构建"),
-    description: msg("在沙箱里开发并发布 Kumi 应用。Agent 打开「沙箱工具」、且工作空间配好执行服务与应用发布后自动带上。"),
+    description: msg("按需求做成 Kumi 应用并发布。Agent 开启「能做应用」后自动带上。"),
   },
   "integration-creator": {
     name: msg("集成构建"),
-    description: msg("查平台文档，起草接入外部平台的系统集成。Agent 打开「允许创建系统集成」后自动带上。"),
+    description: msg("查平台文档，起草接入外部平台的系统集成。Agent 开启「能接入新系统」后自动带上。"),
   },
   // 交互卡片的五个内置技能：Agent 的「交互卡片」开着（默认）时自动带上
   "kumi-cards": { name: msg("交互卡片"), description: msg("什么时候用哪种卡片、卡片里的数字怎么引用、什么时候用表单向你提问。") },
@@ -50,4 +52,29 @@ export const assetDisplayName = (item: { kind: string; name: string; summary?: R
 /** Agent 编辑页「能力 → 技能」可勾选的：去掉内置技能（已勾上的保留） */
 export function bindableSkills<T extends Resource>(skills: T[], selected: string[]): T[] {
   return skills.filter((s) => s.kind === "skill" && (!isBuiltinSkill(s) || selected.includes(s.id)));
+}
+
+/** 编辑页「内置技能」一行（一组一个开关）：名字、说明、联动的开关 */
+export const BUILTIN_GROUP_TEXT: Record<BuiltinGroupId, { name: string; description: string; linked: string }> = {
+  skillCreator: { name: BUILTIN_SKILL_TEXT["skill-creator"].name, description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("就是「高级 · 权限」里的「能创建技能」") },
+  appCreator: { name: BUILTIN_SKILL_TEXT["app-creator"].name, description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("就是「高级 · 权限」里的「能做应用」") },
+  integrationCreator: { name: BUILTIN_SKILL_TEXT["integration-creator"].name, description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("就是「高级 · 权限」里的「能接入新系统」") },
+  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「基础能力」里的「交互卡片」，五个技能一起开关") },
+};
+
+/** 内置技能的显示名（按名字；不是内置技能时原样） */
+export const builtinSkillName = (name: string): string => (BUILTIN_SKILL_TEXT[name] ? t(BUILTIN_SKILL_TEXT[name].name) : name);
+
+/** 一个 Agent 的内置技能在 `/` 里：可用的（按开关提供）与没开启的（灰着放在最后，写明怎么开启） */
+export function builtinCommandsOf(cfg: BuiltinFlags, env: BuiltinEnv): { available: { name: string; description: string }[]; locked: { name: string; description: string; cannot: string; reason: string; need: "agent" | "workspace" }[] } {
+  const on = new Set(builtinNamesFor(cfg, env));
+  const describe = (name: string) => t(BUILTIN_SKILL_TEXT[name]?.description ?? "");
+  const available = [...on].map((name) => ({ name, description: describe(name) }));
+  const locked = BUILTIN_GROUPS.flatMap((g) => g.skills)
+    .filter((name) => !on.has(name))
+    .map((name) => {
+      const why = builtinLockReason(cfg, builtinGroupOf(name)!.id, env)!;
+      return { name, description: describe(name), cannot: t(why.cannot), reason: t(why.reason), need: why.need };
+    });
+  return { available, locked };
 }

@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { COMPOSER_HINT, SEND_KEY_STORAGE, composerLimitHint, parseSendKey, pasteIntent, pickerPlacement, sendHint, shouldSubmitOnKey, type ComposerMode, type SendKey } from "./composerMode";
 import { isImeComposing } from "@/lib/ime";
 import { readStorage, writeStorage } from "@/lib/storage";
-import { selectedCommand, slashAt, splitArgs, type SlashCommand } from "./slash";
+import { lockedCommandOf, selectedCommand, slashAt, splitArgs, type SlashCommand } from "./slash";
 import { SlashPicker } from "./SlashPicker";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
@@ -65,6 +65,11 @@ type Props = {
   sendLabel?: string;
   /** 斜杠命令（模板与技能）。输入 / 或从「+」菜单选；选中的显示成输入框上方的标签，草稿仍是「/名字 补充」 */
   commands?: SlashCommand[];
+  /**
+   * 没开启的内置技能（commands 里 group = locked 的）的「去开启」：能改的人才给（改 Agent 开关要有这个 Agent 的编辑权限，
+   * 改执行服务 / 应用发布要是工作空间所有者）；不给就只写原因
+   */
+  enableCommand?: (c: SlashCommand) => (() => void) | undefined;
   /** 正在编辑重发某条历史消息（spec Phase 5）：输入框上方显示提示与取消 */
   editing?: { text: string; onCancel: () => void } | null;
   /**
@@ -88,7 +93,7 @@ type Props = {
   reasoning?: { value: ReasoningLevel | null; agentLevel: ReasoningLevel; onChange: (v: ReasoningLevel | null) => void };
   /**
    * 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时）；
-   * sandbox：Agent 有执行环境工具（没有时不列「外部操作才确认」）
+   * sandbox：Agent 有执行环境工具、且工作空间配好了执行服务（否则不列「外部操作才确认」）
    */
   approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean };
   /**
@@ -289,7 +294,10 @@ export function Composer(p: Props) {
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
   const blocker = p.mode === "idle" ? attachmentsBlocker(attachments) : null;
-  const tooLong = limitHint !== null || blocker !== null;
+  // 直接输入「/没开启的内置技能 …」：与在菜单里看到的一样说明原因，不发出去，也不当普通消息发
+  const locked = p.mode === "idle" ? lockedCommandOf(p.value, commands) : null;
+  const enable = locked ? p.enableCommand?.(locked) : undefined;
+  const tooLong = limitHint !== null || blocker !== null || locked !== null;
   // 空闲时的默认提示写明当前发送键，点它切换（日文评审 #41）
   const sendKeyHint = !limitHint && !blocker && p.hint === undefined && p.mode === "idle";
   const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
@@ -371,6 +379,7 @@ export function Composer(p: Props) {
               inline={popup.inline}
               query={popup.inline ? popup.at.query : undefined}
               kind={popup.inline ? undefined : popup.kind}
+              enableCommand={p.enableCommand}
               onPick={pickCommand}
               onClose={closePopup}
               handle={pickerHandle}
@@ -469,6 +478,19 @@ export function Composer(p: Props) {
         }}
         className="block max-h-[40vh] min-h-6 w-full min-w-0 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
+      {/* 直接输入「/没开启的内置技能 …」：单独一行写清楚（底栏放不下整句），能改的人有「去开启」 */}
+      {locked && !limitHint && !blocker && (
+        <div data-composer-locked role="status" className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-warn-fg">
+          <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+          {/* 能改的人：「这个 Agent 还不能做应用 · 去开启」；不能改或要先配工作空间：再写原因 */}
+          <span className="min-w-0">{enable && locked.lock!.need === "agent" ? locked.lock!.cannot : t("{cannot}：{reason}", { cannot: locked.lock!.cannot, reason: locked.lock!.reason })}</span>
+          {enable && (
+            <Button variant="link" size="sm" className="shrink-0" onClick={enable}>
+              {locked.lock!.need === "workspace" ? t("去设置") : t("去开启")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="mt-2 flex min-w-0 items-center gap-1">
         {plusMenu && (
           <DropdownMenu>

@@ -233,7 +233,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   const republish = async () => {
     const source = asset.data.sourceAssetId ? data.resources.find((r) => r.id === asset.data.sourceAssetId) : undefined;
     if (!source) {
-      toast.error(t("这个应用是 Agent 从沙箱发布的，或来源资产已删除：请让 Agent 重新发布"));
+      toast.error(t("这个应用是 Agent 在执行环境里做好直接发布的，或来源资产已删除：请让 Agent 重新发布"));
       return;
     }
     setPublishing(true);

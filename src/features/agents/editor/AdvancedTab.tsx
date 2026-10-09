@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { memoryFlags, setMemoryWrite } from "../../../../shared/agent-memory";
+import { appFlags, setAppCreator, setSandboxTools } from "../../../../shared/agent-sandbox";
+import { AppGapNote, SandboxGapNote, appGapOf } from "../appReadiness";
+import { builtinEnvOf } from "../../../../shared/builtin-skills.ts";
 import type { AgentConfig } from "../../../../shared/types";
 import { Pick } from "@/components/Field";
 import { readOnlyGuard } from "@/components/readOnly";
@@ -24,10 +27,19 @@ const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?
 /** 各组标题行右侧的摘要（收起时也看得到现在是什么设置） */
 export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   if (group === "permissions") {
-    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && d.memoryEnabled && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator, d.tableWrite && FIELD_LABEL.tableWrite].filter(Boolean);
-    const solo = d.soloMode ? t("Solo 开") : t("Solo 关");
+    // 设置清晰度走查 A-04：以前写「Solo 开 · … · N 项已开启」——Solo 既单独写又算进 N 项（数了两次），N 项也看不出是哪几项。
+    // 现在：全自动开 / 关 · 免确认工具数 · 开着的能力直接列名字（与新建页「权限」行同一套短名）
+    const on = [
+      d.sandboxTools ? (d.sandboxConfirm ? t("能运行代码（操作也确认）") : t("能运行代码")) : null,
+      d.memoryWrite && d.memoryEnabled ? t("可保存记忆") : null,
+      d.skillCreator ? t("能创建技能") : null,
+      d.appCreator && d.sandboxTools ? t("能做应用") : null,
+      d.integrationCreator ? t("能接入新系统") : null,
+      d.tableWrite ? t("能改数据表") : null,
+    ].filter(Boolean);
+    const solo = d.soloMode ? t("全自动运行开") : t("全自动运行关");
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
-    return [solo, approve, ...(on.length > (d.soloMode ? 1 : 0) ? [t("{n} 项已开启", { n: on.length })] : [])].join(" · ");
+    return [solo, approve, ...(on.length ? [on.join(t("、"))] : [])].join(" · ");
   }
   if (group === "limits") {
     const sec = Number(d.timeoutSeconds.trim());
@@ -94,7 +106,7 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
         <SwitchRow
           id={fieldDomId("soloMode")}
           title={FIELD_LABEL.soloMode}
-          description={t("自己跑完整个任务，工具调用不再等你确认，都记在审计里。运行限制默认已是上限（200 轮、6 小时），一般不用再调。")}
+          description={t("不停下来问你，所有工具调用（包括写入外部系统）都直接执行，每一步记在操作审计里。对所有使用这个 Agent 的人生效。")}
           note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}
         >
           <Switch
@@ -103,9 +115,9 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
               // 打开会让所有使用这个 Agent 的人的工具调用都不再确认：先说清楚再开；关闭是收紧，直接生效
               v
                 ? ask({
-                    title: t("开启免确认独立运行？"),
+                    title: t("开启全自动运行？"),
                     description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，工具调用都不再等人确认，只记录在审计里。开启前确认它的工具和权限可以无人值守地运行。"),
-                    confirmLabel: t("开启"),
+                    confirmLabel: t("开启全自动运行"),
                     onConfirm: async () => form.set("soloMode", true),
                   })
                 : form.set("soloMode", false)
@@ -123,21 +135,54 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
           {/* 随时可开：打开时一并打开长期记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
           <Switch checked={d.memoryWrite && d.memoryEnabled} onCheckedChange={(v) => form.update(setMemoryWrite(memoryFlags(d), v))} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
         </SwitchRow>
-        <SwitchRow id={fieldDomId("sandboxTools")} title={FIELD_LABEL.sandboxTools} description={t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。")}>
-          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
+        <SwitchRow
+          id={fieldDomId("sandboxTools")}
+          title={FIELD_LABEL.sandboxTools}
+          description={t("能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。")}
+          // 能做应用要它（shared/agent-sandbox.ts）：关掉时能做应用跟着关
+          note={
+            d.sandboxTools && !builtinEnvOf(data.settings).sandbox ? (
+              <SandboxGapNote data={data} />
+            ) : d.appCreator && d.sandboxTools ? (
+              t("「{field}」需要它，关掉会一并关掉", { field: FIELD_LABEL.appCreator })
+            ) : undefined
+          }
+        >
+          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.update(setSandboxTools(appFlags(d), v))} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
         </SwitchRow>
         {d.sandboxTools && (
-          <SwitchRow id={fieldDomId("sandboxConfirm")} title={FIELD_LABEL.sandboxConfirm} description={t("打开后，每次执行命令、写入或编辑文件前都要你确认。")}>
+          <SwitchRow id={fieldDomId("sandboxConfirm")} title={FIELD_LABEL.sandboxConfirm} description={t("打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。")}>
             <Switch checked={d.sandboxConfirm === true} onCheckedChange={(v) => form.set("sandboxConfirm", v)} aria-label={FIELD_LABEL.sandboxConfirm} {...guard} />
           </SwitchRow>
         )}
         <SwitchRow id={fieldDomId("skillCreator")} title={FIELD_LABEL.skillCreator} description={t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。")}>
           <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
         </SwitchRow>
+        <SwitchRow
+          id={fieldDomId("appCreator")}
+          title={FIELD_LABEL.appCreator}
+          description={t("让它按你的需求做成应用并发布，发布前都要你确认。")}
+          note={
+            appGapOf(data) ? (
+              <AppGapNote data={data} />
+            ) : !d.sandboxTools ? (
+              t("打开时会一并打开「{field}」", { field: FIELD_LABEL.sandboxTools })
+            ) : undefined
+          }
+        >
+          {/* 工作空间没准备好时不能打开（已经开着的可以关）；打开时一并打开沙箱 */}
+          <Switch
+            checked={d.appCreator && d.sandboxTools}
+            disabled={!!appGapOf(data) && !(d.appCreator && d.sandboxTools)}
+            onCheckedChange={(v) => form.update(setAppCreator(appFlags(d), v))}
+            aria-label={FIELD_LABEL.appCreator}
+            {...guard}
+          />
+        </SwitchRow>
         <SwitchRow id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。")}>
           <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
         </SwitchRow>
-        <SwitchRow id={fieldDomId("tableWrite")} title={FIELD_LABEL.tableWrite} description={t("会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。")}>
+        <SwitchRow id={fieldDomId("tableWrite")} title={FIELD_LABEL.tableWrite} description={t("会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。没 @ 数据表时不起作用。")}>
           <Switch checked={d.tableWrite === true} onCheckedChange={(v) => form.set("tableWrite", v)} aria-label={FIELD_LABEL.tableWrite} {...guard} />
         </SwitchRow>
       </div>

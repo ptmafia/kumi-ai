@@ -15,7 +15,6 @@ const dict: Record<string, string> = {
   "已复制": "Copied",
   "内容较长（{kb} KB），点击展开": "Long content ({kb} KB). Click to expand",
   "「{url}」不是可信的预览地址，不在页面里嵌入。": "\"{url}\" isn't a trusted preview URL, so it won't be embedded in the page.",
-  "预览没有加载出来：服务可能已停止（沙箱空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。": "The preview didn't load. The service may have stopped (idle sandboxes are reclaimed), or it refused access from the preview domain. {link} to see why, or ask the agent to restart the service and preview again.",
   "预览：{title}": "Preview: {title}",
   "在新窗口打开": "Open in a new window",
   "搜索": "Search",
@@ -86,5 +85,6 @@ const dict: Record<string, string> = {
   "请选择日期和时间": "Select a date and time",
   "格式不对": "Invalid format",
   "再点一次取消选择": "Click again to clear",
+  "预览没有加载出来：服务可能已停止（执行环境空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。": "The preview didn't load. The service may have stopped (idle execution environments are reclaimed), or it refused access from the preview domain. {link} to see why, or ask the agent to restart the service and preview again.",
 };
 export default dict;

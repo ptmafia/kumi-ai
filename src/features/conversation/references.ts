@@ -184,7 +184,7 @@ export function referenceStepSummary(toolName: string, result: string | undefine
   if (Array.isArray(r.rows) && typeof r.total === "number")
     return r.rows.length < r.total ? t("「{name}」：{n} 行（共 {total} 行）", { name, n: r.rows.length, total: r.total }) : t("「{name}」：{total} 行", { name, total: r.total });
   if (typeof r.listing === "string") return t("读取「{name}」：目录清单", { name });
-  if (typeof r.path === "string") return t("「{name}」已放进沙箱：{path}", { name, path: r.path });
+  if (typeof r.path === "string") return t("「{name}」已放进执行环境：{path}", { name, path: r.path });
   if (typeof r.content === "string" && typeof r.length === "number") {
     const from = (Number(r.offset) || 0) + 1;
     const to = (Number(r.offset) || 0) + r.content.length;

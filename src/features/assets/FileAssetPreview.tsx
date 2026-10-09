@@ -118,7 +118,7 @@ export function useProjectPreview(assetId: string) {
     };
   }, [assetId, state, failures]);
   const start = (restart = false) => {
-    setState({ status: "starting", log: [t("正在准备沙箱…")] });
+    setState({ status: "starting", log: [t("正在准备执行环境…")] });
     post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`, {}, { timeoutMs: LONG_TIMEOUT_MS })
       .then(setState)
       .catch((e) => setState({ status: "failed", error: (e as Error).message }));

@@ -6,7 +6,7 @@ import { msg, type Locale } from "./i18n/index.ts";
 export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "agent" | "builtin";
 /**
  * 内置能力 = Agent 上的开关，摘要卡的「能力」行里的芯片：交互卡片（带五个内置技能）、产出资产、长期记忆。
- * 创建技能 / 创建系统集成在编辑页的「高级 · 权限」里，摘要卡上归「权限」行（DraftPermissions），不当能力芯片。
+ * 能创建技能 / 能做应用 / 能接入新系统在编辑页的「高级 · 权限」里，摘要卡上归「权限」行（DraftPermissions），不当能力芯片。
  */
 export const BUILTIN_CAPABILITIES = ["interactiveUi", "artifactEnabled", "memoryEnabled"] as const;
 export type BuiltinCapability = (typeof BUILTIN_CAPABILITIES)[number];
@@ -20,11 +20,12 @@ export const DRAFT_DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiv
 
 /**
  * 起草推荐的权限（2026-10-09 用户裁定）：就是编辑页「高级 · 权限」那一组开关，只能比安全默认值更严、不能更松。
- * 模型只能给 memoryWrite / sandboxTools / skillCreator / integrationCreator 四个布尔值，服务端按描述再夹一遍：
+ * 模型只能给 memoryWrite / sandboxTools / skillCreator / appCreator / integrationCreator 五个布尔值，服务端按描述再夹一遍：
  * - Solo 模式：起草永远不开（soloMode 固定 false）；免确认的工具：起草永远不加（autoApprove 固定为空）；
  * - 允许保存记忆：场景要跨会话记住偏好或背景时才开（同时开长期记忆）；
  * - 沙箱工具：描述明确要处理数据、文件或写代码时才开；开了「沙箱里的操作也要确认」照默认关；
- * - 允许创建技能 / 系统集成：描述明确要求时才开。
+ * - 能创建技能 / 能接入新系统：描述明确要求时才开；
+ * - 能做应用：描述明确要做应用或页面工具、且工作空间配好执行环境并开通应用发布时才开；开了一并开沙箱（shared/agent-sandbox.ts）。
  */
 export type DraftPermissions = {
   soloMode: false;
@@ -32,12 +33,13 @@ export type DraftPermissions = {
   sandboxTools: boolean;
   sandboxConfirm: boolean;
   skillCreator: boolean;
+  appCreator: boolean;
   integrationCreator: boolean;
   autoApprove: [];
 };
-export const SAFE_PERMISSIONS: DraftPermissions = { soloMode: false, memoryWrite: false, sandboxTools: false, sandboxConfirm: false, skillCreator: false, integrationCreator: false, autoApprove: [] };
+export const SAFE_PERMISSIONS: DraftPermissions = { soloMode: false, memoryWrite: false, sandboxTools: false, sandboxConfirm: false, skillCreator: false, appCreator: false, integrationCreator: false, autoApprove: [] };
 /** 摘要卡上可以原地改的权限开关（顺序与编辑页「高级 · 权限」一致；Solo 与免确认的工具创建后在编辑页改） */
-export const DRAFT_PERMISSION_SWITCHES = ["memoryWrite", "sandboxTools", "sandboxConfirm", "skillCreator", "integrationCreator"] as const;
+export const DRAFT_PERMISSION_SWITCHES = ["memoryWrite", "sandboxTools", "sandboxConfirm", "skillCreator", "appCreator", "integrationCreator"] as const;
 export type DraftPermissionSwitch = (typeof DRAFT_PERMISSION_SWITCHES)[number];
 
 export type CapabilityRef = { kind: CapabilityKind; id: string };

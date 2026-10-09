@@ -194,6 +194,20 @@ npm run test:all  # 依次跑完上面三条
 旧的手工调用形式 `DB_SMOKE=1 DATABASE_URL=… npx tsx --test …` 已被测试夹具主动拒绝，
 现在只支持上面这四条 `npm run` 命令。
 
+写跨方言稳定的用例（pg / mysql 下测试的读和被测代码的写走不同连接，sqlite 上碰巧成立的先后顺序不再成立）：
+
+- **等你真正要读的那个东西**，不等它的前一步。审批钩子先 INSERT `actions`、await 返回后才发
+  `approval_required`，事件再排队异步落库——看到 `awaiting_approval` 的行就去读事件，mysql 上时有时无。
+  `tests/engine-wiring.test.ts` / `engine-approval.test.ts` 的 `waitForAwaitingApproval` 等的是「行 + 它的事件」。
+- **不用固定睡眠代替条件**：`setTimeout(r, 80)` 之后断言「某件事已经发生」，负载一高就失败。改成轮询条件、
+  带一个只在真卡住时才触发的上限；「到点之后不应发生某事」才需要让时间流逝（计时器只会晚到不会早到）。
+- **用例里启动的运行要在用例里等它落定**。`engine-wiring` 的 `afterEach` 会停掉遗留运行并让那条用例失败；
+  `teardownTestDb` 关库前同样先排空在途运行，避免断言失败后运行继续写已关闭的库、连坐后面的用例。
+  文件的 `after` 钩子要停运行时用 `stopInflightRuns()`（requestRunCancel，先记原因），不要用裸的 `abortRunCascade`：
+  运行还没拿到 lane、审批等待还没登记时裸中止什么也拦不住，运行随后进入审批一等 30 分钟，文件挂住。
+- 要把竞态窗口确定性地打开，可以挂 TypeORM 订阅者（`afterInsert` / `beforeUpdate` 返回一个闸门 Promise，
+  TypeORM 会等它），见上述两个文件里的「审批窗口」「确认得快就不发」用例。
+
 `scripts/migrate-sessions.ts` 是 sqlite-only 脚本（历史 JSONL 会话迁移工具），不支持
 pg/mysql。
 

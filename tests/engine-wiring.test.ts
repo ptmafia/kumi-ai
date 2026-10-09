@@ -1,10 +1,10 @@
-import test, { before, after } from "node:test";
+import test, { before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import {
   setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, findRow, findRows, updateRows, deleteRows,
-  countRows, eventsOfRun, actionsOfRun, actionById, lastEventOfType,
+  countRows, eventsOfRun, actionsOfRun, actionById, lastEventOfType, stopInflightRuns,
 } from "./helpers/db.ts";
 
 await setupTestDb("wiring");
@@ -27,6 +27,18 @@ const { _setCommandPollMsForTests } = await import("../server/engine/commands");
 const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount } = await import(
   "../server/engine/concurrency"
 );
+// 每条用例结束时不许留下在途运行。以前一条用例断言失败（比如 A-2 系列）就跳过了
+// 它后面的 decideKumiAction / waitForRunSettled，那次运行挂在审批上继续占着并发
+// 槽位——下一条断言「槽位全部释放」的用例（子 Agent 被停止）跟着失败，文件结束
+// 关库后它还在写库（「数据库尚未初始化」）。这里把遗留的运行停掉、等它们落定，
+// 并让留下运行的那条用例自己失败，问题记在真正的源头上，不再连坐。
+afterEach(async () => {
+  const leftover = [...harnessRuns.keys()];
+  if (!leftover.length) return;
+  const { settled } = await stopInflightRuns();
+  assert.ok(settled, "遗留运行在 15 秒内没有停下：" + leftover.join(", "));
+  assert.fail("用例结束时仍有运行在途（应在用例内等它落定）：" + leftover.join(", "));
+});
 const { sessionIndexPath, openSessionStore } = await import(
   "../server/engine/sessions"
 );
@@ -37,6 +49,10 @@ const { compileAllTools, toolNeedsApproval } = await import(
 const { subscribeLaneEvents } = await import("../server/engine/events");
 const { readFileSync, writeFileSync } = await import("node:fs");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { peekHarness } = await import("../server/engine/registry");
+const { cancelQueuedKumiRun } = await import("../server/engine/wiring");
+const { importSkill: importSkillForWiring } = await import("../server/skills");
+const { zipSync: zipSyncForWiring, strToU8: strToU8ForWiring } = await import("fflate");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
@@ -252,11 +268,17 @@ async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any>
   }
 }
 
+/** 等审批卡真正「出现」：actions 行是 awaiting_approval，并且它的 approval_required
+ * 事件已经落库。只看 actions 行不够——审批钩子先 INSERT actions、await 返回后才
+ * emit(approval_required)，事件再排队异步写库；pg / mysql 下测试走另一条连接，常常
+ * 在钩子恢复执行之前就读到了这一行，紧接着读事件就是空的（A-2 系列用例在 mysql 上
+ * 时好时坏的根因）。前端也是看到这个事件才显示审批卡，以它为准。 */
 async function waitForAwaitingApproval(runId: string, timeoutMs = 5000): Promise<any> {
   const start = Date.now();
   for (;;) {
     const [row] = await findRows("actions", { runId, status: "awaiting_approval" }, { createdAt: "DESC" });
-    if (row) return row;
+    if (row && (await eventsOfRun(runId, "approval_required")).some((e) => JSON.parse(e.data).actionId === row.id))
+      return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待 awaiting_approval 超时：runId=" + runId);
     await new Promise((r) => setTimeout(r, 10));
@@ -696,6 +718,53 @@ test("前置项 5：决策入口能唤醒新运行时的审批等待", async () 
     "HTTP 决策必须能唤醒新运行时的等待，而不是只唤醒旧的：" +
       JSON.stringify(finalRow),
   );
+});
+
+// A-2 系列在 mysql 上时好时坏的复现：把审批钩子卡在「actions 行已可见、钩子还没从
+// await insert 继续」这一刻（TypeORM 会等 afterInsert 订阅者返回的 Promise），
+// 确定性地打开当时靠调度碰运气的窗口。窗口里 approval_required 还没发出；
+// waitForAwaitingApproval 必须等到事件，而不是看到行就返回。
+test("审批窗口：actions 行先于 approval_required 可见，waitForAwaitingApproval 等到事件才返回", async () => {
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const mcp = await makeMcpResource(true);
+  const provider = await makeProvider(chatFixtureBase + "/v1");
+  const agent = await makeAgent(provider.id, { mcpIds: [mcp.id] });
+  const sessionId = await makeSession(agent.id, "approval-window");
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  let held = false;
+  const subscriber = {
+    afterInsert(e: any) {
+      if (e.metadata?.tableName === "actions" && e.entity?.status === "awaiting_approval" && !held) {
+        held = true;
+        return gate;
+      }
+    },
+  };
+  const ds = getDataSource();
+  ds.subscribers.push(subscriber as any);
+  try {
+    const r = await runWithHarness(ctx, agent.id, sessionId, "请执行需审批的工具");
+    let row: any;
+    const t0 = Date.now();
+    while (!(row = (await findRows("actions", { runId: r.runId, status: "awaiting_approval" }))[0])) {
+      if (Date.now() - t0 > 5000) throw new Error("等待 actions 行超时");
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    assert.deepEqual(await eventsOfRun(r.runId, "approval_required"), [], "窗口里事件还没发出——只看行就去读事件会扑空");
+    // 钩子卡住期间事件永远不会出现：只认行的旧写法会在这里立刻返回，新写法一直等到超时
+    await assert.rejects(waitForAwaitingApproval(r.runId, 300), /超时/);
+    open();
+    const pending = await waitForAwaitingApproval(r.runId);
+    assert.equal(pending.id, row.id);
+    const [ev] = await eventsOfRun(r.runId, "approval_required");
+    assert.equal(JSON.parse(ev.data).actionId, row.id);
+    await decideKumiAction(ctx, pending.id, true, "");
+    assert.equal((await waitForRunSettled(r.runId)).status, "completed");
+  } finally {
+    open();
+    ds.subscribers.splice(ds.subscribers.indexOf(subscriber as any), 1);
+  }
 });
 
 // ============================================================
@@ -2952,7 +3021,6 @@ test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮结束
 // ============================================================
 // 会话级 harness 注册表（第一部分计划 Task 6，spec §4 Phase 2）
 // ============================================================
-const { peekHarness } = await import("../server/engine/registry");
 
 test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行结束后实例仍缓存", async () => {
   const chat = await startRecordingChatServer("text");
@@ -3001,7 +3069,6 @@ test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿�
 // ============================================================
 // 队列能力：nextRun / cancelQueued / queue_updated（第一部分计划 Task 7，spec §4 Phase 2）
 // ============================================================
-const { cancelQueuedKumiRun } = await import("../server/engine/wiring");
 
 async function waitUntil(cond: () => boolean | Promise<boolean>, timeoutMs = 5000, label = "条件") {
   const start = Date.now();
@@ -3054,8 +3121,6 @@ test("队列：nextRun 与 followUp 入队会发 queue_updated；取消排队项
 // 运行上下文必须随 Context 传给 accept/drive（第一部分 Task 6 补漏）：同一 harness 的
 // 第二次运行里，工具读到的 toolContext 必须是本次运行的，不能退回第一次运行的那份。
 // ============================================================
-const { importSkill: importSkillForWiring } = await import("../server/skills");
-const { zipSync: zipSyncForWiring, strToU8: strToU8ForWiring } = await import("fflate");
 
 /** 最后一条消息是用户消息时调用 load_skill（每次运行恰好一次），否则回文本。 */
 async function startSkillCallingChatServer(skillName: string): Promise<{ base: string; close: () => Promise<void> }> {

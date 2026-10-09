@@ -283,8 +283,8 @@ try {
   await step(page, "Agent-自动评估设置", async () => {
     await page.goto(base + `/#/agents/${agent.id}?tab=quality`);
     await page.getByRole("switch", { name: "自动评估" }).click({ timeout: 15000 });
-    await page.getByRole("button", { name: "保存评估设置" }).click();
-    await page.getByText("评估设置已保存").first().waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "保存自动评估设置" }).click();
+    await page.getByText("自动评估设置已保存").first().waitFor({ timeout: 10000 });
     await page.getByRole("switch", { name: "自动评估" }).scrollIntoViewIfNeeded();
   });
   // 加载失败（503 只由下面拦截的请求产生；GET 遇到 503 会自动重试一次，所以拦截一直生效到 restore）：

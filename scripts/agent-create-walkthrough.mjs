@@ -574,14 +574,14 @@ try {
       await p.waitForTimeout(300);
       if (tab === "advanced") {
         measures.advancedCollapsed = await measureTab(tab);
-        for (const g of ["权限", "运行限制", "提示词模板"]) {
+        for (const g of ["权限", "模型与运行", "提示词模板"]) {
           const b = p.getByRole("button", { name: new RegExp(`^${g}`) });
           if ((await b.getAttribute("aria-expanded")) === "false") await b.click();
         }
         await p.getByRole("switch", { name: "Solo 模式" }).waitFor();
         await p.getByRole("spinbutton", { name: "最大轮数" }).waitFor();
-        const limits = await p.getByRole("button", { name: /^运行限制/ }).innerText();
-        check(/200 轮 · 6 小时/.test(limits) && !/21600/.test(limits), "运行限制组摘要应写 200 轮 · 6 小时：" + limits);
+        const limits = await p.getByRole("button", { name: /^模型与运行/ }).innerText();
+        check(/最多 200 轮 · 6 小时/.test(limits) && !/21600/.test(limits), "模型与运行组摘要应写 最多 200 轮 · 6 小时：" + limits);
         await p.getByText("现在是 6 小时。", { exact: false }).first().waitFor();
         await p.getByText("等你确认或回答的时间不算", { exact: false }).first().waitFor();
       }
@@ -692,7 +692,7 @@ try {
   await step("保存校验没过-切到出错字段的页签", async () => {
     await p.goto(base + `/#/agents/${agentId}?tab=quality`);
     await p.getByRole("tab", { name: "高级" }).click();
-    const limits = p.getByRole("button", { name: /^运行限制/ });
+    const limits = p.getByRole("button", { name: /^模型与运行/ });
     if ((await limits.getAttribute("aria-expanded")) === "false") await limits.click();
     await p.getByRole("spinbutton", { name: "最大轮数" }).fill("0");
     await p.getByRole("tab", { name: "基本" }).click();

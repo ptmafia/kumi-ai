@@ -166,7 +166,6 @@ const dict: Record<string, string> = {
   "连接失败": "Connection failed",
   "未验证": "Not verified",
   "OAuth 待授权": "OAuth: needs authorization",
-  "OAuth 待确认": "OAuth: unconfirmed",
   "OAuth 已授权": "OAuth: authorized",
   "连接测试失败：{error}。": "Connection test failed: {error}. ",
   "上次连接测试未通过（{time}）。": "The last connection test failed ({time}). ",
@@ -488,5 +487,7 @@ const dict: Record<string, string> = {
   "只有选中的 Agent 会用到。": "Used only by the selected agent.",
   "技能不会自动获得工具权限。技能里的脚本在「执行服务」的隔离环境里运行；工作空间还没配置执行服务时，脚本不会执行。": "Skills don't get tool permissions on their own. Scripts in a skill run in the isolated environment of the \"Execution service\"; if the workspace has no execution service, scripts won't run.",
   "还没有勾选：到「工具」里勾选后保存，Agent 才能用。": "None are ticked yet: tick them under \"Tools\" and save before agents can use them.",
+  "不确定就用推荐的；服务文档写明 SSE、或地址以 /sse 结尾时再换。": "If unsure, use the recommended one. Switch only if the service's docs say SSE or the address ends in /sse.",
+  "OAuth 待验证": "OAuth to verify",
 };
 export default dict;

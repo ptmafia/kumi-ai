@@ -98,7 +98,7 @@ export function ConnectionFields({
 
       {kind === "mcp" ? (
         <div className="grid grid-cols-2 gap-3">
-          <FormRow id={id("transport")} label={t("连接方式")}>
+          <FormRow id={id("transport")} label={t("连接方式")} help={t("不确定就用推荐的；服务文档写明 SSE、或地址以 /sse 结尾时再换。")}>
             {(a) => (
               <Pick
                 {...a}

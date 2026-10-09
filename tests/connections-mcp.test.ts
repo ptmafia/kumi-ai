@@ -73,7 +73,7 @@ test("connectionPills（MCP）：状态、OAuth 三态、已选工具数、调�
   const oauth = connectionPills(mcp({ auth: "oauth", status: "error", transport: "sse", approval: false }, { hasSecret: true }));
   assert.deepEqual(oauth.map((p) => [p.tone, p.label]), [
     ["err", "连接失败"],
-    ["warn", "OAuth 待确认"],
+    ["warn", "OAuth 待验证"],
     ["neutral", "0 / 0 个工具已选"],
     ["neutral", "SSE"],
   ]);

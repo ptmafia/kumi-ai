@@ -628,7 +628,8 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
   // 换成全自动会让这个会话里的写操作都不再问人：先说清楚再换；收紧（换回逐次确认）直接生效
   const [confirmEl, ask] = useConfirm();
   const pick = (v: ApprovalMode) => {
-    if (v === shown) return;
+    // 和实际存的值比（没有执行环境工具时「外部操作才确认」显示成「逐次确认」，点「逐次确认」照样存成 ask）
+    if (v === value) return;
     if (v !== "solo") return onChange?.(v);
     ask({
       title: t("换成全自动？"),

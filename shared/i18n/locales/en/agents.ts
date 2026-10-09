@@ -139,7 +139,6 @@ const dict: Record<string, string> = {
   "一句话说明（可选）": "One-line description (optional)",
   "删除模板 {n}": "Delete template {n}",
   "模板 {n} 正文": "Template {n} body",
-  "正文。$1、$2 取第几个参数，$ARGUMENTS 取全部参数。": "Body. $1, $2 insert the corresponding argument; $ARGUMENTS inserts all arguments.",
   "没有配置提示词模板。": "No prompt templates configured.",
   "还没有提示词模板。": "No prompt templates yet.",
   "添加模板": "Add template",
@@ -307,5 +306,6 @@ const dict: Record<string, string> = {
   "Agent 请你确认或回答后最多等多久，按分钟填，范围 {min}–{max}。超时后这个操作按不同意处理、提问按没人回答处理，运行接着往下做。": "How long the agent waits after asking for your approval or answer, in minutes. Range {min}–{max}. After that, the action counts as declined and the question as unanswered, and the run continues.",
   "越低回答越稳定、每次越一致；越高越多变。范围 {min}–{max}，一般不用改。": "Lower gives steadier, more consistent answers; higher gives more varied ones. Range {min}–{max}. Usually no need to change.",
   "模型每一步最多写多长（按 token 计，1 个 token 约 1 个汉字）。长报告被截断时调大。范围 {min}–{max}。": "The most the model can write in one step, in tokens (one token is roughly ¾ of an English word). Raise it if long reports get cut off. Range {min}–{max}.",
+  "正文。$1 会换成第 1 个参数、$2 换成第 2 个，$ARGUMENTS 换成全部参数。例如：写一份 $1 部门的周报。": "Body. $1 is replaced by the 1st parameter, $2 by the 2nd, and $ARGUMENTS by all of them. Example: Write a weekly report for the $1 team.",
 };
 export default dict;

@@ -349,7 +349,7 @@ export function IntegrationCredentials({
         {integrationTags(resource).authLabel}
       </StatusPill>
       <span className="text-caption text-ink-3">
-        {auth === "none" && !hasHeaders ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据：所有成员的 Agent 和应用都用这个账号读写数据")}
+        {auth === "none" && !hasHeaders ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}
       </span>
       {pill && (auth !== "none" || hasHeaders) && (
         <StatusPill tone={pill.tone} className="ml-auto">
@@ -410,6 +410,8 @@ export function IntegrationCredentials({
             <h4 className="m-0 text-ui font-semibold text-ink">{t("工作空间凭据")}</h4>
             {resource.hasSecret && <span className="text-caption text-ink-3">{t("已保存")}</span>}
           </div>
+          {/* 后果写在这一块里（标题行放不下）：所有人的 Agent 都以这个账号读写（设置清晰度走查 C-08） */}
+          <p className="m-0 text-caption text-ink-3">{t("所有成员的 Agent 和应用都用这个账号读写数据。")}</p>
           {!owner ? (
             // 只有所有者能填工作空间凭据：写清楚，并给「通知所有者」（与 OAuth 的设置步骤同一个入口，K-02）
             <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-ink-3">

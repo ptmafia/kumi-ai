@@ -34,7 +34,7 @@ export function SandboxFields({
   const [advanced, setAdvanced] = useState(form.mode !== "cloudflare");
   const showAdvanced = !cloudflareAvailable || advanced || form.mode !== "cloudflare";
   // 没有任何执行服务时不悄悄失效：写明哪些能力用不了（设置清晰度走查 W-04）
-  const none = form.mode === "external" && !form.url.trim();
+  const none = (form.mode === "external" && !form.url.trim()) || (form.mode === "cloudflare" && !cloudflareAvailable);
   const keyHelp = (fresh: string) => (hasKey ? t("密钥已保存，留空则不变。") : keyFromOtherMode ? t("换了方式，需要重新填写密钥。") : fresh);
   return (
     <>

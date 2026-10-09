@@ -464,7 +464,6 @@ const dict: Record<string, string> = {
   "用工作空间共用的账号调用一次，不经过 Agent；写操作会改动这个账号里的真实数据。": "Calls it once with the workspace's shared account, without the agent. Write actions change real data in that account.",
   "填写必填项后才能保存": "Fill in the required fields to save",
   "每次调用都会带上。必填的没填齐时，这个集成算「未连接」、用不了。已保存的值不会显示，重新填写会替换。": "Sent with every call. Until all required ones are filled in, the integration counts as \"Not connected\" and can't be used. Saved values aren't shown; entering a new value replaces them.",
-  "整个工作空间共用一份凭据：所有成员的 Agent 和应用都用这个账号读写数据": "One set of credentials for the whole workspace: every member's agents and apps read and write data with this account",
   "还差必填的请求头：{names}。填好之后才算连接完成。": "Required headers still missing: {names}. The connection is complete once they're filled in.",
   "这个平台用 AWS 访问密钥验证身份（区域 {region}，服务 {service}）。请填一组有这个服务权限的访问密钥。": "This platform verifies identity with AWS access keys (region {region}, service {service}). Enter a set of access keys that has access to this service.",
   "工作空间凭据只能由所有者填写。": "Only the owner can fill in workspace credentials.",
@@ -489,5 +488,7 @@ const dict: Record<string, string> = {
   "不确定就用推荐的；服务文档写明 SSE、或地址以 /sse 结尾时再换。": "If unsure, use the recommended one. Switch only if the service's docs say SSE or the address ends in /sse.",
   "OAuth 待验证": "OAuth to verify",
   "填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，再绑定到 Agent。只能在本机运行的服务，要请技术同事先部署成网络地址。": "Enter the MCP address from the service to connect. Once connected, tick the tools agents may use and save, then attach it to agents. Services that only run on a local machine need your technical team to deploy them to a network address first.",
+  "整个工作空间共用一份凭据": "One set of credentials for the whole workspace",
+  "所有成员的 Agent 和应用都用这个账号读写数据。": "Every member's agents and apps read and write data with this account.",
 };
 export default dict;

@@ -166,5 +166,11 @@ const dict: Record<string, string> = {
   "「它负责做什么」为空": "\"What it does\" is empty",
   "audit::起草 Agent": "Drafted agent",
   "capability::已添加": "Added",
+  "可以再加": "Can also add",
+  "会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。": "Writes to an outside system or hands work to someone else. Your description didn't ask for that, so it isn't selected.",
+  "添加「{name}」": "Add \"{name}\"",
+  "放弃这个新 Agent？": "Discard this new agent?",
+  "还没有创建，草稿里的内容离开后不会保留。": "It hasn't been created yet. The draft won't be kept if you leave.",
+  "还没有创建，写好的描述离开后不会保留。": "It hasn't been created yet. Your description won't be kept if you leave.",
 };
 export default dict;

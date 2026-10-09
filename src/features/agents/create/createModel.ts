@@ -31,6 +31,8 @@ export type CardState = {
   avatar?: AgentAvatar;
   starters: string[];
   capabilities: CapabilityRef[];
+  /** 「可以再加」：起草推荐了、但会写入外部系统或交出工作、描述里没提到的能力（显示、默认不选；已加进 capabilities 的不再显示） */
+  optional: CapabilityRef[];
   /** 每个推荐能力的理由（悬停提示） */
   reasons: Record<string, string>;
   suggestions: DraftSuggestion[];
@@ -49,6 +51,7 @@ export function cardFromDraft(r: AgentDraftResult, providerId: string): CardStat
     ...(d.avatar ? { avatar: d.avatar } : {}),
     starters: d.starters.slice(0, LIMITS.starters),
     capabilities: d.capabilities,
+    optional: d.optional ?? [],
     reasons: d.reasons,
     suggestions: r.suggestions,
     providerId,
@@ -65,6 +68,7 @@ export function manualCard(description: string, providerId: string): CardState {
     color: "blue",
     starters: [],
     capabilities: DEFAULT_BUILTINS.map((id) => ({ kind: "builtin" as const, id })),
+    optional: [],
     reasons: {},
     suggestions: [],
     providerId,
@@ -72,6 +76,9 @@ export function manualCard(description: string, providerId: string): CardState {
 }
 
 export const hasCapability = (c: CardState, ref: CapabilityRef) => c.capabilities.some((x) => capabilityKey(x) === capabilityKey(ref));
+
+/** 「可以再加」里还没加上的 */
+export const optionalLeft = (c: CardState): CapabilityRef[] => c.optional.filter((ref) => !hasCapability(c, ref));
 
 /** 加 / 去一个能力；资源能力有上限（与 agentSchema 一致），满了不加，返回原卡片 */
 export function toggleCapability(c: CardState, ref: CapabilityRef): CardState {

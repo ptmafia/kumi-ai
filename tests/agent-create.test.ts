@@ -140,3 +140,33 @@ test("场景示例：6 个，标题、一句话与填进去的描述都有英文
   assert.equal(EXAMPLES.length, 6);
   for (const ex of EXAMPLES) for (const s of [ex.title, ex.blurb, ex.text]) for (const lang of ["en", "ja"] as const) assert.ok(DICTS[lang][s], `${lang}: ${s}`);
 });
+
+test("「可以再加」（第四轮走查）：起草挪出来的会写能力显示成虚线芯片、默认不选；点一下加进能力、从「可以再加」里消失", async () => {
+  const { optionalLeft } = await import("../src/features/agents/create/createModel.ts");
+  const card = cardFromDraft({ ...result, draft: { ...result.draft, optional: [{ kind: "agent", id: "agent_1" }, { kind: "builtin", id: "skillCreator" }], reasons: { ...result.draft.reasons, "agent:agent_1": "诊断落地页" } } }, "provider_1");
+  assert.deepEqual(optionalLeft(card), [{ kind: "agent", id: "agent_1" }, { kind: "builtin", id: "skillCreator" }]);
+  assert.deepEqual(cardToPayload(card, resources).data.subAgentIds, [], "默认不选");
+  const html = renderToStaticMarkup(
+    h(DraftCard, { card, onChange() {}, errors: {}, options: cardOptions(resources, []), data: { resources, settings: { defaultProviderId: "provider_1" } } as any, promptOpen: false, onPromptOpen() {} }),
+  );
+  assert.match(html, /data-capability-more/);
+  assert.match(html, /可以再加/);
+  assert.match(html, /aria-label="添加「落地页诊断」"/);
+  assert.match(html, /aria-label="添加「创建技能」"/);
+  assert.match(html, /title="其他 Agent · 诊断落地页 · 会写入外部系统或交给别人处理/);
+  const added = toggleCapability(card, { kind: "agent", id: "agent_1" });
+  assert.deepEqual(optionalLeft(added), [{ kind: "builtin", id: "skillCreator" }]);
+  assert.deepEqual(cardToPayload(added, resources).data.subAgentIds, ["agent_1"]);
+  // 旧结果没有 optional 字段也能用
+  assert.deepEqual(cardFromDraft(result, "provider_1").optional, []);
+});
+
+test("取消新建（第四轮走查）：离开确认说的是「放弃这个新 Agent？」，不是「未保存的更改」；三语都有", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/features/agents/create/AgentCreatePage.tsx", import.meta.url), "utf8");
+  assert.match(src, /discard: \{\s*title: t\("放弃这个新 Agent？"\)/);
+  for (const lang of ["en", "ja"] as const) {
+    assert.ok(DICTS[lang]["放弃这个新 Agent？"], lang);
+    assert.ok(DICTS[lang]["还没有创建，草稿里的内容离开后不会保留。"], lang);
+  }
+});

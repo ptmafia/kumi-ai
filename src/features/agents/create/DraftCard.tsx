@@ -21,7 +21,7 @@ import { AvatarPicker } from "../avatar/AvatarPicker";
 import { LIMITS } from "../model";
 import { providerOptions } from "../runtime";
 import { StarterChips } from "../StarterChips";
-import { capabilityName, hasCapability, toggleCapability, type CardErrors, type CardState } from "./createModel";
+import { capabilityName, hasCapability, optionalLeft, toggleCapability, type CardErrors, type CardState } from "./createModel";
 
 const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: BookOpen, tool: Wrench, mcp: Server, integration: Plug, agent: Bot, builtin: Sparkles };
 const KIND_TITLE: Record<CapabilityKind, string> = {
@@ -61,6 +61,9 @@ export function DraftCard({
   const chips = card.capabilities.map((ref) => ({ ref, name: capabilityName(ref, options) })).filter((x): x is { ref: CapabilityRef; name: string } => !!x.name);
   const integrationIds = chips.filter((c) => c.ref.kind === "integration").map((c) => c.ref.id);
   const conns = useIntegrationConnections(integrationIds);
+  const more = optionalLeft(card)
+    .map((ref) => ({ ref, name: capabilityName(ref, options) }))
+    .filter((x): x is { ref: CapabilityRef; name: string } => !!x.name);
   const needConnect = chips.filter((c) => c.ref.kind === "integration" && connectionState(conns.map[c.ref.id]) === "disconnected" && conns.map[c.ref.id]?.scope === "user");
   return (
     <article aria-label={t("Agent 草稿")} className="flex flex-col rounded-lg border border-border-soft bg-surface" data-draft-card>
@@ -157,6 +160,33 @@ export function DraftCard({
             })}
             <CapabilityAdder card={card} options={options} onChange={onChange} />
           </div>
+          {more.length > 0 && (
+            // 「可以再加」：会写入外部系统或交出工作、描述里没提到的能力，默认不选（spec 2026-10-09-agent-create §3.5）
+            <div role="group" aria-labelledby={cardFieldId("more-label")} className="flex flex-wrap items-center gap-1.5" data-capability-more>
+              <span id={cardFieldId("more-label")} className="text-caption text-ink-3" title={t("会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。")}>
+                {t("可以再加")}
+              </span>
+              {more.map(({ ref, name }) => {
+                const Icon = KIND_ICON[ref.kind];
+                const reason = card.reasons[capabilityKey(ref)];
+                return (
+                  <button
+                    key={capabilityKey(ref)}
+                    type="button"
+                    aria-pressed={false}
+                    aria-label={t("添加「{name}」", { name })}
+                    title={[KIND_TITLE[ref.kind], reason, t("会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。")].filter(Boolean).join(" · ")}
+                    onClick={() => onChange(toggleCapability(card, ref))}
+                    className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2.5 text-caption text-ink-2 outline-none hover:bg-hover focus-visible:shadow-focus"
+                  >
+                    <Plus aria-hidden className="size-3 shrink-0" />
+                    <Icon aria-hidden className="size-3.5 shrink-0" />
+                    <span className="min-w-0 truncate">{name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {needConnect.map((c) => (
             <p key={c.ref.id} className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
               <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />

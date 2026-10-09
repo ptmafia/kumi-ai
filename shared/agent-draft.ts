@@ -9,9 +9,20 @@ export const BUILTIN_CAPABILITIES = ["interactiveUi", "artifactEnabled", "memory
 export type BuiltinCapability = (typeof BUILTIN_CAPABILITIES)[number];
 /** 新建时默认开着的内置能力（与 agentSchema 的默认值一致） */
 export const DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi", "artifactEnabled", "memoryEnabled"];
+/**
+ * 起草时默认开着的内置能力：只有交互卡片（第四轮真实模型走查后裁定）。产出资产、长期记忆要场景明确需要（有交付物、
+ * 要记住多轮的背景）时由起草推荐，不再默认开。
+ */
+export const DRAFT_DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi"];
+/** 会改动外部或工作空间的内置能力：起草时描述里没提到对应的需要就不默认选上（放进「可以再加」） */
+export const WRITING_BUILTINS: readonly BuiltinCapability[] = ["skillCreator", "integrationCreator"];
 
 export type CapabilityRef = { kind: CapabilityKind; id: string };
-export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number };
+/**
+ * writes：会写入外部系统或交出工作——有写操作的系统集成、要确认的工具、创建技能 / 创建系统集成、其他 Agent。
+ * 起草时描述里没提到对应的需要，这些只出现在「可以再加」里（默认不选）。
+ */
+export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number; writes?: boolean };
 
 /** 每类在 AgentConfig 里的字段与上限（与 agentSchema 一致） */
 export const CAPABILITY_FIELD = {
@@ -46,17 +57,18 @@ type ResourceLike = { id: string; kind: string; name: string; updatedAt?: number
 export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?: string[]; selfId?: string } = {}): CapabilityOption[] {
   const builders = new Set(o.builderIds ?? []);
   const out: CapabilityOption[] = [];
-  const add = (kind: CapabilityKind, r: ResourceLike, description: unknown) =>
-    out.push({ kind, id: r.id, name: r.name, description: typeof description === "string" ? description : "", updatedAt: Number(r.updatedAt) || 0 });
+  const add = (kind: CapabilityKind, r: ResourceLike, description: unknown, writes = false) =>
+    out.push({ kind, id: r.id, name: r.name, description: typeof description === "string" ? description : "", updatedAt: Number(r.updatedAt) || 0, ...(writes ? { writes: true } : {}) });
   for (const r of resources) {
     const d = r.data ?? {};
     if (r.kind === "skill" && d?.frontmatter?.metadata?.builtin !== "true") add("skill", r, d.description ?? d?.frontmatter?.description);
-    else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description);
+    else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description, d.approval === true);
     else if (r.kind === "mcp" && d.status !== "error") add("mcp", r, d.description);
-    else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description);
-    else if (r.kind === "agent" && d.status === "ready" && !builders.has(r.id) && r.id !== o.selfId) add("agent", r, d.description);
+    else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description, Array.isArray(d.actions) && d.actions.some((a: { effect?: string }) => a?.effect === "write"));
+    else if (r.kind === "agent" && d.status === "ready" && !builders.has(r.id) && r.id !== o.selfId) add("agent", r, d.description, true);
   }
-  for (const b of BUILTIN_CAPABILITIES) out.push({ kind: "builtin", id: b, name: BUILTIN_LABEL[b].name, description: BUILTIN_LABEL[b].description, updatedAt: 0 });
+  for (const b of BUILTIN_CAPABILITIES)
+    out.push({ kind: "builtin", id: b, name: BUILTIN_LABEL[b].name, description: BUILTIN_LABEL[b].description, updatedAt: 0, ...(WRITING_BUILTINS.includes(b) ? { writes: true } : {}) });
   return out;
 }
 
@@ -71,7 +83,12 @@ export type AgentDraftProposal = {
   starters: string[];
   /** 推荐的能力（都在 allowedCapabilities 里）+ 默认开着的内置能力；交互卡片按起草的判断 */
   capabilities: CapabilityRef[];
-  /** 每个推荐能力的一句理由（键 = capabilityKey） */
+  /**
+   * 「可以再加」：模型推荐了、但会写入外部系统或交出工作（CapabilityOption.writes），而描述里没提到对应需要的能力。
+   * 卡片上显示、默认不选，点一下加进 capabilities。
+   */
+  optional: CapabilityRef[];
+  /** 每个推荐能力（含「可以再加」）的一句理由（键 = capabilityKey） */
   reasons: Record<string, string>;
 };
 /** 没接入、只能建议去连接的外部系统 */

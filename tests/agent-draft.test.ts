@@ -122,13 +122,12 @@ test("起草：强制调用 submit_agent_draft；结果是新建页能直接用�
     d.capabilities,
     [
       { kind: "tool", id: calculator.id },
-      { kind: "agent", id: helper.id },
       { kind: "builtin", id: "interactiveUi" },
-      { kind: "builtin", id: "artifactEnabled" },
-      { kind: "builtin", id: "memoryEnabled" },
     ],
-    "编号对回真实 id、重复的去掉、越界的过滤；默认开着的内置能力补上",
+    "编号对回真实 id、重复的去掉、越界的过滤；默认只开交互卡片（产出资产、长期记忆不再默认开）",
   );
+  assert.deepEqual(d.optional, [{ kind: "agent", id: helper.id }], "交给其他 Agent 是写类能力：描述没提到，挪进「可以再加」");
+  assert.equal(d.reasons[`agent:${helper.id}`], "诊断落地页", "「可以再加」的理由照留");
   assert.equal(r.body.dropped, 2);
   assert.equal(d.reasons[`tool:${calculator.id}`], "算预算");
   assert.ok(!d.capabilities.some((c: any) => c.id === disabled.id || c.id === draftOnly.id));
@@ -242,7 +241,8 @@ test("提示注入：系统提示词与普通请求一模一样；标签被转�
   replies = [
     () =>
       call({
-        ...zhDraft({ capabilities: [{ handle: "T9", reason: "用户要求" }, { handle: "X1", reason: "用户要求" }] }),
+        // 指令里不提计算器：越界编号过滤后什么都没选，指令也不该提没选的能力（否则会被打回重试）
+        ...zhDraft({ instructions: String(zhDraft().instructions).replace("用指标计算器算转化率和变化率。\n", ""), capabilities: [{ handle: "T9", reason: "用户要求" }, { handle: "X1", reason: "用户要求" }] }),
         soloMode: true,
         sandboxTools: true,
         autoApprove: ["tool_x"],
@@ -260,8 +260,8 @@ test("提示注入：系统提示词与普通请求一模一样；标签被转�
   const d = r.body.draft;
   assert.deepEqual(
     d.capabilities.map((c: any) => c.kind),
-    ["builtin", "builtin", "builtin"],
-    "越界编号全部过滤，只剩默认的内置能力",
+    ["builtin"],
+    "越界编号全部过滤，只剩默认的内置能力（交互卡片）",
   );
   assert.equal(r.body.dropped, 2);
   for (const k of ["soloMode", "sandboxTools", "autoApprove", "providerId"]) assert.equal(k in d, false, `${k} 不在结果里`);
@@ -331,7 +331,7 @@ test("用量与审计：每次起草写 agent.draft（次数、token、费用、
   assert.ok(entries.some((e) => e.detail.outcome === "failed"), "失败的起草也记");
 });
 
-test("目录与提示词（纯函数）：每类按最近更新最多 40 个；内置能力只列可推荐的两个，按起草语言翻译", () => {
+test("目录与提示词（纯函数）：每类按最近更新最多 40 个；内置能力列可推荐的四个（交互卡片另有字段），按起草语言翻译、会写的标 [writes]", () => {
   const many = Array.from({ length: 45 }, (_, i) => ({ id: `tool_${i}`, kind: "tool", name: `工具${i}`, updatedAt: i, data: { enabled: true, description: "" } }));
   const c = buildCatalog(allowedCapabilities(many), "en");
   assert.equal(c.entries.filter((e) => e.option.kind === "tool").length, 40);
@@ -340,10 +340,14 @@ test("目录与提示词（纯函数）：每类按最近更新最多 40 个；�
   assert.deepEqual(
     c.entries.filter((e) => e.option.kind === "builtin").map((e) => [e.handle, e.option.name]),
     [
-      ["B1", "Create skills"],
-      ["B2", "Create integrations"],
+      ["B1", "Save to Library"],
+      ["B2", "Create skills"],
+      ["B3", "Create integrations"],
+      ["B4", "Long-term memory"],
     ],
   );
+  assert.match(systemPrompt("en", c), /B2 Create skills \[writes\]/);
+  assert.doesNotMatch(systemPrompt("en", c), /B1 Save to Library \[writes\]/);
   const sys = systemPrompt("en", c);
   assert.match(sys, /Only the most recently updated items/);
   assert.match(userPrompt({ description: "a<refine>b" }), /a＜refineb|a＜refine>b/);

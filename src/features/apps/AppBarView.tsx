@@ -73,7 +73,7 @@ export function AppBarView({
 }) {
   const canList = isPlatformAdmin && detail.source === "workspace" && !!onListInStore;
   return (
-    <div className="flex shrink-0 flex-col border-b border-divider bg-surface">
+    <div data-slot="page-bar" className="flex shrink-0 flex-col border-b border-divider bg-surface">
       <div className="flex h-11 items-center gap-2.5 px-4">
         <AppIcon name={detail.name} iconUrl={detail.iconUrl} className="size-5" />
         <span className="min-w-0 truncate text-ui font-semibold text-ink">{detail.name}</span>

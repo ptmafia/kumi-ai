@@ -86,7 +86,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
   const back = () => go(ancestors.length ? { name: "assets", folderId: ancestors[ancestors.length - 1].id } : { name: "assets" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
+      <header data-slot="page-bar" className="flex items-center gap-2 border-b border-divider px-3 py-3 sm:px-6">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={back}>
           <ArrowLeft />
         </Button>

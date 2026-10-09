@@ -136,7 +136,7 @@ await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-agentcreatewalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true", ALLOW_PRIVATE_NETWORK: "true" }),
+  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true", ALLOW_PRIVATE_NETWORK: "true", AGENT_DRAFT_PER_MINUTE: "200" }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";

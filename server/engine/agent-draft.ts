@@ -50,8 +50,8 @@ const STARTER_MAX = 120;
 const SUGGESTION_MAX = 3;
 
 // ---- 限频（单实例内存窗口，与 API Key 限频同一做法；多实例时每个实例各算各的）
-export const DRAFT_LIMIT_PER_MINUTE = 6;
-export const DRAFT_LIMIT_PER_DAY = 300;
+/** 每人每分钟、每个工作空间每天的起草次数（AGENT_DRAFT_PER_MINUTE / AGENT_DRAFT_PER_DAY 可改） */
+export const draftLimits = () => ({ perMinute: Math.max(1, Number(process.env.AGENT_DRAFT_PER_MINUTE) || 6), perDay: Math.max(1, Number(process.env.AGENT_DRAFT_PER_DAY) || 300) });
 const windows = new Map<string, { count: number; resetAt: number }>();
 function take(key: string, max: number, ms: number): boolean {
   const at = Date.now();
@@ -325,8 +325,9 @@ async function builderIds(workspaceId: string): Promise<string[]> {
 export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale: Locale, o: { signal?: AbortSignal } & DraftDeps = {}): Promise<AgentDraftResult> {
   const provider = await (o.provider ?? workspaceDefaultProvider)(ctx);
   if (!provider) fail(409, "工作空间还没有可用的模型，没法起草。先添加模型，或手动填写", undefined, { code: "no_model" });
-  if (!take(`u:${ctx.workspaceId}:${ctx.userId}`, DRAFT_LIMIT_PER_MINUTE, 60_000)) fail(429, "起草太频繁，请稍后重试");
-  if (!take(`w:${ctx.workspaceId}`, DRAFT_LIMIT_PER_DAY, 24 * 3600_000)) fail(429, "这个工作空间今天的起草次数已用完，明天再试，或手动填写");
+  const limits = draftLimits();
+  if (!take(`u:${ctx.workspaceId}:${ctx.userId}`, limits.perMinute, 60_000)) fail(429, "起草太频繁，请稍后重试");
+  if (!take(`w:${ctx.workspaceId}`, limits.perDay, 24 * 3600_000)) fail(429, "这个工作空间今天的起草次数已用完，明天再试，或手动填写");
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider!.id);
   if (!apiKey && provider!.data.protocol !== "builtin") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
 

@@ -300,7 +300,17 @@ test("限频：每人每分钟 6 次，第 7 次 429", async () => {
   const r = await draft();
   assert.equal(r.status, 429);
   assert.match(r.body.error, /起草太频繁/);
+  // AGENT_DRAFT_PER_MINUTE 可以改
   resetDraftLimits();
+  process.env.AGENT_DRAFT_PER_MINUTE = "2";
+  try {
+    assert.equal((await draft()).status, 200);
+    assert.equal((await draft()).status, 200);
+    assert.equal((await draft()).status, 429);
+  } finally {
+    delete process.env.AGENT_DRAFT_PER_MINUTE;
+    resetDraftLimits();
+  }
 });
 
 test("用量与审计：每次起草写 agent.draft（次数、token、费用、模型，不记描述原文）", async () => {

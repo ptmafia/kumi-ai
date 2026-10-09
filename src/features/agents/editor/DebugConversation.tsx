@@ -85,7 +85,7 @@ export function DebugConversation({
   if (c.status === "notFound")
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-5">
-        <EmptyState compact icon={MessageSquareOff} title={t("调试会话已被删除")} description={t("点「重新开始」新建一个调试会话。")} />
+        <EmptyState compact icon={MessageSquareOff} title={t("试用会话已被删除")} description={t("点「重新开始」新建一个试用会话。")} />
       </div>
     );
   if (c.status === "error")
@@ -94,7 +94,7 @@ export function DebugConversation({
         <EmptyState
           compact
           icon={CircleAlert}
-          title={t("调试会话加载失败")}
+          title={t("试用会话加载失败")}
           description={c.loadError}
           action={
             <Button variant="secondary" size="sm" onClick={c.retryLoad}>

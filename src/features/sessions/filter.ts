@@ -6,7 +6,7 @@ export type SessionKindFilter = "conversation" | SessionPageKind;
 export const SESSION_KIND_FILTERS: SessionKindFilter[] = ["conversation", "debug", "app", "api"];
 
 export const sessionKindLabel = (k: SessionKindFilter): string =>
-  ({ conversation: t("sessions::会话"), debug: t("调试"), app: t("sessions::应用发起"), api: t("sessions::外部系统") })[k];
+  ({ conversation: t("sessions::会话"), debug: t("session::试用"), app: t("sessions::应用发起"), api: t("sessions::外部系统") })[k];
 
 /** 一页会话的请求（GET /sessions，服务端分页、筛选、搜索；见 server/engine/session-list.ts） */
 export function sessionListPath(o: { kind?: SessionKindFilter; archived: boolean; agentId?: string; q?: string; cursor?: string | null; limit?: number }): string {

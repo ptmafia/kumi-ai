@@ -88,7 +88,7 @@ export function DebugPanel({
       setSessionId(s.id);
       void refresh().catch(() => {});
     } catch (e) {
-      toast.error(t("开始调试失败：{message}", { message: (e as Error).message }));
+      toast.error(t("开始试用失败：{message}", { message: (e as Error).message }));
     } finally {
       setStarting(false);
     }
@@ -168,7 +168,7 @@ export function DebugPanel({
             ))}
           </div>
         ) : (
-          <p className="m-0 max-w-sm text-caption text-ink-3">{t("发一条消息试试。用的是已保存的配置，会话列表里带「调试」标记。")}</p>
+          <p className="m-0 max-w-sm text-caption text-ink-3">{t("发一条消息试试。用的是已保存的配置，会话列表里带「试用」标记。")}</p>
         )}
       </div>
       <div className="shrink-0 px-4 pb-3">

@@ -1,6 +1,8 @@
 import type { MigrationInterface, QueryRunner } from "typeorm";
-import { LOCALES, translate } from "../../../shared/i18n/index.ts";
-import { DEBUG_SESSION_SOURCE, EVAL_SESSION_PREFIX } from "../../../shared/session-kind.ts";
+import { EVAL_SESSION_PREFIX } from "../../../shared/session-kind.ts";
+
+/** 迁移写好的那一刻调试会话的默认名前缀（三种语言）。2026-10-09 起新会话叫「试用 · 」，迁移只认旧数据，固定写死 */
+const LEGACY_DEBUG_PREFIXES = ["调试 · ", "Debug · ", "デバッグ · "]; // i18n-ignore：旧数据的名字前缀，不是界面文案
 
 /**
  * 会话类型与发起人（规模化审查 S-05，docs/product-review/2026-10-08-scale-review.md）：
@@ -31,7 +33,7 @@ export class SessionKind1758000028500 implements MigrationInterface {
     // LIKE 转义：转义符用 !（三种数据库写法一致）
     const prefix = (s: string) => s.replace(/[!%_]/g, (c) => "!" + c) + "%";
     await q.query(`UPDATE ${Q("sessions")} SET ${Q("kind")} = 'app' WHERE ${legacy} AND ${Q("appRef")} IS NOT NULL`);
-    for (const p of new Set(LOCALES.map((l) => translate(l, DEBUG_SESSION_SOURCE))))
+    for (const p of LEGACY_DEBUG_PREFIXES)
       await q.query(`UPDATE ${Q("sessions")} SET ${Q("kind")} = 'debug' WHERE ${legacy} AND ${Q("name")} LIKE ${P(1)} ESCAPE '!'`, [prefix(p)]);
     await q.query(`UPDATE ${Q("sessions")} SET ${Q("kind")} = 'eval' WHERE ${legacy} AND ${Q("name")} LIKE ${P(1)} ESCAPE '!'`, [prefix(EVAL_SESSION_PREFIX.trim())]);
     // 发起人：会话资产的所有者（应用会话的资产归使用者）；资产没了的退回 appUserId

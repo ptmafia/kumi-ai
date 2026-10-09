@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { AvatarPicker } from "../avatar/AvatarPicker";
 import { LIMITS } from "../model";
 import { providerOptions } from "../runtime";
+import { StarterChips } from "../StarterChips";
 import { capabilityName, hasCapability, toggleCapability, type CardErrors, type CardState } from "./createModel";
 
 const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: BookOpen, tool: Wrench, mcp: Server, integration: Plug, agent: Bot, builtin: Sparkles };
@@ -179,7 +180,7 @@ export function DraftCard({
         </div>
       </Row>
       <Row label={t("开场问题")}>
-        <StarterChips starters={card.starters} onChange={(s) => set("starters", s)} error={errors.starters} />
+        <StarterChips starters={card.starters} onChange={(s) => set("starters", s)} error={errors.starters} emptyHint={t("首页输入框下方的几个问题，点一下填进输入框。")} />
       </Row>
       <Row label={t("模型")} htmlFor={cardFieldId("model")} last>
         <div className="max-w-sm">
@@ -253,78 +254,5 @@ function CapabilityAdder({ card, options, onChange }: { card: CardState; options
         </Button>
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** 开场问题芯片：点一下改字、× 删除、「+ 添加」；最多 4 条 */
-function StarterChips({ starters, onChange, error }: { starters: string[]; onChange: (s: string[]) => void; error?: string }) {
-  const [editing, setEditing] = useState<number | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const commit = (i: number, v: string) => {
-    const next = starters.map((s, j) => (j === i ? v.trim() : s)).filter(Boolean);
-    onChange(next);
-    setEditing(null);
-  };
-  const onKey = (i: number) => (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      commit(i, e.currentTarget.value);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!starters[i]) onChange(starters.filter((_, j) => j !== i));
-      setEditing(null);
-    }
-  };
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-1.5" data-starter-chips>
-        {starters.map((s, i) =>
-          editing === i ? (
-            <Input
-              key={i}
-              ref={input}
-              autoFocus
-              defaultValue={s}
-              maxLength={LIMITS.starter}
-              aria-label={t("开场问题 {n}", { n: i + 1 })}
-              className="h-7 w-64 max-w-full"
-              onKeyDown={onKey(i)}
-              onBlur={(e) => commit(i, e.target.value)}
-            />
-          ) : (
-            <span key={i} className="inline-flex h-7 max-w-full min-w-0 items-center rounded-full border border-border-strong bg-surface text-caption text-ink-2">
-              <button type="button" title={t("点一下修改")} onClick={() => setEditing(i)} className="min-w-0 truncate rounded-full py-1 pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus">
-                {s}
-              </button>
-              <button
-                type="button"
-                aria-label={t("删除开场问题 {n}", { n: i + 1 })}
-                onClick={() => onChange(starters.filter((_, j) => j !== i))}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
-              >
-                <X aria-hidden className="size-3" />
-              </button>
-            </span>
-          ),
-        )}
-        {starters.length < LIMITS.starters && editing === null && (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="h-7 rounded-full border-dashed"
-            onClick={() => {
-              onChange([...starters, ""]);
-              setEditing(starters.length);
-            }}
-          >
-            <Plus />
-            {t("添加")}
-          </Button>
-        )}
-      </div>
-      {!starters.length && editing === null && <p className="m-0 text-caption text-ink-3">{t("首页输入框下方的几个问题，点一下填进输入框。")}</p>}
-      {error && <FieldError>{error}</FieldError>}
-    </div>
   );
 }

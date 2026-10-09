@@ -260,9 +260,9 @@ test("createHashGuard：guard 已经 dispose 之后到达的 hashchange 要放�
   assert.equal(blockedCalls, 0, "dispose 之后不再检查是否拦截");
 });
 
-test("UnsavedBar：墨色浮条；写明调试仍在用旧配置；主按钮文字可以是「保存并重试」", () => {
-  const html = renderToStaticMarkup(h(UnsavedBar, { note: "调试仍在用旧配置", primaryLabel: "保存并重试", saving: false, onDiscard() {}, onSave() {} }));
-  assert.match(html, /有未保存的更改 · 调试仍在用旧配置/);
+test("UnsavedBar：墨色浮条；写明试用仍在用旧配置；主按钮文字可以是「保存并重试」", () => {
+  const html = renderToStaticMarkup(h(UnsavedBar, { note: "试用仍在用旧配置", primaryLabel: "保存并重试", saving: false, onDiscard() {}, onSave() {} }));
+  assert.match(html, /有未保存的更改 · 试用仍在用旧配置/);
   assert.match(html, />放弃<\/button>/);
   assert.match(html, />保存并重试<\/button>/);
   // 浮条本身是墨色：排除掉幽灵按钮的 hover:bg-ink-inverse/10

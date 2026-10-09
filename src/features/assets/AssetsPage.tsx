@@ -62,7 +62,9 @@ import {
   type LibraryScope,
   trashWithoutConfirm,
   FOLDERABLE,
+  libraryAgentAvatar,
 } from "./library";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { t } from "@/lib/i18n";
 import { assetDisplayName } from "@/features/connections/skills/builtin";
 
@@ -337,7 +339,11 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             const noCandidates = !!people && transferCandidates(people, item.ownerId).length === 0;
             return (
               <li key={item.id} data-row {...virtual.focusProps(index)} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
-                <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />
+                {(() => {
+                  // Agent 用自己的头像（20px；图片回落规则见 AgentAvatar），其他类型用类型图标
+                  const av = libraryAgentAvatar(item, data.resources);
+                  return av ? <AgentAvatar {...av} size="xs" className="-mx-0.5" /> : <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />;
+                })()}
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (
                     <span className="truncate text-ui font-medium text-ink-2" title={item.name}>

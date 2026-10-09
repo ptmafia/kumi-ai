@@ -368,55 +368,56 @@ export const AssistantText = memo(function AssistantText({
   }, [markdown, streaming]);
   const rehype = streaming ? [rehypeChunks(chunks.current)] : NO_PLUGINS;
   return (
-    <div className="group @container" data-streaming={streaming ? "" : undefined}>
+    <div className="group" data-streaming={streaming ? "" : undefined}>
       <div className="prose-chat">
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehype} components={markdownComponents} urlTransform={urlTransform}>
           {markdown}
         </ReactMarkdown>
       </div>
       {/* 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）。
-          一行不换行、固定高度：窄的时候按钮只留图标，流式中占位不可见 */}
+          不换行（第三轮走查：420px 宽时「评估…」单独掉到第二行）：放不下时整行横向滑动，边缘淡出提示还有内容。
+          固定高度、流式中就占好位置（看不见、不可点）：完成那一刻下面的内容不跳（docs/ui-patterns.md「运行中与等待」） */}
       <div
         data-message-actions={streaming ? "reserved" : ""}
         aria-hidden={streaming || undefined}
         inert={streaming}
         className={cn(
-          "mt-1 flex h-7 flex-nowrap items-center gap-1 text-caption text-ink-3 transition-opacity duration-base ease-standard",
+          "mt-0.5 flex h-8 flex-nowrap items-center gap-1 overflow-x-auto scroll-fade-x py-0.5 text-caption text-ink-3 transition-opacity duration-base ease-standard [scrollbar-width:none] *:shrink-0",
           streaming ? "invisible opacity-0" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100",
         )}
       >
         {!streaming && (
           <>
-            <span className="shrink-0 whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>
+            <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>
               {formatTime(createdAt)}
             </span>
-            {durationMs !== undefined && <span className="hidden shrink-0 whitespace-nowrap tabular-nums @min-[360px]:inline">· {t("用时 {time}", { time: formatDuration(durationMs) })}</span>}
-            {showTokens && tokens ? <span className="hidden shrink-0 whitespace-nowrap tabular-nums @min-[300px]:inline">· {formatTokens(tokens)} tokens</span> : null}
+            {durationMs !== undefined && <span className="whitespace-nowrap tabular-nums">· {t("用时 {time}", { time: formatDuration(durationMs) })}</span>}
+            {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
             <CopyButton text={markdown} />
             {onSave &&
               (saved ? (
-                <button type="button" onClick={onSave} title={t("打开资产库里的这份")} aria-label={t("已保存")} className={actionButton}>
+                <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>
                   <BookmarkCheck className="size-3.5 fill-current" />
-                  <span className={ACTION_LABEL}>{t("已保存")}</span>
+                  {t("已保存")}
                 </button>
               ) : (
-                <button type="button" onClick={onSave} aria-label={t("存到资产库")} className={actionButton}>
+                <button type="button" onClick={onSave} className={actionButton}>
                   <BookmarkPlus className="size-3.5" />
-                  <span className={ACTION_LABEL}>{t("存到资产库")}</span>
+                  {t("存到资产库")}
                 </button>
               ))}
             {onRegenerate && (
-              <button type="button" onClick={onRegenerate} aria-label={t("重新生成")} className={actionButton}>
+              <button type="button" onClick={onRegenerate} className={actionButton}>
                 <RotateCcw className="size-3.5" />
-                <span className={ACTION_LABEL}>{t("重新生成")}</span>
+                {t("重新生成")}
               </button>
             )}
             {(onEvaluate || onAddToEvalSet) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button type="button" aria-label={t("评估…")} className={actionButton}>
+                  <button type="button" className={actionButton}>
                     <Gauge className="size-3.5" />
-                    <span className={ACTION_LABEL}>{t("评估…")}</span>
+                    {t("评估…")}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-44">
@@ -433,5 +434,3 @@ export const AssistantText = memo(function AssistantText({
 });
 
 const NO_PLUGINS: never[] = [];
-/** 操作行按钮的文字：操作行很窄时只留图标（名字在 aria-label 与悬停里） */
-const ACTION_LABEL = "hidden @min-[520px]:inline";

@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import type { TableColumn, TableRow } from "../../../../shared/cards/types";
 import { cardItems } from "../../../../shared/card-action";
+import { emptyColumnKeys } from "../../../../shared/cards/resolve";
 import type { BodyProps } from "./props";
 import { toggleSelected } from "./props";
 import { formatCell } from "../format";
@@ -16,6 +17,12 @@ const MIN_COL = 112;
 const MAX_COLS = 6;
 const PAGE = 20;
 const NUMERIC = new Set(["number", "currency", "percent"]);
+
+/** 要显示的列：每行都空的列不显示（模型声明了却没给值，整列都是「—」；工具结果已经告诉它补上或去掉）。全都空时照常显示 */
+export function shownColumns(columns: TableColumn[], rows: TableRow[]): TableColumn[] {
+  const empty = new Set(emptyColumnKeys(columns, rows));
+  return empty.size && empty.size < columns.length ? columns.filter((c) => !empty.has(c.key)) : columns;
+}
 
 /** 放得下几列：按宽度、最多 6 列；按 priority（默认列顺序）挑，其余收进每行的「更多」 */
 export function visibleColumns(columns: TableColumn[], width: number, selectable: boolean): { shown: TableColumn[]; hidden: TableColumn[] } {
@@ -38,8 +45,8 @@ function Cell({ v, col }: { v: TableRow[string]; col: TableColumn }) {
 
 /** 表格：排序、文字筛选、行选择（none / single / multi）；列放不下时低优先级的收进「更多」；超过 20 行先显示 20 行。 */
 export function TableBody({ card, state, setState, readOnly, columnsOverride }: BodyProps<"table"> & { columnsOverride?: TableColumn[] }) {
-  const columns = columnsOverride ?? card.data.columns;
   const rows = card.data.rows;
+  const columns = useMemo(() => shownColumns(columnsOverride ?? card.data.columns, rows), [columnsOverride, card.data.columns, rows]);
   const select = readOnly ? "none" : (card.data.select ?? "none");
   const ids = useMemo(() => cardItems({ ...card, type: "table" } as typeof card).map((i) => i.id), [card]);
   const [ref, width] = useWidth<HTMLDivElement>();

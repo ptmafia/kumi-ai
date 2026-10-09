@@ -7,10 +7,11 @@ import { joinList, t } from "@/lib/i18n";
 
 export { REFERENCE_KINDS, REFERENCE_MAX_COUNT, type ReferenceKind, type ReferenceRef };
 
-/** 资产选择的类型筛选 */
-export type ReferenceFilter = "all" | ReferenceKind;
+/** 资产选择的类型筛选；「Agent」只列能点名的 Agent（会话里 @ 点名，有能点名的 Agent 时才出现） */
+export type ReferenceFilter = "all" | "agent" | ReferenceKind;
 export const REFERENCE_FILTERS: { value: ReferenceFilter; label: string }[] = [
   { value: "all", label: t("全部") },
+  { value: "agent", label: t("picker-filter::Agent") },
   { value: "page", label: t("页面") },
   { value: "file", label: t("kind::文件") },
   { value: "message", label: t("消息") },
@@ -48,7 +49,7 @@ export const PICKER_PAGE_SIZE = 30;
  * 资产选择的请求（复用资产库的分页 / 搜索接口 GET /assets）：有搜索词时在全部内容里搜；没有时浏览目录（默认根目录，目录在前）。
  * 只列能引用的类型；接口只返回当前用户看得到的。
  */
-export function pickerPath(o: { q: string; filter: ReferenceFilter; folderId?: string | null; cursor?: string | null }): string {
+export function pickerPath(o: { q: string; filter: Exclude<ReferenceFilter, "agent">; folderId?: string | null; cursor?: string | null }): string {
   const p = new URLSearchParams();
   p.set("kind", o.filter === "all" ? REFERENCE_KINDS.join(",") : o.filter === "folder" ? "folder" : `folder,${o.filter}`);
   if (o.q.trim()) {

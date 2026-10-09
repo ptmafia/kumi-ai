@@ -27,10 +27,10 @@ test("AssistantText 渲染 Markdown 表格；流式中没有竖线光标、文�
   assert.match(streaming, /<p><span class="chunk-in">你好<\/span><\/p>/);
   assert.doesNotMatch(streaming, /<tr><span/, "表格结构里的空白不包 span");
   assert.match(streaming, /data-message-actions="reserved"[^>]*aria-hidden="true"/);
-  assert.match(streaming, /class="mt-1 flex h-7[^"]*invisible/);
+  assert.match(streaming, /class="mt-0.5 flex h-8[^"]*invisible/);
   assert.doesNotMatch(streaming, /复制/);
   const done = renderToStaticMarkup(h(AssistantText, { markdown: "你好", streaming: false, createdAt: 0, showTokens: false, durationMs: 14200 }));
-  assert.match(done, /class="mt-1 flex h-7/, "完成后操作行与占位同高");
+  assert.match(done, /class="mt-0.5 flex h-8/, "完成后操作行与占位同高");
   assert.match(done, /用时 14 秒/);
 });
 
@@ -351,7 +351,7 @@ test("Transcript：最后一轮在空闲且可编辑时显示「重新生成」�
     { id: "u2", user: { id: "u2", text: "第二问", createdAt: 3 }, items: [{ type: "text", id: "t2", markdown: "回复2", streaming: false, createdAt: 4 }], running: false },
   ] as any;
   const idle = renderToStaticMarkup(h(Transcript, { ...base, turns }));
-  assert.equal((idle.match(/aria-label="重新生成"/g) || []).length, 1, "只有最后一轮有重新生成");
+  assert.equal((idle.match(/重新生成/g) || []).length, 1, "只有最后一轮有重新生成");
   const running = renderToStaticMarkup(h(Transcript, { ...base, turns, running: true }));
   assert.doesNotMatch(running, /重新生成/);
   const viewer = renderToStaticMarkup(h(Transcript, { ...base, turns, canEdit: false }));

@@ -472,7 +472,7 @@ try {
       await p.locator("[data-reference-picker]").waitFor();
       await sleep(400);
       await p.keyboard.press("Enter");
-      await p.locator('[data-responder="mentioned"]').waitFor();
+      await p.locator("[data-mention-token]").waitFor();
       try {
         await p.keyboard.type("首屏标题来一句");
         await p.keyboard.press("Enter");
@@ -482,11 +482,13 @@ try {
         check((await p.locator("[data-agent-byline]").last().getAttribute("data-agent-byline")) === "mentioned", "署名没有标点名");
         await shot("@点名-首字前");
         await idle(sid);
+        // 发送后自动改回主 Agent（2026-10-09 @ Agent 方案 A）
+        check(!(await p.locator("[data-mention-token]").count()), "发送后输入框开头还有点名");
       } finally {
-        // 改回主 Agent 回答：后面的步骤都要主 Agent 的工具
+        // 后面的步骤都要主 Agent 的工具：万一没改回，按输入框开头的 × 改回
         await idle(sid).catch(() => {});
-        await p.locator("[data-responder] button").nth(1).click().catch(() => {});
-        await p.locator('[data-responder="main"]').waitFor({ timeout: 5000 }).catch(() => {});
+        if (await p.locator("[data-mention-token]").count()) await p.locator("[data-mention-token] button").click().catch(() => {});
+        await p.locator("[data-mention-token]").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
       }
     });
 

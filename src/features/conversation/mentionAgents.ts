@@ -70,3 +70,14 @@ export function responderOf(o: {
   if (!name) return null;
   return { id, name, ...(live?.data?.color ? { color: live.data.color } : {}), ...(live?.data?.avatar ? { avatar: live.data.avatar } : {}), mentioned: !!o.main && id !== o.main.id };
 }
+
+/**
+ * 输入框为空时按 ↑ 取回上一条（2026-10-09 方案 A：发送后点名自动改回主 Agent，↑ 连同点名一起取回）：
+ * 最后一条用户消息的原文与它点名的 Agent；那个 Agent 现在不能点名了（删除、取消分享、改回草稿）就只取原文。
+ */
+export function recallLast(turns: readonly { user?: { text: string; mention?: MentionRef | null } | null }[], mentionable: readonly Pick<Agent, "id">[]): { text: string; mentionId: string | null } | null {
+  const user = [...turns].reverse().find((t) => t.user?.text)?.user;
+  if (!user) return null;
+  const id = user.mention?.id;
+  return { text: user.text, mentionId: id && mentionable.some((a) => a.id === id) ? id : null };
+}

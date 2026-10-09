@@ -8,6 +8,17 @@
     "assistant": { "description": "帮用户完成主要任务的 Agent" }
   },
   "permissions": ["user.read", "data.user", "agents.chat:assistant"],
+  "tables": [
+    {
+      "name": "notes",
+      "title": "我的笔记",
+      "scope": "user",
+      "columns": [
+        { "name": "text", "title": "内容", "type": "long_text", "required": true },
+        { "name": "pinned", "title": "置顶", "type": "boolean", "default": false }
+      ]
+    }
+  ],
   "tools": [],
   "network": [],
   "backend": null

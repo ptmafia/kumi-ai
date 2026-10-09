@@ -220,7 +220,7 @@ pg/mysql。
 
 ### 数据表（应用的结构化数据）怎么在三种数据库上一致
 
-不按表动态建表、不在运行时做 DDL：每行一条 `table_rows`，`value` 是这一行的 JSON；声明为索引 / 唯一的列另外写进固定的槽位列（见上面的迁移），复合索引 `(tableId, 槽位)` 让等值、范围、排序走索引，唯一由数据库的唯一索引判定（三种数据库的唯一索引都允许多个 NULL）。没有索引的列用各自的 JSON 函数在这张表的行里过滤（`server/engine/tables/query.ts`）：
+不按表动态建表、不在运行时做 DDL：每行一条 `table_rows`，`value` 是这一行的 JSON；声明为索引 / 唯一的列另外写进固定的槽位列（见上面的迁移），复合索引 `(tableId, 槽位)` 让等值、范围、排序走索引，唯一由数据库的唯一索引判定（三种数据库的唯一索引都允许多个 NULL）。组合唯一（manifest 表上的 `unique: [["email", "session"]]`）不加列、不加迁移：和单列唯一共用 `u1` / `u2` 两个槽位，槽位里存「规范化后的各列值按列名排序」的 sha256 十六进制（64 字符），任何一列为空时存 NULL（不参与）；并发的重复写入由 `uq_table_rows_u1/u2` 拒绝，错误按索引名对回是哪个约束（`unique_violation` 带 `details.columns`）。没有索引的列用各自的 JSON 函数在这张表的行里过滤（`server/engine/tables/query.ts`）：
 
 | | sqlite | postgres | mysql |
 |---|---|---|---|

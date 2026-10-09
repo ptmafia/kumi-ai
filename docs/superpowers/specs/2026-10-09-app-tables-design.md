@@ -94,7 +94,7 @@
 
 - `key` = 主键：声明了 `primaryKey` 时是那一列的规范字符串（数字用 JSON 写法），否则系统生成 `r` + 时间 + 随机。主键列不能改（`primary_key_immutable`）。
 - `value` = 这一行所有非空列的 JSON（不含系统字段）；`size` = 它的字节数。
-- 槽位：表结构里给每个索引 / 唯一列分配一个槽位（文本类 → t，数值类与布尔 → n，唯一 → u）；写行时同时写槽位。日期、时间按规范字符串存文本槽（字符串顺序 = 时间顺序）。
+- 槽位：表结构里给每个索引 / 唯一列分配一个槽位（文本类 → t，数值类与布尔 → n，唯一 → u）；写行时同时写槽位。组合唯一（表上的 `unique`，第六轮走查后加，见 §11）也占一个 u 槽位，存组合键的哈希。日期、时间按规范字符串存文本槽（字符串顺序 = 时间顺序）。
 - 过滤 / 排序用到的列：有槽位就用槽位（走索引）；没有就用 JSON 表达式：
   - sqlite `json_extract(value, '$."col"')`；pg `(value::jsonb ->> 'col')`（文本加 `COLLATE "C"`，数值 `::double precision`）；mysql `JSON_UNQUOTE(JSON_EXTRACT(value, '$."col"'))`（数值 `CAST(... AS DOUBLE)`）。
   - 多选：sqlite `EXISTS (SELECT 1 FROM json_each(value, '$."col"') WHERE value = ?)`；pg `(value::jsonb -> 'col') ? :v`；mysql `JSON_CONTAINS(JSON_EXTRACT(value, '$."col"'), JSON_QUOTE(?))`。
@@ -229,3 +229,15 @@ const tables = await kumi.tables.list();
   - 聚合放在子查询里再排序（mysql `only_full_group_by`）。
 - 已知限制：`contains` 的大小写不敏感在 sqlite / pg 上只覆盖 ASCII 字母（`LOWER` 在 BINARY / `"C"` 排序下的行为），mysql 覆盖全部 Unicode；首访迁移在一个事务里改写整张表；「或」条件、多列排序、跨表查询都没有。
 - 测试：`tests/app-tables-schema.test.ts`（纯函数）、`app-tables.test.ts`（能力管线、三库查询语义、游标、聚合、配额、权限与隔离、重新发布的检查与首访迁移、审计）、`app-tables-sdk.test.ts`（界面 SDK 经真宿主、tools.js 经真实分发 Worker）、`app-tables-agent.test.ts`（@ 表、`query_table` 与卡片 `$ref` 核对、写工具的开关与确认、资产库接口、CSV）、`app-tables-ui.test.ts`（表格视图的纯函数）；走查 `scripts/app-tables-walkthrough.mjs`。
+
+### 11.1 组合唯一（第六轮真实模型走查后，2026-10-09）
+
+- 起因：用户要「同一邮箱同一场次不能重复报名」，模型表达不了，退成前端「先查再插」——两个人同时提交会插进两行，服务端也挡不住。
+- manifest：表上 `"unique": [["email", "session"]]`，每组 2–4 个不重复的列，不能含主键和 long_text / multi_select / json，组之间按列集合去重；列上的 `unique: true` 照旧。两者合计 ≤ 2 个（主键另算），因为只有 u1 / u2 两个唯一槽位——够用，不为它加迁移。写错时的提示能照着改（写成一维数组、只写一列、列不存在……）。
+- 存储：`StoredSchema.uniques = [{ columns, slot }]`；槽位值 = sha256(JSON([[列名, 值], …]按列名排序))，列的顺序不影响；值是 `buildRow` 规范化之后的（文本去首尾空白、邮箱小写、数字 `2` / `"2"` / `2.0` 相同、时间转 UTC）。文本区分大小写，与单列唯一一致（单列唯一的槽位还用于筛选排序，不能折叠大小写；要不区分大小写用 email 类型或写入前转小写）。任一列为空 → NULL，不参与（与 SQL、单列唯一一致；要强制就设必填）。
+- 槽位分配沿用旧槽位（按列集合识别），变更计划把组合唯一算进 `dataShape`：加 / 去组合唯一会改写行，变更摘要 `unique add email+session` / `unique drop …`。
+- 并发：应用层先查重（同批内、表内），数据库唯一索引兜底；`write()` 捕获唯一冲突，按索引名（`uq_table_rows_u1/u2`）对回约束。测试里 pg / mysql 的并发提交确实走到了数据库这一层（每轮 6 个同时提交只成功 1 个）。
+- 错误：主键、单列唯一、组合唯一统一 409 `unique_violation`，`details.columns`（主键是 `[主键列]` 或 `["_id"]`），取代原来的 `duplicate` + `details.column`（系统未上线，不保留旧码）。Agent 的 `table_insert` / `table_update` 撞上时在错误里告诉模型先用 `query_table` 查出已有那一行、再问用户；`query_table` 的列带 `unique: true`、结果带组合唯一。
+- 发布检查：加唯一（单列或组合）时已有重复 → 拒绝，写明哪个约束、几组、每组的值与行 `_id`（最多 3 组、每组 5 行；`details.duplicates` 给程序）。只对发布者看得到的表给内容（本空间的共享表、他自己的个人表）；别人的个人表、其他工作空间（商店应用）只给数量。只有重复这一种问题时，提示改成「先在资产库删掉或改掉重复的行再发布」。
+- 资产库：表格工具栏写「不能重复：「编号」、「邮箱」 + 「场次」」（含主键）。
+- 测试：`tests/app-tables-unique.test.ts`（manifest、槽位、变更计划、写入、并发、绕过预检的数据库层、发布拒绝与隐私、首访迁移，三库）；走查 `scripts/app-tables-walkthrough.mjs` 加了组合唯一与同时提交。

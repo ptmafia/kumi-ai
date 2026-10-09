@@ -59,7 +59,9 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 - **强制收尾**：提醒进过一次请求之后模型又重复，进入收尾轮。
 - **收尾轮**：达到最大轮数（turn_end）或运行时间上限（计时器，不算等人的时间）时不直接停，再给一轮：before_payload 写 `tool_choice: none`（OpenAI 兼容 / Responses / Anthropic；工具定义保留，历史里有工具块的请求必须带着），输出上限收紧到 min(Agent 的 maxTokens, 4096)（Anthropic 开了思考时不收紧），上下文最后追加「已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具」；这一轮自己的时间上限是运行时间上限的十分之一、夹在 15～45 秒（6 小时上限也只给 45 秒，小于看门狗宽限）。这一轮里模型仍调工具 → before_tool 一律拦下（结果写明不再执行），turn_end 按原来的停止文案结束（「已达到最大轮数」/「已达到运行时间上限」；因重复进的收尾用「Agent 一直在重复同样的调用，已停止」）；超时同样。给出了总结 → 运行算完成（`completed`）。
 - **不适用**：评估运行（会话 `kind=eval`，子运行沿用）到上限照原来直接停——评估按原上限打分，收尾轮的总结不算 Agent 在上限内完成的回答；复用与提醒在评估里照常生效（那是线上的真实行为）。用户停止、服务排空等已有取消原因的运行不进收尾轮。
-- **留痕**：`runs.guard`（JSON：repeats / reused / reminded / wrapUp / summarized，迁移 1758000034700）、`run_finished.guard`、`run_notice`（「已提醒收尾…」「已要求收尾…」「已达到最大轮数 / 运行时间上限，最后一轮请 Agent 写出总结」，子 Agent 的转到顶层运行并前缀名字）、指标 `kumi_run_guard_total{action=repeat|reuse|remind|final}`、根 span 属性 `guard`、操作审计 `run.guard`。界面见 docs/ui-patterns.md「运行中与等待」。
+- **说要提问却没问**（第五轮真实模型走查）：`before_run_end` 钩子（`createAskNudgeHook`）——最后一条助手消息没有工具调用、这次运行有人能回答（`ToolContext.askUser === "on"`，不是评估的记录模式、不是 Solo / API / 应用）、文字明确说了要问 / 要填表 / 要确认几件事（`saysWillAsk`，中英日，保守：否定说法与正文里已有两个以上问号的不算）、不在收尾轮 → 用 `lane.followUp` 排一条隐藏消息（`role: "custom"`、`display: false`、`customType: kumi.ask_nudge`；会话、事件流与排队都不显示，convertToLlm 转成用户消息），运行接着再走一轮。每次运行最多一次；`runs.guard.askNudged`、提示「已提醒提问…」、指标 `action=ask_nudge`。
+- **如实说明次数**：提醒收尾、强制收尾、到上限收尾三种提醒都加了「如实说明实际执行了几次、复用了几次，不要把复用的结果算成新的执行」（第五轮：只执行了 2 次，模型说「5 次结果一致」）。
+- **留痕**：`runs.guard`（JSON：repeats / reused / reminded / wrapUp / summarized / askNudged，迁移 1758000034700，askNudged 不加列）、`run_finished.guard`、`run_notice`（「已提醒收尾…」「已要求收尾…」「已达到最大轮数 / 运行时间上限，最后一轮请 Agent 写出总结」，子 Agent 的转到顶层运行并前缀名字）、指标 `kumi_run_guard_total{action=repeat|reuse|remind|final|ask_nudge}`、根 span 属性 `guard`、操作审计 `run.guard`。界面见 docs/ui-patterns.md「运行中与等待」。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
 
@@ -131,7 +133,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 会话是一棵树（`server/engine/branches.ts`）：`navigateTree` 把主 lane 的 tip 移到任一条目，之后的对话从那里长出新分支；"编辑重发 / 重新生成"就是退到那条用户消息的父条目再发起一次运行。树读取按 lane 归属区分主分支、子 Agent 分支与备选分支，主分支上每条用户消息给出兄弟信息（切换目标是那条分支的叶子）。条目标签用 `Session.setLabel`。所有分支操作在会话运行中一律 409。
 
-技能目录用 harness 原生的 `formatSkillsForSystemPrompt` 格式注入系统提示词，技能与提示词模板作为 harness `resources` 随每次运行刷新；`POST /sessions/:id/runs` 可以直接调用技能（`skill`）或模板（`template`），输入框里用 `/名字 参数` 触发。
+技能目录用 agentskills.io 的 `<available_skills>` 格式注入系统提示词（框架文字是 Kumi 自己的、按用户语言换，不用 harness `formatSkillsForSystemPrompt` 的英文框架——见 CARDS.md「回复语言」）；每次请求系统提示词最前面是用户语言写的「回复语言」规则与今天的日期（服务器时钟 + 浏览器 `x-time-zone` 时区，`server/engine/language-reminder.ts`）。技能与提示词模板作为 harness `resources` 随每次运行刷新；`POST /sessions/:id/runs` 可以直接调用技能（`skill`）或模板（`template`），输入框里用 `/名字 参数` 触发。
 
 ## 会话里 @ 点名 Agent
 

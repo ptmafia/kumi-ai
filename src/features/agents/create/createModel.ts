@@ -89,7 +89,11 @@ export const optionalLeft = (c: CardState): CapabilityRef[] => c.optional.filter
 
 /** 加 / 去一个能力；资源能力有上限（与 agentSchema 一致），满了不加，返回原卡片 */
 export function toggleCapability(c: CardState, ref: CapabilityRef): CardState {
-  if (hasCapability(c, ref)) return { ...c, capabilities: c.capabilities.filter((x) => capabilityKey(x) !== capabilityKey(ref)) };
+  if (hasCapability(c, ref)) {
+    const capabilities = c.capabilities.filter((x) => capabilityKey(x) !== capabilityKey(ref));
+    // 去掉长期记忆时，允许保存记忆跟着关（保存记忆要有长期记忆）
+    return ref.kind === "builtin" && ref.id === "memoryEnabled" ? { ...c, capabilities, permissions: { ...c.permissions, memoryWrite: false } } : { ...c, capabilities };
+  }
   if (ref.kind !== "builtin" && c.capabilities.filter((x) => x.kind === ref.kind).length >= CAPABILITY_FIELD[ref.kind as ResourceCapabilityKind].max) return c;
   return { ...c, capabilities: [...c.capabilities, ref] };
 }
@@ -159,11 +163,13 @@ export function capabilityName(ref: CapabilityRef, options: CapabilityOption[]):
   return o.kind === "builtin" ? t(o.name) : o.name;
 }
 
-/** 改一个权限开关（关掉沙箱时「沙箱里的操作也要确认」跟着关） */
+/** 改一个权限开关（关掉沙箱时「沙箱里的操作也要确认」跟着关；打开允许保存记忆时一并打开长期记忆——保存记忆要有长期记忆） */
 export function setPermission(c: CardState, key: DraftPermissionSwitch, on: boolean): CardState {
   const p = { ...c.permissions, [key]: on };
   if (key === "sandboxTools" && !on) p.sandboxConfirm = false;
-  return { ...c, permissions: p };
+  const memoryRef = { kind: "builtin" as const, id: "memoryEnabled" };
+  const capabilities = key === "memoryWrite" && on && !hasCapability(c, memoryRef) ? [...c.capabilities, memoryRef] : c.capabilities;
+  return { ...c, permissions: p, capabilities };
 }
 
 /** 「权限」行的一句摘要：写入前需确认 · 可保存记忆 · 沙箱开（与编辑页「高级 · 权限」的开关一一对应） */

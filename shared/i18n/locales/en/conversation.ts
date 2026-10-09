@@ -105,6 +105,7 @@ const dict: Record<string, string> = {
   "{n} 个重复调用已复用结果": "{n} repeated calls reused earlier results",
   "Agent 一直在重复同样的调用，已停止": "The agent kept repeating the same calls and was stopped",
   "已提醒收尾：Agent 在重复同样的调用": "Asked to wrap up: the agent was repeating the same calls",
+  "已提醒提问：Agent 说要先问清信息，但没有发出问题": "Reminded to ask: the agent said it would ask for details first but sent no questions",
   "已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具": "Told to wrap up: the agent kept repeating calls, so the last turn had no tools",
   "已达到最大轮数，最后一轮请 Agent 写出总结": "Reached the maximum number of turns; the agent was asked to write a summary in one last turn",
   "已达到运行时间上限，最后一轮请 Agent 写出总结": "Reached the run time limit; the agent was asked to write a summary in one last turn",

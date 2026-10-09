@@ -17,6 +17,7 @@ const { createHarness } = await import("../server/engine/harness");
 const { openSessionStore } = await import("../server/engine/sessions");
 const { buildSystemPrompt } = await import("../server/runtime");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { systemPreamble } = await import("../server/engine/language-reminder");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 
@@ -305,6 +306,11 @@ test("createHarness 对 providerId===\"demo\" 时 cfg.maxTokens 仍然生效在�
 // 记忆资源统一用 scope:"agent" 并绑定到本测试专属的 agent id，避免与本文件其它
 // 测试共享同一个 workspace 造成"记忆列表包含了别的测试建的记忆"的串扰（技能资源
 // 天然按 skillIds 显式引用，不存在这个问题）。
+// 每次请求在前面加用户语言写的「回复语言」规则与今天的日期（server/engine/language-reminder.ts，第五轮真实模型走查）：
+// 「你好」是中文，没有运行记录时用服务器时区
+function assertPrompt(expected: string) {
+  assert.equal(lastSystemPrompt, systemPreamble("zh", new Date()) + expected, "实际收到：" + lastSystemPrompt);
+}
 let promptSkillCounter = 0;
 async function makeSkill(description: string) {
   promptSkillCounter++;
@@ -345,7 +351,7 @@ test("系统提示词四段拼接：有技能有记忆，与 buildSystemPrompt()
   const expected = buildSystemPrompt(agent.data as AgentConfig, [skill], [
     { name: memory.name, content: (memory.data as any).content },
   ]);
-  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assertPrompt(expected);
   assert.match(lastSystemPrompt, /## 运行约束/);
   assert.match(lastSystemPrompt, /## 可用技能/);
   assert.match(lastSystemPrompt, /## 已授权记忆/);
@@ -366,7 +372,7 @@ test("系统提示词四段拼接：有技能无记忆，与 buildSystemPrompt()
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
 
   const expected = buildSystemPrompt(agent.data as AgentConfig, [skill], []);
-  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assertPrompt(expected);
   assert.match(lastSystemPrompt, /## 可用技能/);
   assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);
 });
@@ -386,7 +392,7 @@ test("系统提示词四段拼接：无技能有记忆，与 buildSystemPrompt()
   const expected = buildSystemPrompt(agent.data as AgentConfig, [], [
     { name: memory.name, content: (memory.data as any).content },
   ]);
-  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assertPrompt(expected);
   assert.doesNotMatch(lastSystemPrompt, /## 可用技能/);
   assert.match(lastSystemPrompt, /## 已授权记忆/);
 });
@@ -403,7 +409,7 @@ test("系统提示词四段拼接：都没有技能也没有记忆，只有 agen
   await lane.prompt("你好", undefined, BACKGROUND_CONTEXT);
 
   const expected = buildSystemPrompt(agent.data as AgentConfig, [], []);
-  assert.equal(lastSystemPrompt, expected, "实际收到：" + lastSystemPrompt);
+  assertPrompt(expected);
   assert.match(lastSystemPrompt, /## 运行约束/);
   assert.doesNotMatch(lastSystemPrompt, /## 可用技能/);
   assert.doesNotMatch(lastSystemPrompt, /## 已授权记忆/);

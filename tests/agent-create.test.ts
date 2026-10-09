@@ -153,7 +153,7 @@ test("「可以再加」（第四轮走查）：起草挪出来的会写能力�
   assert.match(html, /data-capability-more/);
   assert.match(html, /可以再加/);
   assert.match(html, /aria-label="添加「落地页诊断」"/);
-  assert.match(html, /title="其他 Agent · 诊断落地页 · 会写入外部系统或交给别人处理/);
+  assert.match(html, /title="其他 Agent · 诊断落地页 · 适合这个 Agent，但描述里没提到/);
   const added = toggleCapability(card, { kind: "agent", id: "agent_1" });
   assert.deepEqual(optionalLeft(added), []);
   assert.deepEqual(cardToPayload(added, resources).data.subAgentIds, ["agent_1"]);
@@ -184,6 +184,13 @@ test("「权限」行（编辑页「高级 · 权限」那一组）：起草推�
   const noMem = toggleCapability(card, { kind: "builtin", id: "memoryEnabled" });
   assert.equal(cardToPayload(noMem, resources).data.memoryWrite, false);
   assert.equal(permissionSummary(noMem), "写入前需确认 · 沙箱开");
+  assert.equal(noMem.permissions.memoryWrite, false, "去掉长期记忆时允许保存记忆跟着关");
+  // 第五轮走查：没开长期记忆时打开「允许保存记忆」，一并打开长期记忆（不再灰掉、让人去找长期记忆在哪）
+  const memAgain = setPermission(noMem, "memoryWrite", true);
+  assert.ok(memAgain.capabilities.some((c) => c.kind === "builtin" && c.id === "memoryEnabled"), "补上长期记忆");
+  assert.equal(permissionSummary(memAgain), "写入前需确认 · 可保存记忆 · 沙箱开");
+  assert.equal(cardToPayload(memAgain, resources).data.memoryEnabled, true);
+  assert.equal(setPermission(memAgain, "memoryWrite", false).capabilities.some((c) => c.id === "memoryEnabled"), true, "关掉保存记忆不动长期记忆");
   // 原地开关：沙箱操作也确认；关掉沙箱时确认跟着关
   const confirm = setPermission(card, "sandboxConfirm", true);
   assert.equal(permissionSummary(confirm), "写入前需确认 · 可保存记忆 · 沙箱开（操作也确认）");

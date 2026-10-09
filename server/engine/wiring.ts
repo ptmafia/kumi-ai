@@ -257,6 +257,8 @@ export type RunRequest = (
   reasoningLevel?: ReasoningLevel;
   /** 发送人的界面语言：判断不出这条消息的语言（只有数字、只发了附件）时，回复语言提醒按它写 */
   locale?: Locale;
+  /** 发送人的时区（IANA 名）：系统提示词里「今天」按它算 */
+  timeZone?: string;
 };
 
 /**
@@ -1118,9 +1120,9 @@ async function driveKumiRun(
       await harness.setResources({ skills: runSkills, promptTemplates: promptTemplatesFor(cfg) }, BACKGROUND_CONTEXT);
       // 技能命令带了图片（附件 / 引用里的）：harness 的技能操作只收文字，改成同样文字的普通消息连图片一起发
       if (request.kind === "skill" && request.images?.length) {
-        const { name, additionalInstructions, images, reasoningLevel, locale } = request;
+        const { name, additionalInstructions, images, reasoningLevel, locale, timeZone } = request;
         const sk = runSkills.find((x) => x.name === name);
-        if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel, locale };
+        if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel, locale, timeZone };
       }
       // harness 级的请求选项与 compaction 设置按「这次运行的 Agent」对齐（构造时是主 Agent 的）：
       // @ 点名的 Agent 可能是另一个服务商（请求头、缓存保留、重试次数跟连接走）；compaction 阈值取参与者里最小的上下文窗口
@@ -1206,7 +1208,7 @@ async function driveKumiRun(
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
       // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）；isEval 在上面定时间上限时已读过
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(isEval ? { noWrapUp: true } : {}) });
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(request.timeZone ? { timeZone: request.timeZone } : {}), ...(isEval ? { noWrapUp: true } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId

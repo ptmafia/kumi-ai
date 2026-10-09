@@ -164,9 +164,9 @@ export function DraftCard({
             <CapabilityAdder card={card} options={options} onChange={onChange} />
           </div>
           {more.length > 0 && (
-            // 「可以再加」：会写入外部系统或交出工作、描述里没提到的能力，默认不选（spec 2026-10-09-agent-create §3.5）
+            // 「可以再加」：适合这个角色、但描述里没提到的能力（会写的、产出资产、模型推荐的 alsoUseful），默认不选（spec 2026-10-09-agent-create §3.5）
             <div role="group" aria-labelledby={cardFieldId("more-label")} className="flex flex-wrap items-center gap-1.5" data-capability-more>
-              <span id={cardFieldId("more-label")} className="text-caption text-ink-3" title={t("会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。")}>
+              <span id={cardFieldId("more-label")} className="text-caption text-ink-3" title={t("适合这个 Agent，但描述里没提到，所以没有默认选上；点一下加上。")}>
                 {t("可以再加")}
               </span>
               {more.map(({ ref, name }) => {
@@ -178,7 +178,7 @@ export function DraftCard({
                     type="button"
                     aria-pressed={false}
                     aria-label={t("添加「{name}」", { name })}
-                    title={[KIND_TITLE[ref.kind], reason, t("会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。")].filter(Boolean).join(" · ")}
+                    title={[KIND_TITLE[ref.kind], reason, t("适合这个 Agent，但描述里没提到，所以没有默认选上；点一下加上。")].filter(Boolean).join(" · ")}
                     onClick={() => onChange(toggleCapability(card, ref))}
                     className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2.5 text-caption text-ink-2 outline-none hover:bg-hover focus-visible:shadow-focus"
                   >
@@ -295,7 +295,7 @@ function CapabilityAdder({ card, options, onChange }: { card: CardState; options
 
 /** 权限开关的说明（与编辑页「高级 · 权限」一致） */
 const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string> = {
-  memoryWrite: t("跨会话记住你的偏好和背景；需要「长期记忆」。"),
+  memoryWrite: t("跨会话记住你的偏好和背景；打开时会一并打开「长期记忆」。"),
   sandboxTools: t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。"),
   sandboxConfirm: t("打开后，每次执行命令、写入或编辑文件前都要你确认。"),
   skillCreator: t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。"),
@@ -322,18 +322,16 @@ function PermissionLine({ card, onChange }: { card: CardState; onChange: (c: Car
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="flex w-[min(360px,calc(100vw-16px))] flex-col gap-1 p-2" aria-label={t("权限")}>
-          {shown.map((k) => {
-            const disabled = k === "memoryWrite" && !memoryOn;
-            return (
-              <label key={k} className={cn("flex items-start gap-3 rounded-md px-2 py-1.5", disabled ? "opacity-60" : "cursor-pointer hover:bg-hover")}>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-ui text-ink">{FIELD_LABEL[k]}</span>
-                  <span className="block text-caption text-ink-3">{PERMISSION_HELP[k]}</span>
-                </span>
-                <Switch className="mt-0.5" checked={card.permissions[k] && !disabled} disabled={disabled} onCheckedChange={(v) => onChange(setPermission(card, k, v))} aria-label={FIELD_LABEL[k]} />
-              </label>
-            );
-          })}
+          {shown.map((k) => (
+            // 允许保存记忆：打开时一并打开长期记忆（setPermission），不再灰掉让人去找长期记忆在哪（第五轮走查）
+            <label key={k} className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-1.5 hover:bg-hover">
+              <span className="min-w-0 flex-1">
+                <span className="block text-ui text-ink">{FIELD_LABEL[k]}</span>
+                <span className="block text-caption text-ink-3">{PERMISSION_HELP[k]}</span>
+              </span>
+              <Switch className="mt-0.5" checked={k === "memoryWrite" ? card.permissions.memoryWrite && memoryOn : card.permissions[k]} onCheckedChange={(v) => onChange(setPermission(card, k, v))} aria-label={FIELD_LABEL[k]} />
+            </label>
+          ))}
           <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("写操作一律先问你。Solo 模式和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
         </PopoverContent>
       </Popover>

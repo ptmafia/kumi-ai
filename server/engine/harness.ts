@@ -59,7 +59,7 @@ import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import { createUiContextBeforeRun, createUiContextTransform } from "./ui/context";
 import { createAfterToolHook } from "./tool-hooks";
-import { createLoopGuardAfterTool, createLoopGuardBeforeTool, createLoopGuardPayload, createLoopGuardTransform } from "./loop-guard";
+import { createAskNudgeHook, createLoopGuardAfterTool, createLoopGuardBeforeTool, createLoopGuardPayload, createLoopGuardTransform } from "./loop-guard";
 import { NO_ONE_TO_ANSWER_PROMPT } from "./interactive";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
@@ -571,7 +571,8 @@ export async function createHarness(
   harness.hooks.on("after_tool", createAfterToolHook());
   // 每次请求模型前在上下文最后加一句回复语言的提醒（server/engine/language-reminder.ts；只改这次请求，不进会话记录）
   // 判断不出用户消息的语言时按发送人的界面语言（运行注册表里的 locale，见 server/engine/run-context.ts）
-  harness.hooks.on("transform_context", createLanguageReminderHook((runId) => runOf(runId)?.locale));
+  // 同一个钩子在系统提示词开头加用户语言写的「回复语言」规则与今天的日期（按发送人的时区），技能目录的框架文字换成用户的语言
+  harness.hooks.on("transform_context", createLanguageReminderHook((runId) => runOf(runId)));
   harness.hooks.on("before_payload", createPayloadHook());
   // 收尾轮：不让调工具、输出上限收紧（排在生成参数之后，覆盖它写的 max_tokens）
   harness.hooks.on("before_payload", createLoopGuardPayload());
@@ -581,5 +582,7 @@ export async function createHarness(
   // 提醒收尾 / 收尾轮的说明追加在上下文最后（排在其它追加之后，离模型的下一句最近）
   harness.hooks.on("transform_context", createLoopGuardTransform());
   harness.events.on("turn_end", createTurnGuard());
+  // 说要提问却没调 ask_user：运行结束前补一轮隐藏的提醒（server/engine/loop-guard.ts，每次运行最多一次）
+  harness.hooks.on("before_run_end", createAskNudgeHook());
   return harness;
 }

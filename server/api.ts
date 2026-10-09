@@ -1,6 +1,6 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
-import { requestLocale } from "./locale.ts";
+import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { deletePendingUpload, readUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
@@ -1548,6 +1548,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
           // 发送人的界面语言：判断不出这条消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts）
           locale: requestLocale(req),
+          // 发送人的时区：系统提示词里「今天」按它算（server/engine/language-reminder.ts）
+          ...(requestTimeZone(req) ? { timeZone: requestTimeZone(req)! } : {}),
         };
         const cardText = b.cardAction
           ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req))

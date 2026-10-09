@@ -87,7 +87,7 @@
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
 | POST | /agents/:id/unpublish | 改回草稿；记审计 `agent.unpublish`（仅登录，编辑者以上） |
 | POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单 |
-| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, clamped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`。默认只推荐只读能力：会写入外部系统或交出工作的（有写操作的系统集成、要确认的工具、其他 Agent）描述里没提到对应需要时放进 `draft.optional`（「可以再加」，默认不选）；默认只开交互卡片，产出资产、长期记忆要模型推荐。指令里提到没选的能力、没接入的系统，或写了「所有数字都用 X 核算」这类绝对说法 → 带原因重试（最后一次照收）。`draft.permissions` 是编辑页「高级 · 权限」那一组：`{ soloMode: false, memoryWrite, sandboxTools, sandboxConfirm: false, skillCreator, integrationCreator, autoApprove: [] }`——模型只能给四个布尔值，描述里没有对应需要（跨会话记住、处理文件或代码、沉淀技能、对接新系统）的关掉并列在 `clamped`；Solo、免确认的工具永远不开。`draft` 不含运行限制（新建取默认值 200 轮、6 小时）。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` 可改）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、token、费用、模型，不记描述原文） |
+| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, clamped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`。默认只推荐只读能力：会写入外部系统或交出工作的（有写操作的系统集成、要确认的工具、其他 Agent）描述里没提到对应需要时放进 `draft.optional`（「可以再加」，默认不选）；模型推荐的 `alsoUseful`（适合这个角色、描述没要求的，至多 2 个）也进 `optional`；产出是方案 / 表格 / 报告、工作空间又连着能写的表格或文档（Sheets、Notion……）时，模型没推荐服务端也补进 `optional`。默认只开交互卡片；产出资产要描述或指令里有交付物（报告、文档、页面、文件、看板）且指令写明存什么，否则挪进 `optional`；长期记忆要模型推荐。指令里点名了没选的只读能力（或描述要求了的写操作）→ 直接选上；提到被挪进「可以再加」的写操作、把没接入的系统当成步骤（从它取数、往它写；只说「请用户提供」不算），或写了「所有数字都用 X 核算」这类绝对说法 → 带原因重试（最后一次照收）。`draft.permissions` 是编辑页「高级 · 权限」那一组：`{ soloMode: false, memoryWrite, sandboxTools, sandboxConfirm: false, skillCreator, integrationCreator, autoApprove: [] }`——模型只能给四个布尔值，描述里没有对应需要（跨会话记住、处理文件或代码、沉淀技能、对接新系统）的关掉并列在 `clamped`；Solo、免确认的工具永远不开。`draft` 不含运行限制（新建取默认值 200 轮、6 小时）。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` 可改）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、耗时 `ms`、每次被拒的规则 `rejections`（`schema` / `short` / `language` / `unpicked` / `unpicked_write` / `unconnected` / `absolute`，可用 `+` 连）、自动选上的个数 `autoPicked`、软规则 `soft`（`artifact`）、token、费用、模型，不记描述原文） |
 
 创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生。规则：
 
@@ -349,6 +349,8 @@
 | GET | /metrics | Prometheus 指标（需要 `METRICS_TOKEN`） |
 
 ## 错误
+
+前端每个请求还带 `x-time-zone`（浏览器的 IANA 时区名）：`POST /sessions/:id/runs` 据此在系统提示词里写今天的日期（不认识或没有时用服务器时区）。
 
 错误返回 `{ "error": "说明", "code"?: "…" }`，说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，实例或工作空间的运行数满了 429（带 `Retry-After`）。工具返回的业务错误作为模型可见的工具结果保存。
 

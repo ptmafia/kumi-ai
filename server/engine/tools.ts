@@ -238,6 +238,8 @@ export type ToolContext = {
   noOneToAnswer?: boolean;
   /** 这次运行有没有 show_card（没有时系统提示词不列交互卡片的内置技能） */
   showCard?: boolean;
+  /** ask_user 的可用性（on = 有人能回答；record = 评估里只记录；off = 没有这个工具）：说要提问却没调时的提醒只在 on 时补 */
+  askUser?: "on" | "record" | "off";
   /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /**
@@ -1376,6 +1378,7 @@ export async function compileTools(
   // 没有人能回答问题的运行（Solo、API Key、应用 / 外部发起）：系统提示词加一段「按合理假设继续并写明假设」
   tc.noOneToAnswer = ui.noOneToAnswer;
   tc.showCard = ui.showCard;
+  tc.askUser = ui.askUser;
   if (ui.showCard) {
     tc.labels.set("show_card", "展示卡片");
     tc.approvalPolicy.set("show_card", () => false);
@@ -1773,6 +1776,7 @@ export async function compileTools(
             // 评估运行里的子 Agent 同样不进收尾轮（server/engine/loop-guard.ts）
             ...(runOf(parentRunId)?.noWrapUp ? { noWrapUp: true } : {}),
             ...(runOf(parentRunId)?.locale ? { locale: runOf(parentRunId)!.locale } : {}),
+            ...(runOf(parentRunId)?.timeZone ? { timeZone: runOf(parentRunId)!.timeZone } : {}),
           });
           unsubscribeChild = await subscribeLaneEvents(
             lane,

@@ -369,9 +369,21 @@ try {
     await pop.getByRole("switch", { name: "沙箱里的操作也要确认" }).waitFor();
     await pop.getByRole("switch", { name: "允许创建技能" }).click();
     check(!(await pop.getByRole("switch", { name: "Solo 模式" }).count()), "Solo 不在新建页开");
+    // 第五轮走查：「允许保存记忆」不再灰掉——打开时一并打开长期记忆（芯片出现），关掉不动长期记忆
+    const memSwitch = pop.getByRole("switch", { name: "允许保存记忆" });
+    check(await memSwitch.isEnabled(), "「允许保存记忆」应能直接打开");
+    await pop.getByText("打开时会一并打开「长期记忆」").waitFor();
+    await memSwitch.click();
+    await p.locator("[data-capability-chips]").getByText("长期记忆").waitFor();
+    check((await memSwitch.getAttribute("aria-checked")) === "true", "打开后应是开着的");
+    await memSwitch.click();
     await geometry("权限弹层", "[data-slot=popover-content]");
+    // 第一项（允许保存记忆）整行在窗口里，没被顶边裁掉
+    const first = await memSwitch.locator("xpath=ancestor::label[1]").boundingBox();
+    check(first && first.y >= 0 && first.y + first.height <= (p.viewportSize()?.height ?? 800), "权限弹层第一项被裁掉：" + JSON.stringify(first));
     await shot("权限-原地改");
     await p.keyboard.press("Escape");
+    await card().getByRole("button", { name: "移除「长期记忆」" }).click();
     const perm = await card().locator("[data-permission-summary]").innerText();
     check(perm === "写入前需确认 · 沙箱开 · 可创建技能", "权限摘要没有跟着变：" + perm);
     await p.locator("[data-starter-chips] button").filter({ hasText: "帮我策划双 11 大促" }).click();
@@ -661,6 +673,16 @@ try {
         await geometry(`${tag} 确认卡`);
         await card().locator("[aria-haspopup=dialog]").first().click();
         await geometry(`${tag} 头像弹层`, "[data-slot=popover-content]");
+        await p.keyboard.press("Escape");
+        // 权限弹层：「调整」滚到窗口底部附近再打开（弹层往上翻），第一项不被顶边裁掉（第五轮走查）
+        const adjust = card().locator("[data-permission-line] button");
+        await adjust.scrollIntoViewIfNeeded();
+        await adjust.evaluate((el) => el.scrollIntoView({ block: "end" }));
+        await adjust.click();
+        await geometry(`${tag} 权限弹层`, "[data-slot=popover-content]");
+        const first = await p.locator("[data-slot=popover-content] label").first().boundingBox();
+        check(first && first.y >= 0 && first.y + first.height <= h + 1, `${tag} 权限弹层第一项被裁掉：${JSON.stringify(first)}`);
+        await shot(`权限弹层-${tag}`);
         await p.keyboard.press("Escape");
       });
       for (const tab of ["basic", "capabilities", "advanced", "quality"])

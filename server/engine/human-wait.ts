@@ -167,14 +167,27 @@ const registered = (h: WaitHandle<unknown>) => pending.get(h.actionId)?.settle =
  */
 export async function waitForHuman<T>(
   h: WaitHandle<T>,
-  o: { runId: string; timeoutMs: number; onTimeout: () => T; poll: () => Promise<T | undefined>; remind?: () => Promise<void> },
+  o: {
+    runId: string;
+    timeoutMs: number;
+    onTimeout: () => T;
+    poll: () => Promise<T | undefined>;
+    /** stillWaiting：发通知前再问一次——提醒自己要查库，查完可能已经有人处理了 */
+    remind?: (stillWaiting: () => boolean) => Promise<void>;
+  },
 ): Promise<T> {
   const timer = setTimeout(() => {
     if (registered(h as WaitHandle<unknown>)) h.settle(o.onTimeout());
   }, o.timeoutMs);
+  // 「还在等人」以等待方是否仍登记为准，不看 h.settled：处理方 takeWaiter 取走等待方之后、落库
+  // 唤醒之前（pg / mysql 上这段要几次往返），h.settled 仍是 false——只看它的话，人已经点了确认，
+  // 提醒照样发出一条「还在等你确认」。与上面超时计时器的判断一致。
+  const stillWaiting = () => registered(h as WaitHandle<unknown>);
+  /** 在途的提醒：等待结束时等它写完，不让通知在等待（乃至运行）结束之后才落库 */
+  let reminding: Promise<void> | undefined;
   const remind = o.remind
     ? setTimeout(() => {
-        if (!h.settled) void o.remind!().catch(() => undefined);
+        if (stillWaiting()) reminding = o.remind!(stillWaiting).catch(() => undefined);
       }, remindMs)
     : undefined;
   remind?.unref?.();
@@ -202,6 +215,7 @@ export async function waitForHuman<T>(
     clearTimeout(timer);
     if (remind) clearTimeout(remind);
     h.unregister();
+    if (reminding) await reminding;
     await repo(Runs)
       .update({ id: o.runId }, { status: "running" })
       .catch(() => undefined);

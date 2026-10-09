@@ -100,10 +100,22 @@ export async function evictIdleSessions(idleMs: number, inUse?: (workspaceId: st
     openSessions.delete(key);
     lastUsed.delete(key);
     n++;
-    void promise.then((s) => s.close(BACKGROUND_CONTEXT as ChordContext)).catch(() => undefined);
+    // 不等关完（淘汰是后台清理），但把「关闭在途」登记下来：这期间重新打开同一个会话要先等它关完，
+    // 否则会撞上存储层「已经打开」的保护，或者两个实例同时持有同一份正文
+    const closing = promise
+      .then((s) => s.close(BACKGROUND_CONTEXT as ChordContext))
+      .catch(() => undefined)
+      .finally(() => {
+        if (closingSessions.get(key) === closing) closingSessions.delete(key);
+      });
+    closingSessions.set(key, closing);
   }
   return n;
 }
+/** 被淘汰、还在关闭途中的会话（key → 关完落定）：openSessionStore 重新打开前先等它 */
+const closingSessions = new Map<string, Promise<void>>();
+/** 缓存项（open 的 Promise）→ 它打开出来的 Session：关闭时只清掉属于自己的缓存项 */
+const sessionOfEntry = new WeakMap<Promise<Session<JsonlSessionMetadata>>, Session<JsonlSessionMetadata>>();
 const SESSION_CACHE_IDLE_MS = Math.max(60_000, Number(process.env.SESSION_CACHE_IDLE_MS) || 10 * 60_000);
 setInterval(() => void evictIdleSessions(SESSION_CACHE_IDLE_MS).catch(() => undefined), 60_000).unref();
 
@@ -135,6 +147,9 @@ function invalidateCacheOnClose<S extends { close(context: ChordContext): Promis
   session.close = ((context: ChordContext) => {
     const closed = originalClose(context);
     closed.finally(() => {
+      // 只清自己的缓存项：被淘汰后、关完之前，同一个 key 可能已经重新打开了一个新实例，不能把它删掉
+      const cur = openSessions.get(key);
+      if (cur && sessionOfEntry.get(cur) !== (session as unknown)) return;
       openSessions.delete(key);
       lastUsed.delete(key);
     });
@@ -274,6 +289,8 @@ export async function openSessionStore(
   }
 
   const promise = (async (): Promise<Session<JsonlSessionMetadata>> => {
+    // 刚被淘汰、还没关完：等旧实例关完再打开
+    await closingSessions.get(key);
     // 已有行且已经有 JSONL 正文（升级前的会话）：不管 SESSION_STORE 是什么都继续用 JSONL（终审 I5）——
     // 历史不迁移、storagePath 不改写。
     const priorRow = (await dbRepo(Sessions).findOne({
@@ -357,6 +374,7 @@ export async function openSessionStore(
   })();
 
   openSessions.set(key, promise);
+  promise.then((s) => sessionOfEntry.set(promise, s), () => undefined);
   promise.catch(() => {
     // 打开失败：把缓存位清空，允许调用方重试，而不是把这个会话永久卡在一个失败的 Promise 上。
     if (openSessions.get(key) === promise) openSessions.delete(key);

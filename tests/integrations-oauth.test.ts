@@ -486,8 +486,13 @@ for (const scope of ["workspace", "user"] as const) {
     let token: string;
     let put: Awaited<ReturnType<typeof call>>;
     try {
+      const calls0 = fake.calls.length;
       const refreshing = refreshOAuthToken(ctx, integ, oauth.accessToken);
-      await new Promise((r) => setTimeout(r, 80));
+      // 令牌端点收到请求 = 刷新已经持锁在等它（条件等待；固定睡 80ms 在负载高时不保证已经持锁）
+      for (const t0 = Date.now(); fake.calls.length === calls0; ) {
+        if (Date.now() - t0 > 10_000) throw new Error("等待刷新请求到达令牌端点超时");
+        await new Promise((r) => setTimeout(r, 5));
+      }
       const cur = await load(owner, id);
       [token, put] = await Promise.all([refreshing, call(OWNER, `/resources/${id}`, "PUT", { kind: "integration", name: cur.name, data: { ...cur.data, description: `改过的说明 ${scope}` } })]);
     } finally {

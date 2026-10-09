@@ -470,10 +470,11 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     }
 
     // K-31：一段时间还没人处理，进发起人的通知中心（点开回到会话）；处理了就不发
-    const remind = async () => {
+    const remind = async (stillWaiting: () => boolean) => {
       const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
-      if (!run || settled()) return;
+      if (!run || !stillWaiting()) return;
       const { notify } = await import("../assets/notifications");
+      if (!stillWaiting()) return;
       await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), assetKind: "conversation" } });
     };
     // 跨实例落定：另一实例写库后本进程没人唤醒，轮询自己的 actions 行兜住（本进程 decideApproval 先改行再唤醒，

@@ -11,6 +11,7 @@ import { defaultAgent, RUN_LIMITS, type AgentConfig, type Resource } from "../..
 import { locale, t } from "@/lib/i18n";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
 import { isAgentIconName } from "../../../shared/agent-avatar.ts";
+import { clampMemory } from "../../../shared/agent-memory.ts";
 import { templateSlots } from "@/features/conversation/templateParams";
 
 export const NUMBER_FIELDS = {
@@ -207,7 +208,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     mcpIds: strings(d.mcpIds),
     integrationIds: strings(d.integrationIds),
     memoryEnabled: d.memoryEnabled !== false,
-    memoryWrite: d.memoryWrite === true,
+    // 保存记忆要有长期记忆（shared/agent-memory.ts）：老数据里长期记忆关、保存记忆开的，读进来就是关
+    memoryWrite: d.memoryWrite === true && d.memoryEnabled !== false,
     // 基线 §0：这个字段上线前存的 Agent 没有它，视为开启
     artifactEnabled: d.artifactEnabled !== false,
     // Phase 9：默认关，老数据没有这个键
@@ -406,7 +408,7 @@ export function draftToPayload(d: AgentDraft): { name: string; data: AgentConfig
   return {
     name: name.trim(),
     data: {
-      ...rest,
+      ...clampMemory(rest),
       starters: d.starters.map((s) => s.trim()).filter(Boolean),
       promptTemplates: cleanTemplates(d.promptTemplates),
       maxTurns: Number(maxTurns.trim()),

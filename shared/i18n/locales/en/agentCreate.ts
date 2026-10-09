@@ -112,7 +112,7 @@ const dict: Record<string, string> = {
   "运行限制": "Run limits",
   "一般不用改。需要时再展开。": "Usually no need to change these. Expand when you need to.",
   "把你明确要它记住的事写进专属记忆，随时可以查看和删除。": "Saves things you explicitly ask it to remember to its agent memory. You can view and delete them any time.",
-  "先在「能力」里开启「{field}」": "Turn on \"{field}\" under \"Capabilities\" first",
+  "打开时会一并打开「{field}」": "Turning this on also turns on \"{field}\"",
   "能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。": "Runs commands and reads and writes files in the isolated execution service. Has no effect if no execution service is set up.",
   "打开后，每次执行命令、写入或编辑文件前都要你确认。": "When on, each command, file write or edit needs your approval first.",
   "让它把一套做法存成技能并绑定给自己，每次保存都要你确认。": "Lets it save a way of working as a skill and attach it to itself. Each save needs your approval.",

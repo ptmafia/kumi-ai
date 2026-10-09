@@ -31,7 +31,7 @@ const provider = await request("/resources", "POST", { kind: "provider", name: "
 const builder = await request("/resources", "POST", {
   kind: "agent",
   name: "应用构建",
-  data: { prompt: "你帮团队做应用", providerId: provider.id, model: "", status: "draft", sandboxTools: true, memoryEnabled: false, interactiveUi: false, toolIds: [] },
+  data: { prompt: "你帮团队做应用", providerId: provider.id, model: "", status: "draft", sandboxTools: true, appCreator: true, memoryEnabled: false, interactiveUi: false, toolIds: [] },
 });
 const analyst = await request("/resources", "POST", {
   kind: "agent",

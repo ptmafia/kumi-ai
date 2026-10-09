@@ -237,8 +237,8 @@ export function createUiHost(o: UiHostOptions): UiHost {
       (err: unknown) => {
         if (aborted(rid)) return;
         if (err instanceof RpcError) return reply({ error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } });
-        const x = err as { status?: number; message?: string; code?: string };
-        reply({ error: { code: RPC.server, message: x?.message ?? String(err), data: { status: x?.status ?? 500, ...(x?.code ? { code: x.code } : {}) } } });
+        const x = err as { status?: number; message?: string; code?: string; details?: unknown };
+        reply({ error: { code: RPC.server, message: x?.message ?? String(err), data: { status: x?.status ?? 500, ...(x?.code ? { code: x.code } : {}), ...(x?.details && typeof x.details === "object" ? { details: x.details } : {}) } } });
       },
     );
   };

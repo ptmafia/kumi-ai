@@ -17,13 +17,13 @@ function makeKumi(s) {
       for (const line of (await r.text()).split("\n")) {
         if (!line.startsWith("data: ")) continue;
         const m = JSON.parse(line.slice(6));
-        if (m.error) { const e = new Error(m.error.message); e.status = m.error.status; if (m.error.code) e.code = m.error.code; throw e; }
+        if (m.error) { const e = new Error(m.error.message); e.status = m.error.status; if (m.error.code) e.code = m.error.code; if (m.error.details) e.details = m.error.details; throw e; }
         if (m.done) last = m.value;
       }
       return last;
     }
     const b = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(b.error || "Kumi 返回 " + r.status); e.status = r.status; if (b.code) e.code = b.code; throw e; }
+    if (!r.ok) { const e = new Error(b.error || "Kumi 返回 " + r.status); e.status = r.status; if (b.code) e.code = b.code; if (b.details) e.details = b.details; throw e; }
     return b.value;
   };
   const data = (scope) => ({
@@ -32,8 +32,21 @@ function makeKumi(s) {
     list: (prefix) => invoke("data.list", prefix === undefined ? { scope } : { scope, prefix }),
     delete: (key) => invoke("data.delete", { scope, key }),
   });
+  // 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §8）：kumi.tables.<表名>.insert / query …
+  const table = (name) => ({
+    insert: (row) => invoke("tables.insert", { table: name, row }),
+    insertMany: (rows) => invoke("tables.insertMany", { table: name, rows }),
+    get: (id) => invoke("tables.get", { table: name, id }),
+    update: (id, patch, o = {}) => invoke("tables.update", o.expectedUpdatedAt === undefined ? { table: name, id, patch } : { table: name, id, patch, expectedUpdatedAt: o.expectedUpdatedAt }),
+    delete: (id) => invoke("tables.delete", { table: name, id }),
+    query: (q = {}) => invoke("tables.query", { table: name, ...q }),
+    count: (q = {}) => invoke("tables.count", { table: name, ...q }),
+    aggregate: (q = {}) => invoke("tables.aggregate", { table: name, ...q }),
+  });
+  const tables = new Proxy({ list: () => invoke("tables.list", {}), table }, { get: (t, k) => (typeof k !== "string" || k in t ? t[k] : k === "then" ? undefined : table(k)) });
   return {
     invoke,
+    tables,
     user: { get: () => invoke("user.get", {}) },
     data: { user: data("user"), shared: data("shared") },
     assets: { list: () => invoke("assets.list", {}), read: (id) => invoke("assets.read", { id }), save: (a) => invoke("assets.save", a) },

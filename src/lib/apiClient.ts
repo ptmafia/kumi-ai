@@ -20,7 +20,7 @@ export const API_MESSAGES = {
   failed: (status: number) => t("请求失败（HTTP {status}）", { status }),
 } as const;
 
-export type ApiError = Error & { status?: number; timeout?: boolean; /** 服务端给的错误代码（有的话） */ code?: string };
+export type ApiError = Error & { status?: number; timeout?: boolean; /** 服务端给的错误代码（有的话） */ code?: string; /** 服务端给程序的细节（例如数据表校验失败的列） */ details?: Record<string, unknown> };
 export type ApiOptions = RequestInit & { timeoutMs?: number };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -59,11 +59,12 @@ export async function readErrorMessage(r: Response): Promise<string> {
 }
 
 /** 失败响应的原因与错误代码（服务端 fail(…, { code }) 给程序判断用，例如 agent_unavailable）。不会抛错。 */
-export async function readErrorBody(r: Response): Promise<{ message: string; code?: string }> {
+export async function readErrorBody(r: Response): Promise<{ message: string; code?: string; details?: Record<string, unknown> }> {
   if (isJson(r)) {
     try {
-      const body = (await r.json()) as { error?: unknown; code?: unknown } | null;
-      if (body && typeof body.error === "string" && body.error) return { message: body.error, ...(typeof body.code === "string" ? { code: body.code } : {}) };
+      const body = (await r.json()) as { error?: unknown; code?: unknown; details?: unknown } | null;
+      if (body && typeof body.error === "string" && body.error)
+        return { message: body.error, ...(typeof body.code === "string" ? { code: body.code } : {}), ...(body.details && typeof body.details === "object" ? { details: body.details as Record<string, unknown> } : {}) };
     } catch {
       // 落到按状态码
     }
@@ -71,7 +72,7 @@ export async function readErrorBody(r: Response): Promise<{ message: string; cod
   return { message: errorMessageFor(r.status) };
 }
 
-const apiError = (message: string, extra: { status?: number; timeout?: boolean; code?: string } = {}): ApiError => Object.assign(new Error(message), extra);
+const apiError = (message: string, extra: { status?: number; timeout?: boolean; code?: string; details?: Record<string, unknown> } = {}): ApiError => Object.assign(new Error(message), extra);
 
 /** AbortSignal.any 的兜底（较老的 Safari 没有） */
 function anySignal(signals: AbortSignal[]): AbortSignal {
@@ -161,7 +162,7 @@ export function createApiClient(deps: ApiClientDeps) {
     const r = await withRetry(path, options, true);
     if (!r.ok) {
       const body = await readErrorBody(r);
-      throw apiError(body.message, { status: r.status, ...(body.code ? { code: body.code } : {}) });
+      throw apiError(body.message, { status: r.status, ...(body.code ? { code: body.code } : {}), ...(body.details ? { details: body.details } : {}) });
     }
     const text = await r.text().catch(() => {
       throw apiError(API_MESSAGES.network);

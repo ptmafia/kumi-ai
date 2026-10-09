@@ -457,8 +457,11 @@ function RowDrawer({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const schema = useMemo(() => formSchemaOf(meta.columns, people, meta.primaryKey, row ? "edit" : "insert"), [meta, people, row]);
-  const initial = useMemo(() => formValuesOf(meta.columns, row), [meta.columns, row]);
+  // 主键不能改：编辑时不放进表单，写在说明里
+  const columns = useMemo(() => (row && meta.primaryKey ? meta.columns.filter((c) => c.name !== meta.primaryKey) : meta.columns), [meta, row]);
+  const pkColumn = row && meta.primaryKey ? meta.columns.find((c) => c.name === meta.primaryKey) : undefined;
+  const schema = useMemo(() => formSchemaOf(columns, people, meta.primaryKey, row ? "edit" : "insert"), [columns, people, meta.primaryKey, row]);
+  const initial = useMemo(() => formValuesOf(columns, row), [columns, row]);
   const [values, setValues] = useState<FormValues>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
@@ -469,10 +472,8 @@ function RowDrawer({
 
   const save = async () => {
     const local = validateFormValues(schema, values);
-    const { row: body, errors: jsonErrors } = rowFromForm(meta.columns, values, row);
+    const { row: body, errors: jsonErrors } = rowFromForm(columns, values, row);
     const all: Record<string, string> = { ...Object.fromEntries(Object.entries(local).map(([k, e]) => [k, t(e.message, e.params)])), ...jsonErrors };
-    // 主键在编辑时不能改：不提交
-    if (row && meta.primaryKey) delete body[meta.primaryKey];
     if (Object.keys(all).length) {
       setErrors(all);
       focusFirstError(document.getElementById(formId), schema, all);
@@ -510,7 +511,9 @@ function RowDrawer({
         title={row ? (readOnly ? t("查看这一行") : t("编辑这一行")) : t("新增一行")}
         description={
           row
-            ? t("{user} 添加于 {time}", { user: users[row._createdBy] || row._createdBy || t("应用"), time: formatFullTime(row._createdAt) })
+            ? [pkColumn ? `${pkColumn.title || pkColumn.name}：${formatCell(pkColumn, row[pkColumn.name], users)}` : "", t("{user} 添加于 {time}", { user: users[row._createdBy] || row._createdBy || t("应用"), time: formatFullTime(row._createdAt) })]
+                .filter(Boolean)
+                .join(" · ")
             : t("按表的结构校验，必填的列要填。")
         }
         footerStart={

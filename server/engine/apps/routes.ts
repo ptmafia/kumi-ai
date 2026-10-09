@@ -93,6 +93,8 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
           .object({
             mode: z.enum(["describe", "template", "iterate"]),
             description: z.string().max(8000).default(""),
+            /** 应用名（可选）：会话名用它，也告诉 Agent */
+            name: z.string().max(80).optional(),
             agentId: z.string().max(100).optional(),
             appId: z.string().max(100).optional(),
             templateId: z.string().max(100).optional(),

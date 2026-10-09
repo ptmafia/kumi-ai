@@ -96,21 +96,33 @@ export function ReasoningLine({ ms }: { ms: number }) {
   );
 }
 
-export type RunCounts = { running: number; failed: number; awaiting: number };
+export type RunCounts = { running: number; failed: number; awaiting: number; /** 失败后又自己处理了（同一个工具之后成功了）的步骤 */ recovered?: number };
 
-/** 这次运行的步骤里有几个在跑、几个失败（含子 Agent 的步骤）；awaiting 是等你处理的确认与提问数 */
-export function runStatusCounts(steps: Pick<Step, "status" | "children">[], awaiting: number): RunCounts {
-  let running = 0;
-  let failed = 0;
-  const walk = (list: Pick<Step, "status" | "children">[]) => {
+/**
+ * 这次运行的步骤里有几个在跑、几个失败（含子 Agent 的步骤，按出现顺序）；awaiting 是等你处理的确认与提问数。
+ * 第六轮走查：模型读错一次路径、换个路径读成功后接着做完，底栏却一直挂着「1 个失败」。
+ * 规则：失败的步骤之后**同一个工具**有成功的步骤 → 算「已自行处理」（recovered），不算失败；步骤列表里它照样标失败。
+ */
+export function runStatusCounts(steps: Pick<Step, "status" | "children" | "toolName">[], awaiting: number): Required<RunCounts> {
+  const flat: Pick<Step, "status" | "toolName">[] = [];
+  const walk = (list: Pick<Step, "status" | "children" | "toolName">[]) => {
     for (const s of list) {
-      if (s.status === "running") running++;
-      else if (s.status === "error") failed++;
+      flat.push(s);
       walk(s.children ?? []);
     }
   };
   walk(steps);
-  return { running, failed, awaiting };
+  let running = 0;
+  let failed = 0;
+  let recovered = 0;
+  flat.forEach((s, i) => {
+    if (s.status === "running") running++;
+    else if (s.status === "error") {
+      if (s.toolName && flat.slice(i + 1).some((x) => x.status === "done" && x.toolName === s.toolName)) recovered++;
+      else failed++;
+    }
+  });
+  return { running, failed, recovered, awaiting };
 }
 
 /** 最后一轮的全部步骤（运行中的就是这一轮） */
@@ -128,7 +140,7 @@ function jump(root: HTMLElement | null, selector: string, last = false) {
 
 /**
  * 输入框底栏的运行状态（取代原来输入框上方的状态条，也取代「Enter 发送」提示）：
- * 「运行中 · 1 分 03 秒 · 1 个失败 · 1 项等你处理」。静态，不转圈；失败与等你处理点了滚到对应位置。
+ * 「运行中 · 1 分 03 秒 · 1 个失败 · 1 个已自行处理 · 1 项等你处理」。静态，不转圈；失败与等你处理点了滚到对应位置。
  * - 计时不算等你的时间（第四轮走查后裁定）：等你确认 / 回答时停住，处理完接着走；悬停提示里写「另等你 N」。
  * - 窄处（输入框容器 < 520px，例如编辑页的试用栏、手机）用短写法：「1 分 03 秒 · 1 项待处理」，数字一直看得见；
  *   各段不截断（shrink-0），让底栏里的 Agent 名先缩；完整的一句在悬停提示里。
@@ -167,6 +179,8 @@ export function RunStatusBar({
       go: counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
     },
     counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
+    // 失败后又用同一个工具成功了：不算失败，只如实说一句（灰色、不可点；步骤列表里那一步仍标失败）
+    (counts.recovered ?? 0) > 0 && { key: "recovered", text: t("{n} 个已自行处理", { n: counts.recovered! }), short: t("{n} 个已自行处理", { n: counts.recovered! }), cls: "text-ink-3", go: undefined },
     // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项
     counts.awaiting > 0 && { key: "awaiting", text: t("{n} 项等你处理", { n: counts.awaiting }), short: t("{n} 项待处理", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") },
   ].filter((x): x is Exclude<typeof x, false> => !!x);

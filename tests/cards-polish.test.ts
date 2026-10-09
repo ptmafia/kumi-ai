@@ -371,7 +371,7 @@ test("6. 内置技能：kpi 只放数字（目标、周期写副标题或清单�
   assert.match(brief, /预算、目标值[^\n]*不要给默认值\*\*，留空让用户自己填/);
   assert.doesNotMatch(brief, /顶部 `kpi` 卡片\*\*：目标、总预算、周期/);
   const cards = text("kumi-cards");
-  assert.match(cards, /关键数字不预填/);
+  assert.match(cards, /关键数字不要猜着预填/);
   assert.doesNotMatch(cards, /"budget": \{[^}]*"default"/);
   assert.match(text("marketing-dashboard"), /CPM[^\n]*\$calc` 没有乘法/);
   assert.match(text("channel-preview"), /改后值是提议的新值，没有工具出处/);

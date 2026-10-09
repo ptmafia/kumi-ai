@@ -9,7 +9,7 @@
 - 显示名与地址分开：显示名就是资产名（发布时起的标题，之后可以改名），界面上处处显示它；`manifest.name` 只是项目里的技术名。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
 - 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（固定的超过 5 个时其余收进「更多」）、已授权的权限、Agent 插槽绑定。分享应用给工作空间时可以通知成员。
 - 应用数据是资产（[结构化数据表设计](superpowers/specs/2026-10-09-app-tables-design.md)）：
-  - **结构化数据表**：在 `kumi-app.json` 的 `tables` 里声明（列、类型、主键、索引、唯一、个人 / 共享、rowPolicy），安装时建好（共享表一张 + 每个安装者一张个人表），之后首次用到兜底再建。应用用 `kumi.tables.<表名>` 增删改查、统计，服务端按结构校验。记录类数据（报名、线索、订单……）都用它。
+  - **结构化数据表**：在 `kumi-app.json` 的 `tables` 里声明（列、类型、主键、索引、唯一与组合唯一、个人 / 共享、rowPolicy），安装时建好（共享表一张 + 每个安装者一张个人表），之后首次用到兜底再建。应用用 `kumi.tables.<表名>` 增删改查、统计，服务端按结构校验。记录类数据（报名、线索、订单……）都用它。
   - **键值存储**（`kumi.data`）：保留，给小的单值（偏好、草稿、界面状态），是名字为空的那张表，单值 ≤ 256 KB。
   - 两者都是 `asset_tables` + `table_rows`（个人表归使用者所有、默认私有；共享表归工作空间所有者、成员可编辑），出现在资产库里：结构化表按列显示、筛选、排序、编辑行、导出 CSV，键值按键查看；都能分享、删除。一个应用在一个工作空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB），每表 `APP_TABLE_MAX_ROWS` 行（默认 5 万），每行 ≤ 64 KB。
 - 只有作者能修改、下线、删除、改分享；删除时清掉所有人的安装与数据。
@@ -60,13 +60,14 @@
 
 设计：[2026-10-09-app-tables-design.md](superpowers/specs/2026-10-09-app-tables-design.md)；代码 `server/engine/tables/`（`schema.ts` 结构与校验、`query.ts` 三库查询、`store.ts` 建表 / 读写 / 迁移、`api.ts` 资产库接口），能力在 `server/engine/apps/tables-capability.ts`。
 
-- **声明**：`tables: [{ name, title?, description?, scope: "user" | "shared", primaryKey?, rowPolicy?: "anyone" | "creator", columns: [{ name, title?, type, required?, default?, options?, index?, unique?, maxLength?, currency?, renamedFrom? }] }]`。
+- **声明**：`tables: [{ name, title?, description?, scope: "user" | "shared", primaryKey?, rowPolicy?: "anyone" | "creator", unique?: string[][], columns: [{ name, title?, type, required?, default?, options?, index?, unique?, maxLength?, currency?, renamedFrom? }] }]`。表上的 `unique` 是组合唯一（每组 2–4 列，例如 `[["email", "session"]]`：同一邮箱同一场次只能有一行）。
   列类型：text、long_text、number、currency、percentage（存比例）、date（`YYYY-MM-DD`）、datetime（规范成 UTC ISO）、boolean、single_select / multi_select（要 options）、link、email（转小写）、user（本空间成员）、json（≤ 32 KB）。
-  默认值可写 `$me` / `$now` / `$today`。每表 ≤ 50 列、≤ 4 个文本类与 ≤ 4 个数值类索引、≤ 2 个唯一列；每个应用 ≤ 20 张表；表名不能是 `list` / `table` / `then`。
+  默认值可写 `$me` / `$now` / `$today`。每表 ≤ 50 列、≤ 4 个文本类与 ≤ 4 个数值类索引、唯一约束（列上的 unique + 组合唯一）合计 ≤ 2 个；每个应用 ≤ 20 张表；表名不能是 `list` / `table` / `then`。
 - **权限（决定：并入 data.user / data.shared，不新增 `tables.*` 权限）**：授权页对使用者有意义的是「只属于我的」还是「全空间共享的」，表都是应用自己的数据，按表、按读写再拆只会让授权页变长；授权页在这两项后面列出表名。只读工具不能写由只读令牌保证。
-- **写入**：服务端按结构校验（必填、类型、选项、长度、成员、主键 / 唯一重复），错误 `KumiError.code`：`invalid_row`（`details.column`）、`unknown_column`、`duplicate`（`details.column`）、`row_not_found`、`conflict`（`expectedUpdatedAt` 不一致）、`primary_key_immutable`、`not_row_creator`、`row_too_large` / `row_limit` / `quota_exceeded`、`table_not_found`、`invalid_query`。
+- **写入**：服务端按结构校验（必填、类型、选项、长度、成员、主键 / 唯一重复），错误 `KumiError.code`：`invalid_row`（`details.column`）、`unknown_column`、`unique_violation`（409，主键、唯一列或组合唯一重复；`details.columns` 是约束的列，例如 `["email", "session"]`）、`row_not_found`、`conflict`（`expectedUpdatedAt` 不一致）、`primary_key_immutable`、`not_row_creator`、`row_too_large` / `row_limit` / `quota_exceeded`、`table_not_found`、`invalid_query`。
+- **唯一约束（单列与组合）**：比较的是规范化之后存的值（文本去首尾空白、邮箱小写、数字统一、时间按 UTC），文本区分大小写；任何一列为空的行不参与（与 SQL 的 NULL 一致，要强制就把列设成必填）。组合唯一存的是规范化值按列名排序后的 sha256，占一个唯一槽位（u1 / u2），由数据库的唯一索引保证：两个人同时提交同样的组合只有一个成功，另一个得到 `unique_violation`——应用不要「先查再插」来查重。
 - **查询**：`where`（`{ 列: 值 }` 或 `{ 列: { eq | ne | gt | gte | lt | lte | contains | in | empty } }`，全部是「且」，≤ 20 个）、`sort`（单列，空值在最后，同值按主键）、`limit`（≤ 200）、`cursor`；`count`；`aggregate`（count / sum / avg / min / max，按一列分组，日期 / 时间按 day / month / year 分桶，≤ 200 组）。结果带 `users`（结果里出现的用户的名字）。
-- **重新发布**（`publish_app`、回滚、商店「更新上架版本」）：对这个应用所有已存在的表检查结构变更，会让已有数据不合法的（转不了的改类型、加唯一但有重复、设为必填但有空值且没 default、减小 maxLength、删在用的选项、改 scope / 主键）拒绝发布（400 `schema_change_refused`，逐条写明）；其余在表下一次被访问时一个事务里改写（加列补默认、`renamedFrom` 改名、去掉的列停用但保留数据、索引变化重写槽位），记审计 `table.migrate`。去掉的表保留为资产，资产库里提示「应用已不再使用」。
+- **重新发布**（`publish_app`、回滚、商店「更新上架版本」）：对这个应用所有已存在的表检查结构变更，会让已有数据不合法的（转不了的改类型、加唯一 / 组合唯一但有重复——错误里写明重复的值与行的 `_id`，别人的个人表、别的工作空间（商店应用）里的只给数量、设为必填但有空值且没 default、减小 maxLength、删在用的选项、改 scope / 主键）拒绝发布（400 `schema_change_refused`，逐条写明）；其余在表下一次被访问时一个事务里改写（加列补默认、`renamedFrom` 改名、去掉的列停用但保留数据、索引变化重写槽位），记审计 `table.migrate`。去掉的表保留为资产，资产库里提示「应用已不再使用」。
 - **资产库**：数据表详情是表格视图（列类型图标、点列头排序、筛选、加载更多、有编辑权限的人在抽屉里新增 / 编辑 / 删除行、导出 CSV）；`rowPolicy: creator` 的共享表只有管理者能改别人的行。审计 `table.row.insert/update/delete`、`table.export`。
 - **Agent**：会话里能 @ 数据表；有表或目录在引用范围时提供只读的 `query_table`（筛选、排序、翻页、统计；结果带 `[step:…]`，卡片 `$ref` 直接引用，见 [CARDS.md](CARDS.md) 第 3 节）；Agent 开了「允许写数据表」时再提供 `table_insert` / `table_update`（每次确认、只能写范围内且当前用户能编辑的表、记审计）。
 

@@ -13,6 +13,7 @@ import {
   UNINDEXABLE_TYPES,
   activeColumns,
   type ColumnType,
+  type CompositeUnique,
   type SelectOption,
   type Slot,
   type StoredColumn,
@@ -27,6 +28,7 @@ export const MAX_TABLES = 20;
 export const MAX_COLUMNS = 50;
 export const MAX_INDEXES = 4;
 export const MAX_UNIQUES = 2;
+export const COMPOSITE_MAX_COLUMNS = 4;
 export const MAX_OPTIONS = 100;
 export const TEXT_DEFAULT_MAX = 1000;
 export const TEXT_MAX = 10_000;
@@ -72,6 +74,8 @@ export const tableSpecSchema = z
     primaryKey: z.string().regex(NAME_RE).optional(),
     rowPolicy: z.enum(["anyone", "creator"], { errorMap: () => ({ message: "rowPolicy 只能是 anyone 或 creator" }) }).default("anyone"),
     columns: z.array(columnSchema).min(1, "表至少要有 1 列").max(MAX_COLUMNS, `一张表最多 ${MAX_COLUMNS} 列`),
+    // 组合唯一：[["email", "session"]]；具体检查（列存在、类型、个数）在 checkTableSpecs 里给出能照着改的提示
+    unique: z.array(z.unknown()).max(10).optional(),
   })
   .strict();
 export const tableSpecsSchema = z.array(tableSpecSchema).max(MAX_TABLES, `一个应用最多 ${MAX_TABLES} 张表`).default([]);
@@ -133,7 +137,8 @@ export function checkTableSpecs(raw: z.infer<typeof tableSpecsSchema>, permissio
       columns.push(col);
     }
     if (indexes.t > MAX_INDEXES || indexes.n > MAX_INDEXES) manifestError(msg("kumi-app.json 不合法：{where} 的索引列太多（文本类、数值类各最多 4 个）"), { where });
-    if (uniques > MAX_UNIQUES) manifestError(msg("kumi-app.json 不合法：{where} 最多 2 个 unique 列（主键另算）"), { where });
+    const composites = checkComposites(t.unique, columns, t.primaryKey, where);
+    if (uniques + composites.length > MAX_UNIQUES) manifestError(msg("kumi-app.json 不合法：{where} 最多 2 个唯一约束（列上的 unique 与表上的组合唯一合计，主键另算）"), { where });
     if (t.primaryKey) {
       const pk = columns.find((c) => c.name === t.primaryKey);
       if (!pk) manifestError(msg("kumi-app.json 不合法：{where} 的 primaryKey「{name}」不是这张表的列"), { where, name: t.primaryKey });
@@ -142,7 +147,36 @@ export function checkTableSpecs(raw: z.infer<typeof tableSpecsSchema>, permissio
       pk!.required = true;
       delete pk!.default;
     }
-    out.push({ name: t.name, title: t.title || t.name, description: t.description, scope: t.scope, ...(t.primaryKey ? { primaryKey: t.primaryKey } : {}), rowPolicy: t.rowPolicy, columns });
+    out.push({ name: t.name, title: t.title || t.name, description: t.description, scope: t.scope, ...(t.primaryKey ? { primaryKey: t.primaryKey } : {}), rowPolicy: t.rowPolicy, columns, ...(composites.length ? { unique: composites } : {}) });
+  }
+  return out;
+}
+
+/** 组合唯一的识别：列名排序后拼起来（列的顺序不影响含义） */
+export const compositeId = (cols: string[]) => [...cols].sort().join("+");
+
+/** 表上的 unique：[["email", "session"]]——每组 2–4 个不重复的、可比较的列，不含主键，组之间不重复 */
+function checkComposites(raw: unknown[] | undefined, columns: TableColumn[], primaryKey: string | undefined, where: string): string[][] {
+  if (!raw?.length) return [];
+  const out: string[][] = [];
+  const seen = new Set<string>();
+  for (const g of raw) {
+    if (!Array.isArray(g) || g.some((x) => typeof x !== "string"))
+      manifestError(msg("kumi-app.json 不合法：{where} 的 unique 要写成数组的数组，例如 \"unique\": [[\"email\", \"session\"]]"), { where });
+    const names = g as string[];
+    if (names.length < 2) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一至少 2 列；只要一列不重复，在那一列上写 \"unique\": true"), { where });
+    if (names.length > COMPOSITE_MAX_COLUMNS) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一最多 {n} 列"), { where, n: COMPOSITE_MAX_COLUMNS });
+    if (new Set(names).size !== names.length) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一里列名重复"), { where });
+    for (const n of names) {
+      const col = columns.find((c) => c.name === n);
+      if (!col) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一里没有列「{name}」"), { where, name: String(n).slice(0, 60) });
+      if (UNINDEXABLE_TYPES.has(col!.type)) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一不能包含 {type} 列「{name}」"), { where, type: col!.type, name: n });
+      if (n === primaryKey) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一包含主键「{name}」——主键本来就不会重复，去掉这组"), { where, name: n });
+    }
+    const id = compositeId(names);
+    if (seen.has(id)) manifestError(msg("kumi-app.json 不合法：{where} 的组合唯一重复了"), { where });
+    seen.add(id);
+    out.push([...names]);
   }
   return out;
 }
@@ -350,7 +384,7 @@ export function newRowKey(): string {
   return "r" + Date.now().toString(36) + keySeq.toString(36).padStart(4, "0") + createHash("sha256").update(String(Math.random()) + process.hrtime.bigint()).digest("hex").slice(0, 8);
 }
 
-/** 槽位的值：文本类 → 字符串，数值类与布尔 → 数字，唯一 → 规范字符串；没值的槽位是 null */
+/** 槽位的值：文本类 → 字符串，数值类与布尔 → 数字，唯一 → 规范字符串，组合唯一 → 组合键的哈希；没值的槽位是 null */
 export type SlotValues = { t1: string | null; t2: string | null; t3: string | null; t4: string | null; n1: number | null; n2: number | null; n3: number | null; n4: number | null; u1: string | null; u2: string | null };
 export function slotValues(schema: StoredSchema, value: Record<string, unknown>): SlotValues {
   const out: Record<Slot, string | number | null> = { t1: null, t2: null, t3: null, t4: null, n1: null, n2: null, n3: null, n4: null, u1: null, u2: null };
@@ -362,14 +396,40 @@ export function slotValues(schema: StoredSchema, value: Record<string, unknown>)
     else if (c.slot.startsWith("n")) out[c.slot] = typeof v === "boolean" ? (v ? 1 : 0) : Number(v);
     else out[c.slot] = String(v);
   }
+  for (const u of schema.uniques ?? []) if (u.slot) out[u.slot] = compositeKey(u.columns, value);
   return out as SlotValues;
 }
 
-/** 给生效的索引 / 唯一列分配槽位：沿用之前的槽位（同一种），其余按顺序找空的 */
-export function assignSlots(columns: StoredColumn[], primaryKey: string | undefined, previous: Map<string, Slot | undefined> = new Map()): StoredColumn[] {
+/**
+ * 组合唯一的键：各列规范化之后的值（buildRow 已经做过：文本去首尾空白、邮箱转小写、数字统一、时间转 UTC、日期补零）
+ * 按列名排序拼成 JSON 再取 sha256。任一列为空 → null（不参与唯一，与单列 unique 和 SQL 的 NULL 一致）。
+ */
+export function compositeKey(columns: string[], value: Record<string, unknown>): string | null {
+  const names = [...columns].sort();
+  const parts: unknown[] = [];
+  for (const n of names) {
+    const v = value[n];
+    if (v === undefined || v === null || (typeof v === "string" && v === "")) return null;
+    parts.push([n, v]);
+  }
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+/**
+ * 给生效的索引 / 唯一列、组合唯一分配槽位：沿用之前的槽位（同一种），其余按顺序找空的。
+ * 唯一槽位 u1、u2 由列上的 unique 与组合唯一共用（manifest 检查保证合计不超过 2 个）。
+ */
+export function assignSlots(
+  columns: StoredColumn[],
+  primaryKey: string | undefined,
+  previous: Map<string, Slot | undefined> = new Map(),
+  composites: string[][] = [],
+  previousComposites: Map<string, Slot | undefined> = new Map(),
+): { columns: StoredColumn[]; uniques?: CompositeUnique[] } {
   const used = new Set<Slot>();
   const want = (c: StoredColumn): "t" | "n" | "u" | null => (c.archived || c.name === primaryKey ? null : c.unique ? "u" : c.index ? slotKind(c.type) : null);
   const out = columns.map((c) => ({ ...c, slot: undefined as Slot | undefined }));
+  const uniques: CompositeUnique[] = composites.map((cols) => ({ columns: [...cols] }));
   for (const c of out) {
     const w = want(c);
     const prev = previous.get(c.name);
@@ -378,23 +438,39 @@ export function assignSlots(columns: StoredColumn[], primaryKey: string | undefi
       used.add(prev);
     }
   }
+  for (const u of uniques) {
+    const prev = previousComposites.get(compositeId(u.columns));
+    if (prev && prev.startsWith("u") && !used.has(prev)) {
+      u.slot = prev;
+      used.add(prev);
+    }
+  }
+  const pools: Record<"t" | "n" | "u", Slot[]> = { u: ["u1", "u2"], t: ["t1", "t2", "t3", "t4"], n: ["n1", "n2", "n3", "n4"] };
   for (const c of out) {
     const w = want(c);
     if (!w || c.slot) continue;
-    const pool: Slot[] = w === "u" ? ["u1", "u2"] : w === "t" ? ["t1", "t2", "t3", "t4"] : ["n1", "n2", "n3", "n4"];
-    const free = pool.find((s) => !used.has(s));
+    const free = pools[w].find((s) => !used.has(s));
     if (free) {
       c.slot = free;
       used.add(free);
     }
   }
-  return out.map((c) => {
+  for (const u of uniques) {
+    if (u.slot) continue;
+    const free = pools.u.find((s) => !used.has(s));
+    if (free) {
+      u.slot = free;
+      used.add(free);
+    }
+  }
+  const cols = out.map((c) => {
     if (!c.slot) {
       const { slot: _s, ...rest } = c;
       return rest;
     }
     return c;
   });
+  return uniques.length ? { columns: cols, uniques } : { columns: cols };
 }
 
 // ---------------------------------------------------------------- 表结构变更
@@ -416,14 +492,20 @@ function dataShape(s: StoredSchema) {
   return JSON.stringify({
     pk: s.primaryKey ?? null,
     cols: s.columns.map((c) => [c.name, c.type, !!c.archived, c.slot ?? null, !!c.required, c.default ?? null, c.maxLength ?? null, (c.options ?? []).map((o) => o.value)]),
+    uniques: (s.uniques ?? []).map((u) => [compositeId(u.columns), u.slot ?? null]),
   });
 }
 export const schemaHash = (s: StoredSchema) => createHash("sha256").update(JSON.stringify(s)).digest("hex").slice(0, 32);
 
 /** 第一次建表：manifest 的表 → 存储的结构 */
 export function initialSchema(spec: TableSpec): StoredSchema {
-  const columns = assignSlots(spec.columns.map(({ renamedFrom: _r, ...c }) => c), spec.primaryKey);
-  return { v: 1, name: spec.name, title: spec.title, description: spec.description, scope: spec.scope, ...(spec.primaryKey ? { primaryKey: spec.primaryKey } : {}), rowPolicy: spec.rowPolicy, columns };
+  const { columns, uniques } = assignSlots(
+    spec.columns.map(({ renamedFrom: _r, ...c }) => c),
+    spec.primaryKey,
+    new Map(),
+    spec.unique ?? [],
+  );
+  return { v: 1, name: spec.name, title: spec.title, description: spec.description, scope: spec.scope, ...(spec.primaryKey ? { primaryKey: spec.primaryKey } : {}), rowPolicy: spec.rowPolicy, columns, ...(uniques ? { uniques } : {}) };
 }
 
 /**
@@ -466,8 +548,13 @@ export function planSchema(stored: StoredSchema, spec: TableSpec): SchemaPlan {
   }
   const previous = new Map(stored.columns.map((c) => [c.name, c.slot]));
   for (const p of plans) if (p.source && p.source !== p.name) previous.set(p.name, p.from?.slot);
-  const columns = assignSlots([...plans.map((p) => p.to as StoredColumn), ...archived], spec.primaryKey, previous);
-  const next: StoredSchema = { v: 1, name: spec.name, title: spec.title, description: spec.description, scope: spec.scope, ...(spec.primaryKey ? { primaryKey: spec.primaryKey } : {}), rowPolicy: spec.rowPolicy, columns };
+  const previousComposites = new Map((stored.uniques ?? []).map((u) => [compositeId(u.columns), u.slot]));
+  const { columns, uniques } = assignSlots([...plans.map((p) => p.to as StoredColumn), ...archived], spec.primaryKey, previous, spec.unique ?? [], previousComposites);
+  const next: StoredSchema = { v: 1, name: spec.name, title: spec.title, description: spec.description, scope: spec.scope, ...(spec.primaryKey ? { primaryKey: spec.primaryKey } : {}), rowPolicy: spec.rowPolicy, columns, ...(uniques ? { uniques } : {}) };
+  const uqBefore = new Set((stored.uniques ?? []).map((u) => compositeId(u.columns)));
+  const uqAfter = new Set((spec.unique ?? []).map(compositeId));
+  for (const id of uqAfter) if (!uqBefore.has(id)) changes.push(`unique add ${id}`);
+  for (const id of uqBefore) if (!uqAfter.has(id)) changes.push(`unique drop ${id}`);
   for (const c of columns) {
     const before = stored.columns.find((x) => x.name === c.name);
     if (before && !before.archived && !c.archived && JSON.stringify({ ...before, slot: null }) !== JSON.stringify({ ...c, slot: null }) && !changes.some((x) => x.endsWith(` ${c.name}`) || x.includes(` ${c.name} `)))

@@ -40,6 +40,8 @@ export function describeTable(h: TableHandle) {
     primaryKey: h.schema.primaryKey ?? null,
     rowPolicy: h.schema.rowPolicy,
     columns: activeColumns(h.schema).map(({ slot: _s, ...c }) => c),
+    /** 组合唯一（单列唯一在列上：unique: true） */
+    unique: (h.schema.uniques ?? []).map((u) => u.columns),
   };
 }
 

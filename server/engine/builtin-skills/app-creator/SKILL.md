@@ -24,9 +24,13 @@ metadata:
 1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个工作空间共享的；是一条条记录，还是几个设置值）。不清楚就先问用户。要存记录时先按下文「存数据」设计好表结构再写代码。
 2. **从模板开始**：把模板整个复制到 `/home/user/projects/<应用名>/`（应用名用英文小写和连字符，它会出现在访问地址里）。项目一定要放在这个目录下，发布时才能保存源码：
    ```bash
-   mkdir -p /home/user/projects && cp -r /home/user/skills/app-creator/templates/vite-ts /home/user/projects/<应用名>
+   # 模板在本技能目录的 templates/vite-ts。技能目录在沙箱工作目录下的 skills/：E2B 沙箱是 /home/user/skills，Cloudflare 沙箱是 /workspace/skills
+   # （技能列表里 app-creator 的 location 就是它的 SKILL.md）。不要猜，用下面这行找：
+   TEMPLATE=$(ls -d "$PWD/skills/app-creator/templates/vite-ts" /home/user/skills/app-creator/templates/vite-ts /workspace/skills/app-creator/templates/vite-ts 2>/dev/null | head -1)
+   mkdir -p /home/user/projects && cp -r "$TEMPLATE" /home/user/projects/<应用名>
    cd /home/user/projects/<应用名> && npm install
    ```
+   项目目录在所有沙箱里都是 `/home/user/projects/<应用名>/`（Cloudflare 沙箱的工作目录虽然是 /workspace，项目也放这里，发布和恢复源码只认这个目录）。
    模板已经接好 SDK、manifest、Kumi 主题（`src/kumi-theme.css`）和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/kumi-sdk.js`、`src/kumi-theme.css`、`kumi-app.json`，并保持相对路径构建；Vite 项目还要保留 `vite.config.ts` 里的 `allowedHosts: true`（否则预览打不开）。
 3. **写 `kumi-app.json`**（见下文），只申请真正用到的权限。同时填好项目根目录的 `APP_NOTES.md`（模板里有骨架）——这是给之后接着改的人（包括换了会话的你、团队里的其他人）看的项目说明：
    ```markdown
@@ -96,11 +100,12 @@ metadata:
 
 ```json
 "tables": [{
-  "name": "signups", "title": "报名记录", "scope": "shared", "primaryKey": "email", "rowPolicy": "creator",
+  "name": "signups", "title": "报名记录", "scope": "shared", "rowPolicy": "creator",
+  "unique": [["email", "session"]],
   "columns": [
-    { "name": "email", "title": "邮箱", "type": "email", "required": true },
+    { "name": "email", "title": "邮箱", "type": "email", "required": true, "index": true },
     { "name": "name", "title": "姓名", "type": "text", "required": true, "maxLength": 50 },
-    { "name": "session", "title": "场次", "type": "single_select", "options": ["上午", "下午"], "index": true },
+    { "name": "session", "title": "场次", "type": "single_select", "options": ["上午", "下午"], "required": true, "index": true },
     { "name": "guests", "title": "同行人数", "type": "number", "default": 0 },
     { "name": "signed_at", "title": "报名时间", "type": "datetime", "default": "$now", "index": true }
   ]
@@ -113,7 +118,8 @@ const signups = kumi!.tables.signups;
 try {
   await signups.insert({ email, name, session: "上午" });
 } catch (e) {
-  if (e instanceof KumiError && e.code === "duplicate") showError("这个邮箱已经报过名了");
+  // 同一邮箱同一场次已经报过（同时提交也只会成功一个）：正常提示，不要重试
+  if (e instanceof KumiError && e.code === "unique_violation") showError("你已经报过这一场了", e.details?.columns);
   else if (e instanceof KumiError && e.code === "invalid_row") showFieldError(e.details?.column, e.message);
   else showError((e as Error).message);
 }
@@ -123,14 +129,16 @@ const { groups } = await signups.aggregate({ groupBy: "session", metrics: [{ op:
 
 - **列类型**：`text`、`long_text`、`number`、`currency`（金额）、`percentage`（存比例，0.12 = 12%）、`date`（`YYYY-MM-DD`）、`datetime`（ISO 8601）、`boolean`、`single_select` / `multi_select`（要写 `options`）、`link`、`email`、`user`（工作空间成员）、`json`。按含义选最具体的类型：金额用 currency 而不是 number，状态用 single_select 而不是 text。
 - **scope**：`user` 每个使用者一张（只有自己看得到），`shared` 全空间一张。**scope 和主键发布后不能改**，先想清楚。
-- **主键**：有天然唯一的字段（邮箱、订单号）就写 `primaryKey`，重复插入会得到 `duplicate`；没有就不写，系统生成 `_id`。
-- **索引**：经常用来筛选、排序的列加 `"index": true`（文本、数值各最多 4 个）；要唯一的加 `"unique": true`（最多 2 个）。
+- **主键**：每行一个、永远不变的天然编号（订单号、工号）才写 `primaryKey`；没有就不写，系统生成 `_id`。
+- **不能重复 → 唯一约束，不要「先查再插」**：一列不能重复在列上写 `"unique": true`；几列合起来不能重复（同一邮箱同一场次、同一个人同一天）在表上写 `"unique": [["email", "session"]]`。两者合计最多 2 个；参与的列设成必填（空值不参与）。前端先 query 再 insert 挡不住两个人同时提交，唯一约束由服务端保证只成功一个。
+- **撞上唯一约束**：insert / update 抛 `KumiError`，`code: "unique_violation"`，`details.columns` 是约束的列。当作正常结果提示（「你已经报过这一场了」、高亮这几个输入框），不要自动重试；做幂等提交、「有就改没有就加」见 references/tables.md 2.4。
+- **索引**：经常用来筛选、排序的列加 `"index": true`（文本、数值各最多 4 个）。
 - **默认值**：`"$me"`（user 列：当前使用者）、`"$now"`（datetime）、`"$today"`（date）或具体的值。
 - 每行都有只读的系统字段 `_id`、`_createdAt`、`_updatedAt`、`_createdBy`、`_updatedBy`。
 - 列表一页最多 200 行，**一定要翻页**（`nextCursor`）；要合计、计数、平均，用 `count` / `aggregate` 让 Kumi 算，不要把所有行读回来自己加。
 - 改表结构（重新发布）：加列、改名（`renamedFrom`）、加选项、加索引都可以；去掉的列不会删数据；会让已有数据不合法的改动（改类型转不过去、加唯一但有重复、改 scope / 主键）会被拒绝发布。
 
-完整的类型说明、查询与统计、错误码、权限、表结构变更规则，以及「活动报名表」「线索收集 + 看板」两个完整示例在 **`references/tables.md`**——第一次做带数据表的应用时先用 `read_skill_file` 读它。
+完整的类型说明、唯一约束与去重、查询与统计、错误码、权限、表结构变更规则，以及「活动报名表」「线索收集 + 看板」两个完整示例在 **`references/tables.md`**——第一次做带数据表的应用时先读它：`read_skill_file { name: "app-creator", path: "references/tables.md" }`（不用先 load_skill），或在沙箱里 `cat "$PWD/skills/app-creator/references/tables.md"`。
 
 ## 调用系统集成（Google、Slack、内部系统……）
 

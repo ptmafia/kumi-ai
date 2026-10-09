@@ -39,7 +39,7 @@ const caps: Cap<any>[] = [
       const scopes = effectiveScopes(c.app, c.install);
       return (c.app.manifest.tables ?? [])
         .filter((t) => scopes.includes(t.scope === "user" ? "data.user" : "data.shared"))
-        .map((t) => ({ name: t.name, title: t.title, description: t.description, scope: t.scope, primaryKey: t.primaryKey ?? null, rowPolicy: t.rowPolicy, columns: t.columns.map(({ renamedFrom: _r, ...col }) => col) }));
+        .map((t) => ({ name: t.name, title: t.title, description: t.description, scope: t.scope, primaryKey: t.primaryKey ?? null, rowPolicy: t.rowPolicy, columns: t.columns.map(({ renamedFrom: _r, ...col }) => col), unique: t.unique ?? [] }));
     },
   } satisfies Cap<Record<string, never>>,
   {

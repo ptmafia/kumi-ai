@@ -32,7 +32,7 @@ export class KumiError extends Error {
     this.status = status;
     // 给程序判断的错误代码，例如 integration_not_connected（使用者还没连接这个系统集成）、invalid_row（数据表校验失败）
     if (code) this.code = code;
-    // 细节，例如数据表校验失败的列：{ column }
+    // 细节，例如数据表校验失败的列 { column }；撞唯一约束（code unique_violation）时是约束的列 { columns }
     if (details) this.details = details;
   }
 }

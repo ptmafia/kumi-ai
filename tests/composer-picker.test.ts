@@ -111,7 +111,7 @@ test("输入框底栏的运行状态：数失败、等你处理，写总时长�
     { id: "s2", status: "error", children: [{ id: "s3", status: "running", children: [] }] },
     { id: "s4", status: "done", children: [] },
   ] as any;
-  assert.deepEqual(runStatusCounts(steps, 2), { running: 2, failed: 1, awaiting: 2 });
+  assert.deepEqual(runStatusCounts(steps, 2), { running: 2, failed: 1, recovered: 0, awaiting: 2 });
   assert.equal(renderToStaticMarkup(h(RunStatusBar, { running: false, counts: { running: 0, failed: 0, awaiting: 0 }, startedAt: null, scrollRoot: null })), "");
   const html = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 2, failed: 1, awaiting: 1 }, startedAt: Date.now() - 63_000, scrollRoot: null }));
   assert.match(html, /运行中 · 1 分 0[34] 秒/);

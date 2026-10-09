@@ -1,8 +1,9 @@
 // 应用数据表走查（docs/superpowers/specs/2026-10-09-app-tables-design.md §10）：生产构建 + 假 Cloudflare（发布）+ 本地「边缘」
 // （真实分发 Worker 跑应用）+ 本机执行服务（sandbox/local-executor）+ 脚本化的假模型。
 //   1. 「应用构建」Agent 用 app-creator 技能：读技能 → 在沙箱里复制模板、写 kumi-app.json（声明共享表 signups）与页面 → publish_app（在会话里确认）；
-//   2. 打开应用：页面用 kumi.tables 报名三次、重复报名提示「已经报过名」、按场次统计；
-//   3. 资产库：看到「活动报名 · 报名记录」，表格视图（列类型、筛选、排序、加载更多、抽屉里改一行、导出 CSV）；
+//   2. 打开应用：页面用 kumi.tables 报名；表上组合唯一 email + session（第六轮走查）：同一邮箱同一场次再报提示「已经报过这一场」，
+//      换一场可以报；连点两下提交（两个请求同时到）只进一行；资产库接口同时写同一组合只成功一个（409 unique_violation）；按场次统计；
+//   3. 资产库：看到「活动报名 · 报名记录」，表格视图（列类型、「不能重复：「邮箱」 + 「场次」」、筛选、排序、加载更多、抽屉里改一行、导出 CSV）；
 //   4. 会话里 @ 这张表问「按场次统计」→「分析助手」用 query_table 统计 → show_card 用 $ref 引用结果，卡片数字核对通过；
 //   1280×800 / 1280×640 / 420 宽做几何检查并截图。
 // 用法：npm run build && node scripts/app-tables-walkthrough.mjs（环境变量：CHROME_PATH、TABLES_WALK_OUT）
@@ -38,10 +39,10 @@ const MANIFEST = {
       name: "signups",
       title: "报名记录",
       scope: "shared",
-      primaryKey: "email",
       rowPolicy: "creator",
+      unique: [["email", "session"]],
       columns: [
-        { name: "email", title: "邮箱", type: "email" },
+        { name: "email", title: "邮箱", type: "email", required: true, index: true },
         { name: "name", title: "姓名", type: "text", required: true, maxLength: 50 },
         { name: "company", title: "公司", type: "text", maxLength: 100 },
         { name: "session", title: "场次", type: "single_select", options: ["上午", "下午"], required: true, index: true },
@@ -100,7 +101,7 @@ $("f").addEventListener("submit", async (e) => {
     await refresh();
     $("err").textContent = "报名成功";
   } catch (err) {
-    if (err instanceof KumiError && err.code === "duplicate") $("err").textContent = "这个邮箱已经报过名了";
+    if (err instanceof KumiError && err.code === "unique_violation") $("err").textContent = "这个邮箱已经报过这一场了（" + err.details.columns.join("+") + "）";
     else if (err instanceof KumiError && err.code === "invalid_row") $("err").textContent = err.message + "（" + err.details.column + "）";
     else $("err").textContent = err.message;
   }
@@ -342,9 +343,26 @@ try {
     await f.getByText("共 2 人").waitFor({ timeout: 10000 });
     await fill("王五", "wang@example.com", "Acme", "上午", 2);
     await f.getByText("共 3 人").waitFor({ timeout: 10000 });
-    await fill("张三又来", "ZHANG@example.com", "Acme", "下午", 0);
-    await f.getByText("这个邮箱已经报过名了").waitFor({ timeout: 10000 });
+    // 同一邮箱（大小写、空白不同）同一场次：组合唯一挡住
+    await fill("张三又来", "  ZHANG@example.com ", "Acme", "上午", 0);
+    await f.getByText("这个邮箱已经报过这一场了（email+session）").waitFor({ timeout: 10000 });
+    await shot("应用-同一场重复报名");
+    // 同一邮箱换一场：可以
+    await fill("张三", "zhang@example.com", "Acme", "下午", 0);
+    await f.getByText("共 4 人").waitFor({ timeout: 10000 });
+    // 连点两下提交：两个 insert 同时发出，只进一行，另一个得到 unique_violation
+    await f.getByLabel("姓名").fill("赵六");
+    await f.getByLabel("邮箱").fill("zhao@example.com");
+    await f.getByLabel("公司").fill("Beta");
+    await f.getByLabel("场次").selectOption("下午");
+    await f.getByLabel("同行人数").fill("1");
+    await f.getByRole("button", { name: "报名" }).dblclick();
+    await f.getByText("共 5 人").waitFor({ timeout: 10000 });
+    await page.waitForTimeout(1500);
+    if ((await f.getByText("共 5 人").count()) !== 1) throw new Error("连点两下提交进了两行");
+    if ((await f.locator("#list li", { hasText: "赵六" }).count()) !== 1) throw new Error("名单里赵六不是一行");
     await f.getByText("上午 2 人（同行 3）").waitFor({ timeout: 10000 });
+    await f.getByText("下午 3 人（同行 1）").waitFor({ timeout: 10000 });
     await shot("应用-报名与统计");
   });
 
@@ -361,14 +379,25 @@ try {
     const grid = page.locator("[data-table-grid]");
     await grid.waitFor({ timeout: 15000 });
     for (const h of ["邮箱", "姓名", "公司", "场次", "同行人数", "登记人"]) await grid.getByRole("columnheader", { name: h }).waitFor();
-    await page.getByText("共 3 行", { exact: true }).waitFor();
+    await page.getByText("共 5 行", { exact: true }).waitFor();
+    const uq = await page.locator('[data-testid="table-unique"]').innerText();
+    if (uq !== "不能重复：「邮箱」 + 「场次」") throw new Error("表头的唯一约束说明不对：" + uq);
+    // 资产库接口同时写同一组合：只成功一个，另一个 409 unique_violation（数据库唯一索引兜底）
+    const both = await Promise.all([0, 1].map((i) => api("POST", `/assets/${tableAssetId}/table/rows`, { row: { email: "race@example.com", name: `并发 ${i}`, session: "上午" } })));
+    const codes = both.map((r) => r.status).sort();
+    if (codes.join(",") !== "200,409") throw new Error("同时写同一组合应一个成功一个 409：" + JSON.stringify(both.map((r) => [r.status, r.body])));
+    const bad = both.find((r) => r.status === 409).body;
+    if (bad.code !== "unique_violation" || JSON.stringify(bad.details?.columns) !== '["email","session"]') throw new Error("409 的内容不对：" + JSON.stringify(bad));
+    const ok = both.find((r) => r.status === 200).body;
+    const del = await api("DELETE", `/assets/${tableAssetId}/table/rows/${encodeURIComponent(ok.row?._id ?? ok._id)}`);
+    if (del.status !== 200) throw new Error("删掉并发写入的那一行失败：" + JSON.stringify(del.body));
     // 多写一些行，表格要能滚、要有「加载更多」
     for (let i = 0; i < 55; i++) {
       const r = await api("POST", `/assets/${tableAssetId}/table/rows`, { row: { email: `guest${i}@example.com`, name: `嘉宾 ${i}`, session: i % 2 ? "下午" : "上午", guests: i % 3, company: i % 4 ? "Gamma" : "Delta" } });
       if (r.status !== 200) throw new Error("新增行失败：" + JSON.stringify(r.body));
     }
     await page.reload();
-    await page.getByText("共 58 行", { exact: true }).waitFor({ timeout: 15000 });
+    await page.getByText("共 60 行", { exact: true }).waitFor({ timeout: 15000 });
     await page.getByRole("button", { name: "加载更多" }).waitFor();
   });
 
@@ -396,8 +425,7 @@ try {
     await page.locator("[data-table-grid] tbody tr", { hasText: "王五" }).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByText("编辑这一行").waitFor({ timeout: 10000 });
-    await drawer.getByText("邮箱：wang@example.com", { exact: false }).waitFor();
-    if (await drawer.getByLabel("邮箱").count()) throw new Error("主键不应出现在编辑表单里");
+    if ((await drawer.getByLabel("邮箱").inputValue()) !== "wang@example.com") throw new Error("编辑表单里的邮箱不对");
     await page.waitForTimeout(400);
     await shot("资产库-编辑一行");
     await drawer.getByLabel("同行人数").fill("4");
@@ -481,12 +509,13 @@ try {
     const req = bodies.slice(before).find((b) => (b.messages ?? []).some((m) => m.role === "user" && textOf(m).includes('kind="table"')));
     if (!req) throw new Error("模型请求里没有数据表引用");
     const u = textOf(req.messages.find((m) => m.role === "user" && textOf(m).includes('kind="table"')));
-    if (!/数据表「报名记录」（全空间共享），共 58 行/.test(u) || !/session（场次）：single_select/.test(u)) throw new Error("引用块里没有表结构：" + u.slice(0, 400));
+    if (!/数据表「报名记录」（全空间共享），共 60 行/.test(u) || !/session（场次）：single_select/.test(u)) throw new Error("引用块里没有表结构：" + u.slice(0, 400));
     if (!(req.tools ?? []).some((t) => t.function.name === "query_table")) throw new Error("模型没拿到 query_table");
     const card = page.locator("[data-card]").first();
     await card.waitFor({ timeout: 15000 });
     await card.getByRole("cell", { name: "上午" }).waitFor();
-    await card.getByRole("cell", { name: "30" }).waitFor();
+    // 上午 2 + 28、下午 3 + 27：两场都是 30 人
+    for (const session of ["上午", "下午"]) await card.getByRole("row", { name: new RegExp(session) }).getByRole("cell", { name: "30", exact: true }).waitFor();
     // 数字核对通过：不是降级的文字版
     if (await card.getByText("这些数字没有找到出处").count()) throw new Error("卡片降级为文字（数字没核对上）");
   });

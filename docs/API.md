@@ -260,9 +260,9 @@
 | GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启 |
 | DELETE | /assets/:id/links/:linkId | 撤销链接 |
 | GET | /assets/:id/rows?offset=&limit= | 应用键值存储的行（`{ key, value, size, updatedAt }`） |
-| GET | /assets/:id/table | 结构化数据表：`{ kind: "table", appRef, name, title, description, scope, primaryKey, rowPolicy, columns, rows, maxRows, retired, canEdit, canEditAll }`；键值存储返回 `{ kind: "kv" }` |
+| GET | /assets/:id/table | 结构化数据表：`{ kind: "table", appRef, name, title, description, scope, primaryKey, rowPolicy, columns, unique, rows, maxRows, retired, canEdit, canEditAll }`（`unique` 是组合唯一 `[[列, 列], …]`，单列唯一在列上）；键值存储返回 `{ kind: "kv" }` |
 | POST | /assets/:id/table/query | `{ where?, sort?, limit?, cursor? }` → `{ rows, nextCursor, users, total }`（条件写法见 [APPS.md](APPS.md)「数据表」） |
-| POST | /assets/:id/table/rows | `{ row }` 新增一行（编辑权限；按结构校验，`code` / `details.column` 同应用的 `tables.insert`），审计 `table.row.insert` |
+| POST | /assets/:id/table/rows | `{ row }` 新增一行（编辑权限；按结构校验，`code` / `details` 同应用的 `tables.insert`；撞唯一约束 409 `unique_violation`、`details.columns`），审计 `table.row.insert` |
 | PATCH / DELETE | /assets/:id/table/rows/:rowId | `{ patch, expectedUpdatedAt? }` 修改 / 删除一行（编辑权限；`rowPolicy: creator` 的共享表只有管理者能改别人的行），审计 `table.row.update` / `table.row.delete` |
 | GET | /assets/:id/table/export.csv?q= | 导出 CSV：`q` 是 `{ where?, sort? }` 的 JSON；列头用列标题，UTF-8 带 BOM，最多 `APP_TABLE_MAX_ROWS` 行；审计 `table.export` |
 | GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本） |
@@ -332,7 +332,7 @@
 | POST | /apps/:ref/rollback | `{ version }` 回滚 |
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
-| POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌）；能力清单含数据表 `tables.*`，失败时响应带 `code`，数据表的校验失败另带 `details: { column }` |
+| POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌）；能力清单含数据表 `tables.*`，失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
 | GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
 | PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
 | POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef | mcpId, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；Kumi 应用只能调本应用的工具，外部 MCP 必须带会话、只能调这个资源已启用的工具（没有 `readOnlyHint` 或资源要求确认时先确认）（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |

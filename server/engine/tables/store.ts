@@ -6,7 +6,7 @@ import { AssetApps, Assets, AssetTables, Memberships, StoreListings, TableRows, 
 import { ApiError, audit, fail, now, type Context } from "../../store";
 import { createAsset, workspaceOwner } from "../../assets/repo";
 import { msg, type Params } from "../../../shared/i18n/index.ts";
-import { activeColumns, type StoredSchema, type TableRow, type TableSpec } from "../../../shared/tables.ts";
+import { activeColumns, uniqueConstraints, type StoredSchema, type TableRow, type TableSpec } from "../../../shared/tables.ts";
 import { buildRow, initialSchema, keyFromId, keyOf, newRowKey, planSchema, ROW_MAX_BYTES, schemaHash, slotValues, transformRow, usersOf, type RowProblem, type ValueEnv } from "./schema";
 import { aggregateRaw, countRaw, dialect, queryRaw, type AggregateInput, type QueryInput, type RawRow } from "./query";
 
@@ -206,12 +206,19 @@ export async function ensureDeclaredTables(ctx: Context, app: { ref: string; nam
 
 // ---------------------------------------------------------------- 发布时检查
 
+/** 发布时报告重复：每个约束最多列几组、每组最多几行 */
+const DUP_GROUPS_SHOWN = 3;
+const DUP_ROWS_SHOWN = 5;
+
 /**
  * 新的 manifest 对已存在的表（这个应用在所有空间、所有人的表）能不能生效：结构上不允许的（改 scope、改主键）、
- * 数据转不了 / 不满足新约束 / 加唯一时有重复的，一律拒绝（400，逐条写明）。
+ * 数据转不了 / 不满足新约束 / 加唯一（单列或组合）时有重复的，一律拒绝（400，逐条写明）。
+ * 重复写明是哪些行（值与 _id）——只对发布者自己看得到的表（同一工作空间的共享表、他自己的个人表）；
+ * 别人的个人表、别的工作空间（商店应用）里的只给数量，不把别人的数据带进错误信息。
  */
-export async function checkTablesForPublish(appRef: string, tables: TableSpec[]): Promise<void> {
-  const problems: { message: string; params: Params }[] = [];
+export async function checkTablesForPublish(appRef: string, tables: TableSpec[], viewer?: { workspaceId: string; userId: string }): Promise<void> {
+  const problems: { message: string; params: Params; duplicate?: boolean }[] = [];
+  const duplicates: { table: string; columns: string[]; values: unknown[]; rows: string[] }[] = [];
   const rows = await repo(AssetTables).find({ where: { appRef } });
   for (const spec of tables) {
     for (const r of rows.filter((x) => x.name === spec.name)) {
@@ -220,10 +227,12 @@ export async function checkTablesForPublish(appRef: string, tables: TableSpec[])
       const plan = planSchema(h.schema, spec);
       for (const x of plan.refused) if (!problems.some((p) => p.message === x.message && JSON.stringify(p.params) === JSON.stringify(x.params))) problems.push(x);
       if (plan.refused.length || !plan.rewrite) continue;
+      const visible = !!viewer && r.workspaceId === viewer.workspaceId && (r.scope === "shared" || r.userId === viewer.userId);
       const counts = new Map<string, { n: number; reason: string; params?: Params }>();
-      const uniques = new Map<string, Map<string, number>>();
-      const uniqueCols = activeColumns(plan.next).filter((c) => c.unique && c.name !== plan.next.primaryKey);
-      const data = await repo(TableRows).find({ where: { tableId: r.id }, select: { value: true, createdBy: true, createdAt: true } });
+      const constraints = uniqueConstraints(plan.next).filter((u) => u.slot);
+      // 每个约束：槽位值 → 这些行（key 与参与比较的值）
+      const groups = constraints.map(() => new Map<string, { keys: string[]; values: unknown[] }>());
+      const data = await repo(TableRows).find({ where: { tableId: r.id }, select: { key: true, value: true, createdBy: true, createdAt: true }, order: { createdAt: "ASC", key: "ASC" } });
       for (const d of data) {
         let value: Record<string, unknown>;
         try {
@@ -237,31 +246,51 @@ export async function checkTablesForPublish(appRef: string, tables: TableSpec[])
           const c = counts.get(k) ?? counts.set(k, { n: 0, reason: p.reason, params: p.params }).get(k)!;
           c.n++;
         }
-        for (const c of uniqueCols) {
-          const v = t.value[c.name];
-          if (v === undefined) continue;
-          const m = uniques.get(c.name) ?? uniques.set(c.name, new Map()).get(c.name)!;
-          const key = JSON.stringify(v);
-          m.set(key, (m.get(key) ?? 0) + 1);
-        }
+        const slots = slotValues(plan.next, t.value);
+        constraints.forEach((u, i) => {
+          const v = slots[u.slot!];
+          if (v === null) return;
+          const g = groups[i].get(String(v)) ?? groups[i].set(String(v), { keys: [], values: u.columns.map((c) => t.value[c]) }).get(String(v))!;
+          g.keys.push(d.key);
+        });
       }
       for (const [k, c] of counts) {
         const column = k.split("\0")[0];
         const col = plan.next.columns.find((x) => x.name === column);
         problems.push({ message: msg("表「{table}」：{n} 行不符合新的结构——{reason}"), params: { table: spec.name, n: c.n, reason: interpolateReason(c.reason, { ...c.params, column: col?.title || column }) } });
       }
-      for (const [column, m] of uniques) {
-        const dup = [...m.values()].filter((n) => n > 1).length;
-        if (dup) problems.push({ message: msg("表「{table}」：列「{column}」要设为唯一，但已有 {n} 组重复的值"), params: { table: spec.name, column, n: dup } });
-      }
+      constraints.forEach((u, i) => {
+        const dup = [...groups[i].values()].filter((g) => g.keys.length > 1);
+        if (!dup.length) return;
+        const label = u.columns.map((n) => `「${plan.next.columns.find((c) => c.name === n)?.title || n}」`).join("+");
+        if (!visible) {
+          problems.push({ message: msg("表「{table}」：{columns} 要设为唯一，但已有 {n} 组重复的值（在其他人的个人表或其他工作空间里，看不到具体内容）"), params: { table: spec.name, columns: label, n: dup.length }, duplicate: true });
+          return;
+        }
+        const shown = dup.slice(0, DUP_GROUPS_SHOWN).map((g) => {
+          const ids = g.keys.slice(0, DUP_ROWS_SHOWN).join(", ") + (g.keys.length > DUP_ROWS_SHOWN ? ` …(${g.keys.length})` : "");
+          return `${g.values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" / ")}（${ids}）`;
+        });
+        for (const g of dup.slice(0, 20)) duplicates.push({ table: spec.name, columns: u.columns, values: g.values, rows: g.keys.slice(0, 20) });
+        problems.push({
+          message: msg("表「{table}」：{columns} 要设为唯一，但已有 {n} 组重复的值：{groups}"),
+          params: { table: spec.name, columns: label, n: dup.length, groups: shown.join("；") + (dup.length > DUP_GROUPS_SHOWN ? " …" : "") },
+          duplicate: true,
+        });
+      });
     }
   }
   if (problems.length) {
     const first = problems[0];
-    throw new ApiError(400, msg("数据表结构的变更会让已有数据不合法，没有发布：{details}。请保留原来的列与类型，改用新加一列或新的表名"), {
+    // 只有重复：要做的是去重，不是改结构
+    const onlyDuplicates = problems.every((p) => p.duplicate);
+    const message = onlyDuplicates
+      ? msg("数据表已有重复的数据，加不了唯一约束，没有发布：{details}。先在资产库的这张表里删掉或改掉重复的行（括号里是行的 _id），再重新发布")
+      : msg("数据表结构的变更会让已有数据不合法，没有发布：{details}。请保留原来的列与类型，改用新加一列或新的表名");
+    throw new ApiError(400, message, {
       params: { details: problems.slice(0, 8).map((p) => interpolateReason(p.message, p.params)).join("；") },
       code: "schema_change_refused",
-      details: { problems: problems.slice(0, 20).map((p) => interpolateReason(p.message, p.params)), first: interpolateReason(first.message, first.params) },
+      details: { problems: problems.slice(0, 20).map((p) => interpolateReason(p.message, p.params)), first: interpolateReason(first.message, first.params), ...(duplicates.length ? { duplicates } : {}) },
     });
   }
 }
@@ -329,20 +358,31 @@ async function checkMembers(workspaceId: string, schema: StoredSchema, values: R
         throw new ApiError(400, msg("「{column}」要是工作空间成员的用户 id"), { params: { column: c.title || c.name }, code: "invalid_row", details: { column: c.name } });
 }
 
-function duplicate(h: TableHandle, column: string | null): never {
-  const col = column ? h.schema.columns.find((c) => c.name === column) : null;
-  if (!col) throw new ApiError(409, msg("已经有相同主键的行"), { code: "duplicate", details: { column: h.schema.primaryKey ?? "_id" } });
-  throw new ApiError(409, msg("「{column}」已经有相同的值"), { params: { column: col.title || col.name }, code: "duplicate", details: { column: col.name } });
+/** 唯一槽位 → 它对应的唯一约束（列上的 unique 或组合唯一）的列 */
+function constraintOfSlot(schema: StoredSchema, slot: "u1" | "u2"): string[] | null {
+  return uniqueConstraints(schema).find((u) => u.slot === slot)?.columns ?? null;
 }
 
-/** 唯一冲突是哪一列（数据库报错里带索引名 / 列名） */
-function duplicateColumnOf(h: TableHandle, e: unknown): string | null {
+/**
+ * 撞了唯一约束 → 409 unique_violation，details.columns 是这个约束的列（主键是 [主键列] 或 ["_id"]）。
+ * 应用的前端按 code 判断、按 columns 决定提示哪个输入框；message 已经是给人看的话。
+ */
+function duplicate(h: TableHandle, columns: string[] | null): never {
+  const cols = (columns ?? []).map((n) => h.schema.columns.find((c) => c.name === n)).filter(Boolean) as StoredSchema["columns"];
+  if (!cols.length) throw new ApiError(409, msg("已经有相同主键的行"), { code: "unique_violation", details: { columns: [h.schema.primaryKey ?? "_id"] } });
+  const names = cols.map((c) => c.name);
+  if (cols.length === 1) throw new ApiError(409, msg("「{column}」已经有相同的值"), { params: { column: cols[0].title || cols[0].name }, code: "unique_violation", details: { columns: names } });
+  throw new ApiError(409, msg("已经有一行的{columns}与这一行相同"), { params: { columns: cols.map((c) => `「${c.title || c.name}」`).join("+") }, code: "unique_violation", details: { columns: names } });
+}
+
+/** 唯一冲突是哪个约束（数据库报错里带索引名 / 列名） */
+function duplicateColumnsOf(h: TableHandle, e: unknown): string[] | null {
   const text = String((e as { message?: unknown })?.message ?? "") + String((e as { constraint?: unknown; driverError?: { constraint?: unknown } })?.driverError?.constraint ?? "");
-  for (const s of ["u1", "u2"] as const) if (new RegExp(`uq_table_rows_${s}|table_rows\\.${s}\\b`).test(text)) return activeColumns(h.schema).find((c) => c.slot === s)?.name ?? null;
+  for (const s of ["u1", "u2"] as const) if (new RegExp(`uq_table_rows_${s}|table_rows\\.${s}\\b`).test(text)) return constraintOfSlot(h.schema, s);
   return null;
 }
 
-/** 写入前查重：主键与唯一列（数据库的唯一约束兜底并发） */
+/** 写入前查重：主键与唯一约束（数据库的唯一索引兜底并发） */
 async function precheck(h: TableHandle, items: { key: string; slots: Record<string, unknown> }[], exceptKey?: string) {
   const keys = items.map((i) => i.key);
   if (new Set(keys).size !== keys.length) duplicate(h, null);
@@ -351,10 +391,10 @@ async function precheck(h: TableHandle, items: { key: string; slots: Record<stri
   for (const s of ["u1", "u2"] as const) {
     const vals = items.map((i) => i.slots[s]).filter((v) => v !== null && v !== undefined) as string[];
     if (!vals.length) continue;
-    const column = activeColumns(h.schema).find((c) => c.slot === s)?.name ?? null;
-    if (new Set(vals).size !== vals.length) duplicate(h, column);
+    const columns = constraintOfSlot(h.schema, s);
+    if (new Set(vals).size !== vals.length) duplicate(h, columns);
     const found = await repo(TableRows).find({ where: { tableId: h.id, [s]: In(vals) }, select: { key: true } });
-    if (found.some((x) => x.key !== exceptKey)) duplicate(h, column);
+    if (found.some((x) => x.key !== exceptKey)) duplicate(h, columns);
   }
 }
 
@@ -391,7 +431,7 @@ async function write<T>(h: TableHandle, fn: () => Promise<T>): Promise<T> {
       }),
     );
   } catch (e) {
-    if (isUniqueViolation(e)) duplicate(h, duplicateColumnOf(h, e));
+    if (isUniqueViolation(e)) duplicate(h, duplicateColumnsOf(h, e));
     throw e;
   }
 }

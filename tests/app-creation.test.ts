@@ -528,3 +528,23 @@ test("终审：查看者调创建接口是 403；发起失败不留空会话", a
   await assert.rejects(startAppBuild({ ...editor, agentScope: ["agent_other"] }, { mode: "describe", description: "做个表单", agentId: agent.id }, "zh"));
   assert.equal(await countRows("sessions"), before, "失败后会话被清掉");
 });
+
+test("第六轮走查：创建应用的会话名——给了应用名用应用名，否则是 ≤ 24 字的短标题", async () => {
+  const long = "活动报名表：填写姓名、邮箱、场次，同一邮箱同一场次不能重复报名，顶部按场次统计人数，还要报名名单分页和撤销";
+  const cases: [Record<string, unknown>, string][] = [
+    [{ description: `应用名叫「走查 6 · 活动报名表」。${long}` }, "走查 6 · 活动报名表"],
+    [{ description: long, name: "活动报名" }, "活动报名"],
+  ];
+  for (const [body, want] of cases) {
+    const r = await call(EDITOR, "/apps/create", "POST", { mode: "describe", ...body });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    await waitIdle(r.body.sessionId);
+    assert.equal((await call(EDITOR, `/sessions/${r.body.sessionId}`)).body.session.name, want);
+    if (body.name) assert.match(JSON.stringify((await call(EDITOR, `/sessions/${r.body.sessionId}`)).body), /应用名：活动报名/, "应用名也告诉 Agent");
+  }
+  const r = await call(EDITOR, "/apps/create", "POST", { mode: "describe", description: long });
+  await waitIdle(r.body.sessionId);
+  const name = (await call(EDITOR, `/sessions/${r.body.sessionId}`)).body.session.name as string;
+  assert.ok(Array.from(name).length <= 24 && name.endsWith("…"), name);
+  assert.ok(name.startsWith("活动报名表"), name);
+});

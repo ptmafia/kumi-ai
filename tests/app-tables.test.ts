@@ -92,7 +92,7 @@ test("insert / get / update / delete：系统字段、默认值、校验错误�
   await assert.rejects(leads(bob, "insert", { row: { name: "x", amount: "abc" } }), (e: any) => e.code === "invalid_row" && e.details.column === "amount");
   await assert.rejects(leads(bob, "insert", { row: { name: "x", nope: 1 } }), code("unknown_column"));
   await assert.rejects(leads(bob, "insert", { row: { name: "x", owner: "u_stranger" } }), (e: any) => e.code === "invalid_row" && e.details.column === "owner");
-  await assert.rejects(leads(bob, "insert", { row: { name: "Dup", email: "ann@x.com" } }), (e: any) => e.status === 409 && e.code === "duplicate" && e.details.column === "email");
+  await assert.rejects(leads(bob, "insert", { row: { name: "Dup", email: "ann@x.com" } }), (e: any) => e.status === 409 && e.code === "unique_violation" && JSON.stringify(e.details.columns) === '["email"]');
   await assert.rejects(call(bob, main.ref, "tables.insert", { table: "nope", row: {} }), (e: any) => e.status === 404 && e.code === "table_not_found");
   const u: any = await leads(bob, "update", { id: r._id, patch: { stage: "won", note: "签了", tags: null }, expectedUpdatedAt: r._updatedAt });
   assert.equal(u.stage, "won");
@@ -106,7 +106,7 @@ test("insert / get / update / delete：系统字段、默认值、校验错误�
   assert.equal(many.rows.length, 2);
   // insertMany 全有或全无
   await assert.rejects(leads(bob, "insertMany", { rows: [{ name: "ok" }, { amount: 1 }] }), (e: any) => e.code === "invalid_row" && e.details.index === 1);
-  await assert.rejects(leads(bob, "insertMany", { rows: [{ name: "a", email: "same@x.com" }, { name: "b", email: "same@x.com" }] }), code("duplicate"));
+  await assert.rejects(leads(bob, "insertMany", { rows: [{ name: "a", email: "same@x.com" }, { name: "b", email: "same@x.com" }] }), code("unique_violation"));
   assert.equal(await leads(bob, "count", { where: { name: { in: ["ok", "a", "b"] } } }), 0);
   for (const x of many.rows) await leads(bob, "delete", { id: x._id });
 });
@@ -120,7 +120,7 @@ test("主键：声明的列做主键，重复 409，不能改主键", async () =
   const s = (cap: string, args: Record<string, unknown>) => call(bob, app.ref, `tables.${cap}`, { table: "signups", ...args });
   const r: any = await s("insert", { row: { email: "A@b.co" } });
   assert.equal(r._id, "a@b.co");
-  await assert.rejects(s("insert", { row: { email: "a@b.co" } }), (e: any) => e.code === "duplicate");
+  await assert.rejects(s("insert", { row: { email: "a@b.co" } }), (e: any) => e.code === "unique_violation" && JSON.stringify(e.details.columns) === '["email"]');
   assert.equal(((await s("get", { id: "a@b.co" })) as any).seats, 1);
   await assert.rejects(s("update", { id: "a@b.co", patch: { email: "c@d.co" } }), code("primary_key_immutable"));
   assert.equal(((await s("update", { id: "a@b.co", patch: { email: "a@b.co", seats: 3 } })) as any).seats, 3);

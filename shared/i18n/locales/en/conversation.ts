@@ -1,5 +1,6 @@
 // 英文：conversation 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
+  "{n} 个已自行处理": "{n} handled by the agent",
   "进行中": "Running",
   "完成": "Done",
   "失败": "Failed",

@@ -26,7 +26,7 @@ import { SlashPicker } from "./SlashPicker";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
 import { ReferencePicker, type AgentGroupSource } from "./ReferencePicker";
-import { ResponderControl, ResponderPicker, type ResponderProps } from "./Responder";
+import { MentionNote, MentionPicker, MentionToken, type MentionProps } from "./Responder";
 import type { PickerHandle } from "./ComposerPicker";
 import { mentionAt, removeMention, type ReferenceRef } from "./references";
 import { argsFromForm, formFromArgs, quoteArgs, templateSchema } from "./templateParams";
@@ -48,8 +48,6 @@ type Props = {
   onStop: () => void;
   onUnarchive?: () => void;
   readonlyText?: string;
-  /** 底栏的「当前 Agent」：首页传可切换的选择器，会话里传只读的名字 */
-  agent?: ReactNode;
   /** undefined：按模式显示默认提示；null：不显示 */
   hint?: string | null;
   /**
@@ -88,11 +86,14 @@ type Props = {
   /** 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时） */
   approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string };
   /**
-   * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2）：底栏的「谁来回答」。给了就替代 agent。
+   * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2，2026-10-09 方案 A）：点名了就在输入框开头显示
+   * 「↪ Y ×」、上方一行「接下来由 Y 回答 · × 改回 X」；光标在开头按退格也改回。底栏不显示 Agent。
    */
-  responder?: ResponderProps;
-  /** `@` 选择器最上面的「Agent」组（会话里是点名，首页是换开始用的 Agent）；不给就只列资产 */
+  mention?: MentionProps;
+  /** `@` 选择器最上面的「请它来回答」组（只有会话里有）；不给就只列资产 */
   agentGroup?: AgentGroupSource;
+  /** 输入框为空时按 ↑：取回上一条消息（连同它的点名）；取回了返回 true */
+  onRecall?: () => boolean;
 };
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {
@@ -174,6 +175,17 @@ export function Composer(p: Props) {
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [popup]);
+  // 读屏：点名变了播一句——点了 Y「这条由 Y 回答」，改回（× / 退格 / 发送后自动）「已改回由 X 回答」
+  const mentionedId = p.mention?.current?.id ?? null;
+  const [announce, setAnnounce] = useState(() => (p.mention?.current ? t("这条由「{name}」回答", { name: p.mention.current.name }) : ""));
+  const prevMentioned = useRef(mentionedId);
+  useEffect(() => {
+    if (prevMentioned.current === mentionedId) return;
+    const m = p.mention;
+    setAnnounce(m?.current ? t("这条由「{name}」回答", { name: m.current.name }) : m ? t("已改回由「{name}」回答", { name: m.main.name }) : "");
+    prevMentioned.current = mentionedId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在点名的 Agent 变了时播
+  }, [mentionedId]);
   const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
   const toggleSendKey = () => {
     const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";
@@ -228,7 +240,7 @@ export function Composer(p: Props) {
     setPopup(null);
     focusText();
   };
-  /** @ 选择器里选了一个 Agent：去掉输入框里的「@查询词」（与选资产一致），交给调用方（会话里是点名，首页是换 Agent） */
+  /** @ 选择器里选了一个 Agent：去掉输入框里的「@查询词」（与选资产一致），交给调用方（点名，放进输入框开头） */
   const pickAgent = (a: Parameters<AgentGroupSource["onPick"]>[0]) => {
     if (popup?.type === "ref" && popup.inline) {
       const next = removeMention(text, popup.at);
@@ -239,8 +251,13 @@ export function Composer(p: Props) {
     p.agentGroup?.onPick(a);
   };
   const agentSource: AgentGroupSource | undefined = p.agentGroup ? { ...p.agentGroup, onPick: pickAgent } : undefined;
-  const responder = p.responder;
-  const canAskOther = !!responder && responder.options.length > 0 && !responder.locked && !readonly && (p.mode === "idle" || p.mode === "sending");
+  const mention = p.mention;
+  const mentioned = mention?.current ?? null;
+  const canAskOther = !!mention && mention.options.length > 0 && !mention.locked && !readonly && (p.mode === "idle" || p.mode === "sending");
+  const clearMention = () => {
+    mention?.onChange(null);
+    focusText(0);
+  };
   const pickReference = (r: ReferenceRef) => {
     if (popup?.type === "ref" && popup.inline) {
       const next = removeMention(text, popup.at);
@@ -286,9 +303,16 @@ export function Composer(p: Props) {
   const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther;
   const chips = !!chosen || references.length > 0 || attachments.length > 0;
   const inlinePicker = popup && (popup.type === "ref" || popup.type === "slash") && popup.inline;
-  // 当前回答者的选择器（从底栏或「+」菜单打开）：自带搜索框，键盘在它自己的搜索框里
 
   return (
+    <div data-composer-wrap>
+      {mentioned && mention && <MentionNote agent={mentioned} main={mention.main} locked={mention.locked} onClear={clearMention} />}
+      {/* 点名变了读屏播一句（标记本身不抢焦点） */}
+      {mention && (
+        <span className="sr-only" aria-live="polite">
+          {announce}
+        </span>
+      )}
     <div
       ref={root}
       data-composer-root
@@ -326,14 +350,14 @@ export function Composer(p: Props) {
       )}
       {popup && (
         <div className={cn("absolute inset-x-0 z-30", placement.side === "above" ? "bottom-full mb-2" : "top-full mt-2")}>
-          {popup.type === "agent" && responder && (
-            <ResponderPicker
-              {...responder}
+          {popup.type === "agent" && mention && (
+            <MentionPicker
+              {...mention}
               maxHeight={placement.maxHeight}
               onChange={(id) => {
                 setPopup(null);
                 focusText();
-                responder.onChange(id);
+                mention.onChange(id);
               }}
               onClose={closePopup}
               handle={pickerHandle}
@@ -407,6 +431,8 @@ export function Composer(p: Props) {
           )}
         </div>
       )}
+      <div className="flex min-w-0 items-start gap-1.5">
+      {mentioned && mention && <MentionToken agent={mentioned} main={mention.main} locked={mention.locked} onClear={readonly ? undefined : clearMention} />}
       <textarea
         ref={ref}
         data-composer
@@ -442,6 +468,17 @@ export function Composer(p: Props) {
             e.preventDefault();
             return;
           }
+          // 光标在开头（没有选中文字）按退格：先改回主 Agent（点名标记就在光标前面）
+          if (mentioned && e.key === "Backspace" && !isImeComposing(e) && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+            e.preventDefault();
+            clearMention();
+            return;
+          }
+          // 输入框为空时按 ↑：取回上一条消息（连同它的点名）
+          if (e.key === "ArrowUp" && !text && !chosen && p.onRecall && !isImeComposing(e) && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && p.mode === "idle" && p.onRecall()) {
+            e.preventDefault();
+            return;
+          }
           // 标签后面没有文字时按退格：去掉选定的命令
           if (chosen && e.key === "Backspace" && !text && !isImeComposing(e)) {
             e.preventDefault();
@@ -454,8 +491,9 @@ export function Composer(p: Props) {
           if (p.mode === "idle" && p.value.trim()) send();
           else if (p.mode === "steer") p.onSteer("steer");
         }}
-        className="block max-h-[40vh] min-h-6 w-full min-w-0 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
+        className="block max-h-[40vh] min-h-6 w-full min-w-0 flex-1 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
+      </div>
       <div className="mt-2 flex min-w-0 items-center gap-1">
         {plusMenu && (
           <DropdownMenu>
@@ -480,8 +518,8 @@ export function Composer(p: Props) {
                   <span className="text-micro text-ink-3">{t("也可以粘贴或拖进来")}</span>
                 </DropdownMenuItem>
               )}
-              {responder && responder.options.length > 0 && (
-                <DropdownMenuItem disabled={!canAskOther} title={responder.locked ?? undefined} onSelect={() => setPopup({ type: "agent" })}>
+              {mention && mention.options.length > 0 && (
+                <DropdownMenuItem disabled={!canAskOther} title={mention.locked ?? undefined} onSelect={() => setPopup({ type: "agent" })}>
                   <Bot />
                   <span className="flex-1">{t("请其他 Agent 回答")}</span>
                   <kbd className="font-sans text-micro text-ink-3">@</kbd>
@@ -524,21 +562,6 @@ export function Composer(p: Props) {
             }}
           />
         )}
-        {responder ? (
-          <div className="flex min-w-0 shrink items-center">
-            <ResponderControl
-              {...responder}
-              disabled={readonly}
-              onOpen={() => setPopup(popup?.type === "agent" ? null : { type: "agent" })}
-              onClear={() => {
-                responder.onChange(null);
-                focusText();
-              }}
-            />
-          </div>
-        ) : (
-          p.agent && <div className="flex min-w-0 shrink items-center">{p.agent}</div>
-        )}
         {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
         {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
         <span className="min-w-2 flex-1" />
@@ -562,6 +585,7 @@ export function Composer(p: Props) {
         {p.trailing}
         <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
       </div>
+    </div>
     </div>
   );
 }

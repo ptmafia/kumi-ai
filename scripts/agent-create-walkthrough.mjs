@@ -9,6 +9,8 @@
 //   取消新建问「放弃这个新 Agent？」；试用里等你回答时刷新编辑页，试用会话接回（提问还在）；等你回答时底栏计时停住、
 //   试用栏底栏的运行状态在 1280×800 / 1280×640 / 420 不截断；回答后「用时」的悬停提示写「另等你 N」。
 // 编辑页「高级 · 权限」的「允许保存记忆」与新建页同一条规则：随时可开、一并打开长期记忆；关掉不动长期记忆；关掉长期记忆它跟着关；保存重载一致。
+// 2026-10-10：起草按意图初始化——确认卡上有提示词模板、运行（档位与理由；连接不支持推理时不显示推理）、评估用例，能改能去掉；
+//   创建后模板与档位写进配置，评估用例写进这个 Agent 的默认评估集（标「起草生成，可修改」），质量页签里看得到。
 // 2026-10-09：「添加能力」里的「内置技能」是开关的视图（勾技能构建 = 打开「能创建技能」，反过来一样，保存重载一致）；开关按结果命名
 //   （能运行代码、处理文件（沙箱）/ 能创建技能 / 能做应用 / 能接入新系统）；工作空间没准备好时应用构建与「能做应用」灰着、写明原因。
 // 几何：1280×800、1280×640、420×800 × 中英日：新建页（描述、确认卡、头像弹层）与编辑页 4 个页签——不裁切、没有横向滚动、
@@ -80,6 +82,18 @@ const DRAFTS = {
     starters: ["帮我策划双 11 大促", "预算 20 万，怎么分配渠道", "复盘上次会员日活动"],
     interactiveCards: true,
     suggestions: [{ name: "Google Sheets", reason: "把预算表写进表格" }],
+    // 按意图初始化（2026-10-10）：模板（一个合规、一个名字要修）、运行档位、评估用例；模型连接不支持推理，reasoning 不收
+    templates: [
+      { name: "campaign-plan", description: "按预算出活动方案", content: "给 $1 策划一次活动，预算 $2", params: [{ name: "活动" }, { name: "预算" }] },
+      { name: "Weekly Review", description: "活动周复盘", content: "复盘本周活动：$1", params: [{ name: "活动名" }] },
+    ],
+    reasoning: { level: "medium", reason: "不支持推理的连接不该收" },
+    runLimit: { tier: "analysis", reason: "出方案要读数据、算预算，一小时够用。" },
+    evalCases: [
+      { input: "帮我策划双 11 大促，预算 30 万", expected: "有主题、时间线、渠道组合与预算拆分" },
+      { input: "策划一次活动", expected: "先问清目标、人群、预算和时间，不编数字" },
+      { input: "预算 20 万，怎么分配到小红书和抖音", expected: "给出拆分表并说明依据" },
+    ],
   }),
   en: () => ({
     name: "Campaign planner",
@@ -90,6 +104,13 @@ const DRAFTS = {
     capabilities: [{ handle: "T1", reason: "Budget math" }],
     starters: ["Plan our Black Friday campaign", "Split a $20k budget across channels"],
     interactiveCards: true,
+    templates: [{ name: "campaign-plan", description: "Plan a campaign for a budget", content: "Plan a campaign for $1 with a budget of $2", params: [{ name: "Campaign" }, { name: "Budget" }] }],
+    runLimit: { tier: "analysis", reason: "Planning reads data and does budget math; an hour is enough." },
+    evalCases: [
+      { input: "Plan our Black Friday campaign with $30k", expected: "Theme, timeline, channel mix, budget split" },
+      { input: "Plan a campaign", expected: "Ask for goal, audience, budget and dates first" },
+      { input: "Split $20k across Meta and Google", expected: "A split table with reasons" },
+    ],
     suggestions: [{ name: "Google Sheets", reason: "Write the budget sheet" }],
   }),
   ja: () => ({
@@ -101,6 +122,13 @@ const DRAFTS = {
     capabilities: [{ handle: "T1", reason: "予算の計算" }],
     starters: ["年末セールを企画して", "予算 200 万円の配分は？"],
     interactiveCards: true,
+    templates: [{ name: "campaign-plan", description: "予算からキャンペーンを企画", content: "$1 のキャンペーンを予算 $2 で企画して", params: [{ name: "キャンペーン" }, { name: "予算" }] }],
+    runLimit: { tier: "analysis", reason: "データを読み予算を計算するので 1 時間で足ります。" },
+    evalCases: [
+      { input: "年末セールを予算 300 万円で企画して", expected: "テーマ、スケジュール、チャネル構成、予算配分" },
+      { input: "キャンペーンを企画して", expected: "目標、ターゲット、予算、期間を先に確認する" },
+      { input: "予算 200 万円の配分は？", expected: "根拠付きの配分表" },
+    ],
     suggestions: [{ name: "Google Sheets", reason: "予算表を書き込む" }],
   }),
 };
@@ -435,6 +463,29 @@ try {
     await p.keyboard.press("Escape");
     await card().locator("[data-permission-summary]").getByText("写入前需确认 · 能创建技能").waitFor();
   });
+  // 2026-10-10：按意图初始化的几项（提示词模板、运行、评估用例）都在卡片上、能改能去掉
+  await step("确认卡-按意图初始化的几项", async () => {
+    const tpl = card().locator("[data-draft-templates]");
+    await tpl.getByText("/campaign-plan").waitFor();
+    await tpl.getByText("/weekly-review").waitFor();
+    await card().locator("[data-draft-run]").getByText("出方案要读数据、算预算，一小时够用。").waitFor();
+    check(!(await card().getByRole("combobox", { name: "推理深度" }).count()), "连接不支持推理时不显示推理深度");
+    await card().locator("[data-draft-evals]").getByText(/3 条 · 起草生成，可修改/).waitFor();
+    await geometry("确认卡（按意图初始化）");
+    await shot("确认卡-按意图初始化");
+    // 去掉一个模板
+    await tpl.getByRole("button", { name: "移除「/weekly-review」" }).click();
+    check(!(await tpl.getByText("/weekly-review").count()), "模板没去掉");
+    // 评估用例：打开对话框删掉一条、改一条
+    await card().locator("[data-draft-evals]").getByRole("button", { name: "查看与修改" }).click();
+    const dlg = p.getByRole("dialog");
+    await dlg.locator("[data-eval-case]").first().waitFor();
+    await shot("确认卡-评估用例对话框");
+    await dlg.getByRole("button", { name: "删除用例 3" }).click();
+    await dlg.getByRole("textbox", { name: "用例 1 期望要点" }).fill("有主题、时间线、渠道组合、预算拆分与预期 ROI");
+    await dlg.getByRole("button", { name: "完成" }).click();
+    await card().locator("[data-draft-evals]").getByText(/2 条 · 起草生成，可修改/).waitFor();
+  });
   let agentId = "";
   await step("创建并试用-存成草稿、落到试用", async () => {
     await createBtn().click();
@@ -450,7 +501,13 @@ try {
     check(a.data.avatar?.type === "image" && a.data.avatar.data.startsWith("data:image/") && a.data.avatar.thumb, "头像应是图片（256 + 64）");
     check(a.data.toolIds.length === 1 && a.data.interactiveUi === true && a.data.skillCreator === true && a.data.artifactEnabled === false && a.data.subAgentIds.length === 1, "能力不对：" + JSON.stringify({ t: a.data.toolIds, s: a.data.skillCreator, art: a.data.artifactEnabled, sub: a.data.subAgentIds }));
     check(a.data.soloMode === false && a.data.autoApprove.length === 0 && a.data.sandboxTools === false && a.data.memoryWrite === false, "权限不对：" + JSON.stringify({ solo: a.data.soloMode, auto: a.data.autoApprove, sb: a.data.sandboxTools }));
-    check(a.data.maxTurns === 200 && a.data.timeoutSeconds === 21600, "运行限制应默认 200 轮、6 小时：" + JSON.stringify([a.data.maxTurns, a.data.timeoutSeconds]));
+    check(a.data.maxTurns === 60 && a.data.timeoutSeconds === 3600, "运行限制应是起草挑的「分析」档（60 轮、1 小时）：" + JSON.stringify([a.data.maxTurns, a.data.timeoutSeconds]));
+    check(a.data.promptTemplates.length === 1 && a.data.promptTemplates[0].name === "campaign-plan" && a.data.promptTemplates[0].params?.length === 2, "提示词模板应只剩 campaign-plan：" + JSON.stringify(a.data.promptTemplates));
+    check(a.data.reasoningLevel === "off", "连接不支持推理，不该写推理深度：" + a.data.reasoningLevel);
+    const policy = (await api("GET", `/evals/agents/${agentId}/policy`)).body;
+    check(!!policy.defaultSetId, "评估用例应写进这个 Agent 的默认评估集");
+    const set = (await api("GET", `/evals/sets/${policy.defaultSetId}`)).body;
+    check(set.data.cases.length === 2 && set.data.cases.every((c) => c.tags?.includes("draft")) && set.data.cases[0].expectedOutput.includes("预期 ROI"), "评估集里的用例不对：" + JSON.stringify(set.data.cases));
     check(a.data.starters.length === 3 && a.data.description.includes("小红书"), "开场问题或介绍不对");
     const boot = (await api("GET", "/bootstrap")).body.resources.find((r) => r.id === agentId);
     check(boot.data.avatar.thumb && !boot.data.avatar.data, "bootstrap 只带缩略图");
@@ -551,6 +608,16 @@ try {
     const a = (await api("GET", `/resources/${agentId}`)).body;
     check(a.data.starters.at(-1) === "复盘双 11 的渠道效果", "开场问题没保存：" + JSON.stringify(a.data.starters));
   });
+  await step("编辑页-质量里有起草生成的默认评估集", async () => {
+    await p.goto(base + `/#/agents/${agentId}?tab=quality`);
+    const line = p.locator("[data-default-eval-set]");
+    await line.waitFor({ timeout: 10000 });
+    check(/2 条/.test(await line.innerText()) && /起草生成，可修改/.test(await line.innerText()), "默认评估集一行不对：" + (await line.innerText()));
+    await shot("编辑页-质量-默认评估集");
+    await line.getByRole("button", { name: "查看与修改" }).click();
+    await p.locator("[data-draft-case]").first().waitFor();
+    await shot("评估集-起草生成的用例");
+  });
   await step("侧栏 16px 头像回落成首字", async () => {
     await p.goto(base + "/#/");
     await p.waitForTimeout(500);
@@ -584,8 +651,8 @@ try {
         await p.getByRole("switch", { name: "Solo 模式" }).waitFor();
         await p.getByRole("spinbutton", { name: "最大轮数" }).waitFor();
         const limits = await p.getByRole("button", { name: /^运行限制/ }).innerText();
-        check(/200 轮 · 6 小时/.test(limits) && !/21600/.test(limits), "运行限制组摘要应写 200 轮 · 6 小时：" + limits);
-        await p.getByText("现在是 6 小时。", { exact: false }).first().waitFor();
+        check(/60 轮 · 1 小时/.test(limits) && !/3600/.test(limits), "运行限制组摘要应写起草挑的「分析」档 60 轮 · 1 小时：" + limits);
+        await p.getByText("现在是 1 小时。", { exact: false }).first().waitFor();
         await p.getByText("等你确认或回答的时间不算", { exact: false }).first().waitFor();
       }
       if (tab === "capabilities") {
@@ -684,7 +751,9 @@ try {
     await openCaps();
     check(!(await checked(memOn())), "重新载入后长期记忆应关着");
   });
-  // 2026-10-09：「添加能力」里的「内置技能」是开关的视图（取代 K-21）——勾技能构建 = 打开「能创建技能」，反过来也一样；
+  // 2026-10-10：起草按意图初始化——确认卡上有提示词模板、运行（档位与理由；连接不支持推理时不显示推理）、评估用例，能改能去掉；
+//   创建后模板与档位写进配置，评估用例写进这个 Agent 的默认评估集（标「起草生成，可修改」），质量页签里看得到。
+// 2026-10-09：「添加能力」里的「内置技能」是开关的视图（取代 K-21）——勾技能构建 = 打开「能创建技能」，反过来也一样；
   // 工作空间没准备好时应用构建不能勾、写明原因（所有者有「去设置」）；「高级」里「能做应用」同样灰着；保存重载一致
   await step("编辑页-内置技能与开关双向联动", async () => {
     const checked = async (el) => (await el.getAttribute("aria-checked")) === "true";
@@ -779,7 +848,7 @@ try {
     await p.locator('header[aria-label="编辑器页头"]').getByRole("button", { name: "保存", exact: true }).click();
     await p.getByRole("tab", { name: "高级", selected: true }).waitFor();
     await p.waitForFunction(() => document.activeElement?.id === "agent-field-maxTurns", null, { timeout: 5000 });
-    await p.getByRole("spinbutton", { name: "最大轮数" }).fill("200");
+    await p.getByRole("spinbutton", { name: "最大轮数" }).fill("60");
   });
   await step("起草失败-给重试与手动填写", async () => {
     await p.goto(base + "/#/agents/new");

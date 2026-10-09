@@ -67,7 +67,8 @@ export type AgentQuality = {
   low?: EvalResult[];
   policy: { enabled: boolean; samplePercent: number };
 };
-export type EvalPolicy = { agentId: string; enabled: boolean; samplePercent: number; metrics: EvalMetricSpec[]; judge: Partial<JudgeConfig> };
+/** defaultSetId：这个 Agent 的默认评估集（新建时起草生成的用例写在这里）；没有时 null */
+export type EvalPolicy = { agentId: string; enabled: boolean; samplePercent: number; metrics: EvalMetricSpec[]; judge: Partial<JudgeConfig>; defaultSetId?: string | null };
 export type EvalSetCase = { id: string; input: string; expectedOutput?: string; context?: string[]; expectedTools?: string[]; expectedUi?: string[]; tags?: string[]; sourceRunId?: string; baseline?: CaseBaseline };
 export type GoldenSet = { id: string; name: string; description: string; cases: number };
 export type EvalSet = { id: string; name: string; permission: string; data: { cases: EvalSetCase[]; description?: string } };

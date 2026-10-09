@@ -22,6 +22,10 @@ import {
   type CapabilityRef,
   type DraftSuggestion,
   type ResourceCapabilityKind,
+  RUN_TIERS,
+  type DraftEvalCase,
+  type DraftTemplate,
+  type RunTier,
 } from "../../../../shared/agent-draft.ts";
 import { t } from "@/lib/i18n";
 import { LIMITS, newAgentDraft, toSavePayload, validateAgent, type AgentDraft } from "../model";
@@ -44,6 +48,14 @@ export type CardState = {
   reasons: Record<string, string>;
   suggestions: DraftSuggestion[];
   providerId: string;
+  /** 按意图初始化（2026-10-10）：提示词模板（0–2 个，可改可删） */
+  templates: DraftTemplate[];
+  /** 推理深度：null = 不设（模型不支持推理，或手动填写）；level 与起草理由 */
+  reasoning: { level: AgentConfig["reasoningLevel"]; reason: string } | null;
+  /** 运行限制档位与理由 */
+  runLimit: { tier: RunTier; reason: string };
+  /** 评估用例：创建后写进这个 Agent 的默认评估集 */
+  evalCases: DraftEvalCase[];
 };
 
 /** 起草结果 → 卡片 */
@@ -63,6 +75,10 @@ export function cardFromDraft(r: AgentDraftResult, providerId: string): CardStat
     reasons: d.reasons,
     suggestions: r.suggestions,
     providerId,
+    templates: d.templates ?? [],
+    reasoning: d.reasoning ?? null,
+    runLimit: d.runLimit ?? { tier: "long", reason: "" },
+    evalCases: d.evalCases ?? [],
   };
 }
 
@@ -81,6 +97,10 @@ export function manualCard(description: string, providerId: string): CardState {
     reasons: {},
     suggestions: [],
     providerId,
+    templates: [],
+    reasoning: null,
+    runLimit: { tier: "long", reason: "" },
+    evalCases: [],
   };
 }
 
@@ -129,11 +149,20 @@ export function cardToPayload(c: CardState, resources: Resource[]): { name: stri
     skillCreator: c.permissions.skillCreator,
     appCreator: c.permissions.appCreator && c.permissions.sandboxTools,
     integrationCreator: c.permissions.integrationCreator,
+    // 按意图初始化的几项：模板、推理（模型连接支持时）、运行限制档位
+    promptTemplates: c.templates,
+    ...(c.reasoning && reasoningSupported(c.providerId, resources) ? { reasoningLevel: c.reasoning.level } : {}),
+    maxTurns: String(RUN_TIERS[c.runLimit.tier].maxTurns),
+    timeoutSeconds: String(RUN_TIERS[c.runLimit.tier].timeoutSeconds),
   };
   return toSavePayload(draft, resources);
 }
 
-export type CardErrors = Partial<Record<"name" | "prompt" | "description" | "starters", string>>;
+/** 这个模型连接支持推理吗（卡片上的「推理」行、创建时带不带推理深度都按它） */
+export const reasoningSupported = (providerId: string, resources: Resource[]): boolean =>
+  providerId !== "demo" && !!(resources.find((r) => r.kind === "provider" && r.id === providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
+
+export type CardErrors = Partial<Record<"name" | "prompt" | "description" | "starters" | "templates" | "evalCases", string>>;
 /** 「创建并试用」前的检查：指令为空时提示「写一句话或选一个示例」（用户决定 3）；其余与编辑器 validateAgent 相同 */
 export function validateCard(c: CardState, resources: Resource[]): CardErrors {
   const e: CardErrors = {};
@@ -144,13 +173,17 @@ export function validateCard(c: CardState, resources: Resource[]): CardErrors {
   if (full.description) e.description = full.description;
   const starter = Object.entries(full).find(([k]) => k.startsWith("starters"));
   if (starter) e.starters = starter[1];
+  // 提示词模板：与编辑页同一套校验（名字规则、正文不能为空、不重名）
+  const tpl = Object.entries(validateAgent({ ...newAgentDraft({ resources }), prompt: " ", promptTemplates: c.templates }, { resources })).find(([k]) => k.startsWith("promptTemplates"));
+  if (tpl) e.templates = tpl[1];
+  if (c.evalCases.some((x) => !x.input.trim())) e.evalCases = t("评估用例的输入不能为空");
   return e;
 }
 
 /** 卡片改过没有（「换一版」前要不要确认） */
 export function cardEdited(c: CardState, original: CardState | null): boolean {
   if (!original) return false;
-  const pick = (x: CardState) => JSON.stringify([x.name, x.description, x.prompt, x.color, x.avatar ?? null, x.starters, x.capabilities.map(capabilityKey).sort(), x.providerId, x.permissions]);
+  const pick = (x: CardState) => JSON.stringify([x.name, x.description, x.prompt, x.color, x.avatar ?? null, x.starters, x.capabilities.map(capabilityKey).sort(), x.providerId, x.permissions, x.templates, x.reasoning, x.runLimit, x.evalCases]);
   return pick(c) !== pick(original);
 }
 

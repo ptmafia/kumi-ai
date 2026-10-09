@@ -263,7 +263,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
               {active === "quality" && (
                 <div className="flex flex-col gap-3 py-5">
                   <p className="m-0 text-caption text-ink-3">{t("给这个 Agent 的真实运行打分，持续看质量。")}</p>
-                  <AgentEvalSection agentId={agentId} readOnly={!canEdit} />
+                  <AgentEvalSection agentId={agentId} agentName={d.name} readOnly={!canEdit} />
                 </div>
               )}
             </div>

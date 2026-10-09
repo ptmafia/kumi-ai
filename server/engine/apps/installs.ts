@@ -211,11 +211,13 @@ export async function getInstall(ctx: Context, ref: AppRef): Promise<AppInstallS
   return stateOf(ctx, await loadApp(ctx, ref), await installRow(ctx, ref));
 }
 
-/** 工具与出网主机的指纹：名字、effect、是否要审批、参数与 network（审查 I4） */
+/** 工具与出网主机的指纹：名字、effect、是否要审批、参数、界面、可见范围、预览与 network（审查 I4；manifest v2 交互卡片 §5.3） */
 export function toolsDigestOf(m: AppManifest): string {
   return sha(
     JSON.stringify({
-      tools: [...m.tools].sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({ n: t.name, e: t.effect, a: !!t.approval, p: t.parameters })),
+      tools: [...m.tools]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((t) => ({ n: t.name, e: t.effect, a: !!t.approval, p: t.parameters, u: t.ui ?? null, v: t.visibility ?? null, pv: t.preview ?? null })),
       network: [...m.network].sort(),
     }),
   );

@@ -3,7 +3,7 @@ name: creative-review
 description: 有多版文案或素材需要挑选，或用户提到让同事 / 主管 / 法务看一下时使用。讲怎么用对比卡片展示多个版本、什么时候建议发起评审、评审结论回来后怎么改。
 metadata:
   builtin: "true"
-  version: "1.0"
+  version: "1.1"
 ---
 
 # 创意评审
@@ -18,8 +18,13 @@ metadata:
 
 - 用户自己能定的（个人账号、日常小改动）：直接让他在卡片上选。
 - 涉及品牌调性、法务风险（功效、价格、比较广告），或用户提到「让主管 / 法务 / 同事看一下」：建议发起评审。会话里有 `start_review` 工具时用它（会先请用户确认评审人和截止时间）；没有时建议用户把这张卡片「存到资产库」后分享给同事。
+- `start_review({ stepId, reviewerIds?, dueAt?, instructions? })`：`stepId` 是那张 `compare` / `checklist` / 渠道预览卡片的 `[step:…]`；不知道评审人是谁时 `reviewerIds` 留空，用户会在确认卡里选；`instructions` 写清要看什么（「重点看有没有绝对化用语」）。
+- 也可以在卡片上放一个 `{ "id": "rv", "label": "请同事评审", "kind": "review" }` 按钮，让用户自己发起。
+- 发起后不要等：告诉用户谁在评审、截止时间，这一轮就结束。
 
 ## 3. 评审结论回来以后
+
+评审结束后，会话里会出现一条带 `<review_result>` 的消息：`summary.items` 是每项的通过 / 退回 / 弃权数、平均分、批注，`summary.overall` 是每人的整体意见，`reason` 是 `all_responded`（都评完了）/ `manual`（发起人提前结束）/ `expired`（到期，可能有人没评）。
 
 1. 先复述结论：几版通过、几版退回、关键批注是什么。
 2. 按批注逐条修改，改了什么写清楚（「按法务意见去掉了『最低价』」）。

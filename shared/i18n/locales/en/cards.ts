@@ -152,5 +152,6 @@ const dict: Record<string, string> = {
   "信息不全时用一张表单问齐目标、预算、时间、人群和渠道，再写 brief。": "When details are missing, ask for the goal, budget, dates, audience and channels in one form, then write the brief.",
   "chart::其他": "Other",
   "「{title}」已被下面的卡片取代": "\"{title}\" was replaced by the card below",
+  "来自 MCP 服务「{name}」": "From MCP server \"{name}\"",
 };
 export default dict;

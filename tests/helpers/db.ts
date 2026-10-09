@@ -136,6 +136,8 @@ const TABLE_ENTITY = {
   app_tokens: "AppTokens",
   session_sandboxes: "SessionSandboxes",
   session_references: "SessionReferences",
+  session_ui_context: "SessionUiContext",
+  mcp_ui_resources: "McpUiResources",
   publish_locks: "PublishLocks",
   invites: "Invites",
   system_meta: "SystemMeta",
@@ -165,6 +167,9 @@ const TABLE_ENTITY = {
   eval_policies: "EvalPolicies",
   asset_integrations: "AssetIntegrations",
   integration_credentials: "IntegrationCredentials",
+  asset_reviews: "AssetReviews",
+  review_reviewers: "ReviewReviewers",
+  review_responses: "ReviewResponses",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

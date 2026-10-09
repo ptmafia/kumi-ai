@@ -228,7 +228,9 @@ export type RunEventEffect =
   | { type: "memorySaved"; name: string }
   | { type: "artifactCreated" }
   | { type: "skillCreated"; name: string; replaced: boolean }
-  | { type: "finished" };
+  | { type: "finished" }
+  /** 评审单的进度变了（review_updated，交互卡片 §9）：卡片下方的状态条重新拉取 */
+  | { type: "reviewUpdated" };
 
 /**
  * 一条事件要触发的副作用（toast / refresh / 运行结束后重新拉取），纯函数。
@@ -237,6 +239,8 @@ export type RunEventEffect =
  */
 export function runEventEffect(e: RunEvent, boundary: FreshBoundary): RunEventEffect | null {
   if (e.type === "run_finished") return { type: "finished" };
+  // 回放到的也要刷新：状态条只是按最新数据重拉一次
+  if (e.type === "review_updated") return { type: "reviewUpdated" };
   if (!isFresh(e, boundary)) return null;
   if (e.type === "memory_saved") return { type: "memorySaved", name: String(e.data?.name ?? "") };
   if (e.type === "artifact_created") return { type: "artifactCreated" };

@@ -22,7 +22,8 @@ import type { ToolContext } from "../tools";
 
 export const ASK_USER = "ask_user";
 
-export type QuestionArgs = { title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean };
+/** from：问题不是 Agent 自己问的时写明来源（外部 MCP 服务的 elicitation），提问卡上显示「来自 MCP 服务「X」」 */
+export type QuestionArgs = { title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; from?: { kind: "mcp"; name: string } };
 export type QuestionStatus = "awaiting_input" | "answered" | "skipped" | "expired";
 /** ask_user 工具结果的 details（界面靠它在刷新后显示已回答的内容） */
 export type QuestionDetails = QuestionArgs & {
@@ -34,7 +35,7 @@ export type QuestionDetails = QuestionArgs & {
   answeredBy?: string;
   answeredAt?: number;
 };
-type Outcome = { kind: "answered"; values: FormValues; by: string; at: number } | { kind: "skipped"; by: string; at: number } | { kind: "timeout" } | { kind: "cancelled" };
+export type Outcome = { kind: "answered"; values: FormValues; by: string; at: number } | { kind: "skipped"; by: string; at: number } | { kind: "timeout" } | { kind: "cancelled" };
 
 // i18n-ignore：给模型看的固定句子（中文，模型按用户语言回复）
 const NOBODY = "没人回答：按最合理的假设继续，并在最终回复里列出你做的假设";
@@ -115,80 +116,89 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       const norm = normalizeFormSchema(p.form);
       if (!norm.ok) throw new Error(`表单不对：${translate("zh", norm.error.message, norm.error.params)}`);
       const q: QuestionArgs = { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
-      const ctx = tc.ctx;
-      const cfg = (await resource(ctx, tc.agentId, "agent")).data as AgentConfig;
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);
-      // 每次调用时现判一次：运行中切到了全自动（Solo）就不再等人
-      const avail = await uiAvailability(tc, cfg, { runId: tc.runId });
-      if (avail.askUser === "record") return resultOf(aid, q, { kind: "eval" });
-      if (avail.askUser !== "on") return resultOf(aid, q, { kind: "unavailable" });
-
-      const old = await repo(Actions).findOneBy({ id: aid });
-      const done = old ? outcomeOfRow(old) : undefined;
-      if (done) return resultOf(aid, q, done);
-      const wait = openWait<Outcome>({ actionId: aid, runId: tc.runId, onRelease: () => ({ kind: "cancelled" }) });
-      if (!old) {
-        try {
-          await repo(Actions).insert({
-            id: aid,
-            workspaceId: ctx.workspaceId,
-            runId: tc.runId,
-            toolCallId,
-            name: q.title,
-            args: JSON.stringify(q),
-            status: "awaiting_input",
-            result: null,
-            kind: "question",
-            createdAt: now(),
-            updatedAt: now(),
-          });
-        } catch (e) {
-          wait.unregister();
-          throw e;
-        }
-      }
-      const rid = tc.runId;
-      const agent = await resource(ctx, tc.agentId, "agent");
-      const required = { actionId: aid, toolCallId, name: q.title, agentId: tc.agentId, ...liveRedactor(ctx.workspaceId)(q) };
-      if (!wait.settled) {
-        emit(ctx, rid, "input_required", required);
-        // 子 Agent 的提问与确认一样转发到顶层运行（前端只订阅顶层），名字加子 Agent 前缀
-        const root = rootRunOf(rid);
-        if (root !== rid) emit(ctx, root, "input_required", { ...required, name: `${agent.name} · ${q.title}`, source: agent.name });
-      }
-      const outcome: Outcome = await waitForHuman<Outcome>(wait, {
-        runId: rid,
-        timeoutMs: (cfg.approvalTimeoutSeconds || 1800) * 1000,
-        onTimeout: () => ({ kind: "timeout" }),
-        poll: async () => {
-          const row = await repo(Actions).findOneBy({ id: aid });
-          return row ? outcomeOfRow(row) : undefined;
-        },
-        remind: async (stillWaiting) => {
-          const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
-          if (!run || !stillWaiting()) return;
-          const { notify } = await import("../../assets/notifications");
-          if (!stillWaiting()) return;
-          await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation" } });
-        },
-      });
-      if (outcome.kind === "timeout" || outcome.kind === "cancelled") {
-        // 超时不是拒绝：落 expired，模型按假设继续
-        const changed = await repo(Actions).update({ id: aid, status: "awaiting_input" }, { status: "expired", updatedAt: now() });
-        if (changed.affected) {
-          const ev = { actionId: aid, skipped: true, expired: true };
-          emit(ctx, rid, "input_answered", ev);
-          if (rootRunOf(rid) !== rid) emit(ctx, rootRunOf(rid), "input_answered", ev);
-        } else {
-          // 刚好有人回答了：以库里的为准
-          const row = await repo(Actions).findOneBy({ id: aid });
-          const late = row ? outcomeOfRow(row) : undefined;
-          if (late && late.kind !== "timeout") return resultOf(aid, q, late as Outcome);
-        }
-      }
-      return resultOf(aid, q, outcome);
+      return resultOf(aid, q, await askHuman(tc, aid, toolCallId, q));
     },
   };
+}
+
+
+/**
+ * 向人要信息、等回答（ask_user 与外部 MCP 的 elicitation 共用）：插一条 kind=question 的操作记录、发 input_required（子 Agent 的转发到顶层）、
+ * 用等人机制等（跨实例轮询、超时、提醒、取消解除），超时落 expired。评估运行返回 eval，没人能回答返回 unavailable。重放时库里已有结果直接返回。
+ */
+export async function askHuman(tc: ToolContext, aid: string, toolCallId: string, q: QuestionArgs): Promise<Outcome | { kind: "eval" } | { kind: "unavailable" }> {
+    const ctx = tc.ctx;
+    const cfg = (await resource(ctx, tc.agentId, "agent")).data as AgentConfig;
+    // 每次调用时现判一次：运行中切到了全自动（Solo）就不再等人
+    const avail = await uiAvailability(tc, cfg, { runId: tc.runId });
+    if (avail.askUser === "record") return { kind: "eval" };
+    if (avail.askUser !== "on") return { kind: "unavailable" };
+
+    const old = await repo(Actions).findOneBy({ id: aid });
+    const done = old ? outcomeOfRow(old) : undefined;
+    if (done) return done;
+    const wait = openWait<Outcome>({ actionId: aid, runId: tc.runId, onRelease: () => ({ kind: "cancelled" }) });
+    if (!old) {
+      try {
+        await repo(Actions).insert({
+          id: aid,
+          workspaceId: ctx.workspaceId,
+          runId: tc.runId,
+          toolCallId,
+          name: q.title,
+          args: JSON.stringify(q),
+          status: "awaiting_input",
+          result: null,
+          kind: "question",
+          createdAt: now(),
+          updatedAt: now(),
+        });
+      } catch (e) {
+        wait.unregister();
+        throw e;
+      }
+    }
+    const rid = tc.runId;
+    const agent = await resource(ctx, tc.agentId, "agent");
+    const required = { actionId: aid, toolCallId, name: q.title, agentId: tc.agentId, ...liveRedactor(ctx.workspaceId)(q) };
+    if (!wait.settled) {
+      emit(ctx, rid, "input_required", required);
+      // 子 Agent 的提问与确认一样转发到顶层运行（前端只订阅顶层），名字加子 Agent 前缀
+      const root = rootRunOf(rid);
+      if (root !== rid) emit(ctx, root, "input_required", { ...required, name: `${agent.name} · ${q.title}`, source: agent.name });
+    }
+    const outcome: Outcome = await waitForHuman<Outcome>(wait, {
+      runId: rid,
+      timeoutMs: (cfg.approvalTimeoutSeconds || 1800) * 1000,
+      onTimeout: () => ({ kind: "timeout" }),
+      poll: async () => {
+        const row = await repo(Actions).findOneBy({ id: aid });
+        return row ? outcomeOfRow(row) : undefined;
+      },
+      remind: async (stillWaiting) => {
+        const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
+        if (!run || !stillWaiting()) return;
+        const { notify } = await import("../../assets/notifications");
+        if (!stillWaiting()) return;
+        await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation" } });
+      },
+    });
+    if (outcome.kind === "timeout" || outcome.kind === "cancelled") {
+      // 超时不是拒绝：落 expired，模型按假设继续
+      const changed = await repo(Actions).update({ id: aid, status: "awaiting_input" }, { status: "expired", updatedAt: now() });
+      if (changed.affected) {
+        const ev = { actionId: aid, skipped: true, expired: true };
+        emit(ctx, rid, "input_answered", ev);
+        if (rootRunOf(rid) !== rid) emit(ctx, rootRunOf(rid), "input_answered", ev);
+      } else {
+        // 刚好有人回答了：以库里的为准
+        const row = await repo(Actions).findOneBy({ id: aid });
+        const late = row ? outcomeOfRow(row) : undefined;
+        if (late && late.kind !== "timeout") return late as Outcome;
+      }
+    }
+    return outcome;
 }
 
 /** 回答里有字段不合规：接口返回 400 与逐字段错误 */

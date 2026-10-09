@@ -10,7 +10,7 @@ import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /** ask_user 的问题（来自 input_required 事件，或刷新后来自工具结果的 details） */
-export type Question = { actionId?: string; title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; source?: string };
+export type Question = { actionId?: string; title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; source?: string; from?: { kind: "mcp"; name: string } };
 /** 回答之后的状态（工具结果 details） */
 export type QuestionResult = { status: "answered" | "skipped" | "expired" | "unavailable"; values?: FormValues };
 export type AnswerOutcome = { ok: true } | { ok: false; fields?: Record<string, string>; message?: string };
@@ -103,6 +103,11 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
           {question.source && (
             <StatusPill tone="neutral" icon={null}>
               {t("来自子 Agent · {source}", { source: question.source })}
+            </StatusPill>
+          )}
+          {question.from?.kind === "mcp" && (
+            <StatusPill tone="neutral" icon={null}>
+              {t("来自 MCP 服务「{name}」", { name: question.from.name })}
             </StatusPill>
           )}
         </div>

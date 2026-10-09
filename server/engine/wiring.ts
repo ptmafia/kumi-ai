@@ -48,6 +48,7 @@ import {
   now,
   ApiError,
   audit,
+  authorize,
   type Context,
 } from "../store";
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
@@ -71,7 +72,7 @@ import { listAssets } from "../assets/repo";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
 import type { LoadedAsset } from "../assets/repo";
-import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
+import { applyRunCommand, enqueueRunCommand, nextRunQueuers, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
 import { openRootSpan } from "./telemetry";
@@ -1394,10 +1395,10 @@ async function driveKumiRun(
     await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
   // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，
   // 别人对这个会话的导航会在 SDK 内部触发一次"续跑"，把排着的消息消费掉。
-  let queuedNext: string[] = [];
+  let queuedNext: { text: string; by: string }[] = [];
   if (mainLane) {
     try {
-      queuedNext = await drainNextRunQueue(mainLane);
+      queuedNext = await drainNextRunQueue(mainLane, ctx.userId);
     } catch (e) {
       console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
     }
@@ -1405,7 +1406,7 @@ async function driveKumiRun(
   // 服务升级（排空中 / 被排空中止）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送
   // （终审 I6：以前会被静默留在队列里）。在 run_finished 之前发，前端事件流还开着
   if (queuedNext.length && finalStatus !== "cancelled" && (isDraining() || finalStatus === "interrupted"))
-    emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${queuedNext.join("\n\n")}` });
+    emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${queuedNext.map((q) => q.text).join("\n\n")}` });
 
   const releaseSession = () =>
     repo(Sessions).update(
@@ -1499,9 +1500,11 @@ async function driveKumiRun(
   // 会话锁已释放，取出所有 nextRun 项、从队列里取消、合成一条新输入发起新一轮。
   // 用户停止运行（cancelled）时只丢弃，不接力。
   // 排空中（服务升级）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送（终审 I6：以前会被静默留在队列里）
+  // 接力的身份：新一轮以**排这条的人**的身份运行（他的权限、审计记他），不是原运行的发起人。连续同一个人排的合成一条；
+  // 不同的人排的：第一个人的发起新一轮，其余的按顺序再排进这一轮的 nextRun（各自的身份），依次接力。
   if (queuedNext.length && finalStatus !== "cancelled" && finalStatus !== "interrupted" && !isDraining()) {
-    // 「排到下一轮」接力的新运行由会话的主 Agent 回答：没 @ 的消息都由主 Agent 回答（§2.5）
-    void runWithHarness(ctx, mainAgentId, sessionId, queuedNext.join("\n\n")).catch((e) =>
+    // 接力的新一轮由会话的主 Agent 回答（没 @ 的消息都由主 Agent 回答，§2.5），以排这条的人的身份运行
+    void relayNextRun(ctx.workspaceId, mainAgentId, sessionId, queuedNext).catch((e) =>
       console.warn("[wiring] nextRun 接力发起失败：" + (e instanceof Error ? e.message : String(e))),
     );
   }
@@ -1544,17 +1547,43 @@ function cancelledStatus(runId: string): string {
   return harnessCancelReasons.get(runId) === SERVER_RESTART_REASON ? "interrupted" : "cancelled";
 }
 
-/** 取出并取消 lane 上所有排着的 nextRun 消息，返回它们的文本（顺序保持）。 */
-async function drainNextRunQueue(lane: AgentLane): Promise<string[]> {
+/** 取出并取消 lane 上所有排着的 nextRun 消息，返回它们的文本与排它的人（顺序保持；不知道是谁排的按原运行的发起人）。 */
+async function drainNextRunQueue(lane: AgentLane, fallbackUserId: string): Promise<{ text: string; by: string }[]> {
   const w = await lane.watch(BACKGROUND_CONTEXT);
   const items = w.snapshot.queues.filter((q) => q.kind === "nextRun" && q.type === "message");
   w.unsubscribe();
-  const texts: string[] = [];
+  const out: { text: string; by: string }[] = [];
   for (const q of items) {
     const r = await lane.cancelQueued(q.entryId, BACKGROUND_CONTEXT);
-    if (r.ok && r.value.kind === "cancelled") texts.push(queuedMessageText((q as { message: unknown }).message));
+    const by = nextRunQueuers.get(q.entryId) ?? fallbackUserId;
+    nextRunQueuers.delete(q.entryId);
+    if (r.ok && r.value.kind === "cancelled") out.push({ text: queuedMessageText((q as { message: unknown }).message), by });
   }
-  return texts;
+  return out;
+}
+
+/**
+ * nextRun 接力：按排的人分组（连续同一个人的合成一条），第一组以那个人的身份发起新一轮，其余各组以各自的身份排进新一轮的 nextRun。
+ * 身份按接力时的成员关系重新取（角色变了用新角色；已经不是成员的那一组丢弃）。
+ */
+async function relayNextRun(workspaceId: string, agentId: string, sessionId: string, items: { text: string; by: string }[]): Promise<void> {
+  const groups: { by: string; texts: string[] }[] = [];
+  for (const it of items) {
+    const last = groups.at(-1);
+    if (last && last.by === it.by) last.texts.push(it.text);
+    else groups.push({ by: it.by, texts: [it.text] });
+  }
+  let newRunId: string | null = null;
+  for (const g of groups) {
+    const who = await authorize(g.by, workspaceId).catch(() => null);
+    if (!who) {
+      console.warn(`[wiring] nextRun 接力：排这条的人 ${g.by} 已经不是工作空间成员，丢弃`);
+      continue;
+    }
+    const text = g.texts.join("\n\n");
+    if (!newRunId) newRunId = (await runWithHarness(who, agentId, sessionId, text)).runId;
+    else await steerKumiRun(who, newRunId, text, "nextRun");
+  }
 }
 function queuedMessageText(m: unknown): string {
   const msg = m as { content?: unknown };

@@ -26,6 +26,8 @@ export type ConnectionDraft = {
   transport: "streamable-http" | "sse";
   auth: AuthMode;
   enabledTools: string[];
+  /** 在会话里显示它的界面（MCP Apps） */
+  uiEnabled: boolean;
 };
 export type ConnField = "name" | "description" | "url" | "headersText" | "schemaText";
 export type ConnErrors = Partial<Record<ConnField, string>>;
@@ -73,6 +75,7 @@ export function draftFromResource(kind: ConnKind, r: Resource | null): Connectio
     method: d.method ?? "POST",
     schemaText: pretty(d.schema ?? (kind === "tool" ? DEFAULT_TOOL_SCHEMA : {})),
     enabled: d.enabled ?? true,
+    uiEnabled: d.uiEnabled === true,
     transport: d.transport === "sse" ? "sse" : "streamable-http",
     auth: d.auth === "oauth" || d.auth === "none" ? d.auth : "bearer",
     enabledTools: [...(d.enabledTools ?? [])],
@@ -238,6 +241,7 @@ export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original
           headers,
           approval: d.approval,
           enabledTools: d.enabledTools,
+          uiEnabled: d.uiEnabled,
           ...(original?.data?.lastChecked ? { lastChecked: original.data.lastChecked } : {}),
         };
   const secretAllowed = kind === "tool" ? d.type === "http" : d.auth === "bearer";

@@ -218,7 +218,7 @@ export function ConnectionFields({
       )}
 
       {kind === "tool" && (
-        <FormRow id={id("schema")} label={t("参数定义")} help={d.type === "builtin" ? t("内置工具的参数是固定的，改了也不会生效。") : t("告诉模型调用时要填哪些参数（JSON Schema 格式）。照默认示例改字段名和说明即可，最外层保持 \"type\": \"object\"。")} error={errors.schemaText}>
+        <FormRow id={id("schema")} label={t("参数定义")} help={d.type === "builtin" ? t("内置工具的参数是固定的，不能改。") : t("告诉模型调用时要填哪些参数（JSON Schema 格式）。照默认示例改字段名和说明即可，最外层保持 \"type\": \"object\"。")} error={errors.schemaText}>
           {(a) => <Textarea {...a} rows={8} spellCheck={false} className={code} value={d.schemaText} readOnly={readOnly || d.type === "builtin"} onChange={(e) => set("schemaText", e.target.value)} />}
         </FormRow>
       )}

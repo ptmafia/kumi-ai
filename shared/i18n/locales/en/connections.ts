@@ -452,7 +452,6 @@ const dict: Record<string, string> = {
   "保存时会移除已保存的令牌": "The saved token will be removed when you save",
   "输入访问令牌": "Enter access token",
   "只填不含密钥的请求头，例如 {\"X-Team\": \"growth\"}；不确定就留空。密钥要放在别的请求头里（比如 X-API-Key）的服务，请改用「系统集成」接入。": "Only headers without secrets, e.g. {\"X-Team\": \"growth\"}. Leave blank if unsure. For services that need the key in a different header (like X-API-Key), connect them as an \"Integration\" instead.",
-  "内置工具的参数是固定的，改了也不会生效。": "Built-in tools have fixed parameters; changes here have no effect.",
   "告诉模型调用时要填哪些参数（JSON Schema 格式）。照默认示例改字段名和说明即可，最外层保持 \"type\": \"object\"。": "Tells the model which parameters to fill in when calling (JSON Schema). Edit the field names and descriptions in the default example; keep \"type\": \"object\" at the top level.",
   "默认打开：每次调用前先在会话里给你看工具名和参数，你确认后才执行。关掉后 Agent 会直接调用，会写入、删除数据的接口建议保持打开。": "On by default: before each call, the conversation shows you the tool name and parameters, and it runs only after you approve. If off, the agent calls it directly. Keep it on for APIs that write or delete data.",
   "勾选允许 Agent 使用的工具，点「保存」后生效。新发现的工具默认不勾选。": "Tick the tools agents may use; changes apply after you click \"Save\". Newly found tools start unticked.",
@@ -490,5 +489,6 @@ const dict: Record<string, string> = {
   "填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，再绑定到 Agent。只能在本机运行的服务，要请技术同事先部署成网络地址。": "Enter the MCP address from the service to connect. Once connected, tick the tools agents may use and save, then attach it to agents. Services that only run on a local machine need your technical team to deploy them to a network address first.",
   "整个工作空间共用一份凭据": "One set of credentials for the whole workspace",
   "所有成员的 Agent 和应用都用这个账号读写数据。": "Every member's agents and apps read and write data with this account.",
+  "内置工具的参数是固定的，不能改。": "Built-in tools have fixed parameters that can't be changed.",
 };
 export default dict;

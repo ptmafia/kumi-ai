@@ -8,7 +8,7 @@
 //   3c. 评审单（区段 review）：在卡片上发起评审（对话框选评审人，关掉「接着改」）→ 评审人（查看者）在评审页逐项提交 →
 //       自动关闭、会话里出现「评审结论」；模型调 start_review → 确认卡里改说明后执行 → 发起人在评审页提前结束 →
 //       以发起人身份接着运行（模型收到 <review_result>）；评审页、确认卡、评审结论都在三种语言、三种视口下做几何检查并截图；
-//   3c. 第二轮走查的修正：没有沙箱时 read_attachment 读 CSV 附件、降级卡片被同标题的卡片取代后收起成一行（可展开）、
+//   3d. 第二轮走查的修正：没有沙箱时 read_attachment 读 CSV 附件、降级卡片被同标题的卡片取代后收起成一行（可展开）、
 //       侧栏「等你处理 N」与运行状态条同一个词和数；
 //   4. 在 1280×800、1280×640 与窄屏（390×844）、中英日三种语言下做几何检查并截图：
 //      页面与正文列不横向滚动；卡片在正文列内；卡片里的文字不被裁掉（只有带 title 的 truncate 单行可以省略）；
@@ -193,10 +193,10 @@ function decide(j) {
       });
     return { text: "总花费见上方卡片。" };
   }
-  if (user.includes("<card_action>")) return { text: "收到你的选择，我按选中的版本改。" };
   if (user.includes("<review_result>")) return { text: "收到评审结论：按退回的意见改了版本 2，版本 1 保持不变。" };
   if (user.includes("[评审卡片]")) return results === 0 ? call("call_rv", "show_card", REVIEW_CARD) : { text: "三版标题如上，可以请同事评审。" };
   if (user.includes("[发起评审]")) return results === 0 ? call("call_sr", "start_review", { stepId: "call_rv", reviewerIds: ["reviewer@example.com"], instructions: "重点看有没有绝对化用语" }) : { text: "评审已发出，截止时间是 2 天后。" };
+  if (user.includes("<card_action>")) return { text: "收到你的选择，我按选中的版本改。" };
   return { text: "好的。" };
 }
 const model = createHttp((req, res) => {
@@ -882,20 +882,6 @@ try {
       if (d.runs.length !== 1) throw new Error("关掉「接着改」时不该发起运行");
     });
     // 会话里的评审结论与状态条：三种语言 × 三种视口
-  // ---- 5. 第二轮走查的修正：read_attachment 的步骤、被取代的降级卡片收起成一行、侧栏「等你处理」
-  if (SECTIONS.has("polish")) await step("附件读成行、被取代的卡片收起", async () => {
-    const s = await newSession();
-    const csv = "channel,spend,conversions\nMeta,52000,96\nGoogle Search with a very long campaign name that should wrap,61000,131\nLINE,18000,22\n";
-    const r = await api("POST", `/sessions/${s}/runs`, { input: "[附件] 用附件做个总览", files: [{ name: "channels.csv", mimeType: "text/csv", data: Buffer.from(csv).toString("base64") }] });
-    if (r.status !== 201) throw new Error("发起运行失败：" + JSON.stringify(r.body));
-    const done = await waitRun(r.body.runId);
-    if (done.status !== "completed") throw new Error("运行没完成：" + done.status + " " + (done.error ?? ""));
-    const d = (await api("GET", `/sessions/${s}`)).body;
-    const res = (id) => d.messages.find((m) => m.role === "toolResult" && m.data.toolCallId === id)?.data;
-    if (res("call_att")?.isError) throw new Error("read_attachment 失败：" + textOf(res("call_att")));
-    const st = ["call_att_bad", "call_att_ok"].map((id) => res(id)?.details?.verification?.status).join(",");
-    if (st !== "degraded,verified") throw new Error("核对结果不对：" + st);
-    if ((res("call_att_ok")?.details?.verification?.invalidSources ?? []).length) throw new Error("卡片自己的 id 不应算无效出处");
     for (const l of LOCALES) {
       await setLocale(l);
       for (const vp of VIEWPORTS) {
@@ -912,49 +898,6 @@ try {
           await shot(`评审结论-${l}-${vp.name}`);
           if (!(await page.locator('[data-review-status="closed"]').count())) throw new Error("卡片下方没有「评审已结束」");
         });
-        const label = `附件-${l}-${vp.name}`;
-        await page.goto(base + `/#/c/${s}`);
-        await page.reload();
-        await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
-        const row = page.locator("[data-superseded]").first();
-        await row.waitFor({ timeout: 15000 });
-        if ((await page.locator("[data-superseded] [data-card]").count()) !== 0) throw new Error(`[${label}] 被取代的卡片应默认收起`);
-        const step = page.getByText(/「channels\.csv」を読み込み|读取「channels\.csv」|Read "channels\.csv"/).first();
-        await step.waitFor({ timeout: 10000 });
-        await step.evaluate((el) => el.scrollIntoView({ block: "start" }));
-        await page.waitForTimeout(150);
-        const check = async (tag) => {
-          const bad = await page.evaluate(geometry);
-          checks++;
-          // 收起的一行与步骤行：在正文列里、文字没被裁（只有带 title 的 truncate 可以省略）
-          bad.push(
-            ...(await page.evaluate(() => {
-              const out = [];
-              const col = document.querySelector("[data-transcript]").getBoundingClientRect();
-              const els = [...document.querySelectorAll("[data-superseded] button, [data-step-status]")];
-              for (const el of els) {
-                const r = el.getBoundingClientRect();
-                if (r.left < col.left - 1 || r.right > col.right + 1) out.push(`「${el.textContent.trim().slice(0, 24)}」超出正文列`);
-                for (const t of [el, ...el.querySelectorAll("*")]) {
-                  const cs = getComputedStyle(t);
-                  if (cs.display === "inline" || !t.clientWidth) continue;
-                  const ok = t.classList.contains("truncate") && t.getAttribute("title");
-                  if (!ok && t.scrollWidth > t.clientWidth + 1 && [...t.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) out.push(`「${t.textContent.trim().slice(0, 24)}」被裁掉 ${t.scrollWidth}>${t.clientWidth}`);
-                }
-              }
-              return out;
-            })),
-          );
-          for (const b of bad) if (!errors.includes(`[${label}-${tag}] ${b}`)) errors.push(`[${label}-${tag}] ${b}`);
-        };
-        await check("收起");
-        await shot(`${label}-收起`);
-        await row.getByRole("button").first().click();
-        await page.locator("[data-superseded] [data-card]").first().waitFor({ timeout: 5000 });
-        await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
-        await page.waitForTimeout(150);
-        await check("展开");
-        await shot(`${label}-展开`);
       }
     }
     await setLocale("zh");
@@ -1022,6 +965,71 @@ try {
     });
     await rctx.close().catch(() => {});
   }
+  // ---- 6. 第二轮走查的修正：read_attachment 的步骤、被取代的降级卡片收起成一行、侧栏「等你处理」
+  if (SECTIONS.has("polish")) await step("附件读成行、被取代的卡片收起", async () => {
+    const s = await newSession();
+    const csv = "channel,spend,conversions\nMeta,52000,96\nGoogle Search with a very long campaign name that should wrap,61000,131\nLINE,18000,22\n";
+    const r = await api("POST", `/sessions/${s}/runs`, { input: "[附件] 用附件做个总览", files: [{ name: "channels.csv", mimeType: "text/csv", data: Buffer.from(csv).toString("base64") }] });
+    if (r.status !== 201) throw new Error("发起运行失败：" + JSON.stringify(r.body));
+    const done = await waitRun(r.body.runId);
+    if (done.status !== "completed") throw new Error("运行没完成：" + done.status + " " + (done.error ?? ""));
+    const d = (await api("GET", `/sessions/${s}`)).body;
+    const res = (id) => d.messages.find((m) => m.role === "toolResult" && m.data.toolCallId === id)?.data;
+    if (res("call_att")?.isError) throw new Error("read_attachment 失败：" + textOf(res("call_att")));
+    const st = ["call_att_bad", "call_att_ok"].map((id) => res(id)?.details?.verification?.status).join(",");
+    if (st !== "degraded,verified") throw new Error("核对结果不对：" + st);
+    if ((res("call_att_ok")?.details?.verification?.invalidSources ?? []).length) throw new Error("卡片自己的 id 不应算无效出处");
+    for (const l of LOCALES) {
+      await setLocale(l);
+      for (const vp of VIEWPORTS) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        const label = `附件-${l}-${vp.name}`;
+        await page.goto(base + `/#/c/${s}`);
+        await page.reload();
+        await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
+        const row = page.locator("[data-superseded]").first();
+        await row.waitFor({ timeout: 15000 });
+        if ((await page.locator("[data-superseded] [data-card]").count()) !== 0) throw new Error(`[${label}] 被取代的卡片应默认收起`);
+        const step = page.getByText(/「channels\.csv」を読み込み|读取「channels\.csv」|Read "channels\.csv"/).first();
+        await step.waitFor({ timeout: 10000 });
+        await step.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForTimeout(150);
+        const check = async (tag) => {
+          const bad = await page.evaluate(geometry);
+          checks++;
+          // 收起的一行与步骤行：在正文列里、文字没被裁（只有带 title 的 truncate 可以省略）
+          bad.push(
+            ...(await page.evaluate(() => {
+              const out = [];
+              const col = document.querySelector("[data-transcript]").getBoundingClientRect();
+              const els = [...document.querySelectorAll("[data-superseded] button, [data-step-status]")];
+              for (const el of els) {
+                const r = el.getBoundingClientRect();
+                if (r.left < col.left - 1 || r.right > col.right + 1) out.push(`「${el.textContent.trim().slice(0, 24)}」超出正文列`);
+                for (const t of [el, ...el.querySelectorAll("*")]) {
+                  const cs = getComputedStyle(t);
+                  if (cs.display === "inline" || !t.clientWidth) continue;
+                  const ok = t.classList.contains("truncate") && t.getAttribute("title");
+                  if (!ok && t.scrollWidth > t.clientWidth + 1 && [...t.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) out.push(`「${t.textContent.trim().slice(0, 24)}」被裁掉 ${t.scrollWidth}>${t.clientWidth}`);
+                }
+              }
+              return out;
+            })),
+          );
+          for (const b of bad) if (!errors.includes(`[${label}-${tag}] ${b}`)) errors.push(`[${label}-${tag}] ${b}`);
+        };
+        await check("收起");
+        await shot(`${label}-收起`);
+        await row.getByRole("button").first().click();
+        await page.locator("[data-superseded] [data-card]").first().waitFor({ timeout: 5000 });
+        await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await page.waitForTimeout(150);
+        await check("展开");
+        await shot(`${label}-展开`);
+      }
+    }
+    await setLocale("zh");
+    await page.setViewportSize({ width: 1280, height: 800 });
   });
   if (SECTIONS.has("polish")) await step("侧栏「等你处理」：与运行状态条同一个词、同一个数", async () => {
     const s = await newSession();

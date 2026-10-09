@@ -464,5 +464,12 @@ const dict: Record<string, string> = {
   "工作空间设置": "Workspace settings",
   "当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储），会话里也不能显示应用的工具界面。正式使用前，请让平台管理员改成子域名形式。": "Apps are currently published under paths, so they aren't fully isolated from each other (they can read each other's browser storage), and app tool views can't be shown in conversations. Before using this in production, ask your platform admin to switch to subdomains.",
   "测试没通过，这次没有保存，填的内容都还在。改好后再试一次；如果是故意先不连通，可以点「仍然保存」。": "The test failed, so nothing was saved. What you entered is still here. Fix it and try again, or click \"Save anyway\" if you don't expect it to connect yet.",
+  "audit::应用工具查数（预览）": "App tool lookup (preview)",
+  "audit::界面调用工具": "View called a tool",
+  "audit::界面发消息到会话": "View sent a message to a conversation",
+  "audit::界面更新给 Agent 的状态": "View updated its state for the agent",
+  "audit::切换 MCP 界面开关": "Toggled MCP views",
+  "audit::开启 MCP 界面": "Turned on MCP views",
+  "audit::关闭 MCP 界面": "Turned off MCP views",
 };
 export default dict;

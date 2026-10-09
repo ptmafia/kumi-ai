@@ -16,7 +16,7 @@ test("三方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 55 张表", () => {
+test("共 57 张表", () => {
   // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）；Phase 10 新增 run_commands（17 → 18）、
   // session_meta / session_commits（18 → 20）；应用即扩展的 app_installs / app_data（20 → 22）；应用商店 store_listings（22 → 23）；应用令牌 app_tokens（23 → 24）；
   // 会话沙箱 session_sandboxes、发布锁 publish_locks（24 → 26）；成员邀请 invites（26 → 27）；系统键值 system_meta（27 → 28）；
@@ -28,7 +28,8 @@ test("共 55 张表", () => {
   // 系统集成（2026-10-07）：集成明细 asset_integrations、每个人的凭据 integration_credentials（49 → 51）
   // 会话里 @ 资产（2026-10-08）：会话的引用范围 session_references（51 → 52）
   // 评审单（2026-10-08）：asset_reviews、review_reviewers、review_responses（52 → 55）
-  assert.equal(buildEntities("better-sqlite3").length, 55);
+  // MCP Apps 宿主（2026-10-09）：界面告诉 Agent 的状态 session_ui_context、外部 MCP 界面的 HTML mcp_ui_resources（55 → 57）
+  assert.equal(buildEntities("better-sqlite3").length, 57);
 });
 
 test("大 JSON 列在 mysql 上是 longtext，其余方言是 text", () => {

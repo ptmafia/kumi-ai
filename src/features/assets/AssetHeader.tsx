@@ -93,7 +93,7 @@ export function AssetHeader({
     }
   };
   return (
-    <header aria-label={t("资产页头")} className="flex flex-col gap-2 border-b border-divider px-3 pt-4 pb-3 sm:px-6">
+    <header aria-label={t("资产页头")} data-slot="page-bar" className="flex flex-col gap-2 border-b border-divider px-3 pt-4 pb-3 sm:px-6">
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={onBack}>
           <ArrowLeft />

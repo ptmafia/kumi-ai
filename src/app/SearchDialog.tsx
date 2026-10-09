@@ -125,7 +125,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(it.route)}
                 >
-                  {it.kind === "agent" ? <AgentAvatar color={it.color} size="xs" /> : <Icon className="size-4 text-ink-3" aria-hidden />}
+                  {it.kind === "agent" ? <AgentAvatar name={it.label} color={it.color} avatar={it.avatar} size="xs" /> : <Icon className="size-4 text-ink-3" aria-hidden />}
                   <span className="min-w-0 flex-1 truncate" title={it.label}>
                     {it.label}
                   </span>

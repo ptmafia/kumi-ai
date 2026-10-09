@@ -6,6 +6,7 @@
  *   有查询词时：客户端匹配（拼音 / 假名 / 打分，shared/match.ts），最多 5 个。
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
+import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { compareNames, searchItems } from "../../../shared/match";
 import { canStartWith } from "@/features/agents/publish";
 import type { MentionRef } from "../../../shared/mention";
@@ -61,11 +62,11 @@ export function responderOf(o: {
   mention?: MentionRef | null;
   main?: Pick<Agent, "id" | "name" | "data">;
   find: (id: string) => Pick<Agent, "id" | "name" | "data"> | undefined;
-}): { id: string; name: string; color?: string; mentioned: boolean } | null {
+}): { id: string; name: string; color?: string; avatar?: AvatarValue; mentioned: boolean } | null {
   const id = o.runAgent?.agentId || o.mention?.id || o.main?.id;
   if (!id) return null;
   const live = o.find(id);
   const name = live?.name ?? o.runAgent?.agentName ?? (o.mention?.id === id ? o.mention.name : undefined) ?? (o.main?.id === id ? o.main.name : undefined);
   if (!name) return null;
-  return { id, name, ...(live?.data?.color ? { color: live.data.color } : {}), mentioned: !!o.main && id !== o.main.id };
+  return { id, name, ...(live?.data?.color ? { color: live.data.color } : {}), ...(live?.data?.avatar ? { avatar: live.data.avatar } : {}), mentioned: !!o.main && id !== o.main.id };
 }

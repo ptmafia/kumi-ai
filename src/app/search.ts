@@ -1,4 +1,5 @@
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
+import type { AgentAvatar as AvatarValue } from "../../shared/agent-avatar.ts";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, SETTINGS_LABEL, visibleSettingsTabs } from "@/features/settings/nav";
 import { TAB_LABEL } from "@/features/connections/model";
@@ -99,8 +100,9 @@ export type SearchItem = {
   label: string;
   route: Route;
   archived?: boolean;
-  /** Agent 的头像颜色 */
+  /** Agent 的头像（底色与头像） */
   color?: string;
+  avatar?: AvatarValue;
 };
 
 /**
@@ -117,7 +119,7 @@ export function searchItems(query: string, local: SearchResult, sessions: { item
   for (const s of list) out.push({ id: `session:${s.id}`, group: "sessions", kind: "session", label: sessionDisplayName(s), route: { name: "chat", sessionId: s.id }, archived: !!s.archived });
   if (q && sessions && (sessions.total ?? 0) > sessions.items.length)
     out.push({ id: "more:sessions", group: "sessions", kind: "more", label: t("查看全部 {n} 个会话", { n: sessions.total ?? 0 }), route: { name: "sessions", q } });
-  for (const a of local.agents) out.push({ id: `agent:${a.id}`, group: "agents", kind: "agent", label: a.name, route: { name: "home", agentId: a.id }, color: (a.data as any)?.color });
+  for (const a of local.agents) out.push({ id: `agent:${a.id}`, group: "agents", kind: "agent", label: a.name, route: { name: "home", agentId: a.id }, color: (a.data as any)?.color, avatar: (a.data as any)?.avatar });
   if (q && local.agentsTotal > local.agents.length)
     out.push({ id: "more:agents", group: "agents", kind: "more", label: t("查看全部 {n} 个 Agent", { n: local.agentsTotal }), route: { name: "agents", q } });
   return out;

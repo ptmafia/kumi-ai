@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -96,7 +96,7 @@ function SessionRow({
         title={`${agentName} · ${name}`}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
-        <AgentAvatar color={agent?.data?.color} size="2xs" />
+        <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />
         <SessionBadges badges={badges} dense>
           <span className="min-w-0 flex-1 truncate">{name}</span>
         </SessionBadges>

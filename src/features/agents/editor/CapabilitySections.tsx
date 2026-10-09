@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight, CircleSlash, ShieldCheck, Undo2 } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../../shared/types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { readOnlyGuard } from "@/components/readOnly";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -281,7 +281,7 @@ export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps)
           id: a.id,
           title: a.name,
           searchText: a.data?.description,
-          leading: <AgentAvatar color={a.data?.color} size="xs" />,
+          leading: <AgentAvatar {...agentAvatarProps(a)} size="xs" />,
           description: a.data?.description || t("没有填写描述"),
         }))}
       />

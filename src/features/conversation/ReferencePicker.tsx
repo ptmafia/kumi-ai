@@ -9,7 +9,7 @@ import { formatBytes } from "../../../shared/attachments";
 import { pickerPath, readRecentRefs, REFERENCE_FILTERS, visibleRefsPath, type ReferenceFilter, type ReferenceKind, type ReferenceRef } from "./references";
 
 import { ReferenceIcon, REFERENCE_KIND_LABEL } from "./ReferenceIcon";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { usePinyin } from "@/lib/search";
 import type { AgentConfig, Resource } from "../../../shared/types";
 import { PickerBadge, PickerFrame, PickerGroup, PickerLoading, PickerNote, PickerOption, pickerKeyAction, stepActive, type PickerAction, type PickerHandle } from "./ComposerPicker";
@@ -393,7 +393,7 @@ export function AgentOption({ id, agent, active, current, onPick, onHover, meta 
     <PickerOption
       id={id}
       active={active}
-      icon={<AgentAvatar color={agent.data?.color} size="xs" />}
+      icon={<AgentAvatar {...agentAvatarProps(agent)} size="xs" />}
       label={agent.name}
       meta={meta ?? agent.data?.description ?? undefined}
       badge={current ? <PickerBadge>{t("回答中")}</PickerBadge> : undefined}

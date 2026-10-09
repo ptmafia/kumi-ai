@@ -1,36 +1,124 @@
-import { Bot } from "lucide-react";
+import { useState, type ComponentType } from "react";
+import {
+  Bot,
+  Calendar,
+  ChartColumn,
+  Compass,
+  Eye,
+  FileText,
+  Handshake,
+  Image,
+  LayoutTemplate,
+  Lightbulb,
+  Mail,
+  Megaphone,
+  MessageCircle,
+  PenLine,
+  Search,
+  ShoppingCart,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Users,
+} from "lucide-react";
+import { avatarInitial, type AgentAvatar as AvatarValue, type AgentIconName } from "../../shared/agent-avatar.ts";
 import { cn } from "@/lib/utils";
+
+/** 图标头像的组件（名单与服务端校验共用 shared/agent-avatar.ts 的 AGENT_ICON_NAMES） */
+export const AGENT_ICONS: Record<AgentIconName, ComponentType<{ className?: string }>> = {
+  bot: Bot,
+  megaphone: Megaphone,
+  "chart-column": ChartColumn,
+  "pen-line": PenLine,
+  "layout-template": LayoutTemplate,
+  "file-text": FileText,
+  eye: Eye,
+  target: Target,
+  "trending-up": TrendingUp,
+  "shopping-cart": ShoppingCart,
+  lightbulb: Lightbulb,
+  calendar: Calendar,
+  search: Search,
+  handshake: Handshake,
+  compass: Compass,
+  mail: Mail,
+  users: Users,
+  sparkles: Sparkles,
+  image: Image,
+  "message-circle": MessageCircle,
+};
 
 const TONE: Record<string, string> = {
   blue: "bg-agent-blue-bg text-agent-blue-fg",
   violet: "bg-agent-violet-bg text-agent-violet-fg",
   teal: "bg-agent-teal-bg text-agent-teal-fg",
 };
+const GONE = "bg-neutral-bg text-neutral-fg";
+/** 形状与尺寸：2xs / xs 圆形（侧栏、消息、选择器），sm / md / lg 圆角方形。text 是首字与表情的字号 */
 const SIZE = {
-  /** 侧栏「最近」会话行前的小标识 */
-  "2xs": "size-4 rounded-full [&>svg]:size-2.5",
-  xs: "size-5 rounded-full [&>svg]:size-3",
-  sm: "size-7 rounded-md [&>svg]:size-4",
-  md: "size-9 rounded-md [&>svg]:size-5",
-  lg: "size-11 rounded-lg [&>svg]:size-6",
+  /** 侧栏「最近」会话行、谁来回答、@ 标记 */
+  "2xs": { box: "size-4 rounded-full text-micro [&>svg]:size-2.5", px: 16 },
+  xs: { box: "size-5 rounded-full text-micro [&>svg]:size-3", px: 20 },
+  sm: { box: "size-7 rounded-md text-caption [&>svg]:size-4", px: 28 },
+  md: { box: "size-9 rounded-md text-body [&>svg]:size-5", px: 36 },
+  lg: { box: "size-11 rounded-lg text-heading [&>svg]:size-6", px: 44 },
 } as const;
+export type AgentAvatarSize = keyof typeof SIZE;
 
-/** Agent 的标识头像。color 取 AgentConfig.color（blue / violet / teal），未知值回落到 blue。 */
-export function AgentAvatar({
-  color,
-  size = "sm",
-  className,
-}: {
+export type AgentAvatarProps = {
+  /** Agent 名称：默认头像画它的第一个字 */
+  name?: string;
+  /** 底色（AgentConfig.color：blue / violet / teal），未知值回落到 blue */
   color?: string;
-  size?: keyof typeof SIZE;
+  avatar?: AvatarValue | null;
+  /** 已删除 / 看不到：中性灰底 + 首字 */
+  gone?: boolean;
+  size?: AgentAvatarSize;
   className?: string;
-}) {
+};
+
+/** 从 Agent 资源（全文或摘要）取头像的三项 */
+export const agentAvatarProps = (a: { name?: string; data?: { color?: string; avatar?: AvatarValue | null } | null } | null | undefined): Pick<AgentAvatarProps, "name" | "color" | "avatar"> => ({
+  name: a?.name,
+  color: a?.data?.color,
+  avatar: a?.data?.avatar ?? undefined,
+});
+
+/** 这一档实际画什么（纯函数，测试用）：图片在 2xs 回落到首字（照片在 16px 只剩一团颜色），加载失败也回落 */
+export function avatarKind(avatar: AvatarValue | null | undefined, size: AgentAvatarSize, failed = false): "image" | "emoji" | "icon" | "initial" {
+  if (avatar?.type === "image") return size === "2xs" || failed || !(avatar.data || avatar.thumb) ? "initial" : "image";
+  if (avatar?.type === "emoji") return "emoji";
+  if (avatar?.type === "icon") return "icon";
+  return "initial";
+}
+
+/**
+ * Agent 头像（docs/superpowers/specs/2026-10-09-agent-create-design.md §5.3）：图片 / 表情 / 图标 / 默认（底色 + 名称首字）。
+ * 装饰性（aria-hidden），名字由旁边的文字给。图片优先用 256px 全图，摘要里只有 64px 缩略图；加载失败回落到首字。
+ */
+export function AgentAvatar({ name, color, avatar, gone, size = "sm", className }: AgentAvatarProps) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const s = SIZE[size];
+  const src = avatar?.type === "image" ? (avatar.data ?? avatar.thumb) : undefined;
+  const kind = gone ? "initial" : avatarKind(avatar, size, !!src && failed === src);
+  const tone = gone ? GONE : (TONE[color ?? ""] ?? TONE.blue);
+  const initial = avatarInitial(name);
+  const Icon = avatar?.type === "icon" && !gone ? (AGENT_ICONS[avatar.value] ?? Bot) : Bot;
   return (
     <span
       aria-hidden
-      className={cn("inline-flex shrink-0 items-center justify-center", TONE[color ?? ""] ?? TONE.blue, SIZE[size], className)}
+      data-avatar={kind}
+      className={cn("inline-flex shrink-0 select-none items-center justify-center overflow-hidden leading-none font-medium", kind === "image" ? "bg-surface-2" : tone, s.box, className)}
     >
-      <Bot />
+      {kind === "image" ? (
+        <img src={src} alt="" width={s.px} height={s.px} draggable={false} className="size-full object-cover" onError={() => setFailed(src ?? null)} />
+      ) : kind === "emoji" ? (
+        <span className="font-normal">{(avatar as { value: string }).value}</span>
+      ) : kind === "icon" || !initial ? (
+        <Icon />
+      ) : (
+        <span>{initial}</span>
+      )}
     </span>
   );
 }

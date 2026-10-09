@@ -35,6 +35,8 @@ export type RunRecord = {
   turns: number;
   /** usage 事件累计的模型费用（美元），运行收尾写进 runs.cost（server/engine/events.ts）。 */
   cost?: number;
+  /** 模型推理累计时长（毫秒），运行收尾写进 runs.reasoningMs（server/engine/events.ts）。 */
+  reasoningMs?: number;
   /** 会话里 @ 点名（server/engine/mention.ts）：系统提示词里加哪一节；没有点名过的会话为空。只有顶层运行有 */
   mention?: MentionPrompt;
 };

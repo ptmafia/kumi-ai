@@ -16,12 +16,29 @@ export type TableMeta = {
   primaryKey: string | null;
   rowPolicy: "anyone" | "creator";
   columns: TableColumn[];
+  /** 组合唯一（单列唯一在列上：unique: true） */
+  unique?: string[][];
   rows: number;
   maxRows: number;
   retired: boolean;
   canEdit: boolean;
   canEditAll: boolean;
 };
+/**
+ * 这张表哪些值不能重复（表头工具栏里的一行说明）：主键、列上的 unique、组合唯一，
+ * 每组写成「列」或「列 + 列」；没有约束时是 null。
+ */
+export function uniqueSummary(meta: Pick<TableMeta, "columns" | "primaryKey" | "unique">): string | null {
+  const title = (n: string) => meta.columns.find((c) => c.name === n)?.title || n;
+  const groups = [
+    ...(meta.primaryKey ? [[meta.primaryKey]] : []),
+    ...meta.columns.filter((c) => c.unique && c.name !== meta.primaryKey).map((c) => [c.name]),
+    ...(meta.unique ?? []),
+  ];
+  if (!groups.length) return null;
+  return t("不能重复：{rules}", { rules: groups.map((g) => g.map((n) => `「${title(n)}」`).join(" + ")).join("、") });
+}
+
 export type GridRow = Record<string, unknown> & { _id: string; _createdAt: number; _updatedAt: number; _createdBy: string; _updatedBy: string };
 export type Person = { id: string; name: string; email: string };
 

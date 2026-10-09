@@ -1,7 +1,7 @@
 /** 资产库数据表视图的纯函数（src/features/assets/tableModel.ts）：筛选条件 → where、排序切换、表单值 ↔ 行、导出地址。 */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { exportPath, formSchemaOf, formValuesOf, nextSort, rowFromForm, whereOf, filterOpsOf } from "../src/features/assets/tableModel.ts";
+import { exportPath, formSchemaOf, formValuesOf, nextSort, rowFromForm, whereOf, filterOpsOf, uniqueSummary } from "../src/features/assets/tableModel.ts";
 import type { TableColumn } from "../shared/tables.ts";
 
 const cols: TableColumn[] = [
@@ -63,4 +63,15 @@ test("导出地址带当前筛选与排序", () => {
   const p = exportPath("table_1", { amount: { gt: 1 } }, { column: "amount", direction: "desc" });
   assert.equal(decodeURIComponent(p.split("?q=")[1]), JSON.stringify({ where: { amount: { gt: 1 } }, sort: "-amount" }));
   assert.equal(decodeURIComponent(exportPath("t", {}, null).split("?q=")[1]), "{}");
+});
+
+test("表头说明哪些值不能重复：主键、列上的 unique、组合唯一（第六轮走查）", () => {
+  const columns: TableColumn[] = [
+    { name: "email", title: "邮箱", type: "email" },
+    { name: "session", title: "场次", type: "single_select", options: [{ value: "上午" }] },
+    { name: "code", title: "编号", type: "text", unique: true },
+  ];
+  assert.equal(uniqueSummary({ columns, primaryKey: null, unique: [["email", "session"]] }), "不能重复：「编号」、「邮箱」 + 「场次」");
+  assert.equal(uniqueSummary({ columns: columns.slice(0, 2), primaryKey: "email" }), "不能重复：「邮箱」");
+  assert.equal(uniqueSummary({ columns: columns.slice(0, 2), primaryKey: null, unique: [] }), null);
 });

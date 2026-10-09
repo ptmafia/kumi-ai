@@ -183,24 +183,28 @@ test("load_skill 读出技能正文并写入 activated", async () => {
   assert.equal(tc.activated.get(skillFixture.id)?.includes("技能正文标记"), true);
 });
 
-test("read_skill_file 在技能未加载时拒绝", async () => {
+// 第六轮走查：技能调用已把 SKILL.md 放进上下文，模型直接 read_skill_file 读 references 却得到「请先加载这个技能」，白白多一轮。
+// 决定：这次运行可用（绑定在 Agent 上、checkSkill 通过）的技能，read_skill_file 直接读并算作已加载。
+test("read_skill_file：技能可用但还没 load_skill 时直接读，并算作已加载", async () => {
   const tc: ToolContext = {
     ...baseToolContext,
     skills: [skillFixture],
     activated: new Map(),
   };
   const tool = (await compileTools(tc)).find((t) => t.name === "read_skill_file")!;
+  assert.match(tool.description, /还没 load_skill 也可以直接读/);
+  const r = await tool.execute("tc2", { name: skillFixture.name, path: "references/a.md" }, () => {}, tc, invocationStub, chordContext);
+  assert.match(JSON.stringify(r), /参考资料内容/);
+  assert.equal(tc.activated.get(skillFixture.id)?.includes("技能正文标记"), true, "读了就记入 activated（存 SKILL.md）");
+});
+
+test("read_skill_file：没绑定到当前 Agent 的技能照样拒绝", async () => {
+  const tc: ToolContext = { ...baseToolContext, skills: [], activated: new Map() };
+  const tools = await compileTools({ ...tc, skills: [skillFixture] });
+  const tool = tools.find((t) => t.name === "read_skill_file")!;
   await assert.rejects(
-    () =>
-      tool.execute(
-        "tc2",
-        { name: skillFixture.name, path: "references/a.md" },
-        () => {},
-        tc,
-        invocationStub,
-        chordContext,
-      ),
-    /请先加载这个技能/,
+    () => tool.execute("tc2b", { name: "not-bound", path: "references/a.md" }, () => {}, { ...tc, skills: [skillFixture] }, invocationStub, chordContext),
+    /这个技能没有绑定到当前 Agent/,
   );
 });
 

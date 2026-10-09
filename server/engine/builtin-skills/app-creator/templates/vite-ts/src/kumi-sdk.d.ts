@@ -5,13 +5,16 @@ export declare class KumiError extends Error {
   /**
    * 给程序判断的错误代码。
    * - "integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示对方去「连接与能力 → 系统集成」连接
-   * - 数据表："table_not_found" "invalid_row" "unknown_column" "invalid_query" "duplicate" "row_not_found" "conflict"
+   * - 数据表："table_not_found" "invalid_row" "unknown_column" "invalid_query" "unique_violation" "row_not_found" "conflict"
    *   "primary_key_immutable" "not_row_creator" "row_too_large" "row_limit" "quota_exceeded"
    * - "permission_denied"：应用没有获得这个权限（使用者撤销了，或 kumi-app.json 没申请）
    */
   code?: string;
-  /** 细节：数据表校验失败时 { column }（列名）；insertMany 里第几行出错时还有 { index } */
-  details?: { column?: string; index?: number; [k: string]: unknown };
+  /**
+   * 细节：数据表校验失败时 { column }（列名）；insertMany 里第几行出错时还有 { index }；
+   * unique_violation 时 { columns }：撞上的唯一约束的列（单列 unique 是一列，组合唯一是多列，主键是 [主键列] 或 ["_id"]）
+   */
+  details?: { column?: string; columns?: string[]; index?: number; [k: string]: unknown };
   constructor(status: number, message: string, code?: string, details?: Record<string, unknown>);
 }
 
@@ -50,6 +53,8 @@ export type TableInfo = {
   primaryKey: string | null;
   rowPolicy: "anyone" | "creator";
   columns: { name: string; title: string; type: ColumnType; required?: boolean; default?: unknown; options?: { value: string; label?: string; color?: string }[]; index?: boolean; unique?: boolean; maxLength?: number; currency?: string }[];
+  /** 组合唯一：每一项是几列的列名，这几列的值合起来不能重复（单列唯一在列上：unique: true） */
+  unique: string[][];
 };
 export type TablesApi = { list(): Promise<TableInfo[]>; table<T = Record<string, unknown>>(name: string): TableApi<T> } & { [name: string]: TableApi<any> };
 export type ChatEvent =

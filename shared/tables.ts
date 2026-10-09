@@ -61,6 +61,8 @@ export type TableSpec = {
   primaryKey?: string;
   rowPolicy: RowPolicy;
   columns: (TableColumn & { renamedFrom?: string })[];
+  /** 组合唯一：每一项是 2–4 个列名，这几列的值合起来不能重复（单列唯一写在列上：unique: true） */
+  unique?: string[][];
 };
 
 /** 存下来的表结构（当前生效的） */
@@ -73,7 +75,19 @@ export type StoredSchema = {
   primaryKey?: string;
   rowPolicy: RowPolicy;
   columns: StoredColumn[];
+  /** 组合唯一与它占的唯一槽位（u1 / u2，与列上的 unique 共用；存组合键的哈希） */
+  uniques?: CompositeUnique[];
 };
+
+export type CompositeUnique = { columns: string[]; slot?: Slot };
+
+/** 一张表全部的唯一约束（不含主键）：列上的 unique 是一列的，组合唯一是多列的；界面、错误提示、发布检查共用 */
+export function uniqueConstraints(s: Pick<StoredSchema, "columns" | "uniques" | "primaryKey">): { columns: string[]; slot?: Slot }[] {
+  const single = activeColumns(s)
+    .filter((c) => c.unique && c.name !== s.primaryKey)
+    .map((c) => ({ columns: [c.name], ...(c.slot ? { slot: c.slot } : {}) }));
+  return [...single, ...(s.uniques ?? [])];
+}
 
 /** 返回给调用方的一行：列的值（空 = null）+ 系统字段 */
 export type TableRow = Record<string, unknown> & { _id: string; _createdAt: number; _updatedAt: number; _createdBy: string; _updatedBy: string };

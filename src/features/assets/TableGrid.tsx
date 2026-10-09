@@ -59,6 +59,7 @@ import {
   type Person,
   type SortState,
   type TableMeta,
+  uniqueSummary,
 } from "./tableModel";
 
 const TYPE_ICON: Record<ColumnType, LucideIcon> = {
@@ -130,6 +131,7 @@ export function TableGrid({ assetId, meta, assetName, userId }: { assetId: strin
   };
 
   const filtering = Object.keys(where).length > 0;
+  const uniques = uniqueSummary(meta);
   const canEditRow = (r: GridRow) => meta.canEdit && (meta.scope !== "shared" || meta.rowPolicy !== "creator" || meta.canEditAll || r._createdBy === userId);
 
   return (
@@ -159,6 +161,11 @@ export function TableGrid({ assetId, meta, assetName, userId }: { assetId: strin
         <span className="text-caption text-ink-3 tabular-nums" aria-live="polite">
           {page ? (filtering ? t("{n} 行符合条件", { n: page.total }) : t("共 {n} 行", { n: page.total })) : ""}
         </span>
+        {uniques && (
+          <span className="max-w-96 truncate text-caption text-ink-3" title={uniques} data-testid="table-unique">
+            {uniques}
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-2">
           <Button
             variant="secondary"

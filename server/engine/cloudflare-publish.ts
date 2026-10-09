@@ -536,7 +536,7 @@ async function publishFilesAsAppLocked(
   // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
   const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
   // 数据表结构的变更（docs/superpowers/specs/2026-10-09-app-tables-design.md §5）：会让已有数据不合法的变更不发布（上传之前就拒绝）
-  if (existing && manifest.tables?.length) await checkTablesForPublish(`res:${existing.id}`, manifest.tables);
+  if (existing && manifest.tables?.length) await checkTablesForPublish(`res:${existing.id}`, manifest.tables, { workspaceId: ctx.workspaceId, userId: ctx.userId });
   const iconData = iconDataOf(manifest, files);
   // 顺序：先存构建产物（本地，失败就不动线上）→ 上传 Cloudflare → 最后写库
   const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));

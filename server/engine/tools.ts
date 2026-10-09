@@ -1001,7 +1001,7 @@ export async function compileTools(
       name: "read_skill_file",
       label: "读取技能文件",
       description:
-        "读取已加载技能包内的 references、scripts 或 assets 文件。path 必须是技能根目录下的相对路径。",
+        "读取技能包内的 references、scripts 或 assets 文件（技能要绑定在当前 Agent 上；还没 load_skill 也可以直接读，读了就算加载过）。path 必须是技能根目录下的相对路径。",
       parameters: readSkillFileParams,
       executionMode: "sequential",
       async execute(
@@ -1014,8 +1014,14 @@ export async function compileTools(
       ) {
         await check(toolContext, context);
         const s = toolContext.skills.find((x) => x.name === params.name);
-        if (!s || !toolContext.activated.has(s.id)) fail(403, "请先加载这个技能");
+        if (!s) fail(403, "这个技能没有绑定到当前 Agent");
         await checkSkill(toolContext, context, s.id);
+        // 这次运行可用的技能：直接读文件就算加载过（省一轮 load_skill；技能调用 / 斜杠命令已把 SKILL.md 放进上下文时尤其多余）。
+        // 与 load_skill 一样记下 SKILL.md 并发 skill_loaded，之后的 run_skill_script 等按「已加载」处理。
+        if (!toolContext.activated.has(s.id)) {
+          toolContext.activated.set(s.id, (await skillFile(toolContext.ctx, s.id, "SKILL.md")).bytes.toString("utf8"));
+          emit(toolContext.ctx, toolContext.runId, "skill_loaded", { name: s.name, skillId: s.id });
+        }
         const f = await skillFile(toolContext.ctx, s.id, params.path);
         if (
           f.type === "application/octet-stream" ||
@@ -2684,8 +2690,9 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           const { a, h } = await openScoped(toolContext, params.id, "view");
-          const columns = activeColumns(h.schema).map((c) => ({ name: c.name, title: c.title, type: c.type, ...(c.options ? { options: c.options.map((o) => o.value) } : {}) }));
-          const base = { id: a.id, name: a.name, columns };
+          const columns = activeColumns(h.schema).map((c) => ({ name: c.name, title: c.title, type: c.type, ...(c.options ? { options: c.options.map((o) => o.value) } : {}), ...(c.unique || c.name === h.schema.primaryKey ? { unique: true } : {}) }));
+          // 组合唯一：这几列的值合起来不能重复（table_insert 撞上会报 unique_violation）
+          const base = { id: a.id, name: a.name, columns, ...(h.schema.uniques?.length ? { unique: h.schema.uniques.map((u) => u.columns) } : {}) };
           if (params.aggregate) {
             const r = await aggregateRows(h, { where: params.where, ...params.aggregate } as Parameters<typeof aggregateRows>[1]);
             return textResult({ ...base, groups: r.groups, ...(r.truncated ? { truncated: true } : {}) });
@@ -2708,10 +2715,24 @@ export async function compileTools(
         tc.labels.set("table_insert", "往数据表里加一行");
         tc.labels.set("table_update", "修改数据表的一行");
         const actorOf = (t: ToolContext, permission: string) => ({ ctx: { ...t.ctx, trusted: false }, canEditAll: permission === "manage" || t.ctx.role === "owner" });
+        // 撞了唯一约束：告诉模型下一步怎么做（查出已有的那一行、问用户），而不是换个写法再插一遍
+        const explainUnique = (e: unknown): never => {
+          if (e instanceof ApiError && e.code === "unique_violation") {
+            const columns = (e.details?.columns as string[] | undefined) ?? [];
+            throw new ApiError(409, msg("{reason}（unique_violation，唯一约束的列：{columns}）。不要用同样的值重试：先用 query_table 按这几列查出已有的那一行，再问用户是修改那一行还是放弃"), {
+              params: { reason: e.message, columns: columns.join(" + ") },
+              code: "unique_violation",
+              details: e.details,
+            });
+          }
+          throw e;
+        };
         const tableInsertTool: AgentHarnessTool<ToolContext, typeof tableInsertParams, Record<string, never>> = {
           name: "table_insert",
           label: "往数据表里加一行",
-          description: "往用户在本会话里引用的数据表加一行（按表结构校验，列名与类型先用 query_table 看清楚）。每次都要用户确认。",
+          description:
+            "往用户在本会话里引用的数据表加一行（按表结构校验，列名与类型先用 query_table 看清楚）。每次都要用户确认。" +
+            "表有唯一约束（query_table 结果里列上的 unique: true、表上的 unique 组合）时，先按这几列查一下有没有已有的行；撞上了会报 unique_violation，不要换个写法重插。",
           parameters: tableInsertParams,
           executionMode: "sequential",
           async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2719,7 +2740,7 @@ export async function compileTools(
             await writeOn(toolContext);
             const { a, h } = await openScoped(toolContext, params.id, "edit");
             if (toolContext.ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
-            const [row] = await insertRows(h, actorOf(toolContext, a.permission), [params.row]);
+            const [row] = await insertRows(h, actorOf(toolContext, a.permission), [params.row]).catch(explainUnique);
             await audit(toolContext.ctx, "table.row.insert", a.id, { table: h.name, row: row._id, via: "agent", agentId: toolContext.agentId, sessionId: toolContext.sessionId });
             return textResult({ id: a.id, name: a.name, row });
           },
@@ -2735,7 +2756,7 @@ export async function compileTools(
             await writeOn(toolContext);
             const { a, h } = await openScoped(toolContext, params.id, "edit");
             if (toolContext.ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
-            const row = await updateRow(h, actorOf(toolContext, a.permission), params.rowId, params.patch);
+            const row = await updateRow(h, actorOf(toolContext, a.permission), params.rowId, params.patch).catch(explainUnique);
             await audit(toolContext.ctx, "table.row.update", a.id, { table: h.name, row: row._id, columns: Object.keys(params.patch).slice(0, 50), via: "agent", agentId: toolContext.agentId, sessionId: toolContext.sessionId });
             return textResult({ id: a.id, name: a.name, row });
           },

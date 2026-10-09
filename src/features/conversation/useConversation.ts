@@ -31,7 +31,9 @@ import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
 import { uploadAttachment } from "./uploads";
 import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages, useUploadPreviews } from "./useEntryImages";
-import type { ApprovalView, ConversationArtifacts, TranscriptData } from "./Transcript";
+import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo } from "./Transcript";
+import { formatElapsed, runActivity } from "./runActivity";
+import { lastTurnSteps } from "./RunStatus";
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
@@ -489,12 +491,38 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const recentMentions = useMemo(() => readRecentMentions(workspaceId, { read: readStorage, write: writeStorage }), [responderId]);
   const mentionOf = (a: Resource<AgentConfig> | null | undefined): MentionRef | null => (a ? { id: a.id, name: a.name } : null);
 
-  const last = turns.at(-1);
-  const busy =
-    !!live.partial ||
-    live.approvals.length > 0 ||
-    live.questions.length > 0 ||
-    !!last?.items.some((i) => i.type === "steps" && i.steps.some((s) => s.status === "running" || s.status === "awaiting"));
+  // 运行刚结束时读屏播的一句（RunAnnouncer）：回答完成 · 没能完成 · 已停止
+  const [finishedAnnouncement, setFinishedAnnouncement] = useState<string | null>(null);
+  const wasRunning = useRef(live.running);
+  useEffect(() => {
+    if (wasRunning.current && !live.running) {
+      const ms = live.runStartedAt ? Date.now() - live.runStartedAt : null;
+      const time = ms !== null ? formatElapsed(ms) : "";
+      setFinishedAnnouncement(
+        live.finishedStatus === "failed"
+          ? t("没能完成：{error}", { error: live.error ?? "" })
+          : live.finishedStatus === "cancelled" || live.finishedStatus === "interrupted"
+            ? t("已停止")
+            : time
+              ? t("回答完成，用时 {time}", { time })
+              : t("回答完成"),
+      );
+    }
+    if (live.running) setFinishedAnnouncement(null);
+    wasRunning.current = live.running;
+  }, [live.running]);
+  // 当前在做什么（署名后面的状态行）：发送的瞬间就是「正在思考…」，运行结束后为 null（docs/ui-patterns.md「运行中与等待」）
+  const activity = runActivity({
+    running: live.running,
+    sending: !!live.pendingUser,
+    approvals: live.approvals.length,
+    questions: live.questions.length,
+    phase: live.phase,
+    reasoning: live.reasoning,
+    steps: lastTurnSteps(turns),
+    streaming: !!live.partial,
+    toolStartedAt: (id) => live.tools[id]?.startedAt,
+  });
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
   // 重试时带上原来的引用（不只发文字）
   const retryRefs = retryReferencesFor(live.lastInput, live.lastReferences, lastRun, live.messages);
@@ -546,6 +574,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 每一轮由谁回答（会话里 @ 点名）：运行行里的 agentId → 正在跑的这次（run_started）→ 消息里的点名块 → 主 Agent
   const runAgents = useMemo(() => new Map((detail?.runs ?? []).map((r) => [r.id, r] as const)), [detail?.runs]);
   const findAgent = useCallback((id: string) => data.resources.find((r) => r.kind === "agent" && r.id === id) as Resource<AgentConfig> | undefined, [data.resources]);
+  const runInfo = (turn: TurnT): TurnRunInfo | undefined => {
+    const r = turn.runId ? runAgents.get(turn.runId) : undefined;
+    if (!r) return undefined;
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt) : null, reasoningMs: r.reasoningMs ?? 0 };
+  };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;
     const liveRun = live.runAgent && (turn.runId ? turn.runId === live.runAgent.runId : turn === turns.at(-1)) ? live.runAgent : null;
@@ -565,7 +598,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     canConfigure,
     archived: !!session?.archived,
     running: live.running,
-    busy,
+    liveRun: activity ? { activity, reasoningMs: live.reasoningMs } : live.reasoningMs ? { activity: null, reasoningMs: live.reasoningMs } : null,
+    runInfo,
     artifacts,
     liveStepIds,
     approvalView,
@@ -578,7 +612,6 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onRetryPublish: retryConnected ? () => void doSend(t("刚才发布应用没有成功，请检查原因、修正后重新发布。")) : undefined,
     imageSrc,
     fileSrc,
-    phase: live.phase,
     onDownloadFile: downloadFile,
     referenceAvailable,
     onOpenReference: openReference,
@@ -784,6 +817,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     live,
     /** 展开给 <Transcript> */
     transcript,
+    finishedAnnouncement,
     /** 展开给 <Composer>（value / onChange / mode / placeholder / readonlyText / onSend / onSteer / onStop） */
     composer,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */

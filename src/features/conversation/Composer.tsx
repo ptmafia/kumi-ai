@@ -52,6 +52,11 @@ type Props = {
   agent?: ReactNode;
   /** undefined：按模式显示默认提示；null：不显示 */
   hint?: string | null;
+  /**
+   * 运行状态（RunStatusBar：运行中 · 总时长 · N 个失败 · N 项等你处理）：给了就放在提示的位置、取代发送键提示与运行中的提示；
+   * 超长、附件没传好这类阻止发送的提示仍然优先。docs/ui-patterns.md「运行中与等待」
+   */
+  status?: ReactNode;
   autoFocus?: boolean;
   /** 底栏发送键左边的附加按钮（会话页的「回到最新」，设计走查 C-02） */
   trailing?: ReactNode;
@@ -275,6 +280,7 @@ export function Composer(p: Props) {
   // 空闲时的默认提示写明当前发送键，点它切换（日文评审 #41）
   const sendKeyHint = !limitHint && !blocker && p.hint === undefined && p.mode === "idle";
   const hint = limitHint ?? blocker ?? (p.hint === undefined ? (p.mode === "idle" ? sendHint(sendKey) : COMPOSER_HINT[p.mode]) : p.hint);
+  const status = !limitHint && !blocker ? p.status : null;
   const hasSkills = commands.some((c) => c.kind === "skill");
   const hasTemplates = commands.some((c) => c.kind === "template");
   const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther;
@@ -536,7 +542,9 @@ export function Composer(p: Props) {
         {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
         {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
         <span className="min-w-2 flex-1" />
-        {hint &&
+        {status ? (
+          status
+        ) : hint &&
           (sendKeyHint ? (
             <button
               type="button"

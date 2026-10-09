@@ -61,6 +61,14 @@ export type LiveState = {
   runAgent: { runId: string | null; agentId?: string; agentName?: string; mentioned?: boolean } | null;
   /** 运行当前所处的阶段（run_phase 事件）："sandbox" = 正在准备沙箱；null = 没有特别的阶段（显示「正在思考…」） */
   phase: string | null;
+  /** 这次运行开始的时间（run_started 事件的服务端时间）：输入框底栏的总时长从这里算；还没收到时是 null */
+  runStartedAt: number | null;
+  /** 模型正在推理（reasoning_started 之后、reasoning_finished 之前）：since 是开始时间；没有在推理时是 null */
+  reasoning: { since: number } | null;
+  /** 这次运行里推理的累计时长（毫秒，reasoning_finished 的 totalMs）：「思考了 N 秒」 */
+  reasoningMs: number;
+  /** 最近一次 run_finished 的状态（completed / failed / cancelled / interrupted）：读屏播「回答完成 / 没能完成 / 已停止」 */
+  finishedStatus: string | null;
   /** 运行中排队的插话，queue_updated 每次整体覆盖；运行结束清空 */
   queue: QueuedItem[];
   /** 事件连接断了、正在自动重连（F1）：会话页显示一行安静的"重新连接中…"，不是错误 */
@@ -107,6 +115,10 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   lastMention: null,
   runAgent: null,
   phase: null,
+  runStartedAt: null,
+  reasoning: null,
+  reasoningMs: 0,
+  finishedStatus: null,
   queue: [],
   reconnecting: false,
   interrupted: null,
@@ -137,9 +149,9 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     }
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
-      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, error: null, errorKind: null, notices: [], interrupted: null, phase: null };
+      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), reasoning: null, reasoningMs: 0, finishedStatus: null };
     case "sent":
-      return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
+      return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "streamLost":
@@ -168,6 +180,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         running: true,
         error: null,
         errorKind: null,
+        runStartedAt: e.createdAt || Date.now(),
         runAgent: { runId: s.runId, ...(typeof d.agentId === "string" ? { agentId: d.agentId } : {}), ...(typeof d.agentName === "string" ? { agentName: d.agentName } : {}), mentioned: !!d.mentioned },
       };
     case "assistant_started":
@@ -219,6 +232,12 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return { ...s, questions: s.questions.filter((x) => x.actionId !== d.actionId) };
     case "run_phase":
       return { ...s, phase: typeof d.phase === "string" ? d.phase : null };
+    case "reasoning_started":
+      return { ...s, reasoning: { since: e.createdAt || Date.now() } };
+    case "reasoning_finished": {
+      const total = typeof d.totalMs === "number" ? d.totalMs : s.reasoningMs + (typeof d.ms === "number" ? d.ms : 0);
+      return { ...s, reasoning: null, reasoningMs: Math.max(s.reasoningMs, total) };
+    }
     case "queue_updated":
       return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };
     case "context_compacted":
@@ -233,7 +252,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, queue: [] as QueuedItem[], reconnecting: false };
+      const base = { ...s, running: false, partial: "", approvals: [] as PendingApproval[], questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

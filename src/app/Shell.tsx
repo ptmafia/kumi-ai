@@ -17,6 +17,7 @@ import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut } from "./search";
 import { pendingApprovalCount, titleWithPending } from "./sessions";
+import { titleWith, unreadForTitle } from "./unread";
 import { NotificationBell } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
@@ -81,9 +82,12 @@ function ShellLayout({
   const unread = data.unreadNotifications ?? 0;
   // K-31：有会话在等人确认时，浏览器标签标题前面提醒（切到别的标签页也看得到）
   const pendingApprovals = pendingApprovalCount(data.activeSessions);
+  // 有新结果的会话（运行在你离开时结束了）也算进去：「（N 项等你处理 · M 个新结果）」，规则见 docs/ui-patterns.md「运行中与等待」
+  const unreadResults = unreadForTitle(data, route.name === "chat" ? route.sessionId : null);
   useEffect(() => {
-    document.title = titleWithPending(t("Kumi · 组建你的 Agent 团队"), pendingApprovals);
-  }, [pendingApprovals]);
+    const base = t("Kumi · 组建你的 Agent 团队");
+    document.title = unreadResults ? titleWith(base, pendingApprovals, unreadResults) : titleWithPending(base, pendingApprovals);
+  }, [pendingApprovals, unreadResults]);
   // 窄屏顶部栏的通知铃铛（抽屉里的侧栏不再放一个）
   const bell = <NotificationBell unread={unread} refresh={refresh} align="end" />;
   const sidebar = (inDrawer: boolean) => (

@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QuestionCard, answerText } from "../src/features/cards/QuestionCard.tsx";
 import { buildTurns } from "../src/features/conversation/model.ts";
 import { liveReducer, initialLive } from "../src/features/conversation/runState.ts";
-import { RunStatusLine, runStatusCounts } from "../src/features/conversation/RunStatusLine.tsx";
+import { RunStatusBar, runStatusCounts } from "../src/features/conversation/RunStatus.tsx";
 
 const form = {
   type: "object" as const,
@@ -84,6 +84,6 @@ test("运行状态：input_required / input_answered 增减待回答；状态条
   assert.equal(s.questions.length, 1);
   s = liveReducer(s, { type: "event", epoch: s.epoch, event: { id: 2, type: "input_answered", data: { actionId: "act_q" }, createdAt: 2 } } as any);
   assert.equal(s.questions.length, 0);
-  const html = renderToStaticMarkup(h(RunStatusLine, { running: true, counts: runStatusCounts([], 2), scrollRoot: null }));
+  const html = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: runStatusCounts([], 2), startedAt: null, scrollRoot: null }));
   assert.match(html, /2 项等你处理/);
 });

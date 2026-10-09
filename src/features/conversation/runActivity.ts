@@ -1,0 +1,118 @@
+/**
+ * 运行中「现在在做什么」（docs/ui-patterns.md「运行中与等待」）：署名后面那一行状态、计时从哪里算、读屏播什么，
+ * 都从这里推出来（纯函数，不依赖 React）。同一时间只有一个当前阶段。
+ */
+import type { Step } from "./types";
+import { t } from "@/lib/i18n";
+
+/**
+ * think 正在思考 · prepare 正在准备运行环境 · reason 模型在推理 · tool 调用工具 · sub 子 Agent 在工作 ·
+ * approval 等你确认 · question 等你回答 · answer 正在输出文字（状态行让位给文字本身）
+ */
+export type ActivityKind = "think" | "prepare" | "reason" | "tool" | "sub" | "approval" | "question" | "answer";
+
+export type RunActivity = {
+  kind: ActivityKind;
+  /** 署名后面的那一行（answer 时为空：文字本身就是进展） */
+  text: string;
+  /** 阶段换了没有：换了就重新计时、读屏播一次 */
+  key: string;
+  /** 这一阶段从什么时候开始（服务端时间）；不知道时为 null，由调用方用看到它的时刻 */
+  since: number | null;
+  /** 在等你处理：一切循环动画停下 */
+  waiting: boolean;
+};
+
+export type ActivityInput = {
+  running: boolean;
+  /** 已经发出、运行还没建立（乐观显示的那一轮） */
+  sending?: boolean;
+  approvals: number;
+  questions: number;
+  /** run_phase："sandbox" = 正在准备运行环境 */
+  phase: string | null;
+  reasoning: { since: number } | null;
+  /** 最后一轮的顶层步骤（含子 Agent 的 children） */
+  steps: Step[];
+  /** 正在流式输出文字 */
+  streaming: boolean;
+  /** 工具开始的时间（实时事件里的 startedAt），按步骤 id 查 */
+  toolStartedAt?: (stepId: string) => number | undefined;
+};
+
+/** 步骤的名字：系统集成的动作只写集成名（「正在调用 Google Analytics…」），其余写步骤名 */
+const stepTarget = (s: Step) => s.integrationTool?.name ?? s.name;
+
+export function runActivity(i: ActivityInput): RunActivity | null {
+  if (!i.running && !i.sending) return null;
+  if (i.approvals > 0) return { kind: "approval", text: t("等待你确认"), key: "approval", since: null, waiting: true };
+  if (i.questions > 0) return { kind: "question", text: t("等待你回答"), key: "question", since: null, waiting: true };
+  const running = i.steps.filter((s) => s.status === "running");
+  const awaiting = i.steps.some((s) => s.status === "awaiting" || s.children.some((c) => c.status === "awaiting"));
+  if (awaiting) return { kind: "approval", text: t("等待你确认"), key: "approval", since: null, waiting: true };
+  const step = running.at(-1);
+  if (step) {
+    const since = i.toolStartedAt?.(step.id) ?? null;
+    if (step.kind === "subagent") {
+      const child = step.children.filter((c) => c.status === "running").at(-1);
+      return child
+        ? { kind: "sub", text: t("{agent}正在调用 {name}…", { agent: step.name, name: stepTarget(child) }), key: `sub:${step.id}:${child.id}`, since: i.toolStartedAt?.(child.id) ?? since, waiting: false }
+        : { kind: "sub", text: t("{agent}正在工作…", { agent: step.name }), key: `sub:${step.id}`, since, waiting: false };
+    }
+    const text = step.toolName === "show_card" ? t("正在生成卡片…") : t("正在调用 {name}…", { name: stepTarget(step) });
+    return { kind: "tool", text, key: `tool:${step.id}`, since, waiting: false };
+  }
+  if (i.streaming) return { kind: "answer", text: "", key: "answer", since: null, waiting: false };
+  if (i.reasoning) return { kind: "reason", text: t("正在深入思考…"), key: `reason:${i.reasoning.since}`, since: i.reasoning.since, waiting: false };
+  if (i.phase === "sandbox") return { kind: "prepare", text: t("正在准备运行环境…"), key: "prepare", since: null, waiting: false };
+  return { kind: "think", text: t("正在思考…"), key: "think", since: null, waiting: false };
+}
+
+/** 长等待的阈值：≥3 秒出现计时，≥15 秒一行说明，≥60 秒换一句 */
+export const TIMER_AFTER_MS = 3_000;
+export const HINT_SLOW_MS = 15_000;
+export const HINT_LONG_MS = 60_000;
+
+/** 当前这一步等了多久时，状态行下面的说明（不到 15 秒没有） */
+export function waitHint(ms: number): string | null {
+  if (ms >= HINT_LONG_MS) return t("已经等了 1 分多钟。可以继续等，也可以停止后换个问法。");
+  if (ms >= HINT_SLOW_MS) return t("这一步比较慢。可以先去做别的，运行会在后台继续，完成后侧栏会标出来。");
+  return null;
+}
+
+/** 计时的写法：59 秒以内「N 秒」，之后「N 分 MM 秒」 */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return t("{n} 秒", { n: s });
+  return t("{m} 分 {s} 秒", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });
+}
+
+/** 「思考了 N 秒」：不足 1 秒按 1 秒算 */
+export function reasonedText(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? t("思考了 {n} 秒", { n: s }) : t("思考了 {m} 分 {s} 秒", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });
+}
+
+/**
+ * 读屏要播的一句（只播阶段变化，docs/ui-patterns.md「运行中与等待」）：思考、调用、等你、慢。
+ * answer（开始输出文字）不播——文字本身读屏会按需读；返回 null 表示这一阶段不播。
+ */
+export function announcementOf(a: RunActivity, agentName: string): string | null {
+  switch (a.kind) {
+    case "think":
+      return t("{agent}正在思考", { agent: agentName });
+    case "reason":
+      return t("{agent}正在深入思考", { agent: agentName });
+    case "prepare":
+      return t("正在准备运行环境");
+    case "tool":
+    case "sub":
+      return a.text.replace(/…$/, "");
+    case "approval":
+      return t("需要你确认");
+    case "question":
+      return t("需要你回答");
+    case "answer":
+      return null;
+  }
+}

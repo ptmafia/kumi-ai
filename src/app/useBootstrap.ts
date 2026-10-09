@@ -8,6 +8,7 @@ import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
 import { REFRESH_EVENT } from "./AccountDialog";
 import { shouldPoll } from "./sessions";
 import { previewHostsFrom, setPreviewHosts } from "@/components/PreviewFrame";
+import { applyRead, onSessionRead } from "./unread";
 
 export type { AppState } from "./bootstrapLoader";
 
@@ -52,6 +53,9 @@ export function useBootstrap(currentSessionId: string | null) {
     window.addEventListener(REFRESH_EVENT, onRefresh);
     return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
   }, [loader]);
+
+  // 某个会话已读（本标签页或同一浏览器的其他标签页）：侧栏的未读点立即清掉
+  useEffect(() => onSessionRead((id) => loader.patch((b) => applyRead(b, id))), [loader]);
 
   const polling = state.status === "ready" && shouldPoll(state.data.activeSessions, currentSessionId);
   useEffect(() => {

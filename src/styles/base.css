@@ -223,6 +223,101 @@
   margin: 16px 0;
 }
 
+/*
+ * 运行中的循环动效（docs/ui-patterns.md「运行中与等待」）：只有两种，同一时间全屏只有一处在动。
+ *   breathe 1.8s：署名头像外圈、输出停顿时文字末尾的点
+ *   shimmer 2.2s：署名后面那一行状态文字上缓慢扫过的光
+ * 一次性的进出场仍然只用上面三档（文字块淡入 base、状态换字 fast、步骤组折叠 panel）。
+ */
+:root {
+  --loop-breathe: 1.8s;
+  --loop-shimmer: 2.2s;
+}
+
+/*
+ * 运行中与等待（docs/ui-patterns.md「运行中与等待」）。
+ * run-breathe：署名头像外圈呼吸（box-shadow 一圈墨靛淡环）；run-shimmer：状态文字上的光扫（文字裁切渐变）；
+ * chunk-in：流式文字新到的块淡入；stall-dot：输出停顿超过 1 秒时末尾的呼吸点。
+ * 减少动态效果时：呼吸停在实心环 / 实心点，光扫变静态文字，淡入直接显示（见下面的 media 块）。
+ */
+@keyframes run-breathe-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-ring);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-ring);
+  }
+}
+@keyframes run-breathe-dot {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes run-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@keyframes chunk-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.run-breathe {
+  animation: run-breathe-ring var(--loop-breathe) ease-in-out infinite;
+}
+.run-shimmer {
+  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: run-shimmer var(--loop-shimmer) linear infinite;
+}
+.chunk-in {
+  animation: chunk-in var(--transition-duration-base) var(--ease-standard) both;
+}
+.stall-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 9999px;
+  background: var(--ink-3);
+  vertical-align: middle;
+  animation: run-breathe-dot var(--loop-breathe) ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-breathe {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--accent-ring);
+  }
+  .run-shimmer {
+    animation: none;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: var(--ink-2);
+  }
+  .chunk-in,
+  .stall-dot {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

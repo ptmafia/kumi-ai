@@ -5,10 +5,11 @@ import type { Bootstrap } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Skeleton } from "@/components/ui/skeleton";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
-import { RunStatusLine, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatusLine";
+import { RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
+import { HistorySkeleton } from "./HistorySkeleton";
+import { useMarkRead } from "@/app/unread";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
 import { ReferenceScopeButton } from "./ReferenceScope";
@@ -45,6 +46,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
+  // 打开会话、运行结束、等你处理、页面回到前台时报告已读（侧栏未读点，docs/ui-patterns.md「运行中与等待」）
+  useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.live.approvals.length + c.live.questions.length}`);
 
   if (c.status === "notFound")
     return (
@@ -80,16 +83,15 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         <EmptyState icon={CircleAlert} title={t("会话加载失败")} description={c.loadError} action={<Button onClick={c.retryLoad}>{t("重试")}</Button>} />
       </div>
     );
-  if (!c.detail || !c.session)
-    return (
-      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 px-6 py-10">
-        <Skeleton className="ml-auto h-9 w-2/5" />
-        <Skeleton className="h-4 w-1/3" />
-        <Skeleton className="h-20 w-full" />
-      </div>
-    );
+  if (!c.detail || !c.session) return <HistorySkeleton />;
 
   const { session, live, canEdit } = c;
+  const lastTurn = c.transcript.turns.at(-1);
+  const responder = lastTurn ? c.transcript.bylineOf?.(lastTurn)?.name : undefined;
+  // 输入框底栏的运行状态（查看者处理不了确认，不显示）
+  const status = canEdit ? (
+    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} scrollRoot={scrollEl} />
+  ) : null;
   return (
     <div className="flex min-h-0 flex-1">
       <section className="flex min-w-0 flex-1 flex-col">
@@ -156,11 +158,9 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         </div>
         <div className="relative shrink-0 px-6 pb-4">
           <div className="mx-auto w-full max-w-[720px]">
-            {/* 查看者处理不了审批，不提示"等你确认" */}
-            {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项等你处理（确认与提问），点了跳过去（查看者处理不了确认，不显示） */}
-            {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} scrollRoot={scrollEl} />}
+            <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
-            <Composer {...c.composer} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
+            <Composer {...c.composer} status={live.running || live.approvals.length + live.questions.length ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>
       </section>

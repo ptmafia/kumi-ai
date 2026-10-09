@@ -386,7 +386,7 @@ try {
     const picker = p.locator("[data-reference-picker]");
     await picker.waitFor();
     const tabs = await picker.locator("[aria-pressed]").allInnerTexts();
-    check(JSON.stringify(tabs) === JSON.stringify(["全部", "Agent", "页面", "文件", "消息", "目录"]), "类型筛选不对：" + tabs.join(" / "));
+    check(JSON.stringify(tabs) === JSON.stringify(["全部", "Agent", "页面", "文件", "消息", "数据表", "目录"]), "类型筛选不对：" + tabs.join(" / "));
     await picker.locator("[aria-pressed]", { hasText: /^Agent$/ }).click();
     await until(async () => (await picker.locator("[aria-pressed=true]").innerText()) === "Agent", 3000);
     const text = await picker.innerText();

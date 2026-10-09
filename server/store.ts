@@ -119,23 +119,26 @@ export class ApiError extends Error {
   public params?: Params;
   /** 给程序判断用的错误代码（例如 integration_not_connected）：随响应一起发给客户端 */
   public code?: string;
+  /** 给程序用的细节（例如数据表校验失败的列：{ column, reason }）：随响应一起发给客户端，不含敏感信息 */
+  public details?: Record<string, unknown>;
   constructor(
     public status: number,
     message: string,
-    extra: { retryAfter?: number; params?: Params; code?: string } = {},
+    extra: { retryAfter?: number; params?: Params; code?: string; details?: Record<string, unknown> } = {},
   ) {
     super(interpolate(message, extra.params));
     this.source = message;
     if (extra.params) this.params = extra.params;
     if (extra.retryAfter) this.retryAfter = extra.retryAfter;
     if (extra.code) this.code = extra.code;
+    if (extra.details) this.details = extra.details;
   }
   /** 按语言渲染 */
   localized(locale: Locale): string {
     return translate(locale, this.source, this.params);
   }
 }
-export function fail(status: number, message: string, params?: Params, extra: { code?: string } = {}): never {
+export function fail(status: number, message: string, params?: Params, extra: { code?: string; details?: Record<string, unknown> } = {}): never {
   throw new ApiError(status, message, { ...(params ? { params } : {}), ...extra });
 }
 export function transaction<T>(
@@ -489,6 +492,8 @@ export const agentSchema = z.object({
   skillCreator: z.boolean().default(false),
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */
   integrationCreator: z.boolean().default(false),
+  /** 允许写数据表：会话里 @ 过的数据表可以用 table_insert / table_update 写（每次确认）。默认关。 */
+  tableWrite: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
   /** 交互卡片：show_card / ask_user 与配套的内置技能（spec 2026-10-08-interactive-ui-design §3.1）。默认开。 */

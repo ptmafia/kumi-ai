@@ -1,6 +1,6 @@
 ---
 name: app-creator
-description: 创建或改进 Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
+description: 创建或改进 Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、把记录存进结构化数据表（报名、线索、订单……可筛选、统计，团队在资产库里看得到、Agent 能查询）、读写资产库。
 metadata:
   builtin: "true"
   version: "2.0"
@@ -21,7 +21,7 @@ metadata:
    - **先读上下文再动手**：结果里的 `context.notes` 是项目说明 `APP_NOTES.md`，`context.recentChanges` 是最近几版谁改了什么。按里面记下的约定和决定改，不要推翻之前定好的东西（除非用户要求）。
    - 如果就在之前做这个应用的会话里接着改，对话上下文都还在；沙箱里项目目录还在就直接改，不在了（沙箱已回收）再 `open_app_project` 恢复。
    - 工具结果里的 `next` 就是下一步要做的事。之后跳过第 2 步，其余照常。
-1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个工作空间共享的）。不清楚就先问用户。
+1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个工作空间共享的；是一条条记录，还是几个设置值）。不清楚就先问用户。要存记录时先按下文「存数据」设计好表结构再写代码。
 2. **从模板开始**：把模板整个复制到 `/home/user/projects/<应用名>/`（应用名用英文小写和连字符，它会出现在访问地址里）。项目一定要放在这个目录下，发布时才能保存源码：
    ```bash
    mkdir -p /home/user/projects && cp -r /home/user/skills/app-creator/templates/vite-ts /home/user/projects/<应用名>
@@ -33,7 +33,7 @@ metadata:
    # <应用名>
    ## 用途与使用者
    ## 页面与主要操作
-   ## 数据（应用数据的键、共享还是个人、字段）
+   ## 数据（数据表：表名、个人 / 共享、列与类型、主键、索引；键值：键名与含义）
    ## 关键决定（为什么这样做，用户明确要求过的事）
    ## 待办 / 已知问题
    ```
@@ -56,6 +56,13 @@ metadata:
   "entry": "/",
   "agents": { "writer": { "description": "负责写周报的 Agent" } },
   "permissions": ["user.read", "data.user", "data.shared", "assets.read", "assets.write", "agents.chat:writer"],
+  "tables": [
+    { "name": "reports", "title": "周报", "scope": "user",
+      "columns": [
+        { "name": "week", "title": "周", "type": "date", "required": true, "index": true },
+        { "name": "content", "title": "内容", "type": "long_text", "required": true }
+      ] }
+  ],
   "tools": [],
   "network": [],
   "backend": null
@@ -70,14 +77,60 @@ metadata:
 | 权限 | SDK | 用途 |
 |---|---|---|
 | `user.read` | `kumi.user.get()` | 使用者名字、所在工作空间、角色 |
-| `data.user` | `kumi.data.user.get/set/list/delete` | 只属于当前使用者的数据（草稿、偏好、个人记录） |
-| `data.shared` | `kumi.data.shared.*` | 工作空间里所有使用者共享的数据（看板、名单、公共记录）；查看者只能读 |
+| `data.user` | `kumi.tables.<个人表>.*`、`kumi.data.user.*` | 只属于当前使用者的数据：`scope: "user"` 的表（个人记录）与键值（草稿、偏好） |
+| `data.shared` | `kumi.tables.<共享表>.*`、`kumi.data.shared.*` | 工作空间里所有使用者共享的数据：`scope: "shared"` 的表（报名、线索、名单）与键值；查看者只能读 |
 | `assets.read` | `kumi.assets.list()` / `read(id)` | 读取工作空间里的资产（HTML 页面、文件、应用） |
 | `assets.write` | `kumi.assets.save({...})` | 把结果存成新资产 |
 | `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
 | `integrations.call:<集成标识>` | `kumi.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
 
-- `tools` / `network`：应用提供给 Agent 调用的工具与工具代码的出网白名单，见下一节；不需要就留空。`backend` 暂时为 null。
+- `tables`：应用的结构化数据表，见下一节「存数据」。声明了 `user` 表就要申请 `data.user`，`shared` 表要申请 `data.shared`（发布时检查）。
+- `tools` / `network`：应用提供给 Agent 调用的工具与工具代码的出网白名单，见「应用工具」；不需要就留空。`backend` 暂时为 null。
+
+## 存数据：数据表还是键值
+
+**一条条的记录（报名、线索、订单、反馈、任务、日志）一律用数据表**；只有几个小的单值（偏好、草稿、界面状态、上次选的筛选）用键值 `kumi.data`。
+判断：会不会有很多条？要不要筛选、排序、统计？别人（团队、Agent）要不要在资产库里看、导出？有一个「是」就用表。不要把一整个列表塞进一个键值。
+
+数据表在 `kumi-app.json` 的 `tables` 里声明，服务端按结构校验每一次写入。表在安装时自动建好，出现在资产库里（团队可以看、筛选、导出 CSV，有编辑权限的人能改行），用户在会话里 @ 它，Agent 就能查询和统计。
+
+```json
+"tables": [{
+  "name": "signups", "title": "报名记录", "scope": "shared", "primaryKey": "email", "rowPolicy": "creator",
+  "columns": [
+    { "name": "email", "title": "邮箱", "type": "email", "required": true },
+    { "name": "name", "title": "姓名", "type": "text", "required": true, "maxLength": 50 },
+    { "name": "session", "title": "场次", "type": "single_select", "options": ["上午", "下午"], "index": true },
+    { "name": "guests", "title": "同行人数", "type": "number", "default": 0 },
+    { "name": "signed_at", "title": "报名时间", "type": "datetime", "default": "$now", "index": true }
+  ]
+}]
+```
+
+```ts
+import { kumi, KumiError } from "./kumi-sdk.js";
+const signups = kumi!.tables.signups;
+try {
+  await signups.insert({ email, name, session: "上午" });
+} catch (e) {
+  if (e instanceof KumiError && e.code === "duplicate") showError("这个邮箱已经报过名了");
+  else if (e instanceof KumiError && e.code === "invalid_row") showFieldError(e.details?.column, e.message);
+  else showError((e as Error).message);
+}
+const { rows, nextCursor } = await signups.query({ where: { session: "上午" }, sort: "-signed_at", limit: 50 });
+const { groups } = await signups.aggregate({ groupBy: "session", metrics: [{ op: "count" }, { op: "sum", column: "guests" }] });
+```
+
+- **列类型**：`text`、`long_text`、`number`、`currency`（金额）、`percentage`（存比例，0.12 = 12%）、`date`（`YYYY-MM-DD`）、`datetime`（ISO 8601）、`boolean`、`single_select` / `multi_select`（要写 `options`）、`link`、`email`、`user`（工作空间成员）、`json`。按含义选最具体的类型：金额用 currency 而不是 number，状态用 single_select 而不是 text。
+- **scope**：`user` 每个使用者一张（只有自己看得到），`shared` 全空间一张。**scope 和主键发布后不能改**，先想清楚。
+- **主键**：有天然唯一的字段（邮箱、订单号）就写 `primaryKey`，重复插入会得到 `duplicate`；没有就不写，系统生成 `_id`。
+- **索引**：经常用来筛选、排序的列加 `"index": true`（文本、数值各最多 4 个）；要唯一的加 `"unique": true`（最多 2 个）。
+- **默认值**：`"$me"`（user 列：当前使用者）、`"$now"`（datetime）、`"$today"`（date）或具体的值。
+- 每行都有只读的系统字段 `_id`、`_createdAt`、`_updatedAt`、`_createdBy`、`_updatedBy`。
+- 列表一页最多 200 行，**一定要翻页**（`nextCursor`）；要合计、计数、平均，用 `count` / `aggregate` 让 Kumi 算，不要把所有行读回来自己加。
+- 改表结构（重新发布）：加列、改名（`renamedFrom`）、加选项、加索引都可以；去掉的列不会删数据；会让已有数据不合法的改动（改类型转不过去、加唯一但有重复、改 scope / 主键）会被拒绝发布。
+
+完整的类型说明、查询与统计、错误码、权限、表结构变更规则，以及「活动报名表」「线索收集 + 看板」两个完整示例在 **`references/tables.md`**——第一次做带数据表的应用时先用 `read_skill_file` 读它。
 
 ## 调用系统集成（Google、Slack、内部系统……）
 
@@ -135,20 +188,21 @@ try {
 ```js
 export default {
   async save_report({ week, text }, { kumi }) {
-    await kumi.data.user.set(`report:${week}`, { text, savedAt: Date.now() });
-    return { saved: true };
+    const r = await kumi.tables.reports.insert({ week, content: text });
+    return { saved: true, id: r._id };
   },
   async list_reports(_args, { kumi }) {
-    return kumi.data.user.list("report:");
+    const { rows } = await kumi.tables.reports.query({ sort: "-week", limit: 20 });
+    return rows.map((r) => ({ week: r.week, content: r.content }));
   },
 };
 ```
 
 - 每个函数收到 `(args, { kumi })`，返回值（可 JSON 序列化，≤ 256 KB）交给 Agent；抛出的错误信息也会交给 Agent。
-- `kumi` 与前端 SDK 同一套能力、同一套权限（`kumi.data`、`kumi.assets`、`kumi.user`、`kumi.integrations`），以调用工具的那个用户的身份执行。
+- `kumi` 与前端 SDK 同一套能力、同一套权限（`kumi.tables`、`kumi.data`、`kumi.assets`、`kumi.user`、`kumi.integrations`），以调用工具的那个用户的身份执行。
   工具里不能调用 `kumi.agents.chat`（会造成 Agent 与工具互相递归）；声明为 `read` 的工具只能读，不能写。
   平台没有配置 Kumi 公网地址时 `kumi` 为 null，工具里要判断。
-- 单次调用 30 秒超时。没有文件系统；需要持久化就用 `kumi.data`。
+- 单次调用 30 秒超时。没有文件系统；需要持久化就用 `kumi.tables`（记录）或 `kumi.data`（单值）。
 - 不要把密钥（第三方 API key 等）写进 tools.js：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，用系统集成（见上文「调用系统集成」）。
 
 ## 在会话里显示界面（工具界面）
@@ -209,8 +263,9 @@ const r = await kumi!.agents.chat("writer", prompt, {
 - SDK 是 v2（协议 MCP Apps 2026-01-26）：模板里的 `src/kumi-sdk.js` / `kumi-sdk.d.ts` 不要改，也不要换成旧版本，否则连不上 Kumi。应用页里还能用 `kumi.callTool(工具名, 参数)` 直接调本应用 `tools.js` 里的工具（写工具由使用者在 Kumi 里确认，拒绝时抛 `KumiError`，`code === "rejected"`），`kumi.openLink(url)` 打开外部链接（Kumi 先确认）。
 - 每次调用都可能失败（`KumiError`，带 `status`、按使用者语言写好的 `message`，有些还带 `code`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁，`code === "integration_not_connected"` 是使用者还没连接系统集成。界面上要把 message 展示出来。
 - Agent 需要确认的操作（发邮件、写外部系统……）由使用者在 Kumi 页面顶部确认，应用只会收到 `approval_pending` 事件，不能替使用者确认。
-- 数据值是 JSON，单个值 ≤ 256 KB；大内容存成资产（`assets.save`）。key 用有意义的名字，列表类数据用前缀（如 `report:2026-10-06`）配合 `list(prefix)`。
-- 应用运行在独立域名的 iframe 里：可以用 localStorage，但用户数据请用 `kumi.data`，这样换设备也在。
+- 记录用数据表（`kumi.tables`），见上文「存数据」；键值 `kumi.data` 的值是 JSON，单个值 ≤ 256 KB，只放小的单值。大内容存成资产（`assets.save`）。
+- 应用运行在独立域名的 iframe 里：可以用 localStorage，但用户数据请用 `kumi.tables` / `kumi.data`，这样换设备也在、团队看得到。
+- 一个应用在一个工作空间的数据（所有表 + 键值）合计默认最多 20 MB，每张表最多 5 万行，每行 ≤ 64 KB；超了会收到 413（`row_limit` / `quota_exceeded` / `row_too_large`）。
 
 ## 质量标准
 

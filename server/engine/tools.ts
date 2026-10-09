@@ -49,6 +49,7 @@ import {
   decrypt,
   resourceSecret,
   transaction,
+  audit,
   type Context as KumiContext,
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
@@ -103,7 +104,9 @@ import { msg } from "../../shared/i18n/index.ts";
 import { callIntegration } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { getAsset } from "../assets/repo";
-import { readReference, scopeRows, scopeSummary, searchScope } from "./references";
+import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
+import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateRow } from "./tables/store";
+import { activeColumns } from "../../shared/tables.ts";
 import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
 import { summarizeGuard, withReusedResults } from "./loop-guard";
@@ -434,6 +437,7 @@ export function staticToolIdempotency(toolName: string): boolean | undefined {
 // 重复建资产，run_skill_script / call_agent 的副作用不可知。
 const IDEMPOTENT_BUILTINS = new Set([
   "read_reference",
+  "query_table",
   "read_attachment",
   "search_references",
   "load_skill",
@@ -445,7 +449,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "show_card",
   "ask_user",
 ]);
-const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review"]);
+const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review", "table_insert", "table_update"]);
 
 /**
  * 集成动作的工具名：先用 int_<id 后 8 位>_<动作>；同一个工具集里已经有了（两个集成的 id 后 8 位碰巧相同）就用更长的
@@ -820,6 +824,44 @@ const readAttachmentParams = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, description: "最多返回几行，默认 200" })),
 });
 const searchReferencesParams = Type.Object({ query: Type.String({ description: "关键词，多个用空格分隔；留空列出范围里的内容" }) });
+
+// 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）
+const whereSchema = Type.Unsafe<Record<string, unknown>>({
+  type: "object",
+  description: '条件，全部是「且」：{ "列": 值 }（等于）或 { "列": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }。日期写 YYYY-MM-DD，时间写 ISO 8601。',
+  additionalProperties: true,
+});
+const queryTableParams = Type.Object({
+  id: Type.String({ description: "数据表的资产 id（引用块或目录清单里的 id）" }),
+  where: Type.Optional(whereSchema),
+  sort: Type.Optional(Type.String({ description: "排序列，降序在前面加 -，例如 -amount；默认按创建时间" })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "一页几行，默认 50" })),
+  cursor: Type.Optional(Type.String({ description: "上一页结果里的 nextCursor" })),
+  aggregate: Type.Optional(
+    Type.Object({
+      groupBy: Type.Optional(Type.Unsafe<string | { column: string; bucket?: string }>({ description: '分组列；日期 / 时间列可以 { "column": "…", "bucket": "day" | "month" | "year" }' })),
+      metrics: Type.Array(
+        Type.Object({
+          op: Type.Union([Type.Literal("count"), Type.Literal("sum"), Type.Literal("avg"), Type.Literal("min"), Type.Literal("max")]),
+          column: Type.Optional(Type.String()),
+          as: Type.Optional(Type.String({ description: "结果里的键名，默认 count / <op>_<列>" })),
+        }),
+        { maxItems: 10 },
+      ),
+      sort: Type.Optional(Type.String({ description: "按 group 或某个指标的键名排序，降序加 -" })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
+    }),
+  ),
+});
+const tableInsertParams = Type.Object({
+  id: Type.String({ description: "数据表的资产 id" }),
+  row: Type.Unsafe<Record<string, unknown>>({ type: "object", description: "新行：{ 列名: 值 }，按表结构校验", additionalProperties: true }),
+});
+const tableUpdateParams = Type.Object({
+  id: Type.String({ description: "数据表的资产 id" }),
+  rowId: Type.String({ description: "要改的行的 _id" }),
+  patch: Type.Unsafe<Record<string, unknown>>({ type: "object", description: "要改的列：{ 列名: 新值 }，null 是清空", additionalProperties: true }),
+});
 
 /** run_skill_script 能执行的脚本：技能 scripts/ 目录下这几种扩展名（server/engine/sandbox.ts 按扩展名选解释器） */
 const SKILL_SCRIPT = /^scripts\/[^]*\.(py|js|mjs|ts|sh)$/;
@@ -2610,6 +2652,93 @@ export async function compileTools(
       },
     };
     tools.push(searchReferencesTool);
+
+    // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：范围里有数据表或目录时提供 query_table（只读、免确认）；
+    // Agent 开了「允许写数据表」时再提供 table_insert / table_update（每次确认，要对表有编辑权限）。都按当前运行用户的权限复查。
+    if (scope.some((r) => r.kind === "table" || r.kind === "folder")) {
+      const openScoped = async (t: ToolContext, id: string, need: "view" | "edit") => {
+        const a = await scopedAsset(t.ctx, t.sessionId, id);
+        if (a.kind !== "table") fail(400, "这项内容不是数据表；数据表以外的内容用 read_reference 读取");
+        if (need === "edit" && !["edit", "manage"].includes(a.permission)) fail(403, "你对这张数据表只有查看权限，不能写入");
+        const h = a.locatorId ? await openTableById(a.locatorId) : null;
+        if (!h) fail(400, "这是应用的键值数据，没有表结构：用 read_reference 读取");
+        return { a, h: h! };
+      };
+      tc.approvalPolicy.set("query_table", () => false);
+      markIdempotent(tc, "query_table", true);
+      tc.labels.set("query_table", "查询数据表");
+      const queryTableTool: AgentHarnessTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
+        name: "query_table",
+        label: "查询数据表",
+        description:
+          "查询用户在本会话里引用的数据表（以及被引用目录里的数据表）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。" +
+          "返回 { columns, total, rows, nextCursor } 或 { columns, groups }；rows 的每一行是 { _id, 列名: 值, … }。" +
+          "卡片里的数字用 $ref 引用这次结果，例如 { \"$ref\": \"<这次的 id>#/rows/0/amount\" }、{ \"$ref\": \"<这次的 id>#/groups/1/sum_amount\" }，整列用 \"rows\": { \"$ref\": \"<id>#/groups\", \"map\": { … } }。" +
+          "要合计、平均、分组的数字一律用 aggregate 让数据库算，不要自己把行加起来。",
+        parameters: queryTableParams,
+        executionMode: "sequential",
+        async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+          await check(toolContext, context);
+          const { a, h } = await openScoped(toolContext, params.id, "view");
+          const columns = activeColumns(h.schema).map((c) => ({ name: c.name, title: c.title, type: c.type, ...(c.options ? { options: c.options.map((o) => o.value) } : {}) }));
+          const base = { id: a.id, name: a.name, columns };
+          if (params.aggregate) {
+            const r = await aggregateRows(h, { where: params.where, ...params.aggregate } as Parameters<typeof aggregateRows>[1]);
+            return textResult({ ...base, groups: r.groups, ...(r.truncated ? { truncated: true } : {}) });
+          }
+          const page = await queryRows(h, { where: params.where, sort: params.sort, limit: params.limit ?? 50, cursor: params.cursor });
+          return textResult({ ...base, total: await countRows(h, params.where), ...page, ...(page.nextCursor ? { note: "还有更多行，用 cursor 继续读" } : {}) });
+        },
+      };
+      tools.push(queryTableTool);
+
+      if ((memoryCfg as AgentConfig).tableWrite === true) {
+        const writeOn = async (t: ToolContext) => {
+          const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+          if (cfgNow.tableWrite !== true) fail(403, "当前 Agent 已关闭「允许写数据表」");
+        };
+        for (const name of ["table_insert", "table_update"]) {
+          tc.approvalPolicy.set(name, () => true);
+          markIdempotent(tc, name, false);
+        }
+        tc.labels.set("table_insert", "往数据表里加一行");
+        tc.labels.set("table_update", "修改数据表的一行");
+        const actorOf = (t: ToolContext, permission: string) => ({ ctx: { ...t.ctx, trusted: false }, canEditAll: permission === "manage" || t.ctx.role === "owner" });
+        const tableInsertTool: AgentHarnessTool<ToolContext, typeof tableInsertParams, Record<string, never>> = {
+          name: "table_insert",
+          label: "往数据表里加一行",
+          description: "往用户在本会话里引用的数据表加一行（按表结构校验，列名与类型先用 query_table 看清楚）。每次都要用户确认。",
+          parameters: tableInsertParams,
+          executionMode: "sequential",
+          async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+            await check(toolContext, context);
+            await writeOn(toolContext);
+            const { a, h } = await openScoped(toolContext, params.id, "edit");
+            if (toolContext.ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
+            const [row] = await insertRows(h, actorOf(toolContext, a.permission), [params.row]);
+            await audit(toolContext.ctx, "table.row.insert", a.id, { table: h.name, row: row._id, via: "agent", agentId: toolContext.agentId, sessionId: toolContext.sessionId });
+            return textResult({ id: a.id, name: a.name, row });
+          },
+        };
+        const tableUpdateTool: AgentHarnessTool<ToolContext, typeof tableUpdateParams, Record<string, never>> = {
+          name: "table_update",
+          label: "修改数据表的一行",
+          description: "修改用户在本会话里引用的数据表里的一行（rowId 是 query_table 结果里的 _id；patch 只写要改的列，null 是清空）。每次都要用户确认。",
+          parameters: tableUpdateParams,
+          executionMode: "sequential",
+          async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+            await check(toolContext, context);
+            await writeOn(toolContext);
+            const { a, h } = await openScoped(toolContext, params.id, "edit");
+            if (toolContext.ctx.role === "viewer") fail(403, "你是查看者，不能这样做；需要编辑权限请联系所有者。");
+            const row = await updateRow(h, actorOf(toolContext, a.permission), params.rowId, params.patch);
+            await audit(toolContext.ctx, "table.row.update", a.id, { table: h.name, row: row._id, columns: Object.keys(params.patch).slice(0, 50), via: "agent", agentId: toolContext.agentId, sessionId: toolContext.sessionId });
+            return textResult({ id: a.id, name: a.name, row });
+          },
+        };
+        tools.push(tableInsertTool, tableUpdateTool);
+      }
+    }
   }
 
   return tools;

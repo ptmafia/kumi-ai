@@ -154,7 +154,9 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 ## 会话里 @ 资产（引用）
 
-资产给 Agent 用的方式是用户在会话里 @：不在 Agent 构建时圈定访问范围，也不给 Agent 开放整个资产库的搜索（`server/engine/references.ts`）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的），`search_references(query)` 只在范围里按名称、描述、正文搜；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
+应用的结构化数据表（`server/engine/tables/`，[设计](superpowers/specs/2026-10-09-app-tables-design.md)）：manifest 里声明表结构（`schema.ts` 校验、规范化值、分配索引槽位、算结构变更计划），应用经能力 `tables.*`、资产库经 `/assets/:id/table/*`、Agent 经 `query_table` / `table_insert` / `table_update` 读写，三个入口共用 `store.ts`（建表、写入事务与查重、配额、首访迁移）与 `query.ts`（where / sort / 游标 / 聚合 → 三种数据库的 SQL）。权限由入口检查：应用按 `data.user` / `data.shared`，资产库与 Agent 按资产权限。发布时 `checkTablesForPublish` 拒绝会让已有数据不合法的结构变更；表在下一次被访问时按新结构改写（锁住这张表的明细行，并发访问只迁移一次）。
+
+资产给 Agent 用的方式是用户在会话里 @：不在 Agent 构建时圈定访问范围，也不给 Agent 开放整个资产库的搜索（`server/engine/references.ts`）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
 
 前端（`src/features/conversation/`）：输入框里 `@` 或「引用资产」打开资产选择（`ReferencePicker.tsx`，复用 `GET /assets` 的分页与搜索，只列能查看的；「最近使用」存在本机并按 `GET /assets?ids=` 校验）；发送时请求带 `references`（资产 id），首页经 outbox 随第一条输入带过去，「重试」重发同样的引用。历史消息从引用块解析出引用标签，看不到的显示为灰色；页头「本会话引用」读写引用范围（`ReferenceScope.tsx`）。引用工具的步骤名与展开后的摘要（`references.ts` 的 `referenceStepName` / `referenceStepSummary`，接在 `stepSummary.ts` 里）写读了哪一段、搜到了哪些。
 
@@ -184,7 +186,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | assets / asset_grants / asset_versions | 资产主表（列表字段冗余）、成员授权、版本历史 |
 | asset_agents / asset_skills / asset_tools / asset_mcps / asset_providers / asset_memories | 配置类资产明细（配置 JSON + 加密密钥） |
 | asset_pages / asset_files / asset_apps / asset_messages | 页面正文、文件元数据、已发布应用、存下来的消息 |
-| asset_tables / table_rows | 应用的持久化数据表（按应用 × 用户 / 共享）与行 |
+| asset_tables / table_rows | 应用的数据表（按应用 × 表名 × 用户 / 共享；表名为空是键值存储；`schema` 是当前生效的表结构）与行（`value` 是行的 JSON，索引列另写槽位 t / n / u，见 [DATABASE.md](DATABASE.md) §5） |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |

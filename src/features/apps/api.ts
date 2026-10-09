@@ -14,7 +14,7 @@ export async function invokeApp(ref: string, capability: string, args: unknown, 
   });
   if (!(r.headers.get("content-type") ?? "").includes("text/event-stream")) {
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(body.error || t("调用失败")), { status: r.status, ...(body.code ? { code: body.code } : {}) });
+    if (!r.ok) throw Object.assign(new Error(body.error || t("调用失败")), { status: r.status, ...(body.code ? { code: body.code } : {}), ...(body.details ? { details: body.details } : {}) });
     return body.value;
   }
   const reader = r.body!.getReader();

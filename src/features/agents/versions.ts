@@ -30,7 +30,7 @@ export type MissingRef = { key: IdListKey | "providerId"; id: string };
 
 // 名词、颜色、推理档位、状态的写法都取自表单用的那一份（终审 Minor 6）
 const optionLabel = (options: readonly { value: string; label: string }[], v: string) => options.find((o) => o.value === v)?.label ?? v;
-const BOOLEAN_KEYS = new Set<DraftKey>(["memoryEnabled", "memoryWrite", "artifactEnabled", "sandboxTools", "sandboxConfirm", "skillCreator", "integrationCreator", "soloMode", "interactiveUi"]);
+const BOOLEAN_KEYS = new Set<DraftKey>(["memoryEnabled", "memoryWrite", "artifactEnabled", "sandboxTools", "sandboxConfirm", "skillCreator", "integrationCreator", "tableWrite", "soloMode", "interactiveUi"]);
 const LIST_KEYS = new Set<DraftKey>(["skillIds", "toolIds", "mcpIds", "integrationIds", "subAgentIds"]);
 
 function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Labeler): string {

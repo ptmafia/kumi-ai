@@ -2,10 +2,56 @@
 export declare const PROTOCOL: "2026-01-26";
 export declare class KumiError extends Error {
   status: number;
-  /** 给程序判断的错误代码；"integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示对方去「连接与能力 → 系统集成」连接 */
+  /**
+   * 给程序判断的错误代码。
+   * - "integration_not_connected"：使用者还没连接这个系统集成（或授权已失效），提示对方去「连接与能力 → 系统集成」连接
+   * - 数据表："table_not_found" "invalid_row" "unknown_column" "invalid_query" "duplicate" "row_not_found" "conflict"
+   *   "primary_key_immutable" "not_row_creator" "row_too_large" "row_limit" "quota_exceeded"
+   * - "permission_denied"：应用没有获得这个权限（使用者撤销了，或 kumi-app.json 没申请）
+   */
   code?: string;
-  constructor(status: number, message: string, code?: string);
+  /** 细节：数据表校验失败时 { column }（列名）；insertMany 里第几行出错时还有 { index } */
+  details?: { column?: string; index?: number; [k: string]: unknown };
+  constructor(status: number, message: string, code?: string, details?: Record<string, unknown>);
 }
+
+// ---- 结构化数据表（kumi-app.json 的 tables）----
+export type ColumnType = "text" | "long_text" | "number" | "currency" | "percentage" | "date" | "datetime" | "boolean" | "single_select" | "multi_select" | "link" | "email" | "user" | "json";
+/** 每行都有的系统字段（只读）：_id 是主键的字符串形式 */
+export type SystemFields = { _id: string; _createdAt: number; _updatedAt: number; _createdBy: string; _updatedBy: string };
+export type Row<T> = T & SystemFields;
+type Scalar = string | number | boolean;
+/** 条件：{ 列: 值 }（等于）或 { 列: { eq | ne | gt | gte | lt | lte | contains | in | empty } }，多个条件是「且」 */
+export type Condition = Scalar | null | { eq?: Scalar; ne?: Scalar; gt?: Scalar; gte?: Scalar; lt?: Scalar; lte?: Scalar; contains?: string; in?: Scalar[]; empty?: boolean };
+export type Where<T> = { [K in keyof T | keyof SystemFields]?: Condition };
+/** "列" 升序，"-列" 降序；或 { column, direction } */
+export type SortSpec<T> = `${string & keyof T}` | `-${string & keyof T}` | "_createdAt" | "-_createdAt" | "_updatedAt" | "-_updatedAt" | { column: string; direction?: "asc" | "desc" };
+export type Query<T> = { where?: Where<T>; sort?: SortSpec<T>; /** 1–200，默认 50 */ limit?: number; /** 上一页的 nextCursor（null = 第一页） */ cursor?: string | null };
+export type QueryResult<T> = { rows: Row<T>[]; nextCursor: string | null; /** 结果里出现的用户 id → 名字（user 列、创建人、修改人） */ users: Record<string, string> };
+export type Metric = { op: "count" | "sum" | "avg" | "min" | "max"; column?: string; /** 结果里的键名，默认 count / <op>_<列> */ as?: string };
+export type Aggregate<T> = { where?: Where<T>; groupBy?: string | { column: string; bucket?: "day" | "month" | "year" }; metrics?: Metric[]; /** "group" 或某个 metric 的键名，降序加 - */ sort?: string; limit?: number };
+export type TableApi<T = Record<string, unknown>> = {
+  insert(row: Partial<T>): Promise<Row<T>>;
+  /** 最多 500 行，全部成功或全部失败 */
+  insertMany(rows: Partial<T>[]): Promise<{ rows: Row<T>[] }>;
+  get(id: string | number): Promise<Row<T> | null>;
+  /** patch 里写 null 是清空；expectedUpdatedAt 不一致时抛 KumiError code "conflict" */
+  update(id: string | number, patch: Partial<T>, o?: { expectedUpdatedAt?: number }): Promise<Row<T>>;
+  delete(id: string | number): Promise<{ deleted: boolean }>;
+  query(q?: Query<T>): Promise<QueryResult<T>>;
+  count(q?: { where?: Where<T> }): Promise<number>;
+  aggregate(q?: Aggregate<T>): Promise<{ groups: Record<string, unknown>[]; truncated?: boolean }>;
+};
+export type TableInfo = {
+  name: string;
+  title: string;
+  description: string;
+  scope: "user" | "shared";
+  primaryKey: string | null;
+  rowPolicy: "anyone" | "creator";
+  columns: { name: string; title: string; type: ColumnType; required?: boolean; default?: unknown; options?: { value: string; label?: string; color?: string }[]; index?: boolean; unique?: boolean; maxLength?: number; currency?: string }[];
+};
+export type TablesApi = { list(): Promise<TableInfo[]>; table<T = Record<string, unknown>>(name: string): TableApi<T> } & { [name: string]: TableApi<any> };
 export type ChatEvent =
   | { kind: "delta"; text: string }
   | { kind: "tool"; name: string; status: "started" | "finished"; isError?: boolean }
@@ -71,6 +117,8 @@ export type Kumi = {
     chat(slot: string, input: string, o?: { sessionId?: string; onDelta?: (text: string) => void; onEvent?: (e: ChatEvent) => void; signal?: AbortSignal }): Promise<ChatResult>;
   };
   data: { user: DataApi; shared: DataApi };
+  /** 结构化数据表：kumi.tables.<表名>.insert / query / aggregate …（表在 kumi-app.json 的 tables 里声明） */
+  tables: TablesApi;
   assets: {
     list(): Promise<AssetSummary[]>;
     read(id: string): Promise<AssetContent>;

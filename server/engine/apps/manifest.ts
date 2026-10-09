@@ -5,6 +5,8 @@ import { fail } from "../../store";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { INTEGRATION_SLUG, assertPreviewRules, previewDeclSchema } from "../../integrations/schema";
 import type { AppManifest as SharedAppManifest, AppToolSpec } from "../../../shared/types";
+import type { TableSpec } from "../../../shared/tables.ts";
+import { checkTableSpecs, tableSpecsSchema } from "../tables/schema";
 
 /** 能力清单里不带参数的权限（agents.chat 带插槽参数、integrations.call 带集成标识，单独处理）。 */
 export const KNOWN_SCOPES = ["user.read", "data.user", "data.shared", "assets.read", "assets.write"] as const;
@@ -14,7 +16,7 @@ const INTEGRATION_PREFIX = "integrations.call:";
 const INTEGRATION_SCOPE = new RegExp(`^integrations\\.call:(${INTEGRATION_SLUG.source.replace(/^\^|\$$/g, "")})$`);
 const SLOT = /^[a-z][a-z0-9_-]{0,31}$/;
 
-export type AppManifest = Omit<SharedAppManifest, "tools"> & { tools: AppToolSpec[] };
+export type AppManifest = Omit<SharedAppManifest, "tools" | "tables"> & { tools: AppToolSpec[]; tables: TableSpec[] };
 export type { AppToolSpec };
 
 /** 构建产物里的页面路径：以 / 开头、不含 ..、不能有反斜杠或 //（否则 new URL 会解析到别的主机或别的应用） */
@@ -73,6 +75,7 @@ const schema = z
       .max(20, "network 最多 20 个主机")
       .default([]),
     backend: z.null({ message: "暂不支持应用后端，backend 先填 null" }).default(null),
+    tables: tableSpecsSchema,
   })
   .strict();
 
@@ -105,7 +108,8 @@ export function parseManifest(raw: unknown): AppManifest {
         fail(400, "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符", { permission: p });
     } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, "kumi-app.json 不合法：未知权限 {permission}", { permission: p });
   }
-  return { ...m, permissions, network: [...new Set(m.network.map((h) => h.toLowerCase()))] };
+  const tables = checkTableSpecs((r.data as { tables: Parameters<typeof checkTableSpecs>[0] }).tables, permissions);
+  return { ...m, permissions, tables, network: [...new Set(m.network.map((h) => h.toLowerCase()))] };
 }
 
 /** 没有 kumi-app.json 的站点：纯展示应用，不申请任何权限。 */
@@ -132,11 +136,14 @@ const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
 };
 
 /** 授权页与审计里用的说明（默认中文；授权页按请求语言）。 */
-export function scopeLabel(scope: string, m: Pick<AppManifest, "agents">, locale: Locale = "zh"): string {
+export function scopeLabel(scope: string, m: Pick<AppManifest, "agents"> & { tables?: TableSpec[] }, locale: Locale = "zh"): string {
   const slot = agentSlotOf(scope);
   if (slot !== undefined) return translate(locale, "以你的身份调用 Agent（{agent}）", { agent: m.agents[slot]?.description || slot });
   const slug = integrationSlugOf(scope);
   if (slug !== undefined) return translate(locale, "以你的身份调用系统集成（{slug}）", { slug });
   const label = LABELS[scope as keyof typeof LABELS];
-  return label ? translate(locale, label) : scope;
+  if (!label) return scope;
+  // 数据表并入 data.user / data.shared（spec 2026-10-09 §1 D2）：授权页在这一项后面列出表
+  const tables = (m.tables ?? []).filter((t) => (scope === "data.user" && t.scope === "user") || (scope === "data.shared" && t.scope === "shared"));
+  return tables.length ? translate(locale, "{label}（数据表：{tables}）", { label: translate(locale, label), tables: tables.map((t) => t.title).join("、") }) : translate(locale, label);
 }

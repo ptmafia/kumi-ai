@@ -20,6 +20,8 @@ import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import { CreateAppDialog } from "../apps/CreateAppDialog";
+import { TableGrid } from "./TableGrid";
+import type { TableMeta } from "./tableModel";
 import { t } from "@/lib/i18n";
 
 const ARTIFACT_KINDS = new Set(["page", "file", "app"]);
@@ -137,6 +139,12 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
           </DropdownMenu>
         )}
       </header>
+      {asset.kind === "table" ? (
+        // 数据表：表格在自己的滚动区里（横竖都能滚、表头吸顶），这一层不滚
+        <div className="flex min-h-0 flex-1 flex-col px-4 py-4 sm:px-6">
+          <TableAsset assetId={asset.id} assetName={asset.name} userId={boot.user.id} />
+        </div>
+      ) : (
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
         {asset.kind === "message" ? (
           <article className="mx-auto max-w-[720px]">
@@ -149,14 +157,13 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
               <MarkdownBody markdown={String(data?.content ?? "")} />
             )}
           </article>
-        ) : asset.kind === "table" ? (
-          <TableRows assetId={asset.id} />
         ) : asset.kind === "template" ? (
           <TemplateBody data={data} canUse={canEditRole(boot.workspace.role)} onUse={() => setUsingTemplate(true)} />
         ) : (
           <p className="m-0 text-ui text-ink-3">{t("这类资产没有可以预览的内容。")}</p>
         )}
       </div>
+      )}
       {sharing && (
         <ShareDialog assetId={asset.id} name={asset.name} kind={asset.kind} publicLinksEnabled={publicLinksEnabled(boot.settings)} isWorkspaceOwner={boot.workspace.role === "owner"} onClose={() => setSharing(false)} onSaved={load} />
       )}
@@ -230,7 +237,31 @@ function TemplateBody({ data, canUse, onUse }: { data: any; canUse: boolean; onU
   );
 }
 
-/** 应用数据表：按键排序分页查看（只读；数据由应用自己写） */
+/** 数据表资产：有表结构的用表格视图（TableGrid），应用的键值存储按键查看 */
+function TableAsset({ assetId, assetName, userId }: { assetId: string; assetName: string; userId: string }) {
+  const [meta, setMeta] = useState<TableMeta | { kind: "kv" } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setMeta(null);
+    api<TableMeta | { kind: "kv" }>(`/assets/${assetId}/table`).then(setMeta, (e) => setError((e as Error).message));
+  }, [assetId]);
+  if (error)
+    return (
+      <p role="alert" className="m-0 text-ui text-err-fg">
+        {t("数据加载失败：{error}", { error })}
+      </p>
+    );
+  if (!meta) return <p className="m-0 text-ui text-ink-3">{t("正在加载…")}</p>;
+  if (meta.kind === "kv")
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <TableRows assetId={assetId} />
+      </div>
+    );
+  return <TableGrid assetId={assetId} meta={meta} assetName={assetName} userId={userId} />;
+}
+
+/** 应用的键值存储：按键排序分页查看（只读；数据由应用自己写） */
 function TableRows({ assetId }: { assetId: string }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [offset, setOffset] = useState(0);

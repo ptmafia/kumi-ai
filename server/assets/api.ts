@@ -309,6 +309,12 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     return true;
   }
 
+  // /assets/:id/table/…：结构化数据表（server/engine/tables/api.ts）
+  if (parts[2] === "table") {
+    const { handleTableApi } = await import("../engine/tables/api");
+    return handleTableApi(req, res, ctx, id, parts.slice(3), method, url, h);
+  }
+
   // GET / PUT /assets/:id/sharing
   if (parts[2] === "sharing" && parts.length === 3) {
     if (method === "GET") {

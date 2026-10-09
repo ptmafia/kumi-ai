@@ -44,6 +44,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   read_reference: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("read_reference", a, undefined)! }),
   read_attachment: (a) => ({ kind: "reference", kindLabel: t("附件"), name: referenceStepName("read_attachment", a, undefined)! }),
   search_references: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("search_references", a, undefined)! }),
+  // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）
+  query_table: (a) => ({ kind: "reference", kindLabel: t("数据表"), name: referenceStepName("query_table", a, undefined)! }),
+  table_insert: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("加一行") }),
+  table_update: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("修改一行") }),
   remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存记忆") }),
   update_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("更新「{name}」", { name: str(a.name) }) : t("更新记忆") }),
   forget_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("停用记忆") }),

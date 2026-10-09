@@ -27,6 +27,21 @@
       <section id="result" class="card" hidden>
         <div id="output" class="prose prose-plain"></div>
       </section>
+      <!-- 数据表示例：kumi-app.json 的 tables 里声明的 notes（个人表），用 kumi.tables.notes 增删查 -->
+      <section id="notes" class="card stack" hidden>
+        <div class="row">
+          <h2 class="heading">我的笔记</h2>
+          <span class="spacer"></span>
+          <span id="notes-count" class="caption muted"></span>
+        </div>
+        <form id="note-form" class="row">
+          <input id="note-input" placeholder="记一条笔记" aria-label="笔记内容" />
+          <button type="submit" class="btn-secondary">添加</button>
+        </form>
+        <p id="notes-error" class="caption" hidden></p>
+        <ul id="notes-list" class="list"></ul>
+        <p id="notes-empty" class="empty" hidden>还没有笔记</p>
+      </section>
     </main>
     <script type="module" src="./src/main.ts"></script>
   </body>

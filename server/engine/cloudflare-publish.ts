@@ -29,6 +29,7 @@ import { TOOL_WRAPPER_SOURCE } from "./apps/tool-wrapper";
 import { autoInstallForCreator, refOf, workspaceAppAssets } from "./apps/installs";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 import { msg } from "../../shared/i18n/index.ts";
+import { isPlaceholderIcon } from "../../shared/app-icon.ts";
 
 export type PublishConfig = { accountId: string; namespace: string; apiToken: string; urlTemplate: string };
 
@@ -375,12 +376,14 @@ export type AppAssetData = {
 
 const ICON_MIME: Record<string, string> = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const ICON_MAX = 64 * 1024;
-/** manifest.icon 对应的发布文件 → data URL；没有、太大（> 64 KB）或格式不认识时 undefined。 */
+/** manifest.icon 对应的发布文件 → data URL；没有、太大（> 64 KB）、格式不认识或是模板的占位图标时 undefined。 */
 function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string | undefined {
   if (!m.icon) return undefined;
   const bytes = files[`/${m.icon.replace(/^\.?\//, "")}`];
   const mime = ICON_MIME[m.icon.split(".").pop()?.toLowerCase() ?? ""];
   if (!bytes || !mime || bytes.byteLength > ICON_MAX) return undefined;
+  // 模板自带的中性占位图标：不当成应用图标，界面画首字 + 底色（shared/app-icon.ts）
+  if (mime === "image/svg+xml" && isPlaceholderIcon(bytes)) return undefined;
   return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 

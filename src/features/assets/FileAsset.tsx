@@ -1,4 +1,4 @@
-import { FileArchive, FileText, Globe } from "lucide-react";
+import { FileArchive, FileText } from "lucide-react";
 import { formatBytes } from "../../../shared/attachments";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
@@ -159,7 +159,7 @@ export function AppAssetThumb({ asset }: { asset: Asset }) {
   const down = !!asset.data.unpublishedAt;
   return (
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2 px-3">
-      {asset.data.iconData ? <AppIcon name={asset.name} iconUrl={asset.data.iconData} className="size-10 rounded-lg" /> : <Globe aria-hidden className="size-8 text-ink-3" />}
+      <AppIcon name={asset.name} iconUrl={asset.data.iconData} className="size-10 rounded-lg text-body" />
       <span className="max-w-full truncate font-mono text-caption text-ink-2">{hostOf(asset.data.url ?? "")}</span>
       <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-3"}>{down ? t("已下线") : (asset.data.fileCount === 1 ? t("已发布 · 1 个文件") : t("已发布 · {n} 个文件", { n: asset.data.fileCount ?? 0 }))}</span>
     </div>

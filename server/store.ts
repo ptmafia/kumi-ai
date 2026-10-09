@@ -21,6 +21,7 @@ import { z } from "zod";
 import { AVATAR_DATA_LIMITS, AVATAR_THUMB_LIMITS, checkAvatarImage, isAgentIconName, isSingleEmoji } from "../shared/agent-avatar.ts";
 import { isBuiltinProvider } from "./engine/catalog";
 import type { Resource, Kind, Workspace } from "../shared/types";
+import { RUN_LIMITS } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
 import {
@@ -492,9 +493,10 @@ export const agentSchema = z.object({
   soloMode: z.boolean().default(false),
   /** 交互卡片：show_card / ask_user 与配套的内置技能（spec 2026-10-08-interactive-ui-design §3.1）。默认开。 */
   interactiveUi: z.boolean().default(true),
-  maxTurns: z.number().int().min(1).max(200).default(12),
+  maxTurns: z.number().int().min(RUN_LIMITS.maxTurns.min).max(RUN_LIMITS.maxTurns.max).default(RUN_LIMITS.maxTurns.max),
   maxTokens: z.number().int().min(256).max(32000).default(4096),
-  timeoutSeconds: z.number().int().min(15).max(7200).default(180),
+  /** 运行时间上限（秒）：只算 Agent 实际在干活的时间，等人确认 / 回答不算（server/engine/human-wait.ts runTimeLeftMs） */
+  timeoutSeconds: z.number().int().min(RUN_LIMITS.timeoutSeconds.min).max(RUN_LIMITS.timeoutSeconds.max).default(RUN_LIMITS.timeoutSeconds.max),
   /** 单次审批等不到人就自动拒绝的时限（K-31：默认 30 分钟，业务用户会离开座位；运行时间上限不算等人的时间） */
   approvalTimeoutSeconds: z.number().int().min(30).max(3600).default(1800),
   autoApprove: z.array(z.string().max(80)).max(40).default([]),

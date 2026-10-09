@@ -93,6 +93,20 @@ export function formatElapsed(ms: number): string {
   return t("{m} 分 {s} 秒", { m: Math.floor(s / 60), s: String(s % 60).padStart(2, "0") });
 }
 
+/**
+ * 运行用时不算等你的时间（第四轮走查后裁定）：从开始到现在（正在等你时到开始等的那一刻）减去已经结束的等待。
+ * waitedMs / waitingSince 来自服务端的 run_wait 事件（server/engine/human-wait.ts），刷新后重放，计时一致。
+ */
+export function workingMs(o: { startedAt: number; now: number; waitedMs: number; waitingSince: number | null }): number {
+  const end = o.waitingSince !== null ? Math.min(o.now, o.waitingSince) : o.now;
+  return Math.max(0, end - o.startedAt - Math.max(0, o.waitedMs));
+}
+
+/** 「另等你 N」：等你的时间（悬停提示与读屏用；不到 1 秒不写） */
+export function waitedText(ms: number): string | null {
+  return ms >= 1000 ? t("另等你 {time}", { time: formatElapsed(ms) }) : null;
+}
+
 /** 「思考了 N 秒」：不足 1 秒按 1 秒算 */
 export function reasonedText(ms: number): string {
   const s = Math.max(1, Math.round(ms / 1000));

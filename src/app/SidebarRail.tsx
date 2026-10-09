@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Clock, Compass, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
+import { Clock, Compass, MessagesSquare, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { KumiMark } from "@/components/brand/KumiLogo";
 import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
@@ -14,6 +14,7 @@ import { NotificationBell } from "./NotificationsPopover";
 import { searchShortcut } from "./search";
 import { teamNav } from "./sidebarNav";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
+import { nextUnreadSession, unreadForTitle } from "./unread";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 
@@ -64,6 +65,8 @@ const Divider = () => <span aria-hidden className="my-1 h-px w-6 shrink-0 bg-bor
 /**
  * 收起后的 48px 图标栏（不是浮在主区上的按钮——浮层按钮会盖住页面自己的控件）。分组与展开的侧栏一致（feat/sidebar）：
  * 顶部（展开、通知铃铛、新会话、搜索）→ 团队（按角色裁剪）→ 应用（固定的应用、探索应用）→ 底部账号头像（账号菜单）。「最近」的会话收起时不显示。
+ * 「等你处理」与「新结果」（第四轮走查）在搜索下面各占一个按钮，只在有的时候出现：图标上一个点（等你处理琥珀、新结果墨靛，
+ * 与展开时会话行的标记同色），数量写在名字和悬停提示里（「N 项等你处理」「N 个新结果」）。
  */
 export function SidebarRail({
   data,
@@ -82,6 +85,9 @@ export function SidebarRail({
 }) {
   const shortcut = searchShortcut();
   const pending = pendingApprovalCount(data.activeSessions);
+  const currentSessionId = route.name === "chat" ? route.sessionId : null;
+  // 新结果数与标签页标题同一个口径（正在看的、在等你处理的不算）
+  const unread = unreadForTitle(data, currentSessionId);
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
@@ -109,6 +115,19 @@ export function SidebarRail({
           <Clock />
           {/* 数量在名字和悬停提示里（「N 项等你处理」），图标上只放一个点，与通知的未读点一致 */}
           <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-warn-fg" />
+        </RailButton>
+      )}
+      {unread > 0 && (
+        <RailButton
+          label={t("{n} 个新结果", { n: unread })}
+          onClick={() => {
+            const s = nextUnreadSession(data, currentSessionId);
+            go(s ? { name: "chat", sessionId: s.id } : { name: "sessions" });
+          }}
+        >
+          <MessagesSquare />
+          {/* 与会话行「有新结果」的墨靛小点同色；数量在名字和悬停提示里 */}
+          <span aria-hidden data-rail-unread className="absolute top-1 right-1 size-2 rounded-full bg-accent-ink" />
         </RailButton>
       )}
       <Divider />

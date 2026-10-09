@@ -62,6 +62,12 @@ export function AgentCreatePage({ data, refresh }: { data: Bootstrap; refresh: (
     blocking: dirty,
     form: { saving: creating, isSaving: () => creating, pending: () => null, isDirtyNow: () => dirty },
     overwrite: { isPending: () => false, cancelPending: () => {} },
+    // 还没创建：放弃的是这个新 Agent，不是「未保存的更改」（第四轮走查）
+    discard: {
+      title: t("放弃这个新 Agent？"),
+      description: card ? t("还没有创建，草稿里的内容离开后不会保留。") : t("还没有创建，写好的描述离开后不会保留。"),
+      confirmLabel: t("放弃"),
+    },
   });
   useEffect(() => () => abort.current?.abort(), []);
   // 起草中的三行进度：只是提示，按时间推进

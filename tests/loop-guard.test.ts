@@ -298,6 +298,8 @@ test("单元：参数规范化、收尾轮请求体、收尾轮时间预算按�
     assert.equal(finalTurnTimeoutMs(180), 18_000);
     assert.equal(finalTurnTimeoutMs(15), 15_000);
     assert.equal(finalTurnTimeoutMs(21600), 45_000, "6 小时上限也只给 45 秒（小于看门狗宽限）");
+    assert.equal(finalTurnTimeoutMs(Number.NaN), 45_000, "没有或不合法时按默认上限（6 小时）算");
+    assert.equal(finalTurnTimeoutMs(999_999), 45_000, "超出 RUN_LIMITS 的按上限夹住");
   } finally {
     if (saved !== undefined) process.env.RUN_WRAPUP_TIMEOUT_MS = saved;
   }

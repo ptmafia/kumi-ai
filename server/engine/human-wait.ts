@@ -8,6 +8,9 @@
 //   - 等了 1 分钟还没人处理：调用方给的提醒（站内通知）。
 //   - 等待时间不算进运行时限：按运行累计（这次运行与它的顶层运行都算），runTimeLeftMs 扣掉它。
 //   - 运行被取消 / 超时：releasePendingWaits(runId, reason) 解除这次运行名下所有等待（确认按拒绝、提问按没人回答）。
+//   - 等你的时间不算运行用时（第四轮走查后裁定）：按运行记「在等人」的区间（重叠的等待只算一次），等待结束时写
+//     runs.waitedMs，开始、结束各向顶层运行发一条 run_wait { waitedMs, waitingSince }——前端的「运行中 · N」等你时停住，
+//     刷新后靠重放这条事件接着停 / 走；结束行「用时 N」= 结束 − 开始 − waitedMs。
 // 等待期间 runs.status 是 awaiting_approval（含义是「等人处理」，前端按待处理项的 kind 显示「等你确认」或「等你回答」）。
 import { repo } from "../db/data-source.ts";
 import { Runs } from "../db/entities.ts";
@@ -29,6 +32,58 @@ export function approvalWaitMs(runId: string, at = Date.now()): number {
 /** 运行结束时清掉累计 */
 export function clearApprovalWait(runId: string): void {
   waitTotals.delete(runId);
+  waitClocks.delete(runId);
+}
+
+// ---- 等你的时间（不算进运行用时）：每个运行一只钟，有等待开着时在走；重叠的等待只算一次
+type WaitClock = { active: number; since: number; total: number };
+const waitClocks = new Map<string, WaitClock>();
+/** 这次运行等人处理的时间：waitedMs = 已经结束的等待累计（重叠只算一次），waitingSince = 正在等时从什么时候开始 */
+export function runWaitState(runId: string): { waitedMs: number; waitingSince: number | null } {
+  const c = waitClocks.get(runId);
+  return { waitedMs: c?.total ?? 0, waitingSince: c && c.active > 0 ? c.since : null };
+}
+/** 每个运行的落库与事件串行（先开始后结束，不会乱序覆盖） */
+const publishChains = new Map<string, Promise<void>>();
+function publishWait(runId: string, root: boolean): void {
+  const state = runWaitState(runId);
+  const prev = publishChains.get(runId) ?? Promise.resolve();
+  const next = prev
+    .then(async () => {
+      const row = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, workspaceId: true } });
+      if (!row) return;
+      await repo(Runs).update({ id: runId }, { waitedMs: Math.round(state.waitedMs) });
+      // 前端只订阅顶层运行：子运行的等待也记在顶层的钟上（openWait 把两者都登记了），事件只发给顶层
+      if (root) {
+        const { emit } = await import("../runtime");
+        emit({ workspaceId: row.workspaceId } as Parameters<typeof emit>[0], runId, "run_wait", { waitedMs: Math.round(state.waitedMs), waitingSince: state.waitingSince });
+      }
+    })
+    .catch(() => undefined);
+  publishChains.set(runId, next);
+  void next.finally(() => {
+    if (publishChains.get(runId) === next) publishChains.delete(runId);
+  });
+}
+/** 测试用：等这次运行的等待时间落库、事件发出 */
+export const waitPublished = (runId: string): Promise<void> => publishChains.get(runId) ?? Promise.resolve();
+function clockOpen(runs: string[], root: string, t: number): void {
+  for (const r of runs) {
+    const c = waitClocks.get(r) ?? { active: 0, since: t, total: 0 };
+    if (c.active++ === 0) c.since = t;
+    waitClocks.set(r, c);
+    if (c.active === 1) publishWait(r, r === root);
+  }
+}
+function clockClose(runs: string[], root: string, t: number): void {
+  for (const r of runs) {
+    const c = waitClocks.get(r);
+    if (!c || c.active === 0) continue;
+    if (--c.active === 0) {
+      c.total += Math.max(0, t - c.since);
+      publishWait(r, r === root);
+    }
+  }
 }
 /** 运行还剩多少时间：已用时间扣掉等人处理的时间 */
 export function runTimeLeftMs(o: { startedAt: number; limitMs: number; waitedMs: number; now: number }): number {
@@ -62,9 +117,18 @@ export function openWait<T>(o: { actionId: string; runId: string; onRelease: (re
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((r) => (resolve = r));
   let settled = false;
+  const root = rootRunOf(o.runId);
+  const clockRuns = [...new Set([o.runId, root])];
+  let clockOpened = true;
+  const stopClock = () => {
+    if (!clockOpened) return;
+    clockOpened = false;
+    clockClose(clockRuns, root, Date.now());
+  };
   const settle = (v: T) => {
     if (settled) return;
     settled = true;
+    stopClock();
     const w = waitStarts.get(o.actionId);
     if (w) {
       waitStarts.delete(o.actionId);
@@ -74,7 +138,8 @@ export function openWait<T>(o: { actionId: string; runId: string; onRelease: (re
   };
   const waiter: Waiter = { runId: o.runId, settle: settle as (v: unknown) => void, onRelease: o.onRelease };
   pending.set(o.actionId, waiter);
-  waitStarts.set(o.actionId, { runs: [...new Set([o.runId, rootRunOf(o.runId)])], t: Date.now() });
+  waitStarts.set(o.actionId, { runs: clockRuns, t: Date.now() });
+  clockOpen(clockRuns, root, Date.now());
   return {
     actionId: o.actionId,
     promise,
@@ -87,6 +152,7 @@ export function openWait<T>(o: { actionId: string; runId: string; onRelease: (re
         pending.delete(o.actionId);
         waitStarts.delete(o.actionId);
       }
+      stopClock();
     },
   };
 }

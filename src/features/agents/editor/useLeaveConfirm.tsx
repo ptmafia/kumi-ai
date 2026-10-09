@@ -24,9 +24,12 @@ export function useLeaveConfirm({
   form,
   overwrite,
   onDecided,
+  discard,
 }: {
   /** 确认框正文里的 Agent 名称 */
   title: string;
+  /** 换掉「放弃未保存的更改？」那一套文字（新建页：还没创建，说的是放弃这个新 Agent） */
+  discard?: { title: string; description: string; confirmLabel: string };
   blocking: boolean;
   form: Pick<AgentForm, "saving" | "isSaving" | "pending" | "isDirtyNow">;
   /** "覆盖别处的修改？"（useOverwriteConfirm）：是否正在等回答、按取消结算 */
@@ -79,9 +82,9 @@ export function useLeaveConfirm({
     <ConfirmDialog
       open={!!pending}
       onClose={() => asking.current && close(false)}
-      title={whileSaving ? t("正在保存更改") : t("放弃未保存的更改？")}
-      description={whileSaving ? t("保存完成后再离开，还是留在这里？") : t("对「{name}」的修改还没有保存，离开后会丢失。", { name: title })}
-      confirmLabel={whileSaving ? t("保存完成后离开") : t("放弃更改")}
+      title={whileSaving ? t("正在保存更改") : (discard?.title ?? t("放弃未保存的更改？"))}
+      description={whileSaving ? t("保存完成后再离开，还是留在这里？") : (discard?.description ?? t("对「{name}」的修改还没有保存，离开后会丢失。", { name: title }))}
+      confirmLabel={whileSaving ? t("保存完成后离开") : (discard?.confirmLabel ?? t("放弃更改"))}
       cancelLabel={whileSaving ? t("留下") : t("取消")}
       tone={whileSaving ? "primary" : "danger"}
       onConfirm={async () => {

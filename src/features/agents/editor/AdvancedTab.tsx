@@ -11,7 +11,7 @@ import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
-import { REASONING_OPTIONS, rangeHelp, reasoningHint } from "../runtime";
+import { REASONING_OPTIONS, rangeHelp, readableSeconds, reasoningHint } from "../runtime";
 import { fieldDomId, type AdvancedGroup } from "../sections";
 import { PromptTemplatesEditor } from "./BasicSections";
 import { AutoApproveList } from "./CapabilitySections";
@@ -28,7 +28,10 @@ export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length > (d.soloMode ? 1 : 0) ? [t("{n} 项已开启", { n: on.length })] : [])].join(" · ");
   }
-  if (group === "limits") return t("{turns} 轮 · {seconds} 秒 · 推理{level}", { turns: d.maxTurns.trim() || "?", seconds: d.timeoutSeconds.trim() || "?", level: optionLabel(d.reasoningLevel) });
+  if (group === "limits") {
+    const sec = Number(d.timeoutSeconds.trim());
+    return t("{turns} 轮 · {time} · 推理{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
+  }
   const n = cleanTemplates(d.promptTemplates).length;
   return n === 1 ? t("1 条") : t("{n} 条", { n });
 }
@@ -92,7 +95,7 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
         <SwitchRow
           id={fieldDomId("soloMode")}
           title={FIELD_LABEL.soloMode}
-          description={t("自己跑完整个任务，工具调用不再等你确认，都记在审计里。长任务记得调高运行限制。")}
+          description={t("自己跑完整个任务，工具调用不再等你确认，都记在审计里。运行限制默认已是上限（200 轮、6 小时），一般不用再调。")}
           note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}
         >
           <Switch
@@ -143,8 +146,11 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
 /** 数字字段：失焦时校验，超出范围在字段下方标红并写明范围；空值就是错误，不再变成 0（spec §9.5）。 */
 function NumberInput({ form, field, readOnly }: { form: AgentForm; field: NumberField; readOnly: boolean }) {
   const spec = NUMBER_FIELDS[field];
+  // 运行时间上限按秒填，旁边写成易读的「6 小时」
+  const sec = Number(form.draft[field]);
+  const help = field === "timeoutSeconds" && form.draft[field].trim() && Number.isFinite(sec) && sec > 0 ? [rangeHelp(field), t("现在是 {time}。", { time: readableSeconds(sec) })].join(" ") : rangeHelp(field);
   return (
-    <FormField field={field} label={FIELD_LABEL[field]} help={rangeHelp(field)} error={form.shown[field]}>
+    <FormField field={field} label={FIELD_LABEL[field]} help={help} error={form.shown[field]}>
       {(a) => (
         <Input
           {...a}

@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUpRight, Blocks, BookOpen, Bot, Plug, Plus, Server, Sparkles, TriangleAlert, Wrench, X } from "lucide-react";
+import { ArrowUpRight, Blocks, BookOpen, Bot, Plug, Plus, Server, ShieldCheck, Sparkles, TriangleAlert, Wrench, X } from "lucide-react";
 import type { Bootstrap } from "../../../../shared/types";
 import { capabilityKey, type CapabilityKind, type CapabilityOption, type CapabilityRef } from "../../../../shared/agent-draft.ts";
 import { normalize } from "../../../../shared/match.ts";
@@ -21,7 +21,10 @@ import { AvatarPicker } from "../avatar/AvatarPicker";
 import { LIMITS } from "../model";
 import { providerOptions } from "../runtime";
 import { StarterChips } from "../StarterChips";
-import { capabilityName, hasCapability, toggleCapability, type CardErrors, type CardState } from "./createModel";
+import { Switch } from "@/components/ui/switch";
+import { DRAFT_PERMISSION_SWITCHES } from "../../../../shared/agent-draft.ts";
+import { FIELD_LABEL } from "../model";
+import { capabilityName, hasCapability, optionalLeft, permissionSummary, setPermission, toggleCapability, type CardErrors, type CardState } from "./createModel";
 
 const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: BookOpen, tool: Wrench, mcp: Server, integration: Plug, agent: Bot, builtin: Sparkles };
 const KIND_TITLE: Record<CapabilityKind, string> = {
@@ -61,6 +64,9 @@ export function DraftCard({
   const chips = card.capabilities.map((ref) => ({ ref, name: capabilityName(ref, options) })).filter((x): x is { ref: CapabilityRef; name: string } => !!x.name);
   const integrationIds = chips.filter((c) => c.ref.kind === "integration").map((c) => c.ref.id);
   const conns = useIntegrationConnections(integrationIds);
+  const more = optionalLeft(card)
+    .map((ref) => ({ ref, name: capabilityName(ref, options) }))
+    .filter((x): x is { ref: CapabilityRef; name: string } => !!x.name);
   const needConnect = chips.filter((c) => c.ref.kind === "integration" && connectionState(conns.map[c.ref.id]) === "disconnected" && conns.map[c.ref.id]?.scope === "user");
   return (
     <article aria-label={t("Agent 草稿")} className="flex flex-col rounded-lg border border-border-soft bg-surface" data-draft-card>
@@ -157,6 +163,33 @@ export function DraftCard({
             })}
             <CapabilityAdder card={card} options={options} onChange={onChange} />
           </div>
+          {more.length > 0 && (
+            // 「可以再加」：会写入外部系统或交出工作、描述里没提到的能力，默认不选（spec 2026-10-09-agent-create §3.5）
+            <div role="group" aria-labelledby={cardFieldId("more-label")} className="flex flex-wrap items-center gap-1.5" data-capability-more>
+              <span id={cardFieldId("more-label")} className="text-caption text-ink-3" title={t("会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。")}>
+                {t("可以再加")}
+              </span>
+              {more.map(({ ref, name }) => {
+                const Icon = KIND_ICON[ref.kind];
+                const reason = card.reasons[capabilityKey(ref)];
+                return (
+                  <button
+                    key={capabilityKey(ref)}
+                    type="button"
+                    aria-pressed={false}
+                    aria-label={t("添加「{name}」", { name })}
+                    title={[KIND_TITLE[ref.kind], reason, t("会写入外部系统或交给别人处理；描述里没提到，所以没有默认选上。")].filter(Boolean).join(" · ")}
+                    onClick={() => onChange(toggleCapability(card, ref))}
+                    className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2.5 text-caption text-ink-2 outline-none hover:bg-hover focus-visible:shadow-focus"
+                  >
+                    <Plus aria-hidden className="size-3 shrink-0" />
+                    <Icon aria-hidden className="size-3.5 shrink-0" />
+                    <span className="min-w-0 truncate">{name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {needConnect.map((c) => (
             <p key={c.ref.id} className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
               <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -178,6 +211,9 @@ export function DraftCard({
             </ul>
           )}
         </div>
+      </Row>
+      <Row label={t("权限")}>
+        <PermissionLine card={card} onChange={onChange} />
       </Row>
       <Row label={t("开场问题")}>
         <StarterChips starters={card.starters} onChange={(s) => set("starters", s)} error={errors.starters} emptyHint={t("首页输入框下方的几个问题，点一下填进输入框。")} />
@@ -254,5 +290,53 @@ function CapabilityAdder({ card, options, onChange }: { card: CardState; options
         </Button>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** 权限开关的说明（与编辑页「高级 · 权限」一致） */
+const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string> = {
+  memoryWrite: t("跨会话记住你的偏好和背景；需要「长期记忆」。"),
+  sandboxTools: t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。"),
+  sandboxConfirm: t("打开后，每次执行命令、写入或编辑文件前都要你确认。"),
+  skillCreator: t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。"),
+  integrationCreator: t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。"),
+};
+
+/**
+ * 「权限」行（2026-10-09 用户裁定）：编辑页「高级 · 权限」那一组开关的摘要，「修改」里原地开关。
+ * Solo 与免确认的工具不在这里：起草与新建永远不开，创建后在编辑页改。
+ */
+function PermissionLine({ card, onChange }: { card: CardState; onChange: (c: CardState) => void }) {
+  const memoryOn = card.capabilities.some((x) => x.kind === "builtin" && x.id === "memoryEnabled");
+  const shown = DRAFT_PERMISSION_SWITCHES.filter((k) => k !== "sandboxConfirm" || card.permissions.sandboxTools);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-permission-line>
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-ui text-ink-2">
+        <ShieldCheck aria-hidden className="size-3.5 shrink-0 text-ink-3" />
+        <span data-permission-summary>{permissionSummary(card)}</span>
+      </span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="link" size="sm" aria-label={t("修改权限")}>
+            {t("调整")}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="flex w-[min(360px,calc(100vw-16px))] flex-col gap-1 p-2" aria-label={t("权限")}>
+          {shown.map((k) => {
+            const disabled = k === "memoryWrite" && !memoryOn;
+            return (
+              <label key={k} className={cn("flex items-start gap-3 rounded-md px-2 py-1.5", disabled ? "opacity-60" : "cursor-pointer hover:bg-hover")}>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-ui text-ink">{FIELD_LABEL[k]}</span>
+                  <span className="block text-caption text-ink-3">{PERMISSION_HELP[k]}</span>
+                </span>
+                <Switch className="mt-0.5" checked={card.permissions[k] && !disabled} disabled={disabled} onCheckedChange={(v) => onChange(setPermission(card, k, v))} aria-label={FIELD_LABEL[k]} />
+              </label>
+            );
+          })}
+          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("写操作一律先问你。Solo 模式和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }

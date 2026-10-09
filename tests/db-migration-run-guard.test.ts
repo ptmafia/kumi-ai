@@ -1,5 +1,5 @@
 /**
- * 运行保护迁移（1758000034500-RunGuard）：三方言。runs.guard（JSON 文本，可空）；旧行为空；重复执行 up 不报错；
+ * 运行保护迁移（1758000034700-RunGuard）：三方言。runs.guard（JSON 文本，可空）；旧行为空；重复执行 up 不报错；
  * down 撤掉之后能再 up 回来；长一点的 JSON 存得下。
  */
 import test, { after } from "node:test";
@@ -12,7 +12,7 @@ after(async () => {
 });
 const { now } = await import("../server/store");
 const { getDataSource } = await import("../server/db/data-source.ts");
-const { RunGuard1758000034500 } = await import("../server/db/migrations/1758000034500-RunGuard.ts");
+const { RunGuard1758000034700 } = await import("../server/db/migrations/1758000034700-RunGuard.ts");
 const workspaceId = "ws_rg_mig";
 await seedWorkspace({ workspaceId, userId: "u_rg", name: "RG" });
 await insertRow("sessions", { id: "s_rg", workspaceId, agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
@@ -45,9 +45,9 @@ test("旧行 guard 为空；能写 JSON", async () => {
 });
 
 test("迁移幂等；down 撤掉列，再 up 回来", async () => {
-  await withRunner((q) => new RunGuard1758000034500().up(q));
-  await withRunner((q) => new RunGuard1758000034500().down(q));
+  await withRunner((q) => new RunGuard1758000034700().up(q));
+  await withRunner((q) => new RunGuard1758000034700().down(q));
   assert.equal(await hasColumn("runs", "guard"), false);
-  await withRunner((q) => new RunGuard1758000034500().up(q));
+  await withRunner((q) => new RunGuard1758000034700().up(q));
   assert.equal(await hasColumn("runs", "guard"), true);
 });

@@ -12,6 +12,8 @@
 //   6. 减少动态效果：运行中没有任何循环动画，文字信息不变；
 //   7. 1280×800 / 1280×640 / 420×800 × 中英日：没有横向滚动，署名与状态行不出正文列，底栏运行状态不出输入框、不压发送键；截图；
 //   8. 录屏（webm）与关键帧；
+//   第四轮真实模型走查后加的：15 / 60 秒说明在窗口里看得见（不只读屏）；等你确认时底栏计时停住、悬停写「另等你 N」，
+//   结束行「用时」不算等你的时间；侧栏收起成图标栏时，有新结果的按钮带墨靛点、名字里写数量。
 //   10. 运行保护（docs/ui-patterns.md「运行中与等待」的「平台干预」）：重复调用的步骤标「重复调用，已复用结果」、提示「已提醒收尾」「已要求收尾」、
 //       达到最大轮数给出总结 →「已达到上限 · 已给出总结 · 用时」，收尾也不肯停 →「已停止」+「已达到最大轮数」；刷新后都还在。
 // 用法：npm run build && node scripts/run-status-walkthrough.mjs
@@ -471,6 +473,21 @@ try {
       }
     });
 
+    // 15 / 60 秒说明是否真的看得见：在窗口里、不是读屏专用、有字、不透明、没被盖住
+    const hintBox = () =>
+      p.evaluate(() => {
+        const el = document.querySelector("[data-run-hint]");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const hit = document.elementFromPoint(r.left + Math.min(40, r.width / 2), r.top + r.height / 2);
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh: innerHeight, vw: innerWidth, opacity: Number(cs.opacity), visibility: cs.visibility, srOnly: !!el.closest(".sr-only"), text: el.textContent, onTop: !!hit && el.contains(hit) };
+      });
+    const hintVisible = async () => {
+      const b = await hintBox();
+      return !!b && !b.srOnly && b.visibility === "visible" && b.opacity > 0.5 && b.text.length > 10 && b.top >= 0 && b.bottom <= b.vh && b.left >= 0 && b.right <= b.vw && b.onTop;
+    };
+
     // ---- 5. 等你确认：静止 ----------------------------------------------------------------------------
     await step("等你确认-一切静止", async () => {
       await send("[确认] 把日预算从 800 改到 1200");
@@ -481,9 +498,19 @@ try {
       check(l.count === 0, "等你确认时还有循环动画：" + JSON.stringify(l));
       check(!(await docRects()).live, "等你确认时头像还在呼吸");
       check((await p.locator("[data-run-status]").innerText()).includes("1 项等你处理"), "底栏没有写 1 项等你处理");
+      // 等你确认时计时停住（不算等你的时间），悬停提示写「另等你 N」
+      const frozen = await p.locator("[data-run-status]").innerText();
+      await sleep(2500);
+      check((await p.locator("[data-run-status]").innerText()) === frozen, `等你确认时底栏计时还在走：${frozen} → ${await p.locator("[data-run-status]").innerText()}`);
+      check(/另等你 \d/.test((await p.locator("[data-run-status]").getAttribute("title")) ?? ""), "悬停提示没有写另等你");
       await shot("等你确认");
       await p.locator("[data-approval]").getByRole("button", { name: /允许/ }).first().click();
       await idle(sid);
+      const dur = p.locator("[data-run-duration]").last();
+      await dur.waitFor({ timeout: 8000 });
+      check(/另等你/.test((await dur.getAttribute("title")) ?? ""), "结束行「用时」的悬停提示没有写另等你");
+      const run = (await api("GET", `/sessions/${sid}`)).body.runs.at(-1);
+      check(run.waitedMs >= 2000, "runs.waitedMs 没有记下等你的时间：" + run.waitedMs);
     });
 
     // ---- 6. 失败、停止 -------------------------------------------------------------------------------
@@ -514,6 +541,7 @@ try {
       await until(async () => /· 3 秒/.test((await docRects()).bylineText), 6000, "3 秒计时");
       await until(async () => (await p.locator("[data-run-hint]").count()) > 0, 20000, "15 秒说明");
       check(/完成后侧栏会标出来/.test(await p.locator("[data-run-hint]").innerText()), "15 秒说明不对");
+      await until(hintVisible, 3000, "15 秒说明在窗口里看得见").catch(async () => check(false, "15 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
       check(/· 1[5-9] 秒/.test((await docRects()).bylineText), "15 秒时计时不对：" + (await docRects()).bylineText);
       await shot("15秒说明");
       const SIZES = [
@@ -575,6 +603,8 @@ try {
       const wait = 61000 - (Date.now() - t0);
       if (wait > 0) await sleep(wait);
       await until(async () => /1 分多钟/.test((await p.locator("[data-run-hint]").innerText().catch(() => "")) || ""), 8000, "60 秒说明");
+      await until(hintVisible, 3000, "60 秒说明在窗口里看得见").catch(async () => check(false, "60 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
+      check((await p.locator("[data-run-hint]").getAttribute("data-run-hint")) === "long", "60 秒说明的标记不对");
       check(/1 分 0\d 秒/.test((await docRects()).bylineText), "60 秒后计时写法不对：" + (await docRects()).bylineText);
       check(/运行中 · 1 分/.test(await p.locator("[data-run-status]").innerText()), "底栏总时长不对");
       await shot("60秒说明");
@@ -596,6 +626,14 @@ try {
       await until(async () => (await row(b).count()) > 0, 15000, "B 标签页的未读点");
       check(/1 个新结果/.test(await p.title()), "标题没有写 1 个新结果：" + (await p.title()));
       await shot("未读点-A");
+      // 侧栏收起成图标栏：「新结果」按钮带墨靛点，名字里写数量（第四轮走查：收起时完全没有提示）
+      await p.getByRole("button", { name: "收起侧栏" }).first().click();
+      const railBtn = p.getByRole("button", { name: "1 个新结果" });
+      await railBtn.waitFor({ timeout: 5000 });
+      check((await railBtn.locator("[data-rail-unread]").count()) === 1, "图标栏的新结果按钮上没有点");
+      await shot("未读点-收起的图标栏");
+      await p.getByRole("button", { name: "展开侧栏" }).first().click();
+      await p.locator("[data-slot=recent-head]").waitFor();
       await shot("未读点-B", b);
       const other = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN", storageState: await ctx.storageState() });
       const d = await other.newPage();

@@ -59,7 +59,7 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 - **强制收尾**：提醒进过一次请求之后模型又重复，进入收尾轮。
 - **收尾轮**：达到最大轮数（turn_end）或运行时间上限（计时器，不算等人的时间）时不直接停，再给一轮：before_payload 写 `tool_choice: none`（OpenAI 兼容 / Responses / Anthropic；工具定义保留，历史里有工具块的请求必须带着），输出上限收紧到 min(Agent 的 maxTokens, 4096)（Anthropic 开了思考时不收紧），上下文最后追加「已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具」；这一轮自己的时间上限是运行时间上限的十分之一、夹在 15～45 秒（6 小时上限也只给 45 秒，小于看门狗宽限）。这一轮里模型仍调工具 → before_tool 一律拦下（结果写明不再执行），turn_end 按原来的停止文案结束（「已达到最大轮数」/「已达到运行时间上限」；因重复进的收尾用「Agent 一直在重复同样的调用，已停止」）；超时同样。给出了总结 → 运行算完成（`completed`）。
 - **不适用**：评估运行（会话 `kind=eval`，子运行沿用）到上限照原来直接停——评估按原上限打分，收尾轮的总结不算 Agent 在上限内完成的回答；复用与提醒在评估里照常生效（那是线上的真实行为）。用户停止、服务排空等已有取消原因的运行不进收尾轮。
-- **留痕**：`runs.guard`（JSON：repeats / reused / reminded / wrapUp / summarized，迁移 1758000034500）、`run_finished.guard`、`run_notice`（「已提醒收尾…」「已要求收尾…」「已达到最大轮数 / 运行时间上限，最后一轮请 Agent 写出总结」，子 Agent 的转到顶层运行并前缀名字）、指标 `kumi_run_guard_total{action=repeat|reuse|remind|final}`、根 span 属性 `guard`、操作审计 `run.guard`。界面见 docs/ui-patterns.md「运行中与等待」。
+- **留痕**：`runs.guard`（JSON：repeats / reused / reminded / wrapUp / summarized，迁移 1758000034700）、`run_finished.guard`、`run_notice`（「已提醒收尾…」「已要求收尾…」「已达到最大轮数 / 运行时间上限，最后一轮请 Agent 写出总结」，子 Agent 的转到顶层运行并前缀名字）、指标 `kumi_run_guard_total{action=repeat|reuse|remind|final}`、根 span 属性 `guard`、操作审计 `run.guard`。界面见 docs/ui-patterns.md「运行中与等待」。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
 

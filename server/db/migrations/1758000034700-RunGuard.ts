@@ -5,8 +5,8 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * 达到上限后的收尾轮），JSON 文本，可空。界面重新打开会话时据此显示「重复调用，已复用结果」「已提醒收尾」
  * 「已达到上限 · 已给出总结」。不回填。三方言写法，先查存在，可重复执行。
  */
-export class RunGuard1758000034500 implements MigrationInterface {
-  name = "RunGuard1758000034500";
+export class RunGuard1758000034700 implements MigrationInterface {
+  name = "RunGuard1758000034700";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;

@@ -443,5 +443,7 @@ const dict: Record<string, string> = {
   "没能完成：{error}": "完了できませんでした：{error}",
   "回答完成，用时 {time}": "回答が完了しました。所要 {time}",
   "回答完成": "回答が完了しました",
+  "另等你 {time}": "ほかに対応待ち {time}",
+  "{n} 项待处理": "対応待ち {n} 件",
 };
 export default dict;

@@ -162,3 +162,100 @@ test("发送瞬间的署名：上一次运行的回答者清掉，这一条按�
   assert.equal(s.runAgent, null);
   assert.deepEqual(s.pendingMention, { id: "y", name: "文案助手" });
 });
+
+// ---- 第四轮真实模型走查后的修复
+test("计时不算等你的时间：workingMs 等你时停在开始等的那一刻，处理完接着走；「另等你 N」", async () => {
+  const { workingMs, waitedText } = await import("../src/features/conversation/runActivity.ts");
+  assert.equal(workingMs({ startedAt: 0, now: 10_000, waitedMs: 0, waitingSince: null }), 10_000);
+  assert.equal(workingMs({ startedAt: 0, now: 70_000, waitedMs: 0, waitingSince: 10_000 }), 10_000, "等你的 60 秒不算");
+  assert.equal(workingMs({ startedAt: 0, now: 75_000, waitedMs: 60_000, waitingSince: null }), 15_000, "处理完接着走");
+  assert.equal(waitedText(500), null);
+  assert.equal(waitedText(61_000), "另等你 1 分 01 秒");
+});
+
+test("run_wait 事件：等你时记下开始等的时刻（事件没到前先用提问 / 确认的时间），处理完记累计；新运行清零；重放结果一样", () => {
+  const run = () => {
+    let s = initialLive([], "run_1");
+    const ev = (id: number, type: string, data: any, createdAt = id * 1000) => (s = liveReducer(s, { type: "event", epoch: s.epoch, event: { id, type, data, createdAt } }));
+    ev(1, "run_started", {});
+    ev(5, "input_required", { actionId: "q1", name: "补充信息" });
+    assert.equal(s.waitingSince, 5000, "run_wait 没到前先停在提问出现的时刻");
+    ev(6, "run_wait", { waitedMs: 0, waitingSince: 4900 });
+    assert.deepEqual([s.waitedMs, s.waitingSince], [0, 4900]);
+    ev(30, "input_answered", { actionId: "q1" });
+    ev(31, "run_wait", { waitedMs: 25_100, waitingSince: null });
+    assert.deepEqual([s.waitedMs, s.waitingSince], [25_100, null]);
+    return s;
+  };
+  const a = run();
+  const b = run();
+  assert.deepEqual([a.waitedMs, a.waitingSince], [b.waitedMs, b.waitingSince], "刷新后重放同样的事件，结果一样");
+  const next = liveReducer(a, { type: "sending", input: "再来" });
+  assert.deepEqual([next.waitedMs, next.waitingSince], [0, null]);
+});
+
+test("底栏运行状态：等你时计时停住、悬停写「另等你 N」；窄处有短写法、各段不截断", async () => {
+  const { RunStatusBar } = await import("../src/features/conversation/RunStatus.tsx");
+  const startedAt = Date.now() - 90_000;
+  const html = renderToStaticMarkup(
+    h(RunStatusBar, { running: true, counts: { running: 0, failed: 1, awaiting: 1 }, startedAt, waitedMs: 0, waitingSince: startedAt + 63_000, scrollRoot: null }),
+  );
+  assert.match(html, /运行中 · 1 分 03 秒/, "停在开始等的那一刻（63 秒），不是 90 秒");
+  assert.match(html, /data-waiting="true"/);
+  assert.match(html, /title="运行中 · 1 分 03 秒 · 1 个失败 · 1 项等你处理 · 另等你 \d+ 秒"/);
+  assert.match(html, /data-run-status-short="true">1 分 03 秒</);
+  assert.match(html, /data-run-status-short="true">1 项待处理</);
+  assert.doesNotMatch(html, /truncate/, "不截断：放不下时用短写法");
+  assert.match(html, /@min-\[520px\]:hidden/);
+});
+
+test("15 / 60 秒说明：看得见的一行（不是只给读屏），在输入框上方；等你、输出文字时没有", async () => {
+  const { LiveHint } = await import("../src/features/conversation/RunStatus.tsx");
+  const act = (o: any) => ({ kind: "think", text: "正在思考…", key: `k${Math.random()}`, since: Date.now() - 16_000, waiting: false, ...o });
+  const slow = renderToStaticMarkup(h(LiveHint, { activity: act({}) }));
+  assert.match(slow, /data-run-hint="slow"/);
+  assert.match(slow, /这一步比较慢/);
+  assert.doesNotMatch(slow, /sr-only|aria-live/);
+  assert.match(renderToStaticMarkup(h(LiveHint, { activity: act({ since: Date.now() - 61_000 }) })), /data-run-hint="long"[^]*1 分多钟/);
+  assert.equal(renderToStaticMarkup(h(LiveHint, { activity: act({ since: Date.now() - 5_000 }) })), "");
+  assert.equal(renderToStaticMarkup(h(LiveHint, { activity: act({ kind: "question", waiting: true }) })), "");
+  assert.equal(renderToStaticMarkup(h(LiveHint, { activity: null })), "");
+});
+
+test("收起的图标栏：有新结果时出现一个带墨靛点的按钮，名字里写数量；点了去最新的那个（正在看的、等你处理的不算）", async () => {
+  const { nextUnreadSession } = await import("../src/app/unread.ts");
+  const b = {
+    unreadSessions: 2,
+    recentSessions: [
+      { id: "old", unread: true, updatedAt: 1 },
+      { id: "new", unread: true, updatedAt: 3 },
+      { id: "wait", unread: true, updatedAt: 9, activeRun: "r", activeRunStatus: "awaiting_approval" },
+    ],
+    activeSessions: [{ id: "wait", activeRun: "r", activeRunStatus: "awaiting_approval" }],
+  } as any;
+  assert.equal(nextUnreadSession(b, null)?.id, "new");
+  assert.equal(nextUnreadSession(b, "new")?.id, "old");
+  assert.equal(nextUnreadSession({ recentSessions: [] }, null), null);
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/app/SidebarRail.tsx", import.meta.url), "utf8");
+  assert.match(src, /label=\{t\("\{n\} 个新结果", \{ n: unread \}\)\}/);
+  assert.match(src, /data-rail-unread[^>]*bg-accent-ink/);
+});
+
+test("试用会话按「工作空间 + 人 + Agent」记在本机：刷新后接回；换人、换 Agent 不串；重新开始清掉", async () => {
+  const mem = new Map<string, string>();
+  (globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  try {
+    const { readTrialSession, rememberTrialSession, forgetTrialSession } = await import("../src/features/agents/debug.ts");
+    const me = { workspaceId: "ws", userId: "u1", agentId: "a1" };
+    assert.equal(readTrialSession(me), null);
+    rememberTrialSession(me, "session_1");
+    assert.equal(readTrialSession(me), "session_1");
+    assert.equal(readTrialSession({ ...me, userId: "u2" }), null, "别人不接回");
+    assert.equal(readTrialSession({ ...me, agentId: "a2" }), null, "别的 Agent 不接回");
+    forgetTrialSession(me);
+    assert.equal(readTrialSession(me), null);
+  } finally {
+    delete (globalThis as any).localStorage;
+  }
+});

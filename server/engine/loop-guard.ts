@@ -30,7 +30,7 @@ import { appendToLastMessage, messagesLanguage, type ReplyLanguage } from "./lan
 import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
-import type { RunGuard } from "../../shared/types";
+import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
 import { FINAL_BLOCK_TEXT, LOOP_REMINDERS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
@@ -42,7 +42,10 @@ export const REPEAT_THRESHOLD = 3;
 export function finalTurnTimeoutMs(timeoutSeconds: number): number {
   const env = Number(process.env.RUN_WRAPUP_TIMEOUT_MS);
   if (env > 0) return Math.max(1000, env);
-  const limitMs = (Number(timeoutSeconds) > 0 ? Number(timeoutSeconds) : 180) * 1000;
+  // Agent 的运行时间上限，按 RUN_LIMITS 夹在合法范围内；没有或不合法时用默认值（shared/types.ts）
+  const { min, max } = RUN_LIMITS.timeoutSeconds;
+  const seconds = Number(timeoutSeconds) > 0 ? Math.min(max, Math.max(min, Number(timeoutSeconds))) : defaultAgent.timeoutSeconds;
+  const limitMs = seconds * 1000;
   return Math.min(45_000, Math.max(15_000, Math.round(limitMs / 10)));
 }
 /** 收尾轮的输出上限（token）：写总结用不了更多；Agent 自己的输出上限（maxTokens）更小时用它的 */

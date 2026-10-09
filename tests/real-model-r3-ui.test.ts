@@ -1,6 +1,6 @@
 // 第三轮真实模型走查（/tmp/kumi-real-model-walk/r3-*）的前端修正：
-//   1. 底栏「谁来回答」窄屏也显示名字开头（截断、悬停看全名、有最小宽度）；
-//   2. 「谁来回答」选择器里当前回答者标「当前」（不是「回答中」，空闲时读起来像正在运行）；
+//   1. 点名的名字窄屏也显示开头（截断、悬停看全名、有最小宽度；方案 A 后在输入框开头的「↪ Y」标记里）；
+//   2. 点名选择器里当前点名的 Agent 标「当前」（不是「回答中」，空闲时读起来像正在运行）；
 //   4. 表格里每行都空的列不显示；
 //   5. 字段标题已经以「（可选）」「(optional)」「（任意）」结尾时不再加一个；
 //   7. @ 选择器的类型筛选有「Agent」；
@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ResponderControl, ResponderPicker } from "../src/features/conversation/Responder.tsx";
+import { MentionPicker, MentionToken } from "../src/features/conversation/Responder.tsx";
 import { AgentOption, ReferencePickerView } from "../src/features/conversation/ReferencePicker.tsx";
 import { AssistantText } from "../src/features/conversation/Messages.tsx";
 import { SchemaForm } from "../src/components/SchemaForm.tsx";
@@ -22,28 +22,21 @@ const agent = (id: string, name: string) => ({ id, kind: "agent", name, data: { 
 const X = agent("ag_x", "走查 3 · 交互卡片");
 const Y = agent("ag_y", "走查 3 · 计算器助手");
 
-test("1. 底栏「谁来回答」：任何宽度都显示名字（截断），名字长时有最小宽度，悬停看全名", () => {
-  const base = { main: X, options: [Y], recentIds: [], popularIds: [], onChange: noop, onOpen: noop, onClear: noop };
-  for (const html of [renderToStaticMarkup(h(ResponderControl, { ...base, current: Y })), renderToStaticMarkup(h(ResponderControl, { ...base, current: null }))]) {
-    const name = /<span data-responder-name="true"[^>]*>([^<]*)<\/span>/.exec(html);
-    assert.ok(name, html);
-    assert.doesNotMatch(name[0], /\bhidden\b/, "窄屏不再藏名字");
-    assert.match(name[0], /truncate/);
-    assert.match(name[0], /min-width:3em/, "长名字至少留出开头几个字");
-  }
-  assert.match(renderToStaticMarkup(h(ResponderControl, { ...base, current: Y })), /title="这条消息由「走查 3 · 计算器助手」回答"/, "悬停看全名");
+test("1. 点名标记（2026-10-09 方案 A 取代底栏「谁来回答」）：任何宽度都显示名字（截断），名字长时有最小宽度，悬停看全名", () => {
+  const html = renderToStaticMarkup(h(MentionToken, { agent: Y, main: X, onClear: noop }));
+  const name = /<span data-mention-name="true"[^>]*>([^<]*)<\/span>/.exec(html);
+  assert.ok(name, html);
+  assert.doesNotMatch(name[0], /\bhidden\b/, "窄屏不藏名字");
+  assert.match(name[0], /truncate/);
+  assert.match(name[0], /min-width:3em/, "长名字至少留出开头几个字");
+  assert.match(name[0], /title="这条由「走查 3 · 计算器助手」回答"/, "悬停看全名");
   // 短名字不加最小宽度（不留空白）
-  const short = renderToStaticMarkup(h(ResponderControl, { ...base, current: agent("ag_s", "小A") }));
-  assert.doesNotMatch(short, /min-width/);
-  // 只读显示（没有能点名的 Agent）也显示名字
-  const ro = renderToStaticMarkup(h(ResponderControl, { ...base, options: [], current: null }));
-  assert.match(ro, /data-responder-name="true"[^>]*>走查 3 · 交互卡片</);
-  assert.doesNotMatch(ro, /hidden max-w-36/);
+  assert.doesNotMatch(renderToStaticMarkup(h(MentionToken, { agent: agent("ag_s", "小A"), main: X, onClear: noop })), /min-width/);
 });
 
-test("2. 当前回答者标「当前」（三种语言），不再是「回答中」", () => {
-  const picker = renderToStaticMarkup(h(ResponderPicker, { main: X, current: null, options: [Y], recentIds: [], popularIds: [], onChange: noop, onClose: noop }));
-  assert.match(picker, /responder-picker-list-0[\s\S]*?走查 3 · 交互卡片[\s\S]*?>当前</);
+test("2. 当前点名的 Agent 标「当前」（三种语言），不再是「回答中」", () => {
+  const picker = renderToStaticMarkup(h(MentionPicker, { main: X, current: Y, options: [Y], recentIds: [], popularIds: [], onChange: noop, onClose: noop }));
+  assert.match(picker, /mention-picker-list-0[\s\S]*?走查 3 · 计算器助手[\s\S]*?>当前</);
   assert.doesNotMatch(picker, /回答中/);
   const opt = renderToStaticMarkup(h(AgentOption, { id: "o", agent: Y, active: false, current: true, onPick: noop, onHover: noop }));
   assert.match(opt, />当前</);

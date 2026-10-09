@@ -134,7 +134,7 @@ try {
       const root = document.querySelector("[data-composer-root]");
       const rr = r(root);
       const hit = pr ? document.elementFromPoint(pr.left + pr.width / 2, pr.top + Math.min(20, pr.height / 2)) : null;
-      const overflowing = root ? [...root.querySelectorAll("button, [data-agent-badge]")].filter((b) => { const x = r(b); return x.width && (x.right > rr.right + 1 || x.left < rr.left - 1); }).map((b) => b.getAttribute("aria-label") || b.textContent.trim().slice(0, 20)) : [];
+      const overflowing = root ? [...root.querySelectorAll("button, [data-mention-token]")].filter((b) => { const x = r(b); return x.width && (x.right > rr.right + 1 || x.left < rr.left - 1); }).map((b) => b.getAttribute("aria-label") || b.textContent.trim().slice(0, 20)) : [];
       return {
         vw,
         vh,
@@ -217,7 +217,10 @@ try {
     await p.reload();
     await box().waitFor();
     check((await box().getAttribute("placeholder")) === "给 Agent 发消息，@ 引用资产，/ 使用技能或模板", "提示语不对");
-    for (const sel of ['[aria-label="添加附件、引用资产、使用技能或模板"]', '[aria-label="选择 Agent"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
+    for (const sel of ['[aria-label="添加附件、引用资产、使用技能或模板"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
+    // 首页选 Agent 在输入框上方「开始新会话 · 和 [X ⌄] 聊」，底栏不放（2026-10-09 @ Agent 方案 A）
+    check(await p.locator('[data-home-start] [aria-label="选择 Agent"]').count(), "输入框上方没有「开始新会话 · 和 X 聊」");
+    check(!(await p.locator('[data-composer-root] [aria-label="选择 Agent"]').count()), "底栏还有 Agent 选择");
     await geometry("首页 1280×800");
   });
   await step("首页-输入斜杠打开技能与模板选择", async () => {
@@ -328,7 +331,9 @@ try {
   // ---- 会话：底栏、确认方式、推理深度
   await step("会话-底栏与确认方式（键盘）", async () => {
     await box().waitFor();
-    check(await p.locator("[data-agent-badge]").count(), "会话底栏没有当前 Agent");
+    // 会话的 Agent 在页头（「与 X」，点开小卡片），底栏不放（2026-10-09 @ Agent 方案 A）
+    check(await p.locator("[data-session-agent]").count(), "页头没有会话的 Agent");
+    check(!(await p.locator("[data-agent-badge], [data-responder]").count()), "会话底栏还有 Agent");
     await geometry("会话 1280×800");
     await p.locator("[data-approval-mode]").focus();
     await p.keyboard.press("Enter");

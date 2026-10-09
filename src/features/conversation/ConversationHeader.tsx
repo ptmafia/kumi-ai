@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Archive, ChevronDown, FlaskConical, Pencil, Share2 } from "lucide-react";
+import { Archive, FlaskConical, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -13,7 +13,7 @@ import { isImeComposing } from "@/lib/ime";
 import { sessionStatsText } from "./stats";
 import { t } from "@/lib/i18n";
 
-/** 会话页头（spec §7.1）：标题点击就地改名、Agent 胶囊（小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
+/** 会话页头（spec §7.1）：标题点击就地改名、会话的 Agent（「与 X」，点开小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
 export function ConversationHeader({
   title,
   session,
@@ -96,7 +96,7 @@ export function ConversationHeader({
           {title}
         </button>
       )}
-      {agent && <AgentChip agent={agent} data={data} canEdit={canEdit} />}
+      {agent && <AgentIdentity agent={agent} data={data} canEdit={canEdit} />}
       {agent && isDemoAgent(agent) && (
         <StatusPill tone="neutral" icon={FlaskConical}>
           {t("演示")}
@@ -125,20 +125,28 @@ export function ConversationHeader({
   );
 }
 
-function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; data: Bootstrap; canEdit: boolean }) {
+/**
+ * 会话的 Agent 是身份、不是开关（2026-10-09 方案 A）：「{头像} 与 {名字}」，没有边框、没有 ⌄；会话建好后不能换，
+ * 要请别的 Agent 回答一条用输入框的 @。点开仍是小卡片（说明、模型与能力、去编辑）。窄屏去掉「与」，名字截断，全名在悬停里。
+ */
+function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>; data: Bootstrap; canEdit: boolean }) {
   const caps = agentCapabilities(agent);
+  // 「与 {name}」：中英日语序不同（日文「{name} と」），按占位符切开，名字单独加粗截断
+  const [before, after = ""] = t("与 {name}").split("{name}");
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={agent.name}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+          data-session-agent
+          title={[agent.name, t("这个会话的 Agent · 建好后不能更换")].join("\n")}
+          aria-label={t("这个会话的 Agent：{name}，查看详情", { name: agent.name })}
+          className="inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md pr-2 pl-1 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
         >
           <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
-          {/* 窄屏只留头像：会话名更要紧，Agent 名点开小卡片能看到 */}
-          <span className="hidden max-w-48 truncate sm:inline">{agent.name}</span>
-          <ChevronDown className="size-3" />
+          {before.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{before.trim()}</span>}
+          <span className="max-w-[6em] min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
+          {after.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{after.trim()}</span>}
         </button>
       </PopoverTrigger>
       <PopoverContent className="flex flex-col gap-2">

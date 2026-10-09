@@ -24,6 +24,10 @@ import {
   testConfirmKind,
   primaryIntegrationAction,
   refinePrompt,
+  requiredFields,
+  secretHeaderPatches,
+  secretHeaderRows,
+  oauthSteps,
 } from "../src/features/connections/integrations/model.ts";
 import { changedFieldLabels } from "../src/features/connections/model.ts";
 
@@ -200,4 +204,41 @@ test("名称 / 说明 / 状态的编辑；权限；「让 AI 接着完善」的�
   assert.deepEqual(integrationAbilities({}, "editor"), { edit: true, remove: false });
   assert.equal(refinePrompt(r), "接着完善集成「Acme CRM」（int_0123456789abcdef）：");
   assert.deepEqual(changedFieldLabels("integration", { name: "A", data: r.data }, { name: "B", data: { ...r.data, status: "ready", actions: [{ name: "x" }] } }), ["名称", "状态", "动作"]);
+});
+
+test("AWS SigV4 表单：Access Key ID / Secret Access Key 必填、Session Token 可选；信封里放进 aws 对象", () => {
+  const fields = credentialFields("aws_sigv4", "workspace", "workspace");
+  assert.deepEqual(fields, ["accessKeyId", "secretAccessKey", "sessionToken"]);
+  assert.deepEqual(credentialFields("aws_sigv4", "user", "user"), fields);
+  assert.deepEqual(credentialFields("aws_sigv4", "user", "workspace"), []);
+  assert.deepEqual(requiredFields(fields), ["accessKeyId", "secretAccessKey"]);
+  assert.equal(canSaveCredentials(fields, { accessKeyId: "AK" }), false);
+  assert.equal(canSaveCredentials(fields, { accessKeyId: "AK", secretAccessKey: "SK" }), true);
+  assert.deepEqual(credentialEnvelope(fields, { accessKeyId: " AK ", secretAccessKey: "SK\n", sessionToken: "" }), { aws: { accessKeyId: "AK", secretAccessKey: "SK" } });
+});
+
+test("额外请求头：每行的范围、是否已配置、能不能填；保存时按范围分组、只带填了的", () => {
+  const ws = integration({ credentialScope: "workspace", secretHeaders: [{ name: "developer-token", description: "d" }, { name: "x-opt", required: false }] });
+  const conn = { connected: false, scope: "workspace" as const, headers: { "developer-token": true, "x-opt": false } };
+  assert.deepEqual(secretHeaderRows(ws, conn, true), [
+    { name: "developer-token", description: "d", required: true, scope: "workspace", configured: true, editable: true },
+    { name: "x-opt", description: "", required: false, scope: "workspace", configured: false, editable: true },
+  ]);
+  assert.equal(secretHeaderRows(ws, conn, false)[0].editable, false, "工作空间凭据的头只有所有者能填");
+  assert.equal(secretHeaderRows(ws, undefined, true)[0].configured, undefined, "还没取到连接状态时不显示");
+
+  const user = integration({ credentialScope: "user", secretHeaders: [{ name: "developer-token", shared: true }, { name: "x-user-key" }] });
+  const rows = secretHeaderRows(user, undefined, false);
+  assert.deepEqual(rows.map((r) => [r.scope, r.editable]), [["workspace", false], ["user", true]]);
+  assert.deepEqual(secretHeaderPatches(rows, { "developer-token": "x", "x-user-key": " v " }), { user: { "x-user-key": "v" } }, "不能填的不带");
+  const ownerRows = secretHeaderRows(user, undefined, true);
+  assert.deepEqual(secretHeaderPatches(ownerRows, { "developer-token": "x", "x-user-key": "" }), { workspace: { "developer-token": "x" } });
+  assert.deepEqual(secretHeaderPatches(ownerRows, {}), {});
+});
+
+test("OAuth 第三步只看授权本身：授权了、额外请求头还没填齐时仍算完成", () => {
+  const r = integration({ auth: { type: "oauth2", oauth: { clientId: "c" } }, secretHeaders: [{ name: "developer-token" }] });
+  assert.equal(oauthSteps(r, { connected: false, scope: "workspace", authorized: true, headers: { "developer-token": false } }).connect, true);
+  assert.equal(oauthSteps(r, { connected: false, scope: "workspace", authorized: false, headers: { "developer-token": true } }).connect, false);
+  assert.equal(oauthSteps(r, { connected: true, scope: "workspace" }).connect, true, "没有额外请求头时照旧看 connected");
 });

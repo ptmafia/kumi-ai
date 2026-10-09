@@ -5,6 +5,8 @@
 // - 认证：api_key（请求头 / 查询参数）、bearer、basic、oauth2（过期前 60 秒刷新；有 refresh token 时 401 刷新一次再试，
 //   没有就把 401 原样交回、不动 token；刷新失败标记需要重新授权）。
 //   credentialScope=user 只用调用者自己的凭据，没有就 409（code integration_not_connected），绝不回落全空间。
+// - 额外密钥请求头（定义的 secretHeaders，值在凭据信封里）每次调用都带上；必填的没填 → 409。
+// - aws_sigv4：上面这些头都设好之后最后签名（server/integrations/sigv4.ts）；路径与查询串先改写成严格编码，签的与发的一致。
 // - 出站一律 safeFetch（私网保护、DNS 固定、不跟随重定向）；30 秒超时与外部 signal 合并；响应最多读 256 KB（超出 truncated）。
 // - 非 2xx：ok:false + 状态 + 截断后的平台错误，经工作空间脱敏器处理（平台可能把收到的凭据回显在错误里）。
 import type { Resource } from "../../shared/types";
@@ -12,7 +14,8 @@ import { ApiError, fail, type Context } from "../store";
 import { safeFetch, safeHeaders } from "../network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
-import { clientSecretOf, getCredential, markNeedsReauth, saveOAuthTokens, withCredentialLock, type OAuthTokens } from "./credentials";
+import { clientSecretOf, getCredential, markNeedsReauth, needsCredential, saveOAuthTokens, secretHeaderValues, withCredentialLock, type OAuthTokens } from "./credentials";
+import { signV4, strictUrl } from "./sigv4";
 
 export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
 
@@ -103,9 +106,36 @@ function applyAuth(integration: Resource<IntegrationConfig>, env: CredentialEnve
       if (!env?.oauth?.accessToken || env.needsReauth) notConnected(integration, !!env?.needsReauth);
       setHeader(headers, "Authorization", `Bearer ${env!.oauth!.accessToken}`);
       return env!.oauth!.accessToken;
+    case "aws_sigv4":
+      // 只检查凭据在不在；签名在所有请求头都设好之后做（signRequest）
+      if (!env?.aws?.accessKeyId || !env.aws.secretAccessKey) notConnected(integration);
+      return;
     default:
       fail(400, "不支持的认证方式");
   }
+}
+
+/**
+ * AWS SigV4 签名：把路径与查询串改写成严格编码（发出去的就是签的），签上所有要发出的请求头、host 与请求体的 SHA-256，
+ * 加上 X-Amz-Date / X-Amz-Security-Token / Authorization。返回要实际请求的地址。
+ */
+function signRequest(cfg: IntegrationConfig, env: CredentialEnvelope, method: string, url: URL, headers: Record<string, string>, body: string | undefined): URL {
+  const strict = strictUrl(url);
+  const target = new URL(url.origin + strict.path + strict.search);
+  const signed = signV4({
+    method,
+    host: target.host,
+    path: strict.path,
+    query: strict.query,
+    headers,
+    body: body ?? "",
+    credentials: { accessKeyId: env.aws!.accessKeyId, secretAccessKey: env.aws!.secretAccessKey, ...(env.aws!.sessionToken ? { sessionToken: env.aws!.sessionToken } : {}) },
+    region: cfg.auth.aws!.region,
+    service: cfg.auth.aws!.service,
+    signBody: cfg.auth.aws!.service === "s3",
+  });
+  for (const [k, v] of Object.entries(signed.headers)) setHeader(headers, k, v);
+  return target;
 }
 
 /** 读响应体，最多 max 字节：超出的部分丢掉并标出 truncated（不像 readLimited 那样报错） */
@@ -271,8 +301,13 @@ export async function callIntegration(
   if (!Object.keys(fixed).some((k) => k.toLowerCase() === "accept")) fixed.Accept = "application/json";
   if (body !== undefined) setHeader(fixed, "Content-Type", "application/json");
 
-  let env = cfg.auth.type === "none" ? null : await getCredential(ctx, integration);
+  let env = needsCredential(cfg) ? await getCredential(ctx, integration) : null;
   if (cfg.auth.type !== "none" && !env) notConnected(integration);
+  // 额外密钥请求头：必填的没填就是没连接好（带上是哪个头，界面与模型都能说清楚）
+  const extra = await secretHeaderValues(ctx, integration, env);
+  for (const h of cfg.secretHeaders ?? [])
+    if (h.required !== false && !extra[h.name]) fail(409, "「{name}」还没有填写请求头「{header}」", { name: integration.name, header: h.name }, { code: "integration_not_connected" });
+  for (const [k, v] of Object.entries(extra)) setHeader(fixed, k, v);
   // 快过期就先刷新；没有 refresh token、又还没真正过期时照常用它（刷新不了，也不该提前把还能用的 token 作废）
   const canRefresh = !!env?.oauth?.refreshToken || (env?.oauth?.expiresAt ?? Infinity) <= Date.now();
   if (cfg.auth.type === "oauth2" && env?.oauth?.accessToken && !env.needsReauth && expiringSoon(env.oauth) && canRefresh) {
@@ -294,8 +329,10 @@ export async function callIntegration(
     const u = new URL(url);
     const headers = { ...fixed };
     const token = applyAuth(integration, credentials, u, headers);
+    // 签名放在最后：签的是全部要发出的请求头（固定头、额外请求头、Content-Type、Accept）
+    const target = cfg.auth.type === "aws_sigv4" ? signRequest(cfg, credentials!, action!.method, u, headers, body) : u;
     try {
-      return { res: await safeFetch(u, { method: action!.method, headers, body, signal, timeoutMs: ms }), token };
+      return { res: await safeFetch(target, { method: action!.method, headers, body, signal, timeoutMs: ms }), token };
     } catch (e) {
       return failed(e);
     }

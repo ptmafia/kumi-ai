@@ -169,7 +169,7 @@ ask_user({
 }
 ```
 
-- 预览只来自要提交的参数与读操作结果，不由模型另写。lookups 以运行者的凭据执行，各 5 秒，失败时那一条影响面显示「没能取到」，不挡确认；每次查数照常写审计（`integration.call`，带 `preview: true`），记 span `kumi.preview.lookup`。
+- 预览只来自要提交的参数与读操作结果，不由模型另写。lookups 以运行者的凭据执行（与正式调用同一个引擎：额外密钥请求头、AWS 签名同样生效），各 5 秒，失败时那一条影响面显示「没能取到」，不挡确认；每次查数照常写审计（`integration.call`，带 `preview: true`），记 span `kumi.preview.lookup`。
 - 保存集成时校验：只能声明在写操作上；组件存在；Pointer 指向参数 schema 里有的属性；`lookup:` 引用已声明的查数；查数只能调同一集成的读操作；`editable` 的路径在参数里。
 - 预览存进 `actions.preview`（脱敏）并随 `approval_required` 发出；Solo、免确认名单命中时同样生成并存档。
 - **修改后执行**：确认卡上「修改」把可编辑字段变成输入框，改动实时重新渲染预览与渠道提示，按钮变成「修改后执行」。服务端只采纳 `editable` 路径上的改动（别的改动 400「只能修改预览里标出的内容」），按参数 schema 校验（与 harness 同一个 `validateToolArguments`），原参数留在 `args`、改后的写进 `editedArgs`，审计 `action.edit` 记逐条前后值；harness 用改后的参数执行，模型在结果前看到「用户在确认前修改了参数：subject「旧」→「新」。后续以修改后的为准。」崩溃重放时仍用改后的参数。

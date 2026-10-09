@@ -3,6 +3,9 @@
 // 空状态 → 用集成构建助手新建（回首页选中集成构建助手，发第一条消息才建会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
 // 「让集成构建助手接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
+// 额外请求头与 AWS SigV4（docs/superpowers/plans/2026-10-08-integration-auth.md）：Amazon SES（假 AWS 服务端用 aws4 核对签名）填 Access Key 后试调用；
+// 「Google Ads」样子的 OAuth + developer-token：授权后请求头没填时仍未连接，填了才连上、试调用带上请求头；
+// 抽屉在 1280×800、1280×640、420×800 下做几何检查（不裁字、不横向滚动）；服务端日志里没有任何密钥。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/kumi-integrations-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
@@ -11,6 +14,7 @@ import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 import { walkthroughEnv } from "./walkthrough-env.mjs";
 
@@ -21,7 +25,21 @@ mkdirSync(out, { recursive: true });
 
 // ---- 假平台：/crm 要 X-Api-Key；/oauth/authorize 直接同意并带 code 跳回；/oauth/token 发令牌；/cal 要 Bearer
 const API_KEY = "walk-api-key-123";
-const calls = { crm: 0, token: 0, cal: 0 };
+const calls = { crm: 0, token: 0, cal: 0, ses: 0, sesVerified: 0, ads: 0 };
+// 假 AWS 服务端用独立实现（aws4）按收到的请求重算 SigV4 签名
+const aws4 = createRequire(import.meta.url)("aws4");
+const AWS = { accessKeyId: "AKIAWALKTHROUGH0001", secretAccessKey: "walk/Secret+Access/Key/0123456789abcdef", sessionToken: "walk-session-token-0123456789" };
+const DEV_TOKEN = "walk-dev-token-0123456789";
+function verifySigV4(req, body) {
+  const auth = String(req.headers.authorization ?? "");
+  const m = /SignedHeaders=([a-z0-9;-]+), Signature=/.exec(auth);
+  if (!m || !auth.includes(`Credential=${AWS.accessKeyId}/`)) return false;
+  const headers = {};
+  for (const h of m[1].split(";")) headers[h] = req.headers[h];
+  const signer = new aws4.RequestSigner({ host: req.headers.host, path: req.url, method: req.method, headers, body, service: "ses", region: "us-east-1", doNotModifyHeaders: true }, AWS);
+  signer.datetime = String(req.headers["x-amz-date"]);
+  return signer.authHeader() === auth;
+}
 const platform = createHttp((req, res) => {
   const u = new URL(req.url, "http://x");
   let body = "";
@@ -46,6 +64,17 @@ const platform = createHttp((req, res) => {
     if (u.pathname === "/oauth/token" && req.method === "POST") {
       calls.token++;
       return json(200, { access_token: "walk-access-token", refresh_token: "walk-refresh-token", token_type: "Bearer", expires_in: 3600 });
+    }
+    if (u.pathname.startsWith("/ses/")) {
+      calls.ses++;
+      if (!verifySigV4(req, body)) return json(403, { message: "The request signature we calculated does not match the signature you provided." });
+      calls.sesVerified++;
+      return json(200, { SendQuota: { Max24HourSend: 200, SentLast24Hours: 3 }, SendingEnabled: true, ProductionAccessEnabled: false });
+    }
+    if (u.pathname.startsWith("/ads/")) {
+      calls.ads++;
+      if (req.headers.authorization !== "Bearer walk-access-token" || req.headers["developer-token"] !== DEV_TOKEN) return json(401, { error: "missing developer token" });
+      return json(200, { results: [{ campaign: { id: "123", name: "秋季促销" } }] });
     }
     if (u.pathname.startsWith("/cal/")) {
       calls.cal++;
@@ -247,6 +276,146 @@ try {
     await page.keyboard.press("Escape");
     await page.getByRole("list", { name: "系统集成" }).getByRole("listitem").filter({ hasText: "Acme 日历" }).getByText("你已连接").waitFor({ timeout: 10000 });
   });
+  // ---- 额外请求头与 AWS SigV4 -------------------------------------------------------------
+  /** 抽屉的几何：页面不横向滚动；抽屉在窗口里；抽屉正文不横向溢出；「认证与连接」里有字的元素不被裁、不超出抽屉 */
+  const drawerGeometry = (p, label) =>
+    p.evaluate(() => {
+      const bad = [];
+      const se = document.scrollingElement;
+      if (se.scrollWidth > se.clientWidth + 1) bad.push(`页面横向滚动 ${se.scrollWidth}>${se.clientWidth}`);
+      const dlg = document.querySelector('[role="dialog"]');
+      if (!dlg) return ["找不到抽屉"];
+      const box = dlg.getBoundingClientRect();
+      if (box.left < -1 || box.right > window.innerWidth + 1) bad.push(`抽屉超出窗口 ${Math.round(box.left)}–${Math.round(box.right)}`);
+      for (const el of dlg.querySelectorAll("*")) {
+        const cs = getComputedStyle(el);
+        if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1) bad.push(`横向滚动：${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")} ${el.scrollWidth}>${el.clientWidth}`);
+      }
+      const section = dlg.querySelector('[aria-labelledby="int-auth-title"]');
+      if (!section) return [...bad, "找不到「认证与连接」"];
+      for (const el of section.querySelectorAll("*")) {
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || el.closest(".sr-only")) continue;
+        const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if (!hasText && el.tagName !== "INPUT" && el.tagName !== "BUTTON") continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        if (r.right > box.right + 1 || r.left < box.left - 1) bad.push(`超出抽屉：${el.tagName.toLowerCase()}「${(el.textContent || el.value || "").trim().slice(0, 30)}」`);
+        const truncated = el.classList.contains("truncate") && el.getAttribute("title");
+        if (!truncated && cs.display !== "inline" && el.tagName !== "INPUT" && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) bad.push(`文字被裁：${el.tagName.toLowerCase()}「${el.textContent.trim().slice(0, 30)}」${el.scrollWidth}>${el.clientWidth}`);
+      }
+      return bad;
+    }).then((bad) => bad.forEach((b) => errors.push(`[几何 ${label}] ${b}`)));
+  const sizes = [
+    [1280, 800],
+    [1280, 640],
+    [420, 800],
+  ];
+  const geometryShots = async (name) => {
+    for (const [w, h] of sizes) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(400);
+      // 有额外请求头时停在那一节，否则停在凭据表单
+      const dlg = page.getByRole("dialog");
+      const headers = dlg.locator('[aria-labelledby^="int-headers-"]');
+      const target = (await headers.count()) ? headers : dlg.locator('[aria-labelledby="int-auth-title"]');
+      await target.first().evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => {});
+      await drawerGeometry(page, `${name} ${w}×${h}`);
+      await shot(page, `${name}-${w}x${h}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // 窗口变宽后抽屉的排版跟着变，等它稳定再往下填
+    await page.waitForTimeout(800);
+  };
+
+  const ses = await mkInt("Amazon SES", {
+    slug: "amazon-ses",
+    description: "用 Amazon SES 发送邮件、查看发送额度",
+    docsUrl: "https://docs.aws.amazon.com/ses/latest/APIReference-V2/Welcome.html",
+    baseUrl: PLATFORM + "/ses",
+    auth: { type: "aws_sigv4", aws: { region: "us-east-1", service: "ses" } },
+    credentialScope: "workspace",
+    headers: {},
+    actions: [{ name: "get_account", title: "查看发送额度", description: "", method: "GET", path: "/v2/email/account", input: { type: "object", properties: {} }, effect: "read" }],
+    status: "ready",
+  });
+  const ads = await mkInt("Google Ads", {
+    slug: "google-ads",
+    description: "读取广告系列与效果数据",
+    baseUrl: PLATFORM + "/ads",
+    auth: { type: "oauth2", oauth: { authorizeUrl: PLATFORM + "/oauth/authorize", tokenUrl: PLATFORM + "/oauth/token", scopes: ["https://www.googleapis.com/auth/adwords"], clientId: "walk-ads-client", tokenAuth: "body" } },
+    credentialScope: "workspace",
+    headers: { "login-customer-id": "1234567890" },
+    secretHeaders: [{ name: "developer-token", description: "在 Google Ads 经理账号的「API 中心」里复制 developer token。" }],
+    actions: [{ name: "search", title: "查询广告系列", description: "", method: "POST", path: "/v17/customers/{customer_id}/googleAds:search", input: { type: "object", properties: { customer_id: { type: "string" }, query: { type: "string" } }, required: ["customer_id"] }, effect: "read" }],
+    status: "ready",
+  });
+
+  await step(page, "SES-AWS签名表单", async () => {
+    await page.goto(base + `/#/connections/integrations?id=${ses.id}`);
+    const dlg = page.getByRole("dialog");
+    await dlg.getByText("用 AWS 签名调用：区域 us-east-1 · 服务 ses").waitFor({ timeout: 10000 });
+    await dlg.getByLabel("Access Key ID").waitFor();
+  });
+  await geometryShots("SES-未连接");
+  await step(page, "SES-填AccessKey后已连接", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Access Key ID").fill(AWS.accessKeyId);
+    await dlg.getByLabel("Secret Access Key").fill(AWS.secretAccessKey);
+    await dlg.getByLabel("Session Token（可选）").fill(AWS.sessionToken);
+    if ((await dlg.getByLabel("Access Key ID").inputValue()) !== AWS.accessKeyId) throw new Error("Access Key ID 填进去后丢了");
+    await dlg.getByRole("button", { name: "保存凭据" }).click();
+    await page.getByText("凭据已保存").first().waitFor({ timeout: 10000 });
+    await dlg.getByText("已连接", { exact: true }).first().waitFor({ timeout: 10000 });
+    if ((await dlg.getByLabel("Secret Access Key").inputValue()) !== "") throw new Error("保存后 Secret Access Key 没有清空");
+  });
+  await step(page, "SES-试调用签名通过", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("tab", { name: "试调用" }).click();
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("成功", { exact: true }).waitFor({ timeout: 15000 });
+    await dlg.getByText("Max24HourSend", { exact: false }).first().waitFor();
+    if (!calls.sesVerified) throw new Error("假 AWS 服务端没有核对通过签名");
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
+  await step(page, "GoogleAds-请求头未配置", async () => {
+    await page.goto(base + `/#/connections/integrations?id=${ads.id}`);
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("heading", { name: "额外请求头" }).waitFor({ timeout: 10000 });
+    await dlg.getByText("未配置", { exact: true }).waitFor();
+  });
+  await step(page, "GoogleAds-授权后请求头没填仍未连接", async () => {
+    const dlg = page.getByRole("dialog");
+    const popup = page.context().waitForEvent("page", { timeout: 15000 });
+    await dlg.getByRole("button", { name: "授权", exact: true }).click();
+    const win = await popup;
+    await win.waitForEvent("close", { timeout: 15000 }).catch(() => errors.push("[Google Ads] 落地页没有自动关闭"));
+    await dlg.getByRole("button", { name: "重新授权" }).waitFor({ timeout: 15000 });
+    await dlg.getByText("未连接", { exact: true }).first().waitFor();
+  });
+  await geometryShots("GoogleAds-请求头");
+  await step(page, "GoogleAds-填developer-token后已连接", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel(/developer-token/).fill(DEV_TOKEN);
+    await dlg.getByRole("button", { name: "保存请求头" }).click();
+    await page.getByText("请求头已保存").first().waitFor({ timeout: 10000 });
+    await dlg.getByText("已配置", { exact: true }).waitFor({ timeout: 10000 });
+    await dlg.getByText("已连接", { exact: true }).first().waitFor({ timeout: 10000 });
+    if ((await dlg.getByLabel(/developer-token/).inputValue()) !== "") throw new Error("保存后请求头输入框没有清空");
+  });
+  await step(page, "GoogleAds-试调用带上请求头", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("tab", { name: "试调用" }).click();
+    await dlg.getByLabel(/^customer_id/).fill("1234567890");
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("成功", { exact: true }).waitFor({ timeout: 15000 });
+    await dlg.getByText("秋季促销", { exact: false }).first().waitFor();
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
   await step(page, "让集成构建助手接着完善", async () => {
     await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
     await page.getByRole("dialog").getByRole("button", { name: "让集成构建助手接着完善" }).click();
@@ -294,6 +463,9 @@ try {
   });
   if (calls.crm === 0) errors.push("[假平台] API Key 接口一次都没被调用");
   if (calls.token === 0) errors.push("[假平台] OAuth 令牌端点一次都没被调用");
+  if (calls.sesVerified === 0) errors.push("[假 AWS] 没有一次签名核对通过");
+  if (calls.ses !== calls.sesVerified) errors.push(`[假 AWS] 有 ${calls.ses - calls.sesVerified} 次签名没对上`);
+  if (calls.ads === 0) errors.push("[假平台] Google Ads 接口一次都没被调用");
 } catch (e) {
   errors.push("走查中断：" + e.message);
 } finally {
@@ -303,7 +475,9 @@ try {
   await new Promise((r) => setTimeout(r, 500));
   rmSync(dataDir, { recursive: true, force: true });
 }
-console.log(`截图：${out}（假平台调用：CRM ${calls.crm} 次、令牌 ${calls.token} 次、日历 ${calls.cal} 次）`);
+// 服务端日志里不能出现任何密钥
+for (const secret of [AWS.secretAccessKey, AWS.sessionToken, DEV_TOKEN, API_KEY, "walk-access-token", "walk-refresh-token"]) if (logs.includes(secret)) errors.push("[日志] 服务端日志里出现了密钥");
+console.log(`截图：${out}（假平台调用：CRM ${calls.crm} 次、令牌 ${calls.token} 次、日历 ${calls.cal} 次、SES ${calls.ses} 次（签名核对通过 ${calls.sesVerified}）、Google Ads ${calls.ads} 次）`);
 if (errors.length) {
   console.log("问题：\n" + errors.map((e) => " - " + e).join("\n"));
   process.exitCode = 1;

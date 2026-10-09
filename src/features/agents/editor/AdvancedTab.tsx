@@ -23,7 +23,7 @@ const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?
 /** 各组标题行右侧的摘要（收起时也看得到现在是什么设置） */
 export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   if (group === "permissions") {
-    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator].filter(Boolean);
+    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator, d.tableWrite && FIELD_LABEL.tableWrite].filter(Boolean);
     const solo = d.soloMode ? t("Solo 开") : t("Solo 关");
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length > (d.soloMode ? 1 : 0) ? [t("{n} 项已开启", { n: on.length })] : [])].join(" · ");
@@ -136,6 +136,9 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
         </SwitchRow>
         <SwitchRow id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。")}>
           <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
+        </SwitchRow>
+        <SwitchRow id={fieldDomId("tableWrite")} title={FIELD_LABEL.tableWrite} description={t("会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。")}>
+          <Switch checked={d.tableWrite === true} onCheckedChange={(v) => form.set("tableWrite", v)} aria-label={FIELD_LABEL.tableWrite} {...guard} />
         </SwitchRow>
       </div>
       <AutoApproveList form={form} readOnly={readOnly} data={data} agentId={agentId} />

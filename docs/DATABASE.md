@@ -112,6 +112,8 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000034700-RunGuard`：`runs.guard`（`TEXT NULL`）——运行保护的摘要 JSON（`repeats` / `reused` / `reminded` / `wrapUp` / `summarized`，`shared/types.ts` 的 `RunGuard`；`server/engine/loop-guard.ts` 收尾时写，顶层与子运行都写，什么都没发生时为空）。界面重新打开会话时据此补「已提醒收尾」等提示与「已达到上限 · 已给出总结」。不回填。可重复执行；`down` 删列。
 - Agent 头像（2026-10-09，[新建 Agent 设计](superpowers/specs/2026-10-09-agent-create-design.md) §5）**没有迁移**：`AgentConfig.avatar` 就在 `asset_agents.config` 里（三种库都是大文本列，mysql `LONGTEXT`），图片是浏览器裁好的 256px 与 64px 两份 data URL；版本快照 `asset_versions.snapshot` 同样是大文本，回滚恢复头像。bootstrap / `GET /resources` 的摘要去掉 256px 的 `data`、只带 64px 的 `thumb`。起草（`POST /agents/draft`）不落库，只写审计。
 
+- `1758000036000-AppTables`：应用的结构化数据表（[设计](superpowers/specs/2026-10-09-app-tables-design.md) §3）。`asset_tables` 加 `name`（manifest 里的表名，`''` 是应用的键值存储；mysql `VARCHAR(64)`）、`schema`（当前生效的表结构 JSON，大文本、可空）、`schemaHash`；唯一索引从 `(workspaceId, appRef, userId)` 改为 `uq_asset_tables_name (workspaceId, appRef, name, userId)`。`table_rows` 加 `createdAt`（旧行取 `updatedAt`）、`createdBy`、`updatedBy`，与索引槽位 `t1..t4`（文本）、`n1..n4`（`DOUBLE` / `DOUBLE PRECISION` / `REAL`）、`u1`、`u2`（唯一），索引 `idx_table_rows_t1..n4 (tableId, 槽位)`、`idx_table_rows_created (tableId, createdAt)`、唯一 `uq_table_rows_u1/u2 (tableId, 槽位)`。文本槽位与 `key` 改成二进制排序：pg `COLLATE "C"`、mysql `utf8mb4_bin`（sqlite 本来就是 BINARY），三种数据库的比较与排序因此一致（区分大小写、按码点）——mysql 默认的 `utf8mb4_0900_ai_ci` 不区分大小写，主键 `A@x.com` 与 `a@x.com` 会撞。加列、建索引前查存在，可重复执行。
+
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
 的 `LIKE`（转义 `% _ !`）。`lastPreview` 在每次运行开始时写入（最后一次提问的前 200 字）。
@@ -215,6 +217,23 @@ npm run test:all  # 依次跑完上面三条
 pg/mysql。
 
 ## 5. 已知的方言差异
+
+### 数据表（应用的结构化数据）怎么在三种数据库上一致
+
+不按表动态建表、不在运行时做 DDL：每行一条 `table_rows`，`value` 是这一行的 JSON；声明为索引 / 唯一的列另外写进固定的槽位列（见上面的迁移），复合索引 `(tableId, 槽位)` 让等值、范围、排序走索引，唯一由数据库的唯一索引判定（三种数据库的唯一索引都允许多个 NULL）。没有索引的列用各自的 JSON 函数在这张表的行里过滤（`server/engine/tables/query.ts`）：
+
+| | sqlite | postgres | mysql |
+|---|---|---|---|
+| 文本 | `json_extract(value, '$."c"')` | `(value::jsonb ->> 'c') COLLATE "C"` | `JSON_UNQUOTE(JSON_EXTRACT(value, '$."c"')) COLLATE utf8mb4_bin` |
+| 数值 | `json_extract(…)` | `(value::jsonb ->> 'c')::double precision` | `CAST(JSON_EXTRACT(…) AS DOUBLE)` |
+| 多选含某项 | `EXISTS (SELECT 1 FROM json_each(value, '$."c"') …)` | `(value::jsonb -> 'c') @> '["x"]'::jsonb` | `JSON_CONTAINS(JSON_EXTRACT(…), JSON_QUOTE(?))` |
+| 空 | `json_type(…) IS NULL` | `(value::jsonb -> 'c') IS NULL` | `JSON_EXTRACT(…) IS NULL` |
+
+- 空值不写进 JSON（没有 JSON null），所以「空」在三种数据库上都是 SQL NULL；排序时空值一律排最后（`CASE WHEN e IS NULL THEN 1 ELSE 0 END` 作第一排序键），同值按 `key` 兜底，游标翻页稳定。
+- `contains` 是 `LOWER(e) LIKE '%…%' ESCAPE '!'`：拉丁字母不区分大小写；sqlite 与 pg（`COLLATE "C"`）的 `LOWER` 只处理 ASCII，mysql 处理全部 Unicode——带重音的字母、西里尔字母等在 mysql 上不区分大小写、另两种区分。中日文没有大小写，不受影响。
+- 聚合放在子查询里再排序（mysql 的 `only_full_group_by` 不认 ORDER BY 里与 GROUP BY 写法不同的表达式）。
+- 日期、时间按规范字符串存（`YYYY-MM-DD`、UTC 的 `…T…Z`），字符串顺序就是时间顺序；按月分桶是 `SUBSTR(…, 1, 7)`（UTC）。
+- 规模：每表默认 5 万行、每应用每空间默认 20 MB，没有索引的过滤在这个量级内是本表扫描。首访迁移在一个事务里改写整张表（5 万行在 pg / mysql 上约几秒，期间这张表的写入等待）。
 
 - **大 JSON / 正文列在 mysql 上是 `longtext`**：运行快照、消息、事件、工具参数与结果、
   资产摘要与版本快照、各类资产明细（配置、页面正文、文件清单、应用数据、存下来的消息）、

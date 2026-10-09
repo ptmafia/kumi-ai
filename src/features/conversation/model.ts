@@ -90,7 +90,7 @@ function short(v: unknown, max = 40): string {
 
 export function argsSummary(toolName: string, args: Record<string, unknown>): string {
   // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
-  if (toolName === "read_reference" || toolName === "search_references" || toolName === "read_attachment") return "";
+  if (toolName === "read_reference" || toolName === "search_references" || toolName === "read_attachment" || toolName === "query_table") return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))

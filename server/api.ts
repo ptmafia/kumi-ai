@@ -1907,7 +1907,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
       const lang = requestLocale(req);
-      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)), ...(e.code ? { code: e.code } : {}) }, e.status);
+      if (e instanceof ApiError && e.status < 500) send(res, { error: redactSecrets(e.localized(lang)), ...(e.code ? { code: e.code } : {}), ...(e.details ? { details: e.details } : {}) }, e.status);
       else {
         // 意外错误：日志里记全（栈、请求 id），对外只给通用说明 + 请求 id（不暴露库错误、路径等内部细节）
         const reqId = (req as { reqId?: string }).reqId;

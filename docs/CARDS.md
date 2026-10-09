@@ -91,6 +91,7 @@ Value 有三种写法：
 |---|---|---|---|
 | 会话里上传的 CSV / TSV / XLSX / JSON 附件 | `read_attachment`（内置、只读、免确认、**不需要沙箱**；会话有已发送的附件时才有） | `{ id, name, type: "table", columns, rows: [{ 列名: 值 }], totalRows, offset, truncated, note?, sheet?, sheets? }`；JSON 不是表格形状时 `{ type: "json", value }` | `{ "$ref": "<id>#/rows/3/revenue" }`、整列 `"rows": { "$ref": "<id>#/rows", "map": { … } }` |
 | @ 的 CSV / TSV / XLSX / JSON 文件资产 | `read_reference` | 同上（`offset` 按行） | 同上 |
+| @ 的数据表（应用的结构化数据表） | `query_table`（只读、免确认；`read_reference` 读表 = 结构 + 第一页） | `{ id, name, columns, total, rows: [{ _id, 列名: 值 }], nextCursor }`；带 `aggregate` 时 `{ id, name, columns, groups: [{ group, count, sum_amount, … }] }` | `{ "$ref": "<id>#/rows/0/amount" }`、`{ "$ref": "<id>#/groups/1/sum_amount" }`；整列 `"rows": { "$ref": "<id>#/groups", "map": { "channel": "/group", "spend": "/sum_spend" } }`。合计、平均、分组的数字让 `aggregate` 算，不要自己加 |
 | 页面、消息、文本文件等纯文本 | `read_reference` | `{ content, … }` | `$ref` 指不进文本：把原文里的数字直接写进 `$calc` 的参数（`{ "$calc": { "op": "sum", "args": [52000, 61000] } }`），`sources` 写那次的 id；每个数字都要在原文里出现过（「5.2 万」对不上 52000） |
 
 表格解析（`server/engine/tabular.ts`）：第一行是表头（空的叫 `col_N`，重名的加 `_2`）；纯数字的格子转成数字，「1,234」「12%」这类原样保留（核对时也认得）；XLSX 读共享字符串、行内字符串、数值、布尔，默认第一个工作表，`sheet` 选别的。一次默认 200 行、最多 500 行，结果不超过 64 KB，最多 60 列；截断时 `truncated: true`，`note` 写明「只返回了第 1–200 行（共 600 行），用 offset=200 继续读」。附件清单块里表格类附件旁写着用 `read_attachment` 读。

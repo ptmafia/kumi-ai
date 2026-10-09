@@ -38,10 +38,10 @@ test("addReference：不重复，最多 10 项并给出原因", () => {
 });
 
 test("pickerPath：复用资产库的分页接口——没有搜索词时浏览目录（只列能引用的类型），有搜索词时在全部内容里搜，按类型筛选", () => {
-  assert.equal(pickerPath({ q: "", filter: "all" }), "/assets?kind=page%2Cfile%2Cmessage%2Cfolder&limit=30");
-  assert.equal(pickerPath({ q: "", filter: "all", folderId: "folder_1" }), "/assets?kind=page%2Cfile%2Cmessage%2Cfolder&parentId=folder_1&limit=30");
+  assert.equal(pickerPath({ q: "", filter: "all" }), "/assets?kind=page%2Cfile%2Cmessage%2Ctable%2Cfolder&limit=30");
+  assert.equal(pickerPath({ q: "", filter: "all", folderId: "folder_1" }), "/assets?kind=page%2Cfile%2Cmessage%2Ctable%2Cfolder&parentId=folder_1&limit=30");
   assert.equal(pickerPath({ q: "", filter: "page", folderId: "folder_1", cursor: "c1" }), "/assets?kind=folder%2Cpage&parentId=folder_1&limit=30&cursor=c1");
-  assert.equal(pickerPath({ q: " 复盘 ", filter: "all" }), "/assets?kind=page%2Cfile%2Cmessage%2Cfolder&q=%E5%A4%8D%E7%9B%98&limit=30");
+  assert.equal(pickerPath({ q: " 复盘 ", filter: "all" }), "/assets?kind=page%2Cfile%2Cmessage%2Ctable%2Cfolder&q=%E5%A4%8D%E7%9B%98&limit=30");
   assert.equal(pickerPath({ q: "复盘", filter: "file", folderId: "folder_1" }), "/assets?kind=file&q=%E5%A4%8D%E7%9B%98&limit=30");
 });
 

@@ -14,6 +14,7 @@ import { platformPublishConfig } from "../cloudflare-platform";
 import { publishedUrl, publishStaticSite, readAppBundle, unpublishScript, type AppAssetData } from "../cloudflare-publish";
 import { unzipSync } from "fflate";
 import type { AppManifest } from "./manifest";
+import { checkTablesForPublish } from "../tables/store";
 import type { Resource } from "../../../shared/types";
 import { msg } from "../../../shared/i18n/index.ts";
 
@@ -166,6 +167,8 @@ export async function updateListing(ctx: Context, listingId: string): Promise<St
   // 跟随目录的应用：目录链对全体成员可见才算分享到空间
   const shared = app.data.visibility === "workspace" || (app.data.visibility === "folder" && (await everyoneVisibility({ workspaceId: l.sourceWorkspaceId, userId: l.ownerId, role: "owner" }, { visibility: "private", parentId: app.parentId ?? null })) !== "private");
   if (!shared) fail(400, "源应用已不再分享，不能更新上架版本");
+  // 装了商店应用的空间里已有的数据表：会让数据不合法的结构变更不更新（spec 2026-10-09-app-tables §5）
+  if (app.data.manifest.tables?.length) await checkTablesForPublish(l.id.startsWith("store:") ? l.id : `store:${l.id}`, app.data.manifest.tables);
   if (l.status === "listed") await publishStaticSite(cfg, l.scriptName, files, { spa: true });
   await repo(StoreListings).update(
     { id: l.id },

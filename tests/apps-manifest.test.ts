@@ -14,6 +14,7 @@ const ok = {
   tools: [],
   network: [],
   backend: null,
+  tables: [],
 };
 
 test("合法 manifest 原样通过；权限去重；缺省字段补齐", () => {

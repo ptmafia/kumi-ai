@@ -4,8 +4,10 @@
 //   import { kumi } from "./kumi-sdk.js";
 //   await kumi.ready();                                   // 握手；不在 Kumi 里打开时会报错
 //   const me = await kumi.user.get();                      // 需要权限 user.read
-//   await kumi.data.user.set("draft", { text: "…" });      // data.user：只属于当前用户的数据
+//   await kumi.data.user.set("draft", { text: "…" });      // data.user：只属于当前用户的小数据（偏好、草稿）
 //   const board = await kumi.data.shared.get("board");     // data.shared：工作空间里所有使用者共享
+//   await kumi.tables.signups.insert({ email, name });     // 结构化数据表（kumi-app.json 的 tables）：记录类数据
+//   const { rows, nextCursor } = await kumi.tables.signups.query({ where: { session: "上午" }, sort: "-signed_at" });
 //   const r = await kumi.agents.chat("writer", "写一份周报", { onDelta: (t) => out.append(t) }); // agents.chat:writer
 //   const list = await kumi.assets.list();                 // assets.read；保存用 kumi.assets.save（assets.write）
 //   const res = await kumi.integrations.call("google-sheets", "read_range", { spreadsheetId, range }); // integrations.call:google-sheets
@@ -24,12 +26,14 @@ export const PROTOCOL = "2026-01-26";
 const EXTENSION = "ai.kumi/app";
 
 export class KumiError extends Error {
-  constructor(status, message, code) {
+  constructor(status, message, code, details) {
     super(message);
     this.name = "KumiError";
     this.status = status;
-    // 给程序判断的错误代码，例如 integration_not_connected（使用者还没连接这个系统集成）
+    // 给程序判断的错误代码，例如 integration_not_connected（使用者还没连接这个系统集成）、invalid_row（数据表校验失败）
     if (code) this.code = code;
+    // 细节，例如数据表校验失败的列：{ column }
+    if (details) this.details = details;
   }
 }
 
@@ -43,7 +47,7 @@ const abortError = () => {
 const toKumiError = (err) => {
   const data = err && typeof err.data === "object" && err.data ? err.data : {};
   const byCode = { "-32601": 501, "-32602": 400, "-32002": 409, "-32003": 429 };
-  return new KumiError(typeof data.status === "number" ? data.status : (byCode[String(err?.code)] ?? 500), err?.message ?? "调用失败", data.code);
+  return new KumiError(typeof data.status === "number" ? data.status : (byCode[String(err?.code)] ?? 500), err?.message ?? "调用失败", data.code, data.details);
 };
 
 /**
@@ -215,6 +219,23 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
     list: (prefix) => invoke("data.list", prefix === undefined ? { scope } : { scope, prefix }),
     delete: (key) => invoke("data.delete", { scope, key }),
   });
+  // 结构化数据表：kumi.tables.<表名>（或 kumi.tables.table("表名")）；kumi.tables.list() 列出声明的表
+  const table = (name) => ({
+    insert: (row) => invoke("tables.insert", { table: name, row }),
+    insertMany: (rows) => invoke("tables.insertMany", { table: name, rows }),
+    get: (id) => invoke("tables.get", { table: name, id }),
+    update: (id, patch, { expectedUpdatedAt } = {}) =>
+      invoke("tables.update", expectedUpdatedAt === undefined ? { table: name, id, patch } : { table: name, id, patch, expectedUpdatedAt }),
+    delete: (id) => invoke("tables.delete", { table: name, id }),
+    query: (q = {}) => invoke("tables.query", { table: name, ...q }),
+    count: (q = {}) => invoke("tables.count", { table: name, ...q }),
+    aggregate: (q = {}) => invoke("tables.aggregate", { table: name, ...q }),
+  });
+  const tables = new Proxy(
+    { list: () => invoke("tables.list", {}), table },
+    // then 返回 undefined：await kumi.tables 不会被当成 Promise
+    { get: (t, k) => (typeof k !== "string" || k in t ? t[k] : k === "then" ? undefined : table(k)) },
+  );
   const on = (set, cb) => {
     set.add(cb);
     return () => set.delete(cb);
@@ -265,6 +286,7 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
       },
     },
     data: { user: data("user"), shared: data("shared") },
+    tables,
     assets: {
       list: () => invoke("assets.list", {}),
       read: (id) => invoke("assets.read", { id }),

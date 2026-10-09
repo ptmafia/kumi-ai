@@ -76,7 +76,7 @@ test("7. @ 选择器：有能点名的 Agent 时类型筛选有「Agent」；选
   const props = { inline: true, query: "", trail: [], recent: [{ id: "pg_1", kind: "page", name: "落地页" }], items: [{ id: "f_1", kind: "file", name: "数据.csv", description: "很长的说明", updatedAt: 1, size: 10 }], status: "ready", hasMore: false, activeIndex: 0, selectedIds: new Set<string>(), agents: [Y], currentAgentId: null, onPickAgent: noop, onQuery: noop, onFilter: noop, onPick: noop, onEnter: noop, onBack: noop, onMore: noop, onHover: noop } as any;
   const all = renderToStaticMarkup(h(ReferencePickerView, { ...props, filter: "all" }));
   const tabs = [...all.matchAll(/aria-pressed="(?:true|false)"[^>]*>([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(tabs, ["全部", "Agent", "页面", "文件", "消息", "目录"]);
+  assert.deepEqual(tabs, ["全部", "Agent", "页面", "文件", "消息", "数据表", "目录"]);
   const only = renderToStaticMarkup(h(ReferencePickerView, { ...props, filter: "agent" }));
   assert.match(only, /走查 3 · 计算器助手/);
   assert.doesNotMatch(only, /数据\.csv|落地页|资产库/);

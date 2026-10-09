@@ -8,7 +8,10 @@
 - 应用标识 `appRef`：`res:<资产 id>`（商店应用是 `store:<上架 id>`）。
 - 显示名与地址分开：显示名就是资产名（发布时起的标题，之后可以改名），界面上处处显示它；`manifest.name` 只是项目里的技术名。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
 - 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（固定的超过 5 个时其余收进「更多」）、已授权的权限、Agent 插槽绑定。分享应用给工作空间时可以通知成员。
-- 应用数据是资产：每个应用在每个工作空间按需建数据表（`asset_tables`，个人表归使用者所有、默认私有；共享表默认成员可编辑），行存在 `table_rows`。数据表出现在资产库里，可以查看行、分享、删除。单值 ≤ 256 KB，一个应用在一个工作空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB）。
+- 应用数据是资产（[结构化数据表设计](superpowers/specs/2026-10-09-app-tables-design.md)）：
+  - **结构化数据表**：在 `kumi-app.json` 的 `tables` 里声明（列、类型、主键、索引、唯一、个人 / 共享、rowPolicy），安装时建好（共享表一张 + 每个安装者一张个人表），之后首次用到兜底再建。应用用 `kumi.tables.<表名>` 增删改查、统计，服务端按结构校验。记录类数据（报名、线索、订单……）都用它。
+  - **键值存储**（`kumi.data`）：保留，给小的单值（偏好、草稿、界面状态），是名字为空的那张表，单值 ≤ 256 KB。
+  - 两者都是 `asset_tables` + `table_rows`（个人表归使用者所有、默认私有；共享表归工作空间所有者、成员可编辑），出现在资产库里：结构化表按列显示、筛选、排序、编辑行、导出 CSV，键值按键查看；都能分享、删除。一个应用在一个工作空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB），每表 `APP_TABLE_MAX_ROWS` 行（默认 5 万），每行 ≤ 64 KB。
 - 只有作者能修改、下线、删除、改分享；删除时清掉所有人的安装与数据。
 
 ## 创建
@@ -24,7 +27,8 @@
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
-  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code? }`。
+  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
+  - 数据表：`tables.<表名>`（或 `tables.table(名字)`）的 `insert / insertMany / get / update / delete / query / count / aggregate`，`tables.list()`；`tools.js` 里的 `kumi` 同样有。见下文「数据表」。
   - v2 新增（工具界面与会话用）：`host`（`displayMode` 协议模式、`view`：`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页、`theme`、`locale`）与 `onHostContextChanged`；`toolInput()`、`onToolResult(cb)`、`onToolCancelled(cb)`；`callTool(name, args)`（本应用的工具，写工具由用户在 Kumi 里确认后才执行，拒绝时 `KumiError.code === "rejected"`）；`sendMessage(text)`（只在会话里）；`updateModelContext(文字或对象)`；`requestDisplayMode("inline" | "side")`；`openLink(url)`（Kumi 先确认）；`onTeardown(cb)`（被收起 / 卸载前最多等 0.5 秒，用来把草稿存进 `kumi.data.user`）。
   - `PROTOCOL = "2026-01-26"`；连上协议不同的宿主时 `ready()` 抛「Kumi 的应用协议是 …，这个应用的 SDK 是 …，请更新 kumi-sdk.js」。
 - 协议：MCP Apps（规范 2026-01-26，JSON-RPC 2.0 over postMessage），宿主在 `src/features/ui-host/`（`createUiHost`，应用页、会话里的工具界面、外部 MCP 界面共用）。
@@ -41,14 +45,30 @@
 |---|---|
 | `user.get` | `user.read` |
 | `data.get/set/list/delete`（scope user / shared） | `data.user` / `data.shared`（共享数据写入需编辑权限） |
+| `tables.insert/insertMany/get/update/delete/query/count/aggregate` | 表的 scope：个人表 `data.user`，共享表 `data.shared`（共享表写入需成员以上） |
+| `tables.list` | 不需要（只返回 manifest 里的声明，按已生效的权限过滤） |
 | `assets.list/read/save` | `assets.read` / `assets.write` |
 | `agents.chat`（流式，SSE） | `agents.chat:<插槽>` |
 | `integrations.call` | `integrations.call:<集成标识>` |
 
-每次调用：应用可用 → 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率（`APP_INVOKE_PER_MINUTE`，默认 120/分钟/应用/用户）→ 以当前用户身份执行 → 审计 `app.invoke`。
+每次调用：应用可用 → 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率（`APP_INVOKE_PER_MINUTE`，默认 120/分钟/应用/用户）→ 以当前用户身份执行 → 审计 `app.invoke`。缺权限时 `KumiError.code` 为 `permission_denied`。
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调，记审计 `integration.call`。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
+
+## 数据表
+
+设计：[2026-10-09-app-tables-design.md](superpowers/specs/2026-10-09-app-tables-design.md)；代码 `server/engine/tables/`（`schema.ts` 结构与校验、`query.ts` 三库查询、`store.ts` 建表 / 读写 / 迁移、`api.ts` 资产库接口），能力在 `server/engine/apps/tables-capability.ts`。
+
+- **声明**：`tables: [{ name, title?, description?, scope: "user" | "shared", primaryKey?, rowPolicy?: "anyone" | "creator", columns: [{ name, title?, type, required?, default?, options?, index?, unique?, maxLength?, currency?, renamedFrom? }] }]`。
+  列类型：text、long_text、number、currency、percentage（存比例）、date（`YYYY-MM-DD`）、datetime（规范成 UTC ISO）、boolean、single_select / multi_select（要 options）、link、email（转小写）、user（本空间成员）、json（≤ 32 KB）。
+  默认值可写 `$me` / `$now` / `$today`。每表 ≤ 50 列、≤ 4 个文本类与 ≤ 4 个数值类索引、≤ 2 个唯一列；每个应用 ≤ 20 张表；表名不能是 `list` / `table` / `then`。
+- **权限（决定：并入 data.user / data.shared，不新增 `tables.*` 权限）**：授权页对使用者有意义的是「只属于我的」还是「全空间共享的」，表都是应用自己的数据，按表、按读写再拆只会让授权页变长；授权页在这两项后面列出表名。只读工具不能写由只读令牌保证。
+- **写入**：服务端按结构校验（必填、类型、选项、长度、成员、主键 / 唯一重复），错误 `KumiError.code`：`invalid_row`（`details.column`）、`unknown_column`、`duplicate`（`details.column`）、`row_not_found`、`conflict`（`expectedUpdatedAt` 不一致）、`primary_key_immutable`、`not_row_creator`、`row_too_large` / `row_limit` / `quota_exceeded`、`table_not_found`、`invalid_query`。
+- **查询**：`where`（`{ 列: 值 }` 或 `{ 列: { eq | ne | gt | gte | lt | lte | contains | in | empty } }`，全部是「且」，≤ 20 个）、`sort`（单列，空值在最后，同值按主键）、`limit`（≤ 200）、`cursor`；`count`；`aggregate`（count / sum / avg / min / max，按一列分组，日期 / 时间按 day / month / year 分桶，≤ 200 组）。结果带 `users`（结果里出现的用户的名字）。
+- **重新发布**（`publish_app`、回滚、商店「更新上架版本」）：对这个应用所有已存在的表检查结构变更，会让已有数据不合法的（转不了的改类型、加唯一但有重复、设为必填但有空值且没 default、减小 maxLength、删在用的选项、改 scope / 主键）拒绝发布（400 `schema_change_refused`，逐条写明）；其余在表下一次被访问时一个事务里改写（加列补默认、`renamedFrom` 改名、去掉的列停用但保留数据、索引变化重写槽位），记审计 `table.migrate`。去掉的表保留为资产，资产库里提示「应用已不再使用」。
+- **资产库**：数据表详情是表格视图（列类型图标、点列头排序、筛选、加载更多、有编辑权限的人在抽屉里新增 / 编辑 / 删除行、导出 CSV）；`rowPolicy: creator` 的共享表只有管理者能改别人的行。审计 `table.row.insert/update/delete`、`table.export`。
+- **Agent**：会话里能 @ 数据表；有表或目录在引用范围时提供只读的 `query_table`（筛选、排序、翻页、统计；结果带 `[step:…]`，卡片 `$ref` 直接引用，见 [CARDS.md](CARDS.md) 第 3 节）；Agent 开了「允许写数据表」时再提供 `table_insert` / `table_update`（每次确认、只能写范围内且当前用户能编辑的表、记审计）。
 
 ## 应用界面进会话（交互卡片 P1.2）
 
@@ -112,9 +132,9 @@
 ## 运维要点
 
 - 环境变量：`CF_DISPATCH_SECRET`（必填，工具验签）、`KUMI_PUBLIC_URL`（工具回调）、`PLATFORM_ADMIN_USER_IDS`、`APP_INVOKE_PER_MINUTE`、
-  `APP_DATA_MAX_BYTES`、`APP_TOOL_TIMEOUT_MS`、`SSE_HEARTBEAT_MS`（默认 15 秒）。改分发 Worker 的验签密钥时 Kumi 与分发 Worker 要同时换。
+  `APP_DATA_MAX_BYTES`、`APP_TABLE_MAX_ROWS`（每张数据表的行数上限，默认 50000）、`APP_TOOL_TIMEOUT_MS`、`SSE_HEARTBEAT_MS`（默认 15 秒）。改分发 Worker 的验签密钥时 Kumi 与分发 Worker 要同时换。
 - 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
-- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`。
+- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`；数据表结构迁移写 `table.migrate`，资产库与 Agent 改行写 `table.row.*`，导出写 `table.export`。
 - 应用与商店接口只接受登录用户（不接受 API Key）；应用工具的令牌只能调 invoke，不能调 `agents.chat`，只读工具的令牌只读，调用结束即作废。
 - 私有应用的公开地址会出现在发布它的那次会话里，会话分享给别人时对方也看得到（地址本身是公开的 Cloudflare 地址，不含凭据）。需要更强隔离时用子域名形式并配合 Cloudflare Access。
 - 应用由「作者 + 规范化的应用名」识别：同名重新发布更新原应用、沿用原脚本名；同一作者并发发布同名应用会排队。

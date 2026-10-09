@@ -101,7 +101,7 @@ test("resolveReferences：用发送人的权限逐个校验——看不到的（
   await trashAsset(alice, gone.id);
   await assert.rejects(refs.resolveReferences(alice, [gone.id]), (e: any) => e.code === "reference_unavailable");
   const sid = await session();
-  await assert.rejects(refs.resolveReferences(alice, [sid]), /只能引用页面、文件、消息和目录/);
+  await assert.rejects(refs.resolveReferences(alice, [sid]), /只能引用页面、文件、消息、数据表和目录/);
   await assert.rejects(refs.resolveReferences(alice, Array.from({ length: 11 }, (_, i) => "artifact_" + i)), /最多引用 10 项/);
 });
 

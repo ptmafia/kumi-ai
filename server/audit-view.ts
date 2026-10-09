@@ -107,7 +107,7 @@ export function auditFilterFrom(q: URLSearchParams): AuditFilter {
 export const AUDIT_EXPORT_MAX = 50_000;
 const CSV_BATCH = 1000;
 
-const csvCell = (v: unknown) => {
+export const csvCell = (v: unknown) => {
   let s = v === null || v === undefined ? "" : String(v);
   // 以 = + - @ 开头的单元格在 Excel 里会被当公式执行（CSV 注入）：前面加单引号
   // 全角的 ＝＋－＠ 在日文 Excel 里同样可能被当公式

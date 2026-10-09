@@ -149,6 +149,9 @@ export type AgentConfig = {
   skillCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
+  /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
+   * 默认关；老数据按 `=== true` 判定。 */
+  tableWrite?: boolean;
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
   /** 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.1）：Agent 能用卡片展示数据和选项、用表单提问，
@@ -402,6 +405,7 @@ export const defaultAgent: AgentConfig = {
   sandboxConfirm: false,
   skillCreator: false,
   integrationCreator: false,
+  tableWrite: false,
   soloMode: false,
   interactiveUi: true,
   maxTurns: RUN_LIMITS.maxTurns.max,
@@ -446,6 +450,8 @@ export type AppManifest = {
   tools: AppToolSpec[];
   network: string[];
   backend: null;
+  /** 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §2）；老的应用没有这个键 */
+  tables?: import("./tables.ts").TableSpec[];
 };
 
 /** 应用工具的界面（manifest v2，交互卡片 §5.3）：构建产物里的页面；会话里调用这个工具后在原位置显示 */

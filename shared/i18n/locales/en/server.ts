@@ -477,7 +477,6 @@ const dict: Record<string, string> = {
   "audit::把系统集成改回草稿": "Reverted integration to draft",
   "一条消息最多引用 {n} 项": "A message can reference at most {n} items",
   "引用的内容不存在，或你没有查看权限，请移除后再发送": "A referenced item no longer exists or you don't have view access. Remove it and send again",
-  "只能引用页面、文件、消息和目录": "You can only reference pages, files, messages, and folders",
   "这一项已经不在本会话的引用范围里": "This item is no longer referenced in this conversation",
   "本会话还没有引用任何内容": "Nothing is referenced in this conversation yet",
   "这项内容不在本会话的引用范围里：只能读取用户在会话里引用的资产（以及被引用目录里的内容）": "This item isn't referenced in this conversation. Only assets the user referenced here (and the contents of referenced folders) can be read",

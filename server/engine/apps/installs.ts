@@ -11,6 +11,7 @@ import { listAssets, shareAsset } from "../../assets/repo";
 import { atLeast, permissionOf, permissionsOf } from "../../assets/acl";
 import { dropAppTables } from "./app-data";
 import type { AppManifest } from "./manifest";
+import { ensureDeclaredTables } from "../tables/store";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
 import { msg } from "../../../shared/i18n/index.ts";
@@ -274,6 +275,8 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
       await repo(AppInstalls).update({ workspaceId: ctx.workspaceId, userId: ctx.userId, appRef: ref }, fields);
     }
   }
+  // 数据表（spec 2026-10-09-app-tables §1 D4）：安装时建好共享表与这个人的个人表，资产库里马上看得到
+  await ensureDeclaredTables(ctx, app);
   return stateOf(ctx, app, await installRow(ctx, ref));
 }
 

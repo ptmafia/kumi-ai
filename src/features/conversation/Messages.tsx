@@ -378,7 +378,7 @@ export const AssistantText = memo(function AssistantText({
           不换行（第三轮走查：420px 宽时「评估…」单独掉到第二行）：放不下时整行横向滑动，边缘淡出提示还有内容。
           固定高度、流式中就占好位置（看不见、不可点）：完成那一刻下面的内容不跳（docs/ui-patterns.md「运行中与等待」） */}
       <div
-        data-message-actions={streaming ? "reserved" : ""}
+        data-message-actions={streaming ? "reserved" : true}
         aria-hidden={streaming || undefined}
         inert={streaming}
         className={cn(

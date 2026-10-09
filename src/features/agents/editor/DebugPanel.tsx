@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 import { Composer } from "@/features/conversation/Composer";
 import { composerMode } from "@/features/conversation/composerMode";
 import { setOutbox, takeOutbox } from "@/features/conversation/outbox";
-import { EMPTY_DEBUG, REMOVED_DEBUG_TEXT, debugSessionName, remainingDraft, type DebugStatus } from "../debug";
+import { EMPTY_DEBUG, REMOVED_DEBUG_TEXT, debugSessionName, forgetTrialSession, readTrialSession, rememberTrialSession, remainingDraft, type DebugStatus } from "../debug";
 import { normalizeAgent } from "../model";
 import { DebugConversation } from "./DebugConversation";
 import { DebugHeader } from "./DebugHeader";
@@ -26,7 +26,9 @@ export type DebugHandle = {
  * - 懒创建：进入编辑器时是空的，第一次发送才建调试会话，做法与首页 → 会话页相同（M1 的 HomePage）：
  *   POST /sessions {agentId, name: "调试 · {名}"} → setOutbox(会话 id, 输入) → 挂载以 sessionId 为 key 的
  *   DebugConversation，由 useConversation 打开会话后取出 outbox 发出。之后一直复用这个会话，
- *   直到「重新开始」：清空调试区，下次发送时再新建，旧会话不删（裁定 M2-21）。离开页面再回来又是空的。
+ *   直到「重新开始」：清空调试区，下次发送时再新建，旧会话不删（裁定 M2-21）。
+ * - 接回：当前的试用会话按「工作空间 + 人 + Agent」记在本机（debug.ts 的 rememberTrialSession），刷新编辑页、离开再回来
+ *   都接着显示这个会话（正在等你回答的照样等着）；「重新开始」清掉记录；记着的会话已被删除时清掉记录、回到空状态（第四轮走查）。
  * - 调试用已保存的配置：有未保存的更改（或新建还没保存）时主按钮是"保存并发送"，先保存再发。
  * - savedDuringRun：调试运行中保存过就为真，下一次运行开始或「重新开始」时清零；不做配置指纹（裁定 M2-10）。
  * - "以后自动允许"：useConversation 写白名单后会 refresh()，编辑器的三方合并把新的 autoApprove 并进表单，
@@ -66,7 +68,10 @@ export function DebugPanel({
   /** 窄屏覆盖层的「关闭」 */
   onClose?: () => void;
 }) {
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const trial = agent ? { workspaceId: data.workspace.id, userId: data.user.id, agentId: agent.id } : null;
+  // 接回上次的试用会话（只在挂载时读一次；记着的会话不存在时由 DebugConversation 的 onNotFound 清掉）
+  const [restored] = useState(() => (trial ? readTrialSession(trial) : null));
+  const [sessionId, setSessionId] = useState<string | null>(restored);
   const [draft, setDraft] = useState("");
   const [starting, setStarting] = useState(false);
   const [conv, setConv] = useState<DebugStatus>(EMPTY_DEBUG);
@@ -86,6 +91,7 @@ export function DebugPanel({
       setConv(EMPTY_DEBUG);
       setSavedDuringRun(false);
       setSessionId(s.id);
+      rememberTrialSession({ workspaceId: data.workspace.id, userId: data.user.id, agentId: a.id }, s.id);
       void refresh().catch(() => {});
     } catch (e) {
       toast.error(t("开始试用失败：{message}", { message: (e as Error).message }));
@@ -114,6 +120,7 @@ export function DebugPanel({
   const restart = () => {
     // 修复 F6：会话加载失败时 useConversation 不会取用 outbox，这里丢掉残留，免得之后从会话页打开时被自动发出
     if (sessionId) takeOutbox(sessionId);
+    if (trial) forgetTrialSession(trial);
     setSessionId(null);
     setConv(EMPTY_DEBUG);
     setSavedDuringRun(false);
@@ -145,6 +152,11 @@ export function DebugPanel({
           saveFirst={saveFirst}
           onStatus={setConv}
           onNewRun={onNewRun}
+          onNotFound={() => {
+            if (trial) forgetTrialSession(trial);
+            // 接回的会话已经不在了：安静地回到空状态；本页刚建的会话被删了才提示（DebugConversation 的空状态）
+            if (sessionId === restored) restart();
+          }}
         />
       </>
     );

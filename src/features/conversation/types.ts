@@ -32,6 +32,8 @@ export type Step = {
   preview?: { url: string; title: string };
   /** 工具结果的 details（只给界面：show_card 的卡片规格与核对结果等） */
   details?: unknown;
+  /** 运行保护（server/engine/loop-guard.ts）：这次调用与第 N 步完全相同，没有再执行，直接复用了那一步的结果 */
+  reused?: number;
   /** 工具结果在会话里的条目 id（已落库后才有）：卡片「存到资产库」按它存 */
   resultEntryId?: string;
 };

@@ -7,16 +7,16 @@
  * - validateAgent：规则与 agentSchema 一致；只有空白的提示词也算空（裁定 M2-7）。
  * - toSavePayload：保存用的请求体，去掉已被删除的引用（裁定 M2-3）。
  */
-import { defaultAgent, type AgentConfig, type Resource } from "../../../shared/types";
+import { defaultAgent, RUN_LIMITS, type AgentConfig, type Resource } from "../../../shared/types";
 import { locale, t } from "@/lib/i18n";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
 import { isAgentIconName } from "../../../shared/agent-avatar.ts";
 import { templateSlots } from "@/features/conversation/templateParams";
 
 export const NUMBER_FIELDS = {
-  maxTurns: { min: 1, max: 200, step: 1, integer: true },
+  maxTurns: { min: RUN_LIMITS.maxTurns.min, max: RUN_LIMITS.maxTurns.max, step: 1, integer: true },
   maxTokens: { min: 256, max: 32000, step: 256, integer: true },
-  timeoutSeconds: { min: 15, max: 7200, step: 1, integer: true },
+  timeoutSeconds: { min: RUN_LIMITS.timeoutSeconds.min, max: RUN_LIMITS.timeoutSeconds.max, step: 1, integer: true },
   approvalTimeoutSeconds: { min: 30, max: 3600, step: 1, integer: true },
   temperature: { min: 0, max: 2, step: 0.1, integer: false },
 } as const;
@@ -220,9 +220,9 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     soloMode: d.soloMode === true,
     // 交互卡片默认开：老数据没有这个键时按开
     interactiveUi: d.interactiveUi !== false,
-    maxTurns: num(d.maxTurns, 12),
+    maxTurns: num(d.maxTurns, defaultAgent.maxTurns),
     maxTokens: num(d.maxTokens, 4096),
-    timeoutSeconds: num(d.timeoutSeconds, 180),
+    timeoutSeconds: num(d.timeoutSeconds, defaultAgent.timeoutSeconds),
     approvalTimeoutSeconds: num(d.approvalTimeoutSeconds, 1800),
     autoApprove: strings(d.autoApprove),
     subAgentIds: strings(d.subAgentIds),

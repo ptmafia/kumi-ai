@@ -10,8 +10,9 @@ import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
 import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
-import type { AgentConfig, Resource } from "../../shared/types";
+import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
+import { TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
 import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../engine/run-hooks";
 import { makeJudge, providerCompleter, type Completer } from "./deepeval";
@@ -19,21 +20,21 @@ import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpe
 import { recordOfRun } from "./records";
 import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
 import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
-import { ASSUMPTION_DISCLOSURE, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
+import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
+import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
+
+/** 用例的 Agent 运行超过每条用例时限：这一条记为出错（不进通过率），汇总里单独算「超时」，不让整个任务失败（shared/eval-ui.ts） */
+export { CASE_TIMEOUT_ERROR };
 
 // ---------------- 评判模型 ----------------
 
 export type JudgeConfig = { providerId: string; model: string };
-export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean };
+/** caseTimeoutMinutes：评估集任务里每条用例的时限（分钟，只算 Agent 干活的时间；server/evals/case-limit.ts） */
+export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean; caseTimeoutMinutes: number };
 
-async function workspaceEvalSettings(workspaceId: string): Promise<Partial<JudgeConfig>> {
-  const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  try {
-    return JSON.parse(row?.settings || "{}").eval ?? {};
-  } catch {
-    return {};
-  }
+async function workspaceEvalSettings(workspaceId: string): Promise<Partial<JudgeConfig> & { caseTimeoutMinutes?: number }> {
+  return (await workspaceEvalSection(workspaceId)) as Partial<JudgeConfig> & { caseTimeoutMinutes?: number };
 }
 
 /** 评估能不能用：要有模型连接（评判模型）；没有时界面说明不可用并引导去添加模型 */
@@ -46,10 +47,12 @@ export async function evalStatus(ctx: Context): Promise<EvalStatus> {
     judge: chosen ? { providerId: chosen.id, model: saved.providerId === chosen.id && saved.model ? saved.model : chosen.model, name: chosen.name } : null,
     providers,
     isOwner: ctx.role === "owner",
+    caseTimeoutMinutes: caseTimeoutMinutesOf(saved),
   };
 }
 
-export async function saveEvalSettings(ctx: Context, b: JudgeConfig): Promise<EvalStatus> {
+/** caseTimeoutMinutes 不带时保留原值（只换评判模型） */
+export async function saveEvalSettings(ctx: Context, b: JudgeConfig & { caseTimeoutMinutes?: number }): Promise<EvalStatus> {
   if (ctx.role !== "owner") fail(403, "只有工作空间所有者可以这样做");
   await resource({ ...ctx, trusted: true }, b.providerId, "provider");
   await transaction(async () => {
@@ -60,7 +63,9 @@ export async function saveEvalSettings(ctx: Context, b: JudgeConfig): Promise<Ev
     } catch {
       s = {};
     }
-    await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...s, eval: { providerId: b.providerId, model: b.model.trim().slice(0, 200) } }) });
+    const prev = (s.eval && typeof s.eval === "object" ? s.eval : {}) as Record<string, unknown>;
+    const minutes = b.caseTimeoutMinutes ?? (prev.caseTimeoutMinutes as number | undefined);
+    await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...s, eval: { providerId: b.providerId, model: b.model.trim().slice(0, 200), ...(minutes !== undefined ? { caseTimeoutMinutes: minutes } : {}) } }) });
   });
   return evalStatus(ctx);
 }
@@ -234,7 +239,8 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
 }
 
 export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number } };
-export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number };
+/** errors：出错的条数（含超时）；timeouts：其中超过每条用例时限的条数 */
+export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number; timeouts?: number };
 
 const newId = (p: string) => `${p}_${randomUUID().replaceAll("-", "")}`;
 const RECORDS_LIMIT_MAX = 200;
@@ -426,10 +432,11 @@ async function refreshRun(runId: string): Promise<void> {
   await retryConflict(() => transaction(async () => {
     const run = await lockRun(runId);
     if (!run) return;
-    const rows = await repo(EvalResults).find({ where: { evalRunId: runId }, select: { id: true, status: true, passed: true, scores: true } });
+    const rows = await repo(EvalResults).find({ where: { evalRunId: runId }, select: { id: true, status: true, passed: true, scores: true, error: true } });
     const done = rows.filter((r) => r.status === "done");
     const errored = rows.filter((r) => r.status === "error").length;
-    const summary: EvalRunSummary = { passRate: null, metrics: {}, errors: errored };
+    const timeouts = rows.filter((r) => r.status === "error" && r.error === CASE_TIMEOUT_ERROR).length;
+    const summary: EvalRunSummary = { passRate: null, metrics: {}, errors: errored, ...(timeouts ? { timeouts } : {}) };
     for (const r of done) {
       for (const m of JSON.parse(r.scores || "[]") as MetricResult[]) {
         if (m.skipped || m.error || m.score === undefined) continue;
@@ -1226,12 +1233,13 @@ async function archiveSession(ctx: Context, sessionId: string): Promise<void> {
 /** 等这条用例的 Agent 运行结束；需要人工确认的工具调用无法自动继续；不管结果如何，评估会话都归档 */
 async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, runId: string): Promise<string> {
   const { cancelKumiRun } = await import("../engine/wiring");
-  const agent = (await resource({ ...ctx, trusted: true }, run.agentId, "agent").catch(() => null)) as Resource<AgentConfig> | null;
-  const deadline = Date.now() + ((agent?.data.timeoutSeconds || 180) + 30) * 1000;
+  // 运行自己按每条用例时限（只算干活的时间）停；这里的墙钟期限只是兜底：时限 + 等人（预览被自动拒绝）与收尾的余量
+  const deadline = Date.now() + ((await evalCaseTimeoutSeconds(ctx.workspaceId)) + 120) * 1000;
   try {
     for (;;) {
-      const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true } });
+      const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true, error: true } });
       if (r && !RUNNING_STATUSES.includes(r.status)) {
+        if (r.status === "cancelled" && r.error === TIME_LIMIT_REASON) throw new Error(CASE_TIMEOUT_ERROR);
         if (r.status !== "completed") throw new Error(msg("Agent 运行没有完成"));
         return runId;
       }
@@ -1247,7 +1255,7 @@ async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, run
       const latest = await repo(EvalRuns).findOne({ where: { id: run.id }, select: { id: true, status: true } });
       if (latest?.status === "cancelled" || Date.now() > deadline) {
         await cancelKumiRun({ ...ctx, system: true }, runId).catch(() => undefined);
-        throw new Error(latest?.status === "cancelled" ? msg("评估已取消") : msg("Agent 运行超时"));
+        throw new Error(latest?.status === "cancelled" ? msg("评估已取消") : CASE_TIMEOUT_ERROR);
       }
       await new Promise((res) => setTimeout(res, 300));
     }

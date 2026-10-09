@@ -354,7 +354,7 @@ test("M8 buildTurns：实时工具结果与历史 toolResult 用同一套取文�
 
 test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => {
   const s = (name: string, durationMs: number | undefined, status = "done") => ({ kindLabel: "工具", name, durationMs, status }) as any;
-  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1, firstError: { name: "C", reason: "" } });
+  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1, reused: 0, firstError: { name: "C", reason: "" } });
   assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
 });
 
@@ -510,4 +510,23 @@ test("buildTurns：save_integration / test_integration 的结果挂集成卡片�
   assert.equal(steps[0].name, "保存「Google Sheets」");
   assert.equal(steps[0].kindLabel, "系统集成");
   assert.equal(steps[1].name, "试调用「read_values」");
+});
+
+test("buildTurns（运行保护）：details.kumiReused → 步骤记下复用的是第几步；收尾轮被拦下的调用算「未完成」不算失败", () => {
+  const msgs = [
+    user("算", 1),
+    call("c1", "tool_xyz123456789", { a: 1 }, 2),
+    result("c1", "tool_xyz123456789", "{\"result\":1}", 3),
+    call("c2", "tool_xyz123456789", { a: 1 }, 4),
+    { ...result("c2", "tool_xyz123456789", "这次调用与第 1 步完全相同……", 5), data: { ...result("c2", "tool_xyz123456789", "x", 5).data, details: { kumiReused: { step: 1 } } } } as ChatMessage,
+    call("c3", "tool_xyz123456789", { a: 2 }, 6),
+    result("c3", "tool_xyz123456789", "已达到运行上限，工具不再执行。请根据已有结果写出总结，不要再调用工具。", 7, true),
+  ];
+  const turns = buildTurns({ ...empty, messages: msgs } as any);
+  const steps = turns[0].items.flatMap((i: any) => (i.type === "steps" ? i.steps : []));
+  assert.equal(steps.find((s: any) => s.id === "c1").reused, undefined);
+  assert.equal(steps.find((s: any) => s.id === "c2").reused, 1);
+  assert.equal(steps.find((s: any) => s.id === "c3").status, "stopped");
+  assert.equal(summarizeSteps(steps).reused, 1);
+  assert.equal(summarizeSteps(steps).failed, 0);
 });

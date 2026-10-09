@@ -1,7 +1,8 @@
 // 运行中与等待走查（docs/ui-patterns.md「运行中与等待」，计划 docs/superpowers/plans/2026-10-09-run-status.md）：
 // 在临时数据目录上启动生产构建，模型是脚本里的假 OpenAI 兼容服务，按用户消息里的标记控时：
 //   [慢首字] 首字前等 2.5 秒、中途停顿 1.5 秒 · [工具] 调一个 1.5 秒的工具再回答 · [慢工具 N] 调一个 N 毫秒的工具 ·
-//   [推理] 先推理 3 秒 · [确认] 调要确认的工具 · [失败] 模型报错 · [停止] 慢慢输出（中途点停止）· [子] 交给子 Agent · @ 点名另一个 Agent
+//   [推理] 先推理 3 秒 · [确认] 调要确认的工具 · [失败] 模型报错 · [停止] 慢慢输出（中途点停止）· [子] 交给子 Agent · @ 点名另一个 Agent ·
+//   [循环] 每轮都发同一批 6 个计算器调用（收尾轮 tool_choice none 才回答）· [上限] 每轮算一个新数（最大轮数 3）· [上限硬] 收尾轮也不肯停
 // 检查：
 //   1. 署名在发送瞬间出现（含 @ 点名、子 Agent 的状态行）；第一个字前后，署名与回复的上边缘不动（逐帧采样）；
 //   2. 操作行流式中就占好高度，完成时位置与高度不变；步骤组折叠是连续的（逐帧高度单调、没有大跳）；CLS ≈ 0；
@@ -10,7 +11,11 @@
 //   5. 未读点：运行在你离开时结束 → 两个标签页的侧栏都有点、标题有「1 个新结果」；打开会话 → 两个标签页都清掉；另一台设备刷新后一致；
 //   6. 减少动态效果：运行中没有任何循环动画，文字信息不变；
 //   7. 1280×800 / 1280×640 / 420×800 × 中英日：没有横向滚动，署名与状态行不出正文列，底栏运行状态不出输入框、不压发送键；截图；
-//   8. 录屏（webm）与关键帧。
+//   8. 录屏（webm）与关键帧；
+//   第四轮真实模型走查后加的：15 / 60 秒说明在窗口里看得见（不只读屏）；等你确认时底栏计时停住、悬停写「另等你 N」，
+//   结束行「用时」不算等你的时间；侧栏收起成图标栏时，有新结果的按钮带墨靛点、名字里写数量。
+//   10. 运行保护（docs/ui-patterns.md「运行中与等待」的「平台干预」）：重复调用的步骤标「重复调用，已复用结果」、提示「已提醒收尾」「已要求收尾」、
+//       达到最大轮数给出总结 →「已达到上限 · 已给出总结 · 用时」，收尾也不肯停 →「已停止」+「已达到最大轮数」；刷新后都还在。
 // 用法：npm run build && node scripts/run-status-walkthrough.mjs
 //   RUN_STATUS_RECORD_ONLY=1：只录一段完整流程（不做断言），用来在旧构建上录「改之前」（在旧构建的目录里执行）。
 // 环境变量：CHROME_PATH、RUN_STATUS_WALK_OUT（默认 /tmp/kumi-run-status-walkthrough/<时间戳>）
@@ -21,7 +26,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const RECORD_ONLY = process.env.RUN_STATUS_RECORD_ONLY === "1";
@@ -31,7 +36,7 @@ mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- 假模型与假工具 ------------------------------------------------------------------------------
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 const isTitle = (j) => (j.messages ?? []).some((m) => (m.role === "system" || m.role === "developer") && /起标题|write titles|タイトル/.test(textOf(m)));
 const ANSWER = ["本周总 PV 13.1 万，", "比上周多 5.6%，", "增长主要来自自然搜索。\n\n", "需要注意的三点：\n\n", "1. 付费社交的转化率继续下滑。\n", "2. 移动端跳出率升到 58%。\n", "3. 周三有一次流量尖峰。"];
 const SHORT = ["好的，", "已经处理完了。"];
@@ -83,6 +88,22 @@ const server = createHttp((req, res) => {
       end();
     };
     if (isTitle(j)) return stream(["运行状态走查"], { first: 0, gap: 0 });
+    // 运行保护：收尾轮（tool_choice none）才回答；[上限硬] 连收尾轮也照样调工具
+    const calls = (list) => {
+      chunk({ role: "assistant" });
+      list.forEach(([name, args], index) => chunk({ tool_calls: [{ index, id: `call_${++callSeq}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] }));
+      chunk({}, "tool_calls");
+      end();
+    };
+    const calc = toolBy("计算器");
+    if (last.includes("[循环]")) {
+      if (j.tool_choice === "none") return stream(["按已有结果：", "转化率 4%，环比 +10%，客单价 40 元。"], { first: 300, gap: 200 });
+      return calls([[calc, { a: 120, b: 3, operation: "divide" }], [calc, { a: 40, b: 1000, operation: "rate" }], [calc, { a: 55, b: 50, operation: "change" }], [calc, { a: 7, b: 8, operation: "multiply" }], [calc, { a: 1, b: 2, operation: "add" }], [calc, { a: 9, b: 4, operation: "subtract" }]]);
+    }
+    if (last.includes("[上限]") || last.includes("[上限硬]")) {
+      if (j.tool_choice === "none" && !last.includes("[上限硬]")) return stream(["总结：已经算完前 3 组。", "下一步建议：把剩下的数据分批再算。"], { first: 300, gap: 200 });
+      return calls([[calc, { a: ++callSeq, b: 1, operation: "add" }]]);
+    }
     if (j.model === "fake-sub") return stream(["三个标题：", "一周数据，一页看懂。"], { first: 2500, gap: 300 });
     if (j.model === "fake-y") return stream(["三步完成，", "手机下单更省心。"], { first: 1800, gap: 300 });
     if (!afterTool) {
@@ -286,6 +307,7 @@ try {
   const fast = await mkTool("报表查询", "快工具：查询报表", "/tool/fast");
   const slowT = await mkTool("全量导出", "慢工具：导出全部数据", "/tool/slow");
   const confirmT = await mkTool("修改预算", "要确认：修改广告预算", "/tool/fast", true);
+  const calcT = (await api("POST", "/resources", { kind: "tool", name: "计算器", data: { description: "计算器：两数运算", type: "builtin", builtin: "calculator", url: "", method: "POST", schema: { type: "object", properties: { a: { type: "number" }, b: { type: "number" }, operation: { type: "string" } }, required: ["a", "b", "operation"] }, headers: {}, approval: false } })).body;
   const mk = async (name, model, extra = {}) => {
     const r = await api("POST", "/resources", { kind: "agent", name, data: { description: `${name}：负责这一块`, prompt: `你是${name}。`, providerId: prov.body.id, model, sandboxTools: false, reasoningLevel: "off", ...extra } });
     check(r.body?.id, "建 Agent 失败：" + JSON.stringify(r.body));
@@ -294,7 +316,8 @@ try {
   };
   const SUB = await mk("子助手", "fake-sub", { color: "violet" });
   const Y = await mk("文案助手", "fake-y", { color: "teal" });
-  const X = await mk("分析助手", "fake-main", { toolIds: [fast?.id, slowT?.id, confirmT?.id].filter(Boolean), subAgentIds: [SUB.id] });
+  const X = await mk("分析助手", "fake-main", { toolIds: [fast?.id, slowT?.id, confirmT?.id, calcT?.id].filter(Boolean), subAgentIds: [SUB.id] });
+  const Z = await mk("限额助手", "fake-main", { toolIds: [calcT?.id].filter(Boolean), maxTurns: 3, color: "teal" });
 
   // 首页开始会话
   await p.goto(base + `/#/?agent=${X.id}`);
@@ -450,6 +473,21 @@ try {
       }
     });
 
+    // 15 / 60 秒说明是否真的看得见：在窗口里、不是读屏专用、有字、不透明、没被盖住
+    const hintBox = () =>
+      p.evaluate(() => {
+        const el = document.querySelector("[data-run-hint]");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const hit = document.elementFromPoint(r.left + Math.min(40, r.width / 2), r.top + r.height / 2);
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, vh: innerHeight, vw: innerWidth, opacity: Number(cs.opacity), visibility: cs.visibility, srOnly: !!el.closest(".sr-only"), text: el.textContent, onTop: !!hit && el.contains(hit) };
+      });
+    const hintVisible = async () => {
+      const b = await hintBox();
+      return !!b && !b.srOnly && b.visibility === "visible" && b.opacity > 0.5 && b.text.length > 10 && b.top >= 0 && b.bottom <= b.vh && b.left >= 0 && b.right <= b.vw && b.onTop;
+    };
+
     // ---- 5. 等你确认：静止 ----------------------------------------------------------------------------
     await step("等你确认-一切静止", async () => {
       await send("[确认] 把日预算从 800 改到 1200");
@@ -460,9 +498,19 @@ try {
       check(l.count === 0, "等你确认时还有循环动画：" + JSON.stringify(l));
       check(!(await docRects()).live, "等你确认时头像还在呼吸");
       check((await p.locator("[data-run-status]").innerText()).includes("1 项等你处理"), "底栏没有写 1 项等你处理");
+      // 等你确认时计时停住（不算等你的时间），悬停提示写「另等你 N」
+      const frozen = await p.locator("[data-run-status]").innerText();
+      await sleep(2500);
+      check((await p.locator("[data-run-status]").innerText()) === frozen, `等你确认时底栏计时还在走：${frozen} → ${await p.locator("[data-run-status]").innerText()}`);
+      check(/另等你 \d/.test((await p.locator("[data-run-status]").getAttribute("title")) ?? ""), "悬停提示没有写另等你");
       await shot("等你确认");
       await p.locator("[data-approval]").getByRole("button", { name: /允许/ }).first().click();
       await idle(sid);
+      const dur = p.locator("[data-run-duration]").last();
+      await dur.waitFor({ timeout: 8000 });
+      check(/另等你/.test((await dur.getAttribute("title")) ?? ""), "结束行「用时」的悬停提示没有写另等你");
+      const run = (await api("GET", `/sessions/${sid}`)).body.runs.at(-1);
+      check(run.waitedMs >= 2000, "runs.waitedMs 没有记下等你的时间：" + run.waitedMs);
     });
 
     // ---- 6. 失败、停止 -------------------------------------------------------------------------------
@@ -493,6 +541,7 @@ try {
       await until(async () => /· 3 秒/.test((await docRects()).bylineText), 6000, "3 秒计时");
       await until(async () => (await p.locator("[data-run-hint]").count()) > 0, 20000, "15 秒说明");
       check(/完成后侧栏会标出来/.test(await p.locator("[data-run-hint]").innerText()), "15 秒说明不对");
+      await until(hintVisible, 3000, "15 秒说明在窗口里看得见").catch(async () => check(false, "15 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
       check(/· 1[5-9] 秒/.test((await docRects()).bylineText), "15 秒时计时不对：" + (await docRects()).bylineText);
       await shot("15秒说明");
       const SIZES = [
@@ -554,6 +603,8 @@ try {
       const wait = 61000 - (Date.now() - t0);
       if (wait > 0) await sleep(wait);
       await until(async () => /1 分多钟/.test((await p.locator("[data-run-hint]").innerText().catch(() => "")) || ""), 8000, "60 秒说明");
+      await until(hintVisible, 3000, "60 秒说明在窗口里看得见").catch(async () => check(false, "60 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
+      check((await p.locator("[data-run-hint]").getAttribute("data-run-hint")) === "long", "60 秒说明的标记不对");
       check(/1 分 0\d 秒/.test((await docRects()).bylineText), "60 秒后计时写法不对：" + (await docRects()).bylineText);
       check(/运行中 · 1 分/.test(await p.locator("[data-run-status]").innerText()), "底栏总时长不对");
       await shot("60秒说明");
@@ -575,6 +626,14 @@ try {
       await until(async () => (await row(b).count()) > 0, 15000, "B 标签页的未读点");
       check(/1 个新结果/.test(await p.title()), "标题没有写 1 个新结果：" + (await p.title()));
       await shot("未读点-A");
+      // 侧栏收起成图标栏：「新结果」按钮带墨靛点，名字里写数量（第四轮走查：收起时完全没有提示）
+      await p.getByRole("button", { name: "收起侧栏" }).first().click();
+      const railBtn = p.getByRole("button", { name: "1 个新结果" });
+      await railBtn.waitFor({ timeout: 5000 });
+      check((await railBtn.locator("[data-rail-unread]").count()) === 1, "图标栏的新结果按钮上没有点");
+      await shot("未读点-收起的图标栏");
+      await p.getByRole("button", { name: "展开侧栏" }).first().click();
+      await p.locator("[data-slot=recent-head]").waitFor();
       await shot("未读点-B", b);
       const other = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN", storageState: await ctx.storageState() });
       const d = await other.newPage();
@@ -615,6 +674,67 @@ try {
       await shot("减少动态效果-思考中", r);
       await idle(sid, r);
       await rm.close();
+    });
+
+    // ---- 10. 运行保护：重复调用、达到上限 -----------------------------------------------------------
+    const lastTurnText = () => p.locator("[data-transcript] > section").last().innerText();
+    await step("运行保护-重复调用复用结果-提醒收尾-收尾轮回答", async () => {
+      await send("[循环] 把这几个数都算一下");
+      await idle(sid);
+      await until(async () => /客单价 40 元/.test(await lastTurnText()), 8000, "最终回答");
+      const text = await lastTurnText();
+      check(/已提醒收尾：Agent 在重复同样的调用/.test(text), "没有「已提醒收尾」");
+      check(/已要求收尾：Agent 仍在重复调用/.test(text), "没有「已要求收尾」");
+      check(/12 个重复调用已复用结果/.test(text), "步骤摘要没写复用：" + text.slice(0, 300));
+      check(!/已停止|没能完成/.test(await p.locator("[data-agent-byline]").last().innerText()), "完成的运行不该写停止");
+      await shot("重复调用-提醒收尾");
+      // 展开步骤看「重复调用，已复用结果」
+      await p.locator("[data-transcript] > section").last().locator("[data-step-group-ids] button[aria-expanded=false]").first().click();
+      await until(async () => (await p.locator("[data-step-reused]").count()) >= 12, 5000, "复用标记");
+      await p.locator("[data-step-reused]").first().scrollIntoViewIfNeeded();
+      await shot("重复调用-步骤复用标记");
+      await p.reload();
+      await box().waitFor();
+      await until(async () => /已提醒收尾/.test(await lastTurnText()), 8000, "刷新后提示还在");
+      check(/已要求收尾/.test(await lastTurnText()), "刷新后「已要求收尾」不在");
+      await shot("重复调用-刷新后");
+    });
+    await step("运行保护-达到最大轮数-给出总结-已达到上限", async () => {
+      await p.goto(base + `/#/?agent=${Z.id}`);
+      await p.reload();
+      await box().waitFor();
+      await send("[上限] 一组一组算下去");
+      await p.waitForURL(/#\/c\//, { timeout: 15000 });
+      const zid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+      sidRef.id = zid;
+      await idle(zid);
+      await until(async () => /已达到上限 · 已给出总结 · 用时/.test(await p.locator("[data-agent-byline]").last().innerText()), 8000, "已达到上限 · 已给出总结");
+      check(/下一步建议/.test(await lastTurnText()), "没有总结");
+      check(/已达到最大轮数，最后一轮请 Agent 写出总结/.test(await lastTurnText()), "没有收尾提示");
+      check((await loops()).count === 0, "结束后还有循环动画");
+      await shot("达到上限-已给出总结");
+      await p.reload();
+      await box().waitFor();
+      await until(async () => (await p.locator('[data-run-ended="limited"]').count()) > 0, 8000, "刷新后结束行还在");
+      // 收尾轮也不肯停：照旧「已停止」+「已达到最大轮数」
+      await send("[上限硬] 继续算");
+      await idle(zid);
+      await until(async () => /已停止/.test(await p.locator("[data-agent-byline]").last().innerText()), 8000, "已停止");
+      check(/已达到最大轮数$|已达到最大轮数\n/m.test(await lastTurnText()), "没有「已达到最大轮数」");
+      await shot("达到上限-收尾失败-已停止");
+      for (const [lang, want] of [["en", /Limit reached · summary given/], ["ja", /上限に到達 · まとめを出力/]]) {
+        await api("PATCH", "/auth/locale", { locale: lang });
+        await p.evaluate((l) => localStorage.setItem("kumi-locale", l), lang);
+        await p.reload();
+        await box().waitFor();
+        const ended = p.locator('[data-run-ended="limited"]');
+        await until(async () => (await ended.count()) > 0, 8000, "结束行 " + lang);
+        check(want.test(await ended.first().innerText()), `${lang} 结束行没翻译：` + (await ended.first().innerText()));
+        await ended.first().scrollIntoViewIfNeeded();
+        await shot("达到上限-" + lang);
+      }
+      await api("PATCH", "/auth/locale", { locale: "zh" });
+      await p.evaluate(() => localStorage.setItem("kumi-locale", "zh"));
     });
   }
 

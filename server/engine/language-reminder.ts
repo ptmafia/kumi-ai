@@ -42,16 +42,24 @@ type Msg = { role?: string; content?: unknown };
 const textOf = (m: Msg): string =>
   typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? String(b.text ?? "") : "")).join("\n") : "";
 
-/** 在消息列表最后一条（用户消息或工具结果）末尾追加提醒；其余消息原样。没有可追加的位置时原样返回 */
-export function withLanguageReminder<T extends Msg>(messages: T[], fallback?: ReplyLanguage | null): T[] {
+/** 这次请求的回复语言：按最后一条用户消息判断，判断不出时用 fallback（运行收尾提醒也按它选语言，server/engine/loop-guard.ts） */
+export function messagesLanguage(messages: Msg[], fallback?: ReplyLanguage | null): ReplyLanguage | null {
+  const user = [...messages].reverse().find((m) => m.role === "user");
+  return replyLanguage(user ? textOf(user) : "", fallback);
+}
+
+/** 在消息列表最后一条（用户消息或工具结果）末尾追加一段文字；其余消息原样。没有可追加的位置时原样返回 */
+export function appendToLastMessage<T extends Msg>(messages: T[], note: string): T[] {
   const last = messages.at(-1);
   if (!last || (last.role !== "user" && last.role !== "toolResult")) return messages;
-  const user = [...messages].reverse().find((m) => m.role === "user");
-  const lang = replyLanguage(user ? textOf(user) : "", fallback);
-  const note = LANGUAGE_REMINDERS[lang ?? "unknown"];
   const block = { type: "text", text: note };
   const content = typeof last.content === "string" ? [{ type: "text", text: last.content }, block] : Array.isArray(last.content) ? [...last.content, block] : [block];
   return [...messages.slice(0, -1), { ...last, content }];
+}
+
+/** 在消息列表最后一条（用户消息或工具结果）末尾追加提醒；其余消息原样。没有可追加的位置时原样返回 */
+export function withLanguageReminder<T extends Msg>(messages: T[], fallback?: ReplyLanguage | null): T[] {
+  return appendToLastMessage(messages, LANGUAGE_REMINDERS[messagesLanguage(messages, fallback) ?? "unknown"]);
 }
 
 /** localeOf：按这次运行（event.runId）查发送人的界面语言，判断不出用户语言时用 */

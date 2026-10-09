@@ -111,7 +111,6 @@ const dict: Record<string, string> = {
   "很高": "Very high",
   "最大": "Max",
   "范围 {min}–{max}。一轮包含一次模型响应及其工具调用。": "Range {min}–{max}. A turn is one model response plus its tool calls.",
-  "范围 {min}–{max} 秒。包含等待工具确认的时间。": "Range {min}–{max} seconds. Includes time spent waiting for tool approvals.",
   "范围 {min}–{max} 秒。超过后只终止这一个等待确认的动作，运行继续。": "Range {min}–{max} seconds. When exceeded, only that pending action is ended; the run continues.",
   "范围 {min}–{max}。模型支持时生效，较低值更稳定。": "Range {min}–{max}. Applies when the model supports it; lower values are more consistent.",
   "范围 {min}–{max}。": "Range {min}–{max}.",

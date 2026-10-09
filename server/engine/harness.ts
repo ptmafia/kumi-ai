@@ -59,6 +59,7 @@ import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import { createUiContextBeforeRun, createUiContextTransform } from "./ui/context";
 import { createAfterToolHook } from "./tool-hooks";
+import { createLoopGuardAfterTool, createLoopGuardBeforeTool, createLoopGuardPayload, createLoopGuardTransform } from "./loop-guard";
 import { NO_ONE_TO_ANSWER_PROMPT } from "./interactive";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
@@ -551,6 +552,9 @@ export async function createHarness(
         ) ?? false,
     },
   };
+  // 运行保护（server/engine/loop-guard.ts）：重复调用判定排在审批之前——判定为复用的只读调用不需要确认（复用只给
+  // 不需要确认的工具）；收尾轮里的调用在这里就拦下，不再去问人。
+  harness.hooks.on("before_tool", createLoopGuardBeforeTool((rec, name, args) => toolNeedsApproval(rec.tc, name, args)));
   harness.hooks.on(
     "before_tool",
     createApprovalHook((runId) =>
@@ -562,14 +566,20 @@ export async function createHarness(
   // 按 event.runId 到运行注册表（server/engine/run-context.ts）反查这次运行的配置，
   // 所以同一个 harness 被多次运行复用也不会串。
   // 每个成功的工具结果前加 [step:id]（卡片引用出处）；修改后执行的说明（server/engine/tool-hooks.ts）
+  // 运行保护记下成功的调用：排在加 [step:id] 标记之前，留的是工具的原始结果
+  harness.hooks.on("after_tool", createLoopGuardAfterTool());
   harness.hooks.on("after_tool", createAfterToolHook());
   // 每次请求模型前在上下文最后加一句回复语言的提醒（server/engine/language-reminder.ts；只改这次请求，不进会话记录）
   // 判断不出用户消息的语言时按发送人的界面语言（运行注册表里的 locale，见 server/engine/run-context.ts）
   harness.hooks.on("transform_context", createLanguageReminderHook((runId) => runOf(runId)?.locale));
   harness.hooks.on("before_payload", createPayloadHook());
+  // 收尾轮：不让调工具、输出上限收紧（排在生成参数之后，覆盖它写的 max_tokens）
+  harness.hooks.on("before_payload", createLoopGuardPayload());
   // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
   harness.hooks.on("before_run", createUiContextBeforeRun());
   harness.hooks.on("transform_context", createUiContextTransform());
+  // 提醒收尾 / 收尾轮的说明追加在上下文最后（排在其它追加之后，离模型的下一句最近）
+  harness.hooks.on("transform_context", createLoopGuardTransform());
   harness.events.on("turn_end", createTurnGuard());
   return harness;
 }

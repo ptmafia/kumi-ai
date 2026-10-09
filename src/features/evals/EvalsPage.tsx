@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import type { Bootstrap } from "../../../shared/types";
+import { EVAL_CASE_LIMIT_MINUTES, type Bootstrap } from "../../../shared/types";
 import { evalRunsPath, metricLabel, pct, score2 } from "./model";
 import { Pick } from "@/components/Field";
 import { AgentCombobox } from "@/components/AgentCombobox";
@@ -98,12 +98,15 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   const [open, setOpen] = useState(false);
   const [providerId, setProviderId] = useState(status.judge?.providerId ?? "");
   const [model, setModel] = useState(status.judge?.model ?? "");
+  const [minutes, setMinutes] = useState(String(status.caseTimeoutMinutes));
   const [saving, setSaving] = useState(false);
+  const m = Number(minutes);
+  const minutesOk = Number.isInteger(m) && m >= EVAL_CASE_LIMIT_MINUTES.min && m <= EVAL_CASE_LIMIT_MINUTES.max;
   const save = async () => {
     setSaving(true);
     try {
-      onSaved(await put<EvalStatus>("/evals/settings", { providerId, model }));
-      toast.success(t("评判模型已保存"));
+      onSaved(await put<EvalStatus>("/evals/settings", { providerId, model, caseTimeoutMinutes: m }));
+      toast.success(t("评估设置已保存"));
       setOpen(false);
     } catch (e) {
       toast.error(t("保存失败：{error}", { error: (e as Error).message }));
@@ -114,16 +117,18 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   return (
     <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
       {t("评判模型：{name}（{model}）", { name: status.judge!.name, model: status.judge!.model || "—" })}
+      <span aria-hidden>·</span>
+      <span data-eval-case-timeout={status.caseTimeoutMinutes}>{t("每条用例时限 {n} 分钟", { n: status.caseTimeoutMinutes })}</span>
       {status.isOwner && (
         <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setOpen(true)}>
-          {t("更换")}
+          {t("设置")}
         </Button>
       )}
       {open && (
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
           <DialogContent size="sm">
             <DialogHeader>
-              <DialogTitle>{t("评判模型")}</DialogTitle>
+              <DialogTitle>{t("评估设置")}</DialogTitle>
               <DialogDescription>{t("评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。")}</DialogDescription>
             </DialogHeader>
             <DialogBody>
@@ -147,13 +152,30 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
                   <span className="text-caption font-medium text-ink-2">{t("模型名称（留空用连接的默认模型）")}</span>
                   <Input value={model} maxLength={200} onChange={(e) => setModel(e.target.value)} />
                 </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("每条用例时限（分钟）")}</span>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={EVAL_CASE_LIMIT_MINUTES.min}
+                    max={EVAL_CASE_LIMIT_MINUTES.max}
+                    step={1}
+                    value={minutes}
+                    aria-invalid={!minutesOk}
+                    onChange={(e) => setMinutes(e.target.value)}
+                    data-eval-case-timeout-input
+                  />
+                  <span className={minutesOk ? "text-caption text-ink-3" : "text-caption text-err-fg"}>
+                    {t("评估集任务里每条用例的 Agent 运行最多这么久（{min}–{max} 分钟，只算 Agent 干活的时间），到时记为「超时」，不影响其他用例。与 Agent 自己的运行时间上限无关。", { min: EVAL_CASE_LIMIT_MINUTES.min, max: EVAL_CASE_LIMIT_MINUTES.max })}
+                  </span>
+                </label>
               </div>
             </DialogBody>
             <DialogFooter>
               <Button variant="secondary" onClick={() => setOpen(false)} disabled={saving}>
                 {t("取消")}
               </Button>
-              <Button disabled={saving || !providerId} onClick={() => void save()}>
+              <Button disabled={saving || !providerId || !minutesOk} onClick={() => void save()}>
                 {saving ? t("保存中…") : t("保存")}
               </Button>
             </DialogFooter>

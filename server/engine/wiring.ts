@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { E2B_IDLE_MS } from "./e2b-env";
 import { fireRunFinished } from "./run-hooks";
 import {
   BACKGROUND_CONTEXT,
@@ -64,6 +65,9 @@ import {
 import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
+import { canWrapUp, enterFinal, summarizeGuard, TIME_LIMIT_REASON } from "./loop-guard";
+import { evalCaseTimeoutSeconds } from "../evals/case-limit";
+import type { RunGuard } from "../../shared/types";
 import { markSessionRead } from "./session-reads";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
@@ -102,7 +106,7 @@ import {
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
-import { defaultAgent, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
+import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
  * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
@@ -746,6 +750,9 @@ export async function runWithHarness(
  * emit() 内部异常），因此单独包了一层 try/catch，出错时只 console.error，不让
  * 异常带着这个函数的 Promise 一起 reject（见该段落自己的注释）。
  */
+/** 运行期间沙箱续期的间隔：空闲回收时长的一半，最多 5 分钟 */
+const SANDBOX_KEEPALIVE_MS = Math.max(15_000, Math.min(E2B_IDLE_MS / 2, 5 * 60_000));
+
 async function driveKumiRun(
   ctx: Context,
   runId: string,
@@ -802,6 +809,8 @@ async function driveKumiRun(
   let runCost = 0;
   /** 模型推理累计时长（毫秒，server/engine/events.ts 记在运行登记上），收尾写进 runs.reasoningMs */
   let reasoningMs = 0;
+  /** 运行保护的摘要（server/engine/loop-guard.ts），收尾写进 runs.guard、run_finished 与审计 */
+  let runGuard: RunGuard | null = null;
   let rootSpan: ReturnType<typeof openRootSpan> | undefined;
   let stopCommandPoll: (() => Promise<void>) | undefined;
   /** 会话的参与者（主 Agent + 回答过的 + 这次的，server/engine/mention.ts） */
@@ -835,7 +844,12 @@ async function driveKumiRun(
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
   // releasePendingWaits 的注释）。
   // 配置里没有或不合法的时间上限（老数据、内部建的 Agent）回落到默认值：NaN 会让计时器立刻触发、运行一开始就被中止
-  const runTimeoutMs = (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
+  // 评估会话（评估集任务的一条用例）用评估设置里的每条用例时限（默认 30 分钟），不用 Agent 自己的（server/evals/case-limit.ts）
+  const sessionKindRow = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }).catch(() => null);
+  const isEval = sessionKindRow?.kind === "eval";
+  const runTimeoutMs = isEval
+    ? (await evalCaseTimeoutSeconds(ctx.workspaceId).catch(() => EVAL_CASE_LIMIT_MINUTES.default * 60)) * 1000
+    : (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
   // K-31：运行时间上限不算等人确认的时间（approvalWaitMs）——到点时先看扣掉等待后还剩多少，有剩余就顺延
   const runStartedAt = Date.now();
   const timeLeft = (extra = 0) => runTimeLeftMs({ startedAt: runStartedAt, limitMs: runTimeoutMs + extra, waitedMs: approvalWaitMs(runId), now: Date.now() });
@@ -844,11 +858,23 @@ async function driveKumiRun(
     timeoutTimer = setTimeout(() => {
       const left = timeLeft();
       if (left > 0) return armTimeout(left);
-      harnessCancelReasons.set(runId, "已达到运行时间上限");
+      // 运行保护（server/engine/loop-guard.ts）：先给模型一轮不带工具的收尾，收尾轮有自己的时间上限，到点再按原文案停止。
+      // 评估运行、已有取消原因（用户停止等）、已经在收尾轮的不再进入。
+      const rec = runOf(runId);
+      if (rec && harnessRunLanes.has(runId) && rec.guard?.phase !== "final" && canWrapUp(rec)) return enterFinal(rec, "timeout");
+      // 已经在收尾轮（轮数上限或一直重复）：收尾轮自己的时限会停它；评估运行照原上限立即停
+      if (rec?.guard?.phase === "final" && !rec.noWrapUp) return;
+      harnessCancelReasons.set(runId, TIME_LIMIT_REASON);
       if (harnessRunLanes.has(runId)) abortRunCascade(runId);
     }, ms);
   };
   armTimeout(runTimeoutMs);
+  // 长任务（默认上限 6 小时）里沙箱不能因为一段时间没调命令就被执行服务回收：运行期间定时续期（E2B 的 keepAlive；
+  // 自建执行服务与 Cloudflare 没有续期接口，见 docs/LAUNCH-CHECKLIST.md「长任务与沙箱寿命」）。等你回答时也续，文件还在。
+  const sandboxKeepalive = setInterval(() => {
+    if (tc.env?.keepAlive) void tc.env.keepAlive(E2B_IDLE_MS).catch(() => undefined);
+  }, SANDBOX_KEEPALIVE_MS);
+  sandboxKeepalive.unref?.();
   // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
   // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
   let watchdogTimer!: ReturnType<typeof setTimeout>;
@@ -1179,7 +1205,8 @@ async function driveKumiRun(
       let mention: MentionPrompt | undefined;
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}) });
+      // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）；isEval 在上面定时间上限时已读过
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(isEval ? { noWrapUp: true } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
@@ -1305,6 +1332,7 @@ async function driveKumiRun(
     } finally {
       clearTimeout(timeoutTimer);
       clearTimeout(watchdogTimer);
+      clearInterval(sandboxKeepalive);
       clearApprovalWait(runId);
       if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();
@@ -1347,8 +1375,9 @@ async function driveKumiRun(
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
       reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
+      runGuard = summarizeGuard(runOf(runId));
       if (rootSpan) {
-        rootSpan.span.setAttributes({ status: finalStatus, turns: runOf(runId)?.turns ?? 0, cost: runCost });
+        rootSpan.span.setAttributes({ status: finalStatus, turns: runOf(runId)?.turns ?? 0, cost: runCost, ...(runGuard ? { guard: JSON.stringify(runGuard) } : {}) });
         rootSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
       }
       unregisterRun?.();
@@ -1461,6 +1490,7 @@ async function driveKumiRun(
             toolCalls,
             cost: runCost,
             reasoningMs,
+            guard: runGuard ? JSON.stringify(runGuard) : null,
             error: finalError || null,
             finishedAt: now(),
           },
@@ -1479,6 +1509,7 @@ async function driveKumiRun(
             inputTokens,
             outputTokens,
             toolCalls,
+            ...(runGuard ? { guard: runGuard } : {}),
           }),
           createdAt: now(),
         });
@@ -1501,6 +1532,8 @@ async function driveKumiRun(
         (e instanceof Error ? e.message : String(e)),
     );
   }
+  // 运行保护留痕（操作审计）：平台替用户干预了这次运行——复用了结果、提醒收尾或进了收尾轮
+  if (settledHere && runGuard) await audit(ctx, "run.guard", runId, { sessionId, agentId: agent.id, status: finalStatus, ...runGuard });
   // 运行结束钩子（自动评估等）：只通知顶层运行、只由真正收尾了它的实例通知一次；订阅者出错不影响这里
   if (settledHere) fireRunFinished({ workspaceId: ctx.workspaceId, userId: ctx.userId, runId, sessionId, agentId: agent.id, status: finalStatus, demo: cfg.providerId === "demo" });
   // 评审 I2：nextRun 队列的语义是"本次运行结束后作为新一轮开始"。harness 本身不会驱动它

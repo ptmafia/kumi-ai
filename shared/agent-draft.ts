@@ -4,14 +4,48 @@
 import { msg, type Locale } from "./i18n/index.ts";
 
 export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "agent" | "builtin";
-/** 内置能力 = Agent 上的开关（交互卡片带五个内置技能；创建技能 / 系统集成带对应的内置技能） */
-export const BUILTIN_CAPABILITIES = ["interactiveUi", "artifactEnabled", "memoryEnabled", "skillCreator", "integrationCreator"] as const;
+/**
+ * 内置能力 = Agent 上的开关，摘要卡的「能力」行里的芯片：交互卡片（带五个内置技能）、产出资产、长期记忆。
+ * 创建技能 / 创建系统集成在编辑页的「高级 · 权限」里，摘要卡上归「权限」行（DraftPermissions），不当能力芯片。
+ */
+export const BUILTIN_CAPABILITIES = ["interactiveUi", "artifactEnabled", "memoryEnabled"] as const;
 export type BuiltinCapability = (typeof BUILTIN_CAPABILITIES)[number];
 /** 新建时默认开着的内置能力（与 agentSchema 的默认值一致） */
 export const DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi", "artifactEnabled", "memoryEnabled"];
+/**
+ * 起草时默认开着的内置能力：只有交互卡片（第四轮真实模型走查后裁定）。产出资产、长期记忆要场景明确需要（有交付物、
+ * 要记住多轮的背景）时由起草推荐，不再默认开。
+ */
+export const DRAFT_DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi"];
+
+/**
+ * 起草推荐的权限（2026-10-09 用户裁定）：就是编辑页「高级 · 权限」那一组开关，只能比安全默认值更严、不能更松。
+ * 模型只能给 memoryWrite / sandboxTools / skillCreator / integrationCreator 四个布尔值，服务端按描述再夹一遍：
+ * - Solo 模式：起草永远不开（soloMode 固定 false）；免确认的工具：起草永远不加（autoApprove 固定为空）；
+ * - 允许保存记忆：场景要跨会话记住偏好或背景时才开（同时开长期记忆）；
+ * - 沙箱工具：描述明确要处理数据、文件或写代码时才开；开了「沙箱里的操作也要确认」照默认关；
+ * - 允许创建技能 / 系统集成：描述明确要求时才开。
+ */
+export type DraftPermissions = {
+  soloMode: false;
+  memoryWrite: boolean;
+  sandboxTools: boolean;
+  sandboxConfirm: boolean;
+  skillCreator: boolean;
+  integrationCreator: boolean;
+  autoApprove: [];
+};
+export const SAFE_PERMISSIONS: DraftPermissions = { soloMode: false, memoryWrite: false, sandboxTools: false, sandboxConfirm: false, skillCreator: false, integrationCreator: false, autoApprove: [] };
+/** 摘要卡上可以原地改的权限开关（顺序与编辑页「高级 · 权限」一致；Solo 与免确认的工具创建后在编辑页改） */
+export const DRAFT_PERMISSION_SWITCHES = ["memoryWrite", "sandboxTools", "sandboxConfirm", "skillCreator", "integrationCreator"] as const;
+export type DraftPermissionSwitch = (typeof DRAFT_PERMISSION_SWITCHES)[number];
 
 export type CapabilityRef = { kind: CapabilityKind; id: string };
-export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number };
+/**
+ * writes：会写入外部系统或交出工作——有写操作的系统集成、要确认的工具、其他 Agent。
+ * 起草时描述里没提到对应的需要，这些只出现在「可以再加」里（默认不选）。
+ */
+export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number; writes?: boolean };
 
 /** 每类在 AgentConfig 里的字段与上限（与 agentSchema 一致） */
 export const CAPABILITY_FIELD = {
@@ -28,8 +62,6 @@ export const BUILTIN_LABEL: Record<BuiltinCapability, { name: string; descriptio
   interactiveUi: { name: msg("capability::交互卡片"), description: msg("用卡片展示数据和选项，用表单向你提问。") },
   artifactEnabled: { name: msg("capability::产出资产"), description: msg("把做好的报表、看板存进资产库。") },
   memoryEnabled: { name: msg("capability::长期记忆"), description: msg("记得工作空间和这个 Agent 的背景信息。") },
-  skillCreator: { name: msg("capability::创建技能"), description: msg("把一套做法整理成技能并保存，每次保存都要你确认。") },
-  integrationCreator: { name: msg("capability::创建系统集成"), description: msg("查文档、起草接入外部平台的系统集成，每次保存都要你确认。") },
 };
 
 export const capabilityKey = (c: CapabilityRef): string => `${c.kind}:${c.id}`;
@@ -41,22 +73,23 @@ type ResourceLike = { id: string; kind: string; name: string; updatedAt?: number
  * - 技能：内置技能不列（它们由开关提供）；
  * - 工具：停用的不列；MCP：连接出错的不列；系统集成：只列已发布的（草稿运行时没有工具）；
  * - 其他 Agent：只列已发布、不是构建助手、不是自己的；
- * - 内置能力：五个开关。
+ * - 内置能力：三个开关（交互卡片、产出资产、长期记忆）。
  */
 export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?: string[]; selfId?: string } = {}): CapabilityOption[] {
   const builders = new Set(o.builderIds ?? []);
   const out: CapabilityOption[] = [];
-  const add = (kind: CapabilityKind, r: ResourceLike, description: unknown) =>
-    out.push({ kind, id: r.id, name: r.name, description: typeof description === "string" ? description : "", updatedAt: Number(r.updatedAt) || 0 });
+  const add = (kind: CapabilityKind, r: ResourceLike, description: unknown, writes = false) =>
+    out.push({ kind, id: r.id, name: r.name, description: typeof description === "string" ? description : "", updatedAt: Number(r.updatedAt) || 0, ...(writes ? { writes: true } : {}) });
   for (const r of resources) {
     const d = r.data ?? {};
     if (r.kind === "skill" && d?.frontmatter?.metadata?.builtin !== "true") add("skill", r, d.description ?? d?.frontmatter?.description);
-    else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description);
+    else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description, d.approval === true);
     else if (r.kind === "mcp" && d.status !== "error") add("mcp", r, d.description);
-    else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description);
-    else if (r.kind === "agent" && d.status === "ready" && !builders.has(r.id) && r.id !== o.selfId) add("agent", r, d.description);
+    else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description, Array.isArray(d.actions) && d.actions.some((a: { effect?: string }) => a?.effect === "write"));
+    else if (r.kind === "agent" && d.status === "ready" && !builders.has(r.id) && r.id !== o.selfId) add("agent", r, d.description, true);
   }
-  for (const b of BUILTIN_CAPABILITIES) out.push({ kind: "builtin", id: b, name: BUILTIN_LABEL[b].name, description: BUILTIN_LABEL[b].description, updatedAt: 0 });
+  for (const b of BUILTIN_CAPABILITIES)
+    out.push({ kind: "builtin", id: b, name: BUILTIN_LABEL[b].name, description: BUILTIN_LABEL[b].description, updatedAt: 0 });
   return out;
 }
 
@@ -71,7 +104,14 @@ export type AgentDraftProposal = {
   starters: string[];
   /** 推荐的能力（都在 allowedCapabilities 里）+ 默认开着的内置能力；交互卡片按起草的判断 */
   capabilities: CapabilityRef[];
-  /** 每个推荐能力的一句理由（键 = capabilityKey） */
+  /**
+   * 「可以再加」：模型推荐了、但会写入外部系统或交出工作（CapabilityOption.writes），而描述里没提到对应需要的能力。
+   * 卡片上显示、默认不选，点一下加进 capabilities。
+   */
+  optional: CapabilityRef[];
+  /** 推荐的权限（编辑页「高级 · 权限」那一组；服务端已夹过：只比安全默认更严） */
+  permissions: DraftPermissions;
+  /** 每个推荐能力（含「可以再加」）的一句理由（键 = capabilityKey） */
   reasons: Record<string, string>;
 };
 /** 没接入、只能建议去连接的外部系统 */
@@ -81,6 +121,8 @@ export type AgentDraftResult = {
   suggestions: DraftSuggestion[];
   /** 模型给了、但不在允许范围里被丢掉的能力个数 */
   dropped: number;
+  /** 模型要开、但描述里没有对应需要，被服务端关掉的权限（例如 ["sandboxTools"]） */
+  clamped: string[];
   lang: Locale;
   provider: { id: string; name: string };
 };

@@ -87,7 +87,7 @@
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
 | POST | /agents/:id/unpublish | 改回草稿；记审计 `agent.unpublish`（仅登录，编辑者以上） |
 | POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单 |
-| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`；`draft` 不含权限与运行限制。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` 可改）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、token、费用、模型，不记描述原文） |
+| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, clamped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`。默认只推荐只读能力：会写入外部系统或交出工作的（有写操作的系统集成、要确认的工具、其他 Agent）描述里没提到对应需要时放进 `draft.optional`（「可以再加」，默认不选）；默认只开交互卡片，产出资产、长期记忆要模型推荐。指令里提到没选的能力、没接入的系统，或写了「所有数字都用 X 核算」这类绝对说法 → 带原因重试（最后一次照收）。`draft.permissions` 是编辑页「高级 · 权限」那一组：`{ soloMode: false, memoryWrite, sandboxTools, sandboxConfirm: false, skillCreator, integrationCreator, autoApprove: [] }`——模型只能给四个布尔值，描述里没有对应需要（跨会话记住、处理文件或代码、沉淀技能、对接新系统）的关掉并列在 `clamped`；Solo、免确认的工具永远不开。`draft` 不含运行限制（新建取默认值 200 轮、6 小时）。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` 可改）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、token、费用、模型，不记描述原文） |
 
 创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生。规则：
 
@@ -148,7 +148,7 @@
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications, unreadSessions }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions/:id/read | 标记已读：把自己在这个会话的已读点推到现在（不早于最近一次运行结束），返回 `{ ok: true }`；能查看就能调（查看者也可以），看不到的会话 403 / 404 |
 | POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（编辑页的试用栏；界面上叫「试用」）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
-| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0；`waitedMs` 是等你确认 / 回答的累计时长，毫秒，重叠的等待只算一次，用时 = `finishedAt − createdAt − waitedMs`）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
@@ -229,10 +229,10 @@
 
 提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
 
-主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、reasoning_started、reasoning_finished、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
+主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、reasoning_started、reasoning_finished、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_wait、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
 - `reasoning_started`（`{}`）：模型开始推理（推理块开始）。`reasoning_finished`（`{ ms, totalMs }`）：推理结束——推理块结束或正文 / 工具调用开始，取先到的（OpenAI 兼容流要等整条消息流完才报推理块结束）；`ms` 是这一段的毫秒数，`totalMs` 是这次运行到目前的累计，运行收尾写进 `runs[].reasoningMs`。子 Agent 的推理只记在子运行上，不转发到顶层运行。
-- `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
+- `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限（`timeoutSeconds`：15 秒到 6 小时，默认 6 小时；`maxTurns`：1–200，默认 200）；`run_wait`（`{ waitedMs, waitingSince }`）在等待开始与结束时发给顶层运行：`waitingSince` 是正在等时开始等的时刻（没在等是 null），`waitedMs` 是已经结束的等待累计——前端「运行中 · N」等你时停住；等了 1 分钟还没处理，给发起人发站内通知。
 - `review_updated`（会话有运行在跑时推到那次运行）：`{ reviewId, stepId, responded, total, status }`，卡片下方的评审状态条据此重拉；会话空闲时前端每 30 秒拉一次 `GET /sessions/:id/reviews`。
 - `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
@@ -281,7 +281,7 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /evals/status | 是否可用、当前评判模型、可选的模型连接 |
-| PUT | /evals/settings | `{ providerId, model? }` 工作空间默认评判模型（所有者） |
+| PUT | /evals/settings | `{ providerId, model?, caseTimeoutMinutes? }` 评估设置（所有者）：工作空间默认评判模型；`caseTimeoutMinutes` 评估集任务里每条用例的时限（1–120 的整数分钟，默认 30；不带时保留原值，超范围 400）。`GET /evals/status` 带回当前值 |
 | GET | /evals/overview?days= | 各 Agent 的质量概览（默认 7 天；不含内置构建助手） |
 | GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null；概览里每个 Agent 也带） |
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
@@ -301,7 +301,7 @@
 - 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`custom`（自定义评判标准）。每项有阈值（默认 0.5）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
 - 用例字段 `expectedUi?: string[]`：`card:<type>`（11 种卡片）、`ask_user`、`preview`、`none`；`none` 不能和别的一起选，不合法 400。评估集有 `expectedUi` 时默认指标加上 `ui_choice`、`card_grounding`、写明假设。结果带 `expectedUi` 与 `ui: { signals }`（实际出的界面）。
 - `records` 评估已完成的运行记录。对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数；其他人只评估自己看得到的会话。
-- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
+- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判（每条的 Agent 运行按评估设置的「每条用例时限」停，只算 Agent 干活的时间，不用 Agent 自己的运行时间上限；最大轮数用 Agent 自己的；到时限的那条 `status=error`、`error` 为「超时：超过每条用例的时限」，汇总 `summary.timeouts` 计数，任务照常完成）；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
 - 自动评估：Agent 打开后，按抽样比例（默认 20%）评估完成的运行，每个 Agent 每天（UTC）一个自动任务；演示模型、评估会话、非成员（应用、公开链接）发起的运行不评。
 - 质量统计里同一条运行记录只算最近一次评分，评估集回归单独统计。
 - 评估集用例的增、删、改都在事务里锁住工作空间后读改写：两个人同时改不同的用例、同时增删，都不会互相覆盖；同一条用例后写的为准。需要编辑权限，只读的人 403。

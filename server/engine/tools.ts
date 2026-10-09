@@ -109,6 +109,7 @@ import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateR
 import { activeColumns } from "../../shared/tables.ts";
 import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
+import { summarizeGuard, withReusedResults } from "./loop-guard";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -254,6 +255,13 @@ export type ToolContext = {
    * toolContext 不一定带它——compileTools 会补上。
    */
   idempotent?: Map<string, boolean>;
+  /**
+   * 工具名 -> 只读工具的类别（运行保护，server/engine/loop-guard.ts）：同一次运行里参数完全相同的重复调用，
+   * local（计算器、读引用 / 附件 / 技能 / 记忆，运行期间结果确定）直接复用之前的结果；remote（HTTP GET、集成的
+   * GET 动作、MCP 声明 readOnlyHint 的工具，可能是在轮询）提醒过收尾之后才复用。未登记 = 不复用（写操作、会变的
+   * current_time、交互工具）。用 markReadOnly 登记。
+   */
+  readOnly?: Map<string, "local" | "remote">;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -460,6 +468,11 @@ export function uniqueIntegrationToolName(taken: Set<string>, integrationId: str
 
 function markIdempotent(tc: ToolContext, toolName: string, value: boolean) {
   (tc.idempotent ??= new Map()).set(toolName, value);
+}
+
+/** 登记只读工具（见 ToolContext.readOnly） */
+function markReadOnly(tc: ToolContext, toolName: string, kind: "local" | "remote") {
+  (tc.readOnly ??= new Map()).set(toolName, kind);
 }
 
 /**
@@ -930,6 +943,7 @@ export async function compileTools(
     // 旧架构里 load_skill 根本不调 perform()，天然不需要审批（见任务交底表格）。
     tc.approvalPolicy.set("load_skill", () => false);
     markIdempotent(tc, "load_skill", staticToolIdempotency("load_skill")!);
+    markReadOnly(tc, "load_skill", "local");
     const loadSkill: AgentHarnessTool<
       ToolContext,
       typeof loadSkillParams,
@@ -976,6 +990,7 @@ export async function compileTools(
     tc.labels.set("read_skill_file", "读取技能文件");
     tc.approvalPolicy.set("read_skill_file", () => false);
     markIdempotent(tc, "read_skill_file", staticToolIdempotency("read_skill_file")!);
+    markReadOnly(tc, "read_skill_file", "local");
     const readSkillFile: AgentHarnessTool<
       ToolContext,
       typeof readSkillFileParams,
@@ -1028,6 +1043,7 @@ export async function compileTools(
     // 四个记忆工具同理：旧架构里全部不调 perform()，天然不需要审批。
     tc.approvalPolicy.set("search_memory", () => false);
     markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
+    markReadOnly(tc, "search_memory", "local");
     const searchMemory: AgentHarnessTool<
       ToolContext,
       typeof searchMemoryParams,
@@ -1396,6 +1412,9 @@ export async function compileTools(
     // builtin 是纯函数；HTTP 按约定只把 GET 当作幂等（远端是否真的幂等无从核实）。
     // 编译期快照即可：execute() 里配置一变（updatedAt 不同）就拒绝执行。
     markIdempotent(tc, name, r.data.type === "builtin" || r.data.method === "GET");
+    // 运行保护：内置的纯函数（计算器、示例指标）结果确定；current_time 会变，不算；HTTP GET 是远端读
+    if (r.data.type === "builtin" && r.data.builtin !== "current_time") markReadOnly(tc, name, "local");
+    else if (r.data.type === "http" && r.data.method === "GET") markReadOnly(tc, name, "remote");
     tools.push({
       name,
       label: r.name,
@@ -1515,6 +1534,7 @@ export async function compileTools(
       });
       // 只把 GET 当作幂等（远端是否真的幂等无从核实，与 HTTP 自定义工具一致）
       markIdempotent(tc, name, action.method === "GET");
+      if (action.method === "GET") markReadOnly(tc, name, "remote");
       // 写操作的预览：按最新定义现算（定义里没有 preview 时返回 undefined）
       (tc.previews ??= new Map()).set(name, (args: unknown, context?: ChordContext) => integrationPreview(tc.ctx, iid, action.name, args, context));
       tools.push({
@@ -1750,6 +1770,9 @@ export async function compileTools(
             sessionId: parentSessionId,
             parentRunId,
             turns: 0,
+            // 评估运行里的子 Agent 同样不进收尾轮（server/engine/loop-guard.ts）
+            ...(runOf(parentRunId)?.noWrapUp ? { noWrapUp: true } : {}),
+            ...(runOf(parentRunId)?.locale ? { locale: runOf(parentRunId)!.locale } : {}),
           });
           unsubscribeChild = await subscribeLaneEvents(
             lane,
@@ -1834,6 +1857,7 @@ export async function compileTools(
               toolCalls: toolCallCount,
               cost: runOf(childRunId)?.cost ?? 0,
               reasoningMs: Math.round(runOf(childRunId)?.reasoningMs ?? 0),
+              guard: ((g) => (g ? JSON.stringify(g) : null))(summarizeGuard(runOf(childRunId))),
               error: finalError || null,
               finishedAt: now(),
             },
@@ -2186,6 +2210,7 @@ export async function compileTools(
     tc.labels.set("get_integration", "读取系统集成");
     tc.approvalPolicy.set("get_integration", () => false);
     markIdempotent(tc, "get_integration", true);
+    markReadOnly(tc, "get_integration", "local");
     const getIntegration: AgentHarnessTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
@@ -2554,6 +2579,7 @@ export async function compileTools(
   if (sentUploads.length) {
     tc.approvalPolicy.set("read_attachment", () => false);
     markIdempotent(tc, "read_attachment", true);
+    markReadOnly(tc, "read_attachment", "local");
     tc.labels.set("read_attachment", "读取附件");
     const readAttachmentTool: AgentHarnessTool<ToolContext, typeof readAttachmentParams, Record<string, never>> = {
       name: "read_attachment",
@@ -2585,6 +2611,7 @@ export async function compileTools(
     for (const name of ["read_reference", "search_references"]) {
       tc.approvalPolicy.set(name, () => false);
       markIdempotent(tc, name, true);
+      markReadOnly(tc, name, "local");
     }
     tc.labels.set("read_reference", "读取引用的内容");
     tc.labels.set("search_references", "在引用范围里搜索");
@@ -2882,6 +2909,7 @@ export async function compileAllTools(
         name,
         !!(mt.annotations?.readOnlyHint || mt.annotations?.idempotentHint),
       );
+      if (mt.annotations?.readOnlyHint) markReadOnly(tc, name, "remote");
 
       tools.push({
         name,
@@ -2949,7 +2977,8 @@ export async function compileAllTools(
       });
     }
   }
-  return withJsonArgs(tools);
+  // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
+  return withReusedResults(withJsonArgs(tools));
 }
 
 /**

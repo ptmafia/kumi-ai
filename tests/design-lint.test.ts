@@ -469,6 +469,7 @@ const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/features/apps/AppSidebarSection.tsx": "当前导航细条",
   "src/app/NotificationsPopover.tsx": "未读圆点",
   "src/app/SessionBadges.tsx": "会话行「有新结果」的未读点",
+  "src/app/SidebarRail.tsx": "收起的图标栏上「新结果」按钮的未读点",
   "src/features/connections/integrations/IntegrationOAuthSetup.tsx": "当前步骤的序号圆点",
   "src/features/conversation/Composer.tsx": "上传进度条",
 };

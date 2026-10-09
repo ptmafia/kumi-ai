@@ -1,16 +1,17 @@
 /**
  * 运行中与等待（docs/ui-patterns.md「运行中与等待」）：
- * - LiveStatus：署名后面的一行「正在思考… · 17 秒」（光扫，全屏唯一在动的位置）与 15 / 60 秒的说明；
+ * - LiveStatus：署名后面的一行「正在思考… · 17 秒」（光扫，全屏唯一在动的位置）；
+ * - LiveHint：15 / 60 秒的说明，在输入框正上方（署名滚出视野也看得见）；
  * - EndedStatus：没能完成 / 已停止 · 用时 N 秒（静止）；
  * - ReasoningLine：「思考了 N 秒」；
  * - RunStatusBar：输入框底栏里的「运行中 · 总时长 · N 个失败 · N 项等你处理」（静态，点了跳过去）；
  * - RunAnnouncer：读屏只播阶段变化（≥2 秒一条，排队只留最新；短于 1 秒的工具不播）。
  */
 import { useEffect, useRef, useState } from "react";
-import { Sparkle } from "lucide-react";
+import { Hourglass, Sparkle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { announcementOf, formatElapsed, reasonedText, TIMER_AFTER_MS, waitHint, type RunActivity } from "./runActivity";
+import { announcementOf, formatElapsed, HINT_LONG_MS, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type RunActivity } from "./runActivity";
 import type { Step, TurnItem } from "./types";
 
 /** 每 intervalMs 毫秒更新一次的当前时间；active 为 false 时不走 */
@@ -50,25 +51,35 @@ export function LiveStatus({ activity }: { activity: RunActivity }) {
   );
 }
 
-/** 当前这一步等了 15 / 60 秒以上时，署名下面的一行说明 */
-export function LiveHint({ activity }: { activity: RunActivity }) {
+/**
+ * 当前这一步等了 15 / 60 秒以上时的一行说明。放在输入框正上方、贴着底栏的运行状态（第四轮走查后从署名下面挪过来：
+ * 长回合里署名早就滚出视野，说明只剩读屏能听到）。不是 live region：读屏的「这一步比较慢」由 RunAnnouncer 播。
+ */
+export function LiveHint({ activity }: { activity: RunActivity | null }) {
   const start = usePhaseStart(activity);
-  const ticking = !activity.waiting && activity.kind !== "answer";
+  const ticking = !!activity && !activity.waiting && activity.kind !== "answer";
   const now = useNow(ticking);
   const hint = ticking ? waitHint(now - start) : null;
   if (!hint) return null;
   return (
-    <p data-run-hint className="m-0 pl-7 text-caption text-ink-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard">
-      {hint}
+    <p
+      data-run-hint={now - start >= HINT_LONG_MS ? "long" : "slow"}
+      className="m-0 mb-1.5 flex items-start gap-1.5 px-1 text-caption text-ink-2 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base motion-safe:ease-standard"
+    >
+      <Hourglass aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+      <span className="min-w-0">{hint}</span>
     </p>
   );
 }
 
-/** 运行结束但没有完成：没能完成（红）/ 已停止（灰）· 用时 N 秒 */
-export function EndedStatus({ kind, ms }: { kind: "failed" | "stopped"; ms: number | null }) {
-  const text = kind === "failed" ? t("没能完成") : t("已停止");
+/**
+ * 运行结束但没有正常完成：没能完成（红）/ 已停止（灰）/ 已达到上限 · 已给出总结（灰：达到最大轮数或运行时间上限后，
+ * 平台给了一轮不带工具的收尾、模型写出了总结，server/engine/loop-guard.ts）· 用时 N 秒（不算等你的时间）
+ */
+export function EndedStatus({ kind, ms, waitedMs = 0 }: { kind: "failed" | "stopped" | "limited"; ms: number | null; waitedMs?: number }) {
+  const text = kind === "failed" ? t("没能完成") : kind === "limited" ? t("已达到上限 · 已给出总结") : t("已停止");
   return (
-    <span data-run-ended={kind} className={cn("flex min-w-0 items-center gap-1", kind === "failed" ? "text-err-fg" : "text-ink-3")}>
+    <span data-run-ended={kind} title={waitedText(waitedMs) ?? undefined} className={cn("flex min-w-0 items-center gap-1", kind === "failed" ? "text-err-fg" : "text-ink-3")}>
       <span aria-hidden>·</span>
       <span className="truncate">{ms !== null ? t("{state} · 用时 {time}", { state: text, time: formatElapsed(ms) }) : text}</span>
     </span>
@@ -118,39 +129,72 @@ function jump(root: HTMLElement | null, selector: string, last = false) {
 /**
  * 输入框底栏的运行状态（取代原来输入框上方的状态条，也取代「Enter 发送」提示）：
  * 「运行中 · 1 分 03 秒 · 1 个失败 · 1 项等你处理」。静态，不转圈；失败与等你处理点了滚到对应位置。
+ * - 计时不算等你的时间（第四轮走查后裁定）：等你确认 / 回答时停住，处理完接着走；悬停提示里写「另等你 N」。
+ * - 窄处（输入框容器 < 520px，例如编辑页的试用栏、手机）用短写法：「1 分 03 秒 · 1 项待处理」，数字一直看得见；
+ *   各段不截断（shrink-0），让底栏里的 Agent 名先缩；完整的一句在悬停提示里。
  * 没有运行、也没有等你处理的时候不显示（返回 null，底栏照常显示发送键提示）。
  * 不是 live region：计时每秒在变，读屏的播报由 RunAnnouncer 负责。
  */
-export function RunStatusBar({ running, counts, startedAt, scrollRoot }: { running: boolean; counts: RunCounts; startedAt: number | null; scrollRoot: HTMLElement | null }) {
+export function RunStatusBar({
+  running,
+  counts,
+  startedAt,
+  waitedMs = 0,
+  waitingSince = null,
+  scrollRoot,
+}: {
+  running: boolean;
+  counts: RunCounts;
+  startedAt: number | null;
+  /** 已经结束的等你时间（毫秒，run_wait） */
+  waitedMs?: number;
+  /** 正在等你时从什么时候开始等；没在等是 null */
+  waitingSince?: number | null;
+  scrollRoot: HTMLElement | null;
+}) {
+  const waiting = waitingSince !== null;
+  // 等你时照样每秒刷新：显示的用时停住（按开始等的时刻算），悬停提示里的「另等你 N」在走
   const now = useNow(running);
   if (!running && !counts.awaiting) return null;
-  const elapsed = running && startedAt ? formatElapsed(now - startedAt) : null;
+  const elapsed = running && startedAt ? formatElapsed(workingMs({ startedAt, now: waiting ? waitingSince! : now, waitedMs, waitingSince })) : null;
+  const waited = waitedText(waitedMs + (waiting ? Math.max(0, now - waitingSince!) : 0));
   const parts = [
     {
       key: "running",
       text: elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
+      short: elapsed ?? t("运行中"),
       cls: "text-ink-3",
       go: counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
     },
-    counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
+    counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
     // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项
-    counts.awaiting > 0 && { key: "awaiting", text: t("{n} 项等你处理", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") },
+    counts.awaiting > 0 && { key: "awaiting", text: t("{n} 项等你处理", { n: counts.awaiting }), short: t("{n} 项待处理", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") },
   ].filter((x): x is Exclude<typeof x, false> => !!x);
-  const full = parts.map((p) => p.text).join(" · ");
+  const full = [...parts.map((p) => p.text), ...(waited ? [waited] : [])].join(" · ");
   return (
-    <span data-run-status title={full} className="flex min-w-0 shrink items-center gap-1 overflow-hidden text-caption whitespace-nowrap">
-      {parts.map((p, i) => (
-        <span key={p.key} className={cn("inline-flex min-w-0 items-center gap-1", i === 0 && "shrink")}>
-          {i > 0 && <span aria-hidden className="text-ink-4">·</span>}
-          {p.go ? (
-            <button type="button" onClick={p.go} title={t("跳到对应位置")} className={cn("min-w-0 truncate rounded-xs px-0.5 tabular-nums outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}>
-              {p.text}
-            </button>
-          ) : (
-            <span className={cn("min-w-0 truncate tabular-nums", p.cls)}>{p.text}</span>
-          )}
-        </span>
-      ))}
+    <span data-run-status data-waiting={waiting || undefined} title={full} className="flex min-w-0 shrink-0 items-center gap-1 text-caption whitespace-nowrap">
+      {parts.map((p, i) => {
+        const label = (
+          <>
+            <span className="hidden @min-[520px]:inline">{p.text}</span>
+            <span className="@min-[520px]:hidden" data-run-status-short>
+              {p.short}
+            </span>
+          </>
+        );
+        return (
+          <span key={p.key} data-run-status-part={p.key} className="inline-flex shrink-0 items-center gap-1">
+            {i > 0 && <span aria-hidden className="text-ink-4">·</span>}
+            {p.go ? (
+              <button type="button" onClick={p.go} title={[full, t("跳到对应位置")].join("\n")} aria-label={p.text} className={cn("rounded-xs px-0.5 tabular-nums outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}>
+                {label}
+              </button>
+            ) : (
+              <span className={cn("tabular-nums", p.cls)}>{label}</span>
+            )}
+          </span>
+        );
+      })}
     </span>
   );
 }

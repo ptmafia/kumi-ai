@@ -11,6 +11,7 @@ import { DEBUG_PREFIX } from "@/app/sessions";
 import { t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import { lastUserText, type LiveState } from "@/features/conversation/runState";
+import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 
 /** 服务端 POST /sessions 的 name 上限是 120 字 */
 export const debugSessionName = (agentName: string): string => (DEBUG_PREFIX + agentName).slice(0, 120);
@@ -62,3 +63,12 @@ export function takeEditorHandoff(agentId: string): EditorHandoff | null {
   handoffs.delete(agentId);
   return v;
 }
+
+/**
+ * 当前的试用会话按「工作空间 + 人 + Agent」记在本机（第四轮走查：刷新编辑页后正在等你回答的试用不能变成空白）。
+ * 发出第一条时记下，「重新开始」时清掉；打开编辑页时据此接回这个会话（会话已被删除就清掉、回到空状态）。
+ */
+const trialKey = (o: { workspaceId: string; userId: string; agentId: string }) => `kumi-trial-session:${o.workspaceId}:${o.userId}:${o.agentId}`;
+export const readTrialSession = (o: { workspaceId: string; userId: string; agentId: string }): string | null => readStorage(trialKey(o)) || null;
+export const rememberTrialSession = (o: { workspaceId: string; userId: string; agentId: string }, sessionId: string): void => writeStorage(trialKey(o), sessionId);
+export const forgetTrialSession = (o: { workspaceId: string; userId: string; agentId: string }): void => removeStorage(trialKey(o));

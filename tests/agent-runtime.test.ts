@@ -29,7 +29,7 @@ test("reasoningHint：所选连接不支持推理时提示档位不会生效；�
 test("rangeHelp：范围与单位写进说明，后面接基线的说明文字（字段名取自 FIELD_LABEL，不带单位）", () => {
   assert.equal(rangeHelp("maxTurns"), "范围 1–200。一轮包含一次模型响应及其工具调用。");
   assert.equal(rangeHelp("maxTokens"), "范围 256–32000。");
-  assert.equal(rangeHelp("timeoutSeconds"), "范围 15–7200 秒。包含等待工具确认的时间。");
+  assert.equal(rangeHelp("timeoutSeconds"), "范围 15–21600 秒（最长 6 小时）。只算 Agent 实际干活的时间，等你确认或回答的时间不算。");
   assert.equal(REASONING_OPTIONS.length, 7);
 });
 
@@ -48,7 +48,7 @@ test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明
   assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
   assert.match(html, /一般不用改。需要时再展开。/);
   assert.match(html, /Solo 开 · 1 个免确认工具/);
-  assert.match(html, /12 轮 · 180 秒 · 推理关闭/);
+  assert.match(html, /200 轮 · 6 小时 · 推理关闭/);
   assert.match(html, /0 条/);
   assert.doesNotMatch(html, /aria-label="Solo 模式"/, "收起时不渲染开关");
 });

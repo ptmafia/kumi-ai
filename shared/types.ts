@@ -296,6 +296,21 @@ export type Run = {
   agentName?: string;
   /** 这次运行里模型推理（thinking）的总时长（毫秒），服务端按推理开始 / 结束事件算；没有推理是 0 或没有这个键 */
   reasoningMs?: number;
+  /** 这次运行里等你确认 / 回答的总时长（毫秒，重叠只算一次；运行中时只算已经结束的等待）。用时 = finishedAt − createdAt − waitedMs */
+  waitedMs?: number;
+  /** 平台对这次运行的保护动作（server/engine/loop-guard.ts）；什么都没发生时没有这个键 */
+  guard?: RunGuard;
+};
+/**
+ * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
+ * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结。
+ */
+export type RunGuard = {
+  repeats: number;
+  reused: number;
+  reminded: boolean;
+  wrapUp?: "max_turns" | "timeout" | "loop";
+  summarized?: boolean;
 };
 export type Workspace = {
   id: string;
@@ -353,6 +368,21 @@ export type Bootstrap = {
   /** 首页 Agent 选择器「最近用过」：本人最近 30 天发起会话的 Agent，新的在前（≤5） */
   recentAgentIds?: string[];
 };
+/**
+ * 运行限制的范围（服务端 agentSchema、编辑器数字框、起草共用）。2026-10-09 用户裁定：长任务多，新建 Agent 默认取上限——
+ * 最多 200 轮、运行时间 6 小时（21600 秒，之前上限 7200）。运行时间只算 Agent 实际在干活的时间，等你确认 / 回答不算
+ * （等待有自己的「单次审批等待上限」）。重复调用、到上限时的收尾由运行保护（server/engine/loop-guard.ts）兜着。
+ * 旧默认值（12 轮、180 秒）由迁移 1758000034600-RunLimitDefaults 改成新默认值。
+ */
+export const RUN_LIMITS = {
+  maxTurns: { min: 1, max: 200, oldDefault: 12 },
+  timeoutSeconds: { min: 15, max: 21_600, oldDefault: 180 },
+} as const;
+/**
+ * 评估集任务里每条用例的时限（分钟，2026-10-09 用户裁定）：与 Agent 自己的运行时间上限分开，只算 Agent 干活的时间；
+ * 工作空间所有者在评估设置里改（PUT /evals/settings 的 caseTimeoutMinutes）。最大轮数仍用 Agent 自己的。
+ */
+export const EVAL_CASE_LIMIT_MINUTES = { min: 1, max: 120, default: 30 } as const;
 export const defaultAgent: AgentConfig = {
   description: "",
   // 中文源文案；新建 Agent 按界面语言换成译文（src/features/agents/model.ts）。示例 Agent 有自己的提示词（server/seed.ts）
@@ -376,9 +406,9 @@ export const defaultAgent: AgentConfig = {
   tableWrite: false,
   soloMode: false,
   interactiveUi: true,
-  maxTurns: 12,
+  maxTurns: RUN_LIMITS.maxTurns.max,
   maxTokens: 4096,
-  timeoutSeconds: 180,
+  timeoutSeconds: RUN_LIMITS.timeoutSeconds.max,
   approvalTimeoutSeconds: 1800,
   autoApprove: [],
   subAgentIds: [],

@@ -852,7 +852,8 @@ async function driveKumiRun(
       // 评估运行、已有取消原因（用户停止等）、已经在收尾轮的不再进入。
       const rec = runOf(runId);
       if (rec && harnessRunLanes.has(runId) && rec.guard?.phase !== "final" && canWrapUp(rec)) return enterFinal(rec, "timeout");
-      if (rec?.guard?.phase === "final") return;
+      // 已经在收尾轮（轮数上限或一直重复）：收尾轮自己的时限会停它；评估运行照原上限立即停
+      if (rec?.guard?.phase === "final" && !rec.noWrapUp) return;
       harnessCancelReasons.set(runId, TIME_LIMIT_REASON);
       if (harnessRunLanes.has(runId)) abortRunCascade(runId);
     }, ms);

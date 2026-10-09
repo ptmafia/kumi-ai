@@ -36,6 +36,7 @@ const ExplorePage = page(() => import("@/features/apps/ExplorePage"), "ExplorePa
 const EvalsPage = page(() => import("@/features/evals/EvalsPage"), "EvalsPage");
 const EvalRunPage = page(() => import("@/features/evals/EvalRunPage"), "EvalRunPage");
 const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetPage");
+const ReviewPage = page(() => import("@/features/reviews/ReviewPage"), "ReviewPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
@@ -102,6 +103,8 @@ function RouteSwitch({
       return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":
       return <EvalSetPage key={route.setId} setId={route.setId} data={data} />;
+    case "review":
+      return <ReviewPage key={route.reviewId} reviewId={route.reviewId} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

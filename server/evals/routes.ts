@@ -18,6 +18,7 @@ import {
   getEvalSet,
   getPolicy,
   listEvalRuns,
+  listGoldenSets,
   overview,
   resultToSet,
   runToSet,
@@ -61,12 +62,18 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
     return false;
   }
 
+  // 范例评估集（新建评估集时「从范例导入」）
+  if (parts[1] === "golden" && parts.length === 2 && method === "GET") return h.send(res, { items: listGoldenSets() }), true;
+
   // 评估集
   if (parts[1] === "sets") {
     if (parts.length === 2 && method === "POST") {
-      const b = parse(z.object({ name: z.string().trim().min(1).max(120), description: z.string().max(2000).optional(), cases: z.array(z.unknown()).max(500).optional() }).strict(), await h.json(req, 8_000_000));
+      const b = parse(
+        z.object({ name: z.string().trim().min(1).max(120), description: z.string().max(2000).optional(), cases: z.array(z.unknown()).max(500).optional(), golden: z.string().min(1).max(64).optional() }).strict(),
+        await h.json(req, 8_000_000),
+      );
       const set = await createEvalSet(ctx, b);
-      await audit(ctx, "eval.set.create", set.id, { cases: (b.cases ?? []).length });
+      await audit(ctx, "eval.set.create", set.id, { cases: ((set.data as { cases?: unknown[] }).cases ?? []).length, ...(b.golden ? { golden: b.golden } : {}) });
       return h.send(res, set, 201), true;
     }
     const id = parts[2];

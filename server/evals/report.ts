@@ -6,6 +6,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { Resource } from "../../shared/types";
 import type { MetricResult } from "./metrics";
 import { getEvalRun, type EvalResultView } from "./service";
+import { factsReason } from "../../shared/eval-ui.ts";
 
 const esc = (s: unknown) =>
   String(s ?? "")
@@ -24,12 +25,17 @@ const METRIC_LABEL: Record<string, string> = {
   faithfulness: msg("忠实度"),
   hallucination: msg("无幻觉"),
   tool_correctness: msg("工具调用正确"),
+  ui_choice: msg("界面选择"),
+  card_grounding: msg("卡片数字有出处"),
 };
 const DETAIL_MAX = 100;
 
 /** 报告 HTML（纯函数，便于测试） */
 export function reportHtml(run: Awaited<ReturnType<typeof getEvalRun>>, locale: Locale, generatedAt: Date): string {
-  const label = (m: { key: string; name: string }) => (METRIC_LABEL[m.key] ? translate(locale, METRIC_LABEL[m.key]) : m.name);
+  // 自定义指标显示名称本身（预置标准「写明假设」的名称是源文案，按语言显示）
+  const label = (m: { key: string; name: string }) => (METRIC_LABEL[m.key] ? translate(locale, METRIC_LABEL[m.key]) : translate(locale, m.name));
+  const tr = (source: string, params?: Record<string, string | number>) => translate(locale, source, params);
+  const reasonOf = (m: MetricResult) => (m.facts ? factsReason(m.key, m.facts, tr) : m.reason ?? "");
   const kind = { records: translate(locale, "运行记录"), dataset: translate(locale, "评估集"), auto: translate(locale, "自动评估") }[run.kind] ?? run.kind;
   const prev = run.previous?.summary;
   const delta = (now: number | null | undefined, before: number | null | undefined) => {
@@ -48,7 +54,7 @@ export function reportHtml(run: Awaited<ReturnType<typeof getEvalRun>>, locale: 
       ${!r.hidden && r.actualOutput ? `<p class="a"><span class="tag">${esc(translate(locale, "回答"))}</span>${esc(clip(r.actualOutput, 2000))}</p>` : ""}
       ${!r.inputHidden && r.expectedOutput ? `<p class="a"><span class="tag">${esc(translate(locale, "期望输出"))}</span>${esc(clip(r.expectedOutput, 1000))}</p>` : ""}
       <p class="scores">${r.scores.map(scoreLine).join(" · ")}${r.error ? ` · <span class="down">${esc(translate(locale, r.error))}</span>` : ""}</p>
-      ${!r.hidden ? r.scores.filter((m) => m.reason && !m.success).map((m) => `<p class="reason">${esc(label(m))}：${esc(clip(m.reason!, 600))}</p>`).join("") : ""}
+      ${!r.hidden ? r.scores.filter((m) => reasonOf(m) && !m.success && !m.skipped).map((m) => `<p class="reason">${esc(label(m))}：${esc(clip(reasonOf(m), 600))}</p>`).join("") : ""}
     </li>`;
   return `<!doctype html>
 <html lang="${locale === "zh" ? "zh-CN" : locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

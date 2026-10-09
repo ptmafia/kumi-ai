@@ -62,8 +62,11 @@ process.on("SIGTERM", () => onSignal("SIGTERM"));
 const clientDir = production ? process.env.KUMI_CLIENT_DIR || fileURLToPath(new URL("./client/", import.meta.url)) : undefined;
 configureHealth({ clientDir });
 const vite = production ? null : await (await import("vite")).createServer({ server: { middlewareMode: true }, appType: "spa" });
+const { handleSandboxProxy } = await import("./engine/ui/proxy");
 const server = createServer((req, res) => {
   void (async () => {
+    // 外部 MCP 界面的沙箱代理（Host 是 <h>.<MCP_APPS_SANDBOX_DOMAIN>）：只有一个静态页，不带 Cookie，要能被 Kumi 嵌入
+    if (handleSandboxProxy(req, res)) return;
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "same-origin");
     // 安全头（安全审查 C5）：不允许别的站点嵌入 Kumi（防点击劫持审批按钮）；https 部署加 HSTS

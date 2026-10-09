@@ -73,6 +73,9 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   expired += await pruneLinks(t);
   // Agent 评估的结果（存有对话内容的副本）：与运行明细同一保留期
   expired += await pruneEvalResults(cutoff);
+  // 评审单：关掉过了截止时间的，补写没写进来源会话的结论（server/engine/reviews.ts）
+  const { sweepReviews } = await import("./reviews");
+  expired += await sweepReviews(t).catch(() => 0);
   // 起运行前就中断留下的幂等空占位
   expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
   return { runs, expired, trash: await purgeExpiredTrash(), blobs: await collectBlobs() };

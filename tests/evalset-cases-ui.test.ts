@@ -18,7 +18,7 @@ test("filterCases：按输入、期望输出、工具、标签搜；保留原来
 });
 
 test("casePatch：编辑时发全部可改字段（清空的发空值让服务端去掉），不带 id、来源与基线", () => {
-  assert.deepEqual(casePatch({ id: "c1", input: " 问 ", expectedOutput: "", expectedTools: [], context: [], sourceRunId: "r", baseline: {} } as any), { input: "问", expectedOutput: "", expectedTools: [], context: [] });
+  assert.deepEqual(casePatch({ id: "c1", input: " 问 ", expectedOutput: "", expectedTools: [], context: [], sourceRunId: "r", baseline: {} } as any), { input: "问", expectedOutput: "", expectedTools: [], context: [], expectedUi: [] });
 });
 
 test("EvalSetPage：增删改按条（POST / PATCH / DELETE …/cases），不再 PUT 整个评估集", () => {

@@ -28,6 +28,7 @@
 
 - 现状：`server/mail.ts` 只有占位，`KUMI_MAIL_PROVIDER=none` 不发信，邀请靠复制链接。
 - 上线时：确定发信服务（计划用 Amazon SES），在 `server/mail.ts` 的 SES 分支接入真实发送，配置 `KUMI_MAIL_PROVIDER=ses`、`KUMI_MAIL_SES_REGION`、`KUMI_MAIL_FROM`，验证发件域名（SPF / DKIM），并测试邀请邮件与关键通知邮件。
+- 评审单的通知（`review_requested`、`review_responded`、`review_closed`）现在只进站内通知；发信接入后给评审人补发「请你评审」邮件（含评审页链接与截止时间），并验证 10 分钟合并规则同样用于邮件。
 
 ## 3. 品牌
 
@@ -37,13 +38,15 @@
 
 ## 4. 已发布的应用
 
-- 改名为 Kumi 后，应用 SDK 与桥接协议都改了名（`kumi` 对象、`kumi:*` 消息），旧的应用发布在已删除的 `pi-studio-apps` 里，打不开了。上线前把需要保留的应用重新发布一次。
+- 改名为 Kumi 后，应用 SDK 与桥接协议都改了名（`kumi` 对象、`kumi:*` 消息），旧的应用发布在已删除的 `pi-studio-apps` 里，打不开了。
+- 交互卡片 P1 起宿主协议换成 MCP Apps（2026-01-26），SDK 是 v2、`kumi-app.json` 只接受 `manifestVersion: 2`，旧的 `kumi:*` 消息全部删除（不兼容）：用旧模板发布的应用连不上 Kumi（`ready()` 超时）。上线前用新模板（app-creator 技能里的 `kumi-sdk.js` v2、`kumi-app.json` v2）把需要保留的应用重新发布一次；商店里的上架版本也要「更新上架版本」。
 
 ## 5. 以后再做（产品走查里定为下一轮）
 
 - 常见平台（Google、Meta 等）由 Kumi 托管 OAuth 应用（需要过平台审核）——当前由客户在向导里自带。
 - 用户组（目录权限按组授权，K-43）。
 - 「评估员」授权（当前由 Agent 管理者评估）。
+- 外部评审人（评审单经分享链接加入，`asset_links.audience = "review"`、`review_reviewers.reviewerKind = "link"`）：表结构已预留，界面与接口未做。
 
 ## 6. 会话里 @ 点名 Agent：真实模型走查
 
@@ -53,3 +56,25 @@
 ## 7. 上线后
 
 - **暗色模式**（2026-10-09 用户决定：上线前不做）。现状与方案见 [design-system.md §10 暗色模式](design-system.md#10-暗色模式)：先清掉页面里的透明度修饰、`bg-ink` 反色块（主按钮、提示气泡、未保存浮条）与阴影里写死的暖棕，再在 `src/styles/tokens.css` 加一组 `:root[data-theme="dark"]` 取值（暖炭底 + 米白文字，墨靛提亮一档），入口放账号菜单「外观：跟随系统 / 浅色 / 深色」。在那之前 `html { color-scheme: light }` 保证系统暗色时控件与滚动条也是浅色。
+
+
+## 8. 交互界面评估的真实模型基线
+
+- 现状：范例评估集（`server/evals/golden/interactive-ui.json`）与「界面选择」「卡片数字有出处」「写明假设」三个指标已经做好，只用假模型验证过；开发环境没有模型密钥，真实模型的基线还没跑。
+- 上线前：
+  1. 在工作空间里加一个真实模型连接（同时当评判模型），建一个「投放分析」Agent：接上能读投放报表的系统集成或 MCP、能发邮件 / 改预算且声明了 `preview` 的写操作（可以用 Meta / Google Ads 的沙盒账号或测试接口、邮件的测试发送接口），交互卡片开着。
+  2. 评估页 → 评估集 → 新建评估集 → 从范例导入「交互界面范例」。
+  3. 在评估集页「开始评估」，选这个 Agent，用默认指标（会自动带上三个新指标）。跑完后「存为报告」——这份页面资产就是基线。
+  4. 看三类的分数：直接点名的 `ui_choice` 应接近 1；反例里出卡片、提问的逐条看；`card_grounding` 低于 0.8 的看卡片说明与 kumi-cards 技能。把明显不合理的用例期望改掉（范例按需调整）。
+  5. 之后每次改 `show_card` / `ask_user` 的说明、内置技能或系统提示词，重跑这个评估集，和基线比（结果页「与上一次相比」）。
+
+## 9. 外部 MCP 界面的沙箱代理域名
+
+- 现状：外部 MCP 界面（MCP Apps，连接详情里「在会话里显示它的界面」）已经做好，本机用 `MCP_APPS_SANDBOX_DOMAIN=sandbox.localhost` 与官方 SDK 写的示例服务走查通过（`scripts/app-ui-walkthrough.mjs`）。生产还没有配沙箱代理域名，所以这个开关现在是灰的。
+- 上线前：
+  1. 买一个与 Kumi、应用发布域名都**不同的注册域名**（不同站，界面才碰不到 Kumi 与应用的 Cookie、存储），例如 `kumi-mcp-sandbox.net`。
+  2. DNS：泛域名 `*.kumi-mcp-sandbox.net` 指向 Kumi 的入口（与 Kumi 同一个负载均衡即可）；配好泛域名 https 证书。
+  3. 环境变量 `MCP_APPS_SANDBOX_DOMAIN=kumi-mcp-sandbox.net`；`KUMI_PUBLIC_URL` 必须是 Kumi 的正式地址（代理页只认它作为父窗口）。
+  4. 验证：在一个工作空间里接一个带界面的 MCP 服务（例如 ext-apps 仓库的示例服务），打开开关，在会话里调用它的工具，界面应出现在步骤位置；浏览器开发者工具里看内层 iframe 的 CSP 生效、请求只去声明过的域名。
+- 真实的营销类 MCP 服务（带界面）需要外部账号，本环境没有；接入时只要按上面打开开关即可，不需要改代码。
+

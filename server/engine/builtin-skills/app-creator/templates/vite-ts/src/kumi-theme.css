@@ -575,3 +575,28 @@ td {
   padding: 12px 14px;
   overflow-x: auto;
 }
+
+/* 工具界面（会话里的卡片 / 右侧分栏）：<body class="tool-view">。没有页面外边距、背景跟随宿主的卡片，内容不嵌套滚动；
+   分栏里（data-view="side"）恢复页面留白。 */
+body.tool-view {
+  margin: 0;
+  background: var(--surface);
+  overflow-x: hidden;
+}
+.tool-view .page {
+  max-width: none;
+  padding: 12px 14px;
+}
+.tool-view[data-view="side"] .page,
+.tool-view[data-view="page"] .page {
+  padding: 20px 24px;
+}
+.tool-view .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tool-view .toolbar .spacer {
+  flex: 1;
+}

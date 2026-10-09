@@ -48,6 +48,6 @@ export async function publishTestApp(ctx: Context, name: string, manifest?: Part
   const { platformPublishConfig } = await import("../../server/engine/cloudflare-platform");
   const { parseManifest } = await import("../../server/engine/apps/manifest");
   return publishFilesAsApp(ctx, platformPublishConfig()!, name, { "/index.html": Buffer.from(html) }, {
-    ...(manifest ? { manifest: parseManifest({ manifestVersion: 1, name, ...manifest }) } : {}),
+    ...(manifest ? { manifest: parseManifest({ manifestVersion: 2, name, ...manifest }) } : {}),
   });
 }

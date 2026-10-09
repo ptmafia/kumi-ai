@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownBody } from "../conversation/Messages";
-import { mergeResults, metricLabel, reasonLine, runPollPath, score2, scoreState, skippedReason } from "./model";
+import { mergeResults, metricLabel, reasonLine, runPollPath, score2, scoreState, skippedReason, uiNames } from "./model";
 import { AddToSetDialog, CompareChip, ComparisonSummary, PassRate, ScoreChip } from "./parts";
 import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
 import type { EvalResult, EvalRunDetail } from "./types";
@@ -240,9 +240,11 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
                           </div>
                         </div>
                         {r.toolsCalled.length > 0 && <Field label={t("调用的工具")} text={[...new Set(r.toolsCalled.map((x) => x.name))].join("、")} />}
+                        {(r.expectedUi?.length || r.ui?.signals.length) && r.ui ? <Field label={t("实际界面")} text={uiNames(r.ui.signals)} /> : null}
                       </>
                     )}
                     {!r.inputHidden && r.expectedOutput && <Field label={t("期望输出")} text={r.expectedOutput} />}
+                    {!r.inputHidden && r.expectedUi?.length ? <Field label={t("期望界面")} text={uiNames(r.expectedUi)} /> : null}
                     <div className="flex flex-col gap-1.5">
                       <span className="text-caption font-semibold text-ink-2">{t("评判理由")}</span>
                       {r.scores.map((m) => (

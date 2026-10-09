@@ -32,6 +32,8 @@
 ## 3. 品牌
 
 - 「Kumi」的商标（中国、日本、美国的第 9 类与第 42 类）与域名尚未核实；对外发布前确认。
+- 分享卡片：`public/brand/og-image.png`（1200×630）已经生成，但 `index.html` 还没有 `og:image` / `twitter:card`——这两个要写带正式域名的绝对地址，定了域名再加（docs/brand.md「文件清单」）。
+- 邀请邮件接入真实发送时（第 2 节），邮件页头用 `public/brand/logo.svg` 导出的 PNG（多数邮件客户端不显示 SVG）。
 
 ## 4. 已发布的应用
 

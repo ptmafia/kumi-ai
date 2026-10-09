@@ -13,11 +13,11 @@ const themeOut = join(root, "app-creator/templates/vite-ts/src/kumi-theme.css");
 
 /**
  * app-creator 模板的 kumi-theme.css：应用嵌在 Kumi 里，外观要和主界面一模一样。
- * 变量直接取自 Kumi 的 src/styles/tokens.css（:root 与 @theme 里的颜色、字体、圆角、阴影、字阶，跳过 Tailwind 的 --color-* 别名），
+ * 变量直接取自 Kumi 的 src/styles/tokens.css（:root 与 @theme 里的颜色、字体、圆角、阴影、字阶，跳过 Tailwind 的 --color-* 别名与只给标志用的 --logo-*），
  * 再接上 scripts/app-theme/components.css（与 Kumi 组件同尺寸同配色的按钮、输入框、卡片……）。Kumi 改了 tokens 后重新生成即可同步。
  */
 export function renderTheme(tokens, components) {
-  const decls = [...tokens.matchAll(/^\s*(--(?!color-)[\w-]+):\s*([^;]+);/gm)].map(([, n, v]) => `  ${n}: ${v.trim()};`);
+  const decls = [...tokens.matchAll(/^\s*(--(?!color-|logo-)[\w-]+):\s*([^;]+);/gm)].map(([, n, v]) => `  ${n}: ${v.trim()};`);
   return (
     "/* 由 Kumi 生成，不要手改：与 Kumi 主界面同一套设计变量与组件样式。应用只用这里的变量和类，不要另起配色。 */\n" +
     `:root {\n${decls.join("\n")}\n}\n\n` +

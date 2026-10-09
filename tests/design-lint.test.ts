@@ -465,7 +465,6 @@ test("规则 12：写了 transition 的类名同时写 duration-fast / base / pa
  * 按钮没有 accent 这一档；实心的墨靛底只允许出现在下面这几处小面积点缀里。
  */
 const ACCENT_FILL_ALLOWED: Record<string, string> = {
-  "src/app/Brand.tsx": "品牌 K 标记",
   "src/app/Sidebar.tsx": "当前导航细条、侧栏计数徽标",
   "src/features/apps/AppSidebarSection.tsx": "当前导航细条",
   "src/app/NotificationsPopover.tsx": "未读圆点",
@@ -478,7 +477,7 @@ test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色"
   const bad = code.filter((f) => /variant=\{?["']accent["']/.test(f.s)).map((f) => f.p);
   assert.deepEqual(bad, []);
 });
-test("规则 13：实心墨靛底（bg-accent-ink）只出现在品牌标记、导航细条、计数徽标、未读点、步骤点、进度条", () => {
+test("规则 13：实心品牌蓝底（bg-accent-ink）只出现在导航细条、计数徽标、未读点、步骤点、进度条", () => {
   const bad: string[] = [];
   for (const f of code) {
     if (f.p in ACCENT_FILL_ALLOWED || f.p.startsWith("src/components/ui/")) continue;

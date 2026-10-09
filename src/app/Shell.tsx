@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useViewport } from "@/lib/useViewport";
 import { cn } from "@/lib/utils";
-import { BrandMark } from "./Brand";
+import { KumiLogo } from "@/components/brand/KumiLogo";
 import { Boundary, SidebarFallback } from "@/components/Boundary";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
@@ -113,9 +113,8 @@ function ShellLayout({
           <Button variant="ghost" size="icon-sm" aria-label={t("打开菜单")} aria-expanded={drawer} onClick={() => setDrawer(true)}>
             <Menu />
           </Button>
-          <span className="flex min-w-0 flex-1 items-center gap-2 px-1">
-            <BrandMark />
-            <span className="truncate font-brand text-heading font-semibold text-ink">Kumi</span>
+          <span className="flex min-w-0 flex-1 items-center px-1">
+            <KumiLogo height={20} />
           </span>
           {bell}
           <NewConversationButton role={data.workspace.role} variant="icon" side="bottom" />

@@ -13,9 +13,14 @@
   --ink-3: #736b60;
   --ink-4: #857c70;
   --ink-inverse: #ffffff;
-  --accent-ink: #3d4f8c;
-  --accent-soft: #e8ebf4;
-  --accent-ring: rgb(61 79 140 / 0.16);
+  --brand-600: #3b5bdb;
+  --brand-500: #6366f1;
+  --brand-300: #a5b4fc;
+  --brand-100: #e0e7ff;
+  --brand-ink: #1f2937;
+  --accent-ink: var(--brand-600);
+  --accent-soft: var(--brand-100);
+  --accent-ring: rgb(59 91 219 / 0.16);
   --user-bubble: #ece7de;
   --overlay: rgb(43 41 38 / 0.18);
   --ok-bg: #e9f1ea;
@@ -30,8 +35,8 @@
   --err-surface: #fdf5f3;
   --neutral-bg: #eeeae2;
   --neutral-fg: #6d665c;
-  --info-bg: #e8ebf4;
-  --info-fg: #3d4f8c;
+  --info-bg: var(--brand-100);
+  --info-fg: var(--brand-600);
   --agent-blue-bg: #e3e7f3;
   --agent-blue-fg: #3d4f8c;
   --agent-violet-bg: #ece5f3;
@@ -48,7 +53,6 @@
   --data-8: #e34948;
   --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --app-font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
-  --app-font-brand: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
   --app-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, system-ui, "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif;
   --app-font-serif: Georgia, "Times New Roman", "Songti SC", "Noto Serif SC", serif;
   --app-font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "BIZ UDPGothic", "Yu Gothic UI", "Yu Gothic", Meiryo, system-ui, sans-serif;
@@ -58,7 +62,6 @@
   --text-body--line-height: 26px;
   --font-sans: var(--app-font-sans);
   --font-serif: var(--app-font-serif);
-  --font-brand: var(--app-font-brand);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius-xs: 4px;
   --radius-md: 8px;

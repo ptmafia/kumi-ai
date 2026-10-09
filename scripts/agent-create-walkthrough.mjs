@@ -4,6 +4,9 @@
 //   点示例 → 起草 → 摘要卡原地改（名称、指令、去掉 / 加上能力、开场问题）→ 补一句要求换一版（改过要确认）→
 //   上传头像（取景、五档预览）→ 创建并试用（存成草稿、落到试用、输入框有焦点）→ 编辑页 4 个页签（高级三组展开）→
 //   换成表情头像并保存 → 历史版本里有「头像」→ 起草失败给「重试 / 手动填写」→ 第一次用的人看得懂（首屏只有一个问题、一个输入框、示例）。
+// 第四轮真实模型走查后加的：起草默认只选只读能力，会写的（创建技能）在「可以再加」里、默认不选；产出资产、长期记忆不默认开；
+//   取消新建问「放弃这个新 Agent？」；试用里等你回答时刷新编辑页，试用会话接回（提问还在）；等你回答时底栏计时停住、
+//   试用栏底栏的运行状态在 1280×800 / 1280×640 / 420 不截断；回答后「用时」的悬停提示写「另等你 N」。
 // 几何：1280×800、1280×640、420×800 × 中英日：新建页（描述、确认卡、头像弹层）与编辑页 4 个页签——不裁切、没有横向滚动、
 // 弹层在窗口里、小尺寸头像可读（侧栏 16px 的图片头像回落成首字）。
 // 实测改前改后：编辑页每个页签的设置项数、说明文字段数、屏数（滚动高度 ÷ 可视高度）。
@@ -58,7 +61,7 @@ writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></
 const bodies = [];
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 const DRAFTS = {
-  zh: (refined) => ({
+  zh: (refined, system = "") => ({
     name: refined ? "小红书活动策划助手" : "活动策划助手",
     description: refined ? "为小红书种草活动出方案与预算表" : "根据目标和预算产出活动方案与预算表",
     instructions:
@@ -66,7 +69,8 @@ const DRAFTS = {
       (refined ? "\n渠道以小红书为主：笔记选题、达人合作和投放节奏分开写。" : ""),
     emoji: refined ? "📕" : "📣",
     color: refined ? "violet" : "teal",
-    capabilities: [{ handle: "T1", reason: "算预算和转化率" }, { handle: "Z9", reason: "目录里没有" }],
+    // 「创建技能」是会写的能力：描述没提到沉淀技能，服务端把它挪进「可以再加」
+    capabilities: [{ handle: "T1", reason: "算预算和转化率" }, { handle: "Z9", reason: "目录里没有" }, ...(/(B\d+) 创建技能/.exec(system) ? [{ handle: /(B\d+) 创建技能/.exec(system)[1], reason: "把这套做法沉淀成技能" }] : [])],
     starters: ["帮我策划双 11 大促", "预算 20 万，怎么分配渠道", "复盘上次会员日活动"],
     interactiveCards: true,
     suggestions: [{ name: "Google Sheets", reason: "把预算表写进表格" }],
@@ -109,8 +113,12 @@ const model = createHttp((req, res) => {
       if (user.includes("让起草失败")) step = { text: "我不太确定。" };
       else {
         const lang = system.includes("in English") ? "en" : system.includes("in Japanese") ? "ja" : "zh";
-        step = { tool: { name: "submit_agent_draft", args: DRAFTS[lang](user.includes("<refine>")) } };
+        step = { tool: { name: "submit_agent_draft", args: DRAFTS[lang](user.includes("<refine>"), system) } };
       }
+    } else if (user.includes("[提问]") && (j.tools ?? []).some((t) => t.function?.name === "ask_user")) {
+      // 试用里先问一张表单，回答之后再出方案
+      const answered = msgs.slice(msgs.map((m) => m.role).lastIndexOf("user") + 1).some((m) => m.role === "tool");
+      step = answered ? { text: "收到预算，这是方案。" } : { tool: { name: "ask_user", args: { title: "这次活动的预算是多少？", form: { type: "object", properties: { budget: { type: "number", title: "预算" } }, required: ["budget"] } } } };
     } else if (/起标题|write titles|タイトル/.test(system)) step = { text: "活动策划" };
     res.writeHead(200, { "content-type": "text/event-stream" });
     const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
@@ -267,9 +275,12 @@ try {
     await card().getByText("写一句话或选一个示例").first().waitFor();
     check(p.url().endsWith("#/agents/new"), "指令为空时不应创建");
   });
-  await step("没有模型-离开要确认", async () => {
+  await step("没有模型-离开要确认（问的是放弃这个新 Agent）", async () => {
     await p.getByRole("button", { name: "返回 Agent 列表" }).click();
-    await p.getByRole("alertdialog").getByRole("button", { name: "放弃更改" }).click();
+    const dlg = p.getByRole("alertdialog");
+    await dlg.getByText("放弃这个新 Agent？").waitFor();
+    check(!(await dlg.getByText("放弃未保存的更改？").count()), "还没创建，不该问「放弃未保存的更改？」");
+    await dlg.getByRole("button", { name: "放弃", exact: true }).click();
     await p.waitForURL((u) => u.hash === "#/agents");
   });
 
@@ -311,22 +322,37 @@ try {
     check((await p.locator("#agent-create-name").inputValue()) === "活动策划助手", "名称不对");
     const chips = await p.locator("[data-capability-chips] > span").allInnerTexts();
     check(chips.some((c) => c.includes("指标计算器")), "推荐的能力里应有「指标计算器」：" + chips.join("|"));
-    check(chips.length === 4, "工具 1 个 + 默认开着的 3 个内置能力，越界的已过滤：" + chips.join("|"));
+    check(chips.length === 2, "工具 1 个 + 默认开着的交互卡片（产出资产、长期记忆不再默认开），越界的已过滤：" + chips.join("|"));
+    const more = await p.locator("[data-capability-more] button").allInnerTexts();
+    check(more.length === 1 && more[0].includes("创建技能"), "会写的「创建技能」应在「可以再加」里、默认不选：" + more.join("|"));
     await p.locator("[data-suggestions]").getByText("建议连接 Google Sheets").waitFor();
     await p.getByText(/起草推荐的 1 个能力不在这个工作空间里/).waitFor();
     await geometry("确认卡");
+  });
+  await step("确认卡-取消问「放弃这个新 Agent？」", async () => {
+    await p.locator('header[aria-label="新建 Agent"]').getByRole("button", { name: "取消", exact: true }).click();
+    const dlg = p.getByRole("alertdialog");
+    await dlg.getByText("放弃这个新 Agent？").waitFor();
+    await dlg.getByText("还没有创建，草稿里的内容离开后不会保留。").waitFor();
+    check(!(await dlg.getByText(/对「.*」的修改还没有保存/).count()), "不该说「对 X 的修改还没有保存」");
+    await shot("取消新建-确认");
+    await dlg.getByRole("button", { name: "取消", exact: true }).click();
+    await card().waitFor();
   });
   await step("确认卡-原地改", async () => {
     await p.locator("#agent-create-name").fill("双 11 活动策划");
     await card().getByRole("button", { name: "展开修改" }).click();
     const prompt = p.locator("textarea#agent-create-prompt");
     await prompt.fill((await prompt.inputValue()) + "\n活动结束后一周内给出复盘。");
-    await card().getByRole("button", { name: "移除「产出资产」" }).click();
+    // 「可以再加」点一下加上；「+ 添加」里勾上长期记忆、再从芯片上移除
+    await card().getByRole("button", { name: "添加「创建技能」" }).click();
     await card().getByRole("button", { name: "添加", exact: true }).first().click();
-    await p.getByRole("checkbox", { name: "创建技能" }).click();
+    await p.getByRole("checkbox", { name: "长期记忆" }).click();
     await p.keyboard.press("Escape");
+    await card().getByRole("button", { name: "移除「长期记忆」" }).click();
     const chips = await p.locator("[data-capability-chips] > span").allInnerTexts();
-    check(chips.some((c) => c.includes("创建技能")) && !chips.some((c) => c.includes("产出资产")), "能力芯片没有按操作变化：" + chips.join("|"));
+    check(chips.some((c) => c.includes("创建技能")) && !chips.some((c) => c.includes("长期记忆")), "能力芯片没有按操作变化：" + chips.join("|"));
+    check(!(await p.locator("[data-capability-more]").count()), "加上之后「可以再加」里就没有了");
     await p.locator("[data-starter-chips] button").filter({ hasText: "帮我策划双 11 大促" }).click();
     await p.getByRole("textbox", { name: "开场问题 1" }).fill("帮我策划双 11 大促，预算 30 万");
     await p.keyboard.press("Enter");
@@ -365,10 +391,8 @@ try {
     await card().locator('[data-avatar="image"]').waitFor();
   });
   await step("换一版之后再改能力", async () => {
-    await card().getByRole("button", { name: "移除「产出资产」" }).click();
-    await card().getByRole("button", { name: "添加", exact: true }).first().click();
-    await p.getByRole("checkbox", { name: "创建技能" }).click();
-    await p.keyboard.press("Escape");
+    await card().getByRole("button", { name: "添加「创建技能」" }).click();
+    await card().getByRole("button", { name: "移除「创建技能」" }).waitFor();
   });
   let agentId = "";
   await step("创建并试用-存成草稿、落到试用", async () => {
@@ -393,6 +417,72 @@ try {
     await trial.locator("[data-trial-empty] button").first().click();
     await trial.getByLabel("发送给 Agent 的消息").press("Enter");
     await trial.getByText("这是一次试用回复").waitFor({ timeout: 20000 });
+  });
+  await step("试用-等你回答时刷新，试用会话接回", async () => {
+    const trial = p.getByRole("complementary", { name: "试用" });
+    await trial.getByLabel("发送给 Agent 的消息").fill("[提问] 帮我策划一次会员日活动");
+    await trial.getByLabel("发送给 Agent 的消息").press("Enter");
+    await trial.locator("[data-question]").waitFor({ timeout: 20000 });
+    await trial.locator("[data-run-status]").waitFor();
+    const before = await trial.locator("[data-run-status]").innerText();
+    await p.waitForTimeout(2500);
+    check((await trial.locator("[data-run-status]").innerText()) === before, `等你回答时计时应停住：${before} → ${await trial.locator("[data-run-status]").innerText()}`);
+    await p.reload();
+    const again = p.getByRole("complementary", { name: "试用" });
+    await again.locator("[data-question]").waitFor({ timeout: 15000 });
+    check(!(await again.locator("[data-trial-empty]").count()), "刷新后试用栏不该是空的");
+    await again.getByText("帮我策划一次会员日活动").first().waitFor();
+    await again.locator("[data-run-status]").waitFor();
+    check(/1 项等你处理|1 项待处理/.test(await again.locator("[data-run-status]").innerText()), "刷新后底栏应写 1 项等你处理");
+  });
+  // 试用栏底栏的运行状态：三种尺寸下各段不截断、不出输入框、不压停止键（第四轮走查：1280 宽时「运行中 · 1 …」「1 项等…」）
+  for (const lang of ["zh", "en", "ja"])
+  for (const [w, h] of [
+    [1280, 800],
+    [1280, 640],
+    [420, 800],
+  ])
+    await step(`试用栏底栏运行状态-${lang}-${w}x${h}`, async () => {
+      await setLang(lang);
+      await p.setViewportSize({ width: w, height: h });
+      await p.reload();
+      // 窄屏的试用区是「试用」按钮打开的覆盖层（role=dialog）
+      const label = { zh: "试用", en: "Try it", ja: "試用" }[lang];
+      if (w < 768) await p.getByRole("button", { name: label, exact: true }).first().click();
+      const trial = p.locator(`aside[aria-label="${label}"]`);
+      await trial.locator("[data-run-status]").waitFor({ timeout: 15000 });
+      await p.waitForTimeout(300);
+      const g = await trial.evaluate((root) => {
+        const r = (el) => el.getBoundingClientRect();
+        const bar = root.querySelector("[data-run-status]");
+        const composer = root.querySelector("[data-composer-root]");
+        const stop = [...root.querySelectorAll("[data-composer-root] button")].filter((b) => b.getBoundingClientRect().width > 0).at(-1);
+        const parts = [...bar.querySelectorAll("[data-run-status-part] > :last-child")].map((el) => {
+          const shown = [...el.querySelectorAll("span")].find((x) => getComputedStyle(x).display !== "none") ?? el;
+          return { text: shown.textContent, clipped: shown.scrollWidth > shown.clientWidth + 1 || r(shown).width < 8 };
+        });
+        return { parts, title: bar.getAttribute("title"), inside: r(bar).left >= r(composer).left - 1 && r(bar).right <= r(composer).right + 1, overStop: stop ? r(bar).right > r(stop).left + 0.5 : false };
+      });
+      check(g.parts.length >= 2 && g.parts.every((x) => !x.clipped), `${w}×${h}：底栏运行状态被截断：${JSON.stringify(g.parts)}`);
+      check(g.parts.some((x) => /\d/.test(x.text)) && /1/.test(g.parts.at(-1).text), `${lang} ${w}×${h}：数字看不见：${JSON.stringify(g.parts)}`);
+      check(g.inside && !g.overStop, `${w}×${h}：底栏运行状态出了输入框或压住停止键`);
+      check((g.title ?? "").length > g.parts.map((x) => x.text).join(" · ").length - 1, `${lang} ${w}×${h}：悬停提示应是完整的一句：${g.title}`);
+      await shot(`试用栏底栏-${lang}-${w}x${h}`);
+      measures[`trialStatus-${lang}-${w}x${h}`] = g.parts.map((x) => x.text).join(" · ");
+    });
+  await step("试用-回答之后完成，「用时」悬停写另等你", async () => {
+    await setLang("zh");
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.reload();
+    const trial = p.getByRole("complementary", { name: "试用" });
+    const q = trial.locator("[data-question]").last();
+    await q.waitFor({ timeout: 15000 });
+    await q.locator("input").first().fill("50000");
+    await q.getByRole("button", { name: /提交|发送|确定/ }).last().click();
+    await trial.getByText("收到预算，这是方案。").waitFor({ timeout: 20000 });
+    const dur = trial.locator("[data-run-duration]").last();
+    await dur.waitFor({ timeout: 10000 });
+    check(/另等你/.test((await dur.getAttribute("title")) ?? ""), "「用时」的悬停提示应写另等你：" + (await dur.getAttribute("title")));
   });
   await step("会话列表里试用会话带「试用」标记", async () => {
     await p.goto(base + "/#/sessions?kind=debug");
@@ -502,7 +592,7 @@ try {
   });
   await step("起草失败-给重试与手动填写", async () => {
     await p.goto(base + "/#/agents/new");
-    await p.getByRole("alertdialog").getByRole("button", { name: "放弃更改" }).click({ timeout: 3000 }).catch(() => {});
+    await p.getByRole("alertdialog").getByRole("button", { name: "放弃", exact: true }).click({ timeout: 3000 }).catch(() => {});
     await p.getByRole("textbox", { name: "你想让这个 Agent 帮你做什么？" }).fill("让起草失败：随便做点什么");
     await p.getByRole("button", { name: "起草", exact: true }).click();
     const alert = p.locator("[data-draft-error]");

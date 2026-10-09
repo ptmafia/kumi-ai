@@ -50,6 +50,15 @@ test("AppFrame：只渲染 https 地址，固定的 sandbox，不带 Kumi 地址
 test("AppIcon：有图标用 data URL，没有用名字首字", () => {
   assert.match(renderToStaticMarkup(h(AppIcon, { name: "周报助手", iconUrl: "data:image/svg+xml;base64,AAAA" })), /<img[^>]+src="data:image\/svg\+xml;base64,AAAA"/);
   assert.match(renderToStaticMarkup(h(AppIcon, { name: "周报助手" })), /周/);
+  // 没有图标：首字 + 底色（与 Agent 默认头像同一套规则与色板），不再是一律的墨色方块
+  const plain = renderToStaticMarkup(h(AppIcon, { name: "周报助手" }));
+  assert.match(plain, /bg-agent-(blue|violet|teal)-bg text-agent-\1-fg/);
+  assert.doesNotMatch(plain, /bg-ink/);
+  assert.match(renderToStaticMarkup(h(AppIcon, { name: "weekly report" })), />W</, "拉丁字母大写");
+  assert.match(renderToStaticMarkup(h(AppIcon, { name: "  週次レポート" })), />週</, "日文汉字、去掉首尾空白");
+  assert.match(renderToStaticMarkup(h(AppIcon, { name: "👨‍👩‍👧 家庭账本" })), />👨‍👩‍👧</, "按字素取第一个（合成表情不拆开）");
+  // 同一个名字在侧栏、探索、商店、应用页颜色一致
+  assert.equal(renderToStaticMarkup(h(AppIcon, { name: "周报助手", className: "size-10" })).match(/bg-agent-\w+-bg/)![0], plain.match(/bg-agent-\w+-bg/)![0]);
 });
 
 test("侧边栏「应用」分组：固定的应用按顺序 + 探索应用；当前页高亮；不可用的标注", () => {

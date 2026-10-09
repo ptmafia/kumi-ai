@@ -118,16 +118,18 @@ test("index.html：favicon、apple-touch-icon、manifest、theme-color 都在，
     hrefs.some((x) => x.href === "/favicon.ico"),
     "也给不认 SVG 图标的浏览器一个 .ico",
   );
+  // theme-color 与 manifest 用暖纸色 canvas（用户决定 2026-10-09：浏览器工具栏、安装后的标题栏与界面一致，不是品牌蓝）
   const theme = html.match(/<meta name="theme-color" content="([^"]+)"/)?.[1];
   assert.equal(
     theme?.toLowerCase(),
     read("src/styles/tokens.css")
-      .match(/--brand-600:\s*(#[0-9a-f]+)/i)![1]
+      .match(/--canvas:\s*(#[0-9a-f]+)/i)![1]
       .toLowerCase(),
   );
   const manifest = JSON.parse(read("public/site.webmanifest"));
   assert.equal(manifest.name, "Kumi");
   assert.equal(manifest.theme_color, theme);
+  assert.equal(manifest.background_color, theme, "启动画面底色与 theme_color 一致");
   for (const icon of manifest.icons)
     assert.ok(existsSync(join(ROOT, "public", icon.src)), icon.src);
   assert.ok(
@@ -189,10 +191,10 @@ test("旧占位清干净：没有 BrandMark、K 圆形标记、font-brand 字标
   );
   assert.deepEqual(bad, []);
   assert.doesNotMatch(read("src/styles/tokens.css"), /font-brand/);
-  // 应用模板的默认图标是 Kumi 应用图标，不再是旧的字母方块
+  // 应用模板的默认图标是中性占位（用户决定 2026-10-09：不让每个应用都长成 Kumi），见 tests/app-icon.test.ts
   const icon = read(
     "server/engine/builtin-skills/app-creator/templates/vite-ts/public/icon.svg",
   );
-  assert.equal((icon.match(/<circle/g) ?? []).length, 3);
+  assert.match(icon, /data-kumi-placeholder/);
   assert.doesNotMatch(read("public/favicon.svg"), /#315ce8/i);
 });

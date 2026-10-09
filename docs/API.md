@@ -207,7 +207,7 @@
 
 会话里 @ 点名 Agent（[设计](superpowers/specs/2026-10-08-at-agent-design.md)）：`POST /sessions/:id/runs` 可以带 `agentId`，这一条由这个 Agent 回答——它在会话的主 lane 上以自己的配置（指令、模型、推理深度、工具、技能、记忆、子 Agent）跑一次顶层运行，读得到整段会话；会话归属（`sessions.agentId`）不变。不传或等于主 Agent 时按没传处理。服务端在这条用户消息开头写一个点名块 `<mention agent="名字" id="ag_…">这一条由「名字」回答。</mention>`（用户自己打的同名标签先被去掉；前端剥掉后显示成「@ 名字」）。按发送人的权限校验：看不到或已删除 → 404 `code: "agent_unavailable"`；草稿且发送人不能编辑它 → 403 `code: "agent_draft"`；会话类型不是 `conversation`（试用、评估、应用、外部调用）、会话正在运行、或它是构建助手 → 409 `code: "mention_not_allowed"`；对会话没有编辑权限 → 403（与普通发消息相同）；它的模型连接没设 API Key → 400。确认方式：会话设了 `approvalMode` 用会话的，没设用被点名 Agent 自己的。`run_started` 带 `agentId`、`agentName`、`mentioned`（是否是被点名的）；`kumi.run` 根 span 带 `mainAgentId` 与 `mentioned`；操作审计记一条 `agent.mention`（target 是被点名的 Agent，detail `{ sessionId, runId, mainAgentId, name }`）。用量与费用记在运行行的 `agentId` 名下，按 Agent 的统计（bootstrap 的 `agentRuns7d`、评估的「运行记录」）都按它算。`POST /sessions/:id/resend` 的 `agentId`：不传 = 沿用原消息点名块里的 Agent（没有就是主 Agent），`null` = 改回主 Agent，字符串 = 改由它回答；沿用的 Agent 不能用了时 409 `code: "agent_unavailable"`（带 `agentId: null` 重发即可由主 Agent 回答）。运行中插话进正在运行的那个 Agent；「排到下一轮」（`nextRun`）接力的新运行由主 Agent 回答。外部调用 `POST /agents/:id/runs` 不支持点名，仍然拒绝「会话不属于这个 Agent」（安全审查 C2 只针对外部调用）。
 
-会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；`read_reference` 读 CSV / TSV / XLSX / JSON 文件时返回结构化的行，`offset` 按行；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
+会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、数据表、目录；数据表在引用块里写表结构与行数，Agent 用 `query_table` 查询）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；`read_reference` 读 CSV / TSV / XLSX / JSON 文件时返回结构化的行，`offset` 按行；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
 
 附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；CSV / TSV / XLSX / JSON 附件不需要沙箱，Agent 用内置的只读工具 `read_attachment` 读成结构化的行（`{ columns, rows, totalRows, truncated }`，一次默认 200 行、最多 500 行、64 KB，见 [CARDS.md](CARDS.md) 第 3 节）；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
 
@@ -258,7 +258,12 @@
 | POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权 |
 | GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启 |
 | DELETE | /assets/:id/links/:linkId | 撤销链接 |
-| GET | /assets/:id/rows?offset=&limit= | 应用数据表的行 |
+| GET | /assets/:id/rows?offset=&limit= | 应用键值存储的行（`{ key, value, size, updatedAt }`） |
+| GET | /assets/:id/table | 结构化数据表：`{ kind: "table", appRef, name, title, description, scope, primaryKey, rowPolicy, columns, rows, maxRows, retired, canEdit, canEditAll }`；键值存储返回 `{ kind: "kv" }` |
+| POST | /assets/:id/table/query | `{ where?, sort?, limit?, cursor? }` → `{ rows, nextCursor, users, total }`（条件写法见 [APPS.md](APPS.md)「数据表」） |
+| POST | /assets/:id/table/rows | `{ row }` 新增一行（编辑权限；按结构校验，`code` / `details.column` 同应用的 `tables.insert`），审计 `table.row.insert` |
+| PATCH / DELETE | /assets/:id/table/rows/:rowId | `{ patch, expectedUpdatedAt? }` 修改 / 删除一行（编辑权限；`rowPolicy: creator` 的共享表只有管理者能改别人的行），审计 `table.row.update` / `table.row.delete` |
+| GET | /assets/:id/table/export.csv?q= | 导出 CSV：`q` 是 `{ where?, sort? }` 的 JSON；列头用列标题，UTF-8 带 BOM，最多 `APP_TABLE_MAX_ROWS` 行；审计 `table.export` |
 | GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本） |
 | GET / POST | /assets/:id/preview | 项目预览状态 / 启动（`?restart=1` 重启） |
 | POST | /assets/:id/publish、/assets/:id/unpublish | 把 HTML 页面或项目包发布为应用 / 下线 |
@@ -326,7 +331,7 @@
 | POST | /apps/:ref/rollback | `{ version }` 回滚 |
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
-| POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌） |
+| POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌）；能力清单含数据表 `tables.*`，失败时响应带 `code`，数据表的校验失败另带 `details: { column }` |
 | GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
 | PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
 | POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef | mcpId, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；Kumi 应用只能调本应用的工具，外部 MCP 必须带会话、只能调这个资源已启用的工具（没有 `readOnlyHint` 或资源要求确认时先确认）（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |

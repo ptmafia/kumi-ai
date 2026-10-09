@@ -10,7 +10,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { setupTestDb, teardownTestDb, findRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRows, eventsOfRun } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 import { changedPaths, resolvePreview, withinEditable } from "../shared/cards/preview.ts";
 
@@ -146,7 +146,8 @@ test("确认卡带预览：lookup 查出收件人数；存进 actions.preview；
   assert.deepEqual(act.preview.editable, preview.editable);
   assert.equal(act.preview.schema.properties.subject.type, "string");
   assert.deepEqual(act.preview.warnings.map((w: any) => w.rule), ["email_unsubscribe_missing"]);
-  const ev = (await repo(Events).find({ where: { runId, type: "approval_required" } }))[0];
+  // 运行状态改成 awaiting_approval 之前事件已入队，但写库是异步的：先等它落库
+  const ev = (await eventsOfRun(runId, "approval_required"))[0];
   assert.equal(JSON.parse(ev.data).preview.component, "email");
   const audits = await findRows("audit", { action: "integration.call" });
   assert.ok(audits.some((a: any) => JSON.parse(a.detail).action === "get_list" && JSON.parse(a.detail).preview === true), "lookup 照常写审计");

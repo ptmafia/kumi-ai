@@ -63,7 +63,13 @@ export async function setupTestDb(label: string): Promise<void> {
 }
 
 export async function teardownTestDb(): Promise<void> {
-  // 先等所有已排队的事件写入落库，再关库：否则 pg/mysql 连接池关掉后队列里的
+  // 先停掉还在途的运行并等它们收尾（与 server/index.ts 停机排空同一个入口）：某条用例中途断言失败、
+  // 跳过了等运行落定的那几行时，运行还挂着（比如卡在审批上），关库之后它继续写库——「数据库尚未初始化」
+  // / 「用例结束后的异步活动」就是这么来的。没有在途运行时这一步立即返回。
+  const { drainHarnessRuns } = await import("../../server/engine/concurrency.ts");
+  const { total, settled } = await drainHarnessRuns(15_000, "测试结束，停止遗留运行");
+  if (total) console.warn(`[teardownTestDb] 文件结束时仍有 ${total} 个运行在途，已停止${settled ? "" : "（15 秒内未全部落定）"}`);
+  // 再等所有已排队的事件写入落库，再关库：否则 pg/mysql 连接池关掉后队列里的
   // INSERT 会报 "Connection is not established" 之类的噪音（与 server/index.ts 停机顺序一致）
   const { allEventsFlushed } = await import("../../server/runtime.ts");
   await allEventsFlushed();

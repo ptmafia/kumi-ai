@@ -164,10 +164,11 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
           const row = await repo(Actions).findOneBy({ id: aid });
           return row ? outcomeOfRow(row) : undefined;
         },
-        remind: async () => {
+        remind: async (stillWaiting) => {
           const run = await repo(Runs).findOne({ where: { id: rootRunOf(rid) }, select: { id: true, sessionId: true } });
-          if (!run || wait.settled) return;
+          if (!run || !stillWaiting()) return;
           const { notify } = await import("../../assets/notifications");
+          if (!stillWaiting()) return;
           await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation" } });
         },
       });

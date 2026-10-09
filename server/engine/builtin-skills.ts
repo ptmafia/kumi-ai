@@ -1,8 +1,10 @@
 // 平台内置技能：源文件在 server/engine/builtin-skills/<name>/，由 scripts/gen-builtin-skills.mjs 内嵌进
 // builtin-skills.generated.ts。
-//   - skill-creator：Agent 开启「允许创建技能」（skillCreator）时提供；
-//   - app-creator：Agent 有沙箱工具、且平台与工作空间都开了应用发布时提供（应用即扩展，spec 2026-10-06 §5）；
-//   - integration-creator：Agent 开启「允许创建系统集成」（integrationCreator）时提供（spec 2026-10-07-integrations §4）。
+//   - skill-creator：Agent 开启「能创建技能」（skillCreator）时提供；
+//   - app-creator：Agent 开启「能做应用」（appCreator，一并开着沙箱）、工作空间配好执行环境、且平台与工作空间都开了应用发布时提供
+//     （应用即扩展，spec 2026-10-06 §5；2026-10-09 起由 appCreator 决定，不再是「有沙箱就带」）；
+//   - integration-creator：Agent 开启「能接入新系统」（integrationCreator）时提供（spec 2026-10-07-integrations §4）。
+//   规则本身在 shared/builtin-skills.ts（前端编辑页、输入框 `/` 用同一份）。
 // 哪个 Agent 在什么条件下带哪些内置技能，只由 builtinSkillsFor / builtinSkillAllowed 决定（运行接线、子 Agent、
 // 系统提示词、load_skill 授权四处共用）。
 //
@@ -11,17 +13,15 @@
 // 同步进沙箱 / run_skill_script——不需要为内置技能另写一套读取路径。内置文件有更新时（digest 变了）
 // 自动覆盖成新版本。工作空间里已有用户自己上传的同名技能时不覆盖，返回 undefined。
 import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated";
-import { parseSkill, saveSkillFiles } from "../skills";
+import { saveSkillFiles } from "../skills";
+import { builtinNamesFor as sharedBuiltinNames, type BuiltinEnv } from "../../shared/builtin-skills.ts";
 import { resources, sha, type Context } from "../store";
 import { sandboxSettingsFor } from "./sandbox";
 import { publishSettingsFor } from "./cloudflare-publish";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
-export const SKILL_CREATOR_NAME = "skill-creator";
-export const APP_CREATOR_NAME = "app-creator";
-export const INTEGRATION_CREATOR_NAME = "integration-creator";
-/** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4）：Agent 的「交互卡片」开着（默认）时提供 */
-export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
+// 名字、分组与「哪个开关带哪些内置技能」在 shared/builtin-skills.ts（前端编辑页与输入框 `/` 用同一份）
+export { SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, INTERACTIVE_SKILL_NAMES } from "../../shared/builtin-skills.ts";
 export const BUILTIN_SKILLS: Record<string, Record<string, string>> = BUILTIN_SKILL_FILES;
 
 export function isBuiltinSkill(s: Pick<Resource, "name" | "data"> | undefined): boolean {
@@ -66,20 +66,15 @@ export async function ensureBuiltinSkill(ctx: Context, name: string): Promise<Re
 }
 
 /** 决定带哪些内置技能的 Agent 开关 */
-type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "integrationCreator" | "interactiveUi">>;
+type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial<Pick<AgentConfig, "appCreator" | "integrationCreator" | "interactiveUi">>;
 
-/** app-creator 的提供条件：Agent 有沙箱工具，工作空间配了沙箱，平台与工作空间都开了应用发布。 */
-async function appCreatorAvailable(ctx: Context, cfg: Pick<AgentConfig, "sandboxTools">): Promise<boolean> {
-  return cfg.sandboxTools === true && !!(await sandboxSettingsFor(ctx)) && !!(await publishSettingsFor(ctx));
+/** 工作空间条件（执行环境、应用发布）。只有「能做应用」开着时才查——其余内置技能不看它。 */
+export async function builtinEnvFor(ctx: Context): Promise<BuiltinEnv> {
+  return { sandbox: !!(await sandboxSettingsFor(ctx)), publish: !!(await publishSettingsFor(ctx)) };
 }
 
 export async function builtinNamesFor(ctx: Context, cfg: BuiltinFlags): Promise<string[]> {
-  const names: string[] = [];
-  if (cfg.skillCreator === true) names.push(SKILL_CREATOR_NAME);
-  if (await appCreatorAvailable(ctx, cfg)) names.push(APP_CREATOR_NAME);
-  if (cfg.integrationCreator === true) names.push(INTEGRATION_CREATOR_NAME);
-  if (cfg.interactiveUi !== false) names.push(...INTERACTIVE_SKILL_NAMES);
-  return names;
+  return sharedBuiltinNames(cfg, cfg.appCreator === true && cfg.sandboxTools === true ? await builtinEnvFor(ctx) : { sandbox: false, publish: false });
 }
 
 /** 这个 Agent 本次运行带哪些内置技能（已确保装进工作空间）。安装失败的跳过，不让运行失败。 */
@@ -94,11 +89,6 @@ export async function builtinSkillsFor(ctx: Context, cfg: BuiltinFlags): Promise
     }
   }
   return out;
-}
-
-/** 输入框斜杠菜单用：这个 Agent 现在能用的内置技能（只读，不安装；运行时再由 builtinSkillsFor 装好）。 */
-export async function builtinSkillCommands(ctx: Context, cfg: BuiltinFlags): Promise<{ name: string; description: string }[]> {
-  return (await builtinNamesFor(ctx, cfg)).map((name) => ({ name, description: String(parseSkill(BUILTIN_SKILLS[name]["SKILL.md"]).frontmatter.description ?? "") }));
 }
 
 /** load_skill / read_skill_file 的授权：没绑定在 skillIds 里的内置技能，在提供条件满足时放行。 */

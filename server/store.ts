@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 import { AVATAR_DATA_LIMITS, AVATAR_THUMB_LIMITS, checkAvatarImage, isAgentIconName, isSingleEmoji } from "../shared/agent-avatar.ts";
 import { clampMemory } from "../shared/agent-memory.ts";
+import { clampApp } from "../shared/agent-sandbox.ts";
 import { isBuiltinProvider } from "./engine/catalog";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { RUN_LIMITS } from "../shared/types";
@@ -491,6 +492,8 @@ export const agentSchema = z.object({
   sandboxConfirm: z.boolean().default(false),
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具。默认关。 */
   skillCreator: z.boolean().default(false),
+  /** 能做应用：带上内置 app-creator 技能与 publish_app 工具；要沙箱（保存时按 shared/agent-sandbox.ts clampApp 夹：沙箱没开就存成关）。默认关。 */
+  appCreator: z.boolean().default(false),
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */
   integrationCreator: z.boolean().default(false),
   /** 允许写数据表：会话里 @ 过的数据表可以用 table_insert / table_update 写（每次确认）。默认关。 */
@@ -659,8 +662,8 @@ export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key])
 export async function validateResource(ctx: Context, kind: Kind, input: any, boundRefs: Set<string> = new Set()): Promise<any> {
   let data: any;
   if (kind === "agent") {
-    // 保存记忆要有长期记忆（shared/agent-memory.ts，与新建页、编辑页同一条规则）：没开长期记忆时一律存成关
-    data = clampMemory<any>(parse(agentSchema, input));
+    // 保存记忆要有长期记忆（shared/agent-memory.ts）、能做应用要有沙箱（shared/agent-sandbox.ts）：与新建页、编辑页同一条规则
+    data = clampApp<any>(clampMemory<any>(parse(agentSchema, input)));
     for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
     if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");
   } else if (kind === "tool") {

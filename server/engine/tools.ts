@@ -68,6 +68,7 @@ import { normalizeFormSchema } from "../../shared/schema-form.ts";
 import { startReviewPreview, startReviewTool } from "./cards/start-review";
 import { appToolPreview, integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
+import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
@@ -2066,7 +2067,7 @@ export async function compileTools(
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
         const cfgNow = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
-        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「允许创建技能」");
+        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「能创建技能」");
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
           const env = await sandboxEnvOf(toolContext);
@@ -2147,7 +2148,7 @@ export async function compileTools(
     const asUser = (t: ToolContext): KumiContext => ({ ...t.ctx, trusted: false });
     const creatorOn = async (t: ToolContext) => {
       const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
-      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「允许创建系统集成」");
+      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「能接入新系统」");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
     const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
@@ -2355,7 +2356,8 @@ export async function compileTools(
 
   // 应用发布（Cloudflare Workers for Platforms）：沙箱里构建好的静态站点发布到工作空间配置的 dispatch namespace，
   // 得到可嵌入用户自家应用的地址，并记成一条 app 资产。对外发布，每次都需要确认。
-  const publishCfg = (memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings ? await publishSettingsFor(tc.ctx) : undefined;
+  // 2026-10-09 起由「能做应用」（appCreator）决定，与内置技能 app-creator 同一个开关（shared/builtin-skills.ts）
+  const publishCfg = switchOn(memoryCfg as AgentConfig, "appCreator") && sandboxSettings ? await publishSettingsFor(tc.ctx) : undefined;
   if (publishCfg) {
     tc.labels.set("publish_app", "发布应用");
     tc.approvalPolicy.set("publish_app", () => true);

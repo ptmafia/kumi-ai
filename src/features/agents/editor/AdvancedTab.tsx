@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { memoryFlags, setMemoryWrite } from "../../../../shared/agent-memory";
+import { appFlags, setAppCreator, setSandboxTools } from "../../../../shared/agent-sandbox";
+import { AppGapNote, appGapOf } from "../appReadiness";
 import type { AgentConfig } from "../../../../shared/types";
 import { Pick } from "@/components/Field";
 import { readOnlyGuard } from "@/components/readOnly";
@@ -24,7 +26,7 @@ const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?
 /** 各组标题行右侧的摘要（收起时也看得到现在是什么设置） */
 export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   if (group === "permissions") {
-    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && d.memoryEnabled && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator, d.tableWrite && FIELD_LABEL.tableWrite].filter(Boolean);
+    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && d.memoryEnabled && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.appCreator && d.sandboxTools && FIELD_LABEL.appCreator, d.integrationCreator && FIELD_LABEL.integrationCreator, d.tableWrite && FIELD_LABEL.tableWrite].filter(Boolean);
     const solo = d.soloMode ? t("Solo 开") : t("Solo 关");
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length > (d.soloMode ? 1 : 0) ? [t("{n} 项已开启", { n: on.length })] : [])].join(" · ");
@@ -123,8 +125,14 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
           {/* 随时可开：打开时一并打开长期记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
           <Switch checked={d.memoryWrite && d.memoryEnabled} onCheckedChange={(v) => form.update(setMemoryWrite(memoryFlags(d), v))} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
         </SwitchRow>
-        <SwitchRow id={fieldDomId("sandboxTools")} title={FIELD_LABEL.sandboxTools} description={t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。")}>
-          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
+        <SwitchRow
+          id={fieldDomId("sandboxTools")}
+          title={FIELD_LABEL.sandboxTools}
+          description={t("能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。")}
+          // 能做应用要它（shared/agent-sandbox.ts）：关掉时能做应用跟着关
+          note={d.appCreator && d.sandboxTools ? t("「{field}」需要它，关掉会一并关掉", { field: FIELD_LABEL.appCreator }) : undefined}
+        >
+          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.update(setSandboxTools(appFlags(d), v))} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
         </SwitchRow>
         {d.sandboxTools && (
           <SwitchRow id={fieldDomId("sandboxConfirm")} title={FIELD_LABEL.sandboxConfirm} description={t("打开后，每次执行命令、写入或编辑文件前都要你确认。")}>
@@ -133,6 +141,27 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
         )}
         <SwitchRow id={fieldDomId("skillCreator")} title={FIELD_LABEL.skillCreator} description={t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。")}>
           <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
+        </SwitchRow>
+        <SwitchRow
+          id={fieldDomId("appCreator")}
+          title={FIELD_LABEL.appCreator}
+          description={t("让它按你的需求做成应用并发布，发布前都要你确认。")}
+          note={
+            appGapOf(data) ? (
+              <AppGapNote data={data} />
+            ) : !d.sandboxTools ? (
+              t("打开时会一并打开「{field}」", { field: FIELD_LABEL.sandboxTools })
+            ) : undefined
+          }
+        >
+          {/* 工作空间没准备好时不能打开（已经开着的可以关）；打开时一并打开沙箱 */}
+          <Switch
+            checked={d.appCreator && d.sandboxTools}
+            disabled={!!appGapOf(data) && !(d.appCreator && d.sandboxTools)}
+            onCheckedChange={(v) => form.update(setAppCreator(appFlags(d), v))}
+            aria-label={FIELD_LABEL.appCreator}
+            {...guard}
+          />
         </SwitchRow>
         <SwitchRow id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。")}>
           <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />

@@ -76,7 +76,7 @@ test("CapabilityChoices：Skill 显示版本和文件数；停用的工具标「
 test("CapabilityChoices（查看者）：勾选框只读不禁用", () => {
   const html = renderToStaticMarkup(h(CapabilityChoices, { form: form(), readOnly: true, data, agentId: "a" }));
   const boxes = html.match(/<button[^>]*role="checkbox"[^>]*>/g) ?? [];
-  assert.equal(boxes.length, 3);
+  assert.equal(boxes.length, 3 + 4, "3 个资源 + 内置技能 4 组（技能构建、应用构建、集成构建、交互卡片技能）");
   for (const b of boxes) {
     assert.match(b, /aria-disabled="true"/);
     assert.doesNotMatch(b, /\sdisabled=""/);
@@ -138,7 +138,9 @@ test("CapabilityChoices：系统集成一组——名称、状态、动作数、
 test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移除）；默认开启三个开关；请其他 Agent 帮忙；查看者没有添加与移除", () => {
   const html = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: false, data, agentId: "a" }));
   assert.match(html, /data-capability-list/);
-  assert.equal(html.match(/<li /g)?.length, 3, "技能、工具、MCP 各一行");
+  assert.equal(html.match(/<li /g)?.length, 4, "技能、工具、MCP 各一行，加上默认开着的交互卡片技能（内置技能是开关的视图）");
+  assert.match(html, /data-builtin-row="interactiveUi"/);
+  assert.match(html, /aria-label="移除「交互卡片技能」"/);
   assert.match(html, /已停用/);
   assert.match(html, /调用前确认/);
   assert.match(html, /aria-label="移除「示例营销指标」"/);

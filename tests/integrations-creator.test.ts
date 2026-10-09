@@ -312,7 +312,7 @@ test("运行中关掉开关：创建工具拒绝执行", async () => {
   const { save_integration } = await toolsOf(tc);
   const r = await call(ALICE, `/resources/${agent.id}`, "PUT", { kind: "agent", name: agent.name, data: { ...agent.data, integrationCreator: false } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  await assert.rejects(run(save_integration, tc, { name: "关掉之后", ...def() }), /已关闭「允许创建系统集成」/);
+  await assert.rejects(run(save_integration, tc, { name: "关掉之后", ...def() }), /已关闭「能接入新系统」/);
 });
 
 test("集成构建助手：POST /integrations/assistant 返回开了 integrationCreator 的 Agent；并发也只建一个，之后复用；查看者不能建", async () => {

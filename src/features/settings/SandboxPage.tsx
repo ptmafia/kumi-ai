@@ -87,7 +87,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       >
         <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-          {t("沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱工具」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
+          {t("沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱里的操作也要确认」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
         </p>
         <FormActions hint={!dirty ? t("没有需要保存的更改") : undefined}>
           <Button type="submit" disabled={!canSubmit}>

@@ -181,11 +181,22 @@ test("指令提到了被挪进「可以再加」的 Sheets：带原因重试，�
   assert.equal(r.body.draft.prompt.includes("Google Sheets"), false);
 });
 
-test("指令提到没选的能力（GA）或没接入的系统（建议里的 Meta Ads）：带原因重试", async () => {
+test("指令提到没选的只读能力（GA）：直接选上、不重试（第五轮：省掉一次 5 秒的重试）；把没接入的系统（Meta Ads）当成步骤：带原因重试", async () => {
+  resetDraftLimits();
+  seen.length = 0;
+  replies = [() => call(base({ instructions: INSTRUCTIONS + "\n用 Google Analytics 看各渠道的历史转化。", capabilities: [{ handle: H.calc, reason: "算" }] }))];
+  const auto = await draft("帮我策划营销活动");
+  assert.equal(auto.status, 200, auto.text);
+  assert.equal(seen.length, 1, "不重试");
+  assert.ok(auto.body.draft.capabilities.some((c: any) => c.kind === "integration" && c.id === ga.id), "GA 被选上，指令与能力一致");
+  const audit = (await app.request("/audit?action=agent.draft")).body.entries[0];
+  assert.equal(audit.detail.autoPicked, 1);
+  assert.deepEqual(audit.detail.rejections, []);
+  assert.equal(typeof audit.detail.ms, "number", "审计记下耗时");
+
   resetDraftLimits();
   seen.length = 0;
   replies = [
-    () => call(base({ instructions: INSTRUCTIONS + "\n用 Google Analytics 取各渠道花费。", capabilities: [{ handle: H.calc, reason: "算" }] })),
     () =>
       call(
         base({
@@ -194,14 +205,74 @@ test("指令提到没选的能力（GA）或没接入的系统（建议里的 Me
           suggestions: [{ name: "Meta Ads", reason: "读真实消耗" }],
         }),
       ),
-    () => call(base({ capabilities: [{ handle: H.calc, reason: "算" }], suggestions: [{ name: "Meta Ads", reason: "读真实消耗" }] })),
+    () => call(base({ instructions: INSTRUCTIONS + "\n没有 Meta Ads 的消耗数据时，请用户提供。", capabilities: [{ handle: H.calc, reason: "算" }], suggestions: [{ name: "Meta Ads", reason: "读真实消耗" }] })),
   ];
   const r = await draft("帮我策划营销活动");
   assert.equal(r.status, 200, r.text);
-  assert.equal(seen.length, 3);
-  assert.match(stripReminder(seen[1].lastUser), /"Google Analytics" is not among the picked capabilities/);
-  assert.match(stripReminder(seen[2].lastUser), /"Meta Ads" is not connected/);
+  assert.equal(seen.length, 2, "第二次只是提了一句「请用户提供」，不算步骤，通过");
+  assert.match(stripReminder(seen[1].lastUser), /"Meta Ads" is not connected/);
   assert.deepEqual(r.body.suggestions, [{ name: "Meta Ads", reason: "读真实消耗" }], "建议照留（卡片上「建议连接」）");
+  const a2 = (await app.request("/audit?action=agent.draft")).body.entries[0];
+  assert.deepEqual(a2.detail.rejections, ["unconnected"], "审计记下被哪条规则拒的");
+});
+
+test("usedAsStep（纯函数）：没接入的系统只有当成步骤才算——从它取、往它写；请用户提供、建议连接不算", async () => {
+  const { usedAsStep } = await import("../server/engine/agent-draft.ts");
+  for (const t of ["从 Meta Ads 拉投放消耗。", "用 Meta Ads 的数据校准预算。", "通过 Meta Ads 获取花费。", "Meta Ads 后台拉取花费数据。", "Pull the spend from Meta Ads.", "Use Meta Ads to get the spend.", "Meta Ads から取得する。"]) assert.equal(usedAsStep(t, "Meta Ads"), true, t);
+  for (const t of ["没有 Meta Ads 的消耗数据时，请用户提供。", "如需真实花费，建议连接 Meta Ads。", "Ask the user for the Meta Ads spend.", "Meta Ads のデータがない場合はユーザーに聞く。"]) assert.equal(usedAsStep(t, "Meta Ads"), false, t);
+});
+
+test("产出资产（第五轮）：没有交付物、或指令没写存什么 → 挪进「可以再加」，不重试；有报告且写了存进资产库 → 选上", async () => {
+  resetDraftLimits();
+  seen.length = 0;
+  replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }, { handle: H.artifact, reason: "存方案" }] }))];
+  const r = await draft("帮我策划营销活动：先问清目标、人群、预算和时间，再给出主题、时间线、渠道组合和预算拆分，预算拆分做成表格。");
+  assert.equal(r.status, 200, r.text);
+  assert.equal(seen.length, 1);
+  assert.equal(r.body.draft.capabilities.some((c: any) => c.id === "artifactEnabled"), false, "做成表格不是交付物");
+  assert.ok(r.body.draft.optional.some((c: any) => c.id === "artifactEnabled"), "挪进「可以再加」");
+  assert.deepEqual((await app.request("/audit?action=agent.draft")).body.entries[0].detail.soft, ["artifact"]);
+
+  // 有交付物（周报）但指令没写存什么：同样挪走
+  resetDraftLimits();
+  replies = [() => call(base({ capabilities: [{ handle: H.artifact, reason: "存周报" }] }))];
+  const noSave = await draft("每周一写一份渠道周报");
+  assert.equal(noSave.body.draft.capabilities.some((c: any) => c.id === "artifactEnabled"), false);
+
+  // 有交付物、指令写了存进资产库：选上
+  resetDraftLimits();
+  replies = [() => call(base({ instructions: INSTRUCTIONS + "\n周报写好后保存到资产库。", capabilities: [{ handle: H.artifact, reason: "存周报" }] }))];
+  const ok = await draft("每周一写一份渠道周报");
+  assert.ok(ok.body.draft.capabilities.some((c: any) => c.id === "artifactEnabled"));
+  assert.equal(ok.body.draft.optional.some((c: any) => c.id === "artifactEnabled"), false);
+  assert.match(seen.at(-1)!.system, /pick it only when the request asks for a deliverable to keep/);
+  assert.match(seen.at(-1)!.system, /say in the instructions what to save/);
+});
+
+test("「可以再加」（第五轮）：模型推荐的 alsoUseful 进「可以再加」；模型没推荐、结果是方案 / 表格、又连着能写的表格时，服务端也补上 Sheets", async () => {
+  resetDraftLimits();
+  seen.length = 0;
+  replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }], alsoUseful: [{ handle: H.sheets, reason: "把预算表写进周报表" }, { handle: "Z9", reason: "不存在" }] }))];
+  const r = await draft("帮我策划营销活动，给出主题、时间线和预算拆分");
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.body.draft.optional, [{ kind: "integration", id: sheets.id }]);
+  assert.equal(r.body.draft.reasons[`integration:${sheets.id}`], "把预算表写进周报表");
+  assert.equal(r.body.draft.capabilities.some((c: any) => c.id === sheets.id), false, "不选");
+  assert.match(seen[0].system, /alsoUseful: up to 2 catalog handles/);
+  assert.ok(seen[0].toolDefs[0].function.parameters.properties.alsoUseful, "工具 schema 里有 alsoUseful");
+
+  resetDraftLimits();
+  replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }] }))];
+  const fb = await draft("帮我策划营销活动：先问清目标、人群、预算和时间，再给出主题、时间线、渠道组合和预算拆分，预算拆分做成表格。");
+  assert.deepEqual(fb.body.draft.optional, [{ kind: "integration", id: sheets.id }], "服务端补上能写的表格");
+  assert.equal(fb.body.draft.reasons[`integration:${sheets.id}`], "需要时把结果写进 Google Sheets");
+
+  // 描述要求写进 Sheets：选上，不在「可以再加」
+  resetDraftLimits();
+  replies = [() => call(base({ instructions: INSTRUCTIONS + "\n把预算表写进 Google Sheets。", capabilities: [{ handle: H.sheets, reason: "写表" }] }))];
+  const asked = await draft("帮我策划营销活动，预算拆分写进 Google Sheets");
+  assert.ok(asked.body.draft.capabilities.some((c: any) => c.id === sheets.id));
+  assert.deepEqual(asked.body.draft.optional, []);
 });
 
 test("绝对说法「所有数字都用指标计算器核算」：带原因重试；三次都这样，最后一次照收", async () => {

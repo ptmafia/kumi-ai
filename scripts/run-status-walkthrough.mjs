@@ -16,6 +16,7 @@
 //   结束行「用时」不算等你的时间；侧栏收起成图标栏时，有新结果的按钮带墨靛点、名字里写数量。
 //   10. 运行保护（docs/ui-patterns.md「运行中与等待」的「平台干预」）：重复调用的步骤标「重复调用，已复用结果」、提示「已提醒收尾」「已要求收尾」、
 //       达到最大轮数给出总结 →「已达到上限 · 已给出总结 · 用时」，收尾也不肯停 →「已停止」+「已达到最大轮数」；刷新后都还在。
+//   11. 第五轮真实模型走查：[只说要问] 只说「我用一张表单问齐」就结束 → 平台补一轮隐藏提醒 → 提问卡出现；会话里只有「已提醒提问」，看不到提醒原文。
 // 用法：npm run build && node scripts/run-status-walkthrough.mjs
 //   RUN_STATUS_RECORD_ONLY=1：只录一段完整流程（不做断言），用来在旧构建上录「改之前」（在旧构建的目录里执行）。
 // 环境变量：CHROME_PATH、RUN_STATUS_WALK_OUT（默认 /tmp/kumi-run-status-walkthrough/<时间戳>）
@@ -96,6 +97,14 @@ const server = createHttp((req, res) => {
       end();
     };
     const calc = toolBy("计算器");
+    // [只说要问]：只说「我先问清几个信息」就结束；平台补的隐藏提醒（原文，stripReminder 之前）来了才真的调 ask_user，答完给方案
+    const rawText = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+    if (msgs.some((m) => m.role === "user" && rawText(m).includes("[只说要问]"))) {
+      const nudged = msgs.some((m) => m.role === "user" && /（提醒：你说要先问清信息/.test(rawText(m)));
+      if (afterTool) return stream(["按你的回答：", "预算按小红书 60% / 抖音 40% 分。"], { first: 300, gap: 200 });
+      if (nudged) return call("ask_user", { title: "活动的几个关键信息", form: { type: "object", properties: { budget: { type: "number", title: "总预算" } } } });
+      return stream(["已经知道：要做双十一活动。", "还缺几项信息，我用一张表单问齐。"], { first: 300, gap: 200 });
+    }
     if (last.includes("[循环]")) {
       if (j.tool_choice === "none") return stream(["按已有结果：", "转化率 4%，环比 +10%，客单价 40 元。"], { first: 300, gap: 200 });
       return calls([[calc, { a: 120, b: 3, operation: "divide" }], [calc, { a: 40, b: 1000, operation: "rate" }], [calc, { a: 55, b: 50, operation: "change" }], [calc, { a: 7, b: 8, operation: "multiply" }], [calc, { a: 1, b: 2, operation: "add" }], [calc, { a: 9, b: 4, operation: "subtract" }]]);
@@ -735,6 +744,30 @@ try {
       }
       await api("PATCH", "/auth/locale", { locale: "zh" });
       await p.evaluate(() => localStorage.setItem("kumi-locale", "zh"));
+    });
+    // 第五轮真实模型走查：说要提问却没调 ask_user → 平台补一轮隐藏提醒 → 提问卡出现；会话里看不到提醒，只有「已提醒提问」
+    await step("运行保护-说要提问却没问-提醒后发出提问卡", async () => {
+      await p.goto(base + `/#/?agent=${Z.id}`);
+      await p.reload();
+      await box().waitFor();
+      await send("[只说要问] 帮我策划双十一活动");
+      await p.waitForURL(/#\/c\//, { timeout: 15000 });
+      const qid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+      sidRef.id = qid;
+      await p.locator("[data-question]").first().waitFor({ timeout: 15000 });
+      const text = await lastTurnText();
+      check(/已提醒提问：Agent 说要先问清信息，但没有发出问题/.test(text), "没有「已提醒提问」：" + text.slice(0, 300));
+      check(/我用一张表单问齐/.test(text), "原来那句还在");
+      check(!/提醒：你说要先问清信息/.test(await p.locator("[data-transcript]").innerText()), "隐藏提醒不该显示在会话里");
+      await shot("说要提问-提醒后的提问卡");
+      await p.locator("[data-question]").getByRole("button", { name: "跳过，让 Agent 自己判断" }).click();
+      await idle(qid);
+      await until(async () => /小红书 60%/.test(await lastTurnText()), 8000, "跳过后给出方案");
+      await p.reload();
+      await box().waitFor();
+      await until(async () => /已提醒提问/.test(await lastTurnText()), 8000, "刷新后提示还在");
+      check(!/提醒：你说要先问清信息/.test(await p.locator("[data-transcript]").innerText()), "刷新后也看不到隐藏提醒");
+      await shot("说要提问-刷新后");
     });
   }
 

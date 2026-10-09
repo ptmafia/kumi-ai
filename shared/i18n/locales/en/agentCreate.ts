@@ -141,7 +141,7 @@ const dict: Record<string, string> = {
   "勾选的 Agent 可以接手这个 Agent 交给它的任务。": "Checked agents can take on work this agent hands them.",
   "勾选后马上加到这个 Agent，保存后生效。": "Checked items are added to this agent right away and take effect when you save.",
   "在会话的确认卡上勾「以后自动允许」后出现在这里，这里只能移除。": "Tools appear here after you check \"Always allow\" on an approval card in a conversation. You can only remove them here.",
-  "发一条消息试试。用的是已保存的配置，会话列表里带「调试」标记。": "Send a message to try it. It uses the saved configuration and shows up in the conversation list with a \"Debug\" tag.",
+  "发一条消息试试。用的是已保存的配置，会话列表里带「试用」标记。": "Send a message to try it. It uses the saved configuration and shows up in the conversation list with a \"Trial\" tag.",
   "发一条消息试试…": "Send a message to try it…",
   "免确认的工具": "Tools without approval",
   "一句话介绍最多 {n} 个字": "The one-line summary can be up to {n} characters",

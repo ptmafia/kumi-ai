@@ -12,7 +12,7 @@ export type SessionKind = (typeof SESSION_KINDS)[number];
 export const isSessionKind = (v: unknown): v is SessionKind => (SESSION_KINDS as readonly unknown[]).includes(v);
 
 /** 调试会话的默认名称前缀（只是名字，类型看 kind） */
-export const DEBUG_SESSION_SOURCE = msg("调试 · ");
+export const DEBUG_SESSION_SOURCE = msg("试用 · ");
 /** 评估会话的名称前缀：只给人认，不翻译 */
 export const EVAL_SESSION_PREFIX = "[评估] ";
 

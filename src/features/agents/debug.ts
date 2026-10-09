@@ -36,14 +36,14 @@ export type BarState = { visible: boolean; note: string | null; primary: typeof 
 export function unsavedBarState(s: { dirty: boolean; debug: DebugStatus }): BarState {
   if (!s.dirty) return { visible: false, note: null, primary: SAVE };
   const old = s.debug.hasHistory;
-  return { visible: true, note: old ? t("调试仍在用旧配置") : null, primary: old && !s.debug.running && !!s.debug.lastInput ? SAVE_AND_RETRY : SAVE };
+  return { visible: true, note: old ? t("试用仍在用旧配置") : null, primary: old && !s.debug.running && !!s.debug.lastInput ? SAVE_AND_RETRY : SAVE };
 }
 
 /** 发出一段输入后输入框里留下什么（修复 F4）：还是发出的那段就清空；保存 / 建会话期间又改过，就留下新内容。 */
 export const remainingDraft = (draft: string, sent: string): string => (draft.trim() === sent.trim() ? "" : draft);
 
 /** Agent 在别处被删了：调试区的输入框只读（修复 F3） */
-export const REMOVED_DEBUG_TEXT = t("这个 Agent 已被删除，无法调试");
+export const REMOVED_DEBUG_TEXT = t("这个 Agent 已被删除，无法试用");
 
 /**
  * 新建页「创建并试用」交给编辑器的内容（spec 2026-10-09-agent-create §2.2）：

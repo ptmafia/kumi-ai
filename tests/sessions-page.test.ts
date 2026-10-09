@@ -16,8 +16,8 @@ test("sessionListPath：默认只列真实会话、进行中；类型、归档�
   assert.equal(sessionListPath({ archived: false, q: "   " }), "/sessions?kind=conversation&archived=0&limit=50");
 });
 
-test("sessionKindLabel：会话 / 调试 / 应用发起 / 外部系统", () => {
-  assert.deepEqual(["conversation", "debug", "app", "api"].map((k) => sessionKindLabel(k as any)), ["会话", "调试", "应用发起", "外部系统"]);
+test("sessionKindLabel：会话 / 试用 / 应用发起 / 外部系统", () => {
+  assert.deepEqual(["conversation", "debug", "app", "api"].map((k) => sessionKindLabel(k as any)), ["会话", "试用", "应用发起", "外部系统"]);
 });
 
 test("mergePage：追加下一页时去掉已经有的（翻页期间有会话更新、排序变了）", () => {

@@ -148,24 +148,29 @@ const fakeForm = () =>
     touch() {},
   }) as any;
 
-test("BasicTab（查看者）：头像不是按钮、输入框只读而不是禁用，没有增删开场问题的入口", () => {
+test("BasicTab（查看者）：头像不是按钮、输入框只读而不是禁用；开场问题是只读的芯片，没有增删改的入口", () => {
   const html = renderToStaticMarkup(h(BasicTab, { form: fakeForm(), readOnly: true, data: { resources: [], settings: {} } as any, agentId: "agent_1" }));
   // React 19 的 renderToStaticMarkup 输出的是驼峰的 readOnly=""，并把 value 放在最后（实测）
   assert.match(html, /<input[^>]*readOnly=""[^>]*value="落地页诊断助手"/);
   assert.doesNotMatch(html, /更换头像/);
-  assert.doesNotMatch(html, /添加开场问题/);
-  assert.doesNotMatch(html, /删除开场问题/);
+  assert.match(html, /data-starter-chips[\s\S]*诊断本周落地页的转化漏斗/);
+  assert.doesNotMatch(html, /删除开场问题|点一下修改|>添加</);
 });
 
-test("BasicTab（可编辑）：头像按钮在名称左边；它负责做什么、一句话介绍、开场问题、模型；满 4 条开场问题后「添加」禁用并写明原因", () => {
+test("BasicTab（可编辑）：头像按钮在名称左边；它负责做什么、一句话介绍、开场问题（芯片，与新建页摘要卡同一个组件）、模型；满 4 条后没有「添加」，写明上限", () => {
   const form = fakeForm();
+  const one = renderToStaticMarkup(h(BasicTab, { form, readOnly: false, data: { resources: [], settings: {} } as any, agentId: "agent_1" }));
+  assert.match(one, /aria-label="更换头像".*id="agent-field-name"/s);
+  for (const label of ["它负责做什么", "一句话介绍", "开场问题", "模型"]) assert.match(one, new RegExp(label));
+  assert.match(one, /id="agent-field-starters"[\s\S]*data-starter-chips/);
+  assert.match(one, /title="点一下修改"[^>]*>诊断本周落地页的转化漏斗/);
+  assert.match(one, /删除开场问题 1/);
+  assert.match(one, />添加</);
   form.draft.starters = ["1", "2", "3", "4"];
-  const html = renderToStaticMarkup(h(BasicTab, { form, readOnly: false, data: { resources: [], settings: {} } as any, agentId: "agent_1" }));
-  assert.match(html, /aria-label="更换头像".*id="agent-field-name"/s);
-  for (const label of ["它负责做什么", "一句话介绍", "开场问题", "模型"]) assert.match(html, new RegExp(label));
-  assert.match(html, /删除开场问题 1/);
-  assert.match(html, /<button[^>]*disabled=""[^>]*>.*?添加开场问题/);
-  assert.match(html, /最多 4 条/);
+  const full = renderToStaticMarkup(h(BasicTab, { form, readOnly: false, data: { resources: [], settings: {} } as any, agentId: "agent_1" }));
+  assert.match(full, /删除开场问题 4/);
+  assert.doesNotMatch(full, />添加</);
+  assert.match(full, /最多 4 条/);
 });
 
 test("EditorTabs：页签单行、放不下时横向滚动（不折成两行）；role=tab、当前页签 aria-selected；能力页签带数量；行尾可放固定内容（窄屏的「试用」按钮）", async () => {

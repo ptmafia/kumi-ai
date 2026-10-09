@@ -8,8 +8,8 @@ import { DebugHeader } from "../src/features/agents/editor/DebugHeader.tsx";
 
 const msg = (role: "user" | "assistant", content: string) => ({ id: content, role, content, createdAt: 1 }) as any;
 
-test("debugSessionName：以「调试 · 」开头（侧栏据此显示调试标签，spec §15.3），截断到 120 字", () => {
-  assert.equal(debugSessionName("落地页诊断助手"), "调试 · 落地页诊断助手");
+test("debugSessionName：以「试用 · 」开头（会话列表据此显示试用标签，spec §15.3），截断到 120 字", () => {
+  assert.equal(debugSessionName("落地页诊断助手"), "试用 · 落地页诊断助手");
   assert.ok(debugSessionName("x").startsWith(DEBUG_PREFIX));
   assert.equal(debugSessionName("名".repeat(200)).length, 120);
 });
@@ -29,10 +29,10 @@ test("unsavedBarState（Review Focus 5）：没改动不显示；调试区有历
   assert.equal(unsavedBarState({ dirty: false, debug: EMPTY_DEBUG }).visible, false);
   assert.deepEqual(unsavedBarState({ dirty: true, debug: EMPTY_DEBUG }), { visible: true, note: null, primary: "保存" });
   const history = { hasHistory: true, running: false, lastInput: "诊断本周落地页" };
-  assert.deepEqual(unsavedBarState({ dirty: true, debug: history }), { visible: true, note: "调试仍在用旧配置", primary: "保存并重试" });
-  assert.deepEqual(unsavedBarState({ dirty: true, debug: { ...history, running: true } }), { visible: true, note: "调试仍在用旧配置", primary: "保存" });
+  assert.deepEqual(unsavedBarState({ dirty: true, debug: history }), { visible: true, note: "试用仍在用旧配置", primary: "保存并重试" });
+  assert.deepEqual(unsavedBarState({ dirty: true, debug: { ...history, running: true } }), { visible: true, note: "试用仍在用旧配置", primary: "保存" });
   // 修复 F7：有历史但找不到上一条输入（例如只有 Agent 的消息），没有可重发的，只给「保存」
-  assert.deepEqual(unsavedBarState({ dirty: true, debug: { ...history, lastInput: null } }), { visible: true, note: "调试仍在用旧配置", primary: "保存" });
+  assert.deepEqual(unsavedBarState({ dirty: true, debug: { ...history, lastInput: null } }), { visible: true, note: "试用仍在用旧配置", primary: "保存" });
 });
 
 test("remainingDraft（修复 F4）：发出之后输入框还是发出的那段就清空；保存 / 建会话期间又改过，就留下新内容", () => {

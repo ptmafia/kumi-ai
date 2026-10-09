@@ -245,3 +245,12 @@ README、docs/API.md（`POST /agents/draft`、头像字段、请求体上限）�
 - 合并 main（8b8a12e）后：`tsc` 0 错误；`scripts/i18n-report.ts` 全空；sqlite 2562 通过 / 0 失败；pg 2530、mysql 2527 通过，320 个测试文件 0 失败（合并品牌之前跑的，品牌只改了前端与内置技能模板）；`npm run build` 通过。
 - 走查 13 个全部通过：agent-create（76 步）、ui、at-agent、cards、composer、evals、governance、i18n、integrations、references、app-creation、app-ui、run-status。依赖旧表单的 ui / evals / integrations / at-agent 走查已改。截图：`/tmp/kumi-agent-create-walkthrough/2026-10-09T04-35-38-602Z`。
 - 真实模型：由用户在 3008 实例安排；起草的提示词与 schema 见 `server/engine/agent-draft.ts`。
+
+### 8.4 收尾（fix/agent-create-polish，2026-10-09 用户裁定）
+
+- 「高级」三组保持默认收起，摘要写在组标题行（维持 8.1 第 1 条）。
+- 起草限频：多实例部署前改成共享计数，记在 LAUNCH-CHECKLIST 第 10 节；每日上限暂不按套餐区分。
+- 编辑页的开场问题改成芯片，与新建页摘要卡共用 `src/features/agents/StarterChips.tsx`（满 4 条不再给「添加」并写明上限；查看者只看芯片）。8.1 第 3 条作废。
+- 界面上的「调试」全部改叫「试用」（三语）：会话列表的标记与类型筛选、试用会话的默认名前缀「试用 · 」、试用栏的各条提示与错误。数据里的会话类型仍是 `debug`；迁移 1758000028500 只认旧数据，改成写死的旧前缀（三语的「调试 · 」），不受新前缀影响。copy-style 术语表加「试用」。8.1 第 4 条作废。
+- 资产库里的 Agent 行显示它的头像（看得到的取 bootstrap 里的头像；回收站里的用摘要里的底色 + 首字），不再是通用的类型图标。8.1 第 6 条作废。
+- 开场问题改成芯片后，「基本」页签实测：设置项 5（头像、名称、它负责做什么、一句话介绍、模型；开场问题是芯片组）、说明文字 1 段、1.1 屏（原 1.3）。

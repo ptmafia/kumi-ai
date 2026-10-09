@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { templateSlots } from "@/features/conversation/templateParams";
 import { t } from "@/lib/i18n";
 import { FIELD_LABEL, LIMITS } from "../model";
+import { StarterChips } from "../StarterChips";
 import { Pick } from "@/components/Field";
 import { Label } from "@/components/ui/label";
 import { AvatarPicker } from "../avatar/AvatarPicker";
@@ -81,71 +82,23 @@ export function BasicTab({ form, readOnly, data }: SectionProps) {
           />
         )}
       </FormField>
-      <StartersEditor form={form} readOnly={readOnly} />
+      <div className="flex flex-col gap-1.5">
+        <span className="text-ui font-medium text-ink">{FIELD_LABEL.starters}</span>
+        <StarterChips
+          id={fieldDomId("starters")}
+          starters={d.starters}
+          readOnly={readOnly}
+          onChange={(s) => form.set("starters", s)}
+          error={form.shown.starters ?? Object.entries(form.shown).find(([k]) => k.startsWith("starters."))?.[1]}
+          emptyHint={t("显示在首页输入框下方，点一下填进输入框。")}
+        />
+      </div>
       <FormField field="providerId" label={t("模型")} error={form.shown.providerId} help={d.providerId === "demo" ? t("演示模型只走固定流程，处理真实任务请选一个模型连接。") : undefined}>
         {(a) => (
           <Pick label={FIELD_LABEL.providerId} value={d.providerId} onChange={(v) => form.set("providerId", v)} options={providerOptions(data.resources, d.providerId, data.settings.defaultProviderId)} {...a} {...guard} />
         )}
       </FormField>
     </Group>
-  );
-}
-
-/** 开场问题（spec §9.2、§15.1）：可以添加或删除，最多 4 条，每条不超过 120 字。空行保存时丢掉。 */
-function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnly">) {
-  const list = form.draft.starters;
-  const full = list.length >= LIMITS.starters;
-  const update = (i: number, v: string) => form.set("starters", list.map((s, j) => (j === i ? v : s)));
-  return (
-    <div id={fieldDomId("starters")} tabIndex={-1} className="flex flex-col gap-2 outline-none">
-      <span className="text-ui font-medium text-ink">{FIELD_LABEL.starters}</span>
-      {list.map((s, i) => {
-        const field = `starters.${i}`;
-        const err = form.shown[field];
-        return (
-          <div key={i} className="flex items-start gap-2">
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <Input
-                id={fieldDomId(field)}
-                value={s}
-                maxLength={LIMITS.starter}
-                readOnly={readOnly}
-                aria-label={t("开场问题 {n}", { n: i + 1 })}
-                aria-invalid={err ? true : undefined}
-                aria-describedby={err ? `${fieldDomId(field)}-error` : undefined}
-                placeholder={t("例如：诊断本周落地页的转化漏斗")}
-                onChange={(e) => update(i, e.target.value)}
-                onBlur={() => form.touch(field)}
-              />
-              {err && <FieldError id={`${fieldDomId(field)}-error`}>{err}</FieldError>}
-            </div>
-            {!readOnly && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="mt-0.5"
-                aria-label={t("删除开场问题 {n}", { n: i + 1 })}
-                onClick={() => form.set("starters", list.filter((_, j) => j !== i))}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
-        );
-      })}
-      {list.length === 0 && <p className="m-0 text-caption text-ink-3">{readOnly ? t("没有配置开场问题。") : t("还没有开场问题。")}</p>}
-      {form.shown.starters && <FieldError>{form.shown.starters}</FieldError>}
-      {!readOnly && (
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" disabled={full} onClick={() => form.set("starters", [...list, ""])}>
-            <Plus />
-            {t("添加开场问题")}
-          </Button>
-          {full && <span className="text-caption text-ink-3">{t("最多 {n} 条", { n: LIMITS.starters })}</span>}
-        </div>
-      )}
-      <FieldDescription>{t("显示在首页输入框下方，点一下填进输入框。")}</FieldDescription>
-    </div>
   );
 }
 

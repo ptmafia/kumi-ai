@@ -9,7 +9,7 @@ import { MarkdownBody } from "@/features/conversation/Messages";
 import { LocaleSwitcher } from "@/features/auth/LocaleSwitcher";
 import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { BrandMark } from "./Brand";
+import { KumiLogo } from "@/components/brand/KumiLogo";
 
 export type PublicLink = {
   name: string;
@@ -74,8 +74,7 @@ export function PublicLinkPage({ token }: { token: string }) {
   return (
     <div className="flex h-dvh flex-col bg-canvas text-ink">
       <header className="flex shrink-0 items-center gap-2 border-b border-divider px-5 py-2.5">
-        <BrandMark />
-        <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
+        <KumiLogo height={20} />
         <LocaleSwitcher className="ml-auto" />
       </header>
       {state.status === "loading" && (

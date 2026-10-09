@@ -16,7 +16,7 @@
 //      - 提醒之后模型又重复了：进入收尾轮（下面 2），这一轮不给工具。
 //   2. 收尾轮（turn_end 计数 / 运行时间计时器 → 这里的 enterFinal）
 //      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（before_payload 写 tool_choice none、
-//      transform_context 追加「已达到运行上限……」），这一轮有自己的时间上限（FINAL_TURN_TIMEOUT_MS）与输出上限
+//      transform_context 追加「已达到运行上限……」），这一轮有自己的时间上限（finalTurnTimeoutMs，按运行时间上限算）与输出上限
 //      （FINAL_TURN_MAX_TOKENS）。模型仍调工具（before_tool 一律拦下）或超时，就按原来的停止文案结束。
 //      不适用：评估运行（rec.noWrapUp——评估照原上限打分）、用户停止的运行（取消原因已记下，不进收尾）。
 //
@@ -35,9 +35,17 @@ import { FINAL_BLOCK_TEXT, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TU
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
-/** 收尾轮自己的时间上限（毫秒）：一轮不带工具的作答足够，且小于运行看门狗的宽限（60 秒） */
-export const FINAL_TURN_TIMEOUT_MS = Math.max(1000, Number(process.env.RUN_WRAPUP_TIMEOUT_MS) || 45_000);
-/** 收尾轮的输出上限（token）：写总结用不了更多；Agent 自己的上限更小时用它的 */
+/**
+ * 收尾轮自己的时间上限（毫秒）：按 Agent 的运行时间上限算——十分之一，夹在 15～45 秒之间（一轮不带工具的作答足够；
+ * 上限很长的 Agent（几小时）也只给 45 秒，且始终小于运行看门狗的宽限 60 秒）。RUN_WRAPUP_TIMEOUT_MS 可整体覆盖（测试用）。
+ */
+export function finalTurnTimeoutMs(timeoutSeconds: number): number {
+  const env = Number(process.env.RUN_WRAPUP_TIMEOUT_MS);
+  if (env > 0) return Math.max(1000, env);
+  const limitMs = (Number(timeoutSeconds) > 0 ? Number(timeoutSeconds) : 180) * 1000;
+  return Math.min(45_000, Math.max(15_000, Math.round(limitMs / 10)));
+}
+/** 收尾轮的输出上限（token）：写总结用不了更多；Agent 自己的输出上限（maxTokens）更小时用它的 */
 export const FINAL_TURN_MAX_TOKENS = 4096;
 
 export const MAX_TURNS_REASON = "已达到最大轮数";
@@ -94,6 +102,8 @@ export type LoopGuardState = {
   repeats: number;
   reused: number;
   phase: "normal" | "reminded" | "final";
+  /** 因重复调用提醒过收尾（到上限直接进收尾轮的不算） */
+  reminded: boolean;
   /** 提醒已经进过一次模型请求（之后的重复才算「提醒后仍重复」） */
   remindSeen: boolean;
   wrapUp?: Wrap;
@@ -117,6 +127,7 @@ function newState(rec: RunRecord): LoopGuardState {
     repeats: 0,
     reused: 0,
     phase: "normal",
+    reminded: false,
     remindSeen: false,
     finalRequested: false,
     summarized: false,
@@ -159,6 +170,7 @@ function notice(rec: RunRecord, text: string): void {
 function remind(rec: RunRecord, st: LoopGuardState): void {
   if (st.phase !== "normal") return;
   st.phase = "reminded";
+  st.reminded = true;
   inc("run_guard_total", { action: "remind" });
   notice(rec, NOTICE_REMIND);
 }
@@ -176,7 +188,7 @@ export function enterFinal(rec: RunRecord, cause: Wrap): void {
   notice(rec, cause === "loop" ? NOTICE_FINAL_LOOP : cause === "timeout" ? NOTICE_FINAL_TIME : NOTICE_FINAL_TURNS);
   const timer = setTimeout(() => {
     if (runOf(rec.runId) === rec) requestRunCancel(rec.runId, stopReason(st));
-  }, FINAL_TURN_TIMEOUT_MS);
+  }, finalTurnTimeoutMs(rec.agent.data.timeoutSeconds));
   timer.unref?.();
   st.finalTimer = timer;
 }
@@ -325,16 +337,12 @@ export function loopGuardTurnEnd(
     if (st.finalRequested) return { stop: stopReason(st) };
     return {};
   }
+  // 评估运行（或已有取消原因）到上限照旧直接停
+  if (limitReached && !canWrapUp(rec)) return { stop: MAX_TURNS_REASON };
   if (st.phase === "reminded" && st.remindSeen && repeatedThisTurn) enterFinal(rec, "loop");
   else if (sameBatch) remind(rec, st);
-  if (limitReached) {
-    if (st.phase === "final") return {};
-    if (canWrapUp(rec)) {
-      enterFinal(rec, "max_turns");
-      return {};
-    }
-    return { stop: MAX_TURNS_REASON };
-  }
+  // 已因重复进了收尾轮时不重复进入（enterFinal 自己判）
+  if (limitReached) enterFinal(rec, "max_turns");
   return {};
 }
 
@@ -347,7 +355,7 @@ export function summarizeGuard(rec: RunRecord | undefined): RunGuard | null {
   return {
     repeats: st.repeats,
     reused: st.reused,
-    reminded: st.phase !== "normal",
+    reminded: st.reminded,
     ...(st.wrapUp ? { wrapUp: st.wrapUp, summarized: st.summarized } : {}),
   };
 }

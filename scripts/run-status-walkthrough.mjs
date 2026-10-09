@@ -520,7 +520,7 @@ try {
       await until(async () => /· 3 秒/.test((await docRects()).bylineText), 6000, "3 秒计时");
       await until(async () => (await p.locator("[data-run-hint]").count()) > 0, 20000, "15 秒说明");
       check(/完成后侧栏会标出来/.test(await p.locator("[data-run-hint]").innerText()), "15 秒说明不对");
-      check(await hintVisible(), "15 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox()));
+      await until(hintVisible, 3000, "15 秒说明在窗口里看得见").catch(async () => check(false, "15 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
       check(/· 1[5-9] 秒/.test((await docRects()).bylineText), "15 秒时计时不对：" + (await docRects()).bylineText);
       await shot("15秒说明");
       const SIZES = [
@@ -582,7 +582,7 @@ try {
       const wait = 61000 - (Date.now() - t0);
       if (wait > 0) await sleep(wait);
       await until(async () => /1 分多钟/.test((await p.locator("[data-run-hint]").innerText().catch(() => "")) || ""), 8000, "60 秒说明");
-      check(await hintVisible(), "60 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox()));
+      await until(hintVisible, 3000, "60 秒说明在窗口里看得见").catch(async () => check(false, "60 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
       check((await p.locator("[data-run-hint]").getAttribute("data-run-hint")) === "long", "60 秒说明的标记不对");
       check(/1 分 0\d 秒/.test((await docRects()).bylineText), "60 秒后计时写法不对：" + (await docRects()).bylineText);
       check(/运行中 · 1 分/.test(await p.locator("[data-run-status]").innerText()), "底栏总时长不对");

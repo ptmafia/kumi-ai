@@ -4,7 +4,8 @@
 //   点示例 → 起草 → 摘要卡原地改（名称、指令、去掉 / 加上能力、开场问题）→ 补一句要求换一版（改过要确认）→
 //   上传头像（取景、五档预览）→ 创建并试用（存成草稿、落到试用、输入框有焦点）→ 编辑页 4 个页签（高级三组展开）→
 //   换成表情头像并保存 → 历史版本里有「头像」→ 起草失败给「重试 / 手动填写」→ 第一次用的人看得懂（首屏只有一个问题、一个输入框、示例）。
-// 第四轮真实模型走查后加的：起草默认只选只读能力，会写的（创建技能）在「可以再加」里、默认不选；产出资产、长期记忆不默认开；
+// 第四轮真实模型走查后加的：起草默认只选只读能力，会写的（其他 Agent）在「可以再加」里、默认不选；产出资产、长期记忆不默认开；
+//   「权限」行（编辑页「高级 · 权限」那一组）：模型要全开、描述没需要就全关，原地改；运行限制默认 200 轮、6 小时；
 //   取消新建问「放弃这个新 Agent？」；试用里等你回答时刷新编辑页，试用会话接回（提问还在）；等你回答时底栏计时停住、
 //   试用栏底栏的运行状态在 1280×800 / 1280×640 / 420 不截断；回答后「用时」的悬停提示写「另等你 N」。
 // 几何：1280×800、1280×640、420×800 × 中英日：新建页（描述、确认卡、头像弹层）与编辑页 4 个页签——不裁切、没有横向滚动、
@@ -69,8 +70,10 @@ const DRAFTS = {
       (refined ? "\n渠道以小红书为主：笔记选题、达人合作和投放节奏分开写。" : ""),
     emoji: refined ? "📕" : "📣",
     color: refined ? "violet" : "teal",
-    // 「创建技能」是会写的能力：描述没提到沉淀技能，服务端把它挪进「可以再加」
-    capabilities: [{ handle: "T1", reason: "算预算和转化率" }, { handle: "Z9", reason: "目录里没有" }, ...(/(B\d+) 创建技能/.exec(system) ? [{ handle: /(B\d+) 创建技能/.exec(system)[1], reason: "把这套做法沉淀成技能" }] : [])],
+    // 「落地页诊断」是其他 Agent（会交出工作）：描述没提到交给它，服务端把它挪进「可以再加」
+    capabilities: [{ handle: "T1", reason: "算预算和转化率" }, { handle: "Z9", reason: "目录里没有" }, ...(/(A\d+) 落地页诊断/.exec(system) ? [{ handle: /(A\d+) 落地页诊断/.exec(system)[1], reason: "诊断活动落地页" }] : [])],
+    // 模型想把权限全开：描述里没有对应需要，服务端全部关掉
+    permissions: { memoryWrite: true, sandboxTools: true, skillCreator: true, integrationCreator: true },
     starters: ["帮我策划双 11 大促", "预算 20 万，怎么分配渠道", "复盘上次会员日活动"],
     interactiveCards: true,
     suggestions: [{ name: "Google Sheets", reason: "把预算表写进表格" }],
@@ -287,6 +290,10 @@ try {
   // ---- 加模型
   const prov = await api("POST", "/resources", { kind: "provider", name: "DeepSeek Flash", data: { protocol: "openai", baseUrl: modelBase, model: "fake-draft" }, secret: "sk-walk" });
   check(prov.status === 201, "建模型连接失败：" + JSON.stringify(prov.body));
+  // 一个已发布的其他 Agent：起草会推荐它，但描述没提到交给它，所以在「可以再加」里
+  const helperAgent = await api("POST", "/resources", { kind: "agent", name: "落地页诊断", data: { prompt: "你负责诊断落地页的转化问题。", providerId: prov.body.id, description: "定位转化下降的页面和环节" } });
+  check(helperAgent.status === 201, "建落地页诊断失败");
+  check((await api("POST", `/agents/${helperAgent.body.id}/publish`, {})).status === 200, "发布落地页诊断失败");
 
   await step("第一次用的人：首屏只有一个问题、一个输入框和示例", async () => {
     // 模型是经接口加的：整页刷新拿新的 bootstrap
@@ -324,7 +331,9 @@ try {
     check(chips.some((c) => c.includes("指标计算器")), "推荐的能力里应有「指标计算器」：" + chips.join("|"));
     check(chips.length === 2, "工具 1 个 + 默认开着的交互卡片（产出资产、长期记忆不再默认开），越界的已过滤：" + chips.join("|"));
     const more = await p.locator("[data-capability-more] button").allInnerTexts();
-    check(more.length === 1 && more[0].includes("创建技能"), "会写的「创建技能」应在「可以再加」里、默认不选：" + more.join("|"));
+    check(more.length === 1 && more[0].includes("落地页诊断"), "其他 Agent 应在「可以再加」里、默认不选：" + more.join("|"));
+    const perm = await card().locator("[data-permission-summary]").innerText();
+    check(perm === "写入前需确认", "模型要全开的权限应被关掉，只剩「写入前需确认」：" + perm);
     await p.locator("[data-suggestions]").getByText("建议连接 Google Sheets").waitFor();
     await p.getByText(/起草推荐的 1 个能力不在这个工作空间里/).waitFor();
     await geometry("确认卡");
@@ -345,14 +354,26 @@ try {
     const prompt = p.locator("textarea#agent-create-prompt");
     await prompt.fill((await prompt.inputValue()) + "\n活动结束后一周内给出复盘。");
     // 「可以再加」点一下加上；「+ 添加」里勾上长期记忆、再从芯片上移除
-    await card().getByRole("button", { name: "添加「创建技能」" }).click();
+    await card().getByRole("button", { name: "添加「落地页诊断」" }).click();
     await card().getByRole("button", { name: "添加", exact: true }).first().click();
     await p.getByRole("checkbox", { name: "长期记忆" }).click();
     await p.keyboard.press("Escape");
     await card().getByRole("button", { name: "移除「长期记忆」" }).click();
     const chips = await p.locator("[data-capability-chips] > span").allInnerTexts();
-    check(chips.some((c) => c.includes("创建技能")) && !chips.some((c) => c.includes("长期记忆")), "能力芯片没有按操作变化：" + chips.join("|"));
+    check(chips.some((c) => c.includes("落地页诊断")) && !chips.some((c) => c.includes("长期记忆")), "能力芯片没有按操作变化：" + chips.join("|"));
     check(!(await p.locator("[data-capability-more]").count()), "加上之后「可以再加」里就没有了");
+    // 「权限」行原地改：开沙箱工具与允许创建技能
+    await card().getByRole("button", { name: "修改权限" }).click();
+    const pop = p.locator("[data-slot=popover-content]");
+    await pop.getByRole("switch", { name: "沙箱工具" }).click();
+    await pop.getByRole("switch", { name: "沙箱里的操作也要确认" }).waitFor();
+    await pop.getByRole("switch", { name: "允许创建技能" }).click();
+    check(!(await pop.getByRole("switch", { name: "Solo 模式" }).count()), "Solo 不在新建页开");
+    await geometry("权限弹层", "[data-slot=popover-content]");
+    await shot("权限-原地改");
+    await p.keyboard.press("Escape");
+    const perm = await card().locator("[data-permission-summary]").innerText();
+    check(perm === "写入前需确认 · 沙箱开 · 可创建技能", "权限摘要没有跟着变：" + perm);
     await p.locator("[data-starter-chips] button").filter({ hasText: "帮我策划双 11 大促" }).click();
     await p.getByRole("textbox", { name: "开场问题 1" }).fill("帮我策划双 11 大促，预算 30 万");
     await p.keyboard.press("Enter");
@@ -390,9 +411,13 @@ try {
     await p.locator("[data-slot=popover-content]").getByRole("button", { name: "使用", exact: true }).click();
     await card().locator('[data-avatar="image"]').waitFor();
   });
-  await step("换一版之后再改能力", async () => {
-    await card().getByRole("button", { name: "添加「创建技能」" }).click();
-    await card().getByRole("button", { name: "移除「创建技能」" }).waitFor();
+  await step("换一版之后再改能力与权限", async () => {
+    await card().getByRole("button", { name: "添加「落地页诊断」" }).click();
+    await card().getByRole("button", { name: "移除「落地页诊断」" }).waitFor();
+    await card().getByRole("button", { name: "修改权限" }).click();
+    await p.locator("[data-slot=popover-content]").getByRole("switch", { name: "允许创建技能" }).click();
+    await p.keyboard.press("Escape");
+    await card().locator("[data-permission-summary]").getByText("写入前需确认 · 可创建技能").waitFor();
   });
   let agentId = "";
   await step("创建并试用-存成草稿、落到试用", async () => {
@@ -407,7 +432,9 @@ try {
     check(a.data.status === "draft", "新建应是草稿");
     check(a.name === "小红书活动策划助手", "名称不对：" + a.name);
     check(a.data.avatar?.type === "image" && a.data.avatar.data.startsWith("data:image/") && a.data.avatar.thumb, "头像应是图片（256 + 64）");
-    check(a.data.toolIds.length === 1 && a.data.interactiveUi === true && a.data.skillCreator === true && a.data.artifactEnabled === false, "能力不对：" + JSON.stringify({ t: a.data.toolIds, s: a.data.skillCreator, art: a.data.artifactEnabled }));
+    check(a.data.toolIds.length === 1 && a.data.interactiveUi === true && a.data.skillCreator === true && a.data.artifactEnabled === false && a.data.subAgentIds.length === 1, "能力不对：" + JSON.stringify({ t: a.data.toolIds, s: a.data.skillCreator, art: a.data.artifactEnabled, sub: a.data.subAgentIds }));
+    check(a.data.soloMode === false && a.data.autoApprove.length === 0 && a.data.sandboxTools === false && a.data.memoryWrite === false, "权限不对：" + JSON.stringify({ solo: a.data.soloMode, auto: a.data.autoApprove, sb: a.data.sandboxTools }));
+    check(a.data.maxTurns === 200 && a.data.timeoutSeconds === 21600, "运行限制应默认 200 轮、6 小时：" + JSON.stringify([a.data.maxTurns, a.data.timeoutSeconds]));
     check(a.data.starters.length === 3 && a.data.description.includes("小红书"), "开场问题或介绍不对");
     const boot = (await api("GET", "/bootstrap")).body.resources.find((r) => r.id === agentId);
     check(boot.data.avatar.thumb && !boot.data.avatar.data, "bootstrap 只带缩略图");
@@ -540,6 +567,10 @@ try {
         }
         await p.getByRole("switch", { name: "Solo 模式" }).waitFor();
         await p.getByRole("spinbutton", { name: "最大轮数" }).waitFor();
+        const limits = await p.getByRole("button", { name: /^运行限制/ }).innerText();
+        check(/200 轮 · 6 小时/.test(limits) && !/21600/.test(limits), "运行限制组摘要应写 200 轮 · 6 小时：" + limits);
+        await p.getByText("现在是 6 小时。", { exact: false }).first().waitFor();
+        await p.getByText("等你确认或回答的时间不算", { exact: false }).first().waitFor();
       }
       if (tab === "capabilities") {
         await p.getByRole("button", { name: "添加能力" }).click();
@@ -588,7 +619,7 @@ try {
     await p.locator('header[aria-label="编辑器页头"]').getByRole("button", { name: "保存", exact: true }).click();
     await p.getByRole("tab", { name: "高级", selected: true }).waitFor();
     await p.waitForFunction(() => document.activeElement?.id === "agent-field-maxTurns", null, { timeout: 5000 });
-    await p.getByRole("spinbutton", { name: "最大轮数" }).fill("12");
+    await p.getByRole("spinbutton", { name: "最大轮数" }).fill("200");
   });
   await step("起草失败-给重试与手动填写", async () => {
     await p.goto(base + "/#/agents/new");

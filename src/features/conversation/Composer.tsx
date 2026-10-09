@@ -92,7 +92,7 @@ type Props = {
   approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string };
   /**
    * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2，2026-10-09 方案 A）：点名了就在输入框开头显示
-   * 「↪ Y ×」、上方一行「接下来由 Y 回答 · × 改回 X」；光标在开头按退格也改回。底栏不显示 Agent。
+   * 「↪ Y ×」、上方一行「这条由 Y 回答 · × 改回 X」；光标在开头按退格也改回。底栏不显示 Agent。
    */
   mention?: MentionProps;
   /** `@` 选择器最上面的「请它来回答」组（只有会话里有）；不给就只列资产 */

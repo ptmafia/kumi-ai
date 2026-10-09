@@ -29,7 +29,7 @@ test("1. 点名标记（2026-10-09 方案 A 取代底栏「谁来回答」）：
   assert.doesNotMatch(name[0], /\bhidden\b/, "窄屏不藏名字");
   assert.match(name[0], /truncate/);
   assert.match(name[0], /min-width:3em/, "长名字至少留出开头几个字");
-  assert.match(name[0], /title="接下来由「走查 3 · 计算器助手」回答"/, "悬停看全名");
+  assert.match(name[0], /title="这条由「走查 3 · 计算器助手」回答"/, "悬停看全名");
   // 短名字不加最小宽度（不留空白）
   assert.doesNotMatch(renderToStaticMarkup(h(MentionToken, { agent: agent("ag_s", "小A"), main: X, onClear: noop })), /min-width/);
 });

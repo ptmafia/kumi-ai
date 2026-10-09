@@ -92,7 +92,7 @@ test("点名标记「↪ Y ×」：浅品牌底色 + ↪、没有 ⌄；× 读�
   assert.match(html, /^<span data-mention-token="true" role="group" aria-label="点名：品牌审核"[^>]*class="[^"]*bg-accent-soft[^"]*text-accent-ink/);
   assert.match(html, /lucide-corner-down-right/);
   assert.doesNotMatch(html, /lucide-chevron-down/);
-  assert.match(html, /title="接下来由「品牌审核」回答"[^>]*>品牌审核</, "名字截断，全名在悬停里");
+  assert.match(html, /title="这条由「品牌审核」回答"[^>]*>品牌审核</, "名字截断，全名在悬停里");
   assert.match(html, /<button[^>]*aria-label="改回由「投放助手」回答"[^>]*class="[^"]*size-6/);
   const locked = renderToStaticMarkup(h(MentionToken, { agent: Y, main: X, onClear: noop, locked: "当前运行结束后再请其他 Agent 回答" }));
   assert.match(locked, /<button[^>]*disabled=""/);
@@ -107,10 +107,10 @@ test("「+」菜单的「请其他 Agent 回答」：只列能点名的（不含
   assert.match(html, /mention-picker-list-0[\s\S]*?品牌审核[\s\S]*?点名[\s\S]*?mention-picker-list-1[\s\S]*?数据分析/);
 });
 
-test("输入框上方一行：「接下来由 Y 回答」+ 按 Y 的设置的说明（窄屏收起）+「× 改回 X」", () => {
+test("输入框上方一行：「这条由 Y 回答」（发送后自动改回，不说「接下来」）+ 按 Y 的设置的说明（窄屏收起）+「× 改回 X」", () => {
   const html = renderToStaticMarkup(h(MentionNote, { agent: Y, main: X, onClear: noop }));
   assert.match(html, /data-mention-note/);
-  assert.match(html, /接下来由 <b[^>]*>品牌审核<\/b> 回答/);
+  assert.match(html, /这条由 <b[^>]*>品牌审核<\/b> 回答/);
   assert.match(html, /hidden[^"]*@min-\[560px\]\/note:inline[^>]*> · 推理深度与确认方式按它的设置/);
   assert.match(html, /<button[^>]*aria-label="改回由「投放助手」回答"[\s\S]*?改回投放助手/);
 });

@@ -45,7 +45,7 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
       <CornerDownRight className="size-3 shrink-0" aria-hidden />
       <span
         data-mention-name
-        title={t("接下来由「{name}」回答", { name: agent.name })}
+        title={t("这条由「{name}」回答", { name: agent.name })}
         className="min-w-0 truncate font-medium"
         style={Array.from(agent.name).length > 3 ? { minWidth: "3em" } : undefined}
       >
@@ -68,11 +68,11 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
 }
 
 /**
- * 输入框上方一行：「↪ 接下来由 Y 回答 · 推理深度与确认方式按它的设置　× 改回 X」。
+ * 输入框上方一行：「↪ 这条由 Y 回答 · 推理深度与确认方式按它的设置　× 改回 X」。
  * 底栏不再显示 Agent，「现在用的是 Y 的配置」在这里写明；窄处（< 560px）只留短句。
  */
 export function MentionNote({ agent, main, onClear, locked }: { agent: AgentLike; main: AgentLike; onClear: () => void; locked?: string | null }) {
-  const [before, after = ""] = t("接下来由 {name} 回答").split("{name}");
+  const [before, after = ""] = t("这条由 {name} 回答").split("{name}");
   const detail = t("推理深度与确认方式按它的设置");
   return (
     <div data-mention-note className="@container/note">

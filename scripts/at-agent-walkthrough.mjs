@@ -394,7 +394,7 @@ try {
     check((await box().inputValue()) === "", "「@查询词」没有删掉");
     check((await box().getAttribute("placeholder")) === `给 ${LONG} 发消息`, "提示语没有换成 Y：" + (await box().getAttribute("placeholder")));
     const note = (await p.locator("[data-mention-note]").innerText()).replace(/\s+/g, " ");
-    check(note.includes(`接下来由 ${LONG} 回答`) && note.includes("改回营销助手"), "上方一行不对：" + note);
+    check(note.includes(`这条由 ${LONG} 回答`) && note.includes("改回营销助手"), "上方一行不对：" + note);
     check(note.includes("推理深度与确认方式按它的设置"), "宽屏上方一行没有写按 Y 的设置：" + note);
     check((await p.locator("[data-mention-token] button").getAttribute("aria-label")) === "改回由「营销助手」回答", "× 的读屏名不对");
     check((await p.locator("[data-mention-token]").locator(".lucide-chevron-down").count()) === 0, "点名标记不该有 ⌄");

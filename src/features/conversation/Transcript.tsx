@@ -42,6 +42,18 @@ import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
 // Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
 import { t as tr } from "@/lib/i18n";
+import { guardNotices as noticesOfGuard, limitedSummary } from "../../../shared/run-guard";
+import type { RunGuard } from "../../../shared/types";
+
+// 同一份 runs.guard 给同一个数组：TurnView 是 memo 的，每次渲染新建数组会让所有轮次重渲染
+const noticeCache = new WeakMap<RunGuard, readonly string[]>();
+const NO_NOTICES: readonly string[] = [];
+function guardNotices(g: RunGuard | undefined): readonly string[] {
+  if (!g) return NO_NOTICES;
+  let v = noticeCache.get(g);
+  if (!v) noticeCache.set(g, (v = noticesOfGuard(g)));
+  return v;
+}
 
 /** 本会话的资产，按卡片位置分好（spec §7.5）：挂在步骤下的按 id 查；消息里识别出的按文本项 id 查；其余放末尾。 */
 export type ConversationArtifacts = {
@@ -56,7 +68,7 @@ export type ConversationArtifacts = {
 };
 
 /** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
-export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number };
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; guard?: RunGuard };
 
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
 
@@ -250,8 +262,10 @@ type TurnViewProps = {
   activity?: RunActivity | null;
   /** 推理累计时长：实时的与落库的取大的 */
   reasoningMs?: number;
-  /** 这一轮的运行结束了但没完成：failed 没能完成 · stopped 已停止 */
-  ended?: "failed" | "stopped";
+  /** 这一轮的运行结束了但没完成：failed 没能完成 · stopped 已停止 · limited 达到上限、收尾轮给出了总结（运行保护） */
+  ended?: "failed" | "stopped" | "limited";
+  /** 运行保护的提示（runs.guard，重新打开会话时补上；这一轮已经有同样的提示时不重复） */
+  guardNotices?: readonly string[];
   /** 这一轮运行的总用时（运行结束后） */
   durationMs?: number | null;
   reviews?: ReadonlyMap<string, SessionReview>;
@@ -464,6 +478,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           {renderItem(i)}
         </MessageBoundary>
       ))}
+      {(v.guardNotices ?? [])
+        .filter((text) => !t.items.some((i) => i.type === "notice" && i.text === text))
+        .map((text) => (
+          <NoticeLine key={"guard-" + text} tone="info" text={text} />
+        ))}
       {failNote && (
         <p role="note" className="m-0 flex items-center gap-1.5 text-caption text-err-fg">
           <CircleAlert aria-hidden className="size-3.5 shrink-0" />
@@ -523,7 +542,7 @@ export function Transcript(p: TranscriptProps) {
         const isLast = t === last;
         const info = p.runInfo?.(t);
         const live = isLast ? p.liveRun : null;
-        const ended = !live?.activity && info ? (info.status === "failed" ? "failed" : info.status === "cancelled" ? "stopped" : undefined) : undefined;
+        const ended = !live?.activity && info ? (info.status === "failed" ? "failed" : info.status === "cancelled" ? "stopped" : info.status === "completed" && limitedSummary(info.guard) ? "limited" : undefined) : undefined;
         const mv = t.user?.mention ? (p.mentionView?.(t.user.mention) ?? { name: t.user.mention.name }) : null;
         return (
         <TurnView
@@ -533,6 +552,7 @@ export function Transcript(p: TranscriptProps) {
           activity={live?.activity ?? null}
           reasoningMs={Math.max(live?.reasoningMs ?? 0, info?.reasoningMs ?? 0)}
           ended={ended}
+          guardNotices={info && !live?.activity ? guardNotices(info.guard) : undefined}
           durationMs={info?.durationMs ?? null}
           agent={agent}
           bylineName={by?.name}

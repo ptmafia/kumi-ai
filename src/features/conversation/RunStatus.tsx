@@ -64,9 +64,12 @@ export function LiveHint({ activity }: { activity: RunActivity }) {
   );
 }
 
-/** 运行结束但没有完成：没能完成（红）/ 已停止（灰）· 用时 N 秒 */
-export function EndedStatus({ kind, ms }: { kind: "failed" | "stopped"; ms: number | null }) {
-  const text = kind === "failed" ? t("没能完成") : t("已停止");
+/**
+ * 运行结束但没有正常完成：没能完成（红）/ 已停止（灰）/ 已达到上限 · 已给出总结（灰：达到最大轮数或运行时间上限后，
+ * 平台给了一轮不带工具的收尾、模型写出了总结，server/engine/loop-guard.ts）· 用时 N 秒
+ */
+export function EndedStatus({ kind, ms }: { kind: "failed" | "stopped" | "limited"; ms: number | null }) {
+  const text = kind === "failed" ? t("没能完成") : kind === "limited" ? t("已达到上限 · 已给出总结") : t("已停止");
   return (
     <span data-run-ended={kind} className={cn("flex min-w-0 items-center gap-1", kind === "failed" ? "text-err-fg" : "text-ink-3")}>
       <span aria-hidden>·</span>

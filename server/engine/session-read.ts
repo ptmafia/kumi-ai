@@ -19,8 +19,18 @@ import type { ChatMessage, SubRun } from "../../shared/types";
 export const RUN_SUMMARY_COLUMNS = {
   id: true, sessionId: true, status: true, mode: true, inputTokens: true,
   outputTokens: true, turns: true, toolCalls: true, error: true,
-  createdAt: true, finishedAt: true, cost: true, agentId: true, reasoningMs: true,
+  createdAt: true, finishedAt: true, cost: true, agentId: true, reasoningMs: true, guard: true,
 } as const;
+
+/** runs.guard（JSON 文本）→ 对象；没有或坏了就不带这个键 */
+export function parseRunGuard(raw: unknown): import("../../shared/types").RunGuard | undefined {
+  if (typeof raw !== "string" || !raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
 
 function messageText(m: any): string {
   return typeof m.content === "string"
@@ -119,7 +129,12 @@ export async function readSessionDetail(
     select: { ...RUN_SUMMARY_COLUMNS, lane: true, parentRunId: true, parentToolCallId: true },
     order: { createdAt: "ASC" },
   })) as any[];
-  const runs = allRuns.filter((r) => !r.lane).map(({ lane: _l, parentRunId: _p, parentToolCallId: _t, ...rest }) => rest);
+  const runs = allRuns
+    .filter((r) => !r.lane)
+    .map(({ lane: _l, parentRunId: _p, parentToolCallId: _t, guard, ...rest }) => {
+      const g = parseRunGuard(guard);
+      return g ? { ...rest, guard: g } : rest;
+    });
   // 每次运行由谁回答（会话里 @ 点名时不是主 Agent）：名字取运行快照里的，Agent 删了也能显示。每个 Agent 只读一份快照
   const firstRunOf = new Map<string, string>();
   for (const r of runs) if (r.agentId && !firstRunOf.has(r.agentId)) firstRunOf.set(r.agentId, r.id);

@@ -58,6 +58,12 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
         </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
         {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{t("等待你确认")}</span>}
+        {/* 运行保护：与之前某一步完全相同的调用没有再执行，平台直接复用了那一步的结果 */}
+        {step.reused !== undefined && (
+          <span className="shrink-0 text-caption text-ink-3" data-step-reused={step.reused}>
+            {t("重复调用，已复用结果")}
+          </span>
+        )}
         <span className="ml-auto shrink-0 font-sans text-micro tabular-nums text-ink-3">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-fast", open && "rotate-90")} />
       </button>
@@ -133,6 +139,7 @@ export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: St
     sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
     sum.failed ? t("{n} 个失败", { n: sum.failed }) : "",
     stopped ? t("{n} 个未完成", { n: stopped }) : "",
+    sum.reused ? t("{n} 个重复调用已复用结果", { n: sum.reused }) : "",
   ].filter(Boolean);
   // 还在进行（展开且有步骤在跑）时不给摘要：摘要只在收起时出现
   const showSummary = !open;

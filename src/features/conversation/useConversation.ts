@@ -32,6 +32,7 @@ import { uploadAttachment } from "./uploads";
 import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages, useUploadPreviews } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo } from "./Transcript";
+import { limitedSummary } from "../../../shared/run-guard";
 import { formatElapsed, runActivity } from "./runActivity";
 import { lastTurnSteps } from "./RunStatus";
 import type { PendingApproval, Turn } from "./types";
@@ -521,7 +522,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           ? t("没能完成：{error}", { error: live.error ?? "" })
           : live.finishedStatus === "cancelled" || live.finishedStatus === "interrupted"
             ? t("已停止")
-            : time
+            : limitedSummary(live.finishedGuard)
+              ? t("已达到上限，已给出总结")
+              : time
               ? t("回答完成，用时 {time}", { time })
               : t("回答完成"),
       );
@@ -611,7 +614,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const runInfo = (turn: TurnT): TurnRunInfo | undefined => {
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
     if (!r) return undefined;
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt) : null, reasoningMs: r.reasoningMs ?? 0 };
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt) : null, reasoningMs: r.reasoningMs ?? 0, ...(r.guard ? { guard: r.guard } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

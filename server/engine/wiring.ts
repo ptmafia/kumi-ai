@@ -64,6 +64,8 @@ import {
 import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
+import { canWrapUp, enterFinal, summarizeGuard, TIME_LIMIT_REASON } from "./loop-guard";
+import type { RunGuard } from "../../shared/types";
 import { markSessionRead } from "./session-reads";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
@@ -802,6 +804,8 @@ async function driveKumiRun(
   let runCost = 0;
   /** 模型推理累计时长（毫秒，server/engine/events.ts 记在运行登记上），收尾写进 runs.reasoningMs */
   let reasoningMs = 0;
+  /** 运行保护的摘要（server/engine/loop-guard.ts），收尾写进 runs.guard、run_finished 与审计 */
+  let runGuard: RunGuard | null = null;
   let rootSpan: ReturnType<typeof openRootSpan> | undefined;
   let stopCommandPoll: (() => Promise<void>) | undefined;
   /** 会话的参与者（主 Agent + 回答过的 + 这次的，server/engine/mention.ts） */
@@ -844,7 +848,12 @@ async function driveKumiRun(
     timeoutTimer = setTimeout(() => {
       const left = timeLeft();
       if (left > 0) return armTimeout(left);
-      harnessCancelReasons.set(runId, "已达到运行时间上限");
+      // 运行保护（server/engine/loop-guard.ts）：先给模型一轮不带工具的收尾，收尾轮有自己的时间上限，到点再按原文案停止。
+      // 评估运行、已有取消原因（用户停止等）、已经在收尾轮的不再进入。
+      const rec = runOf(runId);
+      if (rec && harnessRunLanes.has(runId) && rec.guard?.phase !== "final" && canWrapUp(rec)) return enterFinal(rec, "timeout");
+      if (rec?.guard?.phase === "final") return;
+      harnessCancelReasons.set(runId, TIME_LIMIT_REASON);
       if (harnessRunLanes.has(runId)) abortRunCascade(runId);
     }, ms);
   };
@@ -1179,7 +1188,9 @@ async function driveKumiRun(
       let mention: MentionPrompt | undefined;
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}) });
+      // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）
+      const isEval = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }))?.kind === "eval";
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(isEval ? { noWrapUp: true } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
@@ -1347,8 +1358,9 @@ async function driveKumiRun(
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
       reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
+      runGuard = summarizeGuard(runOf(runId));
       if (rootSpan) {
-        rootSpan.span.setAttributes({ status: finalStatus, turns: runOf(runId)?.turns ?? 0, cost: runCost });
+        rootSpan.span.setAttributes({ status: finalStatus, turns: runOf(runId)?.turns ?? 0, cost: runCost, ...(runGuard ? { guard: JSON.stringify(runGuard) } : {}) });
         rootSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
       }
       unregisterRun?.();
@@ -1461,6 +1473,7 @@ async function driveKumiRun(
             toolCalls,
             cost: runCost,
             reasoningMs,
+            guard: runGuard ? JSON.stringify(runGuard) : null,
             error: finalError || null,
             finishedAt: now(),
           },
@@ -1479,6 +1492,7 @@ async function driveKumiRun(
             inputTokens,
             outputTokens,
             toolCalls,
+            ...(runGuard ? { guard: runGuard } : {}),
           }),
           createdAt: now(),
         });
@@ -1501,6 +1515,8 @@ async function driveKumiRun(
         (e instanceof Error ? e.message : String(e)),
     );
   }
+  // 运行保护留痕（操作审计）：平台替用户干预了这次运行——复用了结果、提醒收尾或进了收尾轮
+  if (settledHere && runGuard) await audit(ctx, "run.guard", runId, { sessionId, agentId: agent.id, status: finalStatus, ...runGuard });
   // 运行结束钩子（自动评估等）：只通知顶层运行、只由真正收尾了它的实例通知一次；订阅者出错不影响这里
   if (settledHere) fireRunFinished({ workspaceId: ctx.workspaceId, userId: ctx.userId, runId, sessionId, agentId: agent.id, status: finalStatus, demo: cfg.providerId === "demo" });
   // 评审 I2：nextRun 队列的语义是"本次运行结束后作为新一轮开始"。harness 本身不会驱动它

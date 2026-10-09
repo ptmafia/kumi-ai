@@ -18,10 +18,11 @@ import type { HarnessEvent, HookHandler } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { runOf } from "./run-context";
 import { requestRunCancel } from "./concurrency";
+import { loopGuardTurnEnd, MAX_TURNS_REASON } from "./loop-guard";
 
 export type GenerationConfig = { temperature: number; maxTokens: number };
 
-export const MAX_TURNS_REASON = "已达到最大轮数";
+export { MAX_TURNS_REASON };
 
 export function patchPayload(payload: unknown, model: Model<Api>, cfg: GenerationConfig): unknown {
   if (!payload || typeof payload !== "object") return payload;
@@ -85,16 +86,18 @@ export function turnLimitReached(turns: number, maxTurns: number): boolean {
   return maxTurns > 0 && turns >= maxTurns;
 }
 
-/** turn_end 监听器：达到 maxTurns 时请求中止这次运行。注册到 harness.events.on("turn_end")。 */
+/**
+ * turn_end 监听器：计轮数，交给运行保护（server/engine/loop-guard.ts）判重复与上限。注册到 harness.events.on("turn_end")。
+ * 达到 maxTurns 时先给一轮不带工具的收尾（评估运行除外），收尾轮仍调工具才中止。
+ * 只在"这一轮还要继续"（有工具结果，模型下一轮还会被调用）时才算超限：第 N 轮正常作答
+ * 收尾的运行不是超限（评审 I1；旧运行时同样只在最后一条是 toolResult 时判 limited）。
+ */
 export function createTurnGuard(): (event: Extract<HarnessEvent, { type: "turn_end" }>) => void {
   return (event) => {
     const rec = runOf(event.runId);
     if (!rec) return;
     rec.turns += 1;
-    // 只在"这一轮还要继续"（有工具结果，模型下一轮还会被调用）时才中止：第 N 轮正常作答
-    // 收尾的运行不是超限（评审 I1；旧运行时同样只在最后一条是 toolResult 时判 limited）。
-    if (event.toolResults.length > 0 && turnLimitReached(rec.turns, rec.agent.data.maxTurns)) {
-      requestRunCancel(event.runId, MAX_TURNS_REASON);
-    }
+    const verdict = loopGuardTurnEnd(rec, event, turnLimitReached(rec.turns, rec.agent.data.maxTurns));
+    if (verdict.stop) requestRunCancel(event.runId, verdict.stop);
   };
 }

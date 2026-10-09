@@ -293,6 +293,19 @@ export type Run = {
   agentName?: string;
   /** 这次运行里模型推理（thinking）的总时长（毫秒），服务端按推理开始 / 结束事件算；没有推理是 0 或没有这个键 */
   reasoningMs?: number;
+  /** 平台对这次运行的保护动作（server/engine/loop-guard.ts）；什么都没发生时没有这个键 */
+  guard?: RunGuard;
+};
+/**
+ * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
+ * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结。
+ */
+export type RunGuard = {
+  repeats: number;
+  reused: number;
+  reminded: boolean;
+  wrapUp?: "max_turns" | "timeout" | "loop";
+  summarized?: boolean;
 };
 export type Workspace = {
   id: string;

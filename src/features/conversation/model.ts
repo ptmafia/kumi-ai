@@ -24,6 +24,7 @@ import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, 
 import { joinList, t } from "@/lib/i18n";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
+import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -302,10 +303,13 @@ export function buildTurns(input: BuildInput): Turn[] {
       const start = prevId !== undefined ? (resultTsByStep.get(prevId) ?? meta.startedAt) : meta.startedAt;
       meta.step.durationMs = Math.max(0, ts - start);
       if (m.data?.details !== undefined) meta.step.details = m.data.details;
+      const reused = reusedStepOf(m.data?.details);
+      if (reused !== undefined) meta.step.reused = reused;
       meta.step.resultEntryId = m.id;
       // fix F6：运行中止时补写的取消文本不算失败，标记为 stopped；被拒绝的审批仍然是 error。
+      // 收尾轮里被平台拦下的调用（运行保护）同样只是没执行，不算失败
       const isError = Boolean(m.data?.isError);
-      meta.step.status = isError && resultText.includes(CANCELLED_TEXT) ? "stopped" : isError ? "error" : "done";
+      meta.step.status = isError && (resultText.includes(CANCELLED_TEXT) || isFinalBlockText(resultText)) ? "stopped" : isError ? "error" : "done";
       if ((meta.step.toolName === "create_artifact" || meta.step.toolName === "save_asset" || meta.step.toolName === "publish_app") && !isError) {
         const a = parseArtifact(resultText);
         meta.step.artifactId = a?.id;
@@ -347,10 +351,12 @@ export function buildTurns(input: BuildInput): Turn[] {
     const meta = stepById.get(tool.callId);
     if (meta) {
       if (meta.step.result === undefined && tool.status !== "running") {
-        meta.step.status = tool.status;
         meta.step.result = liveResultText(tool.result);
+        meta.step.status = tool.status === "error" && isFinalBlockText(meta.step.result) ? "stopped" : tool.status;
         const details = (tool.result as { details?: unknown } | undefined)?.details;
         if (details !== undefined) meta.step.details = details;
+        const reused = reusedStepOf(details);
+        if (reused !== undefined) meta.step.reused = reused;
         if (tool.status === "done") {
           const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result);
           if (refName) meta.step.name = refName;
@@ -674,6 +680,8 @@ export function summarizeSteps(steps: Step[]) {
     names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
     failed: steps.filter((s) => s.status === "error").length,
+    /** 重复调用、平台直接复用了之前结果的步骤数（运行保护） */
+    reused: steps.filter((s) => s.reused !== undefined).length,
     // HTTP 错误写人话（「找不到这个对象（404）」），不把平台返回的原始 JSON 摆在摘要里
     firstError: firstFailed ? { name: firstFailed.name, reason: failureReason(firstFailed.result) } : null,
   };

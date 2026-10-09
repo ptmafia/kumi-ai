@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, post } from "@/api";
-import { BrandMark } from "@/app/Brand";
+import { KumiLogo } from "@/components/brand/KumiLogo";
 import { Field } from "@/components/Field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -40,9 +40,8 @@ export function AuthPage({ setup, onDone }: { setup: boolean; onDone: () => void
     <main className="relative flex min-h-dvh items-center justify-center bg-canvas p-6">
       <LocaleSwitcher className="absolute top-4 right-4" />
       <div className="flex w-[360px] flex-col">
-        <div className="mb-5 flex items-center justify-center gap-2">
-          <BrandMark className="size-7 text-ui" />
-          <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
+        <div className="mb-5 flex justify-center">
+          <KumiLogo height={28} />
         </div>
         <h1 className="m-0 text-center font-serif text-title font-semibold text-ink">{setup ? t("创建你的账号") : t("欢迎回来")}</h1>
         <p className="mt-1 mb-5 text-center text-ui text-ink-3">{setup ? t("这个账号将成为第一个工作空间的所有者。") : t("登录后继续构建和运行你的 Agent。")}</p>

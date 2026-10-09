@@ -2,14 +2,14 @@ import { useEffect, useRef } from "react";
 import { Loader2, WifiOff } from "lucide-react";
 import { createAutoRetry } from "@/lib/backoff";
 import { Button } from "@/components/ui/button";
-import { BrandMark } from "./Brand";
+import { KumiLogo, KumiMark } from "@/components/brand/KumiLogo";
 import { t } from "@/lib/i18n";
 
 /** 启动中（spec §13）：品牌标记 +"正在打开 Kumi…"。转圈图标只做装饰，读屏只念一遍可见文字。 */
 export function BootScreen() {
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-canvas text-ink-3">
-      <BrandMark className="size-9 text-heading" />
+      <KumiMark size={40} />
       <div role="status" className="flex items-center gap-2 text-ui">
         <Loader2 aria-hidden className="size-4 animate-spin" />
         {t("正在打开 Kumi…")}
@@ -45,8 +45,9 @@ export function OfflineScreen({ error, onRetry }: { error: string; onRetry: () =
     };
   }, []);
   return (
-    <div className="flex h-dvh items-center justify-center bg-canvas p-6">
-      <div className="flex w-[360px] flex-col items-center gap-3 rounded-lg border border-border-soft bg-surface p-6 text-center">
+    <div className="flex h-dvh flex-col items-center justify-center gap-6 bg-canvas p-6">
+      <KumiLogo height={24} />
+      <div className="flex w-[360px] max-w-full flex-col items-center gap-3 rounded-lg border border-border-soft bg-surface p-6 text-center">
         <WifiOff className="size-6 text-ink-3" aria-hidden />
         <h1 className="m-0 font-serif text-title-sm font-semibold">{OFFLINE_TEXT.title}</h1>
         <p role="status" className="m-0 text-ui text-ink-3">

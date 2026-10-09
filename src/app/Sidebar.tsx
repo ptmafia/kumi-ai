@@ -4,7 +4,7 @@ import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useScrollEdges } from "@/lib/useScrollEdges";
-import { BrandMark } from "./Brand";
+import { KumiLogo } from "@/components/brand/KumiLogo";
 import { NewConversationButton } from "./NewConversationButton";
 import { searchShortcut } from "./search";
 import { SessionList } from "./SessionList";
@@ -90,8 +90,7 @@ export function Sidebar({
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
-        <BrandMark />
-        <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
+        <KumiLogo height={20} />
         <span className="ml-auto" />
         {/* 通知是铃铛，不占主菜单一行（有未读时红点带数量）；窄屏抽屉里不放——顶部栏已经有一个 */}
         {bell && <NotificationBell unread={data.unreadNotifications ?? 0} refresh={refresh} />}

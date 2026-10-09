@@ -394,6 +394,30 @@ try {
     await trial.getByLabel("发送给 Agent 的消息").press("Enter");
     await trial.getByText("这是一次试用回复").waitFor({ timeout: 20000 });
   });
+  await step("会话列表里试用会话带「试用」标记", async () => {
+    await p.goto(base + "/#/sessions?kind=debug");
+    await p.getByText("试用 · 小红书活动策划助手").first().waitFor();
+    await p.getByText("试用", { exact: true }).first().waitFor();
+    check(!(await p.getByText("调试", { exact: true }).count()), "界面上不应再出现「调试」");
+  });
+  await step("资产库里的 Agent 显示头像", async () => {
+    await p.goto(base + "/#/assets");
+    const row = p.locator("li[data-row]").filter({ hasText: "小红书活动策划助手" });
+    await row.locator("[data-avatar]").waitFor();
+  });
+  await step("编辑页开场问题是芯片", async () => {
+    await p.goto(base + `/#/agents/${agentId}`);
+    const chips = p.locator("#agent-field-starters [data-starter-chips]");
+    await chips.getByRole("button", { name: "删除开场问题 3" }).click();
+    await chips.getByRole("button", { name: "添加" }).click();
+    await p.getByRole("textbox", { name: "开场问题 3" }).fill("复盘双 11 的渠道效果");
+    await p.keyboard.press("Enter");
+    await chips.getByText("复盘双 11 的渠道效果").waitFor();
+    await p.locator('header[aria-label="编辑器页头"]').getByRole("button", { name: "保存", exact: true }).click();
+    await p.getByText("Agent 已保存").waitFor();
+    const a = (await api("GET", `/resources/${agentId}`)).body;
+    check(a.data.starters.at(-1) === "复盘双 11 的渠道效果", "开场问题没保存：" + JSON.stringify(a.data.starters));
+  });
   await step("侧栏 16px 头像回落成首字", async () => {
     await p.goto(base + "/#/");
     await p.waitForTimeout(500);

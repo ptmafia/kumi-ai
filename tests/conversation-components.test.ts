@@ -18,12 +18,20 @@ test("UserMessage 用用户气泡底色，保留换行", () => {
   assert.match(html, /whitespace-pre-wrap/);
 });
 
-test("AssistantText 渲染 Markdown 表格；流式中显示光标，且不显示复制按钮", () => {
+test("AssistantText 渲染 Markdown 表格；流式中没有竖线光标、文字按块淡入，操作行占位但不可见、不显示复制按钮", () => {
   const html = renderToStaticMarkup(h(AssistantText, { markdown: "| a |\n|---|\n| 1 |", streaming: false, createdAt: 0, showTokens: false }));
   assert.match(html, /<table>/);
-  const streaming = renderToStaticMarkup(h(AssistantText, { markdown: "你好", streaming: true, createdAt: 0, showTokens: false }));
-  assert.match(streaming, /animate-pulse/);
+  assert.doesNotMatch(html, /chunk-in/, "落库后的消息不切块");
+  const streaming = renderToStaticMarkup(h(AssistantText, { markdown: "你好\n\n| a |\n|---|\n| 1 |", streaming: true, createdAt: 0, showTokens: false }));
+  assert.doesNotMatch(streaming, /animate-pulse/);
+  assert.match(streaming, /<p><span class="chunk-in">你好<\/span><\/p>/);
+  assert.doesNotMatch(streaming, /<tr><span/, "表格结构里的空白不包 span");
+  assert.match(streaming, /data-message-actions="reserved"[^>]*aria-hidden="true"/);
+  assert.match(streaming, /class="mt-0.5 flex h-8[^"]*invisible/);
   assert.doesNotMatch(streaming, /复制/);
+  const done = renderToStaticMarkup(h(AssistantText, { markdown: "你好", streaming: false, createdAt: 0, showTokens: false, durationMs: 14200 }));
+  assert.match(done, /class="mt-0.5 flex h-8/, "完成后操作行与占位同高");
+  assert.match(done, /用时 14 秒/);
 });
 
 test("AssistantText：外链图片不自动加载，改成新标签页打开的链接；data:/blob: 图片照常显示（I3）", () => {
@@ -55,19 +63,22 @@ test("AssistantText：http(s) 链接在新标签页打开，站内 #/ 链接保�
 });
 
 test("StepGroup：已结束的步骤折叠成一行摘要", () => {
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ kind: "skill", kindLabel: "技能", name: "landing", durationMs: 400 }), step()], live: false }));
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ kind: "skill", kindLabel: "技能", name: "landing", durationMs: 400 }), step()], settled: true }));
   assert.match(html, /完成 2 个步骤 · 技能 landing、工具 示例营销指标 · 1\.0 秒/);
-  assert.doesNotMatch(html, /range: 7d/);
+  // 摘要所在的折叠区展开、步骤列表所在的收起（两段都在 DOM 里，靠 grid-rows 过渡，不跳）
+  assert.match(html, /data-collapse="open"[\s\S]*完成 2 个步骤[\s\S]*data-collapse="closed"[^>]*inert[\s\S]*range: 7d/);
 });
 
-test("StepGroup：运行中自动展开，显示每一步的参数摘要，等待确认的步骤带提示", () => {
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "running", durationMs: undefined }), step({ id: "b", status: "awaiting" })], live: true }));
-  assert.match(html, /range: 7d/);
+test("StepGroup：运行中自动展开，显示每一步的参数摘要，等待确认的步骤带提示；运行中的步骤是静态点、不转圈", () => {
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "running", durationMs: undefined }), step({ id: "b", status: "awaiting" })], settled: false }));
+  assert.match(html, /data-collapse="closed"[\s\S]*data-collapse="open"[\s\S]*range: 7d/);
+  assert.doesNotMatch(html, /animate-spin/);
+  assert.match(html, /aria-label="进行中"/);
   assert.match(html, /等待你确认/);
 });
 
 test("StepGroup：有失败或未完成的步骤时，摘要写出数量", () => {
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "error" }), step({ id: "b", status: "stopped", durationMs: undefined })], live: false }));
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "error" }), step({ id: "b", status: "stopped", durationMs: undefined })], settled: true }));
   assert.match(html, /2 个步骤/);
   assert.match(html, /1 个失败/);
   assert.match(html, /1 个未完成/);
@@ -178,10 +189,29 @@ test("Transcript：variant 控制宽度与留白——page 居中限宽 720px，
   assert.match(panel, /^<div class="[^"]*px-4/);
 });
 
-test("Transcript：没有轮次也不在运行时显示空状态；运行中且没有可见进展时显示正在思考", () => {
+test("Transcript：没有轮次也不在运行时显示空状态；运行中的最后一轮立刻有署名与状态行（没有第一个字也有）", () => {
   assert.match(transcript(), /和落地页诊断助手开始会话/);
-  assert.match(transcript({ turns: [turnWith()], running: true }), /正在思考…/);
-  assert.doesNotMatch(transcript({ turns: [turnWith()], running: true, busy: true }), /正在思考…/);
+  const think = { kind: "think", text: "正在思考…", key: "think", since: null, waiting: false };
+  const live = transcript({ turns: [{ ...turnWith(), running: true }], running: true, liveRun: { activity: think, reasoningMs: 0 } });
+  assert.match(live, /data-agent-byline="main" data-live=""[\s\S]*落地页诊断助手[\s\S]*run-shimmer[^>]*>正在思考…/);
+  assert.match(live, /run-breathe/);
+  // 等你确认：不呼吸、不光扫，警示色
+  const wait = transcript({ turns: [{ ...turnWith(), running: true }], running: true, liveRun: { activity: { ...think, kind: "approval", text: "等待你确认", key: "approval", waiting: true }, reasoningMs: 0 } });
+  assert.doesNotMatch(wait, /run-breathe|run-shimmer/);
+  assert.match(wait, /text-warn-fg[\s\S]*等待你确认/);
+  // 没有运行时不再画「正在思考」
+  assert.doesNotMatch(transcript({ turns: [turnWith()] }), /正在思考/);
+});
+
+test("Transcript：失败 / 停止的运行在署名后写「没能完成 / 已停止 · 用时」，推理过的写「思考了 N 秒」，完成的总用时在最后一段回复", () => {
+  const text = { type: "text", id: "x1", markdown: "答", streaming: false, createdAt: 0 };
+  const turn = { ...turnWith(text), runId: "r1" };
+  const html = (status: string) => transcript({ turns: [turn], runInfo: () => ({ status, durationMs: 4000, reasoningMs: 9200 }) });
+  assert.match(html("failed"), /data-run-ended="failed"[\s\S]*没能完成 · 用时 4 秒/);
+  assert.match(html("cancelled"), /data-run-ended="stopped"[\s\S]*已停止 · 用时 4 秒/);
+  assert.match(html("completed"), /思考了 9 秒/);
+  assert.match(html("completed"), /用时 4\.0 秒/);
+  assert.doesNotMatch(html("completed"), /data-run-ended/);
 });
 
 test("Transcript（M5）：步骤产出的资产还没载入时，只有运行中或刚在本页实时创建的才写「正在载入」", () => {

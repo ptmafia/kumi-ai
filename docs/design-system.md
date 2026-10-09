@@ -160,7 +160,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
 
 ## 7. 动效
 
-三档时长、一条缓动（详见 `docs/ui-patterns.md`「动效」）：`duration-fast` 120ms（悬停、颜色）、`duration-base` 180ms（弹层进出场）、`duration-panel` 200ms（改变布局的面板），`ease-standard`。
+三档时长、一条缓动（详见 `docs/ui-patterns.md`「动效」）：`duration-fast` 120ms（悬停、颜色）、`duration-base` 180ms（弹层进出场）、`duration-panel` 200ms（改变布局的面板），`ease-standard`。运行中的循环动效（呼吸、光扫）只有两种，见 `docs/ui-patterns.md`「运行中与等待」。
 
 - 不写数字时长（规则 10）；**写了 `transition*` 就要写 tokens 时长**（规则 12，2026-10-08 补了 14 处只写 `transition-colors`、悄悄用 Tailwind 默认 150ms 的地方）。
 - `prefers-reduced-motion` 时全部关掉。

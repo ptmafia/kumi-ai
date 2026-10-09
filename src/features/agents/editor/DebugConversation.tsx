@@ -5,7 +5,7 @@ import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types"
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RunStatusLine, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatusLine";
+import { RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
 import { ArtifactSplit, type OpenArtifact } from "@/features/conversation/ArtifactSplit";
 import { Composer } from "@/features/conversation/Composer";
 import { SaveArtifactDialog } from "@/features/conversation/SaveArtifactDialog";
@@ -122,10 +122,11 @@ export function DebugConversation({
             onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
       </div>
       <div className="relative shrink-0 px-4 pb-3">
-        {/* 运行状态条：运行中显示几个步骤在跑、几个失败、几项等你处理（确认与提问），点了跳过去（查看者处理不了确认，不显示） */}
-        {canEdit && <RunStatusLine running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} scrollRoot={scrollEl} />}
+        <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
         <Composer
           {...c.composer}
+          // 运行状态在输入框底栏（运行中 · 总时长 · N 个失败 · N 项等你处理；查看者处理不了确认，不显示）
+          status={canEdit && (live.running || live.approvals.length + live.questions.length > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} scrollRoot={scrollEl} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           // 调试栏的页头已经写明是哪个 Agent，底栏不再重复
           agent={undefined}

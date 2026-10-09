@@ -90,7 +90,7 @@
 | 请其他 Agent 回答 | 请其他 Agent 回答（会话里 @ 点名一个 Agent 回答这一条；底栏位置叫「谁来回答」；不说「转交」「切换 Agent」） | Ask another agent；Who answers | ほかのエージェントに聞く；回答するエージェント |
 | 交互卡片 | 交互卡片（Agent 在会话里展示数据、选项的卡片；「智能 UI」只用于官网 / 销售材料，界面不用） | Interactive cards | インタラクティブカード |
 | 提问 | 提问；待处理状态写「需要你回答」 | question；Needs your answer | 質問；回答が必要です |
-| 等你处理 | 等你处理（确认与提问合起来的待办：侧栏「等你处理 N」、运行状态条「N 项等你处理」、标签页标题「（N 项等你处理）」；不再写「待确认 N」） | Waiting for you；{n} waiting for you | 対応待ち；対応待ち {n} 件 |
+| 等你处理 | 等你处理（确认与提问合起来的待办：侧栏「等你处理 N」、输入框底栏运行状态「N 项等你处理」、标签页标题「（N 项等你处理）」；不再写「待确认 N」） | Waiting for you；{n} waiting for you | 対応待ち；対応待ち {n} 件 |
 | 预览 | 预览（写操作「发出去的样子」） | preview | プレビュー |
 | 修改后执行 | 修改后执行（按钮）；「修改」打开可编辑字段 | Edit and run；Edit | 修正して実行；修正 |
 | 期望界面 / 实际界面 | 评估用例里该出的卡片、提问、预览（「界面」不写成 UI）；指标「界面选择」「卡片数字有出处」，预置标准「写明假设」；评判出处用「核对通过」 | Expected UI / Actual UI；UI choice、Card numbers sourced、States assumptions | 期待する UI / 実際の UI；UI の選択、カードの数値に出典あり、仮定を明記 |

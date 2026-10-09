@@ -235,8 +235,11 @@ export function createLoopGuardAfterTool(): HookHandler<"after_tool"> {
     const st = rec?.guard;
     if (!rec || !st || event.isError) return undefined;
     const key = st.keyOf.get(event.toolCallId);
-    if (!key || st.done.has(key)) return undefined;
+    if (!key) return undefined;
     const kind = rec.tc.readOnly?.get(event.toolName);
+    // 写操作成功之后，之前读到的结果可能已经过时（例如 remember 之后再 search_memory）：不再复用，再读算正常调用
+    if (!kind) for (const [k, v] of st.done) if (v.content) st.done.delete(k);
+    if (st.done.has(key)) return undefined;
     st.done.set(key, { step: st.stepOf.get(event.toolCallId) ?? st.step, ...(kind ? { content: event.content as unknown[] } : {}) });
     return undefined;
   };

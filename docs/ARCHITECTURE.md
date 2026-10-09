@@ -44,10 +44,22 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 2. 持久化 Agent 配置快照与运行记录（`runs.agentId` = 这次运行的 Agent，可以不是会话的主 Agent，见「会话里 @ 点名 Agent」），读取本工作空间的模型连接和允许的工具。
 3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在后台打开这个会话的沙箱（`server/engine/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包与已发送的附件同步进去，并编译 harness 内置的 `bash / read / write / edit`。运行最多等 `SANDBOX_PREP_WAIT_MS`（默认 1.5 秒，期间发 `run_phase`）就开始，沙箱工具第一次执行前再等它就绪；沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`。绑定的已发布系统集成每个动作编译成一个工具（`int_<集成 id 后 8 位>_<动作名>`）。
 4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
-5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计数达到 maxTurns 即中止运行。
+5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体；`turn_end` 计轮数，达到 maxTurns 或运行时间上限时先给一轮不带工具的收尾（见下面「运行保护」）。
 6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/engine/commands.ts`）。排进 `nextRun` 的消息在本次运行结束后接力成新一轮，**以排这条的人的身份**运行（他当前的角色与权限、审计记他；跨实例的命令带上排的人），不是原运行的发起人：连续同一个人排的合成一条，不同的人排的依次接力；接力时已不是成员的那一组丢弃。每次运行的 Context 带 telemetry：`kumi.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/engine/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
 7. 需要确认的工具先写操作记录（写操作声明了预览时先生成「发出去的样子」，见「会话内交互界面」），再暂停等待；Agent 用 `ask_user` 提问时同样写一条 `kind=question` 的记录、用同一套机制等人回答（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。会话设置了确认方式（`sessions.approvalMode`，`server/engine/approval-mode.ts`）时以它为准（`solo` 自动放行，`ask` / `sandbox` 照常确认，整条委派链一致）；没设置时，Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
+
+### 运行保护（重复调用与到上限时的收尾）
+
+`server/engine/loop-guard.ts`，全部用 harness 的挂点（before_tool / after_tool / transform_context / before_payload 钩子与 turn_end 事件），状态挂在运行注册表的记录上，子 Agent 运行同样适用。起因：第四轮真实模型走查里 deepseek-flash 连续 8 轮发同一批 6 个计算器调用，直到达到最大轮数被停，用户一个字都没拿到。
+
+- **重复判定**：键 = 工具名 + 规范化参数（键排序、字符串去首尾空白）。after_tool 记下每个**成功**的调用；同一次运行里同一个键再出现算一次重复。
+- **复用结果**：只读工具的重复调用不再执行，直接返回之前的结果，前面加一句「这次调用与第 N 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用」（N = 这次运行的工具调用序号），结果 details 带 `kumiReused: { step: N }`。只读工具登记在 `ToolContext.readOnly`：`local`（内置的计算器 / 示例指标、读引用 / 附件 / 技能 / 记忆、查看集成）运行期间结果确定，一重复就复用；`remote`（HTTP GET 自定义工具、集成的 GET 动作、MCP 声明 `readOnlyHint` 的工具）可能是在轮询，提醒过收尾之后才复用；`current_time` 这类会变的不登记。写操作、需要确认的工具从不复用（每次照常执行、照常确认），但计入重复次数。
+- **提醒收尾**：同一批调用连续两轮完全相同，或累计重复达到 3 次（一次重复可能是核对，两次可能是巧合，三次基本是在打转），从下一次请求起在上下文最后追加「你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么」（transform_context，只改请求、不进会话记录，按用户的语言写）。
+- **强制收尾**：提醒进过一次请求之后模型又重复，进入收尾轮。
+- **收尾轮**：达到最大轮数（turn_end）或运行时间上限（计时器，不算等人的时间）时不直接停，再给一轮：before_payload 写 `tool_choice: none`（OpenAI 兼容 / Responses / Anthropic；工具定义保留，历史里有工具块的请求必须带着），输出上限收紧到 min(Agent 的 maxTokens, 4096)（Anthropic 开了思考时不收紧），上下文最后追加「已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具」；这一轮自己的时间上限是运行时间上限的十分之一、夹在 15～45 秒（6 小时上限也只给 45 秒，小于看门狗宽限）。这一轮里模型仍调工具 → before_tool 一律拦下（结果写明不再执行），turn_end 按原来的停止文案结束（「已达到最大轮数」/「已达到运行时间上限」；因重复进的收尾用「Agent 一直在重复同样的调用，已停止」）；超时同样。给出了总结 → 运行算完成（`completed`）。
+- **不适用**：评估运行（会话 `kind=eval`，子运行沿用）到上限照原来直接停——评估按原上限打分，收尾轮的总结不算 Agent 在上限内完成的回答；复用与提醒在评估里照常生效（那是线上的真实行为）。用户停止、服务排空等已有取消原因的运行不进收尾轮。
+- **留痕**：`runs.guard`（JSON：repeats / reused / reminded / wrapUp / summarized，迁移 1758000034500）、`run_finished.guard`、`run_notice`（「已提醒收尾…」「已要求收尾…」「已达到最大轮数 / 运行时间上限，最后一轮请 Agent 写出总结」，子 Agent 的转到顶层运行并前缀名字）、指标 `kumi_run_guard_total{action=repeat|reuse|remind|final}`、根 span 属性 `guard`、操作审计 `run.guard`。界面见 docs/ui-patterns.md「运行中与等待」。
 
 上下文超过阈值时由 harness 的 compaction 把早前对话压成摘要条目，原始会话仍在会话文件里。当前提示词与已加载 Skill 大小需要合理控制。
 
@@ -108,6 +120,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - 三种评估任务（`eval_runs`）：运行记录（`records`，挑已完成的运行）、评估集（`dataset`，对每条用例新开一个评估会话运行 Agent）、自动评估（`auto`，Agent 打开后按抽样比例评估完成的运行，每个 Agent 每天一个任务）。
 - 逐条结果 `eval_results` 兼作队列：各实例按条件更新认领，心跳过期的重新排队，最多试 3 次（`EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS`）。
 - 交互界面（[CARDS.md 第 7 节](CARDS.md#7-评估)）：用例的 `expectedUi` 与实际出的卡片 / 提问 / 预览比（`ui_choice`）、卡片数字核对通过的比例（`card_grounding`）、custom 预置标准「写明假设」；评估运行里 `ask_user` 是记录模式，带预览的写操作被拒绝不执行；范例评估集在 `server/evals/golden/`。
+- 评估运行照 Agent 原来的上限打分：达到最大轮数 / 运行时限直接停，不进运行保护的收尾轮（收尾轮的总结不算在上限内完成）；重复调用复用结果与提醒收尾照常生效（线上真实行为），见「运行保护」。
 - 评估集用例记下加入时的基线分数；评估集任务与基线、上一次同评估集的任务逐项对比。结果可以存成报告（页面资产）、低分结果可以加进评估集。
 - 权限：看得到 Agent 才能看它的评估；发起评估、改评估集要编辑者以上；对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数。
 

@@ -318,6 +318,12 @@ test("单元：需要确认的只读调用不复用；远端只读提醒之后�
     assert.equal(rec.guard.phase, "reminded", "累计 3 次重复提醒");
     await before({ runId: rec.runId, lane: "main", toolCallId: "g4", toolName: "get", args: { q: 1 } } as any, {} as any);
     assert.equal(rec.guard.reuse.has("g4"), true, "提醒之后远端只读也复用");
+    // 写操作成功之后，之前读到的结果不再复用（可能已经过时），再读也不算重复
+    await call("w1", "write");
+    const repeats = rec.guard.repeats;
+    await before({ runId: rec.runId, lane: "main", toolCallId: "a3", toolName: "calc", args: { q: 1 } } as any, {} as any);
+    assert.equal(rec.guard.reuse.has("a3"), false);
+    assert.equal(rec.guard.repeats, repeats);
   } finally {
     off();
   }

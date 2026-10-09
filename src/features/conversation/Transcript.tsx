@@ -284,6 +284,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const cards = integrationCards(t);
   const failNote = failureNotice(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
+  // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）
+  const guardLines = (v.guardNotices ?? [])
+    .filter((text) => !t.items.some((i) => i.type === "notice" && i.text === text))
+    .map((text) => <NoticeLine key={"guard-" + text} tone="info" text={text} />);
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
     <ArtifactCard
@@ -474,15 +478,13 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       )}
       {!!v.reasoningMs && <ReasoningLine ms={v.reasoningMs} />}
       {t.items.map((i) => (
-        <MessageBoundary key={i.id} raw={rawTextOf(i)}>
-          {renderItem(i)}
-        </MessageBoundary>
+        <Fragment key={i.id}>
+          {/* 运行保护的提示排在停止原因前面（发生的先后），没有停止原因时排在最后 */}
+          {i.id === "last-run-notice" && guardLines}
+          <MessageBoundary raw={rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
+        </Fragment>
       ))}
-      {(v.guardNotices ?? [])
-        .filter((text) => !t.items.some((i) => i.type === "notice" && i.text === text))
-        .map((text) => (
-          <NoticeLine key={"guard-" + text} tone="info" text={text} />
-        ))}
+      {!t.items.some((i) => i.id === "last-run-notice") && guardLines}
       {failNote && (
         <p role="note" className="m-0 flex items-center gap-1.5 text-caption text-err-fg">
           <CircleAlert aria-hidden className="size-3.5 shrink-0" />

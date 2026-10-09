@@ -40,14 +40,15 @@ test("内置技能名都是保留名：用户 / Agent 不能新建或覆盖 app-
   await assert.rejects(saveSkillFiles(ctx, { "SKILL.md": Buffer.from(BUILTIN_SKILLS[APP_CREATOR_NAME]["SKILL.md"]) }), /内置技能名/);
 });
 
-test("只有「沙箱工具 + 平台与空间都开了应用发布」时才提供 app-creator；skill-creator 照旧按开关", async () => {
+test("只有「能做应用（含沙箱）+ 执行环境 + 平台与空间都开了应用发布」时才提供 app-creator；只开沙箱不再带；skill-creator 照旧按开关", async () => {
   await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
   const names = async (c: AgentConfig) => (await builtinSkillsFor(ctx, c)).map((s) => s.name).sort();
-  assert.deepEqual(await names(cfg({ sandboxTools: true })), [APP_CREATOR_NAME]);
-  assert.deepEqual(await names(cfg({ sandboxTools: true, skillCreator: true })), [APP_CREATOR_NAME, SKILL_CREATOR_NAME]);
-  assert.deepEqual(await names(cfg({ sandboxTools: false })), []);
+  assert.deepEqual(await names(cfg({ sandboxTools: true, appCreator: true })), [APP_CREATOR_NAME]);
+  assert.deepEqual(await names(cfg({ sandboxTools: true, appCreator: true, skillCreator: true })), [APP_CREATOR_NAME, SKILL_CREATOR_NAME]);
+  assert.deepEqual(await names(cfg({ sandboxTools: true })), [], "只开沙箱（能运行代码）不带 app-creator");
+  assert.deepEqual(await names(cfg({ sandboxTools: false, appCreator: true })), [], "没有沙箱的能做应用不算（保存时也会夹成关）");
   await setWorkspace({ sandboxMode: "e2b", publish: { enabled: false } });
-  assert.deepEqual(await names(cfg({ sandboxTools: true })), []);
+  assert.deepEqual(await names(cfg({ sandboxTools: true, appCreator: true })), []);
 });
 
 test("交互卡片开着时（默认）带上五个内置技能，关掉就没有；它们也是保留名", async () => {
@@ -67,18 +68,40 @@ test("交互卡片开着时（默认）带上五个内置技能，关掉就没�
 
 test("builtinSkillAllowed：app-creator 在可用时允许 load_skill，不可用时拒绝", async () => {
   await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
-  const [skill] = await builtinSkillsFor(ctx, cfg({ sandboxTools: true }));
-  assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: true }), skill), true);
-  assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: false }), skill), false);
+  const [skill] = await builtinSkillsFor(ctx, cfg({ sandboxTools: true, appCreator: true }));
+  assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: true, appCreator: true }), skill), true);
+  assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: true }), skill), false);
 });
 
-test("斜杠命令：builtinSkillCommands 列出这个 Agent 可用的内置技能（名字 + 描述），不可用时为空", async () => {
-  const { builtinSkillCommands } = await import("../server/engine/builtin-skills");
-  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
-  const cmds = await builtinSkillCommands(ctx, cfg({ sandboxTools: true, skillCreator: true }));
-  assert.deepEqual(cmds.map((c) => c.name).sort(), [APP_CREATOR_NAME, SKILL_CREATOR_NAME]);
-  assert.ok(cmds.every((c) => c.description.length > 0));
-  assert.deepEqual(await builtinSkillCommands(ctx, cfg({})), []);
+test("服务端 builtinNamesFor 与前端用的 shared/builtin-skills.ts 对同一组夹具给出同样的结果（工作空间条件来自 bootstrap 的 settings）", async () => {
+  const { builtinNamesFor } = await import("../server/engine/builtin-skills");
+  const shared = await import("../shared/builtin-skills.ts");
+  const { workspaceData } = await import("../server/api.ts");
+  const settingsCases = [
+    { sandboxMode: "e2b", publish: { enabled: true } },
+    { sandboxMode: "e2b", publish: { enabled: false } },
+    { sandboxMode: "external", sandboxUrl: "", publish: { enabled: true } },
+  ];
+  const flagCases = [
+    {},
+    { skillCreator: true },
+    { integrationCreator: true },
+    { interactiveUi: true },
+    { interactiveUi: undefined },
+    { sandboxTools: true },
+    { sandboxTools: true, appCreator: true },
+    { sandboxTools: false, appCreator: true },
+    { sandboxTools: true, appCreator: true, skillCreator: true, integrationCreator: true, interactiveUi: true },
+  ];
+  for (const settings of settingsCases) {
+    await setWorkspace(settings);
+    // 前端拿到的就是 bootstrap 的 settings（server/api.ts workspaceData：sandboxReady、publish.available / enabled）
+    const env = shared.builtinEnvOf(await workspaceData(ctx));
+    for (const flags of flagCases) {
+      const c = cfg(flags as Partial<AgentConfig>);
+      assert.deepEqual(shared.builtinNamesFor(c, env), await builtinNamesFor(ctx, c), JSON.stringify({ settings, flags }));
+    }
+  }
 });
 
 test("斜杠命令运行内置技能：没绑定在 skillIds 里的 app-creator 也能以 { skill } 请求运行；不可用时 404", async () => {
@@ -90,7 +113,7 @@ test("斜杠命令运行内置技能：没绑定在 skillIds 里的 app-creator 
   const agentId = await addAgent(ctx, "做应用");
   const { resource } = await import("../server/store");
   const agent = await resource(ctx, agentId, "agent");
-  await updateResource({ ...ctx, role: "owner" }, agentId, agent.name, { ...(agent.data as object), sandboxTools: true });
+  await updateResource({ ...ctx, role: "owner" }, agentId, agent.name, { ...(agent.data as object), sandboxTools: true, appCreator: true });
   const s = await createSession(ctx, agentId, "做应用");
   const r = await runWithHarness(ctx, agentId, s.id, { kind: "skill", name: APP_CREATOR_NAME });
   assert.ok(r.runId);
@@ -116,4 +139,12 @@ test("应用主题与 Kumi 完全一致：模板带 kumi-theme.css，变量逐�
   const style = files["templates/vite-ts/src/style.css"] ?? "";
   assert.doesNotMatch(style, /#[0-9a-f]{3,8}\b|rgb\(|Canvas/i, "模板自己的样式不另起配色");
   assert.match(files["SKILL.md"], /kumi-theme\.css/);
+});
+
+test("服务端保存（含经 API 直接保存）：能做应用要有沙箱——沙箱没开就存成关（shared/agent-sandbox.ts clampApp，与编辑页同一条规则）", async () => {
+  const { validateResource } = await import("../server/store");
+  const base = { prompt: "p", providerId: "demo" };
+  assert.equal((await validateResource(ctx, "agent", { ...base, sandboxTools: false, appCreator: true })).appCreator, false);
+  assert.equal((await validateResource(ctx, "agent", { ...base, sandboxTools: true, appCreator: true })).appCreator, true);
+  assert.equal((await validateResource(ctx, "agent", base)).appCreator, false, "缺省为关");
 });

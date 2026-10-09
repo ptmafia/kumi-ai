@@ -292,7 +292,7 @@ export async function referencesBlock(
     } else
       body = o.sandbox
         ? `（${formatBytes(c.size)}，${c.mimeType}，二进制或较大的文件，没有内联。需要处理时调用 read_reference，它会把文件放进沙箱并返回路径，再用 bash / python 处理）`
-        : `（${formatBytes(c.size)}，${c.mimeType}，二进制或较大的文件，没有内联；当前 Agent 未开启沙箱工具，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「沙箱工具」）`;
+        : `（${formatBytes(c.size)}，${c.mimeType}，二进制或较大的文件，没有内联；当前 Agent 不能运行代码、处理文件，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「能运行代码、处理文件（沙箱）」）`;
     lines.push(`${head}\n${neutralize(body)}\n</ref>`);
   }
   lines.push("</references>");
@@ -422,7 +422,7 @@ export async function readReference(
   if (!env)
     return {
       ...meta,
-      note: c.type === "image" ? "这是图片文件；当前 Agent 未开启沙箱工具，没法把它放进沙箱处理" : "这是二进制文件；当前 Agent 未开启沙箱工具，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「沙箱工具」",
+      note: c.type === "image" ? "这是图片文件；当前 Agent 不能运行代码、处理文件，没法把它放进沙箱处理" : "这是二进制文件；当前 Agent 不能运行代码、处理文件，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「能运行代码、处理文件（沙箱）」",
     };
   const { bytes, fileName } = await readAssetFile(asUser(ctx), a.id);
   const path = `${SANDBOX_REFERENCES_DIR}/${a.id.slice(-6)}-${sanitizeFileName(fileName)}`;

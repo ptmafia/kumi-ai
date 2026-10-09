@@ -9,6 +9,8 @@
 //   取消新建问「放弃这个新 Agent？」；试用里等你回答时刷新编辑页，试用会话接回（提问还在）；等你回答时底栏计时停住、
 //   试用栏底栏的运行状态在 1280×800 / 1280×640 / 420 不截断；回答后「用时」的悬停提示写「另等你 N」。
 // 编辑页「高级 · 权限」的「允许保存记忆」与新建页同一条规则：随时可开、一并打开长期记忆；关掉不动长期记忆；关掉长期记忆它跟着关；保存重载一致。
+// 2026-10-09：「添加能力」里的「内置技能」是开关的视图（勾技能构建 = 打开「能创建技能」，反过来一样，保存重载一致）；开关按结果命名
+//   （能运行代码、处理文件（沙箱）/ 能创建技能 / 能做应用 / 能接入新系统）；工作空间没准备好时应用构建与「能做应用」灰着、写明原因。
 // 几何：1280×800、1280×640、420×800 × 中英日：新建页（描述、确认卡、头像弹层）与编辑页 4 个页签——不裁切、没有横向滚动、
 // 弹层在窗口里、小尺寸头像可读（侧栏 16px 的图片头像回落成首字）。
 // 实测改前改后：编辑页每个页签的设置项数、说明文字段数、屏数（滚动高度 ÷ 可视高度）。
@@ -74,7 +76,7 @@ const DRAFTS = {
     // 「落地页诊断」是其他 Agent（会交出工作）：描述没提到交给它，服务端把它挪进「可以再加」
     capabilities: [{ handle: "T1", reason: "算预算和转化率" }, { handle: "Z9", reason: "目录里没有" }, ...(/(A\d+) 落地页诊断/.exec(system) ? [{ handle: /(A\d+) 落地页诊断/.exec(system)[1], reason: "诊断活动落地页" }] : [])],
     // 模型想把权限全开：描述里没有对应需要，服务端全部关掉
-    permissions: { memoryWrite: true, sandboxTools: true, skillCreator: true, integrationCreator: true },
+    permissions: { memoryWrite: true, sandboxTools: true, skillCreator: true, appCreator: true, integrationCreator: true },
     starters: ["帮我策划双 11 大促", "预算 20 万，怎么分配渠道", "复盘上次会员日活动"],
     interactiveCards: true,
     suggestions: [{ name: "Google Sheets", reason: "把预算表写进表格" }],
@@ -363,12 +365,13 @@ try {
     const chips = await p.locator("[data-capability-chips] > span").allInnerTexts();
     check(chips.some((c) => c.includes("落地页诊断")) && !chips.some((c) => c.includes("长期记忆")), "能力芯片没有按操作变化：" + chips.join("|"));
     check(!(await p.locator("[data-capability-more]").count()), "加上之后「可以再加」里就没有了");
-    // 「权限」行原地改：开沙箱工具与允许创建技能
+    // 「权限」行原地改：开「能运行代码」与「能创建技能」（开关按结果命名）
     await card().getByRole("button", { name: "修改权限" }).click();
     const pop = p.locator("[data-slot=popover-content]");
-    await pop.getByRole("switch", { name: "沙箱工具" }).click();
+    await pop.getByRole("switch", { name: "能运行代码、处理文件（沙箱）" }).click();
     await pop.getByRole("switch", { name: "沙箱里的操作也要确认" }).waitFor();
-    await pop.getByRole("switch", { name: "允许创建技能" }).click();
+    await pop.getByRole("switch", { name: "能创建技能" }).click();
+    check(!!(await pop.getByRole("switch", { name: "能做应用" }).count()), "新建页「调整」里有「能做应用」");
     check(!(await pop.getByRole("switch", { name: "Solo 模式" }).count()), "Solo 不在新建页开");
     // 第五轮走查：「允许保存记忆」不再灰掉——打开时一并打开长期记忆（芯片出现），关掉不动长期记忆
     const memSwitch = pop.getByRole("switch", { name: "允许保存记忆" });
@@ -386,7 +389,7 @@ try {
     await p.keyboard.press("Escape");
     await card().getByRole("button", { name: "移除「长期记忆」" }).click();
     const perm = await card().locator("[data-permission-summary]").innerText();
-    check(perm === "写入前需确认 · 沙箱开 · 可创建技能", "权限摘要没有跟着变：" + perm);
+    check(perm === "写入前需确认 · 能运行代码 · 能创建技能", "权限摘要没有跟着变：" + perm);
     await p.locator("[data-starter-chips] button").filter({ hasText: "帮我策划双 11 大促" }).click();
     await p.getByRole("textbox", { name: "开场问题 1" }).fill("帮我策划双 11 大促，预算 30 万");
     await p.keyboard.press("Enter");
@@ -428,9 +431,9 @@ try {
     await card().getByRole("button", { name: "添加「落地页诊断」" }).click();
     await card().getByRole("button", { name: "移除「落地页诊断」" }).waitFor();
     await card().getByRole("button", { name: "修改权限" }).click();
-    await p.locator("[data-slot=popover-content]").getByRole("switch", { name: "允许创建技能" }).click();
+    await p.locator("[data-slot=popover-content]").getByRole("switch", { name: "能创建技能" }).click();
     await p.keyboard.press("Escape");
-    await card().locator("[data-permission-summary]").getByText("写入前需确认 · 可创建技能").waitFor();
+    await card().locator("[data-permission-summary]").getByText("写入前需确认 · 能创建技能").waitFor();
   });
   let agentId = "";
   await step("创建并试用-存成草稿、落到试用", async () => {
@@ -680,6 +683,83 @@ try {
     check(!(await checked(memWrite())), "重新载入后允许保存记忆应关着");
     await openCaps();
     check(!(await checked(memOn())), "重新载入后长期记忆应关着");
+  });
+  // 2026-10-09：「添加能力」里的「内置技能」是开关的视图（取代 K-21）——勾技能构建 = 打开「能创建技能」，反过来也一样；
+  // 工作空间没准备好时应用构建不能勾、写明原因（所有者有「去设置」）；「高级」里「能做应用」同样灰着；保存重载一致
+  await step("编辑页-内置技能与开关双向联动", async () => {
+    const checked = async (el) => (await el.getAttribute("aria-checked")) === "true";
+    const boot = (await api("GET", "/bootstrap")).body.settings;
+    const appReady = boot.sandboxReady === true && boot.publish?.available === true && boot.publish?.enabled === true;
+    const openPicker = async () => {
+      await p.getByRole("tab", { name: /^能力/ }).click();
+      await p.getByRole("button", { name: "添加能力" }).click();
+      await p.locator("[data-builtin-skills]").waitFor();
+    };
+    const closePicker = async () => {
+      await p.getByRole("dialog").getByRole("button", { name: "完成" }).click();
+      await p.getByRole("dialog").waitFor({ state: "detached" });
+    };
+    const openAdvanced = async () => {
+      await p.getByRole("tab", { name: "高级" }).click();
+      const b = p.getByRole("button", { name: /^权限/ });
+      if ((await b.getAttribute("aria-expanded")) === "false") await b.click();
+      await p.getByRole("switch", { name: "能创建技能" }).waitFor();
+    };
+    await p.goto(base + `/#/agents/${agentId}?tab=capabilities`);
+    const saveNow = async () => {
+      await p.locator('header[aria-label="编辑器页头"]').getByRole("button", { name: "保存", exact: true }).click();
+      await p.getByText("Agent 已保存").last().waitFor();
+      await p.waitForTimeout(300);
+    };
+    // 起点：能创建技能关（新建时开着的，先关掉存一次）
+    await openAdvanced();
+    if (await checked(p.getByRole("switch", { name: "能创建技能" }))) {
+      await p.getByRole("switch", { name: "能创建技能" }).click();
+      await saveNow();
+    }
+    await openPicker();
+    const group = p.locator("[data-builtin-skills]");
+    for (const name of ["技能构建", "应用构建", "集成构建", "交互卡片技能"]) await group.getByRole("checkbox", { name }).waitFor();
+    const skillBox = group.getByRole("checkbox", { name: "技能构建" });
+    check(!(await checked(skillBox)), "能创建技能关着时技能构建不该勾着");
+    const appBox = group.getByRole("checkbox", { name: "应用构建" });
+    if (!appReady) {
+      check(await appBox.isDisabled(), "工作空间没准备好时应用构建不能勾");
+      await group.locator("[data-app-gap]").first().waitFor();
+      check(/工作空间还没(配置执行环境|开通应用发布)/.test(await group.locator("[data-app-gap]").first().innerText()), "应写明工作空间缺什么");
+      await group.getByRole("button", { name: /去设置/ }).first().waitFor();
+    }
+    await group.scrollIntoViewIfNeeded();
+    await shot("编辑页-添加能力-内置技能");
+    // 勾技能构建 → 「高级 · 权限」的能创建技能开了
+    await skillBox.click();
+    check(await checked(skillBox), "勾上后应是勾着的");
+    await closePicker();
+    await p.locator('[data-builtin-row="skillCreator"]').waitFor();
+    await shot("编辑页-已添加里的内置技能");
+    await openAdvanced();
+    check(await checked(p.getByRole("switch", { name: "能创建技能" })), "勾技能构建应打开「能创建技能」");
+    if (!appReady) {
+      check(await p.getByRole("switch", { name: "能做应用" }).isDisabled(), "工作空间没准备好时「能做应用」不能打开");
+      await p.locator("#agent-field-appCreator [data-app-gap]").waitFor();
+    }
+    await p.locator("#agent-field-appCreator").scrollIntoViewIfNeeded();
+    await shot("编辑页-高级-能做应用");
+    // 反过来：关掉能创建技能 → 技能构建不勾
+    await p.getByRole("switch", { name: "能创建技能" }).click();
+    await openPicker();
+    check(!(await checked(p.locator("[data-builtin-skills]").getByRole("checkbox", { name: "技能构建" }))), "关掉「能创建技能」后技能构建应不勾");
+    await p.locator("[data-builtin-skills]").getByRole("checkbox", { name: "技能构建" }).click();
+    await closePicker();
+    // 保存、重新载入：两边一致
+    await saveNow();
+    check((await api("GET", `/resources/${agentId}`)).body.data.skillCreator === true, "保存后 skillCreator 应开着");
+    await p.reload();
+    await openAdvanced();
+    check(await checked(p.getByRole("switch", { name: "能创建技能" })), "重新载入后能创建技能应开着");
+    await openPicker();
+    check(await checked(p.locator("[data-builtin-skills]").getByRole("checkbox", { name: "技能构建" })), "重新载入后技能构建应勾着");
+    await closePicker();
   });
   // 抽屉关掉后焦点回到「历史版本」按钮：等它落定再测聚焦
   await p.waitForTimeout(600);

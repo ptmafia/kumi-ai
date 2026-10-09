@@ -262,7 +262,7 @@ export async function attachmentsBlock(
     } else if (tableFormatOf(u)) {
       body = `（${fmtSize(u.size)}，表格文件，没有内联；用 read_attachment 读成结构化的行）`;
     } else {
-      body = `（${fmtSize(u.size)}，二进制或较大的文件；当前 Agent 未开启沙箱工具，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「沙箱工具」）`;
+      body = `（${fmtSize(u.size)}，二进制或较大的文件；当前 Agent 不能运行代码、处理文件，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「能运行代码、处理文件（沙箱）」）`;
     }
     lines.push(`${head}\n${body}\n</file>`);
   }

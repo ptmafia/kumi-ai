@@ -447,7 +447,6 @@ const dict: Record<string, string> = {
   "已不再提供平台托管的执行环境，请换成其他执行服务。": "The hosted execution environment is no longer available. Switch to another execution service.",
   "填执行服务提供的 Token。": "Enter the token your execution service provides.",
   "Agent 执行命令、读写文件和运行技能脚本都在这里的隔离环境里进行。": "Agents run commands, read and write files, and run skill scripts in the isolated environment set here.",
-  "沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱工具」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。": "Commands and file reads and writes in the sandbox don't need approval each time by default (change this in the agent's \"Sandbox tools\"); running a skill script always needs approval. Kumi itself never runs uploaded Shell, Python, or JavaScript.",
   "平台托管": "Hosted",
   "Kumi 提供的隔离执行环境：每个会话一个容器（Node 22 + Python 3.12），空闲后自动回收，无需任何配置。": "An isolated environment provided by Kumi: one container per conversation (Node 22 + Python 3.12), recycled when idle. No setup needed.",
   "E2B（自带 API Key）": "E2B (your API key)",

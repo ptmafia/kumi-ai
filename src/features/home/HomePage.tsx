@@ -14,7 +14,9 @@ import { agentGroup } from "@/features/conversation/mentionAgents";
 import { Composer } from "@/features/conversation/Composer";
 import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
-import { commandRequest, commandsFor, looksLikeCommand } from "@/features/conversation/slash";
+import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands } from "@/features/conversation/slash";
+import { enableRouteFor } from "@/features/conversation/enableBuiltin";
+import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import { COMPOSER_PLACEHOLDER } from "@/features/conversation/composerMode";
 import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
@@ -62,15 +64,23 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   /** 这一条的推理深度（null = 跟随 Agent）与新会话的确认方式（null = 跟随 Agent） */
   const [reasoning, setReasoning] = useState<AgentConfig["reasoningLevel"] | null>(null);
   const [approval, setApproval] = useState<ApprovalMode | null>(null);
-  // 首页的 / 列出模板、已绑定与我看得到的技能；按开关提供的内置技能要等会话建好才知道（会话页里有）
-  const commands = useMemo(() => commandsFor(agent, data.resources), [agent, data.resources]);
+  // 首页的 / 与会话页同一份：模板、已绑定的技能、按开关提供的内置技能（shared/builtin-skills.ts，与服务端一致）、
+  // 我看得到的其他技能，没开启的内置技能灰着放最后
+  const env = useMemo(() => builtinEnvOf(data.settings), [data.settings]);
+  const commands = useMemo(() => commandsFor(agent, data.resources, env), [agent, data.resources, env]);
+  const enableCommand = (c: Parameters<typeof enableRouteFor>[0]) => {
+    const route = enableRouteFor(c, { agent, role: data.workspace.role, env });
+    return route ? () => go(route) : undefined;
+  };
   const reasoningSupported = !!agent && agent.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
   const canChangeApproval = canConfigure(data.workspace.role) && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
   const send = async () => {
     const input = draft.trim();
     if (!input || !agent || busy) return;
+    // 没开启的内置技能：输入框里已经写明原因、发送键不可用；键盘等路径再兜一次，不当普通消息发出去
+    if (lockedCommandOf(input, commands)) return;
     const command = commandRequest(input, commands);
-    if (!command && looksLikeCommand(input) && commands.length) return void toast.error(t("没有这个模板或技能：{name}", { name: input.split(/\s/)[0] }));
+    if (!command && looksLikeCommand(input) && usableCommands(commands).length) return void toast.error(t("没有这个模板或技能：{name}", { name: input.split(/\s/)[0] }));
     setBusy(true);
     try {
       const s = await post<Session>("/sessions", { agentId: agent.id, ...(approval ? { approvalMode: approval } : {}) });
@@ -119,6 +129,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
           placeholder={COMPOSER_PLACEHOLDER}
           commands={commands}
+          enableCommand={enableCommand}
           readonlyText={t("你是查看者，无法发起会话")}
           onSend={() => void send()}
           onSteer={() => {}}

@@ -16,7 +16,9 @@ import { t } from "@/lib/i18n";
 import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
 import { FIELD_LABEL, LIMITS, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
-import { bindableSkills, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
+import { BUILTIN_GROUP_TEXT, bindableSkills, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
+import { BUILTIN_GROUPS, builtinEnvOf, groupActive, groupReady, setBuiltinGroup } from "../../../../shared/builtin-skills.ts";
+import { AppGapNote } from "../appReadiness";
 import type { AgentForm, SectionProps } from "./useAgentForm";
 import { builderAgentIds } from "@/features/home/lastAgent";
 
@@ -131,7 +133,7 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         dangling={countOf(dangling, "skillIds")}
         hidden={countOf(hidden, "skillIds")}
         empty={t("还没有技能。先上传 SKILL.md 或完整的 ZIP 技能包，再绑定给 Agent。")}
-        // 内置技能由下面「记忆与资产」里的开关提供，不在这里勾（走查 K-21）；已勾上的仍列出来，好取消
+        // 内置技能在下面单独一组（开关的视图），不按资源勾进 skillIds；老配置里已勾上的仍列出来，好取消
         items={bindableSkills(of("skill"), form.draft.skillIds).map((s) => ({
           id: s.id,
           title: skillDisplayName(s),
@@ -149,6 +151,7 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
           ),
         }))}
       />
+      <BuiltinSkillChoices form={form} readOnly={readOnly} data={data} />
       <ChoiceGroup
         form={form}
         readOnly={readOnly}
@@ -255,6 +258,61 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
     </>
   );
 }
+
+/**
+ * 「内置技能」组（2026-10-09，取代走查 K-21「内置技能不在勾选列表里」）：一行一个开关，勾选框是开关的视图——
+ * 技能构建 = 能创建技能、应用构建 = 能做应用（一并打开沙箱）、集成构建 = 能接入新系统、交互卡片技能（五个一组）= 交互卡片。
+ * 勾选显示的是「现在提供给 Agent 没有」（shared/builtin-skills.ts groupActive）；应用构建在工作空间没准备好时不能勾，写明原因，
+ * 所有者有「去设置」。
+ */
+export function BuiltinSkillChoices({ form, readOnly, data }: Omit<SectionProps, "agentId">) {
+  const env = builtinEnvOf(data.settings);
+  const title = t("内置技能");
+  const guard = readOnlyGuard(readOnly);
+  return (
+    <div id="builtin-skills" data-builtin-skills className="flex flex-col gap-1.5">
+      <ChoiceList
+        label={title}
+        title={<h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>}
+        aside={<span className="text-micro text-ink-3">{t("随 Agent 的开关提供，不占技能名额")}</span>}
+        checkboxProps={guard}
+        onToggle={(id, next) => form.update(setBuiltinGroup(builtinFlagsOf(form.draft), id as (typeof BUILTIN_GROUPS)[number]["id"], next))}
+        items={BUILTIN_GROUPS.map((g) => {
+          const text = BUILTIN_GROUP_TEXT[g.id];
+          const checked = groupActive(form.draft, g.id, env);
+          const blocked = !groupReady(g.id, env);
+          return {
+            id: g.id,
+            label: t(text.name),
+            searchText: `${g.skills.join(" ")} ${t(text.description)}`,
+            checked,
+            // 工作空间没准备好：不能勾（查看者不置灰，只读 ≠ 禁用）
+            disabled: !readOnly && blocked && !checked,
+            tags: (
+              <StatusPill tone="neutral" icon={null}>
+                {t("内置")}
+              </StatusPill>
+            ),
+            description: (
+              <>
+                {t(text.description)}
+                <span className="block text-ink-3">{t(text.linked)}</span>
+              </>
+            ),
+            hint: blocked ? (
+              <span className="mt-1 block text-caption">
+                <AppGapNote data={data} />
+              </span>
+            ) : undefined,
+          };
+        })}
+      />
+    </div>
+  );
+}
+
+/** 表单草稿里决定内置技能的几个开关（form.update 只改这几项） */
+const builtinFlagsOf = (d: AgentForm["draft"]) => ({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, interactiveUi: d.interactiveUi !== false });
 
 /** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
 export function SubAgentChoices({ form, readOnly, data, agentId }: SectionProps) {

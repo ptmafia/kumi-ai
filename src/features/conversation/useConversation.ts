@@ -26,7 +26,9 @@ import type { ScopeItem } from "./ReferenceScope";
 import { assetRoute } from "@/app/assetRoute";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { sessionTitle } from "./stats";
-import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
+import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands, type SlashCommand } from "./slash";
+import { enableRouteFor } from "./enableBuiltin";
+import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
 import { uploadAttachment } from "./uploads";
 import { draftKey, usePersistentDraft } from "./drafts";
@@ -741,12 +743,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         .catch((e) => toast.error((e as Error).message));
     },
   };
-  // `/` 的列表跟着回答者走：点名后列它的模板与已绑定技能（bootstrap 的 Agent 摘要只去掉了提示词，模板与技能都在）；
-  // 按开关提供的内置技能只有主 Agent 的（会话详情带回来）
-  const commands = useMemo(
-    () => commandsFor(answering, data.resources, responderAgent ? undefined : detail?.builtinSkills),
-    [answering, responderAgent, data.resources, detail?.builtinSkills],
-  );
+  // `/` 的列表跟着回答者走：点名后列它的模板、已绑定技能与按开关提供的内置技能（bootstrap 的 Agent 摘要只去掉了提示词，
+  // 开关都在；内置技能按 shared/builtin-skills.ts 算，与首页、服务端同一份）
+  const builtinEnv = useMemo(() => builtinEnvOf(data.settings), [data.settings]);
+  const commands = useMemo(() => commandsFor(answering, data.resources, builtinEnv), [answering, data.resources, builtinEnv]);
+  const enableCommand = (c: SlashCommand) => {
+    const route = enableRouteFor(c, { agent: answering, role: data.workspace.role, env: builtinEnv });
+    return route ? () => go(route) : undefined;
+  };
   // 推理深度：按回答者的模型，只在支持推理时显示（演示模型、看不到的连接不显示）
   const reasoningSupported = !!answering && answering.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === answering.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
   // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）。
@@ -776,6 +780,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent ? t("给 {name} 发消息，@ 引用资产，/ 使用技能或模板", { name: responderAgent.name }) : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
+    enableCommand,
     editing: editing ? { text: editing.text, onCancel: () => { setEditing(null); setDraft(""); } } : null,
     attachments,
     onAttach: canEdit ? attach : undefined,
@@ -819,9 +824,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           .finally(() => setSending(false));
         return;
       }
+      // 没开启的内置技能：输入框里已经写明原因、发送键不可用；键盘等路径再兜一次，不当普通消息发出去
+      if (lockedCommandOf(text, commands)) return;
       const cmd = commandRequest(text, commands);
       // 以 / 开头却不是任何命令：按普通消息发出去会让模型看到一串莫名其妙的斜杠文本，先提醒
-      if (!cmd && looksLikeCommand(text) && commands.length) {
+      if (!cmd && looksLikeCommand(text) && usableCommands(commands).length) {
         toast.error(t("没有这个模板或技能：{name}", { name: text.split(/\s/)[0] }));
         return;
       }

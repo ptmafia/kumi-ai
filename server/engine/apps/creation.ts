@@ -13,10 +13,14 @@ import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types.ts";
 import { platformPublishConfig } from "../cloudflare-platform";
 import { publishSettingsFor, type AppAssetData } from "../cloudflare-publish";
+import { switchOn } from "../../../shared/builtin-skills.ts";
 import { sandboxSettingsFor } from "../sandbox";
 import { createSession } from "../sessions";
 import { runWithHarness } from "../wiring";
 import { registerBuild, type BuildMode } from "./builds";
+
+/** 这个 Agent 能不能做应用：开了「能做应用」（与内置技能 app-creator 的开关同一条规则，shared/builtin-skills.ts） */
+const canBuildApps = (cfg: AgentConfig): boolean => switchOn(cfg, "appCreator");
 
 export type CreateMissing = "viewer" | "member" | "publish_unavailable" | "publish_disabled" | "sandbox_missing";
 export type CreateReadiness = {
@@ -53,7 +57,8 @@ export async function createReadiness(ctx: Context): Promise<CreateReadiness> {
   if (!platformPublishConfig()) missing.push("publish_unavailable");
   else if (!(await publishSettingsFor(ctx))) missing.push("publish_disabled");
   if (!(await sandboxSettingsFor(ctx))) missing.push("sandbox_missing");
-  const agents = (await resources(ctx, "agent")).filter((a) => (a.data as AgentConfig).sandboxTools === true);
+  // 能做应用的 Agent：开了「能做应用」（appCreator，一并开着沙箱；shared/builtin-skills.ts switchOn）
+  const agents = (await resources(ctx, "agent")).filter((a) => canBuildApps(a.data as AgentConfig));
   const builderId = builderIdOf(await workspaceSettings(ctx.workspaceId));
   const providers = await resources(ctx, "provider");
   return {
@@ -89,7 +94,9 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
       const a = await resource(ctx, existingId, "agent").catch(() => null);
       if (a) {
         const cfg = a.data as AgentConfig;
-        if (cfg.providerId === "demo" && first) await updateResource(ctx, a.id, a.name, { ...cfg, providerId: first.id, model: (first.data as { model?: string }).model ?? "" }).catch(() => undefined);
+        // 助手一直能做应用（2026-10-09 起由 appCreator 决定；早先建的助手只有 sandboxTools）
+        const fix = { ...(cfg.providerId === "demo" && first ? { providerId: first.id, model: (first.data as { model?: string }).model ?? "" } : {}), ...(canBuildApps(cfg) ? {} : { sandboxTools: true, appCreator: true }) };
+        if (Object.keys(fix).length) await updateResource(ctx, a.id, a.name, { ...cfg, ...fix }).catch(() => undefined);
         return a.id;
       }
     }
@@ -102,6 +109,7 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
       providerId: first?.id ?? "demo",
       model: (first?.data as { model?: string } | undefined)?.model ?? "",
       sandboxTools: true,
+      appCreator: true,
       artifactEnabled: true,
       memoryEnabled: false,
       starters: BUILDER_STARTERS.map((s) => translate(locale, s)),
@@ -144,7 +152,7 @@ export async function startAppBuild(
   // 选了 Agent 先校验；没选时等确定要开新会话再建 / 取构建助手（回到原会话接着改用的是原会话的 Agent）
   if (b.agentId) {
     const a = await resource(ctx, b.agentId, "agent");
-    if ((a.data as AgentConfig).sandboxTools !== true) fail(400, "这个 Agent 没有开启沙箱工具，不能做应用；换一个 Agent，或使用应用构建助手");
+    if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能做应用：在 Agent 设置里开启「能做应用」，或换用应用构建助手");
   }
   const description = b.description.trim();
   let title: string;
@@ -161,7 +169,7 @@ export async function startAppBuild(
     // 完整的对话上下文（需求、做过的决定、试过的路）都在 harness 会话里；沙箱回收了也能用 open_app_project 恢复源码
     if (b.continueSession !== false && app.data.sessionId) {
       const prior = await ownSession(ctx, app.data.sessionId, "edit").catch(() => null);
-      const agentOk = prior && !prior.archived ? await resource(ctx, prior.agentId, "agent").then((a) => (a.data as AgentConfig).sandboxTools === true, () => false) : false;
+      const agentOk = prior && !prior.archived ? await resource(ctx, prior.agentId, "agent").then((a) => canBuildApps(a.data as AgentConfig), () => false) : false;
       if (prior && agentOk) {
         const input = translate(locale, "接着改应用「{name}」（appId: {id}，当前 v{version}）。沙箱里如果已经没有这个项目目录，先用 open_app_project 恢复源码；改完更新 APP_NOTES.md，构建后用 publish_app 传 appId 并在 changes 里写这一版改了什么。\n\n要改的地方：\n{request}", {
           name: app.name,

@@ -147,6 +147,9 @@ export type AgentConfig = {
   /** 允许 Agent 自己创建技能：带上内置 skill-creator 技能与 create_skill 工具（需确认）。
    * 默认关；老数据没有这个键，读取时按 `=== true` 判定。 */
   skillCreator?: boolean;
+  /** 能做应用：带上内置 app-creator 技能与发布应用的工具（工作空间配好执行环境、开通应用发布时才生效）。要沙箱：
+   * 打开时一并打开 sandboxTools，关掉沙箱时跟着关（shared/agent-sandbox.ts）。默认关；老数据按 `=== true` 判定。 */
+  appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
@@ -342,6 +345,8 @@ export type Bootstrap = {
     sandboxUrl: string;
     e2bTemplate: string;
     hasSandboxKey: boolean;
+    /** 执行服务配好没有（服务端 sandboxSettingsFor 的结果）：内置技能「应用构建」的条件（shared/builtin-skills.ts builtinEnvOf） */
+    sandboxReady?: boolean;
     /** 应用发布（平台内置的 Cloudflare Workers for Platforms）：available = 服务端配好了；enabled = 本工作空间开启 */
     publish: { available: boolean; enabled: boolean; urlTemplate: string };
     /** 平台内置的 Cloudflare：sandbox = 能选 Cloudflare 沙箱；hosts = 预览窗口可信主机。凭据只在服务端 */
@@ -404,6 +409,7 @@ export const defaultAgent: AgentConfig = {
   sandboxTools: false,
   sandboxConfirm: false,
   skillCreator: false,
+  appCreator: false,
   integrationCreator: false,
   tableWrite: false,
   soloMode: false,

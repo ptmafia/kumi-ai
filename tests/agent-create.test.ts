@@ -177,31 +177,40 @@ test("「权限」行（编辑页「高级 · 权限」那一组）：起草推�
   const card = cardFromDraft(draft as any, "provider_1");
   assert.equal(card.permissions.soloMode, false, "前端也不认 Solo");
   assert.deepEqual(card.permissions.autoApprove, []);
-  assert.equal(permissionSummary(card), "写入前需确认 · 可保存记忆 · 沙箱开");
+  assert.equal(permissionSummary(card), "写入前需确认 · 可保存记忆 · 能运行代码");
   const p = cardToPayload(card, resources).data;
   assert.deepEqual([p.soloMode, p.autoApprove, p.memoryWrite, p.sandboxTools, p.sandboxConfirm, p.skillCreator, p.integrationCreator], [false, [], true, true, false, false, false]);
   // 去掉长期记忆：保存记忆跟着不生效
   const noMem = toggleCapability(card, { kind: "builtin", id: "memoryEnabled" });
   assert.equal(cardToPayload(noMem, resources).data.memoryWrite, false);
-  assert.equal(permissionSummary(noMem), "写入前需确认 · 沙箱开");
+  assert.equal(permissionSummary(noMem), "写入前需确认 · 能运行代码");
   assert.equal(noMem.permissions.memoryWrite, false, "去掉长期记忆时允许保存记忆跟着关");
   // 第五轮走查：没开长期记忆时打开「允许保存记忆」，一并打开长期记忆（不再灰掉、让人去找长期记忆在哪）
   const memAgain = setPermission(noMem, "memoryWrite", true);
   assert.ok(memAgain.capabilities.some((c) => c.kind === "builtin" && c.id === "memoryEnabled"), "补上长期记忆");
-  assert.equal(permissionSummary(memAgain), "写入前需确认 · 可保存记忆 · 沙箱开");
+  assert.equal(permissionSummary(memAgain), "写入前需确认 · 可保存记忆 · 能运行代码");
   assert.equal(cardToPayload(memAgain, resources).data.memoryEnabled, true);
   assert.equal(setPermission(memAgain, "memoryWrite", false).capabilities.some((c) => c.id === "memoryEnabled"), true, "关掉保存记忆不动长期记忆");
   // 原地开关：沙箱操作也确认；关掉沙箱时确认跟着关
   const confirm = setPermission(card, "sandboxConfirm", true);
-  assert.equal(permissionSummary(confirm), "写入前需确认 · 可保存记忆 · 沙箱开（操作也确认）");
+  assert.equal(permissionSummary(confirm), "写入前需确认 · 可保存记忆 · 能运行代码（操作也确认）");
   assert.equal(setPermission(confirm, "sandboxTools", false).permissions.sandboxConfirm, false);
   assert.equal(cardEdited(confirm, card), true, "改了权限算改过");
+  // 能做应用（shared/agent-sandbox.ts，与编辑页同一条规则）：打开时一并开沙箱，关掉沙箱时跟着关；摘要写「能做应用」
+  const plain = setPermission(card, "sandboxTools", false);
+  const app = setPermission(plain, "appCreator", true);
+  assert.deepEqual([app.permissions.appCreator, app.permissions.sandboxTools], [true, true]);
+  assert.equal(permissionSummary(app), "写入前需确认 · 可保存记忆 · 能运行代码 · 能做应用");
+  assert.equal(cardToPayload(app, resources).data.appCreator, true);
+  const sandboxOff = setPermission(app, "sandboxTools", false);
+  assert.deepEqual([sandboxOff.permissions.appCreator, sandboxOff.permissions.sandboxTools], [false, false]);
+  assert.equal(cardToPayload(sandboxOff, resources).data.appCreator, false);
   // 手动填写：安全默认值
   assert.equal(permissionSummary(manualCard("", "demo")), "写入前需确认");
   const html = renderToStaticMarkup(
     h(DraftCard, { card, onChange() {}, errors: {}, options: cardOptions(resources, []), data: { resources, settings: { defaultProviderId: "provider_1" } } as any, promptOpen: false, onPromptOpen() {} }),
   );
   assert.match(html, /data-permission-line/);
-  assert.match(html, /写入前需确认 · 可保存记忆 · 沙箱开/);
+  assert.match(html, /写入前需确认 · 可保存记忆 · 能运行代码/);
   assert.match(html, /aria-label="修改权限"/);
 });

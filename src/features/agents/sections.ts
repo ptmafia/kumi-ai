@@ -40,6 +40,7 @@ export const FIELD_PLACE: Record<DraftKey, { tab: TabId; group?: AdvancedGroup }
   sandboxTools: { tab: "advanced", group: "permissions" },
   sandboxConfirm: { tab: "advanced", group: "permissions" },
   skillCreator: { tab: "advanced", group: "permissions" },
+  appCreator: { tab: "advanced", group: "permissions" },
   integrationCreator: { tab: "advanced", group: "permissions" },
   tableWrite: { tab: "advanced", group: "permissions" },
   autoApprove: { tab: "advanced", group: "permissions" },

@@ -1,0 +1,100 @@
+/**
+ * 平台内置技能由 Agent 的开关提供——哪个开关带哪些内置技能、什么条件下可用，前后端只用这一份：
+ * - 服务端 server/engine/builtin-skills.ts 的 builtinNamesFor（运行接线、子 Agent、系统提示词、load_skill 授权、斜杠命令预检）；
+ * - 前端：编辑页「能力 · 添加能力」的「内置技能」组、「已添加」列表，首页与会话页输入框的 `/`。
+ *
+ * 一个来源（2026-10-09 裁定，取代走查 K-21「内置技能不在勾选列表里」）：**开关是真相，勾选框是它的视图**。
+ * - 技能构建 skill-creator ↔ 「能创建技能」skillCreator
+ * - 应用构建 app-creator ↔ 「能做应用」appCreator（打开时一并打开沙箱，shared/agent-sandbox.ts），且工作空间配好执行环境、
+ *   平台与工作空间都开通了应用发布
+ * - 集成构建 integration-creator ↔ 「能接入新系统」integrationCreator
+ * - 交互卡片的五个技能 ↔ 「交互卡片」interactiveUi（默认开）。五个是一组，不单独勾选：它们教的是卡片工具，
+ *   卡片开着就都该在；单独排除要新增字段，而单独关掉一个没有实际用处（裁定记在 docs/ui-patterns.md）。
+ * 纯函数，不依赖 React / 数据库（tests/builtin-skills-shared.test.ts）。
+ */
+import { msg } from "./i18n/index.ts";
+import { setAppCreator } from "./agent-sandbox.ts";
+
+export const SKILL_CREATOR_NAME = "skill-creator";
+export const APP_CREATOR_NAME = "app-creator";
+export const INTEGRATION_CREATOR_NAME = "integration-creator";
+/** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4） */
+export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
+
+/** 决定带哪些内置技能的 Agent 开关（缺省：交互卡片按开，其余按关） */
+export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; interactiveUi?: boolean };
+/** 工作空间条件：sandbox = 配好了执行环境；publish = 平台配好且本工作空间开通了应用发布 */
+export type BuiltinEnv = { sandbox: boolean; publish: boolean };
+
+/** 内置技能组：一组对应一个开关（编辑页「内置技能」一行、`/` 里未开启时的提示都按组） */
+export type BuiltinGroupId = "skillCreator" | "appCreator" | "integrationCreator" | "interactiveUi";
+export type BuiltinGroup = { id: BuiltinGroupId; skills: readonly string[] };
+export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
+  { id: "skillCreator", skills: [SKILL_CREATOR_NAME] },
+  { id: "appCreator", skills: [APP_CREATOR_NAME] },
+  { id: "integrationCreator", skills: [INTEGRATION_CREATOR_NAME] },
+  { id: "interactiveUi", skills: INTERACTIVE_SKILL_NAMES },
+];
+export const BUILTIN_SKILL_NAMES: readonly string[] = BUILTIN_GROUPS.flatMap((g) => g.skills);
+
+export const builtinGroupOf = (name: string): BuiltinGroup | undefined => BUILTIN_GROUPS.find((g) => g.skills.includes(name));
+
+/** 开关本身开着没有（交互卡片缺省为开；能做应用还要沙箱开着——保存时已按 clampApp 夹过，这里再兜一次） */
+export function switchOn(cfg: BuiltinFlags, id: BuiltinGroupId): boolean {
+  if (id === "interactiveUi") return cfg.interactiveUi !== false;
+  if (id === "appCreator") return cfg.appCreator === true && cfg.sandboxTools === true;
+  return cfg[id] === true;
+}
+/** 工作空间条件满足没有（只有能做应用有条件） */
+export const groupReady = (id: BuiltinGroupId, env: BuiltinEnv): boolean => id !== "appCreator" || (env.sandbox && env.publish);
+/** 这一组现在提供给 Agent 没有 = 开关开着且条件满足（勾选框显示的就是它） */
+export const groupActive = (cfg: BuiltinFlags, id: BuiltinGroupId, env: BuiltinEnv): boolean => switchOn(cfg, id) && groupReady(id, env);
+
+/** 这个 Agent 现在带哪些内置技能（顺序固定：技能构建、应用构建、集成构建、交互卡片五个） */
+export function builtinNamesFor(cfg: BuiltinFlags, env: BuiltinEnv): string[] {
+  return BUILTIN_GROUPS.filter((g) => groupActive(cfg, g.id, env)).flatMap((g) => g.skills);
+}
+
+/** 勾 / 取消一组内置技能 = 改它的开关（勾应用构建 = 打开能做应用，一并打开沙箱） */
+export function setBuiltinGroup<T extends BuiltinFlags>(cfg: T, id: BuiltinGroupId, on: boolean): T {
+  if (id === "appCreator") return setAppCreator({ ...cfg, sandboxTools: cfg.sandboxTools === true, appCreator: cfg.appCreator === true }, on);
+  return { ...cfg, [id]: on };
+}
+
+/** 工作空间还差什么（能做应用的条件）：先执行环境，再应用发布；都有时 null。源文案，显示时 t() */
+export function appWorkspaceGap(env: BuiltinEnv): { text: string; settings: "sandbox" | "publish" } | null {
+  if (!env.sandbox) return { text: BUILTIN_LOCK_TEXT.noSandbox, settings: "sandbox" };
+  if (!env.publish) return { text: BUILTIN_LOCK_TEXT.noPublish, settings: "publish" };
+  return null;
+}
+
+/**
+ * 没开启（或条件不满足）的内置技能，`/` 里为什么用不了。cannot：一句「这个 Agent 还不能 X」；reason：怎么才能用；
+ * need：「去开启」要改的是 Agent 开关（agent）还是工作空间设置（workspace）。文案是源文案（msg），显示时 t()。
+ */
+export function builtinLockReason(cfg: BuiltinFlags, id: BuiltinGroupId, env: BuiltinEnv): { cannot: string; reason: string; need: "agent" | "workspace" } | null {
+  if (groupActive(cfg, id, env)) return null;
+  const cannot = BUILTIN_CANNOT_TEXT[id];
+  const gap = id === "appCreator" ? appWorkspaceGap(env) : null;
+  if (gap) return { cannot, reason: gap.text, need: "workspace" };
+  return { cannot, reason: BUILTIN_LOCK_TEXT[id], need: "agent" };
+}
+export const BUILTIN_LOCK_TEXT = {
+  skillCreator: msg("在 Agent 设置里开启「能创建技能」后可用"),
+  appCreator: msg("在 Agent 设置里开启「能做应用」后可用"),
+  integrationCreator: msg("在 Agent 设置里开启「能接入新系统」后可用"),
+  interactiveUi: msg("在 Agent 设置里开启「交互卡片」后可用"),
+  noSandbox: msg("工作空间还没配置执行环境"),
+  noPublish: msg("工作空间还没开通应用发布"),
+} as const;
+export const BUILTIN_CANNOT_TEXT: Record<BuiltinGroupId, string> = {
+  skillCreator: msg("这个 Agent 还不能创建技能"),
+  appCreator: msg("这个 Agent 还不能做应用"),
+  integrationCreator: msg("这个 Agent 还不能接入新系统"),
+  interactiveUi: msg("这个 Agent 没有开启交互卡片"),
+};
+
+/** bootstrap 里的工作空间设置 → 条件（settings.sandboxReady、settings.publish 由服务端 workspaceData 给） */
+export function builtinEnvOf(settings: { sandboxReady?: boolean; publish?: { available?: boolean; enabled?: boolean } } | undefined): BuiltinEnv {
+  return { sandbox: settings?.sandboxReady === true, publish: settings?.publish?.available === true && settings.publish.enabled === true };
+}

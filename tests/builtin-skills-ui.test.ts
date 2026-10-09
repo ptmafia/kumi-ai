@@ -1,6 +1,7 @@
 /**
  * 走查 K-21：内置技能（skill-creator、app-creator、integration-creator）在界面上用本地化的显示名与说明，标识只在详情里出现；
- * 构建类内置技能由 Agent 的开关提供，不出现在普通 Agent 的技能勾选里（已经勾上的仍列出来，好取消）。
+ * 构建类内置技能由 Agent 的开关提供：普通技能的勾选里不列它们的资源（已经勾上的仍列出来，好取消）；编辑页另有「内置技能」一组
+ * （开关的视图，tests/builtin-skills-shared.test.ts）。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,8 +45,8 @@ test("bindableSkills：Agent 的技能勾选里没有内置技能，已经勾上
 });
 
 test("斜杠菜单：内置技能的说明按界面语言显示（命令名仍是标识）", () => {
-  const agent = { id: "a", kind: "agent", name: "a", data: { skillIds: [], promptTemplates: [] } } as any;
-  const cmds = commandsFor(agent, builtins, [{ name: "integration-creator", description: "中文原文 save_integration" }]);
+  const agent = { id: "a", kind: "agent", name: "a", data: { skillIds: [], promptTemplates: [], integrationCreator: true } } as any;
+  const cmds = commandsFor(agent, builtins, { sandbox: false, publish: false });
   const c = cmds.find((x) => x.name === "integration-creator")!;
   assert.equal(c.description, skillDescription(builtins[2]));
 });

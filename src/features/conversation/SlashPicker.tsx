@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from "react";
-import { BookOpen, FileText } from "lucide-react";
+import { BookOpen, FileText, Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { usePinyin } from "@/lib/search";
 import { t } from "@/lib/i18n";
 import { PickerBadge, PickerFrame, PickerGroup, PickerNote, PickerOption, pickerKeyAction, stepActive, type PickerHandle } from "./ComposerPicker";
@@ -9,22 +10,28 @@ const GROUP_TITLE: Record<SlashCommand["group"], string> = {
   template: t("模板"),
   bound: t("已绑定的技能"),
   other: t("其他技能 · 本次临时使用，不会绑定到 Agent"),
+  locked: t("未开启的内置技能"),
 };
 const ORDER: SlashCommand["group"][] = ["template", "bound", "other"];
 const LIST_ID = "slash-picker-list";
 
-/** 要显示的行：不搜索时按 模板 → 这个 Agent 的技能 → 其他技能 分组；搜索时按得分平铺（共用匹配函数） */
-export function slashRows(commands: SlashCommand[], query: string): { items: SlashCommand[]; groups: { group: SlashCommand["group"]; at: number }[] } {
-  if (query.trim()) return { items: filterCommands(query, commands), groups: [] };
+/**
+ * 要显示的行：不搜索时按 模板 → 这个 Agent 的技能 → 其他技能 分组；搜索时按得分平铺（共用匹配函数）。
+ * 没开启的内置技能（locked）不在 items 里（不能用键盘选中、不能用），单独放在 locked、列在最后，搜索时同样过滤。
+ */
+export function slashRows(commands: SlashCommand[], query: string): { items: SlashCommand[]; groups: { group: SlashCommand["group"]; at: number }[]; locked: SlashCommand[] } {
+  const usable = commands.filter((c) => !c.lock);
+  const lockedAll = commands.filter((c) => c.lock);
+  if (query.trim()) return { items: filterCommands(query, usable), groups: [], locked: filterCommands(query, lockedAll) };
   const items: SlashCommand[] = [];
   const groups: { group: SlashCommand["group"]; at: number }[] = [];
   for (const g of ORDER) {
-    const inGroup = commands.filter((c) => c.group === g);
+    const inGroup = usable.filter((c) => c.group === g);
     if (!inGroup.length) continue;
     groups.push({ group: g, at: items.length });
     items.push(...inGroup);
   }
-  return { items, groups };
+  return { items, groups, locked: lockedAll };
 }
 
 /** 选择列表的界面（无状态） */
@@ -33,6 +40,9 @@ export function SlashPickerView(p: {
   query: string;
   items: SlashCommand[];
   groups: { group: SlashCommand["group"]; at: number }[];
+  /** 没开启的内置技能：灰着列在最后，写明怎么开启；能改的人有「去开启」 */
+  locked?: SlashCommand[];
+  enableCommand?: (c: SlashCommand) => (() => void) | undefined;
   activeIndex: number;
   /** 一个都没有（Agent 没有模板，也没有能用的技能） */
   none: boolean;
@@ -77,7 +87,34 @@ export function SlashPickerView(p: {
           />,
         ];
       })}
-      {!p.items.length && <PickerNote>{p.none ? t("这个 Agent 还没有模板，也没有你能用的技能") : t("没有匹配「{q}」的技能或模板", { q: p.query.trim() })}</PickerNote>}
+      {!!p.locked?.length && [
+        <PickerGroup key="g:locked" first={!p.items.length} title={GROUP_TITLE.locked} />,
+        ...p.locked.map((c) => {
+          const enable = p.enableCommand?.(c);
+          return (
+            <li key={`locked:${c.name}`} role="option" aria-selected={false} aria-disabled="true" data-slash-locked={c.name} className="flex min-w-0 items-start gap-2.5 rounded-md px-2.5 py-1.5 text-ink-4">
+              <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-mono text-ui">{`/${c.name}`}</span>
+                <span className="block text-micro text-ink-3">{c.lock!.reason}</span>
+              </span>
+              {enable && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="shrink-0"
+                  // 不抢输入框的焦点（与选项行一致），点了就去设置
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={enable}
+                >
+                  {c.lock!.need === "workspace" ? t("去设置") : t("去开启")}
+                </Button>
+              )}
+            </li>
+          );
+        }),
+      ]}
+      {!p.items.length && !p.locked?.length && <PickerNote>{p.none ? t("这个 Agent 还没有模板，也没有你能用的技能") : t("没有匹配「{q}」的技能或模板", { q: p.query.trim() })}</PickerNote>}
     </PickerFrame>
   );
 }
@@ -94,6 +131,7 @@ export function SlashPicker(p: {
   /** 从菜单打开时只列一种 */
   kind?: SlashCommand["kind"];
   maxHeight?: number;
+  enableCommand?: (c: SlashCommand) => (() => void) | undefined;
   onPick: (c: SlashCommand) => void;
   onClose: () => void;
   handle?: Ref<PickerHandle>;
@@ -103,7 +141,7 @@ export function SlashPicker(p: {
   const pinyin = usePinyin(query);
   const list = useMemo(() => (p.kind ? p.commands.filter((c) => c.kind === p.kind) : p.commands), [p.commands, p.kind]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 拼音库加载完重算一次
-  const { items, groups } = useMemo(() => slashRows(list, query), [list, query, pinyin]);
+  const { items, groups, locked } = useMemo(() => slashRows(list, query), [list, query, pinyin]);
   const [active, setActive] = useState(0);
   useEffect(() => setActive(0), [query]);
   const act = (key: string): boolean => {
@@ -136,8 +174,10 @@ export function SlashPicker(p: {
       query={query}
       items={items}
       groups={groups}
+      locked={locked}
+      enableCommand={p.enableCommand}
       activeIndex={Math.min(active, Math.max(0, items.length - 1))}
-      none={!list.length}
+      none={!list.some((c) => !c.lock)}
       title={title}
       maxHeight={p.maxHeight}
       onQuery={setOwnQuery}

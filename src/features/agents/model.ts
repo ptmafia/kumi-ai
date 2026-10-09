@@ -12,6 +12,7 @@ import { locale, t } from "@/lib/i18n";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
 import { isAgentIconName } from "../../../shared/agent-avatar.ts";
 import { clampMemory } from "../../../shared/agent-memory.ts";
+import { clampApp } from "../../../shared/agent-sandbox.ts";
 import { templateSlots } from "@/features/conversation/templateParams";
 
 export const NUMBER_FIELDS = {
@@ -77,6 +78,7 @@ export const DRAFT_KEYS = [
   "sandboxTools",
   "sandboxConfirm",
   "skillCreator",
+  "appCreator",
   "integrationCreator",
   "tableWrite",
   "autoApprove",
@@ -117,10 +119,11 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   memoryEnabled: t("使用长期记忆"),
   memoryWrite: t("允许保存记忆"),
   artifactEnabled: t("允许产出资产"),
-  sandboxTools: t("沙箱工具"),
+  sandboxTools: t("能运行代码、处理文件（沙箱）"),
   sandboxConfirm: t("沙箱里的操作也要确认"),
-  skillCreator: t("允许创建技能"),
-  integrationCreator: t("允许创建系统集成"),
+  skillCreator: t("能创建技能"),
+  appCreator: t("能做应用"),
+  integrationCreator: t("能接入新系统"),
   tableWrite: t("允许写数据表"),
   soloMode: t("Solo 模式"),
   interactiveUi: t("交互卡片"),
@@ -217,6 +220,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     // K-08：默认免确认，老数据没有这个键
     sandboxConfirm: d.sandboxConfirm === true,
     skillCreator: d.skillCreator === true,
+    // 能做应用要有沙箱（shared/agent-sandbox.ts）：老数据里沙箱关、能做应用开的，读进来就是关
+    appCreator: d.appCreator === true && d.sandboxTools === true,
     integrationCreator: d.integrationCreator === true,
     tableWrite: d.tableWrite === true,
     soloMode: d.soloMode === true,
@@ -408,7 +413,7 @@ export function draftToPayload(d: AgentDraft): { name: string; data: AgentConfig
   return {
     name: name.trim(),
     data: {
-      ...clampMemory(rest),
+      ...clampApp(clampMemory(rest)),
       starters: d.starters.map((s) => s.trim()).filter(Boolean),
       promptTemplates: cleanTemplates(d.promptTemplates),
       maxTurns: Number(maxTurns.trim()),

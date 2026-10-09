@@ -3,6 +3,7 @@ import { AgentEvalSection } from "../../evals/AgentEvalSection";
 import { Bot, FlaskConical, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
+import { builtinEnvOf } from "../../../../shared/builtin-skills.ts";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { Spinner } from "@/components/ui/spinner";
@@ -241,7 +242,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
         <section aria-label={t("Agent 配置")} className={cn("relative flex min-w-0 flex-col", canEdit && !narrow ? "w-[52%] shrink-0" : "flex-1")}>
           <EditorTabs
             active={active}
-            counts={{ capabilities: capabilityCount(d) }}
+            counts={{ capabilities: capabilityCount(d, builtinEnvOf(data.settings)) }}
             onChange={selectTab}
             trailing={
               canEdit && narrow ? (

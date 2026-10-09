@@ -98,7 +98,7 @@ test("目录：会写的标 [writes]（能写的集成、其他 Agent），只�
   assert.match(H.sys, new RegExp(`${H.ga} Google Analytics —`), "只读集成不标");
   assert.match(H.sys, new RegExp(`${H.helper} 落地页诊断 \\[writes\\]`));
   assert.doesNotMatch(H.sys, /B\d+ 创建技能/);
-  assert.match(H.sys, /permissions: four switches/);
+  assert.match(H.sys, /permissions: five switches/);
   assert.match(H.sys, new RegExp(`${H.calc} 指标计算器 —`));
   assert.ok(H.artifact && H.memory, "产出资产、长期记忆进目录，由模型按场景推荐");
   assert.match(H.sys, /Read-only by default/);
@@ -304,7 +304,7 @@ test("requestedNeeds：三语的写入 / 技能 / 集成 / 交给别人；「做
   assert.equal(requestedNeeds("把这套做法沉淀成技能").skill, true);
   assert.equal(requestedNeeds("帮我对接一个新系统的 API").integration, true);
   assert.equal(requestedNeeds("落地页问题交给诊断助手").delegate, true);
-  assert.deepEqual(requestedNeeds("帮我写周报"), { write: false, skill: false, integration: false, delegate: false, memory: false, files: false });
+  assert.deepEqual(requestedNeeds("帮我写周报"), { app: false, write: false, skill: false, integration: false, delegate: false, memory: false, files: false });
   assert.equal(requestedNeeds("记住我们的品牌口吻").memory, true);
   assert.equal(requestedNeeds("Clean the uploaded CSV files").files, true);
   assert.equal(requestedNeeds("アップロードしたファイルを集計して").files, true);
@@ -328,7 +328,7 @@ test("权限：描述里没有对应需要，模型要开的全部关掉（记�
   replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }], permissions: ALL_ON }))];
   const r = await draft("帮我策划营销活动，给出主题、时间线和预算拆分");
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.body.draft.permissions, { soloMode: false, memoryWrite: false, sandboxTools: false, sandboxConfirm: false, skillCreator: false, integrationCreator: false, autoApprove: [] });
+  assert.deepEqual(r.body.draft.permissions, { soloMode: false, memoryWrite: false, sandboxTools: false, sandboxConfirm: false, skillCreator: false, appCreator: false, integrationCreator: false, autoApprove: [] });
   assert.deepEqual(r.body.clamped.sort(), ["integrationCreator", "memoryWrite", "sandboxTools", "skillCreator"]);
   const audit = (await app.request("/audit?action=agent.draft")).body.entries[0];
   assert.equal(audit.detail.clamped.length, 4);
@@ -387,4 +387,20 @@ test("clampPermissions（纯函数）：只有四个开关能开，且要有对�
   assert.deepEqual([r.permissions.sandboxTools, r.permissions.memoryWrite, r.permissions.soloMode], [true, false, false]);
   assert.deepEqual(r.clamped.sort(), ["integrationCreator", "memoryWrite", "skillCreator"]);
   assert.deepEqual(clampPermissions(null, needs).clamped, []);
+});
+
+test("能做应用（2026-10-09）：描述明确要做应用或页面工具、且工作空间准备好才推荐；开了一并开沙箱；否则关掉并记进 clamped", async () => {
+  const { clampPermissions } = await import("../server/engine/agent-draft.ts");
+  for (const text of ["帮我做一个活动报名页", "开发一个团队周报收集页面工具", "Build a sign-up form app for our webinar", "イベント申込のアプリを作って"]) assert.equal(requestedNeeds(text).app, true, text);
+  for (const text of ["帮我写周报", "分析落地页转化", "Plan a campaign", "応用できる施策を考えて"]) assert.equal(requestedNeeds(text).app, false, text);
+  const wants = requestedNeeds("帮我做一个活动报名页");
+  const on = clampPermissions({ appCreator: true }, wants, { appReady: true });
+  assert.deepEqual([on.permissions.appCreator, on.permissions.sandboxTools], [true, true], "能做应用带上沙箱");
+  assert.deepEqual(on.clamped, []);
+  const notReady = clampPermissions({ appCreator: true }, wants, { appReady: false });
+  assert.equal(notReady.permissions.appCreator, false, "工作空间没准备好不推荐");
+  assert.deepEqual(notReady.clamped, ["appCreator"]);
+  const notAsked = clampPermissions({ appCreator: true }, requestedNeeds("帮我写周报"), { appReady: true });
+  assert.equal(notAsked.permissions.appCreator, false);
+  assert.deepEqual(notAsked.clamped, ["appCreator"]);
 });

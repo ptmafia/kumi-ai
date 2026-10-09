@@ -141,7 +141,7 @@ test("publish_app 工具：需审批；把沙箱里构建好的目录发布出�
   try {
     const agent = await addResource(ctx, "agent", "发布 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
-      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, appCreator: true, maxTurns: 12, maxTokens: 4096,
       timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
       temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
     } as AgentConfig);
@@ -220,7 +220,7 @@ test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者
   try {
     const agent = await addResource(ctx, "agent", "做应用的 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
-      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, appCreator: true, maxTurns: 12, maxTokens: 4096,
       timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
       temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
     } as AgentConfig);
@@ -303,7 +303,7 @@ test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json �
   try {
     const agent = await addResource(ctx, "agent", "工具 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
-      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, appCreator: true, maxTurns: 12, maxTokens: 4096,
       timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
       temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
     } as AgentConfig);
@@ -347,7 +347,7 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.j
   try {
     const agent = await addResource(ctx, "agent", "根目录 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
-      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, maxTurns: 12, maxTokens: 4096,
+      memoryEnabled: false, memoryWrite: false, artifactEnabled: true, sandboxTools: true, appCreator: true, maxTurns: 12, maxTokens: 4096,
       timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
       temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
     } as AgentConfig);

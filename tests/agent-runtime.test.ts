@@ -62,7 +62,7 @@ test("AdvancedTab 权限：长期记忆关闭时「允许保存记忆」不禁�
   assert.ok(sw, "找得到开关");
   assert.doesNotMatch(sw, /\sdisabled=""/);
   assert.match(sw, /aria-disabled="true"/);
-  for (const label of ["Solo 模式", "沙箱工具", "允许创建技能", "允许创建系统集成", "免确认的工具"]) assert.match(editor, new RegExp(label));
+  for (const label of ["Solo 模式", "能运行代码、处理文件（沙箱）", "能创建技能", "能做应用", "能接入新系统", "免确认的工具"]) assert.match(editor, new RegExp(label));
 });
 
 test("AdvancedTab 运行限制：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {

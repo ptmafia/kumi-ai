@@ -2,6 +2,8 @@
 // OpenAI 兼容服务。只用键盘走一遍：首页 / 选「本次临时使用」的技能 + @ 资产一起发 → 会话里改确认方式、推理深度 → / 选带参数的模板
 // 弹出表单（缺必填时标出来）→ 运行状态条（运行中、待确认）。每一步量几何：1280×800、1280×640、窄屏 390×844，首页居中与会话底部，
 // 弹出的列表与表单不被裁掉、不被盖住、页面没有横向滚动；中英日各截一套图。
+// 2026-10-09：首页 / 里有按开关提供的内置技能、没开启的灰着在最后；直接输入没开启的 /app-creator 不发出去、输入框里说明；
+//   直接输入可用的 /kumi-cards 与从菜单选一样；会话页的 / 与首页同一份。
 // 用法：npm run build && node scripts/composer-walkthrough.mjs
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
@@ -259,6 +261,70 @@ try {
     check(ag.data.skillIds.length === 1, "临时使用改了 Agent 的技能绑定");
   });
 
+  // ---- 内置技能（2026-10-09）：首页 / 与会话页同一份；没开启的灰着放最后、写明原因；直接输入「/app-creator 做一个报名表」
+  //      与从菜单选一样——没开启时输入框里说明、不发出去（回归：首页曾当普通消息发 / 报「没有这个模板或技能」）
+  const slashNames = () =>
+    p.evaluate(() => ({
+      usable: [...document.querySelectorAll('[data-slash-picker] [role="option"]:not([aria-disabled="true"])')].map((e) => (e.textContent.match(/\/[a-z0-9_-]+/i) ?? [""])[0]),
+      locked: [...document.querySelectorAll("[data-slash-picker] [data-slash-locked]")].map((e) => e.getAttribute("data-slash-locked")),
+    }));
+  let homeList = null;
+  await step("首页-斜杠里有按开关提供的内置技能，没开启的灰着在最后", async () => {
+    await p.goto(base + `/#/?agent=${agent.id}`);
+    await box().waitFor();
+    await clear();
+    await box().focus();
+    await p.keyboard.type("/");
+    await p.locator("[data-slash-picker]").waitFor();
+    homeList = await slashNames();
+    check(homeList.usable.includes("/kumi-cards"), "交互卡片开着，首页 / 里应有 /kumi-cards：" + homeList.usable.join(","));
+    check(homeList.locked.includes("skill-creator") && homeList.locked.includes("app-creator"), "没开启的内置技能应灰着列出：" + homeList.locked.join(","));
+    const text = await p.locator("[data-slash-picker]").innerText();
+    check(text.includes("未开启的内置技能"), "缺「未开启的内置技能」一组");
+    check(text.includes("在 Agent 设置里开启「能创建技能」后可用"), "缺技能构建的开启说明");
+    check(text.indexOf("未开启的内置技能") > text.indexOf("/ad-copy"), "没开启的应在最后");
+    await p.locator('[data-slash-locked="skill-creator"]').getByRole("button", { name: "去开启" }).waitFor();
+    await p.locator('[data-slash-locked="skill-creator"]').scrollIntoViewIfNeeded();
+    await shot("首页-斜杠-未开启的内置技能");
+    await p.keyboard.press("Escape");
+    await clear();
+  });
+  await step("首页-直接输入没开启的 /app-creator：输入框里说明、不发出去", async () => {
+    const before = bodies.length;
+    await box().fill("/app-creator 做一个报名表");
+    await p.locator("[data-composer-locked]").waitFor();
+    check((await p.locator("[data-composer-locked]").innerText()).includes("这个 Agent 还不能做应用"), "说明不对：" + (await p.locator("[data-composer-locked]").innerText()));
+    check(await p.locator('[data-composer-root] button[aria-label="发送"]').isDisabled(), "发送键应不可用");
+    await box().press("Enter");
+    await p.waitForTimeout(800);
+    check(!/#\/c\//.test(p.url()), "不应建会话、发出去");
+    check(bodies.length === before, "不应请求模型");
+    await geometry("首页 内置技能未开启 1280×800");
+    await shot("首页-直接输入未开启的内置技能");
+    await clear();
+  });
+  await step("首页-直接输入可用的 /kumi-cards 与从菜单选一样运行技能；会话页的 / 与首页同一份", async () => {
+    const before = bodies.length;
+    await box().fill("/kumi-cards 做一张投放看板");
+    await p.locator('[data-composer-chip="command"]').waitFor();
+    await box().press("Enter");
+    await p.waitForURL(/#\/c\//, { timeout: 15000 });
+    const sid2 = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    await until(() => bodies.length > before);
+    await settled(sid2);
+    const run = (await api("GET", `/sessions/${sid2}`)).body;
+    check(JSON.stringify(run).includes("kumi-cards") || lastBody().includes("kumi-cards"), "应以 kumi-cards 技能运行");
+    await box().focus();
+    await p.keyboard.type("/");
+    await p.locator("[data-slash-picker]").waitFor();
+    const convList = await slashNames();
+    check(JSON.stringify(convList) === JSON.stringify(homeList), "会话页 / 与首页不一致：" + JSON.stringify({ home: homeList, conv: convList }));
+    await p.keyboard.press("Escape");
+    await clear();
+    await p.goto(base + `/#/c/${sid}`);
+    await box().waitFor();
+  });
+
   // ---- 会话：底栏、确认方式、推理深度
   await step("会话-底栏与确认方式（键盘）", async () => {
     await box().waitFor();
@@ -358,6 +424,8 @@ try {
     await step(`尺寸 ${w}×${h}-会话 模板表单`, async () => {
       await box().focus();
       await p.keyboard.type("/week");
+      // 等选择列表出来再按 Enter（会话页刚载入时会把焦点放回输入框，偶尔吞掉打字）
+      await p.locator("[data-slash-picker]").waitFor();
       await p.keyboard.press("Enter");
       await p.locator("[data-template-form]").waitFor();
       await geometry(`会话 模板表单 ${w}×${h}`, "[data-template-form]");
@@ -426,6 +494,8 @@ try {
       await box().waitFor();
       await box().focus();
       await p.keyboard.type("/week");
+      // 等选择列表出来再按 Enter（会话页刚载入时会把焦点放回输入框，偶尔吞掉打字）
+      await p.locator("[data-slash-picker]").waitFor();
       await p.keyboard.press("Enter");
       await p.locator("[data-template-form]").waitFor();
       await geometry(`${lang} 会话 模板表单`, "[data-template-form]");

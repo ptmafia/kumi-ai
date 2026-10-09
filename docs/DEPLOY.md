@@ -50,7 +50,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `SESSION_STORE=db` | 警告（不是多实例形态） | 会话正文存数据库（多实例必需） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、系统集成、执行服务的密钥都解不开** |
 
-另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 出现在生产环境也会拒绝启动。
+另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 或 `APP_TOOL_URL_TEMPLATE` 出现在生产环境也会拒绝启动。
 
 ### 排空与超时
 
@@ -98,7 +98,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 ### 不能在生产设置
 
-`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
+`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`APP_TOOL_URL_TEMPLATE`（本地开发 / 走查把应用工具调用改发到本机，生产设置会拒绝启动）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
 
 ### 平台能力（可选）
 

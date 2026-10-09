@@ -807,6 +807,12 @@ P1.3（外部 MCP 界面）实施时的决定：
 29. **elicitation 等人时的调用时限**：开了界面的 MCP 服务调用时限放宽到 30 分钟（默认 45 秒会在人还没回答时掐断）。
 30. **提问卡的来源**：问题多一个 `from: { kind: "mcp", name }`，卡片按界面语言显示「来自 MCP 服务「X」」，不在服务端拼中文。
 
+P1 交付后用户的决定（2026-10-09）：
+
+31. **评估（P1.5）**：评估运行里带预览的写操作一律自动拒绝，评估不能产生真实写入；迁移 `EvalUiStats` 接受；「写明假设」按现在的预置标准（`assumption_disclosure`，评判模型打分，手动添加）；反例严格判定（期望 `none` 时出现任何卡片、提问或预览即 0 分）。
+32. **SDK 丢 `extensions`**（第 27 条）：不 fork SDK，测试夹具继续读原始请求；写进 `docs/APPS.md` 已知限制，复现在 `docs/research/2026-10-09-mcp-sdk-drops-client-extensions.md`，是否提交上游另定。
+33. **`APP_TOOL_URL_TEMPLATE`**：只给本地开发 / 走查；`NODE_ENV=production` 时设置了就拒绝启动（启动配置校验报错说明原因）。
+
 ---
 
 ## 17. 不做

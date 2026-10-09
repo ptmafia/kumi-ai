@@ -94,6 +94,7 @@
 
 ## 已知限制
 
+- 外部 MCP 服务的界面：`@modelcontextprotocol/sdk`（≤ 1.27.1）的服务端会丢掉客户端在 `initialize` 里声明的 `extensions`（包括 `io.modelcontextprotocol/ui`），用这个 SDK 写的服务调 `getClientCapabilities()` 看不到 Kumi 支持界面。Kumi 照规范发送；服务要从原始请求里读，或等 SDK 修复。复现见 `docs/research/2026-10-09-mcp-sdk-drops-client-extensions.md`。
 - 应用工具回调 Kumi 需要 Kumi 有公网地址（`KUMI_PUBLIC_URL`）；本地开发设 `KUMI_PUBLIC_TUNNEL=cloudflared`，启动时自动开 cloudflared 临时隧道（地址每次启动不同，需要安装 cloudflared）。
 - 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个来源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的
   localStorage（「工作空间设置 → 应用发布」里会提示）。生产环境切到子域名形式，每个应用一个来源：

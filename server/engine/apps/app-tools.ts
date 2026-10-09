@@ -50,7 +50,7 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
 
 /**
  * 工具调用发往的地址：应用的发布地址。APP_TOOL_URL_TEMPLATE（只给本地开发 / 走查：发布地址是子域名、本机解析不了时）
- * 把它换成这个模板，{name} = 发布地址的应用名（子域名的第一段）。生产环境不要设。
+ * 把它换成这个模板，{name} = 发布地址的应用名（子域名的第一段）。生产环境设置了会拒绝启动（server/config.ts）。
  */
 function toolBaseUrl(appUrl: string): string {
   const tpl = process.env.APP_TOOL_URL_TEMPLATE;

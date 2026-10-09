@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { fail } from "../../store";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
-import { INTEGRATION_SLUG } from "../../integrations/schema";
+import { INTEGRATION_SLUG, assertPreviewRules, previewDeclSchema } from "../../integrations/schema";
+import type { AppManifest as SharedAppManifest, AppToolSpec } from "../../../shared/types";
 
 /** 能力清单里不带参数的权限（agents.chat 带插槽参数、integrations.call 带集成标识，单独处理）。 */
 export const KNOWN_SCOPES = ["user.read", "data.user", "data.shared", "assets.read", "assets.write"] as const;
@@ -13,30 +14,16 @@ const INTEGRATION_PREFIX = "integrations.call:";
 const INTEGRATION_SCOPE = new RegExp(`^integrations\\.call:(${INTEGRATION_SLUG.source.replace(/^\^|\$$/g, "")})$`);
 const SLOT = /^[a-z][a-z0-9_-]{0,31}$/;
 
-export type AppManifest = {
-  manifestVersion: 1;
-  name: string;
-  description: string;
-  icon?: string;
-  entry: string;
-  agents: Record<string, { description: string }>;
-  permissions: string[];
-  tools: AppToolSpec[];
-  network: string[];
-  backend: null;
-};
+export type AppManifest = Omit<SharedAppManifest, "tools"> & { tools: AppToolSpec[] };
+export type { AppToolSpec };
 
-/** 应用声明给 Agent 用的工具（spec 2026-10-06 §8.1）：实现在项目的 tools.js */
-export type AppToolSpec = {
-  name: string;
-  description: string;
-  /** JSON Schema，type 必须是 object */
-  parameters: Record<string, unknown>;
-  /** write = 有副作用，一律需要用户确认 */
-  effect: "read" | "write";
-  /** 只读工具也要确认时写 true */
-  approval?: boolean;
-};
+/** 构建产物里的页面路径：以 / 开头、不含 ..、不能有反斜杠或 //（否则 new URL 会解析到别的主机或别的应用） */
+const pagePath = (field: string) =>
+  z
+    .string()
+    .max(200)
+    .regex(/^\/(?!\/)[^\\]*$/, `${field} 要以 / 开头，例如 /`)
+    .refine((v) => !v.split(/[/?#]/).includes(".."), `${field} 不能包含 ..`);
 
 const toolSchema = z
   .object({
@@ -48,12 +35,27 @@ const toolSchema = z
       .refine((p) => JSON.stringify(p).length <= 8 * 1024, "parameters 不能超过 8 KB"),
     effect: z.enum(["read", "write"], { message: "effect 只能是 read 或 write" }),
     approval: z.boolean().optional(),
+    // v2（交互卡片 §5.3）：工具界面、可见范围、写工具的预览
+    ui: z
+      .object({
+        entry: pagePath("ui.entry"),
+        prefersBorder: z.boolean().optional(),
+        height: z.number().int().min(120, "ui.height 在 120–560 之间").max(560, "ui.height 在 120–560 之间").optional(),
+      })
+      .strict()
+      .optional(),
+    visibility: z
+      .array(z.enum(["model", "app"], { message: "visibility 只能是 model 或 app" }))
+      .min(1, "visibility 至少要有一个：model（Agent 能调）或 app（应用界面能调）")
+      .transform((v) => [...new Set(v)])
+      .optional(),
+    preview: previewDeclSchema.optional(),
   })
   .strict();
 
 const schema = z
   .object({
-    manifestVersion: z.literal(1, { message: "manifestVersion 只能是 1" }),
+    manifestVersion: z.literal(2, { errorMap: () => ({ message: "manifestVersion 只能是 2（用新版模板的 kumi-app.json）" }) }),
     name: z.string().trim().min(1, "name 不能为空").max(60),
     description: z.string().max(300).default(""),
     icon: z
@@ -62,12 +64,7 @@ const schema = z
       .regex(/^[^/\\][^\\]*$/, "icon 是发布目录里的相对路径，例如 icon.svg")
       .optional(),
     // 入口是应用自己目录里的路径：不能有反斜杠、// 或 ..（否则 new URL 会解析到别的主机或别的应用）
-    entry: z
-      .string()
-      .max(200)
-      .regex(/^\/(?!\/)[^\\]*$/, "entry 要以 / 开头，例如 /")
-      .refine((v) => !v.split(/[/?#]/).includes(".."), "entry 不能包含 ..")
-      .default("/"),
+    entry: pagePath("entry").default("/"),
     agents: z.record(z.string(), z.object({ description: z.string().max(200).default("") }).strict()).default({}),
     permissions: z.array(z.string().max(100)).max(50).default([]),
     tools: z.array(toolSchema).max(20, "一个应用最多 20 个工具").default([]),
@@ -97,6 +94,7 @@ export function parseManifest(raw: unknown): AppManifest {
     if (seen.has(t.name)) fail(400, "kumi-app.json 不合法：工具名「{name}」重复", { name: t.name });
     seen.add(t.name);
   }
+  for (const t of m.tools) if (t.preview) assertPreviewRules({ name: t.name, effect: t.effect, input: t.parameters, preview: t.preview }, m.tools, "app");
   const permissions = [...new Set(m.permissions)];
   for (const p of permissions) {
     const slot = agentSlotOf(p);
@@ -112,7 +110,7 @@ export function parseManifest(raw: unknown): AppManifest {
 
 /** 没有 kumi-app.json 的站点：纯展示应用，不申请任何权限。 */
 export function defaultManifest(name: string, description = ""): AppManifest {
-  return parseManifest({ manifestVersion: 1, name: name.slice(0, 60) || "应用", description: description.slice(0, 300) });
+  return parseManifest({ manifestVersion: 2, name: name.slice(0, 60) || "应用", description: description.slice(0, 300) });
 }
 
 /** agents.chat:<插槽> → 插槽名；别的权限 → undefined。 */

@@ -34,7 +34,6 @@ const dict: Record<string, string> = {
   "还没有开通应用发布，请联系平台管理员。": "App publishing isn't available yet. Contact your platform administrator.",
   "启用应用发布": "Enable app publishing",
   "开启后，Agent 可以把沙箱里构建好的站点发布上线（每次需要你确认），资产库里的 HTML 页面与项目包也可以直接发布。": "When on, agents can put sites built in the sandbox online (with your approval each time), and HTML pages and project bundles in the Library can be published directly.",
-  "当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储）。正式使用前，请让平台管理员改成子域名形式。": "Apps are currently published under paths, so they aren't fully isolated from each other (they can read each other's browser storage). Before using this in production, ask your platform admin to switch to subdomains.",
   "这次填写的执行服务设置不会保存。": "The execution service settings you entered won't be saved.",
   "执行服务已保存": "Execution service saved",
   "执行服务保存失败：{message}": "Couldn't save execution service: {message}",
@@ -464,6 +463,14 @@ const dict: Record<string, string> = {
   "成员 {n} · 待接受邀请 {m}": "{n} members · {m} pending invites",
   "成员 {n}": "{n} members",
   "工作空间设置": "Workspace settings",
+  "当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储），会话里也不能显示应用的工具界面。正式使用前，请让平台管理员改成子域名形式。": "Apps are currently published under paths, so they aren't fully isolated from each other (they can read each other's browser storage), and app tool views can't be shown in conversations. Before using this in production, ask your platform admin to switch to subdomains.",
   "测试没通过，这次没有保存，填的内容都还在。改好后再试一次；如果是故意先不连通，可以点「仍然保存」。": "The test failed, so nothing was saved. What you entered is still here. Fix it and try again, or click \"Save anyway\" if you don't expect it to connect yet.",
+  "audit::应用工具查数（预览）": "App tool lookup (preview)",
+  "audit::界面调用工具": "View called a tool",
+  "audit::界面发消息到会话": "View sent a message to a conversation",
+  "audit::界面更新给 Agent 的状态": "View updated its state for the agent",
+  "audit::切换 MCP 界面开关": "Toggled MCP views",
+  "audit::开启 MCP 界面": "Turned on MCP views",
+  "audit::关闭 MCP 界面": "Turned off MCP views",
 };
 export default dict;

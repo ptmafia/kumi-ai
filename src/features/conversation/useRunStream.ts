@@ -30,6 +30,8 @@ export type SessionDetail = {
   subRuns?: SubRun[];
   /** 这个 Agent 现在能用的内置技能（app-creator 等），斜杠菜单用 */
   builtinSkills?: { name: string; description: string }[];
+  /** 各张卡片的评审状态（卡片下方「评审中 · n/total」） */
+  reviews?: import("../reviews/types").SessionReview[];
   /** 当前分支之外的用户提问数（页头「N 轮」按整个会话算） */
   otherBranchUserMessages?: number;
   /** 分段读取时：更早的还有没有、窗口第一条消息的 id（history.ts） */
@@ -44,7 +46,7 @@ export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string>
   notFound: t("找不到这次运行，可以重新连接查看最新状态。"),
 };
 
-export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void }) {
+export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void }) {
   const { sessionId } = opts;
   const [live, dispatch] = useReducer(liveReducer, initialLive([], null));
   const cbs = useRef(opts);
@@ -126,6 +128,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
           cbs.current.onArtifactCreated();
         }
         else if (fx?.type === "finished") cbs.current.onFinished();
+        else if (fx?.type === "reviewUpdated") cbs.current.onReviewUpdated?.();
       } catch (err) {
         console.error(err);
       }
@@ -243,6 +246,37 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   );
 
   /**
+   * 应用工具界面发来的消息（交互卡片 §5.6，kumi.sendMessage）：以当前用户身份发到会话，消息上标来源；
+   * 会话空闲时发起新运行，运行中排进 nextRun。
+   */
+  const sendAppMessage = useCallback(
+    async (source: { appRef: string; stepId: string }, text: string): Promise<SendResult> => {
+      const body = { input: text, source: { kind: "app_ui" as const, ...source } };
+      if (runId && running) {
+        try {
+          await post(`/runs/${runId}/steer`, body);
+          toast.success(t("已排队，本次运行结束后作为新一轮开始"));
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, status: (e as { status?: number }).status, message: (e as Error).message };
+        }
+      }
+      dispatch({ type: "sending", input: text });
+      try {
+        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, body);
+        dispatch({ type: "sent", runId: r.runId, input: text });
+        return { ok: true };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
+        dispatch({ type: "sendFailed", input: text, message });
+        return { ok: false, status, message };
+      }
+    },
+    [sessionId, runId, running],
+  );
+
+  /**
    * 从主分支上的一条用户消息重发（input 缺省 = 原文，即重新生成）：形成新的兄弟分支。
    * o.agentId（会话里 @ 点名）：不传 = 沿用原消息的回答者，null = 主 Agent，字符串 = 改由它回答；o.mention 只用于乐观显示。
    */
@@ -327,5 +361,5 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   const dismissApproval = useCallback((actionId: string) => dispatch({ type: "dismissApproval", actionId }), []);
   const dismissQuestion = useCallback((actionId: string) => dispatch({ type: "dismissQuestion", actionId }), []);
 
-  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval, dismissQuestion };
+  return { live, load, reload, loadOlder, history, send, sendCommand, sendCardAction, sendAppMessage, resend, navigate, setLabel, steer, cancelQueued, stop, dismissApproval, dismissQuestion };
 }

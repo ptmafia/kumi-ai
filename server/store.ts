@@ -443,7 +443,7 @@ export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
 /** 评估指标配置（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）；评估任务与 Agent 的自动评估策略共用 */
 export const evalMetricSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "custom"]),
+  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "custom"]),
   threshold: z.number().min(0).max(1).default(0.5),
   name: z.string().trim().max(80).optional(),
   criteria: z.string().trim().max(4000).optional(),
@@ -549,6 +549,8 @@ export const mcpSchema = z.object({
   tools: z.array(z.any()).max(200).default([]),
   enabledTools: z.array(z.string()).max(60).default([]),
   approval: z.boolean().default(true),
+  /** 在会话里显示这个 MCP 服务自带的界面（MCP Apps，交互卡片 §5.7）；平台要配了 MCP_APPS_SANDBOX_DOMAIN 才能开 */
+  uiEnabled: z.boolean().default(false),
   status: z.enum(["unverified", "connected", "error"]).default("unverified"),
   lastChecked: z.number().optional(),
 });

@@ -3,7 +3,7 @@ name: app-creator
 description: 创建或改进 Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、保存数据、读写资产库。
 metadata:
   builtin: "true"
-  version: "1.3"
+  version: "2.0"
 ---
 
 # 应用构建
@@ -49,7 +49,7 @@ metadata:
 
 ```json
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
   "name": "周报助手",
   "description": "一句话说明",
   "icon": "icon.svg",
@@ -151,6 +151,36 @@ export default {
 - 单次调用 30 秒超时。没有文件系统；需要持久化就用 `kumi.data`。
 - 不要把密钥（第三方 API key 等）写进 tools.js：应用上架到商店后，快照里的代码会随应用分发。需要调用要鉴权的外部服务时，用系统集成（见上文「调用系统集成」）。
 
+## 在会话里显示界面（工具界面）
+
+工具可以带一个界面：Agent 在会话里调用这个工具后，结果的位置显示应用的页面（会话里的卡片，用户可以展开到右侧分栏），用户能在里面查看、比较、编辑、确认。
+
+**什么时候值得做**：结果要人查看、比较、编辑或确认的结构化信息（预算分配表、候选方案、排期、可勾选的清单）。简单结果（一个数、一句话、操作成功）不做界面，返回文字就够。
+
+1. 在 `kumi-app.json` 的工具上加 `ui`：
+   ```json
+   { "name": "plan_budget", "description": "按渠道分配预算并预估效果", "parameters": { "type": "object", "properties": { "total": { "type": "number" } }, "required": ["total"] }, "effect": "read",
+     "ui": { "entry": "/ui/plan.html", "prefersBorder": true, "height": 420 } }
+   ```
+   `entry` 是构建产物里的页面（模板已经配好多页面构建：`ui/tool-view.html` + `src/ui/tool-view.ts` 是示例，复制一份改名，在 `vite.config.ts` 的 `input` 里加一项）。`publish_app` 会检查这个页面在不在产物里。会话里显示界面需要子域名形式发布（路径形式只显示文字结果）。
+2. **数据给界面、摘要给模型**：`tools.js` 返回 `{ content: [{ type: "text", text: "一句摘要" }], structuredContent: { ...给界面的数据 } }`。Agent 只看到 `content`（省上下文），界面从 `kumi.onToolResult` 拿到完整结果。`_meta` 也只给界面。
+3. 界面里（`kumi-sdk.js` v2）：
+   - `await kumi.ready()`，`kumi.toolInput()` 拿这次调用的参数，`kumi.onToolResult(r => …)` 拿结果；
+   - 用户选了什么用 `kumi.updateModelContext({ selected })` 告诉 Agent（下一次模型请求时带上，≤ 4 KB）；
+   - `kumi.sendMessage(text)` 以用户身份往会话发一条消息，**只用于用户明确点了的按钮**，不要自动发；
+   - `kumi.callTool(name, args)` 调本应用的工具；只给界面用的工具（例如「重新计算预估」）在 manifest 里写 `"visibility": ["app"]`，Agent 看不到它；
+   - 按 `kumi.host.view`（`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页）调整布局，`kumi.onHostContextChanged` 监听变化；
+   - 界面随时可能被收起或卸载（离开视口、展开到侧边）：**业务状态存 `kumi.data`**，`kumi.onTeardown(async () => …)` 里存草稿。
+4. 内联卡片的约束：只做一件事；最多 2 个主按钮；不嵌套滚动；不做多级导航；高度 ≤ 560（`<body class="tool-view">` 用紧凑样式）；窄宽度可用。
+5. 用 `preview_app` 自查时连不上 Kumi：界面要能显示「请在 Kumi 里打开」。
+
+**写工具的预览**（`effect: "write"` 的工具）：可以加 `preview`，用户确认前看到「发出去的样子」，格式与系统集成动作的预览相同（`component`、`fields`、`lookups`、`impact`、`editable`），`lookups` 只能调本应用的读工具：
+```json
+"preview": { "component": "diff", "fields": {}, "lookups": [{ "id": "now", "action": "get_budget", "input": { "channel": "/channel" } }],
+             "impact": [{ "label": "现在的日预算", "value": "lookup:now#/amount", "format": "currency" }, { "label": "新日预算", "value": "/amount", "format": "currency" }],
+             "editable": ["/amount"] }
+```
+
 ## 界面风格：与 Kumi 一致
 
 应用嵌在 Kumi 的页面里运行，外观和主界面不一致会显得很突兀。模板的 `src/kumi-theme.css` 是 Kumi 自己的设计变量与组件样式，由平台生成，改了会和 Kumi 脱节，所以不要修改。`main.ts` 第一行已经引入它：
@@ -176,6 +206,7 @@ const r = await kumi!.agents.chat("writer", prompt, {
 // r = { sessionId, runId, status, text }；继续同一段对话传 { sessionId: r.sessionId }
 ```
 
+- SDK 是 v2（协议 MCP Apps 2026-01-26）：模板里的 `src/kumi-sdk.js` / `kumi-sdk.d.ts` 不要改，也不要换成旧版本，否则连不上 Kumi。应用页里还能用 `kumi.callTool(工具名, 参数)` 直接调本应用 `tools.js` 里的工具（写工具由使用者在 Kumi 里确认，拒绝时抛 `KumiError`，`code === "rejected"`），`kumi.openLink(url)` 打开外部链接（Kumi 先确认）。
 - 每次调用都可能失败（`KumiError`，带 `status`、按使用者语言写好的 `message`，有些还带 `code`）：403 多半是缺权限或用户撤销了授权，429 是调用太频繁，`code === "integration_not_connected"` 是使用者还没连接系统集成。界面上要把 message 展示出来。
 - Agent 需要确认的操作（发邮件、写外部系统……）由使用者在 Kumi 页面顶部确认，应用只会收到 `approval_pending` 事件，不能替使用者确认。
 - 数据值是 JSON，单个值 ≤ 256 KB；大内容存成资产（`assets.save`）。key 用有意义的名字，列表类数据用前缀（如 `report:2026-10-06`）配合 `list(prefix)`。

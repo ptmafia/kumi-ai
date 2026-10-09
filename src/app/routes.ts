@@ -38,6 +38,8 @@ export type Route =
   | { name: "evals"; tab: EvalTab; agentId?: string }
   | { name: "evalRun"; runId: string }
   | { name: "evalSet"; setId: string }
+  /** 评审单（交互卡片 §6.3） */
+  | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   | { name: "invite"; token: string }
   /** 空间内分享链接（登录后打开，获得查看权限后跳到资产） */
@@ -96,6 +98,8 @@ export function toHash(r: Route): string {
       return `#/evals/runs/${e(r.runId)}`;
     case "evalSet":
       return `#/evals/sets/${e(r.setId)}`;
+    case "review":
+      return `#/reviews/${e(r.reviewId)}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
     case "invite":
@@ -189,6 +193,8 @@ function parse(raw: string): Route {
       const agentId = new URLSearchParams(query).get("agent");
       return { name: "evals", tab: inList(EVAL_TABS, seg[1]) ? seg[1] : "overview", ...(agentId ? { agentId } : {}) };
     }
+    case "reviews":
+      return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;
     case "l":

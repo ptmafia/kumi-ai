@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { safeFetch, safeHeaders, validateUrl } from "./network";
 import { resourceSecret, resource, type Context, fail } from "./store";
 import { oauthProviderFor, publicBaseUrl } from "./oauth";
@@ -14,8 +14,12 @@ function mcpFetch(url: any, init?: any) {
   return safeFetch(url, { ...init, idleTimeoutMs: Number.isFinite(idle) && idle > 0 ? idle : 5 * 60_000 });
 }
 
+/** 外部 MCP 服务在工具调用中要信息（elicitation/create）时由谁回答：返回 MCP 的 ElicitResult */
+export type ElicitHandler = (params: { mode?: string; message?: string; requestedSchema?: unknown; [k: string]: unknown }) => Promise<{ action: "accept" | "decline" | "cancel"; content?: Record<string, unknown> }>;
+export type McpConnectOptions = { onElicit?: ElicitHandler };
+
 /** 建一个已完成握手的 MCP 客户端（每次重连都重新读资源与密钥）。 */
-async function openClient(ctx: Context, rid: string, signal?: AbortSignal) {
+async function openClient(ctx: Context, rid: string, signal?: AbortSignal, opts: McpConnectOptions = {}) {
   const r = await resource(ctx, rid, "mcp");
   await validateUrl(r.data.url);
   const headers = safeHeaders(r.data.headers || {});
@@ -33,10 +37,13 @@ async function openClient(ctx: Context, rid: string, signal?: AbortSignal) {
     const key = await resourceSecret(ctx, rid);
     if (key) headers.Authorization = `Bearer ${key}`;
   }
+  // 开了「在会话里显示它的界面」（交互卡片 §5.7）：声明 MCP Apps 扩展与 elicitation（表单模式）
+  const ui = r.data.uiEnabled === true;
   const client = new Client(
     { name: "kumi-local", version: "1.0.0" },
-    { capabilities: {} },
+    { capabilities: ui ? ({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }, elicitation: { form: {} } } as never) : {} },
   );
+  if (ui) client.setRequestHandler(ElicitRequestSchema, async (req) => (opts.onElicit ? ((await opts.onElicit(req.params as never)) as never) : ({ action: "decline" } as never)));
   const transport =
     r.data.transport === "sse"
       ? new SSEClientTransport(new URL(r.data.url), {
@@ -95,8 +102,9 @@ export async function connectMcp(
   ctx: Context,
   rid: string,
   signal?: AbortSignal,
+  opts: McpConnectOptions = {},
 ) {
-  let client = await openClient(ctx, rid, signal);
+  let client = await openClient(ctx, rid, signal, opts);
   // 连接已知断开（onclose 或上一次调用遇到传输错误）：下一次调用前先重连
   let broken = false;
   const watch = (c: Client) => {
@@ -120,7 +128,7 @@ export async function connectMcp(
     if (closed) throw new Error("MCP 连接已关闭");
     const old = client;
     await old.close().catch(() => {});
-    const next = await openClient(ctx, rid, callSignal);
+    const next = await openClient(ctx, rid, callSignal, opts);
     if (closed) {
       await next.close().catch(() => {});
       throw new Error("MCP 连接已关闭");

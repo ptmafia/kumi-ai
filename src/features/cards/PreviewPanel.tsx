@@ -1,7 +1,8 @@
 import { useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, CircleSlash } from "lucide-react";
 import type { CardActionState } from "../../../shared/card-action";
-import type { PreviewView } from "../../../shared/cards/types";
+import type { PreviewComponent, PreviewView } from "../../../shared/cards/types";
+import { ReviewPreview } from "../reviews/ReviewPreview";
 import { previewCard } from "../../../shared/cards/preview";
 import { getPointer, setPointer } from "../../../shared/cards/values";
 import { CARD_BODIES, warnLookup } from "./CardView";
@@ -36,7 +37,13 @@ function editorKind(path: string, value: unknown): "datetime" | "long" | "text" 
  * 确认卡上的「发出去的样子」（spec §3.7.3）：影响面、渠道组件的预览、渠道规则提示；
  * editing 时 editable 里的字段变成输入框，改动实时重新渲染预览、重新算渠道提示。参数由调用方持有（args / onArgs）。
  */
-export function PreviewPanel({ preview, args, editing, onArgs }: { preview: PreviewView; args: Record<string, unknown>; editing: boolean; onArgs: (next: Record<string, unknown>) => void }) {
+export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unknown>; editing: boolean; onArgs: (next: Record<string, unknown>) => void }) {
+  // 发起评审（start_review）的确认卡：评审单的样子，评审人 / 截止时间 / 说明可改（src/features/reviews/ReviewPreview.tsx）
+  if (p.preview.component === "review") return <ReviewPreview {...p} />;
+  return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
+}
+
+function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewView & { component: PreviewComponent }; args: Record<string, unknown>; editing: boolean; onArgs: (next: Record<string, unknown>) => void }) {
   // 预览的组件字段：可编辑的按当前参数重新取值，其余保持服务端生成时的值（lookup 的结果不会随修改变）
   const data = useMemo(() => {
     const d = { ...preview.data };

@@ -352,6 +352,16 @@ export type Bootstrap = {
   /** 首页 Agent 选择器「最近用过」：本人最近 30 天发起会话的 Agent，新的在前（≤5） */
   recentAgentIds?: string[];
 };
+/**
+ * 运行限制的范围（服务端 agentSchema、编辑器数字框、起草共用）。2026-10-09 用户裁定：长任务多，新建 Agent 默认取上限——
+ * 最多 200 轮、运行时间 6 小时（21600 秒，之前上限 7200）。运行时间只算 Agent 实际在干活的时间，等你确认 / 回答不算
+ * （等待有自己的「单次审批等待上限」）。重复调用、到上限时的收尾由运行保护（server/engine/loop-guard.ts）兜着。
+ * 旧默认值（12 轮、180 秒）由迁移 1758000034600-RunLimitDefaults 改成新默认值。
+ */
+export const RUN_LIMITS = {
+  maxTurns: { min: 1, max: 200, oldDefault: 12 },
+  timeoutSeconds: { min: 15, max: 21_600, oldDefault: 180 },
+} as const;
 export const defaultAgent: AgentConfig = {
   description: "",
   // 中文源文案；新建 Agent 按界面语言换成译文（src/features/agents/model.ts）。示例 Agent 有自己的提示词（server/seed.ts）
@@ -374,9 +384,9 @@ export const defaultAgent: AgentConfig = {
   integrationCreator: false,
   soloMode: false,
   interactiveUi: true,
-  maxTurns: 12,
+  maxTurns: RUN_LIMITS.maxTurns.max,
   maxTokens: 4096,
-  timeoutSeconds: 180,
+  timeoutSeconds: RUN_LIMITS.timeoutSeconds.max,
   approvalTimeoutSeconds: 1800,
   autoApprove: [],
   subAgentIds: [],

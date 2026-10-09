@@ -150,10 +150,11 @@ export function RunStatusBar({
   scrollRoot: HTMLElement | null;
 }) {
   const waiting = waitingSince !== null;
-  const now = useNow(running && !waiting);
+  // 等你时照样每秒刷新：显示的用时停住（按开始等的时刻算），悬停提示里的「另等你 N」在走
+  const now = useNow(running);
   if (!running && !counts.awaiting) return null;
   const elapsed = running && startedAt ? formatElapsed(workingMs({ startedAt, now: waiting ? waitingSince! : now, waitedMs, waitingSince })) : null;
-  const waited = waitedText(waitedMs + (waiting ? Math.max(0, Date.now() - waitingSince!) : 0));
+  const waited = waitedText(waitedMs + (waiting ? Math.max(0, now - waitingSince!) : 0));
   const parts = [
     {
       key: "running",

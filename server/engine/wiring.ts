@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { E2B_IDLE_MS } from "./e2b-env";
 import { fireRunFinished } from "./run-hooks";
 import {
   BACKGROUND_CONTEXT,
@@ -746,6 +747,9 @@ export async function runWithHarness(
  * emit() 内部异常），因此单独包了一层 try/catch，出错时只 console.error，不让
  * 异常带着这个函数的 Promise 一起 reject（见该段落自己的注释）。
  */
+/** 运行期间沙箱续期的间隔：空闲回收时长的一半，最多 5 分钟 */
+const SANDBOX_KEEPALIVE_MS = Math.max(15_000, Math.min(E2B_IDLE_MS / 2, 5 * 60_000));
+
 async function driveKumiRun(
   ctx: Context,
   runId: string,
@@ -849,6 +853,12 @@ async function driveKumiRun(
     }, ms);
   };
   armTimeout(runTimeoutMs);
+  // 长任务（默认上限 6 小时）里沙箱不能因为一段时间没调命令就被执行服务回收：运行期间定时续期（E2B 的 keepAlive；
+  // 自建执行服务与 Cloudflare 没有续期接口，见 docs/LAUNCH-CHECKLIST.md「长任务与沙箱寿命」）。等你回答时也续，文件还在。
+  const sandboxKeepalive = setInterval(() => {
+    if (tc.env?.keepAlive) void tc.env.keepAlive(E2B_IDLE_MS).catch(() => undefined);
+  }, SANDBOX_KEEPALIVE_MS);
+  sandboxKeepalive.unref?.();
   // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
   // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
   let watchdogTimer!: ReturnType<typeof setTimeout>;
@@ -1305,6 +1315,7 @@ async function driveKumiRun(
     } finally {
       clearTimeout(timeoutTimer);
       clearTimeout(watchdogTimer);
+      clearInterval(sandboxKeepalive);
       clearApprovalWait(runId);
       if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();

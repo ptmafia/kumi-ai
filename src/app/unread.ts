@@ -12,15 +12,36 @@ import { t } from "@/lib/i18n";
 const CHANNEL = "kumi-session-read";
 type Listener = (sessionId: string) => void;
 const listeners = new Set<Listener>();
+const activityListeners = new Set<() => void>();
 let channel: BroadcastChannel | null = null;
 function ensureChannel() {
   if (channel || typeof BroadcastChannel === "undefined") return channel;
   channel = new BroadcastChannel(CHANNEL);
   channel.onmessage = (e) => {
-    const id = (e.data as { sessionId?: unknown } | null)?.sessionId;
-    if (typeof id === "string") for (const l of [...listeners]) l(id);
+    const d = e.data as { sessionId?: unknown; activity?: unknown } | null;
+    if (typeof d?.sessionId === "string") for (const l of [...listeners]) l(d.sessionId);
+    if (d?.activity) for (const l of [...activityListeners]) l();
   };
   return channel;
+}
+
+/**
+ * 运行开始 / 结束、未读变化时告诉同一浏览器的其他标签页（它们可能停在首页、不知道有运行在跑，也就不会轮询）：
+ * 收到的标签页在后台刷新一次。activityKey 相同（已经同步）就不再转告，不会来回打转。
+ */
+export function announceActivity(): void {
+  ensureChannel()?.postMessage({ activity: true });
+}
+export function onPeerActivity(fn: () => void): () => void {
+  ensureChannel();
+  activityListeners.add(fn);
+  return () => void activityListeners.delete(fn);
+}
+/** 侧栏状态的指纹：运行中的会话与状态、有新结果的会话 */
+export function activityKey(b: Pick<Bootstrap, "activeSessions" | "recentSessions">): string {
+  const active = b.activeSessions.map((s) => `${s.id}:${s.activeRun ?? ""}:${s.activeRunStatus ?? ""}`).sort().join(",");
+  const unread = b.recentSessions.filter((s) => s.unread).map((s) => s.id).sort().join(",");
+  return `${active}|${unread}`;
 }
 
 /** 订阅「某个会话已读」（本标签页与同一浏览器的其他标签页）；返回取消订阅 */

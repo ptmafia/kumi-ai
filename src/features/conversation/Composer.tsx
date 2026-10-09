@@ -664,8 +664,9 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
           {p.sendLabel}
         </Button>
       ) : (
+        // 发送中不转圈：会话里署名后面的「正在思考…」已经是那一处在动的（docs/ui-patterns.md「运行中与等待」）
         <Button variant="primary" size="icon" aria-label={t("发送中…")} disabled>
-          <Spinner label={t("发送中…")} />
+          <ArrowUp />
         </Button>
       );
     case "stop":

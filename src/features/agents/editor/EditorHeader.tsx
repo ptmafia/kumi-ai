@@ -58,7 +58,7 @@ export function EditorHeader(p: {
   const menu = p.canEdit && (p.onCopy || p.onDelete || unpublishable || p.onStart || p.onHistory || p.onShare);
   const wide = menu ? "hidden sm:inline-flex" : undefined;
   return (
-    <header aria-label={t("编辑器页头")} className="flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 sm:gap-2.5 sm:px-5">
+    <header aria-label={t("编辑器页头")} data-slot="page-bar" className="flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 sm:gap-2.5 sm:px-5">
       <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
         <ArrowLeft />
       </Button>

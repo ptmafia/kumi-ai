@@ -1,0 +1,138 @@
+/**
+ * 新建页摘要卡的状态（docs/superpowers/specs/2026-10-09-agent-create-design.md §2.2），全部是纯函数（tests/agent-create.test.ts）。
+ * 卡片上能改的只有这几项；其余设置用 newAgentDraft 的默认值，创建后在编辑页「高级」里改。
+ * 不能 import @/api（node 测试要加载）。
+ */
+import type { AgentConfig, Resource } from "../../../../shared/types";
+import type { AgentAvatar } from "../../../../shared/agent-avatar.ts";
+import {
+  BUILTIN_CAPABILITIES,
+  CAPABILITY_FIELD,
+  DEFAULT_BUILTINS,
+  allowedCapabilities,
+  capabilityKey,
+  type AgentDraftResult,
+  type BuiltinCapability,
+  type CapabilityOption,
+  type CapabilityRef,
+  type DraftSuggestion,
+  type ResourceCapabilityKind,
+} from "../../../../shared/agent-draft.ts";
+import { t } from "@/lib/i18n";
+import { LIMITS, newAgentDraft, toSavePayload, validateAgent, type AgentDraft } from "../model";
+
+export type CardState = {
+  /** 起草的还是手动填的（卡片角标） */
+  source: "draft" | "manual";
+  name: string;
+  description: string;
+  prompt: string;
+  color: string;
+  avatar?: AgentAvatar;
+  starters: string[];
+  capabilities: CapabilityRef[];
+  /** 每个推荐能力的理由（悬停提示） */
+  reasons: Record<string, string>;
+  suggestions: DraftSuggestion[];
+  providerId: string;
+};
+
+/** 起草结果 → 卡片 */
+export function cardFromDraft(r: AgentDraftResult, providerId: string): CardState {
+  const d = r.draft;
+  return {
+    source: "draft",
+    name: d.name,
+    description: d.description,
+    prompt: d.prompt,
+    color: d.color,
+    ...(d.avatar ? { avatar: d.avatar } : {}),
+    starters: d.starters.slice(0, LIMITS.starters),
+    capabilities: d.capabilities,
+    reasons: d.reasons,
+    suggestions: r.suggestions,
+    providerId,
+  };
+}
+
+/** 手动填写：空卡，指令先放描述框里已写的文字；默认开着的内置能力照默认 */
+export function manualCard(description: string, providerId: string): CardState {
+  return {
+    source: "manual",
+    name: "",
+    description: "",
+    prompt: description.trim(),
+    color: "blue",
+    starters: [],
+    capabilities: DEFAULT_BUILTINS.map((id) => ({ kind: "builtin" as const, id })),
+    reasons: {},
+    suggestions: [],
+    providerId,
+  };
+}
+
+export const hasCapability = (c: CardState, ref: CapabilityRef) => c.capabilities.some((x) => capabilityKey(x) === capabilityKey(ref));
+
+/** 加 / 去一个能力；资源能力有上限（与 agentSchema 一致），满了不加，返回原卡片 */
+export function toggleCapability(c: CardState, ref: CapabilityRef): CardState {
+  if (hasCapability(c, ref)) return { ...c, capabilities: c.capabilities.filter((x) => capabilityKey(x) !== capabilityKey(ref)) };
+  if (ref.kind !== "builtin" && c.capabilities.filter((x) => x.kind === ref.kind).length >= CAPABILITY_FIELD[ref.kind as ResourceCapabilityKind].max) return c;
+  return { ...c, capabilities: [...c.capabilities, ref] };
+}
+
+/** 卡片 → 新建请求体：默认配置上覆盖卡片里的字段；看不到 / 已删除的引用去掉 */
+export function cardToPayload(c: CardState, resources: Resource[]): { name: string; data: AgentConfig } {
+  const base = newAgentDraft({ resources });
+  const ids = (kind: ResourceCapabilityKind) => c.capabilities.filter((x) => x.kind === kind).map((x) => x.id);
+  const on = (b: BuiltinCapability) => c.capabilities.some((x) => x.kind === "builtin" && x.id === b);
+  const draft: AgentDraft = {
+    ...base,
+    name: c.name,
+    description: c.description.trim(),
+    prompt: c.prompt,
+    color: c.color,
+    ...(c.avatar ? { avatar: c.avatar } : {}),
+    starters: c.starters.map((s) => s.trim()).filter(Boolean),
+    providerId: c.providerId,
+    skillIds: ids("skill"),
+    toolIds: ids("tool"),
+    mcpIds: ids("mcp"),
+    integrationIds: ids("integration"),
+    subAgentIds: ids("agent"),
+    ...(Object.fromEntries(BUILTIN_CAPABILITIES.map((b) => [b, on(b)])) as Pick<AgentConfig, BuiltinCapability>),
+  };
+  return toSavePayload(draft, resources);
+}
+
+export type CardErrors = Partial<Record<"name" | "prompt" | "description" | "starters", string>>;
+/** 「创建并试用」前的检查：指令为空时提示「写一句话或选一个示例」（用户决定 3）；其余与编辑器 validateAgent 相同 */
+export function validateCard(c: CardState, resources: Resource[]): CardErrors {
+  const e: CardErrors = {};
+  if (!c.prompt.trim()) e.prompt = t("写一句话或选一个示例");
+  const full = validateAgent({ ...newAgentDraft({ resources }), name: c.name, prompt: c.prompt || " ", description: c.description, starters: c.starters, providerId: c.providerId }, { resources });
+  if (full.name) e.name = full.name;
+  if (full.prompt && !e.prompt) e.prompt = full.prompt;
+  if (full.description) e.description = full.description;
+  const starter = Object.entries(full).find(([k]) => k.startsWith("starters"));
+  if (starter) e.starters = starter[1];
+  return e;
+}
+
+/** 卡片改过没有（「换一版」前要不要确认） */
+export function cardEdited(c: CardState, original: CardState | null): boolean {
+  if (!original) return false;
+  const pick = (x: CardState) => JSON.stringify([x.name, x.description, x.prompt, x.color, x.avatar ?? null, x.starters, x.capabilities.map(capabilityKey).sort(), x.providerId]);
+  return pick(c) !== pick(original);
+}
+
+/** 卡片上的能力能加哪些：与起草的目录同一套规则（shared/agent-draft.ts） */
+export function cardOptions(resources: Resource[], builderIds: string[]): CapabilityOption[] {
+  return allowedCapabilities(resources, { builderIds });
+}
+
+/** 一个能力的显示名（内置能力翻译；资源已不在时返回 null，不显示） */
+export function capabilityName(ref: CapabilityRef, options: CapabilityOption[]): string | null {
+  const o = options.find((x) => capabilityKey(x) === capabilityKey(ref));
+  if (!o) return null;
+  return o.kind === "builtin" ? t(o.name) : o.name;
+}

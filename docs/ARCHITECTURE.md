@@ -71,6 +71,21 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - 使用方：Agent 绑定（`integrationIds`，最多 10 个）后每个动作是一个工具，写操作默认要确认，执行时以运行者的凭据调用；应用经 `kumi.integrations.call` 调用（[APPS.md](APPS.md)）；集成页的「试调用」。
 - 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
 
+## 新建 Agent 与起草
+
+[设计](superpowers/specs/2026-10-09-agent-create-design.md)。新建是单独的页面（`#/agents/new`，`src/features/agents/create/`）：描述 → 起草 → 摘要卡上原地改 → 「创建并试用」（`POST /resources` 存成草稿，经 `setEditorHandoff` 把保存结果与「落到试用」交给编辑页）。编辑页（`src/features/agents/editor/`）只编辑已存在的 Agent，左栏 4 个页签，每个设置在哪个页签由 `src/features/agents/sections.ts` 的 `FIELD_PLACE` 决定（保存校验没过时据此切页签、展开「高级」里的组）。
+
+起草（`server/engine/agent-draft.ts`）是一次结构化输出的模型调用，不走构建助手会话：
+
+- 模型：工作空间默认模型（`workspaceDefaultProvider`，与构建助手同一判断），用它的密钥，费用记在这个连接上；没有就 409 `no_model`。
+- 结构化输出：pi-ai 的工具定义（TypeBox）`submit_agent_draft`；OpenAI 兼容与 Anthropic 协议强制调用（`tool_choice`），服务商拒绝强制时去掉强制再试；正文里的 JSON 也接受。
+- 只推荐允许用的：服务端按 `shared/agent-draft.ts` 的 `allowedCapabilities`（当前用户看得到的技能、启用的工具、正常的 MCP、已发布的集成、已发布的其他 Agent、两个可推荐的内置能力）给模型列编号目录，模型只交编号，服务端对回 id，越界的过滤；前端「+ 添加」用同一个函数从 bootstrap 算。schema 里没有权限、运行限制类字段。
+- 校验与重试：zod 宽进（类型对就收），结构不对、指令过短、语言不对（`draftLanguage` / `matchesLanguage`）带原因重试，最多 3 次；越界、超长、重复的过滤不重试。
+- 提示注入：用户文字放在 `<request>` / `<refine>` / `<previous>` 里（同名标签转义），系统提示词写明它是数据；真正的保证是服务端的编号对回与 schema。
+- 审计 `agent.draft`（次数、token、费用、模型、语言，不记描述原文）、指标 `kumi_agent_drafts_total{outcome}`、内存窗口限频（每人每分钟 6 次、每个工作空间每天 300 次；多实例时每个实例各算各的）。
+
+头像（`shared/agent-avatar.ts`）：服务端只按文件头核对类型（PNG / JPEG / RIFF-WEBP 签名）、宽高与大小，不解码像素、不加图片库；裁剪压缩在浏览器里（`src/features/agents/avatar/`）。`AgentAvatar` 是唯一的渲染入口：图片（16px 回落首字、加载失败回落首字）、表情、图标、底色 + 首字。
+
 ## 会话内交互界面（交互卡片）
 
 设计：[2026-10-08-interactive-ui-design.md](superpowers/specs/2026-10-08-interactive-ui-design.md)；组件与 JSON 写法：[CARDS.md](CARDS.md)。分三层：平台能力（`show_card`、提问、先预览后确认、组件目录、来源核对）、内置技能（教模型何时用哪种卡片）、应用界面（MCP Apps：宿主 `src/features/ui-host/`，SDK v2，manifest v2，见 [APPS.md](APPS.md)）。所有副作用仍只经 harness 的工具管道（确认、审计、幂等、崩溃恢复），界面不开第二条执行路径。

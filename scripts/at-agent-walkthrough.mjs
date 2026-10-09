@@ -204,7 +204,8 @@ try {
   const runs = async (sid) => (await api("GET", `/sessions/${sid}`)).body.runs;
   const lastByline = async () => {
     const b = p.locator("[data-agent-byline]").last();
-    return { kind: await b.getAttribute("data-agent-byline"), text: (await b.innerText()).trim(), title: await b.getAttribute("title") };
+    // 头像里有名称首字（aria-hidden），只取名字那一段
+    return { kind: await b.getAttribute("data-agent-byline"), text: (await b.locator("span.min-w-0").innerText()).trim(), title: await b.getAttribute("title") };
   };
   /** 底栏「谁来回答」：按键盘打开只列 Agent 的选择器，搜索、Enter 选中 */
   const pickResponder = async (q) => {

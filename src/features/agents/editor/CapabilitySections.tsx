@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight, CircleSlash, ShieldCheck, Undo2 } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../../shared/types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { readOnlyGuard } from "@/components/readOnly";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,6 @@ import { t } from "@/lib/i18n";
 import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../capabilities";
 import { FIELD_LABEL, LIMITS, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
-import { Section } from "./FormField";
 import { bindableSkills, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
 import type { AgentForm, SectionProps } from "./useAgentForm";
 import { builderAgentIds } from "@/features/home/lastAgent";
@@ -114,19 +113,15 @@ function ChoiceGroup({
 
 const countOf = (list: { key: IdListKey }[], key: IdListKey) => list.filter((x) => x.key === key).length;
 
-/** 能力（spec §9.2）：Skills、工具、MCP、系统集成四组，上限 30 / 30 / 10 / 10。 */
-export function CapabilitySection({ form, readOnly, data }: SectionProps) {
+/** 「添加能力」对话框里的四组勾选（技能、工具、MCP、系统集成，上限 30 / 30 / 10 / 10）。 */
+export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
   const dangling = danglingRefs(form.draft, data.resources);
   const hidden = hiddenRefsOf(form.draft, data.resources);
   const of = (kind: string) => data.resources.filter((r) => r.kind === kind);
   // 我对每个集成的连接状态（一次取齐）：未连接的标出来——每个人凭据的集成，运行时用运行者自己的账号
   const conns = useIntegrationConnections(of("integration").map((r) => r.id));
   return (
-    <Section
-      id="capabilities"
-      title={t("能力")}
-      description={t("只开放任务需要的能力。技能用到时才加载全文，不会扩大工具权限。")}
-    >
+    <>
       <ChoiceGroup
         form={form}
         readOnly={readOnly}
@@ -257,18 +252,17 @@ export function CapabilitySection({ form, readOnly, data }: SectionProps) {
           };
         })}
       />
-    </Section>
+    </>
   );
 }
 
-/** 子 Agent（spec §9.2）：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
-export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps) {
+/** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
+export function SubAgentChoices({ form, readOnly, data, agentId }: SectionProps) {
   const builders = builderAgentIds(data.settings ?? {});
   const others = data.resources.filter(
     (r) => r.kind === "agent" && r.id !== agentId && (!builders.includes(r.id) || form.draft.subAgentIds.includes(r.id)),
   ) as Resource<AgentConfig>[];
   return (
-    <Section id="subagents" title={t("子 Agent")} description={t("这个 Agent 可以把任务交给子 Agent。最多套 3 层，子 Agent 用掉的 token 计入这次运行。")}>
       <ChoiceGroup
         form={form}
         readOnly={readOnly}
@@ -281,27 +275,23 @@ export function SubAgentSection({ form, readOnly, data, agentId }: SectionProps)
           id: a.id,
           title: a.name,
           searchText: a.data?.description,
-          leading: <AgentAvatar color={a.data?.color} size="xs" />,
+          leading: <AgentAvatar {...agentAvatarProps(a)} size="xs" />,
           description: a.data?.description || t("没有填写描述"),
         }))}
       />
-    </Section>
   );
 }
 
-/** 审批（spec §9.2）：免审批白名单只能移除，不能在这里添加（基线 §3）。 */
-export function ApprovalSection({ form, readOnly, data }: SectionProps) {
+/** 免确认的工具（高级 → 权限）：只能移除，不能在这里添加——要在会话的确认卡上勾「以后自动允许」（基线 §3）。 */
+export function AutoApproveList({ form, readOnly, data }: SectionProps) {
   const label = useToolLabeler(data.resources);
   const list = form.draft.autoApprove;
   return (
-    <Section
-      id="approvals"
-      title={t("审批")}
-      description={t("白名单里的工具不再逐次询问，直接执行。白名单只能在会话的审批卡上勾选「以后自动允许」来添加，这里只能移除。")}
-    >
-      <h3 className="m-0 text-ui font-semibold text-ink">{FIELD_LABEL.autoApprove}</h3>
+    <div id={fieldDomId("autoApprove")} tabIndex={-1} className="flex flex-col gap-1.5 outline-none">
+      <p className="m-0 text-ui font-medium text-ink">{FIELD_LABEL.autoApprove}</p>
+      <p className="m-0 text-caption text-ink-3">{t("在会话的确认卡上勾「以后自动允许」后出现在这里，这里只能移除。")}</p>
       {list.length === 0 ? (
-        <p className="m-0 text-caption text-ink-3">{t("当前没有免审批工具，所有设成「调用前确认」的工具都会逐次询问。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("还没有。")}</p>
       ) : (
         <div className="rounded-lg border border-border-soft bg-surface px-3">
           {list.map((name) => (
@@ -320,6 +310,6 @@ export function ApprovalSection({ form, readOnly, data }: SectionProps) {
           ))}
         </div>
       )}
-    </Section>
+    </div>
   );
 }

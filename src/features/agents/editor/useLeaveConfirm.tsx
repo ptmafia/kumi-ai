@@ -16,7 +16,7 @@ type PendingLeave = { leave: Leave; saving: Promise<SaveOutcome> | null };
  * - 保存正停在"覆盖别处的修改？"上时（复审 N1）：先把它按取消结算，再问普通的放弃确认（leavePrompt）。
  *   不能叠一个"正在保存更改"上去：选了「保存完成后离开」，上层等保存、保存等下层的回答，页面就卡死了；
  * - 确认离开后用一次性放行，不先丢草稿（终审 Minor 4）：离开的动作失败时用户留在原页，草稿还在；
- * - onDecided(leaving)：确认框关掉时告诉页面用户选的是离开还是留下——新建保存的收尾要等这个（见 AgentEditorPage）。
+ * - onDecided(leaving)：可选，确认框关掉时告诉调用方用户选的是离开还是留下。
  */
 export function useLeaveConfirm({
   title,
@@ -31,7 +31,7 @@ export function useLeaveConfirm({
   form: Pick<AgentForm, "saving" | "isSaving" | "pending" | "isDirtyNow">;
   /** "覆盖别处的修改？"（useOverwriteConfirm）：是否正在等回答、按取消结算 */
   overwrite: { isPending: () => boolean; cancelPending: () => void };
-  onDecided: (leaving: boolean) => void;
+  onDecided?: (leaving: boolean) => void;
 }) {
   const blockingRef = useRef(blocking);
   blockingRef.current = blocking;
@@ -71,7 +71,7 @@ export function useLeaveConfirm({
   const close = (leaving: boolean) => {
     asking.current = false;
     setPending(null);
-    onDecided(leaving);
+    onDecided?.(leaving);
   };
   // 两套文字显式逐个传：ConfirmDialog 被整份替换、少了哪个 prop（比如 cancelLabel）时 tsc 会报错（复审 N2），展开写法查不出来
   const whileSaving = !!last.current?.saving;

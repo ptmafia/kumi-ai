@@ -18,6 +18,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
+import { AVATAR_DATA_LIMITS, AVATAR_THUMB_LIMITS, checkAvatarImage, isAgentIconName, isSingleEmoji } from "../shared/agent-avatar.ts";
 import { isBuiltinProvider } from "./engine/catalog";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
@@ -453,10 +454,22 @@ export const evalMetricsSchema = z
   .max(12)
   .refine((ms) => new Set(ms.map((m) => m.id)).size === ms.length, { message: msg("指标 id 不能重复") });
 
+const AVATAR_IMAGE_ERROR = msg("头像只支持 PNG、JPG、WebP 图片，不超过 200 KB");
+/** Agent 头像（spec 2026-10-09-agent-create §5.1）：图片按文件头核对类型与宽高（不收 SVG）；表情只收一个；图标只收名单里的 */
+export const agentAvatarSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("image"),
+    data: z.string().max(300_000).refine((v) => checkAvatarImage(v, AVATAR_DATA_LIMITS).ok, AVATAR_IMAGE_ERROR),
+    thumb: z.string().max(40_000).refine((v) => checkAvatarImage(v, AVATAR_THUMB_LIMITS).ok, AVATAR_IMAGE_ERROR),
+  }),
+  z.object({ type: z.literal("emoji"), value: z.string().refine((v) => isSingleEmoji(v), msg("头像的表情只能是一个表情符号")) }),
+  z.object({ type: z.literal("icon"), value: z.string().refine((v) => isAgentIconName(v), msg("头像的图标不在可选范围里")) }),
+]);
 export const agentSchema = z.object({
   description: z.string().max(600).default(""),
   prompt: z.string().min(1).max(40000),
   color: z.enum(["blue", "violet", "teal"]).default("blue"),
+  avatar: agentAvatarSchema.optional(),
   providerId: z.string().max(100).default("demo"),
   model: z.string().max(200).default(""),
   skillIds: z.array(z.string()).max(30).default([]),

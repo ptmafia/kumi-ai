@@ -12,7 +12,7 @@ import { ResourceRow } from "@/components/ResourceRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { ChoiceList } from "@/components/ChoiceList";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -176,7 +176,7 @@ export function ApiKeyAgentScope({ agents, value, onChange }: { agents: Resource
             tooltip: full && !chosen.has(a.id) ? t("已选满 {n} 个。", { n: MAX_KEY_AGENTS }) : undefined,
             searchText: a.data?.description,
             description: a.data?.description || undefined,
-            leading: <AgentAvatar color={a.data?.color} size="xs" />,
+            leading: <AgentAvatar {...agentAvatarProps(a)} size="xs" />,
             tags: a.data?.status !== "ready" ? <Badge variant="outline">{t("草稿")}</Badge> : undefined,
           }))}
         />

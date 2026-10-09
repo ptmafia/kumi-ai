@@ -1,7 +1,7 @@
 // 首页 Agent 选择器的选项与分组（规模化审查第 5 节、docs/ui-lists.md）。纯函数，node 测试直接加载。
 import type { AgentConfig, Resource } from "../../../shared/types";
 import type { ComboGroup, ComboOption } from "@/components/Combobox";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { Badge } from "@/components/ui/badge";
 import { agentCapabilities, agentModelLabel } from "@/app/agentInfo";
 import { locale, t } from "@/lib/i18n";
@@ -69,7 +69,7 @@ export function agentPickerOptions(agents: Resource<AgentConfig>[], ctx: PickerC
       description,
       group,
       title: [a.name, d.description?.trim(), t("模型：{model}", { model: brokenModel ? t("模型不可用") : agentModelLabel(a, ctx.resources) })].filter(Boolean).join("\n"),
-      leading: <AgentAvatar color={d.color} size="xs" />,
+      leading: <AgentAvatar {...agentAvatarProps(a)} size="xs" />,
       tags: (
         <>
           {isDraft(a) && <Badge variant="outline">{t("草稿")}</Badge>}

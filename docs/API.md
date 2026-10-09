@@ -21,7 +21,7 @@
 | 成员 | 使用已发布的 Agent 与应用：开会话、运行、处理自己会话里的确认、整理自己的产出；不能改配置 |
 | 查看者 | 只能查看自己看得到的内容，不能运行 Agent |
 
-服务端的判定：`requireOwner`（所有者）、`requireEdit`（编辑者以上）、`requireRun`（成员以上）、`requireInteractive`（仅登录，不接受 API Key）；单个资产再按 view / edit / manage 判定（`server/assets/acl.ts`）。草稿 Agent 只有对它有编辑或管理权限的人能开会话（调试）；已发布的 Agent 能看到就能用。
+服务端的判定：`requireOwner`（所有者）、`requireEdit`（编辑者以上）、`requireRun`（成员以上）、`requireInteractive`（仅登录，不接受 API Key）；单个资产再按 view / edit / manage 判定（`server/assets/acl.ts`）。草稿 Agent 只有对它有编辑或管理权限的人能开会话（在编辑页试用）；已发布的 Agent 能看到就能用。
 
 ## 账号与工作空间
 
@@ -87,13 +87,15 @@
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
 | POST | /agents/:id/unpublish | 改回草稿；记审计 `agent.unpublish`（仅登录，编辑者以上） |
 | POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单 |
+| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`；`draft` 不含权限与运行限制。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` 可改）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、token、费用、模型，不记描述原文） |
 
 创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生。规则：
 
 - 都需要编辑者以上；模型连接、工具、MCP 只有所有者能建和改；系统集成带 `secret`（工作空间凭据）时只有所有者能写。
 - Agent 的 `data.status` 由服务端决定：新建是 `draft`，**新建时传 `status: "ready"` 返回 400 `use_publish`**（提示先创建、再调 `POST /agents/:id/publish`，发布要经过发布前检查；2026-10-09 起，以前是静默改成草稿）；`PUT` 保留原状态（传什么都不改，编辑器里可能是过期的状态），只能经 `/agents/:id/publish|unpublish` 切换。
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
-- bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`，技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
+- Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
+- bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 
 ## 技能与 MCP
@@ -145,7 +147,7 @@
 | GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。会话行带 `unread: true` 表示最近一次运行在你上次打开之后才结束（为假时不带，见下文「已读与未读」）。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications, unreadSessions }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions/:id/read | 标记已读：把自己在这个会话的已读点推到现在（不早于最近一次运行结束），返回 `{ ok: true }`；能查看就能调（查看者也可以），看不到的会话 403 / 404 |
-| POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
+| POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（编辑页的试用栏；界面上叫「试用」）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
 | GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
@@ -203,7 +205,7 @@
 
 确认方式：会话的 `approvalMode` 为 `ask`（逐次确认：需要确认的工具都问，沙箱里的 bash / write / edit 也问）、`sandbox`（沙箱内自动：沙箱工具自动执行，其余照常问）、`solo`（全自动 Solo：与 Agent 打开 Solo 模式相同，自动放行并留痕、系统提示词带 Solo 一节），`null` 跟随 Agent。会话详情 `session` 与 POST / PATCH 的返回带 `approvalMode`（会话自己的设置）和 `effectiveApprovalMode`（实际生效的：没设置时 Agent 开了 Solo 为 `solo`，开了「沙箱里的操作也要确认」为 `ask`，否则 `sandbox`）；会话列表不带。设置或修改要能编辑这个会话的 Agent（编辑者以上，且对这个 Agent 有编辑权限），否则 403「只有能编辑这个 Agent 的人能改确认方式」；改动记操作审计 `session.approvalMode`（detail `{ from, to, agentId }`）。运行中修改，下一次工具调用就按新方式；子 Agent 的运行跟随所在会话。免确认名单（autoApprove）在 `ask` / `sandbox` 下照常生效。
 
-会话里 @ 点名 Agent（[设计](superpowers/specs/2026-10-08-at-agent-design.md)）：`POST /sessions/:id/runs` 可以带 `agentId`，这一条由这个 Agent 回答——它在会话的主 lane 上以自己的配置（指令、模型、推理深度、工具、技能、记忆、子 Agent）跑一次顶层运行，读得到整段会话；会话归属（`sessions.agentId`）不变。不传或等于主 Agent 时按没传处理。服务端在这条用户消息开头写一个点名块 `<mention agent="名字" id="ag_…">这一条由「名字」回答。</mention>`（用户自己打的同名标签先被去掉；前端剥掉后显示成「@ 名字」）。按发送人的权限校验：看不到或已删除 → 404 `code: "agent_unavailable"`；草稿且发送人不能编辑它 → 403 `code: "agent_draft"`；会话类型不是 `conversation`（调试、评估、应用、外部调用）、会话正在运行、或它是构建助手 → 409 `code: "mention_not_allowed"`；对会话没有编辑权限 → 403（与普通发消息相同）；它的模型连接没设 API Key → 400。确认方式：会话设了 `approvalMode` 用会话的，没设用被点名 Agent 自己的。`run_started` 带 `agentId`、`agentName`、`mentioned`（是否是被点名的）；`kumi.run` 根 span 带 `mainAgentId` 与 `mentioned`；操作审计记一条 `agent.mention`（target 是被点名的 Agent，detail `{ sessionId, runId, mainAgentId, name }`）。用量与费用记在运行行的 `agentId` 名下，按 Agent 的统计（bootstrap 的 `agentRuns7d`、评估的「运行记录」）都按它算。`POST /sessions/:id/resend` 的 `agentId`：不传 = 沿用原消息点名块里的 Agent（没有就是主 Agent），`null` = 改回主 Agent，字符串 = 改由它回答；沿用的 Agent 不能用了时 409 `code: "agent_unavailable"`（带 `agentId: null` 重发即可由主 Agent 回答）。运行中插话进正在运行的那个 Agent；「排到下一轮」（`nextRun`）接力的新运行由主 Agent 回答。外部调用 `POST /agents/:id/runs` 不支持点名，仍然拒绝「会话不属于这个 Agent」（安全审查 C2 只针对外部调用）。
+会话里 @ 点名 Agent（[设计](superpowers/specs/2026-10-08-at-agent-design.md)）：`POST /sessions/:id/runs` 可以带 `agentId`，这一条由这个 Agent 回答——它在会话的主 lane 上以自己的配置（指令、模型、推理深度、工具、技能、记忆、子 Agent）跑一次顶层运行，读得到整段会话；会话归属（`sessions.agentId`）不变。不传或等于主 Agent 时按没传处理。服务端在这条用户消息开头写一个点名块 `<mention agent="名字" id="ag_…">这一条由「名字」回答。</mention>`（用户自己打的同名标签先被去掉；前端剥掉后显示成「@ 名字」）。按发送人的权限校验：看不到或已删除 → 404 `code: "agent_unavailable"`；草稿且发送人不能编辑它 → 403 `code: "agent_draft"`；会话类型不是 `conversation`（试用、评估、应用、外部调用）、会话正在运行、或它是构建助手 → 409 `code: "mention_not_allowed"`；对会话没有编辑权限 → 403（与普通发消息相同）；它的模型连接没设 API Key → 400。确认方式：会话设了 `approvalMode` 用会话的，没设用被点名 Agent 自己的。`run_started` 带 `agentId`、`agentName`、`mentioned`（是否是被点名的）；`kumi.run` 根 span 带 `mainAgentId` 与 `mentioned`；操作审计记一条 `agent.mention`（target 是被点名的 Agent，detail `{ sessionId, runId, mainAgentId, name }`）。用量与费用记在运行行的 `agentId` 名下，按 Agent 的统计（bootstrap 的 `agentRuns7d`、评估的「运行记录」）都按它算。`POST /sessions/:id/resend` 的 `agentId`：不传 = 沿用原消息点名块里的 Agent（没有就是主 Agent），`null` = 改回主 Agent，字符串 = 改由它回答；沿用的 Agent 不能用了时 409 `code: "agent_unavailable"`（带 `agentId: null` 重发即可由主 Agent 回答）。运行中插话进正在运行的那个 Agent；「排到下一轮」（`nextRun`）接力的新运行由主 Agent 回答。外部调用 `POST /agents/:id/runs` 不支持点名，仍然拒绝「会话不属于这个 Agent」（安全审查 C2 只针对外部调用）。
 
 会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、目录）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；`read_reference` 读 CSV / TSV / XLSX / JSON 文件时返回结构化的行，`offset` 按行；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
 
@@ -213,7 +215,7 @@
 
 `/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。
 
-会话的 `kind`：`conversation`（真实会话）、`debug`（调试面板）、`eval`（评估任务为每条用例建的）、`app`（应用经 agents.chat 发起）、`api`（外部调用不带 sessionId 新建的）。建会话时写入，不看名称。会话行还带 `lastPreview`（最后一次提问的摘要，已脱敏）。
+会话的 `kind`：`conversation`（真实会话）、`debug`（编辑页的试用栏，界面上叫「试用」）、`eval`（评估任务为每条用例建的）、`app`（应用经 agents.chat 发起）、`api`（外部调用不带 sessionId 新建的）。建会话时写入，不看名称。会话行还带 `lastPreview`（最后一次提问的摘要，已脱敏）。
 
 长会话：`GET /sessions/:id?turns=N&limit=M` 只给最近 N 轮（一条用户提问算一轮；消息够 M 条也在一轮的开头停），返回里多一个 `history: { hasMore, first, earlier }`——`first` 是窗口第一条消息的 id，`earlier` 是窗口之前的提问数。`&before=<id>` 取这条之前的一段（往上滚），`&from=<id>` 取这条起到最后（运行结束后重拉当前窗口；这条已不在主分支上时退回最近 N 轮）。`subRuns` 只带窗口里的运行派生的子 Agent 运行。不带 `turns` 时照旧返回全部（导出用）。
 

@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Archive, ChevronDown, FlaskConical, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -135,7 +135,7 @@ function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; dat
           aria-label={agent.name}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
         >
-          <AgentAvatar color={agent.data.color} size="xs" />
+          <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
           {/* 窄屏只留头像：会话名更要紧，Agent 名点开小卡片能看到 */}
           <span className="hidden max-w-48 truncate sm:inline">{agent.name}</span>
           <ChevronDown className="size-3" />
@@ -143,7 +143,7 @@ function AgentChip({ agent, data, canEdit }: { agent: Resource<AgentConfig>; dat
       </PopoverTrigger>
       <PopoverContent className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <AgentAvatar color={agent.data.color} size="sm" />
+          <AgentAvatar {...agentAvatarProps(agent)} size="sm" />
           <p className="m-0 font-serif text-heading font-semibold text-ink">{agent.name}</p>
         </div>
         {agent.data.description && <p className="m-0 text-ui text-ink-2">{agent.data.description}</p>}

@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -51,7 +52,7 @@ export type UserMessageProps = {
   referenceAvailable?: (assetId: string) => boolean | undefined;
   onOpenReference?: (r: ReferenceRef) => void;
   /** 这条消息点名由谁回答（会话里 @ 点名 Agent）：气泡上方的「@ 名字」；gone = Agent 已删除或看不到（灰色） */
-  mention?: { name: string; color?: string; gone?: boolean };
+  mention?: { name: string; color?: string; avatar?: AvatarValue; gone?: boolean };
 };
 
 export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference, mention }: UserMessageProps) {
@@ -79,7 +80,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
             mention.gone ? "text-ink-4" : "text-ink-2",
           )}
         >
-          <AgentAvatar color={mention.gone ? undefined : mention.color} size="2xs" />
+          <AgentAvatar name={mention.name} color={mention.color} avatar={mention.avatar} gone={mention.gone} size="2xs" />
           <span className={cn("min-w-0 truncate", mention.gone && "line-through")}>@ {mention.name}</span>
         </span>
       )}
@@ -247,7 +248,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
  * 发送的瞬间就画出来（不等第一个字）；运行中头像缓慢呼吸（live），名字后面是 status（正在思考… · 17 秒），
  * 下面一行是 below（15 / 60 秒的说明）。docs/ui-patterns.md「运行中与等待」。
  */
-export function AgentByline({ name, color, mentioned, live, status, below }: { name: string; color?: string; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
+export function AgentByline({ name, color, avatar, mentioned, live, status, below }: { name: string; color?: string; avatar?: AvatarValue; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div
@@ -256,7 +257,7 @@ export function AgentByline({ name, color, mentioned, live, status, below }: { n
         title={mentioned ? t("由你点名回答") : undefined}
         className="flex min-h-5 min-w-0 items-center gap-2 text-caption text-ink-3"
       >
-        <AgentAvatar color={color} size="xs" className={cn(live && "run-breathe")} />
+        <AgentAvatar name={name} color={color} avatar={avatar} size="xs" className={cn(live && "run-breathe")} />
         <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
         {status}
       </div>

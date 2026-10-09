@@ -1,5 +1,5 @@
 import type { AgentConfig, Resource } from "../../shared/types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { Combobox, type ComboOption } from "@/components/Combobox";
 import { Badge } from "@/components/ui/badge";
 import { locale, t } from "@/lib/i18n";
@@ -16,7 +16,7 @@ export function agentOptions(agents: AgentLike[]): ComboOption[] {
       value: a.id,
       label: a.name,
       description: a.data?.description?.trim() || undefined,
-      leading: <AgentAvatar color={a.data?.color} size="xs" />,
+      leading: <AgentAvatar {...agentAvatarProps(a)} size="xs" />,
       tags: a.data?.status && a.data.status !== "ready" ? <Badge variant="outline">{t("草稿")}</Badge> : undefined,
     }));
 }

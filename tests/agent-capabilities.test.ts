@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { danglingText, integrationTags, limitReason, mcpState, mcpToolsText, toggleId, toolTags } from "../src/features/agents/capabilities.ts";
-import { ApprovalSection, CapabilitySection } from "../src/features/agents/editor/CapabilitySections.tsx";
+import { AutoApproveList, CapabilityChoices } from "../src/features/agents/editor/CapabilitySections.tsx";
+import { CapabilitiesTab } from "../src/features/agents/editor/CapabilitiesTab.tsx";
 import { draftFromConfig } from "../src/features/agents/model.ts";
 
 const mcp = (data: any, hasSecret = false) => ({ id: "mcp_1", kind: "mcp", name: "ads-mcp", data, hasSecret }) as any;
@@ -59,8 +60,8 @@ const form = (over: any = {}) =>
     touch() {},
   }) as any;
 
-test("CapabilitySection：Skill 显示版本和文件数；停用的工具标「已停用」但仍可勾选；勾了不可用的 MCP 给出提示", () => {
-  const html = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: false, data, agentId: "a" }));
+test("CapabilityChoices：Skill 显示版本和文件数；停用的工具标「已停用」但仍可勾选；勾了不可用的 MCP 给出提示", () => {
+  const html = renderToStaticMarkup(h(CapabilityChoices, { form: form(), readOnly: false, data, agentId: "a" }));
   assert.match(html, /v1\.0/);
   assert.match(html, /1 个文件 · 按需加载/);
   assert.match(html, /已停用/);
@@ -72,8 +73,8 @@ test("CapabilitySection：Skill 显示版本和文件数；停用的工具标「
   assert.doesNotMatch(toolBox, /\sdisabled=""/);
 });
 
-test("CapabilitySection（查看者）：勾选框只读不禁用", () => {
-  const html = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: true, data, agentId: "a" }));
+test("CapabilityChoices（查看者）：勾选框只读不禁用", () => {
+  const html = renderToStaticMarkup(h(CapabilityChoices, { form: form(), readOnly: true, data, agentId: "a" }));
   const boxes = html.match(/<button[^>]*role="checkbox"[^>]*>/g) ?? [];
   assert.equal(boxes.length, 3);
   for (const b of boxes) {
@@ -82,14 +83,14 @@ test("CapabilitySection（查看者）：勾选框只读不禁用", () => {
   }
 });
 
-test("ApprovalSection：白名单显示可读名称和原始名，说明只能在审批卡上添加；查看者没有「恢复询问」", () => {
+test("AutoApproveList：白名单显示可读名称和原始名，说明只能在审批卡上添加；查看者没有「恢复询问」", () => {
   const f = form({ autoApprove: ["tool_tool_1"] });
-  const editor = renderToStaticMarkup(h(ApprovalSection, { form: f, readOnly: false, data, agentId: "a" }));
+  const editor = renderToStaticMarkup(h(AutoApproveList, { form: f, readOnly: false, data, agentId: "a" }));
   assert.match(editor, /示例营销指标/);
   assert.match(editor, /tool_tool_1/);
   assert.match(editor, /恢复询问/);
-  assert.match(editor, /白名单只能在会话的审批卡上勾选「以后自动允许」来添加/);
-  const viewer = renderToStaticMarkup(h(ApprovalSection, { form: f, readOnly: true, data, agentId: "a" }));
+  assert.match(editor, /在会话的确认卡上勾「以后自动允许」后出现在这里/);
+  const viewer = renderToStaticMarkup(h(AutoApproveList, { form: f, readOnly: true, data, agentId: "a" }));
   assert.doesNotMatch(viewer, /恢复询问/);
 });
 
@@ -110,7 +111,7 @@ test("integrationTags：草稿 / 已发布、动作数、认证方式（协议�
   assert.equal(limitReason("integrationIds", Array(10).fill("i"), "x"), "最多选 10 个系统集成");
 });
 
-test("CapabilitySection：系统集成一组——名称、状态、动作数、认证方式，草稿标出「草稿，运行时不提供」，「管理」去连接与能力的系统集成页签", () => {
+test("CapabilityChoices：系统集成一组——名称、状态、动作数、认证方式，草稿标出「草稿，运行时不提供」，「管理」去连接与能力的系统集成页签", () => {
   const withInt = {
     ...data,
     resources: [
@@ -119,7 +120,7 @@ test("CapabilitySection：系统集成一组——名称、状态、动作数、
       { id: "integration_2", kind: "integration", name: "Notion 草稿", data: { status: "draft", description: "", actions: [], auth: { type: "bearer" } } },
     ],
   };
-  const html = renderToStaticMarkup(h(CapabilitySection, { form: form({ integrationIds: ["integration_2"] }), readOnly: false, data: withInt, agentId: "a" }));
+  const html = renderToStaticMarkup(h(CapabilityChoices, { form: form({ integrationIds: ["integration_2"] }), readOnly: false, data: withInt, agentId: "a" }));
   assert.match(html, /系统集成/);
   assert.match(html, /系统集成<\/h3><span[^>]*>已选 1 \/ 共 2<\/span><span[^>]*>最多 10 个</);
   assert.match(html, /Google Sheets/);
@@ -130,6 +131,20 @@ test("CapabilitySection：系统集成一组——名称、状态、动作数、
   assert.match(html, /已发布/);
   assert.equal(html.match(/草稿，运行时不提供/g)?.length, 1);
   assert.ok(html.match(/<button[^>]*aria-label="Notion 草稿"[^>]*>/), "草稿也能勾选");
-  const empty = renderToStaticMarkup(h(CapabilitySection, { form: form(), readOnly: false, data, agentId: "a" }));
+  const empty = renderToStaticMarkup(h(CapabilityChoices, { form: form(), readOnly: false, data, agentId: "a" }));
   assert.match(empty, /还没有系统集成/);
+});
+
+test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移除）；默认开启三个开关；请其他 Agent 帮忙；查看者没有添加与移除", () => {
+  const html = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: false, data, agentId: "a" }));
+  assert.match(html, /data-capability-list/);
+  assert.equal(html.match(/<li /g)?.length, 3, "技能、工具、MCP 各一行");
+  assert.match(html, /已停用/);
+  assert.match(html, /调用前确认/);
+  assert.match(html, /aria-label="移除「示例营销指标」"/);
+  assert.match(html, /添加能力/);
+  for (const label of ["交互卡片", "允许产出资产", "使用长期记忆"]) assert.match(html, new RegExp(`aria-label="${label}"`));
+  assert.match(html, /请其他 Agent 帮忙/);
+  const viewer = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: true, data, agentId: "a" }));
+  assert.doesNotMatch(viewer, /添加能力|移除「/);
 });

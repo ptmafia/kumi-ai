@@ -39,7 +39,7 @@ export function SessionBadges({ badges, dense = false, children }: { badges: Bad
         ))}
       {badges.debug && (
         <StatusPill tone="neutral" icon={null} className={cls}>
-          {t("调试")}
+          {t("session::试用")}
         </StatusPill>
       )}
     </>

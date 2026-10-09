@@ -263,7 +263,7 @@ try {
     await page.getByText("最近 30 天通过率").waitFor({ timeout: 10000 });
   });
   await step(page, "Agent-自动评估设置", async () => {
-    await page.goto(base + `/#/agents/${agent.id}`);
+    await page.goto(base + `/#/agents/${agent.id}?tab=quality`);
     await page.getByRole("switch", { name: "自动评估" }).click({ timeout: 15000 });
     await page.getByRole("button", { name: "保存评估设置" }).click();
     await page.getByText("评估设置已保存").first().waitFor({ timeout: 10000 });
@@ -278,7 +278,7 @@ try {
   await step(page, "加载失败-Agent 评估设置", async () => {
     await page.goto(base + "/#/");
     const restore = await failUntilRestored("**/api/evals/status");
-    await page.goto(base + `/#/agents/${agent.id}`);
+    await page.goto(base + `/#/agents/${agent.id}?tab=quality`);
     const alert = page.getByRole("alert").filter({ hasText: "服务暂时不可用" });
     await alert.waitFor({ timeout: 15000 });
     await alert.scrollIntoViewIfNeeded();

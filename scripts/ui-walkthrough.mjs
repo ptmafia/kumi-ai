@@ -234,10 +234,10 @@ try {
   await step("Agent 编辑器", async () => {
     await m2card().getByRole("button", { name: "编辑", exact: true }).click();
     await page.waitForURL((u) => u.hash === `#/agents/${m2seed.id}`);
-    await page.getByRole("heading", { name: "基本信息" }).waitFor();
+    await page.getByRole("tab", { name: "基本", selected: true }).waitFor();
   });
   await step("编辑器-未保存浮条", async () => {
-    await page.getByLabel("描述", { exact: true }).fill("走查时改过的描述");
+    await page.getByLabel("一句话介绍", { exact: true }).fill("走查时改过的描述");
     await m2bar().waitFor();
   });
   await step("编辑器-离开确认", async () => {
@@ -258,12 +258,12 @@ try {
     await m2header().getByRole("button", { name: "历史版本", exact: true }).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByRole("button", { name: /^v1\D/ }).click();
-    await drawer.getByRole("cell", { name: "描述", exact: true }).waitFor();
+    await drawer.getByRole("cell", { name: "一句话介绍", exact: true }).waitFor();
   });
   await page.keyboard.press("Escape");
   // 调试栏（Task 8）：表单是干净的，主按钮是图标按钮「发送」；跑完后栏头出现「在会话中打开」
   await step("编辑器-调试发送", async () => {
-    const debug = page.getByRole("complementary", { name: "调试会话" });
+    const debug = page.getByRole("complementary", { name: "试用" });
     const box = debug.getByLabel("发送给 Agent 的消息");
     await box.fill("诊断一下本周的落地页");
     await box.press("Enter");
@@ -553,7 +553,7 @@ try {
     await page.goto(base + `/#/agents/${m2seed.id}`);
     await page.getByText(/^你是查看者：可以查看全部配置/).waitFor();
     if (await page.getByRole("button", { name: "保存", exact: true }).count()) throw new Error("查看者不应看到「保存」");
-    if (await page.getByRole("complementary", { name: "调试会话" }).count()) throw new Error("查看者不应看到调试区");
+    if (await page.getByRole("complementary", { name: "试用" }).count()) throw new Error("查看者不应看到试用区");
   });
   // ---- M3：查看者身份下真实点击 Switch / Select 不会生效（M2 终审 I2 指出的缺口：readOnlyGuard 只在捕获阶段
   // 拦事件，控件看起来正常、能聚焦，原 ui-audit-legacy 的"查看者点「状态」下拉不会打开""查看者点记忆开关不会
@@ -562,12 +562,15 @@ try {
     // readOnlyGuard 不设原生 disabled（只读 ≠ 禁用，spec §14.1 规则 3），只在捕获阶段拦事件；
     // Playwright 的默认 click() 把 aria-disabled="true" 当成"未启用"而拒绝点击，那测的是 Playwright 自己的
     // 可操作性检查，不是应用逻辑——这里用 force 跳过该检查，才是真的把点击事件送到元素上再看有没有生效。
+    // 4 个页签：开关在「能力」，模型连接在「基本」
+    await page.getByRole("tab", { name: "能力" }).click();
     const sw = page.getByRole("switch", { name: "使用长期记忆" });
     const before = await sw.getAttribute("aria-checked");
     await sw.click({ force: true });
     await page.waitForTimeout(200);
     const after = await sw.getAttribute("aria-checked");
     if (after !== before) throw new Error(`查看者点「使用长期记忆」开关不应生效：${before} -> ${after}`);
+    await page.getByRole("tab", { name: "基本" }).click();
     const combo = page.getByRole("combobox", { name: "模型连接" });
     await combo.click({ force: true });
     await page.waitForTimeout(200);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../shared/types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { Combobox, ComboboxPanel } from "@/components/Combobox";
 import { Badge } from "@/components/ui/badge";
 import { t } from "@/lib/i18n";
@@ -109,7 +109,7 @@ export function AgentPicker(props: Props) {
           title={value?.name}
           className="inline-flex max-w-[240px] min-w-0 shrink items-center gap-1.5 rounded-full border border-border-strong bg-surface py-0.5 pr-2.5 pl-0.5 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
         >
-          <AgentAvatar color={value?.data.color} size="xs" />
+          <AgentAvatar {...agentAvatarProps(value)} size="xs" />
           <span className="truncate">{value?.name ?? t("选择 Agent")}</span>
           {draft && (
             <Badge variant="outline" className="px-1.5 text-micro">

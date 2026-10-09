@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { landingAfterCreate, leaveAfterSave, leavePrompt, saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
+import { leaveAfterSave, leavePrompt, saveAgentFlow, type SaveFlowDeps, type SaveFlowState } from "../src/features/agents/editor/saveFlow.ts";
 import { createAnswerGate } from "../src/lib/answerGate.ts";
 import { draftFromConfig, draftFromResource, type AgentDraft, type DraftKey } from "../src/features/agents/model.ts";
 
@@ -31,7 +31,6 @@ function harness(
     overwrite?: boolean;
     ask?: (keys: DraftKey[]) => Promise<boolean>;
     put?: () => Promise<any>;
-    post?: () => Promise<any>;
     duringCheck?: (d: AgentDraft) => AgentDraft;
     duringWrite?: (d: AgentDraft) => AgentDraft;
   } = {},
@@ -43,7 +42,7 @@ function harness(
   const invalid: string[] = [];
   const asked: DraftKey[][] = [];
   const state: SaveFlowState = {
-    original: undefined,
+    original: agent(100),
     base: s.draft,
     stamp: null,
     conflicts: [],
@@ -66,12 +65,6 @@ function harness(
       bodies.push(body);
       if (o.duringWrite) form.draft = o.duringWrite(form.draft);
       return o.put ? o.put() : agent(300, body.data, body.name);
-    },
-    post: async (body) => {
-      log.push("POST /resources");
-      bodies.push(body);
-      if (o.duringWrite) form.draft = o.duringWrite(form.draft);
-      return o.post ? o.post() : { ...agent(300, body.data, body.name), id: "agent_new" };
     },
     refresh: async () => void log.push("refresh"),
     askOverwrite: async (keys) => {
@@ -229,20 +222,6 @@ test("saveAgentFlow 8b：最新资源表里所选模型连接已被删除——�
   assert.ok(!h.log.some((l) => l.startsWith("PUT")));
 });
 
-test("saveAgentFlow 9：新建——不复查，按页面资源表校验和剔除，POST；表单以保存结果为准", async () => {
-  const draft = { ...draftFromConfig("新助手", { prompt: "你是助手", skillIds: ["skill_1", "skill_gone"] }), name: " 新助手 " };
-  const h = harness({ draft, base: draftFromConfig("", {}) });
-  const r = await h.run();
-  assert.equal(r.ok, true);
-  assert.equal(r.ok && r.saved.id, "agent_new");
-  assert.deepEqual(h.log, ["begin", "POST /resources", "refresh"]);
-  assert.equal(h.bodies[0].name, "新助手");
-  assert.deepEqual(h.bodies[0].data.skillIds, ["skill_1"]);
-  assert.deepEqual(h.accounted, [300]);
-  assert.equal(h.form.draft.name, "新助手");
-  assert.deepEqual(h.form.draft, h.form.base);
-});
-
 test("saveAgentFlow：点保存时校验就没过——滚到第一个出错的字段，不发任何请求，也不进入保存中", async () => {
   const draft = draftFromConfig("", { prompt: "你是助手" });
   const h = harness({ draft });
@@ -258,13 +237,6 @@ test("leaveAfterSave（终审 I1）：保存进行中确认离开、选了「保
   assert.equal(leaveAfterSave({ ok: false, reason: "failed" }, true), "stay");
   assert.equal(leaveAfterSave({ ok: false, reason: "cancelled" }, true), "stay");
   assert.equal(leaveAfterSave({ ok: false, reason: "invalid" }, false), "stay");
-});
-
-test("landingAfterCreate（终审 I1）：新建保存成功后，还在 #/agents/new 才换到新地址并交接；离开确认框开着就等用户选；已经离开就只提示", () => {
-  assert.equal(landingAfterCreate({ mounted: true, onNewPage: true, leavePending: false }), "open");
-  assert.equal(landingAfterCreate({ mounted: true, onNewPage: true, leavePending: true }), "wait");
-  assert.equal(landingAfterCreate({ mounted: true, onNewPage: false, leavePending: false }), "announce");
-  assert.equal(landingAfterCreate({ mounted: false, onNewPage: true, leavePending: false }), "announce");
 });
 
 test("saveAgentFlow（复审遗留）：已有 Agent 点保存时的首轮校验不查模型连接——页面资源表可能比表单里的连接旧，拿到最新资源表后再查", async () => {

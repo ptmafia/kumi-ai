@@ -1,4 +1,5 @@
 import { ArrowLeft, Copy, History, MessageSquarePlus, MoreHorizontal, Rocket, Share2, Trash2, Undo2 } from "lucide-react";
+import type { AgentAvatar as AgentAvatarValue } from "../../../../shared/agent-avatar.ts";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +25,7 @@ import { AgentStatusPill } from "../list/AgentCard";
 export function EditorHeader(p: {
   name: string;
   color: string;
+  avatar?: AgentAvatarValue;
   status: "draft" | "ready";
   isNew: boolean;
   canEdit: boolean;
@@ -61,7 +63,7 @@ export function EditorHeader(p: {
         <ArrowLeft />
       </Button>
       <span className="hidden sm:contents">
-        <AgentAvatar color={p.color} size="sm" />
+        <AgentAvatar name={p.name} color={p.color} avatar={p.avatar} size="sm" />
       </span>
       {/* 窄屏也给名称留出可读的宽度：其余按钮不收缩，名称至少 5rem */}
       <h1 className="m-0 min-w-20 truncate font-serif text-title-sm font-semibold text-ink" title={p.name}>

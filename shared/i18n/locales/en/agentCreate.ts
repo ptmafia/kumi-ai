@@ -165,5 +165,6 @@ const dict: Record<string, string> = {
   "头像的图标不在可选范围里": "That avatar icon isn't available",
   "「它负责做什么」为空": "\"What it does\" is empty",
   "audit::起草 Agent": "Drafted agent",
+  "capability::已添加": "Added",
 };
 export default dict;

@@ -165,5 +165,6 @@ const dict: Record<string, string> = {
   "头像的图标不在可选范围里": "そのアバターのアイコンは選べません",
   "「它负责做什么」为空": "「担当すること」が空です",
   "audit::起草 Agent": "エージェントの下書きを作成",
+  "capability::已添加": "追加済み",
 };
 export default dict;

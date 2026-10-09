@@ -63,7 +63,7 @@ export function CapabilitiesTab(props: SectionProps) {
     <>
       <Group
         id="capabilities"
-        title={t("已添加")}
+        title={t("capability::已添加")}
         aside={
           !readOnly && (
             <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setPicking("capabilities")}>

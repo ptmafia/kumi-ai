@@ -18,7 +18,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 import { geometry } from "./walkthrough-geometry.mjs";
 import { startFakeCloudflare } from "../tests/helpers/fake-cloudflare.ts";
 import { startFakeEdge } from "../tests/helpers/fake-edge.ts";
@@ -31,7 +31,8 @@ mkdirSync(out, { recursive: true });
 
 // ---- 假模型：按用户消息里的标记决定调什么 ----
 const bodies = [];
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+// 去掉请求末尾的回复语言提醒（只在请求里，不是用户说的话）
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 function decide(j) {
   const msgs = j.messages ?? [];
   const lastUser = [...msgs].reverse().find((m) => m.role === "user" && !/^<ui_context>/.test(textOf(m).trim()));

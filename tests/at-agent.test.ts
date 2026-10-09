@@ -83,7 +83,8 @@ test("@Y：Y 的系统提示词、工具、模型；读得到前面 X 的问答�
   const body = lastAnthropic();
   assert.equal(body.model, "y-model");
   const system = body.system.map((b: any) => b.text).join("");
-  assert.match(system, /^你是品牌审核 Y/);
+  // 系统提示词开头是回复语言规则与今天的日期（第五轮走查），之后才是 Agent 自己的指令
+  assert.match(system, /^## 回复语言\n[\s\S]*\n## 今天\n[^\n]*\n\n你是品牌审核 Y/);
   assert.match(system, /## 被点名回答\n你是被用户点名来回答这一条的，这个会话的主 Agent 是「投放助手」/);
   // 工具是 Y 的（只有记忆工具），没有 X 绑定的工具
   assert.deepEqual(body.tools.map((t: any) => t.name), ["search_memory"]);
@@ -120,7 +121,7 @@ test("@Y：Y 的系统提示词、工具、模型；读得到前面 X 的问答�
   const ob = lastOpenai();
   assert.equal(ob.model, "x-model");
   const sys = ob.messages[0].content;
-  assert.match(sys, /^你是投放助手 X/);
+  assert.match(sys, /^## 回复语言\n[\s\S]*\n## 今天\n[^\n]*\n\n你是投放助手 X/);
   assert.match(sys, /## 会话里的其他 Agent\n这个会话里用户点名过别的 Agent/);
   assert.doesNotMatch(sys, /被点名回答/);
   assert.ok(ob.tools.some((t: any) => t.function.name.startsWith("tool_")));

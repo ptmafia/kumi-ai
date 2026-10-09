@@ -89,7 +89,36 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 
 - 基础地址：`https://googleads.googleapis.com/v{版本}`（文档：https://developers.google.com/google-ads/api/rest/overview）；版本约一年下线，建之前确认当前版本。
 - 认证：OAuth（scope `https://www.googleapis.com/auth/adwords`，`authParams` 带 `access_type: offline` 与 `prompt: consent`）。
-- **限制**：每个请求还要带 `developer-token` 请求头（经理账户调用时还要 `login-customer-id`）。developer token 是密钥，不能写进集成定义的 `headers`，而集成目前只支持一种凭据。在 Kumi 支持「额外的密钥请求头」之前，Google Ads 需要经客户自己的中转服务（由中转服务加 developer token）或 MCP 服务接入；先和用户确认用哪种。
+- 每个请求还要带 `developer-token` 请求头：它是密钥，在 `secretHeaders` 里声明，值由所有者在界面「额外请求头」里填（在 Google Ads 经理账号的「API 中心」里复制）。经理账号代管客户账号时还要 `login-customer-id`（经理账号的 10 位 id，不带 `-`）：它不是密钥，写进固定的 `headers`。
+- 凭据范围：团队共用一个广告账号时 `credentialScope: "workspace"`（所有者授权一次）；每个人用自己的 Google 账号授权时 `credentialScope: "user"`，developer token 属于集成本身，加 `shared: true` 由所有者填一份。
+
+```json
+{
+  "name": "Google Ads",
+  "slug": "google-ads",
+  "description": "读取广告系列与效果数据",
+  "docsUrl": "https://developers.google.com/google-ads/api/rest/overview",
+  "baseUrl": "https://googleads.googleapis.com/v{版本}",
+  "auth": {
+    "type": "oauth2",
+    "oauth": {
+      "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+      "tokenUrl": "https://oauth2.googleapis.com/token",
+      "scopes": ["https://www.googleapis.com/auth/adwords"],
+      "clientId": "",
+      "authParams": { "access_type": "offline", "prompt": "consent" },
+      "tokenAuth": "body"
+    }
+  },
+  "credentialScope": "workspace",
+  "headers": { "login-customer-id": "1234567890" },
+  "secretHeaders": [{ "name": "developer-token", "description": "在 Google Ads 经理账号的「API 中心」里复制 developer token" }],
+  "actions": [],
+  "status": "draft"
+}
+```
+
+`login-customer-id` 换成用户的经理账号 id；不经经理账号调用时整个去掉。
 - 查数：`POST /customers/{customer_id}/googleAds:search`，请求体 `{ "query": "SELECT campaign.id, campaign.name, metrics.cost_micros FROM campaign WHERE segments.date DURING LAST_7_DAYS" }`（GAQL；这是读操作，`effect: "read"`）。金额单位是 micros（百万分之一）。
 
 **新建自适应搜索广告**（`POST /customers/{customer_id}/adGroupAds:mutate`）的预览：

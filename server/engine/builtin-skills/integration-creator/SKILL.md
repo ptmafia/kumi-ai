@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.3"
+  version: "1.4"
 ---
 
 # 集成构建
@@ -20,7 +20,7 @@ metadata:
 
 - 不在对话里向用户要密钥：对话内容会留在会话记录里。API Key、token、密码、client secret 都由用户在「连接与能力 → 系统集成」里填写，或在那里点「授权」走 OAuth。
 - 用户主动把密钥贴进对话：不要复述、不要写进任何参数或文件。提醒用户这段内容已经留在会话记录里，建议到平台上作废、重新生成，再到界面里填新的。
-- 集成定义里不能有密钥：不要在 `headers` 里放 `Authorization`、`Cookie` 或名字带 token / secret / key / password 的头，不要给这类参数写默认值。`save_integration` 会拒绝。
+- 集成定义里不能有密钥：不要在 `headers` 里放 `Authorization`、`Cookie` 或名字带 token / secret / key / password 的头，不要给这类参数写默认值。`save_integration` 会拒绝。平台除了主认证还要求每个请求带一个密钥请求头时（例如 Google Ads 的 `developer-token`），在 `secretHeaders` 里声明它的名字和说明，值由用户在界面里填。
 - 只申请做事需要的最小权限（OAuth scope、平台后台里的权限）。
 
 ## 工作流程
@@ -32,6 +32,8 @@ metadata:
    - 要以每个人自己的账号访问（各自的日历、邮箱）：`oauth2` + `credentialScope: "user"`，每个人在界面里连自己的账号。
    - 整个工作空间共用一个账号：`credentialScope: "workspace"`，只有工作空间所有者能填凭据或授权。
    - 能用令牌就先用令牌：配置简单、少一次 OAuth 应用注册。需要每个人用自己的账号时才上 OAuth。
+   - AWS 的服务（Amazon SES 等）用 AWS 签名：`aws_sigv4`，`auth.aws` 写区域与服务名（例如 `{ "region": "us-east-1", "service": "ses" }`，区域与 `baseUrl` 里的一致）；Access Key ID、Secret Access Key（临时凭据还有 Session Token）由用户在界面里填。
+   - 主认证之外每个请求还要带密钥请求头（Google Ads 的 `developer-token` 之类）：主认证照常选，再在 `secretHeaders` 里声明这些头（见下一步）。
 4. **起草**：只放用户这次要的动作（通常 1–5 个），`status` 先用 `draft`。规则：
    - `slug`：小写字母、数字和 `-`，2–40 个字符，工作空间内唯一（应用按它调用）。应用的授权按集成标识（slug）记录：集成删除后再用同一个标识新建，已授权的应用可以调用新的集成。所以别拿旧标识去接不相干的平台。
    - `baseUrl`：https 地址，不带查询串；写到所有动作共同的前缀为止（例如 `https://sheets.googleapis.com/v4`）。
@@ -42,9 +44,13 @@ metadata:
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
    - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
    - `headers` 只放固定的非敏感头（API 版本之类）。
+   - `secretHeaders`：值是密钥、每次调用都要带的请求头，最多 10 个，每个写 `name`、`description`（给填写的人看：这是什么、去平台哪里拿）、`required`（默认必填：没填时集成算没连接好）。`credentialScope: "user"` 时，属于集成本身、大家共用一个值的头（例如 Google Ads 的 developer token）加 `shared: true`，由所有者填一份；不加的每个人填自己的。名字不能是 `Authorization`、`Host`、`Cookie`、`Content-Type`、`X-Amz-*` 这类由认证或网络层设置的头，也不能和 `headers` 里的固定头或 API Key 的头重名。例如：`"secretHeaders": [{ "name": "developer-token", "description": "在 Google Ads 经理账号的「API 中心」里复制 developer token" }]`。
+   - `aws_sigv4`：请求会按 AWS 签名规则签名（方法、路径、查询串、请求头、请求体都签进去），不要自己在 `headers` 里写 `Authorization` 或 `X-Amz-*`。
    - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`，`clientId` 留空（`""`）——你不知道客户的 OAuth 应用，Client ID 由所有者在界面里登记；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
 5. **保存并请用户连接**：调用 `save_integration`。把结果里的 `connectUrl` 给用户，告诉用户去那里做什么：
    - 令牌类：填哪个值、到平台哪里生成、需要勾哪些权限。
+   - AWS 签名：请所有者在 IAM 里给一个只有需要权限的用户（例如只允许 `ses:SendEmail`、`ses:GetAccount`）创建访问密钥，在界面里填 Access Key ID 与 Secret Access Key。
+   - 有 `secretHeaders` 时：告诉用户还要在「额外请求头」里填哪几个头、到平台哪里拿。结果里的 `secretHeaders` 是每个头填了没有。
    - OAuth：请工作空间所有者打开结果里的 `connectUrl`，按集成详情「认证与连接」里的三步走：① 在平台上创建 OAuth 应用（回调地址和需要的 scope 在那一步可以复制）→ ② 填 Client ID 与 Client Secret → ③ 点「授权」或让成员「连接我的账号」。所有者还没完成时，其他成员在那里可以一键通知所有者。在对话里简单说明在平台的哪个后台创建应用即可，不要让用户把 Client ID 或 secret 发给你。
    连接完成前不要反复试调，等用户说好了再继续。
 6. **逐个试调读操作**：`test_integration`，每个读操作至少调一次，用真实的参数（向用户要表格 id、频道名这类非敏感的值）。看返回：
@@ -120,9 +126,9 @@ metadata:
 
 接这些平台前先读对应的参考文件（授权地址、令牌地址、常用 scope、基础地址、注意事项）：
 
-- Google（Sheets、Drive、Calendar、Gmail、Google Ads）：`references/google.md`
+- Google（Sheets、Drive、Calendar、Gmail、Google Ads——OAuth + developer-token 请求头）：`references/google.md`
 - Meta（Graph API、Marketing API、Instagram）：`references/meta.md`
-- 邮件发送（SendGrid、Mailchimp、Amazon SES）：`references/email.md`
+- 邮件发送（SendGrid、Mailchimp、Amazon SES——AWS 签名）：`references/email.md`
 - Slack：`references/slack.md`
 - GitHub：`references/github.md`
 - Notion：`references/notion.md`

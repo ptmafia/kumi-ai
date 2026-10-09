@@ -91,6 +91,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000023000-AgentMemoryPerUser`：已有的 Agent 级记忆归创建者、设为私有（按用户隔离）。
 - `1758000024000-AppCreation`：`asset_templates`（团队模板）、`app_builds`（应用制作中的记录）。
 - `1758000025000-AgentEval`：`asset_evalsets`（评估集）、`eval_runs`（评估任务）、`eval_results`（逐条结果，兼作队列）、`eval_policies`（Agent 的自动评估设置）。
+- 额外密钥请求头与 AWS SigV4（2026-10-08）没有改表：定义的 `secretHeaders`、`auth.aws` 在资产 config 里，值在原来的加密凭据信封里（`headers`、`aws` 两个字段），不需要迁移。
 - `1758000026000-Integrations`：`asset_integrations`（系统集成定义与工作空间凭据）、`integration_credentials`（每个人的凭据，一人一份）、`oauth_states.data`（PKCE verifier 与发起类型）。mysql 上这两张表的凭据列是 `MEDIUMTEXT`。
 - `1758000028500-SessionKind`：`sessions.kind`（`conversation` / `debug` / `eval` / `app` / `api`，默认 `conversation`）与发起人
   `sessions.createdBy`。存量会话按旧规则回填（带 `appRef` → `app`；名称以三种语言的「调试 · 」开头 → `debug`；以「[评估]」开头 → `eval`），

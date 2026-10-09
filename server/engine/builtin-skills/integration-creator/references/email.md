@@ -67,5 +67,47 @@ Mailchimp 的 HTML 里用 `*|UNSUB|*` 合并标签放退订链接。
 
 ## Amazon SES
 
-- 基础地址：`https://email.{region}.amazonaws.com`（v2 API）。SES 用 AWS 签名（SigV4），Kumi 的集成目前不支持这种认证；需要经客户自己的中转服务或 MCP 服务接入，先和用户确认。
-- 接入后发送接口是 `POST /v2/email/outbound-emails`，请求体 `{ "FromEmailAddress": "…", "Destination": { "ToAddresses": ["…"] }, "Content": { "Simple": { "Subject": { "Data": "…" }, "Body": { "Html": { "Data": "…" } } } } }`；预览字段对应 `/FromEmailAddress`、`/Content/Simple/Subject/Data`、`/Content/Simple/Body/Html/Data`。
+- 基础地址：`https://email.{region}.amazonaws.com`（SES v2 API，文档：https://docs.aws.amazon.com/ses/latest/APIReference-V2/Welcome.html），`{region}` 是发件身份所在的区域，写死在 `baseUrl` 里。
+- 认证：AWS 签名，`"auth": { "type": "aws_sigv4", "aws": { "region": "us-east-1", "service": "ses" } }`（区域与 `baseUrl` 一致，服务名是 `ses`）；`credentialScope: "workspace"`。请所有者在 IAM 里建一个只有需要权限的用户（发信 `ses:SendEmail`，查额度 `ses:GetAccount`），创建访问密钥，在界面里填 Access Key ID 与 Secret Access Key；用临时凭据时再填 Session Token（会过期，过期后要重填）。
+- 发件地址必须是已验证的身份；账号还在沙箱里时只能发给已验证的收件人（`GET /v2/email/account` 的 `ProductionAccessEnabled` 看是否已出沙箱）。
+
+```json
+{
+  "name": "Amazon SES",
+  "slug": "amazon-ses",
+  "description": "用 Amazon SES 发送邮件、查看发送额度",
+  "docsUrl": "https://docs.aws.amazon.com/ses/latest/APIReference-V2/Welcome.html",
+  "baseUrl": "https://email.us-east-1.amazonaws.com",
+  "auth": { "type": "aws_sigv4", "aws": { "region": "us-east-1", "service": "ses" } },
+  "credentialScope": "workspace",
+  "headers": {},
+  "actions": [
+    { "name": "get_account", "title": "查看发送额度", "description": "读发送额度、是否已出沙箱", "method": "GET", "path": "/v2/email/account", "input": { "type": "object", "properties": {} }, "effect": "read" },
+    {
+      "name": "send_email",
+      "title": "发送邮件",
+      "description": "发一封邮件。FromEmailAddress 必须是已验证的身份。",
+      "method": "POST",
+      "path": "/v2/email/outbound-emails",
+      "input": {
+        "type": "object",
+        "properties": {
+          "FromEmailAddress": { "type": "string" },
+          "Destination": { "type": "object", "properties": { "ToAddresses": { "type": "array", "items": { "type": "string" } } } },
+          "Content": { "type": "object", "properties": { "Simple": { "type": "object", "properties": { "Subject": { "type": "object", "properties": { "Data": { "type": "string" } } }, "Body": { "type": "object", "properties": { "Html": { "type": "object", "properties": { "Data": { "type": "string" } } } } } } } } }
+        },
+        "required": ["FromEmailAddress", "Destination", "Content"]
+      },
+      "effect": "write",
+      "preview": {
+        "component": "email",
+        "fields": { "fromAddress": "/FromEmailAddress", "subject": "/Content/Simple/Subject/Data", "html": "/Content/Simple/Body/Html/Data" },
+        "editable": ["/Content/Simple/Subject/Data", "/Content/Simple/Body/Html/Data"]
+      }
+    }
+  ],
+  "status": "draft"
+}
+```
+
+收件人地址不要放进 `editable`（改了就换了对象）。

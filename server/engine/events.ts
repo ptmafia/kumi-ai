@@ -294,8 +294,9 @@ export async function subscribeLaneEvents(
       }
       case "queue_update": {
         // 排队中的插话（steer / followUp / nextRun）。custom 类型的排队写入不展示。
+        // 只给模型看的隐藏消息（role:"custom", display:false，例如说要提问却没调 ask_user 时的提醒）不显示在排队里
         const items = (event.queues ?? [])
-          .filter((q) => q.type === "message")
+          .filter((q) => q.type === "message" && !((q as { message?: { role?: string; display?: boolean } }).message?.role === "custom" && (q as { message?: { display?: boolean } }).message?.display === false))
           .map((q) => ({
             entryId: q.entryId,
             kind: q.kind,

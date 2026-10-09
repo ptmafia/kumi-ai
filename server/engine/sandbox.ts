@@ -20,6 +20,7 @@ import { repo, tx } from "../db/data-source.ts";
 import { SessionSandboxes, Workspaces } from "../db/entities.ts";
 import { decrypt, resource, sha, type Context } from "../store";
 import { skillFile } from "../skills";
+import { SANDBOX_SKILL_HINTS } from "./skills-resources";
 import { openSandboxEnv } from "./sandbox-env";
 import { sessionApprovalMode } from "./approval-mode";
 import { platformCloudflareSandbox } from "./cloudflare-platform";
@@ -30,8 +31,8 @@ import type { ToolContext } from "./tools";
 /** 沙箱里技能包所在的目录（相对沙箱 cwd）。 */
 export const SANDBOX_SKILLS_DIR = "skills";
 
-export const SANDBOX_SKILL_HINT =
-  "技能文件已同步到沙箱里上面列出的位置：读取全文或技能包内的引用文件请直接用 read 工具（也可以照旧用 load_skill / read_skill_file）。";
+/** 技能已同步进沙箱时的读取方式（三种语言见 server/engine/skills-resources.ts） */
+export const SANDBOX_SKILL_HINT = SANDBOX_SKILL_HINTS.zh;
 
 /**
  * 执行服务配置（工作空间设置）：

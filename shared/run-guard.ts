@@ -28,11 +28,13 @@ export const NOTICE_REMIND = "已提醒收尾：Agent 在重复同样的调用";
 export const NOTICE_FINAL_LOOP = "已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具";
 export const NOTICE_FINAL_TURNS = "已达到最大轮数，最后一轮请 Agent 写出总结";
 export const NOTICE_FINAL_TIME = "已达到运行时间上限，最后一轮请 Agent 写出总结";
+export const NOTICE_ASK = "已提醒提问：Agent 说要先问清信息，但没有发出问题";
 
 /** runs.guard → 这次运行该有的提示（按发生顺序）；重新打开会话时据此补上（运行中的提示是事件流里来的） */
-export function guardNotices(guard: { reminded?: boolean; wrapUp?: string } | null | undefined): string[] {
+export function guardNotices(guard: { reminded?: boolean; wrapUp?: string; askNudged?: boolean } | null | undefined): string[] {
   if (!guard) return [];
   const out: string[] = [];
+  if (guard.askNudged) out.push(NOTICE_ASK);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
   else if (guard.wrapUp === "max_turns") out.push(NOTICE_FINAL_TURNS);
@@ -48,18 +50,28 @@ export const limitedSummary = (g: { wrapUp?: string; summarized?: boolean } | nu
 type Texts = Record<"zh" | "en" | "ja", string>;
 export const LOOP_REMINDERS: { remind: Texts; finalLimit: Texts; finalLoop: Texts } = {
   remind: {
-    zh: "（提醒：你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么。）",
-    en: "(Reminder: you are repeating the same calls. Give your final answer now from the results you already have; if information is missing, say what is missing.)",
-    ja: "（リマインダー：同じ呼び出しを繰り返しています。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。）",
+    zh: "（提醒：你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么。如实说明实际执行了几次、复用了几次，不要把复用的结果算成新的执行。）",
+    en: "(Reminder: you are repeating the same calls. Give your final answer now from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs.)",
+    ja: "（リマインダー：同じ呼び出しを繰り返しています。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。実際に実行したのが何回で、前の結果を再利用したのが何回かを正直に書き、再利用を新しい実行として数えないでください。）",
   },
   finalLimit: {
-    zh: "（提醒：已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具。）",
-    en: "(Reminder: the run limit has been reached. Write a summary of the results so far and suggest next steps. Do not call any more tools.)",
-    ja: "（リマインダー：実行の上限に達しました。ここまでの結果をもとにまとめと次の一手を書いてください。ツールはもう呼ばないでください。）",
+    zh: "（提醒：已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具。如实说明实际执行了几次、复用了几次，没做完的写明没做完。）",
+    en: "(Reminder: the run limit has been reached. Write a summary of the results so far and suggest next steps. Do not call any more tools. State honestly how many calls actually ran and how many reused an earlier result, and say what is unfinished.)",
+    ja: "（リマインダー：実行の上限に達しました。ここまでの結果をもとにまとめと次の一手を書いてください。ツールはもう呼ばないでください。実際に実行した回数と前の結果を再利用した回数を正直に書き、終わっていないことは終わっていないと書いてください。）",
   },
   finalLoop: {
-    zh: "（提醒：你仍在重复同样的调用，这一轮不再提供工具。根据已有结果直接给出最终回答；如果缺信息，说明缺什么。）",
-    en: "(Reminder: you are still repeating the same calls, so no tools are available in this turn. Give your final answer from the results you already have; if information is missing, say what is missing.)",
-    ja: "（リマインダー：まだ同じ呼び出しを繰り返しているため、このターンではツールを使えません。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。）",
+    zh: "（提醒：你仍在重复同样的调用，这一轮不再提供工具。根据已有结果直接给出最终回答；如果缺信息，说明缺什么。如实说明实际执行了几次、复用了几次，不要把复用的结果算成新的执行。）",
+    en: "(Reminder: you are still repeating the same calls, so no tools are available in this turn. Give your final answer from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs.)",
+    ja: "（リマインダー：まだ同じ呼び出しを繰り返しているため、このターンではツールを使えません。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。実際に実行したのが何回で、前の結果を再利用したのが何回かを正直に書き、再利用を新しい実行として数えないでください。）",
   },
+};
+
+/**
+ * 说要提问却没调 ask_user 时补的一轮提醒（server/engine/loop-guard.ts 的 createAskNudgeHook）。不是追加在请求末尾，而是作为一条
+ * 隐藏消息（role:"custom", display:false）续上这次运行；外形与其它提醒相同，测试与走查的假模型统一剥掉。
+ */
+export const ASK_REMINDERS: Texts = {
+  zh: "（提醒：你说要先问清信息，请现在调用 ask_user 提问；如果不需要问，直接给出答案。）",
+  en: "(Reminder: you said you would ask for some details first. Call ask_user now to ask them; if you do not need to ask, give the answer directly.)",
+  ja: "（リマインダー：先にいくつか確認すると書きました。今 ask_user を呼んで質問してください。質問が不要なら、そのまま回答してください。）",
 };

@@ -10,6 +10,15 @@
  */
 import { locale, t } from "./i18n";
 
+/** 浏览器的 IANA 时区名（取不到时为空串，服务端用服务器时区） */
+function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {
+    return "";
+  }
+}
+
 /** 用户可见的文案集中在这里 */
 export const API_MESSAGES = {
   timeout: t("请求超时，请检查网络后重试"),
@@ -123,6 +132,8 @@ export function createApiClient(deps: ApiClientDeps) {
           "x-workspace-id": deps.getWorkspaceId(),
           // 服务端按它渲染错误信息的语言
           "x-locale": locale(),
+          // 运行时系统提示词里的「今天」按用户的时区算（server/engine/language-reminder.ts）
+          "x-time-zone": browserTimeZone(),
           ...(init.headers as Record<string, string> | undefined),
         },
       });

@@ -9,6 +9,7 @@
 // 同一轮还查出两处判断错：点名块（<mention>…这一条由「X」回答。</mention>）与技能正文（<skill>…</skill>）都是中文，
 // 英文用户点名或用技能时被判成中文——这两种块也不算用户的话。
 import type { HookHandler } from "@earendil-works/pi-agent-core";
+import { localizeSkillDirectory } from "./skills-resources";
 
 export type ReplyLanguage = "zh" | "en" | "ja";
 
@@ -62,7 +63,70 @@ export function withLanguageReminder<T extends Msg>(messages: T[], fallback?: Re
   return appendToLastMessage(messages, LANGUAGE_REMINDERS[messagesLanguage(messages, fallback) ?? "unknown"]);
 }
 
-/** localeOf：按这次运行（event.runId）查发送人的界面语言，判断不出用户语言时用 */
-export function createLanguageReminderHook(localeOf: (runId: string) => ReplyLanguage | null | undefined = () => null): HookHandler<"transform_context"> {
-  return (event) => ({ messages: withLanguageReminder(event.messages as Msg[], localeOf(event.runId)) as typeof event.messages });
+// ---------------------------------------------------------------- 系统提示词开头的回复语言与今天的日期
+//
+// 第五轮真实模型走查（2026-10-09）：第一条回复的第一句又是英文（「I'll load the campaign brief skill first…」）。第一次请求的末尾
+// 有中文提醒，但系统提示词从头到尾没有一句用户语言写的规则——Agent 指令、运行约束是中文，技能目录的框架文字是 harness 自带的
+// 英文（formatSkillsForSystemPrompt 的「The following skills provide…」），模型在调用 load_skill 前那句说明跟着英文走了。
+// 所以每次请求在系统提示词最前面加一节用用户语言写的「回复语言」规则，技能目录的框架文字换成用户的语言（Kumi 自己的格式，
+// server/engine/skills-resources.ts）；末尾的提醒照旧。
+// 同一轮还有：提问卡里的日期默认成了 2025 年（今天是 2026 年）——模型不知道今天几号。同一节里写上今天的日期（服务器时钟）
+// 和用户的时区（浏览器每个请求带 x-time-zone；没有时用服务器时区），按用户的语言写。
+
+/** 系统提示词开头的回复语言规则（每种语言用它自己写） */
+// i18n-ignore：给模型看的规则
+export const LANGUAGE_RULES: Record<ReplyLanguage | "unknown", string> = {
+  zh: "## 回复语言\n用户在用中文。从第一句起全部用中文回复，调用工具前的那句说明也用中文；下面的说明、技能或工具里有英文，也照样用中文回复。",
+  en: "## Reply language\nThe user writes in English. Reply in English from the first sentence, including the line before a tool call, even though some instructions, skills or tools below are written in Chinese.",
+  ja: "## 返答の言語\nユーザーは日本語で書いています。最初の一文から日本語で返答してください。ツールを呼ぶ前の一言も日本語です。以下の説明・スキル・ツールが中国語や英語で書かれていても、返答は日本語で。",
+  unknown: "## Reply language\nReply in the user's language from the first sentence, including the line before a tool call.",
+};
+
+/** 一个时区名能不能用（Intl 认得） */
+export function validTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== "string" || !tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** 服务器时区（用户没有带时区时用） */
+export const serverTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+const DATE_LOCALE: Record<ReplyLanguage, string> = { zh: "zh-CN", en: "en-US", ja: "ja-JP" };
+
+/** 今天的日期一节：按用户的语言写，带 ISO 日期（填表单日期默认值时直接用）与时区 */
+export function todaySection(lang: ReplyLanguage | null, now: Date, timeZone?: string | null): string {
+  const tz = validTimeZone(timeZone) ? timeZone : serverTimeZone();
+  const l = lang ?? "en";
+  const long = new Intl.DateTimeFormat(DATE_LOCALE[l], { timeZone: tz, dateStyle: "full" }).format(now);
+  // en-CA 的日期格式就是 YYYY-MM-DD
+  const iso = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  if (l === "zh") return `## 今天\n今天是 ${long}（${iso}），用户所在时区 ${tz}。说到「今天」「本周」「下个月」、推算活动时间、填表单里日期的默认值时，都以这个日期为准，不要用更早的年份。`;
+  if (l === "ja") return `## 今日\n今日は ${long}（${iso}）、ユーザーのタイムゾーンは ${tz} です。「今日」「今週」「来月」、キャンペーン期間の推定、フォームの日付の初期値は、この日付を基準にしてください。過去の年を使わないでください。`;
+  return `## Today\nToday is ${long} (${iso}); the user's time zone is ${tz}. Use this date for "today", "this week", "next month", campaign dates and the default values of date fields in forms; do not use an earlier year.`;
+}
+
+/** 系统提示词开头那一段：回复语言规则 + 今天的日期 */
+export function systemPreamble(lang: ReplyLanguage | null, now: Date, timeZone?: string | null): string {
+  return `${LANGUAGE_RULES[lang ?? "unknown"]}\n\n${todaySection(lang, now, timeZone)}\n\n`;
+}
+
+export type RunLocaleInfo = { locale?: ReplyLanguage | null; timeZone?: string | null };
+
+/**
+ * transform_context：系统提示词开头加回复语言规则与今天的日期、技能目录的框架文字换成用户的语言；上下文最后加回复语言提醒。
+ * runInfo：按这次运行（event.runId）查发送人的界面语言（判断不出用户语言时用）与时区。
+ */
+export function createLanguageReminderHook(runInfo: (runId: string) => RunLocaleInfo | null | undefined = () => null, now: () => Date = () => new Date()): HookHandler<"transform_context"> {
+  return (event) => {
+    const info = runInfo(event.runId) ?? {};
+    const lang = messagesLanguage(event.messages as Msg[], info.locale ?? null);
+    return {
+      messages: appendToLastMessage(event.messages as Msg[], LANGUAGE_REMINDERS[lang ?? "unknown"]) as typeof event.messages,
+      systemPrompt: systemPreamble(lang, now(), info.timeZone) + localizeSkillDirectory(event.systemPrompt ?? "", lang ?? "en"),
+    };
+  };
 }

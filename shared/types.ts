@@ -300,7 +300,8 @@ export type Run = {
 };
 /**
  * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
- * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结。
+ * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结；
+ * askNudged = 说要提问却没调 ask_user，补过一轮提醒。
  */
 export type RunGuard = {
   repeats: number;
@@ -308,6 +309,7 @@ export type RunGuard = {
   reminded: boolean;
   wrapUp?: "max_turns" | "timeout" | "loop";
   summarized?: boolean;
+  askNudged?: boolean;
 };
 export type Workspace = {
   id: string;

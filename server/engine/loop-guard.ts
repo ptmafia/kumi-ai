@@ -23,7 +23,7 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import type { AgentHarnessTool, HarnessEvent, HookHandler } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type AgentHarnessTool, type AgentMessage, type HarnessEvent, type HookHandler } from "@earendil-works/pi-agent-core";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
 import { appendToLastMessage, messagesLanguage, type ReplyLanguage } from "./language-reminder";
@@ -31,7 +31,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { FINAL_BLOCK_TEXT, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, FINAL_BLOCK_TEXT, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -55,10 +55,10 @@ export const FINAL_TURN_MAX_TOKENS = 4096;
 export { MAX_TURNS_REASON, TIME_LIMIT_REASON, LOOP_STOP_REASON };
 
 // 界面上的提示（run_notice；前端 serverText 翻译）：shared/run-guard.ts
-export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME };
+export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME, NOTICE_ASK };
 
 // 给模型看的提醒（三种语言）：shared/run-guard.ts（没有副作用，测试与走查的假模型直接引用它来剥掉提醒）
-export { LOOP_REMINDERS };
+export { LOOP_REMINDERS, ASK_REMINDERS };
 // i18n-ignore：给模型看的工具结果说明
 const REUSED_NOTE: Record<ReplyLanguage, (step: number) => string> = {
   zh: (n) => `这次调用与第 ${n} 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用。`,
@@ -98,6 +98,8 @@ export type LoopGuardState = {
   summarized: boolean;
   lang: ReplyLanguage;
   finalTimer?: ReturnType<typeof setTimeout>;
+  /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次） */
+  askNudged: boolean;
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -118,6 +120,7 @@ function newState(rec: RunRecord): LoopGuardState {
     finalRequested: false,
     summarized: false,
     lang: rec.locale ?? "zh",
+    askNudged: false,
   };
 }
 
@@ -341,12 +344,13 @@ export function summarizeGuard(rec: RunRecord | undefined): RunGuard | null {
   const st = rec?.guard;
   if (!st) return null;
   if (st.finalTimer) clearTimeout(st.finalTimer);
-  if (!st.repeats && st.phase === "normal") return null;
+  if (!st.repeats && st.phase === "normal" && !st.askNudged) return null;
   return {
     repeats: st.repeats,
     reused: st.reused,
     reminded: st.reminded,
     ...(st.wrapUp ? { wrapUp: st.wrapUp, summarized: st.summarized } : {}),
+    ...(st.askNudged ? { askNudged: true } : {}),
   };
 }
 
@@ -375,4 +379,64 @@ export function withReusedResults<T extends AgentHarnessTool<any>>(tools: T[]): 
     }) as T["execute"];
   }
   return tools;
+}
+
+// ---------------------------------------------------------------- 说要提问却没调 ask_user
+//
+// 第五轮真实模型走查（deepseek-flash）：两个刚起草的 Agent 第一条试用消息都回「我先问清几个信息 / 我用一张表单问齐」，
+// 然后这一轮就结束了，没有调用 ask_user——用户什么都没拿到。before_run_end（运行就要结束、harness 原生的挂点）里判断：
+// 最后一条助手消息没有工具调用、这次运行有人能回答（ask_user 可用且不是评估的记录模式）、文字明确说了要问 / 要填表 / 要确认
+// 几件事 → 给 lane 排一条隐藏的跟进消息（role:"custom", display:false，会话里不显示、模型看得到），运行接着再走一轮。
+// 每次运行最多一次；记进 runs.guard（askNudged）与 run_notice「已提醒提问…」。Solo / API / 应用 / 评估运行没有能回答的人，不补。
+
+/** 说了要问（中 / 英 / 日）。宁可漏判不要误判：要有「问 / 确认 / 表单」这类动作，且是要做而不是已经做了 */
+const ASK_INTENT: RegExp[] = [
+  /(我|先|需要|得|要|想|来)[^。！？!?\n]{0,8}(问清|问一下|问几|问你几|问齐|问您几|确认几|确认一下几|了解几|收集几|请教几)/,
+  /(一张|一份|这张|下面的|以下的?)表单[^。！？!?\n]{0,10}(问|填|确认|收集|了解)/,
+  /(用|发|通过)[^。！？!?\n]{0,6}表单[^。！？!?\n]{0,10}(问|填|确认|收集|了解)/,
+  /(请你?|麻烦你?|请您)[^。！？!?\n]{0,4}填(写|一下)?[^。！？!?\n]{0,6}表单/,
+  /\b(let me|i'll|i will|i need to|i'd like to|i want to|i'm going to|i am going to)\s+(first\s+)?(quickly\s+)?(ask|confirm|clarify|collect|gather|check)\b[^.!?\n]{0,40}\b(details?|questions?|information|info|things|points|form)\b/i,
+  /\b(then|and then|first)\s+(ask|collect|gather|confirm)\b[^.!?\n]{0,30}\b(details?|questions?|information|info|form)\b/i,
+  /\b(a|one|this|the following|a quick|a short)\s+(quick\s+|short\s+)?form\b[^.!?\n]{0,40}\b(ask|fill|collect|confirm|gather)/i,
+  /\b(ask|fill|collect|gather|confirm)\b[^.!?\n]{0,30}\b(with|in|using|via)\s+(a|one|this|the)\s+(quick\s+|short\s+)?form\b/i,
+  /(いくつか|何点か|幾つか|いくつかの点)[^。！？!?\n]{0,10}(確認|質問|お伺い|伺い|お聞き|聞かせ|教えて)/,
+  /フォーム[^。！？!?\n]{0,12}(確認|質問|聞|入力|伺)/,
+  /(確認|質問)させて(ください|いただきます|もらいます)/,
+];
+/** 说的是不需要问（「不用再确认了」「no need to ask」） */
+const NO_ASK = /(不(用|需要|必)|无需|没有必要|没必要)[^。！？!?\n]{0,6}(问|确认|填)|\b(no need to|won't|will not|don't need to|do not need to)\s+(ask|confirm)|(確認|質問)(は|する必要は)?(不要|ありません|しません)/i;
+
+/** 这段文字是不是在说「我要问你」却没有真的问：说了要问，且正文里没有直接列出问题（问号 ≥ 2 个就算已经在文字里问了） */
+export function saysWillAsk(text: string): boolean {
+  const t = text.trim();
+  if (!t || NO_ASK.test(t)) return false;
+  if ((t.match(/[?？]/g) ?? []).length >= 2) return false;
+  return ASK_INTENT.some((r) => r.test(t));
+}
+
+/** 隐藏的跟进消息的类型（会话里不显示；convertToLlm 转成用户消息给模型） */
+export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
+
+type Msg = { role?: string; content?: unknown; stopReason?: string };
+
+/** before_run_end：说要提问却没调 ask_user 时，排一条隐藏的提醒让运行再走一轮（每次运行最多一次） */
+export function createAskNudgeHook(): HookHandler<"before_run_end"> {
+  return async (event) => {
+    const rec = runOf(event.runId);
+    if (!rec?.lane || rec.tc.askUser !== "on" || rec.tc.noOneToAnswer) return undefined;
+    const st = guardOf(rec);
+    if (st.askNudged || st.phase === "final" || !canWrapUp(rec)) return undefined;
+    const last = (event.messages as Msg[]).at(-1);
+    if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return undefined;
+    if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return undefined;
+    if (!saysWillAsk(assistantText(last))) return undefined;
+    st.askNudged = true;
+    const lang = messagesLanguage(event.messages as Msg[], rec.locale ?? null) ?? st.lang;
+    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content: ASK_REMINDERS[lang], display: false, timestamp: Date.now() } as AgentMessage;
+    const queued = await rec.lane.followUp(message, undefined, BACKGROUND_CONTEXT).catch(() => null);
+    if (!queued?.ok) return undefined;
+    inc("run_guard_total", { action: "ask_nudge" });
+    notice(rec, NOTICE_ASK);
+    return undefined;
+  };
 }

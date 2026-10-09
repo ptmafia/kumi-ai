@@ -28,6 +28,9 @@ import { workspaceDefaultProvider } from "../default-model";
 import { inc } from "../metrics";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { isSingleEmoji } from "../../shared/agent-avatar.ts";
+import { setAppCreator } from "../../shared/agent-sandbox.ts";
+import { groupReady } from "../../shared/builtin-skills.ts";
+import { builtinEnvFor } from "./builtin-skills";
 import {
   CAPABILITY_FIELD,
   DRAFT_DEFAULT_BUILTINS,
@@ -137,7 +140,7 @@ export function systemPrompt(lang: Locale, catalog: Catalog): string {
     cjk ? "10. starters: 3 concrete first messages a user would send this agent (with example numbers or names), each at most 30 characters." : "10. starters: 3 concrete first messages a user would send this agent (with example numbers or names), each at most 60 characters.",
     "11. emoji: one emoji that fits the role. color: one of blue, violet, teal.",
     "12. interactiveCards: true when the agent shows data, options or dashboards, or needs several details from the user; false only for plain text work.",
-    "13. permissions: four switches, all false unless the request clearly needs them. memoryWrite: true only when the agent must remember the user's preferences or context across conversations. sandboxTools (run code and read or write files in an isolated sandbox): true only when the work clearly involves processing data files, spreadsheets, documents or writing code. skillCreator: true only when the request asks to save a way of working as a reusable skill. integrationCreator: true only when the request asks to connect a new outside system or API. Tool confirmations always stay on: there is no way to skip confirmation or run without the user.",
+    "13. permissions: five switches, all false unless the request clearly needs them. memoryWrite: true only when the agent must remember the user's preferences or context across conversations. sandboxTools (run code and read or write files in an isolated sandbox): true only when the work clearly involves processing data files, spreadsheets, documents or writing code. skillCreator: true only when the request asks to save a way of working as a reusable skill. appCreator (build and publish a small web app or page tool, such as a sign-up form or a weekly report collector): true only when the request clearly asks the agent to build an app or a page tool; it includes the sandbox. integrationCreator: true only when the request asks to connect a new outside system or API. Tool confirmations always stay on: there is no way to skip confirmation or run without the user.",
     "14. Never put secrets, URLs or personal data in any field.",
     "15. alsoUseful: up to 2 catalog handles that fit this role but the request did not ask for, typically [writes] items such as writing the result into a connected sheet or document. They are shown to the user as optional add-ons and are not selected; do not mention them in the instructions. Leave it empty when nothing fits.",
     "",
@@ -179,6 +182,7 @@ export const draftTool: Tool = {
       memoryWrite: Type.Boolean({ description: "Save memories across conversations" }),
       sandboxTools: Type.Boolean({ description: "Run code and read or write files in a sandbox" }),
       skillCreator: Type.Boolean({ description: "Create skills" }),
+      appCreator: Type.Optional(Type.Boolean({ description: "Build and publish apps or page tools" })),
       integrationCreator: Type.Boolean({ description: "Create integrations" }),
     }),
   }),
@@ -195,9 +199,9 @@ const rawSchema = z.object({
   interactiveCards: z.boolean().default(true),
   suggestions: z.array(z.union([z.string(), z.object({ name: z.string(), reason: z.string().optional().nullable() })])).default([]),
   alsoUseful: z.array(z.union([z.string(), z.object({ handle: z.string(), reason: z.string().optional().nullable() })])).nullable().catch([]).default([]),
-  // 宽进：只认这四个布尔值，其余键（soloMode、autoApprove……）一律丢掉
+  // 宽进：只认这五个布尔值，其余键（soloMode、autoApprove……）一律丢掉
   permissions: z
-    .object({ memoryWrite: z.boolean().optional(), sandboxTools: z.boolean().optional(), skillCreator: z.boolean().optional(), integrationCreator: z.boolean().optional() })
+    .object({ memoryWrite: z.boolean().optional(), sandboxTools: z.boolean().optional(), skillCreator: z.boolean().optional(), appCreator: z.boolean().optional(), integrationCreator: z.boolean().optional() })
     .partial()
     .optional()
     .nullable()
@@ -248,14 +252,19 @@ const SKILL_INTENT = /技能|沉淀(成|为|下来)?|固化|\bskills?\b|スキ�
 const INTEGRATION_INTENT = /接入|对接|集成|新的?系统|\bAPI\b|\bintegrat|\bconnect (a|an|to|new)\b|連携|接続/i;
 const DELEGATE_INTENT = /交给|转给|转交|委派|委托|分派|协作|让.{0,12}(Agent|助手)|\bdelegate|\bhand (it |this |them )?(off|over|to)\b|\bother agents?\b|任せ|委任|依頼/i;
 
+/** 要做应用或页面工具（报名页、收集表、小工具） */
+const APP_INTENT =
+  /(做|开发|搭|搭建|生成|写)(一个|个|一套)?.{0,8}(应用|小工具|网页|页面工具|报名页|收集页|表单页)|Web ?应用|网页工具|页面工具|\b(build|make|create|develop)s?\b[^.\n]{0,30}\b(web ?apps?|apps?|page tools?|tools? page|sign-?up (page|form)s?|forms? app)\b|アプリ|Webツール|ツールを作/i;
+
 /** 跨会话记住偏好或背景 */
 const MEMORY_INTENT = /记住|记得|记下|偏好|习惯|口吻|风格|上次|以往|历史|长期|每次都|跨会话|\bremember|\bpreferences?\b|\bpast (campaigns|reports|conversations)\b|\bstyle guide\b|覚え|好み|前回|毎回/i;
 /** 处理数据文件、表格文件、文档，或写代码 */
 const FILE_INTENT = /文件|附件|上传|CSV|Excel|xlsx|表格文件|PDF|Word|PPT|数据清洗|清洗|批量|脚本|代码|Python|SQL|跑数|导出|\bfiles?\b|\bcsv\b|\bexcel\b|\bspreadsheets?\b|\bpdf\b|\bscripts?\b|\bcode\b|\bpython\b|\bsql\b|data (processing|cleaning)|ファイル|添付|スクリプト|コード|データ処理|集計/i;
 
-/** 描述（含补充要求）提到了哪几类需要：写入外部系统、创建技能、创建系统集成、交给其他 Agent、跨会话记住、处理文件或代码 */
-export function requestedNeeds(text: string): { write: boolean; skill: boolean; integration: boolean; delegate: boolean; memory: boolean; files: boolean } {
+/** 描述（含补充要求）提到了哪几类需要：写入外部系统、创建技能、做应用、创建系统集成、交给其他 Agent、跨会话记住、处理文件或代码 */
+export function requestedNeeds(text: string): { write: boolean; skill: boolean; app: boolean; integration: boolean; delegate: boolean; memory: boolean; files: boolean } {
   return {
+    app: APP_INTENT.test(text),
     write: WRITE_INTENT.some((r) => r.test(text)),
     skill: SKILL_INTENT.test(text),
     integration: INTEGRATION_INTENT.test(text),
@@ -265,28 +274,30 @@ export function requestedNeeds(text: string): { write: boolean; skill: boolean; 
   };
 }
 
+type DraftSwitch = "memoryWrite" | "sandboxTools" | "skillCreator" | "appCreator" | "integrationCreator";
 /**
  * 起草推荐的权限夹到安全范围：模型要开、描述里有对应需要才开；Solo、免确认、沙箱操作确认固定为安全默认值。
+ * 能做应用还要工作空间准备好（appReady：执行环境 + 应用发布）；开了一并开沙箱（shared/agent-sandbox.ts，与编辑页同一条规则）。
  * 返回夹过的权限与被关掉的开关名。
  */
-export function clampPermissions(raw: Partial<Record<"memoryWrite" | "sandboxTools" | "skillCreator" | "integrationCreator", boolean>> | null | undefined, needs: ReturnType<typeof requestedNeeds>): { permissions: DraftPermissions; clamped: string[] } {
+export function clampPermissions(raw: Partial<Record<DraftSwitch, boolean>> | null | undefined, needs: ReturnType<typeof requestedNeeds>, o: { appReady?: boolean } = {}): { permissions: DraftPermissions; clamped: string[] } {
   const clamped: string[] = [];
-  const allow = (key: "memoryWrite" | "sandboxTools" | "skillCreator" | "integrationCreator", needed: boolean) => {
+  const allow = (key: DraftSwitch, needed: boolean) => {
     if (raw?.[key] !== true) return false;
     if (!needed) clamped.push(key);
     return needed;
   };
-  return {
-    permissions: {
-      ...SAFE_PERMISSIONS,
-      memoryWrite: allow("memoryWrite", needs.memory),
-      sandboxTools: allow("sandboxTools", needs.files),
-      skillCreator: allow("skillCreator", needs.skill),
-      integrationCreator: allow("integrationCreator", needs.integration),
-      autoApprove: [],
-    },
-    clamped,
+  const base: DraftPermissions = {
+    ...SAFE_PERMISSIONS,
+    memoryWrite: allow("memoryWrite", needs.memory),
+    sandboxTools: allow("sandboxTools", needs.files),
+    skillCreator: allow("skillCreator", needs.skill),
+    appCreator: false,
+    integrationCreator: allow("integrationCreator", needs.integration),
+    autoApprove: [],
   };
+  const app = allow("appCreator", needs.app && o.appReady === true);
+  return { permissions: app ? setAppCreator(base, true) : base, clamped };
 }
 
 /** 一个会写的能力，描述里有没有提到对应的需要（其他 Agent：提到「交给」或直接点了它的名字） */
@@ -363,7 +374,7 @@ export function normalizeSubmission(
   raw: unknown,
   catalog: Catalog,
   lang: Locale,
-  o: { request?: string; strict?: boolean } = {},
+  o: { request?: string; strict?: boolean; appReady?: boolean } = {},
 ): { draft: AgentDraftProposal; suggestions: DraftSuggestion[]; dropped: number; clamped: string[]; autoPicked: number; soft: string[] } {
   const parsed = rawSchema.safeParse(raw);
   if (!parsed.success) throw new DraftRejected(`arguments do not match the schema (${parsed.error.issues.map((i) => `${i.path.join(".") || "root"}: ${i.message}`).join("; ").slice(0, 300)})`, "schema");
@@ -459,7 +470,7 @@ export function normalizeSubmission(
   const builtins = DRAFT_DEFAULT_BUILTINS.filter((b) => b !== "interactiveUi" || r.interactiveCards);
   for (const b of builtins) if (!seen.has(`builtin:${b}`)) picked.push({ kind: "builtin", id: b });
   // 权限：夹到安全范围；允许保存记忆要有长期记忆（编辑页同样要求），开了就补上
-  const { permissions, clamped } = clampPermissions(r.permissions, needs);
+  const { permissions, clamped } = clampPermissions(r.permissions, needs, { appReady: o.appReady });
   if (permissions.memoryWrite && !picked.some((c) => c.kind === "builtin" && c.id === "memoryEnabled")) picked.push({ kind: "builtin", id: "memoryEnabled" });
   // 补上的长期记忆不再留在「可以再加」
   for (let i = optional.length - 1; i >= 0; i--) if (picked.some((c) => capabilityKey(c) === capabilityKey(optional[i]))) optional.splice(i, 1);
@@ -595,6 +606,8 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   if (!apiKey && provider!.data.protocol !== "builtin") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
 
   const lang = draftLanguage(req.description, uiLocale, req.refine);
+  // 能做应用要工作空间配好执行环境并开通应用发布：没准备好时起草不推荐（摘要卡上的开关也是灰的）
+  const appReady = groupReady("appCreator", await builtinEnvFor(ctx));
   const all = (await Promise.all((["skill", "tool", "mcp", "integration", "agent"] as const).map((k) => resources(ctx, k)))).flat();
   const catalog = buildCatalog(allowedCapabilities(all, { builderIds: await builderIds(ctx.workspaceId) }), lang);
   const system = systemPrompt(lang, catalog);
@@ -641,7 +654,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
     }
     try {
       // 最后一次尝试只查硬性规则：指令与能力不一致、措辞问题照收（卡片上可以改）
-      const out = normalizeSubmission(extractSubmission(result.content as any[]), catalog, lang, { request: [req.description, req.refine ?? ""].join("\n"), strict: attempts < MAX_ATTEMPTS });
+      const out = normalizeSubmission(extractSubmission(result.content as any[]), catalog, lang, { request: [req.description, req.refine ?? ""].join("\n"), strict: attempts < MAX_ATTEMPTS, appReady });
       await finish("ok", { dropped: out.dropped, clamped: out.clamped, autoPicked: out.autoPicked, soft: out.soft });
       const { autoPicked: _a, soft: _s, ...proposal } = out;
       return { ...proposal, lang, provider: { id: provider!.id, name: provider!.name } };

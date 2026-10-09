@@ -64,7 +64,7 @@ metadata:
    - 给 Agent 用：在 Agent 编辑页「能力 → 系统集成」里勾选它，每个动作会成为这个 Agent 的一个工具；`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
    - 在应用里用：应用的 `kumi-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `kumi.integrations.call("<slug>", "<动作名>", { ...参数 })`，以使用者的身份和凭据执行。错误处理与权限限制见 app-creator 技能的「调用系统集成」一节。
    - 把 slug 和动作名告诉做应用的人（或做应用的 Agent）。
-   - 以后要加动作、改参数：在任何会话里让开了「允许创建系统集成」的 Agent 接着改，先 `get_integration` 读出当前定义。
+   - 以后要加动作、改参数：在任何会话里让开了「能接入新系统」的 Agent 接着改，先 `get_integration` 读出当前定义。
 
 ## 写操作的预览（preview）
 

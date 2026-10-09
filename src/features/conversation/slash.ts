@@ -5,15 +5,25 @@
  * 参数按 shell 风格切分（支持双引号 / 单引号包住含空格的参数），与 harness 的 parseCommandArgs 同一约定。
  */
 import type { AgentConfig, PromptTemplateConfig, Resource } from "../../../shared/types";
-import { builtinCommandDescription, isBuiltinSkill, skillDescription } from "@/features/connections/skills/builtin";
+import { builtinCommandsOf, isBuiltinSkill, skillDescription } from "@/features/connections/skills/builtin";
+import type { BuiltinEnv } from "../../../shared/builtin-skills.ts";
 import { compareNames, searchItems } from "../../../shared/match.ts";
 import { locale } from "@/lib/i18n";
 
 /**
- * group：template 模板 · bound 已绑定在 Agent 上的技能（含按开关提供的内置技能）· other 我看得到、没绑定的技能（本次临时使用）。
+ * group：template 模板 · bound 已绑定在 Agent 上的技能（含按开关提供的内置技能）· other 我看得到、没绑定的技能（本次临时使用）·
+ * locked 这个 Agent 没开启的内置技能（灰着列在最后，不能选、不能运行；lock 写明怎么开启）。
  * template：模板的配置（参数表单用）
  */
-export type SlashCommand = { kind: "template" | "skill"; group: "template" | "bound" | "other"; name: string; description: string; template?: PromptTemplateConfig };
+export type SlashCommand = {
+  kind: "template" | "skill";
+  group: "template" | "bound" | "other" | "locked";
+  name: string;
+  description: string;
+  template?: PromptTemplateConfig;
+  /** 没开启的内置技能：一句「这个 Agent 还不能 X」、原因（「在 Agent 设置里开启「能创建技能」后可用」）、要改的是 Agent 开关还是工作空间设置 */
+  lock?: { cannot: string; reason: string; need: "agent" | "workspace" };
+};
 export type ParsedSlash = { name: string; rest: string; args: string[] };
 
 const SLASH = /^\/(\S+)(?:\s+([\s\S]*))?$/;
@@ -81,16 +91,17 @@ export function looksLikeCommand(draft: string): boolean {
 export function selectedCommand(draft: string, commands: SlashCommand[]): { command: SlashCommand; rest: string } | null {
   const m = /^\/(\S+)\s([\s\S]*)$/.exec(draft);
   if (!m) return null;
-  const command = commands.find((c) => c.name.toLowerCase() === m[1].toLowerCase());
+  const command = commands.find((c) => !c.lock && c.name.toLowerCase() === m[1].toLowerCase());
   return command ? { command, rest: m[2] } : null;
 }
 
 /**
  * Agent 当前可用的命令：模板（来自配置）→ 已绑定的技能（已删除的自然不出现）与按开关提供的内置技能 → 其他我看得到的技能
- * （resources 是 bootstrap 里当前用户能查看的技能；内置技能的资源不在其中，它们只按开关提供）。
- * builtin：服务端按 Agent 配置算出的可用内置技能（会话详情的 builtinSkills），不在 skillIds 里
+ * → 没开启的内置技能（locked，灰着放最后）。resources 是 bootstrap 里当前用户能查看的技能；内置技能的资源不在「其他」里——
+ * 它们只按开关提供（会多出工具与权限），不能临时使用。
+ * env：工作空间条件（builtinEnvOf(data.settings)）；首页与会话页传同一个，内置技能按 shared/builtin-skills.ts 算，与服务端一致。
  */
-export function commandsFor(agent: Resource<AgentConfig> | undefined, resources: Resource[], builtin: { name: string; description: string }[] = []): SlashCommand[] {
+export function commandsFor(agent: Resource<AgentConfig> | undefined, resources: Resource[], env: BuiltinEnv): SlashCommand[] {
   if (!agent) return [];
   const templates = (agent.data.promptTemplates ?? []).map((tpl) => ({ kind: "template" as const, group: "template" as const, name: tpl.name, description: tpl.description ?? "", template: tpl }));
   const bound = new Set(agent.data.skillIds ?? []);
@@ -99,23 +110,35 @@ export function commandsFor(agent: Resource<AgentConfig> | undefined, resources:
     .filter((r): r is Resource => !!r)
     .map((r) => ({ kind: "skill" as const, group: "bound" as const, name: r.name, description: skillDescription(r) }));
   // 内置技能的说明按界面语言（走查 K-21）；命令名仍是标识，输入时要用它
-  const extra = builtin
-    .filter((b) => !skills.some((s) => s.name === b.name))
-    .map((b) => ({ kind: "skill" as const, group: "bound" as const, name: b.name, description: builtinCommandDescription(b.name, b.description) }));
+  const builtin = builtinCommandsOf(agent.data, env);
+  const extra = builtin.available.filter((b) => !skills.some((s) => s.name === b.name)).map((b) => ({ kind: "skill" as const, group: "bound" as const, ...b }));
   const taken = new Set([...skills, ...extra].map((s) => s.name));
   const lang = locale();
   const others = resources
     .filter((r) => r.kind === "skill" && !bound.has(r.id) && !taken.has(r.name) && !isBuiltinSkill(r))
     .sort((a, b) => compareNames(a.name, b.name, lang))
     .map((r) => ({ kind: "skill" as const, group: "other" as const, name: r.name, description: skillDescription(r) }));
-  return [...templates, ...skills, ...extra, ...others];
+  const locked = builtin.locked
+    .filter((b) => !taken.has(b.name))
+    .map(({ cannot, reason, need, ...b }) => ({ kind: "skill" as const, group: "locked" as const, ...b, lock: { cannot, reason, need } }));
+  return [...templates, ...skills, ...extra, ...others, ...locked];
+}
+
+/** 能选、能运行的命令（去掉没开启的内置技能） */
+export const usableCommands = (commands: SlashCommand[]): SlashCommand[] => commands.filter((c) => !c.lock);
+
+/** 草稿是「/名字…」且名字是一个没开启的内置技能：返回它（输入框提示原因、不发出去，也不当普通消息发）；否则 null */
+export function lockedCommandOf(draft: string, commands: SlashCommand[]): SlashCommand | null {
+  const p = parseSlash(draft.trim());
+  if (!p) return null;
+  return commands.find((c) => c.lock && c.name.toLowerCase() === p.name.toLowerCase()) ?? null;
 }
 
 /** 草稿精确命中一条命令时，转成运行请求体；否则 null（按普通消息发送）。 */
 export function commandRequest(draft: string, commands: SlashCommand[]): { template: string; args: string[] } | { skill: string; input?: string } | null {
   const p = parseSlash(draft);
   if (!p) return null;
-  const hit = commands.find((c) => c.name.toLowerCase() === p.name.toLowerCase());
+  const hit = commands.find((c) => !c.lock && c.name.toLowerCase() === p.name.toLowerCase());
   if (!hit) return null;
   if (hit.kind === "template") return { template: hit.name, args: p.args };
   return { skill: hit.name, ...(p.rest ? { input: p.rest } : {}) };

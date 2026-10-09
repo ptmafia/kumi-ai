@@ -341,8 +341,12 @@ export const AssistantText = memo(function AssistantText({
         {streaming && <span aria-hidden className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 animate-pulse bg-ink-3" />}
       </div>
       {!streaming && (
-        // 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）
-        <div className="mt-1 flex flex-wrap items-center gap-1 text-caption text-ink-3 opacity-60 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100">
+        // 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）。
+        // 不换行（第三轮走查：420px 宽时「评估…」单独掉到第二行）：放不下时整行横向滑动，边缘淡出提示还有内容
+        <div
+          data-message-actions
+          className="mt-0.5 flex flex-nowrap items-center gap-1 overflow-x-auto scroll-fade-x py-0.5 text-caption text-ink-3 opacity-60 transition-opacity duration-fast [scrollbar-width:none] group-hover:opacity-100 focus-within:opacity-100 *:shrink-0"
+        >
           <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
           {showTokens && tokens ? <span className="tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
           <CopyButton text={markdown} />

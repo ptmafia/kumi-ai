@@ -9,3 +9,9 @@ export function walkthroughEnv(extra = {}, from = process.env) {
   for (const [k, v] of Object.entries(from)) if (v !== undefined && (SYSTEM.includes(k) || k.startsWith("LC_"))) env[k] = v;
   return { ...env, KUMI_SKIP_DOTENV: "1", ...extra };
 }
+
+/**
+ * 每次请求末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）：走查的假模型按用户消息里的关键词决定怎么回，
+ * 先去掉它——提醒里有「调用工具前的那句说明」这类字样，会被误当成用户说的。与 tests/helpers/scripted-model.ts 的 stripReminder 同一件事。
+ */
+export const stripReminder = (text) => String(text).replace(/\n?(（提醒：[^）]*）|\(Reminder: [^)]*\)|（リマインダー：[^）]*）)/g, "");

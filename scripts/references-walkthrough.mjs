@@ -9,7 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -22,7 +22,8 @@ const PAGE_MARK = "搜索渠道表现最好";
 const TABLE_MARK = "信息流";
 const bodies = [];
 let pageId = "";
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+// 去掉请求末尾的回复语言提醒（只在请求里，不是用户说的话）
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 const model = createHttp((req, res) => {
   let raw = "";
   req.on("data", (d) => (raw += d));
@@ -40,8 +41,8 @@ const model = createHttp((req, res) => {
       let r = {};
       try {
         // 工具结果开头的步骤标记 [step:<id>]（交互卡片引用出处用）不是工具正文
-        // 末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）也不是工具正文
-        r = JSON.parse(textOf(last).replace(/\[step:[^\]\s]+\]\n?/g, "").replace(/\n?(（提醒：[^）]*）|\(Reminder: [^)]*\)|（リマインダー：[^）]*）)\s*$/, ""));
+        // 末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）也不是工具正文：textOf 已经去掉
+        r = JSON.parse(textOf(last).replace(/\[step:[^\]\s]+\]\n?/g, ""));
       } catch {
         r = { error: textOf(last) };
       }

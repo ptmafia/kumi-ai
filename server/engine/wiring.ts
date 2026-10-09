@@ -99,7 +99,7 @@ import {
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
-import { msg } from "../../shared/i18n/index.ts";
+import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { defaultAgent, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -249,6 +249,8 @@ export type RunRequest = (
 ) & {
   /** 这一条消息的推理深度（覆盖 Agent 的设置）；runWithHarness 换算成实际生效值写回这里 */
   reasoningLevel?: ReasoningLevel;
+  /** 发送人的界面语言：判断不出这条消息的语言（只有数字、只发了附件）时，回复语言提醒按它写 */
+  locale?: Locale;
 };
 
 /**
@@ -1084,9 +1086,9 @@ async function driveKumiRun(
       await harness.setResources({ skills: runSkills, promptTemplates: promptTemplatesFor(cfg) }, BACKGROUND_CONTEXT);
       // 技能命令带了图片（附件 / 引用里的）：harness 的技能操作只收文字，改成同样文字的普通消息连图片一起发
       if (request.kind === "skill" && request.images?.length) {
-        const { name, additionalInstructions, images, reasoningLevel } = request;
+        const { name, additionalInstructions, images, reasoningLevel, locale } = request;
         const sk = runSkills.find((x) => x.name === name);
-        if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel };
+        if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel, locale };
       }
       // harness 级的请求选项与 compaction 设置按「这次运行的 Agent」对齐（构造时是主 Agent 的）：
       // @ 点名的 Agent 可能是另一个服务商（请求头、缓存保留、重试次数跟连接走）；compaction 阈值取参与者里最小的上下文窗口
@@ -1171,7 +1173,7 @@ async function driveKumiRun(
       let mention: MentionPrompt | undefined;
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}) });
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId

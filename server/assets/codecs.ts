@@ -3,11 +3,11 @@
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -38,6 +38,8 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   template: "asset_templates",
   evalset: "asset_evalsets",
   integration: "asset_integrations",
+  // 评审单的明细（asset_reviews 等三张表）由 server/engine/reviews.ts 自己读写
+  review: null,
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
 /** 有版本历史的类型 */
@@ -272,6 +274,8 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { agentId: str(data?.agentId), appRef: str(data?.appRef) };
     case "evalset":
       return { cases: Array.isArray(data?.cases) ? data.cases.length : 0 };
+    case "review":
+      return { sessionId: str(data?.sessionId), stepId: str(data?.stepId), cardType: str(data?.cardType) };
     case "template":
       return { sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), hasSource: !!str(data?.sourceSha), iconData: str(data?.iconData).slice(0, 60_000) };
     default:

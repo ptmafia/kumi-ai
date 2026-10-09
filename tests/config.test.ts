@@ -31,6 +31,13 @@ test("生产必须有 https 的 KUMI_PUBLIC_URL；不能开本地开发用的隧
   assert.match(validateConfig({ ...prod, KUMI_PUBLIC_TUNNEL: "cloudflared" }).errors.join(), /KUMI_PUBLIC_TUNNEL/);
 });
 
+test("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查：生产设置了就拒绝启动，开发不受影响", () => {
+  const tpl = "http://127.0.0.1:8787/{name}";
+  assert.match(validateConfig({ ...prod, APP_TOOL_URL_TEMPLATE: tpl }).errors.join(), /APP_TOOL_URL_TEMPLATE.*生产/);
+  assert.deepEqual(validateConfig({ ...prod, APP_TOOL_URL_TEMPLATE: "  " }).errors, [], "空值等于没设");
+  assert.deepEqual(validateConfig({ APP_TOOL_URL_TEMPLATE: tpl }).errors, []);
+});
+
 test("多实例（数据库会话存储）必须显式 INSTANCE_ID：缺省值落在共享卷里，所有实例会共用一个 id、互相误收尾", () => {
   const { INSTANCE_ID: _x, ...noId } = prod;
   assert.match(validateConfig(noId).errors.join(), /INSTANCE_ID/);

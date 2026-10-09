@@ -4,7 +4,7 @@
 //   - changedPaths / withinEditable：修改后执行时比对改动，只允许落在 editable 里；
 //   - previewCard：把确认卡上的预览包成卡片组件能渲染的样子（图片字符串换成 ImageRef，渠道规则照算）。
 import { channelWarnings } from "../channel-rules.ts";
-import type { PreviewImpactFormat, PreviewSpec, ResolvedCard, PreviewView } from "./types.ts";
+import type { PreviewComponent, PreviewImpactFormat, PreviewSpec, ResolvedCard, PreviewView } from "./types.ts";
 import { getPointer, isObject, setPointer } from "./values.ts";
 
 export const LOOKUP_REF = /^lookup:([a-z][a-z0-9_]{0,39})#((?:\/.*)?)$/;
@@ -80,7 +80,7 @@ const strs = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "str
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 
 /** 确认卡上的预览 → 卡片组件能渲染的数据（字段缺了给安全的默认值，不让预览渲染失败） */
-export function previewCard(view: Pick<PreviewView, "component" | "data">, title = ""): ResolvedCard {
+export function previewCard(view: { component: PreviewComponent; data: PreviewView["data"] }, title = ""): ResolvedCard {
   const d = view.data;
   const s = (k: string) => (d[k] === undefined || d[k] === null ? "" : String(d[k]));
   let data: Record<string, unknown>;

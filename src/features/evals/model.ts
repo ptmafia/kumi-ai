@@ -3,6 +3,7 @@ import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
 import type { EvalRunSummary, EvalSetCase, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
 import { searchItems } from "../../../shared/match.ts";
+import { ASSUMPTION_DISCLOSURE, EXPECTED_UI_VALUES, factsReason, uiLabel, uiList } from "../../../shared/eval-ui.ts";
 
 export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; needs: string }> = {
   answer_relevancy: { label: t("回答相关性"), help: t("回答是否切题、没有答非所问"), needs: "" },
@@ -11,10 +12,27 @@ export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; n
   faithfulness: { label: t("忠实度"), help: t("回答是否有参考资料 / 工具返回内容的依据"), needs: t("需要参考资料或工具返回") },
   hallucination: { label: t("无幻觉"), help: t("回答不与参考资料矛盾（分数越高越好）"), needs: t("需要参考资料") },
   tool_correctness: { label: t("工具调用正确"), help: t("是否调用了期望的工具"), needs: t("需要期望工具") },
+  ui_choice: { label: t("界面选择"), help: t("出的卡片、提问、预览是否和期望界面一致（不用评判模型）"), needs: t("需要期望界面") },
+  card_grounding: { label: t("卡片数字有出处"), help: t("卡片里的数字核对通过的比例（不用评判模型，没有带数字的卡片时不适用）"), needs: "" },
   custom: { label: t("自定义指标"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
 };
 
-export const metricLabel = (m: { key: string; name?: string }) => (m.key === "custom" ? m.name || METRIC_INFO.custom.label : (METRIC_INFO[m.key as EvalMetricKey]?.label ?? m.key));
+/** 指标显示名：内置指标按 key；自定义指标用名称（预置标准「写明假设」的名称是源文案，按语言显示） */
+export const metricLabel = (m: { key: string; name?: string }) =>
+  m.key === "custom" ? (m.name === ASSUMPTION_DISCLOSURE.name ? t(m.name) : m.name || METRIC_INFO.custom.label) : (METRIC_INFO[m.key as EvalMetricKey]?.label ?? (m.key === ASSUMPTION_DISCLOSURE.name ? t(m.key) : m.key));
+
+/** 写明假设：custom 的预置标准（ask_user 没人回答或不可用时，最终回复有没有列出做的假设） */
+export const assumptionPreset = (): EvalMetricSpec => ({ ...ASSUMPTION_DISCLOSURE });
+
+/** 期望界面的选项：卡片 11 种、提问、带预览的确认、不出卡片也不提问 */
+export const UI_OPTIONS = EXPECTED_UI_VALUES.map((v) => ({ value: v, label: uiLabel(v, t) }));
+export const uiNames = (list: string[] | undefined) => uiList(list, t);
+/** 多选期望界面：选「不出卡片也不提问」时清掉别的；选了别的时去掉它 */
+export function toggleUi(list: string[], v: string, on: boolean): string[] {
+  if (!on) return list.filter((x) => x !== v);
+  if (v === "none") return ["none"];
+  return [...list.filter((x) => x !== "none" && x !== v), v];
+}
 
 export const DEFAULT_RECORD_METRICS: EvalMetricSpec[] = [
   { id: "answer_relevancy", key: "answer_relevancy", threshold: 0.5 },
@@ -43,14 +61,14 @@ export function scoreState(m: MetricResult): "pass" | "fail" | "skipped" | "erro
 
 /** 不适用的原因：缺哪些字段 */
 export function skippedReason(m: MetricResult): string {
-  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答") };
+  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答"), expectedUi: t("期望界面"), numericCards: t("带数字的卡片") };
   return t("不适用：缺少{fields}", { fields: (m.skipped ?? []).map((f) => names[f] ?? f).join("、") });
 }
 
 export const summaryMetricIds = (s: EvalRunSummary) => Object.keys(s.metrics ?? {});
 
 /**
- * 导入用例：JSON（数组，或 { cases: [...] }）或 CSV（表头 input / expectedOutput / expectedTools / context，
+ * 导入用例：JSON（数组，或 { cases: [...] }）或 CSV（表头 input / expectedOutput / expectedTools / context / expectedUi，
  * 多个工具、多条资料用「|」分隔）。返回用例与出错的行。
  */
 export function parseCases(text: string): { cases: Omit<EvalSetCase, "id">[]; errors: string[] } {
@@ -70,6 +88,7 @@ export function parseCases(text: string): { cases: Omit<EvalSetCase, "id">[]; er
           ...(c.expectedOutput ? { expectedOutput: String(c.expectedOutput) } : {}),
           ...(Array.isArray(c.expectedTools) && c.expectedTools.length ? { expectedTools: c.expectedTools.map(String) } : {}),
           ...(Array.isArray(c.context) && c.context.length ? { context: c.context.map(String) } : {}),
+          ...(Array.isArray(c.expectedUi) && c.expectedUi.length ? { expectedUi: c.expectedUi.map(String) } : {}),
         });
       });
       return { cases, errors };
@@ -80,7 +99,7 @@ export function parseCases(text: string): { cases: Omit<EvalSetCase, "id">[]; er
   const rows = parseCsv(trimmed);
   const head = (rows.shift() ?? []).map((h) => h.trim());
   const col = (name: string) => head.findIndex((h) => h.toLowerCase() === name.toLowerCase());
-  const [ci, ce, ct, cc] = [col("input"), col("expectedOutput"), col("expectedTools"), col("context")];
+  const [ci, ce, ct, cc, cu] = [col("input"), col("expectedOutput"), col("expectedTools"), col("context"), col("expectedUi")];
   if (ci < 0) return { cases: [], errors: [t("CSV 第一行要有 input 列")] };
   const cases: Omit<EvalSetCase, "id">[] = [];
   const errors: string[] = [];
@@ -93,6 +112,7 @@ export function parseCases(text: string): { cases: Omit<EvalSetCase, "id">[]; er
       ...(ce >= 0 && r[ce]?.trim() ? { expectedOutput: r[ce].trim() } : {}),
       ...(ct >= 0 && split(r[ct]).length ? { expectedTools: split(r[ct]) } : {}),
       ...(cc >= 0 && split(r[cc]).length ? { context: split(r[cc]) } : {}),
+      ...(cu >= 0 && split(r[cu]).length ? { expectedUi: split(r[cu]) } : {}),
     });
   });
   return { cases, errors };
@@ -134,6 +154,8 @@ export function parseCsv(text: string): string[][] {
 /** 一个指标的分数与理由；评判模型没给理由时说清是它没给（K-45），不写成「没有理由」 */
 export function reasonLine(m: MetricResult): string {
   const score = (m.score ?? 0).toFixed(2);
+  // 确定性指标：按依据拼理由（不是评判模型写的）
+  if (m.facts) return t("{score}（通过线 {th}）— {reason}", { score, th: m.threshold, reason: factsReason(m.key, m.facts, t) });
   return m.reason?.trim() ? t("{score}（通过线 {th}）— {reason}", { score, th: m.threshold, reason: m.reason }) : t("{score}（通过线 {th}）· 评判模型没有给出理由", { score, th: m.threshold });
 }
 
@@ -165,10 +187,10 @@ export const CASE_PAGE = 50;
 /** 用例搜索：输入（按名称打分）、期望输出、期望工具、标签；保留原来的序号 */
 export function filterCases(cases: EvalSetCase[], query: string): { c: EvalSetCase; index: number }[] {
   const all = cases.map((c, index) => ({ c, index }));
-  return searchItems(all, query, ({ c }) => ({ name: c.input, description: c.expectedOutput, keywords: [...(c.expectedTools ?? []), ...(c.tags ?? [])] }));
+  return searchItems(all, query, ({ c }) => ({ name: c.input, description: c.expectedOutput, keywords: [...(c.expectedTools ?? []), ...(c.tags ?? []), ...(c.expectedUi ?? []).map((v) => uiLabel(v, t))] }));
 }
 
 /** 编辑一条用例时发给 PATCH 的内容：全部可改字段（清空的发空值，服务端去掉）；不带 id、来源与基线 */
-export function casePatch(c: EvalSetCase): { input: string; expectedOutput: string; expectedTools: string[]; context: string[] } {
-  return { input: c.input.trim(), expectedOutput: c.expectedOutput ?? "", expectedTools: c.expectedTools ?? [], context: c.context ?? [] };
+export function casePatch(c: EvalSetCase): { input: string; expectedOutput: string; expectedTools: string[]; context: string[]; expectedUi: string[] } {
+  return { input: c.input.trim(), expectedOutput: c.expectedOutput ?? "", expectedTools: c.expectedTools ?? [], context: c.context ?? [], expectedUi: c.expectedUi ?? [] };
 }

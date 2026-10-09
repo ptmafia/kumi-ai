@@ -41,6 +41,7 @@ import { t } from "@/lib/i18n";
 import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
+import type { SessionReview } from "../reviews/types";
 import { agentGroup, mentionableAgents, readRecentMentions, rememberMention, responderOf } from "./mentionAgents";
 import { builderAgentIds } from "@/features/home/lastAgent";
 import { locale } from "@/lib/i18n";
@@ -162,8 +163,24 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     [],
   );
 
+  // 评审单（交互卡片 §6）：卡片下方的状态条。来自会话详情；有运行时随 review_updated 重拉，有进行中的评审时每 30 秒重拉一次；
+  // 评审结束、结论写回会话后重新拉取会话
+  const [reviewList, setReviewList] = useState<SessionReview[] | null>(null);
+  const [reviewing, setReviewing] = useState<{ stepId: string; title: string } | null>(null);
+  const reloadReviews = useCallback(() => {
+    void api<{ reviews: SessionReview[] }>(`/sessions/${encodeURIComponent(sessionId)}/reviews`).then(
+      (r) => setReviewList((prev) => {
+        // 有评审刚结束：结论已经写回会话，重新拉取消息
+        if (prev?.some((p) => p.status === "open" && r.reviews.some((x) => x.id === p.id && x.status !== "open"))) void stream.reload().then(setDetail).catch(() => {});
+        return r.reviews;
+      }),
+      () => {},
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stream 在下面才定义，调用时总是最新的
+  }, [sessionId]);
   const stream = useRunStream({
     sessionId,
+    onReviewUpdated: () => reloadReviews(),
     onFinished: () => {
       loadScope();
       void stream
@@ -181,7 +198,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     },
     onArtifactCreated: quietRefresh,
   });
-  const { live, send, sendCommand, sendCardAction, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval, dismissQuestion } = stream;
+  const { live, send, sendCommand, sendCardAction, sendAppMessage, resend, navigate, setLabel, load, steer, cancelQueued, stop, dismissApproval, dismissQuestion } = stream;
 
   /** 点名的 Agent 不能用了（删除、取消分享、改回草稿）：底栏回到主 Agent，按名字说明原因 */
   const mentionFailed = useCallback((r: { code?: string }, m: MentionRef) => {
@@ -543,6 +560,15 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     }
   };
 
+  const reviewSource = reviewList ?? detail?.reviews;
+  const reviewMap = useMemo(() => new Map((reviewSource ?? []).map((r) => [r.stepId, r] as const)), [reviewSource]);
+  // 有进行中的评审时每 30 秒重拉一次（会话空闲时没有事件流）
+  const hasOpenReview = (reviewSource ?? []).some((r) => r.status === "open");
+  useEffect(() => {
+    if (!hasOpenReview) return;
+    const id = setInterval(reloadReviews, 30_000);
+    return () => clearInterval(id);
+  }, [hasOpenReview, reloadReviews]);
   // 每一轮由谁回答（会话里 @ 点名）：运行行里的 agentId → 正在跑的这次（run_started）→ 消息里的点名块 → 主 Agent
   const runAgents = useMemo(() => new Map((detail?.runs ?? []).map((r) => [r.id, r] as const)), [detail?.runs]);
   const findAgent = useCallback((id: string) => data.resources.find((r) => r.kind === "agent" && r.id === id) as Resource<AgentConfig> | undefined, [data.resources]);
@@ -586,6 +612,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onSaveMessage: canEdit ? saveMessage : undefined,
     savedMessages,
     sessionId,
+    reviews: reviewMap,
+    // 发起评审（卡片的 review 按钮与 ⋯ 菜单）：打开对话框，由会话页渲染
+    onRequestReview: canEdit && !session?.archived ? (stepId: string, title: string) => setReviewing({ stepId, title }) : undefined,
     // 回答 Agent 的提问（ask_user）：400 带逐字段错误交回提问卡；409（已回答 / 已过期）收起它
     onAnswer: canEdit
       ? async (actionId, body) => {
@@ -788,6 +817,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     composer,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
+    /** 应用工具界面发来的消息（kumi.sendMessage，交互卡片 §5.6）；没有编辑权限或已归档时没有 */
+    sendAppMessage:
+      canEdit && !session?.archived
+        ? async (source: { appRef: string; stepId: string }, text: string) => {
+            const r = await sendAppMessage(source, text);
+            if (!r.ok) throw Object.assign(new Error(r.message ?? t("发送失败")), { status: r.status ?? 500 });
+          }
+        : undefined,
     /** 取消一条排队中的插话（QueuePanel） */
     cancelQueued,
     /** 页头「本会话引用」 */
@@ -807,6 +844,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     /** 会话菜单改名 / 归档后就地更新本页的会话（不等重新加载） */
     patchSession: (p: Partial<Pick<Session, "name" | "archived">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
     reconnect,
+    /** 正在发起评审的卡片（StartReviewDialog）；发起后重拉状态条 */
+    reviewing,
+    closeReviewing: () => setReviewing(null),
+    reloadReviews,
   };
 }
 

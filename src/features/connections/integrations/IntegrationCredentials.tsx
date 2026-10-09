@@ -16,12 +16,15 @@ import { requestIntegrationSetup, startOAuth, useOAuthDone } from "./api";
 import { OAuthSetupSteps } from "./IntegrationOAuthSetup";
 import {
   CREDENTIAL_LABEL,
+  PLAIN_FIELDS,
   canSaveCredentials,
   configOf,
   connectionPill,
   connectionState,
   credentialEnvelope,
   credentialFields,
+  secretHeaderPatches,
+  secretHeaderRows,
   type Connection,
   type CredentialField,
   type CredentialScope,
@@ -60,8 +63,9 @@ function CredentialForm({
           {(a11y) => (
             <Input
               {...a11y}
-              type={f === "username" ? "text" : "password"}
-              autoComplete={f === "username" ? "off" : "new-password"}
+              type={PLAIN_FIELDS.includes(f) ? "text" : "password"}
+              autoComplete={PLAIN_FIELDS.includes(f) ? "off" : "new-password"}
+              spellCheck={false}
               value={values[f] ?? ""}
               onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))}
             />
@@ -79,6 +83,153 @@ function CredentialForm({
 }
 
 const box = "flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-3";
+
+/**
+ * 额外请求头（定义的 secretHeaders，例如 Google Ads 的 developer-token）：每次调用都会带上。
+ * 每行是名字、必填 / 可选、已配置 / 未配置、说明；能填的人看到密码框（已存的值不回显），填了的可以清除。
+ * 工作空间范围的头由所有者填；每个人凭据的集成里非共享的头每人填自己的。
+ */
+function SecretHeadersSection({
+  resource,
+  connection,
+  owner,
+  onConnection,
+  refresh,
+}: {
+  resource: Resource;
+  connection: Connection | undefined;
+  owner: boolean;
+  onConnection: (c: Connection) => void;
+  refresh: () => Promise<void>;
+}) {
+  const rows = secretHeaderRows(resource, connection, owner);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!rows.length) return null;
+  const patches = secretHeaderPatches(rows, values);
+  const dirty = Object.keys(patches).length > 0;
+  const anyEditable = rows.some((r) => r.editable);
+  const put_ = async (scope: CredentialScope, headers: Record<string, string>) => {
+    const c = await put<Connection>(`/integrations/${resource.id}/credentials/headers`, { scope, headers });
+    onConnection(c);
+  };
+  const save = async () => {
+    if (!dirty || busy) return;
+    setBusy("save");
+    try {
+      for (const [scope, headers] of Object.entries(patches) as [CredentialScope, Record<string, string>][]) await put_(scope, headers);
+      setValues({});
+      await refresh().catch(() => {});
+      toast.success(t("请求头已保存"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const clearNow = async (name: string, scope: CredentialScope) => {
+    setBusy(`clear-${name}`);
+    try {
+      await put_(scope, { [name]: "" });
+      await refresh().catch(() => {});
+      toast.success(t("已清除请求头「{name}」", { name }));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  // 工作空间的请求头影响所有人，清除前先确认（与「断开工作空间的连接」同一规则）；自己的直接清除
+  const [confirmEl, ask] = useConfirm();
+  const clear = (name: string, scope: CredentialScope) => {
+    if (scope === "user") return void clearNow(name, scope);
+    ask({
+      title: t("清除请求头「{name}」？", { name }),
+      description: t("清除后，经这个集成的调用都不会再带上它，必填的请求头清除后所有成员的调用都会失败，直到重新填写。"),
+      confirmLabel: t("清除"),
+      errorPrefix: t("清除失败："),
+      onConfirm: () => clearNow(name, scope),
+    });
+  };
+  return (
+    <section className={box} aria-labelledby={`int-headers-${resource.id}`}>
+      <div className="flex flex-col gap-1">
+        <h4 id={`int-headers-${resource.id}`} className="m-0 text-ui font-semibold text-ink">
+          {t("额外请求头")}
+        </h4>
+        <p className="m-0 text-caption text-ink-3">{t("每次调用都会带上。已保存的值不会显示，重新填写会替换。")}</p>
+      </div>
+      <form
+        noValidate
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        {rows.map((row) => {
+          const id = `int-hdr-${resource.id}-${row.name}`;
+          const status = (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <code className="min-w-0 break-all font-mono text-ui text-ink">{row.name}</code>
+              <span className="text-caption text-ink-3">{row.required ? t("必填") : t("可选")}</span>
+              {row.configured !== undefined && (
+                <StatusPill tone={row.configured ? "ok" : "neutral"} className="ml-auto">
+                  {row.configured ? t("已配置") : t("未配置")}
+                </StatusPill>
+              )}
+            </div>
+          );
+          const help = [row.description, !row.editable ? (row.scope === "workspace" ? t("由工作空间所有者设置。") : "") : row.scope === "workspace" && resourceScope(resource) === "user" ? t("所有人共用这一个值。") : ""]
+            .filter(Boolean)
+            .join(" ");
+          if (!row.editable)
+            return (
+              <div key={row.name} className="flex flex-col gap-1">
+                {status}
+                {help && <p className="m-0 text-caption text-ink-3">{help}</p>}
+              </div>
+            );
+          return (
+            <div key={row.name} className="flex flex-col gap-1.5">
+              <FormRow id={id} label={status} help={help || undefined}>
+                {(a11y) => (
+                  <Input
+                    {...a11y}
+                    type="password"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    value={values[row.name] ?? ""}
+                    onChange={(e) => setValues((v) => ({ ...v, [row.name]: e.target.value }))}
+                  />
+                )}
+              </FormRow>
+              {row.configured && (
+                <div>
+                  <Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={() => void clear(row.name, row.scope)}>
+                    {busy === `clear-${row.name}` && <Spinner aria-hidden className="size-3.5" />}
+                    {busy === `clear-${row.name}` ? t("处理中…") : t("清除")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {anyEditable && (
+          <FormActions hint={!dirty ? t("填写后才能保存") : undefined}>
+            <Button type="submit" size="sm" disabled={!dirty || !!busy}>
+              {busy === "save" && <Spinner aria-hidden className="size-3.5" />}
+              {busy === "save" ? t("保存中…") : t("保存请求头")}
+            </Button>
+          </FormActions>
+        )}
+      </form>
+      {confirmEl}
+    </section>
+  );
+}
+
+const resourceScope = (r: Resource): CredentialScope => (configOf(r).credentialScope === "user" ? "user" : "workspace");
 
 /**
  * 详情抽屉的「认证与连接」：
@@ -178,6 +329,10 @@ export function IntegrationCredentials({
   };
   const requestSetup = () => run("request", () => requestIntegrationSetup(resource.id));
 
+  const hasHeaders = (d.secretHeaders?.length ?? 0) > 0;
+  // 我的主凭据填了没有（声明了额外请求头时 connected 还要求请求头填齐，这里只看主凭据）
+  const mineConnected = connection ? !!(connection.authorized ?? connection.connected) && !connection.needsReauth : false;
+  const headersSection = <SecretHeadersSection resource={resource} connection={connection} owner={owner} onConnection={onConnection} refresh={refresh} />;
   const wsFields = credentialFields(auth, scope, "workspace");
   const userFields = credentialFields(auth, scope, "user");
   const oauth = auth === "oauth2";
@@ -189,8 +344,10 @@ export function IntegrationCredentials({
       <StatusPill tone="neutral" icon={null}>
         {integrationTags(resource).authLabel}
       </StatusPill>
-      <span className="text-caption text-ink-3">{auth === "none" ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}</span>
-      {pill && auth !== "none" && (
+      <span className="text-caption text-ink-3">
+        {auth === "none" && !hasHeaders ? t("不需要凭据") : scope === "user" ? t("每个人连接自己的账号，只给自己用") : t("整个工作空间共用一份凭据")}
+      </span>
+      {pill && (auth !== "none" || hasHeaders) && (
         <StatusPill tone={pill.tone} className="ml-auto">
           {pill.label}
         </StatusPill>
@@ -222,11 +379,18 @@ export function IntegrationCredentials({
           onRequestSetup={() => void requestSetup()}
         />
         {authHint}
+        {headersSection}
         {confirmEl}
       </div>
     );
 
-  // 其余认证方式（API Key、Bearer、Basic）：全空间凭据由所有者填；每个人凭据各自填
+  // AWS SigV4：区域与服务名写在定义里（不是密钥），表单上方显示出来，填的人知道这组 Access Key 要能用在哪里
+  const awsInfo = auth === "aws_sigv4" && d.auth?.aws && (
+    <p className="m-0 text-caption text-ink-3">
+      {t("用 AWS 签名调用：区域 {region} · 服务 {service}", { region: d.auth.aws.region, service: d.auth.aws.service })}
+    </p>
+  );
+  // 其余认证方式（API Key、Bearer、Basic、AWS SigV4）：全空间凭据由所有者填；每个人凭据各自填
   return (
     <div className="flex flex-col gap-3">
       {header}
@@ -240,6 +404,7 @@ export function IntegrationCredentials({
             <p className="m-0 text-caption text-ink-3">{t("由工作空间所有者设置。")}</p>
           ) : (
             <>
+              {awsInfo}
               {resource.hasSecret && wsFields.length > 0 && <p className="m-0 text-caption text-ink-3">{t("已保存的内容不会显示。重新填写会替换。")}</p>}
               {wsFields.length > 0 && (
                 <CredentialForm
@@ -266,15 +431,16 @@ export function IntegrationCredentials({
       {scope === "user" && auth !== "none" && (
         <section className={box} aria-label={t("我的账号")}>
           <h4 className="m-0 text-ui font-semibold text-ink">{t("我的账号")}</h4>
-          {state === "connected" && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
+          {awsInfo}
+          {mineConnected && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
           <CredentialForm
             id={`int-user-${resource.id}`}
             fields={userFields}
-            submitLabel={state === "connected" ? t("更新我的凭据") : t("连接我的账号")}
+            submitLabel={mineConnected ? t("更新我的凭据") : t("连接我的账号")}
             busy={busy === "save-user"}
             onSubmit={(v) => save("user", userFields, v)}
           />
-          {(state === "connected" || state === "reauth") && (
+          {(mineConnected || state === "reauth") && (
             <div>
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void disconnect("user")}>
                 {busy === "clear-user" && <Spinner aria-hidden className="size-3.5" />}
@@ -284,6 +450,7 @@ export function IntegrationCredentials({
           )}
         </section>
       )}
+      {headersSection}
       {confirmEl}
     </div>
   );

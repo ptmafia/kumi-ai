@@ -358,6 +358,7 @@ const dict: Record<string, string> = {
   "audit::发布别人应用的新版本": "Published a new version of someone else's app",
   "audit::调用系统集成": "Called integration",
   "audit::设置系统集成凭据": "Set integration credentials",
+  "audit::设置系统集成的额外请求头": "Set integration extra headers",
   "audit::清除系统集成凭据": "Cleared integration credentials",
   "audit::发起系统集成授权": "Started integration authorization",
   "audit::完成系统集成授权": "Completed integration authorization",

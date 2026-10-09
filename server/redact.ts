@@ -232,7 +232,8 @@ function pushOAuthSecrets(raw: string, out: string[]) {
 }
 
 /**
- * 系统集成的凭据信封（JSON）：只收真正的密钥字段——apiKey、token、password、clientSecret、OAuth 的 access / refresh token。
+ * 系统集成的凭据信封（JSON）：只收真正的密钥字段——apiKey、token、password、clientSecret、OAuth 的 access / refresh token、
+ * AWS 的 Access Key ID / Secret Access Key / Session Token、额外密钥请求头的值。
  * 用户名、OAuth scope（常是 https://… 地址）、过期时间不收：它们会正常出现在输出里，遮掉只会误伤。
  */
 function pushEnvelopeStrings(raw: string, out: string[]) {
@@ -250,6 +251,10 @@ function pushEnvelopeStrings(raw: string, out: string[]) {
   for (const k of ["apiKey", "token", "password", "clientSecret"]) add(parsed[k]);
   add(parsed.oauth?.accessToken);
   add(parsed.oauth?.refreshToken);
+  add(parsed.aws?.accessKeyId);
+  add(parsed.aws?.secretAccessKey);
+  add(parsed.aws?.sessionToken);
+  if (parsed.headers && typeof parsed.headers === "object") for (const v of Object.values(parsed.headers)) add(v);
   // Basic 认证：「用户名:密码」整体算密钥（它的 base64 形式就是请求头里的凭据）；用户名单独出现不遮
   if (typeof parsed.username === "string" && typeof parsed.password === "string" && parsed.password) add(`${parsed.username}:${parsed.password}`);
 }

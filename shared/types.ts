@@ -62,6 +62,8 @@ export type IntegrationAction = {
   /** 写操作的预览（交互卡片 §3.7.1）：确认卡上显示「发出去的样子」与影响面，editable 里的参数允许改了再执行 */
   preview?: import("./cards/types.ts").PreviewSpec;
 };
+export type IntegrationAuthType = "none" | "api_key" | "bearer" | "basic" | "oauth2" | "aws_sigv4";
+export type IntegrationSecretHeader = { name: string; description?: string; required?: boolean; shared?: boolean };
 /** 系统集成的定义（资产的 config）：不含任何密钥，凭据另存（CredentialEnvelope） */
 export type IntegrationConfig = {
   slug: string;
@@ -70,11 +72,18 @@ export type IntegrationConfig = {
   docsUrl?: string;
   baseUrl: string;
   auth: {
-    type: "none" | "api_key" | "bearer" | "basic" | "oauth2";
+    type: IntegrationAuthType;
     in?: "header" | "query";
     name?: string;
     oauth?: { authorizeUrl: string; tokenUrl: string; scopes: string[]; clientId: string; authParams?: Record<string, string>; tokenAuth: "body" | "basic" };
+    /** aws_sigv4：签名用的区域与服务名（不是密钥；Access Key 在凭据里） */
+    aws?: { region: string; service: string };
   };
+  /**
+   * 额外的密钥请求头（例如 Google Ads 的 developer-token）：定义里只有名字与说明，值在凭据信封的 headers 里，每次调用都带上。
+   * required 不填视为必填；shared 只对 credentialScope=user 有意义——属于集成本身、由所有者在工作空间凭据里填一份大家共用。
+   */
+  secretHeaders?: IntegrationSecretHeader[];
   /** workspace：全空间共用一份凭据（所有者设置）；user：每个人连自己的账号 */
   credentialScope: "workspace" | "user";
   headers: Record<string, string>;
@@ -95,6 +104,10 @@ export type CredentialEnvelope = {
   password?: string;
   clientSecret?: string;
   oauth?: { accessToken: string; refreshToken?: string; expiresAt?: number; scope?: string };
+  /** aws_sigv4 认证的 AWS 凭据 */
+  aws?: { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
+  /** 额外密钥请求头的值：键是小写的头名（定义 secretHeaders 里声明过的） */
+  headers?: Record<string, string>;
   /** OAuth 刷新失败、需要重新授权（服务端写入） */
   needsReauth?: boolean;
 };

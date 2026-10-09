@@ -111,13 +111,14 @@
 
 ## 系统集成
 
-系统集成是 `kind: "integration"` 的配置类资产：一个外部 HTTP API 的地址、认证方式（`none` / `api_key` / `bearer` / `basic` / `oauth2`）和一组动作。定义的结构见 `server/integrations/schema.ts`；增删改走上面的 `/resources`。凭据按 `credentialScope` 存：`workspace` 是工作空间共用一份（所有者填），`user` 是每人连接自己的账号。
+系统集成是 `kind: "integration"` 的配置类资产：一个外部 HTTP API 的地址、认证方式（`none` / `api_key` / `bearer` / `basic` / `oauth2` / `aws_sigv4`）、可选的额外密钥请求头（`secretHeaders`）和一组动作。定义的结构见 `server/integrations/schema.ts`；增删改走上面的 `/resources`。凭据按 `credentialScope` 存：`workspace` 是工作空间共用一份（所有者填），`user` 是每人连接自己的账号。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /integrations/connections | 能看到的每个集成的连接状态 |
 | GET | /integrations/:id/connection | 一个集成的连接状态；OAuth 集成另带 `redirectUri` |
-| PUT | /integrations/:id/credentials | `{ scope: "workspace" \| "user", credentials }` 填凭据（工作空间凭据只有所有者能填；仅登录） |
+| PUT | /integrations/:id/credentials | `{ scope: "workspace" \| "user", credentials }` 填凭据（工作空间凭据只有所有者能填；仅登录）。`credentials` 按认证方式给 `apiKey` / `token` / `username`+`password` / `clientSecret` / `aws: { accessKeyId, secretAccessKey, sessionToken? }`；没给 `headers` 时保留已有的额外请求头 |
+| PUT | /integrations/:id/credentials/headers | `{ scope, headers: { 头名: 值 } }` 逐个设置额外请求头，空串清除；只接受定义里声明的头。头在哪个范围：工作空间凭据的集成、以及每个人凭据集成里 `shared: true` 的头是 `workspace`（所有者），其余 `user`（自己）。审计 `integration.credentials.headers` 只记头名（仅登录） |
 | DELETE | /integrations/:id/credentials?scope= | 清除凭据（仅登录） |
 | PUT | /integrations/:id/oauth-app | `{ clientId, clientSecret? }` 登记 OAuth 应用；换 `clientId` 会清掉已有凭据（所有者，仅登录） |
 | POST | /integrations/:id/oauth/start | `{ scope }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`） |
@@ -129,7 +130,13 @@
 | POST | /integrations/:id/unpublish | 改回草稿 |
 | POST | /integrations/assistant | 取得（没有就建）工作空间的集成构建助手，返回 `{ agentId }`（仅登录，编辑者以上） |
 
-不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填；每人连接的集成还没有人连接过。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
+额外请求头与 AWS 签名：
+
+- 定义里 `secretHeaders: [{ name, description?, required?, shared? }]`（最多 10 个）。`name` 只能是字母、数字和 `-`，大小写不敏感地唯一；不能是 `Authorization`、`Proxy-Authorization`、`Host`、`Cookie`、`Connection`、`Content-Length`、`Content-Type`、`Transfer-Encoding` 等或 `X-Amz-*`，不能和 `headers` 或 API Key 的头重名。`required` 默认 true。固定的 `headers` 里出现名字像密钥的头时 400，提示改用 `secretHeaders`。
+- `auth: { type: "aws_sigv4", aws: { region, service } }`：基础地址是 `<服务>.<区域>.amazonaws.com` 时区域必须一致。每次调用签 `X-Amz-Date`、`X-Amz-Security-Token`（有 Session Token 时）、`Authorization`；S3 另带 `X-Amz-Content-Sha256`。
+- 连接状态（`/connection`、`/connections`）在声明了额外请求头时多两项：`headers: { 头名: 是否已填 }`（任何角色看到的都只有是否）、`authorized`（主认证本身齐了没有）；`connected` 要求必填的头也填了。必填的头没填时调用 409 `integration_not_connected`，说明里带头名。
+
+不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
 
 ## 会话与运行
 

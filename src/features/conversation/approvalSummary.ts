@@ -58,12 +58,18 @@ function hostOf(url: string): string {
   }
 }
 
-function authFact(auth: unknown, scope: unknown): string {
+function authFact(auth: unknown, scope: unknown, secretHeaders?: unknown): string {
   const type = isObj(auth) ? str(auth.type) : "";
-  if (type === "none") return t("不需要凭据");
+  if (type === "none") return Array.isArray(secretHeaders) && secretHeaders.length ? "" : t("不需要凭据");
   if (type === "oauth2") return scope === "user" ? t("每个人用自己的账号授权") : t("工作空间共用一个授权账号（所有者授权）");
   if (!type) return "";
   return scope === "user" ? t("每个人填自己的凭据") : t("工作空间共用一份凭据（所有者填写）");
+}
+
+/** 额外密钥请求头：只列名字（值由用户在界面里填） */
+function secretHeadersFact(list: unknown): string {
+  const names = Array.isArray(list) ? list.map((h) => (isObj(h) ? str(h.name) : "")).filter(Boolean) : [];
+  return names.length ? t("另需填写请求头：{list}", { list: joinList(names) }) : "";
 }
 
 const actionText = (a: Partial<IntegrationAction>) =>
@@ -138,7 +144,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const host = hostOf(str(a.baseUrl));
     const facts = [
       host && t("连接到 {host}", { host }),
-      authFact(a.auth, a.credentialScope),
+      authFact(a.auth, a.credentialScope, a.secretHeaders),
+      secretHeadersFact(a.secretHeaders),
       n ? t("动作：{list}", { list: joinList(actions.map((x) => actionText(x as Partial<IntegrationAction>))) }) : "",
       a.status === "ready" ? t("标记为可用，Agent 可以使用") : "",
     ].filter(Boolean);

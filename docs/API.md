@@ -148,10 +148,14 @@
 | GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。会话行带 `unread: true` 表示最近一次运行在你上次打开之后才结束（为假时不带，见下文「已读与未读」）。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications, unreadSessions }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions/:id/read | 标记已读：把自己在这个会话的已读点推到现在（不早于最近一次运行结束），返回 `{ ok: true }`；能查看就能调（查看者也可以），看不到的会话 403 / 404 |
-| POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（编辑页的试用栏；界面上叫「试用」）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
+| POST | /sessions | `{ agentId, name?, kind?, approvalMode?, attachments? }` 创建会话（成员以上）；`attachments` 是首页附件的 id（`POST /uploads` 返回，最多 8 个），先校验（是自己的、没过期、合计不超过 40 MB）再建会话，认领进新会话后仍是待发送、id 不变，随第一条 `POST /sessions/:id/runs` 的 `attachments` 发出；校验或认领失败返回 400，不留下空会话；`kind` 只能是 `conversation`（默认）或 `debug`（编辑页的试用栏；界面上叫「试用」）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
 | GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0；`waitedMs` 是等你确认 / 回答的累计时长，毫秒，重叠的等待只算一次，用时 = `finishedAt − createdAt − waitedMs`）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
+| POST | /uploads?name= | 首页附件（还没有会话时上传）：请求体同下面的会话附件，单个不超过 20 MB；返回 `{ id, name, mimeType, size, expiresAt }`。只属于上传人（别人不能认领、移除、预览），24 小时内没认领的由保留期任务删除；查看者 403 |
+| GET | /uploads | 我还没认领、没过期的首页附件（首页打开时放回输入框） |
+| DELETE | /uploads/:uploadId | 移除我的一个首页附件 |
+| GET | /uploads/:uploadId/preview | 我的首页图片附件缩略图（只内联 png、jpeg、gif、webp） |
 | POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
 | DELETE | /sessions/:id/uploads/:uploadId | 移除待发送的附件 |
 | GET | /sessions/:id/uploads/:uploadId[/preview] | 下载附件 / 图片缩略图（只内联 png、jpeg、gif、webp） |
@@ -210,7 +214,7 @@
 
 会话里 @ 资产（引用）：`POST /sessions/:id/runs` 可以带 `references: ["资产 id", …]`（最多 10 项，类型限页面、文件、消息、数据表、目录；数据表在引用块里写表结构与行数，Agent 用 `query_table` 查询）。服务端用发送人的权限逐个校验，看不到的返回 404 与 `code: "reference_unavailable"`，不建运行；内容写进这条用户消息末尾的 `<references>` 块（页面转成 Markdown、文本文件与消息原文，单项 32K 字、合计 96K 字以内，超出截断并写明用 `read_reference` 续读；`read_reference` 读 CSV / TSV / XLSX / JSON 文件时返回结构化的行，`offset` 按行；图片在模型支持时作为图片内容；其他二进制不内联；目录内联清单，最多 3 层、100 项），并写进会话的引用范围。`GET /sessions/:id/references` 返回范围 `[{ id, kind, name, available, addedAt }]`（看不到的 `available: false`，名字用加入时的）；`DELETE /sessions/:id/references/:assetId` 从范围移除，之后的轮次不再能读，已写进历史的不变。`GET /assets?ids=a,b` 只返回其中当前用户看得到的（最多 200 个）。
 
-附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传，发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；CSV / TSV / XLSX / JSON 附件不需要沙箱，Agent 用内置的只读工具 `read_attachment` 读成结构化的行（`{ columns, rows, totalRows, truncated }`，一次默认 200 行、最多 500 行、64 KB，见 [CARDS.md](CARDS.md) 第 3 节）；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
+附件：会话页先用 `POST /sessions/:id/uploads` 逐个上传（首页还没有会话时用 `POST /uploads`，建会话时 `POST /sessions` 带 `attachments` 认领进新会话，之后完全一样），发送时带 `attachments: ["up_…"]`（最多 8 个，`input`、`skill`、`template` 都能带）认领。外部调用也可以直接带 `files: [{ name, mimeType, data: base64 }]`（最多 8 个）。文本类小文件内容直接交给模型；CSV / TSV / XLSX / JSON 附件不需要沙箱，Agent 用内置的只读工具 `read_attachment` 读成结构化的行（`{ columns, rows, totalRows, truncated }`，一次默认 200 行、最多 500 行、64 KB，见 [CARDS.md](CARDS.md) 第 3 节）；开了沙箱工具的 Agent 在 `/home/user/uploads/` 里处理其余文件。
 
 图片：`images: [{ data: base64, mimeType }]` 最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接要勾选「支持图片输入」，否则 400。附件里的图片在连接支持图片时会同时作为图片内容发给模型，不支持时按普通文件处理。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`。
 

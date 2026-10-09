@@ -10,7 +10,7 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
-import { isPreviewImage, type AttachmentRef } from "../../../shared/attachments";
+import type { AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
@@ -28,7 +28,7 @@ import { readStorage, writeStorage } from "@/lib/storage";
 import { sessionTitle } from "./stats";
 import { commandRequest, commandsFor, looksLikeCommand } from "./slash";
 import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
-import { uploadAttachment } from "./uploads";
+import { useComposerAttachments } from "./useComposerAttachments";
 import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages, useUploadPreviews } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo } from "./Transcript";
@@ -52,9 +52,6 @@ import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
-/** 附件上限（与 server/engine/uploads.ts 的 FILE_MAX_COUNT / FILE_MAX_BYTES 同值，这里只是先一步提示） */
-const FILE_MAX_COUNT = 8;
-const FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 /** M2：自动命名与第一次运行并行，运行先结束时隔几秒再刷新一次 bootstrap 拿新标题 */
 const TITLE_REFRESH_DELAY_MS = 4000;
@@ -76,12 +73,14 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** 正在编辑重发的历史用户消息（spec Phase 5）：发送时走 resend，而不是普通 send */
   const [editing, setEditing] = useState<{ entryId: string; text: string } | null>(null);
   /** 输入框里的附件：选好就开始上传（显示进度），全部传好才能发送，随下一条消息发出 */
-  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
-  const attachmentsRef = useRef(attachments);
-  attachmentsRef.current = attachments;
-  /** 本地附件 id → 文件（重试上传用）与进行中上传的中止函数 */
-  const attachedFiles = useRef(new Map<string, File>());
-  const uploadAborts = useRef(new Map<string, () => void>());
+  const {
+    attachments,
+    attach,
+    remove: removeAttachment,
+    retry: retryAttachment,
+    seed: seedAttachments,
+    handOff: handOffAttachments,
+  } = useComposerAttachments(`/sessions/${encodeURIComponent(sessionId)}/uploads`);
   /** 输入框里引用的资产（@）：随下一条消息发出；unavailableRefs 是发送失败后查到已经看不到的 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
   const [unavailableRefs, setUnavailableRefs] = useState<ReadonlySet<string>>(new Set());
@@ -250,9 +249,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
                 for (const a of sent) if (a.previewUrl && a.uploadId) next.set(a.uploadId, a.previewUrl);
                 return next;
               });
-              const ids = new Set(sent.map((a) => a.id));
-              for (const id of ids) attachedFiles.current.delete(id);
-              setAttachments((cur) => cur.filter((a) => !ids.has(a.id)));
+              handOffAttachments(new Set(sent.map((a) => a.id)));
             }
             return r;
           },
@@ -296,84 +293,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     [sessionId],
   );
   const openReference = useCallback((r: ReferenceRef) => go(assetRoute(r.kind, r.id)), []);
-  const patchAttachment = (id: string, change: Partial<ComposerAttachment>) =>
-    setAttachments((cur) => cur.map((a) => (a.id === id ? { ...a, ...change } : a)));
-  const startUpload = useCallback(
-    (id: string, file: File) => {
-      patchAttachment(id, { status: "uploading", progress: 0, error: undefined });
-      const h = uploadAttachment(sessionId, file, (progress) => patchAttachment(id, { progress }));
-      uploadAborts.current.set(id, h.abort);
-      h.promise
-        .then(
-          (ref) => {
-            // 传完之前已经被移除：服务端那份待发送附件也删掉
-            if (!attachedFiles.current.has(id)) return void del(`/sessions/${sessionId}/uploads/${ref.id}`).catch(() => {});
-            patchAttachment(id, { status: "done", progress: 1, uploadId: ref.id });
-          },
-          (e: Error & { aborted?: boolean }) => {
-            if (!e.aborted) patchAttachment(id, { status: "error", error: e.message });
-          },
-        )
-        .finally(() => uploadAborts.current.delete(id));
-    },
-    [sessionId],
-  );
-  const attach = useCallback(
-    (files: File[]) => {
-      const next: ComposerAttachment[] = [];
-      let count = attachmentsRef.current.length;
-      for (const f of files) {
-        if (f.size > FILE_MAX_BYTES) {
-          toast.error(t("文件「{name}」超过 20 MB", { name: f.name }));
-          continue;
-        }
-        if (count >= FILE_MAX_COUNT) {
-          toast.error(t("一条消息最多带 {n} 个附件", { n: FILE_MAX_COUNT }));
-          break;
-        }
-        count++;
-        const mimeType = f.type || "application/octet-stream";
-        next.push({
-          id: Math.random().toString(36).slice(2),
-          name: f.name || "file",
-          mimeType,
-          size: f.size,
-          status: "uploading",
-          ...(isPreviewImage(mimeType) ? { previewUrl: URL.createObjectURL(f) } : {}),
-        });
-        attachedFiles.current.set(next.at(-1)!.id, f);
-      }
-      if (!next.length) return;
-      setAttachments((cur) => [...cur, ...next]);
-      for (const a of next) startUpload(a.id, attachedFiles.current.get(a.id)!);
-    },
-    [startUpload],
-  );
-  const removeAttachment = useCallback(
-    (id: string) => {
-      const a = attachmentsRef.current.find((x) => x.id === id);
-      attachedFiles.current.delete(id);
-      uploadAborts.current.get(id)?.();
-      if (a?.uploadId) void del(`/sessions/${sessionId}/uploads/${a.uploadId}`).catch(() => {});
-      if (a?.previewUrl) URL.revokeObjectURL(a.previewUrl);
-      setAttachments((cur) => cur.filter((x) => x.id !== id));
-    },
-    [sessionId],
-  );
-  const retryAttachment = useCallback(
-    (id: string) => {
-      const f = attachedFiles.current.get(id);
-      if (f) startUpload(id, f);
-    },
-    [startUpload],
-  );
-  // 离开会话：中止还在传的附件，释放本地预览
+  // 离开会话：释放已发出附件的本地预览（输入框里的由 useComposerAttachments 释放）
   const localPreviewsRef = useRef(localPreviews);
   localPreviewsRef.current = localPreviews;
   useEffect(
     () => () => {
-      for (const abort of uploadAborts.current.values()) abort();
-      for (const a of attachmentsRef.current) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
       for (const u of localPreviewsRef.current.values()) URL.revokeObjectURL(u);
     },
     [],
@@ -408,14 +332,19 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         outboxExtras.current = takeOutboxExtras(sessionId);
         return takeOutbox(sessionId);
       },
-      send: (input) => doSend(input, undefined, outboxRefs.current ?? undefined, outboxExtras.current ?? {}),
+      send: (input) => {
+        // 首页带过来的附件（已认领进这个会话）：先放进输入框——发送失败时留在那里，可以直接重发或移除
+        const sentAttachments = outboxExtras.current?.attachments;
+        if (sentAttachments?.length) seedAttachments(sentAttachments);
+        return doSend(input, sentAttachments?.length ? sentAttachments : undefined, outboxRefs.current ?? undefined, outboxExtras.current ?? {});
+      },
       onLoaded: setDetail,
       onNotFound: () => setNotFound(true),
       onForbidden: setForbidden,
       onError: setLoadError,
       isStale: () => openGen.current !== gen,
     });
-  }, [load, sessionId, doSend]);
+  }, [load, sessionId, doSend, seedAttachments]);
   useEffect(() => {
     openSession();
     return () => void openGen.current++;

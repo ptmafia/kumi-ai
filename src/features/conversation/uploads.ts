@@ -1,6 +1,6 @@
 /**
- * 附件预上传：输入框里选好 / 粘贴 / 拖入文件就开始传（POST /sessions/:id/uploads，请求体是文件原始字节），
- * 用 XMLHttpRequest 拿上传进度。服务端存成待发送，发消息时按 id 认领（server/engine/uploads.ts）。
+ * 附件预上传：输入框里选好 / 粘贴 / 拖入文件就开始传（会话页 POST /sessions/:id/uploads，首页 POST /uploads；请求体是文件原始字节），
+ * 用 XMLHttpRequest 拿上传进度。服务端存成待发送：会话页发消息时按 id 认领，首页建会话时认领进新会话（server/engine/uploads.ts）。
  */
 import type { AttachmentRef } from "../../../shared/attachments";
 import { workspaceId } from "@/api";
@@ -21,10 +21,11 @@ export function uploadErrorMessage(status: number, body: string): string {
   return errorMessageFor(status);
 }
 
-export function uploadAttachment(sessionId: string, file: File, onProgress: (fraction: number) => void): UploadHandle {
+/** base：上传接口（"/sessions/<id>/uploads" 或 "/uploads"） */
+export function uploadAttachment(base: string, file: File, onProgress: (fraction: number) => void): UploadHandle {
   const xhr = new XMLHttpRequest();
   const promise = new Promise<AttachmentRef>((resolve, reject) => {
-    xhr.open("POST", `/api/sessions/${encodeURIComponent(sessionId)}/uploads?name=${encodeURIComponent(file.name || "file")}`);
+    xhr.open("POST", `/api${base}?name=${encodeURIComponent(file.name || "file")}`);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.setRequestHeader("x-workspace-id", workspaceId);
     xhr.setRequestHeader("x-locale", locale());

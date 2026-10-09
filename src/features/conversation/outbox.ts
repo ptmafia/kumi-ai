@@ -6,19 +6,26 @@ import type { MentionRef } from "../../../shared/mention";
  */
 import type { ReferenceRef } from "../../../shared/references";
 import type { SessionDetail } from "./useRunStream";
+import type { ComposerAttachment } from "./Composer";
 
 const box = new Map<string, string>();
 /** 首页 @ 的资产：随第一条输入一起交给会话页发送 */
 const refs = new Map<string, ReferenceRef[]>();
 /** 首页选的 / 技能或模板（已经解析成请求体）与这一条的推理深度 */
 /** mention：这一条由哪个 Agent 回答（会话里 @ 点名；不给 = 会话的主 Agent） */
-export type OutboxExtras = { command?: { template: string; args: string[] } | { skill: string; input?: string }; reasoningLevel?: string | null; mention?: MentionRef | null };
+/** attachments：首页上传、建会话时已认领进这个会话的附件（待发送）；previewUrl 是首页的本地预览，交给会话页继续用 */
+export type OutboxExtras = {
+  command?: { template: string; args: string[] } | { skill: string; input?: string };
+  reasoningLevel?: string | null;
+  mention?: MentionRef | null;
+  attachments?: ComposerAttachment[];
+};
 const extras = new Map<string, OutboxExtras>();
 export const setOutbox = (sessionId: string, input: string, references?: ReferenceRef[], more?: OutboxExtras) => {
   box.set(sessionId, input);
   if (references?.length) refs.set(sessionId, references);
   else refs.delete(sessionId);
-  if (more?.command || more?.reasoningLevel || more?.mention) extras.set(sessionId, more);
+  if (more?.command || more?.reasoningLevel || more?.mention || more?.attachments?.length) extras.set(sessionId, more);
   else extras.delete(sessionId);
 };
 /** 取出 outbox 里这条输入的命令与推理深度（取一次就没了） */

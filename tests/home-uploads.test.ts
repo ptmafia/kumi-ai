@@ -203,3 +203,12 @@ test("首页附件 24 小时过期：过期的不能认领；保留期任务清�
   assert.equal(await pruneHomeUploads(Date.now() + HOME_UPLOAD_TTL_MS + 1000), 1);
   assert.ok(!existsSync(dir));
 });
+
+test("首页附件随第一条输入放进 outbox：只带附件也会记下，会话页取一次就没了", async () => {
+  const { setOutbox, takeOutbox, takeOutboxExtras } = await import("../src/features/conversation/outbox.ts");
+  const a = { id: "l1", uploadId: "up_" + "a".repeat(20), name: "图.png", mimeType: "image/png", size: 70, status: "done" as const, previewUrl: "blob:x" };
+  setOutbox("s_home_att", "看图", undefined, { attachments: [a] });
+  assert.deepEqual(takeOutboxExtras("s_home_att")?.attachments, [a]);
+  assert.equal(takeOutboxExtras("s_home_att"), null);
+  assert.equal(takeOutbox("s_home_att"), "看图");
+});

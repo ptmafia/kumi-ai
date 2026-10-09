@@ -148,8 +148,9 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       return { ...s, messages: [...a.messages.filter((m) => !have.has(m.id)), ...s.messages] };
     }
     case "sending":
-      // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次
-      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), reasoning: null, reasoningMs: 0, finishedStatus: null };
+      // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次；
+      // 上一次运行的回答者也清掉：发送瞬间就画出的署名按这一条的点名（没有就是主 Agent），不能沿用上一次的
+      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), reasoning: null, reasoningMs: 0, finishedStatus: null };
     case "sent":
       return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":

@@ -153,3 +153,12 @@ test("卡片占位：与卡片同一个外壳，标题先出来，按类型的�
   assert.doesNotMatch(html, /animate-pulse/);
   assert.equal(cardPlaceholderHeight("nope"), 200);
 });
+
+test("发送瞬间的署名：上一次运行的回答者清掉，这一条按自己的点名（没有就是主 Agent）", () => {
+  let s = initialLive([], "run_1");
+  s = liveReducer(s, { type: "event", epoch: s.epoch, event: { id: 1, type: "run_started", data: { agentId: "main", agentName: "分析助手" }, createdAt: 1 } });
+  assert.equal(s.runAgent?.agentName, "分析助手");
+  s = liveReducer(s, { type: "sending", input: "首屏标题", mention: { id: "y", name: "文案助手" } });
+  assert.equal(s.runAgent, null);
+  assert.deepEqual(s.pendingMention, { id: "y", name: "文案助手" });
+});

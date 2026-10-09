@@ -421,15 +421,21 @@ try {
       await sleep(400);
       await p.keyboard.press("Enter");
       await p.locator('[data-responder="mentioned"]').waitFor();
-      await p.keyboard.type("首屏标题来一句");
-      await p.keyboard.press("Enter");
-      await until(async () => (await docRects()).live, 2000, "署名");
-      const r = await docRects();
-      check(r.bylineText.includes("文案助手") && /正在思考/.test(r.bylineText), "首字前署名不是被点名的文案助手：" + r.bylineText);
-      check((await p.locator("[data-agent-byline]").last().getAttribute("data-agent-byline")) === "mentioned", "署名没有标点名");
-      await shot("@点名-首字前");
-      await idle(sid);
-      await p.locator("[data-responder] button").nth(1).click();
+      try {
+        await p.keyboard.type("首屏标题来一句");
+        await p.keyboard.press("Enter");
+        await until(async () => (await docRects()).live, 2000, "署名");
+        const r = await docRects();
+        check(r.bylineText.includes("文案助手") && /正在思考/.test(r.bylineText), "首字前署名不是被点名的文案助手：" + r.bylineText);
+        check((await p.locator("[data-agent-byline]").last().getAttribute("data-agent-byline")) === "mentioned", "署名没有标点名");
+        await shot("@点名-首字前");
+        await idle(sid);
+      } finally {
+        // 改回主 Agent 回答：后面的步骤都要主 Agent 的工具
+        await idle(sid).catch(() => {});
+        await p.locator("[data-responder] button").nth(1).click().catch(() => {});
+        await p.locator('[data-responder="main"]').waitFor({ timeout: 5000 }).catch(() => {});
+      }
     });
 
     // ---- 5. 等你确认：静止 ----------------------------------------------------------------------------

@@ -40,7 +40,7 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
       data-mention-token
       role="group"
       aria-label={t("点名：{name}", { name: agent.name })}
-      className={cn("inline-flex h-6 max-w-[min(60%,16rem)] min-w-0 shrink-0 items-center gap-1 rounded-xs bg-accent-soft text-ui text-accent-ink", onClear ? "pr-0.5 pl-1.5" : "px-1.5")}
+      className={cn("inline-flex h-6 max-w-[min(100%,16rem)] min-w-0 shrink-0 items-center gap-1 rounded-xs bg-accent-soft text-ui text-accent-ink", onClear ? "pr-0.5 pl-1.5" : "px-1.5")}
     >
       <CornerDownRight className="size-3 shrink-0" aria-hidden />
       <span
@@ -76,7 +76,7 @@ export function MentionNote({ agent, main, onClear, locked }: { agent: AgentLike
   const detail = t("推理深度与确认方式按它的设置");
   return (
     <div data-mention-note className="@container/note">
-      <div className="flex min-w-0 items-center gap-1.5 px-1 pb-1.5 text-caption text-ink-3">
+      <div className="flex min-w-0 items-center gap-1.5 px-1 pt-1.5 pb-1.5 text-caption text-ink-3">
         <CornerDownRight className="size-3.5 shrink-0 text-accent-ink" aria-hidden />
         <span className="min-w-0 truncate" title={`${before}${agent.name}${after} · ${detail}`}>
           {before}

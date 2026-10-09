@@ -438,7 +438,8 @@ export function Composer(p: Props) {
           )}
         </div>
       )}
-      <div className="flex min-w-0 items-start gap-1.5">
+      {/* 点名标记在文字前面；放不下（窄屏、名字长）时文字换到下一行，不把输入框挤成一条缝 */}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-1.5 gap-y-1">
       {mentioned && mention && <MentionToken agent={mentioned} main={mention.main} locked={mention.locked} onClear={readonly ? undefined : clearMention} />}
       <textarea
         ref={ref}
@@ -498,7 +499,7 @@ export function Composer(p: Props) {
           if (p.mode === "idle" && p.value.trim()) send();
           else if (p.mode === "steer") p.onSteer("steer");
         }}
-        className="block max-h-[40vh] min-h-6 w-full min-w-0 flex-1 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
+        className="block max-h-[40vh] min-h-6 min-w-0 flex-1 basis-40 resize-none bg-transparent text-body text-ink outline-none placeholder:text-ink-4 disabled:cursor-not-allowed"
       />
       </div>
       {/* 直接输入「/没开启的内置技能 …」：单独一行写清楚（底栏放不下整句），能改的人有「去开启」 */}
@@ -526,8 +527,9 @@ export function Composer(p: Props) {
               onCloseAutoFocus={(e) => {
                 // 选了「引用资产 / 使用技能」时由选择列表接管焦点；什么都没选（Esc、点外面）时回到输入框，不落到 <body>（设计走查 D-01）
                 e.preventDefault();
+                // 打开了自带搜索框的选择列表（请其他 Agent 回答 / 引用资产 / 技能）时焦点给它的搜索框：它挂上时菜单还没关完，自己抢的焦点会被关菜单冲掉
                 requestAnimationFrame(() => {
-                  if (!document.activeElement || document.activeElement === document.body) ref.current?.focus();
+                  if (!document.activeElement || document.activeElement === document.body) (root.current?.querySelector<HTMLInputElement>("[role=combobox]") ?? ref.current)?.focus();
                 });
               }}
             >

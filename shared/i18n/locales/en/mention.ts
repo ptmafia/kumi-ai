@@ -17,6 +17,7 @@ const dict: Record<string, string> = {
   "这条按「{name}」的设置：{mode}": "This message uses {name}'s setting: {mode}",
   // 2026-10-09 方案 A：点名放进输入框开头、页头「与 X」、首页「开始新会话 · 和 X 聊」
   "点名": "Ask",
+  "mention-tag::点名": "Asked",
   "点名：{name}": "Asking {name}",
   "请它来回答": "Ask an agent to answer",
   "点名或引用": "Ask an agent or reference",

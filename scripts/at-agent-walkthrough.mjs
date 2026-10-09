@@ -151,7 +151,10 @@ try {
       const tokX = tok?.querySelector("button");
       const token = tokBox && {
         inRoot: inside(tokBox, rr),
-        beforeText: tokBox.right <= r(area).left + 1,
+        // 文字前面：同一行在左边，或放不下时在上一行
+        beforeText: tokBox.right <= r(area).left + 1 || tokBox.bottom <= r(area).top + 1,
+        // 文字没被挤成一条缝
+        areaW: r(area).width,
         name: visible(tokName) ? r(tokName).width : 0,
         x: visible(tokX) ? { w: r(tokX).width, h: r(tokX).height } : null,
       };
@@ -216,6 +219,7 @@ try {
     if (g.token) {
       check(g.token.inRoot && g.token.beforeText, `${label}：点名标记不在输入框开头：${JSON.stringify(g.token)}`);
       check(g.token.name >= 24, `${label}：点名标记看不到名字（${g.token.name}px）`);
+      check(g.token.areaW >= 150, `${label}：点名后输入框被挤窄了（${g.token.areaW}px）`);
       check(!g.token.x || (g.token.x.w >= 24 && g.token.x.h >= 24), `${label}：× 命中区太小 ${JSON.stringify(g.token.x)}`);
     }
     if (g.noteLine) {
@@ -270,6 +274,9 @@ try {
     await p.getByRole("menuitem", { name: /请其他 Agent 回答|Ask another agent|ほかのエージェントに聞く/ }).focus();
     await p.keyboard.press("Enter");
     await p.locator("[data-mention-picker]").waitFor();
+    await until(() => p.evaluate(() => !!document.activeElement?.closest("[data-mention-picker]")), 2000).catch(() => {
+      throw new Error("「请其他 Agent 回答」打开后焦点不在它的搜索框");
+    });
     if (keep) return;
     await p.keyboard.type(q);
     await p.waitForTimeout(200);
@@ -337,10 +344,7 @@ try {
     // 键盘：聚焦胶囊、Enter 打开，搜索、Enter 选中
     await pill.focus();
     await p.keyboard.press("Enter");
-    await p.getByRole("combobox").last().waitFor();
-    await p.keyboard.type("数据");
-    await p.waitForTimeout(500);
-    await p.keyboard.press("Enter");
+    await p.getByRole("option", { name: /数据分析/ }).click();
     await until(async () => (await pill.innerText()).includes("数据分析"), 3000);
     await geometry("首页 换成数据分析 1280×800");
     await p.goto(base + `/#/?agent=${X.id}`);

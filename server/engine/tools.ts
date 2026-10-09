@@ -730,11 +730,27 @@ const saveIntegrationParams = Type.Object({
   auth: Type.Unsafe<Record<string, unknown>>({
     type: "object",
     description:
-      '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
-      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上。这里绝不放密钥，凭据由用户在界面里填。',
+      '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" | "aws_sigv4" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
+      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上；' +
+      'aws_sigv4（AWS 签名，例如 Amazon SES）另给 aws: { region, service }（例如 { "region": "us-east-1", "service": "ses" }，区域要和 baseUrl 一致），Access Key 由用户在界面里填。这里绝不放密钥，凭据由用户在界面里填。',
   }),
   credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
   headers: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "固定的非敏感请求头（例如 API 版本）；不能放 Authorization、Cookie 或任何密钥" })),
+  secretHeaders: Type.Optional(
+    Type.Array(
+      Type.Object({
+        name: Type.String({ description: "请求头名，例如 developer-token" }),
+        description: Type.Optional(Type.String({ description: "给填写的人看：这是什么、去哪里拿" })),
+        required: Type.Optional(Type.Boolean({ description: "必填（默认 true）：没填时集成算没连接好" })),
+        shared: Type.Optional(Type.Boolean({ description: "只对 credentialScope=user 有意义：true 表示属于集成本身、由所有者填一份大家共用（例如 Google Ads 的 developer token）；默认每个人填自己的" })),
+      }),
+      {
+        maxItems: 10,
+        description:
+          "除主认证之外、每次调用都要带的密钥请求头（例如 Google Ads 的 developer-token）：这里只写名字和说明，值由用户在界面里填、加密保存。可以和任何认证方式一起用；不能用 Authorization、Host、Cookie、Content-Type、X-Amz-* 之类的保留头，也不能和 headers 重名",
+      },
+    ),
+  ),
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
 });
 const getIntegrationParams = Type.Object({
@@ -1449,6 +1465,8 @@ export async function compileTools(
             if (e instanceof ApiError && e.code === "integration_not_connected") {
               if (e.source === "「{name}」的授权已失效，请重新连接")
                 fail(409, "「{name}」的授权已失效：请让用户到「连接与能力 → 系统集成」里重新连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
+              if (e.source === "「{name}」还没有填写请求头「{header}」")
+                fail(409, "「{name}」还没有填写请求头「{header}」：请让用户到「连接与能力 → 系统集成」里打开「{name}」填写，然后再试", { name: latest.name, header: String(e.params?.header ?? "") }, { code: e.code });
               fail(409, "还没有连接「{name}」：请让用户到「连接与能力 → 系统集成」里连接「{name}」，然后再试", { name: latest.name }, { code: e.code });
             }
             throw e;
@@ -2074,6 +2092,8 @@ export async function compileTools(
           auth: saved.data.auth.type,
           credentialScope: saved.data.credentialScope,
           connected: conn.connected,
+          // 额外密钥请求头填了没有（只有是否）
+          ...(conn.headers ? { secretHeaders: conn.headers } : {}),
           connectUrl: integrationConnectUrl(saved.id),
           ...(saved.data.auth.type === "oauth2" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
           note: conn.connected

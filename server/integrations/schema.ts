@@ -15,6 +15,32 @@ export type { CredentialEnvelope, IntegrationAction, IntegrationConfig };
 export const INTEGRATION_SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 export const ACTION_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 export const MAX_ACTIONS = 50;
+export const MAX_SECRET_HEADERS = 10;
+export const HEADER_NAME = /^[A-Za-z0-9-]{1,100}$/;
+export const AWS_REGION = /^[a-z0-9-]{2,30}$/;
+export const AWS_SERVICE = /^[a-z0-9-]{1,60}$/;
+/**
+ * 额外密钥请求头不能用的名字：认证 / 传输 / 请求体相关的头（盖掉会破坏认证或签名、或者被网络层丢掉），以及 AWS 签名自己的 X-Amz-*。
+ */
+const RESERVED_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "host",
+  "cookie",
+  "connection",
+  "keep-alive",
+  "content-length",
+  "content-type",
+  "transfer-encoding",
+  "te",
+  "trailer",
+  "upgrade",
+  "expect",
+]);
+export const reservedHeader = (name: string) => {
+  const n = name.toLowerCase();
+  return RESERVED_HEADERS.has(n) || n.startsWith("x-amz-") || n.startsWith("proxy-");
+};
 
 export const integrationActionSchema = z.object({
   name: z.string().regex(ACTION_NAME, msg("动作名只能用小写字母、数字和 _，以字母开头，不超过 40 个字符")),
@@ -57,7 +83,7 @@ export const integrationSchema = z.object({
   docsUrl: z.string().max(2048).optional(),
   baseUrl: z.string().min(1).max(2048),
   auth: z.object({
-    type: z.enum(["none", "api_key", "bearer", "basic", "oauth2"]),
+    type: z.enum(["none", "api_key", "bearer", "basic", "oauth2", "aws_sigv4"]),
     in: z.enum(["header", "query"]).optional(),
     name: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).optional(),
     oauth: z
@@ -71,7 +97,26 @@ export const integrationSchema = z.object({
         tokenAuth: z.enum(["body", "basic"]).default("body"),
       })
       .optional(),
+    // AWS SigV4：区域与服务名（例如 us-east-1 / ses），不是密钥；Access Key 在凭据里
+    aws: z
+      .object({
+        region: z.string().regex(AWS_REGION, msg("AWS 区域只能用小写字母、数字和 -，例如 us-east-1")),
+        service: z.string().regex(AWS_SERVICE, msg("AWS 服务名只能用小写字母、数字和 -，例如 ses")),
+      })
+      .optional(),
   }),
+  // 额外的密钥请求头（例如 Google Ads 的 developer-token）：这里只有名字和说明，值在凭据信封的 headers 里
+  secretHeaders: z
+    .array(
+      z.object({
+        name: z.string().regex(HEADER_NAME, msg("请求头名只能用字母、数字和 -")),
+        description: z.string().max(500).optional(),
+        required: z.boolean().optional(),
+        shared: z.boolean().optional(),
+      }),
+    )
+    .max(MAX_SECRET_HEADERS)
+    .optional(),
   credentialScope: z.enum(["workspace", "user"]).default("workspace"),
   headers: z.record(z.string().max(2000)).default({}),
   actions: z.array(integrationActionSchema).max(MAX_ACTIONS).default([]),
@@ -94,6 +139,19 @@ export const credentialEnvelopeSchema = z
         scope: z.string().max(4000).optional(),
       })
       .optional(),
+    aws: z
+      .object({
+        accessKeyId: z.string().trim().min(1).max(200),
+        secretAccessKey: z.string().trim().min(1).max(4000),
+        sessionToken: z.string().trim().max(8000).optional(),
+      })
+      .strict()
+      .optional(),
+    /** 额外密钥请求头的值：键是小写头名；值不能有换行 */
+    headers: z
+      .record(z.string().regex(HEADER_NAME).transform((k) => k.toLowerCase()), z.string().max(4000).refine((v) => !/[\r\n\0]/.test(v)))
+      .refine((h) => Object.keys(h).length <= MAX_SECRET_HEADERS)
+      .optional(),
     /** 刷新失败、需要重新授权（服务端写入；接口传进来的会被丢掉） */
     needsReauth: z.boolean().optional(),
   })
@@ -105,10 +163,10 @@ export function parseCredentialEnvelope(raw: string): CredentialEnvelope {
   try {
     value = JSON.parse(raw);
   } catch {
-    fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth）");
+    fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth、aws、headers）");
   }
   const r = credentialEnvelopeSchema.safeParse(value);
-  if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth）");
+  if (!r.success) fail(400, "凭据格式不正确：需要 JSON 对象（apiKey、token、username、password、clientSecret、oauth、aws、headers）");
   return r.data!;
 }
 
@@ -135,7 +193,7 @@ export function assertNoSecretsInDefinition(cfg: IntegrationConfig): void {
   const authName = cfg.auth.type === "api_key" && cfg.auth.in === "header" ? (cfg.auth.name ?? "").toLowerCase() : "";
   for (const [name, value] of Object.entries(cfg.headers ?? {}))
     if (SECRET_NAME.test(name) || name.toLowerCase() === authName || /^\s*(bearer|basic)\s/i.test(value))
-      fail(400, "集成定义里不能放密钥：请求头「{name}」请删掉，凭据在连接时填写", { name });
+      fail(400, "集成定义里不能放密钥：请求头「{name}」请从 headers 里删掉，改在 secretHeaders 里声明，值由用户在连接时填写", { name });
   for (const name of Object.keys(cfg.auth.oauth?.authParams ?? {}))
     if (/secret|password/i.test(name)) fail(400, "集成定义里不能放密钥：授权参数「{name}」请删掉，凭据在连接时填写", { name });
   for (const a of cfg.actions)
@@ -197,9 +255,21 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
     if (!o) fail(400, "OAuth2 认证要填写授权地址、令牌地址与 Client ID（auth.oauth）");
     if (!secureUrl(o!.authorizeUrl) || !secureUrl(o!.tokenUrl)) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
   }
+  if (cfg.auth.type === "aws_sigv4") {
+    if (!cfg.auth.aws) fail(400, "AWS SigV4 认证要写明区域与服务名（auth.aws: { region, service }）");
+    // 基础地址是 <服务>.<区域>.amazonaws.com 这种形式时，区域要对得上（签名里的区域不对，AWS 一律拒绝）
+    const host = base!.hostname.toLowerCase();
+    if (host.endsWith(".amazonaws.com") || host.endsWith(".amazonaws.com.cn")) {
+      const labels = host.split(".");
+      const named = labels.find((l) => /^[a-z]{2}(-gov)?-[a-z]+-\d+$/.test(l));
+      if (named && named !== cfg.auth.aws!.region)
+        fail(400, "AWS 区域「{region}」与基础地址里的区域「{host}」对不上", { region: cfg.auth.aws!.region, host: named });
+    }
+  }
   // 先查密钥：Cookie 之类的头给出「不能放密钥」的明确说明，而不是笼统的「不允许的字段」
   assertNoSecretsInDefinition(cfg);
   safeHeaders(cfg.headers);
+  assertSecretHeaderRules(cfg);
   const names = new Set<string>();
   for (const a of cfg.actions) {
     if (names.has(a.name)) fail(400, "动作名不能重复：{name}", { name: a.name });
@@ -219,6 +289,21 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
         fail(400, "动作「{name}」的查询参数「{param}」与 API Key 的参数名相同", { name: a.name, param: q });
     }
     if (a.preview) assertPreviewRules(cfg, a);
+  }
+}
+
+/** 额外密钥请求头：名字不重复、不是保留头、不和固定请求头或 API Key 的头重名 */
+function assertSecretHeaderRules(cfg: IntegrationConfig): void {
+  const seen = new Set<string>();
+  const fixed = new Set(Object.keys(cfg.headers ?? {}).map((k) => k.toLowerCase()));
+  const apiKeyHeader = cfg.auth.type === "api_key" && cfg.auth.in === "header" ? (cfg.auth.name ?? "").toLowerCase() : "";
+  for (const h of cfg.secretHeaders ?? []) {
+    const n = h.name.toLowerCase();
+    if (seen.has(n)) fail(400, "额外请求头「{name}」重复了", { name: h.name });
+    seen.add(n);
+    if (reservedHeader(n)) fail(400, "额外请求头不能用「{name}」：这个头由认证或网络层设置", { name: h.name });
+    if (fixed.has(n)) fail(400, "额外请求头「{name}」和固定请求头重名了", { name: h.name });
+    if (n === apiKeyHeader) fail(400, "额外请求头「{name}」和 API Key 的请求头重名了", { name: h.name });
   }
 }
 

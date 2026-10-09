@@ -27,7 +27,9 @@ Meta 的 OAuth 不发 refresh token：用户授权拿到的是短期令牌（约
   - 在 Meta 开发者后台的应用里添加「Facebook 登录」，「有效 OAuth 跳转 URI」填 `save_integration` 结果里的 `redirectUri`。
   - 令牌过期后用户会被提示重新连接。具体参数以官方文档为准。
 
-Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直接可用。
+Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直接可用，不需要额外的密钥请求头（`secretHeaders`）。
+
+应用开了「要求应用密钥」（Require App Secret）时，每个请求还要带 `appsecret_proof`（用应用密钥对令牌算的 HMAC），这里的集成不会自动算它：用系统用户令牌时请用户在应用设置里关掉这个选项，或改用不要求它的应用。不要把应用密钥写进定义或参数默认值。
 
 ## 常用权限（scope）
 

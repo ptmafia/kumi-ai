@@ -34,6 +34,7 @@ const AUTH_LABEL: Record<IntegrationConfig["auth"]["type"], () => string> = {
   bearer: () => "Bearer Token",
   basic: () => "Basic Auth",
   oauth2: () => "OAuth 2.0",
+  aws_sigv4: () => "AWS SigV4",
 };
 
 /** 系统集成行的标签：草稿（运行时不提供它的动作）/ 已发布、动作数、认证方式。 */

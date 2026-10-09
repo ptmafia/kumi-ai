@@ -175,10 +175,11 @@ export async function startApp() {
   const base = `http://127.0.0.1:${(app.address() as any).port}`;
   let cookie = "";
   let workspace = "";
-  const request = async (path: string, method = "GET", body?: unknown, as?: { cookie: string }) => {
+  /** as：换个登录态（addMember 的返回值），或多带几个请求头（例如 x-locale） */
+  const request = async (path: string, method = "GET", body?: unknown, as?: { cookie?: string; headers?: Record<string, string> }) => {
     const r = await fetch(base + "/api" + path, {
       method,
-      headers: { "content-type": "application/json", origin: base, cookie: as?.cookie ?? cookie, ...(workspace ? { "x-workspace-id": workspace } : {}) },
+      headers: { "content-type": "application/json", origin: base, cookie: as?.cookie ?? cookie, ...(workspace ? { "x-workspace-id": workspace } : {}), ...as?.headers },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const text = await r.text();

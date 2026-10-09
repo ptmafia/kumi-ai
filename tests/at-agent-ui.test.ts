@@ -73,7 +73,7 @@ test("@ 选择器：上面「Agent」组、下面资产；序号跨组连续（�
   );
   const order = [...html.matchAll(/role="presentation"[^>]*>([^<]+)</g)].map((m) => m[1]);
   assert.deepEqual(order, ["Agent", "最近使用", "资产库"]);
-  assert.match(html, /id="reference-picker-list-0"[\s\S]*?品牌审核[\s\S]*?回答中/);
+  assert.match(html, /id="reference-picker-list-0"[\s\S]*?品牌审核[\s\S]*?>当前</);
   assert.match(html, /id="reference-picker-list-2"[^>]*aria-selected="true"[\s\S]*?落地页/, "第 3 项是资产里的第一项");
   assert.match(html, /id="reference-picker-list-3"[\s\S]*?数据\.csv/);
   // 没有可点名的 Agent：Agent 组不出现
@@ -91,7 +91,7 @@ test("底栏「谁来回答」：主 Agent 是可点开的按钮；点名后强�
   assert.match(picked, /data-responder="mentioned"[^>]*class="[^"]*bg-accent-soft/);
   assert.match(picked, /title="这条消息由「品牌审核」回答"/);
   assert.match(picked, /aria-label="改回由「投放助手」回答"[^>]*class="[^"]*size-6/, "× 命中区 24px");
-  assert.match(picked, /hidden max-w-36 min-w-0 truncate @min-\[400px\]:inline">品牌审核/, "窄输入框只留头像，名字进悬停与读屏");
+  assert.match(picked, /data-responder-name="true" class="max-w-36 min-w-0 truncate"[^>]*>品牌审核/, "名字任何宽度都显示（截断），全名在悬停与读屏里");
   const locked = renderToStaticMarkup(h(ResponderControl, { ...base, current: Y, locked: "当前运行结束后再请其他 Agent 回答" }));
   assert.equal((locked.match(/disabled=""/g) ?? []).length, 2);
   assert.match(locked, /title="当前运行结束后再请其他 Agent 回答"/);
@@ -99,11 +99,11 @@ test("底栏「谁来回答」：主 Agent 是可点开的按钮；点名后强�
   assert.match(renderToStaticMarkup(h(ResponderControl, { ...base, options: [], current: null })), /^<span data-agent-badge="true" title="这条消息由「投放助手」回答"/);
 });
 
-test("只列 Agent 的选择器：标题「谁来回答」，主 Agent 在最上面并标「回答中」", () => {
+test("只列 Agent 的选择器：标题「谁来回答」，主 Agent 在最上面并标「当前」", () => {
   const html = renderToStaticMarkup(h(ResponderPicker, { main: X, current: null, options: [Y, Z], recentIds: [], popularIds: [], onChange: noop, onClose: noop }));
   assert.match(html, /data-responder-picker/);
   assert.match(html, /aria-label="谁来回答"/);
-  assert.match(html, /responder-picker-list-0[\s\S]*?投放助手[\s\S]*?回答中[\s\S]*?这个会话的 Agent/);
+  assert.match(html, /responder-picker-list-0[\s\S]*?投放助手[\s\S]*?>当前<[\s\S]*?这个会话的 Agent/);
   assert.match(html, /品牌审核[\s\S]*?数据分析/);
 });
 

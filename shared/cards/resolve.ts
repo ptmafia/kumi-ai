@@ -16,6 +16,7 @@ import type {
   ImageRef,
   ResolvedCard,
   ResolvedImage,
+  TableColumn,
   TableRow,
 } from "./types.ts";
 import { MAX_CHART_POINTS, MAX_TABLE_ROWS } from "./schema.ts";
@@ -29,6 +30,16 @@ export type SourceLookup = (stepId: string) => StepSource | undefined;
 type Resolved = { value: number | null; ok: boolean };
 
 const NUMERIC_COLUMNS = new Set(["number", "currency", "percent"]);
+
+/**
+ * 每一行都是空的列（null / 没写 / 空白字符串；0 不算空）。第三轮真实模型走查：模型声明了 CPA 列却一个值都没给，
+ * 表格里整列都是「—」。工具结果据此告诉模型补上或去掉，界面把这些列藏起来。没有行时不算。
+ */
+export function emptyColumnKeys(columns: readonly Pick<TableColumn, "key">[], rows: readonly Partial<TableRow>[]): string[] {
+  if (!rows.length) return [];
+  const empty = (v: unknown) => v === null || v === undefined || (typeof v === "string" && !v.trim());
+  return columns.filter((c) => rows.every((r) => empty(r[c.key]))).map((c) => c.key);
+}
 
 /** 卡片里所有 $ref 引用到的 stepId */
 function refStepIds(v: unknown, out: Set<string>, depth = 0): Set<string> {

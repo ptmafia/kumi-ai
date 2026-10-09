@@ -15,11 +15,15 @@ metadata:
 | 字段 | 写法 |
 |---|---|
 | 目标 | `string` + `oneOf`：拉新 / 转化 / 品牌，`x-kumi-widget: "choice"` |
-| 总预算 | `number`，`x-kumi-unit: "currency:CNY"`（按用户的币种），`minimum: 0`，**不给 `default`** |
+| 总预算 | `number`，`minimum: 0`，**不给 `default`**；币种写法见下面 |
 | 时间 | 开始、结束各一个 `format: "date"` |
 | 目标人群 | `string`，`x-kumi-widget: "textarea"`，预填你推断的人群 |
 | 渠道 | `array` + `items.oneOf`（Meta、Google、邮件、小红书……），`minItems: 1` |
 | 禁用词 / 品牌要求 | `string`，多行，非必填 |
+
+**币种二选一**，不要两处都写：
+- 知道币种（对话、资产、工具结果里有）：写在总预算上，`x-kumi-unit: "currency:<币种代码>"`，不要再问币种；
+- 不知道：加一个「币种」字段（`string` + `oneOf`，`x-kumi-widget: "choice"`），这时表单里问了币种，总预算就不设 `x-kumi-unit`（只填数字），出 kpi 卡片时 `unit` 用用户选的币种。
 
 能推出来的**预填**（`default`），不能推出来又不影响结果的不要问。字段 ≤ 7 个。范例见 kumi-cards 技能的 `references/examples.md`。
 

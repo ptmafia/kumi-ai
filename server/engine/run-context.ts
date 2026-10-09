@@ -20,6 +20,7 @@ import type { Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { ToolContext } from "./tools";
 import type { MentionPrompt } from "./mention";
+import type { Locale } from "../../shared/i18n/index.ts";
 
 export const RUN_KEY = createContextKey<string>("kumi.runId");
 
@@ -37,6 +38,8 @@ export type RunRecord = {
   cost?: number;
   /** 会话里 @ 点名（server/engine/mention.ts）：系统提示词里加哪一节；没有点名过的会话为空。只有顶层运行有 */
   mention?: MentionPrompt;
+  /** 发送人的界面语言：判断不出用户消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts） */
+  locale?: Locale;
 };
 
 const runs = new Map<string, RunRecord>();

@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formFieldKeys, optionsOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
+import { formFieldKeys, hasOptionalMark, optionsOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
 
 export type { FormSchema, FormValues, FormError, FormField } from "../../shared/schema-form.ts";
 export { defaultsOf, validateFormValues, coerceFormValues, normalizeFormSchema } from "../../shared/schema-form.ts";
@@ -125,7 +125,7 @@ function FieldRow({
         <span aria-hidden className="text-err-fg">
           *
         </span>
-      ) : (
+      ) : hasOptionalMark(label) ? null : (
         <span className="shrink-0 text-caption font-normal text-ink-3">{t("（可选）")}</span>
       )}
     </span>

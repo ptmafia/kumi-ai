@@ -27,7 +27,19 @@ export type ResponderProps = {
   locked?: string | null;
 };
 
-/** 底栏按钮：没点名时是主 Agent（可点开选择器）；点名后强调底色 + 名字 + ×。窄输入框下只留头像，名字进悬停与读屏 */
+/**
+ * 名字：任何宽度都显示（第三轮走查：420px 宽时只剩头像和 ×，看不出谁来回答），放不下时截断、悬停看全名；
+ * 名字长时留出至少 3 个字宽，底栏挤的时候先让给它，再挤也看得到开头。短名字不加最小宽度，免得留空白。
+ */
+function ResponderName({ name }: { name: string }) {
+  return (
+    <span data-responder-name className="max-w-36 min-w-0 truncate" style={Array.from(name).length > 3 ? { minWidth: "3em" } : undefined}>
+      {name}
+    </span>
+  );
+}
+
+/** 底栏按钮：没点名时是主 Agent（可点开选择器）；点名后强调底色 + 名字 + ×。名字截断，全名在悬停与读屏里 */
 export function ResponderControl({ main, current, options, locked, onOpen, onClear, disabled }: ResponderProps & { onOpen: () => void; onClear: () => void; disabled?: boolean }) {
   const who = current ?? main;
   const pickable = options.length > 0;
@@ -38,7 +50,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
     return (
       <span data-agent-badge title={t("这条消息由「{name}」回答", { name: who.name })} className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption text-ink-2">
         <AgentAvatar {...agentAvatarProps(who)} size="2xs" />
-        <span className="hidden max-w-36 min-w-0 truncate @min-[400px]:inline">{who.name}</span>
+        <ResponderName name={who.name} />
       </span>
     );
   return (
@@ -60,7 +72,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
         )}
       >
         <AgentAvatar {...agentAvatarProps(who)} size="2xs" />
-        <span className="hidden max-w-36 min-w-0 truncate @min-[400px]:inline">{who.name}</span>
+        <ResponderName name={who.name} />
         {!current && <ChevronDown className="size-3 shrink-0 text-ink-3" />}
       </button>
       {current && (

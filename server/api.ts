@@ -1457,6 +1457,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ...(b.attachments?.length ? { uploadIds: b.attachments } : {}),
           ...(b.references?.length ? { referenceIds: b.references } : {}),
           ...(b.reasoningLevel ? { reasoningLevel: b.reasoningLevel } : {}),
+          // 发送人的界面语言：判断不出这条消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts）
+          locale: requestLocale(req),
         };
         const cardText = b.cardAction ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req)) : null;
         const request: RunRequest = cardText !== null

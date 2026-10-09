@@ -166,6 +166,19 @@ test("图标：发布时把 manifest.icon 内联成 data URL（主应用 CSP 只
   assert.equal((await apps.catalog(a)).find((x) => x.ref === apps.refOf(big.id))!.iconUrl, undefined);
 });
 
+test("图标：模板自带的中性占位图标（data-kumi-placeholder）不内联——没换图标的应用由 Kumi 画首字 + 底色", async () => {
+  const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
+  const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
+  const { parseManifest } = await import("../server/engine/apps/manifest");
+  const { readFileSync } = await import("node:fs");
+  const placeholder = readFileSync(new URL("../server/engine/builtin-skills/app-creator/templates/vite-ts/public/icon.svg", import.meta.url));
+  const app = await publishFilesAsApp(a, platformPublishConfig()!, "placeholder-icon", { "/index.html": Buffer.from("<h1/>"), "/icon.svg": placeholder }, {
+    manifest: parseManifest({ manifestVersion: 2, name: "没换图标", icon: "icon.svg" }),
+  });
+  assert.equal(app.data.iconData, undefined);
+  assert.equal((await apps.catalog(a)).find((x) => x.ref === apps.refOf(app.id))!.iconUrl, undefined);
+});
+
 test("菜单排序一次提交：按给定顺序重排固定的应用（原子操作）；不是自己固定的应用忽略", async () => {
   const x = await publishTestApp(a, "order-x");
   const y = await publishTestApp(a, "order-y");

@@ -8,6 +8,7 @@
 //   「权限」行（编辑页「高级 · 权限」那一组）：模型要全开、描述没需要就全关，原地改；运行限制默认 200 轮、6 小时；
 //   取消新建问「放弃这个新 Agent？」；试用里等你回答时刷新编辑页，试用会话接回（提问还在）；等你回答时底栏计时停住、
 //   试用栏底栏的运行状态在 1280×800 / 1280×640 / 420 不截断；回答后「用时」的悬停提示写「另等你 N」。
+// 编辑页「高级 · 权限」的「允许保存记忆」与新建页同一条规则：随时可开、一并打开长期记忆；关掉不动长期记忆；关掉长期记忆它跟着关；保存重载一致。
 // 几何：1280×800、1280×640、420×800 × 中英日：新建页（描述、确认卡、头像弹层）与编辑页 4 个页签——不裁切、没有横向滚动、
 // 弹层在窗口里、小尺寸头像可读（侧栏 16px 的图片头像回落成首字）。
 // 实测改前改后：编辑页每个页签的设置项数、说明文字段数、屏数（滚动高度 ÷ 可视高度）。
@@ -613,6 +614,73 @@ try {
     await drawer.getByRole("cell", { name: "图片", exact: true }).waitFor();
   });
   await p.keyboard.press("Escape");
+  // 编辑页「高级 · 权限」的「允许保存记忆」与新建页「调整」同一条规则（shared/agent-memory.ts）：随时可开、打开时一并打开长期记忆；
+  // 关掉它不动长期记忆；在「能力」里关掉长期记忆，它跟着关；保存、重新载入后一致
+  await step("编辑页-允许保存记忆随时可开，与长期记忆联动", async () => {
+    const memWrite = () => p.getByRole("switch", { name: "允许保存记忆" });
+    const memOn = () => p.getByRole("switch", { name: "使用长期记忆" });
+    const checked = async (sw) => (await sw.getAttribute("aria-checked")) === "true";
+    const openAdvanced = async () => {
+      await p.getByRole("tab", { name: "高级" }).click();
+      const b = p.getByRole("button", { name: /^权限/ });
+      if ((await b.getAttribute("aria-expanded")) === "false") await b.click();
+      await memWrite().waitFor();
+    };
+    const openCaps = async () => {
+      await p.getByRole("tab", { name: /^能力/ }).click();
+      await memOn().waitFor();
+    };
+    const save = async () => {
+      await p.locator('header[aria-label="编辑器页头"]').getByRole("button", { name: "保存", exact: true }).click();
+      await p.getByText("Agent 已保存").last().waitFor();
+      await p.waitForTimeout(300);
+      return (await api("GET", `/resources/${agentId}`)).body.data;
+    };
+    await p.goto(base + `/#/agents/${agentId}?tab=capabilities`);
+    await memOn().waitFor();
+    // 起点：长期记忆关（新建时去掉了长期记忆芯片）
+    if (await checked(memOn())) {
+      await memOn().click();
+      await save();
+    }
+    await openAdvanced();
+    check(await memWrite().isEnabled(), "长期记忆关着时「允许保存记忆」不应灰掉");
+    await p.getByText("打开时会一并打开「使用长期记忆」").waitFor();
+    check(!(await p.getByText("先在「能力」里开启", { exact: false }).count()), "不应再让人去「能力」里先开长期记忆");
+    await memWrite().click();
+    check(await checked(memWrite()), "打开后应是开着的");
+    await shot("编辑页-打开允许保存记忆");
+    await openCaps();
+    check(await checked(memOn()), "打开允许保存记忆应一并打开长期记忆");
+    await shot("编辑页-能力里长期记忆跟着开");
+    // 关掉允许保存记忆，长期记忆不动
+    await openAdvanced();
+    await memWrite().click();
+    await openCaps();
+    check(await checked(memOn()), "关掉允许保存记忆不应动长期记忆");
+    // 再打开、保存、重新载入：两个都开
+    await openAdvanced();
+    await memWrite().click();
+    let d = await save();
+    check(d.memoryEnabled === true && d.memoryWrite === true, "保存后应两个都开：" + JSON.stringify([d.memoryEnabled, d.memoryWrite]));
+    await p.reload();
+    await openAdvanced();
+    check(await checked(memWrite()), "重新载入后允许保存记忆应开着");
+    // 在「能力」里关掉长期记忆：允许保存记忆跟着关
+    await openCaps();
+    check(await checked(memOn()), "重新载入后长期记忆应开着");
+    await memOn().click();
+    await openAdvanced();
+    check(!(await checked(memWrite())), "关掉长期记忆后允许保存记忆应跟着关");
+    await p.getByText("打开时会一并打开「使用长期记忆」").waitFor();
+    d = await save();
+    check(d.memoryEnabled === false && d.memoryWrite === false, "保存后应两个都关：" + JSON.stringify([d.memoryEnabled, d.memoryWrite]));
+    await p.reload();
+    await openAdvanced();
+    check(!(await checked(memWrite())), "重新载入后允许保存记忆应关着");
+    await openCaps();
+    check(!(await checked(memOn())), "重新载入后长期记忆应关着");
+  });
   // 抽屉关掉后焦点回到「历史版本」按钮：等它落定再测聚焦
   await p.waitForTimeout(600);
   await step("首页去选择模型-打开基本页签并聚焦模型", async () => {

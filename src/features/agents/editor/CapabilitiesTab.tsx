@@ -1,5 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { ArrowUpRight, BookOpen, Plug, Plus, Server, Wrench, X } from "lucide-react";
+import { memoryFlags, setMemoryEnabled } from "../../../../shared/agent-memory";
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { readOnlyGuard } from "@/components/readOnly";
@@ -131,7 +132,7 @@ export function CapabilitiesTab(props: SectionProps) {
               </>
             }
           >
-            <Switch checked={d.memoryEnabled} onCheckedChange={(v) => form.set("memoryEnabled", v)} aria-label={FIELD_LABEL.memoryEnabled} {...guard} />
+            <Switch checked={d.memoryEnabled} onCheckedChange={(v) => form.update(setMemoryEnabled(memoryFlags(d), v))} aria-label={FIELD_LABEL.memoryEnabled} {...guard} />
           </SwitchRow>
         </div>
       </Group>

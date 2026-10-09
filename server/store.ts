@@ -19,6 +19,7 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import { AVATAR_DATA_LIMITS, AVATAR_THUMB_LIMITS, checkAvatarImage, isAgentIconName, isSingleEmoji } from "../shared/agent-avatar.ts";
+import { clampMemory } from "../shared/agent-memory.ts";
 import { isBuiltinProvider } from "./engine/catalog";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { RUN_LIMITS } from "../shared/types";
@@ -658,7 +659,8 @@ export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key])
 export async function validateResource(ctx: Context, kind: Kind, input: any, boundRefs: Set<string> = new Set()): Promise<any> {
   let data: any;
   if (kind === "agent") {
-    data = parse(agentSchema, input);
+    // 保存记忆要有长期记忆（shared/agent-memory.ts，与新建页、编辑页同一条规则）：没开长期记忆时一律存成关
+    data = clampMemory<any>(parse(agentSchema, input));
     for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
     if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");
   } else if (kind === "tool") {

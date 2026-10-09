@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
+import { memoryFlags, setMemoryWrite } from "../../../../shared/agent-memory";
 import type { AgentConfig } from "../../../../shared/types";
 import { Pick } from "@/components/Field";
 import { readOnlyGuard } from "@/components/readOnly";
@@ -23,7 +24,7 @@ const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?
 /** 各组标题行右侧的摘要（收起时也看得到现在是什么设置） */
 export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   if (group === "permissions") {
-    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator, d.tableWrite && FIELD_LABEL.tableWrite].filter(Boolean);
+    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && d.memoryEnabled && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator, d.tableWrite && FIELD_LABEL.tableWrite].filter(Boolean);
     const solo = d.soloMode ? t("Solo 开") : t("Solo 关");
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length > (d.soloMode ? 1 : 0) ? [t("{n} 项已开启", { n: on.length })] : [])].join(" · ");
@@ -85,8 +86,6 @@ function Disclosure({ id, title, summary, open, onToggle, children }: { id: stri
 function Permissions({ form, readOnly, data, agentId }: SectionProps) {
   const d = form.draft;
   const guard = readOnlyGuard(readOnly);
-  // 有权限但条件不满足才禁用（spec §14.1 规则 2）；查看者一律只读不置灰
-  const writeBlocked = !readOnly && !d.memoryEnabled;
   const [confirmEl, ask] = useConfirm();
   return (
     <div className="flex flex-col gap-3">
@@ -119,9 +118,10 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
           id={fieldDomId("memoryWrite")}
           title={FIELD_LABEL.memoryWrite}
           description={t("把你明确要它记住的事写进专属记忆，随时可以查看和删除。")}
-          note={writeBlocked ? t("先在「能力」里开启「{field}」", { field: FIELD_LABEL.memoryEnabled }) : undefined}
+          note={!d.memoryEnabled ? t("打开时会一并打开「{field}」", { field: FIELD_LABEL.memoryEnabled }) : undefined}
         >
-          <Switch checked={d.memoryWrite} disabled={writeBlocked} onCheckedChange={(v) => form.set("memoryWrite", v)} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
+          {/* 随时可开：打开时一并打开长期记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
+          <Switch checked={d.memoryWrite && d.memoryEnabled} onCheckedChange={(v) => form.update(setMemoryWrite(memoryFlags(d), v))} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
         </SwitchRow>
         <SwitchRow id={fieldDomId("sandboxTools")} title={FIELD_LABEL.sandboxTools} description={t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。")}>
           <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />

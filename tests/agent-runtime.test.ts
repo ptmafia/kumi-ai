@@ -53,10 +53,10 @@ test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明
   assert.doesNotMatch(html, /aria-label="Solo 模式"/, "收起时不渲染开关");
 });
 
-test("AdvancedTab 权限：长期记忆关闭时「允许保存记忆」禁用并说明原因；查看者不禁用（只读 ≠ 禁用）", () => {
+test("AdvancedTab 权限：长期记忆关闭时「允许保存记忆」不禁用、说明打开会一并打开长期记忆（tests/agent-memory.test.ts）；查看者只读不禁用", () => {
   const editor = advanced(form({ memoryEnabled: false, memoryWrite: true }));
-  assert.match(editor, /<button[^>]*disabled=""[^>]*aria-label="允许保存记忆"/);
-  assert.match(editor, /先在「能力」里开启「使用长期记忆」/);
+  assert.doesNotMatch(editor.match(/<button[^>]*aria-label="允许保存记忆"[^>]*>/)?.[0] ?? "", /\sdisabled=""/);
+  assert.match(editor, /打开时会一并打开「使用长期记忆」/);
   const viewer = advanced(form({ memoryEnabled: false, memoryWrite: true }), true);
   const sw = viewer.match(/<button[^>]*aria-label="允许保存记忆"[^>]*>/)?.[0] ?? "";
   assert.ok(sw, "找得到开关");

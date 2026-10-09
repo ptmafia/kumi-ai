@@ -94,6 +94,7 @@
 - 都需要编辑者以上；模型连接、工具、MCP 只有所有者能建和改；系统集成带 `secret`（工作空间凭据）时只有所有者能写。
 - Agent 的 `data.status` 由服务端决定：新建是 `draft`，**新建时传 `status: "ready"` 返回 400 `use_publish`**（提示先创建、再调 `POST /agents/:id/publish`，发布要经过发布前检查；2026-10-09 起，以前是静默改成草稿）；`PUT` 保留原状态（传什么都不改，编辑器里可能是过期的状态），只能经 `/agents/:id/publish|unpublish` 切换。
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
+- Agent 的 `data.memoryWrite`（允许保存记忆）要有 `data.memoryEnabled`（长期记忆，默认开）：两个同时给、`memoryEnabled: false` 时 `memoryWrite` 存成 `false`（`shared/agent-memory.ts`，与编辑页同一条规则）。
 - Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
 - bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。

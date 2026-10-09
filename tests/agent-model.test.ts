@@ -102,17 +102,17 @@ test("isDirty：老数据缺 artifactEnabled / starters / autoApprove / subAgent
 });
 
 test("FIELD_LABEL：字段名的唯一来源，与表单上的标签一致（单位和「可选」不写进字段名）", () => {
-  assert.equal(FIELD_LABEL.prompt, "它负责做什么");
+  assert.equal(FIELD_LABEL.prompt, "指令");
   assert.equal(FIELD_LABEL.description, "一句话介绍");
   assert.equal(FIELD_LABEL.avatar, "头像");
-  assert.equal(FIELD_LABEL.timeoutSeconds, "运行时间上限");
-  assert.equal(FIELD_LABEL.approvalTimeoutSeconds, "等你处理的时长上限");
-  assert.equal(FIELD_LABEL.memoryWrite, "允许保存记忆");
-  assert.equal(FIELD_LABEL.model, "指定模型");
+  assert.equal(FIELD_LABEL.timeoutSeconds, "运行超时");
+  assert.equal(FIELD_LABEL.approvalTimeoutSeconds, "确认超时");
+  assert.equal(FIELD_LABEL.memoryWrite, "保存记忆");
+  assert.equal(FIELD_LABEL.model, "模型名称");
   // 设置清晰度走查：不露 Temperature / tokens 这类术语
-  assert.equal(FIELD_LABEL.temperature, "回答的随机性");
-  assert.equal(FIELD_LABEL.maxTokens, "单次回复长度上限");
-  assert.equal(FIELD_LABEL.reasoningLevel, "深度思考");
+  assert.equal(FIELD_LABEL.temperature, "温度");
+  assert.equal(FIELD_LABEL.maxTokens, "最大回复长度");
+  assert.equal(FIELD_LABEL.reasoningLevel, "思考等级");
 });
 
 test("isDirty：名称首尾空白、空的开场问题、数字写法差异（12 与 12.0）都不算改动", () => {
@@ -153,7 +153,7 @@ test("validateAgent：名称和提示词必填（只有空白也不行），长�
   assert.equal(validateAgent({ ...valid(), name: "名".repeat(81) }).name, "名称最多 80 个字");
   assert.equal(validateAgent({ ...valid(), name: " " + "名".repeat(80) + " " }).name, undefined);
   assert.equal(validateAgent({ ...valid(), description: "字".repeat(601) }).description, "一句话介绍最多 600 个字");
-  assert.equal(validateAgent({ ...valid(), prompt: "字".repeat(40001) }).prompt, "「它负责做什么」最多 40000 个字");
+  assert.equal(validateAgent({ ...valid(), prompt: "字".repeat(40001) }).prompt, "「指令」最多 40000 个字");
   assert.equal(validateAgent({ ...valid(), model: "m".repeat(201) }).model, "模型名称最多 200 个字");
 });
 
@@ -327,21 +327,21 @@ test("Phase 9：normalizeAgent 把缺失的 sandboxTools 读成 false（默认�
   assert.equal(normalizeAgent({}).sandboxTools, false);
   assert.equal(normalizeAgent({ sandboxTools: true } as any).sandboxTools, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("sandboxTools"));
-  assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "能运行代码、处理文件（沙箱）");
+  assert.equal((FIELD_LABEL as Record<string, string>).sandboxTools, "代码执行");
 });
 
 test("skillCreator：缺失读成 false（默认关），DRAFT_KEYS 与 FIELD_LABEL 都有这个字段", () => {
   assert.equal(normalizeAgent({}).skillCreator, false);
   assert.equal(normalizeAgent({ skillCreator: true } as any).skillCreator, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("skillCreator"));
-  assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "能创建技能");
+  assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "技能构建");
 });
 
 test("Solo：normalizeAgent 缺失读成 false；字段与标签齐全；数字范围放宽到 200 轮 / 21600 秒（6 小时）", () => {
   assert.equal(normalizeAgent({}).soloMode, false);
   assert.equal(normalizeAgent({ soloMode: true } as any).soloMode, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("soloMode"));
-  assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "全自动运行");
+  assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "自动运行");
   assert.equal(NUMBER_FIELDS.maxTurns.max, 200);
   assert.equal(NUMBER_FIELDS.timeoutSeconds.max, 21600);
 });
@@ -361,7 +361,7 @@ test("系统集成：integrationIds 缺失读成 []、上限 10、字段与标�
   assert.equal(normalizeAgent({ integrationCreator: true } as any).integrationCreator, true);
   for (const k of ["integrationIds", "integrationCreator"]) assert.ok((DRAFT_KEYS as readonly string[]).includes(k), k);
   assert.equal((FIELD_LABEL as Record<string, string>).integrationIds, "系统集成");
-  assert.equal((FIELD_LABEL as Record<string, string>).integrationCreator, "能接入新系统");
+  assert.equal((FIELD_LABEL as Record<string, string>).integrationCreator, "集成构建");
   const ok = { ...valid(), integrationIds: Array.from({ length: 10 }, (_, i) => `int_${i}`) };
   assert.equal(validateAgent(ok).integrationIds, undefined);
   assert.equal(validateAgent({ ...ok, integrationIds: [...ok.integrationIds, "int_x"] }).integrationIds, "最多选 10 个系统集成");

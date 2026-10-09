@@ -54,7 +54,7 @@ export function BasicTab({ form, readOnly, data }: SectionProps) {
         </div>
         {form.shown.name && <FieldError id={`${fieldDomId("name")}-error`}>{form.shown.name}</FieldError>}
       </div>
-      <FormField field="prompt" label={FIELD_LABEL.prompt} error={form.shown.prompt} counter={d.prompt.length > LIMITS.prompt * 0.8 ? `${d.prompt.length} / ${LIMITS.prompt}` : undefined}>
+      <FormField field="prompt" label={FIELD_LABEL.prompt} help={t("告诉 Agent 它负责做什么、怎么做；每次会话都会带上。")} error={form.shown.prompt} counter={d.prompt.length > LIMITS.prompt * 0.8 ? `${d.prompt.length} / ${LIMITS.prompt}` : undefined}>
         {(a) => (
           <Textarea
             {...a}

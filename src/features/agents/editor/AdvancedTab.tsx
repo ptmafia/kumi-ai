@@ -28,22 +28,22 @@ const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?
 export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   if (group === "permissions") {
     // 设置清晰度走查 A-04：以前写「Solo 开 · … · N 项已开启」——Solo 既单独写又算进 N 项（数了两次），N 项也看不出是哪几项。
-    // 现在：全自动开 / 关 · 免确认工具数 · 开着的能力直接列名字（与新建页「权限」行同一套短名）
+    // 现在：自动运行开 / 关 · 免确认工具数 · 开着的能力直接列名字（与新建页「权限」行同一套短名）
     const on = [
-      d.sandboxTools ? (d.sandboxConfirm ? t("能运行代码（操作也确认）") : t("能运行代码")) : null,
-      d.memoryWrite && d.memoryEnabled ? t("可保存记忆") : null,
-      d.skillCreator ? t("能创建技能") : null,
-      d.appCreator && d.sandboxTools ? t("能做应用") : null,
-      d.integrationCreator ? t("能接入新系统") : null,
-      d.tableWrite ? t("能改数据表") : null,
+      d.sandboxTools ? (d.sandboxConfirm ? t("代码执行（执行前确认）") : FIELD_LABEL.sandboxTools) : null,
+      d.memoryWrite && d.memoryEnabled ? FIELD_LABEL.memoryWrite : null,
+      d.skillCreator ? FIELD_LABEL.skillCreator : null,
+      d.appCreator && d.sandboxTools ? FIELD_LABEL.appCreator : null,
+      d.integrationCreator ? FIELD_LABEL.integrationCreator : null,
+      d.tableWrite ? FIELD_LABEL.tableWrite : null,
     ].filter(Boolean);
-    const solo = d.soloMode ? t("全自动运行开") : t("全自动运行关");
+    const solo = d.soloMode ? t("自动运行开") : t("自动运行关");
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length ? [on.join(t("、"))] : [])].join(" · ");
   }
   if (group === "limits") {
     const sec = Number(d.timeoutSeconds.trim());
-    return t("最多 {turns} 轮 · {time} · 深度思考{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
+    return t("最多 {turns} 轮 · {time} · 思考{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
   }
   const n = cleanTemplates(d.promptTemplates).length;
   return n === 1 ? t("1 条") : t("{n} 条", { n });
@@ -115,9 +115,9 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
               // 打开会让所有使用这个 Agent 的人的工具调用都不再确认：先说清楚再开；关闭是收紧，直接生效
               v
                 ? ask({
-                    title: t("开启全自动运行？"),
+                    title: t("开启自动运行？"),
                     description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，工具调用都不再等人确认，只记录在审计里。开启前确认它的工具和权限可以无人值守地运行。"),
-                    confirmLabel: t("开启全自动运行"),
+                    confirmLabel: t("开启自动运行"),
                     onConfirm: async () => form.set("soloMode", true),
                   })
                 : form.set("soloMode", false)
@@ -239,7 +239,7 @@ function Limits({ form, readOnly, data }: SectionProps) {
   return (
     <div className="flex flex-col gap-4 pt-3">
       {d.providerId !== "demo" && (
-        <FormField field="model" label={FIELD_LABEL.model} help={t("一般留空，用模型连接里设好的模型。同一个连接下想换另一个模型时，填服务商给的模型名。")} error={form.shown.model}>
+        <FormField field="model" label={FIELD_LABEL.model} help={t("一般留空，用模型连接里设好的模型。同一个连接下想换另一个模型时，填服务商给的模型名称。")} error={form.shown.model}>
           {(a) => (
             <Input
               {...a}
@@ -254,7 +254,7 @@ function Limits({ form, readOnly, data }: SectionProps) {
         </FormField>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("越高想得越久、回答越慢、费用越高。会话里可以只对某一条消息调高。")}>
+        <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("模型回答前想多久。越高想得越久、回答越慢、费用越高；会话里可以只对某一条消息调高。")}>
           {(a) => (
             <Pick
               label={FIELD_LABEL.reasoningLevel}
@@ -267,7 +267,7 @@ function Limits({ form, readOnly, data }: SectionProps) {
           )}
         </FormField>
         {/* 深度思考打开时，Anthropic 等模型不接受随机性（server/engine/generation.ts）：写明，不让它悄悄不生效 */}
-        <NumberInput form={form} field="temperature" readOnly={readOnly} note={d.reasoningLevel !== "off" && !hint ? t("深度思考打开时，部分模型会忽略这项。") : undefined} />
+        <NumberInput form={form} field="temperature" readOnly={readOnly} note={d.reasoningLevel !== "off" && !hint ? t("思考等级不是「关闭」时，部分模型会忽略温度。") : undefined} />
         <NumberInput form={form} field="maxTurns" readOnly={readOnly} />
         <NumberInput form={form} field="timeoutSeconds" readOnly={readOnly} />
         <NumberInput form={form} field="maxTokens" readOnly={readOnly} />

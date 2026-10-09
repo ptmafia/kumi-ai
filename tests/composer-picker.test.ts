@@ -56,15 +56,15 @@ test("提示语教用法；底栏「+」菜单、深度思考、确认方式依�
   const order = ["aria-label=\"添加附件、引用资产、使用技能或模板\"", "data-reasoning", "data-approval-mode", "aria-label=\"发送\""].map((s) => html.indexOf(s));
   assert.ok(order.every((x) => x > 0), JSON.stringify(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.match(html, /深度思考：中/);
-  assert.match(html, /外部操作才确认/);
+  assert.match(html, /思考：中/);
+  assert.match(html, /重要操作时询问/);
   assert.doesNotMatch(html, /沙箱|Solo/, "按结果命名，不露沙箱 / Solo");
 });
 
 test("深度思考只在传了 reasoning 时显示（模型支持时由调用方传）；改过的高亮并说明只对这一条生效", () => {
   assert.doesNotMatch(render({}), /data-reasoning/);
   const html = render({ reasoning: { value: "high", agentLevel: "off", onChange: noop } });
-  assert.match(html, /深度思考：高/);
+  assert.match(html, /思考：高/);
   assert.match(html, /data-reasoning="override"/);
   assert.match(html, /只对这一条消息生效/);
 });
@@ -72,7 +72,7 @@ test("深度思考只在传了 reasoning 时显示（模型支持时由调用方
 test("确认方式：没有编辑 Agent 权限时只读显示，并说明谁能改", () => {
   const html = render({ approval: { value: "solo", canChange: false } });
   assert.match(html, /data-approval-mode="solo"/);
-  assert.match(html, /全自动/);
+  assert.match(html, /自动运行/);
   assert.match(html, /只有能编辑这个 Agent 的人能改/);
 });
 
@@ -124,12 +124,12 @@ test("输入框底栏的运行状态：数失败、等你处理，写总时长�
   assert.doesNotMatch(idle, /<button/);
 });
 
-test("确认方式：Agent 没有执行环境工具时只列「逐次确认 / 全自动」，「外部操作才确认」显示成「逐次确认」（两者此时完全一样）", () => {
+test("确认方式：Agent 没有执行环境工具时只列「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」（两者此时完全一样）", () => {
   assert.deepEqual(approvalChoices("sandbox", false).options.map((o) => o.value), ["ask", "solo"]);
   assert.equal(approvalChoices("sandbox", false).shown, "ask");
   assert.equal(approvalChoices("solo", false).shown, "solo");
   assert.deepEqual(approvalChoices("sandbox", true).options.map((o) => o.value), ["ask", "sandbox", "solo"]);
   const html = render({ approval: { value: "sandbox", canChange: true, onChange: noop, sandbox: false } });
   assert.match(html, /data-approval-mode="ask"/);
-  assert.match(html, /逐次确认/);
+  assert.match(html, /始终询问/);
 });

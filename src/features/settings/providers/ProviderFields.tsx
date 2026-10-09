@@ -172,7 +172,7 @@ export function ProviderFields({
         <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("模型能力")}</legend>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsReasoning} onCheckedChange={(v) => set("supportsReasoning", !!v)} />
-          {t("支持深度思考（勾选后可以在 Agent 里设置深度思考）")}
+          {t("推理模型（勾选后可以在 Agent 里设置思考等级）")}
         </label>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsImages} onCheckedChange={(v) => set("supportsImages", !!v)} />

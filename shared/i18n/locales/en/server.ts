@@ -529,5 +529,9 @@ const dict: Record<string, string> = {
   "还有必填的额外请求头没有填写": "Some required extra headers haven't been set",
   "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）": "New agents start as drafts and can't be created as published. Create it first, then call POST /agents/:id/publish (runs the publish checks).",
   "还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在执行环境里开发应用": "No execution service yet: set one up in \"Workspace settings → Execution service\" so agents can build apps in the execution environment",
+  "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或换用应用构建助手": "This agent can't build apps yet: turn on \"App builder\" in its settings, or use the app builder assistant.",
+  "当前 Agent 已关闭「技能构建」": "This agent has \"Skill builder\" turned off",
+  "当前 Agent 已关闭「集成构建」": "This agent has \"Integration builder\" turned off",
+  "当前 Agent 已关闭「数据表写入」": "This agent has \"Write to tables\" turned off",
 };
 export default dict;

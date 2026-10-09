@@ -35,11 +35,11 @@ test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型�
   assert.equal(SETTINGS_LABEL["api-keys"], "API Key");
 });
 
-test("providerPills：协议、API Key 状态、深度思考 / 看图片能力、上下文（spec §12.2 新增后两项；术语标签带悬停说明）", () => {
+test("providerPills：协议、API Key 状态、推理模型 / 看图片能力、上下文（spec §12.2 新增后两项；术语标签带悬停说明）", () => {
   assert.deepEqual(providerPills(provider()).map((p) => [p.tone, p.label]), [
     ["neutral", "OpenAI 兼容"],
     ["ok", "API Key 已保存"],
-    ["neutral", "深度思考"],
+    ["neutral", "推理模型"],
     ["neutral", "128k 上下文"],
   ]);
   assert.deepEqual(providerPills(provider({ protocol: "openrouter", supportsReasoning: false, supportsImages: true, contextWindow: 200000 }, { hasSecret: false })).map((p) => p.label), [
@@ -49,7 +49,7 @@ test("providerPills：协议、API Key 状态、深度思考 / 看图片能力�
     "200k 上下文",
   ]);
   assert.equal(contextLabel(1048576), "1049k 上下文");
-  assert.ok(providerPills(provider()).filter((p) => /深度思考|上下文/.test(p.label)).every((p) => p.title), "术语标签有悬停说明");
+  assert.ok(providerPills(provider()).filter((p) => /推理模型|上下文/.test(p.label)).every((p) => p.title), "术语标签有悬停说明");
 });
 
 test("withProtocol：只有新建时切换协议会覆盖 Base URL（基线 §6）", () => {

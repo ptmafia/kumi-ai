@@ -87,11 +87,11 @@ type Props = {
   onRemoveReference?: (id: string) => void;
   /** 发送失败后查到已经看不到的引用（删除 / 取消分享）：标签标红 */
   unavailableReferences?: ReadonlySet<string>;
-  /** 深度思考（只在模型支持时传）：value 为 null 表示跟随 Agent 设置；改了只对下一条消息生效 */
+  /** 思考等级（只在推理模型时传）：value 为 null 表示跟随 Agent 设置；改了只对下一条消息生效 */
   reasoning?: { value: ReasoningLevel | null; agentLevel: ReasoningLevel; onChange: (v: ReasoningLevel | null) => void };
   /**
    * 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时）；
-   * sandbox：Agent 有执行环境工具、且工作空间配好了执行服务（否则不列「外部操作才确认」）
+   * sandbox：Agent 有执行环境工具、且工作空间配好了执行服务（否则不列「重要操作时询问」）
    */
   approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean };
   /**
@@ -133,14 +133,14 @@ const REASONING_LABEL = Object.fromEntries(REASONING_OPTIONS.map((o) => [o.value
 
 /**
  * 确认方式的三档，按「会发生什么」命名（docs/ui-patterns.md「设置的命名与说明」）。Agent 没有执行环境工具时
- * 「外部操作才确认」与「逐次确认」完全一样，底栏只列两档、显示成「逐次确认」（approvalChoices）。
+ * 「重要操作时询问」与「始终询问」完全一样，底栏只列两档、显示成「始终询问」（approvalChoices）。
  */
 export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: string }[] = [
-  { value: "ask", label: t("逐次确认"), description: t("要确认的操作都先问你，在执行环境里跑命令、改文件也问") },
-  { value: "sandbox", label: t("外部操作才确认"), description: t("在隔离的执行环境里跑命令、改文件直接做；写入外部系统、发出去的操作仍先问你") },
-  { value: "solo", label: t("全自动"), description: t("不停下来问你，所有操作直接执行（包括写入外部系统），每一步都留记录；适合你不在场时跑完整个任务") },
+  { value: "ask", label: t("始终询问"), description: t("要确认的操作都先问你，代码执行也问") },
+  { value: "sandbox", label: t("重要操作时询问"), description: t("在隔离的执行环境里执行代码、改文件直接做；写入外部系统、发出去的操作仍先问你") },
+  { value: "solo", label: t("自动运行"), description: t("不停下来问你，所有操作直接执行（包括写入外部系统），每一步都留记录；适合你不在场时跑完整个任务") },
 ];
-/** 底栏列出的档位与当前显示的档位：没有执行环境工具时只有「逐次确认 / 全自动」，「外部操作才确认」显示成「逐次确认」 */
+/** 底栏列出的档位与当前显示的档位：没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」 */
 export function approvalChoices(value: ApprovalMode, sandbox: boolean): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
   if (sandbox) return { options: APPROVAL_MODES, shown: value };
   return { options: APPROVAL_MODES.filter((m) => m.value !== "sandbox"), shown: value === "sandbox" ? "ask" : value };
@@ -635,7 +635,7 @@ const BAR_BUTTON = "h-7 min-w-0 shrink-0 gap-1 rounded-md px-1.5 text-caption fo
 function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable<Props["reasoning"]> & { disabled?: boolean }) {
   const level = value ?? agentLevel;
   const overridden = value !== null && value !== agentLevel;
-  const label = t("深度思考：{level}", { level: REASONING_LABEL[level] });
+  const label = t("思考：{level}", { level: REASONING_LABEL[level] });
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -644,8 +644,8 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
           size="sm"
           disabled={disabled}
           data-reasoning={overridden ? "override" : "agent"}
-          aria-label={overridden ? t("深度思考：{level}（只对这一条消息生效）", { level: REASONING_LABEL[level] }) : label}
-          title={overridden ? t("只对这一条消息生效，发送后恢复 Agent 的设置") : t("深度思考：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
+          aria-label={overridden ? t("思考等级：{level}（只对这一条消息生效）", { level: REASONING_LABEL[level] }) : label}
+          title={overridden ? t("只对这一条消息生效，发送后恢复 Agent 的设置") : t("思考等级：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
           className={cn(BAR_BUTTON, overridden && "bg-accent-soft text-accent-ink hover:text-accent-ink")}
         >
           <Brain className="size-3.5" />
@@ -654,7 +654,7 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-64">
-        <DropdownMenuLabel>{t("深度思考 · 只对这一条消息生效")}</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("思考等级 · 只对这一条消息生效")}</DropdownMenuLabel>
         <p className="m-0 px-2 pb-1.5 text-caption text-ink-3">{t("越高想得越久、回答越慢、费用越高。")}</p>
         <DropdownMenuRadioGroup value={value ?? "__agent"} onValueChange={(v) => onChange(v === "__agent" ? null : (v as ReasoningLevel))}>
           <DropdownMenuRadioItem value="__agent">{t("跟随 Agent 设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
@@ -675,16 +675,16 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
   const current = APPROVAL_MODES.find((m) => m.value === shown) ?? APPROVAL_MODES[0];
   const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
   const heading = t("确认方式 · 作用于这个会话");
-  // 换成全自动会让这个会话里的写操作都不再问人：先说清楚再换；收紧（换回逐次确认）直接生效
+  // 换成自动运行会让这个会话里的写操作都不再问人：先说清楚再换；收紧（换回始终询问）直接生效
   const [confirmEl, ask] = useConfirm();
   const pick = (v: ApprovalMode) => {
-    // 和实际存的值比（没有执行环境工具时「外部操作才确认」显示成「逐次确认」，点「逐次确认」照样存成 ask）
+    // 和实际存的值比（没有执行环境工具时「重要操作时询问」显示成「始终询问」，点「始终询问」照样存成 ask）
     if (v === value) return;
     if (v !== "solo") return onChange?.(v);
     ask({
-      title: t("换成全自动？"),
+      title: t("切换到自动运行？"),
       description: t("这个会话里，Agent 会直接执行所有操作，包括写入外部系统、发出消息，不再先问你；每一步都会留记录。随时可以换回来。"),
-      confirmLabel: t("换成全自动"),
+      confirmLabel: t("切换到自动运行"),
       tone: "primary",
       onConfirm: async () => onChange?.("solo"),
     });

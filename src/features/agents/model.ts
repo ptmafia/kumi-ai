@@ -109,32 +109,32 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   avatar: t("头像"),
   starters: t("开场问题"),
   promptTemplates: t("提示词模板"),
-  prompt: t("它负责做什么"),
+  prompt: t("指令"),
   skillIds: t("技能"),
   toolIds: t("工具"),
   mcpIds: "MCP",
   integrationIds: t("系统集成"),
   subAgentIds: t("子 Agent"),
   autoApprove: t("免确认的工具"),
-  memoryEnabled: t("使用长期记忆"),
-  memoryWrite: t("允许保存记忆"),
-  artifactEnabled: t("允许产出资产"),
-  sandboxTools: t("能运行代码、处理文件（沙箱）"),
-  sandboxConfirm: t("运行代码、改文件前也要确认"),
-  skillCreator: t("能创建技能"),
-  appCreator: t("能做应用"),
-  integrationCreator: t("能接入新系统"),
-  tableWrite: t("允许写数据表"),
-  soloMode: t("全自动运行"),
+  memoryEnabled: t("记忆"),
+  memoryWrite: t("保存记忆"),
+  artifactEnabled: t("保存到资产库"),
+  sandboxTools: t("代码执行"),
+  sandboxConfirm: t("代码执行前确认"),
+  skillCreator: t("技能构建"),
+  appCreator: t("应用构建"),
+  integrationCreator: t("集成构建"),
+  tableWrite: t("数据表写入"),
+  soloMode: t("自动运行"),
   interactiveUi: t("交互卡片"),
   providerId: t("模型连接"),
-  model: t("指定模型"),
+  model: t("模型名称"),
   maxTurns: t("最大轮数"),
-  maxTokens: t("单次回复长度上限"),
-  timeoutSeconds: t("运行时间上限"),
-  approvalTimeoutSeconds: t("等你处理的时长上限"),
-  reasoningLevel: t("深度思考"),
-  temperature: t("回答的随机性"),
+  maxTokens: t("最大回复长度"),
+  timeoutSeconds: t("运行超时"),
+  approvalTimeoutSeconds: t("确认超时"),
+  reasoningLevel: t("思考等级"),
+  temperature: t("温度"),
   status: t("状态"),
 };
 
@@ -379,7 +379,7 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
     else if (tpl.content.length > LIMITS.templateContent) e[`promptTemplates.${i}.content`] = t("模板正文最多 {n} 个字", { n: LIMITS.templateContent });
   });
   if (!d.prompt.trim()) e.prompt = t("写一句话说明它负责做什么");
-  else if (d.prompt.length > LIMITS.prompt) e.prompt = t("「它负责做什么」最多 {n} 个字", { n: LIMITS.prompt });
+  else if (d.prompt.length > LIMITS.prompt) e.prompt = t("「指令」最多 {n} 个字", { n: LIMITS.prompt });
   for (const { key } of ID_LISTS) if (d[key].length > LIMITS[key]) e[key] = LIST_TEXT[key].limit(LIMITS[key]);
   if (opts.resources && d.providerId !== "demo" && !opts.resources.some((r) => r.kind === "provider" && r.id === d.providerId))
     e.providerId = t("所选的模型连接已被删除，请重新选择");

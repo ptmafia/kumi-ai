@@ -140,7 +140,7 @@ export function CapabilitiesTab(props: SectionProps) {
           {notes(LISTS)}
         </div>
       </Group>
-      <Group id="defaults" title={t("基础能力")}>
+      <Group id="defaults" title={t("内置能力")}>
         <div className="rounded-lg border border-border-soft bg-surface px-3">
           <SwitchRow id={fieldDomId("interactiveUi")} title={FIELD_LABEL.interactiveUi} description={t("用卡片展示数据和选项，用表单向你提问。")}>
             <Switch checked={d.interactiveUi !== false} onCheckedChange={(v) => form.set("interactiveUi", v)} aria-label={FIELD_LABEL.interactiveUi} {...guard} />
@@ -167,7 +167,7 @@ export function CapabilitiesTab(props: SectionProps) {
       </Group>
       <Group
         id="subagents"
-        title={t("请其他 Agent 帮忙")}
+        title={t("子 Agent")}
         description={t("遇到专门的任务时交给另一个 Agent，最多 5 个。")}
         aside={
           !readOnly && (

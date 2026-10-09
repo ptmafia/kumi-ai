@@ -99,7 +99,7 @@ export function DraftCard({
           {card.source === "draft" ? t("起草稿") : t("手动填写")}
         </StatusPill>
       </header>
-      <Row label={t("它负责做什么")} htmlFor={promptOpen ? cardFieldId("prompt") : undefined}>
+      <Row label={FIELD_LABEL.prompt} htmlFor={promptOpen ? cardFieldId("prompt") : undefined}>
         {promptOpen ? (
           <div className="flex flex-col gap-1.5">
             <Textarea
@@ -359,7 +359,7 @@ function PermissionLine({ card, onChange, data }: { card: CardState; onChange: (
               />
             </label>
           ))}
-          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("需要确认的操作都会先问你。全自动运行和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
+          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("需要确认的操作都会先问你。自动运行和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
         </PopoverContent>
       </Popover>
     </div>

@@ -16,15 +16,15 @@ import { t } from "@/lib/i18n";
 export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: string }> = {
   "skill-creator": {
     name: msg("技能构建"),
-    description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 开启「能创建技能」后自动带上。"),
+    description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 开启「技能构建」后自动带上。"),
   },
   "app-creator": {
     name: msg("应用构建"),
-    description: msg("按需求做成 Kumi 应用并发布。Agent 开启「能做应用」后自动带上。"),
+    description: msg("按需求做成 Kumi 应用并发布。Agent 开启「应用构建」后自动带上。"),
   },
   "integration-creator": {
     name: msg("集成构建"),
-    description: msg("查平台文档，起草接入外部平台的系统集成。Agent 开启「能接入新系统」后自动带上。"),
+    description: msg("查平台文档，起草接入外部平台的系统集成。Agent 开启「集成构建」后自动带上。"),
   },
   // 交互卡片的五个内置技能：Agent 的「交互卡片」开着（默认）时自动带上
   "kumi-cards": { name: msg("交互卡片"), description: msg("什么时候用哪种卡片、卡片里的数字怎么引用、什么时候用表单向你提问。") },
@@ -56,10 +56,10 @@ export function bindableSkills<T extends Resource>(skills: T[], selected: string
 
 /** 编辑页「内置技能」一行（一组一个开关）：名字、说明、联动的开关 */
 export const BUILTIN_GROUP_TEXT: Record<BuiltinGroupId, { name: string; description: string; linked: string }> = {
-  skillCreator: { name: BUILTIN_SKILL_TEXT["skill-creator"].name, description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("就是「高级 · 权限」里的「能创建技能」") },
-  appCreator: { name: BUILTIN_SKILL_TEXT["app-creator"].name, description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("就是「高级 · 权限」里的「能做应用」") },
-  integrationCreator: { name: BUILTIN_SKILL_TEXT["integration-creator"].name, description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("就是「高级 · 权限」里的「能接入新系统」") },
-  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「基础能力」里的「交互卡片」，五个技能一起开关") },
+  skillCreator: { name: BUILTIN_SKILL_TEXT["skill-creator"].name, description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  appCreator: { name: BUILTIN_SKILL_TEXT["app-creator"].name, description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  integrationCreator: { name: BUILTIN_SKILL_TEXT["integration-creator"].name, description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「内置能力」里的「交互卡片」，五个技能一起开关") },
 };
 
 /** 内置技能的显示名（按名字；不是内置技能时原样） */

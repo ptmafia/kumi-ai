@@ -14,7 +14,7 @@ type ProviderData = { model?: string; protocol?: string; supportsReasoning?: boo
 export function providerLabel(p: Resource): string {
   const d = (p.data ?? {}) as ProviderData;
   const protocol = d.protocol ? (PROTOCOL_LABEL[d.protocol] ?? d.protocol) : "";
-  return [p.name, d.model, protocol, d.supportsReasoning ? t("支持深度思考") : t("不支持深度思考")].filter(Boolean).join(" · ");
+  return [p.name, d.model, protocol, d.supportsReasoning ? t("推理模型") : null].filter(Boolean).join(" · ");
 }
 
 /** 演示模型排第一；所选连接已被删除时留一个占位选项，否则下拉框显示成空白（校验会提示重新选择）。 */
@@ -28,10 +28,10 @@ export function providerOptions(resources: Resource[], currentId: string, defaul
 
 /** 推理档位只在连接标了 supportsReasoning 时生效（基线 §3 ⚠）：不生效时提示，控件仍然可以设置。 */
 export function reasoningHint(providerId: string, resources: Resource[]): string | null {
-  if (providerId === "demo") return t("演示模型不会深度思考，这项不生效");
+  if (providerId === "demo") return t("演示模型没有思考等级，这项不生效");
   const p = resources.find((r) => r.kind === "provider" && r.id === providerId);
   if (!p) return null;
-  return (p.data as ProviderData)?.supportsReasoning ? null : t("这个模型连接不支持深度思考，这项不生效。可以在「工作空间设置 → 模型连接」里换一个支持的模型。");
+  return (p.data as ProviderData)?.supportsReasoning ? null : t("这个模型连接不是推理模型，思考等级不生效。可以在「工作空间设置 → 模型连接」里换一个推理模型。");
 }
 
 export const REASONING_OPTIONS: { value: AgentConfig["reasoningLevel"]; label: string }[] = [
@@ -40,7 +40,7 @@ export const REASONING_OPTIONS: { value: AgentConfig["reasoningLevel"]; label: s
   { value: "low", label: t("低") },
   { value: "medium", label: t("中") },
   { value: "high", label: t("高") },
-  { value: "xhigh", label: t("很高") },
+  { value: "xhigh", label: t("极高") },
   { value: "max", label: t("最大") },
 ];
 

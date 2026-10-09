@@ -2067,7 +2067,7 @@ export async function compileTools(
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
         const cfgNow = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
-        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「能创建技能」");
+        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「技能构建」");
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
           const env = await sandboxEnvOf(toolContext);
@@ -2148,7 +2148,7 @@ export async function compileTools(
     const asUser = (t: ToolContext): KumiContext => ({ ...t.ctx, trusted: false });
     const creatorOn = async (t: ToolContext) => {
       const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
-      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「能接入新系统」");
+      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「集成构建」");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
     const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
@@ -2666,7 +2666,7 @@ export async function compileTools(
     tools.push(searchReferencesTool);
 
     // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：范围里有数据表或目录时提供 query_table（只读、免确认）；
-    // Agent 开了「允许写数据表」时再提供 table_insert / table_update（每次确认，要对表有编辑权限）。都按当前运行用户的权限复查。
+    // Agent 开了「数据表写入」时再提供 table_insert / table_update（每次确认，要对表有编辑权限）。都按当前运行用户的权限复查。
     if (scope.some((r) => r.kind === "table" || r.kind === "folder")) {
       const openScoped = async (t: ToolContext, id: string, need: "view" | "edit") => {
         const a = await scopedAsset(t.ctx, t.sessionId, id);
@@ -2708,7 +2708,7 @@ export async function compileTools(
       if ((memoryCfg as AgentConfig).tableWrite === true) {
         const writeOn = async (t: ToolContext) => {
           const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
-          if (cfgNow.tableWrite !== true) fail(403, "当前 Agent 已关闭「允许写数据表」");
+          if (cfgNow.tableWrite !== true) fail(403, "当前 Agent 已关闭「数据表写入」");
         };
         for (const name of ["table_insert", "table_update"]) {
           tc.approvalPolicy.set(name, () => true);

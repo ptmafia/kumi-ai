@@ -785,7 +785,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
         ? t("给 {name} 发消息", { name: responderAgent.name })
         : agent && mentionable.length
-          ? t("给 {name} 发消息，@ 点名其他 Agent 或引用资产，/ 使用技能或模板", { name: agent.name })
+          ? t("给 {name} 发消息，@ 提及其他 Agent 或引用资产，/ 使用技能或模板", { name: agent.name })
           : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,

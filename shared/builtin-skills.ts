@@ -80,9 +80,9 @@ export function builtinLockReason(cfg: BuiltinFlags, id: BuiltinGroupId, env: Bu
   return { cannot, reason: BUILTIN_LOCK_TEXT[id], need: "agent" };
 }
 export const BUILTIN_LOCK_TEXT = {
-  skillCreator: msg("在 Agent 设置里开启「能创建技能」后可用"),
-  appCreator: msg("在 Agent 设置里开启「能做应用」后可用"),
-  integrationCreator: msg("在 Agent 设置里开启「能接入新系统」后可用"),
+  skillCreator: msg("在 Agent 设置里开启「技能构建」后可用"),
+  appCreator: msg("在 Agent 设置里开启「应用构建」后可用"),
+  integrationCreator: msg("在 Agent 设置里开启「集成构建」后可用"),
   interactiveUi: msg("在 Agent 设置里开启「交互卡片」后可用"),
   noSandbox: msg("工作空间还没配置执行环境"),
   noPublish: msg("工作空间还没开通应用发布"),

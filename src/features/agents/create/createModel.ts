@@ -24,7 +24,7 @@ import {
   type ResourceCapabilityKind,
 } from "../../../../shared/agent-draft.ts";
 import { t } from "@/lib/i18n";
-import { LIMITS, newAgentDraft, toSavePayload, validateAgent, type AgentDraft } from "../model";
+import { FIELD_LABEL, LIMITS, newAgentDraft, toSavePayload, validateAgent, type AgentDraft } from "../model";
 
 export type CardState = {
   /** 起草的还是手动填的（卡片角标） */
@@ -198,11 +198,11 @@ export function permissionSummary(c: CardState): string {
   const memoryOn = clampMemory(memoryOf(c)).memoryWrite;
   return [
     t("需要确认的操作都先问你"),
-    memoryOn ? t("可保存记忆") : null,
-    p.sandboxTools ? (p.sandboxConfirm ? t("能运行代码（操作也确认）") : t("能运行代码")) : null,
-    p.skillCreator ? t("能创建技能") : null,
-    p.appCreator && p.sandboxTools ? t("能做应用") : null,
-    p.integrationCreator ? t("能接入新系统") : null,
+    memoryOn ? FIELD_LABEL.memoryWrite : null,
+    p.sandboxTools ? (p.sandboxConfirm ? t("代码执行（执行前确认）") : FIELD_LABEL.sandboxTools) : null,
+    p.skillCreator ? FIELD_LABEL.skillCreator : null,
+    p.appCreator && p.sandboxTools ? FIELD_LABEL.appCreator : null,
+    p.integrationCreator ? FIELD_LABEL.integrationCreator : null,
   ]
     .filter(Boolean)
     .join(" · ");

@@ -488,5 +488,10 @@ const dict: Record<string, string> = {
   "所有成员的 Agent 和应用都用这个账号读写数据。": "Every member's agents and apps read and write data with this account.",
   "内置工具的参数是固定的，不能改。": "Built-in tools have fixed parameters that can't be changed.",
   "停用后，之后的会话不会用到这条记忆，可以随时重新启用": "When turned off, later conversations won't use this memory. You can turn it back on anytime",
+  "把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 开启「技能构建」后自动带上。": "Turns a way of working into a skill package (instructions, scripts, references) saved to the workspace. Included when the agent has \"Skill builder\" on.",
+  "按需求做成 Kumi 应用并发布。Agent 开启「应用构建」后自动带上。": "Builds and publishes Kumi apps from a description. Included when the agent has \"App builder\" on.",
+  "查平台文档，起草接入外部平台的系统集成。Agent 开启「集成构建」后自动带上。": "Reads platform docs and drafts integrations with outside platforms. Included when the agent has \"Integration builder\" on.",
+  "与「高级 · 权限」里的同名开关一起开关": "Turns on and off with the switch of the same name in \"Advanced · Permissions\"",
+  "就是「内置能力」里的「交互卡片」，五个技能一起开关": "Same as \"Interactive cards\" in \"Built-in capabilities\"; the five skills turn on and off together",
 };
 export default dict;

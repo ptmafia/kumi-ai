@@ -89,7 +89,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
       >
         <SandboxFields form={form} hasKey={keySaved} keyFromOtherMode={data.settings.hasSandboxKey && !keySaved && form.mode !== "cloudflare"} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-          {t("Agent 在执行环境里运行代码、改文件默认不用逐次确认（可以在 Agent 的「运行代码、改文件前也要确认」里改），运行技能里的脚本每次都要确认。")}
+          {t("Agent 的代码执行默认不用逐次确认（在 Agent 的「代码执行前确认」里改），运行技能里的脚本每次都要确认。")}
         </p>
         <FormActions hint={!dirty ? t("没有需要保存的更改") : undefined}>
           <Button type="submit" disabled={!canSubmit}>

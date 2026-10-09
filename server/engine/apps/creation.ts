@@ -152,7 +152,7 @@ export async function startAppBuild(
   // 选了 Agent 先校验；没选时等确定要开新会话再建 / 取构建助手（回到原会话接着改用的是原会话的 Agent）
   if (b.agentId) {
     const a = await resource(ctx, b.agentId, "agent");
-    if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能做应用：在 Agent 设置里开启「能做应用」，或换用应用构建助手");
+    if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或换用应用构建助手");
   }
   const description = b.description.trim();
   let title: string;

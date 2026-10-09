@@ -564,12 +564,12 @@ try {
     // 可操作性检查，不是应用逻辑——这里用 force 跳过该检查，才是真的把点击事件送到元素上再看有没有生效。
     // 4 个页签：开关在「能力」，模型连接在「基本」
     await page.getByRole("tab", { name: "能力" }).click();
-    const sw = page.getByRole("switch", { name: "使用长期记忆" });
+    const sw = page.getByRole("switch", { name: "记忆", exact: true });
     const before = await sw.getAttribute("aria-checked");
     await sw.click({ force: true });
     await page.waitForTimeout(200);
     const after = await sw.getAttribute("aria-checked");
-    if (after !== before) throw new Error(`查看者点「使用长期记忆」开关不应生效：${before} -> ${after}`);
+    if (after !== before) throw new Error(`查看者点「记忆」开关不应生效：${before} -> ${after}`);
     await page.getByRole("tab", { name: "基本" }).click();
     const combo = page.getByRole("combobox", { name: "模型连接" });
     await combo.click({ force: true });

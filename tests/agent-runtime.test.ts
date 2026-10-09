@@ -8,21 +8,21 @@ import { draftFromConfig } from "../src/features/agents/model.ts";
 
 const p = (id: string, data: any) => ({ id, kind: "provider", name: "团队默认模型", data }) as any;
 
-test("providerOptions：演示模型排第一；选项写出模型、协议与是否支持深度思考；已删除的连接留一个占位选项", () => {
+test("providerOptions：演示模型排第一；选项写出模型、协议与是否推理模型；已删除的连接留一个占位选项", () => {
   const res = [p("prov_1", { model: "gpt-5", protocol: "openai", supportsReasoning: true }), p("prov_2", { model: "claude", protocol: "anthropic" })];
   const opts = providerOptions(res, "demo");
   assert.deepEqual(opts.map((o) => o.value), ["demo", "prov_1", "prov_2"]);
   assert.equal(opts[0].label, "演示模型 · 固定流程，无真实模型调用");
-  assert.equal(opts[1].label, "团队默认模型 · gpt-5 · OpenAI 兼容 · 支持深度思考");
-  assert.equal(opts[2].label, "团队默认模型 · claude · Anthropic · 不支持深度思考");
+  assert.equal(opts[1].label, "团队默认模型 · gpt-5 · OpenAI 兼容 · 推理模型");
+  assert.equal(opts[2].label, "团队默认模型 · claude · Anthropic");
   assert.deepEqual(providerOptions(res, "prov_gone").at(-1), { value: "prov_gone", label: "已删除的模型连接" });
 });
 
-test("reasoningHint：所选连接不支持深度思考时提示不生效、并说去哪里换；支持时不提示（spec §9.2）", () => {
+test("reasoningHint：所选连接不推理模型时提示不生效、并说去哪里换；支持时不提示（spec §9.2）", () => {
   const res = [p("prov_1", { supportsReasoning: true }), p("prov_2", { supportsReasoning: false })];
   assert.equal(reasoningHint("prov_1", res), null);
-  assert.equal(reasoningHint("prov_2", res), "这个模型连接不支持深度思考，这项不生效。可以在「工作空间设置 → 模型连接」里换一个支持的模型。");
-  assert.equal(reasoningHint("demo", res), "演示模型不会深度思考，这项不生效");
+  assert.equal(reasoningHint("prov_2", res), "这个模型连接不是推理模型，思考等级不生效。可以在「工作空间设置 → 模型连接」里换一个推理模型。");
+  assert.equal(reasoningHint("demo", res), "演示模型没有思考等级，这项不生效");
   assert.equal(reasoningHint("prov_gone", res), null);
 });
 
@@ -44,27 +44,27 @@ test("providerOptions：标出工作空间默认模型", () => {
   assert.doesNotMatch(providerOptions(res, "prov_2", "prov_2")[1].label, /工作空间默认/);
 });
 
-test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明；权限摘要不重复数全自动、直接列开着的能力", () => {
+test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明；权限摘要不重复数自动运行、直接列开着的能力", () => {
   const html = advanced(form({ soloMode: true, autoApprove: ["tool_x"], sandboxTools: true, skillCreator: true }), false, new Set());
   assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
   assert.match(html, /一般不用改。需要时再展开。/);
-  assert.match(html, /全自动运行开 · 1 个免确认工具 · 能运行代码、能创建技能/);
+  assert.match(html, /自动运行开 · 1 个免确认工具 · 代码执行、技能构建/);
   assert.doesNotMatch(html, /项已开启|Solo/);
-  assert.match(html, /最多 200 轮 · 6 小时 · 深度思考关闭/);
+  assert.match(html, /最多 200 轮 · 6 小时 · 思考关闭/);
   assert.match(html, /0 条/);
-  assert.doesNotMatch(html, /aria-label="全自动运行"/, "收起时不渲染开关");
+  assert.doesNotMatch(html, /aria-label="自动运行"/, "收起时不渲染开关");
 });
 
-test("AdvancedTab 权限：长期记忆关闭时「允许保存记忆」不禁用、说明打开会一并打开长期记忆（tests/agent-memory.test.ts）；查看者只读不禁用", () => {
+test("AdvancedTab 权限：长期记忆关闭时「保存记忆」不禁用、说明打开会一并打开长期记忆（tests/agent-memory.test.ts）；查看者只读不禁用", () => {
   const editor = advanced(form({ memoryEnabled: false, memoryWrite: true }));
-  assert.doesNotMatch(editor.match(/<button[^>]*aria-label="允许保存记忆"[^>]*>/)?.[0] ?? "", /\sdisabled=""/);
-  assert.match(editor, /打开时会一并打开「使用长期记忆」/);
+  assert.doesNotMatch(editor.match(/<button[^>]*aria-label="保存记忆"[^>]*>/)?.[0] ?? "", /\sdisabled=""/);
+  assert.match(editor, /打开时会一并打开「记忆」/);
   const viewer = advanced(form({ memoryEnabled: false, memoryWrite: true }), true);
-  const sw = viewer.match(/<button[^>]*aria-label="允许保存记忆"[^>]*>/)?.[0] ?? "";
+  const sw = viewer.match(/<button[^>]*aria-label="保存记忆"[^>]*>/)?.[0] ?? "";
   assert.ok(sw, "找得到开关");
   assert.doesNotMatch(sw, /\sdisabled=""/);
   assert.match(sw, /aria-disabled="true"/);
-  for (const label of ["全自动运行", "能运行代码、处理文件（沙箱）", "能创建技能", "能做应用", "能接入新系统", "免确认的工具"]) assert.match(editor, new RegExp(label));
+  for (const label of ["自动运行", "代码执行", "技能构建", "应用构建", "集成构建", "免确认的工具"]) assert.match(editor, new RegExp(label));
 });
 
 test("AdvancedTab 运行限制：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {
@@ -83,9 +83,9 @@ test("AdvancedTab 运行限制：查看者只读不禁用——数字框是 read
   }
 });
 
-test("CapabilitiesTab 默认开启：「允许产出资产」开关反映 draft.artifactEnabled", async () => {
+test("CapabilitiesTab 默认开启：「保存到资产库」开关反映 draft.artifactEnabled", async () => {
   const { CapabilitiesTab } = await import("../src/features/agents/editor/CapabilitiesTab.tsx");
   const tab = (artifactEnabled: boolean) => renderToStaticMarkup(h(CapabilitiesTab, { form: form({ artifactEnabled }), readOnly: false, data: { resources: [], settings: {} } as any, agentId: "a" }));
-  assert.match(tab(true), /<button[^>]*role="switch"[^>]*aria-checked="true"[^>]*aria-label="允许产出资产"/);
-  assert.match(tab(false), /<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*aria-label="允许产出资产"/);
+  assert.match(tab(true), /<button[^>]*role="switch"[^>]*aria-checked="true"[^>]*aria-label="保存到资产库"/);
+  assert.match(tab(false), /<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*aria-label="保存到资产库"/);
 });

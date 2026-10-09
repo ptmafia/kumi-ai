@@ -304,6 +304,8 @@ try {
   await p.waitForURL(/#\/c\//, { timeout: 15000 });
   const sid = p.url().split("#/c/")[1].split(/[/?]/)[0];
   sidRef.id = sid;
+  // 地址先变、运行后建：等回复出来再等空闲，免得下一条变成插话
+  await p.getByText("已经处理完了").first().waitFor({ timeout: 20000 });
   await idle(sid);
 
   if (RECORD_ONLY) {

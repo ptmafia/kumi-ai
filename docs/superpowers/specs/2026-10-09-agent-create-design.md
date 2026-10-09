@@ -242,5 +242,6 @@ README、docs/API.md（`POST /agents/draft`、头像字段、请求体上限）�
 
 - 单测：`tests/agent-draft.test.ts`（13：无模型、强制工具、重试、正文 JSON、去掉强制、zh / en / ja、注入、换一版、权限、限频与可配置、审计用量、目录）、`tests/agent-avatar.test.ts`（7：类型签名、大小、尺寸、SVG、接口保存、摘要、历史与回滚、权限）、`tests/agent-avatar-ui.test.ts`、`tests/agent-avatar-picker.test.ts`、`tests/agent-create.test.ts`，以及改写的 agent-editor / capabilities / runtime / publish / save-flow / model / versions / debug 等。
 - 迁移：没有（头像在 `asset_agents.config` 与版本快照里）。
-- 走查：`scripts/agent-create-walkthrough.mjs` 76 步全部通过；截图在 `/tmp/kumi-agent-create-walkthrough/<时间>/`。
+- 合并 main（8b8a12e）后：`tsc` 0 错误；`scripts/i18n-report.ts` 全空；sqlite 2562 通过 / 0 失败；pg 2530、mysql 2527 通过，320 个测试文件 0 失败（合并品牌之前跑的，品牌只改了前端与内置技能模板）；`npm run build` 通过。
+- 走查 13 个全部通过：agent-create（76 步）、ui、at-agent、cards、composer、evals、governance、i18n、integrations、references、app-creation、app-ui、run-status。依赖旧表单的 ui / evals / integrations / at-agent 走查已改。截图：`/tmp/kumi-agent-create-walkthrough/2026-10-09T04-35-38-602Z`。
 - 真实模型：由用户在 3008 实例安排；起草的提示词与 schema 见 `server/engine/agent-draft.ts`。

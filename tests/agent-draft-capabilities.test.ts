@@ -231,7 +231,8 @@ test("产出资产（第五轮）：没有交付物、或指令没写存什么 �
   assert.equal(seen.length, 1);
   assert.equal(r.body.draft.capabilities.some((c: any) => c.id === "artifactEnabled"), false, "做成表格不是交付物");
   assert.ok(r.body.draft.optional.some((c: any) => c.id === "artifactEnabled"), "挪进「可以再加」");
-  assert.deepEqual((await app.request("/audit?action=agent.draft")).body.entries[0].detail.soft, ["artifact"]);
+  // 软规则另有 evalCases（这份脚本草稿没给评估用例，tests/agent-draft-init.test.ts）
+  assert.ok((await app.request("/audit?action=agent.draft")).body.entries[0].detail.soft.includes("artifact"));
 
   // 有交付物（周报）但指令没写存什么：同样挪走
   resetDraftLimits();

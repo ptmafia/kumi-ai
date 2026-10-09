@@ -145,7 +145,8 @@ export type EvalRunRow = {
   error: string | null;
 };
 /** Agent 的自动评估策略（每个 Agent 一行；不放进 Agent 配置，免得编辑器保存时覆盖） */
-export type EvalPolicyRow = { agentId: string; workspaceId: string; enabled: boolean; samplePercent: number; metrics: string; judge: string; updatedBy: string; updatedAt: number };
+/** defaultSetId：这个 Agent 的默认评估集（起草生成的用例写在这里，质量页签一键评估） */
+export type EvalPolicyRow = { agentId: string; workspaceId: string; enabled: boolean; samplePercent: number; metrics: string; judge: string; updatedBy: string; updatedAt: number; defaultSetId?: string | null };
 /** 每条被评估的回答一行；也是评估队列（status = pending 的由运行器认领） */
 export type EvalResultRow = {
   id: string;
@@ -699,6 +700,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       judge: text({ nullable: false }),
       updatedBy: key({ nullable: false, length: 64 }),
       updatedAt: ms({ nullable: false }),
+      defaultSetId: key({ nullable: true, length: 64 }),
     },
   });
   AppBuilds = new EntitySchema<AppBuildRow>({

@@ -139,9 +139,17 @@ export function AgentCreatePage({ data, refresh }: { data: Bootstrap; refresh: (
       requestAnimationFrame(() => document.getElementById(cardFieldId(e.name ? "name" : "description"))?.focus());
       return;
     }
+    // 模板、评估用例的错误写在各自那一行下面
+    if (e.templates || e.evalCases) return;
     setCreating(true);
     try {
       const saved = await post<Resource<AgentConfig>>("/resources", { kind: "agent", ...cardToPayload(card, data.resources) });
+      // 起草生成的评估用例：写进这个 Agent 的默认评估集（建好就能评估）。失败不影响 Agent 已经建好，原地说明
+      const cases = card.evalCases.filter((c) => c.input.trim());
+      if (cases.length)
+        await post(`/evals/agents/${encodeURIComponent(saved.id)}/draft-set`, { cases: cases.map((c) => ({ input: c.input.trim(), ...(c.expected.trim() ? { expected: c.expected.trim() } : {}) })) }).catch((err) =>
+          toast.error(t("测试用例没能写进评估集：{message}", { message: (err as Error).message })),
+        );
       done.current = true;
       leave.release();
       // 落到试用：编辑器取交接，试用栏的输入框拿到焦点（窄屏直接打开试用）
@@ -261,7 +269,7 @@ export function AgentCreatePage({ data, refresh }: { data: Bootstrap; refresh: (
                   {t("改描述")}
                 </Button>
               </div>
-              <p className="m-0 text-caption text-ink-3">{t("权限、运行限制等用默认值，创建后在「高级」里改。")}</p>
+              <p className="m-0 text-caption text-ink-3">{t("权限、模型与运行等用默认值，创建后在「高级」里改。")}</p>
             </>
           )}
         </div>

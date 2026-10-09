@@ -1,13 +1,18 @@
 // /api/evals/*（docs/superpowers/specs/2026-10-07-agent-eval-design.md §7）。server/api.ts 在 parts[0] === "evals" 时委托过来。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { audit, parse, requireAgentScope, type Context } from "../store";
+import { audit, parse, requireAgentScope, resource, type Context } from "../store";
+import { translate } from "../../shared/i18n/index.ts";
+import { DRAFT_EVAL_CASES } from "../../shared/agent-draft.ts";
 import {
   agentQuality,
   appendEvalSetCases,
   cancelEvalRun,
   createEvalRun,
   createEvalSet,
+  createDraftEvalSet,
+  DRAFT_SET_DESCRIPTION,
+  DRAFT_SET_NAME,
   deleteEvalRun,
   evalCaseSchema,
   evalCasePatchSchema,
@@ -55,6 +60,20 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
     requireAgentScope(ctx, parts[2]);
     if (parts[3] === "quality" && method === "GET") return h.send(res, await agentQuality(ctx, parts[2], days ?? 30)), true;
     if (parts[3] === "policy" && method === "GET") return h.send(res, await getPolicy(ctx, parts[2])), true;
+    // 新建 Agent 时起草生成的评估用例：写进这个 Agent 的默认评估集（没有就建一份）
+    if (parts[3] === "draft-set" && parts.length === 4 && method === "POST") {
+      const b = parse(
+        z
+          .object({ cases: z.array(z.object({ input: z.string().trim().min(1).max(DRAFT_EVAL_CASES.inputMax), expected: z.string().max(DRAFT_EVAL_CASES.expectedMax).optional() }).strict()).min(1).max(20) })
+          .strict(),
+        await h.json(req, 200_000),
+      );
+      const agent = await resource(ctx, parts[2], "agent");
+      const locale = requestLocale(req);
+      const set = await createDraftEvalSet(ctx, parts[2], b.cases, translate(locale, DRAFT_SET_NAME, { name: agent.name }), translate(locale, DRAFT_SET_DESCRIPTION));
+      await audit(ctx, "eval.set.create", set.id, { cases: b.cases.length, agentId: parts[2], fromDraft: true });
+      return h.send(res, set, 201), true;
+    }
     if (parts[3] === "policy" && method === "PUT") {
       const b = parse(
         z.object({ enabled: z.boolean(), samplePercent: z.number().min(1).max(100), metrics: z.array(z.unknown()).optional(), judge: judgeSchema.optional() }).strict(),

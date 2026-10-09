@@ -24,6 +24,8 @@ import { ChoiceList } from "@/components/ChoiceList";
 /** 用例超过 8 条时出现搜索框 */
 const CASE_SEARCH_THRESHOLD = 8;
 import { StartEvalDialog } from "./parts";
+import { DRAFT_CASE_TAG } from "../../../shared/agent-draft.ts";
+import { StatusPill } from "@/components/StatusPill";
 import type { EvalSet, EvalSetCase } from "./types";
 import { t } from "@/lib/i18n";
 
@@ -208,7 +210,17 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
               <li key={c.id} className="flex items-start gap-3 border-b border-divider px-4 py-3 last:border-b-0">
                 <span className="w-6 shrink-0 pt-0.5 text-right text-caption tabular-nums text-ink-3">{i + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 line-clamp-2 text-ui text-ink [overflow-wrap:anywhere]">{c.input}</p>
+                  <p className="m-0 line-clamp-2 text-ui text-ink [overflow-wrap:anywhere]">
+                    {c.tags?.includes(DRAFT_CASE_TAG) && (
+                      // 新建 Agent 时起草生成的用例（2026-10-10）：标出来，提醒按实际情况改
+                      <span data-draft-case className="mr-1.5 inline-block align-middle">
+                        <StatusPill tone="neutral" icon={null}>
+                          {t("起草生成，可修改")}
+                        </StatusPill>
+                      </span>
+                    )}
+                    {c.input}
+                  </p>
                   <p className="m-0 line-clamp-1 text-caption text-ink-3 [overflow-wrap:anywhere]">
                     {[
                       c.expectedOutput ? t("期望：{text}", { text: c.expectedOutput }) : t("没有期望输出"),
@@ -313,6 +325,7 @@ function CaseDrawer({ initial, onClose, onSave }: { initial: EvalSetCase | null;
         ...(ui.length ? { expectedUi: ui } : {}),
         ...(initial?.sourceRunId ? { sourceRunId: initial.sourceRunId } : {}),
         ...(initial?.baseline ? { baseline: initial.baseline } : {}),
+        ...(initial?.tags?.length ? { tags: initial.tags } : {}),
       });
     } finally {
       setBusy(false);

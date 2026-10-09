@@ -9,15 +9,16 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { EvalMetricSpec } from "../../../shared/types";
 import { pct } from "./model";
-import { EvalUnavailable, LoadFailed, MetricsPicker, metricsValid } from "./parts";
-import type { AgentQuality, EvalPolicy, EvalStatus } from "./types";
+import { EvalUnavailable, LoadFailed, MetricsPicker, StartEvalDialog, metricsValid } from "./parts";
+import type { AgentQuality, EvalPolicy, EvalSet, EvalStatus } from "./types";
+import { DRAFT_CASE_TAG } from "../../../shared/agent-draft.ts";
 import { t } from "@/lib/i18n";
 
 /**
  * Agent 编辑页的「质量评估」（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：自动评估开关、抽样比例、指标；
  * 最近 30 天的通过率。单独保存（不进 Agent 的配置与版本）。
  */
-export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readOnly: boolean }) {
+export function AgentEvalSection({ agentId, agentName = "", readOnly }: { agentId: string; agentName?: string; readOnly: boolean }) {
   const [status, setStatus] = useState<EvalStatus | null>(null);
   const [policy, setPolicy] = useState<EvalPolicy | null>(null);
   const [saved, setSaved] = useState<string>("");
@@ -72,6 +73,7 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
           {t("查看质量详情")}
         </Button>
       </p>
+      {policy.defaultSetId && <DefaultSetLine setId={policy.defaultSetId} agentId={agentId} agentName={agentName} canRun={!readOnly && status.available} />}
       <SwitchRow
         title={t("自动评估")}
         description={
@@ -117,6 +119,44 @@ export function AgentEvalSection({ agentId, readOnly }: { agentId: string; readO
           </Button>
         </FormActions>
       )}
+    </div>
+  );
+}
+
+/**
+ * 这个 Agent 的默认评估集（新建时起草生成的用例写在这里，2026-10-10）：名字、条数、「起草生成，可修改」，打开评估集、一键评估。
+ * 看不到这份评估集（被移进别人的私有目录）时不显示。
+ */
+function DefaultSetLine({ setId, agentId, agentName, canRun }: { setId: string; agentId: string; agentName: string; canRun: boolean }) {
+  const [set, setSet] = useState<EvalSet | null>(null);
+  const [running, setRunning] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api<EvalSet>(`/evals/sets/${encodeURIComponent(setId)}`).then(
+      (s) => live && setSet(s),
+      () => live && setSet(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [setId]);
+  if (!set) return null;
+  const cases = set.data.cases ?? [];
+  const drafted = cases.filter((c) => c.tags?.includes(DRAFT_CASE_TAG)).length;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-ui" data-default-eval-set>
+      <span className="min-w-0 text-ink">{t("默认评估集：{name} · {n} 条", { name: set.name, n: cases.length })}</span>
+      {drafted > 0 && <span className="text-caption text-ink-3">{t("其中 {n} 条起草生成，可修改", { n: drafted })}</span>}
+      <span className="flex-1" />
+      <Button variant="link" size="sm" onClick={() => go({ name: "evalSet", setId: set.id })}>
+        {t("查看与修改")}
+      </Button>
+      {canRun && cases.length > 0 && (
+        <Button size="sm" variant="secondary" onClick={() => setRunning(true)}>
+          {t("用它评估")}
+        </Button>
+      )}
+      {running && <StartEvalDialog agents={[{ id: agentId, name: agentName || t("这个 Agent") }]} sets={[{ id: set.id, name: set.name, cases: cases.length }]} initial={{ kind: "dataset", agentId, setId: set.id }} onClose={() => setRunning(false)} />}
     </div>
   );
 }

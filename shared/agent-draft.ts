@@ -115,7 +115,41 @@ export type AgentDraftProposal = {
   permissions: DraftPermissions;
   /** 每个推荐能力（含「可以再加」）的一句理由（键 = capabilityKey） */
   reasons: Record<string, string>;
+  /**
+   * 以下按意图初始化（2026-10-10 用户裁定「Agent 创建时，也通过对意图的理解按需初始化内容」）：每一项都在摘要卡上显示、能改、能去掉。
+   * 提示词模板：反复做、格式固定的事（周报、复盘、多版文案）预置 0–2 个，参数在输入框里渲染成表单。名字守模板命名规则。
+   */
+  templates: DraftTemplate[];
+  /** 推理深度：分析 / 策划类 medium，简单问答 off；模型连接不支持推理时为 null（卡片上不显示这一行） */
+  reasoning: { level: DraftReasoning; reason: string } | null;
+  /** 运行限制档位（默认就是上限，起草按任务挑；挑了更低的档要写理由） */
+  runLimit: { tier: RunTier; reason: string };
+  /** 评估用例：3–5 条典型输入 + 期望输出要点；创建后写进这个 Agent 的默认评估集（标「起草生成，可修改」） */
+  evalCases: DraftEvalCase[];
 };
+export type DraftTemplate = { name: string; description?: string; content: string; params?: { name: string; description?: string; required?: boolean; options?: string[] }[] };
+export const DRAFT_TEMPLATES_MAX = 2;
+export const DRAFT_REASONING = ["off", "medium"] as const;
+export type DraftReasoning = (typeof DRAFT_REASONING)[number];
+/** 评估用例：输入与期望输出要点（写进评估集的 input / expectedOutput） */
+export type DraftEvalCase = { input: string; expected: string };
+export const DRAFT_EVAL_CASES = { min: 3, max: 5, inputMax: 2000, expectedMax: 2000 } as const;
+/** 起草生成的评估用例在评估集里的标签（评估集页据此标「起草生成，可修改」） */
+export const DRAFT_CASE_TAG = "draft";
+
+/**
+ * 运行限制的三档（2026-10-10）：轻量问答 / 分析 / 长任务。长任务就是新建的默认值（上限 200 轮、6 小时，RUN_LIMITS）。
+ * 名字是源文案，显示时翻译。
+ */
+export const RUN_TIERS = {
+  light: { maxTurns: 20, timeoutSeconds: 600, label: msg("run-tier::轻量问答") },
+  analysis: { maxTurns: 60, timeoutSeconds: 3600, label: msg("run-tier::分析") },
+  long: { maxTurns: 200, timeoutSeconds: 21_600, label: msg("run-tier::长任务") },
+} as const;
+export type RunTier = keyof typeof RUN_TIERS;
+export const RUN_TIER_KEYS = Object.keys(RUN_TIERS) as RunTier[];
+/** 一份配置落在哪一档（都不是时 null：用户自己改过） */
+export const runTierOf = (c: { maxTurns: number; timeoutSeconds: number }): RunTier | null => RUN_TIER_KEYS.find((k) => RUN_TIERS[k].maxTurns === c.maxTurns && RUN_TIERS[k].timeoutSeconds === c.timeoutSeconds) ?? null;
 /** 没接入、只能建议去连接的外部系统 */
 export type DraftSuggestion = { name: string; reason: string };
 export type AgentDraftResult = {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bot } from "lucide-react";
 import { toast } from "sonner";
-import { post } from "@/api";
+import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,9 @@ import { canEdit as canConfigure, canRun as canEditRole } from "@/app/permission
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
-import { Composer } from "@/features/conversation/Composer";
+import { Composer, attachmentsBlocker, type ComposerAttachment } from "@/features/conversation/Composer";
+import { useComposerAttachments } from "@/features/conversation/useComposerAttachments";
+import { isPreviewImage } from "../../../shared/attachments";
 import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
 import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands } from "@/features/conversation/slash";
@@ -29,6 +31,8 @@ import { KumiMark } from "@/components/brand/KumiLogo";
 /**
  * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
  * 第一次运行失败时错误与重试在会话页原地显示，输入不丢。
+ * 附件：选好 / 粘贴 / 拖入就传到 /uploads（只属于自己、24 小时有效）；建会话时一起认领进新会话，随第一条输入发出。
+ * 没发出去就离开首页的，回来时还在输入框里（与草稿一样），直到移除或过期。
  */
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
@@ -41,6 +45,32 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
+  const { attachments, attach, remove: removeAttachment, retry: retryAttachment, seed: seedAttachments, handOff: handOffAttachments } = useComposerAttachments("/uploads");
+  // 上次没发出去的附件（离开首页、刷新、换了 Agent）：放回输入框；图片取一份预览
+  useEffect(() => {
+    if (!canEdit) return;
+    let alive = true;
+    void api<{ id: string; name: string; mimeType: string; size: number }[]>("/uploads")
+      .then(async (list) => {
+        const restored: ComposerAttachment[] = await Promise.all(
+          list.map(async (u) => {
+            let previewUrl: string | undefined;
+            if (isPreviewImage(u.mimeType))
+              previewUrl = await apiFetch(`/uploads/${encodeURIComponent(u.id)}/preview`)
+                .then(async (r) => (r.ok && alive ? URL.createObjectURL(await r.blob()) : undefined))
+                .catch(() => undefined);
+            return { id: "restored-" + u.id, uploadId: u.id, name: u.name, mimeType: u.mimeType, size: u.size, status: "done" as const, progress: 1, ...(previewUrl ? { previewUrl } : {}) };
+          }),
+        );
+        if (alive) seedAttachments(restored);
+        else for (const a of restored) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 打开首页时恢复一次
+  }, []);
   /** 首页也能 @ 资产：建好会话后随第一条输入一起发出 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
   const addRef = (r: ReferenceRef) =>
@@ -81,11 +111,18 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     if (lockedCommandOf(input, commands)) return;
     const command = commandRequest(input, commands);
     if (!command && looksLikeCommand(input) && usableCommands(commands).length) return void toast.error(t("没有这个模板或技能：{name}", { name: input.split(/\s/)[0] }));
+    // 附件还没全部传好时发送按钮不可用；键盘等路径再兜一次
+    const blocker = attachmentsBlocker(attachments);
+    if (blocker) return void toast.error(blocker);
+    const sent = attachments.filter((a) => a.uploadId);
     setBusy(true);
     try {
-      const s = await post<Session>("/sessions", { agentId: agent.id, ...(approval ? { approvalMode: approval } : {}) });
+      // 附件在建会话时认领进新会话（服务端先校验：别人的、过期的、超限的直接拒绝，不建会话）
+      const s = await post<Session>("/sessions", { agentId: agent.id, ...(approval ? { approvalMode: approval } : {}), ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}) });
       writeLastAgent(ws, agent.id);
-      setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning });
+      setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(sent.length ? { attachments: sent } : {}) });
+      // 交给会话页：从首页输入框拿掉，本地预览由会话页继续用
+      handOffAttachments(new Set(sent.map((a) => a.id)));
       setReasoning(null);
       setDraft("");
       setReferences([]);
@@ -153,6 +190,10 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           onStop={() => {}}
           hint={null}
           autoFocus
+          attachments={attachments}
+          onAttach={canEdit ? attach : undefined}
+          onRemoveAttachment={removeAttachment}
+          onRetryAttachment={retryAttachment}
           references={references}
           onAddReference={canEdit ? addRef : undefined}
           onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}

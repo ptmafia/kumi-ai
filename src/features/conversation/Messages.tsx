@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
+import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
@@ -30,6 +30,8 @@ export type UserMessageProps = {
   siblings?: { index: number; total: number; targets: string[] };
   /** 条目标签 */
   label?: string;
+  /** 应用工具界面发来的消息：标「来自「应用名」」 */
+  fromApp?: string;
   /** 切换到某个兄弟分支（参数是那条分支的叶子条目 id） */
   onSwitch?: (targetId: string) => void;
   /** 编辑这条消息并重发（形成新分支） */
@@ -52,7 +54,7 @@ export type UserMessageProps = {
   mention?: { name: string; color?: string; gone?: boolean };
 };
 
-export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference, mention }: UserMessageProps) {
+export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, onSwitch, onEdit, onLabel, images, imageSrc, files, onDownloadFile, fileSrc, references, referenceAvailable, onOpenReference, mention }: UserMessageProps) {
   const [zoomed, setZoomed] = useState<{ id: string; name: string } | null>(null);
   const imageFiles = (files ?? []).filter((f) => isPreviewImage(f.mimeType));
   const otherFiles = (files ?? []).filter((f) => !isPreviewImage(f.mimeType));
@@ -82,6 +84,12 @@ export function UserMessage({ text, skill, createdAt, siblings, label, onSwitch,
         </span>
       )}
       {label && <span className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-micro text-ink-3">{label}</span>}
+      {fromApp && (
+        <span className="inline-flex items-center gap-1 text-micro text-ink-3">
+          <AppWindow aria-hidden className="size-3" />
+          {t("来自「{app}」", { app: fromApp })}
+        </span>
+      )}
       {imageFiles.length > 0 && (
         <div className="flex max-w-[80%] flex-wrap justify-end gap-1.5">
           {imageFiles.map((f) => {

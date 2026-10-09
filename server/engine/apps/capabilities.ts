@@ -52,7 +52,8 @@ let lastPrune = 0;
 export function _resetInvokeRateForTests() {
   windows.clear();
 }
-function takeRate(key: string) {
+/** 每应用每用户每分钟的调用计数：能力调用与界面的 tools/call（交互卡片 §5.6）共用 */
+export function takeRate(key: string) {
   const limit = Math.max(1, Number(process.env.APP_INVOKE_PER_MINUTE) || 120);
   const t = Date.now();
   // 过期窗口每分钟最多清一次，Map 不随用户与应用数无限增长，也不会每次调用都全量遍历

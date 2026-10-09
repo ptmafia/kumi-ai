@@ -230,7 +230,7 @@ test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者
     const setup = await prepareSandbox(ctx, "s_mf", []);
     assert.ok("env" in setup);
     tc.env = setup.env;
-    const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: { writer: { description: "写周报的 Agent" } }, permissions: ["agents.chat:writer", "data.user"] };
+    const manifest = { manifestVersion: 2, name: "周报助手", description: "写周报", agents: { writer: { description: "写周报的 Agent" } }, permissions: ["agents.chat:writer", "data.user"] };
     await setup.env.writeFile("/home/user/projects/weekly/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/weekly/dist/index.html", "<h1>周报</h1>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
@@ -313,7 +313,7 @@ test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json �
     const setup = await prepareSandbox(ctx, "s_tl", []);
     assert.ok("env" in setup);
     tc.env = setup.env;
-    const manifest = { manifestVersion: 1, name: "带工具", tools: [{ name: "hello", description: "打招呼", parameters: { type: "object", properties: {} }, effect: "read" }] };
+    const manifest = { manifestVersion: 2, name: "带工具", tools: [{ name: "hello", description: "打招呼", parameters: { type: "object", properties: {} }, effect: "read" }] };
     await setup.env.writeFile("/home/user/projects/t1/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/t1/dist/index.html", "<h1/>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
@@ -333,7 +333,7 @@ test("审查 I3：沿用旧 manifest 重新发布时，从旧构建产物带上 
   const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
   const { parseManifest } = await import("../server/engine/apps/manifest");
   const tools = "export default { async hi() { return 'hi'; } };";
-  const m = parseManifest({ manifestVersion: 1, name: "保工具", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
+  const m = parseManifest({ manifestVersion: 2, name: "保工具", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
   await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v1</h1>"), "/.kumi/tools.js": Buffer.from(tools) }, { manifest: m });
   const again = await publishFilesAsApp(ctx, cfg, "keep-tools", { "/index.html": Buffer.from("<h1>v2</h1>") }, {});
   assert.equal(again.data.manifest.tools.length, 1);
@@ -357,7 +357,7 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.j
     const setup = await prepareSandbox(ctx, "s_root", []);
     assert.ok("env" in setup);
     tc.env = setup.env;
-    const manifest = { manifestVersion: 1, name: "根目录", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] };
+    const manifest = { manifestVersion: 2, name: "根目录", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] };
     await setup.env.writeFile("/home/user/projects/flat/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/flat/tools.js", "export default { async hi() { return 'SECRET-IN-TOOLS'; } };", cc);
     await setup.env.writeFile("/home/user/projects/flat/index.html", "<h1>flat</h1>", cc);

@@ -3026,7 +3026,7 @@ test("远端工具返回 isError 时，execute() 应该抛出（不能被吞掉�
   );
 });
 
-test("超长响应被截断，返回 truncated:true 而不是原样吐回巨量文本", async () => {
+test("超长响应被截断（120 KB，写明已截断），不原样吐回巨量文本；模型只拿 content 的文字（交互卡片 §5.7）", async () => {
   const mcp = await makeMcpResource(["fixture_echo"]);
   const agent = await makeAgent({ mcpIds: [mcp.id] });
   const tc = (await makeChainToolContext(agent, [agent.id], 0, {
@@ -3045,9 +3045,9 @@ test("超长响应被截断，返回 truncated:true 而不是原样吐回巨量�
     invocationStub,
     chordContext,
   );
-  const payload = JSON.parse((r.content[0] as any).text);
-  assert.equal(payload.truncated, true);
-  assert.equal(payload.content.length, 120000);
+  const text = (r.content[0] as any).text as string;
+  assert.ok(text.length < 120_200, "截到 120 KB 左右");
+  assert.match(text, /结果超过 120 KB，已截断/);
 });
 
 test("approvalPolicy 里 MCP 工具的审批判定实时读取资源最新的 approval 字段（不在编译期固化）", async () => {

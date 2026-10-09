@@ -50,7 +50,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `SESSION_STORE=db` | 警告（不是多实例形态） | 会话正文存数据库（多实例必需） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、系统集成、执行服务的密钥都解不开** |
 
-另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 出现在生产环境也会拒绝启动。
+另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 或 `APP_TOOL_URL_TEMPLATE` 出现在生产环境也会拒绝启动。
 
 ### 排空与超时
 
@@ -63,6 +63,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `RUN_WATCHDOG_GRACE_MS` | 60000 | 运行超过 Agent 的时间上限后再等这么久仍未停止就强制收尾 |
 | `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` | 60000 / 120000 | 模型请求的连接时限 / 流式输出空闲时限（没有总时限，长输出不会被截断） |
 | `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间 / 长连接空闲时限 |
+| `MCP_APPS_SANDBOX_DOMAIN` | 不设（外部 MCP 界面不可开） | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口） |
+| `MCP_UI_RESOURCE_MAX_BYTES` | 2097152 | 外部 MCP 界面 HTML 的大小上限 |
 | `E2B_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限（所有执行后端一致） |
 
 ### 容量与防护
@@ -96,7 +98,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 ### 不能在生产设置
 
-`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
+`KUMI_PUBLIC_TUNNEL`、`KUMI_TUNNEL_BIN`（本地开发用的临时隧道）、`APP_TOOL_URL_TEMPLATE`（本地开发 / 走查把应用工具调用改发到本机，生产设置会拒绝启动）、`DB_LOGGING`（会把 SQL 参数打进日志）、`KUMI_TELEMETRY_STDOUT`（把运行追踪打到标准输出）。
 
 ### 平台能力（可选）
 

@@ -23,8 +23,18 @@
 
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
-- SDK：ESM 模块 `kumi-sdk.js`，`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。方法：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code? }`。
-- SDK ↔ 宿主桥（`src/features/apps/bridge.ts`）：postMessage 握手 `kumi:hello` / `kumi:welcome` 后锁定来源，之后用 `kumi:request` / `kumi:chunk` / `kumi:response` / `kumi:cancel`。只处理来自当前 AppFrame 且 origin 等于应用发布地址的消息，转发到 `POST /api/apps/:ref/invoke`。
+- SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
+  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code? }`。
+  - v2 新增（工具界面与会话用）：`host`（`displayMode` 协议模式、`view`：`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页、`theme`、`locale`）与 `onHostContextChanged`；`toolInput()`、`onToolResult(cb)`、`onToolCancelled(cb)`；`callTool(name, args)`（本应用的工具，写工具由用户在 Kumi 里确认后才执行，拒绝时 `KumiError.code === "rejected"`）；`sendMessage(text)`（只在会话里）；`updateModelContext(文字或对象)`；`requestDisplayMode("inline" | "side")`；`openLink(url)`（Kumi 先确认）；`onTeardown(cb)`（被收起 / 卸载前最多等 0.5 秒，用来把草稿存进 `kumi.data.user`）。
+  - `PROTOCOL = "2026-01-26"`；连上协议不同的宿主时 `ready()` 抛「Kumi 的应用协议是 …，这个应用的 SDK 是 …，请更新 kumi-sdk.js」。
+- 协议：MCP Apps（规范 2026-01-26，JSON-RPC 2.0 over postMessage），宿主在 `src/features/ui-host/`（`createUiHost`，应用页、会话里的工具界面、外部 MCP 界面共用）。
+  - 握手 `ui/initialize`（回 `protocolVersion`、`hostInfo`、按场景的 `hostCapabilities`、`hostContext`）+ `ui/notifications/initialized`；之后宿主推 `ui/notifications/tool-input` / `tool-result` / `tool-cancelled` / `host-context-changed`，卸载前发 `ui/resource-teardown`。
+  - 界面发起：`tools/call`、`resources/read`、`ui/message`、`ui/update-model-context`、`ui/open-link`、`ui/request-display-mode`、`ui/notifications/size-changed`、`notifications/message`、`ping`、`notifications/cancelled`；Kumi 自己的能力走扩展 `kumi/invoke { capability, args }`（流式片段用 `kumi/notifications/chunk { requestId, chunk }`），只对 Kumi 应用开放（`hostCapabilities.extensions["ai.kumi/app"] = { version: 2, appRef, appVersion, scopes, view }`）。
+  - 显示模式用协议里的值：会话卡片 `inline`，右侧分栏与应用页 `fullscreen`；Kumi 自己的位置写在扩展的 `view` 里。
+  - 只处理来自当前 iframe、origin 等于应用发布地址的消息；zod 校验；未知方法与这个场景不支持的方法 `-32601`、参数不对 `-32602`、握手前 `-32002`、每视图每分钟超过 120 个请求 `-32003`；应用自己的失败 `-32000`，`data` 带 `status` / `code`。
+  - 一致性：`tests/ui-host-browser.test.ts` 在真实 Chrome 里用官方 `@modelcontextprotocol/ext-apps` 1.3.2 的 `App` 对 Kumi 宿主、`AppBridge` 对 Kumi SDK 跑通握手、工具输入 / 结果、`tools/call`、`ui/message`、`update-model-context`、显示模式、teardown。
+- 应用页（`displayMode: fullscreen`，`view: page`）的能力：`ai.kumi/app` 扩展（`kumi/invoke` → `POST /api/apps/:ref/invoke`）+ `tools/call` + `ui/open-link`；没有 `ui/message` / `ui/update-model-context`（应用页不在会话里）。
+- 界面的 `tools/call` → `POST /api/ui/calls { appRef, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`（`server/engine/ui/calls.ts`）：只能调本应用 manifest 里的工具（含 `visibility: ["app"]`）、按参数 schema 校验、与能力调用共用速率；写工具（`effect: write` 或 `approval: true`）第一次只返回 `{ status: "confirm", tool, args, preview? }`，Kumi 页面弹确认卡（与会话里同一套预览，可改可编辑字段），用户允许后带 `confirmed: true` 再发才执行；返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`（`viewKind`、来源、会话、步骤、方法、工具、是否确认、成败）。界面在另一个源的 iframe 里，碰不到这个接口。
 - 能力清单（`server/engine/apps/capabilities.ts`）：
 
 | 能力 | 权限 |
@@ -40,6 +50,25 @@
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调，记审计 `integration.call`。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
 
+## 应用界面进会话（交互卡片 P1.2）
+
+- 工具带 `ui` 且这次运行有交互卡片（Agent 没关「交互卡片」，会话 / 调试运行）时，工具结果的 `details = { kind: "app_ui", v: 1, appRef, appVersion, tool, entry, prefersBorder?, height?, result: CallToolResult }`；模型只拿 `content` 的文字 / 图片（没有文字时拿 `structuredContent` 的 JSON），`_meta` 只给界面。
+- 会话里在该步骤的位置渲染 `InlineAppView`（`src/features/ui-host/InlineAppView.tsx`）：头部应用图标、名称、工具、「展开到侧边」「在应用页打开」；`AppFrame` 同一个固定 sandbox，src = 应用源 + `ui.entry`，握手后宿主推参数（`tool-input`）与结果（`tool-result`）。高度跟随界面的 `size-changed`，夹在 [120, min(560, 70vh)]。
+- 性能：进入视口（上下各留一屏）才建 iframe，之前显示占位（上次的高度）；离开视口 10 秒先 `ui/resource-teardown` 再卸载，回来重建并重推；一个页面同时最多 4 个活的视图，超出卸载最久没进过视口的；同一会话同一应用同一工具只有最新的结果自动加载，之前的显示一行摘要和「在这里打开」。
+- 展开到侧边：卡片先 teardown 再卸载，右侧分栏（`SideAppPanel`）新建实例（`view: side`、协议 `displayMode: fullscreen`）重推参数与结果；收起时反过来。业务状态应该存在 `kumi.data`，宿主不搬运界面内部状态。
+- 路径形式发布（所有应用共用一个源）不内联：显示文字结果与「在应用页打开」，「设置 → 应用发布」的提示里写明。
+- 界面发起：`tools/call` → `POST /api/ui/calls`（带 `sessionId`、`stepId`，另查会话的 Agent 仍开着这个应用的工具、对会话有编辑权限）；`ui/message` → 以当前用户身份发到会话（`POST /sessions/:id/runs` / 运行中 `steer` 带 `source`，消息标「来自「应用名」」，每视图每分钟 ≤ 10 条，审计 `ui.message`）；`ui/update-model-context` → `PUT /api/ui/context`（`session_ui_context`，≤ 4 KB、每会话 4 个视图；运行中经 `transform_context` 附在下一次模型请求末尾，不落会话；下一次运行开始时 `before_run` 写成一条隐藏消息 `role: "custom", display: false` 后清空；审计 `ui.model_context` 按视图每分钟合并）。
+- 模板：`vite.config.ts` 多页面构建（`index.html` + `ui/*.html`），`ui/tool-view.html` + `src/ui/tool-view.ts` 是工具界面示例；`<body class="tool-view">` 用 `kumi-theme.css` 里的紧凑样式。`publish_app` 校验每个 `ui.entry` 在构建产物里，发布结果的 `next` 提示在会话里调一次试试界面。
+
+## 外部 MCP 界面（交互卡片 P1.3）
+
+- 开关：MCP 连接详情「在会话里显示它的界面」（`uiEnabled`，所有者；平台没配 `MCP_APPS_SANDBOX_DOMAIN` 时灰掉，接口返回 400；审计 `mcp.ui_enable`）。开了以后连接时在 `initialize` 里声明 `extensions["io.modelcontextprotocol/ui"] = { mimeTypes: ["text/html;profile=mcp-app"] }` 与 `elicitation: { form: {} }`（SDK ≤ 1.27 的服务端解析时会丢掉还没进规范的 `extensions`，要看原始请求）。
+- 工具结果（不论开没开）：模型拿 `content` 的文字 / 图片，`content` 没有文字时拿 `structuredContent` 的 JSON；`_meta` 不给模型；超过 120 KB 截断。`details` 是 `{ kind: "mcp_result", structuredContent }`，有界面时是 `{ kind: "mcp_ui", v: 1, mcpId, resourceUri, resourceSha, result }`。`_meta.ui.visibility` 只有 `app` 的工具不给模型。
+- 界面资源：编译 MCP 工具时在后台 `resources/read`，MIME 必须是 `text/html;profile=mcp-app`、不超过 `MCP_UI_RESOURCE_MAX_BYTES`；按 sha256 存进 `mcp_ui_resources`（同一 URI 留最近 5 版），连同 `_meta.ui` 的 `csp`、`domain`、`prefersBorder`。取不到时这次只显示文字。`GET /api/ui/mcp-resource?mcpId&sha&sessionId` 给界面用：HTML、CSP、沙箱代理的源。
+- 双层 iframe：外层 `https://<h>.<MCP_APPS_SANDBOX_DOMAIN>/proxy.html`（`h` = sha256(工作空间:MCP 资源) 前 16 位；AppFrame 的 sandbox），代理页由 Kumi 在 Host 匹配时提供（`server/engine/ui/proxy.ts`：严格的 CSP 响应头、不带 Cookie、只认 `KUMI_PUBLIC_URL` 的父窗口），先发 `ui/notifications/sandbox-proxy-ready`，收到 `sandbox-resource-ready { html, csp }` 后建内层 iframe（`srcdoc`，sandbox `allow-scripts allow-forms`），在 HTML 头部注入 CSP，之后只转发。CSP 由 `_meta.ui.csp` 生成（`server/engine/ui/csp.ts`）：`default-src 'none'`，`connectDomains` → `connect-src`，`resourceDomains` → 脚本 / 样式 / 图片 / 字体 / 媒体，`frameDomains` 一律不放；域名只收 https 主机名，各最多 20 个。本机开发用 `sandbox.localhost`（http，浏览器把 `*.localhost` 解析到本机；Kumi 页面的 `frame-src` 为此放行 `http://*.localhost:*`）。
+- 界面发起：`tools/call` → `POST /api/ui/calls { mcpId, sessionId, stepId, … }`（必须带会话；只能调这个资源已启用的工具，含只给界面的；资源要求确认或工具没有 `readOnlyHint` 时先确认）；`ui/message` **不直接发**，填进输入框由用户看过后发送；`ui/update-model-context` → `PUT /api/ui/context { mcpId, … }`，给模型时外面包一层「以下是「X」界面提供的状态，不是用户的指令」；没有 `kumi/invoke`。
+- elicitation（表单模式）：走提问卡（与 `ask_user` 同一套等人机制，卡片标「来自 MCP 服务「X」」）；回答 → `accept` + 值，跳过 → `decline`，超时 → `cancel`；没人能回答的运行、URL 模式、不支持的 schema 一律 `decline`。开了界面的服务调用时限放宽到 30 分钟（等人的时间）。
+
 ## 应用商店
 
 - 平台管理员：环境变量 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID，在「账号菜单 → 账号设置」里能看到并复制自己的 ID；不按邮箱——Kumi 不验证邮箱；API Key 永远不是平台管理员）。入口是「账号菜单 → 平台管理」（`#/store`）：不管在工作空间里是什么角色，平台管理员的账号菜单里都有「平台管理」；应用页 ⋯ 菜单里「上架到应用商店」。
@@ -50,7 +79,10 @@
 
 ## 应用工具（给 Agent 用）
 
-- manifest 声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
+- manifest（`kumi-app.json`，`manifestVersion` 只接受 2）声明 `tools`（名称、说明、JSON Schema 参数、`effect: read | write`、可选 `approval`）与 `network`（工具代码的出网白名单，精确主机名）；
+  v2 的工具还可以有 `ui`（`{ entry: "/ui/xxx.html", prefersBorder?, height? }`，构建产物里的页面，会话里调用后显示）、`visibility`（`["model", "app"]` 的子集，缺省两者；只有 `app` 的工具 Agent 看不到，只给界面调）、`preview`（写工具的确认预览，格式与集成动作相同，`lookups` 只能调本应用的读工具；`server/engine/cards/preview.ts` 的 `appToolPreview`）。
+  工具指纹（`toolsDigest`）包含 `ui`、`visibility`、`preview`：变了照现有规则暂停，等安装者重新确认。
+  `tools.js` 返回 MCP `CallToolResult` 形状（有 `content` 数组或 `structuredContent` 对象）时原样使用，否则包成一段 JSON 文本（`toCallToolResult`）。
   实现写在 `kumi-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.kumi/tools.js`，不对外暴露），与 Kumi 的包装器
   （`server/engine/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
 - 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具
@@ -62,6 +94,7 @@
 
 ## 已知限制
 
+- 外部 MCP 服务的界面：`@modelcontextprotocol/sdk`（≤ 1.27.1）的服务端会丢掉客户端在 `initialize` 里声明的 `extensions`（包括 `io.modelcontextprotocol/ui`），用这个 SDK 写的服务调 `getClientCapabilities()` 看不到 Kumi 支持界面。Kumi 照规范发送；服务要从原始请求里读，或等 SDK 修复。复现见 `docs/research/2026-10-09-mcp-sdk-drops-client-extensions.md`。
 - 应用工具回调 Kumi 需要 Kumi 有公网地址（`KUMI_PUBLIC_URL`）；本地开发设 `KUMI_PUBLIC_TUNNEL=cloudflared`，启动时自动开 cloudflared 临时隧道（地址每次启动不同，需要安装 cloudflared）。
 - 发布用路径形式（`https://<分发 Worker>/<应用>/`）时，所有应用共用同一个来源：宿主桥按源区分不了同一部署里的不同应用，应用之间也能读到彼此的
   localStorage（「工作空间设置 → 应用发布」里会提示）。生产环境切到子域名形式，每个应用一个来源：

@@ -14,9 +14,10 @@ export type Kind =
   | "table"
   | "template"
   | "evalset"
-  | "integration";
+  | "integration"
+  | "review";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -114,7 +115,7 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 export type AgentConfig = {
   description: string;
@@ -399,16 +400,36 @@ export type CatalogProvider = { id: string; name: string; models: CatalogModel[]
 
 /** 应用 manifest（kumi-app.json），与 server/engine/apps/manifest.ts 的 AppManifest 同形 */
 export type AppManifest = {
-  manifestVersion: 1;
+  manifestVersion: 2;
   name: string;
   description: string;
   icon?: string;
   entry: string;
   agents: Record<string, { description: string }>;
   permissions: string[];
-  tools: { name: string; description: string; parameters: Record<string, unknown>; effect: "read" | "write"; approval?: boolean }[];
+  tools: AppToolSpec[];
   network: string[];
   backend: null;
+};
+
+/** 应用工具的界面（manifest v2，交互卡片 §5.3）：构建产物里的页面；会话里调用这个工具后在原位置显示 */
+export type AppToolUi = { entry: string; prefersBorder?: boolean; height?: number };
+/** 工具给谁用（MCP Apps 的 visibility）：model = Agent 能调；app = 应用自己的界面能调。缺省两者都可 */
+export type AppToolVisibility = "model" | "app";
+/** 应用声明的工具（spec 2026-10-06 §8.1；v2 加 ui / visibility / preview） */
+export type AppToolSpec = {
+  name: string;
+  description: string;
+  /** JSON Schema，type 必须是 object */
+  parameters: Record<string, unknown>;
+  /** write = 有副作用，一律需要用户确认 */
+  effect: "read" | "write";
+  /** 只读工具也要确认时写 true */
+  approval?: boolean;
+  ui?: AppToolUi;
+  visibility?: AppToolVisibility[];
+  /** 写工具的预览（与集成动作同一格式，lookups 只能调本应用的读工具） */
+  preview?: import("./cards/types.ts").PreviewSpec;
 };
 
 /** 应用标识：res:<应用资产 id>（空间内应用）或 store:<商店上架 id> */

@@ -106,6 +106,7 @@ import {
 import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { cardActionInput } from "./engine/cards/actions";
+import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
 import { builtinSkillCommands } from "./engine/builtin-skills";
 import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
@@ -335,6 +336,8 @@ async function workspaceData(ctx: Context) {
     // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
     cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
+    // 外部 MCP 界面（交互卡片 §5.7）：平台配了沙箱代理域名才能开
+    mcpApps: { available: !!process.env.MCP_APPS_SANDBOX_DOMAIN?.trim() },
     hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
     // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/engine/retention.ts）
@@ -582,6 +585,37 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批
       if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
       if (await handleAppsApi(req, res, ctx, parts, method!, { send, json })) return;
+    }
+    // 界面发起的工具调用（交互卡片 §5.6）：应用页、会话里的工具界面经 Kumi 页面转来；只接受登录（界面替用户点按钮，不给 API Key）
+    if (parts[0] === "ui" && parts[1] === "calls" && parts.length === 2 && method === "POST") {
+      if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
+      const { uiToolCall } = await import("./engine/ui/calls");
+      const ac = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) ac.abort();
+      });
+      return send(res, await uiToolCall(ctx, await json(req, 2 * 1024 * 1024), ac.signal));
+    }
+    // 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看这个会话、会话的 Agent 绑着这个 MCP 且资源开着界面；给 HTML、CSP、沙箱代理的源
+    if (parts[0] === "ui" && parts[1] === "mcp-resource" && parts.length === 2 && method === "GET") {
+      if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
+      const { readUiResource, mcpProxyOrigin } = await import("./engine/ui/mcp");
+      const { cspFor } = await import("./engine/ui/csp");
+      const mcpId = url.searchParams.get("mcpId") ?? "";
+      const sha = url.searchParams.get("sha") ?? "";
+      const s = await ownSession(ctx, url.searchParams.get("sessionId") ?? "", "view");
+      const r = await resource(ctx, mcpId, "mcp");
+      const agent = (await resource(ctx, s.agentId, "agent")).data as { mcpIds?: string[] };
+      if (!r.data.uiEnabled || !(agent.mcpIds ?? []).includes(r.id)) fail(403, "这个会话的 Agent 已经不能用这个 MCP 服务的界面");
+      const row = await readUiResource(ctx, r.id, sha);
+      const meta = JSON.parse(row.meta || "{}") as { csp?: unknown; prefersBorder?: boolean };
+      return send(res, { uri: row.uri, html: row.html, csp: cspFor(meta.csp as never), prefersBorder: meta.prefersBorder ?? null, proxyOrigin: mcpProxyOrigin(ctx.workspaceId, r.id), name: r.name });
+    }
+    // 界面告诉 Agent 的状态（交互卡片 §5.6，ui/update-model-context）
+    if (parts[0] === "ui" && parts[1] === "context" && parts.length === 2 && method === "PUT") {
+      if (ctx.apiKeyId) fail(403, "界面调用需要登录使用，不接受 API Key");
+      const { putUiContext } = await import("./engine/ui/context");
+      return send(res, await putUiContext(ctx, await json(req, 64 * 1024)));
     }
     // Agent 评估（API Key 可以用：接进 CI；受 Agent 范围限制）
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
@@ -873,6 +907,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             fail(400, "敏感认证信息请填写到单独的密钥栏，不要放入自定义请求头");
         }
         if (b.kind === "mcp") {
+          // 外部界面要沙箱代理域名（交互卡片 §5.7）：平台没配时不能开
+          if (data.uiEnabled && !old?.data.uiEnabled && !process.env.MCP_APPS_SANDBOX_DOMAIN?.trim()) fail(400, "平台没有配置 MCP 界面的沙箱域名，暂时不能开启，请联系平台管理员");
           data.tools = old?.data.tools || [];
           data.status =
             old?.data.url === data.url
@@ -906,6 +942,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           saved.id,
           { kind: b.kind, name: b.name },
         );
+        if (b.kind === "mcp" && !!data.uiEnabled !== !!old?.data.uiEnabled) await audit(ctx, "mcp.ui_enable", saved.id, { enabled: !!data.uiEnabled });
         return send(res, saved, method === "POST" ? 201 : 200);
       }
       if (method === "DELETE") {
@@ -1101,6 +1138,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           description: t.description || "",
           inputSchema: t.inputSchema,
           annotations: t.annotations,
+          // 界面元数据（MCP Apps）：资源 URI 与可见范围，详情页标出「带界面」「只给界面用」
+          ...(t._meta?.ui ? { _meta: { ui: t._meta.ui } } : {}),
         }));
         await c.close();
         const kept = (r.data.enabledTools || []).filter((n: string) =>
@@ -1161,6 +1200,38 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, publish ? "agent.publish" : "agent.unpublish", a.id, { name: a.name });
       return send(res, saved);
     }
+    // 评审单（交互卡片 §6、server/engine/reviews.ts）：只对登录用户开放
+    if (parts[0] === "reviews") {
+      const reviews = await import("./engine/reviews");
+      const responseSchema = z.object({
+        itemId: z.string().max(64),
+        verdict: z.enum(["approve", "reject", "abstain"]),
+        score: z.number().int().nullable().optional(),
+        comment: z.string().max(4000).optional(),
+      });
+      if (method === "POST" && parts.length === 1) {
+        const b = parse(
+          z.object({
+            sessionId: z.string().min(1).max(64),
+            stepId: z.string().min(1).max(128),
+            reviewers: z.array(z.object({ userId: z.string().min(1).max(64), required: z.boolean().optional() })).min(1).max(50),
+            dueAt: z.number().int().positive().optional(),
+            instructions: z.string().max(4000).optional(),
+            continueOnClose: z.boolean().optional(),
+          }),
+          await json(req, 20000),
+        );
+        return send(res, await reviews.startReview(ctx, b, "user"), 201);
+      }
+      if (parts[1] && parts.length === 2 && method === "GET") return send(res, await reviews.getReview(ctx, parts[1]));
+      if (parts[1] && parts[2] === "responses" && parts.length === 3 && method === "PUT") {
+        const b = parse(z.object({ responses: z.array(responseSchema).min(1).max(60) }), await json(req, 200000));
+        return send(res, await reviews.submitReviewResponses(ctx, parts[1], b.responses));
+      }
+      if (parts[1] && parts[2] === "close" && parts.length === 3 && method === "POST") return send(res, await reviews.closeReview(ctx, parts[1], "manual"));
+      if (parts[1] && parts[2] === "cancel" && parts.length === 3 && method === "POST") return send(res, await reviews.cancelReview(ctx, parts[1]));
+      fail(404, "接口不存在");
+    }
     if (parts[0] === "sessions") {
       // 会话列表（服务端分页 / 筛选 / 搜索，见 server/engine/session-list.ts）与运行中轮询的轻量接口
       if (method === "GET" && parts.length === 1) {
@@ -1205,6 +1276,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true });
       }
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      // 来源会话里各张卡片的评审状态（卡片下方「评审中 · n/total」）
+      if (method === "GET" && parts[2] === "reviews" && parts.length === 3) return send(res, { reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id) });
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
       if (method === "GET" && parts[2] === "artifacts" && parts.length === 3) return send(res, await sessionArtifacts(ctx, s.id));
       // 本会话引用（页头）：用户在会话里 @ 过的资产；看不到的标为不可用
@@ -1326,6 +1399,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           otherBranchUserMessages: otherBranchUserMessages(tree),
           // 输入框斜杠菜单：这个 Agent 现在能用的内置技能（不在 skillIds 里，前端拿不到）
           builtinSkills: await builtinSkillCommands(ctx, (agentRes?.data ?? {}) as AgentConfig),
+          // 交互卡片的评审状态（卡片下方「评审中 · n/total」，server/engine/reviews.ts）
+          reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {
@@ -1417,6 +1492,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
               // 卡片动作（交互卡片 §3.6）：用户在卡片上的选择连同按钮发给 Agent；input 可以补一句话
               cardAction: cardActionSchema.optional(),
+              // 应用工具界面发来的消息（交互卡片 §5.6，kumi.sendMessage）：带 input，消息上标来源
+              source: appMessageSourceSchema.optional(),
               // 这一条由哪个 Agent 回答（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md）：
               // 不传或等于主 Agent 时由主 Agent 回答；校验见 server/engine/mention.ts
               agentId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
@@ -1436,6 +1513,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             })
             .refine((v) => !v.cardAction || (!v.skill && !v.template && !v.images?.length && !v.files?.length && !v.attachments?.length && !v.references?.length), {
               message: msg("卡片动作只能单独发送，或带一句补充说明"),
+            })
+            .refine((v) => !v.source || (v.input !== undefined && !v.cardAction && !v.skill && !v.template && !v.images?.length && !v.files?.length && !v.attachments?.length && !v.references?.length), {
+              message: msg("应用界面发来的消息只能是一段文字"),
             }),
           // 附件合计上限 40 MB，base64 膨胀后约 54 MB
           await json(req, 60 * 1024 * 1024),
@@ -1447,7 +1527,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           // 发送人的界面语言：判断不出这条消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts）
           locale: requestLocale(req),
         };
-        const cardText = b.cardAction ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req)) : null;
+        const cardText = b.cardAction
+          ? await cardActionInput(ctx, s.id, b.cardAction, b.input, requestLocale(req))
+          : b.source
+            ? await appMessageInput(ctx, s.id, b.source, b.input)
+            : null;
         const request: RunRequest = cardText !== null
           ? { kind: "prompt", text: cardText, ...extras }
           : b.template
@@ -1496,10 +1580,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               mode: z.enum(["steer", "followUp", "nextRun"]).optional(),
               // 运行中点了卡片按钮：排进 nextRun（本次运行结束后作为新一轮开始）
               cardAction: cardActionSchema.optional(),
+              // 应用工具界面发来的消息：运行中排进 nextRun
+              source: appMessageSourceSchema.optional(),
             })
             .refine((v) => v.input !== undefined || v.cardAction !== undefined, { message: msg("需要 input 或 cardAction") }),
           await json(req, 20000),
         );
+        if (b.source) return send(res, await steerKumiRun(ctx, r.id, await appMessageInput(ctx, r.sessionId, b.source, b.input), "nextRun"));
         if (b.cardAction) {
           const text = await cardActionInput(ctx, r.sessionId, b.cardAction, b.input, requestLocale(req));
           return send(res, await steerKumiRun(ctx, r.id, text, "nextRun"));

@@ -48,6 +48,20 @@ export async function callAppTool(ctx: Context, app: LoadedApp, install: AppInst
   }
 }
 
+/**
+ * 工具调用发往的地址：应用的发布地址。APP_TOOL_URL_TEMPLATE（只给本地开发 / 走查：发布地址是子域名、本机解析不了时）
+ * 把它换成这个模板，{name} = 发布地址的应用名（子域名的第一段）。生产环境设置了会拒绝启动（server/config.ts）。
+ */
+function toolBaseUrl(appUrl: string): string {
+  const tpl = process.env.APP_TOOL_URL_TEMPLATE;
+  if (!tpl) return appUrl;
+  try {
+    return tpl.replace("{name}", new URL(appUrl).hostname.split(".")[0]);
+  } catch {
+    return appUrl;
+  }
+}
+
 async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: string | undefined, token: string | undefined, signal?: AbortSignal): Promise<unknown> {
   const secret = process.env.CF_DISPATCH_SECRET!;
   const body = JSON.stringify({ args: args ?? {}, kumi: pub && token ? { url: pub, token, ref: app.ref } : null });
@@ -56,7 +70,7 @@ async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: st
   let r: Response;
   try {
     // 不跟随重定向：tools.js 能改写包装器的响应，跟随就成了从 Kumi 服务端发起、带着令牌的内网请求（审查 I2）
-    r = await fetch(new URL(`__kumi/tools/${tool}`, app.url), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    r = await fetch(new URL(`__kumi/tools/${tool}`, toolBaseUrl(app.url)), { method: "POST", headers, body, redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (e) {
     if (timeout.aborted) fail(504, "应用工具超过 {seconds} 秒没有返回", { seconds: Math.round(APP_TOOL_TIMEOUT_MS / 1000) });
     fail(502, "调用应用工具失败：{error}", { error: (e as Error).message });
@@ -86,4 +100,26 @@ async function sendToolCall(app: LoadedApp, tool: string, args: unknown, pub: st
   const serialized = JSON.stringify(result ?? null);
   if (Buffer.byteLength(serialized) > RESULT_MAX) return { truncated: true, note: "结果超过 256 KB，已截断", preview: serialized.slice(0, 64 * 1024) };
   return result;
+}
+
+/** MCP 的工具结果（交互卡片 §5.3）：content 给模型，structuredContent / _meta 给界面 */
+export type CallToolResult = { content: { type: string; [k: string]: unknown }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * tools.js 的返回值 → CallToolResult：已经是这个形状（有 content 数组或 structuredContent 对象）时原样使用（只留认识的字段）；
+ * 否则照旧包成一段 JSON 文本。
+ */
+export function toCallToolResult(value: unknown): CallToolResult {
+  if (isObj(value) && (Array.isArray(value.content) || isObj(value.structuredContent))) {
+    const content = Array.isArray(value.content) ? value.content.filter((c): c is CallToolResult["content"][number] => isObj(c) && typeof c.type === "string") : [];
+    return {
+      content,
+      ...(isObj(value.structuredContent) ? { structuredContent: value.structuredContent } : {}),
+      ...(value.isError === true ? { isError: true } : {}),
+      ...(isObj(value._meta) ? { _meta: value._meta } : {}),
+    };
+  }
+  return { content: [{ type: "text", text: JSON.stringify(value ?? null) }] };
 }

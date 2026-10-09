@@ -57,12 +57,15 @@ import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH 
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
-import { appToolName, callAppTool } from "./apps/app-tools";
+import { appToolName, callAppTool, toCallToolResult } from "./apps/app-tools";
 import { hostBlockedHint, waitForHttp } from "./preview";
 import { uiAvailability } from "./interactive";
 import { showCardTool } from "./cards/show-card";
-import { askUserTool } from "./cards/ask-user";
-import { integrationPreview } from "./cards/preview";
+import { askHuman, askUserTool } from "./cards/ask-user";
+import { fetchUiResource, mcpToolResult, toolUiMeta, visibleToModel } from "./ui/mcp";
+import { normalizeFormSchema } from "../../shared/schema-form.ts";
+import { startReviewPreview, startReviewTool } from "./cards/start-review";
+import { appToolPreview, integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
@@ -77,7 +80,7 @@ import {
   redactSecrets,
   streamOptionsFor,
 } from "../runtime";
-import { connectMcp } from "../mcp";
+import { connectMcp, type McpConnectOptions } from "../mcp";
 import { createHarness, resolveModelIdentity } from "./harness";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { openRootSpan } from "./telemetry";
@@ -126,6 +129,8 @@ export type McpConfig = {
   headers?: Record<string, string>;
   enabledTools: string[];
   approval: boolean;
+  /** 在会话里显示这个 MCP 服务自带的界面（交互卡片 §5.7） */
+  uiEnabled?: boolean;
 };
 
 /**
@@ -432,7 +437,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "show_card",
   "ask_user",
 ]);
-const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent"]);
+const NON_IDEMPOTENT_BUILTINS = new Set(["create_artifact", "run_skill_script", "call_agent", "start_review"]);
 
 /**
  * 集成动作的工具名：先用 int_<id 后 8 位>_<动作>；同一个工具集里已经有了（两个集成的 id 后 8 位碰巧相同）就用更长的
@@ -451,6 +456,26 @@ export function uniqueIntegrationToolName(taken: Set<string>, integrationId: str
 
 function markIdempotent(tc: ToolContext, toolName: string, value: boolean) {
   (tc.idempotent ??= new Map()).set(toolName, value);
+}
+
+/**
+ * 应用工具的结果（交互卡片 §5.3、§5.5）：tools.js 返回 MCP CallToolResult 形状时，模型拿 content 里的文字 / 图片（没有文字时拿
+ * structuredContent 的 JSON），_meta 只给界面；不是这个形状时照旧整个转成文本。工具带 ui 且这次运行有交互卡片时，
+ * details 记 app_ui，会话里在原位置渲染应用的工具界面。
+ */
+function appToolResult(raw: unknown, app: { ref: string; version: number }, spec: { name: string; ui?: { entry: string; prefersBorder?: boolean; height?: number } }, interactive: boolean): AgentToolResult<any> {
+  const result = toCallToolResult(raw);
+  const shaped = !!raw && typeof raw === "object" && !Array.isArray(raw) && (Array.isArray((raw as { content?: unknown }).content) || !!(raw as { structuredContent?: unknown }).structuredContent);
+  let out: AgentToolResult<any>;
+  if (!shaped) out = textResult(raw);
+  else {
+    const blocks = result.content.filter((c) => (c.type === "text" && typeof c.text === "string") || (c.type === "image" && typeof c.data === "string"));
+    const content = blocks.some((c) => c.type === "text") ? blocks : [{ type: "text", text: JSON.stringify(result.structuredContent ?? null, null, 2) }, ...blocks];
+    out = { content: content as unknown as AgentToolResult<any>["content"], details: {}, ...(result.isError ? { isError: true } : {}) } as AgentToolResult<any>;
+  }
+  if (spec.ui && interactive)
+    out.details = { kind: "app_ui", v: 1, appRef: app.ref, appVersion: app.version, tool: spec.name, entry: spec.ui.entry, ...(spec.ui.prefersBorder !== undefined ? { prefersBorder: spec.ui.prefersBorder } : {}), ...(spec.ui.height ? { height: spec.ui.height } : {}), result };
+  return out;
 }
 
 /** 与 runtime.ts:65 完全相同的包装，独立维护一份，见文件头注释。 */
@@ -1305,6 +1330,15 @@ export async function compileTools(
     tc.approvalPolicy.set("ask_user", () => false);
     markIdempotent(tc, "ask_user", true);
     tools.push(askUserTool() as unknown as AgentHarnessTool<ToolContext>);
+  }
+  // start_review（§6.2）：会通知别人，需要确认；确认卡上评审人 / 截止时间 / 说明可改（预览的 editable）。
+  // 只在有卡片、而且这次运行有人能回答时提供（评估运行、Solo、API Key、应用发起的都没有）
+  if (ui.showCard && ui.askUser === "on") {
+    tc.labels.set("start_review", "发起评审");
+    tc.approvalPolicy.set("start_review", () => true);
+    markIdempotent(tc, "start_review", false);
+    (tc.previews ??= new Map()).set("start_review", (args: unknown) => startReviewPreview(tc, args));
+    tools.push(startReviewTool() as unknown as AgentHarnessTool<ToolContext>);
   }
 
   for (const tid of memoryCfg.toolIds || []) {
@@ -2326,6 +2360,10 @@ export async function compileTools(
           files: app.data.fileCount,
           permissions: app.data.manifest.permissions,
           embed: `<iframe src="${app.data.url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`,
+          // 带界面的工具（交互卡片 §5.8）：提示在会话里调一次看看界面
+          ...(app.data.manifest.tools.some((x) => x.ui)
+            ? { next: `在应用页「权限 → 给 Agent 用的工具」里勾选一个 Agent，在会话里调用 ${app.data.manifest.tools.filter((x) => x.ui).map((x) => x.name).join(" / ")} 试一下界面（会话里显示界面需要子域名形式发布）` }
+            : {}),
         });
       },
     };
@@ -2432,10 +2470,18 @@ export async function compileTools(
   if (!tc.ctx.apiKeyId) {
     for (const { app, install } of await appsWithToolsFor(tc.ctx, tc.agentId)) {
       for (const spec of app.manifest.tools) {
+        // manifest v2：visibility 只有 app 的工具只给应用自己的界面调（交互卡片 §5.3）
+        if (spec.visibility && !spec.visibility.includes("model")) continue;
         const name = appToolName(app, spec.name);
         if (tools.some((t) => t.name === name)) continue;
         tc.labels.set(name, `${app.name} · ${spec.description}`);
         tc.approvalPolicy.set(name, () => spec.effect === "write" || spec.approval === true);
+        // 写工具的预览：确认卡上显示「发出去的样子」（与集成动作同一套，审批钩子在插入确认记录前调用）
+        if (spec.preview)
+          (tc.previews ??= new Map()).set(name, async (args: unknown, context?: ChordContext) => {
+            const current = (await appsWithToolsFor(tc.ctx, tc.agentId)).find((x) => x.app.ref === app.ref);
+            return current ? appToolPreview(tc.ctx, current.app, current.install, spec.name, args, context) : undefined;
+          });
         markIdempotent(tc, name, false);
         tools.push({
           name,
@@ -2449,7 +2495,8 @@ export async function compileTools(
             const current = (await appsWithToolsFor(toolContext.ctx, toolContext.agentId)).find((x) => x.app.ref === app.ref);
             if (!current || !current.app.manifest.tools.some((t) => t.name === spec.name)) fail(403, "应用工具已不可用或已被关闭");
             try {
-              return textResult(await callAppTool(toolContext.ctx, current!.app, current!.install, spec.name, params, context.abortSignal));
+              const raw = await callAppTool(toolContext.ctx, current!.app, current!.install, spec.name, params, context.abortSignal);
+              return appToolResult(raw, current!.app, spec, toolContext.showCard !== false);
             } catch (e) {
               return { content: [{ type: "text", text: (e as Error).message }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
             }
@@ -2583,8 +2630,26 @@ export async function compileTools(
  * （真正驱动这次运行的代码）。
  */
 /** connectMcp + 截止信号：信号先到就当失败返回；之后才连上的连接立即关掉，不泄漏。 */
-function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal) {
-  const pending = connectMcp(ctx, rid, signal);
+/**
+ * 外部 MCP 服务的 elicitation（交互卡片 §5.7.1）走提问卡（与 ask_user 同一套等人机制）：表单模式、schema 能归一化才问，
+ * 标明「来自 MCP 服务「X」」；回答 → accept + 值，跳过 → decline，超时 → cancel；没人能回答的运行、URL 模式一律 decline。
+ */
+async function mcpElicit(tc: ToolContext, r: { id: string; name: string }, callId: string, params: { mode?: string; message?: string; requestedSchema?: unknown }) {
+  if (params.mode === "url") return { action: "decline" as const };
+  const norm = normalizeFormSchema(params.requestedSchema);
+  if (!norm.ok) return { action: "decline" as const };
+  const message = String(params.message ?? "").trim();
+  const title = (message.length > 80 ? message.slice(0, 79) + "…" : message) || "需要补充信息";
+  const q = { title, ...(message.length > 80 ? { description: message.slice(0, 500) } : {}), form: norm.schema, allowSkip: true, from: { kind: "mcp" as const, name: r.name } };
+  const aid = computeActionId(tc.runId, callId, `elicit:${r.id}`, params);
+  const o = await askHuman(tc, aid, callId, q);
+  if (o.kind === "answered") return { action: "accept" as const, content: o.values as Record<string, unknown> };
+  if (o.kind === "timeout" || o.kind === "cancelled") return { action: "cancel" as const };
+  return { action: "decline" as const };
+}
+
+function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal, opts: McpConnectOptions = {}) {
+  const pending = connectMcp(ctx, rid, signal, opts);
   return new Promise<Awaited<typeof pending>>((resolve, reject) => {
     const onAbort = () => {
       reject(new Error("连接超时或运行已中止"));
@@ -2618,7 +2683,12 @@ export async function compileAllTools(
   const connectSignal = tc.abortSignal
     ? AbortSignal.any([tc.abortSignal, AbortSignal.timeout(deadlineMs)])
     : AbortSignal.timeout(deadlineMs);
-  const settled = await Promise.allSettled(wanted.map((r) => connectWithin(tc.ctx, r.id, connectSignal)));
+  // 外部 MCP 的 elicitation（交互卡片 §5.7.1）：工具调用中服务要信息时走提问卡；同一个连接一次只跑一个工具（sequential），记下当前是哪次调用
+  const currentCall = new Map<string, string>();
+  const elicitFor = (r: (typeof wanted)[number]): McpConnectOptions => ({
+    onElicit: (params) => mcpElicit(tc, r, currentCall.get(r.id) ?? "elicit", params),
+  });
+  const settled = await Promise.allSettled(wanted.map((r) => connectWithin(tc.ctx, r.id, connectSignal, r.data.uiEnabled ? elicitFor(r) : {})));
 
   for (const [i, r] of wanted.entries()) {
     const outcome = settled[i];
@@ -2647,8 +2717,16 @@ export async function compileAllTools(
     (tc.mcpConnections ??= []).push(connection);
 
     const mid = r.id;
+    // 带界面的工具（交互卡片 §5.7）：开了界面时在后台取界面资源并按 sha 缓存，工具结果出来时用
+    const uiFetches = new Map<string, Promise<string | null>>();
+    if (r.data.uiEnabled)
+      for (const t of connection.tools.filter((x: any) => r.data.enabledTools.includes(x.name))) {
+        const uri = toolUiMeta(t).resourceUri;
+        if (uri && !uiFetches.has(uri)) uiFetches.set(uri, fetchUiResource(tc.ctx, mid, uri, connection.client));
+      }
     for (const mt of connection.tools.filter((t: any) =>
-      r.data.enabledTools.includes(t.name),
+      // 只给界面的工具（_meta.ui.visibility 没有 model）不给 Agent
+      r.data.enabledTools.includes(t.name) && visibleToModel(t),
     )) {
       const name = "mcp_" + mid.slice(-8) + "_" + sha(mt.name).slice(0, 8);
       const label = `${r.name} / ${mt.name}`;
@@ -2720,20 +2798,24 @@ export async function compileAllTools(
             fail(403, "MCP 权限或配置已变更，请重新运行");
 
           // 连接断了会重连一次；只有请求没送达、或远端声明幂等的工具才会重发（见 connectMcp）
+          currentCall.set(mid, _toolCallId);
+          // 开了界面的服务可能在调用中向人要信息（elicitation），等人的时间不能被 45 秒的请求时限掐掉
           const result: any = await connection.callTool(
             { name: mt.name, arguments: params as Record<string, unknown> },
-            { signal: context.abortSignal, timeout: 45000 },
+            { signal: context.abortSignal, timeout: latest.data.uiEnabled ? 30 * 60_000 : 45000 },
             { idempotent: !!(mt.annotations?.readOnlyHint || mt.annotations?.idempotentHint) },
           );
           if (result.isError)
             throw new Error(JSON.stringify(result.content).slice(0, 2000));
-          const text = JSON.stringify(result);
-          if (text.length > 120000)
-            return textResult({
-              truncated: true,
-              content: text.slice(0, 120000),
-            });
-          return textResult(result);
+          // 模型拿 content（没有文字拿 structuredContent），_meta 只给界面；开了界面且这次运行有交互卡片时 details 记 mcp_ui
+          const uri = toolUiMeta(mt).resourceUri;
+          const sha = latest.data.uiEnabled && uri && toolContext.showCard !== false ? await (uiFetches.get(uri) ?? Promise.resolve(null)) : null;
+          return mcpToolResult(
+            result,
+            sha && uri
+              ? { kind: "mcp_ui", v: 1, mcpId: mid, resourceUri: uri, resourceSha: sha, result: { content: result.content ?? [], ...(result.structuredContent ? { structuredContent: result.structuredContent } : {}), ...(result._meta ? { _meta: result._meta } : {}) } }
+              : undefined,
+          );
         },
       });
     }

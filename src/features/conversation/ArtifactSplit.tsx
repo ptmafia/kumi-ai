@@ -6,9 +6,11 @@ import { PreviewFrame } from "@/components/PreviewFrame";
 import { Segmented } from "@/components/ui/segmented";
 import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
+import { SideAppPanel } from "../ui-host/SideAppPanel";
+import type { SideAppView } from "../ui-host/AppViewEnv";
 
-/** 右侧分栏打开的东西：HTML 资产（content）或沙箱里运行的应用预览（url，content 为空） */
-export type OpenArtifact = { title: string; content: string; url?: string };
+/** 右侧分栏打开的东西：HTML 资产（content）、沙箱里运行的应用预览（url，content 为空）、或应用工具的界面（app，交互卡片 §5.5） */
+export type OpenArtifact = { title: string; content: string; url?: string; app?: SideAppView };
 
 /** 资产分栏（spec §7.5）：右侧打开，对话区收窄但仍可滚动和输入。Esc 关闭。 */
 export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArtifact; onClose: () => void; onSave?: () => void }) {
@@ -22,6 +24,7 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+  if (artifact.app) return <SideAppPanel view={artifact.app} onClose={onClose} />;
   return (
     <aside aria-label={t("资产：{title}", { title: artifact.title })} className="flex h-full min-w-0 flex-col border-l border-border-soft bg-surface">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-divider px-3">

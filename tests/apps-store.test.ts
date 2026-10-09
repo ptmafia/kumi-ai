@@ -114,7 +114,7 @@ test("带工具的应用上架：商店快照同样带上 tools.js 与包装器�
   const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
   const { parseManifest } = await import("../server/engine/apps/manifest");
   const tools = "export default { async hi() { return 'hi'; } };";
-  const m = parseManifest({ manifestVersion: 1, name: "带工具上架", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
+  const m = parseManifest({ manifestVersion: 2, name: "带工具上架", tools: [{ name: "hi", description: "打招呼", parameters: { type: "object" }, effect: "read" }] });
   const app = await publishFilesAsApp(author, platformPublishConfig()!, "store-tools", { "/index.html": Buffer.from("<h1/>"), "/.kumi/tools.js": Buffer.from(tools) }, { manifest: m });
   await apps.setVisibility(author, apps.refOf(app.id), "workspace");
   const listing = await store.createListing(admin, apps.refOf(app.id));
@@ -153,7 +153,7 @@ test("同一个应用并发上架：只成功一个，另一个 409；上架失�
 test("审查 I5：待上架（pending）的上架项对外不可见；放弃上架时连同期间产生的安装一起清掉", async () => {
   const { insertRow, findRows } = await import("./helpers/db.ts");
   await insertRow("store_listings", {
-    id: "listing_pending", sourceAppId: "artifact_pending_src", sourceWorkspaceId: "ws_store_a", sourceVersion: 1, name: "待上架", description: "", manifest: JSON.stringify({ manifestVersion: 1, name: "待上架", description: "", entry: "/", agents: {}, permissions: [], tools: [], network: [], backend: null }),
+    id: "listing_pending", sourceAppId: "artifact_pending_src", sourceWorkspaceId: "ws_store_a", sourceVersion: 1, name: "待上架", description: "", manifest: JSON.stringify({ manifestVersion: 2, name: "待上架", description: "", entry: "/", agents: {}, permissions: [], tools: [], network: [], backend: null }),
     iconData: null, bundleSha: "b".repeat(64), scriptName: "s-pending00000", url: "https://x/", ownerId: "u", ownerName: "u", status: "pending", listedBy: "u", listedAt: 1, updatedAt: 1,
   });
   assert.ok(!(await store.listStore({})).some((l) => l.id === "listing_pending"));

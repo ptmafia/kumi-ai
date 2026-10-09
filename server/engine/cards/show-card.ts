@@ -8,6 +8,7 @@ import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
 import { CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
 import { warningText } from "../../../shared/channel-rules.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
+import { isReviewableCard } from "../../../shared/reviews.ts";
 import { onRunFinished } from "../run-hooks";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
 import type { ToolContext } from "../tools";
@@ -62,7 +63,7 @@ const DESCRIPTION = [
   "email：{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?, sendAt? }",
   "channel_post：{ platform, account, text, media?, link?, scheduledAt? }",
   "图片写 { assetId } 或 { url }（https，且出现在本会话的工具结果或引用里）。",
-  "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。requires: selection 的按钮要等用户选了才能点，所以卡片必须设 select（table / compare 的 select: single 或 multi）。",
+  "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| review（请同事评审这张卡片，只对 compare / checklist / 渠道预览卡片有效，点了由用户选评审人）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。requires: selection 的按钮要等用户选了才能点，所以卡片必须设 select（table / compare 的 select: single 或 multi）。",
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
@@ -94,8 +95,8 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
           return out;
         },
       );
-      // review 动作随评审单（P1）一起提供；在这之前模型写了也不显示
-      card.actions = card.actions.filter((a) => a.kind !== "review");
+      // review（发起评审）只在能评审的卡片上有意义：compare、checklist、渠道预览；别的卡片上写了也不显示
+      if (!isReviewableCard(card.type)) card.actions = card.actions.filter((a) => a.kind !== "review");
       const v = verification;
       const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
       if (v.status === "verified") parts.push(`数字核对：${v.checked} 个全部有出处`);

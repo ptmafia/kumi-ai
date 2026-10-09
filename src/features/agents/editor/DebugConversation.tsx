@@ -117,7 +117,9 @@ export function DebugConversation({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
-        <Transcript variant="panel" {...c.transcript} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
+        <Transcript variant="panel" {...c.transcript}
+            // 调试窄栏不发起评审（评审单要写回真实会话）
+            onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
       </div>
       <div className="relative shrink-0 px-4 pb-3">
         <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />

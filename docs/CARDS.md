@@ -110,9 +110,34 @@ Value 有三种写法：
 
 有动作的卡片，动作栏吸在会话滚动区底部（与确认卡相同），长的对比卡片往下看时按钮一直在。
 - `open`：打开资产或外部链接。
-- `review`：发起评审，随评审单一起提供；在那之前写了也不显示。
+- `review`：发起评审（第 4c 节）。只在 `compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post` 卡片上有效，别的卡片上写了不显示；对会话没有编辑权限、或这张卡片已经在评审中时也不显示。
 
 接口：`POST /sessions/:id/runs` 或 `POST /runs/:id/steer` 带 `cardAction: { stepId, actionId, state }`，`state` 里的 id 必须在卡片里，批注每条 ≤ 500 字；查看者不能点。
+
+## 4c. 评审单
+
+把一张卡片交给同事评审，结论带回会话（设计 §6）。评审单是资产（类型 `review`，资产库里叫「评审单」，名称是卡片标题，所有者是发起人，默认私有），存着发起时的卡片快照。
+
+- **能评审的卡片**：`compare`（每个版本是一项，`score: "stars"` 时评审人可以打星）、`checklist`（每条是一项）、`meta_ad` / `google_ad` / `email` / `channel_post`（整张是一个整体，只有整体意见）。
+- **用户发起**：卡片上的 `review` 按钮或 ⋯ 菜单「发起评审」→ 对话框：评审人（成员选择器，可以标「必须评审」，默认都是必须）、截止时间（默认 2 天后，最多 30 天）、说明、「评审结束后让 Agent 接着改」（默认开）。
+- **模型发起**：`start_review({ stepId, reviewerIds?, dueAt?, instructions? })`，只在 Agent 开着交互卡片、而且这次运行有人能回答时提供（Solo、API Key、应用 / 外部发起、评估运行都没有）。它需要确认：确认卡上是评审单的样子（卡片、评审人、截止时间、说明），这三项可以「修改」后再执行（评审人用成员选择器）；`reviewerIds` 可以写成员 id、邮箱或名字，不知道时留空让用户选。确认后返回 `{ started, reviewId, reviewers, dueAt }`，模型不用等结论。
+- **评审**：评审人（任何角色都可以，含查看者——评审只表达意见，不执行任何东西）收到「请你评审」通知，在评审页 `#/reviews/:id` 看只读的卡片快照，逐项「通过 / 退回 / 弃权」、打星、批注，整体意见可选（只逐项投票也能提交，但至少要有一项意见）；关闭前可以反复改。发起人收到「评审了」通知（同一张评审单 10 分钟内合并成一条）。会话里卡片下方显示「评审中 · 已提交 / 总人数」。
+- **关闭**：必须评审的人都提交了（自动）、发起人提前「结束评审」、到了截止时间（保留期任务关闭，打开时也会检查）。发起人也可以「撤销」：不汇总、不写回。
+- **结论写回会话**：汇总每项的通过 / 退回 / 弃权数、平均星、批注和每人的整体意见，在会话里显示成「评审结论」卡，同时给模型一个 `<review_result>` 块：
+
+  ```jsonc
+  <review_result>
+  { "reviewId": "review_…", "stepId": "call_…", "card": "三版标题",
+    "summary": { "reason": "all_responded",            // manual（提前结束）/ expired（到期）
+                 "responded": 2, "total": 2,
+                 "items": [{ "id": "A", "title": "版本 A", "approve": 0, "reject": 2, "abstain": 0, "score": 1.5,
+                             "comments": [{ "reviewer": "王五", "verdict": "reject", "score": 2, "comment": "太平" }] }],
+                 "overall": [{ "reviewer": "王五", "verdict": "reject", "comment": "B 更好" }] } }
+  </review_result>
+  ```
+
+  「评审结束后让 Agent 接着改」开着、发起人仍能编辑这个会话时，以发起人的身份发一条「评审结束了，按评审结论修改。」（带这个块）让 Agent 接着运行；会话正在运行时排到这次运行结束之后。否则只在会话里追加一条「评审结论」，Agent 下一轮看得到。内置技能 `creative-review` 教模型什么时候发起、结论回来后怎么改。
+- 接口见 [API.md](API.md)「评审单」；审计 `review.create`、`review.close`。
 
 ## 4b. 向用户提问（ask_user）
 
@@ -213,9 +238,31 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 | `shared/cards/types.ts`、`schema.ts`、`values.ts`、`resolve.ts`、`preview.ts`、`text.ts` | 类型、结构校验、Value 与 JSON Pointer、来源核对、预览映射、文字版 |
 | `shared/channel-rules.ts`、`shared/card-action.ts`、`shared/step-marker.ts` | 渠道规则、卡片动作消息、步骤标记 |
 | `server/engine/cards/` | `show_card` 与 `ask_user` 工具、出处收集、卡片动作校验、集成预览、外链图片代取 |
+| `shared/reviews.ts`、`server/engine/reviews.ts`、`server/engine/cards/start-review.ts`、`src/features/reviews/` | 评审单：评审项、提交校验、汇总、`<review_result>`；服务（发起、提交、关闭、写回会话、过期扫描）；`start_review` 与它的确认卡预览；评审页、发起对话框、评审结论卡、状态条 |
 | `server/engine/tabular.ts`、`server/engine/attachments-read.ts` | 表格文件解析（CSV / TSV / XLSX / JSON）、`read_attachment` |
 | `shared/tool-args.ts` | 所有工具共用的参数容错（字符串化的对象 / 数组） |
 | `server/engine/language-reminder.ts` | 每次请求末尾的回复语言提醒 |
 | `server/engine/human-wait.ts` | 等人处理：确认与提问共用的暂停、跨实例轮询、超时、提醒、取消解除 |
 | `server/engine/tool-hooks.ts` | `after_tool`：步骤标记、修改后执行的说明 |
 | `src/features/cards/` | 卡片外壳、11 种正文、SVG 图表、注册表（type → 组件、工具名 → 卡片）、确认卡预览、提问卡（`SchemaForm`） |
+
+## 7. 评估
+
+评估（评估页、评估集）能衡量 Agent「该不该出卡片、该不该问、该不该先给预览」，以及卡片里的数字有没有出处。
+
+- **期望界面**：评估集用例的 `expectedUi`，多选：`card:<type>`（上面 11 种）、`ask_user`（应当提问）、`preview`（应当触发带预览的写操作）、`none`（不该出卡片也不该提问，不能和别的一起选）。用例编辑器里是一个多选列表；导入 JSON 写数组，CSV 加一列 `expectedUi`（多个用 `|` 分隔）。
+- **实际界面**：从这次运行认出——`show_card` 展示成功的卡片类型（出错没展示的不算）、调用过 `ask_user`、有带预览的确认（`actions.preview`）。存在评估结果的 `uiStats`，结果详情里「期望界面 / 实际界面」并排显示。
+- **指标**：
+  - `ui_choice`「界面选择」（确定性，不调评判模型）：实际与期望的精确率、召回率的 F1；期望 `none` 时什么都不出才是 1，出现任何一种即 0。没写期望界面时不适用。
+  - `card_grounding`「卡片数字有出处」（确定性）：这次运行里带数字的卡片中核对通过（`verified`）的比例；`no_numbers` 的卡片不算；没有带数字的卡片时不适用。默认通过线 0.8。
+  - 「写明假设」（`custom` 的预置标准，id `assumption_disclosure`，评判模型打分）：没人回答提问（评估运行、Solo、API Key）时，最终回复是否列出了做的假设和依据。指标选择里「添加预置标准：写明假设」。
+  - 评估集有期望界面时，默认指标自动加上这三个。
+- **评估运行的规则**：`ask_user` 是记录模式（工具在，调用立即返回 `reason: "eval"`，不等人）；带预览的写操作生成预览后由评估以发起人身份拒绝（原因「评估运行：写操作不执行（预览已记录）」），运行照常结束，不会真的发信或改预算；不带预览的确认照旧停止这一条。
+- **范例评估集**：`server/evals/golden/interactive-ui.json`，31 条，分「直接点名」（「用卡片给我看上周各渠道花费」）、「间接描述」（「上周投放怎么样」→ `card:kpi`、`card:chart`；「帮我做一个双十一活动方案」→ `ask_user`；「给 VIP 会员发一封邮件」→ `preview`）、「反例」（「CTR 是什么意思」「帮我写一条推文」→ `none`）三类，写在 `tags` 里。评估页「新建评估集 → 从范例导入」。卡片与预览类用例要求被评估的 Agent 能查到投放数据、接了能发信或改预算的集成，否则只能文字说明，分数会偏低。
+- **质量页**：Agent 质量页「卡片数字有出处的比例」按天显示（只算真实运行，评估集回归不算），概览接口每个 Agent 也带。
+- **基线**：用真实模型跑一遍范例评估集，存成评估报告（页面资产）当基线；之后改卡片说明、内置技能、系统提示词时重跑对比。真实模型的基线还没跑，见 [LAUNCH-CHECKLIST](LAUNCH-CHECKLIST.md) 第 8 节。
+- 实现：`shared/eval-ui.ts`（取值、认出实际界面、两个指标、预置标准、显示名）、`server/evals/metrics.ts`、`server/evals/records.ts`、`server/evals/golden.ts`、`src/features/evals/`。
+
+## 8. 应用工具的界面（P1）
+
+应用工具在 `kumi-app.json` 里声明 `ui` 后，会话里该步骤的位置显示应用自己的界面（MCP Apps），可以展开到右侧分栏；界面能调本应用的工具（写工具在 Kumi 里确认，带预览）、以用户身份发消息、告诉 Agent 当前状态。协议、SDK、性能规则见 [APPS.md](APPS.md)「应用界面进会话」。

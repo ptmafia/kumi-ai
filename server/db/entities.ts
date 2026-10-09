@@ -29,6 +29,9 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["asset_templates", "prompt"],
   ["asset_templates", "iconData"],
   ["asset_evalsets", "cases"],
+  ["asset_reviews", "snapshot"],
+  ["asset_reviews", "items"],
+  ["asset_reviews", "summary"],
   ["eval_runs", "config"],
   ["eval_runs", "summary"],
   ["eval_results", "input"],
@@ -97,6 +100,29 @@ export type MessageDetailRow = { id: string; content: string; sessionId: string;
 export type TemplateDetailRow = { id: string; prompt: string; sourceSha: string; sourceAppId: string; sourceVersion: number; iconData: string };
 /** 评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §3）：用例 JSON */
 export type EvalsetDetailRow = { id: string; cases: string };
+/** 评审单明细（迁移 1758000030000-Reviews，交互卡片 §6.1）：id 就是资产 id，由 server/engine/reviews.ts 读写 */
+export type ReviewDetailRow = {
+  id: string;
+  workspaceId: string;
+  sessionId: string;
+  stepId: string;
+  agentId: string;
+  snapshot: string;
+  items: string;
+  instructions: string;
+  status: string;
+  dueAt: number;
+  continueOnClose: boolean;
+  closedAt: number | null;
+  closedBy: string | null;
+  summary: string | null;
+  deliveredAt: number | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+};
+export type ReviewReviewerRow = { reviewId: string; userId: string; required: boolean; respondedAt: number | null; reviewerKind: string };
+export type ReviewResponseRow = { reviewId: string; userId: string; itemId: string; verdict: string; score: number | null; comment: string; updatedAt: number };
 /** 一次评估任务：records（评估已有运行记录）/ dataset（评估集重跑）/ auto（自动评估，每个 Agent 每天一条） */
 export type EvalRunRow = {
   id: string;
@@ -139,6 +165,8 @@ export type EvalResultRow = {
   attempts: number;
   heartbeatAt: number | null;
   instanceId: string | null;
+  /** 这次运行实际出的界面（UiObserved 的 JSON：卡片类型、提问、预览、卡片数字核对计数）；见迁移 1758000031000-EvalUiStats */
+  uiStats: string | null;
   createdAt: number;
   finishedAt: number | null;
 };
@@ -215,6 +243,8 @@ export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: stri
 export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
 /** 会话的引用范围（用户在会话里 @ 的资产，server/engine/references.ts）：name / kind 是加入时的快照（资产被删或无权后仍能显示） */
 export type SessionReferenceRow = { sessionId: string; assetId: string; workspaceId: string; kind: string; name: string; addedBy: string; createdAt: number };
+export type SessionUiContextRow = { sessionId: string; viewId: string; workspaceId: string; userId: string; viewKind: string; source: string; label: string; content: string; updatedAt: number };
+export type McpUiResourceRow = { workspaceId: string; sha: string; mcpId: string; uri: string; html: string; meta: string; createdAt: number };
 export type PublishLockRow = { lockKey: string; holder: string; expiresAt: number };
 export type InterruptedEffectRow = { id: string; workspaceId: string; sessionId: string; staleRunId: string; toolCallId: string; tool: string; label: string | null; argsHash: string; args: string; createdAt: number; announcedRunId: string | null; acknowledgedAt: number | null };
 
@@ -244,6 +274,9 @@ export let AssetMessages: EntitySchema<MessageDetailRow>;
 export let AssetTemplates: EntitySchema<TemplateDetailRow>;
 export let AppBuilds: EntitySchema<AppBuildRow>;
 export let AssetEvalsets: EntitySchema<EvalsetDetailRow>;
+export let AssetReviews: EntitySchema<ReviewDetailRow>;
+export let ReviewReviewers: EntitySchema<ReviewReviewerRow>;
+export let ReviewResponses: EntitySchema<ReviewResponseRow>;
 export let EvalRuns: EntitySchema<EvalRunRow>;
 export let EvalResults: EntitySchema<EvalResultRow>;
 export let EvalPolicies: EntitySchema<EvalPolicyRow>;
@@ -269,6 +302,8 @@ export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
 export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
 export let SessionReferences: EntitySchema<SessionReferenceRow>;
+export let SessionUiContext: EntitySchema<SessionUiContextRow>;
+export let McpUiResources: EntitySchema<McpUiResourceRow>;
 export let PublishLocks: EntitySchema<PublishLockRow>;
 export let Invites: EntitySchema<InviteRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
@@ -521,6 +556,57 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     name: "asset_evalsets",
     columns: { id: key({ primary: true, length: 64 }), cases: big({ nullable: false }) },
   });
+  // 评审单（迁移 1758000030000）
+  AssetReviews = new EntitySchema<ReviewDetailRow>({
+    name: "asset_reviews",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      sessionId: key({ nullable: false, length: 64 }),
+      stepId: key({ nullable: false, length: 128 }),
+      agentId: key({ nullable: false, length: 64 }),
+      snapshot: big({ nullable: false }),
+      items: big({ nullable: false }),
+      instructions: text({ nullable: false }),
+      status: key({ nullable: false, length: 16, default: "open" }),
+      dueAt: ms({ nullable: false }),
+      continueOnClose: bool({ nullable: false, default: false }),
+      closedAt: ms({ nullable: true }),
+      closedBy: key({ nullable: true, length: 64 }),
+      summary: big({ nullable: true }),
+      deliveredAt: ms({ nullable: true }),
+      createdBy: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_asset_reviews_session", columns: ["sessionId"] },
+      { name: "idx_asset_reviews_due", columns: ["status", "dueAt"] },
+    ],
+  });
+  ReviewReviewers = new EntitySchema<ReviewReviewerRow>({
+    name: "review_reviewers",
+    columns: {
+      reviewId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      required: bool({ nullable: false, default: false }),
+      respondedAt: ms({ nullable: true }),
+      reviewerKind: key({ nullable: false, length: 16, default: "member" }),
+    },
+    indices: [{ name: "idx_review_reviewers_user", columns: ["userId", "reviewId"] }],
+  });
+  ReviewResponses = new EntitySchema<ReviewResponseRow>({
+    name: "review_responses",
+    columns: {
+      reviewId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      itemId: key({ primary: true, length: 64 }),
+      verdict: key({ nullable: false, length: 16 }),
+      score: int({ nullable: true }),
+      comment: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
   EvalRuns = new EntitySchema<EvalRunRow>({
     name: "eval_runs",
     columns: {
@@ -569,6 +655,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       attempts: int({ nullable: false, default: 0 }),
       heartbeatAt: ms({ nullable: true }),
       instanceId: key({ nullable: true, length: 128 }),
+      uiStats: text({ nullable: true }),
       createdAt: ms({ nullable: false }),
       finishedAt: ms({ nullable: true }),
     },
@@ -1002,6 +1089,38 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_session_references_ws", columns: ["workspaceId"] }],
   });
 
+  // 界面告诉 Agent 的最新状态（迁移 1758000032000，交互卡片 §5.6）
+  SessionUiContext = new EntitySchema<SessionUiContextRow>({
+    name: "session_ui_context",
+    columns: {
+      sessionId: key({ primary: true, length: 64 }),
+      viewId: key({ primary: true, length: 200 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      viewKind: key({ nullable: false, length: 16 }),
+      source: key({ nullable: false, length: 200 }),
+      label: text({ nullable: false }),
+      content: text({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_ui_context_ws", columns: ["workspaceId"] }],
+  });
+
+  // 外部 MCP 界面的 HTML（迁移 1758000032000，交互卡片 §5.7）
+  McpUiResources = new EntitySchema<McpUiResourceRow>({
+    name: "mcp_ui_resources",
+    columns: {
+      workspaceId: key({ primary: true, length: 64 }),
+      sha: key({ primary: true, length: 64 }),
+      mcpId: key({ nullable: false, length: 64 }),
+      uri: key({ nullable: false, length: 500 }),
+      html: big({ nullable: false }),
+      meta: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_mcp_ui_resources_uri", columns: ["workspaceId", "mcpId", "uri"] }],
+  });
+
   // 应用发布的跨实例互斥锁（迁移 1758000015100）：lockKey 是 sha256(空间 + 作者 + 规范化应用名)
   PublishLocks = new EntitySchema<PublishLockRow>({
     name: "publish_locks",
@@ -1041,7 +1160,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, PublishLocks, Invites, SystemMeta,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, SessionReads];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads];
 }

@@ -163,11 +163,31 @@
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
-| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`） |
+| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`）；`{ input, source }` 应用工具界面发来的消息（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
 | POST | /actions/:id/answer | `{ values }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
 | POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话 |
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
+| GET | /sessions/:id/reviews | 这个会话里各张卡片的评审状态 `{ reviews: [{ id, stepId, status, responded, total, dueAt }] }`（卡片下方「评审中 · n/total」；会话详情也带 `reviews`）。看得到会话就能看计数 |
+
+## 评审单（仅登录）
+
+把会话里的一张卡片（`compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post`）交给同事评审，结论写回会话（[CARDS.md](CARDS.md) 第 4c 节）。评审单是资产（类型 `review`，名称 = 卡片标题，所有者 = 发起人，默认私有），每个评审人有查看授权；API Key 一律 403「评审单需要登录 Kumi」。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /reviews | `{ sessionId, stepId, reviewers: [{ userId, required? }], dueAt?, instructions?, continueOnClose? }` 发起评审，返回评审单（201）。发起人要能编辑会话、角色成员以上；`stepId` 必须是本会话能评审的 `show_card` 结果（否则 400「这类卡片不能发起评审」）；评审人 1–20 位、工作空间成员（任何角色都可以，含查看者）、不能是自己；`dueAt` 毫秒时间，默认 2 天后，必须晚于现在、不超过 30 天；`instructions` ≤ 2000 字；`continueOnClose` 默认 true；同一张卡片已有进行中的评审 409。通知评审人 `review_requested`，审计 `review.create`（detail `{ reviewId, sessionId, stepId, reviewers, dueAt, continueOnClose, via: "user" \| "tool" }`） |
+| GET | /reviews/:id | 评审单：`{ id, name, status, sessionId, stepId, card（卡片快照）, items, stars, instructions, dueAt, continueOnClose, createdBy, reviewers: [{ userId, name, required, respondedAt }], responses, summary, me: { isReviewer, canRespond, canClose } }`。发起人、有管理权限的人看到全部意见；评审人在关闭前只看到自己的。过了截止时间的先按到期关闭 |
+| PUT | /reviews/:id/responses | `{ responses: [{ itemId, verdict, score?, comment? }] }` 评审人提交（整体替换自己的意见，关闭前可以反复改）。`itemId` 为空串是整体意见（可选：只逐项给意见也能提交，但至少要有一项，否则 400）；`verdict` 为 `approve` / `reject` / `abstain`；`score` 1–5，只在来源卡片打星（`compare` 的 `score: "stars"`）的项上；`comment` ≤ 2000 字。不是评审人 403、已关闭 409。通知发起人 `review_responded`（同一评审单 10 分钟内未读的合并成一条，`data.count` 是人数）；必须评审的人都提交了（都没标「必须评审」时是全部评审人）自动关闭 |
+| POST | /reviews/:id/close | 发起人或有管理权限的人提前结束：汇总、写回会话；已结束 409 |
+| POST | /reviews/:id/cancel | 撤销：不汇总、不写回会话；通知评审人 |
+
+关闭（自动 / 手动 / 到期）时：算汇总 `summary = { reason: all_responded | manual | expired, responded, total, items: [{ id, title, approve, reject, abstain, score, comments }], overall: [{ reviewer, verdict, comment? }] }`，通知发起人与评审人 `review_closed`（`data.reason`），审计 `review.close`（撤销也记这条，`reason: "cancelled"`），然后写回来源会话：
+
+- `continueOnClose` 且发起人仍能编辑会话（还是成员、不是查看者、会话没归档）：以发起人身份发起一次运行（会话在运行时排进那次运行的 `nextRun`），输入是「评审结束了，按评审结论修改。」+ 一行人话 + `\n\n<review_result>\n{ reviewId, stepId, card, summary }\n</review_result>`；
+- 否则在会话主分支末尾追加一条可见消息（`role: "custom"`、`customType: "kumi.review_result"`、`display: true`，内容是人话一行 + `<review_result>` 块），模型下一轮看得到；会话正在别的实例上运行时先不写（`deliveredAt` 留空），那次运行结束、保留期任务或读评审单时补写。
+
+过了截止时间的评审单由保留期任务关闭，读的时候也会惰性关闭。
 
 `POST /sessions/:id/runs` 的请求体三选一：`{ "input": "…" }` 普通对话；`{ "skill": "技能名", "input": "补充要求（可选）" }` 显式调用技能；`{ "template": "模板名", "args": ["…"] }` 调用 Agent 的提示词模板（`$1`、`$ARGUMENTS` 等按参数替换）。不存在的模板返回 404，不留运行记录。
 
@@ -176,6 +196,8 @@
 三种形态都能带 `references`（引用）与 `attachments`（预上传附件）；base64 的 `images` / `files` 只能配合 `input`。技能命令的引用块、附件块接在补充要求后面，存下的用户消息形如 `<skill name="…" location="…">…</skill>\n\n补充要求\n\n<references>…</references>\n\n<attachments>…</attachments>`（没有补充要求时 `</skill>` 后直接是块）；附件或引用里有图片、且模型支持图片时，这条消息按同样文字的普通消息连图片一起发。模板带了引用或附件时在服务端展开（与 harness 相同的 `$1` / `${@:N}` / `$ARGUMENTS` 替换），按普通消息发出：`展开后的正文\n\n<references>…`；不带时仍走模板。
 
 卡片动作（[CARDS.md](CARDS.md) 第 4 节）：`{ "cardAction": { "stepId": "call_…", "actionId": "use", "state": { "selected": ["B"], "scores": { "B": 5 }, "comments": { "B": "…" }, "decisions": { "1": "accept" } } }, "input": "补一句（可选）" }`。`stepId` 必须是本会话的 `show_card` 结果、`actionId` 是卡片上的 `reply` 按钮、`state` 里的 id 都在卡片里（表格行用 `id` 列，没有时用序号）、单选卡片最多选一项、要求选择的按钮必须有选择、打星 1–5、批注每条 ≤ 500 字，否则 400。存下的用户消息 = 一行给人看的话（按请求的语言）+ `\n\n<card_action>\n{…}\n</card_action>`；不能与技能、模板、附件、引用同时发。
+
+应用工具界面发来的消息（交互卡片 §5.6，`kumi.sendMessage`）：`{ "input": "用方案 B", "source": { "kind": "app_ui", "appRef": "res:…", "stepId": "call_…" } }`。应用要可用、会话的 Agent 仍开着这个应用的工具、对会话有编辑权限；每个视图（应用 × 步骤）每分钟最多 10 条（429）；审计 `ui.message`。存下的用户消息 = 原文 + `\n\n<app_message>\n{"appRef","name","stepId"}\n</app_message>`，会话里显示成「来自「应用名」」；只能是一段文字。
 
 推理深度：可选 `reasoningLevel`（`off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`）只覆盖这一条消息；模型连接没勾选「支持推理」（或 demo）时忽略。`run_started` 带 `reasoningLevel`（这次实际生效的值，不支持推理时为 `off`）。每次运行都会把会话的推理深度对齐到这个值，Agent 改了推理深度，已有会话的下一条消息就生效。
 
@@ -201,12 +223,15 @@
 
 工具结果：每个成功的工具结果开头多一个文本块 `[step:<toolCallId>]`（交互卡片引用出处用），会话界面不显示；`show_card` 的结果 `details` 是 `{ kind: "card", v: 1, card, verification }`（[CARDS.md](CARDS.md) 第 1 节）。
 
+发起评审：`start_review`（只在 Agent 开着交互卡片、而且这次运行有人能回答时提供）需要确认，确认记录的 `preview.component` 是 `review`（`data: { card, reviewers, unknownReviewers, reviewerIds, dueAt, instructions }`，`editable: ["/reviewerIds", "/dueAt", "/instructions"]`）；`/actions/:id/decision` 带 `args` 改评审人（成员 id）、截止时间（ISO 8601）、说明，规则与写操作的修改后执行相同。工具结果 `details` 是 `{ kind: "review_started", reviewId }`。
+
 提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
 
 主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、reasoning_started、reasoning_finished、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
 - `reasoning_started`（`{}`）：模型开始推理（推理块开始）。`reasoning_finished`（`{ ms, totalMs }`）：推理结束——推理块结束或正文 / 工具调用开始，取先到的（OpenAI 兼容流要等整条消息流完才报推理块结束）；`ms` 是这一段的毫秒数，`totalMs` 是这次运行到目前的累计，运行收尾写进 `runs[].reasoningMs`。子 Agent 的推理只记在子运行上，不转发到顶层运行。
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
+- `review_updated`（会话有运行在跑时推到那次运行）：`{ reviewId, stepId, responded, total, status }`，卡片下方的评审状态条据此重拉；会话空闲时前端每 30 秒拉一次 `GET /sessions/:id/reviews`。
 - `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
 - `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。
@@ -251,12 +276,13 @@
 | GET | /evals/status | 是否可用、当前评判模型、可选的模型连接 |
 | PUT | /evals/settings | `{ providerId, model? }` 工作空间默认评判模型（所有者） |
 | GET | /evals/overview?days= | 各 Agent 的质量概览（默认 7 天；不含内置构建助手） |
-| GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录 |
+| GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null；概览里每个 Agent 也带） |
+| GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限） |
-| POST | /evals/sets | `{ name, description?, cases? }` 新建评估集（编辑者以上） |
+| POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404 |
 | GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用；界面不再用它） |
 | POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集 |
-| PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
+| PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, expectedUi?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
 | DELETE | /evals/sets/:id/cases/:caseId | 删一条用例，返回 `{ count }`（剩余条数）。用例不存在 404 |
 | GET | /evals/runs?agentId=&kind=&status=&cursor=&limit= | 评估任务（新的在前，游标分页）：`{ items, nextCursor, total? }`；`kind` 为 records / dataset / auto，`status` 为 running / completed / cancelled；`limit` 默认 50、最多 100 |
 | POST | /evals/runs | 发起评估任务：`{ kind: "records" \| "dataset", agentId, setId?, runIds?, since?, until?, limit?, metrics?, judge? }`（编辑者以上） |
@@ -265,9 +291,10 @@
 | POST | /evals/runs/:id/report | `{ name? }` 存成报告（页面资产，默认私有） |
 | POST | /evals/results/:resultId/to-set | `{ setId, expectedOutput? }` 把一条结果加进评估集 |
 
-- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`custom`（自定义评判标准）。每项有阈值（默认 0.5）；缺少所需字段的指标记为跳过。
+- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`custom`（自定义评判标准）。每项有阈值（默认 0.5）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
+- 用例字段 `expectedUi?: string[]`：`card:<type>`（11 种卡片）、`ask_user`、`preview`、`none`；`none` 不能和别的一起选，不合法 400。评估集有 `expectedUi` 时默认指标加上 `ui_choice`、`card_grounding`、写明假设。结果带 `expectedUi` 与 `ui: { signals }`（实际出的界面）。
 - `records` 评估已完成的运行记录。对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数；其他人只评估自己看得到的会话。
-- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判；遇到需要确认的工具调用会取消这一条。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
+- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
 - 自动评估：Agent 打开后，按抽样比例（默认 20%）评估完成的运行，每个 Agent 每天（UTC）一个自动任务；演示模型、评估会话、非成员（应用、公开链接）发起的运行不评。
 - 质量统计里同一条运行记录只算最近一次评分，评估集回归单独统计。
 - 评估集用例的增、删、改都在事务里锁住工作空间后读改写：两个人同时改不同的用例、同时增删，都不会互相覆盖；同一条用例后写的为准。需要编辑权限，只读的人 403。
@@ -298,6 +325,9 @@
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
 | POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌） |
+| GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
+| PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
+| POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef | mcpId, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；Kumi 应用只能调本应用的工具，外部 MCP 必须带会话、只能调这个资源已启用的工具（没有 `readOnlyHint` 或资源要求确认时先确认）（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |
 | GET | /store/listings | 商店上架列表（普通用户只看上架中的） |
 | POST | /store/listings | `{ ref }` 上架（平台管理员） |
 | POST | /store/listings/:id/update\|delist\|relist | 更新上架版本 / 下架 / 重新上架（平台管理员） |

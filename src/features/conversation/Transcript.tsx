@@ -16,10 +16,15 @@ import { connectionNeeds, failureNotice, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
 import { stepCards, type StepCardEnv } from "../cards/registry";
+import { InlineAppView } from "../ui-host/InlineAppView";
+import { appUiOf } from "../ui-host/inline";
 import { CardView } from "../cards/CardView";
 import { SupersededCard } from "../cards/SupersededCard";
 import { QuestionCard, type AnswerOutcome, type Question, type QuestionResult } from "../cards/QuestionCard";
 import { CardEnvContext, type CardEnv } from "../cards/CardImage";
+import { ReviewResultCard } from "../reviews/ReviewResultCard";
+import { ReviewStatusLine } from "../reviews/ReviewStatusLine";
+import type { SessionReview } from "../reviews/types";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardDetails } from "../../../shared/cards/types";
 import { cardToMarkdown } from "../../../shared/cards/text";
@@ -122,6 +127,10 @@ export type TranscriptData = {
   onAnswer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
   /** 卡片里外链图片经服务端代取要用会话 id */
   sessionId?: string;
+  /** 各张卡片的评审状态（卡片下方「评审中 · n/total」），按 stepId */
+  reviews?: ReadonlyMap<string, SessionReview>;
+  /** 卡片的「发起评审」（review 按钮与 ⋯ 菜单）；undefined 时不显示 */
+  onRequestReview?: (stepId: string, title: string) => void;
 };
 
 export type TranscriptProps = TranscriptData & {
@@ -155,6 +164,10 @@ export function rawTextOf(i: TurnItem): string {
     }
     case "question":
       return i.pending?.title ?? i.step?.name ?? "";
+    case "app":
+      return i.step.result ?? i.step.name;
+    case "review_result":
+      return i.result.card;
   }
 }
 
@@ -193,6 +206,7 @@ type TurnCallbacks = {
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
   answer?: (actionId: string, body: { values: Record<string, unknown> } | { skipped: true }) => Promise<AnswerOutcome>;
+  requestReview?: (stepId: string, title: string) => void;
 };
 
 type TurnViewProps = {
@@ -236,6 +250,7 @@ type TurnViewProps = {
   ended?: "failed" | "stopped";
   /** 这一轮运行的总用时（运行结束后） */
   durationMs?: number | null;
+  reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
 
@@ -290,6 +305,16 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             {stepCards(i.steps, stepEnv)}
           </Fragment>
         );
+      case "app": {
+        // 应用工具的界面（交互卡片 §5.5）
+        const d = appUiOf(i.step);
+        if (!d) return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
+        return (
+          <div key={i.id} data-step-id={i.step.id}>
+            <InlineAppView stepId={i.step.id} details={d} args={i.step.args} autoLoad={i.autoLoad} />
+          </div>
+        );
+      }
       case "card": {
         const s = i.step;
         const details = cardDetailsOf(s);
@@ -297,17 +322,21 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         if (!details && s.status === "running") return <CardPlaceholder key={i.id} stepId={s.id} args={s.args} />;
         // 出错或被停止：按普通步骤显示（失败原因在步骤里）
         if (!details) return <StepGroup key={i.id} steps={[s]} settled={settledAt(i.id)} />;
+        const review = v.reviews?.get(s.id);
         const view = (
           <CardView
             details={details}
             onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
             onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
             saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
+            // 同一张卡片同时只有一张进行中的评审单
+            onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
           />
         );
         return (
           <div key={i.id} data-step-id={s.id}>
             {i.superseded ? <SupersededCard title={details.card.title}>{view}</SupersededCard> : view}
+            {review && <ReviewStatusLine review={review} />}
           </div>
         );
       }
@@ -316,8 +345,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         const d = i.step?.details as { kind?: string; status?: QuestionResult["status"]; values?: Record<string, unknown> } | undefined;
         const args = (i.step?.args ?? {}) as Partial<Question>;
         const q: Question = i.pending
-          ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source }
-          : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true };
+          ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source, ...(i.pending.from ? { from: i.pending.from } : {}) }
+          : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true, ...((d as any)?.from ? { from: (d as any).from } : {}) };
         const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never } : undefined;
         // 运行已结束、又没有结果（被中断）：按普通步骤显示
         if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
@@ -372,6 +401,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             })}
           </Fragment>
         );
+      case "review_result":
+        return <ReviewResultCard key={i.id} result={i.result} />;
       case "notice":
         return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
       case "interrupted":
@@ -395,6 +426,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             createdAt={t.user.createdAt}
             siblings={t.user.siblings}
             label={t.user.label}
+            fromApp={t.user.fromApp}
             onSwitch={branchOps && v.canSwitch ? cb.switchBranch : undefined}
             onEdit={branchOps && v.canEditResend ? () => cb.editResend(t) : undefined}
             onLabel={branchOps && v.canLabel ? () => cb.label(t) : undefined}
@@ -410,6 +442,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           />
         </MessageBoundary>
       )}
+      {t.user?.reviewResult && <ReviewResultCard result={t.user.reviewResult} />}
       {(t.items.length > 0 || !!v.activity || !!v.ended) && (v.bylineName || agent) && (
         <AgentByline
           name={v.bylineName ?? agent!.name}
@@ -469,6 +502,7 @@ export function Transcript(p: TranscriptProps) {
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
       answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,
       cardAction: p.onCardAction ? (stepId, actionId, state) => latest.current.onCardAction?.(stepId, actionId, state) ?? Promise.resolve(false) : undefined,
+      requestReview: p.onRequestReview ? (stepId, title) => latest.current.onRequestReview?.(stepId, title) : undefined,
     }),
     [],
   );
@@ -522,6 +556,7 @@ export function Transcript(p: TranscriptProps) {
           canContinue={!!p.onContinue}
           canRetryConnected={!!p.onRetryConnected}
           savedMessages={p.savedMessages}
+          reviews={p.reviews}
           cb={cb}
         />
         );

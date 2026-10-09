@@ -173,8 +173,8 @@ async function openBlobPopup(html: (exfilOrigin: string) => string, onRequest: (
 const INDEX_HTML = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const APP_CSP = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(INDEX_HTML)?.[1] ?? null;
 
-test("index.html 在 <meta charset> 之后声明 CSP：frame-src https:（具体主机由预览组件的名单决定）；img-src 'self' data: blob:", () => {
-  assert.equal(APP_CSP, "frame-src https:; img-src 'self' data: blob:");
+test("index.html 在 <meta charset> 之后声明 CSP：frame-src https:（具体主机由预览组件的名单决定）与本机 *.localhost（外部 MCP 界面的本机沙箱代理）；img-src 'self' data: blob:", () => {
+  assert.equal(APP_CSP, "frame-src https: http://*.localhost:*; img-src 'self' data: blob:");
   const head = INDEX_HTML.slice(0, INDEX_HTML.indexOf("</head>"));
   assert.ok(head.indexOf("charset") < head.indexOf("Content-Security-Policy"), "CSP meta 要放在 <meta charset> 之后");
 });

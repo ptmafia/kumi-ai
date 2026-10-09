@@ -273,3 +273,11 @@ export async function labelEntry(
   if (trimmed.length > 60) fail(400, "标签最多 60 个字");
   await session.setLabel(entryId, trimmed || undefined, BACKGROUND_CONTEXT);
 }
+
+/**
+ * 往空闲会话的主分支末尾追加一条消息（评审结论写回会话，server/engine/reviews.ts）：与导航同一把会话锁、同一个主 lane，
+ * lane 空闲时 appendMessage 直接提交。会话正在运行（或被别的操作占着）时 409，由调用方稍后再写。
+ */
+export async function appendToIdleSession(ctx: Context, sessionId: string, agentId: string, message: Parameters<Awaited<ReturnType<Awaited<ReturnType<typeof createHarness>>["lane"]>>["appendMessage"]>[0]): Promise<string> {
+  return withSessionLock(ctx, sessionId, () => withMainLane(ctx, sessionId, agentId, (lane) => lane.appendMessage(message, BACKGROUND_CONTEXT)));
+}

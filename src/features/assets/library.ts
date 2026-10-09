@@ -34,13 +34,13 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "integration" | "memory" | "template" | "evalset";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：工具、外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
  * 点开去「连接与能力」对应的页签；它们不能放进目录。模型连接只在设置里管，不进资产库。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory", "template", "evalset"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory", "template", "evalset", "review"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -59,6 +59,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   memory: t("kind::记忆"),
   template: t("应用模板"),
   evalset: t("评估集"),
+  review: t("评审单"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
@@ -70,7 +71,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**

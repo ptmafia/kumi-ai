@@ -13,6 +13,7 @@
  */
 import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
+import { appUiOf, viewKeyOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
@@ -22,6 +23,7 @@ import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
+import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -222,16 +224,24 @@ export function buildTurns(input: BuildInput): Turn[] {
           ...(SKILL_INVOCATION.exec(m.content || textOf(m)) ? { skill: SKILL_INVOCATION.exec(m.content || textOf(m))![1] } : {}),
           ...(parts.files.length ? { files: parts.files } : {}),
           ...(parts.refs.length ? { references: parts.refs } : {}),
+          ...(parts.reviewResult ? { reviewResult: parts.reviewResult } : {}),
           ...(parts.mention ? { mention: parts.mention } : {}),
           createdAt: m.createdAt,
           ...(m.siblings ? { siblings: m.siblings } : {}),
           ...(m.label ? { label: m.label } : {}),
+          ...(parts.appMessage ? { fromApp: parts.appMessage.name } : {}),
           ...(userImages(m).length ? { images: userImages(m) } : {}),
         },
         items: [],
         running: false,
         ...(m.runId ? { runId: m.runId } : {}),
       });
+      continue;
+    }
+    // 写回会话的评审结论（role: custom, display: true，server/engine/reviews.ts）：挂在当前这一轮的末尾
+    if (m.role === "custom") {
+      const r = m.data?.customType === REVIEW_RESULT_TYPE ? stripReviewResultBlock(m.content || textOf(m)).result : undefined;
+      if (r) current().items.push({ type: "review_result", id: m.id, result: r });
       continue;
     }
     const t = current();
@@ -474,11 +484,13 @@ const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
  * 前后的步骤各自成组。步骤对象不变（结果、状态照常由上面的逻辑填好）。
  */
 function splitCardSteps(turns: Turn[]) {
+  // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
+  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s);
   for (const t of turns) {
-    if (!t.items.some((i) => i.type === "steps" && i.steps.some((s) => STANDALONE.has(s.toolName)))) continue;
+    if (!t.items.some((i) => i.type === "steps" && i.steps.some(standalone))) continue;
     const out: TurnItem[] = [];
     for (const item of t.items) {
-      if (item.type !== "steps" || !item.steps.some((s) => STANDALONE.has(s.toolName))) {
+      if (item.type !== "steps" || !item.steps.some(standalone)) {
         out.push(item);
         continue;
       }
@@ -489,16 +501,25 @@ function splitCardSteps(turns: Turn[]) {
         group = [];
       };
       for (const s of item.steps) {
-        if (!STANDALONE.has(s.toolName)) group.push(s);
+        if (!standalone(s)) group.push(s);
         else {
           flush();
-          out.push(s.toolName === SHOW_CARD ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
+          if (appUiOf(s)) out.push({ type: "app", id: `app-${s.id}`, step: s, autoLoad: false });
+          else out.push(s.toolName === SHOW_CARD ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
         }
       }
       flush();
     }
     t.items = out;
   }
+  // 同一会话里同一应用、同一工具的多次结果：只有最新的一个自动加载
+  const latest = new Map<string, Extract<TurnItem, { type: "app" }>>();
+  for (const t of turns)
+    for (const i of t.items)
+      if (i.type === "app") {
+        latest.set(viewKeyOf(appUiOf(i.step)!), i);
+      }
+  for (const i of latest.values()) i.autoLoad = true;
 }
 
 type CardLike = { status: string; details?: unknown };

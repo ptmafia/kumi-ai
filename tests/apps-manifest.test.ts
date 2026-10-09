@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { parseManifest, defaultManifest, agentSlotOf, scopeLabel, KNOWN_SCOPES } from "../server/engine/apps/manifest";
 
 const ok = {
-  manifestVersion: 1,
+  manifestVersion: 2,
   name: "周报助手",
   description: "一句话简介",
   icon: "icon.svg",
@@ -18,7 +18,7 @@ const ok = {
 
 test("合法 manifest 原样通过；权限去重；缺省字段补齐", () => {
   assert.deepEqual(parseManifest(ok), ok);
-  const m = parseManifest({ manifestVersion: 1, name: "小工具", permissions: ["data.user", "data.user"] });
+  const m = parseManifest({ manifestVersion: 2, name: "小工具", permissions: ["data.user", "data.user"] });
   assert.deepEqual(m.permissions, ["data.user"]);
   assert.equal(m.entry, "/");
   assert.equal(m.description, "");
@@ -38,7 +38,7 @@ test("非法 manifest 给出能看懂的原因", () => {
   bad({ entry: "index.html" }, /entry/);
   bad({ entry: "/\\\\evil.example" }, /entry/);
   bad({ entry: "/../a-1-other/" }, /entry/);
-  bad({ manifestVersion: 2 }, /manifestVersion/);
+  bad({ manifestVersion: 1 }, /manifestVersion 只能是 2/);
   bad({ name: "" }, /name/);
   bad({ tools: [{ name: "x" }] }, /tools/);
   bad({ tools: [{ name: "Bad-Name", description: "x", parameters: { type: "object" }, effect: "read" }] }, /工具名/);
@@ -77,4 +77,60 @@ test("tools 与 network：合法声明通过；主机名小写去重", () => {
   });
   assert.equal(m.tools.length, 2);
   assert.deepEqual(m.network, ["api.example.com", "hooks.slack.com"]);
+});
+
+// ---- manifest v2（交互卡片 §5.3）：工具界面、可见范围、写工具的预览
+const writeTool = {
+  name: "set_budget",
+  description: "改预算",
+  parameters: { type: "object", properties: { channel: { type: "string" }, amount: { type: "number" } }, required: ["channel", "amount"] },
+  effect: "write",
+};
+const readTool = { name: "get_budget", description: "查预算", parameters: { type: "object", properties: { channel: { type: "string" } } }, effect: "read" };
+
+test("v2：tools[].ui（entry、prefersBorder、height）与 visibility 合法时原样保留；不合法时说清原因", () => {
+  const m = parseManifest({
+    manifestVersion: 2,
+    name: "预算",
+    tools: [{ ...readTool, ui: { entry: "/ui/budget.html", prefersBorder: true, height: 420 }, visibility: ["model", "app"] }, { ...writeTool, visibility: ["app"] }],
+  });
+  assert.deepEqual(m.tools[0].ui, { entry: "/ui/budget.html", prefersBorder: true, height: 420 });
+  assert.deepEqual(m.tools[1].visibility, ["app"]);
+  const bad = (tool: Record<string, unknown>, re: RegExp) =>
+    assert.throws(() => parseManifest({ manifestVersion: 2, name: "x", tools: [tool] }), (e: any) => e.status === 400 && re.test(e.message), JSON.stringify(tool));
+  bad({ ...readTool, ui: { entry: "ui/a.html" } }, /ui\.entry 要以 \/ 开头/);
+  bad({ ...readTool, ui: { entry: "/ui/../../a.html" } }, /ui\.entry 不能包含 \.\./);
+  bad({ ...readTool, ui: { entry: "/a.html", height: 2000 } }, /height/);
+  bad({ ...readTool, visibility: [] }, /visibility 至少要有一个/);
+  bad({ ...readTool, visibility: ["user"] }, /visibility 只能是 model 或 app/);
+});
+
+test("v2：写工具的 preview 与集成同一格式；lookups 只能调本应用的读工具，引用的参数要存在；读工具不能带 preview", () => {
+  const preview = {
+    component: "diff",
+    fields: { rows: "/amount" },
+    lookups: [{ id: "now", action: "get_budget", input: { channel: "/channel" } }],
+    impact: [{ label: "新预算", value: "/amount", format: "currency" }],
+    editable: ["/amount"],
+  };
+  const m = parseManifest({ manifestVersion: 2, name: "预算", tools: [readTool, { ...writeTool, preview }] });
+  assert.deepEqual(m.tools[1].preview, preview);
+  const bad = (tools: unknown[], re: RegExp) => assert.throws(() => parseManifest({ manifestVersion: 2, name: "x", tools }), (e: any) => e.status === 400 && re.test(e.message));
+  bad([readTool, { ...writeTool, preview: { ...preview, lookups: [{ id: "now", action: "set_budget" }] } }], /只能调用同一应用的读工具/);
+  bad([readTool, { ...writeTool, preview: { ...preview, lookups: [{ id: "now", action: "nope" }] } }], /不存在的工具「nope」/);
+  bad([readTool, { ...writeTool, preview: { ...preview, editable: ["/missing"] } }], /可修改字段「\/missing」不在参数里/);
+  bad([{ ...readTool, preview: { component: "diff", fields: {} } }], /是读工具，不需要预览/);
+});
+
+test("v2：工具指纹把 ui、visibility、preview 算进去", async () => {
+  const { toolsDigestOf } = await import("../server/engine/apps/installs");
+  const base = parseManifest({ manifestVersion: 2, name: "x", tools: [readTool, writeTool] });
+  const d = toolsDigestOf(base);
+  const withUi = parseManifest({ manifestVersion: 2, name: "x", tools: [{ ...readTool, ui: { entry: "/ui/a.html" } }, writeTool] });
+  const appOnly = parseManifest({ manifestVersion: 2, name: "x", tools: [readTool, { ...writeTool, visibility: ["app"] }] });
+  const withPreview = parseManifest({ manifestVersion: 2, name: "x", tools: [readTool, { ...writeTool, preview: { component: "diff", fields: {} } }] });
+  assert.notEqual(toolsDigestOf(withUi), d);
+  assert.notEqual(toolsDigestOf(appOnly), d);
+  assert.notEqual(toolsDigestOf(withPreview), d);
+  assert.equal(toolsDigestOf(parseManifest({ manifestVersion: 2, name: "x", tools: [readTool, writeTool] })), d);
 });

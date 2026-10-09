@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { JumpToLatest } from "./JumpToLatest";
 import { Activity, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
@@ -24,6 +25,7 @@ import { AddToSetDialog, StartEvalDialog } from "../evals/parts";
 import { Transcript } from "./Transcript";
 import { emptySessionStarters } from "./starters";
 import { useConversation } from "./useConversation";
+import { AppViewEnvContext, type AppViewEnv } from "../ui-host/AppViewEnv";
 import { useStickToBottom } from "./useStickToBottom";
 import { t } from "@/lib/i18n";
 import { Spinner } from "@/components/ui/spinner";
@@ -45,6 +47,19 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const actions = useSessionActions({ data, refresh, currentSessionId: sessionId, onChanged: (id, p) => id === sessionId && c.patchSession(p) });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   const closeArtifact = useCallback(() => setOpen(null), []);
+  // 应用工具界面的环境（交互卡片 §5.5、§5.6）：发消息、展开到右侧分栏
+  const appEnv = useMemo<AppViewEnv>(
+    () => ({
+      sessionId,
+      canEdit: c.canEdit && !c.session?.archived,
+      sendMessage: c.sendAppMessage,
+      fillComposer: (text: string) => c.setDraft(text),
+      openSide: (v) => setOpen({ title: v.title, content: "", app: v }),
+      closeSide: () => setOpen((o) => (o?.app ? null : o)),
+      sideStepId: open?.app?.stepId ?? null,
+    }),
+    [sessionId, c.canEdit, c.session?.archived, c.sendAppMessage, c.setDraft, open?.app?.stepId],
+  );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
   // 打开会话、运行结束、等你处理、页面回到前台时报告已读（侧栏未读点，docs/ui-patterns.md「运行中与等待」）
   useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.live.approvals.length + c.live.questions.length}`);
@@ -146,6 +161,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         {/* overflow-anchor: none —— 往上拼进更早的消息后由 OlderMessages 自己校正滚动位置，不让浏览器的滚动锚定再挪一次 */}
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />
+          <AppViewEnvContext.Provider value={appEnv}>
           <Transcript
             variant="page"
             {...c.transcript}
@@ -155,6 +171,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}
           />
+          </AppViewEnvContext.Provider>
         </div>
         <div className="relative shrink-0 px-6 pb-4">
           <div className="mx-auto w-full max-w-[720px]">
@@ -166,10 +183,12 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
       </section>
       {open && (
         <div className="w-[56%] max-w-[960px] shrink-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-panel motion-safe:ease-standard">
-          <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url ? () => setSaving(true) : undefined} />
+          <AppViewEnvContext.Provider value={appEnv}>
+            <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url && !open.app ? () => setSaving(true) : undefined} />
+          </AppViewEnvContext.Provider>
         </div>
       )}
-      {open && (
+      {open && !open.app && (
         <SaveArtifactDialog
           open={saving}
           onClose={() => setSaving(false)}
@@ -181,6 +200,9 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         />
       )}
       {actions.dialogs}
+      {c.reviewing && (
+        <StartReviewDialog sessionId={sessionId} stepId={c.reviewing.stepId} title={c.reviewing.title} me={data.user.id} onClose={c.closeReviewing} onStarted={c.reloadReviews} />
+      )}
       {evalTarget?.mode === "evaluate" && session && (
         <StartEvalDialog agents={[{ id: session.agentId, name: c.agent?.name ?? "" }]} sets={[]} initial={{ kind: "records", agentId: session.agentId, runIds: [evalTarget.runId] }} onClose={() => setEvalTarget(null)} />
       )}

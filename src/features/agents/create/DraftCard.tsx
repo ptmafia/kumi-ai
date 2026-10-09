@@ -25,7 +25,8 @@ import { Switch } from "@/components/ui/switch";
 import { DRAFT_PERMISSION_SWITCHES } from "../../../../shared/agent-draft.ts";
 import { FIELD_LABEL } from "../model";
 import { AppGapNote, appGapOf } from "../appReadiness";
-import { capabilityName, hasCapability, optionalLeft, permissionSummary, setPermission, toggleCapability, type CardErrors, type CardState } from "./createModel";
+import { capabilityName, hasCapability, optionalLeft, permissionSummary, reasoningSupported, setPermission, toggleCapability, type CardErrors, type CardState } from "./createModel";
+import { EvalCasesRow, RunRow, TemplatesRow } from "./DraftInitRows";
 
 const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: BookOpen, tool: Wrench, mcp: Server, integration: Plug, agent: Bot, builtin: Sparkles };
 const KIND_TITLE: Record<CapabilityKind, string> = {
@@ -69,6 +70,8 @@ export function DraftCard({
     .map((ref) => ({ ref, name: capabilityName(ref, options) }))
     .filter((x): x is { ref: CapabilityRef; name: string } => !!x.name);
   const needConnect = chips.filter((c) => c.ref.kind === "integration" && connectionState(conns.map[c.ref.id]) === "disconnected" && conns.map[c.ref.id]?.scope === "user");
+  // 全空间凭据的集成还没设置凭据 / 要重新授权：调用会失败，写明并给「去设置」（建议连接的另一种情况）
+  const needSetup = chips.filter((c) => c.ref.kind === "integration" && ((connectionState(conns.map[c.ref.id]) === "disconnected" && conns.map[c.ref.id]?.scope !== "user") || connectionState(conns.map[c.ref.id]) === "reauth"));
   return (
     <article aria-label={t("Agent 草稿")} className="flex flex-col rounded-lg border border-border-soft bg-surface" data-draft-card>
       <header className="flex items-start gap-3 border-b border-divider p-4">
@@ -197,6 +200,16 @@ export function DraftCard({
               {t("「{name}」需要连接你的账号，第一次用到时会提示你。", { name: c.name })}
             </p>
           ))}
+          {needSetup.map((c) => (
+            <p key={c.ref.id} className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-warn-fg" data-need-setup>
+              <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+              {connectionState(conns.map[c.ref.id]) === "reauth" ? t("「{name}」需要重新授权，调用会失败。", { name: c.name }) : t("「{name}」还没有设置凭据，调用会失败。", { name: c.name })}
+              <Button variant="link" size="sm" onClick={() => go({ name: "connections", tab: "integrations", id: c.ref.id })}>
+                {t("去连接")}
+                <ArrowUpRight />
+              </Button>
+            </p>
+          ))}
           {card.suggestions.length > 0 && (
             <ul className="m-0 flex list-none flex-col gap-1 p-0" data-suggestions>
               {card.suggestions.map((s) => (
@@ -216,8 +229,23 @@ export function DraftCard({
       <Row label={t("权限")}>
         <PermissionLine card={card} onChange={onChange} data={data} />
       </Row>
+      <Row label={FIELD_LABEL.promptTemplates}>
+        <TemplatesRow templates={card.templates} error={errors.templates} onChange={(v) => set("templates", v)} />
+      </Row>
       <Row label={t("开场问题")}>
         <StarterChips starters={card.starters} onChange={(s) => set("starters", s)} error={errors.starters} emptyHint={t("首页输入框下方的几个问题，点一下填进输入框。")} />
+      </Row>
+      <Row label={t("运行设置")}>
+        <RunRow
+          reasoning={card.reasoning}
+          showReasoning={reasoningSupported(card.providerId, data.resources)}
+          runLimit={card.runLimit}
+          onReasoning={(level) => set("reasoning", { level, reason: card.reasoning?.reason ?? "" })}
+          onTier={(tier) => set("runLimit", { ...card.runLimit, tier })}
+        />
+      </Row>
+      <Row label={t("测试用例")}>
+        <EvalCasesRow cases={card.evalCases} error={errors.evalCases} onChange={(v) => set("evalCases", v)} />
       </Row>
       <Row label={t("模型")} htmlFor={cardFieldId("model")} last>
         <div className="max-w-sm">

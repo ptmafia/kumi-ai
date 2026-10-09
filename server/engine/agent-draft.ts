@@ -14,6 +14,8 @@
  *   schema 里没有 Solo、免确认、运行限制这些字段，提示注入要了也到不了结果里。
  * - 能力只能从 allowedCapabilities（shared/agent-draft.ts）里挑：模型只看到编号（S1、I2…），id 由服务端对回去；
  *   schema 里没有权限、运行限制类字段，描述里怎么写都改不到。
+ * - 按意图初始化（2026-10-10）：提示词模板（0–2）、推理深度（连接支持推理时）、运行限制档位、评估用例（3–5）。类型不对的整项丢掉、
+ *   越界的修正（模板名修成规则、参数对齐 $N），不为它们重试，重试次数与起草时长不变；评估用例由新建页在创建后写进默认评估集。
  * - 费用记在默认模型的连接上；每次调用写审计 agent.draft（token、费用、次数，不记描述原文）；限频按人每分钟、按工作空间每天。
  */
 import { Type } from "typebox";
@@ -34,6 +36,11 @@ import { builtinEnvFor } from "./builtin-skills";
 import {
   CAPABILITY_FIELD,
   DRAFT_DEFAULT_BUILTINS,
+  DRAFT_EVAL_CASES,
+  DRAFT_REASONING,
+  DRAFT_TEMPLATES_MAX,
+  type DraftEvalCase,
+  type DraftTemplate,
   SAFE_PERMISSIONS,
   type DraftPermissions,
   allowedCapabilities,
@@ -119,7 +126,7 @@ function catalogText(c: Catalog): string {
 // ---- 提示词
 const LANGUAGE_NAME: Record<Locale, string> = { zh: "Simplified Chinese", en: "English", ja: "Japanese" };
 
-export function systemPrompt(lang: Locale, catalog: Catalog): string {
+export function systemPrompt(lang: Locale, catalog: Catalog, o: { reasoning?: boolean } = {}): string {
   const cjk = lang !== "en";
   return [
     "You draft agent configurations for Kumi, a workspace where marketing teams build AI agents that do their work.",
@@ -137,12 +144,20 @@ export function systemPrompt(lang: Locale, catalog: Catalog): string {
     "7. Wording for tool use: write \"call <tool> when needed; once you have the result, give the answer directly\". Do not write absolute rules such as \"use <tool> for every number\", \"all figures must be computed with <tool>\" or \"always call <tool>\".",
     cjk ? "8. name: a role name of 4 to 10 characters, such as a job title; no emoji, no quotes." : '8. name: a role name of 2 to 5 words, such as "Campaign planner"; no emoji, no quotes.',
     cjk ? "9. description: one sentence of at most 40 characters saying what it produces." : "9. description: one sentence of at most 90 characters saying what it produces.",
-    cjk ? "10. starters: 3 concrete first messages a user would send this agent (with example numbers or names), each at most 30 characters." : "10. starters: 3 concrete first messages a user would send this agent (with example numbers or names), each at most 60 characters.",
+    cjk
+      ? "10. starters: 2 to 4 first messages a user of this agent would actually send, each a complete request that fits the scenario and carries concrete details (example numbers, names or dates), each at most 30 characters. No greetings, no questions about the agent itself."
+      : "10. starters: 2 to 4 first messages a user of this agent would actually send, each a complete request that fits the scenario and carries concrete details (example numbers, names or dates), each at most 60 characters. No greetings, no questions about the agent itself.",
     "11. emoji: one emoji that fits the role. color: one of blue, violet, teal.",
     "12. interactiveCards: true when the agent shows data, options or dashboards, or needs several details from the user; false only for plain text work.",
     "13. permissions: five switches, all false unless the request clearly needs them. memoryWrite: true only when the agent must remember the user's preferences or context across conversations. sandboxTools (run code and read or write files in an isolated sandbox): true only when the work clearly involves processing data files, spreadsheets, documents or writing code. skillCreator: true only when the request asks to save a way of working as a reusable skill. appCreator (build and publish a small web app or page tool, such as a sign-up form or a weekly report collector): true only when the request clearly asks the agent to build an app or a page tool; it includes the sandbox. integrationCreator: true only when the request asks to connect a new outside system or API. Tool confirmations always stay on: there is no way to skip confirmation or run without the user.",
     "14. Never put secrets, URLs or personal data in any field.",
     "15. alsoUseful: up to 2 catalog handles that fit this role but the request did not ask for, typically [writes] items such as writing the result into a connected sheet or document. They are shown to the user as optional add-ons and are not selected; do not mention them in the instructions. Leave it empty when nothing fits.",
+    "16. templates: shortcuts the user types as /name in the chat box. Add 1 or 2 only when the work repeats in a fixed format (weekly report, campaign review, several copy variations); otherwise leave it empty. name: lowercase letters, digits, - and _ only, at most 40 characters, such as \"weekly-report\". content: the request it sends, with $1, $2 … where the user fills in values. params: one entry per $N in order, each with a short name, and options when the value is one of a few choices. Write content, description and param names in the same language as the instructions.",
+    o.reasoning
+      ? "17. reasoning: \"medium\" for analysis, planning, diagnosis or multi-step work; \"off\" for simple questions, lookups or short copy. Give a one-sentence reason."
+      : "17. (no reasoning setting: the model connection does not support it)",
+    "18. runLimit: pick a tier by the longest task this agent will do. \"light\": quick answers and short copy (20 turns, 10 minutes); \"analysis\": reading data and writing a report or plan (60 turns, 1 hour); \"long\": building things, many tool calls or long research (200 turns, 6 hours, the default). Give a one-sentence reason; when you pick a lower tier, say why it is enough.",
+    "19. evalCases: 3 to 5 typical inputs a user would send, each with the key points a good answer must contain (expected, a short list in one string, not a full answer). Cover the main task and one case with missing information. Never put secrets or personal data in them.",
     "",
     "Catalog (the only capabilities this user can add):",
     catalogText(catalog),
@@ -185,8 +200,25 @@ export const draftTool: Tool = {
       appCreator: Type.Optional(Type.Boolean({ description: "Build and publish apps or page tools" })),
       integrationCreator: Type.Boolean({ description: "Create integrations" }),
     }),
+    templates: Type.Optional(
+      Type.Array(
+        Type.Object({
+          name: Type.String({ description: 'Shortcut name, lowercase letters, digits, - and _, such as "weekly-report"' }),
+          description: Type.String(),
+          content: Type.String({ description: "The request it sends; $1, $2 … are filled in by the user" }),
+          params: Type.Array(Type.Object({ name: Type.String(), options: Type.Optional(Type.Array(Type.String())) }), { description: "One per $N, in order" }),
+        }),
+        { description: "0 to 2 shortcuts for work that repeats in a fixed format" },
+      ),
+    ),
+    runLimit: Type.Optional(Type.Object({ tier: Type.Union([Type.Literal("light"), Type.Literal("analysis"), Type.Literal("long")]), reason: Type.String() })),
+    evalCases: Type.Optional(Type.Array(Type.Object({ input: Type.String(), expected: Type.String({ description: "Key points a good answer must contain" }) }), { description: "3 to 5 typical inputs" })),
   }),
 };
+/** 模型连接支持推理时，工具里多一个 reasoning 字段（不支持时不给模型看，也不收） */
+const reasoningField = Type.Object({ level: Type.Union([Type.Literal("off"), Type.Literal("medium")]), reason: Type.String() });
+export const draftToolFor = (supportsReasoning: boolean): Tool =>
+  supportsReasoning ? { ...draftTool, parameters: Type.Object({ ...(draftTool.parameters as any).properties, reasoning: Type.Optional(reasoningField) }) } : draftTool;
 
 const rawSchema = z.object({
   name: z.string(),
@@ -206,6 +238,19 @@ const rawSchema = z.object({
     .optional()
     .nullable()
     .catch(undefined),
+  // 按意图初始化的几项：宽进（类型不对的整项丢掉，不为它重试），越界的在 normalize 里过滤
+  templates: z
+    .array(z.object({ name: z.string(), description: z.string().optional().nullable(), content: z.string(), params: z.array(z.object({ name: z.string(), options: z.array(z.string()).optional().nullable() })).optional().nullable() }))
+    .nullable()
+    .catch([])
+    .default([]),
+  reasoning: z.object({ level: z.enum(DRAFT_REASONING), reason: z.string().optional().nullable() }).nullable().optional().catch(undefined),
+  runLimit: z.object({ tier: z.enum(["light", "analysis", "long"]), reason: z.string().optional().nullable() }).nullable().optional().catch(undefined),
+  evalCases: z
+    .array(z.object({ input: z.string(), expected: z.string().optional().nullable() }))
+    .nullable()
+    .catch([])
+    .default([]),
 });
 
 /** 模型回复里取出提交的参数：先找 submit_agent_draft 工具调用，没有就从正文里取 JSON（去掉代码块围栏，取第一个 { 到最后一个 }） */
@@ -365,6 +410,46 @@ const absoluteWording = (prompt: string): string | null => {
 const findable = (name: string) => name.trim().length >= (/[一-鿿぀-ヿ]/.test(name) ? 2 : 3);
 const mentions = (prompt: string, name: string) => findable(name) && prompt.toLowerCase().includes(name.trim().toLowerCase());
 
+// ---- 提示词模板与评估用例的整理（起草按意图初始化，2026-10-10）
+/** 模板名规则与 agentSchema 一致：小写字母、数字、- 和 _，≤ 40 */
+const TEMPLATE_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+// i18n-ignore：参数名缺省时按起草语言写（卡片与输入框参数表单上显示）
+const PARAM_FALLBACK: Record<Locale, (n: number) => string> = { zh: (n) => `参数 ${n}`, en: (n) => `Value ${n}`, ja: (n) => `値 ${n}` };
+/** 正文里用到的最大参数序号（$1…$9；$ARGUMENTS 不算具名参数） */
+const usedParams = (content: string) => Math.max(0, ...[...content.matchAll(/\$([1-9])\b/g)].map((m) => Number(m[1])));
+
+export function normalizeTemplates(list: { name: string; description?: string | null; content: string; params?: { name: string; options?: string[] | null }[] | null }[], lang: Locale): DraftTemplate[] {
+  const out: DraftTemplate[] = [];
+  for (const t of list) {
+    if (out.length >= DRAFT_TEMPLATES_MAX) break;
+    // 名字修成规则允许的样子（大写转小写、空格与标点换成 -）；修不出来（全是中文）的丢掉
+    const name = t.name.trim().toLowerCase().replace(/^\/+/, "").replace(/[^a-z0-9_-]+/g, "-").replace(/-{2,}/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 40);
+    const content = t.content.trim().slice(0, 4000);
+    if (!TEMPLATE_NAME.test(name) || !content || out.some((x) => x.name === name)) continue;
+    const used = usedParams(content);
+    const params = Array.from({ length: used }, (_, i) => {
+      const p = t.params?.[i];
+      const pName = clip(oneLine(p?.name ?? ""), 40) || PARAM_FALLBACK[lang](i + 1);
+      const options = [...new Set((p?.options ?? []).map((x) => clip(oneLine(x), 100)).filter(Boolean))].slice(0, 20);
+      return { name: pName, ...(options.length >= 2 ? { options } : {}) };
+    });
+    const description = clip(oneLine(t.description ?? ""), 120);
+    out.push({ name, ...(description ? { description } : {}), content, ...(params.length ? { params } : {}) });
+  }
+  return out;
+}
+
+export function normalizeEvalCases(list: { input: string; expected?: string | null }[]): DraftEvalCase[] {
+  const out: DraftEvalCase[] = [];
+  for (const c of list) {
+    if (out.length >= DRAFT_EVAL_CASES.max) break;
+    const input = c.input.trim().slice(0, DRAFT_EVAL_CASES.inputMax);
+    if (!input || out.some((x) => x.input === input)) continue;
+    out.push({ input, expected: (c.expected ?? "").trim().slice(0, DRAFT_EVAL_CASES.expectedMax) });
+  }
+  return out;
+}
+
 /**
  * 把模型的提交变成新建页的草稿。结构不对、指令太短、语言不对抛 DraftRejected（调用方重试）；越界的过滤掉（dropped 计数）。
  * request：用户的描述 + 补充要求（判断会写的能力有没有被要求）。strict（默认真）：指令与能力不一致、绝对说法也抛 DraftRejected；
@@ -374,7 +459,7 @@ export function normalizeSubmission(
   raw: unknown,
   catalog: Catalog,
   lang: Locale,
-  o: { request?: string; strict?: boolean; appReady?: boolean } = {},
+  o: { request?: string; strict?: boolean; appReady?: boolean; supportsReasoning?: boolean } = {},
 ): { draft: AgentDraftProposal; suggestions: DraftSuggestion[]; dropped: number; clamped: string[]; autoPicked: number; soft: string[] } {
   const parsed = rawSchema.safeParse(raw);
   if (!parsed.success) throw new DraftRejected(`arguments do not match the schema (${parsed.error.issues.map((i) => `${i.path.join(".") || "root"}: ${i.message}`).join("; ").slice(0, 300)})`, "schema");
@@ -523,6 +608,15 @@ export function normalizeSubmission(
     if (problems.length) throw new DraftRejected(`instructions do not match the capabilities: ${problems.slice(0, 4).join("; ")}`, [...codes].join("+"));
   }
 
+  // 按意图初始化的几项：越界的过滤 / 修正，不为它们重试（起草时长与重试次数不变）
+  const templates = normalizeTemplates(r.templates ?? [], lang);
+  const runTier = r.runLimit?.tier ?? "long";
+  const runLimit = { tier: runTier, reason: clip(oneLine(r.runLimit?.reason ?? ""), 120) };
+  // 推理：模型连接支持才有；模型没给时按档位推（轻量问答关，其余中）
+  const reasoning = o.supportsReasoning ? { level: r.reasoning?.level ?? (runTier === "light" ? "off" : "medium"), reason: clip(oneLine(r.reasoning?.reason ?? ""), 120) } : null;
+  const evalCases = normalizeEvalCases(r.evalCases ?? []);
+  if (evalCases.length < DRAFT_EVAL_CASES.min) soft.push("evalCases");
+
   const emoji = r.emoji?.trim();
   const color = r.color === "violet" || r.color === "teal" ? r.color : "blue";
   return {
@@ -537,6 +631,10 @@ export function normalizeSubmission(
       optional,
       permissions,
       reasons,
+      templates,
+      reasoning,
+      runLimit,
+      evalCases,
     },
     suggestions,
     dropped,
@@ -561,13 +659,13 @@ const forcedChoice = (form: ToolChoiceForm) =>
 /** 服务商不接受强制指定工具（部分推理模型、本地兼容服务）的报错 */
 const toolChoiceRefused = (message: string) => /tool_choice|tool choice|toolchoice/i.test(message);
 
-async function callModel(provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal) {
+async function callModel(provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal, tool: Tool) {
   const model = modelFor(provider, "", 6000);
   const form = toolChoiceForm(provider, (model as { api?: string }).api);
   const choice = force ? forcedChoice(form) : undefined;
   const result = await streamFor(provider)(
     model as any,
-    { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: now() }], tools: [draftTool] },
+    { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: now() }], tools: [tool] },
     {
       apiKey,
       maxTokens: 6000,
@@ -610,7 +708,10 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   const appReady = groupReady("appCreator", await builtinEnvFor(ctx));
   const all = (await Promise.all((["skill", "tool", "mcp", "integration", "agent"] as const).map((k) => resources(ctx, k)))).flat();
   const catalog = buildCatalog(allowedCapabilities(all, { builderIds: await builderIds(ctx.workspaceId) }), lang);
-  const system = systemPrompt(lang, catalog);
+  // 推理深度只在模型连接支持推理时起草（与编辑页、输入框同一个判断：provider.data.supportsReasoning）
+  const supportsReasoning = (provider!.data as { supportsReasoning?: boolean }).supportsReasoning === true;
+  const system = systemPrompt(lang, catalog, { reasoning: supportsReasoning });
+  const tool = draftToolFor(supportsReasoning);
 
   const usage: Usage = { input: 0, output: 0, cost: 0 };
   const startedAt = Date.now();
@@ -629,7 +730,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
     attempts++;
     let r;
     try {
-      r = await callModel(provider!, apiKey, system, userPrompt(req, reason), force, signal);
+      r = await callModel(provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
     } catch (e) {
       lastError = (e as Error)?.message ?? String(e);
       break;
@@ -654,8 +755,9 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
     }
     try {
       // 最后一次尝试只查硬性规则：指令与能力不一致、措辞问题照收（卡片上可以改）
-      const out = normalizeSubmission(extractSubmission(result.content as any[]), catalog, lang, { request: [req.description, req.refine ?? ""].join("\n"), strict: attempts < MAX_ATTEMPTS, appReady });
-      await finish("ok", { dropped: out.dropped, clamped: out.clamped, autoPicked: out.autoPicked, soft: out.soft });
+      const out = normalizeSubmission(extractSubmission(result.content as any[]), catalog, lang, { request: [req.description, req.refine ?? ""].join("\n"), strict: attempts < MAX_ATTEMPTS, appReady, supportsReasoning });
+      const d = out.draft;
+      await finish("ok", { dropped: out.dropped, clamped: out.clamped, autoPicked: out.autoPicked, soft: out.soft, templates: d.templates.length, evalCases: d.evalCases.length, runTier: d.runLimit.tier, reasoning: d.reasoning?.level ?? null });
       const { autoPicked: _a, soft: _s, ...proposal } = out;
       return { ...proposal, lang, provider: { id: provider!.id, name: provider!.name } };
     } catch (e) {

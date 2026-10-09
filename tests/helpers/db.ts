@@ -159,6 +159,7 @@ const TABLE_ENTITY = {
   eval_policies: "EvalPolicies",
   asset_integrations: "AssetIntegrations",
   integration_credentials: "IntegrationCredentials",
+  session_reads: "SessionReads",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

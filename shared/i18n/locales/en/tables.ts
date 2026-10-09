@@ -154,5 +154,11 @@ const dict: Record<string, string> = {
   "只能引用页面、文件、消息、数据表和目录": "You can only reference pages, files, messages, data tables, and folders",
   "只有日期、时间列能按 day / month / year 分桶": "Only date and date-time columns can be bucketed by day, month, or year",
   "主键「{column}」不能修改": "Primary key \"{column}\" can't be changed",
+  "audit::数据表结构更新": "Table structure updated",
+  "audit::数据表新增行": "Table row added",
+  "audit::数据表修改行": "Table row edited",
+  "audit::数据表删除行": "Table row deleted",
+  "audit::导出数据表": "Table exported",
+  "{column}：{value}": "{column}: {value}",
 };
 export default dict;

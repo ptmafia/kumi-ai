@@ -323,5 +323,6 @@ const dict: Record<string, string> = {
   "真实运行没有期望可比，这个指标只用于评估集": "Real runs have nothing expected to compare with; this metric is only for eval sets",
   "分数达到这个值算通过（0–1，默认 0.5）": "A score at or above this passes (0–1, default 0.5)",
   "让 Agent 逐条重新回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。会产生 Agent 和评判模型的调用费用。": "Has the agent answer each case in the eval set again, then scores it. Compare with the last run to make sure your changes didn't make things worse. This incurs model costs for both the agent and the judge.",
+  "评判模型：{name}（{model}，还没选过，默认用第一个模型连接）": "Judge model: {name} ({model}; none chosen yet, so the first model connection is used)",
 };
 export default dict;

@@ -116,7 +116,9 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   };
   return (
     <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
-      {t("评判模型：{name}（{model}）", { name: status.judge!.name, model: status.judge!.model || "—" })}
+      {status.judge!.auto
+        ? t("评判模型：{name}（{model}，还没选过，默认用第一个模型连接）", { name: status.judge!.name, model: status.judge!.model || "—" })
+        : t("评判模型：{name}（{model}）", { name: status.judge!.name, model: status.judge!.model || "—" })}
       <span aria-hidden>·</span>
       <span data-eval-case-timeout={status.caseTimeoutMinutes}>{t("每条用例时限 {n} 分钟", { n: status.caseTimeoutMinutes })}</span>
       {status.isOwner && (

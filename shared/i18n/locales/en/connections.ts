@@ -21,7 +21,6 @@ const dict: Record<string, string> = {
   "搜索 MCP 服务": "Search MCP servers",
   "搜索工具": "Search tools",
   "只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。": "Only the workspace owner can change connections. You can view configurations, available tools, and version history.",
-  "支持远程 Streamable HTTP 和 SSE 服务。连上后先选允许使用的工具，再绑定到 Agent。本地 stdio 服务需要先接一个 HTTP 桥。": "Remote Streamable HTTP and SSE servers are supported. Once connected, choose which tools are allowed, then attach the server to an agent. Local stdio servers need an HTTP bridge first.",
   "还没有工具": "No tools yet",
   "还没有 MCP 服务": "No MCP servers yet",
   "添加一个带参数定义的 HTTP 工具，Agent 就能调用你的业务接口。": "Add an HTTP tool with a parameter definition so agents can call your business APIs.",
@@ -489,5 +488,6 @@ const dict: Record<string, string> = {
   "还没有勾选：到「工具」里勾选后保存，Agent 才能用。": "None are ticked yet: tick them under \"Tools\" and save before agents can use them.",
   "不确定就用推荐的；服务文档写明 SSE、或地址以 /sse 结尾时再换。": "If unsure, use the recommended one. Switch only if the service's docs say SSE or the address ends in /sse.",
   "OAuth 待验证": "OAuth to verify",
+  "填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，再绑定到 Agent。只能在本机运行的服务，要请技术同事先部署成网络地址。": "Enter the MCP address from the service to connect. Once connected, tick the tools agents may use and save, then attach it to agents. Services that only run on a local machine need your technical team to deploy them to a network address first.",
 };
 export default dict;

@@ -105,10 +105,12 @@ test("有模型连接后可用；所有者能设默认评判模型，编辑者�
   const st = await call(EDITOR, "/evals/status");
   assert.equal(st.body.available, true);
   assert.equal(st.body.judge.providerId, p.id);
+  assert.equal(st.body.judge.auto, true, "没选过评判模型：标出是默认用的第一个连接");
   assert.equal((await call(EDITOR, "/evals/settings", "PUT", { providerId: p.id, model: "judge-2" })).status, 403);
   const saved = await call(OWNER, "/evals/settings", "PUT", { providerId: p.id, model: "judge-2" });
   assert.equal(saved.status, 200);
   assert.equal(saved.body.judge.model, "judge-2");
+  assert.equal(saved.body.judge.auto, false);
 });
 
 let recordsRunId = "";

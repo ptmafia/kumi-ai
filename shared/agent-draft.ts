@@ -1,0 +1,114 @@
+// 新建 Agent 的起草（docs/superpowers/specs/2026-10-09-agent-create-design.md §3）：前后端共用的类型与「允许用的能力」规则。
+// 起草服务（server/engine/agent-draft.ts）按它给模型列能力目录；新建页摘要卡的「+ 添加」按它从 bootstrap 里算可选项——
+// 两边是同一个集合，模型推荐不出卡片上加不了的东西。
+import { msg, type Locale } from "./i18n/index.ts";
+
+export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "agent" | "builtin";
+/** 内置能力 = Agent 上的开关（交互卡片带五个内置技能；创建技能 / 系统集成带对应的内置技能） */
+export const BUILTIN_CAPABILITIES = ["interactiveUi", "artifactEnabled", "memoryEnabled", "skillCreator", "integrationCreator"] as const;
+export type BuiltinCapability = (typeof BUILTIN_CAPABILITIES)[number];
+/** 新建时默认开着的内置能力（与 agentSchema 的默认值一致） */
+export const DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi", "artifactEnabled", "memoryEnabled"];
+
+export type CapabilityRef = { kind: CapabilityKind; id: string };
+export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number };
+
+/** 每类在 AgentConfig 里的字段与上限（与 agentSchema 一致） */
+export const CAPABILITY_FIELD = {
+  skill: { key: "skillIds", max: 30 },
+  tool: { key: "toolIds", max: 30 },
+  mcp: { key: "mcpIds", max: 10 },
+  integration: { key: "integrationIds", max: 10 },
+  agent: { key: "subAgentIds", max: 5 },
+} as const;
+export type ResourceCapabilityKind = keyof typeof CAPABILITY_FIELD;
+
+/** 内置能力的名字与说明（源文案，显示时翻译；给模型看的目录也用它的译文） */
+export const BUILTIN_LABEL: Record<BuiltinCapability, { name: string; description: string }> = {
+  interactiveUi: { name: msg("capability::交互卡片"), description: msg("用卡片展示数据和选项，用表单向你提问。") },
+  artifactEnabled: { name: msg("capability::产出资产"), description: msg("把做好的报表、看板存进资产库。") },
+  memoryEnabled: { name: msg("capability::长期记忆"), description: msg("记得工作空间和这个 Agent 的背景信息。") },
+  skillCreator: { name: msg("capability::创建技能"), description: msg("把一套做法整理成技能并保存，每次保存都要你确认。") },
+  integrationCreator: { name: msg("capability::创建系统集成"), description: msg("查文档、起草接入外部平台的系统集成，每次保存都要你确认。") },
+};
+
+export const capabilityKey = (c: CapabilityRef): string => `${c.kind}:${c.id}`;
+
+type ResourceLike = { id: string; kind: string; name: string; updatedAt?: number; data?: any };
+
+/**
+ * 当前用户在这个工作空间里能加给新 Agent 的能力。resources 是调用者看得到的（服务端 resources(ctx)、前端 bootstrap 都已按权限过滤）。
+ * - 技能：内置技能不列（它们由开关提供）；
+ * - 工具：停用的不列；MCP：连接出错的不列；系统集成：只列已发布的（草稿运行时没有工具）；
+ * - 其他 Agent：只列已发布、不是构建助手、不是自己的；
+ * - 内置能力：五个开关。
+ */
+export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?: string[]; selfId?: string } = {}): CapabilityOption[] {
+  const builders = new Set(o.builderIds ?? []);
+  const out: CapabilityOption[] = [];
+  const add = (kind: CapabilityKind, r: ResourceLike, description: unknown) =>
+    out.push({ kind, id: r.id, name: r.name, description: typeof description === "string" ? description : "", updatedAt: Number(r.updatedAt) || 0 });
+  for (const r of resources) {
+    const d = r.data ?? {};
+    if (r.kind === "skill" && d?.frontmatter?.metadata?.builtin !== "true") add("skill", r, d.description ?? d?.frontmatter?.description);
+    else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description);
+    else if (r.kind === "mcp" && d.status !== "error") add("mcp", r, d.description);
+    else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description);
+    else if (r.kind === "agent" && d.status === "ready" && !builders.has(r.id) && r.id !== o.selfId) add("agent", r, d.description);
+  }
+  for (const b of BUILTIN_CAPABILITIES) out.push({ kind: "builtin", id: b, name: BUILTIN_LABEL[b].name, description: BUILTIN_LABEL[b].description, updatedAt: 0 });
+  return out;
+}
+
+/** 起草的结果（POST /agents/draft） */
+export type AgentDraftProposal = {
+  name: string;
+  description: string;
+  prompt: string;
+  color: "blue" | "violet" | "teal";
+  /** 起草建议的默认头像：一个表情 */
+  avatar?: { type: "emoji"; value: string };
+  starters: string[];
+  /** 推荐的能力（都在 allowedCapabilities 里）+ 默认开着的内置能力；交互卡片按起草的判断 */
+  capabilities: CapabilityRef[];
+  /** 每个推荐能力的一句理由（键 = capabilityKey） */
+  reasons: Record<string, string>;
+};
+/** 没接入、只能建议去连接的外部系统 */
+export type DraftSuggestion = { name: string; reason: string };
+export type AgentDraftResult = {
+  draft: AgentDraftProposal;
+  suggestions: DraftSuggestion[];
+  /** 模型给了、但不在允许范围里被丢掉的能力个数 */
+  dropped: number;
+  lang: Locale;
+  provider: { id: string; name: string };
+};
+export type AgentDraftRequest = { description: string; refine?: string; previous?: { name: string; prompt: string } };
+
+export const DRAFT_DESCRIPTION_MAX = 2000;
+export const DRAFT_REFINE_MAX = 200;
+
+/**
+ * 起草用什么语言：有假名是日文，有汉字是中文，成句的拉丁字母（≥ 3 个词）是英文；太短、认不出时跟界面语言。
+ * 补充要求只在描述认不出时参与判断。
+ */
+export function draftLanguage(description: string, uiLocale: Locale, refine = ""): Locale {
+  const pick = (text: string): Locale | null => {
+    if (/[぀-ヿ]/.test(text)) return "ja";
+    if (/[一-鿿]/.test(text)) return uiLocale === "ja" ? "ja" : "zh";
+    const words = text.match(/[A-Za-z]{2,}/g) ?? [];
+    return words.length >= 3 ? "en" : null;
+  };
+  return pick(description) ?? pick(refine) ?? uiLocale;
+}
+
+/** 一段文字是不是这种语言写的（起草的校验：不对就重试）。只看汉字、假名与拉丁字母的比例，产品名夹在里面不算错 */
+export function matchesLanguage(text: string, lang: Locale): boolean {
+  const han = (text.match(/[一-鿿]/g) ?? []).length;
+  const kana = (text.match(/[぀-ヿ]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  if (lang === "ja") return kana > 0 && kana + han >= latin * 0.2;
+  if (lang === "zh") return han > 0 && kana <= han * 0.05 && han >= latin * 0.15;
+  return latin > 0 && han + kana <= latin * 0.1;
+}

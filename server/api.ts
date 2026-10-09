@@ -1145,6 +1145,27 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       requireOwner(ctx);
       return send(res, await testProvider(ctx, parts[1]));
     }
+    // 新建 Agent 的起草（spec 2026-10-09-agent-create §3）：工作空间默认模型一次结构化输出；要能编辑、要登录（API Key 不能起草）
+    if (parts[0] === "agents" && parts[1] === "draft" && parts.length === 2 && method === "POST") {
+      requireEdit(ctx);
+      requireInteractive(ctx);
+      const { DRAFT_DESCRIPTION_MAX, DRAFT_REFINE_MAX } = await import("../shared/agent-draft.ts");
+      const b = parse(
+        z.object({
+          description: z.string().trim().min(1, msg("写一句话或选一个示例")).max(DRAFT_DESCRIPTION_MAX),
+          refine: z.string().trim().max(DRAFT_REFINE_MAX).optional(),
+          previous: z.object({ name: z.string().max(80), prompt: z.string().max(40000) }).optional(),
+        }),
+        await json(req, 100_000),
+      );
+      // 用户关掉页面或点了「取消」：中止模型调用
+      const ac = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) ac.abort();
+      });
+      const { draftAgent } = await import("./engine/agent-draft");
+      return send(res, await draftAgent(ctx, b, requestLocale(req), { signal: ac.signal }));
+    }
     // Agent 发布 / 改回草稿（统一规范）：要能编辑它；发布前做与前端一致的检查（shared/agent-publish.ts），缺项时 400 列出；写审计
     if (parts[0] === "agents" && parts[1] && (parts[2] === "publish" || parts[2] === "unpublish") && parts.length === 3 && method === "POST") {
       requireEdit(ctx);

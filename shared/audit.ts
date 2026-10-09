@@ -21,6 +21,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "settings.defaultModel": msg("audit::修改默认模型"),
   "agent.publish": msg("audit::发布 Agent"),
   "agent.unpublish": msg("audit::把 Agent 改回草稿"),
+  "agent.draft": msg("audit::起草 Agent"),
   "apikey.create": msg("audit::创建 API Key"),
   "apikey.revoke": msg("audit::吊销 API Key"),
   "mcp.authorize.start": msg("audit::发起 MCP 授权"),

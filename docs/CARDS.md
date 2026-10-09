@@ -140,7 +140,7 @@ ask_user({
 
 - 返回：回答了 `{"answered": true, "values": {…}}`；跳过 / 超时 / 评估运行 / 这次运行没人能回答 `{"answered": false, "reason": "skipped" | "timeout" | "eval" | "unavailable", "note": "没人回答：按最合理的假设继续…"}`——不是工具错误，模型照常往下走。
 - 等待复用工具确认的机制（`server/engine/human-wait.ts`）：问题写成操作记录（`kind: question`，`awaiting_input`），运行状态是 `awaiting_approval`（「等人处理」）；默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`），等待时间不算进运行时限，等了 1 分钟没人回答给发起人发站内通知；超时落 `expired`，模型按假设继续；停止运行时解除等待。崩溃重放时已回答的直接返回答案，不重复问。子 Agent 的提问转发到顶层运行，在同一处回答。
-- 会话里显示成提问卡：标题、说明、表单、「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住；回答后收起成「你的回答：……」。输入框上方的运行状态条把提问和待确认一起算成「N 项等你处理」；侧栏的「等你处理 N」与浏览器标签标题「（N 项等你处理）」是同一个词、同一个口径（各会话 `pendingCount` 之和，见 API.md `GET /sessions/active`）。
+- 会话里显示成提问卡：标题、说明、表单、「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住；回答后收起成「你的回答：……」。输入框底栏的运行状态把提问和待确认一起算成「N 项等你处理」；侧栏的「等你处理 N」与浏览器标签标题「（N 项等你处理）」是同一个词、同一个口径（各会话 `pendingCount` 之和，见 API.md `GET /sessions/active`）。
 - 预算、目标值这类关键数字不预填（`default` 留空），由用户自己填；用户填的数字可以在卡片里用 `$ref` 引用。
 - 字段的 `title` 只写字段名：没放进 `required` 的字段界面自己标「（可选）」，工具说明让模型不要在标题里写「可选」；标题已经以「（可选）」「(optional)」「（任意）」「（选填）」结尾时界面也不再加一个（`shared/schema-form.ts` 的 `hasOptionalMark`）。
 - 金额与币种只用一种写法（campaign-brief 技能）：知道币种就写在金额字段的 `x-kumi-unit` 上、不再问币种；不知道就加一个「币种」字段，这时金额字段不设 `x-kumi-unit`。

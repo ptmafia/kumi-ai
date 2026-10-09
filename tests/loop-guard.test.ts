@@ -269,6 +269,16 @@ test("用户停止不进收尾轮", async () => {
   assert.equal((await runRow(runId)).guard, null);
 });
 
+test("单元：运行保护的提醒，测试与走查脚本的 stripReminder 都去得掉（假模型按用户的话决定怎么回）", async () => {
+  // @ts-expect-error 走查脚本是没有类型声明的 .mjs
+  const { stripReminder: walkStrip } = (await import("../scripts/walkthrough-env.mjs")) as { stripReminder: (s: string) => string };
+  for (const group of Object.values(LOOP_REMINDERS))
+    for (const r of Object.values(group)) {
+      assert.equal(stripReminder("结果\n" + r), "结果");
+      assert.equal(walkStrip("结果\n" + r), "结果");
+    }
+});
+
 test("单元：参数规范化、收尾轮请求体、收尾轮时间预算按运行时间上限算", async () => {
   const { callKey, finalTurnPayload, finalTurnTimeoutMs } = await import("../server/engine/loop-guard.ts");
   assert.equal(callKey("t", { b: 1, a: " x " }), callKey("t", { a: "x", b: 1 }));

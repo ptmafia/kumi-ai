@@ -31,7 +31,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import type { RunGuard } from "../../shared/types";
-import { FINAL_BLOCK_TEXT, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
+import { FINAL_BLOCK_TEXT, LOOP_REMINDERS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -56,25 +56,8 @@ export const LOOP_STOP_REASON = "Agent 一直在重复同样的调用，已停�
 // 界面上的提示（run_notice；前端 serverText 翻译）：shared/run-guard.ts
 export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME };
 
-// i18n-ignore：给模型看的提醒。写成「（提醒：……）」的形式，与回复语言提醒同一种外形（测试与走查的假模型统一剥掉）
-type Texts = Record<ReplyLanguage, string>;
-export const LOOP_REMINDERS: { remind: Texts; finalLimit: Texts; finalLoop: Texts } = {
-  remind: {
-    zh: "（提醒：你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么。）",
-    en: "(Reminder: you are repeating the same calls. Give your final answer now from the results you already have; if information is missing, say what is missing.)",
-    ja: "（リマインダー：同じ呼び出しを繰り返しています。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。）",
-  },
-  finalLimit: {
-    zh: "（提醒：已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具。）",
-    en: "(Reminder: the run limit has been reached. Write a summary of the results so far and suggest next steps. Do not call any more tools.)",
-    ja: "（リマインダー：実行の上限に達しました。ここまでの結果をもとにまとめと次の一手を書いてください。ツールはもう呼ばないでください。）",
-  },
-  finalLoop: {
-    zh: "（提醒：你仍在重复同样的调用，这一轮不再提供工具。根据已有结果直接给出最终回答；如果缺信息，说明缺什么。）",
-    en: "(Reminder: you are still repeating the same calls, so no tools are available in this turn. Give your final answer from the results you already have; if information is missing, say what is missing.)",
-    ja: "（リマインダー：まだ同じ呼び出しを繰り返しているため、このターンではツールを使えません。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。）",
-  },
-};
+// 给模型看的提醒（三种语言）：shared/run-guard.ts（没有副作用，测试与走查的假模型直接引用它来剥掉提醒）
+export { LOOP_REMINDERS };
 // i18n-ignore：给模型看的工具结果说明
 const REUSED_NOTE: Record<ReplyLanguage, (step: number) => string> = {
   zh: (n) => `这次调用与第 ${n} 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用。`,

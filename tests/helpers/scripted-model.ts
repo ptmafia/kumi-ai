@@ -2,7 +2,7 @@
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
 import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
-import { LOOP_REMINDERS } from "../../server/engine/loop-guard.ts";
+import { LOOP_REMINDERS } from "../../shared/run-guard.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */

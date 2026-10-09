@@ -54,6 +54,8 @@ const TONE: Record<string, string> = {
   teal: "bg-agent-teal-bg text-agent-teal-fg",
 };
 const GONE = "bg-neutral-bg text-neutral-fg";
+/** 底色的类名（头像弹层的底色色块也用它；Agent 标识色只在这个文件里出现） */
+export const agentToneClass = (color?: string): string => TONE[color ?? ""] ?? TONE.blue;
 /** 形状与尺寸：2xs / xs 圆形（侧栏、消息、选择器），sm / md / lg 圆角方形。text 是首字与表情的字号 */
 const SIZE = {
   /** 侧栏「最近」会话行、谁来回答、@ 标记 */

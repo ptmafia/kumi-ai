@@ -375,6 +375,11 @@ export const RUN_LIMITS = {
   maxTurns: { min: 1, max: 200, oldDefault: 12 },
   timeoutSeconds: { min: 15, max: 21_600, oldDefault: 180 },
 } as const;
+/**
+ * 评估集任务里每条用例的时限（分钟，2026-10-09 用户裁定）：与 Agent 自己的运行时间上限分开，只算 Agent 干活的时间；
+ * 工作空间所有者在评估设置里改（PUT /evals/settings 的 caseTimeoutMinutes）。最大轮数仍用 Agent 自己的。
+ */
+export const EVAL_CASE_LIMIT_MINUTES = { min: 1, max: 120, default: 30 } as const;
 export const defaultAgent: AgentConfig = {
   description: "",
   // 中文源文案；新建 Agent 按界面语言换成译文（src/features/agents/model.ts）。示例 Agent 有自己的提示词（server/seed.ts）

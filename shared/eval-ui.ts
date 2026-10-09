@@ -113,3 +113,6 @@ export function factsReason(key: string, facts: { expected?: string[]; actual?: 
     r: (facts.recall ?? 0).toFixed(2),
   });
 }
+
+/** 评估集任务里用例的 Agent 运行超过每条用例时限（shared/types.ts 的 EVAL_CASE_LIMIT_MINUTES）：结果行的 error，界面标「超时」 */
+export const CASE_TIMEOUT_ERROR = msg("超时：超过每条用例的时限");

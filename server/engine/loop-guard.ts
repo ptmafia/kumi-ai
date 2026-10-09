@@ -31,7 +31,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { FINAL_BLOCK_TEXT, LOOP_REMINDERS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
+import { FINAL_BLOCK_TEXT, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -51,10 +51,8 @@ export function finalTurnTimeoutMs(timeoutSeconds: number): number {
 /** 收尾轮的输出上限（token）：写总结用不了更多；Agent 自己的输出上限（maxTokens）更小时用它的 */
 export const FINAL_TURN_MAX_TOKENS = 4096;
 
-export const MAX_TURNS_REASON = "已达到最大轮数";
-export const TIME_LIMIT_REASON = "已达到运行时间上限";
-/** 收尾轮里模型仍在调工具（因重复调用进入收尾时）：停止文案 */
-export const LOOP_STOP_REASON = "Agent 一直在重复同样的调用，已停止";
+// 停止文案（runs.error）：shared/run-guard.ts
+export { MAX_TURNS_REASON, TIME_LIMIT_REASON, LOOP_STOP_REASON };
 
 // 界面上的提示（run_notice；前端 serverText 翻译）：shared/run-guard.ts
 export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME };

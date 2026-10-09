@@ -28,9 +28,14 @@ import {
 } from "./service";
 import { saveEvalReport } from "./report";
 import { requestLocale } from "../locale";
+import { EVAL_CASE_LIMIT_MINUTES } from "../../shared/types";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 const judgeSchema = z.object({ providerId: z.string().min(1).max(100), model: z.string().max(200).default("") }).strict();
+/** 评估设置：默认评判模型 + 每条用例时限（分钟，整数，shared/types.ts 的 EVAL_CASE_LIMIT_MINUTES；不带时保留原值） */
+const settingsSchema = judgeSchema
+  .extend({ caseTimeoutMinutes: z.number().int().min(EVAL_CASE_LIMIT_MINUTES.min).max(EVAL_CASE_LIMIT_MINUTES.max).optional() })
+  .strict();
 
 export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
   if (parts[0] !== "evals") return false;
@@ -38,9 +43,9 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
   // 状态与默认评判模型
   if (parts[1] === "status" && parts.length === 2 && method === "GET") return h.send(res, await evalStatus(ctx)), true;
   if (parts[1] === "settings" && parts.length === 2 && method === "PUT") {
-    const b = parse(judgeSchema, await h.json(req, 5000));
-    const st = await saveEvalSettings(ctx, { providerId: b.providerId, model: b.model ?? "" });
-    await audit(ctx, "eval.settings", ctx.workspaceId, { providerId: b.providerId });
+    const b = parse(settingsSchema, await h.json(req, 5000));
+    const st = await saveEvalSettings(ctx, { providerId: b.providerId, model: b.model ?? "", ...(b.caseTimeoutMinutes !== undefined ? { caseTimeoutMinutes: b.caseTimeoutMinutes } : {}) });
+    await audit(ctx, "eval.settings", ctx.workspaceId, { providerId: b.providerId, caseTimeoutMinutes: st.caseTimeoutMinutes });
     return h.send(res, st), true;
   }
   if (parts[1] === "overview" && parts.length === 2 && method === "GET") return h.send(res, await overview(ctx, days ?? 7)), true;

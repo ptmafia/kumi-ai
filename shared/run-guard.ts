@@ -18,6 +18,11 @@ export const FINAL_BLOCK_TEXT = {
 
 export const isFinalBlockText = (text: string | undefined): boolean => !!text && Object.values(FINAL_BLOCK_TEXT).some((s) => text.includes(s));
 
+// 停止文案（runs.error，前端 serverText 翻译）：达到最大轮数 / 运行时间上限；收尾轮里仍在重复调用
+export const MAX_TURNS_REASON = "已达到最大轮数";
+export const TIME_LIMIT_REASON = "已达到运行时间上限";
+export const LOOP_STOP_REASON = "Agent 一直在重复同样的调用，已停止";
+
 // 运行级提示（run_notice 的原文，简体中文落库，前端 serverText 翻译）
 export const NOTICE_REMIND = "已提醒收尾：Agent 在重复同样的调用";
 export const NOTICE_FINAL_LOOP = "已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具";

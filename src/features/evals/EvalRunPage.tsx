@@ -17,6 +17,7 @@ import { AddToSetDialog, CompareChip, ComparisonSummary, PassRate, ScoreChip } f
 import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
 import type { EvalResult, EvalRunDetail } from "./types";
 import { t } from "@/lib/i18n";
+import { CASE_TIMEOUT_ERROR } from "../../../shared/eval-ui";
 
 const RESULT_STATUS: Record<EvalResult["status"], string> = { pending: t("排队中"), running: t("评估中"), done: t("完成"), error: t("出错"), cancelled: t("已取消") };
 
@@ -161,7 +162,8 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
             <PassRate value={run.summary.passRate} before={prev ? prev.passRate : undefined} />
             <span className="text-caption text-ink-3">
               {run.status === "running" && run.kind !== "auto" ? t("进行中：{done}/{total}", { done: run.done, total: run.total }) : t("{passed} / {done} 条通过", { passed: run.passed, done: run.done - (run.summary.errors ?? 0) })}
-              {(run.summary.errors ?? 0) > 0 && <> · <span className="text-warn-fg">{t("{n} 条出错（不计入通过率）", { n: run.summary.errors ?? 0 })}</span></>}
+              {(run.summary.errors ?? 0) - (run.summary.timeouts ?? 0) > 0 && <> · <span className="text-warn-fg">{t("{n} 条出错（不计入通过率）", { n: (run.summary.errors ?? 0) - (run.summary.timeouts ?? 0) })}</span></>}
+              {(run.summary.timeouts ?? 0) > 0 && <> · <span className="text-warn-fg" data-eval-timeouts={run.summary.timeouts}>{t("{n} 条超时（不计入通过率）", { n: run.summary.timeouts ?? 0 })}</span></>}
               {run.previous && (
                 <>
                   {" · "}
@@ -216,7 +218,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-ui text-ink">{r.inputHidden ? t("（看不到这条记录所在的会话）") : r.input || "—"}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-1.5">
-                      {r.status !== "done" && <Badge variant={r.status === "error" ? "warn" : "neutral"}>{RESULT_STATUS[r.status]}</Badge>}
+                      {r.status !== "done" && <Badge variant={r.status === "error" ? "warn" : "neutral"}>{r.error === CASE_TIMEOUT_ERROR ? t("超时") : RESULT_STATUS[r.status]}</Badge>}
                       {r.scores.map((m) => (
                         <ScoreChip key={m.id} m={m} />
                       ))}

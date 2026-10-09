@@ -276,7 +276,7 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /evals/status | 是否可用、当前评判模型、可选的模型连接 |
-| PUT | /evals/settings | `{ providerId, model? }` 工作空间默认评判模型（所有者） |
+| PUT | /evals/settings | `{ providerId, model?, caseTimeoutMinutes? }` 评估设置（所有者）：工作空间默认评判模型；`caseTimeoutMinutes` 评估集任务里每条用例的时限（1–120 的整数分钟，默认 30；不带时保留原值，超范围 400）。`GET /evals/status` 带回当前值 |
 | GET | /evals/overview?days= | 各 Agent 的质量概览（默认 7 天；不含内置构建助手） |
 | GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null；概览里每个 Agent 也带） |
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
@@ -296,7 +296,7 @@
 - 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`custom`（自定义评判标准）。每项有阈值（默认 0.5）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
 - 用例字段 `expectedUi?: string[]`：`card:<type>`（11 种卡片）、`ask_user`、`preview`、`none`；`none` 不能和别的一起选，不合法 400。评估集有 `expectedUi` 时默认指标加上 `ui_choice`、`card_grounding`、写明假设。结果带 `expectedUi` 与 `ui: { signals }`（实际出的界面）。
 - `records` 评估已完成的运行记录。对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数；其他人只评估自己看得到的会话。
-- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
+- `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判（每条的 Agent 运行按评估设置的「每条用例时限」停，只算 Agent 干活的时间，不用 Agent 自己的运行时间上限；最大轮数用 Agent 自己的；到时限的那条 `status=error`、`error` 为「超时：超过每条用例的时限」，汇总 `summary.timeouts` 计数，任务照常完成）；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
 - 自动评估：Agent 打开后，按抽样比例（默认 20%）评估完成的运行，每个 Agent 每天（UTC）一个自动任务；演示模型、评估会话、非成员（应用、公开链接）发起的运行不评。
 - 质量统计里同一条运行记录只算最近一次评分，评估集回归单独统计。
 - 评估集用例的增、删、改都在事务里锁住工作空间后读改写：两个人同时改不同的用例、同时增删，都不会互相覆盖；同一条用例后写的为准。需要编辑权限，只读的人 403。

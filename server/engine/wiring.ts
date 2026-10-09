@@ -66,6 +66,7 @@ import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
 import { canWrapUp, enterFinal, summarizeGuard, TIME_LIMIT_REASON } from "./loop-guard";
+import { evalCaseTimeoutSeconds } from "../evals/case-limit";
 import type { RunGuard } from "../../shared/types";
 import { markSessionRead } from "./session-reads";
 import { acquireHarness, closeSessionHarness } from "./registry";
@@ -105,7 +106,7 @@ import {
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
-import { defaultAgent, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
+import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
  * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
@@ -843,7 +844,12 @@ async function driveKumiRun(
   // 都不够，必须换成 abortRunCascade（见该函数与 approval.ts
   // releasePendingWaits 的注释）。
   // 配置里没有或不合法的时间上限（老数据、内部建的 Agent）回落到默认值：NaN 会让计时器立刻触发、运行一开始就被中止
-  const runTimeoutMs = (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
+  // 评估会话（评估集任务的一条用例）用评估设置里的每条用例时限（默认 30 分钟），不用 Agent 自己的（server/evals/case-limit.ts）
+  const sessionKindRow = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }).catch(() => null);
+  const isEval = sessionKindRow?.kind === "eval";
+  const runTimeoutMs = isEval
+    ? (await evalCaseTimeoutSeconds(ctx.workspaceId).catch(() => EVAL_CASE_LIMIT_MINUTES.default * 60)) * 1000
+    : (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
   // K-31：运行时间上限不算等人确认的时间（approvalWaitMs）——到点时先看扣掉等待后还剩多少，有剩余就顺延
   const runStartedAt = Date.now();
   const timeLeft = (extra = 0) => runTimeLeftMs({ startedAt: runStartedAt, limitMs: runTimeoutMs + extra, waitedMs: approvalWaitMs(runId), now: Date.now() });
@@ -1199,8 +1205,7 @@ async function driveKumiRun(
       let mention: MentionPrompt | undefined;
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
-      // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）
-      const isEval = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }))?.kind === "eval";
+      // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）；isEval 在上面定时间上限时已读过
       unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(isEval ? { noWrapUp: true } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，

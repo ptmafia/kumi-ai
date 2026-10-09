@@ -1,6 +1,7 @@
 /**
  * 创建应用的前端纯逻辑（docs/superpowers/specs/2026-10-07-app-creation-design.md §3、§4）：内置模板、前置条件说明、应用阶段。
  */
+import { appBuildTitle } from "../../../shared/session-title.ts";
 import type { AppCreateReadiness, AppSummary } from "../../../shared/types";
 import type { SettingsTab } from "@/app/routes";
 import { t } from "@/lib/i18n";
@@ -95,9 +96,9 @@ export function stageOf(a: Pick<AppSummary, "listed" | "visibility">): AppStage 
 
 export const STAGE_LABEL: Record<AppStage, string> = { private: t("仅自己可见"), folder: t("跟随目录"), shared: t("已分享到工作空间"), listed: t("已上架商店") };
 
-/** 描述的第一行作为标题预览（与服务端一致：最多 40 个字符） */
-export function titleOf(description: string): string {
-  return Array.from(description.split("\n")[0].trim()).slice(0, 40).join("");
+/** 会话标题预览（与服务端同一个函数）：有应用名用应用名，否则是描述的短标题（≤ 24 字） */
+export function titleOf(description: string, name?: string): string {
+  return appBuildTitle(description, name);
 }
 
 /** 「选素材」的一页（规模化审查 S-48）：服务端只给我能编辑的 HTML 页面与 zip 项目包，分页、按名称搜索 */

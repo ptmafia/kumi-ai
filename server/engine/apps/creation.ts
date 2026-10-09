@@ -1,5 +1,6 @@
 // 应用的创建入口与制作中（docs/superpowers/specs/2026-10-07-app-creation-design.md §3、§4）：
 // 前置条件检查、应用构建助手、从描述 / 团队模板 / 已有应用发起一次 app-creator 运行、登记「制作中」。
+import { appBuildTitle } from "../../../shared/session-title.ts";
 import { repo } from "../../db/data-source.ts";
 import { In } from "typeorm";
 import { Users, Workspaces } from "../../db/entities.ts";
@@ -135,7 +136,7 @@ const READINESS_MESSAGE: Record<CreateMissing, string> = {
  */
 export async function startAppBuild(
   ctx: Context,
-  b: { mode: BuildMode; description: string; agentId?: string; appId?: string; templateId?: string; continueSession?: boolean },
+  b: { mode: BuildMode; description: string; name?: string; agentId?: string; appId?: string; templateId?: string; continueSession?: boolean },
   locale: Locale,
 ): Promise<{ sessionId: string; runId: string; agentId: string; continued: boolean }> {
   const ready = await createReadiness(ctx);
@@ -194,8 +195,10 @@ export async function startAppBuild(
     });
   } else {
     if (!description) fail(400, "请描述要做的应用");
-    title = Array.from(description.split("\n")[0].trim()).slice(0, 40).join("");
-    input = description;
+    // 会话名：用户给了应用名（对话框里填的或描述里明说的）就用它，否则是描述的短标题（≤ 24 字）
+    const name = b.name?.trim();
+    title = appBuildTitle(description, name);
+    input = name ? translate(locale, "应用名：{name}\n\n{request}", { name, request: description }) : description;
   }
   const agentId = b.agentId ?? (await ensureBuilderAgent(ctx, locale));
   const s = await createSession(ctx, agentId, title);

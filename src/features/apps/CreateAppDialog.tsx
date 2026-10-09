@@ -64,6 +64,8 @@ export function CreateAppDialog({
   const [appId, setAppId] = useState(initial?.appId ?? "");
   const [assetId, setAssetId] = useState("");
   const [appName, setAppName] = useState("");
+  /** 描述模式的应用名（可选）：会话名用它，也告诉 Agent */
+  const [buildName, setBuildName] = useState("");
   const [busy, setBusy] = useState(false);
   // 迭代：默认回到最近一次发布所在的会话（完整对话上下文还在）；也可以开新会话（Agent 先读项目说明和改动记录）
   const [continueSession, setContinueSession] = useState(true);
@@ -117,6 +119,7 @@ export function CreateAppDialog({
       const r = await post<{ sessionId: string; continued: boolean }>("/apps/create", {
         mode,
         description: description.trim(),
+        ...(mode === "describe" && buildName.trim() ? { name: buildName.trim() } : {}),
         ...(agentId !== BUILDER && !continuing ? { agentId } : {}),
         ...(mode === "iterate" ? { appId, continueSession: continuing } : {}),
         ...(mode === "template" ? { templateId } : {}),
@@ -181,6 +184,10 @@ export function CreateAppDialog({
                       onKeyDown={onKeyDown}
                       placeholder={t("例如：做一个报销申请表单，填写金额、事由和日期，提交后汇总到共享表格，负责人可以批准或驳回。")}
                     />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
+                    <Input value={buildName} maxLength={80} onChange={(e) => setBuildName(e.target.value)} placeholder={t("可选，例如「活动报名表」；不填由 Agent 起名")} />
                   </label>
                   <div className="flex flex-col gap-1.5">
                     <span className="text-caption text-ink-3">{t("或者从一个例子开始（会填进上面，可以再改）：")}</span>
@@ -306,7 +313,7 @@ export function CreateAppDialog({
                 </div>
               )}
               {mode === "describe" && description.trim() && (
-                <p className="m-0 truncate text-caption text-ink-3">{t("会话标题：{title}", { title: titleOf(description) })}</p>
+                <p className="m-0 truncate text-caption text-ink-3">{t("会话标题：{title}", { title: titleOf(description, buildName) })}</p>
               )}
             </div>
           )}

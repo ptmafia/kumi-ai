@@ -331,7 +331,7 @@ test("用量与审计：每次起草写 agent.draft（次数、token、费用、
   assert.ok(entries.some((e) => e.detail.outcome === "failed"), "失败的起草也记");
 });
 
-test("目录与提示词（纯函数）：每类按最近更新最多 40 个；内置能力列可推荐的四个（交互卡片另有字段），按起草语言翻译、会写的标 [writes]", () => {
+test("目录与提示词（纯函数）：每类按最近更新最多 40 个；内置能力列可推荐的两个（交互卡片另有字段；创建技能 / 系统集成归权限），按起草语言翻译、会写的标 [writes]", () => {
   const many = Array.from({ length: 45 }, (_, i) => ({ id: `tool_${i}`, kind: "tool", name: `工具${i}`, updatedAt: i, data: { enabled: true, description: "" } }));
   const c = buildCatalog(allowedCapabilities(many), "en");
   assert.equal(c.entries.filter((e) => e.option.kind === "tool").length, 40);
@@ -341,12 +341,10 @@ test("目录与提示词（纯函数）：每类按最近更新最多 40 个；�
     c.entries.filter((e) => e.option.kind === "builtin").map((e) => [e.handle, e.option.name]),
     [
       ["B1", "Save to Library"],
-      ["B2", "Create skills"],
-      ["B3", "Create integrations"],
-      ["B4", "Long-term memory"],
+      ["B2", "Long-term memory"],
     ],
   );
-  assert.match(systemPrompt("en", c), /B2 Create skills \[writes\]/);
+  assert.doesNotMatch(systemPrompt("en", c), /Create skills|Create integrations/, "创建技能 / 系统集成是权限，不是能力目录里的项");
   assert.doesNotMatch(systemPrompt("en", c), /B1 Save to Library \[writes\]/);
   const sys = systemPrompt("en", c);
   assert.match(sys, /Only the most recently updated items/);

@@ -35,7 +35,7 @@
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
-| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
 | POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
 
 ## 成员与邀请（所有者）
@@ -142,10 +142,11 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
-| GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
+| GET | /sessions?kind=&archived=&agentId=&q=&ids=&cursor=&limit= | 会话列表（服务端分页）：`{ items, nextCursor, total? }`，按最近活动倒序；`kind` 逗号分隔或 `all`，默认 `conversation`；`archived` 为 `0`（默认）/ `1` / `all`；`q` 匹配名称与最后一次提问（`lastPreview`）；`ids` 按 id 取（逗号分隔，最多 100）；`limit` 默认 30、最多 100；`total` 只在第一页给。会话行带 `unread: true` 表示最近一次运行在你上次打开之后才结束（为假时不带，见下文「已读与未读」）。可见范围 = 自己的 + 分享给我的（工作空间所有者也看不到别人的私有会话）；限定了 Agent 的 API Key 只看范围内的 |
+| GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications, unreadSessions }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
+| POST | /sessions/:id/read | 标记已读：把自己在这个会话的已读点推到现在（不早于最近一次运行结束），返回 `{ ok: true }`；能查看就能调（查看者也可以），看不到的会话 403 / 404 |
 | POST | /sessions | `{ agentId, name?, kind?, approvalMode? }` 创建会话（成员以上）；`kind` 只能是 `conversation`（默认）或 `debug`（调试面板）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
-| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /sessions/:id/uploads?name= | 预上传附件：请求体是原始字节，`Content-Type` 为文件类型，单个不超过 20 MB；返回 `{ id, name, mimeType, size }`（`id` 形如 `up_…`），存为待发送 |
@@ -202,12 +203,17 @@
 
 提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
 
-主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
+主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、reasoning_started、reasoning_finished、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
 
+- `reasoning_started`（`{}`）：模型开始推理（推理块开始）。`reasoning_finished`（`{ ms, totalMs }`）：推理结束——推理块结束或正文 / 工具调用开始，取先到的（OpenAI 兼容流要等整条消息流完才报推理块结束）；`ms` 是这一段的毫秒数，`totalMs` 是这次运行到目前的累计，运行收尾写进 `runs[].reasoningMs`。子 Agent 的推理只记在子运行上，不转发到顶层运行。
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限；等了 1 分钟还没处理，给发起人发站内通知。
 - `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
 - `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。
+
+### 已读与未读
+
+每人每个会话一个已读点（`session_reads`）。顶层运行结束（完成、失败、停止、服务中断回收）时写会话的 `lastFinishedAt`；结束在你的已读点之后，这个会话对你就是未读。已读点只往后推：打开会话（`POST /sessions/:id/read`）与你在这个会话里开始运行时推到现在。没有已读记录（从没打开过的会话，包括分享给你、你还没看过的）不算未读。`GET /sessions` 与 bootstrap 的会话行带 `unread: true`；bootstrap 与 `GET /sessions/active` 的 `unreadSessions` = 自己看得到的、`kind = conversation`、未归档的未读会话数。彻底删除会话时所有人的已读记录一起删。
 
 ## 资产库
 

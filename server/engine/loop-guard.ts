@@ -84,6 +84,8 @@ const REUSED_NOTE: Record<ReplyLanguage, (step: number) => string> = {
 const FINAL_BLOCK: Record<ReplyLanguage, string> = FINAL_BLOCK_TEXT;
 
 export type ReadOnlyKind = "local" | "remote";
+/** 不是只读、但也不改数据的工具：成功之后不让之前的只读结果失效 */
+const NOT_WRITES = new Set(["show_card", "ask_user"]);
 type Wrap = NonNullable<RunGuard["wrapUp"]>;
 
 export type LoopGuardState = {
@@ -238,7 +240,8 @@ export function createLoopGuardAfterTool(): HookHandler<"after_tool"> {
     if (!key) return undefined;
     const kind = rec.tc.readOnly?.get(event.toolName);
     // 写操作成功之后，之前读到的结果可能已经过时（例如 remember 之后再 search_memory）：不再复用，再读算正常调用
-    if (!kind) for (const [k, v] of st.done) if (v.content) st.done.delete(k);
+    // （交互卡片、提问不改数据，不算）
+    if (!kind && !NOT_WRITES.has(event.toolName)) for (const [k, v] of st.done) if (v.content) st.done.delete(k);
     if (st.done.has(key)) return undefined;
     st.done.set(key, { step: st.stepOf.get(event.toolCallId) ?? st.step, ...(kind ? { content: event.content as unknown[] } : {}) });
     return undefined;

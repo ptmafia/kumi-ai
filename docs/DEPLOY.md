@@ -61,6 +61,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `SHUTDOWN_GRACE_MS` | 5000 | 第二阶段：剩余运行以「服务升级」原因中止后，等它们落定 |
 | `KEEP_ALIVE_TIMEOUT_MS` | 65000 | 必须大于负载均衡的空闲超时（常见 60s），否则偶发 502 |
 | `RUN_WATCHDOG_GRACE_MS` | 60000 | 运行超过 Agent 的时间上限后再等这么久仍未停止就强制收尾 |
+| `RUN_WRAPUP_TIMEOUT_MS` | 按时间上限算 | 达到最大轮数 / 时间上限后收尾轮（不带工具，写总结）的时限；不设时取时间上限的十分之一、夹在 15～45 秒（见 ARCHITECTURE「运行保护」） |
 | `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` | 60000 / 120000 | 模型请求的连接时限 / 流式输出空闲时限（没有总时限，长输出不会被截断） |
 | `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间 / 长连接空闲时限 |
 | `MCP_APPS_SANDBOX_DOMAIN` | 不设（外部 MCP 界面不可开） | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口） |
@@ -170,7 +171,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 ## 6. 运行中的保护
 
 - **实例失联**：每个实例每 `HEARTBEAT_MS` 给自己在跑的运行续心跳；超过 `INSTANCE_STALE_MS` 没续的，由活着的实例回收（落成 interrupted、释放会话锁）。自己心跳最近失败过的实例不回收别人（防止数据库恢复的瞬间误杀）；被回收的运行，原实例会在下一次心跳时发现并停止（不会两个实例同时驱动一个会话）。
-- **卡死的运行**：超过 Agent 的时间上限先发中止；工具不理会中止的，再过 `RUN_WATCHDOG_GRACE_MS` 强制收尾、释放会话与并发槽位。
+- **卡死的运行**：超过 Agent 的时间上限先给一轮不带工具的收尾（`RUN_WRAPUP_TIMEOUT_MS`），收尾也没结束再发中止；工具不理会中止的，再过 `RUN_WATCHDOG_GRACE_MS` 强制收尾、释放会话与并发槽位。
 - **未捕获异常**：未处理的 Promise 拒绝只记日志（带栈）不退出；未捕获的同步异常走优雅停机后以退出码 1 退出，由编排系统重启。
 - **进程锁**：锁文件记主机名与开机时间，容器里非正常退出后重启（PID 相同）不会卡死。
 

@@ -201,6 +201,8 @@ npm run test:all  # 依次跑完上面三条
   带一个只在真卡住时才触发的上限；「到点之后不应发生某事」才需要让时间流逝（计时器只会晚到不会早到）。
 - **用例里启动的运行要在用例里等它落定**。`engine-wiring` 的 `afterEach` 会停掉遗留运行并让那条用例失败；
   `teardownTestDb` 关库前同样先排空在途运行，避免断言失败后运行继续写已关闭的库、连坐后面的用例。
+  文件的 `after` 钩子要停运行时用 `stopInflightRuns()`（requestRunCancel，先记原因），不要用裸的 `abortRunCascade`：
+  运行还没拿到 lane、审批等待还没登记时裸中止什么也拦不住，运行随后进入审批一等 30 分钟，文件挂住。
 - 要把竞态窗口确定性地打开，可以挂 TypeORM 订阅者（`afterInsert` / `beforeUpdate` 返回一个闸门 Promise，
   TypeORM 会等它），见上述两个文件里的「审批窗口」「确认得快就不发」用例。
 

@@ -364,6 +364,12 @@ try {
     await p.locator("[data-slot=popover-content]").getByRole("button", { name: "使用", exact: true }).click();
     await card().locator('[data-avatar="image"]').waitFor();
   });
+  await step("换一版之后再改能力", async () => {
+    await card().getByRole("button", { name: "移除「产出资产」" }).click();
+    await card().getByRole("button", { name: "添加", exact: true }).first().click();
+    await p.getByRole("checkbox", { name: "创建技能" }).click();
+    await p.keyboard.press("Escape");
+  });
   let agentId = "";
   await step("创建并试用-存成草稿、落到试用", async () => {
     await createBtn().click();
@@ -378,6 +384,7 @@ try {
     check(a.name === "小红书活动策划助手", "名称不对：" + a.name);
     check(a.data.avatar?.type === "image" && a.data.avatar.data.startsWith("data:image/") && a.data.avatar.thumb, "头像应是图片（256 + 64）");
     check(a.data.toolIds.length === 1 && a.data.interactiveUi === true && a.data.skillCreator === true && a.data.artifactEnabled === false, "能力不对：" + JSON.stringify({ t: a.data.toolIds, s: a.data.skillCreator, art: a.data.artifactEnabled }));
+    check(a.data.starters.length === 3 && a.data.description.includes("小红书"), "开场问题或介绍不对");
     const boot = (await api("GET", "/bootstrap")).body.resources.find((r) => r.id === agentId);
     check(boot.data.avatar.thumb && !boot.data.avatar.data, "bootstrap 只带缩略图");
   });
@@ -413,7 +420,10 @@ try {
       await p.waitForTimeout(300);
       if (tab === "advanced") {
         measures.advancedCollapsed = await measureTab(tab);
-        for (const g of ["权限", "运行限制", "提示词模板"]) await p.getByRole("button", { name: new RegExp(`^${g}`) }).click();
+        for (const g of ["权限", "运行限制", "提示词模板"]) {
+          const b = p.getByRole("button", { name: new RegExp(`^${g}`) });
+          if ((await b.getAttribute("aria-expanded")) === "false") await b.click();
+        }
         await p.getByRole("switch", { name: "Solo 模式" }).waitFor();
         await p.getByRole("spinbutton", { name: "最大轮数" }).waitFor();
       }
@@ -446,6 +456,8 @@ try {
     await drawer.getByRole("cell", { name: "图片", exact: true }).waitFor();
   });
   await p.keyboard.press("Escape");
+  // 抽屉关掉后焦点回到「历史版本」按钮：等它落定再测聚焦
+  await p.waitForTimeout(600);
   await step("首页去选择模型-打开基本页签并聚焦模型", async () => {
     await p.goto(base + `/#/agents/${agentId}?tab=advanced`);
     await p.goto(base + `/#/agents/${agentId}?tab=basic&focus=model`);
@@ -455,7 +467,8 @@ try {
   await step("保存校验没过-切到出错字段的页签", async () => {
     await p.goto(base + `/#/agents/${agentId}?tab=quality`);
     await p.getByRole("tab", { name: "高级" }).click();
-    await p.getByRole("button", { name: /^运行限制/ }).click();
+    const limits = p.getByRole("button", { name: /^运行限制/ });
+    if ((await limits.getAttribute("aria-expanded")) === "false") await limits.click();
     await p.getByRole("spinbutton", { name: "最大轮数" }).fill("0");
     await p.getByRole("tab", { name: "基本" }).click();
     await p.locator('header[aria-label="编辑器页头"]').getByRole("button", { name: "保存", exact: true }).click();
@@ -473,7 +486,7 @@ try {
     await alert.getByText("模型没有按要求返回结果").waitFor();
     await alert.getByRole("button", { name: "手动填写" }).click();
     await card().waitFor();
-    check((await p.locator("#agent-create-prompt").count()) > 0, "手动填写后应有指令输入");
+    await card().locator("[data-prompt-preview]").getByText("让起草失败").waitFor();
   });
   const audit = (await api("GET", "/audit?action=agent.draft")).body?.entries ?? [];
   if (!audit.some((e) => e.detail?.outcome === "ok") || !audit.some((e) => e.detail?.outcome === "failed")) errors.push("审计里应有成功与失败的起草记录");
@@ -510,7 +523,8 @@ try {
           await p.goto(base + `/#/agents/${agentId}?tab=${tab}`);
           await p.getByRole("alertdialog").getByRole("button").last().click({ timeout: 1500 }).catch(() => {});
           await p.locator("[role=tabpanel]").waitFor();
-          if (tab === "advanced") for (const b of await p.locator("[role=tabpanel] button[aria-expanded=false]").all()) await b.click();
+          const closed = p.locator('[role=tabpanel] button[aria-controls^="agent-advanced-"][aria-expanded=false]');
+          if (tab === "advanced") while (await closed.count()) await closed.first().click();
           await p.waitForTimeout(200);
           await geometry(`${tag} 编辑页 ${tab}`);
         });

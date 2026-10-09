@@ -10,7 +10,7 @@ import { useFullResource } from "@/lib/useFullResource";
 import { PermissionNote } from "@/components/PermissionNote";
 import { Button } from "@/components/ui/button";
 import { canEdit as canEditRole, canRun } from "@/app/permissions";
-import { go } from "@/app/useRoute";
+import { go, replaceRoute } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useViewport } from "@/lib/useViewport";
@@ -168,8 +168,13 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
 
   // 地址里的页签变了（同一个 Agent 不重新挂载，例如从首页点「去选择模型」、走查直接改地址）：跟着切过去
   useEffect(() => {
-    if (tab) setActive(tab);
+    setActive(tab ?? "basic");
   }, [tab]);
+  /** 点页签：地址跟着换（刷新、复制链接都回到这个页签），不进浏览历史 */
+  const selectTab = (id: TabId) => {
+    setActive(id);
+    replaceRoute({ name: "agent", agentId, ...(id === "basic" ? {} : { tab: id }) });
+  };
   // 带 ?focus=model 打开（首页「去选择模型」，走查 K-05）：「基本」页签，聚焦并高亮模型选择器 2 秒
   useEffect(() => {
     if (focus !== "model" || !original) return;
@@ -237,7 +242,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
           <EditorTabs
             active={active}
             counts={{ capabilities: capabilityCount(d) }}
-            onChange={setActive}
+            onChange={selectTab}
             trailing={
               canEdit && narrow ? (
                 <Button variant="secondary" size="sm" aria-haspopup="dialog" aria-expanded={debugOpen} onClick={() => setDebugOpen(true)}>

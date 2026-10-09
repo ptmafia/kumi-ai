@@ -87,13 +87,15 @@
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
 | POST | /agents/:id/unpublish | 改回草稿；记审计 `agent.unpublish`（仅登录，编辑者以上） |
 | POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单 |
+| POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`；`draft` 不含权限与运行限制。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、token、费用、模型，不记描述原文） |
 
 创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生。规则：
 
 - 都需要编辑者以上；模型连接、工具、MCP 只有所有者能建和改；系统集成带 `secret`（工作空间凭据）时只有所有者能写。
 - Agent 的 `data.status` 由服务端决定：新建是 `draft`，**新建时传 `status: "ready"` 返回 400 `use_publish`**（提示先创建、再调 `POST /agents/:id/publish`，发布要经过发布前检查；2026-10-09 起，以前是静默改成草稿）；`PUT` 保留原状态（传什么都不改，编辑器里可能是过期的状态），只能经 `/agents/:id/publish|unpublish` 切换。
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
-- bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`，技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
+- Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
+- bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 
 ## 技能与 MCP

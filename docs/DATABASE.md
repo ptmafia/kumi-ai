@@ -106,6 +106,8 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000030000-Reviews`：评审单（交互卡片 P1.4）。`asset_reviews`（id = 资产 id；`sessionId`、`stepId`、`agentId`、`snapshot` 卡片快照（大文本）、`items`、`instructions`、`status` 默认 `open`、`dueAt`、`continueOnClose`、`closedAt`、`closedBy`、`summary`（大文本）、`deliveredAt`（结论写回会话的时间，写不进去时留空待补写）、`createdBy`、`createdAt`、`updatedAt`；索引 `(sessionId)`、`(status, dueAt)`）、`review_reviewers`（主键 `(reviewId, userId)`，`required`、`respondedAt`、`reviewerKind` 默认 `member`，`link` 预留给以后的外部评审人；索引 `(userId, reviewId)`）、`review_responses`（主键 `(reviewId, userId, itemId)`，`itemId` 空串是整体意见；`verdict`、`score`、`comment`、`updatedAt`）。`assets.kind` 新值 `review` 不改结构。建表前查存在，索引重复忽略，可重复执行。
 - `1758000032000-UiHost`：MCP Apps 宿主（交互卡片 §5.6、§5.7）。`session_ui_context`（主键 `sessionId + viewId`：界面经 `ui/update-model-context` 告诉 Agent 的最新状态，`viewKind` app / mcp、`source`（appRef 或 MCP 资源 id）、`label`、`content` ≤ 4 KB、`updatedAt`；一个会话最多 4 行）、`mcp_ui_resources`（主键 `workspaceId + sha`：外部 MCP 界面的 HTML（mysql `LONGTEXT`）与资源元数据 `meta`（csp / domain / prefersBorder），索引 `workspaceId + mcpId + uri`）。建表前查存在，可重复执行。
 
+- Agent 头像（2026-10-09，[新建 Agent 设计](superpowers/specs/2026-10-09-agent-create-design.md) §5）**没有迁移**：`AgentConfig.avatar` 就在 `asset_agents.config` 里（三种库都是大文本列，mysql `LONGTEXT`），图片是浏览器裁好的 256px 与 64px 两份 data URL；版本快照 `asset_versions.snapshot` 同样是大文本，回滚恢复头像。bootstrap / `GET /resources` 的摘要去掉 256px 的 `data`、只带 64px 的 `thumb`。起草（`POST /agents/draft`）不落库，只写审计。
+
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
 的 `LIKE`（转义 `% _ !`）。`lastPreview` 在每次运行开始时写入（最后一次提问的前 200 字）。

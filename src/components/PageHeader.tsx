@@ -27,7 +27,7 @@ export function useStickyToolbar() {
     if (!el || !host || typeof ResizeObserver === "undefined") return;
     const sc = scrollParent(el);
     // 页头不在滚动容器里：吸顶与小标题都不会生效。直接报错（走查把 console.error 记为失败），新页面忘了包滚动容器会被发现
-    if (!sc) console.error("PageHeader: 找不到滚动容器——页面根 div 要 overflow-y-auto，页头放在它最前面（docs/ui-patterns.md「页头与表头吸顶」）");
+    if (!sc) console.error("PageHeader: no scroll container — the page root div must be overflow-y-auto with the header as its first child (docs/ui-patterns.md)");
     const ro = new ResizeObserver(() => {
       const tall = el.offsetHeight > window.innerHeight * MAX_SHARE;
       setSticky(!tall);

@@ -21,7 +21,7 @@ export function SandboxGapNote({ data }: { data: Pick<Bootstrap, "settings" | "w
   if (builtinEnvOf(data.settings).sandbox) return null;
   return (
     <span data-sandbox-gap className="inline-flex flex-wrap items-center gap-x-1 text-warn-fg">
-      {t("工作空间还没配置执行服务，现在打开也不生效")}
+      {t("工作空间还没配置执行环境，现在打开也不生效")}
       {isOwner(data.workspace?.role) && (
         <Button variant="link" size="sm" onClick={() => go({ name: "settings", tab: "sandbox" })}>
           {t("去设置")}

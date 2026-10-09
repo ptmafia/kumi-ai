@@ -339,7 +339,7 @@ const dict: Record<string, string> = {
   "这个 Agent 还不能做应用": "This agent can't build apps yet",
   "这个 Agent 还不能接入新系统": "This agent can't connect new systems yet",
   "这个 Agent 没有开启交互卡片": "This agent has interactive cards turned off",
-  "工作空间还没配置执行服务，现在打开也不生效": "The workspace has no execution service yet, so this has no effect for now",
+  "工作空间还没配置执行环境，现在打开也不生效": "The workspace hasn't set up an execution environment yet, so this has no effect for now",
   "打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。": "When on, asks you before every command, file write, or edit. When off, these only happen in the isolated execution environment and never touch outside systems.",
   "能改数据表": "Can edit tables",
   "全自动运行开": "Fully automatic on",

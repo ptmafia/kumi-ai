@@ -15,6 +15,7 @@ export const REFERENCE_FILTERS: { value: ReferenceFilter; label: string }[] = [
   { value: "page", label: t("页面") },
   { value: "file", label: t("kind::文件") },
   { value: "message", label: t("消息") },
+  { value: "table", label: t("数据表") },
   { value: "folder", label: t("目录") },
 ];
 
@@ -134,6 +135,12 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
     // 步骤行前面已经有类型「附件」，名字不再重复
     return name ? t("读取「{name}」", { name }) : t("读取附件");
   }
+  if (toolName === "query_table") {
+    const name = (typeof parsed?.name === "string" && parsed.name) || names?.get(String(args?.id ?? ""));
+    const agg = !!args?.aggregate;
+    if (!name) return agg ? t("统计数据表") : t("查询数据表");
+    return agg ? t("统计「{name}」", { name }) : t("查询「{name}」", { name });
+  }
   if (toolName === "search_references") {
     const q = typeof args?.query === "string" ? args.query.trim() : "";
     const total = typeof parsed?.total === "number" ? parsed.total : null;
@@ -148,7 +155,7 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
  * 认不出结果时返回 null，走通用的「名字：成功」。
  */
 export function referenceStepSummary(toolName: string, result: string | undefined): string | null {
-  if (toolName !== "read_reference" && toolName !== "search_references" && toolName !== "read_attachment") return null;
+  if (toolName !== "read_reference" && toolName !== "search_references" && toolName !== "read_attachment" && toolName !== "query_table") return null;
   let r: Record<string, any>;
   try {
     r = JSON.parse(result ?? "");
@@ -172,6 +179,10 @@ export function referenceStepSummary(toolName: string, result: string | undefine
       ? t("读取「{name}」：第 {from}–{to} 行（共 {total} 行）", { name, from, to, total: r.totalRows })
       : t("读取「{name}」：{total} 行", { name, total: r.totalRows });
   }
+  // 数据表（query_table，或 read_reference 读数据表）：几行 / 几组
+  if (Array.isArray(r.groups)) return t("「{name}」：{n} 组统计结果", { name, n: r.groups.length });
+  if (Array.isArray(r.rows) && typeof r.total === "number")
+    return r.rows.length < r.total ? t("「{name}」：{n} 行（共 {total} 行）", { name, n: r.rows.length, total: r.total }) : t("「{name}」：{total} 行", { name, total: r.total });
   if (typeof r.listing === "string") return t("读取「{name}」：目录清单", { name });
   if (typeof r.path === "string") return t("「{name}」已放进沙箱：{path}", { name, path: r.path });
   if (typeof r.content === "string" && typeof r.length === "number") {

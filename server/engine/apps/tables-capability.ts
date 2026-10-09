@@ -94,8 +94,8 @@ const caps: Cap<any>[] = [
   {
     name: "tables.query",
     scope: scopeOf,
-    schema: z.object({ table: tableName, where, sort, limit: z.number().int().optional(), cursor: z.string().max(2000).optional() }).strict(),
-    async handler(c, a: { table: string; where?: Record<string, unknown>; sort?: string; limit?: number; cursor?: string }) {
+    schema: z.object({ table: tableName, where, sort, limit: z.number().int().optional(), cursor: z.string().max(2000).nullable().optional() }).strict(),
+    async handler(c, a: { table: string; where?: Record<string, unknown>; sort?: string; limit?: number; cursor?: string | null }) {
       const { h } = await open(c, a.table, false);
       return queryRows(h, a);
     },

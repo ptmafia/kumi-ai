@@ -26,7 +26,7 @@ export type Condition = Scalar | null | { eq?: Scalar; ne?: Scalar; gt?: Scalar;
 export type Where<T> = { [K in keyof T | keyof SystemFields]?: Condition };
 /** "列" 升序，"-列" 降序；或 { column, direction } */
 export type SortSpec<T> = `${string & keyof T}` | `-${string & keyof T}` | "_createdAt" | "-_createdAt" | "_updatedAt" | "-_updatedAt" | { column: string; direction?: "asc" | "desc" };
-export type Query<T> = { where?: Where<T>; sort?: SortSpec<T>; /** 1–200，默认 50 */ limit?: number; /** 上一页的 nextCursor */ cursor?: string };
+export type Query<T> = { where?: Where<T>; sort?: SortSpec<T>; /** 1–200，默认 50 */ limit?: number; /** 上一页的 nextCursor（null = 第一页） */ cursor?: string | null };
 export type QueryResult<T> = { rows: Row<T>[]; nextCursor: string | null; /** 结果里出现的用户 id → 名字（user 列、创建人、修改人） */ users: Record<string, string> };
 export type Metric = { op: "count" | "sum" | "avg" | "min" | "max"; column?: string; /** 结果里的键名，默认 count / <op>_<列> */ as?: string };
 export type Aggregate<T> = { where?: Where<T>; groupBy?: string | { column: string; bucket?: "day" | "month" | "year" }; metrics?: Metric[]; /** "group" 或某个 metric 的键名，降序加 - */ sort?: string; limit?: number };

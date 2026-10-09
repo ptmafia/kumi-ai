@@ -127,9 +127,9 @@ test("界面 SDK：kumi.tables.<表名> 增删改查与统计，tables.list，aw
 test("界面 SDK：错误是 KumiError，带 status、code、details", async () => {
   const kumi = connect();
   await kumi.ready();
-  await assert.rejects(kumi.tables.leads.insert({ amount: 1 }), (e: any) => e instanceof KumiError && e.status === 400 && e.code === "invalid_row" && e.details.column === "name" && /「name」不能为空/.test(e.message));
+  await assert.rejects(kumi.tables.leads.insert({ amount: 1 }), (e: any) => e instanceof KumiError && e.status === 400 && e.code === "invalid_row" && e.details?.column === "name" && /「name」不能为空/.test(e.message));
   await assert.rejects(kumi.tables.nope.query(), (e: any) => e instanceof KumiError && e.status === 404 && e.code === "table_not_found");
-  await assert.rejects(kumi.tables.leads.query({ where: { amount: { like: 1 } } }), (e: any) => e.code === "invalid_query");
+  await assert.rejects(kumi.tables.leads.query({ where: { amount: { like: 1 } as any } }), (e: any) => e.code === "invalid_query");
   await assert.rejects(kumi.tables.leads.update("r_nope", { amount: 1 }), (e: any) => e.status === 404 && e.code === "row_not_found");
 });
 

@@ -491,6 +491,8 @@ export const agentSchema = z.object({
   skillCreator: z.boolean().default(false),
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */
   integrationCreator: z.boolean().default(false),
+  /** 允许写数据表：会话里 @ 过的数据表可以用 table_insert / table_update 写（每次确认）。默认关。 */
+  tableWrite: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
   /** 交互卡片：show_card / ask_user 与配套的内置技能（spec 2026-10-08-interactive-ui-design §3.1）。默认开。 */

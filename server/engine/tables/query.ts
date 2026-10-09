@@ -273,7 +273,7 @@ function cols(s: Sql): string {
 }
 const rawOf = (x: Record<string, unknown>): RawRow => ({ key: String(x.k), value: String(x.v), createdAt: Number(x.ca), updatedAt: Number(x.ua), createdBy: String(x.cb ?? ""), updatedBy: String(x.ub ?? "") });
 
-export type QueryInput = { where?: unknown; sort?: Sort; limit?: number; cursor?: string };
+export type QueryInput = { where?: unknown; sort?: Sort; limit?: number; cursor?: string | null };
 
 export async function queryRaw(tableId: string, schema: StoredSchema, q: QueryInput): Promise<{ rows: RawRow[]; nextCursor: string | null }> {
   const s = new Sql(dialect());

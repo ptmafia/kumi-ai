@@ -77,6 +77,7 @@ export const DRAFT_KEYS = [
   "sandboxConfirm",
   "skillCreator",
   "integrationCreator",
+  "tableWrite",
   "autoApprove",
   // 高级 → 运行限制
   "model",
@@ -119,6 +120,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   sandboxConfirm: t("沙箱里的操作也要确认"),
   skillCreator: t("允许创建技能"),
   integrationCreator: t("允许创建系统集成"),
+  tableWrite: t("允许写数据表"),
   soloMode: t("Solo 模式"),
   interactiveUi: t("交互卡片"),
   providerId: t("模型连接"),
@@ -214,6 +216,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     sandboxConfirm: d.sandboxConfirm === true,
     skillCreator: d.skillCreator === true,
     integrationCreator: d.integrationCreator === true,
+    tableWrite: d.tableWrite === true,
     soloMode: d.soloMode === true,
     // 交互卡片默认开：老数据没有这个键时按开
     interactiveUi: d.interactiveUi !== false,

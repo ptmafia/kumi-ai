@@ -11,8 +11,8 @@ import { stripAppMessageBlock, type AppMessageSource } from "./app-message";
 import { stripReviewResultBlock, type ReviewResultBlock } from "./reviews";
 import { stripMentionBlock, type MentionRef } from "./mention";
 
-/** 能被引用的资产类型：内容类（页面、文件、消息）与目录（一组内容的范围） */
-export const REFERENCE_KINDS = ["page", "file", "message", "folder"] as const;
+/** 能被引用的资产类型：内容类（页面、文件、消息）、数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）与目录（一组内容的范围） */
+export const REFERENCE_KINDS = ["page", "file", "message", "table", "folder"] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 export const isReferenceKind = (k: unknown): k is ReferenceKind => (REFERENCE_KINDS as readonly unknown[]).includes(k);
 

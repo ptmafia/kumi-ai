@@ -343,8 +343,11 @@ export function keyFromId(schema: StoredSchema, id: unknown): string | null {
   return "value" in r && typeof r.value === "string" ? r.value : null;
 }
 
+/** 系统生成的主键：r + 时间 + 进程内序号 + 随机。同一毫秒里（insertMany）按生成顺序递增，「按创建时间」排序时同值也保持插入顺序 */
+let keySeq = 0;
 export function newRowKey(): string {
-  return "r" + Date.now().toString(36) + createHash("sha256").update(String(Math.random()) + process.hrtime.bigint()).digest("hex").slice(0, 10);
+  keySeq = (keySeq + 1) % 36 ** 4;
+  return "r" + Date.now().toString(36) + keySeq.toString(36).padStart(4, "0") + createHash("sha256").update(String(Math.random()) + process.hrtime.bigint()).digest("hex").slice(0, 8);
 }
 
 /** 槽位的值：文本类 → 字符串，数值类与布尔 → 数字，唯一 → 规范字符串；没值的槽位是 null */

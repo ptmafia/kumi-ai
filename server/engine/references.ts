@@ -20,6 +20,9 @@ import { readTable, tableFormatOf, TABLE_MAX_FILE_BYTES } from "./tabular";
 import type { SandboxEnv } from "./sandbox";
 import { formatBytes } from "../../shared/attachments";
 import { REFERENCE_KINDS, REFERENCE_MAX_COUNT, isReferenceKind, type ReferenceKind } from "../../shared/references";
+import { activeColumns } from "../../shared/tables.ts";
+import { countRows, openTableById, queryRows, type TableHandle } from "./tables/store";
+import { describeTable } from "./tables/api";
 
 /** 单项内联上限（字符）：超过就截断，写明可以用 read_reference 读后续 */
 export const INLINE_MAX_CHARS = 32 * 1024;
@@ -43,7 +46,7 @@ const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 /** 引用一律按运行 / 发送用户本人的权限读：去掉运行内部的 trusted（它只对配置类有意义，这里写明不依赖它） */
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false, system: false });
 
-const KIND_NAME: Record<ReferenceKind, string> = { page: "页面", file: "文件", message: "消息", folder: "目录" };
+const KIND_NAME: Record<ReferenceKind, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", folder: "目录" };
 const ymd = (t: number) => new Date(Number(t)).toISOString().slice(0, 10);
 const attr = (s: string | number) => String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 /** 内联内容里出现的块标记（页面里贴着别的会话的引用块、附件块）改写掉，免得把块提前结束或伪造引用标签 */
@@ -131,9 +134,37 @@ const fileMeta = (a: LoadedAsset) => ({
   size: Number(a.data?.size) || Number(a.size) || 0,
 });
 
-/** 一个引用的内容：页面转文本、消息原文、文本类文件原文；图片与其他二进制只给元数据 */
+/**
+ * 数据表给模型看的说明：结构（列、类型、选项、主键）与行数，提示用 query_table 查（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）。
+ * 键值存储（应用的键值数据，没有表结构）列出前 50 个键。
+ */
+export async function tableReferenceText(a: LoadedAsset): Promise<string> {
+  const h = a.locatorId ? await openTableById(a.locatorId) : null;
+  if (!h) {
+    const { tableRows } = await import("./apps/app-data");
+    const rows = a.locatorId ? await tableRows(a.locatorId, { limit: 50 }) : [];
+    return [`这是应用的键值数据（没有表结构），共 ${Number((a.summary as { rows?: number })?.rows) || rows.length} 个键：`, ...rows.map((r) => `- ${r.key}：${oneLine(JSON.stringify(r.value), 200)}`)].join("\n");
+  }
+  return tableSchemaText(h, await countRows(h));
+}
+export function tableSchemaText(h: TableHandle, rows: number): string {
+  const cols = activeColumns(h.schema).map((c) => {
+    const extra = [c.type, c.required ? "必填" : "", c.unique ? "唯一" : "", c.options?.length ? `选项：${c.options.map((o) => (o.label && o.label !== o.value ? `${o.value}（${o.label}）` : o.value)).join(" / ")}` : "", c.type === "currency" ? c.currency : "", c.type === "percentage" ? "比例，0.12 = 12%" : ""].filter(Boolean).join("，");
+    return `- ${c.name}${c.title && c.title !== c.name ? `（${c.title}）` : ""}：${extra}${c.description ? ` — ${oneLine(c.description, 100)}` : ""}`;
+  });
+  return [
+    `数据表「${h.schema.title}」（${h.scope === "shared" ? "全空间共享" : "个人"}），共 ${rows} 行。${h.schema.description ? oneLine(h.schema.description, 200) : ""}`,
+    "列：",
+    ...cols,
+    `系统字段：_id（主键${h.schema.primaryKey ? ` = ${h.schema.primaryKey}` : "，系统生成"}）、_createdAt、_updatedAt（毫秒时间戳）、_createdBy、_updatedBy（用户 id）。`,
+    "用 query_table 查询：where 条件、sort 排序、cursor 翻页、aggregate 统计（count / sum / avg / min / max，可分组）。卡片里的数字用 query_table 结果的 $ref 引用。",
+  ].join("\n");
+}
+
+/** 一个引用的内容：页面转文本、消息原文、文本类文件原文、数据表的结构；图片与其他二进制只给元数据 */
 export async function referenceContent(ctx: Context, a: LoadedAsset): Promise<ReferenceContent> {
   if (a.kind === "folder") return { type: "folder" };
+  if (a.kind === "table") return { type: "text", text: await tableReferenceText(a) };
   if (a.kind === "page") return { type: "text", text: htmlToText(String(a.data?.content ?? "")) };
   if (a.kind === "message") return { type: "text", text: String(a.data?.content ?? "") };
   const f = fileMeta(a);
@@ -171,7 +202,7 @@ export async function resolveReferences(ctx: Context, ids: string[]): Promise<Lo
       if (e instanceof ApiError && (e.status === 404 || e.status === 403)) fail(404, "引用的内容不存在，或你没有查看权限，请移除后再发送", undefined, { code: "reference_unavailable" });
       throw e;
     }
-    if (!isReferenceKind(a.kind)) fail(400, "只能引用页面、文件、消息和目录");
+    if (!isReferenceKind(a.kind)) fail(400, "只能引用页面、文件、消息、数据表和目录");
     out.push(a);
   }
   return out;
@@ -184,9 +215,11 @@ function entryLine(k: Listed, deeper: boolean): string {
   const kind = k.kind as ReferenceKind;
   const meta = [`id: ${k.id}`];
   if (kind === "file") meta.push(String((k.summary as { mimeType?: string })?.mimeType || "application/octet-stream"));
-  if (kind !== "folder") meta.push(formatBytes(Number(k.size) || 0));
+  if (kind === "table") meta.push(`${Number((k.summary as { rows?: number })?.rows) || 0} 行`);
+  else if (kind !== "folder") meta.push(formatBytes(Number(k.size) || 0));
   meta.push(`更新于 ${ymd(k.updatedAt)}`);
   if (deeper) meta.push("里面的内容未展开，可用 read_reference 读取这个目录");
+  if (kind === "table") meta.push("用 query_table 查询");
   const desc = oneLine(k.description || "", 80);
   return `[${KIND_NAME[kind]}] ${oneLine(k.name, 120)}（${meta.join(" · ")}）${desc ? ` — ${desc}` : ""}`;
 }
@@ -347,6 +380,13 @@ export async function readReference(
 ): Promise<Record<string, unknown>> {
   const a = await scopedAsset(ctx, sessionId, id);
   const base = { id: a.id, kind: a.kind, name: a.name, updated: ymd(a.updatedAt) };
+  // 数据表：结构 + 第一页（与不带条件的 query_table 相同），卡片可以 $ref 到某一格
+  if (a.kind === "table") {
+    const h = a.locatorId ? await openTableById(a.locatorId) : null;
+    if (!h) return { ...base, content: await tableReferenceText(a) };
+    const page = await queryRows(h, { limit: 50 });
+    return { ...base, table: describeTable(h), total: await countRows(h), ...page, ...(page.nextCursor ? { note: "还有更多行：用 query_table 带 cursor 翻页，或用 where / aggregate 缩小范围" } : {}) };
+  }
   // 表格类文件（CSV / TSV / XLSX / JSON）：返回结构化的行（server/engine/tabular.ts），offset 按行；卡片用 $ref 精确引用某一格。
   // 解析失败时按原来的方式读（文本分段 / 放进沙箱）。
   if (a.kind === "file") {
@@ -398,7 +438,7 @@ const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => 
 /** 范围内的全部内容资产（被直接引用的 + 被引用目录下的），当前用户看得到的；最多 SEARCH_CANDIDATE_MAX 项 */
 async function scopeCandidates(ctx: Context, sessionId: string): Promise<AssetRow[]> {
   const rows = await scopeRows(ctx, sessionId);
-  const content = ["page", "file", "message"];
+  const content = ["page", "file", "message", "table"];
   const direct = rows.filter((r) => r.kind !== "folder").map((r) => r.assetId);
   const folders = rows.filter((r) => r.kind === "folder").map((r) => r.assetId);
   const ids = new Set(direct);

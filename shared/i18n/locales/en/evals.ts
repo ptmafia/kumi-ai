@@ -2,7 +2,6 @@
 const dict: Record<string, string> = {
   "nav::评估": "Evals",
   "给这个 Agent 的真实运行打分，持续看质量。": "Score this agent's real runs and keep an eye on quality.",
-  "质量评估": "Quality",
   "评估集": "Eval set",
   "评估这次回答": "Evaluate this answer",
   "出错": "Error",

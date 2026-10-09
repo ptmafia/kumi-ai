@@ -15,4 +15,5 @@ import server from "../../shared/i18n/locales/en/server.ts";
 import evals from "../../shared/i18n/locales/en/evals.ts";
 import cards from "../../shared/i18n/locales/en/cards.ts";
 import mention from "../../shared/i18n/locales/en/mention.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, mention) as Record<string, string>;
+import agentCreate from "../../shared/i18n/locales/en/agentCreate.ts";
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, mention, agentCreate) as Record<string, string>;

@@ -58,6 +58,6 @@ test("demoNotice：没有模型连接时只有所有者有「去添加模型」�
   assert.deepEqual(demoNotice({ role: "owner", hasProvider: false, agentId: "a1" }), { text: "现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型后就能处理真实任务。", link: { label: "添加模型", href: "#/settings/models?add=1" }, primary: true });
   for (const role of ["editor", "viewer"] as const) assert.equal(demoNotice({ role, hasProvider: false, agentId: "a1" }).link, undefined);
   assert.match(demoNotice({ role: "editor", hasProvider: false, agentId: "a1" }).text, /联系工作空间所有者/);
-  for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201?section=runtime" });
+  for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201?tab=basic&focus=model" });
   for (const role of ["member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" }, `${role} 不能改 Agent 配置，不给「去选择模型」`);
 });

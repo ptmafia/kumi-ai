@@ -28,9 +28,10 @@ export function withoutRecent<T extends { id: string }>(items: T[], recent: Refe
 
 /** 「Agent」组（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md §2.1）：按查询词给出要列的 Agent，选中由谁回答 */
 export type AgentGroupSource = {
-  forQuery: (query: string) => Resource<AgentConfig>[];
+  /** limit：最多几个（不给按组的默认上限；「Agent」筛选下列更多） */
+  forQuery: (query: string, limit?: number) => Resource<AgentConfig>[];
   onPick: (agent: Resource<AgentConfig>) => void;
-  /** 当前回答者（行尾标「回答中」） */
+  /** 当前回答者（行尾标「当前」） */
   currentId?: string | null;
 };
 
@@ -38,6 +39,8 @@ type ViewProps = {
   maxHeight?: number;
   /** 列在最上面的「Agent」组；没有时不显示这一组 */
   agents?: Resource<AgentConfig>[];
+  /** 类型筛选里有没有「Agent」（有能点名的 Agent 时）；不给时按 agents 是否为空 */
+  agentFilter?: boolean;
   currentAgentId?: string | null;
   onPickAgent?: (agent: Resource<AgentConfig>) => void;
   /** @ 唤起：查询词来自输入框（不显示搜索框）；按钮唤起：自带搜索框 */
@@ -66,9 +69,13 @@ type ViewProps = {
 
 /** 资产选择的界面（无状态）：搜索框 / 类型筛选 / 面包屑 / 最近使用 / 列表 / 加载更多（外观与键盘与 / 选择共用 ComposerPicker） */
 export function ReferencePickerView(p: ViewProps) {
-  const showRecent = !p.query.trim() && !p.trail.length && p.filter === "all" && p.recent.length > 0;
+  // 「Agent」筛选：只列 Agent，不列资产
+  const agentOnly = p.filter === "agent";
+  const showRecent = !agentOnly && !p.query.trim() && !p.trail.length && p.filter === "all" && p.recent.length > 0;
   const recent = showRecent ? p.recent : [];
+  const items = agentOnly ? [] : p.items;
   const agents = p.agents ?? [];
+  const filters = REFERENCE_FILTERS.filter((f) => f.value !== "agent" || (p.agentFilter ?? agents.length > 0));
   const base = agents.length;
   const listId = "reference-picker-list";
   // key 按区块 + id（不用序号）：进出目录时「最近使用」出现 / 消失，序号会整体移动，按钮被重建，正在点的那个会脱离文档
@@ -106,7 +113,7 @@ export function ReferencePickerView(p: ViewProps) {
   const toolbar = (
     <>
       <div className="flex flex-wrap items-center gap-1 px-2 pt-2" role="group" aria-label={t("按类型筛选")}>
-        {REFERENCE_FILTERS.map((f) => (
+        {filters.map((f) => (
           <button
             key={f.value}
             type="button"
@@ -158,22 +165,23 @@ export function ReferencePickerView(p: ViewProps) {
       activeId={`${listId}-${p.activeIndex}`}
       maxHeight={p.maxHeight}
       toolbar={toolbar}
-      footer={t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
+      footer={agentOnly ? t("↑↓ 选择 · Enter 确定 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
     >
-      {base > 0 && <PickerGroup first title={t("picker-group::Agent")} />}
+      {base > 0 && !agentOnly && <PickerGroup first title={t("picker-group::Agent")} />}
       {agents.map((a, i) => (
         <AgentOption key={`agent:${a.id}`} id={`${listId}-${i}`} agent={a} active={i === p.activeIndex} current={a.id === p.currentAgentId} onPick={() => p.onPickAgent?.(a)} onHover={() => p.onHover(i)} />
       ))}
       {showRecent && <PickerGroup first={!base} title={t("最近使用")} />}
       {recent.map((r, i) => row(r, i, REFERENCE_KIND_LABEL[r.kind], "recent"))}
-      {(showRecent || base > 0) && <PickerGroup title={t("资产库")} />}
-      {p.items.map((it, i) => row(it, recent.length + i, itemMeta(it), "list"))}
-      {p.status === "loading" && <PickerLoading />}
-      {p.status === "error" && <PickerNote tone="error">{p.error || t("加载失败，请稍后重试")}</PickerNote>}
-      {p.status === "ready" && !p.items.length && !recent.length && (
+      {(showRecent || base > 0) && !agentOnly && <PickerGroup title={t("资产库")} />}
+      {items.map((it, i) => row(it, recent.length + i, itemMeta(it), "list"))}
+      {agentOnly && !base && <PickerNote>{p.query.trim() ? t("没有匹配「{q}」的 Agent", { q: p.query.trim() }) : t("没有能点名的 Agent")}</PickerNote>}
+      {!agentOnly && p.status === "loading" && <PickerLoading />}
+      {!agentOnly && p.status === "error" && <PickerNote tone="error">{p.error || t("加载失败，请稍后重试")}</PickerNote>}
+      {!agentOnly && p.status === "ready" && !items.length && !recent.length && (
         <PickerNote>{p.query.trim() ? t("没有找到能引用的内容，换个关键词试试") : t("没有找到能引用的内容")}</PickerNote>
       )}
-      {p.hasMore && p.status === "ready" && (
+      {!agentOnly && p.hasMore && p.status === "ready" && (
         <li>
           <button
             type="button"
@@ -249,10 +257,17 @@ export function ReferencePicker(p: {
   const gen = useRef(0);
   useEffect(() => {
     const g = ++gen.current;
+    // 「Agent」筛选只列 Agent（客户端），不请求资产
+    if (filter === "agent") {
+      setPage({ items: [], nextCursor: null });
+      setStatus("ready");
+      setActive(0);
+      return;
+    }
     setStatus("loading");
     const timer = setTimeout(
       () => {
-        api<Page>(pickerPath({ q: query, filter, folderId: searching ? null : folderId }))
+        api<Page>(pickerPath({ q: query, filter: filter as Exclude<ReferenceFilter, "agent">, folderId: searching ? null : folderId }))
           .then((r) => {
             if (gen.current !== g) return;
             setPage({ items: r.items, nextCursor: r.nextCursor });
@@ -271,10 +286,10 @@ export function ReferencePicker(p: {
   }, [query, filter, folderId, searching]);
 
   const more = useCallback(() => {
-    if (!page.nextCursor || loadingMore) return;
+    if (!page.nextCursor || loadingMore || filter === "agent") return;
     setLoadingMore(true);
     const g = gen.current;
-    api<Page>(pickerPath({ q: query, filter, folderId: searching ? null : folderId, cursor: page.nextCursor }))
+    api<Page>(pickerPath({ q: query, filter: filter as Exclude<ReferenceFilter, "agent">, folderId: searching ? null : folderId, cursor: page.nextCursor }))
       .then((r) => {
         if (gen.current !== g) return;
         setPage((cur) => {
@@ -293,7 +308,11 @@ export function ReferencePicker(p: {
   // 拼音按需加载（shared/match.ts）：加载好后重新匹配一次
   const pinyin = usePinyin(query);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- pinyin 变了要重新匹配
-  const agentItems = useMemo(() => (agentSource && filter === "all" && !trail.length ? agentSource.forQuery(query) : []), [agentSource, filter, trail.length, query, pinyin]);
+  // 「Agent」筛选下列出全部能点名的（最多 50 个），不只是组里的前几个
+  const agentItems = useMemo(
+    () => (!agentSource || trail.length ? [] : filter === "agent" ? agentSource.forQuery(query, 50) : filter === "all" ? agentSource.forQuery(query) : []),
+    [agentSource, filter, trail.length, query, pinyin],
+  );
   const options = useMemo<{ id: string; kind: ReferenceKind; name: string }[]>(() => [...showRecent, ...listItems], [showRecent, listItems]);
   const total = agentItems.length + options.length;
   const pickedAgent = active < agentItems.length ? agentItems[active] : undefined;
@@ -352,6 +371,7 @@ export function ReferencePicker(p: {
       maxHeight={p.maxHeight}
       inline={p.inline}
       agents={agentItems}
+      agentFilter={!!agentSource}
       currentAgentId={agentSource?.currentId}
       onPickAgent={agentSource?.onPick}
       query={query}
@@ -387,7 +407,7 @@ export function ReferencePicker(p: {
   );
 }
 
-/** 选择列表里的一个 Agent：彩色头像 + 名字 + 一行说明；当前回答者标「回答中」 */
+/** 选择列表里的一个 Agent：彩色头像 + 名字 + 一行说明；当前回答者标「当前」（空闲时「回答中」读起来像正在运行） */
 export function AgentOption({ id, agent, active, current, onPick, onHover, meta }: { id: string; agent: Pick<Resource<AgentConfig>, "id" | "name" | "data">; active: boolean; current?: boolean; onPick: () => void; onHover: () => void; meta?: string }) {
   return (
     <PickerOption
@@ -396,7 +416,7 @@ export function AgentOption({ id, agent, active, current, onPick, onHover, meta 
       icon={<AgentAvatar color={agent.data?.color} size="xs" />}
       label={agent.name}
       meta={meta ?? agent.data?.description ?? undefined}
-      badge={current ? <PickerBadge>{t("回答中")}</PickerBadge> : undefined}
+      badge={current ? <PickerBadge>{t("当前")}</PickerBadge> : undefined}
       onPick={onPick}
       onHover={onHover}
     />

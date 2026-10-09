@@ -4,7 +4,7 @@
 import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
-import { resolveCard } from "../../../shared/cards/resolve.ts";
+import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
 import { CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
 import { warningText } from "../../../shared/channel-rules.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
@@ -103,6 +103,12 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       else if (v.status === "degraded")
         parts.push(`数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）`);
       else parts.push("卡片里没有要核对的数字");
+      // 声明了却每行都空的列（界面会藏起来）：让模型补上或去掉
+      if (card.type === "table") {
+        const t = card.data as { columns: { key: string; label: string }[]; rows: Record<string, unknown>[] };
+        const empty = new Set(emptyColumnKeys(t.columns, t.rows as never));
+        for (const c of t.columns.filter((x) => empty.has(x.key))) parts.push(`列「${c.label}」没有任何值，界面不显示这一列：补上数据（派生指标用 $calc）重新调用 show_card，或者去掉这一列`);
+      }
       if (v.invalidSources.length) parts.push(`这些出处无效（找不到，或是出错的结果、卡片本身）：${v.invalidSources.join("、")}`);
       if (card.warnings.length) parts.push(`渠道提示：${card.warnings.map(warningText).join("；")}`);
       return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };

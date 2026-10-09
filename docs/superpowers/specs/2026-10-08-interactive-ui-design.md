@@ -786,20 +786,26 @@ P1.2 与 P1.3 共用 P1.1 的宿主；P1.4、P1.5 不依赖 P1.1，可以和它�
 17. 同一轮里降级的卡片被后面同标题或同类型、核对通过的卡片取代时，收起成一行「已被下面的卡片取代」，可以展开，不删除。
 18. `sources` 里写了 `show_card` 的 id（自己或别的卡片）：静默忽略，不算无效出处，不导致降级。
 
+第三轮真实模型走查（2026-10-09，`/tmp/kumi-real-model-walk/r3-*`）后补的：
+
+19. **第一条回复的开场白**：第一次请求里提醒在，但 deepseek 调用工具前那句仍是英文（没有它自己先前的中文回复可跟）。提醒点明「调用工具前的那句说明也用 X」；判断语言时点名块、技能正文也去掉（英文用户点名或用技能时曾被判成中文）；判断不出时按发送人的界面语言，不再给英文的通用提醒。
+20. `table` 里每行都空的列：工具结果写明「列 X 没有任何值」，界面不显示这一列。
+21. 提问卡字段标题已经以「（可选）」结尾时不再加一个；`ask_user` 说明让模型不要在标题里写「可选」。campaign-brief：币种二选一（问了币种，预算就不带币种单位）。
+
 P1.1（协议切换）实施时按 `@modelcontextprotocol/ext-apps` 1.3.2 的类型核实后的决定：
 
-19. **显示模式用协议里的值**：协议的 `displayMode` 只有 `inline | fullscreen | pip`（官方 App 严格校验）。会话里的卡片是 `inline`，右侧分栏与应用页都是 `fullscreen`；Kumi 自己的位置（`inline | side | page`）写在扩展 `ai.kumi/app` 的 `view` 里，SDK 的 `kumi.host.view` 读它，`requestDisplayMode("side")` 发 `fullscreen`。
-20. **扩展放在 `hostCapabilities.extensions["ai.kumi/app"]`**：官方类型里没有 `extensions` 字段，但官方 App 解析时只是丢掉不认识的键，不报错（一致性测试覆盖）。
-21. **界面的写工具确认**：应用页没有运行与会话，不插确认记录；`POST /api/ui/calls` 第一次只返回确认请求（带预览），Kumi 页面弹同一套预览的确认对话框，允许后带 `confirmed` 再发一次才执行。界面在另一个源的 iframe 里，没有 Kumi 的 Cookie，绕不过这一步。
-22. **diff 组件的预览**只能用 `impact` 或整行数组参数：`fields` 是平铺的组件字段，拼不出 `rows` 数组（集成动作同样如此），应用写工具的「改前 / 改后」用两条影响面表达。
-23. **SDK 只有握手过的实例应答宿主的请求**（`ui/resource-teardown`、`ping`）：模板导入 SDK 时会建一个默认实例 `kumi`，应用自己再 `createKumi()` 时，没用到的默认实例不能抢先应答 teardown（官方 AppBridge 的一致性测试发现）。
+22. **显示模式用协议里的值**：协议的 `displayMode` 只有 `inline | fullscreen | pip`（官方 App 严格校验）。会话里的卡片是 `inline`，右侧分栏与应用页都是 `fullscreen`；Kumi 自己的位置（`inline | side | page`）写在扩展 `ai.kumi/app` 的 `view` 里，SDK 的 `kumi.host.view` 读它，`requestDisplayMode("side")` 发 `fullscreen`。
+23. **扩展放在 `hostCapabilities.extensions["ai.kumi/app"]`**：官方类型里没有 `extensions` 字段，但官方 App 解析时只是丢掉不认识的键，不报错（一致性测试覆盖）。
+24. **界面的写工具确认**：应用页没有运行与会话，不插确认记录；`POST /api/ui/calls` 第一次只返回确认请求（带预览），Kumi 页面弹同一套预览的确认对话框，允许后带 `confirmed` 再发一次才执行。界面在另一个源的 iframe 里，没有 Kumi 的 Cookie，绕不过这一步。
+25. **diff 组件的预览**只能用 `impact` 或整行数组参数：`fields` 是平铺的组件字段，拼不出 `rows` 数组（集成动作同样如此），应用写工具的「改前 / 改后」用两条影响面表达。
+26. **SDK 只有握手过的实例应答宿主的请求**（`ui/resource-teardown`、`ping`）：模板导入 SDK 时会建一个默认实例 `kumi`，应用自己再 `createKumi()` 时，没用到的默认实例不能抢先应答 teardown（官方 AppBridge 的一致性测试发现）。
 
 P1.3（外部 MCP 界面）实施时的决定：
 
-24. **SDK 服务端会丢掉 `extensions`**：`@modelcontextprotocol/sdk` 1.27 的服务端按 schema 解析客户端能力，还没进规范的 `extensions`（SEP-1724）被丢掉；Kumi 照规范在 `initialize` 请求里原样发送（测试看原始请求）。用这类 SDK 写的服务要从原始请求里读，或等 SDK 升级。
-25. **本机开发的沙箱代理**：`MCP_APPS_SANDBOX_DOMAIN=sandbox.localhost` 时代理源是 `http://<h>.sandbox.localhost:<端口>`（浏览器把 `*.localhost` 解析到本机、算安全上下文）；Kumi 页面的 `frame-src` 为此放行 `http://*.localhost:*`，生产仍只用 https。
-26. **elicitation 等人时的调用时限**：开了界面的 MCP 服务调用时限放宽到 30 分钟（默认 45 秒会在人还没回答时掐断）。
-27. **提问卡的来源**：问题多一个 `from: { kind: "mcp", name }`，卡片按界面语言显示「来自 MCP 服务「X」」，不在服务端拼中文。
+27. **SDK 服务端会丢掉 `extensions`**：`@modelcontextprotocol/sdk` 1.27 的服务端按 schema 解析客户端能力，还没进规范的 `extensions`（SEP-1724）被丢掉；Kumi 照规范在 `initialize` 请求里原样发送（测试看原始请求）。用这类 SDK 写的服务要从原始请求里读，或等 SDK 升级。
+28. **本机开发的沙箱代理**：`MCP_APPS_SANDBOX_DOMAIN=sandbox.localhost` 时代理源是 `http://<h>.sandbox.localhost:<端口>`（浏览器把 `*.localhost` 解析到本机、算安全上下文）；Kumi 页面的 `frame-src` 为此放行 `http://*.localhost:*`，生产仍只用 https。
+29. **elicitation 等人时的调用时限**：开了界面的 MCP 服务调用时限放宽到 30 分钟（默认 45 秒会在人还没回答时掐断）。
+30. **提问卡的来源**：问题多一个 `from: { kind: "mcp", name }`，卡片按界面语言显示「来自 MCP 服务「X」」，不在服务端拼中文。
 
 ---
 

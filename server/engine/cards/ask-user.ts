@@ -56,6 +56,7 @@ const DESCRIPTION = [
   "string（title / description / default / minLength / maxLength / pattern / format: date|date-time|email|uri；x-kumi-widget: textarea 多行）；",
   "string + enum 或 oneOf: [{ const, title }]（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 min / max）；",
   "boolean（开关）；array + items.enum / items.oneOf（多选，minItems / maxItems）。不支持嵌套 object、$ref、anyOf。",
+  "字段的 title 只写字段名，title 里不要写「可选」「选填」「(optional)」：没放进 required 的字段，界面会自己标出可选。",
   "返回 { answered: true, values } 或 { answered: false, reason: skipped|timeout|eval|unavailable }。没人回答不是错误：按最合理的假设继续，并在最终回复里列出你做的假设。用户填的数字可以在 show_card 里用 { \"$ref\": \"<这次的 id>#/values/<字段>\" } 引用。",
 ].join("\n");
 

@@ -564,7 +564,8 @@ export async function createHarness(
   // 每个成功的工具结果前加 [step:id]（卡片引用出处）；修改后执行的说明（server/engine/tool-hooks.ts）
   harness.hooks.on("after_tool", createAfterToolHook());
   // 每次请求模型前在上下文最后加一句回复语言的提醒（server/engine/language-reminder.ts；只改这次请求，不进会话记录）
-  harness.hooks.on("transform_context", createLanguageReminderHook());
+  // 判断不出用户消息的语言时按发送人的界面语言（运行注册表里的 locale，见 server/engine/run-context.ts）
+  harness.hooks.on("transform_context", createLanguageReminderHook((runId) => runOf(runId)?.locale));
   harness.hooks.on("before_payload", createPayloadHook());
   // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
   harness.hooks.on("before_run", createUiContextBeforeRun());

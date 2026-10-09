@@ -10,7 +10,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -20,7 +20,8 @@ mkdirSync(out, { recursive: true });
 // ---- 假模型：「慢慢来」先等 4 秒再回答；「调用工具」先调确认类工具（等人确认）；其余直接回答
 const bodies = [];
 let approvalTool = "";
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+// 去掉请求末尾的回复语言提醒（只在请求里，不是用户说的话）
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 const model = createHttp((req, res) => {
   let raw = "";
   req.on("data", (d) => (raw += d));

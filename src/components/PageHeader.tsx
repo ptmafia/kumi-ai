@@ -26,6 +26,8 @@ export function useStickyToolbar() {
     const host = el?.parentElement;
     if (!el || !host || typeof ResizeObserver === "undefined") return;
     const sc = scrollParent(el);
+    // 页头不在滚动容器里：吸顶与小标题都不会生效。直接报错（走查把 console.error 记为失败），新页面忘了包滚动容器会被发现
+    if (!sc) console.error("PageHeader: 找不到滚动容器——页面根 div 要 overflow-y-auto，页头放在它最前面（docs/ui-patterns.md「页头与表头吸顶」）");
     const ro = new ResizeObserver(() => {
       const tall = el.offsetHeight > window.innerHeight * MAX_SHARE;
       setSticky(!tall);
@@ -41,6 +43,67 @@ export function useStickyToolbar() {
     };
   }, []);
   return { bar, sticky };
+}
+
+/**
+ * 「能滚就能滚到吸顶」：页面比视口长、但长出来的不到大标题的高度时（Agent 列表 8 个 Agent、1280×800 只长出 7px），
+ * 滚到底大标题还露着一截，工具条既不吸顶、小标题也不淡入，看起来像「这页没有吸顶」。这时在滚动容器底部补足留白，
+ * 让大标题正好能完全滚走。本来放得下（不能滚）的页面不补，不为了吸顶凭空出现滚动条；亚像素误差（< 1px）不算能滚。
+ * overflow：滚动容器原本能滚的距离；need：大标题完全滚出滚动区要滚的距离。返回要在底部补的像素。
+ */
+export function collapseRoom({ overflow, need }: { overflow: number; need: number }): number {
+  if (overflow < 1 || overflow >= need) return 0;
+  return Math.ceil(need - overflow);
+}
+
+/**
+ * 把 collapseRoom 接到真实的滚动容器上：内容（数据加载完、筛选变化）或视口变了就重算，补的留白写进滚动容器的 padding-bottom。
+ * 只在工具条真的吸顶时补（太高退回普通布局时没有可吸的东西）。
+ */
+function useCollapseRoom(title: React.RefObject<HTMLElement | null>, enabled: boolean) {
+  useEffect(() => {
+    const el = title.current;
+    const sc = scrollParent(el);
+    if (!el || !sc || !enabled || typeof ResizeObserver === "undefined") return;
+    const inline = sc.style.paddingBottom;
+    const base = parseFloat(getComputedStyle(sc).paddingBottom) || 0;
+    let added = 0;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const overflow = sc.scrollHeight - sc.clientHeight - added;
+      // +1：IntersectionObserver 把「刚好贴着边」也算相交，要再多滚 1px 大标题才算滚走
+      const need = el.getBoundingClientRect().bottom - sc.getBoundingClientRect().top + sc.scrollTop + 1;
+      const next = collapseRoom({ overflow, need });
+      if (next === added) return;
+      added = next;
+      sc.style.paddingBottom = next ? `${base + next}px` : inline;
+      // 走查用：补了多少（滚动容器原本能滚的距离 = scrollHeight - clientHeight - 这个值）
+      if (next) sc.dataset.collapseRoom = String(next);
+      else delete sc.dataset.collapseRoom;
+    };
+    // 放到下一帧：改 padding 不在 ResizeObserver 回调里同步触发新的尺寸变化
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const ro = new ResizeObserver(schedule);
+    const observeChildren = () => {
+      ro.disconnect();
+      ro.observe(sc);
+      for (const c of Array.from(sc.children)) ro.observe(c);
+      schedule();
+    };
+    const mo = new MutationObserver(observeChildren);
+    mo.observe(sc, { childList: true });
+    observeChildren();
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      sc.style.paddingBottom = inline;
+      delete sc.dataset.collapseRoom;
+    };
+  }, [title, enabled]);
 }
 
 /**
@@ -135,12 +198,21 @@ export function PageHeader(props: Props) {
   const title = useRef<HTMLDivElement>(null);
   const { bar, sticky } = useStickyToolbar();
   const stuck = useTitleGone(title);
+  useCollapseRoom(title, sticky);
   return <PageHeaderView {...props} stuck={stuck} sticky={sticky} titleRef={title} barRef={bar} />;
 }
 
-/** 页头下面的工具条（页签里的搜索与「添加」）：贴在页头下面，不随列表滚走 */
+/**
+ * 页头下面的工具条（页签里的搜索与「添加」）：贴在页头下面，不随列表滚走。
+ * 高度同样算进滚动容器的 scroll-padding（useStickyBelow）：Tab 到 / 定位到第一行时，它停在这条下面，不被盖住。
+ */
 export function StickyBar({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("sticky top-(--page-header-h) z-10 bg-canvas", className)}>{children}</div>;
+  const below = useStickyBelow<HTMLDivElement>();
+  return (
+    <div ref={below} data-slot="sticky-below" className={cn("sticky top-(--page-header-h) z-10 bg-canvas", className)}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -172,9 +244,19 @@ export function StickyPageBar({ className, children }: { className?: string; chi
   );
 }
 
+/** 每个滚动容器里贴在工具条下面的元素（页签下的 StickyBar、表头）各自的高度；--sticky-below 是它们的和 */
+const belowHeights = new WeakMap<HTMLElement, Map<HTMLElement, number>>();
+function writeBelow(sc: HTMLElement) {
+  const m = belowHeights.get(sc);
+  const sum = m ? [...m.values()].reduce((a, b) => a + b, 0) : 0;
+  if (sum) sc.style.setProperty("--sticky-below", `${sum}px`);
+  else sc.style.removeProperty("--sticky-below");
+}
+
 /**
- * 贴在页头下面的表头：把自己的高度写进滚动容器的 --sticky-below，scroll-padding-top = 页头 + 表头。
- * 键盘 Tab 到某一行（浏览器把焦点元素滚进视野）时，那一行停在表头下面，不被盖住。只在真的吸顶时计入（窄屏审计表头不吸顶）。
+ * 贴在页头下面的元素（表头、StickyBar）：把自己的高度算进滚动容器的 --sticky-below，scroll-padding-top = 页头 + 它们。
+ * 键盘 Tab 到某一行（浏览器把焦点元素滚进视野）时，那一行停在它们下面，不被盖住。只在真的吸顶时计入（窄屏审计表头不吸顶）。
+ * 同一个滚动容器里可以有几个（连接与能力：页签下的搜索条 + 列表表头），高度相加，互不覆盖。
  */
 export function useStickyBelow<T extends HTMLElement>(): (el: T | null) => void {
   // 回调 ref：表头常常是数据加载完才出现，元素挂上时再开始量
@@ -182,14 +264,20 @@ export function useStickyBelow<T extends HTMLElement>(): (el: T | null) => void 
   useEffect(() => {
     const sc = scrollParent(el);
     if (!el || !sc || typeof ResizeObserver === "undefined") return;
-    const update = () => sc.style.setProperty("--sticky-below", getComputedStyle(el).position === "sticky" ? `${el.offsetHeight}px` : "0px");
+    const m = belowHeights.get(sc) ?? new Map<HTMLElement, number>();
+    belowHeights.set(sc, m);
+    const update = () => {
+      m.set(el, getComputedStyle(el).position === "sticky" ? el.offsetHeight : 0);
+      writeBelow(sc);
+    };
     const ro = new ResizeObserver(update);
     ro.observe(el);
     window.addEventListener("resize", update);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", update);
-      sc.style.removeProperty("--sticky-below");
+      m.delete(el);
+      writeBelow(sc);
     };
   }, [el]);
   return setEl;

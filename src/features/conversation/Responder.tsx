@@ -40,7 +40,7 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
       data-mention-token
       role="group"
       aria-label={t("点名：{name}", { name: agent.name })}
-      className={cn("inline-flex h-6 max-w-[min(100%,16rem)] min-w-0 shrink-0 items-center gap-1 rounded-xs bg-accent-soft text-ui text-accent-ink", onClear ? "pr-0.5 pl-1.5" : "px-1.5")}
+      className={cn("inline-flex h-6 max-w-[min(60%,16rem)] min-w-0 shrink-0 items-center gap-1 rounded-xs bg-accent-soft text-ui text-accent-ink", onClear ? "pr-0.5 pl-1.5" : "px-1.5")}
     >
       <CornerDownRight className="size-3 shrink-0" aria-hidden />
       <span

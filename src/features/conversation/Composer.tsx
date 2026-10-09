@@ -175,17 +175,15 @@ export function Composer(p: Props) {
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [popup]);
-  // 读屏：点名变了播一句——点了 Y「这条由 Y 回答」，改回（× / 退格 / 发送后自动）「已改回由 X 回答」
+  // 读屏：点名变了播一句——点了 Y「这条由 Y 回答」，改回（× / 退格 / 发送后自动）「已改回由 X 回答」。
+  // 在渲染时按上一次的点名推出来（不等 effect），标记出现的同一帧就写进 live 区
   const mentionedId = p.mention?.current?.id ?? null;
-  const [announce, setAnnounce] = useState(() => (p.mention?.current ? t("这条由「{name}」回答", { name: p.mention.current.name }) : ""));
-  const prevMentioned = useRef(mentionedId);
-  useEffect(() => {
-    if (prevMentioned.current === mentionedId) return;
+  const [announced, setAnnounced] = useState<{ id: string | null; text: string }>(() => ({ id: mentionedId, text: p.mention?.current ? t("这条由「{name}」回答", { name: p.mention.current.name }) : "" }));
+  if (announced.id !== mentionedId) {
     const m = p.mention;
-    setAnnounce(m?.current ? t("这条由「{name}」回答", { name: m.current.name }) : m ? t("已改回由「{name}」回答", { name: m.main.name }) : "");
-    prevMentioned.current = mentionedId;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在点名的 Agent 变了时播
-  }, [mentionedId]);
+    setAnnounced({ id: mentionedId, text: m?.current ? t("这条由「{name}」回答", { name: m.current.name }) : m ? t("已改回由「{name}」回答", { name: m.main.name }) : "" });
+  }
+  const announce = announced.text;
   const [sendKey, setSendKey] = useState<SendKey>(() => parseSendKey(readStorage(SEND_KEY_STORAGE)));
   const toggleSendKey = () => {
     const next: SendKey = sendKey === "enter" ? "mod-enter" : "enter";

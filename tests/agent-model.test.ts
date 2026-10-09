@@ -87,7 +87,7 @@ test("draftFromResource：数字字段转成文本；字段集合与 DRAFT_KEYS 
   assert.equal(d.temperature, "0.5");
   assert.deepEqual(Object.keys(d).sort(), [...DRAFT_KEYS].sort());
   assert.equal(newAgentDraft().name, "");
-  assert.match(newAgentDraft().prompt, /团队的助手/);
+  assert.equal(newAgentDraft().prompt, "", "新建的指令是空的，空着不能创建（spec 2026-10-09-agent-create §0.3）");
 });
 
 test("isDirty：老数据缺 artifactEnabled / starters / autoApprove / subAgentIds 等键，与写明默认值的同一份配置比较不算改动", () => {
@@ -100,7 +100,9 @@ test("isDirty：老数据缺 artifactEnabled / starters / autoApprove / subAgent
 });
 
 test("FIELD_LABEL：字段名的唯一来源，与表单上的标签一致（单位和「可选」不写进字段名）", () => {
-  assert.equal(FIELD_LABEL.prompt, "系统提示词");
+  assert.equal(FIELD_LABEL.prompt, "它负责做什么");
+  assert.equal(FIELD_LABEL.description, "一句话介绍");
+  assert.equal(FIELD_LABEL.avatar, "头像");
   assert.equal(FIELD_LABEL.timeoutSeconds, "运行时限");
   assert.equal(FIELD_LABEL.approvalTimeoutSeconds, "单次审批等待上限");
   assert.equal(FIELD_LABEL.memoryWrite, "允许保存记忆");
@@ -141,11 +143,11 @@ test("validateAgent：名称和提示词必填（只有空白也不行），长�
   assert.deepEqual(validateAgent(valid()), {});
   const e = validateAgent({ ...valid(), name: "   ", prompt: " \n " });
   assert.equal(e.name, "请输入 Agent 名称");
-  assert.equal(e.prompt, "请填写系统提示词");
+  assert.equal(e.prompt, "写一句话说明它负责做什么");
   assert.equal(validateAgent({ ...valid(), name: "名".repeat(81) }).name, "名称最多 80 个字");
   assert.equal(validateAgent({ ...valid(), name: " " + "名".repeat(80) + " " }).name, undefined);
-  assert.equal(validateAgent({ ...valid(), description: "字".repeat(601) }).description, "描述最多 600 个字");
-  assert.equal(validateAgent({ ...valid(), prompt: "字".repeat(40001) }).prompt, "系统提示词最多 40000 个字");
+  assert.equal(validateAgent({ ...valid(), description: "字".repeat(601) }).description, "一句话介绍最多 600 个字");
+  assert.equal(validateAgent({ ...valid(), prompt: "字".repeat(40001) }).prompt, "「它负责做什么」最多 40000 个字");
   assert.equal(validateAgent({ ...valid(), model: "m".repeat(201) }).model, "模型名称最多 200 个字");
 });
 
@@ -183,7 +185,8 @@ test("validateAgent：id 列表超过上限报错；传入 resources 时检查�
 test("firstErrorField：按页面顺序返回第一个出错的字段（开场问题取出错的那一行）", () => {
   assert.equal(firstErrorField({ prompt: "x", name: "y" }), "name");
   assert.equal(firstErrorField({ temperature: "x", prompt: "y" }), "prompt");
-  assert.equal(firstErrorField({ "starters.2": "x", "starters.0": "y", prompt: "z" }), "starters.0");
+  assert.equal(firstErrorField({ "starters.2": "x", "starters.0": "y", providerId: "z" }), "starters.0");
+  assert.equal(firstErrorField({ "promptTemplates.1.name": "x", "promptTemplates.0.content": "y" }), "promptTemplates.0.content", "子字段也能定位");
   assert.equal(firstErrorField({ maxTokens: "x", maxTurns: "y" }), "maxTurns");
   assert.equal(firstErrorField({}), null);
 });
@@ -231,7 +234,7 @@ test("rebaseDraft：两边都改了同一个字段且结果不同，记为冲突
   const r = rebaseDraft(base, { ...base, description: "A 的描述" }, { ...base, description: "B 的描述" });
   assert.equal(r.draft.description, "A 的描述");
   assert.deepEqual(r.conflicts, ["description"]);
-  assert.equal(conflictLabels(r.conflicts), "「描述」");
+  assert.equal(conflictLabels(r.conflicts), "「一句话介绍」");
 });
 
 test("rebaseDraft：两边改成了同样的值，不算冲突", () => {

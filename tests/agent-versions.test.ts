@@ -20,9 +20,9 @@ test("diffAgent：只列出变化的字段，按页面顺序；值换成人能�
     changes.map((c) => [c.label, c.before, c.after]),
     [
       ["名称", "旧名字", "新名字"],
+      ["模型连接", "演示模型", "团队默认模型"],
       ["工具", "示例营销指标", "（无）"],
       ["使用长期记忆", "关闭", "开启"],
-      ["模型连接", "演示模型", "团队默认模型"],
       ["状态", "草稿", "已发布"],
     ],
   );
@@ -102,10 +102,19 @@ test("diffAgent：沙箱工具、允许创建技能、允许创建系统集成�
   assert.deepEqual(
     changes.map((c) => [c.key, c.label, c.before, c.after]),
     [
+      ["soloMode", "Solo 模式", "关闭", "开启"],
       ["sandboxTools", "沙箱工具", "关闭", "开启"],
       ["skillCreator", "允许创建技能", "关闭", "开启"],
       ["integrationCreator", "允许创建系统集成", "关闭", "开启"],
-      ["soloMode", "Solo 模式", "关闭", "开启"],
     ],
   );
+});
+
+test("diffAgent：头像与底色进历史版本——默认 → 图片 → 表情 → 图标都写成人能看懂的样子", () => {
+  const img = { type: "image", data: "data:image/webp;base64,AAAA", thumb: "data:image/webp;base64,BBBB" };
+  const rows = (a: any, b: any) => diffAgent({ name: "A", data: { prompt: "p", ...a } }, { name: "A", data: { prompt: "p", ...b } }, resources).map((c) => [c.label, c.before, c.after]);
+  assert.deepEqual(rows({}, { avatar: img }), [["头像", "默认", "图片"]]);
+  assert.deepEqual(rows({ avatar: img }, { avatar: { type: "emoji", value: "📣" } }), [["头像", "图片", "📣"]]);
+  assert.deepEqual(rows({ avatar: { type: "emoji", value: "📣" } }, { avatar: { type: "icon", value: "megaphone" }, color: "teal" }), [["头像", "📣", "图标"], ["底色", "蓝色", "青色"]]);
+  assert.deepEqual(rows({ avatar: img }, { avatar: img }), []);
 });

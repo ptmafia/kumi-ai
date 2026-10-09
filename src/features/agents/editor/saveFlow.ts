@@ -6,7 +6,6 @@
  *   都要用同一时刻的资源表（预检 C1）。然后三方合并；仍有冲突就问"覆盖别处的修改？"。
  * - 复查和写入期间用户可能又敲了字：写回表单时读 readDraft() 拿这一刻的草稿，不能用点「保存」那一刻的值覆盖（F2）。
  * - accounted：复查拿到的与保存返回的 updatedAt 都交给 account() 记下，bootstrap 刷新带来同一个值时跳过合并。
- * - 成功提示由调用方决定：新建时要看用户还在不在这一页，决定要不要带「打开」（终审 I1）。
  * 这里不能 import "@/api"（它在模块顶层读 localStorage，node 测试里没有）。
  */
 import type { AgentConfig, Resource } from "../../../../shared/types";
@@ -19,8 +18,8 @@ export type SaveOutcome = { ok: true; saved: Resource<AgentConfig> } | { ok: fal
 
 /** 点「保存」那一刻的表单状态 */
 export type SaveFlowState = {
-  /** 已保存的 Agent；新建时为空 */
-  original: Resource<AgentConfig> | undefined;
+  /** 已保存的 Agent（新建在新建页，不经过这里） */
+  original: Resource<AgentConfig>;
   base: AgentDraft;
   draft: AgentDraft;
   stamp: number | null;
@@ -32,7 +31,6 @@ export type SaveFlowDeps = {
   get: (id: string) => Promise<Resource<AgentConfig>>;
   getResources: () => Promise<Resource[]>;
   put: (id: string, body: SaveBody) => Promise<Resource<AgentConfig>>;
-  post: (body: SaveBody) => Promise<Resource<AgentConfig>>;
   refresh: () => Promise<void>;
   /** 返回 true 继续保存（覆盖），false 取消 */
   askOverwrite: (keys: DraftKey[]) => Promise<boolean>;
@@ -59,7 +57,7 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
   const { original } = s;
   // 已有 Agent 先不查模型连接是否还在：页面的资源表可能比表单里的 providerId 旧（上一次复查合并进来的新连接），
   // 那一项等拿到最新资源表后再查，免得把保存误挡住
-  const first = firstErrorField(validateAgent(s.draft, original ? {} : { resources: s.resources }));
+  const first = firstErrorField(validateAgent(s.draft, {}));
   if (first) {
     deps.onInvalid(first);
     return { ok: false, reason: "invalid" };
@@ -68,7 +66,7 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
   try {
     let toSave = s.draft;
     let saveResources = s.resources;
-    if (original) {
+    {
       const fresh = await deps.get(original.id);
       deps.account(fresh.updatedAt);
       let serverBase = s.base;
@@ -101,7 +99,7 @@ export async function saveAgentFlow(deps: SaveFlowDeps, s: SaveFlowState): Promi
       }
     }
     const body: SaveBody = { kind: "agent", ...toSavePayload(toSave, saveResources) };
-    const saved = original ? await deps.put(original.id, body) : await deps.post(body);
+    const saved = await deps.put(original.id, body);
     deps.account(saved.updatedAt);
     const next = draftFromResource(saved);
     // 请求进行中用户又改了：保留新改的内容（它相对新的 base 仍是未保存的更改）
@@ -141,16 +139,4 @@ export function leavePrompt(s: { overwritePending: boolean; saving: Promise<Save
 } {
   if (s.overwritePending) return { cancelOverwrite: true, saving: null };
   return { cancelOverwrite: false, saving: s.saving };
-}
-
-/**
- * 新建保存成功后怎么收尾（终审 I1）：
- * - 用户还在 #/agents/new 这一页 → 换到 #/agents/<id> 并交接（"open"）；
- * - 离开确认框正开着 → 等用户选完（"wait"）：留下就照常 open，离开就只提示；
- * - 已经离开（页面卸载了，或地址已经不是 #/agents/new）→ 只提示"Agent 已保存"，带「打开」（"announce"），
- *   不能把用户拉回来。
- */
-export function landingAfterCreate(s: { mounted: boolean; onNewPage: boolean; leavePending: boolean }): "open" | "wait" | "announce" {
-  if (!s.mounted || !s.onNewPage) return "announce";
-  return s.leavePending ? "wait" : "open";
 }

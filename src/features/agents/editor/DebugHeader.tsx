@@ -26,7 +26,7 @@ export function DebugHeader(p: {
   return (
     <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border-soft px-3">
       <FlaskConical aria-hidden className="size-4 shrink-0 text-ink-3" />
-      <h2 className="m-0 shrink-0 text-ui font-semibold whitespace-nowrap text-ink">{t("调试")}</h2>
+      <h2 className="m-0 shrink-0 text-ui font-semibold whitespace-nowrap text-ink">{t("试用")}</h2>
       {p.savedDuringRun ? (
         <StatusPill tone="warn" className="min-w-0 shrink overflow-hidden" title={t("配置已更新，下一条消息起生效")}>
           <span className="truncate">{t("配置已更新，下一条消息起生效")}</span>

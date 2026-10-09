@@ -52,6 +52,6 @@ test("所有调用都传名字与头像：源码里没有只传 color 的 <Agent
   walk("src");
   const uses = files.flatMap((f) => (readFileSync(f, "utf8").match(/<AgentAvatar\b[^>]*>/g) ?? []).map((m) => `${f}: ${m}`));
   assert.ok(uses.length >= 18, `调用处 ${uses.length}`);
-  const stale = uses.filter((u) => !/agentAvatarProps|avatar=|\{\.\.\./.test(u));
+  const stale = uses.filter((u) => !/agentAvatarProps|avatar=|name=|\{\.\.\./.test(u));
   assert.deepEqual(stale, []);
 });

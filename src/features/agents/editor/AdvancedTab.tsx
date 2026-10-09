@@ -1,0 +1,212 @@
+import type { ReactNode } from "react";
+import { ArrowUpRight, ChevronRight } from "lucide-react";
+import type { AgentConfig } from "../../../../shared/types";
+import { Pick } from "@/components/Field";
+import { readOnlyGuard } from "@/components/readOnly";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { go } from "@/app/useRoute";
+import { useConfirm } from "@/components/useConfirm";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
+import { REASONING_OPTIONS, rangeHelp, reasoningHint } from "../runtime";
+import { fieldDomId, type AdvancedGroup } from "../sections";
+import { PromptTemplatesEditor } from "./BasicSections";
+import { AutoApproveList } from "./CapabilitySections";
+import { FormField, SwitchRow } from "./FormField";
+import type { AgentForm, SectionProps } from "./useAgentForm";
+
+const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?.label ?? v;
+
+/** 各组标题行右侧的摘要（收起时也看得到现在是什么设置） */
+export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
+  if (group === "permissions") {
+    const on = [d.soloMode && FIELD_LABEL.soloMode, d.sandboxTools && FIELD_LABEL.sandboxTools, d.memoryWrite && FIELD_LABEL.memoryWrite, d.skillCreator && FIELD_LABEL.skillCreator, d.integrationCreator && FIELD_LABEL.integrationCreator].filter(Boolean);
+    const solo = d.soloMode ? t("Solo 开") : t("Solo 关");
+    const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
+    return [solo, approve, ...(on.length > (d.soloMode ? 1 : 0) ? [t("{n} 项已开启", { n: on.length })] : [])].join(" · ");
+  }
+  if (group === "limits") return t("{turns} 轮 · {seconds} 秒 · 推理{level}", { turns: d.maxTurns.trim() || "?", seconds: d.timeoutSeconds.trim() || "?", level: optionLabel(d.reasoningLevel) });
+  const n = cleanTemplates(d.promptTemplates).length;
+  return n === 1 ? t("1 条") : t("{n} 条", { n });
+}
+
+const GROUP_TITLE: Record<AdvancedGroup, string> = { permissions: t("权限"), limits: t("运行限制"), templates: FIELD_LABEL.promptTemplates };
+
+/**
+ * 「高级」页签（spec 2026-10-09-agent-create §4）：一般不用改。权限、运行限制、提示词模板三组，默认收起，标题行写着摘要；
+ * 有出错的字段时那一组自动展开（页面在 open 里加上它）。
+ */
+export function AdvancedTab(props: SectionProps & { open: ReadonlySet<AdvancedGroup>; onToggle: (g: AdvancedGroup) => void }) {
+  const { form, open, onToggle } = props;
+  return (
+    <div className="flex flex-col gap-3 pt-4 pb-5">
+      <p className="m-0 text-caption text-ink-3">{t("一般不用改。需要时再展开。")}</p>
+      {(["permissions", "limits", "templates"] as const).map((g) => (
+        <Disclosure key={g} id={g} title={GROUP_TITLE[g]} summary={groupSummary(g, form.draft)} open={open.has(g)} onToggle={() => onToggle(g)}>
+          {g === "permissions" ? <Permissions {...props} /> : g === "limits" ? <Limits {...props} /> : <PromptTemplatesEditor form={form} readOnly={props.readOnly} />}
+        </Disclosure>
+      ))}
+    </div>
+  );
+}
+
+function Disclosure({ id, title, summary, open, onToggle, children }: { id: string; title: string; summary: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  const body = `agent-advanced-${id}`;
+  return (
+    <section className="rounded-lg border border-border-soft bg-surface">
+      <h2 className="m-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={body}
+          onClick={onToggle}
+          className="flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+        >
+          <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-fast", open && "rotate-90")} />
+          <span className="shrink-0 text-ui font-semibold text-ink">{title}</span>
+          <span className="ml-auto min-w-0 truncate text-caption font-normal text-ink-3" title={summary}>
+            {summary}
+          </span>
+        </button>
+      </h2>
+      <div id={body} hidden={!open} className="border-t border-divider px-3 pt-1 pb-3">
+        {open && children}
+      </div>
+    </section>
+  );
+}
+
+function Permissions({ form, readOnly, data, agentId }: SectionProps) {
+  const d = form.draft;
+  const guard = readOnlyGuard(readOnly);
+  // 有权限但条件不满足才禁用（spec §14.1 规则 2）；查看者一律只读不置灰
+  const writeBlocked = !readOnly && !d.memoryEnabled;
+  const [confirmEl, ask] = useConfirm();
+  return (
+    <div className="flex flex-col gap-3">
+      {confirmEl}
+      <div>
+        <SwitchRow
+          id={fieldDomId("soloMode")}
+          title={FIELD_LABEL.soloMode}
+          description={t("自己跑完整个任务，工具调用不再等你确认，都记在审计里。长任务记得调高运行限制。")}
+          note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}
+        >
+          <Switch
+            checked={d.soloMode === true}
+            onCheckedChange={(v) =>
+              // 打开会让所有使用这个 Agent 的人的工具调用都不再确认：先说清楚再开；关闭是收紧，直接生效
+              v
+                ? ask({
+                    title: t("开启免确认独立运行？"),
+                    description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，工具调用都不再等人确认，只记录在审计里。开启前确认它的工具和权限可以无人值守地运行。"),
+                    confirmLabel: t("开启"),
+                    onConfirm: async () => form.set("soloMode", true),
+                  })
+                : form.set("soloMode", false)
+            }
+            aria-label={FIELD_LABEL.soloMode}
+            {...guard}
+          />
+        </SwitchRow>
+        <SwitchRow
+          id={fieldDomId("memoryWrite")}
+          title={FIELD_LABEL.memoryWrite}
+          description={t("把你明确要它记住的事写进专属记忆，随时可以查看和删除。")}
+          note={writeBlocked ? t("先在「能力」里开启「{field}」", { field: FIELD_LABEL.memoryEnabled }) : undefined}
+        >
+          <Switch checked={d.memoryWrite} disabled={writeBlocked} onCheckedChange={(v) => form.set("memoryWrite", v)} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
+        </SwitchRow>
+        <SwitchRow id={fieldDomId("sandboxTools")} title={FIELD_LABEL.sandboxTools} description={t("能执行命令、读写文件，在隔离的执行服务里运行；没配置执行服务时不生效。")}>
+          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.set("sandboxTools", v)} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
+        </SwitchRow>
+        {d.sandboxTools && (
+          <SwitchRow id={fieldDomId("sandboxConfirm")} title={FIELD_LABEL.sandboxConfirm} description={t("打开后，每次执行命令、写入或编辑文件前都要你确认。")}>
+            <Switch checked={d.sandboxConfirm === true} onCheckedChange={(v) => form.set("sandboxConfirm", v)} aria-label={FIELD_LABEL.sandboxConfirm} {...guard} />
+          </SwitchRow>
+        )}
+        <SwitchRow id={fieldDomId("skillCreator")} title={FIELD_LABEL.skillCreator} description={t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。")}>
+          <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
+        </SwitchRow>
+        <SwitchRow id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。")}>
+          <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
+        </SwitchRow>
+      </div>
+      <AutoApproveList form={form} readOnly={readOnly} data={data} agentId={agentId} />
+    </div>
+  );
+}
+
+/** 数字字段：失焦时校验，超出范围在字段下方标红并写明范围；空值就是错误，不再变成 0（spec §9.5）。 */
+function NumberInput({ form, field, readOnly }: { form: AgentForm; field: NumberField; readOnly: boolean }) {
+  const spec = NUMBER_FIELDS[field];
+  return (
+    <FormField field={field} label={FIELD_LABEL[field]} help={rangeHelp(field)} error={form.shown[field]}>
+      {(a) => (
+        <Input
+          {...a}
+          type="number"
+          inputMode={spec.integer ? "numeric" : "decimal"}
+          min={spec.min}
+          max={spec.max}
+          step={spec.step}
+          value={form.draft[field]}
+          readOnly={readOnly}
+          onChange={(e) => form.set(field, e.target.value)}
+          onBlur={() => form.touch(field)}
+        />
+      )}
+    </FormField>
+  );
+}
+
+function Limits({ form, readOnly, data }: SectionProps) {
+  const d = form.draft;
+  const guard = readOnlyGuard(readOnly);
+  const hint = reasoningHint(d.providerId, data.resources);
+  return (
+    <div className="flex flex-col gap-4 pt-3">
+      {d.providerId !== "demo" && (
+        <FormField field="model" label={FIELD_LABEL.model} help={t("可选。留空时使用模型连接里的默认模型。")} error={form.shown.model}>
+          {(a) => (
+            <Input
+              {...a}
+              value={d.model}
+              maxLength={LIMITS.model}
+              readOnly={readOnly}
+              placeholder={t("使用连接的默认模型")}
+              onChange={(e) => form.set("model", e.target.value)}
+              onBlur={() => form.touch("model")}
+            />
+          )}
+        </FormField>
+      )}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("档位越高思考越久、成本越高。")}>
+          {(a) => (
+            <Pick
+              label={FIELD_LABEL.reasoningLevel}
+              value={d.reasoningLevel}
+              onChange={(v) => form.set("reasoningLevel", v as AgentConfig["reasoningLevel"])}
+              options={REASONING_OPTIONS}
+              {...a}
+              {...guard}
+            />
+          )}
+        </FormField>
+        <NumberInput form={form} field="temperature" readOnly={readOnly} />
+        <NumberInput form={form} field="maxTurns" readOnly={readOnly} />
+        <NumberInput form={form} field="timeoutSeconds" readOnly={readOnly} />
+        <NumberInput form={form} field="maxTokens" readOnly={readOnly} />
+        <NumberInput form={form} field="approvalTimeoutSeconds" readOnly={readOnly} />
+      </div>
+      <Button variant="link" size="sm" className="self-start" onClick={() => go({ name: "settings", tab: "models" })}>
+        {t("管理模型连接")}
+        <ArrowUpRight />
+      </Button>
+    </div>
+  );
+}

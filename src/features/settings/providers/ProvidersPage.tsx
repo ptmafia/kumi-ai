@@ -109,7 +109,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
 
   return (
     <>
-      <SettingsHeader title={t("nav::模型连接")} description={t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「模型与运行」里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
+      <SettingsHeader title={t("nav::模型连接")} description={t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「基本」页签里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
       {testing && (
         <p role="status" className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">
           {t("正在测试「{name}」，一次只能测试一个连接。", { name: testing.name })}
@@ -176,7 +176,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         open={!!deleting}
         onClose={() => setDeleting(null)}
         title={t("删除模型连接「{name}」？", { name: target?.name ?? "" })}
-        description={t("删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「模型与运行」里换成其他连接。")}
+        description={t("删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「基本」页签里换成其他连接。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除模型连接失败：")}
         successMessage={t("模型连接已删除")}

@@ -2,6 +2,7 @@
 import type { AgentConfig, Resource } from "../../../shared/types";
 import { t } from "@/lib/i18n";
 import { NUMBER_FIELDS, type NumberField } from "./model";
+import { pickDefaultProvider } from "../../../shared/default-model.ts";
 
 /** 协议显示名，与设置页一致（基线 §6） */
 export const PROTOCOL_LABEL: Record<string, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter" };
@@ -17,8 +18,10 @@ export function providerLabel(p: Resource): string {
 }
 
 /** 演示模型排第一；所选连接已被删除时留一个占位选项，否则下拉框显示成空白（校验会提示重新选择）。 */
-export function providerOptions(resources: Resource[], currentId: string): { value: string; label: string }[] {
-  const opts = [DEMO_OPTION, ...resources.filter((r) => r.kind === "provider").map((p) => ({ value: p.id, label: providerLabel(p) }))];
+export function providerOptions(resources: Resource[], currentId: string, defaultId?: string | null): { value: string; label: string }[] {
+  const providers = resources.filter((r) => r.kind === "provider");
+  const def = pickDefaultProvider(providers, defaultId)?.id;
+  const opts = [DEMO_OPTION, ...providers.map((p) => ({ value: p.id, label: p.id === def ? t("{label} · 工作空间默认", { label: providerLabel(p) }) : providerLabel(p) }))];
   if (currentId !== "demo" && !opts.some((o) => o.value === currentId)) opts.push({ value: currentId, label: t("已删除的模型连接") });
   return opts;
 }

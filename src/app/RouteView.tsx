@@ -26,6 +26,7 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>
 const ConnectionsPage = page(() => import("@/features/connections/ConnectionsPage"), "ConnectionsPage");
 const ConversationPage = page(() => import("@/features/conversation/ConversationPage"), "ConversationPage");
 const AgentEditorPage = page(() => import("@/features/agents/editor/AgentEditorPage"), "AgentEditorPage");
+const AgentCreatePage = page(() => import("@/features/agents/create/AgentCreatePage"), "AgentCreatePage");
 const AgentListPage = page(() => import("@/features/agents/list/AgentListPage"), "AgentListPage");
 const AssetDetailPage = page(() => import("@/features/assets/AssetDetailPage"), "AssetDetailPage");
 const AssetsPage = page(() => import("@/features/assets/AssetsPage"), "AssetsPage");
@@ -80,7 +81,9 @@ function RouteSwitch({
     case "agents":
       return <AgentListPage key={route.q ?? ""} data={data} refresh={refresh} q={route.q} />;
     case "agent":
-      return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} section={route.section} refresh={refresh} />;
+      // 新建是单独的页面（描述 → 起草 → 确认卡 → 创建并试用），编辑器只编辑已存在的 Agent
+      if (route.agentId === "new") return <AgentCreatePage key={ws} data={data} refresh={refresh} />;
+      return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} tab={route.tab} focus={route.focus} refresh={refresh} />;
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} data={data} refresh={refresh} />;
     case "assets":

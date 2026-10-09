@@ -2,36 +2,31 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { activeSection, fieldBaseKey, fieldDomId, sectionDomId, sectionLabel } from "../src/features/agents/sections.ts";
+import { FIELD_PLACE, fieldBaseKey, fieldDomId, placeOf, tabLabel } from "../src/features/agents/sections.ts";
+import { DRAFT_KEYS } from "../src/features/agents/model.ts";
 import { readOnlyGuard } from "../src/components/readOnly.ts";
 import { FormField } from "../src/features/agents/editor/FormField.tsx";
 import { EditorHeader } from "../src/features/agents/editor/EditorHeader.tsx";
-import { BasicSection } from "../src/features/agents/editor/BasicSections.tsx";
+import { BasicTab } from "../src/features/agents/editor/BasicSections.tsx";
 import { draftFromConfig } from "../src/features/agents/model.ts";
 
-test("sections：分区与字段的 DOM id、分区标签", () => {
-  assert.equal(sectionDomId("capabilities"), "agent-section-capabilities");
+test("页签：4 个页签的名字；每个表单字段都登记了所在的页签（一项不少），高级里的再分组；子字段按父字段定位", () => {
+  assert.deepEqual(["basic", "capabilities", "advanced", "quality"].map((x) => tabLabel(x as any)), ["基本", "能力", "高级", "质量"]);
+  for (const k of DRAFT_KEYS) assert.ok(FIELD_PLACE[k], k);
+  assert.deepEqual(placeOf("providerId"), { tab: "basic" });
+  assert.deepEqual(placeOf("subAgentIds"), { tab: "capabilities" });
+  assert.deepEqual(placeOf("autoApprove"), { tab: "advanced", group: "permissions" });
+  assert.deepEqual(placeOf("maxTurns"), { tab: "advanced", group: "limits" });
+  assert.deepEqual(placeOf("promptTemplates.0.name"), { tab: "advanced", group: "templates" });
   assert.equal(fieldDomId("starters.2"), "agent-field-starters-2");
-  assert.equal(sectionLabel("memory"), "记忆与资产");
+  // 「高级」里的才有分组，其余页签没有
+  for (const k of DRAFT_KEYS) assert.equal(!!FIELD_PLACE[k].group, FIELD_PLACE[k].tab === "advanced", k);
 });
 
 test("fieldBaseKey：修复 F4——出错字段没有对应 DOM 元素时，用它取字段名去拼提示；子字段取父字段", () => {
   assert.equal(fieldBaseKey("starters.2"), "starters");
   assert.equal(fieldBaseKey("name"), "name");
   assert.equal(fieldBaseKey("providerId"), "providerId");
-});
-
-test("activeSection：取最后一个顶部已滚到视口上沿（含 24px 余量）的分区；滚到底时取最后一个", () => {
-  const tops = [
-    { id: "basic" as const, top: 0 },
-    { id: "prompt" as const, top: 400 },
-    { id: "capabilities" as const, top: 900 },
-  ];
-  assert.equal(activeSection(tops, 0, false), "basic");
-  assert.equal(activeSection(tops, 380, false), "prompt");
-  assert.equal(activeSection(tops, 600, false), "prompt");
-  assert.equal(activeSection(tops, 600, true), "capabilities");
-  assert.equal(activeSection([], 0, false), null);
 });
 
 const ev = (key?: string) => ({
@@ -153,37 +148,36 @@ const fakeForm = () =>
     touch() {},
   }) as any;
 
-test("BasicSection（查看者）：输入框只读而不是禁用，颜色按钮带 aria-disabled 而没有 disabled，没有增删开场问题的入口", () => {
-  const html = renderToStaticMarkup(h(BasicSection, { form: fakeForm(), readOnly: true, data: {} as any, agentId: "agent_1" }));
+test("BasicTab（查看者）：头像不是按钮、输入框只读而不是禁用，没有增删开场问题的入口", () => {
+  const html = renderToStaticMarkup(h(BasicTab, { form: fakeForm(), readOnly: true, data: { resources: [], settings: {} } as any, agentId: "agent_1" }));
   // React 19 的 renderToStaticMarkup 输出的是驼峰的 readOnly=""，并把 value 放在最后（实测）
   assert.match(html, /<input[^>]*readOnly=""[^>]*value="落地页诊断助手"/);
+  assert.doesNotMatch(html, /更换头像/);
   assert.doesNotMatch(html, /添加开场问题/);
   assert.doesNotMatch(html, /删除开场问题/);
-  const radios = html.match(/<button[^>]*role="radio"[^>]*>/g) ?? [];
-  assert.equal(radios.length, 3);
-  for (const r of radios) {
-    assert.match(r, /aria-disabled="true"/);
-    assert.doesNotMatch(r, /\sdisabled=""/);
-  }
 });
 
-test("BasicSection（可编辑）：可以删除开场问题；满 4 条后「添加」禁用并写明原因", () => {
+test("BasicTab（可编辑）：头像按钮在名称左边；它负责做什么、一句话介绍、开场问题、模型；满 4 条开场问题后「添加」禁用并写明原因", () => {
   const form = fakeForm();
   form.draft.starters = ["1", "2", "3", "4"];
-  const html = renderToStaticMarkup(h(BasicSection, { form, readOnly: false, data: {} as any, agentId: "agent_1" }));
+  const html = renderToStaticMarkup(h(BasicTab, { form, readOnly: false, data: { resources: [], settings: {} } as any, agentId: "agent_1" }));
+  assert.match(html, /aria-label="更换头像".*id="agent-field-name"/s);
+  for (const label of ["它负责做什么", "一句话介绍", "开场问题", "模型"]) assert.match(html, new RegExp(label));
   assert.match(html, /删除开场问题 1/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>.*?添加开场问题/);
   assert.match(html, /最多 4 条/);
 });
 
-test("SectionNav：分区页签单行、放不下时横向滚动（不折成两行）；行尾可放固定内容（窄屏的「调试」按钮）", async () => {
-  const { SectionNav } = await import("../src/features/agents/editor/SectionNav.tsx");
-  const items = [{ id: "basic", label: "Overview" }, { id: "prompt", label: "Instructions" }] as any;
-  const html = renderToStaticMarkup(h(SectionNav, { items, active: "basic", onJump: () => {}, trailing: h("button", null, "调试") }));
-  const nav = html.match(/<nav[^>]*>/)![0];
-  assert.doesNotMatch(nav, /flex-wrap/);
-  assert.match(nav, /overflow-x-auto/);
-  assert.match(html, /<\/nav><div[^>]*><button>调试<\/button><\/div>/);
+test("EditorTabs：页签单行、放不下时横向滚动（不折成两行）；role=tab、当前页签 aria-selected；能力页签带数量；行尾可放固定内容（窄屏的「试用」按钮）", async () => {
+  const { EditorTabs } = await import("../src/features/agents/editor/EditorTabs.tsx");
+  const html = renderToStaticMarkup(h(EditorTabs, { active: "basic", counts: { capabilities: 3 }, onChange: () => {}, trailing: h("button", null, "试用") }));
+  const list = html.match(/<div role="tablist"[^>]*>/)![0];
+  assert.doesNotMatch(list, /flex-wrap/);
+  assert.match(list, /overflow-x-auto/);
+  assert.equal(html.match(/role="tab"/g)?.length, 4);
+  assert.match(html, /aria-selected="true"[^>]*>基本/);
+  assert.match(html, /能力<span[^>]*>3<\/span>/);
+  assert.match(html, /<div[^>]*><button>试用<\/button><\/div>/);
 });
 
 test("EditorHeader 窄屏：能编辑时「开始会话 / 历史版本 / 分享」只在 sm 以上显示在页头，窄屏收进 ⋯（设计走查 C-01：420px 宽时「发布」被挤出屏幕）", () => {

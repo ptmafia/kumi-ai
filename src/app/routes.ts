@@ -11,9 +11,9 @@ export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;
 export type EvalTab = (typeof EVAL_TABS)[number];
 export type AppTab = (typeof APP_TABS)[number];
-/** Agent 编辑页的分区（与 src/features/agents/sections.ts 的 SECTIONS 一致）：?section= 打开时滚动到这一区 */
-export const AGENT_SECTIONS = ["basic", "prompt", "capabilities", "subagents", "approvals", "memory", "runtime", "quality"] as const;
-export type AgentSection = (typeof AGENT_SECTIONS)[number];
+/** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
+export const AGENT_TABS = ["basic", "capabilities", "advanced", "quality"] as const;
+export type AgentTab = (typeof AGENT_TABS)[number];
 /** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
@@ -24,8 +24,8 @@ export type Route =
   /** q：搜索词；kind：类型筛选（⌘K「查看全部」带过来） */
   | { name: "sessions"; q?: string; kind?: SessionPageKind }
   | { name: "agents"; q?: string }
-  /** section：打开后定位到这个分区（首页「去选择模型」→ 模型与运行，走查 K-05） */
-  | { name: "agent"; agentId: string; section?: AgentSection }
+  /** agentId = "new" 是新建页；tab：打开这个页签；focus：首页「去选择模型」→ 「基本」页签并聚焦模型（走查 K-05） */
+  | { name: "agent"; agentId: string; tab?: AgentTab; focus?: "model" }
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string }
   | { name: "assets"; folderId?: string }
@@ -77,7 +77,7 @@ export function toHash(r: Route): string {
     case "agents":
       return r.q ? `#/agents?q=${e(r.q)}` : "#/agents";
     case "agent":
-      return `#/agents/${e(r.agentId)}${r.section ? `?section=${r.section}` : ""}`;
+      return `#/agents/${e(r.agentId)}${r.tab || r.focus ? `?${[r.tab && `tab=${r.tab}`, r.focus && `focus=${r.focus}`].filter(Boolean).join("&")}` : ""}`;
     case "connections":
       return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}`;
     case "assets":
@@ -164,8 +164,9 @@ function parse(raw: string): Route {
         const q = new URLSearchParams(query).get("q") || "";
         return q ? { name: "agents", q } : { name: "agents" };
       }
-      const section = new URLSearchParams(query).get("section") ?? undefined;
-      return { name: "agent", agentId: seg[1], ...(inList(AGENT_SECTIONS, section) ? { section } : {}) };
+      const qs = new URLSearchParams(query);
+      const tab = qs.get("tab") ?? undefined;
+      return { name: "agent", agentId: seg[1], ...(inList(AGENT_TABS, tab) ? { tab } : {}), ...(qs.get("focus") === "model" ? { focus: "model" as const } : {}) };
     }
     case "connections": {
       const p = new URLSearchParams(query);

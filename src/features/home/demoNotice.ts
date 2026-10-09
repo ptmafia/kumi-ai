@@ -16,6 +16,6 @@ export function demoNotice(o: { role: Role; hasProvider: boolean; agentId: strin
         { text: t("现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型后就能处理真实任务。"), link: { label: t("添加模型"), href: toHash({ name: "settings", tab: "models", add: true }) }, primary: true }
       : { text: t("演示模式 · 未连接真实模型，请联系工作空间所有者添加。") };
   return canEdit(o.role)
-    ? { text: t("演示模式 · 这个 Agent 还没选模型。"), link: { label: t("去选择模型"), href: toHash({ name: "agent", agentId: o.agentId, section: "runtime" }) } }
+    ? { text: t("演示模式 · 这个 Agent 还没选模型。"), link: { label: t("去选择模型"), href: toHash({ name: "agent", agentId: o.agentId, tab: "basic", focus: "model" }) } }
     : { text: t("演示模式 · 这个 Agent 还没选模型。") };
 }

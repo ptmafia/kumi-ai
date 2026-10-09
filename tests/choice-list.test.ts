@@ -63,13 +63,13 @@ test("moveFocusIndex：上下键在勾选框之间移动，到头停住", () => 
   assert.equal(moveFocusIndex(1, "a", 3), null);
 });
 
-test("Agent 编辑页能力区：30 个技能时有搜索框和「已选 n / 共 m」", async () => {
-  const { CapabilitySection } = await import("../src/features/agents/editor/CapabilitySections.tsx");
+test("Agent 编辑页「添加能力」对话框：30 个技能时有搜索框和「已选 n / 共 m」", async () => {
+  const { CapabilityChoices } = await import("../src/features/agents/editor/CapabilitySections.tsx");
   const { draftFromConfig } = await import("../src/features/agents/model.ts");
   const skills = Array.from({ length: 30 }, (_, i) => ({ id: "skill_" + i, kind: "skill", name: "skill-" + i, data: { version: "1.0", description: "说明 " + i, files: [] } }));
   const data = { resources: skills, settings: {}, sessions: [], runs: [] } as any;
   const form = { draft: draftFromConfig("A", { prompt: "p", skillIds: ["skill_29"] }), shown: {}, set() {}, touch() {} } as any;
-  const html = renderToStaticMarkup(h(CapabilitySection, { form, readOnly: false, data, agentId: "a" }));
+  const html = renderToStaticMarkup(h(CapabilityChoices, { form, readOnly: false, data, agentId: "a" }));
   assert.match(html, /type="search"/);
   assert.match(html, /已选 1 \/ 共 30/);
   assert.ok(html.indexOf("skill-29") < html.indexOf("skill-0"), "已选的排在最前");

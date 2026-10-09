@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { REASONING_OPTIONS, providerOptions, rangeHelp, reasoningHint } from "../src/features/agents/runtime.ts";
-import { MemorySection, RuntimeSection } from "../src/features/agents/editor/RuntimeSections.tsx";
+import { AdvancedTab } from "../src/features/agents/editor/AdvancedTab.tsx";
 import { draftFromConfig } from "../src/features/agents/model.ts";
 
 const p = (id: string, data: any) => ({ id, kind: "provider", name: "团队默认模型", data }) as any;
@@ -34,20 +34,39 @@ test("rangeHelp：范围与单位写进说明，后面接基线的说明文字�
 });
 
 const form = (data: any) => ({ draft: draftFromConfig("A", { prompt: "p", ...data }), shown: {}, set() {}, touch() {} }) as any;
+const all = new Set(["permissions", "limits", "templates"] as const);
+const advanced = (f: any, readOnly = false, open: ReadonlySet<any> = all) => renderToStaticMarkup(h(AdvancedTab, { form: f, readOnly, data: { resources: [], settings: {} } as any, agentId: "a", open, onToggle() {} }));
 
-test("MemorySection：长期记忆关闭时「允许保存记忆」禁用并说明原因；查看者不禁用（只读 ≠ 禁用）", () => {
-  const editor = renderToStaticMarkup(h(MemorySection, { form: form({ memoryEnabled: false, memoryWrite: true }), readOnly: false, data: {} as any, agentId: "a" }));
+test("providerOptions：标出工作空间默认模型", () => {
+  const res = [p("prov_1", { model: "gpt-5", protocol: "openai" }), { ...p("prov_2", { model: "claude", protocol: "anthropic" }), hasSecret: true, createdAt: 1 }];
+  assert.match(providerOptions(res, "prov_2", "prov_2")[2].label, /· 工作空间默认$/);
+  assert.doesNotMatch(providerOptions(res, "prov_2", "prov_2")[1].label, /工作空间默认/);
+});
+
+test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明", () => {
+  const html = advanced(form({ soloMode: true, autoApprove: ["tool_x"] }), false, new Set());
+  assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
+  assert.match(html, /一般不用改。需要时再展开。/);
+  assert.match(html, /Solo 开 · 1 个免确认工具/);
+  assert.match(html, /12 轮 · 180 秒 · 推理关闭/);
+  assert.match(html, /0 条/);
+  assert.doesNotMatch(html, /aria-label="Solo 模式"/, "收起时不渲染开关");
+});
+
+test("AdvancedTab 权限：长期记忆关闭时「允许保存记忆」禁用并说明原因；查看者不禁用（只读 ≠ 禁用）", () => {
+  const editor = advanced(form({ memoryEnabled: false, memoryWrite: true }));
   assert.match(editor, /<button[^>]*disabled=""[^>]*aria-label="允许保存记忆"/);
-  assert.match(editor, /先开启「使用长期记忆」/);
-  const viewer = renderToStaticMarkup(h(MemorySection, { form: form({ memoryEnabled: false, memoryWrite: true }), readOnly: true, data: {} as any, agentId: "a" }));
+  assert.match(editor, /先在「能力」里开启「使用长期记忆」/);
+  const viewer = advanced(form({ memoryEnabled: false, memoryWrite: true }), true);
   const sw = viewer.match(/<button[^>]*aria-label="允许保存记忆"[^>]*>/)?.[0] ?? "";
   assert.ok(sw, "找得到开关");
   assert.doesNotMatch(sw, /\sdisabled=""/);
   assert.match(sw, /aria-disabled="true"/);
+  for (const label of ["Solo 模式", "沙箱工具", "允许创建技能", "允许创建系统集成", "免确认的工具"]) assert.match(editor, new RegExp(label));
 });
 
-test("RuntimeSection：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {
-  const html = renderToStaticMarkup(h(RuntimeSection, { form: form({}), readOnly: true, data: { resources: [] } as any, agentId: "a" }));
+test("AdvancedTab 运行限制：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {
+  const html = advanced(form({ providerId: "demo" }), true, new Set(["limits"]));
   const inputs = html.match(/<input[^>]*>/g) ?? [];
   assert.ok(inputs.length >= 5, "五个数字字段都渲染了");
   for (const i of inputs) {
@@ -55,16 +74,16 @@ test("RuntimeSection：查看者只读不禁用——数字框是 readOnly，选
     assert.doesNotMatch(i, /\sdisabled=""/);
   }
   const triggers = html.match(/<button[^>]*role="combobox"[^>]*>/g) ?? [];
-  assert.ok(triggers.length >= 2, "模型连接与推理档位两个选择器");
+  assert.ok(triggers.length >= 1, "推理档位选择器");
   for (const t of triggers) {
     assert.match(t, /aria-disabled="true"/);
     assert.doesNotMatch(t, /\sdisabled=""/);
   }
 });
 
-test("MemorySection：「允许产出资产」开关反映 draft.artifactEnabled（老数据按 !== false 读取的兜底在 Task 1 测）", () => {
-  const on = renderToStaticMarkup(h(MemorySection, { form: form({ artifactEnabled: true }), readOnly: false, data: {} as any, agentId: "a" }));
-  assert.match(on, /<button[^>]*role="switch"[^>]*aria-checked="true"[^>]*aria-label="允许产出资产"/);
-  const off = renderToStaticMarkup(h(MemorySection, { form: form({ artifactEnabled: false }), readOnly: false, data: {} as any, agentId: "a" }));
-  assert.match(off, /<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*aria-label="允许产出资产"/);
+test("CapabilitiesTab 默认开启：「允许产出资产」开关反映 draft.artifactEnabled", async () => {
+  const { CapabilitiesTab } = await import("../src/features/agents/editor/CapabilitiesTab.tsx");
+  const tab = (artifactEnabled: boolean) => renderToStaticMarkup(h(CapabilitiesTab, { form: form({ artifactEnabled }), readOnly: false, data: { resources: [], settings: {} } as any, agentId: "a" }));
+  assert.match(tab(true), /<button[^>]*role="switch"[^>]*aria-checked="true"[^>]*aria-label="允许产出资产"/);
+  assert.match(tab(false), /<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*aria-label="允许产出资产"/);
 });

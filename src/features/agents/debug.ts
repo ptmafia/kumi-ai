@@ -3,8 +3,7 @@
  * - 调试会话建时带 kind = "debug"（shared/session-kind.ts）；名称前缀 DEBUG_PREFIX 只是默认名，改名不影响类型。
  * - 运行用发起时的配置跑完（m2-facts §5）：调试运行中保存过，就提示"下一条消息起生效"。
  *   这个状态只是 DebugPanel 里的一个布尔 savedDuringRun，不做配置指纹（裁定 M2-10）。
- * - 新建 Agent 保存后编辑器以新 id 重新挂载（裁定 M2-12）：要接着发的调试输入、调试框和左栏里还没保存的内容、
- *   保存结果，经 EditorHandoff 交给新实例（终审 Minor 1、2）。
+ * - 新建页「创建并试用」后经 EditorHandoff 把保存结果与「落到试用」交给编辑器。
  * 这个文件要在 node 测试里加载，不能直接或间接 import @/api。
  */
 import type { AgentConfig, Resource } from "../../../shared/types";
@@ -12,7 +11,6 @@ import { DEBUG_PREFIX } from "@/app/sessions";
 import { t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import { lastUserText, type LiveState } from "@/features/conversation/runState";
-import { isDirty, type AgentDraft } from "./model";
 
 /** 服务端 POST /sessions 的 name 上限是 120 字 */
 export const debugSessionName = (agentName: string): string => (DEBUG_PREFIX + agentName).slice(0, 120);
@@ -48,25 +46,19 @@ export const remainingDraft = (draft: string, sent: string): string => (draft.tr
 export const REMOVED_DEBUG_TEXT = t("这个 Agent 已被删除，无法调试");
 
 /**
- * 新建 Agent 保存后交给新编辑器实例的内容。
- * - send：调试栏里"保存并发送"的那条输入，新实例建调试会话接着发；
- * - debugDraft：调试框里那一刻的内容（没发送的也在），新实例以它为初始输入；
- * - formDraft：左栏那一刻的草稿（保存期间可能又改了），见 handoffDraft；
- * - saved：POST 的返回。保存后的 bootstrap 刷新失败时，新实例在拿到新的 bootstrap 之前先用它（终审 Minor 2）。
+ * 新建页「创建并试用」交给编辑器的内容（spec 2026-10-09-agent-create §2.2）：
+ * - saved：POST 的返回。创建后的 bootstrap 刷新失败时，编辑器在拿到新的 bootstrap 之前先用它（终审 Minor 2）；
+ * - focusTrial：落到试用——试用栏的输入框拿到焦点，窄屏直接打开试用覆盖层。
  */
-export type EditorHandoff = { send?: string; debugDraft?: string; formDraft?: AgentDraft; saved?: Resource<AgentConfig> };
+export type EditorHandoff = { saved?: Resource<AgentConfig>; focusTrial?: boolean };
 
 const handoffs = new Map<string, EditorHandoff>();
 export const setEditorHandoff = (agentId: string, h: EditorHandoff) => void handoffs.set(agentId, h);
-/** 渲染时读（不删）：表单与调试框的初始值要在第一次渲染就有。StrictMode 下渲染会跑两次，所以不能在这里删 */
+/** 渲染时读（不删）：第一次渲染就要用。StrictMode 下渲染会跑两次，所以不能在这里删 */
 export const peekEditorHandoff = (agentId: string): EditorHandoff | null => handoffs.get(agentId) ?? null;
-/** effect 里取走：每次挂载都会取（包括"Agent 不存在"），不会残留到之后打开时再被发出（修复 F6） */
+/** effect 里取走：每次挂载都会取（包括"Agent 不存在"），不会残留到之后打开时再用（修复 F6） */
 export function takeEditorHandoff(agentId: string): EditorHandoff | null {
   const v = handoffs.get(agentId) ?? null;
   handoffs.delete(agentId);
   return v;
 }
-
-/** 新实例的初始草稿：交接来的左栏草稿与保存结果（base）不同，就以它为准，残留的修改显示成"有未保存的更改" */
-export const handoffDraft = (base: AgentDraft, h: EditorHandoff | null): AgentDraft =>
-  h?.formDraft && isDirty(base, h.formDraft) ? h.formDraft : base;

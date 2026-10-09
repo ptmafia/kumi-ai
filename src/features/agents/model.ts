@@ -10,6 +10,7 @@
 import { defaultAgent, type AgentConfig, type Resource } from "../../../shared/types";
 import { locale, t } from "@/lib/i18n";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
+import { isAgentIconName } from "../../../shared/agent-avatar.ts";
 import { templateSlots } from "@/features/conversation/templateParams";
 
 export const NUMBER_FIELDS = {
@@ -52,35 +53,41 @@ const ID_LISTS: readonly { key: IdListKey; kind: "skill" | "tool" | "mcp" | "int
 
 /** 全部表单字段，顺序即页面上的顺序（版本差异、合并冲突都按它列出）。 */
 export const DRAFT_KEYS = [
+  // 基本
   "name",
-  "description",
+  "avatar",
   "color",
-  "starters",
-  "promptTemplates",
   "prompt",
+  "description",
+  "starters",
+  "providerId",
+  // 能力
   "skillIds",
   "toolIds",
   "mcpIds",
   "integrationIds",
-  "subAgentIds",
-  "autoApprove",
-  "memoryEnabled",
-  "memoryWrite",
+  "interactiveUi",
   "artifactEnabled",
+  "memoryEnabled",
+  "subAgentIds",
+  // 高级 → 权限
+  "soloMode",
+  "memoryWrite",
   "sandboxTools",
   "sandboxConfirm",
   "skillCreator",
   "integrationCreator",
-  "soloMode",
-  "interactiveUi",
-  "providerId",
+  "autoApprove",
+  // 高级 → 运行限制
   "model",
-  "maxTurns",
-  "maxTokens",
-  "timeoutSeconds",
-  "approvalTimeoutSeconds",
   "reasoningLevel",
   "temperature",
+  "maxTurns",
+  "timeoutSeconds",
+  "maxTokens",
+  "approvalTimeoutSeconds",
+  // 高级 → 提示词模板
+  "promptTemplates",
   "status",
 ] as const satisfies readonly DraftKey[];
 
@@ -93,18 +100,18 @@ export const SET_KEYS: ReadonlySet<DraftKey> = new Set<DraftKey>(["skillIds", "t
  */
 export const FIELD_LABEL: Record<DraftKey, string> = {
   name: t("名称"),
-  description: t("描述"),
-  color: t("颜色"),
+  description: t("一句话介绍"),
+  color: t("底色"),
   avatar: t("头像"),
   starters: t("开场问题"),
   promptTemplates: t("提示词模板"),
-  prompt: t("系统提示词"),
+  prompt: t("它负责做什么"),
   skillIds: t("技能"),
   toolIds: t("工具"),
   mcpIds: "MCP",
   integrationIds: t("系统集成"),
   subAgentIds: t("子 Agent"),
-  autoApprove: t("免审批白名单"),
+  autoApprove: t("免确认的工具"),
   memoryEnabled: t("使用长期记忆"),
   memoryWrite: t("允许保存记忆"),
   artifactEnabled: t("允许产出资产"),
@@ -135,6 +142,14 @@ export const COLOR_OPTIONS = [
 export const STATUS_LABEL: Record<AgentConfig["status"], string> = { ready: t("status::已发布"), draft: t("草稿") };
 
 const COLORS: readonly string[] = COLOR_OPTIONS.map((o) => o.value);
+function avatarOf(v: unknown): AgentConfig["avatar"] | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const a = v as Record<string, unknown>;
+  if (a.type === "image" && typeof a.thumb === "string") return { type: "image", thumb: a.thumb, ...(typeof a.data === "string" ? { data: a.data } : {}) } as AgentConfig["avatar"];
+  if (a.type === "emoji" && typeof a.value === "string") return { type: "emoji", value: a.value };
+  if (a.type === "icon" && isAgentIconName(a.value)) return { type: "icon", value: a.value };
+  return undefined;
+}
 const REASONING: AgentConfig["reasoningLevel"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -181,6 +196,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     description: text(d.description),
     prompt: text(d.prompt),
     color: COLORS.includes(d.color as string) ? (d.color as string) : "blue",
+    // 头像：形状不对的丢掉（服务端保存时还会按 agentSchema 校验）；没有 = 默认（底色 + 首字）
+    ...(avatarOf(d.avatar) ? { avatar: avatarOf(d.avatar) } : {}),
     providerId: text(d.providerId) || "demo",
     model: text(d.model),
     skillIds: strings(d.skillIds),
@@ -220,6 +237,8 @@ export function draftFromConfig(name: string, data?: Partial<AgentConfig> | null
   const c = normalizeAgent(data);
   return {
     ...c,
+    // 没有头像也要有这个键（DRAFT_KEYS 逐字段比较）
+    avatar: c.avatar,
     name,
     maxTurns: String(c.maxTurns),
     maxTokens: String(c.maxTokens),
@@ -230,12 +249,12 @@ export function draftFromConfig(name: string, data?: Partial<AgentConfig> | null
 }
 export const draftFromResource = (r: Pick<Resource<AgentConfig>, "name" | "data">): AgentDraft => draftFromConfig(r.name, r.data);
 /**
- * 新建 Agent 的初始表单：默认系统提示词按界面语言（英文、日文界面不预填中文提示词）；
- * 模型用工作空间默认模型（走查 K-03：加了模型连接后新建的 Agent 不该还是演示模型），没有可用的连接才是演示。
+ * 新建 Agent 的默认配置（新建页的摘要卡在它上面覆盖起草或手动填的字段）：指令为空（空着不能创建，spec 2026-10-09-agent-create §0.3）；
+ * 模型用工作空间默认模型（走查 K-03），没有可用的连接才是演示。
  */
 export const newAgentDraft = (o: { resources?: Resource[]; defaultProviderId?: string | null } = {}): AgentDraft => {
   const provider = pickDefaultProvider((o.resources ?? []).filter((r) => r.kind === "provider"), o.defaultProviderId);
-  return draftFromConfig("", { ...defaultAgent, prompt: t(defaultAgent.prompt), providerId: provider?.id ?? "demo" });
+  return draftFromConfig("", { ...defaultAgent, prompt: "", providerId: provider?.id ?? "demo" });
 };
 
 const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -327,7 +346,7 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   const name = d.name.trim();
   if (!name) e.name = t("请输入 Agent 名称");
   else if (name.length > LIMITS.name) e.name = t("名称最多 {n} 个字", { n: LIMITS.name });
-  if (d.description.length > LIMITS.description) e.description = t("描述最多 {n} 个字", { n: LIMITS.description });
+  if (d.description.length > LIMITS.description) e.description = t("一句话介绍最多 {n} 个字", { n: LIMITS.description });
   if (d.starters.filter((s) => s.trim()).length > LIMITS.starters) e.starters = t("开场问题最多 {n} 条", { n: LIMITS.starters });
   d.starters.forEach((s, i) => {
     if (s.trim().length > LIMITS.starter) e[`starters.${i}`] = t("每条最多 {n} 个字", { n: LIMITS.starter });
@@ -347,8 +366,8 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
     if (!tpl.content.trim()) e[`promptTemplates.${i}.content`] = t("请填写模板正文");
     else if (tpl.content.length > LIMITS.templateContent) e[`promptTemplates.${i}.content`] = t("模板正文最多 {n} 个字", { n: LIMITS.templateContent });
   });
-  if (!d.prompt.trim()) e.prompt = t("请填写系统提示词");
-  else if (d.prompt.length > LIMITS.prompt) e.prompt = t("系统提示词最多 {n} 个字", { n: LIMITS.prompt });
+  if (!d.prompt.trim()) e.prompt = t("写一句话说明它负责做什么");
+  else if (d.prompt.length > LIMITS.prompt) e.prompt = t("「它负责做什么」最多 {n} 个字", { n: LIMITS.prompt });
   for (const { key } of ID_LISTS) if (d[key].length > LIMITS[key]) e[key] = LIST_TEXT[key].limit(LIMITS[key]);
   if (opts.resources && d.providerId !== "demo" && !opts.resources.some((r) => r.kind === "provider" && r.id === d.providerId))
     e.providerId = t("所选的模型连接已被删除，请重新选择");
@@ -357,19 +376,18 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   return e;
 }
 
-const ERROR_ORDER = ["name", "description", "starters", "promptTemplates", "prompt", "skillIds", "toolIds", "mcpIds", "integrationIds", "subAgentIds", "providerId", "model", ...NUMBER_KEYS];
+/** 出错字段的顺序 = 页签与页面上的顺序：基本 → 能力 → 高级 */
+const ERROR_ORDER = ["name", "prompt", "description", "starters", "providerId", "skillIds", "toolIds", "mcpIds", "integrationIds", "subAgentIds", "model", "temperature", "maxTurns", "timeoutSeconds", "maxTokens", "approvalTimeoutSeconds", "promptTemplates"];
 
 /** 点「保存」时要滚动到的字段：按页面上的顺序取第一个出错的。 */
 export function firstErrorField(errors: AgentErrors): string | null {
   for (const f of ERROR_ORDER) {
-    if (f === "starters") {
-      const rows = Object.keys(errors)
-        .filter((k) => k.startsWith("starters."))
-        .map((k) => Number(k.slice("starters.".length)))
-        .sort((a, b) => a - b);
-      if (rows.length) return `starters.${rows[0]}`;
-    }
     if (errors[f]) return f;
+    // 子字段（starters.2、promptTemplates.0.name）：取页面上最靠前的那一行
+    const rows = Object.keys(errors)
+      .filter((k) => k.startsWith(f + ".") && errors[k])
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (rows.length) return rows[0];
   }
   return null;
 }

@@ -216,3 +216,16 @@ const tables = await kumi.tables.list();
 - SDK 端到端（真实分发 Worker 跑 tools.js 与前端 SDK 的 Proxy）。
 - Agent：@ 数据表、query_table 结果 + `show_card` 的 `$ref` 核对通过、table_insert 需要确认 / 开关、审计。
 - 走查 `scripts/app-tables-walkthrough.mjs`：Agent 用 app-creator 做一个带表的应用（脚本模型、本地执行服务）→ 发布 → 安装 → 应用里写行 → 资产库看到表、筛选、编辑、导出 → 会话里 @ 表 → Agent 查询并出卡片；1280×800 / 1280×640 / 420 几何检查。
+
+## 11. 实现记录（2026-10-09）
+
+- 代码：`server/engine/tables/`（`schema.ts` manifest 校验、值规范化、槽位、变更计划与逐行转换；`query.ts` where / sort / 游标 / count / 聚合 → 三库 SQL；`store.ts` 建表、写事务、查重、配额、首访迁移、发布时检查；`api.ts` 资产库接口）、`server/engine/apps/tables-capability.ts`（能力）、`server/engine/tools.ts`（`query_table` / `table_insert` / `table_update`）、`server/engine/references.ts`（@ 数据表）、`src/features/assets/TableGrid.tsx` + `tableModel.ts`（表格视图）、SDK（模板 `kumi-sdk.js` / `.d.ts` 与 `tool-wrapper.ts`）。迁移 `1758000036000-AppTables`。
+- 与设计的出入：
+  - `ApiError` 加了 `details`（随错误响应发出），宿主桥、SDK、工具包装器一路带到 `KumiError.details`。
+  - 能力的权限可以为空串（`tables.list` 不检查授权）；缺权限的拒绝统一带 `code: permission_denied`。
+  - `cursor` 接受 `null`（应用可以把上一页的 `nextCursor` 直接传回来）。
+  - 系统生成的主键 = `r` + 时间 + 进程内序号 + 随机：`insertMany` 同一毫秒里的行按插入顺序排。
+  - 资产库编辑一行时主键不进表单（不能改），写在抽屉的说明里。
+  - 聚合放在子查询里再排序（mysql `only_full_group_by`）。
+- 已知限制：`contains` 的大小写不敏感在 sqlite / pg 上只覆盖 ASCII 字母（`LOWER` 在 BINARY / `"C"` 排序下的行为），mysql 覆盖全部 Unicode；首访迁移在一个事务里改写整张表；「或」条件、多列排序、跨表查询都没有。
+- 测试：`tests/app-tables-schema.test.ts`（纯函数）、`app-tables.test.ts`（能力管线、三库查询语义、游标、聚合、配额、权限与隔离、重新发布的检查与首访迁移、审计）、`app-tables-sdk.test.ts`（界面 SDK 经真宿主、tools.js 经真实分发 Worker）、`app-tables-agent.test.ts`（@ 表、`query_table` 与卡片 `$ref` 核对、写工具的开关与确认、资产库接口、CSV）、`app-tables-ui.test.ts`（表格视图的纯函数）；走查 `scripts/app-tables-walkthrough.mjs`。

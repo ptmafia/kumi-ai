@@ -9,6 +9,7 @@ import { createBootstrapLoader, type AppState } from "./bootstrapLoader";
 import { REFRESH_EVENT } from "./AccountDialog";
 import { shouldPoll } from "./sessions";
 import { previewHostsFrom, setPreviewHosts } from "@/components/PreviewFrame";
+import { activityKey, announceActivity, applyRead, onPeerActivity, onSessionRead } from "./unread";
 
 export type { AppState } from "./bootstrapLoader";
 
@@ -54,6 +55,31 @@ export function useBootstrap(currentSessionId: string | null) {
     window.addEventListener(REFRESH_EVENT, onRefresh);
     return () => window.removeEventListener(REFRESH_EVENT, onRefresh);
   }, [loader]);
+
+  // 某个会话已读（本标签页或同一浏览器的其他标签页）：侧栏的未读点立即清掉
+  useEffect(() => onSessionRead((id) => loader.patch((b) => applyRead(b, id))), [loader]);
+  // 跨标签页：本页看到运行开始 / 结束、未读变化时告诉其他标签页；其他标签页的变化到了就后台刷新一次
+  const lastKey = useRef<string | null>(null);
+  const fromPeer = useRef(false);
+  const key = state.status === "ready" ? activityKey(state.data) : null;
+  useEffect(() => {
+    if (key === null) return;
+    const changed = lastKey.current !== null && lastKey.current !== key;
+    lastKey.current = key;
+    if (changed && !fromPeer.current) announceActivity();
+    fromPeer.current = false;
+  }, [key]);
+  useEffect(
+    () =>
+      onPeerActivity(() => {
+        fromPeer.current = true;
+        void loader
+          .refresh({ background: true })
+          .catch(() => {})
+          .finally(() => setTimeout(() => (fromPeer.current = false), 100));
+      }),
+    [loader],
+  );
 
   const polling = state.status === "ready" && shouldPoll(state.data.activeSessions, currentSessionId);
   useEffect(() => {

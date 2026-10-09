@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Clock, Compass, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
+import { KumiMark } from "@/components/brand/KumiLogo";
 import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,10 @@ export function SidebarRail({
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
+      {/* 收起时只放标志（展开时是标志 + 字标） */}
+      <span className="flex size-8 shrink-0 items-center justify-center">
+        <KumiMark size={20} title="Kumi" />
+      </span>
       <RailButton label={t("展开侧栏")} onClick={onExpand} toggle>
         <PanelLeftOpen />
       </RailButton>

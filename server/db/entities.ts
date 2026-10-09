@@ -87,6 +87,8 @@ export type AssetPathRow = { ancestorId: string; assetId: string; depth: number 
 /** 分享链接（§9.1）：令牌只存哈希；audience = workspace（本空间成员凭链接获得查看）或 public（任何人只读） */
 export type AssetLinkRow = { id: string; tokenHash: string; secret: string; assetId: string; workspaceId: string; audience: string; createdBy: string; createdAt: number; expiresAt: number | null; revokedAt: number | null };
 /** 站内通知（§9.5） */
+/** 已读点（运行状态，迁移 1758000033000-RunStatus）：会话最近一次运行结束在 readAt 之后 = 对这个人未读 */
+export type SessionReadRow = { userId: string; sessionId: string; workspaceId: string; readAt: number };
 export type NotificationRow = { id: string; workspaceId: string; userId: string; kind: string; actorId: string; assetId: string | null; data: string; createdAt: number; readAt: number | null };
 /** 配置类明细（agent / skill / tool / mcp / provider / memory）：config JSON + 加密密钥 */
 export type ConfigDetailRow = { id: string; config: string; secret: string | null };
@@ -172,9 +174,9 @@ export type EvalResultRow = {
 export type AppBuildRow = { sessionId: string; workspaceId: string; userId: string; title: string; mode: string; appId: string | null; publishedAt: number | null; createdAt: number; updatedAt: number };
 export type TableDetailRow = { id: string; workspaceId: string; appRef: string; scope: string; userId: string };
 export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 /** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
@@ -264,6 +266,7 @@ export let AssetProviders: EntitySchema<ConfigDetailRow>;
 export let AssetMemories: EntitySchema<ConfigDetailRow>;
 export let AssetIntegrations: EntitySchema<ConfigDetailRow>;
 export let IntegrationCredentials: EntitySchema<IntegrationCredentialRow>;
+export let SessionReads: EntitySchema<SessionReadRow>;
 export let AssetPages: EntitySchema<PageDetailRow>;
 export let AssetFiles: EntitySchema<FileDetailRow>;
 export let AssetApps: EntitySchema<AppDetailRow>;
@@ -501,6 +504,16 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "idx_integration_credentials_ws", columns: ["workspaceId"] }],
   });
+  SessionReads = new EntitySchema<SessionReadRow>({
+    name: "session_reads",
+    columns: {
+      userId: key({ primary: true, length: 64 }),
+      sessionId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      readAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_reads_ws", columns: ["workspaceId", "userId"] }],
+  });
   AssetPages = new EntitySchema<PageDetailRow>({
     name: "asset_pages",
     columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
@@ -732,6 +745,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdBy: key({ length: 64, nullable: true }),
       /** 会话的确认方式（shared/approval-mode.ts）：ask / sandbox / solo；NULL = 跟随 Agent */
       approvalMode: key({ length: 16, nullable: true }),
+      /** 最近一次顶层运行结束的时间：结束在某人的已读点之后 = 对他未读（session_reads） */
+      lastFinishedAt: ms({ nullable: true }),
     },
     indices: [
       { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },
@@ -765,6 +780,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       heartbeatAt: ms({ nullable: true }),
       // 这次运行实际回答的 Agent（会话里 @ 点名时不是会话的主 Agent）；所有插入点都写，默认值只兜旧数据与测试夹具
       agentId: key({ nullable: false, length: 64, default: "" }),
+      // 模型推理累计时长（毫秒）：thinking 块开始到正文 / 工具调用开始（server/engine/events.ts）
+      reasoningMs: int({ nullable: false, default: 0 }),
     },
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
@@ -1145,5 +1162,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads];
 }

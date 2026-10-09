@@ -105,9 +105,11 @@ test("应用主题与 Kumi 完全一致：模板带 kumi-theme.css，变量逐�
   const theme = files["templates/vite-ts/src/kumi-theme.css"];
   assert.ok(theme, "模板里有 kumi-theme.css");
   const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
-  const decls = [...tokens.matchAll(/^\s*(--(?!color-)[\w-]+):\s*([^;]+);/gm)];
+  // --logo-* 只给 Kumi 自己的标志用（docs/brand.md），不进应用主题
+  const decls = [...tokens.matchAll(/^\s*(--(?!color-|logo-)[\w-]+):\s*([^;]+);/gm)];
   assert.ok(decls.length > 40, "tokens.css 解析出了变量");
   for (const [, name, value] of decls) assert.ok(theme.includes(`${name}: ${value.trim()};`), `${name} 与 Kumi 一致`);
+  assert.doesNotMatch(theme, /--logo-/);
   assert.match(theme, /\.btn-secondary/);
   assert.match(theme, /\.card\b/);
   assert.match(files["templates/vite-ts/src/main.ts"], /import "\.\/kumi-theme\.css";/);

@@ -17,7 +17,7 @@ test("summarizeSteps：第一个失败步骤的名字与原因的第一句", () 
 });
 
 test("StepGroup（收起）：有失败时摘要用错误色，下面写出失败原因", () => {
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step(), failed], live: false }));
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step(), failed], settled: true }));
   assert.match(html, /text-err-fg/);
   assert.match(html, /发布「活动报名」失败：沙箱路径无效：\/home\/user\/x 不存在。/);
 });

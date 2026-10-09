@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, post } from "@/api";
-import { BrandMark } from "@/app/Brand";
+import { KumiLogo } from "@/components/brand/KumiLogo";
 import { ROLE_LABEL } from "@/app/permissions";
 import { Field } from "@/components/Field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -54,9 +54,8 @@ export function InvitePage({ token, onDone }: { token: string; onDone: (workspac
     <main className="relative flex min-h-dvh items-center justify-center bg-canvas p-6">
       <LocaleSwitcher className="absolute top-4 right-4" />
       <div className="flex w-[380px] flex-col">
-        <div className="mb-5 flex items-center justify-center gap-2">
-          <BrandMark className="size-7 text-ui" />
-          <span className="font-brand text-heading font-semibold text-ink">Kumi</span>
+        <div className="mb-5 flex justify-center">
+          <KumiLogo height={28} />
         </div>
         {load.status === "loading" && (
           <div className="flex justify-center py-10">

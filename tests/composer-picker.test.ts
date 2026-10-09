@@ -6,7 +6,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Composer } from "../src/features/conversation/Composer.tsx";
 import { SlashPickerView, slashRows } from "../src/features/conversation/SlashPicker.tsx";
-import { RunStatusLine, runStatusCounts } from "../src/features/conversation/RunStatusLine.tsx";
+import { RunStatusBar, runStatusCounts } from "../src/features/conversation/RunStatus.tsx";
 import type { SlashCommand } from "../src/features/conversation/slash.ts";
 
 const noop = () => {};
@@ -105,19 +105,21 @@ test("带参数的模板：标签上有「填写参数」；没有参数的模�
   assert.doesNotMatch(render({ value: "/hello ", commands }), /aria-label="填写参数"/);
 });
 
-test("运行状态条：数运行中、失败、待确认；没有运行时不显示；每一段都能点", () => {
+test("输入框底栏的运行状态：数失败、等你处理，写总时长；没有运行时不显示；静态（不转圈），不是 live region", () => {
   const steps = [
     { id: "s1", status: "running", children: [] },
     { id: "s2", status: "error", children: [{ id: "s3", status: "running", children: [] }] },
     { id: "s4", status: "done", children: [] },
   ] as any;
   assert.deepEqual(runStatusCounts(steps, 2), { running: 2, failed: 1, awaiting: 2 });
-  assert.equal(renderToStaticMarkup(h(RunStatusLine, { running: false, counts: { running: 0, failed: 0, awaiting: 0 }, scrollRoot: null })), "");
-  const html = renderToStaticMarkup(h(RunStatusLine, { running: true, counts: { running: 2, failed: 1, awaiting: 1 }, scrollRoot: null }));
-  assert.match(html, /2 个步骤运行中/);
+  assert.equal(renderToStaticMarkup(h(RunStatusBar, { running: false, counts: { running: 0, failed: 0, awaiting: 0 }, startedAt: null, scrollRoot: null })), "");
+  const html = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 2, failed: 1, awaiting: 1 }, startedAt: Date.now() - 63_000, scrollRoot: null }));
+  assert.match(html, /运行中 · 1 分 0[34] 秒/);
   assert.match(html, /1 个失败/);
   assert.match(html, /1 项等你处理/, "确认与提问一起算（交互卡片 §15）");
   assert.equal((html.match(/<button/g) ?? []).length, 3);
-  const idle = renderToStaticMarkup(h(RunStatusLine, { running: true, counts: { running: 0, failed: 0, awaiting: 0 }, scrollRoot: null }));
-  assert.match(idle, /Agent 运行中…/);
+  assert.doesNotMatch(html, /animate-spin|role="status"|aria-live/);
+  const idle = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 0, failed: 0, awaiting: 0 }, startedAt: null, scrollRoot: null }));
+  assert.match(idle, /运行中/);
+  assert.doesNotMatch(idle, /<button/);
 });

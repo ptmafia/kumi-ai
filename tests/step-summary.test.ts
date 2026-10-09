@@ -40,7 +40,7 @@ test("stepSummary：成功、未完成、等待确认、非 HTTP 的失败", () 
 
 test("收起的步骤组：失败原因也用人话（不再把原始 JSON 摆出来）", () => {
   assert.deepEqual(summarizeSteps([step({ status: "error", result: RAW })]).firstError, { name: "Google Sheets · 读取表格", reason: "找不到这个对象（404）" });
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "error", result: RAW })], live: false }));
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "error", result: RAW })], settled: true }));
   assert.match(html, /Google Sheets · 读取表格失败：找不到这个对象（404）/);
   assert.doesNotMatch(html, /NOT_FOUND/);
 });
@@ -69,6 +69,6 @@ test("MCP 工具的标题：「服务名 · 工具名」，有工具标题用标
   assert.equal(map.get(key("x_y")), "ptengine · 读取报告");
   // 名字还没算出来（或工具已不在列表里）：先显示服务名，不显示内部名
   assert.equal(createLabeler(resources)("mcp_12345678_deadbeef", {}).name, "ptengine");
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ kind: "mcp", kindLabel: "MCP", name: "ptengine · Get Current Account" })], live: true }));
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ kind: "mcp", kindLabel: "MCP", name: "ptengine · Get Current Account" })], settled: false }));
   assert.doesNotMatch(html, /font-mono[^"]*"[^>]*title="ptengine/);
 });

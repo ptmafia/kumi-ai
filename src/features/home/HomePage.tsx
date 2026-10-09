@@ -23,6 +23,7 @@ import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
 import { builderAgentIds, pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
 import { canStartWith } from "@/features/agents/publish";
+import { KumiMark } from "@/components/brand/KumiLogo";
 
 /**
  * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
@@ -103,8 +104,10 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const starters = (agent?.data.starters ?? []).slice(0, 4);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
-      <div className="mt-[18vh] flex w-full max-w-[640px] flex-col gap-4">
-        <div className="text-center">
+      {/* 标志（40px + mb-4）加在问候语上方，顶部留白减去同样的 56px，输入框位置不变——窄屏 @ 选择列表向上弹出时不钻到顶栏下面 */}
+      <div className="mt-[calc(18vh_-_56px)] flex w-full max-w-[640px] flex-col gap-4">
+        <div className="flex flex-col items-center text-center">
+          <KumiMark size={40} className="mb-4" />
           <h1 className="m-0 font-serif text-display font-medium text-ink">
             {t("{greeting}，{name}", { greeting: greeting(new Date()), name: data.user.name })}
           </h1>

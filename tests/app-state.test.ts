@@ -55,12 +55,12 @@ test("groupSessionsByDate 按 limit 截断总条数", () => {
 });
 
 test("sessionBadges：运行中、待审批（看列表给的运行状态）、调试（看类型）", () => {
-  assert.deepEqual(sessionBadges(s("a", 1, { activeRun: "r1", activeRunStatus: "awaiting_approval" })), { running: true, awaitingApproval: true, debug: false });
-  assert.deepEqual(sessionBadges(s("b", 1, { activeRun: "r2", activeRunStatus: "running" })), { running: true, awaitingApproval: false, debug: false });
-  assert.deepEqual(sessionBadges(s("c", 1, { name: "改过名的", kind: "debug" })), { running: false, awaitingApproval: false, debug: true }, "调试看类型，不看名字");
+  assert.deepEqual(sessionBadges(s("a", 1, { activeRun: "r1", activeRunStatus: "awaiting_approval" })), { running: true, awaitingApproval: true, debug: false, unread: false });
+  assert.deepEqual(sessionBadges(s("b", 1, { activeRun: "r2", activeRunStatus: "running" })), { running: true, awaitingApproval: false, debug: false, unread: false });
+  assert.deepEqual(sessionBadges(s("c", 1, { name: "改过名的", kind: "debug" })), { running: false, awaitingApproval: false, debug: true, unread: false }, "调试看类型，不看名字");
   assert.equal(sessionBadges(s("e", 1, { name: DEBUG_PREFIX + "助手", kind: "conversation" })).debug, false);
   // 运行状态没给（刚开始运行、列表还没刷新）：只算运行中
-  assert.deepEqual(sessionBadges(s("d", 1, { activeRun: "gone" })), { running: true, awaitingApproval: false, debug: false });
+  assert.deepEqual(sessionBadges(s("d", 1, { activeRun: "gone" })), { running: true, awaitingApproval: false, debug: false, unread: false });
 });
 
 test("shouldPoll：只有「当前没在看的会话」有运行时才轮询（看运行中的会话列表）", () => {

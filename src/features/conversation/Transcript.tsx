@@ -31,7 +31,10 @@ import { cardToMarkdown } from "../../../shared/cards/text";
 import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import type { ReferenceRef } from "./references";
-import { AgentByline, AssistantText, Thinking, UserMessage } from "./Messages";
+import { AgentByline, AssistantText, UserMessage } from "./Messages";
+import { EndedStatus, LiveHint, LiveStatus, ReasoningLine } from "./RunStatus";
+import { CardPlaceholder } from "../cards/CardPlaceholder";
+import type { RunActivity } from "./runActivity";
 import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
@@ -51,6 +54,9 @@ export type ConversationArtifacts = {
   loading?: boolean;
 };
 
+/** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number };
+
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
 
 /** useConversation 给出的内容区数据 */
@@ -65,8 +71,13 @@ export type TranscriptData = {
   /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
   canConfigure?: boolean;
   running: boolean;
-  /** 已经有看得见的进展（流式文本、审批、进行中的步骤）：不再显示"正在思考…" */
-  busy: boolean;
+  /**
+   * 正在进行的这次运行（最后一轮）：当前阶段（署名后面的状态行、计时、说明）与推理累计时长。
+   * 发送的瞬间就有（activity 是「正在思考…」），运行结束后为 null。docs/ui-patterns.md「运行中与等待」
+   */
+  liveRun?: { activity: RunActivity | null; reasoningMs: number } | null;
+  /** 每一轮所属运行的结果：失败 / 停止写在署名后面，完成的总用时写在最后一段回复的操作行，推理时长写在署名下面 */
+  runInfo?: (turn: Turn) => TurnRunInfo | undefined;
   artifacts: ConversationArtifacts;
   /** 本页面这次订阅里实时见过的步骤 id：它们产出的资产可能还没随 bootstrap 刷新回来（M5） */
   liveStepIds: ReadonlySet<string>;
@@ -96,8 +107,6 @@ export type TranscriptData = {
   imageSrc?: (entryId: string, index: number) => string | undefined;
   /** 用户消息里图片附件的可显示地址（按 upload id），没有则显示占位 */
   fileSrc?: (uploadId: string) => string | undefined;
-  /** 运行当前的阶段（run_phase）：「正在思考…」换成具体在做什么 */
-  phase?: string | null;
   /** 下载用户消息里的附件 */
   onDownloadFile?: (uploadId: string, name: string) => void;
   /** 用户消息里引用的资产还看不看得到：false = 已删除或无权（灰色、不可打开）；undefined = 还不知道 */
@@ -233,6 +242,14 @@ type TurnViewProps = {
   canContinue: boolean;
   canRetryConnected: boolean;
   savedMessages?: ReadonlyMap<string, string>;
+  /** 最后一轮正在进行的运行的当前阶段（其余轮次不给，保持 memo） */
+  activity?: RunActivity | null;
+  /** 推理累计时长：实时的与落库的取大的 */
+  reasoningMs?: number;
+  /** 这一轮的运行结束了但没完成：failed 没能完成 · stopped 已停止 */
+  ended?: "failed" | "stopped";
+  /** 这一轮运行的总用时（运行结束后） */
+  durationMs?: number | null;
   reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
@@ -277,19 +294,21 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
     retryConnected: cb.retryConnected,
     retryPublish: cb.retryPublish,
   };
+  // 步骤组在这一轮结束、或者后面已经有内容（开始出文字、卡片）时收起
+  const settledAt = (id: string) => !t.running || t.items.findIndex((x) => x.id === id) < t.items.length - 1;
   const renderItem = (i: TurnItem) => {
     switch (i.type) {
       case "steps":
         return (
           <Fragment key={i.id}>
-            <StepGroup steps={i.steps} live={t.running} />
+            <StepGroup steps={i.steps} settled={settledAt(i.id)} />
             {stepCards(i.steps, stepEnv)}
           </Fragment>
         );
       case "app": {
         // 应用工具的界面（交互卡片 §5.5）
         const d = appUiOf(i.step);
-        if (!d) return <StepGroup key={i.id} steps={[i.step]} live={t.running} />;
+        if (!d) return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
         return (
           <div key={i.id} data-step-id={i.step.id}>
             <InlineAppView stepId={i.step.id} details={d} args={i.step.args} autoLoad={i.autoLoad} />
@@ -299,8 +318,10 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       case "card": {
         const s = i.step;
         const details = cardDetailsOf(s);
-        // 卡片还没出结果、出错或被停止：按普通步骤显示（失败原因在步骤里）
-        if (!details) return <StepGroup key={i.id} steps={[s]} live={t.running} />;
+        // 卡片还在生成：先占好卡片的位置（标题 + 按类型的固定高度），出来后原地换成卡片，下面的内容不被推开
+        if (!details && s.status === "running") return <CardPlaceholder key={i.id} stepId={s.id} args={s.args} />;
+        // 出错或被停止：按普通步骤显示（失败原因在步骤里）
+        if (!details) return <StepGroup key={i.id} steps={[s]} settled={settledAt(i.id)} />;
         const review = v.reviews?.get(s.id);
         const view = (
           <CardView
@@ -328,7 +349,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true, ...((d as any)?.from ? { from: (d as any).from } : {}) };
         const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never } : undefined;
         // 运行已结束、又没有结果（被中断）：按普通步骤显示
-        if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} live={t.running} />;
+        if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
         return (
           <div key={i.id} {...(i.step ? { "data-step-id": i.step.id } : {})}>
             <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer} onAnswer={cb.answer && q.actionId ? (body) => cb.answer!(q.actionId!, body) : undefined} />
@@ -345,6 +366,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               tokens={i.tokens}
               createdAt={i.createdAt}
               showTokens={canEdit}
+              durationMs={i.id === lastTextId && !t.running && v.durationMs != null && !v.ended ? v.durationMs : undefined}
               // 一条消息被工具调用分成几段时，文本项 id 是「条目 id-t序号」；存的是整条消息
               onSave={cb.saveMessage && !i.streaming ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
               saved={!!v.savedMessages?.has(i.id.replace(/-t\d+$/, ""))}
@@ -421,7 +443,17 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         </MessageBoundary>
       )}
       {t.user?.reviewResult && <ReviewResultCard result={t.user.reviewResult} />}
-      {t.items.length > 0 && (v.bylineName ? <AgentByline name={v.bylineName} color={v.bylineColor} mentioned={v.bylineMentioned} /> : agent && <AgentByline name={agent.name} color={agent.data.color} />)}
+      {(t.items.length > 0 || !!v.activity || !!v.ended) && (v.bylineName || agent) && (
+        <AgentByline
+          name={v.bylineName ?? agent!.name}
+          color={v.bylineName ? v.bylineColor : agent!.data.color}
+          mentioned={v.bylineName ? v.bylineMentioned : undefined}
+          live={!!v.activity && !v.activity.waiting && v.activity.kind !== "answer"}
+          status={v.activity ? <LiveStatus activity={v.activity} /> : v.ended ? <EndedStatus kind={v.ended} ms={v.durationMs ?? null} /> : undefined}
+          below={v.activity ? <LiveHint activity={v.activity} /> : undefined}
+        />
+      )}
+      {!!v.reasoningMs && <ReasoningLine ms={v.reasoningMs} />}
       {t.items.map((i) => (
         <MessageBoundary key={i.id} raw={rawTextOf(i)}>
           {renderItem(i)}
@@ -483,12 +515,20 @@ export function Transcript(p: TranscriptProps) {
     <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
       {turns.map((t) => {
         const by = p.bylineOf?.(t);
+        const isLast = t === last;
+        const info = p.runInfo?.(t);
+        const live = isLast ? p.liveRun : null;
+        const ended = !live?.activity && info ? (info.status === "failed" ? "failed" : info.status === "cancelled" ? "stopped" : undefined) : undefined;
         const mv = t.user?.mention ? (p.mentionView?.(t.user.mention) ?? { name: t.user.mention.name }) : null;
         return (
         <TurnView
           key={t.id}
           turn={t}
-          isLast={t === last}
+          isLast={isLast}
+          activity={live?.activity ?? null}
+          reasoningMs={Math.max(live?.reasoningMs ?? 0, info?.reasoningMs ?? 0)}
+          ended={ended}
+          durationMs={info?.durationMs ?? null}
           agent={agent}
           bylineName={by?.name}
           bylineColor={by?.color}
@@ -532,7 +572,6 @@ export function Transcript(p: TranscriptProps) {
         />
       ))}
       {p.running && p.reconnecting && <ReconnectingLine />}
-      {p.running && !p.busy && <Thinking phase={p.phase} />}
       {!turns.length && !p.running && (
         <div className="flex flex-col gap-4">
           <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />

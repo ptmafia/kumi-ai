@@ -238,6 +238,8 @@ export type Session = {
   activeRunStatus?: string | null;
   /** 运行中的会话：等你处理的确认与提问数（含子 Agent 的），侧栏「等你处理 N」按它加总 */
   pendingCount?: number;
+  /** 有新结果（只出现 true）：最近一次运行在你上次打开这个会话之后结束（session_reads，docs/ui-patterns.md「运行中与等待」） */
+  unread?: boolean;
   /** 确认方式（shared/approval-mode.ts）：会话自己的设置（null = 跟随 Agent）与实际生效的；只在会话详情、新建与修改的响应里有 */
   approvalMode?: "ask" | "sandbox" | "solo" | null;
   effectiveApprovalMode?: "ask" | "sandbox" | "solo";
@@ -285,6 +287,8 @@ export type Run = {
   /** 这次运行实际回答的 Agent（会话里 @ 点名时不是会话的主 Agent）与它在运行快照里的名字 */
   agentId?: string;
   agentName?: string;
+  /** 这次运行里模型推理（thinking）的总时长（毫秒），服务端按推理开始 / 结束事件算；没有推理是 0 或没有这个键 */
+  reasoningMs?: number;
 };
 export type Workspace = {
   id: string;
@@ -333,6 +337,8 @@ export type Bootstrap = {
   isPlatformAdmin: boolean;
   /** 未读的站内通知数 */
   unreadNotifications?: number;
+  /** 有新结果的会话数（真实会话、未归档、你看得到的）：浏览器标签标题「（M 个新结果）」 */
+  unreadSessions?: number;
   /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
   recommendedAgentId?: string | null;
   /** 首页 Agent 选择器「团队常用」：最近 30 天用的人最多的已发布 Agent（≤5） */

@@ -198,5 +198,8 @@ const dict: Record<string, string> = {
   "查看全部 {n} 个会话": "{n} 件の会話をすべて表示",
   "查看全部 {n} 个 Agent": "{n} 件のエージェントをすべて表示",
   "语言": "言語",
+  "有新结果": "新しい結果",
+  "{n} 个新结果": "新しい結果 {n} 件",
+  "（{list}）": "（{list}）",
 };
 export default dict;

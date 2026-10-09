@@ -47,9 +47,9 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Lab
       // 「头像：默认 → 图片」「📣 → 图标」
       const a = v as AgentConfig["avatar"];
       if (!a) return t("avatar::默认");
-      if (a.type === "image") return t("图片");
+      if (a.type === "image") return t("avatar::图片");
       if (a.type === "emoji") return a.value;
-      return t("图标");
+      return t("avatar::图标");
     }
     case "status":
       return STATUS_LABEL[v as AgentConfig["status"]];

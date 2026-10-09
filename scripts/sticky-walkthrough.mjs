@@ -37,7 +37,7 @@ const server = spawn(process.execPath, ["dist/server.js", "--production"], {
 let logs = "";
 server.stdout.on("data", (d) => (logs += d));
 server.stderr.on("data", (d) => (logs += d));
-for (let i = 0; i < 100 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
+for (let i = 0; i < 300 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
 
 const VIEWPORTS = [
   [1280, 800],
@@ -267,8 +267,8 @@ try {
   await check("新建Agent", "#/agents/new");
 
   // ---- 抽屉与通知面板：内容滚到底，头部（标题与关闭）仍在视口里
-  const drawerHead = async (name) => {
-    for (const [w, h] of VIEWPORTS) {
+  const drawerHead = async (name, viewports = VIEWPORTS) => {
+    for (const [w, h] of viewports) {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(300);
       const bad = await page.evaluate(() => {
@@ -310,7 +310,7 @@ try {
     await row.locator("xpath=ancestor::*[.//button[normalize-space()='编辑']][1]").getByRole("button", { name: "编辑", exact: true }).click();
   });
   const skill = boot.resources.find((r) => r.kind === "skill");
-  if (skill) await openDrawer("技能详情抽屉", "#/connections/skills", () => page.getByText(skill.name, { exact: true }).first().click());
+  if (skill) await openDrawer("技能详情抽屉", "#/connections/skills", () => page.getByRole("button", { name: "查看", exact: true }).first().click());
   else errors.push("没有示例技能，技能详情抽屉没查");
   const obj = { type: "object", properties: {} };
   const intg = await must(
@@ -331,12 +331,18 @@ try {
     }),
   );
   await openDrawer("集成详情抽屉", `#/connections/integrations?id=${intg.id}`);
-  await page.goto(base + "/#/");
-  await page.waitForTimeout(900);
-  await page.getByRole("button", { name: /^通知/ }).first().click();
-  await page.waitForTimeout(400);
-  await drawerHead("通知面板");
-  await page.keyboard.press("Escape");
+  // 通知面板：窄屏的铃铛在顶部栏、宽屏的在侧栏，改窗口大小时锚点换了、面板会关上——每种视口重新打开
+  for (const vp of VIEWPORTS) {
+    await page.setViewportSize({ width: vp[0], height: vp[1] });
+    await page.goto(base + "/#/");
+    await page.reload();
+    await page.waitForTimeout(1200);
+    await page.locator('button[aria-label^="通知"]:visible').first().click();
+    await page.locator('[role="dialog"]').first().waitFor({ timeout: 8000 });
+    await page.waitForTimeout(300);
+    await drawerHead("通知面板", [vp]);
+    await page.keyboard.press("Escape");
+  }
 } catch (e) {
   errors.push(String(e.stack || e));
 } finally {

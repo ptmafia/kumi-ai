@@ -121,7 +121,7 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
       <span data-eval-case-timeout={status.caseTimeoutMinutes}>{t("每条用例时限 {n} 分钟", { n: status.caseTimeoutMinutes })}</span>
       {status.isOwner && (
         <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setOpen(true)}>
-          {t("更换")}
+          {t("设置")}
         </Button>
       )}
       {open && (

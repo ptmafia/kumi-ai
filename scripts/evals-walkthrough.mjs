@@ -207,7 +207,7 @@ try {
     await page.goto(base + "/#/evals");
     await page.reload();
     await page.getByText("每条用例时限 30 分钟").first().waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "更换" }).click();
+    await page.getByRole("button", { name: "设置", exact: true }).click();
     const dlg = page.getByRole("dialog");
     const input = dlg.locator("[data-eval-case-timeout-input]");
     await input.fill("121");

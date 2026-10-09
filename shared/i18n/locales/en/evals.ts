@@ -70,7 +70,7 @@ const dict: Record<string, string> = {
   "给 Agent 的真实运行记录打分，看质量趋势；把低分记录加入评估集，改完 Agent 后重跑，确认问题解决、别处没变差。": "Score your agents' real run records and track quality over time. Add low-scoring records to an eval set, then re-run it after changing an agent to confirm the issue is fixed and nothing else got worse.",
   "评估分类": "Eval sections",
   "评判模型：{name}（{model}）": "Judge model: {name} ({model})",
-  "更换": "Change",
+  "设置": "Settings",
   "评判模型": "Judge model",
   "评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。": "This model reads the conversations and scores them. Use a model that is stronger and more consistent than the agents being evaluated.",
   "模型名称（留空用连接的默认模型）": "Model name (leave empty to use the connection's default)",

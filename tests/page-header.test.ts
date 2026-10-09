@@ -9,7 +9,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
-const { FilterRow, PageHeader, PageHeaderView, StickyBar } = await import("../src/components/PageHeader.tsx");
+const { FilterRow, PageHeader, PageHeaderView, StickyBar, collapseRoom } = await import("../src/components/PageHeader.tsx");
 const { SettingsHeader } = await import("../src/features/settings/SettingsHeader.tsx");
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
@@ -82,4 +82,17 @@ test("吸顶条太高时退回普通布局（sticky=false 时不吸顶）", () =
   const html = renderToStaticMarkup(h(PageHeaderView, { stuck: false, sticky: false, title: "审计" }));
   const cls = html.match(/<header[^>]*class="([^"]*)"/)![1].split(" ");
   assert.ok(!cls.includes("sticky") && cls.includes("relative"));
+});
+
+test("collapseRoom：页面能滚、但滚不到大标题完全滚走（Agent 列表 8 个 Agent、1280×800 只能滚 7px）时，底部补足到正好能滚走大标题", () => {
+  // 不能滚：不补（不为了吸顶让本来放得下的页面出现滚动条）
+  assert.equal(collapseRoom({ overflow: 0, need: 85 }), 0);
+  // 能滚 7px、大标题要滚 85px 才完全滚走：补 78px，滚到底时工具条吸顶、小标题淡入
+  assert.equal(collapseRoom({ overflow: 7, need: 85 }), 78);
+  assert.equal(collapseRoom({ overflow: 84.5, need: 85 }), 1);
+  // 本来就够长：不补
+  assert.equal(collapseRoom({ overflow: 85, need: 85 }), 0);
+  assert.equal(collapseRoom({ overflow: 2283, need: 85 }), 0);
+  // 亚像素误差（缩放后 scrollHeight 比 clientHeight 多 1px 以内）不算能滚
+  assert.equal(collapseRoom({ overflow: 0.5, need: 85 }), 0);
 });

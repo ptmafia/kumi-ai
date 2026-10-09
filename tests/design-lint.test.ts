@@ -495,3 +495,37 @@ test("圆角刻度：sm 与 md 合并成 md = 8px，tokens 与应用模板主题
   for (const p of ["scripts/app-theme/components.css", "server/engine/builtin-skills/app-creator/templates/vite-ts/src/kumi-theme.css", "server/engine/builtin-skills/app-creator/SKILL.md"])
     assert.doesNotMatch(readFileSync(join(ROOT, p), "utf8"), /radius-sm/, p);
 });
+
+/**
+ * 规则 14：页面级标题（<h1>）必须走吸顶页头（docs/ui-patterns.md「页头与表头吸顶」）。新页面不能自己写一个随内容滚走的 <h1> 页头、
+ * 让搜索和主操作滚出视野。<h1> 只能出现在：
+ *   - PageHeader（列表页与长页面：大标题滚走、工具条吸顶）；
+ *   - StickyPageBar 里（详情页的一行页头，吸顶）；
+ *   - data-slot="page-bar" 的固定页头里（编辑页 / 详情页：页头在滚动容器外面，本来就不滚）；
+ *   - 下面这些不在应用框架里的整屏页面（登录、邀请、离线、出错、公开链接、首页的欢迎语、应用授权确认）——它们没有要吸顶的工具条。
+ */
+const H1_FULLSCREEN = new Set([
+  "src/app/PublicLinkPage.tsx",
+  "src/app/StatusScreens.tsx",
+  "src/components/Boundary.tsx",
+  "src/features/auth/AuthPage.tsx",
+  "src/features/auth/InvitePage.tsx",
+  "src/features/home/HomePage.tsx",
+  "src/features/home/SharedHome.tsx",
+  "src/features/apps/AppConsentView.tsx",
+]);
+function h1Violations(f: { p: string; s: string }): boolean {
+  if (!/<h1[\s>]/.test(f.s) || f.p === "src/components/PageHeader.tsx" || H1_FULLSCREEN.has(f.p)) return false;
+  return !/<StickyPageBar[\s>]/.test(f.s) && !/data-slot="page-bar"/.test(f.s);
+}
+
+test("规则 14 的匹配器：自己写的 <h1> 拦住，PageHeader / StickyPageBar / page-bar 放过", () => {
+  assert.equal(h1Violations({ p: "src/features/x/X.tsx", s: '<div><h1 className="text-title">X</h1></div>' }), true);
+  assert.equal(h1Violations({ p: "src/features/x/X.tsx", s: "<StickyPageBar><h1>X</h1></StickyPageBar>" }), false);
+  assert.equal(h1Violations({ p: "src/features/x/X.tsx", s: '<header data-slot="page-bar"><h1>X</h1></header>' }), false);
+  assert.equal(h1Violations({ p: "src/features/x/X.tsx", s: '<PageHeader title="X" />' }), false);
+});
+
+test("规则 14：页面级标题（<h1>）只通过 PageHeader / StickyPageBar / 固定页头（page-bar）出现", () => {
+  assert.deepEqual(code.filter(h1Violations).map((f) => f.p), [], "页面标题改用 PageHeader（列表页、长页面）或 StickyPageBar；编辑 / 详情页的固定页头加 data-slot=\"page-bar\"");
+});

@@ -169,7 +169,7 @@ export function AgentCreatePage({ data, refresh }: { data: Bootstrap; refresh: (
   const review = step === "review" && card;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-agent-create={step}>
-      <header aria-label={t("新建 Agent")} className="flex h-14 shrink-0 items-center gap-2 border-b border-divider px-3 sm:px-5">
+      <header aria-label={t("新建 Agent")} data-slot="page-bar" className="flex h-14 shrink-0 items-center gap-2 border-b border-divider px-3 sm:px-5">
         <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={() => go({ name: "agents" })}>
           <ArrowLeft />
         </Button>

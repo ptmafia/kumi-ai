@@ -176,7 +176,7 @@ export type TableDetailRow = { id: string; workspaceId: string; appRef: string; 
 export type TableRowRow = { tableId: string; key: string; value: string; size: number; updatedAt: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 /** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
@@ -782,6 +782,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       agentId: key({ nullable: false, length: 64, default: "" }),
       // 模型推理累计时长（毫秒）：thinking 块开始到正文 / 工具调用开始（server/engine/events.ts）
       reasoningMs: int({ nullable: false, default: 0 }),
+      // 等人确认 / 回答的累计时长（毫秒，重叠只算一次；server/engine/human-wait.ts 每次等待结束时写）：用时 = 结束 − 开始 − 它
+      waitedMs: int({ nullable: false, default: 0 }),
     },
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },

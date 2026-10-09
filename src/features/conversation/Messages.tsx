@@ -12,6 +12,7 @@ import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { CopyButton } from "@/components/CopyButton";
 import { formatDuration, formatFullTime, formatTime, formatTokens } from "@/lib/format";
+import { waitedText } from "./runActivity";
 import { commitChunk, newChunkState, rehypeChunks } from "./chunkFade";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -338,6 +339,7 @@ export const AssistantText = memo(function AssistantText({
   createdAt,
   showTokens,
   durationMs,
+  waitedMs = 0,
   onSave,
   saved = false,
   onRegenerate,
@@ -349,8 +351,10 @@ export const AssistantText = memo(function AssistantText({
   tokens?: number;
   createdAt: number;
   showTokens: boolean;
-  /** 这一轮运行的总用时（每轮最后一段回复，运行结束后才有） */
+  /** 这一轮运行的总用时（每轮最后一段回复，运行结束后才有；不算等你的时间） */
   durationMs?: number;
+  /** 这一轮里等你确认 / 回答的时间：悬停「用时」看到「另等你 N」 */
+  waitedMs?: number;
   /** 把这条回复存到资产库（查看者、调试窄栏不给） */
   onSave?: () => void;
   /** 这条回复已经存进资产库：按钮变「已保存」，点了打开那份资产（onSave 负责） */
@@ -400,7 +404,11 @@ export const AssistantText = memo(function AssistantText({
             <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>
               {formatTime(createdAt)}
             </span>
-            {durationMs !== undefined && <span className="whitespace-nowrap tabular-nums">· {t("用时 {time}", { time: formatDuration(durationMs) })}</span>}
+            {durationMs !== undefined && (
+              <span className="whitespace-nowrap tabular-nums" data-run-duration title={waitedText(waitedMs) ?? undefined}>
+                · {t("用时 {time}", { time: formatDuration(durationMs) })}
+              </span>
+            )}
             {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
             <CopyButton text={markdown} />
             {onSave &&

@@ -293,6 +293,8 @@ export type Run = {
   agentName?: string;
   /** 这次运行里模型推理（thinking）的总时长（毫秒），服务端按推理开始 / 结束事件算；没有推理是 0 或没有这个键 */
   reasoningMs?: number;
+  /** 这次运行里等你确认 / 回答的总时长（毫秒，重叠只算一次；运行中时只算已经结束的等待）。用时 = finishedAt − createdAt − waitedMs */
+  waitedMs?: number;
 };
 export type Workspace = {
   id: string;

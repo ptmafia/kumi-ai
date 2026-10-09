@@ -112,3 +112,11 @@ export function useMarkRead(sessionId: string, ready: boolean, signal: string) {
     };
   }, [sessionId, ready, signal]);
 }
+
+/**
+ * 收起的图标栏上「有新结果」的入口点了去哪（docs/ui-patterns.md「运行中与等待」）：「最近」里最新的一个有新结果、
+ * 不是正在看、也不在等你处理的会话；「最近」里没有（新结果在更早的会话里）时返回 null，调用方去全部会话。
+ */
+export function nextUnreadSession(b: Pick<Bootstrap, "recentSessions">, currentSessionId: string | null): Session | null {
+  return b.recentSessions.filter((s) => showUnread(s, currentSessionId)).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}

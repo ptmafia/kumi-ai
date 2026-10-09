@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import { zipSync, strToU8 } from "fflate";
 
-import { setupTestDb, teardownTestDb, findRow, updateRows, countRows, assetSecretRow, setAssetSecret } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRow, updateRows, countRows, assetSecretRow, setAssetSecret, stopInflightRuns } from "./helpers/db.ts";
 
 await setupTestDb("test");
 process.env.ALLOW_SIGNUP = "true";
@@ -426,8 +426,8 @@ before(async () => {
     .workspace.id;
 });
 after(async () => {
-  // 收掉可能还在飞行中的运行，否则它们会让测试进程挂住不退出。
-  for (const rid of [...harnessRuns.keys()]) abortRunCascade(rid);
+  // 停掉还在途的运行并等它们落定（用 requestRunCancel，见 stopInflightRuns 的说明），否则会让测试进程挂住
+  await stopInflightRuns();
   app.closeAllConnections();
   fixture.closeAllConnections();
   await Promise.all([

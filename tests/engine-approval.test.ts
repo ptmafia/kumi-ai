@@ -119,15 +119,16 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
   return await addResource(ctx, "agent", "Fixture agent", cfg);
 }
 
-/** 由于 createApprovalHook 的 handler 在真正等待人类决策前没有任何 await 点
- * （所有 db 读写都是同步的 node:sqlite 调用），handler(event, ctx) 返回的 promise
- * 一旦拿到手，"向人发起审批"这一段就已经同步跑完了。这里仍然做一次轮询等待，
- * 而不是假设同步时序——这是对实现细节的防御，不是对它的依赖。*/
+/** 等审批真正发起：actions 行是 awaiting_approval，且它的 approval_required 事件已落库。
+ * 钩子先 INSERT actions、await 返回后才 emit(approval_required)（事件再排队异步写库），
+ * pg / mysql 下测试走另一条连接，可能在钩子恢复执行之前就读到这一行——只等行的话，
+ * 紧接着读事件会时有时无。*/
 async function waitForAwaitingApproval(runId: string, timeoutMs = 2000) {
   const start = Date.now();
   for (;;) {
     const [row] = await findRows("actions", { runId, status: "awaiting_approval" }, { createdAt: "DESC" });
-    if (row) return row;
+    if (row && (await eventsOfRun(runId, "approval_required")).some((e) => JSON.parse(e.data).actionId === row.id))
+      return row;
     if (Date.now() - start > timeoutMs)
       throw new Error("等待 awaiting_approval 超时：runId=" + runId);
     await new Promise((r) => setTimeout(r, 5));
@@ -823,7 +824,9 @@ test(
     // 特意不 await：这就是"晾在一边、模拟进程崩溃"的核心——drive1 的 Promise
     // 永远不会落定（sideEffectTool.execute() 内部的 Promise 永不 resolve），
     // 真实崩溃时也不会有任何代码在等它。
-    void lane1.drive({ operationId: runId, waitForRetry: true }, BACKGROUND_CONTEXT);
+    // 「崩溃前」的这次驱动没人再等它落定（execute() 永不返回）。挂上 catch：用例中途失败时 harness2
+    // 接管同一会话，它会以 HarnessFault 拒绝——不接住就是「用例结束后的异步活动」（unhandledRejection）
+    void lane1.drive({ operationId: runId, waitForRetry: true }, BACKGROUND_CONTEXT).catch(() => {});
 
     const pending = await waitForAwaitingApproval(runId);
     await decideApproval(ctx, pending.id, true, "");
@@ -1087,22 +1090,69 @@ test("K-31：等了一会儿还没人确认，给发起人发一条站内通知�
     const hook = hookWith(ctx, agent);
     const p = hook.handler({ lane: "main", runId, toolCallId: "tcr", toolName: "risky_tool", args: { r: 1 } }, chordContext);
     const row = await waitForAwaitingApproval(runId);
-    await new Promise((r) => setTimeout(r, 250));
     const { findRows } = await import("./helpers/db.ts");
-    const ntf = (await findRows("notifications", { userId: ctx.userId, kind: "approval_pending" })).filter((n: any) => n.assetId === "session_for_" + runId);
+    const notified = async (rid: string) =>
+      (await findRows("notifications", { userId: ctx.userId, kind: "approval_pending" })).filter((n: any) => n.assetId === "session_for_" + rid);
+    // 等通知出现（条件等待），不是睡一个估计够用的时长
+    const t0 = Date.now();
+    while (!(await notified(runId)).length) {
+      if (Date.now() - t0 > 10_000) throw new Error("等待审批提醒通知超时");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const ntf = await notified(runId);
     assert.equal(ntf.length, 1);
     assert.equal(JSON.parse(ntf[0].data).name, "risky_tool");
     await decideApproval(ctx, row.id, true, "");
     await p;
 
+    // 确认得快：决策在提醒计时器启动之前就已发出（actions 行一可见就决策），
+    // 并把决策的落库卡在提醒到点之后——这正是 pg / mysql 上决策落库要几次往返时的
+    // 真实时序：人已经点了确认（等待方已被取走），提醒仍不能发。以前提醒只看
+    // h.settled（唤醒之后才为 true），这里会多发一条「还在等你确认」。
     const quick = id("run");
     await makeRun(quick);
-    const p2 = hook.handler({ lane: "main", runId: quick, toolCallId: "tcq", toolName: "risky_tool", args: { r: 2 } }, chordContext);
-    const row2 = await waitForAwaitingApproval(quick);
-    await decideApproval(ctx, row2.id, true, "");
-    await p2;
-    await new Promise((r) => setTimeout(r, 200));
-    assert.equal((await findRows("notifications", { userId: ctx.userId, kind: "approval_pending" })).filter((n: any) => n.assetId === "session_for_" + quick).length, 0);
+    const { getDataSource } = await import("../server/db/data-source.ts");
+    const ds = getDataSource();
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let taken!: () => void;
+    const decisionTaken = new Promise<void>((r) => (taken = r));
+    let decision: Promise<unknown> | undefined;
+    const subscriber = {
+      afterInsert(e: any) {
+        if (e.metadata?.tableName === "actions" && e.entity?.runId === quick && !decision) {
+          decision = decideApproval(ctx, e.entity.id, true, "");
+          // 等到决策取走等待方（它紧接着就发 UPDATE）再让钩子继续去启动提醒计时器
+          return decisionTaken;
+        }
+      },
+      beforeUpdate(e: any) {
+        if (e.metadata?.tableName === "actions" && decision && e.entity?.status === "approved") {
+          taken();
+          return gate;
+        }
+      },
+    };
+    ds.subscribers.push(subscriber as any);
+    try {
+      const p2 = hook.handler({ lane: "main", runId: quick, toolCallId: "tcq", toolName: "risky_tool", args: { r: 2 } }, chordContext);
+      // runs.status 变成 awaiting_approval = waitForHuman 已经启动了提醒计时器
+      const t1 = Date.now();
+      while ((await findRows("runs", { id: quick }))[0]?.status !== "awaiting_approval") {
+        if (Date.now() - t1 > 10_000) throw new Error("等待进入 awaiting_approval 超时");
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      // 让提醒计时器到点：计时器只会晚到不会早到，这个更晚到期的计时器一定排在它后面
+      await new Promise((r) => setTimeout(r, 160));
+      open();
+      await decision;
+      await p2;
+      // 等待结束时会等在途的提醒写完，所以这里读到的就是最终结果
+      assert.equal((await notified(quick)).length, 0, "已经确认（决策在落库途中）的审批不应再发提醒");
+    } finally {
+      open();
+      ds.subscribers.splice(ds.subscribers.indexOf(subscriber as any), 1);
+    }
   } finally {
     _setApprovalRemindMsForTests(undefined);
   }

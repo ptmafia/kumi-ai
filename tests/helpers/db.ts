@@ -62,12 +62,38 @@ export async function setupTestDb(label: string): Promise<void> {
   await initDb({ dropSchema: !!url });
 }
 
+/**
+ * 停掉本进程所有在途运行并等它们落定，最多 graceMs。用 requestRunCancel（先记原因再级联中止），不用裸的
+ * abortRunCascade：运行还没拿到 lane / 审批等待还没登记时，裸中止什么也拦不住——原因没记下，运行随后照常
+ * 进入审批，一等就是审批超时（默认 30 分钟），文件的 after 钩子跟着挂住。每轮重读在途表并重发取消：
+ * 「排到下一轮」接力的运行会在上一个运行落定之后才登记。
+ */
+export async function stopInflightRuns(graceMs = 15_000): Promise<{ total: number; settled: boolean }> {
+  const { harnessRuns, requestRunCancel } = await import("../../server/engine/concurrency.ts");
+  const seen = new Set<string>();
+  const deadline = Date.now() + graceMs;
+  while (harnessRuns.size) {
+    for (const rid of harnessRuns.keys()) {
+      seen.add(rid);
+      requestRunCancel(rid, "测试结束，停止遗留运行");
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) return { total: seen.size, settled: false };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled([...harnessRuns.values()]),
+      new Promise((r) => (timer = setTimeout(r, Math.min(left, 200)))),
+    ]);
+    clearTimeout(timer);
+  }
+  return { total: seen.size, settled: true };
+}
+
 export async function teardownTestDb(): Promise<void> {
   // 先停掉还在途的运行并等它们收尾（与 server/index.ts 停机排空同一个入口）：某条用例中途断言失败、
   // 跳过了等运行落定的那几行时，运行还挂着（比如卡在审批上），关库之后它继续写库——「数据库尚未初始化」
   // / 「用例结束后的异步活动」就是这么来的。没有在途运行时这一步立即返回。
-  const { drainHarnessRuns } = await import("../../server/engine/concurrency.ts");
-  const { total, settled } = await drainHarnessRuns(15_000, "测试结束，停止遗留运行");
+  const { total, settled } = await stopInflightRuns();
   if (total) console.warn(`[teardownTestDb] 文件结束时仍有 ${total} 个运行在途，已停止${settled ? "" : "（15 秒内未全部落定）"}`);
   // 再等所有已排队的事件写入落库，再关库：否则 pg/mysql 连接池关掉后队列里的
   // INSERT 会报 "Connection is not established" 之类的噪音（与 server/index.ts 停机顺序一致）

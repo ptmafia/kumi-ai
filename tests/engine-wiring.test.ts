@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import {
   setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, findRow, findRows, updateRows, deleteRows,
-  countRows, eventsOfRun, actionsOfRun, actionById, lastEventOfType,
+  countRows, eventsOfRun, actionsOfRun, actionById, lastEventOfType, stopInflightRuns,
 } from "./helpers/db.ts";
 
 await setupTestDb("wiring");
@@ -24,7 +24,7 @@ const {
   steerKumiRun,
 } = await import("../server/engine/wiring");
 const { _setCommandPollMsForTests } = await import("../server/engine/commands");
-const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount, drainHarnessRuns } = await import(
+const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount } = await import(
   "../server/engine/concurrency"
 );
 // 每条用例结束时不许留下在途运行。以前一条用例断言失败（比如 A-2 系列）就跳过了
@@ -35,7 +35,7 @@ const { MAX_CONCURRENT_RUNS, harnessRuns, totalRunCount, drainHarnessRuns } = aw
 afterEach(async () => {
   const leftover = [...harnessRuns.keys()];
   if (!leftover.length) return;
-  const { settled } = await drainHarnessRuns(15_000, "测试结束，停止遗留运行");
+  const { settled } = await stopInflightRuns();
   assert.ok(settled, "遗留运行在 15 秒内没有停下：" + leftover.join(", "));
   assert.fail("用例结束时仍有运行在途（应在用例内等它落定）：" + leftover.join(", "));
 });

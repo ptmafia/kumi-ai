@@ -10,7 +10,7 @@ import { createServer, type Server } from "node:http";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 
 await setupTestDb("redact");
 process.env.ALLOW_SIGNUP = "true";
@@ -196,7 +196,8 @@ before(async () => {
   workspace = (await request("/bootstrap")).result.workspace.id;
 });
 after(async () => {
-  for (const rid of [...harnessRuns.keys()]) abortRunCascade(rid);
+  // 停掉还在途的运行并等它们落定（用 requestRunCancel，见 stopInflightRuns 的说明），否则会让测试进程挂住
+  await stopInflightRuns();
   app.closeAllConnections();
   fixture.closeAllConnections();
   await Promise.all([

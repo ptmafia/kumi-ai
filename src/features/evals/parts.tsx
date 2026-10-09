@@ -57,7 +57,11 @@ export function EvalUnavailable({ status }: { status: EvalStatus }) {
 }
 
 /** 指标选择：内置指标勾选、阈值、可加多个自定义标准 */
-export function MetricsPicker({ value, onChange, disabled = false }: { value: EvalMetricSpec[]; onChange: (v: EvalMetricSpec[]) => void; disabled?: boolean }) {
+/** 只在评估集里才有「期望」的指标：自动评估评的是真实运行，没有期望输出 / 工具 / 界面，选了也永远不出分 */
+export const EXPECTATION_METRICS: ReadonlySet<EvalMetricKey> = new Set<EvalMetricKey>(["correctness", "tool_correctness", "ui_choice"]);
+
+/** live：给自动评估用（真实运行），需要期望的指标不能新选，已选的写明不会出分 */
+export function MetricsPicker({ value, onChange, disabled = false, live = false }: { value: EvalMetricSpec[]; onChange: (v: EvalMetricSpec[]) => void; disabled?: boolean; live?: boolean }) {
   const byKey = new Map(value.filter((m) => m.key !== "custom").map((m) => [m.key, m]));
   const customs = value.filter((m) => m.key === "custom");
   const toggle = (key: Exclude<EvalMetricKey, "custom">, on: boolean) =>
@@ -69,15 +73,17 @@ export function MetricsPicker({ value, onChange, disabled = false }: { value: Ev
       <ul aria-label={t("评估指标")} className="m-0 flex list-none flex-col gap-1 p-0">
         {BUILTIN.map((key) => {
           const m = byKey.get(key);
+          const setOnly = live && EXPECTATION_METRICS.has(key);
           return (
             <li key={key} className="flex items-start gap-2.5 rounded-md px-1 py-1.5">
-              <Checkbox id={`metric-${key}`} checked={!!m} disabled={disabled} onCheckedChange={(v) => toggle(key, !!v)} className="mt-0.5" />
+              <Checkbox id={`metric-${key}`} checked={!!m} disabled={disabled || (setOnly && !m)} onCheckedChange={(v) => toggle(key, !!v)} className="mt-0.5" />
               <label htmlFor={`metric-${key}`} className="min-w-0 flex-1 cursor-pointer">
                 <span className="block text-ui text-ink">
                   {METRIC_INFO[key].label}
                   {METRIC_INFO[key].needs && <span className="ml-1.5 text-caption text-ink-3">{METRIC_INFO[key].needs}</span>}
                 </span>
                 <span className="block text-caption text-ink-3">{METRIC_INFO[key].help}</span>
+                {setOnly && <span className="block text-caption text-warn-fg">{t("真实运行没有期望可比，这个指标只用于评估集")}</span>}
               </label>
               {m && <ThresholdInput disabled={disabled} value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: METRIC_INFO[key].label })} />}
             </li>
@@ -92,21 +98,21 @@ export function MetricsPicker({ value, onChange, disabled = false }: { value: Ev
               <span className="block text-ui text-ink">{metricLabel(m)}</span>
               <span className="block text-caption text-ink-3">{t("预置标准：没人回答提问时，最终回复是否列出了做的假设和依据")}</span>
             </span>
-            <ThresholdInput value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: metricLabel(m) })} />
-            <Button variant="ghost" size="icon-sm" aria-label={t("删除这个自定义指标")} onClick={() => onChange(value.filter((x) => x.id !== m.id))}>
+            <ThresholdInput disabled={disabled} value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: metricLabel(m) })} />
+            <Button variant="ghost" size="icon-sm" disabled={disabled} aria-label={t("删除这个自定义指标")} onClick={() => onChange(value.filter((x) => x.id !== m.id))}>
               <X />
             </Button>
           </div>
         ) : (
         <div key={m.id} className="flex flex-col gap-1.5 rounded-md border border-border-soft p-2.5">
           <div className="flex items-center gap-2">
-            <Input aria-label={t("自定义指标名称")} value={m.name ?? ""} maxLength={80} placeholder={t("名称，例如：语气专业")} onChange={(e) => setCustom(m.id, { name: e.target.value })} className="min-w-0 flex-1" />
-            <ThresholdInput value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: m.name || METRIC_INFO.custom.label })} />
-            <Button variant="ghost" size="icon-sm" aria-label={t("删除这个自定义指标")} onClick={() => onChange(value.filter((x) => x.id !== m.id))}>
+            <Input disabled={disabled} aria-label={t("自定义指标名称")} value={m.name ?? ""} maxLength={80} placeholder={t("名称，例如：语气专业")} onChange={(e) => setCustom(m.id, { name: e.target.value })} className="min-w-0 flex-1" />
+            <ThresholdInput disabled={disabled} value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: m.name || METRIC_INFO.custom.label })} />
+            <Button variant="ghost" size="icon-sm" disabled={disabled} aria-label={t("删除这个自定义指标")} onClick={() => onChange(value.filter((x) => x.id !== m.id))}>
               <X />
             </Button>
           </div>
-          <Textarea aria-label={t("评判标准")} rows={2} maxLength={4000} value={m.criteria ?? ""} placeholder={t("评判标准，例如：回答使用敬语，不承诺具体的赔偿金额")} onChange={(e) => setCustom(m.id, { criteria: e.target.value })} />
+          <Textarea disabled={disabled} aria-label={t("评判标准")} rows={2} maxLength={4000} value={m.criteria ?? ""} placeholder={t("评判标准，例如：回答使用敬语，不承诺具体的赔偿金额")} onChange={(e) => setCustom(m.id, { criteria: e.target.value })} />
         </div>
         )
       ))}
@@ -128,7 +134,7 @@ export function MetricsPicker({ value, onChange, disabled = false }: { value: Ev
 
 function ThresholdInput({ value, onChange, label, disabled = false }: { value: number; onChange: (v: number) => void; label: string; disabled?: boolean }) {
   return (
-    <label className="flex shrink-0 items-center gap-1 text-caption text-ink-3" title={t("分数达到这个值算通过（0–1）")}>
+    <label className="flex shrink-0 items-center gap-1 text-caption text-ink-3" title={t("分数达到这个值算通过（0–1，默认 0.5）")}>
       {t("通过线")}
       <Input
         aria-label={label}
@@ -207,7 +213,7 @@ export function StartEvalDialog({
           <DialogDescription>
             {kind === "records"
               ? t("直接用真实的运行记录（用户输入、回答、调用的工具与返回）打分，不重新运行 Agent。有这个 Agent 的管理权限时评估它的全部运行（看不到的会话只显示分数），否则只评估你看得到的会话。")
-              : t("让 Agent 逐条回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。")}
+              : t("让 Agent 逐条重新回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。会产生 Agent 和评判模型的调用费用。")}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

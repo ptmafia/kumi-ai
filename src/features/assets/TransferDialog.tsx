@@ -22,12 +22,15 @@ type Person = { id: string; name: string; email: string; role: string };
 export function TransferDialog({
   asset,
   actorIsOwner,
+  workspaceOwner,
   onClose,
   onDone,
 }: {
   asset: { id: string; name: string; kind: AssetKind; ownerId: string };
   /** 操作者是不是这个资产的所有者（是才显示「保留我的编辑权限」） */
   actorIsOwner: boolean;
+  /** 操作者是工作空间所有者：成员页只有所有者进得去，「邀请成员」只给所有者，其余人写「请联系所有者」 */
+  workspaceOwner: boolean;
   onClose: () => void;
   onDone: () => void | Promise<void>;
 }) {
@@ -73,7 +76,7 @@ export function TransferDialog({
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("转移所有权")}</DialogTitle>
-          <DialogDescription>{t("新所有者可以管理、分享和删除它。只能转给不是查看者的工作空间成员。")}</DialogDescription>
+          <DialogDescription>{actorIsOwner ? t("新所有者可以管理、分享和删除它。只能转给角色是所有者或编辑者的成员。") : t("新所有者可以管理、分享和删除它。只能转给角色是所有者或编辑者的成员。原所有者会保留编辑权限。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <NameChip name={asset.name} className="mb-0" />
@@ -86,17 +89,21 @@ export function TransferDialog({
           ) : candidates.length === 0 ? (
             <p className="m-0 flex flex-wrap items-center gap-2 text-ui text-ink-3">
               {t("工作空间里没有可以接收的成员：接收人必须是所有者或编辑者。")}
-              {/* 死路给出口（日文评审 #18）：去成员页邀请 */}
-              <Button
-                variant="link"
-                size="sm"
-                onClick={() => {
-                  onClose();
-                  go({ name: "settings", tab: "members" });
-                }}
-              >
-                {t("邀请成员")}
-              </Button>
+              {/* 死路给出口（日文评审 #18）：去成员页邀请——成员页只有工作空间所有者进得去，其余人写找谁 */}
+              {workspaceOwner ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    go({ name: "settings", tab: "members" });
+                  }}
+                >
+                  {t("邀请成员")}
+                </Button>
+              ) : (
+                <span>{t("请联系工作空间所有者邀请成员或调整角色。")}</span>
+              )}
             </p>
           ) : (
             <div className="flex flex-col gap-3">
@@ -115,6 +122,9 @@ export function TransferDialog({
                   <Checkbox checked={includeContents} onCheckedChange={(v) => setIncludeContents(!!v)} />
                   {actorIsOwner ? t("同时转移目录里我拥有的内容") : t("同时转移目录里原所有者拥有的内容")}
                 </label>
+              )}
+              {asset.kind === "folder" && !includeContents && (
+                <p className="m-0 text-caption text-ink-3">{t("不勾选时只转移目录本身，里面的内容仍归原所有者。")}</p>
               )}
             </div>
           )}

@@ -14,7 +14,7 @@ export const publicLinksEnabled = (settings: Bootstrap["settings"]) => (settings
 /** 公开链接的开关（纯展示，可静态渲染测试） */
 export function PublicLinksToggle({ enabled, busy, onChange }: { enabled: boolean; busy: boolean; onChange: (v: boolean) => void }) {
   return (
-    <SwitchRow title={t("允许公开链接")} description={t("任何持有公开链接的人无需登录即可查看页面、文件和消息；关闭后所有公开链接立即失效。")}>
+    <SwitchRow title={t("允许公开链接")} description={t("打开后，对资产有「可管理」权限的人可以创建公开链接，拿到链接的任何人不用登录就能只读查看。关闭后所有公开链接暂时打不开，重新打开后未过期的会恢复。")}>
       <Switch checked={enabled} disabled={busy} onCheckedChange={onChange} aria-label={t("允许公开链接")} />
     </SwitchRow>
   );
@@ -25,7 +25,7 @@ export function publicLinksConfirm(next: boolean, activeLinks: number | null): {
   if (next)
     return {
       title: t("允许公开链接？"),
-      description: t("开启后，成员可以为页面、文件和消息创建公开链接。知道链接的任何人无需登录即可查看，请只分享可以公开的内容。"),
+      description: t("开启后，对资产有「可管理」权限的人可以为它创建公开链接（只有页面、文件这类能单独查看的内容能公开）。知道链接的任何人无需登录即可查看，请只分享可以公开的内容。"),
       confirmLabel: t("允许公开链接"),
       tone: "primary",
     };
@@ -99,7 +99,7 @@ export function SharingPage({ data, refresh }: { data: Bootstrap; refresh: () =>
           confirmLabel={confirm.confirmLabel}
           tone={confirm.tone}
           errorPrefix={t("保存失败：")}
-          successMessage={pending ? t("已允许公开链接") : t("已关闭公开链接，已有的公开链接全部失效")}
+          successMessage={pending ? t("已允许公开链接") : t("已关闭公开链接；重新开启后，未过期的链接会恢复")}
           onConfirm={() => apply(pending!)}
         />
       )}

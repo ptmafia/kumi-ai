@@ -36,6 +36,8 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
   const dirty =
     form.mode !== base.mode || form.url.trim() !== base.url || form.template.trim() !== base.template || form.key !== "";
   const canSubmit = dirty && !saving;
+  // E2B 与自建执行服务共用一份已存的密钥：换了方式就不算「已保存」，要重新填（设置清晰度走查 W-05）
+  const keySaved = data.settings.hasSandboxKey && form.mode === base.mode;
   const guard = useDiscardGuard({
     active: dirty,
     onDiscard: () => setForm(base),
@@ -46,7 +48,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     if (submitting.current) return;
     submitting.current = true;
     try {
-      const problem = validateSandboxForm(form, { hasKey: data.settings.hasSandboxKey });
+      const problem = validateSandboxForm(form, { hasKey: keySaved });
       if (problem) {
         setError(problem);
         document.getElementById(form.mode === "e2b" ? "sandbox-key" : "sandbox-url")?.focus();
@@ -74,7 +76,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     <>
       <SettingsHeader
         title={t("执行服务")}
-        description={t("Agent 执行命令、读写文件和运行技能脚本都在这里的隔离环境里进行。")}
+        description={t("Agent 跑命令、处理文件、运行技能里的脚本、做应用，都在这里设置的隔离环境里进行；没有执行服务，这些能力都用不了。")}
       />
       <form
         noValidate
@@ -85,7 +87,7 @@ export function SandboxPage({ data, refresh }: { data: Bootstrap; refresh: () =>
           void save();
         }}
       >
-        <SandboxFields form={form} hasKey={data.settings.hasSandboxKey} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
+        <SandboxFields form={form} hasKey={keySaved} keyFromOtherMode={data.settings.hasSandboxKey && !keySaved && form.mode !== "cloudflare"} cloudflareAvailable={!!data.settings.cloudflare?.sandbox} error={error} onChange={set} />
         <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
           {t("沙箱里执行命令、读写文件默认不用逐次确认（可以在 Agent 的「沙箱工具」里改），运行技能脚本每次都要确认。Kumi 本身不会运行上传的 Shell、Python 或 JavaScript。")}
         </p>

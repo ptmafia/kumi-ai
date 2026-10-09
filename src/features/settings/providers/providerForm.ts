@@ -185,10 +185,10 @@ export function providerPills(r: Resource): Pill[] {
   const d = r.data ?? {};
   return [
     { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
-    r.hasSecret ? { tone: "ok", icon: "shield", label: t("密钥已加密保存") } : { tone: "warn", icon: "alert", label: t("尚未设置密钥") },
-    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理") }] : []),
-    ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("图片") }] : []),
-    { tone: "neutral", icon: null, label: contextLabel(d.contextWindow ?? 128000) },
+    r.hasSecret ? { tone: "ok", icon: "shield", label: t("API Key 已保存") } : { tone: "warn", icon: "alert", label: t("还没填 API Key") },
+    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("深度思考"), title: t("能先想清楚再回答；在 Agent 的「高级 → 模型与运行」里设深度") }] : []),
+    ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("能看图片"), title: t("会话里发的图片它能看懂") }] : []),
+    { tone: "neutral", icon: null, label: contextLabel(d.contextWindow ?? 128000), title: t("一次能读进的内容上限（按 token 计，1 个 token 约 1 个汉字）。会话越长、附件越大，越需要它大") },
   ];
 }
 

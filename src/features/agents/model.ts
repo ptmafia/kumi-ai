@@ -125,13 +125,13 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   soloMode: t("Solo 模式"),
   interactiveUi: t("交互卡片"),
   providerId: t("模型连接"),
-  model: t("模型名称覆盖"),
+  model: t("指定模型"),
   maxTurns: t("最大轮数"),
-  maxTokens: t("单轮最大输出 tokens"),
-  timeoutSeconds: t("运行时限"),
-  approvalTimeoutSeconds: t("单次审批等待上限"),
-  reasoningLevel: t("推理档位"),
-  temperature: "Temperature",
+  maxTokens: t("单次回复长度上限"),
+  timeoutSeconds: t("运行时间上限"),
+  approvalTimeoutSeconds: t("等你处理的时长上限"),
+  reasoningLevel: t("深度思考"),
+  temperature: t("回答的随机性"),
   status: t("状态"),
 };
 
@@ -280,6 +280,8 @@ function parseNumberField(field: NumberField, raw: string): number | null {
 }
 function numberError(field: NumberField): string {
   const s = NUMBER_FIELDS[field];
+  // 运行时间上限、等你处理的时长上限按分钟填（数据里是秒，src/features/agents/runtime.ts 的 MINUTE_FIELDS）
+  if (field === "timeoutSeconds" || field === "approvalTimeoutSeconds") return t("请填写 {min}–{max} 之间的分钟数", { min: Math.round((s.min / 60) * 100) / 100, max: s.max / 60 });
   return s.integer ? t("请填写 {min}–{max} 之间的整数", { min: s.min, max: s.max }) : t("请填写 {min}–{max} 之间的数值", { min: s.min, max: s.max });
 }
 

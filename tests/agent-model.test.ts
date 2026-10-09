@@ -104,10 +104,14 @@ test("FIELD_LABEL：字段名的唯一来源，与表单上的标签一致（单
   assert.equal(FIELD_LABEL.prompt, "它负责做什么");
   assert.equal(FIELD_LABEL.description, "一句话介绍");
   assert.equal(FIELD_LABEL.avatar, "头像");
-  assert.equal(FIELD_LABEL.timeoutSeconds, "运行时限");
-  assert.equal(FIELD_LABEL.approvalTimeoutSeconds, "单次审批等待上限");
+  assert.equal(FIELD_LABEL.timeoutSeconds, "运行时间上限");
+  assert.equal(FIELD_LABEL.approvalTimeoutSeconds, "等你处理的时长上限");
   assert.equal(FIELD_LABEL.memoryWrite, "允许保存记忆");
-  assert.equal(FIELD_LABEL.model, "模型名称覆盖");
+  assert.equal(FIELD_LABEL.model, "指定模型");
+  // 设置清晰度走查：不露 Temperature / tokens 这类术语
+  assert.equal(FIELD_LABEL.temperature, "回答的随机性");
+  assert.equal(FIELD_LABEL.maxTokens, "单次回复长度上限");
+  assert.equal(FIELD_LABEL.reasoningLevel, "深度思考");
 });
 
 test("isDirty：名称首尾空白、空的开场问题、数字写法差异（12 与 12.0）都不算改动", () => {
@@ -160,9 +164,10 @@ test("validateAgent：数字字段的空值、非数字、小数（整数字段�
   assert.equal(validateAgent({ ...valid(), maxTurns: "12.0" }).maxTurns, undefined);
   assert.equal(draftToPayload({ ...valid(), maxTurns: "12.0" }).data.maxTurns, 12);
   assert.equal(validateAgent({ ...valid(), maxTokens: "255" }).maxTokens, "请填写 256–32000 之间的整数");
-  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "21601" }).timeoutSeconds, "请填写 15–21600 之间的整数");
+  // 时长字段按分钟填（数据里是秒）：报错写分钟
+  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "21601" }).timeoutSeconds, "请填写 0.25–360 之间的分钟数");
   assert.equal(validateAgent({ ...valid(), timeoutSeconds: "21600" }).timeoutSeconds, undefined);
-  assert.equal(validateAgent({ ...valid(), approvalTimeoutSeconds: "29" }).approvalTimeoutSeconds, "请填写 30–3600 之间的整数");
+  assert.equal(validateAgent({ ...valid(), approvalTimeoutSeconds: "29" }).approvalTimeoutSeconds, "请填写 0.5–60 之间的分钟数");
   assert.equal(validateAgent({ ...valid(), temperature: "2.1" }).temperature, "请填写 0–2 之间的数值");
   assert.equal(validateAgent({ ...valid(), temperature: "0" }).temperature, undefined);
   assert.equal(validateAgent({ ...valid(), temperature: ".5" }).temperature, undefined);

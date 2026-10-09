@@ -112,7 +112,7 @@ export function HandoverDetails({
           {candidates.length > 0 ? (
             <MemberPicker label={t("选择接收人")} placeholder={t("选择接收人…")} value={transferTo} onChange={onPick} people={candidates} />
           ) : (
-            <span className="block rounded-md bg-warn-bg px-3 py-2 text-warn-fg">{t("没有可以接收资产的成员（查看者不能接收）。请先邀请一位编辑者。")}</span>
+            <span className="block rounded-md bg-warn-bg px-3 py-2 text-warn-fg">{t("没有可以接收资产的成员：接收人必须是所有者或编辑者。请先邀请一位编辑者，或把一位成员改为编辑者。")}</span>
           )}
         </span>
       )}

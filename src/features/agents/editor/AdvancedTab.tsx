@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { memoryFlags, setMemoryWrite } from "../../../../shared/agent-memory";
 import type { AgentConfig } from "../../../../shared/types";
@@ -12,7 +12,7 @@ import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
-import { REASONING_OPTIONS, rangeHelp, readableSeconds, reasoningHint } from "../runtime";
+import { MINUTE_FIELDS, REASONING_OPTIONS, minutesToSeconds, rangeHelp, readableSeconds, reasoningHint, secondsToMinutes } from "../runtime";
 import { fieldDomId, type AdvancedGroup } from "../sections";
 import { PromptTemplatesEditor } from "./BasicSections";
 import { AutoApproveList } from "./CapabilitySections";
@@ -31,13 +31,13 @@ export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   }
   if (group === "limits") {
     const sec = Number(d.timeoutSeconds.trim());
-    return t("{turns} 轮 · {time} · 推理{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
+    return t("最多 {turns} 轮 · {time} · 深度思考{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
   }
   const n = cleanTemplates(d.promptTemplates).length;
   return n === 1 ? t("1 条") : t("{n} 条", { n });
 }
 
-const GROUP_TITLE: Record<AdvancedGroup, string> = { permissions: t("权限"), limits: t("运行限制"), templates: FIELD_LABEL.promptTemplates };
+const GROUP_TITLE: Record<AdvancedGroup, string> = { permissions: t("权限"), limits: t("模型与运行"), templates: FIELD_LABEL.promptTemplates };
 
 /**
  * 「高级」页签（spec 2026-10-09-agent-create §4）：一般不用改。权限、运行限制、提示词模板三组，默认收起，标题行写着摘要；
@@ -146,25 +146,40 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
   );
 }
 
-/** 数字字段：失焦时校验，超出范围在字段下方标红并写明范围；空值就是错误，不再变成 0（spec §9.5）。 */
-function NumberInput({ form, field, readOnly }: { form: AgentForm; field: NumberField; readOnly: boolean }) {
+/**
+ * 数字字段：失焦时校验，超出范围在字段下方标红并写明范围；空值就是错误，不再变成 0（spec §9.5）。
+ * 时长字段按分钟填（MINUTE_FIELDS），数据里仍存秒：输入框里的文字单独记着，免得「1.」这类正在输入的值被换算吞掉。
+ */
+function NumberInput({ form, field, readOnly, note }: { form: AgentForm; field: NumberField; readOnly: boolean; note?: string }) {
   const spec = NUMBER_FIELDS[field];
-  // 运行时间上限按秒填，旁边写成易读的「6 小时」
-  const sec = Number(form.draft[field]);
-  const help = field === "timeoutSeconds" && form.draft[field].trim() && Number.isFinite(sec) && sec > 0 ? [rangeHelp(field), t("现在是 {time}。", { time: readableSeconds(sec) })].join(" ") : rangeHelp(field);
+  const minutes = MINUTE_FIELDS.has(field);
+  const stored = form.draft[field];
+  const [text, setText] = useState(() => (minutes ? secondsToMinutes(stored) : stored));
+  // 外部改了值（撤销、合并别人的改动、恢复版本）时跟上；自己输入的那份换算回去相同就不动
+  useEffect(() => {
+    if (minutes && minutesToSeconds(text) !== stored) setText(secondsToMinutes(stored));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored, minutes]);
+  const sec = Number(stored);
+  const now = minutes && stored.trim() && Number.isFinite(sec) && sec > 0 ? t("现在是 {time}。", { time: readableSeconds(sec) }) : null;
+  const help = [rangeHelp(field), now, note].filter(Boolean).join(" ");
   return (
-    <FormField field={field} label={FIELD_LABEL[field]} help={help} error={form.shown[field]}>
+    <FormField field={field} label={minutes ? t("{label}（分钟）", { label: FIELD_LABEL[field] }) : FIELD_LABEL[field]} help={help} error={form.shown[field]}>
       {(a) => (
         <Input
           {...a}
           type="number"
-          inputMode={spec.integer ? "numeric" : "decimal"}
-          min={spec.min}
-          max={spec.max}
-          step={spec.step}
-          value={form.draft[field]}
+          inputMode={spec.integer && !minutes ? "numeric" : "decimal"}
+          min={minutes ? Math.round((spec.min / 60) * 100) / 100 : spec.min}
+          max={minutes ? spec.max / 60 : spec.max}
+          step={minutes ? "any" : spec.step}
+          value={minutes ? text : stored}
           readOnly={readOnly}
-          onChange={(e) => form.set(field, e.target.value)}
+          onChange={(e) => {
+            if (!minutes) return form.set(field, e.target.value);
+            setText(e.target.value);
+            form.set(field, minutesToSeconds(e.target.value));
+          }}
           onBlur={() => form.touch(field)}
         />
       )}
@@ -179,14 +194,14 @@ function Limits({ form, readOnly, data }: SectionProps) {
   return (
     <div className="flex flex-col gap-4 pt-3">
       {d.providerId !== "demo" && (
-        <FormField field="model" label={FIELD_LABEL.model} help={t("可选。留空时使用模型连接里的默认模型。")} error={form.shown.model}>
+        <FormField field="model" label={FIELD_LABEL.model} help={t("一般留空，用模型连接里设好的模型。同一个连接下想换另一个模型时，填服务商给的模型名。")} error={form.shown.model}>
           {(a) => (
             <Input
               {...a}
               value={d.model}
               maxLength={LIMITS.model}
               readOnly={readOnly}
-              placeholder={t("使用连接的默认模型")}
+              placeholder={t("留空：用连接里设好的模型")}
               onChange={(e) => form.set("model", e.target.value)}
               onBlur={() => form.touch("model")}
             />
@@ -194,7 +209,7 @@ function Limits({ form, readOnly, data }: SectionProps) {
         </FormField>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("档位越高思考越久、成本越高。")}>
+        <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("越高想得越久、回答越慢、费用越高。会话里可以只对某一条消息调高。")}>
           {(a) => (
             <Pick
               label={FIELD_LABEL.reasoningLevel}
@@ -206,7 +221,8 @@ function Limits({ form, readOnly, data }: SectionProps) {
             />
           )}
         </FormField>
-        <NumberInput form={form} field="temperature" readOnly={readOnly} />
+        {/* 深度思考打开时，Anthropic 等模型不接受随机性（server/engine/generation.ts）：写明，不让它悄悄不生效 */}
+        <NumberInput form={form} field="temperature" readOnly={readOnly} note={d.reasoningLevel !== "off" && !hint ? t("深度思考打开时，部分模型会忽略这项。") : undefined} />
         <NumberInput form={form} field="maxTurns" readOnly={readOnly} />
         <NumberInput form={form} field="timeoutSeconds" readOnly={readOnly} />
         <NumberInput form={form} field="maxTokens" readOnly={readOnly} />

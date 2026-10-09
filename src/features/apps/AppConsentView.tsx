@@ -55,15 +55,15 @@ export function AppConsentView({
           {plainPage
             ? t("这个应用只是一个页面，不会代你做任何操作")
             : !update
-            ? t("这个应用会以你的身份")
+            ? t("这个应用会以你的身份：")
             : detail.install.pendingScopes.length > 0
               ? t("新版本申请了新的权限")
               : detail.install.toolsChanged
-                ? t("新版本的工具或可访问的外部主机有变化，确认前工具暂停")
+                ? t("新版本给 Agent 的工具或它能访问的外部网站有变化；确认前，Agent 暂时不能用这些工具")
                 : t("请为应用重新选择 Agent（之前选的已不可用）")}
         </p>
         {detail.permissions.length === 0 ? (
-          !plainPage && <p className="m-0 text-caption text-ink-3">{t("不需要任何权限，只是一个页面。")}</p>
+          !plainPage && <p className="m-0 text-caption text-ink-3">{t("不需要访问你的数据。")}</p>
         ) : (
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-ui text-ink-2">
             {detail.permissions.map((p) => (
@@ -90,11 +90,12 @@ export function AppConsentView({
       {slots.length > 0 && (
         <section className="flex flex-col gap-3">
           <p className="m-0 text-ui font-medium text-ink">{t("为应用选择 Agent")}</p>
-          {detail.agents.length === 0 && <p className="m-0 text-caption text-warn-fg">{t("这个工作空间还没有 Agent，先去创建一个。")}</p>}
+          <p className="m-0 text-caption text-ink-3">{t("应用会以你的身份和这个 Agent 对话，用的是它的模型和工具，会产生对应的模型费用。之后要换，先卸载再重新安装。")}</p>
+          {detail.agents.length === 0 && <p className="m-0 text-caption text-warn-fg">{t("这个工作空间还没有 Agent，请先在「Agent」里新建一个。")}</p>}
           {slots.map(([slot, s]) => (
             <label key={slot} className="flex flex-col gap-1.5 text-caption text-ink-3">
-              {s.description || slot}
-              <AgentCombobox label={t("插槽 {slot}", { slot })} placeholder={t("选择一个 Agent")} value={bound(slot) ?? ""} onChange={(v) => onBind(slot, v)} agents={detail.agents} />
+              {s.description || t("应用要用的 Agent（{slot}）", { slot })}
+              <AgentCombobox label={t("为「{name}」选择 Agent", { name: s.description || slot })} placeholder={t("选择一个 Agent")} value={bound(slot) ?? ""} onChange={(v) => onBind(slot, v)} agents={detail.agents} />
             </label>
           ))}
         </section>
@@ -107,6 +108,7 @@ export function AppConsentView({
       )}
       {/* 操作右对齐、取消在主按钮左边（docs/ui-patterns.md「按钮位置」） */}
       <div className="flex items-center justify-end gap-2">
+        {!ready && !busy && slots.length > 0 && <span className="text-caption text-ink-3">{t("先为每一项选择一个 Agent")}</span>}
         <Button variant="ghost" onClick={onCancel}>
           {t("取消")}
         </Button>

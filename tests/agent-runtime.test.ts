@@ -8,28 +8,29 @@ import { draftFromConfig } from "../src/features/agents/model.ts";
 
 const p = (id: string, data: any) => ({ id, kind: "provider", name: "团队默认模型", data }) as any;
 
-test("providerOptions：演示模型排第一；选项写出模型、协议与是否支持推理；已删除的连接留一个占位选项", () => {
+test("providerOptions：演示模型排第一；选项写出模型、协议与是否支持深度思考；已删除的连接留一个占位选项", () => {
   const res = [p("prov_1", { model: "gpt-5", protocol: "openai", supportsReasoning: true }), p("prov_2", { model: "claude", protocol: "anthropic" })];
   const opts = providerOptions(res, "demo");
   assert.deepEqual(opts.map((o) => o.value), ["demo", "prov_1", "prov_2"]);
   assert.equal(opts[0].label, "演示模型 · 固定流程，无真实模型调用");
-  assert.equal(opts[1].label, "团队默认模型 · gpt-5 · OpenAI 兼容 · 支持推理");
-  assert.equal(opts[2].label, "团队默认模型 · claude · Anthropic · 不支持推理");
+  assert.equal(opts[1].label, "团队默认模型 · gpt-5 · OpenAI 兼容 · 支持深度思考");
+  assert.equal(opts[2].label, "团队默认模型 · claude · Anthropic · 不支持深度思考");
   assert.deepEqual(providerOptions(res, "prov_gone").at(-1), { value: "prov_gone", label: "已删除的模型连接" });
 });
 
-test("reasoningHint：所选连接不支持推理时提示档位不会生效；支持时不提示（spec §9.2）", () => {
+test("reasoningHint：所选连接不支持深度思考时提示不生效、并说去哪里换；支持时不提示（spec §9.2）", () => {
   const res = [p("prov_1", { supportsReasoning: true }), p("prov_2", { supportsReasoning: false })];
   assert.equal(reasoningHint("prov_1", res), null);
-  assert.equal(reasoningHint("prov_2", res), "这个模型连接不支持推理，档位不会生效");
-  assert.equal(reasoningHint("demo", res), "演示模型不使用推理，档位不会生效");
+  assert.equal(reasoningHint("prov_2", res), "这个模型连接不支持深度思考，这项不生效。可以在「工作空间设置 → 模型连接」里换一个支持的模型。");
+  assert.equal(reasoningHint("demo", res), "演示模型不会深度思考，这项不生效");
   assert.equal(reasoningHint("prov_gone", res), null);
 });
 
-test("rangeHelp：范围与单位写进说明，后面接基线的说明文字（字段名取自 FIELD_LABEL，不带单位）", () => {
-  assert.equal(rangeHelp("maxTurns"), "范围 1–200。一轮包含一次模型响应及其工具调用。");
-  assert.equal(rangeHelp("maxTokens"), "范围 256–32000。");
-  assert.equal(rangeHelp("timeoutSeconds"), "范围 15–21600 秒（最长 6 小时）。只算 Agent 实际干活的时间，等你确认或回答的时间不算。");
+test("rangeHelp：先说它管什么、调了会怎样，再写范围；时长按分钟填、范围写成易读的时长（字段名取自 FIELD_LABEL，不带单位）", () => {
+  assert.equal(rangeHelp("maxTurns"), "Agent 最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 1–200。");
+  assert.match(rangeHelp("maxTokens"), /长报告被截断时调大。范围 256–32000。$/);
+  assert.equal(rangeHelp("timeoutSeconds"), "一次运行最多干多久，按分钟填，范围 15 秒–6 小时。等你确认或回答的时间不算。");
+  assert.match(rangeHelp("approvalTimeoutSeconds"), /按不同意处理、提问按没人回答处理/);
   assert.equal(REASONING_OPTIONS.length, 7);
 });
 
@@ -48,7 +49,7 @@ test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明
   assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
   assert.match(html, /一般不用改。需要时再展开。/);
   assert.match(html, /Solo 开 · 1 个免确认工具/);
-  assert.match(html, /200 轮 · 6 小时 · 推理关闭/);
+  assert.match(html, /最多 200 轮 · 6 小时 · 深度思考关闭/);
   assert.match(html, /0 条/);
   assert.doesNotMatch(html, /aria-label="Solo 模式"/, "收起时不渲染开关");
 });

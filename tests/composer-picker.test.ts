@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Composer } from "../src/features/conversation/Composer.tsx";
+import { Composer, approvalChoices } from "../src/features/conversation/Composer.tsx";
 import { SlashPickerView, slashRows } from "../src/features/conversation/SlashPicker.tsx";
 import { RunStatusBar, runStatusCounts } from "../src/features/conversation/RunStatus.tsx";
 import type { SlashCommand } from "../src/features/conversation/slash.ts";
@@ -44,27 +44,28 @@ test("/ 选择与 @ 选择是同一个列表组件：同样的外框、搜索提
   assert.match(slash, /没有匹配「复盘」的技能或模板/);
 });
 
-test("提示语教用法；底栏「+」菜单、当前 Agent、推理深度、确认方式依次排列，发送在最右", () => {
+test("提示语教用法；底栏「+」菜单、当前 Agent、深度思考、确认方式依次排列，发送在最右", () => {
   const html = render({
     commands,
     onAddReference: noop,
     onAttach: noop,
     agent: h("span", { "data-agent-slot": true }, "客服助手"),
     reasoning: { value: null, agentLevel: "medium", onChange: noop },
-    approval: { value: "sandbox", canChange: true, onChange: noop },
+    approval: { value: "sandbox", canChange: true, onChange: noop, sandbox: true },
   });
   assert.match(html, /placeholder="给 Agent 发消息，@ 引用资产，\/ 使用技能或模板"/);
   const order = ["aria-label=\"添加附件、引用资产、使用技能或模板\"", "data-agent-slot", "data-reasoning", "data-approval-mode", "aria-label=\"发送\""].map((s) => html.indexOf(s));
   assert.ok(order.every((x) => x > 0), JSON.stringify(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.match(html, /推理：中/);
-  assert.match(html, /沙箱内自动/);
+  assert.match(html, /深度思考：中/);
+  assert.match(html, /外部操作才确认/);
+  assert.doesNotMatch(html, /沙箱|Solo/, "按结果命名，不露沙箱 / Solo");
 });
 
-test("推理深度只在传了 reasoning 时显示（模型支持推理时由调用方传）；改过的高亮并说明只对这一条生效", () => {
+test("深度思考只在传了 reasoning 时显示（模型支持时由调用方传）；改过的高亮并说明只对这一条生效", () => {
   assert.doesNotMatch(render({}), /data-reasoning/);
   const html = render({ reasoning: { value: "high", agentLevel: "off", onChange: noop } });
-  assert.match(html, /推理：高/);
+  assert.match(html, /深度思考：高/);
   assert.match(html, /data-reasoning="override"/);
   assert.match(html, /只对这一条消息生效/);
 });
@@ -72,7 +73,7 @@ test("推理深度只在传了 reasoning 时显示（模型支持推理时由调
 test("确认方式：没有编辑 Agent 权限时只读显示，并说明谁能改", () => {
   const html = render({ approval: { value: "solo", canChange: false } });
   assert.match(html, /data-approval-mode="solo"/);
-  assert.match(html, /全自动 Solo/);
+  assert.match(html, /全自动/);
   assert.match(html, /只有能编辑这个 Agent 的人能改/);
 });
 
@@ -122,4 +123,14 @@ test("输入框底栏的运行状态：数失败、等你处理，写总时长�
   const idle = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 0, failed: 0, awaiting: 0 }, startedAt: null, scrollRoot: null }));
   assert.match(idle, /运行中/);
   assert.doesNotMatch(idle, /<button/);
+});
+
+test("确认方式：Agent 没有执行环境工具时只列「逐次确认 / 全自动」，「外部操作才确认」显示成「逐次确认」（两者此时完全一样）", () => {
+  assert.deepEqual(approvalChoices("sandbox", false).options.map((o) => o.value), ["ask", "solo"]);
+  assert.equal(approvalChoices("sandbox", false).shown, "ask");
+  assert.equal(approvalChoices("solo", false).shown, "solo");
+  assert.deepEqual(approvalChoices("sandbox", true).options.map((o) => o.value), ["ask", "sandbox", "solo"]);
+  const html = render({ approval: { value: "sandbox", canChange: true, onChange: noop, sandbox: false } });
+  assert.match(html, /data-approval-mode="ask"/);
+  assert.match(html, /逐次确认/);
 });

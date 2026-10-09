@@ -173,5 +173,6 @@ const dict: Record<string, string> = {
   "audit::数据表删除行": "データテーブルの行を削除",
   "audit::导出数据表": "データテーブルをエクスポート",
   "{column}：{value}": "{column}：{value}",
+  "这张表只允许添加的人修改自己的行": "この表では、自分が追加した行だけを編集できます",
 };
 export default dict;

@@ -237,7 +237,7 @@ export function IntegrationDrawer({
       {guard.dialog}
       <IntegrationPublishDialog integration={resource} mode={publishMode} onClose={() => setPublishMode(null)} onDone={() => refresh().catch(() => {})} />
       {canEditRole(role) && (
-        <BindAgentsDialog integration={resource} open={binding} onClose={() => setBinding(false)} onBound={() => refresh().catch(() => {})} />
+        <BindAgentsDialog integration={resource} draft={resource.data?.status !== "ready"} perUser={configOf(resource).credentialScope === "user"} open={binding} onClose={() => setBinding(false)} onBound={() => refresh().catch(() => {})} />
       )}
     </>
   );

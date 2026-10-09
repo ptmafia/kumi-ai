@@ -804,7 +804,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         }
       : undefined,
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true, ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {

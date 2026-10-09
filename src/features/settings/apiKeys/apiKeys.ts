@@ -58,7 +58,7 @@ export const KEY_EXPIRY_OPTIONS: { value: string; label: string }[] = [
   { value: "365", label: t("1 年") },
   { value: "0", label: t("长期有效") },
 ];
-export const EMPTY_KEY: ApiKeyDraft = { name: "", role: "editor", agentIds: [], days: "90" };
+export const EMPTY_KEY: ApiKeyDraft = { name: "", role: "member", agentIds: [], days: "90" };
 export const MAX_KEY_AGENTS = 50;
 
 export function validateApiKey(d: ApiKeyDraft): Partial<Record<"name" | "days", string>> {

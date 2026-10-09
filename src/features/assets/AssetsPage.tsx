@@ -455,7 +455,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           onSaved={() => void reload()}
         />
       )}
-      {pending?.type === "transfer" && <TransferDialog asset={pending.item} actorIsOwner={pending.item.ownerId === data.user.id} onClose={() => setPending(null)} onDone={reload} />}
+      {pending?.type === "transfer" && <TransferDialog asset={pending.item} actorIsOwner={pending.item.ownerId === data.user.id} workspaceOwner={data.workspace.role === "owner"} onClose={() => setPending(null)} onDone={reload} />}
       {pending?.type === "delete" &&
         (() => {
           const item = pending.item;

@@ -97,7 +97,7 @@ test("oauthHint：刚点过授权时提示回来点连接测试；授权待确�
 test("McpToolsPanel：用共用的多选列表——「已选 n / 共 m」、超过 8 个有搜索、限高滚动、已启用的排前面；新发现的工具不勾选；满 60 个后没勾的禁用并写明原因", () => {
   const html = renderToStaticMarkup(h(McpToolsPanel, { tools: TOOLS, enabled: [], onToggle() {}, readOnly: false }));
   assert.match(html, /已选 0 \/ 共 2/);
-  assert.match(html, /只有勾选的工具能被绑定这个服务的 Agent 使用/);
+  assert.match(html, /勾选允许 Agent 使用的工具，点「保存」后生效。新发现的工具默认不勾选。/);
   assert.doesNotMatch(html, /type="search"/);
   const nine = Array.from({ length: 9 }, (_, i) => ({ name: `tool_${i}`, description: "说明 " + i }));
   const searchable = renderToStaticMarkup(h(McpToolsPanel, { tools: nine, enabled: ["tool_8"], onToggle() {}, readOnly: false }));

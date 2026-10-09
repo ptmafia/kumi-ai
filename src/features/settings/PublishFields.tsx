@@ -31,14 +31,14 @@ export function PublishToggle({
     <>
     <SwitchRow
       title={t("启用应用发布")}
-      description={t("开启后，Agent 可以把沙箱里构建好的站点发布上线（每次需要你确认），资产库里的 HTML 页面与项目包也可以直接发布。")}
+      description={t("开启后，Agent 做好的应用可以发布上线（每次都要你确认），资产库里的页面也能直接发布。发布后，拿到地址的人都能打开。")}
     >
       <Switch checked={enabled} disabled={busy} onCheckedChange={onChange} aria-label={t("启用应用发布")} />
     </SwitchRow>
     {pathMode && (
       <p className="m-0 rounded-md bg-warn-bg px-3 py-2 text-caption text-warn-fg">
         {/* {name} 是 URL 模板里的字面占位符：不传参数，原样保留 */}
-        {t("当前用路径形式发布，应用之间没有完全隔离（能读到彼此的浏览器存储），会话里也不能显示应用的工具界面。正式使用前，请让平台管理员改成子域名形式。")}
+        {t("现在的发布方式下，应用之间隔离不完整（一个应用能读到另一个应用存在浏览器里的数据），会话里也显示不了应用的界面。正式使用前，请平台管理员改成每个应用一个独立域名。")}
       </p>
     )}
     </>

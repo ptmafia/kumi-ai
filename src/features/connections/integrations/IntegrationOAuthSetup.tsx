@@ -88,7 +88,7 @@ export function OAuthSetupSteps({
   return (
     <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("OAuth 设置步骤")}>
       <Step n={1} title={t("在平台创建 OAuth 应用")} done={steps.app} active={steps.current === "app"}>
-        <p className="m-0 text-caption text-ink-2">{t("在「{name}」的开发者后台创建一个 OAuth 应用，把下面的回调地址填进去，并开通这些权限。", { name: resource.name })}</p>
+        <p className="m-0 text-caption text-ink-2">{t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，把下面的「回调地址」原样粘贴进去，勾选下面列出的权限。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。", { name: resource.name })}</p>
         {docs && (
           <a href={docs} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
             {t("平台文档")}
@@ -96,7 +96,7 @@ export function OAuthSetupSteps({
           </a>
         )}
         {redirectUri && <CopyLine label={t("回调地址")} value={redirectUri} />}
-        {!!oauth?.scopes?.length && <CopyLine label={t("需要的权限（scope）")} value={oauth.scopes.join(" ")} />}
+        {!!oauth?.scopes?.length && <CopyLine label={t("需要勾选的权限（平台里叫 scope，可以整段复制）")} value={oauth.scopes.join(" ")} />}
       </Step>
 
       <Step n={2} title={t("填写 Client ID 与 Client Secret")} done={steps.credentials} active={steps.current === "app" || steps.current === "credentials"}>
@@ -110,13 +110,13 @@ export function OAuthSetupSteps({
               if (await onSaveApp({ clientId: clientId.trim(), clientSecret: clientSecret.trim() })) setClientSecret("");
             }}
           >
-            <FormRow id={`int-oauth-cid-${resource.id}`} label="Client ID" help={steps.credentials && changed ? t("换 Client ID 后，已有的授权和成员的连接都会清空，需要重新连接。") : undefined}>
+            <FormRow id={`int-oauth-cid-${resource.id}`} label="Client ID" help={steps.credentials ? t("换 Client ID 后，已有的授权和成员的连接都会清空，需要重新连接。") : undefined}>
               {(a11y) => <Input {...a11y} value={clientId} spellCheck={false} autoComplete="off" className="font-mono" onChange={(e) => setClientId(e.target.value)} />}
             </FormRow>
             <FormRow
               id={`int-oauth-secret-${resource.id}`}
               label="Client Secret"
-              help={resource.hasSecret ? t("已保存，留空则不变。") : t("公开客户端（只用 PKCE）可以不填。")}
+              help={resource.hasSecret ? t("已保存，留空则不变。") : t("平台给了 Client Secret 就填上；平台说明不需要（公开客户端）时可以留空。")}
             >
               {(a11y) => <Input {...a11y} type="password" autoComplete="new-password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} />}
             </FormRow>

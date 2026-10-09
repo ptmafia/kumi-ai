@@ -348,7 +348,7 @@ function CaseDrawer({ initial, onClose, onSave }: { initial: EvalSetCase | null;
             <Textarea rows={5} maxLength={20_000} value={expected} onChange={(e) => setExpected(e.target.value)} />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（用逗号分隔）")}</span>
+            <span className="text-caption font-medium text-ink-2">{t("期望调用的工具（填工具在会话步骤里显示的标识，用逗号分隔，例如 web_search）")}</span>
             <Input value={tools} onChange={(e) => setTools(e.target.value)} placeholder="search_orders, refund" />
           </label>
           <label className="flex flex-col gap-1.5">

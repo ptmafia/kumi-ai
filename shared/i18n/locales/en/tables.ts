@@ -173,5 +173,6 @@ const dict: Record<string, string> = {
   "audit::数据表删除行": "Table row deleted",
   "audit::导出数据表": "Table exported",
   "{column}：{value}": "{column}: {value}",
+  "这张表只允许添加的人修改自己的行": "In this table, people can only edit rows they added",
 };
 export default dict;

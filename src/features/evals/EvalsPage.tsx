@@ -106,7 +106,7 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
     setSaving(true);
     try {
       onSaved(await put<EvalStatus>("/evals/settings", { providerId, model, caseTimeoutMinutes: m }));
-      toast.success(t("评估设置已保存"));
+      toast.success(t("已保存评判模型与时限"));
       setOpen(false);
     } catch (e) {
       toast.error(t("保存失败：{error}", { error: (e as Error).message }));
@@ -128,16 +128,17 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
           <DialogContent size="sm">
             <DialogHeader>
-              <DialogTitle>{t("评估设置")}</DialogTitle>
-              <DialogDescription>{t("评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。")}</DialogDescription>
+              <DialogTitle>{t("评判模型与时限")}</DialogTitle>
+              <DialogDescription>{t("评估时由这个模型阅读对话并打分。建议用比被评估的 Agent 更强、更稳定的模型。每打一个分就调用它一次，费用记在这个模型连接上；自动评估和评估集任务都用它。")}</DialogDescription>
             </DialogHeader>
             <DialogBody>
               <div className="flex flex-col gap-3">
+                <span className="-mb-1.5 text-caption font-medium text-ink-2">{t("评判用的模型连接")}</span>
                 <Select value={providerId} onValueChange={(v) => {
                   setProviderId(v);
                   setModel(status.providers.find((p) => p.id === v)?.model ?? "");
                 }}>
-                  <SelectTrigger aria-label={t("模型连接")}>
+                  <SelectTrigger aria-label={t("评判用的模型连接")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -255,7 +256,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
             <ArrowLeft />
           </Button>
           <h2 className="m-0 min-w-32 flex-1 truncate font-serif text-title-sm font-semibold text-ink" title={q.agentName}>{q.agentName}</h2>
-          <Button variant="secondary" size="sm" onClick={() => go({ name: "agent", agentId })}>
+          <Button variant="secondary" size="sm" onClick={() => go({ name: "agent", agentId, tab: "quality" })}>
             {t("自动评估设置")}
           </Button>
           {canRun && onEvaluate && (
@@ -589,7 +590,7 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
                     )}
                     <p className="m-0 text-ui font-medium text-ink">{t("{name}（{n} 条用例）", { name: t(golden.name), n: golden.cases })}</p>
                     <p className="m-0 text-caption text-ink-3">{t(golden.description)}</p>
-                    <p className="m-0 text-caption text-ink-3">{t("被评估的 Agent 要能查到投放数据、接了能发信或改预算的集成，卡片与预览类用例才有意义。")}</p>
+                    <p className="m-0 text-caption text-ink-3">{t("被评估的 Agent 要能查到投放数据、接了能发信或改预算的系统集成，卡片与预览类用例才有意义。")}</p>
                   </div>
                 )}
                 <Input autoFocus aria-label={t("评估集名称")} placeholder={golden ? t(golden.name) : t("例如：客服常见问题回归")} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {

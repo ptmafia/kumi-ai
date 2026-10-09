@@ -155,7 +155,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             />
           }
           reasoning={reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
-          approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval } : undefined}
+          approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval, sandbox: agent.data.sandboxTools === true } : undefined}
         />
         {agent && caps && (
           <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3">

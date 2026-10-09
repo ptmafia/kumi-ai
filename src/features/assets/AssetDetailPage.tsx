@@ -337,6 +337,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
         <TransferDialog
           asset={{ id: asset.id, name: asset.name, kind: assetKindOf, ownerId: asset.ownerId }}
           actorIsOwner={asset.ownerId === data.user.id}
+          workspaceOwner={data.workspace.role === "owner"}
           onClose={() => setTransferring(false)}
           onDone={() => refresh().catch(() => {})}
         />

@@ -490,7 +490,8 @@ export async function interruptRuns(runIds: string[], sessionIds: string[], erro
       { runId: In(ids), status: In(["executing", "approved"]) },
       { status: "unknown", updatedAt: now() },
     );
-    await repo(Sessions).update({ activeRun: In(ids) }, { activeRun: null });
+    // 中断也是结束：写 lastFinishedAt，没看过的人会看到未读
+    await repo(Sessions).update({ activeRun: In(ids) }, { activeRun: null, lastFinishedAt: now() });
   });
   return changed;
 }

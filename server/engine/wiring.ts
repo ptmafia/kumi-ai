@@ -64,6 +64,7 @@ import {
 import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
+import { markSessionRead } from "./session-reads";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
@@ -713,6 +714,8 @@ export async function runWithHarness(
     release();
     throw e;
   }
+  // 发起人看着这次运行开始：已读点推到现在（运行状态的未读只算这之后结束的运行）。失败不挡运行
+  await markSessionRead(senderCtx, sessionId).catch((e) => console.warn("[wiring] 标记已读失败：" + (e instanceof Error ? e.message : String(e))));
 
   // 临时使用技能留痕（操作审计；运行事件见 driveKumiRun 的 run_started）
   if (request.kind === "skill" && request.adHoc)
@@ -797,6 +800,8 @@ async function driveKumiRun(
   let releaseHarness: (() => void) | undefined;
   let mainLane: AgentLane | undefined;
   let runCost = 0;
+  /** 模型推理累计时长（毫秒，server/engine/events.ts 记在运行登记上），收尾写进 runs.reasoningMs */
+  let reasoningMs = 0;
   let rootSpan: ReturnType<typeof openRootSpan> | undefined;
   let stopCommandPoll: (() => Promise<void>) | undefined;
   /** 会话的参与者（主 Agent + 回答过的 + 这次的，server/engine/mention.ts） */
@@ -1341,6 +1346,7 @@ async function driveKumiRun(
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
+      reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
       if (rootSpan) {
         rootSpan.span.setAttributes({ status: finalStatus, turns: runOf(runId)?.turns ?? 0, cost: runCost });
         rootSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
@@ -1411,7 +1417,8 @@ async function driveKumiRun(
   const releaseSession = () =>
     repo(Sessions).update(
       { id: sessionId, activeRun: runId },
-      { activeRun: null, updatedAt: now() },
+      // lastFinishedAt：结束在某人已读点之后 = 对他未读（server/engine/session-reads.ts）
+      { activeRun: null, updatedAt: now(), lastFinishedAt: now() },
     );
   try {
     let released = false;
@@ -1453,6 +1460,7 @@ async function driveKumiRun(
             turns,
             toolCalls,
             cost: runCost,
+            reasoningMs,
             error: finalError || null,
             finishedAt: now(),
           },

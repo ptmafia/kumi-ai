@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, Download, Gauge, RotateCcw } from "lucide-react";
@@ -11,8 +11,8 @@ import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform 
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { CopyButton } from "@/components/CopyButton";
-import { Spinner } from "@/components/ui/spinner";
-import { formatFullTime, formatTime, formatTokens } from "@/lib/format";
+import { formatDuration, formatFullTime, formatTime, formatTokens } from "@/lib/format";
+import { commitChunk, newChunkState, rehypeChunks } from "./chunkFade";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
@@ -243,12 +243,25 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
   );
 }
 
-/** 每一轮回答上方的署名：这次运行的 Agent（会话里 @ 点名时是被点名的那个，悬停「由你点名回答」） */
-export function AgentByline({ name, color, avatar, mentioned }: { name: string; color?: string; avatar?: AvatarValue; mentioned?: boolean }) {
+/**
+ * 每一轮回答上方的署名：这次运行的 Agent（会话里 @ 点名时是被点名的那个，悬停「由你点名回答」）。
+ * 发送的瞬间就画出来（不等第一个字）；运行中头像缓慢呼吸（live），名字后面是 status（正在思考… · 17 秒），
+ * 下面一行是 below（15 / 60 秒的说明）。docs/ui-patterns.md「运行中与等待」。
+ */
+export function AgentByline({ name, color, avatar, mentioned, live, status, below }: { name: string; color?: string; avatar?: AvatarValue; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
   return (
-    <div data-agent-byline={mentioned ? "mentioned" : "main"} title={mentioned ? t("由你点名回答") : undefined} className="flex min-w-0 items-center gap-2 text-caption text-ink-3">
-      <AgentAvatar name={name} color={color} avatar={avatar} size="xs" />
-      <span className="min-w-0 truncate">{name}</span>
+    <div className="flex min-w-0 flex-col gap-1">
+      <div
+        data-agent-byline={mentioned ? "mentioned" : "main"}
+        data-live={live ? "" : undefined}
+        title={mentioned ? t("由你点名回答") : undefined}
+        className="flex min-h-5 min-w-0 items-center gap-2 text-caption text-ink-3"
+      >
+        <AgentAvatar name={name} color={color} avatar={avatar} size="xs" className={cn(live && "run-breathe")} />
+        <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
+        {status}
+      </div>
+      {below}
     </div>
   );
 }
@@ -313,13 +326,18 @@ export function MarkdownBody({ markdown }: { markdown: string }) {
   );
 }
 
-/** F6：props 都是基本类型，memo 让没变的回复不再随每个流式 token 重新解析 Markdown */
+/**
+ * F6：props 都是基本类型，memo 让没变的回复不再随每个流式 token 重新解析 Markdown。
+ * 流式中：新到的文字按块淡入（chunkFade.ts），没有竖线光标；停顿超过 1 秒时末尾一个呼吸点。
+ * 操作行从流式开始就占好高度（看不见、不可点），完成时淡入——完成那一刻下面的内容不跳。
+ */
 export const AssistantText = memo(function AssistantText({
   markdown,
   streaming,
   tokens,
   createdAt,
   showTokens,
+  durationMs,
   onSave,
   saved = false,
   onRegenerate,
@@ -331,6 +349,8 @@ export const AssistantText = memo(function AssistantText({
   tokens?: number;
   createdAt: number;
   showTokens: boolean;
+  /** 这一轮运行的总用时（每轮最后一段回复，运行结束后才有） */
+  durationMs?: number;
   /** 把这条回复存到资产库（查看者、调试窄栏不给） */
   onSave?: () => void;
   /** 这条回复已经存进资产库：按钮变「已保存」，点了打开那份资产（onSave 负责） */
@@ -341,69 +361,85 @@ export const AssistantText = memo(function AssistantText({
   onEvaluate?: () => void;
   onAddToEvalSet?: () => void;
 }) {
+  const chunks = useRef(newChunkState());
+  const [stalled, setStalled] = useState(false);
+  chunks.current.stall = streaming && stalled;
+  // 渲染完记下这一次显示到哪：下一次新到的文字才是新块
+  useLayoutEffect(() => {
+    if (streaming) commitChunk(chunks.current);
+  });
+  // 停顿：1 秒没有新文字就显示末尾的呼吸点，来了新文字就收起
+  useEffect(() => {
+    setStalled(false);
+    if (!streaming) return;
+    const id = setTimeout(() => setStalled(true), 1000);
+    return () => clearTimeout(id);
+  }, [markdown, streaming]);
+  const rehype = streaming ? [rehypeChunks(chunks.current)] : NO_PLUGINS;
   return (
-    <div className="group">
+    <div className="group" data-streaming={streaming ? "" : undefined}>
       <div className="prose-chat">
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents} urlTransform={urlTransform}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehype} components={markdownComponents} urlTransform={urlTransform}>
           {markdown}
         </ReactMarkdown>
-        {streaming && <span aria-hidden className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 animate-pulse bg-ink-3" />}
       </div>
-      {!streaming && (
-        // 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）。
-        // 不换行（第三轮走查：420px 宽时「评估…」单独掉到第二行）：放不下时整行横向滑动，边缘淡出提示还有内容
-        <div
-          data-message-actions
-          className="mt-0.5 flex flex-nowrap items-center gap-1 overflow-x-auto scroll-fade-x py-0.5 text-caption text-ink-3 opacity-60 transition-opacity duration-fast [scrollbar-width:none] group-hover:opacity-100 focus-within:opacity-100 *:shrink-0"
-        >
-          <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
-          {showTokens && tokens ? <span className="tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
-          <CopyButton text={markdown} />
-          {onSave &&
-            (saved ? (
-              <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>
-                <BookmarkCheck className="size-3.5 fill-current" />
-                {t("已保存")}
-              </button>
-            ) : (
-              <button type="button" onClick={onSave} className={actionButton}>
-                <BookmarkPlus className="size-3.5" />
-                {t("存到资产库")}
-              </button>
-            ))}
-          {onRegenerate && (
-            <button type="button" onClick={onRegenerate} className={actionButton}>
-              <RotateCcw className="size-3.5" />
-              {t("重新生成")}
-            </button>
-          )}
-          {(onEvaluate || onAddToEvalSet) && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button type="button" className={actionButton}>
-                  <Gauge className="size-3.5" />
-                  {t("评估…")}
+      {/* 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）。
+          不换行（第三轮走查：420px 宽时「评估…」单独掉到第二行）：放不下时整行横向滑动，边缘淡出提示还有内容。
+          固定高度、流式中就占好位置（看不见、不可点）：完成那一刻下面的内容不跳（docs/ui-patterns.md「运行中与等待」） */}
+      <div
+        data-message-actions={streaming ? "reserved" : true}
+        aria-hidden={streaming || undefined}
+        inert={streaming}
+        className={cn(
+          "mt-0.5 flex h-8 flex-nowrap items-center gap-1 overflow-x-auto scroll-fade-x py-0.5 text-caption text-ink-3 transition-opacity duration-base ease-standard [scrollbar-width:none] *:shrink-0",
+          streaming ? "invisible opacity-0" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100",
+        )}
+      >
+        {!streaming && (
+          <>
+            <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>
+              {formatTime(createdAt)}
+            </span>
+            {durationMs !== undefined && <span className="whitespace-nowrap tabular-nums">· {t("用时 {time}", { time: formatDuration(durationMs) })}</span>}
+            {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
+            <CopyButton text={markdown} />
+            {onSave &&
+              (saved ? (
+                <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>
+                  <BookmarkCheck className="size-3.5 fill-current" />
+                  {t("已保存")}
                 </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-44">
-                {onEvaluate && <DropdownMenuItem onSelect={onEvaluate}>{t("评估这次回答")}</DropdownMenuItem>}
-                {onAddToEvalSet && <DropdownMenuItem onSelect={onAddToEvalSet}>{t("加入评估集…")}</DropdownMenuItem>}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-      )}
+              ) : (
+                <button type="button" onClick={onSave} className={actionButton}>
+                  <BookmarkPlus className="size-3.5" />
+                  {t("存到资产库")}
+                </button>
+              ))}
+            {onRegenerate && (
+              <button type="button" onClick={onRegenerate} className={actionButton}>
+                <RotateCcw className="size-3.5" />
+                {t("重新生成")}
+              </button>
+            )}
+            {(onEvaluate || onAddToEvalSet) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" className={actionButton}>
+                    <Gauge className="size-3.5" />
+                    {t("评估…")}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-44">
+                  {onEvaluate && <DropdownMenuItem onSelect={onEvaluate}>{t("评估这次回答")}</DropdownMenuItem>}
+                  {onAddToEvalSet && <DropdownMenuItem onSelect={onAddToEvalSet}>{t("加入评估集…")}</DropdownMenuItem>}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 });
 
-/** 运行中、还没有输出时的提示：有明确的阶段（run_phase）时说清楚在做什么，否则是「正在思考…」 */
-export function Thinking({ phase }: { phase?: string | null }) {
-  const text = phase === "sandbox" ? t("正在准备沙箱…") : t("正在思考…");
-  return (
-    <div className="flex items-center gap-2 text-ui text-ink-3" data-run-phase={phase ?? undefined}>
-      <Spinner label={text} className="size-3.5" />
-      {text}
-    </div>
-  );
-}
+const NO_PLUGINS: never[] = [];

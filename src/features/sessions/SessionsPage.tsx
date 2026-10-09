@@ -13,6 +13,7 @@ import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges, sessionDisplayName } from "@/app/sessions";
 import { go } from "@/app/useRoute";
+import { onSessionRead } from "@/app/unread";
 import type { SessionPageKind } from "@/app/routes";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -56,6 +57,9 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
   const live = new Map(data.activeSessions.map((s) => [s.id, s]));
   const st = list.state;
   const items = st.status === "ready" ? st.items : [];
+  // 在别的标签页 / 本页打开过的会话：未读点立即清掉（列表是进页面时取的）
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => onSessionRead((id) => setReadIds((r) => new Set(r).add(id))), []);
   const searching = !!q.trim();
   const footer = st.status === "ready" ? pageFooter(items.length, st.total, !!st.nextCursor) : null;
 
@@ -107,7 +111,7 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
         ) : (
           <ul className="m-0 list-none p-0">
             {items.map((s) => {
-              const b = sessionBadges(live.get(s.id) ?? { ...s, activeRun: null });
+              const b = sessionBadges({ ...(live.get(s.id) ?? { ...s, activeRun: null }), unread: s.unread && !readIds.has(s.id) });
               return (
                 <li key={s.id} className="flex items-center gap-2 border-b border-divider px-4 py-2.5 last:border-0 hover:bg-hover">
                   <button type="button" onClick={() => go({ name: "chat", sessionId: s.id })} className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:shadow-focus">

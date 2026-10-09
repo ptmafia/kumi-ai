@@ -623,7 +623,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
       // 全部会话、⌘K 走 GET /sessions。可见性与 API Key 的 Agent 范围在 session-list 里统一处理
-      const { listSessions, activeSessions, agentRunCounts, agentLastUsedAt } = await import("./engine/session-list");
+      const { listSessions, activeSessions, agentRunCounts, agentLastUsedAt, unreadSessionCount } = await import("./engine/session-list");
       const recent = await listSessions(ctx, { kinds: ["conversation"], archived: false }, { limit: 30, withTotal: false });
       // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
@@ -647,6 +647,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
         unreadNotifications: await unreadCount(ctx),
+        // 未读会话数（最近一次运行在我上次打开之后才结束），侧栏「最近」的提示
+        unreadSessions: await unreadSessionCount(ctx),
       });
     }
     if (parts[0] === "members") {
@@ -1260,8 +1262,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, await listSessions(ctx, filter, { cursor, limit }));
       }
       if (method === "GET" && parts[1] === "active" && parts.length === 2) {
-        const { activeSessions } = await import("./engine/session-list");
-        return send(res, { active: await activeSessions(ctx), unreadNotifications: await unreadCount(ctx) });
+        const { activeSessions, unreadSessionCount } = await import("./engine/session-list");
+        return send(res, { active: await activeSessions(ctx), unreadNotifications: await unreadCount(ctx), unreadSessions: await unreadSessionCount(ctx) });
       }
       if (method === "POST" && parts.length === 1) {
         requireRun(ctx);
@@ -1287,7 +1289,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
       // 移除待发送的附件（DELETE /sessions/:id/uploads/:uploadId）是编辑操作，不是删除会话
-      const s = await ownSession(ctx, parts[1], method === "GET" ? "view" : method === "DELETE" && parts.length === 2 ? "manage" : "edit");
+      // 标记已读（POST /sessions/:id/read）只改自己的已读点：能查看就行
+      const markingRead = method === "POST" && parts[2] === "read" && parts.length === 3;
+      const s = await ownSession(ctx, parts[1], method === "GET" || markingRead ? "view" : method === "DELETE" && parts.length === 2 ? "manage" : "edit");
+      if (markingRead) {
+        const { markSessionRead } = await import("./engine/session-reads");
+        await markSessionRead(ctx, s.id);
+        return send(res, { ok: true });
+      }
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
       // 来源会话里各张卡片的评审状态（卡片下方「评审中 · n/total」）
       if (method === "GET" && parts[2] === "reviews" && parts.length === 3) return send(res, { reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id) });
@@ -1814,7 +1823,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       } catch (e) {
         if (idempotencyKey) await repo(Idempotency).delete({ key: idempotencyKey, workspaceId: ctx.workspaceId, runId: IsNull() }).catch(() => undefined);
         // 为这次调用新建的会话没跑起来（排空 503、上限 429 等）：删掉，不留空的「外部调用」会话（终审 M10）
-        if (!b.sessionId && session) await repo(Sessions).delete({ id: session.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }).catch(() => undefined);
+        if (!b.sessionId && session) {
+          const gone = await repo(Sessions).delete({ id: session.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }).catch(() => undefined);
+          if (gone?.affected) await (await import("./engine/session-reads")).deleteSessionReads([session.id]).catch(() => undefined);
+        }
         throw e;
       }
       if (idempotencyKey)

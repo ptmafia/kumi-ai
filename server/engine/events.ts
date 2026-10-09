@@ -147,6 +147,18 @@ export async function subscribeLaneEvents(
   const deltas = createStreamRedactor(hide, (delta) =>
     emit(ctx, runId, "text_delta", { delta }),
   );
+  // 推理计时（运行状态）：thinking 块开始起表，到推理结束就停表。实测 pi-ai 的 OpenAI 兼容流（reasoning_content）
+  // 要等整条消息流完才发 thinking_end（正文已经输出完了），所以正文 / 工具调用一开始（text_start / toolcall_start）
+  // 也算推理结束，取先到的。累计记在本运行（子运行记在子运行上，不转发给父运行），收尾写 runs.reasoningMs。
+  let thinkingSince: number | null = null;
+  const endReasoning = () => {
+    if (thinkingSince === null) return;
+    const ms = Math.max(0, now() - thinkingSince);
+    thinkingSince = null;
+    const rec = runOf(runId);
+    if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + ms;
+    emit(ctx, runId, "reasoning_finished", { ms, totalMs: rec?.reasoningMs ?? ms });
+  };
   const watch = await lane.watch(BACKGROUND_CONTEXT);
 
   watch.start((event: HarnessEvent) => {
@@ -167,9 +179,28 @@ export async function subscribeLaneEvents(
         break;
       }
       case "message_update": {
-        if (event.event.type === "text_delta") {
+        // 只算这条 lane 自己的推理（与 usage 同样防一手跨 lane 的事件）
+        const updateLane = (event as any).lane;
+        if (typeof updateLane === "string" && updateLane !== lane.name) break;
+        const t = event.event.type;
+        if (t === "text_delta") {
           deltas.push(event.event.delta);
+        } else if (t === "thinking_start") {
+          if (thinkingSince === null) {
+            thinkingSince = now();
+            emit(ctx, runId, "reasoning_started", {});
+          }
+        } else if (t === "thinking_end" || t === "text_start" || t === "toolcall_start" || t === "done" || t === "error") {
+          endReasoning();
         }
+        break;
+      }
+      case "message_end":
+      case "turn_end":
+      case "run_end":
+      case "operation_abort": {
+        // 消息被打断 / 运行结束时还在推理：按已经推理的时长收尾
+        endReasoning();
         break;
       }
       case "entry_added": {

@@ -51,7 +51,7 @@ export function SessionList({
               session={s}
               agent={agents.get(s.agentId)}
               active={s.id === currentId}
-              badges={sessionBadges(liveOf(s))}
+              badges={sessionBadges({ ...liveOf(s), unread: s.unread }, currentId)}
               role={data.workspace.role}
               onAction={(a) => run(a, s)}
             />

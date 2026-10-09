@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, ExternalLink, Maximize2, Minimize2, PanelRightOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -161,11 +161,15 @@ export function InlineAppView({ stepId, details, args, autoLoad }: { stepId: str
   );
 }
 
+/**
+ * 界面还在加载：按上次（或声明的）高度占好位置，静态骨架 + 一行说明，不转圈——运行中全屏只有署名后面的状态行在动，
+ * 加载完在同一位置换成界面，下面的内容不被推开（docs/ui-patterns.md「运行中与等待」）
+ */
 function Placeholder({ height, label }: { height: number; label: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 text-caption text-ink-3" style={{ height }}>
-      <Spinner aria-hidden />
-      {label}
+    <div role="status" aria-busy="true" data-app-view-placeholder className="flex flex-col gap-2 px-3 py-3" style={{ height }}>
+      <span className="text-caption text-ink-3">{label}</span>
+      <Skeleton className="min-h-0 w-full flex-1 animate-none" />
     </div>
   );
 }

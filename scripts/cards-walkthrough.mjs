@@ -1059,7 +1059,8 @@ try {
     await page.getByRole("button", { name: "1 项等你处理" }).first().waitFor({ timeout: 10000 });
     await page.locator("[data-run-status]").getByText("1 项等你处理").first().waitFor({ timeout: 10000 });
     if (await page.getByText("待确认", { exact: true }).count()) throw new Error("侧栏还在写「待确认」");
-    if (!(await page.title()).startsWith("（1 项等你处理）")) throw new Error("标签页标题不对：" + (await page.title()));
+    // 标题规则（docs/ui-patterns.md「运行中与等待」）：等你处理在前；别的会话在你离开时跑完的，同一个括号里再写「M 个新结果」
+    if (!/^（1 项等你处理(?: · \d+ 个新结果)?）/.test(await page.title())) throw new Error("标签页标题不对：" + (await page.title()));
     await shot("等你处理-侧栏与状态条");
     await page.locator("[data-question]").getByRole("button", { name: "跳过，让 Agent 自己判断" }).click();
     await waitRun(r.body.runId);

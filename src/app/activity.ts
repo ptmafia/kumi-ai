@@ -1,8 +1,8 @@
 import type { Bootstrap, Session, SessionPage } from "../../shared/types";
 import { activityChanged } from "./sessions";
 
-/** GET /sessions/active 的返回：运行中的会话（带运行状态）与未读通知数 */
-export type Activity = { active: Session[]; unreadNotifications: number };
+/** GET /sessions/active 的返回：运行中的会话（带运行状态）、未读通知数与有新结果的会话数 */
+export type Activity = { active: Session[]; unreadNotifications: number; unreadSessions?: number };
 
 /**
  * 运行中轮询的一次（规模化审查 S-82）：别的会话在跑时，不再每 5 秒重拉整份 bootstrap，
@@ -19,7 +19,7 @@ export async function pollActivity(deps: {
   if (!before) return;
   const r = await deps.fetchActive();
   const recent = activityChanged(before.activeSessions, r.active) ? (await deps.fetchRecent()).items : null;
-  deps.patch((b) => ({ ...b, activeSessions: r.active, unreadNotifications: r.unreadNotifications, ...(recent ? { recentSessions: recent } : {}) }));
+  deps.patch((b) => ({ ...b, activeSessions: r.active, unreadNotifications: r.unreadNotifications, ...(r.unreadSessions !== undefined ? { unreadSessions: r.unreadSessions } : {}), ...(recent ? { recentSessions: recent } : {}) }));
 }
 
 /** 侧边栏「最近」的请求（与 bootstrap 的 recentSessions 同一口径） */

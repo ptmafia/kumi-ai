@@ -1791,6 +1791,7 @@ export async function compileTools(
               outputTokens: childOutputTokens,
               toolCalls: toolCallCount,
               cost: runOf(childRunId)?.cost ?? 0,
+              reasoningMs: Math.round(runOf(childRunId)?.reasoningMs ?? 0),
               error: finalError || null,
               finishedAt: now(),
             },

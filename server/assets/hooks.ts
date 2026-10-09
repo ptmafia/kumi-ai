@@ -11,6 +11,7 @@ import { closeSessionHarness } from "../engine/registry";
 import { deleteSessionStorage } from "../engine/sessions";
 import { deleteSessionUploads } from "../engine/uploads";
 import { deleteSessionReferences } from "../engine/references";
+import { deleteSessionReads } from "../engine/session-reads";
 import { destroySessionSandbox } from "../engine/sandbox";
 import { onPurge, onTrash, purgeAsset } from "./repo";
 
@@ -49,6 +50,7 @@ onPurge("conversation", async (ctx, a) => {
     throw e;
   }
   await repo(Sessions).delete({ id: a.id, workspaceId: ctx.workspaceId });
+  await deleteSessionReads([a.id]);
 });
 
 /**
@@ -70,6 +72,7 @@ onPurge("agent", async (ctx, a) => {
         try {
           if (await repo(Assets).existsBy({ id: s.id, workspaceId: ctx.workspaceId })) await purgeAsset(sys(ctx), s.id);
           else if (!(await repo(Sessions).delete({ id: s.id, workspaceId: ctx.workspaceId, activeRun: IsNull() })).affected) fail(409, "请先停止这个 Agent 的运行");
+          else await deleteSessionReads([s.id]);
         } catch (e) {
           if ((e as { status?: number }).status === 409) fail(409, "请先停止这个 Agent 的运行");
           throw e;

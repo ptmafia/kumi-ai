@@ -1,7 +1,6 @@
-import { memo, useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { JsonView } from "@/components/JsonView";
-import { Spinner } from "@/components/ui/spinner";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { summarizeSteps } from "./model";
@@ -13,7 +12,13 @@ const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-ful
 const STATUS_TEXT: Record<StepStatus, string> = { running: t("进行中"), done: t("完成"), error: t("失败"), awaiting: t("等待确认"), stopped: t("未完成") };
 
 function StatusDot({ status }: { status: StepStatus }) {
-  if (status === "running") return <Spinner label={t("进行中")} className="size-4 shrink-0 text-ink-3" />;
+  // 运行中是一个静态的小点：「在做什么、多久了」写在署名后面的状态行里，全屏只有那一处在动（docs/ui-patterns.md「运行中与等待」）
+  if (status === "running")
+    return (
+      <span className={DOT} role="img" aria-label={STATUS_TEXT.running}>
+        <span className="size-1.5 rounded-full bg-ink-3" />
+      </span>
+    );
   const cls = {
     done: "bg-ok-bg text-ok-fg",
     error: "bg-err-bg text-err-fg",
@@ -89,61 +94,85 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
 }
 
 /**
- * 同一轮里连续的工具调用（spec §7.3）：运行中自动展开；结束后折叠成一行摘要，点开能看每一步。
- * F6：steps 来自 stabilizeTurns，没变时是同一个数组，memo 跳过重渲染。
+ * 折叠区（grid-template-rows 0fr ↔ 1fr，panel 时长）：高度连续变化，下面的内容跟着平滑移动，不跳。
+ * 收起时 inert：键盘与读屏都进不去；减少动态效果时直接切换（base.css）。
  */
-export const StepGroup = memo(function StepGroup({ steps, live }: { steps: Step[]; live: boolean }) {
-  const active = live && steps.some((s) => s.status === "running" || s.status === "awaiting");
+function Collapse({ open, children, className }: { open: boolean; children: ReactNode; className?: string }) {
+  return (
+    <div
+      data-collapse={open ? "open" : "closed"}
+      inert={!open}
+      className={cn(
+        "grid min-w-0 transition-[grid-template-rows,opacity] duration-panel ease-standard",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        className,
+      )}
+    >
+      <div className="min-h-0 min-w-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * 同一轮里连续的工具调用（spec §7.3）：这一轮还在进行、后面还没有内容时展开；后面开始出文字（或运行结束）时
+ * 平滑折叠成一行摘要（摘要与列表一起做高度过渡，不跳），点开能看每一步。
+ * settled：后面已经有内容了，或这一轮已经结束。F6：steps 来自 stabilizeTurns，没变时是同一个数组，memo 跳过重渲染。
+ */
+export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: Step[]; settled: boolean }) {
+  const active = steps.some((s) => s.status === "running" || s.status === "awaiting");
   const [expanded, setExpanded] = useState<boolean | null>(null);
-  const open = expanded ?? active;
+  const open = expanded ?? (active || !settled);
   const sum = summarizeSteps(steps);
   const stopped = steps.filter((s) => s.status === "stopped").length;
-
-  if (!open) {
-    const head =
-      sum.failed || stopped
-        ? sum.count === 1 ? t("1 个步骤") : t("{n} 个步骤", { n: sum.count })
-        : sum.count === 1 ? t("完成 1 个步骤") : t("完成 {n} 个步骤", { n: sum.count });
-    const tail = [
-      sum.names,
-      sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
-      sum.failed ? t("{n} 个失败", { n: sum.failed }) : "",
-      stopped ? t("{n} 个未完成", { n: stopped }) : "",
-    ].filter(Boolean);
-    return (
-      <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex max-w-full min-w-0 flex-col gap-0.5 self-start" data-step-status={sum.failed ? "error" : undefined}>
-        <button
-          type="button"
-          aria-expanded={false}
-          onClick={() => setExpanded(true)}
-          className={cn(
-            "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
-            sum.failed ? "text-err-fg" : "text-ink-3 hover:text-ink-2",
-          )}
-        >
-          <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : "done"} />
-          <span className="truncate" title={[head, ...tail].join(" · ")}>{[head, ...tail].join(" · ")}</span>
-          <ChevronRight className="size-3.5 shrink-0" />
-        </button>
-        {/* K-37：失败原因直接写出来，不用展开才看到 */}
-        {sum.firstError && sum.firstError.reason && (
-          <p className="m-0 pl-6 text-caption break-words text-err-fg">{t("{name}失败：{reason}", { name: sum.firstError.name, reason: sum.firstError.reason })}</p>
-        )}
-      </div>
-    );
-  }
+  const head =
+    sum.failed || stopped
+      ? sum.count === 1 ? t("1 个步骤") : t("{n} 个步骤", { n: sum.count })
+      : sum.count === 1 ? t("完成 1 个步骤") : t("完成 {n} 个步骤", { n: sum.count });
+  const tail = [
+    sum.names,
+    sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
+    sum.failed ? t("{n} 个失败", { n: sum.failed }) : "",
+    stopped ? t("{n} 个未完成", { n: stopped }) : "",
+  ].filter(Boolean);
+  // 还在进行（展开且有步骤在跑）时不给摘要：摘要只在收起时出现
+  const showSummary = !open;
   return (
-    <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex flex-col gap-1">
-      {!active && (
-        <button type="button" onClick={() => setExpanded(false)} className="self-start text-caption text-ink-3 hover:text-ink-2">
-          {t("收起步骤")}
-        </button>
-      )}
-      <ul className="m-0 ml-2 flex list-none flex-col border-l border-border-strong p-0 pl-3.5">
-        {steps.map((s) => (
-          <StepRow key={s.id} step={s} />
-        ))}
-      </ul>
+    <div data-step-group-ids={steps.map((s) => s.id).join(" ")} className="flex max-w-full min-w-0 flex-col" data-step-status={!open && sum.failed ? "error" : undefined}>
+      <Collapse open={showSummary}>
+        <div className="flex max-w-full min-w-0 flex-col gap-0.5">
+          <button
+            type="button"
+            aria-expanded={false}
+            onClick={() => setExpanded(true)}
+            className={cn(
+              "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
+              sum.failed ? "text-err-fg" : "text-ink-3 hover:text-ink-2",
+            )}
+          >
+            <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : active ? "running" : "done"} />
+            <span className="truncate" title={[head, ...tail].join(" · ")}>{[head, ...tail].join(" · ")}</span>
+            <ChevronRight className="size-3.5 shrink-0" />
+          </button>
+          {/* K-37：失败原因直接写出来，不用展开才看到 */}
+          {sum.firstError && sum.firstError.reason && (
+            <p className="m-0 pl-6 text-caption break-words text-err-fg">{t("{name}失败：{reason}", { name: sum.firstError.name, reason: sum.firstError.reason })}</p>
+          )}
+        </div>
+      </Collapse>
+      <Collapse open={open}>
+        <div className="flex flex-col gap-1">
+          {!active && settled && (
+            <button type="button" onClick={() => setExpanded(false)} className="self-start text-caption text-ink-3 hover:text-ink-2">
+              {t("收起步骤")}
+            </button>
+          )}
+          <ul className="m-0 ml-2 flex list-none flex-col border-l border-border-strong p-0 pl-3.5">
+            {steps.map((s) => (
+              <StepRow key={s.id} step={s} />
+            ))}
+          </ul>
+        </div>
+      </Collapse>
     </div>
   );
 });

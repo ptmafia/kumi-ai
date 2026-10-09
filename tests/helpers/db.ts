@@ -164,6 +164,7 @@ const TABLE_ENTITY = {
   asset_reviews: "AssetReviews",
   review_reviewers: "ReviewReviewers",
   review_responses: "ReviewResponses",
+  session_reads: "SessionReads",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

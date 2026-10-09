@@ -2,6 +2,7 @@
 //   GET /sessions          游标分页；按类型（默认只列真实会话）、归档、Agent 筛选；按名称与最后一次提问搜索；第一页带总数
 //   GET /sessions/active   运行中轮询的轻量接口：只返回正在运行的会话、运行状态与等你处理的数（侧栏「等你处理 N」据此算出）
 //   bootstrap              只带「最近」（真实会话、未归档、最近 30 个）与运行中的会话
+// 未读（运行状态）：会话行带 unread（最近一次运行结束在我的已读点之后），bootstrap 与 /sessions/active 带未读会话数（server/engine/session-reads.ts）
 // 可见性 = 会话资产的权限（自己的 + 分享给我的 + 所在目录分享给我的；工作空间所有者也看不到别人的私有会话），
 // 与 server/assets/query.ts 是同一套规则的 SQL；当前页再用 visibleConversations 精确核对一遍（两道保险）。
 import type { SelectQueryBuilder } from "typeorm";
@@ -12,6 +13,7 @@ import { fail, now, type Context } from "../store";
 import { visibleConversations } from "../assets/repo";
 import { workspaceRedactor } from "../redact";
 import { SESSION_KINDS, type SessionKind } from "../../shared/session-kind.ts";
+import { readPoints } from "./session-reads.ts";
 
 export type SessionListFilter = {
   kinds: readonly SessionKind[];
@@ -37,9 +39,11 @@ export type ListedSession = {
   appRef: string | null;
   kind: SessionKind;
   lastPreview: string | null;
+  /** 最近一次运行在我上次打开之后才结束（只在 true 时出现；从没打开过的会话不算） */
+  unread?: true;
 };
 
-const COLUMNS = ["id", "agentId", "name", "archived", "activeRun", "createdAt", "updatedAt", "appRef", "kind", "lastPreview"] as const;
+const COLUMNS = ["id", "agentId", "name", "archived", "activeRun", "createdAt", "updatedAt", "appRef", "kind", "lastPreview", "lastFinishedAt"] as const;
 const VISIBLE = ["view", "edit"];
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
@@ -112,6 +116,9 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
       .groupBy("r.sessionId")
       .getRawMany<{ sessionId: string; n: string | number }>())
       pending.set(r.sessionId, Number(r.n));
+  // 未读：有已读记录、且最近一次运行结束在已读点之后（没有记录 = 从没打开过，不亮）
+  const reads = await readPoints(ctx.userId, rows.filter((r) => r.lastFinishedAt != null).map((r) => r.id));
+  const isUnread = (r: SessionRow) => r.lastFinishedAt != null && reads.has(r.id) && Number(r.lastFinishedAt) > reads.get(r.id)!;
   return rows.map((r) => ({
     id: r.id,
     agentId: r.agentId,
@@ -125,7 +132,17 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
     appRef: r.appRef,
     kind: (SESSION_KINDS as readonly string[]).includes(r.kind) ? (r.kind as SessionKind) : "conversation",
     lastPreview: r.lastPreview ? String(hide(r.lastPreview)) : null,
+    ...(isUnread(r) ? { unread: true as const } : {}),
   }));
+}
+
+/** 未读会话数（侧栏「最近」的提示）：自己看得到的真实会话、未归档，最近一次运行结束在我的已读点之后。一条 SQL */
+export async function unreadSessionCount(ctx: Context): Promise<number> {
+  if (!ctx.userId) return 0;
+  return base(ctx, { kinds: ["conversation"], archived: false })
+    .innerJoin("session_reads", "sr", "sr.sessionId = s.id AND sr.userId = :reader", { reader: ctx.userId })
+    .andWhere("s.lastFinishedAt > sr.readAt")
+    .getCount();
 }
 
 /** 一页会话（按最近活动倒序）；没有游标（第一页）时带总数 */

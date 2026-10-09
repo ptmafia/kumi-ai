@@ -319,6 +319,17 @@ try {
     // ---- 1. 第一个字前后：署名立刻出现、不动；回复上边缘不动；操作行预留 ----------------------------
     await step("首字前后-署名与回复不动-操作行预留", async () => {
       await sampleStart();
+      // 页面里盯着：停顿呼吸点出现的那一刻记下在循环的动画（截帧期间也不会错过）
+      await p.evaluate(() => {
+        window.__stall = null;
+        const id = setInterval(() => {
+          if (!document.querySelector("[data-stall-dot]")) return;
+          const list = document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity).map((a) => a.effect.target).filter(Boolean);
+          const loci = new Set(list.map((el) => el.closest("[data-agent-byline]") ?? el));
+          window.__stall = { count: loci.size, what: [...loci].map((el) => (el.hasAttribute?.("data-agent-byline") ? "署名" : el.className?.toString().slice(0, 40) || el.nodeName)) };
+          clearInterval(id);
+        }, 50);
+      });
       const t0 = Date.now();
       await send("[慢首字] 这周的流量怎么样？和上周比一下。");
       await until(async () => (await docRects()).live, 1500, "署名带状态");
@@ -331,10 +342,9 @@ try {
       await frames("首字前后", 3200);
       await until(async () => (await docRects()).replyY !== null, 6000, "第一个字");
       // 停顿 1.6 秒时末尾有呼吸点，且这时只有它在动
-      await until(async () => (await p.locator("[data-stall-dot]").count()) > 0, 6000, "停顿时的呼吸点");
-      const l2 = await loops();
+      await until(async () => await p.evaluate(() => !!window.__stall), 8000, "停顿时的呼吸点");
+      const l2 = await p.evaluate(() => window.__stall);
       check(l2.count === 1 && /stall-dot/.test(l2.what[0]), "停顿时循环动画不是只有末尾的点：" + JSON.stringify(l2));
-      await shot("停顿时的呼吸点");
       await idle(sid);
       await sleep(400);
       // 只看新的这一轮（发送前的样本是上一轮）

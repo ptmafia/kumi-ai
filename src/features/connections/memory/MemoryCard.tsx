@@ -50,7 +50,11 @@ export function MemoryCard({
         <Brain className="size-4 shrink-0 text-ink-3" aria-hidden />
         <h3 className="m-0 min-w-0 flex-1 truncate text-ui font-semibold text-ink">{name}</h3>
         {canEdit ? (
-          <Switch aria-label={t("启用 {name}", { name })} checked={enabled} disabled={toggling} onCheckedChange={onToggle} />
+          // 开关旁写当前状态，悬停写停用的后果（设置清晰度走查 C-19）
+          <label className="flex shrink-0 items-center gap-1.5 text-caption text-ink-3" title={t("停用后，之后的会话不会用到这条记忆，可以随时重新启用")}>
+            {enabled ? t("已启用") : t("已停用")}
+            <Switch aria-label={t("启用 {name}", { name })} checked={enabled} disabled={toggling} onCheckedChange={onToggle} />
+          </label>
         ) : (
           <StatusPill tone={enabled ? "ok" : "neutral"} icon={null}>
             {enabled ? t("已启用") : t("已停用")}

@@ -490,5 +490,6 @@ const dict: Record<string, string> = {
   "整个工作空间共用一份凭据": "One set of credentials for the whole workspace",
   "所有成员的 Agent 和应用都用这个账号读写数据。": "Every member's agents and apps read and write data with this account.",
   "内置工具的参数是固定的，不能改。": "Built-in tools have fixed parameters that can't be changed.",
+  "停用后，之后的会话不会用到这条记忆，可以随时重新启用": "When turned off, later conversations won't use this memory. You can turn it back on anytime",
 };
 export default dict;

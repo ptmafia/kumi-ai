@@ -157,7 +157,10 @@ export function Composer(p: Props) {
     if (!popupOpen) return;
     const measure = () => {
       const r = root.current?.getBoundingClientRect();
-      if (r) setPlacement(pickerPlacement({ top: r.top, bottom: r.bottom, viewportHeight: window.innerHeight }));
+      // 可用空间按页面内容区（<main>）算：窄屏顶上还有一条 48px 的应用顶栏，按窗口算会让往上弹的列表钻到顶栏下面
+      const area = root.current?.closest("main")?.getBoundingClientRect();
+      const top = area?.top ?? 0;
+      if (r) setPlacement(pickerPlacement({ top: r.top - top, bottom: r.bottom - top, viewportHeight: area ? area.bottom - top : window.innerHeight }));
     };
     measure();
     window.addEventListener("resize", measure);
@@ -257,9 +260,10 @@ export function Composer(p: Props) {
   const mention = p.mention;
   const mentioned = mention?.current ?? null;
   const canAskOther = !!mention && mention.options.length > 0 && !mention.locked && !readonly && (p.mode === "idle" || p.mode === "sending");
-  const clearMention = () => {
+  /** 改回主 Agent。从按钮（× / 上方一行）来的把焦点还给文本框开头；从文本框里退格来的不动光标（下一帧再挪会把接着打的字挪乱） */
+  const clearMention = (fromText = false) => {
     mention?.onChange(null);
-    focusText(0);
+    if (!fromText) focusText(0);
   };
   const pickReference = (r: ReferenceRef) => {
     if (popup?.type === "ref" && popup.inline) {
@@ -312,7 +316,7 @@ export function Composer(p: Props) {
 
   return (
     <div data-composer-wrap>
-      {mentioned && mention && <MentionNote agent={mentioned} main={mention.main} locked={mention.locked} onClear={clearMention} />}
+      {mentioned && mention && <MentionNote agent={mentioned} main={mention.main} locked={mention.locked} onClear={() => clearMention()} />}
       {/* 点名变了读屏播一句（标记本身不抢焦点） */}
       {mention && (
         <span className="sr-only" aria-live="polite">
@@ -440,7 +444,7 @@ export function Composer(p: Props) {
       )}
       {/* 点名标记在文字前面；放不下（窄屏、名字长）时文字换到下一行，不把输入框挤成一条缝 */}
       <div className="flex min-w-0 flex-wrap items-start gap-x-1.5 gap-y-1">
-      {mentioned && mention && <MentionToken agent={mentioned} main={mention.main} locked={mention.locked} onClear={readonly ? undefined : clearMention} />}
+      {mentioned && mention && <MentionToken agent={mentioned} main={mention.main} locked={mention.locked} onClear={readonly ? undefined : () => clearMention()} />}
       <textarea
         ref={ref}
         data-composer
@@ -479,7 +483,7 @@ export function Composer(p: Props) {
           // 光标在开头（没有选中文字）按退格：先改回主 Agent（点名标记就在光标前面）
           if (mentioned && e.key === "Backspace" && !isImeComposing(e) && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
             e.preventDefault();
-            clearMention();
+            clearMention(true);
             return;
           }
           // 输入框为空时按 ↑：取回上一条消息（连同它的点名）

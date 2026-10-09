@@ -422,6 +422,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         pendingUser: live.pendingUser,
         pendingAttachments: live.pendingAttachments,
         pendingReferences: live.pendingReferences,
+        pendingMention: live.pendingMention,
         interrupted: live.interrupted,
         lastRun,
         label,
@@ -521,6 +522,13 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     reasoning: live.reasoning,
     steps: lastTurnSteps(turns),
     streaming: !!live.partial,
+    thinkSince: live.running
+      ? Math.max(
+          live.runStartedAt ?? 0,
+          ...Object.values(live.tools).map((x) => x.finishedAt ?? 0),
+          ...live.messages.filter((m) => m.runId && m.runId === live.runId).map((m) => m.createdAt),
+        ) || null
+      : null,
     toolStartedAt: (id) => live.tools[id]?.startedAt,
   });
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);

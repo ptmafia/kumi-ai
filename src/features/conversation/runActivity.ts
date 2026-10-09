@@ -36,6 +36,11 @@ export type ActivityInput = {
   steps: Step[];
   /** 正在流式输出文字 */
   streaming: boolean;
+  /**
+   * 「正在思考」从什么时候算起（服务端时间）：这次运行开始、最近一个工具结束、最近一条消息落库里最晚的那个。
+   * 刷新页面后计时接着算，不从打开页面那一刻重来
+   */
+  thinkSince?: number | null;
   /** 工具开始的时间（实时事件里的 startedAt），按步骤 id 查 */
   toolStartedAt?: (stepId: string) => number | undefined;
 };
@@ -64,8 +69,9 @@ export function runActivity(i: ActivityInput): RunActivity | null {
   }
   if (i.streaming) return { kind: "answer", text: "", key: "answer", since: null, waiting: false };
   if (i.reasoning) return { kind: "reason", text: t("正在深入思考…"), key: `reason:${i.reasoning.since}`, since: i.reasoning.since, waiting: false };
-  if (i.phase === "sandbox") return { kind: "prepare", text: t("正在准备运行环境…"), key: "prepare", since: null, waiting: false };
-  return { kind: "think", text: t("正在思考…"), key: "think", since: null, waiting: false };
+  const since = i.thinkSince ?? null;
+  if (i.phase === "sandbox") return { kind: "prepare", text: t("正在准备运行环境…"), key: "prepare", since, waiting: false };
+  return { kind: "think", text: t("正在思考…"), key: "think", since, waiting: false };
 }
 
 /** 长等待的阈值：≥3 秒出现计时，≥15 秒一行说明，≥60 秒换一句 */

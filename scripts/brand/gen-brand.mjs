@@ -40,6 +40,8 @@ const C = {
   tile: [T["logo-tile-from"], T["logo-tile-to"]],
   ink: T["brand-ink"],
   canvas: T["canvas"],
+  neutralBg: T["neutral-bg"],
+  neutralFg: T["neutral-fg"],
   brand600: T["brand-600"],
   brand100: T["brand-100"],
 };
@@ -150,6 +152,17 @@ function appIconSvg({
   return svg(`0 0 ${size} ${size}`, `<defs>${defs}</defs>${tile}${m.body}`);
 }
 
+/** 应用模板的中性占位图标：米灰圆角方块 + 窗口线框（lucide app-window 的形） */
+function placeholderIconSvg() {
+  return svg(
+    "0 0 64 64",
+    `<rect width="64" height="64" rx="14" fill="${C.neutralBg}"/>` +
+      `<g fill="none" stroke="${C.neutralFg}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">` +
+      `<rect x="15" y="18" width="34" height="28" rx="4"/><path d="M15 26h34"/><path d="M21 22h.01M26 22h.01"/></g>`,
+    ' data-kumi-placeholder="true"',
+  );
+}
+
 /** 横版：标志 + 字标 */
 function logoSvg(variant) {
   const H = S.inkHeight;
@@ -245,8 +258,9 @@ function manifest() {
         short_name: "Kumi",
         start_url: "/",
         display: "standalone",
-        theme_color: C.brand600,
-        background_color: C.brand100,
+        // 暖纸色（用户决定 2026-10-09）：工具栏、安装后的标题栏与启动画面和界面一致
+        theme_color: C.canvas,
+        background_color: C.canvas,
         icons: [
           {
             src: "/brand/icon-192.png",
@@ -294,9 +308,10 @@ export const TEXT_OUTPUTS = {
   "public/favicon.svg": () =>
     appIconSvg({ size: 64, symbolRatio: 0.74, flat: true, geom: SF }),
   "public/site.webmanifest": manifest,
-  // 应用模板的默认图标（用户做的应用没换图标前显示它）
+  // 应用模板的默认图标：中性占位（不是 Kumi 标志，用户决定 2026-10-09）。发布时认出 data-kumi-placeholder 就不当成应用图标，
+  // Kumi 画「名字首字 + 底色」（shared/app-icon.ts）；应用单独打开时浏览器标签页显示这个占位
   "server/engine/builtin-skills/app-creator/templates/vite-ts/public/icon.svg":
-    () => appIconSvg(),
+    placeholderIconSvg,
   "src/components/brand/kumi-logo.generated.ts": geometryModule,
 };
 

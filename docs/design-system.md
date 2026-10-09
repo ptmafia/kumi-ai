@@ -66,7 +66,7 @@
 | info | `info-bg` | `info-fg` | — | 中性提示、会扩大访问的说明 |
 | neutral | `neutral-bg` | `neutral-fg` | — | 草稿、私有、未开启 |
 
-Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 用。
+Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 与应用的默认图标（AppIcon：首字 + 底色，见 brand.md「应用图标」）用。
 
 ### 已知的重复取值（不改值，记录在案）
 

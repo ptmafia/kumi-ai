@@ -62,7 +62,7 @@ metadata:
 }
 ```
 
-- `icon`：构建产物里的相对路径（模板放在 `public/icon.svg`，构建后在 dist 根目录）。
+- `icon`：构建产物里的相对路径（模板放在 `public/icon.svg`，构建后在 dist 根目录）。模板里的 `icon.svg` 是中性占位（根元素带 `data-kumi-placeholder`）：不换的话，Kumi 在侧栏、探索应用、商店里显示应用名字的首字 + 底色；要自己的图标就整个替换这个文件（SVG / PNG / WebP，不超过 64 KB，替换时去掉那个属性）。
 - `agents`：**Agent 插槽**。应用不写死具体的 Agent，而是声明「需要一个什么样的 Agent」；每个安装者把插槽绑定到自己的 Agent。
   发布时你自己（作者）的插槽默认绑定当前这个 Agent；要绑定别的 Agent，在 `publish_app` 的 `agents` 参数里传 `{ "插槽名": "Agent id" }`。
 - `permissions` 只能取下面这些；多申请会让用户不敢装：

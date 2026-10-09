@@ -91,7 +91,7 @@ export function DraftCard({
           {card.source === "draft" ? t("起草稿") : t("手动填写")}
         </StatusPill>
       </header>
-      <Row label={t("它负责做什么")} htmlFor={cardFieldId("prompt")}>
+      <Row label={t("它负责做什么")} htmlFor={promptOpen ? cardFieldId("prompt") : undefined}>
         {promptOpen ? (
           <div className="flex flex-col gap-1.5">
             <Textarea
@@ -120,7 +120,7 @@ export function DraftCard({
               <p className="m-0 text-ui text-ink-3">{t("还没写。")}</p>
             )}
             {errors.prompt && <FieldError>{errors.prompt}</FieldError>}
-            <Button id={cardFieldId("prompt")} variant="link" size="sm" onClick={() => onPromptOpen(true)}>
+            <Button variant="link" size="sm" onClick={() => onPromptOpen(true)}>
               {card.prompt.trim() ? t("展开修改") : t("写指令")}
             </Button>
           </div>

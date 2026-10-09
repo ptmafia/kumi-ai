@@ -166,12 +166,16 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
     if (saved && bar.primary === SAVE_AND_RETRY) await debugHandle.current?.retry(saved);
   };
 
+  // 地址里的页签变了（同一个 Agent 不重新挂载，例如从首页点「去选择模型」、走查直接改地址）：跟着切过去
+  useEffect(() => {
+    if (tab) setActive(tab);
+  }, [tab]);
   // 带 ?focus=model 打开（首页「去选择模型」，走查 K-05）：「基本」页签，聚焦并高亮模型选择器 2 秒
   useEffect(() => {
     if (focus !== "model" || !original) return;
     focusField("providerId", true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开时定位一次
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 每次带着 focus 打开时定位一次
+  }, [focus, tab]);
   // 切页签回到顶部
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });

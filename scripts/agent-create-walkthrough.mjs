@@ -136,7 +136,7 @@ await new Promise((r) => probe.close(r));
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-agentcreatewalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
-  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_NETWORK: "true" }),
+  env: walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", ALLOW_PRIVATE_INTEGRATIONS: "true", ALLOW_PRIVATE_NETWORK: "true" }),
   stdio: ["ignore", "pipe", "pipe"],
 });
 let logs = "";
@@ -153,6 +153,7 @@ try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN" });
   const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
   p.on("pageerror", (e) => errors.push(`[页面错误] ${e}`));
   p.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409|429|502)/.test(m.text()) && errors.push(`[控制台] ${m.text()}`));
   const shot = async (name) => {
@@ -258,7 +259,9 @@ try {
     await p.locator("[data-no-model]").getByRole("button", { name: "手动填写" }).click();
     await card().waitFor();
     await card().getByText("手动填写").waitFor();
-    await p.locator("#agent-create-prompt").fill("");
+    // 描述框里写过的话先放进指令；清空它再创建
+    await card().getByRole("button", { name: "展开修改" }).click();
+    await p.locator("textarea#agent-create-prompt").fill("");
     await p.locator("#agent-create-name").fill("渠道周报");
     await createBtn().click();
     await card().getByText("写一句话或选一个示例").first().waitFor();
@@ -275,8 +278,9 @@ try {
   check(prov.status === 201, "建模型连接失败：" + JSON.stringify(prov.body));
 
   await step("第一次用的人：首屏只有一个问题、一个输入框和示例", async () => {
-    await p.goto(base + "/#/");
+    // 模型是经接口加的：整页刷新拿新的 bootstrap
     await p.goto(base + "/#/agents/new");
+    await p.reload();
     await p.getByRole("heading", { name: "你想让这个 Agent 帮你做什么？" }).waitFor();
     const f = await p.evaluate(() => {
       const root = document.querySelector("[data-agent-create]");

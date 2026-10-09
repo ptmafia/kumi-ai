@@ -2974,7 +2974,7 @@ test("生成参数：temperature 与 max_tokens 真正进入 OpenAI 协议请求
   }
 });
 
-test("轮数守卫：模型陷入工具循环时在 maxTurns 轮后中止，状态 cancelled 并写明原因", async () => {
+test("轮数守卫：模型陷入工具循环——maxTurns 轮后再给一轮不带工具的收尾（运行保护）；收尾轮仍调工具则中止，状态 cancelled 并写明原因", async () => {
   const chat = await startRecordingChatServer("tool");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -2987,17 +2987,19 @@ test("轮数守卫：模型陷入工具循环时在 maxTurns 轮后中止，状�
     assert.equal(run.status, "cancelled");
     assert.match(run.error ?? "", /最大轮数/);
     const turns = await eventsOfRun(runId, "turn_started");
-    assert.equal(turns.length, 2, "恰好跑了 maxTurns 轮");
-    // 每一轮的工具调用都照常落库
-    const toolStarted = await eventsOfRun(runId, "tool_started");
-    assert.equal(toolStarted.length, 2);
-    assert.equal(run.turns, 2);
+    assert.equal(turns.length, 3, "maxTurns 轮 + 1 轮收尾");
+    // 前 maxTurns 轮的工具调用照常执行、落库；收尾轮的调用被拦下（不执行）
+    const finished = (await eventsOfRun(runId, "tool_finished")).map((e) => JSON.parse(e.data));
+    assert.equal(finished.filter((f) => !f.isError).length, 2);
+    assert.equal(finished.filter((f) => f.isError).length, 1, "收尾轮的调用被拦下");
+    assert.equal(run.turns, 3);
+    assert.equal(chat.bodies.at(-1).tool_choice, "none", "收尾轮不让调工具");
   } finally {
     await chat.close();
   }
 });
 
-test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮结束即中止，工具结果照常落库", async () => {
+test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮的工具结果照常落库，收尾轮仍调工具则中止", async () => {
   const chat = await startRecordingChatServer("tool");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3009,10 +3011,11 @@ test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮结束
     const run = await findRow("runs", { id: runId });
     assert.equal(run.status, "cancelled");
     assert.match(run.error ?? "", /最大轮数/);
-    assert.equal((await eventsOfRun(runId, "turn_started")).length, 1);
+    assert.equal((await eventsOfRun(runId, "turn_started")).length, 2, "第 1 轮 + 收尾轮");
     const finished = await eventsOfRun(runId, "tool_finished");
-    assert.equal(finished.length, 1);
+    assert.equal(finished.length, 2);
     assert.equal(JSON.parse(finished[0].data).isError, false);
+    assert.equal(JSON.parse(finished[1].data).isError, true, "收尾轮的调用被拦下");
   } finally {
     await chat.close();
   }
@@ -3059,7 +3062,8 @@ test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿�
     await updateResource(ctx, agent.id, agent.name, { ...agent.data, maxTurns: 1, toolIds: [tool.id] });
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "现在有工具了");
     await whenRunSettles(r2.runId);
-    assert.equal((await eventsOfRun(r2.runId, "tool_started")).length, 1, "新绑定的工具应被调用");
+    // 新绑定的工具被调用并执行了一次（之后达到 maxTurns=1，收尾轮里假模型仍调工具，被拦下）
+    assert.equal((await eventsOfRun(r2.runId, "tool_finished")).filter((e) => !JSON.parse(e.data).isError).length, 1, "新绑定的工具应被调用");
     assert.equal(peekHarness(workspaceId, sessionId)?.harness, before, "仍是同一个实例");
   } finally {
     await chat.close();

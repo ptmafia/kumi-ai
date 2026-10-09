@@ -497,9 +497,10 @@ try {
     await step(`截图-${lang}-会话 模板表单`, async () => {
       await p.goto(base + `/#/c/${sid}`);
       await box().waitFor();
+      // 会话页刚打开时技能与模板还没到，这时打的「/week」以前不会弹出选择（第二轮走查 en 这一步超时的根因，Composer 已改成
+      // 列表到了再补开）：这里照常一打开就打字，正好覆盖这种情况
       await box().focus();
       await p.keyboard.type("/week");
-      // 等选择列表出来再按 Enter（会话页刚载入时会把焦点放回输入框，偶尔吞掉打字）
       await p.locator("[data-slash-picker]").waitFor();
       await p.keyboard.press("Enter");
       await p.locator("[data-template-form]").waitFor();

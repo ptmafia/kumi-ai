@@ -326,6 +326,17 @@ export function Composer(p: Props) {
   const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther;
   const chips = !!chosen || references.length > 0 || attachments.length > 0;
   const inlinePicker = popup && (popup.type === "ref" || popup.type === "slash") && popup.inline;
+  // 会话页刚打开时技能与模板还没到（commands 为空，canCommand 是 false）：这时打的「/week」不会弹出选择，等列表到了也不会再弹
+  // （composer 走查 en「会话 模板表单」一步的根因）。列表到了以后，如果光标前正好是「/查询词」，补开一次
+  useEffect(() => {
+    if (!canCommand || popup || chosen) return;
+    const el = ref.current;
+    if (!el || document.activeElement !== el) return;
+    const s = slashAt(el.value, el.selectionStart ?? el.value.length);
+    if (s) setPopup({ type: "slash", inline: true, at: s });
+    // 只在「能用命令」变化时补开；打字时的开关仍由 onChange 处理
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canCommand]);
 
   return (
     <div data-composer-wrap>

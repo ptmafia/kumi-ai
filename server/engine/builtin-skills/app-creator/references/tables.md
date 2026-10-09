@@ -4,7 +4,7 @@
 每张表是工作空间资产库里的一个「数据表」资产：团队可以按列查看、筛选、排序、导出 CSV，有编辑权限的人能直接改行；
 用户在会话里 @ 这张表，Agent 就能用 `query_table` 查询和统计，结果能直接做成卡片。
 
-目录：1 什么时候用表 · 2 设计表结构 · 3 声明 · 4 SDK · 5 查询、翻页与统计 · 6 错误处理 · 7 权限 · 8 改表结构（重新发布）· 9 限制 · 10 示例「活动报名表」 · 11 示例「线索收集 + 看板」
+目录：1 什么时候用表 · 2 设计表结构（2.4 唯一约束与去重） · 3 声明 · 4 SDK · 5 查询、翻页与统计 · 6 错误处理 · 7 权限 · 8 改表结构（重新发布）· 9 限制 · 10 示例「活动报名表」 · 11 示例「线索收集 + 看板」
 
 ## 1. 什么时候用表，什么时候用键值
 
@@ -54,15 +54,28 @@
 
 ### 2.3 主键
 
-- 有天然唯一的字段（邮箱、手机号、订单号、工号）就写 `"primaryKey": "email"`：同一个值再插入会得到 `duplicate`，`get(id)` / `update(id)` / `delete(id)` 的 id 就是这个值。主键列自动必填、**不能修改、发布后不能换**。
+- 有天然唯一的字段（邮箱、手机号、订单号、工号）就写 `"primaryKey": "email"`：同一个值再插入会得到 `unique_violation`，`get(id)` / `update(id)` / `delete(id)` 的 id 就是这个值。主键列自动必填、**不能修改、发布后不能换**。
 - 没有就不写：系统生成 `_id`（按创建先后递增），用 `row._id` 去 get / update / delete。
 
-### 2.4 索引与唯一
+### 2.4 索引与唯一约束
 
 - 经常用来**筛选或排序**的列加 `"index": true`：等于、范围、排序走索引。文本类（text、select、email、link、user、date、datetime）最多 4 个，数值类（number、currency、percentage、boolean）最多 4 个。
 - 没加索引的列也能筛选、排序（在这张表里扫描，几万行以内很快）；`contains`（包含）总是扫描。
-- 要求不重复但又不是主键的列加 `"unique": true`（最多 2 个），重复写入得到 `duplicate`，`details.column` 是哪一列。
-- long_text、multi_select、json 不能建索引或唯一。
+- **一列不能重复**（但又不是主键）：在列上写 `"unique": true`。
+- **几列合起来不能重复**：在表上写 `"unique": [["email", "session"]]`（组合唯一，每组 2–4 列）。「同一邮箱同一场次不能重复报名」「同一个人同一天只能打一次卡」「同一订单同一商品只有一行」都用它。
+- 列上的 unique 与表上的组合唯一**合计最多 2 个**（主键另算）。long_text、multi_select、json 不能建索引，也不能放进唯一约束。
+- 重复写入（insert、insertMany、update 都算）得到 `KumiError`，`code: "unique_violation"`，`details.columns` 是撞上的约束的列，例如 `["email", "session"]`。
+
+比较规则（单列与组合一样）：按存进去的值比较——文本去掉首尾空白，邮箱转成小写，数字 `2`、`"2"`、`2.0` 相同，时间按 UTC 比较。文本**区分大小写**：要不区分大小写去重就用 `email` 类型，或在写入前统一转小写。
+**任何一列为空，这一行就不参与这个唯一约束**（和数据库的 NULL 一样）：要强制「每个人每场只能报一次」，把这几列都设成 `required: true`。
+
+#### 用唯一约束做幂等与去重
+
+- **不要「先查再插」**：`query` 看没有重复再 `insert`，两个人同时提交时两边都查不到，就会插进两行。把「不能重复」写成唯一约束，由 Kumi 在服务端（数据库的唯一索引）保证——同时提交只有一个成功，另一个得到 `unique_violation`。
+- 前端照常 `insert`，**把 `unique_violation` 当作正常结果处理**：提示「你已经报过这一场了」、高亮 `details.columns` 里的输入框，必要时用这几列 `query` 出已有的那一行，给「查看 / 修改我的报名」的入口。不要自动重试同样的值。
+- 防止重复点击、网络重试造成重复：给表加一个前端生成的请求 id 列（例如 `"name": "request_id", "type": "text", "unique": true, "maxLength": 64`），每次打开表单生成一个 `crypto.randomUUID()`，提交带上；重试时撞上 `unique_violation` 就说明上一次已经成功了。
+- 「有就改、没有就加」：先 `insert`，捕获 `unique_violation` 后按这几列 `query` 出那一行再 `update`。
+- 已经上线的表要加唯一约束：重新发布时如果已有重复，发布会被拒绝并列出重复的值和行的 `_id`；先在资产库里删掉或改掉重复的行，再发布。
 
 ### 2.5 系统字段
 
@@ -82,10 +95,10 @@
       "title": "报名记录",
       "description": "活动报名名单",
       "scope": "shared",
-      "primaryKey": "email",
       "rowPolicy": "creator",
+      "unique": [["email", "session"]],
       "columns": [
-        { "name": "email", "title": "邮箱", "type": "email" },
+        { "name": "email", "title": "邮箱", "type": "email", "required": true, "index": true },
         { "name": "name", "title": "姓名", "type": "text", "required": true, "maxLength": 50 },
         { "name": "company", "title": "公司", "type": "text", "maxLength": 100 },
         { "name": "session", "title": "场次", "type": "single_select", "options": ["上午", "下午"], "required": true, "index": true },
@@ -118,7 +131,7 @@ const signups = kumi!.tables.table<Signup>("signups");   // 或 kumi.tables.sign
 
 const row = await signups.insert({ email, name, session: "上午" });          // 返回完整的行（含默认值与系统字段）
 await signups.insertMany([{ … }, { … }]);                                    // ≤ 500 行，全部成功或全部失败
-const one = await signups.get("a@example.com");                              // 主键 / _id；没有返回 null
+const one = await signups.get(row._id);                                      // 主键 / _id；没有返回 null
 await signups.update(one!._id, { guests: 2 }, { expectedUpdatedAt: one!._updatedAt }); // patch 里 null = 清空
 await signups.delete(one!._id);                                              // { deleted: true | false }
 const { rows, nextCursor, users } = await signups.query({ where, sort, limit, cursor });
@@ -204,7 +217,7 @@ await deals.aggregate({ where: { stage: "won" }, metrics: [{ op: "sum", column: 
 | `unknown_column` | 400 | 写了 manifest 里没有的列 | 代码 bug，改代码 |
 | `invalid_query` | 400 | where / sort / cursor 不对 | 代码 bug |
 | `table_not_found` | 404 | manifest 没声明这张表 | 声明后重新发布 |
-| `duplicate` | 409 | 主键或唯一列重复（`details.column`） | 「这个邮箱已经报过名了」 |
+| `unique_violation` | 409 | 主键、唯一列或组合唯一重复（`details.columns` 是约束的列，例如 `["email", "session"]`） | 「你已经报过这一场了」，高亮这几个输入框；不要自动重试（见 2.4） |
 | `row_not_found` | 404 | update 的行不存在（被删了） | 刷新列表 |
 | `conflict` | 409 | `expectedUpdatedAt` 对不上（别人刚改过） | 「这一条刚被别人改过」+ 刷新 |
 | `primary_key_immutable` | 400 | update 改了主键 | 不要改主键；删了重建 |
@@ -221,7 +234,7 @@ async function submit(form: Signup) {
     showToast("报名成功");
   } catch (e) {
     if (!(e instanceof KumiError)) throw e;
-    if (e.code === "duplicate") return showError("这个邮箱已经报过名了");
+    if (e.code === "unique_violation") return showError("你已经报过这一场了", e.details?.columns);
     if (e.code === "invalid_row" && e.details?.column) return showFieldError(e.details.column, e.message);
     showError(e.message);
   }
@@ -247,9 +260,9 @@ async function submit(form: Signup) {
 | 改列名 | 新列写 `"renamedFrom": "旧名"`，数据跟着走；之后的版本可以去掉 renamedFrom |
 | 去掉一列 | 列停用：数据保留但不再返回、不再校验；以后同名加回来，数据恢复 |
 | 去掉一张表 | 表留在资产库里（标「应用已不再使用」），数据不动 |
-| 改 title、说明、选项的显示名 / 颜色、加选项、改 default、加减索引、去掉唯一、放宽必填、增大 maxLength | 直接生效 |
+| 改 title、说明、选项的显示名 / 颜色、加选项、改 default、加减索引、去掉唯一（单列或组合）、放宽必填、增大 maxLength | 直接生效 |
 | 设为必填 | 已有空值时：有 default 就补上，否则拒绝 |
-| 加唯一 | 已有重复值时拒绝 |
+| 加唯一（列上的 unique 或表上的组合唯一） | 已有重复值时拒绝，错误里写明重复的值和行的 `_id`（别人的个人表只给数量） |
 | 减小 maxLength、删选项 | 已有数据超长 / 还在用那个选项时拒绝 |
 | 改类型 | 每个值都能转换才生效，否则拒绝（见下） |
 | 改 scope、改 primaryKey、改主键列的类型 | 拒绝：用一个新的表名 |
@@ -268,7 +281,7 @@ async function submit(form: Signup) {
 
 ## 10. 示例：活动报名表
 
-需求：市场部办一场活动，同事把报名链接发给客户经理，客户经理替客户登记；每个人只能改自己登记的；页面上显示上午 / 下午各多少人；主办方要导出名单。
+需求：市场部办一场活动，分上午、下午两场；同事把报名链接发给客户经理，客户经理替客户登记；**同一邮箱同一场次不能重复报名**（可以两场都报）；每个人只能改自己登记的；页面上显示上午 / 下午各多少人；主办方要导出名单。
 
 `kumi-app.json`：
 
@@ -286,10 +299,10 @@ async function submit(form: Signup) {
       "name": "signups",
       "title": "报名记录",
       "scope": "shared",
-      "primaryKey": "email",
       "rowPolicy": "creator",
+      "unique": [["email", "session"]],
       "columns": [
-        { "name": "email", "title": "邮箱", "type": "email" },
+        { "name": "email", "title": "邮箱", "type": "email", "required": true, "index": true },
         { "name": "name", "title": "姓名", "type": "text", "required": true, "maxLength": 50 },
         { "name": "company", "title": "公司", "type": "text", "maxLength": 100, "index": true },
         { "name": "session", "title": "场次", "type": "single_select", "options": ["上午", "下午"], "required": true, "index": true },
@@ -303,6 +316,8 @@ async function submit(form: Signup) {
   "backend": null
 }
 ```
+
+要点：一个人可以报两场，所以邮箱不是主键；「同一邮箱同一场次不能重复」写成组合唯一 `[["email", "session"]]`，邮箱和场次都必填（空值不参与唯一约束）。不要在前端先 `query` 再 `insert` 来查重。
 
 `src/main.ts`（要点）：
 
@@ -343,7 +358,8 @@ form.addEventListener("submit", async (e) => {
     form.reset();
     await Promise.all([loadStats(), loadPage(true)]);
   } catch (err) {
-    if (err instanceof KumiError && err.code === "duplicate") showError("这个邮箱已经报过名了");
+    // 同一邮箱同一场次已经报过（两个人同时提交也只会成功一个）：当作正常结果提示，不要重试
+    if (err instanceof KumiError && err.code === "unique_violation") showError(`${f.email.value} 已经报过${f.session.value}场了`, err.details?.columns);
     else if (err instanceof KumiError && err.code === "invalid_row") showFieldError(err.details?.column, err.message);
     else showError((err as Error).message);
   } finally {
@@ -422,7 +438,7 @@ export default {
       const r = await kumi.tables.leads.insert(args);
       return { content: [{ type: "text", text: `已录入线索「${r.company}」` }], structuredContent: r };
     } catch (e) {
-      if (e.code === "duplicate") return `这个邮箱已经有线索了：${args.email}`;
+      if (e.code === "unique_violation") return `这个邮箱已经有线索了：${args.email}`;
       throw e; // 其他错误原样交给 Agent
     }
   },

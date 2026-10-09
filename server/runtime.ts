@@ -307,7 +307,7 @@ export function buildSystemPrompt(
     (memories.length ? memorySection(memories) : "") +
     // 沙箱编码约定：开了沙箱工具的 Agent 在隔离沙箱里写代码、跑命令、产出文件
     (cfg.sandboxTools === true
-      ? "\n## 沙箱\n你有一个隔离的 Linux 沙箱（bash / read / write / edit 工具），家目录 /home/user，同一会话的多次运行共用它（空闲一段时间后会被回收，重要成果及时保存）。" +
+      ? "\n## 沙箱\n你有一个隔离的 Linux 沙箱（bash / read / write / edit 工具），同一会话的多次运行共用它（空闲一段时间后会被回收，重要成果及时保存）。每条命令开始时都在沙箱的工作目录里（E2B 沙箱是 /home/user，Cloudflare 沙箱是 /workspace），技能文件在它下面的 skills/<技能名>/（技能列表里的 location 是相对路径时也相对它）。" +
         "用户上传的附件在 /home/user/uploads/。写代码时把每个项目放在 /home/user/projects/<项目名>/ 下，自己安装依赖（pip / npm）、运行、测试，确认能跑再交付；" +
         "命令默认最长 10 分钟，更久的任务传 timeout（秒）或拆成多步。" +
         "做的是 Web 应用 / 页面时，在后台启动服务（绑定 0.0.0.0）后调用 preview_app 给用户预览（只有 E2B 沙箱支持）。" +

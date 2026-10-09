@@ -52,6 +52,7 @@ const params = Type.Object({
 const DESCRIPTION = [
   "用一张表单向用户提问，等用户填完再继续。只在缺的信息会明显改变结果、而且你没法合理假设时才问；能从对话、引用的资产、工具结果里推出来的不要问。",
   "把要问的放进一张表单，不要连续问；预填你最有把握的值（default），但预算、目标值这类关键数字不预填、留空让用户填；字段 ≤ 7 个，选项 ≤ 6 个时用 choice。",
+  "用户已经说过的信息（例如消息里的「预算 5 万元」「11 月上旬」「目标拉新」），作为字段默认值（default）预填，并在这个字段的 description 里标「来自你的消息」（用用户的语言写，英文 From your message、日文 メッセージより）——关键数字也一样：这是用户自己给的，不是你猜的。不要让用户再填一遍他说过的话。",
   "form 是扁平的 JSON Schema：{ \"type\": \"object\", \"properties\": { 字段: … }, \"required\": [...] }，最多 12 个字段、8 KB。字段类型：",
   "string（title / description / default / minLength / maxLength / pattern / format: date|date-time|email|uri；x-kumi-widget: textarea 多行）；",
   "string + enum 或 oneOf: [{ const, title }]（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 min / max）；",

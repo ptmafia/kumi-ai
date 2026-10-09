@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { Search } from "lucide-react";
+import { CornerDownRight, Search } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -122,7 +122,10 @@ export function PickerGroup({ title, first }: { title: ReactNode; first?: boolea
   return <li role="presentation" className={cn("px-2.5 pb-0.5 text-micro font-medium text-ink-3", first ? "pt-1" : "pt-2")}>{title}</li>;
 }
 
-/** 列表里的一项：图标、名字（一行截断）、第二行说明、名字后的小标签、行尾附加按钮 */
+/** 行尾写明选了会怎样：@ 选择器里 Agent 是「点名」、资产是「引用」（方案 A，两组一眼分开） */
+export type PickerRowAction = "mention" | "reference";
+
+/** 列表里的一项：图标、名字（一行截断）、第二行说明、名字后的小标签、行尾的动作说明、行尾附加按钮 */
 export function PickerOption({
   id,
   active,
@@ -133,6 +136,7 @@ export function PickerOption({
   badge,
   title,
   trailing,
+  action,
   onPick,
   onHover,
 }: {
@@ -145,6 +149,7 @@ export function PickerOption({
   badge?: ReactNode;
   title?: string;
   trailing?: ReactNode;
+  action?: PickerRowAction;
   onPick: () => void;
   onHover: () => void;
 }) {
@@ -170,6 +175,12 @@ export function PickerOption({
           </span>
           {meta && <span className="block truncate text-micro text-ink-3">{meta}</span>}
         </span>
+        {action && (
+          <span data-picker-action={action} className="inline-flex shrink-0 items-center gap-0.5 text-micro text-ink-3">
+            {action === "mention" && <CornerDownRight className="size-3" aria-hidden />}
+            {action === "mention" ? t("点名") : t("引用")}
+          </span>
+        )}
       </div>
       {trailing}
     </li>

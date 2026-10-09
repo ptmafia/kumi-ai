@@ -109,6 +109,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 
 - `1758000034500-RunWait`：`runs.waitedMs`（`INTEGER NOT NULL DEFAULT 0`）——这次运行里等人确认 / 回答的累计毫秒，重叠的等待只算一次；`server/engine/human-wait.ts` 每次等待结束时写（子运行的等待同时记在顶层运行上）。前端「用时」= `finishedAt − createdAt − waitedMs`。不回填（旧运行按 0）。可重复执行；`down` 删列。
 - `1758000034600-RunLimitDefaults`：运行限制的新默认值（2026-10-09 用户裁定：200 轮、6 小时）。只改 `asset_agents.config`：`maxTurns` 恰好是旧默认值 12 的改成 200、`timeoutSeconds` 恰好是旧默认值 180 的改成 21600，两个字段各自判断；其他值是用户设的，不动（代价：特意填了 12 / 180 的也会被改）；坏 JSON 跳过；历史版本快照不改。可重复执行；`down` 不回退。
+- `1758000034700-RunGuard`：`runs.guard`（`TEXT NULL`）——运行保护的摘要 JSON（`repeats` / `reused` / `reminded` / `wrapUp` / `summarized`，`shared/types.ts` 的 `RunGuard`；`server/engine/loop-guard.ts` 收尾时写，顶层与子运行都写，什么都没发生时为空）。界面重新打开会话时据此补「已提醒收尾」等提示与「已达到上限 · 已给出总结」。不回填。可重复执行；`down` 删列。
 - Agent 头像（2026-10-09，[新建 Agent 设计](superpowers/specs/2026-10-09-agent-create-design.md) §5）**没有迁移**：`AgentConfig.avatar` 就在 `asset_agents.config` 里（三种库都是大文本列，mysql `LONGTEXT`），图片是浏览器裁好的 256px 与 64px 两份 data URL；版本快照 `asset_versions.snapshot` 同样是大文本，回滚恢复头像。bootstrap / `GET /resources` 的摘要去掉 256px 的 `data`、只带 64px 的 `thumb`。起草（`POST /agents/draft`）不落库，只写审计。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则

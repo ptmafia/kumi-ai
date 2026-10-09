@@ -515,3 +515,27 @@ test("Transcript（跨分支：集成卡片 × 成员角色）：成员能看集
   assert.match(editor("draft"), /发布…/);
   assert.match(editor("ready"), /绑定到 Agent…/);
 });
+
+test("Transcript（运行保护）：达到上限后收尾轮给出了总结 → 「已达到上限 · 已给出总结 · 用时」；runs.guard 的提示重新打开后补上、已有同样的提示不重复", () => {
+  const text = { type: "text", id: "x1", markdown: "总结", streaming: false, createdAt: 0 };
+  const turn = { ...turnWith(text), runId: "r1" };
+  const guard = { repeats: 6, reused: 6, reminded: true, wrapUp: "max_turns", summarized: true };
+  const html = transcript({ turns: [turn], runInfo: () => ({ status: "completed", durationMs: 4000, reasoningMs: 0, guard }) });
+  assert.match(html, /data-run-ended="limited"[\s\S]*已达到上限 · 已给出总结 · 用时 4 秒/);
+  assert.match(html, /已提醒收尾：Agent 在重复同样的调用/);
+  assert.match(html, /已达到最大轮数，最后一轮请 Agent 写出总结/);
+  // 收尾没给出总结（被停止）：照旧「已停止」
+  const stopped = transcript({ turns: [turn], runInfo: () => ({ status: "cancelled", durationMs: 4000, reasoningMs: 0, guard: { ...guard, summarized: false } }) });
+  assert.match(stopped, /data-run-ended="stopped"/);
+  // 实时事件流里已经有同一条提示：不重复
+  const live = { ...turnWith(text, { type: "notice", id: "n1", tone: "info", text: "已提醒收尾：Agent 在重复同样的调用" }), runId: "r1" };
+  const once = transcript({ turns: [live], runInfo: () => ({ status: "completed", durationMs: 4000, reasoningMs: 0, guard }) });
+  assert.equal(once.match(/已提醒收尾/g)?.length, 1);
+});
+
+test("StepGroup（运行保护）：复用之前结果的步骤标「重复调用，已复用结果」，摘要写复用了几个", () => {
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ id: "a" }), step({ id: "b", reused: 1 })] as any, settled: true }));
+  assert.match(html, /2 个重复调用已复用结果|1 个重复调用已复用结果/);
+  const open = renderToStaticMarkup(h(StepGroup, { steps: [step({ id: "b", reused: 1 })] as any, settled: false }));
+  assert.match(open, /data-step-reused="1"[^>]*>重复调用，已复用结果/);
+});

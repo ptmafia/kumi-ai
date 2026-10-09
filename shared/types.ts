@@ -295,6 +295,19 @@ export type Run = {
   reasoningMs?: number;
   /** 这次运行里等你确认 / 回答的总时长（毫秒，重叠只算一次；运行中时只算已经结束的等待）。用时 = finishedAt − createdAt − waitedMs */
   waitedMs?: number;
+  /** 平台对这次运行的保护动作（server/engine/loop-guard.ts）；什么都没发生时没有这个键 */
+  guard?: RunGuard;
+};
+/**
+ * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
+ * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结。
+ */
+export type RunGuard = {
+  repeats: number;
+  reused: number;
+  reminded: boolean;
+  wrapUp?: "max_turns" | "timeout" | "loop";
+  summarized?: boolean;
 };
 export type Workspace = {
   id: string;
@@ -362,6 +375,11 @@ export const RUN_LIMITS = {
   maxTurns: { min: 1, max: 200, oldDefault: 12 },
   timeoutSeconds: { min: 15, max: 21_600, oldDefault: 180 },
 } as const;
+/**
+ * 评估集任务里每条用例的时限（分钟，2026-10-09 用户裁定）：与 Agent 自己的运行时间上限分开，只算 Agent 干活的时间；
+ * 工作空间所有者在评估设置里改（PUT /evals/settings 的 caseTimeoutMinutes）。最大轮数仍用 Agent 自己的。
+ */
+export const EVAL_CASE_LIMIT_MINUTES = { min: 1, max: 120, default: 30 } as const;
 export const defaultAgent: AgentConfig = {
   description: "",
   // 中文源文案；新建 Agent 按界面语言换成译文（src/features/agents/model.ts）。示例 Agent 有自己的提示词（server/seed.ts）

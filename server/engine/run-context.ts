@@ -42,6 +42,10 @@ export type RunRecord = {
   mention?: MentionPrompt;
   /** 发送人的界面语言：判断不出用户消息的语言时，回复语言提醒按它写（server/engine/language-reminder.ts） */
   locale?: Locale;
+  /** 重复调用检测与收尾轮的状态（server/engine/loop-guard.ts）；第一次用到时建 */
+  guard?: import("./loop-guard").LoopGuardState;
+  /** 到上限时不进收尾轮、直接停（评估运行：照原上限打分；子运行沿用父运行的） */
+  noWrapUp?: boolean;
 };
 
 const runs = new Map<string, RunRecord>();

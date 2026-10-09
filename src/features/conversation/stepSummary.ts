@@ -75,7 +75,9 @@ export function failureReason(result: string | undefined): string {
   return http ? httpReason(http.status) : firstSentence(result);
 }
 
-export function stepSummary(step: Pick<Step, "name" | "status" | "result"> & { toolName?: string }): string {
+export function stepSummary(step: Pick<Step, "name" | "status" | "result"> & { toolName?: string; reused?: number }): string {
+  // 运行保护：与第 N 步完全相同的调用，没有再执行
+  if (step.status === "done" && step.reused !== undefined) return t("{name}：与第 {n} 步完全相同，没有再执行，直接复用了那一步的结果", { name: step.name, n: step.reused });
   // 引用工具（会话里 @ 的资产）：写读到了什么、搜到了什么
   if (step.status === "done" && step.toolName) {
     const ref = referenceStepSummary(step.toolName, step.result);

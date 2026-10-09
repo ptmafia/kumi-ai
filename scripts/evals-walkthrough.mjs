@@ -202,6 +202,24 @@ try {
   await chat(agent.id, "退货多久能到账？");
   const sid2 = await chat(agent.id, "怎么修改收货地址？");
 
+  // 评估设置：每条用例时限（默认 30 分钟，1–120 的整数；与 Agent 自己的运行时间上限无关）
+  await step(page, "评估设置-每条用例时限", async () => {
+    await page.goto(base + "/#/evals");
+    await page.reload();
+    await page.getByText("每条用例时限 30 分钟").first().waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    const dlg = page.getByRole("dialog");
+    const input = dlg.locator("[data-eval-case-timeout-input]");
+    await input.fill("121");
+    if (!(await dlg.getByRole("button", { name: "保存" }).isDisabled())) throw new Error("超出 1–120 分钟时还能保存");
+    await input.fill("45");
+    await shot(page, "评估设置-对话框");
+    await dlg.getByRole("button", { name: "保存" }).click();
+    await page.getByText("每条用例时限 45 分钟").first().waitFor({ timeout: 10000 });
+    const st = await api(page, "GET", "/evals/status");
+    if (st.body?.caseTimeoutMinutes !== 45) throw new Error("没有存下：" + JSON.stringify(st.body));
+  });
+
   let runUrl = "";
   await step(page, "开始评估-运行记录", async () => {
     await page.goto(base + "/#/evals");

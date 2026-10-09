@@ -7,8 +7,8 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   - runs.reasoningMs：这次运行模型推理的累计时长（毫秒，默认 0）。
  * 不回填：没有已读记录的会话不算未读（从没打开过、分享来没看过的都不亮）。三方言写法，先查存在，可重复执行。
  */
-export class RunStatus1758000030500 implements MigrationInterface {
-  name = "RunStatus1758000030500";
+export class RunStatus1758000033000 implements MigrationInterface {
+  name = "RunStatus1758000033000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;

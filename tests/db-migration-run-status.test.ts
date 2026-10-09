@@ -1,5 +1,5 @@
 /**
- * 运行状态迁移（1758000030500-RunStatus）：三方言。
+ * 运行状态迁移（1758000033000-RunStatus）：三方言。
  * 表 session_reads（userId + sessionId 主键）、sessions.lastFinishedAt（可空）、runs.reasoningMs（默认 0）；
  * 旧行由默认值回填；重复执行 up 不报错；down 撤掉之后能再 up 回来。
  */
@@ -13,7 +13,7 @@ after(async () => {
 });
 const { now } = await import("../server/store");
 const { getDataSource } = await import("../server/db/data-source.ts");
-const { RunStatus1758000030500 } = await import("../server/db/migrations/1758000030500-RunStatus.ts");
+const { RunStatus1758000033000 } = await import("../server/db/migrations/1758000033000-RunStatus.ts");
 const workspaceId = "ws_rs_mig";
 await seedWorkspace({ workspaceId, userId: "u_rs", name: "RS" });
 await insertRow("sessions", { id: "s_rs", workspaceId, agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
@@ -55,16 +55,16 @@ test("旧行：lastFinishedAt 为空，reasoningMs 为 0；session_reads 能写"
 });
 
 test("迁移幂等：再执行一次 up 不报错，数据不动", async () => {
-  await withRunner((q) => new RunStatus1758000030500().up(q));
+  await withRunner((q) => new RunStatus1758000033000().up(q));
   assert.equal(await countRows("session_reads", { userId: "u_rs" }), 1);
 });
 
 test("down 撤掉表与两列，再 up 回来", async () => {
-  await withRunner((q) => new RunStatus1758000030500().down(q));
+  await withRunner((q) => new RunStatus1758000033000().down(q));
   assert.equal(await hasTable("session_reads"), false);
   assert.equal(await hasColumn("sessions", "lastFinishedAt"), false);
   assert.equal(await hasColumn("runs", "reasoningMs"), false);
-  await withRunner((q) => new RunStatus1758000030500().up(q));
+  await withRunner((q) => new RunStatus1758000033000().up(q));
   assert.equal(await hasTable("session_reads"), true);
   assert.equal(await hasColumn("sessions", "lastFinishedAt"), true);
   assert.equal(await hasColumn("runs", "reasoningMs"), true);

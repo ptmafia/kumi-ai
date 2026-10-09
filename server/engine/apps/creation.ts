@@ -96,6 +96,8 @@ export async function ensureBuilderAgent(ctx: Context, locale: Locale): Promise<
       description: translate(locale, BUILDER_DESCRIPTION),
       prompt: translate(locale, BUILDER_PROMPT),
       color: "violet",
+      // 内置助手保留机器人图标（spec 2026-10-09-agent-create §5.1）；用户建的 Agent 默认是底色 + 名称首字
+      avatar: { type: "icon", value: "bot" },
       providerId: first?.id ?? "demo",
       model: (first?.data as { model?: string } | undefined)?.model ?? "",
       sandboxTools: true,

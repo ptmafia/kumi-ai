@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { fieldDomId, sectionDomId, type SectionId } from "../sections";
+import { fieldDomId } from "../sections";
 
 export type ControlA11y = { id: string; "aria-invalid"?: true; "aria-describedby"?: string };
 
@@ -54,16 +54,40 @@ export function FormField({
   );
 }
 
-/** 左栏的一个分区：无衬线分区标题 + 一句说明。scroll-mt 让锚点跳转时标题不贴着顶边。 */
-export function Section({ id, title, description, children }: { id: SectionId; title: string; description?: ReactNode; children: ReactNode }) {
-  const dom = sectionDomId(id);
+/**
+ * 页签里的一组设置：无衬线小标题（可选）+ 最多一句说明。页签内的组之间用分隔线隔开。
+ * aside：标题行右侧（数量、管理入口）。
+ */
+export function Group({ id, title, description, aside, children }: { id: string; title?: string; description?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  const dom = `agent-group-${id}`;
   return (
-    <section id={dom} aria-labelledby={`${dom}-title`} className="scroll-mt-3 border-b border-divider py-6 last:border-0">
-      <h2 id={`${dom}-title`} className="m-0 text-heading font-semibold text-ink">
-        {title}
-      </h2>
-      {description && <p className="mt-1 mb-0 text-caption text-ink-3">{description}</p>}
-      <div className="mt-4 flex flex-col gap-4">{children}</div>
+    <section id={dom} aria-labelledby={title ? `${dom}-title` : undefined} className="flex flex-col gap-4 border-b border-divider py-5 first:pt-4 last:border-0">
+      {(title || aside) && (
+        <div className="-mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+          {title && (
+            <h2 id={`${dom}-title`} className="m-0 text-ui font-semibold text-ink">
+              {title}
+            </h2>
+          )}
+          {aside}
+        </div>
+      )}
+      {description && <p className="-mt-2 mb-0 text-caption text-ink-3">{description}</p>}
+      {children}
     </section>
+  );
+}
+
+/** 开关行：标题 + 一句说明（打开后会怎样）+ 可选的状态提示，开关在右。id 给保存校验定位用 */
+export function SwitchRow({ id, title, description, note, children }: { id?: string; title: string; description: ReactNode; note?: ReactNode; children: ReactNode }) {
+  return (
+    <div id={id} className="flex items-start gap-3 border-b border-divider py-3 last:border-0">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-ui font-medium text-ink">{title}</p>
+        <p className="m-0 text-caption text-ink-3">{description}</p>
+        {note && <p className="mt-0.5 mb-0 text-caption text-ink-3">{note}</p>}
+      </div>
+      {children}
+    </div>
   );
 }

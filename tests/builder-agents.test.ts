@@ -23,16 +23,16 @@ test("「让 Agent 用它」：内置构建助手标为 builtin（单独分组�
 });
 
 test("Agent 编辑页的子 Agent：不列内置构建助手（已经勾上的仍列出来，好取消）；超过 8 个有搜索框", async () => {
-  const { SubAgentSection } = await import("../src/features/agents/editor/CapabilitySections.tsx");
+  const { SubAgentChoices } = await import("../src/features/agents/editor/CapabilitySections.tsx");
   const { draftFromConfig } = await import("../src/features/agents/model.ts");
   const agents = Array.from({ length: 10 }, (_, i) => agent("a" + i, "专职 " + i));
   const data = { resources: [...agents, agent("b1", "应用构建助手"), agent("b2", "集成构建助手")], settings: { appBuilder: { agentId: "b1" }, integrationBuilder: { agentId: "b2" } }, sessions: [], runs: [] } as any;
   const form = (sub: string[]) => ({ draft: draftFromConfig("A", { prompt: "p", subAgentIds: sub }), shown: {}, set() {}, touch() {} }) as any;
-  const html = renderToStaticMarkup(h(SubAgentSection, { form: form([]), readOnly: false, data, agentId: "a0" }));
+  const html = renderToStaticMarkup(h(SubAgentChoices, { form: form([]), readOnly: false, data, agentId: "a0" }));
   assert.doesNotMatch(html, /构建助手/);
   assert.match(html, /type="search"/);
   assert.match(html, /已选 0 \/ 共 9/);
-  const kept = renderToStaticMarkup(h(SubAgentSection, { form: form(["b2"]), readOnly: false, data, agentId: "a0" }));
+  const kept = renderToStaticMarkup(h(SubAgentChoices, { form: form(["b2"]), readOnly: false, data, agentId: "a0" }));
   assert.match(kept, /集成构建助手/);
   assert.doesNotMatch(kept, /应用构建助手/);
 });

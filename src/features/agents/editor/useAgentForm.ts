@@ -12,7 +12,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, post, put } from "@/api";
+import { api, put } from "@/api";
 import { t } from "@/lib/i18n";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { conflictLabels, rebaseDraft } from "../merge";
@@ -21,29 +21,22 @@ import { saveAgentFlow, worthAnnouncing, type SaveFlowDeps, type SaveOutcome } f
 
 export function useAgentForm({
   original,
-  isNew,
   resources,
   refresh,
   askOverwrite,
   onInvalid,
-  initialDraft,
-  defaultProviderId,
 }: {
+  /** 已保存的 Agent（全文）；在别处被删后为空 */
   original: Resource<AgentConfig> | undefined;
-  isNew: boolean;
   resources: Resource[];
   refresh: () => Promise<void>;
   /** 保存前发现别处也改了同一批字段：返回 true 继续保存（覆盖），false 取消 */
   askOverwrite: (keys: DraftKey[]) => Promise<boolean>;
   /** 校验没过：页面滚动并聚焦到这个字段 */
   onInvalid: (field: string) => void;
-  /** 初始草稿（新建保存后交接来的左栏内容，见 debug.ts 的 handoffDraft）；不传就是 base */
-  initialDraft?: (base: AgentDraft) => AgentDraft;
-  /** 工作空间默认模型（bootstrap settings.defaultProviderId）：新建 Agent 默认用它 */
-  defaultProviderId?: string | null;
 }) {
-  const [base, setBaseState] = useState<AgentDraft>(() => (original ? draftFromResource(original) : newAgentDraft({ resources, defaultProviderId })));
-  const [draft, setDraftState] = useState<AgentDraft>(() => initialDraft?.(base) ?? base);
+  const [base, setBaseState] = useState<AgentDraft>(() => (original ? draftFromResource(original) : newAgentDraft({ resources })));
+  const [draft, setDraftState] = useState<AgentDraft>(base);
   // base / draft 的同步镜像：保存编排在 await 之后要读"这一刻"的草稿（F2）。所有写入都经过下面两个 setter，镜像与 state 始终一致
   const baseRef = useRef(base);
   const draftRef = useRef(draft);
@@ -93,18 +86,19 @@ export function useAgentForm({
   const shown = visibleErrors(errors, touched, submitted);
 
   const set = <K extends DraftKey>(key: K, value: AgentDraft[K]) => setDraft({ ...draftRef.current, [key]: value });
+  /** 一次改几个字段（头像弹层同时改底色与头像） */
+  const update = (patch: Partial<AgentDraft>) => setDraft({ ...draftRef.current, ...patch });
   const touch = (field: string) => setTouched((prev) => (prev.has(field) ? prev : new Set([...prev, field])));
 
   /** 校验没过、用户取消覆盖、请求失败都返回 ok: false（失败时已经 toast）。新建成功的提示由页面决定（要不要带「打开」）。 */
   const save = (): Promise<SaveOutcome> => {
     if (inflight.current) return Promise.resolve({ ok: false, reason: "busy" });
-    if (!isNew && !original) return Promise.resolve({ ok: false, reason: "invalid" });
+    if (!original) return Promise.resolve({ ok: false, reason: "invalid" });
     setSubmitted(true);
     const deps: SaveFlowDeps = {
       get: (id) => api<Resource<AgentConfig>>(`/resources/${id}`),
       getResources: () => api<Resource[]>("/resources"),
       put: (id, body) => put<Resource<AgentConfig>>(`/resources/${id}`, body),
-      post: (body) => post<Resource<AgentConfig>>("/resources", body),
       refresh,
       askOverwrite,
       readDraft: () => draftRef.current,
@@ -122,7 +116,7 @@ export function useAgentForm({
     const run = async (): Promise<SaveOutcome> => {
       let r: SaveOutcome;
       try {
-        r = await saveAgentFlow(deps, { original, base, draft, stamp, conflicts, resources });
+        r = await saveAgentFlow(deps, { original: original!, base, draft, stamp, conflicts, resources });
       } finally {
         // 任何异常路径都要复位，否则页头会一直转圈（复审遗留）
         setSaving(false);
@@ -130,7 +124,7 @@ export function useAgentForm({
       if (r.ok) {
         setSubmitted(false);
         setTouched(new Set());
-        if (!isNew) toast.success(t("Agent 已保存"));
+        toast.success(t("Agent 已保存"));
       }
       return r;
     };
@@ -174,11 +168,12 @@ export function useAgentForm({
   return {
     draft,
     dirty,
-    canSave: isNew || dirty,
+    canSave: dirty,
     errors,
     shown,
     saving,
     set,
+    update,
     touch,
     save,
     discard,

@@ -58,15 +58,17 @@ test("testSuccessText：成功提示不再是模型回复原文", () => {
   assert.equal(testSuccessText("## Summary Conversion rate dropped…"), "连接成功，模型可以正常回答");
 });
 
-test("demoNotice：「去选择模型」打开 Agent 编辑页并定位到「模型与运行」；「去添加模型」直接打开添加表单", () => {
-  assert.equal(demoNotice({ role: "editor", hasProvider: true, agentId: "a1" }).link?.href, "#/agents/a1?section=runtime");
+test("demoNotice：「去选择模型」打开 Agent 编辑页的「基本」页签并聚焦模型；「去添加模型」直接打开添加表单", () => {
+  assert.equal(demoNotice({ role: "editor", hasProvider: true, agentId: "a1" }).link?.href, "#/agents/a1?tab=basic&focus=model");
   assert.equal(demoNotice({ role: "owner", hasProvider: false, agentId: "a1" }).link?.href, "#/settings/models?add=1");
 });
 
-test("路由：Agent 编辑页带分区、模型连接页带「打开添加表单」，来回一致", () => {
-  assert.deepEqual(parseHash("#/agents/a1?section=runtime"), { name: "agent", agentId: "a1", section: "runtime" });
-  assert.deepEqual(parseHash("#/agents/a1?section=bogus"), { name: "agent", agentId: "a1" });
-  assert.equal(toHash({ name: "agent", agentId: "a1", section: "runtime" }), "#/agents/a1?section=runtime");
+test("路由：Agent 编辑页带页签与聚焦、模型连接页带「打开添加表单」，来回一致", () => {
+  assert.deepEqual(parseHash("#/agents/a1?tab=basic&focus=model"), { name: "agent", agentId: "a1", tab: "basic", focus: "model" });
+  assert.deepEqual(parseHash("#/agents/a1?tab=advanced"), { name: "agent", agentId: "a1", tab: "advanced" });
+  assert.deepEqual(parseHash("#/agents/a1?tab=bogus&focus=x"), { name: "agent", agentId: "a1" });
+  assert.equal(toHash({ name: "agent", agentId: "a1", tab: "basic", focus: "model" }), "#/agents/a1?tab=basic&focus=model");
+  assert.equal(toHash({ name: "agent", agentId: "new" }), "#/agents/new");
   assert.deepEqual(parseHash("#/settings/models?add=1"), { name: "settings", tab: "models", add: true });
   assert.equal(toHash({ name: "settings", tab: "models", add: true }), "#/settings/models?add=1");
   assert.equal(toHash({ name: "settings", tab: "models" }), "#/settings/models");

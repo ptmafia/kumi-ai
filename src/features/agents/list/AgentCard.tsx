@@ -1,5 +1,5 @@
 import { Copy, MoreHorizontal, PenLine, Trash2 } from "lucide-react";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,7 +53,7 @@ export function AgentCard({
   return (
     <article className="flex min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface p-3.5">
       <div className="flex items-center gap-2.5">
-        <AgentAvatar color={agent.data?.color} size="md" />
+        <AgentAvatar {...agentAvatarProps(agent)} size="md" />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           {/* 名字允许两行（日文评审 #33）：日文名称较长，一行常被截断；悬停看全名 */}
           <h3 className="m-0 line-clamp-2 w-full font-serif text-heading font-semibold break-words text-ink" title={agent.name}>

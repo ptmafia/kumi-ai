@@ -16,6 +16,7 @@ import en_evals from "./en/evals.ts";
 import en_cards from "./en/cards.ts";
 import en_reviews from "./en/reviews.ts";
 import en_mention from "./en/mention.ts";
+import en_agentCreate from "./en/agentCreate.ts";
 import ja_common from "./ja/common.ts";
 import ja_app from "./ja/app.ts";
 import ja_components from "./ja/components.ts";
@@ -33,12 +34,13 @@ import ja_evals from "./ja/evals.ts";
 import ja_cards from "./ja/cards.ts";
 import ja_reviews from "./ja/reviews.ts";
 import ja_mention from "./ja/mention.ts";
+import ja_agentCreate from "./ja/agentCreate.ts";
 
 const merge = (...ds: Record<string, string>[]) => Object.assign({}, ...ds) as Record<string, string>;
-export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention"] as const;
+export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention", "agentCreate"] as const;
 export const DICTS: Record<"en" | "ja", Record<string, string>> = {
-  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention),
-  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention),
+  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention, en_agentCreate),
+  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention, ja_agentCreate),
 };
 /** 按模块（静态检查用：同一条源文案不能在一个语言的两个模块里给出不同译文） */
 export const BY_MODULE: Record<"en" | "ja", Record<string, Record<string, string>>> = {

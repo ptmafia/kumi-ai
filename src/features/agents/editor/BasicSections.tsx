@@ -1,5 +1,4 @@
 import { Plus, X } from "lucide-react";
-import { AgentAvatar } from "@/components/AgentAvatar";
 import { readOnlyGuard } from "@/components/readOnly";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldError } from "@/components/ui/field";
@@ -8,76 +7,87 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { templateSlots } from "@/features/conversation/templateParams";
 import { t } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
-import { COLOR_OPTIONS, FIELD_LABEL, LIMITS } from "../model";
+import { FIELD_LABEL, LIMITS } from "../model";
+import { Pick } from "@/components/Field";
+import { Label } from "@/components/ui/label";
+import { AvatarPicker } from "../avatar/AvatarPicker";
+import { providerOptions } from "../runtime";
 import { fieldDomId } from "../sections";
-import { FormField, Section } from "./FormField";
+import { FormField, Group } from "./FormField";
 import type { SectionProps } from "./useAgentForm";
 
-// 字段名一律取自 FIELD_LABEL，颜色选项取自 COLOR_OPTIONS（冲突确认框、版本差异用的也是它们）
+// 字段名一律取自 FIELD_LABEL（冲突确认框、版本差异用的也是它）
 
-/** 基本信息（spec §9.2）：名称、描述、标识颜色、开场问题。状态不在表单里：页头「发布」/ 菜单「改回草稿」。 */
-export function BasicSection({ form, readOnly }: SectionProps) {
+/**
+ * 「基本」页签（spec 2026-10-09-agent-create §4）：头像 + 名称、它负责做什么（指令）、一句话介绍、开场问题、模型。
+ * 底色在头像弹层里选。状态不在表单里：页头「发布」/ 菜单「改回草稿」。
+ */
+export function BasicTab({ form, readOnly, data }: SectionProps) {
   const d = form.draft;
   const guard = readOnlyGuard(readOnly);
   return (
-    <Section id="basic" title={t("基本信息")}>
-      <FormField field="name" label={FIELD_LABEL.name} error={form.shown.name}>
-        {(a) => (
+    <Group id="basic">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={fieldDomId("name")}>{FIELD_LABEL.name}</Label>
+        <div className="flex items-center gap-3">
+          <AvatarPicker
+            id={fieldDomId("avatar")}
+            name={d.name}
+            value={{ color: d.color, avatar: d.avatar }}
+            readOnly={readOnly}
+            size="md"
+            onChange={(v) => form.update({ color: v.color, avatar: v.avatar })}
+          />
           <Input
-            {...a}
+            id={fieldDomId("name")}
+            aria-invalid={form.shown.name ? true : undefined}
+            aria-describedby={form.shown.name ? `${fieldDomId("name")}-error` : undefined}
             value={d.name}
             maxLength={LIMITS.name}
             readOnly={readOnly}
-            placeholder={t("例如：增长分析助手")}
+            placeholder={t("例如：活动策划助手")}
+            className="min-w-0 flex-1"
             onChange={(e) => form.set("name", e.target.value)}
             onBlur={() => form.touch("name")}
           />
-        )}
-      </FormField>
-      <FormField field="description" label={FIELD_LABEL.description} help={t("用一句话说明它能完成什么任务。显示在 Agent 列表和首页。")} error={form.shown.description}>
+        </div>
+        {form.shown.name && <FieldError id={`${fieldDomId("name")}-error`}>{form.shown.name}</FieldError>}
+      </div>
+      <FormField field="prompt" label={FIELD_LABEL.prompt} error={form.shown.prompt} counter={d.prompt.length > LIMITS.prompt * 0.8 ? `${d.prompt.length} / ${LIMITS.prompt}` : undefined}>
         {(a) => (
           <Textarea
             {...a}
-            rows={2}
+            rows={12}
+            value={d.prompt}
+            maxLength={LIMITS.prompt}
+            readOnly={readOnly}
+            placeholder={t("它负责什么、先问清哪些信息、按什么步骤做、结果要包含什么、哪些事不能做。")}
+            className="min-h-64"
+            onChange={(e) => form.set("prompt", e.target.value)}
+            onBlur={() => form.touch("prompt")}
+          />
+        )}
+      </FormField>
+      <FormField field="description" label={FIELD_LABEL.description} help={t("显示在 Agent 列表和首页。")} error={form.shown.description}>
+        {(a) => (
+          <Input
+            {...a}
             value={d.description}
             maxLength={LIMITS.description}
             readOnly={readOnly}
-            placeholder={t("分析业务数据，给出可执行的增长建议")}
+            placeholder={t("例如：根据目标和预算产出活动方案与预算表")}
             onChange={(e) => form.set("description", e.target.value)}
             onBlur={() => form.touch("description")}
           />
         )}
       </FormField>
-      <div className="flex flex-col gap-1.5">
-        <span id="agent-color-label" className="text-ui font-medium text-ink">
-          {FIELD_LABEL.color}
-        </span>
-        <div role="radiogroup" aria-labelledby="agent-color-label" className="flex gap-2">
-          {COLOR_OPTIONS.map((c) => {
-            const on = d.color === c.value;
-            return (
-              <button
-                key={c.value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                aria-label={c.label}
-                onClick={() => form.set("color", c.value)}
-                {...guard}
-                className={cn(
-                  "rounded-md p-0.5 outline-none transition-shadow duration-fast focus-visible:shadow-focus",
-                  on ? "ring-2 ring-ink" : "ring-1 ring-border-strong",
-                )}
-              >
-                <AgentAvatar color={c.value} size="md" />
-              </button>
-            );
-          })}
-        </div>
-      </div>
       <StartersEditor form={form} readOnly={readOnly} />
-    </Section>
+      <FormField field="providerId" label={t("模型")} error={form.shown.providerId} help={d.providerId === "demo" ? t("演示模型只走固定流程，处理真实任务请选一个模型连接。") : undefined}>
+        {(a) => (
+          <Pick label={FIELD_LABEL.providerId} value={d.providerId} onChange={(v) => form.set("providerId", v)} options={providerOptions(data.resources, d.providerId, data.settings.defaultProviderId)} {...a} {...guard} />
+        )}
+      </FormField>
+    </Group>
   );
 }
 
@@ -134,32 +144,8 @@ function StartersEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnl
           {full && <span className="text-caption text-ink-3">{t("最多 {n} 条", { n: LIMITS.starters })}</span>}
         </div>
       )}
-      <FieldDescription>{t("显示在首页输入框下方，点一下就填进输入框，不会直接发送。每条不超过 {n} 字。", { n: LIMITS.starter })}</FieldDescription>
+      <FieldDescription>{t("显示在首页输入框下方，点一下填进输入框。")}</FieldDescription>
     </div>
-  );
-}
-
-/** 指令（spec §9.2）：系统提示词，等宽大输入框，右下角字数，上限 40000。 */
-export function PromptSection({ form, readOnly }: SectionProps) {
-  const d = form.draft;
-  return (
-    <Section id="prompt" title={t("指令")} description={t("说明职责、工作步骤、输出要求和边界。详细方法放进技能，外部操作交给工具；技能正文在运行时按需加载。")}>
-      <FormField field="prompt" label={FIELD_LABEL.prompt} error={form.shown.prompt} counter={`${d.prompt.length} / ${LIMITS.prompt}`}>
-        {(a) => (
-          <Textarea
-            {...a}
-            rows={16}
-            value={d.prompt}
-            maxLength={LIMITS.prompt}
-            readOnly={readOnly}
-            className="min-h-80 font-mono text-caption"
-            onChange={(e) => form.set("prompt", e.target.value)}
-            onBlur={() => form.touch("prompt")}
-          />
-        )}
-      </FormField>
-      <PromptTemplatesEditor form={form} readOnly={readOnly} />
-    </Section>
   );
 }
 
@@ -216,13 +202,12 @@ function TemplateParamsEditor({ index, content, params, readOnly, onChange }: { 
 }
 
 /** 提示词模板（spec Phase 3）：会话里用 `/名字 参数` 调用；正文支持 $1…$9、$ARGUMENTS。最多 20 条。 */
-function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnly">) {
+export function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "readOnly">) {
   const list = form.draft.promptTemplates;
   const full = list.length >= LIMITS.promptTemplates;
   const update = (i: number, patch: Partial<(typeof list)[number]>) => form.set("promptTemplates", list.map((tpl, j) => (j === i ? { ...tpl, ...patch } : tpl)));
   return (
     <div id={fieldDomId("promptTemplates")} tabIndex={-1} className="flex flex-col gap-3 outline-none">
-      <span className="text-ui font-medium text-ink">{FIELD_LABEL.promptTemplates}</span>
       {list.map((tpl, i) => {
         const nameField = `promptTemplates.${i}.name`;
         const contentField = `promptTemplates.${i}.content`;
@@ -290,7 +275,7 @@ function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "form" | "
           {full && <span className="text-caption text-ink-3">{t("最多 {n} 条", { n: LIMITS.promptTemplates })}</span>}
         </div>
       )}
-      <FieldDescription>{t("会话输入框里输入 / 选择模板；有参数时会弹出表单，也可以直接写 `/名字 参数`。")}</FieldDescription>
+      <FieldDescription>{t("会话里输入 / 选择模板；有参数时会弹出表单。")}</FieldDescription>
     </div>
   );
 }

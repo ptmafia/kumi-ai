@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../shared/types";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { cn } from "@/lib/utils";
 import { locale, t } from "@/lib/i18n";
 import { PickerFrame, PickerGroup, PickerNote, pickerKeyAction, stepActive, type PickerHandle } from "./ComposerPicker";
@@ -49,7 +49,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
   if (!pickable && !current)
     return (
       <span data-agent-badge title={t("这条消息由「{name}」回答", { name: who.name })} className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption text-ink-2">
-        <AgentAvatar color={who.data?.color} size="2xs" />
+        <AgentAvatar {...agentAvatarProps(who)} size="2xs" />
         <ResponderName name={who.name} />
       </span>
     );
@@ -71,7 +71,7 @@ export function ResponderControl({ main, current, options, locked, onOpen, onCle
           current ? "text-accent-ink hover:bg-accent-soft" : "text-ink-2 hover:bg-hover hover:text-ink",
         )}
       >
-        <AgentAvatar color={who.data?.color} size="2xs" />
+        <AgentAvatar {...agentAvatarProps(who)} size="2xs" />
         <ResponderName name={who.name} />
         {!current && <ChevronDown className="size-3 shrink-0 text-ink-3" />}
       </button>

@@ -6,6 +6,7 @@
  * 都挂在那一层上。数据由 useConversation 的 transcript 字段给出，原样展开即可。
  */
 import { Fragment, memo, useMemo, useRef } from "react";
+import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
@@ -64,9 +65,9 @@ export type TranscriptData = {
   turns: Turn[];
   agent?: Resource<AgentConfig>;
   /** 每一轮由谁回答（会话里 @ 点名时按运行的 Agent，见 mentionAgents.ts 的 responderOf）；不给时用 agent */
-  bylineOf?: (turn: Turn) => { name: string; color?: string; mentioned: boolean } | null;
+  bylineOf?: (turn: Turn) => { name: string; color?: string; avatar?: AvatarValue; mentioned: boolean } | null;
   /** 用户气泡上「@ Y」的显示：Agent 现在的名字与颜色、是否已经看不到 */
-  mentionView?: (m: { id: string; name: string }) => { name: string; color?: string; gone?: boolean };
+  mentionView?: (m: { id: string; name: string }) => { name: string; color?: string; avatar?: AvatarValue; gone?: boolean };
   canEdit: boolean;
   /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
   canConfigure?: boolean;
@@ -216,10 +217,13 @@ type TurnViewProps = {
   /** 这一轮的署名（基本类型，保持 memo 有效） */
   bylineName?: string;
   bylineColor?: string;
+  /** 头像对象来自资源表，资源不变时引用不变，不破坏 memo */
+  bylineAvatar?: AvatarValue;
   bylineMentioned?: boolean;
   /** 用户气泡上「@ Y」 */
   mentionName?: string;
   mentionColor?: string;
+  mentionAvatar?: AvatarValue;
   mentionGone?: boolean;
   canEdit: boolean;
   canConfigure: boolean;
@@ -438,7 +442,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
             references={t.user.references}
             referenceAvailable={v.referenceAvailable}
             onOpenReference={v.canOpenReference ? cb.openReference : undefined}
-            mention={v.mentionName ? { name: v.mentionName, ...(v.mentionColor ? { color: v.mentionColor } : {}), ...(v.mentionGone ? { gone: true } : {}) } : undefined}
+            mention={v.mentionName ? { name: v.mentionName, ...(v.mentionColor ? { color: v.mentionColor } : {}), ...(v.mentionAvatar ? { avatar: v.mentionAvatar } : {}), ...(v.mentionGone ? { gone: true } : {}) } : undefined}
           />
         </MessageBoundary>
       )}
@@ -447,6 +451,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         <AgentByline
           name={v.bylineName ?? agent!.name}
           color={v.bylineName ? v.bylineColor : agent!.data.color}
+          avatar={v.bylineName ? v.bylineAvatar : agent!.data.avatar}
           mentioned={v.bylineName ? v.bylineMentioned : undefined}
           live={!!v.activity && !v.activity.waiting && v.activity.kind !== "answer"}
           status={v.activity ? <LiveStatus activity={v.activity} /> : v.ended ? <EndedStatus kind={v.ended} ms={v.durationMs ?? null} /> : undefined}
@@ -532,9 +537,11 @@ export function Transcript(p: TranscriptProps) {
           agent={agent}
           bylineName={by?.name}
           bylineColor={by?.color}
+          bylineAvatar={by?.avatar}
           bylineMentioned={by?.mentioned}
           mentionName={mv?.name}
           mentionColor={mv?.color}
+          mentionAvatar={mv?.avatar}
           mentionGone={mv?.gone}
           canEdit={canEdit}
           canConfigure={p.canConfigure ?? canEdit}

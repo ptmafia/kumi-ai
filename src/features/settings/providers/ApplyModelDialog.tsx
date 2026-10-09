@@ -5,7 +5,7 @@ import { patch, put } from "@/api";
 import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types";
 import { agentModelLabel } from "@/app/agentInfo";
 import { go } from "@/app/useRoute";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceList } from "@/components/ChoiceList";
@@ -80,7 +80,7 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
                 label: agent.name,
                 searchText: agent.data?.description,
                 checked: checked.has(agent.id),
-                leading: <AgentAvatar color={agent.data?.color} size="xs" />,
+                leading: <AgentAvatar {...agentAvatarProps(agent)} size="xs" />,
                 ...(builtin ? { group: "builtin" } : {}),
                 description: t("现在：{model}", { model: agentModelLabel(agent, data.resources) }),
               }))}

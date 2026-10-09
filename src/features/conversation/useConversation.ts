@@ -620,7 +620,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   };
   const mentionView = (m: MentionRef) => {
     const a = findAgent(m.id);
-    return a ? { name: a.name, ...(a.data?.color ? { color: a.data.color } : {}) } : { name: m.name, gone: true };
+    return a ? { name: a.name, ...(a.data?.color ? { color: a.data.color } : {}), ...(a.data?.avatar ? { avatar: a.data.avatar } : {}) } : { name: m.name, gone: true };
   };
 
   const transcript: TranscriptData = {

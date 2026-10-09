@@ -90,7 +90,7 @@ async function session(ctx: Context, existing?: string) {
   return { sid, env: setup.env, call, tc };
 }
 
-const manifest = { manifestVersion: 1, name: "周报助手", description: "写周报", agents: {}, permissions: ["data.user"] };
+const manifest = { manifestVersion: 2, name: "周报助手", description: "写周报", agents: {}, permissions: ["data.user"] };
 async function writeProject(env: any, dir: string, title: string) {
   await env.writeFile(`${dir}/kumi-app.json`, JSON.stringify(manifest), cc);
   await env.writeFile(`${dir}/package.json`, JSON.stringify({ name: "weekly", scripts: { build: "vite build" } }), cc);

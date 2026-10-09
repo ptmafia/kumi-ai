@@ -11,11 +11,14 @@ import { t } from "@/lib/i18n";
  */
 export const APP_FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads";
 
-/** 只接受 https，且不能与 Kumi 同源（allow-scripts + allow-same-origin + 同源 = 沙箱失效） */
+/**
+ * 只接受 https，且不能与 Kumi 同源（allow-scripts + allow-same-origin + 同源 = 沙箱失效）。
+ * 本机开发时外部 MCP 界面的沙箱代理在 http://<h>.<域>.localhost（浏览器把 *.localhost 当安全上下文）也接受。
+ */
 export function isAppFrameUrl(url: string, hostOrigin = typeof location !== "undefined" ? location.origin : ""): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && u.origin !== hostOrigin;
+    return (u.protocol === "https:" || (u.protocol === "http:" && u.hostname.endsWith(".localhost"))) && u.origin !== hostOrigin;
   } catch {
     return false;
   }

@@ -73,6 +73,8 @@ export type PendingQuestion = {
   allowSkip: boolean;
   /** 子 Agent 的名字（转发来的提问） */
   source?: string;
+  /** 问题来自外部 MCP 服务（elicitation） */
+  from?: { kind: "mcp"; name: string };
 };
 
 export type LiveTool = {
@@ -103,8 +105,12 @@ export type TurnItem =
   | { type: "interrupted"; id: string; text: string }
   /** 交互卡片（show_card）：作为独立块出现在这一轮回复里它所在的位置，不收进步骤列表 */
   | { type: "card"; id: string; step: Step; superseded?: boolean }
+  /** 应用工具的界面（交互卡片 §5.5）：autoLoad = 同一应用同一工具最新的那次结果（之前的点了才加载） */
+  | { type: "app"; id: string; step: Step; autoLoad: boolean }
   /** 提问（ask_user）：等你回答的表单，或回答后收起的「你的回答」。转发来的子 Agent 提问没有 step */
-  | { type: "question"; id: string; step?: Step; pending?: PendingQuestion };
+  | { type: "question"; id: string; step?: Step; pending?: PendingQuestion }
+  /** 写回会话的评审结论（评审单 §6.4）：不接着运行时是一条可见的 custom 消息 */
+  | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock };
 
 export type ErrorKind = "send" | "run" | "stream";
 
@@ -121,12 +127,16 @@ export type Turn = {
     siblings?: { index: number; total: number; targets: string[] };
     /** 条目标签 */
     label?: string;
+    /** 应用工具界面发来的消息（交互卡片 §5.6）：气泡上标「来自「应用名」」 */
+    fromApp?: string;
     /** 随消息发送的图片（详情里 image 块脱去 base64 后的形状），原图按 index 另取 */
     images?: { index: number; mimeType: string }[];
     /** 随消息上传的文件（附件清单块解析而来），按 id 下载 */
     files?: { id: string; name: string; mimeType: string; size: number }[];
     /** 这条消息 @ 的资产（引用块解析而来，刷新后也在） */
     references?: ReferenceRef[];
+    /** 评审结束后以发起人身份接着运行时，这条消息带着评审结论（<review_result> 块解析而来） */
+    reviewResult?: import("../../../shared/reviews").ReviewResultBlock;
     /** 这条消息点名由谁回答（点名块解析而来，shared/mention.ts）：气泡上方的「@ Y」 */
     mention?: MentionRef;
   } | null;

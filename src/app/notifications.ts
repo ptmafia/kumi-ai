@@ -6,11 +6,11 @@ import { ROLE_LABEL, type Role } from "./permissions";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string };
   createdAt: number;
   read: boolean;
 };
@@ -53,6 +53,17 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "question_pending":
       // Agent 用表单问你、等了一段时间（交互卡片 ask_user）：点开回到那个会话
       return t("有一个问题在等你回答：{name}", { name });
+    case "review_requested":
+      // 评审单（交互卡片 §6.3）：请你评审
+      return actor ? t("{actor} 请你评审「{name}」", { actor, name }) : t("有人请你评审「{name}」", { name });
+    case "review_responded":
+      // 同一评审单 10 分钟内的提交合并成一条
+      if (count > 1) return actor ? t("{actor} 等 {n} 人评审了「{name}」", { actor, name, n: count }) : t("{n} 人评审了「{name}」", { name, n: count });
+      return actor ? t("{actor} 评审了「{name}」", { actor, name }) : t("有人评审了「{name}」", { name });
+    case "review_closed":
+      if (n.data.reason === "cancelled") return actor ? t("{actor} 撤销了评审「{name}」", { actor, name }) : t("评审「{name}」已撤销", { name });
+      if (n.data.reason === "expired") return t("评审「{name}」已到截止时间", { name });
+      return t("评审「{name}」已结束", { name });
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");

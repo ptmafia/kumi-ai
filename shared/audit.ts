@@ -72,6 +72,13 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "session.approvalMode": msg("audit::修改会话的确认方式"),
   "action.edit": msg("audit::修改后执行"),
   "question.answer": msg("audit::回答 Agent 的提问"),
+  "review.create": msg("audit::发起评审"),
+  "review.close": msg("audit::结束评审"),
+  "app.tool_call": msg("audit::应用工具查数（预览）"),
+  "ui.tool_call": msg("audit::界面调用工具"),
+  "ui.message": msg("audit::界面发消息到会话"),
+  "ui.model_context": msg("audit::界面更新给 Agent 的状态"),
+  "mcp.ui_enable": msg("audit::切换 MCP 界面开关"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */
@@ -80,6 +87,7 @@ export function auditActionSource(action: string, detail: Record<string, unknown
   if (action === "asset.link.create") return d.audience === "public" ? msg("audit::创建公开链接") : msg("audit::创建工作空间链接");
   if (action === "settings.sharing" && typeof d.publicLinks === "boolean") return d.publicLinks ? msg("audit::开启公开链接") : msg("audit::关闭公开链接");
   if (action === "settings.publish" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启应用发布") : msg("audit::关闭应用发布");
+  if (action === "mcp.ui_enable" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启 MCP 界面") : msg("audit::关闭 MCP 界面");
   return AUDIT_ACTIONS[action] ?? null;
 }
 

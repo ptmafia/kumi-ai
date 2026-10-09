@@ -46,6 +46,8 @@ export function validateConfig(env: Env = process.env): ConfigReport {
       warnings.push("生产环境建议用 KUMI_ENCRYPTION_KEY 注入主密钥（放在密钥管理服务里）：现在用的是 DATA_DIR 里的密钥文件，卷丢了所有已存密钥都解不开");
     if (!has("SETUP_TOKEN")) warnings.push("没有设置 SETUP_TOKEN：空库无法完成首次初始化（已经初始化过的可以忽略）");
     if (has("KUMI_PUBLIC_TUNNEL")) errors.push("KUMI_PUBLIC_TUNNEL 是本地开发用的临时隧道，生产环境不能设置");
+    if (has("APP_TOOL_URL_TEMPLATE"))
+      errors.push("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查用（把应用工具调用改发到本机地址），生产环境不能设置：应用工具调用必须发往应用的发布地址");
     if (!multiInstance)
       warnings.push("当前不是多实例形态（需要 DATABASE_URL + SESSION_STORE=db + INSTANCE_ID）：只能单实例运行，发布更新时服务会中断，无法零停机");
   }

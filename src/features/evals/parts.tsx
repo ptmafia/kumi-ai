@@ -17,12 +17,12 @@ import { cn } from "@/lib/utils";
 import { formatFullTime } from "@/lib/format";
 import type { CompareTone, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
 import type { AgentConfig, EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
-import { DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
+import { assumptionPreset, DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
 import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
 import { useDialogGuard } from "@/components/useDialogGuard";
 
-const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness"];
+const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding"];
 
 /** 加载失败：原地写出原因 + 「重试」（spec §14.2）。不能停在「正在加载…」或显示空状态——那会让人以为真的没有数据 */
 export function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -85,6 +85,19 @@ export function MetricsPicker({ value, onChange, disabled = false }: { value: Ev
         })}
       </ul>
       {customs.map((m) => (
+        // 预置标准（写明假设）：名称与标准是固定的，只能调通过线或删掉
+        m.id === assumptionPreset().id ? (
+          <div key={m.id} className="flex items-start gap-2 rounded-md border border-border-soft p-2.5">
+            <span className="min-w-0 flex-1">
+              <span className="block text-ui text-ink">{metricLabel(m)}</span>
+              <span className="block text-caption text-ink-3">{t("预置标准：没人回答提问时，最终回复是否列出了做的假设和依据")}</span>
+            </span>
+            <ThresholdInput value={m.threshold} onChange={(v) => setThreshold(m.id, v)} label={t("{metric} 的通过线", { metric: metricLabel(m) })} />
+            <Button variant="ghost" size="icon-sm" aria-label={t("删除这个自定义指标")} onClick={() => onChange(value.filter((x) => x.id !== m.id))}>
+              <X />
+            </Button>
+          </div>
+        ) : (
         <div key={m.id} className="flex flex-col gap-1.5 rounded-md border border-border-soft p-2.5">
           <div className="flex items-center gap-2">
             <Input aria-label={t("自定义指标名称")} value={m.name ?? ""} maxLength={80} placeholder={t("名称，例如：语气专业")} onChange={(e) => setCustom(m.id, { name: e.target.value })} className="min-w-0 flex-1" />
@@ -95,12 +108,19 @@ export function MetricsPicker({ value, onChange, disabled = false }: { value: Ev
           </div>
           <Textarea aria-label={t("评判标准")} rows={2} maxLength={4000} value={m.criteria ?? ""} placeholder={t("评判标准，例如：回答使用敬语，不承诺具体的赔偿金额")} onChange={(e) => setCustom(m.id, { criteria: e.target.value })} />
         </div>
+        )
       ))}
-      <div>
+      <div className="flex flex-wrap gap-1">
         <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange([...value, { id: `custom_${Date.now().toString(36)}`, key: "custom", threshold: 0.5, name: "", criteria: "" }])}>
           <Plus />
           {t("添加自定义指标")}
         </Button>
+        {!value.some((m) => m.id === assumptionPreset().id) && (
+          <Button variant="ghost" size="sm" disabled={disabled} title={t("预置标准：没人回答提问时，最终回复是否列出了做的假设和依据")} onClick={() => onChange([...value, assumptionPreset()])}>
+            <Plus />
+            {t("添加预置标准：写明假设")}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -246,7 +266,7 @@ export function StartEvalDialog({
             <div className="flex flex-col gap-2">
               <label className="flex items-center gap-2 text-ui text-ink-2">
                 <Checkbox checked={useDefault} onCheckedChange={(v) => setUseDefault(!!v)} />
-                {kind === "records" ? t("用默认指标（回答相关性、任务完成度）") : t("按评估集的内容自动选指标（有期望输出时比对正确性）")}
+                {kind === "records" ? t("用默认指标（回答相关性、任务完成度）") : t("按评估集的内容自动选指标（有期望输出时比对正确性，有期望界面时评界面选择）")}
               </label>
               {!useDefault && <MetricsPicker value={metrics} onChange={setMetrics} />}
             </div>

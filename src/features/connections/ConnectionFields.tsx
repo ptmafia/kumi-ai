@@ -1,4 +1,5 @@
 import { Checkbox } from "@/components/ui/checkbox";
+import { mcpAppsAvailable } from "@/features/ui-host/platform";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -225,6 +226,18 @@ export function ConnectionFields({
       <SwitchRow title={t("调用前确认")} description={t("在会话中展示工具名称与实际参数，确认后执行。")}>
         <Switch {...guard} aria-label={t("调用前确认")} checked={d.approval} onCheckedChange={(v) => set("approval", v)} />
       </SwitchRow>
+      {kind === "mcp" && (
+        <SwitchRow
+          title={t("在会话里显示它的界面")}
+          description={
+            mcpAppsAvailable()
+              ? t("打开后，这个 MCP 服务自带的界面会显示在会话里。界面由服务方提供，在隔离环境里运行，它发起的操作仍需要你确认。")
+              : t("平台还没有配置外部界面的隔离环境，暂时不能打开，请联系平台管理员。")
+          }
+        >
+          <Switch {...guard} disabled={!mcpAppsAvailable() && !d.uiEnabled} aria-label={t("在会话里显示它的界面")} checked={d.uiEnabled} onCheckedChange={(v) => set("uiEnabled", v)} />
+        </SwitchRow>
+      )}
       {kind === "tool" && (
         <SwitchRow title={t("启用工具")} description={t("停用后，已绑定的 Agent 也不能继续调用。")}>
           <Switch {...guard} aria-label={t("启用工具")} checked={d.enabled} onCheckedChange={(v) => set("enabled", v)} />

@@ -30,9 +30,17 @@ test("跨实例写事件：小 id 比大 id 晚提交（另一个实例写的审
   const got: number[] = [];
   const ac = new AbortController();
   const done = followRunEvents(ctx, "run_gap", (e) => got.push(e.id), { signal: ac.signal, intervalMs: 5 });
-  await new Promise((r) => setTimeout(r, 80));
+  // 条件等待（不是固定睡眠）：负载高时轮询会变慢，睡 80ms / 120ms 不保证跟随者已经读到
+  const until = async (cond: () => boolean, what: string) => {
+    const t0 = Date.now();
+    while (!cond()) {
+      if (Date.now() - t0 > 10_000) throw new Error("等待超时：" + what + "，已收到 " + JSON.stringify(got));
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+  await until(() => got.length >= 2, "跟随者读到 a、c"); // 已越过 900102
   await ev(900101, "b"); // 晚提交的小 id
-  await new Promise((r) => setTimeout(r, 120));
+  await until(() => got.length >= 3, "跟随者补发 b");
   ac.abort();
   await done;
   // pg 的测试辅助会忽略显式 id（自增），以库里这个运行的实际事件 id 为准；sqlite 上确实构造出了「晚提交的小 id」

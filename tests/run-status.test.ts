@@ -10,7 +10,7 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, insertRow, countRows, eventsOfRun } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, insertRow, countRows, eventsOfRun, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, stripReminder, type ScriptedReply, type ScriptInput } from "./helpers/scripted-model.ts";
 
 await setupTestDb("run-status");
@@ -18,8 +18,8 @@ const model = await startScriptedModel();
 const app = await startApp();
 const { harnessRuns, abortRunCascade } = await import("../server/engine/concurrency");
 after(async () => {
-  for (const rid of [...harnessRuns.keys()]) abortRunCascade(rid);
-  await Promise.allSettled([...harnessRuns.values()]);
+  // 停掉还在途的运行并等它们落定（用 requestRunCancel，见 stopInflightRuns 的说明），否则会让测试进程挂住
+  await stopInflightRuns();
   await app.close();
   await model.close();
   await teardownTestDb();

@@ -37,10 +37,13 @@ async function until<T>(fn: () => Promise<T | undefined>, ms: number, what: stri
 }
 
 /** 慢速流式的 OpenAI 兼容模型：每 300ms 吐一个字，共 20 个（约 6 秒） */
+/** 慢模型收到的聊天请求数：用来确认运行已经在流式输出，而不是睡一个估计够用的时长 */
+let slowModelRequests = 0;
 function slowModel() {
   return http.createServer(async (req, res) => {
     for await (const _ of req);
     if (!req.url?.includes("/chat/completions")) return void res.writeHead(404).end();
+    slowModelRequests++;
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const chunk = (delta: object, finish: string | null = null) =>
       res.write("data: " + JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
@@ -120,7 +123,8 @@ test("滚动发布：被停的实例让在途运行跑完、不接新运行，�
     assert.equal(agent.status, 201, JSON.stringify(agent.body));
     const run = await call(A.base, `/agents/${agent.body.id}/runs`, "POST", { input: "写二十个字" });
     assert.equal(run.status, 201, JSON.stringify(run.body));
-    await sleep(1200); // 运行正在流式输出
+    // 运行正在流式输出：模型已经收到请求（整段输出约 6 秒，远长于这里到 SIGTERM 的间隔）
+    await until(async () => (slowModelRequests >= 1 ? true : undefined), 30_000, "模型收到请求");
 
     A.p.kill("SIGTERM");
     await until(async () => ((await fetch(`${A.base}/api/readyz`)).status === 503 ? true : undefined), 5000, "A readyz 503");

@@ -10,7 +10,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { setupTestDb, teardownTestDb, findRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRows, eventsOfRun, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 import { changedPaths, resolvePreview, withinEditable } from "../shared/cards/preview.ts";
 
@@ -45,8 +45,8 @@ const platform: Server = createServer((req, res) => {
 await new Promise<void>((r) => platform.listen(0, "127.0.0.1", r));
 const PLATFORM = `http://127.0.0.1:${(platform.address() as any).port}/v1`;
 after(async () => {
-  for (const rid of [...harnessRuns.keys()]) abortRunCascade(rid);
-  await Promise.allSettled([...harnessRuns.values()]);
+  // 停掉还在途的运行并等它们落定（用 requestRunCancel，见 stopInflightRuns 的说明），否则会让测试进程挂住
+  await stopInflightRuns();
   await app.close();
   await model.close();
   platform.closeAllConnections();
@@ -146,7 +146,8 @@ test("确认卡带预览：lookup 查出收件人数；存进 actions.preview；
   assert.deepEqual(act.preview.editable, preview.editable);
   assert.equal(act.preview.schema.properties.subject.type, "string");
   assert.deepEqual(act.preview.warnings.map((w: any) => w.rule), ["email_unsubscribe_missing"]);
-  const ev = (await repo(Events).find({ where: { runId, type: "approval_required" } }))[0];
+  // 运行状态改成 awaiting_approval 之前事件已入队，但写库是异步的：先等它落库
+  const ev = (await eventsOfRun(runId, "approval_required"))[0];
   assert.equal(JSON.parse(ev.data).preview.component, "email");
   const audits = await findRows("audit", { action: "integration.call" });
   assert.ok(audits.some((a: any) => JSON.parse(a.detail).action === "get_list" && JSON.parse(a.detail).preview === true), "lookup 照常写审计");

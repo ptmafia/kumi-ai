@@ -10,7 +10,7 @@ import { createAsset, onPurge, purgeAsset, updateAsset } from "../assets/repo";
 import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
-import type { AgentConfig, Resource } from "../../shared/types";
+import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
 import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../engine/run-hooks";
@@ -1227,7 +1227,7 @@ async function archiveSession(ctx: Context, sessionId: string): Promise<void> {
 async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, runId: string): Promise<string> {
   const { cancelKumiRun } = await import("../engine/wiring");
   const agent = (await resource({ ...ctx, trusted: true }, run.agentId, "agent").catch(() => null)) as Resource<AgentConfig> | null;
-  const deadline = Date.now() + ((agent?.data.timeoutSeconds || 180) + 30) * 1000;
+  const deadline = Date.now() + ((agent?.data.timeoutSeconds || defaultAgent.timeoutSeconds) + 30) * 1000;
   try {
     for (;;) {
       const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true } });

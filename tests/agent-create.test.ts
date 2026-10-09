@@ -47,7 +47,7 @@ const result = {
 
 test("能加的能力与起草目录同一套规则：停用的工具、草稿集成、构建助手、内置技能都不在；五个内置能力都在", () => {
   const ids = cardOptions(resources, ["agent_builder"]).map((o) => o.id);
-  assert.deepEqual(ids, ["tool_1", "integration_1", "agent_1", "interactiveUi", "artifactEnabled", "memoryEnabled", "skillCreator", "integrationCreator"]);
+  assert.deepEqual(ids, ["tool_1", "integration_1", "agent_1", "interactiveUi", "artifactEnabled", "memoryEnabled"], "创建技能 / 系统集成归「权限」行，不是能力芯片");
   const opts = cardOptions(resources, []);
   assert.equal(capabilityName({ kind: "builtin", id: "interactiveUi" }, opts), "交互卡片");
   assert.equal(capabilityName({ kind: "tool", id: "tool_gone" }, opts), null, "资源已不在就不显示");
@@ -68,7 +68,8 @@ test("起草结果 → 卡片 → 新建请求体：卡片字段覆盖默认值�
   assert.equal(p.data.skillCreator, false);
   assert.equal(p.data.providerId, "provider_1");
   assert.equal(p.data.status, "draft");
-  assert.equal(p.data.maxTurns, 12);
+  assert.equal(p.data.maxTurns, 200, "新默认值：最多 200 轮");
+  assert.equal(p.data.timeoutSeconds, 21600, "新默认值：6 小时");
   assert.equal(p.data.soloMode, false);
   // 关掉交互卡片
   const off = toggleCapability(card, { kind: "builtin", id: "interactiveUi" });
@@ -139,4 +140,61 @@ test("摘要卡：头像按钮、名称与介绍可改、指令前 3 行 + 展�
 test("场景示例：6 个，标题、一句话与填进去的描述都有英文与日文", () => {
   assert.equal(EXAMPLES.length, 6);
   for (const ex of EXAMPLES) for (const s of [ex.title, ex.blurb, ex.text]) for (const lang of ["en", "ja"] as const) assert.ok(DICTS[lang][s], `${lang}: ${s}`);
+});
+
+test("「可以再加」（第四轮走查）：起草挪出来的会写能力显示成虚线芯片、默认不选；点一下加进能力、从「可以再加」里消失", async () => {
+  const { optionalLeft } = await import("../src/features/agents/create/createModel.ts");
+  const card = cardFromDraft({ ...result, draft: { ...result.draft, optional: [{ kind: "agent", id: "agent_1" }], reasons: { ...result.draft.reasons, "agent:agent_1": "诊断落地页" } } }, "provider_1");
+  assert.deepEqual(optionalLeft(card), [{ kind: "agent", id: "agent_1" }]);
+  assert.deepEqual(cardToPayload(card, resources).data.subAgentIds, [], "默认不选");
+  const html = renderToStaticMarkup(
+    h(DraftCard, { card, onChange() {}, errors: {}, options: cardOptions(resources, []), data: { resources, settings: { defaultProviderId: "provider_1" } } as any, promptOpen: false, onPromptOpen() {} }),
+  );
+  assert.match(html, /data-capability-more/);
+  assert.match(html, /可以再加/);
+  assert.match(html, /aria-label="添加「落地页诊断」"/);
+  assert.match(html, /title="其他 Agent · 诊断落地页 · 会写入外部系统或交给别人处理/);
+  const added = toggleCapability(card, { kind: "agent", id: "agent_1" });
+  assert.deepEqual(optionalLeft(added), []);
+  assert.deepEqual(cardToPayload(added, resources).data.subAgentIds, ["agent_1"]);
+  // 旧结果没有 optional 字段也能用
+  assert.deepEqual(cardFromDraft(result, "provider_1").optional, []);
+});
+
+test("取消新建（第四轮走查）：离开确认说的是「放弃这个新 Agent？」，不是「未保存的更改」；三语都有", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/features/agents/create/AgentCreatePage.tsx", import.meta.url), "utf8");
+  assert.match(src, /discard: \{\s*title: t\("放弃这个新 Agent？"\)/);
+  for (const lang of ["en", "ja"] as const) {
+    assert.ok(DICTS[lang]["放弃这个新 Agent？"], lang);
+    assert.ok(DICTS[lang]["还没有创建，草稿里的内容离开后不会保留。"], lang);
+  }
+});
+
+test("「权限」行（编辑页「高级 · 权限」那一组）：起草推荐的照显示；Solo 永远关、免确认永远空；保存记忆要有长期记忆；原地开关", async () => {
+  const { permissionSummary, setPermission } = await import("../src/features/agents/create/createModel.ts");
+  const draft = { ...result, draft: { ...result.draft, permissions: { soloMode: true, memoryWrite: true, sandboxTools: true, sandboxConfirm: false, skillCreator: false, integrationCreator: false, autoApprove: ["tool_x"] } } };
+  const card = cardFromDraft(draft as any, "provider_1");
+  assert.equal(card.permissions.soloMode, false, "前端也不认 Solo");
+  assert.deepEqual(card.permissions.autoApprove, []);
+  assert.equal(permissionSummary(card), "写入前需确认 · 可保存记忆 · 沙箱开");
+  const p = cardToPayload(card, resources).data;
+  assert.deepEqual([p.soloMode, p.autoApprove, p.memoryWrite, p.sandboxTools, p.sandboxConfirm, p.skillCreator, p.integrationCreator], [false, [], true, true, false, false, false]);
+  // 去掉长期记忆：保存记忆跟着不生效
+  const noMem = toggleCapability(card, { kind: "builtin", id: "memoryEnabled" });
+  assert.equal(cardToPayload(noMem, resources).data.memoryWrite, false);
+  assert.equal(permissionSummary(noMem), "写入前需确认 · 沙箱开");
+  // 原地开关：沙箱操作也确认；关掉沙箱时确认跟着关
+  const confirm = setPermission(card, "sandboxConfirm", true);
+  assert.equal(permissionSummary(confirm), "写入前需确认 · 可保存记忆 · 沙箱开（操作也确认）");
+  assert.equal(setPermission(confirm, "sandboxTools", false).permissions.sandboxConfirm, false);
+  assert.equal(cardEdited(confirm, card), true, "改了权限算改过");
+  // 手动填写：安全默认值
+  assert.equal(permissionSummary(manualCard("", "demo")), "写入前需确认");
+  const html = renderToStaticMarkup(
+    h(DraftCard, { card, onChange() {}, errors: {}, options: cardOptions(resources, []), data: { resources, settings: { defaultProviderId: "provider_1" } } as any, promptOpen: false, onPromptOpen() {} }),
+  );
+  assert.match(html, /data-permission-line/);
+  assert.match(html, /写入前需确认 · 可保存记忆 · 沙箱开/);
+  assert.match(html, /aria-label="修改权限"/);
 });

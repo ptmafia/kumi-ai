@@ -51,7 +51,7 @@ export function rangeHelp(field: NumberField): string {
     case "maxTurns":
       return t("范围 {min}–{max}。一轮包含一次模型响应及其工具调用。", { min, max });
     case "timeoutSeconds":
-      return t("范围 {min}–{max} 秒。包含等待工具确认的时间。", { min, max });
+      return t("范围 {min}–{max} 秒（最长 {longest}）。只算 Agent 实际干活的时间，等你确认或回答的时间不算。", { min, max, longest: readableSeconds(max) });
     case "approvalTimeoutSeconds":
       return t("范围 {min}–{max} 秒。超过后只终止这一个等待确认的动作，运行继续。", { min, max });
     case "temperature":
@@ -59,4 +59,21 @@ export function rangeHelp(field: NumberField): string {
     default:
       return t("范围 {min}–{max}。", { min, max });
   }
+}
+
+/**
+ * 秒数的易读写法（运行时间上限的摘要、新建页的「权限 / 限制」行）：「6 小时」「2 小时 30 分」「3 分钟」「1 分 30 秒」「45 秒」。
+ * 不是整数或 ≤ 0 时原样写「N 秒」。
+ */
+export function readableSeconds(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return t("{n} 秒", { n: sec });
+  const s = Math.round(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h && !m && !r) return t("{h} 小时", { h });
+  if (h) return r ? t("{h} 小时 {m} 分 {s} 秒", { h, m, s: r }) : t("{h} 小时 {m} 分", { h, m });
+  if (m && !r) return t("{m} 分钟", { m });
+  if (m) return t("{m} 分 {s} 秒", { m, s: r });
+  return t("{n} 秒", { n: r });
 }

@@ -49,9 +49,9 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     integrationCreator: false,
     soloMode: false,
     interactiveUi: true,
-    maxTurns: 12,
+    maxTurns: 200,
     maxTokens: 4096,
-    timeoutSeconds: 180,
+    timeoutSeconds: 21600,
     approvalTimeoutSeconds: 1800,
     autoApprove: [],
     subAgentIds: [],
@@ -76,7 +76,7 @@ test("normalizeAgent：丢掉未知键，非法的枚举值与非数字回落到
   assert.equal(n.color, "blue");
   assert.equal(n.reasoningLevel, "off");
   assert.equal(n.status, "draft");
-  assert.equal(n.maxTurns, 12);
+  assert.equal(n.maxTurns, 200, "非数字回落到默认值（200）");
   assert.deepEqual(n.autoApprove, []);
 });
 
@@ -110,7 +110,7 @@ test("FIELD_LABEL：字段名的唯一来源，与表单上的标签一致（单
 });
 
 test("isDirty：名称首尾空白、空的开场问题、数字写法差异（12 与 12.0）都不算改动", () => {
-  const base = valid();
+  const base = { ...valid(), maxTurns: "12" };
   assert.equal(isDirty(base, { ...base, name: "  落地页诊断助手 " }), false);
   assert.equal(isDirty(base, { ...base, starters: ["", "  "] }), false);
   assert.equal(isDirty(base, { ...base, maxTurns: "12.0" }), false);
@@ -159,7 +159,8 @@ test("validateAgent：数字字段的空值、非数字、小数（整数字段�
   assert.equal(validateAgent({ ...valid(), maxTurns: "12.0" }).maxTurns, undefined);
   assert.equal(draftToPayload({ ...valid(), maxTurns: "12.0" }).data.maxTurns, 12);
   assert.equal(validateAgent({ ...valid(), maxTokens: "255" }).maxTokens, "请填写 256–32000 之间的整数");
-  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "7201" }).timeoutSeconds, "请填写 15–7200 之间的整数");
+  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "21601" }).timeoutSeconds, "请填写 15–21600 之间的整数");
+  assert.equal(validateAgent({ ...valid(), timeoutSeconds: "21600" }).timeoutSeconds, undefined);
   assert.equal(validateAgent({ ...valid(), approvalTimeoutSeconds: "29" }).approvalTimeoutSeconds, "请填写 30–3600 之间的整数");
   assert.equal(validateAgent({ ...valid(), temperature: "2.1" }).temperature, "请填写 0–2 之间的数值");
   assert.equal(validateAgent({ ...valid(), temperature: "0" }).temperature, undefined);
@@ -329,13 +330,13 @@ test("skillCreator：缺失读成 false（默认关），DRAFT_KEYS 与 FIELD_LA
   assert.equal((FIELD_LABEL as Record<string, string>).skillCreator, "允许创建技能");
 });
 
-test("Solo：normalizeAgent 缺失读成 false；字段与标签齐全；数字范围放宽到 200 轮 / 7200 秒", () => {
+test("Solo：normalizeAgent 缺失读成 false；字段与标签齐全；数字范围放宽到 200 轮 / 21600 秒（6 小时）", () => {
   assert.equal(normalizeAgent({}).soloMode, false);
   assert.equal(normalizeAgent({ soloMode: true } as any).soloMode, true);
   assert.ok((DRAFT_KEYS as readonly string[]).includes("soloMode"));
   assert.equal((FIELD_LABEL as Record<string, string>).soloMode, "Solo 模式");
   assert.equal(NUMBER_FIELDS.maxTurns.max, 200);
-  assert.equal(NUMBER_FIELDS.timeoutSeconds.max, 7200);
+  assert.equal(NUMBER_FIELDS.timeoutSeconds.max, 21600);
 });
 
 test("hiddenRefs：绑定着、但在我看不到的目录里的不算已删除，保存时保留（目录权限终审 I1）", () => {

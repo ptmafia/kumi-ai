@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
-import { RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
+import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
 import { HistorySkeleton } from "./HistorySkeleton";
 import { useMarkRead } from "@/app/unread";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
@@ -105,7 +105,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const responder = lastTurn ? c.transcript.bylineOf?.(lastTurn)?.name : undefined;
   // 输入框底栏的运行状态（查看者处理不了确认，不显示）
   const status = canEdit ? (
-    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} scrollRoot={scrollEl} />
+    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} />
   ) : null;
   return (
     <div className="flex min-h-0 flex-1">
@@ -177,6 +177,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           <div className="mx-auto w-full max-w-[720px]">
             <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
+            <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
             <Composer {...c.composer} status={live.running || live.approvals.length + live.questions.length ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>

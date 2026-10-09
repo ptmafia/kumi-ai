@@ -5,7 +5,7 @@ import type { AgentConfig, Bootstrap, Resource } from "../../../../shared/types"
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
+import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
 import { ArtifactSplit, type OpenArtifact } from "@/features/conversation/ArtifactSplit";
 import { Composer } from "@/features/conversation/Composer";
 import { SaveArtifactDialog } from "@/features/conversation/SaveArtifactDialog";
@@ -34,6 +34,7 @@ export function DebugConversation({
   saveFirst,
   onStatus,
   onNewRun,
+  onNotFound,
 }: {
   sessionId: string;
   data: Bootstrap;
@@ -48,6 +49,8 @@ export function DebugConversation({
   onStatus: (s: DebugStatus) => void;
   /** 这个会话里开始了一次新的运行（发送、重试）：DebugPanel 据此清掉"下一条消息起生效"的提示 */
   onNewRun: () => void;
+  /** 会话不存在（已被删除）：DebugPanel 清掉本机记着的试用会话 */
+  onNotFound?: () => void;
 }) {
   const c = useConversation({ sessionId, data, refresh });
   const [open, setOpen] = useState<OpenArtifact | null>(null);
@@ -81,6 +84,13 @@ export function DebugConversation({
     // 走输入框的发送逻辑：带上已上传好的附件、斜杠命令照常识别
     if (saved) c.composer.onSend();
   };
+
+  const notFound = c.status === "notFound";
+  const notFoundRef = useRef(onNotFound);
+  notFoundRef.current = onNotFound;
+  useEffect(() => {
+    if (notFound) notFoundRef.current?.();
+  }, [notFound]);
 
   if (c.status === "notFound")
     return (
@@ -123,10 +133,11 @@ export function DebugConversation({
       </div>
       <div className="relative shrink-0 px-4 pb-3">
         <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
+        <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
         <Composer
           {...c.composer}
           // 运行状态在输入框底栏（运行中 · 总时长 · N 个失败 · N 项等你处理；查看者处理不了确认，不显示）
-          status={canEdit && (live.running || live.approvals.length + live.questions.length > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} scrollRoot={scrollEl} /> : null}
+          status={canEdit && (live.running || live.approvals.length + live.questions.length > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           // 调试栏的页头已经写明是哪个 Agent，底栏不再重复
           agent={undefined}

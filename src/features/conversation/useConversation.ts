@@ -32,7 +32,7 @@ import { uploadAttachment } from "./uploads";
 import { draftKey, usePersistentDraft } from "./drafts";
 import { useEntryImages, useUploadPreviews } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo } from "./Transcript";
-import { formatElapsed, runActivity } from "./runActivity";
+import { formatElapsed, runActivity, workingMs } from "./runActivity";
 import { lastTurnSteps } from "./RunStatus";
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
@@ -514,7 +514,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const wasRunning = useRef(live.running);
   useEffect(() => {
     if (wasRunning.current && !live.running) {
-      const ms = live.runStartedAt ? Date.now() - live.runStartedAt : null;
+      const ms = live.runStartedAt ? workingMs({ startedAt: live.runStartedAt, now: Date.now(), waitedMs: live.waitedMs, waitingSince: live.waitingSince }) : null;
       const time = ms !== null ? formatElapsed(ms) : "";
       setFinishedAnnouncement(
         live.finishedStatus === "failed"
@@ -611,7 +611,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const runInfo = (turn: TurnT): TurnRunInfo | undefined => {
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
     if (!r) return undefined;
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt) : null, reasoningMs: r.reasoningMs ?? 0 };
+    // 用时不算等你确认 / 回答的时间（runs.waitedMs，server/engine/human-wait.ts）
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0 };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

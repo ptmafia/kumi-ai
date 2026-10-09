@@ -9,7 +9,10 @@ import {
   BUILTIN_CAPABILITIES,
   CAPABILITY_FIELD,
   DEFAULT_BUILTINS,
+  SAFE_PERMISSIONS,
   allowedCapabilities,
+  type DraftPermissionSwitch,
+  type DraftPermissions,
   capabilityKey,
   type AgentDraftResult,
   type BuiltinCapability,
@@ -31,6 +34,10 @@ export type CardState = {
   avatar?: AgentAvatar;
   starters: string[];
   capabilities: CapabilityRef[];
+  /** 「可以再加」：起草推荐了、但会写入外部系统或交出工作、描述里没提到的能力（显示、默认不选；已加进 capabilities 的不再显示） */
+  optional: CapabilityRef[];
+  /** 权限（编辑页「高级 · 权限」那一组）：起草推荐的，或安全默认值；卡片上原地改 */
+  permissions: DraftPermissions;
   /** 每个推荐能力的理由（悬停提示） */
   reasons: Record<string, string>;
   suggestions: DraftSuggestion[];
@@ -49,6 +56,8 @@ export function cardFromDraft(r: AgentDraftResult, providerId: string): CardStat
     ...(d.avatar ? { avatar: d.avatar } : {}),
     starters: d.starters.slice(0, LIMITS.starters),
     capabilities: d.capabilities,
+    optional: d.optional ?? [],
+    permissions: { ...SAFE_PERMISSIONS, ...(d.permissions ?? {}), soloMode: false, autoApprove: [] },
     reasons: d.reasons,
     suggestions: r.suggestions,
     providerId,
@@ -65,6 +74,8 @@ export function manualCard(description: string, providerId: string): CardState {
     color: "blue",
     starters: [],
     capabilities: DEFAULT_BUILTINS.map((id) => ({ kind: "builtin" as const, id })),
+    optional: [],
+    permissions: SAFE_PERMISSIONS,
     reasons: {},
     suggestions: [],
     providerId,
@@ -72,6 +83,9 @@ export function manualCard(description: string, providerId: string): CardState {
 }
 
 export const hasCapability = (c: CardState, ref: CapabilityRef) => c.capabilities.some((x) => capabilityKey(x) === capabilityKey(ref));
+
+/** 「可以再加」里还没加上的 */
+export const optionalLeft = (c: CardState): CapabilityRef[] => c.optional.filter((ref) => !hasCapability(c, ref));
 
 /** 加 / 去一个能力；资源能力有上限（与 agentSchema 一致），满了不加，返回原卡片 */
 export function toggleCapability(c: CardState, ref: CapabilityRef): CardState {
@@ -100,6 +114,14 @@ export function cardToPayload(c: CardState, resources: Resource[]): { name: stri
     integrationIds: ids("integration"),
     subAgentIds: ids("agent"),
     ...(Object.fromEntries(BUILTIN_CAPABILITIES.map((b) => [b, on(b)])) as Pick<AgentConfig, BuiltinCapability>),
+    // 权限：Solo 永远关、免确认的工具永远空（创建后在编辑页「高级 · 权限」里改）；保存记忆要有长期记忆
+    soloMode: false,
+    autoApprove: [],
+    memoryWrite: c.permissions.memoryWrite && on("memoryEnabled"),
+    sandboxTools: c.permissions.sandboxTools,
+    sandboxConfirm: c.permissions.sandboxTools && c.permissions.sandboxConfirm,
+    skillCreator: c.permissions.skillCreator,
+    integrationCreator: c.permissions.integrationCreator,
   };
   return toSavePayload(draft, resources);
 }
@@ -121,7 +143,7 @@ export function validateCard(c: CardState, resources: Resource[]): CardErrors {
 /** 卡片改过没有（「换一版」前要不要确认） */
 export function cardEdited(c: CardState, original: CardState | null): boolean {
   if (!original) return false;
-  const pick = (x: CardState) => JSON.stringify([x.name, x.description, x.prompt, x.color, x.avatar ?? null, x.starters, x.capabilities.map(capabilityKey).sort(), x.providerId]);
+  const pick = (x: CardState) => JSON.stringify([x.name, x.description, x.prompt, x.color, x.avatar ?? null, x.starters, x.capabilities.map(capabilityKey).sort(), x.providerId, x.permissions]);
   return pick(c) !== pick(original);
 }
 
@@ -135,4 +157,26 @@ export function capabilityName(ref: CapabilityRef, options: CapabilityOption[]):
   const o = options.find((x) => capabilityKey(x) === capabilityKey(ref));
   if (!o) return null;
   return o.kind === "builtin" ? t(o.name) : o.name;
+}
+
+/** 改一个权限开关（关掉沙箱时「沙箱里的操作也要确认」跟着关） */
+export function setPermission(c: CardState, key: DraftPermissionSwitch, on: boolean): CardState {
+  const p = { ...c.permissions, [key]: on };
+  if (key === "sandboxTools" && !on) p.sandboxConfirm = false;
+  return { ...c, permissions: p };
+}
+
+/** 「权限」行的一句摘要：写入前需确认 · 可保存记忆 · 沙箱开（与编辑页「高级 · 权限」的开关一一对应） */
+export function permissionSummary(c: CardState): string {
+  const p = c.permissions;
+  const memoryOn = p.memoryWrite && c.capabilities.some((x) => x.kind === "builtin" && x.id === "memoryEnabled");
+  return [
+    t("写入前需确认"),
+    memoryOn ? t("可保存记忆") : null,
+    p.sandboxTools ? (p.sandboxConfirm ? t("沙箱开（操作也确认）") : t("沙箱开")) : null,
+    p.skillCreator ? t("可创建技能") : null,
+    p.integrationCreator ? t("可创建系统集成") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

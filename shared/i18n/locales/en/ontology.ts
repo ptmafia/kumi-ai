@@ -105,7 +105,7 @@ const dict: Record<string, string> = {
   "人工维护的类型「{type}」不能有来源绑定": "Manually maintained object type \"{type}\" can't have sources",
   "来自集成的类型「{type}」至少要有一个来源": "Object type \"{type}\" comes from integrations, so it needs at least one source",
   "同步与存储同意还没开放，这个类型先按实时查询": "Sync and storage consent aren't available yet, so this object type is queried live for now",
-  "同步与存储同意还没开放，人工维护的类型「{type}」先不能有个人信息属性「{name}」": "Sync and storage consent aren't available yet, so manually maintained object type \"{type}\" can't have the personal information property \"{name}\" for now",
+  "人工维护的类型「{type}」有个人信息属性「{name}」：要工作空间所有者先同意保存": "Manually maintained object type \"{type}\" has the personal information property \"{name}\": the workspace owner needs to agree to store it first",
   "来源「{id}」的「{field}」要是 JSON Pointer（以 / 开头）": "\"{field}\" in source \"{id}\" must be a JSON Pointer (starting with /)",
   "来源「{id}」：类型「{type}」没有属性「{name}」": "Source \"{id}\": object type \"{type}\" has no property \"{name}\"",
   "来源「{id}」没有给主键属性「{name}」取值": "Source \"{id}\" doesn't map a value to primary key property \"{name}\"",

@@ -1,0 +1,284 @@
+// Agent 的上传导入工具（计划 §F.2「缺什么传什么」，M2-10）：给绑定了本体的 Agent，和本体构建助手（Agent 配置 ontologyCreator，M2-4）。
+// 流程：缺内部数据 → list_import_files 看会话里有哪些附件、资产库里有哪些表格、能导入哪些类型 → 请用户上传（输入框里的附件）
+//   或用 ask_user 从资产库的表格里选 → preview_import 读文件、提出「列 → 属性」的映射、预览前几行与校验 → import_objects 确认后导入。
+// - list_import_files / preview_import：只读、免确认；preview_import 的结果里个人信息打码、只有前几行。
+// - import_objects：一律要确认、不幂等；确认卡（action-preview 同一套 diff 组件 + data.ontologyImport）列出对应关系、计数、
+//   个人信息的同意书；对应关系可以在卡片上改（修改后执行，执行时重新校验）。含个人信息时必须由人确认（tc.forced）。
+//   运行者是工作空间所有者：确认即同意保存（写同意记录）；不是所有者：挂起、通知所有者，所有者同意后自动导入。
+// - 评估运行里拒绝写入。只能导入运行者能编辑、且（绑定本体的 Agent）在绑定范围里的人工维护类型。
+import { Type, type Static } from "typebox";
+import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { ApiError, fail, resource, type Context } from "../store";
+import { interpolate, type Params } from "../../shared/i18n/index.ts";
+import type { AgentConfig } from "../../shared/types.ts";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import type { ImportFileRef, ImportMapping } from "../../shared/ontology/import.ts";
+import { repo } from "../db/data-source.ts";
+import { CallRefused } from "../engine/approval.ts";
+import { Sessions } from "../db/entities.ts";
+import { listAssets } from "../assets/repo";
+import { listUploads } from "../engine/uploads";
+import { tableFormatOf } from "../engine/tabular";
+import { getOntology } from "./defs.ts";
+import { catalogOf, loadInstanceRuntime } from "./catalog.ts";
+import { importSummary, previewImport, runImport, startImport, type ImportPreview, type RowError } from "./import.ts";
+import { isConsentOwner } from "./consents.ts";
+import type { OntologyToolKit } from "./tools.ts";
+import type { ToolContext } from "../engine/tools.ts";
+
+export const ONTOLOGY_IMPORT_TOOLS = ["list_import_files", "preview_import", "import_objects"] as const;
+export const ONTOLOGY_IMPORT_LABELS: Record<(typeof ONTOLOGY_IMPORT_TOOLS)[number], string> = {
+  list_import_files: "查看可导入的文件",
+  preview_import: "预览导入",
+  import_objects: "导入数据",
+};
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const zh = (message: string, params?: Params) => interpolate(message, params);
+const errText = (e: RowError) => `第 ${e.row} 行：${zh(e.message, e.params)}`;
+
+/** 构建助手（M2-4 加 ontologyCreator 开关）或绑定了本体的 Agent 才有 */
+const isBuilder = (cfg: AgentConfig) => (cfg as AgentConfig & { ontologyCreator?: boolean }).ontologyCreator === true;
+
+/** 这次运行能导入的类型（全名）：构建助手 = 运行者能编辑的全部人工维护类型；绑定本体的 Agent = 绑定范围里的 */
+async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ name: string; title: string; ontologyId: string; def: import("../../shared/ontology/types.ts").ObjectTypeDef }[]> {
+  const bound = tc.ontology ? new Set([...tc.ontology.types.keys()]) : null;
+  if (!bound && !isBuilder(cfg)) return [];
+  const cat = catalogOf(await loadInstanceRuntime(tc.ctx.workspaceId));
+  const editable = new Map<string, boolean>();
+  const out = [];
+  for (const ct of cat.types.values()) {
+    if (ct.def.origin !== "native") continue;
+    if (bound && !bound.has(ct.name) && !isBuilder(cfg)) continue;
+    if (!editable.has(ct.ontologyId)) {
+      try {
+        await getOntology(asUser(tc.ctx), ct.ontologyId, { need: "edit" });
+        editable.set(ct.ontologyId, true);
+      } catch {
+        editable.set(ct.ontologyId, false);
+      }
+    }
+    if (editable.get(ct.ontologyId)) out.push({ name: ct.name, title: ct.def.title || ct.name, ontologyId: ct.ontologyId, def: ct.def });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 文件参数：会话附件的 id（up_…）或资产库里文件的 id */
+const fileRefOf = (id: string): ImportFileRef => (/^up_[a-f0-9]{20}$/.test(id) ? { kind: "attachment", id } : { kind: "asset", id });
+
+const fileParam = Type.String({ description: "要导入的文件：会话附件的 id（up_ 开头，用户在输入框里上传的），或资产库里表格文件的 id（list_import_files 列出的）" });
+const typeParam = Type.String({ description: "要导入到的对象类型（全名，list_import_files 列出的 types[].name）" });
+const mappingParam = Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]), { description: "列名 → 属性名（null 或空串 = 这一列不导入）。不传就用建议的映射" });
+const listParams = Type.Object({});
+const previewParams = Type.Object({ file: fileParam, type: typeParam, mapping: Type.Optional(mappingParam), sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })) });
+const importParams = Type.Object({ file: fileParam, type: typeParam, mapping: mappingParam, sheet: Type.Optional(Type.String()) });
+type PreviewArgs = Static<typeof previewParams>;
+type ImportArgs = Static<typeof importParams>;
+
+async function isEvalSession(tc: ToolContext): Promise<boolean> {
+  const row = await repo(Sessions).findOne({ where: { id: tc.sessionId, workspaceId: tc.ctx.workspaceId }, select: { id: true, kind: true } });
+  return row?.kind === "eval";
+}
+
+/** 预览给模型看的精简版：映射、问题、前 10 行、计数、错误前 10 条、个人信息 */
+function previewForModel(p: ImportPreview, args: { file: string; type: string; sheet?: string }) {
+  const props = new Map(p.type.properties.map((x) => [x.name, x]));
+  return {
+    file: { id: args.file, name: p.file.name, rows: p.file.rows, columns: p.file.columns, ...(p.file.sheet ? { sheet: p.file.sheet } : {}), ...(p.file.sheets ? { sheets: p.file.sheets } : {}) },
+    type: { name: p.type.name, title: p.type.title, primaryKey: p.type.primaryKey, properties: p.type.properties },
+    columns: p.profiles.map((c) => ({ column: c.column, filled: c.filled, empty: c.empty, distinct: c.distinct, format: c.format, looksPersonal: c.looksPersonal, samples: c.samples })),
+    suggestions: p.suggestions.map((s) => ({ column: s.column, property: s.property, propertyTitle: s.property ? props.get(s.property)?.title : null, confidence: s.confidence, reason: zh(s.reason) })),
+    mapping: p.mapping,
+    mappingIssues: p.mappingIssues.map((i) => zh(i.message, i.params)),
+    preview: p.preview.slice(0, 10).map((r) => ({ row: r.row, action: r.action, value: r.value, ...(r.errors.length ? { errors: r.errors.map(errText) } : {}) })),
+    counts: p.counts,
+    errors: p.errors.slice(0, 10).map(errText),
+    ...(p.tooMany ? { tooMany: zh("文件有 {rows} 行，一次最多导入 {max} 行：请用户拆成几个文件", { rows: p.file.rows, max: p.limits.maxRows }) } : {}),
+    personalInfo: p.pii.needsConsent
+      ? {
+          columns: p.pii.columns.map((c) => ({ column: c.column, property: c.propertyTitle, level: c.level })),
+          note: p.pii.owner
+            ? "这次导入含个人信息：import_objects 的确认卡上有同意书，用户（工作空间所有者）确认即同意保存。Agent 只能看到打码后的值。"
+            : zh("这次导入含个人信息：用户不是工作空间所有者，确认后会通知所有者（{owner}）同意，同意后自动导入。", { owner: p.pii.ownerName || "所有者" }),
+        }
+      : null,
+    importArgs: { file: args.file, type: p.type.name, mapping: p.mapping, ...(args.sheet ? { sheet: args.sheet } : {}) },
+    next:
+      p.mappingIssues.some((i) => i.code !== "missing_required")
+        ? "映射有问题：按 mappingIssues 改 mapping 后再预览；改不了就请用户确认哪一列对应哪个属性（ask_user）。"
+        : "把映射（低把握的标出来）、计数和出错的行用一两句话告诉用户，然后调 import_objects（参数用 importArgs，用户可以在确认卡上改对应关系）。",
+  };
+}
+
+/** import_objects 的确认卡：对应关系（可改）、计数、错误样例、个人信息同意书 */
+function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): PreviewView {
+  const props = p.type.properties;
+  const columns = p.file.columns;
+  const oneOf = [{ const: "", title: "不导入" }, ...props.map((x) => ({ const: x.name, title: x.title }))];
+  const schema = {
+    type: "object",
+    properties: {
+      file: { type: "string" },
+      type: { type: "string" },
+      sheet: { type: "string" },
+      mapping: { type: "object", properties: Object.fromEntries(columns.map((c) => [c, { anyOf: [{ type: "null" }, { type: "string", oneOf }] }])), additionalProperties: false },
+    },
+    required: ["file", "type", "mapping"],
+    additionalProperties: false,
+  };
+  const pointer = (c: string) => `/mapping/${c.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+  return {
+    component: "diff",
+    data: {
+      rows: [],
+      ontologyImport: {
+        file: p.file.name,
+        rows: p.file.rows,
+        type: p.type.title,
+        ontology: p.type.ontologyTitle,
+        properties: props.map((x) => ({ name: x.name, title: x.title, pii: x.pii, key: x.key, required: x.required })),
+        columns: p.profiles.map((c) => ({ column: c.column, samples: c.samples, looksPersonal: c.looksPersonal })),
+        counts: p.counts,
+        errors: p.errors.slice(0, 5),
+        mappingIssues: p.mappingIssues,
+        pii: p.pii.needsConsent ? { columns: p.pii.columns, text: p.pii.text, owner, ownerName: p.pii.ownerName } : null,
+      },
+    },
+    impact: [],
+    editable: columns.map(pointer),
+    schema,
+    fields: Object.fromEntries(columns.map((c) => [c, pointer(c)])),
+    warnings: [],
+  };
+}
+
+/** 编译导入工具（绑定了本体、或开了本体构建的 Agent；运行者没有能导入的类型时不编译） */
+export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  if (!tc.ontology && !isBuilder(cfg)) return [];
+  const types = await importableTypes(tc, cfg);
+  if (!types.length) return [];
+  for (const name of ONTOLOGY_IMPORT_TOOLS) tc.labels.set(name, ONTOLOGY_IMPORT_LABELS[name]);
+  tc.approvalPolicy.set("list_import_files", () => false);
+  tc.approvalPolicy.set("preview_import", () => false);
+  tc.approvalPolicy.set("import_objects", () => true);
+  kit.markIdempotent(tc, "list_import_files", true);
+  kit.markIdempotent(tc, "preview_import", true);
+  kit.markIdempotent(tc, "import_objects", false);
+  kit.markReadOnly(tc, "list_import_files", "local");
+  kit.markReadOnly(tc, "preview_import", "remote");
+
+  /** 每次执行：中断 / 成员资格；Agent 还绑定着本体或开着本体构建；类型还能导入 */
+  const still = async (t: ToolContext, context: ChordContext, type?: string) => {
+    await kit.check(t, context);
+    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    if (!(now.ontology?.ids?.length) && !isBuilder(now)) fail(403, "这个 Agent 已经不再绑定本体，请重新运行");
+    const list = await importableTypes(t, now);
+    if (type && !list.some((x) => x.name === type)) fail(403, "不能导入到「{type}」：只能导入你能编辑的、人工维护的类型（{types}）", { type, types: list.map((x) => x.name).join(", ") || "—" });
+    return list;
+  };
+
+  const tools: AgentHarnessTool<ToolContext>[] = [];
+  tools.push({
+    name: "list_import_files",
+    label: ONTOLOGY_IMPORT_LABELS.list_import_files,
+    description:
+      "缺内部数据（营销活动清单、预算、线下销售、达人名单……）时先调它：列出本会话里用户上传的表格附件、资产库里看得到的表格文件，以及能导入的对象类型（人工维护的，带属性）。" +
+      "没有合适的文件时请用户上传：在输入框点附件按钮上传 CSV / Excel；资产库里有的，用 ask_user 列出表格名让用户选。拿到文件后调 preview_import。",
+    parameters: listParams,
+    executionMode: "sequential",
+    async execute(_id, _p, _u, toolContext, _inv, context) {
+      const list = await still(toolContext, context);
+      const sent = (await listUploads(toolContext.ctx, toolContext.sessionId)).filter((u) => !u.pending && tableFormatOf(u));
+      const library = (await listAssets(asUser(toolContext.ctx), { kinds: ["file"] }))
+        .filter((a) => tableFormatOf({ name: String(a.data?.fileName ?? a.name), mimeType: String(a.data?.mimeType ?? (a as { summary?: { mimeType?: string } }).summary?.mimeType ?? "") }) || /\.(csv|tsv|xlsx|json)$/i.test(a.name))
+        .sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt))
+        .slice(0, 20);
+      return kit.textResult({
+        attachments: sent.map((u) => ({ id: u.id, name: u.name, size: u.size })),
+        library: library.map((a) => ({ id: a.id, name: a.name })),
+        types: list.map((t) => ({
+          name: t.name,
+          title: t.title,
+          primaryKey: t.def.primaryKey,
+          properties: t.def.properties.filter((p) => !p.retired).map((p) => ({ name: p.name, title: p.title, type: p.type, ...(p.required ? { required: true } : {}), ...(p.pii && p.pii !== "none" ? { pii: p.pii } : {}), ...(p.options?.length ? { options: p.options.map((o) => o.label || o.value) } : {}) })),
+        })),
+        note: sent.length || library.length ? "用 preview_import 预览要导入的文件。" : "本会话还没有表格附件：请用户在输入框点附件按钮上传 CSV / Excel，上传后再调 preview_import。",
+      });
+    },
+  } as AgentHarnessTool<ToolContext, typeof listParams, Record<string, never>> as never);
+
+  tools.push({
+    name: "preview_import",
+    label: ONTOLOGY_IMPORT_LABELS.preview_import,
+    description:
+      "读一个表格文件，提出「列 → 属性」的映射（suggestions，带把握程度和理由），预览前几行转换后的值和逐行校验（约束、必填、格式），按主键统计新增 / 更新 / 没变 / 出错的行数，并写明含不含个人信息。" +
+      "不写入。映射不对就带 mapping 再调一次。结果里的 importArgs 就是 import_objects 的参数。",
+    parameters: previewParams,
+    executionMode: "sequential",
+    async execute(_id, params, _u, toolContext, _inv, context) {
+      const p = params as PreviewArgs;
+      await still(toolContext, context, p.type);
+      try {
+        const pv = await previewImport(asUser(toolContext.ctx), { file: fileRefOf(p.file), type: p.type, ...(p.mapping ? { mapping: p.mapping as ImportMapping } : {}), ...(p.sheet ? { sheet: p.sheet } : {}) }, { sessionId: toolContext.sessionId });
+        return kit.textResult(previewForModel(pv, p));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) fail(404, "找不到文件「{file}」：用 list_import_files 看看本会话的附件和资产库里的表格", { file: p.file });
+        throw e;
+      }
+    },
+  } as AgentHarnessTool<ToolContext, typeof previewParams, Record<string, never>> as never);
+
+  // 确认卡：按最新的文件与定义预览一次（映射问题直接拒绝，原因交给模型）
+  (tc.previews ??= new Map()).set("import_objects", async (args: unknown) => {
+    const a = args as ImportArgs;
+    const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}) }, { sessionId: tc.sessionId });
+    const blocking = pv.mappingIssues.filter((i) => i.code !== "missing_required");
+    if (blocking.length || pv.tooMany) {
+      throw new CallRefused(`导入不能执行：${[...blocking.map((i) => zh(i.message, i.params)), ...(pv.tooMany ? [zh("文件有 {rows} 行，一次最多导入 {max} 行", { rows: pv.file.rows, max: pv.limits.maxRows })] : [])].join("；")}。改好映射（或请用户拆文件）后再调用。`);
+    }
+    return importPreviewView(pv, a, isConsentOwner(tc.ctx));
+  });
+  // 含个人信息：必须由人确认（自动运行、免确认名单都不跳过）
+  (tc.forced ??= new Map()).set("import_objects", async (args: unknown) => {
+    try {
+      const a = args as ImportArgs;
+      const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping }, { sessionId: tc.sessionId });
+      return pv.pii.needsConsent ? "这次导入含个人信息，要你确认" : null;
+    } catch {
+      return null;
+    }
+  });
+
+  tools.push({
+    name: "import_objects",
+    label: ONTOLOGY_IMPORT_LABELS.import_objects,
+    description:
+      "把表格文件导入成对象类型的实例（按主键：已有的更新、没有的新增；空行跳过；出错的行跳过并列出原因）。要用户确认：确认卡上有对应关系（用户可以改）、计数和个人信息的同意书。" +
+      "先用 preview_import 预览、把映射和计数告诉用户，再调它（参数用 preview_import 的 importArgs）。" +
+      "含个人信息时：用户是工作空间所有者，确认即同意保存；不是所有者，会通知所有者同意，同意后自动导入——照实告诉用户。导入后数据状态变成「有数据」，可以接着回答用户的问题。",
+    parameters: importParams,
+    executionMode: "sequential",
+    async execute(_id, params, _u, toolContext, _inv, context) {
+      const a = params as ImportArgs;
+      await still(toolContext, context, a.type);
+      if (await isEvalSession(toolContext)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+      const ctx = asUser(toolContext.ctx);
+      const pv = await previewImport(ctx, { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}) }, { sessionId: toolContext.sessionId });
+      const started = await startImport(ctx, { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}), sessionId: toolContext.sessionId, consent: pv.pii.needsConsent && isConsentOwner(ctx) });
+      const run = started.waiting ? started.run : await runImport(ctx, started.run.id);
+      return kit.textResult({
+        importId: run.id,
+        status: run.status,
+        type: run.type,
+        typeTitle: run.typeTitle,
+        counts: run.counts,
+        ...(run.errors.length ? { errors: run.errors.slice(0, 10).map(errText) } : {}),
+        ...(started.waiting ? { waitingFor: pv.pii.ownerName || "工作空间所有者" } : {}),
+        ...(run.status === "done" && run.counts.create + run.counts.update + run.counts.unchanged > 0 ? { dataStatus: "有数据" } : {}),
+        note: importSummary(run) + (run.status === "done" ? "在回答里用一两句话说明导入了多少、有几行出错（原因）；然后接着回答用户原来的问题。" : ""),
+      });
+    },
+  } as AgentHarnessTool<ToolContext, typeof importParams, Record<string, never>> as never);
+  return tools;
+}

@@ -4,7 +4,8 @@
 //   2. 导入 dtc-core 定义：看到差异（8 个对象类型、9 个指标全部「新增」）；发布检查发现缺集成 → 「用集成构建助手接入」带预填；
 //   3. 建好 4 个集成（POST /resources，代替集成构建助手的 save_integration），发布 v1；试算缺设置 →「去填写」打开本体设置抽屉、定位到缺的那一项，
 //      在界面上填好来源参数、时区、币种（计划 M1-12）；
-//   4. 关系图；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 我方口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
+//   4. 关系图（M1-14：宽屏打开时分析工具组与跨来源指标区整个看得见、窄屏有「还有 N 组」并能平移过去；默认不画指标的虚线，
+//      指向 / 触屏点选 ROAS 只亮它用到的订单与每日广告花费；进地图前保存设置的提示已自己收掉）；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 我方口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
 //   5. 新建营销活动「双 11」（约束拦下结束早于开始）、关联 14 个广告活动；另一个营销活动关联到第 51 个时被约束拒绝；
 //   6. Agent 编辑页「能力 → 本体」绑定共享核心、勾选动作「改预算」，保存并发布；
 //   7. 会话里问「双 11 各渠道 ROAS」：resolve_entity（confident）→ compute_metric → show_card；卡片「来源：」写口径、核对通过，点开是只读的指标抽屉；
@@ -540,11 +541,15 @@ try {
   });
 
   await journey("05 业务地图：按数据来源分组、指标节点、线上短句、数据状态、图例", async () => {
+    // M1-14：前面保存设置的提示不该一直留着压住地图——不操作时几秒内自己消失
+    const t0 = Date.now();
+    await page.locator('[data-sonner-toast]').first().waitFor({ state: "detached", timeout: 8000 }).catch(() => errors.push("[05] 提示 8 秒还没消失"));
+    notes.push(`进地图前等提示消失：${Date.now() - t0}ms`);
     await page.locator('[data-ontology-tab="links"]').click();
     await page.locator("[data-ontology-graph]").waitFor();
     await page.waitForTimeout(800);
     const groups = await page.locator("[data-ontology-map-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-ontology-map-group")));
-    if (groups.join(",") !== "team,ads,store,analytics") errors.push(`[05] 组不对：${groups.join(",")}`);
+    if (groups.join(",") !== "team,ads,store,analytics,cross") errors.push(`[05] 组不对：${groups.join(",")}`);
     const metricNodes = await page.locator('[data-ontology-node-kind="metric"]').count();
     if (metricNodes !== 9) errors.push(`[05] 指标节点应 9 个，实际 ${metricNodes}`);
     if (!(await page.locator('[data-ontology-node="ad_account"]').count())) errors.push("[05] 孤立的广告账户不在图上");
@@ -554,6 +559,50 @@ try {
     const edge = ((await page.locator('[data-ontology-edge="initiative_campaigns"] tspan').first().textContent()) ?? "").trim();
     if (edge !== "包含多个") errors.push(`[05] 线上短句不对：${edge}`);
     if (!(await page.locator("[data-ontology-map-legend]").count())) errors.push("[05] 没有图例");
+    // M1-14：跨来源指标区——我方口径 ROAS（用到店铺的订单和广告平台的花费）在这一区里，写着暂不可算
+    const inCross = await page.evaluate(() => {
+      const band = document.querySelector('[data-ontology-map-group="cross"] rect')?.getBoundingClientRect();
+      const roas = document.querySelector('[data-ontology-node="metric:roas"] rect')?.getBoundingClientRect();
+      const st = document.querySelector('[data-ontology-node="metric:roas"] [data-ontology-node-status-text]')?.textContent ?? "";
+      return { inside: !!band && !!roas && roas.left >= band.left - 1 && roas.right <= band.right + 1 && roas.top >= band.top - 1 && roas.bottom <= band.bottom + 1, st };
+    });
+    if (!inCross.inside) errors.push("[05] ROAS（我方口径）不在跨来源指标区里");
+    if (inCross.st !== "暂不可算") errors.push(`[05] 跨来源区的 ROAS 没写暂不可算：${inCross.st}`);
+    if ((await page.locator('[data-ontology-node="metric:platform_roas"]').getAttribute("data-ontology-node-kind")) !== "metric") errors.push("[05] 平台口径 ROAS 不在图上");
+    // 默认不画指标的虚线；指向 ROAS 只画它的两条、只亮它用到的订单与每日广告花费，其余变淡；移开就恢复
+    const usesNow = () => page.locator("[data-ontology-map-uses]").count();
+    if ((await usesNow()) !== 0) errors.push(`[05] 默认不该画指标的虚线，实际 ${await usesNow()} 条`);
+    await page.locator('[data-ontology-node="metric:roas"]').hover();
+    await page.waitForTimeout(200);
+    if ((await usesNow()) !== 2) errors.push(`[05] 指向 ROAS 应画 2 条虚线，实际 ${await usesNow()}`);
+    const lit = async (id) => page.locator(`[data-ontology-node="${id}"]`).getAttribute("data-ontology-node-lit");
+    if ((await lit("order")) !== "on" || (await lit("ad_spend_daily")) !== "on") errors.push("[05] 指向 ROAS 时订单 / 每日广告花费没亮");
+    if ((await lit("campaign")) !== "off" || (await lit("metric:orders")) !== "off") errors.push("[05] 指向 ROAS 时无关的节点没变淡");
+    await allViewports("08a-关系图-指向指标", async () => {
+      await page.locator('[data-ontology-node="metric:roas"]').scrollIntoViewIfNeeded();
+      await page.locator('[data-ontology-node="metric:roas"]').hover({ force: true }).catch(() => {});
+      await page.waitForTimeout(150);
+    });
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(200);
+    if ((await usesNow()) !== 0) errors.push(`[05] 鼠标移开后虚线没收起：${await usesNow()}`);
+    // 触屏点一下 = 选中（不打开抽屉），图下面写选中的指标用到哪些数据；点「取消选择」恢复
+    const tap = async (sel) => {
+      const el = page.locator(sel);
+      await el.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true, bubbles: true });
+      await el.dispatchEvent("pointerup", { pointerType: "touch", isPrimary: true, bubbles: true });
+      await el.dispatchEvent("click");
+    };
+    await tap('[data-ontology-node="metric:roas"]');
+    await page.waitForTimeout(200);
+    if (await page.locator("[data-ontology-metric-drawer]").count()) errors.push("[05] 触屏点一下指标不该直接打开抽屉");
+    const selText = (await page.locator("[data-ontology-map-selection]").innerText().catch(() => "")).replace(/\s+/g, " ");
+    if (!/ROAS 用到：订单、每日广告花费|ROAS 用到：每日广告花费、订单/.test(selText)) errors.push(`[05] 选中后没写用到哪些数据：${selText}`);
+    if ((await usesNow()) !== 2) errors.push(`[05] 选中 ROAS 应画 2 条虚线，实际 ${await usesNow()}`);
+    await allViewports("08b-关系图-点选指标");
+    await page.getByRole("button", { name: "取消选择" }).click();
+    await page.waitForTimeout(150);
+    if ((await usesNow()) !== 0 || (await page.locator("[data-ontology-map-selection]").count())) errors.push("[05] 取消选择后还亮着");
     // 窄屏：字号有下限（缩放不小于 75%），放不下的拖着看
     await page.setViewportSize({ width: 420, height: 860 });
     await page.waitForTimeout(400);
@@ -567,7 +616,51 @@ try {
         if (await radio.count()) await radio.click();
         await page.waitForTimeout(200);
       }
+      // M1-14：打开时适应宽度——分析工具（GA4）一组整个看得见；放不下时右边有「右边还有：来自分析工具」
+      await page.locator('[aria-label="适配"]').click();
+      await page.waitForTimeout(200);
+      const r = await page.evaluate(() => {
+        const box = document.querySelector("[data-ontology-graph]")?.getBoundingClientRect();
+        const g = document.querySelector('[data-ontology-map-group="analytics"] rect')?.getBoundingClientRect();
+        const btn = document.querySelector('[data-ontology-map-more="right"] button');
+        const more = btn ? `${btn.getAttribute("aria-label")} | ${btn.textContent}` : "";
+        const band = document.querySelector('[data-ontology-map-group="cross"] rect')?.getBoundingClientRect();
+        const crossSeen = !!box && !!band && band.top >= box.top - 1 && band.bottom <= box.bottom + 1;
+        const toastOnMap = [...document.querySelectorAll('[data-sonner-toast][data-visible="true"]:not([data-removed="true"])')].some((x) => {
+          const t = x.getBoundingClientRect();
+          return box && t.width && t.left < box.right && box.left < t.right && t.top < box.bottom && box.top < t.bottom;
+        });
+        return { full: !!box && !!g && g.left >= box.left - 1 && g.right <= box.right + 1, more, crossSeen, toastOnMap, w: Math.round(box?.width ?? 0) };
+      });
+      if (!r.full && !/右边还有：.*来自分析工具 \| 还有 \d 组/.test(r.more)) errors.push(`[05] ${v.name} 分析工具组看不全，也没提示右边还有：${r.more}`);
+      if (v.width >= 1280 && !r.full) errors.push(`[05] ${v.name} 宽屏打开时分析工具组应整个看得见（画布宽 ${r.w}）`);
+      if (v.width >= 1280 && !r.crossSeen) errors.push(`[05] ${v.name} 宽屏打开时跨来源指标区应整个看得见`);
+      if (r.toastOnMap) errors.push(`[05] ${v.name} 提示压在地图上`);
+      if ((await page.locator("[data-ontology-map-uses]").count()) !== 0) errors.push(`[05] ${v.name} 默认不该画指标的虚线`);
     });
+    // 窄屏：点「右边还有」平移过去，分析工具组露出来
+    await page.setViewportSize({ width: 420, height: 860 });
+    await page.waitForTimeout(300);
+    {
+      const radio = page.getByRole("radio").first();
+      if (await radio.count()) await radio.click();
+      await page.waitForTimeout(200);
+      for (let i = 0; i < 4 && (await page.locator('[data-ontology-map-more="right"]').count()); i++) {
+        await page.locator('[data-ontology-map-more="right"] button').click();
+        await page.waitForTimeout(150);
+      }
+      const seen = await page.evaluate(() => {
+        const box = document.querySelector("[data-ontology-graph]")?.getBoundingClientRect();
+        const g = document.querySelector('[data-ontology-map-group="analytics"] rect')?.getBoundingClientRect();
+        return !!box && !!g && g.left >= box.left - 1 && g.right <= box.right + 1;
+      });
+      if (!seen) errors.push("[05] 窄屏点「右边还有」后分析工具组还是看不全");
+      if (!(await page.locator('[data-ontology-map-more="left"]').count())) errors.push("[05] 窄屏平移到右边后左边没提示还有内容");
+      await shot("08c-关系图-窄屏平移到右边-420");
+      await page.locator('[aria-label="适配"]').click();
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(300);
     await page.locator('[data-ontology-edge="initiative_campaigns"]').click();
     await page.locator("[data-ontology-link-drawer]").waitFor();
     const ld = await page.locator('[role="dialog"]').innerText();

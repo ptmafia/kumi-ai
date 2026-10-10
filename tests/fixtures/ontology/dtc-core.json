@@ -239,7 +239,8 @@
     { "name": "order_customer", "from": "order", "to": "customer", "title": "下单客户", "inverseTitle": "订单", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["customer_id"], "to": ["customer_id"] } }
   ],
   "constraints": [
-    { "name": "dates_ordered", "on": "marketing_initiative", "check": "end_date == null || end_date >= start_date", "severity": "error", "message": "结束日期不能早于开始日期" }
+    { "name": "dates_ordered", "on": "marketing_initiative", "check": "end_date == null || end_date >= start_date", "severity": "error", "message": "结束日期不能早于开始日期" },
+    { "name": "max_campaigns", "on": "marketing_initiative", "check": "count(link.initiative_campaigns) <= 50", "severity": "error", "message": "一个营销活动最多包含 50 个广告活动" }
   ],
   "guidance": [
     { "name": "platform_roas_note", "text": "平台口径的 ROAS 是各平台自报的转化价值除以花费，不同平台的归因窗口不同，只做参考。", "on": "ad_spend_daily" }

@@ -112,7 +112,7 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
   const write = action?.effect === "write";
   // 需要确认的动作（approval ?? 写操作）一律先弹确认框，确认后带 confirm: true
   const confirmKind = testConfirmKind(action);
-  const blocked = write && !canWrite ? t("查看者不能试调用写操作。") : null;
+  const blocked = write && !canWrite ? t("只有所有者和编辑者可以试调用写操作。") : null;
 
   const call = async () => {
     if (!action || !input.ok || inFlight.current) return;
@@ -165,7 +165,11 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-caption text-ink-3">{t("以你的身份和凭据调用一次，不经过 Agent。")}</p>
+      <p className="m-0 text-caption text-ink-3">
+        {configOf(resource).credentialScope === "user"
+          ? t("用你连接的账号调用一次，不经过 Agent。")
+          : t("用工作空间共用的账号调用一次，不经过 Agent；写操作会改动这个账号里的真实数据。")}
+      </p>
       <FormRow id="int-test-action" label={t("动作")}>
         {(a11y) => (
           <Pick

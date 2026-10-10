@@ -201,5 +201,7 @@ const dict: Record<string, string> = {
   "有新结果": "New result",
   "{n} 个新结果": "{n} new results",
   "（{list}）": "({list}) ",
+  "邮箱不能修改，需要更换请联系平台管理员": "Your email can't be changed. Contact your platform admin to change it.",
+  "联系平台管理员排查问题时提供": "Share this with your platform admin when troubleshooting",
 };
 export default dict;

@@ -135,7 +135,7 @@ const READINESS_MESSAGE: Record<CreateMissing, string> = {
   member: msg("你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。"),
   publish_unavailable: msg("还没有开通应用发布，请联系平台管理员"),
   publish_disabled: msg("应用发布还没开启：在「工作空间设置 → 应用发布」里打开"),
-  sandbox_missing: msg("还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用"),
+  sandbox_missing: msg("还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在执行环境里开发应用"),
 };
 
 /**
@@ -152,7 +152,7 @@ export async function startAppBuild(
   // 选了 Agent 先校验；没选时等确定要开新会话再建 / 取构建助手（回到原会话接着改用的是原会话的 Agent）
   if (b.agentId) {
     const a = await resource(ctx, b.agentId, "agent");
-    if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能做应用：在 Agent 设置里开启「能做应用」，或换用应用构建助手");
+    if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或换用应用构建助手");
   }
   const description = b.description.trim();
   let title: string;

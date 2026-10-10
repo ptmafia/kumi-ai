@@ -17,11 +17,17 @@ import { bindOptions, bindPayload, boundToast, type BindOption } from "./bind";
  */
 export function BindAgentsDialog({
   integration,
+  draft,
+  perUser,
   open,
   onClose,
   onBound,
 }: {
   integration: { id: string; name: string };
+  /** 还是草稿：绑定了运行时也不提供，要写明（设置清晰度走查 C-07） */
+  draft?: boolean;
+  /** 每个人连接自己的账号：用这个 Agent 的人都要先连 */
+  perUser?: boolean;
   open: boolean;
   onClose: () => void;
   onBound?: () => void | Promise<void>;
@@ -74,7 +80,15 @@ export function BindAgentsDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("把「{name}」绑定到 Agent", { name: integration.name })}</DialogTitle>
-          <DialogDescription>{t("绑定后，Agent 运行时可以调用这个集成的动作。只能选你有编辑权限的 Agent。")}</DialogDescription>
+          <DialogDescription>
+            {[
+              t("绑定后，Agent 运行时可以调用这个集成的动作。只能选你有编辑权限的 Agent；要解除绑定，到 Agent 的编辑页去掉。"),
+              draft ? t("这个集成还是草稿，发布后 Agent 才能调用。") : "",
+              perUser ? t("每个用这些 Agent 的人都要先连接自己的账号。") : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           {failed ? (

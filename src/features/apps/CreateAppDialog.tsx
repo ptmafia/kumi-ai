@@ -391,7 +391,8 @@ function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () 
       {/* 查看者、成员（K-23：成员不能做应用）缺的是角色，所有者改设置也没用：不提示联系所有者、不给「通知所有者」 */}
       {!ready.isOwner && !ready.missing.includes("viewer") && !ready.missing.includes("member") && (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="m-0 flex-1 text-caption text-ink-3">{t("这些需要工作空间所有者来设置。")}</p>
+          {/* 平台没开通应用发布只能找平台管理员（那一项自己已经写了），这里只在有所有者能补的项时说 */}
+          {ready.missing.some((m) => m === "publish_disabled" || m === "sandbox_missing") && <p className="m-0 flex-1 text-caption text-ink-3">{t("这些需要工作空间所有者来设置。")}</p>}
           {ready.missing.some((m) => m === "publish_disabled" || m === "sandbox_missing") && <NotifyOwnerButton />}
         </div>
       )}

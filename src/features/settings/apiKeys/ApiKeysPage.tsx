@@ -160,7 +160,7 @@ export function ApiKeyAgentScope({ agents, value, onChange }: { agents: Resource
   return (
     <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("可访问的 Agent")}</legend>
-      <p className="m-0 text-caption text-ink-3">{t("不勾选表示可访问全部 Agent。建议按最小权限勾选，最多 {n} 个。", { n: MAX_KEY_AGENTS })}</p>
+      <p className="m-0 text-caption text-ink-3">{t("不勾选表示可访问全部 Agent，包括以后新建的。建议只勾选要用的，最多 {n} 个。", { n: MAX_KEY_AGENTS })}</p>
       {agents.length === 0 ? (
         <p className="m-0 text-caption text-ink-3">{t("还没有 Agent。")}</p>
       ) : (
@@ -260,7 +260,7 @@ function ApiKeyDrawer({
           <FormRow id="apikey-name" label={t("用途名称")} help={t("写清楚谁在用，方便日后吊销。")} error={errors.name} counter={`${draft.name.length} / 80`}>
             {(a) => <Input {...a} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder={t("例如：CI 流水线")} />}
           </FormRow>
-          <FormRow id="apikey-role" label={t("权限")} help={t("只读 Key 无法发起运行。")}>
+          <FormRow id="apikey-role" label={t("权限")} help={t("只读 Key 不能发起运行。Key 的权限不会超过创建人的角色，创建人被降级时 Key 跟着降级。")}>
             {(a) => (
               <Pick
                 {...a}
@@ -268,7 +268,7 @@ function ApiKeyDrawer({
                 value={draft.role}
                 onChange={(v) => setDraft({ ...draft, role: v as "editor" | "member" | "viewer" })}
                 options={[
-                  { value: "editor", label: t("可编辑（可发起运行）") },
+                  { value: "editor", label: t("可编辑（可发起运行，也能修改 Agent 等配置）") },
                   { value: "member", label: t("可使用（可发起运行，不能改配置）") },
                   { value: "viewer", label: t("只读") },
                 ]}

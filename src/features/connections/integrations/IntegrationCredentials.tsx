@@ -15,6 +15,7 @@ import { t } from "@/lib/i18n";
 import { requestIntegrationSetup, startOAuth, useOAuthDone } from "./api";
 import { OAuthSetupSteps } from "./IntegrationOAuthSetup";
 import {
+  CREDENTIAL_HELP,
   CREDENTIAL_LABEL,
   PLAIN_FIELDS,
   canSaveCredentials,
@@ -35,12 +36,15 @@ import {
  */
 function CredentialForm({
   id,
+  name,
   fields,
   submitLabel,
   busy,
   onSubmit,
 }: {
   id: string;
+  /** 集成名：输入框说明里写「在「X」后台…」 */
+  name: string;
   fields: CredentialField[];
   submitLabel: string;
   busy: boolean;
@@ -59,7 +63,7 @@ function CredentialForm({
       }}
     >
       {fields.map((f) => (
-        <FormRow key={f} id={`${id}-${f}`} label={CREDENTIAL_LABEL[f]()}>
+        <FormRow key={f} id={`${id}-${f}`} label={CREDENTIAL_LABEL[f]()} help={CREDENTIAL_HELP[f](name)}>
           {(a11y) => (
             <Input
               {...a11y}
@@ -72,7 +76,7 @@ function CredentialForm({
           )}
         </FormRow>
       ))}
-      <FormActions>
+      <FormActions hint={!ok && !busy ? t("填写必填项后才能保存") : undefined}>
         <Button type="submit" size="sm" disabled={!ok}>
           {busy && <Spinner aria-hidden className="size-3.5" />}
           {busy ? t("保存中…") : submitLabel}
@@ -157,7 +161,7 @@ function SecretHeadersSection({
         <h4 id={`int-headers-${resource.id}`} className="m-0 text-ui font-semibold text-ink">
           {t("额外请求头")}
         </h4>
-        <p className="m-0 text-caption text-ink-3">{t("每次调用都会带上。已保存的值不会显示，重新填写会替换。")}</p>
+        <p className="m-0 text-caption text-ink-3">{t("每次调用都会带上。必填的没填齐时，这个集成算「未连接」、用不了。已保存的值不会显示，重新填写会替换。")}</p>
       </div>
       <form
         noValidate
@@ -354,6 +358,11 @@ export function IntegrationCredentials({
       )}
     </div>
   );
+  // 主认证齐了、必填请求头没填齐：状态是「未连接」，写明差的是哪几个（设置清晰度走查 C-03）
+  const missingHeaders = connection?.authorized && !connection.connected ? (d.secretHeaders ?? []).filter((h) => h.required && !connection.headers?.[h.name]).map((h) => h.name) : [];
+  const headersGap = missingHeaders.length > 0 && (
+    <p className="m-0 rounded-md bg-warn-bg px-3 py-2 text-caption text-warn-fg">{t("还差必填的请求头：{names}。填好之后才算连接完成。", { names: missingHeaders.join("、") })}</p>
+  );
   const authHint = authUrl && (
     <p className="m-0 text-caption text-ink-3">
       {t("授权页已在新窗口打开。没有看到？")}{" "}
@@ -379,6 +388,7 @@ export function IntegrationCredentials({
           onRequestSetup={() => void requestSetup()}
         />
         {authHint}
+        {headersGap}
         {headersSection}
         {confirmEl}
       </div>
@@ -387,7 +397,7 @@ export function IntegrationCredentials({
   // AWS SigV4：区域与服务名写在定义里（不是密钥），表单上方显示出来，填的人知道这组 Access Key 要能用在哪里
   const awsInfo = auth === "aws_sigv4" && d.auth?.aws && (
     <p className="m-0 text-caption text-ink-3">
-      {t("用 AWS 签名调用：区域 {region} · 服务 {service}", { region: d.auth.aws.region, service: d.auth.aws.service })}
+      {t("这个平台用 AWS 访问密钥验证身份（区域 {region}，服务 {service}）。请填一组有这个服务权限的访问密钥。", { region: d.auth.aws.region, service: d.auth.aws.service })}
     </p>
   );
   // 其余认证方式（API Key、Bearer、Basic、AWS SigV4）：全空间凭据由所有者填；每个人凭据各自填
@@ -400,8 +410,18 @@ export function IntegrationCredentials({
             <h4 className="m-0 text-ui font-semibold text-ink">{t("工作空间凭据")}</h4>
             {resource.hasSecret && <span className="text-caption text-ink-3">{t("已保存")}</span>}
           </div>
+          {/* 后果写在这一块里（标题行放不下）：所有人的 Agent 都以这个账号读写（设置清晰度走查 C-08） */}
+          <p className="m-0 text-caption text-ink-3">{t("所有成员的 Agent 和应用都用这个账号读写数据。")}</p>
           {!owner ? (
-            <p className="m-0 text-caption text-ink-3">{t("由工作空间所有者设置。")}</p>
+            // 只有所有者能填工作空间凭据：写清楚，并给「通知所有者」（与 OAuth 的设置步骤同一个入口，K-02）
+            <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-ink-3">
+              {resource.hasSecret ? t("工作空间凭据只能由所有者填写。") : t("还没有填。工作空间凭据只能由所有者填写，填好之前这个集成用不了。")}
+              {!resource.hasSecret && (
+                <Button size="sm" variant="link" disabled={!!busy} onClick={() => void requestSetup()}>
+                  {t("通知所有者")}
+                </Button>
+              )}
+            </p>
           ) : (
             <>
               {awsInfo}
@@ -409,6 +429,7 @@ export function IntegrationCredentials({
               {wsFields.length > 0 && (
                 <CredentialForm
                   id={`int-ws-${resource.id}`}
+                  name={resource.name}
                   fields={wsFields}
                   submitLabel={t("保存凭据")}
                   busy={busy === "save-workspace"}
@@ -435,6 +456,7 @@ export function IntegrationCredentials({
           {mineConnected && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
           <CredentialForm
             id={`int-user-${resource.id}`}
+            name={resource.name}
             fields={userFields}
             submitLabel={mineConnected ? t("更新我的凭据") : t("连接我的账号")}
             busy={busy === "save-user"}
@@ -450,6 +472,7 @@ export function IntegrationCredentials({
           )}
         </section>
       )}
+      {headersGap}
       {headersSection}
       {confirmEl}
     </div>

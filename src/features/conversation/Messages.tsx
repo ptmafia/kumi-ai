@@ -261,8 +261,8 @@ export function AgentByline({ name, color, avatar, mentioned, live, status, belo
         <AgentAvatar name={name} color={color} avatar={avatar} size="xs" className={cn(live && "run-breathe")} />
         <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
         {mentioned && (
-          <span data-mention-tag title={t("由你点名回答")} className="shrink-0 rounded-xs bg-accent-soft px-1.5 text-micro text-accent-ink">
-            {t("mention-tag::点名")}
+          <span data-mention-tag title={t("由你提及回答")} className="shrink-0 rounded-xs bg-accent-soft px-1.5 text-micro text-accent-ink">
+            {t("mention-tag::提及")}
           </span>
         )}
         {status}

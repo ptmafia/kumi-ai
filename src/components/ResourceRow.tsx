@@ -9,7 +9,8 @@ import { t } from "@/lib/i18n";
 
 export type PillIcon = "check" | "clock" | "x" | "slash" | "alert" | "shield";
 /** 一个状态标签的内容；三重编码（图标 + 文字 + 底色）由 StatusPill 负责。纯函数模块只 import type 这个类型。 */
-export type Pill = { tone: Tone; icon: PillIcon | null; label: string; mono?: boolean };
+/** title：悬停说明（标签是术语时写它是什么意思） */
+export type Pill = { tone: Tone; icon: PillIcon | null; label: string; mono?: boolean; title?: string };
 export type RowMenuItem = { key: string; label: string; onSelect: () => void; destructive?: boolean; disabled?: boolean };
 
 const ICON: Record<PillIcon, LucideIcon> = { check: Check, clock: Clock, x: X, slash: CircleSlash, alert: AlertTriangle, shield: ShieldCheck };
@@ -18,7 +19,7 @@ export function Pills({ pills }: { pills: Pill[] }) {
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {pills.map((p) => (
-        <StatusPill key={p.label} tone={p.tone} icon={p.icon ? ICON[p.icon] : null} className={p.mono ? "font-mono" : undefined}>
+        <StatusPill key={p.label} tone={p.tone} icon={p.icon ? ICON[p.icon] : null} className={p.mono ? "font-mono" : undefined} title={p.title}>
           {p.label}
         </StatusPill>
       ))}

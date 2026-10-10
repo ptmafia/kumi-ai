@@ -44,8 +44,11 @@ export function useConnectionActions(refresh: () => Promise<void>) {
       setAuthStarted((m) => without(m, r.id));
       await refresh().catch(() => {});
       const count = updated.data?.tools?.length ?? 0;
+      // 新发现的工具默认不勾选：只说「发现了 N 个」会让人以为 Agent 已经能用了（设置清晰度走查 C-01）
+      const enabledCount = (updated.data?.enabledTools as string[] | undefined)?.length ?? 0;
       const found = count === 1 ? t("已发现 1 个工具") : t("已发现 {n} 个工具", { n: count });
-      if (!showTools || showTools()) toast.success(found);
+      const noneOn = count > 0 && enabledCount === 0 ? t("还没有勾选：到「工具」里勾选后保存，Agent 才能用。") : undefined;
+      if (!showTools || showTools()) toast.success(found, noneOn ? { description: noneOn } : undefined);
       else
         toast.success(t("连接测试完成：{result}", { result: found }), {
           description: t("有未保存的更改。先保存或关闭面板，再点「查看工具」。"),

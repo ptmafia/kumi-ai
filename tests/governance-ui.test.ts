@@ -147,7 +147,7 @@ test("分享设置：只有所有者看得到；开关读 settings.sharing.publi
   const html = renderToStaticMarkup(h(PublicLinksToggle, { enabled: false, busy: false, onChange: () => {} }));
   assert.match(html, /role="switch"/);
   assert.match(html, /aria-checked="false"/);
-  assert.match(html, /关闭后所有公开链接立即失效/);
+  assert.match(html, /关闭后所有公开链接暂时打不开，重新打开后未过期的会恢复/);
 });
 
 test("只有个人 Agent 记忆的成员：不需要选接收人就能移出", async () => {

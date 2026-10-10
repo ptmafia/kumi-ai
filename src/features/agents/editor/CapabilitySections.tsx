@@ -347,7 +347,7 @@ export function AutoApproveList({ form, readOnly, data }: SectionProps) {
   return (
     <div id={fieldDomId("autoApprove")} tabIndex={-1} className="flex flex-col gap-1.5 outline-none">
       <p className="m-0 text-ui font-medium text-ink">{FIELD_LABEL.autoApprove}</p>
-      <p className="m-0 text-caption text-ink-3">{t("在会话的确认卡上勾「以后自动允许」后出现在这里，这里只能移除。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("在会话的确认卡上勾「以后自动允许」后出现在这里，对所有使用这个 Agent 的人生效；这里只能移除。")}</p>
       {list.length === 0 ? (
         <p className="m-0 text-caption text-ink-3">{t("还没有。")}</p>
       ) : (

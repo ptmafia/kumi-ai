@@ -43,7 +43,7 @@ const ALL = "all";
 export function auditActorOptions(l: AuditLookups): { options: { value: string; label: string; description?: string; keywords?: string[]; group?: string }[]; groups: { key: string; title: string }[] } {
   return {
     options: [
-      { value: ALL, label: t("全部成员") },
+      { value: ALL, label: t("全部操作人") },
       ...l.members.map((m) => ({ value: m.id, label: m.name, description: m.email, keywords: m.email ? [m.email] : [], group: "members" })),
       ...l.keys.map((k) => ({ value: `api-key:${k.id}`, label: t("API Key · {name}", { name: k.name }), group: "keys" })),
     ],
@@ -128,7 +128,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
     <>
       <SettingsHeader
         title={t("操作审计")}
-        description={t("记录资产、成员、分享、API Key 与工作空间设置的每一次操作。")}
+        description={t("记录工作空间里的每一次操作，谁在什么时候做了什么。操作审计不会自动删除。")}
         action={
           <Button variant="secondary" disabled={exporting} onClick={() => void exportCsv()}>
             {exporting ? <Spinner label={t("正在导出…")} className="size-3.5" /> : <Download />}
@@ -168,7 +168,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
                 setAction(ALL);
               }}
             >
-              {t("清除筛选")}
+              {t("清空筛选")}
             </Button>
           )}
         </FilterRow>
@@ -187,7 +187,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
             className="flex-none"
             icon={ScrollText}
             title={t("没有符合条件的记录")}
-            description={t("换个时间范围，或清除筛选。")}
+            description={t("换个时间范围，或清空筛选。")}
             action={
               <Button
                 variant="secondary"

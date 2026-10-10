@@ -23,7 +23,7 @@ export function unpublishImpact(u: { agents: number; apps: number }): string {
     u.agents ? (u.agents === 1 ? t("1 个 Agent") : t("{n} 个 Agent", { n: u.agents })) : "",
     u.apps ? (u.apps === 1 ? t("1 个应用") : t("{n} 个应用", { n: u.apps })) : "",
   ].filter(Boolean);
-  if (!parts.length) return t("目前没有 Agent 或应用绑定它。改回草稿后，绑定它的 Agent 和应用调用会失败。");
+  if (!parts.length) return t("目前没有 Agent 或应用绑定它，改回草稿不影响任何人。");
   // 中文里拉丁字母（Agent）和汉字之间留空格：列表以 Agent 结尾时补一个
   const joined = joinList(parts);
   const list = locale() === "zh" && /[A-Za-z]$/.test(joined) ? `${joined} ` : joined;

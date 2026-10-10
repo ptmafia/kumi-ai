@@ -24,14 +24,14 @@ const integration = {
 
 test("bash：短命令直接写进一句话，不再给代码块", () => {
   const s = summarizeApproval("bash", { command: "npm run build" })!;
-  assert.equal(s.title, "在沙箱里执行命令：npm run build");
+  assert.equal(s.title, "在执行环境里执行命令：npm run build");
   assert.deepEqual(s.code, []);
 });
 
 test("bash：多行 / 很长的命令写行数，命令放进默认折叠的代码块", () => {
   const cmd = "cd /home/user/projects/app\nnpm install\nnpm run build";
   const s = summarizeApproval("bash", { command: cmd })!;
-  assert.equal(s.title, "在沙箱里执行命令（3 行）");
+  assert.equal(s.title, "在执行环境里执行命令（3 行）");
   assert.equal(s.code.length, 1);
   assert.equal(s.code[0].text, cmd);
   assert.equal(s.code[0].collapsed, false, "3 行以内不折叠");

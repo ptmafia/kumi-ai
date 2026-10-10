@@ -127,7 +127,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
       </StickyBar>
       {!owner && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
       {kind === "mcp" && (
-        <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持远程 Streamable HTTP 和 SSE 服务。连上后先选允许使用的工具，再绑定到 Agent。本地 stdio 服务需要先接一个 HTTP 桥。")}</p>
+        <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，再绑定到 Agent。只能在本机运行的服务，要请技术同事先部署成网络地址。")}</p>
       )}
       {all.length === 0 ? (
         <EmptyState

@@ -108,6 +108,20 @@ export const CREDENTIAL_LABEL: Record<CredentialField, () => string> = {
   secretAccessKey: () => "Secret Access Key",
   sessionToken: () => t("Session Token（可选）"),
 };
+/**
+ * 每个凭据输入框下面的一句「这是什么、去哪里拿」（设置清晰度走查 C-06）：技术名词留在标签里（要和平台后台的叫法对得上），
+ * 说明用大白话。{name} 是集成名。
+ */
+export const CREDENTIAL_HELP: Record<CredentialField, (name: string) => string> = {
+  apiKey: (name) => t("在「{name}」后台的 API 或开发者设置里生成的密钥。", { name }),
+  token: (name) => t("「{name}」给的访问令牌（不是登录密码），通常在后台的 API 或开发者设置里生成。", { name }),
+  username: (name) => t("登录「{name}」接口用的用户名；有的平台把 API Key 填在这里、密码留空。", { name }),
+  password: () => t("与用户名配套的密码；平台说明不需要时可以留空。"),
+  clientSecret: () => t("平台给的 Client Secret，与 Client ID 一起在平台的开发者后台拿到。"),
+  accessKeyId: () => t("AWS 控制台 → IAM → 用户 → 安全凭据里创建的访问密钥 ID；这个用户要有下面所写服务的权限。"),
+  secretAccessKey: () => t("与访问密钥 ID 一起生成的密钥，只在创建时显示一次。"),
+  sessionToken: () => t("只有临时凭据才需要；长期的访问密钥留空。"),
+};
 /** 不是密码框的字段（明文输入） */
 export const PLAIN_FIELDS: CredentialField[] = ["username", "accessKeyId"];
 

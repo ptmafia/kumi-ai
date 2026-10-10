@@ -327,7 +327,7 @@ try {
     await p.locator("[data-reference-picker]").waitFor();
     await until(async () => (await p.locator("[data-reference-picker]").innerText()).includes("Q3 投放复盘"), 5000);
     const text = await p.locator("[data-reference-picker]").innerText();
-    for (const s of ["数据分析", LONG, "请它来回答", "点名"]) check(!text.includes(s), "首页 @ 选择里不该有：" + s);
+    for (const s of ["数据分析", LONG, "请它来回答", "提及"]) check(!text.includes(s), "首页 @ 选择里不该有：" + s);
     check(text.includes("引用"), "资产行尾没有「引用」");
     const tabs = await p.locator("[data-reference-picker] [aria-pressed]").allInnerTexts();
     check(!tabs.includes("Agent"), "首页 @ 的类型筛选不该有 Agent");
@@ -384,8 +384,8 @@ try {
     await p.locator("[data-reference-picker]").waitFor();
     await until(async () => (await p.locator("[data-reference-picker]").innerText()).includes(LONG), 5000);
     const text = await p.locator("[data-reference-picker]").innerText();
-    check(text.includes("请它来回答") && text.includes("点名或引用") && text.includes("Enter 点名 / 引用"), "@ 选择器没有分两组 / 标题 / 页脚：" + text.slice(0, 200));
-    check((await p.locator('[data-reference-picker] [data-picker-action="mention"]').count()) >= 1, "Agent 行尾没有「点名」");
+    check(text.includes("请它来回答") && text.includes("提及或引用") && text.includes("Enter 提及 / 引用"), "@ 选择器没有分两组 / 标题 / 页脚：" + text.slice(0, 200));
+    check((await p.locator('[data-reference-picker] [data-picker-action="mention"]').count()) >= 1, "Agent 行尾没有「提及」");
     await geometry("会话 @ 选择 1280×800", "[data-reference-picker]");
   });
   await step("会话-选中Y后输入框开头是标记", async () => {
@@ -395,7 +395,7 @@ try {
     check((await box().getAttribute("placeholder")) === `给 ${LONG} 发消息`, "提示语没有换成 Y：" + (await box().getAttribute("placeholder")));
     const note = (await p.locator("[data-mention-note]").innerText()).replace(/\s+/g, " ");
     check(note.includes(`这条由 ${LONG} 回答`) && note.includes("改回营销助手"), "上方一行不对：" + note);
-    check(note.includes("推理深度与确认方式按它的设置"), "宽屏上方一行没有写按 Y 的设置：" + note);
+    check(note.includes("思考等级与确认方式按它的设置"), "宽屏上方一行没有写按 Y 的设置：" + note);
     check((await p.locator("[data-mention-token] button").getAttribute("aria-label")) === "改回由「营销助手」回答", "× 的读屏名不对");
     check((await p.locator("[data-mention-token]").locator(".lucide-chevron-down").count()) === 0, "点名标记不该有 ⌄");
     check((await p.locator("[data-approval-mode]").getAttribute("title"))?.startsWith(`这条按「${LONG}」的设置`), "确认方式没有说明按 Y 的设置");
@@ -427,14 +427,14 @@ try {
     check((await mark.innerText()).includes(LONG), "用户气泡里没有「↪ Y」");
     check(await mark.locator(".lucide-corner-down-right").count(), "气泡里的标记没有 ↪");
     const by = await lastByline();
-    check(by.kind === "mentioned" && by.text === LONG && by.tag === "点名", "署名不是 Y 或没有「点名」：" + JSON.stringify(by));
+    check(by.kind === "mentioned" && by.text === LONG && by.tag === "提及", "署名不是 Y 或没有「提及」：" + JSON.stringify(by));
     check((await runs(sid)).at(-1).agentId === Y.id, "runs.agentId 不是 Y");
     await geometry("会话 Y 答完 1280×800");
   });
   await step("会话-发送后改回主Agent", async () => {
     check(!(await p.locator("[data-mention-token]").count()), "发送后输入框开头还有点名");
     check(!(await p.locator("[data-mention-note]").count()), "发送后上方一行还在");
-    check((await box().getAttribute("placeholder")).startsWith("给 营销助手 发消息，@ 点名其他 Agent 或引用资产"), "提示语没有回到主 Agent：" + (await box().getAttribute("placeholder")));
+    check((await box().getAttribute("placeholder")).startsWith("给 营销助手 发消息，@ 提及其他 Agent 或引用资产"), "提示语没有回到主 Agent：" + (await box().getAttribute("placeholder")));
     check((await live()) === "已改回由「营销助手」回答", "读屏没有播改回：" + (await live()));
   });
   await step("会话-↑取回上一条连同点名", async () => {

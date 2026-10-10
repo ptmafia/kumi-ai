@@ -126,7 +126,7 @@ export function ProviderFields({
         <FormRow
           id="provider-secret"
           label={t("API Key")}
-          help={hasSecret ? t("密钥已保存，留空则不变。") : d.protocol === "openrouter" ? t("在 openrouter.ai/keys 创建 Key 后填入。") : t("无密钥的本地兼容服务可以填写 local。")}
+          help={hasSecret ? t("密钥已保存，留空则不变。") : d.protocol === "openrouter" ? t("在 openrouter.ai/keys 创建 Key 后填入。") : t("无密钥的本地兼容服务可以填写 local。连本地或内网的服务，还需要平台管理员开启内网访问。")}
           error={errors.secret}
         >
           {(a) => (
@@ -139,17 +139,17 @@ export function ProviderFields({
         <div className="mt-3 flex flex-col gap-4">
       {d.protocol === "builtin" && <p className="m-0 text-caption text-ink-3">{t("选好模型后，这些值会按服务商的公开信息自动填好，一般不用改。")}</p>}
       <div className="grid grid-cols-2 gap-3">
-        <FormRow id="provider-input-cost" label={t("输入单价（USD / 百万 tokens）")} help={t("用于成本统计。不清楚可留 0。")} error={errors.inputCost}>
+        <FormRow id="provider-input-cost" label={t("输入单价（USD / 百万 tokens）")} help={t("用于成本统计。不清楚可留 0，这时成本统计会显示为 0。")} error={errors.inputCost}>
           {(a) => numberInput("inputCost", a, "0.01")}
         </FormRow>
         <FormRow id="provider-output-cost" label={t("输出单价（USD / 百万 tokens）")} error={errors.outputCost}>
           {(a) => numberInput("outputCost", a, "0.01")}
         </FormRow>
       </div>
-      <FormRow id="provider-context" label={t("上下文窗口（tokens）")} help={t("用于限制传给模型的历史上下文，请按实际模型填写。4096–2000000。")} error={errors.contextWindow}>
+      <FormRow id="provider-context" label={t("上下文窗口（tokens）")} help={t("模型一次最多能读多少内容，按模型说明填。填大了可能报错，填小了 Agent 会更早忘掉前面的对话。4096–2000000。")} error={errors.contextWindow}>
         {(a) => numberInput("contextWindow", a)}
       </FormRow>
-      <FormRow id="provider-cache" label={t("提示词缓存")} help={t("系统提示词、技能和记忆每轮重复发送，开启缓存能显著降低成本。服务不支持时会被忽略。")}>
+      <FormRow id="provider-cache" label={t("提示词缓存")} help={t("Agent 的指令、技能和记忆每一步都会重复发给模型，缓存能明显降低费用。长期缓存保留更久，部分服务商会另外收费；不确定就用推荐值。服务不支持时会被忽略。")}>
         {(a) => (
           <Pick
             {...a}
@@ -172,7 +172,7 @@ export function ProviderFields({
         <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("模型能力")}</legend>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsReasoning} onCheckedChange={(v) => set("supportsReasoning", !!v)} />
-          {t("支持推理（勾选后 Agent 可设置推理强度）")}
+          {t("推理模型（勾选后可以在 Agent 里设置思考等级）")}
         </label>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsImages} onCheckedChange={(v) => set("supportsImages", !!v)} />

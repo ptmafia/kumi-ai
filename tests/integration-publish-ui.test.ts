@@ -36,7 +36,7 @@ test("发布确认：有缺项时列出来、不能发布；只有提醒时可�
 test("改回草稿的影响：按绑定数量写", () => {
   assert.equal(unpublishImpact({ agents: 2, apps: 1 }), "有 2 个 Agent、1 个应用绑定了它，改回草稿后它们调用会失败。");
   assert.equal(unpublishImpact({ agents: 1, apps: 0 }), "有 1 个 Agent 绑定了它，改回草稿后它调用会失败。");
-  assert.equal(unpublishImpact({ agents: 0, apps: 0 }), "目前没有 Agent 或应用绑定它。改回草稿后，绑定它的 Agent 和应用调用会失败。");
+  assert.equal(unpublishImpact({ agents: 0, apps: 0 }), "目前没有 Agent 或应用绑定它，改回草稿不影响任何人。");
 });
 
 test("会话里的集成卡片：草稿显示「草稿」并有「发布…」入口（能编辑的人），已发布显示「已发布」", () => {

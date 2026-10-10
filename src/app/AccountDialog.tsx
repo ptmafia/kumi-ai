@@ -111,8 +111,12 @@ export function AccountBody({ user }: { user: Bootstrap["user"] }) {
       <section className="flex flex-col gap-3">
         <dl className="m-0 grid grid-cols-[100px_1fr] items-center gap-x-3 gap-y-2 text-ui">
           <dt className="text-ink-3">{t("邮箱")}</dt>
-          <dd className="m-0 min-w-0 truncate text-ink">{user.email}</dd>
-          <dt className="text-ink-3">{t("用户 ID")}</dt>
+          <dd className="m-0 min-w-0 truncate text-ink" title={t("邮箱不能修改，需要更换请联系平台管理员")}>
+            {user.email}
+          </dd>
+          <dt className="text-ink-3" title={t("联系平台管理员排查问题时提供")}>
+            {t("用户 ID")}
+          </dt>
           <dd className="m-0 flex min-w-0 items-center gap-1">
             <span className="min-w-0 truncate font-mono text-caption text-ink-2">{user.id}</span>
             <CopyButton text={user.id} />

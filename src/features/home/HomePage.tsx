@@ -103,6 +103,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   };
   const reasoningSupported = !!agent && agent.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
   const canChangeApproval = canConfigure(data.workspace.role) && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
+  const hasModel = (a: NonNullable<typeof agent>) => data.resources.some((r) => r.kind === "provider" && r.id === a.data.providerId);
   const send = async () => {
     const input = draft.trim();
     if (!input || !agent || busy) return;
@@ -197,12 +198,14 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           onAddReference={canEdit ? addRef : undefined}
           onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
           reasoning={reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
-          approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval } : undefined}
+          approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval, sandbox: env.sandbox && agent.data.sandboxTools === true } : undefined}
         />
         </div>
         {agent && caps && (
-          <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3">
-            {agentModelLabel(agent, data.resources)} · {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
+          // 模型 ID（~deepseek/deepseek-flash-latest 这类）对业务用户没意义，放进悬停；演示模型、没配模型这种要知道的才写出来（设置清晰度走查 K-04）
+          <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3" title={t("模型：{model}", { model: agentModelLabel(agent, data.resources) })}>
+            {(isDemoAgent(agent) || !hasModel(agent)) && `${agentModelLabel(agent, data.resources)} · `}
+            {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
           </p>
         )}
         {canEdit && starters.length > 0 && agent && (

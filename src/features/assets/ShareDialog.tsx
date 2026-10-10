@@ -27,7 +27,7 @@ const INHERITED_AUDIENCE: Record<AssetVisibility, string> = { private: t("工作
 const PERMISSION_SHORT: Record<string, string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 type Person = { id: string; name: string; email: string; role: string };
 
-export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和被邀请的人"), view: t("工作空间成员都可以查看"), edit: t("工作空间成员都可以编辑") };
+export const VISIBILITY_LABEL: Record<AssetVisibility, string> = { private: t("仅限自己和下面指定的成员"), view: t("工作空间成员都可以查看"), edit: t("工作空间成员都可以编辑") };
 const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: t("可查看"), edit: t("可编辑"), manage: t("可管理") };
 
 /**
@@ -35,7 +35,7 @@ const PERMISSION_LABEL: Record<Grant["permission"], string> = { view: t("可查�
  * 「分享目录时，目录里的内容一起分享」只在目录上说。
  */
 export function shareWords(kind: AssetKind | undefined): { permission: Record<Grant["permission"], string>; visibility: Record<AssetVisibility, string>; description: string } {
-  const base = t("所有者和被授予「可管理」的人可以修改分享设置。");
+  const base = t("这个资产的所有者和有「可管理」权限的人可以改分享设置（可管理 = 能改分享、转移和删除）。");
   if (kind === "app")
     return {
       permission: { view: t("可以使用"), edit: t("可以修改"), manage: t("可管理") },
@@ -48,7 +48,7 @@ export function shareWords(kind: AssetKind | undefined): { permission: Record<Gr
       visibility: { private: VISIBILITY_LABEL.private, view: t("工作空间成员都可以使用"), edit: VISIBILITY_LABEL.edit },
       description: base,
     };
-  return { permission: PERMISSION_LABEL, visibility: VISIBILITY_LABEL, description: kind === "folder" ? t("所有者和被授予「可管理」的人可以修改分享设置。分享目录时，目录里的内容一起分享。") : base };
+  return { permission: PERMISSION_LABEL, visibility: VISIBILITY_LABEL, description: kind === "folder" ? t("这个目录的所有者和有「可管理」权限的人可以改分享设置（可管理 = 能改分享、转移和删除）。分享目录时，目录里的内容一起分享。") : base };
 }
 
 /** 成员这一段有没有改动（K-34：只有它要点「保存成员设置」，链接是即时生效的） */
@@ -63,10 +63,11 @@ export function shareFooter(tab: "members" | "links", dirty: boolean): { seconda
 }
 
 /** 创建公开链接前的确认：写清谁能看到、怎么撤销 */
-export function publicLinkConfirm(name: string): { title: string; description: string; confirmLabel: string } {
+export function publicLinkConfirm(name: string, expiry?: string): { title: string; description: string; confirmLabel: string } {
+  const base = t("知道这个链接的任何人，无需登录、不需要是工作空间成员，都能只读查看「{name}」。不想再公开时，在「链接」页签点「撤销」，链接立即失效。", { name });
   return {
     title: t("创建公开链接？"),
-    description: t("知道这个链接的任何人，无需登录、不需要是工作空间成员，都能只读查看「{name}」。不想再公开时，在「链接」页签点「撤销」，链接立即失效。", { name }),
+    description: expiry ? [base, t("有效期：{expiry}。", { expiry })].join(" ") : base,
     confirmLabel: t("创建公开链接"),
   };
 }
@@ -319,6 +320,8 @@ function LinksSection({ name, assetId, kind, publicLinksEnabled, onOpenSettings 
   const origin = typeof location === "undefined" ? "" : location.origin;
   const offerPublic = canOfferPublic(kind, publicLinksEnabled);
   const note = publicLinkNote(kind, publicLinksEnabled);
+  // Agent、应用写「可以使用」，其余「可查看」（与成员页签的权限名一致）
+  const viewWord = shareWords(kind).permission.view;
 
   const load = () => {
     setError("");
@@ -348,14 +351,18 @@ function LinksSection({ name, assetId, kind, publicLinksEnabled, onOpenSettings 
       setBusy(false);
     }
   };
-  // 撤销不可恢复：拿着链接的人立刻打不开，重新创建的是新地址——确认一次
+  // 撤销不可恢复：重新创建的是新地址——确认一次。工作空间链接打开时会给打开的人「可查看」授权（server/assets/links.ts
+  // openWorkspaceLink），撤销链接收不回已经给出去的授权，确认框照实写（设置清晰度走查 S-01）
   const [confirmEl, ask] = useConfirm();
   // 公开链接对外公开：先确认（写清谁能看到、怎么撤销），工作空间链接直接创建
-  const askPublic = () => ask({ ...publicLinkConfirm(name), tone: "primary", errorPrefix: t("创建链接失败："), onConfirm: () => create("public", true) });
+  const askPublic = () => ask({ ...publicLinkConfirm(name, LINK_EXPIRY_OPTIONS.find((o) => o.value === expiry)?.label), tone: "primary", errorPrefix: t("创建链接失败："), onConfirm: () => create("public", true) });
   const revoke = (link: AssetLink) =>
     ask({
       title: link.audience === "public" ? t("撤销公开链接？") : t("撤销工作空间链接？"),
-      description: t("拿到这个链接的人会立刻打不开；撤销后不能恢复，需要时可以再创建一个新链接。"),
+      description:
+        link.audience === "public"
+          ? t("拿到这个链接的人会立刻打不开；撤销后不能恢复，需要时可以再创建一个新链接。")
+          : t("还没打开过的人会打不开这个链接；已经打开过的人仍保留「{permission}」，要收回请在「成员」页签里移除对方。撤销后不能恢复，需要时可以再创建一个新链接。", { permission: viewWord }),
       confirmLabel: t("link::撤销"),
       errorPrefix: t("撤销链接失败："),
       successMessage: t("链接已撤销"),
@@ -370,7 +377,9 @@ function LinksSection({ name, assetId, kind, publicLinksEnabled, onOpenSettings 
       {confirmEl}
       <p className="m-0 text-caption text-ink-3">{t("这里的改动立即生效：创建的链接马上能打开，撤销后马上失效，不需要保存。")}</p>
       <p className="m-0 text-caption text-ink-3">
-        {offerPublic ? t("工作空间链接：工作空间成员打开后获得「可查看」权限。公开链接：任何人无需登录即可只读查看。") : t("工作空间链接：工作空间成员打开后获得「可查看」权限。")}
+        {offerPublic
+          ? t("工作空间链接：工作空间成员打开后长期获得「{permission}」权限，撤销链接不会收回。公开链接：任何人无需登录即可只读查看。", { permission: viewWord })
+          : t("工作空间链接：工作空间成员打开后长期获得「{permission}」权限，撤销链接不会收回。", { permission: viewWord })}
       </p>
       {error ? (
         <p role="alert" className="m-0 flex items-center gap-2 text-caption text-err-fg">
@@ -398,7 +407,13 @@ function LinksSection({ name, assetId, kind, publicLinksEnabled, onOpenSettings 
                       {l.expiresAt ? t("有效期至 {time}", { time: formatTime(l.expiresAt) }) : t("不过期")}
                     </span>
                   </span>
-                  {l.audience === "public" && <span className="text-caption text-warn-fg">{t("知道这个链接的任何人无需登录都能查看。")}</span>}
+                  {/* 工作空间关了公开链接时，已有的公开链接暂时打不开（重新开启后未过期的恢复）：不写「任何人都能查看」 */}
+                  {l.audience === "public" &&
+                    (publicLinksEnabled ? (
+                      <span className="text-caption text-warn-fg">{t("知道这个链接的任何人无需登录都能查看。")}</span>
+                    ) : (
+                      <span className="text-caption text-ink-3">{t("已暂停：工作空间关闭了公开链接，重新开启后恢复。")}</span>
+                    ))}
                   <span className="flex items-center gap-1">
                     <Input readOnly value={url} aria-label={words.url} className="min-w-0 flex-1 font-mono text-caption" onFocus={(e) => e.currentTarget.select()} />
                     <Button variant="ghost" size="icon" aria-label={words.copy} title={t("复制")} onClick={() => void copy(url)}>
@@ -415,6 +430,7 @@ function LinksSection({ name, assetId, kind, publicLinksEnabled, onOpenSettings 
         )
       )}
       <div className="flex flex-wrap items-center gap-2">
+        <span className="text-caption text-ink-2">{t("新链接的有效期")}</span>
         <Select value={expiry} onValueChange={setExpiry}>
           <SelectTrigger size="sm" className="w-32" aria-label={t("链接有效期")}>
             <SelectValue />

@@ -123,12 +123,12 @@ export function RunRow({
               aria-label={FIELD_LABEL.reasoningLevel}
               value={reasoning?.level ?? "off"}
               onChange={(v) => onReasoning(v as AgentConfig["reasoningLevel"])}
-              options={REASONING_OPTIONS.map((o) => ({ value: o.value, label: t("推理：{level}", { level: o.label }) }))}
+              options={REASONING_OPTIONS.map((o) => ({ value: o.value, label: t("思考：{level}", { level: o.label }) }))}
             />
           </div>
         )}
         <div className="w-60">
-          <Pick label={t("运行限制")} aria-label={t("运行限制")} value={runLimit.tier} onChange={(v) => onTier(v as RunTier)} options={RUN_TIER_KEYS.map((k) => ({ value: k, label: tierLabel(k) }))} />
+          <Pick label={t("运行设置")} aria-label={t("运行设置")} value={runLimit.tier} onChange={(v) => onTier(v as RunTier)} options={RUN_TIER_KEYS.map((k) => ({ value: k, label: tierLabel(k) }))} />
         </div>
       </div>
       {reasons.length > 0 && <p className="m-0 line-clamp-2 text-caption text-ink-3">{reasons.join(" ")}</p>}

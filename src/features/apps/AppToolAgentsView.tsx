@@ -16,8 +16,9 @@ export function AppToolAgentsView({ detail, busy, onChange }: { detail: AppDetai
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {tools.map((tool) => (
           <li key={tool.name} className="flex items-start gap-2 text-ui">
-            <code className="shrink-0 font-mono text-caption text-ink-2">{tool.name}</code>
-            <span className="min-w-0 flex-1 text-ink-2">{tool.description}</span>
+            <span className="min-w-0 flex-1 text-ink-2" title={tool.name}>
+              {tool.description || <code className="font-mono text-caption">{tool.name}</code>}
+            </span>
             {(tool.effect === "write" || tool.approval) && <Badge variant="warn">{t("需要你确认")}</Badge>}
           </li>
         ))}
@@ -25,6 +26,8 @@ export function AppToolAgentsView({ detail, busy, onChange }: { detail: AppDetai
       {detail.manifest.network.length > 0 && <p className="m-0 text-caption text-ink-3">{t("工具可以访问：{hosts}", { hosts: detail.manifest.network.join(t("、")) })}</p>}
       <div className="flex flex-col gap-1.5">
         <p className="m-0 text-ui font-medium text-ink">{t("哪些 Agent 可以用这些工具")}</p>
+        {/* 安装是按人的：勾选只对你自己生效（设置清晰度走查 P-01） */}
+        <p className="m-0 text-caption text-ink-3">{t("只对你自己生效：你和这些 Agent 会话时它们能用这些工具。别人用同一个 Agent 时，要对方在自己的「权限」里也勾上。勾选后立即保存。")}</p>
         {detail.agents.length === 0 && <p className="m-0 text-caption text-ink-3">{t("这个工作空间还没有 Agent。")}</p>}
         {detail.agents.map((a) => (
           <label key={a.id} className="flex items-center gap-2 text-ui text-ink-2">

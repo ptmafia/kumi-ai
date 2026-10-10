@@ -66,7 +66,7 @@ export function ApplyModelDialog({ provider, data, refresh, onClose, onDone }: {
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("让 Agent 用「{name}」", { name: provider.name })}</DialogTitle>
-          <DialogDescription>{t("勾选的 Agent 会改用这个模型连接，下一次运行起生效。")}</DialogDescription>
+          <DialogDescription>{t("勾选的 Agent 会改用这个模型连接，下一次运行起生效；所有在用这些 Agent 的人都会受影响，回答质量和费用可能变化。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           {candidates.length === 0 ? (

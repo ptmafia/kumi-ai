@@ -252,7 +252,7 @@ test("步骤摘要（stepSummary）：引用工具写读到了什么、搜到了
   assert.equal(read({ name: "Q3 投放复盘", offset: 0, length: 40000, content: "x".repeat(32768), nextOffset: 32768 }), "读取「Q3 投放复盘」：第 1–32768 字，共 40000 字，还有后续");
   assert.equal(read({ name: "Q3 投放复盘", offset: 32768, length: 40000, content: "x".repeat(7232) }), "读取「Q3 投放复盘」：第 32769–40000 字，共 40000 字");
   assert.equal(read({ name: "市场资料", listing: "目录…" }), "读取「市场资料」：目录清单");
-  assert.equal(read({ name: "报告.pdf", path: "/home/user/references/abc-报告.pdf" }), "「报告.pdf」已放进沙箱：/home/user/references/abc-报告.pdf");
+  assert.equal(read({ name: "报告.pdf", path: "/home/user/references/abc-报告.pdf" }), "「报告.pdf」已放进执行环境：/home/user/references/abc-报告.pdf");
   const search = (result: object) => stepSummary({ name: "x", status: "done", toolName: "search_references", result: JSON.stringify(result) });
   assert.equal(search({ query: "转化率", total: 3, results: [{ name: "A" }, { name: "B" }, { name: "C" }] }), "找到 3 个结果：A、B、C");
   assert.equal(search({ query: "转化率", total: 0, results: [] }), "在引用范围里没有找到「转化率」");

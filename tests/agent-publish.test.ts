@@ -25,7 +25,7 @@ test("publishBlockers：没选模型、模型连接已删、有未保存的更�
   assert.deepEqual(publishBlockers(agent({ providerId: "demo" }), [provider], { dirty: false }), ["还没选模型：在「基本」里选一个模型连接"]);
   assert.deepEqual(publishBlockers(agent({ providerId: "gone" }), [provider], { dirty: false }), ["所选的模型连接已被删除：在「基本」里重新选择"]);
   assert.deepEqual(publishBlockers(agent(), [provider], { dirty: true }), ["有未保存的更改：先保存再发布"]);
-  assert.deepEqual(publishBlockers({ ...agent({ prompt: " " }), name: "" }, [provider], { dirty: false }), ["名称为空", "「它负责做什么」为空"]);
+  assert.deepEqual(publishBlockers({ ...agent({ prompt: " " }), name: "" }, [provider], { dirty: false }), ["名称为空", "「指令」为空"]);
 });
 
 test("unpublishImpact：写出把它当子 Agent 的父 Agent 数", () => {

@@ -269,7 +269,7 @@ export function AgentCreatePage({ data, refresh }: { data: Bootstrap; refresh: (
                   {t("改描述")}
                 </Button>
               </div>
-              <p className="m-0 text-caption text-ink-3">{t("权限、运行限制等用默认值，创建后在「高级」里改。")}</p>
+              <p className="m-0 text-caption text-ink-3">{t("权限、模型与运行等用默认值，创建后在「高级」里改。")}</p>
             </>
           )}
         </div>

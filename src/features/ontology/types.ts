@@ -22,6 +22,8 @@ export type OntologySummary = {
   uses: number;
   /** 绑定了它的 Agent 数 */
   agents: number;
+  /** 共享核心：检查变化发现、还没处理掉的条目数（计划 M2-7；老数据没有） */
+  pending?: number;
   publishedAt: number | null;
   updatedAt: number;
   permission: AssetPermission;

@@ -20,7 +20,7 @@ import { useBenchmarkQuestions } from "./benchmark";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
 import { LoadFailed, SectionHead, StatusLine } from "./parts";
 import { NewScenarioDialog } from "./NewScenarioDialog";
-import { StartDialog } from "./StartDialog";
+import { TemplateDialog } from "./TemplateDialog";
 import { ONTOLOGY_TAB_HELP } from "./tabs";
 import type { OntologyDetail, OntologyOverview, OntologySummary, Person } from "./types";
 
@@ -177,7 +177,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
         )}
       </div>
       {creating && <NewScenarioDialog onClose={() => setCreating(false)} onCreated={(id) => go({ name: "ontologyScene", id })} />}
-      {starting && <StartDialog onClose={() => setStarting(false)} onImported={() => go({ name: "ontologyCore", tab: "types" })} />}
+      {starting && <TemplateDialog onClose={() => setStarting(false)} onStarted={() => go({ name: "ontologyCore" })} />}
     </div>
   );
 }
@@ -206,6 +206,11 @@ function CoreCard({ core }: { core: OntologySummary }) {
             {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), COUNT.agentsUsing(core.agents)].join(" · ")}
           </span>
           {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开共享核心，检查后发布")}</span> : null}
+          {(core.pending ?? 0) > 0 && (
+            <span data-ontology-core-pending className="text-caption font-medium text-warn-fg">
+              {t("待处理 {n} 项：检查变化发现的，打开共享核心处理", { n: core.pending ?? 0 })}
+            </span>
+          )}
         </span>
         <ChevronRight aria-hidden className="mt-2 size-4 shrink-0 text-ink-3" />
       </button>

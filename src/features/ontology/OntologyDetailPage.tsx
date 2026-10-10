@@ -27,7 +27,7 @@ import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
 import { OntologySettingsDrawer } from "./OntologySettingsDrawer";
 import { PublishDialog } from "./PublishDialog";
-import { StartDialog } from "./StartDialog";
+import { TemplateDialog } from "./TemplateDialog";
 import { ONTOLOGY_TAB_HELP, ONTOLOGY_TAB_SOURCE } from "./tabs";
 import { ActionsTab } from "./tabs/ActionsTab";
 import { ConstraintsTab } from "./tabs/ConstraintsTab";
@@ -35,6 +35,8 @@ import { LinksTab } from "./tabs/LinksTab";
 import { MetricsTab } from "./tabs/MetricsTab";
 import { ObjectsTab } from "./tabs/ObjectsTab";
 import { OverviewTab } from "./tabs/OverviewTab";
+import { DriftSection } from "./DriftPanel";
+import { GroupingSection } from "./GroupingPanel";
 import { TypesTab } from "./tabs/TypesTab";
 import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
@@ -70,6 +72,8 @@ export function OntologyDetailPage({
   /** 场景页：共享核心的本体设置（来源参数在核心上） */
   const [coreSettings, setCoreSettings] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Person[]>([]);
+  /** 新建分组规则的对话框（检查变化里「看分组规则」也打开它，计划 M2-7） */
+  const [grouping, setGrouping] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   /** 上传文件导入：打开时预选的类型（全名） */
   const [importing, setImporting] = useState<{ type?: string } | null>(null);
@@ -284,8 +288,22 @@ export function OntologyDetailPage({
               onImport={() => setPending("import")}
               onVersions={() => setPending("versions")}
               onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
+              onPublish={publishable ? () => setPending("publish") : undefined}
+              onImportData={onImportData}
             />
           )}
+          {tab === "overview" && isCore && detail.data.v > 0 && (
+            <DriftSection
+              detail={detail}
+              onChanged={load}
+              onSettings={() => settingsRoute(true)}
+              onGrouping={() => {
+                document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+                if (detail.canEdit) setGrouping(true);
+              }}
+            />
+          )}
+          {tab === "overview" && isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
           {tab === "overview" && <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />}
           {tab === "types" && (
             <TypesTab
@@ -363,7 +381,15 @@ export function OntologyDetailPage({
           }}
         />
       )}
-      {pending === "start" && <StartDialog onClose={() => setPending(null)} onImported={load} />}
+      {pending === "start" && (
+        <TemplateDialog
+          onClose={() => setPending(null)}
+          onStarted={(r) => {
+            setDetail(r.detail);
+            if (tab !== "overview") setTab("overview");
+          }}
+        />
+      )}
       {pending === "transfer" && (
         <TransferDialog
           asset={{ id: detail.id, name: detail.name, kind: "ontology", ownerId: detail.ownerId }}

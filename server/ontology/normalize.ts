@@ -10,7 +10,9 @@ import { compositeKey, normalizeValue, SLOT_TEXT_MAX } from "../engine/tables/sc
 import type { ColumnType } from "../../shared/tables.ts";
 
 export const ALL_SLOTS: readonly Slot[] = [...TEXT_SLOTS, ...NUMBER_SLOTS, ...DATE_SLOTS, ...UNIQUE_SLOTS];
-export type SlotRow = Record<Slot, string | number | null>;
+type TextSlot = (typeof TEXT_SLOTS)[number] | (typeof UNIQUE_SLOTS)[number];
+type NumSlot = (typeof NUMBER_SLOTS)[number] | (typeof DATE_SLOTS)[number];
+export type SlotRow = Record<TextSlot, string | null> & Record<NumSlot, number | null>;
 
 const IDENTIFIER_MAX = 255;
 const E164 = /^\+[1-9]\d{6,14}$/;
@@ -100,7 +102,7 @@ const dateMs = (type: string, v: unknown): number | null => {
 
 /** 槽位列的值（全部 14 列，没值是 null）：文本 → 字符串，数值 / 布尔 → 数字，时间 → 毫秒，唯一 → 规范串，组合唯一 → 组合键哈希 */
 export function objectSlots(t: Pick<ObjectTypeDef, "properties" | "uniques" | "uniqueSlots">, value: Record<string, unknown>): SlotRow {
-  const out = Object.fromEntries(ALL_SLOTS.map((s) => [s, null])) as SlotRow;
+  const out = Object.fromEntries(ALL_SLOTS.map((s) => [s, null])) as Record<Slot, string | number | null>;
   for (const p of t.properties) {
     if (!p.slot || p.retired) continue;
     const v = value[p.name];
@@ -114,7 +116,7 @@ export function objectSlots(t: Pick<ObjectTypeDef, "properties" | "uniques" | "u
     const s = t.uniqueSlots?.[i];
     if (s) out[s] = compositeKey(cols, value);
   });
-  return out;
+  return out as SlotRow;
 }
 
 /** 值的哈希：规范化 JSON（键排序）的 sha256 */

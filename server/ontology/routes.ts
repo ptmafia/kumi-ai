@@ -8,6 +8,7 @@ import { parse, type Context } from "../store";
 import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
+import { handleOntologyObjectsApi } from "./object-routes.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -98,6 +99,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
   }
 
   // ── M1-5：实例与关系（在这里往下追加） ──
+  if ((parts[1] === "objects" || parts[1] === "links") && (await handleOntologyObjectsApi(req, res, ctx, parts, method, url, h))) return true;
 
   return false;
 }

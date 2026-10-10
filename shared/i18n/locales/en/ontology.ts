@@ -227,5 +227,13 @@ const dict: Record<string, string> = {
   "audit::新增本体关系": "Created ontology link",
   "audit::解除本体关系": "Removed ontology link",
   "audit::导出本体实例": "Exported ontology objects",
+  // M1-6 live 模式与指标计算（shared/ontology/time.ts、where.ts、labels.ts，server/ontology/runtime.ts、live.ts、traverse.ts、metrics.ts、resolve.ts）
+  "实时": "Live",
+  "实时 · 只含 {sources}": "Live · {sources} only",
+  "实时 · 含 {sources}": "Live · includes {sources}",
+  "平台口径": "Platform-reported",
+  "{scenario}口径": "{scenario} definition",
+  "我方口径": "Our definition",
+  "人工维护": "Maintained in Kumi",
 };
 export default dict;

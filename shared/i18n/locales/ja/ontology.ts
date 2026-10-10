@@ -227,5 +227,13 @@ const dict: Record<string, string> = {
   "audit::新增本体关系": "オントロジーのリンクを作成",
   "audit::解除本体关系": "オントロジーのリンクを解除",
   "audit::导出本体实例": "オントロジーのオブジェクトをエクスポート",
+  // M1-6 live 模式与指标计算（shared/ontology/time.ts、where.ts、labels.ts，server/ontology/runtime.ts、live.ts、traverse.ts、metrics.ts、resolve.ts）
+  "实时": "リアルタイム",
+  "实时 · 只含 {sources}": "リアルタイム · {sources} のみ",
+  "实时 · 含 {sources}": "リアルタイム · {sources} を含む",
+  "平台口径": "プラットフォーム基準",
+  "{scenario}口径": "{scenario}基準",
+  "我方口径": "自社基準",
+  "人工维护": "Kumi で管理",
 };
 export default dict;

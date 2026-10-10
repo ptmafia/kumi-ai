@@ -4,6 +4,7 @@ import { Drawer } from "@/components/Drawer";
 import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
@@ -23,7 +24,8 @@ const optionsOf = (list: string[], current: string) => [...new Set([current, ...
 
 /**
  * 本体设置的字段（计划 M1-12 第 1 项）：常规（时区、币种）+ 来源参数（定义里引用的 {{setting.x}}，settingsModel.ts）。
- * 字段名是设置项的键，说明写用在哪个集成的哪个参数、哪些对象类型；有来源用它的是必填，没填时标出来；focus 那一项自动聚焦。
+ * 字段名是设置项的键，说明写用在哪个集成的哪个参数、哪些对象类型；有来源用它的是必填，没填时标「还没填」；
+ * focus（「去填写」定位的那一项）自动聚焦并标红写明后果。
  */
 export function SettingsForm({
   fields,
@@ -64,10 +66,15 @@ export function SettingsForm({
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   <Code>{f.key}</Code>
                   {!f.required && <span className="text-caption font-normal text-ink-3">{t("（可选）")}</span>}
+                  {missing && f.key !== focus && (
+                    <StatusPill tone="warn" icon={null}>
+                      {t("还没填")}
+                    </StatusPill>
+                  )}
                 </span>
               }
               help={settingHelp(f)}
-              error={missing ? (f.key === focus ? t("还没填：用到它的实时查询现在会失败。{help}", { help: settingHelp(f) }) : t("还没填。{help}", { help: settingHelp(f) })) : null}
+              error={missing && f.key === focus ? t("还没填：用到它的实时查询现在会失败。{help}", { help: settingHelp(f) }) : null}
             >
               {(a11y) => (
                 <Input

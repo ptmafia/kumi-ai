@@ -8,6 +8,8 @@ const LAYERS = '[role="dialog"], [role="alertdialog"]';
 const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="combobox"], [role="checkbox"], [role="switch"], [role="tab"]';
 /** 还没有提示时按一条的高度估 */
 const ESTIMATE = 72;
+/** sonner 展开时两条之间的间距（Toaster 的 gap，默认 14） */
+const GAP = 14;
 
 const visibleBox = (r: DOMRect): Box | null => (r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null);
 const clip = (a: Box, b: Box): Box | null => {
@@ -33,14 +35,14 @@ export function measureToastPlacement(): ToastPlacement {
       if (shown) controls.push(shown);
     }
   }
-  const toasts = [...document.querySelectorAll<HTMLElement>("[data-sonner-toast]")];
-  const front = Math.max(0, ...toasts.map((t) => t.getBoundingClientRect().height));
-  // 叠起来的几条在后面露出一点
-  const height = (front || ESTIMATE) + Math.min(2, Math.max(0, toasts.length - 1)) * 16;
+  // 按展开后的高度留位置（几条加起来 + 间距）：鼠标停在提示上时 sonner 会把叠着的几条展开，按收起的高度算会压到按钮，
+  // 而且展开 / 收起来回换位置会抖
+  const heights = [...document.querySelectorAll<HTMLElement>("[data-sonner-toast]:not([data-removed='true'])")].map((t) => t.offsetHeight).filter(Boolean);
+  const height = heights.length ? heights.reduce((a, b) => a + b, 0) + (heights.length - 1) * GAP : ESTIMATE;
   return placeToasts({ vw, vh, height, layers, controls });
 }
 
-/** 打开 / 关闭对话框、抽屉，窗口变化，滚动，提示出现时重新算（一帧最多一次） */
+/** 打开 / 关闭对话框、抽屉，窗口变化，滚动，提示出现时重新算（一帧最多一次）；有提示时每 250ms 再量一次 */
 function useToastPlacement(): ToastPlacement {
   const [placement, setPlacement] = React.useState<ToastPlacement>(TOAST_DEFAULT);
   React.useEffect(() => {
@@ -61,8 +63,11 @@ function useToastPlacement(): ToastPlacement {
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "role", "aria-hidden"] });
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
+    // 有提示在屏上时再隔一会儿量一次：对话框的进场动画、窄屏重新排版不一定触发上面的事件（量早了会停在旧位置）
+    const poll = window.setInterval(() => document.querySelector("[data-sonner-toast]") && update(), 250);
     update();
     return () => {
+      window.clearInterval(poll);
       mo.disconnect();
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);

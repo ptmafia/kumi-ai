@@ -844,7 +844,6 @@ const dict: Record<string, string> = {
   "来源调用系统集成时填进去的值，例如广告账户 ID。不放密钥：凭据在系统集成里，每个人连自己的账号。": "Values that sources pass to system integrations, such as an ad account ID. Don't put secrets here: credentials live in system integrations, and everyone connects their own account.",
   "定义里还没有来源要用设置项。": "No source in the definition uses a setting yet.",
   "还没填：用到它的实时查询现在会失败。{help}": "Not filled in: live queries that use it fail right now. {help}",
-  "还没填。{help}": "Not filled in. {help}",
   "常规": "General",
   "实时查询和指标按这个时区切日期；指标自己写了时区的按指标的。": "Live queries and metrics split days in this time zone. Metrics with their own time zone use that instead.",
   "指标没写币种时，Agent 按这个币种理解金额。": "When a metric has no currency, the agent reads amounts in this currency.",
@@ -864,6 +863,7 @@ const dict: Record<string, string> = {
   "来源参数 {n} 项": "{n} source parameters",
   "还有 {n} 项没填：{keys}。没填时，用到它们的实时查询会失败。": "{n} not filled in: {keys}. Live queries that use them fail until you fill them in.",
   "设置保存后立即生效，不用重新发布。": "Settings take effect as soon as you save. No need to publish again.",
-  "场景用共享核心的时区、币种和来源参数。": "Scenarios use the shared core's time zone, currency, and source parameters."
+  "场景用共享核心的时区、币种和来源参数。": "Scenarios use the shared core's time zone, currency, and source parameters.",
+  "还没填": "Not filled in"
 };
 export default dict;

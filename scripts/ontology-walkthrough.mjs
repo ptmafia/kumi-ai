@@ -2,14 +2,16 @@
 // 按「营销团队第一次使用」的旅程在真实界面上一步步走、截图、断言：
 //   1. 侧栏「本体」进入：空状态，只有一个主按钮；
 //   2. 导入 dtc-core 定义：看到差异（8 个对象类型、9 个指标全部「新增」）；发布检查发现缺集成 → 「用集成构建助手接入」带预填；
-//   3. 建好 4 个集成（POST /resources，代替集成构建助手的 save_integration）、填本体设置，发布 v1；
+//   3. 建好 4 个集成（POST /resources，代替集成构建助手的 save_integration），发布 v1；试算缺设置 →「去填写」打开本体设置抽屉、定位到缺的那一项，
+//      在界面上填好来源参数、时区、币种（计划 M1-12）；
 //   4. 关系图；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 我方口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
 //   5. 新建营销活动「双 11」（约束拦下结束早于开始）、关联 14 个广告活动；另一个营销活动关联到第 51 个时被约束拒绝；
 //   6. Agent 编辑页「能力 → 本体」绑定共享核心、勾选动作「改预算」，保存并发布；
 //   7. 会话里问「双 11 各渠道 ROAS」：resolve_entity（confident）→ compute_metric → show_card；卡片「来源：」写口径、核对通过，点开是只读的指标抽屉；
 //   8. 调动作 onto_set_budget：先出确认卡，确认后写入；
 //   9. 评估页「指标口径一致的比例」100%。
-// 几何：1280×800 / 1280×640 / 420 宽；会话页用 walkthrough-geometry.mjs，其他页面内联检查（不横向溢出、按钮与抽屉在视口内、关系图高度、表头吸顶）。
+// 几何：1280×800 / 1280×640 / 420 宽；会话页用 walkthrough-geometry.mjs，其他页面内联检查（不横向溢出、按钮与抽屉在视口内、关系图高度、表头吸顶；
+// 有对话框 / 抽屉时提示不压住里面的按钮——导入成功的提示还在时打开发布检查专门查一次）。
 // 三语：zh 全流程；en / ja 再走总览、核心页、指标抽屉、会话卡片（en 里不能有汉字，[data-user-content] 除外；ja 说明文字按词组断行）。
 // 最后断言服务器日志里没有未打码的邮箱。
 // 用法：npm run build && node scripts/ontology-walkthrough.mjs（环境变量：CHROME_PATH、ONTOLOGY_WALK_OUT）
@@ -184,7 +186,9 @@ try {
   let LANG = "zh";
   let current = "";
   page.on("pageerror", (e) => errors.push(`[页面错误 ${current}] ${e}`));
-  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[console ${current}] ${m.text().split("\n")[0]}`));
+  /** 缺设置时实时查询整次失败是预期的 502（04b） */
+  let expect502 = false;
+  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && !(expect502 && /status of 502/.test(m.text())) && errors.push(`[console ${current}] ${m.text().split("\n")[0]}`));
   const T = (zh, en, ja) => (LANG === "en" ? en : LANG === "ja" ? ja : zh);
   const api = (method, path, body) =>
     page.evaluate(
@@ -248,6 +252,18 @@ try {
         const rect = h.getBoundingClientRect();
         if (rect.width && h.scrollWidth > h.clientWidth + 1 && !h.title) out.push(`标题被截断「${h.textContent.slice(0, 20)}」`);
       }
+      // 提示（toast）不能压住对话框 / 抽屉里的按钮（计划 M1-12 第 2 项）
+      const toasts = [...document.querySelectorAll('[data-sonner-toast][data-visible="true"]:not([data-removed="true"])')].map((x) => x.getBoundingClientRect()).filter((x) => x.width && x.height);
+      if (toasts.length)
+        for (const l of layers) {
+          const lr = l.getBoundingClientRect();
+          for (const c of l.querySelectorAll('button, a[href], input, select, textarea, [role="button"], [role="combobox"]')) {
+            const r0 = c.getBoundingClientRect();
+            const r = { left: Math.max(r0.left, lr.left), right: Math.min(r0.right, lr.right), top: Math.max(r0.top, lr.top), bottom: Math.min(r0.bottom, lr.bottom) };
+            if (r.right <= r.left || r.bottom <= r.top) continue;
+            if (toasts.some((x) => x.left < r.right && r.left < x.right && x.top < r.bottom && r.top < x.bottom)) out.push(`提示压住了按钮「${(c.textContent || c.getAttribute("aria-label") || "").trim().slice(0, 20)}」`);
+          }
+        }
       const g = document.querySelector("[data-ontology-graph]");
       if (g && !layer) {
         const gr = g.getBoundingClientRect();
@@ -382,6 +398,24 @@ try {
     // 从没发布过：页头状态是「草稿」，每个类型都标「新增」
     await page.locator("[data-ontology-status]").getByText("草稿").first().waitFor({ timeout: 5000 });
     if ((await page.getByText("新增", { exact: true }).count()) < 8) errors.push("[02] 对象类型没有全部标「新增」");
+    // 导入成功的提示还在时打开发布检查：提示不能压住对话框右下角的「关闭」等按钮（走查 M1-11 发现的问题）
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "已导入为草稿" });
+    await toast.first().waitFor({ timeout: 5000 });
+    await page.locator("[data-ontology-publish]").click();
+    await page.locator("[data-ontology-issues]").first().waitFor({ timeout: 15000 });
+    for (const v of VIEWPORTS) {
+      await page.setViewportSize({ width: v.width, height: v.height });
+      await page.waitForTimeout(500);
+      if (!(await toast.count())) {
+        errors.push(`[02] 提示在 ${v.name} 检查前就消失了，没查到`);
+        break;
+      }
+      await geom(`03b-发布检查-提示 ${v.name}`);
+      await shot(`03b-发布检查-提示-${v.name}`);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.keyboard.press("Escape");
+    await page.locator("[data-ontology-issues]").first().waitFor({ state: "detached", timeout: 5000 });
     await allViewports("03-核心-草稿");
   });
 
@@ -404,9 +438,8 @@ try {
     await shot("05-集成构建助手-预填");
   });
 
-  await journey("04 建好集成（代替集成构建助手保存）、填设置，发布 v1", async () => {
+  await journey("04 建好集成（代替集成构建助手保存），发布 v1", async () => {
     for (const p of ["meta", "google_ads", "shopify", "ga4"]) await addIntegration(p);
-    await ok("PATCH", "/ontology/core", { settings: { values: { meta_account_id: FAKE_IDS.metaAccount, google_customer_id: FAKE_IDS.googleCustomer, ga4_property_id: FAKE_IDS.ga4Property }, timezone: "Asia/Shanghai", currency: "CNY" } });
     await page.goto(base + "/#/ontology/core");
     await page.locator("[data-ontology-publish]").click();
     const headline = page.locator("[data-ontology-publish-headline]");
@@ -421,6 +454,63 @@ try {
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
     await allViewports("07-核心-已发布v1");
+  });
+
+  await journey("04b 本体设置：试算缺设置 →「去填写」打开设置并定位到缺的那一项，在界面上填好", async () => {
+    // 概览「设置」一节写着还有几项没填
+    const summary = page.locator("[data-ontology-settings-summary]");
+    await summary.waitFor({ timeout: 10000 });
+    const st = await summary.innerText();
+    if (!/还有 3 项没填/.test(st) || !/meta_account_id/.test(st)) errors.push(`[04b] 概览没写缺哪几项设置：${st.replace(/\s+/g, " ").slice(0, 160)}`);
+    await page.locator('[data-ontology-tab="metrics"]').click();
+    await page.locator('[data-ontology-metric="platform_roas"]').click();
+    await page.locator("[data-ontology-metric-drawer]").waitFor();
+    expect502 = true;
+    await page.locator("[data-ontology-try-run]").click();
+    const fill = page.locator('[data-ontology-next="settings"]');
+    await fill.waitFor({ timeout: 30000 });
+    await page.waitForTimeout(300);
+    expect502 = false;
+    if ((await fill.innerText()).trim() !== "去填写") errors.push(`[04b] 按钮不是「去填写」：${await fill.innerText()}`);
+    const key = await fill.getAttribute("data-ontology-next-setting");
+    await allViewports("07b-指标-缺设置", async () => fill.scrollIntoViewIfNeeded());
+    await fill.click();
+    await page.waitForURL(/settings=/, { timeout: 5000 });
+    const drawer = page.locator("[data-ontology-settings]");
+    await drawer.waitFor({ timeout: 5000 });
+    await page.waitForTimeout(400);
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-ontology-setting"));
+    if (!key || focused !== key) errors.push(`[04b] 没定位到缺的那一项：要 ${key}，焦点在 ${focused}`);
+    for (const k of ["meta_account_id", "google_customer_id", "ga4_property_id"]) if (!(await drawer.locator(`[data-ontology-setting="${k}"]`).count())) errors.push(`[04b] 设置表单里没有 ${k}`);
+    const help = await page.locator('[role="dialog"]').filter({ has: drawer }).innerText();
+    if (!/调用 meta-ads 时填进参数 ad_account_id/.test(help)) errors.push(`[04b] 说明里没写用在哪个集成的哪个参数：${help.slice(0, 200)}`);
+    if (!/不用重新发布/.test(help)) errors.push("[04b] 没写清楚保存后不用重新发布");
+    await allViewports("07c-本体设置-定位缺项");
+    await drawer.locator('[data-ontology-setting="meta_account_id"]').fill(FAKE_IDS.metaAccount);
+    await drawer.locator('[data-ontology-setting="google_customer_id"]').fill(FAKE_IDS.googleCustomer);
+    await drawer.locator('[data-ontology-setting="ga4_property_id"]').fill(FAKE_IDS.ga4Property);
+    for (const [k, v] of [["timezone", "Asia/Shanghai"], ["currency", "CNY"]]) {
+      await drawer.locator(`[data-ontology-setting="${k}"]`).click();
+      await page.keyboard.type(v);
+      await page.waitForTimeout(150);
+      await page.getByRole("option", { name: v, exact: true }).click();
+    }
+    await page.locator("[data-ontology-settings-save]").click();
+    await page.getByText("已保存本体设置，立即生效").first().waitFor({ timeout: 10000 });
+    await drawer.waitFor({ state: "detached", timeout: 5000 });
+    const saved = (await ok("GET", "/ontology/core")).data;
+    if (saved.settings.timezone !== "Asia/Shanghai" || saved.settings.currency !== "CNY" || saved.settings.values.meta_account_id !== FAKE_IDS.metaAccount) errors.push(`[04b] 设置没保存对：${JSON.stringify(saved.settings)}`);
+    if (saved.v !== 1 || saved.draftHash !== saved.publishedHash) errors.push(`[04b] 改设置不该动草稿或版本：v${saved.v}`);
+    // 回到指标抽屉（还开着）重新试算：不再缺设置；提示不压住抽屉里的按钮
+    await page.locator("[data-ontology-try-run]").click();
+    await page.locator("[data-ontology-try-result]").waitFor({ timeout: 30000 });
+    await geom("07d-设置后试算");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    await page.locator('[data-ontology-tab="overview"]').click();
+    const after = await page.locator("[data-ontology-settings-summary]").innerText();
+    if (/没填/.test(after) || !/Asia\/Shanghai/.test(after)) errors.push(`[04b] 填好后概览还写着没填：${after.replace(/\s+/g, " ").slice(0, 160)}`);
+    await allViewports("07e-核心-设置已填");
   });
 
   await journey("05 关系图：节点与边，标签清楚", async () => {
@@ -712,6 +802,12 @@ try {
       await page.goto(base + "/#/ontology/core");
       await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
       await allViewports("L2-核心-概览");
+      // 本体设置抽屉（计划 M1-12）：概览「设置」一节打开
+      await page.locator("[data-ontology-settings-open]").click();
+      await page.locator("[data-ontology-settings]").waitFor({ timeout: 5000 });
+      await allViewports("L2b-本体设置");
+      await page.keyboard.press("Escape");
+      await page.locator("[data-ontology-settings]").waitFor({ state: "detached", timeout: 5000 });
       await page.locator('[data-ontology-tab="links"]').click();
       await page.locator("[data-ontology-graph]").waitFor();
       await allViewports("L3-核心-关系图");

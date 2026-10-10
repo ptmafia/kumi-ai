@@ -149,7 +149,9 @@ test("本体设置表单：字段来自定义，缺的那一项标出来；保�
   assert.match(html, /data-ontology-setting="meta_account_id"/);
   assert.match(html, /data-ontology-setting="ga4_property_id"/);
   assert.match(html, /调用 meta-ads 时填进参数 ad_account_id/);
-  assert.match(html, /aria-invalid="true"/, "要定位的缺项标红");
+  assert.equal(html.split('aria-invalid="true"').length - 1, 1, "只有要定位的那一项标红");
+  assert.match(html, /还没填：用到它的实时查询现在会失败/);
+  assert.equal(html.split(">还没填<").length - 1, 2, "其余缺项标「还没填」");
   assert.match(html, /时区/);
   assert.match(html, /币种/);
   const ro = renderToStaticMarkup(h(SettingsForm, { ...props, canEdit: false }));

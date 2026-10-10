@@ -8,7 +8,9 @@ import { t } from "@/lib/i18n";
 import type { OntologyDef } from "../../../../shared/ontology/types.ts";
 import { loadViolations } from "../api";
 import { SEVERITY_LABEL, countOf, type DiffMarks } from "../model";
-import { Code, MarkPill, SectionHead } from "../parts";
+import { MarkPill, SectionHead, TechDetails } from "../parts";
+import { constraintConsequence, constraintText } from "../readable";
+import { Say } from "../parts";
 import type { ConstraintViolations } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
 
@@ -21,6 +23,7 @@ const violatorCount = (n: number) => countOf(n, msg("1 个实例违反"), msg("{
  */
 export function ConstraintsTab({
   def,
+  core,
   marks,
   typeTitle,
   ontologyRef,
@@ -28,6 +31,8 @@ export function ConstraintsTab({
   onOpenObject,
 }: {
   def: OntologyDef;
+  /** 场景页：共享核心的已发布定义（约束作用在核心类型上时取标题、关系） */
+  core: OntologyDef | null;
   marks: DiffMarks;
   typeTitle: (name: string) => string;
   ontologyRef: string;
@@ -59,32 +64,39 @@ export function ConstraintsTab({
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
-        <SectionHead title={t("约束")} description={t("写入实例时检查：「拒绝」级的会挡住写入，「提醒」级的只记下违反。")} />
+        <SectionHead title={t("约束")} description={t("保存数据时要满足的规定。")} />
         {def.constraints.length ? (
           <ul aria-label={t("约束")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
-            {def.constraints.map((c) => (
-              <li key={c.name} data-ontology-constraint={c.name} className="flex flex-col gap-1 border-b border-divider px-4 py-3 last:border-b-0">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span data-user-content className="min-w-0 text-ui font-medium text-ink">
-                    {c.message}
+            {def.constraints.map((c) => {
+              const x = constraintText(c, def, core);
+              return (
+                <li key={c.name} data-ontology-constraint={c.name} className="flex flex-col gap-1 border-b border-divider px-4 py-3 last:border-b-0">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span data-user-content data-ontology-constraint-sentence className="min-w-0 text-ui font-medium text-ink">
+                      {x.sentence}
+                    </span>
+                    <StatusPill tone={c.severity === "error" ? "err" : "warn"} icon={null}>
+                      {SEVERITY_LABEL[c.severity]}
+                    </StatusPill>
+                    <MarkPill mark={marks.constraints.get(c.name)} />
                   </span>
-                  <StatusPill tone={c.severity === "error" ? "err" : "warn"} icon={null}>
-                    {SEVERITY_LABEL[c.severity]}
-                  </StatusPill>
-                  <MarkPill mark={marks.constraints.get(c.name)} />
-                </span>
-                <span className="text-caption text-ink-3">
-                  {t("作用于")} <span data-user-content>{typeTitle(c.on)}</span> · <Code>{c.name}</Code>
-                </span>
-                <Code className="self-start">{c.check}</Code>
-                <ViolationLine v={counts?.get(c.name)} loading={published && counts === null} published={published} onOpen={(v) => setOpen({ c: v, message: c.message })} />
-                {c.description && (
-                  <span data-user-content className="text-caption text-ink-3">
-                    {c.description}
-                  </span>
-                )}
-              </li>
-            ))}
+                  <Say p={constraintConsequence(c, x.sentence)} className="text-caption text-ink-2" />
+                  {c.description && x.fromExpr && (
+                    <span data-user-content className="text-caption text-ink-3">
+                      {c.description}
+                    </span>
+                  )}
+                  <ViolationLine v={counts?.get(c.name)} loading={published && counts === null} published={published} onOpen={(v) => setOpen({ c: v, message: x.sentence })} />
+                  <TechDetails
+                    rows={[
+                      { label: t("作用于"), value: <span data-user-content>{typeTitle(c.on)}</span> },
+                      { label: t("标识"), value: c.name },
+                      { label: t("表达式"), value: c.check },
+                    ]}
+                  />
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="m-0 text-ui text-ink-3">{t("还没有约束。")}</p>
@@ -109,8 +121,7 @@ export function ConstraintsTab({
                     </>
                   ) : (
                     t("整个本体")
-                  )}{" "}
-                  · <Code>{g.name}</Code>
+                  )}
                 </span>
               </li>
             ))}

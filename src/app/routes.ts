@@ -212,8 +212,8 @@ function parse(raw: string): Route {
       const tab = qs.get("tab") ?? undefined;
       const type = qs.get("type");
       const oid = qs.get("oid");
-      // 类型与实例只在实例页签里有意义
-      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...(tab === "objects" && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
+      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
       // 本体设置只在共享核心上（场景用核心的设置）
       const settings = qs.get("settings");
       return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}) } : { name: "ontologyScene", id: seg[1], ...t };
@@ -234,12 +234,12 @@ function parse(raw: string): Route {
   }
 }
 
-/** 本体页的查询串：?tab=，实例页签另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
+/** 本体页的查询串：?tab=，实例页签与关系页签（数据视图）另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
 function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string }): string {
   const p = new URLSearchParams();
   if (r.tab && r.tab !== "overview") {
     p.set("tab", r.tab);
-    if (r.tab === "objects" && r.type) {
+    if ((r.tab === "objects" || r.tab === "links") && r.type) {
       p.set("type", r.type);
       if (r.oid) p.set("oid", r.oid);
     }

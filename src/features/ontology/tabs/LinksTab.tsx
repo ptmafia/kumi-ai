@@ -6,84 +6,114 @@ import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { t } from "@/lib/i18n";
-import type { Layer, LinkDef, OntologyDef } from "../../../../shared/ontology/types.ts";
-import { LinkGraph } from "../LinkGraph";
+import { isMetricReuse, metricKey, type LinkDef, type MetricDef, type OntologyDef } from "../../../../shared/ontology/types.ts";
+import { BusinessMap } from "../BusinessMap";
+import { DataView } from "../DataView";
+import { metricDataStatus, typeDataStatus, type StatusEnv } from "../dataStatus";
+import { mapData } from "../mapModel";
+import { MetricDrawer, type OpenedMetric } from "../MetricDrawer";
 import { BASIS_LABEL, CARDINALITY_LABEL, type DiffMarks } from "../model";
-import { graphData } from "../objectsModel";
-import { Code, MarkPill } from "../parts";
+import { metricDefOf } from "../metricsModel";
+import { MarkPill, Say, TechDetails } from "../parts";
+import { linkBasisSentence, linkEnds, linkSentence } from "../readable";
+import type { OntologyDetail, Person } from "../types";
 import { TypeDrawer, type Opened } from "./TypesTab";
 
-type View = "graph" | "table";
+type View = "map" | "data" | "table";
 
-/** 窄屏默认表格（图在窄屏上太挤），宽屏默认关系图 */
-const defaultView = (): View => (typeof window !== "undefined" && window.innerWidth < 768 ? "table" : "graph");
+/** 窄屏默认表（图在窄屏上要拖着看），宽屏默认业务地图；从实例抽屉「在图上查看」进来的是数据视图 */
+const defaultView = (data: boolean): View => (data ? "data" : typeof window !== "undefined" && window.innerWidth < 768 ? "table" : "map");
 
 /**
- * 关系页签（设计 §5.1 第 3 条，计划 M1-10）：「图 / 表」切换。关系图：节点 = 对象类型、边 = 关系（名称 · 基数），
- * 场景页里引用的核心类型与核心的关系用虚线；点节点打开类型抽屉、点边打开关系抽屉。表格视图给读屏和窄屏用，内容相同。
+ * 关系页签（计划 §F.1）：「业务地图 / 数据视图 / 表」。
+ * - 业务地图：对象类型按数据来源分组、指标连到它用到的类型、关系线上写短句、每个节点写数据状态（BusinessMap）；
+ * - 数据视图：从一个具体对象出发看关联的对象与关键指标（DataView）；
+ * - 表：每条关系一句话 + 怎么连上的，给读屏和窄屏用。
+ * 点类型打开类型抽屉，点指标打开指标抽屉，点关系打开关系抽屉。
  */
 export function LinksTab({
-  layer,
-  slug,
-  def,
+  detail,
   core,
   marks,
+  people,
+  env,
   typeTitle,
   onViewObjects,
+  dataType,
+  dataOid,
+  onDataPick,
+  onOpenObject,
 }: {
-  layer: Layer;
-  slug: string;
-  def: OntologyDef;
+  detail: OntologyDetail;
   /** 场景页：共享核心的已发布定义 */
   core: OntologyDef | null;
   marks: DiffMarks;
+  people: Person[];
+  env: StatusEnv;
   typeTitle: (name: string) => string;
   onViewObjects: (type: string) => void;
+  /** 数据视图从哪个对象出发（地址里的 type / oid） */
+  dataType?: string;
+  dataOid?: string;
+  onDataPick: (type?: string, oid?: string) => void;
+  onOpenObject: (type: string, oid: string) => void;
 }) {
-  const [view, setView] = useState<View>(defaultView);
-  const [openLink, setOpenLink] = useState<{
-    id: string;
-    link: LinkDef;
-    core: boolean;
-  } | null>(null);
+  const layer = detail.data.layer;
+  const slug = detail.data.slug;
+  const def = detail.data.draft;
+  const published = detail.data.published;
+  const [view, setView] = useState<View>(() => defaultView(!!dataType));
+  const [openLink, setOpenLink] = useState<{ id: string; link: LinkDef; core: boolean } | null>(null);
   const [openType, setOpenType] = useState<Opened | null>(null);
-  const data = useMemo(() => graphData({ layer, slug, def, core, typeTitle }), [layer, slug, def, core, typeTitle]);
-
-  if (!data.edges.length)
-    return (
-      <EmptyState
-        className="flex-none"
-        icon={Waypoints}
-        title={t("还没有关系")}
-        description={
-          layer === "scenario"
-            ? t("关系说明对象类型之间怎么连。场景可以在自己的类型和引用的核心类型之间加关系，例如大促目标属于哪个营销活动。")
-            : t("关系说明对象类型之间怎么连，例如每日花费属于哪个广告活动、一个营销活动包含哪些广告活动。")
-        }
-      />
-    );
+  const [openMetric, setOpenMetric] = useState<OpenedMetric | null>(null);
+  const availability = useMemo(() => new Map((published?.metrics ?? []).flatMap((m) => (isMetricReuse(m) ? [] : [[m.name, m.availability] as const]))), [published]);
+  const data = useMemo(
+    () =>
+      mapData({
+        layer,
+        slug,
+        def,
+        core,
+        typeTitle,
+        status: (id) => {
+          const ty = def.types.find((x) => x.name === id || `${slug}.${x.name}` === id) ?? core?.types.find((x) => x.name === id);
+          return ty ? typeDataStatus(ty, env, id) : null;
+        },
+        metricStatus: (m) => metricDataStatus(m, def, core, env, availability.get(m.name)),
+      }),
+    [layer, slug, def, core, typeTitle, env, availability],
+  );
+  const links = data.edges.filter((e) => e.kind === "link");
 
   const nodeType = (id: string): Opened | null => {
     const own = def.types.find((x) => x.name === id || `${slug}.${x.name}` === id);
     if (own) return { type: own, def, core: false, extension: [] };
     const src = layer === "scenario" ? core : def;
     const c = src?.types.find((x) => x.name === id);
-    return c && src
-      ? {
-          type: c,
-          def: src,
-          core: layer === "scenario",
-          extension: def.extends?.[id]?.properties ?? [],
-        }
-      : null;
+    return c && src ? { type: c, def: src, core: layer === "scenario", extension: def.extends?.[id]?.properties ?? [] } : null;
   };
-  const titleOf = (id: string) => data.nodes.find((n) => n.id === id)?.label ?? typeTitle(id);
-  const edgeOf = (id: string) => data.edges.find((e) => e.id === id);
-  const open = (id: string) => {
+  const openLinkById = (id: string) => {
     const l = data.links.get(id);
-    if (l) setOpenLink({ id, link: l, core: !!edgeOf(id)?.dashed });
+    if (l) setOpenLink({ id, link: l, core: !!links.find((e) => e.id === id)?.dashed });
   };
-  const opened = openLink ? edgeOf(openLink.id) : undefined;
+  const openMetricByName = (name: string) => {
+    const found = metricDefOf(def, core, name) ?? (published ? metricDefOf(published, core, name) : null);
+    if (!found) return;
+    const p = published?.metrics.find((m) => metricKey(m) === name);
+    const pub = !p ? null : isMetricReuse(p) ? ((core?.metrics.find((m) => !isMetricReuse(m) && m.name === name) as MetricDef | undefined) ?? null) : p;
+    setOpenMetric({ name, def: found.def, reused: found.reused, published: pub, changed: marks.metrics.has(name) });
+  };
+  const allTypes = { ...def, types: [...def.types, ...(core?.types ?? [])] };
+
+  if (!data.nodes.length)
+    return (
+      <EmptyState
+        className="flex-none"
+        icon={Waypoints}
+        title={t("还没有对象类型")}
+        description={t("业务地图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义或者从模板开始。")}
+      />
+    );
 
   return (
     <div className="flex flex-col gap-3">
@@ -93,41 +123,48 @@ export function LinksTab({
           value={view}
           onChange={setView}
           options={[
-            { value: "graph", label: t("view::图") },
+            { value: "map", label: t("view::业务地图") },
+            { value: "data", label: t("view::数据视图") },
             { value: "table", label: t("view::表") },
           ]}
         />
-        {layer === "scenario" && <span className="text-caption text-ink-3">{t("实线：本场景的类型和关系；虚线：引用的共享核心")}</span>}
+        <span className="text-caption text-ink-3">
+          {view === "map"
+            ? t("颜色表示数据从哪来；胶囊形的是指标，虚线连到它用到的对象。点任何一块看详情。")
+            : view === "data"
+              ? t("从一个具体对象出发，看它连着哪些对象、关键数字是多少。")
+              : layer === "scenario"
+                ? t("每条关系一句话；标「核心」的来自共享核心。")
+                : t("每条关系一句话，以及它是怎么连上的。")}
+        </span>
       </div>
-      {view === "graph" ? (
-        <LinkGraph
-          label={t("关系图")}
+      {view === "map" ? (
+        <BusinessMap
+          label={t("业务地图")}
           nodes={data.nodes}
           edges={data.edges}
-          onNode={(id) => {
+          onNode={(id, kind) => {
+            if (kind === "metric") return openMetricByName(id.slice("metric:".length));
             const o = nodeType(id);
             if (o) setOpenType(o);
           }}
-          onEdge={open}
+          onEdge={openLinkById}
         />
+      ) : view === "data" ? (
+        <DataView detail={detail} core={core} type={dataType} oid={dataOid} onPick={onDataPick} onOpenObject={onOpenObject} />
+      ) : !links.length ? (
+        <p className="m-0 text-ui text-ink-3">{t("还没有关系。关系说明对象之间怎么连，例如每日花费属于哪个广告活动、一个营销活动包含哪些广告活动。")}</p>
       ) : (
         <ul aria-label={t("tab::关系")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
-          {data.edges.map((e) => {
+          {links.map((e) => {
             const l = data.links.get(e.id)!;
+            const en = linkEnds(l, allTypes, core, typeTitle);
             return (
               <li key={e.id} data-ontology-link={e.id} className="border-b border-divider last:border-b-0">
-                <button type="button" onClick={() => open(e.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
+                <button type="button" onClick={() => openLinkById(e.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="flex flex-wrap items-center gap-2 text-ui text-ink">
-                      <span data-user-content className="font-medium">
-                        {titleOf(e.from)}
-                      </span>
-                      <span data-user-content className="text-ink-3">
-                        {l.title} →
-                      </span>
-                      <span data-user-content className="font-medium">
-                        {titleOf(e.to)}
-                      </span>
+                      <Say p={linkSentence(l, en.from, en.to)} className="font-medium" />
                       {e.dashed ? (
                         <StatusPill tone="neutral" icon={null}>
                           {t("核心")}
@@ -136,13 +173,12 @@ export function LinksTab({
                         <MarkPill mark={marks.links.get(l.name)} />
                       )}
                     </span>
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3">
-                      <Code>{e.id}</Code>
-                      <span>{CARDINALITY_LABEL[l.cardinality] ?? l.cardinality}</span>
-                      <span aria-hidden>·</span>
-                      <span>{BASIS_LABEL[l.basis] ?? l.basis}</span>
-                      {l.required && <span>· {t("必填")}</span>}
-                    </span>
+                    <Say p={linkBasisSentence(l, allTypes, core)} className="text-caption text-ink-3" />
+                    {l.description && (
+                      <span data-user-content className="text-caption text-ink-2">
+                        {l.description}
+                      </span>
+                    )}
                   </span>
                   <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
                 </button>
@@ -151,13 +187,14 @@ export function LinksTab({
           })}
         </ul>
       )}
-      {openLink && opened && (
+      {openLink && (
         <LinkDrawer
           link={openLink.link}
           id={openLink.id}
           core={openLink.core}
-          fromTitle={titleOf(opened.from)}
-          toTitle={titleOf(opened.to)}
+          def={allTypes}
+          coreDef={core}
+          typeTitle={typeTitle}
           mark={openLink.core ? undefined : marks.links.get(openLink.link.name)}
           onClose={() => setOpenLink(null)}
         />
@@ -167,6 +204,9 @@ export function LinksTab({
           opened={openType}
           marks={openType.core ? null : marks}
           typeTitle={typeTitle}
+          env={env}
+          fullName={layer === "core" || openType.core ? openType.type.name : `${slug}.${openType.type.name}`}
+          published={!!published}
           onClose={() => setOpenType(null)}
           onViewObjects={(name) => {
             setOpenType(null);
@@ -174,38 +214,51 @@ export function LinksTab({
           }}
         />
       )}
+      {openMetric && (
+        <MetricDrawer
+          key={openMetric.name}
+          opened={openMetric}
+          ontologyRef={layer === "core" ? "core" : detail.id}
+          ontologyName={detail.name}
+          def={def}
+          core={core}
+          people={people}
+          onClose={() => setOpenMetric(null)}
+          onOpenMetric={openMetricByName}
+        />
+      )}
     </div>
   );
 }
 
-/** 关系抽屉：两端、两个方向的名字、基数、依据（外键写出对应的属性）、必填、说明，以及怎么维护 */
+/** 关系抽屉：两个方向的句子、怎么连上的、说明；标识、基数、外键这些放在技术细节里 */
 function LinkDrawer({
   link: l,
   id,
   core,
-  fromTitle,
-  toTitle,
+  def,
+  coreDef,
+  typeTitle,
   mark,
   onClose,
 }: {
   link: LinkDef;
   id: string;
   core: boolean;
-  fromTitle: string;
-  toTitle: string;
+  def: OntologyDef;
+  coreDef: OntologyDef | null;
+  typeTitle: (name: string) => string;
   mark: ReturnType<DiffMarks["links"]["get"]>;
   onClose: () => void;
 }) {
+  const e = linkEnds(l, def, coreDef, typeTitle);
+  const reverse = { title: l.inverseTitle, cardinality: l.cardinality === "one_to_many" ? "many_to_one" : l.cardinality === "many_to_one" ? "one_to_many" : l.cardinality } as const;
   return (
     <Drawer
       open
       onClose={onClose}
       eyebrow={core ? t("共享核心 · 关系") : t("关系")}
-      title={
-        <span data-user-content>
-          {fromTitle} {l.title} → {toTitle}
-        </span>
-      }
+      title={<Say p={linkSentence(l, e.from, e.to)} />}
       description={l.description ? <span data-user-content>{l.description}</span> : undefined}
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -216,46 +269,30 @@ function LinkDrawer({
       <div data-ontology-link-drawer={id} className="flex flex-col gap-4">
         {mark && <MarkPill mark={mark} />}
         <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-ui">
-          <dt className="text-ink-3">{t("名称")}</dt>
+          <dt className="text-ink-3">{t("反过来看")}</dt>
           <dd className="m-0 min-w-0">
-            <Code>{id}</Code>
+            <Say p={linkSentence(reverse, e.to, e.from)} />
           </dd>
-          <dt className="text-ink-3">{t("正向")}</dt>
-          <dd data-user-content className="m-0 min-w-0">
-            {fromTitle} {l.title} {toTitle}
+          <dt className="text-ink-3">{t("怎么连上")}</dt>
+          <dd className="m-0 min-w-0">
+            <Say p={linkBasisSentence(l, def, coreDef)} />
           </dd>
-          <dt className="text-ink-3">{t("反向")}</dt>
-          <dd data-user-content className="m-0 min-w-0">
-            {toTitle} {l.inverseTitle} {fromTitle}
-          </dd>
-          <dt className="text-ink-3">{t("基数")}</dt>
-          <dd className="m-0">{CARDINALITY_LABEL[l.cardinality] ?? l.cardinality}</dd>
-          <dt className="text-ink-3">{t("依据")}</dt>
-          <dd className="m-0">{BASIS_LABEL[l.basis] ?? l.basis}</dd>
-          {l.foreignKey && (
+          {l.required && (
             <>
-              <dt className="text-ink-3">{t("外键")}</dt>
-              <dd className="m-0 flex min-w-0 flex-wrap items-center gap-1">
-                {l.foreignKey.from.map((k) => (
-                  <Code key={`f${k}`}>{k}</Code>
-                ))}
-                <span aria-hidden>→</span>
-                {l.foreignKey.to.map((k) => (
-                  <Code key={`t${k}`}>{k}</Code>
-                ))}
-              </dd>
+              <dt className="text-ink-3">{t("必须关联")}</dt>
+              <dd className="m-0">{t("新建时必须连上，不能空着")}</dd>
             </>
           )}
-          <dt className="text-ink-3">{t("必填")}</dt>
-          <dd className="m-0">{l.required ? t("是") : t("否")}</dd>
         </dl>
-        <p className="m-0 text-caption text-ink-3">
-          {l.basis === "manual"
-            ? t("人工关联：在实例页签里打开一个实例，用「添加关联」把对象连起来，例如把广告活动加进营销活动。")
-            : l.basis === "foreign_key"
-              ? t("按外键：两端的键对得上就自动连上，不用手动维护。")
-              : t("按 ID 映射：按规则匹配两边的标识（P0 只保存规则，不执行）。")}
-        </p>
+        <TechDetails
+          rows={[
+            { label: t("标识"), value: id },
+            { label: t("基数"), value: CARDINALITY_LABEL[l.cardinality] ?? l.cardinality },
+            { label: t("依据"), value: BASIS_LABEL[l.basis] ?? l.basis },
+            { label: t("外键"), value: l.foreignKey ? `${l.foreignKey.from.join(", ")} → ${l.foreignKey.to.join(", ")}` : "" },
+            { label: t("规则"), value: l.rule ?? "" },
+          ]}
+        />
       </div>
     </Drawer>
   );

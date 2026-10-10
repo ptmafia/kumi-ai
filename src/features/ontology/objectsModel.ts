@@ -10,8 +10,7 @@ import { templateVars } from "../../../shared/ontology/template.ts";
 import type { Layer, LinkDef, ObjectTypeDef, OntologyDef, Platform, PropertyDef } from "../../../shared/ontology/types.ts";
 import type { TableColumn } from "../../../shared/tables.ts";
 import type { SortState } from "@/features/assets/tableModel";
-import type { GraphEdge, GraphNode } from "./graphLayout";
-import { CARDINALITY_LABEL, countOf } from "./model";
+import { countOf } from "./model";
 
 /** 实时查询一次最多取这么多条（与服务端 LIVE_MAX_ROWS 一致） */
 export const LIVE_MAX = 1000;
@@ -197,72 +196,11 @@ export function writeErrorOf(e: { message?: string; code?: string; details?: Rec
   return { message, form: true };
 }
 
-// ── 关系图 ──
-
 /** 关系两端在本体里的全名（场景自己的类型带前缀；引用的核心类型原样） */
-function endName(def: OntologyDef, layer: Layer, slug: string, name: string): string {
+export function endName(def: OntologyDef, layer: Layer, slug: string, name: string): string {
   if (layer === "core") return name;
   const own = def.types.find((x) => x.name === name || x.name === scopedName("scenario", slug, name));
   return own ? scopedName("scenario", slug, own.name) : name;
-}
-
-export type GraphData = {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  links: Map<string, LinkDef>;
-};
-
-/**
- * 关系图的节点与边：节点是对象类型（场景页里引用的核心类型画虚线框，场景加的边是实线）；边写关系名与基数。
- * 场景页把核心里两端都被引用的关系也画出来（虚线框之间），场景自己的关系在核心类型与场景类型之间。
- */
-export function graphData(o: { layer: Layer; slug: string; def: OntologyDef; core: OntologyDef | null; typeTitle: (name: string) => string }): GraphData {
-  const nodes = new Map<string, GraphNode>();
-  const add = (id: string, label: string, dashed: boolean, sub?: string) => {
-    if (!nodes.has(id))
-      nodes.set(id, {
-        id,
-        label,
-        ...(sub ? { sub } : {}),
-        ...(dashed ? { dashed: true } : {}),
-      });
-  };
-  for (const ty of o.def.types) if (!ty.retired) add(endName(o.def, o.layer, o.slug, ty.name), ty.title || ty.name, false, ty.origin === "native" ? t("人工维护") : t("实时"));
-  const coreTitle = (n: string) => o.core?.types.find((x) => x.name === n)?.title || o.typeTitle(n);
-  if (o.layer === "scenario") for (const n of o.def.uses ?? []) add(n, coreTitle(n), true, t("核心"));
-  const edges: GraphEdge[] = [];
-  const links = new Map<string, LinkDef>();
-  for (const l of o.def.links) {
-    const from = endName(o.def, o.layer, o.slug, l.from);
-    const to = endName(o.def, o.layer, o.slug, l.to);
-    if (!nodes.has(from)) add(from, coreTitle(from), o.layer === "scenario", o.layer === "scenario" ? t("核心") : undefined);
-    if (!nodes.has(to)) add(to, coreTitle(to), o.layer === "scenario", o.layer === "scenario" ? t("核心") : undefined);
-    const id = o.layer === "core" ? l.name : scopedName("scenario", o.slug, l.name);
-    edges.push({
-      id,
-      from,
-      to,
-      label: l.title,
-      note: CARDINALITY_LABEL[l.cardinality] ?? l.cardinality,
-    });
-    links.set(id, l);
-  }
-  if (o.layer === "scenario" && o.core) {
-    const used = new Set(o.def.uses ?? []);
-    for (const l of o.core.links)
-      if (used.has(l.from) && used.has(l.to) && !links.has(l.name)) {
-        edges.push({
-          id: l.name,
-          from: l.from,
-          to: l.to,
-          label: l.title,
-          note: CARDINALITY_LABEL[l.cardinality] ?? l.cardinality,
-          dashed: true,
-        });
-        links.set(l.name, l);
-      }
-  }
-  return { nodes: [...nodes.values()], edges, links };
 }
 
 // ── 实例抽屉：能人工关联的关系 ──

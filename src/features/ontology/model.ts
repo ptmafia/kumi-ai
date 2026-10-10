@@ -433,10 +433,10 @@ export function relatedOf(def: OntologyDef, typeName: string): { metrics: Metric
 
 export const PII_LABEL: Record<string, string> = { none: "", contact: t("联系方式"), personal: t("个人信息"), sensitive: t("敏感信息") };
 
-export const SEVERITY_LABEL: Record<"error" | "warn", string> = { error: t("severity::拒绝"), warn: t("severity::提醒") };
+export const SEVERITY_LABEL: Record<"error" | "warn", string> = { error: t("severity::会拦下"), warn: t("severity::只提醒") };
 
 /** 属性类型的叫法：与数据表的列类型同一套，加电话、外部 ID */
-export const PROPERTY_TYPE_LABEL: Record<string, string> = { ...TYPE_LABEL, phone: t("column-type::电话"), identifier: t("column-type::外部 ID") };
+export const PROPERTY_TYPE_LABEL: Record<string, string> = { ...TYPE_LABEL, phone: t("column-type::电话"), identifier: t("column-type::编号") };
 
 export const ACTION_OP_LABEL: Record<string, string> = { create: t("action-op::新建"), update: t("action-op::修改"), delete: t("action-op::删除"), link: t("action-op::关联"), unlink: t("action-op::解除关联") };
 

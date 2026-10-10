@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Cable, CircleAlert, Rocket } from "lucide-react";
+import { Cable, CircleAlert, PencilLine, Rocket } from "lucide-react";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { DescribeDialog } from "./DescribeDialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,7 +20,22 @@ import type { OntologyDetail, PublishCheck } from "./types";
  * 发布（计划 M1-9，copy-style 第 14 条）：先做发布前检查——有缺项就列出缺什么、不能发布；
  * 没有缺项时按实际数据写：版本号、变更摘要、口径变化（v2 → v3）、暂不可算的指标、受影响的场景与 Agent、违反与其他提醒。
  */
-export function PublishDialog({ detail, onClose, onPublished }: { detail: OntologyDetail; onClose: () => void; onPublished: (d: OntologyDetail) => void }) {
+export function PublishDialog({
+  detail,
+  core = null,
+  onClose,
+  onPublished,
+  onDraftChanged,
+}: {
+  detail: OntologyDetail;
+  core?: OntologyDef | null;
+  onClose: () => void;
+  onPublished: (d: OntologyDetail) => void;
+  /** 在这里补了说明（草稿变了）：页面换成新的详情，发布检查重新做 */
+  onDraftChanged?: (d: OntologyDetail) => void;
+}) {
+  const [describing, setDescribing] = useState(false);
+  const [current, setCurrent] = useState(detail);
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [check, setCheck] = useState<PublishCheck | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -31,7 +48,7 @@ export function PublishDialog({ detail, onClose, onPublished }: { detail: Ontolo
     setBlocked(null);
     loadPublishCheck(ref).then(setCheck, (e) => setLoadError((e as Error).message));
   };
-  useEffect(load, [ref]);
+  useEffect(load, [ref, current.data.draftHash]);
   const problems = blocked ?? check?.problems ?? [];
   const canGo = !!check && check.ok && !blocked;
   const publish = async () => {
@@ -53,7 +70,7 @@ export function PublishDialog({ detail, onClose, onPublished }: { detail: Ontolo
       setBusy(false);
     }
   };
-  const def = detail.data.draft;
+  const def = current.data.draft;
   const ints = integrationIssues(problems, def);
   const bumps = check ? metricBumps(check, def) : [];
   const unavailable = check ? unavailableMetrics(check, def) : [];
@@ -112,7 +129,18 @@ export function PublishDialog({ detail, onClose, onPublished }: { detail: Ontolo
               <Block title={t("会用新版本的 Agent")}>
                 <li>{check.plan.affectedAgents.length ? joinList(check.plan.affectedAgents.map((a) => a.name)) : t("还没有 Agent 绑定它")}</li>
               </Block>
-              {check.warnings.length > 0 && <IssueList issues={check.warnings} tone="warn" />}
+              {check.warnings.some((w) => w.code === "lint_no_description") && (
+                <div className="flex flex-col items-start gap-2" data-ontology-describe-hint>
+                  <IssueList issues={check.warnings.filter((w) => w.code === "lint_no_description")} tone="warn" />
+                  {current.canEdit && (
+                    <Button size="sm" variant="secondary" onClick={() => setDescribing(true)} data-ontology-describe-open>
+                      <PencilLine />
+                      {t("去补说明")}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {check.warnings.some((w) => w.code !== "lint_no_description") && <IssueList issues={check.warnings.filter((w) => w.code !== "lint_no_description")} tone="warn" />}
             </>
           )}
         </DialogBody>
@@ -142,6 +170,17 @@ export function PublishDialog({ detail, onClose, onPublished }: { detail: Ontolo
           )}
         </DialogFooter>
       </DialogContent>
+      {describing && (
+        <DescribeDialog
+          detail={current}
+          core={core}
+          onClose={() => setDescribing(false)}
+          onSaved={(d) => {
+            setCurrent(d);
+            onDraftChanged?.(d);
+          }}
+        />
+      )}
     </Dialog>
   );
 }
@@ -164,11 +203,10 @@ export function IssueList({ issues, tone }: { issues: Issue[]; tone: "err" | "wa
       className={tone === "err" ? "m-0 flex list-none flex-col gap-2 rounded-md bg-err-surface p-3 text-err-fg" : "m-0 flex list-none flex-col gap-2 rounded-md bg-warn-surface p-3 text-warn-fg"}
     >
       {issues.map((i, k) => (
-        <li key={k} className="flex items-start gap-2 text-ui">
+        <li key={k} className="flex items-start gap-2 text-ui" title={i.path || undefined}>
           <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0">
             {issueText(i)}
-            {i.path && <span className="block font-mono text-caption break-all opacity-80">{i.path}</span>}
           </span>
         </li>
       ))}

@@ -151,3 +151,20 @@ test("中日文里半角英数与汉字之间补空格；参数标成用户内�
     { text: "是多少？", user: false },
   ]);
 });
+
+test("补说明：列出缺业务说明的条目（带自动生成的参考句），填好的写回定义", async () => {
+  const { missingDescriptions, applyDescriptions } = await import("../src/features/ontology/readable.ts");
+  const items = missingDescriptions(dtc);
+  assert.equal(items.filter((x) => x.kind === "types").length, 8);
+  assert.equal(items.filter((x) => x.kind === "links").length, 3);
+  assert.equal(items.filter((x) => x.kind === "metrics").length, 0, "夹具的指标都写了说明");
+  const link = items.find((x) => x.kind === "links" && x.name === "initiative_campaigns")!;
+  assert.equal(link.title, "营销活动 → 广告活动");
+  assert.equal(link.hint, "一个营销活动包含多个广告活动");
+  assert.equal(items.find((x) => x.kind === "constraints" && x.name === "max_campaigns")!.hint, "一个营销活动最多包含 50 个广告活动");
+  const next = applyDescriptions(dtc, { "types/marketing_initiative": " 一次大促或主题活动 ", "links/initiative_campaigns": "", "constraints/max_campaigns": "平台一次最多投 50 个" });
+  assert.equal(next.types.find((x) => x.name === "marketing_initiative")!.description, "一次大促或主题活动");
+  assert.equal(next.links.find((x) => x.name === "initiative_campaigns")!.description, undefined, "空的不写");
+  assert.equal(next.constraints.find((x) => x.name === "max_campaigns")!.description, "平台一次最多投 50 个");
+  assert.equal(missingDescriptions(next).length, items.length - 2);
+});

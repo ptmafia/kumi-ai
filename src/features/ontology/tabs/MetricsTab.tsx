@@ -7,14 +7,17 @@ import { isMetricReuse, metricKey, type MetricDef, type OntologyDef } from "../.
 import { MetricDrawer, type OpenedMetric } from "../MetricDrawer";
 import { PERSPECTIVE_LABEL, type DiffMarks } from "../model";
 import { metricDefOf } from "../metricsModel";
-import { Code, MarkPill } from "../parts";
+import { MarkPill, Say } from "../parts";
+import { metricDataStatus, type StatusEnv } from "../dataStatus";
+import { metricFormula, metricSources } from "../readable";
+import { StatusBadge } from "./TypesTab";
 import type { OntologyDetail, Person } from "../types";
 
 /**
  * 指标页签（设计 §5.1 第 5 条，计划 M1-10）：列表（名称@版本、一句话口径、平台口径 / 我方口径、能不能算）；
  * 场景页标「复用核心」或「场景口径」。点一行打开指标抽屉：口径的结构化展示、版本历史、试算。
  */
-export function MetricsTab({ detail, core, marks, people }: { detail: OntologyDetail; core: OntologyDef | null; marks: DiffMarks; people: Person[] }) {
+export function MetricsTab({ detail, core, marks, people, env }: { detail: OntologyDetail; core: OntologyDef | null; marks: DiffMarks; people: Person[]; env: StatusEnv }) {
   const def = detail.data.draft;
   const published = detail.data.published;
   const ref = detail.data.layer === "core" ? "core" : detail.id;
@@ -88,11 +91,7 @@ export function MetricsTab({ detail, core, marks, people }: { detail: OntologyDe
                         {t("场景口径")}
                       </StatusPill>
                     )}
-                    {avail && !avail.live && (
-                      <StatusPill tone="warn" title={avail.reason ? t(avail.reason) : undefined}>
-                        {t("暂不可算")}
-                      </StatusPill>
-                    )}
+                    {m && <StatusBadge s={metricDataStatus(m, def, core, env, avail)} />}
                     {!p && published && (
                       <StatusPill tone="neutral" icon={null}>
                         {t("还没发布")}
@@ -105,10 +104,15 @@ export function MetricsTab({ detail, core, marks, people }: { detail: OntologyDe
                       {m.description}
                     </span>
                   )}
-                  <span className="text-caption text-ink-3">
-                    <Code>{key}</Code>
-                    {avail && !avail.live && avail.reason ? <span> · {t(avail.reason)}</span> : !m ? <span> · {t("共享核心里没有这个指标")}</span> : null}
-                  </span>
+                  {m ? (
+                    <span className="text-caption text-ink-3">
+                      <Say p={metricFormula(m, def, core)} />
+                      {" · "}
+                      <Say p={metricSources(m, def, core)} />
+                    </span>
+                  ) : (
+                    <span className="text-caption text-ink-3">{t("共享核心里没有这个指标")}</span>
+                  )}
                 </span>
                 {m && <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />}
               </button>

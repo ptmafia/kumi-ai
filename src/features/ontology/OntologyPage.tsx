@@ -14,13 +14,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
-import { loadOverview } from "./api";
+import { loadOntology, loadOverview } from "./api";
+import { BusinessSummary } from "./BusinessSummary";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
 import { LoadFailed, SectionHead, StatusLine } from "./parts";
 import { NewScenarioDialog } from "./NewScenarioDialog";
 import { StartDialog } from "./StartDialog";
 import { ONTOLOGY_TAB_HELP } from "./tabs";
-import type { OntologyOverview, OntologySummary, Person } from "./types";
+import type { OntologyDetail, OntologyOverview, OntologySummary, Person } from "./types";
 
 /**
  * 本体总览 #/ontology（设计 §5.0，计划 M1-9）：上面是共享核心卡，下面是场景列表（搜索、「我的」）。
@@ -36,6 +37,8 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
   const [scope, setScope] = useState<"all" | "mine">("all");
   const [creating, setCreating] = useState(false);
   const [starting, setStarting] = useState(false);
+  /** 共享核心的定义：开头的业务摘要与可以问的问题 */
+  const [coreDetail, setCoreDetail] = useState<OntologyDetail | null>(null);
   const load = useCallback(() => {
     setError("");
     loadOverview().then(setOverview, (e) => setError((e as Error).message));
@@ -45,6 +48,12 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
     api<Person[]>("/workspace/people").then(setPeople, () => setPeople([]));
   }, [load]);
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "";
+  const coreV = overview?.core?.v;
+  const coreUpdated = overview?.core?.updatedAt;
+  useEffect(() => {
+    if (!overview?.core) return setCoreDetail(null);
+    loadOntology("core").then(setCoreDetail, () => setCoreDetail(null));
+  }, [!!overview?.core, coreV, coreUpdated]); // eslint-disable-line react-hooks/exhaustive-deps
   const core = overview?.core ?? null;
   const coreEmpty = !!core && summaryStatus(core).key === "empty";
   const scenarios = overview ? filterScenarios(overview.scenarios, { q, mine: scope === "mine", userId: data.user.id }) : [];
@@ -96,6 +105,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
           />
         ) : (
           <>
+            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} />}
             <CoreCard core={core} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
               <SectionHead title={t("场景")} description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")} />

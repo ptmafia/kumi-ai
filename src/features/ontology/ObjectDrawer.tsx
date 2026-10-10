@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link2, Pencil, Plus, ShieldAlert, Trash2, Unlink } from "lucide-react";
+import { Link2, Network, Pencil, Plus, ShieldAlert, Trash2, Unlink } from "lucide-react";
+import { parseHash } from "@/app/routes";
+import { go } from "@/app/useRoute";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
@@ -17,7 +19,7 @@ import { SEVERITY_LABEL } from "./model";
 import { problemOf, type Problem } from "./metricsModel";
 import { ObjectForm } from "./ObjectForm";
 import { COUNT_OBJ, VERSION_OP_LABEL, columnsOf, manualLinksFor, objectTitle, versionLine, type BrowseType, type ManualLink, type VersionLine } from "./objectsModel";
-import { Code, UserText } from "./parts";
+import { TechDetails, UserText } from "./parts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { ProblemNote } from "./ProblemNote";
 import type { ObjectRow, ObjectViolation, OntologyDetail, Person, RelatedGroup } from "./types";
@@ -133,6 +135,12 @@ export function ObjectDrawer({
   }, [loadRow, loadRelated, isNative, bt.name, oid, columns]);
 
   const title = row ? objectTitle(ty, row) : "";
+  /** 数据视图：关系页签从这个对象出发（关联的对象与关键指标） */
+  const viewOnMap = () => {
+    const cur = parseHash(window.location.hash);
+    if (cur.name === "ontologyScene") go({ name: "ontologyScene", id: cur.id, tab: "links", type: bt.name, oid });
+    else go({ name: "ontologyCore", tab: "links", type: bt.name, oid });
+  };
   const platform = row?._platform ? PLATFORM_LABELS[row._platform as Platform] || String(row._platform) : "";
 
   return (
@@ -157,11 +165,19 @@ export function ObjectDrawer({
             : undefined
         }
         footerStart={
-          canWrite && row ? (
-            <Button variant="ghost" className="text-err-fg" onClick={() => setDeleting(true)} data-ontology-object-delete>
-              <Trash2 />
-              {t("删除")}
-            </Button>
+          row ? (
+            <>
+              <Button variant="ghost" onClick={viewOnMap} data-ontology-view-on-map>
+                <Network />
+                {t("在图上查看")}
+              </Button>
+              {canWrite && (
+                <Button variant="ghost" className="text-err-fg" onClick={() => setDeleting(true)} data-ontology-object-delete>
+                  <Trash2 />
+                  {t("删除")}
+                </Button>
+              )}
+            </>
           ) : undefined
         }
         footer={
@@ -208,7 +224,7 @@ export function ObjectDrawer({
                   {isNative ? (
                     <>
                       <dt className="text-ink-3">{t("来源")}</dt>
-                      <dd className="m-0">{t("人工维护（Kumi 是事实源）")}</dd>
+                      <dd className="m-0">{t("团队在 Kumi 里维护")}</dd>
                       <dt className="text-ink-3">{t("创建")}</dt>
                       <dd className="m-0">{[nameOf(row._createdBy ?? ""), formatFullTime(row._createdAt ?? 0)].filter(Boolean).join(" · ")}</dd>
                       <dt className="text-ink-3">{t("版本")}</dt>
@@ -217,11 +233,7 @@ export function ObjectDrawer({
                   ) : (
                     <>
                       <dt className="text-ink-3">{t("来源")}</dt>
-                      <dd className="m-0">{[platform, String(row._source ?? "")].filter(Boolean).join(" · ")}</dd>
-                      <dt className="text-ink-3">{t("外部 ID")}</dt>
-                      <dd className="m-0 min-w-0">
-                        <Code>{row._key}</Code>
-                      </dd>
+                      <dd className="m-0">{t("实时 · 来自 {platform}", { platform: platform || String(row._source ?? "") })}</dd>
                       {liveAt && (
                         <>
                           <dt className="text-ink-3">{t("取到的时间")}</dt>
@@ -230,11 +242,14 @@ export function ObjectDrawer({
                       )}
                     </>
                   )}
-                  <dt className="text-ink-3">{t("对象 ID")}</dt>
-                  <dd className="m-0 min-w-0">
-                    <Code>{row._oid}</Code>
-                  </dd>
                 </dl>
+                <TechDetails
+                  rows={[
+                    { label: t("来源里的编号"), value: isNative ? "" : String(row._key ?? "") },
+                    { label: t("来源标识"), value: isNative ? "" : String(row._source ?? "") },
+                    { label: t("对象 ID"), value: row._oid },
+                  ]}
+                />
               </section>
             </>
           )}

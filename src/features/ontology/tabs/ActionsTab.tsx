@@ -4,7 +4,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { t } from "@/lib/i18n";
 import type { OntologyDef } from "../../../../shared/ontology/types.ts";
 import { ACTION_OP_LABEL, type DiffMarks } from "../model";
-import { Code, MarkPill } from "../parts";
+import { MarkPill, TechDetails } from "../parts";
 
 /**
  * 动作页签（设计 §5.1 第 6 条）：名称、作用对象、做什么（新建 / 修改 / 关联…）、内部动作、前置条件、强制确认的条件。
@@ -29,35 +29,29 @@ export function ActionsTab({ def, marks, typeTitle }: { def: OntologyDef; marks:
             </StatusPill>
             <MarkPill mark={marks.actions.get(a.name)} />
           </span>
-          <span className="text-caption text-ink-3">
-            <Code>{a.name}</Code>
-            {a.on && (
-              <>
-                {" · "}
-                {t("作用于")} <span data-user-content>{typeTitle(a.on)}</span>
-              </>
-            )}
-          </span>
+          {a.on && (
+            <span className="text-caption text-ink-3">
+              {t("作用于")} <span data-user-content>{typeTitle(a.on)}</span>
+            </span>
+          )}
           {a.description && (
             <span data-user-content className="text-caption text-ink-2">
               {a.description}
             </span>
           )}
-          {!!a.preconditions?.length && (
-            <span className="flex flex-wrap items-center gap-1 text-caption text-ink-3">
-              {t("前置条件")}
-              {a.preconditions.map((p) => (
-                <Code key={p}>{p}</Code>
-              ))}
-            </span>
-          )}
           {a.approval && (
-            <span className="flex flex-wrap items-center gap-1 text-caption text-ink-3">
-              {t("满足这个条件时先请你确认")}
-              <Code>{a.approval.when}</Code>
+            <span className="text-caption text-ink-3">
+              {t("有些情况下会先请你确认：")}
               <span data-user-content>{a.approval.note}</span>
             </span>
           )}
+          <TechDetails
+            rows={[
+              { label: t("标识"), value: a.name },
+              { label: t("前置条件"), value: (a.preconditions ?? []).join(" ; ") },
+              { label: t("先确认的条件"), value: a.approval?.when ?? "" },
+            ]}
+          />
         </li>
       ))}
     </ul>

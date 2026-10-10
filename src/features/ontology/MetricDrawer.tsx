@@ -27,6 +27,8 @@ import {
   formatNumber,
   groupDisplay,
   metricHistory,
+  measureOf,
+  metricDefOf,
   metricMeasures,
   problemOf,
   resultCaption,
@@ -35,7 +37,8 @@ import {
   type MetricVersionEntry,
   type Problem,
 } from "./metricsModel";
-import { Code, UserText } from "./parts";
+import { Code, Say, TechDetails, UserText } from "./parts";
+import { measureSentence, metricFormula, metricGroupBy, metricSources } from "./readable";
 import { msg } from "../../../shared/i18n/index.ts";
 import { ProblemNote } from "./ProblemNote";
 import type { MetricResult, Person, VersionEntry } from "./types";
@@ -137,6 +140,7 @@ export function MetricDrawer({
   };
   const nameOf = (id: string) => (id === "system" ? t("系统") : (people.find((p) => p.id === id)?.name ?? ""));
   const dimLabel = (d: string) => dimensionLabel(def, core, m, d);
+  const counterpartTitle = m.counterpart ? metricDefOf(def, core, m.counterpart)?.def.title || m.counterpart : "";
   const cur = result?.currency ?? m.currency;
   const fmt = (v: number | null | undefined, currency?: string) => formatMetricValue(v, result?.metric.format ?? m.format, currency ?? cur);
 
@@ -193,42 +197,51 @@ export function MetricDrawer({
           </p>
         )}
 
-        {/* 口径 */}
-        <section className="flex flex-col gap-2">
-          <h3 className="m-0 text-ui font-semibold text-ink">{t("口径")}</h3>
+        {/* 口径：公式句、数据从哪来、可以怎么分组；标识、度量、过滤表达式在底部的技术细节里 */}
+        <section className="flex flex-col gap-3" data-ontology-metric-definition>
+          <h3 className="m-0 text-ui font-semibold text-ink">{t("怎么算")}</h3>
+          <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-body text-ink" data-ontology-metric-formula>
+            <Say p={metricFormula(m, def, core)} />
+          </p>
+          {m.type === "ratio" && measures.length > 0 && (
+            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-caption text-ink-2">
+              {measures.map((r) => {
+                const ms = measureOf(def, core, r.name);
+                return (
+                  <li key={r.role + r.name}>
+                    {ms ? <Say p={{ source: msg("{title}：{how}"), params: { title: r.title, how: measureSentence(ms, def, core) } }} /> : <span className="text-err-fg">{t("引用的度量不存在")}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
-            <dt className="text-ink-3">{t("名称")}</dt>
+            <dt className="text-ink-3">{t("数据来源")}</dt>
             <dd className="m-0 min-w-0">
-              <Code>{opened.name}</Code>
+              <Say p={metricSources(m, def, core)} />
             </dd>
-            <dt className="text-ink-3">{t("类型")}</dt>
-            <dd className="m-0">{METRIC_TYPE_LABEL[m.type] ?? m.type}</dd>
-            {m.type === "derived" && m.expr && (
+            <dt className="text-ink-3">{t("分组")}</dt>
+            <dd className="m-0 min-w-0">
+              <Say p={metricGroupBy(m, def, core)} />
+            </dd>
+            {(m.dimensions ?? []).includes("date") && (m.grains ?? []).length > 0 && (
               <>
-                <dt className="text-ink-3">{t("公式")}</dt>
-                <dd className="m-0 min-w-0">
-                  <Code>{m.expr}</Code>
-                </dd>
+                <dt className="text-ink-3">{t("按时间看")}</dt>
+                <dd className="m-0">{t("可以{grains}看，日期按 {tz} 时区算", { grains: joinList(m.grains.map((g) => GRAIN_LABEL[g])), tz: m.timezone })}</dd>
               </>
             )}
-            <dt className="text-ink-3">{t("维度")}</dt>
-            <dd data-user-content className="m-0 min-w-0">
-              {(m.dimensions ?? []).length ? joinList(m.dimensions.map(dimLabel)) : "—"}
-            </dd>
-            <dt className="text-ink-3">{t("粒度")}</dt>
-            <dd className="m-0">{(m.grains ?? []).length ? joinList(m.grains.map((g) => GRAIN_LABEL[g])) : "—"}</dd>
-            <dt className="text-ink-3">{t("时区")}</dt>
-            <dd className="m-0">{m.timezone}</dd>
-            <dt className="text-ink-3">{t("币种")}</dt>
-            <dd className="m-0">{m.currency || t("按来源的币种")}</dd>
-            <dt className="text-ink-3">{t("显示为")}</dt>
-            <dd className="m-0">{FORMAT_LABEL[m.format] ?? m.format}</dd>
+            <dt className="text-ink-3">{t("口径")}</dt>
+            <dd className="m-0">{m.perspective === "platform" ? t("平台口径：用各平台自己报的数，不同平台的归因方式不同，只做参考") : t("我方口径：按我们自己的数据算")}</dd>
+            {m.currency && (
+              <>
+                <dt className="text-ink-3">{t("币种")}</dt>
+                <dd className="m-0">{m.currency}</dd>
+              </>
+            )}
             {m.attribution && (
               <>
                 <dt className="text-ink-3">{t("归因")}</dt>
-                <dd className="m-0 min-w-0">
-                  <Code>{JSON.stringify(m.attribution)}</Code>
-                </dd>
+                <dd className="m-0">{t("需要按订单归因到活动，等数据可以存下来后才能算")}</dd>
               </>
             )}
             {m.counterpart && (
@@ -237,50 +250,15 @@ export function MetricDrawer({
                 <dd className="m-0">
                   {onOpenMetric ? (
                     <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenMetric(m.counterpart!)}>
-                      {m.counterpart}
+                      <span data-user-content>{counterpartTitle}</span>
                     </Button>
                   ) : (
-                    <Code>{m.counterpart}</Code>
+                    <span data-user-content>{counterpartTitle}</span>
                   )}
                 </dd>
               </>
             )}
           </dl>
-          {measures.length > 0 && (
-            <Table containerClassName="rounded-lg border border-border-soft">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("角色")}</TableHead>
-                  <TableHead>{t("度量")}</TableHead>
-                  <TableHead>{t("算法")}</TableHead>
-                  <TableHead>{t("过滤")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {measures.map((r) => (
-                  <TableRow key={r.role + r.name}>
-                    <TableCell className="align-top whitespace-nowrap text-ink-3">{r.role}</TableCell>
-                    <TableCell className="align-top">
-                      <span data-user-content className="text-ink">
-                        {r.title}
-                      </span>
-                    </TableCell>
-                    <TableCell className="align-top text-ink-2">
-                      {r.agg ? (
-                        <span data-user-content>
-                          {r.agg}
-                          {r.propertyTitle ? ` · ${r.propertyTitle}` : ""} · {r.onTitle}
-                        </span>
-                      ) : (
-                        <span className="text-err-fg">{t("引用的度量不存在")}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="align-top">{r.filter ? <Code>{r.filter}</Code> : <span className="text-ink-3">—</span>}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
         </section>
 
         {/* 试算（只读时不显示） */}
@@ -403,7 +381,7 @@ export function MetricDrawer({
         {/* 版本历史 */}
         <section className="flex flex-col gap-2">
           <h3 className="m-0 text-ui font-semibold text-ink">{t("版本历史")}</h3>
-          <p className="m-0 text-caption text-ink-3">{t("度量、公式、过滤、维度、时区、币种这些口径字段变了，发布时版本号加 1；只改标题、说明、同义词不加。")}</p>
+          <p className="m-0 text-caption text-ink-3">{t("怎么算变了（用的数据、过滤条件、分组、时区、币种），发布时版本号加 1；只改名字、说明、别名不加。")}</p>
           {history === null ? null : !history.length ? (
             <p className="m-0 text-ui text-ink-3">{t("还没发布过。")}</p>
           ) : (
@@ -419,6 +397,29 @@ export function MetricDrawer({
             </ol>
           )}
         </section>
+        <TechDetails
+          rows={[
+            { label: t("标识"), value: opened.name },
+            { label: t("类型"), value: <span>{METRIC_TYPE_LABEL[m.type] ?? m.type}</span> },
+            { label: t("公式"), value: m.type === "derived" ? (m.expr ?? "") : "" },
+            { label: t("维度"), value: (m.dimensions ?? []).join(", ") },
+            { label: t("显示为"), value: <span>{FORMAT_LABEL[m.format] ?? m.format}</span> },
+            { label: t("归因"), value: m.attribution ? JSON.stringify(m.attribution) : "" },
+          ]}
+        >
+          {measures.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-caption" data-ontology-tech-measures>
+              {measures.map((r) => (
+                <li key={r.role + r.name} className="flex flex-wrap items-center gap-1">
+                  <span className="text-ink-3">{r.role}</span>
+                  <Code>{r.name}</Code>
+                  {r.agg && <span className="text-ink-2">{r.agg}{r.property ? ` · ${r.property}` : ""} · {r.on}</span>}
+                  {r.filter && <Code>{r.filter}</Code>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </TechDetails>
       </div>
     </Drawer>
   );

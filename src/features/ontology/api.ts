@@ -40,7 +40,7 @@ export const errorCode = (e: unknown) => (e as ApiError | undefined)?.code;
 
 // ── 界面 B（计划 M1-10）：试算、实时查询、实例、关系、违反 ──
 
-export type TryInput = { ontology?: string; period: string | { from: string; to: string }; groupBy?: string[]; grain?: string; compare?: "previous_period" | "counterpart"; draft?: boolean };
+export type TryInput = { ontology?: string; period: string | { from: string; to: string }; groupBy?: string[]; grain?: string; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; draft?: boolean };
 export const tryMetric = (name: string, b: TryInput) => post<MetricResult>(`/ontology/metrics/${enc(name)}/try`, b, { timeoutMs: 70_000 });
 
 export const liveQuery = (type: string, o: { where?: Record<string, unknown>; from?: string; to?: string; q?: string; limit?: number } = {}) => {

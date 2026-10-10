@@ -32,6 +32,8 @@ const cases: [string, Route][] = [
   ["#/ontology/ontology_abc?tab=objects", { name: "ontologyScene", id: "ontology_abc", tab: "objects" }],
   ["#/ontology/core?tab=objects&type=marketing_initiative", { name: "ontologyCore", tab: "objects", type: "marketing_initiative" }],
   ["#/ontology/ontology_abc?tab=objects&type=promo.target&oid=o123", { name: "ontologyScene", id: "ontology_abc", tab: "objects", type: "promo.target", oid: "o123" }],
+  // 数据视图：关系页签从一个对象出发
+  ["#/ontology/core?tab=links&type=marketing_initiative&oid=o1", { name: "ontologyCore", tab: "links", type: "marketing_initiative", oid: "o1" }],
   // 本体设置（计划 M1-12）：settings= 打开设置表单，值是要定位的设置项（空 = 只打开）；只有共享核心有
   ["#/ontology/core?settings=meta_account_id", { name: "ontologyCore", settings: "meta_account_id" }],
   ["#/ontology/core?settings=", { name: "ontologyCore", settings: "" }],

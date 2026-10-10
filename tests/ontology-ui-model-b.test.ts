@@ -23,12 +23,12 @@ import {
   sourceProblems,
   tryOptionsOf,
 } from "../src/features/ontology/metricsModel.ts";
+import { mapData } from "../src/features/ontology/mapModel.ts";
 import {
   browseTypes,
   columnsOf,
   editableColumns,
   fullTypeName,
-  graphData,
   liveScopeLabel,
   objectTitle,
   sortLocal,
@@ -381,16 +381,16 @@ test("写入失败落到字段：不合法的值、唯一重复落到那一格�
   assert.deepEqual(writeErrorOf(null), { message: "保存失败", form: true });
 });
 
-test("关系图：核心页节点是全部类型；场景页引用的核心类型画虚线、核心关系画虚线、场景关系画实线", () => {
-  const g = graphData({
+test("业务地图的数据：核心页节点是全部类型（加指标）；场景页引用的核心类型画虚线、核心关系画虚线、场景关系画实线", () => {
+  const g = mapData({
     layer: "core",
     slug: "core",
     def: core,
     core: null,
     typeTitle: (n) => n,
   });
-  assert.equal(g.nodes.length, core.types.length);
-  assert.equal(g.edges.length, core.links.length);
+  assert.equal(g.nodes.filter((n) => n.kind === "type").length, core.types.length);
+  assert.equal(g.edges.filter((e) => e.kind === "link").length, core.links.length);
   assert.ok(g.nodes.every((n) => !n.dashed));
   const scenario: OntologyDef = {
     ...promo,
@@ -413,7 +413,7 @@ test("关系图：核心页节点是全部类型；场景页引用的核心类�
       },
     ],
   };
-  const s = graphData({
+  const s = mapData({
     layer: "scenario",
     slug: "promo",
     def: scenario,
@@ -422,13 +422,13 @@ test("关系图：核心页节点是全部类型；场景页引用的核心类�
   });
   const ids = s.nodes.map((n) => n.id).sort();
   assert.ok(ids.includes("promo.target"));
-  assert.ok(s.nodes.filter((n) => n.id !== "promo.target").every((n) => n.dashed));
+  assert.ok(s.nodes.filter((n) => n.id !== "promo.target" && n.kind === "type").every((n) => n.dashed));
   const own = s.edges.find((e) => e.id === "promo.target_initiative")!;
   assert.equal(own.from, "promo.target");
   assert.equal(own.to, "marketing_initiative");
   assert.ok(!own.dashed);
-  assert.equal(own.label, "属于");
-  assert.equal(own.note, "多对一");
+  assert.equal(own.label, "属于一个");
+  assert.equal(own.title, "每个目标属于一个营销活动");
   const coreEdge = s.edges.find((e) => e.id === "initiative_campaigns")!;
   assert.equal(coreEdge.dashed, true);
 });

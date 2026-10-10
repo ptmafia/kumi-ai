@@ -6,7 +6,9 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { joinList, t } from "@/lib/i18n";
-import type { ChangeOp } from "../../../../shared/ontology/types.ts";
+import type { ChangeOp, OntologyDef } from "../../../../shared/ontology/types.ts";
+import { BusinessSummary } from "../BusinessSummary";
+import { sourceName } from "../readable";
 import { loadVersions } from "../api";
 import { DraftDiff } from "../DraftDiff";
 import { COUNT, VERSION_KIND_LABEL, detailStatus, publishBlockedReason } from "../model";
@@ -21,6 +23,7 @@ import type { OntologyDetail, VersionEntry } from "../types";
  */
 export function OverviewTab({
   detail,
+  core: coreDef,
   changes,
   onTab,
   onStart,
@@ -29,6 +32,8 @@ export function OverviewTab({
   onSettings,
 }: {
   detail: OntologyDetail;
+  /** 场景页：共享核心的已发布定义（摘要里引用的核心类型） */
+  core: OntologyDef | null;
   changes: ChangeOp[];
   onTab: (tab: OntologyTab) => void;
   onStart: () => void;
@@ -87,6 +92,7 @@ export function OverviewTab({
   ];
   return (
     <div className="flex flex-col gap-6">
+      <BusinessSummary def={detail.data.published ?? detail.data.draft} core={coreDef} agents={detail.boundAgents} published={detail.data.v > 0} />
       <ul aria-label={t("计数")} className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-5">
         {stats.map((s) => (
           <li key={s.tab}>
@@ -186,6 +192,7 @@ function SettingsSummary({ detail, onSettings }: { detail: OntologyDetail; onSet
   const fields = core ? settingFields([detail.data.draft, detail.data.published], s?.values ?? {}) : [];
   const required = fields.filter((f) => f.required);
   const missing = required.filter((f) => f.missing);
+  const platformOf = (slug: string) => sourceName(detail.data.draft.types.flatMap((x) => x.sources ?? []).find((x) => x.integration === slug) ?? { integration: slug });
   return (
     <section className="flex flex-col gap-2" data-ontology-settings-summary>
       <SectionHead
@@ -207,7 +214,7 @@ function SettingsSummary({ detail, onSettings }: { detail: OntologyDetail; onSet
             <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
               <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               <span>
-                {t("还有 {n} 项没填：{keys}。没填时，用到它们的实时查询会失败。", { n: missing.length, keys: joinList(missing.map((f) => f.key)) })}
+                {t("还有 {n} 项来源参数没填，{platforms} 的数据现在查不到。", { n: missing.length, platforms: joinList([...new Set(missing.flatMap((f) => f.uses.map((u) => platformOf(u.integration))))]) })}
               </span>
             </p>
           )}

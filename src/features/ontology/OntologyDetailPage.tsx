@@ -35,6 +35,7 @@ import { OverviewTab } from "./tabs/OverviewTab";
 import { TypesTab } from "./tabs/TypesTab";
 import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
+import { useDataStatus } from "./useDataStatus";
 
 type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delete" | null;
 
@@ -63,6 +64,8 @@ export function OntologyDetailPage({
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [core, setCore] = useState<OntologyDef | null>(null);
+  /** 场景页：共享核心的本体设置（来源参数在核心上） */
+  const [coreSettings, setCoreSettings] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Person[]>([]);
   const [pending, setPending] = useState<Pending>(null);
   const load = useCallback(() => {
@@ -82,14 +85,24 @@ export function OntologyDetailPage({
   useEffect(() => {
     if (layer !== "scenario") return;
     loadOntology("core").then(
-      (c) => setCore(c.data.published),
+      (c) => {
+        setCore(c.data.published);
+        setCoreSettings(c.data.settings?.values ?? {});
+      },
       () => setCore(null),
     );
   }, [layer]);
   const changes = useMemo(() => (detail ? draftChanges(detail) : []), [detail]);
+  const env = useDataStatus({
+    resources: data.resources,
+    layer: detail?.data.layer ?? "core",
+    slug: detail?.data.slug ?? "core",
+    published: detail?.data.published ?? null,
+    settings: (layer === "scenario" ? coreSettings : detail?.data.settings?.values) ?? {},
+  });
   const marks = useMemo(() => diffMarks(changes), [changes]);
   const routeOf = (next: OntologyTab, extra: { type?: string; oid?: string } = {}) => {
-    const q = { ...(next !== "overview" ? { tab: next } : {}), ...(next === "objects" && extra.type ? { type: extra.type, ...(extra.oid ? { oid: extra.oid } : {}) } : {}) };
+    const q = { ...(next !== "overview" ? { tab: next } : {}), ...((next === "objects" || next === "links") && extra.type ? { type: extra.type, ...(extra.oid ? { oid: extra.oid } : {}) } : {}) };
     return layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...q } : { name: "ontologyScene" as const, id: ontologyRef, ...q };
   };
   const setTab = (next: OntologyTab) => go(routeOf(next));
@@ -245,6 +258,7 @@ export function OntologyDetailPage({
           {tab === "overview" && (
             <OverviewTab
               detail={detail}
+              core={core}
               changes={changes}
               onTab={setTab}
               onStart={() => setPending("start")}
@@ -256,6 +270,9 @@ export function OntologyDetailPage({
           {tab === "types" && (
             <TypesTab
               layer={detail.data.layer}
+              slug={detail.data.slug}
+              env={env}
+              published={detail.data.v > 0}
               draft={detail.data.draft}
               core={core}
               marks={marks}
@@ -266,10 +283,25 @@ export function OntologyDetailPage({
               typeTitle={typeTitle}
             />
           )}
-          {tab === "links" && <LinksTab layer={detail.data.layer} slug={detail.data.slug} def={detail.data.draft} core={core} marks={marks} typeTitle={typeTitle} onViewObjects={viewObjects} />}
+          {tab === "links" && (
+            <LinksTab
+              detail={detail}
+              core={core}
+              marks={marks}
+              people={people}
+              env={env}
+              typeTitle={typeTitle}
+              onViewObjects={viewObjects}
+              dataType={type}
+              dataOid={oid}
+              onDataPick={(t, o) => replaceRoute(routeOf("links", { type: t, oid: o }))}
+              onOpenObject={(t, o) => go(routeOf("objects", { type: t, ...(o ? { oid: o } : {}) }))}
+            />
+          )}
           {tab === "constraints" && (
             <ConstraintsTab
               def={detail.data.draft}
+              core={core}
               marks={marks}
               typeTitle={typeTitle}
               ontologyRef={ref}
@@ -277,7 +309,7 @@ export function OntologyDetailPage({
               onOpenObject={(type, oid) => go(routeOf("objects", { type, oid }))}
             />
           )}
-          {tab === "metrics" && <MetricsTab detail={detail} core={core} marks={marks} people={people} />}
+          {tab === "metrics" && <MetricsTab detail={detail} core={core} marks={marks} people={people} env={env} />}
           {tab === "actions" && <ActionsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
           {tab === "objects" && (
             <ObjectsTab
@@ -294,7 +326,7 @@ export function OntologyDetailPage({
       </Tabs>
 
       {settings !== undefined && isCore && <OntologySettingsDrawer detail={detail} focus={settings || undefined} onClose={() => settingsRoute(false)} onSaved={onDetail} />}
-      {pending === "publish" && <PublishDialog detail={detail} onClose={() => setPending(null)} onPublished={onDetail} />}
+      {pending === "publish" && <PublishDialog detail={detail} core={core} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
       {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
       {pending === "import" && (
         <ImportDialog

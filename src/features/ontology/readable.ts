@@ -91,7 +91,7 @@ export function linkShort(l: Pick<LinkDef, "title" | "cardinality">): Phrase {
 export function linkEnds(l: Pick<LinkDef, "from" | "to">, def: OntologyDef, core: OntologyDef | null, typeTitle?: (name: string) => string) {
   const end = (name: string) => {
     const ty = typeDefOf(def, core, name);
-    return { title: typeTitle?.(name) || ty?.title || name, kind: ty?.kind };
+    return { title: ty?.title || typeTitle?.(name) || name, kind: ty?.kind };
   };
   return { from: end(l.from), to: end(l.to) };
 }
@@ -537,3 +537,37 @@ export function sampleQuestions(def: OntologyDef, o: { benchmarks?: string[]; av
 
 export { titleOfType };
 export type { Titles };
+
+// ── 补说明（发布检查里「去补说明」） ──
+
+export type DescribeKind = "types" | "links" | "metrics" | "constraints";
+export type DescribeItem = { kind: DescribeKind; name: string; title: string; hint: string };
+
+/** 还没有业务说明的条目（与 lint 的 lint_no_description 同一套判断）；hint 是自动生成的那句话，填的时候参考 */
+export function missingDescriptions(def: OntologyDef, core: OntologyDef | null = null): DescribeItem[] {
+  const blank = (s: string | undefined) => !s?.trim();
+  const all = { ...def, types: [...def.types, ...(core?.types ?? [])] };
+  return [
+    ...def.types.filter((x) => !x.retired && blank(x.description)).map((x) => ({ kind: "types" as const, name: x.name, title: x.title || x.name, hint: say(typeSentence(x)) })),
+    ...def.links
+      .filter((l) => blank(l.description))
+      .map((l) => {
+        const e = linkEnds(l, all, core);
+        return { kind: "links" as const, name: l.name, title: `${e.from.title} → ${e.to.title}`, hint: say(linkSentence(l, e.from, e.to)) };
+      }),
+    ...(def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => blank(m.description)).map((m) => ({ kind: "metrics" as const, name: m.name, title: m.title || m.name, hint: say(metricFormula(m, def, core)) })),
+    ...def.constraints.filter((c) => blank(c.description)).map((c) => ({ kind: "constraints" as const, name: c.name, title: c.message, hint: constraintText(c, def, core).sentence })),
+  ];
+}
+
+/** 把填好的说明写回定义（键是「kind/name」，空的不写） */
+export function applyDescriptions(def: OntologyDef, values: Record<string, string>): OntologyDef {
+  const v = (kind: DescribeKind, name: string) => values[`${kind}/${name}`]?.trim();
+  return {
+    ...def,
+    types: def.types.map((x) => (v("types", x.name) ? { ...x, description: v("types", x.name) } : x)),
+    links: def.links.map((x) => (v("links", x.name) ? { ...x, description: v("links", x.name) } : x)),
+    metrics: def.metrics.map((x) => (!isMetricReuse(x) && v("metrics", x.name) ? { ...x, description: v("metrics", x.name)! } : x)),
+    constraints: def.constraints.map((x) => (v("constraints", x.name) ? { ...x, description: v("constraints", x.name) } : x)),
+  };
+}

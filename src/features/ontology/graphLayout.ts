@@ -8,7 +8,7 @@
  */
 
 export type GraphNode = { id: string; label: string; sub?: string; dashed?: boolean };
-export type GraphEdge = { id: string; from: string; to: string; label: string };
+export type GraphEdge = { id: string; from: string; to: string; label: string; dashed?: boolean };
 export type PlacedNode = GraphNode & { x: number; y: number; w: number; h: number; layer: number };
 export type PlacedEdge = GraphEdge & { path: string; labelX: number; labelY: number };
 export type GraphLayout = { width: number; height: number; nodes: PlacedNode[]; edges: PlacedEdge[] };

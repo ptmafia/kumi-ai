@@ -197,6 +197,19 @@ const TABLE_ENTITY = {
   review_reviewers: "ReviewReviewers",
   review_responses: "ReviewResponses",
   session_reads: "SessionReads",
+  asset_ontologies: "AssetOntologies",
+  onto_versions: "OntoVersions",
+  onto_objects: "OntoObjects",
+  onto_links: "OntoLinks",
+  onto_extensions: "OntoExtensions",
+  onto_object_versions: "OntoObjectVersions",
+  onto_violations: "OntoViolations",
+  onto_identities: "OntoIdentities",
+  onto_sync_states: "OntoSyncStates",
+  onto_sync_runs: "OntoSyncRuns",
+  onto_quarantine: "OntoQuarantine",
+  onto_consents: "OntoConsents",
+  onto_suppressions: "OntoSuppressions",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

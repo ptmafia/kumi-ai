@@ -175,6 +175,25 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 发布时服务端写入：去掉的属性改成停用（`retired: true`，数据保留、槽位不变，同名加回来恢复）；属性槽位（已分配的不变）；每个指标的 `version`（口径字段变了 +1）与 `availability`（`{ live: true }`，或 `live: false` 加原因：带归因、跨类型、落盘的「需要先同意存储数据（P1 提供）」，「引用的度量不存在」，「有来源没有映射需要的属性」）。发布后草稿 = 已发布定义，`draftHash === publishedHash`。
 
+### 本体实例与关系
+
+实例按已发布定义读写；只有人工维护（`origin: native`）的类型能写，来自集成的类型写入 400 `source_readonly`（「这个类型来自 {source}，在来源系统里修改」），查询 400 `live_type`（按实时查询，见 Agent 工具）。权限按定义这个类型（关系）的本体：查看权限能读、能导出，编辑权限能增删改；`scenario`（场景 id 或标识）给了时，扩展属性与核心属性一起读写，写扩展属性要场景的编辑权限。实例的形状：属性（空 = `null`）加系统字段 `_oid, _key, _type, _origin, _version, _createdAt, _updatedAt, _createdBy, _updatedBy`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /ontology/objects/:type?where=&sort=&cursor=&limit=&scenario= | 查询：`where` 是 JSON（写法同数据表：`{ "status": "active", "budget": { "gt": 100 } }`），`sort` 是属性名（降序加 `-`），`limit` 1–200（默认 50）。返回 `{ rows, nextCursor }`；软删的看不到 |
+| POST | /ontology/objects/:type | `{ value, scenario? }` 新建（201）。返回 `{ object, warnings }`：`warnings` 是违反的 warn 约束（已记进违反清单）。字段不合法 400 `invalid_value`（`details.property`）、未知属性 400 `unknown_property`、违反 error 约束或状态流转 400 `constraint_violation`（`details.constraint`、`kind`）、主键缺值 400 `missing_key`、唯一重复 409 `unique_violation`（`details.properties`）、超配额 413 `quota_exceeded`、超过 16 KB 413 `value_too_large`。主键对上一个已删除的实例时复用它（版本接着加） |
+| GET | /ontology/objects/:type/:oid?scenario= | 一个实例；不存在或已删除 404 `object_not_found` |
+| PATCH | /ontology/objects/:type/:oid | `{ value, expectedVersion?, scenario? }` 修改：值为 `null` / 空串是清空；没有实际变化不加版本。`expectedVersion` 不是当前版本 409 `conflict`（`details.version`）；改主键 400 `primary_key_immutable` |
+| DELETE | /ontology/objects/:type/:oid | 删除（软删，30 天后彻底删除），它的关系一并解除 |
+| GET | /ontology/objects/:type/:oid/links | 这个实例的关系（两个方向）：`{ links: [{ id, link, fromId, toId, basis, evidence, createdAt, createdBy }] }` |
+| GET | /ontology/objects/:type/:oid/versions | 变更历史（新的在前，最多 100 条）：`{ versions: [{ version, diff, by, at }] }` |
+| GET | /ontology/objects/:type/export.csv?where=&sort=&scenario= | 当前筛选与排序下的全部实例（最多 5 万个），列头用属性标题，UTF-8 带 BOM。记审计 `ontology.export` |
+| POST | /ontology/links | `{ link, fromId, toId, evidence? }` 建关系（201），只能建人工（manual）关系（否则 400 `link_not_manual`）。端点是已存类型时要是活着的实例，live 类型给确定性 `_oid`（否则 400 `link_endpoint`）；同一对已经关联返回原来那条，解除过的恢复原来那条。违反基数（`many_to_one` / `one_to_one` 的 from 一侧、`one_to_many` / `one_to_one` 的 to 一侧已有关联）409 `cardinality`；建完后两端有约束不满足（例如 `count(link.x) <= 50`）400 `constraint_violation` |
+| DELETE | /ontology/links/:id | 解除关系；`required` 关系不能解除 from 一侧的最后一条（400 `link_required`） |
+
+审计：`ontology.object.insert` / `update` / `delete`、`ontology.link.insert` / `delete`、`ontology.export`。发布时还会对已存实例做数据检查（`GET /ontology/:id/publish-check` 与发布返回的 `problems` / `warnings`）：加必填、改类型、收紧选项 / 范围 / 长度 / 正则时已有实例不合法、加唯一时已有重复 → 不能发布（`data_invalid` / `data_duplicate`）；新加或改过的 error 约束有违反 → 警告（`constraint_violations`，发布后这些实例记进违反清单，改正前不能再修改）；去掉有实例的类型 → 警告（`type_removed_data`，发布后实例软删）。
+
 ## 会话与运行
 
 | 方法 | 路径 | 用途 |

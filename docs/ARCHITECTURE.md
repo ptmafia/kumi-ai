@@ -201,6 +201,16 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **已发布定义缓存**（`runtime-cache.ts`）：按（工作空间, 本体, v）缓存 `onto_versions` 的定义（LRU 64 个）；版本不可变，不用失效。`currentPublished(ws, id)` 先读明细的版本号再走缓存。
 - **删除**（`server/assets/hooks.ts` 登记）：进回收站时共享核心要先没有场景；这个本体的实例、关系软删（`deletedReason: "ontology_deleted"`，保留期任务 30 天后清），扩展值直接删；彻底删除时清掉 `onto_versions` 与残余的实例、关系、扩展值、违反记录、实例版本。
 
+**实例、关系与约束**（`server/ontology/`，接口见 [API.md](API.md)「本体实例与关系」，存储细节见 [DATABASE.md](DATABASE.md) §5）：
+
+- **定义目录**（`catalog.ts`）：`InstanceRuntime`（核心与场景的已发布定义，M1-6 的 `OntologyRuntime` 是它的超集）摊平成全名 → 类型 / 关系 / 规则（约束与状态流转 guard，表达式已解析，带「定义里写的关系名 → 存储名与方向」）/ 场景扩展。`loadInstanceRuntime(ws)` 读工作空间里不在回收站的全部已发布本体。
+- **值**（`normalize.ts`）：复用数据表的 `normalizeValue`，加 `phone`（E.164）与 `identifier`（原样文本）；字段级约束（必填、长度、范围、正则、选项）；按槽位产出列值。
+- **写**（`objects.ts`）：只有 native 类型能写；事务里规范化 → 主键 → 唯一（先查、唯一索引兜底）→ 约束（`constraints.ts` 的 `checkWrite`：对象级表达式、一跳聚合、状态流转与 guard；error 拒绝，warn 写入并记进 `onto_violations`，改正后关闭）→ 写行与版本历史。场景扩展属性的值写 `onto_extensions`，查询时按场景左连（扩展属性名不带前缀，`validateDef` 保证不与核心属性重名）。
+- **关系**（`links.ts`）：P0 只手动建 manual 关系；端点可以是 live 对象的确定性 `_oid`。基数违反拒绝，`required` 关系不能解除最后一条；建 / 解除关系后对两端重跑用到这条关系的约束。约束的一跳聚合里，没有存储行的 live 对端只有 `_oid`、照样计数（JS 与 SQL 一致）。
+- **查询**：复用数据表的查询引擎（`QueryTarget`，`target.ts` 的 `objectTarget`），`queryObjects` / `countObjects` / `aggregateObjects` 只查 native 类型。
+- **发布时的数据检查**（`instance-hooks.ts` 向 `publish.ts` 注册）：加必填、改类型、收紧取值、加唯一时已有数据不合法 → 不能发布；新 error 约束有违反、去掉有实例的类型 → 警告；发布后去掉的类型的实例软删，新 error 约束的违反者记进违反清单。
+- **配额与保留期**：`quota.ts`（每个工作空间的实例数、关系数，单个实例 16 KB）；`retention.ts` 的 `pruneOntology` 在 `runRetention` 里执行。
+
 ## 国际化
 
 界面、服务端错误与新工作空间的示例内容支持简体中文（源语言）、English、日本語（[设计](superpowers/specs/2026-10-07-i18n-design.md)）。

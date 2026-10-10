@@ -267,6 +267,18 @@ pg/mysql。
 - 三种数据库的唯一索引都允许多个 NULL，所以 `u1` / `u2` 为空、场景的 `coreMarker` 为空的行互不冲突。
 - 唯一冲突用 `isUniqueViolation`（`server/db/data-source.ts`）识别。软删的关系再建时撤销软删、不插新行（唯一索引不看 `deletedAt`）。
 
+**查询引擎参数化（计划 M1-5）**：数据表与本体实例共用 `server/engine/tables/query.ts` 的 where / sort / 游标 / count / 聚合。查哪张表由 `QueryTarget` 给出——主表（别名 `r`）、范围列（数据表 `tableId`；本体 `workspaceId` + `type`）、软删列（本体 `deletedAt IS NULL`）、系统字段到列的映射（数据表 `_id → key`；本体 `_oid → id`、`_key`、`_type`、`_version`、`_createdAt` 等）、属性到槽位列的映射、兜底排序与游标用的唯一列（数据表 `key`、本体 `id`），以及可选的左连（本体按场景左连 `onto_extensions`，扩展属性的 JSON 取自 `x.value`）。数据表经 `tableTarget(tableId, schema)`，本体经 `objectTarget(workspaceId, type, scenario?)`（`server/ontology/target.ts`），SQL 与原来一致。
+
+**本体实例的槽位与写入**：
+
+- 槽位在发布时按 `assignSlots`（`shared/ontology/slots.ts`）分配、已分配的不变：唯一属性与组合唯一占 `u1` / `u2`，index、主键分量、标题属性依次占 `t*`（文本、phone、identifier）、`n*`（数字、布尔存 1 / 0）、`d*`（日期按 UTC 零点、时间按时刻，存毫秒；event 的时间属性固定 `d1`）。组合唯一与数据表一样存「各列规范化后的值按列名排序」的 sha256，任一列为空存 NULL。
+- 查询时时间槽的比较与排序走毫秒列（条件值 `YYYY-MM-DD` / ISO 时间先换成毫秒），聚合、按天 / 月分桶仍取 JSON 里的 ISO 文本；没有槽位的属性同数据表走 JSON 函数。
+- 写入（`server/ontology/objects.ts`）在事务里：`valueHash`（规范化 JSON 的 sha256）没变就不写；每次真实变更 `version + 1` 并写一条 `onto_object_versions`（`diff` 记 `{ op, changes: { 属性: [旧, 新] } }`）。唯一先查一次给友好错误，并发时由 `uq_onto_objects_u1/u2`、主键冲突由 `uq_onto_objects_key` / 主键兜底，错误按索引名对回属性（409 `unique_violation`，`details.properties`）；pg 串行化失败、mysql 死锁自动重试。
+- 软删写 `deletedAt` / `deletedReason`，同时清掉 `u1` / `u2`（不挡后来的同值），关系一并软删；同一主键再建时撤销软删、复用这一行，版本接着加。
+- 关系（`server/ontology/links.ts`）的基数检查与建关系在 SERIALIZABLE 事务里（pg / mysql；sqlite 本来串行），并发冲突重试。
+- 配额按工作空间：`ONTOLOGY_MAX_OBJECTS`（默认 2,000,000）、`ONTOLOGY_MAX_LINKS`（默认 4,000,000），软删的行在彻底删除前仍占配额；单个实例 `value` ≤ 16 KB（`server/ontology/quota.ts`）。
+- 保留期（`server/ontology/retention.ts`，`runRetention` 调用）：软删 30 天或 `expiresAt` 到期的对象连同关系、扩展值、历史、违反记录彻底删除；软删 30 天的关系、关闭 30 天的违反记录、7 天的隔离区记录删除；每批 500 个。
+
 ### 其他差异
 
 - **大 JSON / 正文列在 mysql 上是 `longtext`**：运行快照、消息、事件、工具参数与结果、

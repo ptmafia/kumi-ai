@@ -653,7 +653,7 @@ B2B 团队决定数相近（多了生命周期阶段、交易阶段、首次 / �
 | 工具 | 只读 / 确认 | 参数 → 结果 |
 |---|---|---|
 | `describe_ontology` | 只读 | `{ type? \| metric? \| link? \| action? }` → 完整定义（含约束、口径、版本） |
-| `resolve_entity` | 只读 | `{ text, type?, limit? }` → 候选 `[{ _oid, type, title, score, matchedBy: "synonym" \| "name" \| "identifier", mode }]`。先查同义词与 `titleProperty`（stored：索引 + `contains`；live：调来源的名称筛选），再查标识（订单号、外部 ID）；多个候选时 Agent 用 `ask_user` 让人选（系统提示词里写明） |
+| `resolve_entity` | 只读 | `{ text, type?, limit? }` → 候选 `[{ _oid, type, title, score, matchedBy: "synonym" \| "name" \| "identifier", mode }]`。先查同义词与 `titleProperty`（stored：索引 + `contains`；live：调来源的名称筛选），再查标识（订单号、外部 ID）；精确命中（名称或规范化后完全相同、标识相同）排在只是包含的候选前面，只有一个精确命中时结果标 `confident`，Agent 直接用并在回答里说明选了哪个（M1-8 裁定：「双 11」不该每次都追问）；不 confident 且候选不止一个时才用 `ask_user` 让人选（系统提示词里写明） |
 | `query_objects` | 只读 | `{ type, where?, sort?, limit?, cursor?, include?: [{ link, where?, limit? }], select? }` → `{ rows, nextCursor, total?, mode, asOf \| fetchedAt, truncated }`。`include` 就是沿关系走（stored 最多 3 跳；live 走外键与人工关系、1 跳） |
 | `compute_metric` | 只读 | `{ metric, filters?, groupBy?: [维度], grain?, period: { from, to } \| "last_7_days" …, compare?: "previous_period" \| "counterpart" }` → `{ metric: { name, version, title, summary }, v, definitionHash, mode, asOf, rows: [{ group…, value, numerator, denominator }], total, counterpart? }`。服务端按定义算，模型不自己加减乘除（CARDS「合计让工具算」的延伸） |
 | 每个绑定的动作一个工具 `onto_<动作名>` | **需要确认**（§1.6 第 4 步） | `{ object: _oid, params }` → `{ ok, object（写回后）, integration?: { status } }`；走现有审批钩子、预览、修改后执行、幂等键 |
@@ -676,7 +676,7 @@ B2B 团队决定数相近（多了生命周期阶段、交易阶段、首次 / �
 
 ### 4.6 评估
 
-- 新的确定性指标 **「指标口径一致」**（`metric_consistency`）：这次运行里卡片上标了指标名（标签匹配本体指标的名称或同义词）的数字中，出处是对应 `compute_metric` 结果的比例；没有这类数字时不适用；默认通过线 0.9。质量页按天显示（同 `card_grounding`）。
+- 新的确定性指标 **「指标口径一致」**（`metric_consistency`）：这次运行里卡片上标了指标名（标签匹配本体指标的名称或同义词）的数字中，出处是对应 `compute_metric` 结果的比例；最终回答里指标名后面紧跟的数字也算（能在这个指标的 `compute_metric` 结果里按显示精度找到才算一致）；没有这类数字时不适用；默认通过线 0.9。质量页按天显示（同 `card_grounding`）。
 - 评估集用例可以写 `expectedMetrics: [{ metric, filters, period, value, tolerance }]`：评估时比对 Agent 卡片 / 回答里的数值（确定性），stored 数据随同步变化，所以只对 `period` 已经结束且过了回补窗口的用例有意义（界面提示）。
 - 评估运行里：查询照常（只读）；动作与 `propose_ontology_changes` 一律被拒绝、不执行（与现有带预览的写操作一致）。
 - 本体自己的质量：每个本体（核心与各场景）有一套**能力问题**评估集（§3.2），构建时生成、发布门槛用它，每次改本体自动重跑作回归；结果在本体页「概览」显示（可答率、上次对账）。

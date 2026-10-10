@@ -137,11 +137,39 @@ export type ResolvedCard<T extends CardType = CardType> = {
   subtitle?: string;
   data: CardData[T];
   /** 出处：模型写的 sources 加上 $ref 引用到的步骤，带上工具的显示名 */
-  sources: { stepId: string; label: string }[];
+  sources: CardSourceInfo[];
   actions: CardAction[];
   note?: string;
   warnings: ChannelWarning[];
 };
+
+/**
+ * 本体指标的出处（compute_metric 的结果，计划 M1-8）：卡片底部「来源：」按界面语言写「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」
+ * （shared/ontology/labels.ts metricSourceLabel），悬停看口径一句话；截断、多币种时卡片上提示。字段与 compute_metric 的 provenance 对应。
+ */
+export type CardSourceMetric = {
+  name: string;
+  title: string;
+  perspective: "ours" | "platform";
+  version: number;
+  /** "core" 或场景标识 */
+  scope: string;
+  scenarioTitle?: string;
+  variantLabel?: string;
+  mode: "live" | "stored";
+  asOf?: number;
+  fetchedAt?: number;
+  /** 实际取到数据的来源（显示名） */
+  platforms: string[];
+  /** 口径一句话 */
+  summary?: string;
+  /** 实时查询有上限，数据不全 */
+  truncated?: boolean;
+  /** 结果里有多个币种（按币种分行，没有跨币种合计） */
+  currencies?: string[];
+};
+/** 卡片的一个出处。platformReported：卡片上标了我方口径指标名的数字，引用的却是平台自报的字段（不是 compute_metric）——底部加「平台口径」 */
+export type CardSourceInfo = { stepId: string; label: string; metric?: CardSourceMetric; platformReported?: true };
 
 export type CardVerification = {
   status: "verified" | "degraded" | "no_numbers";
@@ -151,6 +179,11 @@ export type CardVerification = {
   unverified: string[];
   /** 写了但找不到 / 不能当出处的 stepId */
   invalidSources: string[];
+  /**
+   * 指标口径一致（评估指标 metric_consistency，绑了本体的运行才有）：标签对上本体指标名称 / 同义词的数字有几个（labeled），
+   * 其中引用了同一指标 compute_metric 结果的有几个（consistent）
+   */
+  metricConsistency?: { labeled: number; consistent: number };
 };
 
 /** show_card 工具结果的 details */

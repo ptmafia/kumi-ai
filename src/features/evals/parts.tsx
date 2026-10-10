@@ -22,7 +22,7 @@ import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
 import { useDialogGuard } from "@/components/useDialogGuard";
 
-const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding"];
+const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency"];
 
 /** 加载失败：原地写出原因 + 「重试」（spec §14.2）。不能停在「正在加载…」或显示空状态——那会让人以为真的没有数据 */
 export function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -65,7 +65,8 @@ export function MetricsPicker({ value, onChange, disabled = false, live = false 
   const byKey = new Map(value.filter((m) => m.key !== "custom").map((m) => [m.key, m]));
   const customs = value.filter((m) => m.key === "custom");
   const toggle = (key: Exclude<EvalMetricKey, "custom">, on: boolean) =>
-    onChange(on ? [...value, { id: key, key, threshold: 0.5 }] : value.filter((m) => m.key !== key));
+    // 指标口径一致默认通过线 0.9（设计 §4.6：口径不一致的数字一个都不该有）
+    onChange(on ? [...value, { id: key, key, threshold: key === "metric_consistency" ? 0.9 : 0.5 }] : value.filter((m) => m.key !== key));
   const setThreshold = (id: string, th: number) => onChange(value.map((m) => (m.id === id ? { ...m, threshold: Math.max(0, Math.min(1, th)) } : m)));
   const setCustom = (id: string, patch: Partial<EvalMetricSpec>) => onChange(value.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   return (

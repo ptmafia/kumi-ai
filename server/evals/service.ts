@@ -233,7 +233,7 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
     out.push({ ...ASSUMPTION_DISCLOSURE });
   }
   // 加入时评过的内置指标也带上（例如任务完成度），回归才能和当时的分数逐项比较（K-18）；自定义指标没有存评判标准，不带
-  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding"]);
+  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency"]);
   for (const c of cases)
     for (const m of c.baseline?.scores ?? [])
       if (m.id === m.key && builtin.has(m.key) && !out.some((x) => x.id === m.id)) out.push({ id: m.key, key: m.key as MetricSpec["key"], threshold: 0.5 });
@@ -894,6 +894,8 @@ export type AgentQuality = {
   regression: { evaluated: number; passRate: number | null };
   /** 卡片数字有出处的比例（真实运行里带数字的卡片，按天）；没有带数字的卡片时为 null */
   cardGrounding: { rate: number; verified: number; checked: number; daily: { day: string; rate: number; verified: number; checked: number }[] } | null;
+  /** 指标口径一致的比例（真实运行里标了本体指标名的数字，按天）；没有这类数字时为 null */
+  metricConsistency: { rate: number; consistent: number; labeled: number; daily: { day: string; rate: number; consistent: number; labeled: number }[] } | null;
   low: EvalResultView[];
   policy: { enabled: boolean; samplePercent: number };
 };
@@ -926,8 +928,15 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
   const metrics: AgentQuality["metrics"] = {};
   const byDay = new Map<string, { n: number; passed: number }>();
   const cardDays = new Map<string, { verified: number; checked: number }>();
+  const metricDays = new Map<string, { consistent: number; labeled: number }>();
   for (const r of rows) {
     const ui = uiOf(r);
+    if (ui?.metricLabeled) {
+      const c = metricDays.get(dayOf(r.createdAt)) ?? { consistent: 0, labeled: 0 };
+      c.consistent += Math.min(ui.metricLabeled, ui.metricConsistent ?? 0);
+      c.labeled += ui.metricLabeled;
+      metricDays.set(dayOf(r.createdAt), c);
+    }
     if (ui && ui.verified + ui.degraded > 0) {
       const c = cardDays.get(dayOf(r.createdAt)) ?? { verified: 0, checked: 0 };
       c.verified += ui.verified;
@@ -967,6 +976,7 @@ export async function agentQuality(ctx: Context, agentId: string, days = 30, o: 
     daily: [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, v]) => ({ day, n: v.n, passRate: v.n ? v.passed / v.n : null })),
     regression: { evaluated: regressionRows.length, passRate: regressionRows.length ? regressionRows.filter((r) => r.passed).length / regressionRows.length : null },
     cardGrounding: cardGroundingOf(cardDays),
+    metricConsistency: metricConsistencyOf(metricDays),
     low,
     policy: { enabled: !!policy?.enabled, samplePercent: policy?.samplePercent ?? 20 },
   };
@@ -978,6 +988,14 @@ function cardGroundingOf(days: Map<string, { verified: number; checked: number }
   const verified = daily.reduce((n, d) => n + d.verified, 0);
   const checked = daily.reduce((n, d) => n + d.checked, 0);
   return { rate: verified / checked, verified, checked, daily };
+}
+
+function metricConsistencyOf(days: Map<string, { consistent: number; labeled: number }>): AgentQuality["metricConsistency"] {
+  if (!days.size) return null;
+  const daily = [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, v]) => ({ day, rate: v.consistent / v.labeled, ...v }));
+  const consistent = daily.reduce((n, d) => n + d.consistent, 0);
+  const labeled = daily.reduce((n, d) => n + d.labeled, 0);
+  return { rate: consistent / labeled, consistent, labeled, daily };
 }
 
 function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {

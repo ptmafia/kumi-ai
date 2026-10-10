@@ -8,6 +8,7 @@ import { openSessionStore } from "../sessions";
 import { rootRunOf } from "../run-tree";
 import type { ToolContext } from "../tools";
 import type { StepSource } from "../../../shared/cards/resolve.ts";
+import type { CardSourceMetric } from "../../../shared/cards/types.ts";
 import { resultText } from "../../../shared/step-marker.ts";
 
 export const SHOW_CARD = "show_card";
@@ -56,6 +57,32 @@ async function descendantLanes(tc: ToolContext): Promise<string[]> {
   return lanes;
 }
 
+/** compute_metric 的结果 → 卡片出处里的口径（字段对应 provenance）；不是指标结果返回 null */
+export function metricSourceOf(value: unknown): CardSourceMetric | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, any>;
+  const p = v.provenance as Record<string, any> | undefined;
+  const m = v.metric as Record<string, any> | undefined;
+  if (!p || !m || typeof m.name !== "string" || typeof p.title !== "string") return null;
+  const currencies = Array.isArray(v.totals) ? [...new Set((v.totals as { currency?: unknown }[]).map((t) => t.currency).filter((c): c is string => typeof c === "string"))] : [];
+  return {
+    name: m.name,
+    title: p.title,
+    perspective: p.perspective === "platform" ? "platform" : "ours",
+    version: Number(p.version) || 1,
+    scope: String(p.scope ?? "core"),
+    ...(typeof p.scenarioTitle === "string" ? { scenarioTitle: p.scenarioTitle } : {}),
+    ...(typeof p.variantLabel === "string" ? { variantLabel: p.variantLabel } : {}),
+    mode: p.mode === "stored" ? "stored" : "live",
+    ...(typeof p.asOf === "number" ? { asOf: p.asOf } : {}),
+    ...(typeof p.fetchedAt === "number" ? { fetchedAt: p.fetchedAt } : {}),
+    platforms: Array.isArray(p.platforms) ? p.platforms.map(String) : [],
+    ...(typeof m.summary === "string" && m.summary ? { summary: m.summary } : {}),
+    ...(v.truncated === true ? { truncated: true } : {}),
+    ...(currencies.length > 1 ? { currencies } : {}),
+  };
+}
+
 export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
@@ -89,13 +116,16 @@ export async function stepSourcesFor(
     if (!r) return undefined;
     const text = resultText(r.content);
     const value = parse(text);
-    // 本体指标（compute_metric）：来源写口径与范围「ROAS · 平台口径 v1 · 实时 · 只含 Meta」（结果里的 source，server/ontology/tools.ts）
-    const metricLabel = r.toolName === "compute_metric" && value && typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : null;
+    // 本体指标（compute_metric）：来源写口径与范围「ROAS · 平台口径 v1 · 实时 · 只含 Meta」（结果里的 source，server/ontology/tools.ts）；
+    // 结构化的口径出处给界面按语言渲染、悬停看口径、截断 / 多币种提示
+    const metric = r.toolName === "compute_metric" && !r.isError ? metricSourceOf(value) : null;
+    const metricLabel = metric && typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : null;
     return {
       stepId,
       label: metricLabel ?? labelOf(r.toolName),
       ok: !r.isError && r.toolName !== SHOW_CARD,
       ...(r.toolName === SHOW_CARD ? { card: true } : {}),
+      ...(metric ? { metric } : {}),
       value,
       text,
     };

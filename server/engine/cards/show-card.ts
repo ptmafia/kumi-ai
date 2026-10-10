@@ -11,6 +11,8 @@ import { stepMarker } from "../../../shared/step-marker.ts";
 import { isReviewableCard } from "../../../shared/reviews.ts";
 import { onRunFinished } from "../run-hooks";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
+import { cardMetricConsistency } from "../../../shared/ontology/metric-consistency.ts";
+import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 
 export const MAX_CARDS_PER_RUN = 8;
@@ -91,6 +93,13 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
           // sources 里写了卡片自己（或别的 show_card）的 id：静默忽略，不算无效出处（卡片不是数据，模型常顺手写上自己的 id）
           const isCard = (id: string) => id === toolCallId || !!lookup(id)?.card;
           const out = resolveCard(spec.sources?.some((x) => isCard(x.stepId)) ? { ...spec, sources: spec.sources.filter((x) => !isCard(x.stepId)) } : spec, lookup, { knownUrls });
+          // 绑了本体：标了指标名的数字有没有引用同一指标的 compute_metric 结果（评估指标 metric_consistency）；
+          // 标了我方口径指标名、引用的却是平台自报字段的出处，底部加「平台口径」
+          if (toolContext.ontology) {
+            const mc = cardMetricConsistency(spec, lookup, metricVocab(toolContext.ontology));
+            if (mc.labeled) out.verification.metricConsistency = { labeled: mc.labeled, consistent: mc.consistent };
+            for (const s of out.card.sources) if (mc.platformSteps.includes(s.stepId) && !s.metric) s.platformReported = true;
+          }
           span.setAttributes({ status: out.verification.status, checked: out.verification.checked, unverified: out.verification.unverified.length, invalidSources: out.verification.invalidSources.length });
           return out;
         },
@@ -103,6 +112,9 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       else if (v.status === "degraded")
         parts.push(`数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）`);
       else parts.push("卡片里没有要核对的数字");
+      const mc = v.metricConsistency;
+      if (mc && mc.consistent < mc.labeled)
+        parts.push(`指标口径：${mc.labeled} 个标了指标名的数字里有 ${mc.labeled - mc.consistent} 个不是 compute_metric 算出来的（直接写的、自己算的或平台自报的）。指标数字请用 $ref 引用 compute_metric 结果里的 value，再调用 show_card`);
       // 声明了却每行都空的列（界面会藏起来）：让模型补上或去掉
       if (card.type === "table") {
         const t = card.data as { columns: { key: string; label: string }[]; rows: Record<string, unknown>[] };

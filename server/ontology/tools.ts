@@ -23,6 +23,7 @@ import { fetchLive, type LiveNext, type LiveSourceReport } from "./live.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import type { ToolContext } from "../engine/tools.ts";
+import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 
 /** compileTools 里的私有工具函数（避免 server/engine/tools.ts ↔ 本文件循环引用） */
 export type OntologyToolKit = {
@@ -59,6 +60,19 @@ export async function loadAgentOntology(ctx: Context, cfg: Pick<AgentConfig, "on
   const rt = await loadRuntime(asUser(ctx), { ids, actions: cfg.ontology?.actions ?? [] });
   if ((!rt.core && !rt.scenarios.length) || !rt.types.size) return null;
   return rt;
+}
+
+/** 指标的叫法（指标口径一致的核对用，shared/ontology/metric-consistency.ts）：全名、标题、同义词、口径；对照口径与变体换成全名 */
+export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
+  const full = (m: { scope: string }, name: string | undefined) => (!name ? undefined : rt.metrics.has(name) ? name : m.scope !== "core" && rt.metrics.has(`${m.scope}.${name}`) ? `${m.scope}.${name}` : name);
+  return [...rt.metrics.values()].map((m) => ({
+    name: m.name,
+    title: m.def.title,
+    ...(m.def.synonyms?.length ? { synonyms: m.def.synonyms } : {}),
+    perspective: m.def.perspective,
+    ...(m.def.counterpart ? { counterpart: full(m, m.def.counterpart) } : {}),
+    ...(m.def.variantOf ? { variantOf: full(m, m.def.variantOf) } : {}),
+  }));
 }
 
 /** 给出访问权的单元：核心只按场景依赖装进来时，是绑定的场景；否则就是它自己 */
@@ -561,8 +575,11 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         }
         s.setAttributes({ type: res!.metric.name, mode: res!.mode, rows: res!.rows.length, ms: Date.now() - started });
         const { warnings, currencyWarning, sourceErrors, ...rest } = res!;
+        // 同义词：评估「指标口径一致」认回答里的叫法用
+        const synonyms = r.metrics.get(res!.metric.name)?.def.synonyms ?? [];
         return kit.textResult({
           ...rest,
+          metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
           source: metricSourceLabel(res!.provenance),
           answerNotes: metricAnswerNotes(res!),
           ...(warnings.length ? { warnings: warnings.map((w) => zh(w.message, w.params)) } : {}),

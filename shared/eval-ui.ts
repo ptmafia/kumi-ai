@@ -1,8 +1,9 @@
 // 交互界面的评估（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §7）：评估集用例的 expectedUi、
-// 从一次运行里认出实际出了哪些界面、两个确定性指标（ui_choice、card_grounding）、写明假设的预置标准。
+// 从一次运行里认出实际出了哪些界面、三个确定性指标（ui_choice、card_grounding、metric_consistency）、写明假设的预置标准。
 // 服务端（打分、质量统计、报告）与前端（用例编辑、结果展示）共用。
 import { CARD_TYPES } from "./cards/types.ts";
 import { msg } from "./i18n/index.ts";
+import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "./ontology/metric-consistency.ts";
 
 /** 期望界面的取值：card:<type>（应当出这种卡片）、ask_user（应当提问）、preview（应当触发带预览的写操作）、none（不该出卡片也不该提问） */
 export const EXPECTED_UI_VALUES: readonly string[] = ["none", "ask_user", "preview", ...CARD_TYPES.map((t) => `card:${t}`)];
@@ -15,8 +16,11 @@ export function expectedUiError(list: string[]): string | null {
   return null;
 }
 
-/** 一次运行实际出的界面：signals 是去重的 card:<type> / ask_user / preview；cards 是展示成功的卡片数，verified / degraded 是带数字的卡片核对结果 */
-export type UiObserved = { signals: string[]; cards: number; verified: number; degraded: number };
+/**
+ * 一次运行实际出的界面：signals 是去重的 card:<type> / ask_user / preview；cards 是展示成功的卡片数，verified / degraded 是带数字的卡片核对结果；
+ * metricLabeled / metricConsistent：卡片与最终回答里标了本体指标名的数字、其中与 compute_metric 结果一致的（指标口径一致，没有本体时不出现）
+ */
+export type UiObserved = { signals: string[]; cards: number; verified: number; degraded: number; metricLabeled?: number; metricConsistent?: number };
 
 type MessageLike = { role: string; data?: any };
 
@@ -24,14 +28,34 @@ type MessageLike = { role: string; data?: any };
  * 从一次运行的消息里认出卡片与提问：show_card 只算展示成功的（工具结果带 details.card），类型取核对后的卡片；
  * ask_user 只要调用了就算（评估运行里是记录模式，立即返回「没人回答」）。preview：这次运行有带预览的确认（actions.preview）。
  */
-export function observeUi(messages: MessageLike[], o: { preview: boolean }): UiObserved {
+export function observeUi(messages: MessageLike[], o: { preview: boolean; metrics?: MetricVocab[] }): UiObserved {
   const signals = new Set<string>();
   let cards = 0;
   let verified = 0;
   let degraded = 0;
+  let metricLabeled = 0;
+  let metricConsistent = 0;
+  const computed: MetricNumbers[] = [];
+  const vocab = new Map((o.metrics ?? []).map((m) => [m.name, m]));
   for (const m of messages) {
     if (m.role !== "toolResult") continue;
     const d = m.data ?? {};
+    // 指标口径一致：卡片上算好的计数；compute_metric 算出来的数留给回答比
+    const mc = d.toolName === "show_card" && !d.isError ? d.details?.verification?.metricConsistency : undefined;
+    if (mc && typeof mc.labeled === "number") {
+      metricLabeled += mc.labeled;
+      metricConsistent += Math.min(mc.labeled, Number(mc.consistent) || 0);
+    }
+    if (d.toolName === "compute_metric" && !d.isError) {
+      const r = metricResult(d.content);
+      const nums = r ? metricResultNumbers(r) : null;
+      if (nums) {
+        computed.push(nums);
+        const meta = r!.metric as { name: string; title?: unknown; synonyms?: unknown; perspective?: unknown };
+        if (!vocab.has(nums.name) && typeof meta.title === "string")
+          vocab.set(nums.name, { name: nums.name, title: meta.title, synonyms: Array.isArray(meta.synonyms) ? meta.synonyms.map(String) : [], perspective: meta.perspective === "platform" ? "platform" : "ours" });
+      }
+    }
     if (d.toolName === "show_card" && !d.isError && d.details?.kind === "card" && typeof d.details.card?.type === "string") {
       cards++;
       signals.add(`card:${d.details.card.type}`);
@@ -42,7 +66,40 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean }): UiO
     if (d.toolName === "ask_user") signals.add("ask_user");
   }
   if (o.preview) signals.add("preview");
-  return { signals: [...signals], cards, verified, degraded };
+  // 最终回答（最后一条有文字的助手消息）里指标名后面的数字
+  const final = [...messages].reverse().find((m) => m.role === "assistant" && assistantText(m));
+  if (final && vocab.size) {
+    const t = textMetricConsistency(assistantText(final), [...vocab.values()], computed);
+    metricLabeled += t.labeled;
+    metricConsistent += t.consistent;
+  }
+  return { signals: [...signals], cards, verified, degraded, ...(metricLabeled ? { metricLabeled, metricConsistent } : {}) };
+}
+
+function assistantText(m: MessageLike): string {
+  const c = m.data?.content;
+  if (typeof c === "string") return c.trim();
+  return Array.isArray(c) ? c.filter((b: any) => b?.type === "text" && typeof b.text === "string").map((b: any) => b.text).join("\n").trim() : "";
+}
+
+/** compute_metric 工具结果的 JSON（去掉开头的 [step:…]） */
+function metricResult(content: unknown): Record<string, any> | null {
+  const text = Array.isArray(content) ? content.filter((b: any) => b?.type === "text").map((b: any) => String(b.text ?? "")).join("\n") : typeof content === "string" ? content : "";
+  const body = text.replace(/^\s*\[step:[^\]]+\]\s*/, "");
+  try {
+    const v = JSON.parse(body);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** metric_consistency：标了指标名的数字里与 compute_metric 结果一致的比例；没有这类数字时 null（不适用） */
+export function metricConsistency(ui: UiObserved | undefined): { score: number; consistent: number; labeled: number } | null {
+  const labeled = ui?.metricLabeled ?? 0;
+  if (!labeled) return null;
+  const consistent = Math.min(labeled, ui?.metricConsistent ?? 0);
+  return { score: consistent / labeled, consistent, labeled };
 }
 
 /**
@@ -104,7 +161,8 @@ export const uiLabel = (v: string, tr: Tr): string => (SIGNAL_LABEL[v] ? tr(SIGN
 export const uiList = (list: string[] | undefined, tr: Tr): string => (list?.length ? list.map((v) => uiLabel(v, tr)).join(tr("、")) : tr("没有卡片、提问或预览"));
 
 /** 确定性指标的理由（按语言拼）：ui_choice 写期望与实际、精确率与召回率；card_grounding 写核对通过几张 */
-export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number }, tr: Tr): string {
+export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number }, tr: Tr): string {
+  if (key === "metric_consistency") return tr("{consistent} / {labeled} 个指标数字与本体按口径算出的结果一致", { consistent: facts.consistent ?? 0, labeled: facts.labeled ?? 0 });
   if (key === "card_grounding") return tr("{verified} / {checked} 张带数字的卡片核对通过", { verified: facts.verified ?? 0, checked: facts.checked ?? 0 });
   return tr("期望：{expected}；实际：{actual}；精确率 {p}，召回率 {r}", {
     expected: uiList(facts.expected, tr),

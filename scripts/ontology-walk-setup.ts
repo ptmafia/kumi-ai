@@ -30,7 +30,9 @@ const analyst = await request("/resources", "POST", {
   name: "投放分析",
   data: { prompt: "你帮营销团队复盘广告投放：花费、ROAS、各渠道表现。", description: "按本体口径回答投放问题", providerId: provider.id, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, interactiveUi: true, toolIds: [] },
 });
+// 营销起步模板的旅程（M2-8）在另一个空工作空间里走：从空状态开始，部分平台接通后用模板起步、发布
+const tplWs = await request("/workspaces", "POST", { name: "模板起步" });
 app.close();
 await closeDb();
-process.stdout.write(JSON.stringify({ analystId: analyst.id, workspaceId: workspace, userId: boot.user.id }) + "\n");
+process.stdout.write(JSON.stringify({ analystId: analyst.id, workspaceId: workspace, userId: boot.user.id, templateWorkspaceId: tplWs.id ?? tplWs.workspace?.id }) + "\n");
 process.exit(0);

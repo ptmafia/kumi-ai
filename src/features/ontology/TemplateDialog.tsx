@@ -80,9 +80,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
     setBusy(true);
     try {
       const r = await applyTemplate(tpl.id, { timezone, currency, settings: values, expectedDraftHash: data.core.draftHash });
-      toast.success(
-        t("已按「{template}」起好草稿：{types} 个对象类型、{metrics} 个指标、{questions} 道基准问题", { template: tpl.title, types: r.detail.counts.types, metrics: r.detail.counts.metrics, questions: r.questions.total }),
-      );
+      // 不弹提示：起步后跳到概览，「下一步」与草稿差异就是结果（提示会压住紧接着打开的发布确认）
       onStarted(r);
       onClose();
     } catch (e) {

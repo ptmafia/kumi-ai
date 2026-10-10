@@ -67,7 +67,8 @@ export function DataAccessSection({ def, onTemplate, onUpload, refreshKey }: { d
         {items.map((x) => (
           <li key={x.key} data-ontology-access={x.key} className="flex flex-col gap-2 border-b border-divider px-4 py-3 last:border-b-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="min-w-0 flex-1 text-ui font-medium text-ink">
+              {/* 上传那一项的标题带类型标题（本体作者写的，算用户内容） */}
+              <span className="min-w-0 flex-1 text-ui font-medium text-ink" {...(x.kind === "upload" ? { "data-user-content": true } : {})}>
                 {x.questions.length || x.later.length ? accessHeadline(x) : x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label })}
               </span>
               <StatusPill tone={x.status === "not_in_core" ? "info" : x.status === "empty" ? "neutral" : "warn"} icon={null}>
@@ -78,14 +79,14 @@ export function DataAccessSection({ def, onTemplate, onUpload, refreshKey }: { d
             {x.questions.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption text-ink-2" aria-label={t("能多回答的问题")}>
                 {x.questions.slice(0, 5).map((q) => (
-                  <li key={q} data-ontology-access-question>
+                  <li key={q} data-ontology-access-question data-user-content>
                     {t("「{question}」", { question: q })}
                   </li>
                 ))}
                 {x.questions.length > 5 && <li>{t("还有 {n} 道", { n: x.questions.length - 5 })}</li>}
               </ul>
             )}
-            {x.later.length > 0 && <p className="m-0 text-caption text-ink-3">{t("同意存储数据后（之后提供）还能回答：{list}", { list: x.later.map((q) => t("「{question}」", { question: q })).join(" ") })}</p>}
+            {x.later.length > 0 && <p data-user-content className="m-0 text-caption text-ink-3">{t("同意存储数据后（之后提供）还能回答：{list}", { list: x.later.map((q) => t("「{question}」", { question: q })).join(" ") })}</p>}
             {!x.questions.length && !x.later.length && x.brings && <p className="m-0 text-caption text-ink-3">{t("接上后能用：{brings}", { brings: x.brings })}</p>}
           </li>
         ))}

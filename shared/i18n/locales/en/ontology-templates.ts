@@ -183,7 +183,6 @@ const dict: Record<string, string> = {
   "重新读取": "Load again",
   "从账号里选": "Choose from your account",
   "选一个账户": "Choose an account",
-  "已按「{template}」起好草稿：{types} 个对象类型、{metrics} 个指标、{questions} 道基准问题": "Draft started from {template}: {types} object types, {metrics} metrics, {questions} benchmark questions",
   "起步失败：{error}": "Couldn't start: {error}",
   "模板按营销团队常用的口径，预先放好对象类型、关系、指标和基准问题，再按你接入的平台补齐数据来源。起步后是草稿，检查后再发布。": "Templates come with the object types, links, metrics and benchmark questions marketing teams usually use, then fill in data sources from the platforms you've connected. You get a draft to check before publishing.",
   "共享核心里已有的内容不会被改动，只补上缺的。": "Nothing already in the shared core changes; only what's missing is added.",

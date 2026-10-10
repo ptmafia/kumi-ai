@@ -280,7 +280,7 @@ try {
     await langCheck(label);
   };
   // 用户自己的内容（名字、会话标题、提问、本体作者写的标题）：不算界面漏翻；有些出现在界面句子里（「Looked for "双 11"」），检查前先去掉
-  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "共享核心", "营销活动", "属于", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
+  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "模板起步", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "共享核心", "营销活动", "属于", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
   const langCheck = async (label) => {
     if (LANG === "en") {
       const han = await page.evaluate((USER_TEXT) => {
@@ -374,6 +374,109 @@ try {
   await page.waitForURL(/#\//, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(800);
 
+  // =========================== zh：主路径——营销起步模板（M2-8），在一个空工作空间里 ===========================
+  const useWorkspace = async (id) => {
+    await page.evaluate((w) => localStorage.setItem("kumi-workspace", w), id);
+    await page.goto(base + "/#/");
+    await page.reload();
+    await page.waitForTimeout(800);
+  };
+  const templateDialog = page.locator("[data-ontology-template-dialog]");
+  const platformRow = (p) => templateDialog.locator(`[data-ontology-template-platform="${p}"]`);
+  await useWorkspace(setup.templateWorkspaceId);
+
+  await journey("T1 侧栏进入本体：空状态，主按钮「用营销起步模板开始」、次要按钮「让本体构建助手搭建」", async () => {
+    await page.getByRole("button", { name: "本体", exact: true }).first().click();
+    await page.waitForURL(/#\/ontology$/, { timeout: 10000 });
+    await page.getByText("还没有本体").first().waitFor({ timeout: 10000 });
+    const names = (await page.locator("main button:visible").allInnerTexts()).map((x) => x.trim());
+    if (names.join("|") !== "用营销起步模板开始|让本体构建助手搭建") errors.push(`[T1] 空状态的按钮不对：${names.join(" | ")}`);
+    await allViewports("T01-总览-空状态");
+  });
+
+  await journey("T2 选 DTC：四个平台都「没有集成」，每行「用集成构建助手接入」带预填", async () => {
+    await page.locator("[data-ontology-start]").click();
+    await templateDialog.waitFor({ timeout: 10000 });
+    await platformRow("meta").waitFor({ timeout: 10000 });
+    if ((await templateDialog.locator('[data-ontology-template="dtc"]').getAttribute("aria-checked")) !== "true") errors.push("[T2] 默认没选 DTC");
+    for (const p of ["meta", "google_ads", "shopify", "ga4"]) {
+      const st = await platformRow(p).getAttribute("data-ontology-template-status");
+      if (st !== "missing_integration") errors.push(`[T2] ${p} 应是没有集成，实际 ${st}`);
+      if (!(await platformRow(p).locator('[data-ontology-next="build_integration"]').count())) errors.push(`[T2] ${p} 没有「用集成构建助手接入」`);
+    }
+    if (!(await templateDialog.locator("[data-ontology-template-start]").isDisabled())) errors.push("[T2] 一个平台都没接时「用这个模板起步」应不可用");
+    const summary = await templateDialog.locator("[data-ontology-template-summary]").innerText();
+    if (!/先接入至少一个平台才能起步/.test(summary)) errors.push(`[T2] 没写为什么不能起步：${summary}`);
+    await allViewports("T02-模板对话框-都没接");
+    await platformRow("meta").locator('[data-ontology-next="build_integration"]').click();
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 15000 });
+    const prefill = await box.inputValue();
+    notes.push(`模板对话框 → 集成构建助手预填：${prefill.split("\n")[0]}`);
+    if (!/meta-ads/.test(prefill) || !/get_insights/.test(prefill) || !/list_ad_accounts/.test(prefill)) errors.push(`[T2] 预填里没有平台和标准读动作：${prefill.slice(0, 160)}`);
+    await shot("T03-集成构建助手-预填-Meta");
+  });
+
+  await journey("T3 接通 Meta + Shopify（代替集成构建助手保存）后回来：两个已接通、Meta 广告账户从账号里选；起步", async () => {
+    await addIntegration("meta");
+    await addIntegration("shopify");
+    await page.goto(base + "/#/ontology");
+    await page.locator("[data-ontology-start]").click();
+    await templateDialog.waitFor({ timeout: 10000 });
+    await platformRow("meta").waitFor({ timeout: 10000 });
+    for (const [p, want] of [["shopify", "ready"], ["google_ads", "missing_integration"], ["ga4", "missing_integration"]]) {
+      const st = await platformRow(p).getAttribute("data-ontology-template-status");
+      if (st !== want) errors.push(`[T3] ${p} 应是 ${want}，实际 ${st}`);
+    }
+    if ((await platformRow("meta").getAttribute("data-ontology-template-status")) !== "missing_settings") errors.push("[T3] Meta 还没选广告账户时应写缺设置");
+    await platformRow("meta").locator('[data-ontology-setting-pick="meta_account_id"]').click();
+    await platformRow("meta").locator('[data-ontology-setting-options="meta_account_id"]').waitFor({ timeout: 15000 });
+    await page.waitForTimeout(300);
+    const picked = await platformRow("meta").locator('[data-ontology-setting-options="meta_account_id"]').innerText();
+    if (!/Fake Meta/.test(picked)) errors.push(`[T3] 只有一个广告账户时应直接选上：${picked}`);
+    if ((await platformRow("meta").getAttribute("data-ontology-template-status")) !== "ready") errors.push("[T3] 选好广告账户后 Meta 应是已接通");
+    const summary = await templateDialog.locator("[data-ontology-template-summary]").innerText();
+    if (!/Meta.*Shopify/.test(summary)) errors.push(`[T3] 没写起步时放进哪些平台：${summary}`);
+    await allViewports("T04-模板对话框-部分接通");
+    await templateDialog.locator("[data-ontology-template-start]").click();
+    await page.waitForURL(/#\/ontology\/core/, { timeout: 20000 });
+    await page.locator("[data-ontology-next-steps]").waitFor({ timeout: 15000 });
+    await page.locator("[data-ontology-status]").getByText("草稿").first().waitFor({ timeout: 5000 });
+    const core = (await ok("GET", "/ontology/core")).data;
+    if (core.settings.values.meta_account_id !== FAKE_IDS.metaAccount || core.settings.values.meta_account_currency !== "CNY") errors.push(`[T3] 设置没预填好：${JSON.stringify(core.settings.values)}`);
+    const types = core.draft.types.map((x) => x.name);
+    for (const n of ["campaign", "ad_spend_daily", "order", "customer", "marketing_initiative"]) if (!types.includes(n)) errors.push(`[T3] 草稿里没有 ${n}`);
+    if (types.includes("session_daily")) errors.push("[T3] 没接 GA4 不该有每日访问");
+  });
+
+  await journey("T4 概览：「下一步」两条路 + 「数据接入」按能多回答的问题排序（接入 GA4 在前）", async () => {
+    const access = page.locator("[data-ontology-data-access]");
+    await access.waitFor({ timeout: 15000 });
+    const first = access.locator("[data-ontology-access]").first();
+    if ((await first.getAttribute("data-ontology-access")) !== "platform:ga4") errors.push(`[T4] 第一项应是接入 GA4，实际 ${await first.getAttribute("data-ontology-access")}`);
+    const ft = await first.innerText();
+    if (!/接入 GA4 后可以回答/.test(ft) || !/落地页/.test(ft)) errors.push(`[T4] GA4 一项没写能多回答哪些问题：${ft.replace(/\s+/g, " ").slice(0, 160)}`);
+    if (!(await first.locator('[data-ontology-next="build_integration"]').count())) errors.push("[T4] GA4 一项没有「用集成构建助手接入」");
+    if (!(await page.locator("[data-ontology-next-publish]").count()) || !(await page.locator("[data-ontology-next-assistant]").count())) errors.push("[T4] 下一步没有「检查并发布」和「交给构建助手继续」");
+    await allViewports("T05-核心-起步后-概览");
+  });
+
+  await journey("T5 检查并发布：基准问题过门槛，发布 v1；之后「下一步」收起，清单多一项上传营销活动", async () => {
+    await page.locator("[data-ontology-next-publish]").click();
+    const headline = page.locator("[data-ontology-publish-headline]");
+    await headline.waitFor({ timeout: 15000 });
+    const dlg = await page.locator('[role="dialog"]').innerText();
+    if (!/基准问题：9 \/ 11 道能回答（82%）/.test(dlg)) errors.push(`[T5] 发布确认没写基准问题可答率：${dlg.replace(/\s+/g, " ").slice(0, 300)}`);
+    await allViewports("T06-发布确认");
+    await page.locator("[data-ontology-publish-confirm]").click();
+    await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(800);
+    if (await page.locator("[data-ontology-next-steps]").count()) errors.push("[T5] 发布后「下一步」应收起");
+    await page.locator('[data-ontology-access="upload:marketing_initiative"]').waitFor({ timeout: 15000 });
+    await allViewports("T07-核心-已发布-数据接入");
+  });
+  await useWorkspace(setup.workspaceId);
+
   // =========================== zh：第一次使用的完整旅程 ===========================
   await journey("01 侧栏进入本体：空状态只有一个主按钮", async () => {
     await page.getByRole("button", { name: "本体", exact: true }).first().click();
@@ -382,10 +485,11 @@ try {
     const start = page.locator("[data-ontology-start]");
     await start.waitFor();
     const mainButtons = await page.locator("main button:visible").count();
-    if (mainButtons !== 1) errors.push(`[01] 空状态应只有一个按钮，实际 ${mainButtons}`);
+    if (mainButtons !== 2) errors.push(`[01] 空状态应是主次两个按钮，实际 ${mainButtons}`);
     await allViewports("01-总览-空状态");
   });
 
+  // 次要路径：模板对话框里的「导入定义」（JSON）
   await journey("02 导入 dtc-core：差异 8 个对象类型、9 个指标全部新增", async () => {
     await page.locator("[data-ontology-start]").click();
     await page.locator("[data-ontology-import]").click();
@@ -1059,6 +1163,19 @@ try {
       await page.locator('[data-ontology-metric-drawer="platform_roas"]').waitFor({ timeout: 10000 });
       await allViewports("L6-会话-来源-指标抽屉");
       await page.keyboard.press("Escape");
+    });
+    await step("模板起步的工作空间：概览「数据接入」与模板对话框", async () => {
+      await useWorkspace(setup.templateWorkspaceId);
+      await page.goto(base + "/#/ontology/core");
+      await page.locator("[data-ontology-data-access]").waitFor({ timeout: 15000 });
+      await allViewports("L7-模板-概览-数据接入");
+      await page.locator("[data-ontology-menu]").click();
+      await page.getByRole("menuitem", { name: T("从模板开始", "Start from a template", "テンプレートから始める") }).click();
+      await templateDialog.waitFor({ timeout: 10000 });
+      await platformRow("ga4").waitFor({ timeout: 10000 });
+      await allViewports("L8-模板对话框");
+      await page.keyboard.press("Escape");
+      await useWorkspace(setup.workspaceId);
     });
   }
 } finally {

@@ -177,7 +177,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
         )}
       </div>
       {creating && <NewScenarioDialog onClose={() => setCreating(false)} onCreated={(id) => go({ name: "ontologyScene", id })} />}
-      {starting && <TemplateDialog onClose={() => setStarting(false)} onStarted={() => go({ name: "ontologyCore" })} />}
+      {starting && <TemplateDialog onClose={() => setStarting(false)} onStarted={(r) => go("questions" in r ? { name: "ontologyCore" } : { name: "ontologyCore", tab: "types" })} />}
     </div>
   );
 }

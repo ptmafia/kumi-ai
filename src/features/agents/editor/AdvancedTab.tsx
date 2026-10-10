@@ -132,7 +132,7 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
           description={t("把你明确要它记住的事写进专属记忆，随时可以查看和删除。")}
           note={!d.memoryEnabled ? t("打开时会一并打开「{field}」", { field: FIELD_LABEL.memoryEnabled }) : undefined}
         >
-          {/* 随时可开：打开时一并打开长期记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
+          {/* 随时可开：打开时一并打开记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
           <Switch checked={d.memoryWrite && d.memoryEnabled} onCheckedChange={(v) => form.update(setMemoryWrite(memoryFlags(d), v))} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
         </SwitchRow>
         <SwitchRow

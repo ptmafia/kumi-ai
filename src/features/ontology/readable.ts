@@ -11,7 +11,7 @@
  * 句子里夹着用户写的名字：返回 Phrase（源文案 + 参数），界面用 <Say> 渲染（名字标成用户内容），纯文本用 say()。
  * 中文、日文里，半角英数和汉字假名相邻时补一个半角空格（copy-style 第 9 条）。
  */
-import { joinList, locale, localeTag, t } from "@/lib/i18n";
+import { joinList, locale, localeTag, t, type Locale } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import { tryParseExpr, type Expr } from "../../../shared/ontology/expr.ts";
 import { PLATFORM_LABELS } from "../../../shared/ontology/labels.ts";
@@ -66,8 +66,22 @@ const isEvent = (ty: { kind?: ObjectTypeDef["kind"] } | null | undefined) => ty?
  * 一对多「一个营销活动包含多个广告活动」；多对一 / 一对一「每条每日广告花费属于一个广告活动」；多对多「一个 A 可以 {title} 多个 B」。
  * 事件类（每日花费、订单）用「条」，其余用「个」。没写关系名时用「对应」。
  */
-export function linkSentence(l: Pick<LinkDef, "title" | "cardinality">, from: { title: string; kind?: ObjectTypeDef["kind"] }, to: { title: string; kind?: ObjectTypeDef["kind"] }): Phrase {
-  const verb = l.title?.trim() || t("对应");
+export function linkSentence(l: Pick<LinkDef, "title" | "cardinality">, from: { title: string; kind?: ObjectTypeDef["kind"] }, to: { title: string; kind?: ObjectTypeDef["kind"] }, lang: Locale = locale()): Phrase {
+  const verb = linkVerb(l, lang);
+  if (verb === null) {
+    // 英文里关系名是中日文：不拼进英文模板，按基数写不带关系名的句子
+    const p = { from: from.title, to: to.title };
+    switch (l.cardinality) {
+      case "one_to_many":
+        return P(msg("link::每个{from}有多个{to}"), p);
+      case "many_to_many":
+        return P(msg("link::一个{from}可以关联多个{to}，反过来也一样"), p);
+      case "one_to_one":
+        return P(msg("link::每个{from}对应一个{to}"), p);
+      default:
+        return P(msg("link::每个{from}属于一个{to}"), p);
+    }
+  }
   const params = { from: from.title, verb, to: to.title };
   const fe = isEvent(from);
   const te = isEvent(to);
@@ -81,9 +95,31 @@ export function linkSentence(l: Pick<LinkDef, "title" | "cardinality">, from: { 
   }
 }
 
-/** 连线上的短句：「包含多个」「属于一个」 */
-export function linkShort(l: Pick<LinkDef, "title" | "cardinality">): Phrase {
-  const verb = l.title?.trim() || t("对应");
+/**
+ * 关系名（动词短语）能不能拼进这个语言的句子：没写时用「对应」；英文界面里关系名含中日文时返回 null——
+ * 用户写的中文动词不拼进英文模板（不出「包含 many」），改用按基数的英文说法（has many / belongs to one）。
+ */
+export function linkVerb(l: Pick<LinkDef, "title">, lang: Locale = locale()): string | null {
+  const v = l.title?.trim();
+  if (!v) return t("对应");
+  return lang === "en" && CJK.test(v) ? null : v;
+}
+
+/** 连线上的短句：「包含多个」「属于一个」；英文里关系名是中文时「has many」「belongs to one」 */
+export function linkShort(l: Pick<LinkDef, "title" | "cardinality">, lang: Locale = locale()): Phrase {
+  const verb = linkVerb(l, lang);
+  if (verb === null) {
+    switch (l.cardinality) {
+      case "one_to_many":
+        return P(msg("link::有多个"));
+      case "many_to_many":
+        return P(msg("link::关联多个"));
+      case "one_to_one":
+        return P(msg("link::对应一个"));
+      default:
+        return P(msg("link::属于一个"));
+    }
+  }
   return l.cardinality === "one_to_many" || l.cardinality === "many_to_many" ? P(msg("{verb}多个"), { verb }) : P(msg("{verb}一个"), { verb });
 }
 

@@ -44,6 +44,30 @@ test("连线上的短句：包含多个 / 属于一个", () => {
   assert.equal(say(linkShort(link("spend_campaign"))), "属于一个");
 });
 
+test("英文里不把中文的关系名拼进英文模板（M1-14）：关系名是中文时改用不带关系名的英文句子；英文关系名照用；中文界面不变", async () => {
+  const { translate } = await import("../shared/i18n/index.ts");
+  const en = (p: { source: string; params: Record<string, string | number> }) => translate("en", p.source, p.params);
+  const ic = link("initiative_campaigns");
+  const sc = link("spend_campaign");
+  assert.equal(en(linkShort(ic, "en")), "has many");
+  assert.equal(en(linkShort(sc, "en")), "belongs to one");
+  assert.equal(en(linkShort({ title: "包含", cardinality: "one_to_one" }, "en")), "has one");
+  assert.equal(en(linkShort({ title: "合作", cardinality: "many_to_many" }, "en")), "linked to many");
+  assert.equal(en(linkShort({ title: "includes", cardinality: "one_to_many" }, "en")), "includes many", "英文关系名照用");
+  for (const l of [ic, sc, { ...ic, cardinality: "many_to_many" as const }, { ...ic, cardinality: "one_to_one" as const }]) {
+    const short = en(linkShort(l, "en"));
+    assert.ok(!/[぀-ヿ㐀-鿿]/.test(short), `短句里有中文：${short}`);
+    const s = linkSentence(l, { title: "Initiative" }, { title: "Campaign" }, "en");
+    assert.ok(!Object.values(s.params).some((v) => /[぀-ヿ㐀-鿿]/.test(String(v))), `句子参数里有中文：${JSON.stringify(s.params)}`);
+    assert.ok(!/[぀-ヿ㐀-鿿]/.test(en(s)), `句子里有中文：${en(s)}`);
+  }
+  assert.equal(en(linkSentence(ic, { title: "Initiative" }, { title: "Campaign" }, "en")), "Each Initiative has multiple Campaign");
+  assert.equal(en(linkSentence(sc, { title: "Spend" }, { title: "Campaign" }, "en")), "Each Spend belongs to one Campaign");
+  // 中文界面照旧用关系名
+  assert.equal(say(linkShort(ic, "zh")), "包含多个");
+  assert.equal(say(linkSentence(ic, { title: "营销活动" }, { title: "广告活动" }, "zh")), "一个营销活动包含多个广告活动");
+});
+
 test("关系怎么来的：外键写成「按广告活动的平台、活动 ID 自动对应」，人工关联写怎么做", () => {
   assert.equal(say(linkBasisSentence(link("spend_campaign"), dtc, null)), "按广告活动的平台、活动 ID 自动对应，不用手动维护");
   assert.equal(say(linkBasisSentence(link("order_customer"), dtc, null)), "按客户的客户 ID 自动对应，不用手动维护");

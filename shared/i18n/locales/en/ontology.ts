@@ -1063,6 +1063,14 @@ const dict: Record<string, string> = {
   "已新建，有 {n} 条提醒": "Created, with {n} warnings",
   "已补上 {n} 条说明，会随这次发布生效": "Added {n} descriptions. They take effect with this publish",
   "颜色表示数据从哪来，胶囊形的是指标。指向或点选一个指标，看它用到哪些数据；点开看详情。": "Colors show where data comes from. Pill shapes are metrics. Point to or select a metric to see the data it uses; open anything for details.",
-  "还有 {n} 组": "{n} more"
+  "还有 {n} 组": "{n} more",
+  "link::每个{from}有多个{to}": "Each {from} has multiple {to}",
+  "link::一个{from}可以关联多个{to}，反过来也一样": "Each {from} can link to multiple {to}, and the other way around",
+  "link::每个{from}对应一个{to}": "Each {from} has one {to}",
+  "link::每个{from}属于一个{to}": "Each {from} belongs to one {to}",
+  "link::有多个": "has many",
+  "link::关联多个": "linked to many",
+  "link::对应一个": "has one",
+  "link::属于一个": "belongs to one"
 };
 export default dict;

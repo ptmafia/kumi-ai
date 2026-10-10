@@ -221,6 +221,9 @@ try {
     await page.goto(base + "/#/ontology/core");
     await page.locator("[data-ontology-consents]").waitFor({ timeout: 10000 });
     await page.locator("[data-ontology-consents]").scrollIntoViewIfNeeded();
+    // 「管理」里的一行：现状写「已同意保存 N 项」，点开看是哪些
+    if (!/已同意保存 2 项/.test(await page.locator("[data-ontology-consents]").innerText())) errors.push("[05] 管理里没写已同意几项");
+    await page.locator("[data-ontology-consents] button[aria-expanded]").first().click();
     await allViewports("11-概览-个人信息与同意");
     await page.locator("[data-ontology-consent]").first().getByRole("button", { name: "撤回" }).click();
     await allViewports("12-撤回确认框");

@@ -12,6 +12,7 @@
 //   J8 「连好了」→ 盘点、试调、套 Shopify 映射包 → 「本体变更」确认卡 → 写进草稿；助手接着请你上传营销活动清单；
 //   J9 概览「待处理」全部通过 → 检查并发布 v2；
 //   J10 会话里上传营销活动清单 CSV → 预览 → 导入确认卡（对应关系、计数）→ 导入；数据状态变成「有数据」；
+//   J10d 概览「管理 → 分组规则」：名称以「双11」开头的广告活动归进「双 11」（预览命中 8 个）→ 确认 → 发布 v3；
 //   J11 概览主按钮「绑定到 Agent」→ Agent「投放分析」能力 → 本体，保存并发布；
 //   J12 概览主按钮「去问问题」→ 预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片；
 //   J13 同一个会话问「这批新客的复购怎么样？」→ 用 Shopify 实时数据，卡片里邮箱打码。
@@ -134,7 +135,7 @@ function decide(j) {
 
   // ======== 本体构建助手 ========
   if (tools.includes("list_sources")) {
-    if (/把还缺的数据接上/.test(user)) {
+    if (/还缺的数据接上/.test(user)) {
       if (!has("list_sources")) return call("list_sources", {});
       if (!has("load_skill")) return call("load_skill", { name: "integration-creator" });
       if (!has("save_integration")) {
@@ -147,7 +148,7 @@ function decide(j) {
         "盘点了一下：Meta 已经接通；Shopify 还没有集成，所以「这批新客的复购怎么样？」「本月订单数和客单价是多少？」这些问题现在答不了。\n\n" +
           "我按 Shopify 的标准读动作（订单、客户、店铺信息）建好了集成「Shopify」，现在还是草稿。接下来两步要你来点：\n" +
           "1. 在上面的卡片上点「去连接」，填 Shopify 应用的 Client ID 和 Client Secret（凭据只在集成页面填，我看不到）；\n" +
-          "2. 回到这里，在卡片上点「发布…」。\n\n都好了回我一句「连好了」，我接着把 Shopify 的订单和客户放进本体。",
+          "2. 回到这里，在卡片上点「发布…」。\n\n都好了回我一句「连好了」，我接着把 Shopify 的订单和客户放进本体，再帮你导入营销活动清单。GA4 等你要看网站访问时再接，一句话就行。",
       );
     }
     if (/连好了/.test(user)) {
@@ -168,8 +169,8 @@ function decide(j) {
       if (saved?.error || saved?.raw) return say("没能写进草稿：" + JSON.stringify(saved).slice(0, 300));
       return say(
         "Shopify 接通了，试调了一次，能取到店铺信息。\n\n" +
-          "我把 Shopify 的订单、客户、店铺放进了共享核心的草稿，加了订单数、客单价、新客复购率这些指标。新指标属于口径，要你在本体页的「待处理」里通过、再点发布——这两步我不能替你做。\n\n" +
-          "还缺一样：团队自己维护的「营销活动」还没有数据，所以「双 11 各渠道 ROAS」现在答不了。请把营销活动清单（CSV 或 Excel，每行一个活动：编号、名称、起止日期、预算）拖进下面的输入框发给我，我来对字段。",
+          "我把 Shopify 的订单、客户、店铺放进了共享核心的草稿，加了订单数、客单价、新客复购率这些指标。新加的指标算法要你过目：回到本体概览，点「先处理待处理」，没问题就「全部通过」，再「检查并发布」——审核和发布要你来点，我不能替你做。\n\n" +
+          "还缺一样：团队自己维护的「营销活动」还没有数据，所以「双 11 各渠道 ROAS」现在答不了。请把营销活动清单（CSV 或 Excel，每行一个活动：编号、名称、起止日期、预算）拖进下面的输入框发给我，我来把每一列对应到营销活动的信息上。",
       );
     }
     if (/营销活动清单/.test(user)) {
@@ -188,7 +189,7 @@ function decide(j) {
       if (done?.status !== "done") return say("导入没完成：" + JSON.stringify(done).slice(0, 300));
       return say(
         `导入好了：「营销活动」新增 ${done.counts?.create ?? 0} 个（双 11、618 年中大促、春季上新），没有出错的行。每一列我是这样对的：活动编号 → 活动编号，活动名称 → 活动名称，开始 / 结束日期 → 开始 / 结束日期，预算 → 预算，负责人 → 负责人。\n\n` +
-          "现在营销活动的数据状态是「有数据」，绑定了本体的 Agent 马上就能用。可以去问「双 11 各渠道 ROAS（平台口径）」了。",
+          "现在营销活动的数据状态是「有数据」。还有两步就能问「双 11 各渠道 ROAS」：\n1. 在本体概览「管理 → 分组规则」里，把名称以「双11」开头的广告活动归进「双 11」；\n2. 还没有 Agent 用这套本体：在概览点「绑定到 Agent」，选上「投放分析」。",
       );
     }
     return say("好的。");
@@ -197,7 +198,7 @@ function decide(j) {
   // ======== 绑定了本体的 Agent「投放分析」 ========
   if (/复购/.test(user)) {
     if (!has("compute_metric")) return call("compute_metric", { metric: "repeat_rate", period: PERIOD });
-    if (!has("query_objects")) return call("query_objects", { type: "customer", period: PERIOD, select: ["customer_id", "email", "orders_count", "amount_spent"], sort: "-orders_count", limit: 20 });
+    if (!has("query_objects")) return call("query_objects", { type: "customer", period: PERIOD, select: ["customer_id", "created_at", "email", "orders_count", "amount_spent"], sort: "-orders_count", limit: 20 });
     const m = resultOf("compute_metric");
     const q = resultOf("query_objects");
     if (!has("show_card")) {
@@ -214,7 +215,7 @@ function decide(j) {
               title: "双 11 期间的新客复购（Shopify 实时）",
               data: {
                 items: [
-                  { label: "新客复购率", value: { $ref: `${mid}#/total/value` } },
+                  { label: "新客复购率", value: { $ref: `${mid}#/total/value` }, unit: "percent" },
                   { label: "新客数", value: { $ref: `${mid}#/total/denominator` } },
                   { label: "复购客户数", value: { $ref: `${mid}#/total/numerator` } },
                 ],
@@ -230,10 +231,12 @@ function decide(j) {
               data: {
                 columns: [
                   { key: "id", label: "客户编号", type: "text" },
-                  { key: "email", label: "邮箱", type: "text" },
+                  { key: "since", label: "首次下单", type: "text" },
                   { key: "orders", label: "累计订单数", type: "number" },
+                  { key: "spent", label: "累计消费", type: "currency" },
+                  { key: "email", label: "邮箱（打码）", type: "text" },
                 ],
-                rows: { $ref: `${qid}#/rows`, map: { id: "/customer_id", email: "/email", orders: "/orders_count" } },
+                rows: { $ref: `${qid}#/rows`, map: { id: "/customer_id", since: "/created_at", orders: "/orders_count", spent: "/amount_spent", email: "/email" } },
               },
             },
           },
@@ -241,10 +244,10 @@ function decide(j) {
       };
     }
     const row = m.total;
-    const masked = (q?.rows ?? []).filter((r) => Number(r.orders_count) >= 2).map((r) => r.email);
+    const again = (q?.rows ?? []).filter((r) => Number(r.orders_count) >= 2).map((r) => r.customer_id);
     return say(
       `双 11 期间（11-01 ~ 11-11）Shopify 来了 ${row.denominator} 位新客，其中 ${row.numerator} 位已经下了第二单，新客复购率 ${pct(row.value)}（口径：期间里第一次出现、到现在下过至少 2 单的客户 ÷ 新客数）。` +
-        `复购的是 ${masked.join("、") || "（没取到）"}——邮箱是个人信息，我这边只看得到打码后的值。数据是从 Shopify 实时查的，没有存副本。`,
+        `复购的是客户 ${again.join("、") || "（没取到）"}，下面的表里能看到每位新客的首次下单时间和累计消费；邮箱是个人信息，只显示打码后的值。数据是从 Shopify 实时查的，没有存副本。`,
     );
   }
   if (/ROAS/.test(user)) {
@@ -256,7 +259,7 @@ function decide(j) {
     const q = resultOf("query_objects")?.rows?.[0];
     const from = String(q?.start_date ?? PERIOD.from).slice(0, 10);
     const to = String(q?.end_date ?? PERIOD.to).slice(0, 10);
-    if (!has("compute_metric")) return call("compute_metric", { metric: "platform_roas", groupBy: ["platform"], period: { from, to } });
+    if (!has("compute_metric")) return call("compute_metric", { metric: "platform_roas", groupBy: ["platform"], filters: { marketing_initiative: c._oid }, period: { from, to } });
     const m = resultOf("compute_metric");
     const mid = idOf("compute_metric");
     if (!has("show_card")) {
@@ -269,7 +272,7 @@ function decide(j) {
     }
     return say(
       `选的是营销活动「双 11」（${from} ~ ${to}）。这段时间的 ROAS（平台口径 v${m.metric?.version ?? 1}）：${m.rows.map((row) => `${PLATFORM[row.group.platform] ?? row.group.platform} ${fmt(row.value)}`).join("，")}。` +
-        "现在只接了 Meta 一个广告平台，所以只有 Meta 一行；双 11 还没关联具体的广告活动，算的是这段时间 Meta 的全部广告活动。平台口径是各平台自报的转化价值除以花费，只做参考。",
+        "算的是归进双 11 的广告活动（按分组规则，名称以「双11」开头的那些）。现在只接了 Meta 一个广告平台，所以只有 Meta 一行；接上 Google Ads 后会多一行。平台口径是各平台自报的转化价值除以花费，只做参考。",
     );
   }
   return say("好的。");
@@ -640,7 +643,7 @@ try {
     const dlg = await page.locator('[role="dialog"]').innerText();
     const line = dlg.split("\n").find((l) => l.startsWith("基准问题")) ?? "";
     notes.push(`发布确认：${line}`);
-    if (!/基准问题：\d+ \/ \d+ 道能回答/.test(line) || !/接入 Shopify 后可答/.test(line)) errors.push(`[J4] 发布确认没写可答率与接入 Shopify 后可答：${line}`);
+    if (!/基准问题：已接入的平台上 \d+ \/ \d+ 道能回答/.test(line) || !/接入 Shopify 后可答/.test(line)) errors.push(`[J4] 发布确认没写可答率与接入 Shopify 后可答：${line}`);
     await allViewports("J04-发布确认");
     await page.locator("[data-ontology-publish-confirm]").click();
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
@@ -671,7 +674,7 @@ try {
     const prefill = await box.inputValue();
     notes.push(`去接数据的预填：${prefill}`);
     named.push(prefill);
-    if (!/接入 Shopify（能多回答 \d+ 道题）/.test(prefill) || !/上传「营销活动」/.test(prefill)) errors.push(`[J6] 预填没写缺什么：${prefill}`);
+    if (!/接入 Shopify/.test(prefill) || !/上传「营销活动」/.test(prefill)) errors.push(`[J6] 预填没写缺什么：${prefill}`);
     // 发给的是本体构建助手（第一次用时刚建好，首页要等它出现在列表里再选上）
     await page.getByText("本体构建助手", { exact: true }).first().waitFor({ timeout: 10000 });
     await page.keyboard.press("Enter");
@@ -782,6 +785,33 @@ try {
     await allViewports("J10c-类型-营销活动有数据");
   });
 
+  await journey("J10d 概览「管理 → 分组规则」：名称以「双11」开头的广告活动归进「双 11」→ 预览 → 确认 → 发布", { clicks: 7, decisions: 1 }, async () => {
+    await page.locator('[data-ontology-tab="overview"]').click();
+    await page.locator("[data-ontology-grouping-new]").click();
+    const dlg = page.locator("[data-ontology-grouping-dialog]");
+    await dlg.waitFor({ timeout: 10000 });
+    const target = dlg.locator("[data-ontology-grouping-target]");
+    if (!/双 11/.test(await target.innerText())) {
+      await target.click();
+      await page.getByRole("option", { name: "双 11" }).click();
+    }
+    await dlg.locator("[data-ontology-grouping-value]").fill("双11");
+    await dlg.locator("[data-ontology-grouping-sentence]").waitFor();
+    await dlg.locator("[data-ontology-grouping-preview-run]").click();
+    await dlg.locator("[data-ontology-grouping-preview]").waitFor({ timeout: 30000 });
+    const pv = await dlg.locator("[data-ontology-grouping-preview]").innerText();
+    notes.push(`分组规则预览：${pv.replace(/\s+/g, " ").slice(0, 120)}`);
+    if (!/会关联 8 个/.test(pv)) errors.push(`[J10d] 预览不对：${pv.slice(0, 200)}`);
+    await allViewports("J10d-分组规则-预览");
+    await dlg.locator("[data-ontology-grouping-confirm]").click();
+    await dlg.waitFor({ state: "detached", timeout: 30000 });
+    const h = await hero();
+    if (h.action !== "publish") errors.push(`[J10d] 规则进草稿后主按钮应是检查并发布，实际 ${h.action}`);
+    await page.locator("[data-ontology-next-publish]").click();
+    await page.locator("[data-ontology-publish-confirm]").click();
+    await page.getByText("已发布 v3").first().waitFor({ timeout: 15000 });
+  });
+
   await journey("J11 概览：主按钮「绑定到 Agent」（还缺的只有 Google Ads / GA4 时退到次要）→ Agent 能力 → 本体，保存并发布", { clicks: 7, decisions: 1 }, async () => {
     await page.locator('[data-ontology-tab="overview"]').click();
     const h = await hero();
@@ -846,8 +876,8 @@ try {
     const src = await card.locator("[data-card-source]").first().innerText();
     notes.push(`ROAS 卡片来源：${src}`);
     if (!/ROAS（平台口径） · 平台口径 v\d · 实时 · 只含 Meta/.test(src)) errors.push(`[J12] 来源没写口径：${src}`);
-    // 只接了 Meta、双 11 还没关联广告活动：这段时间 Meta 全部活动 11,880 ÷ 14,960
-    if (!/Meta 0\.79/.test(modelTexts.at(-1) ?? "")) errors.push(`[J12] ROAS 不对：${modelTexts.at(-1)}`);
+    // 只接了 Meta、双 11 按分组规则归进了 8 个 Meta 广告活动：11,880 ÷ 3,960 = 3
+    if (!/Meta 3[。，]/.test(modelTexts.at(-1) ?? "")) errors.push(`[J12] ROAS 不对：${modelTexts.at(-1)}`);
     await convoViewports("J12b-会话-ROAS卡片", async () => card.scrollIntoViewIfNeeded());
   });
 
@@ -867,7 +897,7 @@ try {
     if (/buyer\d@example\.com/.test(tt)) errors.push("[J13] 卡片里出现了邮箱原值");
     if (!/\*\*\*/.test(tt)) errors.push(`[J13] 卡片里的邮箱没打码：${tt.slice(0, 200)}`);
     const reply = modelTexts.at(-1) ?? "";
-    if (!/33\.3%/.test(reply)) errors.push(`[J13] 复购率应是 33.3%：${reply.slice(0, 160)}`);
+    if (!/33\.3%/.test(reply) || !/客户 900、901/.test(reply)) errors.push(`[J13] 复购率应是 33.3%：${reply.slice(0, 160)}`);
     await convoViewports("J13-会话-新客复购", async () => table.scrollIntoViewIfNeeded());
   });
 
@@ -892,6 +922,7 @@ try {
     await page.waitForTimeout(2500);
     const tiles = (await page.locator("[data-ontology-data-view-metrics]").innerText()).replace(/\s+/g, " ");
     notes.push(`数据视图（双 11）：${tiles}`);
+    if (!/花费 ¥3,960\.00/.test(tiles)) errors.push(`[S1] 数据视图里双 11 的花费应是 ¥3,960（归进来的 8 个 Meta 活动）：${tiles}`);
     await allViewports("S02-数据视图-双11");
   });
 
@@ -912,7 +943,7 @@ try {
     await page.waitForTimeout(800);
     await page.locator("[data-ontology-next-publish]").click();
     await page.locator("[data-ontology-publish-confirm]").click();
-    await page.getByText("已发布 v3").first().waitFor({ timeout: 15000 });
+    await page.getByText("已发布 v4").first().waitFor({ timeout: 15000 });
     await page.goto(base + "/#/ontology/core?tab=objects&type=influencer");
     await page.getByRole("button", { name: "上传文件导入" }).first().click();
     await page.locator("[data-ontology-import-input]").setInputFiles(KOLS);

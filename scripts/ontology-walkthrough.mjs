@@ -440,7 +440,7 @@ try {
     await allViewports("T04-模板对话框-部分接通");
     await templateDialog.locator("[data-ontology-template-start]").click();
     await page.waitForURL(/#\/ontology\/core/, { timeout: 20000 });
-    await page.locator("[data-ontology-next-steps]").waitFor({ timeout: 15000 });
+    await page.locator('[data-ontology-hero-action="publish"]').waitFor({ timeout: 15000 });
     await page.locator("[data-ontology-status]").getByText("草稿").first().waitFor({ timeout: 5000 });
     const core = (await ok("GET", "/ontology/core")).data;
     if (core.settings.values.meta_account_id !== FAKE_IDS.metaAccount || core.settings.values.meta_account_currency !== "CNY") errors.push(`[T3] 设置没预填好：${JSON.stringify(core.settings.values)}`);
@@ -449,7 +449,7 @@ try {
     if (types.includes("session_daily")) errors.push("[T3] 没接 GA4 不该有每日访问");
   });
 
-  await journey("T4 概览：「下一步」两条路 + 「数据接入」按能多回答的问题排序（接入 GA4 在前）", async () => {
+  await journey("T4 概览：主行动区主按钮「检查并发布」、次要「交给构建助手继续」 + 「数据接入」按能多回答的问题排序（接入 GA4 在前）", async () => {
     const access = page.locator("[data-ontology-data-access]");
     await access.waitFor({ timeout: 15000 });
     const first = access.locator("[data-ontology-access]").first();
@@ -461,17 +461,19 @@ try {
     await allViewports("T05-核心-起步后-概览");
   });
 
-  await journey("T5 检查并发布：基准问题过门槛，发布 v1；之后「下一步」收起，清单多一项上传营销活动", async () => {
+  await journey("T5 检查并发布：基准问题过门槛，发布 v1；之后主按钮换成「去接数据」，清单多一项上传营销活动", async () => {
     await page.locator("[data-ontology-next-publish]").click();
     const headline = page.locator("[data-ontology-publish-headline]");
     await headline.waitFor({ timeout: 15000 });
     const dlg = await page.locator('[role="dialog"]').innerText();
-    if (!/基准问题：9 \/ 11 道能回答（82%）/.test(dlg)) errors.push(`[T5] 发布确认没写基准问题可答率：${dlg.replace(/\s+/g, " ").slice(0, 300)}`);
+    // 只是平台还没接入的题不计入分母（M2-8 裁定）：只接 Meta + Shopify 时 9 / 9，另有 2 道接入 GA4 后可答
+    if (!/基准问题：已接入的平台上 9 \/ 9 道能回答（100%）/.test(dlg) || !/另有 2 道接入 GA4 后可答/.test(dlg)) errors.push(`[T5] 发布确认没写基准问题可答率：${dlg.replace(/\s+/g, " ").slice(0, 300)}`);
     await allViewports("T06-发布确认");
     await page.locator("[data-ontology-publish-confirm]").click();
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(800);
-    if (await page.locator("[data-ontology-next-steps]").count()) errors.push("[T5] 发布后「下一步」应收起");
+    if (await page.locator("[data-ontology-next-publish]").count()) errors.push("[T5] 发布后主行动区不该还是「检查并发布」");
+    if (!(await page.locator('[data-ontology-hero-action="connect"]').count())) errors.push("[T5] 发布后、还缺数据时主按钮应是「去接数据」");
     await page.locator('[data-ontology-access="upload:marketing_initiative"]').waitFor({ timeout: 15000 });
     await allViewports("T07-核心-已发布-数据接入");
   });
@@ -586,7 +588,8 @@ try {
     const qs = await page.locator("[data-ontology-question]").allInnerTexts();
     notes.push(`可以问的问题：${qs.join(" | ")}`);
     if (qs.length < 3 || qs.length > 5) errors.push(`[04] 可以问的问题应 3–5 个，实际 ${qs.length}`);
-    if (!(await page.locator("[data-ontology-bind-hint]").count())) errors.push("[04] 没有 Agent 绑定时没写怎么绑定");
+    // 没有 Agent 绑定：主行动区给「绑定到 Agent」（缺数据时是次要按钮）
+    if (!(await page.locator("[data-ontology-next-bind]").count())) errors.push("[04] 没有 Agent 绑定时没给「绑定到 Agent」");
     await allViewports("07-核心-已发布v1");
   });
 

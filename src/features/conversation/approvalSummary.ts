@@ -10,7 +10,8 @@ import { joinList, t } from "@/lib/i18n";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[] };
+/** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -195,11 +196,11 @@ export function summarizeApproval(tool: string | undefined, args: unknown, resou
   const a = isObj(args) ? args : {};
   const builtin = BUILTIN[tool];
   if (builtin) return builtin(a, resources, preview);
-  // 本体动作（server/ontology/action-preview.ts）：前后对比、关联的对象、提醒在预览面板里，这里写动作名与对象
+  // 本体动作（server/ontology/action-preview.ts）：前后对比、关联的对象、提醒在预览面板里，这里写动作名与对象（subject：标题下面一行）
   if (tool.startsWith("onto_")) {
     const o = isObj(preview?.data?.ontologyAction) ? (preview!.data.ontologyAction as Partial<OntologyActionPreviewData>) : null;
-    const facts = o?.object ? [t("对象：{type}「{title}」", { type: str(o.typeTitle), title: str(o.object.title) })] : o?.op === "create" ? [t("新建一个{type}", { type: str(o.typeTitle) })] : [];
-    return { title: t("本体动作 · {name}", { name: str(o?.title) || tool.slice(5) }), facts, code: [] };
+    const subject = o?.object ? t("对象：{type}「{title}」", { type: str(o.typeTitle), title: str(o.object.title) }) : o?.op === "create" ? t("新建一个{type}", { type: str(o.typeTitle) }) : "";
+    return { title: t("本体动作 · {name}", { name: str(o?.title) || tool.slice(5) }), facts: [], code: [], ...(subject ? { subject } : {}) };
   }
   if (tool.startsWith("int_")) {
     for (const r of integrationsOf(resources)) {

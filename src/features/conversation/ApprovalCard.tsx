@@ -92,6 +92,9 @@ export function ApprovalCard({
   const original = isPlainObject(approval.args) ? approval.args : {};
   const [edited, setEdited] = useState<Record<string, unknown>>(original);
   const changed = canModify && JSON.stringify(edited) !== JSON.stringify(original);
+  // 摘要框：标题和卡片标题一样时不再重复（本体动作「本体动作 · 改预算」）；有预览面板时事实与代码已在面板里，框里什么都不剩就不画
+  const summaryTitle = !!summary && summary.title !== name;
+  const summaryBox = !!summary && (summaryTitle || (!panel && (summary.facts.length > 0 || summary.code.length > 0)));
 
   const decide = async (approved: boolean) => {
     setBusy(approved ? "allow" : "deny");
@@ -157,23 +160,30 @@ export function ApprovalCard({
           <p className="m-0 text-ui text-ink-2">{name}</p>
         </>
       )}
+      {summary?.subject && (
+        <p data-approval-subject className="m-0 text-ui break-words text-ink-2">
+          {summary.subject}
+        </p>
+      )}
       {preview && <PreviewPanel preview={preview} args={edited} editing={editing} onArgs={setEdited} />}
       {summary ? (
         <>
-          <div className="flex flex-col gap-1.5 rounded-md border border-warn-border bg-surface px-3 py-2">
-            <p className="m-0 text-ui break-words text-ink">{summary.title}</p>
-            {/* 有预览时参数已经以「发出去的样子」显示，不再逐条列一遍（原始参数仍在「查看详情」里） */}
-            {!panel && summary.facts.length > 0 && (
-              <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
-                {summary.facts.map((f, i) => (
-                  <li key={i}>{f}</li>
-                ))}
-              </ul>
-            )}
-            {!panel && summary.code.map((c, i) => (
-              <CodeBlock key={i} code={c} />
-            ))}
-          </div>
+          {summaryBox && (
+            <div className="flex flex-col gap-1.5 rounded-md border border-warn-border bg-surface px-3 py-2">
+              {summaryTitle && <p className="m-0 text-ui break-words text-ink">{summary.title}</p>}
+              {/* 有预览时参数已经以「发出去的样子」显示，不再逐条列一遍（原始参数仍在「查看详情」里） */}
+              {!panel && summary.facts.length > 0 && (
+                <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
+                  {summary.facts.map((f, i) => (
+                    <li key={i}>{f}</li>
+                  ))}
+                </ul>
+              )}
+              {!panel && summary.code.map((c, i) => (
+                <CodeBlock key={i} code={c} />
+              ))}
+            </div>
+          )}
           <Button variant="ghost" size="sm" className="self-start" aria-expanded={details} onClick={() => setDetails(!details)}>
             {details ? <ChevronDown /> : <ChevronRight />}
             {t("查看详情")}

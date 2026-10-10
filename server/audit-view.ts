@@ -21,8 +21,8 @@ const assetIdOf = (e: Entry): string | null => {
   if (e.action.startsWith("app.") && e.target.startsWith("res:")) return e.target.slice(4);
   // 系统集成的授权、凭据、调用：对象是集成（资产）；开始做应用：对象是构建会话（资产）。补名字，不露出内部 ID（K-19）
   if (e.action.startsWith("integration.") || e.action === "app.build.start") return e.target || null;
-  // 本体（共享核心、场景）的发布、回滚、设置、场景的增改删：对象是本体资产
-  if (e.action.startsWith("ontology.")) return e.target || null;
+  // 本体（共享核心、场景）的发布、回滚、设置、场景的增改删：对象是本体资产（实例、关系的写入对象是实例，不在这里）
+  if (e.action.startsWith("ontology.") && e.target.startsWith("ontology_")) return e.target;
   return null;
 };
 

@@ -1,6 +1,10 @@
 // 日本語：オントロジー（docs/superpowers/specs/2026-10-10-ontology-design.md）の訳文（キー = 簡体字中国語の原文）。
 // 複数のタスクが並行して追記する：末尾に追記のみ、並べ替えない。
+import templates from "./ontology-templates.ts";
+
 const dict: Record<string, string> = {
+  // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
+  ...templates,
   // ── M2-6：基准问题与发布门槛 ──
   "基准问题：{answerable} / {total} 道能回答（{rate}）": "ベンチマーク質問：{total} 問中 {answerable} 問に回答可能（{rate}）",
   " · 另有 {n} 道同意存储后可答": " · ほかに {n} 問はデータ保存への同意後に回答可能",

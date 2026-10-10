@@ -1,6 +1,10 @@
 // 英文：本体（docs/superpowers/specs/2026-10-10-ontology-design.md）的译文（键 = 简体中文源文案）。
 // 多个任务并行追加：只在末尾追加，不重排。
+import templates from "./ontology-templates.ts";
+
 const dict: Record<string, string> = {
+  // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
+  ...templates,
   // ── M2-6：基准问题与发布门槛 ──
   "基准问题：{answerable} / {total} 道能回答（{rate}）": "Benchmark questions: {answerable} of {total} can be answered ({rate})",
   " · 另有 {n} 道同意存储后可答": " · {n} more after data storage consent",

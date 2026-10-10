@@ -1,0 +1,86 @@
+/**
+ * 营销起步模板入口（计划 M2-8）：TEMPLATES、按已就绪的平台拼出核心草稿片段（纯函数）、默认基准问题、场景定义。
+ * 服务端的「一键起步」（读平台接入情况、写草稿 / 设置 / 基准问题 / 场景）在 ./apply.ts。
+ *
+ * 拼法：先合并已就绪平台的映射包片段（以 campaign 为公共类型，Meta 与 Google Ads 是同一个类型的两个来源），
+ * 再合并模板自己的部分（营销活动、关系、约束、说明、动作、我方口径的指标）；广告平台的指标加上「按营销活动」分组。
+ * 没就绪的平台不放进核心：它们的集成还不存在，放进去发布检查会拦住；界面在「数据接入」里写接通后能多回答哪些问题。
+ */
+import { translate, type Locale } from "../../../shared/i18n/index.ts";
+import { mergeDefs } from "../../../shared/ontology/merge.ts";
+import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
+import { packOf } from "../packs/index.ts";
+import { b2bTemplate } from "./b2b.ts";
+import { dtcTemplate } from "./dtc.ts";
+import type { MarketingTemplate, PlatformRole, TemplateBuild, TemplateId } from "./types.ts";
+
+export type { MarketingTemplate, TemplateBuild, TemplateId, TemplateQuestion, PlatformRole, TemplatePlatform } from "./types.ts";
+
+export const TEMPLATES: MarketingTemplate[] = [dtcTemplate, b2bTemplate];
+
+export const isTemplateId = (s: string): s is TemplateId => TEMPLATES.some((t) => t.id === s);
+
+export function templateOf(id: string): MarketingTemplate {
+  const t = TEMPLATES.find((x) => x.id === id);
+  if (!t) throw new Error(`no template ${id}`);
+  return t;
+}
+
+/** 已就绪的平台有哪些角色 */
+export function rolesOf(t: MarketingTemplate, platforms: StandardPlatform[]): Record<PlatformRole, boolean> {
+  const has = (r: PlatformRole) => t.platforms.some((p) => p.role === r && platforms.includes(p.platform));
+  return { ads: has("ads"), shop: has("shop"), analytics: has("analytics") };
+}
+
+/** 广告平台的指标可以按营销活动分组（「双 11 各渠道 ROAS」） */
+function withInitiativeDimension(def: OntologyDef): OntologyDef {
+  if (!def.links.some((l) => l.name === "initiative_campaigns")) return def;
+  const adMeasures = new Set(def.measures.filter((m) => m.on === "ad_spend_daily").map((m) => m.name));
+  for (const m of def.metrics) {
+    if (isMetricReuse(m)) continue;
+    const md = m as MetricDef;
+    const uses = [md.measure, md.numerator, md.denominator].filter(Boolean) as string[];
+    if (uses.length && uses.every((u) => adMeasures.has(u)) && !md.dimensions.includes("marketing_initiative")) {
+      const i = md.dimensions.indexOf("date");
+      md.dimensions = i < 0 ? [...md.dimensions, "marketing_initiative"] : [...md.dimensions.slice(0, i), "marketing_initiative", ...md.dimensions.slice(i)];
+    }
+  }
+  return def;
+}
+
+/** 模板的核心片段：已就绪平台的映射包 + 模板自己的部分（纯函数） */
+export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDef {
+  const platforms = t.platforms.map((p) => p.platform).filter((p) => b.platforms[p]);
+  let def = emptyDef();
+  for (const p of platforms) def = mergeDefs(def, packOf(p).fragment({ integration: b.platforms[p]!, settings: b.settings, locale: b.locale, timezone: b.timezone, currency: b.currency }));
+  const base = t.base(b, rolesOf(t, platforms));
+  def = mergeDefs(def, base);
+  def.description = base.description;
+  return withInitiativeDimension(def);
+}
+
+/** 默认基准问题（题目按语言写；要用的类型 / 指标原样）；evalCaseSchema 的形状 */
+export function templateQuestions(t: MarketingTemplate, locale: Locale) {
+  return t.questions.map((q) => ({
+    id: q.id,
+    input: translate(locale, q.input),
+    ontologyRefs: { types: [...q.types], metrics: [...q.metrics] },
+    ...(q.needsStored ? { needsStored: true } : {}),
+  }));
+}
+
+/** 一道题要用到哪些平台的数据（看它要用的类型来自哪个平台的映射包）；只用团队维护的类型时是空的 */
+export function questionPlatforms(t: MarketingTemplate, types: string[], metrics: string[], full: OntologyDef): StandardPlatform[] {
+  const out = new Set<StandardPlatform>();
+  const typesOfMetric = (name: string): string[] => {
+    const m = full.metrics.find((x) => !isMetricReuse(x) && (x as MetricDef).name === name) as MetricDef | undefined;
+    if (!m) return [];
+    return [m.measure, m.numerator, m.denominator].filter(Boolean).flatMap((n) => full.measures.filter((x) => x.name === n).map((x) => x.on));
+  };
+  for (const ty of [...types, ...metrics.flatMap(typesOfMetric)]) {
+    const def = full.types.find((x) => x.name === ty);
+    for (const s of def?.sources ?? []) if (s.pack?.platform && s.pack.platform !== "unknown" && s.pack.platform !== "hubspot") out.add(s.pack.platform as StandardPlatform);
+  }
+  return [...out].filter((p) => t.platforms.some((x) => x.platform === p));
+}

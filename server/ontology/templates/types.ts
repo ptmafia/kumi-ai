@@ -1,0 +1,51 @@
+/**
+ * 营销起步模板（设计 §3.1、构建调研 §5；计划 M2-8）：Kumi 预置的「营销团队常用的本体」——
+ * 平台映射包（广告、店铺、分析工具）+ 团队自己维护的对象（营销活动、公司、交易）+ 关系、约束、说明、指标、动作 + 基准问题 + 场景。
+ * 模板只拼装定义，不建集成、不碰凭据：缺的平台由集成构建助手接入（不另做集成流程）。
+ */
+import type { Locale } from "../../../shared/i18n/index.ts";
+import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+
+export type TemplateId = "dtc" | "b2b";
+
+/** 平台在模板里的角色：广告平台（Meta / Google Ads 有一个就行）、店铺、分析工具 */
+export type PlatformRole = "ads" | "shop" | "analytics";
+
+export type TemplatePlatform = {
+  platform: StandardPlatform;
+  role: PlatformRole;
+  /** 接通后带来什么（msg 源文案，业务话） */
+  brings: string;
+};
+
+/** 一道默认基准问题：题目是营销人员的原话（msg 源文案）；types / metrics 是要用的类型与指标 */
+export type TemplateQuestion = { id: string; input: string; types: string[]; metrics: string[]; needsStored?: boolean };
+
+export type TemplateBuild = {
+  /** 已就绪、要放进核心的平台 → 集成的 slug */
+  platforms: Partial<Record<StandardPlatform, string>>;
+  /** 本体设置（setting.*） */
+  settings: Record<string, string>;
+  locale: Locale;
+  timezone: string;
+  currency: string;
+};
+
+export type MarketingTemplate = {
+  id: TemplateId;
+  /** msg 源文案 */
+  title: string;
+  /** 一句话：「花费 → 访问 → 订单」 */
+  line: string;
+  /** 两三句话：给谁用、包括什么 */
+  description: string;
+  platforms: TemplatePlatform[];
+  /** 模板自己的部分（不含映射包）；has = 已就绪的角色 */
+  base: (b: TemplateBuild, has: Record<PlatformRole, boolean>) => OntologyDef;
+  /** 场景（例如「大促复盘」）：引用核心的类型；核心里没有要用的类型时返回 null */
+  scenario?: { slug: string; name: string; description: string; def: (core: OntologyDef, b: TemplateBuild) => OntologyDef | null };
+  questions: TemplateQuestion[];
+  /** 构建时要人定的决定项（msg 源文案，起步后交给本体构建助手按选择题问） */
+  decisions: string[];
+};

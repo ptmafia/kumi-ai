@@ -190,6 +190,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_agents / asset_skills / asset_tools / asset_mcps / asset_providers / asset_memories | 配置类资产明细（配置 JSON + 加密密钥） |
 | asset_pages / asset_files / asset_apps / asset_messages | 页面正文、文件元数据、已发布应用、存下来的消息 |
 | asset_tables / table_rows | 应用的数据表（按应用 × 表名 × 用户 / 共享；表名为空是键值存储；`schema` 是当前生效的表结构）与行（`value` 是行的 JSON，索引列另写槽位 t / n / u，见 [DATABASE.md](DATABASE.md) §5） |
+| asset_ontologies / onto_* | 本体：定义（草稿 / 已发布）与发布快照 `onto_versions`；实例 `onto_objects`（槽位 t / n / d / u）、关系 `onto_links`、场景扩展值 `onto_extensions`、实例历史、约束违反；ID 映射、同步、同意等 6 张表 P1 才用，见 [DATABASE.md](DATABASE.md) §5「本体的表」 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |

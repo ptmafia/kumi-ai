@@ -35,6 +35,7 @@ export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
       d.skillCreator ? FIELD_LABEL.skillCreator : null,
       d.appCreator && d.sandboxTools ? FIELD_LABEL.appCreator : null,
       d.integrationCreator ? FIELD_LABEL.integrationCreator : null,
+      d.ontologyCreator ? FIELD_LABEL.ontologyCreator : null,
       d.tableWrite ? FIELD_LABEL.tableWrite : null,
     ].filter(Boolean);
     const solo = d.soloMode ? t("自动运行：开") : t("自动运行：关");
@@ -181,6 +182,9 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
         </SwitchRow>
         <SwitchRow id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。")}>
           <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
+        </SwitchRow>
+        <SwitchRow id={fieldDomId("ontologyCreator")} title={FIELD_LABEL.ontologyCreator} description={t("让它盘点数据来源、取样核对数字，帮你搭建和完善本体。改本体要你确认，它不能发布。")}>
+          <Switch checked={d.ontologyCreator === true} onCheckedChange={(v) => form.set("ontologyCreator", v)} aria-label={FIELD_LABEL.ontologyCreator} {...guard} />
         </SwitchRow>
         <SwitchRow id={fieldDomId("tableWrite")} title={FIELD_LABEL.tableWrite} description={t("会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。没 @ 数据表时不起作用。")}>
           <Switch checked={d.tableWrite === true} onCheckedChange={(v) => form.set("tableWrite", v)} aria-label={FIELD_LABEL.tableWrite} {...guard} />

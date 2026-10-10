@@ -1438,6 +1438,12 @@ const dict: Record<string, string> = {
   "build::邮箱": "email",
   "build::合计": "Total",
   "build::平台": "the platform",
-  "build::本体": "the ontology"
+  "build::本体": "the ontology",
+  "本体构建": "Ontology builder",
+  "让它盘点数据来源、取样核对数字，帮你搭建和完善本体。改本体要你确认，它不能发布。": "Lets it take stock of your data sources, check numbers on samples, and build and refine your ontology. Changes to the ontology need your confirmation, and it can't publish.",
+  "在 Agent 设置里开启「本体构建」后可用": "Available after you turn on \"Ontology builder\" in the agent's settings",
+  "这个 Agent 还不能搭建本体": "This agent can't build ontologies yet",
+  "按营销起步模板和你接入的平台搭建本体：盘点数据来源、取样核对、定口径、写基准问题。Agent 开启「本体构建」后自动带上。": "Builds your ontology from the marketing starter template and the platforms you've connected: takes stock of data sources, checks samples, settles definitions, and writes benchmark questions. Included automatically when the agent has \"Ontology builder\" turned on.",
+  "盘点数据来源、取样核对数字，搭建和完善本体。": "Takes stock of data sources, checks numbers on samples, and builds and refines your ontology."
 };
 export default dict;

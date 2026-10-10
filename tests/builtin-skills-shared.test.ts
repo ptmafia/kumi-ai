@@ -111,7 +111,7 @@ test("没开启的内置技能：灰着列在最后、写明怎么开启；不�
   const list = commandsFor(agent, [{ id: "s9", kind: "skill", name: "ad-copy", data: { description: "文案" } } as any], NONE);
   assert.deepEqual(
     list.map((c) => [c.group, c.name]),
-    [["bound", "skill-creator"], ["other", "ad-copy"], ["locked", "app-creator"], ["locked", "integration-creator"], ...INTERACTIVE_SKILL_NAMES.map((n) => ["locked", n])],
+    [["bound", "skill-creator"], ["other", "ad-copy"], ["locked", "app-creator"], ["locked", "integration-creator"], ["locked", "ontology-builder"], ...INTERACTIVE_SKILL_NAMES.map((n) => ["locked", n])],
   );
   const lock = (n: string) => list.find((c) => c.name === n)!.lock!;
   assert.equal(lock("integration-creator").reason, "在 Agent 设置里开启「集成构建」后可用");
@@ -126,7 +126,7 @@ test("没开启的内置技能：灰着列在最后、写明怎么开启；不�
   // 选择列表：可选的 items 里没有它们，单独放在最后
   const rows = slashRows(list, "");
   assert.deepEqual(rows.items.map((c) => c.name), ["skill-creator", "ad-copy"]);
-  assert.equal(rows.locked.length, 7);
+  assert.equal(rows.locked.length, 8);
   assert.deepEqual(slashRows(list, "integration").locked.map((c) => c.name), ["integration-creator"], "搜索时同样过滤");
   // 渲染：灰着、带原因；能改的人有「去开启」，其他人只看原因
   const view = (enable?: (c: SlashCommand) => (() => void) | undefined) =>

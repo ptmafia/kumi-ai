@@ -84,6 +84,7 @@ export const DRAFT_KEYS = [
   "skillCreator",
   "appCreator",
   "integrationCreator",
+  "ontologyCreator",
   "tableWrite",
   "autoApprove",
   // 高级 → 运行限制
@@ -129,6 +130,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   skillCreator: t("技能构建"),
   appCreator: t("应用构建"),
   integrationCreator: t("集成构建"),
+  ontologyCreator: t("本体构建"),
   tableWrite: t("数据表写入"),
   soloMode: t("自动运行"),
   interactiveUi: t("交互卡片"),
@@ -230,6 +232,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     // 能做应用要有沙箱（shared/agent-sandbox.ts）：老数据里沙箱关、能做应用开的，读进来就是关
     appCreator: d.appCreator === true && d.sandboxTools === true,
     integrationCreator: d.integrationCreator === true,
+    ontologyCreator: d.ontologyCreator === true,
     tableWrite: d.tableWrite === true,
     soloMode: d.soloMode === true,
     // 交互卡片默认开：老数据没有这个键时按开

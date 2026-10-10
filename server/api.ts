@@ -5,6 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
+import { builderAgentIdsOf, keepBuilderSettings } from "../shared/builder-agents.ts";
 import { destroySessionSandbox, effectiveSandboxMode, sandboxSettingsFor } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -661,7 +662,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const resources = await listConfigResources(ctx);
       const settings = await workspaceData(ctx);
       // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手不推荐
-      const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string"));
+      const builders = new Set(builderAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
       return send(res, {
         user,
@@ -784,10 +785,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           settings: JSON.stringify({
             ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
             ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
-            // 应用构建助手的记录（server/engine/apps/creation.ts）：丢了下次会再建一个
-            ...(prevSettings.appBuilder ? { appBuilder: prevSettings.appBuilder } : {}),
-            // 集成构建助手的记录（server/integrations/assistant.ts）
-            ...(prevSettings.integrationBuilder ? { integrationBuilder: prevSettings.integrationBuilder } : {}),
+            // 构建助手的记录（应用 server/engine/apps/creation.ts、集成 server/integrations/assistant.ts、本体 server/ontology/assistant.ts）：丢了下次会再建一个
+            ...keepBuilderSettings(prevSettings),
             sandboxMode: body.sandboxMode,
             sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
             e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",

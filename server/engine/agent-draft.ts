@@ -33,6 +33,7 @@ import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { isSingleEmoji } from "../../shared/agent-avatar.ts";
 import { setAppCreator } from "../../shared/agent-sandbox.ts";
 import { groupReady } from "../../shared/builtin-skills.ts";
+import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import { builtinEnvFor } from "./builtin-skills";
 import {
   CAPABILITY_FIELD,
@@ -730,12 +731,7 @@ export type DraftDeps = {
 
 async function builderIds(workspaceId: string): Promise<string[]> {
   const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  try {
-    const s = JSON.parse(row?.settings || "{}");
-    return [s?.appBuilder?.agentId, s?.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string" && !!x);
-  } catch {
-    return [];
-  }
+  return builderAgentIdsOf(row?.settings);
 }
 
 export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale: Locale, o: { signal?: AbortSignal; timeZone?: string; now?: Date } & DraftDeps = {}): Promise<AgentDraftResult> {

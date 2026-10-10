@@ -57,7 +57,7 @@ export function CapabilitiesTab(props: SectionProps) {
   const remove = (key: IdListKey, id: string) => form.set(key, d[key].filter((x) => x !== id));
   // 内置技能（开关的视图）：现在提供给 Agent 的列在已添加里，移除 = 关掉对应开关
   const builtins = activeBuiltinGroups(d, builtinEnvOf(data.settings));
-  const removeBuiltin = (id: BuiltinGroupId) => form.update(setBuiltinGroup({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, interactiveUi: d.interactiveUi !== false }, id, false));
+  const removeBuiltin = (id: BuiltinGroupId) => form.update(setBuiltinGroup({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, ontologyCreator: d.ontologyCreator === true, interactiveUi: d.interactiveUi !== false }, id, false));
   const notes = (keys: IdListKey[]) =>
     keys.map((key) => {
       const n = dangling.filter((x) => x.key === key).length;

@@ -26,6 +26,10 @@ export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: str
     name: msg("集成构建"),
     description: msg("查平台文档，起草接入外部平台的系统集成。Agent 开启「集成构建」后自动带上。"),
   },
+  "ontology-builder": {
+    name: msg("本体构建"),
+    description: msg("按营销起步模板和你接入的平台搭建本体：盘点数据来源、取样核对、定口径、写基准问题。Agent 开启「本体构建」后自动带上。"),
+  },
   // 交互卡片的五个内置技能：Agent 的「交互卡片」开着（默认）时自动带上
   "kumi-cards": { name: msg("交互卡片"), description: msg("什么时候用哪种卡片、卡片里的数字怎么引用、什么时候用表单向你提问。") },
   "marketing-dashboard": { name: msg("营销看板"), description: msg("投放复盘、渠道分析、周报日报怎么组织：指标、趋势、明细与异常。") },
@@ -62,6 +66,7 @@ export const BUILTIN_GROUP_TEXT: Record<BuiltinGroupId, { name: string; descript
   skillCreator: { name: BUILTIN_SKILL_TEXT["skill-creator"].name, description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
   appCreator: { name: BUILTIN_SKILL_TEXT["app-creator"].name, description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
   integrationCreator: { name: BUILTIN_SKILL_TEXT["integration-creator"].name, description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  ontologyCreator: { name: BUILTIN_SKILL_TEXT["ontology-builder"].name, description: msg("盘点数据来源、取样核对数字，搭建和完善本体。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
   interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「内置能力」里的「交互卡片」，五个技能一起开关"), providedBy: msg("随「交互卡片」提供") },
 };
 

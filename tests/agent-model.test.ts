@@ -49,6 +49,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     skillCreator: false,
     appCreator: false,
     integrationCreator: false,
+    ontologyCreator: false,
     tableWrite: false,
     soloMode: false,
     interactiveUi: true,

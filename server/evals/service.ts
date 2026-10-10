@@ -11,6 +11,7 @@ import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
 import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
+import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
 import { TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
@@ -1031,9 +1032,9 @@ function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
 }
 
 export async function overview(ctx: Context, days = 7): Promise<{ status: EvalStatus; agents: Omit<AgentQuality, "low" | "daily">[] }> {
-  // 内置构建助手（应用构建、集成构建）不出现在质量概览里（K-44）：它们有自己的入口，不是团队用来干活的 Agent
-  const settings = JSON.parse((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings || "{}");
-  const builders = new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter(Boolean));
+  // 内置构建助手（应用构建、集成构建、本体构建）不出现在质量概览里（K-44）：它们有自己的入口，不是团队用来干活的 Agent
+  const settings = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings;
+  const builders = new Set(builderAgentIdsOf(settings));
   const agents = (await resources(ctx, "agent")).filter((a) => !builders.has(a.id));
   const out: Omit<AgentQuality, "low" | "daily">[] = [];
   for (const a of agents) {

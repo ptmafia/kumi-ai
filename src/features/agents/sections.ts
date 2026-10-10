@@ -43,6 +43,7 @@ export const FIELD_PLACE: Record<DraftKey, { tab: TabId; group?: AdvancedGroup }
   skillCreator: { tab: "advanced", group: "permissions" },
   appCreator: { tab: "advanced", group: "permissions" },
   integrationCreator: { tab: "advanced", group: "permissions" },
+  ontologyCreator: { tab: "advanced", group: "permissions" },
   tableWrite: { tab: "advanced", group: "permissions" },
   autoApprove: { tab: "advanced", group: "permissions" },
   model: { tab: "advanced", group: "limits" },

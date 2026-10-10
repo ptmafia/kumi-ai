@@ -10,22 +10,17 @@ import { Runs, Workspaces, type SessionRow } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { compactionSettingsFor, modelFor } from "../runtime";
 import { sessionKind } from "../../shared/session-kind";
+import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { CompactionSettings } from "@earendil-works/pi-agent-core";
 
 /** demo 模型的上下文窗口（harness.ts registerDemoProvider 同值） */
 const DEMO_CONTEXT_WINDOW = 128000;
 
-/** 工作空间的构建助手（应用 / 集成构建助手）：不能被点名 */
+/** 工作空间的构建助手（应用 / 集成 / 本体构建助手）：不能被点名 */
 export async function builderAgentIds(workspaceId: string): Promise<Set<string>> {
   const w = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  let settings: { appBuilder?: { agentId?: unknown }; integrationBuilder?: { agentId?: unknown } } = {};
-  try {
-    settings = JSON.parse(w?.settings || "{}");
-  } catch {
-    /* 设置坏了：当作没有构建助手 */
-  }
-  return new Set([settings.appBuilder?.agentId, settings.integrationBuilder?.agentId].filter((x): x is string => typeof x === "string"));
+  return new Set(builderAgentIdsOf(w?.settings));
 }
 
 /**

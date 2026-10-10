@@ -49,7 +49,7 @@ export function checkWrite(
   old: ExprRecord | null,
   o: { peers?: (link: string, dir: "out" | "in") => ExprRecord[]; scenarioId?: string | null; now?: number; timezone?: string } = {},
 ): CheckResult {
-  const cat = "types" in rt && rt.types instanceof Map ? (rt as Catalog) : catalogOf(rt as InstanceRuntime);
+  const cat = "rules" in rt && Array.isArray((rt as Catalog).rules) ? (rt as Catalog) : catalogOf(rt as InstanceRuntime);
   const errors: RuleHit[] = [];
   const warnings: RuleHit[] = [];
   const t = cat.types.get(type);

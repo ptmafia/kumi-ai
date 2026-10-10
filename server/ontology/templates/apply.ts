@@ -294,10 +294,13 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
       const extra = t
         ? templateCore(t, { platforms: Object.fromEntries([...present, p].map((x) => [x, sources.find((y) => y.platform === x)?.integration?.slug ?? x])), settings, locale, timezone: core.timezone, currency: core.currency })
         : packOf(p).fragment({ integration: s.integration?.slug ?? p, settings, locale, timezone: core.timezone, currency: core.currency });
-      const after = verdicts(mergeDefs(def, extra));
+      const merged = mergeDefs(def, extra);
+      const after = verdicts(merged);
+      // 只算真要用到这个平台数据的题：模板里别的平台的部分（例如 Shopify 的净销售额）一起补上时，不能记在 GA4 头上
+      const needs = (c: (typeof cases)[number]) => !t || questionPlatforms(t, c.ontologyRefs?.types ?? [], c.ontologyRefs?.metrics ?? [], merged).includes(p);
       for (const c of cases) {
         if (now.get(c.id) === "answerable") continue;
-        if (after.get(c.id) === "answerable") questions.push(c.input);
+        if (after.get(c.id) === "answerable" && needs(c)) questions.push(c.input);
         else if (c.needsStored && t && questionPlatforms(t, c.ontologyRefs?.types ?? [], c.ontologyRefs?.metrics ?? [], mergeDefs(def, extra)).includes(p)) later.push(c.input);
       }
       if (!t) later = [];

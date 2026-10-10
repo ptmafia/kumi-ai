@@ -151,3 +151,23 @@ test("DTC 只接 Meta 也能发布：Shopify / GA4 的题「接入后可答」�
   const pub = await publish(c2, "core");
   assert.equal(pub.v, 1);
 });
+
+test("数据接入：之后用构建助手只放进了 Shopify 的映射包——GA4 / Google Ads 一项不把「上个月净销售额」这类和它们无关的题算在自己头上", async () => {
+  const { ctx: c3 } = await seedWorkspace({ workspaceId: "ws_onto_tpl_meta2", userId: "u_tpl_meta2", name: "Meta then Shopify" });
+  await addFakeIntegrations(c3, fake, ["meta"]);
+  await applyTemplate(c3, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
+  await publish(c3, "core");
+  await addFakeIntegrations(c3, fake, ["shopify"]);
+  const { applyPackFor } = await import("../server/ontology/packs/sources.ts");
+  const { mergeFragment } = await import("../shared/ontology/merge.ts");
+  const { saveDraft } = await import("../server/ontology/defs.ts");
+  const core = await getOntology(c3, "core");
+  const r = await applyPackFor(c3, "shopify", { locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
+  await saveDraft(c3, "core", { changes: mergeFragment((core.data as any).draft, r.fragment), expectedDraftHash: (core.data as any).draftHash });
+  await publish(c3, "core");
+  const d = await dataAccess(c3, "zh");
+  for (const p of ["platform:ga4", "platform:google_ads"]) {
+    const it = d.items.find((x) => x.key === p);
+    assert.ok(!it || !it.questions.includes("上个月净销售额是多少？"), `${p}：${JSON.stringify(it?.questions)}`);
+  }
+});

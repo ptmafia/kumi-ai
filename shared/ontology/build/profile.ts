@@ -346,7 +346,7 @@ export function profileTable(table: { columns: string[]; rows: Record<string, Ce
     const last = rows[totalRows[totalRows.length - 1] - 1];
     totals = {};
     for (const p of profiles) {
-      if (!p.numeric) continue;
+      if (p.dates || (p.kind !== "empty" && !p.numeric)) continue;
       const v = parseNumberLike(last[p.column] ?? null);
       if (v) totals[p.column] = v.value;
     }

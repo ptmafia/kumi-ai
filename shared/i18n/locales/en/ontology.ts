@@ -1640,6 +1640,10 @@ const dict: Record<string, string> = {
   "和平台对账：{n} 项都在容差内（{items}）": "Reconciled with platforms: all {n} items within tolerance ({items})",
   "和平台对账：{items} 超出容差": "Reconciled with platforms: {items} outside tolerance",
   "和平台对账：没有能对的项": "Reconciled with platforms: nothing could be compared",
-  "{title}（{platform}）差 {pct}": "{title} ({platform}) off by {pct}"
+  "{title}（{platform}）差 {pct}": "{title} ({platform}) off by {pct}",
+  // ── M2-10 补充：个人信息属性的查询限制 ──
+  "「{name}」是个人信息，不能按它排序": "\"{name}\" is personal information and can't be used for sorting",
+  "「{name}」是个人信息，不能按它分组统计": "\"{name}\" is personal information and can't be used for grouping",
+  "「{name}」是个人信息，只能计数，不能算最大、最小这类值": "\"{name}\" is personal information: it can only be counted, not used for max, min, or similar values"
 };
 export default dict;

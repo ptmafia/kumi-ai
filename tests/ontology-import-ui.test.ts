@@ -111,3 +111,21 @@ test("建议要不要标「请核对」：用的是建议、且得分 < 0.85", (
   assert.equal(needsCheck({ suggested: "name", score: 0.95 }, "name"), false);
   assert.equal(needsCheck({ suggested: "name", score: 0.7 }, "code"), false, "用户自己改的不标");
 });
+
+test("个人信息属性的查询限制（纯函数）与界面筛选只给「等于 / 为空」", async () => {
+  const { piiQueryProblem } = await import("../shared/ontology/pii.ts");
+  const { whereConditions } = await import("../shared/ontology/where.ts");
+  const { piiFilterOps } = await import("../src/features/ontology/objectsModel.ts");
+  const props = [{ name: "email", title: "邮箱", pii: "contact" as const }, { name: "n", title: "名称" }];
+  const p = (q: object) => piiQueryProblem(props, q, whereConditions)?.code ?? null;
+  assert.equal(p({ where: { email: "a@b.c" } }), null);
+  assert.equal(p({ where: { email: { in: ["a@b.c"] } } }), null);
+  assert.equal(p({ where: { n: { contains: "x" } }, sort: "-n" }), null, "别的属性不受影响");
+  assert.equal(p({ where: { email: { contains: "a" } } }), "pii_filter");
+  assert.equal(p({ sort: "-email" }), "pii_sort");
+  assert.equal(p({ sort: { column: "email", direction: "desc" } }), "pii_sort");
+  assert.equal(p({ groupBy: { column: "email" } }), "pii_group");
+  assert.equal(p({ metrics: [{ op: "min", column: "email" }] }), "pii_metric");
+  assert.equal(p({ metrics: [{ op: "count", column: "email" }] }), null);
+  assert.deepEqual(piiFilterOps({ type: "email" }), ["eq", "empty"]);
+});

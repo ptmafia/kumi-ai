@@ -12,7 +12,9 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Cell, FilterPopover, TYPE_ICON } from "@/features/assets/TableParts";
-import { OP_LABEL, alignRight, nextSort, sortParam, sortable, whereOf, type Condition, type SortState } from "@/features/assets/tableModel";
+import { OP_LABEL, alignRight, filterOpsOf, nextSort, sortParam, sortable, whereOf, type Condition, type SortState } from "@/features/assets/tableModel";
+import { isPiiProperty } from "../../../../shared/ontology/pii.ts";
+import { piiFilterOps } from "../objectsModel";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -168,6 +170,8 @@ function TypeObjects({
   const ty = bt.type;
   const isNative = ty.origin === "native";
   const columns = useMemo(() => columnsOf(ty, bt.extension), [ty, bt.extension]);
+  // 个人信息属性：只能按完整值筛选（等于 / 为空），不能排序（服务端同样拦，见 server/ontology/objects.ts 的 assertPiiQuery）
+  const piiColumns = useMemo(() => new Set([...ty.properties, ...bt.extension].filter((p) => !p.retired && isPiiProperty(p)).map((p) => p.name)), [ty, bt.extension]);
   const scenario = bt.core && bt.extension.length ? detail.id : null;
   // 场景页里引用的核心类型：在共享核心里维护
   const canWrite = isNative && detail.canEdit && !bt.core;
@@ -302,7 +306,7 @@ function TypeObjects({
     <section className="flex min-w-0 flex-1 flex-col gap-3" data-ontology-objects={bt.name}>
       {header}
       <div className="flex flex-wrap items-center gap-2">
-        <FilterPopover columns={columns.filter((c) => c.type !== "json")} conds={conds} onChange={setConds} />
+        <FilterPopover columns={columns.filter((c) => c.type !== "json")} conds={conds} onChange={setConds} opsOf={(c) => (piiColumns.has(c.name) ? piiFilterOps(c) : filterOpsOf(c.type))} />
         {conds.map((c, i) => {
           const col = columns.find((x) => x.name === c.column);
           if (!col) return null;
@@ -438,6 +442,7 @@ function TypeObjects({
           {live && <LiveNotes live={live} def={detail.data.draft} core={core} onRetry={() => void load()} />}
           <ObjectTable
             columns={columns}
+            noSort={piiColumns}
             rows={rows}
             sort={sort}
             title={bt.title}
@@ -557,7 +562,10 @@ function ObjectTable({
   onSort,
   onOpen,
   footer,
+  noSort,
 }: {
+  /** 不能按它排序的列（个人信息） */
+  noSort?: Set<string>;
   columns: TableColumn[];
   rows: ObjectRow[];
   sort: SortState;
@@ -593,7 +601,7 @@ function ObjectTable({
                     title={c.description ? `${c.title}\n${c.description}` : c.title}
                     className={cn("h-9 max-w-72 border-b border-divider px-3 text-left align-middle text-caption font-medium whitespace-nowrap text-ink-3", alignRight(c.type) && "text-right")}
                   >
-                    {sortable(c.type) ? (
+                    {sortable(c.type) && !noSort?.has(c.name) ? (
                       <button
                         type="button"
                         className={cn("flex w-full items-center rounded-xs hover:text-ink focus-visible:outline-2", alignRight(c.type) && "justify-end")}

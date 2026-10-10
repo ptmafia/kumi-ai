@@ -10,7 +10,8 @@ import { ApiError, audit, id as newId, now, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { objectId, keyOf } from "../../shared/ontology/ids.ts";
 import { AUTO_KEY, type ObjectTypeDef, type PropertyDef } from "../../shared/ontology/types.ts";
-import { MASK, isPiiProperty, maskPii } from "../../shared/ontology/pii.ts";
+import { MASK, isPiiProperty, maskPii, piiQueryProblem, type PiiQuery } from "../../shared/ontology/pii.ts";
+import { whereConditions } from "../../shared/ontology/where.ts";
 import type { ExprRecord } from "../../shared/ontology/expr.ts";
 import { isSerializationFailure, isUniqueViolation, repo, tx } from "../db/data-source.ts";
 import { OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoViolations, type OntoExtensionRow, type OntoObjectRow } from "../db/entities.ts";
@@ -422,18 +423,37 @@ export function storedTarget(ctx: Context, rt: InstanceRuntime, type: string, sc
   return objectTarget(ctx.workspaceId, ct.def, scenario && ext.length ? { id: scenario.id, properties: ext } : null);
 }
 
+/**
+ * 个人信息属性的查询限制（与 M1-6 实时查询同一条规则，计划 M2-10）：只能按完整值筛选（eq / in / empty），
+ * 不能按它排序、分组，只能计数。实例接口、导出、Agent 的 query_objects、聚合、指标的已存扫描都经这里；违反 400，原因是业务语言。
+ */
+export function assertPiiQuery(rt: InstanceRuntime, type: string, q: PiiQuery, scenarioRef?: string | null): void {
+  const cat = catalogOf(rt);
+  const ct = cat.types.get(type);
+  if (!ct) return;
+  const props = [...ct.def.properties, ...extensionProps(cat, scenarioOf(cat, scenarioRef ?? null), ct.name)].filter((p) => !p.retired);
+  const problem = piiQueryProblem(props, q, whereConditions);
+  if (problem) throw new ApiError(400, problem.message, { params: problem.params, code: problem.code });
+}
+
 /** 查询已存实例（where / sort / 游标同数据表）；给了场景时左连该场景的扩展 */
 export async function queryObjects(ctx: Context, rt: InstanceRuntime, type: string, q: QueryInput & { scenario?: string | null } = {}): Promise<{ rows: ObjectRecord[]; nextCursor: string | null }> {
   const { scenario, ...rest } = q;
-  return queryRaw(storedTarget(ctx, rt, type, scenario), rest);
+  const target = storedTarget(ctx, rt, type, scenario);
+  assertPiiQuery(rt, type, rest, scenario);
+  return queryRaw(target, rest);
 }
 
 export async function countObjects(ctx: Context, rt: InstanceRuntime, type: string, where?: unknown, o: { scenario?: string | null } = {}): Promise<number> {
-  return countRaw(storedTarget(ctx, rt, type, o.scenario), where);
+  const target = storedTarget(ctx, rt, type, o.scenario);
+  assertPiiQuery(rt, type, { where }, o.scenario);
+  return countRaw(target, where);
 }
 
 /** 聚合已存实例（M1-6 的 stored 度量用） */
 export async function aggregateObjects(ctx: Context, rt: InstanceRuntime, type: string, a: AggregateInput, o: { scenario?: string | null } = {}) {
-  return aggregateRaw(storedTarget(ctx, rt, type, o.scenario), a);
+  const target = storedTarget(ctx, rt, type, o.scenario);
+  assertPiiQuery(rt, type, a, o.scenario);
+  return aggregateRaw(target, a);
 }
 

@@ -4,6 +4,7 @@
  * - contact：邮箱留首字母与域名（a***@example.com）；电话只留后 4 位（***8000）；其余留首字 + ***；
  * - personal：一律 ***（P0 不给原值：piiAccess / exposeToAgent 放到 P1）。
  */
+import { msg } from "../i18n/index.ts";
 import type { PropertyDef } from "./types.ts";
 
 export const MASK = "***";
@@ -37,3 +38,39 @@ export function maskRecord<T extends Record<string, unknown>>(props: Pick<Proper
 /** 类型里有没有要打码的属性 */
 export const hasPii = (props: Pick<PropertyDef, "pii">[]) => props.some(isMasked);
 export const isPiiProperty = isMasked;
+
+// ---------------------------------------------------------------- 查询限制（计划 M2-10 补充；与 M1-6 实时查询同一条规则）
+
+/** 个人信息属性只能按完整值筛选：等于、在列表里、为空 / 不为空 */
+export const PII_FILTER_OPS = ["eq", "in", "empty"] as const;
+
+export type PiiQuery = { where?: unknown; sort?: unknown; groupBy?: unknown; metrics?: unknown };
+export type PiiQueryProblem = { code: "pii_filter" | "pii_sort" | "pii_group" | "pii_metric"; message: string; params: { name: string } };
+
+const sortColumn = (s: unknown): string | null => (typeof s === "string" ? s.replace(/^-/, "") : s && typeof s === "object" && typeof (s as { column?: unknown }).column === "string" ? (s as { column: string }).column : null);
+const groupColumn = (g: unknown): string | null => (typeof g === "string" ? g : g && typeof g === "object" && typeof (g as { column?: unknown }).column === "string" ? (g as { column: string }).column : null);
+
+/**
+ * 已存实例的查询里有没有试探个人信息的写法（contains / 比较、按它排序、按它分组、对它求最大最小）：
+ * 有就返回业务语言的原因（源文案 + 参数）；where 的格式问题不在这里管（交给查询引擎）。
+ */
+export function piiQueryProblem(props: Pick<PropertyDef, "name" | "title" | "pii">[], q: PiiQuery, conditions: (where: unknown) => { property: string; op: string }[]): PiiQueryProblem | null {
+  const pii = new Map(props.filter(isMasked).map((p) => [p.name, p.title || p.name]));
+  if (!pii.size) return null;
+  let conds: { property: string; op: string }[] = [];
+  try {
+    conds = conditions(q.where);
+  } catch {
+    conds = [];
+  }
+  for (const c of conds)
+    if (pii.has(c.property) && !(PII_FILTER_OPS as readonly string[]).includes(c.op)) return { code: "pii_filter", message: msg("「{name}」是个人信息，只能按完整值筛选"), params: { name: pii.get(c.property)! } };
+  const s = sortColumn(q.sort);
+  if (s && pii.has(s)) return { code: "pii_sort", message: msg("「{name}」是个人信息，不能按它排序"), params: { name: pii.get(s)! } };
+  const g = groupColumn(q.groupBy);
+  if (g && pii.has(g)) return { code: "pii_group", message: msg("「{name}」是个人信息，不能按它分组统计"), params: { name: pii.get(g)! } };
+  for (const m of Array.isArray(q.metrics) ? q.metrics : [])
+    if (m && typeof m === "object" && pii.has(String((m as { column?: unknown }).column ?? "")) && (m as { op?: unknown }).op !== "count")
+      return { code: "pii_metric", message: msg("「{name}」是个人信息，只能计数，不能算最大、最小这类值"), params: { name: pii.get(String((m as { column: string }).column))! } };
+  return null;
+}

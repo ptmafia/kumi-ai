@@ -320,6 +320,32 @@ test("个人信息：所有者导入要勾同意；同意记录写明列与行�
   assert.equal(JSON.parse((await repo(OntoObjects).findOneByOrFail({ id: mei._oid })).value).email, "mei@example.com");
 });
 
+test("个人信息属性的查询限制：只能按完整值筛选，不能模糊匹配、排序、分组、求最大最小（实例接口、导出、聚合同一条规则）", async () => {
+  const q = (where: unknown, extra = "") => app.request(`/ontology/objects/influencer?where=${encodeURIComponent(JSON.stringify(where))}${extra}`);
+  const eq = await q({ email: "mei@example.com" });
+  assert.equal(eq.status, 200, eq.text);
+  assert.equal(eq.body.rows.length, 1, "按完整值能找到");
+  assert.equal((await q({ email: { in: ["mei@example.com", "x@y.z"] } })).status, 200);
+  assert.equal((await q({ email: { empty: false } })).status, 200);
+  const like = await q({ email: { contains: "mei" } });
+  assert.equal(like.status, 400);
+  assert.equal(like.body.code, "pii_filter");
+  assert.match(like.body.error, /「邮箱」是个人信息，只能按完整值筛选/);
+  assert.equal((await q({ real_name: { gt: "a" } })).body.code, "pii_filter");
+  const sorted = await app.request(`/ontology/objects/influencer?sort=email`);
+  assert.equal(sorted.body.code, "pii_sort");
+  assert.match(sorted.body.error, /不能按它排序/);
+  const csv = await app.request(`/ontology/objects/influencer/export.csv?where=${encodeURIComponent(JSON.stringify({ email: { contains: "@" } }))}`);
+  assert.equal(csv.status, 400, "导出同样拦");
+  const { loadInstanceRuntime } = await import("../server/ontology/catalog.ts");
+  const { aggregateObjects, queryObjects } = await import("../server/ontology/objects.ts");
+  const rt = await loadInstanceRuntime(ws);
+  await assert.rejects(aggregateObjects(owner, rt, "influencer", { groupBy: "email" }), (e: any) => e.code === "pii_group" && /不能按它分组统计/.test(e.message));
+  await assert.rejects(aggregateObjects(owner, rt, "influencer", { metrics: [{ op: "max", column: "email" }] }), (e: any) => e.code === "pii_metric");
+  assert.ok((await aggregateObjects(owner, rt, "influencer", { metrics: [{ op: "count", column: "email" }] })).groups.length >= 1, "计数可以");
+  await assert.rejects(queryObjects(owner, rt, "influencer", { where: { email: { contains: "q" } } }), (e: any) => e.code === "pii_filter", "Agent 的 query_objects 走同一个函数");
+});
+
 test("个人信息：成员发起 → 等待同意、通知所有者；所有者同意后按发起人导入；拒绝则作废", async () => {
   const editor = await app.addMember("editor", "editor-b" as "editor");
   const file = await csv("达人2.csv", "账号,昵称,邮箱\n789,小红,hong@example.com\n", editor);

@@ -68,9 +68,12 @@ export function Cell({ col, value, users }: { col: TableColumn; value: unknown; 
 
 // ---------------------------------------------------------------- 筛选
 
-export function FilterPopover({ columns, conds, onChange }: { columns: TableColumn[]; conds: Condition[]; onChange: (c: Condition[]) => void }) {
+/** opsOf：某一列能用的条件（不传按列类型；本体的个人信息属性只给「等于 / 为空」） */
+export function FilterPopover({ columns, conds, onChange, opsOf }: { columns: TableColumn[]; conds: Condition[]; onChange: (c: Condition[]) => void; opsOf?: (col: TableColumn) => FilterOp[] }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Condition[]>(conds);
+  const opsFor = (col: TableColumn) => (opsOf ? opsOf(col) : filterOpsOf(col.type));
+  const blank = (cols: TableColumn[]): Condition => ({ column: cols[0]?.name ?? "", op: cols[0] ? opsFor(cols[0])[0] : filterOpsOf("text")[0], value: "" });
   useEffect(() => {
     if (open) setDraft(conds.length ? conds : [blank(columns)]);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,7 +98,7 @@ export function FilterPopover({ columns, conds, onChange }: { columns: TableColu
           <p className="m-0 text-caption text-ink-3">{t("同时满足以下所有条件")}</p>
           {draft.map((d, i) => {
             const col = columns.find((c) => c.name === d.column) ?? columns[0];
-            const ops = filterOpsOf(col.type);
+            const ops = opsFor(col);
             return (
               <div key={i} className="flex flex-wrap items-center gap-2">
                 <Select
@@ -103,7 +106,7 @@ export function FilterPopover({ columns, conds, onChange }: { columns: TableColu
                   onValueChange={(v) =>
                     set(i, {
                       column: v,
-                      op: filterOpsOf(columns.find((c) => c.name === v)!.type)[0],
+                      op: opsFor(columns.find((c) => c.name === v)!)[0],
                       value: "",
                     })
                   }
@@ -181,11 +184,6 @@ export function FilterPopover({ columns, conds, onChange }: { columns: TableColu
     </Popover>
   );
 }
-const blank = (columns: TableColumn[]): Condition => ({
-  column: columns[0]?.name ?? "",
-  op: filterOpsOf(columns[0]?.type ?? "text")[0],
-  value: "",
-});
 
 function ValueInput({ col, value, onChange }: { col: TableColumn; value: string; onChange: (v: string) => void }) {
   if (col.type === "boolean" || col.type === "single_select" || col.type === "multi_select") {

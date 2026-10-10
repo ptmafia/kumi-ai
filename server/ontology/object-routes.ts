@@ -16,7 +16,7 @@ import { OntoLinks, OntoObjects, OntoObjectVersions } from "../db/entities.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } from "./catalog.ts";
-import { deleteObject, extensionProps, getObject, insertObject, queryObjects, scenarioOrFail, storedTarget, typeOrFail, updateObject } from "./objects.ts";
+import { assertPiiQuery, deleteObject, extensionProps, getObject, insertObject, queryObjects, scenarioOrFail, storedTarget, typeOrFail, updateObject } from "./objects.ts";
 import { link, linkOrFail, linksOf, unlink } from "./links.ts";
 import { columnTypeOf } from "./target.ts";
 import "./instance-hooks.ts";
@@ -112,7 +112,9 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
       const props = [...ct.def.properties, ...extensionProps(cat, scenario, ct.name)].filter((p) => !p.retired);
       const header = [...props.map((p) => p.title || p.name), translate(lang, "创建时间")];
       const lines: string[] = [];
-      for await (const r of scanRaw(storedTarget(ctx, rt, type, scenarioRef), { where: q.where, sort: q.sort }, EXPORT_MAX_ROWS))
+      const target = storedTarget(ctx, rt, type, scenarioRef);
+      assertPiiQuery(rt, type, { where: q.where, sort: q.sort }, scenarioRef);
+      for await (const r of scanRaw(target, { where: q.where, sort: q.sort }, EXPORT_MAX_ROWS))
         lines.push([...props.map((p) => displayValue({ type: columnTypeOf(p.type), options: p.options, currency: p.currency }, r[p.name])), new Date(r._createdAt).toISOString()].map(csvCell).join(","));
       await audit(ctx, "ontology.export", ct.ontologyId, { type: ct.name, rows: lines.length, ...(scenario ? { scenario: scenario.slug } : {}) });
       const body = "﻿" + header.map(csvCell).join(",") + "\r\n" + lines.map((l) => l + "\r\n").join("");

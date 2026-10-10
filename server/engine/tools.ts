@@ -54,7 +54,8 @@ import {
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
-import { publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
+import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
+import { publishAppPreview } from "./apps/publish-preview";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
@@ -724,10 +725,10 @@ const previewAppParams = Type.Object({
 const publishAppParams = Type.Object({
   path: Type.String({ description: "沙箱里要发布的目录：根部有 index.html 的静态站点或构建产物（如 /home/user/projects/app/dist）" }),
   name: Type.Optional(
-    Type.String({ description: "地址标识：英文小写字母、数字和 -，会出现在访问地址里；同一个标识再次发布会更新同一个应用。传了 appId 时不用填" }),
+    Type.String({ description: "地址标识：英文小写字母、数字和 -，会出现在访问地址里；你用同一个标识再次发布会更新你的那个应用；标识被工作空间里别人的应用用着时不会发布（换一个更具体的标识，例如 team-offsite-signup）。传了 appId 时不用填" }),
   ),
   title: Type.Optional(
-    Type.String({ description: "显示名：给人看的应用名，用用户的语言（例如「活动报名登记」），出现在侧边栏、卡片和商店。新应用要填；之后不填就沿用原来的显示名" }),
+    Type.String({ description: "显示名：给人看的应用名，用用户的语言（例如「活动报名登记」），出现在侧边栏、卡片和商店，kumi-app.json 的 name 也会改成它。用户给应用起了名字就原样用用户的名字；新应用要填；之后不填就沿用原来的显示名" }),
   ),
   appId: Type.Optional(
     Type.String({ description: "给已有应用发布新版本时传它的 id（open_app_project 返回的 app.id）：别人做的应用也能更新（需要编辑权限），名字与作者不变" }),
@@ -2362,6 +2363,17 @@ export async function compileTools(
     tc.labels.set("publish_app", "发布应用");
     tc.approvalPolicy.set("publish_app", () => true);
     markIdempotent(tc, "publish_app", false);
+    // 确认卡写明「新建」还是「更新已有应用「X」」；不能发布（地址标识被别人的应用占用等）时不发确认卡，直接告诉模型
+    (tc.previews ??= new Map()).set("publish_app", (args: unknown, context?: ChordContext) =>
+      publishAppPreview(tc.ctx, args, async () => {
+        const env = await sandboxEnvOf(tc);
+        const path = (args as { path?: unknown } | undefined)?.path;
+        if (!env || typeof path !== "string" || !context) return undefined;
+        const abs = await env.absolutePath(path, context);
+        if (!abs.ok) return undefined;
+        return (await readSandboxManifest(env, abs.value.replace(/\/+$/, "") || "/", context))?.manifest.name;
+      }),
+    );
     const publishApp: AgentHarnessTool<ToolContext, typeof publishAppParams, Record<string, never>> = {
       name: "publish_app",
       label: "发布应用",
@@ -2381,12 +2393,8 @@ export async function compileTools(
         const cfg = await publishSettingsFor(toolContext.ctx);
         if (!cfg) fail(400, "应用发布配置已被移除");
         if (!params.name?.trim() && !params.appId) fail(400, "需要 name（新应用）或 appId（给已有应用发布新版本）");
-        // 按应用发布：先确认能发布新版本，不白读一遍沙箱文件（发布时在锁里还会再查一次）
-        if (params.appId) {
-          const target = await resource(toolContext.ctx, params.appId, "artifact");
-          if (target.data?.format !== "app") fail(400, "appId 不是应用");
-          if (target.permission !== "edit" && target.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
-        }
+        // 先确认能发布（按 appId 要有编辑权限；地址标识不能被别人的应用占用），不白读一遍沙箱文件（发布时在锁里还会再查一次）
+        await planAppPublish(toolContext.ctx, params.name?.trim() ?? "", { ...(params.appId ? { appId: params.appId } : {}) });
         const absR = await env.absolutePath(params.path, context);
         if (!absR.ok) fail(400, "沙箱路径无效：{error}", { error: absR.error.message });
         const publishDir = absR.value.replace(/\/+$/, "") || "/";

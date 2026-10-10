@@ -5,6 +5,7 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
+import type { AppPublishPreviewData, PreviewView } from "../../../shared/cards/types";
 import { joinList, t } from "@/lib/i18n";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
@@ -82,7 +83,7 @@ function findIntegration(resources: Resource[], idOrSlug: string): Integration |
   return integrationsOf(resources).find((r) => r.id === idOrSlug || r.data?.slug === idOrSlug);
 }
 
-const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]) => ApprovalSummary> = {
+const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[], preview?: PreviewView) => ApprovalSummary> = {
   // 评审单的样子在预览里（ReviewPreview），原始参数收进「查看详情」
   start_review: () => ({ title: t("请同事评审这张卡片，确认后会通知评审人"), facts: [], code: [] }),
   bash: (a) => {
@@ -162,19 +163,37 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
       code: [],
     };
   },
-  publish_app: (a) => {
+  publish_app: (a, _resources, preview) => {
+    const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });
+    // 服务端的预览（server/engine/apps/publish-preview.ts）说清这次是新建还是更新哪个已有应用
+    if (preview?.component === "app_publish") {
+      const p = preview.data as AppPublishPreviewData;
+      const update = p.mode === "update" && p.current;
+      const facts = [
+        update && p.title !== p.current!.name ? t("发布后改名为「{title}」", { title: p.title }) : "",
+        update ? t("版本：v{from} → v{to}", { from: p.current!.version, to: p.version }) : "",
+        update && p.owner ? t("这是{owner}的应用：作者不变，这一版记在你名下", { owner: p.owner }) : "",
+        t("地址标识：{address}", { address: p.address }),
+        str(a.description),
+        changes,
+        update ? "" : t("发布后只有你能看到，可以再分享"),
+        p.sameName ? t("工作空间里已经有一个叫「{name}」的应用，发布后会有两个同名的应用", { name: p.sameName }) : "",
+      ].filter(Boolean);
+      return { title: update ? t("更新已有应用「{name}」", { name: p.current!.name }) : t("新建应用「{name}」", { name: p.title }), facts, code: [] };
+    }
     const appId = str(a.appId);
-    const facts = [str(a.description), str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) }), appId ? "" : t("发布后只有你能看到，可以再分享")].filter(Boolean);
-    return { title: appId ? t("发布应用新版本") : t("发布应用「{name}」", { name: str(a.name) }), facts, code: [] };
+    const facts = [str(a.description), changes, appId ? "" : t("发布后只有你能看到，可以再分享")].filter(Boolean);
+    const name = str(a.title) || str(a.name);
+    return { title: appId ? t("发布应用新版本") : t("发布应用「{name}」", { name }), facts, code: [] };
   },
 };
 
-/** tool：原始工具名（approval_required.tool）；resources 用来找系统集成动作的显示名与参数说明 */
-export function summarizeApproval(tool: string | undefined, args: unknown, resources: Resource[] = []): ApprovalSummary | null {
+/** tool：原始工具名（approval_required.tool）；resources 用来找系统集成动作的显示名与参数说明；preview：服务端给的预览（发布应用用它写明新建还是更新） */
+export function summarizeApproval(tool: string | undefined, args: unknown, resources: Resource[] = [], preview?: PreviewView): ApprovalSummary | null {
   if (!tool) return null;
   const a = isObj(args) ? args : {};
   const builtin = BUILTIN[tool];
-  if (builtin) return builtin(a, resources);
+  if (builtin) return builtin(a, resources, preview);
   if (tool.startsWith("int_")) {
     for (const r of integrationsOf(resources)) {
       // 工具名 int_<集成 id 后 N 位>_<动作名>：撞名时服务端会用更长的 id 后缀，所以按「id 以中间段结尾」匹配

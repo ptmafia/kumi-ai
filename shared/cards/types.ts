@@ -169,8 +169,27 @@ export type PreviewSpec = {
 };
 
 /** 确认卡上的预览（存进 actions.preview，随 approval_required 发）。review：发起评审（start_review）的确认卡，不是渠道组件 */
+/** 发布应用（publish_app）确认卡的数据（server/engine/apps/publish-preview.ts 生成，src/features/conversation/approvalSummary.ts 按它写「新建」/「更新已有应用「X」」） */
+export type AppPublishPreviewData = {
+  mode: "create" | "update";
+  /** 发布后的显示名 */
+  title: string;
+  /** 地址标识 */
+  address: string;
+  /** 发布后的版本号 */
+  version: number;
+  /** 更新时：被更新的应用现在的名字与版本 */
+  current?: { id: string; name: string; version: number };
+  /** 更新别人的应用时：作者的名字 */
+  owner?: string;
+  /** 工作空间里另一个你看得到的应用也叫这个名字（不拦，只提醒） */
+  sameName?: string;
+  visibility: "private" | "workspace" | "folder";
+};
+
 export type PreviewView = {
-  component: PreviewComponent | "review";
+  /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts） */
+  component: PreviewComponent | "review" | "app_publish";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

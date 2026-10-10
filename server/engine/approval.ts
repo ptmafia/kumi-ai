@@ -256,6 +256,12 @@ export type ApprovalRunInfo = {
   /** 写操作的预览（交互卡片 §3.7.2）：插入确认记录前生成，存进 actions.preview、随 approval_required 发 */
   previewFor?: (toolName: string, args: unknown, context?: ChordContext) => Promise<PreviewView | undefined>;
 };
+/**
+ * 预览函数（ToolContext.previews）抛出它表示「这次调用不能执行」：审批钩子不发确认卡、不等人，
+ * 直接以这个说明拦下调用（模型看到的就是它）。执行时工具自己仍要再查一次（预览与执行之间情况可能变了）。
+ */
+export class CallRefused extends Error {}
+
 export type ApprovalInfoResolver = (
   runId: string,
 ) => ApprovalRunInfo | undefined | Promise<ApprovalRunInfo | undefined>;
@@ -371,6 +377,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       try {
         preview = (await info.previewFor?.(name, args, context)) ?? undefined;
       } catch (e) {
+        // 预览时就确定这次调用不能执行（例如 publish_app 的地址标识被别人的应用占用）：不发确认卡，直接拦下并把原因告诉模型
+        if (e instanceof CallRefused) return { block: { reason: e.message } };
         console.warn("[approval] 预览生成失败：" + (e instanceof Error ? e.message : String(e)));
       }
       // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时

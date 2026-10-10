@@ -15,7 +15,7 @@ import { unzipSync, zipSync } from "fflate";
 import { randomBytes } from "node:crypto";
 import { LessThan } from "typeorm";
 import { repo, isUniqueViolation } from "../db/data-source.ts";
-import { PublishLocks, Workspaces } from "../db/entities.ts";
+import { PublishLocks, Users, Workspaces } from "../db/entities.ts";
 import { INSTANCE_ID } from "./instance";
 import { addResource, audit, fail, resource, resources, sha, toResource, updateResource, type Context } from "../store";
 import { updateAsset } from "../assets/repo";
@@ -499,17 +499,28 @@ async function acquirePublishLock(lockKey: string, signal?: AbortSignal): Promis
 /** 同名判断用的规范化名字：大小写与首尾空白不敏感 */
 const nameKeyOf = (name: string) => String(name).trim().toLowerCase();
 
-async function publishFilesAsAppLocked(
-  ctx: Context,
-  cfg: PublishConfig,
-  name: string,
-  files: Record<string, Uint8Array>,
-  meta: PublishMeta,
-): Promise<Resource<AppAssetData>> {
+/**
+ * 一次发布会落到哪里（确认卡的预览与真正发布用同一个判定）：
+ * - 传了 appId：更新这个应用，要有编辑权限（别人的应用也可以，作者不变）；
+ * - 按地址标识：自己用过这个标识（含改地址前的旧标识）的应用 → 更新它；没有 → 新建；
+ *   标识被工作空间里别人的应用用着 → 拒绝（不悄悄另建一个同标识的应用，也不覆盖别人的应用）：
+ *   能编辑那个应用时告诉 Agent 传 appId，看不到那个应用时不透露它的名字。
+ * 显示名：给了 title 用 title；已有应用沿用原显示名；新应用用 manifest 里的 name，再没有才用地址标识。
+ */
+export type PublishPlan = {
+  mode: "create" | "update";
+  existing?: Resource<AppAssetData>;
+  /** 地址标识（规范化后） */
+  address: string;
+  scriptName: string;
+  /** 发布后的显示名 */
+  title: string;
+};
+export async function planAppPublish(ctx: Context, name: string, o: { appId?: string; title?: string; manifestName?: string }): Promise<PublishPlan> {
   let existing: Resource<AppAssetData> | undefined;
-  if (meta.appId) {
+  if (o.appId) {
     // 按应用发布新版本：要能编辑这个应用；作者、脚本名、名字都沿用原应用
-    const target = (await resource(ctx, meta.appId, "artifact")) as Resource<AppAssetData>;
+    const target = (await resource(ctx, o.appId, "artifact")) as Resource<AppAssetData>;
     if (target.data.format !== "app") fail(400, "appId 不是应用");
     if (target.permission !== "edit" && target.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
     // 下线只有作者能做，重新上线也只能是作者（终审 I2）
@@ -521,20 +532,48 @@ async function publishFilesAsAppLocked(
   if (!existing) {
     // 按「作者 + 规范化的应用名」找已有应用（不依赖脚本名格式：命名规则变了也会更新原应用、沿用原脚本名）
     const apps = await workspaceAppAssets(ctx);
-    existing = apps.find((a) => a.data.ownerId === ctx.userId && (a.data.nameKey === key || a.data.formerNameKeys?.includes(key) || a.data.scriptName === fresh));
+    const usesKey = (a: Resource<AppAssetData>) => a.data.nameKey === key || !!a.data.formerNameKeys?.includes(key);
+    existing = apps.find((a) => a.data.ownerId === ctx.userId && (usesKey(a) || a.data.scriptName === fresh));
     // 脚本名撞上别人的应用（作者哈希碰撞等）：上传之前就拒绝，不覆盖别人的线上内容
     if (apps.some((a) => a.data.scriptName === (existing?.data.scriptName ?? fresh) && a.data.ownerId !== ctx.userId)) fail(409, "应用「{name}」与这个工作空间里其他成员的应用冲突，请换个名字", { name });
+    const taken = existing ? undefined : apps.find((a) => a.data.ownerId !== ctx.userId && usesKey(a));
+    if (taken) {
+      if (!taken.visible) fail(409, "地址标识「{address}」已经被工作空间里其他成员的应用用了：这次不会发布。新应用请换一个地址标识（name）", { address: key });
+      const owner = await repo(Users).findOne({ where: { id: taken.data.ownerId }, select: { id: true, name: true, email: true } });
+      const params = { address: key, app: taken.name, owner: owner?.name || owner?.email || "?", id: taken.id };
+      if (taken.permission === "edit" || taken.permission === "manage")
+        fail(409, "地址标识「{address}」已经被{owner}的应用「{app}」用了：这次不会发布，也不会覆盖它。要更新那个应用，传 appId: \"{id}\" 再发布；要做新应用，换一个地址标识（name）", params);
+      fail(409, "地址标识「{address}」已经被{owner}的应用「{app}」用了，你不能编辑那个应用：这次不会发布。新应用请换一个地址标识（name）", params);
+    }
   }
   const scriptName = existing?.data.scriptName ?? fresh;
+  // 显示名与地址标识分开（K-14）：给了 title 用 title；没给时已有应用保留原显示名（用户可能改过），新应用用 manifest 里的名字，再没有用标识
+  const title = (o.title?.trim() || (existing ? existing.name : o.manifestName?.trim() || name.trim())).slice(0, 120) || scriptName;
+  return { mode: existing ? "update" : "create", ...(existing ? { existing } : {}), address: key, scriptName, title };
+}
+
+async function publishFilesAsAppLocked(
+  ctx: Context,
+  cfg: PublishConfig,
+  name: string,
+  files: Record<string, Uint8Array>,
+  meta: PublishMeta,
+): Promise<Resource<AppAssetData>> {
+  // 新建还是更新哪个应用、能不能发：与确认卡上的预览同一个判定（planAppPublish），在锁里再算一次
+  const plan = await planAppPublish(ctx, name, { appId: meta.appId, title: meta.title, manifestName: meta.manifest?.name });
+  const existing = plan.existing;
+  const key = plan.address;
+  const scriptName = plan.scriptName;
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
   if (!meta.manifest && existing?.data.manifest.tools.length && !files[TOOLS_PATH]) {
     const old = await readAppBundle(ctx, existing.id).catch(() => ({}) as Record<string, Uint8Array>);
     if (old[TOOLS_PATH]) files = { ...files, [TOOLS_PATH]: old[TOOLS_PATH] };
   }
-  // 显示名与地址标识分开（K-14）：给了 title 用 title；没给时已有应用保留原显示名（用户可能改过），新应用用标识
-  const title = (meta.title?.trim() || (existing ? existing.name : name.trim())).slice(0, 120) || scriptName;
-  // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空
-  const manifest = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
+  const title = plan.title;
+  // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空。
+  // manifest.name 跟显示名走：用户起的名字就是应用里各处看到的名字（会话名、「由应用「…」保存」），不留项目里的技术名
+  const base = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
+  const manifest: AppManifest = { ...base, name: title.slice(0, 60) };
   // 数据表结构的变更（docs/superpowers/specs/2026-10-09-app-tables-design.md §5）：会让已有数据不合法的变更不发布（上传之前就拒绝）
   if (existing && manifest.tables?.length) await checkTablesForPublish(`res:${existing.id}`, manifest.tables, { workspaceId: ctx.workspaceId, userId: ctx.userId });
   const iconData = iconDataOf(manifest, files);

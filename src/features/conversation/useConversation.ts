@@ -505,7 +505,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const approvalView = (a: PendingApproval): ApprovalView => ({
     ...approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
-    summary: summarizeApproval(a.tool, a.args, data.resources),
+    summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
   });
   // 重新连接：以接口为准重置（有在途运行就重新订阅）；侧栏的运行状态也可能过期了（例如服务端重启过），一起刷新
   const reconnect = () =>

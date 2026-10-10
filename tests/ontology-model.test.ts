@@ -350,3 +350,27 @@ test("标准读动作：每个平台的动作都在，分页指针以 / 开头",
   assert.equal(standardAction("shopify", "graphql"), undefined, "Shopify 不提供通用 graphql 读动作");
   for (const a of STANDARD_ACTIONS) if (a.page.style !== "none") for (const p of [a.page.param, a.page.next, a.page.hasNext, a.page.total].filter(Boolean)) assert.match(p!, /^\//);
 });
+
+test("lint：类型、关系、指标、约束缺业务说明时各给一条提醒（列出标题），不阻止发布", () => {
+  const d = mut(coreDef(), (x) => {
+    for (const t of x.types) delete t.description;
+    for (const l of x.links) delete l.description;
+    for (const m of x.metrics) if ("name" in m) m.description = "";
+    for (const c of x.constraints) delete c.description;
+  });
+  const miss = lintDef(d).filter((i) => i.code === "lint_no_description");
+  assert.ok(miss.every((i) => i.severity === "warn"));
+  assert.deepEqual(miss.map((i) => i.path), ["types", "links", "metrics", "constraints"].filter((k) => (d as unknown as Record<string, unknown[]>)[k].length));
+  const types = miss.find((i) => i.path === "types")!;
+  assert.equal(types.params?.n, d.types.length);
+  assert.ok(String(types.params?.names).includes(d.types[0].title), "列出的是标题，不是标识");
+  // 都写了说明：没有这条提醒；停用的类型不算
+  const full = mut(d, (x) => {
+    for (const t of x.types) t.description = "业务说明";
+    for (const l of x.links) l.description = "业务说明";
+    for (const m of x.metrics) if ("name" in m) m.description = "业务说明";
+    for (const c of x.constraints) c.description = "业务说明";
+    x.types.push({ ...initiativeType(), name: "old_one", retired: true, description: undefined });
+  });
+  assert.deepEqual(lintDef(full).filter((i) => i.code === "lint_no_description"), []);
+});

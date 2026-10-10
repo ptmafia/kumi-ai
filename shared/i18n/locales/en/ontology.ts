@@ -972,6 +972,11 @@ const dict: Record<string, string> = {
   "上个月的{metric}是多少？": "What was {metric} last month?",
   "最近 4 周每周的{metric}怎么变化？": "How has weekly {metric} changed over the last 4 weeks?",
   "{a}和{b}差多少？": "How far apart are {a} and {b}?",
-  "上周的{metric}是多少？": "What was {metric} last week?"
+  "上周的{metric}是多少？": "What was {metric} last week?",
+  // M1-13 发布检查：缺业务说明（shared/ontology/lint.ts）
+  "{n} 个对象类型还没有业务说明：{names}。补一句话，不懂技术的同事才知道它是什么": "{n} object types have no business description yet: {names}. Add a sentence so non-technical teammates know what each one is",
+  "{n} 条关系还没有业务说明：{names}。补一句话，说清两边为什么连在一起": "{n} links have no business description yet: {names}. Add a sentence on why the two sides are connected",
+  "{n} 个指标还没有业务说明：{names}。补一句话，说清它回答什么问题": "{n} metrics have no business description yet: {names}. Add a sentence on the question each one answers",
+  "{n} 条约束还没有业务说明：{names}。补一句话，说清为什么有这条规定": "{n} constraints have no business description yet: {names}. Add a sentence on why the rule exists"
 };
 export default dict;

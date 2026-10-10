@@ -104,5 +104,18 @@ export function lintDef(def: OntologyDef): Issue[] {
       if (overlap || (samePerspective && sig(a) === sig(b)))
         warn("lint_duplicate_metric", `metrics.${b.name}`, msg("指标「{a}」和「{b}」看起来是同一个指标：如果是另一个口径，在其中一个上写 variantOf、口径标签和原因"), { a: a.name, b: b.name });
     }
+
+  // 9. 缺业务说明（计划 §F.1）：本体也给人看，不懂技术的同事要读得懂。每类一条，列出标题；只提醒，不阻止发布
+  const blank = (s: string | undefined) => !s?.trim();
+  const listed = (xs: { title?: string; name: string }[]) => xs.map((x) => x.title || x.name).join(" · ");
+  const missing: [string, string, { title?: string; name: string }[]][] = [
+    ["types", msg("{n} 个对象类型还没有业务说明：{names}。补一句话，不懂技术的同事才知道它是什么"), types.filter((t) => !t.retired && blank(t.description))],
+    ["links", msg("{n} 条关系还没有业务说明：{names}。补一句话，说清两边为什么连在一起"), links.filter((l) => blank(l.description)).map((l) => ({ name: l.name, title: `${typeTitleOf(types, l.from)} → ${typeTitleOf(types, l.to)}` }))],
+    ["metrics", msg("{n} 个指标还没有业务说明：{names}。补一句话，说清它回答什么问题"), metrics.filter((m) => blank(m.description))],
+    ["constraints", msg("{n} 条约束还没有业务说明：{names}。补一句话，说清为什么有这条规定"), (def.constraints ?? []).filter((c) => blank(c.description)).map((c) => ({ name: c.name, title: c.message }))],
+  ];
+  for (const [path, message, xs] of missing) if (xs.length) warn("lint_no_description", path, message, { n: xs.length, names: listed(xs) });
   return out;
 }
+
+const typeTitleOf = (types: { name: string; title?: string }[], name: string) => types.find((t) => t.name === name)?.title || name;

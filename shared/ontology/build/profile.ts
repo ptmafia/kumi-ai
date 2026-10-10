@@ -7,7 +7,7 @@
  *   要给人预览时另外传 samples，取前几个值（个人信息打码），这部分只在会话里用，不落盘（storedProfile 会去掉）。
  * 给人看的说明（notes）是 msg() 源文案 + 参数，三语字典在 shared/i18n/locales/{en,ja}/ontology.ts。
  */
-import { msg, type Params } from "../../i18n/index.ts";
+import { hasTranslation, msg, translate, type Locale, type Params } from "../../i18n/index.ts";
 import { nameLooksPersonal } from "../classify.ts";
 import { maskPii } from "../pii.ts";
 import { applyMap } from "../map-expr.ts";
@@ -15,6 +15,21 @@ import type { MapExpr, PiiLevel, PropertyType } from "../types.ts";
 import { formatOf, parseBooleanLike, parseDateLike, parseNumberLike, TOTAL_LABEL, type Cell, type DateFormat, type FormatTag } from "./values.ts";
 
 export type BuildNote = { message: string; params?: Params };
+
+/**
+ * 把说明翻成某种语言的一句话。参数里也可能是源文案（「数字」「邮箱」「本体」这类词），一起翻；
+ * 英文里列表的「、」换成「, 」。构建助手的工具结果、界面都用它（或者界面自己 t(message, params) 后同样处理参数）。
+ */
+export function noteText(note: BuildNote, locale: Locale): string {
+  if (!note.params || locale === "zh") return translate(locale, note.message, note.params);
+  const params: Params = {};
+  for (const [k, v] of Object.entries(note.params)) {
+    if (typeof v !== "string") params[k] = v;
+    else if (hasTranslation(locale, v)) params[k] = translate(locale, v);
+    else params[k] = locale === "en" ? v.replace(/、/g, ", ") : v;
+  }
+  return translate(locale, note.message, params);
+}
 
 export type ValueKind = "empty" | "number" | "currency" | "percent" | "date" | "datetime" | "date_range" | "boolean" | "email" | "url" | "phone" | "text";
 

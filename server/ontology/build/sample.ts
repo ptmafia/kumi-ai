@@ -55,7 +55,7 @@ export type SampleResult = {
 async function findIntegration(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
   const all = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
   const hit = all.find((r) => r.id === ref) ?? all.find((r) => r.data?.slug === ref);
-  if (!hit) fail(404, msg("还没有集成「{integration}」：先让集成构建助手建好并连接"), { integration: ref }, { code: "integration_missing" });
+  if (!hit) fail(404, "还没有集成「{integration}」：先让集成构建助手建好并连接", { integration: ref }, { code: "integration_missing" });
   return hit!;
 }
 
@@ -83,7 +83,7 @@ function maskFlat(rec: Record<string, unknown>): Record<string, unknown> {
 
 export async function sampleSource(ctx: Context, o: SampleInput): Promise<SampleResult> {
   const integ = await findIntegration(ctx, o.integration);
-  if (!integ.data.actions?.some((a) => a.name === o.action)) fail(400, msg("集成「{name}」没有读动作「{action}」：让集成构建助手补上"), { name: integ.name, action: o.action }, { code: "action_missing" });
+  if (!integ.data.actions?.some((a) => a.name === o.action)) fail(400, "集成「{name}」没有读动作「{action}」：让集成构建助手补上", { name: integ.name, action: o.action }, { code: "action_missing" });
   let range = o.range;
   if (!range && templateVars(o.input ?? {}).some((v) => v.startsWith("range."))) {
     const today = dateInZone(Date.now(), o.timezone || "UTC");
@@ -96,18 +96,18 @@ export async function sampleSource(ctx: Context, o: SampleInput): Promise<Sample
   } catch (e) {
     if (!(e instanceof ExprError)) throw e;
     const name = String(e.params?.name ?? "");
-    if (name.startsWith("setting.")) fail(400, msg("要先在本体设置里填「{setting}」才能取样"), { setting: name.slice(8) }, { code: "missing_setting" });
-    fail(400, e.message, e.params as Params, { code: "bad_input" });
+    if (name.startsWith("setting.")) fail(400, "要先在本体设置里填「{setting}」才能取样", { setting: name.slice(8) }, { code: "missing_setting" });
+    throw new ApiError(400, e.message, { params: e.params as Params, code: "bad_input" });
   }
   let res;
   try {
     res = await callIntegration(ctx, integ, o.action, input, { signal: o.signal });
   } catch (e) {
-    if (e instanceof ApiError && e.code === "integration_not_connected") fail(409, msg("「{name}」还没连接：连接账号后再取样"), { name: integ.name }, { code: "integration_not_connected" });
+    if (e instanceof ApiError && e.code === "integration_not_connected") fail(409, "「{name}」还没连接：连接账号后再取样", { name: integ.name }, { code: "integration_not_connected" });
     throw e;
   }
-  if (!res.ok) fail(502, msg("「{name}」返回了错误（HTTP {status}），这次没取到样本"), { name: integ.name, status: res.status }, { code: "platform_error" });
-  if (res.truncated) fail(502, msg("「{name}」单次返回超过 256 KB：缩小日期范围或减少字段再取样"), { name: integ.name }, { code: "too_large" });
+  if (!res.ok) fail(502, "「{name}」返回了错误（HTTP {status}），这次没取到样本", { name: integ.name, status: res.status }, { code: "platform_error" });
+  if (res.truncated) fail(502, "「{name}」单次返回超过 256 KB：缩小日期范围或减少字段再取样", { name: integ.name }, { code: "too_large" });
   const items = o.items ?? guessItems(res.data) ?? "";
   const raw = getPointer(res.data, items);
   const records: unknown[] = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];

@@ -6,7 +6,6 @@
  * 读不了时抛 ApiError（业务语言，三语）。
  */
 import { fail } from "../../store";
-import { msg } from "../../../shared/i18n/index.ts";
 import { readTable, tableFormatOf, TABLE_MAX_FILE_BYTES, TABLE_MAX_ROWS, type Cell } from "../../engine/tabular.ts";
 
 export type TableEncoding = "utf-8" | "utf-16le" | "utf-16be" | "gb18030" | "shift_jis";
@@ -68,8 +67,8 @@ export function toUtf8(bytes: Uint8Array, encoding: TableEncoding): Uint8Array {
 /** 读整张表。sheet：Excel 的工作表名（不给读第一个） */
 export function readFullTable(file: UploadedFile, o: { sheet?: string; maxRows?: number } = {}): FullTable {
   const format = tableFormatOf(file);
-  if (!format) fail(400, msg("「{name}」不是表格文件：请上传 CSV、TSV 或 Excel（.xlsx）"), { name: file.name }, { code: "not_a_table" });
-  if (file.bytes.length > TABLE_MAX_FILE_BYTES) fail(400, msg("文件超过 {mb} MB，请拆成几个小文件再上传"), { mb: TABLE_MAX_FILE_BYTES / 1024 / 1024 }, { code: "file_too_large" });
+  if (!format) fail(400, "「{name}」不是表格文件：请上传 CSV、TSV 或 Excel（.xlsx）", { name: file.name }, { code: "not_a_table" });
+  if (file.bytes.length > TABLE_MAX_FILE_BYTES) fail(400, "文件超过 {mb} MB，请拆成几个小文件再上传", { mb: TABLE_MAX_FILE_BYTES / 1024 / 1024 }, { code: "file_too_large" });
   let bytes = file.bytes;
   let encoding: TableEncoding | undefined;
   if (format === "csv" || format === "tsv") {
@@ -84,10 +83,10 @@ export function readFullTable(file: UploadedFile, o: { sheet?: string; maxRows?:
     first = readTable(src, { sheet: o.sheet, limit: TABLE_MAX_ROWS });
   } catch (e) {
     const m = (e as Error).message;
-    if (/工作表/.test(m) && o.sheet) fail(400, msg("「{name}」里没有工作表「{sheet}」"), { name: file.name, sheet: o.sheet }, { code: "no_sheet" });
-    fail(400, msg("「{name}」读不出来：文件可能损坏，或者不是它的扩展名所说的格式"), { name: file.name }, { code: "unreadable" });
+    if (/工作表/.test(m) && o.sheet) fail(400, "「{name}」里没有工作表「{sheet}」", { name: file.name, sheet: o.sheet }, { code: "no_sheet" });
+    fail(400, "「{name}」读不出来：文件可能损坏，或者不是它的扩展名所说的格式", { name: file.name }, { code: "unreadable" });
   }
-  if (first.type === "json") fail(400, msg("「{name}」不是表格形状：JSON 要是一组记录（对象数组）"), { name: file.name }, { code: "not_a_table" });
+  if (first.type === "json") fail(400, "「{name}」不是表格形状：JSON 要是一组记录（对象数组）", { name: file.name }, { code: "not_a_table" });
   rows.push(...first.rows);
   let offset = first.offset + first.rows.length;
   while (offset < first.totalRows && rows.length < max) {

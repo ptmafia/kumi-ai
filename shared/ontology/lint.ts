@@ -6,6 +6,7 @@
 import { msg } from "../i18n/index.ts";
 import { issue, type Issue } from "./issues.ts";
 import { isMetricReuse, type MetricDef, type OntologyDef } from "./types.ts";
+import { sourcePlatform } from "./standard-actions.ts";
 
 /** 含糊命名：只看名字本身（不含前缀） */
 export const VAGUE_NAMES = new Set(["value", "type", "date", "data", "info", "item", "items", "field", "misc", "other", "temp", "tmp", "flag", "number"]);
@@ -115,6 +116,55 @@ export function lintDef(def: OntologyDef): Issue[] {
     ["constraints", msg("{n} 条约束还没有业务说明：{names}。补一句话，说清为什么有这条规定"), (def.constraints ?? []).filter((c) => blank(c.description)).map((c) => ({ name: c.name, title: c.message }))],
   ];
   for (const [path, message, xs] of missing) if (xs.length) warn("lint_no_description", path, message, { n: xs.length, names: listed(xs) });
+
+  // 10. 系统孤岛（计划 M2-3；构建调研 §4.1「推断出来的是源数据的形状」）：两个类型的主键和标题属性一样、属性也大半相同，
+  //     多半是同一种东西按平台各建了一个。应该合成一个类型，各平台作为它的不同来源
+  const keyOf = (t: { primaryKey?: string[]; titleProperty?: string }) => `${[...(t.primaryKey ?? [])].sort().join(",")}|${t.titleProperty ?? ""}`;
+  const live = types.filter((t) => !t.retired && t.primaryKey?.length && t.primaryKey[0] !== "_auto");
+  for (let i = 0; i < live.length; i++)
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i];
+      const b = live[j];
+      if (keyOf(a) !== keyOf(b) || (a.kind ?? "entity") !== (b.kind ?? "entity")) continue;
+      const pa = new Set((a.properties ?? []).map((p) => p.name));
+      const pb = (b.properties ?? []).map((p) => p.name);
+      const inter = pb.filter((n) => pa.has(n)).length;
+      if (inter / (pa.size + pb.length - inter || 1) >= 0.6)
+        warn("lint_silo", `types.${b.name}`, msg("「{a}」和「{b}」的编号、名称和属性几乎一样，像是同一种东西建了两次：合成一个类型，各平台作为它的不同来源"), { a: a.title || a.name, b: b.title || b.name });
+    }
+
+  // 11. 冗余属性：同一类型里两个属性标题一样，或者在每个来源里都取自同一个字段
+  for (const t of types) {
+    const props = (t.properties ?? []).filter((p) => !p.retired);
+    const sources = t.sources ?? [];
+    for (let i = 0; i < props.length; i++)
+      for (let j = i + 1; j < props.length; j++) {
+        const a = props[i];
+        const b = props[j];
+        const sameTitle = !!a.title?.trim() && a.title.trim().toLowerCase() === b.title?.trim().toLowerCase();
+        const sameSource = sources.length > 0 && sources.every((s) => s.map?.[a.name] !== undefined && JSON.stringify(s.map[a.name]) === JSON.stringify(s.map?.[b.name]));
+        if (sameTitle || sameSource)
+          warn("lint_redundant_property", `types.${t.name}.properties.${b.name}`, sameTitle ? msg("「{type}」里「{a}」和「{b}」标题一样，看起来是重复的属性：留一个，或者改个能区分的标题") : msg("「{type}」里「{a}」和「{b}」取自来源的同一个字段，是重复的属性：留一个就够了"), { type: t.title || t.name, a: a.name, b: b.name });
+      }
+  }
+
+  // 12. 指标缺回补窗口说明：Meta、Google Ads、GA4 最近几天的数字之后还会变（归因回补、数据处理延迟），
+  //     说明里没提的话，Agent 回答「昨天」时不会提醒
+  const RESTATING = new Set(["meta", "google_ads", "ga4"]);
+  const BACKFILL_WORDS = /(回补|回溯|还会变|会变化|会更新|会修正|restat|backfill|retroactiv|change later|遡及|変動|確定前|あとで変わ)/i;
+  const typePlatforms = (name: string | undefined) => {
+    const t = types.find((x) => x.name === name || local(x.name) === name);
+    return (t?.sources ?? []).map((s) => sourcePlatform(s));
+  };
+  const guidanceText = (def.guidance ?? []).map((g) => g.text ?? "").join("\n");
+  const restating = metrics.filter((m) => {
+    const ms = [m.measure, m.numerator, m.denominator].filter(Boolean).map((n) => measures.find((x) => x.name === n || x.name === local(n!)));
+    const platforms = ms.flatMap((x) => typePlatforms(x?.on));
+    if (!platforms.some((p) => RESTATING.has(p))) return false;
+    return !BACKFILL_WORDS.test(m.description ?? "") && !BACKFILL_WORDS.test(guidanceText);
+  });
+  if (restating.length)
+    warn("lint_no_backfill_note", "metrics", msg("{n} 个指标的数据来自广告平台或 GA4，最近几天的数字之后还会变（平台回补）：{names}。在指标说明或本体说明里写一句，Agent 回答最近几天的数时才会提醒"), { n: restating.length, names: listed(restating) });
   return out;
 }
 

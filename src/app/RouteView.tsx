@@ -111,7 +111,7 @@ function RouteSwitch({
     case "ontology":
       return <OntologyPage key={ws} data={data} />;
     case "ontologyCore":
-      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} data={data} />;
+      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} settings={route.settings} data={data} />;
     case "ontologyScene":
       return <OntologyDetailPage key={route.id} ontologyRef={route.id} tab={route.tab} type={route.type} oid={route.oid} data={data} />;
     case "review":

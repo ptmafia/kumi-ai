@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowRight, RotateCw, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, RotateCw, Settings2, Sparkles } from "lucide-react";
+import { openSettings } from "./settingsModel";
 import { go } from "@/app/useRoute";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { openIntegrationAssistant } from "@/features/connections/integrations/ap
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { buildPrefill, nextLabel, type LiveNext, type Problem } from "./metricsModel";
 
-/** 下一步：缺集成 → 集成构建助手（预填平台与标准读动作）；没连接 / 凭据失效 → 去连接；动作有问题 → 去检查集成；临时错误 → 重试 */
+/** 下一步：缺集成 → 集成构建助手（预填平台与标准读动作）；没连接 / 凭据失效 → 去连接；动作有问题 → 去检查集成；缺设置 → 去填写（打开本体设置并定位到这一项）；临时错误 → 重试 */
 export function NextButton({ next, def, core, onRetry }: { next: LiveNext; def: OntologyDef | null; core: OntologyDef | null; onRetry?: () => void }) {
   switch (next.kind) {
     case "build_integration":
@@ -33,6 +34,13 @@ export function NextButton({ next, def, core, onRetry }: { next: LiveNext; def: 
           }
         >
           <ArrowRight />
+          {nextLabel(next)}
+        </Button>
+      );
+    case "settings":
+      return (
+        <Button size="sm" variant="secondary" data-ontology-next="settings" data-ontology-next-setting={next.setting} onClick={() => openSettings(next.setting)}>
+          <Settings2 />
           {nextLabel(next)}
         </Button>
       );

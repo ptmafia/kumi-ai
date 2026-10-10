@@ -126,7 +126,7 @@ function fitRows<T extends { rows: unknown[] }>(out: T & { truncated?: boolean; 
 
 // ---------------------------------------------------------------- 错误：怎么如实告诉用户、下一步
 
-function nextText(next: LiveNext | undefined): string {
+export function nextText(next: LiveNext | undefined): string {
   if (!next) return "";
   switch (next.kind) {
     case "build_integration":

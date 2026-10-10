@@ -1,12 +1,14 @@
 import { memo, useState, type ReactNode } from "react";
-import { Check, ChevronRight, Minus, X } from "lucide-react";
+import { Check, ChevronRight, Minus, Settings2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { JsonView } from "@/components/JsonView";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { summarizeSteps } from "./model";
 import { parseHttpFailure, stepSummary } from "./stepSummary";
 import type { Step, StepStatus } from "./types";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
+import { openSettings, settingGapsIn } from "@/features/ontology/settingsModel";
 
 const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
 const STATUS_TEXT: Record<StepStatus, string> = { running: t("进行中"), done: t("完成"), error: t("失败"), awaiting: t("等待确认"), stopped: t("未完成") };
@@ -43,6 +45,8 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(defaultRaw);
   const http = step.status === "error" ? parseHttpFailure(step.result) : null;
+  // 本体步骤缺设置（实时查询要用的账号 ID 等还没填）：给「去填写」，打开共享核心的本体设置并定位到这一项
+  const gaps = step.kind === "ontology" && step.result !== undefined ? settingGapsIn(step.result) : [];
   return (
     <li className="flex flex-col" data-step-status={step.status}>
       <button
@@ -71,6 +75,15 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
         <div className="my-1 ml-6 flex flex-col gap-1.5">
           <p className={cn("m-0 text-ui break-words", step.status === "error" ? "text-err-fg" : "text-ink-2")}>{stepSummary(step)}</p>
           {http?.platformMessage && <p className="m-0 text-caption break-words text-ink-3">{t("平台说明：{message}", { message: http.platformMessage })}</p>}
+          {gaps.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2" data-step-setting-gaps>
+              <span className="text-caption text-ink-3">{t("本体设置里还没填：{keys}", { keys: joinList(gaps) })}</span>
+              <Button size="sm" variant="secondary" data-ontology-next="settings" data-ontology-next-setting={gaps[0]} onClick={() => openSettings(gaps[0])}>
+                <Settings2 />
+                {t("去填写")}
+              </Button>
+            </div>
+          )}
           <button
             type="button"
             aria-expanded={raw}

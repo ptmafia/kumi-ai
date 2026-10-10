@@ -305,7 +305,7 @@ export function nextLabel(n: LiveNext): string {
     case "fix_integration":
       return t("去检查集成");
     case "settings":
-      return t("去填设置");
+      return t("去填写");
     case "retry":
       return t("重试");
   }

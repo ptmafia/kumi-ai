@@ -22,6 +22,7 @@ import { ImportDialog } from "./ImportDialog";
 import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
 import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
+import { OntologySettingsDrawer } from "./OntologySettingsDrawer";
 import { PublishDialog } from "./PublishDialog";
 import { StartDialog } from "./StartDialog";
 import { ONTOLOGY_TAB_HELP, ONTOLOGY_TAB_SOURCE } from "./tabs";
@@ -40,9 +41,25 @@ type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delet
 /**
  * 共享核心页 #/ontology/core 与场景页 #/ontology/:id（设计 §5.1，计划 M1-9）：同一套页签，差别写在每个页签里。
  * 页头：名称 + 状态 + 版本 + 只实时查询（场景另有「引用核心 vN」）；右侧「发布」（有未发布的修改时）和 ⋯
- * （版本历史、导入定义、导出定义、转移所有权（场景）、删除）。
+ * （版本历史、导入定义、导出定义、转移所有权（场景）、删除）。本体设置（时区、币种、来源参数）从概览页签的「设置」一节打开，
+ * 各处「去填写」也打开它（地址 ?settings=<设置项>，只在共享核心上）。
  */
-export function OntologyDetailPage({ ontologyRef, tab = "overview", type, oid, data }: { ontologyRef: string; tab?: OntologyTab; type?: string; oid?: string; data: Bootstrap }) {
+export function OntologyDetailPage({
+  ontologyRef,
+  tab = "overview",
+  type,
+  oid,
+  settings,
+  data,
+}: {
+  ontologyRef: string;
+  tab?: OntologyTab;
+  type?: string;
+  oid?: string;
+  /** 打开本体设置（共享核心；值是要定位的设置项） */
+  settings?: string;
+  data: Bootstrap;
+}) {
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [core, setCore] = useState<OntologyDef | null>(null);
@@ -76,6 +93,8 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", type, oid, d
     return layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...q } : { name: "ontologyScene" as const, id: ontologyRef, ...q };
   };
   const setTab = (next: OntologyTab) => go(routeOf(next));
+  /** 本体设置：就地打开 / 关闭（地址带 ?settings=，替换当前地址；保留页签与实例） */
+  const settingsRoute = (open: boolean) => replaceRoute({ ...routeOf(tab, { type, oid }), ...(open ? { settings: "" } : {}) });
   /** 实例页签：选类型、开关实例抽屉（换类型是新的一步，开关抽屉替换当前地址，不堆历史） */
   const objectsRoute = (o: { type?: string; oid?: string }, replace = false) => (replace ? replaceRoute(routeOf("objects", o)) : go(routeOf("objects", o)));
 
@@ -231,6 +250,7 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", type, oid, d
               onStart={() => setPending("start")}
               onImport={() => setPending("import")}
               onVersions={() => setPending("versions")}
+              onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
             />
           )}
           {tab === "types" && (
@@ -273,6 +293,7 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", type, oid, d
         </TabsContent>
       </Tabs>
 
+      {settings !== undefined && isCore && <OntologySettingsDrawer detail={detail} focus={settings || undefined} onClose={() => settingsRoute(false)} onSaved={onDetail} />}
       {pending === "publish" && <PublishDialog detail={detail} onClose={() => setPending(null)} onPublished={onDetail} />}
       {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
       {pending === "import" && (

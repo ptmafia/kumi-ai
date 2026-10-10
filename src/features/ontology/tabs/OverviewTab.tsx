@@ -1,22 +1,23 @@
 import { useEffect, useState } from "react";
-import { FileJson, Network, Sparkles } from "lucide-react";
+import { AlertTriangle, FileJson, Network, Settings2, Sparkles } from "lucide-react";
 import { go } from "@/app/useRoute";
 import type { OntologyTab } from "@/app/routes";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 import type { ChangeOp } from "../../../../shared/ontology/types.ts";
 import { loadVersions } from "../api";
 import { DraftDiff } from "../DraftDiff";
 import { COUNT, VERSION_KIND_LABEL, detailStatus, publishBlockedReason } from "../model";
 import { SectionHead } from "../parts";
+import { settingFields } from "../settingsModel";
 import { ONTOLOGY_TAB_SOURCE } from "../tabs";
 import type { OntologyDetail, VersionEntry } from "../types";
 
 /**
  * 概览页签（设计 §5.1 第 1 条）：计数（点了去对应页签）、未发布的修改（草稿差异 + 发布）、共享核心（场景页）、
- * 绑定的 Agent、最近版本。还是空的时只有一个主按钮：核心「用营销起步模板开始」，场景「导入定义」。
+ * 设置（时区、币种、来源参数缺几项，计划 M1-12）、绑定的 Agent、最近版本。还是空的时只有一个主按钮：核心「用营销起步模板开始」，场景「导入定义」。
  */
 export function OverviewTab({
   detail,
@@ -25,6 +26,7 @@ export function OverviewTab({
   onStart,
   onImport,
   onVersions,
+  onSettings,
 }: {
   detail: OntologyDetail;
   changes: ChangeOp[];
@@ -32,6 +34,8 @@ export function OverviewTab({
   onStart: () => void;
   onImport: () => void;
   onVersions: () => void;
+  /** 打开本体设置（场景页去共享核心的设置） */
+  onSettings: () => void;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -123,6 +127,8 @@ export function OverviewTab({
         </section>
       )}
 
+      <SettingsSummary detail={detail} onSettings={onSettings} />
+
       <section className="flex flex-col gap-2">
         <SectionHead title={t("绑定的 Agent")} />
         {detail.boundAgents.length ? (
@@ -170,5 +176,46 @@ export function OverviewTab({
         )}
       </section>
     </div>
+  );
+}
+
+/** 「设置」一节：共享核心写时区、币种、来源参数缺几项 + 「编辑设置」；场景说明用共享核心的设置 */
+function SettingsSummary({ detail, onSettings }: { detail: OntologyDetail; onSettings: () => void }) {
+  const core = detail.data.layer === "core";
+  const s = detail.data.settings;
+  const fields = core ? settingFields([detail.data.draft, detail.data.published], s?.values ?? {}) : [];
+  const required = fields.filter((f) => f.required);
+  const missing = required.filter((f) => f.missing);
+  return (
+    <section className="flex flex-col gap-2" data-ontology-settings-summary>
+      <SectionHead
+        title={t("设置")}
+        actions={
+          <Button variant="secondary" size="sm" onClick={onSettings} data-ontology-settings-open>
+            <Settings2 />
+            {!core ? t("打开共享核心的设置") : detail.canEdit ? (missing.length ? t("去填写") : t("编辑设置")) : t("查看设置")}
+          </Button>
+        }
+      />
+      {core ? (
+        <>
+          <p className="m-0 text-ui text-ink-2">
+            {t("时区 {tz} · 币种 {currency}", { tz: s?.timezone || "UTC", currency: s?.currency || "USD" })}
+            {required.length > 0 && <> · {t("来源参数 {n} 项", { n: required.length })}</>}
+          </p>
+          {missing.length > 0 && (
+            <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
+              <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                {t("还有 {n} 项没填：{keys}。没填时，用到它们的实时查询会失败。", { n: missing.length, keys: joinList(missing.map((f) => f.key)) })}
+              </span>
+            </p>
+          )}
+          <p className="m-0 text-caption text-ink-3">{t("设置保存后立即生效，不用重新发布。")}</p>
+        </>
+      ) : (
+        <p className="m-0 text-ui text-ink-3">{t("场景用共享核心的时区、币种和来源参数。")}</p>
+      )}
+    </section>
   );
 }

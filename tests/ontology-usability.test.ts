@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 
 // ---------------------------------------------------------------- 确认卡：标题与「本体动作 · 改预算」框不重复
 
@@ -90,4 +91,67 @@ test("卡片口径的提示文字：当前已是 vN、取不到时注明", async
   assert.equal(cardMetricNote({ mode: "card", cardVersion: 1, currentVersion: 2 }), "这是卡片计算时的口径 v1。当前已是 v2。");
   assert.equal(cardMetricNote({ mode: "fallback", cardVersion: 1, currentVersion: 2 }), "取不到卡片计算时的口径 v1，下面是当前的 v2。");
   assert.equal(cardMetricNote({ mode: "current", cardVersion: 2, currentVersion: 2 }), null);
+});
+
+// ---------------------------------------------------------------- 本体设置：按定义里引用的设置项生成表单
+
+const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8"));
+
+test("设置项从定义里读：来源绑定引用的 {{setting.x}} → 字段名、用在哪个集成的哪个参数、哪些类型、必填", async () => {
+  const { settingFields } = await import("../src/features/ontology/settingsModel.ts");
+  const f = settingFields([dtc, null], { google_customer_id: "123", old_key: "x" });
+  assert.deepEqual(f.map((x) => x.key), ["meta_account_id", "google_customer_id", "ga4_property_id", "old_key"]);
+  const meta = f[0];
+  assert.equal(meta.required, true);
+  assert.equal(meta.missing, true);
+  assert.deepEqual(meta.uses.map((u) => u.integration), ["meta-ads"]);
+  assert.deepEqual(meta.uses[0].params, ["ad_account_id"]);
+  assert.ok(meta.uses[0].types.length >= 2, "广告活动、每日花费都用它");
+  assert.equal(f[1].missing, false);
+  assert.equal(f[3].required, false, "定义里没有来源用它的旧值：可选，可以清掉");
+  // 要定位的设置项不在定义里（例如场景的来源用到）：也加进来
+  const extra = settingFields([dtc], {}, "scene_only");
+  assert.equal(extra.at(-1)?.key, "scene_only");
+  assert.equal(extra.at(-1)?.required, true);
+});
+
+test("设置项的说明：调用哪个集成时填进哪个参数、用于哪些类型", async () => {
+  const { settingFields, settingHelp } = await import("../src/features/ontology/settingsModel.ts");
+  const [meta] = settingFields([dtc], {});
+  assert.match(settingHelp(meta), /^调用 meta-ads 时填进参数 ad_account_id · 用于 .*广告活动/);
+  const [, , , old] = settingFields([dtc], { old_key: "x" });
+  assert.equal(settingHelp(old), "定义里已经没有来源用它，可以清空。");
+});
+
+test("会话步骤里的「去填写」：从工具结果里认出缺的设置项（错误与部分来源失败的说明都认）", async () => {
+  const { settingGapsIn } = await import("../src/features/ontology/settingsModel.ts");
+  const { nextText } = await import("../server/ontology/tools.ts");
+  const text = "实时查询失败：Meta：来源「meta_insights」要用设置「meta_account_id」，本体设置里还没填（" + nextText({ kind: "settings", setting: "meta_account_id" }) + "）";
+  assert.deepEqual(settingGapsIn(text), ["meta_account_id"]);
+  assert.deepEqual(settingGapsIn({ answerNotes: [nextText({ kind: "settings", setting: "ga4_property_id" }), nextText({ kind: "settings", setting: "ga4_property_id" })] }), ["ga4_property_id"]);
+  assert.deepEqual(settingGapsIn("没有问题"), []);
+});
+
+test("「去填写」按钮：下一步是缺设置时打开共享核心的本体设置并定位到缺的那一项", async () => {
+  const { nextLabel } = await import("../src/features/ontology/metricsModel.ts");
+  assert.equal(nextLabel({ kind: "settings", setting: "meta_account_id" }), "去填写");
+  const { settingsRoute } = await import("../src/features/ontology/settingsModel.ts");
+  assert.deepEqual(settingsRoute("meta_account_id", { name: "ontologyCore", tab: "objects", type: "ad_spend_daily" }), { name: "ontologyCore", tab: "objects", type: "ad_spend_daily", settings: "meta_account_id" });
+  assert.deepEqual(settingsRoute("meta_account_id", { name: "ontologyScene", id: "s1" }), { name: "ontologyCore", settings: "meta_account_id" });
+  assert.deepEqual(settingsRoute("x", { name: "conversation", sessionId: "c1" } as never), { name: "ontologyCore", settings: "x" });
+});
+
+test("本体设置表单：字段来自定义，缺的那一项标出来；保存后立即生效、不用重新发布写在说明里；成员只读", async () => {
+  const { SettingsForm } = await import("../src/features/ontology/OntologySettingsDrawer.tsx");
+  const fields = (await import("../src/features/ontology/settingsModel.ts")).settingFields([dtc], {});
+  const props = { fields, values: {}, timezone: "UTC", currency: "USD", focus: "meta_account_id", canEdit: true, onValue: () => {}, onTimezone: () => {}, onCurrency: () => {} };
+  const html = renderToStaticMarkup(h(SettingsForm, props));
+  assert.match(html, /data-ontology-setting="meta_account_id"/);
+  assert.match(html, /data-ontology-setting="ga4_property_id"/);
+  assert.match(html, /调用 meta-ads 时填进参数 ad_account_id/);
+  assert.match(html, /aria-invalid="true"/, "要定位的缺项标红");
+  assert.match(html, /时区/);
+  assert.match(html, /币种/);
+  const ro = renderToStaticMarkup(h(SettingsForm, { ...props, canEdit: false }));
+  assert.match(ro, /disabled=""/);
 });

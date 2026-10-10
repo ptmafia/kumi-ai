@@ -208,6 +208,21 @@ test("设置：编辑者能改时区等；个人信息名单只有所有者能�
   assert.ok(actions.includes("ontology.pii_access"));
 });
 
+test("设置（界面的本体设置表单走这里）：保存后立即生效，不进草稿、不改发布状态和版本；来源参数整组替换（清空的项去掉）；成员不能改", async () => {
+  const before = (await call(ALICE, "/ontology/core")).body;
+  const s = await call(ALICE, "/ontology/core", "PATCH", { settings: { values: { meta_account_id: "act_2", google_customer_id: "123" }, timezone: "Asia/Shanghai", currency: "CNY" } });
+  assert.equal(s.status, 200, JSON.stringify(s.body));
+  assert.deepEqual(s.body.data.settings.values, { meta_account_id: "act_2", google_customer_id: "123" });
+  assert.equal(s.body.data.draftHash, before.data.draftHash, "草稿不变");
+  assert.equal(s.body.data.v, before.data.v, "不发布新版本");
+  assert.equal(s.body.data.publishedHash, before.data.publishedHash);
+  const cleared = await call(ALICE, "/ontology/core", "PATCH", { settings: { values: { meta_account_id: "act_2" } } });
+  assert.deepEqual(cleared.body.data.settings.values, { meta_account_id: "act_2" }, "没给的项清掉");
+  assert.equal(cleared.body.data.settings.timezone, "Asia/Shanghai", "没给的设置保持原样");
+  assert.equal((await call(MIA, "/ontology/core", "PATCH", { settings: { values: { meta_account_id: "x" } } })).status, 403);
+  assert.equal((await call(MIA, "/ontology/core")).body.data.settings.values.meta_account_id, "act_2", "成员能看到设置");
+});
+
 test("通用 /resources 接口拒绝本体：400 use_ontology_api", async () => {
   const coreId = (await call(OWNER, "/ontology")).body.core.id;
   const created = await call(OWNER, "/resources", "POST", { kind: "ontology", name: "x", data: {} });

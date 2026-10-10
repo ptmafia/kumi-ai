@@ -3,7 +3,7 @@
  */
 import { api, del, patch, post } from "@/api";
 import type { ApiError } from "@/lib/apiClient";
-import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
 import type { ChangeOp } from "../../../shared/ontology/types.ts";
 import type { ConstraintViolations, LiveResult, MetricResult, ObjectRow, ObjectViolation, OntologyDetail, OntologyOverview, PublishCheck, RelatedGroup, VersionEntry } from "./types";
 
@@ -15,7 +15,7 @@ export const loadVersions = (ref: string) => api<VersionEntry[]>(`/ontology/${en
 export const loadPublishCheck = (ref: string) => api<PublishCheck>(`/ontology/${enc(ref)}/publish-check`);
 
 export const createScenario = (b: { name: string; slug: string; description?: string; uses?: string[] }) => post<OntologyDetail>("/ontology/scenarios", b);
-export const patchOntology = (ref: string, b: { name?: string; description?: string; ownerId?: string }) => patch<OntologyDetail>(`/ontology/${enc(ref)}`, b);
+export const patchOntology = (ref: string, b: { name?: string; description?: string; ownerId?: string; settings?: Partial<OntologySettings> }) => patch<OntologyDetail>(`/ontology/${enc(ref)}`, b);
 export const deleteOntology = (ref: string) => del(`/ontology/${enc(ref)}`);
 
 export const importDefinition = (ref: string, definition: OntologyDef, expectedDraftHash: string) =>

@@ -43,7 +43,7 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string }
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
@@ -214,7 +214,9 @@ function parse(raw: string): Route {
       const oid = qs.get("oid");
       // 类型与实例只在实例页签里有意义
       const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...(tab === "objects" && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
-      return seg[1] === "core" ? { name: "ontologyCore", ...t } : { name: "ontologyScene", id: seg[1], ...t };
+      // 本体设置只在共享核心上（场景用核心的设置）
+      const settings = qs.get("settings");
+      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}) } : { name: "ontologyScene", id: seg[1], ...t };
     }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
@@ -232,13 +234,17 @@ function parse(raw: string): Route {
   }
 }
 
-/** 本体页的查询串：?tab=，实例页签另带 &type=&oid= */
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string }): string {
-  if (!r.tab || r.tab === "overview") return "";
-  const p = new URLSearchParams({ tab: r.tab });
-  if (r.tab === "objects" && r.type) {
-    p.set("type", r.type);
-    if (r.oid) p.set("oid", r.oid);
+/** 本体页的查询串：?tab=，实例页签另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string }): string {
+  const p = new URLSearchParams();
+  if (r.tab && r.tab !== "overview") {
+    p.set("tab", r.tab);
+    if (r.tab === "objects" && r.type) {
+      p.set("type", r.type);
+      if (r.oid) p.set("oid", r.oid);
+    }
   }
-  return `?${p.toString()}`;
+  if (r.settings !== undefined) p.set("settings", r.settings);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
 }

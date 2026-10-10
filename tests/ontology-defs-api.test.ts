@@ -186,6 +186,11 @@ test("场景：建、改名、转移负责人、删除进回收站；核心有�
   // 审计
   const actions = (await findRows("audit", { workspaceId: ws })).map((r: any) => r.action);
   for (const a of ["ontology.scenario.create", "ontology.scenario.update", "ontology.scenario.transfer", "ontology.scenario.delete", "ontology.publish"]) assert.ok(actions.includes(a), `缺审计 ${a}`);
+  // 审计页：本体条目补上名称与类型（server/audit-view.ts 的 assetIdOf）
+  const audit = await call(OWNER, "/audit");
+  const entry = audit.body.entries.find((e: any) => e.action === "ontology.scenario.create");
+  assert.equal(entry.targetName, "双 11 复盘");
+  assert.equal(entry.targetKind, "ontology");
 });
 
 test("设置：编辑者能改时区等；个人信息名单只有所有者能改", async () => {

@@ -179,9 +179,7 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
     if (prev.primaryKey.join("|") !== t.primaryKey.join("|")) problems.push(issue("pk_changed", `types.${t.name}.primaryKey`, msg("类型「{type}」的主键不能改：要换主键，请建一个新类型"), { type: t.name }));
     if (prev.origin !== t.origin) problems.push(issue("origin_changed", `types.${t.name}.origin`, msg("类型「{type}」的来源（集成 / 人工维护）不能改：请建一个新类型"), { type: t.name }));
   }
-  // 去掉类型：提醒实例会被删除
-  for (const t of o.published?.types ?? [])
-    if (!o.draft.types.some((x) => x.name === t.name)) warnings.push(issue("type_removed", `types.${t.name}`, msg("去掉类型「{type}」：发布后它的实例会被删除"), { type: t.name }, "warn"));
+  // 去掉类型的实例数提醒、加必填 / 唯一的数据检查由实例存储注册（server/ontology/constraints.ts）
   // 场景里不能混进改核心定义的变更
   if (o.layer === "scenario") {
     const { core } = splitCoreChanges(o.changes, o.core);

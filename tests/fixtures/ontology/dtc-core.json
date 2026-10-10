@@ -251,8 +251,7 @@
     { "name": "net_sales", "on": "order", "agg": "sum", "property": "total", "filter": "is_test == false", "title": "订单金额" },
     { "name": "new_customers", "on": "customer", "agg": "count", "title": "新客数" },
     { "name": "returning_customers", "on": "customer", "agg": "count", "filter": "orders_count >= 2", "title": "复购客户数" },
-    { "name": "sessions", "on": "session_daily", "agg": "sum", "property": "sessions", "title": "会话数" },
-    { "name": "initiative_budget", "on": "marketing_initiative", "agg": "sum", "property": "budget", "time": "start_date", "title": "营销活动预算" }
+    { "name": "sessions", "on": "session_daily", "agg": "sum", "property": "sessions", "title": "会话数" }
   ],
   "metrics": [
     { "name": "spend", "title": "花费", "synonyms": ["广告花费", "消耗"], "description": "各广告平台自报的花费合计", "type": "simple", "measure": "spend", "dimensions": ["platform", "campaign", "marketing_initiative", "date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "platform", "format": "currency" },
@@ -263,9 +262,7 @@
     { "name": "net_sales", "title": "订单金额", "synonyms": ["销售额", "GMV"], "description": "Shopify 订单金额合计（不含测试订单）", "type": "simple", "measure": "net_sales", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "ours", "format": "currency" },
     { "name": "new_customers", "title": "新客数", "description": "期间里第一次出现的 Shopify 客户数", "type": "simple", "measure": "new_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "number" },
     { "name": "returning_customers", "title": "复购客户数", "description": "期间里第一次出现、到现在下过至少 2 单的客户数", "type": "simple", "measure": "returning_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "number" },
-    { "name": "repeat_rate", "title": "新客复购率", "synonyms": ["复购率"], "description": "复购客户数 ÷ 新客数", "type": "ratio", "numerator": "returning_customers", "denominator": "new_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "percent" },
-    { "name": "initiative_budget", "title": "营销活动预算", "description": "人工维护的营销活动预算合计（按开始日期）", "type": "simple", "measure": "initiative_budget", "dimensions": ["date"], "grains": ["day", "month"], "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "ours", "format": "currency" },
-    { "name": "spend_per_order", "title": "单均花费", "description": "花费 ÷ 订单数（指标之间相除，实时只在两个指标都能算时可用）", "type": "derived", "expr": "spend / orders", "dimensions": ["date"], "grains": ["day"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "currency", "currency": "CNY" }
+    { "name": "repeat_rate", "title": "新客复购率", "synonyms": ["复购率"], "description": "复购客户数 ÷ 新客数", "type": "ratio", "numerator": "returning_customers", "denominator": "new_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "percent" }
   ],
   "actions": []
 }

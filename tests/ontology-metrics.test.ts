@@ -28,7 +28,14 @@ const { metricSourceLabel } = await import("../shared/ontology/labels.ts");
 const ws = "ws_onto_metrics";
 const { ctx } = await seedWorkspace({ workspaceId: ws, userId: "u_metrics", name: "Metrics" });
 await addFakeIntegrations(ctx, fake);
-const coreId = await publishDtcCore(ctx);
+// 夹具之外再加两个指标：人工维护类型上的预算（走 stored）、跨类型的 derived（花费 ÷ 订单数，暂不可算）
+const coreId = await publishDtcCore(ctx, (d) => {
+  d.measures.push({ name: "initiative_budget", on: "marketing_initiative", agg: "sum", property: "budget", time: "start_date", title: "营销活动预算" });
+  d.metrics.push(
+    { name: "initiative_budget", title: "营销活动预算", description: "人工维护的营销活动预算合计（按开始日期）", type: "simple", measure: "initiative_budget", dimensions: ["date"], grains: ["day", "month"], timezone: "Asia/Shanghai", currency: "CNY", perspective: "ours", format: "currency" },
+    { name: "spend_per_order", title: "单均花费", description: "花费 ÷ 订单数", type: "derived", expr: "spend / orders", dimensions: ["date"], grains: ["day"], timezone: "Asia/Shanghai", currency: "CNY", perspective: "ours", format: "currency" },
+  );
+});
 const promoId = await publishPromo(ctx);
 seedDouble11(fake);
 const rt = await loadRuntime(ctx, { ids: [coreId] });

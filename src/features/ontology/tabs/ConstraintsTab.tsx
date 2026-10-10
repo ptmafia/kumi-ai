@@ -14,7 +14,7 @@ import { Say } from "../parts";
 import type { ConstraintViolations } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
 
-const violatorCount = (n: number) => countOf(n, msg("1 个实例违反"), msg("{n} 个实例违反"));
+const violatorCount = (n: number) => countOf(n, msg("1 条数据不符合"), msg("{n} 条数据不符合"));
 
 /**
  * 约束页签（设计 §5.1 第 4 条）：分「约束」与「说明」两组。约束行：作用对象、一句话（违反时给用户看的话）、表达式（等宽）、
@@ -134,9 +134,9 @@ export function ConstraintsTab({
         <Drawer
           open
           onClose={() => setOpen(null)}
-          eyebrow={t("违反约束的实例")}
+          eyebrow={t("不符合这条规定的数据")}
           title={<span data-user-content>{open.message}</span>}
-          description={t("按已发布的定义对已存实例检查的结果；改正实例后违反会自动消失。")}
+          description={t("按已发布的定义检查现有数据的结果；改正后会自动从这里消失。")}
           footer={
             <Button variant="secondary" onClick={() => setOpen(null)}>
               {t("关闭")}
@@ -173,13 +173,13 @@ export function ConstraintsTab({
 /** 一条约束的违反数：0 写「没有违反」；有违反的可点开；来源类型不做全量检查；没发布写「发布后检查」 */
 function ViolationLine({ v, loading, published, onOpen }: { v: ConstraintViolations | undefined; loading: boolean; published: boolean; onOpen: (v: ConstraintViolations) => void }) {
   if (loading) return null;
-  if (!published || !v) return <span className="text-caption text-ink-3">{t("发布后按已存实例检查违反数。")}</span>;
-  if (v.count === null) return <span className="text-caption text-ink-3">{t("作用在来自集成的类型上：数据在来源系统里，写入时不检查，也不统计违反数。")}</span>;
+  if (!published || !v) return <span className="text-caption text-ink-3">{t("发布后检查现有数据符不符合。")}</span>;
+  if (v.count === null) return <span className="text-caption text-ink-3">{t("这类数据在平台里，Kumi 不检查。")}</span>;
   if (v.count === 0)
     return (
       <span className="flex items-center gap-1.5 text-caption text-ok-fg" data-ontology-violations="0">
         <ShieldCheck className="size-3.5" aria-hidden />
-        {t("没有实例违反")}
+        {t("现有数据都符合")}
       </span>
     );
   return (

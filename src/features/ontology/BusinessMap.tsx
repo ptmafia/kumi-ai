@@ -144,11 +144,16 @@ export function BusinessMap({
               const title = ps.length ? `${DATA_GROUP_LABEL[g.group]} · ${ps.join(" · ")}` : DATA_GROUP_LABEL[g.group];
               return (
                 <g key={g.group} data-ontology-map-group={g.group}>
+                  <title>{title}</title>
                   <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={12} style={{ fill: st.fill }} />
-                  <text x={g.x + 14} y={g.y + 14 + GROUP_HEADER / 2 - 2} dy="0.35em" className="text-caption font-semibold" style={{ fill: st.ink }}>
-                    <title>{title}</title>
-                    {clip(title, g.w - 24)}
+                  <text x={g.x + 14} y={g.y + 22} className="text-caption font-semibold" style={{ fill: st.ink }}>
+                    {clip(DATA_GROUP_LABEL[g.group], g.w - 24)}
                   </text>
+                  {ps.length > 0 && (
+                    <text x={g.x + 14} y={g.y + 38} className="text-micro" style={{ fill: st.ink }}>
+                      {clip(ps.join(" · "), g.w - 24)}
+                    </text>
+                  )}
                 </g>
               );
             })}
@@ -179,6 +184,7 @@ export function BusinessMap({
                     key={e.id}
                     data-graph-hit
                     data-ontology-edge={e.id}
+                    data-user-content
                     role="button"
                     tabIndex={0}
                     aria-label={e.title}
@@ -204,6 +210,7 @@ export function BusinessMap({
                   data-ontology-node={n.id}
                   data-ontology-node-kind={n.kind}
                   data-ontology-node-status={n.status?.key}
+                  data-user-content
                   role="button"
                   tabIndex={0}
                   aria-label={full}

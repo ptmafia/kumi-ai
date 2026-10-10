@@ -49,3 +49,20 @@ test("实在没有空档：退回默认位置（不乱跳）", () => {
   const p = placeToasts({ vw: 1280, vh: 800, height: 64, layers: [box(0, 0, 1280, 800)], controls });
   assert.deepEqual(p, TOAST_DEFAULT);
 });
+
+test("窄屏：先连标签、标题一起避开；找不到这样的空档时只避开按钮", () => {
+  const drawer = box(0, 0, 420, 860);
+  const save = box(330, 812, 400, 844);
+  const input = box(20, 200, 400, 236);
+  const label = box(20, 120, 200, 140);
+  const hint = box(20, 150, 400, 170);
+  // 标签之上、表单之下都有空档：选不挡标签的
+  const p = placeToasts({ vw: 420, vh: 860, height: 60, layers: [drawer], controls: [save, input], soft: [label, hint] });
+  const t = toastBox(p, { vw: 420, vh: 860, height: 60 });
+  for (const s of [label, hint, input, save]) assert.ok(t.bottom <= s.top || t.top >= s.bottom, `挡住了 ${JSON.stringify(s)}`);
+  // 标签铺满、只剩按钮之间的空档：退回只避开按钮
+  const dense = Array.from({ length: 40 }, (_, i) => box(20, 10 + i * 20, 400, 22 + i * 20));
+  const q = placeToasts({ vw: 420, vh: 860, height: 60, layers: [drawer], controls: [save], soft: dense });
+  const u = toastBox(q, { vw: 420, vh: 860, height: 60 });
+  assert.ok(u.bottom <= save.top || u.top >= save.bottom, "仍然不挡按钮");
+});

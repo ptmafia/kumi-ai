@@ -160,7 +160,8 @@ export function OntologyDetailPage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <Tabs value={tab} onValueChange={(v) => setTab(v as OntologyTab)}>
+      {/* 手动激活：抽屉关闭把焦点还给页签时不会跳页签（实例抽屉「在图上查看」后焦点落到上次点过的页签） */}
+      <Tabs value={tab} onValueChange={(v) => setTab(v as OntologyTab)} activationMode="manual">
         <PageHeader
           title={<span data-user-content>{detail.name}</span>}
           description={detail.description || (isCore ? t("跨场景共用的对象类型、指标和来源，所有来自集成的类型都在这里。") : t("场景引用共享核心，加上自己的对象和口径。"))}

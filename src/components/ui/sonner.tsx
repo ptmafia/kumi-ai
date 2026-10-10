@@ -6,6 +6,8 @@ export { toast };
 
 const LAYERS = '[role="dialog"], [role="alertdialog"]';
 const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="combobox"], [role="checkbox"], [role="switch"], [role="tab"]';
+/** 最好也别挡：表单标签、小节标题（找不到空档时可以挡） */
+const SOFT = "label, legend, h2, h3, h4";
 /** 还没有提示时按一条的高度估 */
 const ESTIMATE = 72;
 /** sonner 展开时两条之间的间距（Toaster 的 gap，默认 14） */
@@ -23,6 +25,7 @@ export function measureToastPlacement(): ToastPlacement {
   const vh = window.innerHeight;
   const layers: Box[] = [];
   const controls: Box[] = [];
+  const soft: Box[] = [];
   for (const el of document.querySelectorAll<HTMLElement>(LAYERS)) {
     if (el.closest("[data-sonner-toaster]")) continue;
     const lb = visibleBox(el.getBoundingClientRect());
@@ -34,12 +37,17 @@ export function measureToastPlacement(): ToastPlacement {
       const shown = cb && clip(cb, lb);
       if (shown) controls.push(shown);
     }
+    for (const c of el.querySelectorAll<HTMLElement>(SOFT)) {
+      const cb = visibleBox(c.getBoundingClientRect());
+      const shown = cb && clip(cb, lb);
+      if (shown) soft.push(shown);
+    }
   }
   // 按展开后的高度留位置（几条加起来 + 间距）：鼠标停在提示上时 sonner 会把叠着的几条展开，按收起的高度算会压到按钮，
   // 而且展开 / 收起来回换位置会抖
   const heights = [...document.querySelectorAll<HTMLElement>("[data-sonner-toast]:not([data-removed='true'])")].map((t) => t.offsetHeight).filter(Boolean);
   const height = heights.length ? heights.reduce((a, b) => a + b, 0) + (heights.length - 1) * GAP : ESTIMATE;
-  return placeToasts({ vw, vh, height, layers, controls });
+  return placeToasts({ vw, vh, height, layers, controls, soft });
 }
 
 /** 打开 / 关闭对话框、抽屉，窗口变化，滚动，提示出现时重新算（一帧最多一次）；有提示时每 250ms 再量一次 */

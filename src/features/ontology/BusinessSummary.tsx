@@ -4,7 +4,7 @@ import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { saveDraft } from "@/features/conversation/drafts";
 import { assistantLanding } from "@/features/connections/integrations/assistantEntry";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { isMetricReuse, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { Say, UserText } from "./parts";
 import { ontologySummary, sampleQuestions } from "./readable";
@@ -36,7 +36,7 @@ export function BusinessSummary({ def, core = null, agents, published, benchmark
         <p className="m-0 text-ui text-ink-2" data-ontology-summary-text>
           {lines.map((l, i) => (
             <span key={i}>
-              {i > 0 && " "}
+              {i > 0 && locale() === "en" && " "}
               <Say p={l} />
             </span>
           ))}

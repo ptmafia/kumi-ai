@@ -209,7 +209,7 @@ try {
     try {
       await fn();
     } catch (e) {
-      errors.push(`[${LANG} ${name}] ${e.message.split("\n")[0]}`);
+      errors.push(`[${LANG} ${name}] ${e.message.split("\n")[0]}（${page.url().split("#")[1] ?? ""}）`);
       await shot(name + "-失败").catch(() => {});
       // 调试用：WALK_FAIL_FAST=1 时第一个失败就停（后面的步骤大多依赖前面的）
       if (process.env.WALK_FAIL_FAST) throw e;
@@ -276,7 +276,7 @@ try {
     await langCheck(label);
   };
   // 用户自己的内容（名字、会话标题、提问、本体作者写的标题）：不算界面漏翻；有些出现在界面句子里（「Looked for "双 11"」），检查前先去掉
-  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "共享核心", "营销活动", "所属活动", "下单客户", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
+  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "共享核心", "营销活动", "属于", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
   const langCheck = async (label) => {
     if (LANG === "en") {
       const han = await page.evaluate((USER_TEXT) => {
@@ -449,10 +449,36 @@ try {
     if (!/v1/.test(h)) errors.push(`[04] 发布确认没写 v1：${h}`);
     const unavailable = await page.getByRole("region", { name: "暂不可算的指标" }).innerText().catch(() => "");
     if (!/ROAS/.test(unavailable)) errors.push(`[04] 发布确认里没列出暂不可算的 ROAS（我方口径）：${unavailable}`);
+    // 缺业务说明：提醒（不阻止发布）+「去补说明」→ 补一条 → 重新检查，类型少一个
+    const hint = page.locator("[data-ontology-describe-hint]");
+    await hint.waitFor({ timeout: 5000 });
+    const before = await hint.innerText();
+    if (!/8 个对象类型还没有业务说明/.test(before)) errors.push(`[04] 缺说明的提醒不对：${before.slice(0, 160)}`);
     await allViewports("06-发布确认");
+    await page.locator("[data-ontology-describe-open]").click();
+    const desc = page.locator("[data-ontology-describe]");
+    await desc.waitFor({ timeout: 5000 });
+    const ph = await desc.locator('[data-ontology-describe-field="links/initiative_campaigns"]').getAttribute("placeholder");
+    if (ph !== "一个营销活动包含多个广告活动") errors.push(`[04] 补说明的参考句不对：${ph}`);
+    await desc.locator('[data-ontology-describe-field="types/marketing_initiative"]').fill("一次大促或主题投放，例如双 11；把相关的广告活动归到它下面一起看");
+    await allViewports("06b-补业务说明");
+    await page.locator("[data-ontology-describe-save]").click();
+    await desc.waitFor({ state: "detached", timeout: 10000 });
+    await page.locator("[data-ontology-publish-headline]").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(500);
+    const after = await page.locator("[data-ontology-describe-hint]").innerText();
+    if (!/7 个对象类型还没有业务说明/.test(after) || /营销活动/.test(after.split("关系")[0] ?? "")) errors.push(`[04] 补完说明后提醒没更新：${after.slice(0, 160)}`);
     await page.locator("[data-ontology-publish-confirm]").click();
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
+    // 概览开头的业务摘要与可以问的问题（还没有 Agent 绑定：写怎么绑定）
+    const summary = await page.locator("[data-ontology-summary-text]").innerText();
+    notes.push(`业务摘要：${summary.slice(0, 120)}`);
+    for (const want of ["这套本体覆盖 8 类业务对象", "广告数据来自 Meta、Google Ads", "店铺数据来自 Shopify", "营销活动由团队在 Kumi 里维护"]) if (!summary.includes(want)) errors.push(`[04] 业务摘要里没有「${want}」：${summary.slice(0, 200)}`);
+    const qs = await page.locator("[data-ontology-question]").allInnerTexts();
+    notes.push(`可以问的问题：${qs.join(" | ")}`);
+    if (qs.length < 3 || qs.length > 5) errors.push(`[04] 可以问的问题应 3–5 个，实际 ${qs.length}`);
+    if (!(await page.locator("[data-ontology-bind-hint]").count())) errors.push("[04] 没有 Agent 绑定时没写怎么绑定");
     await allViewports("07-核心-已发布v1");
   });
 
@@ -461,7 +487,7 @@ try {
     const summary = page.locator("[data-ontology-settings-summary]");
     await summary.waitFor({ timeout: 10000 });
     const st = await summary.innerText();
-    if (!/还有 3 项没填/.test(st) || !/meta_account_id/.test(st)) errors.push(`[04b] 概览没写缺哪几项设置：${st.replace(/\s+/g, " ").slice(0, 160)}`);
+    if (!/还有 3 项来源参数没填，Meta、Google Ads、GA4 的数据现在查不到/.test(st)) errors.push(`[04b] 概览没写缺设置会怎样：${st.replace(/\s+/g, " ").slice(0, 160)}`);
     await page.locator('[data-ontology-tab="metrics"]').click();
     await page.locator('[data-ontology-metric="platform_roas"]').click();
     await page.locator("[data-ontology-metric-drawer]").waitFor();
@@ -513,9 +539,28 @@ try {
     await allViewports("07e-核心-设置已填");
   });
 
-  await journey("05 关系图：节点与边，标签清楚", async () => {
+  await journey("05 业务地图：按数据来源分组、指标节点、线上短句、数据状态、图例", async () => {
     await page.locator('[data-ontology-tab="links"]').click();
     await page.locator("[data-ontology-graph]").waitFor();
+    await page.waitForTimeout(800);
+    const groups = await page.locator("[data-ontology-map-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-ontology-map-group")));
+    if (groups.join(",") !== "team,ads,store,analytics") errors.push(`[05] 组不对：${groups.join(",")}`);
+    const metricNodes = await page.locator('[data-ontology-node-kind="metric"]').count();
+    if (metricNodes !== 9) errors.push(`[05] 指标节点应 9 个，实际 ${metricNodes}`);
+    if (!(await page.locator('[data-ontology-node="ad_account"]').count())) errors.push("[05] 孤立的广告账户不在图上");
+    const st = async (id) => page.locator(`[data-ontology-node="${id}"]`).getAttribute("data-ontology-node-status");
+    if ((await st("campaign")) !== "live") errors.push(`[05] 广告活动应是已接通，实际 ${await st("campaign")}`);
+    if ((await st("marketing_initiative")) !== "empty") errors.push(`[05] 营销活动应是空，实际 ${await st("marketing_initiative")}`);
+    const edge = ((await page.locator('[data-ontology-edge="initiative_campaigns"] tspan').first().textContent()) ?? "").trim();
+    if (edge !== "包含多个") errors.push(`[05] 线上短句不对：${edge}`);
+    if (!(await page.locator("[data-ontology-map-legend]").count())) errors.push("[05] 没有图例");
+    // 窄屏：字号有下限（缩放不小于 75%），放不下的拖着看
+    await page.setViewportSize({ width: 420, height: 860 });
+    await page.waitForTimeout(400);
+    const scale = await page.evaluate(() => Number((document.querySelector("[data-ontology-graph] svg > g")?.getAttribute("transform") ?? "").match(/scale\(([\d.]+)\)/)?.[1] ?? 0));
+    if (scale < 0.74) errors.push(`[05] 窄屏地图缩得太小：${scale}`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(300);
     await allViewports("08-关系图", async (v) => {
       if (v.width < 768) {
         const radio = page.getByRole("radio").first();
@@ -525,15 +570,46 @@ try {
     });
     await page.locator('[data-ontology-edge="initiative_campaigns"]').click();
     await page.locator("[data-ontology-link-drawer]").waitFor();
+    const ld = await page.locator('[role="dialog"]').innerText();
+    if (!/一个营销活动包含多个广告活动/.test(ld) || !/每个广告活动属于一个营销活动/.test(ld)) errors.push(`[05] 关系抽屉没写成句子：${ld.slice(0, 160)}`);
+    if (/initiative_campaigns/.test(ld)) errors.push("[05] 关系抽屉主视图露出了标识");
     await allViewports("09-关系抽屉");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
+    // 点类型节点：类型抽屉——一句话、数据状态、样例数据；标识只在技术细节里
+    await page.locator('[data-ontology-node="ad_spend_daily"]').click();
+    const td = page.locator('[data-ontology-type-drawer="ad_spend_daily"]');
+    await td.waitFor();
+    await page.locator("[data-ontology-samples]").waitFor();
+    await page.waitForTimeout(1500);
+    const tdt = await page.locator('[role="dialog"]').innerText();
+    if (!/每日广告花费来自 Meta、Google Ads，每次实时查询/.test(tdt)) errors.push(`[05] 类型抽屉没写一句话：${tdt.slice(0, 120)}`);
+    if (!/每条每日广告花费属于一个广告活动/.test(tdt) || !/ROAS（平台口径） = 转化价值（平台自报） ÷ 花费/.test(tdt)) errors.push(`[05] 类型抽屉的相关没写成句子：${tdt.slice(0, 300)}`);
+    if (/ad_spend_daily|campaign_id|\/date_start/.test(tdt)) errors.push("[05] 类型抽屉主视图露出了标识或来源字段");
+    await allViewports("09b-类型抽屉");
+    await page.locator("[data-ontology-tech] button").first().click();
+    if (!/ad_spend_daily/.test(await page.locator("[data-ontology-tech]").first().innerText())) errors.push("[05] 技术细节里没有标识");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    // 表：每条关系一句话 + 怎么连上的
+    await page.getByRole("radio", { name: "表" }).click();
+    const table = await page.locator('[aria-label="关系"]').innerText();
+    if (!/每条每日广告花费属于一个广告活动/.test(table) || !/按广告活动的平台、活动 ID 自动对应/.test(table)) errors.push(`[05] 关系表没写成句子：${table.slice(0, 200)}`);
+    await allViewports("09c-关系表");
+    // 约束：句子 + 违反会怎样；表达式收在技术细节里
+    await page.locator('[data-ontology-tab="constraints"]').click();
+    const cons = await page.locator('[aria-label="约束"]').innerText();
+    for (const want of ["一个营销活动最多包含 50 个广告活动", "营销活动的结束日期如果填了，不能早于开始日期", "违反时：保存时会被拦下"]) if (!cons.includes(want)) errors.push(`[05] 约束没写成「${want}」：${cons.slice(0, 200)}`);
+    if (/count\(link|end_date >=/.test(cons)) errors.push("[05] 约束主视图露出了表达式");
+    await allViewports("09d-约束");
   });
 
   await journey("06 试算 ROAS（平台口径）11-01~11-11 按平台", async () => {
     await page.locator('[data-ontology-tab="metrics"]').click();
     await page.locator('[data-ontology-metric="platform_roas"]').click();
     await page.locator("[data-ontology-metric-drawer]").waitFor();
+    const formula = await page.locator("[data-ontology-metric-formula]").innerText();
+    if (formula.trim() !== "ROAS（平台口径） = 转化价值（平台自报） ÷ 花费") errors.push(`[06] 指标公式句不对：${formula}`);
     await allViewports("10-指标抽屉-口径");
     const dlg = page.locator('[role="dialog"]');
     await dlg.getByRole("combobox", { name: "期间" }).click();
@@ -621,6 +697,23 @@ try {
     const txt = await page.locator('[data-ontology-relation="initiative_campaigns"]').first().innerText();
     if (!/14/.test(txt)) errors.push(`[10] 关联后没显示 14 个：${txt.slice(0, 80)}`);
     await allViewports("18-实例抽屉-已关联14个", async () => page.locator("[data-ontology-object-related]").scrollIntoViewIfNeeded());
+    // 在图上查看：数据视图从「双 11」出发——14 个广告活动、按它的期间算的关键指标
+    await page.locator("[data-ontology-view-on-map]").click();
+    await page.waitForURL(/tab=links.*oid=/, { timeout: 5000 });
+    notes.push(`在图上查看：${page.url().split("#")[1]}`);
+    const group = page.locator('[data-ontology-data-view-group="initiative_campaigns"]');
+    await group.waitFor({ timeout: 30000 });
+    if (!/包含 14 个广告活动/.test(await group.innerText())) errors.push(`[10] 数据视图没写「包含 14 个广告活动」：${(await group.innerText()).slice(0, 80)}`);
+    const tile = page.locator('[data-ontology-data-view-metric="platform_roas"]');
+    await tile.waitFor({ timeout: 10000 });
+    await page.waitForFunction(() => !document.querySelector('[data-ontology-data-view-metrics] [data-slot="skeleton"], [data-ontology-data-view-metrics] .animate-pulse'), null, { timeout: 30000 }).catch(() => {});
+    const tiles = (await page.locator("[data-ontology-data-view-metrics]").innerText()).replace(/\s+/g, " ");
+    notes.push(`数据视图关键指标：${tiles}`);
+    if (!/2026-11-01 ~ 2026-11-11/.test(await page.locator("[data-ontology-data-view-root]").innerText())) errors.push("[10] 数据视图没按「双 11」的期间算");
+    if (!/ROAS（平台口径） \d/.test(tiles) || /这次没算出来/.test(tiles)) errors.push(`[10] 数据视图的关键指标没算出来：${tiles}`);
+    await allViewports("18b-数据视图-双11");
+    await page.goBack();
+    await page.waitForTimeout(500);
     await page.keyboard.press("Escape");
     const rows = await ok("GET", "/ontology/objects/marketing_initiative?limit=10");
     d11 = (rows.rows ?? rows.objects ?? []).find((r) => r.name === "双 11")?._oid ?? "";
@@ -724,6 +817,8 @@ try {
     const drawer = page.locator('[data-ontology-metric-drawer="platform_roas"]');
     await drawer.waitFor({ timeout: 10000 });
     if (await page.locator("[data-ontology-try]").count()) errors.push("[13] 卡片打开的指标抽屉里不该有试算");
+    const f13 = await page.locator("[data-ontology-metric-formula]").innerText().catch(() => "");
+    if (!/转化价值（平台自报） ÷ 花费/.test(f13)) errors.push(`[13] 卡片打开的指标抽屉没写公式句：${f13}`);
     await allViewports("23-会话-来源-指标抽屉");
     await page.getByRole("button", { name: "查看步骤" }).click();
     await drawer.waitFor({ state: "detached", timeout: 5000 });

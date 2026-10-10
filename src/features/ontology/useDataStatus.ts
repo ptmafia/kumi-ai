@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useIntegrationConnections } from "@/features/connections/integrations/api";
 import type { IntegrationConfig, Resource } from "../../../shared/types";
 import type { Layer, OntologyDef } from "../../../shared/ontology/types.ts";
+import { api } from "@/api";
 import { queryObjects } from "./api";
 import type { IntegrationLite, StatusEnv } from "./dataStatus";
 import { fullTypeName } from "./objectsModel";
@@ -21,7 +22,28 @@ export function integrationsOf(resources: Resource[]): IntegrationLite[] {
 }
 
 export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: string; published: OntologyDef | null; settings: Record<string, string> }): StatusEnv {
-  const integrations = useMemo(() => integrationsOf(o.resources), [o.resources]);
+  // 页面数据里的集成可能是旧的（刚在集成构建助手里建好）：打开时和窗口回到前台时重新取一次
+  const [fresh, setFresh] = useState<Resource[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      api<Resource[]>("/resources").then(
+        (r) => live && setFresh(r.filter((x) => x.kind === "integration")),
+        () => {},
+      );
+    void load();
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
+  const integrations = useMemo(() => integrationsOf(fresh ?? o.resources), [fresh, o.resources]);
   const conns = useIntegrationConnections(integrations.map((x) => x.id));
   const natives = useMemo(() => (o.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => fullTypeName(o.layer, o.slug, x.name)), [o.published, o.layer, o.slug]);
   const [has, setHas] = useState<Record<string, boolean>>({});
@@ -39,7 +61,7 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo<StatusEnv>(
     () => ({
-      integrations: conns.loaded || !integrations.length ? integrations : null,
+      integrations: fresh && (conns.loaded || !integrations.length) ? integrations : null,
       connections: conns.map,
       settings: o.settings,
       // 没发布过的类型还没有实例

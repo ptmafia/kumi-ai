@@ -754,14 +754,7 @@ const dict: Record<string, string> = {
   "object-op::修改": "Edited",
   "object-op::删除": "Deleted",
   "保存失败": "Couldn't save",
-  "1 个实例违反": "1 object violates this",
-  "{n} 个实例违反": "{n} objects violate this",
-  "违反约束的实例": "Objects violating the constraint",
-  "按已发布的定义对已存实例检查的结果；改正实例后违反会自动消失。": "Stored objects checked against the published definition. Violations clear once the objects are fixed.",
   "只列出前 {n} 个。": "Only the first {n} are listed.",
-  "发布后按已存实例检查违反数。": "Violations are counted against stored objects after publishing.",
-  "作用在来自集成的类型上：数据在来源系统里，写入时不检查，也不统计违反数。": "Applies to a type from an integration. The data lives in the source system, so it isn't checked on write and violations aren't counted.",
-  "没有实例违反": "No violations",
   "关系的显示方式": "Link view",
   "view::表": "Table",
   "共享核心 · 关系": "Shared core · Link",
@@ -1050,6 +1043,14 @@ const dict: Record<string, string> = {
   "业务里的东西，例如广告活动、订单、营销活动。来自平台的每次实时查询；团队维护的在 Kumi 里新建和编辑。": "The things in your business, such as campaigns, orders, and marketing initiatives. Data from platforms is fetched live each time; what your team maintains is created and edited in Kumi.",
   "业务里的东西怎么连在一起、数据从哪来，例如一个营销活动包含多个广告活动。": "How things in your business connect and where the data comes from, for example a marketing initiative includes several campaigns.",
   "约束是保存数据时要满足的规定：有的会拦下保存，有的只提醒。说明是写给 Agent 的口径提示，不做检查。": "Constraints are rules data must meet when it's saved: some block saving, some only warn. Guidance tells agents how to read the data and isn't checked.",
-  "每个指标怎么算、数据从哪来、能按什么分组。Agent 回答时用这里的口径，并在卡片里写明出处。": "How each metric is calculated, where its data comes from, and how it can be broken down. Agents answer with these definitions and cite them on cards."
+  "每个指标怎么算、数据从哪来、能按什么分组。Agent 回答时用这里的口径，并在卡片里写明出处。": "How each metric is calculated, where its data comes from, and how it can be broken down. Agents answer with these definitions and cite them on cards.",
+  // M1-13 约束：数据符不符合
+  "1 条数据不符合": "1 record doesn't comply",
+  "{n} 条数据不符合": "{n} records don't comply",
+  "现有数据都符合": "All current data complies",
+  "发布后检查现有数据符不符合。": "Current data is checked after you publish.",
+  "这类数据在平台里，Kumi 不检查。": "This data lives on the platform, so Kumi doesn't check it.",
+  "不符合这条规定的数据": "Data that breaks this rule",
+  "按已发布的定义检查现有数据的结果；改正后会自动从这里消失。": "Checked against the published definition. Fixed records drop off this list automatically."
 };
 export default dict;

@@ -5,6 +5,8 @@
  *   2. 放不下时在右侧（再左侧）一列里找按钮之间的空档，离默认位置最近的那个；
  *   3. 窄屏（≤ 600px，sonner 让提示占满宽度）只找上下的空档；
  *   4. 都没有空档时退回默认位置。
+ * soft：最好也别挡的东西（表单标签、小节标题、正在输入的那一格）：先连它们一起避开找空档，找不到再只避开按钮（计划 M1-13，
+ *   窄屏上提示曾经盖住正在填的那一项的标签）。
  * 纯函数，只吃几何（视口、提示高度、层与按钮的矩形），由 src/components/ui/sonner.tsx 量好传进来。
  */
 export type Box = { left: number; top: number; right: number; bottom: number };
@@ -61,12 +63,21 @@ function findSlot(x0: number, x1: number, h: number, vh: number, preferBottom: n
   return best;
 }
 
-export function placeToasts(o: View & { layers: Box[]; controls: Box[] }): ToastPlacement {
+export function placeToasts(o: View & { layers: Box[]; controls: Box[]; soft?: Box[] }): ToastPlacement {
+  if (o.soft?.length) {
+    const strict = placeHard({ ...o, controls: [...o.controls, ...o.soft] });
+    if (strict) return strict;
+  }
+  return placeHard(o) ?? TOAST_DEFAULT;
+}
+
+/** 按 controls 找位置；找不到空档返回 null（层两边的空白总是放得下就用） */
+function placeHard(o: View & { layers: Box[]; controls: Box[] }): ToastPlacement | null {
   const { vw, vh, height: h, layers, controls } = o;
   if (!layers.length) return TOAST_DEFAULT;
   if (vw <= TOAST_MOBILE_MAX) {
     const bottom = findSlot(MOBILE_SIDE, vw - MOBILE_SIDE, h, vh, vh - MOBILE_BOTTOM, controls);
-    return bottom === null ? TOAST_DEFAULT : { ...TOAST_DEFAULT, mobileOffset: { ...TOAST_DEFAULT.mobileOffset, bottom: Math.round(vh - bottom) } };
+    return bottom === null ? null : { ...TOAST_DEFAULT, mobileOffset: { ...TOAST_DEFAULT.mobileOffset, bottom: Math.round(vh - bottom) } };
   }
   // 1. 层两边的空白
   const left = Math.min(...layers.map((l) => l.left));
@@ -80,7 +91,7 @@ export function placeToasts(o: View & { layers: Box[]; controls: Box[] }): Toast
   const prefer = vh - BOTTOM;
   const r = findSlot(vw - SIDE - TOAST_WIDTH, vw - SIDE, h, vh, prefer, controls);
   const l = findSlot(SIDE, SIDE + TOAST_WIDTH, h, vh, prefer, controls);
-  if (r === null && l === null) return TOAST_DEFAULT;
+  if (r === null && l === null) return null;
   const useLeft = r === null || (l !== null && Math.abs(l - prefer) < Math.abs(r - prefer));
   const bottom = Math.round(vh - (useLeft ? l! : r!));
   return { ...TOAST_DEFAULT, position: useLeft ? "bottom-left" : "bottom-right", offset: { ...TOAST_DEFAULT.offset, bottom } };

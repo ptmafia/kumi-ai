@@ -11,6 +11,7 @@
 import { channelWarnings } from "../channel-rules.ts";
 import type {
   CardData,
+  CardSourceMetric,
   CardSpec,
   CardVerification,
   ImageRef,
@@ -24,7 +25,8 @@ import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, 
 
 /** 一个可以当出处的步骤：value 是结果文本按 JSON 解析后的值（解析不了为 undefined），text 是原文 */
 /** card：这一步是 show_card（卡片本身不是数据；写进 sources 时由调用方忽略） */
-export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string; card?: boolean };
+/** metric：这一步是本体指标（compute_metric）的结果，带口径出处（server/engine/cards/sources.ts） */
+export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string; card?: boolean; metric?: CardSourceMetric };
 export type SourceLookup = (stepId: string) => StepSource | undefined;
 
 type Resolved = { value: number | null; ok: boolean };
@@ -208,7 +210,7 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     title: spec.title,
     ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
     data,
-    sources: [...used.values()].map((s) => ({ stepId: s.stepId, label: labels.get(s.stepId) || s.label })),
+    sources: [...used.values()].map((s) => ({ stepId: s.stepId, label: labels.get(s.stepId) || s.label, ...(s.metric ? { metric: s.metric } : {}) })),
     actions: spec.actions ?? [],
     ...(spec.note ? { note: spec.note } : {}),
     warnings: channelWarnings(spec.type, data as Record<string, unknown>),

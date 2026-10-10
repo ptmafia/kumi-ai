@@ -1,0 +1,223 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Cable, CircleAlert, PencilLine, Rocket } from "lucide-react";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { DescribeDialog } from "./DescribeDialog";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
+import { joinList, t } from "@/lib/i18n";
+import type { Issue } from "../../../shared/ontology/issues.ts";
+import { errorCode, loadPublishCheck, publishOntology } from "./api";
+import { DraftDiff } from "./DraftDiff";
+import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
+import { go } from "@/app/useRoute";
+import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { LoadFailed } from "./parts";
+import type { OntologyDetail, PublishCheck } from "./types";
+
+/**
+ * 发布（计划 M1-9，copy-style 第 14 条）：先做发布前检查——有缺项就列出缺什么、不能发布；
+ * 没有缺项时按实际数据写：版本号、变更摘要、口径变化（v2 → v3）、暂不可算的指标、受影响的场景与 Agent、违反与其他提醒。
+ */
+export function PublishDialog({
+  detail,
+  core = null,
+  onClose,
+  onPublished,
+  onDraftChanged,
+}: {
+  detail: OntologyDetail;
+  core?: OntologyDef | null;
+  onClose: () => void;
+  onPublished: (d: OntologyDetail) => void;
+  /** 在这里补了说明（草稿变了）：页面换成新的详情，发布检查重新做 */
+  onDraftChanged?: (d: OntologyDetail) => void;
+}) {
+  const [describing, setDescribing] = useState(false);
+  /** 刚在「去补说明」里补了几条（写在提醒上面，不弹提示） */
+  const [described, setDescribed] = useState(0);
+  const [current, setCurrent] = useState(detail);
+  const ref = detail.data.layer === "core" ? "core" : detail.id;
+  const [check, setCheck] = useState<PublishCheck | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
+  /** 发布时服务端拒绝（检查之后数据变了）：显示服务端给的问题 */
+  const [blocked, setBlocked] = useState<Issue[] | null>(null);
+  const load = () => {
+    setLoadError("");
+    setCheck(null);
+    setBlocked(null);
+    loadPublishCheck(ref).then(setCheck, (e) => setLoadError((e as Error).message));
+  };
+  useEffect(load, [ref, current.data.draftHash]);
+  const problems = blocked ?? check?.problems ?? [];
+  const canGo = !!check && check.ok && !blocked;
+  const publish = async () => {
+    if (!check || busy) return;
+    setBusy(true);
+    try {
+      const next = await publishOntology(ref, check.draftHash);
+      toast.success(t("已发布 v{v}", { v: next.v }));
+      onClose();
+      onPublished(next);
+    } catch (e) {
+      const code = errorCode(e);
+      if (code === "publish_blocked") setBlocked(((e as { details?: { problems?: Issue[] } }).details?.problems ?? []) as Issue[]);
+      else if (code === "conflict") {
+        toast.error(t("草稿刚被别人改过，已重新检查"));
+        load();
+      } else toast.error(t("发布失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const def = current.data.draft;
+  const ints = integrationIssues(problems, def);
+  const bumps = check ? metricBumps(check, def) : [];
+  const unavailable = check ? unavailableMetrics(check, def) : [];
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent size="lg">
+        <DialogHeader>
+          <DialogTitle>{check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
+          <DialogDescription>
+            {problems.length
+              ? t("有 {n} 个问题要先解决。改好草稿后再发布。", { n: problems.length })
+              : detail.data.layer === "core"
+                ? t("发布后，绑定了共享核心或引用它的场景的 Agent 立即用新的定义回答。")
+                : t("发布后，绑定了这个场景的 Agent 立即用新的定义回答。")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {loadError ? (
+            <LoadFailed message={loadError} onRetry={load} />
+          ) : !check ? (
+            <Spinner label={t("正在检查…")} />
+          ) : problems.length ? (
+            <>
+              {missingIntegrationsLine(ints.missing) && (
+                <p data-ontology-missing-integrations className="m-0 text-ui text-ink">
+                  {missingIntegrationsLine(ints.missing)}
+                </p>
+              )}
+              <IssueList issues={problems} tone="err" />
+            </>
+          ) : (
+            <>
+              <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
+                {publishHeadline(check)}
+              </p>
+              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} hideSummary />
+              {bumps.length > 0 && (
+                <Block title={t("口径变化")}>
+                  {bumps.map((b) => (
+                    <li key={b.name} data-user-content>{t("{title}：v{from} → v{to}", { title: b.title, from: b.from, to: b.to })}</li>
+                  ))}
+                </Block>
+              )}
+              {unavailable.length > 0 && (
+                <Block title={t("暂不可算的指标")}>
+                  {unavailable.map((m) => (
+                    <li key={m.name} data-user-content>{m.reason ? t("{title}：{reason}", { title: m.title, reason: m.reason }) : m.title}</li>
+                  ))}
+                </Block>
+              )}
+              {check.plan.affectedScenarios.length > 0 && (
+                <Block title={t("引用共享核心的场景")}>
+                  <li>{joinList(check.plan.affectedScenarios.map((s) => s.name))}</li>
+                </Block>
+              )}
+              <Block title={t("会用新版本的 Agent")}>
+                <li>{check.plan.affectedAgents.length ? joinList(check.plan.affectedAgents.map((a) => a.name)) : t("还没有 Agent 绑定它")}</li>
+              </Block>
+              {described > 0 && (
+                <p role="status" data-ontology-described className="m-0 text-caption text-ok-fg">
+                  {t("已补上 {n} 条说明，会随这次发布生效", { n: described })}
+                </p>
+              )}
+              {check.warnings.some((w) => w.code === "lint_no_description") && (
+                <div className="flex flex-col items-start gap-2" data-ontology-describe-hint>
+                  <IssueList issues={check.warnings.filter((w) => w.code === "lint_no_description")} tone="warn" />
+                  {current.canEdit && (
+                    <Button size="sm" variant="secondary" onClick={() => setDescribing(true)} data-ontology-describe-open>
+                      <PencilLine />
+                      {t("去补说明")}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {check.warnings.some((w) => w.code !== "lint_no_description") && <IssueList issues={check.warnings.filter((w) => w.code !== "lint_no_description")} tone="warn" />}
+            </>
+          )}
+        </DialogBody>
+        <DialogFooter
+          start={
+            ints.missing.length ? (
+              <Button variant="ghost" onClick={() => void openIntegrationAssistant(async () => {}, integrationPrefill(ints.missing))} data-ontology-open-integration-assistant>
+                <Cable />
+                {t("用集成构建助手接入")}
+              </Button>
+            ) : ints.unready.length ? (
+              <Button variant="ghost" onClick={() => go({ name: "connections", tab: "integrations" })}>
+                <Cable />
+                {t("去系统集成")}
+              </Button>
+            ) : undefined
+          }
+        >
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            {problems.length ? t("关闭") : t("取消")}
+          </Button>
+          {!problems.length && (
+            <Button disabled={!canGo || busy} onClick={() => void publish()} data-ontology-publish-confirm>
+              <Rocket />
+              {busy ? t("发布中…") : t("发布")}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+      {describing && (
+        <DescribeDialog
+          detail={current}
+          core={core}
+          onClose={() => setDescribing(false)}
+          onSaved={(d, n) => {
+            setDescribed((x) => x + n);
+            setCurrent(d);
+            onDraftChanged?.(d);
+          }}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-1">
+      <h3 className="m-0 text-caption font-medium text-ink-3">{title}</h3>
+      <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-ui text-ink">{children}</ul>
+    </section>
+  );
+}
+
+/** 问题 / 提醒清单：文案 + 位置（定义里的路径，等宽小字） */
+export function IssueList({ issues, tone }: { issues: Issue[]; tone: "err" | "warn" }) {
+  return (
+    <ul
+      role={tone === "err" ? "alert" : undefined}
+      data-ontology-issues={tone}
+      className={tone === "err" ? "m-0 flex list-none flex-col gap-2 rounded-md bg-err-surface p-3 text-err-fg" : "m-0 flex list-none flex-col gap-2 rounded-md bg-warn-surface p-3 text-warn-fg"}
+    >
+      {issues.map((i, k) => (
+        <li key={k} className="flex items-start gap-2 text-ui" title={i.path || undefined}>
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0">
+            {issueText(i)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -30,16 +30,17 @@ import { capabilityName, hasCapability, optionalLeft, permissionSummary, reasoni
 import { EvalCasesRow, RunRow, TemplatesRow } from "./DraftInitRows";
 
 /** 能力的类型图标与资产库同一套（assetIcon.ts）；内置能力另用 Sparkles */
-const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: ASSET_ICON.skill, tool: ASSET_ICON.tool, mcp: ASSET_ICON.mcp, integration: ASSET_ICON.integration, agent: ASSET_ICON.agent, builtin: Sparkles };
+const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: ASSET_ICON.skill, tool: ASSET_ICON.tool, mcp: ASSET_ICON.mcp, integration: ASSET_ICON.integration, ontology: ASSET_ICON.ontology, agent: ASSET_ICON.agent, builtin: Sparkles };
 const KIND_TITLE: Record<CapabilityKind, string> = {
   skill: t("kind::技能"),
   tool: t("kind::工具"),
   mcp: t("MCP 服务"),
   integration: t("系统集成"),
+  ontology: t("本体"),
   agent: t("其他 Agent"),
   builtin: t("内置能力"),
 };
-const KIND_ORDER: CapabilityKind[] = ["builtin", "skill", "tool", "integration", "mcp", "agent"];
+const KIND_ORDER: CapabilityKind[] = ["builtin", "ontology", "skill", "tool", "integration", "mcp", "agent"];
 
 export const cardFieldId = (f: string) => `agent-create-${f}`;
 

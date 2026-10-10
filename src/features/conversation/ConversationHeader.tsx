@@ -7,7 +7,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
+import { agentCapabilities, agentModelLabel, agentOntologyLine, isDemoAgent } from "@/app/agentInfo";
 import { go } from "@/app/useRoute";
 import { isImeComposing } from "@/lib/ime";
 import { sessionStatsText } from "./stats";
@@ -131,6 +131,7 @@ export function ConversationHeader({
  */
 function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>; data: Bootstrap; canEdit: boolean }) {
   const caps = agentCapabilities(agent);
+  const ontologyLine = agentOntologyLine(agent, data.resources);
   // 「与 {name}」：中英日语序不同（日文「{name} と」），按占位符切开，名字单独加粗截断
   const [before, after = ""] = t("与 {name}").split("{name}");
   return (
@@ -158,6 +159,7 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
         <p className="m-0 text-caption text-ink-3">
           {agentModelLabel(agent, data.resources)} · {t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools + caps.integrations, mcps: caps.mcps })}
         </p>
+        {ontologyLine && <p className="m-0 text-caption text-ink-3" data-agent-ontology>{ontologyLine}</p>}
         {canEdit && (
           <Button variant="secondary" size="sm" className="self-start" onClick={() => go({ name: "agent", agentId: agent.id })}>
             <Pencil />

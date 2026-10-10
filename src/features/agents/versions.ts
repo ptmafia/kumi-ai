@@ -11,6 +11,7 @@ import {
   FIELD_LABEL,
   LIST_TEXT,
   STATUS_LABEL,
+  danglingOntologyIds,
   danglingRefs,
   draftFromConfig,
   joinList,
@@ -26,7 +27,7 @@ import { REASONING_OPTIONS } from "./runtime";
 
 export type AgentVersion = { id: string; version: number; name: string; data: Partial<AgentConfig>; createdAt: number; createdBy: string };
 export type FieldChange = { key: DraftKey; label: string; before: string; after: string };
-export type MissingRef = { key: IdListKey | "providerId"; id: string };
+export type MissingRef = { key: IdListKey | "providerId" | "ontology"; id: string };
 
 // 名词、颜色、推理档位、状态的写法都取自表单用的那一份（终审 Minor 6）
 const optionLabel = (options: readonly { value: string; label: string }[], v: string) => options.find((o) => o.value === v)?.label ?? v;
@@ -55,6 +56,14 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Lab
       return STATUS_LABEL[v as AgentConfig["status"]];
     case "reasoningLevel":
       return optionLabel(REASONING_OPTIONS, v as string);
+    case "ontology": {
+      // 「大促复盘、共享核心 · 2 个动作」
+      const o = (v ?? { ids: [], actions: [] }) as NonNullable<AgentConfig["ontology"]>;
+      if (!o.ids.length && !o.actions.length) return t("（无）");
+      const names = joinList(o.ids.map((id) => resources.find((r) => r.id === id)?.name ?? t("已删除的本体")));
+      const actions = o.actions.length === 1 ? t("1 个动作") : t("{n} 个动作", { n: o.actions.length });
+      return o.actions.length ? [names || t("（无）"), actions].join(" · ") : names;
+    }
     case "providerId":
       return v === "demo" ? t("演示模型") : (resources.find((r) => r.id === v)?.name ?? t("已删除的模型连接"));
     case "autoApprove":
@@ -101,7 +110,7 @@ export function versionSummary(changes: FieldChange[]): string {
 
 export function missingReferences(data: Partial<AgentConfig>, resources: Resource[]): MissingRef[] {
   const d = normalizeAgent(data);
-  const out: MissingRef[] = danglingRefs(d, resources);
+  const out: MissingRef[] = [...danglingRefs(d, resources), ...danglingOntologyIds(d, resources).map((id) => ({ key: "ontology" as const, id }))];
   if (d.providerId !== "demo" && !resources.some((r) => r.kind === "provider" && r.id === d.providerId)) out.push({ key: "providerId", id: d.providerId });
   return out;
 }
@@ -109,7 +118,7 @@ export function missingReferences(data: Partial<AgentConfig>, resources: Resourc
 export function describeMissing(missing: MissingRef[]): string {
   const counts = new Map<MissingRef["key"], number>();
   for (const m of missing) counts.set(m.key, (counts.get(m.key) ?? 0) + 1);
-  return joinList([...counts].map(([key, n]) => (key === "providerId" ? providerCountText(n) : LIST_TEXT[key].count(n))));
+  return joinList([...counts].map(([key, n]) => (key === "providerId" ? providerCountText(n) : key === "ontology" ? (n === 1 ? t("1 个本体") : t("{n} 个本体", { n })) : LIST_TEXT[key].count(n))));
 }
 
 /** "载入到编辑器"：去掉失效的列表引用；已删除的模型连接保留，交给 validateAgent 提示用户重新选择。 */

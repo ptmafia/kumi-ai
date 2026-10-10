@@ -8,7 +8,7 @@ import { createAsset, workspaceOwner } from "../../assets/repo";
 import { msg, type Params } from "../../../shared/i18n/index.ts";
 import { activeColumns, uniqueConstraints, type StoredSchema, type TableRow, type TableSpec } from "../../../shared/tables.ts";
 import { buildRow, initialSchema, keyFromId, keyOf, newRowKey, planSchema, ROW_MAX_BYTES, schemaHash, slotValues, transformRow, usersOf, type RowProblem, type ValueEnv } from "./schema";
-import { aggregateRaw, countRaw, dialect, queryRaw, type AggregateInput, type QueryInput, type RawRow } from "./query";
+import { aggregateRaw, countRaw, dialect, queryRaw, tableTarget, type AggregateInput, type QueryInput, type RawRow } from "./query";
 
 export const maxRows = () => Math.max(1, Number(process.env.APP_TABLE_MAX_ROWS) || 50_000);
 export const totalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
@@ -333,14 +333,14 @@ export async function getRow(h: TableHandle, id: unknown): Promise<TableRow | nu
 }
 
 export async function queryRows(h: TableHandle, q: QueryInput): Promise<{ rows: TableRow[]; nextCursor: string | null; users: Record<string, string> }> {
-  const r = await queryRaw(h.id, h.schema, q);
+  const r = await queryRaw(tableTarget(h.id, h.schema), q);
   const rows = r.rows.map((x) => toRow(h.schema, x));
   return { rows, nextCursor: r.nextCursor, users: await userNames(h.schema, rows) };
 }
 
-export const countRows = (h: TableHandle, where?: unknown) => countRaw(h.id, h.schema, where);
+export const countRows = (h: TableHandle, where?: unknown) => countRaw(tableTarget(h.id, h.schema), where);
 export async function aggregateRows(h: TableHandle, a: AggregateInput) {
-  const r = await aggregateRaw(h.id, h.schema, a);
+  const r = await aggregateRaw(tableTarget(h.id, h.schema), a);
   return r;
 }
 

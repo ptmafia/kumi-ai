@@ -6,6 +6,8 @@
 // 额外请求头与 AWS SigV4（docs/superpowers/plans/2026-10-08-integration-auth.md）：Amazon SES（假 AWS 服务端用 aws4 核对签名）填 Access Key 后试调用；
 // 「Google Ads」样子的 OAuth + developer-token：授权后请求头没填时仍未连接，填了才连上、试调用带上请求头；
 // 抽屉在 1280×800、1280×640、420×800 下做几何检查（不裁字、不横向滚动）；服务端日志里没有任何密钥。
+// OAuth 客户端凭据（M2-1b）：「Shopify」样子的集成（client_credentials，令牌放 X-Shopify-Access-Token）：两步设置没有回调地址与授权按钮，
+// 所有者填 Client ID / Secret 后立即换到令牌、已连接，试调用带上 X-Shopify-Access-Token；Secret 填错时提示令牌地址拒绝。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/kumi-integrations-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
@@ -25,7 +27,9 @@ mkdirSync(out, { recursive: true });
 
 // ---- 假平台：/crm 要 X-Api-Key；/oauth/authorize 直接同意并带 code 跳回；/oauth/token 发令牌；/cal 要 Bearer
 const API_KEY = "walk-api-key-123";
-const calls = { crm: 0, token: 0, cal: 0, ses: 0, sesVerified: 0, ads: 0 };
+const calls = { crm: 0, token: 0, cal: 0, ses: 0, sesVerified: 0, ads: 0, shopToken: 0, shop: 0 };
+const SHOP_CLIENT = { id: "walk-shop-client", secret: "shpss_walk-shop-secret-0123456789" };
+let shopToken = "";
 // 假 AWS 服务端用独立实现（aws4）按收到的请求重算 SigV4 签名
 const aws4 = createRequire(import.meta.url)("aws4");
 const AWS = { accessKeyId: "AKIAWALKTHROUGH0001", secretAccessKey: "walk/Secret+Access/Key/0123456789abcdef", sessionToken: "walk-session-token-0123456789" };
@@ -64,6 +68,19 @@ const platform = createHttp((req, res) => {
     if (u.pathname === "/oauth/token" && req.method === "POST") {
       calls.token++;
       return json(200, { access_token: "walk-access-token", refresh_token: "walk-refresh-token", token_type: "Bearer", expires_in: 3600 });
+    }
+    // 假 Shopify：客户端凭据换令牌（24 小时、没有 refresh token），Admin API 只认 X-Shopify-Access-Token
+    if (u.pathname === "/shop/admin/oauth/access_token" && req.method === "POST") {
+      calls.shopToken++;
+      const form = new URLSearchParams(body);
+      if (form.get("grant_type") !== "client_credentials" || form.get("client_id") !== SHOP_CLIENT.id || form.get("client_secret") !== SHOP_CLIENT.secret) return json(400, { error: "invalid_client" });
+      shopToken = `shpat_walk-${calls.shopToken}`;
+      return json(200, { access_token: shopToken, scope: "read_orders,read_products", expires_in: 86399 });
+    }
+    if (u.pathname === "/shop/admin/api/2026-10/graphql.json") {
+      calls.shop++;
+      if (!shopToken || req.headers["x-shopify-access-token"] !== shopToken || req.headers.authorization) return json(401, { errors: "[API] Invalid API key or access token" });
+      return json(200, { data: { shop: { name: "Kumi 走查店", currencyCode: "CNY", ianaTimezone: "Asia/Shanghai" } } });
     }
     if (u.pathname.startsWith("/ses/")) {
       calls.ses++;
@@ -416,6 +433,56 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
 
+  // ---- OAuth 客户端凭据（Shopify 样子）---------------------------------------------------
+  const shop = await mkInt("Shopify", {
+    slug: "shopify",
+    description: "读取 Shopify 店铺、订单、客户与商品",
+    docsUrl: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant",
+    baseUrl: PLATFORM + "/shop/admin/api/2026-10",
+    auth: { type: "oauth2", oauth: { grantType: "client_credentials", tokenUrl: PLATFORM + "/shop/admin/oauth/access_token", scopes: [], clientId: "", tokenHeader: "X-Shopify-Access-Token", tokenPrefix: "" } },
+    credentialScope: "workspace",
+    headers: {},
+    actions: [{ name: "get_shop", title: "店铺信息", description: "", method: "POST", path: "/graphql.json", input: { type: "object", properties: { query: { type: "string", const: "query KumiGetShop { shop { id name myshopifyDomain ianaTimezone currencyCode } }" } } }, effect: "read" }],
+    status: "draft",
+  });
+  await step(page, "Shopify-客户端凭据两步设置", async () => {
+    await page.goto(base + `/#/connections/integrations?id=${shop.id}`);
+    const dlg = page.getByRole("dialog");
+    await dlg.getByText("OAuth 2.0（客户端凭据）").first().waitFor({ timeout: 10000 });
+    await dlg.getByText("在平台创建应用", { exact: true }).waitFor();
+    await dlg.getByText("不需要回调地址", { exact: false }).waitFor();
+    if (await dlg.getByText("/api/integrations/oauth/callback", { exact: false }).count()) throw new Error("客户端凭据不该显示回调地址");
+    if (await dlg.getByRole("button", { name: "授权", exact: true }).count()) throw new Error("客户端凭据不该有「授权」按钮");
+    if (!(await dlg.getByRole("button", { name: "保存并连接" }).isDisabled())) throw new Error("没填 Client ID / Secret 时「保存并连接」应该不能点");
+  });
+  await geometryShots("Shopify-未连接");
+  await step(page, "Shopify-Secret填错提示令牌地址拒绝", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Client ID").fill(SHOP_CLIENT.id);
+    await dlg.getByLabel("Client Secret").fill("shpss_wrong-secret");
+    await dlg.getByRole("button", { name: "保存并连接" }).click();
+    await dlg.getByText("令牌地址拒绝了这组 Client ID 与 Client Secret", { exact: false }).waitFor({ timeout: 10000 });
+  });
+  await step(page, "Shopify-填对后已连接", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Client Secret").fill(SHOP_CLIENT.secret);
+    await dlg.getByRole("button", { name: "保存并连接" }).click();
+    await dlg.getByText("已连接。", { exact: true }).waitFor({ timeout: 10000 });
+    await dlg.getByText("已连接", { exact: true }).first().waitFor({ timeout: 10000 });
+    if ((await dlg.getByLabel("Client Secret").inputValue()) !== "") throw new Error("保存后 Client Secret 输入框没有清空");
+    if (await dlg.getByText("令牌地址拒绝了这组", { exact: false }).count()) throw new Error("填对后仍显示令牌地址拒绝");
+  });
+  await geometryShots("Shopify-已连接");
+  await step(page, "Shopify-试调用带上X-Shopify-Access-Token", async () => {
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("tab", { name: "试调用" }).click();
+    await dlg.getByRole("button", { name: "调用", exact: true }).click();
+    await dlg.getByText("成功", { exact: true }).waitFor({ timeout: 15000 });
+    await dlg.getByText("Kumi 走查店", { exact: false }).first().waitFor();
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+
   await step(page, "让集成构建助手接着完善", async () => {
     await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
     await page.getByRole("dialog").getByRole("button", { name: "让集成构建助手接着完善" }).click();
@@ -473,6 +540,8 @@ try {
   if (calls.sesVerified === 0) errors.push("[假 AWS] 没有一次签名核对通过");
   if (calls.ses !== calls.sesVerified) errors.push(`[假 AWS] 有 ${calls.ses - calls.sesVerified} 次签名没对上`);
   if (calls.ads === 0) errors.push("[假平台] Google Ads 接口一次都没被调用");
+  if (calls.shopToken !== 2) errors.push(`[假 Shopify] 令牌端点应该被调 2 次（填错一次、填对一次），实际 ${calls.shopToken} 次`);
+  if (calls.shop === 0) errors.push("[假 Shopify] Admin API 一次都没被调用");
 } catch (e) {
   errors.push("走查中断：" + e.message);
 } finally {
@@ -483,8 +552,8 @@ try {
   rmSync(dataDir, { recursive: true, force: true });
 }
 // 服务端日志里不能出现任何密钥
-for (const secret of [AWS.secretAccessKey, AWS.sessionToken, DEV_TOKEN, API_KEY, "walk-access-token", "walk-refresh-token"]) if (logs.includes(secret)) errors.push("[日志] 服务端日志里出现了密钥");
-console.log(`截图：${out}（假平台调用：CRM ${calls.crm} 次、令牌 ${calls.token} 次、日历 ${calls.cal} 次、SES ${calls.ses} 次（签名核对通过 ${calls.sesVerified}）、Google Ads ${calls.ads} 次）`);
+for (const secret of [AWS.secretAccessKey, AWS.sessionToken, DEV_TOKEN, API_KEY, "walk-access-token", "walk-refresh-token", SHOP_CLIENT.secret, "shpss_wrong-secret", "shpat_walk-"]) if (logs.includes(secret)) errors.push("[日志] 服务端日志里出现了密钥");
+console.log(`截图：${out}（假平台调用：CRM ${calls.crm} 次、令牌 ${calls.token} 次、日历 ${calls.cal} 次、SES ${calls.ses} 次（签名核对通过 ${calls.sesVerified}）、Google Ads ${calls.ads} 次、Shopify 令牌 ${calls.shopToken} 次 / 接口 ${calls.shop} 次）`);
 if (errors.length) {
   console.log("问题：\n" + errors.map((e) => " - " + e).join("\n"));
   process.exitCode = 1;

@@ -12,7 +12,7 @@
 
 Graph API 的地址里带版本号（`v{主版本}.0`），每个版本大约两年后下线。建集成前到变更日志里确认当前版本，写进 `baseUrl`，并在集成说明里记下用的是哪个版本。
 
-- 基础地址：`https://graph.facebook.com/v{版本}`
+- 基础地址：`https://graph.facebook.com/v{版本}`（2026-10 核对时最新是 `v26.0`，2026-07-29 发布）
 
 ## 认证：优先用令牌
 
@@ -50,7 +50,7 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 
 - 当前身份：`GET /me`（查询参数 `fields=id,name`）。
 - 广告账户列表：`GET /me/adaccounts`（`fields=id,name,account_status`）。
-- 广告报表：`GET /act_{ad_account_id}/insights`，常用查询参数 `fields`（例如 `spend,impressions,clicks,ctr,cpc`）、`date_preset`（`last_7d` 等）或 `time_range`、`level`（`account` / `campaign` / `adset` / `ad`）。`ad_account_id` 是不带 `act_` 前缀的数字。
+- 广告报表：`GET /act_{ad_account_id}/insights`，常用查询参数 `fields`（例如 `spend,impressions,clicks,ctr,cpc`）、`date_preset`（`last_7d` 等）或 `time_range`、`level`（`account` / `campaign` / `adset` / `ad`）。这种写法里 `ad_account_id` 是不带 `act_` 前缀的数字。给本体用的标准动作把 `act_` 放进参数（路径 `/{ad_account_id}/insights`），见文末「本体标准读动作」。
 - 广告系列：`GET /act_{ad_account_id}/campaigns`；改状态或预算：`POST /{campaign_id}`，请求体例如 `{ "status": "PAUSED" }`（写操作，先和用户确认）。
 - 主页帖子：`GET /{page_id}/posts`。主页接口多数要用主页令牌，不是用户令牌。
 
@@ -102,3 +102,107 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 ```
 
 `diff` 组件的数据是 `rows: [{ label, before, after }]`，平台接口不会直接返回这个形状，所以这里 `fields` 留空、用 `impact` 把前后两个值并排列出来（确认卡上醒目显示），用户在「修改」里只能改 `daily_budget`。
+
+## 本体标准读动作（Meta 广告）
+
+要给本体（Kumi 的业务模型）用的 Meta 广告集成，按下面的**动作名、路径、参数名**建，不要改名、不要合并：本体的 Meta 映射包只认这些名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。用户只是让 Agent 查报表时也按这个建，以后接本体不用再改。可以在这三个之外再加别的动作。
+
+- 建议 `slug`：`meta-ads`；`baseUrl`：`https://graph.facebook.com/v{版本}`（写当前版本，例如 `v26.0`）；认证用系统用户令牌（`bearer`、`credentialScope: "workspace"`），权限 `ads_read`。
+- `ad_account_id` 一律**带 `act_` 前缀**（`act_1234567890`），和 `list_ad_accounts` 返回的 `id` 一样，可以直接传。
+
+| 动作 | 方法与路径 | 参数 | 用途 |
+|---|---|---|---|
+| `list_ad_accounts` | GET `/me/adaccounts` | `fields`、`limit`、`after` | 广告账户（币种、时区） |
+| `list_campaigns` | GET `/{ad_account_id}/campaigns` | `ad_account_id`、`fields`、`limit`、`after`、`filtering`（可选） | 广告系列 |
+| `get_insights` | GET `/{ad_account_id}/insights` | `ad_account_id`、`fields`、`level`、`time_range`、`time_increment`、`limit`、`after`、`filtering`（可选） | 按天的花费与转化 |
+
+参数约定：
+
+- `fields`：逗号分隔的字段名，**写默认值**（下面的定义里有），本体按默认字段取数。
+- `time_range`：JSON 字符串 `{"since":"2026-11-01","until":"2026-11-11"}`（含首尾两天，按广告账户时区）。
+- `level`：`account` / `campaign` / `adset` / `ad`；本体按 `campaign`。
+- `time_increment`：`1` 表示按天一行；本体按天取。
+- `filtering`：JSON 字符串，例如 `[{"field":"campaign.id","operator":"IN","value":["120200000000"]}]`。
+- 分页（游标）：响应里的 `paging.cursors.after` 填回参数 `after`；**响应里有 `paging.next` 才有下一页**。`limit` 每页条数（本体用 100–500）。
+
+```json
+{
+  "name": "Meta 广告",
+  "slug": "meta-ads",
+  "description": "读取 Meta 广告账户、广告系列与按天的花费 / 转化（本体标准读动作）",
+  "docsUrl": "https://developers.facebook.com/docs/marketing-api/insights",
+  "baseUrl": "https://graph.facebook.com/v26.0",
+  "auth": { "type": "bearer" },
+  "credentialScope": "workspace",
+  "headers": {},
+  "actions": [
+    {
+      "name": "list_ad_accounts",
+      "title": "广告账户列表",
+      "description": "列出令牌能访问的广告账户（id 带 act_ 前缀、币种、时区、状态）。翻页：把响应 paging.cursors.after 填进 after，响应里有 paging.next 才有下一页。",
+      "method": "GET",
+      "path": "/me/adaccounts",
+      "input": {
+        "type": "object",
+        "properties": {
+          "fields": { "type": "string", "default": "id,account_id,name,currency,timezone_name,account_status", "description": "逗号分隔的字段名" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 },
+          "after": { "type": "string", "description": "上一页响应的 paging.cursors.after" }
+        }
+      },
+      "effect": "read"
+    },
+    {
+      "name": "list_campaigns",
+      "title": "广告系列列表",
+      "description": "列出一个广告账户下的广告系列。ad_account_id 带 act_ 前缀。daily_budget / lifetime_budget 是账户币种的最小单位（字符串）。翻页同 list_ad_accounts。",
+      "method": "GET",
+      "path": "/{ad_account_id}/campaigns",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ad_account_id": { "type": "string", "pattern": "^act_[0-9]+$", "description": "带 act_ 前缀的广告账户 id" },
+          "fields": { "type": "string", "default": "id,name,status,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time,created_time,updated_time" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 },
+          "after": { "type": "string" },
+          "filtering": { "type": "string", "description": "JSON 字符串，例如 [{\"field\":\"effective_status\",\"operator\":\"IN\",\"value\":[\"ACTIVE\"]}]" }
+        },
+        "required": ["ad_account_id"]
+      },
+      "effect": "read"
+    },
+    {
+      "name": "get_insights",
+      "title": "广告效果报表",
+      "description": "按层级与日期取花费、展示、点击、转化。time_range 是 JSON 字符串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；time_increment=1 表示按天一行。spend 是字符串；actions / action_values 是 [{action_type, value}] 数组，按 action_type 取一种转化，不要把 purchase / omni_purchase / offsite_conversion.fb_pixel_purchase 相加。翻页同 list_ad_accounts。",
+      "method": "GET",
+      "path": "/{ad_account_id}/insights",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ad_account_id": { "type": "string", "pattern": "^act_[0-9]+$" },
+          "fields": { "type": "string", "default": "account_id,account_currency,campaign_id,campaign_name,date_start,date_stop,spend,impressions,clicks,actions,action_values" },
+          "level": { "type": "string", "enum": ["account", "campaign", "adset", "ad"], "default": "campaign" },
+          "time_range": { "type": "string", "description": "JSON 字符串 {\"since\":\"2026-11-01\",\"until\":\"2026-11-11\"}" },
+          "time_increment": { "type": "string", "default": "1", "description": "1–90 的天数，或 monthly / all_days" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 },
+          "after": { "type": "string" },
+          "filtering": { "type": "string" }
+        },
+        "required": ["ad_account_id", "time_range"]
+      },
+      "effect": "read"
+    }
+  ],
+  "status": "draft"
+}
+```
+
+响应要点（映射包按这些取值）：
+
+- 列表都在 `data` 数组里；`paging.cursors.after`、`paging.next`。
+- 金额：insights 的 `spend` 是**账户币种的主单位**、字符串（`"123.45"`）；广告系列的 `daily_budget` / `lifetime_budget` 是**最小单位**（分），日元等无小数币种另说。
+- `actions` / `action_values`：`[{ "action_type": "omni_purchase", "value": "12" }]`，`value` 也是字符串。
+- 归因窗口：自 2026-01-12 起 `7d_view`、`28d_view` 不再返回数据（不报错、只是空），**不要**在 `action_attribution_windows` 里请求它们；1 天点击、7 天点击、28 天点击、1 天浏览、1 天互动浏览仍可用。不传时按每个广告组自己的归因设置。
+- 历史范围：多数细分最多回看 13 个月。
+- UTM 规则：`url_tags`（追加到落地页地址的查询参数，例如 `utm_campaign={{campaign.id}}`）是**广告创意（AdCreative）**的字段，不在广告（Ad）上：`GET /{creative_id}?fields=url_tags`，或在广告上 `fields=creative{url_tags}`。

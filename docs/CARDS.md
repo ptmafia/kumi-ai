@@ -98,6 +98,15 @@ Value 有三种写法：
 
 **任何一个没核对上，整张卡片降级为文字**：顶部写「这些数字没有找到出处，只按文字显示」，`kpi` / `diff` 变成「标签：值」列表，`chart` 不画图、改成表格。全部通过的卡片底部显示出处，点了滚到对应的步骤。
 
+### 本体指标的口径出处
+
+出处是本体的 `compute_metric` 结果时，`ResolvedCard.sources[i].metric` 带结构化的口径（`CardSourceMetric`：名称、标题、平台 / 我方 / 场景口径、版本、范围 core 或场景、实时 / 人工维护、取数时间、取到数据的平台、口径一句话、`truncated`、多币种 `currencies`、所在本体 `ontologyId` 与当时的本体版本 `ontologyV`；字段对应结果里的 `provenance` 与 `ontology.id` / `ontology.v`）。卡片底部仍是「来源：」，不另起入口：
+
+- 按界面语言写口径：「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」（只有一个平台写「只含 Meta」，场景口径写「大促复盘口径 v3」，人工维护的写「人工维护」）；悬停看口径一句话；点了打开只读的指标抽屉（`src/features/ontology/SourceMetricDrawer.tsx`：卡片上标的口径版本的定义与版本历史，不试算。口径版本和当前一样时用当前已发布的定义；不一样时按 `ontologyV`（旧卡片没有时取「这个指标还是那个版本」的最近一次发布）从 `GET /ontology/:id/export?v=` 取当时的定义，顶上写「这是卡片计算时的口径 v1。当前已是 v2。」并给「查看当前口径」；取不到时显示当前的并注明，`cardMetric.ts`），抽屉底部「查看步骤」再滚到那次 `compute_metric` 的步骤。旧卡片没有 `ontologyId` 时核心指标按 core 打开，场景指标退回直接跳到步骤（`metricDrawerTarget`）。
+- 结果被截断（实时查询有上限）或含多个币种（按币种分行、没有合计）时，「来源：」下面另起一行提示。
+- 卡片上标了我方口径指标名（例如「ROAS」）、引用的却不是 `compute_metric`（平台自报的字段）：那个出处加「平台口径」，避免混看（`sources[i].platformReported`）。
+- 绑了本体的运行，核对结果另带 `metricConsistency: { labeled, consistent }`：标签对上指标标题、同义词或名字（取最长的叫法，「ROAS（平台口径）」不算成「ROAS」）的数字有几个，其中用 `$ref` 引用同一指标（含对照口径、变体）`compute_metric` 结果里 `value` / `previous` 的有几个。有不一致时工具结果提醒模型改用 `$ref`：「指标口径：N 个标了指标名的数字里有 M 个不是 compute_metric 算出来的…」。
+
 ## 4. 卡片动作
 
 ```jsonc
@@ -264,13 +273,14 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
 - **指标**：
   - `ui_choice`「界面选择」（确定性，不调评判模型）：实际与期望的精确率、召回率的 F1；期望 `none` 时什么都不出才是 1，出现任何一种即 0。没写期望界面时不适用。
   - `card_grounding`「卡片数字有出处」（确定性）：这次运行里带数字的卡片中核对通过（`verified`）的比例；`no_numbers` 的卡片不算；没有带数字的卡片时不适用。默认通过线 0.8。
+  - `metric_consistency`「指标口径一致」（确定性，绑了本体的 Agent 才有数据）：卡片（上面的 `metricConsistency`）与最终回答里标了本体指标名的数字中，与这次运行 `compute_metric` 结果一致的比例。回答里只看指标名后面紧跟的数字（到句末、下一个指标名或 60 个字为止；版本号 v1、日期、「14 个」这类计数不算），在这个指标（或对照口径）的 `compute_metric` 结果里按显示精度能找到才算一致（「1.2 万」按万位比）。没有这类数字时不适用。默认通过线 0.9。
   - 「写明假设」（`custom` 的预置标准，id `assumption_disclosure`，评判模型打分）：没人回答提问（评估运行、Solo、API Key）时，最终回复是否列出了做的假设和依据。指标选择里「添加预置标准：写明假设」。
   - 评估集有期望界面时，默认指标自动加上这三个。
 - **评估运行的规则**：`ask_user` 是记录模式（工具在，调用立即返回 `reason: "eval"`，不等人）；带预览的写操作生成预览后由评估以发起人身份拒绝（原因「评估运行：写操作不执行（预览已记录）」），运行照常结束，不会真的发信或改预算；不带预览的确认照旧停止这一条。
 - **范例评估集**：`server/evals/golden/interactive-ui.json`，31 条，分「直接点名」（「用卡片给我看上周各渠道花费」）、「间接描述」（「上周投放怎么样」→ `card:kpi`、`card:chart`；「帮我做一个双十一活动方案」→ `ask_user`；「给 VIP 会员发一封邮件」→ `preview`）、「反例」（「CTR 是什么意思」「帮我写一条推文」→ `none`）三类，写在 `tags` 里。评估页「新建评估集 → 从范例导入」。卡片与预览类用例要求被评估的 Agent 能查到投放数据、接了能发信或改预算的集成，否则只能文字说明，分数会偏低。
-- **质量页**：Agent 质量页「卡片数字有出处的比例」按天显示（只算真实运行，评估集回归不算），概览接口每个 Agent 也带。
+- **质量页**：Agent 质量页「卡片数字有出处的比例」「指标口径一致的比例」按天显示（只算真实运行，评估集回归不算），概览接口每个 Agent 也带。
 - **基线**：用真实模型跑一遍范例评估集，存成评估报告（页面资产）当基线；之后改卡片说明、内置技能、系统提示词时重跑对比。真实模型的基线还没跑，见 [LAUNCH-CHECKLIST](LAUNCH-CHECKLIST.md) 第 8 节。
-- 实现：`shared/eval-ui.ts`（取值、认出实际界面、两个指标、预置标准、显示名）、`server/evals/metrics.ts`、`server/evals/records.ts`、`server/evals/golden.ts`、`src/features/evals/`。
+- 实现：`shared/eval-ui.ts`（取值、认出实际界面、三个确定性指标、预置标准、显示名）、`shared/ontology/metric-consistency.ts`（指标口径一致的卡片与回答核对）、`server/evals/metrics.ts`、`server/evals/records.ts`、`server/evals/golden.ts`、`src/features/evals/`。
 
 ## 8. 应用工具的界面（P1）
 

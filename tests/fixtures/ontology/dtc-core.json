@@ -1,0 +1,269 @@
+{
+  "description": "DTC 共享核心（测试夹具，计划 M1-6）：Meta / Google Ads 的广告活动与每日花费、Shopify 订单与客户、GA4 会话，加上人工维护的营销活动。来源只引用标准读动作（shared/ontology/standard-actions.ts）。",
+  "types": [
+    {
+      "name": "ad_account", "title": "广告账户", "kind": "entity", "origin": "source", "storage": "live",
+      "primaryKey": ["platform", "external_id"], "titleProperty": "name",
+      "properties": [
+        { "name": "platform", "title": "平台", "type": "single_select", "options": [{ "value": "meta" }, { "value": "google_ads" }], "synonyms": ["渠道", "channel"] },
+        { "name": "external_id", "title": "账户 ID", "type": "identifier" },
+        { "name": "name", "title": "名称", "type": "text" },
+        { "name": "currency", "title": "币种", "type": "text" },
+        { "name": "account_timezone", "title": "时区", "type": "text" }
+      ],
+      "sources": [
+        {
+          "id": "meta_accounts", "integration": "meta-ads", "action": "list_ad_accounts",
+          "input": { "fields": "id,account_id,name,currency,timezone_name", "limit": "{{page.size}}" },
+          "items": "/data",
+          "map": { "platform": { "const": "meta" }, "external_id": "/id", "name": "/name", "currency": "/currency", "account_timezone": "/timezone_name" },
+          "page": { "style": "cursor", "param": "/after", "next": "/paging/cursors/after", "hasNext": "/paging/next", "size": { "param": "/limit", "value": 100 } },
+          "pack": { "platform": "meta", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "campaign", "title": "广告活动", "synonyms": ["投放计划", "广告系列"], "kind": "entity", "origin": "source", "storage": "live",
+      "primaryKey": ["platform", "external_id"], "titleProperty": "name",
+      "properties": [
+        { "name": "platform", "title": "平台", "type": "single_select", "options": [{ "value": "meta" }, { "value": "google_ads" }], "synonyms": ["渠道", "平台", "channel"] },
+        { "name": "external_id", "title": "活动 ID", "type": "identifier" },
+        { "name": "name", "title": "名称", "type": "text" },
+        { "name": "status", "title": "状态", "type": "text" }
+      ],
+      "sources": [
+        {
+          "id": "meta_campaigns", "integration": "meta-ads", "action": "list_campaigns",
+          "input": { "ad_account_id": "{{setting.meta_account_id}}", "fields": "id,name,status", "limit": "{{page.size}}" },
+          "items": "/data",
+          "map": { "platform": { "const": "meta" }, "external_id": "/id", "name": "/name", "status": { "path": "/status", "lower": true } },
+          "page": { "style": "cursor", "param": "/after", "next": "/paging/cursors/after", "hasNext": "/paging/next", "size": { "param": "/limit", "value": 100 } },
+          "filters": [{ "property": "external_id", "ops": ["in"], "param": "/filtering", "template": "[{\"field\":\"id\",\"operator\":\"IN\",\"value\":{{value}}}]" }],
+          "pack": { "platform": "meta", "version": "1" }
+        },
+        {
+          "id": "google_campaigns", "integration": "google-ads", "action": "search",
+          "input": { "customer_id": "{{setting.google_customer_id}}", "query": "SELECT campaign.id, campaign.name, campaign.status FROM campaign" },
+          "items": "/results",
+          "map": { "platform": { "const": "google_ads" }, "external_id": "/campaign/id", "name": "/campaign/name", "status": { "path": "/campaign/status", "lower": true } },
+          "page": { "style": "cursor", "param": "/pageToken", "next": "/nextPageToken", "hasNext": "/nextPageToken" },
+          "pack": { "platform": "google_ads", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "ad_spend_daily", "title": "每日广告花费", "synonyms": ["广告花费"], "kind": "event", "origin": "source", "storage": "live",
+      "primaryKey": ["platform", "campaign_id", "spend_date"], "titleProperty": "campaign_name", "timeProperty": "spend_date",
+      "properties": [
+        { "name": "platform", "title": "平台", "type": "single_select", "options": [{ "value": "meta" }, { "value": "google_ads" }], "synonyms": ["渠道", "平台", "channel"] },
+        { "name": "campaign_id", "title": "活动 ID", "type": "identifier" },
+        { "name": "campaign_name", "title": "活动名称", "type": "text" },
+        { "name": "spend_date", "title": "日期", "type": "date" },
+        { "name": "spend", "title": "花费", "type": "currency" },
+        { "name": "conversion_value", "title": "转化价值（平台自报）", "type": "currency" },
+        { "name": "currency", "title": "币种", "type": "text" }
+      ],
+      "sources": [
+        {
+          "id": "meta_insights", "integration": "meta-ads", "action": "get_insights",
+          "input": {
+            "ad_account_id": "{{setting.meta_account_id}}",
+            "fields": "campaign_id,campaign_name,date_start,spend,account_currency,action_values",
+            "level": "campaign",
+            "time_range": "{\"since\":\"{{range.from}}\",\"until\":\"{{range.to}}\"}",
+            "time_increment": "1",
+            "limit": "{{page.size}}"
+          },
+          "items": "/data",
+          "map": {
+            "platform": { "const": "meta" },
+            "campaign_id": "/campaign_id",
+            "campaign_name": "/campaign_name",
+            "spend_date": { "path": "/date_start", "parseDate": "ymd" },
+            "spend": { "path": "/spend", "scale": 1 },
+            "conversion_value": { "path": "/action_values", "find": { "where": { "action_type": "purchase" }, "path": "/value" }, "scale": 1, "default": 0 },
+            "currency": "/account_currency"
+          },
+          "page": { "style": "cursor", "param": "/after", "next": "/paging/cursors/after", "hasNext": "/paging/next", "size": { "param": "/limit", "value": 100 } },
+          "filters": [{ "property": "campaign_id", "ops": ["in"], "param": "/filtering", "template": "[{\"field\":\"campaign.id\",\"operator\":\"IN\",\"value\":{{value}}}]" }],
+          "pack": { "platform": "meta", "version": "1" }
+        },
+        {
+          "id": "google_spend", "integration": "google-ads", "action": "search",
+          "input": {
+            "customer_id": "{{setting.google_customer_id}}",
+            "query": "SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros, metrics.conversions_value, customer.currency_code FROM campaign WHERE segments.date BETWEEN '{{range.from}}' AND '{{range.to}}'"
+          },
+          "items": "/results",
+          "map": {
+            "platform": { "const": "google_ads" },
+            "campaign_id": "/campaign/id",
+            "campaign_name": "/campaign/name",
+            "spend_date": { "path": "/segments/date", "parseDate": "ymd" },
+            "spend": { "path": "/metrics/costMicros", "scale": 0.000001 },
+            "conversion_value": { "path": "/metrics/conversionsValue", "scale": 1, "default": 0 },
+            "currency": "/customer/currencyCode"
+          },
+          "page": { "style": "cursor", "param": "/pageToken", "next": "/nextPageToken", "hasNext": "/nextPageToken" },
+          "rangeChunkDays": 7,
+          "pack": { "platform": "google_ads", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "order", "title": "订单", "synonyms": ["Shopify 订单"], "kind": "event", "origin": "source", "storage": "live",
+      "primaryKey": ["order_id"], "titleProperty": "order_name", "timeProperty": "created_at",
+      "properties": [
+        { "name": "order_id", "title": "订单 ID", "type": "identifier" },
+        { "name": "order_name", "title": "订单号", "type": "identifier" },
+        { "name": "created_at", "title": "下单时间", "type": "datetime" },
+        { "name": "total", "title": "订单金额", "type": "currency" },
+        { "name": "currency", "title": "币种", "type": "text" },
+        { "name": "customer_id", "title": "客户 ID", "type": "identifier" },
+        { "name": "customer_order_index", "title": "第几单", "type": "number" },
+        { "name": "email", "title": "邮箱", "type": "email", "pii": "contact" },
+        { "name": "is_test", "title": "测试订单", "type": "boolean" }
+      ],
+      "sources": [
+        {
+          "id": "shopify_orders", "integration": "shopify", "action": "list_orders",
+          "input": { "variables": { "first": "{{page.size}}", "query": "created_at:>={{range.from}} created_at:<={{range.to}}" } },
+          "items": "/data/orders/nodes",
+          "map": {
+            "order_id": "/legacyResourceId",
+            "order_name": "/name",
+            "created_at": { "path": "/createdAt", "parseDate": "iso" },
+            "total": { "path": "/totalPriceSet/shopMoney/amount", "scale": 1 },
+            "currency": "/currencyCode",
+            "customer_id": { "path": "/customer/id", "regex": "(\\d+)$" },
+            "customer_order_index": { "path": "/customerJourneySummary/customerOrderIndex" },
+            "email": "/email",
+            "is_test": "/test"
+          },
+          "page": { "style": "cursor", "param": "/variables/after", "next": "/data/orders/pageInfo/endCursor", "hasNext": "/data/orders/pageInfo/hasNextPage", "size": { "param": "/variables/first", "value": 40 } },
+          "filters": [{ "property": "order_name", "ops": ["eq"], "param": "/variables/query", "template": "name:{{value}}" }],
+          "pack": { "platform": "shopify", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "customer", "title": "客户", "synonyms": ["顾客", "买家"], "kind": "entity", "origin": "source", "storage": "live",
+      "primaryKey": ["customer_id"], "titleProperty": "customer_id", "timeProperty": "created_at",
+      "properties": [
+        { "name": "customer_id", "title": "客户 ID", "type": "identifier" },
+        { "name": "created_at", "title": "首次出现", "type": "datetime" },
+        { "name": "orders_count", "title": "下单次数", "type": "number" },
+        { "name": "amount_spent", "title": "累计消费", "type": "currency" },
+        { "name": "currency", "title": "币种", "type": "text" },
+        { "name": "email", "title": "邮箱", "type": "email", "pii": "contact" }
+      ],
+      "sources": [
+        {
+          "id": "shopify_customers", "integration": "shopify", "action": "list_customers",
+          "input": { "variables": { "first": "{{page.size}}", "query": "created_at:>={{range.from}} created_at:<={{range.to}}" } },
+          "items": "/data/customers/nodes",
+          "map": {
+            "customer_id": "/legacyResourceId",
+            "created_at": { "path": "/createdAt", "parseDate": "iso" },
+            "orders_count": { "path": "/numberOfOrders", "scale": 1 },
+            "amount_spent": { "path": "/amountSpent/amount", "scale": 1 },
+            "currency": "/amountSpent/currencyCode",
+            "email": "/defaultEmailAddress/emailAddress"
+          },
+          "page": { "style": "cursor", "param": "/variables/after", "next": "/data/customers/pageInfo/endCursor", "hasNext": "/data/customers/pageInfo/hasNextPage", "size": { "param": "/variables/first", "value": 250 } },
+          "pack": { "platform": "shopify", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "shop", "title": "店铺", "kind": "entity", "origin": "source", "storage": "live",
+      "primaryKey": ["shop_id"], "titleProperty": "name",
+      "properties": [
+        { "name": "shop_id", "title": "店铺 ID", "type": "identifier" },
+        { "name": "name", "title": "名称", "type": "text" },
+        { "name": "shop_timezone", "title": "时区", "type": "text" },
+        { "name": "currency", "title": "币种", "type": "text" }
+      ],
+      "sources": [
+        {
+          "id": "shopify_shop", "integration": "shopify", "action": "get_shop", "input": {}, "items": "/data/shop",
+          "map": { "shop_id": "/id", "name": "/name", "shop_timezone": "/ianaTimezone", "currency": "/currencyCode" },
+          "pack": { "platform": "shopify", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "session_daily", "title": "每日会话", "kind": "event", "origin": "source", "storage": "live",
+      "primaryKey": ["session_date", "channel_group"], "titleProperty": "channel_group", "timeProperty": "session_date",
+      "properties": [
+        { "name": "session_date", "title": "日期", "type": "date" },
+        { "name": "channel_group", "title": "渠道分组", "type": "text" },
+        { "name": "sessions", "title": "会话数", "type": "number" }
+      ],
+      "sources": [
+        {
+          "id": "ga4_sessions", "integration": "ga4", "action": "run_report",
+          "input": {
+            "property_id": "{{setting.ga4_property_id}}",
+            "dateRanges": [{ "startDate": "{{range.from}}", "endDate": "{{range.to}}" }],
+            "dimensions": [{ "name": "date" }, { "name": "sessionDefaultChannelGroup" }],
+            "metrics": [{ "name": "sessions" }],
+            "limit": "{{page.size}}"
+          },
+          "items": "/rows",
+          "map": {
+            "session_date": { "path": "/dimensionValues/0/value", "parseDate": "ymd" },
+            "channel_group": "/dimensionValues/1/value",
+            "sessions": { "path": "/metricValues/0/value", "scale": 1 }
+          },
+          "page": { "style": "offset", "param": "/offset", "total": "/rowCount", "size": { "param": "/limit", "value": 1000 } },
+          "pack": { "platform": "ga4", "version": "1" }
+        }
+      ]
+    },
+    {
+      "name": "marketing_initiative", "title": "营销活动", "synonyms": ["大促", "活动主题"], "kind": "entity", "origin": "native", "storage": "stored",
+      "primaryKey": ["code"], "titleProperty": "name",
+      "properties": [
+        { "name": "code", "title": "编号", "type": "identifier" },
+        { "name": "name", "title": "名称", "type": "text", "required": true, "index": true },
+        { "name": "start_date", "title": "开始日期", "type": "date" },
+        { "name": "end_date", "title": "结束日期", "type": "date" },
+        { "name": "budget", "title": "预算", "type": "currency", "currency": "CNY" }
+      ]
+    }
+  ],
+  "links": [
+    { "name": "initiative_campaigns", "from": "marketing_initiative", "to": "campaign", "title": "包含", "inverseTitle": "属于", "cardinality": "one_to_many", "basis": "manual" },
+    { "name": "spend_campaign", "from": "ad_spend_daily", "to": "campaign", "title": "属于", "inverseTitle": "有", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["platform", "campaign_id"], "to": ["platform", "external_id"] } },
+    { "name": "order_customer", "from": "order", "to": "customer", "title": "属于", "inverseTitle": "下了", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["customer_id"], "to": ["customer_id"] } }
+  ],
+  "constraints": [
+    { "name": "dates_ordered", "on": "marketing_initiative", "check": "end_date == null || end_date >= start_date", "severity": "error", "message": "结束日期不能早于开始日期" },
+    { "name": "max_campaigns", "on": "marketing_initiative", "check": "count(link.initiative_campaigns) <= 50", "severity": "error", "message": "一个营销活动最多包含 50 个广告活动" }
+  ],
+  "guidance": [
+    { "name": "platform_roas_note", "text": "平台口径的 ROAS 是各平台自报的转化价值除以花费，不同平台的归因窗口不同，只做参考。", "on": "ad_spend_daily" }
+  ],
+  "measures": [
+    { "name": "spend", "on": "ad_spend_daily", "agg": "sum", "property": "spend", "title": "花费" },
+    { "name": "conversion_value", "on": "ad_spend_daily", "agg": "sum", "property": "conversion_value", "title": "转化价值（平台自报）" },
+    { "name": "orders", "on": "order", "agg": "count", "filter": "is_test == false", "title": "订单数" },
+    { "name": "net_sales", "on": "order", "agg": "sum", "property": "total", "filter": "is_test == false", "title": "订单金额" },
+    { "name": "new_customers", "on": "customer", "agg": "count", "title": "新客数" },
+    { "name": "returning_customers", "on": "customer", "agg": "count", "filter": "orders_count >= 2", "title": "复购客户数" },
+    { "name": "sessions", "on": "session_daily", "agg": "sum", "property": "sessions", "title": "会话数" }
+  ],
+  "metrics": [
+    { "name": "spend", "title": "花费", "synonyms": ["广告花费", "消耗"], "description": "各广告平台自报的花费合计", "type": "simple", "measure": "spend", "dimensions": ["platform", "campaign", "marketing_initiative", "date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "platform", "format": "currency" },
+    { "name": "platform_conversion_value", "title": "转化价值（平台自报）", "description": "各广告平台自报的购买转化价值合计", "type": "simple", "measure": "conversion_value", "dimensions": ["platform", "campaign", "marketing_initiative", "date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "platform", "format": "currency" },
+    { "name": "platform_roas", "title": "ROAS（平台口径）", "synonyms": ["平台 ROAS", "广告支出回报（平台）"], "description": "平台自报的转化价值 ÷ 花费；同一平台同一条记录里的两个数相除，多个平台的记录合并后再算", "type": "ratio", "numerator": "conversion_value", "denominator": "spend", "dimensions": ["platform", "campaign", "marketing_initiative", "date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "platform", "format": "ratio" },
+    { "name": "roas", "title": "ROAS", "synonyms": ["投产比", "广告支出回报"], "description": "Shopify 实付收入 ÷ 广告花费，收入按订单末次访问的 UTM 归到活动", "type": "ratio", "numerator": "net_sales", "denominator": "spend", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "counterpart": "platform_roas", "format": "ratio", "attribution": { "model": "last_visit_utm" } },
+    { "name": "orders", "title": "订单数", "description": "Shopify 订单数（不含测试订单）", "type": "simple", "measure": "orders", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "number" },
+    { "name": "net_sales", "title": "订单金额", "synonyms": ["销售额", "GMV"], "description": "Shopify 订单金额合计（不含测试订单）", "type": "simple", "measure": "net_sales", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "ours", "format": "currency" },
+    { "name": "new_customers", "title": "新客数", "description": "期间里第一次出现的 Shopify 客户数", "type": "simple", "measure": "new_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "number" },
+    { "name": "returning_customers", "title": "复购客户数", "description": "期间里第一次出现、到现在下过至少 2 单的客户数", "type": "simple", "measure": "returning_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "number" },
+    { "name": "repeat_rate", "title": "新客复购率", "synonyms": ["复购率"], "description": "复购客户数 ÷ 新客数", "type": "ratio", "numerator": "returning_customers", "denominator": "new_customers", "dimensions": ["date"], "grains": ["day", "week", "month"], "timezone": "Asia/Shanghai", "perspective": "ours", "format": "percent" }
+  ],
+  "actions": []
+}

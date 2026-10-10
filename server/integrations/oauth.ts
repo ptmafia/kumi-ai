@@ -35,6 +35,8 @@ const scopeOf = (integration: Resource<IntegrationConfig>): CredentialScope => (
 /** 发起与回调共用的检查：认证方式是 oauth2、范围与集成一致、workspace 要所有者 */
 function assertCanAuthorize(ctx: Context, integration: Resource<IntegrationConfig>, scope: CredentialScope) {
   if (integration.data?.auth?.type !== "oauth2" || !integration.data.auth.oauth) fail(400, "这个集成不使用 OAuth2 授权");
+  // 客户端凭据没有授权页：所有者登记 Client ID 与 Client Secret 后由引擎直接换 token
+  if (integration.data.auth.oauth.grantType === "client_credentials") fail(400, "这个集成用客户端凭据（client_credentials）获取令牌，不需要授权：工作空间所有者填好 Client ID 与 Client Secret 即可");
   if (scope !== scopeOf(integration)) {
     if (scopeOf(integration) === "user") fail(400, "这个集成每个人连自己的账号，请用「连接我的账号」授权");
     fail(400, "这个集成使用整个工作空间共用的凭据，只能由所有者为整个工作空间授权");

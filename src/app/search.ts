@@ -42,6 +42,7 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     { key: "agents", label: t("nav::Agent"), route: { name: "agents" }, kind: "page", keywords: t("search::新建 Agent 编辑") },
     { key: "sessions", label: t("全部会话"), route: { name: "sessions" }, kind: "page", keywords: t("search::会话 归档") },
     { key: "assets", label: t("资产库"), route: { name: "assets" }, kind: "page", keywords: t("search::文件 页面 目录 回收站") },
+    { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 共享核心 实例") },
     { key: "evals", label: t("nav::评估"), route: { name: "evals", tab: "overview" }, kind: "page", keywords: t("search::质量 评估集 评分") },
     { key: "apps", label: t("探索应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装") },
     { key: "connections", label: connections, route: { name: "connections", tab: "tools" }, kind: "page", keywords: "" },

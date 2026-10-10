@@ -5,12 +5,13 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, PreviewView } from "../../../shared/cards/types";
+import type { AppPublishPreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
 import { joinList, t } from "@/lib/i18n";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[] };
+/** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -62,6 +63,7 @@ function hostOf(url: string): string {
 function authFact(auth: unknown, scope: unknown, secretHeaders?: unknown): string {
   const type = isObj(auth) ? str(auth.type) : "";
   if (type === "none") return Array.isArray(secretHeaders) && secretHeaders.length ? "" : t("不需要凭据");
+  if (type === "oauth2" && isObj(auth) && isObj(auth.oauth) && auth.oauth.grantType === "client_credentials") return t("工作空间共用一组 Client ID 与 Client Secret（所有者填写），访问令牌自动获取");
   if (type === "oauth2") return scope === "user" ? t("每个人用自己的账号授权") : t("工作空间共用一个授权账号（所有者授权）");
   if (!type) return "";
   return scope === "user" ? t("每个人填自己的凭据") : t("工作空间共用一份凭据（所有者填写）");
@@ -194,6 +196,12 @@ export function summarizeApproval(tool: string | undefined, args: unknown, resou
   const a = isObj(args) ? args : {};
   const builtin = BUILTIN[tool];
   if (builtin) return builtin(a, resources, preview);
+  // 本体动作（server/ontology/action-preview.ts）：前后对比、关联的对象、提醒在预览面板里，这里写动作名与对象（subject：标题下面一行）
+  if (tool.startsWith("onto_")) {
+    const o = isObj(preview?.data?.ontologyAction) ? (preview!.data.ontologyAction as Partial<OntologyActionPreviewData>) : null;
+    const subject = o?.object ? t("对象：{type}「{title}」", { type: str(o.typeTitle), title: str(o.object.title) }) : o?.op === "create" ? t("新建一个{type}", { type: str(o.typeTitle) }) : "";
+    return { title: t("本体动作 · {name}", { name: str(o?.title) || tool.slice(5) }), facts: [], code: [], ...(subject ? { subject } : {}) };
+  }
   if (tool.startsWith("int_")) {
     for (const r of integrationsOf(resources)) {
       // 工具名 int_<集成 id 后 N 位>_<动作名>：撞名时服务端会用更长的 id 后缀，所以按「id 以中间段结尾」匹配

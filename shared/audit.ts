@@ -86,6 +86,26 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ui.message": msg("audit::界面发消息到会话"),
   "ui.model_context": msg("audit::界面更新给 Agent 的状态"),
   "mcp.ui_enable": msg("audit::切换 MCP 界面开关"),
+  // 本体（设计 §6.3）
+  "ontology.publish": msg("audit::发布本体"),
+  "ontology.rollback": msg("audit::回滚本体"),
+  "ontology.auto_apply": msg("audit::自动应用本体变更"),
+  "ontology.import": msg("audit::导入本体定义"),
+  "ontology.update": msg("audit::修改共享核心"),
+  "ontology.delete": msg("audit::删除共享核心"),
+  "ontology.settings": msg("audit::修改本体设置"),
+  "ontology.pii_access": msg("audit::修改能查看个人信息的人"),
+  "ontology.scenario.create": msg("audit::新建场景"),
+  "ontology.scenario.update": msg("audit::修改场景"),
+  "ontology.scenario.transfer": msg("audit::转移场景负责人"),
+  "ontology.scenario.delete": msg("audit::删除场景"),
+  "ontology.object.insert": msg("audit::新增本体实例"),
+  "ontology.object.update": msg("audit::修改本体实例"),
+  "ontology.object.delete": msg("audit::删除本体实例"),
+  "ontology.link.insert": msg("audit::新增本体关系"),
+  "ontology.link.delete": msg("audit::解除本体关系"),
+  "ontology.export": msg("audit::导出本体实例"),
+  "ontology.action": msg("audit::执行本体动作"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

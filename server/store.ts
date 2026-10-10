@@ -247,7 +247,7 @@ export async function withHiddenRefs(ctx: Context, list: Resource[]): Promise<Re
   return list.map((r) => (r.kind === "agent" ? { ...r, hiddenRefs: agentRefIds(r.data).filter((id) => hidden.has(id)) } : r));
 }
 /** bootstrap 与 GET /resources 列出的类型：配置类。页面、文件、应用数量可以很大，按需读（资产库分页、会话的产出、详情页） */
-export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration"];
+export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"];
 
 /**
  * 这个会话产出的页面、文件、应用（会话里的资产卡片用）：按资产摘要里的 sessionId 找，再按当前用户的权限过滤。
@@ -316,6 +316,7 @@ export async function resourceVersions(ctx: Context, rid: string) {
 export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
   const current = await resource(ctx, rid);
   if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用请在版本历史里回滚");
+  if (current.kind === "ontology") useOntologyApi();
   const target = await assetVersion(ctx, rid, version);
   const data = await validateResource(ctx, current.kind, target.data, new Set([...agentRefIds(current.data), ...agentRefIds(target.data)]));
   return updateResource(ctx, rid, target.name, data);
@@ -449,7 +450,7 @@ export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
 /** 评估指标配置（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）；评估任务与 Agent 的自动评估策略共用 */
 export const evalMetricSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "custom"]),
+  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "custom"]),
   threshold: z.number().min(0).max(1).default(0.5),
   name: z.string().trim().max(80).optional(),
   criteria: z.string().trim().max(4000).optional(),
@@ -500,6 +501,13 @@ export const agentSchema = z.object({
   tableWrite: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
+  /** 绑定的本体（设计 2026-10-10-ontology §4.1）：ids 是本体资产 id（共享核心或场景），actions 是允许执行的动作全名（默认空） */
+  ontology: z
+    .object({
+      ids: z.array(z.string().max(80)).max(5, "最多绑定 5 个本体").default([]),
+      actions: z.array(z.string().max(80)).max(30, "最多选 30 个本体动作").default([]),
+    })
+    .default({ ids: [], actions: [] }),
   /** 交互卡片：show_card / ask_user 与配套的内置技能（spec 2026-10-08-interactive-ui-design §3.1）。默认开。 */
   interactiveUi: z.boolean().default(true),
   maxTurns: z.number().int().min(RUN_LIMITS.maxTurns.min).max(RUN_LIMITS.maxTurns.max).default(RUN_LIMITS.maxTurns.max),
@@ -653,7 +661,10 @@ const AGENT_REF_LISTS = [
   ["integrationIds", "integration"],
   ["subAgentIds", "agent"],
 ] as const;
-export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key]) => (Array.isArray(d?.[key]) ? (d[key] as string[]) : []));
+export const agentRefIds = (d: any): string[] => [
+  ...AGENT_REF_LISTS.flatMap(([key]) => (Array.isArray(d?.[key]) ? (d[key] as string[]) : [])),
+  ...(Array.isArray(d?.ontology?.ids) ? (d.ontology.ids as unknown[]).filter((x): x is string => typeof x === "string") : []),
+];
 
 /**
  * 校验配置。Agent 的引用：新加的要求调用者看得到；boundRefs（这个 Agent 原本就绑定着的）只要求还存在——
@@ -665,6 +676,7 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
     // 保存记忆要有记忆（shared/agent-memory.ts）、能做应用要有沙箱（shared/agent-sandbox.ts）：与新建页、编辑页同一条规则
     data = clampApp<any>(clampMemory<any>(parse(agentSchema, input)));
     for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
+    data.ontology = await validateOntologyBinding(ctx, data.ontology, boundRefs);
     if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");
   } else if (kind === "tool") {
     data = parse(toolSchema, input);
@@ -684,8 +696,34 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
     // 来源可选，但填了就必须真的存在——否则资产详情会指向一个已删除的 Agent。
     // sessionId 不校验：会话可以归档或删除，资产不该因此失效。
     if (data.agentId) await resource(ctx, data.agentId, "agent");
-  } else fail(400, "技能请通过「上传技能」管理");
+  } else if (kind === "ontology") useOntologyApi();
+  else fail(400, "技能请通过「上传技能」管理");
   return data;
+}
+/**
+ * Agent 绑定的本体：「core」换成共享核心的资产 id，去重；新绑定的要调用者看得到（查看权限），已绑定的只要还存在（与其他引用同一规则）。
+ * 动作名去重、去空；不校验动作是否还在定义里（定义会变，运行时按已发布版本过滤）。
+ */
+async function validateOntologyBinding(ctx: Context, raw: { ids: string[]; actions: string[] }, boundRefs: Set<string>): Promise<{ ids: string[]; actions: string[] }> {
+  const ids: string[] = [];
+  for (const ref of raw.ids) {
+    let rid = ref;
+    if (ref === "core") {
+      const { coreRow } = await import("./ontology/defs.ts");
+      const row = await coreRow(ctx);
+      if (!row || row.deletedAt) fail(404, "还没有共享核心");
+      rid = row!.id;
+    }
+    if (ids.includes(rid)) continue;
+    await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, "ontology");
+    ids.push(rid);
+  }
+  const actions = [...new Set(raw.actions.map((a) => a.trim()).filter(Boolean))];
+  return { ids, actions };
+}
+/** 本体的草稿、发布、回滚走 /api/ontology（server/ontology/routes.ts）：通用资源接口不能改它 */
+export function useOntologyApi(): never {
+  fail(400, "本体请在本体页面里编辑和发布", undefined, { code: "use_ontology_api" });
 }
 
 export type ApiKeyRecord = {

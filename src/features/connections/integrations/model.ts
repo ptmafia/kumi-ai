@@ -36,6 +36,18 @@ export function oauthSteps(r: Pick<Resource, "data">, c: Partial<Connection> | u
   const connect = registered && !!(c?.authorized ?? c?.connected);
   return { app: registered, credentials: registered, connect, current: !registered ? "app" : !connect ? "connect" : null };
 }
+/** OAuth2 用客户端凭据（client_credentials）换 token：没有授权页，所有者填好 Client ID 与 Client Secret 即可（令牌由服务端自动获取、续期） */
+export const isClientCredentials = (r: Pick<Resource, "data">) => configOf(r).auth?.type === "oauth2" && configOf(r).auth?.oauth?.grantType === "client_credentials";
+
+/**
+ * 客户端凭据的分步设置：① 在平台创建应用（登记了 Client ID 就算完成）② 填 Client ID 与 Client Secret——服务端用它们换到令牌
+ * （连接状态 connected）才算完成；令牌地址拒绝（needsReauth）停在这一步。
+ */
+export function clientCredentialsSteps(r: Pick<Resource, "data">, c: Partial<Connection> | undefined): { app: boolean; credentials: boolean; current: "app" | "credentials" | null } {
+  const registered = !!configOf(r).auth?.oauth?.clientId;
+  const credentials = registered && !c?.needsReauth && !!(c?.authorized ?? c?.connected);
+  return { app: registered, credentials, current: !registered ? "app" : !credentials ? "credentials" : null };
+}
 /** 连接状态：还没查到（loading）时不显示 */
 export type ConnectionState = "connected" | "disconnected" | "reauth" | "unknown";
 
@@ -47,11 +59,11 @@ export function connectionState(c: Connection | undefined): ConnectionState {
   return c.connected ? "connected" : "disconnected";
 }
 
-/** 连接状态的标签；每个人凭据写「我的…」，免得以为是全空间的状态 */
-export function connectionPill(c: Connection | undefined): Pill | null {
+/** 连接状态的标签；每个人凭据写「我的…」，免得以为是全空间的状态。客户端凭据没有授权这一步：令牌地址拒绝时写「凭据无效」 */
+export function connectionPill(c: Connection | undefined, r?: Pick<Resource, "data">): Pill | null {
   const s = connectionState(c);
   if (s === "unknown") return null;
-  if (s === "reauth") return { tone: "warn", icon: "alert", label: t("需要重新授权") };
+  if (s === "reauth") return { tone: "warn", icon: "alert", label: r && isClientCredentials(r) ? t("凭据无效") : t("需要重新授权") };
   const mine = c!.scope === "user";
   return s === "connected"
     ? { tone: "ok", icon: "check", label: mine ? t("你已连接") : t("已连接") }
@@ -61,7 +73,7 @@ export function connectionPill(c: Connection | undefined): Pill | null {
 /** 列表行的标签：状态（草稿 / 可用）、我的连接状态、认证方式、动作数 */
 export function integrationPills(r: Pick<Resource, "data">, c: Connection | undefined): Pill[] {
   const tag = integrationTags(r);
-  const conn = connectionPill(c);
+  const conn = connectionPill(c, r);
   return [
     tag.draft ? { tone: "neutral", icon: "clock", label: tag.statusLabel } : { tone: "ok", icon: "check", label: tag.statusLabel },
     ...(conn ? [conn] : []),

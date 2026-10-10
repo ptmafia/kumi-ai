@@ -31,6 +31,7 @@ export const FIELD_PLACE: Record<DraftKey, { tab: TabId; group?: AdvancedGroup }
   toolIds: { tab: "capabilities" },
   mcpIds: { tab: "capabilities" },
   integrationIds: { tab: "capabilities" },
+  ontology: { tab: "capabilities" },
   interactiveUi: { tab: "capabilities" },
   artifactEnabled: { tab: "capabilities" },
   memoryEnabled: { tab: "capabilities" },

@@ -13,7 +13,8 @@ export function EmptyState({
   className,
 }: {
   icon?: LucideIcon;
-  title: string;
+  /** 一般是一句文案；夹着用户写的名字时可以传节点（名字包 data-user-content） */
+  title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   compact?: boolean;

@@ -4,6 +4,7 @@
 //   - 回收站里超过 30 天的资产彻底删除（走各类型的清理钩子；在跑的会话跳过，下次再试）；
 //   - 文件正文（DATA_DIR/artifacts/<空间>/<sha>）没有任何资产引用（当前、历史版本、回收站都算）且超过 7 天的删除；
 //   - 首页附件（还没有会话时上传的）超过 24 小时没认领的删除；
+//   - 本体实例：软删 30 天、到期的对象及其关系 / 扩展 / 历史 / 违反（server/ontology/retention.ts）；
 //   - 审计日志不删。
 // 按批次删（每批 500 个运行），游标记在 system_meta，下次从上次停下的地方继续，不会每次重扫全表。
 // 多个实例同时跑也安全（删除幂等）；默认每 6 小时一次（带抖动），由 server/index.ts 在就绪后启动。
@@ -77,6 +78,9 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   // 评审单：关掉过了截止时间的，补写没写进来源会话的结论（server/engine/reviews.ts）
   const { sweepReviews } = await import("./reviews");
   expired += await sweepReviews(t).catch(() => 0);
+  // 本体实例：软删 30 天、expiresAt 到期的对象（连同关系、扩展、历史、违反），软删 30 天的关系，隔离区 7 天（server/ontology/retention.ts）
+  const { pruneOntology } = await import("../ontology/retention");
+  expired += await pruneOntology({ now: t, batch }).catch(() => 0);
   // 首页附件（还没有会话时上传、24 小时内没认领的）：server/engine/uploads.ts
   const { pruneHomeUploads } = await import("./uploads");
   expired += await pruneHomeUploads(t).catch(() => 0);

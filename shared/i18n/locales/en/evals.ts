@@ -329,5 +329,12 @@ const dict: Record<string, string> = {
   "评判模型调用重试 {n} 次仍失败：{error}": "The judge model call still failed after {n} retries: {error}",
   "连接中断": "Connection lost",
   "评判模型调用失败": "Judge model call failed",
+  "指标口径一致": "Metric consistency",
+  "指标口径一致的比例": "Share of metric numbers consistent with the ontology",
+  "{consistent} / {labeled} 个指标数字与本体按口径算出的结果一致": "{consistent} / {labeled} metric numbers match what the ontology computed",
+  "{day}：{rate}（{consistent} / {labeled} 个）": "{day}: {rate} ({consistent} / {labeled} numbers)",
+  "回答和卡片里标了指标名的数字，是不是本体按口径算出来的那个数（不用评判模型，没有这类数字时不适用）": "Whether numbers labeled with a metric name in the answer and cards are the ones the ontology computed by its definition (no judge model; not applicable when there are no such numbers)",
+  "需要绑定本体": "Needs a bound ontology",
+  "标了指标名的数字": "numbers labeled with a metric name",
 };
 export default dict;

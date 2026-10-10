@@ -112,6 +112,8 @@ import { activeColumns } from "../../shared/tables.ts";
 import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
 import { summarizeGuard, withReusedResults } from "./loop-guard";
+import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
+import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -266,6 +268,16 @@ export type ToolContext = {
    * current_time、交互工具）。用 markReadOnly 登记。
    */
   readOnly?: Map<string, "local" | "remote">;
+  /**
+   * 绑定的本体（server/ontology/tools.ts loadAgentOntology）：compileTools 第一次编译时按运行者本人的查看权限装好，
+   * 一次运行内版本固定；系统提示词的 <ontology> 摘要也读它。null = 没有绑定或都看不到 / 没发布；undefined = 还没装。
+   */
+  ontology?: import("../ontology/runtime.ts").OntologyRuntime | null;
+  /**
+   * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
+   * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
+   */
+  forced?: Map<string, (args: unknown) => Promise<string | null>>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -777,7 +789,9 @@ const saveIntegrationParams = Type.Object({
     type: "object",
     description:
       '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" | "aws_sigv4" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
-      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上；' +
+      'oauth2 另给 oauth: { grantType?: "authorization_code" | "client_credentials", authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic", tokenHeader?, tokenPrefix? }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上；' +
+      'grantType 默认 authorization_code（用户在平台授权页同意）；client_credentials 是用 Client ID + Client Secret 直接向 tokenUrl 换令牌（服务端对服务端，例如 Shopify 开发者后台的应用），不要 authorizeUrl、只能 credentialScope: "workspace"，令牌由 Kumi 自动获取并在过期前续期；' +
+      'tokenHeader / tokenPrefix：令牌放进哪个请求头、带什么前缀，不填是 Authorization: Bearer <令牌>，例如 Shopify 写 tokenHeader: "X-Shopify-Access-Token", tokenPrefix: ""；' +
       'aws_sigv4（AWS 签名，例如 Amazon SES）另给 aws: { region, service }（例如 { "region": "us-east-1", "service": "ses" }，区域要和 baseUrl 一致），Access Key 由用户在界面里填。这里绝不放密钥，凭据由用户在界面里填。',
   }),
   credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
@@ -1595,6 +1609,24 @@ export async function compileTools(
 
   // Task 9：call_agent——业务逻辑照搬 runtime.ts:972-1023，只是把 createRun/awaitRun
   // 换成了 Harness 的 accept/drive（旧的两个函数第 3 期就要整体删除，见任务交底）。
+  // 本体（设计 2026-10-10-ontology §4）：按运行者本人的查看权限装绑定的本体（一次运行内版本固定），有已发布的才产生读工具。
+  // 装不出来不影响运行：没有工具、系统提示词里也没有 <ontology> 一节。
+  if (tc.ontology === undefined) {
+    try {
+      tc.ontology = await loadAgentOntology(tc.ctx, memoryCfg as AgentConfig);
+    } catch (e) {
+      console.warn(`[tools] 本体加载失败，这次运行不带本体工具：` + (e instanceof Error ? e.message : String(e)));
+      tc.ontology = null;
+    }
+  }
+  tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 绑定的本体动作（Agent 配置里逐个选上的）：一律要确认、不幂等；运行者能编辑的才编译（server/ontology/action-tools.ts）
+  try {
+    tools.push(...(await compileOntologyActionTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体动作编译失败，这次运行不带动作工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {
     tc.labels.set("call_agent", "调用子 Agent");
@@ -2208,7 +2240,8 @@ export async function compileTools(
           // 额外密钥请求头填了没有（只有是否）
           ...(conn.headers ? { secretHeaders: conn.headers } : {}),
           connectUrl: integrationConnectUrl(saved.id),
-          ...(saved.data.auth.type === "oauth2" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
+          // 客户端凭据没有授权页，不需要回调地址
+          ...(saved.data.auth.type === "oauth2" && saved.data.auth.oauth?.grantType !== "client_credentials" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
           note: conn.connected
             ? "已保存。接下来用 test_integration 逐个试调动作。"
             : saved.data.credentialScope === "user"
@@ -2686,6 +2719,8 @@ export async function compileTools(
       };
       tc.approvalPolicy.set("query_table", () => false);
       markIdempotent(tc, "query_table", true);
+      // 只读：没登记时 loop-guard 把它当写操作，每次成功都清空已缓存的读结果
+      markReadOnly(tc, "query_table", "local");
       tc.labels.set("query_table", "查询数据表");
       const queryTableTool: AgentHarnessTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
         name: "query_table",

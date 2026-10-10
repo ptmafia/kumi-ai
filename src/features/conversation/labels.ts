@@ -10,8 +10,9 @@
  */
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import type { StepKind } from "./types";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
+import { isOntologyActionTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 
 /** integration：系统集成动作所属的集成（会话里「需要连接」卡片用） */
 export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integration?: { id: string; name: string } };
@@ -22,6 +23,8 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
 const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 /** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
 const sandbox = (name: string): ToolInfo => ({ kind: "script", kindLabel: t("执行环境"), name });
+
+const ontologyStep = (tool: string, a: Record<string, unknown>): ToolInfo => ({ kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(tool, a, undefined, locale())! });
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   bash: () => sandbox(t("执行命令")),
@@ -56,6 +59,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
   get_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.id) ? t("读取「{name}」", { name: str(a.id) }) : t("读取系统集成") }),
   test_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.action) ? t("试调用「{action}」", { action: str(a.action) }) : t("step::试调用系统集成") }),
+  // 本体（docs/superpowers/specs/2026-10-10-ontology-design.md §4.3）：结果回来后 model.ts 再按结果换成「计算了 ROAS（平台口径 v1）· 按渠道」
+  describe_ontology: (a) => ontologyStep("describe_ontology", a),
+  resolve_entity: (a) => ontologyStep("resolve_entity", a),
+  query_objects: (a) => ontologyStep("query_objects", a),
+  compute_metric: (a) => ontologyStep("compute_metric", a),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
@@ -83,6 +91,8 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
       return hit ? { kind: "tool", kindLabel: t("系统集成"), name: hit.label, integration: hit.integration } : { kind: "tool", kindLabel: t("系统集成"), name: toolName };
     }
     // MCP：「服务名 · 工具名」；工具名还没算出来（或已不在服务的工具列表里）时先显示服务名，不显示内部名
+    // 本体动作：执行后 model.ts 按结果换成「执行了「改预算」· 双 11 · 改了 1 项」
+    if (isOntologyActionTool(toolName)) return { kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(toolName, args ?? {}, undefined, locale())! };
     if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? mcpServers.get(toolName.slice(4, 12)) ?? toolName };
     return { kind: "tool", kindLabel: t("kind::工具"), name: tools.get(toolName) ?? toolName };
   };

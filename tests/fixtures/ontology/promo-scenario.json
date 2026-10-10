@@ -1,0 +1,12 @@
+{
+  "description": "大促复盘场景（测试夹具，计划 M1-6）：用核心的营销活动、广告活动、每日花费与订单，复用核心的平台口径 ROAS 与花费。",
+  "types": [],
+  "links": [],
+  "constraints": [],
+  "guidance": [{ "name": "promo_scope", "text": "大促复盘只看营销活动关联的广告活动；没关联的活动不算进大促。" }],
+  "measures": [],
+  "metrics": [{ "reuse": "platform_roas" }, { "reuse": "spend" }],
+  "actions": [],
+  "uses": ["marketing_initiative", "campaign", "ad_spend_daily", "order"],
+  "extends": { "marketing_initiative": { "properties": [{ "name": "tier", "title": "大促级别", "type": "text" }] } }
+}

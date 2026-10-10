@@ -14,6 +14,9 @@ export type AppTab = (typeof APP_TABS)[number];
 /** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
 export const AGENT_TABS = ["basic", "capabilities", "advanced", "quality"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
+/** 本体核心页 / 场景页的页签（docs/superpowers/specs/2026-10-10-ontology-design.md §5.1） */
+export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metrics", "actions", "objects"] as const;
+export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 /** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
@@ -38,6 +41,10 @@ export type Route =
   | { name: "evals"; tab: EvalTab; agentId?: string }
   | { name: "evalRun"; runId: string }
   | { name: "evalSet"; setId: string }
+  /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
+  | { name: "ontology" }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -100,6 +107,12 @@ export function toHash(r: Route): string {
       return `#/evals/sets/${e(r.setId)}`;
     case "review":
       return `#/reviews/${e(r.reviewId)}`;
+    case "ontology":
+      return "#/ontology";
+    case "ontologyCore":
+      return `#/ontology/core${ontologyQuery(r)}`;
+    case "ontologyScene":
+      return `#/ontology/${e(r.id)}${ontologyQuery(r)}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
     case "invite":
@@ -193,6 +206,18 @@ function parse(raw: string): Route {
       const agentId = new URLSearchParams(query).get("agent");
       return { name: "evals", tab: inList(EVAL_TABS, seg[1]) ? seg[1] : "overview", ...(agentId ? { agentId } : {}) };
     }
+    case "ontology": {
+      if (!seg[1]) return { name: "ontology" };
+      const qs = new URLSearchParams(query);
+      const tab = qs.get("tab") ?? undefined;
+      const type = qs.get("type");
+      const oid = qs.get("oid");
+      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
+      // 本体设置只在共享核心上（场景用核心的设置）
+      const settings = qs.get("settings");
+      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}) } : { name: "ontologyScene", id: seg[1], ...t };
+    }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
     case "invite":
@@ -207,4 +232,19 @@ function parse(raw: string): Route {
     default:
       return HOME;
   }
+}
+
+/** 本体页的查询串：?tab=，实例页签与关系页签（数据视图）另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string }): string {
+  const p = new URLSearchParams();
+  if (r.tab && r.tab !== "overview") {
+    p.set("tab", r.tab);
+    if ((r.tab === "objects" || r.tab === "links") && r.type) {
+      p.set("type", r.type);
+      if (r.oid) p.set("oid", r.oid);
+    }
+  }
+  if (r.settings !== undefined) p.set("settings", r.settings);
+  const qs = p.toString();
+  return qs ? `?${qs}` : "";
 }

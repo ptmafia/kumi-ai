@@ -1,0 +1,111 @@
+/**
+ * 本体接口（/api/ontology，计划 M1-4 / M1-5）。M1-4 段：总览、场景、定义（草稿 / 导入导出 / 发布 / 回滚 / 版本）。
+ * M1-5 段（实例与关系）追加在文件后面，各写各的段落。:id 是本体资产 id（ontology_…）或别名 core。
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { parse, type Context } from "../store";
+import { requestLocale } from "../locale";
+import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
+import { publish, publishCheck, rollback, versions } from "./publish.ts";
+import { handleOntologyObjectsApi } from "./object-routes.ts";
+import { handleOntologyUiApi } from "./ui-routes.ts";
+
+type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
+
+/** 草稿、导入的请求体上限（定义本身最多 2 MB，留出 JSON 转义的余量） */
+const DEF_BODY_MAX = 4_000_000;
+
+const settingsPatch = z
+  .object({
+    autoApply: z.boolean().optional(),
+    values: z.record(z.string(), z.string().max(500)).optional(),
+    timezone: z.string().max(64).optional(),
+    currency: z.string().max(8).optional(),
+    benchmarkSetId: z.string().max(80).optional(),
+    piiAccess: z.array(z.string().max(64)).max(100).optional(),
+  })
+  .strict();
+
+export async function handleOntologyApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
+  const locale = requestLocale(req);
+
+  // ── M1-4：总览与场景 ──
+  if (parts.length === 1 && method === "GET") {
+    h.send(res, await listOntologies(ctx, locale));
+    return true;
+  }
+  if (parts[1] === "scenarios" && parts.length === 2 && method === "POST") {
+    const b = parse(z.object({ name: z.string().trim().min(1).max(80), slug: z.string().max(40), description: z.string().max(2000).optional(), uses: z.array(z.string().max(80)).max(200).optional() }), await h.json(req, 20_000));
+    const a = await createScenario(ctx, b, locale);
+    h.send(res, await presentOntology(ctx, a), 201);
+    return true;
+  }
+
+  // ── M1-4：一个本体的定义 ──
+  if (isOntologyRef(parts[1])) {
+    const ref = parts[1];
+    if (parts.length === 2 && method === "GET") {
+      h.send(res, await presentOntology(ctx, await getOntology(ctx, ref, { locale })));
+      return true;
+    }
+    if (parts.length === 2 && method === "PATCH") {
+      const b = parse(z.object({ name: z.string().max(80).optional(), description: z.string().max(2000).optional(), settings: settingsPatch.optional(), ownerId: z.string().min(1).max(64).optional() }), await h.json(req, 50_000));
+      h.send(res, await presentOntology(ctx, await patchOntology(ctx, ref, b)));
+      return true;
+    }
+    if (parts.length === 2 && method === "DELETE") {
+      await deleteOntology(ctx, ref);
+      h.send(res, { ok: true });
+      return true;
+    }
+    if (parts[2] === "draft" && parts.length === 3 && method === "PUT") {
+      const b = parse(z.object({ changes: z.array(z.unknown()).max(2000).optional(), definition: z.unknown().optional(), expectedDraftHash: z.string().min(1).max(64) }), await h.json(req, DEF_BODY_MAX));
+      const { asset, changes } = await saveDraft(ctx, ref, b);
+      h.send(res, { ...(await presentOntology(ctx, asset)), changes });
+      return true;
+    }
+    if (parts[2] === "import" && parts.length === 3 && method === "POST") {
+      const b = parse(z.object({ definition: z.unknown(), expectedDraftHash: z.string().min(1).max(64).optional() }), await h.json(req, DEF_BODY_MAX));
+      const { asset, changes } = await importDefinition(ctx, ref, b.definition, b.expectedDraftHash);
+      h.send(res, { ...(await presentOntology(ctx, asset)), changes });
+      return true;
+    }
+    if (parts[2] === "export" && parts.length === 3 && method === "GET") {
+      const raw = url.searchParams.get("v");
+      const v = raw === null || raw === "" ? undefined : parse(z.coerce.number().int().min(1), raw);
+      h.send(res, await exportDefinition(ctx, ref, v));
+      return true;
+    }
+    if (parts[2] === "publish-check" && parts.length === 3 && method === "GET") {
+      h.send(res, await publishCheck(ctx, ref));
+      return true;
+    }
+    if (parts[2] === "publish" && parts.length === 3 && method === "POST") {
+      const b = parse(z.object({ expectedDraftHash: z.string().min(1).max(64) }), await h.json(req, 2000));
+      const r = await publish(ctx, ref, { expectedDraftHash: b.expectedDraftHash });
+      h.send(res, { ...(await presentOntology(ctx, r.asset)), v: r.v, warnings: r.check.warnings, plan: r.check.plan });
+      return true;
+    }
+    if (parts[2] === "rollback" && parts.length === 3 && method === "POST") {
+      const b = parse(z.object({ v: z.number().int().min(1) }), await h.json(req, 2000));
+      const r = await rollback(ctx, ref, b.v);
+      h.send(res, { ...(await presentOntology(ctx, r.asset)), v: r.v, warnings: r.check.warnings, plan: r.check.plan });
+      return true;
+    }
+    if (parts[2] === "versions" && parts.length === 3 && method === "GET") {
+      h.send(res, await versions(ctx, ref));
+      return true;
+    }
+  }
+
+  // ── M1-10：指标试算、实时查询、实例的关系与违反、约束的违反数（在 M1-5 之前：它们的路径更具体） ──
+  if (["metrics", "live", "objects"].includes(parts[1]) || isOntologyRef(parts[1])) {
+    if (await handleOntologyUiApi(req, res, ctx, parts, method, url, h)) return true;
+  }
+
+  // ── M1-5：实例与关系（在这里往下追加） ──
+  if ((parts[1] === "objects" || parts[1] === "links") && (await handleOntologyObjectsApi(req, res, ctx, parts, method, url, h))) return true;
+
+  return false;
+}

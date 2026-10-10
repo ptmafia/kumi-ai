@@ -3,11 +3,11 @@
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -20,7 +20,7 @@ export function assetKindFor(wire: WireKind, data: any): AssetKind {
 }
 
 /** 哪个明细表；folder 没有明细，conversation 的明细是 sessions 表（由会话模块自己写） */
-export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | null;
+export type DetailTable = "asset_agents" | "asset_skills" | "asset_tools" | "asset_mcps" | "asset_providers" | "asset_memories" | "asset_pages" | "asset_files" | "asset_apps" | "asset_messages" | "asset_tables" | "asset_templates" | "asset_evalsets" | "asset_integrations" | "asset_ontologies" | null;
 export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   folder: null,
   conversation: null,
@@ -40,9 +40,13 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   integration: "asset_integrations",
   // 评审单的明细（asset_reviews 等三张表）由 server/engine/reviews.ts 自己读写
   review: null,
+  // 本体：定义（草稿 / 已发布）在明细行；发布快照在 onto_versions、实例在 onto_objects 等（server/ontology）
+  ontology: "asset_ontologies",
 };
-export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
-/** 有版本历史的类型 */
+export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
+/** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
+export const SECRET_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
+/** 有版本历史的类型（本体不在内：草稿保存频繁，版本历史是 onto_versions） */
 export const VERSIONED_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file"]);
 
 export type Visibility = "private" | "view" | "edit";
@@ -58,6 +62,8 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
   switch (kind) {
     case "agent":
     case "skill":
+    // 本体（共享核心与场景）：工作空间成员可查看、编辑者可编辑（设计 §6.1）；成员按角色封顶为查看
+    case "ontology":
       return "edit";
     case "memory":
       // Agent 级记忆按用户隔离：归运行任务的用户、私有；工作空间级记忆团队共享可编辑
@@ -132,6 +138,21 @@ export function encodeDetail(kind: AssetKind, data: any): Record<string, unknown
       };
     case "evalset":
       return { cases: JSON.stringify(Array.isArray(data?.cases) ? data.cases : []) };
+    case "ontology":
+      // data 是 OntologyAssetData（shared/ontology/types.ts）；workspaceId 由 repo 写入时补上
+      return {
+        workspaceId: str(data?.workspaceId),
+        layer: data?.layer === "core" ? "core" : "scenario",
+        slug: str(data?.slug),
+        coreMarker: data?.layer === "core" ? 1 : null,
+        draft: json(data?.draft ?? null),
+        published: data?.published ? json(data.published) : null,
+        v: num(data?.v),
+        draftHash: str(data?.draftHash),
+        publishedHash: data?.publishedHash ? str(data.publishedHash) : null,
+        settings: json(data?.settings ?? {}),
+        publishedAt: typeof data?.publishedAt === "number" ? data.publishedAt : null,
+      };
     case "template":
       return { prompt: str(data?.prompt).slice(0, 8000), sourceSha: str(data?.sourceSha), sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), iconData: str(data?.iconData).slice(0, 60_000) };
     default:
@@ -192,6 +213,20 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
       }
       return { cases, description: asset.description };
     }
+    case "ontology":
+      return {
+        layer: row?.layer === "core" ? "core" : "scenario",
+        slug: str(row?.slug),
+        draft: parse(row?.draft, null),
+        published: row?.published ? parse(row.published, null) : null,
+        v: Number(row?.v) || 0,
+        draftHash: str(row?.draftHash),
+        publishedHash: row?.publishedHash ? str(row.publishedHash) : null,
+        settings: parse(row?.settings, {}),
+        publishedAt: row?.publishedAt == null ? null : Number(row.publishedAt),
+        // 说明在资产的描述列（与 describe() 对应）：写回 data 时不会被清掉
+        description: asset.description,
+      };
     case "template":
       return { prompt: str(row?.prompt), sourceSha: str(row?.sourceSha), sourceAppId: str(row?.sourceAppId), sourceVersion: num(row?.sourceVersion), iconData: str(row?.iconData), description: asset.description };
     default:
@@ -285,6 +320,22 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { cases: Array.isArray(data?.cases) ? data.cases.length : 0 };
     case "review":
       return { sessionId: str(data?.sessionId), stepId: str(data?.stepId), cardType: str(data?.cardType) };
+    case "ontology": {
+      // 列表、总览不读明细：层、标识、版本、草稿是否有未发布的改动、各类条目数
+      const draft = data?.draft ?? {};
+      const count = (k: string) => (Array.isArray(draft?.[k]) ? draft[k].length : 0);
+      return {
+        layer: str(data?.layer),
+        slug: str(data?.slug),
+        v: num(data?.v),
+        dirty: !data?.publishedHash || str(data?.draftHash) !== str(data?.publishedHash),
+        types: count("types"),
+        metrics: count("metrics"),
+        actions: count("actions"),
+        uses: Array.isArray(draft?.uses) ? draft.uses.length : 0,
+        publishedAt: typeof data?.publishedAt === "number" ? data.publishedAt : null,
+      };
+    }
     case "template":
       return { sourceAppId: str(data?.sourceAppId), sourceVersion: num(data?.sourceVersion), hasSource: !!str(data?.sourceSha), iconData: str(data?.iconData).slice(0, 60_000) };
     default:

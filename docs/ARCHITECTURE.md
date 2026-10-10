@@ -54,7 +54,7 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 `server/engine/loop-guard.ts`，全部用 harness 的挂点（before_tool / after_tool / transform_context / before_payload 钩子与 turn_end 事件），状态挂在运行注册表的记录上，子 Agent 运行同样适用。起因：第四轮真实模型走查里 deepseek-flash 连续 8 轮发同一批 6 个计算器调用，直到达到最大轮数被停，用户一个字都没拿到。
 
 - **重复判定**：键 = 工具名 + 规范化参数（键排序、字符串去首尾空白）。after_tool 记下每个**成功**的调用；同一次运行里同一个键再出现算一次重复。
-- **复用结果**：只读工具的重复调用不再执行，直接返回之前的结果，前面加一句「这次调用与第 N 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用」（N = 这次运行的工具调用序号），结果 details 带 `kumiReused: { step: N }`。只读工具登记在 `ToolContext.readOnly`：`local`（内置的计算器 / 示例指标、读引用 / 附件 / 技能 / 记忆、查看集成）运行期间结果确定，一重复就复用；`remote`（HTTP GET 自定义工具、集成的 GET 动作、MCP 声明 `readOnlyHint` 的工具）可能是在轮询，提醒过收尾之后才复用；`current_time` 这类会变的不登记。写操作、需要确认的工具从不复用（每次照常执行、照常确认），但计入重复次数。
+- **复用结果**：只读工具的重复调用不再执行，直接返回之前的结果，前面加一句「这次调用与第 N 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用」（N = 这次运行的工具调用序号），结果 details 带 `kumiReused: { step: N }`。只读工具登记在 `ToolContext.readOnly`：`local`（内置的计算器 / 示例指标、读引用 / 附件 / 技能 / 记忆、查询数据表 `query_table`、查看集成、`describe_ontology`）运行期间结果确定，一重复就复用；`remote`（HTTP GET 自定义工具、集成的 GET 动作、MCP 声明 `readOnlyHint` 的工具、本体的 `resolve_entity` / `query_objects` / `compute_metric`）可能是在轮询，提醒过收尾之后才复用；`current_time` 这类会变的不登记。写操作、需要确认的工具从不复用（每次照常执行、照常确认），但计入重复次数。
 - **提醒收尾**：同一批调用连续两轮完全相同，或累计重复达到 3 次（一次重复可能是核对，两次可能是巧合，三次基本是在打转），从下一次请求起在上下文最后追加「你在重复同样的调用。现在根据已有结果直接给出最终回答；如果缺信息，说明缺什么」（transform_context，只改请求、不进会话记录，按用户的语言写）。
 - **强制收尾**：提醒进过一次请求之后模型又重复，进入收尾轮。
 - **收尾轮**：达到最大轮数（turn_end）或运行时间上限（计时器，不算等人的时间）时不直接停，再给一轮：before_payload 写 `tool_choice: none`（OpenAI 兼容 / Responses / Anthropic；工具定义保留，历史里有工具块的请求必须带着），输出上限收紧到 min(Agent 的 maxTokens, 4096)（Anthropic 开了思考时不收紧），上下文最后追加「已达到运行上限：请根据目前已有的结果写出总结和下一步建议，不要再调用工具」；这一轮自己的时间上限是运行时间上限的十分之一、夹在 15～45 秒（6 小时上限也只给 45 秒，小于看门狗宽限）。这一轮里模型仍调工具 → before_tool 一律拦下（结果写明不再执行），turn_end 按原来的停止文案结束（「已达到最大轮数」/「已达到运行时间上限」；因重复进的收尾用「Agent 一直在重复同样的调用，已停止」）；超时同样。给出了总结 → 运行算完成（`completed`）。
@@ -81,7 +81,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 系统集成（[设计](superpowers/specs/2026-10-07-integrations-design.md)）是配置类资产 `integration`：外部 HTTP API 的地址、认证方式（无 / API Key / Bearer / Basic / OAuth 2.0 / AWS SigV4）、额外密钥请求头（`secretHeaders`，可以和任何认证方式组合，例如 Google Ads 的 OAuth + `developer-token`）与一组动作（方法、路径、JSON Schema 参数、读 / 写）。定义里不能放密钥；凭据另存并加密：`credentialScope=workspace` 时整个工作空间共用一份（存在 `asset_integrations.secret`，所有者填），`user` 时每人一份（`integration_credentials`，每个人连接自己的账号，从不回落到工作空间凭据）。
 
 - 调用引擎（`server/integrations/engine.ts`）：按动作拼 URL（路径参数编码，结果必须仍在 baseUrl 之下）、带上额外密钥请求头（必填没填 409，保留头不能用）、套上认证；AWS SigV4（`server/integrations/sigv4.ts`，node:crypto 自实现，用 AWS 官方测试向量核对）在所有请求头设好之后最后签名，路径与查询串先改写成严格 RFC 3986 编码，签的与发的逐字节一致；经 `safeFetch` 发出（拒绝内网、绑定 DNS、不跟随重定向），时限 `INTEGRATION_TIMEOUT_MS`（默认 30 秒），响应最多读 256 KB，错误正文脱敏。OAuth 令牌到期前 60 秒刷新，401 时刷新一次重试；跨实例用凭据行锁串行刷新，刷新被拒标记「需要重新授权」。
-- OAuth（`server/integrations/oauth.ts`）：授权码 + PKCE，state 一次性、10 分钟有效，与 MCP 共用 `oauth_states`；回调地址 `/api/integrations/oauth/callback`。常见平台的 OAuth 应用由客户自己在向导里登记（Client ID / Secret）；非所有者可以「通知所有者」完成设置。
+- OAuth（`server/integrations/oauth.ts`）：授权码 + PKCE，state 一次性、10 分钟有效，与 MCP 共用 `oauth_states`；回调地址 `/api/integrations/oauth/callback`。常见平台的 OAuth 应用由客户自己在向导里登记（Client ID / Secret）；非所有者可以「通知所有者」完成设置。另一种 `grantType: "client_credentials"`（客户端凭据，例如 Shopify 开发者后台的应用）没有授权页：所有者登记 Client ID / Secret 时引擎（`clientCredentialsToken`）立即换一次令牌，之后按需换、过期前 60 秒续期、401 重换一次，与刷新 token 同一把凭据锁、同一个进程内合并；只能全空间凭据。令牌默认放 `Authorization: Bearer`，定义的 `tokenHeader` / `tokenPrefix` 可以换（Shopify 用 `X-Shopify-Access-Token`、不带前缀）。
 - 凭据（`server/integrations/credentials.ts`）：信封里除了主认证的字段，还有 `aws`（Access Key ID / Secret Access Key / Session Token）与 `headers`（额外请求头的值）。额外请求头逐个设置（`PUT /integrations/:id/credentials/headers`），重填主凭据不丢；每个人凭据的集成里标了 `shared` 的头属于集成本身，与 OAuth 的 Client Secret 一样存在工作空间凭据里。连接状态只给「已配置 / 未配置」，这些值与 AWS 密钥都进工作空间脱敏清单。
 - 使用方：Agent 绑定（`integrationIds`，最多 10 个）后每个动作是一个工具，写操作默认要确认，执行时以运行者的凭据调用；应用经 `kumi.integrations.call` 调用（[APPS.md](APPS.md)）；集成页的「试调用」。
 - 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
@@ -122,7 +122,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 - 三种评估任务（`eval_runs`）：运行记录（`records`，挑已完成的运行）、评估集（`dataset`，对每条用例新开一个评估会话运行 Agent）、自动评估（`auto`，Agent 打开后按抽样比例评估完成的运行，每个 Agent 每天一个任务）。
 - 逐条结果 `eval_results` 兼作队列：各实例按条件更新认领，心跳过期的重新排队，最多试 3 次（`EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS`）。
-- 交互界面（[CARDS.md 第 7 节](CARDS.md#7-评估)）：用例的 `expectedUi` 与实际出的卡片 / 提问 / 预览比（`ui_choice`）、卡片数字核对通过的比例（`card_grounding`）、custom 预置标准「写明假设」；评估运行里 `ask_user` 是记录模式，带预览的写操作被拒绝不执行；范例评估集在 `server/evals/golden/`。
+- 交互界面（[CARDS.md 第 7 节](CARDS.md#7-评估)）：用例的 `expectedUi` 与实际出的卡片 / 提问 / 预览比（`ui_choice`）、卡片数字核对通过的比例（`card_grounding`）、标了本体指标名的数字与 `compute_metric` 结果一致的比例（`metric_consistency`，见「本体 → Agent 消费」）、custom 预置标准「写明假设」；评估运行里 `ask_user` 是记录模式，带预览的写操作被拒绝不执行；范例评估集在 `server/evals/golden/`。
 - 评估集任务有自己的时限：每条用例的 Agent 运行默认 30 分钟（工作空间所有者在评估设置里改，1–120 分钟，存在 `workspaces.settings.eval.caseTimeoutMinutes`，`server/evals/case-limit.ts`），只算 Agent 干活的时间（评估里需要确认的写操作自动拒绝，不等人），不用 Agent 自己的运行时间上限；最大轮数用 Agent 自己的。到时限的用例记为「超时」（结果行出错、不计入通过率，`summary.timeouts` 单独计数），不影响其他用例，任务照常完成。
 - 评估运行照上限打分：达到最大轮数 / 每条用例时限直接停，不进运行保护的收尾轮（收尾轮的总结不算在上限内完成）；重复调用复用结果与提醒收尾照常生效（线上真实行为），见「运行保护」。
 - 评估集用例记下加入时的基线分数；评估集任务与基线、上一次同评估集的任务逐项对比。结果可以存成报告（页面资产）、低分结果可以加进评估集。
@@ -159,7 +159,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 应用的结构化数据表（`server/engine/tables/`，[设计](superpowers/specs/2026-10-09-app-tables-design.md)）：manifest 里声明表结构（`schema.ts` 校验、规范化值、分配索引槽位、算结构变更计划），应用经能力 `tables.*`、资产库经 `/assets/:id/table/*`、Agent 经 `query_table` / `table_insert` / `table_update` 读写，三个入口共用 `store.ts`（建表、写入事务与查重、配额、首访迁移）与 `query.ts`（where / sort / 游标 / 聚合 → 三种数据库的 SQL）。权限由入口检查：应用按 `data.user` / `data.shared`，资产库与 Agent 按资产权限。发布时 `checkTablesForPublish` 拒绝会让已有数据不合法的结构变更；表在下一次被访问时按新结构改写（锁住这张表的明细行，并发访问只迁移一次）。
 
-资产给 Agent 用的方式是用户在会话里 @：不在 Agent 构建时圈定访问范围，也不给 Agent 开放整个资产库的搜索（`server/engine/references.ts`）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
+资产给 Agent 用的方式是用户在会话里 @（**唯一例外是本体：可以直接绑定在 Agent 配置上**，见「本体 → Agent 消费」）：不在 Agent 构建时圈定访问范围，也不给 Agent 开放整个资产库的搜索（`server/engine/references.ts`）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
 
 前端（`src/features/conversation/`）：输入框里 `@` 或「引用资产」打开资产选择（`ReferencePicker.tsx`，复用 `GET /assets` 的分页与搜索，只列能查看的；「最近使用」存在本机并按 `GET /assets?ids=` 校验）；发送时请求带 `references`（资产 id），首页经 outbox 随第一条输入带过去，「重试」重发同样的引用。历史消息从引用块解析出引用标签，看不到的显示为灰色；页头「本会话引用」读写引用范围（`ReferenceScope.tsx`）。引用工具的步骤名与展开后的摘要（`references.ts` 的 `referenceStepName` / `referenceStepSummary`，接在 `stepSummary.ts` 里）写读了哪一段、搜到了哪些。
 
@@ -170,6 +170,72 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 网络异常可能发生在外部服务已经执行之后，因此记录为 unknown，不会自动重试。服务重启将未完成运行标记为 interrupted，并填补缺失工具结果为错误提示。新运行具有新的操作 ID；人或模型在后续运行中再次请求同一业务动作仍可能重复，业务层必须校验。
 
 运行队列、全局业务幂等、不可篡改审计及租户计费不在此版本中。并发上限（12）按实例计。多实例下的运行归属与恢复见下节。
+
+## 本体
+
+本体（[设计](superpowers/specs/2026-10-10-ontology-design.md)、[P0 计划](superpowers/plans/2026-10-10-ontology-p0.md)）是配置类资产 `ontology`：每个工作空间一个共享核心（`layer: core`）加任意多个场景（`layer: scenario`，名字自动带「场景标识.」前缀）。定义有草稿与已发布两份，发布快照进 `onto_versions`。
+
+**模型**（`shared/ontology/`，前后端共用的纯函数，不引用 `server/`）：
+
+| 文件 | 内容 |
+|---|---|
+| `types.ts` | 对象类型与属性、来源绑定、关系、约束、说明、分组规则、度量、指标、动作、变更（`ChangeOp`）的类型 |
+| `schema.ts` | zod 形状校验：未知键剥掉、缺的数组补空（`parseDef` / `parseSettings` / `parseChangeSet`） |
+| `validate.ts` | `validateDef(def, { layer, slug, core, checkExpr })`：名字、引用、主键与标题属性、槽位上限、来源映射与模板变量、外键要对上目标主键、维度可达、场景规则（不能有来源类型、扩展不和核心重名、同名指标要 `reuse` 或 `overrides + reason`、场景约束只碰扩展属性）、P0 的存储限制。表达式检查由调用方注入 `expr.ts` 的 `lintExpr` |
+| `lint.ts` | 构建时的质量提示：缺主键 / 标题、关系没依据、指标缺时区 / 币种、含糊命名、孤立类型、指标引用不存在、同义重复没写 `variantOf`、敏感属性 |
+| `diff.ts` | `diffDefs` / `applyChanges`：属性、来源、同义词（整组）、说明分开出；服务端字段（槽位、指标版本）不进差异；`splitCoreChanges` 把场景变更集里改核心的拆出来 |
+| `classify.ts` | `classifyChange` → auto（加可选的非个人信息属性、同义词、补空说明、单选加选项、两端已发布的外键关系）/ owner（来源类型落盘、人工类型加个人信息、改 `piiAccess`）/ review（其余，含任何删除）；`mustReview` |
+| `version.ts` | `definitionHash`（规范化 JSON 的 sha256 前 16 位，不含构建元数据）、`bumpMetricVersions`（口径字段——度量及其过滤、公式、归因、时区、币种、维度、视角——变了才 +1） |
+| `slots.ts` | `assignSlots`：每个类型 t1–t6、n1–n4、d1–d2、u1–u2；事件时间固定 d1；已发布的槽位不动 |
+| `ids.ts` / `hash.ts` | 实例 key（主键分量 encodeURIComponent 后用「\|」连接，超长取哈希）与确定性 `_oid`；同构 sha256 / base32 |
+| `names.ts` | 场景前缀、`resolveName`（场景先找自己的，再找 `uses` 里的核心类型） |
+| `standard-actions.ts` | 标准读动作表（Meta / Google Ads / Shopify / GA4），映射包与集成构建的唯一出处 |
+| `expr.ts` / `map-expr.ts` / `template.ts` | 表达式语言、来源取值、input 模板（SQL 编译在 `server/ontology/expr-sql.ts`） |
+| `time.ts` / `where.ts` / `pii.ts` / `labels.ts` | 期间预设与按时区分桶（周从周一开始，带时刻的值用 Intl 换算、处理 DST）、日期切块；内存里的 where（写法同数据表）；个人信息打码；来源标签（「实时 · 只含 Meta」「ROAS · 平台口径 v1 · 实时 · 含 Meta、Google Ads」） |
+
+**资产、草稿与发布**（`server/ontology/`，接口见 [API.md](API.md)「本体」）：
+
+- **资产**：`ontology` 在 `server/assets/codecs.ts` 注册为配置类（明细表 `asset_ontologies`，没有密钥列；不进通用版本历史 `VERSIONED_KINDS`），默认可见性 `edit`：成员按角色封顶为查看，编辑者可编辑，工作空间所有者总能管理（`acl.ts` 的 `CONFIG_LIKE`）。能进回收站。`ontologyId`（各 `onto_*` 表的列）= 本体资产 id。
+- **共享核心唯一**（`defs.ts` 的 `ensureCore`）：第一次打开总览时建，锁工作空间行后再查一次，唯一索引 `(workspaceId, coreMarker)` 兜底；核心归工作空间所有者，在回收站里时不另建。场景的标识由唯一索引 `(workspaceId, slug)` 保证不重复。
+- **草稿**（`saveDraft`）：整份定义或一组 `ChangeOp`，只要求形状对；`expectedDraftHash`（`definitionHash`）做乐观锁，冲突 409 `conflict`。资产行先加 `pessimistic_write` 锁再读改写。
+- **发布**（`publish.ts`，一个事务）：`validateDef`（表达式用 `lintExpr`）+ lint 的错误 → 改主键 / 来源方式 → 场景混进核心变更 → owner 类变更（P0 拒绝）→ 来源的系统集成要存在、已发布、有那个动作 → 核心发布时拿每个场景的已发布定义对新核心再校验，只算新出现的错误 → `registerPublishCheck` 注册的检查（实例数据、评估门槛；在发布事务里执行，只做数据库操作）→ 去掉的属性改停用、`assignSlots`、`bumpMetricVersions`、`availability` → 写 `onto_versions`（不可改）与明细的 `published / v` → `onPublished` 钩子 → 审计。回滚把旧版本复制成草稿再走同一流程。场景总是用核心的最新已发布版本。
+- **已发布定义缓存**（`runtime-cache.ts`）：按（工作空间, 本体, v）缓存 `onto_versions` 的定义（LRU 64 个）；版本不可变，不用失效。`currentPublished(ws, id)` 先读明细的版本号再走缓存。
+- **删除**（`server/assets/hooks.ts` 登记）：进回收站时共享核心要先没有场景；这个本体的实例、关系软删（`deletedReason: "ontology_deleted"`，保留期任务 30 天后清），扩展值直接删；彻底删除时清掉 `onto_versions` 与残余的实例、关系、扩展值、违反记录、实例版本。
+
+**实例、关系与约束**（`server/ontology/`，接口见 [API.md](API.md)「本体实例与关系」，存储细节见 [DATABASE.md](DATABASE.md) §5）：
+
+- **定义目录**（`catalog.ts`）：`InstanceRuntime`（核心与场景的已发布定义，M1-6 的 `OntologyRuntime` 是它的超集）摊平成全名 → 类型 / 关系 / 规则（约束与状态流转 guard，表达式已解析，带「定义里写的关系名 → 存储名与方向」）/ 场景扩展。`loadInstanceRuntime(ws)` 读工作空间里不在回收站的全部已发布本体。
+- **值**（`normalize.ts`）：复用数据表的 `normalizeValue`，加 `phone`（E.164）与 `identifier`（原样文本）；字段级约束（必填、长度、范围、正则、选项）；按槽位产出列值。
+- **写**（`objects.ts`）：只有 native 类型能写；事务里规范化 → 主键 → 唯一（先查、唯一索引兜底）→ 约束（`constraints.ts` 的 `checkWrite`：对象级表达式、一跳聚合、状态流转与 guard；error 拒绝，warn 写入并记进 `onto_violations`，改正后关闭）→ 写行与版本历史。场景扩展属性的值写 `onto_extensions`，查询时按场景左连（扩展属性名不带前缀，`validateDef` 保证不与核心属性重名）。
+- **关系**（`links.ts`）：P0 只手动建 manual 关系；端点可以是 live 对象的确定性 `_oid`。基数违反拒绝，`required` 关系不能解除最后一条；建 / 解除关系后对两端重跑用到这条关系的约束。约束的一跳聚合里，没有存储行的 live 对端只有 `_oid`、照样计数（JS 与 SQL 一致）。
+- **查询**：复用数据表的查询引擎（`QueryTarget`，`target.ts` 的 `objectTarget`），`queryObjects` / `countObjects` / `aggregateObjects` 只查 native 类型。
+- **发布时的数据检查**（`instance-hooks.ts` 向 `publish.ts` 注册）：加必填、改类型、收紧取值、加唯一时已有数据不合法 → 不能发布；新 error 约束有违反、去掉有实例的类型 → 警告；发布后去掉的类型的实例软删，新 error 约束的违反者记进违反清单。
+- **配额与保留期**：`quota.ts`（每个工作空间的实例数、关系数，单个实例 16 KB）；`retention.ts` 的 `pruneOntology` 在 `runRetention` 里执行。
+
+**运行时、实时查询与指标**（`server/ontology/`，设计 §1.5、§1.8、§2.4；给 Agent 工具、口径出处、指标试算用）：
+
+- **运行时**（`runtime.ts` 的 `loadRuntime(ctx, { ids, actions? }, { draft? })`）：按绑定的本体 id 装出 `OntologyRuntime`（`InstanceRuntime` 的超集，`catalogOf` 照样能用）。绑定的每个本体按运行者的查看权限读，看不到 / 没发布的记进 `skipped`；只绑场景时核心按依赖读已发布版本。类型裁剪到「核心全部（绑了核心时）+ 场景 `uses` 的核心类型 + 场景自己的类型」，关系两端都在范围里才留；指标是核心的、场景的（全名 `slug.name`）与场景 `reuse` 的核心指标；设置（`setting.*`、时区、币种）取核心的。`draft: true`（评估、试算）用草稿，按发布规则补上槽位、指标版本与可算性。
+- **实时查询**（`live.ts` 的 `fetchLive`）：来源类型的每个来源绑定一条线，并行调用 `callIntegration`（运行者的凭据）：能下推的筛选写进调用参数（`filters` 的 `param` 是 input 的 JSON Pointer；只支持 `in` 的会把 `eq` 包成数组）→ 渲染 input → 按 `page`（cursor / offset / page；游标写回 `page.param` 指向的位置，例如 Shopify 的 `/variables/after`）与 `rangeChunkDays` 循环 → `applyMap`、按属性类型转数字 → 内存里补齐全部筛选与日期范围（按时区；带时刻的时间属性下推时两边各放宽一天）→ 确定性 `_oid` → `contact` / `personal` 打码。来源映射里的常量（`platform: { const: "meta" }`）对不上筛选的来源不调用。上限：每次查询最多 1,000 条（多个来源平分）、20 秒（`ONTOLOGY_LIVE_TIMEOUT_MS`）；每个来源最多 `ceil(分到的条数 ÷ 页大小)` 次调用（页大小取绑定的 `page.size` 或标准动作的约定，没有约定按 50 估，最多 25 次；切块的每一块算一次）；超出返回 `truncated` 与覆盖率（切块的「覆盖到哪天」、offset 的「取到 / 总数」）。错误按来源记下并给出下一步：缺集成 → `build_integration`（到「集成构建」），没连接 / 凭据被拒 → `connect`（去连接），缺动作或响应超过 256 KB → `fix_integration`，缺设置 → `settings`，限流 / 平台出错 → `retry`；平台原文不进结果。全部来源都失败才整次失败（409 `integration_missing` / `integration_not_connected`，或 502 `live_failed`，`details.sources` 是每个来源的报告）。个人信息属性只能按完整值筛选（`eq` / `in` / `empty`）。
+- **本体设置**（`asset_ontologies.settings`，共享核心的生效，场景用核心的）：`values`（来源参数 `setting.*`，渲染 input 时填进 `{{setting.x}}`）、`timezone`、`currency`、`autoApply`、`piiAccess`。不在定义里：`PATCH /ontology/core { settings }` 保存后立即生效，不改草稿哈希、不发布、不进版本历史。界面的设置项从定义里读（`src/features/ontology/settingsModel.ts` 的 `settingFields`：来源 `input`、`map` 的 `find.where`、下推筛选模板里引用的设置项，带集成、参数名、对象类型），抽屉是 `OntologySettingsDrawer.tsx`，地址 `#/ontology/core?settings=<key>`；缺设置的下一步（`next.kind = settings`）在指标抽屉、实例页、关系选择（`ProblemNote` 的 `NextButton`）与会话步骤（`Steps.tsx` 从工具结果里认「本体设置里填上「x」」）给「去填写」。
+- **关系遍历**（`traverse.ts`）：外键出方向直接从键算目标 `_oid`，要目标的属性时按主键下推批量取（live 每步 ≤ 50 个）；人工关系先查 `onto_links` 再按 id 取对端（native 走 SQL）；外键反方向 live 不支持。
+- **指标**（`metrics.ts` 的 `computeMetric`）：只算「全部度量在同一个类型上」的指标——同一类型的多个来源把记录并起来算，不跨来源连接；derived 引用的指标落在不同类型上 = 跨来源，发布时就标「暂不可算」（`publish.ts` 的 `metricAvailability`），算的时候再查一遍，抛 400 `metric_unavailable`（附原因与对照指标）。来源类型走 `fetchLive`，人工维护类型扫描已存实例（最多 5 万条），同一套聚合。维度：度量类型的属性、`date`（按指标时区与 grain 分桶）、类型名 / 关系名（可带 `.属性`，最多两跳：外键出方向 + 人工关系，例如 每日花费 →外键→ 广告活动 ←人工← 营销活动）；没关联的记录归「（未关联）」。维度筛选（`{ marketing_initiative: "<_oid>" }`）先查关系、取中间对象的键，换成对度量类型的主键下推（有对象取不到就不下推，避免把它们漏掉）。比率分母为 0 → `null`；金额类度量在类型有 `currency` 属性时按记录的币种算，出现多个币种就按币种分行、`total.value` 为 `null`、给 `totals` 与 `currencyWarning`；`compare: "previous_period"` / `"counterpart"`。结果带 `provenance`（标题、口径、版本、作用域、模式、时间、来源平台），卡片「来源：」用 `shared/ontology/labels.ts` 的 `metricSourceLabel` 渲染。
+- **实体解析**（`resolve.ts` 的 `resolveEntity`）：文本里带类型词时只在该类型里找；人工维护类型按规范化标题匹配（全角半角、空白、大小写、中文数字：「双十一」=「双 11」）；来源类型按名称下推或取一页匹配；订单号、外部 ID 按标识精确匹配并下推 `eq`。
+
+**Agent 消费**（设计 §4；`server/ontology/tools.ts`、`summary.ts`）——「资产只通过 @ 给 Agent」原则的**唯一例外：本体可以直接绑定**：
+
+- **绑定**：Agent 配置 `ontology: { ids, actions }`（`ids` 最多 5 个本体资产 id，保存时 `"core"` 换成共享核心 id；`actions` 是允许执行的动作全名，默认空）。保存校验与其他引用同一规则：新绑定的要调用者看得到，已绑定的只要还在（`store.ts` 的 `validateOntologyBinding`；`agentRefIds` 带上本体 id，看不到的绑定在编辑页保留）。编辑页「能力 → 本体」选本体与动作；起草把发布过的本体列进能力目录（只读，`shared/agent-draft.ts`）。
+- **权限**：本体在 `CONFIG_KINDS` 里，运行内部的 trusted ctx 读它会跳过权限。所以 `compileTools` 第一次编译时由 `loadAgentOntology` **去掉 trusted**，按运行者本人的查看权限 `loadRuntime`：看不到 / 没发布的本体既不编进工具，也不写进摘要；装出来没有任何类型时 `tc.ontology = null`。运行时一次装好、版本固定（一次运行内不变，结果里带 `ontology: { id, v }`）；子 Agent 的工具集各自按自己的绑定装。装不出来只记日志，不影响运行。
+- **系统提示词**：`harness.ts` 的 systemPrompt 回调在 try/catch 里取 `ontologySummary(rec.tc.ontology, 界面语言)`，`buildSystemPrompt` 把它放在「## 运行约束」之后、技能目录之前。内容确定（按名字排序、不带时间与实例数、版本只在发布时变），不破坏提示缓存；预算 3,000 tokens（按字符估），超了按「指标 → 类型 → 关系 → 说明」降级成只列名字。内容：场景各一句话、对象类型（同义词、一句话、实时 / 人工维护）、关系、指标（名称@版本、口径一句话、平台 / 我方口径、可按的维度、暂不可算的原因与可改用的对照指标）、说明全文、绑定的动作、规则提示（数字用 `compute_metric`、对象先 `resolve_entity`、confident 时直接用并说明选了哪个、不 confident 且多候选才用 `ask_user`、口径不混用、如实说明截断 / 暂不可算 / 没连接）。
+- **读工具**（全部免确认、幂等、`markReadOnly`；每次执行先 `check`，再重读 Agent 配置确认绑定还在、运行者仍看得到；span `kumi.ontology.query`）：`describe_ontology`（local）给完整定义或概览；`resolve_entity` / `query_objects` / `compute_metric`（remote，数据会变，提醒收尾后才复用）。结果是 JSON 文本（卡片 `$ref`）：`query_objects` 默认 50 行、最多 200 行，超过 64 KB 从末尾截掉并提示 `select` / 翻页；`compute_metric` 带 `metric`（版本、口径）、`provenance`、`source`（卡片「来源：」显示的口径标签，`server/engine/cards/sources.ts` 优先用它）、`answerNotes`（回答时必须照做的说明：写明口径、截断时数字偏小、按币种分行不相加、某个来源失败）。错误换成给模型的说明（code 不变）：暂不可算 → 如实说并给可改用的对照指标；没有集成 → 下一步用集成构建助手接入；没连接 → 打开连接地址。
+- **会话界面**：步骤类型「本体」，步骤名按结果生成（`shared/ontology/labels.ts` 的 `ontologyStepName`：「查找了「双 11」· 1 个营销活动」「查询了 广告活动 · 14 条 · 实时」「计算了 ROAS（平台口径 v1）· 按渠道」）；页头 Agent 小卡片多一行「本体：大促复盘 v3 · 共享核心 v7 · 实时查询」。
+- **实体解析**（`resolve.ts`）：精确命中（标题等于原文、规范化后相等、标识相等）排在只是包含这几个字的候选前面；只有一个精确命中时结果 `confident: true`，工具说明与 `<ontology>` 规则让 Agent 直接用它、在回答里说明选了哪个，不追问；没有 confident 而候选不止一个时才 `ask_user`。所以「双 11」唯一确定为营销活动「双 11」，名字里带「双11」的十几个广告活动不再让每次提问都被追问。
+- **动作工具**（设计 §1.6；`action-tools.ts`、`actions.ts`、`action-preview.ts`）：Agent 配置里选上的内部动作各一个工具 `onto_<全名，点换成下划线>`，只为运行者能编辑（类型所在本体，场景动作还要场景）的动作编译。一律要确认（`approvalPolicy → true`）、不幂等（loop-guard 从不复用）。
+  - `planAction`：读对象最新值 → `params` 里与属性同名的值加 `effects.set`（`{{params.x}}` / `{{object.x}}` 模板或表达式）→ 前置条件 → 规范化 → `checkWrite`（error 记进 `errors`，warn 记进 `warnings`）；`link` / `unlink` 查对端（live 对端实时取标题）、基数、必填关系、两端用到这条关系的约束；`approval.when` 为真时给出 `forcedNote`。
+  - 确认卡（`tc.previews`）：`errors` 非空时抛 `CallRefused`，不发确认卡，原因交给模型（改参数再调）；否则是 `diff` 预览：属性的前后对比（改后值直接来自参数的行，确认卡上改参数时跟着变）+ `data.ontologyAction`（动作、对象、要关联 / 解除的对象、warn 约束、必须确认的原因）；`editable` 是 `params` 下的简单属性（`/params/<名字>`）。
+  - 强制确认：`ToolContext.forced` → `ApprovalRunInfo.forcedFor`（`harness.ts` 接线）；返回说明时 Solo 与 `autoApprove` 免确认名单都不放行（`approval.ts`）。
+  - 执行：`guard`（绑定还在、运行者还看得到）→ 重读 Agent 配置，动作还在 `ontology.actions` → 按最新已发布定义重装运行时、动作还在 → 运行者有编辑权限 → 评估运行一律拒绝 → 重跑 `planAction`（修改后执行改了参数也重新检查）→ `executeAction`：一个事务写实例（`expectedVersion` 是计划时读到的版本）、关系、版本记录（`origin: action`，diff 带 `via: { action, actionId }`；关系的 `evidence` 同样），审计 `ontology.action`。权限撤销返回 403，违反约束 400 `action_check`。
+- **卡片口径出处**（设计 §4.5）：`server/engine/cards/sources.ts` 的 `metricSourceOf` 把 `compute_metric` 结果的 `provenance` 变成结构化的 `metric`（名称、标题、口径、版本、范围、模式、时间、来源平台、口径一句话、`truncated`、多币种 `currencies`、所在本体 `ontologyId` 与当时的本体版本 `ontologyV`），`resolveCard` 带进 `ResolvedCard.sources[i].metric`。卡片底部沿用「来源：」（`CardView.tsx` 的 `Sources` + `src/features/cards/sources.ts`）：按界面语言渲染「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，悬停看口径一句话，点开是只读的指标抽屉（按需加载 `src/features/ontology/SourceMetricDrawer.tsx`，复用 `MetricDrawer` 的 `readOnly`：按卡片标的口径版本取当时的定义（`cardMetric.ts`，取不到退回当前并注明），口径与版本历史，不试算；「查看步骤」再滚到步骤），截断、多币种另起一行提示；卡片上标了我方口径指标名、引用的却不是 `compute_metric` 的数字，那个出处标 `platformReported`、加「平台口径」。
+- **指标口径一致**（`shared/ontology/metric-consistency.ts`）：绑了本体时 `show_card` 算 `verification.metricConsistency = { labeled, consistent }`——标签对上指标标题 / 同义词 / 名字（取最长的叫法）的数字算「标了指标名」，用 `$ref` 引用同一指标（含对照口径、变体）`compute_metric` 结果里的 `value` / `previous` 才算一致（`$calc` 要每个参数都是）；有不一致时工具结果提醒模型改用 `$ref`。评估时 `observeUi` 再加上最终回答里指标名后面的数字（在这个指标的 `compute_metric` 结果里能找到才算一致；版本号、日期、计数不算），记进 `uiStats`（`metricLabeled` / `metricConsistent`），确定性指标 `metric_consistency` 与质量页按天的比例都从这里来。
 
 ## 国际化
 
@@ -190,6 +256,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_agents / asset_skills / asset_tools / asset_mcps / asset_providers / asset_memories | 配置类资产明细（配置 JSON + 加密密钥） |
 | asset_pages / asset_files / asset_apps / asset_messages | 页面正文、文件元数据、已发布应用、存下来的消息 |
 | asset_tables / table_rows | 应用的数据表（按应用 × 表名 × 用户 / 共享；表名为空是键值存储；`schema` 是当前生效的表结构）与行（`value` 是行的 JSON，索引列另写槽位 t / n / u，见 [DATABASE.md](DATABASE.md) §5） |
+| asset_ontologies / onto_* | 本体：定义（草稿 / 已发布）与发布快照 `onto_versions`；实例 `onto_objects`（槽位 t / n / d / u）、关系 `onto_links`、场景扩展值 `onto_extensions`、实例历史、约束违反；ID 映射、同步、同意等 6 张表 P1 才用，见 [DATABASE.md](DATABASE.md) §5「本体的表」 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |

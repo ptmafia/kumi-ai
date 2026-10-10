@@ -21,7 +21,8 @@ import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
+import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
@@ -91,6 +92,8 @@ function short(v: unknown, max = 40): string {
 export function argsSummary(toolName: string, args: Record<string, unknown>): string {
   // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
   if (toolName === "read_reference" || toolName === "search_references" || toolName === "read_attachment" || toolName === "query_table") return "";
+  // 本体工具的步骤名已经写明查了什么、算了什么（ontologyStepName）
+  if (isOntologyStepTool(toolName) || isOntologyActionTool(toolName)) return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
@@ -317,7 +320,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       }
       if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
       if (!isError) {
-        const refName = referenceStepName(meta.step.toolName, meta.step.args, resultText);
+        const refName = referenceStepName(meta.step.toolName, meta.step.args, resultText) ?? ontologyStepName(meta.step.toolName, meta.step.args, resultText, locale());
         if (refName) meta.step.name = refName;
       }
       if ((meta.step.toolName === "save_integration" || meta.step.toolName === "test_integration") && !isError) meta.step.integration = parseIntegration(resultText);
@@ -358,7 +361,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         const reused = reusedStepOf(details);
         if (reused !== undefined) meta.step.reused = reused;
         if (tool.status === "done") {
-          const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result);
+          const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result) ?? ontologyStepName(meta.step.toolName, meta.step.args, meta.step.result, locale());
           if (refName) meta.step.name = refName;
         }
         if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;

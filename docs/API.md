@@ -98,6 +98,7 @@
 - Agent 的 `data.appCreator`（能做应用，默认关）要有 `data.sandboxTools`（能运行代码、处理文件）：`sandboxTools` 不是 `true` 时 `appCreator` 存成 `false`（`shared/agent-sandbox.ts`，与编辑页同一条规则）。能做应用决定内置技能 `app-creator` 与 `publish_app` 工具（还要工作空间配好执行环境、开通应用发布）；只开沙箱不再带它们。
 - bootstrap 的 `settings.sandboxReady`：工作空间的执行环境配好没有（与服务端 `sandboxSettingsFor` 同一判断）；和 `settings.publish.available / enabled` 一起是前端算内置技能条件的依据（`shared/builtin-skills.ts` `builtinEnvOf`）。
 - Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
+- Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（共享核心或场景，最多 5 个；写 `"core"` 时换成共享核心的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（核心原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
 - bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
 
@@ -121,12 +122,12 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /integrations/connections | 能看到的每个集成的连接状态 |
-| GET | /integrations/:id/connection | 一个集成的连接状态；OAuth 集成另带 `redirectUri` |
+| GET | /integrations/:id/connection | 一个集成的连接状态；OAuth 授权码集成另带 `redirectUri`（客户端凭据不带） |
 | PUT | /integrations/:id/credentials | `{ scope: "workspace" \| "user", credentials }` 填凭据（工作空间凭据只有所有者能填；仅登录）。`credentials` 按认证方式给 `apiKey` / `token` / `username`+`password` / `clientSecret` / `aws: { accessKeyId, secretAccessKey, sessionToken? }`；没给 `headers` 时保留已有的额外请求头 |
 | PUT | /integrations/:id/credentials/headers | `{ scope, headers: { 头名: 值 } }` 逐个设置额外请求头，空串清除；只接受定义里声明的头。头在哪个范围：工作空间凭据的集成、以及每个人凭据集成里 `shared: true` 的头是 `workspace`（所有者），其余 `user`（自己）。审计 `integration.credentials.headers` 只记头名（仅登录） |
 | DELETE | /integrations/:id/credentials?scope= | 清除凭据（仅登录） |
-| PUT | /integrations/:id/oauth-app | `{ clientId, clientSecret? }` 登记 OAuth 应用；换 `clientId` 会清掉已有凭据（所有者，仅登录） |
-| POST | /integrations/:id/oauth/start | `{ scope }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`） |
+| PUT | /integrations/:id/oauth-app | `{ clientId, clientSecret? }` 登记 OAuth 应用；换 `clientId` 会清掉已有凭据（所有者，仅登录）。客户端凭据（`client_credentials`）的集成带了 `clientSecret` 时立即向令牌地址换一次访问令牌：成功返回 `connected: true`；令牌地址拒绝时 409 `integration_not_connected`（Client ID / Secret 已保存，连接状态 `needsReauth: true`，重新填 Secret 后清除），连不上或 5xx 时 502 |
+| POST | /integrations/:id/oauth/start | `{ scope }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`；客户端凭据的集成 400，不需要授权） |
 | GET | /integrations/oauth/callback | OAuth 回调；地址是 `KUMI_PUBLIC_URL`（没配时按请求的 Host）加 `/api/integrations/oauth/callback` |
 | POST | /integrations/:id/setup-request | 非所有者请所有者完成设置（站内通知，未读期间不重复发） |
 | POST | /integrations/:id/test | `{ action, input, confirm? }` 试调用一个动作，返回 `{ ok, status, data, truncated }`；写操作要编辑者以上并带 `confirm: true` |
@@ -141,7 +142,82 @@
 - `auth: { type: "aws_sigv4", aws: { region, service } }`：基础地址是 `<服务>.<区域>.amazonaws.com` 时区域必须一致。每次调用签 `X-Amz-Date`、`X-Amz-Security-Token`（有 Session Token 时）、`Authorization`；S3 另带 `X-Amz-Content-Sha256`。
 - 连接状态（`/connection`、`/connections`）在声明了额外请求头时多两项：`headers: { 头名: 是否已填 }`（任何角色看到的都只有是否）、`authorized`（主认证本身齐了没有）；`connected` 要求必填的头也填了。必填的头没填时调用 409 `integration_not_connected`，说明里带头名。
 
-不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
+OAuth 2.0 的两个选项（`auth.oauth`）：
+
+- `grantType`：`authorization_code`（默认，用户在平台授权页同意，PKCE）或 `client_credentials`（客户端凭据：用 Client ID 与工作空间凭据里的 `clientSecret` 直接向 `tokenUrl` 换访问令牌，服务端对服务端，例如 Shopify 开发者后台的应用）。客户端凭据不需要 `authorizeUrl`，只能 `credentialScope: "workspace"`；`scopes` 不为空时换令牌带 `scope` 参数。引擎在没有令牌或令牌 60 秒内过期时换新的（并发调用只换一次，多实例靠凭据行锁串行），平台返回 401 时重换一次再试一次；令牌地址 4xx（429 除外）标记 `needsReauth`、调用 409，5xx / 429 / 连不上 502、不标记。连接状态只看 Client Secret 填了没有、令牌地址拒绝过没有，不给 `expiresAt`。
+- `tokenHeader` / `tokenPrefix`：访问令牌放进哪个请求头、带什么前缀（两种 `grantType` 都适用）。都不填是 `Authorization: Bearer <令牌>`；只填 `tokenHeader` 时不带前缀；`tokenPrefix: ""` 表示不带前缀。例如 Shopify：`tokenHeader: "X-Shopify-Access-Token", tokenPrefix: ""`。`tokenHeader` 不能是 `Authorization` 以外的保留头，不能和 `headers`、`secretHeaders` 重名；`tokenPrefix` 是一个词（字母、数字、`_`、`-`，最多 40 个字符）。
+
+固定参数：动作参数 schema 里写了 `const` 的参数（含嵌套对象里的），每次调用一律按 `const` 发出——不论调用方是 Agent 工具、应用、试调用还是预览查数，传了别的值或没传都会被覆盖（`server/integrations/schema.ts` 的 `applyConstInputs`）。Shopify 的读动作靠它把 GraphQL 查询固定住，不能借读动作发 mutation。
+
+标准读动作（给本体用）：Meta 广告、Google Ads、Shopify、GA4 的集成由集成构建助手按固定的动作名、路径和参数建（`list_ad_accounts` / `list_campaigns` / `get_insights`；`list_accessible_customers` / `search`；`get_shop` / `list_orders` / `list_customers` / `list_products` / `count_orders`；`run_report`），本体的映射包只引用这些名字。约定的唯一出处是 `shared/ontology/standard-actions.ts`，写法见内置技能 integration-creator 的 `references/`（meta.md、google.md、shopify.md、ga4.md）。
+
+不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填（客户端凭据：Client Secret 没填或被令牌地址拒绝）；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
+
+## 本体
+
+本体（[设计](superpowers/specs/2026-10-10-ontology-design.md)）是 `kind: "ontology"` 的配置类资产：每个工作空间一个共享核心（第一次打开时自动建，归工作空间所有者）加任意多个场景。定义的草稿、发布、回滚只走下面的接口；通用的 `/resources` 新建、修改、回滚、删除本体一律 400 `use_ontology_api`（`GET /resources` 与 bootstrap 里有本体的摘要：层、标识、版本，不带定义全文）。`:id` 是本体资产 id，也可以写 `core`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /ontology | 总览：`{ core, coreTrashed, scenarios }`。`core` 没有时自动建一个空的；核心在回收站里时 `core: null`、`coreTrashed: { id, name, deletedAt }`，不另建。每项是摘要 `{ id, name, description, ownerId, layer, slug, v, dirty, types, metrics, actions, uses, publishedAt, updatedAt, permission }` |
+| POST | /ontology/scenarios | `{ name, slug, description?, uses? }` 新建场景（编辑者以上）。`slug` 小写字母开头、2–24 个字、不能是 `core`，工作空间内唯一（回收站里的也算，重复 409）；`uses` 只能是核心已发布的类型（否则 400）。记审计 `ontology.scenario.create` |
+| GET | /ontology/:id | `{ id, name, description, ownerId, updatedAt, permission, data, canEdit, canPublish, counts, boundAgents, core }`。`data` 是 `OntologyAssetData`（`layer, slug, draft, published, v, draftHash, publishedHash, settings, publishedAt`）；`counts` 是草稿里的类型 / 关系 / 约束 / 指标 / 动作数和实例数；`boundAgents` 是绑定了它、你看得到的 Agent；场景的 `core` 是引用的共享核心与它的已发布版本 |
+| PATCH | /ontology/:id | `{ name?, description?, settings?, ownerId? }`。名称、说明、设置要编辑权限；`settings` 与现有设置合并（时区要认识，币种三位大写字母；`values` 是来源参数 `setting.*`，给了就整组替换，没给的项清掉），保存后立即生效：不改草稿、不改发布状态与版本、不进版本历史，场景用共享核心的设置（界面的本体设置抽屉走这里）；改 `piiAccess`（能查看个人信息的人）只有工作空间所有者能做，记审计 `ontology.pii_access`；`ownerId` 转移场景负责人（负责人或工作空间所有者，原负责人保留编辑权限），共享核心不能转移（400） |
+| DELETE | /ontology/:id | 删除进回收站（30 天，要能管理）：场景的实例、关系立即进入删除，扩展值删除；共享核心要先删掉全部场景（否则 409）。记审计 `ontology.scenario.delete` / `ontology.delete`。恢复、彻底删除走资产库（`POST /assets/:id/restore`、`DELETE /assets/:id?purge=1`） |
+| PUT | /ontology/:id/draft | `{ definition? \| changes?, expectedDraftHash }` 保存草稿（编辑权限）：整份定义，或一组变更（`ChangeOp`，`id` / `group` 可以不带；`kind: "setting"` 的改设置）。草稿可以暂时不合法（发布时检查），只要求形状对：不对 400 `invalid_definition`（`details.issues`）；变更对不上定义 400 `change_conflict`；最大 2 MB。`expectedDraftHash` 不是当前值 409 `conflict`，`details.draftHash` 是当前值。返回同 `GET /ontology/:id`，另带 `changes`（相对原草稿的差异） |
+| POST | /ontology/:id/import | `{ definition, expectedDraftHash? }` 导入整份定义成为草稿（同上），返回差异；原草稿的构建进度、画像、评审结论在导入的定义里没有时保留。记审计 `ontology.import` |
+| GET | /ontology/:id/export?v= | 导出：不带 `v` 是当前草稿，带 `v` 是那个已发布版本（没有 404）。`{ format: "kumi.ontology/1", name, layer, slug, v, definitionHash, definition }`，不含构建进度、画像、评审结论；导出的再导入草稿哈希不变 |
+| GET | /ontology/:id/publish-check | 发布前检查（编辑权限，不写库）：`{ ok, problems, warnings, v, draftHash, plan }`。`plan`：`changes`（每条带 `class: auto / review / owner`）、`metricVersions`（`{ 指标: { from, to } }`，新指标 `from: null`）、`availability`（每个指标能不能算、为什么）、`affectedScenarios`（核心发布会弄坏的场景与引用处）、`affectedAgents`、`needsOwner` |
+| POST | /ontology/:id/publish | `{ expectedDraftHash }` 发布：共享核心要能管理（工作空间所有者或被授予管理的成员），场景要能编辑（否则 403）。有问题 409 `publish_blocked`，`details.problems` / `details.warnings`；草稿哈希不对 409 `conflict`；草稿和已发布一样 400。成功返回同 `GET /ontology/:id`，另带 `v`、`warnings`、`plan`。记审计 `ontology.publish`（版本、变更数、口径变了的指标「2 → 3」） |
+| POST | /ontology/:id/rollback | `{ v }` 回滚：把版本 `v` 复制成草稿再发布，版本号继续递增；当前未发布的草稿被替换。检查与权限同发布；记审计 `ontology.rollback` |
+| GET | /ontology/:id/versions | 版本列表（新的在前）：`[{ v, kind: publish / auto_apply / rollback, definitionHash, publishedBy, publishedAt, changes, metricVersions }]` |
+
+不能发布的情况（`problems` 的 `code`）：结构校验与 lint 的错误（名字、引用、表达式、场景规则、同名指标没 `reuse` 也没 `overrides + reason` 的 `metric_clash`……）；改主键 `pk_changed`、改来源方式 `origin_changed`（都要建新类型）；场景里混进改共享核心的变更 `core_change`；核心发布会弄坏某个场景 `breaks_scenario`（`params.scenario` 是场景名，`path` 是场景里的引用处）；来源用的系统集成不存在 / 没发布 / 没有那个动作（`integration_missing` / `integration_draft` / `integration_action`）；来源类型改成落盘、人工维护的类型加个人信息属性（P0 一律拒绝，「同步与存储同意还没开放，这个类型先按实时查询」，`plan.needsOwner: true`）；实例存储与评估门槛注册的检查（`registerPublishCheck`）。
+
+发布时服务端写入：去掉的属性改成停用（`retired: true`，数据保留、槽位不变，同名加回来恢复）；属性槽位（已分配的不变）；每个指标的 `version`（口径字段变了 +1）与 `availability`（`{ live: true }`，或 `live: false` 加原因：带归因、跨类型、落盘的「需要先同意存储数据（P1 提供）」，「引用的度量不存在」，「有来源没有映射需要的属性」）。发布后草稿 = 已发布定义，`draftHash === publishedHash`。
+
+### 本体实例与关系
+
+实例按已发布定义读写；只有人工维护（`origin: native`）的类型能写，来自集成的类型写入 400 `source_readonly`（「这个类型来自 {source}，在来源系统里修改」），查询 400 `live_type`（按实时查询，见 Agent 工具）。权限按定义这个类型（关系）的本体：查看权限能读、能导出，编辑权限能增删改；`scenario`（场景 id 或标识）给了时，扩展属性与核心属性一起读写，写扩展属性要场景的编辑权限。实例的形状：属性（空 = `null`）加系统字段 `_oid, _key, _type, _origin, _version, _createdAt, _updatedAt, _createdBy, _updatedBy`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /ontology/objects/:type?where=&sort=&cursor=&limit=&scenario= | 查询：`where` 是 JSON（写法同数据表：`{ "status": "active", "budget": { "gt": 100 } }`），`sort` 是属性名（降序加 `-`），`limit` 1–200（默认 50）。返回 `{ rows, nextCursor }`；软删的看不到 |
+| POST | /ontology/objects/:type | `{ value, scenario? }` 新建（201）。返回 `{ object, warnings }`：`warnings` 是违反的 warn 约束（已记进违反清单）。字段不合法 400 `invalid_value`（`details.property`）、未知属性 400 `unknown_property`、违反 error 约束或状态流转 400 `constraint_violation`（`details.constraint`、`kind`）、主键缺值 400 `missing_key`、唯一重复 409 `unique_violation`（`details.properties`）、超配额 413 `quota_exceeded`、超过 16 KB 413 `value_too_large`。主键对上一个已删除的实例时复用它（版本接着加） |
+| GET | /ontology/objects/:type/:oid?scenario= | 一个实例；不存在或已删除 404 `object_not_found` |
+| PATCH | /ontology/objects/:type/:oid | `{ value, expectedVersion?, scenario? }` 修改：值为 `null` / 空串是清空；没有实际变化不加版本。`expectedVersion` 不是当前版本 409 `conflict`（`details.version`）；改主键 400 `primary_key_immutable` |
+| DELETE | /ontology/objects/:type/:oid | 删除（软删，30 天后彻底删除），它的关系一并解除 |
+| GET | /ontology/objects/:type/:oid/links | 这个实例的关系（两个方向）：`{ links: [{ id, link, fromId, toId, basis, evidence, createdAt, createdBy }] }` |
+| GET | /ontology/objects/:type/:oid/versions | 变更历史（新的在前，最多 100 条）：`{ versions: [{ version, diff, by, at }] }` |
+| GET | /ontology/objects/:type/export.csv?where=&sort=&scenario= | 当前筛选与排序下的全部实例（最多 5 万个），列头用属性标题，UTF-8 带 BOM。记审计 `ontology.export` |
+| POST | /ontology/links | `{ link, fromId, toId, evidence? }` 建关系（201），只能建人工（manual）关系（否则 400 `link_not_manual`）。端点是已存类型时要是活着的实例，live 类型给确定性 `_oid`（否则 400 `link_endpoint`）；同一对已经关联返回原来那条，解除过的恢复原来那条。违反基数（`many_to_one` / `one_to_one` 的 from 一侧、`one_to_many` / `one_to_one` 的 to 一侧已有关联）409 `cardinality`；建完后两端有约束不满足（例如 `count(link.x) <= 50`）400 `constraint_violation` |
+| DELETE | /ontology/links/:id | 解除关系；`required` 关系不能解除 from 一侧的最后一条（400 `link_required`） |
+| GET | /ontology/objects/:type/:oid/related | 这个实例的关系按关系与方向分组，补上对端标题（界面的实例抽屉用）：`{ groups: [{ link, title, dir: out / in, basis, peerType, peerTitle, peerOrigin, manual, items: [{ linkId, oid, title, found }], partial? }] }`。`title` 是从这个实例看过去的名字（出方向用关系的 `title`，入方向用 `inverseTitle`）；对端是人工维护的直接读库，来自集成的按 `_oid` 实时取（每组最多 50 个，用你自己的凭据），没取到的 `found: false`、`title` 是 `_oid`，组上标 `partial` |
+| GET | /ontology/objects/:type/:oid/violations | 这个实例还没解决的违反（提醒级约束、发布后才加的拒绝级约束）：`{ violations: [{ constraint, message, severity, firstSeenAt }] }`；改正后再写入就关掉 |
+| GET | /ontology/:id/violations | 这个本体每条约束现在有多少个已存实例违反（按已发布定义全量检查，约束页签用）：`{ constraints: [{ name, fullName, on, severity, count, items: [{ oid, title }] }] }`，`items` 最多 20 个；作用在来自集成的类型上的约束 `count: null`（数据在来源系统里，不统计） |
+
+审计：`ontology.object.insert` / `update` / `delete`、`ontology.link.insert` / `delete`、`ontology.export`。发布时还会对已存实例做数据检查（`GET /ontology/:id/publish-check` 与发布返回的 `problems` / `warnings`）：加必填、改类型、收紧选项 / 范围 / 长度 / 正则时已有实例不合法、加唯一时已有重复 → 不能发布（`data_invalid` / `data_duplicate`）；新加或改过的 error 约束有违反 → 警告（`constraint_violations`，发布后这些实例记进违反清单，改正前不能再修改）；去掉有实例的类型 → 警告（`type_removed_data`，发布后实例软删）。
+
+### 本体的实时查询与指标结果
+
+来源类型（`origin: source`）不存实例，查询时按运行者的凭据调用来源集成的标准读动作（[ARCHITECTURE.md](ARCHITECTURE.md)「本体」→ 运行时、实时查询与指标）。Agent 的读工具（`query_objects` / `compute_metric` / `resolve_entity`）与指标试算接口返回下面的形状与错误码。
+
+- **实时查询**：`{ rows, fetchedAt, truncated, range?, coverage: { rows, ratio, through? }, sources: [{ id, integration, integrationId?, platform, label, calls, rows, truncated, timedOut?, coverage?, mapIssues?, error? }], platforms, warnings }`。行是属性加 `_oid, _key, _type, _origin: "source", _source, _platform`；`contact` 属性打码（`a***@example.com`、电话只留后 4 位），`personal` 属性是 `***`。上限每次 1,000 条、20 秒，超出 `truncated: true`，`coverage.ratio` 是覆盖比例（不知道总数时 `null`），`through` 是按日期切块时覆盖到的日期。`platforms` 是取到了数据的来源（显示名）。
+- **来源错误**（`sources[].error`，也出现在整次失败的 `details.sources`）：`{ code, message, params, status?, next? }`。`code`：`integration_missing`（还没有这个集成）、`action_missing`（集成缺标准读动作）、`not_connected`、`auth_failed`（401 / 403）、`rate_limited`（429）、`platform_error`、`too_large`（单次响应超过 256 KB）、`bad_response`、`input`（缺设置等）、`unreachable`。`next` 告诉界面与 Agent 下一步：`{ kind: "build_integration", integration, platform }`（到「集成构建」）、`{ kind: "connect", integrationId, connectUrl }`、`{ kind: "fix_integration", integrationId, integration, action }`、`{ kind: "settings", setting }`（界面给「去填写」：打开 `#/ontology/core?settings=<setting>` 的本体设置抽屉并定位到这一项）、`{ kind: "retry" }`。
+- **整次失败**：全部来源都失败时 409 `integration_missing` / `integration_not_connected`（全部是缺集成 / 都要去连接），其余 502 `live_failed`；`details: { type, sources, next }`。人工维护的类型按实时查询 400 `not_live`；未知属性 400 `unknown_property`；对个人信息属性用 `eq` / `in` / `empty` 以外的条件 400 `pii_filter`。
+- **指标结果**：`{ metric: { name, version, title, summary, perspective, scope, scenarioTitle?, variantLabel?, format, type }, ontology: { id, v }, definitionHash, mode, fetchedAt | asOf, period, timezone, grain?, groupBy, sources, sourceLabel, provenance, truncated, coverage?, rows: [{ group, value, numerator?, denominator?, currency?, previous?, change? }], total: { value, numerator?, denominator? }, totals?, currency?, currencyWarning?, warnings, sourceErrors?, previous?, counterpart? }`。`group` 的值：属性维度与 `date` 是字符串，对象维度是 `{ id, title }`，没关联的是 `{ title: "（未关联）", unlinked: true }`。`provenance` 是卡片「来源：」用的 `{ title, perspective, version, scope, scenarioTitle?, variantLabel?, mode, fetchedAt | asOf, platforms }`。比率分母为 0 时 `value: null`；多个币种时按币种分行、`total.value: null`、`totals` 每个币种一行。截断时 `warnings[0]` 说明数字偏小。
+- **实时查询接口**（界面的实例页签与「添加关联」的选择器）：`GET /ontology/live/:type?where=&from=&to=&q=&limit=`，查看权限；返回上面的实时查询结果。`where` 是 JSON（写法同实例查询，能下推的下推、其余在内存里过滤），`from` / `to` 是 `YYYY-MM-DD`（来源要日期时用；不给按最近 30 天，`warnings` 里说明），`q` 按标题属性 `contains` 搜索，`limit` 1–1000（默认 200）。人工维护的类型 400 `not_live`（用 `/ontology/objects/:type`）；未知类型 400 `unknown_type`；全部来源失败同上（409 / 502，`details.next` 是下一步）。
+- **指标试算**：`POST /ontology/metrics/:name/try { ontology?, period, groupBy?, grain?, filters?, compare?, draft? }`，查看权限，用你自己的集成凭据；返回上面的指标结果。`ontology` 是指标所在本体（id 或 `core`，默认共享核心；场景里复用的核心指标按场景试算也行），`:name` 可以是全名或场景里的短名；`period` 是预设或 `{ from, to }`；`groupBy` 最多 3 个维度；`compare` 是 `previous_period` 或 `counterpart`；`draft: true` 按草稿算（草稿里新加、改过的指标；草稿是空的 400 `not_published`），否则按已发布版本（还没发布 400 `not_published`）。错误同下。
+- **指标错误**：暂不可算 400 `metric_unavailable`（「{指标} 暂不可算：需要先同意存储数据（P1 提供）」等，`details: { metric, reason, counterpart? }`，`counterpart` 是可以改用的对照指标）；未知指标 400 `unknown_metric`（`details.available`）；不能这样分组 / 分桶 / 筛选 400 `bad_group_by` / `bad_grain` / `bad_filter`；期间不合法 400 `bad_period`（`{ from, to }` 或 `today`、`yesterday`、`last_7_days`、`last_14_days`、`last_30_days`、`last_90_days`、`this_week`、`last_week`、`this_month`、`last_month`，最多 400 天）。
+- **Agent 工具的结果**（`server/ontology/tools.ts`，JSON 文本，卡片可以 `$ref`）：`compute_metric` 是上面的指标结果，另加 `source`（「ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads」，卡片「来源：」用）与 `answerNotes`（回答时必须照做的说明：写明口径；截断时数字偏小；多个币种按币种分行不相加；某个来源失败），`warnings` / `currencyWarning` / `sourceErrors` 是插好参数的文字。`query_objects` 是 `{ type, typeTitle, mode, fetchedAt | asOf, ontology: { id, v }, sources?, range?, total?, nextCursor, truncated, rows, notes? }`（默认 50 行、最多 200 行；超过 64 KB 从末尾截掉、`truncated: true` 并提示用 `select` / 翻页；实时类型不翻页）。`resolve_entity` 是 `{ text, candidates: [{ _oid, type, typeTitle, title, score, matchedBy, exact, mode }], confident, note, warnings? }`：精确命中（`exact`：标题等于原文、规范化后相等、标识相等）排在只是包含的候选前面；只有一个精确命中（或只有一个候选）时 `confident: true`，`note` 让 Agent 直接用它并在回答里说明选了哪个；不 confident 且候选不止一个时提示用 `ask_user` 让用户选。`compute_metric` 的 `metric` 另带 `synonyms`（评估认回答里的叫法用）。`describe_ontology` 不带参数是概览（人工维护的类型带实例数），带 `type / metric / link / action` 之一是那一项的完整定义。工具错误的 code 与上面相同，文字换成给模型的说明：暂不可算附可以改用的对照指标；`integration_missing` 附「用集成构建助手接入 {平台}」；`integration_not_connected` 附连接地址。
+
+本体动作（Agent 工具 `onto_*`，`server/ontology/action-tools.ts`；设计 §1.6）：
+
+- 参数：`create` 是 `{ params }`；`update` / `delete` 是 `{ object: _oid, params? }`；`link` / `unlink` 是 `{ object: _oid, toIds: _oid[]（1–50）, params? }`。`params` 按动作定义的 JSON Schema；与类型属性同名的键直接写进对象，`effects.set` 的值是 `{{params.x}}` / `{{object.x}}` 模板或表达式。
+- 一律要确认：确认记录的 `preview` 是 `{ component: "diff", data: { rows: [{ label, before, after }], rowParams?, ontologyAction: { name, title, op, typeTitle, object, link?, linksAdded, linksRemoved, warnings, forcedNote? } }, editable: ["/params/<名字>"…], schema }`（`shared/cards/types.ts` 的 `OntologyActionPreviewData`）。违反 error 约束、前置条件不满足、对象找不到时不发确认卡，工具调用直接被拦下，原因（「动作「…」不能执行：1. …」）交给模型。动作定义了 `approval.when` 且这次为真：Solo、Agent 的免确认名单都不放行，`forcedNote` 写在确认卡上。
+- `POST /actions/:id/decision` 带 `args`（修改后执行）只能改 `editable` 里的参数；执行时按最新已发布定义与对象最新值重新检查，改后违反约束返回工具错误 400 `action_check`（「这次没有执行：…」），不写入。
+- 执行前复核：Agent 配置里还选着这个动作、还绑定着本体，运行者还看得到、还能编辑，否则 403；评估运行里一律不执行。
+- 结果：`{ ok: true, action, op, title, objectTitle, object（写入后的实例；删除是 { _oid, deleted: true }）, changes: [{ property, title, before, after }], linksAdded, linksRemoved, warnings, note }`。实例版本记录 `origin: "action"`、diff 带 `via: { action, actionId }`；操作审计 `ontology.action`（detail：`action, op, ontologyId, type, actionId, params`（值截到 200 字）`, result: { changes, linksAdded, linksRemoved }`）。
 
 ## 会话与运行
 
@@ -290,7 +366,7 @@
 | GET | /evals/status | 是否可用、当前评判模型、可选的模型连接 |
 | PUT | /evals/settings | `{ providerId, model?, caseTimeoutMinutes? }` 评估设置（所有者）：工作空间默认评判模型；`caseTimeoutMinutes` 评估集任务里每条用例的时限（1–120 的整数分钟，默认 30；不带时保留原值，超范围 400）。`GET /evals/status` 带回当前值 |
 | GET | /evals/overview?days= | 各 Agent 的质量概览（默认 7 天；不含内置构建助手） |
-| GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null；概览里每个 Agent 也带） |
+| GET | /evals/agents/:agentId/quality?days= | 一个 Agent 的质量：通过率、各指标平均分、按天趋势、评估集回归、低分记录；`cardGrounding`（卡片数字有出处的比例 `{ rate, verified, checked, daily[] }`，只算真实运行，没有带数字的卡片时为 null；概览里每个 Agent 也带）；`metricConsistency`（指标口径一致的比例 `{ rate, consistent, labeled, daily[] }`，同样只算真实运行，没有标了本体指标名的数字时为 null） |
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限）。GET 另带 `defaultSetId`：这个 Agent 的默认评估集（新建时起草生成的用例写在这里；没有时 `null`），PUT 不改它 |
 | POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的测试用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（名字「「Agent 名」的测试用例」、说明「起草生成，可修改。…」，按发起人的语言），记进策略的 `defaultSetId`，不打开自动评估；已有时追加进去。用例带 `tags: ["draft"]`，评估集页标「起草生成，可修改」。要能编辑这个 Agent。审计 `eval.set.create`（`{ cases, agentId, fromDraft: true }`） |
@@ -306,7 +382,7 @@
 | POST | /evals/runs/:id/report | `{ name? }` 存成报告（页面资产，默认私有） |
 | POST | /evals/results/:resultId/to-set | `{ setId, expectedOutput? }` 把一条结果加进评估集 |
 
-- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`custom`（自定义评判标准）。每项有阈值（默认 0.5）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
+- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`metric_consistency`、`custom`（自定义评判标准）。每项有阈值（默认 0.5；界面上加 `metric_consistency` 时默认 0.9）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding`、`metric_consistency` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；`metric_consistency`「指标口径一致」= 卡片与最终回答里标了本体指标名的数字中，与这次运行 `compute_metric` 结果一致的比例（`facts: { consistent, labeled }`，没有这类数字时跳过 `metricNumbers`）；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
 - 用例字段 `expectedUi?: string[]`：`card:<type>`（11 种卡片）、`ask_user`、`preview`、`none`；`none` 不能和别的一起选，不合法 400。评估集有 `expectedUi` 时默认指标加上 `ui_choice`、`card_grounding`、写明假设。结果带 `expectedUi` 与 `ui: { signals }`（实际出的界面）。
 - `records` 评估已完成的运行记录。对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数；其他人只评估自己看得到的会话。
 - `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判（每条的 Agent 运行按评估设置的「每条用例时限」停，只算 Agent 干活的时间，不用 Agent 自己的运行时间上限；最大轮数用 Agent 自己的；到时限的那条 `status=error`、`error` 为「超时：超过每条用例的时限」，汇总 `summary.timeouts` 计数，任务照常完成）；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。
@@ -360,7 +436,7 @@
 
 前端每个请求还带 `x-time-zone`（浏览器的 IANA 时区名）：`POST /sessions/:id/runs` 据此在系统提示词里写今天的日期（不认识或没有时用服务器时区）。
 
-错误返回 `{ "error": "说明", "code"?: "…" }`，说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，实例或工作空间的运行数满了 429（带 `Retry-After`）。工具返回的业务错误作为模型可见的工具结果保存。
+错误返回 `{ "error": "说明", "code"?: "…", "details"?: {…} }`（`details` 给程序用：校验失败的字段、下一步；带 `code` 的 5xx 业务错误也带，例如本体实时查询全部来源失败的 502 `live_failed` 带每个来源的报告与 `next`），说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，实例或工作空间的运行数满了 429（带 `Retry-After`）。工具返回的业务错误作为模型可见的工具结果保存。
 
 ## 外部调用
 

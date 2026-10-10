@@ -338,5 +338,7 @@ const dict: Record<string, string> = {
   "在 Agent 设置里开启「技能构建」后可用": "Available after turning on \"Skill builder\" in the agent's settings",
   "在 Agent 设置里开启「应用构建」后可用": "Available after turning on \"App builder\" in the agent's settings",
   "在 Agent 设置里开启「集成构建」后可用": "Available after turning on \"Integration builder\" in the agent's settings",
+  // 系统集成：OAuth2 客户端凭据（M2-1b）
+  "OAuth 2.0（客户端凭据）": "OAuth 2.0 (client credentials)",
 };
 export default dict;

@@ -83,7 +83,10 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   // 服务端补好的名字：资产带类型（「页面「周报」」），其余直接用名字
   if (e.targetName && !e.action.startsWith("resource.") && !e.action.startsWith("member.") && !e.action.startsWith("mcp.authorize.")) {
     const kind = KIND_LABEL[e.targetKind ?? ""];
-    return { text: kind ? t("{kind}「{name}」", { kind, name: e.targetName }) : e.targetName, mono: false };
+    const head = kind ? t("{kind}「{name}」", { kind, name: e.targetName }) : e.targetName;
+    // 本体的发布、回滚、自动应用：带上发布后的版本号
+    const v = /^ontology\.(publish|rollback|auto_apply)$/.test(e.action) && typeof d.v === "number" ? d.v : null;
+    return { text: v ? `${head} → v${v}` : head, mono: false };
   }
   if (e.action.startsWith("resource.")) {
     const r = l.resources.find((x) => x.id === e.target);

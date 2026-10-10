@@ -19,6 +19,8 @@ export const MAX_SECRET_HEADERS = 10;
 export const HEADER_NAME = /^[A-Za-z0-9-]{1,100}$/;
 export const AWS_REGION = /^[a-z0-9-]{2,30}$/;
 export const AWS_SERVICE = /^[a-z0-9-]{1,60}$/;
+/** OAuth access token 的前缀（Bearer、token 之类，空字符串表示不带前缀） */
+export const TOKEN_PREFIX = /^[A-Za-z0-9_-]{0,40}$/;
 /**
  * 额外密钥请求头不能用的名字：认证 / 传输 / 请求体相关的头（盖掉会破坏认证或签名、或者被网络层丢掉），以及 AWS 签名自己的 X-Amz-*。
  */
@@ -90,13 +92,20 @@ export const integrationSchema = z.object({
     name: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).optional(),
     oauth: z
       .object({
-        authorizeUrl: z.string().min(1).max(2048),
+        // authorization_code（默认）：用户在平台授权页同意后换 token；client_credentials：用 Client ID + Client Secret 直接向令牌地址换 token
+        // （服务端对服务端，例如 Shopify 开发者后台的应用），不需要授权地址、回调地址，也没有 refresh token——过期前由引擎重新换
+        grantType: z.enum(["authorization_code", "client_credentials"]).default("authorization_code"),
+        authorizeUrl: z.string().max(2048).default(""),
         tokenUrl: z.string().min(1).max(2048),
         scopes: z.array(z.string().min(1).max(300)).max(100).default([]),
         // 可以先留空（K-02）：集成构建助手不知道客户的 Client ID，由所有者在集成详情里登记（PUT /integrations/:id/oauth-app）
         clientId: z.string().trim().max(500).default(""),
         authParams: z.record(z.string().max(1000)).optional(),
         tokenAuth: z.enum(["body", "basic"]).default("body"),
+        // access token 放进哪个请求头、带什么前缀（不填：Authorization: Bearer <token>；换了请求头又没写前缀时不带前缀，
+        // 例如 Shopify 的 X-Shopify-Access-Token: <token>）
+        tokenHeader: z.string().regex(HEADER_NAME, msg("令牌请求头名只能用字母、数字和 -")).optional(),
+        tokenPrefix: z.string().regex(TOKEN_PREFIX, msg("令牌前缀只能是一个词（字母、数字、_ 和 -，最多 40 个字符），例如 Bearer；不要前缀就写空字符串")).optional(),
       })
       .optional(),
     // AWS SigV4：区域与服务名（例如 us-east-1 / ses），不是密钥；Access Key 在凭据里
@@ -238,6 +247,25 @@ export function safeActionPath(path: string): boolean {
   return !decoded.split("/").some((seg) => seg === "." || seg === "..");
 }
 
+/**
+ * 参数 JSON Schema 里写了 `const` 的参数在调用时强制取这个值（不论调用方传没传、传了什么）。
+ * Agent 的工具参数校验会拒绝不等于 const 的值，但不会补上没传的；应用（kumi.integrations.call）、试调用、预览查数不走那道校验。
+ * 所以统一在引擎拼请求前覆盖：例如 Shopify 的固定 GraphQL 查询（`query` 是 const），任何调用方都不能借读动作换成 mutation。
+ * 嵌套对象的 const 在调用方传了这个对象时一并覆盖；返回新对象，不改调用方的输入。
+ */
+export function applyConstInputs(schema: unknown, input: Record<string, unknown>, depth = 0): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...input };
+  const props = schema && typeof schema === "object" ? (schema as { properties?: unknown }).properties : undefined;
+  if (!props || typeof props !== "object" || depth > 8) return out;
+  for (const [name, prop] of Object.entries(props as Record<string, any>)) {
+    if (!prop || typeof prop !== "object") continue;
+    if (Object.hasOwn(prop, "const")) out[name] = structuredClone(prop.const);
+    else if (prop.properties && out[name] && typeof out[name] === "object" && !Array.isArray(out[name]))
+      out[name] = applyConstInputs(prop, out[name] as Record<string, unknown>, depth + 1);
+  }
+  return out;
+}
+
 /** 结构之外的规则（同步）：地址、认证、请求头、动作、密钥 */
 export function assertIntegrationRules(cfg: IntegrationConfig): void {
   const base = secureUrl(cfg.baseUrl);
@@ -255,7 +283,12 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
   if (cfg.auth.type === "oauth2") {
     const o = cfg.auth.oauth;
     if (!o) fail(400, "OAuth2 认证要填写授权地址、令牌地址与 Client ID（auth.oauth）");
-    if (!secureUrl(o!.authorizeUrl) || !secureUrl(o!.tokenUrl)) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
+    if (o!.grantType === "client_credentials") {
+      if (!secureUrl(o!.tokenUrl) || (o!.authorizeUrl && !secureUrl(o!.authorizeUrl))) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
+      // 客户端凭据属于应用本身，换来的 token 代表整个应用：只能全空间共用，不能「每个人连自己的账号」
+      if (cfg.credentialScope === "user") fail(400, "客户端凭据（client_credentials）只能用于整个工作空间共用的凭据（credentialScope: \"workspace\"）");
+    } else if (!secureUrl(o!.authorizeUrl) || !secureUrl(o!.tokenUrl)) fail(400, "OAuth 的授权地址与令牌地址必须是 https 地址");
+    assertTokenHeaderRules(cfg);
   }
   if (cfg.auth.type === "aws_sigv4") {
     if (!cfg.auth.aws) fail(400, "AWS SigV4 认证要写明区域与服务名（auth.aws: { region, service }）");
@@ -295,6 +328,16 @@ export function assertIntegrationRules(cfg: IntegrationConfig): void {
 }
 
 /** 额外密钥请求头：名字不重复、不是保留头、不和固定请求头或 API Key 的头重名 */
+/** OAuth 的令牌请求头：Authorization 以外的保留头不能用（会被网络层改掉或破坏请求），也不能和固定请求头、额外请求头重名 */
+function assertTokenHeaderRules(cfg: IntegrationConfig): void {
+  const name = cfg.auth.oauth?.tokenHeader;
+  if (!name) return;
+  const n = name.toLowerCase();
+  if (n !== "authorization" && reservedHeader(n)) fail(400, "令牌请求头不能用「{name}」：这个头由网络层设置", { name });
+  if (Object.keys(cfg.headers ?? {}).some((k) => k.toLowerCase() === n)) fail(400, "令牌请求头「{name}」和固定请求头重名了", { name });
+  if ((cfg.secretHeaders ?? []).some((h) => h.name.toLowerCase() === n)) fail(400, "令牌请求头「{name}」和额外请求头重名了", { name });
+}
+
 function assertSecretHeaderRules(cfg: IntegrationConfig): void {
   const seen = new Set<string>();
   const fixed = new Set(Object.keys(cfg.headers ?? {}).map((k) => k.toLowerCase()));

@@ -1,0 +1,155 @@
+/**
+ * 变更分类（计划 §A.7「classifyChange 规则」，设计 §3.7 / §3.8）：
+ * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
+ *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
+ * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
+ *   P0 里 owner 一律不能发布（同步与存储同意还没开放）。
+ * - review：其余一律——指标、约束、动作、身份规则、分组规则、关系依据、个人信息分级、已有来源映射的改动、任何删除。
+ */
+import { sameJson } from "./hash.ts";
+import { parseOwner } from "./diff.ts";
+import { parseName } from "./names.ts";
+import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef } from "./types.ts";
+
+export const AUTO_DESCRIPTION_MAX = 300;
+
+/** 名字里出现就当作个人信息的词（按下划线 / 驼峰拆开后整词匹配） */
+const PII_TOKENS = new Set([
+  "email", "mail", "phone", "mobile", "tel", "telephone", "cellphone", "address", "addr", "street", "zip", "zipcode", "postcode", "postal",
+  "birthday", "birthdate", "dob", "openid", "unionid", "wechat", "weixin", "ssn", "passport", "idcard", "ip", "firstname", "lastname",
+  "fullname", "nickname", "realname", "surname", "gender",
+]);
+const PII_PAIRS = [["first", "name"], ["last", "name"], ["full", "name"], ["real", "name"], ["nick", "name"], ["id", "card"], ["ip", "address"]];
+const PERSON_TYPE = /(person|people|customer|contact|member|user|lead|buyer|recipient|subscriber|patient|employee)/;
+
+function tokens(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/** 属性名像个人信息吗（typeName 用来判断裸的 name：在「人」类的类型上才算） */
+export function nameLooksPersonal(name: string, typeName = ""): boolean {
+  const ts = tokens(name);
+  if (ts.some((t) => PII_TOKENS.has(t))) return true;
+  for (const [a, b] of PII_PAIRS) {
+    const i = ts.indexOf(a);
+    if (i >= 0 && ts[i + 1] === b) return true;
+  }
+  if (ts.includes("name")) {
+    const owner = ts.filter((t) => t !== "name");
+    if (owner.some((t) => PERSON_TYPE.test(t))) return true;
+    if (owner.length === 0 && PERSON_TYPE.test(typeName.toLowerCase())) return true;
+  }
+  return false;
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
+const CN_MOBILE = /^(\+?86)?1[3-9]\d{9}$/;
+const INTL_PHONE = /^\+\d[\d\s-]{6,18}$/;
+
+/** 样本值像个人信息吗（邮箱、手机号） */
+export function samplesLookPersonal(samples: unknown[] | undefined): boolean {
+  return (samples ?? []).some((s) => {
+    if (typeof s !== "string") return false;
+    const v = s.trim();
+    return EMAIL.test(v) || CN_MOBILE.test(v.replace(/[\s-]/g, "")) || INTL_PHONE.test(v);
+  });
+}
+
+const isPersonalPii = (p: PiiLevel | undefined) => p === "contact" || p === "personal";
+const hasPii = (p: { pii?: PiiLevel } | undefined) => !!p?.pii && p.pii !== "none";
+
+function samplesOf(c: ChangeOp): unknown[] | undefined {
+  if (c.evidence?.samples) return c.evidence.samples;
+  return Array.isArray(c.evidence?.preview) ? (c.evidence?.preview as unknown[]) : undefined;
+}
+
+/** 这条变更涉及个人信息（加带 pii 的属性、改 pii 分级、改 piiAccess……） */
+export function touchesPii(c: ChangeOp): boolean {
+  if (c.kind === "setting") return c.name === "piiAccess";
+  if (c.kind === "property" || c.kind === "extension") {
+    const v = c.value as PropertyDef | undefined;
+    const b = c.before as PropertyDef | undefined;
+    return hasPii(v) || hasPii(b) || (!!v && !!b && (v.pii ?? "none") !== (b.pii ?? "none"));
+  }
+  if (c.kind === "type") return [c.value, c.before].some((t) => (t as ObjectTypeDef | undefined)?.properties?.some(hasPii));
+  return false;
+}
+
+/** 必须评审：指标、身份、分组、动作，以及涉及个人信息的 */
+export const mustReview = (c: ChangeOp) => ["metric", "identity", "grouping", "action"].includes(c.group) || touchesPii(c);
+
+export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer: Layer): ChangeClass {
+  const pubType = (name: string | undefined) => (name ? published?.types.find((t) => t.name === name) : undefined);
+
+  // ── owner ──
+  if (c.kind === "setting") return c.name === "piiAccess" ? "owner" : "review";
+  if (c.kind === "type" && c.op !== "remove") {
+    const v = c.value as Partial<ObjectTypeDef> | undefined;
+    const origin = v?.origin ?? pubType(c.name)?.origin;
+    if (origin === "source" && v?.storage === "stored") return "owner";
+    if (c.op === "add" && origin === "native" && v?.properties?.some((p) => !p.retired && isPersonalPii(p.pii))) return "owner";
+  }
+  if (c.kind === "property" && c.op !== "remove" && isPersonalPii((c.value as PropertyDef | undefined)?.pii)) {
+    const t = pubType(c.type);
+    if (!t || t.origin === "native") return "owner";
+  }
+  if (c.kind === "extension" && c.op !== "remove" && isPersonalPii((c.value as PropertyDef | undefined)?.pii)) return "owner";
+
+  // ── review：删除、必须评审的 ──
+  if (c.op === "remove") return "review";
+  if (mustReview(c)) return "review";
+
+  // ── auto ──
+  switch (c.kind) {
+    case "property":
+    case "extension": {
+      const p = c.value as PropertyDef | undefined;
+      if (!p) return "review";
+      if (c.op === "add") {
+        const safe = !p.required && !p.unique && !p.transitions && !hasPii(p) && !nameLooksPersonal(p.name, c.type) && !samplesLookPersonal(samplesOf(c));
+        return safe ? "auto" : "review";
+      }
+      return c.kind === "property" && optionsOnlyWidened(c.before as PropertyDef | undefined, p) ? "auto" : "review";
+    }
+    case "synonym": {
+      const before = (c.before as string[] | undefined) ?? [];
+      const after = (c.value as string[] | undefined) ?? [];
+      return before.every((s) => after.includes(s)) ? "auto" : "review";
+    }
+    case "description": {
+      const v = typeof c.value === "string" ? c.value : "";
+      const owner = parseOwner(c.name);
+      return c.op === "add" && !c.before && v.length <= AUTO_DESCRIPTION_MAX && owner !== null ? "auto" : "review";
+    }
+    case "link": {
+      if (c.op !== "add") return "review";
+      const l = c.value as LinkDef | undefined;
+      if (!l || l.basis !== "foreign_key" || !l.foreignKey) return "review";
+      return endpointPublished(l.from) && endpointPublished(l.to) ? "auto" : "review";
+    }
+    default:
+      return "review";
+  }
+
+  function endpointPublished(name: string): boolean {
+    if (!published) return false;
+    if (published.types.some((t) => t.name === name || (layer === "scenario" && parseName(t.name).local === name))) return true;
+    // 场景里引用的核心类型：核心总是用最新已发布版本，已引用（uses）即视为已发布
+    return layer === "scenario" && (published.uses ?? []).includes(name);
+  }
+}
+
+/** 单选属性只是加了选项（其余都没变） */
+function optionsOnlyWidened(before: PropertyDef | undefined, after: PropertyDef): boolean {
+  if (!before || before.type !== "single_select" || after.type !== "single_select") return false;
+  const { options: bo, ...br } = before;
+  const { options: ao, ...ar } = after;
+  if (!sameJson(br, ar)) return false;
+  const values = new Set((ao ?? []).map((o) => o.value));
+  const old = bo ?? [];
+  return old.every((o) => values.has(o.value) && sameJson(o, (ao ?? []).find((x) => x.value === o.value))) && (ao ?? []).length > old.length;
+}

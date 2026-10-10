@@ -109,6 +109,8 @@ test("引用范围里有数据表时才有 query_table（只读、免确认）�
   const tc = tcFor();
   await compileTools(tc);
   assert.equal(await toolNeedsApproval(tc, "query_table"), false);
+  // 只读（local）：成功后 loop-guard 不清空已缓存的读结果（tests/loop-guard-readonly.test.ts）
+  assert.equal(tc.readOnly?.get("query_table"), "local");
 });
 
 test("read_reference 读数据表 = 结构 + 第一页", async () => {
@@ -168,6 +170,7 @@ test("table_insert / table_update：开了「允许写数据表」才有，要�
   const tc = tcFor();
   await compileTools(tc);
   assert.equal(await toolNeedsApproval(tc, "table_insert"), true);
+  assert.equal(tc.readOnly?.get("table_insert"), undefined, "写操作不登记只读");
   assert.equal(await toolNeedsApproval(tc, "table_update"), true);
   const ins = await exec(tcFor(), "table_insert", { id: signups.id, row: { name: "E", channel: "line", spend: 5 } });
   assert.equal(ins.row.name, "E");

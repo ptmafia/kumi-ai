@@ -594,3 +594,23 @@ test("OAuth：没有 refresh token 时平台返回 401 → 作为 ok:false 返�
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.equal(oauth.refreshes, before + 1);
 });
+
+test("参数里写了 const 的在调用时强制覆盖：传了别的值、没传都按 const 发（固定查询不能借读动作换成 mutation）", async () => {
+  const FIXED = "query Orders($first: Int!, $after: String) { orders(first: $first, after: $after) { nodes { id } } }";
+  const fixed = {
+    name: "list_orders", title: "订单", description: "", method: "POST", path: "/graphql.json", effect: "read",
+    input: { type: "object", properties: { query: { type: "string", const: FIXED }, variables: { type: "object", properties: { first: { type: "integer" }, after: { type: "string" }, mode: { type: "string", const: "safe" } } } } },
+  };
+  const id = await make({ actions: [...actions, fixed] }, { token: "ws-bearer-token-123" });
+  const integ = await load(owner, id);
+  const input = { query: "mutation { orderCancel(orderId: \"1\") { job { id } } }", variables: { first: 5, mode: "danger" } };
+  await callIntegration(owner, integ, "list_orders", input);
+  assert.deepEqual(JSON.parse(last().body), { query: FIXED, variables: { first: 5, mode: "safe" } });
+  assert.equal(input.query.startsWith("mutation"), true, "不改调用方的输入");
+  await callIntegration(owner, integ, "list_orders", { variables: { first: 1 } });
+  assert.deepEqual(JSON.parse(last().body), { query: FIXED, variables: { first: 1, mode: "safe" } });
+  // 试调用路由同样覆盖
+  const r = await call(OWNER, `/integrations/${id}/test`, "POST", { action: "list_orders", input: { query: "mutation { x }" } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(JSON.parse(last().body).query, FIXED);
+});

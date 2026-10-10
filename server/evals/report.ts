@@ -27,6 +27,7 @@ const METRIC_LABEL: Record<string, string> = {
   tool_correctness: msg("工具调用正确"),
   ui_choice: msg("界面选择"),
   card_grounding: msg("卡片数字有出处"),
+  metric_consistency: msg("指标口径一致"),
 };
 const DETAIL_MAX = 100;
 

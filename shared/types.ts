@@ -15,9 +15,10 @@ export type Kind =
   | "template"
   | "evalset"
   | "integration"
-  | "review";
+  | "review"
+  | "ontology";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -76,7 +77,21 @@ export type IntegrationConfig = {
     type: IntegrationAuthType;
     in?: "header" | "query";
     name?: string;
-    oauth?: { authorizeUrl: string; tokenUrl: string; scopes: string[]; clientId: string; authParams?: Record<string, string>; tokenAuth: "body" | "basic" };
+    /**
+     * grantType：authorization_code（默认，用户授权）或 client_credentials（Client ID + Secret 直接换 token，没有授权地址，只能全空间凭据）。
+     * tokenHeader / tokenPrefix：access token 放进哪个请求头、带什么前缀；不填是 Authorization: Bearer，换了请求头没写前缀就不带前缀。
+     */
+    oauth?: {
+      grantType?: "authorization_code" | "client_credentials";
+      authorizeUrl: string;
+      tokenUrl: string;
+      scopes: string[];
+      clientId: string;
+      authParams?: Record<string, string>;
+      tokenAuth: "body" | "basic";
+      tokenHeader?: string;
+      tokenPrefix?: string;
+    };
     /** aws_sigv4：签名用的区域与服务名（不是密钥；Access Key 在凭据里） */
     aws?: { region: string; service: string };
   };
@@ -115,8 +130,10 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
+/** Agent 绑定的本体（AgentConfig.ontology） */
+export type AgentOntologyBinding = { ids: string[]; actions: string[] };
 export type AgentConfig = {
   description: string;
   prompt: string;
@@ -157,6 +174,11 @@ export type AgentConfig = {
   tableWrite?: boolean;
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
+  /** 绑定的本体（docs/superpowers/specs/2026-10-10-ontology-design.md §4.1；「资产只通过 @ 给 Agent」的唯一例外）：
+   * ids 是本体资产 id（共享核心或场景，最多 5 个）；actions 是允许执行的动作全名（默认空，要逐个选）。
+   * 系统提示词里有一节 <ontology> 摘要，工具有 describe_ontology / resolve_entity / query_objects / compute_metric。
+   * 老数据没有这个键，读取时写 `ontology ?? { ids: [], actions: [] }`。 */
+  ontology?: AgentOntologyBinding;
   /** 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.1）：Agent 能用卡片展示数据和选项、用表单提问，
    * 并带上配套的内置技能。默认开；老数据没有这个键，读取时按 `!== false` 判定。写操作的预览不受它影响。 */
   interactiveUi?: boolean;
@@ -415,6 +437,7 @@ export const defaultAgent: AgentConfig = {
   integrationCreator: false,
   tableWrite: false,
   soloMode: false,
+  ontology: { ids: [], actions: [] },
   interactiveUi: true,
   maxTurns: RUN_LIMITS.maxTurns.max,
   maxTokens: 4096,

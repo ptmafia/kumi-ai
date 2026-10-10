@@ -1,5 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
-import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
+import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
@@ -117,6 +117,7 @@ import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
+import { handleOntologyApi } from "./ontology/routes";
 import { registerGauge } from "./metrics";
 import { changeMemberRole, transferOwnership } from "./members";
 import { sendInviteMail } from "./mail";
@@ -392,6 +393,8 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
 
 /** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（KUMI_PUBLIC_URL 优先，否则按请求的 Host） */
 const integrationRedirectUri = (req: IncomingMessage) => `${publicBaseUrl(req)}/api/integrations/oauth/callback`;
+/** 要在平台登记回调地址的集成：OAuth 授权码模式（客户端凭据没有授权页、不需要回调地址） */
+const usesRedirect = (r: Resource<IntegrationConfig>) => r.data?.auth?.type === "oauth2" && r.data.auth.oauth?.grantType !== "client_credentials";
 
 /** 卡片动作的请求体（shared/card-action.ts）：状态里的 id 由服务端按卡片校验 */
 const cardActionSchema = z
@@ -645,6 +648,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     // Agent 评估（API Key 可以用：接进 CI；受 Agent 范围限制）
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 本体：定义（草稿 / 发布 / 回滚 / 版本）、场景（server/ontology/routes.ts）
+    if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
@@ -883,6 +888,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
       if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "这个 API Key 不能修改这个资产");
       if (method === "POST" || method === "PUT") {
+        const raw = await json(req, 400_000);
+        // 本体的草稿、发布、回滚走 /api/ontology：通用接口既不能新建也不能改（包括借别的 kind 改本体资产）
+        if ((raw as { kind?: unknown })?.kind === "ontology" || (method === "PUT" && (await getAsset(ctx, parts[1], { withData: false })).kind === "ontology")) useOntologyApi();
         const b = parse(
           z.object({
             kind: z.enum([
@@ -899,7 +907,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             secret: z.string().max(12000).optional(),
           }),
           // 400 KB：Agent 的指令最长 40000 字（中文按 UTF-8 约 120 KB）再加内联的头像（256px + 64px，spec 2026-10-09-agent-create §5.1）
-          await json(req, 400_000),
+          raw,
         );
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
         // 系统集成：编辑者以上就能建、能改（出站地址受校验、定义里不能有密钥）；全空间凭据只有工作空间所有者能设
@@ -975,6 +983,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "DELETE") {
         // 删除需要 manage（所有者、管理者或工作空间所有者）；被 Agent 引用的不能删（含子 Agent）
         const r = await resource(ctx, parts[1]);
+        // 本体删除进回收站、要先删场景（server/ontology/defs.ts）：走 DELETE /api/ontology/:id
+        if (r.kind === "ontology") useOntologyApi();
         await getAsset(ctx, r.id, { need: "manage", withData: false });
         await assertUnreferenced(ctx, r.id);
         // 彻底删除：各类型的清理（会话、记忆、技能文件、应用下线……）在 server/assets/hooks.ts
@@ -1078,7 +1088,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (parts[2] === "connection" && method === "GET") {
         const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
-        return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
+        return send(res, { ...(await connectionOf(ctx, r)), ...(usesRedirect(r) ? { redirectUri: integrationRedirectUri(req) } : {}) });
       }
       // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
       // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
@@ -1093,6 +1103,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });
         await audit(ctx, "integration.oauth_app", cur.id, { clientSecret: !!b.clientSecret });
         const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
+        // 客户端凭据：填了 Secret 就立即换一次 token，Client ID / Secret 不对当场报出来（令牌地址的正文与 Secret 不进错误）
+        if (latest.data.auth.oauth?.grantType === "client_credentials") {
+          if (b.clientSecret) {
+            const { clientCredentialsToken } = await import("./integrations/engine");
+            await clientCredentialsToken(ctx, latest, "");
+          }
+          return send(res, await connectionOf(ctx, latest));
+        }
         return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
       }
       // 发布（草稿 → 已发布）与改回草稿：要能编辑这个集成；发布前检查与通用更新同一套（server/integrations/publish.ts）
@@ -1948,7 +1966,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const reqId = (req as { reqId?: string }).reqId;
         log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
         const status = e instanceof ApiError ? e.status : 500;
-        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务出错了，请稍后重试（请求 ID：{id}）", { id: reqId }) : translate(lang, "服务出错了，请稍后重试"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
+        // 带代码的业务错误（例如本体实时查询全部来源失败 502 live_failed）照样给 details：里面是给界面的下一步（去连接、去填写设置），不是内部细节
+        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务出错了，请稍后重试（请求 ID：{id}）", { id: reqId }) : translate(lang, "服务出错了，请稍后重试"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(e instanceof ApiError && e.code && e.details ? { details: e.details } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
       }
     } else res.end();
   }

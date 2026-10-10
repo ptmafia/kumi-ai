@@ -295,6 +295,7 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false 
         <Stat label={t("自动评估")} value={<span className="text-ui text-ink">{q.policy.enabled ? t("开启 · 抽样 {n}%", { n: q.policy.samplePercent }) : t("未开启")}</span>} />
       </div>
       {q.cardGrounding && <CardGroundingTrend g={q.cardGrounding} />}
+      {q.metricConsistency && <MetricConsistencyTrend g={q.metricConsistency} />}
       {days.length > 0 && (
         <section aria-label={t("每天的通过率")} className="rounded-lg border border-border-soft bg-surface p-4">
           <h3 className="m-0 mb-3 text-caption font-semibold text-ink-2">{t("每天的通过率")}</h3>
@@ -362,6 +363,27 @@ function CardGroundingTrend({ g }: { g: NonNullable<AgentQuality["cardGrounding"
       <div className="flex h-28 items-end gap-1.5" role="list">
         {g.daily.map((d) => (
           <div key={d.day} role="listitem" className="flex w-full min-w-0 max-w-10 flex-1 flex-col items-center gap-1" title={t("{day}：{rate}（{verified} / {checked} 张）", { day: d.day, rate: pct(d.rate), verified: d.verified, checked: d.checked })}>
+            <div className="w-full rounded-t-xs bg-accent-soft" style={{ height: `${Math.max(4, d.rate * 96)}px` }} />
+            <span className="text-micro tabular-nums text-ink-3">{d.day.slice(5)}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 指标口径一致的比例（真实运行里标了本体指标名的数字，按天）：总比例 + 每天的柱子 */
+function MetricConsistencyTrend({ g }: { g: NonNullable<AgentQuality["metricConsistency"]> }) {
+  return (
+    <section aria-label={t("指标口径一致的比例")} className="rounded-lg border border-border-soft bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="m-0 text-caption font-semibold text-ink-2">{t("指标口径一致的比例")}</h3>
+        <span className="text-ui font-semibold tabular-nums text-ink">{pct(g.rate)}</span>
+        <span className="text-caption text-ink-3">{t("{consistent} / {labeled} 个指标数字与本体按口径算出的结果一致", { consistent: g.consistent, labeled: g.labeled })}</span>
+      </div>
+      <div className="flex h-28 items-end gap-1.5" role="list">
+        {g.daily.map((d) => (
+          <div key={d.day} role="listitem" className="flex w-full min-w-0 max-w-10 flex-1 flex-col items-center gap-1" title={t("{day}：{rate}（{consistent} / {labeled} 个）", { day: d.day, rate: pct(d.rate), consistent: d.consistent, labeled: d.labeled })}>
             <div className="w-full rounded-t-xs bg-accent-soft" style={{ height: `${Math.max(4, d.rate * 96)}px` }} />
             <span className="text-micro tabular-nums text-ink-3">{d.day.slice(5)}</span>
           </div>

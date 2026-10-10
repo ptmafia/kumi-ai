@@ -64,6 +64,8 @@ export type AgentQuality = {
   regression?: { evaluated: number; passRate: number | null };
   /** 卡片数字有出处的比例（真实运行，按天）；没有带数字的卡片时为 null */
   cardGrounding?: { rate: number; verified: number; checked: number; daily: { day: string; rate: number; verified: number; checked: number }[] } | null;
+  /** 指标口径一致的比例（真实运行，按天）；没有标了本体指标名的数字时为 null */
+  metricConsistency?: { rate: number; consistent: number; labeled: number; daily: { day: string; rate: number; consistent: number; labeled: number }[] } | null;
   low?: EvalResult[];
   policy: { enabled: boolean; samplePercent: number };
 };

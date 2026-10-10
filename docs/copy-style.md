@@ -93,6 +93,24 @@
 | 评判模型设置 | 评判模型与时限（评估页工作空间级的设置；不叫「评估设置」）；Agent 的叫「自动评估设置」 | Judge model and time limit；Auto eval settings | 判定モデルと制限時間；自動評価の設定 |
 | 试调用 | 试调用（不用 试调 / 试调读） | 按钮 Try it，正文 test call | テスト呼び出し |
 | 标识（slug） | 标识 | ID | 識別子 |
+| 本体 | 本体（侧栏「团队 → 本体」；术语按 Palantir Foundry / dbt Semantic Layer 的叫法，见计划 2026-10-10-ontology-p0 §D.1） | Ontology | オントロジー |
+| 共享核心 / 场景 | 共享核心 / 场景（场景引用共享核心） | Shared core / Scenario | 共有コア / シナリオ |
+| 对象类型 / 实例 | 对象类型 / 实例（实例页签；不用「数据行」「记录」） | Object types / Objects | オブジェクトタイプ / オブジェクト |
+| 属性 | 属性 | Properties | プロパティ |
+| 关系 | 关系（页签与图） | Link types（页签）/ link | リンク |
+| 约束 / 说明 | 约束 / 说明 | Constraints / Guidance | 制約 / ガイダンス |
+| 指标 / 度量 | 指标 / 度量 | Metrics / Measures | 指標 / メジャー |
+| 平台口径 / 我方口径 | 平台口径 / 我方口径（「来源：」与回答里都写明） | Platform-reported / Our definition | プラットフォーム報告値 / 自社定義 |
+| 动作 | 动作（本体动作；执行前一律确认） | Actions | アクション |
+| 实时 / 已同步 / 人工维护 | 实时 / 已同步 / 人工维护 | Live / Synced / Maintained in Kumi | リアルタイム / 同期済み / Kumi で管理 |
+| 试算 | 试算（指标抽屉里按口径算一次，不保存） | Try it | 試算 |
+| 暂不可算 | 暂不可算（行内标签，原因写在说明行） | Can't calculate yet | まだ計算不可 |
+| 基准问题 | 基准问题 | Benchmark questions | ベンチマーク質問 |
+| 平台映射包 / 营销起步模板 | 平台映射包 / 营销起步模板 | Platform mapping pack / Marketing starter template | プラットフォームマッピングパック / マーケティング スターターテンプレート |
+| 本体构建助手 | 本体构建助手（开关叫「本体构建」） | Ontology builder | オントロジー作成アシスタント / オントロジーの作成 |
+| 检查变化 / 本体变更 / 分组规则 | 检查变化 / 本体变更 / 分组规则 | Check for changes / Ontology changes / Grouping rules | 変更を確認 / オントロジーの変更 / グループ化ルール |
+| 业务地图 / 数据视图 / 技术细节 | 业务地图（关系页签的图，按数据来源分组）/ 数据视图（从一个具体对象出发）/ 技术细节（标识与表达式的折叠区）；数据状态：已接通 / 缺集成 / 未连接 / 缺设置 / 有数据 / 空。约束的严重程度写「会拦下 / 只提醒」，后果写「保存时会被拦下 / 会提醒，但允许保存」；主视图不写「外键 / 主键 / 外部 ID / 实例违反」，写「按 X 自动对应」「编号」「数据不符合」 | Business map / Data view / Technical details；Connected / Integration missing / Not connected / Settings missing / Has data / Empty；Blocks saving / Warns only | ビジネスマップ / データビュー / 技術的な詳細；接続済み / 連携が未作成 / 未接続 / 設定が未入力 / データあり / データなし；保存を止める / 警告のみ |
+| 本体设置 / 来源参数 / 去填写 | 本体设置（共享核心的设置抽屉）/ 来源参数（来源调用集成时填进去的值，参照 Airbyte / Fivetran 的 source configuration）/ 去填写（缺设置的下一步按钮） | Ontology settings / Source parameters / Fill in | オントロジー設定 / ソースパラメータ / 入力 |
 | 评估 / 评判 | 评估（evaluation）；评判（judge）：评判模型、评判标准、评判理由 | evaluation；judge | 評価；判定（判定モデル・判定基準・判定理由・判定エラー） |
 | 评估任务 | 评估任务 | eval run | 評価の実行 |
 | 评估集 / 用例 | 评估集 / 用例（单独出现、没有「评估集」上下文时写全称「测试用例」，如新建页的「测试用例」一行——Microsoft、Claude 都叫测试用例） | eval set / case | 評価セット / テストケース |

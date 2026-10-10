@@ -37,6 +37,8 @@ const ExplorePage = page(() => import("@/features/apps/ExplorePage"), "ExplorePa
 const EvalsPage = page(() => import("@/features/evals/EvalsPage"), "EvalsPage");
 const EvalRunPage = page(() => import("@/features/evals/EvalRunPage"), "EvalRunPage");
 const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetPage");
+const OntologyPage = page(() => import("@/features/ontology/OntologyPage"), "OntologyPage");
+const OntologyDetailPage = page(() => import("@/features/ontology/OntologyDetailPage"), "OntologyDetailPage");
 const ReviewPage = page(() => import("@/features/reviews/ReviewPage"), "ReviewPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
 import type { Route } from "./routes";
@@ -106,6 +108,12 @@ function RouteSwitch({
       return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":
       return <EvalSetPage key={route.setId} setId={route.setId} data={data} />;
+    case "ontology":
+      return <OntologyPage key={ws} data={data} />;
+    case "ontologyCore":
+      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} settings={route.settings} data={data} />;
+    case "ontologyScene":
+      return <OntologyDetailPage key={route.id} ontologyRef={route.id} tab={route.tab} type={route.type} oid={route.oid} data={data} />;
     case "review":
       return <ReviewPage key={route.reviewId} reviewId={route.reviewId} />;
     case "link":

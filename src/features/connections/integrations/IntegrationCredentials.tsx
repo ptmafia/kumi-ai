@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
 import { toast } from "sonner";
-import { del, put } from "@/api";
+import { api, del, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
@@ -20,6 +20,7 @@ import {
   PLAIN_FIELDS,
   canSaveCredentials,
   configOf,
+  isClientCredentials,
   connectionPill,
   connectionState,
   credentialEnvelope,
@@ -267,7 +268,7 @@ export function IntegrationCredentials({
     setAuthUrl(null);
     toast.success(t("授权完成"));
   });
-  const pill = connectionPill(connection);
+  const pill = connectionPill(connection, resource);
   const state = connectionState(connection);
 
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -318,16 +319,27 @@ export function IntegrationCredentials({
       }
     });
 
-  // OAuth 应用登记（K-02 第 2 步）：Client ID 写进定义（不是密钥），Client Secret 进工作空间凭据
+  // OAuth 应用登记（K-02 第 2 步）：Client ID 写进定义（不是密钥），Client Secret 进工作空间凭据。
+  // 客户端凭据：服务端保存后立即换一次访问令牌；令牌地址拒绝时报错，但 Client ID / Secret 已经存下，重新取连接状态显示「请检查后重新填写」
+  const clientCredentials = isClientCredentials(resource);
   const saveApp = async (v: { clientId: string; clientSecret: string }) => {
     let saved = false;
     await run("oauth-app", async () => {
-      const c = await put<Connection>(`/integrations/${resource.id}/oauth-app`, { clientId: v.clientId, ...(v.clientSecret ? { clientSecret: v.clientSecret } : {}) });
-      const { redirectUri: _uri, ...rest } = c;
-      onConnection(rest);
-      await refresh().catch(() => {});
-      toast.success(t("OAuth 应用已登记"));
-      saved = true;
+      try {
+        const c = await put<Connection>(`/integrations/${resource.id}/oauth-app`, { clientId: v.clientId, ...(v.clientSecret ? { clientSecret: v.clientSecret } : {}) });
+        const { redirectUri: _uri, ...rest } = c;
+        onConnection(rest);
+        toast.success(clientCredentials ? (c.connected ? t("已连接") : t("Client ID 已保存")) : t("OAuth 应用已登记"));
+        saved = true;
+      } catch (e) {
+        if (clientCredentials) {
+          const c = await api<Connection>(`/integrations/${resource.id}/connection`).catch(() => null);
+          if (c) onConnection(c);
+        }
+        throw e;
+      } finally {
+        await refresh().catch(() => {});
+      }
     });
     return saved;
   };

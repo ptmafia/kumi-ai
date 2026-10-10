@@ -45,6 +45,22 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["interrupted_effects", "args"],
   ["store_listings", "iconData"],
   ["store_listings", "manifest"],
+  ["asset_ontologies", "draft"],
+  ["asset_ontologies", "published"],
+  ["asset_ontologies", "settings"],
+  ["onto_versions", "definition"],
+  ["onto_versions", "changes"],
+  ["onto_versions", "metricVersions"],
+  ["onto_objects", "value"],
+  ["onto_objects", "sources"],
+  ["onto_links", "evidence"],
+  ["onto_extensions", "value"],
+  ["onto_object_versions", "diff"],
+  ["onto_violations", "detail"],
+  ["onto_sync_runs", "counts"],
+  ["onto_quarantine", "fragment"],
+  ["onto_consents", "scope"],
+  ["onto_consents", "text"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -197,6 +213,73 @@ export type TableRowRow = {
   u1?: string | null;
   u2?: string | null;
 };
+/**
+ * 本体（迁移 1758000039000-Ontology，docs/superpowers/specs/2026-10-10-ontology-design.md §1.7.1）。
+ * 定义：asset_ontologies（id = 资产 locator）与不可变的发布快照 onto_versions；实例：onto_objects（槽位 t1..t6 / n1..n4 / d1、d2 / u1、u2）、
+ * onto_links、onto_extensions、onto_object_versions、onto_violations；其余是 P1 的 ID 映射、同步与同意（P0 只建表）。JSON 列都是文本。
+ */
+export type OntologyDetailRow = {
+  id: string;
+  workspaceId: string;
+  layer: string;
+  slug: string;
+  /** 核心 = 1，场景 = null；唯一索引保证每个工作空间一个核心 */
+  coreMarker: number | null;
+  draft: string;
+  published: string | null;
+  v: number;
+  draftHash: string;
+  publishedHash: string | null;
+  settings: string;
+  publishedAt: number | null;
+};
+export type OntoVersionRow = { id: string; workspaceId: string; ontologyId: string; v: number; definition: string; definitionHash: string; changes: string; metricVersions: string; kind: string; publishedBy: string; publishedAt: number };
+export type OntoObjectRow = {
+  id: string;
+  workspaceId: string;
+  ontologyId: string;
+  type: string;
+  key: string;
+  value: string;
+  sealed?: string | null;
+  valueHash: string;
+  origin: string;
+  sources: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  sourceUpdatedAt?: number | null;
+  syncedAt?: number | null;
+  createdBy: string;
+  updatedBy: string;
+  deletedAt?: number | null;
+  deletedReason?: string | null;
+  expiresAt?: number | null;
+  t1?: string | null;
+  t2?: string | null;
+  t3?: string | null;
+  t4?: string | null;
+  t5?: string | null;
+  t6?: string | null;
+  n1?: number | null;
+  n2?: number | null;
+  n3?: number | null;
+  n4?: number | null;
+  d1?: number | null;
+  d2?: number | null;
+  u1?: string | null;
+  u2?: string | null;
+};
+export type OntoLinkRow = { id: string; workspaceId: string; ontologyId: string; link: string; fromId: string; toId: string; basis: string; evidence: string; createdAt: number; createdBy: string; deletedAt: number | null };
+export type OntoExtensionRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; value: string; version: number; updatedAt: number; updatedBy: string; t1?: string | null; t2?: string | null; t3?: string | null; n1?: number | null; n2?: number | null };
+export type OntoObjectVersionRow = { id: number; workspaceId: string; objectId: string; version: number; diff: string; origin: string; by: string; at: number };
+export type OntoViolationRow = { id: string; workspaceId: string; ontologyId: string; constraintName: string; objectId: string; detail: string; firstSeenAt: number; resolvedAt: number | null };
+export type OntoIdentityRow = { id: string; workspaceId: string; type: string; namespace: string; value: string; objectId: string; rule: string; createdAt: number };
+export type OntoSyncStateRow = { id: string; workspaceId: string; ontologyId: string; source: string; cursor: string | null; status: string; syncUserId: string | null; failures: number; lastRunAt: number | null; nextRunAt: number | null; pausedAt: number | null; lastError: string | null; updatedAt: number };
+export type OntoSyncRunRow = { id: string; workspaceId: string; ontologyId: string; source: string; status: string; counts: string; calls: number; cursorBefore: string | null; cursorAfter: string | null; error: string | null; startedAt: number; finishedAt: number | null };
+export type OntoQuarantineRow = { id: string; workspaceId: string; ontologyId: string; source: string; externalId: string | null; fragment: string; reason: string; createdAt: number };
+export type OntoConsentRow = { id: string; workspaceId: string; version: number; scope: string; text: string; signedBy: string; signedAt: number; revokedAt: number | null };
+export type OntoSuppressionRow = { id: string; workspaceId: string; namespace: string; value: string; createdAt: number; createdBy: string };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null };
@@ -305,6 +388,19 @@ export let EvalResults: EntitySchema<EvalResultRow>;
 export let EvalPolicies: EntitySchema<EvalPolicyRow>;
 export let AssetTables: EntitySchema<TableDetailRow>;
 export let TableRows: EntitySchema<TableRowRow>;
+export let AssetOntologies: EntitySchema<OntologyDetailRow>;
+export let OntoVersions: EntitySchema<OntoVersionRow>;
+export let OntoObjects: EntitySchema<OntoObjectRow>;
+export let OntoLinks: EntitySchema<OntoLinkRow>;
+export let OntoExtensions: EntitySchema<OntoExtensionRow>;
+export let OntoObjectVersions: EntitySchema<OntoObjectVersionRow>;
+export let OntoViolations: EntitySchema<OntoViolationRow>;
+export let OntoIdentities: EntitySchema<OntoIdentityRow>;
+export let OntoSyncStates: EntitySchema<OntoSyncStateRow>;
+export let OntoSyncRuns: EntitySchema<OntoSyncRunRow>;
+export let OntoQuarantine: EntitySchema<OntoQuarantineRow>;
+export let OntoConsents: EntitySchema<OntoConsentRow>;
+export let OntoSuppressions: EntitySchema<OntoSuppressionRow>;
 export let Sessions: EntitySchema<SessionRow>;
 export let Runs: EntitySchema<RunRow>;
 export let Messages: EntitySchema<MessageRow>;
@@ -762,6 +858,264 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  // 本体（迁移 1758000039000-Ontology）。key / 文本槽 / 唯一槽 / 身份值在迁移里是二进制排序（pg COLLATE "C"、mysql utf8mb4_bin）
+  const dbl = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions => ({ type: moneyType, nullable: true, ...o }) as EntitySchemaColumnOptions;
+  const slot = () => key({ nullable: true, length: 255 });
+  AssetOntologies = new EntitySchema<OntologyDetailRow>({
+    name: "asset_ontologies",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      layer: key({ nullable: false, length: 16 }),
+      slug: key({ nullable: false, length: 40 }),
+      coreMarker: int({ nullable: true }),
+      draft: big({ nullable: false }),
+      published: big({ nullable: true }),
+      v: int({ nullable: false, default: 0 }),
+      draftHash: key({ nullable: false, length: 32 }),
+      publishedHash: key({ nullable: true, length: 32 }),
+      settings: big({ nullable: false }),
+      publishedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_asset_ontologies_slug", columns: ["workspaceId", "slug"], unique: true },
+      { name: "uq_asset_ontologies_core", columns: ["workspaceId", "coreMarker"], unique: true },
+    ],
+  });
+  OntoVersions = new EntitySchema<OntoVersionRow>({
+    name: "onto_versions",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      v: int({ nullable: false }),
+      definition: big({ nullable: false }),
+      definitionHash: key({ nullable: false, length: 32 }),
+      changes: big({ nullable: false }),
+      metricVersions: big({ nullable: false }),
+      kind: key({ nullable: false, length: 16 }),
+      publishedBy: key({ nullable: false, length: 64 }),
+      publishedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "uq_onto_versions_v", columns: ["workspaceId", "ontologyId", "v"], unique: true }],
+  });
+  const OBJECT_SLOTS = ["t1", "t2", "t3", "t4", "t5", "t6", "n1", "n2", "n3", "n4", "d1", "d2"];
+  OntoObjects = new EntitySchema<OntoObjectRow>({
+    name: "onto_objects",
+    columns: {
+      id: key({ primary: true, length: 24 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      type: key({ nullable: false, length: 80 }),
+      key: key({ nullable: false, length: 255 }),
+      value: big({ nullable: false }),
+      sealed: mediumText({ nullable: true }),
+      valueHash: key({ nullable: false, length: 64 }),
+      origin: key({ nullable: false, length: 16 }),
+      sources: big({ nullable: false }),
+      version: int({ nullable: false, default: 1 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      sourceUpdatedAt: ms({ nullable: true }),
+      syncedAt: ms({ nullable: true }),
+      createdBy: key({ nullable: false, length: 64 }),
+      updatedBy: key({ nullable: false, length: 64 }),
+      deletedAt: ms({ nullable: true }),
+      deletedReason: key({ nullable: true, length: 40 }),
+      expiresAt: ms({ nullable: true }),
+      t1: slot(),
+      t2: slot(),
+      t3: slot(),
+      t4: slot(),
+      t5: slot(),
+      t6: slot(),
+      n1: dbl(),
+      n2: dbl(),
+      n3: dbl(),
+      n4: dbl(),
+      d1: ms({ nullable: true }),
+      d2: ms({ nullable: true }),
+      u1: slot(),
+      u2: slot(),
+    },
+    indices: [
+      { name: "uq_onto_objects_key", columns: ["workspaceId", "type", "key"], unique: true },
+      ...OBJECT_SLOTS.map((s) => ({ name: `idx_onto_objects_${s}`, columns: ["workspaceId", "type", s] })),
+      { name: "idx_onto_objects_updated", columns: ["workspaceId", "type", "updatedAt"] },
+      { name: "uq_onto_objects_u1", columns: ["workspaceId", "type", "u1"], unique: true },
+      { name: "uq_onto_objects_u2", columns: ["workspaceId", "type", "u2"], unique: true },
+      { name: "idx_onto_objects_expires", columns: ["workspaceId", "expiresAt"] },
+      { name: "idx_onto_objects_ontology", columns: ["workspaceId", "ontologyId"] },
+    ],
+  });
+  OntoLinks = new EntitySchema<OntoLinkRow>({
+    name: "onto_links",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      link: key({ nullable: false, length: 120 }),
+      fromId: key({ nullable: false, length: 24 }),
+      toId: key({ nullable: false, length: 24 }),
+      basis: key({ nullable: false, length: 16 }),
+      evidence: big({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      createdBy: key({ nullable: false, length: 64 }),
+      deletedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_onto_links_pair", columns: ["workspaceId", "link", "fromId", "toId"], unique: true },
+      { name: "idx_onto_links_to", columns: ["workspaceId", "link", "toId"] },
+    ],
+  });
+  OntoExtensions = new EntitySchema<OntoExtensionRow>({
+    name: "onto_extensions",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      objectId: key({ nullable: false, length: 24 }),
+      value: big({ nullable: false }),
+      version: int({ nullable: false, default: 1 }),
+      updatedAt: ms({ nullable: false }),
+      updatedBy: key({ nullable: false, length: 64 }),
+      t1: slot(),
+      t2: slot(),
+      t3: slot(),
+      n1: dbl(),
+      n2: dbl(),
+    },
+    indices: [
+      { name: "uq_onto_extensions_object", columns: ["workspaceId", "ontologyId", "objectId"], unique: true },
+      ...["t1", "t2", "t3", "n1", "n2"].map((s) => ({ name: `idx_onto_extensions_${s}`, columns: ["workspaceId", "ontologyId", s] })),
+    ],
+  });
+  OntoObjectVersions = new EntitySchema<OntoObjectVersionRow>({
+    name: "onto_object_versions",
+    columns: {
+      id: seqPk(),
+      workspaceId: key({ nullable: false, length: 64 }),
+      objectId: key({ nullable: false, length: 24 }),
+      version: int({ nullable: false }),
+      diff: big({ nullable: false }),
+      origin: key({ nullable: false, length: 16 }),
+      by: key({ nullable: false, length: 64 }),
+      at: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_onto_object_versions_object", columns: ["workspaceId", "objectId", "version"] }],
+  });
+  OntoViolations = new EntitySchema<OntoViolationRow>({
+    name: "onto_violations",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      constraintName: key({ nullable: false, length: 120 }),
+      objectId: key({ nullable: false, length: 24 }),
+      detail: big({ nullable: false }),
+      firstSeenAt: ms({ nullable: false }),
+      resolvedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_onto_violations_constraint", columns: ["workspaceId", "constraintName", "resolvedAt"] },
+      { name: "idx_onto_violations_object", columns: ["workspaceId", "objectId"] },
+    ],
+  });
+  OntoIdentities = new EntitySchema<OntoIdentityRow>({
+    name: "onto_identities",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      type: key({ nullable: false, length: 80 }),
+      namespace: key({ nullable: false, length: 80 }),
+      value: key({ nullable: false, length: 255 }),
+      objectId: key({ nullable: false, length: 24 }),
+      rule: key({ nullable: false, length: 120 }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_onto_identities_value", columns: ["workspaceId", "type", "namespace", "value"], unique: true },
+      { name: "idx_onto_identities_object", columns: ["workspaceId", "objectId"] },
+    ],
+  });
+  OntoSyncStates = new EntitySchema<OntoSyncStateRow>({
+    name: "onto_sync_states",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      source: key({ nullable: false, length: 120 }),
+      cursor: text({ nullable: true }),
+      status: key({ nullable: false, length: 16 }),
+      syncUserId: key({ nullable: true, length: 64 }),
+      failures: int({ nullable: false, default: 0 }),
+      lastRunAt: ms({ nullable: true }),
+      nextRunAt: ms({ nullable: true }),
+      pausedAt: ms({ nullable: true }),
+      lastError: text({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "uq_onto_sync_states_source", columns: ["workspaceId", "ontologyId", "source"], unique: true }],
+  });
+  OntoSyncRuns = new EntitySchema<OntoSyncRunRow>({
+    name: "onto_sync_runs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      source: key({ nullable: false, length: 120 }),
+      status: key({ nullable: false, length: 16 }),
+      counts: big({ nullable: false }),
+      calls: int({ nullable: false, default: 0 }),
+      cursorBefore: text({ nullable: true }),
+      cursorAfter: text({ nullable: true }),
+      error: text({ nullable: true }),
+      startedAt: ms({ nullable: false }),
+      finishedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_onto_sync_runs_source", columns: ["workspaceId", "source", "startedAt"] }],
+  });
+  OntoQuarantine = new EntitySchema<OntoQuarantineRow>({
+    name: "onto_quarantine",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      source: key({ nullable: false, length: 120 }),
+      externalId: key({ nullable: true, length: 255 }),
+      fragment: big({ nullable: false }),
+      reason: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_onto_quarantine_source", columns: ["workspaceId", "source", "createdAt"] }],
+  });
+  OntoConsents = new EntitySchema<OntoConsentRow>({
+    name: "onto_consents",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      version: int({ nullable: false }),
+      scope: big({ nullable: false }),
+      text: big({ nullable: false }),
+      signedBy: key({ nullable: false, length: 64 }),
+      signedAt: ms({ nullable: false }),
+      revokedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "uq_onto_consents_version", columns: ["workspaceId", "version"], unique: true }],
+  });
+  OntoSuppressions = new EntitySchema<OntoSuppressionRow>({
+    name: "onto_suppressions",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      namespace: key({ nullable: false, length: 80 }),
+      value: key({ nullable: false, length: 255 }),
+      createdAt: ms({ nullable: false }),
+      createdBy: key({ nullable: false, length: 64 }),
+    },
+    indices: [{ name: "uq_onto_suppressions_value", columns: ["workspaceId", "namespace", "value"], unique: true }],
+  });
+
   Sessions = new EntitySchema<SessionRow>({
     name: "sessions",
     columns: {
@@ -1212,5 +1566,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
-    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads];
+    AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
+    AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
+    OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions];
 }

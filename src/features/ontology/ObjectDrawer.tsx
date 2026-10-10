@@ -1,0 +1,469 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link2, Network, Pencil, Plus, ShieldAlert, Trash2, Unlink } from "lucide-react";
+import { parseHash } from "@/app/routes";
+import { go } from "@/app/useRoute";
+import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Drawer } from "@/components/Drawer";
+import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Cell } from "@/features/assets/TableParts";
+import { formatFullTime, formatListTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { PLATFORM_LABELS } from "../../../shared/ontology/labels.ts";
+import type { OntologyDef, Platform } from "../../../shared/ontology/types.ts";
+import { deleteLink, deleteObject, getObject, liveQuery, objectRelated, objectVersions, objectViolations } from "./api";
+import { LinkPicker } from "./LinkPicker";
+import { SEVERITY_LABEL } from "./model";
+import { problemOf, type Problem } from "./metricsModel";
+import { ObjectForm } from "./ObjectForm";
+import { COUNT_OBJ, VERSION_OP_LABEL, columnsOf, manualLinksFor, objectTitle, versionLine, type BrowseType, type ManualLink, type VersionLine } from "./objectsModel";
+import { TechDetails, UserText } from "./parts";
+import { msg } from "../../../shared/i18n/index.ts";
+import { ProblemNote } from "./ProblemNote";
+import type { ObjectRow, ObjectViolation, OntologyDetail, Person, RelatedGroup } from "./types";
+
+/**
+ * 实例抽屉（设计 §5.1 第 7 条，计划 M1-10）：属性（个人信息已打码）、出处（人工维护：谁、什么时候、第几版；实时：来源、外部 ID、取到的时间）、
+ * 关系（按关系分组，点了打开那个实例；人工关系能添加、解除）、版本历史、违反。人工维护的能编辑（带版本号）和删除（先确认）。
+ */
+export function ObjectDrawer({
+  detail,
+  core,
+  people,
+  bt,
+  oid,
+  row: given,
+  fetchedAt,
+  canWrite,
+  scenario,
+  onClose,
+  onOpen,
+  onChanged,
+}: {
+  detail: OntologyDetail;
+  core: OntologyDef | null;
+  people: Person[];
+  bt: BrowseType;
+  oid: string;
+  /** 表格里已经有的这一行（实时数据只能从表格里拿；人工维护的总是重新读一次） */
+  row: ObjectRow | null;
+  fetchedAt?: number;
+  canWrite: boolean;
+  scenario: string | null;
+  onClose: () => void;
+  onOpen: (type: string, oid: string) => void;
+  onChanged: () => void;
+}) {
+  const ty = bt.type;
+  const isNative = ty.origin === "native";
+  const columns = useMemo(() => columnsOf(ty, bt.extension), [ty, bt.extension]);
+  const [row, setRow] = useState<ObjectRow | null>(isNative ? null : given);
+  const [liveAt, setLiveAt] = useState(fetchedAt);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [related, setRelated] = useState<RelatedGroup[] | null>(null);
+  const [relatedError, setRelatedError] = useState("");
+  const [versions, setVersions] = useState<VersionLine[] | null>(null);
+  const [violations, setViolations] = useState<ObjectViolation[] | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [unlinking, setUnlinking] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [picking, setPicking] = useState<ManualLink | null>(null);
+  const nameOf = (id: string) => (id === "system" ? t("系统") : (people.find((p) => p.id === id)?.name ?? ""));
+  const typeTitle = useCallback(
+    (name: string) => detail.data.draft.types.find((x) => x.name === name || `${detail.data.slug}.${x.name}` === name)?.title || core?.types.find((x) => x.name === name)?.title || name,
+    [detail.data.draft, detail.data.slug, core],
+  );
+  const links = useMemo(
+    () =>
+      manualLinksFor({
+        layer: detail.data.layer,
+        slug: detail.data.slug,
+        def: detail.data.published ?? detail.data.draft,
+        core,
+        type: bt.name,
+        typeTitle,
+      }),
+    [detail.data, core, bt.name, typeTitle],
+  );
+
+  const loadRow = useCallback(async () => {
+    setProblem(null);
+    try {
+      if (isNative) setRow(await getObject(bt.name, oid, scenario));
+      else if (!given) {
+        // 从别处（关系、地址）点进来的实时对象：按 _oid 实时取一次
+        const r = await liveQuery(bt.name, {
+          where: { _oid: oid },
+          limit: 1000,
+        });
+        setLiveAt(r.fetchedAt);
+        if (r.rows[0]) setRow(r.rows[0]);
+        else
+          setProblem({
+            message: t("在来源里没找到这个对象：可能已被删除，或者不在这次实时查询的范围里。"),
+          });
+      }
+    } catch (e) {
+      setProblem(problemOf(e as never));
+    }
+  }, [isNative, bt.name, oid, scenario, given]);
+  const loadRelated = useCallback(() => {
+    setRelatedError("");
+    objectRelated(bt.name, oid).then(
+      (r) => setRelated(r.groups),
+      (e) => setRelatedError((e as Error).message),
+    );
+  }, [bt.name, oid]);
+  useEffect(() => {
+    void loadRow();
+    loadRelated();
+    if (isNative) {
+      objectVersions(bt.name, oid).then(
+        (r) => setVersions(r.versions.map((v) => versionLine(v, columns))),
+        () => setVersions([]),
+      );
+      objectViolations(bt.name, oid).then(
+        (r) => setViolations(r.violations),
+        () => setViolations([]),
+      );
+    }
+  }, [loadRow, loadRelated, isNative, bt.name, oid, columns]);
+
+  const title = row ? objectTitle(ty, row) : "";
+  /** 数据视图：关系页签从这个对象出发（关联的对象与关键指标） */
+  const viewOnMap = () => {
+    const cur = parseHash(window.location.hash);
+    if (cur.name === "ontologyScene") go({ name: "ontologyScene", id: cur.id, tab: "links", type: bt.name, oid });
+    else go({ name: "ontologyCore", tab: "links", type: bt.name, oid });
+  };
+  const platform = row?._platform ? PLATFORM_LABELS[row._platform as Platform] || String(row._platform) : "";
+
+  return (
+    <>
+      <Drawer
+        open
+        onClose={onClose}
+        width={560}
+        eyebrow={<span data-user-content>{bt.title}</span>}
+        title={row ? <span data-user-content>{title || "—"}</span> : problem ? t("打不开这个实例") : t("正在加载…")}
+        description={
+          row
+            ? isNative
+              ? t("人工维护 · v{version} · {user} 更新于 {time}", {
+                  version: row._version ?? 1,
+                  user: nameOf(row._updatedBy ?? "") || t("系统"),
+                  time: formatFullTime(row._updatedAt ?? 0),
+                })
+              : t("实时 · 来自 {source}", {
+                  source: platform || String(row._source ?? ""),
+                })
+            : undefined
+        }
+        footerStart={
+          row ? (
+            <>
+              <Button variant="ghost" onClick={viewOnMap} data-ontology-view-on-map>
+                <Network />
+                {t("在图上查看")}
+              </Button>
+              {canWrite && (
+                <Button variant="ghost" className="text-err-fg" onClick={() => setDeleting(true)} data-ontology-object-delete>
+                  <Trash2 />
+                  {t("删除")}
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              {t("关闭")}
+            </Button>
+            {canWrite && row && (
+              <Button onClick={() => setEditing(true)} data-ontology-object-edit>
+                <Pencil />
+                {t("编辑")}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div data-ontology-object-drawer={oid} className="flex flex-col gap-6">
+          {problem && <ProblemNote tone="error" problems={[problem]} def={detail.data.draft} core={core} onRetry={() => void loadRow()} />}
+          {!row && !problem && <Skeleton className="h-40" />}
+          {row && (
+            <>
+              {/* 属性 */}
+              <section className="flex flex-col gap-2">
+                <h3 className="m-0 text-ui font-semibold text-ink">{t("属性")}</h3>
+                <dl className="m-0 grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
+                  {columns.map((c) => (
+                    <div key={c.name} className="contents">
+                      <dt data-user-content className="text-ink-3">
+                        {c.title}
+                      </dt>
+                      <dd data-user-content className="m-0 min-w-0 break-words text-ink">
+                        <Cell col={c} value={row[c.name]} users={{}} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {ty.properties.some((p) => p.pii === "contact" || p.pii === "personal") && <p className="m-0 text-caption text-ink-3">{t("联系方式和个人信息已打码。")}</p>}
+              </section>
+
+              {/* 出处 */}
+              <section className="flex flex-col gap-2">
+                <h3 className="m-0 text-ui font-semibold text-ink">{t("出处")}</h3>
+                <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
+                  {isNative ? (
+                    <>
+                      <dt className="text-ink-3">{t("来源")}</dt>
+                      <dd className="m-0">{t("团队在 Kumi 里维护")}</dd>
+                      <dt className="text-ink-3">{t("创建")}</dt>
+                      <dd className="m-0">{[nameOf(row._createdBy ?? ""), formatFullTime(row._createdAt ?? 0)].filter(Boolean).join(" · ")}</dd>
+                      <dt className="text-ink-3">{t("版本")}</dt>
+                      <dd className="m-0 font-mono">v{row._version ?? 1}</dd>
+                    </>
+                  ) : (
+                    <>
+                      <dt className="text-ink-3">{t("来源")}</dt>
+                      <dd className="m-0">{t("实时 · 来自 {platform}", { platform: platform || String(row._source ?? "") })}</dd>
+                      {liveAt && (
+                        <>
+                          <dt className="text-ink-3">{t("取到的时间")}</dt>
+                          <dd className="m-0">{formatFullTime(liveAt)}</dd>
+                        </>
+                      )}
+                    </>
+                  )}
+                </dl>
+                <TechDetails
+                  rows={[
+                    { label: t("来源里的编号"), value: isNative ? "" : String(row._key ?? "") },
+                    { label: t("来源标识"), value: isNative ? "" : String(row._source ?? "") },
+                    { label: t("对象 ID"), value: row._oid },
+                  ]}
+                />
+              </section>
+            </>
+          )}
+
+          {/* 关系 */}
+          <section className="flex flex-col gap-2" data-ontology-object-related>
+            <h3 className="m-0 text-ui font-semibold text-ink">{t("关系")}</h3>
+            {relatedError ? (
+              <p className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error: relatedError })}</p>
+            ) : related === null ? (
+              <Skeleton className="h-12" />
+            ) : (
+              <>
+                {!related.length && !links.length && <p className="m-0 text-ui text-ink-3">{t("这个类型没有关系。")}</p>}
+                {links
+                  .map((l) => ({
+                    l,
+                    g: related.find((g) => g.link === l.link && g.dir === l.dir),
+                  }))
+                  .concat(related.filter((g) => !links.some((l) => l.link === g.link && l.dir === g.dir)).map((g) => ({ l: null as unknown as ManualLink, g })))
+                  .map(({ l, g }) => {
+                    const titleOf = l?.title ?? g?.title ?? "";
+                    const peerTitle = l?.peerTitle ?? g?.peerTitle ?? "";
+                    const items = g?.items ?? [];
+                    return (
+                      <div
+                        key={(l?.link ?? g!.link) + (l?.dir ?? g!.dir)}
+                        className="flex flex-col gap-1.5 rounded-lg border border-border-soft px-3 py-2.5"
+                        data-ontology-relation={l?.link ?? g!.link}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="min-w-0 flex-1 text-ui font-medium text-ink" data-user-content>
+                            {COUNT_OBJ.linked(items.length, titleOf, peerTitle)}
+                          </span>
+                          {l && canWrite && (
+                            <Button variant="ghost" size="sm" onClick={() => setPicking(l)} data-ontology-add-link={l.link}>
+                              <Plus />
+                              {t("添加关联")}
+                            </Button>
+                          )}
+                        </div>
+                        {g?.partial && <p className="m-0 text-caption text-ink-3">{t("有些对端是实时数据，这次没取到名字，先显示 ID。")}</p>}
+                        {items.length > 0 ? (
+                          <ul className="m-0 flex list-none flex-col p-0">
+                            {items.map((it) => (
+                              <li key={it.linkId} className="flex min-w-0 items-center gap-1">
+                                <Button variant="link" size="sm" className="h-auto min-w-0 justify-start truncate p-0" onClick={() => onOpen(g!.peerType, it.oid)}>
+                                  <Link2 className="size-3.5" />
+                                  <span data-user-content className="truncate">
+                                    {it.found ? it.title : it.oid}
+                                  </span>
+                                </Button>
+                                {canWrite && g!.manual && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="ml-auto shrink-0"
+                                    aria-label={t("解除关联")}
+                                    title={t("解除关联")}
+                                    onClick={() =>
+                                      setUnlinking({
+                                        id: it.linkId,
+                                        title: it.found ? it.title : it.oid,
+                                      })
+                                    }
+                                  >
+                                    <Unlink />
+                                  </Button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="m-0 text-caption text-ink-3">
+                            {canWrite && l ? <UserText source={msg("还没有关联。用「添加关联」把{peer}连进来。")} params={{ peer: peerTitle }} /> : t("还没有关联。")}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+              </>
+            )}
+          </section>
+
+          {isNative && (
+            <>
+              {/* 违反 */}
+              <section className="flex flex-col gap-2">
+                <h3 className="m-0 text-ui font-semibold text-ink">{t("违反")}</h3>
+                {violations === null ? null : !violations.length ? (
+                  <p className="m-0 text-ui text-ink-3">{t("没有违反约束。")}</p>
+                ) : (
+                  <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                    {violations.map((v) => (
+                      <li key={v.constraint} className="flex flex-wrap items-center gap-2 text-ui">
+                        <ShieldAlert className="size-4 shrink-0 text-warn-fg" aria-hidden />
+                        <span data-user-content className="min-w-0 text-ink">
+                          {v.message}
+                        </span>
+                        <StatusPill tone={v.severity === "error" ? "err" : "warn"} icon={null}>
+                          {SEVERITY_LABEL[v.severity]}
+                        </StatusPill>
+                        <span className="text-caption text-ink-3">
+                          {t("发现于 {time}", {
+                            time: formatListTime(v.firstSeenAt),
+                          })}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* 版本历史 */}
+              <section className="flex flex-col gap-2">
+                <h3 className="m-0 text-ui font-semibold text-ink">{t("版本历史")}</h3>
+                {versions === null ? null : !versions.length ? (
+                  <p className="m-0 text-ui text-ink-3">{t("还没有记录。")}</p>
+                ) : (
+                  <ol className="m-0 flex list-none flex-col p-0">
+                    {versions.map((v) => (
+                      <li key={v.version} className="flex flex-col gap-0.5 border-b border-divider py-2 last:border-b-0">
+                        <span className="flex flex-wrap items-center gap-x-2 text-ui">
+                          <span className="font-mono font-semibold text-ink">v{v.version}</span>
+                          <span className="text-ink-2">{VERSION_OP_LABEL[v.op]}</span>
+                          <span className="text-caption text-ink-3">{[nameOf(v.by), formatListTime(v.at)].filter(Boolean).join(" · ")}</span>
+                        </span>
+                        {v.changes.length > 0 && (
+                          <ul className="m-0 flex list-none flex-col p-0 text-caption text-ink-2">
+                            {v.changes.map((c) => {
+                              const col = columns.find((x) => x.name === c.name);
+                              const show = (x: unknown) => (x === null || x === undefined || x === "" ? "—" : col ? <Cell col={col} value={x} users={{}} /> : String(x));
+                              return (
+                                <li key={c.name} data-user-content className="flex flex-wrap items-center gap-1">
+                                  <span className="text-ink-3">{t("{name}：", { name: c.title })}</span>
+                                  {show(c.before)} <span aria-hidden>→</span> {show(c.after)}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </Drawer>
+      {editing && row && (
+        <ObjectForm
+          bt={bt}
+          people={people}
+          row={row}
+          scenario={scenario}
+          onClose={() => setEditing(false)}
+          onSaved={(o) => {
+            setEditing(false);
+            setRow(o);
+            onChanged();
+            objectVersions(bt.name, oid).then(
+              (r) => setVersions(r.versions.map((v) => versionLine(v, columns))),
+              () => {},
+            );
+            objectViolations(bt.name, oid).then(
+              (r) => setViolations(r.violations),
+              () => {},
+            );
+          }}
+        />
+      )}
+      {picking && row && (
+        <LinkPicker
+          link={picking}
+          self={{ oid, title }}
+          linked={related?.find((g) => g.link === picking.link && g.dir === picking.dir)?.items.map((x) => x.oid) ?? []}
+          def={detail.data.draft}
+          core={core}
+          onClose={() => setPicking(null)}
+          onDone={() => {
+            loadRelated();
+            onChanged();
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        title={t("删除「{name}」？", { name: title })}
+        description={t("它的关系一起解除。30 天内数据还在，之后彻底删除。")}
+        confirmLabel={t("删除")}
+        errorPrefix={t("删除失败：")}
+        successMessage={t("已删除")}
+        onConfirm={async () => {
+          await deleteObject(bt.name, oid);
+          onChanged();
+          onClose();
+        }}
+      />
+      <ConfirmDialog
+        open={!!unlinking}
+        onClose={() => setUnlinking(null)}
+        title={t("解除和「{name}」的关联？", { name: unlinking?.title ?? "" })}
+        description={t("只解除这条关系，两边的实例都还在。")}
+        confirmLabel={t("解除关联")}
+        errorPrefix={t("解除失败：")}
+        onConfirm={async () => {
+          await deleteLink(unlinking!.id);
+          toast.success(t("已解除关联"));
+          loadRelated();
+          onChanged();
+        }}
+      />
+    </>
+  );
+}

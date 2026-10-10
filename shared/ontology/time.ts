@@ -1,0 +1,131 @@
+/**
+ * 日期范围、期间预设与按时区分桶（计划 M1-6）：live 查询的 {{range.from}} / {{range.to}}、rangeChunkDays 切块、
+ * 指标的 period / compare / grain 都用这里。日期一律是 YYYY-MM-DD（含两端），按指标的时区（IANA）理解。
+ * 平台按天报的日期（Meta date_start、GA4 date）原样当当地日期；带时刻的时间（Shopify createdAt）用 Intl 换成时区里的日期（处理 DST）。
+ */
+import { msg } from "../i18n/index.ts";
+import { dateInZone, ExprError } from "./expr.ts";
+import type { Grain } from "./types.ts";
+
+export type DateRange = { from: string; to: string };
+
+export const PERIOD_PRESETS = ["today", "yesterday", "last_7_days", "last_14_days", "last_30_days", "last_90_days", "this_week", "last_week", "this_month", "last_month"] as const;
+export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
+export type Period = DateRange | PeriodPreset;
+
+/** 一次查询最多覆盖这么多天 */
+export const MAX_PERIOD_DAYS = 400;
+
+const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 86_400_000;
+
+/** YYYY-MM-DD → UTC 零点的天序号；不合法返回 null */
+function dayNo(s: string): number | null {
+  const m = YMD.exec(s);
+  if (!m) return null;
+  const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const d = new Date(t);
+  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
+  return t / DAY_MS;
+}
+const ymdOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+
+export const isYmd = (s: unknown): s is string => typeof s === "string" && dayNo(s) !== null;
+
+export function addDays(ymd: string, n: number): string {
+  const d = dayNo(ymd);
+  if (d === null) throw new ExprError(msg("「{value}」不是能识别的日期"), { value: String(ymd).slice(0, 40) });
+  return ymdOf(d + n);
+}
+
+/** 范围里有几天（含两端） */
+export const rangeDays = (r: DateRange) => (dayNo(r.to)! - dayNo(r.from)!) + 1;
+
+export const inRange = (date: string, r: DateRange) => date >= r.from && date <= r.to;
+
+/** 按 days 天切块：每块最多 days 天，最后一块到结束日 */
+export function chunkRange(r: DateRange, days: number): DateRange[] {
+  const out: DateRange[] = [];
+  const step = Math.max(1, Math.floor(days));
+  for (let from = r.from; from <= r.to; from = addDays(from, step)) {
+    const end = addDays(from, step - 1);
+    out.push({ from, to: end < r.to ? end : r.to });
+  }
+  return out;
+}
+
+/** 紧挨着之前、同样长度的一期 */
+export function previousPeriod(r: DateRange): DateRange {
+  const n = rangeDays(r);
+  return { from: addDays(r.from, -n), to: addDays(r.from, -1) };
+}
+
+/** 周一是这周的开始 */
+function mondayOf(ymd: string): string {
+  const d = dayNo(ymd)!;
+  const dow = (new Date(d * DAY_MS).getUTCDay() + 6) % 7; // 周一 = 0
+  return ymdOf(d - dow);
+}
+
+/**
+ * 期间 → 具体日期范围。预设按 tz 的「今天」算：last_N_days 不含今天；this_week / this_month 到今天为止。
+ * 不合法（日期写错、开始晚于结束、超过 MAX_PERIOD_DAYS 天、不认识的预设）抛 ExprError（调用方转 400）。
+ */
+export function resolvePeriod(p: Period, tz: string, now = Date.now()): DateRange {
+  if (typeof p === "string") {
+    const today = dateInZone(now, tz);
+    const last = (n: number) => ({ from: addDays(today, -n), to: addDays(today, -1) });
+    switch (p) {
+      case "today":
+        return { from: today, to: today };
+      case "yesterday":
+        return last(1);
+      case "last_7_days":
+        return last(7);
+      case "last_14_days":
+        return last(14);
+      case "last_30_days":
+        return last(30);
+      case "last_90_days":
+        return last(90);
+      case "this_week":
+        return { from: mondayOf(today), to: today };
+      case "last_week": {
+        const from = addDays(mondayOf(today), -7);
+        return { from, to: addDays(from, 6) };
+      }
+      case "this_month":
+        return { from: today.slice(0, 8) + "01", to: today };
+      case "last_month": {
+        const end = addDays(today.slice(0, 8) + "01", -1);
+        return { from: end.slice(0, 8) + "01", to: end };
+      }
+      default:
+        throw new ExprError(msg("不认识的期间「{period}」（可以用：{presets}，或 { from, to }）"), { period: String(p).slice(0, 40), presets: PERIOD_PRESETS.join(", ") });
+    }
+  }
+  if (!p || typeof p !== "object" || !isYmd(p.from) || !isYmd(p.to))
+    throw new ExprError(msg("期间要写成 { from, to }（YYYY-MM-DD 日期），或预设：{presets}"), { presets: PERIOD_PRESETS.join(", ") });
+  if (p.from > p.to) throw new ExprError(msg("开始日期 {from} 晚于结束日期 {to}"), { from: p.from, to: p.to });
+  if (rangeDays(p) > MAX_PERIOD_DAYS) throw new ExprError(msg("一次最多查 {n} 天"), { n: MAX_PERIOD_DAYS });
+  return { from: p.from, to: p.to };
+}
+
+const DATETIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+
+/** 一个日期 / 时间值在 tz 里是哪一天：YYYY-MM-DD 原样；带时刻的按时区换算；认不出返回 null */
+export function localDate(v: unknown, tz: string): string | null {
+  if (typeof v === "number" && Number.isFinite(v)) return dateInZone(v, tz);
+  if (typeof v !== "string") return null;
+  if (dayNo(v) !== null) return v;
+  if (!DATETIME.test(v)) return null;
+  const ms = Date.parse(v.replace(" ", "T"));
+  return Number.isFinite(ms) ? dateInZone(ms, tz) : null;
+}
+
+/** 时间桶：day = 日期，week = 那周的周一，month = YYYY-MM */
+export function bucketOf(date: string, grain: Grain): string {
+  if (grain === "month") return date.slice(0, 7);
+  if (grain === "week") return mondayOf(date);
+  return date;
+}

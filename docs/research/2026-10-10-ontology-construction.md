@@ -592,3 +592,26 @@ B2B 团队（HubSpot + Google Ads + LinkedIn + GA4）类似，决定数相近，
 - thisandthat · Semantic web failed on upkeep：https://www.thisandthat.chat/blog/semantic-web-failed-on-upkeep/
 
 未能核实（使用时注意）：Palantir 训练营博客正文（403）、Palantir MCP 工具数、Fabric 官方限制页、Salesforce Auto Mapping 准确率、Glean 抽取方法与准确率、Cube 生成向导是否用 LLM、Fabric 数据 Agent「≤25 张表」等旧数字、「最小可用本体」的权威定义、Google Ads developer token 当前审批时长、§5.6 末尾列出的平台细节。
+
+---
+
+## 核实记录（2026-10-10，M2-1）
+
+§5.6 的未核实项按官方文档逐条核对，结论已写进 integration-creator 的 references（`server/engine/builtin-skills/integration-creator/references/`）：
+
+| 项 | 结论 | 出处 |
+|---|---|---|
+| Meta `url_tags` 的位置 | 在**广告创意（AdCreative）**上，广告（Ad）没有这个字段。读法：`GET /{creative_id}?fields=url_tags`，或广告上 `fields=creative{url_tags}` | https://developers.facebook.com/docs/marketing-api/reference/ad-creative ；https://developers.facebook.com/docs/marketing-api/reference/adgroup |
+| Meta 当前版本 | `v26.0`（2026-07-29），上一版 `v25.0`（2026-02-18） | https://developers.facebook.com/docs/graph-api/changelog |
+| Meta insights 参数 | `time_range` 为 `{'since','until'}`；`time_increment` 1–90 / monthly / all_days；`level` account / campaign / adset / ad；`spend` 为数字字符串；`actions` / `action_values` 为 AdsActionStats 列表；游标分页 | https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/ |
+| Meta 7d_view / 28d_view | 2026-01-12 起不再返回数据（空、不报错）；1d_click / 7d_click / 28d_click / 1d_view / 1d_ev 保留（多家第三方一致；Meta 开发者博客的变更公告只找到链接、未逐字核对；官方参考页仍列出窗口名） | https://developers.facebook.com/blog/post/2025/10/16/ads-insights-api-metric-availability-updates/ ；https://ppc.land/meta-restricts-attribution-windows-and-data-retention-in-ads-insights-api/ |
+| Shopify `Order.attribution` | 已存在，类型 `OrderAttribution`，只有 `displayName`、`handle`、`icon`（渠道显示用），**没有 UTM**；归因仍用 `customerJourneySummary`（`customerOrderIndex`、`firstVisit` / `lastVisit.utmParameters`、`ready`）。`landingPageUrl` / `referrerUrl` 已弃用 | https://shopify.dev/docs/api/admin-graphql/latest/objects/Order ；https://shopify.dev/docs/api/admin-graphql/latest/objects/OrderAttribution ；https://shopify.dev/docs/api/admin-graphql/latest/objects/CustomerJourneySummary ；https://shopify.dev/docs/api/admin-graphql/latest/objects/CustomerVisit |
+| Shopify 版本与查询 | 最新 `2026-10`；五个固定查询经 Shopify 官方 schema 校验通过（`list_orders` 需 `read_orders` + `read_customers`）；`Customer.email` 已弃用，改用 `defaultEmailAddress`；`ordersCount(limit: null)` 不设 10,000 上限；单次查询成本上限 1,000 点（`list_orders` 每页最多约 40 条） | https://shopify.dev/docs/api/admin-graphql/latest/queries/orders ；https://shopify.dev/docs/api/admin-graphql/latest/objects/Customer ；https://shopify.dev/docs/api/admin-graphql/latest/queries/ordersCount ；https://shopify.dev/docs/apps/build/apis/graphql-admin/rate-limits |
+| Shopify 认证 | Admin API 只认 `X-Shopify-Access-Token`；2026-01-01 起后台不能新建旧式自定义应用，新应用走 Dev Dashboard，客户端凭据令牌 24 小时过期；授权码流程的新公开应用要用会过期的离线令牌（`expiring=1`，refresh token 90 天） | https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/authorization-code-grant ；https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant ；https://community.shopify.dev/t/starting-january-1-2026-you-will-not-be-able-to-create-new-legacy-custom-apps-this-will-not-impact-any-existing-apps/26798 |
+| GA4 阈值元数据字段名 | `metadata.subjectToThresholding`（布尔）；另有 `dataLossFromOtherRow`、`samplingMetadatas`、`dataTruncationReasons`、`currencyCode`、`timeZone`、`emptyReason` | https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData |
+| GA4 维度 / 指标名 | `sessionSource`、`sessionMedium`、`sessionCampaignId`、`sessionCampaignName`、`sessionDefaultChannelGroup`、`landingPage`、`landingPagePlusQueryString`、`transactionId`；`sessions`、`totalUsers`、`keyEvents`、`transactions`、`ecommercePurchases`、`purchaseRevenue` 均存在。没有 `keyEvents:事件名`，只有 `sessionKeyEventRate:事件名` / `userKeyEventRate:事件名` | https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema |
+| GA4 `runReport` | `POST /v1beta/properties/{id}:runReport`；`limit` 默认 10,000、最多 250,000；`offset`；响应带 `rowCount`；scope `analytics.readonly` | https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport |
+| GA4 按关键事件分别设归因 | **仍未核实**：第三方文章称已支持按关键事件设归因模型与回溯期，官方帮助页（support.google.com/analytics/answer/10597962）本次抓取被拦，未能确认。P0 不依赖它 | https://www.1clickreport.com/blog/ga4-per-conversion-attribution-settings-2026 |
+| Google Ads 当前版本 | REST 参考列出 v25（最新）、v24、v23 | https://developers.google.com/google-ads/api/rest/reference/rest |
+
+本次没有核对：TikTok 去重窗口、HubSpot Campaigns API v3、iOS 26 链接追踪保护（P0 不涉及）。

@@ -217,6 +217,8 @@ function authUsable(cfg: IntegrationConfig, env: CredentialEnvelope | null): boo
     case "basic":
       return !!env?.username;
     case "oauth2":
+      // 客户端凭据：有 Client Secret 就能用（token 由引擎按需换取、过期前续期）
+      if (cfg.auth.oauth?.grantType === "client_credentials") return !!env?.clientSecret && !env.needsReauth;
       return !!env?.oauth?.accessToken && !env.needsReauth;
     case "aws_sigv4":
       return !!env?.aws?.accessKeyId && !!env.aws.secretAccessKey;
@@ -250,7 +252,8 @@ function connectionFrom(integration: Resource<IntegrationConfig>, env: Credentia
     out.connected = false;
     if (out.authorized !== undefined) out.authorized = false;
   }
-  if (cfg.auth?.type === "oauth2" && env?.oauth?.expiresAt) out.expiresAt = env.oauth.expiresAt;
+  // 客户端凭据的 token 由引擎自动续期，不给界面显示它的有效期
+  if (cfg.auth?.type === "oauth2" && cfg.auth.oauth?.grantType !== "client_credentials" && env?.oauth?.expiresAt) out.expiresAt = env.oauth.expiresAt;
   if (env?.needsReauth) out.needsReauth = true;
   return out;
 }
@@ -303,8 +306,10 @@ export async function setCredential(ctx: Context, id: string, scope: CredentialS
     const locked = await readScopeLocked(ctx, integration.id, scope);
     const old = locked.env;
     const next: CredentialEnvelope = { ...env };
-    if (!env.oauth && old?.oauth) next.oauth = old.oauth;
-    if (!env.oauth && old?.needsReauth) next.needsReauth = true;
+    // 客户端凭据换了 Client Secret：旧 Secret 换来的 token 与「需要重新填写」的标记都作废（下次调用用新 Secret 重新换）
+    const newClientSecret = integration.data.auth?.oauth?.grantType === "client_credentials" && !!env.clientSecret && env.clientSecret !== old?.clientSecret;
+    if (!env.oauth && old?.oauth && !newClientSecret) next.oauth = old.oauth;
+    if (!env.oauth && old?.needsReauth && !newClientSecret) next.needsReauth = true;
     // 额外请求头单独设置（setCredentialHeaders）：重填主凭据时没给 headers 就保留已有的
     if (env.headers === undefined && old?.headers) next.headers = old.headers;
     await writeScope(ctx, integration.id, scope, next, locked);
@@ -366,6 +371,7 @@ export async function clearCredential(ctx: Context, id: string, scope: Credentia
  * 存 OAuth token（授权完成、刷新成功）：合进对应范围的信封（全空间的 clientSecret 保留），清掉「需要重新授权」。
  * expectRefreshToken：刷新时传入用掉的 refresh token——库里的已经不是它（凭据被清除、换了主机、别处已经刷新过）就不写，
  * 免得把凭据写回一个已经清空的集成。调用方负责权限（授权流程按发起人与范围检查；刷新是调用者自己的凭据）。
+ * expectClientSecret：客户端凭据换 token 时传入用的 clientSecret——库里的已经不是它（被清除、被换掉）就不写。
  * invalidate：写成功后让脱敏清单重载（默认）；在 withCredentialLock 里调用时传 false，由调用方在锁（事务）结束后再重载——
  * 事务提交前重载可能读到旧值。
  */
@@ -374,12 +380,13 @@ export async function saveOAuthTokens(
   integration: Resource<IntegrationConfig>,
   scope: CredentialScope,
   tokens: OAuthTokens,
-  o: { expectRefreshToken?: string; invalidate?: boolean } = {},
+  o: { expectRefreshToken?: string; expectClientSecret?: string; invalidate?: boolean } = {},
 ): Promise<boolean> {
   const saved = await transaction(async () => {
     const locked = await readScopeLocked(ctx, integration.id, scope);
     const old = locked.env;
     if (o.expectRefreshToken !== undefined && old?.oauth?.refreshToken !== o.expectRefreshToken) return false;
+    if (o.expectClientSecret !== undefined && old?.clientSecret !== o.expectClientSecret) return false;
     const { needsReauth: _done, ...rest } = old ?? {};
     await writeScope(ctx, integration.id, scope, { ...rest, oauth: tokens }, locked);
     return true;

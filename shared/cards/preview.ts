@@ -99,7 +99,7 @@ export function previewCard(view: { component: PreviewComponent; data: PreviewVi
       break;
     case "diff": {
       const rows = Array.isArray(d.rows) ? d.rows : [];
-      data = { rows: rows.filter(isObject).map((r) => ({ label: String(r.label ?? ""), before: num(r.before) ?? (r.before === undefined ? null : String(r.before)), after: num(r.after) ?? (r.after === undefined ? null : String(r.after)), ...(r.unit ? { unit: String(r.unit) } : {}) })) };
+      data = { rows: rows.filter(isObject).map((r) => ({ label: String(r.label ?? ""), before: num(r.before) ?? (r.before === undefined || r.before === null ? null : String(r.before)), after: num(r.after) ?? (r.after === undefined || r.after === null ? null : String(r.after)), ...(r.unit ? { unit: String(r.unit) } : {}) })) };
       break;
     }
     case "table": {

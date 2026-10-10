@@ -22,6 +22,7 @@ import {
   AssetTables,
   AssetTools,
   AssetIntegrations,
+  AssetOntologies,
   AssetVersions,
   Memberships,
   Users,
@@ -38,6 +39,7 @@ import {
   ASSET_KINDS,
   CONFIG_KINDS,
   DETAIL_TABLE,
+  SECRET_KINDS,
   VERSIONED_KINDS,
   decodeDetail,
   defaultVisibility,
@@ -78,10 +80,13 @@ function detailRepo(kind: AssetKind) {
     : t === "asset_evalsets" ? AssetEvalsets
     : t === "asset_tables" ? AssetTables
     : t === "asset_integrations" ? AssetIntegrations
+    : t === "asset_ontologies" ? AssetOntologies
     : null;
   return schema ? repo(schema) : null;
 }
-const hasSecretColumn = (kind: AssetKind) => CONFIG_KINDS.has(kind);
+const hasSecretColumn = (kind: AssetKind) => SECRET_KINDS.has(kind);
+/** 明细行里要带 workspaceId 的类型（数据表、本体：按工作空间建索引） */
+const withWorkspace = (ctx: Context, kind: AssetKind, data: any) => (kind === "table" || kind === "ontology" ? { ...data, workspaceId: ctx.workspaceId } : data);
 
 export function metaOf(row: AssetRow): AssetMeta {
   let summary: Record<string, unknown> = {};
@@ -231,7 +236,7 @@ export async function createAsset(
   }
   const t = now();
   const aid = o.id ?? assetId(kind);
-  const detail = encodeDetail(kind, kind === "table" ? { ...data, workspaceId: ctx.workspaceId } : data);
+  const detail = encodeDetail(kind, withWorkspace(ctx, kind, data));
   const locatorId = o.locatorId ?? (detail ? locatorIdFor(kind) : kind === "conversation" ? aid : null);
   const owner = o.ownerId ?? (ctx.userId || (await workspaceOwner(ctx.workspaceId)));
   await transaction(async () => {
@@ -306,7 +311,7 @@ export async function updateAsset(
     if (patch.name !== undefined) fields.name = patch.name;
     if (patch.data !== undefined) {
       if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old)) as number;
-      const detail = encodeDetail(kind, kind === "table" ? { ...patch.data, workspaceId: ctx.workspaceId } : patch.data);
+      const detail = encodeDetail(kind, withWorkspace(ctx, kind, patch.data));
       if (kind !== old.kind) {
         // page ↔ file：换明细表
         if (old.locatorId && detailRepo(old.kind)) await detailRepo(old.kind)!.delete({ id: old.locatorId });
@@ -593,8 +598,8 @@ function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): 
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
 export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"]);
-/** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致） */
-const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation"]);
+/** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、共享核心）删除后定义进回收站 30 天（设计 §6.4） */
+const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology"]);
 
 const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
 /** 进回收站前的检查（例如会话在运行时不能删），抛错即中止整次操作 */

@@ -78,6 +78,8 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 
 **Calendar**：`https://www.googleapis.com/calendar/v3`——列日程 `GET /calendars/{calendarId}/events`（`calendarId` 用 `primary` 表示主日历；`timeMin` / `timeMax` 用 RFC 3339 时间，`singleEvents=true` 展开重复日程），新建日程 `POST /calendars/{calendarId}/events`。
 
+**Google Analytics 4（GA4）**：报表接口（Data API `runReport`）与给本体用的标准动作见 `references/ga4.md`。
+
 **Gmail**：`https://gmail.googleapis.com/gmail/v1`——列邮件 `GET /users/me/messages`（`q` 用 Gmail 搜索语法），读一封 `GET /users/me/messages/{id}`。发信要构造 base64url 编码的 RFC 2822 原文（`raw` 字段），比较麻烦，先确认用户真的需要。
 
 ## 要点
@@ -87,7 +89,8 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 
 ## Google Ads
 
-- 基础地址：`https://googleads.googleapis.com/v{版本}`（文档：https://developers.google.com/google-ads/api/rest/overview）；版本约一年下线，建之前确认当前版本。
+- 基础地址：`https://googleads.googleapis.com/v{版本}`（文档：https://developers.google.com/google-ads/api/rest/overview）；版本约一年下线，建之前确认当前版本（2026-10 核对时最新是 `v25`）。
+- 给本体用的 Google Ads 集成按文末「本体标准读动作」建。
 - 认证：OAuth（scope `https://www.googleapis.com/auth/adwords`，`authParams` 带 `access_type: offline` 与 `prompt: consent`）。
 - 每个请求还要带 `developer-token` 请求头：它是密钥，在 `secretHeaders` 里声明，值由所有者在界面「额外请求头」里填（在 Google Ads 经理账号的「API 中心」里复制）。经理账号代管客户账号时还要 `login-customer-id`（经理账号的 10 位 id，不带 `-`）：它不是密钥，写进固定的 `headers`。
 - 凭据范围：团队共用一个广告账号时 `credentialScope: "workspace"`（所有者授权一次）；每个人用自己的 Google 账号授权时 `credentialScope: "user"`，developer token 属于集成本身，加 `shared: true` 由所有者填一份。
@@ -140,3 +143,88 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 `headlines` / `descriptions` 是 `[{ "text": "…" }]` 数组，预览会取每项的 `text`。标题 3–15 条、描述 2–4 条；标题超过 30、描述超过 90（中日韩文字按 2 计）时确认卡会提示。
 
 **改预算**（`POST /customers/{customer_id}/campaignBudgets:mutate`，`operations[0].update.amountMicros`）：先加读操作查当前预算（`googleAds:search`，`SELECT campaign_budget.amount_micros FROM campaign_budget WHERE campaign_budget.resource_name = '…'`），影响面写当前值与新值，`editable` 只放 `/operations/0/update/amountMicros`。
+
+## 本体标准读动作（Google Ads）
+
+要给本体（Kumi 的业务模型）用的 Google Ads 集成，按下面的**动作名、路径、参数名**建，不要改名：本体的 Google Ads 映射包只认这些名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。可以在这两个之外再加别的动作。
+
+- 建议 `slug`：`google-ads`；`baseUrl`：`https://googleads.googleapis.com/v{版本}`；认证与 `developer-token` / `login-customer-id` 同上一节。
+- `customer_id`：10 位数字，**不带 `-`**。
+
+| 动作 | 方法与路径 | 参数 | 用途 |
+|---|---|---|---|
+| `list_accessible_customers` | GET `/customers:listAccessibleCustomers` | 无 | 授权账号能直接访问的客户账号（`resourceNames: ["customers/1234567890"]`） |
+| `search` | POST `/customers/{customer_id}/googleAds:search` | `customer_id`、`query`（GAQL）、`pageToken` | 查账户信息、广告系列、按天的花费与转化 |
+
+- 分页（游标）：响应里的 `nextPageToken` 填回参数 `pageToken`，没有 `nextPageToken` 就是最后一页。`search` 每页固定最多 10,000 行，不能改页大小，所以本体按 **7 天一段**分别查（避免一页太大被截断）。
+- 响应：`results` 数组，字段名是**驼峰**（`metrics.costMicros`、`segments.date`、`campaign.advertisingChannelType`）；64 位整数是字符串（`"costMicros": "12340000"`）。金额是 micros（÷ 1,000,000）。
+
+GAQL 示例：
+
+- 账户信息：`SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer`
+- 广告系列：`SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type FROM campaign WHERE campaign.status != 'REMOVED'`
+- 广告系列 × 天的花费与转化（本体用这一条）：
+
+  ```sql
+  SELECT customer.id, customer.currency_code, campaign.id, campaign.name, segments.date,
+         metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value
+  FROM campaign
+  WHERE segments.date BETWEEN '2026-11-01' AND '2026-11-07'
+  ```
+
+  日期按账户时区；`metrics.conversions` / `conversions_value` 按点击日计，之后几周还会回补。
+
+```json
+{
+  "name": "Google Ads",
+  "slug": "google-ads",
+  "description": "读取 Google Ads 账户、广告系列与按天的花费 / 转化（本体标准读动作）",
+  "docsUrl": "https://developers.google.com/google-ads/api/rest/overview",
+  "baseUrl": "https://googleads.googleapis.com/v25",
+  "auth": {
+    "type": "oauth2",
+    "oauth": {
+      "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+      "tokenUrl": "https://oauth2.googleapis.com/token",
+      "scopes": ["https://www.googleapis.com/auth/adwords"],
+      "clientId": "",
+      "authParams": { "access_type": "offline", "prompt": "consent" },
+      "tokenAuth": "body"
+    }
+  },
+  "credentialScope": "workspace",
+  "headers": {},
+  "secretHeaders": [{ "name": "developer-token", "description": "在 Google Ads 经理账号的「API 中心」里复制 developer token" }],
+  "actions": [
+    {
+      "name": "list_accessible_customers",
+      "title": "可访问的客户账号",
+      "description": "列出授权账号能直接访问的 Google Ads 客户账号，返回 resourceNames（customers/<10 位 id>）。",
+      "method": "GET",
+      "path": "/customers:listAccessibleCustomers",
+      "input": { "type": "object", "properties": {} },
+      "effect": "read"
+    },
+    {
+      "name": "search",
+      "title": "查询（GAQL）",
+      "description": "用 GAQL 查询一个客户账号的数据，例如 SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros FROM campaign WHERE segments.date BETWEEN '2026-11-01' AND '2026-11-07'。customer_id 是不带 - 的 10 位数字。金额单位 micros。翻页：把响应 nextPageToken 填进 pageToken。",
+      "method": "POST",
+      "path": "/customers/{customer_id}/googleAds:search",
+      "input": {
+        "type": "object",
+        "properties": {
+          "customer_id": { "type": "string", "pattern": "^[0-9]{10}$", "description": "不带 - 的 10 位客户 id" },
+          "query": { "type": "string", "description": "GAQL 查询语句" },
+          "pageToken": { "type": "string", "description": "上一页响应的 nextPageToken" }
+        },
+        "required": ["customer_id", "query"]
+      },
+      "effect": "read"
+    }
+  ],
+  "status": "draft"
+}
+```
+
+经理账号代管时在 `headers` 里加 `"login-customer-id": "<经理账号 10 位 id>"`。

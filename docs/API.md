@@ -171,8 +171,13 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /ontology/:id/publish | `{ expectedDraftHash }` 发布：共享核心要能管理（工作空间所有者或被授予管理的成员），场景要能编辑（否则 403）。有问题 409 `publish_blocked`，`details.problems` / `details.warnings`；草稿哈希不对 409 `conflict`；草稿和已发布一样 400。成功返回同 `GET /ontology/:id`，另带 `v`、`warnings`、`plan`。记审计 `ontology.publish`（版本、变更数、口径变了的指标「2 → 3」） |
 | POST | /ontology/:id/rollback | `{ v }` 回滚：把版本 `v` 复制成草稿再发布，版本号继续递增；当前未发布的草稿被替换。检查与权限同发布；记审计 `ontology.rollback` |
 | GET | /ontology/:id/versions | 版本列表（新的在前）：`[{ v, kind: publish / auto_apply / rollback, definitionHash, publishedBy, publishedAt, changes, metricVersions }]` |
+| GET | /ontology/:id/benchmark?draft=1 | 基准问题的现状（查看权限）：`{ setId, visible, questions: [{ id, input, needsStored }], answerability, lastRun }`。`answerability` 按已发布定义（`draft=1` 按草稿）确定性检查每道题要用的类型和指标在不在、能不能算：`{ rate, answerable, total, excluded, cases: [{ caseId, input, status: answerable / unanswerable / needs_stored, reasons: [{ message, params }], step? }] }`，`rate` = 能答的 ÷（全部 − 同意存储后可答），分母 0 时 `null`；`step` 是该回到构建的第几步（4 套模板与对字段、6 定口径、8 写基准问题）。`visible: false` = 看不到评估集（题目不显示）。`lastRun` 是这个本体最近一次跑基准问题的评估任务 |
+| PUT | /ontology/:id/benchmark | `{ cases }` 写基准问题（编辑权限，整份替换，用例格式同评估集，带 `ontologyRefs` / `expectedMetrics` / `needsStored`）。没有评估集就建一个「{本体名} · 基准问题」，`settings.benchmarkSetId` 指向它。返回 `{ setId, count }` |
+| POST | /ontology/:id/benchmark/run | `{ draft? }`（默认 `true`）跑一遍基准问题：建评估任务（`config.ontology`），返回 `{ evalRunId, answerability }`（201），进度与结果看 `GET /evals/runs/:id`。用本体构建助手提供模型，不用选 Agent（还没有构建助手时 409）；指标：回答相关性、指标口径一致（0.9）、有期望数值时 `expected_metrics`（1）、有期望输出时正确性。没有题 400 |
 
 不能发布的情况（`problems` 的 `code`）：结构校验与 lint 的错误（名字、引用、表达式、场景规则、同名指标没 `reuse` 也没 `overrides + reason` 的 `metric_clash`……）；改主键 `pk_changed`、改来源方式 `origin_changed`（都要建新类型）；场景里混进改共享核心的变更 `core_change`；核心发布会弄坏某个场景 `breaks_scenario`（`params.scenario` 是场景名，`path` 是场景里的引用处）；来源用的系统集成不存在 / 没发布 / 没有那个动作（`integration_missing` / `integration_draft` / `integration_action`）；来源类型改成落盘、人工维护的类型加个人信息属性（P0 一律拒绝，「同步与存储同意还没开放，这个类型先按实时查询」，`plan.needsOwner: true`）；实例存储与评估门槛注册的检查（`registerPublishCheck`）。
+
+基准问题门槛（`server/ontology/benchmark.ts`，计划 M2-6）：共享核心发布（`kind: publish`）时，基准问题的可答率低于 80% 不能发布——`benchmark_gate`（`params: { answerable, total, rate, gate }`，文案写下一步「让本体构建助手补上这些题缺的指标或数据，或把暂时用不到的题删掉」）加上每道答不了的题 `benchmark_case`（`path: benchmark.<题 id>`，「「双 11 退款」答不了：还没有「refunds」这个指标」）；场景、自动应用与回滚只放进 `warnings`（「可以照样发布，但这些题 Agent 还答不了」）。「同意存储后可答」的题不计入分母，另有一条提醒 `benchmark_excluded`；还没有基准问题时提醒 `benchmark_none`（写下一步）。对账（花费 ±1%、订单 ±2%）的门槛等 M2-3 的对账接上。
 
 发布时服务端写入：去掉的属性改成停用（`retired: true`，数据保留、槽位不变，同名加回来恢复）；属性槽位（已分配的不变）；每个指标的 `version`（口径字段变了 +1）与 `availability`（`{ live: true }`，或 `live: false` 加原因：带归因、跨类型、落盘的「需要先同意存储数据（P1 提供）」，「引用的度量不存在」，「有来源没有映射需要的属性」）。发布后草稿 = 已发布定义，`draftHash === publishedHash`。
 
@@ -250,7 +255,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /runs/:id/cancel | 停止运行 |
 | POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`）；`{ input, source }` 应用工具界面发来的消息（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
-| POST | /actions/:id/answer | `{ values }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
+| POST | /actions/:id/answer | `{ values, pending? }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；`pending` 是选了「先按推荐，之后再看」的字段（只认有推荐项的，值换成推荐值，模型拿到 `pending`，见 CARDS.md「选择题扩展」）；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
 | POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话 |
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE |
 | GET | /sessions/:id/reviews | 这个会话里各张卡片的评审状态 `{ reviews: [{ id, stepId, status, responded, total, dueAt }] }`（卡片下方「评审中 · n/total」；会话详情也带 `reviews`）。看得到会话就能看计数 |
@@ -382,7 +387,9 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /evals/runs/:id/report | `{ name? }` 存成报告（页面资产，默认私有） |
 | POST | /evals/results/:resultId/to-set | `{ setId, expectedOutput? }` 把一条结果加进评估集 |
 
-- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`metric_consistency`、`custom`（自定义评判标准）。每项有阈值（默认 0.5；界面上加 `metric_consistency` 时默认 0.9）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding`、`metric_consistency` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；`metric_consistency`「指标口径一致」= 卡片与最终回答里标了本体指标名的数字中，与这次运行 `compute_metric` 结果一致的比例（`facts: { consistent, labeled }`，没有这类数字时跳过 `metricNumbers`）；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
+- 指标：`answer_relevancy`、`task_completion`、`correctness`、`faithfulness`、`hallucination`、`tool_correctness`、`ui_choice`、`card_grounding`、`metric_consistency`、`expected_metrics`、`custom`（自定义评判标准）。`expected_metrics`「期望数值」也是确定性指标：用例的 `expectedMetrics` 有几个能在这次运行 `compute_metric` 的结果里按容差找到（`facts: { matched, wanted }`）。每项有阈值（默认 0.5；界面上加 `metric_consistency` 时默认 0.9）；缺少所需字段的指标记为跳过。`ui_choice`、`card_grounding`、`metric_consistency` 是确定性指标，不调评判模型，结果里带 `facts`（依据）而不是评判理由；`metric_consistency`「指标口径一致」= 卡片与最终回答里标了本体指标名的数字中，与这次运行 `compute_metric` 结果一致的比例（`facts: { consistent, labeled }`，没有这类数字时跳过 `metricNumbers`）；「写明假设」是 `custom` 的预置标准，id 为 `assumption_disclosure`。见 [CARDS.md 第 7 节](CARDS.md#7-评估)。
+- 本体基准问题的用例字段（计划 M2-6）：`expectedMetrics?: [{ metric, period?, filters?, value, tolerance? }]`（≤ 10，容差是相对误差、默认 0.02）、`ontologyRefs?: { types: string[], metrics: string[] }`（回答要用的类型和指标，可答性检查用）、`needsStored?: boolean`（「同意存储后可答」：不算进可答率，本体评估不跑这一条）。
+- 评估任务的 `config.ontology?: { id, draft }`（只由 `POST /ontology/:id/benchmark/run` 设，`/evals/runs` 不收）：这次评估的每条用例只用这个本体回答——`draft: true` 用草稿；只有本体读工具（`describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`）与 `show_card`、`ask_user`（记录模式）；系统提示词只有一句规则（只用本体工具回答，答不了说缺什么）和 `<ontology>` 摘要，不带 Agent 自己的指令、技能、记忆、MCP、子 Agent。运行驱动按评估会话找到这份配置（`server/evals/case-limit.ts` 的 `evalOntologyFor`），实例重启后重跑也一样。
 - 用例字段 `expectedUi?: string[]`：`card:<type>`（11 种卡片）、`ask_user`、`preview`、`none`；`none` 不能和别的一起选，不合法 400。评估集有 `expectedUi` 时默认指标加上 `ui_choice`、`card_grounding`、写明假设。结果带 `expectedUi` 与 `ui: { signals }`（实际出的界面）。
 - `records` 评估已完成的运行记录。对 Agent 有管理权限的人评估它的全部运行，看不到的会话只显示分数；其他人只评估自己看得到的会话。
 - `dataset` 对评估集里的每条用例新开一个会话运行 Agent 再评判（每条的 Agent 运行按评估设置的「每条用例时限」停，只算 Agent 干活的时间，不用 Agent 自己的运行时间上限；最大轮数用 Agent 自己的；到时限的那条 `status=error`、`error` 为「超时：超过每条用例的时限」，汇总 `summary.timeouts` 计数，任务照常完成）；遇到需要确认的工具调用会取消这一条——带预览的写操作除外：以发起人身份拒绝（不执行，审计照常），运行接着走完，这一条记为出了 `preview`。结果与上一次同评估集的任务、以及用例加入时的基线逐项对比（变好 / 变差 / 持平）。

@@ -4,7 +4,8 @@ import { TOAST_DEFAULT, overdueToasts, placeToasts, type Box, type ToastPlacemen
 
 export { toast };
 
-const LAYERS = '[role="dialog"], [role="alertdialog"]';
+/** 要避开里面按钮的区域：对话框、抽屉，以及会话里等你确认的确认卡（M2-9 走查：上一页的「已发布」提示压住了确认卡的「允许执行」） */
+const LAYERS = '[role="dialog"], [role="alertdialog"], [data-approval]';
 const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="combobox"], [role="checkbox"], [role="switch"], [role="tab"]';
 /** 最好也别挡：表单标签、小节标题（找不到空档时可以挡） */
 const SOFT = "label, legend, h2, h3, h4";

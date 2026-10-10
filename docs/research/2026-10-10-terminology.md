@@ -119,7 +119,7 @@
 | 系统提示词 | 它负责做什么 | **指令 / Instructions / 指示** | 英文所有产品都叫 Instructions；中文 Google、HubSpot、Notion 叫「指令」；日文都叫「指示」。原来的「它负责做什么」改写进输入框占位与说明 |
 | 读长期记忆 | 使用长期记忆 | **记忆 / Memory / メモリ** | OpenAI、Claude、Microsoft、Dify、Coze 的开关都叫 Memory / 记忆 |
 | 写长期记忆 | 允许保存记忆 | **保存记忆 / Save memories / メモリを保存** | ChatGPT 是「已保存的记忆」，Claude 有「查看和编辑记忆」。开关用名词短语，不用「允许……」 |
-| 产出资产 | 允许产出资产 | **保存到资产库 / Save to Library / ライブラリに保存** | ChatGPT 的 Library、Kumi 已有的资产库同名；开关用名词短语 |
+| 产出资产 | 允许产出资产 | **保存到资产库 / Save to Library / ライブラリに保存** | ChatGPT 的 Library、Kumi 已有的资产库同名；开关用名词短语。新建页摘要卡的能力芯片同名（不再写「产出资产」，2026-10-10 r7 走查） |
 | 运行代码、处理文件 | 能运行代码、处理文件（沙箱） | **代码执行 / Code execution / コード実行** | Claude「代码执行和文件创建」、Dify「代码执行」。比「代码解释器」（Microsoft、OpenAI）贴切：Kumi 的能力不只是解释 Python。「沙箱」去掉，「隔离的执行环境」写在说明里 |
 | 执行环境里也确认 | 运行代码、改文件前也要确认 | **代码执行前确认 / Require approval for code execution / コード実行前に承認** | 和工具的「调用前确认」同一个句式；英文对齐 Zapier「Require approval」 |
 | 创建技能 | 能创建技能 | **技能构建 / Skill builder / スキルの作成** | 开关名与对应的内置技能同名，名词短语，同 GPT 的 Capabilities 写法；原来编辑页「内置技能」组里就叫这个 |
@@ -127,8 +127,8 @@
 | 接入系统 | 能接入新系统 | **集成构建 / Integration builder / システム連携の作成** | 同上 |
 | 写数据表 | 允许写数据表 | **数据表写入 / Write to tables / テーブルへの書き込み** | 名词短语 |
 | 不经确认直接执行（原 Solo） | 全自动运行 | **自动运行 / Auto-run / 自動実行** | Claude 的「手动 / 自动」、Relevance 的 Auto Run。「全」字多余 |
-| 会话的确认方式（三档） | 逐次确认 / 外部操作才确认 / 全自动 | **始终询问 / 重要操作时询问 / 自动运行**；Always ask / Ask for important actions / Auto-run；常に確認 / 重要な操作のみ確認 / 自動実行 | 照 ChatGPT 应用权限的「始终询问 / 重要操作 / 从不询问」格局；最后一档与编辑页开关同名，不写「从不询问」 |
-| 思考强度 | 深度思考（推理档位、推理深度） | **思考等级 / Thinking level / 思考レベル**；底栏「思考：中 / Thinking: Medium / 思考：中」 | Google 三种语言都是这个词；Kumi 有 7 档，不是 Coze / Dify 那种「深度思考」开关 |
+| 会话的确认方式（三档） | 逐次确认 / 外部操作才确认 / 全自动 | **始终询问 / 重要操作时询问 / 自动运行**；Always ask / Ask for important actions / Auto-run；常に確認 / 重要な操作で確認 / 自動実行 | 照 ChatGPT 应用权限的「始终询问 / 重要操作 / 从不询问」格局；最后一档与编辑页开关同名，不写「从不询问」。日文不写「重要な操作のみ確認」：中英文都没有「只」的意思，「のみ」多出一层限定（2026-10-10 r7 走查） |
+| 思考强度 | 深度思考（推理档位、推理深度） | **思考等级 / Thinking level / 思考レベル**；底栏与「模型与运行」组摘要「思考：中 / Thinking: Medium / 思考：中」（名字和值之间有冒号，不写「思考中」） | Google 三种语言都是这个词；Kumi 有 7 档，不是 Coze / Dify 那种「深度思考」开关 |
 | 思考档位 | 关闭 / 最少 / 低 / 中 / 高 / **很高** / 最大 | 关闭 / 最少 / 低 / 中 / 高 / **极高** / 最大；Off / Minimal / Low / Medium / High / Extra high / Max；オフ / 最小 / 低 / 中 / 高 / 非常に高い / 最大 | 对齐 ChatGPT「极高」、Claude「Extra high / 非常に高い」 |
 | 模型能力标签 | 深度思考（支持深度思考） | **推理模型 / Reasoning model / 推論モデル** | 「推理模型」是行业通称；Microsoft 写「深层推理模型」 |
 | Temperature | 回答的随机性 | **温度 / Temperature / 温度** | Google、Microsoft、Dify 三种语言都叫「温度」 |

@@ -1,5 +1,5 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, BookOpen, Bot, Brain, ChevronDown, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, Pencil, Plus, RotateCw, ShieldCheck, Square, X } from "lucide-react";
 import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -688,6 +688,7 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
   const heading = t("确认方式 · 作用于这个会话");
   // 换成自动运行会让这个会话里的写操作都不再问人：先说清楚再换；收紧（换回始终询问）直接生效
   const [confirmEl, ask] = useConfirm();
+  const soloNoteId = useId();
   const pick = (v: ApprovalMode) => {
     // 和实际存的值比（没有执行环境工具时「重要操作时询问」显示成「始终询问」，点「始终询问」照样存成 ask）
     if (v === value) return;
@@ -712,7 +713,8 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
             data-approval-mode={shown}
             aria-label={canChange ? t("确认方式：{mode}", { mode: current.label }) : t("确认方式：{mode}（只有能编辑这个 Agent 的人能改）", { mode: current.label })}
             title={note ?? (canChange ? heading : readOnlyNote)}
-            className={cn(BAR_BUTTON, shown === "solo" && "text-warn-fg hover:text-warn-fg")}
+            aria-describedby={shown === "solo" ? soloNoteId : undefined}
+            className={cn(BAR_BUTTON, shown === "solo" && "bg-warn-bg text-warn-fg hover:bg-warn-bg hover:text-warn-fg")}
           >
             <ShieldCheck className="size-3.5" />
             <span className="hidden truncate @min-[520px]:inline">{current.label}</span>
@@ -733,6 +735,12 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {/* 自动运行（多半是 Agent 的默认）：警示色 + 一句后果，不用点开菜单也知道写操作不会先问人（r7 走查）；窄处只留给读屏 */}
+      {shown === "solo" && (
+        <span id={soloNoteId} data-approval-note className="sr-only text-caption text-warn-fg @min-[600px]:not-sr-only @min-[600px]:min-w-0 @min-[600px]:shrink @min-[600px]:truncate">
+          {t("写操作不会先问你")}
+        </span>
+      )}
     </>
   );
 }

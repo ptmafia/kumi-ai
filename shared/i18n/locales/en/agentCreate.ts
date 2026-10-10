@@ -1,7 +1,7 @@
 // 英文：新建 Agent（起草）、编辑页页签、头像（docs/superpowers/specs/2026-10-09-agent-create-design.md）
 const dict: Record<string, string> = {
   "capability::交互卡片": "Interactive cards",
-  "capability::产出资产": "Save to Library",
+  "capability::保存到资产库": "Save to Library",
   "capability::长期记忆": "Long-term memory",
   "用卡片展示数据和选项，用表单向你提问。": "Shows data and options as cards and asks you questions with forms.",
   "把做好的报表、看板存进资产库。": "Saves finished reports and dashboards to the Library.",
@@ -146,7 +146,7 @@ const dict: Record<string, string> = {
   "头像的图标不在可选范围里": "That avatar icon isn't available",
   "audit::起草 Agent": "Drafted agent",
   "capability::已添加": "Added",
-  "可以再加": "Can also add",
+  "可以再加": "Optional additions",
   "适合这个 Agent，但描述里没提到，所以没有默认选上；点一下加上。": "Fits this agent, but your description didn't mention it, so it isn't selected. Click to add.",
   "添加「{name}」": "Add \"{name}\"",
   "放弃这个新 Agent？": "Discard this new agent?",
@@ -162,7 +162,7 @@ const dict: Record<string, string> = {
   "{m} 分钟": "{m} min",
   "需要确认的操作都先问你": "Asks before actions that need approval",
   "需要确认的操作都会先问你。自动运行和免确认的工具不在这里开，创建后在「高级 · 权限」里改。": "Actions that need approval always ask you first. Auto-run and auto-approved tools aren't turned on here; change them in \"Advanced · Permissions\" after creating.",
-  "最多 {turns} 轮 · {time} · 思考{level}": "Up to {turns} turns · {time} · thinking {level}",
+  "最多 {turns} 轮 · {time} · 思考：{level}": "Up to {turns} turns · {time} · Thinking: {level}",
   // 起草按意图初始化（2026-10-10）
   "「{name}」需要重新授权，调用会失败。": "\"{name}\" needs to be reauthorized; calls will fail until then.",
   "「{name}」还没有设置凭据，调用会失败。": "\"{name}\" has no credentials yet; calls will fail.",
@@ -181,7 +181,7 @@ const dict: Record<string, string> = {
   "好回答该有的要点（可选）": "Points a good answer should cover (optional)",
   "添加一条": "Add a case",
   "其中 {n} 条起草生成，可修改": "{n} drafted, editable",
-  "用它评估": "Evaluate with it",
+  "用它评估": "Evaluate with this set",
   "这个 Agent": "This agent",
   "起草生成，可修改": "Drafted, editable",
   "起草生成，可修改。新建 Agent 时按描述生成的典型输入与期望要点。": "Drafted, editable. Typical inputs and expected points generated from the description when the agent was created.",

@@ -76,6 +76,20 @@ test("确认方式：没有编辑 Agent 权限时只读显示，并说明谁能�
   assert.match(html, /只有能编辑这个 Agent 的人能改/);
 });
 
+test("确认方式是自动运行（多半是 Agent 的默认）：底栏按钮用警示色，旁边一句「写操作不会先问你」并作为按钮的说明；其他档位没有（r7 走查）", () => {
+  const solo = render({ approval: { value: "solo", canChange: true, onChange: noop } });
+  const button = solo.match(/<button[^>]*data-approval-mode="solo"[^>]*>/)?.[0] ?? "";
+  assert.match(button, /bg-warn-bg/);
+  assert.match(button, /text-warn-fg/);
+  const id = button.match(/aria-describedby="([^"]+)"/)?.[1];
+  assert.ok(id, "按钮用 aria-describedby 指向那句说明");
+  const note = solo.match(/<span id="([^"]+)" data-approval-note[^>]*>([^<]*)<\/span>/);
+  assert.equal(note?.[1], id);
+  assert.equal(note?.[2], "写操作不会先问你");
+  const ask = render({ approval: { value: "ask", canChange: true, onChange: noop } });
+  assert.doesNotMatch(ask, /写操作不会先问你|data-approval-note|bg-warn-bg/);
+});
+
 test("标签统一：/ 技能、@ 资产、附件都在输入框上方，样式一致、可移除；临时使用的技能标出来", () => {
   const html = render({
     value: "/ad-copy 写三条",

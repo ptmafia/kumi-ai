@@ -125,7 +125,8 @@ export function CapabilitiesTab(props: SectionProps) {
                       </StatusPill>
                     </span>
                     <span className="line-clamp-2 text-caption text-ink-3">
-                      {t("内置技能")} · {t(BUILTIN_GROUP_TEXT[id].description)}
+                      {/* 和开关不同名的（交互卡片技能）写明随哪个开关提供：× 就是关掉那个开关 */}
+                      {[t("内置技能"), BUILTIN_GROUP_TEXT[id].providedBy ? t(BUILTIN_GROUP_TEXT[id].providedBy!) : null, t(BUILTIN_GROUP_TEXT[id].description)].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                   {!readOnly && (
@@ -142,7 +143,7 @@ export function CapabilitiesTab(props: SectionProps) {
       </Group>
       <Group id="defaults" title={t("内置能力")}>
         <div className="rounded-lg border border-border-soft bg-surface px-3">
-          <SwitchRow id={fieldDomId("interactiveUi")} title={FIELD_LABEL.interactiveUi} description={t("用卡片展示数据和选项，用表单向你提问。")}>
+          <SwitchRow id={fieldDomId("interactiveUi")} title={FIELD_LABEL.interactiveUi} description={t("用卡片展示数据和选项，用表单向你提问；一并提供「交互卡片技能」。")}>
             <Switch checked={d.interactiveUi !== false} onCheckedChange={(v) => form.set("interactiveUi", v)} aria-label={FIELD_LABEL.interactiveUi} {...guard} />
           </SwitchRow>
           <SwitchRow id={fieldDomId("artifactEnabled")} title={FIELD_LABEL.artifactEnabled} description={t("把做好的报表、看板存进资产库。")}>

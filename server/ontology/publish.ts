@@ -358,7 +358,7 @@ function assertCanPublish(l: Loaded) {
   if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有共享核心的管理者可以发布核心变更");
 }
 
-async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number }) {
+async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef }) {
   await lockOntology(ctx, id);
   const l = await loadFor(ctx, id, "edit", o.draft);
   assertCanPublish(l);
@@ -387,7 +387,9 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
     publishedAt: t,
   });
   // 草稿 = 发布的定义（带槽位、版本）+ 原草稿的构建元数据；草稿哈希与已发布哈希相同 → 没有未发布的改动
-  const draft: OntologyDef = { ...next, ...(data.draft?.build !== undefined ? { build: data.draft.build } : {}) };
+  // keepDraft（自动应用、撤销自动应用）：发布的不是草稿，草稿里别的未发布修改要留着；和发布的定义没差别时照常对齐
+  const draft: OntologyDef =
+    o.keepDraft && diffDefs(next, o.keepDraft).length ? o.keepDraft : { ...next, ...((o.keepDraft ?? data.draft)?.build !== undefined ? { build: (o.keepDraft ?? data.draft)!.build } : {}) };
   const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t }, "edit");
   const input: PublishCheckInput & { v: number } = { ctx, ontology: { id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next: publishedDef, changes: check.plan.changes, core: l.core?.def ?? null, kind: o.kind, v };
   for (const fn of afterPublish) await fn(input);
@@ -441,4 +443,19 @@ export async function versions(ctx: Context, ref: string): Promise<VersionEntry[
     changes: parse<unknown[]>(r.changes, []).length,
     metricVersions: parse<Record<string, number>>(r.metricVersions, {}),
   }));
+}
+
+/**
+ * 发布一份给定的定义（不是草稿），草稿换成 keepDraft（计划 M2-7 自动应用 / 撤销自动应用用）。
+ * 调用方负责事务外的准备；这里在事务里加锁、检查、写版本。kind = auto_apply 时发布门槛只提醒不拦（M2-6）。
+ */
+export async function publishDefinition(ctx: Context, ref: string, o: { definition: OntologyDef; keepDraft: (current: OntologyDef) => OntologyDef; kind: PublishKind; fromV?: number; expectV?: number }) {
+  const id = await resolveOntologyId(ctx, ref);
+  return transaction(async () => {
+    await lockOntology(ctx, id);
+    const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
+    const data = ontologyData(a);
+    if (o.expectV !== undefined && (data.v ?? 0) !== o.expectV) fail(409, "已发布的版本变了，请刷新后再试", undefined, { code: "conflict" });
+    return publishLocked(ctx, id, { kind: o.kind, draft: o.definition, fromV: o.fromV, keepDraft: o.keepDraft(data.draft ?? emptyDef()) });
+  });
 }

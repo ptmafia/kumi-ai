@@ -10,7 +10,7 @@
 import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
 import { parseName } from "./names.ts";
-import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef } from "./types.ts";
+import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
 
 export const AUTO_DESCRIPTION_MAX = 300;
 
@@ -130,6 +130,9 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
       const owner = parseOwner(c.name);
       return c.op === "add" && !c.before && v.length <= AUTO_DESCRIPTION_MAX && owner !== null ? "auto" : "review";
     }
+    case "source":
+      // 来源只是给新属性补了映射（已有的取值、入参、翻页都没变）：只新增，不改口径（检查变化、映射包更新，计划 M2-7）
+      return c.op === "update" && mapOnlyExtended(c.before as SourceBinding | undefined, c.value as SourceBinding | undefined) ? "auto" : "review";
     case "link": {
       if (c.op !== "add") return "review";
       const l = c.value as LinkDef | undefined;
@@ -157,4 +160,14 @@ function optionsOnlyWidened(before: PropertyDef | undefined, after: PropertyDef)
   const values = new Set((ao ?? []).map((o) => o.value));
   const old = bo ?? [];
   return old.every((o) => values.has(o.value) && sameJson(o, (ao ?? []).find((x) => x.value === o.value))) && (ao ?? []).length > old.length;
+}
+
+/** 来源只多了映射键（已有的键、入参、翻页、过滤都没变；映射包版本号可以变） */
+function mapOnlyExtended(before: SourceBinding | undefined, after: SourceBinding | undefined): boolean {
+  if (!before || !after) return false;
+  const { map: bm, pack: bp, ...br } = before;
+  const { map: am, pack: ap, ...ar } = after;
+  if (!sameJson(br, ar) || bp?.platform !== ap?.platform) return false;
+  const added = Object.keys(am).filter((k) => !(k in bm));
+  return added.length > 0 && Object.keys(bm).every((k) => k in am && sameJson(bm[k], am[k]));
 }

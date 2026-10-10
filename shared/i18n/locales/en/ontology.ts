@@ -341,6 +341,8 @@ const dict: Record<string, string> = {
   "会用新版本的 Agent": "Agents that will use the new version",
   "还没有 Agent 绑定它": "No agents are bound to it yet",
   "用集成构建助手接入": "Connect with Integration builder",
+  "还没有接入系统集成 {slug}。点左下角「用集成构建助手接入」建好后再发布。": "Integration {slug} isn't set up yet. Click \"Connect with Integration builder\" at the bottom left, then publish.",
+  "还没有接入 {n} 个系统集成：{slugs}。点左下角「用集成构建助手接入」建好后再发布。": "{n} integrations aren't set up yet: {slugs}. Click \"Connect with Integration builder\" at the bottom left, then publish.",
   "去系统集成": "Go to Integrations",
   "DTC 电商": "DTC e-commerce",
   "花费 → 访问 → 订单：广告平台、GA4、Shopify": "Spend → visits → orders: ad platforms, GA4, Shopify",

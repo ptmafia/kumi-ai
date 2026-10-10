@@ -470,6 +470,14 @@ export function integrationIssues(problems: Pick<Issue, "code" | "params">[], de
   return { missing: missingSlugs.map((slug) => ({ slug, actions: actionsOf(slug) })), unready };
 }
 
+/** 发布检查缺集成时，问题清单前的一句话：缺哪几个、下一步点哪里 */
+export function missingIntegrationsLine(missing: { slug: string }[]): string | null {
+  if (!missing.length) return null;
+  return missing.length === 1
+    ? t("还没有接入系统集成 {slug}。点左下角「用集成构建助手接入」建好后再发布。", { slug: missing[0].slug })
+    : t("还没有接入 {n} 个系统集成：{slugs}。点左下角「用集成构建助手接入」建好后再发布。", { n: missing.length, slugs: joinList(missing.map((m) => m.slug)) });
+}
+
 /** 集成构建助手的预填：「接入 meta-ads，给本体用：按标准读动作 get_insights、list_campaigns 建」 */
 export const integrationPrefill = (missing: { slug: string; actions: string[] }[]) =>
   missing.map((m) => t("接入 {slug}，给本体用：按标准读动作 {actions} 建", { slug: m.slug, actions: joinList(m.actions) })).join("\n");

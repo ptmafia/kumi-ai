@@ -8,7 +8,7 @@ import { joinList, t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import { errorCode, loadPublishCheck, publishOntology } from "./api";
 import { DraftDiff } from "./DraftDiff";
-import { integrationIssues, integrationPrefill, issueText, metricBumps, publishHeadline, unavailableMetrics } from "./model";
+import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
 import { go } from "@/app/useRoute";
 import { openIntegrationAssistant } from "@/features/connections/integrations/api";
 import { LoadFailed } from "./parts";
@@ -76,7 +76,14 @@ export function PublishDialog({ detail, onClose, onPublished }: { detail: Ontolo
           ) : !check ? (
             <Spinner label={t("正在检查…")} />
           ) : problems.length ? (
-            <IssueList issues={problems} tone="err" />
+            <>
+              {missingIntegrationsLine(ints.missing) && (
+                <p data-ontology-missing-integrations className="m-0 text-ui text-ink">
+                  {missingIntegrationsLine(ints.missing)}
+                </p>
+              )}
+              <IssueList issues={problems} tone="err" />
+            </>
           ) : (
             <>
               <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">

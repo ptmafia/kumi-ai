@@ -390,6 +390,8 @@ try {
     await page.locator("[data-ontology-issues]").first().waitFor({ timeout: 15000 });
     const issues = await page.locator("[data-ontology-issues]").first().innerText();
     if (!/meta-ads|Meta/.test(issues)) errors.push(`[03] 问题里没写缺 Meta 集成：${issues.slice(0, 200)}`);
+    const line = await page.locator("[data-ontology-missing-integrations]").innerText();
+    if (!/还没有接入 4 个系统集成：meta-ads、google-ads、shopify、ga4/.test(line)) errors.push(`[03] 缺集成的一句话不对：${line}`);
     await allViewports("04-发布检查-缺集成");
     await page.locator("[data-ontology-open-integration-assistant]").click();
     await page.waitForURL(/#\/(c\/|\?agent=|$)/, { timeout: 15000 });

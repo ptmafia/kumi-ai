@@ -44,6 +44,8 @@ export type OntologySummary = {
   actions: number;
   /** 场景：引用的核心类型数 */
   uses: number;
+  /** 绑定了它的 Agent 数（只数调用者看得到的；总览列表用） */
+  agents: number;
   publishedAt: number | null;
   updatedAt: number;
   permission: Level;
@@ -150,6 +152,7 @@ export function summaryOf(a: AssetMeta & { permission: Level }): OntologySummary
     metrics: num(s.metrics),
     actions: num(s.actions),
     uses: num(s.uses),
+    agents: 0,
     publishedAt: typeof s.publishedAt === "number" ? s.publishedAt : null,
     updatedAt: Number(a.updatedAt),
     permission: a.permission,
@@ -161,7 +164,8 @@ export async function listOntologies(ctx: Context, locale: Locale = "zh"): Promi
   const core = await ensureCore(ctx, locale);
   const trashed = core ? null : await coreRow(ctx);
   const all = await listAssets(ctx, { kinds: ["ontology"] });
-  const summaries = all.map(summaryOf);
+  const bound = await boundAgents(ctx, all.map((a) => a.id));
+  const summaries = all.map((a) => ({ ...summaryOf(a), agents: bound.filter((b) => b.ontologyIds.includes(a.id)).length }));
   return {
     core: summaries.find((s) => s.layer === "core") ?? null,
     coreTrashed: trashed?.deletedAt ? { id: trashed.id, name: trashed.name, deletedAt: Number(trashed.deletedAt) } : null,

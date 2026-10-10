@@ -230,6 +230,17 @@ test("通用 /resources 接口拒绝本体：400 use_ontology_api", async () => 
   assert.equal(o.data._summary, true);
 });
 
+test("总览：每个本体带绑定它的 Agent 数（列表里显示，不用逐个打开）", async () => {
+  const created = await call(ALICE, "/ontology/scenarios", "POST", { name: "投放优化", slug: "ads_opt" });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { addResource } = await import("../server/store");
+  const { defaultAgent } = await import("../shared/types");
+  await addResource({ workspaceId: ws, userId: "u_oa_owner", role: "owner" }, "agent", "投放分析", { ...defaultAgent, providerId: "demo", ontology: { ids: [created.body.id] } } as any);
+  const list = (await call(MIA, "/ontology")).body;
+  assert.equal(list.scenarios.find((s: any) => s.id === created.body.id).agents, 1);
+  assert.equal(list.core.agents, 0);
+});
+
 test("核心删除：先删场景；进回收站时实例立即进入删除，总览不再自动重建", async () => {
   const sc = (await call(OWNER, "/ontology")).body.scenarios;
   for (const s of sc) {

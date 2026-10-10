@@ -100,9 +100,9 @@ Value 有三种写法：
 
 ### 本体指标的口径出处
 
-出处是本体的 `compute_metric` 结果时，`ResolvedCard.sources[i].metric` 带结构化的口径（`CardSourceMetric`：名称、标题、平台 / 我方 / 场景口径、版本、范围 core 或场景、实时 / 人工维护、取数时间、取到数据的平台、口径一句话、`truncated`、多币种 `currencies`；字段对应结果里的 `provenance`）。卡片底部仍是「来源：」，不另起入口：
+出处是本体的 `compute_metric` 结果时，`ResolvedCard.sources[i].metric` 带结构化的口径（`CardSourceMetric`：名称、标题、平台 / 我方 / 场景口径、版本、范围 core 或场景、实时 / 人工维护、取数时间、取到数据的平台、口径一句话、`truncated`、多币种 `currencies`、所在本体 `ontologyId`；字段对应结果里的 `provenance` 与 `ontology.id`）。卡片底部仍是「来源：」，不另起入口：
 
-- 按界面语言写口径：「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」（只有一个平台写「只含 Meta」，场景口径写「大促复盘口径 v3」，人工维护的写「人工维护」）；悬停看口径一句话；点了滚到那次 `compute_metric` 的步骤。
+- 按界面语言写口径：「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」（只有一个平台写「只含 Meta」，场景口径写「大促复盘口径 v3」，人工维护的写「人工维护」）；悬停看口径一句话；点了打开只读的指标抽屉（`src/features/ontology/SourceMetricDrawer.tsx`：本体当前已发布的口径与版本历史，不试算），抽屉底部「查看步骤」再滚到那次 `compute_metric` 的步骤。旧卡片没有 `ontologyId` 时核心指标按 core 打开，场景指标退回直接跳到步骤（`metricDrawerTarget`）。
 - 结果被截断（实时查询有上限）或含多个币种（按币种分行、没有合计）时，「来源：」下面另起一行提示。
 - 卡片上标了我方口径指标名（例如「ROAS」）、引用的却不是 `compute_metric`（平台自报的字段）：那个出处加「平台口径」，避免混看（`sources[i].platformReported`）。
 - 绑了本体的运行，核对结果另带 `metricConsistency: { labeled, consistent }`：标签对上指标标题、同义词或名字（取最长的叫法，「ROAS（平台口径）」不算成「ROAS」）的数字有几个，其中用 `$ref` 引用同一指标（含对照口径、变体）`compute_metric` 结果里 `value` / `previous` 的有几个。有不一致时工具结果提醒模型改用 `$ref`：「指标口径：N 个标了指标名的数字里有 M 个不是 compute_metric 算出来的…」。

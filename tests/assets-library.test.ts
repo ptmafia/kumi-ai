@@ -250,13 +250,3 @@ test("资产库排序：最近更新（默认，不带参数）/ 名称 / 大小
   assert.equal(p("size", "c1").get("sort"), "size");
   assert.equal(p("size", "c1").get("cursor"), "c1");
 });
-
-test("资产库里的 Agent 行用它的头像（2026-10-09）：bootstrap 里有就用它的名字、底色与头像；不在（回收站里的）用摘要里的底色 + 首字；其他类型没有", async () => {
-  const { libraryAgentAvatar } = await import("../src/features/assets/library.ts");
-  const thumb = { type: "image", thumb: "data:image/webp;base64,AAAA" };
-  const resources = [{ id: "agent_1", kind: "agent", name: "活动策划助手", data: { color: "teal", avatar: thumb } }] as any;
-  const row = (o: any) => ({ id: "agent_1", kind: "agent", name: "活动策划助手", summary: { color: "violet" }, ...o }) as any;
-  assert.deepEqual(libraryAgentAvatar(row({}), resources), { name: "活动策划助手", color: "teal", avatar: thumb });
-  assert.deepEqual(libraryAgentAvatar(row({ id: "agent_trashed", name: "旧助手" }), resources), { name: "旧助手", color: "violet", avatar: undefined });
-  assert.equal(libraryAgentAvatar(row({ kind: "skill" }), resources), null);
-});

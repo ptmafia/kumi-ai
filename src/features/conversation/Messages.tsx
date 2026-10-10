@@ -163,7 +163,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
                     gone ? "cursor-not-allowed border-border-soft bg-surface-2 text-ink-4" : "border-border-soft bg-surface text-ink-2 enabled:hover:bg-surface-2",
                   )}
                 >
-                  <ReferenceIcon kind={r.kind} className={cn("size-3.5 shrink-0", gone ? "text-ink-4" : "text-ink-3")} />
+                  <ReferenceIcon kind={r.kind} name={r.name} className={cn("size-3.5 shrink-0", gone ? "text-ink-4" : "text-ink-3")} />
                   <span className={cn("min-w-0 truncate", gone && "line-through")}>{r.name}</span>
                 </button>
               </li>

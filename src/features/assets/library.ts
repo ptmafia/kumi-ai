@@ -312,17 +312,3 @@ export function deleteCopy(item: Pick<LibraryItem, "kind" | "name" | "deletedAt"
     };
   return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先下线，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("删除") };
 }
-
-/**
- * 资产库里 Agent 行的头像（2026-10-09 用户决定：Agent 显示自己的头像，不用通用的类型图标）。
- * 看得到的 Agent 在 bootstrap 的资源表里（摘要带 64px 缩略图）；不在的（回收站里）用列表摘要里的底色 + 名称首字。不是 Agent 返回 null。
- */
-export function libraryAgentAvatar(
-  item: Pick<LibraryItem, "id" | "kind" | "name" | "summary">,
-  resources: { id: string; kind: string; name: string; data?: any }[],
-): { name: string; color?: string; avatar?: import("../../../shared/agent-avatar.ts").AgentAvatar } | null {
-  if (item.kind !== "agent") return null;
-  const r = resources.find((x) => x.kind === "agent" && x.id === item.id);
-  if (r) return { name: r.name, color: r.data?.color, avatar: r.data?.avatar ?? undefined };
-  return { name: item.name, color: typeof item.summary?.color === "string" ? item.summary.color : undefined, avatar: undefined };
-}

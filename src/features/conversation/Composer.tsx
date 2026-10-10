@@ -862,7 +862,7 @@ function ReferenceChip({ r, unavailable, onRemove }: { r: ReferenceRef; unavaila
       title={unavailable ? t("已删除或你没有查看权限") : r.name}
       className={cn(CHIP, unavailable ? "border-err-fg/50 bg-err-bg text-err-fg" : "border-border-soft bg-surface-2 text-ink-2")}
     >
-      <ReferenceIcon kind={r.kind} className="size-3.5 shrink-0 text-ink-3" />
+      <ReferenceIcon kind={r.kind} name={r.name} className="size-3.5 shrink-0 text-ink-3" />
       <span className={cn("min-w-0 truncate", unavailable && "line-through")}>{r.name}</span>
       {onRemove && (
         <button type="button" aria-label={t("移除引用 {name}", { name: r.name })} title={t("移除")} className={CHIP_X} onClick={() => onRemove(r.id)}>

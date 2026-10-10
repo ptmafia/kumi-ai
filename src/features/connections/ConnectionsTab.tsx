@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Plug, Plus, Wrench } from "lucide-react";
+import { createElement, useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import { KIND_ICON } from "@/features/assets/assetIcon";
 import { toast } from "sonner";
 import { del } from "@/api";
 import type { Bootstrap, Resource } from "../../../shared/types";
@@ -131,7 +132,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
       )}
       {all.length === 0 ? (
         <EmptyState
-          icon={kind === "tool" ? Wrench : Plug}
+          icon={KIND_ICON[kind]}
           title={kind === "tool" ? t("还没有工具") : t("还没有 MCP 服务")}
           description={
             (kind === "tool"
@@ -162,7 +163,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
             return (
               <ResourceRow
                 key={r.id}
-                icon={kind === "tool" ? <Wrench /> : <Plug />}
+                icon={createElement(KIND_ICON[kind])}
                 name={r.name}
                 description={connectionDescription(r, actions.lastError[r.id], !owner)}
                 pills={connectionPills(r)}

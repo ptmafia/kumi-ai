@@ -79,7 +79,7 @@ export function ReferenceScopeButton({
                     r.available ? "text-ink-2 hover:bg-surface-2 hover:text-ink" : "cursor-not-allowed text-ink-4",
                   )}
                 >
-                  <ReferenceIcon kind={r.kind} className="size-4 shrink-0" />
+                  <ReferenceIcon kind={r.kind} name={r.name} className="size-4 shrink-0" />
                   <span className={cn("min-w-0 truncate", !r.available && "line-through")}>{r.name}</span>
                   {!r.available && <span className="shrink-0 text-micro">{t("不可用")}</span>}
                 </button>

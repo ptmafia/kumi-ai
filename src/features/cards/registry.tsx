@@ -56,6 +56,7 @@ function artifactCard(s: Step, env: StepCardEnv): ReactNode {
       <FileArtifactCard
         key={key}
         name={r.name}
+        mimeType={(r.data as { mimeType?: string }).mimeType}
         kindLabel={ASSET_KIND_LABEL[assetKind(r as Asset)]}
         size={(r.data as ArtifactConfig).size ?? 0}
         onOpen={() => go({ name: "asset", assetId: r.id })}

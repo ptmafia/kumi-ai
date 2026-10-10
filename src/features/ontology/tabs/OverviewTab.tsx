@@ -12,6 +12,7 @@ import { useBenchmarkQuestions } from "../benchmark";
 import { sourceName } from "../readable";
 import { loadVersions } from "../api";
 import { DraftDiff } from "../DraftDiff";
+import { DataAccessSection, NextStepsCard } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, detailStatus, publishBlockedReason } from "../model";
 import { SectionHead } from "../parts";
 import { settingFields } from "../settingsModel";
@@ -31,6 +32,8 @@ export function OverviewTab({
   onImport,
   onVersions,
   onSettings,
+  onPublish,
+  onImportData,
 }: {
   detail: OntologyDetail;
   /** 场景页：共享核心的已发布定义（摘要里引用的核心类型） */
@@ -42,6 +45,10 @@ export function OverviewTab({
   onVersions: () => void;
   /** 打开本体设置（场景页去共享核心的设置） */
   onSettings: () => void;
+  /** 打开发布检查（起步后的「下一步」） */
+  onPublish?: () => void;
+  /** 上传文件导入（数据接入清单里团队维护的类型还没有数据时） */
+  onImportData?: (type: string) => void;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -95,6 +102,7 @@ export function OverviewTab({
   ];
   return (
     <div className="flex flex-col gap-6">
+      {core && status.key === "draft" && detail.canEdit && <NextStepsCard canPublish={detail.canPublish && !!onPublish} onPublish={() => onPublish?.()} />}
       <BusinessSummary def={detail.data.published ?? detail.data.draft} core={coreDef} agents={detail.boundAgents} published={detail.data.v > 0} benchmarks={benchmarks} />
       <ul aria-label={t("计数")} className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-5">
         {stats.map((s) => (
@@ -110,6 +118,8 @@ export function OverviewTab({
           </li>
         ))}
       </ul>
+
+      {core && detail.canEdit && <DataAccessSection def={detail.data.draft} onTemplate={onStart} onUpload={onImportData} refreshKey={`${detail.data.draftHash}:${detail.data.v}`} />}
 
       {(status.key === "draft" || status.key === "dirty") && (
         <section data-ontology-unpublished className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">

@@ -1,0 +1,266 @@
+/**
+ * 本体变更清单的评审与「待处理」（计划 M2-5，设计 §3.8）。评审单复用 server/engine/reviews.ts，不另做一套。
+ *
+ *   GET  /ontology/:id/changes                     待处理清单：草稿里要人处理的变更（分组、分类、前后对比、评审结论）、检查变化的待处理发现、
+ *                                                  进行中的评审单、你能做什么
+ *   POST /ontology/:id/changes/review              { reviewerIds, dueAt?, instructions? } 把必须评审、还没通过的条目整理成本体变更清单，发起评审
+ *   POST /ontology/:id/changes/decide              { ids, verdict, comment? } 能发布的人直接通过 / 退回（记在草稿 reviewed）
+ *   POST /ontology/:id/changes/revert              { ids } 撤回这些修改：草稿恢复成已发布的样子（编辑者以上）
+ *
+ * 评审单关闭钩子（卡片 ontology_changes，来自会话里的 save_ontology / propose_ontology_changes / show_ontology_changes，或本页发起）：
+ *   每组结论写进草稿 reviewed（不依赖模型）；只写内容没变的条目（哈希对得上）。退回的批注一起记下；来自会话的，结论照常写回会话。
+ * 发布检查：Agent 提出、必须评审、还没通过的条目拦发布。
+ * 所有者同意（个人信息）复用 M2-10 的 POST /ontology/consents 与 /consents/request，这里不另做。
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { repo } from "../db/data-source.ts";
+import { AssetReviews, ReviewReviewers } from "../db/entities.ts";
+import { audit, fail, parse, requireInteractive, type Context } from "../store";
+import { requestLocale } from "../locale";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { issue } from "../../shared/ontology/issues.ts";
+import { applyChanges, diffDefs } from "../../shared/ontology/diff.ts";
+import {
+  changeCounts,
+  changeHash,
+  draftChangeItems,
+  groupItems,
+  groupVerdicts,
+  pendingOverview,
+  type ChangeItem,
+  type OntologyChangesData,
+} from "../../shared/ontology/changes.ts";
+import { noteText } from "../../shared/ontology/build/profile.ts";
+import { emptyDef, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
+import type { CardDetails } from "../../shared/cards/types.ts";
+import { canPublishOf, getOntology, ontologyData } from "./defs.ts";
+import { consentCoverage, isConsentOwner } from "./consents.ts";
+import { updateDraft } from "./auto-apply.ts";
+import { getAsset } from "../assets/repo";
+import { registerPublishCheck } from "./publish.ts";
+import { registerReviewCloseHook, startCardReview, type ReviewClosedInfo } from "../engine/reviews.ts";
+
+type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
+
+/** 本页发起的评审单的来源标识（同一个本体同时只有一张进行中的） */
+export const pageReviewStepId = (ontologyId: string) => `ontology:${ontologyId}`;
+
+/** 卡片标题（按发起人的语言） */
+export const changesCardTitle = (name: string, locale: Locale) => translate(locale, msg("本体变更 · {name}"), { name });
+
+/** 服务端生成的「本体变更清单」卡片 */
+export function changesCard(data: OntologyChangesData, locale: Locale, o: { reviewable?: boolean } = {}): CardDetails {
+  return {
+    kind: "card",
+    v: 1,
+    card: {
+      type: "ontology_changes",
+      title: changesCardTitle(data.ontologyName, locale),
+      ...(data.summary ? { subtitle: data.summary } : {}),
+      data,
+      sources: [],
+      actions: o.reviewable ? [{ id: "review", label: translate(locale, msg("发起评审")), kind: "review", style: "primary" }] : [],
+      warnings: [],
+    },
+    verification: { status: "no_numbers", checked: 0, unverified: [], invalidSources: [] },
+  } as CardDetails;
+}
+
+async function loaded(ctx: Context, ref: string) {
+  const a = await getOntology(ctx, ref, { need: "view" });
+  const d = ontologyData(a);
+  const cov = await consentCoverage(ctx.workspaceId);
+  return { a, d, draft: d.draft ?? emptyDef(), piiConsented: (t: string, p: string) => cov.covers(a.id, t, p) };
+}
+
+/** 草稿里要人处理的变更 → 卡片数据（发起评审用：必须评审、还没通过的） */
+export async function pendingChangesData(ctx: Context, ref: string, o: { summary?: string; only?: (i: ChangeItem) => boolean } = {}): Promise<OntologyChangesData> {
+  const { a, d, draft, piiConsented } = await loaded(ctx, ref);
+  const items = draftChangeItems({ published: d.published, draft, layer: d.layer, piiConsented }).filter(o.only ?? (() => true));
+  return { ontologyId: a.id, ontologyName: a.name, layer: d.layer, target: d.layer === "core" ? "core" : d.slug, ...(o.summary ? { summary: o.summary } : {}), groups: groupItems(items), counts: changeCounts(items) };
+}
+
+const reviewable = (i: ChangeItem) => i.mustReview && i.review?.verdict !== "approve" && i.classification !== "owner";
+
+export type ChangeListView = {
+  id: string;
+  name: string;
+  layer: "core" | "scenario";
+  /** 草稿相对已发布的全部变更数 */
+  total: number;
+  /** 要人处理的变更（分组） */
+  groups: ReturnType<typeof groupItems>;
+  counts: ReturnType<typeof changeCounts>;
+  /** 检查变化里不带变更的待处理发现（来源报错、字段消失……；句子已按请求语言翻好） */
+  findings: { id: string; text: string; next?: unknown }[];
+  /** 和总览核心卡「待处理 N 项」同一个数 */
+  pending: number;
+  /** 本页发起的、进行中的评审单 */
+  review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
+  can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
+};
+
+export async function changeList(ctx: Context, ref: string, locale: Locale): Promise<ChangeListView> {
+  const { a, d, draft, piiConsented } = await loaded(ctx, ref);
+  const all = diffDefs(d.published, draft);
+  const p = pendingOverview({ published: d.published, draft, layer: d.layer, piiConsented });
+  const row = await repo(AssetReviews).findOne({ where: { workspaceId: ctx.workspaceId, sessionId: "", stepId: pageReviewStepId(a.id), status: "open" } });
+  let review: ChangeListView["review"] = null;
+  if (row) {
+    const rs = await repo(ReviewReviewers).findBy({ reviewId: row.id });
+    review = { id: row.id, status: row.status, responded: rs.filter((x) => x.respondedAt).length, total: rs.length, dueAt: Number(row.dueAt) };
+  }
+  const canEdit = a.permission === "edit" || a.permission === "manage";
+  return {
+    id: a.id,
+    name: a.name,
+    layer: d.layer,
+    total: all.length,
+    groups: groupItems(p.items),
+    counts: changeCounts(p.items),
+    findings: p.drift.map((x) => ({ id: x.id, text: noteText(x.text, locale), ...(x.next ? { next: x.next } : {}) })),
+    pending: p.count,
+    review,
+    can: { review: canEdit && !ctx.apiKeyId, decide: canPublishOf(d.layer, a.permission), revert: canEdit, consent: isConsentOwner(ctx) },
+  };
+}
+
+/** 本页发起评审：必须评审、还没通过的条目整理成本体变更清单 */
+async function startPageReview(ctx: Context, ref: string, b: { reviewerIds: string[]; dueAt?: number; instructions?: string }, locale: Locale) {
+  const a = await getOntology(ctx, ref, { need: "edit" });
+  const data = await pendingChangesData(ctx, a.id, { only: reviewable });
+  if (!data.counts.total) fail(400, "没有要评审的条目：必须评审的都已经通过了");
+  const open = await repo(AssetReviews).findOne({ where: { workspaceId: ctx.workspaceId, sessionId: "", stepId: pageReviewStepId(a.id), status: "open" } });
+  if (open) fail(409, "这个本体已经有一张进行中的评审单：等它结束，或在评审单里撤销后再发起");
+  const review = await startCardReview(ctx, { details: changesCard(data, locale), stepId: pageReviewStepId(a.id), reviewers: b.reviewerIds.map((userId) => ({ userId, required: true })), dueAt: b.dueAt, instructions: b.instructions });
+  await audit(ctx, "ontology.review.start", a.id, { name: a.name, reviewId: review.id, items: data.counts.total });
+  return review;
+}
+
+/** 写评审结论进草稿（只写内容没变的条目） */
+async function writeVerdicts(ctx: Context, ontologyId: string, verdicts: { id: string; hash: string; verdict: "approve" | "reject"; comment?: string }[], by: string, reviewId?: string): Promise<number> {
+  let n = 0;
+  await updateDraft(ctx, ontologyId, (draft, d) => {
+    const current = new Map(diffDefs(d.published, draft).map((c) => [c.id, changeHash(c)]));
+    const reviewed = { ...(draft.reviewed ?? {}) };
+    const at = Date.now();
+    for (const v of verdicts) {
+      if (current.get(v.id) !== v.hash) continue;
+      reviewed[v.id] = { by, at, verdict: v.verdict, hash: v.hash, ...(v.comment ? { comment: v.comment } : {}), ...(reviewId ? { reviewId } : {}) };
+      n++;
+    }
+    for (const id of Object.keys(reviewed)) if (!current.has(id)) delete reviewed[id];
+    return { ...draft, ...(Object.keys(reviewed).length ? { reviewed } : {}) };
+  });
+  return n;
+}
+
+/** 能发布的人直接通过 / 退回 */
+async function decide(ctx: Context, ref: string, b: { ids: string[]; verdict: "approve" | "reject"; comment?: string }) {
+  const a = await getOntology(ctx, ref, { need: "edit" });
+  const d = ontologyData(a);
+  if (!canPublishOf(d.layer, a.permission)) fail(403, "只有能发布这个本体的人可以直接通过或退回；其他人请发起评审");
+  const items = draftChangeItems({ published: d.published, draft: d.draft ?? emptyDef(), layer: d.layer });
+  const pick = items.filter((i) => b.ids.includes(i.id));
+  if (!pick.length) fail(400, "这些条目已经不在草稿里了，请刷新");
+  const n = await writeVerdicts(ctx, a.id, pick.map((i) => ({ id: i.id, hash: i.hash, verdict: b.verdict, ...(b.comment ? { comment: b.comment } : {}) })), ctx.userId);
+  await audit(ctx, "ontology.review", a.id, { name: a.name, verdict: b.verdict, items: n, via: "direct" });
+  return { updated: n };
+}
+
+/** 一条变更的反操作（草稿恢复成改前的样子） */
+function inverse(c: ChangeOp): ChangeOp {
+  if (c.op === "add") return { ...c, op: "remove", value: undefined, before: c.value };
+  if (c.op === "remove") return { ...c, op: "add", value: c.before, before: undefined };
+  return { ...c, value: c.before, before: c.value };
+}
+
+/** 撤回草稿里的这些修改（恢复成已发布的样子） */
+export async function revertChanges(ctx: Context, ref: string, ids: string[]) {
+  const a = await getOntology(ctx, ref, { need: "edit" });
+  let n = 0;
+  await updateDraft(ctx, a.id, (draft, d) => {
+    const pick = diffDefs(d.published, draft).filter((c) => ids.includes(c.id));
+    n = pick.length;
+    return pick.length ? applyChanges(draft, pick.map(inverse)) : draft;
+  });
+  if (!n) fail(400, "这些条目已经不在草稿里了，请刷新");
+  await audit(ctx, "ontology.changes.revert", a.id, { name: a.name, items: n });
+  return { reverted: n };
+}
+
+// ── 评审单关闭：结论写回草稿 ──
+
+async function onReviewClosed(info: ReviewClosedInfo) {
+  const data = info.card.card.data as OntologyChangesData;
+  const verdicts = groupVerdicts(info.summary);
+  const sys: Context = { workspaceId: info.workspaceId, userId: info.createdBy, role: "owner", system: true };
+  const write = async (ontologyId: string, groups: OntologyChangesData["groups"], prefix: string) => {
+    const list = groups.flatMap((g) => {
+      const v = verdicts.get(prefix + g.section);
+      return v ? g.items.map((i) => ({ id: i.id, hash: i.hash, verdict: v.verdict, ...(v.comment ? { comment: v.comment } : {}) })) : [];
+    });
+    if (!list.length) return 0;
+    try {
+      return await writeVerdicts(sys, ontologyId, list, "review", info.id);
+    } catch {
+      return 0; // 本体已经删了
+    }
+  };
+  const n = (await write(data.ontologyId, data.groups, "")) + (data.split ? await write(data.split.coreId, data.split.groups, "core:") : 0);
+  await audit(sys, "ontology.review", data.ontologyId, { name: data.ontologyName, reviewId: info.id, items: n, via: "review" });
+}
+registerReviewCloseHook("ontology_changes", onReviewClosed);
+
+// ── 发布检查：Agent 提出、必须评审的条目要通过 ──
+
+registerPublishCheck(async (input) => {
+  if (input.kind !== "publish") return;
+  // 要发布的定义去掉了构建元数据：「谁提出的」从草稿里读
+  const a = await getAsset({ ...input.ctx, system: true }, input.ontology.id, { kinds: ["ontology"] });
+  const build = ontologyData(a).draft?.build;
+  const items = draftChangeItems({ published: input.published, draft: { ...(input.next as OntologyDef), build }, layer: input.ontology.layer }).filter((i) => i.blocking);
+  if (!items.length) return;
+  return {
+    problems: [
+      issue(
+        "needs_review",
+        "changes",
+        msg("这些条目是助手提出的、必须评审，还没通过：{names}。在概览的「待处理」里发起评审，或由能发布的人直接通过"),
+        { names: items.map((i) => (i.owner ? `${i.owner} · ${i.title}` : i.title)).join("、") },
+      ),
+    ],
+  };
+});
+
+// ── 接口 ──
+
+export async function handleChangesApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, h: Helpers): Promise<boolean> {
+  if (parts[2] !== "changes") return false;
+  const ref = parts[1];
+  const locale = requestLocale(req);
+  if (parts.length === 3 && method === "GET") {
+    h.send(res, await changeList(ctx, ref, locale));
+    return true;
+  }
+  if (parts[3] === "review" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    const b = parse(z.object({ reviewerIds: z.array(z.string().min(1).max(64)).min(1).max(20), dueAt: z.number().int().optional(), instructions: z.string().max(2000).optional() }), await h.json(req, 20_000));
+    h.send(res, await startPageReview(ctx, ref, b, locale), 201);
+    return true;
+  }
+  if (parts[3] === "decide" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    const b = parse(z.object({ ids: z.array(z.string().min(1).max(40)).min(1).max(500), verdict: z.enum(["approve", "reject"]), comment: z.string().max(2000).optional() }), await h.json(req, 50_000));
+    h.send(res, await decide(ctx, ref, b));
+    return true;
+  }
+  if (parts[3] === "revert" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    const b = parse(z.object({ ids: z.array(z.string().min(1).max(40)).min(1).max(500) }), await h.json(req, 50_000));
+    h.send(res, await revertChanges(ctx, ref, b.ids));
+    return true;
+  }
+  return false;
+}

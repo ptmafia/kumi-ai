@@ -110,7 +110,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
 // ── 构建工具 ──
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
-const isBuilder = (cfg: AgentConfig) => (cfg as AgentConfig & { ontologyCreator?: boolean }).ontologyCreator === true;
+const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 const idParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
 const checksParams = Type.Object({ id: idParam });
 const questionParams = Type.Object({

@@ -2,7 +2,7 @@
 // 结构之外的数据核对（数字有没有出处）在 resolve.ts。
 import { parseJsonString } from "../tool-args.ts";
 import { z } from "zod";
-import { CALC_OPS, CARD_TYPES, META_CTAS, type CardSpec } from "./types.ts";
+import { CALC_OPS, SHOW_CARD_TYPES, META_CTAS, type CardSpec } from "./types.ts";
 import { CALC_ARITY, MAX_CALC_DEPTH, REF_PATTERN, calcDepth, isCalc, isObject, isPointer, parseNumberLike } from "./values.ts";
 
 export const MAX_CARD_DATA_BYTES = 64 * 1024;
@@ -272,7 +272,7 @@ const action = z
 
 const cardSpecSchema = z
   .object({
-    type: z.enum(CARD_TYPES),
+    type: z.enum(SHOW_CARD_TYPES),
     title: s(80).min(1),
     subtitle: s(160).optional(),
     data: z.record(z.unknown()),
@@ -329,7 +329,7 @@ export function parseCardSpec(raw: unknown): ParsedCard {
   const bytes = new TextEncoder().encode(JSON.stringify(spec.data)).length;
   if (bytes > MAX_CARD_DATA_BYTES) return { ok: false, error: `data 超过 64 KB（${Math.ceil(bytes / 1024)} KB）：表格行用 $ref 整行引用，或只放要展示的部分` };
   if (maxCalcDepth(spec.data) > MAX_CALC_DEPTH) return { ok: false, error: `$calc 嵌套最多 ${MAX_CALC_DEPTH} 层` };
-  const data = CARD_DATA_SCHEMAS[spec.type].safeParse(spec.data);
+  const data = CARD_DATA_SCHEMAS[spec.type as (typeof SHOW_CARD_TYPES)[number]].safeParse(spec.data);
   if (!data.success) return { ok: false, error: issueText(data.error.issues.map((i) => ({ ...i, path: ["data", ...i.path] }))) };
   return { ok: true, spec: { ...spec, data: data.data as Record<string, unknown> } };
 }

@@ -129,8 +129,7 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       const norm = normalizeFormSchema(p.form);
       if (!norm.ok) throw new Error(`表单不对：${translate("zh", norm.error.message, norm.error.params)}`);
       // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；不合规退回并写清改法
-      // ontologyCreator：本体构建开关（计划 M2-4 在 AgentConfig 与编辑器里补齐；agentSchema 已收这个键）
-      const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig & { ontologyCreator?: boolean };
+      const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
       if (cfg.ontologyCreator === true) {
         const problems = decisionFormProblems(norm.schema);
         if (problems.length) throw new Error(decisionProblemsText(problems));

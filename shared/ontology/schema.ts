@@ -182,7 +182,7 @@ export const ontologyDefSchema = z.object({
   uses: strList.optional(),
   extends: z.record(z.string(), z.object({ properties: z.array(propertySchema) })).optional(),
   profiles: z.record(z.string(), record).optional(),
-  reviewed: z.record(z.string(), z.object({ by: str, at: z.number(), verdict: z.enum(["approve", "reject"]) })).optional(),
+  reviewed: z.record(z.string(), z.object({ by: str, at: z.number(), verdict: z.enum(["approve", "reject"]), hash: str.optional(), comment: str.optional(), reviewId: str.optional() })).optional(),
   build: record.optional(),
 });
 

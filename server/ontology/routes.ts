@@ -16,6 +16,7 @@ import { ensureOntologyAssistant } from "./assistant.ts";
 import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./templates/apply.ts";
 import { isTemplateId } from "./templates/index.ts";
 import { handleDriftApi } from "./drift-routes.ts";
+import { handleChangesApi } from "./change-review.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -134,6 +135,8 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       h.send(res, await versions(ctx, ref));
       return true;
     }
+    // ── M2-5：本体变更清单、评审、直接通过 / 退回、撤回（server/ontology/change-review.ts） ──
+    if (await handleChangesApi(req, res, ctx, parts, method, h)) return true;
     // ── M2-7：检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
     if (await handleDriftApi(req, res, ctx, parts, method, h)) return true;
     // ── M2-6：基准问题（server/ontology/benchmark.ts） ──

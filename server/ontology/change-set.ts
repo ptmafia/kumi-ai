@@ -1,0 +1,276 @@
+/**
+ * 变更集写入（计划 M2-5，设计 §3.3 / §3.8）：save_ontology（本体构建助手）与 propose_ontology_changes（绑定了本体的 Agent）共用。
+ *
+ * planChangeSet：在不写库的前提下算出这批变更会怎样——形状、能不能套到草稿上、缺不缺业务说明（本体也要给人看，缺了直接拒绝）、
+ *   场景里夹带的核心变更拆出来（运行者要能编辑共享核心）、每条的分类（自动应用 / 必须评审 / 需要所有者同意）、前后对比与依据。
+ *   不能保存时 refusal 写清原因与改法（给模型看的中文）。确认卡与执行用同一个函数。
+ * saveChangeSet：写进草稿（场景部分、拆出的核心部分、设置），记下「Agent 提出的」（草稿 build.proposed，发布检查据此要求必须评审的条目通过），
+ *   只新增的（本体已发布、自动应用开着）随即自动应用成一个新版本（auto-apply.ts）。返回结果卡（本体变更清单）的数据。
+ */
+import { ApiError, audit, type Context } from "../store";
+import { interpolate, translate, type Locale } from "../../shared/i18n/index.ts";
+import { changeOpSchema } from "../../shared/ontology/schema.ts";
+import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, splitCoreChanges } from "../../shared/ontology/diff.ts";
+import { lintDef } from "../../shared/ontology/lint.ts";
+import {
+  changeCounts,
+  changeItem,
+  groupItems,
+  missingDescriptions,
+  missingDescriptionsText,
+  settingChangeWithBefore,
+  withProposals,
+  type ChangeItem,
+  type OntologyChangesData,
+  type Proposal,
+} from "../../shared/ontology/changes.ts";
+import { emptyDef, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
+import { getOntology, ontologyData, saveDraft } from "./defs.ts";
+import { consentCoverage } from "./consents.ts";
+import { writeBuildMeta } from "./builder-tools.ts";
+import { autoApply } from "./auto-apply.ts";
+import type { LoadedAsset } from "../assets/repo";
+
+export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[] };
+
+type Side = { a: LoadedAsset; before: OntologyDef; after: OntologyDef; changes: ChangeOp[]; args: number[] };
+
+export type ChangeSetPlan =
+  | { ok: false; refusal: string }
+  | {
+      ok: true;
+      target: Side & { settings: ChangeOp[]; settingArgs: number[] };
+      core: Side | null;
+      data: OntologyChangesData;
+      /** lint 的 error（草稿可以暂时不合法，发布时拦；告诉模型） */
+      lintErrors: string[];
+    };
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const zh = (m: string, p?: Record<string, unknown>) => interpolate(m, p as never);
+
+/** 提交的第 i 条 → 规范化的变更（补 id 与 group）；形状不对返回原因 */
+function parseArg(raw: unknown, i: number): ChangeOp | string {
+  const r = changeOpSchema.safeParse(raw);
+  if (!r.success) {
+    const issue = r.error.issues[0];
+    return `第 ${i + 1} 条变更的格式不对（${issue.path.join(".") || "/"}：${issue.message}）`;
+  }
+  return normalizeChange(r.data as ChangeOp);
+}
+
+/** diff 出来的一条（保存后的实际变化）对应提交的哪一条：同 id → 同 kind/type/name → 说明 / 同义词挂在提交的那个条目上 */
+function argOf(c: ChangeOp, submitted: { c: ChangeOp; i: number }[]): number | undefined {
+  const same = submitted.find((x) => x.c.id === c.id) ?? submitted.find((x) => x.c.kind === c.kind && (x.c.type ?? "") === (c.type ?? "") && x.c.name === c.name);
+  if (same) return same.i;
+  if (c.kind === "description" || c.kind === "synonym") {
+    const o = parseOwner(c.name);
+    if (!o || o.kind === "def") return undefined;
+    const hit = submitted.find((x) =>
+      o.kind === "type" ? x.c.kind === "type" && x.c.name === o.type : o.kind === "property" ? (x.c.kind === "property" || x.c.kind === "type") && (x.c.kind === "type" ? x.c.name === o.type : x.c.type === o.type && x.c.name === o.property) : x.c.kind === "metric" && x.c.name === o.metric,
+    );
+    return hit?.i;
+  }
+  if (c.kind === "property" || c.kind === "source") return submitted.find((x) => x.c.kind === "type" && x.c.name === c.type)?.i;
+  return undefined;
+}
+
+/** 确认卡上能改的文字：名称、业务说明（提交里是字符串的才给改） */
+function editOf(c: ChangeOp, i: number): ChangeItem["edit"] | undefined {
+  if (c.op === "remove") return undefined;
+  if (c.kind === "description") return { description: `/changes/${i}/value` };
+  const v = c.value;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const out: NonNullable<ChangeItem["edit"]> = {};
+  if (typeof o.title === "string") out.title = `/changes/${i}/value/title`;
+  if (typeof o.description === "string") out.description = `/changes/${i}/value/description`;
+  return out.title || out.description ? out : undefined;
+}
+
+function applyOrRefuse(def: OntologyDef, cs: ChangeOp[], name: string): OntologyDef | string {
+  try {
+    return applyChanges(def, cs);
+  } catch (e) {
+    if (e instanceof ChangeApplyError) return `「${name}」的草稿套不上这些变更：${zh(e.message, e.params)}。先 get_ontology 读最新的草稿，按里面的名字改。`;
+    throw e;
+  }
+}
+
+/** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心 */
+export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale } = {}): Promise<ChangeSetPlan> {
+  const user = asUser(ctx);
+  const ref = args.target || "core";
+  let a: LoadedAsset;
+  try {
+    a = await getOntology(user, ref, { need: "edit", locale: o.locale });
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { ok: false, refusal: `不能改本体「${ref}」：${translate("zh", e.message, e.params)}。` };
+    throw e;
+  }
+  if (!Array.isArray(args.changes) || !args.changes.length) return { ok: false, refusal: "changes 是空的：至少给一条变更。" };
+  const skip = new Set(args.skip ?? []);
+  const submitted: { c: ChangeOp; i: number }[] = [];
+  for (const [i, raw] of args.changes.entries()) {
+    if (skip.has(i)) continue;
+    const c = parseArg(raw, i);
+    if (typeof c === "string") return { ok: false, refusal: c };
+    submitted.push({ c, i });
+  }
+  if (!submitted.length) return { ok: false, refusal: "所有变更都被取消勾选了，没有要保存的。" };
+
+  const data = ontologyData(a!);
+  const layer = data.layer;
+  const draft = data.draft ?? emptyDef();
+  const settings = submitted.filter((x) => x.c.kind === "setting");
+  if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
+    return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
+  const defs = submitted.filter((x) => x.c.kind !== "setting");
+
+  // 场景里夹带的核心变更拆出来，另存进核心草稿（运行者要能编辑共享核心）
+  let corePart: { c: ChangeOp; i: number }[] = [];
+  let ownPart = defs;
+  let core: Side | null = null;
+  if (layer === "scenario") {
+    let coreAsset: LoadedAsset | null = null;
+    try {
+      coreAsset = await getOntology(user, "core", { need: "view" });
+    } catch {
+      coreAsset = null;
+    }
+    const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
+    const split = splitCoreChanges(
+      defs.map((x) => x.c),
+      coreDraft,
+    );
+    const coreIds = new Set(split.core);
+    corePart = defs.filter((x) => coreIds.has(x.c));
+    ownPart = defs.filter((x) => !coreIds.has(x.c));
+    if (corePart.length) {
+      let editable: LoadedAsset | null = null;
+      try {
+        editable = await getOntology(user, "core", { need: "edit" });
+      } catch {
+        editable = null;
+      }
+      const names = corePart.map((x) => (x.c.type ? `${x.c.type}.${x.c.name}` : x.c.name)).join("、");
+      if (!editable) return { ok: false, refusal: `这些变更改的是共享核心（${names}），要作为核心变更提交，但运行者不能编辑共享核心：从这批里去掉它们，告诉用户请共享核心的维护者来加。` };
+      const before = ontologyData(editable).draft ?? emptyDef();
+      const after = applyOrRefuse(before, corePart.map((x) => x.c), editable.name);
+      if (typeof after === "string") return { ok: false, refusal: after };
+      core = { a: editable, before, after, changes: [], args: corePart.map((x) => x.i) };
+    }
+  }
+
+  const after = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+  if (typeof after === "string") return { ok: false, refusal: after };
+
+  // 本体也要给人看：这批带来的类型、属性、关系、指标、约束都要有业务说明
+  const missing = [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
+  if (missing.length) return { ok: false, refusal: missingDescriptionsText(missing) };
+
+  const consents = await consentCoverage(ctx.workspaceId);
+  const autoApplyOn = !!data.published && data.settings?.autoApply !== false;
+  const itemsOf = (side: { a: LoadedAsset; before: OntologyDef; after: OntologyDef }, part: { c: ChangeOp; i: number }[], auto: boolean) => {
+    const sd = ontologyData(side.a);
+    const changes = diffDefs(side.before, side.after);
+    const items = changes.map((c) => {
+      const i = argOf(c, part);
+      const src = i !== undefined ? part.find((x) => x.i === i)?.c : undefined;
+      const enriched: ChangeOp = src && src.id === c.id ? { ...c, ...(src.reason ? { reason: src.reason } : {}), ...(src.evidence ? { evidence: src.evidence } : {}) } : src ? { ...c, ...(src.reason ? { reason: src.reason } : {}), ...(src.evidence ? { evidence: src.evidence } : {}) } : c;
+      const it = changeItem(enriched, { published: sd.published, before: side.before, after: side.after, layer: sd.layer, piiConsented: (t, p) => consents.covers(side.a.id, t, p), autoApplyOn: auto });
+      const edit = i !== undefined && src ? editOf(src, i) : undefined;
+      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}) };
+    });
+    return { changes, items };
+  };
+  const own = itemsOf({ a: a!, before: draft, after }, ownPart, autoApplyOn);
+  // 「会自动应用」只标真能套到已发布版本上的（例如给还没发布的类型加属性，要等类型发布）
+  if (autoApplyOn) {
+    const fits = (cs: ChangeOp[]) => {
+      try {
+        applyChanges(data.published!, cs);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const cand = own.changes.filter((c) => own.items.find((i) => i.id === c.id)?.autoApply);
+    const ok = new Set((fits(cand) ? cand : cand.filter((c) => fits([c]))).map((c) => c.id));
+    own.items = own.items.map((i) => (i.autoApply && !ok.has(i.id) ? (({ autoApply: _a, ...rest }) => rest)(i) : i));
+  }
+  const settingItems = settings.map((x) => {
+    const c = settingChangeWithBefore(x.c, data.settings);
+    return { ...changeItem(c, { published: data.published, before: draft, after, layer }), arg: x.i };
+  });
+  const coreItems = core ? itemsOf(core, corePart, false) : null;
+  if (core) core.changes = coreItems!.changes;
+  if (!own.items.length && !settingItems.length && !coreItems?.items.length) return { ok: false, refusal: "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
+  const items = [...own.items, ...settingItems];
+  const lintErrors = lintDef(after)
+    .filter((i) => i.severity === "error")
+    .map((i) => zh(i.message, i.params));
+  return {
+    ok: true,
+    target: { a: a!, before: draft, after, changes: own.changes, args: ownPart.map((x) => x.i), settings: settings.map((x) => x.c), settingArgs: settings.map((x) => x.i) },
+    core,
+    lintErrors,
+    data: {
+      ontologyId: a!.id,
+      ontologyName: a!.name,
+      layer,
+      target: layer === "core" ? "core" : data.slug,
+      ...(args.summary ? { summary: args.summary } : {}),
+      groups: groupItems(items),
+      counts: changeCounts([...items, ...(coreItems?.items ?? [])]),
+      ...(core && coreItems ? { split: { coreId: core.a.id, coreName: core.a.name, groups: groupItems(coreItems.items) } } : {}),
+      ...(skip.size ? { skipped: [...skip].sort((x, y) => x - y) } : {}),
+    },
+  };
+}
+
+export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[] };
+
+/** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（构建助手 / Agent）、在哪个会话 */
+export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
+  const user = asUser(ctx);
+  const plan = await planChangeSet(user, args, o);
+  // i18n-ignore：给模型看的工具错误
+  if (!plan.ok) throw new Error(plan.refusal);
+  const { target, core } = plan;
+  const submitted = (idx: number[]) => idx.map((i) => normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
+  const record = async (id: string, changes: ChangeOp[]) => {
+    if (!changes.length) return;
+    await writeBuildMeta(user, id, (d) => {
+      const pub = ontologyData(id === target.a.id ? target.a : core!.a).published;
+      const open = new Set(diffDefs(pub, d).map((c) => c.id));
+      return { build: withProposals(d.build, changes, { ...meta, at: Date.now() }, open) as OntologyDef["build"] };
+    });
+  };
+  // 场景（或核心）自己的部分 + 设置
+  const saved = await saveDraft(user, target.a.id, { changes: submitted([...target.args, ...target.settingArgs]) });
+  await record(target.a.id, saved.changes);
+  if (core) {
+    const c = await saveDraft(user, core.a.id, { changes: submitted(core.args) });
+    await record(core.a.id, c.changes);
+  }
+  await audit(user, "ontology.changes.save", target.a.id, { name: target.a.name, changes: saved.changes.length + target.settings.length, core: core?.changes.length ?? 0, via: meta.via });
+
+  // 只新增的：随即自动应用（本体已发布、自动应用开着；发布检查不过就留在草稿里）
+  let autoApplied: SaveResult["autoApplied"] = null;
+  let autoApplyError: string | undefined;
+  const autoIds = new Set(plan.data.groups.flatMap((g) => g.items).filter((i) => i.autoApply).map((i) => i.id));
+  const autoChanges = target.changes.filter((c) => autoIds.has(c.id));
+  if (autoChanges.length) {
+    try {
+      const r = await autoApply(user, target.a.id, autoChanges);
+      if (r.status === "applied") autoApplied = { v: r.v, count: autoChanges.length };
+    } catch (e) {
+      autoApplyError = e instanceof ApiError ? translate("zh", e.message, e.params) : e instanceof Error ? e.message : String(e);
+    }
+  }
+  const groups = plan.data.groups.map((g) => ({ ...g, items: g.items.map((i) => (i.autoApply && !autoApplied ? (({ autoApply: _a, ...rest }) => rest)(i) : i)) }));
+  const data: OntologyChangesData = { ...plan.data, groups, counts: changeCounts([...groups.flatMap((g) => g.items), ...(plan.data.split?.groups.flatMap((g) => g.items) ?? [])]), saved: autoApplied ? { autoApplied } : {} };
+  delete data.skipped;
+  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors };
+}

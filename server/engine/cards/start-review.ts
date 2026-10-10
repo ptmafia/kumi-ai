@@ -25,7 +25,7 @@ type Args = { stepId: string; reviewerIds?: string[]; dueAt?: string; instructio
 
 // i18n-ignore：给模型看的工具说明
 const DESCRIPTION = [
-  "把会话里的一张卡片（compare 选稿、checklist 清单、meta_ad / google_ad / email / channel_post 预览）交给同事评审：评审人逐项通过 / 退回 / 弃权、打星、批注，结束后结论自动写回这个会话（<review_result>），默认让你按结论接着改。",
+  "把会话里的一张卡片（compare 选稿、checklist 清单、meta_ad / google_ad / email / channel_post 预览，以及 save_ontology / propose_ontology_changes / show_ontology_changes 的本体变更清单——按组评，通过的写回本体草稿）交给同事评审：评审人逐项通过 / 退回 / 弃权、打星、批注，结束后结论自动写回这个会话（<review_result>），默认让你按结论接着改。",
   "用在涉及品牌、法务、价格，或用户提到要请主管 / 法务 / 同事看的时候；用户自己能定的直接在卡片上选，不要发起评审。",
   "调用后会先请用户确认（评审人、截止时间、说明都能在确认卡里改），确认后才通知评审人。不知道评审人是谁时 reviewerIds 留空，让用户在确认卡里选。",
   "发起后不要等结论：告诉用户已经发出、谁在评审、截止时间，然后结束这一轮。",
@@ -91,7 +91,7 @@ export function startReviewTool(): AgentHarnessTool<ToolContext, typeof params> 
     async execute(_toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
       const { details } = await findCard(tc.ctx, tc.sessionId, p.stepId);
-      if (!isReviewableCard(details.card.type)) throw new Error(`「${details.card.title}」是 ${details.card.type} 卡片，不能评审；只有 compare、checklist 与渠道预览卡片能评审`);
+      if (!isReviewableCard(details.card.type)) throw new Error(`「${details.card.title}」是 ${details.card.type} 卡片，不能评审；只有 compare、checklist、渠道预览卡片与本体变更清单能评审`);
       const { found, unknown } = resolveReviewers(await membersOf(tc.ctx.workspaceId), p.reviewerIds ?? []);
       if (unknown.length) throw new Error(`这些评审人不是工作空间成员：${unknown.join("、")}。请用户在确认卡里选评审人后再试`);
       if (!found.length) throw new Error("还没有选评审人：请用户在确认卡里选好评审人后再发起");

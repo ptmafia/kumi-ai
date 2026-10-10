@@ -5,8 +5,9 @@
 //     用块里的汇总渲染「评审结论」卡（与 <card_action> 同一种写法）。
 import { msg, translate, type Locale } from "./i18n/index.ts";
 import type { CardType, ResolvedCard } from "./cards/types.ts";
+import { changeReviewItems, type OntologyChangesData } from "./ontology/changes.ts";
 
-export const REVIEWABLE_CARD_TYPES = ["compare", "checklist", "meta_ad", "google_ad", "email", "channel_post"] as const satisfies readonly CardType[];
+export const REVIEWABLE_CARD_TYPES = ["compare", "checklist", "meta_ad", "google_ad", "email", "channel_post", "ontology_changes"] as const satisfies readonly CardType[];
 export const isReviewableCard = (type: string): boolean => (REVIEWABLE_CARD_TYPES as readonly string[]).includes(type);
 
 export const REVIEW_VERDICTS = ["approve", "reject", "abstain"] as const;
@@ -26,8 +27,12 @@ export const REVIEW_RESULT_TYPE = "kumi.review_result";
 
 export type ReviewItem = { id: string; title: string };
 
-/** 评审项：对比卡片的版本、清单的条目；渠道预览（广告、邮件、帖子）是一个整体，只有整体意见 */
+/**
+ * 评审项：对比卡片的版本、清单的条目；渠道预览（广告、邮件、帖子）是一个整体，只有整体意见；
+ * 本体变更清单按分组（口径、身份、划分……，可以整组通过；标题是源文案，评审页翻译）
+ */
 export function reviewItemsOf(card: Pick<ResolvedCard, "type" | "data">): ReviewItem[] {
+  if (card.type === "ontology_changes") return changeReviewItems(card.data as OntologyChangesData);
   const d = card.data as { items?: { id: unknown; title?: unknown; text?: unknown }[] };
   if (card.type === "compare" || card.type === "checklist") return (d.items ?? []).map((x) => ({ id: String(x.id), title: String(x.title ?? x.text ?? x.id) }));
   return [];

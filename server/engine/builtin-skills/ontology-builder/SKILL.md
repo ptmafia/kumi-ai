@@ -101,6 +101,10 @@ metadata:
 - `run_ontology_checks`：第 9 步；把返回的 `card` 原样 `show_card` 给用户，没过的条目写了回到第几步。
 - `save_benchmark_questions`：第 8 步；题目写营销人员的原话，写法见 `references/capability-questions.md`。
 - `update_build_progress { step, decisions }`：见上。
+- `save_ontology { target?, changes, summary? }`：把变更集写进草稿（要用户确认）。确认卡就是「本体变更清单」：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，标「必须评审」「会自动应用」「需要所有者同意」；用户可以逐条取消、改名称和说明。每条带上 `reason`（一句业务话）和 `evidence`（`profile` 画像、`coverage` 覆盖率、`reportColumn` 周报列、`preview` 预览数字），评审人靠它们判断。**缺业务说明会被拒绝**，按拒绝原因补好再提交。`target` 是场景时，改共享核心的条目会自动拆成核心变更。只新增、不改口径的条目在本体已发布时会自动应用。
+- `create_scenario { name, slug, description, uses }`：新建场景（要确认），之后 `save_ontology` 的 `target` 用返回的 id。
+- `show_ontology_changes { id? }`：把草稿里待处理的变更（必须评审没通过的、要所有者同意的、被退回的、检查变化放进草稿的）整理成清单卡片。用户从「检查变化 · 让助手处理」或本体页「待处理」过来时先调它。
+- 评审：`save_ontology` / `show_ontology_changes` 的结果是一张清单卡片，有「发起评审」；也可以调 `start_review`（`stepId` 用那一步的 `[step:…]` id，评审人不知道就留空让用户在确认卡里选）。评审人按组通过 / 退回；通过的条目自动写进草稿，被退回的结论带批注写回这个会话——按批注改好再用 `save_ontology` 提交。含个人信息的条目要工作空间所有者在本体页「待处理」里同意保存，你不能代替。
 
 ## 参考文件
 

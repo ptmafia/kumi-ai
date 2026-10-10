@@ -47,6 +47,7 @@ import { previewMetric } from "./build/preview-metric.ts";
 import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
 import { compileOntologyCheckTools } from "./checks.ts";
+import { compileOntologyChangeTools } from "./change-tools.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -724,5 +725,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
   ];
   // M2-6 的检查与基准问题（run_ontology_checks / save_benchmark_questions）也是构建工具
   tools.push(...(await compileOntologyCheckTools(tc, kit)));
+  // M2-5 的写入工具：save_ontology（要确认，确认卡是本体变更清单）、create_scenario、show_ontology_changes
+  tools.push(...compileOntologyChangeTools(tc, kit));
   return tools;
 }

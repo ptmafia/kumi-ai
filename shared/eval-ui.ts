@@ -1,12 +1,12 @@
 // 交互界面的评估（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §7）：评估集用例的 expectedUi、
 // 从一次运行里认出实际出了哪些界面、三个确定性指标（ui_choice、card_grounding、metric_consistency）、写明假设的预置标准。
 // 服务端（打分、质量统计、报告）与前端（用例编辑、结果展示）共用。
-import { CARD_TYPES } from "./cards/types.ts";
+import { SHOW_CARD_TYPES } from "./cards/types.ts";
 import { msg } from "./i18n/index.ts";
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "./ontology/metric-consistency.ts";
 
 /** 期望界面的取值：card:<type>（应当出这种卡片）、ask_user（应当提问）、preview（应当触发带预览的写操作）、none（不该出卡片也不该提问） */
-export const EXPECTED_UI_VALUES: readonly string[] = ["none", "ask_user", "preview", ...CARD_TYPES.map((t) => `card:${t}`)];
+export const EXPECTED_UI_VALUES: readonly string[] = ["none", "ask_user", "preview", ...SHOW_CARD_TYPES.map((t) => `card:${t}`)];
 export const EXPECTED_UI_MAX = EXPECTED_UI_VALUES.length;
 
 /** expectedUi 不合法时的原因（中文源文案，服务端 fail / 前端 t 翻译）；合法返回 null */

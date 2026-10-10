@@ -113,12 +113,38 @@ async function emitUpdate(workspaceId: string, reviewId: string): Promise<void> 
   }
 }
 
+/**
+ * 评审单关闭时按来源卡片类型执行的钩子（在写回会话之前）：例如本体变更清单把通过的条目写进草稿的 reviewed（server/ontology/change-review.ts）。
+ * 钩子出错只记日志，不影响关闭与写回。
+ */
+export type ReviewClosedInfo = { id: string; workspaceId: string; sessionId: string; stepId: string; createdBy: string; card: CardDetails; summary: ReviewSummary };
+const closeHooks = new Map<string, (info: ReviewClosedInfo) => Promise<void>>();
+export function registerReviewCloseHook(cardType: string, fn: (info: ReviewClosedInfo) => Promise<void>): void {
+  closeHooks.set(cardType, fn);
+}
+
 /** 发起评审（用户在卡片上发起，或 start_review 在确认后执行）。返回评审单 */
 export async function startReview(ctx: Context, input: StartReviewInput, via: "user" | "tool" = "user"): Promise<ReviewView> {
   if (ctx.apiKeyId) fail(403, "评审单需要登录 Kumi");
   requireRun(ctx);
   const s = await ownSession(ctx, input.sessionId, "edit");
   const { details } = await findCard(ctx, s.id, input.stepId);
+  return createReview(ctx, { ...input, sessionId: s.id, agentId: s.agentId, details }, via);
+}
+
+/**
+ * 不在会话里的卡片发起评审（例如本体页「待处理」清单的本体变更，计划 M2-5）：卡片由服务端生成，stepId 是来源自己的标识
+ * （同一个标识同时只有一张进行中的评审单）。没有来源会话：结论不写回会话，只走关闭钩子与通知。
+ */
+export async function startCardReview(ctx: Context, input: Omit<StartReviewInput, "sessionId" | "continueOnClose"> & { details: CardDetails }): Promise<ReviewView> {
+  if (ctx.apiKeyId) fail(403, "评审单需要登录 Kumi");
+  requireRun(ctx);
+  return createReview(ctx, { ...input, sessionId: "", agentId: "", continueOnClose: false }, "user");
+}
+
+async function createReview(ctx: Context, input: StartReviewInput & { agentId: string; details: CardDetails }, via: "user" | "tool"): Promise<ReviewView> {
+  const s = { id: input.sessionId, agentId: input.agentId };
+  const details = input.details;
   if (!isReviewableCard(details.card.type)) fail(400, "这类卡片不能发起评审");
   const reviewers = input.reviewers ?? [];
   if (!reviewers.length) fail(400, "至少选一位评审人");
@@ -290,6 +316,9 @@ export async function closeReview(ctx: Context, id: string, reason: ReviewCloseR
   const t = now();
   const changed = await repo(AssetReviews).update({ id, status: "open" }, { status: "closed", closedAt: t, closedBy: ctx.system ? "system" : ctx.userId, summary: JSON.stringify(summary), updatedAt: t });
   if (!changed.affected) fail(409, "评审已经结束");
+  const hook = closeHooks.get(String(r.snapshot ? (JSON.parse(r.snapshot) as CardDetails).card.type : ""));
+  if (hook)
+    await hook({ id, workspaceId: r.workspaceId, sessionId: r.sessionId, stepId: r.stepId, createdBy: r.createdBy, card: JSON.parse(r.snapshot) as CardDetails, summary }).catch((e) => log.warn("评审关闭钩子失败", { reviewId: id, err: e }));
   const name = (await getAsset(systemCtx(r.workspaceId), id, { withData: false })).name;
   const actor = ctx.system ? "" : ctx.userId;
   for (const u of new Set([r.createdBy, ...reviewers.map((x) => x.userId)]))

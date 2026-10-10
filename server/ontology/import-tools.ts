@@ -40,8 +40,8 @@ const zh = (message: string, params?: Params) => interpolate(message, params);
 const note = (n: BuildNote) => noteText(n, "zh");
 const errText = (e: RowError) => `第 ${e.row} 行：${zh(e.message, e.params)}`;
 
-/** 构建助手（M2-4 加 ontologyCreator 开关）或绑定了本体的 Agent 才有 */
-const isBuilder = (cfg: AgentConfig) => (cfg as AgentConfig & { ontologyCreator?: boolean }).ontologyCreator === true;
+/** 构建助手（Agent 配置 ontologyCreator）或绑定了本体的 Agent 才有 */
+const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 
 /** 这次运行能导入的类型（全名）：构建助手 = 运行者能编辑的全部人工维护类型；绑定本体的 Agent = 绑定范围里的 */
 async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ name: string; title: string; ontologyId: string; def: import("../../shared/ontology/types.ts").ObjectTypeDef }[]> {

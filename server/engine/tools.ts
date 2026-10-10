@@ -116,6 +116,7 @@ import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
+import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -1647,6 +1648,12 @@ export async function compileTools(
     tools.push(...(await compileOntologyBuilderTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 本体构建工具编译失败，这次运行不带构建工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 提议本体变更（绑定了本体、运行者是编辑者以上的普通 Agent，计划 M2-5，server/ontology/change-tools.ts）：要确认，确认卡是本体变更清单
+  try {
+    tools.push(...(await compileOntologyProposeTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体提议工具编译失败，这次运行不带提议工具：` + (e instanceof Error ? e.message : String(e)));
   }
 
   const subAgents = await subAgentList(tc);

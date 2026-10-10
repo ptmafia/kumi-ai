@@ -31,7 +31,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, FINAL_BLOCK_TEXT, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, REUSED_DETAILS_KEY } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, FINAL_BLOCK_TEXT, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -55,10 +55,10 @@ export const FINAL_TURN_MAX_TOKENS = 4096;
 export { MAX_TURNS_REASON, TIME_LIMIT_REASON, LOOP_STOP_REASON };
 
 // 界面上的提示（run_notice；前端 serverText 翻译）：shared/run-guard.ts
-export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME, NOTICE_ASK };
+export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED };
 
 // 给模型看的提醒（三种语言）：shared/run-guard.ts（没有副作用，测试与走查的假模型直接引用它来剥掉提醒）
-export { LOOP_REMINDERS, ASK_REMINDERS };
+export { LOOP_REMINDERS, ASK_REMINDERS, TOOL_REMINDERS };
 // i18n-ignore：给模型看的工具结果说明
 const REUSED_NOTE: Record<ReplyLanguage, (step: number) => string> = {
   zh: (n) => `这次调用与第 ${n} 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用。`,
@@ -98,8 +98,10 @@ export type LoopGuardState = {
   summarized: boolean;
   lang: ReplyLanguage;
   finalTimer?: ReturnType<typeof setTimeout>;
-  /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次） */
+  /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
+  /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
+  toolNudged?: "intent" | "swallowed";
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -344,13 +346,14 @@ export function summarizeGuard(rec: RunRecord | undefined): RunGuard | null {
   const st = rec?.guard;
   if (!st) return null;
   if (st.finalTimer) clearTimeout(st.finalTimer);
-  if (!st.repeats && st.phase === "normal" && !st.askNudged) return null;
+  if (!st.repeats && st.phase === "normal" && !st.askNudged && !st.toolNudged) return null;
   return {
     repeats: st.repeats,
     reused: st.reused,
     reminded: st.reminded,
     ...(st.wrapUp ? { wrapUp: st.wrapUp, summarized: st.summarized } : {}),
     ...(st.askNudged ? { askNudged: true } : {}),
+    ...(st.toolNudged ? { toolNudged: st.toolNudged } : {}),
   };
 }
 
@@ -414,29 +417,118 @@ export function saysWillAsk(text: string): boolean {
   return ASK_INTENT.some((r) => r.test(t));
 }
 
+// ---------------------------------------------------------------- 说要出卡片 / 调工具却没调；调用没有送达
+//
+// 第七轮真实模型走查（deepseek-flash via OpenRouter）：首页上传 CSV 后，模型读完附件连续 3 次说「下面用一张 KPI 卡片…」就结束了，
+// 没有 show_card。只读核对用户数据：这几条回复各计费 836–875 个输出 tokens，送回来的却只有 2–40 个字、没有 tool_calls、
+// finish_reason 是 stop；开了推理的那次，推理原文写到「Let me build card.」就断了。同一份数据里 159 条正常的纯文字回复都是
+// 每个字 ≤0.89 个 token，只有这几条是 7–418 倍——模型生成了工具调用，服务商（OpenRouter 后面的上游）没有把它送回来；pi-ai 的
+// openai-completions 解析照常（没有 tool_calls 就没有调用），平台于是把它当成了正常的最终回答。上下文只有 5–6K tokens、附件块
+// 格式与成功的会话相同，不是上下文的问题。
+// 两种情况都在 before_run_end 补一轮隐藏提醒（与「说要提问」同一个挂点、同一种隐藏消息，每次运行合计最多一次）：
+//   - swallowed：输出 tokens（扣掉单独计数的推理）远多于送回的文字与推理原文 → 请模型重发那次调用。不需要有人回答，Solo / API 也补；
+//   - intent：文字明确说了接下来要出卡片（show_card 可用）或要调用某个可用的工具（写出了工具名）→ 请模型现在就调用。
+
+/** 送回的内容（文字 + 没有单独计数时的推理原文）每个字最多按 2 个 token 算，再留 150 的余量；超过这么多就是有东西没送回来 */
+const SWALLOWED_SLACK = 150;
+const SWALLOWED_PER_CHAR = 2;
+
+type UsageLike = { output?: number; reasoning?: number };
+
+/** 这条助手消息是不是「生成了工具调用却没送回来」：没有工具调用、正常结束、输出 tokens 远多于送回的内容 */
+export function swallowedToolCall(m: { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike } | undefined): boolean {
+  if (m?.role !== "assistant" || (m.stopReason && m.stopReason !== "stop") || !Array.isArray(m.content)) return false;
+  const blocks = m.content as { type?: string; text?: string; thinking?: string }[];
+  if (blocks.some((b) => b?.type === "toolCall")) return false;
+  const out = m.usage?.output ?? 0;
+  if (!out) return false;
+  const reasoning = m.usage?.reasoning ?? 0;
+  const text = blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("").trim().length;
+  // 推理没有单独计数时，推理原文也算在送回的内容里（不知道它占了多少 token，按字数宽松地算）
+  const thinking = reasoning > 0 ? 0 : blocks.filter((b) => b?.type === "thinking").map((b) => b.thinking ?? "").join("").length;
+  return out - reasoning >= SWALLOWED_SLACK + SWALLOWED_PER_CHAR * (text + thinking);
+}
+
+/** 句子里是提议 / 条件 / 反问（「如果需要我可以…」「要不要…」），不是要做 */
+const OFFER = /(如果|若是|假如|需要的话|要不要|是否|我可以|也可以|可以再|吗|呢)|\b(if|could|can also|would you|want me to|shall i|should i|do you want)\b|(必要なら|もし|でしょうか|ますか|ましょうか)/i;
+/** 说的是已经做完了（「卡片已经生成」「I've shown…」「表示しました」） */
+const DONE = /(已经|已)(生成|展示|出|做|画|调用|发出|列出)|(生成|展示|画|做)(好)?了|如上|\b(i've|i have|already|above)\b|ました/i;
+const ZH_SOON = "(下面|下边|现在|接下来|这就|马上|我来|我先|我会|我将|让我|然后|再|好的)";
+const CARD_INTENT: RegExp[] = [
+  new RegExp(ZH_SOON + "[^。！？!?\\n]{0,20}(用|出|做|生成|画|展示|输出|汇总成?)[^。！？!?\\n]{0,16}卡片"),
+  /\b(let me|i'll|i will|i'm going to|i am going to|going to)\b[^.!?\n]{0,50}\bcards?\b/i,
+  /カード[^。！？!?\n]{0,12}(まとめ|表示し|示し|作成し|出し|作り)ます(?!か)/,
+];
+/** 说要调用某个工具（写出了工具名）：名字在第一个捕获组之后 */
+const TOOL_INTENT: RegExp[] = [
+  new RegExp(ZH_SOON + "[^。！？!?\\n]{0,12}(调用|使用|用|执行)\\s*`?([A-Za-z_][A-Za-z0-9_]*)`?"),
+  /\b(let me|i'll|i will|i'm going to|i am going to)\s+(now\s+)?(call|use|run|invoke)\s+`?([a-z_][a-z0-9_]*)`?/i,
+  /`?([A-Za-z_][A-Za-z0-9_]*)`?\s*を(呼び出し|呼んで|使って|実行し)(ます|て)/,
+];
+
+/** 文字是不是明确说了接下来要出卡片（show_card 可用时）或要调用某个可用的工具。宁可漏判：提议、条件、已经做完的都不算 */
+export function saysWillUseTool(text: string, available: ReadonlySet<string>): boolean {
+  for (const sentence of text.split(/[。！？!?\n]|\.(\s|$)/)) {
+    const t = sentence?.trim();
+    if (!t || OFFER.test(t) || DONE.test(t)) continue;
+    if (available.has("show_card") && CARD_INTENT.some((r) => r.test(t))) return true;
+    for (const r of TOOL_INTENT) {
+      const m = t.match(r);
+      const name = m?.slice(1).reverse().find((g) => g && /^[A-Za-z_][A-Za-z0-9_]*$/.test(g) && /_/.test(g));
+      if (name && available.has(name)) return true;
+    }
+  }
+  return false;
+}
+
+/** 这次运行里模型可用的工具名（交互卡片按可用性，其余按登记的标签） */
+function availableTools(rec: RunRecord): Set<string> {
+  const names = new Set<string>(rec.tc.labels?.keys?.() ?? []);
+  if (rec.tc.showCard) names.add("show_card");
+  if (rec.tc.askUser && rec.tc.askUser !== "off") names.add("ask_user");
+  return names;
+}
+
 /** 隐藏的跟进消息的类型（会话里不显示；convertToLlm 转成用户消息给模型） */
 export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
-type Msg = { role?: string; content?: unknown; stopReason?: string };
+type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-/** before_run_end：说要提问却没调 ask_user 时，排一条隐藏的提醒让运行再走一轮（每次运行最多一次） */
+/**
+ * before_run_end：最后一条助手消息没有工具调用，而且
+ *   - 生成的工具调用没有送达（swallowedToolCall）→ 请它重发；
+ *   - 说要提问却没调 ask_user（有人能回答时）→ 请它现在提问；
+ *   - 说要出卡片 / 调某个可用的工具却没调 → 请它现在调用；
+ * 排一条隐藏的提醒让运行再走一轮。每次运行合计最多一次；用户停止的、收尾轮里的不补。
+ * 「说了要做」的两种判断要求能续一轮（canWrapUp：评估运行照原样打分）；「没送达」是服务商的问题，评估运行也补。
+ */
 export function createAskNudgeHook(): HookHandler<"before_run_end"> {
   return async (event) => {
     const rec = runOf(event.runId);
-    if (!rec?.lane || rec.tc.askUser !== "on" || rec.tc.noOneToAnswer) return undefined;
+    if (!rec?.lane || harnessCancelReasons.has(rec.runId)) return undefined;
     const st = guardOf(rec);
-    if (st.askNudged || st.phase === "final" || !canWrapUp(rec)) return undefined;
+    if (st.askNudged || st.toolNudged || st.phase === "final") return undefined;
     const last = (event.messages as Msg[]).at(-1);
     if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return undefined;
     if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return undefined;
-    if (!saysWillAsk(assistantText(last))) return undefined;
-    st.askNudged = true;
+    const tools = availableTools(rec);
+    if (!tools.size) return undefined;
+    const text = assistantText(last);
+    let kind: "ask" | "intent" | "swallowed" | null = null;
+    if (swallowedToolCall(last)) kind = "swallowed";
+    else if (!canWrapUp(rec)) kind = null;
+    else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
+    else if (saysWillUseTool(text, tools)) kind = "intent";
+    if (!kind) return undefined;
     const lang = messagesLanguage(event.messages as Msg[], rec.locale ?? null) ?? st.lang;
-    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content: ASK_REMINDERS[lang], display: false, timestamp: Date.now() } as AgentMessage;
+    const content = kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang];
+    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content, display: false, timestamp: Date.now() } as AgentMessage;
     const queued = await rec.lane.followUp(message, undefined, BACKGROUND_CONTEXT).catch(() => null);
     if (!queued?.ok) return undefined;
-    inc("run_guard_total", { action: "ask_nudge" });
-    notice(rec, NOTICE_ASK);
+    if (kind === "ask") st.askNudged = true;
+    else st.toolNudged = kind;
+    inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" ? "tool_nudge" : "swallowed_nudge" });
+    notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" ? NOTICE_TOOL : NOTICE_SWALLOWED);
     return undefined;
   };
 }

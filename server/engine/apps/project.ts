@@ -161,8 +161,8 @@ export async function openProject(
     template = { id: t.id, name: t.name };
   } else {
     const a = await resolveApp(ctx, o.app!);
-    // 目录名优先用发布时的应用名（通常是英文，manifest 里的显示名常是中文 / 日文）
-    name = a.name || a.data.manifest?.name || "app";
+    // 目录名优先用地址标识（英文）；显示名与 manifest.name 常是中文 / 日文
+    name = a.data.nameKey || a.name || a.data.manifest?.name || "app";
     app = { id: a.id, name: a.name, version: a.data.version, canPublish: a.permission === "edit" || a.permission === "manage" };
     history = a.data.history ?? [];
     if (a.data.sourceSha) {

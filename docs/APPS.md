@@ -6,7 +6,7 @@
 
 - 应用是资产：`artifact` / `format: "app"`，带 `manifest`（kumi-app.json）、`ownerId`、`visibility`（`private` 默认 / `workspace` 分享到工作空间）、`version`、`iconData`（发布时内联的图标）。
 - 应用标识 `appRef`：`res:<资产 id>`（商店应用是 `store:<上架 id>`）。
-- 显示名与地址分开：显示名就是资产名（发布时起的标题，之后可以改名），界面上处处显示它；`manifest.name` 只是项目里的技术名。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
+- 显示名与地址分开：显示名就是资产名（发布时起的标题，之后可以改名），界面上处处显示它；发布时 `manifest.name` 改成显示名（不留项目 `kumi-app.json` 里的技术名，会话名、「由应用「…」保存」用的都是它）。显示名的来源：`publish_app` 的 `title` → 已有应用沿用原显示名 → 新应用用 `kumi-app.json` 的 `name` → 地址标识。创建入口填了「应用名」时，第一条消息写明「用户起的名字，发布时 title 原样用它」。访问地址里的标识（`address`，`^[a-z0-9][a-z0-9-]{1,39}$`）只有能编辑的人看得到，用 `POST /api/apps/:ref/address` 改：重新发布到新脚本，旧地址失效，名称、版本、分享、安装都不变。
 - 每个人在每个工作空间里各自安装（`app_installs`）：固定到侧边栏与顺序（固定的超过 5 个时其余收进「更多」）、已授权的权限、Agent 插槽绑定。分享应用给工作空间时可以通知成员。
 - 应用数据是资产（[结构化数据表设计](superpowers/specs/2026-10-09-app-tables-design.md)）：
   - **结构化数据表**：在 `kumi-app.json` 的 `tables` 里声明（列、类型、主键、索引、唯一与组合唯一、个人 / 共享、rowPolicy），安装时建好（共享表一张 + 每个安装者一张个人表），之后首次用到兜底再建。应用用 `kumi.tables.<表名>` 增删改查、统计，服务端按结构校验。记录类数据（报名、线索、订单……）都用它。
@@ -20,7 +20,13 @@
 
 内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 开了「能做应用」（`appCreator`，一并开着沙箱，`shared/agent-sandbox.ts`）、工作空间配好执行环境、平台与工作空间都开了应用发布时自动提供；`publish_app` 工具同一个条件。规则在 `shared/builtin-skills.ts`，前端编辑页与输入框 `/` 用同一份。2026-10-09 之前只看沙箱，迁移 `1758000037000-AppCreatorSwitch` 给开了沙箱、所在工作空间开了应用发布的已有 Agent 补上 `appCreator`。
 模板 `templates/vite-ts/` 带 `kumi-sdk.js`（及类型 `kumi-sdk.d.ts`）、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），
-发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent。资产库里的 HTML 资产「发布为应用」成为没有权限的纯展示应用。
+发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent。
+
+发布落到哪个应用（`planAppPublish`，`server/engine/cloudflare-publish.ts`；确认卡的预览与真正发布用同一个判定，发布时在锁里再算一次）：
+- 传 `appId`：更新这个应用，要有编辑权限（别人的应用也行，作者不变）；只有查看权限时拒绝。
+- 按地址标识（`name`）：自己用过这个标识（含改地址前的旧标识）的应用 → 更新它；没有 → 新建。标识被工作空间里**别人的**应用用着 → 拒绝：不另建同标识的应用，也不覆盖别人的。那个应用你能编辑时，说明里给出它的 `appId`（要更新它就传 appId）；只能查看时说明你不能编辑；看不到它（别人私有）时不透露名字，只说标识被占用、换一个。两个人同时用同一个新标识发布时不排队（锁按作者），可能各自建成，脚本名带作者，互不覆盖。
+- 确认卡（`server/engine/apps/publish-preview.ts` 生成 `app_publish` 预览，`src/features/conversation/approvalSummary.ts` 写成摘要）：标题是「新建应用「显示名」」或「更新已有应用「原名」」，下面列改名、版本（v1 → v2）、别人的应用时的作者、地址标识、简介、这一版的改动、新建时「发布后只有你能看到」、工作空间里已有同名（显示名）应用时的提醒（不拦）。
+- 判定为不能发布时不发确认卡：预览抛 `CallRefused`（`server/engine/approval.ts`），审批钩子直接以说明拦下调用，模型看到原因；工具执行时也会再查一次。资产库里的 HTML 资产「发布为应用」成为没有权限的纯展示应用。
 
 ## 运行与能力
 

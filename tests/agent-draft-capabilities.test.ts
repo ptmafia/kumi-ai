@@ -86,7 +86,7 @@ const handles = async () => {
     ga: handleOf(sys, "Google Analytics")!,
     sheets: handleOf(sys, "Google Sheets")!,
     helper: handleOf(sys, "落地页诊断")!,
-    artifact: handleOf(sys, "产出资产")!,
+    artifact: handleOf(sys, "保存到资产库")!,
     memory: handleOf(sys, "长期记忆")!,
     sys,
   };
@@ -102,7 +102,7 @@ test("目录：会写的标 [writes]（能写的集成、其他 Agent），只�
   assert.match(H.sys, new RegExp(`${H.calc} 指标计算器 —`));
   assert.ok(H.artifact && H.memory, "产出资产、长期记忆进目录，由模型按场景推荐");
   assert.match(H.sys, /Read-only by default/);
-  assert.match(H.sys, /once you have the result, give the answer directly/);
+  assert.match(H.sys, /需要时调用<工具>；拿到结果后直接给出结论/, "中文起草给中文的措辞模板（第七轮走查：英文模板被抄进中文指令）");
   assert.match(H.sys, /Every step in the instructions must be doable/);
 });
 
@@ -285,7 +285,7 @@ test("绝对说法「所有数字都用指标计算器核算」：带原因重�
   assert.equal(ok.status, 200, ok.text);
   assert.equal(seen.length, 2);
   assert.match(stripReminder(seen[1].lastUser), /absolute rule \("所有数字都/);
-  assert.match(stripReminder(seen[1].lastUser), /give the answer directly/);
+  assert.match(stripReminder(seen[1].lastUser), /需要时调用工具；拿到结果后直接给出结论/);
 
   seen.length = 0;
   replies = [bad, bad, bad];

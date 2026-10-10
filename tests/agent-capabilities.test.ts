@@ -141,6 +141,9 @@ test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移�
   assert.equal(html.match(/<li /g)?.length, 4, "技能、工具、MCP 各一行，加上默认开着的交互卡片技能（内置技能是开关的视图）");
   assert.match(html, /data-builtin-row="interactiveUi"/);
   assert.match(html, /aria-label="移除「交互卡片技能」"/);
+  // r7 走查：「交互卡片技能」与开关「交互卡片」看着像两样东西——行里写明随哪个开关提供，开关说明也写上它带着这组技能
+  assert.match(html, /内置技能 · 随「交互卡片」提供 · /);
+  assert.match(html, /一并提供「交互卡片技能」/);
   assert.match(html, /已停用/);
   assert.match(html, /调用前确认/);
   assert.match(html, /aria-label="移除「示例营销指标」"/);

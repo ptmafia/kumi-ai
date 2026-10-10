@@ -324,5 +324,10 @@ const dict: Record<string, string> = {
   "分数达到这个值算通过（0–1，默认 0.5）": "A score at or above this passes (0–1, default 0.5)",
   "让 Agent 逐条重新回答评估集里的用例，再打分；可以和上一次比较，确认改动没有让效果变差。会产生 Agent 和评判模型的调用费用。": "Has the agent answer each case in the eval set again, then scores it. Compare with the last run to make sure your changes didn't make things worse. This incurs model costs for both the agent and the judge.",
   "评判模型：{name}（{model}，还没选过，默认用第一个模型连接）": "Judge model: {name} ({model}; none chosen yet, so the first model connection is used)",
+  "评判超时（{seconds} 秒）": "Judging timed out ({seconds} s)",
+  "评判模型的回复被截断（超过 {tokens} tokens 上限）": "The judge model's reply was cut off (over the {tokens}-token limit)",
+  "评判模型调用重试 {n} 次仍失败：{error}": "The judge model call still failed after {n} retries: {error}",
+  "连接中断": "Connection lost",
+  "评判模型调用失败": "Judge model call failed",
 };
 export default dict;

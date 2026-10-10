@@ -1,7 +1,7 @@
 // 英文：apps 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
   "可选，例如「活动报名表」；不填由 Agent 起名": "Optional, e.g. \"Event signup\"; leave blank to let the agent name it",
-  "应用名：{name}\n\n{request}": "App name: {name}\n\n{request}",
+  "应用名：{name}（用户起的名字，发布时 publish_app 的 title 原样用它）\n\n{request}": "App name: {name} (named by the user; use it as-is for publish_app's title)\n\n{request}",
   "权限": "Permissions",
   "上架到应用商店": "List in app store",
   "管理（资产详情）": "Manage (asset details)",

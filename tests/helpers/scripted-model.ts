@@ -2,13 +2,14 @@
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
 import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
-import { ASK_REMINDERS, LOOP_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
 export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[] }) & {
   reasoning?: string;
   /** 报给 harness 的输入 tokens（默认 5）：测 compaction 阈值用 */ usage?: number;
+  /** 报给 harness 的输出 tokens（默认 3）：重放「生成了工具调用、服务商却只送回文字」时用（第七轮真实模型走查） */ outputTokens?: number;
   /** 第一个分片之前等多久（毫秒）：模拟模型首字慢 */ delayMs?: number;
   /** 推理块之后、正文 / 工具调用之前等多久（毫秒）：让推理时长可测 */ reasoningDelayMs?: number;
   /** 正文之后再分几段流出（每段先等 delayMs）：模拟逐段输出 */ chunks?: { text: string; delayMs: number }[];
@@ -33,7 +34,7 @@ export type Script = (input: ScriptInput) => ScriptedReply;
  * 每次请求末尾的回复语言提醒（server/engine/language-reminder.ts，只在请求里）与运行保护的提醒（server/engine/loop-guard.ts）：
  * 脚本看到的文本里去掉，免得每个测试都要处理它
  */
-const ALL_REMINDERS = [...Object.values(LANGUAGE_REMINDERS), ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS)];
+const ALL_REMINDERS = [...Object.values(LANGUAGE_REMINDERS), ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))];
 export const stripReminder = (text: string): string => {
   for (const r of ALL_REMINDERS) text = text.split("\n" + r).join("").split(r).join("");
   return text;
@@ -116,7 +117,7 @@ export async function startScriptedModel() {
       }
       chunk({}, "stop");
     }
-    res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: reply.usage ?? 5, completion_tokens: 3, total_tokens: (reply.usage ?? 5) + 3 } })}\n\n`);
+    res.write(`data: ${JSON.stringify({ id: "chatcmpl-scripted", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: reply.usage ?? 5, completion_tokens: reply.outputTokens ?? 3, total_tokens: (reply.usage ?? 5) + (reply.outputTokens ?? 3) } })}\n\n`);
     res.end("data: [DONE]\n\n");
   });
   /** Anthropic 协议：同一份脚本，输入按 Anthropic 的消息形状换算；请求体先按真实服务的规则校验 */

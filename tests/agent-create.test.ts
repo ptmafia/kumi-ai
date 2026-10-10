@@ -76,7 +76,7 @@ test("起草结果 → 卡片 → 新建请求体：卡片字段覆盖默认值�
   assert.equal(cardToPayload(off, resources).data.interactiveUi, false);
 });
 
-test("手动填写：空卡，指令先放描述里写过的文字，默认开着交互卡片、产出资产、长期记忆", () => {
+test("手动填写：空卡，指令先放描述里写过的文字，默认开着交互卡片、保存到资产库、长期记忆", () => {
   const c = manualCard("  每周汇总渠道数据  ", "demo");
   assert.equal(c.source, "manual");
   assert.equal(c.prompt, "每周汇总渠道数据");
@@ -121,7 +121,7 @@ test("摘要卡：头像按钮、名称与介绍可改、指令前 3 行 + 展�
   assert.match(html, /起草稿/);
   assert.match(html, /line-clamp-3[^>]*>你负责帮市场团队策划营销活动。/);
   assert.match(html, /展开修改/);
-  for (const name of ["指标计算器", "Google Sheets", "交互卡片", "产出资产", "长期记忆"]) assert.match(html, new RegExp(`aria-label="移除「${name}」"`), name);
+  for (const name of ["指标计算器", "Google Sheets", "交互卡片", "保存到资产库", "长期记忆"]) assert.match(html, new RegExp(`aria-label="移除「${name}」"`), name);
   assert.match(html, /title="工具 · 算预算"/, "推荐理由在悬停提示里");
   assert.match(html, /建议连接 小红书：发布笔记/);
   assert.match(html, /去连接/);

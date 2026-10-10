@@ -492,6 +492,7 @@ const dict: Record<string, string> = {
   "按需求做成 Kumi 应用并发布。Agent 开启「应用构建」后自动带上。": "Builds and publishes Kumi apps from a description. Included when the agent has \"App builder\" on.",
   "查平台文档，起草接入外部平台的系统集成。Agent 开启「集成构建」后自动带上。": "Reads platform docs and drafts integrations with outside platforms. Included when the agent has \"Integration builder\" on.",
   "与「高级 · 权限」里的同名开关一起开关": "Turns on and off with the switch of the same name in \"Advanced · Permissions\"",
+  "随「交互卡片」提供": "Provided with \"Interactive cards\"",
   "就是「内置能力」里的「交互卡片」，五个技能一起开关": "Same as \"Interactive cards\" in \"Built-in capabilities\"; the five skills turn on and off together",
 };
 export default dict;

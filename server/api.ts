@@ -1231,7 +1231,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (!res.writableEnded) ac.abort();
       });
       const { draftAgent } = await import("./engine/agent-draft");
-      return send(res, await draftAgent(ctx, b, requestLocale(req), { signal: ac.signal }));
+      return send(res, await draftAgent(ctx, b, requestLocale(req), { signal: ac.signal, timeZone: requestTimeZone(req) }));
     }
     // Agent 发布 / 改回草稿（统一规范）：要能编辑它；发布前做与前端一致的检查（shared/agent-publish.ts），缺项时 400 列出；写审计
     if (parts[0] === "agents" && parts[1] && (parts[2] === "publish" || parts[2] === "unpublish") && parts.length === 3 && method === "POST") {

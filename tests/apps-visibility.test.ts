@@ -37,15 +37,16 @@ test("分享到空间后其他成员可见；重新发布版本 +1、保持分�
   assert.equal(again.data.visibility, "workspace");
 });
 
-test("同空间两个人用同一个应用名各自发布：脚本名带作者，互不覆盖，也就没有抢名字的并发问题", async () => {
+test("同空间里别人已经用了这个地址标识：拒绝发布并说明（不另建同标识的应用，也不覆盖别人的）；并发时也不会互相覆盖", async () => {
   const mine = await publishTestApp(a, "same-name");
-  const theirs = await publishTestApp(b, "same-name");
-  assert.notEqual(mine.id, theirs.id);
-  assert.notEqual(mine.data.scriptName, theirs.data.scriptName);
+  // 第七轮真实模型走查 Issue 6：之前会各自另建一个同标识的应用，确认卡也看不出来
+  await assert.rejects(publishTestApp(b, "same-name"), (e: any) => e.status === 409 && /地址标识「same-name」已经被工作空间里其他成员的应用用了/.test(e.message));
   assert.equal(platform.fake.fetchApp(mine.data.scriptName, "/")!.status, 200);
-  assert.equal(platform.fake.fetchApp(theirs.data.scriptName, "/")!.status, 200);
-  const [x, y] = await Promise.all([publishTestApp(a, "race"), publishTestApp(b, "race")]);
-  assert.notEqual(x.data.scriptName, y.data.scriptName);
+  assert.equal((await resource(a, mine.id, "artifact")).data.version, 1, "别人的应用没被动");
+  // 两人同时发布：至少一个成功；成功的脚本名带作者，互不覆盖
+  const done = (await Promise.allSettled([publishTestApp(a, "race"), publishTestApp(b, "race")])).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  assert.ok(done.length >= 1);
+  assert.equal(new Set(done.map((x) => x.data.scriptName)).size, done.length);
 });
 
 test("资产模型：新建的页面默认私有，分享给全体成员后其他成员可见", async () => {

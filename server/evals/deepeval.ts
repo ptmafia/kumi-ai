@@ -3,7 +3,8 @@
 import { join } from "node:path";
 import { dataDir, fail, now, resource, resourceSecret, type Context } from "../store";
 import { modelFor, streamFor, streamOptionsFor } from "../runtime";
-import { safeFetch } from "../network";
+import { llmFetch } from "../network";
+import { msg, translate } from "../../shared/i18n/index.ts";
 import type { Resource } from "../../shared/types";
 
 // 必须在第一次 import deepeval 之前设置：它在模块加载时读取这些开关
@@ -78,24 +79,78 @@ const JUDGE_SYSTEM =
   "You are a strict, fair evaluator used by an LLM evaluation framework. Follow the instructions in the user message exactly. " +
   "When a JSON schema is given, reply with ONLY one JSON object that validates against it — no prose, no code fences.";
 
-/** 用模型连接补全（与会话标题生成同一套调用方式；超时、私网保护照旧） */
+/**
+ * 评判调用的时限与重试（2026-10-10 修：此前走 safeFetch 的非流式模式，整次请求 60 秒总时限，
+ * 思考型评判模型（如 gemini-2.5-flash）流式输出超过 60 秒就被拦腰截断，只留下一句「aborted」）：
+ *   - 出站走 llmFetch：只限连接（LLM_CONNECT_TIMEOUT_MS）与流式空闲（LLM_IDLE_TIMEOUT_MS），没有总时限；
+ *   - 每次调用的总时限 EVAL_JUDGE_TIMEOUT_MS（默认 180 秒），到时报「评判超时（N 秒）」，不重试；
+ *   - 回复达到最大输出长度报「评判模型的回复被截断（超过 N tokens 上限）」，不重试（同样的提示词还会截断）；
+ *   - 连接中断、5xx、429 等临时错误自己重试 JUDGE_RETRIES 次，仍失败报「评判模型调用重试 N 次仍失败：原因」；
+ *     4xx（Key 无效、模型不存在、请求被拒）原样报错，不重试。
+ */
+export const JUDGE_MAX_TOKENS = 4096;
+export const JUDGE_RETRIES = 2;
+export const judgeTimeoutMs = (): number => {
+  const v = Number(process.env.EVAL_JUDGE_TIMEOUT_MS);
+  return Number.isFinite(v) && v > 0 ? v : 180_000;
+};
+const retryBackoffMs = (): number => {
+  const v = Number(process.env.EVAL_JUDGE_RETRY_BACKOFF_MS);
+  return Number.isFinite(v) && v >= 0 ? v : 2000;
+};
+export const JUDGE_TIMEOUT_ERROR = msg("评判超时（{seconds} 秒）");
+export const JUDGE_TRUNCATED_ERROR = msg("评判模型的回复被截断（超过 {tokens} tokens 上限）");
+export const JUDGE_RETRIES_ERROR = msg("评判模型调用重试 {n} 次仍失败：{error}");
+export const JUDGE_CONNECTION_LOST = msg("连接中断");
+export const JUDGE_CALL_FAILED = msg("评判模型调用失败");
+
+/** 上游原始报错 → 是否值得重试、展示用的原因（连接被掐断时 Node 只给一句 aborted / terminated） */
+function classify(message: string): { retry: boolean; reason: string } {
+  const text = message.trim() || JUDGE_CALL_FAILED;
+  if (/^(aborted|terminated|socket hang up|other side closed)$|^Connection error\.?$|ECONNRESET|EPIPE|premature close|Stream ended without finish_reason/i.test(text))
+    return { retry: true, reason: JUDGE_CONNECTION_LOST };
+  const status = /^(\d{3})\b/.exec(text)?.[1];
+  if (status) return { retry: status === "408" || status === "409" || status === "429" || status.startsWith("5"), reason: text };
+  // 连不上、没收到响应头（连接时限）、流式空闲超时：临时问题，重试
+  return { retry: true, reason: text };
+}
+
+/** 用模型连接补全（与会话标题生成同一套调用方式；私网保护照旧） */
 export async function providerCompleter(ctx: Context, providerId: string, modelId: string): Promise<Completer> {
   const provider = (await resource({ ...ctx, trusted: true }, providerId, "provider")) as Resource;
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider.id);
   if (!apiKey && provider.data.protocol !== "builtin") fail(400, "评判用的模型连接没有 API Key");
-  const model = modelFor(provider, modelId || "", 4096);
-  return async (prompt, jsonSchema) => {
-    const text = jsonSchema ? `${prompt}\n\nJSON schema of the reply:\n${JSON.stringify(jsonSchema)}` : prompt;
+  const model = modelFor(provider, modelId || "", JUDGE_MAX_TOKENS);
+  const once = async (text: string) => {
+    const timeoutMs = judgeTimeoutMs();
+    const signal = AbortSignal.timeout(timeoutMs);
     const result = await streamFor(provider)(
       model as any,
       { systemPrompt: JUDGE_SYSTEM, messages: [{ role: "user", content: text, timestamp: now() }] },
-      { apiKey, maxTokens: 4096, signal: AbortSignal.timeout(120_000), fetch: safeFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 2 },
+      // 重试由下面自己做（SDK 只重试拿到响应头之前的错误，流到一半断开不管），SDK 不再叠加重试
+      { apiKey, maxTokens: JUDGE_MAX_TOKENS, signal, fetch: llmFetch as typeof fetch, ...streamOptionsFor(provider, {}), maxRetries: 0 },
     ).result();
-    if (["error", "aborted"].includes(result.stopReason)) throw new Error(result.errorMessage || "评判模型调用失败");
-    return result.content
-      .filter((c: { type: string }) => c.type === "text")
-      .map((c: { type: string; text?: string }) => c.text ?? "")
-      .join("");
+    if (signal.aborted) return { error: translate("zh", JUDGE_TIMEOUT_ERROR, { seconds: Math.round(timeoutMs / 1000) }), retry: false };
+    if (result.stopReason === "error" || result.stopReason === "aborted") return { error: result.errorMessage || "", retry: true };
+    if (result.stopReason === "length") return { error: translate("zh", JUDGE_TRUNCATED_ERROR, { tokens: JUDGE_MAX_TOKENS }), retry: false };
+    return {
+      text: result.content
+        .filter((c: { type: string }) => c.type === "text")
+        .map((c: { type: string; text?: string }) => c.text ?? "")
+        .join(""),
+    };
+  };
+  return async (prompt, jsonSchema) => {
+    const text = jsonSchema ? `${prompt}\n\nJSON schema of the reply:\n${JSON.stringify(jsonSchema)}` : prompt;
+    for (let attempt = 0; ; attempt++) {
+      const r = await once(text);
+      if (r.text !== undefined) return r.text;
+      if (!r.retry) throw new Error(r.error);
+      const { retry, reason } = classify(r.error!);
+      if (!retry) throw new Error(reason);
+      if (attempt >= JUDGE_RETRIES) throw new Error(translate("zh", JUDGE_RETRIES_ERROR, { n: JUDGE_RETRIES, error: reason }));
+      await new Promise((res) => setTimeout(res, retryBackoffMs() * (attempt + 1)));
+    }
   };
 }
 

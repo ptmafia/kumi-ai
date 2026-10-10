@@ -2,6 +2,7 @@
 import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
 import type { EvalRunSummary, EvalSetCase, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
+import { msg } from "../../../shared/i18n/index.ts";
 import { searchItems } from "../../../shared/match.ts";
 import { ASSUMPTION_DISCLOSURE, EXPECTED_UI_VALUES, factsReason, uiLabel, uiList } from "../../../shared/eval-ui.ts";
 
@@ -63,6 +64,25 @@ export function scoreState(m: MetricResult): "pass" | "fail" | "skipped" | "erro
 export function skippedReason(m: MetricResult): string {
   const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答"), expectedUi: t("期望界面"), numericCards: t("带数字的卡片") };
   return t("不适用：缺少{fields}", { fields: (m.skipped ?? []).map((f) => names[f] ?? f).join("、") });
+}
+
+/**
+ * 指标出错的原因：服务端（server/evals/deepeval.ts）落库的是简体中文固定句式，按当前语言翻译；
+ * 认不出的（上游模型的原始报错）原样显示
+ */
+export function errorReason(m: MetricResult): string {
+  const e = m.error ?? "";
+  const exact = (x: string) => (x === msg("连接中断") || x === msg("评判模型调用失败") || x === msg("评判出错") ? t(x) : x);
+  // i18n-ignore：匹配服务端固定句式
+  let hit = /^评判超时（(?<seconds>\d+) 秒）$/.exec(e);
+  if (hit) return t("评判超时（{seconds} 秒）", { seconds: hit.groups!.seconds });
+  // i18n-ignore：匹配服务端固定句式
+  hit = /^评判模型的回复被截断（超过 (?<tokens>\d+) tokens 上限）$/.exec(e);
+  if (hit) return t("评判模型的回复被截断（超过 {tokens} tokens 上限）", { tokens: hit.groups!.tokens });
+  // i18n-ignore：匹配服务端固定句式
+  hit = /^评判模型调用重试 (?<n>\d+) 次仍失败：(?<error>[\s\S]*)$/.exec(e);
+  if (hit) return t("评判模型调用重试 {n} 次仍失败：{error}", { n: hit.groups!.n, error: exact(hit.groups!.error) });
+  return exact(e);
 }
 
 export const summaryMetricIds = (s: EvalRunSummary) => Object.keys(s.metrics ?? {});

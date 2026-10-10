@@ -206,7 +206,7 @@ export async function startAppBuild(
     // 会话名：用户给了应用名（对话框里填的或描述里明说的）就用它，否则是描述的短标题（≤ 24 字）
     const name = b.name?.trim();
     title = appBuildTitle(description, name);
-    input = name ? translate(locale, "应用名：{name}\n\n{request}", { name, request: description }) : description;
+    input = name ? translate(locale, "应用名：{name}（用户起的名字，发布时 publish_app 的 title 原样用它）\n\n{request}", { name, request: description }) : description;
   }
   const agentId = b.agentId ?? (await ensureBuilderAgent(ctx, locale));
   const s = await createSession(ctx, agentId, title);

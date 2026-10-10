@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { REASONING_OPTIONS, providerOptions, rangeHelp, reasoningHint } from "../src/features/agents/runtime.ts";
-import { AdvancedTab } from "../src/features/agents/editor/AdvancedTab.tsx";
+import { AdvancedTab, groupSummary } from "../src/features/agents/editor/AdvancedTab.tsx";
+import { DICTS } from "../shared/i18n/locales/index.ts";
+import { translate } from "../shared/i18n/index.ts";
 import { draftFromConfig } from "../src/features/agents/model.ts";
 
 const p = (id: string, data: any) => ({ id, kind: "provider", name: "团队默认模型", data }) as any;
@@ -48,9 +50,9 @@ test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明
   const html = advanced(form({ soloMode: true, autoApprove: ["tool_x"], sandboxTools: true, skillCreator: true }), false, new Set());
   assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
   assert.match(html, /一般不用改。需要时再展开。/);
-  assert.match(html, /自动运行开 · 1 个免确认工具 · 代码执行、技能构建/);
+  assert.match(html, /自动运行：开 · 1 个免确认工具 · 代码执行、技能构建/);
   assert.doesNotMatch(html, /项已开启|Solo/);
-  assert.match(html, /最多 200 轮 · 6 小时 · 思考关闭/);
+  assert.match(html, /最多 200 轮 · 6 小时 · 思考：关闭/);
   assert.match(html, /0 条/);
   assert.doesNotMatch(html, /aria-label="自动运行"/, "收起时不渲染开关");
 });
@@ -88,4 +90,17 @@ test("CapabilitiesTab 默认开启：「保存到资产库」开关反映 draft.
   const tab = (artifactEnabled: boolean) => renderToStaticMarkup(h(CapabilitiesTab, { form: form({ artifactEnabled }), readOnly: false, data: { resources: [], settings: {} } as any, agentId: "a" }));
   assert.match(tab(true), /<button[^>]*role="switch"[^>]*aria-checked="true"[^>]*aria-label="保存到资产库"/);
   assert.match(tab(false), /<button[^>]*role="switch"[^>]*aria-checked="false"[^>]*aria-label="保存到资产库"/);
+});
+
+test("组摘要：名字和值之间有分隔——「思考：中」不写成「思考中」（读起来像正在思考），「自动运行：开」不写成「自动运行开」（r7 走查）", () => {
+  const d = draftFromConfig("A", { prompt: "p", reasoningLevel: "medium", maxTurns: 60, timeoutSeconds: 3600, soloMode: false });
+  assert.equal(groupSummary("limits", d), "最多 60 轮 · 1 小时 · 思考：中");
+  assert.doesNotMatch(groupSummary("limits", d), /思考中/);
+  assert.match(groupSummary("permissions", d), /^自动运行：关 · /);
+  assert.match(groupSummary("permissions", { ...d, soloMode: true }), /^自动运行：开 · /);
+  const limits = "最多 {turns} 轮 · {time} · 思考：{level}";
+  assert.equal(translate("en", limits, { turns: 60, time: "1 hour", level: translate("en", "中") }), "Up to 60 turns · 1 hour · Thinking: Medium");
+  assert.equal(translate("ja", limits, { turns: 60, time: "1 時間", level: translate("ja", "中") }), "最大 60 ターン · 1 時間 · 思考：中");
+  assert.equal(DICTS.en["自动运行：开"], "Auto-run: on");
+  assert.equal(DICTS.ja["自动运行：关"], "自動実行：オフ");
 });

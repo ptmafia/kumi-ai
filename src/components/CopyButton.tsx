@@ -15,7 +15,8 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ text, label = t("复制"), className }: { text: string; label?: string; className?: string }) {
+/** labelClassName：给按钮文字的类名（如窄处只留图标时 sr-only），图标不受影响 */
+export function CopyButton({ text, label = t("复制"), className, labelClassName }: { text: string; label?: string; className?: string; labelClassName?: string }) {
   const [done, setDone] = useState(false);
   return (
     <Button
@@ -31,7 +32,7 @@ export function CopyButton({ text, label = t("复制"), className }: { text: str
       }}
     >
       {done ? <Check /> : <Copy />}
-      {done ? t("已复制") : label}
+      {labelClassName ? <span className={labelClassName}>{done ? t("已复制") : label}</span> : done ? t("已复制") : label}
     </Button>
   );
 }

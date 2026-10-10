@@ -85,6 +85,8 @@ export function ApprovalCard({
   const entries = isPlainObject(approval.args) ? Object.entries(approval.args) : null;
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
   const preview = approval.preview;
+  // 有单独的预览面板（发出去的样子）时，摘要只留一句标题；发布应用的预览直接写进摘要，没有面板
+  const panel = !!preview && preview.component !== "app_publish";
   const canModify = !!preview?.editable.length && !retry && canEdit;
   const [editing, setEditing] = useState(false);
   const original = isPlainObject(approval.args) ? approval.args : {};
@@ -161,14 +163,14 @@ export function ApprovalCard({
           <div className="flex flex-col gap-1.5 rounded-md border border-warn-border bg-surface px-3 py-2">
             <p className="m-0 text-ui break-words text-ink">{summary.title}</p>
             {/* 有预览时参数已经以「发出去的样子」显示，不再逐条列一遍（原始参数仍在「查看详情」里） */}
-            {!preview && summary.facts.length > 0 && (
+            {!panel && summary.facts.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
                 {summary.facts.map((f, i) => (
                   <li key={i}>{f}</li>
                 ))}
               </ul>
             )}
-            {!preview && summary.code.map((c, i) => (
+            {!panel && summary.code.map((c, i) => (
               <CodeBlock key={i} code={c} />
             ))}
           </div>

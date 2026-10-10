@@ -28,7 +28,7 @@ const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?
 export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
   if (group === "permissions") {
     // 设置清晰度走查 A-04：以前写「Solo 开 · … · N 项已开启」——Solo 既单独写又算进 N 项（数了两次），N 项也看不出是哪几项。
-    // 现在：自动运行开 / 关 · 免确认工具数 · 开着的能力直接列名字（与新建页「权限」行同一套短名）
+    // 现在：自动运行：开 / 关 · 免确认工具数 · 开着的能力直接列名字（与新建页「权限」行同一套短名）
     const on = [
       d.sandboxTools ? (d.sandboxConfirm ? t("代码执行（执行前确认）") : FIELD_LABEL.sandboxTools) : null,
       d.memoryWrite && d.memoryEnabled ? FIELD_LABEL.memoryWrite : null,
@@ -37,13 +37,13 @@ export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
       d.integrationCreator ? FIELD_LABEL.integrationCreator : null,
       d.tableWrite ? FIELD_LABEL.tableWrite : null,
     ].filter(Boolean);
-    const solo = d.soloMode ? t("自动运行开") : t("自动运行关");
+    const solo = d.soloMode ? t("自动运行：开") : t("自动运行：关");
     const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length ? [on.join(t("、"))] : [])].join(" · ");
   }
   if (group === "limits") {
     const sec = Number(d.timeoutSeconds.trim());
-    return t("最多 {turns} 轮 · {time} · 思考{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
+    return t("最多 {turns} 轮 · {time} · 思考：{level}", { turns: d.maxTurns.trim() || "?", time: d.timeoutSeconds.trim() && Number.isFinite(sec) ? readableSeconds(sec) : "?", level: optionLabel(d.reasoningLevel) });
   }
   const n = cleanTemplates(d.promptTemplates).length;
   return n === 1 ? t("1 条") : t("{n} 条", { n });

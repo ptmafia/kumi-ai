@@ -54,12 +54,15 @@ export function bindableSkills<T extends Resource>(skills: T[], selected: string
   return skills.filter((s) => s.kind === "skill" && (!isBuiltinSkill(s) || selected.includes(s.id)));
 }
 
-/** 编辑页「内置技能」一行（一组一个开关）：名字、说明、联动的开关 */
-export const BUILTIN_GROUP_TEXT: Record<BuiltinGroupId, { name: string; description: string; linked: string }> = {
+/**
+ * 编辑页「内置技能」一行（一组一个开关）：名字、说明、联动的开关。
+ * providedBy：名字和开关不同名时（交互卡片技能 ↔ 交互卡片），「已添加」里写明它随哪个开关提供，不让两者看着像两样东西（r7 走查）
+ */
+export const BUILTIN_GROUP_TEXT: Record<BuiltinGroupId, { name: string; description: string; linked: string; providedBy?: string }> = {
   skillCreator: { name: BUILTIN_SKILL_TEXT["skill-creator"].name, description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
   appCreator: { name: BUILTIN_SKILL_TEXT["app-creator"].name, description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
   integrationCreator: { name: BUILTIN_SKILL_TEXT["integration-creator"].name, description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
-  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「内置能力」里的「交互卡片」，五个技能一起开关") },
+  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「内置能力」里的「交互卡片」，五个技能一起开关"), providedBy: msg("随「交互卡片」提供") },
 };
 
 /** 内置技能的显示名（按名字；不是内置技能时原样） */

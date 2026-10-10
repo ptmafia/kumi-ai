@@ -177,3 +177,15 @@ test("占位的空值（- / — / N/A / 无）算空，不把整列拉成文字"
   assert.ok(["", " ", "-", "—", "n/a", "无", null].every((v) => isBlankCell(v)));
   assert.ok(![0, "0", "很多"].some((v) => isBlankCell(v)));
 });
+
+test("noteText：只翻带 build:: 语境的参数；列名、属性标题、样例值等用户内容原样保留", async () => {
+  const { noteText } = await import("../shared/ontology/build/profile.ts");
+  // 「开始日期」「日期」在字典里有译文，但这里是用户的列名 / 属性标题，不能被翻
+  const n = { message: "「{column}」里是{kind}，「{title}」要的是{want}", params: { column: "开始日期", kind: "build::文字", title: "日期", want: "build::日期" } };
+  assert.equal(noteText(n, "zh"), "「开始日期」里是文字，「日期」要的是日期");
+  assert.equal(noteText(n, "en"), "\"开始日期\" contains text, but \"日期\" needs date");
+  assert.equal(noteText(n, "ja"), "「开始日期」の値はテキストですが、「日期」には日付が必要です");
+  // 用户内容里的「、」也不动；只有纯行号列表在英文里换成逗号
+  const v = { message: "对不上的值里最多的是：{values}", params: { values: "双 11、双 12" } };
+  assert.equal(noteText(v, "en"), "Most common unmatched values: 双 11、双 12");
+});

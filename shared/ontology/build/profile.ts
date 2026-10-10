@@ -17,16 +17,19 @@ import { formatOf, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike
 export type BuildNote = { message: string; params?: Params };
 
 /**
- * 把说明翻成某种语言的一句话。参数里也可能是源文案（「build::数字」「build::邮箱」这类带语境的词），一起翻（中文去掉语境前缀）；
- * 英文里列表的「、」换成「, 」。构建助手的工具结果、界面都用它（或者界面自己 t(message, params) 后同样处理参数）。
+ * 把说明翻成某种语言的一句话。参数里只有带 build:: 语境的词（「build::数字」「build::邮箱」）一起翻（中文去掉语境前缀），
+ * 其余参数（列名、属性标题、类型标题、样例值）是用户内容，原样保留；
+ * 英文里纯行号列表的「、」换成「, 」。构建助手的工具结果、界面都用它（或者界面自己 t(message, params) 后同样处理参数）。
  */
 export function noteText(note: BuildNote, locale: Locale): string {
   if (!note.params) return translate(locale, note.message);
   const params: Params = {};
   for (const [k, v] of Object.entries(note.params)) {
     if (typeof v !== "string") params[k] = v;
-    else if (locale !== "zh" && hasTranslation(locale, v)) params[k] = translate(locale, v);
-    else params[k] = locale === "en" ? stripContext(v).replace(/、/g, ", ") : stripContext(v);
+    // 只有带 build:: 语境的词是我们写的、要翻；列名、属性标题、样例值等用户内容原样保留（哪怕字典里碰巧有同样的中文）
+    else if (v.startsWith("build::")) params[k] = locale !== "zh" && hasTranslation(locale, v) ? translate(locale, v) : stripContext(v);
+    // 纯行号列表（「3、4」）在英文里用逗号
+    else params[k] = locale === "en" && /^\d+(、\d+)+$/.test(v) ? v.replace(/、/g, ", ") : v;
   }
   return translate(locale, note.message, params);
 }

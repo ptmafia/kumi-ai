@@ -290,6 +290,17 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **分组规则**（`GroupingRuleDef`：一条人工关系、目标 `{ type, key }`、`match: { property, prefix?, regex?, where? }`，写了的条件都满足才算命中）：`previewGroupingRule` 实时取成员（广告活动）→ 句子（「名称以「2611_」开头的广告活动 → 归入营销活动「双 11」」）、会新关联的、已在里面的、已归到别处的（人工改过的不动）、和其他规则冲突的；`confirmGroupingRule(rule, oids)` 只关联勾选的（关系 `basis: manual`，`evidence: { rule, value }`，基数与约束照常检查），规则写进共享核心草稿（定义变更，按 review 评审后发布）；发布后 `applyGroupingRules` 在检查变化时把能明确判定的新成员归进去。审计 `ontology.grouping.apply`。
 - **给 M2-5 / M2-9 的接口**：待评审的修改已在草稿里，`diffDefs(published, draft)` 就能拿到，评审结论走 M2-5；`GET /ontology/core/drift` 的 `pending` 每条带 `changes`（变更 id）和人话；界面「让助手处理」用 `openOntologyAssistant` 预填逐条待处理（`driftModel.assistantPrefill`）。
 
+### 本体变更清单与评审
+
+计划 M2-5、设计 §3.8。代码：`shared/ontology/changes.ts`（纯函数，前后端共用），`server/ontology/change-set.ts`（算 / 写变更集）、`change-tools.ts`（工具）、`change-review.ts`（待处理、评审、发布检查、接口），界面 `src/features/cards/bodies/OntologyChanges.tsx`（清单）与 `src/features/ontology/ChangesPanel.tsx`（概览「待处理」）。
+
+- **写入工具**：本体构建助手有 `save_ontology`（要确认、不幂等；定义变更与 `kind: "setting"` 的设置一起写）、`create_scenario`（要确认）、`show_ontology_changes`（免确认，把草稿里待处理的变更整理成清单卡片）；绑定了本体、运行者是编辑者以上的普通 Agent 有 `propose_ontology_changes`（同一种变更集与确认卡，只能改绑定的本体，评估运行里拒绝）。全部按运行者本人的权限。
+- **planChangeSet**（确认卡与执行共用）：形状 → 跳过取消勾选的 → 场景里改核心的条目用 `splitCoreChanges` 拆出（运行者要能编辑共享核心，否则拒绝）→ 套到草稿上 → **缺业务说明直接拒绝**（`missingDescriptions`：这批新加的、改到的、说明被删掉的类型 / 属性 / 关系 / 指标 / 约束；原来就缺、没碰的不拦）→ 每条按已发布版本分类（`classifyChange`，所有者同意过的个人信息属性按 `consentCoverage` 不再是 owner）、前后对比、依据。不能保存时 `CallRefused` 把原因和改法交给模型，不发确认卡。
+- **saveChangeSet**：`saveDraft` 写场景（或核心）部分与设置、拆出的核心部分写进核心草稿；记下「Agent 提出的」（草稿 `build.proposed[变更 id] = { hash, by, via, sessionId }`，不进定义哈希）；只新增、能套到已发布版本上的条目随即 `autoApply` 成一个新版本（本体已发布、自动应用开着；发布不了就留在草稿里）。审计 `ontology.changes.save`。
+- **评审**：复用评审单（`reviews.ts`）。清单卡片按组评；评审单关闭时按卡片类型调关闭钩子（`registerReviewCloseHook`），本体的钩子把每组结论写进草稿 `reviewed[变更 id] = { verdict, hash, comment?, reviewId }`——只写内容哈希没变的条目，不依赖模型；会话里发起的结论照常写回会话。本体页「待处理」可以不经会话发起评审（`startCardReview`，`sessionId: ""`，同一个本体同时一张）。能发布的人可以直接「通过」，编辑者可以「撤回修改」（反操作恢复成已发布的样子）；个人信息复用 M2-10 的所有者同意（`/ontology/consents`、`/consents/request`）。
+- **发布检查**：Agent 提出、必须评审（口径、身份、划分、动作、个人信息）、没评审通过的条目拦发布（`needs_review`）；人自己改的不拦，内容改过之后提议记录与评审结论都作废。
+- **待处理数**：`pendingOverview`——要人处理的变更（必须评审没通过、要所有者同意、被退回、检查变化放进草稿待处理的）加上检查变化里不带变更的发现；资产摘要的 `pending`（总览核心卡「待处理 N 项」）与概览「待处理」是同一个数。
+
 ## 国际化
 
 界面、服务端错误与新工作空间的示例内容支持简体中文（源语言）、English、日本語（[设计](superpowers/specs/2026-10-07-i18n-design.md)）。

@@ -149,6 +149,14 @@ Value 有三种写法：
   「评审结束后让 Agent 接着改」开着、发起人仍能编辑这个会话时，以发起人的身份发一条「评审结束了，按评审结论修改。」（带这个块）让 Agent 接着运行；会话正在运行时排到这次运行结束之后。否则只在会话里追加一条「评审结论」，Agent 下一轮看得到。内置技能 `creative-review` 教模型什么时候发起、结论回来后怎么改。
 - 接口见 [API.md](API.md)「评审单」；审计 `review.create`、`review.close`。
 
+### 本体变更清单（ontology_changes）
+
+服务端生成的卡片（计划 M2-5，设计 §3.8），模型不能用 `show_card` 画：本体构建助手的 `save_ontology` / `show_ontology_changes`、绑定了本体的 Agent 的 `propose_ontology_changes` 的结果里直接带上（`details` 是 `CardDetails`），在会话里和 `show_card` 一样显示成卡片。服务端只认这几个工具与 `show_card` 的结果是卡片（`server/engine/cards/actions.ts` 的 `CARD_TOOLS`）。
+
+- **内容**（`shared/ontology/changes.ts` 的 `OntologyChangesData`）：按组——口径、身份、划分、动作、结构、说明、设置——列出增 / 改 / 删。每条写业务名（属性带所属类型），前后对比逐字段（业务字段在前，其余收进「技术细节」），依据（画像、覆盖率、周报列、预览数字）与理由，标「必须评审」「会自动应用」（结果卡上是「已自动应用」）「需要所有者同意存储」，以及评审结论（通过 / 退回 + 意见）。场景变更集里改共享核心的条目单列「已拆成核心变更」。
+- **确认卡**：`save_ontology` / `propose_ontology_changes` 的预览组件就是这张清单（`PreviewView.component: "ontology_changes"`）。每条可以取消勾选（参数 `skip`，提交里的序号；同一条提交拆出的几项一起跳过），「修改」时名称与业务说明可改（`editable` 是 `/skip` 与 `/changes/<i>/value/title`、`/changes/<i>/value/description`）。缺业务说明、套不上草稿、场景里夹带核心变更而运行者不能编辑共享核心时，不发确认卡，原因与改法直接交给模型。
+- **评审**：清单卡片能发起评审（`REVIEWABLE_CARD_TYPES`），评审项是分组（拆出的核心变更是 `core:<组>`），可以整组通过；整体意见算进每一组，有人退回就是退回。评审单关闭时服务端（`server/ontology/change-review.ts` 的关闭钩子）把每组结论写进草稿的 `reviewed`（按条目内容的哈希，内容改过的不写），不依赖模型；来自会话的结论照常写回会话（`<review_result>`）。本体页「待处理」也能直接把必须评审的条目整理成这张卡片发起评审（评审单不在会话里，只写回草稿）。
+
 ## 4b. 向用户提问（ask_user）
 
 ```jsonc

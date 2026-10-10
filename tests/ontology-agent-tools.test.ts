@@ -174,7 +174,8 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   assert.equal(card.isError, false, textOf(card));
   assert.equal(card.details.verification.status, "verified");
   assert.deepEqual(card.details.card.data.items.map((x: any) => x.value), [2, 3, m.total.value]);
-  assert.deepEqual(card.details.card.sources, [{ stepId: "call_m", label: "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads" }]);
+  assert.deepEqual(card.details.card.sources.map((x: any) => ({ stepId: x.stepId, label: x.label })), [{ stepId: "call_m", label: "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads" }]);
+  assert.equal(card.details.card.sources[0].metric.name, "platform_roas", "出处带结构化口径（M1-8）");
 });
 
 test("暂不可算：我方口径 ROAS 返回原因与可改用的平台口径；describe_ontology 给完整口径", async () => {

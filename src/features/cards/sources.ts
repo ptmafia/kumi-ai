@@ -8,11 +8,13 @@ import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 
+/** 出处标「平台口径」 */
+const PLATFORM_TAG = msg("平台口径");
 const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
 
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
   if (s.metric) return metricSourceLabel(s.metric, loc);
-  return s.platformReported ? `${s.label} · ${translate(loc, msg("平台口径"))}` : s.label;
+  return s.platformReported ? [s.label, translate(loc, PLATFORM_TAG)].join(" · ") : s.label;
 }
 
 /** 截断、多币种的提示（按指标去重） */

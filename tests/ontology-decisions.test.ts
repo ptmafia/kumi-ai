@@ -161,3 +161,11 @@ test("合规的选择题照常提问；「先按推荐，之后再看」：值�
   const msgs = JSON.stringify(s.body);
   assert.match(msgs, /"pending":\["revenue"\]/);
 });
+
+test("基准问题的题目：建模术语和字段名被认出来", async () => {
+  const { questionJargon } = await import("../shared/ontology/decisions.ts");
+  assert.equal(questionJargon("双 11 各渠道 ROAS（平台口径）"), null);
+  assert.equal(questionJargon("Weekly spend by platform"), null);
+  assert.equal(questionJargon("查 ad_spend_daily 的花费"), "ad_spend_daily");
+  assert.equal(questionJargon("订单的主键是什么"), "主键");
+});

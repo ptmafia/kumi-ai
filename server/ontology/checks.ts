@@ -14,6 +14,7 @@ import { translate, msg, type Locale } from "../../shared/i18n/index.ts";
 import type { ChecklistItem } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { BENCHMARK_GATE, ratePct } from "../../shared/ontology/answerability.ts";
+import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
 import { benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
 import { getOntology, ontologyData } from "./defs.ts";
@@ -150,6 +151,10 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
       executionMode: "sequential",
       async execute(_id, p: SaveArgs, _u, t, _inv, context) {
         await still(t, context);
+        // 题目写营销人员会问的原话（给模型看的改法，中文）
+        const bad = p.questions.map((q) => ({ q: q.input, j: questionJargon(q.input) })).filter((x) => x.j);
+        // i18n-ignore：给模型看的工具错误
+        if (bad.length) throw new Error(`基准问题要写营销人员会问的原话，不写字段名和建模术语：${bad.map((x) => `「${x.q}」里的「${x.j}」`).join("、")}。改成业务话（例如「双 11 各渠道 ROAS（平台口径）」），要用的类型和指标写进 types / metrics`);
         const cases = p.questions.map((q) => ({
           ...(q.id ? { id: q.id } : {}),
           input: q.input,

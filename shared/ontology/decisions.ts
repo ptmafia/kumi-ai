@@ -25,7 +25,8 @@ export type DecisionProblem = { field?: string; problem: string; fix: string };
 const JARGON: RegExp[] = [/对象类型/, /外键/, /主键/, /槽位/, /表达式/, /JSON/i, /\bschema\b/i, /\bslug\b/i, /\bobject types?\b/i, /\bforeign keys?\b/i, /\bprimary keys?\b/i, /\bcardinality\b/i, /オブジェクトタイプ/, /外部キー/, /主キー/, /カーディナリティ/, /スキーマ/];
 
 const hasDigit = (s: string | undefined) => !!s && /\p{Nd}/u.test(s);
-const jargonIn = (texts: (string | undefined)[]): string | null => {
+/** 第一个出现的建模术语（没有时 null）；基准问题的题目也用它检查 */
+export const jargonIn = (texts: (string | undefined)[]): string | null => {
   for (const t of texts) {
     if (!t) continue;
     for (const re of JARGON) {
@@ -92,4 +93,9 @@ export function decisionProblemsText(problems: DecisionProblem[]): string {
   // i18n-ignore：给模型看的工具错误
   const head = "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：";
   return [head, ...problems.map((p, i) => `${i + 1}. ${p.problem}。改法：${p.fix}`)].join("\n");
+}
+
+/** 基准问题的题目要是营销人员会问的原话：不出现建模术语和字段名（ad_spend_daily 这类带下划线的标识） */
+export function questionJargon(input: string): string | null {
+  return jargonIn([input]) ?? /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/.exec(input)?.[0] ?? null;
 }

@@ -29,12 +29,16 @@ export const NOTICE_FINAL_LOOP = "已要求收尾：Agent 仍在重复调用，�
 export const NOTICE_FINAL_TURNS = "已达到最大轮数，最后一轮请 Agent 写出总结";
 export const NOTICE_FINAL_TIME = "已达到运行时间上限，最后一轮请 Agent 写出总结";
 export const NOTICE_ASK = "已提醒提问：Agent 说要先问清信息，但没有发出问题";
+export const NOTICE_TOOL = "已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用";
+export const NOTICE_SWALLOWED = "已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字";
 
 /** runs.guard → 这次运行该有的提示（按发生顺序）；重新打开会话时据此补上（运行中的提示是事件流里来的） */
-export function guardNotices(guard: { reminded?: boolean; wrapUp?: string; askNudged?: boolean } | null | undefined): string[] {
+export function guardNotices(guard: { reminded?: boolean; wrapUp?: string; askNudged?: boolean; toolNudged?: string } | null | undefined): string[] {
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
+  if (guard.toolNudged === "intent") out.push(NOTICE_TOOL);
+  else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
   else if (guard.wrapUp === "max_turns") out.push(NOTICE_FINAL_TURNS);
@@ -74,4 +78,22 @@ export const ASK_REMINDERS: Texts = {
   zh: "（提醒：你说要先问清信息，请现在调用 ask_user 提问；如果不需要问，直接给出答案。）",
   en: "(Reminder: you said you would ask for some details first. Call ask_user now to ask them; if you do not need to ask, give the answer directly.)",
   ja: "（リマインダー：先にいくつか確認すると書きました。今 ask_user を呼んで質問してください。質問が不要なら、そのまま回答してください。）",
+};
+
+/**
+ * 说要出卡片 / 调用某个工具却没调，或者模型生成的工具调用没有送达（只回来几个字、输出 tokens 却多得多）时补的一轮提醒
+ * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
+ * 走查的假模型按「（提醒：…）」整段剥掉。
+ */
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts } = {
+  intent: {
+    zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。）",
+    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly.)",
+    ja: "（リマインダー：カードを表示する、またはツールを呼ぶと書きましたが、このターンではツールを呼んでいません。今すぐ呼び出してください。カードなら show_card を呼びます。不要なら、そのまま回答してください。）",
+  },
+  swallowed: {
+    zh: "（提醒：你上一条回复里的工具调用没有送达，我们只收到了文字。请现在重新发出那次工具调用；如果不需要调用，直接给出答案。）",
+    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly.)",
+    ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。）",
+  },
 };

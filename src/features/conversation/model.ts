@@ -18,7 +18,7 @@ import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
 import { splitForwardedName } from "./labels";
 import { referenceStepName } from "./references";
-import { failureReason, firstSentence } from "./stepSummary";
+import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
 import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
 import { joinList, t } from "@/lib/i18n";
@@ -674,7 +674,6 @@ export { firstSentence };
 
 export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
-  const firstFailed = steps.find((s) => s.status === "error");
   return {
     count: steps.length,
     names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
@@ -682,8 +681,6 @@ export function summarizeSteps(steps: Step[]) {
     failed: steps.filter((s) => s.status === "error").length,
     /** 重复调用、平台直接复用了之前结果的步骤数（运行保护） */
     reused: steps.filter((s) => s.reused !== undefined).length,
-    // HTTP 错误写人话（「找不到这个对象（404）」），不把平台返回的原始 JSON 摆在摘要里
-    firstError: firstFailed ? { name: firstFailed.name, reason: failureReason(firstFailed.result) } : null,
   };
 }
 

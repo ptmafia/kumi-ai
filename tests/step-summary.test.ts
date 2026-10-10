@@ -38,11 +38,10 @@ test("stepSummary：成功、未完成、等待确认、非 HTTP 的失败", () 
   assert.equal(stepSummary(step({ status: "error", result: "沙箱路径无效：/x 不存在。请确认目录。" })), "Google Sheets · 读取表格失败：沙箱路径无效：/x 不存在。");
 });
 
-test("收起的步骤组：失败原因也用人话（不再把原始 JSON 摆出来）", () => {
-  assert.deepEqual(summarizeSteps([step({ status: "error", result: RAW })]).firstError, { name: "Google Sheets · 读取表格", reason: "找不到这个对象（404）" });
+test("收起的步骤组：只写失败数，不摆失败原因，也不摆原始 JSON", () => {
   const html = renderToStaticMarkup(h(StepGroup, { steps: [step({ status: "error", result: RAW })], settled: true }));
-  assert.match(html, /Google Sheets · 读取表格失败：找不到这个对象（404）/);
-  assert.doesNotMatch(html, /NOT_FOUND/);
+  assert.match(html, /1 个失败/);
+  assert.doesNotMatch(html, /找不到这个对象|NOT_FOUND/);
 });
 
 test("展开的步骤：先一句摘要和平台的说明，原始参数与返回折叠在「查看原始数据」里", async () => {

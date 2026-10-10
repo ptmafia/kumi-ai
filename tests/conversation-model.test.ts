@@ -354,7 +354,7 @@ test("M8 buildTurns：实时工具结果与历史 toolResult 用同一套取文�
 
 test("summarizeSteps：数量、前两项名称、总耗时、失败数", () => {
   const s = (name: string, durationMs: number | undefined, status = "done") => ({ kindLabel: "工具", name, durationMs, status }) as any;
-  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1, reused: 0, firstError: { name: "C", reason: "" } });
+  assert.deepEqual(summarizeSteps([s("A", 200), s("B", 800), s("C", 100, "error")]), { count: 3, names: "工具 A、工具 B", durationMs: 1100, failed: 1, reused: 0 });
   assert.equal(summarizeSteps([s("A", undefined)]).durationMs, null);
 });
 

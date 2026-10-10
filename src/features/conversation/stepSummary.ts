@@ -69,12 +69,6 @@ export function httpReason(status: number): string {
   return t("{reason}（{status}）", { reason, status });
 }
 
-/** 失败原因：HTTP 错误翻成人话，其余取原文第一句 */
-export function failureReason(result: string | undefined): string {
-  const http = parseHttpFailure(result);
-  return http ? httpReason(http.status) : firstSentence(result);
-}
-
 export function stepSummary(step: Pick<Step, "name" | "status" | "result"> & { toolName?: string; reused?: number }): string {
   // 运行保护：与第 N 步完全相同的调用，没有再执行
   if (step.status === "done" && step.reused !== undefined) return t("{name}：与第 {n} 步完全相同，没有再执行，直接复用了那一步的结果", { name: step.name, n: step.reused });

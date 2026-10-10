@@ -11,7 +11,8 @@ import { t } from "@/lib/i18n";
 const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
 const STATUS_TEXT: Record<StepStatus, string> = { running: t("进行中"), done: t("完成"), error: t("失败"), awaiting: t("等待确认"), stopped: t("未完成") };
 
-function StatusDot({ status }: { status: StepStatus }) {
+/** neutral：收起的步骤组摘要用——有步骤失败也不标红（失败标记只在展开后的那一步上），只用灰色的完成标记 */
+function StatusDot({ status, neutral = false }: { status: StepStatus; neutral?: boolean }) {
   // 运行中是一个静态的小点：「在做什么、多久了」写在署名后面的状态行里，全屏只有那一处在动（docs/ui-patterns.md「运行中与等待」）
   if (status === "running")
     return (
@@ -25,6 +26,12 @@ function StatusDot({ status }: { status: StepStatus }) {
     awaiting: "bg-warn-bg text-warn-fg",
     stopped: "bg-neutral-bg text-neutral-fg",
   }[status];
+  if (neutral)
+    return (
+      <span className={cn(DOT, "bg-neutral-bg text-neutral-fg")} role="img" aria-label={STATUS_TEXT.done}>
+        <Check strokeWidth={3} />
+      </span>
+    );
   return (
     <span className={cn(DOT, cls)} role="img" aria-label={STATUS_TEXT[status]}>
       {status === "done" ? <Check strokeWidth={3} /> : status === "error" ? <X strokeWidth={3} /> : status === "awaiting" ? <span className="text-micro font-bold">!</span> : <Minus strokeWidth={3} />}
@@ -151,19 +158,13 @@ export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: St
             type="button"
             aria-expanded={false}
             onClick={() => setExpanded(true)}
-            className={cn(
-              "-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
-              sum.failed ? "text-err-fg" : "text-ink-3 hover:text-ink-2",
-            )}
+            className="-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
           >
-            <StatusDot status={sum.failed ? "error" : stopped ? "stopped" : active ? "running" : "done"} />
+            {/* 摘要统一中性色：「N 个失败」与其他计数同色同字重，不让人以为整个运行失败了；失败标记与原因在展开后那一步上 */}
+            <StatusDot status={stopped ? "stopped" : active ? "running" : "done"} neutral={!!sum.failed && !stopped && !active} />
             <span className="truncate" title={[head, ...tail].join(" · ")}>{[head, ...tail].join(" · ")}</span>
             <ChevronRight className="size-3.5 shrink-0" />
           </button>
-          {/* K-37：失败原因直接写出来，不用展开才看到 */}
-          {sum.firstError && sum.firstError.reason && (
-            <p className="m-0 pl-6 text-caption break-words text-err-fg">{t("{name}失败：{reason}", { name: sum.firstError.name, reason: sum.firstError.reason })}</p>
-          )}
         </div>
       </Collapse>
       <Collapse open={open}>

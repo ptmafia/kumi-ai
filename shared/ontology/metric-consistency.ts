@@ -110,6 +110,8 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
   let labeled = 0;
   let consistent = 0;
   const platform = new Set<string>();
+  /** 本体里查出来的对象属性（query_objects 等）有自己的业务含义，名字里碰巧带指标名（「累计订单数」）也不是平台自报的数 */
+  const ontologyRead = (stepId: string) => ["query_objects", "describe_ontology", "resolve_entity"].includes(lookup(stepId)?.tool ?? "");
   if (!vocab.length) return { labeled, consistent, platformSteps: [] };
   /** 一个值是不是指标族里 compute_metric 结果的 value / previous；同时记下引用的非指标步骤 */
   const check = (v: unknown, family: Set<string>, refs: string[], depth = 0): boolean => {
@@ -137,7 +139,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     labeled++;
     const refs: string[] = [];
     if (check(c.value, familyOf(ms, vocab), refs)) consistent++;
-    else if (ms.some((m) => m.perspective === "ours")) for (const r of refs) platform.add(r);
+    else if (ms.some((m) => m.perspective === "ours")) for (const r of refs) if (!ontologyRead(r)) platform.add(r);
   }
   for (const r of rowRefs) {
     const ms = matchMetrics(r.label, vocab);
@@ -149,7 +151,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     labeled += n;
     const inner = r.ref.map ? r.ref.map[r.key] : `/${r.key}`;
     if (s?.ok && s.metric && familyOf(ms, vocab).has(s.metric.name) && typeof inner === "string" && VALUE_KEYS.has(lastToken(inner))) consistent += n;
-    else if (s?.ok && !s.metric && ms.some((m) => m.perspective === "ours")) platform.add(stepId);
+    else if (s?.ok && !s.metric && ms.some((m) => m.perspective === "ours") && !ontologyRead(stepId)) platform.add(stepId);
   }
   return { labeled, consistent, platformSteps: [...platform] };
 }

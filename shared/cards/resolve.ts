@@ -26,7 +26,8 @@ import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, 
 /** 一个可以当出处的步骤：value 是结果文本按 JSON 解析后的值（解析不了为 undefined），text 是原文 */
 /** card：这一步是 show_card（卡片本身不是数据；写进 sources 时由调用方忽略） */
 /** metric：这一步是本体指标（compute_metric）的结果，带口径出处（server/engine/cards/sources.ts） */
-export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string; card?: boolean; metric?: CardSourceMetric };
+/** tool：这一步是哪个工具（本体查出来的对象属性不算平台自报字段，见 cardMetricConsistency） */
+export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string; card?: boolean; metric?: CardSourceMetric; tool?: string };
 export type SourceLookup = (stepId: string) => StepSource | undefined;
 
 type Resolved = { value: number | null; ok: boolean };

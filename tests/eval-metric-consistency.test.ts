@@ -83,6 +83,16 @@ test("卡片：表格整行引用按行数计；标了我方口径指标名却�
   assert.deepEqual(platform, { labeled: 1, consistent: 0, platformSteps: ["call_i"] });
 });
 
+test("卡片：本体里查出来的对象属性（「累计订单数」）不算平台自报字段，不标平台口径", () => {
+  const q: StepSource = { stepId: "call_q", label: "查询对象", tool: "query_objects", ok: true, text: "", value: { rows: [{ customer_id: "1", orders_count: 2 }] } };
+  const r = cardMetricConsistency(
+    spec({ type: "table", title: "新客", data: { columns: [{ key: "id", label: "客户编号", type: "text" }, { key: "n", label: "累计订单数", type: "number" }], rows: { $ref: "call_q#/rows", map: { id: "/customer_id", n: "/orders_count" } } } }),
+    (id) => (id === "call_q" ? q : lookup(id)),
+    VOCAB,
+  );
+  assert.deepEqual(r.platformSteps, []);
+});
+
 test("回答：指标名后面的数字在 compute_metric 结果里 → 一致；版本号、日期、计数不算；万按显示精度比", () => {
   const computed = [metricResultNumbers(metricResult)!, metricResultNumbers(spendResult)!];
   assert.deepEqual(textMetricConsistency("双 11 期间 ROAS（平台口径 v1）：Meta 3，Google Ads 2。", VOCAB, computed), { labeled: 2, consistent: 2 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, Network, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { Bot, ChevronRight, Network, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
-import { loadOntology, loadOverview } from "./api";
+import { loadOntology, loadOverview, openOntologyAssistant } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
 import { useBenchmarkQuestions } from "./benchmark";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
@@ -99,10 +99,16 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             }
             action={
               editable ? (
-                <Button onClick={() => setStarting(true)} data-ontology-start>
-                  <Sparkles />
-                  {t("用营销起步模板开始")}
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button onClick={() => setStarting(true)} data-ontology-start>
+                    <Sparkles />
+                    {t("用营销起步模板开始")}
+                  </Button>
+                  <Button variant="secondary" onClick={() => void openOntologyAssistant(load)} data-ontology-assistant>
+                    <Bot />
+                    {t("让本体构建助手搭建")}
+                  </Button>
+                </div>
               ) : undefined
             }
           />

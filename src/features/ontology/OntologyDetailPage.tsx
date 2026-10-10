@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
+import { ArrowLeft, Bot, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { ONTOLOGY_TABS, type OntologyTab } from "@/app/routes";
@@ -17,7 +17,7 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { deleteOntology, downloadDefinition, loadOntology } from "./api";
+import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt, openOntologyAssistant } from "./api";
 import { ImportDialog } from "./ImportDialog";
 import { ImportDataDialog } from "./ImportDataDialog";
 import { ConsentsSection } from "./ConsentsPanel";
@@ -199,6 +199,12 @@ export function OntologyDetailPage({
           }
           titleActions={
             <>
+              {detail.canEdit && (
+                <Button variant="secondary" onClick={() => void openOntologyAssistant(load, ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
+                  <Bot />
+                  {t("让助手完善")}
+                </Button>
+              )}
               {publishable && (
                 <span title={blocked ?? undefined} className="inline-flex">
                   <Button onClick={() => setPending("publish")} disabled={!!blocked} data-ontology-publish>

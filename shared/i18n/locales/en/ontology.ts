@@ -1,6 +1,10 @@
 // 英文：本体（docs/superpowers/specs/2026-10-10-ontology-design.md）的译文（键 = 简体中文源文案）。
 // 多个任务并行追加：只在末尾追加，不重排。
+import templates from "./ontology-templates.ts";
+
 const dict: Record<string, string> = {
+  // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
+  ...templates,
   // ── M2-6：基准问题与发布门槛 ──
   "基准问题：{answerable} / {total} 道能回答（{rate}）": "Benchmark questions: {answerable} of {total} can be answered ({rate})",
   " · 另有 {n} 道同意存储后可答": " · {n} more after data storage consent",
@@ -1644,6 +1648,10 @@ const dict: Record<string, string> = {
   // ── M2-10 补充：个人信息属性的查询限制 ──
   "「{name}」是个人信息，不能按它排序": "\"{name}\" is personal information and can't be used for sorting",
   "「{name}」是个人信息，不能按它分组统计": "\"{name}\" is personal information and can't be used for grouping",
-  "「{name}」是个人信息，只能计数，不能算最大、最小这类值": "\"{name}\" is personal information: it can only be counted, not used for max, min, or similar values"
+  "「{name}」是个人信息，只能计数，不能算最大、最小这类值": "\"{name}\" is personal information: it can only be counted, not used for max, min, or similar values",
+  "让助手完善": "Refine with the builder",
+  "让本体构建助手搭建": "Build with the ontology builder",
+  "也可以让本体构建助手按你接入的平台一步步搭建：缺哪个平台的数据，就在对话里直接接上。": "Or let the ontology builder build it step by step from the platforms you've connected. If a platform's data is missing, you can hook it up right in the conversation.",
+  "接着完善本体「{name}」（{id}）：": "Continue refining the ontology \"{name}\" ({id}): "
 };
 export default dict;

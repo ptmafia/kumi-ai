@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { FileJson, ShoppingBag, Building2 } from "lucide-react";
+import { Bot, FileJson, ShoppingBag, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusPill } from "@/components/StatusPill";
 import { t } from "@/lib/i18n";
 import { ImportDialog } from "./ImportDialog";
+import { openOntologyAssistant } from "./api";
 
 /**
  * 「用营销起步模板开始」（设计 §3.1、计划 M2-8）的入口。
@@ -45,10 +46,15 @@ export function StartDialog({ onClose, onImported }: { onClose: () => void; onIm
             ))}
           </ul>
           <p className="m-0 text-ui text-ink-2">{t("现在可以先导入一份定义（JSON 文件）：导入后是共享核心的草稿，检查无误再发布。")}</p>
+          <p className="m-0 text-ui text-ink-2">{t("也可以让本体构建助手按你接入的平台一步步搭建：缺哪个平台的数据，就在对话里直接接上。")}</p>
         </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>
             {t("取消")}
+          </Button>
+          <Button variant="secondary" onClick={() => void openOntologyAssistant(() => onClose())} data-ontology-assistant>
+            <Bot />
+            {t("让本体构建助手搭建")}
           </Button>
           <Button onClick={() => setImporting(true)} data-ontology-import>
             <FileJson />

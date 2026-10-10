@@ -271,16 +271,17 @@ test("SQL 快照：过滤、槽位、参数顺序", () => {
 });
 
 test("SQL 快照：一跳聚合编成相关子查询", () => {
+  // LEFT JOIN：没有存储行的 live 对端也计入（与写入时的 JS 求值一致）
   const sq = compile("sqlite", "sum(link.budgets, amount, amount > this.spend) <= daily_budget");
   assert.equal(
     sq.sql,
-    `COALESCE((SELECT COALESCE(SUM(oo1."n1"), 0) FROM "onto_links" ol1 JOIN "onto_objects" oo1 ON oo1."id" = ol1."toId" AND oo1."deletedAt" IS NULL WHERE ol1."workspaceId" = o."workspaceId" AND ol1."link" = ? AND ol1."fromId" = o."id" AND ol1."deletedAt" IS NULL AND COALESCE(oo1."n1" > json_extract(o."value", '$."spend"'), FALSE)) <= o."n1", FALSE)`,
+    `COALESCE((SELECT COALESCE(SUM(oo1."n1"), 0) FROM "onto_links" ol1 LEFT JOIN "onto_objects" oo1 ON oo1."id" = ol1."toId" WHERE ol1."workspaceId" = o."workspaceId" AND ol1."link" = ? AND ol1."fromId" = o."id" AND ol1."deletedAt" IS NULL AND (oo1."id" IS NULL OR oo1."deletedAt" IS NULL) AND COALESCE(oo1."n1" > json_extract(o."value", '$."spend"'), FALSE)) <= o."n1", FALSE)`,
   );
   assert.deepEqual(sq.params, ["initiative_budgets"]);
   const pg = compile("postgres", "exists(link.budgets)");
   assert.equal(
     pg.sql,
-    `EXISTS (SELECT 1 FROM "onto_links" ol1 JOIN "onto_objects" oo1 ON oo1."id" = ol1."toId" AND oo1."deletedAt" IS NULL WHERE ol1."workspaceId" = o."workspaceId" AND ol1."link" = CAST($1 AS TEXT) AND ol1."fromId" = o."id" AND ol1."deletedAt" IS NULL)`,
+    `EXISTS (SELECT 1 FROM "onto_links" ol1 LEFT JOIN "onto_objects" oo1 ON oo1."id" = ol1."toId" WHERE ol1."workspaceId" = o."workspaceId" AND ol1."link" = CAST($1 AS TEXT) AND ol1."fromId" = o."id" AND ol1."deletedAt" IS NULL AND (oo1."id" IS NULL OR oo1."deletedAt" IS NULL))`,
   );
 });
 

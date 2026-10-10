@@ -81,9 +81,13 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
   const chk = await publishCheck(ctx, "core");
   assert.deepEqual(chk.problems.map((p) => p.code), []);
   const bs = await benchmarkStatus(ctx, "core", { draft: true });
-  assert.equal(bs.answerability.total, 11);
+  // GA4 还没接入：它的 2 道题「接入 GA4 后可答」，和「同意存储后可答」的 1 道一样不计入分母（主会话裁定 2026-10-11）
+  assert.equal(bs.answerability.total, 9);
   assert.equal(bs.answerability.excluded, 1);
+  assert.equal(bs.answerability.awaitingPlatform, 2);
+  assert.deepEqual(bs.answerability.byPlatform, [{ platform: "GA4", n: 2 }]);
   assert.equal(bs.answerability.answerable, 9);
+  assert.ok(chk.warnings.some((w) => w.code === "benchmark_platform" && w.params?.platform === "GA4" && w.params?.n === 2));
   const r = await publish(ctx, "core");
   assert.equal(r.v, 1);
   const promo = (await listOntologies(ctx, "zh")).scenarios.find((x) => x.slug === "promo")!;
@@ -125,4 +129,25 @@ test("GA4 接通后清单写「再套一次模板」；再套一次：只补 GA4
   assert.ok(r.detail.data.draft.types.some((t) => t.name === "session_daily"));
   const again = await applyTemplate(ctx, "dtc", {}, "zh");
   assert.equal(again.changes, 0);
+});
+
+test("DTC 只接 Meta 也能发布：Shopify / GA4 的题「接入后可答」不计入分母，发布确认写清另有几道接入哪个平台后可答", async () => {
+  const { ctx: c2 } = await seedWorkspace({ workspaceId: "ws_onto_tpl_meta", userId: "u_tpl_meta", name: "Meta only" });
+  await addFakeIntegrations(c2, fake, ["meta"]);
+  const r = await applyTemplate(c2, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
+  assert.deepEqual(r.included, ["meta"]);
+  const chk = await publishCheck(c2, "core");
+  assert.deepEqual(chk.problems.map((p) => p.code), [], JSON.stringify(chk.problems));
+  const bs = await benchmarkStatus(c2, "core", { draft: true });
+  const a = bs.answerability;
+  assert.ok(a.awaitingPlatform > 0);
+  assert.ok(a.byPlatform.some((x) => x.platform === "Shopify"));
+  assert.ok(a.rate === null || a.rate >= 0.8, `可答率 ${a.rate}`);
+  // 答不了的只剩定义本身的缺口；接入平台后可答的题不出现在「答不了」里
+  for (const c of a.cases.filter((x) => x.status === "needs_platform")) assert.equal(c.reasons.length, 0);
+  const w = chk.warnings.filter((x) => x.code === "benchmark_platform");
+  assert.ok(w.length >= 1);
+  assert.ok(w.every((x) => typeof x.params?.platform === "string" && Number(x.params?.n) > 0));
+  const pub = await publish(c2, "core");
+  assert.equal(pub.v, 1);
 });

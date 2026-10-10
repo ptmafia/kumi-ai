@@ -31,7 +31,16 @@ export function benchmarkLine(s: BenchmarkStatus | null | undefined): { text: st
   if (!a || a.rate === null) return null;
   const head = t("基准问题：{answerable} / {total} 道能回答（{rate}）", { answerable: a.answerable, total: a.total, rate: ratePct(a.rate) });
   const tail = a.excluded ? t(" · 另有 {n} 道同意存储后可答", { n: a.excluded }) : "";
-  return { text: head + tail, low: a.rate < BENCHMARK_GATE };
+  // 只是平台还没接入的题：不计入分母，写清接入哪个平台后可答（主会话裁定 2026-10-11）
+  const platforms = (a.byPlatform ?? []).map((x) => t(" · 另有 {n} 道接入 {platform} 后可答", { n: x.n, platform: x.platform })).join("");
+  return { text: head + tail + platforms, low: a.rate < BENCHMARK_GATE };
+}
+
+/** 数据接入清单上面的一句：「另有 2 道接入 GA4 后可答，发布时不算进可答率」；没有平台能多回答题时 null */
+export function platformWaitLine(items: { kind: string; label: string; questions: string[] }[]): string | null {
+  const list = items.filter((x) => x.kind === "platform" && x.questions.length);
+  if (!list.length) return null;
+  return list.map((x) => t("另有 {n} 道接入 {platform} 后可答，发布时不算进可答率", { n: x.questions.length, platform: x.label })).join(t("；"));
 }
 
 /** 总览用：这个本体能回答的基准问题（已发布的看已发布定义，没发布过看草稿）；读不到时是 undefined（退回按定义举例） */

@@ -16,7 +16,7 @@ import type { AgentConfig } from "../../shared/types.ts";
 import { BENCHMARK_GATE, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
-import { benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
+import { GATE_PLATFORM, benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
 import { getOntology, ontologyData } from "./defs.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { buildStateOf, pendingLine } from "../../shared/ontology/build/progress.ts";
@@ -48,7 +48,7 @@ export type OntologyChecks = {
   layer: "core" | "scenario";
   problems: string[];
   warnings: string[];
-  benchmark: { rate: number | null; answerable: number; total: number; excluded: number; failures: { caseId: string; question: string; reasons: string[]; step?: number }[] };
+  benchmark: { rate: number | null; answerable: number; total: number; excluded: number; awaitingPlatform: number; byPlatform: { platform: string; n: number }[]; failures: { caseId: string; question: string; reasons: string[]; step?: number }[] };
   items: ChecklistItem[];
   card: { type: "checklist"; title: string; data: { items: ChecklistItem[] } };
 };
@@ -71,7 +71,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   if (!bench.questions.length) items.push({ id: "benchmark", text: tr(ITEM_NO_BENCHMARK), detail: back(8), severity: "medium" });
   else if (r.rate !== null) {
     const below = r.rate < BENCHMARK_GATE;
-    const detail = [below && layer === "core" ? tr(ITEM_BENCHMARK_GATE, { gate: ratePct(BENCHMARK_GATE) }) : "", r.excluded ? tr(ITEM_EXCLUDED, { n: r.excluded }) : ""].filter(Boolean).join(tr("；"));
+    const detail = [below && layer === "core" ? tr(ITEM_BENCHMARK_GATE, { gate: ratePct(BENCHMARK_GATE) }) : "", r.excluded ? tr(ITEM_EXCLUDED, { n: r.excluded }) : "", ...r.byPlatform.map((x) => tr(GATE_PLATFORM, { n: x.n, platform: x.platform }))].filter(Boolean).join(tr("；"));
     items.push({ id: "benchmark", text: tr(ITEM_BENCHMARK, { answerable: r.answerable, total: r.total, rate: ratePct(r.rate) }), ...(detail ? { detail } : {}), severity: below ? (layer === "core" ? "high" : "medium") : "low" });
   }
   // 对账（M2-4 reconcile_totals 记在草稿 build.reconcile）：只看共享核心；超出容差时核心拦发布
@@ -101,7 +101,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
     layer,
     problems,
     warnings,
-    benchmark: { rate: r.rate, answerable: r.answerable, total: r.total, excluded: r.excluded, failures: failures.map((c) => ({ caseId: c.caseId, question: c.input, reasons: c.reasons.map((x) => tr(x.message, x.params)), ...(c.step ? { step: c.step } : {}) })) },
+    benchmark: { rate: r.rate, answerable: r.answerable, total: r.total, excluded: r.excluded, awaitingPlatform: r.awaitingPlatform, byPlatform: r.byPlatform, failures: failures.map((c) => ({ caseId: c.caseId, question: c.input, reasons: c.reasons.map((x) => tr(x.message, x.params)), ...(c.step ? { step: c.step } : {}) })) },
     items,
     card: { type: "checklist", title: tr(CHECKS_TITLE), data: { items } },
   };

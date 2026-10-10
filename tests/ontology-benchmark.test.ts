@@ -244,3 +244,32 @@ test("本体构建助手的工具：save_benchmark_questions 写基准问题、r
   await run(plain.id);
   assert.ok(!tools.includes("run_ontology_checks") && !tools.includes("save_benchmark_questions"));
 });
+
+test("答不了的原因写业务名称（类型标题 + 一句说明），不写技术名；只是平台没接入的题「接入 X 后可答」、不计入分母", async () => {
+  const { checkAnswerability } = bench;
+  const def = dtcCore();
+  def.types = def.types.filter((t) => t.name !== "session_daily" && t.name !== "marketing_initiative");
+  def.links = def.links.filter((l) => l.from !== "marketing_initiative" && l.to !== "marketing_initiative");
+  const cases = [
+    { id: "a", input: "上周的访问从哪来", ontologyRefs: { types: ["session_daily"], metrics: [] } },
+    { id: "b", input: "双 11 各渠道 ROAS", ontologyRefs: { types: ["marketing_initiative"], metrics: ["platform_roas"] } },
+    { id: "c", input: "上周花了多少钱", ontologyRefs: { types: [], metrics: ["spend"] } },
+  ];
+  const r = checkAnswerability(def, { layer: "core", slug: "core", core: null }, cases);
+  const a = r.cases.find((c) => c.caseId === "a")!;
+  assert.equal(a.status, "needs_platform");
+  assert.deepEqual(a.platforms, ["GA4"]);
+  assert.deepEqual(r.byPlatform, [{ platform: "GA4", n: 1 }]);
+  assert.equal(r.awaitingPlatform, 1);
+  assert.equal(r.total, 2);
+  const b = r.cases.find((c) => c.caseId === "b")!;
+  assert.equal(b.status, "unanswerable");
+  const p = b.reasons[0].params;
+  assert.notEqual(p.name, "marketing_initiative");
+  assert.match(String(p.name), /营销活动/);
+  assert.ok(String(p.description ?? "").length > 0);
+  assert.doesNotMatch(JSON.stringify(r.cases.flatMap((c) => c.reasons)), /session_daily|marketing_initiative/);
+  // 纯函数：不给提示时退回名字
+  const plain = answerability(def, { layer: "core", slug: "core" }, [cases[0]], {});
+  assert.deepEqual(plain.cases[0].reasons[0].params, { question: "上周的访问从哪来", name: "session_daily" });
+});

@@ -17,7 +17,12 @@ import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from ".
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
-import { answerability, BENCHMARK_GATE, ratePct, type Answerability, type BenchmarkCase, type MetricAvailabilityMap, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { answerability, BENCHMARK_GATE, ratePct, type Answerability, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { mergeDefs } from "../../shared/ontology/merge.ts";
+import { platformLabel } from "../../shared/ontology/labels.ts";
+import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+import { PACKS, packSettingDefaults } from "./packs/index.ts";
+import { templateCore, templateOf, type MarketingTemplate } from "./templates/index.ts";
 import { isMetricReuse, emptyDef, type Layer, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { NameScope } from "../../shared/ontology/names.ts";
 import { coreRow, getOntology, ontologyData, patchOntology, publishedOf } from "./defs.ts";
@@ -87,9 +92,99 @@ export function availabilityOf(def: OntologyDef, scope: NameScope): MetricAvaila
   return out;
 }
 
-/** 一份定义对一组题的可答性 */
+// ── 缺的类型 / 指标：是不是某个平台还没接入；业务名称 ──
+
+/** 定义里的标题像哪种语言（缺的类型的标题按同一种语言写） */
+function localeOfDef(def: OntologyDef): Locale {
+  const text = def.types.map((t) => t.title ?? "").join("");
+  if (/[぀-ヿ]/.test(text)) return "ja";
+  if (/[一-鿿]/.test(text)) return "zh";
+  return text ? "en" : "zh";
+}
+
+/** 草稿像哪个营销起步模板（与 templates/apply.ts 的 templateOfDef 同一判断）：有交易是 B2B，有营销活动是 DTC */
+function templateFor(def: OntologyDef): MarketingTemplate | null {
+  if (def.types.some((x) => x.name === "deal")) return templateOf("b2b");
+  if (def.types.some((x) => x.name === "marketing_initiative")) return templateOf("dtc");
+  return null;
+}
+
+const fullCache = new Map<string, OntologyDef>();
+/** 「全部平台都接上」时的完整定义：模板（四个平台都就绪）或四个映射包合起来。只用来认平台与取标题 */
+function fullDef(t: MarketingTemplate | null, locale: Locale): OntologyDef {
+  const key = `${t?.id ?? "packs"}:${locale}`;
+  const hit = fullCache.get(key);
+  if (hit) return hit;
+  const platforms = t ? t.platforms.map((p) => p.platform) : PACKS.map((p) => p.platform as StandardPlatform);
+  const settings = Object.assign({}, ...platforms.map((p) => packSettingDefaults(p)));
+  let def: OntologyDef;
+  try {
+    def = t
+      ? templateCore(t, { platforms: Object.fromEntries(platforms.map((p) => [p, p])), settings, locale, timezone: "UTC", currency: "USD" })
+      : PACKS.reduce((d, pk) => mergeDefs(d, pk.fragment({ integration: pk.platform, settings, locale, timezone: "UTC", currency: "USD" })), emptyDef());
+  } catch {
+    def = emptyDef();
+  }
+  fullCache.set(key, def);
+  return def;
+}
+
+/** 一个类型来自哪些平台（映射包的来源） */
+const platformsOfType = (def: OntologyDef, name: string): string[] => [
+  ...new Set((def.types.find((x) => x.name === name)?.sources ?? []).map((s) => s.pack?.platform as string | undefined).filter((p): p is string => !!p && p !== "unknown")),
+];
+
+/**
+ * 可答性的两个提示（主会话裁定 2026-10-11）：
+ * - platformFor：缺的类型 / 指标在「全部平台都接上」的定义里有、而且只来自现在定义里还没有的平台 → 「接入 X 后可答」，不计入分母；
+ *   模板自己的部分（营销活动等团队维护的类型、我方口径的指标）缺了仍是定义的缺口。
+ * - labelFor：缺的类型 / 指标的标题与说明（业务名称，不写技术名）。
+ */
+export function refHints(def: OntologyDef, scope: NameScope): AnswerabilityOptions {
+  const base = scope.layer === "core" ? def : (scope.core ?? def);
+  const locale = localeOfDef(base);
+  // 认不出模板时（例如营销活动也还没有）按 DTC、B2B 依次找
+  const t = templateFor(base);
+  const fulls = (t ? [t] : [templateOf("dtc"), templateOf("b2b")]).map((x) => fullDef(x, locale));
+  const full = fulls.find((f) => f.types.length) ?? fullDef(null, locale);
+  const typeIn = (name: string) => fulls.map((f) => f.types.find((x) => x.name === name)).find(Boolean);
+  const metricIn = (name: string) => fulls.map((f) => f.metrics.find((x) => !isMetricReuse(x) && (x as MetricDef).name === name) as MetricDef | undefined).find(Boolean);
+  const present = new Set([...def.types, ...(scope.core?.types ?? [])].flatMap((t) => (t.sources ?? []).map((s) => s.pack?.platform as string | undefined).filter((p): p is string => !!p)));
+  const metricTypes = (name: string): string[] => {
+    const m = full.metrics.find((x) => !isMetricReuse(x) && (x as MetricDef).name === name) as MetricDef | undefined;
+    if (!m) return [];
+    return [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x).flatMap((n) => full.measures.filter((x) => x.name === n).map((x) => x.on));
+  };
+  /** 缺的类型都只来自还没接入的平台时，返回这些平台；有一个是模板自己的（团队维护）或平台已在定义里却缺了，就是定义的缺口 */
+  const missingPlatforms = (types: string[]): string[] => {
+    const out = new Set<string>();
+    for (const t of types) {
+      if (def.types.some((x) => x.name === t) || scope.core?.types.some((x) => x.name === t)) continue;
+      const ps = platformsOfType(full, t).filter((p) => !present.has(p));
+      if (!ps.length) return [];
+      for (const p of ps) out.add(p);
+    }
+    return [...out];
+  };
+  return {
+    platformFor: (kind, name) => {
+      const ps = kind === "type" ? missingPlatforms([name]) : missingPlatforms(metricTypes(name));
+      return ps.length ? ps.map((p) => platformLabel(p as StandardPlatform, p)).join(" / ") : null;
+    },
+    labelFor: (kind, name): RefLabel | null => {
+      if (kind === "type") {
+        const ty = typeIn(name);
+        return ty ? { title: ty.title || name, ...(ty.description ? { description: ty.description } : {}) } : null;
+      }
+      const m = metricIn(name);
+      return m ? { title: m.title || name, ...(m.description ? { description: m.description } : {}) } : null;
+    },
+  };
+}
+
+/** 一份定义对一组题的可答性（接入平台后可答、同意存储后可答都不计入分母；原因写业务名称） */
 export function checkAnswerability(def: OntologyDef, scope: NameScope, cases: BenchmarkCase[]): Answerability {
-  return answerability(def, scope, cases, availabilityOf(def, scope), kindOf);
+  return answerability(def, scope, cases, availabilityOf(def, scope), kindOf, refHints(def, scope));
 }
 
 export type BenchmarkRunView = { id: string; status: string; draft: boolean; total: number; done: number; passed: number; failed: number; passRate: number | null; createdAt: number; finishedAt: number | null };
@@ -185,6 +280,7 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
 export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），共享核心要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
 export const GATE_WARN = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），低于 {gate}。可以照样发布，但这些题 Agent 还答不了");
 export const GATE_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
+export const GATE_PLATFORM = msg("另有 {n} 道接入 {platform} 后可答，不算在内");
 export const GATE_NONE = msg("还没有基准问题。下一步：让本体构建助手写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
 
 export const RECONCILE_BLOCK = msg("和平台对账超出容差：{items}。下一步：让本体构建助手找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
@@ -223,7 +319,10 @@ async function answerabilityGate(input: PublishCheckInput, sys: Context, a: Awai
   const cases = await casesOf(sys, setId);
   if (!cases?.length) return { warnings: [issue("benchmark_none", "benchmark", GATE_NONE, undefined, "warn")] };
   const r = checkAnswerability(input.next, { layer: input.ontology.layer, slug: input.ontology.slug, core: input.core }, cases);
-  const extra = r.excluded ? [issue("benchmark_excluded", "benchmark", GATE_EXCLUDED, { n: r.excluded }, "warn")] : [];
+  const extra = [
+    ...(r.excluded ? [issue("benchmark_excluded", "benchmark", GATE_EXCLUDED, { n: r.excluded }, "warn")] : []),
+    ...r.byPlatform.map((x) => issue("benchmark_platform", "benchmark", GATE_PLATFORM, { n: x.n, platform: x.platform }, "warn")),
+  ];
   if (r.rate === null || r.rate >= BENCHMARK_GATE) return extra.length ? { warnings: extra } : undefined;
   const block = input.ontology.layer === "core" && input.kind === "publish";
   const params = { answerable: r.answerable, total: r.total, rate: ratePct(r.rate), gate: ratePct(BENCHMARK_GATE) };

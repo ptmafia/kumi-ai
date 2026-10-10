@@ -9,6 +9,7 @@ import { ONTOLOGY_DATA_EVENT } from "./importModel";
 import { SectionHead } from "./parts";
 import { NextButton } from "./ProblemNote";
 import { ACCESS_STATUS, accessHeadline, continuePrefill, loadDataAccess, type DataAccessItem } from "./templateModel";
+import { platformWaitLine } from "./benchmark";
 
 /**
  * 起步后的下一步（计划 M2-8）：共享核心还没发布过时，概览最上面写两条路——检查后发布，或交给本体构建助手接着搭（口径、营销活动分组、基准问题）。
@@ -63,6 +64,11 @@ export function DataAccessSection({ def, onTemplate, onUpload, refreshKey }: { d
   return (
     <section aria-labelledby="ontology-data-access" data-ontology-data-access className="flex flex-col gap-3">
       <SectionHead title={t("数据接入")} description={t("要回答这些问题还缺什么。按接上后能多回答的问题排序，每项点一下就能开始。")} />
+      {platformWaitLine(items) && (
+        <p data-ontology-access-waiting className="m-0 text-caption text-ink-2">
+          {platformWaitLine(items)}
+        </p>
+      )}
       <ul id="ontology-data-access" className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
         {items.map((x) => (
           <li key={x.key} data-ontology-access={x.key} className="flex flex-col gap-2 border-b border-divider px-4 py-3 last:border-b-0">

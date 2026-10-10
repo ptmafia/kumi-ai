@@ -19,6 +19,8 @@ const status = (o: Partial<BenchmarkStatus> = {}): BenchmarkStatus => ({
     answerable: 2,
     total: 3,
     excluded: 1,
+    awaitingPlatform: 0,
+    byPlatform: [],
     cases: [
       { caseId: "a", input: "", status: "answerable", reasons: [] },
       { caseId: "b", input: "", status: "unanswerable", reasons: [], step: 6 },
@@ -46,5 +48,13 @@ test("发布确认框的一行：可答率、同意存储后可答的题数；�
   const line = benchmarkLine(status())!;
   assert.equal(line.text, "基准问题：2 / 3 道能回答（67%） · 另有 1 道同意存储后可答");
   assert.equal(line.low, true);
-  assert.equal(benchmarkLine(status({ answerability: { rate: null, answerable: 0, total: 0, excluded: 0, cases: [] } })), null);
+  assert.equal(benchmarkLine(status({ answerability: { rate: null, answerable: 0, total: 0, excluded: 0, awaitingPlatform: 0, byPlatform: [], cases: [] } })), null);
+});
+
+test("接入平台后可答：确认框写「另有 N 道接入 X 后可答」；数据接入清单上面写一句", async () => {
+  const { platformWaitLine } = await import("../src/features/ontology/benchmark.ts");
+  const s = status({ answerability: { ...status().answerability, awaitingPlatform: 2, byPlatform: [{ platform: "GA4", n: 2 }] } });
+  assert.match(benchmarkLine(s)!.text, / · 另有 2 道接入 GA4 后可答$/);
+  assert.equal(platformWaitLine([{ kind: "platform", label: "GA4", questions: ["a", "b"] }, { kind: "platform", label: "Google Ads", questions: [] }, { kind: "upload", label: "营销活动", questions: ["c"] }]), "另有 2 道接入 GA4 后可答，发布时不算进可答率");
+  assert.equal(platformWaitLine([]), null);
 });

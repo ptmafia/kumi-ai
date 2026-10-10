@@ -253,7 +253,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **进度与暂定项**（`shared/ontology/build/progress.ts`）：第 0–10 步的名字、`BuildState`、`progressLine`（「第 6 步 · 口径 · 已决定 12 / 约 22」）、`pendingLine`（用户选了「先按推荐，之后再看」的题）；会话页头（`src/features/conversation/buildProgress.ts`）读最近一次 `update_build_progress` / `get_ontology` 的结果显示进度，暂定项进 `run_ontology_checks` 的检查卡。
 - **对账进门槛**（`shared/ontology/build/reconcile-record.ts`）：发布检查在事务里不能调平台，所以只读草稿里记下的最近一次对账；共享核心有超出容差的项时 `reconcile_out` 拦发布，场景 / 自动应用只提醒；检查卡另写「还没和平台对账」「对账之后定义又改过」。
 - **人能看懂**：技能把「每个类型、属性、关系、指标、约束都要有业务说明」写成硬规则；`get_ontology` 的 `needsDescription`（`undescribed(def)`，比 `lint_no_description` 多查属性）不为空时让助手先补说明再往下走。提问规则沿用 M2-6 的 `decisionFormProblems`。
-- **入口**：本体总览空状态「让本体构建助手搭建」、起步对话框、核心页 / 场景页「让助手完善」（预填「接着完善本体「{name}」（{id}）：」），都调 `src/features/ontology/api.ts` 的 `openOntologyAssistant`（照 `openIntegrationAssistant`：回首页选中助手、预填输入框，第一条消息发出时建会话）。
+- **入口**：本体总览空状态「让本体构建助手搭建」、起步对话框、概览主行动区「去接数据」（预填缺哪些平台、要传哪些表格，`overviewModel.connectPrefill`）与「交给构建助手继续」、核心页 / 场景页「让助手完善」（预填「接着完善本体「{name}」（{id}）：」），都调 `src/features/ontology/api.ts` 的 `openOntologyAssistant`（照 `openIntegrationAssistant`：回首页选中助手、预填输入框，第一条消息发出时建会话）。
 **上传文件导入与个人信息同意**（计划 §F.2「缺什么传什么」，M2-10；接口见 [API.md](API.md)「上传文件导入与个人信息同意」）——缺内部数据（营销活动清单、预算、线下销售、达人名单）时，把表格一次性导入成人工维护的实例，不做定时同步：
 - 管线 `server/ontology/import.ts`：读文件（首页附件 / 会话附件 / 资产库表格，`tabular.ts` 的 `parseTableFile` 读整张表）→ 画像与映射建议、映射检查一律用上面「构建用的确定性能力」（`profileTable` / `suggestColumnMapping` / `checkMapping`，不另打分）→ 单元格整理（`shared/ontology/import.ts` 的 `coerceCell`：数字、日期、真假用 `build/values.ts` 识别，选项用 `optionMatcher`，没带时区的时间按本体时区）→ `normalizeObject` 校验、按主键查已有实例、跑约束（`checkObject`，不写库）出预览 → 确认后每 200 行一批 `insertObject` / `updateObject`（`via: { import }`，版本记录 `origin: import`），进度、计数、错误样例存在 `onto_sync_runs`（`source: import:<类型>`，`counts` 是 JSON），失败可续传。画像认出的敏感信息列不导入，合计行跳过。
 - 个人信息同意 `server/ontology/consents.ts`：只有工作空间所有者（登录用户）能同意、撤回；同意写 `onto_consents`（工作空间内递增的 `version`、`scope`、当时的同意书 `text`）。没撤回的同意覆盖的（本体, 类型, 属性）：`classifyChange` 不再归 owner（仍必须评审）、`validateDef` 不再报 `native_pii`，所以发布不拦；每次含个人信息的导入都写一条带文件、列、行数的同意。不是所有者发起时导入挂起、站内通知所有者，文件转存进资产文件同一个内容寻址存储（`storeAssetBytes`，不过期；`retention.ts` 的无主文件回收把等待中 / 导入中 / 中断的导入算作引用），所有者同意后按发起人的身份执行；导入完成或被拒绝后 `releaseBlob` 立即删掉（还被资产引用时保留），记审计。撤回：属性不再被任何同意覆盖时，从这个类型的全部实例里清掉这些值（槽位一起清，版本记录写「已清除」），主键里有它的实例整条彻底删除。
@@ -299,7 +299,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **saveChangeSet**：`saveDraft` 写场景（或核心）部分与设置、拆出的核心部分写进核心草稿；记下「Agent 提出的」（草稿 `build.proposed[变更 id] = { hash, by, via, sessionId }`，不进定义哈希）；只新增、能套到已发布版本上的条目随即 `autoApply` 成一个新版本（本体已发布、自动应用开着；发布不了就留在草稿里）。审计 `ontology.changes.save`。
 - **评审**：复用评审单（`reviews.ts`）。清单卡片按组评；评审单关闭时按卡片类型调关闭钩子（`registerReviewCloseHook`），本体的钩子把每组结论写进草稿 `reviewed[变更 id] = { verdict, hash, comment?, reviewId }`——只写内容哈希没变的条目，不依赖模型；会话里发起的结论照常写回会话。本体页「待处理」可以不经会话发起评审（`startCardReview`，`sessionId: ""`，同一个本体同时一张）。能发布的人可以直接「通过」，编辑者可以「撤回修改」（反操作恢复成已发布的样子）；个人信息复用 M2-10 的所有者同意（`/ontology/consents`、`/consents/request`）。
 - **发布检查**：Agent 提出、必须评审（口径、身份、划分、动作、个人信息）、没评审通过的条目拦发布（`needs_review`）；人自己改的不拦，内容改过之后提议记录与评审结论都作废。
-- **待处理数**：`pendingOverview`——要人处理的变更（必须评审没通过、要所有者同意、被退回、检查变化放进草稿待处理的）加上检查变化里不带变更的发现；资产摘要的 `pending`（总览核心卡「待处理 N 项」）与概览「待处理」是同一个数。
+- **待处理数**：`pendingOverview`——要人处理的变更（Agent 提出、必须评审还没通过的——与发布门槛 `blocking` 同一条；要所有者同意、被退回、检查变化放进草稿待处理的；人自己套模板、导入、手改的不算，计划 M2-9）加上检查变化里不带变更的发现；资产摘要的 `pending`（总览核心卡「待处理 N 项」）与概览「待处理」是同一个数。
 
 ## 国际化
 

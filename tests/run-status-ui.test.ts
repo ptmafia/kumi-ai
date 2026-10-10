@@ -259,3 +259,61 @@ test("试用会话按「工作空间 + 人 + Agent」记在本机：刷新后接
     delete (globalThis as any).localStorage;
   }
 });
+
+// ---- 走查偶发失败（fix/run-status-flaky）：署名计时与 15 秒说明各用各的 setInterval、各记各的阶段开始，
+// 说明已经按自己的时钟到了 15 秒、署名的时钟还没走到 → 同一屏上「这一步比较慢」配「· 14 秒」。
+test("同一阶段的计时与说明共用一个时钟：后挂上的也拿同一个 now、每一下同时走；对齐阶段开始的整秒；不在走时是当前时间", async () => {
+  const { createTickers, formatElapsed, waitHint } = await import("../src/features/conversation/runActivity.ts");
+  let t0 = 10_000;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let seq = 0;
+  const clock = {
+    now: () => t0,
+    setTimeout: (fn: () => void, ms: number) => (timers.set(++seq, { at: t0 + ms, fn }), seq),
+    clearTimeout: (h: unknown) => void timers.delete(h as number),
+  };
+  // 把时间拨到 to，途中到点的定时器按时刻顺序触发
+  const advance = (to: number) => {
+    for (;;) {
+      const due = [...timers.entries()].filter(([, x]) => x.at <= to).sort((x, y) => x[1].at - y[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]);
+      t0 = due[1].at;
+      due[1].fn();
+    }
+    t0 = to;
+  };
+  const tickers = createTickers(clock);
+  const start = 9_700; // 阶段开始（服务端时间），比挂上时早 0.3 秒
+  const status: number[] = [];
+  const hint: number[] = [];
+  const offA = tickers.subscribe(start, (n) => status.push(n));
+  advance(10_400); // 0.4 秒后说明那一行才挂上
+  const offB = tickers.subscribe(start, (n) => hint.push(n));
+  assert.equal(tickers.now(start), 10_000, "后挂上的拿到的是共用的 now，不是自己的当前时间");
+  advance(start + 15_000);
+  assert.deepEqual(status.slice(0, 2), [10_700, 11_700], "对齐阶段开始的整秒（start + 1 秒、+ 2 秒……）");
+  assert.equal(status.at(-1), start + 15_000, "第 15 秒那一刻就更新");
+  assert.deepEqual(hint, status, "每一下两边拿到同一个值");
+  const n = hint.at(-1)! - start;
+  assert.ok(waitHint(n) && formatElapsed(n) === "15 秒", "说明出现的那一刻，计时写 15 秒");
+  offA();
+  offB();
+  assert.equal(timers.size, 0, "没人订阅就停");
+  t0 = 99_000;
+  assert.equal(tickers.now(start), 99_000, "不在走时是当前时间");
+});
+
+test("阶段开始时刻：同一阶段只定一次（之后 since 变了也不动）；换阶段重算；运行结束清掉，下一次同名阶段重新算", async () => {
+  const { nextPhaseStart } = await import("../src/features/conversation/runActivity.ts");
+  const act = (key: string, since: number | null) => ({ kind: "think" as const, text: "", key, since, waiting: false });
+  let s = nextPhaseStart(null, act("think", null), 100);
+  assert.deepEqual(s, { key: "think", at: 100 }, "不知道开始时间：用看到它的时刻");
+  s = nextPhaseStart(s, act("think", 5_000), 200);
+  assert.equal(s?.at, 100, "同一阶段不跟着 since 变");
+  s = nextPhaseStart(s, act("tool:s1", 300), 400);
+  assert.equal(s?.at, 300, "换阶段用服务端时间");
+  s = nextPhaseStart(s, null, 500);
+  assert.equal(s, null, "运行结束清掉");
+  assert.equal(nextPhaseStart(s, act("think", 9_000), 600)?.at, 9_000, "下一次运行的「正在思考」不沿用上一次的开始时刻");
+});

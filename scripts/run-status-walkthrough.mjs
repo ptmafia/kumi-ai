@@ -1,7 +1,7 @@
 // 运行中与等待走查（docs/ui-patterns.md「运行中与等待」，计划 docs/superpowers/plans/2026-10-09-run-status.md）：
 // 在临时数据目录上启动生产构建，模型是脚本里的假 OpenAI 兼容服务，按用户消息里的标记控时：
 //   [慢首字] 首字前等 2.5 秒、中途停顿 1.5 秒 · [工具] 调一个 1.5 秒的工具再回答 · [慢工具 N] 调一个 N 毫秒的工具 ·
-//   [推理] 先推理 3 秒 · [确认] 调要确认的工具 · [失败] 模型报错 · [停止] 慢慢输出（中途点停止）· [子] 交给子 Agent · @ 点名另一个 Agent ·
+//   [推理] 先推理 5.2 秒 · [确认] 调要确认的工具 · [失败] 模型报错 · [停止] 慢慢输出（中途点停止）· [子] 交给子 Agent · @ 点名另一个 Agent ·
 //   [循环] 每轮都发同一批 6 个计算器调用（收尾轮 tool_choice none 才回答）· [上限] 每轮算一个新数（最大轮数 3）· [上限硬] 收尾轮也不肯停
 // 检查：
 //   1. 署名在发送瞬间出现（含 @ 点名、子 Agent 的状态行）；第一个字前后，署名与回复的上边缘不动（逐帧采样）；
@@ -22,7 +22,7 @@
 //   RUN_STATUS_RECORD_ONLY=1：只录一段完整流程（不做断言），用来在旧构建上录「改之前」（在旧构建的目录里执行）。
 // 环境变量：CHROME_PATH、RUN_STATUS_WALK_OUT（默认 /tmp/kumi-run-status-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, readdirSync } from "node:fs";
+import { existsSync, writeFileSync, mkdirSync, mkdtempSync, renameSync, readdirSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -135,7 +135,7 @@ const server = createHttp((req, res) => {
       if (last.includes("[推理]")) {
         chunk({ role: "assistant" });
         chunk({ reasoning_content: "先看过去 8 周的边际转化……" });
-        await sleep(3200);
+        await sleep(5200);
         for (const p of ["按边际转化，", "建议自然搜索 30%、付费搜索 50%、付费社交 20%。"]) {
           chunk({ content: p });
           await sleep(200);
@@ -292,7 +292,7 @@ try {
         const prose = turn ? [...turn.querySelectorAll(".prose-chat")].at(-1) : null;
         const group = turn?.querySelector("[data-step-group-ids]");
         const actions = turn ? [...turn.querySelectorAll("[data-message-actions]")].at(-1) : null;
-        window.__samples.push({ t: performance.now(), turns: document.querySelectorAll("[data-transcript] > section").length, by: y(turn?.querySelector("[data-agent-byline]")), reply: y(prose), text: prose?.textContent?.length ?? 0, groupH: group?.getBoundingClientRect().height ?? null, actions: y(actions), actionsH: actions?.getBoundingClientRect().height ?? null, state: actions?.getAttribute("data-message-actions") ?? null });
+        window.__samples.push({ t: performance.now(), turns: document.querySelectorAll("[data-transcript] > section").length, by: y(turn?.querySelector("[data-agent-byline]")), reply: y(prose), replyBottom: prose ? prose.getBoundingClientRect().bottom + (sc?.scrollTop ?? 0) : null, text: prose?.textContent?.length ?? 0, groupH: group?.getBoundingClientRect().height ?? null, actions: y(actions), actionsH: actions?.getBoundingClientRect().height ?? null, state: actions?.getAttribute("data-message-actions") ?? null });
         if (window.__sampling) requestAnimationFrame(tick);
       };
       window.__sampling = true;
@@ -391,6 +391,8 @@ try {
       await sleep(400);
       // 只看新的这一轮（发送前的样本是上一轮）
       const all = await sampleStop();
+      // 逐帧样本落盘：偶发失败时能看到是哪一帧、正文多长（fix/run-status-flaky 就是靠它找到原因的）
+      writeFileSync(join(out, "samples-首字前后.json"), JSON.stringify(all));
       const turns = Math.max(...all.map((x) => x.turns));
       const s = all.filter((x) => x.turns === turns);
       const bys = s.filter((x) => x.by !== null).map((x) => x.by);
@@ -403,7 +405,11 @@ try {
       const done = act.filter((x) => x.state === "true");
       check(reserved.length > 0 && done.length > 0, "没有采到预留与完成两种操作行");
       const lastRes = reserved.at(-1);
-      check(Math.abs(done[0].actions - lastRes.actions) < 0.6 && Math.abs(done[0].actionsH - lastRes.actionsH) < 0.6, `完成时操作行位置或高度变了：${JSON.stringify(lastRes)} → ${JSON.stringify(done[0])}`);
+      // 比的是操作行相对正文底边的位置，不是绝对位置：服务端脱敏缓冲会扣住末尾一段没遇到空白的文字（server/redact.ts），
+      // 到文本块结束才和完成一起发出；那一帧正文可能多出一行，操作行跟着下移是正文变长，不是「完成时操作行变了」。
+      // 负载高时最后一个增量与完成落在同一帧的概率变大，以前比绝对 y 就偶发失败（fix/run-status-flaky）。正文本身动没动由上面的回复上边缘与 CLS 管。
+      const gap = (x) => x.actions - x.replyBottom;
+      check(Math.abs(gap(done[0]) - gap(lastRes)) < 0.6 && Math.abs(done[0].actionsH - lastRes.actionsH) < 0.6, `完成时操作行相对正文的位置或高度变了：${JSON.stringify(lastRes)} → ${JSON.stringify(done[0])}`);
       const after = await docRects();
       notes.push(`首字前后：署名 y=${firstBy}，回复 y=${replies[0]}，操作行 ${lastRes.actionsH}px 预留 → ${done[0].actionsH}px；CLS=${after.cls.toFixed(4)}`);
       check(after.cls < 0.02, "CLS 太大：" + after.cls);
@@ -446,15 +452,16 @@ try {
     await step("推理-正在深入思考-思考了N秒", async () => {
       await send("[推理] 下个月的预算怎么分？");
       await until(async () => /正在深入思考/.test((await docRects()).bylineText), 8000, "正在深入思考");
-      await until(async () => /· 3 秒/.test((await docRects()).bylineText), 6000, "3 秒计时");
+      // 推理 5.2 秒：计时从第 3 秒起可见 2 秒多（以前推理 3.2 秒，「· 3 秒」只露 0.2 秒，轮询慢一点就错过）
+      await until(async () => /· [345] 秒/.test((await docRects()).bylineText), 8000, "3 秒后的计时");
       await shot("推理中-带计时");
       await idle(sid);
       await p.locator("[data-reasoning-line]").last().waitFor();
       const t = await p.locator("[data-reasoning-line]").last().innerText();
-      check(/思考了 [34] 秒/.test(t), "推理时长不对：" + t);
+      check(/思考了 [56] 秒/.test(t), "推理时长不对：" + t);
       await p.reload();
       await box().waitFor();
-      check(/思考了 [34] 秒/.test(await p.locator("[data-reasoning-line]").last().innerText()), "刷新后「思考了 N 秒」不见了");
+      check(/思考了 [56] 秒/.test(await p.locator("[data-reasoning-line]").last().innerText()), "刷新后「思考了 N 秒」不见了");
       await shot("推理结束-思考了N秒");
     });
 
@@ -557,11 +564,22 @@ try {
       // 模型 90 秒才出第一个字：「正在思考… · N 秒」、15 秒说明、60 秒换一句；中间换三种尺寸 × 三种语言量几何
       await send("[慢首字 90000] 把最近 90 天的数据好好想一想");
       await until(async () => /正在思考/.test((await docRects()).bylineText), 3000, "正在思考");
-      await until(async () => /· 3 秒/.test((await docRects()).bylineText), 6000, "3 秒计时");
-      await until(async () => (await p.locator("[data-run-hint]").count()) > 0, 20000, "15 秒说明");
-      check(/完成后侧栏会标出来/.test(await p.locator("[data-run-hint]").innerText()), "15 秒说明不对");
+      await until(async () => /· ([3-9]|1[0-4]) 秒/.test((await docRects()).bylineText), 8000, "3 秒后的计时");
+      // 15 秒说明出现的那一刻，同一次读取里看署名计时（说明与计时共用一个时钟，必须已经到 15 秒）；
+      // 以前先等说明、再单独读一次署名，中间隔着另一次往返，又和产品里两个各走各的定时器叠在一起，偶发「· 14 秒」
+      let at15 = null;
+      await until(async () => {
+        at15 = await p.evaluate(() => {
+          const hint = document.querySelector("[data-run-hint]");
+          const by = [...document.querySelectorAll("[data-agent-byline]")].at(-1);
+          return hint ? { hint: hint.textContent ?? "", by: by?.textContent ?? "" } : null;
+        });
+        return !!at15;
+      }, 20000, "15 秒说明");
+      check(/完成后侧栏会标出来/.test(at15.hint), "15 秒说明不对");
+      // 上限 19：轮询间隔与一次往返在负载下最多几百毫秒，留到 4 秒的余量
+      check(/· 1[5-9] 秒/.test(at15.by), "说明出现时署名计时不对（应 ≥ 15 秒）：" + at15.by);
       await until(hintVisible, 3000, "15 秒说明在窗口里看得见").catch(async () => check(false, "15 秒说明不在窗口里看得见的地方：" + JSON.stringify(await hintBox())));
-      check(/· 1[5-9] 秒/.test((await docRects()).bylineText), "15 秒时计时不对：" + (await docRects()).bylineText);
       await shot("15秒说明");
       const SIZES = [
         [1280, 800],

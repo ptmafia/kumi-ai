@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Bot, ChevronRight, FileJson, MessageSquareText, MessagesSquare, Network, PlugZap, Rocket, Settings2, Sparkles } from "lucide-react";
+import { Bot, ChevronRight, ClipboardCheck, FileJson, MessageSquareText, MessagesSquare, Network, PlugZap, Rocket, Settings2, Sparkles } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,7 @@ export function OverviewTab({
   onPublish,
   onImportData,
   pending,
+  blocking = 0,
   manage,
 }: {
   detail: OntologyDetail;
@@ -57,6 +58,8 @@ export function OverviewTab({
   onImportData?: (type: string) => void;
   /** 「待处理」（本体变更清单，计划 M2-5）：放在主行动区下面 */
   pending?: ReactNode;
+  /** 待处理里拦着发布的条数（Agent 提出、还没通过）：主按钮先去处理它们 */
+  blocking?: number;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
 }) {
@@ -69,8 +72,9 @@ export function OverviewTab({
     loadVersions(ref).then(setVersions, () => setVersions([]));
   }, [ref, detail.data.v]);
   const unpublished = status.key === "draft" || status.key === "dirty";
-  /** 基准问题：没修改时看已发布定义，否则看草稿（发布前能回答几道） */
-  const bench = useBenchmarkStatus(status.key === "empty" ? null : ref, unpublished, refreshKey);
+  /** 基准问题：现在（已发布的版本）能回答几道、可以问哪些；有修改时另看草稿（发布后能回答几道） */
+  const benchNow = useBenchmarkStatus(detail.data.v > 0 ? ref : null, false, refreshKey);
+  const benchDraft = useBenchmarkStatus(status.key !== "empty" && unpublished ? ref : null, true, refreshKey);
   /** 数据接入清单：主行动区的「还缺」和下面的清单共用（共享核心、编辑者） */
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
 
@@ -109,10 +113,15 @@ export function OverviewTab({
   const blocked = publishBlockedReason(detail);
   const gaps = gapItems(access);
   const agents = detail.boundAgents;
-  const plan = heroPlan({ status: status.key, canEdit: detail.canEdit, canPublish: detail.canPublish && !!onPublish, gaps: gaps.length, agents: agents.length });
+  const plan = heroPlan({ status: status.key, canEdit: detail.canEdit, canPublish: detail.canPublish && !!onPublish, gaps: gaps.length, agents: agents.length, blocking });
+  // 可以问的：已发布的版本能回答的（没发布过时按草稿举例，问题不可点）
+  const bench = detail.data.v > 0 ? benchNow : benchDraft;
   const questions = askableQuestions(bench ? answerableQuestions(bench) : undefined, access);
-  const a = bench?.answerability;
-  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, answerable: a && a.rate !== null ? a.answerable : null, total: a && a.rate !== null ? a.total + (a.awaitingPlatform ?? 0) + (a.excluded ?? 0) : null });
+  const count = (b: typeof bench) => {
+    const a = b?.answerability;
+    return a && a.rate !== null ? { a: a.answerable, total: a.total + (a.awaitingPlatform ?? 0) + (a.excluded ?? 0) } : null;
+  };
+  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, now: detail.data.v > 0 ? count(benchNow) : null, after: unpublished ? count(benchDraft) : null });
   const unlock = gaps.reduce((n, x) => n + x.questions.length, 0);
 
   const run: Record<HeroAction, () => void> = {
@@ -120,17 +129,19 @@ export function OverviewTab({
     connect: () => void openOntologyAssistant(() => {}, connectPrefill(gaps)),
     ask: () => agents[0] && askAgent(agents[0].id, questions?.[0] ?? ""),
     bind: () => go({ name: "agents" }),
+    review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
     assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? continuePrefill() : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
   };
-  const ICON: Record<HeroAction, typeof Rocket> = { publish: Rocket, connect: PlugZap, ask: MessageSquareText, bind: Bot, assistant: MessagesSquare };
+  const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, bind: Bot, assistant: MessagesSquare };
   const LABEL: Record<HeroAction, string> = {
     publish: t("检查并发布"),
     connect: t("去接数据"),
     ask: t("去问问题"),
     bind: t("绑定到 Agent"),
     assistant: t("交给构建助手继续"),
+    review: t("先处理待处理（{n} 项）", { n: blocking }),
   };
-  const DATA: Record<HeroAction, string> = { publish: "next-publish", connect: "next-connect", ask: "next-ask", bind: "next-bind", assistant: "next-assistant" };
+  const DATA: Record<HeroAction, string> = { publish: "next-publish", connect: "next-connect", ask: "next-ask", bind: "next-bind", assistant: "next-assistant", review: "next-review" };
   const button = (k: HeroAction, primary: boolean) => {
     const Icon = ICON[k];
     return (
@@ -146,6 +157,7 @@ export function OverviewTab({
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
     bind: t("在 Agent 编辑页的「能力 → 本体」里选上它，Agent 就按这套口径回答，点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
+    review: t("构建助手提出的口径、身份、划分和动作要先评审通过才能发布：在下面「待处理」里通过，或发起评审请同事看。"),
     ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
   };
   const actions = plan.primary ? (
@@ -214,7 +226,7 @@ function UnpublishedChanges({ detail, changes, first }: { detail: OntologyDetail
         <ChevronRight aria-hidden className={cn("size-4 transition-transform duration-fast", open && "rotate-90")} />
         {changeSummary(changes) || t("查看改了什么")}
       </button>
-      {open && <DraftDiff changes={changes} def={detail.data.draft} before={detail.data.published} />}
+      {open && <DraftDiff changes={changes} def={detail.data.draft} before={detail.data.published} hideSummary />}
     </section>
   );
 }

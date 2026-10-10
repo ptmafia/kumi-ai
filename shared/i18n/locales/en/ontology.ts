@@ -1957,6 +1957,13 @@ const dict: Record<string, string> = {
   "你能发布这个本体，通过就等于评审过了：这些修改会标为评审通过，之后可以直接发布。想让同事一起看，用「发起评审」。":
     "You can publish this ontology, so approving counts as the review: these changes are marked as approved and you can publish right after. To have teammates look first, use Request review.",
   "全部通过": "Approve all",
-  "全部通过（{n} 条）": "Approve all ({n})"
+  "全部通过（{n} 条）": "Approve all ({n})",
+  "发布后，{total} 道基准问题里能回答 {a} 道。": "Once published, it can answer {a} of {total} benchmark questions.",
+  "{total} 道基准问题里，现在能回答 {a} 道，发布后能回答 {b} 道。": "It can answer {a} of {total} benchmark questions now, and {b} once published.",
+  "先处理待处理（{n} 项）": "Handle to-dos first ({n})",
+  "构建助手提出的口径、身份、划分和动作要先评审通过才能发布：在下面「待处理」里通过，或发起评审请同事看。":
+    "Definitions, identity, grouping and actions proposed by the builder must be approved before publishing. Approve them under To do below, or request a review from teammates.",
+  "它还没有关联任何对象，下面的数字按关联的对象算，所以是 0。先把相关的对象关联进来：实例抽屉里「添加关联」，或在概览「管理 → 分组规则」按名称自动归进来。":
+    "Nothing is linked to it yet. The numbers below are calculated from linked objects, so they're 0. Link related objects first: use Add links in the object drawer, or let a grouping rule (Overview → Manage → Grouping rules) add them by name."
 };
 export default dict;

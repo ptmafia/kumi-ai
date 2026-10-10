@@ -89,10 +89,14 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
   // 名称、业务说明按参数里的当前值显示（确认卡上改过的）；正在改的时候由输入框代替
   const live = (r: ChangeItem["rows"][number]) => (r.field === CHANGE_FIELD_LABEL.title && title !== undefined ? { ...r, after: title } : r.field === CHANGE_FIELD_LABEL.description && desc !== undefined ? { ...r, after: desc } : r);
   const editingField = (r: ChangeItem["rows"][number]) => editing && !skipped && ((r.field === CHANGE_FIELD_LABEL.title && !!i.edit?.title) || (r.field === CHANGE_FIELD_LABEL.description && !!i.edit?.description));
-  const business = i.rows.filter((r) => !r.tech && !editingField(r)).map(live);
   const techRows = i.rows.filter((r) => r.tech);
   const canSkip = !!onArgs && i.arg !== undefined;
   const label = itemTitle(i, title);
+  // 新增的说明：标题就是说明的原文，下面不再把同一句话写一遍（M2-9 逐页阅读）
+  const business = i.rows
+    .filter((r) => !r.tech && !editingField(r))
+    .map(live)
+    .filter((r) => !(i.op === "add" && label.endsWith(rowValue(r.after))));
   return (
     <li data-change-item={i.id} data-skipped={skipped || undefined} className={cn("flex min-w-0 gap-2 border-b border-divider py-2 last:border-b-0", skipped && "opacity-60")}>
       {canSkip && <Checkbox className="mt-0.5" checked={!skipped} aria-label={t("保存「{name}」", { name: label })} onCheckedChange={() => onArgs!(toggleSkip(args!, i.arg!))} />}

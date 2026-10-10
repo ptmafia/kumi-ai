@@ -53,9 +53,15 @@ test("可以这样问：去掉要先上传数据才答得出的题（定义上�
   assert.deepEqual(askableQuestions(undefined, [upload]), undefined);
 });
 
-test("现在能不能用：一句话写版本、在用的 Agent、基准问题能回答几道", () => {
-  assert.equal(readinessLine({ status: "draft", v: 0, agents: 0, answerable: 9, total: 12 }), "还没发布，Agent 还用不了。12 道基准问题里，现在能回答 9 道。");
-  assert.equal(readinessLine({ status: "published", v: 1, agents: 0, answerable: 9, total: 9 }), "v1 已发布，还没有 Agent 在用。9 道基准问题里，现在能回答 9 道。");
-  assert.equal(readinessLine({ status: "published", v: 2, agents: 1, answerable: null, total: null }), "v2 已发布，1 个 Agent 在用。");
-  assert.equal(readinessLine({ status: "dirty", v: 3, agents: 2, answerable: 10, total: 11 }), "v3 在用（2 个 Agent），有修改还没发布。11 道基准问题里，现在能回答 10 道。");
+test("现在能不能用：一句话写版本、在用的 Agent、基准问题现在能回答几道（已发布的版本），有修改时再写发布后能回答几道", () => {
+  assert.equal(readinessLine({ status: "draft", v: 0, agents: 0, now: null, after: { a: 9, total: 12 } }), "还没发布，Agent 还用不了。发布后，12 道基准问题里能回答 9 道。");
+  assert.equal(readinessLine({ status: "published", v: 1, agents: 0, now: { a: 4, total: 12 }, after: null }), "v1 已发布，还没有 Agent 在用。12 道基准问题里，现在能回答 4 道。");
+  assert.equal(readinessLine({ status: "published", v: 2, agents: 1, now: null, after: null }), "v2 已发布，1 个 Agent 在用。");
+  assert.equal(readinessLine({ status: "dirty", v: 3, agents: 2, now: { a: 4, total: 12 }, after: { a: 8, total: 12 } }), "v3 在用（2 个 Agent），有修改还没发布。12 道基准问题里，现在能回答 4 道，发布后能回答 8 道。");
+  assert.equal(readinessLine({ status: "dirty", v: 3, agents: 0, now: { a: 4, total: 12 }, after: { a: 4, total: 12 } }), "v3 已发布，有修改还没发布。12 道基准问题里，现在能回答 4 道。");
+});
+
+test("有 Agent 提出、还没通过的修改拦着发布：主按钮先去处理「待处理」，不让人点进发布再被拦", () => {
+  assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 0, blocking: 14 }), { primary: "review", secondary: [] });
+  assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 0, blocking: 0 }), { primary: "publish", secondary: ["assistant"] });
 });

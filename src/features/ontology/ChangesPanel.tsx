@@ -34,7 +34,7 @@ export type ChangeListView = {
  * 被退回的带着意见。每条用业务语言写、带依据。可以整批「发起评审」（复用评审单），能发布的人可以直接「通过」，编辑者可以「撤回修改」；
  * 所有者就地「同意保存」，其他人「请所有者同意」（复用个人信息同意，M2-10）。和总览核心卡「待处理 N 项」是同一个数。
  */
-export function ChangesSection({ detail, me, onChanged }: { detail: OntologyDetail; me: string; onChanged: () => void }) {
+export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: OntologyDetail; me: string; onChanged: () => void; onBlocking?: (n: number) => void }) {
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [view, setView] = useState<ChangeListView | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -44,6 +44,8 @@ export function ChangesSection({ detail, me, onChanged }: { detail: OntologyDeta
   useEffect(() => {
     void reload();
   }, [ref, detail.data.draftHash, detail.data.v]);
+  const blockingCount = view?.counts.blocking ?? 0;
+  useEffect(() => onBlocking?.(blockingCount), [blockingCount]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!view || (!view.groups.length && !view.review && !view.findings.length)) return null;
 
   const items = view.groups.flatMap((g) => g.items);

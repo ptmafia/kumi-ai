@@ -76,6 +76,8 @@ export function OntologyDetailPage({
   /** 新建分组规则的对话框（检查变化里「看分组规则」也打开它，计划 M2-7） */
   const [grouping, setGrouping] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  /** 待处理里拦着发布的条数（ChangesSection 读到后告诉概览的主行动区） */
+  const [blocking, setBlocking] = useState(0);
   /** 上传文件导入：打开时预选的类型（全名） */
   const [importing, setImporting] = useState<{ type?: string } | null>(null);
   const load = useCallback(() => {
@@ -292,7 +294,8 @@ export function OntologyDetailPage({
               onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
               onPublish={publishable ? () => setPending("publish") : undefined}
               onImportData={onImportData}
-              pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} />}
+              pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={setBlocking} />}
+              blocking={blocking}
               manage={
                 <>
                   {isCore && detail.data.v > 0 && (

@@ -56,7 +56,8 @@ export type MappingSuggester = (columns: ColumnProfile[], type: Pick<ObjectTypeD
 // ---------------------------------------------------------------- 值的格式
 
 const EMPTY_WORDS = new Set(["", "-", "--", "—", "n/a", "na", "null", "none", "无", "（空）", "(空)", "#n/a"]);
-const isBlank = (v: Cell | undefined): boolean => v === null || v === undefined || (typeof v === "string" && EMPTY_WORDS.has(v.trim().toLowerCase()));
+/** 空单元格：空串、空白，以及「- / N/A / null / 无 / —」这类占位 */
+export const isBlank = (v: Cell | undefined): boolean => v === null || v === undefined || (typeof v === "string" && EMPTY_WORDS.has(v.trim().toLowerCase()));
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
 const PHONE = /^(\+?\d[\d\s\-()]{6,18}\d)$/;

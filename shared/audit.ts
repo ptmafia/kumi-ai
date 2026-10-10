@@ -106,6 +106,11 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.link.delete": msg("audit::解除本体关系"),
   "ontology.export": msg("audit::导出本体实例"),
   "ontology.action": msg("audit::执行本体动作"),
+  "ontology.data_import": msg("audit::上传文件导入本体实例"),
+  "ontology.data_import.request": msg("audit::请所有者同意导入含个人信息的文件"),
+  "ontology.data_import.reject": msg("audit::拒绝导入含个人信息的文件"),
+  "ontology.consent.grant": msg("audit::同意保存个人信息"),
+  "ontology.consent.revoke": msg("audit::撤回保存个人信息的同意"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

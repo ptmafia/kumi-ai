@@ -4,6 +4,7 @@
 import type { QueryColumn, QueryTarget, SystemField } from "../engine/tables/query.ts";
 import type { ColumnType } from "../../shared/tables.ts";
 import type { ObjectTypeDef, PropertyDef } from "../../shared/ontology/types.ts";
+import { MASK, isPiiProperty, maskPii } from "../../shared/ontology/pii.ts";
 
 /** 返回给调用方的实例：属性 + 系统字段 */
 export type ObjectRecord = Record<string, unknown> & {
@@ -46,17 +47,21 @@ const parse = (s: unknown): Record<string, unknown> => {
   }
 };
 
-/** 一行 onto_objects（+ 扩展值）→ 实例 */
-export function recordOf(t: Pick<ObjectTypeDef, "properties">, ext: PropertyDef[], x: Record<string, unknown>): ObjectRecord {
+/**
+ * 一行 onto_objects（+ 扩展值）→ 实例。个人信息属性（contact / personal，所有者同意后上传导入的）一律打码：
+ * 界面、导出、Agent 工具都经这里，原值不出服务端（计划 M2-10，设计 §6.2）；主键里有个人信息时 _key 也打码。
+ */
+export function recordOf(t: Pick<ObjectTypeDef, "properties"> & Partial<Pick<ObjectTypeDef, "primaryKey">>, ext: PropertyDef[], x: Record<string, unknown>): ObjectRecord {
   const value = parse(x.value);
   const extValue = parse(x.ext);
   const out: Record<string, unknown> = {};
-  for (const p of t.properties) if (!p.retired) out[p.name] = value[p.name] ?? null;
-  for (const p of ext) if (!p.retired) out[p.name] = extValue[p.name] ?? null;
+  for (const p of t.properties) if (!p.retired) out[p.name] = isPiiProperty(p) ? maskPii(p, value[p.name] ?? null) : (value[p.name] ?? null);
+  for (const p of ext) if (!p.retired) out[p.name] = isPiiProperty(p) ? maskPii(p, extValue[p.name] ?? null) : (extValue[p.name] ?? null);
+  const piiKey = (t.primaryKey ?? []).some((k) => t.properties.some((p) => p.name === k && isPiiProperty(p)));
   return {
     ...out,
     _oid: String(x.id),
-    _key: String(x.key),
+    _key: piiKey ? MASK : String(x.key),
     _type: String(x.type),
     _origin: String(x.origin),
     _version: Number(x.version),

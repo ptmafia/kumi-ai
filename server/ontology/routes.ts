@@ -10,6 +10,7 @@ import { createScenario, deleteOntology, exportDefinition, getOntology, importDe
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
 import { handleOntologyObjectsApi } from "./object-routes.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
+import { handleOntologyImportApi } from "./import-routes.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -98,6 +99,9 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       return true;
     }
   }
+
+  // ── M2-10：上传文件导入与个人信息同意（server/ontology/import-routes.ts） ──
+  if ((parts[1] === "imports" || parts[1] === "consents") && (await handleOntologyImportApi(req, res, ctx, parts, method, url, h))) return true;
 
   // ── M1-10：指标试算、实时查询、实例的关系与违反、约束的违反数（在 M1-5 之前：它们的路径更具体） ──
   if (["metrics", "live", "objects"].includes(parts[1]) || isOntologyRef(parts[1])) {

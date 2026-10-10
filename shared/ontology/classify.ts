@@ -3,7 +3,8 @@
  * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
  *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
  * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
- *   P0 里 owner 一律不能发布（同步与存储同意还没开放）。
+ *   P0 里 owner 一律不能发布（同步与存储同意还没开放）；例外：所有者已同意保存的个人信息属性（上传导入的同意，
+ *   onto_consents，计划 M2-10）不再归为 owner，按涉及个人信息归为 review。
  * - review：其余一律——指标、约束、动作、身份规则、分组规则、关系依据、个人信息分级、已有来源映射的改动、任何删除。
  */
 import { sameJson } from "./hash.ts";
@@ -82,8 +83,12 @@ export function touchesPii(c: ChangeOp): boolean {
 /** 必须评审：指标、身份、分组、动作，以及涉及个人信息的 */
 export const mustReview = (c: ChangeOp) => ["metric", "identity", "grouping", "action"].includes(c.group) || touchesPii(c);
 
-export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer: Layer): ChangeClass {
+/** 分类的附加信息：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审） */
+export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean };
+
+export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer: Layer, o: ClassifyOptions = {}): ChangeClass {
   const pubType = (name: string | undefined) => (name ? published?.types.find((t) => t.name === name) : undefined);
+  const consented = (type: string | undefined, prop: string) => !!type && !!o.piiConsented?.(type, prop);
 
   // ── owner ──
   if (c.kind === "setting") return c.name === "piiAccess" ? "owner" : "review";
@@ -91,11 +96,11 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     const v = c.value as Partial<ObjectTypeDef> | undefined;
     const origin = v?.origin ?? pubType(c.name)?.origin;
     if (origin === "source" && v?.storage === "stored") return "owner";
-    if (c.op === "add" && origin === "native" && v?.properties?.some((p) => !p.retired && isPersonalPii(p.pii))) return "owner";
+    if (c.op === "add" && origin === "native" && v?.properties?.some((p) => !p.retired && isPersonalPii(p.pii) && !consented(c.name, p.name))) return "owner";
   }
   if (c.kind === "property" && c.op !== "remove" && isPersonalPii((c.value as PropertyDef | undefined)?.pii)) {
     const t = pubType(c.type);
-    if (!t || t.origin === "native") return "owner";
+    if ((!t || t.origin === "native") && !consented(c.type, (c.value as PropertyDef).name)) return "owner";
   }
   if (c.kind === "extension" && c.op !== "remove" && isPersonalPii((c.value as PropertyDef | undefined)?.pii)) return "owner";
 

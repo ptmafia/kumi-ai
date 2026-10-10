@@ -13,7 +13,7 @@ import type { Resource } from "../../shared/types";
 import { ApiError, fail, type Context } from "../store";
 import { safeFetch, safeHeaders } from "../network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
-import { safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
+import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
 import { clientSecretOf, getCredential, markNeedsReauth, needsCredential, saveOAuthTokens, secretHeaderValues, withCredentialLock, type OAuthTokens } from "./credentials";
 import { signV4, strictUrl } from "./sigv4";
 
@@ -45,7 +45,8 @@ function buildRequest(cfg: IntegrationConfig, action: IntegrationAction, input: 
   if (!safeActionPath(action.path)) fail(400, "动作「{name}」的路径不安全，已拒绝调用", { name: action.name });
   const base = secureUrl(cfg.baseUrl);
   if (!base || base.search || base.hash) fail(400, "基础地址必须是 https 地址，不能带用户名、密码、查询参数或 #");
-  const rest: Record<string, unknown> = { ...input };
+  // 参数 schema 里的 const 一律按定义发（Shopify 固定查询之类），见 applyConstInputs
+  const rest: Record<string, unknown> = applyConstInputs(action.input, input);
   const path = action.path.replace(PLACEHOLDER, (_m, param: string) => {
     const v = rest[param];
     delete rest[param];

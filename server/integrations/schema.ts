@@ -238,6 +238,25 @@ export function safeActionPath(path: string): boolean {
   return !decoded.split("/").some((seg) => seg === "." || seg === "..");
 }
 
+/**
+ * 参数 JSON Schema 里写了 `const` 的参数在调用时强制取这个值（不论调用方传没传、传了什么）。
+ * Agent 的工具参数校验会拒绝不等于 const 的值，但不会补上没传的；应用（kumi.integrations.call）、试调用、预览查数不走那道校验。
+ * 所以统一在引擎拼请求前覆盖：例如 Shopify 的固定 GraphQL 查询（`query` 是 const），任何调用方都不能借读动作换成 mutation。
+ * 嵌套对象的 const 在调用方传了这个对象时一并覆盖；返回新对象，不改调用方的输入。
+ */
+export function applyConstInputs(schema: unknown, input: Record<string, unknown>, depth = 0): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...input };
+  const props = schema && typeof schema === "object" ? (schema as { properties?: unknown }).properties : undefined;
+  if (!props || typeof props !== "object" || depth > 8) return out;
+  for (const [name, prop] of Object.entries(props as Record<string, any>)) {
+    if (!prop || typeof prop !== "object") continue;
+    if (Object.hasOwn(prop, "const")) out[name] = structuredClone(prop.const);
+    else if (prop.properties && out[name] && typeof out[name] === "object" && !Array.isArray(out[name]))
+      out[name] = applyConstInputs(prop, out[name] as Record<string, unknown>, depth + 1);
+  }
+  return out;
+}
+
 /** 结构之外的规则（同步）：地址、认证、请求头、动作、密钥 */
 export function assertIntegrationRules(cfg: IntegrationConfig): void {
   const base = secureUrl(cfg.baseUrl);

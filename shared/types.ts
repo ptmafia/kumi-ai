@@ -76,7 +76,21 @@ export type IntegrationConfig = {
     type: IntegrationAuthType;
     in?: "header" | "query";
     name?: string;
-    oauth?: { authorizeUrl: string; tokenUrl: string; scopes: string[]; clientId: string; authParams?: Record<string, string>; tokenAuth: "body" | "basic" };
+    /**
+     * grantType：authorization_code（默认，用户授权）或 client_credentials（Client ID + Secret 直接换 token，没有授权地址，只能全空间凭据）。
+     * tokenHeader / tokenPrefix：access token 放进哪个请求头、带什么前缀；不填是 Authorization: Bearer，换了请求头没写前缀就不带前缀。
+     */
+    oauth?: {
+      grantType?: "authorization_code" | "client_credentials";
+      authorizeUrl: string;
+      tokenUrl: string;
+      scopes: string[];
+      clientId: string;
+      authParams?: Record<string, string>;
+      tokenAuth: "body" | "basic";
+      tokenHeader?: string;
+      tokenPrefix?: string;
+    };
     /** aws_sigv4：签名用的区域与服务名（不是密钥；Access Key 在凭据里） */
     aws?: { region: string; service: string };
   };

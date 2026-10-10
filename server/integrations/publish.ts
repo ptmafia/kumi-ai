@@ -28,7 +28,9 @@ export async function publishProblems(ctx: Context, r: Resource<IntegrationConfi
       if ((cfg.secretHeaders ?? []).some((h) => headerScope(cfg, h) === "workspace" && h.required !== false && !shared[h.name])) problems.push(msg("还有必填的额外请求头没有填写"));
     } else {
       const env = await getCredential(ctx, r);
-      if (!usable({ ...cfg, secretHeaders: [] }, env)) problems.push(auth === "oauth2" ? msg("工作空间还没有授权") : msg("还没有填写工作空间凭据"));
+      if (!usable({ ...cfg, secretHeaders: [] }, env)) problems.push(
+          auth !== "oauth2" ? msg("还没有填写工作空间凭据") : cfg.auth.oauth?.grantType === "client_credentials" ? msg("还没有填写 Client Secret，或令牌地址拒绝了它") : msg("工作空间还没有授权"),
+        );
       if ((cfg.secretHeaders ?? []).some((h) => h.required !== false && !env?.headers?.[h.name.toLowerCase()])) problems.push(msg("还有必填的额外请求头没有填写"));
     }
   }

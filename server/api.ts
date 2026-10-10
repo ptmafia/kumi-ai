@@ -392,6 +392,8 @@ async function activePublicLinkCount(workspaceId: string): Promise<number> {
 
 /** 系统集成的 OAuth 回调地址：发起授权与界面显示都用它（KUMI_PUBLIC_URL 优先，否则按请求的 Host） */
 const integrationRedirectUri = (req: IncomingMessage) => `${publicBaseUrl(req)}/api/integrations/oauth/callback`;
+/** 要在平台登记回调地址的集成：OAuth 授权码模式（客户端凭据没有授权页、不需要回调地址） */
+const usesRedirect = (r: Resource<IntegrationConfig>) => r.data?.auth?.type === "oauth2" && r.data.auth.oauth?.grantType !== "client_credentials";
 
 /** 卡片动作的请求体（shared/card-action.ts）：状态里的 id 由服务端按卡片校验 */
 const cardActionSchema = z
@@ -1078,7 +1080,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (parts[2] === "connection" && method === "GET") {
         const r = (await resource(ctx, parts[1], "integration")) as Resource<IntegrationConfig>;
         // OAuth：带上要在平台登记的回调地址（与发起授权时实际用的同一个，界面不自己按浏览器地址拼）
-        return send(res, { ...(await connectionOf(ctx, r)), ...(r.data?.auth?.type === "oauth2" ? { redirectUri: integrationRedirectUri(req) } : {}) });
+        return send(res, { ...(await connectionOf(ctx, r)), ...(usesRedirect(r) ? { redirectUri: integrationRedirectUri(req) } : {}) });
       }
       // OAuth 应用登记（K-02 分步设置的第 2 步）：所有者填 Client ID（写进定义，不是密钥）与 Client Secret（工作空间凭据）。
       // 换 Client ID 走集成定义更新，按 updateIntegration 的规则清空已有凭据；同一次给了 Client Secret 就存新的
@@ -1093,6 +1095,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (b.clientSecret) await setCredential(ctx, cur.id, "workspace", { clientSecret: b.clientSecret });
         await audit(ctx, "integration.oauth_app", cur.id, { clientSecret: !!b.clientSecret });
         const latest = (await resource(ctx, cur.id, "integration")) as Resource<IntegrationConfig>;
+        // 客户端凭据：填了 Secret 就立即换一次 token，Client ID / Secret 不对当场报出来（令牌地址的正文与 Secret 不进错误）
+        if (latest.data.auth.oauth?.grantType === "client_credentials") {
+          if (b.clientSecret) {
+            const { clientCredentialsToken } = await import("./integrations/engine");
+            await clientCredentialsToken(ctx, latest, "");
+          }
+          return send(res, await connectionOf(ctx, latest));
+        }
         return send(res, { ...(await connectionOf(ctx, latest)), redirectUri: integrationRedirectUri(req) });
       }
       // 发布（草稿 → 已发布）与改回草稿：要能编辑这个集成；发布前检查与通用更新同一套（server/integrations/publish.ts）

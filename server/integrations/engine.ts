@@ -4,6 +4,9 @@
 //   拼出来的地址必须仍在 baseUrl 之下（同来源、同路径前缀），动作路径在调用前再查一遍（定义校验之外的第二道防线）。
 // - 认证：api_key（请求头 / 查询参数）、bearer、basic、oauth2（过期前 60 秒刷新；有 refresh token 时 401 刷新一次再试，
 //   没有就把 401 原样交回、不动 token；刷新失败标记需要重新授权）。
+//   oauth2 的 token 默认放 Authorization: Bearer，定义可以换请求头与前缀（tokenHeader / tokenPrefix，例如 Shopify 的 X-Shopify-Access-Token）。
+//   grantType=client_credentials：用全空间信封里的 clientSecret 向令牌地址换 token 并缓存（没有 refresh token），
+//   没有 token 或过期前 60 秒重新换；401 时重新换一次再试一次；令牌地址拒绝（4xx）标记需要重新填写，5xx / 429 / 连不上只报 502。
 //   credentialScope=user 只用调用者自己的凭据，没有就 409（code integration_not_connected），绝不回落全空间。
 // - 额外密钥请求头（定义的 secretHeaders，值在凭据信封里）每次调用都带上；必填的没填 → 409。
 // - aws_sigv4：上面这些头都设好之后最后签名（server/integrations/sigv4.ts）；路径与查询串先改写成严格编码，签的与发的一致。
@@ -84,6 +87,21 @@ function setHeader(headers: Record<string, string>, name: string, value: string)
   headers[name] = value;
 }
 
+type OAuthSettings = NonNullable<IntegrationConfig["auth"]["oauth"]>;
+
+/** OAuth2 用客户端凭据换 token（client_credentials）的集成 */
+export const isClientCredentials = (cfg: Pick<IntegrationConfig, "auth">) => cfg.auth?.type === "oauth2" && cfg.auth.oauth?.grantType === "client_credentials";
+
+/**
+ * OAuth access token 的请求头：[头名, 值]。不填 tokenHeader 是 Authorization；tokenPrefix 不填时 Authorization 用 Bearer、
+ * 别的头不带前缀（Shopify：X-Shopify-Access-Token: <token>）；tokenPrefix 为空字符串表示不带前缀。
+ */
+export function oauthTokenHeader(o: Pick<OAuthSettings, "tokenHeader" | "tokenPrefix"> | undefined, token: string): [string, string] {
+  const name = o?.tokenHeader || "Authorization";
+  const prefix = o?.tokenPrefix ?? (name.toLowerCase() === "authorization" ? "Bearer" : "");
+  return [name, prefix ? `${prefix} ${token}` : token];
+}
+
 /** 把凭据放进请求（认证方式要的字段没有 → 409） */
 function applyAuth(integration: Resource<IntegrationConfig>, env: CredentialEnvelope | null, url: URL, headers: Record<string, string>): string | undefined {
   const auth = integration.data.auth;
@@ -105,7 +123,7 @@ function applyAuth(integration: Resource<IntegrationConfig>, env: CredentialEnve
       return;
     case "oauth2":
       if (!env?.oauth?.accessToken || env.needsReauth) notConnected(integration, !!env?.needsReauth);
-      setHeader(headers, "Authorization", `Bearer ${env!.oauth!.accessToken}`);
+      setHeader(headers, ...oauthTokenHeader(auth.oauth, env!.oauth!.accessToken));
       return env!.oauth!.accessToken;
     case "aws_sigv4":
       // 只检查凭据在不在；签名在所有请求头都设好之后做（signRequest）
@@ -181,13 +199,11 @@ function refreshAccessToken(ctx: Context, integration: Resource<IntegrationConfi
   const key = `${ctx.workspaceId}:${integration.id}:${who}`;
   let p = refreshing.get(key);
   if (!p) {
-    p = refreshOAuthToken(ctx, integration, used).finally(() => refreshing.delete(key));
+    p = (isClientCredentials(integration.data) ? clientCredentialsToken(ctx, integration, used) : refreshOAuthToken(ctx, integration, used)).finally(() => refreshing.delete(key));
     refreshing.set(key, p);
   }
   return p;
 }
-
-type OAuthSettings = NonNullable<IntegrationConfig["auth"]["oauth"]>;
 
 /**
  * 向令牌端点发一次表单请求（授权码换 token、刷新 token）：按 tokenAuth 放 client 凭据（body：client_id + client_secret 表单；
@@ -284,6 +300,50 @@ export async function refreshOAuthToken(ctx: Context, integration: Resource<Inte
 }
 
 /**
+ * 客户端凭据（client_credentials）换 token，跨实例串行（与 refreshOAuthToken 同一把锁）：锁内重新读信封——库里已经有一个
+ * 不是 used、又没快过期的 token（别处刚换过），直接用它；否则用 Client ID + 全空间信封里的 clientSecret 向令牌地址换一个新的、写回。
+ * used 传空字符串表示「手上没有 token」。返回新的 access token。
+ * 令牌地址拒绝（4xx，429 除外）：Client ID / Secret 不对或应用没装到账号上——标记需要重新填写并 409；连不上、5xx、429 只报 502。
+ * client secret 与令牌端点的正文绝不进错误、日志与审计。
+ */
+export async function clientCredentialsToken(ctx: Context, integration: Resource<IntegrationConfig>, used: string): Promise<string> {
+  let wrote = false;
+  const out = await withCredentialLock(ctx, integration, async (env): Promise<string | (() => never)> => {
+    if (env?.needsReauth) return () => notConnected(integration, true);
+    const clientSecret = env?.clientSecret;
+    const o = integration.data.auth.oauth;
+    if (!clientSecret || !o?.clientId) return () => notConnected(integration);
+    const current = env!.oauth;
+    if (current?.accessToken && current.accessToken !== used && !expiringSoon(current)) return current.accessToken;
+    let r: Awaited<ReturnType<typeof tokenRequest>>;
+    try {
+      r = await tokenRequest(o, clientSecret, { grant_type: "client_credentials", ...(o.scopes?.length ? { scope: o.scopes.join(" ") } : {}) });
+    } catch (e) {
+      return () => {
+        throw e;
+      };
+    }
+    if (!r || r.status >= 500 || r.status === 429) return () => fail(502, "获取「{name}」的访问令牌失败，请稍后重试", { name: integration.name });
+    const got = r.status >= 200 && r.status < 300 ? tokensFrom(r.json) : null;
+    if (!got) {
+      await markNeedsReauth(ctx, integration, current?.refreshToken);
+      const status = r.status;
+      return () =>
+        fail(409, "「{name}」的令牌地址拒绝了 Client ID 或 Client Secret（HTTP {status}），请工作空间所有者检查后重新填写", { name: integration.name, status }, { code: "integration_not_connected" });
+    }
+    // 客户端凭据没有 refresh token（平台给了也不用：过期了重新换就是）
+    const { refreshToken: _unused, ...tokens } = got;
+    const saved = await saveOAuthTokens(ctx, integration, "workspace", tokens, { expectClientSecret: clientSecret, invalidate: false });
+    wrote = saved;
+    // 换令牌期间凭据被清除或 Secret 被换掉：这次拿到的 token 也不用
+    if (!saved) return () => notConnected(integration);
+    return tokens.accessToken;
+  });
+  if (wrote) invalidateWorkspaceSecrets(ctx.workspaceId);
+  return typeof out === "string" ? out : out();
+}
+
+/**
  * 调用集成的一个动作。input 是模型 / 应用 / 试调用给的参数（已经是对象）；o.signal 是外部的取消信号（运行被停止）。
  * 返回平台的状态与响应（JSON 能解析就解析）；没连接 409，地址 / 参数不合法 400，超时 504，连不上 502。
  */
@@ -309,9 +369,19 @@ export async function callIntegration(
   for (const h of cfg.secretHeaders ?? [])
     if (h.required !== false && !extra[h.name]) fail(409, "「{name}」还没有填写请求头「{header}」", { name: integration.name, header: h.name }, { code: "integration_not_connected" });
   for (const [k, v] of Object.entries(extra)) setHeader(fixed, k, v);
+  const cc = isClientCredentials(cfg);
+  // 客户端凭据：没有 token、或快过期，先换一个（并发调用在 refreshAccessToken 里合并成一次）
+  if (cc) {
+    if (env?.needsReauth) notConnected(integration, true);
+    if (!env?.clientSecret) notConnected(integration);
+    if (!env!.oauth?.accessToken || expiringSoon(env!.oauth)) {
+      const token = await refreshAccessToken(ctx, integration, env!.oauth?.accessToken ?? "");
+      env = { ...env, oauth: { accessToken: token } };
+    }
+  }
   // 快过期就先刷新；没有 refresh token、又还没真正过期时照常用它（刷新不了，也不该提前把还能用的 token 作废）
   const canRefresh = !!env?.oauth?.refreshToken || (env?.oauth?.expiresAt ?? Infinity) <= Date.now();
-  if (cfg.auth.type === "oauth2" && env?.oauth?.accessToken && !env.needsReauth && expiringSoon(env.oauth) && canRefresh) {
+  if (!cc && cfg.auth.type === "oauth2" && env?.oauth?.accessToken && !env.needsReauth && expiringSoon(env.oauth) && canRefresh) {
     const token = await refreshAccessToken(ctx, integration, env.oauth.accessToken);
     env = { ...env, oauth: { ...env.oauth, accessToken: token, expiresAt: undefined } };
   }
@@ -342,7 +412,8 @@ export async function callIntegration(
   let { res, token } = await send(env);
   // OAuth：token 没过期但被平台拒绝（被撤销、提前失效）→ 有 refresh token 就刷新一次再试；
   // 没有 refresh token 时不动已存的 token（401 也可能只是这个接口缺权限），把平台的 401 作为 ok:false 原样交回
-  if (res.status === 401 && cfg.auth.type === "oauth2" && token && env?.oauth?.refreshToken) {
+  // 客户端凭据：没有 refresh token，重新换一个 token 再试一次（再 401 就原样交回）
+  if (res.status === 401 && cfg.auth.type === "oauth2" && token && (cc || env?.oauth?.refreshToken)) {
     await res.body?.cancel().catch(() => {});
     const fresh = await refreshAccessToken(ctx, integration, token);
     ({ res } = await send({ ...env, oauth: { ...env!.oauth!, accessToken: fresh } }));

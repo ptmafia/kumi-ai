@@ -1,0 +1,766 @@
+// 本体走查（计划 M1-11，设计 2026-10-10-ontology）：生产构建 + 假广告 / 电商平台（tests/helpers/fake-ad-platforms.ts）+ 脚本化的假模型，
+// 按「营销团队第一次使用」的旅程在真实界面上一步步走、截图、断言：
+//   1. 侧栏「本体」进入：空状态，只有一个主按钮；
+//   2. 导入 dtc-core 定义：看到差异（8 个对象类型、9 个指标全部「新增」）；发布检查发现缺集成 → 「用集成构建助手接入」带预填；
+//   3. 建好 4 个集成（POST /resources，代替集成构建助手的 save_integration）、填本体设置，发布 v1；
+//   4. 关系图；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 我方口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
+//   5. 新建营销活动「双 11」（约束拦下结束早于开始）、关联 14 个广告活动；另一个营销活动关联到第 51 个时被约束拒绝；
+//   6. Agent 编辑页「能力 → 本体」绑定共享核心、勾选动作「改预算」，保存并发布；
+//   7. 会话里问「双 11 各渠道 ROAS」：resolve_entity（confident）→ compute_metric → show_card；卡片「来源：」写口径、核对通过，点开是只读的指标抽屉；
+//   8. 调动作 onto_set_budget：先出确认卡，确认后写入；
+//   9. 评估页「指标口径一致的比例」100%。
+// 几何：1280×800 / 1280×640 / 420 宽；会话页用 walkthrough-geometry.mjs，其他页面内联检查（不横向溢出、按钮与抽屉在视口内、关系图高度、表头吸顶）。
+// 三语：zh 全流程；en / ja 再走总览、核心页、指标抽屉、会话卡片（en 里不能有汉字，[data-user-content] 除外；ja 说明文字按词组断行）。
+// 最后断言服务器日志里没有未打码的邮箱。
+// 用法：npm run build && node scripts/ontology-walkthrough.mjs（环境变量：CHROME_PATH、ONTOLOGY_WALK_OUT）
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
+import { geometry } from "./walkthrough-geometry.mjs";
+import { startFakePlatforms, seedDouble11, FAKE_IDS } from "../tests/helpers/fake-ad-platforms.ts";
+import { objectId } from "../shared/ontology/ids.ts";
+
+const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
+const out = process.env.ONTOLOGY_WALK_OUT || join("/tmp/kumi-ontology-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+mkdirSync(out, { recursive: true });
+
+// ---- 定义：夹具 dtc-core，加一个营销活动的动作「改预算」（会话里第 8 步用） ----
+const fixtureDir = mkdtempSync(join(tmpdir(), "kumi-ontowalk-def-"));
+const core = JSON.parse(readFileSync("tests/fixtures/ontology/dtc-core.json", "utf8"));
+core.actions = [
+  {
+    name: "set_budget",
+    title: "改预算",
+    description: "修改营销活动的预算",
+    on: "marketing_initiative",
+    kind: "internal",
+    op: "update",
+    parameters: { type: "object", properties: { amount: { type: "number", title: "预算" } }, required: ["amount"] },
+    effects: [{ set: { budget: "{{params.amount}}" } }],
+  },
+];
+const DEF_FILE = join(fixtureDir, "dtc-core.json");
+writeFileSync(DEF_FILE, JSON.stringify(core, null, 2));
+const PERIOD = { from: "2026-11-01", to: "2026-11-11" };
+
+// ---- 假模型：按用户消息决定调什么 ----
+const bodies = [];
+/** 假模型写的回答（会话里 Agent 的回复是用户内容，en 检查时不算漏翻） */
+const modelTexts = [];
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+const jsonOf = (s) => JSON.parse(String(s).replace(/^\[step:[^\]]+\]\s*/, ""));
+const PLATFORM = { meta: "Meta", google_ads: "Google Ads" };
+const fmt = (v) => String(Math.round(v * 100) / 100);
+function decide(j) {
+  const msgs = j.messages ?? [];
+  const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+  const user = textOf(lastUser);
+  const i = msgs.lastIndexOf(lastUser);
+  const after = msgs.slice(i + 1);
+  const results = after.filter((m) => m.role === "tool");
+  const n = results.length;
+  const call = (id, name, args) => ({ calls: [{ id, name, args }] });
+  const suffix = String(bodies.length);
+  const callId = (name) => after.flatMap((m) => m.tool_calls ?? []).find((c) => c.function?.name === name)?.id;
+  const resultOf = (name) => {
+    const id = callId(name);
+    const r = results.find((m) => m.tool_call_id === id);
+    return r ? jsonOf(textOf(r)) : null;
+  };
+  if (!(j.tools ?? []).length) return { text: /ROAS/.test(user) ? "双 11 各渠道 ROAS" : /预算|budget|予算/i.test(user) ? "改双 11 预算" : "会话" };
+  if (/ROAS/.test(user)) {
+    if (n === 0) return call(`c_r${suffix}`, "resolve_entity", { text: "双 11" });
+    if (n === 1) {
+      const r = resultOf("resolve_entity");
+      if (!r?.confident) return { text: "没能唯一确定「双 11」：" + JSON.stringify(r).slice(0, 200) };
+      return call(`c_m${suffix}`, "compute_metric", { metric: "platform_roas", groupBy: ["platform"], filters: { marketing_initiative: r.candidates[0]._oid }, period: PERIOD });
+    }
+    const m = resultOf("compute_metric");
+    const mid = callId("compute_metric");
+    if (n === 2) {
+      if (!m?.rows) return { text: "没算出来：" + JSON.stringify(m).slice(0, 300) };
+      return call(`c_c${suffix}`, "show_card", {
+        type: "kpi",
+        title: "双 11 各渠道 ROAS（平台口径）",
+        data: { items: m.rows.map((row, k) => ({ label: `${PLATFORM[row.group.platform] ?? row.group.platform} ROAS（平台口径）`, value: { $ref: `${mid}#/rows/${k}/value` } })) },
+      });
+    }
+    return { text: `选的是营销活动「双 11」。ROAS（平台口径 v1）：${m.rows.map((row) => `${PLATFORM[row.group.platform]} ${fmt(row.value)}`).join("，")}。平台口径是各平台自报的转化价值除以花费，只做参考。` };
+  }
+  if (/预算|budget|予算/i.test(user)) {
+    if (n === 0) return call(`c_r${suffix}`, "resolve_entity", { text: "双 11", type: "marketing_initiative" });
+    if (n === 1) {
+      const r = resultOf("resolve_entity");
+      return call(`c_a${suffix}`, "onto_set_budget", { object: r.candidates[0]._oid, params: { amount: 6000 } });
+    }
+    return { text: "已把营销活动「双 11」的预算改成 6000。" };
+  }
+  return { text: "好的。" };
+}
+const model = createHttp((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    const j = JSON.parse(raw || "{}");
+    bodies.push(j);
+    let step;
+    try {
+      step = decide(j);
+    } catch (e) {
+      step = { text: "假模型出错：" + e.message };
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    chunk({ role: "assistant" });
+    if (step.calls) {
+      step.calls.forEach((c, index) => chunk({ tool_calls: [{ index, id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } }] }));
+      chunk({}, "tool_calls");
+    } else {
+      modelTexts.push(step.text);
+      chunk({ content: step.text });
+      chunk({}, "stop");
+    }
+    res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+});
+await new Promise((r) => model.listen(0, "127.0.0.1", r));
+const modelBase = `http://127.0.0.1:${model.address().port}/v1`;
+
+// ---- 假平台：「双 11」数据；Shopify 订单里放一个邮箱，最后查日志里没有它 ----
+const fake = await startFakePlatforms();
+seedDouble11(fake);
+fake.shopify.orders.push({ id: "gid://shopify/Order/1001", legacyResourceId: "1001", name: "#1001", createdAt: "2026-11-03T10:00:00Z", email: "buyer@example.com", test: false, currencyCode: "CNY", totalPriceSet: { shopMoney: { amount: "199.00" } }, customer: { id: "gid://shopify/Customer/77" } });
+
+const probe = createServer();
+await new Promise((r) => probe.listen(0, "127.0.0.1", r));
+const port = probe.address().port;
+await new Promise((r) => probe.close(r));
+const base = `http://127.0.0.1:${port}`;
+const dataDir = mkdtempSync(join(tmpdir(), "kumi-ontowalk-"));
+const EMAIL = "owner@example.com";
+const PASSWORD = "onto-walk-pass-1";
+const env = walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", KUMI_PUBLIC_URL: base, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1" });
+
+const prep = await new Promise((resolve) => {
+  const c = spawn(process.execPath, ["--import", "tsx", "scripts/ontology-walk-setup.ts"], { env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: modelBase } });
+  let stdout = "";
+  let stderr = "";
+  c.stdout.on("data", (d) => (stdout += d));
+  c.stderr.on("data", (d) => (stderr += d));
+  c.on("close", (status) => resolve({ status, stdout, stderr }));
+});
+const last = (prep.stdout || "").trim().split("\n").at(-1) ?? "";
+if (prep.status !== 0 || !last.startsWith("{")) throw new Error("准备失败：" + (prep.stderr || prep.stdout).slice(-2000));
+const setup = JSON.parse(last);
+
+const server = spawn(process.execPath, ["dist/server.js", "--production"], { env, stdio: ["ignore", "pipe", "pipe"] });
+let logs = "";
+server.stdout.on("data", (d) => (logs += d));
+server.stderr.on("data", (d) => (logs += d));
+for (let i = 0; i < 150 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
+
+const VIEWPORTS = [
+  { name: "1280x800", width: 1280, height: 800 },
+  { name: "1280x640", width: 1280, height: 640 },
+  { name: "420", width: 420, height: 860 },
+];
+const errors = [];
+const notes = [];
+let shots = 0;
+let checks = 0;
+let journeySteps = 0;
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN", acceptDownloads: true });
+  const page = await ctx.newPage();
+  let LANG = "zh";
+  let current = "";
+  page.on("pageerror", (e) => errors.push(`[页面错误 ${current}] ${e}`));
+  page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)/.test(m.text()) && errors.push(`[console ${current}] ${m.text().split("\n")[0]}`));
+  const T = (zh, en, ja) => (LANG === "en" ? en : LANG === "ja" ? ja : zh);
+  const api = (method, path, body) =>
+    page.evaluate(
+      async ({ method, path, body }) => {
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      },
+      { method, path, body },
+    );
+  const ok = async (method, path, body) => {
+    const r = await api(method, path, body);
+    if (r.status >= 300) throw new Error(`${method} ${path} → ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`);
+    return r.body;
+  };
+  const shot = async (name) => page.screenshot({ path: join(out, `${String(++shots).padStart(3, "0")}-${LANG}-${name}.png`) });
+  const step = async (name, fn) => {
+    current = `${LANG} ${name}`;
+    try {
+      await fn();
+    } catch (e) {
+      errors.push(`[${LANG} ${name}] ${e.message.split("\n")[0]}`);
+      await shot(name + "-失败").catch(() => {});
+      // 调试用：WALK_FAIL_FAST=1 时第一个失败就停（后面的步骤大多依赖前面的）
+      if (process.env.WALK_FAIL_FAST) throw e;
+    }
+  };
+  /** 用户可见的旅程步骤（汇报「第一次使用的完整步骤数」） */
+  const journey = async (name, fn) => {
+    journeySteps++;
+    await step(name, fn);
+  };
+
+  /** 非会话页的几何：页面与滚动容器不横向溢出；按钮整个在视口里；对话框 / 抽屉在视口里；关系图在视口里且 ≥ 240 高；en 里没有汉字；ja 说明文字按词组断行 */
+  const geom = async (label) => {
+    checks++;
+    const r = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const out = [];
+      if (document.scrollingElement.scrollWidth > vw + 1) out.push(`页面横向滚动 ${document.scrollingElement.scrollWidth}/${vw}`);
+      for (const el of document.querySelectorAll(".overflow-y-auto")) {
+        const cs = getComputedStyle(el);
+        if (cs.overflowX !== "hidden" && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && !el.closest("[data-ontology-object-table]")) out.push(`滚动容器横向溢出 ${el.scrollWidth}/${el.clientWidth} ${String(el.className).slice(0, 60)}`);
+      }
+      const layers = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')];
+      const layer = layers.at(-1);
+      const scope = layer ?? document;
+      for (const b of scope.querySelectorAll("button, a[href]")) {
+        const rect = b.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        if (getComputedStyle(b).visibility === "hidden") continue;
+        if (b.closest('[data-slot="tabs-list"], .overflow-x-auto, .overflow-auto, [data-ontology-graph]')) continue;
+        if (rect.right > vw + 1 || rect.left < -1) out.push(`按钮出界「${(b.textContent || b.getAttribute("aria-label") || "").trim().slice(0, 20)}」 ${Math.round(rect.left)}–${Math.round(rect.right)}`);
+        if (layer && (rect.bottom > vh + 1 || rect.top < -1) && !b.closest('[data-slot="dialog-body"]') && !b.closest(".overflow-y-auto")) out.push(`对话框按钮在视口外「${(b.textContent || "").trim().slice(0, 20)}」`);
+      }
+      for (const l of layers) {
+        const rr = l.getBoundingClientRect();
+        if (rr.right > vw + 1 || rr.left < -1 || rr.bottom > vh + 1 || rr.top < -1) out.push(`对话框 / 抽屉出界 ${Math.round(rr.left)},${Math.round(rr.top)}–${Math.round(rr.right)},${Math.round(rr.bottom)}`);
+      }
+      for (const h of document.querySelectorAll("h1, h2")) {
+        const rect = h.getBoundingClientRect();
+        if (rect.width && h.scrollWidth > h.clientWidth + 1 && !h.title) out.push(`标题被截断「${h.textContent.slice(0, 20)}」`);
+      }
+      const g = document.querySelector("[data-ontology-graph]");
+      if (g && !layer) {
+        const gr = g.getBoundingClientRect();
+        if (gr.height < 240) out.push(`关系图太矮 ${Math.round(gr.height)}`);
+        if (gr.right > vw + 1 || gr.left < -1) out.push(`关系图横向出界`);
+      }
+      return out;
+    });
+    for (const x of r) errors.push(`[几何 ${LANG} ${label}] ${x}`);
+    await langCheck(label);
+  };
+  // 用户自己的内容（名字、会话标题、提问、本体作者写的标题）：不算界面漏翻；有些出现在界面句子里（「Looked for "双 11"」），检查前先去掉
+  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "共享核心", "营销活动", "所属活动", "下单客户", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
+  const langCheck = async (label) => {
+    if (LANG === "en") {
+      const han = await page.evaluate((USER_TEXT) => {
+        const strip = (s) => USER_TEXT.reduce((acc, u) => acc.split(u).join(""), s);
+        const out = [];
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const el = n.parentElement;
+          if (!el || el.closest("[data-user-content], script, style, textarea, code, [data-sonner-toaster]") || !el.getClientRects().length) continue;
+          if (/[一-鿿]/.test(strip(n.textContent))) out.push(n.textContent.trim().slice(0, 40));
+        }
+        for (const el of document.querySelectorAll("[placeholder],[aria-label],[title]"))
+          for (const a of ["placeholder", "aria-label", "title"]) {
+            const v = el.getAttribute(a);
+            if (v && /[一-鿿]/.test(strip(v)) && !el.closest("[data-user-content]") && el.getClientRects().length) out.push(`${a}=${v.slice(0, 30)}`);
+          }
+        return [...new Set(out)].slice(0, 6);
+      }, userText());
+      for (const x of han) errors.push(`[英文里有汉字 ${label}] ${x}`);
+    }
+    if (LANG === "ja") {
+      const loose = await page.evaluate(() => {
+        const found = [];
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const el = n.parentElement;
+          if (!el || !el.getClientRects().length || !/[ぁ-ヿ]/.test(n.textContent) || el.closest("[data-user-content], [data-sonner-toaster]")) continue;
+          const wb = getComputedStyle(el).wordBreak;
+          if (wb !== "auto-phrase" && wb !== "break-all") found.push(`${el.tagName.toLowerCase()}「${n.textContent.trim().slice(0, 20)}」word-break=${wb}`);
+        }
+        return [...new Set(found)].slice(0, 4);
+      });
+      for (const x of loose) errors.push(`[日文没按词组断行 ${label}] ${x}`);
+    }
+  };
+  const allViewports = async (name, prepare) => {
+    for (const v of VIEWPORTS) {
+      await page.setViewportSize({ width: v.width, height: v.height });
+      await page.waitForTimeout(300);
+      if (prepare) await prepare(v);
+      await geom(`${name} ${v.name}`);
+      await shot(`${name}-${v.name}`);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(150);
+  };
+  /** 表头吸顶：实例表格自己滚 300px 后，thead 仍在表格可视区顶部 */
+  const stickyHead = async (label) => {
+    const r = await page.evaluate(() => {
+      const box = document.querySelector("[data-ontology-object-table] .overflow-auto");
+      const th = box?.querySelector("thead");
+      if (!box || !th) return "no-table";
+      if (box.scrollHeight <= box.clientHeight + 10) return "short";
+      box.scrollTop = 300;
+      const d = Math.abs(th.getBoundingClientRect().top - box.getBoundingClientRect().top);
+      box.scrollTop = 0;
+      return d <= 2 ? "ok" : `off ${d}`;
+    });
+    checks++;
+    if (r !== "ok") errors.push(`[表头没吸顶 ${label}] ${r}`);
+  };
+  const convoViewports = async (name, prepare) => {
+    for (const v of VIEWPORTS) {
+      await page.setViewportSize({ width: v.width, height: v.height });
+      await page.waitForTimeout(300);
+      if (prepare) await prepare(v);
+      checks++;
+      for (const b of await page.evaluate(geometry)) errors.push(`[会话几何 ${LANG} ${name} ${v.name}] ${b}`);
+      await langCheck(`${name} ${v.name}`);
+      await shot(`${name}-${v.name}`);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(150);
+  };
+  const waitRun = async (runId, statuses = ["running", "awaiting_approval"]) => {
+    for (let i = 0; i < 600; i++) {
+      const r = await api("GET", `/runs/${runId}`);
+      if (r.status === 200 && !statuses.includes(r.body.status)) return r.body;
+      await page.waitForTimeout(100);
+    }
+    throw new Error("运行没有结束");
+  };
+  const integrations = fake.integrations();
+  const addIntegration = async (p) => ok("POST", "/resources", { kind: "integration", name: integrations[p].name, data: integrations[p].data, secret: integrations[p].secret });
+
+  // ---- 登录
+  await page.goto(base);
+  await page.locator('input[type="email"]').fill(EMAIL);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL(/#\//, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(800);
+
+  // =========================== zh：第一次使用的完整旅程 ===========================
+  await journey("01 侧栏进入本体：空状态只有一个主按钮", async () => {
+    await page.getByRole("button", { name: "本体", exact: true }).first().click();
+    await page.waitForURL(/#\/ontology$/, { timeout: 10000 });
+    await page.getByText("还没有本体").first().waitFor({ timeout: 10000 });
+    const start = page.locator("[data-ontology-start]");
+    await start.waitFor();
+    const mainButtons = await page.locator("main button:visible").count();
+    if (mainButtons !== 1) errors.push(`[01] 空状态应只有一个按钮，实际 ${mainButtons}`);
+    await allViewports("01-总览-空状态");
+  });
+
+  await journey("02 导入 dtc-core：差异 8 个对象类型、9 个指标全部新增", async () => {
+    await page.locator("[data-ontology-start]").click();
+    await page.locator("[data-ontology-import]").click();
+    await page.locator("[data-ontology-import-file]").setInputFiles(DEF_FILE);
+    const diff = page.locator("[data-ontology-diff]");
+    await diff.waitFor({ timeout: 10000 });
+    const text = await diff.innerText();
+    notes.push(`导入差异：${text.split("\n").slice(0, 3).join(" | ")}`);
+    if (!/8 个对象类型/.test(text) || !/9 个指标/.test(text)) errors.push(`[02] 差异摘要不对：${text.slice(0, 160)}`);
+    await allViewports("02-导入-差异");
+    await page.locator("[data-ontology-import-submit]").click();
+    await page.waitForURL(/#\/ontology\/core/, { timeout: 10000 });
+    await page.locator("[data-ontology-type]").first().waitFor({ timeout: 10000 });
+    // 从没发布过：页头状态是「草稿」，每个类型都标「新增」
+    await page.locator("[data-ontology-status]").getByText("草稿").first().waitFor({ timeout: 5000 });
+    if ((await page.getByText("新增", { exact: true }).count()) < 8) errors.push("[02] 对象类型没有全部标「新增」");
+    await allViewports("03-核心-草稿");
+  });
+
+  await journey("03 发布检查：缺集成，给集成构建助手入口并带预填", async () => {
+    await page.locator("[data-ontology-publish]").click();
+    await page.locator("[data-ontology-issues]").first().waitFor({ timeout: 15000 });
+    const issues = await page.locator("[data-ontology-issues]").first().innerText();
+    if (!/meta-ads|Meta/.test(issues)) errors.push(`[03] 问题里没写缺 Meta 集成：${issues.slice(0, 200)}`);
+    await allViewports("04-发布检查-缺集成");
+    await page.locator("[data-ontology-open-integration-assistant]").click();
+    await page.waitForURL(/#\/(c\/|\?agent=|$)/, { timeout: 15000 });
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 10000 });
+    const prefill = await box.inputValue();
+    notes.push(`集成构建助手预填：${prefill.split("\n")[0]}`);
+    for (const slug of ["meta-ads", "google-ads", "shopify", "ga4"]) if (!prefill.includes(slug)) errors.push(`[03] 预填里没有 ${slug}：${prefill.slice(0, 120)}`);
+    if (!/list_campaigns|get_insights/.test(prefill)) errors.push(`[03] 预填里没有标准读动作名`);
+    await shot("05-集成构建助手-预填");
+  });
+
+  await journey("04 建好集成（代替集成构建助手保存）、填设置，发布 v1", async () => {
+    for (const p of ["meta", "google_ads", "shopify", "ga4"]) await addIntegration(p);
+    await ok("PATCH", "/ontology/core", { settings: { values: { meta_account_id: FAKE_IDS.metaAccount, google_customer_id: FAKE_IDS.googleCustomer, ga4_property_id: FAKE_IDS.ga4Property }, timezone: "Asia/Shanghai", currency: "CNY" } });
+    await page.goto(base + "/#/ontology/core");
+    await page.locator("[data-ontology-publish]").click();
+    const headline = page.locator("[data-ontology-publish-headline]");
+    await headline.waitFor({ timeout: 15000 });
+    const h = await headline.innerText();
+    notes.push(`发布确认：${h}`);
+    if (!/v1/.test(h)) errors.push(`[04] 发布确认没写 v1：${h}`);
+    const unavailable = await page.getByRole("region", { name: "暂不可算的指标" }).innerText().catch(() => "");
+    if (!/ROAS/.test(unavailable)) errors.push(`[04] 发布确认里没列出暂不可算的 ROAS（我方口径）：${unavailable}`);
+    await allViewports("06-发布确认");
+    await page.locator("[data-ontology-publish-confirm]").click();
+    await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(500);
+    await allViewports("07-核心-已发布v1");
+  });
+
+  await journey("05 关系图：节点与边，标签清楚", async () => {
+    await page.locator('[data-ontology-tab="links"]').click();
+    await page.locator("[data-ontology-graph]").waitFor();
+    await allViewports("08-关系图", async (v) => {
+      if (v.width < 768) {
+        const radio = page.getByRole("radio").first();
+        if (await radio.count()) await radio.click();
+        await page.waitForTimeout(200);
+      }
+    });
+    await page.locator('[data-ontology-edge="initiative_campaigns"]').click();
+    await page.locator("[data-ontology-link-drawer]").waitFor();
+    await allViewports("09-关系抽屉");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  });
+
+  await journey("06 试算 ROAS（平台口径）11-01~11-11 按平台", async () => {
+    await page.locator('[data-ontology-tab="metrics"]').click();
+    await page.locator('[data-ontology-metric="platform_roas"]').click();
+    await page.locator("[data-ontology-metric-drawer]").waitFor();
+    await allViewports("10-指标抽屉-口径");
+    const dlg = page.locator('[role="dialog"]');
+    await dlg.getByRole("combobox", { name: "期间" }).click();
+    await page.getByRole("option", { name: "自定义" }).click();
+    await dlg.locator('input[type="date"]').nth(0).fill(PERIOD.from);
+    await dlg.locator('input[type="date"]').nth(1).fill(PERIOD.to);
+    await page.locator("[data-ontology-try-run]").click();
+    await page.locator("[data-ontology-try-result]").waitFor({ timeout: 30000 });
+    const cap = await page.locator("[data-ontology-try-caption]").innerText();
+    notes.push(`试算口径行：${cap}`);
+    if (!/含 Meta、Google Ads/.test(cap)) errors.push(`[06] 口径行没写「含 Meta、Google Ads」：${cap}`);
+    const rows = await page.locator("[data-ontology-try-result] tbody tr").count();
+    if (rows !== 2) errors.push(`[06] 按平台应该 2 行，实际 ${rows}`);
+    // 没按营销活动筛：Meta 含不在大促里的「日常拉新」（花费 11000、没有转化）→ 11880 ÷ 14960 = 0.79；Google Ads 2310 ÷ 1155 = 2
+    const table = (await page.locator("[data-ontology-try-result]").innerText()).replace(/\s+/g, " ");
+    if (!/Google Ads 2\.00/.test(table) || !/Meta 0\.79/.test(table)) errors.push(`[06] 试算结果不是 Meta 0.79 / Google Ads 2.00：${table.slice(0, 200)}`);
+    await allViewports("11-指标抽屉-试算结果", async () => page.locator("[data-ontology-try-result]").scrollIntoViewIfNeeded());
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  });
+
+  await journey("07 暂不可算（ROAS 我方口径）→ 改用对照指标", async () => {
+    await page.locator('[data-ontology-metric="roas"]').click();
+    await page.locator("[data-ontology-metric-drawer]").waitFor();
+    await page.getByText("暂不可算：", { exact: false }).first().waitFor();
+    await allViewports("12-指标-暂不可算", async () => page.locator("[data-ontology-try]").scrollIntoViewIfNeeded());
+    await page.getByRole("button", { name: "改用对照指标" }).click();
+    await page.locator('[data-ontology-metric-drawer="platform_roas"]').waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  });
+
+  await journey("08 缺集成（Shopify 被删）→ 订单数试算给集成构建入口", async () => {
+    const list = await ok("GET", "/resources?kind=integration");
+    const shop = (Array.isArray(list) ? list : (list.resources ?? list.items ?? [])).find((r) => r.name === "Shopify");
+    if (!shop) throw new Error("没找到 Shopify 集成：" + JSON.stringify(list).slice(0, 200));
+    await ok("DELETE", `/resources/${shop.id}`);
+    await page.reload();
+    await page.locator('[data-ontology-tab="metrics"]').click();
+    await page.locator('[data-ontology-metric="orders"]').click();
+    await page.locator("[data-ontology-try-run]").click();
+    await page.locator('[data-ontology-next="build_integration"]').waitFor({ timeout: 30000 });
+    await allViewports("13-指标-缺集成", async () => page.locator('[data-ontology-next="build_integration"]').scrollIntoViewIfNeeded());
+    await page.keyboard.press("Escape");
+    await addIntegration("shopify");
+  });
+
+  let d11 = "";
+  await journey("09 新建营销活动「双 11」：约束拦下结束早于开始，改对后保存", async () => {
+    await page.goto(base + "/#/ontology/core?tab=objects&type=marketing_initiative");
+    await page.locator("[data-ontology-objects]").waitFor();
+    await allViewports("14-实例-营销活动-空");
+    await page.locator("[data-ontology-object-new]").click();
+    const dlg = page.locator('[role="dialog"]');
+    await dlg.locator("input").first().waitFor();
+    const inputs = dlg.locator("input");
+    await inputs.nth(0).fill("d11");
+    await inputs.nth(1).fill("双 11");
+    await dlg.locator('input[type="date"]').nth(0).fill("2026-11-11");
+    await dlg.locator('input[type="date"]').nth(1).fill("2026-11-01");
+    await page.locator("[data-ontology-object-save]").click();
+    const err = page.locator("[data-ontology-object-error]");
+    await err.waitFor({ timeout: 10000 });
+    if (!/结束日期不能早于开始日期/.test(await err.innerText())) errors.push(`[09] 约束提示不对：${await err.innerText()}`);
+    await allViewports("15-实例-约束拦下");
+    await dlg.locator('input[type="date"]').nth(0).fill("2026-11-01");
+    await dlg.locator('input[type="date"]').nth(1).fill("2026-11-11");
+    await page.locator("[data-ontology-object-save]").click();
+    await page.locator("[data-ontology-object-drawer]").waitFor({ timeout: 10000 });
+    await page.waitForTimeout(800);
+    await allViewports("16-实例抽屉-双11");
+  });
+
+  await journey("10 关联广告活动：搜「双11」全选 14 个", async () => {
+    await page.locator('[data-ontology-add-link="initiative_campaigns"]').click();
+    await page.locator("[data-ontology-link-picker]").waitFor();
+    await page.locator("[data-ontology-link-picker] input").first().fill("双11");
+    await page.locator("[data-ontology-pick]").first().waitFor({ timeout: 30000 });
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: "全选当前结果" }).click();
+    await allViewports("17-关联选择器-已选");
+    await page.locator("[data-ontology-link-save]").click();
+    await page.locator("[data-ontology-link-picker]").waitFor({ state: "detached", timeout: 30000 });
+    await page.waitForTimeout(1500);
+    const txt = await page.locator('[data-ontology-relation="initiative_campaigns"]').first().innerText();
+    if (!/14/.test(txt)) errors.push(`[10] 关联后没显示 14 个：${txt.slice(0, 80)}`);
+    await allViewports("18-实例抽屉-已关联14个", async () => page.locator("[data-ontology-object-related]").scrollIntoViewIfNeeded());
+    await page.keyboard.press("Escape");
+    const rows = await ok("GET", "/ontology/objects/marketing_initiative?limit=10");
+    d11 = (rows.rows ?? rows.objects ?? []).find((r) => r.name === "双 11")?._oid ?? "";
+    if (!d11) throw new Error("没找到「双 11」：" + JSON.stringify(rows).slice(0, 200));
+  });
+
+  await step("10b 约束：一个营销活动关联到第 51 个广告活动被拒绝", async () => {
+    const d12 = await ok("POST", "/ontology/objects/marketing_initiative", { value: { code: "d12", name: "双 12", start_date: "2026-12-01", end_date: "2026-12-12" } });
+    const oid = d12._oid ?? d12.object?._oid;
+    const ws = await page.evaluate(() => localStorage.getItem("kumi-workspace"));
+    for (let i = 1; i <= 50; i++) await ok("POST", "/ontology/links", { link: "initiative_campaigns", fromId: oid, toId: objectId(ws, "campaign", `meta|x${i}`) });
+    const r = await api("POST", "/ontology/links", { link: "initiative_campaigns", fromId: oid, toId: objectId(ws, "campaign", "meta|x51") });
+    if (r.status < 400 || !/最多包含 50 个广告活动/.test(JSON.stringify(r.body))) errors.push(`[10b] 第 51 个没被拒绝：${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+    else notes.push(`第 51 个被拒绝：${r.status} ${r.body.error ?? r.body.message}`);
+  });
+
+  await step("10c 实例：每日花费按日期（表头吸顶）", async () => {
+    await page.goto(base + "/#/ontology/core?tab=objects&type=ad_spend_daily");
+    await page.locator("[data-ontology-objects]").waitFor();
+    await page.getByRole("combobox", { name: "日期范围" }).click();
+    await page.getByRole("option", { name: "自定义" }).click();
+    await page.locator('[data-ontology-objects] input[type="date"]').nth(0).fill(PERIOD.from);
+    await page.locator('[data-ontology-objects] input[type="date"]').nth(1).fill(PERIOD.to);
+    await page.locator("[data-ontology-object-row]").first().waitFor({ timeout: 30000 });
+    await page.waitForTimeout(500);
+    for (const v of VIEWPORTS) {
+      await page.setViewportSize({ width: v.width, height: v.height });
+      await page.waitForTimeout(300);
+      await stickyHead(`每日花费 ${v.name}`);
+    }
+    await allViewports("19-实例-每日花费");
+  });
+
+  await journey("11 Agent 编辑页：能力 → 本体，绑定共享核心、勾选「改预算」，保存并发布", async () => {
+    await page.goto(base + `/#/agents/${setup.analystId}?tab=capabilities`);
+    await page.reload();
+    const btn = page.getByRole("button", { name: "选择本体" });
+    await btn.waitFor({ timeout: 15000 });
+    await btn.scrollIntoViewIfNeeded();
+    await btn.click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("checkbox").first().click();
+    if ((await dlg.getByRole("checkbox").first().getAttribute("aria-checked")) !== "true" && !(await dlg.getByRole("checkbox").first().isChecked())) throw new Error("没选上共享核心");
+    await allViewports("20-Agent-选择本体");
+    await dlg.getByRole("button", { name: "完成" }).click();
+    await page.locator("[data-ontology-list]").waitFor();
+    const actions = page.locator("[data-ontology-actions]");
+    await actions.getByText("改预算").first().waitFor({ timeout: 10000 });
+    await actions.getByText("改预算").first().click();
+    await actions.scrollIntoViewIfNeeded();
+    await allViewports("21-Agent-本体与动作", async () => page.locator("[data-ontology-list]").scrollIntoViewIfNeeded());
+    await page.getByLabel("编辑器页头").getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByLabel("未保存的更改").waitFor({ state: "detached", timeout: 10000 });
+    await page.getByLabel("编辑器页头").getByRole("button", { name: "发布", exact: true }).click();
+    const confirm = page.getByRole("alertdialog");
+    await confirm.waitFor({ timeout: 5000 });
+    await confirm.getByRole("button", { name: "发布", exact: true }).click();
+    await page.getByText("已发布「投放分析」").first().waitFor({ timeout: 10000 });
+    const agent = await ok("GET", `/resources/${setup.analystId}`);
+    const ont = agent.data?.ontology ?? agent.ontology;
+    if (!ont?.ids?.length || !ont.actions?.includes("set_budget")) errors.push(`[11] Agent 配置里没有绑定本体或动作：${JSON.stringify(ont)}`);
+  });
+
+  let askSid = "";
+  let askRun = "";
+  await journey("12 会话：问「双 11 各渠道 ROAS（平台口径）」→ 卡片口径出处、核对通过", async () => {
+    await page.goto(base + `/#/?agent=${setup.analystId}`);
+    await page.reload();
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 10000 });
+    await box.fill("双 11 各渠道 ROAS（平台口径）");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    askSid = page.url().split("#/c/")[1].split(/[/?]/)[0];
+    await page.getByText("选的是营销活动「双 11」", { exact: false }).first().waitFor({ timeout: 60000 });
+    const s = await ok("GET", `/sessions/${askSid}`);
+    askRun = s.session?.lastRunId ?? s.runs?.at?.(-1)?.id ?? "";
+    const card = page.locator("[data-card]").first();
+    await card.waitFor({ timeout: 15000 });
+    if (await card.getByText("这些数字没有找到出处").count()) errors.push("[12] 卡片降级为文字（数字没核对上）");
+    const src = await card.locator("[data-card-source]").first().innerText();
+    notes.push(`卡片来源：${src}`);
+    if (!/ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads/.test(src)) errors.push(`[12] 来源没写口径：${src}`);
+    for (const label of ["Meta ROAS（平台口径）", "Google Ads ROAS（平台口径）"]) if (!(await card.getByText(label).count())) errors.push(`[12] 卡片里没有「${label}」`);
+    const transcript = await page.locator("[data-transcript]").innerText();
+    const found = /查找了「双 11」· 营销活动「双 11」/.test(transcript);
+    const computed = /计算了 ROAS/.test(transcript);
+    notes.push(`步骤名：${transcript.split("\n").filter((l) => /查找了|计算了/.test(l)).join(" | ")}`);
+    if (!found) errors.push("[12] 没有步骤「查找了「双 11」· 营销活动「双 11」」");
+    if (!computed) errors.push("[12] 没有步骤「计算了 ROAS…」");
+    // 模型拿到了本体摘要和读工具
+    const req = bodies.find((b) => (b.tools ?? []).some((t) => t.function.name === "compute_metric"));
+    if (!req) errors.push("[12] 模型没拿到 compute_metric");
+    else if (!JSON.stringify(req.messages[0]).includes("<ontology")) errors.push("[12] 系统提示词里没有 <ontology> 摘要");
+    await card.scrollIntoViewIfNeeded();
+    await convoViewports("22-会话-卡片", async () => page.locator("[data-card]").first().scrollIntoViewIfNeeded());
+  });
+
+  await journey("13 点卡片「来源：」：只读的指标抽屉（口径、不试算），查看步骤", async () => {
+    await page.locator("[data-card] [data-card-source='metric']").first().click();
+    const drawer = page.locator('[data-ontology-metric-drawer="platform_roas"]');
+    await drawer.waitFor({ timeout: 10000 });
+    if (await page.locator("[data-ontology-try]").count()) errors.push("[13] 卡片打开的指标抽屉里不该有试算");
+    await allViewports("23-会话-来源-指标抽屉");
+    await page.getByRole("button", { name: "查看步骤" }).click();
+    await drawer.waitFor({ state: "detached", timeout: 5000 });
+  });
+
+  await journey("14 页头 Agent 卡片写本体与版本", async () => {
+    await page.locator("[data-conversation-header] button, header button").filter({ hasText: "投放分析" }).first().click();
+    const line = page.locator("[data-agent-ontology]");
+    await line.waitFor({ timeout: 5000 });
+    const t = await line.innerText();
+    notes.push(`页头：${t}`);
+    if (!/共享核心 v1/.test(t)) errors.push(`[14] 页头没写「共享核心 v1」：${t}`);
+    await shot("24-会话-页头本体");
+    await page.keyboard.press("Escape");
+  });
+
+  await journey("15 动作：改「双 11」预算 → 确认卡 → 确认后写入", async () => {
+    await page.goto(base + `/#/?agent=${setup.analystId}`);
+    await page.reload();
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 10000 });
+    await box.fill("把双 11 的预算改成 6000");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    const approval = page.locator("[data-approval]").first();
+    await approval.waitFor({ timeout: 30000 });
+    const text = await approval.innerText();
+    notes.push(`确认卡：${text.replace(/\s+/g, " ").slice(0, 120)}`);
+    if (!/6000|6,000/.test(text)) errors.push(`[15] 确认卡里没有新预算：${text.slice(0, 200)}`);
+    const before = await ok("GET", `/ontology/objects/marketing_initiative/${encodeURIComponent(d11)}`);
+    if (Number(before.budget ?? before.value?.budget) === 6000) errors.push("[15] 还没确认就写入了");
+    await convoViewports("25-会话-动作确认卡", async () => approval.scrollIntoViewIfNeeded());
+    await approval.getByRole("button", { name: "允许执行" }).click();
+    await page.getByText("已把营销活动「双 11」的预算改成 6000", { exact: false }).first().waitFor({ timeout: 30000 });
+    const after = await ok("GET", `/ontology/objects/marketing_initiative/${encodeURIComponent(d11)}`);
+    const budget = Number(after.budget ?? after.value?.budget ?? after.object?.budget);
+    if (budget !== 6000) errors.push(`[15] 确认后预算没写成 6000：${JSON.stringify(after).slice(0, 200)}`);
+    await shot("26-会话-动作已执行");
+  });
+
+  await journey("16 评估：指标口径一致的比例 100%", async () => {
+    let runId = askRun;
+    if (!runId) {
+      const s = await ok("GET", `/sessions/${askSid}`);
+      runId = (s.messages ?? []).map((m) => m.runId).filter(Boolean).at(-1);
+    }
+    if (!runId) throw new Error("找不到会话的运行 id");
+    const ev = await ok("POST", "/evals/runs", { kind: "records", agentId: setup.analystId, runIds: [runId], metrics: [{ id: "metric_consistency", key: "metric_consistency", threshold: 0.9 }] });
+    for (let i = 0; i < 300; i++) {
+      if ((await ok("GET", `/evals/runs/${ev.id}`)).status === "completed") break;
+      await page.waitForTimeout(200);
+    }
+    await page.goto(base + `/#/evals?agent=${setup.analystId}`);
+    await page.reload();
+    const region = page.getByRole("region", { name: "指标口径一致的比例" });
+    await region.waitFor({ timeout: 15000 });
+    await region.getByText("100%").first().waitFor({ timeout: 5000 });
+    await allViewports("27-评估-指标口径一致", async () => region.scrollIntoViewIfNeeded());
+  });
+
+  // =========================== en / ja：总览、核心页、指标抽屉、会话卡片 ===========================
+  for (const lang of ["en", "ja"]) {
+    LANG = lang;
+    await page.evaluate(async (l) => {
+      await fetch("/api/auth/locale", { method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ locale: l }) });
+      localStorage.setItem("kumi-locale", l);
+    }, lang);
+    await page.goto(base + "/#/ontology");
+    await page.reload();
+    await page.waitForTimeout(1000);
+    await step("总览", async () => {
+      await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
+      await allViewports("L1-总览");
+    });
+    await step("核心页（概览、关系图）", async () => {
+      await page.goto(base + "/#/ontology/core");
+      await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
+      await allViewports("L2-核心-概览");
+      await page.locator('[data-ontology-tab="links"]').click();
+      await page.locator("[data-ontology-graph]").waitFor();
+      await allViewports("L3-核心-关系图");
+    });
+    await step("指标抽屉与试算", async () => {
+      await page.locator('[data-ontology-tab="metrics"]').click();
+      await page.locator('[data-ontology-metric="platform_roas"]').click();
+      await page.locator("[data-ontology-metric-drawer]").waitFor();
+      const dlg = page.locator('[role="dialog"]');
+      await dlg.getByRole("combobox", { name: T("期间", "Period", "期間") }).click();
+      await page.getByRole("option", { name: T("自定义", "Custom", "カスタム") }).click();
+      await dlg.locator('input[type="date"]').nth(0).fill(PERIOD.from);
+      await dlg.locator('input[type="date"]').nth(1).fill(PERIOD.to);
+      await page.locator("[data-ontology-try-run]").click();
+      await page.locator("[data-ontology-try-result]").waitFor({ timeout: 30000 });
+      await allViewports("L4-指标抽屉-试算", async () => page.locator("[data-ontology-try-result]").scrollIntoViewIfNeeded());
+      await page.keyboard.press("Escape");
+    });
+    await step("会话卡片", async () => {
+      await page.goto(base + `/#/c/${askSid}`);
+      await page.reload();
+      const card = page.locator("[data-card]").first();
+      await card.waitFor({ timeout: 15000 });
+      const src = await card.locator("[data-card-source]").first().innerText();
+      notes.push(`${lang} 卡片来源：${src}`);
+      if (lang === "en" && !/Platform-reported v1 · Live · includes Meta, Google Ads/.test(src)) errors.push(`[en 会话卡片] 来源没按英文写口径：${src}`);
+      await convoViewports("L5-会话-卡片", async () => page.locator("[data-card]").first().scrollIntoViewIfNeeded());
+      await card.locator("[data-card-source='metric']").first().click();
+      await page.locator('[data-ontology-metric-drawer="platform_roas"]').waitFor({ timeout: 10000 });
+      await allViewports("L6-会话-来源-指标抽屉");
+      await page.keyboard.press("Escape");
+    });
+  }
+} finally {
+  await browser?.close();
+  server.kill();
+  model.close();
+  await fake.close();
+  rmSync(dataDir, { recursive: true, force: true });
+  rmSync(fixtureDir, { recursive: true, force: true });
+}
+
+// 服务器日志里不能有未打码的邮箱（所有者自己的登录邮箱除外）
+if (/buyer@example\.com/.test(logs)) errors.push("[日志] 服务器日志里有未打码的邮箱 buyer@example.com");
+
+console.log(`第一次使用旅程 ${journeySteps} 步；截图 ${shots} 张，几何检查 ${checks} 组：${out}`);
+for (const n of notes) console.log("  · " + n);
+if (errors.length) {
+  console.log(`问题 ${errors.length} 个：`);
+  for (const e of errors) console.log("  - " + e);
+  process.exit(1);
+}
+console.log("全部通过");
+process.exit(0);

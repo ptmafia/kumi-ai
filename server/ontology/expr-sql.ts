@@ -1,7 +1,7 @@
 // 本体表达式 → 三种数据库的 SQL 条件（设计 §1.4「同一份 AST……也能编成三种数据库的 SQL 做全量检查」；计划 M1-2）。
 // 结果是一个永远不为 NULL 的条件（WHERE 里直接用），与 shared/ontology/expr.ts 的 evalExpr 取值规则一致：
 //   == / != 对 null 安全；< <= > >= 遇 null 为假；null 参与运算为 null；除数为 0 为 null；只有真算真。
-// 一跳聚合编成相关子查询：onto_links join onto_objects（都排除软删）。
+// 一跳聚合编成相关子查询：onto_links 左连 onto_objects（都排除软删；对端没有存储行的 live 对象只有 _oid，照样计数）。
 // 值一律走参数；列名、属性名由 SqlTarget 提供（只拼合法名字）。参数按最终 SQL 里出现的顺序登记，
 // 所以 mysql / sqlite 的「?」占位也不会错位；SqlTarget 返回的片段里不能自带参数。
 import { msg } from "../../shared/i18n/index.ts";
@@ -220,9 +220,11 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
       `${la}.${q("link")} = ${param(L.link)}`,
       `${la}.${q(near)} = ${cur.alias}.${q("id")}`,
       `${la}.${q("deletedAt")} IS NULL`,
+      // 对端没有存储行（live 对象，按确定性 _oid 关联）照样算一条，属性为 NULL；对端软删了不算（与 server/ontology/objects.ts 的 loadPeers 一致）
+      `(${lo}.${q("id")} IS NULL OR ${lo}.${q("deletedAt")} IS NULL)`,
     ];
     if (n.cond) parts.push(pred(comp(n.cond, inner, true), n.cond));
-    const body = `FROM ${q(tables.links)} ${la} JOIN ${q(tables.objects)} ${lo} ON ${lo}.${q("id")} = ${la}.${q(far)} AND ${lo}.${q("deletedAt")} IS NULL WHERE ${parts.join(" AND ")}`;
+    const body = `FROM ${q(tables.links)} ${la} LEFT JOIN ${q(tables.objects)} ${lo} ON ${lo}.${q("id")} = ${la}.${q(far)} WHERE ${parts.join(" AND ")}`;
     if (n.fn === "exists") return { sql: `EXISTS (SELECT 1 ${body})`, t: "pred" };
     if (n.fn === "count") return { sql: `(SELECT COUNT(*) ${body})`, t: "num" };
     const p = inner.prop(n.prop!);

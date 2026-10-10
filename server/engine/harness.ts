@@ -240,6 +240,7 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
     needsApproval: (name, args) => toolNeedsApproval(rec.tc, name, args),
     labelFor: (name) => rec.tc.labels.get(name) ?? name,
     previewFor: (name, args, context) => rec.tc.previews?.get(name)?.(args, context) ?? Promise.resolve(undefined),
+    forcedFor: (name, args) => rec.tc.forced?.get(name)?.(args) ?? Promise.resolve(null),
     retryGuard: {
       sessionId: rec.sessionId,
       isIdempotent: (name) => rec.tc.idempotent?.get(name) ?? false,

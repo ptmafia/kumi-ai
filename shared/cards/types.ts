@@ -187,6 +187,22 @@ export type AppPublishPreviewData = {
   visibility: "private" | "workspace" | "folder";
 };
 
+/** 本体动作（onto_*）确认卡的 data.ontologyAction（server/ontology/action-preview.ts 生成，src/features/cards/PreviewPanel.tsx 渲染） */
+export type OntologyActionPreviewData = {
+  name: string;
+  title: string;
+  op: "create" | "update" | "delete" | "link" | "unlink";
+  typeTitle: string;
+  object: { _oid: string; title: string } | null;
+  link?: { name: string; title: string };
+  linksAdded: { oid: string; title: string }[];
+  linksRemoved: { oid: string; title: string }[];
+  /** 违反的 warn 约束（已插值的说明，本体作者写的） */
+  warnings: string[];
+  /** approval.when 为真：必须由人确认的原因（本体作者写的） */
+  forcedNote?: string;
+};
+
 export type PreviewView = {
   /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts） */
   component: PreviewComponent | "review" | "app_publish";

@@ -255,6 +255,11 @@ export type ApprovalRunInfo = {
   retryGuard?: RetryGuard;
   /** 写操作的预览（交互卡片 §3.7.2）：插入确认记录前生成，存进 actions.preview、随 approval_required 发 */
   previewFor?: (toolName: string, args: unknown, context?: ChordContext) => Promise<PreviewView | undefined>;
+  /**
+   * 这次调用必须由人确认（本体动作的 approval.when）：返回说明时 Solo 与 autoApprove 免确认名单都不放行，
+   * 说明写进确认卡（approval_required.forced）。返回 null = 照常。
+   */
+  forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
 };
 /**
  * 预览函数（ToolContext.previews）抛出它表示「这次调用不能执行」：审批钩子不发确认卡、不等人，
@@ -383,7 +388,14 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
       // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时
       // 再执行一遍也不用问"。
-      const autoApproved = !isRetry && (solo || (cfg.autoApprove || []).includes(name));
+      // 强制确认（本体动作的 approval.when 为真）：Solo、免确认名单都不放行
+      let forced: string | null = null;
+      try {
+        forced = (await info.forcedFor?.(name, args)) ?? null;
+      } catch {
+        forced = null;
+      }
+      const autoApproved = !isRetry && !forced && (solo || (cfg.autoApprove || []).includes(name));
       // Solo 下没人能回答"结果未知要不要再执行一次"：直接拒绝并告诉模型原因，不挂起、不重复执行
       if (solo && isRetry) {
         const reason = "Solo 模式：上次执行这个调用时服务中断、外部结果未知，为避免重复执行已自动拒绝。请先用只读方式核实结果，或换一种做法。";

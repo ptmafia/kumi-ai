@@ -1,0 +1,53 @@
+// 本体动作的确认卡（设计 §1.6 第 3 步；计划 M1-8）：复用 diff 组件写前后对比（改了哪些属性、前后值），
+// data.ontologyAction 写清是哪个动作、哪个对象、加 / 去哪些关系、违反了哪些 warn 约束、为什么必须确认（approval.note）。
+// 可以改的只有 params 下的简单属性（JSON Pointer /params/<名字>）；改了以后执行时重新检查（actions.ts planAction）。
+// 文案：属性名、约束说明、动作名是本体作者写的内容，原样给；界面上的框架文字由前端翻译（src/features/cards/PreviewPanel.tsx）。
+import { interpolate } from "../../shared/i18n/index.ts";
+import type { OntologyActionPreviewData, PreviewView } from "../../shared/cards/types.ts";
+import type { ActionIssue, ActionPlan, RuntimeAction } from "./actions.ts";
+
+/** 确认卡 data.ontologyAction（前端 PreviewPanel / approvalSummary 读） */
+export type OntologyActionPreview = OntologyActionPreviewData;
+
+const SCALAR = new Set(["string", "number", "integer", "boolean"]);
+const issueText = (i: ActionIssue) => interpolate(i.message, i.params);
+const cell = (v: unknown): number | string | null => (v === null || v === undefined ? null : typeof v === "number" || typeof v === "string" ? v : typeof v === "boolean" ? String(v) : JSON.stringify(v));
+
+/** 参数里能在确认卡上改的：params 下的简单属性 */
+export function editableParams(a: Pick<RuntimeAction, "parameters">): { pointer: string; name: string; title: string }[] {
+  const props = (a.parameters?.properties ?? {}) as Record<string, { type?: unknown; title?: unknown; description?: unknown }>;
+  return Object.entries(props)
+    .filter(([, p]) => p && SCALAR.has(String(p.type)))
+    .map(([name, p]) => ({ pointer: `/params/${name}`, name, title: (typeof p.title === "string" && p.title) || (typeof p.description === "string" && p.description.length <= 40 && p.description) || name }));
+}
+
+export function actionPreview(a: RuntimeAction, plan: ActionPlan, schema: Record<string, unknown>): PreviewView {
+  const editable = editableParams(a);
+  const rows = plan.changes.slice(0, 30).map((c) => ({ label: c.title.slice(0, 80), before: cell(c.before), after: cell(c.after) }));
+  // 行的「改后」直接来自某个参数时：确认卡上改这个参数，这一行跟着变
+  const rowParams: Record<string, string> = {};
+  plan.changes.slice(0, 30).forEach((c, i) => {
+    if (c.param && editable.some((e) => e.name === c.param)) rowParams[String(i)] = `/params/${c.param}`;
+  });
+  const ontologyAction: OntologyActionPreview = {
+    name: a.name,
+    title: a.title,
+    op: plan.action.op,
+    typeTitle: plan.action.typeTitle,
+    object: plan.object ? { _oid: plan.object._oid, title: plan.object.title } : null,
+    ...(plan.action.link ? { link: plan.action.link } : {}),
+    linksAdded: plan.linksAdded.map((p) => ({ oid: p.oid, title: p.title })),
+    linksRemoved: plan.linksRemoved.map((p) => ({ oid: p.oid, title: p.title })),
+    warnings: plan.warnings.map(issueText),
+    ...(plan.forcedNote ? { forcedNote: plan.forcedNote } : {}),
+  };
+  return {
+    component: "diff",
+    data: { rows, ontologyAction, ...(Object.keys(rowParams).length ? { rowParams } : {}) },
+    impact: [],
+    editable: editable.map((e) => e.pointer),
+    schema,
+    fields: Object.fromEntries(editable.map((e) => [e.title, e.pointer])),
+    warnings: [],
+  };
+}

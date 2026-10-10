@@ -12,7 +12,7 @@ import { integrationToolName, type IntegrationConfig, type Resource } from "../.
 import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
-import { ontologyStepName } from "../../../shared/ontology/labels.ts";
+import { isOntologyActionTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 
 /** integration：系统集成动作所属的集成（会话里「需要连接」卡片用） */
 export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integration?: { id: string; name: string } };
@@ -91,6 +91,8 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
       return hit ? { kind: "tool", kindLabel: t("系统集成"), name: hit.label, integration: hit.integration } : { kind: "tool", kindLabel: t("系统集成"), name: toolName };
     }
     // MCP：「服务名 · 工具名」；工具名还没算出来（或已不在服务的工具列表里）时先显示服务名，不显示内部名
+    // 本体动作：执行后 model.ts 按结果换成「执行了「改预算」· 双 11 · 改了 1 项」
+    if (isOntologyActionTool(toolName)) return { kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(toolName, args ?? {}, undefined, locale())! };
     if (toolName.startsWith("mcp_")) return { kind: "mcp", kindLabel: "MCP", name: mcpNames.get(toolName) ?? mcpServers.get(toolName.slice(4, 12)) ?? toolName };
     return { kind: "tool", kindLabel: t("kind::工具"), name: tools.get(toolName) ?? toolName };
   };

@@ -70,7 +70,7 @@ function grantingUnits(rt: OntologyRuntime, ontologyId?: string): { id: string; 
 }
 
 /** 执行前：check + 绑定还在 + 运行者还看得到（至少一个给出访问权的单元） */
-async function guard(kit: OntologyToolKit, tc: ToolContext, context: ChordContext, ontologyId?: string): Promise<OntologyRuntime> {
+export async function guard(kit: OntologyToolKit, tc: ToolContext, context: ChordContext, ontologyId?: string): Promise<OntologyRuntime> {
   await kit.check(tc, context);
   const rt = tc.ontology;
   if (!rt) fail(403, "这个 Agent 没有绑定本体");

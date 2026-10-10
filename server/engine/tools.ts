@@ -113,6 +113,7 @@ import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
 import { summarizeGuard, withReusedResults } from "./loop-guard";
 import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
+import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -272,6 +273,11 @@ export type ToolContext = {
    * 一次运行内版本固定；系统提示词的 <ontology> 摘要也读它。null = 没有绑定或都看不到 / 没发布；undefined = 还没装。
    */
   ontology?: import("../ontology/runtime.ts").OntologyRuntime | null;
+  /**
+   * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
+   * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
+   */
+  forced?: Map<string, (args: unknown) => Promise<string | null>>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -1614,6 +1620,12 @@ export async function compileTools(
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 绑定的本体动作（Agent 配置里逐个选上的）：一律要确认、不幂等；运行者能编辑的才编译（server/ontology/action-tools.ts）
+  try {
+    tools.push(...(await compileOntologyActionTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体动作编译失败，这次运行不带动作工具：` + (e instanceof Error ? e.message : String(e)));
+  }
 
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {

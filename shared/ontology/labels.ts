@@ -95,6 +95,7 @@ function parseJson(result: string | undefined): Record<string, any> | null {
  * 不是本体工具返回 null。
  */
 export function ontologyStepName(toolName: string, args: Record<string, unknown>, result: string | undefined, locale: Locale = "zh"): string | null {
+  if (isOntologyActionTool(toolName)) return actionStepName(toolName, result, locale);
   if (!isOntologyStepTool(toolName)) return null;
   const tr = (s: string, p?: Record<string, string | number>) => translate(locale, s, p);
   const r = parseJson(result);
@@ -132,5 +133,29 @@ export function ontologyStepName(toolName: string, args: Record<string, unknown>
   const dims = groupBy.map((g) => (g === "date" ? tr(GRAIN_LABELS[String(r?.grain ?? args?.grain ?? "day")] ?? msg("按天")) : tr(msg("按{dim}"), { dim: DIMENSION_LABELS[g] ? tr(DIMENSION_LABELS[g]) : g })));
   if (dims.length) parts.push(dims.join(sep));
   if (r?.truncated) parts.push(tr(msg("已截断")));
+  return parts.join(" · ");
+}
+
+// ---------------------------------------------------------------- 本体动作（计划 M1-8）
+
+/** Agent 的本体动作工具：onto_<动作全名，点换成下划线>（server/ontology/action-tools.ts） */
+export const isOntologyActionTool = (name: string) => name.startsWith("onto_");
+
+/**
+ * 本体动作的步骤名：执行前「执行本体动作」；执行后「执行了「改预算」· 双 11 · 改了 1 项」/「… · 关联了 3 个」。
+ */
+function actionStepName(_toolName: string, result: string | undefined, locale: Locale): string {
+  const tr = (s: string, p?: Record<string, string | number>) => translate(locale, s, p);
+  const r = parseJson(result);
+  const title = str(r?.title);
+  if (!r || !title) return tr(msg("执行本体动作"));
+  const parts = [tr(msg("执行了「{title}」"), { title })];
+  if (str(r.objectTitle)) parts.push(str(r.objectTitle));
+  const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  if (r.op === "create") parts.push(tr(msg("ontology-action::新建")));
+  else if (r.op === "delete") parts.push(tr(msg("ontology-action::已删除")));
+  else if (r.op === "link") parts.push(tr(msg("关联了 {n} 个"), { n: n(r.linksAdded) }));
+  else if (r.op === "unlink") parts.push(tr(msg("解除了 {n} 个"), { n: n(r.linksRemoved) }));
+  else parts.push(tr(msg("改了 {n} 项"), { n: n(r.changes) }));
   return parts.join(" · ");
 }

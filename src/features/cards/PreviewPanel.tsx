@@ -1,7 +1,7 @@
 import { useMemo, useState, type ComponentType } from "react";
-import { AlertTriangle, CircleSlash } from "lucide-react";
+import { AlertTriangle, CircleSlash, ShieldAlert } from "lucide-react";
 import type { CardActionState } from "../../../shared/card-action";
-import type { PreviewComponent, PreviewView } from "../../../shared/cards/types";
+import type { OntologyActionPreviewData, PreviewComponent, PreviewView } from "../../../shared/cards/types";
 import { ReviewPreview } from "../reviews/ReviewPreview";
 import { previewCard } from "../../../shared/cards/preview";
 import { getPointer, setPointer } from "../../../shared/cards/values";
@@ -11,7 +11,7 @@ import { formatDateText, formatNumber } from "./format";
 import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
 function impactText(i: PreviewView["impact"][number]): string {
@@ -53,6 +53,13 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
       const v = getPointer(args, ptr);
       if (v !== undefined) d[field] = v;
     }
+    // 本体动作：前后对比里「改后」直接来自参数的行，跟着改过的参数变（server/ontology/action-preview.ts 的 rowParams）
+    const rowParams = d.rowParams as Record<string, string> | undefined;
+    if (rowParams && Array.isArray(d.rows))
+      d.rows = (d.rows as Record<string, unknown>[]).map((r, i) => {
+        const v = rowParams[String(i)] ? getPointer(args, rowParams[String(i)]) : undefined;
+        return v === undefined ? r : { ...r, after: typeof v === "number" || typeof v === "string" ? v : JSON.stringify(v) };
+      });
     return d;
   }, [preview, args]);
   const card = useMemo(() => previewCard({ component: preview.component, data }), [preview.component, data]);
@@ -85,6 +92,7 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
           <Body card={card} degraded={false} state={state} setState={setState} readOnly warnAt={warnLookup(card.warnings)} />
         </div>
       )}
+      {isObj(preview.data.ontologyAction) && <OntologyActionNotes a={preview.data.ontologyAction as OntologyActionPreviewData} />}
       {card.warnings.length > 0 && (
         <ul aria-label={t("渠道提示")} className="m-0 flex list-none flex-col gap-0.5 p-0">
           {card.warnings.map((w) => (
@@ -122,6 +130,45 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
             );
           })}
         </fieldset>
+      )}
+    </div>
+  );
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 本体动作的确认卡：要关联 / 解除的对象、违反的提醒类约束、必须确认的原因（动作名、对象在确认卡标题里） */
+function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
+  const names = (list: { oid: string; title: string }[]) => joinList(list.map((x) => `「${x.title}」`));
+  const link = a.link?.title ?? "";
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {a.forcedNote && (
+        <p className="m-0 flex items-start gap-1.5 text-caption break-words text-warn-fg">
+          <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {t("这次必须由你确认：{note}", { note: a.forcedNote })}
+        </p>
+      )}
+      {a.linksAdded.length > 0 && (
+        <p className="m-0 text-ui break-words text-ink-2">
+          {a.linksAdded.length === 1 ? t("关联（{link}）1 个对象：{list}", { link, list: names(a.linksAdded) }) : t("关联（{link}）{n} 个对象：{list}", { link, n: a.linksAdded.length, list: names(a.linksAdded) })}
+        </p>
+      )}
+      {a.linksRemoved.length > 0 && (
+        <p className="m-0 text-ui break-words text-ink-2">
+          {a.linksRemoved.length === 1 ? t("解除关联（{link}）1 个对象：{list}", { link, list: names(a.linksRemoved) }) : t("解除关联（{link}）{n} 个对象：{list}", { link, n: a.linksRemoved.length, list: names(a.linksRemoved) })}
+        </p>
+      )}
+      {a.op === "delete" && a.object && <p className="m-0 text-ui break-words text-ink-2">{t("删除{type}「{title}」，它的关系一起解除", { type: a.typeTitle, title: a.object.title })}</p>}
+      {a.warnings.length > 0 && (
+        <ul aria-label={t("违反的提醒类约束")} className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {a.warnings.map((w) => (
+            <li key={w} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
+              <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              {t("提醒：{message}", { message: w })}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

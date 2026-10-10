@@ -9,7 +9,7 @@
 import { t } from "@/lib/i18n";
 import type { Step } from "./types";
 import { referenceStepSummary } from "./references";
-import { isOntologyStepTool } from "../../../shared/ontology/labels.ts";
+import { isOntologyActionTool, isOntologyStepTool } from "../../../shared/ontology/labels.ts";
 
 /** 第一句（最多 120 字）：收起的步骤组、发布失败卡片写失败原因用 */
 export function firstSentence(text: string | undefined): string {
@@ -80,7 +80,7 @@ export function stepSummary(step: Pick<Step, "name" | "status" | "result"> & { t
   // 运行保护：与第 N 步完全相同的调用，没有再执行
   if (step.status === "done" && step.reused !== undefined) return t("{name}：与第 {n} 步完全相同，没有再执行，直接复用了那一步的结果", { name: step.name, n: step.reused });
   // 本体工具：步骤名已经写明查了什么、得到什么（「计算了 ROAS（平台口径 v1）· 按渠道」）
-  if (step.status === "done" && step.toolName && isOntologyStepTool(step.toolName)) return step.name;
+  if (step.status === "done" && step.toolName && (isOntologyStepTool(step.toolName) || isOntologyActionTool(step.toolName))) return step.name;
   // 引用工具（会话里 @ 的资产）：写读到了什么、搜到了什么
   if (step.status === "done" && step.toolName) {
     const ref = referenceStepSummary(step.toolName, step.result);

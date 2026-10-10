@@ -5,7 +5,7 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, PreviewView } from "../../../shared/cards/types";
+import type { AppPublishPreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
 import { joinList, t } from "@/lib/i18n";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
@@ -195,6 +195,12 @@ export function summarizeApproval(tool: string | undefined, args: unknown, resou
   const a = isObj(args) ? args : {};
   const builtin = BUILTIN[tool];
   if (builtin) return builtin(a, resources, preview);
+  // 本体动作（server/ontology/action-preview.ts）：前后对比、关联的对象、提醒在预览面板里，这里写动作名与对象
+  if (tool.startsWith("onto_")) {
+    const o = isObj(preview?.data?.ontologyAction) ? (preview!.data.ontologyAction as Partial<OntologyActionPreviewData>) : null;
+    const facts = o?.object ? [t("对象：{type}「{title}」", { type: str(o.typeTitle), title: str(o.object.title) })] : o?.op === "create" ? [t("新建一个{type}", { type: str(o.typeTitle) })] : [];
+    return { title: t("本体动作 · {name}", { name: str(o?.title) || tool.slice(5) }), facts, code: [] };
+  }
   if (tool.startsWith("int_")) {
     for (const r of integrationsOf(resources)) {
       // 工具名 int_<集成 id 后 N 位>_<动作名>：撞名时服务端会用更长的 id 后缀，所以按「id 以中间段结尾」匹配

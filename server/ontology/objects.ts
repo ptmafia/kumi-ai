@@ -185,8 +185,11 @@ async function precheckUnique(workspaceId: string, t: ObjectTypeDef, slots: Slot
   }
 }
 
-async function writeVersion(workspaceId: string, oid: string, version: number, diff: unknown, by: string, t: number) {
-  await repo(OntoObjectVersions).insert({ workspaceId, objectId: oid, version, diff: JSON.stringify(diff), origin: "native", by, at: t } as never);
+/** 写入来自本体动作（Agent 的 onto_* 工具，server/ontology/actions.ts）：版本记录的 origin 记 action，diff 里带动作名与确认记录 id */
+export type ActionVia = { action: string; actionId: string };
+
+async function writeVersion(workspaceId: string, oid: string, version: number, diff: Record<string, unknown>, by: string, t: number, via?: ActionVia) {
+  await repo(OntoObjectVersions).insert({ workspaceId, objectId: oid, version, diff: JSON.stringify(via ? { ...diff, via } : diff), origin: via ? "action" : "native", by, at: t } as never);
 }
 
 async function upsertExtension(ctx: Context, scenario: { id: string }, oid: string, ext: PropertyDef[], value: Record<string, unknown>, before: OntoExtensionRow | null, t: number) {
@@ -204,7 +207,7 @@ const changes = (before: Record<string, unknown>, after: Record<string, unknown>
 };
 
 /** 新建一个实例（主键对上一个软删的实例时复用那一行）。value 里可以带当前场景的扩展属性 */
-export async function insertObject(ctx: Context, rt: InstanceRuntime, type: string, value: unknown, o: { scenario?: string | null } = {}): Promise<WriteResult> {
+export async function insertObject(ctx: Context, rt: InstanceRuntime, type: string, value: unknown, o: { scenario?: string | null; via?: ActionVia } = {}): Promise<WriteResult> {
   const cat = catalogOf(rt);
   const ct = typeOrFail(cat, type);
   assertWritable(ct);
@@ -261,7 +264,7 @@ export async function insertObject(ctx: Context, rt: InstanceRuntime, type: stri
           revived = true;
           await repo(OntoObjects).update({ id: oid }, row);
         } else await repo(OntoObjects).insert({ id: oid, ...row });
-        await writeVersion(ctx.workspaceId, oid, version, { op: "insert", value: core, ...(Object.keys(extValue).length ? { scenario: scenario!.slug, extension: extValue } : {}) }, userId, t);
+        await writeVersion(ctx.workspaceId, oid, version, { op: "insert", value: core, ...(Object.keys(extValue).length ? { scenario: scenario!.slug, extension: extValue } : {}) }, userId, t, o.via);
         if (scenario && Object.keys(extValue).length) {
           const before = await repo(OntoExtensions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: scenario.id, objectId: oid } });
           await upsertExtension(ctx, scenario, oid, ext, extValue, before, t);
@@ -285,7 +288,7 @@ const notFound = (): never => {
 };
 
 /** 改一个实例：patch 里的值为 null / 空串 = 清空；expectedVersion 不一致 → 409 conflict */
-export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: string, patch: unknown, o: { expectedVersion?: number; scenario?: string | null } = {}): Promise<WriteResult> {
+export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: string, patch: unknown, o: { expectedVersion?: number; scenario?: string | null; via?: ActionVia } = {}): Promise<WriteResult> {
   const cat = catalogOf(rt);
   const scenario = scenarioOrFail(cat, o.scenario);
   const t = now();
@@ -330,7 +333,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
         if (!r.affected) throw new ApiError(409, msg("这个实例刚被别人改过，请刷新后再改"), { code: "conflict", details: { version: Number(row!.version) + 1 } });
         const diff: Record<string, unknown> = { op: "update", changes: changes(oldCore, core) };
         if (extChanged) Object.assign(diff, { scenario: scenario!.slug, extension: changes(oldExt, extValue) });
-        await writeVersion(ctx.workspaceId, oid, version, diff, userId, t);
+        await writeVersion(ctx.workspaceId, oid, version, diff, userId, t, o.via);
         if (extChanged) await upsertExtension(ctx, scenario!, oid, ext, extValue, extRow, t);
         await syncViolations(ctx.workspaceId, ct.ontologyId, oid, check.warnings, check.checked, t);
         result = { object: recordOf(ct.def, ext, { ...row!, value: text, version, updatedAt: t, updatedBy: userId, ext: scenario ? JSON.stringify(extValue) : undefined }), warnings: check.warnings };
@@ -342,7 +345,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
 }
 
 /** 软删一个实例（连带软删它的关系）；已经删了或不存在返回 false */
-export async function deleteObject(ctx: Context, rt: InstanceRuntime, oid: string, reason = "user"): Promise<boolean> {
+export async function deleteObject(ctx: Context, rt: InstanceRuntime, oid: string, reason = "user", o: { via?: ActionVia } = {}): Promise<boolean> {
   const cat = catalogOf(rt);
   const t = now();
   const userId = ctx.userId || "";
@@ -358,7 +361,7 @@ export async function deleteObject(ctx: Context, rt: InstanceRuntime, oid: strin
       await repo(OntoLinks).update({ workspaceId: ctx.workspaceId, fromId: oid, deletedAt: IsNull() }, { deletedAt: t });
       await repo(OntoLinks).update({ workspaceId: ctx.workspaceId, toId: oid, deletedAt: IsNull() }, { deletedAt: t });
       await repo(OntoViolations).update({ workspaceId: ctx.workspaceId, objectId: oid, resolvedAt: IsNull() }, { resolvedAt: t });
-      await writeVersion(ctx.workspaceId, oid, version, { op: "delete", reason }, userId, t);
+      await writeVersion(ctx.workspaceId, oid, version, { op: "delete", reason }, userId, t, o.via);
       return true;
     }),
   );

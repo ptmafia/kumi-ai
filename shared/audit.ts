@@ -105,6 +105,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.link.insert": msg("audit::新增本体关系"),
   "ontology.link.delete": msg("audit::解除本体关系"),
   "ontology.export": msg("audit::导出本体实例"),
+  "ontology.action": msg("audit::执行本体动作"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

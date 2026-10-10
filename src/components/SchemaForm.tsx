@@ -343,7 +343,7 @@ function OptionLabel({ o }: { o: FormOption }) {
             {o.title ?? o.const}
           </span>
           {recommended && (
-            <span data-recommended className="shrink-0 rounded-sm bg-accent-soft px-1 text-caption font-medium text-accent-ink">
+            <span data-recommended className="shrink-0 rounded-xs bg-accent-soft px-1 text-caption font-medium text-accent-ink">
               {t("推荐")}
             </span>
           )}

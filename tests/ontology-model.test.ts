@@ -88,7 +88,8 @@ test("属性：类型与标记", () => {
   has(withProp(prop("code", "text", { pattern: "a".repeat(201) })), "pattern_bad");
   has(withProp(prop("code", "text", { pattern: "[" })), "pattern_bad");
   has(withProp(prop("religion", "text", { pii: "sensitive" })), "sensitive");
-  assert.equal(regexProblem("^[A-Z]{2}\\d+$"), null);
+  assert.equal(regexProblem("^[A-Z]{2}\\d+$"), false);
+  has(withProp(prop("code", "text", { pattern: "(a+)+$" })), "pattern_bad");
 });
 
 test("槽位上限在校验里：文本 6、数值 4、时间 2（事件时间占一个）、唯一 2", () => {
@@ -122,6 +123,9 @@ test("来源与存储：P0 来源类型只能实时；人工维护的类型不�
   has(src((s) => (s.input.token = "{{secret.api_key}}")), "template_var");
   assert.ok(!codes(src((s) => (s.input.x = { nested: ["{{range.from}}", "{{object.name}}", "{{params.limit}}"] }))).includes("template_var"));
   has(src((s) => (s.filters = [{ property: "ghost", ops: ["eq"], param: "/filtering" }])), "source_map_prop");
+  has(src((s) => (s.filters = [{ property: "name", ops: ["contains"], param: "/filtering", template: "{{object.name}}" }])), "template_var");
+  assert.ok(!codes(src((s) => (s.filters = [{ property: "name", ops: ["contains"], param: "/filtering", template: "[{\"field\":\"name\",\"value\":\"{{value}}\"}]" }]))).includes("template_var"));
+  has(src((s) => (s.input.v = "{{value}}")), "template_var");
   has(src((s) => (s.rangeChunkDays = 60)), "range_chunk");
 });
 

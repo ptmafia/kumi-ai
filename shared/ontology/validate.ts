@@ -4,6 +4,8 @@
  * 表达式的解析与类型检查由调用方注入（opts.checkExpr，签名与 expr.ts 的 lintExpr 兼容）；不注入时只查长度。
  */
 import { msg } from "../i18n/index.ts";
+import { checkRegex } from "./expr.ts";
+import { checkTemplate, isTemplateVar } from "./template.ts";
 import { issue, type Issue } from "./issues.ts";
 import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
@@ -11,7 +13,6 @@ import { AUTO_KEY, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type Metr
 import { identifiersIn } from "./version.ts";
 
 export const EXPR_MAX = 1000;
-export const PATTERN_MAX = 200;
 export const GUIDANCE_MAX = 1000;
 
 /** 与 expr.ts 的 ExprScope 结构相同（这里不直接依赖 expr.ts） */
@@ -34,21 +35,11 @@ export type ValidateOptions = {
   checkExpr?: ExprCheck;
 };
 
-const TEMPLATE_VAR = /^(setting\.[A-Za-z0-9_]+|range\.(from|to)|object\.[a-z][a-z0-9_]*|params\.[A-Za-z0-9_]+|page\.size)$/;
 const DATE_TYPES = new Set(["date", "datetime"]);
 const SYS = new Set<string>(SYSTEM_PROPS);
 
-/** 正则只允许 RE2 子集：不能有反向引用与前后查找；长度 ≤ 200；能编译 */
-export function regexProblem(src: string): "long" | "bad" | null {
-  if (src.length > PATTERN_MAX) return "long";
-  if (/\\[1-9]|\\k<|\(\?<?[=!]/.test(src)) return "bad";
-  try {
-    new RegExp(src);
-  } catch {
-    return "bad";
-  }
-  return null;
-}
+/** 正则只允许 RE2 子集（expr.ts 的 checkRegex：不能有反向引用、前后查找、嵌套量词；长度 ≤ 200；能编译） */
+export const regexProblem = (src: string): boolean => checkRegex(src) !== null;
 
 const isPointer = (p: unknown) => typeof p === "string" && (p === "" || p.startsWith("/"));
 
@@ -151,11 +142,15 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
         if (typeof m === "string" && !isPointer(m)) add("pointer", sp, msg("来源「{id}」的「{field}」要是 JSON Pointer（以 / 开头）"), { id: s.id, field: m });
         if (typeof m === "object" && m && "path" in m) {
           if (!isPointer(m.path)) add("pointer", sp, msg("来源「{id}」的「{field}」要是 JSON Pointer（以 / 开头）"), { id: s.id, field: m.path });
-          if (m.regex && regexProblem(m.regex)) add("pattern_bad", sp, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找）"), { name: s.id });
+          if (m.regex && regexProblem(m.regex)) add("pattern_bad", sp, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找、嵌套量词）"), { name: s.id });
         }
       }
-      for (const v of templateVars(s.input)) if (!TEMPLATE_VAR.test(v)) add("template_var", sp, msg("来源「{id}」的输入里不能用变量「{var}」"), { id: s.id, var: v });
-      for (const f of s.filters ?? []) if (!names.has(f.property)) add("source_map_prop", sp, msg("来源「{id}」：类型「{type}」没有属性「{name}」"), { id: s.id, type: t.name, name: f.property });
+      // input 里只能用 setting / range / object / params / page.size；下推筛选的 template 只能用 {{value}}
+      for (const e of checkTemplate(s.input, (n) => isTemplateVar(n) && n !== "value")) out.push({ code: "template_var", severity: "error", path: `${sp}.input`, message: e.message, ...(e.params ? { params: stringParams(e.params) } : {}) });
+      for (const f of s.filters ?? []) {
+        if (!names.has(f.property)) add("source_map_prop", sp, msg("来源「{id}」：类型「{type}」没有属性「{name}」"), { id: s.id, type: t.name, name: f.property });
+        for (const e of checkTemplate(f.template ?? "", (n) => n === "value")) out.push({ code: "template_var", severity: "error", path: `${sp}.filters`, message: e.message, ...(e.params ? { params: stringParams(e.params) } : {}) });
+      }
       if (s.rangeChunkDays !== undefined && (s.rangeChunkDays < 1 || s.rangeChunkDays > 31)) add("range_chunk", sp, msg("来源「{id}」的按日期切块要在 1–31 天之间"), { id: s.id });
     }
     // 状态流转的 guard
@@ -243,7 +238,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     const ends = [typeOf(l.from), typeOf(l.to)];
     const other = ends.find((t) => t && t.name !== target?.name);
     if (other && !hasProp(other, g.match.property)) add("unknown_prop", `${p0}.match`, msg("类型「{type}」没有属性「{name}」"), { type: other.name, name: g.match.property });
-    if (g.match.regex && regexProblem(g.match.regex)) add("pattern_bad", `${p0}.match`, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找）"), { name: g.name });
+    if (g.match.regex && regexProblem(g.match.regex)) add("pattern_bad", `${p0}.match`, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找、嵌套量词）"), { name: g.name });
     if (other) checkExpr(g.match.where, `${p0}.match.where`, { props: propTypes(other) }, "boolean");
   }
 
@@ -377,18 +372,10 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
         }
       }
       if (p.min !== undefined && p.max !== undefined && p.min > p.max) add("min_max", pp, msg("属性「{name}」的最小值大于最大值"), { name: p.name });
-      if (p.pattern !== undefined && regexProblem(p.pattern)) add("pattern_bad", pp, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找）"), { name: p.name });
+      if (p.pattern !== undefined && regexProblem(p.pattern)) add("pattern_bad", pp, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找、嵌套量词）"), { name: p.name });
       if (p.pii === "sensitive") add("sensitive", pp, msg("属性「{name}」是敏感信息（健康、宗教等），本体不能存敏感信息"), { name: p.name });
     }
   }
-}
-
-/** input 里出现的 {{变量}} */
-export function templateVars(v: unknown, out: string[] = []): string[] {
-  if (typeof v === "string") for (const m of v.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)) out.push(m[1]);
-  else if (Array.isArray(v)) for (const x of v) templateVars(x, out);
-  else if (v && typeof v === "object") for (const x of Object.values(v)) templateVars(x, out);
-  return out;
 }
 
 export function validTimezone(tz: string): boolean {

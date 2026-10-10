@@ -1942,10 +1942,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
       if (!act) fail(404, "这个问题不存在");
       await ownRun(ctx, act!.runId, "edit");
-      const b = parse(z.union([z.object({ values: z.record(z.unknown()) }).strict(), z.object({ skipped: z.literal(true) }).strict()]), await json(req, 200_000));
+      const b = parse(z.union([z.object({ values: z.record(z.unknown()), pending: z.array(z.string().max(64)).max(20).optional() }).strict(), z.object({ skipped: z.literal(true) }).strict()]), await json(req, 200_000));
       const { answerQuestion, FormAnswerError } = await import("./engine/cards/ask-user");
       try {
-        return send(res, await answerQuestion(ctx, parts[1], b as { values?: Record<string, never>; skipped?: boolean }));
+        return send(res, await answerQuestion(ctx, parts[1], b as { values?: Record<string, never>; pending?: string[]; skipped?: boolean }));
       } catch (e) {
         if (e instanceof FormAnswerError) {
           const lang = requestLocale(req);

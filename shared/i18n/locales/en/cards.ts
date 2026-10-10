@@ -171,5 +171,7 @@ const dict: Record<string, string> = {
   "改了 {n} 项": "Changed {n}",
   "{metrics} 的数据被截断（实时查询有上限），数字偏小": "{metrics}: data was truncated (live queries have a limit), so the numbers are low",
   "{metric} 含多个币种（{currencies}），按币种分别计算，没有合计": "{metric} includes several currencies ({currencies}); each is computed separately with no combined total",
+  "（先按推荐，之后再看）": " (recommendation for now, review later)",
+  "全部按推荐": "Use all recommendations",
 };
 export default dict;

@@ -14,7 +14,7 @@ import { computeActionId } from "../approval";
 import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
-import { coerceFormValues, normalizeFormSchema, validateFormValues, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
+import { coerceFormValues, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { parseJsonString, prepareJsonArgs } from "../../../shared/tool-args.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
@@ -32,11 +32,15 @@ export type QuestionDetails = QuestionArgs & {
   actionId: string;
   status: QuestionStatus | "unavailable";
   values?: FormValues;
+  /** 「先按推荐，之后再看」的题（选择题，计划 M2-6） */
+  pending?: string[];
   answeredBy?: string;
   answeredAt?: number;
 };
-export type Outcome = { kind: "answered"; values: FormValues; by: string; at: number } | { kind: "skipped"; by: string; at: number } | { kind: "timeout" } | { kind: "cancelled" };
+export type Outcome = { kind: "answered"; values: FormValues; pending?: string[]; by: string; at: number } | { kind: "skipped"; by: string; at: number } | { kind: "timeout" } | { kind: "cancelled" };
 
+// i18n-ignore：给模型看的固定句子（中文，模型按用户语言回复）
+const PENDING_NOTE = "pending 里的题用户选了「先按推荐，之后再看」：按推荐值继续，记为待定（update_build_progress 里 pending: true），基准问题评估时标出受影响的题";
 // i18n-ignore：给模型看的固定句子（中文，模型按用户语言回复）
 const NOBODY = "没人回答：按最合理的假设继续，并在最终回复里列出你做的假设";
 
@@ -73,7 +77,10 @@ const tryJson = (v: unknown) => {
 function resultOf(actionId: string, q: QuestionArgs, o: Outcome | { kind: "eval" } | { kind: "unavailable" }) {
   const answered = o.kind === "answered";
   const reason = o.kind === "skipped" ? "skipped" : o.kind === "timeout" || o.kind === "cancelled" ? "timeout" : o.kind === "eval" ? "eval" : o.kind === "unavailable" ? "unavailable" : undefined;
-  const content = answered ? { answered: true, values: (o as { values: FormValues }).values } : { answered: false, reason, note: NOBODY };
+  const pending = answered ? ((o as { pending?: string[] }).pending ?? []) : [];
+  const content = answered
+    ? { answered: true, values: (o as { values: FormValues }).values, ...(pending.length ? { pending, pendingNote: PENDING_NOTE } : {}) }
+    : { answered: false, reason, note: NOBODY };
   const status: QuestionDetails["status"] = answered ? "answered" : o.kind === "skipped" ? "skipped" : o.kind === "timeout" || o.kind === "cancelled" ? "expired" : o.kind === "unavailable" ? "unavailable" : "expired";
   const details: QuestionDetails = {
     kind: "question",
@@ -82,13 +89,17 @@ function resultOf(actionId: string, q: QuestionArgs, o: Outcome | { kind: "eval"
     ...q,
     status,
     ...(answered ? { values: (o as { values: FormValues }).values } : {}),
+    ...(pending.length ? { pending } : {}),
     ...("by" in o ? { answeredBy: o.by, answeredAt: o.at } : {}),
   };
   return { content: [{ type: "text" as const, text: JSON.stringify(content) }], details };
 }
 
 function outcomeOfRow(row: { status: string; answer?: string | null; decidedBy?: string | null; updatedAt: number }): Outcome | undefined {
-  if (row.status === "answered") return { kind: "answered", values: JSON.parse(row.answer || "{}"), by: row.decidedBy ?? "", at: row.updatedAt };
+  if (row.status === "answered") {
+    const { values, pending } = splitPending(JSON.parse(row.answer || "{}"));
+    return { kind: "answered", values, ...(pending.length ? { pending } : {}), by: row.decidedBy ?? "", at: row.updatedAt };
+  }
   if (row.status === "skipped") return { kind: "skipped", by: row.decidedBy ?? "", at: row.updatedAt };
   if (row.status === "expired") return { kind: "timeout" };
   return undefined;
@@ -215,7 +226,7 @@ const answering = new Set<string>();
  * 回答一个问题（POST /actions/:id/answer）。调用方已校验对会话有编辑权限。服务端用存下的表单校验；
  * 条件更新 awaiting_input → answered / skipped，受影响 0 行返回 409；本进程有等待方就唤醒，否则驱动实例在轮询里拿到。
  */
-export async function answerQuestion(ctx: Context, actionId: string, body: { values?: FormValues; skipped?: boolean }) {
+export async function answerQuestion(ctx: Context, actionId: string, body: { values?: FormValues; pending?: string[]; skipped?: boolean }) {
   if (ctx.apiKeyId) fail(403, "回答问题需要登录 Kumi");
   requireRun(await authorize(ctx.userId, ctx.workspaceId));
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
@@ -223,10 +234,14 @@ export async function answerQuestion(ctx: Context, actionId: string, body: { val
   if (a!.status !== "awaiting_input" || answering.has(actionId)) fail(409, "这个问题已经回答过或已过期");
   const q = JSON.parse(a!.args) as QuestionArgs;
   let values: FormValues | undefined;
+  let pending: string[] = [];
   if (body.skipped) {
     if (!q.allowSkip) fail(400, "这个问题不能跳过");
   } else {
-    values = coerceFormValues(q.form, body.values ?? {});
+    // 「先按推荐，之后再看」：值换成推荐值（只认有推荐项的题）
+    const stored = splitPending(withPending(q.form, body.values ?? {}, body.pending));
+    pending = stored.pending;
+    values = coerceFormValues(q.form, stored.values);
     const errors = validateFormValues(q.form, values);
     if (Object.keys(errors).length) throw new FormAnswerError(errors);
   }
@@ -236,7 +251,7 @@ export async function answerQuestion(ctx: Context, actionId: string, body: { val
   try {
     const changed = await repo(Actions).update(
       { id: actionId, status: "awaiting_input" },
-      { status: body.skipped ? "skipped" : "answered", answer: values ? JSON.stringify(values) : null, decidedBy: ctx.userId, updatedAt: at },
+      { status: body.skipped ? "skipped" : "answered", answer: values ? JSON.stringify(withPending(q.form, values, pending)) : null, decidedBy: ctx.userId, updatedAt: at },
     );
     if (!changed.affected) {
       resolve?.({ kind: "timeout" });
@@ -248,11 +263,11 @@ export async function answerQuestion(ctx: Context, actionId: string, body: { val
   } finally {
     answering.delete(actionId);
   }
-  resolve?.(body.skipped ? { kind: "skipped", by: ctx.userId, at } : { kind: "answered", values: values!, by: ctx.userId, at });
+  resolve?.(body.skipped ? { kind: "skipped", by: ctx.userId, at } : { kind: "answered", values: values!, ...(pending.length ? { pending } : {}), by: ctx.userId, at });
   const ev = { actionId, skipped: !!body.skipped };
   emit(ctx, a!.runId, "input_answered", ev);
   const root = rootRunOf(a!.runId);
   if (root !== a!.runId) emit(ctx, root, "input_answered", ev);
-  await audit(ctx, "question.answer", actionId, { actionId, title: q.title, skipped: !!body.skipped, ...(values ? { values: liveRedactor(ctx.workspaceId)(values) } : {}) });
+  await audit(ctx, "question.answer", actionId, { actionId, title: q.title, skipped: !!body.skipped, ...(values ? { values: liveRedactor(ctx.workspaceId)(values) } : {}), ...(pending.length ? { pending } : {}) });
   return { ok: true, resumed: !!resolve };
 }

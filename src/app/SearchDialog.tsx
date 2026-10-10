@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import { ArrowRight, Blocks, FileText, MessageSquare, Settings } from "lucide-react";
+import { ArrowRight, FileText, MessageSquare, Settings } from "lucide-react";
+import { KIND_ICON } from "@/features/assets/assetIcon";
 import type { Bootstrap, SessionPage } from "../../shared/types";
 import { api } from "@/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -108,7 +109,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
         <div id={listId} role="listbox" aria-label={t("搜索结果")} className="max-h-[50vh] overflow-y-auto px-1 pb-1">
           {items.map((it, i) => {
             const header = i === 0 || items[i - 1].group !== it.group;
-            const Icon = it.kind === "setting" ? Settings : it.kind === "integration" ? Blocks : it.kind === "session" ? MessageSquare : it.kind === "more" ? ArrowRight : FileText;
+            const Icon = it.kind === "setting" ? Settings : it.kind === "integration" ? KIND_ICON.integration : it.kind === "session" ? MessageSquare : it.kind === "more" ? ArrowRight : FileText;
             return (
               <div key={it.id} role="presentation">
                 {header && (

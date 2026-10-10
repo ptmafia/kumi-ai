@@ -10,6 +10,7 @@
  *   9. 对话框 / 抽屉底栏不自己排版：左侧辅助操作用 DialogFooter / SheetFooter 的 start（Drawer 的 footerStart），
  *      底栏里不写 ml-auto 占位、justify-between / justify-start、w-full 包一层（docs/ui-patterns.md「按钮位置」）
  *  10. 动效时长只用 tokens：duration-fast / base / panel（与 animation-duration-*），不写 duration-150、duration-[250ms] 这类数字
+ *  15. 资产类型处只用 assetIcon.ts 的类型图标，不放 Agent 头像或表情（规则 11–14 见各自的注释）
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -529,4 +530,55 @@ test("规则 14 的匹配器：自己写的 <h1> 拦住，PageHeader / StickyPag
 
 test("规则 14：页面级标题（<h1>）只通过 PageHeader / StickyPageBar / 固定页头（page-bar）出现", () => {
   assert.deepEqual(code.filter(h1Violations).map((f) => f.p), [], "页面标题改用 PageHeader（列表页、长页面）或 StickyPageBar；编辑 / 详情页的固定页头加 data-slot=\"page-bar\"");
+});
+
+/**
+ * 规则 15：资产类型处只用类型图标（fix/asset-type-icons，docs/design-system.md「图标」、docs/ui-lists.md「每一项写什么」）。
+ * 资产库列表、@ 选择里的资产行、引用芯片、共享给我的、文件缩略卡、产出卡片——这些地方的图标说的是「这是什么类型」，
+ * 一律从 src/features/assets/assetIcon.ts 取 lucide 线性图标（size-4、描边 2、aria-hidden），不放 Agent 头像（表情、图片、首字）。
+ * Agent 自己的头像只用在识别 Agent 本身的地方（侧栏、页头、署名、Agent 列表、点名 / 选择 Agent）。
+ *   - 下面这些资产类型处的文件不 import AgentAvatar，源码里没有表情字符；
+ *   - @ 选择（ReferencePicker）里 AgentAvatar 只出现在「点名 Agent」那一行（1 处），资产行用 ReferenceIcon；
+ *   - 类型 → 图标的对照表只在 assetIcon.ts 里定义：别处不能再写 Record<AssetKind, 图标>。
+ */
+const ASSET_TYPE_CONTEXTS = [
+  "src/features/assets/assetIcon.ts",
+  "src/features/assets/AssetsPage.tsx",
+  "src/features/assets/FileAsset.tsx",
+  "src/features/assets/library.ts",
+  "src/features/conversation/ReferenceIcon.tsx",
+  "src/features/conversation/ReferenceScope.tsx",
+  "src/features/conversation/AttachmentIcon.tsx",
+  "src/features/conversation/ArtifactCard.tsx",
+  "src/features/home/SharedHome.tsx",
+];
+const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u;
+function assetTypeViolations(f: { p: string; s: string }): string[] {
+  const out: string[] = [];
+  if (/\bAgentAvatar\b|libraryAgentAvatar/.test(f.s)) out.push(`${f.p}: 用了 Agent 头像`);
+  f.s.split("\n").forEach((line, i) => EMOJI.test(line) && out.push(`${f.p}:${i + 1}: 有表情字符`));
+  return out;
+}
+
+test("规则 15 的匹配器：Agent 头像与表情拦住，lucide 图标放过", () => {
+  assert.equal(assetTypeViolations({ p: "x.tsx", s: '<AgentAvatar name="a" />' }).length, 1);
+  assert.equal(assetTypeViolations({ p: "x.tsx", s: 'const av = libraryAgentAvatar(item)' }).length, 1);
+  assert.equal(assetTypeViolations({ p: "x.tsx", s: 'const icon = "🎯";' }).length, 1);
+  assert.deepEqual(assetTypeViolations({ p: "x.tsx", s: "<AssetTypeIcon item={item} />" }), []);
+});
+
+test("规则 15：资产类型处只用 assetIcon.ts 的类型图标，不放 Agent 头像或表情", () => {
+  const byPath = new Map(code.map((f) => [f.p, f]));
+  const bad = ASSET_TYPE_CONTEXTS.flatMap((p) => {
+    const f = byPath.get(p);
+    assert.ok(f, `${p} 不存在：改名后同步更新 ASSET_TYPE_CONTEXTS`);
+    return assetTypeViolations(f);
+  });
+  assert.deepEqual(bad, [], "资产类型处改用 AssetTypeIcon / assetIcon()（src/features/assets/assetIcon.ts）");
+  const picker = byPath.get("src/features/conversation/ReferencePicker.tsx")!.s;
+  assert.equal(picker.match(/<AgentAvatar\b/g)?.length ?? 0, 1, "@ 选择里 Agent 头像只用在点名 Agent 那一行");
+  assert.match(picker, /icon=\{<ReferenceIcon\b/, "@ 选择里的资产行用 ReferenceIcon");
+  assert.match(byPath.get("src/features/assets/AssetsPage.tsx")!.s, /<AssetTypeIcon\b/);
+  const maps = code.filter((f) => f.p !== "src/features/assets/assetIcon.ts" && /Record<(?:AssetKind|ReferenceKind),\s*(?:LucideIcon|typeof \w+|ComponentType)/.test(f.s)).map((f) => f.p);
+  assert.deepEqual(maps, [], "类型 → 图标的对照只在 src/features/assets/assetIcon.ts 里定义");
 });

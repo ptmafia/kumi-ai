@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { pickDefaultProvider } from "../../../../shared/default-model.ts";
 import { replaceRoute } from "@/app/useRoute";
-import { Plus, Server } from "lucide-react";
+import { Plus } from "lucide-react";
+import { KIND_ICON } from "@/features/assets/assetIcon";
 import { toast } from "sonner";
 import { del, patch, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
@@ -118,7 +119,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
       {providers.length === 0 ? (
         <EmptyState
           className="flex-none"
-          icon={Server}
+          icon={KIND_ICON.provider}
           title={t("添加模型，开始真实运行")}
           description={owner ? t("还没有模型时，可以先用演示模式试一试。") : t("还没有模型时，可以先用演示模式试一试。请联系工作空间所有者添加模型。")}
           action={add ?? undefined}
@@ -128,7 +129,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
           {providers.map((p) => (
             <ResourceRow
               key={p.id}
-              icon={<Server />}
+              icon={<KIND_ICON.provider />}
               name={p.name}
               description={{ text: `${p.data?.model ?? ""} · ${p.data?.baseUrl ?? ""}`, tone: "muted", mono: true }}
               pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p)]}

@@ -1,8 +1,8 @@
-import { FileArchive, FileText } from "lucide-react";
 import { formatBytes } from "../../../shared/attachments";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/features/apps/AppIcon";
+import { FILE_ICON, fileIconKind } from "./assetIcon";
 import { ASSET_KIND_LABEL, assetExtLabel, assetKind, embedCodeOf, type Asset, type AssetKind } from "./model";
 import { t } from "@/lib/i18n";
 
@@ -13,7 +13,8 @@ import { t } from "@/lib/i18n";
 /** 列表页缩略卡：扩展名大字 + 类型与大小，不挂 iframe。 */
 export function FileAssetThumb({ asset }: { asset: Asset }) {
   const kind = assetKind(asset);
-  const Icon = kind === "zip" ? FileArchive : FileText;
+  // 与资产库列表同一套文件图标（assetIcon.ts），按 MIME 与扩展名细分
+  const Icon = FILE_ICON[fileIconKind(asset.data?.fileName ?? asset.name, asset.data?.mimeType)];
   return (
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2">
       <Icon aria-hidden className="size-8 text-ink-3" />

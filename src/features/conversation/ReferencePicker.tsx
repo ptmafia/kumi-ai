@@ -17,7 +17,7 @@ import { PickerBadge, PickerFrame, PickerGroup, PickerLoading, PickerNote, Picke
 export { pickerKeyAction, type PickerAction, type PickerHandle };
 
 /** 选择列表里的一项（GET /assets 的列表项里用到的字段） */
-export type PickerItem = { id: string; kind: ReferenceKind; name: string; description: string; updatedAt: number; size: number };
+export type PickerItem = { id: string; kind: ReferenceKind; name: string; description: string; updatedAt: number; size: number; summary?: { mimeType?: string } };
 
 /** 「最近使用」里已经列出的项，下面的列表里不再重复 */
 export function withoutRecent<T extends { id: string }>(items: T[], recent: ReferenceRef[]): T[] {
@@ -81,12 +81,12 @@ export function ReferencePickerView(p: ViewProps) {
   const base = agents.length;
   const listId = "reference-picker-list";
   // key 按区块 + id（不用序号）：进出目录时「最近使用」出现 / 消失，序号会整体移动，按钮被重建，正在点的那个会脱离文档
-  const row = (r: { id: string; kind: ReferenceKind; name: string }, i: number, meta: string, section: "recent" | "list") => (
+  const row = (r: { id: string; kind: ReferenceKind; name: string; summary?: { mimeType?: string } }, i: number, meta: string, section: "recent" | "list") => (
     <PickerOption
       key={`${section}:${r.id}`}
       id={`${listId}-${base + i}`}
       active={base + i === p.activeIndex}
-      icon={<ReferenceIcon kind={r.kind} className="size-4 shrink-0 text-ink-3" />}
+      icon={<ReferenceIcon kind={r.kind} name={r.name} mimeType={r.summary?.mimeType} className="size-4 shrink-0 text-ink-3" />}
       label={r.name}
       meta={meta}
       badge={p.selectedIds.has(r.id) ? <PickerBadge>{t("已引用")}</PickerBadge> : undefined}

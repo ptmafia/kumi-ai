@@ -1,5 +1,6 @@
 import { useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUpRight, Blocks, BookOpen, Bot, Plug, Plus, Server, ShieldCheck, Sparkles, TriangleAlert, Wrench, X } from "lucide-react";
+import { ArrowUpRight, Plus, ShieldCheck, Sparkles, TriangleAlert, X } from "lucide-react";
+import { KIND_ICON as ASSET_ICON } from "@/features/assets/assetIcon";
 import type { Bootstrap } from "../../../../shared/types";
 import { capabilityKey, type CapabilityKind, type CapabilityOption, type CapabilityRef } from "../../../../shared/agent-draft.ts";
 import { normalize } from "../../../../shared/match.ts";
@@ -28,7 +29,8 @@ import { AppGapNote, SandboxGapNote, appGapOf } from "../appReadiness";
 import { capabilityName, hasCapability, optionalLeft, permissionSummary, reasoningSupported, setPermission, toggleCapability, type CardErrors, type CardState } from "./createModel";
 import { EvalCasesRow, RunRow, TemplatesRow } from "./DraftInitRows";
 
-const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: BookOpen, tool: Wrench, mcp: Server, integration: Plug, agent: Bot, builtin: Sparkles };
+/** 能力的类型图标与资产库同一套（assetIcon.ts）；内置能力另用 Sparkles */
+const KIND_ICON: Record<CapabilityKind, ComponentType<{ className?: string }>> = { skill: ASSET_ICON.skill, tool: ASSET_ICON.tool, mcp: ASSET_ICON.mcp, integration: ASSET_ICON.integration, agent: ASSET_ICON.agent, builtin: Sparkles };
 const KIND_TITLE: Record<CapabilityKind, string> = {
   skill: t("kind::技能"),
   tool: t("kind::工具"),
@@ -214,7 +216,7 @@ export function DraftCard({
             <ul className="m-0 flex list-none flex-col gap-1 p-0" data-suggestions>
               {card.suggestions.map((s) => (
                 <li key={s.name} className="flex flex-wrap items-center gap-x-1.5 text-caption text-ink-3">
-                  <Blocks aria-hidden className="size-3.5 shrink-0" />
+                  <ASSET_ICON.integration aria-hidden className="size-3.5 shrink-0" />
                   <span>{s.reason ? t("建议连接 {name}：{reason}", { name: s.name, reason: s.reason }) : t("建议连接 {name}", { name: s.name })}</span>
                   <Button variant="link" size="sm" onClick={() => go({ name: "connections", tab: "integrations" })}>
                     {t("去连接")}

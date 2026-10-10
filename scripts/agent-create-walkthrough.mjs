@@ -590,10 +590,11 @@ try {
     await p.getByText("试用", { exact: true }).first().waitFor();
     check(!(await p.getByText("调试", { exact: true }).count()), "界面上不应再出现「调试」");
   });
-  await step("资产库里的 Agent 显示头像", async () => {
+  await step("资产库里的 Agent 用类型图标，不放头像（fix/asset-type-icons）", async () => {
     await p.goto(base + "/#/assets");
     const row = p.locator("li[data-row]").filter({ hasText: "小红书活动策划助手" });
-    await row.locator("[data-avatar]").waitFor();
+    await row.locator("svg.lucide-bot").waitFor();
+    check(!(await row.locator("[data-avatar]").count()), "资产库的 Agent 行不应显示头像");
   });
   await step("编辑页开场问题是芯片", async () => {
     await p.goto(base + `/#/agents/${agentId}`);

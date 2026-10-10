@@ -1,8 +1,8 @@
 import { useVirtualRows } from "@/lib/useVirtualRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, Bot, Brain, ChevronRight, FileText, FileCode, Folder, FolderPlus, MessageSquareText, MessagesSquare, MoreHorizontal, Plug, Sparkles, Table2, Trash2, Wrench, LayoutTemplate, ListChecks } from "lucide-react";
+import { ChevronRight, FileCode, Folder, FolderPlus, MoreHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { Bootstrap, AssetKind, AssetVisibility } from "../../../shared/types";
+import type { Bootstrap, AssetVisibility } from "../../../shared/types";
 import { api, del, patch, post, workspaceId } from "@/api";
 import { toHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
@@ -62,28 +62,10 @@ import {
   type LibraryScope,
   trashWithoutConfirm,
   FOLDERABLE,
-  libraryAgentAvatar,
 } from "./library";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AssetTypeIcon } from "./assetIcon";
 import { t } from "@/lib/i18n";
 import { assetDisplayName } from "@/features/connections/skills/builtin";
-
-const ICON: Partial<Record<AssetKind, typeof Folder>> = {
-  folder: Folder,
-  page: FileCode,
-  file: FileText,
-  app: AppWindow,
-  message: MessageSquareText,
-  table: Table2,
-  conversation: MessagesSquare,
-  agent: Bot,
-  skill: Sparkles,
-  tool: Wrench,
-  mcp: Plug,
-  memory: Brain,
-  template: LayoutTemplate,
-  evalset: ListChecks,
-};
 
 /** 追加下一页的状态：idle 可以继续加载；error 显示原因和重试，已加载的内容保留 */
 type Append = { status: "idle" } | { status: "loading" } | { status: "error"; message: string };
@@ -332,18 +314,14 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
             ) : (
               items.slice(seg.from, seg.to).map((item, k) => {
             const index = seg.from + k;
-            const Icon = ICON[item.kind] ?? FileText;
             const trashed = !!item.deletedAt;
             const days = trashed ? daysUntilPurge(item) : null;
             const time = trashed ? item.deletedAt! : item.updatedAt;
             const noCandidates = !!people && transferCandidates(people, item.ownerId).length === 0;
             return (
               <li key={item.id} data-row {...virtual.focusProps(index)} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
-                {(() => {
-                  // Agent 用自己的头像（20px；图片回落规则见 AgentAvatar），其他类型用类型图标
-                  const av = libraryAgentAvatar(item, data.resources);
-                  return av ? <AgentAvatar {...av} size="xs" className="-mx-0.5" /> : <Icon aria-hidden className="size-4 shrink-0 text-ink-3" />;
-                })()}
+                {/* 类型图标（assetIcon.ts）：文件按 MIME / 扩展名细分；Agent 也用类型图标，不放它的头像（design-lint 规则 15） */}
+                <AssetTypeIcon item={item} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {trashed ? (
                     <span className="truncate text-ui font-medium text-ink-2" title={item.name}>

@@ -158,6 +158,39 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 与应用�
 - 装饰图标 `aria-hidden`；只有图标的按钮必须有 `aria-label`。
 - 下拉菜单的勾选指示容器与图标同为 size-4（2026-10-08 修正：以前容器 3.5、图标 4，溢出）。
 
+### 资产类型图标
+
+资产库列表、@ 选择里的资产行、引用芯片与引用范围、共享给我的、文件缩略卡、产出的文件卡片、附件，以及「连接与能力」各页签和 Agent 能力区的类型图标，都从 `src/features/assets/assetIcon.ts` 取（`KIND_ICON` / `assetIcon()` / `<AssetTypeIcon>`），同一套 lucide 线性图标、同一尺寸（列表行 size-4、芯片 size-3.5）、描边 2、`aria-hidden`（类型名已经写在旁边的文字里）。
+
+| 类型 | 图标 | 类型 | 图标 |
+|---|---|---|---|
+| 目录 | `Folder` | Agent | `Bot` |
+| 页面 | `PanelsTopLeft` | 技能 | `BookOpen` |
+| 文件 | 按细分，见下表 | 工具 | `Wrench` |
+| 应用 | `AppWindow` | MCP | `Server` |
+| 应用模板 | `LayoutTemplate` | 系统集成 | `Cable` |
+| 消息 | `MessageSquareText` | 模型连接 | `Cpu` |
+| 会话 | `MessagesSquare` | 记忆 | `Brain` |
+| 数据表 | `Table2` | 评估集 | `ListChecks` |
+| 评审单 | `ClipboardCheck` | | |
+
+文件按 MIME 与扩展名细分（`fileIconKind`：先看 MIME 的大类 image / audio / video，再看扩展名，最后看 MIME 的细节）：
+
+| 细分 | 图标 | 例子 |
+|---|---|---|
+| 压缩包 / 源码包 | `FileArchive` | zip、tar.gz、7z、rar |
+| PDF、文档 | `FileText` | pdf、docx、odt、rtf |
+| 表格 | `FileSpreadsheet` | xlsx、xls、csv、tsv、numbers |
+| 演示 | `Presentation` | pptx、key |
+| 图片 | `FileImage` | image/*、png、svg |
+| 代码 | `FileCode` | js、ts、py、json、html、sql、ipynb |
+| 音频 / 视频 | `FileAudio` / `FileVideoCamera` | audio/*、mp3；video/*、mp4、mov |
+| 文本 | `FileText` | md、txt、log |
+| 其他 | `File` | 认不出的 |
+
+- **资产类型处不放 Agent 头像**（表情、图片、首字）：图标说的是「这是什么类型」，Agent 行也是 `Bot`。Agent 自己的头像只用在识别 Agent 本身的地方——侧栏会话行、会话页头、消息署名、Agent 列表卡片、选择 / 点名 Agent（首页选择器、@ 点名、⌘K 的「Agent · 开始新会话」）。
+- 类型 → 图标的对照只在 `assetIcon.ts` 里定义，别处不再写 `Record<AssetKind, 图标>`；design-lint 规则 15 守住这两条。
+
 ## 7. 动效
 
 三档时长、一条缓动（详见 `docs/ui-patterns.md`「动效」）：`duration-fast` 120ms（悬停、颜色）、`duration-base` 180ms（弹层进出场）、`duration-panel` 200ms（改变布局的面板），`ease-standard`。运行中的循环动效（呼吸、光扫）只有两种，见 `docs/ui-patterns.md`「运行中与等待」。

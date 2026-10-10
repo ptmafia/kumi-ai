@@ -1,5 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
-import { ArrowUpRight, BookOpen, Plug, Plus, Server, Sparkles, Wrench, X } from "lucide-react";
+import { ArrowUpRight, Plus, Sparkles, X } from "lucide-react";
+import { KIND_ICON } from "@/features/assets/assetIcon";
 import { memoryFlags, setMemoryEnabled } from "../../../../shared/agent-memory";
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -22,10 +23,10 @@ import { Group, SwitchRow } from "./FormField";
 import type { SectionProps } from "./useAgentForm";
 
 const KIND: Record<"skillIds" | "toolIds" | "mcpIds" | "integrationIds", { kind: string; icon: ComponentType<{ className?: string }>; label: string }> = {
-  skillIds: { kind: "skill", icon: BookOpen, label: t("kind::技能") },
-  toolIds: { kind: "tool", icon: Wrench, label: t("kind::工具") },
-  mcpIds: { kind: "mcp", icon: Server, label: t("MCP 服务") },
-  integrationIds: { kind: "integration", icon: Plug, label: t("系统集成") },
+  skillIds: { kind: "skill", icon: KIND_ICON.skill, label: t("kind::技能") },
+  toolIds: { kind: "tool", icon: KIND_ICON.tool, label: t("kind::工具") },
+  mcpIds: { kind: "mcp", icon: KIND_ICON.mcp, label: t("MCP 服务") },
+  integrationIds: { kind: "integration", icon: KIND_ICON.integration, label: t("系统集成") },
 };
 const LISTS = Object.keys(KIND) as (keyof typeof KIND)[];
 

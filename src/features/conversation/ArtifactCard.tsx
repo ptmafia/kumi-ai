@@ -1,4 +1,5 @@
-import { AppWindow, Download, ExternalLink, FileArchive } from "lucide-react";
+import { AppWindow, Download, ExternalLink } from "lucide-react";
+import { AttachmentIcon } from "./AttachmentIcon";
 import { formatBytes } from "../../../shared/attachments";
 import { Button } from "@/components/ui/button";
 import { formatKB } from "@/lib/format";
@@ -40,12 +41,15 @@ export function ArtifactCard({
 /** 沙箱产出保存到资产库的文件（save_asset）：名称、类型、大小，「查看」去资产详情，「下载」直接下载。 */
 export function FileArtifactCard({
   name,
+  mimeType = "",
   kindLabel,
   size,
   onOpen,
   onDownload,
 }: {
   name: string;
+  /** 用来挑文件图标（压缩包、PDF、表格、图片、代码…，与资产库同一套） */
+  mimeType?: string;
   kindLabel: string;
   size: number;
   onOpen: () => void;
@@ -54,7 +58,7 @@ export function FileArtifactCard({
   return (
     <div className="flex max-w-md items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2.5">
       <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-2">
-        <FileArchive className="size-4 text-ink-3" />
+        <AttachmentIcon name={name} mimeType={mimeType} className="size-4 text-ink-3" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-ui font-medium text-ink">{name}</p>

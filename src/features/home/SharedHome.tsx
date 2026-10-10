@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { LibraryItem } from "@/features/assets/library";
+import { AssetTypeIcon } from "@/features/assets/assetIcon";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { AssetKind } from "../../../shared/types";
@@ -28,6 +29,7 @@ export function SharedList({ items }: { items: LibraryItem[] }) {
       {items.map((a) => (
         <li key={a.id} className="border-b border-divider last:border-b-0">
           <button type="button" onClick={() => go(assetRoute(a.kind, a.id))} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
+            <AssetTypeIcon item={a} />
             <span className="w-14 shrink-0 text-caption text-ink-3">{ASSET_KIND_LABEL[a.kind as AssetKind] ?? a.kind}</span>
             <span className="min-w-0 flex-1 truncate text-ui text-ink">{a.name}</span>
             <span className="shrink-0 text-caption text-ink-3">

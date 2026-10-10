@@ -7,7 +7,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace, findRows, countRows } from "./helpers/db.ts";
 import { coreDef, scenarioDef, mut, prop } from "./helpers/ontology-defs.ts";
-import type { MetricDef, OntologyDef } from "../shared/ontology/types.ts";
+import type { MetricDef, OntologyAssetData, OntologyDef } from "../shared/ontology/types.ts";
 
 await setupTestDb("ontology-publish");
 after(teardownTestDb);
@@ -23,7 +23,7 @@ const editor = await addMember(ws, "u_op_editor", "editor");
 // 来源用的系统集成（已发布、有标准读动作）
 await addResource(owner, "integration", "Meta Ads", { slug: "meta-ads", status: "ready", actions: [{ name: "list_campaigns" }, { name: "get_insights" }] });
 
-const data = async (ref: string) => (await getOntology(owner, ref)).data;
+const data = async (ref: string): Promise<OntologyAssetData> => (await getOntology(owner, ref)).data;
 const put = async (ref: string, def: OntologyDef) => saveDraft(owner, ref, { definition: def, expectedDraftHash: (await data(ref)).draftHash });
 const blocked = async (fn: () => Promise<unknown>, pred: (p: any) => boolean, label: string) => {
   await assert.rejects(fn, (e: any) => {

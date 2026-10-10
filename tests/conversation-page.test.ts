@@ -15,7 +15,7 @@ test("agentModelLabel：演示模式、Agent 覆盖模型名、沿用连接的�
 });
 
 test("agentCapabilities 与 isDemoAgent（老数据缺字段按 0 处理）", () => {
-  assert.deepEqual(agentCapabilities(agent({ skillIds: ["s"], toolIds: ["t1", "t2"] })), { skills: 1, tools: 2, mcps: 0, integrations: 0 });
+  assert.deepEqual(agentCapabilities(agent({ skillIds: ["s"], toolIds: ["t1", "t2"] })), { skills: 1, tools: 2, mcps: 0, integrations: 0, ontologies: 0 });
   assert.deepEqual(agentCapabilities(agent({ integrationIds: ["i1"] })).integrations, 1);
   assert.equal(isDemoAgent(agent({ providerId: "demo" })), true);
 });

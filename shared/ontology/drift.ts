@@ -309,9 +309,10 @@ export function compareSource(o: CompareInput): { findings: Finding[]; baseline:
     const p = props.get(prop);
     if (!path || !p) continue;
     if (!present(path)) {
-      const knewIt = base ? path in base.fields || (prop in base.props && base.props[prop] !== "empty") : false;
+      // 基线里见过这个字段（嵌套的看子路径）才算消失；没见过的可能只是这批记录没有
+      const knewIt = base ? Object.keys(base.fields).some((k) => k === path || k.startsWith(`${path}/`)) : false;
       if (!knewIt) continue;
-      const wasKind = base!.fields[path] ?? base!.props[prop];
+      const wasKind = base!.fields[path] ?? base!.props[prop] ?? "text";
       const candidates = fresh.filter((f) => FAMILY[rawKinds[f]] === FAMILY[wasKind]);
       if (candidates.length === 1) {
         const to = candidates[0];
@@ -367,6 +368,7 @@ export function compareSource(o: CompareInput): { findings: Finding[]; baseline:
       type: propertyTypeOf(kind),
       ...(f?.pii ? { pii: f.pii.level } : {}),
     };
+    propKinds[name] = kind;
     findings.push({ kind: "field_added", prop: name, pii: !!f?.pii, params: { platform: o.platform, field: title, type: t.title }, edits: [{ op: "add_field", type: t.name, source: s.id, property, path }] });
   }
 

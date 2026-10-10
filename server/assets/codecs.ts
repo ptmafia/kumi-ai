@@ -2,6 +2,7 @@
 // 纯函数、不碰数据库：明细行 ↔ 对外的 data、列表冗余字段（summary / size / description）、默认可见性。
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
+import { pendingDriftItems } from "../../shared/ontology/drift.ts";
 
 export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -333,6 +334,8 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
         metrics: count("metrics"),
         actions: count("actions"),
         uses: Array.isArray(draft?.uses) ? draft.uses.length : 0,
+        // 待处理（检查变化发现、还没处理掉的，计划 M2-7）：总览核心卡「待处理 N 项」
+        pending: data?.layer === "core" ? safePending(data) : 0,
         publishedAt: typeof data?.publishedAt === "number" ? data.publishedAt : null,
       };
     }
@@ -349,4 +352,13 @@ export function sizeOf(kind: AssetKind, data: any): number {
   if (kind === "file") return num(data?.size);
   if (kind === "message") return Buffer.byteLength(str(data?.content));
   return 0;
+}
+
+/** 共享核心的待处理数（坏数据算 0，不让列表出错） */
+function safePending(data: any): number {
+  try {
+    return pendingDriftItems({ draft: data?.draft ?? null, published: data?.published ?? null }).length;
+  } catch {
+    return 0;
+  }
 }

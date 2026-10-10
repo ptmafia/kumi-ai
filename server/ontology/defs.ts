@@ -46,6 +46,8 @@ export type OntologySummary = {
   uses: number;
   /** 绑定了它的 Agent 数（只数调用者看得到的；总览列表用） */
   agents: number;
+  /** 共享核心：检查变化发现、还没处理掉的条目数（计划 M2-7） */
+  pending: number;
   publishedAt: number | null;
   updatedAt: number;
   permission: Level;
@@ -153,6 +155,7 @@ export function summaryOf(a: AssetMeta & { permission: Level }): OntologySummary
     actions: num(s.actions),
     uses: num(s.uses),
     agents: 0,
+    pending: num(s.pending),
     publishedAt: typeof s.publishedAt === "number" ? s.publishedAt : null,
     updatedAt: Number(a.updatedAt),
     permission: a.permission,

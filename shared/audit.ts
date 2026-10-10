@@ -90,6 +90,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.publish": msg("audit::发布本体"),
   "ontology.rollback": msg("audit::回滚本体"),
   "ontology.auto_apply": msg("audit::自动应用本体变更"),
+  "ontology.drift_check": msg("audit::检查本体来源的变化"),
+  "ontology.grouping.apply": msg("audit::按分组规则关联"),
   "ontology.import": msg("audit::导入本体定义"),
   "ontology.template": msg("audit::从营销起步模板起步"),
   "ontology.update": msg("audit::修改共享核心"),

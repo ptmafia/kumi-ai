@@ -23,7 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceLabel, sourceNotes } from "./sources";
+import { metricDrawerTarget, sourceLabel, sourceNotes, type MetricDrawerTarget } from "./sources";
 import { cn } from "@/lib/utils";
 
 /** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
@@ -210,7 +210,7 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
   const sep = joinList(["", ""]);
   const notes = sourceNotes(sources);
-  const [metric, setMetric] = useState<{ ontology: string; name: string; stepId: string } | null>(null);
+  const [metric, setMetric] = useState<(MetricDrawerTarget & { stepId: string }) | null>(null);
   return (
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
       <p className="m-0 text-caption break-words text-ink-3">
@@ -245,7 +245,7 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
       ))}
       {metric && (
         <Suspense fallback={null}>
-          <SourceMetricDrawer ontology={metric.ontology} name={metric.name} onClose={() => setMetric(null)} onOpenStep={onOpen ? () => onOpen(metric.stepId) : undefined} />
+          <SourceMetricDrawer target={metric} onClose={() => setMetric(null)} onOpenStep={onOpen ? () => onOpen(metric.stepId) : undefined} />
         </Suspense>
       )}
     </div>

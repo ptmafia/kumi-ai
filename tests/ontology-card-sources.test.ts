@@ -38,7 +38,7 @@ test("compute_metric 的结果 → 出处的口径（字段对应 provenance）�
     totals: [{ value: 2, currency: "CNY" }, { value: 3, currency: "USD" }],
     rows: [],
   };
-  assert.deepEqual(metricSourceOf(value), { ...base, ontologyId: "ontology_core1", fetchedAt: 1700000000000, summary: "平台自报的转化价值 ÷ 花费", truncated: true, currencies: ["CNY", "USD"] });
+  assert.deepEqual(metricSourceOf(value), { ...base, ontologyId: "ontology_core1", ontologyV: 3, fetchedAt: 1700000000000, summary: "平台自报的转化价值 ÷ 花费", truncated: true, currencies: ["CNY", "USD"] });
   assert.equal(metricSourceOf({ rows: [] }), null);
 });
 
@@ -79,11 +79,11 @@ test("标了我方口径指标名却引用平台自报字段：出处加「平�
 });
 
 test("点「来源：」里的指标出处：打开只读的指标抽屉（按本体 id 和本体里的指标名）；不是指标的出处仍然跳到步骤", () => {
-  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, ontologyId: "ontology_core1" } }), { ontology: "ontology_core1", name: "platform_roas" });
+  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, ontologyId: "ontology_core1", ontologyV: 3 } }), { ontology: "ontology_core1", name: "platform_roas", version: 1, ontologyV: 3 });
   // 场景口径：运行时的指标名带场景前缀，抽屉里用场景里的名字
-  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo", ontologyId: "ontology_sc1" } }), { ontology: "ontology_sc1", name: "roas" });
+  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo", ontologyId: "ontology_sc1" } }), { ontology: "ontology_sc1", name: "roas", version: 1 });
   // 旧卡片没有本体 id：核心的指标按 core 打开；场景的没法定位，退回跳到步骤
-  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: base }), { ontology: "core", name: "platform_roas" });
+  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: base }), { ontology: "core", name: "platform_roas", version: 1 });
   assert.equal(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo" } }), null);
   assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表" }), null);
   assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表", platformReported: true }), null);

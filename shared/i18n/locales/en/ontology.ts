@@ -830,6 +830,13 @@ const dict: Record<string, string> = {
   "「{type}」是人工维护的类型，不用实时查询": "\"{type}\" is maintained in Kumi and isn't queried live",
   "where 要是对象": "where must be an object",
   "查看步骤": "View step",
-  "本体里已经没有这个指标。": "This metric is no longer in the ontology."
+  "本体里已经没有这个指标。": "This metric is no longer in the ontology.",
+  "这是当前的口径 v{now}，卡片用的是 v{v}。": "This is the current definition v{now}. The card used v{v}.",
+  "查看卡片用的口径": "View the card's definition",
+  "查看当前口径": "View current definition",
+  "这是卡片计算时的口径 v{v}。这个指标现在已经不在本体里了。": "This is definition v{v}, used when the card was calculated. This metric is no longer in the ontology.",
+  "这是卡片计算时的口径 v{v}。当前已是 v{now}。": "This is definition v{v}, used when the card was calculated. The current version is v{now}.",
+  "取不到卡片计算时的口径 v{v}。": "Couldn't load definition v{v} used when the card was calculated.",
+  "取不到卡片计算时的口径 v{v}，下面是当前的 v{now}。": "Couldn't load definition v{v} used when the card was calculated. Showing the current v{now} instead."
 };
 export default dict;

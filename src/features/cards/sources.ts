@@ -27,15 +27,17 @@ export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): 
   return out;
 }
 
+export type MetricDrawerTarget = { ontology: string; name: string; /** 卡片上标的口径版本 */ version: number; /** 算的时候本体的版本 */ ontologyV?: number };
+
 /**
  * 点「来源：」里的本体指标出处打开只读的指标抽屉（计划 M1-11）：本体按 id 找（旧卡片没有 id 时核心按 core），
- * 指标名去掉运行时加的场景前缀。场景指标又没有本体 id 时定位不了，返回 null，照旧跳到步骤。
+ * 指标名去掉运行时加的场景前缀；带上卡片标的口径版本，抽屉按它取当时的定义。场景指标又没有本体 id 时定位不了，返回 null，照旧跳到步骤。
  */
-export function metricDrawerTarget(s: CardSourceInfo): { ontology: string; name: string } | null {
+export function metricDrawerTarget(s: CardSourceInfo): MetricDrawerTarget | null {
   const m = s.metric;
   if (!m) return null;
   const scoped = m.scope !== "core";
   const name = scoped && m.name.startsWith(`${m.scope}.`) ? m.name.slice(m.scope.length + 1) : m.name;
   const ontology = m.ontologyId ?? (scoped ? null : "core");
-  return ontology ? { ontology, name } : null;
+  return ontology ? { ontology, name, version: m.version, ...(m.ontologyV ? { ontologyV: m.ontologyV } : {}) } : null;
 }

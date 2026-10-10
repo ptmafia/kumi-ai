@@ -71,6 +71,7 @@ export function MetricDrawer({
   onOpenMetric,
   readOnly = false,
   footerStart,
+  notice,
 }: {
   opened: OpenedMetric;
   ontologyRef: string;
@@ -86,6 +87,8 @@ export function MetricDrawer({
   /** 只读（会话卡片「来源：」点开）：只看口径和版本历史，不试算 */
   readOnly?: boolean;
   footerStart?: ReactNode;
+  /** 抽屉顶上的提示（卡片打开时：这是哪个版本的口径、当前已是 vN） */
+  notice?: ReactNode;
 }) {
   const m = opened.def;
   const shown = opened.published ?? m;
@@ -158,6 +161,7 @@ export function MetricDrawer({
       }
     >
       <div data-ontology-metric-drawer={opened.name} className="flex flex-col gap-6">
+        {notice}
         <div className="flex flex-wrap items-center gap-1.5">
           <StatusPill tone="neutral" icon={null}>
             {PERSPECTIVE_LABEL[m.perspective] ?? m.perspective}

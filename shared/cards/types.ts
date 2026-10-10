@@ -156,6 +156,8 @@ export type CardSourceMetric = {
   scope: string;
   /** 指标所在的本体资产 id（卡片上点出处打开只读的指标抽屉；旧卡片没有） */
   ontologyId?: string;
+  /** 算这个数时本体的版本（卡片上点出处时按它取当时的口径；旧卡片没有） */
+  ontologyV?: number;
   scenarioTitle?: string;
   variantLabel?: string;
   mode: "live" | "stored";

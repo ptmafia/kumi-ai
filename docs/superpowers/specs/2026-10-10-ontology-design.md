@@ -138,7 +138,7 @@
 }
 ```
 
-- `map` 里的表达式只有取值、常量、`lower` / `trim` / `scale` / `split` / `parseDate` / `regex`（取第一个分组），不执行任意代码。
+- `map` 里的表达式只有取值、常量、`lower` / `trim` / `scale` / `split` / `parseDate` / `regex`（取第一个分组）/ `find`（按条件从数组里取一个元素，例如 Meta `action_values` 按 `action_type` 取值；条件值可以写 `{{setting.x}}`），不执行任意代码。顺序：取值 → find → regex → split → trim → lower → parseDate → scale → default（`shared/ontology/map-expr.ts`）。正则只允许 RE2 子集：没有反向引用、前瞻 / 回看和嵌套量词，≤ 200 字符。
 - 来源也可以是 MCP 工具（声明了 `readOnlyHint` 的），写法相同，`integration` 换成 `mcp` + `tool`（P1）。
 - `origin: "native"` 的类型没有来源，实例只能经内部动作、资产库或应用写入。
 
@@ -191,6 +191,8 @@
    ```
 
 **表达式语言**（约束表达式，CEL 的小子集，服务端自写解析器、无 eval）：字面量、属性名、`this` / `old`（更新前的值，用于「调整超过 20%」：`abs(daily_budget - old.daily_budget) / old.daily_budget > 0.2`）、`== != < <= > >=`、`&& || !`、`+ - * /`、`in [...]`、函数 `len lower contains startsWith now() today() daysBetween(a,b) coalesce(a,b) abs`、一跳聚合 `count / sum / min / max / exists(link.<关系名>[, 属性][, 条件])`。不能写循环、不能调外部、不能跨两跳。同一份 AST 既在 JS 里对单个实例求值（写入、动作），也能编成三种数据库的 SQL 做全量检查（发布前对已存数据跑一遍，§1.9）。
+
+取值规则（JS 与 SQL 一致，`shared/ontology/expr.ts` / `server/ontology/expr-sql.ts`）：`== !=` 对 null 安全（`null == null` 为真）；`< <= > >=` 有一边是 null 时为假；null 参与 `+ - * /` 结果是 null，除数为 0 结果也是 null；只有 `true` 算真。聚合的属性和条件里，裸属性名指关系对端的对象，`this.x` 仍指当前对象。`today()` 按调用方给的时区取日期。
 
 **严重程度**：`error`（拒绝写入 / 阻止动作）或 `warn`（允许，记一条违反）。
 

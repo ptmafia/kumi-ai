@@ -132,6 +132,8 @@ export type PromptTemplateParam = { name: string; description?: string; required
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
 export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
+/** Agent 绑定的本体（AgentConfig.ontology） */
+export type AgentOntologyBinding = { ids: string[]; actions: string[] };
 export type AgentConfig = {
   description: string;
   prompt: string;
@@ -172,6 +174,11 @@ export type AgentConfig = {
   tableWrite?: boolean;
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
+  /** 绑定的本体（docs/superpowers/specs/2026-10-10-ontology-design.md §4.1；「资产只通过 @ 给 Agent」的唯一例外）：
+   * ids 是本体资产 id（共享核心或场景，最多 5 个）；actions 是允许执行的动作全名（默认空，要逐个选）。
+   * 系统提示词里有一节 <ontology> 摘要，工具有 describe_ontology / resolve_entity / query_objects / compute_metric。
+   * 老数据没有这个键，读取时写 `ontology ?? { ids: [], actions: [] }`。 */
+  ontology?: AgentOntologyBinding;
   /** 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.1）：Agent 能用卡片展示数据和选项、用表单提问，
    * 并带上配套的内置技能。默认开；老数据没有这个键，读取时按 `!== false` 判定。写操作的预览不受它影响。 */
   interactiveUi?: boolean;
@@ -430,6 +437,7 @@ export const defaultAgent: AgentConfig = {
   integrationCreator: false,
   tableWrite: false,
   soloMode: false,
+  ontology: { ids: [], actions: [] },
   interactiveUi: true,
   maxTurns: RUN_LIMITS.maxTurns.max,
   maxTokens: 4096,

@@ -344,7 +344,7 @@ export function OntologyDetailPage({
 
       {settings !== undefined && isCore && <OntologySettingsDrawer detail={detail} focus={settings || undefined} onClose={() => settingsRoute(false)} onSaved={onDetail} />}
       {pending === "publish" && <PublishDialog detail={detail} core={core} isOwner={isOwner} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
-      {importing && importTypes.length > 0 && <ImportDataDialog types={importTypes} initialType={importing.type} onClose={() => setImporting(null)} onImported={() => notifyDataChanged()} />}
+      {importing && importTypes.length > 0 && <ImportDataDialog types={importTypes} initialType={importing.type} onClose={() => setImporting(null)} onImported={() => (notifyDataChanged(), load())} />}
       {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
       {pending === "import" && (
         <ImportDialog

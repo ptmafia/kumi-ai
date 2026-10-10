@@ -152,6 +152,7 @@ test("CSV（带 BOM、脏数据）：建议的映射、预览转换后的值、�
   assert.equal(r.body.run.errors[0].row, 5);
   const rows = await objects("marketing_initiative");
   assert.deepEqual(rows.map((x) => x.code).sort(), ["618", "d11"]);
+  assert.equal((await app.request("/ontology/core")).body.counts.objects, 2, "本体页的实例数跟着变");
   const audits = await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.data_import" } });
   assert.equal(audits.length, 1);
   assert.equal(JSON.parse(audits[0].detail).create, 2);

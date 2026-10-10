@@ -244,6 +244,13 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **取样**（`server/ontology/build/sample.ts`）：`sampleSource(ctx, { integration, action, input, items?, map?, properties?, setting?, range? })` 调一页读动作，样本行打码（最多 20 行，只在会话里）+ `profileSample` 的画像。
 - **lint 补充**（`shared/ontology/lint.ts`，都是提醒）：系统孤岛（`lint_silo`：两个类型主键、标题、属性几乎一样）、冗余属性（`lint_redundant_property`：标题一样或每个来源都取自同一字段）、指标缺回补窗口说明（`lint_no_backfill_note`：来自 Meta / Google Ads / GA4 的指标，说明与本体说明里都没提「之后还会变」）。
 
+**上传文件导入与个人信息同意**（计划 §F.2「缺什么传什么」，M2-10；接口见 [API.md](API.md)「上传文件导入与个人信息同意」）——缺内部数据（营销活动清单、预算、线下销售、达人名单）时，把表格一次性导入成人工维护的实例，不做定时同步：
+- 管线 `server/ontology/import.ts`：读文件（首页附件 / 会话附件 / 资产库表格，`tabular.ts` 的 `parseTableFile` 读整张表）→ 画像与映射建议、映射检查一律用上面「构建用的确定性能力」（`profileTable` / `suggestColumnMapping` / `checkMapping`，不另打分）→ 单元格整理（`shared/ontology/import.ts` 的 `coerceCell`：数字、日期、真假用 `build/values.ts` 识别，选项用 `optionMatcher`，没带时区的时间按本体时区）→ `normalizeObject` 校验、按主键查已有实例、跑约束（`checkObject`，不写库）出预览 → 确认后每 200 行一批 `insertObject` / `updateObject`（`via: { import }`，版本记录 `origin: import`），进度、计数、错误样例存在 `onto_sync_runs`（`source: import:<类型>`，`counts` 是 JSON），失败可续传。画像认出的敏感信息列不导入，合计行跳过。
+- 个人信息同意 `server/ontology/consents.ts`：只有工作空间所有者（登录用户）能同意、撤回；同意写 `onto_consents`（工作空间内递增的 `version`、`scope`、当时的同意书 `text`）。没撤回的同意覆盖的（本体, 类型, 属性）：`classifyChange` 不再归 owner（仍必须评审）、`validateDef` 不再报 `native_pii`，所以发布不拦；每次含个人信息的导入都写一条带文件、列、行数的同意。不是所有者发起时导入挂起、站内通知所有者，所有者同意后按发起人的身份执行。撤回：属性不再被任何同意覆盖时，从这个类型的全部实例里清掉这些值（槽位一起清，版本记录写「已清除」），主键里有它的实例整条彻底删除。
+- 读出打码：`target.ts` 的 `recordOf`（实例接口、导出、Agent 工具都经它）把 `contact` / `personal` 属性打码，原值只在库里；版本记录不留原值；界面交回打码值当作没改。原值按明文存在 `value` 里（P0），加密 / 哈希见 LAUNCH-CHECKLIST。
+- Agent 工具 `server/ontology/import-tools.ts`（`compileOntologyImportTools`，绑定了本体或开了 `ontologyCreator` 的 Agent）：`list_import_files` / `preview_import` 只读，`import_objects` 要确认（确认卡可改对应关系；含个人信息时 `tc.forced` 必须人确认）。请用户上传用输入框的附件，选资产库里的表格用 `ask_user`。
+- 界面：实例页签与类型抽屉的「上传文件导入」（`ImportDataDialog.tsx`：选文件 / 资产库 → 对字段 + 预览 → 同意 → 结果；「让 Agent 帮我对字段」打开本体构建助手，文件留在首页附件里一起带过去）；概览「个人信息与同意」（`ConsentsPanel.tsx`：草稿里还没同意的个人信息类型、等你同意的导入、已同意的项与撤回）；发布检查里就地同意；导入后数据状态从「空」变成「有数据」（`ONTOLOGY_DATA_EVENT`）。
+
 **Agent 消费**（设计 §4；`server/ontology/tools.ts`、`summary.ts`）——「资产只通过 @ 给 Agent」原则的**唯一例外：本体可以直接绑定**：
 
 - **绑定**：Agent 配置 `ontology: { ids, actions }`（`ids` 最多 5 个本体资产 id，保存时 `"core"` 换成共享核心 id；`actions` 是允许执行的动作全名，默认空）。保存校验与其他引用同一规则：新绑定的要调用者看得到，已绑定的只要还在（`store.ts` 的 `validateOntologyBinding`；`agentRefIds` 带上本体 id，看不到的绑定在编辑页保留）。编辑页「能力 → 本体」选本体与动作；起草把发布过的本体列进能力目录（只读，`shared/agent-draft.ts`）。

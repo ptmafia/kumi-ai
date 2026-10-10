@@ -224,6 +224,28 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 - 执行前复核：Agent 配置里还选着这个动作、还绑定着本体，运行者还看得到、还能编辑，否则 403；评估运行里一律不执行。
 - 结果：`{ ok: true, action, op, title, objectTitle, object（写入后的实例；删除是 { _oid, deleted: true }）, changes: [{ property, title, before, after }], linksAdded, linksRemoved, warnings, note }`。实例版本记录 `origin: "action"`、diff 带 `via: { action, actionId }`；操作审计 `ontology.action`（detail：`action, op, ontologyId, type, actionId, params`（值截到 200 字）`, result: { changes, linksAdded, linksRemoved }`）。
 
+### 上传文件导入与个人信息同意
+
+把 CSV / TSV / Excel（.xlsx）/ JSON 表格一次性导入成人工维护（`origin: native`）的已发布类型的实例（[ARCHITECTURE.md](ARCHITECTURE.md)「本体」→ 上传文件导入）。只接受登录用户；写入要目标类型所在本体的编辑权限。文件是 `{ kind: "upload", id }`（自己的首页附件，`POST /uploads` 的 id，24 小时有效）或 `{ kind: "asset", id }`（资产库里看得到的表格文件）。单次最多 5,000 行。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | /ontology/imports/preview | `{ file, type, mapping?, sheet? }`，不写库。返回 `{ file: { name, sheet?, sheets?, rows, columns }, type: { name, title, ontologyId, ontologyTitle, primaryKey, titleProperty, properties }, columns, notes, mapping, problems, preview, counts, errors, pii, tooMany, limits, importArgs }`：`columns` 是每一列的建议（构建能力的 `ColumnSuggestion`：画像出的类型、候选属性与得分理由、建议、问题、`pii`、打码后的样例），`mapping` 是列名 → 属性名（`null` = 不导入；不传就用建议的），`problems` 是映射检查（`checkMapping`）的问题，`blocking: true` 的挡住导入（列 / 属性不存在、两列对一个属性、必填没有列、整列类型不对），选项外的值、主键重复只影响那几行；`preview` 是前 20 行转换后的值（个人信息打码）与每行的 `action`（`create` / `update` / `unchanged` / `skip` / `error`）、`errors`；`counts` 是全部行按主键的统计；`pii` 是 `{ columns: [{ column, property, propertyTitle, level: contact / personal / looks }], needsConsent, owner, ownerName, text }`（`text` 是同意书，源文案 + 参数） |
+| POST | /ontology/imports | `{ file, type, mapping?, sheet?, consent?, wait? }` 发起导入。映射有挡住的问题 400 `import_mapping`（`details.problems`）；超过行数 400 `import_too_many_rows`；含个人信息时：所有者要带 `consent: true`（否则 400 `import_consent_required`），会先写一条同意记录；不是所有者 → 201 `{ run, waiting: true, notified }`，导入挂起（`pending_consent`），每位所有者收到一条站内通知（`setup_request`，`data.topic: "ontology_consent"`）。否则开始导入，`wait: true` 时等写完再返回 `{ run }` |
+| GET | /ontology/imports | `?status=&type=` 最近的导入（所有者看全部，其余人看自己发起的） |
+| GET | /ontology/imports/:id | 一次导入：`{ id, status: pending_consent / running / done / failed / rejected, type, typeTitle, file, mapping, rows, cursor, counts, errors, pii, requestedBy, requestedByName, approvedBy?, consentId?, startedAt, finishedAt, error? }` |
+| POST | /ontology/imports/:id/approve | 所有者同意等待中的导入（写同意记录），按发起人的身份执行；`{ wait? }` |
+| POST | /ontology/imports/:id/reject | 所有者不同意：作废，不写任何数据 |
+| POST | /ontology/imports/:id/resume | 续传失败的、或中断了（运行中但 2 分钟没动静）的导入：从记下的进度接着写（发起人或所有者）；完成的 409 |
+| GET | /ontology/consents | 工作空间的同意记录（新的在前）：`{ id, version, scope: { kind: upload_import / type, ontologyId, type, typeTitle, properties, file?, columns?, rows?, importId? }, text, signedBy, signedAt, revokedAt }` |
+| POST | /ontology/consents | `{ ontology, type }` 所有者同意一个人工维护的类型保存它的个人信息属性（草稿里还没被同意覆盖的 `contact` / `personal` 属性）；之后发布不再因 `native_pii` 拒绝 |
+| POST | /ontology/consents/request | `{ ontology, type }` 不是所有者：请所有者同意（站内通知，未读期间不重复发） |
+| POST | /ontology/consents/:id/revoke | 所有者撤回：这些属性不再被别的同意覆盖时，立即从这个类型的全部实例里清掉它们的值（属性是主键的一部分时整条彻底删除）；返回 `{ consent, cleared: { type, properties, objects, deleted } \| null }` |
+
+- 写入：每行按主键对上已有实例就更新（只改映射了的属性），没有就新增；自动主键（`_auto`）的类型每行都新增；空行、合计行跳过；转换、字段校验、约束不通过的行记成错误（最多留 50 条样例），其余照常写。每 200 行记一次进度，数据库出错时 `failed`，`resume` 从这一批接着写。版本记录 `origin: import`，不逐条审计，整次一条 `ontology.data_import`；另有 `ontology.data_import.request` / `.reject`、`ontology.consent.grant` / `.revoke`。
+- 个人信息：实例读出（实例接口、导出 CSV、Agent 工具）时 `contact` 属性打码（`a***@example.com`、电话只留后 4 位）、`personal` 是 `***`；主键里有个人信息时 `_key` 也是 `***`；版本记录里只写 `***`。界面把打码后的值原样交回来（`PATCH`）当作没改。
+- Agent 工具（绑定了本体、或开了本体构建的 Agent，运行者能编辑的人工维护类型）：`list_import_files`（会话附件、资产库表格、能导入的类型）、`preview_import`（同 preview，给模型的是中文说明）——只读免确认；`import_objects { file, type, mapping, sheet? }` 要确认，确认卡是 `diff` 预览加 `data.ontologyImport`（文件、行数、对应关系、计数、错误样例、同意书），`/mapping/<列名>` 可以在卡片上改（下拉选属性）；含个人信息时必须由人确认（免确认名单、全自动都不放行），运行者是所有者时允许执行即同意，不是所有者时结果是 `pending_consent`。评估运行里拒绝写入。
+
 ## 会话与运行
 
 | 方法 | 路径 | 用途 |

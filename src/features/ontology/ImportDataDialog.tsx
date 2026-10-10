@@ -306,6 +306,11 @@ export function ImportDataDialog({
                       {t("文件有 {rows} 行，一次最多导入 {max} 行：请拆成几个文件分别导入。", { rows: preview.file.rows, max: preview.limits.maxRows })}
                     </p>
                   )}
+                  <p className="m-0 text-ui text-ink" data-ontology-import-counts>
+                    {t("全部 {rows} 行：{counts}", { rows: preview.file.rows, counts: countsLine(preview.counts) })}
+                    {loading && <Spinner className="ml-2 inline-flex" label={t("正在更新预览…")} />}
+                  </p>
+                  {preview.pii.needsConsent && <ConsentBox preview={preview} consent={consent} onConsent={setConsent} />}
                   <MappingTable preview={preview} mapping={mapping ?? preview.mapping} options={options} onChange={(col, prop) => setMapping({ ...(mapping ?? preview.mapping), [col]: prop })} />
                   {(issues.length > 0 || warnIssues.length > 0) && (
                     <ul aria-label={t("对应关系的问题")} className="m-0 flex list-none flex-col gap-1 p-0">
@@ -318,7 +323,6 @@ export function ImportDataDialog({
                     </ul>
                   )}
                   {!issues.length && <PreviewTable preview={preview} props={mappedProps} loading={loading} />}
-                  {preview.pii.needsConsent && <ConsentBox preview={preview} consent={consent} onConsent={setConsent} />}
                 </>
               )}
             </div>
@@ -354,7 +358,7 @@ function MappingTable({ preview, mapping, options, onChange }: { preview: Import
   return (
     <section aria-label={t("列和属性的对应关系")} className="flex min-w-0 flex-col gap-2">
       <h3 className="m-0 text-caption font-medium text-ink-3">{t("文件里的每一列，对应「{type}」的哪个属性", { type: preview.type.title })}</h3>
-      <ul className="m-0 flex list-none flex-col divide-y divide-divider rounded-md border border-border-soft p-0">
+      <ul className="m-0 flex max-h-80 list-none flex-col divide-y divide-divider overflow-y-auto rounded-md border border-border-soft p-0">
         {preview.columns.map((c) => {
           const value = mapping[c.column] ?? "";
           const reason = c.candidates.find((x) => x.id === value)?.reasons[0];
@@ -400,10 +404,6 @@ function PreviewTable({ preview, props, loading }: { preview: ImportPreview; pro
     <section aria-label={t("预览")} className="flex min-w-0 flex-col gap-2" aria-busy={loading}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="m-0 text-caption font-medium text-ink-3">{t("预览前 {n} 行", { n: Math.min(preview.preview.length, preview.limits.previewRows) })}</h3>
-        <span className="text-caption text-ink-2" data-ontology-import-counts>
-          {t("全部 {rows} 行：{counts}", { rows: preview.file.rows, counts: countsLine(preview.counts) })}
-        </span>
-        {loading && <Spinner label={t("正在更新预览…")} />}
       </div>
       <div className="max-h-64 min-w-0 overflow-auto rounded-md border border-border-soft">
         <table className="w-full border-collapse text-caption">

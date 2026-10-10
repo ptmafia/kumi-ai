@@ -117,7 +117,8 @@ export function PublishDialog({
                   {missingIntegrationsLine(ints.missing)}
                 </p>
               )}
-              <IssueList issues={problems} tone="err" />
+              {/* 含个人信息属性、要所有者同意的：下面那一行用业务名写清楚并给按钮，这里不再列一遍技术名 */}
+              {problems.some((p) => p.code !== "native_pii") && <IssueList issues={problems.filter((p) => p.code !== "native_pii")} tone="err" />}
               <PiiConsentActions problems={problems} ontologyRef={ref} ontologyTitle={detail.name} def={def} isOwner={isOwner} onGranted={load} />
             </>
           ) : (

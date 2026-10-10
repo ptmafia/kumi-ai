@@ -3,7 +3,7 @@
 // 两边是同一个集合，模型推荐不出卡片上加不了的东西。
 import { msg, type Locale } from "./i18n/index.ts";
 
-export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "agent" | "builtin";
+export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "ontology" | "agent" | "builtin";
 /**
  * 内置能力 = Agent 上的开关，摘要卡的「能力」行里的芯片：交互卡片（带五个内置技能）、保存到资产库、记忆。
  * 能创建技能 / 能做应用 / 能接入新系统在编辑页的「高级 · 权限」里，摘要卡上归「权限」行（DraftPermissions），不当能力芯片。
@@ -55,6 +55,8 @@ export const CAPABILITY_FIELD = {
   tool: { key: "toolIds", max: 30 },
   mcp: { key: "mcpIds", max: 10 },
   integration: { key: "integrationIds", max: 10 },
+  /** 绑定的本体（AgentConfig.ontology.ids；起草只绑本体，动作默认不选，创建后在编辑页勾） */
+  ontology: { key: "ontology", max: 5 },
   agent: { key: "subAgentIds", max: 5 },
 } as const;
 export type ResourceCapabilityKind = keyof typeof CAPABILITY_FIELD;
@@ -73,6 +75,7 @@ type ResourceLike = { id: string; kind: string; name: string; updatedAt?: number
 /**
  * 当前用户在这个工作空间里能加给新 Agent 的能力。resources 是调用者看得到的（服务端 resources(ctx)、前端 bootstrap 都已按权限过滤）。
  * - 技能：内置技能不列（它们由开关提供）；
+ * - 本体：只列已发布过的（没发布的运行时没有工具）；只读，不算「会写」；
  * - 工具：停用的不列；MCP：连接出错的不列；系统集成：只列已发布的（草稿运行时没有工具）；
  * - 其他 Agent：只列已发布、不是构建助手、不是自己的；
  * - 内置能力：三个开关（交互卡片、保存到资产库、记忆）。
@@ -88,6 +91,7 @@ export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?:
     else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description, d.approval === true);
     else if (r.kind === "mcp" && d.status !== "error") add("mcp", r, d.description);
     else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description, Array.isArray(d.actions) && d.actions.some((a: { effect?: string }) => a?.effect === "write"));
+    else if (r.kind === "ontology" && Number(d.v) > 0) add("ontology", r, d.description)
     else if (r.kind === "agent" && d.status === "ready" && !builders.has(r.id) && r.id !== o.selfId) add("agent", r, d.description, true);
   }
   for (const b of BUILTIN_CAPABILITIES)

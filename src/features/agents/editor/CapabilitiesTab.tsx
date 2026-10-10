@@ -19,6 +19,7 @@ import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, mcpState, t
 import { FIELD_LABEL, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
 import { CapabilityChoices, SubAgentChoices } from "./CapabilitySections";
+import { OntologySection } from "./OntologySection";
 import { Group, SwitchRow } from "./FormField";
 import type { SectionProps } from "./useAgentForm";
 
@@ -34,8 +35,8 @@ const LISTS = Object.keys(KIND) as (keyof typeof KIND)[];
 export const activeBuiltinGroups = (d: BuiltinFlags, env: BuiltinEnv): BuiltinGroupId[] => BUILTIN_GROUPS.filter((g) => groupActive(d, g.id, env)).map((g) => g.id);
 
 /** 能力页签上「已添加」的数量（页签上的角标）：与「已添加」列表一致，内置技能按组算一项 */
-export const capabilityCount = (d: Pick<AgentConfig, IdListKey> & BuiltinFlags, env: BuiltinEnv): number =>
-  d.skillIds.length + d.toolIds.length + d.mcpIds.length + d.integrationIds.length + d.subAgentIds.length + activeBuiltinGroups(d, env).length;
+export const capabilityCount = (d: Pick<AgentConfig, IdListKey | "ontology"> & BuiltinFlags, env: BuiltinEnv): number =>
+  d.skillIds.length + d.toolIds.length + d.mcpIds.length + d.integrationIds.length + d.subAgentIds.length + (d.ontology?.ids.length ?? 0) + activeBuiltinGroups(d, env).length;
 
 /**
  * 「能力」页签（spec 2026-10-09-agent-create §4.3）：已添加的能力一张列表（状态、移除）+「添加能力」对话框（四类合在一起、可搜索）；
@@ -142,6 +143,7 @@ export function CapabilitiesTab(props: SectionProps) {
           {notes(LISTS)}
         </div>
       </Group>
+      <OntologySection {...props} />
       <Group id="defaults" title={t("内置能力")}>
         <div className="rounded-lg border border-border-soft bg-surface px-3">
           <SwitchRow id={fieldDomId("interactiveUi")} title={FIELD_LABEL.interactiveUi} description={t("用卡片展示数据和选项，用表单向你提问；一并提供「交互卡片技能」。")}>

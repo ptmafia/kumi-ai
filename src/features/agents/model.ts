@@ -7,7 +7,7 @@
  * - validateAgent：规则与 agentSchema 一致；只有空白的提示词也算空（裁定 M2-7）。
  * - toSavePayload：保存用的请求体，去掉已被删除的引用（裁定 M2-3）。
  */
-import { defaultAgent, RUN_LIMITS, type AgentConfig, type Resource } from "../../../shared/types";
+import { defaultAgent, RUN_LIMITS, type AgentConfig, type AgentOntologyBinding, type Resource } from "../../../shared/types";
 import { locale, t } from "@/lib/i18n";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
 import { isAgentIconName } from "../../../shared/agent-avatar.ts";
@@ -40,6 +40,9 @@ export const LIMITS = {
   mcpIds: 10,
   integrationIds: 10,
   subAgentIds: 5,
+  /** 绑定的本体（与服务端 agentSchema.ontology 一致） */
+  ontologyIds: 5,
+  ontologyActions: 30,
 } as const;
 
 export type AgentDraft = { name: string } & Omit<AgentConfig, NumberField> & Record<NumberField, string>;
@@ -68,6 +71,7 @@ export const DRAFT_KEYS = [
   "toolIds",
   "mcpIds",
   "integrationIds",
+  "ontology",
   "interactiveUi",
   "artifactEnabled",
   "memoryEnabled",
@@ -114,6 +118,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   toolIds: t("工具"),
   mcpIds: "MCP",
   integrationIds: t("系统集成"),
+  ontology: t("本体"),
   subAgentIds: t("子 Agent"),
   autoApprove: t("免确认的工具"),
   memoryEnabled: t("记忆"),
@@ -210,6 +215,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     toolIds: strings(d.toolIds),
     mcpIds: strings(d.mcpIds),
     integrationIds: strings(d.integrationIds),
+    // 绑定的本体：老数据没有这个键
+    ontology: { ids: strings(d.ontology?.ids), actions: strings(d.ontology?.actions) },
     memoryEnabled: d.memoryEnabled !== false,
     // 保存记忆要有记忆（shared/agent-memory.ts）：老数据里记忆关、保存记忆开的，读进来就是关
     memoryWrite: d.memoryWrite === true && d.memoryEnabled !== false,
@@ -298,6 +305,11 @@ function canonicalValue(key: DraftKey, value: unknown): unknown {
   if (key === "starters") return (value as string[]).map((s) => s.trim()).filter(Boolean);
   if (key === "promptTemplates") return cleanTemplates(value as AgentConfig["promptTemplates"]);
   if (SET_KEYS.has(key)) return [...(value as string[])].sort();
+  // 本体绑定：两个列表都按集合比较
+  if (key === "ontology") {
+    const o = (value ?? { ids: [], actions: [] }) as AgentOntologyBinding;
+    return { ids: [...o.ids].sort(), actions: [...o.actions].sort() };
+  }
   if (isNumberKey(key)) {
     const t = (value as string).trim();
     return DECIMAL.test(t) ? Number(t) : `raw:${t}`;
@@ -381,6 +393,9 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   if (!d.prompt.trim()) e.prompt = t("写一句话说明它负责做什么");
   else if (d.prompt.length > LIMITS.prompt) e.prompt = t("「指令」最多 {n} 个字", { n: LIMITS.prompt });
   for (const { key } of ID_LISTS) if (d[key].length > LIMITS[key]) e[key] = LIST_TEXT[key].limit(LIMITS[key]);
+  const onto = d.ontology ?? { ids: [], actions: [] };
+  if (onto.ids.length > LIMITS.ontologyIds) e.ontology = t("最多绑定 {n} 个本体", { n: LIMITS.ontologyIds });
+  else if (onto.actions.length > LIMITS.ontologyActions) e.ontology = t("最多选 {n} 个本体动作", { n: LIMITS.ontologyActions });
   if (opts.resources && d.providerId !== "demo" && !opts.resources.some((r) => r.kind === "provider" && r.id === d.providerId))
     e.providerId = t("所选的模型连接已被删除，请重新选择");
   if (d.model.length > LIMITS.model) e.model = t("模型名称最多 {n} 个字", { n: LIMITS.model });
@@ -389,7 +404,7 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
 }
 
 /** 出错字段的顺序 = 页签与页面上的顺序：基本 → 能力 → 高级 */
-const ERROR_ORDER = ["name", "prompt", "description", "starters", "providerId", "skillIds", "toolIds", "mcpIds", "integrationIds", "subAgentIds", "model", "temperature", "maxTurns", "timeoutSeconds", "maxTokens", "approvalTimeoutSeconds", "promptTemplates"];
+const ERROR_ORDER = ["name", "prompt", "description", "starters", "providerId", "skillIds", "toolIds", "mcpIds", "integrationIds", "ontology", "subAgentIds", "model", "temperature", "maxTurns", "timeoutSeconds", "maxTokens", "approvalTimeoutSeconds", "promptTemplates"];
 
 /** 点「保存」时要滚动到的字段：按页面上的顺序取第一个出错的。 */
 export function firstErrorField(errors: AgentErrors): string | null {
@@ -444,13 +459,21 @@ export function danglingRefs(d: Pick<AgentConfig, IdListKey>, resources: Resourc
   const hidden = hiddenRefIds(resources);
   return ID_LISTS.flatMap(({ key, kind }) => d[key].filter((id) => !have.has(refKey(kind, id)) && !hidden.has(id)).map((id) => ({ key, id })));
 }
-export function stripDangling<T extends Pick<AgentConfig, IdListKey>>(d: T, resources: Resource[]): T {
+export function stripDangling<T extends Pick<AgentConfig, IdListKey | "ontology">>(d: T, resources: Resource[]): T {
   const have = new Set(resources.map((r) => refKey(r.kind, r.id)));
   const hidden = hiddenRefIds(resources);
   const next = { ...d };
   for (const { key, kind } of ID_LISTS) (next as Pick<AgentConfig, IdListKey>)[key] = d[key].filter((id) => have.has(refKey(kind, id)) || hidden.has(id));
+  // 绑定的本体：删掉（进了回收站）的去掉；动作留着（运行时按已发布版本过滤）
+  if (d.ontology) next.ontology = { ...d.ontology, ids: d.ontology.ids.filter((id) => have.has(refKey("ontology", id)) || hidden.has(id)) };
   return next;
 }
+/** 绑定的本体里已经删掉的（保存时自动去掉） */
+export const danglingOntologyIds = (d: Pick<AgentConfig, "ontology">, resources: Resource[]): string[] => {
+  const have = new Set(resources.filter((r) => r.kind === "ontology").map((r) => r.id));
+  const hidden = hiddenRefIds(resources);
+  return (d.ontology?.ids ?? []).filter((id) => !have.has(id) && !hidden.has(id));
+};
 export function toSavePayload(d: AgentDraft, resources: Resource[]): { name: string; data: AgentConfig } {
   const p = draftToPayload(d);
   return { name: p.name, data: stripDangling(p.data, resources) };

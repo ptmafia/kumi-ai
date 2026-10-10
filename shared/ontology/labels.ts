@@ -62,3 +62,75 @@ export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): s
   const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("人工维护"));
   return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, mode].join(" · ");
 }
+
+// ---------------------------------------------------------------- 会话里的步骤名（计划 M1-7）
+
+/** Agent 的本体读工具 */
+export const ONTOLOGY_STEP_TOOLS = ["describe_ontology", "resolve_entity", "query_objects", "compute_metric"] as const;
+export const isOntologyStepTool = (name: string) => (ONTOLOGY_STEP_TOOLS as readonly string[]).includes(name);
+
+/** 指标维度的叫法（步骤名「按渠道」用）；不认识的原样显示 */
+const DIMENSION_LABELS: Record<string, string> = {
+  platform: msg("ontology-dim::渠道"),
+  campaign: msg("ontology-dim::广告活动"),
+  "campaign.platform": msg("ontology-dim::渠道"),
+  marketing_initiative: msg("ontology-dim::营销活动"),
+};
+const GRAIN_LABELS: Record<string, string> = { day: msg("按天"), week: msg("按周"), month: msg("按月") };
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+function parseJson(result: string | undefined): Record<string, any> | null {
+  if (!result) return null;
+  try {
+    const v = JSON.parse(result.replace(/^\[step:[^\]]+\]\s*/, ""));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 本体工具的步骤名：没有结果时按参数写「计算 ROAS」，有结果时写做了什么、得到什么——
+ * 「查找了「双 11」· 1 个营销活动」「查询了 广告活动 · 14 条 · 实时」「计算了 ROAS（平台口径 v1）· 按渠道」。
+ * 不是本体工具返回 null。
+ */
+export function ontologyStepName(toolName: string, args: Record<string, unknown>, result: string | undefined, locale: Locale = "zh"): string | null {
+  if (!isOntologyStepTool(toolName)) return null;
+  const tr = (s: string, p?: Record<string, string | number>) => translate(locale, s, p);
+  const r = parseJson(result);
+  const sep = LIST_SEP[locale];
+  if (toolName === "describe_ontology") {
+    const what = str(args?.type) || str(args?.metric) || str(args?.link) || str(args?.action);
+    const title = str(r?.type?.title) || str(r?.metric?.title) || str(r?.link?.title) || str(r?.action?.title) || what;
+    return title ? tr(msg("查看「{name}」的定义"), { name: title }) : tr(msg("查看本体定义"));
+  }
+  if (toolName === "resolve_entity") {
+    const text = str(args?.text);
+    if (!r || !Array.isArray(r.candidates)) return text ? tr(msg("查找「{text}」"), { text }) : tr(msg("查找对象"));
+    const list = r.candidates as { typeTitle?: string }[];
+    if (!list.length) return tr(msg("查找了「{text}」· 没有找到"), { text });
+    const types = [...new Set(list.map((c) => str(c.typeTitle)).filter(Boolean))];
+    return types.length === 1
+      ? tr(msg("查找了「{text}」· {n} 个{type}"), { text, n: list.length, type: types[0] })
+      : tr(msg("查找了「{text}」· {n} 个候选"), { text, n: list.length });
+  }
+  if (toolName === "query_objects") {
+    const type = str(r?.typeTitle) || str(args?.type);
+    if (!r || !Array.isArray(r.rows)) return type ? tr(msg("查询 {type}"), { type }) : tr(msg("查询对象"));
+    const parts = [tr(msg("查询了 {type}"), { type }), r.rows.length === 1 ? tr(msg("ontology-step::1 条")) : tr(msg("ontology-step::{n} 条"), { n: r.rows.length }), r.mode === "live" ? tr(msg("实时")) : tr(msg("人工维护"))];
+    if (r.truncated) parts.push(tr(msg("已截断")));
+    return parts.join(" · ");
+  }
+  // compute_metric
+  const metric = r?.metric as { title?: string; version?: number; perspective?: "ours" | "platform"; scope?: string; scenarioTitle?: string; variantLabel?: string } | undefined;
+  if (!metric?.title) return str(args?.metric) ? tr(msg("计算 {metric}"), { metric: str(args?.metric) }) : tr(msg("计算指标"));
+  const persp = perspectiveLabel({ perspective: metric.perspective ?? "ours", scope: metric.scope ?? "core", scenarioTitle: metric.scenarioTitle, variantLabel: metric.variantLabel }, locale);
+  // 标题里已经写了口径（「ROAS（平台口径）」）就只补版本
+  const head = metric.title.includes(persp) ? `${metric.title} v${metric.version ?? 1}` : tr(msg("{title}（{perspective} v{v}）"), { title: metric.title, perspective: persp, v: metric.version ?? 1 });
+  const parts = [tr(msg("计算了 {metric}"), { metric: head })];
+  const groupBy = (Array.isArray(r?.groupBy) ? r!.groupBy : Array.isArray(args?.groupBy) ? (args.groupBy as unknown[]) : []).map(String);
+  const dims = groupBy.map((g) => (g === "date" ? tr(GRAIN_LABELS[String(r?.grain ?? args?.grain ?? "day")] ?? msg("按天")) : tr(msg("按{dim}"), { dim: DIMENSION_LABELS[g] ? tr(DIMENSION_LABELS[g]) : g })));
+  if (dims.length) parts.push(dims.join(sep));
+  if (r?.truncated) parts.push(tr(msg("已截断")));
+  return parts.join(" · ");
+}

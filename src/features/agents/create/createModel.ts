@@ -138,6 +138,8 @@ export function cardToPayload(c: CardState, resources: Resource[]): { name: stri
     toolIds: ids("tool"),
     mcpIds: ids("mcp"),
     integrationIds: ids("integration"),
+    // 本体：起草只绑本体，动作默认不选（编辑页「能力 → 本体」里勾）
+    ontology: { ids: ids("ontology"), actions: [] },
     subAgentIds: ids("agent"),
     ...(Object.fromEntries(BUILTIN_CAPABILITIES.map((b) => [b, on(b)])) as Pick<AgentConfig, BuiltinCapability>),
     // 权限：Solo 永远关、免确认的工具永远空（创建后在编辑页「高级 · 权限」里改）；保存记忆要有记忆

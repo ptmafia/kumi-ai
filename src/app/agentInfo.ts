@@ -11,7 +11,29 @@ export function agentModelLabel(agent: Resource<AgentConfig>, resources: Resourc
 
 export function agentCapabilities(agent: Resource<AgentConfig>) {
   const d = (agent.data ?? {}) as Partial<AgentConfig>;
-  return { skills: d.skillIds?.length ?? 0, tools: d.toolIds?.length ?? 0, mcps: d.mcpIds?.length ?? 0, integrations: d.integrationIds?.length ?? 0 };
+  return { skills: d.skillIds?.length ?? 0, tools: d.toolIds?.length ?? 0, mcps: d.mcpIds?.length ?? 0, integrations: d.integrationIds?.length ?? 0, ontologies: d.ontology?.ids?.length ?? 0 };
+}
+
+type OntologySummaryData = { layer?: "core" | "scenario"; v?: number };
+/**
+ * 会话页头小卡片里的一行「本体：大促复盘 v3 · 共享核心 v7 · 实时查询」：绑定的本体（场景在前）与版本；只绑了场景时补上它依赖的共享核心；
+ * 没发布的写「未发布」（运行时不提供）。没有绑定返回 null。资源表里是本体摘要（server/resource-summary.ts）。
+ */
+export function agentOntologyLine(agent: Resource<AgentConfig>, resources: Resource[]): string | null {
+  const ids = agent.data?.ontology?.ids ?? [];
+  if (!ids.length) return null;
+  const all = resources.filter((r) => r.kind === "ontology");
+  const bound = ids.map((id) => all.find((r) => r.id === id)).filter((r): r is Resource => !!r);
+  if (!bound.length) return null;
+  const label = (r: Resource) => {
+    const v = (r.data as OntologySummaryData | undefined)?.v ?? 0;
+    return v ? `${r.name} v${v}` : t("{name}（未发布）", { name: r.name });
+  };
+  const layer = (r: Resource) => (r.data as OntologySummaryData | undefined)?.layer;
+  const parts = [...bound.filter((r) => layer(r) === "scenario"), ...bound.filter((r) => layer(r) !== "scenario")].map(label);
+  const core = all.find((r) => layer(r) === "core");
+  if (core && !bound.includes(core) && ((core.data as OntologySummaryData | undefined)?.v ?? 0) > 0) parts.push(label(core));
+  return t("本体：{list}", { list: [...parts, t("实时查询")].join(" · ") });
 }
 
 export const isDemoAgent = (agent: Resource<AgentConfig>) => agent.data?.providerId === "demo";

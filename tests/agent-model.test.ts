@@ -40,6 +40,7 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     toolIds: [],
     mcpIds: [],
     integrationIds: [],
+    ontology: { ids: [], actions: [] },
     memoryEnabled: true,
     memoryWrite: false,
     artifactEnabled: true,
@@ -380,4 +381,24 @@ test("系统集成：已删除的集成在保存时去掉，看不到的（在�
   ]);
   assert.deepEqual(hiddenRefsOf(d, withInt), [{ key: "integrationIds", id: "int_hidden" }]);
   assert.deepEqual(toSavePayload(d, withInt).data.integrationIds, ["int_1", "int_hidden"]);
+});
+
+test("本体绑定（M1-7）：老数据补成空绑定、形状不对的丢掉；草稿往返；id / 动作按集合比较；删掉的本体保存时去掉、看不到的保留；上限", () => {
+  assert.deepEqual(normalizeAgent({ prompt: "p" } as any).ontology, { ids: [], actions: [] });
+  assert.deepEqual(normalizeAgent({ ontology: { ids: ["ontology_a", 3], actions: "x" } } as any).ontology, { ids: ["ontology_a"], actions: [] });
+  assert.equal(FIELD_LABEL.ontology, "本体");
+  assert.ok(DRAFT_KEYS.indexOf("ontology") === DRAFT_KEYS.indexOf("integrationIds") + 1, "在能力页签、系统集成之后");
+
+  const d = draftFromConfig("A", { prompt: "p", ontology: { ids: ["ontology_a", "ontology_b"], actions: ["promo.tag"] } });
+  assert.deepEqual(draftToPayload(d).data.ontology, { ids: ["ontology_a", "ontology_b"], actions: ["promo.tag"] });
+  assert.equal(isDirty(d, { ...d, ontology: { ids: ["ontology_b", "ontology_a"], actions: ["promo.tag"] } }), false, "换顺序不算改动");
+  assert.equal(isDirty(d, { ...d, ontology: { ids: ["ontology_a", "ontology_b"], actions: [] } }), true);
+
+  const res2 = [...resources, { id: "ontology_a", kind: "ontology" }, { id: "agent_x", kind: "agent", hiddenRefs: ["ontology_hidden"] }] as any[];
+  const withHidden = { ...d, ontology: { ids: ["ontology_a", "ontology_gone", "ontology_hidden"], actions: ["promo.tag"] } };
+  assert.deepEqual(toSavePayload(withHidden, res2).data.ontology, { ids: ["ontology_a", "ontology_hidden"], actions: ["promo.tag"] });
+
+  const many = { ...valid(), ontology: { ids: ["a", "b", "c", "d", "e", "f"], actions: [] } };
+  assert.equal(validateAgent(many).ontology, "最多绑定 5 个本体");
+  assert.equal(firstErrorField(validateAgent(many)), "ontology");
 });

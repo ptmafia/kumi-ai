@@ -374,7 +374,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     const page = await queryObjects(user, rt, t.name, { where, sort: p.sort, limit, cursor: p.cursor ?? null });
     rows = page.rows;
     const total = await countObjects(user, rt, t.name, where).catch(() => undefined);
-    out = { type: t.name, mode: "stored", asOf: Date.now(), ontology, ...(total !== undefined ? { total } : {}), nextCursor: page.nextCursor, truncated: false };
+    out = { type: t.name, typeTitle: t.title, mode: "stored", asOf: Date.now(), ontology, ...(total !== undefined ? { total } : {}), nextCursor: page.nextCursor, truncated: false };
     if (page.nextCursor) notes.push(zh("还有更多，用 nextCursor 继续读"));
   } else {
     const range = p.period ? resolvePeriod(p.period, rt.settings.timezone || "UTC") : undefined;
@@ -392,6 +392,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     }
     out = {
       type: t.name,
+      typeTitle: t.title,
       mode: "live",
       fetchedAt: live.fetchedAt,
       ontology,

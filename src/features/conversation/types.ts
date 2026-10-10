@@ -1,7 +1,7 @@
 import type { MentionRef } from "../../../shared/mention";
 import type { ReferenceRef } from "../../../shared/references";
 
-export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference";
+export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference" | "ontology";
 /** running 进行中 · done 完成 · error 失败 · awaiting 等待人工确认 · stopped 运行已结束但这一步没有结果（被停止或中断） */
 export type StepStatus = "running" | "done" | "error" | "awaiting" | "stopped";
 

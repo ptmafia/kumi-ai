@@ -87,8 +87,8 @@ function take(key: string, max: number, ms: number): boolean {
 export const resetDraftLimits = () => windows.clear();
 
 // ---- 能力目录
-const KIND_PREFIX: Record<CapabilityKind, string> = { skill: "S", tool: "T", mcp: "M", integration: "I", agent: "A", builtin: "B" };
-const KIND_TITLE: Record<CapabilityKind, string> = { skill: "Skills", tool: "Tools", mcp: "MCP servers", integration: "Integrations (connected outside systems)", agent: "Other agents it can hand work to", builtin: "Built-in abilities" };
+const KIND_PREFIX: Record<CapabilityKind, string> = { skill: "S", tool: "T", mcp: "M", integration: "I", ontology: "O", agent: "A", builtin: "B" };
+const KIND_TITLE: Record<CapabilityKind, string> = { skill: "Skills", tool: "Tools", mcp: "MCP servers", integration: "Integrations (connected outside systems)", ontology: "Ontologies (the team's shared business definitions: objects, links and metric definitions; bind one when the agent answers questions about campaigns, spend, ROAS, orders or customers)", agent: "Other agents it can hand work to", builtin: "Built-in abilities" };
 /** 模型能推荐的内置能力：交互卡片单独用 interactiveCards 字段；保存到资产库、记忆不默认开，场景需要时推荐 */
 const MODEL_BUILTINS = new Set(["artifactEnabled", "memoryEnabled"]);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -750,7 +750,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   const lang = draftLanguage(req.description, uiLocale, req.refine);
   // 能做应用要工作空间配好执行环境并开通应用发布：没准备好时起草不推荐（摘要卡上的开关也是灰的）
   const appReady = groupReady("appCreator", await builtinEnvFor(ctx));
-  const all = (await Promise.all((["skill", "tool", "mcp", "integration", "agent"] as const).map((k) => resources(ctx, k)))).flat();
+  const all = (await Promise.all((["skill", "tool", "mcp", "integration", "ontology", "agent"] as const).map((k) => resources(ctx, k)))).flat();
   const catalog = buildCatalog(allowedCapabilities(all, { builderIds: await builderIds(ctx.workspaceId) }), lang);
   // 推理深度只在模型连接支持推理时起草（与编辑页、输入框同一个判断：provider.data.supportsReasoning）
   const supportsReasoning = (provider!.data as { supportsReasoning?: boolean }).supportsReasoning === true;

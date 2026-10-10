@@ -11,7 +11,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import { downloadDefinition, errorCode, loadVersions, rollbackOntology } from "./api";
-import { VERSION_KIND_LABEL, detailStatus, issueText, rollbackCopy } from "./model";
+import { COUNT, VERSION_KIND_LABEL, detailStatus, issueText, rollbackCopy } from "./model";
 import { LoadFailed } from "./parts";
 import type { OntologyDetail, Person, VersionEntry } from "./types";
 
@@ -58,7 +58,7 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
                 )}
               </div>
               <p className="m-0 text-caption text-ink-3">
-                {[nameOf(x.publishedBy), <span key="t" title={formatFullTime(x.publishedAt)}>{formatListTime(x.publishedAt)}</span>, t("{n} 处变更", { n: x.changes })]
+                {[nameOf(x.publishedBy), <span key="t" title={formatFullTime(x.publishedAt)}>{formatListTime(x.publishedAt)}</span>, COUNT.changes(x.changes)]
                   .filter(Boolean)
                   .flatMap((p, i) => (i ? [" · ", p] : [p]))}
               </p>

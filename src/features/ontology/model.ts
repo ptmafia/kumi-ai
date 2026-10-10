@@ -3,6 +3,7 @@
  * 文案用 t()：node 里 t() 原样返回中文源文案。
  */
 import { joinList, locale, t } from "@/lib/i18n";
+import { msg } from "../../../shared/i18n/index.ts";
 import { searchItems } from "../../../shared/match.ts";
 import { diffDefs, parseOwner } from "../../../shared/ontology/diff.ts";
 import type { Issue } from "../../../shared/ontology/issues.ts";
@@ -11,6 +12,26 @@ import { SCENARIO_SLUG, isMetricReuse, metricKey, type ChangeKind, type ChangeOp
 import type { Tone } from "@/components/StatusPill";
 import { TYPE_LABEL } from "@/features/assets/tableModel";
 import type { OntologyDetail, OntologySummary, PublishCheck } from "./types";
+
+// ── 数量 ──
+
+/**
+ * 带数量的短语：英文单复数不同，1 用单独的源文案（与资产库「1 行 / {n} 行」同一做法）；中文、日文两条写法相同。
+ * 源文案都用 msg() 写成字面量，i18n 扫描能收到。
+ */
+export const countOf = (n: number, one: string, many: string) => (n === 1 ? t(one) : t(many, { n }));
+
+export const COUNT = {
+  types: (n: number) => countOf(n, msg("1 个对象类型"), msg("{n} 个对象类型")),
+  metrics: (n: number) => countOf(n, msg("1 个指标"), msg("{n} 个指标")),
+  actions: (n: number) => countOf(n, msg("1 个动作"), msg("{n} 个动作")),
+  properties: (n: number) => countOf(n, msg("1 个属性"), msg("{n} 个属性")),
+  agentsUsing: (n: number) => countOf(n, msg("1 个 Agent 在用"), msg("{n} 个 Agent 在用")),
+  usesCore: (n: number) => countOf(n, msg("引用 1 个核心类型"), msg("引用 {n} 个核心类型")),
+  changes: (n: number) => countOf(n, msg("1 处变更"), msg("{n} 处变更")),
+  moreIssues: (n: number) => countOf(n, msg("还有 1 个问题"), msg("还有 {n} 个问题")),
+  extensionsAdded: (n: number) => countOf(n, msg("本场景加了 1 个扩展属性"), msg("本场景加了 {n} 个扩展属性")),
+};
 
 // ── 状态 ──
 
@@ -60,11 +81,11 @@ export function filterScenarios(list: OntologySummary[], o: { q: string; mine: b
 /** 场景一行的计数：引用核心 N 个类型 · 类型 / 指标 / 动作 · 绑定 Agent */
 export function scenarioCounts(s: Pick<OntologySummary, "uses" | "types" | "metrics" | "actions" | "agents">): string[] {
   return [
-    t("引用 {n} 个核心类型", { n: s.uses }),
-    t("{n} 个对象类型", { n: s.types }),
-    t("{n} 个指标", { n: s.metrics }),
-    t("{n} 个动作", { n: s.actions }),
-    t("{n} 个 Agent 在用", { n: s.agents }),
+    COUNT.usesCore(s.uses),
+    COUNT.types(s.types),
+    COUNT.metrics(s.metrics),
+    COUNT.actions(s.actions),
+    COUNT.agentsUsing(s.agents),
   ];
 }
 
@@ -168,22 +189,22 @@ export const MARK_TONE: Record<Mark, Tone> = { added: "ok", changed: "info", rem
 
 /** 变更计数用的名词（带数量） */
 const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
-  type: (n) => t("{n} 个对象类型", { n }),
-  property: (n) => t("{n} 个属性", { n }),
-  link: (n) => t("{n} 条关系", { n }),
-  constraint: (n) => t("{n} 条约束", { n }),
-  guidance: (n) => t("{n} 条说明", { n }),
-  measure: (n) => t("{n} 个度量", { n }),
-  metric: (n) => t("{n} 个指标", { n }),
-  action: (n) => t("{n} 个动作", { n }),
-  groupingRule: (n) => t("{n} 条分组规则", { n }),
-  identityRule: (n) => t("{n} 条 ID 映射规则", { n }),
-  source: (n) => t("{n} 个来源", { n }),
-  synonym: (n) => t("{n} 处同义词", { n }),
-  description: (n) => t("{n} 处描述", { n }),
-  setting: (n) => t("{n} 项设置", { n }),
-  extension: (n) => t("{n} 个扩展属性", { n }),
-  uses: (n) => t("{n} 个引用的核心类型", { n }),
+  type: (n) => countOf(n, msg("1 个对象类型"), msg("{n} 个对象类型")),
+  property: (n) => countOf(n, msg("1 个属性"), msg("{n} 个属性")),
+  link: (n) => countOf(n, msg("1 条关系"), msg("{n} 条关系")),
+  constraint: (n) => countOf(n, msg("1 条约束"), msg("{n} 条约束")),
+  guidance: (n) => countOf(n, msg("1 条说明"), msg("{n} 条说明")),
+  measure: (n) => countOf(n, msg("1 个度量"), msg("{n} 个度量")),
+  metric: (n) => countOf(n, msg("1 个指标"), msg("{n} 个指标")),
+  action: (n) => countOf(n, msg("1 个动作"), msg("{n} 个动作")),
+  groupingRule: (n) => countOf(n, msg("1 条分组规则"), msg("{n} 条分组规则")),
+  identityRule: (n) => countOf(n, msg("1 条 ID 映射规则"), msg("{n} 条 ID 映射规则")),
+  source: (n) => countOf(n, msg("1 个来源"), msg("{n} 个来源")),
+  synonym: (n) => countOf(n, msg("1 处同义词"), msg("{n} 处同义词")),
+  description: (n) => countOf(n, msg("1 处描述"), msg("{n} 处描述")),
+  setting: (n) => countOf(n, msg("1 项设置"), msg("{n} 项设置")),
+  extension: (n) => countOf(n, msg("1 个扩展属性"), msg("{n} 个扩展属性")),
+  uses: (n) => countOf(n, msg("1 个引用的核心类型"), msg("{n} 个引用的核心类型")),
 };
 /** 摘要里的顺序：先结构、再口径、再其余 */
 const KIND_ORDER: ChangeKind[] = ["type", "property", "source", "link", "measure", "metric", "constraint", "guidance", "action", "groupingRule", "identityRule", "uses", "extension", "synonym", "description", "setting"];

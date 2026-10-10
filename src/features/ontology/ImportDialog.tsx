@@ -18,7 +18,7 @@ import { t } from "@/lib/i18n";
 import { diffDefs } from "../../../shared/ontology/diff.ts";
 import { errorCode, importDefinition, loadOntology } from "./api";
 import { DraftDiff } from "./DraftDiff";
-import { detailStatus, issueText, parseImport } from "./model";
+import { COUNT, detailStatus, issueText, parseImport } from "./model";
 import { LoadFailed } from "./parts";
 import type { OntologyDetail } from "./types";
 
@@ -195,7 +195,7 @@ export function ImportDialog({
                   ))}
                   {(parsed.issues?.length ?? 0) > 8 && (
                     <p className="m-0 text-caption">
-                      {t("还有 {n} 个问题", { n: parsed.issues!.length - 8 })}
+                      {COUNT.moreIssues(parsed.issues!.length - 8)}
                     </p>
                   )}
                 </div>

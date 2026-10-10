@@ -15,7 +15,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
 import { loadOverview } from "./api";
-import { filterScenarios, scenarioCounts, summaryStatus } from "./model";
+import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
 import { LoadFailed, SectionHead, StatusLine } from "./parts";
 import { NewScenarioDialog } from "./NewScenarioDialog";
 import { StartDialog } from "./StartDialog";
@@ -184,7 +184,7 @@ function CoreCard({ core }: { core: OntologySummary }) {
           </span>
           <span className="text-caption text-ink-3">{t("跨场景共用的对象类型、指标和来源，所有来自集成的类型都在这里。")}</span>
           <span className="text-caption text-ink-2">
-            {[t("{n} 个对象类型", { n: core.types }), t("{n} 个指标", { n: core.metrics }), t("{n} 个动作", { n: core.actions }), t("{n} 个 Agent 在用", { n: core.agents })].join(" · ")}
+            {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), COUNT.agentsUsing(core.agents)].join(" · ")}
           </span>
           {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开共享核心，检查后发布")}</span> : null}
         </span>

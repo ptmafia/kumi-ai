@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 import type { ChangeOp } from "../../../../shared/ontology/types.ts";
 import { loadVersions } from "../api";
 import { DraftDiff } from "../DraftDiff";
-import { VERSION_KIND_LABEL, detailStatus, publishBlockedReason } from "../model";
+import { COUNT, VERSION_KIND_LABEL, detailStatus, publishBlockedReason } from "../model";
 import { SectionHead } from "../parts";
 import { ONTOLOGY_TAB_SOURCE } from "../tabs";
 import type { OntologyDetail, VersionEntry } from "../types";
@@ -163,7 +163,7 @@ export function OverviewTab({
                 {" · "}
                 {VERSION_KIND_LABEL[x.kind]}
                 {" · "}
-                {t("{n} 处变更", { n: x.changes })}
+                {COUNT.changes(x.changes)}
               </li>
             ))}
           </ul>

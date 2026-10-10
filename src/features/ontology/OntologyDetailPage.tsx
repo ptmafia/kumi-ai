@@ -277,7 +277,7 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { on
           description={
             isCore
               ? t("共享核心和它的实例、关系一起移到回收站，绑定它的 Agent 不再能用它。要先删掉全部场景。30 天内可以在回收站恢复。")
-              : t("「{name}」和它的实例、关系一起移到回收站，绑定它的 {n} 个 Agent 不再能用它。30 天内可以在回收站恢复。", { name: detail.name, n: detail.boundAgents.length })
+              : t("「{name}」和它的实例、关系一起移到回收站，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复。", { name: detail.name })
           }
           confirmLabel={t("删除")}
           errorPrefix={t("删除失败：")}

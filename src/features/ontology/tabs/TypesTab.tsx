@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { joinList, t } from "@/lib/i18n";
 import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../../../shared/ontology/types.ts";
-import { KIND_LABEL, PII_LABEL, PROPERTY_TYPE_LABEL, SEVERITY_LABEL, relatedOf, scenarioTypeGroups, sourceFieldsOf, typeOrigin, type DiffMarks } from "../model";
+import { COUNT, KIND_LABEL, PII_LABEL, PROPERTY_TYPE_LABEL, SEVERITY_LABEL, relatedOf, scenarioTypeGroups, sourceFieldsOf, typeOrigin, type DiffMarks } from "../model";
 import { Code, MarkPill, SectionHead } from "../parts";
 
 type Opened = { type: ObjectTypeDef; def: OntologyDef; core: boolean; extension: PropertyDef[] };
@@ -87,7 +87,7 @@ export function TypesTab({
                           {" · "}
                           {r.type ? typeOrigin(r.type) : t("共享核心里还没有发布这个类型")}
                           {r.extension > 0 && " · "}
-                          {r.extension > 0 && t("本场景加了 {n} 个扩展属性", { n: r.extension })}
+                          {r.extension > 0 && COUNT.extensionsAdded(r.extension)}
                         </span>
                       </span>
                       {r.type && <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />}
@@ -122,7 +122,7 @@ function TypeList({ types, marks, onOpen }: { types: ObjectTypeDef[]; marks: Dif
               <span className="text-caption text-ink-3">
                 <Code>{ty.name}</Code>
                 {" · "}
-                {[KIND_LABEL[ty.kind], typeOrigin(ty), t("{n} 个属性", { n: ty.properties.filter((p) => !p.retired).length })].join(" · ")}
+                {[KIND_LABEL[ty.kind], typeOrigin(ty), COUNT.properties(ty.properties.filter((p) => !p.retired).length)].join(" · ")}
               </span>
               {!!ty.synonyms?.length && <span data-user-content className="truncate text-caption text-ink-3">{t("也叫：{names}", { names: joinList(ty.synonyms) })}</span>}
             </span>
@@ -146,8 +146,8 @@ function TypeDrawer({ opened, marks, typeTitle, onClose, onViewObjects }: { open
       onClose={onClose}
       width={640}
       eyebrow={opened.core ? t("共享核心 · 对象类型") : t("对象类型")}
-      title={ty.title || ty.name}
-      description={ty.description || undefined}
+      title={<span data-user-content>{ty.title || ty.name}</span>}
+      description={ty.description ? <span data-user-content>{ty.description}</span> : undefined}
       footerStart={
         <Button variant="ghost" onClick={() => onViewObjects(ty.name)}>
           <Table2 />

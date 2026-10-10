@@ -112,6 +112,7 @@ import { activeColumns } from "../../shared/tables.ts";
 import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
 import { summarizeGuard, withReusedResults } from "./loop-guard";
+import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -266,6 +267,11 @@ export type ToolContext = {
    * current_time、交互工具）。用 markReadOnly 登记。
    */
   readOnly?: Map<string, "local" | "remote">;
+  /**
+   * 绑定的本体（server/ontology/tools.ts loadAgentOntology）：compileTools 第一次编译时按运行者本人的查看权限装好，
+   * 一次运行内版本固定；系统提示词的 <ontology> 摘要也读它。null = 没有绑定或都看不到 / 没发布；undefined = 还没装。
+   */
+  ontology?: import("../ontology/runtime.ts").OntologyRuntime | null;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -1597,6 +1603,18 @@ export async function compileTools(
 
   // Task 9：call_agent——业务逻辑照搬 runtime.ts:972-1023，只是把 createRun/awaitRun
   // 换成了 Harness 的 accept/drive（旧的两个函数第 3 期就要整体删除，见任务交底）。
+  // 本体（设计 2026-10-10-ontology §4）：按运行者本人的查看权限装绑定的本体（一次运行内版本固定），有已发布的才产生读工具。
+  // 装不出来不影响运行：没有工具、系统提示词里也没有 <ontology> 一节。
+  if (tc.ontology === undefined) {
+    try {
+      tc.ontology = await loadAgentOntology(tc.ctx, memoryCfg as AgentConfig);
+    } catch (e) {
+      console.warn(`[tools] 本体加载失败，这次运行不带本体工具：` + (e instanceof Error ? e.message : String(e)));
+      tc.ontology = null;
+    }
+  }
+  tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {
     tc.labels.set("call_agent", "调用子 Agent");

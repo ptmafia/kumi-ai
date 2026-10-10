@@ -88,12 +88,15 @@ export async function stepSourcesFor(
     const r = results.get(stepId);
     if (!r) return undefined;
     const text = resultText(r.content);
+    const value = parse(text);
+    // 本体指标（compute_metric）：来源写口径与范围「ROAS · 平台口径 v1 · 实时 · 只含 Meta」（结果里的 source，server/ontology/tools.ts）
+    const metricLabel = r.toolName === "compute_metric" && value && typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : null;
     return {
       stepId,
-      label: labelOf(r.toolName),
+      label: metricLabel ?? labelOf(r.toolName),
       ok: !r.isError && r.toolName !== SHOW_CARD,
       ...(r.toolName === SHOW_CARD ? { card: true } : {}),
-      value: parse(text),
+      value,
       text,
     };
   };

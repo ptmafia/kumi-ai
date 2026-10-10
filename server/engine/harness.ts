@@ -32,6 +32,7 @@
 //   [T5-C] RetryPolicy 的真实字段是 {enabled, maxRetries, baseDelayMs}，不是 spec
 //   最初写的 {maxAttempts}——spike 实测过传错字段名会导致 AgentHarness.create() 直接
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
+import { ontologySummary } from "../ontology/summary.ts";
 import { createLanguageReminderHook } from "./language-reminder";
 import {
   AgentHarness,
@@ -489,8 +490,15 @@ export async function createHarness(
             /* 失效绑定跳过 */
           }
         }
+        // 绑定的本体摘要（运行开始时固定的版本，内容确定）：任何一步失败都不加这一节，不影响运行
+        let ontologySection = "";
         try {
-          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention);
+          if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh");
+        } catch (e) {
+          console.warn("[harness] 本体摘要生成失败，本轮不加：" + (e instanceof Error ? e.message : String(e)));
+        }
+        try {
+          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention, ontologySection || undefined);
           // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）
           return rec?.tc.noOneToAnswer && promptCfg.soloMode !== true ? prompt + NO_ONE_TO_ANSWER_PROMPT : prompt;
         } catch (e) {

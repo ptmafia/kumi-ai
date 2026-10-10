@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { ClipboardCheck, ExternalLink } from "lucide-react";
+import { api, post } from "@/api";
+import { go } from "@/app/useRoute";
+import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/useConfirm";
+import { formatListTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import type { ChangeCounts, ChangeGroupView, ChangeItem } from "../../../shared/ontology/changes";
+import { OntologyChangesView } from "../cards/bodies/OntologyChanges";
+import { itemTitle } from "../cards/bodies/ontologyChangesModel";
+import { StartReviewDialog } from "../reviews/StartReviewDialog";
+import { openOntologyAssistant } from "./api";
+import { SectionHead } from "./parts";
+import type { OntologyDetail } from "./types";
+
+/** GET /ontology/:id/changes（server/ontology/change-review.ts） */
+export type ChangeListView = {
+  id: string;
+  name: string;
+  layer: "core" | "scenario";
+  total: number;
+  groups: ChangeGroupView[];
+  counts: ChangeCounts;
+  findings: { id: string; text: string }[];
+  pending: number;
+  review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
+  can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
+};
+
+/**
+ * 概览「待处理」（计划 M2-5，设计 §3.8）：要人处理的本体变更——助手提出的口径等必须评审通过才能发布；含个人信息的要工作空间所有者同意保存；
+ * 被退回的带着意见。每条用业务语言写、带依据。可以整批「发起评审」（复用评审单），能发布的人可以直接「通过」，编辑者可以「撤回修改」；
+ * 所有者就地「同意保存」，其他人「请所有者同意」（复用个人信息同意，M2-10）。和总览核心卡「待处理 N 项」是同一个数。
+ */
+export function ChangesSection({ detail, me, onChanged }: { detail: OntologyDetail; me: string; onChanged: () => void }) {
+  const ref = detail.data.layer === "core" ? "core" : detail.id;
+  const [view, setView] = useState<ChangeListView | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirmEl, ask] = useConfirm();
+  const reload = () => api<ChangeListView>(`/ontology/${encodeURIComponent(ref)}/changes`).then(setView, () => setView(null));
+  useEffect(() => {
+    void reload();
+  }, [ref, detail.data.draftHash, detail.data.v]);
+  if (!view || (!view.groups.length && !view.review && !view.findings.length)) return null;
+
+  const items = view.groups.flatMap((g) => g.items);
+  const reviewable = items.filter((i) => i.mustReview && i.review?.verdict !== "approve" && i.classification !== "owner");
+  const done = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(key);
+    try {
+      await fn();
+      toast.success(ok);
+      await reload();
+      onChanged();
+    } catch (e) {
+      toast.error(t("没能完成：{message}", { message: (e as Error).message }));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const approve = (i: ChangeItem) => done(`ok:${i.id}`, () => post(`/ontology/${encodeURIComponent(ref)}/changes/decide`, { ids: [i.id], verdict: "approve" }), t("已标为评审通过"));
+  const revert = (i: ChangeItem) =>
+    ask({
+      title: t("撤回这条修改？"),
+      description: t("「{name}」在草稿里恢复成已发布的样子（没发布过的就从草稿里去掉）。", { name: itemTitle(i) }),
+      confirmLabel: t("撤回"),
+      onConfirm: () => done(`rv:${i.id}`, () => post(`/ontology/${encodeURIComponent(ref)}/changes/revert`, { ids: [i.id] }), t("已撤回")),
+    });
+  const typeOf = (i: ChangeItem) => (i.kind === "type" ? i.name : (i.type ?? ""));
+  const consent = (i: ChangeItem) => done(`cs:${i.id}`, () => post("/ontology/consents", { ontology: ref, type: typeOf(i) }), t("已同意保存，这条还要评审通过才能发布"));
+  const requestConsent = (i: ChangeItem) => done(`rq:${i.id}`, () => post("/ontology/consents/request", { ontology: ref, type: typeOf(i) }), t("已通知工作空间所有者"));
+  const fixWithAssistant = (i: ChangeItem) =>
+    void openOntologyAssistant(undefined, t("按评审意见修改本体「{name}」（{id}）里的「{item}」：{comment}", { name: detail.name, id: detail.id, item: itemTitle(i), comment: i.review?.comment ?? "" }));
+
+  const actions = (i: ChangeItem) => (
+    <span className="ml-auto flex flex-wrap items-center gap-1">
+      {i.classification === "owner" && i.ownerNeed === "consent" && view.can.consent && (
+        <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void consent(i)}>
+          {t("同意保存")}
+        </Button>
+      )}
+      {i.classification === "owner" && i.ownerNeed === "consent" && !view.can.consent && view.can.revert && (
+        <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void requestConsent(i)}>
+          {t("请所有者同意")}
+        </Button>
+      )}
+      {i.mustReview && i.classification !== "owner" && i.review?.verdict !== "approve" && view.can.decide && (
+        <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void approve(i)}>
+          {t("通过")}
+        </Button>
+      )}
+      {i.review?.verdict === "reject" && detail.canEdit && (
+        <Button size="sm" variant="ghost" onClick={fixWithAssistant.bind(null, i)}>
+          {t("让助手按意见改")}
+        </Button>
+      )}
+      {view.can.revert && (
+        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => revert(i)}>
+          {t("撤回")}
+        </Button>
+      )}
+    </span>
+  );
+
+  return (
+    <section data-ontology-changes-pending className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
+      {confirmEl}
+      <SectionHead
+        title={t("待处理 · {n} 项", { n: view.pending })}
+        description={t("要人处理的本体变更：助手提出的口径、身份、划分、动作必须评审通过才能发布；含个人信息的要工作空间所有者同意保存。")}
+        actions={
+          view.can.review && reviewable.length > 0 && !view.review ? (
+            <Button size="sm" onClick={() => setReviewing(true)} data-ontology-start-review>
+              <ClipboardCheck />
+              {t("发起评审（{n} 条）", { n: reviewable.length })}
+            </Button>
+          ) : undefined
+        }
+      />
+      {view.review && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-2">
+          {t("评审中 · {n}/{total} 人提交 · 截止 {time}", { n: view.review.responded, total: view.review.total, time: formatListTime(view.review.dueAt) })}
+          <Button variant="link" size="sm" onClick={() => go({ name: "review", reviewId: view.review!.id })}>
+            <ExternalLink />
+            {t("查看评审单")}
+          </Button>
+        </p>
+      )}
+      {view.findings.length > 0 && <p className="m-0 text-caption text-ink-3">{t("另有 {n} 项是检查变化的发现（来源报错、字段消失等），见下方「检查变化」", { n: view.findings.length })}</p>}
+      {view.groups.length > 0 && <OntologyChangesView data={{ ontologyId: view.id, ontologyName: view.name, layer: view.layer, target: ref, groups: view.groups, counts: view.counts }} actions={actions} />}
+      {reviewing && <StartReviewDialog ontology={ref} title={detail.name} me={me} onClose={() => setReviewing(false)} onStarted={() => void reload()} />}
+    </section>
+  );
+}

@@ -82,6 +82,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   preview_metric: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.metric === "string" && a.metric ? t("试算「{metric}」", { metric: a.metric }) : t("试算指标") }),
   reconcile_totals: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("和平台对账") }),
   update_build_progress: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.step === "number" ? t("记录进度：第 {step} 步", { step: a.step }) : t("记录构建进度") }),
+  // 本体变更清单（计划 M2-5，server/ontology/change-tools.ts）
+  save_ontology: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("保存本体变更（{n} 条）", { n: a.changes.length }) : t("保存本体变更") }),
+  propose_ontology_changes: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("提议本体变更（{n} 条）", { n: a.changes.length }) : t("提议本体变更") }),
+  show_ontology_changes: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("整理本体变更清单") }),
+  create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景「{name}」", { name: str(a.name) }) : t("新建场景") }),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),

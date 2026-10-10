@@ -15,6 +15,7 @@ import { MetaAdBody } from "./bodies/MetaAd";
 import { GoogleAdBody } from "./bodies/GoogleAd";
 import { EmailBody } from "./bodies/Email";
 import { ChannelPostBody } from "./bodies/ChannelPost";
+import { OntologyChangesBody } from "./bodies/OntologyChanges";
 import { useCardEnv } from "./CardImage";
 import { warningText } from "./warnings";
 import { go } from "@/app/useRoute";
@@ -42,6 +43,7 @@ export const CARD_BODIES: { [K in CardType]: ComponentType<BodyProps<K>> } = {
   google_ad: GoogleAdBody,
   email: EmailBody,
   channel_post: ChannelPostBody,
+  ontology_changes: OntologyChangesBody,
 };
 
 export function warnLookup(warnings: ChannelWarning[]) {

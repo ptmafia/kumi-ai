@@ -36,6 +36,7 @@ import { MetricsTab } from "./tabs/MetricsTab";
 import { ObjectsTab } from "./tabs/ObjectsTab";
 import { OverviewTab } from "./tabs/OverviewTab";
 import { DriftSection } from "./DriftPanel";
+import { ChangesSection } from "./ChangesPanel";
 import { GroupingSection } from "./GroupingPanel";
 import { TypesTab } from "./tabs/TypesTab";
 import type { OntologyDetail, Person } from "./types";
@@ -292,6 +293,7 @@ export function OntologyDetailPage({
               onImportData={onImportData}
             />
           )}
+          {tab === "overview" && <ChangesSection detail={detail} me={data.user.id} onChanged={load} />}
           {tab === "overview" && isCore && detail.data.v > 0 && (
             <DriftSection
               detail={detail}

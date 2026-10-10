@@ -14,6 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { joinList, t } from "@/lib/i18n";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ImportApprovalNotes, type ImportApprovalData } from "@/features/ontology/ImportApprovalNotes";
+import { OntologyChangesView } from "./bodies/OntologyChanges";
+import type { OntologyChangesData } from "../../../shared/ontology/changes";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
 function impactText(i: PreviewView["impact"][number]): string {
@@ -44,6 +46,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "review") return <ReviewPreview {...p} />;
   // 发布应用（publish_app）：预览只用来写确认卡上的摘要（新建 / 更新已有应用），没有单独的面板
   if (p.preview.component === "app_publish") return null;
+  // 本体变更清单（save_ontology / propose_ontology_changes）：逐条勾选，修改时名称与业务说明可改
+  if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

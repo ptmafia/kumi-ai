@@ -18,6 +18,7 @@ import { REVIEW_COMMENT_MAX, type ReviewVerdict } from "../../../shared/reviews"
 import { CardView } from "../cards/CardView";
 import { CardEnvContext } from "../cards/CardImage";
 import { ReviewResultCard } from "./ReviewResultCard";
+import { reviewItemTitle } from "../cards/bodies/ontologyChangesModel";
 import { VERDICT_LABEL } from "./labels";
 import type { ReviewView } from "./types";
 
@@ -184,7 +185,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
             }}
           >
             {r.items.map((it) => (
-              <ItemOpinion key={it.id} title={it.title} stars={r.stars} value={draft[it.id]} onChange={(p) => set(it.id, p)} />
+              <ItemOpinion key={it.id} title={r.card.card.type === "ontology_changes" ? reviewItemTitle(it.id, it.title) : it.title} stars={r.stars} value={draft[it.id]} onChange={(p) => set(it.id, p)} />
             ))}
             <ItemOpinion title={t("整体意见")} overall stars={false} value={draft[""]} onChange={(p) => set("", p)} />
             <div className="flex flex-wrap items-center justify-end gap-2">

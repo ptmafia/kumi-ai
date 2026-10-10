@@ -162,6 +162,8 @@ test("适应宽度：打开时按宽度缩放（不放大、不小于下限）�
   assert.deepEqual(fitWidth({ width: 1000, height: 500 }, 800, 0.75), { scale: 0.8, x: 0 });
   assert.deepEqual(fitWidth({ width: 400, height: 500 }, 800, 0.75), { scale: 1, x: 200 });
   assert.equal(fitWidth({ width: 2000, height: 500 }, 400, 0.75).scale, 0.75);
+  assert.deepEqual(fitWidth({ width: 1000, height: 500 }, 1000, 0.75, 400), { scale: 0.8, x: 100 }, "画布最高 400：缩到 80%，水平居中");
+  assert.equal(fitWidth({ width: 1000, height: 1000 }, 1000, 0.75, 400).scale, 0.75, "高度也有下限");
   const groups = [
     { group: "team" as const, x: 20, w: 100 },
     { group: "ads" as const, x: 300, w: 100 },

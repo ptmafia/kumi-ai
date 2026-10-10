@@ -960,7 +960,6 @@ const dict: Record<string, string> = {
   "技术细节": "Technical details",
   "给搭建本体的人和 Agent 看的标识与写法；日常使用不用管。": "Identifiers and expressions for whoever builds the ontology and for agents. You don't need these day to day.",
   // M1-13 界面：业务地图、数据视图、摘要、补说明、抽屉
-  "指标用到": "Used by a metric",
   "有数据": "Has data",
   "要先处理": "Needs attention",
   "这套本体讲的是什么": "What this ontology covers",
@@ -984,7 +983,6 @@ const dict: Record<string, string> = {
   "关联的对象": "Linked objects",
   "还没有关联的对象。在实例抽屉里用「添加关联」连起来。": "Nothing linked yet. Use Add link in the object panel.",
   "还有 {n} 个": "{n} more",
-  "已补上 {n} 条说明，发布后生效": "Added {n} descriptions. They take effect when you publish",
   "草稿刚被别人改过，请关掉重新打开": "Someone just changed the draft. Close this and open it again",
   "补业务说明": "Add business descriptions",
   "每项写一句话：它是什么、为什么这样定。灰字是自动生成的参考，可以照着改；不想写的可以空着。": "Write one sentence for each: what it is and why it's set up this way. The gray text is a generated starting point you can adapt. Leave any blank you want to skip.",
@@ -1014,7 +1012,6 @@ const dict: Record<string, string> = {
   "业务地图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义或者从模板开始。": "The business map shows what's in your business, where the data comes from, how things connect, and which metrics you can calculate. Import a definition or start from a template first.",
   "view::业务地图": "Business map",
   "view::数据视图": "Data view",
-  "颜色表示数据从哪来；胶囊形的是指标，虚线连到它用到的对象。点任何一块看详情。": "Colors show where data comes from. Pill shapes are metrics, with dashed lines to the objects they use. Click anything for details.",
   "从一个具体对象出发，看它连着哪些对象、关键数字是多少。": "Start from one object to see what it's linked to and its key numbers.",
   "每条关系一句话；标「核心」的来自共享核心。": "One sentence per link. Those marked Core come from the shared core.",
   "每条关系一句话，以及它是怎么连上的。": "One sentence per link, plus how it's connected.",
@@ -1051,6 +1048,21 @@ const dict: Record<string, string> = {
   "发布后检查现有数据符不符合。": "Current data is checked after you publish.",
   "这类数据在平台里，Kumi 不检查。": "This data lives on the platform, so Kumi doesn't check it.",
   "不符合这条规定的数据": "Data that breaks this rule",
-  "按已发布的定义检查现有数据的结果；改正后会自动从这里消失。": "Checked against the published definition. Fixed records drop off this list automatically."
+  "按已发布的定义检查现有数据的结果；改正后会自动从这里消失。": "Checked against the published definition. Fixed records drop off this list automatically.",
+  "跨来源指标": "Cross-source metrics",
+  "{metric} 用到：{types}": "{metric} uses: {types}",
+  "用到{type}的指标：{metrics}": "Metrics that use {type}: {metrics}",
+  "还没有指标用到{type}": "No metric uses {type} yet",
+  "用到多个来源的数据": "Multi-source data",
+  "右边还有：{groups}": "More on the right: {groups}",
+  "左边还有：{groups}": "More on the left: {groups}",
+  "下面还有内容": "More below",
+  "取消选择": "Clear selection",
+  "点选指标查看它用到的数据": "Select a metric to see the data it uses",
+  "已保存，有 {n} 条提醒": "Saved, with {n} warnings",
+  "已新建，有 {n} 条提醒": "Created, with {n} warnings",
+  "已补上 {n} 条说明，会随这次发布生效": "Added {n} descriptions. They take effect with this publish",
+  "颜色表示数据从哪来，胶囊形的是指标。指向或点选一个指标，看它用到哪些数据；点开看详情。": "Colors show where data comes from. Pill shapes are metrics. Point to or select a metric to see the data it uses; open anything for details.",
+  "还有 {n} 组": "{n} more"
 };
 export default dict;

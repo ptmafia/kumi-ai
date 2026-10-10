@@ -12,7 +12,8 @@
  * 3. 组内指标排在类型下面，按它用到的第一个类型的位置、再按名字；
  * 4. 各组一样高；同一组的节点同宽（取组里最宽的）；
  * 5. 边：相邻两组之间从侧边连；隔了组的从顶上绕；同一组里的关系在右侧绕弧；指标的线在左侧绕弧；
- * 6. 跨来源指标区在各组下面、横跨整张图，指标按它用到的第一个类型的位置排、一行放不下换行；线从胶囊顶上连到类型左侧。
+ * 6. 跨来源指标区在各组下面、横跨整张图，标题在左边一栏，指标按它用到的第一个类型的位置排、一行放不下换行；
+ *    线走直角：从胶囊顶上出发，经区上方的空隙横走到类型所在组框的左外侧，再竖着上去、横着进类型左侧。
  */
 import { t } from "@/lib/i18n";
 import { isMetricReuse, type Layer, type LinkDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
@@ -167,6 +168,8 @@ const MAX_W = 210;
 /** 跨来源指标区：离上面各组的距离、胶囊之间的横向间距、胶囊最宽 */
 const CROSS_GAP = 28;
 const CROSS_GAP_X = 10;
+/** 跨来源指标区的标题在左边一栏（两行：区名 + 说明），胶囊排在右边——这样连线从胶囊往上走不穿过标题 */
+export const CROSS_HEAD_W = 168;
 const CROSS_MAX_W = 300;
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -246,6 +249,7 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
   });
   let width = x - GUTTER - GROUP_PAD + PAD;
   let height = top + groupH + PAD;
+  let crossY = 0;
 
   // 6. 跨来源指标区：横跨各组，胶囊一行放不下就换行
   if (crossIds.length) {
@@ -256,21 +260,23 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
       return ts.length ? Math.min(...ts.map((p) => p.col * 100 + (order.get(p.id) ?? 0))) : 1e9;
     };
     const sorted = [...crossIds].sort((a, b) => firstUse(a) - firstUse(b) || byName(a, b));
-    const right = Math.max(spanRight, left + GROUP_PAD * 2 + Math.max(...sorted.map((id) => crossW(nodeOf.get(id)!))));
+    const start = left + CROSS_HEAD_W;
+    const right = Math.max(spanRight, start + GROUP_PAD + Math.max(...sorted.map((id) => crossW(nodeOf.get(id)!))));
     const y0 = top + groupH + CROSS_GAP;
-    let cx = left + GROUP_PAD;
-    let cy = y0 + GROUP_PAD + GROUP_HEADER;
+    crossY = y0;
+    let cx = start;
+    let cy = y0 + GROUP_PAD;
     for (const id of sorted) {
       const n = nodeOf.get(id)!;
       const w = crossW(n);
-      if (cx > left + GROUP_PAD && cx + w > right - GROUP_PAD) {
-        cx = left + GROUP_PAD;
+      if (cx > start && cx + w > right - GROUP_PAD) {
+        cx = start;
         cy += METRIC_H + GAP_METRIC;
       }
       placed.set(id, { ...n, col: -1, x: cx, y: cy, w, h: METRIC_H });
       cx += w + CROSS_GAP_X;
     }
-    const h = cy + METRIC_H + GROUP_PAD - y0;
+    const h = Math.max(cy + METRIC_H + GROUP_PAD - y0, 56);
     placedGroups.push({ group: "cross", col: -1, x: left, y: y0, w: right - left, h });
     width = Math.max(width, right + PAD);
     height = y0 + h + PAD;
@@ -287,9 +293,16 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
     const k = pair.get(`${a.col}:${e.kind}:${e.kind === "uses" ? a.id : ""}`) ?? 0;
     if (e.kind === "uses") {
       if (a.col === -1) {
-        // 跨来源区：从胶囊顶上出发，连到类型左侧
-        const mx = a.x + a.w / 2;
-        return { ...e, path: `M ${mx} ${a.y} C ${mx} ${a.y - 60} ${b.x - 48} ${yb} ${b.x} ${yb}`, labelX: b.x, labelY: yb };
+        // 跨来源区：直角线，胶囊顶上 → 区上方空隙横走 → 类型所在组框左外侧竖着上去 → 横着进类型左侧
+        const i = pair.get(`cross:${a.id}`) ?? 0;
+        pair.set(`cross:${a.id}`, i + 1);
+        const sx = Math.round(a.x + a.w / 2 + (i % 2 ? 8 : -8) * Math.ceil(i / 2));
+        const yc = crossY - CROSS_GAP / 2 - (i % 3) * 4;
+        const gx = b.x - GROUP_PAD - 10 - (i % 3) * 3;
+        const r = Math.min(8, Math.abs(gx - sx) / 2);
+        const d = gx < sx ? -1 : 1;
+        const path = [`M ${sx} ${a.y}`, `L ${sx} ${yc + r}`, `Q ${sx} ${yc} ${sx + d * r} ${yc}`, `L ${gx - d * r} ${yc}`, `Q ${gx} ${yc} ${gx} ${yc - r}`, `L ${gx} ${yb + 8}`, `Q ${gx} ${yb} ${gx + 8} ${yb}`, `L ${b.x} ${yb}`].join(" ");
+        return { ...e, path, labelX: gx, labelY: yb };
       }
       if (a.col === b.col) {
         // 指标在左侧绕弧连到类型

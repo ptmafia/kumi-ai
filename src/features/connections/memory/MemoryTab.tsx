@@ -123,8 +123,8 @@ export function MemoryTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       {memories.length === 0 ? (
         <EmptyState
           icon={Brain}
-          title={t("还没有长期记忆")}
-          description={t("添加品牌背景、指标口径、目标受众或输出偏好。会话历史会单独保存，不会自动变成长期记忆。")}
+          title={t("还没有记忆")}
+          description={t("添加品牌背景、指标口径、目标受众或输出偏好。会话历史会单独保存，不会自动变成记忆。")}
           action={add ?? undefined}
         />
       ) : list.length === 0 ? (

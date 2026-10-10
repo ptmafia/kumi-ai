@@ -4,11 +4,11 @@
 //   点示例 → 起草 → 摘要卡原地改（名称、指令、去掉 / 加上能力、开场问题）→ 补一句要求换一版（改过要确认）→
 //   上传头像（取景、五档预览）→ 创建并试用（存成草稿、落到试用、输入框有焦点）→ 编辑页 4 个页签（高级三组展开）→
 //   换成表情头像并保存 → 历史版本里有「头像」→ 起草失败给「重试 / 手动填写」→ 第一次用的人看得懂（首屏只有一个问题、一个输入框、示例）。
-// 第四轮真实模型走查后加的：起草默认只选只读能力，会写的（其他 Agent）在「可以再加」里、默认不选；产出资产、长期记忆不默认开；
+// 第四轮真实模型走查后加的：起草默认只选只读能力，会写的（其他 Agent）在「可以再加」里、默认不选；保存到资产库、记忆不默认开；
 //   「权限」行（编辑页「高级 · 权限」那一组）：模型要全开、描述没需要就全关，原地改；运行限制默认 200 轮、6 小时；
 //   取消新建问「放弃这个新 Agent？」；试用里等你回答时刷新编辑页，试用会话接回（提问还在）；等你回答时底栏计时停住、
 //   试用栏底栏的运行状态在 1280×800 / 1280×640 / 420 不截断；回答后「用时」的悬停提示写「另等你 N」。
-// 编辑页「高级 · 权限」的「保存记忆」与新建页同一条规则：随时可开、一并打开长期记忆；关掉不动长期记忆；关掉长期记忆它跟着关；保存重载一致。
+// 编辑页「高级 · 权限」的「保存记忆」与新建页同一条规则：随时可开、一并打开记忆；关掉不动记忆；关掉记忆它跟着关；保存重载一致。
 // 2026-10-10：起草按意图初始化——确认卡上有提示词模板、运行（档位与理由；连接不支持推理时不显示推理）、评估用例，能改能去掉；
 //   创建后模板与档位写进配置，评估用例写进这个 Agent 的默认评估集（标「起草生成，可修改」），质量页签里看得到。
 // 2026-10-09：「添加能力」里的「内置技能」是开关的视图（勾技能构建 = 打开「技能构建」，反过来一样，保存重载一致）；开关按结果命名
@@ -360,7 +360,7 @@ try {
     check((await p.locator("#agent-create-name").inputValue()) === "活动策划助手", "名称不对");
     const chips = await p.locator("[data-capability-chips] > span").allInnerTexts();
     check(chips.some((c) => c.includes("指标计算器")), "推荐的能力里应有「指标计算器」：" + chips.join("|"));
-    check(chips.length === 2, "工具 1 个 + 默认开着的交互卡片（产出资产、长期记忆不再默认开），越界的已过滤：" + chips.join("|"));
+    check(chips.length === 2, "工具 1 个 + 默认开着的交互卡片（保存到资产库、记忆不再默认开），越界的已过滤：" + chips.join("|"));
     const more = await p.locator("[data-capability-more] button").allInnerTexts();
     check(more.length === 1 && more[0].includes("落地页诊断"), "其他 Agent 应在「可以再加」里、默认不选：" + more.join("|"));
     const perm = await card().locator("[data-permission-summary]").innerText();
@@ -384,14 +384,14 @@ try {
     await card().getByRole("button", { name: "展开修改" }).click();
     const prompt = p.locator("textarea#agent-create-prompt");
     await prompt.fill((await prompt.inputValue()) + "\n活动结束后一周内给出复盘。");
-    // 「可以再加」点一下加上；「+ 添加」里勾上长期记忆、再从芯片上移除
+    // 「可以再加」点一下加上；「+ 添加」里勾上记忆、再从芯片上移除
     await card().getByRole("button", { name: "添加「落地页诊断」" }).click();
     await card().getByRole("button", { name: "添加", exact: true }).first().click();
-    await p.getByRole("checkbox", { name: "长期记忆" }).click();
+    await p.getByRole("checkbox", { name: "记忆", exact: true }).click();
     await p.keyboard.press("Escape");
-    await card().getByRole("button", { name: "移除「长期记忆」" }).click();
+    await card().getByRole("button", { name: "移除「记忆」" }).click();
     const chips = await p.locator("[data-capability-chips] > span").allInnerTexts();
-    check(chips.some((c) => c.includes("落地页诊断")) && !chips.some((c) => c.includes("长期记忆")), "能力芯片没有按操作变化：" + chips.join("|"));
+    check(chips.some((c) => c.includes("落地页诊断")) && !chips.some((c) => c.trim() === "记忆" || c.includes("「记忆」")), "能力芯片没有按操作变化：" + chips.join("|"));
     check(!(await p.locator("[data-capability-more]").count()), "加上之后「可以再加」里就没有了");
     // 「权限」行原地改：开「代码执行」与「技能构建」（开关按结果命名）
     await card().getByRole("button", { name: "修改权限" }).click();
@@ -401,12 +401,12 @@ try {
     await pop.getByRole("switch", { name: "技能构建", exact: true }).click();
     check(!!(await pop.getByRole("switch", { name: "应用构建", exact: true }).count()), "新建页「调整」里有「应用构建」");
     check(!(await pop.getByRole("switch", { name: "自动运行", exact: true }).count()), "自动运行不在新建页开");
-    // 第五轮走查：「保存记忆」不再灰掉——打开时一并打开长期记忆（芯片出现），关掉不动长期记忆
+    // 第五轮走查：「保存记忆」不再灰掉——打开时一并打开记忆（芯片出现），关掉不动记忆
     const memSwitch = pop.getByRole("switch", { name: "保存记忆", exact: true });
     check(await memSwitch.isEnabled(), "「保存记忆」应能直接打开");
-    await pop.getByText("打开时会一并打开「长期记忆」").waitFor();
+    await pop.getByText("打开时会一并打开「记忆」").waitFor();
     await memSwitch.click();
-    await p.locator("[data-capability-chips]").getByText("长期记忆").waitFor();
+    await p.locator("[data-capability-chips]").getByText("记忆", { exact: true }).waitFor();
     check((await memSwitch.getAttribute("aria-checked")) === "true", "打开后应是开着的");
     await memSwitch.click();
     await geometry("权限弹层", "[data-slot=popover-content]");
@@ -415,7 +415,7 @@ try {
     check(first && first.y >= 0 && first.y + first.height <= (p.viewportSize()?.height ?? 800), "权限弹层第一项被裁掉：" + JSON.stringify(first));
     await shot("权限-原地改");
     await p.keyboard.press("Escape");
-    await card().getByRole("button", { name: "移除「长期记忆」" }).click();
+    await card().getByRole("button", { name: "移除「记忆」" }).click();
     const perm = await card().locator("[data-permission-summary]").innerText();
     check(perm === "需要确认的操作都先问你 · 代码执行 · 技能构建", "权限摘要没有跟着变：" + perm);
     await p.locator("[data-starter-chips] button").filter({ hasText: "帮我策划双 11 大促" }).click();
@@ -685,9 +685,9 @@ try {
     await drawer.getByRole("cell", { name: "图片", exact: true }).waitFor();
   });
   await p.keyboard.press("Escape");
-  // 编辑页「高级 · 权限」的「保存记忆」与新建页「调整」同一条规则（shared/agent-memory.ts）：随时可开、打开时一并打开长期记忆；
-  // 关掉它不动长期记忆；在「能力」里关掉长期记忆，它跟着关；保存、重新载入后一致
-  await step("编辑页-保存记忆随时可开，与长期记忆联动", async () => {
+  // 编辑页「高级 · 权限」的「保存记忆」与新建页「调整」同一条规则（shared/agent-memory.ts）：随时可开、打开时一并打开记忆；
+  // 关掉它不动记忆；在「能力」里关掉记忆，它跟着关；保存、重新载入后一致
+  await step("编辑页-保存记忆随时可开，与记忆联动", async () => {
     const memWrite = () => p.getByRole("switch", { name: "保存记忆", exact: true });
     const memOn = () => p.getByRole("switch", { name: "记忆", exact: true });
     const checked = async (sw) => (await sw.getAttribute("aria-checked")) === "true";
@@ -709,26 +709,26 @@ try {
     };
     await p.goto(base + `/#/agents/${agentId}?tab=capabilities`);
     await memOn().waitFor();
-    // 起点：长期记忆关（新建时去掉了长期记忆芯片）
+    // 起点：记忆关（新建时去掉了记忆芯片）
     if (await checked(memOn())) {
       await memOn().click();
       await save();
     }
     await openAdvanced();
-    check(await memWrite().isEnabled(), "长期记忆关着时「保存记忆」不应灰掉");
+    check(await memWrite().isEnabled(), "记忆关着时「保存记忆」不应灰掉");
     await p.getByText("打开时会一并打开「记忆」").waitFor();
-    check(!(await p.getByText("先在「能力」里开启", { exact: false }).count()), "不应再让人去「能力」里先开长期记忆");
+    check(!(await p.getByText("先在「能力」里开启", { exact: false }).count()), "不应再让人去「能力」里先开记忆");
     await memWrite().click();
     check(await checked(memWrite()), "打开后应是开着的");
     await shot("编辑页-打开保存记忆");
     await openCaps();
-    check(await checked(memOn()), "打开保存记忆应一并打开长期记忆");
-    await shot("编辑页-能力里长期记忆跟着开");
-    // 关掉保存记忆，长期记忆不动
+    check(await checked(memOn()), "打开保存记忆应一并打开记忆");
+    await shot("编辑页-能力里记忆跟着开");
+    // 关掉保存记忆，记忆不动
     await openAdvanced();
     await memWrite().click();
     await openCaps();
-    check(await checked(memOn()), "关掉保存记忆不应动长期记忆");
+    check(await checked(memOn()), "关掉保存记忆不应动记忆");
     // 再打开、保存、重新载入：两个都开
     await openAdvanced();
     await memWrite().click();
@@ -737,12 +737,12 @@ try {
     await p.reload();
     await openAdvanced();
     check(await checked(memWrite()), "重新载入后保存记忆应开着");
-    // 在「能力」里关掉长期记忆：保存记忆跟着关
+    // 在「能力」里关掉记忆：保存记忆跟着关
     await openCaps();
-    check(await checked(memOn()), "重新载入后长期记忆应开着");
+    check(await checked(memOn()), "重新载入后记忆应开着");
     await memOn().click();
     await openAdvanced();
-    check(!(await checked(memWrite())), "关掉长期记忆后保存记忆应跟着关");
+    check(!(await checked(memWrite())), "关掉记忆后保存记忆应跟着关");
     await p.getByText("打开时会一并打开「记忆」").waitFor();
     d = await save();
     check(d.memoryEnabled === false && d.memoryWrite === false, "保存后应两个都关：" + JSON.stringify([d.memoryEnabled, d.memoryWrite]));
@@ -750,7 +750,7 @@ try {
     await openAdvanced();
     check(!(await checked(memWrite())), "重新载入后保存记忆应关着");
     await openCaps();
-    check(!(await checked(memOn())), "重新载入后长期记忆应关着");
+    check(!(await checked(memOn())), "重新载入后记忆应关着");
   });
   // 2026-10-10：起草按意图初始化——确认卡上有提示词模板、运行（档位与理由；连接不支持推理时不显示推理）、评估用例，能改能去掉；
 //   创建后模板与档位写进配置，评估用例写进这个 Agent 的默认评估集（标「起草生成，可修改」），质量页签里看得到。

@@ -5,7 +5,7 @@ import { msg, type Locale } from "./i18n/index.ts";
 
 export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "agent" | "builtin";
 /**
- * 内置能力 = Agent 上的开关，摘要卡的「能力」行里的芯片：交互卡片（带五个内置技能）、保存到资产库、长期记忆。
+ * 内置能力 = Agent 上的开关，摘要卡的「能力」行里的芯片：交互卡片（带五个内置技能）、保存到资产库、记忆。
  * 能创建技能 / 能做应用 / 能接入新系统在编辑页的「高级 · 权限」里，摘要卡上归「权限」行（DraftPermissions），不当能力芯片。
  */
 export const BUILTIN_CAPABILITIES = ["interactiveUi", "artifactEnabled", "memoryEnabled"] as const;
@@ -13,7 +13,7 @@ export type BuiltinCapability = (typeof BUILTIN_CAPABILITIES)[number];
 /** 新建时默认开着的内置能力（与 agentSchema 的默认值一致） */
 export const DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi", "artifactEnabled", "memoryEnabled"];
 /**
- * 起草时默认开着的内置能力：只有交互卡片（第四轮真实模型走查后裁定）。保存到资产库、长期记忆要场景明确需要（有交付物、
+ * 起草时默认开着的内置能力：只有交互卡片（第四轮真实模型走查后裁定）。保存到资产库、记忆要场景明确需要（有交付物、
  * 要记住多轮的背景）时由起草推荐，不再默认开。
  */
 export const DRAFT_DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiveUi"];
@@ -22,7 +22,7 @@ export const DRAFT_DEFAULT_BUILTINS: readonly BuiltinCapability[] = ["interactiv
  * 起草推荐的权限（2026-10-09 用户裁定）：就是编辑页「高级 · 权限」那一组开关，只能比安全默认值更严、不能更松。
  * 模型只能给 memoryWrite / sandboxTools / skillCreator / appCreator / integrationCreator 五个布尔值，服务端按描述再夹一遍：
  * - Solo 模式：起草永远不开（soloMode 固定 false）；免确认的工具：起草永远不加（autoApprove 固定为空）；
- * - 允许保存记忆：场景要跨会话记住偏好或背景时才开（同时开长期记忆）；
+ * - 允许保存记忆：场景要跨会话记住偏好或背景时才开（同时开记忆）；
  * - 沙箱工具：描述明确要处理数据、文件或写代码时才开；开了「沙箱里的操作也要确认」照默认关；
  * - 能创建技能 / 能接入新系统：描述明确要求时才开；
  * - 能做应用：描述明确要做应用或页面工具、且工作空间配好执行环境并开通应用发布时才开；开了一并开沙箱（shared/agent-sandbox.ts）。
@@ -63,7 +63,7 @@ export type ResourceCapabilityKind = keyof typeof CAPABILITY_FIELD;
 export const BUILTIN_LABEL: Record<BuiltinCapability, { name: string; description: string }> = {
   interactiveUi: { name: msg("capability::交互卡片"), description: msg("用卡片展示数据和选项，用表单向你提问。") },
   artifactEnabled: { name: msg("capability::保存到资产库"), description: msg("把做好的报表、看板存进资产库。") },
-  memoryEnabled: { name: msg("capability::长期记忆"), description: msg("记得工作空间和这个 Agent 的背景信息。") },
+  memoryEnabled: { name: msg("capability::记忆"), description: msg("记得工作空间和这个 Agent 的背景信息。") },
 };
 
 export const capabilityKey = (c: CapabilityRef): string => `${c.kind}:${c.id}`;
@@ -75,7 +75,7 @@ type ResourceLike = { id: string; kind: string; name: string; updatedAt?: number
  * - 技能：内置技能不列（它们由开关提供）；
  * - 工具：停用的不列；MCP：连接出错的不列；系统集成：只列已发布的（草稿运行时没有工具）；
  * - 其他 Agent：只列已发布、不是构建助手、不是自己的；
- * - 内置能力：三个开关（交互卡片、保存到资产库、长期记忆）。
+ * - 内置能力：三个开关（交互卡片、保存到资产库、记忆）。
  */
 export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?: string[]; selfId?: string } = {}): CapabilityOption[] {
   const builders = new Set(o.builderIds ?? []);

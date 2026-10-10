@@ -211,7 +211,7 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     mcpIds: strings(d.mcpIds),
     integrationIds: strings(d.integrationIds),
     memoryEnabled: d.memoryEnabled !== false,
-    // 保存记忆要有长期记忆（shared/agent-memory.ts）：老数据里长期记忆关、保存记忆开的，读进来就是关
+    // 保存记忆要有记忆（shared/agent-memory.ts）：老数据里记忆关、保存记忆开的，读进来就是关
     memoryWrite: d.memoryWrite === true && d.memoryEnabled !== false,
     // 基线 §0：这个字段上线前存的 Agent 没有它，视为开启
     artifactEnabled: d.artifactEnabled !== false,

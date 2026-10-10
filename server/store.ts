@@ -662,7 +662,7 @@ export const agentRefIds = (d: any): string[] => AGENT_REF_LISTS.flatMap(([key])
 export async function validateResource(ctx: Context, kind: Kind, input: any, boundRefs: Set<string> = new Set()): Promise<any> {
   let data: any;
   if (kind === "agent") {
-    // 保存记忆要有长期记忆（shared/agent-memory.ts）、能做应用要有沙箱（shared/agent-sandbox.ts）：与新建页、编辑页同一条规则
+    // 保存记忆要有记忆（shared/agent-memory.ts）、能做应用要有沙箱（shared/agent-sandbox.ts）：与新建页、编辑页同一条规则
     data = clampApp<any>(clampMemory<any>(parse(agentSchema, input)));
     for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
     if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");

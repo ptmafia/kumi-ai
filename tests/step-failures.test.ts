@@ -1,34 +1,82 @@
-/** K-37：工具失败在会话里要醒目——摘要行用错误色并写出第一个失败原因；这一轮结束后提示失败步骤数（以界面为准）；发布失败给失败卡片 */
+/**
+ * K-37：工具失败在会话里要看得见——收起的摘要行用中性色写出失败数，展开后只有失败的那一步带失败标记、详情里写原因；发布失败给失败卡片。
+ * 运行本身正常完成时，回答下方不再加运行级别的「N 个步骤失败」提示（用户反馈：会让人以为整个 Agent 运行失败了）；
+ * 运行级别的错误只在运行失败 / 出错 / 超时时由署名后的「没能完成」说明。
+ */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { failedPublishes, failureNotice, summarizeSteps } from "../src/features/conversation/model.ts";
-import { StepGroup } from "../src/features/conversation/Steps.tsx";
+import { failedPublishes, summarizeSteps } from "../src/features/conversation/model.ts";
+import { Transcript } from "../src/features/conversation/Transcript.tsx";
+import { StepGroup, StepRow } from "../src/features/conversation/Steps.tsx";
 import { PublishFailedCard } from "../src/features/conversation/Notices.tsx";
 
 const step = (o: any = {}) => ({ id: "s" + Math.random(), kind: "tool", kindLabel: "工具", name: "示例", toolName: "tool_x", args: {}, argsSummary: "", status: "done", children: [], ...o });
 const failed = step({ name: "发布「活动报名」", toolName: "publish_app", status: "error", result: "沙箱路径无效：/home/user/x 不存在。请确认构建产物目录。" });
 
-test("summarizeSteps：第一个失败步骤的名字与原因的第一句", () => {
+test("summarizeSteps：只给失败数，不再挑出「第一个失败原因」（原因留在展开后那一步的详情里）", () => {
   const s = summarizeSteps([step(), failed]);
   assert.equal(s.failed, 1);
-  assert.deepEqual(s.firstError, { name: "发布「活动报名」", reason: "沙箱路径无效：/home/user/x 不存在。" });
+  assert.equal("firstError" in s, false);
 });
 
-test("StepGroup（收起）：有失败时摘要用错误色，下面写出失败原因", () => {
-  const html = renderToStaticMarkup(h(StepGroup, { steps: [step(), failed], settled: true }));
-  assert.match(html, /text-err-fg/);
-  assert.match(html, /发布「活动报名」失败：沙箱路径无效：\/home\/user\/x 不存在。/);
+test("StepGroup（收起）：摘要统一中性色——「N 个失败」与其他计数同色同字重，没有红色，也没有红字失败原因", () => {
+  // 收起时展开区（步骤列表）也在标记里，只是高度 0、inert；只看摘要那一块
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step(), failed], settled: true })).split('data-collapse="closed"')[0];
+  assert.match(html, /data-collapse="open"/);
+  assert.match(html, /2 个步骤 · [^<]*1 个失败/);
+  assert.doesNotMatch(html, /err-fg|err-bg/, "收起的摘要里不该有错误色");
+  assert.doesNotMatch(html, /沙箱路径无效|失败：/, "失败原因不在摘要下面单独成行");
+  // 「N 个失败」和其他计数在同一个 span 里，同色同字重
+  assert.match(html, /<span class="truncate"[^>]*>[^<]*1 个失败<\/span>/);
 });
 
-test("failureNotice：运行结束后有失败步骤（不算「需要连接」的）时提示以界面为准；运行中不提示", () => {
-  const turn = (steps: any[], running = false) => ({ id: "t", user: null, running, items: [{ type: "steps", id: "x", steps }, { type: "text", id: "r", markdown: "已经发布好了", streaming: false, createdAt: 0 }] }) as any;
-  assert.equal(failureNotice(turn([step(), failed])), "这次运行有 1 个步骤失败，回答里说的结果以上面的步骤为准。");
-  assert.equal(failureNotice(turn([failed, step({ status: "error", result: "x" })])), "这次运行有 2 个步骤失败，回答里说的结果以上面的步骤为准。");
-  assert.equal(failureNotice(turn([step({ status: "error", needsConnection: "connect", integrationTool: { id: "i", name: "S" } })])), null);
-  assert.equal(failureNotice(turn([failed], true)), null);
-  assert.equal(failureNotice(turn([step()])), null);
+test("StepGroup（展开）：只有失败的那一步带失败标记，整块不标红；原因在那一步的详情里", () => {
+  const html = renderToStaticMarkup(h(StepGroup, { steps: [step(), failed], settled: false }));
+  const rows = html.match(/<li[^>]*data-step-status="[^"]*"[\s\S]*?<\/li>/g) ?? [];
+  assert.equal(rows.length, 2);
+  assert.doesNotMatch(rows[0], /err-/, "成功的那一步没有错误色");
+  assert.match(rows[1], /data-step-status="error"[\s\S]*aria-label="失败"/, "失败的那一步自己带失败标记");
+  const outside = html.replace(/<li[\s\S]*?<\/li>/g, "");
+  assert.doesNotMatch(outside, /err-fg|err-bg/, "步骤组本身不标红");
+  const open = renderToStaticMarkup(h(StepRow, { step: failed, defaultOpen: true }));
+  assert.match(open, /发布「活动报名」失败：沙箱路径无效：\/home\/user\/x 不存在。/);
+});
+
+const turn = (steps: any[], running = false) =>
+  ({ id: "t", runId: "r1", user: { id: "u", text: "发布一下", createdAt: 0 }, running, items: [{ type: "steps", id: "x", steps }, { type: "text", id: "r", markdown: "已经发布好了", streaming: false, createdAt: 0 }] }) as any;
+const render = (steps: any[], status: string) =>
+  renderToStaticMarkup(
+    h(Transcript, {
+      variant: "page",
+      turns: [turn(steps)],
+      agent: { id: "main", kind: "agent", name: "助手", data: {} } as any,
+      canEdit: true,
+      running: false,
+      busy: false,
+      artifacts: { sessionArtifacts: [], byId: new Map(), inText: new Map(), orphans: [] } as any,
+      liveStepIds: new Set<string>(),
+      approvalView: () => ({ source: null, label: "工具", timeoutSeconds: 300 }),
+      onDecide: () => {},
+      onReconnect: () => {},
+      onOpenArtifact: () => {},
+      runInfo: () => ({ status, durationMs: 4000, reasoningMs: 0 }),
+    } as any),
+  );
+
+test("运行正常完成、有回答时：回答下方不出现运行级别的「N 个步骤失败」提示；失败数只在步骤摘要里", () => {
+  const html = render([step(), failed, step({ status: "error", result: "x" })], "completed");
+  assert.doesNotMatch(html, /个步骤失败|以上面的步骤为准/);
+  assert.doesNotMatch(html, /data-run-ended/);
+  assert.match(html, /3 个步骤 · [^<]*2 个失败/);
+});
+
+test("运行本身失败（出错、超时都记为 failed）：署名后仍写「没能完成」", () => {
+  assert.match(render([failed], "failed"), /data-run-ended="failed"[\s\S]*没能完成/);
+});
+
+test("failedPublishes：发布应用失败的步骤", () => {
   assert.deepEqual(failedPublishes(turn([failed])).map((s) => s.id), [failed.id]);
 });
 

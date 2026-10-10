@@ -13,6 +13,7 @@ import { DraftDiff } from "./DraftDiff";
 import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
 import { go } from "@/app/useRoute";
 import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { PiiConsentActions } from "./ConsentsPanel";
 import { LoadFailed } from "./parts";
 import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
 import type { OntologyDetail, PublishCheck } from "./types";
@@ -27,9 +28,12 @@ export function PublishDialog({
   onClose,
   onPublished,
   onDraftChanged,
+  isOwner = false,
 }: {
   detail: OntologyDetail;
   core?: OntologyDef | null;
+  /** 你是工作空间所有者：含个人信息的类型能就地同意保存（计划 M2-10） */
+  isOwner?: boolean;
   onClose: () => void;
   onPublished: (d: OntologyDetail) => void;
   /** 在这里补了说明（草稿变了）：页面换成新的详情，发布检查重新做 */
@@ -114,6 +118,7 @@ export function PublishDialog({
                 </p>
               )}
               <IssueList issues={problems} tone="err" />
+              <PiiConsentActions problems={problems} ontologyRef={ref} ontologyTitle={detail.name} def={def} isOwner={isOwner} onGranted={load} />
             </>
           ) : (
             <>

@@ -64,6 +64,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   resolve_entity: (a) => ontologyStep("resolve_entity", a),
   query_objects: (a) => ontologyStep("query_objects", a),
   compute_metric: (a) => ontologyStep("compute_metric", a),
+  // 上传文件导入（server/ontology/import-tools.ts）
+  list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),
+  preview_import: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("预览导入") }),
+  import_objects: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("导入数据") }),
   // 本体构建：检查与基准问题（计划 M2-6）
   run_ontology_checks: () => ({ kind: "tool", kindLabel: t("本体"), name: t("检查本体") }),
   save_benchmark_questions: (a) => ({ kind: "tool", kindLabel: t("本体"), name: Array.isArray(a.questions) ? t("保存基准问题（{n} 道）", { n: a.questions.length }) : t("保存基准问题") }),

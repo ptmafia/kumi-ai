@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Boxes, Download, Plus, RefreshCw, Table2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Boxes, Download, Plus, RefreshCw, Table2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { download } from "@/api";
 import { EmptyState } from "@/components/EmptyState";
@@ -24,6 +24,7 @@ import { ObjectDrawer } from "../ObjectDrawer";
 import { ObjectForm } from "../ObjectForm";
 import { browseTypes, columnsOf, liveScopeLabel, rangeOf, sortLocal, typeNeedsRange, type BrowseType, type RangePreset } from "../objectsModel";
 import { UserText } from "../parts";
+import { ONTOLOGY_DATA_EVENT } from "../importModel";
 import { ProblemNote } from "../ProblemNote";
 import { msg } from "../../../../shared/i18n/index.ts";
 import type { LiveResult, ObjectRow, OntologyDetail, Person } from "../types";
@@ -45,6 +46,7 @@ export function ObjectsTab({
   oid,
   onRoute,
   onGoTypes,
+  onImportData,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -53,6 +55,8 @@ export function ObjectsTab({
   oid?: string;
   onRoute: (o: { type?: string; oid?: string }) => void;
   onGoTypes: () => void;
+  /** 上传文件导入（全名）；不传就不显示 */
+  onImportData?: (type: string) => void;
 }) {
   const layer = detail.data.layer;
   const slug = detail.data.slug;
@@ -138,7 +142,7 @@ export function ObjectsTab({
           </SelectContent>
         </Select>
       </div>
-      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} onRoute={onRoute} />
+      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} onRoute={onRoute} onImportData={onImportData} />
     </div>
   );
 }
@@ -151,6 +155,7 @@ function TypeObjects({
   bt,
   oid,
   onRoute,
+  onImportData,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -158,6 +163,7 @@ function TypeObjects({
   bt: BrowseType;
   oid?: string;
   onRoute: (o: { type?: string; oid?: string }) => void;
+  onImportData?: (type: string) => void;
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
@@ -214,6 +220,12 @@ function TypeObjects({
     // where / range 用 key 比较；实时数据排序在本地做，不重新查
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bt.name, bt.published, isNative, whereKey, rangeKey, isNative ? sort : null, scenario]);
+  // 上传导入、所有者同意后重新查（importModel 的 ONTOLOGY_DATA_EVENT）
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener(ONTOLOGY_DATA_EVENT, on);
+    return () => window.removeEventListener(ONTOLOGY_DATA_EVENT, on);
+  }, [load]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -355,6 +367,12 @@ function TypeObjects({
               {t("导出 CSV")}
             </Button>
           )}
+          {canWrite && bt.published && onImportData && (
+            <Button variant="secondary" size="sm" onClick={() => onImportData(bt.name)} data-ontology-object-import>
+              <Upload aria-hidden />
+              {t("上传文件导入")}
+            </Button>
+          )}
           {canWrite && (
             <Button size="sm" onClick={() => setCreating(true)} data-ontology-object-new>
               <Plus aria-hidden />
@@ -394,13 +412,21 @@ function TypeObjects({
             className="flex-none"
             icon={Table2}
             title={<UserText source={msg("还没有{type}")} params={{ type: bt.title }} />}
-            description={canWrite ? t("例如营销活动「双 11」，新建后在抽屉里把广告活动关联进来。") : t("编辑者新建后会出现在这里。")}
+            description={canWrite ? t("已有表格的话直接上传导入；也可以一条条新建，例如营销活动「双 11」，再在抽屉里把广告活动关联进来。") : t("编辑者新建后会出现在这里。")}
             action={
               canWrite ? (
-                <Button size="sm" onClick={() => setCreating(true)}>
-                  <Plus aria-hidden />
-                  <UserText source={msg("新建{type}")} params={{ type: bt.title }} />
-                </Button>
+                <span className="flex flex-wrap justify-center gap-2">
+                  {onImportData && (
+                    <Button size="sm" onClick={() => onImportData(bt.name)}>
+                      <Upload aria-hidden />
+                      {t("上传文件导入")}
+                    </Button>
+                  )}
+                  <Button size="sm" variant={onImportData ? "secondary" : "primary"} onClick={() => setCreating(true)}>
+                    <Plus aria-hidden />
+                    <UserText source={msg("新建{type}")} params={{ type: bt.title }} />
+                  </Button>
+                </span>
               ) : undefined
             }
           />

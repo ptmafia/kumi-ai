@@ -88,6 +88,11 @@ function findIntegration(resources: Resource[], idOrSlug: string): Integration |
 const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[], preview?: PreviewView) => ApprovalSummary> = {
   // 评审单的样子在预览里（ReviewPreview），原始参数收进「查看详情」
   start_review: () => ({ title: t("请同事评审这张卡片，确认后会通知评审人"), facts: [], code: [] }),
+  // 上传导入（server/ontology/import-tools.ts）：对应关系、计数、同意书在预览面板（ImportApprovalNotes）里
+  import_objects: (_a, _r, preview) => {
+    const d = isObj(preview?.data?.ontologyImport) ? (preview!.data.ontologyImport as { type?: string; file?: string }) : null;
+    return { title: d?.type ? t("导入数据到「{type}」", { type: d.type }) : t("导入数据"), facts: [], code: [] };
+  },
   bash: (a) => {
     const cmd = str(a.command);
     if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在执行环境里执行命令：{command}", { command: cmd }), facts: [], code: [] };

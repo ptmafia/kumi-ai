@@ -10,7 +10,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number };
   createdAt: number;
   read: boolean;
 };
@@ -67,6 +67,10 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
+      // 本体：成员要导入含个人信息的文件 / 要给类型加个人信息属性，等所有者同意（计划 M2-10）
+      if (n.data.topic === "ontology_consent" && n.data.file)
+        return actor ? t("{actor} 想把含个人信息的文件「{file}」导入「{name}」，等你同意", { actor, file: n.data.file, name }) : t("有成员想把含个人信息的文件「{file}」导入「{name}」，等你同意", { file: n.data.file, name });
+      if (n.data.topic === "ontology_consent") return actor ? t("{actor} 请你同意「{name}」保存个人信息", { actor, name }) : t("有成员请你同意「{name}」保存个人信息", { name });
       // 成员请所有者完成系统集成的设置（K-02）
       return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
     default:

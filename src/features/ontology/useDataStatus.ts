@@ -10,6 +10,7 @@ import { api } from "@/api";
 import { queryObjects } from "./api";
 import type { IntegrationLite, StatusEnv } from "./dataStatus";
 import { fullTypeName } from "./objectsModel";
+import { ONTOLOGY_DATA_EVENT } from "./importModel";
 
 export function integrationsOf(resources: Resource[]): IntegrationLite[] {
   return resources
@@ -48,6 +49,13 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
   const natives = useMemo(() => (o.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => fullTypeName(o.layer, o.slug, x.name)), [o.published, o.layer, o.slug]);
   const [has, setHas] = useState<Record<string, boolean>>({});
   const key = natives.join(",");
+  // 上传导入、所有者同意后（ConsentsPanel 的 ONTOLOGY_DATA_EVENT）重新查一次有没有实例
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const on = () => setTick((n) => n + 1);
+    window.addEventListener(ONTOLOGY_DATA_EVENT, on);
+    return () => window.removeEventListener(ONTOLOGY_DATA_EVENT, on);
+  }, []);
   useEffect(() => {
     let live = true;
     for (const n of natives)
@@ -58,7 +66,7 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
     return () => {
       live = false;
     };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return useMemo<StatusEnv>(
     () => ({
       integrations: fresh && (conns.loaded || !integrations.length) ? integrations : null,

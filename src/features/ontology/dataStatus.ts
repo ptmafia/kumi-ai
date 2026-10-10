@@ -83,7 +83,7 @@ export function typeDataStatus(ty: Pick<ObjectTypeDef, "name" | "origin" | "sour
   if (ty.origin === "native") {
     const has = env.hasData?.(fullName);
     if (has === undefined) return null;
-    return has ? status("has_data", t("团队在 Kumi 里维护")) : status("empty", t("还没有数据：在实例里新建，或者让 Agent 帮你录入"));
+    return has ? status("has_data", t("团队在 Kumi 里维护")) : status("empty", t("还没有数据：上传文件导入，或者在实例里新建"));
   }
   if (!env.integrations) return null;
   const sources = ty.sources ?? [];

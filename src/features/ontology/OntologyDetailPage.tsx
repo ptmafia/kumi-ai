@@ -19,6 +19,9 @@ import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { deleteOntology, downloadDefinition, loadOntology } from "./api";
 import { ImportDialog } from "./ImportDialog";
+import { ImportDataDialog } from "./ImportDataDialog";
+import { ConsentsSection } from "./ConsentsPanel";
+import { notifyDataChanged } from "./importModel";
 import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
 import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
@@ -68,6 +71,8 @@ export function OntologyDetailPage({
   const [coreSettings, setCoreSettings] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Person[]>([]);
   const [pending, setPending] = useState<Pending>(null);
+  /** 上传文件导入：打开时预选的类型（全名） */
+  const [importing, setImporting] = useState<{ type?: string } | null>(null);
   const load = useCallback(() => {
     setError(null);
     loadOntology(ontologyRef).then(setDetail, (e) => setError({ status: (e as ApiError).status, message: (e as Error).message }));
@@ -157,6 +162,13 @@ export function OntologyDetailPage({
     objects: detail.counts.objects,
   };
   const onDetail = (d: OntologyDetail) => setDetail(d);
+  const isOwner = data.workspace.role === "owner";
+  /** 能上传导入的类型：这个本体里已发布的人工维护类型（你有编辑权限时） */
+  const importTypes = detail.canEdit
+    ? (detail.data.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => ({ name: fullTypeName(detail.data.layer, detail.data.slug, x.name), title: x.title || x.name }))
+    : [];
+  const onImportData = importTypes.length ? (type: string) => setImporting({ type }) : undefined;
+  const propTitle = (type: string, prop: string) => [...detail.data.draft.types, ...(core?.types ?? [])].find((x) => x.name === type || fullTypeName(detail.data.layer, detail.data.slug, x.name) === type)?.properties.find((p) => p.name === prop)?.title || prop;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -268,6 +280,7 @@ export function OntologyDetailPage({
               onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
             />
           )}
+          {tab === "overview" && <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />}
           {tab === "types" && (
             <TypesTab
               layer={detail.data.layer}
@@ -281,6 +294,7 @@ export function OntologyDetailPage({
               onStart={() => setPending("start")}
               onImport={() => setPending("import")}
               onViewObjects={viewObjects}
+              onImportData={onImportData}
               typeTitle={typeTitle}
             />
           )}
@@ -293,6 +307,7 @@ export function OntologyDetailPage({
               env={env}
               typeTitle={typeTitle}
               onViewObjects={viewObjects}
+              onImportData={onImportData}
               dataType={type}
               dataOid={oid}
               onDataPick={(t, o) => replaceRoute(routeOf("links", { type: t, oid: o }))}
@@ -321,13 +336,15 @@ export function OntologyDetailPage({
               oid={oid}
               onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type))}
               onGoTypes={() => setTab("types")}
+              onImportData={onImportData}
             />
           )}
         </TabsContent>
       </Tabs>
 
       {settings !== undefined && isCore && <OntologySettingsDrawer detail={detail} focus={settings || undefined} onClose={() => settingsRoute(false)} onSaved={onDetail} />}
-      {pending === "publish" && <PublishDialog detail={detail} core={core} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
+      {pending === "publish" && <PublishDialog detail={detail} core={core} isOwner={isOwner} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
+      {importing && importTypes.length > 0 && <ImportDataDialog types={importTypes} initialType={importing.type} onClose={() => setImporting(null)} onImported={() => notifyDataChanged()} />}
       {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
       {pending === "import" && (
         <ImportDialog

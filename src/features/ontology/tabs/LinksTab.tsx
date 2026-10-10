@@ -39,6 +39,7 @@ export function LinksTab({
   env,
   typeTitle,
   onViewObjects,
+  onImportData,
   dataType,
   dataOid,
   onDataPick,
@@ -52,6 +53,8 @@ export function LinksTab({
   env: StatusEnv;
   typeTitle: (name: string) => string;
   onViewObjects: (type: string) => void;
+  /** 类型抽屉里的「上传文件导入」（全名） */
+  onImportData?: (type: string) => void;
   /** 数据视图从哪个对象出发（地址里的 type / oid） */
   dataType?: string;
   dataOid?: string;
@@ -208,6 +211,7 @@ export function LinksTab({
           fullName={layer === "core" || openType.core ? openType.type.name : `${slug}.${openType.type.name}`}
           published={!!published}
           onClose={() => setOpenType(null)}
+          {...(onImportData ? { onImportData: (name: string) => (setOpenType(null), onImportData(name)) } : {})}
           onViewObjects={(name) => {
             setOpenType(null);
             onViewObjects(name);

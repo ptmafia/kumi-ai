@@ -34,13 +34,13 @@ export type LibraryItem = {
 export type Exposure = "public" | "members" | "link" | "folder" | "private";
 
 export type LibraryScope = "all" | "mine" | "shared" | "trash";
-export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review";
+export type LibraryKindFilter = "all" | "page" | "file" | "app" | "message" | "table" | "conversation" | "agent" | "skill" | "tool" | "mcp" | "integration" | "memory" | "template" | "evalset" | "review" | "ontology";
 
 /**
  * 资产库里出现的类型（spec 2026-10-07-asset-governance-design.md §9.2）：工具、外部服务（MCP）、系统集成、记忆也列出来，能按类型筛选，
  * 点开去「连接与能力」对应的页签；它们不能放进目录。模型连接只在设置里管，不进资产库。
  */
-export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory", "template", "evalset", "review"];
+export const LIBRARY_KINDS: AssetKind[] = ["folder", "page", "file", "app", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory", "template", "evalset", "review", "ontology"];
 
 export const KIND_LABEL: Record<AssetKind, string> = {
   folder: t("目录"),
@@ -72,7 +72,7 @@ export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [
 
 export const KIND_OPTIONS: { value: LibraryKindFilter; label: string }[] = [
   { value: "all", label: t("所有类型") },
-  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+  ...(["page", "file", "app", "template", "evalset", "review", "message", "table", "conversation", "agent", "skill", "tool", "mcp", "integration", "memory", "ontology"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] })),
 ];
 
 /**
@@ -125,14 +125,15 @@ export const SCOPE_TITLE: Record<LibraryScope, string> = { all: t("资产库"), 
 /** 回收站里可以恢复、可以放进目录的类型（与服务端 TRASHABLE / FOLDERABLE 一致）；其余类型删除即彻底删除 */
 /**
  * 直接移到回收站、不弹确认（只给撤销提示）：能恢复的单个资产。目录会连同里面的内容一起移走，仍要确认；
+ * 本体（核心、场景）进回收站时实例和关系立即进入删除、绑定它的 Agent 不再能用它，也要确认；
  * 已在回收站里的再删就是彻底删除，也要确认（docs/superpowers/reviews/2026-10-07-confirmations.md）。
  */
-export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder";
+export const trashWithoutConfirm = (item: { kind: AssetKind; deletedAt?: number | null }) => TRASHABLE.includes(item.kind) && !item.deletedAt && item.kind !== "folder" && item.kind !== "ontology";
 
 /** 可以放进目录的类型（与服务端 FOLDERABLE 一致，docs/superpowers/specs/2026-10-07-folder-permissions-design.md §2） */
 export const FOLDERABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"];
 
-export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation"];
+export const TRASHABLE: AssetKind[] = ["folder", "page", "file", "message", "conversation", "ontology"];
 
 /**
  * 列表请求：浏览目录时按 parentId 列一层；搜索、「我的 / 共享给我 / 回收站」看全部（不分目录）。
@@ -308,7 +309,12 @@ export function deleteCopy(item: Pick<LibraryItem, "kind" | "name" | "deletedAt"
   if (TRASHABLE.includes(item.kind))
     return {
       title: t("移到回收站？"),
-      description: item.kind === "folder" ? t("目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。") : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
+      description:
+        item.kind === "folder"
+          ? t("目录里的内容一起移到回收站。30 天内可以在回收站恢复，之后自动彻底删除。")
+          : item.kind === "ontology"
+            ? t("它的实例和关系一起删除，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复，之后自动彻底删除。")
+            : t("30 天内可以在回收站恢复，之后自动彻底删除。"),
       confirmLabel: t("移到回收站"),
     };
   return { title: t("删除？"), description: item.kind === "app" ? t("已发布的应用会先下线，删除后无法恢复。") : t("删除后无法恢复。"), confirmLabel: t("删除") };

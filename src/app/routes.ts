@@ -14,6 +14,9 @@ export type AppTab = (typeof APP_TABS)[number];
 /** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
 export const AGENT_TABS = ["basic", "capabilities", "advanced", "quality"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
+/** 本体核心页 / 场景页的页签（docs/superpowers/specs/2026-10-10-ontology-design.md §5.1） */
+export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metrics", "actions", "objects"] as const;
+export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 /** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
@@ -38,6 +41,10 @@ export type Route =
   | { name: "evals"; tab: EvalTab; agentId?: string }
   | { name: "evalRun"; runId: string }
   | { name: "evalSet"; setId: string }
+  /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
+  | { name: "ontology" }
+  | { name: "ontologyCore"; tab?: OntologyTab }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -100,6 +107,12 @@ export function toHash(r: Route): string {
       return `#/evals/sets/${e(r.setId)}`;
     case "review":
       return `#/reviews/${e(r.reviewId)}`;
+    case "ontology":
+      return "#/ontology";
+    case "ontologyCore":
+      return `#/ontology/core${r.tab && r.tab !== "overview" ? `?tab=${r.tab}` : ""}`;
+    case "ontologyScene":
+      return `#/ontology/${e(r.id)}${r.tab && r.tab !== "overview" ? `?tab=${r.tab}` : ""}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
     case "invite":
@@ -192,6 +205,12 @@ function parse(raw: string): Route {
       if (seg[1] === "sets" && seg[2]) return { name: "evalSet", setId: seg[2] };
       const agentId = new URLSearchParams(query).get("agent");
       return { name: "evals", tab: inList(EVAL_TABS, seg[1]) ? seg[1] : "overview", ...(agentId ? { agentId } : {}) };
+    }
+    case "ontology": {
+      if (!seg[1]) return { name: "ontology" };
+      const tab = new URLSearchParams(query).get("tab") ?? undefined;
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab } : {};
+      return seg[1] === "core" ? { name: "ontologyCore", ...t } : { name: "ontologyScene", id: seg[1], ...t };
     }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };

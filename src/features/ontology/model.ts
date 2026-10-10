@@ -1,0 +1,429 @@
+/**
+ * 本体界面的纯逻辑（node 测试直接加载）：状态文案、场景筛选、草稿差异的分组与标记、发布摘要、导入解析、场景标识建议。
+ * 文案用 t()：node 里 t() 原样返回中文源文案。
+ */
+import { joinList, locale, t } from "@/lib/i18n";
+import { searchItems } from "../../../shared/match.ts";
+import { diffDefs, parseOwner } from "../../../shared/ontology/diff.ts";
+import type { Issue } from "../../../shared/ontology/issues.ts";
+import { parseDef } from "../../../shared/ontology/schema.ts";
+import { SCENARIO_SLUG, isMetricReuse, metricKey, type ChangeKind, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
+import type { Tone } from "@/components/StatusPill";
+import { TYPE_LABEL } from "@/features/assets/tableModel";
+import type { OntologyDetail, OntologySummary, PublishCheck } from "./types";
+
+// ── 状态 ──
+
+export const isEmptyDef = (d: OntologyDef | null | undefined): boolean =>
+  !d ||
+  (!d.types.length && !d.links.length && !d.constraints.length && !d.guidance.length && !d.measures.length && !d.metrics.length && !d.actions.length && !(d.uses ?? []).length && !Object.keys(d.extends ?? {}).length);
+
+export type StatusKey = "empty" | "draft" | "dirty" | "published";
+
+/**
+ * 发布状态（设计 §5.0 / §5.1）：从没发布过、草稿是空的 → 还是空的；从没发布过但有草稿 → 草稿；
+ * 发布过、草稿和已发布不一样 → 有未发布的修改；否则已发布。版本号单独显示（v3）。
+ */
+export function statusOf(o: { v: number; dirty: boolean; empty: boolean }): { key: StatusKey; label: string; tone: Tone } {
+  if (o.v === 0 && o.empty) return { key: "empty", label: t("还是空的"), tone: "neutral" };
+  if (o.v === 0) return { key: "draft", label: t("草稿"), tone: "neutral" };
+  if (o.dirty) return { key: "dirty", label: t("有未发布的修改"), tone: "warn" };
+  return { key: "published", label: t("已发布"), tone: "ok" };
+}
+
+/** 详情的状态：草稿哈希与已发布哈希不同 = 有未发布的修改 */
+export function detailStatus(d: Pick<OntologyDetail, "data">) {
+  const empty = isEmptyDef(d.data.draft);
+  const dirty = d.data.v > 0 && d.data.draftHash !== d.data.publishedHash;
+  return { empty, dirty, ...statusOf({ v: d.data.v, dirty, empty }) };
+}
+
+/** 列表摘要的状态（摘要里只有 types / metrics / actions 计数与 dirty） */
+export function summaryStatus(s: Pick<OntologySummary, "v" | "dirty" | "types" | "metrics" | "actions" | "uses">) {
+  return statusOf({ v: s.v, dirty: s.dirty, empty: !s.types && !s.metrics && !s.actions && !s.uses });
+}
+
+/** 版本号：从没发布过不写 */
+export const versionLabel = (v: number) => (v > 0 ? `v${v}` : "");
+
+/** P0 只有实时查询与人工维护的实例（设计 §1.8；同意存储在 P1） */
+export const dataModeLabel = () => t("只实时查询");
+
+// ── 总览 ──
+
+/** 场景列表：搜索（名称、标识、说明）+「只看我负责的」 */
+export function filterScenarios(list: OntologySummary[], o: { q: string; mine: boolean; userId: string }): OntologySummary[] {
+  const own = o.mine ? list.filter((s) => s.ownerId === o.userId) : list;
+  return searchItems(own, o.q, (s) => ({ name: s.name, description: s.description, keywords: [s.slug] }));
+}
+
+/** 场景一行的计数：引用核心 N 个类型 · 类型 / 指标 / 动作 · 绑定 Agent */
+export function scenarioCounts(s: Pick<OntologySummary, "uses" | "types" | "metrics" | "actions" | "agents">): string[] {
+  return [
+    t("引用 {n} 个核心类型", { n: s.uses }),
+    t("{n} 个对象类型", { n: s.types }),
+    t("{n} 个指标", { n: s.metrics }),
+    t("{n} 个动作", { n: s.actions }),
+    t("{n} 个 Agent 在用", { n: s.agents }),
+  ];
+}
+
+// ── 场景标识 ──
+
+/** 从名称建议一个场景标识（只取英文字母和数字；中文名给空，让人自己填） */
+export function suggestSlug(name: string): string {
+  const s = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .replace(/_+$/, "")
+    .slice(0, 24)
+    .replace(/_+$/, "");
+  return SCENARIO_SLUG.test(s) ? s : "";
+}
+
+export const slugProblem = (slug: string): string | null =>
+  !slug ? t("请填写标识") : slug === "core" ? t("「core」留给共享核心，请换一个") : SCENARIO_SLUG.test(slug) ? null : t("用小写字母开头，只含小写字母、数字和下划线，2–24 个字");
+
+// ── 草稿差异 ──
+
+export type Mark = "added" | "changed" | "removed";
+
+/** 一组变更里每个条目的标记：类型（含属性、来源、同义词、说明的改动）、关系、约束、说明、指标、动作 */
+export type DiffMarks = {
+  types: Map<string, Mark>;
+  links: Map<string, Mark>;
+  constraints: Map<string, Mark>;
+  guidance: Map<string, Mark>;
+  metrics: Map<string, Mark>;
+  measures: Map<string, Mark>;
+  actions: Map<string, Mark>;
+  /** 类型下的属性：「类型/属性」→ 标记 */
+  properties: Map<string, Mark>;
+};
+
+const opMark = (op: ChangeOp["op"]): Mark => (op === "add" ? "added" : op === "remove" ? "removed" : "changed");
+
+export function diffMarks(changes: ChangeOp[]): DiffMarks {
+  const m: DiffMarks = { types: new Map(), links: new Map(), constraints: new Map(), guidance: new Map(), metrics: new Map(), measures: new Map(), actions: new Map(), properties: new Map() };
+  /** 类型自己被增删时以它为准；子项的改动只把类型标成「修改」 */
+  const touchType = (name: string | undefined) => {
+    if (name && !m.types.has(name)) m.types.set(name, "changed");
+  };
+  const metaOwner = (c: ChangeOp) => {
+    const o = parseOwner(c.name);
+    if (!o || o.kind === "def") return;
+    if (o.kind === "type") touchType(o.type);
+    else if (o.kind === "property") {
+      touchType(o.type);
+      if (!m.properties.has(`${o.type}/${o.property}`)) m.properties.set(`${o.type}/${o.property}`, "changed");
+    } else if (!m.metrics.has(o.metric)) m.metrics.set(o.metric, "changed");
+  };
+  // 类型的增删先登记，子项后登记（不覆盖「新增」）
+  for (const c of changes) if (c.kind === "type") m.types.set(c.name, opMark(c.op));
+  for (const c of changes) {
+    switch (c.kind) {
+      case "property":
+        m.properties.set(`${c.type}/${c.name}`, opMark(c.op));
+        touchType(c.type);
+        break;
+      case "source":
+      case "extension":
+        touchType(c.type);
+        break;
+      case "synonym":
+      case "description":
+        metaOwner(c);
+        break;
+      case "link":
+        m.links.set(c.name, opMark(c.op));
+        break;
+      case "constraint":
+        m.constraints.set(c.name, opMark(c.op));
+        break;
+      case "guidance":
+        m.guidance.set(c.name, opMark(c.op));
+        break;
+      case "metric":
+        m.metrics.set(c.name, opMark(c.op));
+        break;
+      case "measure":
+        m.measures.set(c.name, opMark(c.op));
+        break;
+      case "action":
+        m.actions.set(c.name, opMark(c.op));
+        break;
+      default:
+        break;
+    }
+  }
+  return m;
+}
+
+/** 草稿相对已发布的差异（从没发布过 = 全部是新增） */
+export const draftChanges = (d: Pick<OntologyDetail, "data">): ChangeOp[] => diffDefs(d.data.published, d.data.draft);
+
+export const MARK_LABEL: Record<Mark, string> = { added: t("新增"), changed: t("修改"), removed: t("删除") };
+export const MARK_TONE: Record<Mark, Tone> = { added: "ok", changed: "info", removed: "err" };
+
+/** 变更计数用的名词（带数量） */
+const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
+  type: (n) => t("{n} 个对象类型", { n }),
+  property: (n) => t("{n} 个属性", { n }),
+  link: (n) => t("{n} 条关系", { n }),
+  constraint: (n) => t("{n} 条约束", { n }),
+  guidance: (n) => t("{n} 条说明", { n }),
+  measure: (n) => t("{n} 个度量", { n }),
+  metric: (n) => t("{n} 个指标", { n }),
+  action: (n) => t("{n} 个动作", { n }),
+  groupingRule: (n) => t("{n} 条分组规则", { n }),
+  identityRule: (n) => t("{n} 条 ID 映射规则", { n }),
+  source: (n) => t("{n} 个来源", { n }),
+  synonym: (n) => t("{n} 处同义词", { n }),
+  description: (n) => t("{n} 处描述", { n }),
+  setting: (n) => t("{n} 项设置", { n }),
+  extension: (n) => t("{n} 个扩展属性", { n }),
+  uses: (n) => t("{n} 个引用的核心类型", { n }),
+};
+/** 摘要里的顺序：先结构、再口径、再其余 */
+const KIND_ORDER: ChangeKind[] = ["type", "property", "source", "link", "measure", "metric", "constraint", "guidance", "action", "groupingRule", "identityRule", "uses", "extension", "synonym", "description", "setting"];
+
+/**
+ * 一句话的变更摘要：「新增 7 个对象类型、9 个指标；修改 1 个属性；删除 1 条关系」。
+ * 新类型里的属性不另算（diff 里本来就不单出）。没有变更时返回空串。
+ */
+export function changeSummary(changes: Pick<ChangeOp, "op" | "kind">[]): string {
+  const parts: string[] = [];
+  const verbs: [ChangeOp["op"], (items: string) => string][] = [
+    ["add", (items) => t("新增 {items}", { items })],
+    ["update", (items) => t("修改 {items}", { items })],
+    ["remove", (items) => t("删除 {items}", { items })],
+  ];
+  for (const [op, verb] of verbs) {
+    const counts = new Map<ChangeKind, number>();
+    for (const c of changes) if (c.op === op) counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);
+    const items = KIND_ORDER.filter((k) => counts.get(k)).map((k) => KIND_NOUN[k](counts.get(k)!));
+    if (items.length) parts.push(verb(joinList(items)));
+  }
+  return parts.join(locale() === "en" ? "; " : "；"); // i18n-ignore
+}
+
+/** 草稿差异按页签分组（差异面板与发布确认框都用） */
+export type DiffSection = "types" | "links" | "metrics" | "constraints" | "actions" | "other";
+export const DIFF_SECTION_LABEL: Record<DiffSection, string> = {
+  types: t("tab::对象类型"),
+  links: t("tab::关系"),
+  metrics: t("tab::指标"),
+  constraints: t("约束与说明"),
+  actions: t("tab::动作"),
+  other: t("其他"),
+};
+const SECTION_OF: Record<ChangeKind, DiffSection> = {
+  type: "types",
+  property: "types",
+  source: "types",
+  extension: "types",
+  uses: "types",
+  link: "links",
+  measure: "metrics",
+  metric: "metrics",
+  constraint: "constraints",
+  guidance: "constraints",
+  action: "actions",
+  groupingRule: "other",
+  identityRule: "other",
+  synonym: "other",
+  description: "other",
+  setting: "other",
+};
+
+/** 一条变更在列表里怎么写：对象用标题（定义里找得到时），属性写「类型 · 属性」 */
+export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null): string {
+  const typeTitle = (name: string | undefined) => {
+    if (!name) return "";
+    const ty = def?.types.find((x) => x.name === name) ?? before?.types.find((x) => x.name === name);
+    return ty?.title || name;
+  };
+  const titled = (list: { name: string; title?: string }[] | undefined, name: string) => list?.find((x) => x.name === name)?.title || name;
+  const metricTitle = (name: string) => {
+    const find = (d: OntologyDef | null) => d?.metrics.find((m) => metricKey(m) === name);
+    const m = find(def) ?? find(before);
+    return m && !isMetricReuse(m) ? m.title || name : name;
+  };
+  switch (c.kind) {
+    case "type":
+      return typeTitle(c.name);
+    case "property": {
+      const ty = def?.types.find((x) => x.name === c.type) ?? before?.types.find((x) => x.name === c.type);
+      const p = ty?.properties.find((x) => x.name === c.name);
+      return `${typeTitle(c.type)} · ${p?.title || c.name}`;
+    }
+    case "source":
+      return t("{type} 的来源 {id}", { type: typeTitle(c.type), id: c.name });
+    case "extension":
+      return t("{type} 的扩展属性 {name}", { type: typeTitle(c.type), name: c.name });
+    case "uses":
+      return t("引用核心类型 {name}", { name: c.name });
+    case "link":
+      return titled([...(def?.links ?? []), ...(before?.links ?? [])], c.name);
+    case "metric":
+      return metricTitle(c.name);
+    case "measure":
+      return titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name);
+    case "action":
+      return titled([...(def?.actions ?? []), ...(before?.actions ?? [])], c.name);
+    case "synonym":
+    case "description": {
+      const o = parseOwner(c.name);
+      const what = c.kind === "synonym" ? t("同义词") : t("描述");
+      if (!o || o.kind === "def") return what;
+      if (o.kind === "type") return `${typeTitle(o.type)} · ${what}`;
+      if (o.kind === "property") return `${typeTitle(o.type)} · ${o.property} · ${what}`;
+      return `${metricTitle(o.metric)} · ${what}`;
+    }
+    default:
+      return c.name;
+  }
+}
+
+export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null): { section: DiffSection; label: string; items: { id: string; mark: Mark; label: string }[] }[] {
+  const order: DiffSection[] = ["types", "links", "metrics", "constraints", "actions", "other"];
+  const by = new Map<DiffSection, { id: string; mark: Mark; label: string }[]>();
+  for (const c of changes) {
+    const s = SECTION_OF[c.kind] ?? "other";
+    const list = by.get(s) ?? [];
+    list.push({ id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before) });
+    by.set(s, list);
+  }
+  return order.filter((s) => by.get(s)?.length).map((s) => ({ section: s, label: DIFF_SECTION_LABEL[s], items: by.get(s)! }));
+}
+
+// ── 发布 ──
+
+/** 问题条目的文案（message 是中文源文案） */
+export const issueText = (i: Pick<Issue, "message" | "params">) => t(i.message, i.params);
+
+/** 口径变了的指标：「ROAS（平台口径）2 → 3」 */
+export function metricBumps(check: Pick<PublishCheck, "plan">, def: OntologyDef | null): { name: string; title: string; from: number; to: number }[] {
+  return Object.entries(check.plan.metricVersions)
+    .filter(([, x]) => x.from !== null && x.from !== x.to)
+    .map(([name, x]) => {
+      const m = def?.metrics.find((y) => metricKey(y) === name);
+      return { name, title: m && !isMetricReuse(m) ? m.title || name : name, from: x.from!, to: x.to };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 暂不可算的指标与原因（原因是源文案） */
+export function unavailableMetrics(check: Pick<PublishCheck, "plan">, def: OntologyDef | null): { name: string; title: string; reason: string }[] {
+  return Object.entries(check.plan.availability)
+    .filter(([, a]) => !a.live)
+    .map(([name, a]) => {
+      const m = def?.metrics.find((y) => metricKey(y) === name) as MetricDef | undefined;
+      return { name, title: m?.title || name, reason: a.reason ? t(a.reason) : "" };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * 发布确认框的主句（按实际数据）：「将发布 v1：新增 7 个对象类型、9 个指标」；
+ * 回滚时「将把 v3 的定义发布为 v5」。
+ */
+export function publishHeadline(check: Pick<PublishCheck, "v" | "plan">, rollbackFrom?: number): string {
+  const summary = changeSummary(check.plan.changes);
+  if (rollbackFrom !== undefined) return summary ? t("将把 v{from} 的定义发布为 v{v}：{summary}", { from: rollbackFrom, v: check.v, summary }) : t("将把 v{from} 的定义发布为 v{v}", { from: rollbackFrom, v: check.v });
+  return summary ? t("将发布 v{v}：{summary}", { v: check.v, summary }) : t("将发布 v{v}", { v: check.v });
+}
+
+/** 发布按钮能不能点、为什么不能（写成看得见的小字） */
+export function publishBlockedReason(d: Pick<OntologyDetail, "data" | "canPublish" | "canEdit">): string | null {
+  const s = detailStatus(d);
+  if (s.key === "empty") return t("草稿还是空的");
+  if (s.key === "published") return t("没有未发布的修改");
+  if (!d.canPublish) return d.data.layer === "core" ? t("共享核心由工作空间所有者发布") : t("需要编辑权限");
+  return null;
+}
+
+/** 回滚确认：回滚会替换掉未发布的草稿，要写清后果 */
+export function rollbackCopy(o: { from: number; next: number; dirty: boolean }): { title: string; description: string; confirmLabel: string } {
+  return {
+    title: t("回滚到 v{v}？", { v: o.from }),
+    description: o.dirty
+      ? t("会把 v{from} 的定义复制成草稿并发布为 v{next}。当前未发布的修改会被替换，无法找回；需要的话先导出定义。", { from: o.from, next: o.next })
+      : t("会把 v{from} 的定义复制成草稿并发布为 v{next}。版本号继续递增，之前的版本都还在。", { from: o.from, next: o.next }),
+    confirmLabel: t("回滚"),
+  };
+}
+
+// ── 导入 ──
+
+/** 导入文件的两种形状：导出的文件（format + definition）或者直接是定义 */
+export function parseImport(text: string): { ok: true; def: OntologyDef; name?: string } | { ok: false; error: string; issues?: Issue[] } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, error: t("不是合法的 JSON") };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: t("要是一个对象：导出的定义文件，或者包含 types 的定义") };
+  const r = raw as Record<string, unknown>;
+  const body = typeof r.format === "string" && r.definition && typeof r.definition === "object" ? r.definition : r;
+  const parsed = parseDef(body);
+  if (!parsed.ok) return { ok: false, error: t("定义的格式不对"), issues: parsed.issues };
+  return { ok: true, def: parsed.value, ...(typeof r.name === "string" ? { name: r.name } : {}) };
+}
+
+// ── 对象类型 ──
+
+/** 类型的来源：人工维护 / 来自哪些集成（集成标识） */
+export function typeOrigin(ty: Pick<ObjectTypeDef, "origin" | "sources">): string {
+  if (ty.origin === "native") return t("人工维护");
+  const ints = [...new Set((ty.sources ?? []).map((s) => s.integration))];
+  return ints.length ? t("实时 · 来自 {sources}", { sources: joinList(ints) }) : t("实时 · 还没有来源");
+}
+
+export const KIND_LABEL: Record<ObjectTypeDef["kind"], string> = { entity: t("实体"), event: t("事件") };
+
+/** 场景页的两组：本场景的类型、引用的核心类型（core：核心已发布定义，取标题与属性） */
+export function scenarioTypeGroups(draft: OntologyDef, core: OntologyDef | null): { own: ObjectTypeDef[]; referenced: { name: string; type: ObjectTypeDef | null; extension: number }[] } {
+  return {
+    own: draft.types,
+    referenced: (draft.uses ?? []).map((name) => ({ name, type: core?.types.find((x) => x.name === name) ?? null, extension: draft.extends?.[name]?.properties.length ?? 0 })),
+  };
+}
+
+/** 相关指标与动作：度量作用在这个类型上的指标、作用于这个类型的动作 */
+export function relatedOf(def: OntologyDef, typeName: string): { metrics: MetricDef[]; actions: OntologyDef["actions"]; constraints: OntologyDef["constraints"]; links: OntologyDef["links"] } {
+  const measures = new Set(def.measures.filter((m) => m.on === typeName).map((m) => m.name));
+  const metrics = (def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => [m.measure, m.numerator, m.denominator].some((x) => x && measures.has(x)));
+  return {
+    metrics,
+    actions: def.actions.filter((a) => a.on === typeName),
+    constraints: def.constraints.filter((c) => c.on === typeName),
+    links: def.links.filter((l) => l.from === typeName || l.to === typeName),
+  };
+}
+
+export const PII_LABEL: Record<string, string> = { none: "", contact: t("联系方式"), personal: t("个人信息"), sensitive: t("敏感信息") };
+
+export const SEVERITY_LABEL: Record<"error" | "warn", string> = { error: t("拒绝"), warn: t("提醒") };
+
+/** 属性类型的叫法：与数据表的列类型同一套，加电话、外部 ID */
+export const PROPERTY_TYPE_LABEL: Record<string, string> = { ...TYPE_LABEL, phone: t("column-type::电话"), identifier: t("column-type::外部 ID") };
+
+export const ACTION_OP_LABEL: Record<string, string> = { create: t("新建"), update: t("修改"), delete: t("删除"), link: t("关联"), unlink: t("解除关联") };
+
+export const CARDINALITY_LABEL: Record<string, string> = { one_to_one: t("cardinality::一对一"), one_to_many: t("cardinality::一对多"), many_to_one: t("cardinality::多对一"), many_to_many: t("cardinality::多对多") };
+export const BASIS_LABEL: Record<string, string> = { foreign_key: t("按外键"), id_rule: t("按 ID 映射"), manual: t("人工关联") };
+export const PERSPECTIVE_LABEL: Record<string, string> = { platform: t("平台口径"), ours: t("我方口径") };
+
+/** 属性的来源字段：每个来源绑定里映射到它的取值（JSON Pointer 或常量） */
+export function sourceFieldsOf(ty: Pick<ObjectTypeDef, "sources">, prop: string): string[] {
+  const out: string[] = [];
+  for (const s of ty.sources ?? []) {
+    const m = s.map[prop];
+    if (m === undefined) continue;
+    out.push(typeof m === "string" ? m : "const" in m ? JSON.stringify(m.const) : m.path);
+  }
+  return out;
+}

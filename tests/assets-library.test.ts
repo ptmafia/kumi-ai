@@ -250,3 +250,13 @@ test("资产库排序：最近更新（默认，不带参数）/ 名称 / 大小
   assert.equal(p("size", "c1").get("sort"), "size");
   assert.equal(p("size", "c1").get("cursor"), "c1");
 });
+
+test("本体（核心、场景）：能按类型筛选；删除进回收站但要先确认（实例和关系一起删除）；点开去本体页", async () => {
+  const { trashWithoutConfirm } = await import("../src/features/assets/library.ts");
+  assert.ok(KIND_OPTIONS.some((o) => o.value === "ontology"));
+  assert.ok(LIBRARY_KINDS.includes("ontology"));
+  assert.ok(TRASHABLE.includes("ontology"));
+  assert.equal(trashWithoutConfirm({ kind: "ontology" }), false, "本体删除不能不问就删");
+  assert.match(deleteCopy({ kind: "ontology", name: "大促复盘", deletedAt: null }).description, /实例和关系一起删除/);
+  assert.deepEqual(openRoute({ id: "ontology_1", kind: "ontology" }), { name: "ontologyScene", id: "ontology_1" });
+});

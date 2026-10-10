@@ -69,7 +69,7 @@ const order = (html: string, labels: string[]) => {
 test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
+  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "本体", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(html, />构建</);
   // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
   assert.doesNotMatch(html, /truncate">通知</);
@@ -104,7 +104,7 @@ test("侧栏按角色裁剪：成员、查看者看不到「连接与能力」�
   for (const role of ["member", "viewer"]) {
     const html = render(role);
     assert.doesNotMatch(html, /连接与能力/, role);
-    order(html, [">团队<", "Agent", "资产库", "评估"]);
+    order(html, [">团队<", "Agent", "本体", "资产库", "评估"]);
   }
   assert.match(render("viewer"), /你是查看者，无法发起会话/);
 });
@@ -113,7 +113,7 @@ test("收起的侧栏（图标栏）与展开时同一套分组：团队的四�
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const rail = (role: string) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route: { name: "agents" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   const owner = rail("owner");
-  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(owner, /aria-label="设置"/);
   assert.match(owner, /aria-current="page"[^>]*aria-label="Agent"|aria-label="Agent"[^>]*aria-current="page"/);
   const member = rail("member");

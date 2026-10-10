@@ -7,10 +7,10 @@ import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 import { patchOntology } from "./api";
 import { Code, SectionHead } from "./parts";
-import { settingFields, settingHelp, type SettingField } from "./settingsModel";
+import { settingFields, settingHelp, settingTypes, type SettingField } from "./settingsModel";
 import type { OntologyDetail } from "./types";
 
 const supported = (k: "timeZone" | "currency"): string[] => {
@@ -21,6 +21,25 @@ const supported = (k: "timeZone" | "currency"): string[] => {
   }
 };
 const optionsOf = (list: string[], current: string) => [...new Set([current, ...list].filter(Boolean))].sort().map((v) => ({ value: v, label: v }));
+
+/** 说明行：集成与参数 · 用于（类型标题是用户内容） */
+function SettingHelp({ field }: { field: SettingField }) {
+  const types = settingTypes(field);
+  const [before, after] = t("用于 {types}", { types: "\u0000" }).split("\u0000");
+  return (
+    <>
+      {settingHelp(field)}
+      {types.length > 0 && (
+        <>
+          {" · "}
+          {before}
+          <span data-user-content>{joinList(types)}</span>
+          {after}
+        </>
+      )}
+    </>
+  );
+}
 
 /**
  * 本体设置的字段（计划 M1-12 第 1 项）：常规（时区、币种）+ 来源参数（定义里引用的 {{setting.x}}，settingsModel.ts）。
@@ -73,7 +92,7 @@ export function SettingsForm({
                   )}
                 </span>
               }
-              help={settingHelp(f)}
+              help={<SettingHelp field={f} />}
               error={missing && f.key === focus ? t("还没填：用到它的实时查询现在会失败。{help}", { help: settingHelp(f) }) : null}
             >
               {(a11y) => (

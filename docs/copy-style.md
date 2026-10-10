@@ -109,6 +109,7 @@
 | 平台映射包 / 营销起步模板 | 平台映射包 / 营销起步模板 | Platform mapping pack / Marketing starter template | プラットフォームマッピングパック / マーケティング スターターテンプレート |
 | 本体构建助手 | 本体构建助手（开关叫「本体构建」） | Ontology builder | オントロジー作成アシスタント / オントロジーの作成 |
 | 检查变化 / 本体变更 / 分组规则 | 检查变化 / 本体变更 / 分组规则 | Check for changes / Ontology changes / Grouping rules | 変更を確認 / オントロジーの変更 / グループ化ルール |
+| 本体设置 / 来源参数 / 去填写 | 本体设置（共享核心的设置抽屉）/ 来源参数（来源调用集成时填进去的值，参照 Airbyte / Fivetran 的 source configuration）/ 去填写（缺设置的下一步按钮） | Ontology settings / Source parameters / Fill in | オントロジー設定 / ソースパラメータ / 入力 |
 | 评估 / 评判 | 评估（evaluation）；评判（judge）：评判模型、评判标准、评判理由 | evaluation；judge | 評価；判定（判定モデル・判定基準・判定理由・判定エラー） |
 | 评估任务 | 评估任务 | eval run | 評価の実行 |
 | 评估集 / 用例 | 评估集 / 用例（单独出现、没有「评估集」上下文时写全称「测试用例」，如新建页的「测试用例」一行——Microsoft、Claude 都叫测试用例） | eval set / case | 評価セット / テストケース |

@@ -116,9 +116,10 @@ test("设置项从定义里读：来源绑定引用的 {{setting.x}} → 字段�
 });
 
 test("设置项的说明：调用哪个集成时填进哪个参数、用于哪些类型", async () => {
-  const { settingFields, settingHelp } = await import("../src/features/ontology/settingsModel.ts");
+  const { settingFields, settingHelp, settingTypes } = await import("../src/features/ontology/settingsModel.ts");
   const [meta] = settingFields([dtc], {});
-  assert.match(settingHelp(meta), /^调用 meta-ads 时填进参数 ad_account_id · 用于 .*广告活动/);
+  assert.equal(settingHelp(meta), "调用 meta-ads 时填进参数 ad_account_id");
+  assert.ok(settingTypes(meta).includes("广告活动"), "用于哪些类型（类型标题是用户内容，界面单独标出）");
   const [, , , old] = settingFields([dtc], { old_key: "x" });
   assert.equal(settingHelp(old), "定义里已经没有来源用它，可以清空。");
 });

@@ -67,18 +67,17 @@ export function settingFields(defs: (OntologyDef | null | undefined)[], values: 
   return out;
 }
 
-/** 字段的说明行：「调用 meta-ads 时填进参数 ad_account_id · 用于 广告活动、每日花费」 */
+/** 字段的说明行：「调用 meta-ads 时填进参数 ad_account_id」（用于哪些类型另见 settingTypes：类型标题是用户写的，界面单独标成用户内容） */
 export function settingHelp(f: SettingField): string {
   if (!f.required) return t("定义里已经没有来源用它，可以清空。");
   if (!f.uses.length) return t("实时查询要用它。");
   return f.uses
-    .map((u) =>
-      u.params.length
-        ? t("调用 {integration} 时填进参数 {params} · 用于 {types}", { integration: u.integration, params: joinList(u.params), types: joinList(u.types) })
-        : t("调用 {integration} 时用它 · 用于 {types}", { integration: u.integration, types: joinList(u.types) }),
-    )
+    .map((u) => (u.params.length ? t("调用 {integration} 时填进参数 {params}", { integration: u.integration, params: joinList(u.params) }) : t("调用 {integration} 时用它", { integration: u.integration })))
     .reduce((a, b) => t("{a}；{b}", { a, b }));
 }
+
+/** 哪些对象类型的实时查询用它（类型标题） */
+export const settingTypes = (f: SettingField): string[] => [...new Set(f.uses.flatMap((u) => u.types))];
 
 /** 工具结果里「本体设置里填上「x」」认出缺的设置项（server/ontology/tools.ts 的 nextText；错误和部分来源失败的说明都认） */
 export function settingGapsIn(result: unknown): string[] {

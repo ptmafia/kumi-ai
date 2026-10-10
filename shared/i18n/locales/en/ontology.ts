@@ -854,8 +854,6 @@ const dict: Record<string, string> = {
   "你可以查看设置；修改要编辑权限，请联系共享核心的编辑者。": "You can view settings. To change them you need edit access; contact an editor of the shared core.",
   "定义里已经没有来源用它，可以清空。": "No source in the definition uses it anymore. You can clear it.",
   "实时查询要用它。": "Live queries need it.",
-  "调用 {integration} 时填进参数 {params} · 用于 {types}": "Passed as {params} when calling {integration} · used by {types}",
-  "调用 {integration} 时用它 · 用于 {types}": "Used when calling {integration} · used by {types}",
   "打开共享核心的设置": "Open shared core settings",
   "编辑设置": "Edit settings",
   "查看设置": "View settings",
@@ -864,6 +862,9 @@ const dict: Record<string, string> = {
   "还有 {n} 项没填：{keys}。没填时，用到它们的实时查询会失败。": "{n} not filled in: {keys}. Live queries that use them fail until you fill them in.",
   "设置保存后立即生效，不用重新发布。": "Settings take effect as soon as you save. No need to publish again.",
   "场景用共享核心的时区、币种和来源参数。": "Scenarios use the shared core's time zone, currency, and source parameters.",
-  "还没填": "Not filled in"
+  "还没填": "Not filled in",
+  "调用 {integration} 时填进参数 {params}": "Passed as {params} when calling {integration}",
+  "调用 {integration} 时用它": "Used when calling {integration}",
+  "用于 {types}": "used by {types}"
 };
 export default dict;

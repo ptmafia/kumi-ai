@@ -503,5 +503,7 @@ const dict: Record<string, string> = {
   "保存后 Kumi 用它们自动获取访问令牌，过期前自动续期，不用再手动换。整个工作空间共用。": "After you save, Kumi uses them to get access tokens automatically and renews them before they expire, so you never swap tokens by hand. Shared by the whole workspace.",
   "令牌地址拒绝了这组 Client ID 与 Client Secret，请检查后重新填写。": "The token URL rejected this Client ID and Client Secret. Check them and enter them again.",
   "已连接。": "Connected.",
+  "凭据无效": "Invalid credentials",
+  "换 Client ID 后，已保存的 Client Secret 会清空，要一起重新填写。": "Changing the Client ID clears the saved Client Secret, so enter both again.",
 };
 export default dict;

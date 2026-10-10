@@ -82,7 +82,11 @@ function AppCredentialsForm({ resource, busy, saved, secretRequired, onSaveApp }
         if (await onSaveApp({ clientId: clientId.trim(), clientSecret: clientSecret.trim() })) setClientSecret("");
       }}
     >
-      <FormRow id={`int-oauth-cid-${resource.id}`} label="Client ID" help={saved ? t("换 Client ID 后，已有的授权和成员的连接都会清空，需要重新连接。") : undefined}>
+      <FormRow
+        id={`int-oauth-cid-${resource.id}`}
+        label="Client ID"
+        help={saved ? (secretRequired ? t("换 Client ID 后，已保存的 Client Secret 会清空，要一起重新填写。") : t("换 Client ID 后，已有的授权和成员的连接都会清空，需要重新连接。")) : undefined}
+      >
         {(a11y) => <Input {...a11y} value={clientId} spellCheck={false} autoComplete="off" className="font-mono" onChange={(e) => setClientId(e.target.value)} />}
       </FormRow>
       <FormRow

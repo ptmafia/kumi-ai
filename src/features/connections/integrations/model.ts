@@ -59,11 +59,11 @@ export function connectionState(c: Connection | undefined): ConnectionState {
   return c.connected ? "connected" : "disconnected";
 }
 
-/** 连接状态的标签；每个人凭据写「我的…」，免得以为是全空间的状态 */
-export function connectionPill(c: Connection | undefined): Pill | null {
+/** 连接状态的标签；每个人凭据写「我的…」，免得以为是全空间的状态。客户端凭据没有授权这一步：令牌地址拒绝时写「凭据无效」 */
+export function connectionPill(c: Connection | undefined, r?: Pick<Resource, "data">): Pill | null {
   const s = connectionState(c);
   if (s === "unknown") return null;
-  if (s === "reauth") return { tone: "warn", icon: "alert", label: t("需要重新授权") };
+  if (s === "reauth") return { tone: "warn", icon: "alert", label: r && isClientCredentials(r) ? t("凭据无效") : t("需要重新授权") };
   const mine = c!.scope === "user";
   return s === "connected"
     ? { tone: "ok", icon: "check", label: mine ? t("你已连接") : t("已连接") }
@@ -73,7 +73,7 @@ export function connectionPill(c: Connection | undefined): Pill | null {
 /** 列表行的标签：状态（草稿 / 可用）、我的连接状态、认证方式、动作数 */
 export function integrationPills(r: Pick<Resource, "data">, c: Connection | undefined): Pill[] {
   const tag = integrationTags(r);
-  const conn = connectionPill(c);
+  const conn = connectionPill(c, r);
   return [
     tag.draft ? { tone: "neutral", icon: "clock", label: tag.statusLabel } : { tone: "ok", icon: "check", label: tag.statusLabel },
     ...(conn ? [conn] : []),

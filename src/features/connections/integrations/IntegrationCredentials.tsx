@@ -268,7 +268,7 @@ export function IntegrationCredentials({
     setAuthUrl(null);
     toast.success(t("授权完成"));
   });
-  const pill = connectionPill(connection);
+  const pill = connectionPill(connection, resource);
   const state = connectionState(connection);
 
   const run = async (key: string, fn: () => Promise<void>) => {

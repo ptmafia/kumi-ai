@@ -503,5 +503,7 @@ const dict: Record<string, string> = {
   "保存后 Kumi 用它们自动获取访问令牌，过期前自动续期，不用再手动换。整个工作空间共用。": "保存すると、Kumi がこれを使ってアクセストークンを自動で取得し、期限切れ前に自動で更新します。手動で差し替える必要はありません。ワークスペース全体で共有されます。",
   "令牌地址拒绝了这组 Client ID 与 Client Secret，请检查后重新填写。": "トークン URL がこの Client ID と Client Secret を拒否しました。確認して入力し直してください。",
   "已连接。": "接続済みです。",
+  "凭据无效": "認証情報が無効",
+  "换 Client ID 后，已保存的 Client Secret 会清空，要一起重新填写。": "Client ID を変更すると保存済みの Client Secret が消去されるため、あわせて入力し直してください。",
 };
 export default dict;

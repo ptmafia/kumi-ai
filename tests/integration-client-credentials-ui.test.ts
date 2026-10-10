@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { clientCredentialsSteps, isClientCredentials } from "../src/features/connections/integrations/model.ts";
+import { clientCredentialsSteps, connectionPill, isClientCredentials } from "../src/features/connections/integrations/model.ts";
 import { OAuthSetupSteps } from "../src/features/connections/integrations/IntegrationOAuthSetup.tsx";
 import { integrationTags } from "../src/features/agents/capabilities.ts";
 import { summarizeApproval } from "../src/features/conversation/approvalSummary.ts";
@@ -36,6 +36,9 @@ test("认证方式标签：客户端凭据写明「OAuth 2.0（客户端凭据�
   assert.equal(integrationTags(integ("cid")).authLabel, "OAuth 2.0（客户端凭据）");
   assert.equal(integrationTags({ data: { auth: { type: "oauth2", oauth: { authorizeUrl: "https://a", tokenUrl: "https://t", scopes: [], clientId: "" } } } } as any).authLabel, "OAuth 2.0");
   assert.equal(isClientCredentials(integ("cid")), true);
+  // 令牌地址拒绝：客户端凭据没有授权这一步，标签写「凭据无效」而不是「需要重新授权」
+  assert.equal(connectionPill({ connected: false, needsReauth: true, scope: "workspace" }, integ("cid"))!.label, "凭据无效");
+  assert.equal(connectionPill({ connected: false, needsReauth: true, scope: "workspace" })!.label, "需要重新授权");
 });
 
 test("clientCredentialsSteps：登记 Client ID 完成第一步；Secret 换到令牌（已连接）才完成第二步；令牌地址拒绝时停在第二步", () => {
@@ -66,6 +69,7 @@ test("已连接：第二步完成，有「断开」；令牌地址拒绝：提�
   assert.match(ok, /已连接/);
   assert.match(ok, /断开/);
   assert.match(ok, /已保存，留空则不变/);
+  assert.match(ok, /换 Client ID 后，已保存的 Client Secret 会清空/);
   const bad = renderToStaticMarkup(h(OAuthSetupSteps, props({ resource: integ("cid", { hasSecret: true }), connection: { connected: false, needsReauth: true, scope: "workspace" } })));
   assert.match(bad, /令牌地址拒绝了这组 Client ID 与 Client Secret/);
 });

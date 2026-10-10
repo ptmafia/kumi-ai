@@ -208,7 +208,7 @@ function CoreCard({ core }: { core: OntologySummary }) {
           {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开共享核心，检查后发布")}</span> : null}
           {(core.pending ?? 0) > 0 && (
             <span data-ontology-core-pending className="text-caption font-medium text-warn-fg">
-              {t("待处理 {n} 项：检查变化发现的，打开共享核心处理", { n: core.pending ?? 0 })}
+              {t("待处理 {n} 项：要人确认的修改或发现，打开共享核心处理", { n: core.pending ?? 0 })}
             </span>
           )}
         </span>

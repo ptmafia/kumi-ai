@@ -1706,7 +1706,7 @@ const dict: Record<string, string> = {
   "确认，关联 {n} 个": "Confirm and link {n}",
   "只保存规则": "Save rule only",
   "预览命中": "Preview matches",
-  "待处理 {n} 项：检查变化发现的，打开共享核心处理": "{n} to review from the change check. Open the shared core to handle them.",
+  "待处理 {n} 项：要人确认的修改或发现，打开共享核心处理": "{n} to do: changes or findings that need a person. Open the shared core to handle them.",
   "处理「{name}」（{id}）检查变化发现的 {n} 项待处理：整理成本体变更清单，需要评审的发起评审。\n{list}": "Handle the {n} items the change check found in “{name}” ({id}): turn them into ontology changes and start a review for anything that needs one.\n{list}",
   "之后又发布过新版本，不能直接撤销这次自动应用：去版本历史回滚": "A newer version has been published since, so this auto-apply can’t be undone directly. Roll back from version history instead.",
   "v{v} 不是自动应用出来的版本": "v{v} wasn’t created by auto-apply",

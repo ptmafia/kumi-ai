@@ -902,6 +902,22 @@ try {
   });
 
   // =========================== 补充路径 ===========================
+  await step("S0 总览与场景「大促复盘」：总览有业务摘要、核心卡与场景；场景页概览同样只有一个主按钮", async () => {
+    await page.getByRole("button", { name: "本体", exact: true }).first().click();
+    await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
+    await page.locator("[data-ontology-summary]").waitFor({ timeout: 10000 });
+    await allViewports("S00-本体总览");
+    await tall("S00-本体总览");
+    await page.locator("[data-ontology-scenario]").first().click();
+    await page.waitForURL(/#\/ontology\/(?!core)/, { timeout: 10000 });
+    const h = await hero();
+    notes.push(`场景页：${h.readiness} · 主按钮 ${h.action}`);
+    if (h.primaries > 1) errors.push(`[S0] 场景页主行动区不止一个主按钮：${h.primaries}`);
+    if (!(await page.locator("[data-ontology-manage]").count())) errors.push("[S0] 场景页没有「管理」");
+    await allViewports("S00b-场景-大促复盘-概览");
+    await tall("S00b-场景-大促复盘-概览");
+  });
+
   await step("S1 业务地图与数据视图：从「双 11」出发", async () => {
     await page.goto(base + "/#/ontology/core?tab=links");
     await page.locator("[data-ontology-graph]").waitFor({ timeout: 15000 });

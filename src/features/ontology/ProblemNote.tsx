@@ -7,13 +7,21 @@ import { Button } from "@/components/ui/button";
 import { openIntegrationAssistant } from "@/features/connections/integrations/api";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { buildPrefill, nextLabel, type LiveNext, type Problem } from "./metricsModel";
+import { addActionsPrefill } from "./model";
 
-/** 下一步：缺集成 → 集成构建助手（预填平台与标准读动作）；没连接 / 凭据失效 → 去连接；动作有问题 → 去检查集成；缺设置 → 去填写（打开本体设置并定位到这一项）；临时错误 → 重试 */
+/** 下一步：缺集成 → 集成构建助手（预填平台与标准读动作）；集成已有但少标准读动作 → 集成构建助手给这个集成补上（不另建）；没连接 / 凭据失效 → 去连接；动作有问题 → 去检查集成；缺设置 → 去填写（打开本体设置并定位到这一项）；临时错误 → 重试 */
 export function NextButton({ next, def, core, onRetry }: { next: LiveNext; def: OntologyDef | null; core: OntologyDef | null; onRetry?: () => void }) {
   switch (next.kind) {
     case "build_integration":
       return (
         <Button size="sm" variant="secondary" data-ontology-next="build_integration" onClick={() => void openIntegrationAssistant(async () => {}, buildPrefill(next, def, core))}>
+          <Sparkles />
+          {nextLabel(next)}
+        </Button>
+      );
+    case "add_actions":
+      return (
+        <Button size="sm" variant="secondary" data-ontology-next="add_actions" onClick={() => void openIntegrationAssistant(async () => {}, addActionsPrefill(next))}>
           <Sparkles />
           {nextLabel(next)}
         </Button>

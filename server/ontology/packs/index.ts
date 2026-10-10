@@ -1,0 +1,258 @@
+/**
+ * 平台映射包入口（计划 M2-2）：PACKS、平台识别（detectPlatform：地址 + 动作指纹，不看集成名）、套用（applyPack：片段 + 问题与结构化的下一步）、
+ * 样本取值（mapResponse）与样本校验（runSampleChecks）。纯函数：集成、连接状态由调用方给（服务端汇总见 ./sources.ts）。
+ *
+ * 下一步（shared/ontology/step-next.ts，界面按 kind 出按钮，Agent 按 kind 引导）：
+ * - 没有这个平台的集成 → build_integration（预填平台标识与要建的标准读动作，界面走 openIntegrationAssistant + integrationPrefill）；
+ * - 集成已有、少了或写错了标准读动作 → add_actions（让集成构建助手给这个集成补上，不另建）；
+ * - 集成还是草稿 → fix_integration（去集成页发布）；没连接 → connect；缺设置 → settings。
+ */
+import { msg, translate, type Locale, type Params } from "../../../shared/i18n/index.ts";
+import { applyMap, getPointer } from "../../../shared/ontology/map-expr.ts";
+import { checkStandardActions, SHOPIFY_QUERIES, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import { platformLabel } from "../../../shared/ontology/labels.ts";
+import type { StepNext } from "../../../shared/ontology/step-next.ts";
+import type { OntologyDef, Platform } from "../../../shared/ontology/types.ts";
+import type { IntegrationConfig } from "../../../shared/types.ts";
+import { coerceLive, connectUrlOf } from "../live.ts";
+import { ga4Pack } from "./ga4.ts";
+import { googleAdsPack } from "./google-ads.ts";
+import { metaPack } from "./meta.ts";
+import { shopifyPack } from "./shopify.ts";
+import type { PlatformPack } from "./types.ts";
+
+export type { PlatformPack, PackSetting, PackFragmentInput, SampleCheck, ReconcileSpec } from "./types.ts";
+
+// ---------------------------------------------------------------- 平台识别
+
+/** 平台的 API 地址（host） */
+const HOSTS: Record<StandardPlatform, RegExp> = {
+  meta: /(^|\.)facebook\.com$/i,
+  google_ads: /^googleads\.googleapis\.com$/i,
+  shopify: /\.myshopify\.com$/i,
+  ga4: /^analyticsdata\.googleapis\.com$/i,
+};
+const HOST_WEIGHT = 0.6;
+const ACTION_WEIGHT = 0.4;
+const SLUG_BONUS = 0.1;
+/** 低于这个分数不认 */
+export const DETECT_THRESHOLD = 0.2;
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url.replace(/\{[^}]*\}/g, "x")).hostname;
+  } catch {
+    return "";
+  }
+};
+
+type ActionShape = IntegrationConfig["actions"][number];
+const queryConst = (a: ActionShape) => ((a.input as { properties?: { query?: { const?: unknown } } } | undefined)?.properties?.query?.const as string | undefined) ?? undefined;
+
+/** 这个动作是不是某个标准读动作（方法 + 路径一致；Shopify 的路径都是 /graphql.json，还要名字一致或固定查询一致） */
+function matchesSpec(a: ActionShape, spec: (typeof STANDARD_ACTIONS)[number]): boolean {
+  if (String(a.method).toUpperCase() !== spec.method || a.path !== spec.path) return false;
+  if (spec.platform !== "shopify") return true;
+  return a.name === spec.name || queryConst(a) === (SHOPIFY_QUERIES as Record<string, string>)[spec.name];
+}
+
+/** 一个集成像不像某个平台：0–1 */
+export function detectScore(platform: StandardPlatform, cfg: Pick<IntegrationConfig, "baseUrl" | "actions" | "slug">): number {
+  const specs = STANDARD_ACTIONS.filter((s) => s.platform === platform);
+  const host = HOSTS[platform].test(hostOf(cfg.baseUrl ?? "")) ? HOST_WEIGHT : 0;
+  const used = new Set<ActionShape>();
+  let matched = 0;
+  for (const spec of specs) {
+    const hit = (cfg.actions ?? []).find((a) => !used.has(a) && matchesSpec(a, spec));
+    if (hit) {
+      used.add(hit);
+      matched++;
+    }
+  }
+  const actions = specs.length ? (matched / specs.length) * ACTION_WEIGHT : 0;
+  const slug = cfg.slug === STANDARD_PLATFORMS[platform].slug ? SLUG_BONUS : 0;
+  if (!host && !matched) return 0;
+  return Math.min(1, Math.round((host + actions + slug) * 1000) / 1000);
+}
+
+export function detectScores(cfg: Pick<IntegrationConfig, "baseUrl" | "actions" | "slug">): Record<StandardPlatform, number> {
+  return Object.fromEntries(PACKS.map((p) => [p.platform, detectScore(p.platform, cfg)])) as Record<StandardPlatform, number>;
+}
+
+/** 识别平台：分数最高的那个（低于阈值是 unknown，置信度 0） */
+export function detectPlatform(cfg: Pick<IntegrationConfig, "baseUrl" | "actions" | "slug">): { platform: StandardPlatform | "unknown"; confidence: number } {
+  const best = Object.entries(detectScores(cfg)).sort((a, b) => b[1] - a[1])[0] as [StandardPlatform, number];
+  return best && best[1] >= DETECT_THRESHOLD ? { platform: best[0], confidence: best[1] } : { platform: "unknown", confidence: 0 };
+}
+
+// ---------------------------------------------------------------- 包
+
+function finish(p: PlatformPack): PlatformPack {
+  p.detect = (cfg) => detectScore(p.platform, cfg);
+  const sample = p.fragment({ integration: STANDARD_PLATFORMS[p.platform].slug, settings: {} });
+  const used = new Set<string>();
+  for (const t of sample.types) for (const s of t.sources ?? []) used.add(s.action);
+  for (const s of p.settings) if (s.from) used.add(s.from.action);
+  for (const r of p.reconcile ?? []) used.add(r.action);
+  p.requiredActions = [...used].sort();
+  return p;
+}
+
+export const PACKS: PlatformPack[] = [metaPack, googleAdsPack, shopifyPack, ga4Pack].map(finish);
+
+export function packOf(platform: Platform): PlatformPack {
+  const p = PACKS.find((x) => x.platform === platform);
+  if (!p) throw new Error(`no mapping pack for ${platform}`);
+  return p;
+}
+
+/** 有默认值的设置（例如 meta_conversion_action = omni_purchase） */
+export const packSettingDefaults = (platform: Platform): Record<string, string> =>
+  Object.fromEntries(packOf(platform).settings.filter((s) => s.default !== undefined).map((s) => [s.key, s.default!]));
+
+// ---------------------------------------------------------------- 套用
+
+export type PackIntegration = { id: string; name: string; data: IntegrationConfig };
+
+export type PackProblemCode = "integration_missing" | "integration_draft" | "actions_missing" | "actions_mismatch" | "not_connected" | "setting_missing";
+/** message 是 msg() 源文案（界面 t(message, params)、Agent 按 locale 翻译）；params 不含凭据 */
+export type PackProblem = { code: PackProblemCode; message: string; params?: Params; next?: StepNext };
+
+export type ApplyPackResult = {
+  platform: StandardPlatform;
+  /** 核心草稿片段（合并用 shared/ontology/merge.ts） */
+  fragment: OntologyDef;
+  /** 设置：调用方给的 + 有默认值的（要写回本体设置） */
+  settings: Record<string, string>;
+  /** 集成里缺的标准读动作、同名但写法不对的 */
+  missing: string[];
+  mismatched: StandardMismatch[];
+  problems: PackProblem[];
+};
+
+export type ApplyPackOptions = {
+  /** 集成连上了没有（不知道时不填，不报没连接） */
+  connected?: boolean | null;
+  locale?: Locale;
+  timezone?: string;
+  currency?: string;
+};
+
+/**
+ * 套用映射包：给出核心片段（集成没有时按建议标识引用，接入后照样能用），以及接通前还缺什么、下一步点哪里。
+ * 问题按处理顺序：接入 / 发布 / 补动作 / 连接 / 填设置。
+ */
+export function applyPack(platform: StandardPlatform, integration: PackIntegration | null, settings: Record<string, string>, opts: ApplyPackOptions = {}): ApplyPackResult {
+  const pack = packOf(platform);
+  const locale = opts.locale ?? "zh";
+  const label = platformLabel(platform, platform);
+  const slug = integration?.data.slug || STANDARD_PLATFORMS[platform].slug;
+  const merged: Record<string, string> = { ...packSettingDefaults(platform) };
+  for (const [k, v] of Object.entries(settings)) if (typeof v === "string" && v.trim()) merged[k] = v;
+  const fragment = pack.fragment({ integration: slug, settings: merged, locale, timezone: opts.timezone, currency: opts.currency });
+  const problems: PackProblem[] = [];
+  const actionsText = (xs: string[]) => xs.join(", ");
+  let missing: string[] = [...pack.requiredActions];
+  let mismatched: StandardMismatch[] = [];
+
+  if (!integration) {
+    problems.push({
+      code: "integration_missing",
+      message: msg("还没有接入 {platform}：用集成构建助手接入（按标准读动作 {actions} 建），连接账号后就能用"),
+      params: { platform: label, actions: actionsText(pack.requiredActions) },
+      next: { kind: "build_integration", integration: slug, platform, actions: [...pack.requiredActions] },
+    });
+  } else {
+    const chk = checkStandardActions(platform, integration.data.actions ?? []);
+    missing = chk.missing.filter((a) => pack.requiredActions.includes(a)).sort();
+    mismatched = chk.mismatched.filter((m) => pack.requiredActions.includes(m.name));
+    const name = integration.name;
+    const fixActions = (actions: string[]): StepNext => ({ kind: "add_actions", integrationId: integration.id, integration: slug, name, platform, actions });
+    if (integration.data.status !== "ready")
+      problems.push({
+        code: "integration_draft",
+        message: msg("集成「{name}」还是草稿，发布后本体才能用"),
+        params: { name },
+        next: { kind: "fix_integration", integrationId: integration.id, integration: slug, action: pack.requiredActions[0] },
+      });
+    if (missing.length)
+      problems.push({
+        code: "actions_missing",
+        message: msg("集成「{name}」还少 {platform} 映射包要用的标准读动作：{actions}。让集成构建助手给这个集成补上，不用另建"),
+        params: { name, platform: label, actions: actionsText(missing) },
+        next: fixActions(missing),
+      });
+    if (mismatched.length) {
+      const names = mismatched.map((m) => m.name);
+      problems.push({
+        code: "actions_mismatch",
+        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），映射包取不到数。让集成构建助手按标准改好"),
+        params: { name, actions: actionsText(names) },
+        next: fixActions(names),
+      });
+    }
+    if (opts.connected === false)
+      problems.push({
+        code: "not_connected",
+        message: msg("还没有连接集成「{name}」的账号，连接后才能实时查询"),
+        params: { name },
+        next: { kind: "connect", integrationId: integration.id, connectUrl: connectUrlOf(integration.id) },
+      });
+  }
+  for (const s of pack.settings)
+    if (s.required && !merged[s.key]?.trim())
+      problems.push({
+        code: "setting_missing",
+        message: msg("{platform} 还要在本体设置里填「{setting}」：{help}"),
+        params: { platform: label, setting: translate(locale, s.title), help: translate(locale, s.help) },
+        next: { kind: "settings", setting: s.key },
+      });
+  return { platform, fragment, settings: merged, missing, mismatched, problems };
+}
+
+// ---------------------------------------------------------------- 样本
+
+/** 按片段里的来源把一页原始响应取成属性值（构建时看样本、测试用；不打码，调用方负责） */
+export function mapResponse(def: OntologyDef, sourceId: string, response: unknown, settings: Record<string, string> = {}): { rows: Record<string, unknown>[]; issues: number } {
+  const t = def.types.find((x) => (x.sources ?? []).some((s) => s.id === sourceId));
+  const s = t?.sources?.find((x) => x.id === sourceId);
+  if (!t || !s) throw new Error(`no source ${sourceId}`);
+  const raw = response && typeof response === "object" ? getPointer(response, s.items) : undefined;
+  const items = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
+  const props = t.properties.filter((p) => !p.retired);
+  let issues = 0;
+  const rows = items.map((rec) => {
+    const { value, errors } = applyMap(rec, s.map, { setting: settings });
+    if (errors.length) issues++;
+    return Object.fromEntries(props.map((p) => [p.name, coerceLive(p, value[p.name])]));
+  });
+  return { rows, issues };
+}
+
+export type SampleIssue = { source: string; field: string; problem: "missing" | "type"; expected?: string; count: number };
+
+/** 样本校验：原始记录里必须有的字段在不在、类型对不对。只给字段和条数，不带值 */
+export function runSampleChecks(platform: StandardPlatform, sourceId: string, response: unknown): SampleIssue[] {
+  const chk = packOf(platform).sampleChecks.find((c) => c.source === sourceId);
+  if (!chk) return [];
+  const raw = response && typeof response === "object" ? getPointer(response, chk.items) : undefined;
+  const items = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
+  const counts = new Map<string, SampleIssue>();
+  const bump = (field: string, problem: SampleIssue["problem"], expected?: string) => {
+    const k = `${field}\n${problem}`;
+    const cur = counts.get(k) ?? { source: sourceId, field, problem, ...(expected ? { expected } : {}), count: 0 };
+    cur.count++;
+    counts.set(k, cur);
+  };
+  for (const rec of items) {
+    for (const f of chk.required) {
+      const v = getPointer(rec, f);
+      if (v === undefined || v === null) bump(f, "missing");
+    }
+    for (const [f, ty] of Object.entries(chk.types)) {
+      const v = getPointer(rec, f);
+      if (v !== undefined && v !== null && typeof v !== ty) bump(f, "type", ty);
+    }
+  }
+  return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, v]) => v);
+}

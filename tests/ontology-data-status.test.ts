@@ -27,7 +27,7 @@ test("来源类型：全部就绪 = 已接通，写明来自哪些平台", () =>
   assert.equal(s.detail, "实时 · 来自 Meta、Google Ads");
 });
 
-test("缺集成 → 用集成构建助手接入；集成是草稿或少动作 → 去检查集成", () => {
+test("缺集成 → 用集成构建助手接入；集成是草稿 → 去检查集成；少动作 → 让集成构建助手补上", () => {
   const missing = typeDataStatus(type("ad_spend_daily"), env({ integrations: ALL.filter((x) => x.slug !== "google-ads") }))!;
   assert.equal(missing.key, "missing_integration");
   assert.equal(missing.label, "缺集成");
@@ -38,6 +38,8 @@ test("缺集成 → 用集成构建助手接入；集成是草稿或少动作 �
   assert.equal(draft.next?.kind, "fix_integration");
   const noAction = typeDataStatus(type("order"), env({ integrations: ALL.map((x) => (x.slug === "shopify" ? { ...x, actions: [] } : x)) }))!;
   assert.match(noAction.detail, /还没有这份数据要用的动作/);
+  // 集成已有、只少动作：让集成构建助手给这个集成补上（不另建）
+  assert.deepEqual(noAction.next, { kind: "add_actions", integrationId: ALL.find((x) => x.slug === "shopify")!.id, integration: "shopify", platform: "shopify", actions: ["list_orders"] });
 });
 
 test("未连接 → 去连接；缺设置 → 去填写（定位到第一项）；多个问题取最差的", () => {

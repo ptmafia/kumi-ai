@@ -5,9 +5,14 @@
  * 界面只认 kind 和它的字段，不看句子。前后端共用、纯函数。
  */
 
-/** 与 server/ontology/live.ts 的 LiveNext 同一个形状 */
+/**
+ * 与 server/ontology/live.ts 的 LiveNext 同一个形状。
+ * - build_integration：还没有这个平台的集成 → 打开集成构建助手新建（actions = 要建的标准读动作，预填用）；
+ * - add_actions：集成已经有了，只是少了（或写得不对）标准读动作 → 打开集成构建助手给这个集成补上，不另建（M2-2）。
+ */
 export type StepNext =
-  | { kind: "build_integration"; integration: string; platform?: string }
+  | { kind: "build_integration"; integration: string; platform?: string; actions?: string[] }
+  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[] }
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "settings"; setting: string }
@@ -16,6 +21,7 @@ export type StepNext =
 export const NEXT_MARK = "[next] ";
 
 const str = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 200;
+const strList = (v: unknown) => Array.isArray(v) && v.length <= 40 && v.every(str);
 
 /** 是不是一个认得的下一步（字段齐全） */
 export function isStepNext(v: unknown): v is StepNext {
@@ -23,7 +29,9 @@ export function isStepNext(v: unknown): v is StepNext {
   const o = v as Record<string, unknown>;
   switch (o.kind) {
     case "build_integration":
-      return str(o.integration);
+      return str(o.integration) && (o.actions === undefined || strList(o.actions));
+    case "add_actions":
+      return str(o.integrationId) && str(o.integration) && strList(o.actions) && (o.actions as string[]).length > 0;
     case "connect":
       return str(o.integrationId) && typeof o.connectUrl === "string";
     case "fix_integration":

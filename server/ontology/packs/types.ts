@@ -1,0 +1,68 @@
+/**
+ * 平台映射包（设计 §2.5；计划 M2-2）：Kumi 预置并长期维护的确定性规格——平台对象 → 共享核心的对象类型。
+ * 映射包只引用标准读动作名（shared/ontology/standard-actions.ts），用 JSON Pointer + map（含 find）把平台原始响应映射到核心属性；
+ * 不建集成、不碰凭据（集成一律由集成构建助手建）。不调用 LLM。
+ * 维护：每个包标 apiVersion 与 verifiedAt，至少每季度按官方文档核一次（docs/ARCHITECTURE.md「平台映射包」）。
+ */
+import type { Locale } from "../../../shared/i18n/index.ts";
+import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import type { MapExpr, OntologyDef } from "../../../shared/ontology/types.ts";
+import type { IntegrationConfig } from "../../../shared/types.ts";
+
+export type PackFragmentInput = {
+  /** 用户集成的 slug（来源绑定引用它） */
+  integration: string;
+  /** 本体设置（setting.*）：片段里有的取值规则跟着设置走（例如 Meta 账户币种决定预算换算） */
+  settings: Record<string, string>;
+  /** 标题、说明用哪种语言写（默认中文） */
+  locale?: Locale;
+  /** 指标的时区与币种（默认 UTC / USD；一般传本体设置里的） */
+  timezone?: string;
+  currency?: string;
+};
+
+export type PackSetting = {
+  /** setting.<key> */
+  key: string;
+  /** msg 源文案 */
+  title: string;
+  /** 在哪里找到这个值（msg 源文案） */
+  help: string;
+  required: boolean;
+  default?: string;
+  /** 可以从标准读动作的结果里选：items 指向列表，value / label 是每一项上的取值 */
+  from?: { action: string; items: string; value: MapExpr; label: MapExpr };
+};
+
+/** 样本校验：原始记录里必须有的字段（JSON Pointer，相对每条记录）与类型 */
+export type SampleCheck = { source: string; items: string; required: string[]; types: Record<string, "string" | "number" | "boolean"> };
+
+/** 对账：本体路径算出的合计 vs 平台原生合计（M2-3 的 reconcile 用） */
+export type ReconcileSpec = { measure: string; action: string; input: Record<string, unknown>; total: string; scale?: number; tolerance: number };
+
+export type PlatformPack = {
+  platform: StandardPlatform;
+  /** 映射包自己的版本（写进来源绑定的 pack.version） */
+  version: string;
+  /** 适用的平台 API 版本 */
+  apiVersion: string;
+  /** 最近一次按官方文档核对的日期 */
+  verifiedAt: string;
+  /** 0–1 置信度：地址 + 动作指纹 */
+  detect: (cfg: IntegrationConfig) => number;
+  /** 要用到的标准读动作（来源 + 设置候选 + 对账），由片段推出 */
+  requiredActions: string[];
+  /** 集成要有的权限（OAuth scope 或平台权限名） */
+  scopes?: string[];
+  settings: PackSetting[];
+  /** 核心草稿片段 */
+  fragment: (o: PackFragmentInput) => OntologyDef;
+  sampleChecks: SampleCheck[];
+  reconcile?: ReconcileSpec[];
+  /** 回补窗口：最近这么多天的数还会变（msg 源文案说明原因） */
+  backfill: { days: number; reason: string };
+  /** 已知陷阱（msg 源文案） */
+  pitfalls: { id: string; text: string }[];
+  /** 构建时要问的决定项 id */
+  decisions: string[];
+};

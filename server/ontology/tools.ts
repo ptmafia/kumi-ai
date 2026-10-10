@@ -134,6 +134,8 @@ export function nextText(next: LiveNext | undefined): string {
       return zh("请用户用集成构建助手接入「{platform}」（在「连接与能力 → 系统集成」里新建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
     case "connect":
       return zh("请用户打开 {url} 连接自己的账号，然后再问", { url: next.connectUrl });
+    case "add_actions":
+      return zh("请用户让集成构建助手给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
     case "fix_integration":
       return zh("请用户让集成构建助手检查集成「{integration}」的动作「{action}」", { integration: next.integration, action: next.action });
     case "settings":

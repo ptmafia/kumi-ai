@@ -1,0 +1,86 @@
+/**
+ * 把映射包 / 模板的片段合并进核心草稿（计划 M2-2「合并函数放在 diff.ts 旁边」）。只增不删、不改用户写的东西：
+ * - 类型：没有的整个加上；已有的只补缺的属性、来源、同义词，空着的说明补上；单选属性的选项取并集（只放宽）。
+ *   以 campaign 为公共类型：Meta 与 Google Ads 是同一个类型的两个来源。
+ * - 来源：同 id 的来源如果是映射包管的（带 pack 标记、同一平台），换成新片段里的（映射包升级）；用户自己写的来源不动。
+ * - 关系、度量、指标、约束、说明、动作：按名字，没有的才加；已有的一律不覆盖（口径由人定）。
+ * mergeFragment 产出 ChangeOp[]（diffDefs 算），给变更清单 / 自动应用分类用。纯函数、前后端共用。
+ */
+import { sameJson } from "./hash.ts";
+import { diffDefs } from "./diff.ts";
+import { metricKey, type ChangeOp, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
+
+const clone = <T>(x: T): T => structuredClone(x);
+const blank = (s: string | undefined) => !s?.trim();
+const union = (a: string[] | undefined, b: string[] | undefined) => {
+  const out = [...(a ?? [])];
+  for (const x of b ?? []) if (!out.includes(x)) out.push(x);
+  return out;
+};
+
+function mergeProperty(p: PropertyDef, f: PropertyDef): PropertyDef {
+  const out = { ...p };
+  if (blank(out.description) && f.description) out.description = f.description;
+  if (f.synonyms?.length) {
+    const s = union(p.synonyms, f.synonyms);
+    if (s.length) out.synonyms = s;
+  }
+  if (p.type === f.type && (p.type === "single_select" || p.type === "multi_select") && f.options?.length) {
+    const opts = [...(p.options ?? [])];
+    for (const o of f.options) if (!opts.some((x) => x.value === o.value)) opts.push(clone(o));
+    out.options = opts;
+  }
+  return out;
+}
+
+function mergeType(t: ObjectTypeDef, f: ObjectTypeDef): ObjectTypeDef {
+  const out = clone(t);
+  if (blank(out.description) && f.description) out.description = f.description;
+  if (f.synonyms?.length) out.synonyms = union(t.synonyms, f.synonyms);
+  for (const fp of f.properties) {
+    const i = out.properties.findIndex((p) => p.name === fp.name);
+    if (i < 0) out.properties.push(clone(fp));
+    else out.properties[i] = mergeProperty(out.properties[i], fp);
+  }
+  if (f.sources?.length) {
+    const sources = out.sources ? [...out.sources] : [];
+    for (const fs of f.sources) {
+      const i = sources.findIndex((s) => s.id === fs.id);
+      if (i < 0) sources.push(clone(fs));
+      else if (sources[i].pack && sources[i].pack!.platform === fs.pack?.platform && !sameJson(sources[i], fs)) sources[i] = clone(fs);
+    }
+    out.sources = sources;
+  }
+  return out;
+}
+
+/** 按名字（指标按 metricKey）补上没有的条目 */
+function addMissing<T>(into: T[], from: T[] | undefined, key: (x: T) => string): T[] {
+  const have = new Set(into.map(key));
+  const out = [...into];
+  for (const x of from ?? []) if (!have.has(key(x))) out.push(clone(x));
+  return out;
+}
+
+export function mergeDefs(core: OntologyDef, fragment: OntologyDef): OntologyDef {
+  const out = clone(core);
+  for (const ft of fragment.types) {
+    const i = out.types.findIndex((t) => t.name === ft.name);
+    if (i < 0) out.types.push(clone(ft));
+    else out.types[i] = mergeType(out.types[i], ft);
+  }
+  const byName = (x: { name: string }) => x.name;
+  out.links = addMissing(out.links, fragment.links, byName);
+  out.constraints = addMissing(out.constraints, fragment.constraints, byName);
+  out.guidance = addMissing(out.guidance, fragment.guidance, byName);
+  out.measures = addMissing(out.measures, fragment.measures, byName);
+  out.metrics = addMissing(out.metrics, fragment.metrics, metricKey);
+  out.actions = addMissing(out.actions, fragment.actions, byName);
+  if (blank(out.description) && fragment.description) out.description = fragment.description;
+  return out;
+}
+
+/** 片段合并进核心草稿要做的变更（只有 add / update，没有 remove） */
+export function mergeFragment(core: OntologyDef, fragment: OntologyDef): ChangeOp[] {
+  return diffDefs(core, mergeDefs(core, fragment));
+}

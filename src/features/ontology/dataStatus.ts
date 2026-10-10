@@ -63,7 +63,8 @@ function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: Sta
   const integ = env.integrations!.find((x) => x.slug === s.integration);
   if (!integ) return status("missing_integration", t("还没有接入 {platform}", { platform: name }), { kind: "build_integration", integration: s.integration, platform: sourcePlatform(s) });
   if (!integ.ready) return status("missing_integration", t("{platform} 的集成还是草稿，发布后才能用", { platform: name }), { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action });
-  if (!integ.actions.includes(s.action)) return status("missing_integration", t("{platform} 的集成里还没有这份数据要用的动作", { platform: name }), { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action });
+  // 集成已有、只是少了标准读动作：让集成构建助手给这个集成补上，不另建（M2-2）
+  if (!integ.actions.includes(s.action)) return status("missing_integration", t("{platform} 的集成里还没有这份数据要用的动作", { platform: name }), { kind: "add_actions", integrationId: integ.id, integration: s.integration, platform: sourcePlatform(s), actions: [s.action] });
   if (env.connections[integ.id]?.connected === false) return status("not_connected", t("你还没有连接 {platform} 的账号", { platform: name }), { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) });
   const missing = settingKeysOfSource(s).filter((k) => !env.settings[k]?.trim());
   if (missing.length) return status("missing_settings", t("{platform} 要用的本体设置还没填：{keys}", { platform: name, keys: joinList(missing) }), { kind: "settings", setting: missing[0] });

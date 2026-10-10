@@ -45,7 +45,8 @@ export type LiveRow = Record<string, unknown> & { _oid: string; _key: string; _t
 
 /** 下一步该做什么（界面与 Agent 照着引导） */
 export type LiveNext =
-  | { kind: "build_integration"; integration: string; platform: Platform }
+  | { kind: "build_integration"; integration: string; platform: Platform; actions?: string[] }
+  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[] }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "settings"; setting: string }
@@ -245,7 +246,8 @@ async function runSource(
       code: "action_missing",
       message: msg("集成「{name}」没有标准读动作「{action}」：让集成构建助手补上"),
       params: { name: integ.name, action: s.action },
-      next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action },
+      // 集成已有、只是少了这个标准读动作：让集成构建助手给这个集成补上，不另建（M2-2）
+      next: { kind: "add_actions", integrationId: integ.id, integration: s.integration, name: integ.name, platform, actions: [s.action] },
     };
     return { report, rows };
   }

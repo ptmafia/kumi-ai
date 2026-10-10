@@ -203,7 +203,7 @@ test("界面模型：标记（必须评审 / 会自动应用 / 已自动应用 /
   assert.deepEqual(itemPills(p, { saved: true, autoApplied: false }).map((x) => x.text), ["没能自动应用，留在草稿里"]);
   assert.deepEqual(itemPills({ ...m, review: { verdict: "reject", by: "u", at: 1, comment: "不对" } }).map((x) => [x.text, x.hint]), [["评审退回", "不对"]]);
   assert.deepEqual(itemPills({ ...p, classification: "owner", ownerNeed: "consent", autoApply: undefined }).map((x) => x.text), ["需要所有者同意存储"]);
-  assert.equal(evidenceText({ reportColumn: "预算", preview: "¥50,000", coverage: 0.85 }), "覆盖率 85% · 周报列「预算」 · 预览：¥50,000");
+  assert.equal(evidenceText({ reportColumn: "预算", preview: "¥50,000", coverage: 0.85 }), "覆盖率 85% · 周报列 预算 · 预览 ¥50,000");
   assert.equal(countsLine(changeCounts(items)), "2 条变更 · 1 条必须评审 · 1 条会自动应用");
   assert.equal(itemTitle(p), "属性 · 广告活动 · 投放状态");
   assert.deepEqual(toggleSkip({ changes: [] }, 2), { changes: [], skip: [2] });

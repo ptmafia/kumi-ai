@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, FileJson, Network, Settings2, Sparkles } from "lucide-react";
 import { go } from "@/app/useRoute";
 import type { OntologyTab } from "@/app/routes";
@@ -34,6 +34,7 @@ export function OverviewTab({
   onSettings,
   onPublish,
   onImportData,
+  pending,
 }: {
   detail: OntologyDetail;
   /** 场景页：共享核心的已发布定义（摘要里引用的核心类型） */
@@ -49,6 +50,8 @@ export function OverviewTab({
   onPublish?: () => void;
   /** 上传文件导入（数据接入清单里团队维护的类型还没有数据时） */
   onImportData?: (type: string) => void;
+  /** 「待处理」（本体变更清单，计划 M2-5）：放在「未发布的修改」下面 */
+  pending?: ReactNode;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -131,6 +134,8 @@ export function OverviewTab({
           {!detail.canPublish && blocked && <p className="m-0 text-caption text-ink-3">{blocked}</p>}
         </section>
       )}
+
+      {pending}
 
       {!core && (
         <section className="flex flex-col gap-2">

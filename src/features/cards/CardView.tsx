@@ -46,6 +46,13 @@ export const CARD_BODIES: { [K in CardType]: ComponentType<BodyProps<K>> } = {
   ontology_changes: OntologyChangesBody,
 };
 
+/** 服务端生成的卡片：标题、按钮文字按当前界面语言 */
+function localizeServerCard(card: CardDetails["card"]): CardDetails["card"] {
+  if (card.type !== "ontology_changes") return card;
+  const d = card.data as { ontologyName?: string };
+  return { ...card, title: t("本体变更 · {name}", { name: d.ontologyName ?? "" }), actions: card.actions.map((a) => (a.kind === "review" ? { ...a, label: t("发起评审") } : a)) };
+}
+
 export function warnLookup(warnings: ChannelWarning[]) {
   const by = new Map(warnings.map((w) => [w.path, w]));
   return (path: string) => by.get(path);
@@ -68,7 +75,9 @@ export type CardViewProps = {
  */
 export function CardView({ details, onAction, onSave, saved, onRequestReview }: CardViewProps) {
   const env = useCardEnv();
-  const { card, verification } = details;
+  const { card: raw, verification } = details;
+  // 服务端生成的卡片（本体变更清单）：标题与按钮按界面语言重写（存的是发起人语言的文字）
+  const card = useMemo(() => localizeServerCard(raw), [raw]);
   const readOnly = !!env.readOnly || !onAction;
   const degraded = verification.status === "degraded";
   const [state, setState] = useState<CardActionState>({});
@@ -103,7 +112,11 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       <header className="flex items-start gap-2 px-4 pt-3">
         <div data-content className="flex min-w-0 flex-1 flex-col">
           <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
-          {card.subtitle && <p className="m-0 text-caption break-words text-ink-3">{card.subtitle}</p>}
+          {card.subtitle && (
+            <p data-user-content className="m-0 text-caption break-words text-ink-3">
+              {card.subtitle}
+            </p>
+          )}
         </div>
         {(onSave || canReview) && (
           <DropdownMenu>

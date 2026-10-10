@@ -291,9 +291,9 @@ export function OntologyDetailPage({
               onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
               onPublish={publishable ? () => setPending("publish") : undefined}
               onImportData={onImportData}
+              pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} />}
             />
           )}
-          {tab === "overview" && <ChangesSection detail={detail} me={data.user.id} onChanged={load} />}
           {tab === "overview" && isCore && detail.data.v > 0 && (
             <DriftSection
               detail={detail}

@@ -2,10 +2,11 @@
  * 本体变更清单卡片（ontology_changes，计划 M2-5）的纯函数：每条的标记（必须评审 / 会自动应用 / 需要所有者同意 / 评审结论）、
  * 依据一行、计数一行、取消勾选（参数 skip）。确认卡、结果卡、评审页、本体页「待处理」共用。
  */
-import { CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeEvidence, type ChangeItem, type ChangeSection } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeEvidence, type ChangeItem, type ChangeSection } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
 import { t } from "@/lib/i18n";
+import { msg } from "../../../../shared/i18n";
 
 export type Mark = "added" | "changed" | "removed";
 export const markOf = (op: ChangeItem["op"]): Mark => (op === "add" ? "added" : op === "remove" ? "removed" : "changed");
@@ -30,17 +31,22 @@ export function itemPills(i: ChangeItem, o: { saved?: boolean; autoApplied?: boo
   return out;
 }
 
-/** 依据一行：画像 · 覆盖率 · 周报列 · 预览数字 */
-export function evidenceText(e: ChangeEvidence | undefined): string | null {
-  if (!e) return null;
-  const parts = [
-    e.profile ? t("画像：{source}", { source: e.profile }) : "",
-    typeof e.coverage === "number" ? t("覆盖率 {pct}", { pct: formatNumber(e.coverage, "percent") }) : "",
-    e.reportColumn ? t("周报列「{column}」", { column: e.reportColumn }) : "",
-    e.preview ? t("预览：{value}", { value: e.preview }) : "",
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : null;
+/** 依据：画像 · 覆盖率 · 周报列 · 预览数字（label 是界面文字，value 是用户内容） */
+export function evidenceParts(e: ChangeEvidence | undefined): { label: string; value: string }[] {
+  if (!e) return [];
+  return [
+    e.profile ? { label: t("画像"), value: e.profile } : null,
+    typeof e.coverage === "number" ? { label: t("覆盖率"), value: formatNumber(e.coverage, "percent") } : null,
+    e.reportColumn ? { label: t("周报列"), value: e.reportColumn } : null,
+    e.preview ? { label: t("预览"), value: e.preview } : null,
+  ].filter((x): x is { label: string; value: string } => !!x);
 }
+
+/** 依据一行（纯文字，例如评审摘要） */
+export const evidenceText = (e: ChangeEvidence | undefined): string | null => {
+  const parts = evidenceParts(e);
+  return parts.length ? parts.map((p) => `${p.label} ${p.value}`).join(" · ") : null;
+};
 
 /** 计数一行：「4 条变更 · 1 条必须评审 · 1 条会自动应用 · 1 条需要所有者同意」 */
 export function countsLine(c: ChangeCounts, o: { saved?: boolean } = {}): string {
@@ -53,9 +59,13 @@ export function countsLine(c: ChangeCounts, o: { saved?: boolean } = {}): string
   return parts.join(" · ");
 }
 
-/** 一条的标题：「指标 · 预算合计」「属性 · 营销活动 · 主推渠道」 */
+/** 设置项的名字（来源参数 values.* 是本体作者起的键，原样显示） */
+const SETTING_LABEL: Record<string, string> = { timezone: CHANGE_FIELD_LABEL.timezone, currency: CHANGE_FIELD_LABEL.currency, autoApply: msg("自动应用"), piiAccess: msg("能查看个人信息的人") };
+
+/** 一条的标题：「指标 · 预算合计」「属性 · 营销活动 · 主推渠道」「设置 · 时区」 */
 export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name">, title?: string): string {
-  return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, title ?? (i.title || i.name)].filter(Boolean).join(" · ");
+  const own = i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : (title ?? (i.title || i.name));
+  return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, own].filter(Boolean).join(" · ");
 }
 
 export const sectionTitle = (s: ChangeSection) => t(CHANGE_SECTION_TITLE[s]);

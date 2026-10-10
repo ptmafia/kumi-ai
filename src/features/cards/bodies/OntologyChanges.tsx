@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
-import { CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
-import { countsLine, evidenceText, itemPills, itemTitle, markOf, rowValue, sectionTitle, skippedOf, toggleSkip } from "./ontologyChangesModel";
+import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, skippedOf, toggleSkip } from "./ontologyChangesModel";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
 const MARK_TEXT = { added: () => t("diff::新增"), changed: () => t("diff::修改"), removed: () => t("diff::删除") };
@@ -77,7 +77,7 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
   const [tech, setTech] = useState(false);
   const mark = markOf(i.op);
   const pills = itemPills(i, { saved, autoApplied });
-  const ev = evidenceText(i.evidence);
+  const ev = evidenceParts(i.evidence);
   const title = i.edit?.title && args ? (getPointer(args, i.edit.title) as string | undefined) : undefined;
   const desc = i.edit?.description && args ? (getPointer(args, i.edit.description) as string | undefined) : undefined;
   const set = (ptr: string, v: string) => {
@@ -86,7 +86,10 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
     setPointer(next, ptr, v);
     onArgs(next);
   };
-  const business = i.rows.filter((r) => !r.tech);
+  // 名称、业务说明按参数里的当前值显示（确认卡上改过的）；正在改的时候由输入框代替
+  const live = (r: ChangeItem["rows"][number]) => (r.field === CHANGE_FIELD_LABEL.title && title !== undefined ? { ...r, after: title } : r.field === CHANGE_FIELD_LABEL.description && desc !== undefined ? { ...r, after: desc } : r);
+  const editingField = (r: ChangeItem["rows"][number]) => editing && !skipped && ((r.field === CHANGE_FIELD_LABEL.title && !!i.edit?.title) || (r.field === CHANGE_FIELD_LABEL.description && !!i.edit?.description));
+  const business = i.rows.filter((r) => !r.tech && !editingField(r)).map(live);
   const techRows = i.rows.filter((r) => r.tech);
   const canSkip = !!onArgs && i.arg !== undefined;
   const label = itemTitle(i, title);
@@ -115,7 +118,8 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
             {i.edit?.description && <Textarea rows={2} aria-label={t("「{name}」的业务说明", { name: i.title })} value={desc ?? ""} onChange={(e) => set(i.edit!.description!, e.target.value)} />}
           </div>
         )}
-        {!editing && desc !== undefined && i.op === "add" ? (
+        {desc !== undefined && i.op === "add" ? (
+          !editing && 
           <p className="m-0 text-caption break-words text-ink-2">{desc}</p>
         ) : (
           business.length > 0 && (
@@ -139,7 +143,20 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
             </dl>
           )
         )}
-        {(ev || i.reason) && <p className="m-0 text-caption break-words text-ink-3">{[i.reason ? t("理由：{reason}", { reason: i.reason }) : "", ev ? t("依据：{evidence}", { evidence: ev }) : ""].filter(Boolean).join(" · ")}</p>}
+        {(ev.length > 0 || i.reason) && (
+          <p data-change-evidence className="m-0 flex flex-wrap gap-x-2 text-caption break-words text-ink-3">
+            {i.reason && (
+              <span>
+                {t("理由")} <span data-user-content className="text-ink-2">{i.reason}</span>
+              </span>
+            )}
+            {ev.map((p) => (
+              <span key={p.label}>
+                {p.label} <span data-user-content className="text-ink-2">{p.value}</span>
+              </span>
+            ))}
+          </p>
+        )}
         {techRows.length > 0 && (
           <div className="flex min-w-0 flex-col">
             <Button variant="ghost" size="sm" className="self-start" aria-expanded={tech} onClick={() => setTech(!tech)}>

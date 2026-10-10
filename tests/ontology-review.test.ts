@@ -65,10 +65,15 @@ async function run(input: string, calls: { id: string; name: string; args: unkno
   const s = (await app.request("/sessions", "POST", { agentId })).body.id as string;
   const r = await app.request(`/sessions/${s}/runs`, "POST", { input });
   assert.equal(r.status, 201, r.text);
+  const decided = new Set<string>();
   for (let n = 0; n < 20; n++) {
-    const w = await app.waitRun(r.body.runId, (x: any) => !["running"].includes(x.status));
+    // 刚确认过的那条还挂着时（状态还没更新）接着等，不重复确认
+    const w = await app.waitRun(r.body.runId, (x: any) => x.status !== "running" && !(x.status === "awaiting_approval" && (x.actions ?? []).every((a: any) => decided.has(a.id))));
     if (w.status !== "awaiting_approval") return { sessionId: s, run: w };
-    for (const a of w.actions) assert.equal((await app.request(`/actions/${a.id}/decision`, "POST", { approved: approve })).status, 200);
+    for (const a of w.actions) {
+      decided.add(a.id);
+      assert.equal((await app.request(`/actions/${a.id}/decision`, "POST", { approved: approve })).status, 200);
+    }
   }
   throw new Error("没结束");
 }

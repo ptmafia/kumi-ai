@@ -4,7 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { parse, requireInteractive, type Context } from "../store";
+import { fail, parse, requireInteractive, type Context } from "../store";
 import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
@@ -13,6 +13,8 @@ import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchma
 import { handleOntologyUiApi } from "./ui-routes.ts";
 import { handleOntologyImportApi } from "./import-routes.ts";
 import { ensureOntologyAssistant } from "./assistant.ts";
+import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./templates/apply.ts";
+import { isTemplateId } from "./templates/index.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -49,6 +51,30 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
   if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
     requireInteractive(ctx);
     h.send(res, { agentId: await ensureOntologyAssistant(ctx, locale) });
+    return true;
+  }
+
+  // ── M2-8：营销起步模板与一键起步、从标准动作结果里选设置、数据接入清单（server/ontology/templates/apply.ts） ──
+  if (parts[1] === "templates" && parts.length === 2 && method === "GET") {
+    h.send(res, await templatesOverview(ctx, locale));
+    return true;
+  }
+  if (parts[1] === "templates" && parts[3] === "apply" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    if (!isTemplateId(parts[2])) fail(404, "没有这个模板");
+    const b = parse(
+      z.object({ timezone: z.string().max(64).optional(), currency: z.string().max(8).optional(), settings: z.record(z.string(), z.string().max(500)).optional(), expectedDraftHash: z.string().min(1).max(64).optional() }).strict(),
+      await h.json(req, 50_000),
+    );
+    h.send(res, await applyTemplate(ctx, parts[2], b, locale));
+    return true;
+  }
+  if (parts[1] === "setting-options" && parts.length === 3 && method === "GET") {
+    h.send(res, await settingOptions(ctx, parts[2]));
+    return true;
+  }
+  if (parts[1] === "data-access" && parts.length === 2 && method === "GET") {
+    h.send(res, await dataAccess(ctx, locale));
     return true;
   }
 

@@ -1,0 +1,128 @@
+// 一键起步（计划 M2-8）端到端：空工作空间 → 选 DTC → 部分平台已接通（Meta + Shopify）→ 从 Meta 账号里点选广告账户 → 起步
+// （核心草稿 = 模板 + 已就绪平台的映射包、设置预填、12 道基准问题、场景「大促复盘」草稿）→ 发布检查通过 → 发布 → 数据接入清单
+// 按「接通后能多回答哪些问题」排序、每项带下一步。三库都跑。
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.INTEGRATION_TIMEOUT_MS = "5000";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+import { startFakePlatforms, FAKE_IDS } from "./helpers/fake-ad-platforms.ts";
+import { addFakeIntegrations } from "./helpers/ontology-live.ts";
+
+await setupTestDb("ontology-templates-apply");
+await import("../server/assets/hooks");
+const fake = await startFakePlatforms();
+after(async () => {
+  await fake.close();
+  await teardownTestDb();
+});
+const { templatesOverview, applyTemplate, settingOptions, dataAccess } = await import("../server/ontology/templates/apply.ts");
+const { getOntology, listOntologies } = await import("../server/ontology/defs.ts");
+const { publish, publishCheck } = await import("../server/ontology/publish.ts");
+const { benchmarkStatus } = await import("../server/ontology/benchmark.ts");
+await import("../server/ontology/benchmark.ts");
+
+const { ctx } = await seedWorkspace({ workspaceId: "ws_onto_tpl", userId: "u_tpl", name: "Tpl" });
+const code = async (p: Promise<unknown>) => p.then(() => null, (e: { code?: string; status?: number }) => e.code ?? e.status);
+
+test("空工作空间：四个平台都没有集成，每个都给「用集成构建助手接入」（预填标准读动作）；一个平台都没有时不能起步", async () => {
+  const o = await templatesOverview(ctx, "zh");
+  assert.deepEqual(o.templates.map((t) => t.id), ["dtc", "b2b"]);
+  assert.equal(o.core.empty, true);
+  for (const s of o.sources) {
+    assert.equal(s.usable, false, s.platform);
+    const next = s.problems[0].next!;
+    assert.equal(next.kind, "build_integration");
+    assert.ok((next as { actions?: string[] }).actions!.length > 0);
+  }
+  assert.equal(await code(applyTemplate(ctx, "dtc", {}, "zh")), "no_platform");
+});
+
+test("接通 Meta + Shopify：两个平台可用、另两个仍缺集成；Meta 广告账户从账号里点选（带上账户币种），GA4 媒体资源不能点选", async () => {
+  await addFakeIntegrations(ctx, fake, ["meta", "shopify"]);
+  const o = await templatesOverview(ctx, "zh");
+  const by = Object.fromEntries(o.sources.map((s) => [s.platform, s]));
+  assert.equal(by.meta.usable, true);
+  assert.equal(by.shopify.usable, true);
+  assert.equal(by.google_ads.usable, false);
+  assert.equal(by.ga4.usable, false);
+  assert.ok(by.meta.settings.some((s) => s.key === "meta_account_id" && s.from?.action === "list_ad_accounts"));
+  const opts = await settingOptions(ctx, "meta_account_id");
+  assert.deepEqual(opts.options, [{ value: FAKE_IDS.metaAccount, label: "Fake Meta", also: { meta_account_currency: "CNY" } }]);
+  assert.equal(await code(settingOptions(ctx, "ga4_property_id")), "not_pickable");
+  // Google Ads 还没有集成：选不了，下一步是接入
+  assert.equal(await code(settingOptions(ctx, "google_customer_id")), "integration_missing");
+});
+
+test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；12 道基准问题；场景「大促复盘」草稿；不发布", async () => {
+  const r = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
+  assert.deepEqual(r.included.sort(), ["meta", "shopify"]);
+  assert.deepEqual(r.missing.map((m) => [m.platform, m.next?.kind]), [["google_ads", "build_integration"], ["ga4", "build_integration"]]);
+  assert.ok(r.changes > 20);
+  assert.deepEqual(r.questions, { added: 12, total: 12 });
+  assert.equal(r.scenario?.created, true);
+  assert.equal(r.detail.data.v, 0);
+  const types = r.detail.data.draft.types.map((t) => t.name);
+  for (const n of ["ad_account", "campaign", "ad_spend_daily", "shop", "order", "customer", "marketing_initiative"]) assert.ok(types.includes(n), n);
+  assert.ok(!types.includes("session_daily"));
+  const s = r.detail.data.settings;
+  assert.equal(s.timezone, "Asia/Shanghai");
+  assert.equal(s.currency, "CNY");
+  assert.equal(s.values.meta_account_id, FAKE_IDS.metaAccount);
+  assert.equal(s.values.meta_conversion_action, "omni_purchase");
+  const promo = (await listOntologies(ctx, "zh")).scenarios.find((x) => x.slug === "promo");
+  assert.equal(promo?.name, "大促复盘");
+  const pd = (await getOntology(ctx, promo!.id)).data as { draft: { uses: string[]; types: { name: string }[] } };
+  assert.deepEqual(pd.draft.uses.sort(), ["ad_spend_daily", "campaign", "marketing_initiative", "order"]);
+  assert.deepEqual(pd.draft.types.map((t) => t.name), ["target"]);
+});
+
+test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没有缺集成）→ 发布 v1；场景接着发布", async () => {
+  const chk = await publishCheck(ctx, "core");
+  assert.deepEqual(chk.problems.map((p) => p.code), []);
+  const bs = await benchmarkStatus(ctx, "core", { draft: true });
+  assert.equal(bs.answerability.total, 11);
+  assert.equal(bs.answerability.excluded, 1);
+  assert.equal(bs.answerability.answerable, 9);
+  const r = await publish(ctx, "core");
+  assert.equal(r.v, 1);
+  const promo = (await listOntologies(ctx, "zh")).scenarios.find((x) => x.slug === "promo")!;
+  const pr = await publish(ctx, promo.id);
+  assert.equal(pr.v, 1);
+});
+
+test("数据接入清单：按接通后能多回答的题排序——接入 GA4（2 道，用集成构建助手接入）在前；营销活动还没有数据（上传文件）；Google Ads 多不了题排在后面", async () => {
+  const d = await dataAccess(ctx, "zh");
+  assert.equal(d.questions, 12);
+  const keys = d.items.map((x) => x.key);
+  assert.equal(keys[0], "platform:ga4");
+  const ga4 = d.items[0];
+  assert.equal(ga4.status, "missing_integration");
+  assert.equal(ga4.next?.kind, "build_integration");
+  assert.deepEqual(ga4.questions, ["上周网站的访问从哪些来源来？", "哪个落地页的转化最好？"]);
+  const up = d.items.find((x) => x.key === "upload:marketing_initiative")!;
+  assert.equal(up.status, "empty");
+  assert.deepEqual(up.next, { kind: "upload", type: "marketing_initiative" });
+  assert.ok(up.questions.includes("双 11 各渠道 ROAS（平台口径）"));
+  const g = d.items.find((x) => x.key === "platform:google_ads")!;
+  assert.deepEqual(g.questions, []);
+  assert.ok(g.brings);
+  assert.ok(keys.indexOf("platform:google_ads") > keys.indexOf("upload:marketing_initiative"));
+  // 已接通的 Meta / Shopify 不在清单里
+  assert.ok(!keys.includes("platform:meta") && !keys.includes("platform:shopify"));
+});
+
+test("GA4 接通后清单写「再套一次模板」；再套一次：只补 GA4 的部分，已有的题和场景不重复建", async () => {
+  await addFakeIntegrations(ctx, fake, ["ga4"]);
+  const d = await dataAccess(ctx, "zh");
+  const ga4 = d.items.find((x) => x.key === "platform:ga4")!;
+  assert.equal(ga4.status, "not_in_core");
+  assert.deepEqual(ga4.next, { kind: "template", template: "dtc" });
+  const r = await applyTemplate(ctx, "dtc", { settings: { ga4_property_id: FAKE_IDS.ga4Property } }, "zh");
+  assert.deepEqual(r.included.sort(), ["ga4", "meta", "shopify"]);
+  assert.equal(r.questions.added, 0);
+  assert.equal(r.scenario?.created, false);
+  assert.ok(r.detail.data.draft.types.some((t) => t.name === "session_daily"));
+  const again = await applyTemplate(ctx, "dtc", {}, "zh");
+  assert.equal(again.changes, 0);
+});

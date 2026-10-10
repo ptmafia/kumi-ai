@@ -155,5 +155,13 @@ const dict: Record<string, string> = {
   "哪个来源带来的交易最多？": "Which source brings in the most deals?",
   "交易阶段怎么划分（新线索、已确认需求、方案报价、赢单、输单）": "How deal stages are split (new lead, qualified, proposal, won, lost)",
   "赢单金额按创建日期还是成交日期算": "Whether won revenue counts by created date or close date",
+  // ── 一键起步的接口 ──
+  "没有这个模板": "There's no such template",
+  "还没有能用的平台：先用集成构建助手接入至少一个平台，再从模板起步": "No platform is ready yet: connect at least one platform with Integration builder, then start from the template",
+  "你还没有连接「{name}」的账号：连接后才能列出可选的账户": "You haven't connected your \"{name}\" account yet. Connect it to list the accounts you can choose",
+  "设置「{key}」不能从平台里选，请直接填写": "\"{key}\" can't be picked from the platform. Type it in instead",
+  "还没有能用的 {platform} 集成：先用集成构建助手接入，再回来选": "No {platform} integration is ready yet. Connect it with Integration builder, then come back to choose",
+  "「{name}」返回了错误（HTTP {status}），这次没列出可选的账户；可以先直接填写": "\"{name}\" returned an error (HTTP {status}), so no accounts could be listed this time. You can type the value in instead",
+  "audit::从营销起步模板起步": "Started from a marketing starter template",
 };
 export default dict;

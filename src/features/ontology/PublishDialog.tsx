@@ -35,6 +35,8 @@ export function PublishDialog({
   onDraftChanged?: (d: OntologyDetail) => void;
 }) {
   const [describing, setDescribing] = useState(false);
+  /** 刚在「去补说明」里补了几条（写在提醒上面，不弹提示） */
+  const [described, setDescribed] = useState(0);
   const [current, setCurrent] = useState(detail);
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [check, setCheck] = useState<PublishCheck | null>(null);
@@ -129,6 +131,11 @@ export function PublishDialog({
               <Block title={t("会用新版本的 Agent")}>
                 <li>{check.plan.affectedAgents.length ? joinList(check.plan.affectedAgents.map((a) => a.name)) : t("还没有 Agent 绑定它")}</li>
               </Block>
+              {described > 0 && (
+                <p role="status" data-ontology-described className="m-0 text-caption text-ok-fg">
+                  {t("已补上 {n} 条说明，会随这次发布生效", { n: described })}
+                </p>
+              )}
               {check.warnings.some((w) => w.code === "lint_no_description") && (
                 <div className="flex flex-col items-start gap-2" data-ontology-describe-hint>
                   <IssueList issues={check.warnings.filter((w) => w.code === "lint_no_description")} tone="warn" />
@@ -175,7 +182,8 @@ export function PublishDialog({
           detail={current}
           core={core}
           onClose={() => setDescribing(false)}
-          onSaved={(d) => {
+          onSaved={(d, n) => {
+            setDescribed((x) => x + n);
             setCurrent(d);
             onDraftChanged?.(d);
           }}

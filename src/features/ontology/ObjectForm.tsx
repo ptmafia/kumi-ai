@@ -64,8 +64,18 @@ export function ObjectForm({
     try {
       const r = row ? await patchObject(bt.name, row._oid, body, row._version, scenario) : await createObject(bt.name, body, scenario);
       guard.release();
-      toast.success(row ? t("已保存") : t("已新建"));
-      for (const w of r.warnings) toast.warning(t("提醒：{message}", { message: t(w.message, w.params) }));
+      // 一次保存只弹一条：有提醒时用提醒样式，把提醒写在说明里（不再连着弹好几条）
+      if (r.warnings.length)
+        toast.warning(row ? t("已保存，有 {n} 条提醒", { n: r.warnings.length }) : t("已新建，有 {n} 条提醒", { n: r.warnings.length }), {
+          description: (
+            <>
+              {r.warnings.map((w, i) => (
+                <div key={i}>{t(w.message, w.params)}</div>
+              ))}
+            </>
+          ),
+        });
+      else toast.success(row ? t("已保存") : t("已新建"));
       onSaved(r.object);
     } catch (e) {
       const err = writeErrorOf(e as never);

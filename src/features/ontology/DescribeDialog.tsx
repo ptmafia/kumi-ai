@@ -14,9 +14,10 @@ const KIND_TITLE: Record<DescribeKind, string> = { types: t("tab::对象类型")
 
 /**
  * 补业务说明（发布检查里「去补说明」，计划 §F.1）：列出还没有说明的类型、关系、指标、约束，每项一句话；
- * 灰字是自动生成的参考句，照着改成自己团队的说法即可。保存写进草稿（和导入一样带草稿哈希，别人改过会提示），发布后生效。
+ * 灰字是自动生成的参考句，照着改成自己团队的说法即可。保存写进草稿（和导入一样带草稿哈希，别人改过会提示），发布后生效；
+ * 保存成功不弹提示，发布确认里写「已补上 N 条说明」。
  */
-export function DescribeDialog({ detail, core, onClose, onSaved }: { detail: OntologyDetail; core: OntologyDef | null; onClose: () => void; onSaved: (d: OntologyDetail) => void }) {
+export function DescribeDialog({ detail, core, onClose, onSaved }: { detail: OntologyDetail; core: OntologyDef | null; onClose: () => void; onSaved: (d: OntologyDetail, filled: number) => void }) {
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const items = useMemo(() => missingDescriptions(detail.data.draft, core), [detail.data.draft, core]);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -27,8 +28,8 @@ export function DescribeDialog({ detail, core, onClose, onSaved }: { detail: Ont
     setBusy(true);
     try {
       const next = await importDefinition(ref, applyDescriptions(detail.data.draft, values), detail.data.draftHash);
-      toast.success(t("已补上 {n} 条说明，发布后生效", { n: filled }));
-      onSaved(next);
+      // 不弹提示：发布确认里会写「已补上 N 条说明」（M1-14：发布前后不连着弹好几条）
+      onSaved(next, filled);
       onClose();
     } catch (e) {
       toast.error(errorCode(e) === "conflict" ? t("草稿刚被别人改过，请关掉重新打开") : t("保存失败：{error}", { error: (e as Error).message }));

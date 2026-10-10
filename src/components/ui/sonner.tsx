@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Toaster as Sonner, toast, type ToasterProps } from "sonner";
-import { TOAST_DEFAULT, placeToasts, type Box, type ToastPlacement } from "@/lib/toastPlacement";
+import { TOAST_DEFAULT, overdueToasts, placeToasts, type Box, type ToastPlacement } from "@/lib/toastPlacement";
 
 export { toast };
 
@@ -86,6 +86,23 @@ function useToastPlacement(): ToastPlacement {
 }
 
 /**
+ * 到点兜底收提示（M1-14，src/lib/toastPlacement.ts 的 overdueToasts）：换位置会让 sonner 重新挂载、计时从头算，
+ * 连着开关几个抽屉提示就一直留着压住页面。按第一次看到的时间算，鼠标指着提示时不收。
+ */
+function useToastExpiry() {
+  React.useEffect(() => {
+    const seen = new Map<string | number, number>();
+    const tick = window.setInterval(() => {
+      const list = toast.getToasts().filter((x) => !("dismiss" in x && x.dismiss)) as { id: string | number; duration?: number; type?: string }[];
+      if (!list.length && !seen.size) return;
+      const hovered = !!document.querySelector("[data-sonner-toaster]:hover");
+      for (const id of overdueToasts(list, seen, Date.now(), hovered)) toast.dismiss(id);
+    }, 500);
+    return () => window.clearInterval(tick);
+  }, []);
+}
+
+/**
  * 提示统一在右下角，同屏最多 3 条（spec §14.2）。颜色通过 sonner 的 CSS 变量接入 tokens。
  * richColors：成功/失败/警告/信息各用状态色的底和字（旧外壳的 Toaster 就开着它），
  * 失败提示不能和成功提示一样是白底黑字。
@@ -93,6 +110,7 @@ function useToastPlacement(): ToastPlacement {
  */
 export function Toaster(props: ToasterProps) {
   const p = useToastPlacement();
+  useToastExpiry();
   return (
     <Sonner
       position={p.position}

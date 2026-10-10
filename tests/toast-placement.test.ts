@@ -66,3 +66,18 @@ test("窄屏：先连标签、标题一起避开；找不到这样的空档时�
   const u = toastBox(q, { vw: 420, vh: 860, height: 60 });
   assert.ok(u.bottom <= save.top || u.top >= save.bottom, "仍然不挡按钮");
 });
+
+test("提示按出现时间到点就收（M1-14）：换位置会让 sonner 重新挂载、计时从头算，所以按第一次看到的时间兜底；指着提示时不收；一直显示的不收", async () => {
+  const { overdueToasts } = await import("../src/lib/toastPlacement.ts");
+  const seen = new Map<string | number, number>();
+  const list = [{ id: "a" }, { id: "b", duration: 10000 }, { id: "c", duration: Infinity }, { id: "d", type: "loading" }];
+  assert.deepEqual(overdueToasts(list, seen, 1000, false), [], "第一次看到：记下时间");
+  assert.equal(seen.get("a"), 1000);
+  assert.deepEqual(overdueToasts(list, seen, 5500, false), [], "默认 4 秒 + 1 秒余量内不收");
+  assert.deepEqual(overdueToasts(list, seen, 6100, false), ["a"]);
+  assert.deepEqual(overdueToasts(list, seen, 6100, true), [], "鼠标停在提示上不收");
+  assert.deepEqual(overdueToasts(list, seen, 12100, false), ["a", "b"]);
+  assert.deepEqual(overdueToasts(list, seen, 1e9, false), ["a", "b"], "无限时长和加载中的不收");
+  overdueToasts([{ id: "b" }], seen, 1e9, false);
+  assert.ok(!seen.has("a"), "不在了的忘掉");
+});

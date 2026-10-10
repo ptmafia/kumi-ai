@@ -96,3 +96,26 @@ function placeHard(o: View & { layers: Box[]; controls: Box[] }): ToastPlacement
   const bottom = Math.round(vh - (useLeft ? l! : r!));
   return { ...TOAST_DEFAULT, position: useLeft ? "bottom-left" : "bottom-right", offset: { ...TOAST_DEFAULT.offset, bottom } };
 }
+
+/** sonner 的默认时长 */
+export const TOAST_DURATION = 4000;
+/** 到点后再等这么久才兜底收掉（正常情况下 sonner 自己先收） */
+const OVERDUE_SLACK = 1000;
+
+/**
+ * 该收掉的提示（M1-14）：提示换位置（右下 ↔ 左下）时 sonner 按位置重新挂载，计时从头算，打开 / 关闭抽屉、窗口变化几次
+ * 提示就一直留着压住页面。这里按第一次看到的时间兜底：超过它的时长 + 1 秒还在就收。鼠标指着提示时不收；无限时长、加载中的不收。
+ * seen 记第一次看到的时间（调用方持有），已经不在的会被删掉。
+ */
+export function overdueToasts(list: { id: string | number; duration?: number; type?: string }[], seen: Map<string | number, number>, now: number, hovered: boolean): (string | number)[] {
+  const ids = new Set(list.map((x) => x.id));
+  for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
+  const out: (string | number)[] = [];
+  for (const x of list) {
+    if (!seen.has(x.id)) seen.set(x.id, now);
+    const d = x.duration ?? TOAST_DURATION;
+    if (x.type === "loading" || !Number.isFinite(d) || hovered) continue;
+    if (now - seen.get(x.id)! > d + OVERDUE_SLACK) out.push(x.id);
+  }
+  return out;
+}

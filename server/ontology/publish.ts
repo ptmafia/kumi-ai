@@ -68,6 +68,7 @@ export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
 
 const checkExpr = lintExpr as unknown as ExprCheck;
+const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
 
 export type ClassifiedChange = ChangeOp & { class: ChangeClass };
 export type PublishPlan = {
@@ -168,7 +169,9 @@ const dedupe = (list: Issue[]) => {
 export function definitionProblems(o: { layer: Layer; slug: string; published: OntologyDef | null; draft: OntologyDef; core: OntologyDef | null; changes: ChangeOp[] }): { problems: Issue[]; warnings: Issue[]; classified: ClassifiedChange[] } {
   const problems: Issue[] = [];
   const warnings: Issue[] = [];
-  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr }), ...lintDef(o.draft)]) (i.severity === "error" ? problems : warnings).push(i);
+  // lint 的引用检查只看本定义；场景引用核心的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
+  const lint = lintDef(o.draft).filter((i) => o.layer === "core" || !SCOPE_BLIND_LINT.has(i.code));
+  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr }), ...lint]) (i.severity === "error" ? problems : warnings).push(i);
   // 改主键、改来源方式：拒绝（建一个新类型）
   for (const t of o.draft.types) {
     const prev = o.published?.types.find((p) => p.name === t.name);

@@ -136,7 +136,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         "返回 items（每条没过的写了缺什么和回到第几步）与 card。把 card 原样用 show_card 展示给用户，再按没过的条目回到对应步骤补。",
       parameters: checksParams,
       executionMode: "sequential",
-      async execute(_id, p, _u, t, _inv, context) {
+      async execute(_id, p: Static<typeof checksParams>, _u, t, _inv, context) {
         await still(t, context);
         return kit.textResult(await ontologyChecks(asUser(t.ctx), p.id || "core", localeOf(t)));
       },

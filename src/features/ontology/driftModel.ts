@@ -3,13 +3,30 @@
  * 交给助手处理时的预填。
  */
 import { locale, t } from "@/lib/i18n";
-import { noteText } from "../../../shared/ontology/build/profile.ts";
+import { noteText, type BuildNote } from "../../../shared/ontology/build/profile.ts";
+import { hasTranslation, stripContext, translate, type Locale } from "../../../shared/i18n/index.ts";
+import type { Phrase } from "./readable";
 import type { DriftItem, DriftReport } from "../../../shared/ontology/drift.ts";
 
-export type DriftLine = { id: string; text: string; item: DriftItem };
+export type DriftLine = { id: string; text: string; phrase: Phrase; item: DriftItem };
 export type DriftSections = { applied: DriftLine[]; pending: DriftLine[]; info: DriftLine[]; clear: boolean };
 
-export const driftLine = (i: DriftItem): DriftLine => ({ id: i.id, item: i, text: noteText(i.text, locale()) });
+export const driftLine = (i: DriftItem): DriftLine => ({ id: i.id, item: i, text: noteText(i.text, locale()), phrase: notePhrase(i.text) });
+
+/**
+ * 构建说明（BuildNote）→ 界面的一句话（readable 的 Phrase，用 <Say> 渲染）：模板按界面语言翻，参数里的名字（类型标题、
+ * 字段名、营销活动名……）原样当用户内容（data-user-content），英文里不会把中文名混进英文句子当界面文字；
+ * 只有带 build:: 语境的词（数字、文字……）是我们写的，先翻好（同 noteText）。
+ */
+export function notePhrase(n: BuildNote, lang: Locale = locale()): Phrase {
+  const params: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(n.params ?? {})) {
+    if (typeof v !== "string") params[k] = v as number;
+    else if (v.startsWith("build::")) params[k] = lang !== "zh" && hasTranslation(lang, v) ? translate(lang, v) : stripContext(v);
+    else params[k] = v;
+  }
+  return { source: n.message, params };
+}
 
 /**
  * 分组：待处理以服务端算的「还没处理掉的」为准（发布或撤掉后就不算），已自动应用与提醒取最近一次检查。

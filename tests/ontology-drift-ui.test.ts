@@ -25,3 +25,23 @@ test("交给助手：带本体名、id 与逐条待处理", () => {
   assert.match(text, /处理「共享核心」（core）检查变化发现的 2 项待处理/);
   assert.match(text, /1\. 第一条\n2\. 第二条/);
 });
+
+test("句子里的名字是用户内容：notePhrase 只翻带 build:: 语境的参数，名字原样作参数（界面用 <Say> 标成 data-user-content）", async () => {
+  const { notePhrase } = await import("../src/features/ontology/driftModel.ts");
+  const p = notePhrase({ message: "{platform} 的「{field}」从{before}变成了{after}，{type}的「{prop}」可能算不对", params: { platform: "Meta", field: "objective", before: "build::文字", after: "build::数字", type: "广告活动", prop: "营销目标" } }, "en");
+  assert.equal(p.source, "{platform} 的「{field}」从{before}变成了{after}，{type}的「{prop}」可能算不对");
+  assert.equal(p.params.type, "广告活动");
+  assert.equal(p.params.before, "text");
+  assert.equal(p.params.after, "number");
+  assert.equal(notePhrase({ message: "x", params: { before: "build::文字" } }, "zh").params.before, "文字");
+});
+
+test("检查变化与分组规则面板：带名字的句子不经 t() 拼进模板（英文里会夹进中文类型名），一律走 <Say>", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["src/features/ontology/DriftPanel.tsx", "src/features/ontology/GroupingPanel.tsx"]) {
+    const src = readFileSync(f, "utf8");
+    const bad = [...src.matchAll(/\bt\(\s*"[^"]*\{(member|target|type|name|prop|names)\}[^"]*"/g)].map((m) => m[0]);
+    assert.deepEqual(bad, [], `${f} 里用 t() 拼了名字`);
+    assert.ok(!/noteText\(/.test(src), `${f} 里直接 noteText 成纯文字（名字没标用户内容）`);
+  }
+});

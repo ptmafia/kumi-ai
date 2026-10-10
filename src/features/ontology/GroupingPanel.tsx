@@ -10,13 +10,15 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { useDialogGuard } from "@/components/useDialogGuard";
-import { locale, t } from "@/lib/i18n";
-import { noteText } from "../../../shared/ontology/build/profile.ts";
+import { t } from "@/lib/i18n";
+import { msg } from "../../../shared/i18n/index.ts";
+import type { BuildNote } from "../../../shared/ontology/build/profile.ts";
 import { groupableLinks, groupingRuleSentence, ruleMatchProblem } from "../../../shared/ontology/grouping.ts";
 import type { GroupingRuleDef, ObjectTypeDef, OntologyDef } from "../../../shared/ontology/types.ts";
 import { queryObjects } from "./api";
 import { confirmGrouping, previewGrouping, type GroupingPreview, type RuleInput } from "./driftApi";
-import { SectionHead } from "./parts";
+import { SectionHead, Say } from "./parts";
+import { notePhrase } from "./driftModel";
 import type { ObjectRow, OntologyDetail } from "./types";
 
 const titleOfRow = (ty: ObjectTypeDef, r: ObjectRow) => {
@@ -25,11 +27,11 @@ const titleOfRow = (ty: ObjectTypeDef, r: ObjectRow) => {
 };
 
 /** 规则写成句子（目标实例的标题按 key 查，查不到写 key） */
-function ruleText(def: OntologyDef, r: GroupingRuleDef, targetTitle: (key: string) => string): string {
+function ruleText(def: OntologyDef, r: GroupingRuleDef, targetTitle: (key: string) => string): BuildNote {
   const ends = groupableLinks(def).find((g) => g.link.name === r.link && g.target.name === r.target.type);
   const member = ends?.member;
   const prop = member?.properties.find((p) => p.name === r.match.property)?.title ?? r.match.property;
-  return noteText(groupingRuleSentence(r, { member: member?.title ?? "", prop, target: ends?.target.title ?? r.target.type, targetName: targetTitle(r.target.key) }), locale());
+  return groupingRuleSentence(r, { member: member?.title ?? "", prop, target: ends?.target.title ?? r.target.type, targetName: targetTitle(r.target.key) });
 }
 
 /**
@@ -56,7 +58,6 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
     <section className="flex flex-col gap-3" data-ontology-grouping>
       <SectionHead
         title={t("分组规则")}
-        description={t("按名称把{member}归进{target}。新规则先预览命中哪些，确认后才关联；发布后，新出现的{member}会在检查变化时自动归进来。", { member: group.member.title, target: group.target.title })}
         actions={
           detail.canEdit ? (
             <Button variant="secondary" size="sm" onClick={() => onOpenChange(true)} data-ontology-grouping-new>
@@ -66,6 +67,9 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
           ) : undefined
         }
       />
+      <p className="m-0 -mt-2 text-caption text-ink-3">
+        <Say p={{ source: msg("按名称把{member}归进{target}。新规则先预览命中哪些，确认后才关联；发布后，新出现的{member}会在检查变化时自动归进来。"), params: { member: group.member.title, target: group.target.title } }} />
+      </p>
       {!published.length && !drafts.length ? (
         <p className="m-0 text-ui text-ink-3">{t("还没有分组规则。例如：名称以「2611_」开头的广告活动都归进「双 11」。")}</p>
       ) : (
@@ -73,14 +77,14 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
           {published.map((r) => (
             <li key={r.name} className="flex items-start gap-2 text-ui text-ink-2" data-ontology-grouping-rule>
               <FolderTree aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
-              <span data-user-content>{ruleText(def, r, titleOf)}</span>
+              <Say p={notePhrase(ruleText(def, r, titleOf))} />
             </li>
           ))}
           {drafts.map((r) => (
             <li key={r.name} className="flex items-start gap-2 text-ui text-ink-2" data-ontology-grouping-rule="draft">
               <FolderTree aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
               <span>
-                <span data-user-content>{ruleText(detail.data.draft, r, titleOf)}</span>
+                <Say p={notePhrase(ruleText(detail.data.draft, r, titleOf))} />
                 <span className="text-caption text-warn-fg"> · {t("未发布")}</span>
               </span>
             </li>
@@ -110,7 +114,7 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
     return row ? titleOfRow(target, row) : key;
   };
   const sentence = useMemo(
-    () => (value.trim() && targetKey ? noteText(groupingRuleSentence({ match: rule.match as GroupingRuleDef["match"] }, { member: member.title, prop: member.properties.find((p) => p.name === prop)?.title ?? prop, target: target.title, targetName: targetTitle(targetKey) }), locale()) : ""),
+    () => (value.trim() && targetKey ? notePhrase(groupingRuleSentence({ match: rule.match as GroupingRuleDef["match"] }, { member: member.title, prop: member.properties.find((p) => p.name === prop)?.title ?? prop, target: target.title, targetName: targetTitle(targetKey) })) : null),
     [value, targetKey, prop, mode],
   );
   // 改了条件，旧的预览作废
@@ -134,8 +138,8 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
     setError("");
     try {
       const r = await confirmGrouping(rule, [...picked]);
-      toast.success(r.ruleSaved ? t("已关联 {n} 个{member}；规则发布后，新的{member}会自动归进来", { n: r.linked, member: member.title }) : t("已关联 {n} 个{member}", { n: r.linked, member: member.title }));
-      if (r.failed.length) toast.warning(t("{n} 个没关联上：{names}", { n: r.failed.length, names: r.failed.map((f) => f.title).join("、") }));
+      toast.success(r.ruleSaved ? t("已关联 {n} 个；规则发布后，新出现的也会自动归进来", { n: r.linked }) : t("已关联 {n} 个", { n: r.linked }));
+      if (r.failed.length) toast.warning(t("{n} 个没关联上：{reason}", { n: r.failed.length, reason: r.failed[0].reason ? t(r.failed[0].reason) : "" }));
       onDone();
       onClose();
     } catch (e) {
@@ -151,16 +155,20 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
       <DialogContent size="md" data-ontology-grouping-dialog>
         <DialogHeader>
           <DialogTitle>{t("新建分组规则")}</DialogTitle>
-          <DialogDescription>{t("按名称把{member}归进{target}。先预览命中哪些，确认后才关联。", { member: member.title, target: target.title })}</DialogDescription>
+          <DialogDescription>
+            <Say p={{ source: msg("按名称把{member}归进{target}。先预览命中哪些，确认后才关联。"), params: { member: member.title, target: target.title } }} />
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           {!targets.length ? (
-            <p className="m-0 text-ui text-ink-2">{t("还没有{target}。先在「实例」里新建一个，例如「双 11」，再回来设规则。", { target: target.title })}</p>
+            <p className="m-0 text-ui text-ink-2">
+              <Say p={{ source: msg("还没有{target}。先在「实例」里新建一个，例如「双 11」，再回来设规则。"), params: { target: target.title } }} />
+            </p>
           ) : (
             <>
-              <Field label={t("归入哪个{target}", { target: target.title })}>
+              <Field label={t("归入到")}>
                 <Select value={targetKey} onValueChange={setTargetKey}>
-                  <SelectTrigger aria-label={t("归入哪个{target}", { target: target.title })} data-ontology-grouping-target>
+                  <SelectTrigger aria-label={t("归入到")} data-ontology-grouping-target>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -173,9 +181,9 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
                 </Select>
               </Field>
               <div className="flex flex-wrap items-end gap-2">
-                <Field label={t("看{member}的哪一项", { member: member.title })}>
+                <Field label={t("按哪一项判断")}>
                   <Select value={prop} onValueChange={setProp}>
-                    <SelectTrigger className="w-40" aria-label={t("看{member}的哪一项", { member: member.title })}>
+                    <SelectTrigger className="w-40" aria-label={t("按哪一项判断")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -197,18 +205,18 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
                   ]}
                 />
               </div>
-              <Field label={mode === "prefix" ? t("开头的文字") : t("写法（正则）")} help={problem ? noteText(problem, locale()) : mode === "prefix" ? t("例如 2611_：名称以它开头的都算") : t("例如 ^26(11|12)_：高级用法，写法不对会提示")}>
+              <Field label={mode === "prefix" ? t("开头的文字") : t("写法（正则）")} help={problem ? t(problem.message, problem.params) : mode === "prefix" ? t("例如 2611_：名称以它开头的都算") : t("例如 ^26(11|12)_：高级用法，写法不对会提示")}>
                 <Input value={value} maxLength={200} className={mode === "regex" ? "font-mono" : undefined} placeholder={mode === "prefix" ? "2611_" : "^2611_"} aria-invalid={!!problem || undefined} onChange={(e) => setValue(e.target.value)} data-ontology-grouping-value />
               </Field>
               {sentence && (
                 <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink" data-ontology-grouping-sentence>
-                  {sentence}
+                  <Say p={sentence} />
                 </p>
               )}
               {preview && (
                 <div className="flex flex-col gap-2" data-ontology-grouping-preview>
                   <p className="m-0 text-ui font-medium text-ink">
-                    {preview.matches.length ? t("会关联 {n} 个（共查了 {total} 个{member}）", { n: preview.matches.length, total: preview.total, member: member.title }) : t("没有新命中的{member}（共查了 {total} 个）", { total: preview.total, member: member.title })}
+                    {preview.matches.length ? t("会关联 {n} 个（共查了 {total} 个）", { n: preview.matches.length, total: preview.total }) : t("没有新命中的（共查了 {total} 个）", { total: preview.total })}
                   </p>
                   {preview.matches.length > 0 && (
                     <ul className="m-0 flex max-h-56 list-none flex-col gap-1 overflow-y-auto rounded-md border border-border-soft p-2">
@@ -233,8 +241,8 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
                     </ul>
                   )}
                   {preview.already.length > 0 && <p className="m-0 text-caption text-ink-3">{t("{n} 个已经在里面了", { n: preview.already.length })}</p>}
-                  {preview.elsewhere.length > 0 && <p className="m-0 text-caption text-ink-3">{t("{n} 个已经归到别处（{names}），不动", { n: preview.elsewhere.length, names: [...new Set(preview.elsewhere.map((x) => x.current))].join("、") })}</p>}
-                  {preview.conflicts.length > 0 && <p className="m-0 text-caption text-warn-fg">{t("{n} 个同时符合别的规则（{names}），不会自动归类", { n: preview.conflicts.length, names: preview.conflicts.slice(0, 3).map((c) => c.title).join("、") })}</p>}
+                  {preview.elsewhere.length > 0 && <p className="m-0 text-caption text-ink-3"><Say p={{ source: msg("{n} 个已经归到别处（{names}），不动"), params: { n: preview.elsewhere.length, names: [...new Set(preview.elsewhere.map((x) => x.current))].join("、") } }} /></p>}
+                  {preview.conflicts.length > 0 && <p className="m-0 text-caption text-warn-fg"><Say p={{ source: msg("{n} 个同时符合别的规则（{names}），不会自动归类"), params: { n: preview.conflicts.length, names: preview.conflicts.slice(0, 3).map((c) => c.title).join("、") } }} /></p>}
                   {preview.truncated && <p className="m-0 text-caption text-warn-fg">{t("只查了前 1,000 个，其余的发布后在检查变化时归类")}</p>}
                 </div>
               )}

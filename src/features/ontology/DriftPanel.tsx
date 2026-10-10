@@ -5,12 +5,11 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { locale, t } from "@/lib/i18n";
-import { noteText } from "../../../shared/ontology/build/profile.ts";
+import { t } from "@/lib/i18n";
 import { openOntologyAssistant } from "./api";
 import { loadDrift, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
-import { assistantPrefill, driftSections, type DriftLine } from "./driftModel";
-import { SectionHead } from "./parts";
+import { assistantPrefill, driftSections, notePhrase, type DriftLine } from "./driftModel";
+import { SectionHead, Say } from "./parts";
 import type { OntologyDetail } from "./types";
 
 /**
@@ -111,7 +110,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
           <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 pl-6">
             {rec.items.map((n, i) => (
               <li key={i} className="text-ui text-ink-2">
-                {noteText(n, locale())}
+                <Say p={notePhrase(n)} />
               </li>
             ))}
           </ul>
@@ -161,7 +160,7 @@ function DriftGroup({ tone, title, lines, data, onSettings, onGrouping, children
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {lines.map((l) => (
           <li key={l.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-ui text-ink-2">
-            <span className="min-w-0 flex-[1_1_16rem] break-words">{l.text}</span>
+            <Say className="min-w-0 flex-[1_1_16rem] break-words" p={l.phrase} />
             {l.item.next?.kind === "connect" && (
               <Button variant="link" size="sm" onClick={() => (window.location.hash = (l.item.next as { connectUrl: string }).connectUrl)}>
                 {t("去连接")}

@@ -2,7 +2,9 @@
 // 名字规则见 shared/ontology/names.ts：场景里的类型、关系、约束带「slug.」前缀；约束表达式里的 link.<名字> 按定义里写的名字解析。
 // InstanceRuntime 是 M1-6 OntologyRuntime 的子集（core / scenarios / settings），两者可以互传。
 import { repo } from "../db/data-source.ts";
-import { AssetOntologies } from "../db/entities.ts";
+import { IsNull } from "typeorm";
+import { AssetOntologies, Assets } from "../db/entities.ts";
+import { publishedVersion } from "./runtime-cache.ts";
 import { parseExpr, type Expr } from "../../shared/ontology/expr.ts";
 import { resolveName, scopedName, type NameScope } from "../../shared/ontology/names.ts";
 import type { ConstraintDef, Layer, LinkDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";
@@ -135,34 +137,30 @@ export function rulesFor(cat: Catalog, type: string, scenarioId?: string | null)
 }
 
 /**
- * 实例层用的运行时：工作空间里核心与全部场景的已发布定义。M1-6 的 loadRuntime 按 Agent 绑定裁剪，这里是不裁剪的版本
- * （实例接口、发布时的数据检查用）。
+ * 实例层用的运行时：工作空间里核心与全部场景（不在回收站里的）的已发布定义。M1-6 的 loadRuntime 按 Agent 绑定裁剪，
+ * 这里是不裁剪的版本（实例接口、资产库用）。本体 id 是资产 id（ontology_…），与 onto_versions / onto_objects.ontologyId 一致。
  */
-export async function loadInstanceRuntime(workspaceId: string, o: { draft?: boolean } = {}): Promise<InstanceRuntime> {
-  const rows = await repo(AssetOntologies).find({ where: { workspaceId } });
-  const parse = (s: string | null): OntologyDef | null => {
-    if (!s) return null;
-    try {
-      return JSON.parse(s) as OntologyDef;
-    } catch {
-      return null;
-    }
-  };
+export async function loadInstanceRuntime(workspaceId: string): Promise<InstanceRuntime> {
+  const assets = await repo(Assets).find({ where: { workspaceId, kind: "ontology", deletedAt: IsNull() }, select: { id: true, name: true, locatorId: true } });
   let core: InstanceRuntime["core"] = null;
   const scenarios: InstanceRuntime["scenarios"] = [];
   let timezone: string | undefined;
-  for (const r of rows) {
-    const def = parse(o.draft ? r.draft : r.published);
-    if (!def) continue;
-    if (r.layer === "core") {
-      core = { id: r.id, v: Number(r.v), def };
+  for (const a of assets) {
+    if (!a.locatorId) continue;
+    const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, layer: true, slug: true, v: true, settings: true } });
+    const v = Number(d?.v) || 0;
+    if (!d || v < 1) continue;
+    const pub = await publishedVersion(workspaceId, a.id, v);
+    if (!pub) continue;
+    if (d.layer === "core") {
+      core = { id: a.id, v, def: pub.def };
       try {
-        timezone = (JSON.parse(r.settings || "{}") as { timezone?: string }).timezone;
+        timezone = (JSON.parse(d.settings || "{}") as { timezone?: string }).timezone;
       } catch {
         /* 坏设置当没有 */
       }
-    } else scenarios.push({ id: r.id, slug: r.slug, v: Number(r.v), def });
+    } else scenarios.push({ id: a.id, slug: d.slug, v, def: pub.def, title: a.name });
   }
-  scenarios.sort((a, b) => a.slug.localeCompare(b.slug));
+  scenarios.sort((x, y) => x.slug.localeCompare(y.slug));
   return { core, scenarios, settings: { timezone } };
 }

@@ -1,0 +1,428 @@
+/**
+ * 发布检查、发布、回滚、版本列表（计划 M1-4「发布流程」，设计 §1.1.1 / §1.5 / §1.9）。
+ *
+ * 发布（一个事务内）：
+ *   1. 结构校验 validateDef（表达式用 lintExpr）+ lint 的 error；
+ *   2. 场景规则；核心发布时检查会不会弄坏引用它的场景（拿每个场景的已发布定义对新核心再校验，只算新出现的错误）；
+ *   3. classifyChange 有 owner 时拒绝（P0：同步与存储同意还没开放）；
+ *   4. registerPublishCheck 注册的检查（M1-5 的数据检查、M2-6 的门槛）；
+ *   5. 分配槽位（去掉的属性改成停用）、指标版本、每个指标的 availability；
+ *   6. 写 onto_versions、asset_ontologies.published / v；
+ *   7. 审计 ontology.publish / ontology.rollback / ontology.auto_apply。
+ * 回滚 = 把旧版本复制成草稿再发布，v 继续递增。
+ * 注册的检查与发布后钩子在发布事务里执行：只做数据库操作（sqlite 的事务持进程锁，不能 await 网络等）。
+ */
+import { randomUUID } from "node:crypto";
+import { In, IsNull } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { AssetIntegrations, AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
+import { audit, fail, now, transaction, type Context } from "../store";
+import { getAsset, type LoadedAsset } from "../assets/repo";
+import type { Level } from "../assets/acl";
+import { msg } from "../../shared/i18n/index.ts";
+import { classifyChange } from "../../shared/ontology/classify.ts";
+import { diffDefs, splitCoreChanges } from "../../shared/ontology/diff.ts";
+import { lintExpr } from "../../shared/ontology/expr.ts";
+import { issue, type Issue } from "../../shared/ontology/issues.ts";
+import { lintDef } from "../../shared/ontology/lint.ts";
+import { findType, resolveName, type NameScope } from "../../shared/ontology/names.ts";
+import { assignSlots } from "../../shared/ontology/slots.ts";
+import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
+import { bumpMetricVersions, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
+import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
+
+export type PublishKind = "publish" | "auto_apply" | "rollback";
+
+export type PublishCheckInput = {
+  ctx: Context;
+  ontology: { id: string; name: string; layer: Layer; slug: string };
+  /** 当前已发布（没发布过是 null） */
+  published: OntologyDef | null;
+  /** 要发布的定义（已分配槽位、指标版本与 availability） */
+  next: OntologyDef;
+  changes: ChangeOp[];
+  /** 场景发布时：核心的最新已发布定义；核心发布时是 null */
+  core: OntologyDef | null;
+  kind: PublishKind;
+};
+export type PublishCheckResult = { problems?: Issue[]; warnings?: Issue[] };
+export type PublishCheckFn = (input: PublishCheckInput) => Promise<PublishCheckResult | void>;
+export type PublishedHook = (input: PublishCheckInput & { v: number }) => Promise<void>;
+
+const registered: PublishCheckFn[] = [];
+const afterPublish: PublishedHook[] = [];
+
+/** 注册发布检查（数据检查、门槛）：problems 拒绝发布，warnings 显示在发布确认框。同一个函数只登记一次 */
+export function registerPublishCheck(fn: PublishCheckFn): void {
+  if (!registered.includes(fn)) registered.push(fn);
+}
+/** 注册发布后的处理（在发布事务里，例如去掉的类型把实例软删）。同一个函数只登记一次 */
+export function onPublished(fn: PublishedHook): void {
+  if (!afterPublish.includes(fn)) afterPublish.push(fn);
+}
+
+export const STORAGE_REASON = msg("需要先同意存储数据（P1 提供）");
+export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
+export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
+const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
+
+const checkExpr = lintExpr as unknown as ExprCheck;
+
+export type ClassifiedChange = ChangeOp & { class: ChangeClass };
+export type PublishPlan = {
+  changes: ClassifiedChange[];
+  /** 每个指标：发布前的版本（新指标为 null）→ 发布后的版本 */
+  metricVersions: Record<string, { from: number | null; to: number }>;
+  availability: Record<string, { live: boolean; reason?: string }>;
+  affectedScenarios: { id: string; name: string; issues: Issue[] }[];
+  affectedAgents: { id: string; name: string }[];
+  needsOwner: boolean;
+};
+export type PublishCheck = { ok: boolean; problems: Issue[]; warnings: Issue[]; v: number; draftHash: string; plan: PublishPlan };
+
+// ── 纯计算 ──
+
+/**
+ * 发布用的定义：去掉的属性改成停用（数据保留、不返回，同名加回来恢复）、分配槽位（已分配的不变）、
+ * 指标版本（口径变了 +1）与 availability。构建进度（build）不进已发布定义。
+ */
+export function finalizeDefinition(published: OntologyDef | null, draft: OntologyDef, layer: Layer, slug: string, core: OntologyDef | null): OntologyDef {
+  const next: OntologyDef = structuredClone(draft);
+  delete next.build;
+  next.types = next.types.map((t) => {
+    const prev = published?.types.find((p) => p.name === t.name);
+    const names = new Set(t.properties.map((p) => p.name));
+    const retired = (prev?.properties ?? []).filter((p) => !names.has(p.name) && !t.properties.some((x) => x.renamedFrom === p.name)).map((p) => ({ ...p, retired: true }));
+    return assignSlots(prev, { ...t, properties: [...t.properties, ...retired] });
+  });
+  const versions = bumpMetricVersions(published, next);
+  const avail = metricAvailability(next, { layer, slug, core });
+  next.metrics = next.metrics.map((m) => (isMetricReuse(m) ? m : { ...m, version: versions[m.name] ?? 1, availability: avail[m.name] ?? { live: false, reason: MISSING_MEASURE_REASON } }));
+  return next;
+}
+
+/**
+ * 每个指标能不能算（P0 只有实时与人工维护的实例）：全部度量在同一个类型上，且是人工维护的类型、
+ * 或者这个类型的每个来源都映射了需要的属性 → live: true。带归因、跨类型、落盘的 → 需要先同意存储数据；
+ * 引用的度量不存在 → 写明。derived 看它引用的指标。
+ */
+export function metricAvailability(def: OntologyDef, scope: NameScope): Record<string, { live: boolean; reason?: string }> {
+  const out: Record<string, { live: boolean; reason?: string }> = {};
+  const own = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
+  const coreMetrics = ((scope.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]);
+  const measureOf = (name: string): MeasureDef | undefined => {
+    const r = resolveName(def, scope, name, "measure");
+    if (!r) return undefined;
+    return (r.layer === scope.layer ? def : scope.core)?.measures.find((m) => m.name === r.name);
+  };
+  const of = (m: MetricDef, seen: Set<string>): { live: boolean; reason?: string } => {
+    if (out[m.name]) return out[m.name];
+    if (m.attribution) return { live: false, reason: STORAGE_REASON };
+    if (m.type === "derived") {
+      for (const dep of referencedMetrics(m.expr ?? "", { ...def, metrics: [...own, ...coreMetrics] })) {
+        if (seen.has(dep)) continue;
+        const d = own.find((x) => x.name === dep) ?? coreMetrics.find((x) => x.name === dep);
+        if (!d) continue;
+        const r = d.availability && !own.includes(d) ? d.availability : of(d, new Set([...seen, dep]));
+        if (!r.live) return r;
+      }
+      return { live: true };
+    }
+    const names = [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x);
+    const measures = names.map(measureOf);
+    if (!names.length || measures.some((x) => !x)) return { live: false, reason: MISSING_MEASURE_REASON };
+    const types = [...new Set(measures.map((x) => x!.on))].map((on) => findType(def, scope, on));
+    if (types.some((t) => !t)) return { live: false, reason: MISSING_MEASURE_REASON };
+    if (new Set(types.map((t) => t!.name)).size > 1) return { live: false, reason: STORAGE_REASON };
+    const t = types[0]!;
+    if (t.origin === "native") return { live: true };
+    if (t.storage === "stored") return { live: false, reason: STORAGE_REASON };
+    const props = propsOf(def, scope, t);
+    const need = new Set<string>();
+    for (const x of measures) {
+      if (x!.property) need.add(x!.property);
+      if (x!.time) need.add(x!.time);
+    }
+    if (t.timeProperty) need.add(t.timeProperty);
+    for (const d of m.dimensions) if (props.has(d)) need.add(d);
+    const sources = t.sources ?? [];
+    if (!sources.length) return { live: false, reason: UNMAPPED_REASON };
+    for (const s of sources) for (const p of need) if (!(p in s.map)) return { live: false, reason: UNMAPPED_REASON };
+    return { live: true };
+  };
+  for (const m of own) out[m.name] = of(m, new Set([m.name]));
+  return out;
+}
+
+const propsOf = (def: OntologyDef, scope: NameScope, t: ObjectTypeDef) =>
+  new Set([...t.properties.filter((p) => !p.retired).map((p) => p.name), ...(scope.layer === "scenario" ? (def.extends?.[t.name]?.properties ?? []).map((p) => p.name) : [])]);
+
+const issueKey = (i: Issue) => `${i.code}\n${i.path}\n${i.message}\n${JSON.stringify(i.params ?? {})}`;
+const dedupe = (list: Issue[]) => {
+  const seen = new Set<string>();
+  return list.filter((i) => (seen.has(issueKey(i)) ? false : (seen.add(issueKey(i)), true)));
+};
+
+/** 不依赖数据库的检查：结构、lint、场景规则、改主键、owner 类变更 */
+export function definitionProblems(o: { layer: Layer; slug: string; published: OntologyDef | null; draft: OntologyDef; core: OntologyDef | null; changes: ChangeOp[] }): { problems: Issue[]; warnings: Issue[]; classified: ClassifiedChange[] } {
+  const problems: Issue[] = [];
+  const warnings: Issue[] = [];
+  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr }), ...lintDef(o.draft)]) (i.severity === "error" ? problems : warnings).push(i);
+  // 改主键、改来源方式：拒绝（建一个新类型）
+  for (const t of o.draft.types) {
+    const prev = o.published?.types.find((p) => p.name === t.name);
+    if (!prev) continue;
+    if (prev.primaryKey.join("|") !== t.primaryKey.join("|")) problems.push(issue("pk_changed", `types.${t.name}.primaryKey`, msg("类型「{type}」的主键不能改：要换主键，请建一个新类型"), { type: t.name }));
+    if (prev.origin !== t.origin) problems.push(issue("origin_changed", `types.${t.name}.origin`, msg("类型「{type}」的来源（集成 / 人工维护）不能改：请建一个新类型"), { type: t.name }));
+  }
+  // 去掉类型：提醒实例会被删除
+  for (const t of o.published?.types ?? [])
+    if (!o.draft.types.some((x) => x.name === t.name)) warnings.push(issue("type_removed", `types.${t.name}`, msg("去掉类型「{type}」：发布后它的实例会被删除"), { type: t.name }, "warn"));
+  // 场景里不能混进改核心定义的变更
+  if (o.layer === "scenario") {
+    const { core } = splitCoreChanges(o.changes, o.core);
+    if (core.length) problems.push(issue("core_change", "", msg("这些变更改的是共享核心，要作为核心变更提交：{names}"), { names: [...new Set(core.map((c) => c.type ? `${c.type}.${c.name}` : c.name))].join("、") }));
+  }
+  // owner：P0 一律不能发布（同步与存储同意还没开放）
+  const classified = o.changes.map((c) => ({ ...c, class: classifyChange(c, o.published, o.layer) }));
+  for (const c of classified) {
+    if (c.class !== "owner") continue;
+    const typeName = c.kind === "type" ? c.name : (c.type ?? c.name);
+    const path = `types.${typeName}`;
+    const covered = problems.some((p) => (p.code === "stored_unavailable" || p.code === "native_pii") && p.path.startsWith(path));
+    if (!covered) problems.push(issue("needs_owner", path, OWNER_MESSAGE));
+  }
+  return { problems: dedupe(problems), warnings: dedupe(warnings), classified };
+}
+
+/** 新出现的错误（相对 before 的校验结果） */
+const newErrors = (before: Issue[], after: Issue[]) => {
+  const old = new Set(before.filter((i) => i.severity === "error").map(issueKey));
+  return after.filter((i) => i.severity === "error" && !old.has(issueKey(i)));
+};
+
+// ── 读数据库的部分 ──
+
+type Loaded = { a: LoadedAsset; layer: Layer; slug: string; published: OntologyDef | null; draft: OntologyDef; core: { id: string; def: OntologyDef | null } | null };
+
+async function loadFor(ctx: Context, id: string, need: Level, draftOverride?: OntologyDef): Promise<Loaded> {
+  const a = await getAsset(ctx, id, { need, kinds: ["ontology"] });
+  const data = ontologyData(a);
+  let core: Loaded["core"] = null;
+  if (data.layer === "scenario") {
+    const row = await coreRow(ctx);
+    if (row && !row.deletedAt && row.locatorId) {
+      const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true } });
+      core = { id: row.id, def: d?.published ? (JSON.parse(d.published) as OntologyDef) : null };
+    } else core = { id: "", def: null };
+  }
+  return { a, layer: data.layer, slug: data.slug, published: data.published, draft: draftOverride ?? data.draft ?? emptyDef(), core };
+}
+
+/** 核心发布：每个场景的已发布定义对新核心再校验，新出现的错误就是被弄坏的引用处 */
+async function scenarioImpact(ctx: Context, published: OntologyDef | null, next: OntologyDef): Promise<{ id: string; name: string; issues: Issue[] }[]> {
+  const ds = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true, slug: true, published: true } });
+  const live = ds.filter((d) => d.published);
+  if (!live.length) return [];
+  const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ontology", locatorId: In(live.map((d) => d.id)), deletedAt: IsNull() }, select: { id: true, name: true, locatorId: true } });
+  const out: { id: string; name: string; issues: Issue[] }[] = [];
+  for (const asset of assets) {
+    const d = live.find((x) => x.id === asset.locatorId)!;
+    const def = JSON.parse(d.published!) as OntologyDef;
+    const opts = { layer: "scenario" as const, slug: d.slug, checkExpr };
+    const issues = newErrors(validateDef(def, { ...opts, core: published }), validateDef(def, { ...opts, core: next }));
+    if (issues.length) out.push({ id: asset.id, name: asset.name, issues });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 来源用的系统集成要存在、已发布、有这个动作（是否已连接因人而异，不在这里查） */
+async function integrationProblems(ctx: Context, def: OntologyDef): Promise<Issue[]> {
+  const sources = def.types.flatMap((t) => (t.sources ?? []).map((s) => ({ t, s })));
+  if (!sources.length) return [];
+  const rows = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "integration", deletedAt: IsNull() }, select: { id: true, locatorId: true, summary: true } });
+  const bySlug = new Map<string, { locatorId: string | null; status: string }>();
+  for (const r of rows) {
+    try {
+      const s = JSON.parse(r.summary || "{}");
+      if (typeof s.slug === "string") bySlug.set(s.slug, { locatorId: r.locatorId, status: String(s.status ?? "") });
+    } catch {
+      /* 坏数据跳过 */
+    }
+  }
+  const actionsOf = new Map<string, Set<string>>();
+  const out: Issue[] = [];
+  for (const { t, s } of sources) {
+    const path = `types.${t.name}.sources.${s.id}`;
+    const hit = bySlug.get(s.integration);
+    if (!hit) {
+      out.push(issue("integration_missing", path, msg("来源「{id}」用的系统集成「{slug}」不存在"), { id: s.id, slug: s.integration }));
+      continue;
+    }
+    if (hit.status !== "ready") {
+      out.push(issue("integration_draft", path, msg("来源「{id}」用的系统集成「{slug}」还没发布"), { id: s.id, slug: s.integration }));
+      continue;
+    }
+    if (!actionsOf.has(s.integration)) {
+      const d = hit.locatorId ? await repo(AssetIntegrations).findOne({ where: { id: hit.locatorId }, select: { id: true, config: true } }) : null;
+      let names: string[] = [];
+      try {
+        const cfg = JSON.parse(d?.config || "{}");
+        names = Array.isArray(cfg.actions) ? cfg.actions.map((x: { name?: unknown }) => String(x?.name ?? "")) : [];
+      } catch {
+        names = [];
+      }
+      actionsOf.set(s.integration, new Set(names));
+    }
+    if (!actionsOf.get(s.integration)!.has(s.action)) out.push(issue("integration_action", path, msg("来源「{id}」用的系统集成「{slug}」没有动作「{action}」"), { id: s.id, slug: s.integration, action: s.action }));
+  }
+  return out;
+}
+
+async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ check: PublishCheck; next: OntologyDef }> {
+  const changes = diffDefs(l.published, l.draft);
+  const coreDef = l.core?.def ?? null;
+  const base = definitionProblems({ layer: l.layer, slug: l.slug, published: l.published, draft: l.draft, core: coreDef, changes });
+  const problems = [...base.problems];
+  const warnings = [...base.warnings];
+  const next = finalizeDefinition(l.published, l.draft, l.layer, l.slug, coreDef);
+  problems.push(...(await integrationProblems(ctx, next)));
+  let affectedScenarios: PublishPlan["affectedScenarios"] = [];
+  if (l.layer === "core") {
+    affectedScenarios = await scenarioImpact(ctx, l.published, next);
+    for (const s of affectedScenarios)
+      for (const i of s.issues) problems.push(issue("breaks_scenario", i.path, msg("场景「{scenario}」用到的「{path}」会失效：先改场景，或和场景一起改"), { scenario: s.name, path: i.path }));
+  } else if (!l.core?.id) problems.push(issue("no_core", "", msg("共享核心不在了：先恢复共享核心")));
+  const input: PublishCheckInput = { ctx, ontology: { id: l.a.id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next, changes, core: coreDef, kind };
+  for (const fn of registered) {
+    const r = await fn(input);
+    if (r?.problems) problems.push(...r.problems);
+    if (r?.warnings) warnings.push(...r.warnings);
+  }
+  const versions = Object.fromEntries((next.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).map((m) => [m.name, m.version ?? 1]));
+  const metricVersions: PublishPlan["metricVersions"] = {};
+  for (const [name, to] of Object.entries(versions)) {
+    const before = l.published?.metrics.find((m) => !isMetricReuse(m) && m.name === name) as MetricDef | undefined;
+    metricVersions[name] = { from: before ? (before.version ?? 1) : null, to };
+  }
+  const availability = Object.fromEntries((next.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).map((m) => [m.name, m.availability ?? { live: false }]));
+  const scope = l.layer === "core" ? [l.a.id, ...(await scenarioIds(ctx))] : [l.a.id];
+  const affectedAgents = (await boundAgents(ctx, scope)).map(({ id, name }) => ({ id, name }));
+  const finalProblems = dedupe(problems);
+  const data = ontologyData(l.a);
+  return {
+    next,
+    check: {
+      ok: finalProblems.length === 0,
+      problems: finalProblems,
+      warnings: dedupe(warnings),
+      v: (data.v ?? 0) + 1,
+      draftHash: definitionHash(l.draft),
+      plan: { changes: base.classified, metricVersions, availability, affectedScenarios, affectedAgents, needsOwner: base.classified.some((c) => c.class === "owner") },
+    },
+  };
+}
+
+async function scenarioIds(ctx: Context): Promise<string[]> {
+  const ds = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true } });
+  if (!ds.length) return [];
+  return (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ontology", locatorId: In(ds.map((d) => d.id)), deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id);
+}
+
+// ── 对外 ──
+
+/** 发布前检查（不写库）：缺项、提醒、计划（变更与分类、指标版本、受影响的场景与 Agent） */
+export async function publishCheck(ctx: Context, ref: string): Promise<PublishCheck> {
+  const id = await resolveOntologyId(ctx, ref);
+  return (await runChecks(ctx, await loadFor(ctx, id, "edit"), "publish")).check;
+}
+
+function assertCanPublish(l: Loaded) {
+  if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有共享核心的管理者可以发布核心变更");
+}
+
+async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number }) {
+  await lockOntology(ctx, id);
+  const l = await loadFor(ctx, id, "edit", o.draft);
+  assertCanPublish(l);
+  const data = ontologyData(l.a);
+  if (o.expectedDraftHash !== undefined && o.expectedDraftHash !== data.draftHash)
+    fail(409, "草稿已被别人改过，请刷新后再改", undefined, { code: "conflict", details: { draftHash: data.draftHash } });
+  if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "没有要发布的改动");
+  const { check, next } = await runChecks(ctx, l, o.kind);
+  if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
+  const v = check.v;
+  const t = now();
+  const hash = definitionHash(next);
+  const { profiles: _p, reviewed: _r, ...publishedDef } = next;
+  const metricVersions = Object.fromEntries(Object.entries(check.plan.metricVersions).map(([k, x]) => [k, x.to]));
+  await repo(OntoVersions).insert({
+    id: `ontov_${randomUUID().replaceAll("-", "")}`,
+    workspaceId: ctx.workspaceId,
+    ontologyId: id,
+    v,
+    definition: JSON.stringify(publishedDef),
+    definitionHash: hash,
+    changes: JSON.stringify(check.plan.changes),
+    metricVersions: JSON.stringify(metricVersions),
+    kind: o.kind,
+    publishedBy: ctx.userId || "system",
+    publishedAt: t,
+  });
+  // 草稿 = 发布的定义（带槽位、版本）+ 原草稿的构建元数据；草稿哈希与已发布哈希相同 → 没有未发布的改动
+  const draft: OntologyDef = { ...next, ...(data.draft?.build !== undefined ? { build: data.draft.build } : {}) };
+  const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t }, "edit");
+  const input: PublishCheckInput & { v: number } = { ctx, ontology: { id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next: publishedDef, changes: check.plan.changes, core: l.core?.def ?? null, kind: o.kind, v };
+  for (const fn of afterPublish) await fn(input);
+  const bumped = Object.fromEntries(Object.entries(check.plan.metricVersions).filter(([, x]) => x.from !== null && x.from !== x.to).map(([k, x]) => [k, `${x.from} → ${x.to}`]));
+  await audit(ctx, o.kind === "rollback" ? "ontology.rollback" : o.kind === "auto_apply" ? "ontology.auto_apply" : "ontology.publish", id, {
+    name: l.a.name,
+    layer: l.layer,
+    v,
+    ...(o.fromV !== undefined ? { from: o.fromV } : {}),
+    changes: check.plan.changes.length,
+    ...(Object.keys(bumped).length ? { metrics: bumped } : {}),
+  });
+  return { v, asset, check };
+}
+
+/** 发布草稿。kind = auto_apply 由自动应用调用（M2-7） */
+export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind } = {}) {
+  const id = await resolveOntologyId(ctx, ref);
+  return transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+}
+
+/** 回滚：把版本 v 复制成草稿再发布（版本号继续递增，不倒退）；当前未发布的草稿被替换 */
+export async function rollback(ctx: Context, ref: string, v: number) {
+  const id = await resolveOntologyId(ctx, ref);
+  const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: id, v } });
+  if (!row) fail(404, "找不到这个版本");
+  const draft = JSON.parse(row!.definition) as OntologyDef;
+  return transaction(() => publishLocked(ctx, id, { kind: "rollback", draft, fromV: v }));
+}
+
+export type VersionEntry = { v: number; kind: PublishKind; definitionHash: string; publishedBy: string; publishedAt: number; changes: number; metricVersions: Record<string, number> };
+
+/** 版本列表（新的在前） */
+export async function versions(ctx: Context, ref: string): Promise<VersionEntry[]> {
+  const id = await resolveOntologyId(ctx, ref);
+  await getAsset(ctx, id, { kinds: ["ontology"], withData: false });
+  const rows = await repo(OntoVersions).find({ where: { workspaceId: ctx.workspaceId, ontologyId: id }, order: { v: "DESC" }, select: { v: true, kind: true, definitionHash: true, publishedBy: true, publishedAt: true, changes: true, metricVersions: true } });
+  const parse = <T>(s: string, d: T): T => {
+    try {
+      return JSON.parse(s) as T;
+    } catch {
+      return d;
+    }
+  };
+  return rows.map((r) => ({
+    v: Number(r.v),
+    kind: r.kind as PublishKind,
+    definitionHash: r.definitionHash,
+    publishedBy: r.publishedBy,
+    publishedAt: Number(r.publishedAt),
+    changes: parse<unknown[]>(r.changes, []).length,
+    metricVersions: parse<Record<string, number>>(r.metricVersions, {}),
+  }));
+}

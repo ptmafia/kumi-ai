@@ -60,6 +60,7 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   template: t("应用模板"),
   evalset: t("评估集"),
   review: t("评审单"),
+  ontology: t("本体"),
 };
 
 export const SCOPE_OPTIONS: { value: LibraryScope; label: string }[] = [

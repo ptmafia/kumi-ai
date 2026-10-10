@@ -29,6 +29,7 @@ import {
   MessagesSquare,
   PanelsTopLeft,
   Presentation,
+  Network,
   Server,
   Table2,
   Wrench,
@@ -55,6 +56,7 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   template: LayoutTemplate,
   evalset: ListChecks,
   review: ClipboardCheck,
+  ontology: Network,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

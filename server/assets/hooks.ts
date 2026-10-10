@@ -14,6 +14,7 @@ import { deleteSessionReferences } from "../engine/references";
 import { deleteSessionReads } from "../engine/session-reads";
 import { destroySessionSandbox } from "../engine/sandbox";
 import { onPurge, onTrash, purgeAsset } from "./repo";
+import { onPurgeOntology, onTrashOntology } from "../ontology/defs.ts";
 
 const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true });
 
@@ -114,3 +115,7 @@ onPurge("table", async (_ctx, a) => {
 onPurge("integration", async (ctx, a) => {
   await repo(IntegrationCredentials).delete({ integrationId: a.id, workspaceId: ctx.workspaceId });
 });
+
+/** 本体：进回收站前核心要先没有场景，实例与关系进入删除；彻底删除时清掉发布版本与残余实例（server/ontology/defs.ts） */
+onTrash("ontology", onTrashOntology);
+onPurge("ontology", onPurgeOntology);

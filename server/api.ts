@@ -1,5 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
-import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, withHiddenRefs } from "./store";
+import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
@@ -117,6 +117,7 @@ import { openPublicLink, openWorkspaceLink } from "./assets/links";
 import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
+import { handleOntologyApi } from "./ontology/routes";
 import { registerGauge } from "./metrics";
 import { changeMemberRole, transferOwnership } from "./members";
 import { sendInviteMail } from "./mail";
@@ -647,6 +648,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     // Agent 评估（API Key 可以用：接进 CI；受 Agent 范围限制）
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 本体：定义（草稿 / 发布 / 回滚 / 版本）、场景（server/ontology/routes.ts）
+    if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
@@ -885,6 +888,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
       if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "这个 API Key 不能修改这个资产");
       if (method === "POST" || method === "PUT") {
+        const raw = await json(req, 400_000);
+        // 本体的草稿、发布、回滚走 /api/ontology：通用接口既不能新建也不能改（包括借别的 kind 改本体资产）
+        if ((raw as { kind?: unknown })?.kind === "ontology" || (method === "PUT" && (await getAsset(ctx, parts[1], { withData: false })).kind === "ontology")) useOntologyApi();
         const b = parse(
           z.object({
             kind: z.enum([
@@ -901,7 +907,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             secret: z.string().max(12000).optional(),
           }),
           // 400 KB：Agent 的指令最长 40000 字（中文按 UTF-8 约 120 KB）再加内联的头像（256px + 64px，spec 2026-10-09-agent-create §5.1）
-          await json(req, 400_000),
+          raw,
         );
         if (["mcp", "tool", "provider"].includes(b.kind)) requireOwner(ctx);
         // 系统集成：编辑者以上就能建、能改（出站地址受校验、定义里不能有密钥）；全空间凭据只有工作空间所有者能设
@@ -977,6 +983,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "DELETE") {
         // 删除需要 manage（所有者、管理者或工作空间所有者）；被 Agent 引用的不能删（含子 Agent）
         const r = await resource(ctx, parts[1]);
+        // 本体删除进回收站、要先删场景（server/ontology/defs.ts）：走 DELETE /api/ontology/:id
+        if (r.kind === "ontology") useOntologyApi();
         await getAsset(ctx, r.id, { need: "manage", withData: false });
         await assertUnreferenced(ctx, r.id);
         // 彻底删除：各类型的清理（会话、记忆、技能文件、应用下线……）在 server/assets/hooks.ts

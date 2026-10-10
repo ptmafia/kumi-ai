@@ -247,7 +247,7 @@ export async function withHiddenRefs(ctx: Context, list: Resource[]): Promise<Re
   return list.map((r) => (r.kind === "agent" ? { ...r, hiddenRefs: agentRefIds(r.data).filter((id) => hidden.has(id)) } : r));
 }
 /** bootstrap 与 GET /resources 列出的类型：配置类。页面、文件、应用数量可以很大，按需读（资产库分页、会话的产出、详情页） */
-export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration"];
+export const CONFIG_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"];
 
 /**
  * 这个会话产出的页面、文件、应用（会话里的资产卡片用）：按资产摘要里的 sessionId 找，再按当前用户的权限过滤。
@@ -316,6 +316,7 @@ export async function resourceVersions(ctx: Context, rid: string) {
 export async function rollbackResource(ctx: Context, rid: string, version: number): Promise<Resource> {
   const current = await resource(ctx, rid);
   if (current.kind === "artifact" && current.data?.format === "app") fail(400, "应用请在版本历史里回滚");
+  if (current.kind === "ontology") useOntologyApi();
   const target = await assetVersion(ctx, rid, version);
   const data = await validateResource(ctx, current.kind, target.data, new Set([...agentRefIds(current.data), ...agentRefIds(target.data)]));
   return updateResource(ctx, rid, target.name, data);
@@ -684,8 +685,13 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
     // 来源可选，但填了就必须真的存在——否则资产详情会指向一个已删除的 Agent。
     // sessionId 不校验：会话可以归档或删除，资产不该因此失效。
     if (data.agentId) await resource(ctx, data.agentId, "agent");
-  } else fail(400, "技能请通过「上传技能」管理");
+  } else if (kind === "ontology") useOntologyApi();
+  else fail(400, "技能请通过「上传技能」管理");
   return data;
+}
+/** 本体的草稿、发布、回滚走 /api/ontology（server/ontology/routes.ts）：通用资源接口不能改它 */
+export function useOntologyApi(): never {
+  fail(400, "本体请在本体页面里编辑和发布", undefined, { code: "use_ontology_api" });
 }
 
 export type ApiKeyRecord = {

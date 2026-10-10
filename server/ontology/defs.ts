@@ -1,0 +1,480 @@
+/**
+ * 本体定义服务（计划 M1-4，设计 §1.1 / §6.1 / §6.4）：本体是配置类资产（kind = ontology，明细 asset_ontologies）。
+ * - 共享核心：每个工作空间正好一个，第一次打开自动建（应用层锁工作空间行 + 唯一索引 coreMarker 兜底）；归工作空间所有者。
+ * - 场景：任意多个；建它的人是负责人（可转移）；P0 对成员可查看、编辑者可编辑（defaultVisibility = edit，成员按角色封顶为查看）。
+ * - 草稿：整份定义或变更（ChangeOp）保存，expectedDraftHash 对不上 409 conflict（details.draftHash 是当前值）。
+ * - 发布、回滚、版本列表在 publish.ts；本体资产不进通用版本历史（VERSIONED_KINDS），版本就是 onto_versions。
+ * ontologyId（onto_versions、onto_objects 等表里的列）= 本体资产 id。
+ */
+import { In, IsNull } from "typeorm";
+import { getDataSource, isUniqueViolation, repo } from "../db/data-source.ts";
+import { AssetAgents, AssetOntologies, Assets, OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoVersions, OntoViolations } from "../db/entities.ts";
+import { ApiError, audit, fail, now, transaction, type Context } from "../store";
+import { createAsset, getAsset, listAssets, metaOf, patchAsset, trashAsset, updateAsset, workspaceOwner, type AssetMeta, type LoadedAsset } from "../assets/repo";
+import { atLeast, permissionsOf, type Level } from "../assets/acl";
+import { lockTree } from "../assets/paths";
+import { transferAsset } from "../assets/ownership";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { ChangeApplyError, applyChanges, applySettingChanges, diffDefs, normalizeChange } from "../../shared/ontology/diff.ts";
+import { isValidSlug } from "../../shared/ontology/names.ts";
+import { changeOpSchema, parseDef, parseSettings } from "../../shared/ontology/schema.ts";
+import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetData, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
+import { validTimezone } from "../../shared/ontology/validate.ts";
+import { definitionHash } from "../../shared/ontology/version.ts";
+
+export const CORE_REF = "core";
+export const CORE_SLUG = "core";
+/** 草稿（规范化 JSON）上限 */
+export const DRAFT_MAX_BYTES = 2_000_000;
+
+/** 路由里的 :id 是不是本体：资产 id（ontology_…）或别名 core */
+export const isOntologyRef = (s: string | undefined): s is string => !!s && (s === CORE_REF || /^ontology_[A-Za-z0-9]+$/.test(s));
+
+export type OntologySummary = {
+  id: string;
+  name: string;
+  description: string;
+  ownerId: string;
+  layer: Layer;
+  slug: string;
+  v: number;
+  dirty: boolean;
+  types: number;
+  metrics: number;
+  actions: number;
+  /** 场景：引用的核心类型数 */
+  uses: number;
+  publishedAt: number | null;
+  updatedAt: number;
+  permission: Level;
+};
+
+export type OntologyDetail = {
+  id: string;
+  name: string;
+  description: string;
+  ownerId: string;
+  updatedAt: number;
+  permission: Level;
+  data: OntologyAssetData;
+  canEdit: boolean;
+  canPublish: boolean;
+  counts: { types: number; links: number; constraints: number; metrics: number; actions: number; objects: number };
+  boundAgents: { id: string; name: string }[];
+  /** 场景：引用的共享核心（总是用它最新的已发布版本） */
+  core: { id: string; v: number } | null;
+};
+
+export const defaultSettings = (): OntologySettings => {
+  const r = parseSettings({});
+  if (!r.ok) throw new Error("默认设置解析失败");
+  return r.value;
+};
+
+const initialData = (layer: Layer, slug: string, draft: OntologyDef = emptyDef()): OntologyAssetData => ({
+  layer,
+  slug,
+  draft,
+  published: null,
+  v: 0,
+  draftHash: definitionHash(draft),
+  publishedHash: null,
+  settings: defaultSettings(),
+  publishedAt: null,
+});
+
+/** 资产里的 data 规范成 OntologyAssetData（description 是资产列，写回时由 describe() 带上） */
+export const ontologyData = (a: Pick<LoadedAsset, "data">): OntologyAssetData & { description?: string } => a.data as OntologyAssetData & { description?: string };
+
+// ── 读 ──
+
+/** 核心的资产行（不检查权限；含回收站里的） */
+export async function coreRow(ctx: Pick<Context, "workspaceId">) {
+  const d = await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true } });
+  if (!d) return null;
+  return repo(Assets).findOne({ where: { workspaceId: ctx.workspaceId, locatorId: d.id, kind: "ontology" } });
+}
+
+/**
+ * 确保有共享核心：没有就建一个空的（归工作空间所有者）。核心在回收站里时不另建（恢复或彻底删除后再说），返回 null。
+ * 并发：锁工作空间行后再查一次；唯一索引 (workspaceId, coreMarker) 兜底，撞了就读已有的。
+ */
+export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<AssetMeta | null> {
+  const found = await coreRow(ctx);
+  if (found) return found.deletedAt ? null : metaOf(found);
+  const ownerId = await workspaceOwner(ctx.workspaceId);
+  const sys: Context = { workspaceId: ctx.workspaceId, userId: ownerId, role: "owner", system: true };
+  try {
+    await transaction(async () => {
+      await lockTree(ctx.workspaceId);
+      if (await coreRow(ctx)) return;
+      await createAsset(sys, "ontology", translate(locale, msg("共享核心")), initialData("core", CORE_SLUG), { ownerId });
+    });
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+  }
+  const row = await coreRow(ctx);
+  if (!row) fail(500, "共享核心没建成，请重试");
+  return row!.deletedAt ? null : metaOf(row!);
+}
+
+/** :id → 资产 id（core 别名按需自动建核心） */
+export async function resolveOntologyId(ctx: Context, ref: string, locale: Locale = "zh"): Promise<string> {
+  if (ref !== CORE_REF) return ref;
+  const core = await ensureCore(ctx, locale);
+  if (!core) fail(404, "共享核心在回收站里：先恢复，或彻底删除后再重新开始");
+  return core!.id;
+}
+
+/** 读一个本体（need 默认 view；看不到 404，权限不够 403） */
+export async function getOntology(ctx: Context, ref: string, o: { need?: Level; locale?: Locale } = {}): Promise<LoadedAsset> {
+  const id = await resolveOntologyId(ctx, ref, o.locale);
+  return getAsset(ctx, id, { need: o.need ?? "view", kinds: ["ontology"] });
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+export function summaryOf(a: AssetMeta & { permission: Level }): OntologySummary {
+  const s = a.summary as Record<string, unknown>;
+  return {
+    id: a.id,
+    name: a.name,
+    description: a.description ?? "",
+    ownerId: a.ownerId,
+    layer: s.layer === "core" ? "core" : "scenario",
+    slug: str(s.slug),
+    v: num(s.v),
+    dirty: s.dirty === true,
+    types: num(s.types),
+    metrics: num(s.metrics),
+    actions: num(s.actions),
+    uses: num(s.uses),
+    publishedAt: typeof s.publishedAt === "number" ? s.publishedAt : null,
+    updatedAt: Number(a.updatedAt),
+    permission: a.permission,
+  };
+}
+
+/** 总览：核心（第一次访问时自动建）与看得到的场景（按更新时间倒序） */
+export async function listOntologies(ctx: Context, locale: Locale = "zh"): Promise<{ core: OntologySummary | null; coreTrashed: { id: string; name: string; deletedAt: number } | null; scenarios: OntologySummary[] }> {
+  const core = await ensureCore(ctx, locale);
+  const trashed = core ? null : await coreRow(ctx);
+  const all = await listAssets(ctx, { kinds: ["ontology"] });
+  const summaries = all.map(summaryOf);
+  return {
+    core: summaries.find((s) => s.layer === "core") ?? null,
+    coreTrashed: trashed?.deletedAt ? { id: trashed.id, name: trashed.name, deletedAt: Number(trashed.deletedAt) } : null,
+    scenarios: summaries.filter((s) => s.layer === "scenario").sort((a, b) => b.updatedAt - a.updatedAt),
+  };
+}
+
+/** 能发布：核心要能管理（所有者或被授予管理的成员），场景要能编辑 */
+export const canPublishOf = (layer: Layer, permission: Level) => atLeast(permission, layer === "core" ? "manage" : "edit");
+
+/** 详情：定义、权限、计数、绑定的 Agent、场景引用的核心版本 */
+export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<OntologyDetail> {
+  const data = ontologyData(a);
+  const draft = data.draft ?? emptyDef();
+  const objects = await repo(OntoObjects).count({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() } });
+  let core: OntologyDetail["core"] = null;
+  if (data.layer === "scenario") {
+    const row = await coreRow(ctx);
+    const d = row && !row.deletedAt && row.locatorId ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true } }) : null;
+    if (row && d) core = { id: row.id, v: Number(d.v) || 0 };
+  }
+  const { description: _d, ...rest } = data;
+  return {
+    id: a.id,
+    name: a.name,
+    description: a.description ?? "",
+    ownerId: a.ownerId,
+    updatedAt: Number(a.updatedAt),
+    permission: a.permission,
+    data: rest,
+    canEdit: atLeast(a.permission, "edit"),
+    canPublish: canPublishOf(data.layer, a.permission),
+    counts: {
+      types: draft.types.length,
+      links: draft.links.length,
+      constraints: draft.constraints.length,
+      metrics: draft.metrics.filter((m) => !isMetricReuse(m)).length,
+      actions: draft.actions.length,
+      objects,
+    },
+    boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
+    core,
+  };
+}
+
+/**
+ * 绑定了这些本体的 Agent（AgentConfig.ontology.ids，M1-7 加的字段）：只列调用者看得到的。
+ * 先用 LIKE 在 Agent 配置里粗筛（id 只含字母数字下划线），再解析确认。
+ */
+export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<{ id: string; name: string; ontologyIds: string[] }[]> {
+  const ids = ontologyIds.filter((x) => /^[A-Za-z0-9_]+$/.test(x));
+  if (!ids.length) return [];
+  const agents = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "agent", deletedAt: IsNull() } });
+  const byLocator = new Map(agents.filter((a) => a.locatorId).map((a) => [a.locatorId!, a]));
+  if (!byLocator.size) return [];
+  const qb = repo(AssetAgents).createQueryBuilder("d").select(["d.id", "d.config"]).where("d.id IN (:...ids)", { ids: [...byLocator.keys()] });
+  qb.andWhere(`(${ids.map((_, i) => `d.config LIKE :o${i}`).join(" OR ")})`, Object.fromEntries(ids.map((id, i) => [`o${i}`, `%"${id}"%`])));
+  const hits: { row: (typeof agents)[number]; bound: string[] }[] = [];
+  for (const d of await qb.getMany()) {
+    let bound: string[] = [];
+    try {
+      const cfg = JSON.parse(d.config || "{}");
+      bound = Array.isArray(cfg?.ontology?.ids) ? cfg.ontology.ids.filter((x: unknown) => typeof x === "string" && ids.includes(x)) : [];
+    } catch {
+      bound = [];
+    }
+    const row = byLocator.get(d.id);
+    if (row && bound.length) hits.push({ row, bound });
+  }
+  const perms = ctx.system ? null : await permissionsOf(ctx, hits.map((h) => h.row));
+  return hits
+    .filter((h) => !perms || atLeast(perms.get(h.row.id) ?? "none", "view"))
+    .map((h) => ({ id: h.row.id, name: h.row.name, ontologyIds: h.bound }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ── 写 ──
+
+/** 写之前锁住资产行（pg / mysql；sqlite 的事务本身串行），之后的读拿到的是最新值 */
+export async function lockOntology(ctx: Context, id: string): Promise<void> {
+  if (getDataSource().options.type !== "better-sqlite3")
+    await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id, ws: ctx.workspaceId }).getOne();
+}
+
+/** 写回资产（明细 + 列表摘要）；data 带 description，资产的描述列不被清掉 */
+export async function writeOntology(ctx: Context, a: LoadedAsset, next: Partial<OntologyAssetData>, need: Level = "edit"): Promise<LoadedAsset> {
+  return updateAsset(ctx, a.id, { data: { ...ontologyData(a), description: a.description ?? "", ...next } }, { need });
+}
+
+export function assertDraftHash(data: OntologyAssetData, expected: string | undefined) {
+  if (expected !== undefined && expected !== data.draftHash)
+    fail(409, "草稿已被别人改过，请刷新后再改", undefined, { code: "conflict", details: { draftHash: data.draftHash } });
+}
+
+/** 形状不对：400，details.issues 是问题清单（message 是源文案，界面翻译） */
+export function parseDefinitionOrFail(raw: unknown): OntologyDef {
+  const r = parseDef(raw);
+  if (!r.ok) fail(400, "定义的格式不对", undefined, { code: "invalid_definition", details: { issues: r.issues } });
+  const def = (r as { ok: true; value: OntologyDef }).value;
+  if (Buffer.byteLength(JSON.stringify(def)) > DRAFT_MAX_BYTES) fail(400, "定义太大了：最多 {n} MB", { n: DRAFT_MAX_BYTES / 1_000_000 });
+  return def;
+}
+
+export function parseChangesOrFail(raw: unknown): ChangeOp[] {
+  if (!Array.isArray(raw)) fail(400, "变更要是数组");
+  const out: ChangeOp[] = [];
+  for (const [i, c] of (raw as unknown[]).entries()) {
+    const r = changeOpSchema.safeParse(c);
+    if (!r.success) fail(400, "第 {n} 条变更的格式不对", { n: i + 1 }, { code: "invalid_change" });
+    out.push(normalizeChange(r.data as ChangeOp));
+  }
+  return out;
+}
+
+/** 构建元数据（构建进度、画像、评审结论）：导入的定义里没有时沿用原草稿的 */
+const keepBuildMeta = (next: OntologyDef, prev: OntologyDef | null): OntologyDef => {
+  const out = { ...next };
+  for (const k of ["build", "profiles", "reviewed"] as const) if (out[k] === undefined && prev?.[k] !== undefined) (out as Record<string, unknown>)[k] = prev[k];
+  return out;
+};
+
+export type DraftInput = { changes?: unknown; definition?: unknown; expectedDraftHash?: string };
+
+/**
+ * 保存草稿：整份定义（definition）或一组变更（changes，setting 类变更改设置）。草稿可以暂时不合法（发布时检查），
+ * 只要求形状对。expectedDraftHash 不传时不做乐观锁（内部调用）；接口层要求必传。
+ * 返回新资产与相对原草稿的差异。
+ */
+export async function saveDraft(ctx: Context, ref: string, input: DraftInput): Promise<{ asset: LoadedAsset; changes: ChangeOp[] }> {
+  const id = await resolveOntologyId(ctx, ref);
+  // 先在事务外解析（纯计算）：sqlite 的事务持进程锁，事务里只做数据库操作
+  const definition = input.definition !== undefined ? parseDefinitionOrFail(input.definition) : null;
+  const changes = input.changes !== undefined ? parseChangesOrFail(input.changes) : [];
+  if (!definition && input.changes === undefined) fail(400, "要给 definition 或 changes");
+  return transaction(async () => {
+    await lockOntology(ctx, id);
+    const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
+    const data = ontologyData(a);
+    assertDraftHash(data, input.expectedDraftHash);
+    const prev = data.draft ?? emptyDef();
+    let draft: OntologyDef;
+    let settings = data.settings ?? defaultSettings();
+    if (definition) draft = keepBuildMeta(definition, prev);
+    else {
+      try {
+        draft = applyChanges(prev, changes.filter((c) => c.kind !== "setting"));
+      } catch (e) {
+        if (e instanceof ChangeApplyError) throw new ApiError(400, e.message, { params: e.params, code: "change_conflict" });
+        throw e;
+      }
+      const settingChanges = changes.filter((c) => c.kind === "setting");
+      if (settingChanges.length) settings = await changeSettings(ctx, a, applySettingChanges(settings, settingChanges));
+    }
+    if (Buffer.byteLength(JSON.stringify(draft)) > DRAFT_MAX_BYTES) fail(400, "定义太大了：最多 {n} MB", { n: DRAFT_MAX_BYTES / 1_000_000 });
+    const asset = await writeOntology(ctx, a, { draft, draftHash: definitionHash(draft), settings });
+    return { asset, changes: diffDefs(prev, draft) };
+  });
+}
+
+/** 导入整份定义成为草稿（返回相对原草稿的差异，界面据此显示改了什么） */
+export async function importDefinition(ctx: Context, ref: string, definition: unknown, expectedDraftHash?: string) {
+  const out = await saveDraft(ctx, ref, { definition, expectedDraftHash });
+  await audit(ctx, "ontology.import", out.asset.id, { name: out.asset.name, changes: out.changes.length });
+  return out;
+}
+
+/** 导出：不给 v 是当前草稿，给 v 是那个已发布版本。去掉构建元数据（画像、评审、进度） */
+export async function exportDefinition(ctx: Context, ref: string, v?: number): Promise<{ format: "kumi.ontology/1"; name: string; layer: Layer; slug: string; v: number | null; definitionHash: string; definition: OntologyDef }> {
+  const a = await getOntology(ctx, ref);
+  const data = ontologyData(a);
+  let def: OntologyDef;
+  if (v === undefined) def = data.draft ?? emptyDef();
+  else {
+    const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, v } });
+    if (!row) fail(404, "找不到这个版本");
+    def = JSON.parse(row!.definition) as OntologyDef;
+  }
+  const { build: _b, profiles: _p, reviewed: _r, ...definition } = def;
+  return { format: "kumi.ontology/1", name: a.name, layer: data.layer, slug: data.slug, v: v ?? null, definitionHash: definitionHash(definition), definition };
+}
+
+/** 设置变更：校验时区、币种；改个人信息名单只有工作空间所有者能做（记审计） */
+async function changeSettings(ctx: Context, a: LoadedAsset, next: OntologySettings): Promise<OntologySettings> {
+  const r = parseSettings(next);
+  if (!r.ok) fail(400, "设置的格式不对", undefined, { code: "invalid_settings", details: { issues: r.issues } });
+  const s = (r as { ok: true; value: OntologySettings }).value;
+  if (!validTimezone(s.timezone)) fail(400, "时区「{tz}」不认识", { tz: s.timezone });
+  if (!/^[A-Z]{3}$/.test(s.currency)) fail(400, "币种要是三位大写字母代码（例如 CNY）");
+  const before = ontologyData(a).settings?.piiAccess ?? [];
+  const after = s.piiAccess ?? [];
+  if (JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort())) {
+    if (ctx.role !== "owner" || ctx.apiKeyId) fail(403, "只有工作空间所有者可以修改能查看个人信息的人");
+    await audit(ctx, "ontology.pii_access", a.id, { name: a.name, count: after.length });
+  }
+  return s;
+}
+
+export type OntologyPatch = { name?: string; description?: string; settings?: Partial<OntologySettings>; ownerId?: string };
+
+/** 改名称 / 说明 / 设置 / 负责人（负责人只有场景能转移） */
+export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch): Promise<LoadedAsset> {
+  const id = await resolveOntologyId(ctx, ref);
+  let a = await getAsset(ctx, id, { kinds: ["ontology"] });
+  const layer = ontologyData(a).layer;
+  const scenario = layer === "scenario";
+  if (p.ownerId !== undefined && !scenario) fail(400, "共享核心归工作空间所有者，不能转移");
+  if (p.name !== undefined || p.description !== undefined) {
+    const name = p.name?.trim();
+    if (p.name !== undefined && !name) fail(400, "名称不能为空");
+    a = await patchAsset(ctx, id, { ...(name ? { name } : {}), ...(p.description !== undefined ? { description: p.description } : {}) });
+    await audit(ctx, scenario ? "ontology.scenario.update" : "ontology.update", id, { name: a.name });
+  }
+  if (p.settings !== undefined) {
+    a = await transaction(async () => {
+      await lockOntology(ctx, id);
+      const cur = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
+      const settings = await changeSettings(ctx, cur, { ...(ontologyData(cur).settings ?? defaultSettings()), ...p.settings } as OntologySettings);
+      return writeOntology(ctx, cur, { settings });
+    });
+    await audit(ctx, "ontology.settings", id, { name: a.name });
+  }
+  if (p.ownerId !== undefined) {
+    await transferAsset(ctx, id, { toUserId: p.ownerId, keepAccess: true });
+    await audit(ctx, "ontology.scenario.transfer", id, { name: a.name, to: p.ownerId, agents: (await boundAgents({ ...ctx, system: true }, [id])).length });
+  }
+  return getAsset(ctx, id, { kinds: ["ontology"] });
+}
+
+export type ScenarioInput = { name: string; slug: string; description?: string; uses?: string[] };
+
+/** 新建场景：标识工作空间内唯一（唯一索引兜底）；uses 只能引用核心已发布的类型 */
+export async function createScenario(ctx: Context, input: ScenarioInput, locale: Locale = "zh"): Promise<LoadedAsset> {
+  if (ctx.role === "viewer" || ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
+  const name = input.name.trim();
+  if (!name) fail(400, "名称不能为空");
+  if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
+  const uses = [...new Set(input.uses ?? [])];
+  if (uses.length) {
+    const core = await ensureCore(ctx, locale);
+    const published = core ? await publishedOf(core.id) : null;
+    const known = new Set((published?.types ?? []).map((t) => t.name));
+    const missing = uses.filter((u) => !known.has(u));
+    if (missing.length) fail(400, "共享核心里还没有已发布的类型：{names}", { names: missing.join("、") });
+  }
+  const draft: OntologyDef = { ...emptyDef(), uses };
+  let created: LoadedAsset;
+  try {
+    created = await transaction(async () => {
+      await lockTree(ctx.workspaceId);
+      if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+      return createAsset(ctx, "ontology", name, { ...initialData("scenario", input.slug, draft), description: input.description ?? "" });
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+    throw e;
+  }
+  await audit(ctx, "ontology.scenario.create", created!.id, { name, slug: input.slug });
+  return created!;
+}
+
+/** 已发布定义（明细行；没发布过是 null） */
+export async function publishedOf(ontologyId: string): Promise<OntologyDef | null> {
+  const a = await repo(Assets).findOne({ where: { id: ontologyId }, select: { locatorId: true } });
+  if (!a?.locatorId) return null;
+  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, published: true } });
+  return d?.published ? (JSON.parse(d.published) as OntologyDef) : null;
+}
+
+/** 删除（进回收站，30 天）：要能管理；核心要先删掉全部场景（onTrash 钩子检查） */
+export async function deleteOntology(ctx: Context, ref: string): Promise<void> {
+  const id = await resolveOntologyId(ctx, ref);
+  const a = await getAsset(ctx, id, { need: "manage", kinds: ["ontology"] });
+  const layer = ontologyData(a).layer;
+  const agents = (await boundAgents({ ...ctx, system: true }, [id])).length;
+  await trashAsset(ctx, id);
+  await audit(ctx, layer === "scenario" ? "ontology.scenario.delete" : "ontology.delete", id, { name: a.name, agents });
+}
+
+// ── 回收站与彻底删除（server/assets/hooks.ts 登记） ──
+
+async function layerOf(a: Pick<AssetMeta, "locatorId">): Promise<Layer | null> {
+  if (!a.locatorId) return null;
+  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, layer: true } });
+  return d ? (d.layer === "core" ? "core" : "scenario") : null;
+}
+
+/** 还没删的场景（不在回收站） */
+async function liveScenarios(workspaceId: string): Promise<number> {
+  const ds = await repo(AssetOntologies).find({ where: { workspaceId, layer: "scenario" }, select: { id: true } });
+  if (!ds.length) return 0;
+  return repo(Assets).count({ where: { workspaceId, kind: "ontology", locatorId: In(ds.map((d) => d.id)), deletedAt: IsNull() } });
+}
+
+/** 进回收站：核心要求先没有场景；实例、关系立即进入删除（软删，保留期任务 30 天后彻底删除），扩展值直接删除 */
+export async function onTrashOntology(ctx: Context, a: AssetMeta): Promise<void> {
+  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除共享核心");
+  const t = now();
+  await repo(OntoObjects).update({ workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() }, { deletedAt: t, deletedReason: "ontology_deleted" });
+  await repo(OntoLinks).update({ workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() }, { deletedAt: t });
+  await repo(OntoExtensions).delete({ workspaceId: ctx.workspaceId, ontologyId: a.id });
+}
+
+/** 彻底删除：发布版本、实例、关系、扩展值、违反记录、实例版本 */
+export async function onPurgeOntology(ctx: Context, a: AssetMeta): Promise<void> {
+  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除共享核心");
+  await transaction(async () => {
+    const ws = ctx.workspaceId;
+    const objects = await repo(OntoObjects).find({ where: { workspaceId: ws, ontologyId: a.id }, select: { id: true } });
+    for (let i = 0; i < objects.length; i += 500) await repo(OntoObjectVersions).delete({ workspaceId: ws, objectId: In(objects.slice(i, i + 500).map((o) => o.id)) });
+    await repo(OntoViolations).delete({ workspaceId: ws, ontologyId: a.id });
+    await repo(OntoLinks).delete({ workspaceId: ws, ontologyId: a.id });
+    await repo(OntoExtensions).delete({ workspaceId: ws, ontologyId: a.id });
+    await repo(OntoObjects).delete({ workspaceId: ws, ontologyId: a.id });
+    await repo(OntoVersions).delete({ workspaceId: ws, ontologyId: a.id });
+  });
+}

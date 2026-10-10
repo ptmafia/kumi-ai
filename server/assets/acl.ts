@@ -21,8 +21,8 @@ export const atLeast = (have: Level, need: Level) => rank(have) >= rank(need);
 const maxLevel = (a: Level, b: Level): Level => (rank(a) >= rank(b) ? a : b);
 const minLevel = (a: Level, b: Level): Level => (rank(a) <= rank(b) ? a : b);
 
-/** 配置类资产：工作空间所有者总能管理（团队的 Agent、技能、连接、模型、记忆、系统集成） */
-export const CONFIG_LIKE = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration"];
+/** 配置类资产：工作空间所有者总能管理（团队的 Agent、技能、连接、模型、记忆、系统集成、本体） */
+export const CONFIG_LIKE = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"];
 
 export type AclAsset = Pick<AssetRow, "id" | "kind" | "ownerId" | "visibility"> & { summary: string | Record<string, unknown> };
 

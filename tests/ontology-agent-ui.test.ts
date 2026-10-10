@@ -50,6 +50,10 @@ test("步骤名：参数阶段与结果阶段", () => {
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, JSON.stringify({ candidates: [{ _oid: "o1", typeTitle: "营销活动" }] })), "查找了「双 11」· 1 个营销活动");
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, JSON.stringify({ candidates: [{ typeTitle: "营销活动" }, { typeTitle: "广告活动" }] })), "查找了「双 11」· 2 个候选");
   assert.equal(ontologyStepName("resolve_entity", { text: "x" }, JSON.stringify({ candidates: [] })), "查找了「x」· 没有找到");
+  // confident（唯一精确命中）：写选了哪个，不写候选数（M1-11 走查：「5 个候选」让人以为还要选）
+  const confident = JSON.stringify({ confident: true, candidates: [{ _oid: "o1", typeTitle: "营销活动", title: "双 11" }, { typeTitle: "广告活动", title: "双11 Meta m1" }] });
+  assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, confident), "查找了「双 11」· 营销活动「双 11」");
+  assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, confident, "en"), 'Looked for "双 11" · marketing initiative "双 11"'.replace("marketing initiative", "营销活动"));
   const rows = Array.from({ length: 14 }, (_, i) => ({ _oid: `c${i}` }));
   assert.equal(ontologyStepName("query_objects", { type: "campaign" }, "[step:call_1]\n" + JSON.stringify({ typeTitle: "广告活动", mode: "live", rows })), "查询了 广告活动 · 14 条 · 实时");
   assert.equal(ontologyStepName("query_objects", { type: "marketing_initiative" }, JSON.stringify({ typeTitle: "营销活动", mode: "stored", rows: rows.slice(0, 1), truncated: true })), "查询了 营销活动 · 1 条 · 人工维护 · 已截断");

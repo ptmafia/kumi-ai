@@ -619,6 +619,7 @@ const dict: Record<string, string> = {
   "查找了「{text}」· 没有找到": "「{text}」を検索 · 見つかりません",
   "查找了「{text}」· {n} 个{type}": "「{text}」を検索 · {type} {n} 件",
   "查找了「{text}」· {n} 个候选": "「{text}」を検索 · 候補 {n} 件",
+  "查找了「{text}」· {type}「{title}」": "「{text}」を検索 · {type}「{title}」",
   "查询 {type}": "{type}を照会",
   "查询对象": "オブジェクトを照会",
   "查询了 {type}": "{type}を照会",

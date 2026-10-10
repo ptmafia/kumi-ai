@@ -619,6 +619,7 @@ const dict: Record<string, string> = {
   "查找了「{text}」· 没有找到": "Looked for \"{text}\" · nothing found",
   "查找了「{text}」· {n} 个{type}": "Looked for \"{text}\" · {n} × {type}",
   "查找了「{text}」· {n} 个候选": "Looked for \"{text}\" · {n} candidates",
+  "查找了「{text}」· {type}「{title}」": "Looked for \"{text}\" · {type} \"{title}\"",
   "查询 {type}": "Query {type}",
   "查询对象": "Query objects",
   "查询了 {type}": "Queried {type}",

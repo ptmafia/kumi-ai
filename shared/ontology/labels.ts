@@ -110,6 +110,9 @@ export function ontologyStepName(toolName: string, args: Record<string, unknown>
     if (!r || !Array.isArray(r.candidates)) return text ? tr(msg("查找「{text}」"), { text }) : tr(msg("查找对象"));
     const list = r.candidates as { typeTitle?: string }[];
     if (!list.length) return tr(msg("查找了「{text}」· 没有找到"), { text });
+    // 唯一精确命中：Agent 直接用第一个，步骤名写选了哪个
+    const top = list[0] as { typeTitle?: string; title?: string };
+    if (r.confident === true && str(top.title)) return tr(msg("查找了「{text}」· {type}「{title}」"), { text, type: str(top.typeTitle), title: str(top.title) });
     const types = [...new Set(list.map((c) => str(c.typeTitle)).filter(Boolean))];
     return types.length === 1
       ? tr(msg("查找了「{text}」· {n} 个{type}"), { text, n: list.length, type: types[0] })

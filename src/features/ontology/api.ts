@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api, del, patch, post, workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { saveDraft as saveInputDraft } from "@/features/conversation/drafts";
-import { assistantLanding } from "@/features/connections/integrations/assistantEntry";
+import { assistantLanding, refreshAgentList } from "@/features/connections/integrations/assistantEntry";
 import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
@@ -101,6 +101,7 @@ export async function openOntologyAssistant(refresh: () => Promise<void> | void 
     const { agentId } = await post<{ agentId: string }>("/ontology/assistant", {});
     const landing = assistantLanding(workspaceId, agentId, prefill);
     if (landing.draft) saveInputDraft(landing.draft.key, landing.draft.text);
+    refreshAgentList();
     await Promise.resolve(refresh()).catch(() => {});
     go(landing.route);
   } catch (e) {

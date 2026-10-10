@@ -9,7 +9,7 @@ import { saveDraft } from "@/features/conversation/drafts";
 import { safeExternalUrl } from "@/lib/url";
 import { t } from "@/lib/i18n";
 import { mergeConnections, type Connection, type ConnectionMap, type CredentialScope } from "./model";
-import { assistantLanding } from "./assistantEntry";
+import { assistantLanding, refreshAgentList } from "./assistantEntry";
 
 /** OAuth 回调落地页与本站页面之间的通知频道（同源才收得到；落地页见 server/api.ts 的 oauthPage） */
 export const OAUTH_CHANNEL = "kumi-integration-oauth";
@@ -114,6 +114,7 @@ export async function openIntegrationAssistant(refresh: () => Promise<void>, pre
     const { agentId } = await post<{ agentId: string }>("/integrations/assistant", {});
     const landing = assistantLanding(workspaceId, agentId, prefill);
     if (landing.draft) saveDraft(landing.draft.key, landing.draft.text);
+    refreshAgentList();
     await refresh().catch(() => {});
     go(landing.route);
   } catch (e) {

@@ -164,8 +164,8 @@ test("itemMeta：类型 + 文件名 / 行数 / 下线状态", () => {
 test("AssistantText：给了 onSave 才显示「存到资产库」", async () => {
   const { AssistantText } = await import("../src/features/conversation/Messages.tsx");
   const base = { markdown: "你好", streaming: false, createdAt: 1, showTokens: false };
-  // 按钮带文字（日文评审 #13）
-  assert.match(renderToStaticMarkup(h(AssistantText, { ...base, onSave: () => {} })), /<button[^>]*>.*存到资产库<\/button>/);
+  // 按钮带文字（日文评审 #13）；文字包在 span 里，回复窄于 36rem 时只留图标、文字给读屏（第七轮走查）
+  assert.match(renderToStaticMarkup(h(AssistantText, { ...base, onSave: () => {} })), /<button[^>]*>.*<span class="[^"]*sr-only[^"]*">存到资产库<\/span><\/button>/);
   assert.doesNotMatch(renderToStaticMarkup(h(AssistantText, base)), /存到资产库/);
   // 存过的：显示「已保存」，不再是「存到资产库」；最后一段回复的「重新生成」在同一行
   const saved = renderToStaticMarkup(h(AssistantText, { ...base, onSave: () => {}, saved: true, onRegenerate: () => {} }));

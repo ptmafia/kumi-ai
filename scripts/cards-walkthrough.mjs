@@ -13,6 +13,7 @@
 //   4. 在 1280×800、1280×640 与窄屏（390×844）、中英日三种语言下做几何检查并截图：
 //      页面与正文列不横向滚动；卡片在正文列内；卡片里的文字不被裁掉（只有带 title 的 truncate 单行可以省略）；
 //      图表宽度等于容器、图例不溢出；1280×640 下确认卡的主按钮在卡片比视口高时仍可点（吸底）。
+//      回复下面的操作行不出窗口与正文列、按钮不用滑动就整个看得见（另在 420×860 与 1280×800 × 中英日各查一次并截图）。
 // 用法：npm run build && node scripts/cards-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、CARDS_WALK_OUT（默认 /tmp/kumi-cards-walkthrough/<时间戳>）
 import { spawn } from "node:child_process";
@@ -473,6 +474,33 @@ try {
       await shot(`分栏-${l}`);
     });
   }
+  // 第七轮真实模型走查：回复下面的操作行（复制、存到资产库、重新生成、评估…）在 420×860 不出窗口、按钮不用滑动就整个看得见
+  // （walkthrough-geometry.mjs 的操作行检查），1280×800 照旧带文字；中英日各截一张
+  if (SECTIONS.has("cards")) {
+    for (const l of LOCALES) {
+      await setLocale(l);
+      for (const [w, h] of [[420, 860], [1280, 800]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await step(`回复操作行-${l}-${w}x${h}`, async () => {
+          await page.goto(base + `/#/c/${sid}`);
+          await page.reload();
+          const row = page.locator('[data-message-actions="true"]').last();
+          await row.waitFor({ timeout: 15000 });
+          await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          await page.waitForTimeout(300);
+          checks++;
+          for (const b of await page.evaluate(geometry)) if (!errors.includes(`[回复操作行-${l}-${w}x${h}] ${b}`)) errors.push(`[回复操作行-${l}-${w}x${h}] ${b}`);
+          const labels = await row.evaluate((el) => [...el.querySelectorAll("button")].map((b) => b.innerText.trim()));
+          if (labels.length < 4) throw new Error("最后一条回复的操作行少了按钮：" + labels.join(" / "));
+          // 桌面照旧带文字；窄处只留图标（文字在读屏里）
+          if (w >= 1280 && labels.some((x) => !x)) throw new Error("1280 宽时操作行的按钮没有文字：" + labels.join(" / "));
+          await shot(`回复操作行-${l}-${w}x${h}`);
+        });
+      }
+    }
+    await setLocale(LOCALES.at(-1));
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   // 设计走查 C-02：离开底部时「回到最新」在输入框底栏里，不浮在滚动区上——
   // 把每张卡片的底边贴到滚动区底边，滚动区里看得见的卡片按钮都不被任何东西盖住，「回到最新」与滚动区不相交
   for (const vp of VIEWPORTS) {

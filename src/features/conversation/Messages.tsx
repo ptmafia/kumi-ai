@@ -20,6 +20,9 @@ import { t } from "@/lib/i18n";
 const actionButton =
   "inline-flex h-6 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
+/** 回复操作行的按钮文字：回复窄于 36rem（420px 宽的窗口、开着右侧分栏）时只留图标，文字给读屏；token 数同时收进时间的悬停提示 */
+const narrowLabel = "@max-[36rem]/reply:sr-only";
+
 const hoverMeta =
   "flex items-center gap-1 text-caption text-ink-3 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100";
 
@@ -386,7 +389,7 @@ export const AssistantText = memo(function AssistantText({
   }, [markdown, streaming]);
   const rehype = streaming ? [rehypeChunks(chunks.current)] : NO_PLUGINS;
   return (
-    <div className="group" data-streaming={streaming ? "" : undefined}>
+    <div className="group @container/reply" data-streaming={streaming ? "" : undefined}>
       <div className="prose-chat">
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehype} components={markdownComponents} urlTransform={urlTransform}>
           {markdown}
@@ -394,6 +397,8 @@ export const AssistantText = memo(function AssistantText({
       </div>
       {/* 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）。
           不换行（第三轮走查：420px 宽时「评估…」单独掉到第二行）：放不下时整行横向滑动，边缘淡出提示还有内容。
+          回复本身窄于 36rem 时按钮只留图标（文字留给读屏）、token 数收进时间的悬停提示：第三轮之后行里多了「用时」，420px 宽时「存到资产库」被淡出裁掉、
+          「重新生成」「评估…」只能靠滑动（滚动条是藏起来的，鼠标几乎发现不了）——第七轮真实模型走查。
           固定高度、流式中就占好位置（看不见、不可点）：完成那一刻下面的内容不跳（docs/ui-patterns.md「运行中与等待」） */}
       <div
         data-message-actions={streaming ? "reserved" : true}
@@ -406,7 +411,7 @@ export const AssistantText = memo(function AssistantText({
       >
         {!streaming && (
           <>
-            <span className="whitespace-nowrap tabular-nums" title={formatFullTime(createdAt)}>
+            <span className="whitespace-nowrap tabular-nums" title={showTokens && tokens ? `${formatFullTime(createdAt)} · ${formatTokens(tokens)} tokens` : formatFullTime(createdAt)}>
               {formatTime(createdAt)}
             </span>
             {durationMs !== undefined && (
@@ -414,24 +419,24 @@ export const AssistantText = memo(function AssistantText({
                 · {t("用时 {time}", { time: formatDuration(durationMs) })}
               </span>
             )}
-            {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums">· {formatTokens(tokens)} tokens</span> : null}
-            <CopyButton text={markdown} />
+            {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span> : null}
+            <CopyButton text={markdown} labelClassName={narrowLabel} />
             {onSave &&
               (saved ? (
                 <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>
                   <BookmarkCheck className="size-3.5 fill-current" />
-                  {t("已保存")}
+                  <span className={narrowLabel}>{t("已保存")}</span>
                 </button>
               ) : (
                 <button type="button" onClick={onSave} className={actionButton}>
                   <BookmarkPlus className="size-3.5" />
-                  {t("存到资产库")}
+                  <span className={narrowLabel}>{t("存到资产库")}</span>
                 </button>
               ))}
             {onRegenerate && (
               <button type="button" onClick={onRegenerate} className={actionButton}>
                 <RotateCcw className="size-3.5" />
-                {t("重新生成")}
+                <span className={narrowLabel}>{t("重新生成")}</span>
               </button>
             )}
             {(onEvaluate || onAddToEvalSet) && (
@@ -439,7 +444,7 @@ export const AssistantText = memo(function AssistantText({
                 <DropdownMenuTrigger asChild>
                   <button type="button" className={actionButton}>
                     <Gauge className="size-3.5" />
-                    {t("评估…")}
+                    <span className={narrowLabel}>{t("评估…")}</span>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-44">

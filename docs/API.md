@@ -141,6 +141,10 @@
 - `auth: { type: "aws_sigv4", aws: { region, service } }`：基础地址是 `<服务>.<区域>.amazonaws.com` 时区域必须一致。每次调用签 `X-Amz-Date`、`X-Amz-Security-Token`（有 Session Token 时）、`Authorization`；S3 另带 `X-Amz-Content-Sha256`。
 - 连接状态（`/connection`、`/connections`）在声明了额外请求头时多两项：`headers: { 头名: 是否已填 }`（任何角色看到的都只有是否）、`authorized`（主认证本身齐了没有）；`connected` 要求必填的头也填了。必填的头没填时调用 409 `integration_not_connected`，说明里带头名。
 
+固定参数：动作参数 schema 里写了 `const` 的参数（含嵌套对象里的），每次调用一律按 `const` 发出——不论调用方是 Agent 工具、应用、试调用还是预览查数，传了别的值或没传都会被覆盖（`server/integrations/schema.ts` 的 `applyConstInputs`）。Shopify 的读动作靠它把 GraphQL 查询固定住，不能借读动作发 mutation。
+
+标准读动作（给本体用）：Meta 广告、Google Ads、Shopify、GA4 的集成由集成构建助手按固定的动作名、路径和参数建（`list_ad_accounts` / `list_campaigns` / `get_insights`；`list_accessible_customers` / `search`；`get_shop` / `list_orders` / `list_customers` / `list_products` / `count_orders`；`run_report`），本体的映射包只引用这些名字。约定的唯一出处是 `shared/ontology/standard-actions.ts`，写法见内置技能 integration-creator 的 `references/`（meta.md、google.md、shopify.md、ga4.md）。
+
 不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
 
 ## 会话与运行

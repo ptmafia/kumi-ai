@@ -49,7 +49,7 @@
 
 - 场景**引用**核心类型（`uses: ["person", "order", "campaign"]`），引用了才看得到、才能在自己的关系、指标、动作里用。
 - 命名：核心类型用短名（`campaign`）；场景类型自动带场景标识前缀（`big_promo.initiative`），工作空间内全局唯一，实例存储里不会撞名。指标同理：`roas`（核心）/ `big_promo.roas`（场景）。
-- 每个本体的定义有 `draft`（编辑中）与 `published`（生效中，带版本号 `v`，从 1 递增）。发布 = 把草稿冻结成新版本，快照进 `onto_versions`（不可改），资产版本历史照常记。回滚 = 把某个旧版本复制成草稿再发布（版本号继续递增，不倒退）。
+- 每个本体的定义有 `draft`（编辑中）与 `published`（生效中，带版本号 `v`，从 1 递增）。发布 = 把草稿冻结成新版本，快照进 `onto_versions`（不可改）。本体**不进**资产库的通用版本历史（`VERSIONED_KINDS`）——草稿保存频繁，进去会挤掉 20 条历史；版本历史就是 `onto_versions`，通用的 `/resources/:id/rollback` 与 `/resources` 增改对本体返回 400（`code: "use_ontology_api"`）。回滚 = 把某个旧版本复制成草稿再发布（版本号继续递增，不倒退）。
 - 场景总是用核心的**最新已发布版本**；核心发布前检查会不会弄坏某个场景（§1.9）。
 - 设置：核心上 `autoApply`（§3.7）、`piiAccess`（§6.2）、同步默认值；场景上 `autoApply`。
 - 定义里**没有密钥、没有实例数据**（实例在实例存储里，§1.7）。
@@ -87,7 +87,7 @@
   "titleProperty": "name",                  // 列表、卡片、resolve_entity 显示用
   "timeProperty": null,                     // event 必填：事件发生时间（指标的时间维度默认用它）
   "properties": [
-    { "name": "platform", "title": "平台", "type": "single_select", "options": ["meta", "google_ads"], "required": true },
+    { "name": "platform", "title": "平台", "type": "single_select", "options": ["meta", "google_ads"], "required": true, "synonyms": ["渠道", "channel"] },
     { "name": "external_id", "title": "平台 ID", "type": "text", "required": true },
     { "name": "name", "title": "名称", "type": "text", "required": true, "index": true },
     { "name": "status", "title": "状态", "type": "single_select", "options": ["active", "paused", "archived"], "index": true },
@@ -106,6 +106,7 @@
   - `phone`：E.164 规范化；
   - `identifier`：外部 ID，按字符串存、区分大小写、不做数字转换（订单号「00123」不能变成 123）。
 - 标记：`required`、`unique`、`index`（进索引槽位，§1.7.2）、`maxLength`、`options`、`currency`、`min` / `max`、`pattern`（正则，RE2 子集，≤ 200 字符）、`renamedFrom`。
+- **属性也有 `synonyms`**（和类型、指标一样）：用户的叫法对上属性。P0 用平台代替渠道：`platform` 的同义词写「渠道 / 平台 / channel」，「各渠道 ROAS」就对上 `groupBy: ["platform"]`；渠道类型（paid_social 等）放到 P1。
 - **个人信息分级 `pii`**（决定存法与可见性，§6.2）：
   - `none`（默认）；
   - `contact`：可以直接联系到人的值（邮箱、手机、地址、OpenID）。**落盘时只存加盐哈希**（`sha256(工作空间盐 + 规范化值)`），原值不落盘；需要原值的动作在执行时由服务端从来源实时取（§4.4）。
@@ -131,7 +132,9 @@
     "status": { "path": "/status", "lower": true },
     "daily_budget": { "path": "/daily_budget", "scale": 0.01 }
   },
-  "page": { "style": "cursor", "param": "after", "next": "/paging/cursors/after" },   // cursor | page | offset | link_header | none
+  "page": { "style": "cursor", "param": "/after", "next": "/paging/cursors/after", "hasNext": "/paging/next", "size": { "param": "/limit", "value": 100 } },
+                                            // cursor | page | offset | link_header | none；param 是指向 input 的 JSON Pointer（Shopify GraphQL 的游标在 /variables/after）
+  "rangeChunkDays": 7,                      // 可选：按日期切块调用（每块算一页、计入调用上限），Google Ads search 每页固定 10,000 行，切块避免单次响应超过 256 KB
   "filters": { "name": { "contains": "filtering" } },  // 可以下推到来源的筛选（实时查询用）；没写的在 Kumi 里过滤
   "incremental": { "param": "updated_since", "from": "_sourceUpdatedAt", "lookbackDays": 0 },  // 增量同步，§2.2
   "deletes": "full_scan"                    // 来源删了怎么知道：full_scan（定期全量比对）| flag（记录里有删除标记，写 path）| none
@@ -139,6 +142,8 @@
 ```
 
 - `map` 里的表达式只有取值、常量、`lower` / `trim` / `scale` / `split` / `parseDate` / `regex`（取第一个分组）/ `find`（按条件从数组里取一个元素，例如 Meta `action_values` 按 `action_type` 取值；条件值可以写 `{{setting.x}}`），不执行任意代码。顺序：取值 → find → regex → split → trim → lower → parseDate → scale → default（`shared/ontology/map-expr.ts`）。正则只允许 RE2 子集：没有反向引用、前瞻 / 回看和嵌套量词，≤ 200 字符。
+- `page.param`、`page.size.param` 都是指向 `input` 的 JSON Pointer（不是顶层参数名）：本体层按它把游标 / 页码 / 偏移写回 `input` 再调下一页（`callIntegration` 自己不翻页）。`hasNext` 指向「还有下一页」的标志，没有时按 `next` 是否为空判断。
+- `rangeChunkDays`：有日期范围（`{{range.from}}` / `{{range.to}}`）的来源按这个天数切块，每块单独翻页；每块至少算一次调用，计入 live 的调用上限（§1.8）。
 - 来源也可以是 MCP 工具（声明了 `readOnlyHint` 的），写法相同，`integration` 换成 `mcp` + `tool`（P1）。
 - `origin: "native"` 的类型没有来源，实例只能经内部动作、资产库或应用写入。
 
@@ -245,7 +250,7 @@
 - **版本**：每个指标有自己的 `version`（从 1 起）。发布时，口径相关字段（度量、公式、过滤、归因、时区、币种、维度路径）有变化的指标 `version + 1`；只改标题、说明、同义词不加。指标的引用写法 `roas@3`（核心）/ `big_promo.roas@1`（场景），结果里同时带所属本体、本体版本 `v` 与 `definitionHash`。
 - **场景里的同名指标**：复用（`reuse`）或显式声明场景口径（`overrides` + `reason`），见 §1.1.2 第 2 条。
 - **同一个本体里的多个口径**（「ROAS（老板版）」「ROAS（投放版）」，§9 Q18）：允许，但必须显式声明 `variantOf: "roas"` + `variantLabel` + `reason`；名字不同（`roas_boss`），标题带标签；没写 `variantOf` 的同义重复被 lint 拦下。Agent 默认用主口径，提到标签（「老板版」）时才用变体；卡片出处写明标签。
-- **可计算性**：服务端在发布时检查每个指标能在哪种模式下算（§1.8）：全部度量在同一个来源的实时类型上 → 可以实时算；跨来源 → 需要相关类型已落盘（stored）；否则标「暂不可算」并写原因（发布不拦，Agent 看得到原因）。P0 的原因有三种：「需要先同意存储数据（P1 提供）」（带归因、跨类型、落盘）、「引用的度量不存在」、「有来源没有映射需要的属性」；人工维护（native）类型上的指标按已存实例算，可算。
+- **可计算性**：服务端在发布时检查每个指标能在哪种模式下算（§1.8）：全部度量在同一个实时类型上（「单来源」：每条记录自带分子和分母；同一类型的多个来源——Meta、Google Ads——把记录并起来算，不做跨来源连接，结果标「实时 · 含 Meta、Google Ads」，只有一个来源时写「只含 Meta」）→ 可以实时算；度量落在不同类型上（跨来源）→ 需要相关类型已落盘（stored）；否则标「暂不可算」并写原因（发布不拦，Agent 看得到原因）。P0 的原因有三种：「需要先同意存储数据（P1 提供）」（带归因、跨类型、落盘）、「引用的度量不存在」、「有来源没有映射需要的属性」；人工维护（native）类型上的指标按已存实例算，可算。
 
 ### 1.6 动作（action types）
 
@@ -333,7 +338,7 @@
 | 凭据 | 运行者自己的 | 同步账号（§2.2） |
 | 查询 | 筛选能下推的下推（`filters`），其余在内存里过滤；每次最多 1,000 条（多个来源平分）、20 秒，每个来源最多调 `ceil(分到的条数 ÷ 页大小)` 次（Shopify 订单每页 40 条 → 25 次；日期切块每块算一次），超出返回 `truncated` 与覆盖率 | SQL，带索引 |
 | 关系遍历 | `foreign_key` 关系逐条按键取；`manual` 关系（存在 `onto_links`，可以指向 live 对象的 `_oid`）先查关系再按键取；每步 ≤ 50 个、1 跳 | 任意关系，最多 3 跳 |
-| 指标 | 只算所有度量来自**同一个来源**的指标，内存聚合；分组维度可以经 `manual` 关系落到 native 类型上（例如按营销活动分组 Meta 花费） | 任意（含跨源与归因） |
+| 指标 | 只算所有度量在**同一个对象类型**上的指标（同一类型的多个来源把记录并起来，不跨来源连接），内存聚合；分组维度可以经 `manual` 关系落到 native 类型上（例如按营销活动分组 Meta 花费） | 任意（含跨源与归因） |
 | 约束 | 动作执行前对取到的对象检查 | 写入时 + 动作前 + 发布前全量 |
 | 结果里 | `mode: "live"`、`fetchedAt`、`truncated` | `mode: "stored"`、`asOf`（最近一次成功同步） |
 
@@ -471,6 +476,7 @@
 第二批：TikTok、Klaviyo、Salesforce、巨量引擎、Ptengine（自家产品）。
 
 - 前四个合起来是 DTC 团队「花费 → 访问 → 订单」的最小闭环，P0 做；HubSpot 覆盖 B2B 团队，P1c 做（§7）。
+- **P0 的每日花费是「活动 × 日」粒度**：`ad_spend_daily` 主键 `[platform, campaign_id, spend_date]`（日期属性叫 `spend_date`，`date` 含义不明被 lint 拦下），广告组 / 广告级放到 P1。映射包只引用标准读动作名（`shared/ontology/standard-actions.ts`），用 JSON Pointer 把平台原始响应映射到核心属性。
 - **维护**：映射包按平台 API 版本标注；至少每季度按官方文档核一次（Google Ads 2026 年起每月发版、每个大版本只活 1 年；Meta 约 4 个月一版，且删过的归因窗口会静默返回空数据）；对账突变报警（§3.4 第 11 步）。这项维护算进产品路线图，不是一次性工作。
 - 映射包落地前，调研 §5.6 列出的未核实项（Meta `url_tags` 的位置、Shopify 新归因字段等）逐条按官方文档核实。
 
@@ -671,7 +677,7 @@ B2B 团队决定数相近（多了生命周期阶段、交易阶段、首次 / �
 ### 4.5 卡片引用口径版本
 
 - `show_card` 的来源核对已经能从 `compute_metric` 的结果取值；加一步：值的出处是 `compute_metric` 结果时，核对结果里记 `metric: { name, version, v, asOf, mode }`。
-- 卡片底部「出处」里，这些数字显示「ROAS · 我方口径 v3 · 数据截至 10-10 06:00」；场景口径写出场景名（「ROAS · 大促口径 v1」），复用核心的写核心口径（live：「实时 · 只含 Meta」）；悬停看口径一句话说明，点开看完整定义（只读抽屉）。模型不需要多写任何东西。
+- 卡片底部「出处」里，这些数字显示「ROAS · 我方口径 v3 · 数据截至 10-10 06:00」；场景口径写出场景名（「ROAS · 大促口径 v1」），复用核心的写核心口径（live：「实时 · 只含 Meta」）；悬停看口径一句话说明，点开看完整定义（只读的指标抽屉：口径与版本历史，不试算；底部「查看步骤」滚到算出这个数的那一步。出处带本体 id `ontologyId`，旧卡片没有时核心按 core 打开、场景的退回跳到步骤）。模型不需要多写任何东西。
 - 卡片上的数字如果引用的是平台自报字段，而本体里有同名的我方口径指标（按名称与同义词匹配），卡片底部标「平台口径」，避免混看。
 
 ### 4.6 评估

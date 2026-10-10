@@ -194,6 +194,16 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 审计：`ontology.object.insert` / `update` / `delete`、`ontology.link.insert` / `delete`、`ontology.export`。发布时还会对已存实例做数据检查（`GET /ontology/:id/publish-check` 与发布返回的 `problems` / `warnings`）：加必填、改类型、收紧选项 / 范围 / 长度 / 正则时已有实例不合法、加唯一时已有重复 → 不能发布（`data_invalid` / `data_duplicate`）；新加或改过的 error 约束有违反 → 警告（`constraint_violations`，发布后这些实例记进违反清单，改正前不能再修改）；去掉有实例的类型 → 警告（`type_removed_data`，发布后实例软删）。
 
+### 本体的实时查询与指标结果
+
+来源类型（`origin: source`）不存实例，查询时按运行者的凭据调用来源集成的标准读动作（[ARCHITECTURE.md](ARCHITECTURE.md)「本体」→ 运行时、实时查询与指标）。Agent 的读工具（`query_objects` / `compute_metric` / `resolve_entity`）与指标试算接口返回下面的形状与错误码。
+
+- **实时查询**：`{ rows, fetchedAt, truncated, range?, coverage: { rows, ratio, through? }, sources: [{ id, integration, integrationId?, platform, label, calls, rows, truncated, timedOut?, coverage?, mapIssues?, error? }], platforms, warnings }`。行是属性加 `_oid, _key, _type, _origin: "source", _source, _platform`；`contact` 属性打码（`a***@example.com`、电话只留后 4 位），`personal` 属性是 `***`。上限每次 1,000 条、20 秒，超出 `truncated: true`，`coverage.ratio` 是覆盖比例（不知道总数时 `null`），`through` 是按日期切块时覆盖到的日期。`platforms` 是取到了数据的来源（显示名）。
+- **来源错误**（`sources[].error`，也出现在整次失败的 `details.sources`）：`{ code, message, params, status?, next? }`。`code`：`integration_missing`（还没有这个集成）、`action_missing`（集成缺标准读动作）、`not_connected`、`auth_failed`（401 / 403）、`rate_limited`（429）、`platform_error`、`too_large`（单次响应超过 256 KB）、`bad_response`、`input`（缺设置等）、`unreachable`。`next` 告诉界面与 Agent 下一步：`{ kind: "build_integration", integration, platform }`（到「集成构建」）、`{ kind: "connect", integrationId, connectUrl }`、`{ kind: "fix_integration", integrationId, integration, action }`、`{ kind: "settings", setting }`、`{ kind: "retry" }`。
+- **整次失败**：全部来源都失败时 409 `integration_missing` / `integration_not_connected`（全部是缺集成 / 都要去连接），其余 502 `live_failed`；`details: { type, sources, next }`。人工维护的类型按实时查询 400 `not_live`；未知属性 400 `unknown_property`；对个人信息属性用 `eq` / `in` / `empty` 以外的条件 400 `pii_filter`。
+- **指标结果**：`{ metric: { name, version, title, summary, perspective, scope, scenarioTitle?, variantLabel?, format, type }, ontology: { id, v }, definitionHash, mode, fetchedAt | asOf, period, timezone, grain?, groupBy, sources, sourceLabel, provenance, truncated, coverage?, rows: [{ group, value, numerator?, denominator?, currency?, previous?, change? }], total: { value, numerator?, denominator? }, totals?, currency?, currencyWarning?, warnings, sourceErrors?, previous?, counterpart? }`。`group` 的值：属性维度与 `date` 是字符串，对象维度是 `{ id, title }`，没关联的是 `{ title: "（未关联）", unlinked: true }`。`provenance` 是卡片「来源：」用的 `{ title, perspective, version, scope, scenarioTitle?, variantLabel?, mode, fetchedAt | asOf, platforms }`。比率分母为 0 时 `value: null`；多个币种时按币种分行、`total.value: null`、`totals` 每个币种一行。截断时 `warnings[0]` 说明数字偏小。
+- **指标错误**：暂不可算 400 `metric_unavailable`（「{指标} 暂不可算：需要先同意存储数据（P1 提供）」等，`details: { metric, reason, counterpart? }`，`counterpart` 是可以改用的对照指标）；未知指标 400 `unknown_metric`（`details.available`）；不能这样分组 / 分桶 / 筛选 400 `bad_group_by` / `bad_grain` / `bad_filter`；期间不合法 400 `bad_period`（`{ from, to }` 或 `today`、`yesterday`、`last_7_days`、`last_14_days`、`last_30_days`、`last_90_days`、`this_week`、`last_week`、`this_month`、`last_month`，最多 400 天）。
+
 ## 会话与运行
 
 | 方法 | 路径 | 用途 |

@@ -191,6 +191,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 | `names.ts` | 场景前缀、`resolveName`（场景先找自己的，再找 `uses` 里的核心类型） |
 | `standard-actions.ts` | 标准读动作表（Meta / Google Ads / Shopify / GA4），映射包与集成构建的唯一出处 |
 | `expr.ts` / `map-expr.ts` / `template.ts` | 表达式语言、来源取值、input 模板（SQL 编译在 `server/ontology/expr-sql.ts`） |
+| `time.ts` / `where.ts` / `pii.ts` / `labels.ts` | 期间预设与按时区分桶（周从周一开始，带时刻的值用 Intl 换算、处理 DST）、日期切块；内存里的 where（写法同数据表）；个人信息打码；来源标签（「实时 · 只含 Meta」「ROAS · 平台口径 v1 · 实时 · 含 Meta、Google Ads」） |
 
 **资产、草稿与发布**（`server/ontology/`，接口见 [API.md](API.md)「本体」）：
 
@@ -210,6 +211,14 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **查询**：复用数据表的查询引擎（`QueryTarget`，`target.ts` 的 `objectTarget`），`queryObjects` / `countObjects` / `aggregateObjects` 只查 native 类型。
 - **发布时的数据检查**（`instance-hooks.ts` 向 `publish.ts` 注册）：加必填、改类型、收紧取值、加唯一时已有数据不合法 → 不能发布；新 error 约束有违反、去掉有实例的类型 → 警告；发布后去掉的类型的实例软删，新 error 约束的违反者记进违反清单。
 - **配额与保留期**：`quota.ts`（每个工作空间的实例数、关系数，单个实例 16 KB）；`retention.ts` 的 `pruneOntology` 在 `runRetention` 里执行。
+
+**运行时、实时查询与指标**（`server/ontology/`，设计 §1.5、§1.8、§2.4；给 Agent 工具、口径出处、指标试算用）：
+
+- **运行时**（`runtime.ts` 的 `loadRuntime(ctx, { ids, actions? }, { draft? })`）：按绑定的本体 id 装出 `OntologyRuntime`（`InstanceRuntime` 的超集，`catalogOf` 照样能用）。绑定的每个本体按运行者的查看权限读，看不到 / 没发布的记进 `skipped`；只绑场景时核心按依赖读已发布版本。类型裁剪到「核心全部（绑了核心时）+ 场景 `uses` 的核心类型 + 场景自己的类型」，关系两端都在范围里才留；指标是核心的、场景的（全名 `slug.name`）与场景 `reuse` 的核心指标；设置（`setting.*`、时区、币种）取核心的。`draft: true`（评估、试算）用草稿，按发布规则补上槽位、指标版本与可算性。
+- **实时查询**（`live.ts` 的 `fetchLive`）：来源类型的每个来源绑定一条线，并行调用 `callIntegration`（运行者的凭据）：能下推的筛选写进调用参数（`filters` 的 `param` 是 input 的 JSON Pointer；只支持 `in` 的会把 `eq` 包成数组）→ 渲染 input → 按 `page`（cursor / offset / page；游标写回 `page.param` 指向的位置，例如 Shopify 的 `/variables/after`）与 `rangeChunkDays` 循环 → `applyMap`、按属性类型转数字 → 内存里补齐全部筛选与日期范围（按时区；带时刻的时间属性下推时两边各放宽一天）→ 确定性 `_oid` → `contact` / `personal` 打码。来源映射里的常量（`platform: { const: "meta" }`）对不上筛选的来源不调用。上限：每次查询最多 1,000 条（多个来源平分）、20 秒（`ONTOLOGY_LIVE_TIMEOUT_MS`）；每个来源最多 `ceil(分到的条数 ÷ 页大小)` 次调用（页大小取绑定的 `page.size` 或标准动作的约定，没有约定按 50 估，最多 25 次；切块的每一块算一次）；超出返回 `truncated` 与覆盖率（切块的「覆盖到哪天」、offset 的「取到 / 总数」）。错误按来源记下并给出下一步：缺集成 → `build_integration`（到「集成构建」），没连接 / 凭据被拒 → `connect`（去连接），缺动作或响应超过 256 KB → `fix_integration`，缺设置 → `settings`，限流 / 平台出错 → `retry`；平台原文不进结果。全部来源都失败才整次失败（409 `integration_missing` / `integration_not_connected`，或 502 `live_failed`，`details.sources` 是每个来源的报告）。个人信息属性只能按完整值筛选（`eq` / `in` / `empty`）。
+- **关系遍历**（`traverse.ts`）：外键出方向直接从键算目标 `_oid`，要目标的属性时按主键下推批量取（live 每步 ≤ 50 个）；人工关系先查 `onto_links` 再按 id 取对端（native 走 SQL）；外键反方向 live 不支持。
+- **指标**（`metrics.ts` 的 `computeMetric`）：只算「全部度量在同一个类型上」的指标——同一类型的多个来源把记录并起来算，不跨来源连接；derived 引用的指标落在不同类型上 = 跨来源，发布时就标「暂不可算」（`publish.ts` 的 `metricAvailability`），算的时候再查一遍，抛 400 `metric_unavailable`（附原因与对照指标）。来源类型走 `fetchLive`，人工维护类型扫描已存实例（最多 5 万条），同一套聚合。维度：度量类型的属性、`date`（按指标时区与 grain 分桶）、类型名 / 关系名（可带 `.属性`，最多两跳：外键出方向 + 人工关系，例如 每日花费 →外键→ 广告活动 ←人工← 营销活动）；没关联的记录归「（未关联）」。维度筛选（`{ marketing_initiative: "<_oid>" }`）先查关系、取中间对象的键，换成对度量类型的主键下推（有对象取不到就不下推，避免把它们漏掉）。比率分母为 0 → `null`；金额类度量在类型有 `currency` 属性时按记录的币种算，出现多个币种就按币种分行、`total.value` 为 `null`、给 `totals` 与 `currencyWarning`；`compare: "previous_period"` / `"counterpart"`。结果带 `provenance`（标题、口径、版本、作用域、模式、时间、来源平台），卡片「来源：」用 `shared/ontology/labels.ts` 的 `metricSourceLabel` 渲染。
+- **实体解析**（`resolve.ts` 的 `resolveEntity`）：文本里带类型词时只在该类型里找；人工维护类型按规范化标题匹配（全角半角、空白、大小写、中文数字：「双十一」=「双 11」）；来源类型按名称下推或取一页匹配；订单号、外部 ID 按标识精确匹配并下推 `eq`。
 
 ## 国际化
 

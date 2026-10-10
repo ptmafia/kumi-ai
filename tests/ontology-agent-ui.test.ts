@@ -79,3 +79,9 @@ test("会话页头：本体一行（场景在前、只绑场景时补上共享�
   assert.equal(agentOntologyLine(agent(undefined), resources), null);
   assert.equal(agentCapabilities(agent({ ids: ["ontology_s", "ontology_c"], actions: [] })).ontologies, 2);
 });
+
+test("起草的能力目录：只列发布过的本体（只读，不算「会写」）", async () => {
+  const { allowedCapabilities } = await import("../shared/agent-draft.ts");
+  const o = allowedCapabilities(resources).filter((c) => c.kind === "ontology");
+  assert.deepEqual(o.map((c) => [c.id, !!c.writes]).sort(), [["ontology_c", false], ["ontology_s", false]]);
+});

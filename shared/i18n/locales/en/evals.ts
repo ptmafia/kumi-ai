@@ -336,5 +336,10 @@ const dict: Record<string, string> = {
   "回答和卡片里标了指标名的数字，是不是本体按口径算出来的那个数（不用评判模型，没有这类数字时不适用）": "Whether numbers labeled with a metric name in the answer and cards are the ones the ontology computed by its definition (no judge model; not applicable when there are no such numbers)",
   "需要绑定本体": "Needs a bound ontology",
   "标了指标名的数字": "numbers labeled with a metric name",
+  "期望数值": "Expected values",
+  "这次回答里本体算出的数字，和用例写的期望数值是否在容差内（不用评判模型）": "Whether the numbers the ontology computed in this answer match the expected values in the case, within tolerance (no judge model)",
+  "需要期望数值": "Needs expected values",
+  "本体的基准问题只能按评估集跑": "Ontology benchmark questions can only run as an eval set",
+  "{matched} / {wanted} 个期望数值在容差内": "{matched} / {wanted} expected values within tolerance",
 };
 export default dict;

@@ -1,0 +1,207 @@
+/**
+ * 基准问题（计划 M2-6，设计 §3.2 / §9 Q11、Q17）：每个本体一套评估集（名字「{本体名} · 基准问题」，settings.benchmarkSetId 指向它），
+ * 每道题带要用的类型 / 指标（ontologyRefs）、可选的期望数值（expectedMetrics）、「同意存储后可答」（needsStored）。
+ *
+ * - 可答性（shared/ontology/answerability.ts）：确定性，发布门槛与「可以问的问题」都用它；
+ * - 跑一遍（runBenchmark）：用现有评估模块按评估集跑，评估任务带 config.ontology = { id, draft }，每条用例只用这个本体回答
+ *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用本体构建助手（它本来就排除在 Agent 列表、推荐、质量统计之外），
+ *   用户不用选 Agent，评估集也不绑 Agent。构建助手由 M2-4 的 ensureOntologyAssistant 建，用 setBenchmarkAgentResolver 接进来；
+ *   接进来之前读工作空间设置 ontologyBuilder.agentId。
+ * - 发布门槛（registerPublishCheck）：共享核心可答率 < 80% 拦住发布，场景只提醒；理由写成业务话并给下一步。
+ */
+import { In } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { EvalRuns, Workspaces } from "../db/entities.ts";
+import { fail, resource, type Context } from "../store";
+import { getAsset } from "../assets/repo";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { issue, type Issue } from "../../shared/ontology/issues.ts";
+import { answerability, BENCHMARK_GATE, ratePct, type Answerability, type BenchmarkCase, type MetricAvailabilityMap, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { isMetricReuse, emptyDef, type Layer, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import type { NameScope } from "../../shared/ontology/names.ts";
+import { coreRow, getOntology, ontologyData, patchOntology, publishedOf } from "./defs.ts";
+import { MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON, metricAvailability, registerPublishCheck, type PublishCheckInput } from "./publish.ts";
+
+export const BENCHMARK_SET_NAME = msg("{name} · 基准问题");
+export const BENCHMARK_SET_DESCRIPTION = msg("这个本体要能回答的问题。每道题写明要用哪些数据和指标；发布前检查有多少道能回答。");
+
+// ── 评估运行用的 Agent ──
+
+type AgentResolver = (ctx: Context, locale: Locale) => Promise<string>;
+let resolver: AgentResolver | null = null;
+
+/** M2-4：注册 ensureOntologyAssistant（返回构建助手的 agentId）。测试也用它换成别的 Agent */
+export function setBenchmarkAgentResolver(fn: AgentResolver | null): void {
+  resolver = fn;
+}
+
+async function benchmarkAgent(ctx: Context, locale: Locale): Promise<string> {
+  if (resolver) return resolver(ctx, locale);
+  const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
+  let id: string | null = null;
+  try {
+    id = JSON.parse(row?.settings || "{}").ontologyBuilder?.agentId || null;
+  } catch {
+    /* 设置坏了就当没有 */
+  }
+  if (id && (await resource({ ...ctx, trusted: true }, id, "agent").then(() => true, () => false))) return id;
+  fail(409, "本体构建助手还没准备好，暂时不能跑基准问题。先打开一次本体构建助手再试");
+  return "";
+}
+
+// ── 读 ──
+
+type Loaded = { id: string; name: string; layer: Layer; slug: string; def: OntologyDef; core: OntologyDef | null; setId: string | null };
+
+async function coreDef(ctx: Context): Promise<OntologyDef | null> {
+  const row = await coreRow(ctx);
+  return row && !row.deletedAt ? publishedOf(row.id) : null;
+}
+
+async function load(ctx: Context, ref: string, draft: boolean, need: "view" | "edit" = "view"): Promise<Loaded> {
+  const a = await getOntology(ctx, ref, { need });
+  const data = ontologyData(a);
+  const def = (draft ? data.draft : data.published) ?? (draft ? emptyDef() : data.draft ?? emptyDef());
+  return { id: a.id, name: a.name, layer: data.layer, slug: data.slug, def, core: data.layer === "scenario" ? await coreDef(ctx) : null, setId: data.settings?.benchmarkSetId ?? null };
+}
+
+/** 评估集里的题（集不存在、在回收站或看不到时是 null） */
+async function casesOf(ctx: Context, setId: string | null): Promise<BenchmarkCase[] | null> {
+  if (!setId) return null;
+  try {
+    const set = await getAsset(ctx, setId, { kinds: ["evalset"] });
+    return ((set.data as { cases?: BenchmarkCase[] }).cases ?? []).map((c) => ({ id: c.id, input: c.input, ontologyRefs: c.ontologyRefs, expectedMetrics: c.expectedMetrics, needsStored: c.needsStored }));
+  } catch {
+    return null;
+  }
+}
+
+const kindOf = (reason: string | undefined): UnavailableKind => (reason === MISSING_MEASURE_REASON ? "measure" : reason === UNMAPPED_REASON ? "unmapped" : "other");
+
+/** 指标能不能算：自己的按定义现算；场景复用的核心指标用核心发布时算好的 */
+export function availabilityOf(def: OntologyDef, scope: NameScope): MetricAvailabilityMap {
+  const out: MetricAvailabilityMap = {};
+  for (const m of (scope.core?.metrics ?? []).filter((x) => !isMetricReuse(x)) as MetricDef[]) if (m.availability) out[m.name] = { ...m.availability, needsStorage: m.availability.reason === STORAGE_REASON };
+  for (const [k, v] of Object.entries(metricAvailability(def, scope))) out[k] = { ...v, needsStorage: !v.live && v.reason === STORAGE_REASON };
+  return out;
+}
+
+/** 一份定义对一组题的可答性 */
+export function checkAnswerability(def: OntologyDef, scope: NameScope, cases: BenchmarkCase[]): Answerability {
+  return answerability(def, scope, cases, availabilityOf(def, scope), kindOf);
+}
+
+export type BenchmarkRunView = { id: string; status: string; draft: boolean; total: number; done: number; passed: number; failed: number; passRate: number | null; createdAt: number; finishedAt: number | null };
+export type BenchmarkStatus = {
+  setId: string | null;
+  /** 看不到评估集时 false（题目不显示） */
+  visible: boolean;
+  questions: { id: string; input: string; needsStored: boolean }[];
+  answerability: Answerability;
+  lastRun: BenchmarkRunView | null;
+};
+
+/** 最近一次跑基准问题的评估任务（这个本体的） */
+async function lastRunOf(ctx: Context, setId: string, ontologyId: string): Promise<BenchmarkRunView | null> {
+  const rows = await repo(EvalRuns).find({ where: { workspaceId: ctx.workspaceId, setId, kind: In(["dataset"]) }, order: { createdAt: "DESC" }, take: 20 });
+  for (const r of rows) {
+    let o: { id?: string; draft?: boolean } | undefined;
+    try {
+      o = JSON.parse(r.config || "{}").ontology;
+    } catch {
+      o = undefined;
+    }
+    if (o?.id !== ontologyId) continue;
+    let passRate: number | null = null;
+    try {
+      passRate = JSON.parse(r.summary || "{}").passRate ?? null;
+    } catch {
+      /* 没有汇总 */
+    }
+    return { id: r.id, status: r.status, draft: o.draft === true, total: r.total, done: r.done, passed: r.passed, failed: r.failed, passRate, createdAt: r.createdAt, finishedAt: r.finishedAt };
+  }
+  return null;
+}
+
+/** 基准问题的现状：题目、可答性（草稿或已发布）、最近一次跑的结果 */
+export async function benchmarkStatus(ctx: Context, ref: string, o: { draft?: boolean } = {}): Promise<BenchmarkStatus> {
+  const l = await load(ctx, ref, o.draft === true);
+  const cases = await casesOf(ctx, l.setId);
+  const scope: NameScope = { layer: l.layer, slug: l.slug, core: l.core };
+  return {
+    setId: l.setId,
+    visible: cases !== null,
+    questions: (cases ?? []).map((c) => ({ id: c.id, input: c.input, needsStored: c.needsStored === true })),
+    answerability: checkAnswerability(l.def, scope, cases ?? []),
+    lastRun: l.setId ? await lastRunOf(ctx, l.setId, l.id) : null,
+  };
+}
+
+// ── 写 ──
+
+/** 确保这个本体有基准问题评估集：没有（或已删除）就建一个，settings.benchmarkSetId 指向它。返回评估集 id */
+export async function ensureBenchmarkSet(ctx: Context, ref: string, locale: Locale = "zh"): Promise<string> {
+  const a = await getOntology(ctx, ref, { need: "edit" });
+  const setId = ontologyData(a).settings?.benchmarkSetId;
+  if (setId && (await getAsset(ctx, setId, { kinds: ["evalset"] }).then(() => true, () => false))) return setId;
+  const { createEvalSet } = await import("../evals/service.ts");
+  const set = await createEvalSet(ctx, { name: translate(locale, BENCHMARK_SET_NAME, { name: a.name }), description: translate(locale, BENCHMARK_SET_DESCRIPTION) });
+  await patchOntology(ctx, a.id, { settings: { benchmarkSetId: set.id } });
+  return set.id;
+}
+
+/** 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话 */
+export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: unknown[], locale: Locale = "zh"): Promise<{ setId: string; count: number }> {
+  const setId = await ensureBenchmarkSet(ctx, ref, locale);
+  const { saveEvalSetCases } = await import("../evals/service.ts");
+  const saved = await saveEvalSetCases(ctx, setId, cases);
+  return { setId, count: ((saved.data as { cases?: unknown[] }).cases ?? []).length };
+}
+
+/** 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答。返回评估任务 id 与当前的可答性 */
+export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
+  const draft = o.draft !== false;
+  const l = await load(ctx, ref, draft);
+  const cases = await casesOf(ctx, l.setId);
+  if (!l.setId || !cases?.length) fail(400, "还没有基准问题：先让本体构建助手写 10–20 道");
+  const agentId = o.agentId ?? (await benchmarkAgent(ctx, o.locale ?? "zh"));
+  const { createEvalRun } = await import("../evals/service.ts");
+  const full = await getAsset(ctx, l.setId!, { kinds: ["evalset"] });
+  const all = ((full.data as { cases?: { expectedMetrics?: unknown[]; expectedOutput?: string; needsStored?: boolean }[] }).cases ?? []).filter((c) => !c.needsStored);
+  if (!all.length) fail(400, "基准问题都要先同意存储数据才能回答，现在没有能跑的题");
+  const metrics = [
+    { id: "answer_relevancy", key: "answer_relevancy", threshold: 0.5 },
+    { id: "metric_consistency", key: "metric_consistency", threshold: 0.9 },
+    ...(all.some((c) => c.expectedMetrics?.length) ? [{ id: "expected_metrics", key: "expected_metrics", threshold: 1 }] : []),
+    ...(all.some((c) => c.expectedOutput) ? [{ id: "correctness", key: "correctness", threshold: 0.5 }] : []),
+  ];
+  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft } });
+  return { evalRunId: run.id, answerability: checkAnswerability(l.def, { layer: l.layer, slug: l.slug, core: l.core }, cases!) };
+}
+
+// ── 发布门槛 ──
+
+export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），共享核心要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
+export const GATE_WARN = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），低于 {gate}。可以照样发布，但这些题 Agent 还答不了");
+export const GATE_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
+export const GATE_NONE = msg("还没有基准问题。下一步：让本体构建助手写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
+
+/** 发布检查：核心可答率 < 80% 拦住（problem），场景、自动应用与回滚只提醒（warning）。只读数据库 */
+export async function benchmarkPublishCheck(input: PublishCheckInput): Promise<{ problems?: Issue[]; warnings?: Issue[] } | void> {
+  const sys: Context = { ...input.ctx, system: true };
+  const a = await getAsset(sys, input.ontology.id, { kinds: ["ontology"] }).catch(() => null);
+  const setId = a ? (ontologyData(a).settings?.benchmarkSetId ?? null) : null;
+  const cases = await casesOf(sys, setId);
+  if (!cases?.length) return { warnings: [issue("benchmark_none", "benchmark", GATE_NONE, undefined, "warn")] };
+  const r = checkAnswerability(input.next, { layer: input.ontology.layer, slug: input.ontology.slug, core: input.core }, cases);
+  const extra = r.excluded ? [issue("benchmark_excluded", "benchmark", GATE_EXCLUDED, { n: r.excluded }, "warn")] : [];
+  if (r.rate === null || r.rate >= BENCHMARK_GATE) return extra.length ? { warnings: extra } : undefined;
+  const block = input.ontology.layer === "core" && input.kind === "publish";
+  const params = { answerable: r.answerable, total: r.total, rate: ratePct(r.rate), gate: ratePct(BENCHMARK_GATE) };
+  const severity = block ? "error" : "warn";
+  const head = issue("benchmark_gate", "benchmark", block ? GATE_BLOCK : GATE_WARN, params, severity);
+  const failures = r.cases.filter((c) => c.status === "unanswerable").flatMap((c) => c.reasons.map((x) => issue("benchmark_case", `benchmark.${c.caseId}`, x.message, x.params, severity)));
+  return block ? { problems: [head, ...failures], warnings: extra } : { warnings: [head, ...failures, ...extra] };
+}
+
+registerPublishCheck(benchmarkPublishCheck);

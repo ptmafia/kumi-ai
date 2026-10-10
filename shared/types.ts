@@ -130,7 +130,7 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 /** Agent 绑定的本体（AgentConfig.ontology） */
 export type AgentOntologyBinding = { ids: string[]; actions: string[] };
@@ -169,9 +169,6 @@ export type AgentConfig = {
   appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
-  /** 本体构建（计划 M2-4 / M2-6）：本体构建助手的开关。开着时 ask_user 按选择题规则检查（shared/ontology/decisions.ts），
-   * 带上基准问题与本体检查工具。默认关；老数据按 `=== true` 判定。 */
-  ontologyCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
    * 默认关；老数据按 `=== true` 判定。 */
   tableWrite?: boolean;

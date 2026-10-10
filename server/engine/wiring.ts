@@ -66,7 +66,7 @@ import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
 import { canWrapUp, enterFinal, summarizeGuard, TIME_LIMIT_REASON } from "./loop-guard";
-import { evalCaseTimeoutSeconds } from "../evals/case-limit";
+import { evalCaseTimeoutSeconds, evalOntologyFor } from "../evals/case-limit";
 import type { RunGuard } from "../../shared/types";
 import { markSessionRead } from "./session-reads";
 import { acquireHarness, closeSessionHarness } from "./registry";
@@ -79,6 +79,9 @@ import { addToScope, isImageReference, referenceImage, referenceSize, references
 import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, nextRunQueuers, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
+import { ONTOLOGY_READ_TOOLS } from "../ontology/tools.ts";
+/** 本体的基准问题评估里留下的工具（计划 M2-6） */
+const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card", "ask_user"]);
 import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore, closeSessionStore } from "./sessions";
@@ -849,6 +852,11 @@ async function driveKumiRun(
   // 评估会话（评估集任务的一条用例）用评估设置里的每条用例时限（默认 30 分钟），不用 Agent 自己的（server/evals/case-limit.ts）
   const sessionKindRow = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }).catch(() => null);
   const isEval = sessionKindRow?.kind === "eval";
+  // 本体的基准问题评估（计划 M2-6）：这条用例只用评估配置里的本体回答（工具与系统提示词见 ToolContext.ontologyEval）
+  if (isEval) {
+    const o = await evalOntologyFor(ctx.workspaceId, sessionId).catch(() => null);
+    if (o) tc.ontologyEval = o;
+  }
   const runTimeoutMs = isEval
     ? (await evalCaseTimeoutSeconds(ctx.workspaceId).catch(() => EVAL_CASE_LIMIT_MINUTES.default * 60)) * 1000
     : (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
@@ -920,7 +928,7 @@ async function driveKumiRun(
       // 释放。async 化时挪进 try：失败按普通运行失败落库，与其它异常同一条路径。
       // 技能绑定失效（资源被删、Agent 仍引用）不让整次运行失败：跳过并记日志，与
       // harness.ts 里 systemPrompt 回调的处理一致（评审 C2）。
-      for (const sid of cfg.skillIds || []) {
+      for (const sid of tc.ontologyEval ? [] : cfg.skillIds || []) {
         try {
           tc.skills.push((await resource(ctx, sid, "skill")) as Resource<SkillConfig>);
         } catch (e) {
@@ -928,14 +936,14 @@ async function driveKumiRun(
         }
       }
       // 内置技能（skill-creator / app-creator）随运行带上：不进 skillIds，checkSkill 按 builtinSkillAllowed 放行
-      for (const builtin of await builtinSkillsFor(ctx, cfg)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
+      if (!tc.ontologyEval) for (const builtin of await builtinSkillsFor(ctx, cfg)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
       // 临时使用的技能：只加进这次运行的可用技能（harness resources、沙箱同步、load_skill 授权都从 tc.skills 来），不改 Agent 配置
       const adHoc = request.kind === "skill" ? request.adHoc : undefined;
       if (adHoc && !tc.skills.some((s) => s.id === adHoc.id)) {
         tc.skills.push((await resource(ctx, adHoc.id, "skill")) as Resource<SkillConfig>);
         tc.adHocSkillIds = new Set([adHoc.id]);
       }
-      for (const mid of cfg.mcpIds || [])
+      for (const mid of tc.ontologyEval ? [] : cfg.mcpIds || [])
         tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
       // 预先上传的附件：认领（去掉待发送标记），之后才会被同步进沙箱
       if (request.kind !== "template" && request.uploadIds?.length) {
@@ -950,7 +958,7 @@ async function driveKumiRun(
       //   - 打不开不让运行失败：工具照样编译，调用时返回 isError；用户在会话里看到一条提示。
       let sandboxPlanned = false;
       let lazySandbox = false;
-      if (cfg.sandboxTools === true && (await sandboxSettingsFor(ctx))) {
+      if (cfg.sandboxTools === true && !tc.ontologyEval && (await sandboxSettingsFor(ctx))) {
         sandboxPlanned = true;
         let loadedSkills: Skill[] | undefined;
         const ready = (async () => {
@@ -1008,10 +1016,12 @@ async function driveKumiRun(
         });
         request = appendBlock(request, block);
       }
-      const tools = await compileAllTools(tc);
+      let tools = await compileAllTools(tc);
+      // 本体的基准问题评估：只留本体读工具与 show_card / ask_user，不委派子 Agent
+      if (tc.ontologyEval) tools = tools.filter((t) => ONTOLOGY_EVAL_TOOLS.has(t.name));
       // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是
       // 实例级的），子 lane 再用 setActiveTools 挑自己的子集。主 lane 只激活父自己的工具。
-      tc.subToolsets = await compileSubToolsets(tc);
+      tc.subToolsets = tc.ontologyEval ? new Map() : await compileSubToolsets(tc);
       const allTools = mergeTools(tools, tc.subToolsets);
       const subAgents = [...tc.subToolsets.values()].map((s) => s.agent);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);

@@ -33,6 +33,8 @@
 //   最初写的 {maxAttempts}——spike 实测过传错字段名会导致 AgentHarness.create() 直接
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
 import { ontologySummary } from "../ontology/summary.ts";
+// i18n-ignore：给模型看的固定指令（基准问题评估，计划 M2-6）
+const ONTOLOGY_EVAL_PROMPT = "你在回答本体的基准问题。只用本体工具（describe_ontology、resolve_entity、query_objects、compute_metric）回答；数字要来自工具结果。答不了时直接说缺什么（哪个指标、哪类数据、哪个集成），不要编。";
 import { createLanguageReminderHook } from "./language-reminder";
 import {
   AgentHarness,
@@ -498,6 +500,8 @@ export async function createHarness(
         } catch (e) {
           console.warn("[harness] 本体摘要生成失败，本轮不加：" + (e instanceof Error ? e.message : String(e)));
         }
+        // 本体的基准问题评估（计划 M2-6）：只有 <ontology> 和一句规则，不带 Agent 自己的指令、技能、记忆
+        if (rec?.tc.ontologyEval) return ONTOLOGY_EVAL_PROMPT + (ontologySection ? "\n\n" + ontologySection : "");
         try {
           const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention, ontologySection || undefined);
           // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）

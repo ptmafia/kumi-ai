@@ -110,6 +110,15 @@ export const evalCaseSchema = z.object({
       if (e) c.addIssue({ code: "custom", message: e });
     })
     .optional(),
+  /** 基准问题（本体，计划 M2-6）：期望 compute_metric 算出的数值（容差是相对误差，默认 2%） */
+  expectedMetrics: z
+    .array(z.object({ metric: z.string().trim().min(1).max(200), filters: z.record(z.unknown()).optional(), period: z.string().trim().max(80).optional(), value: z.number().finite(), tolerance: z.number().min(0).max(1).optional() }).strict())
+    .max(10)
+    .optional(),
+  /** 基准问题要用到的本体类型与指标（名字；可答性检查用） */
+  ontologyRefs: z.object({ types: z.array(z.string().trim().min(1).max(200)).max(20), metrics: z.array(z.string().trim().min(1).max(200)).max(20) }).strict().optional(),
+  /** 「同意存储后可答」：依赖落盘的数据，现在不算进可答率的分母 */
+  needsStored: z.boolean().optional(),
   sourceRunId: z.string().max(64).optional(),
   /** 加入评估集时那次评估的分数（K-18：回归与它逐条对比） */
   baseline: z
@@ -138,6 +147,9 @@ const normalizeCases = (cases: unknown): EvalSetCase[] => {
       ...(c.context?.length ? {} : { context: undefined }),
       ...(c.expectedTools?.length ? {} : { expectedTools: undefined }),
       ...(c.expectedUi?.length ? {} : { expectedUi: undefined }),
+      ...(c.expectedMetrics?.length ? {} : { expectedMetrics: undefined }),
+      ...(c.ontologyRefs && (c.ontologyRefs.types.length || c.ontologyRefs.metrics.length) ? {} : { ontologyRefs: undefined }),
+      ...(c.needsStored ? {} : { needsStored: undefined }),
     };
   });
 };
@@ -227,20 +239,26 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
   if (cases.some((c) => c.expectedOutput)) out.unshift({ id: "correctness", key: "correctness", threshold: 0.5 });
   if (cases.some((c) => c.expectedTools?.length)) out.push({ id: "tool_correctness", key: "tool_correctness", threshold: 0.5 });
   if (cases.some((c) => c.context?.length)) out.push({ id: "faithfulness", key: "faithfulness", threshold: 0.5 });
+  // 基准问题的期望数值：确定性比对，全部在容差内才算过
+  if (cases.some((c) => c.expectedMetrics?.length)) out.push({ id: "expected_metrics", key: "expected_metrics", threshold: 1 });
   // 有期望界面的评估集：界面选择、卡片数字有出处，以及「写明假设」（评估运行里没人回答提问）
   if (cases.some((c) => c.expectedUi?.length)) {
     out.push({ id: "ui_choice", key: "ui_choice", threshold: 0.5 }, { id: "card_grounding", key: "card_grounding", threshold: 0.8 });
     out.push({ ...ASSUMPTION_DISCLOSURE });
   }
   // 加入时评过的内置指标也带上（例如任务完成度），回归才能和当时的分数逐项比较（K-18）；自定义指标没有存评判标准，不带
-  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency"]);
+  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics"]);
   for (const c of cases)
     for (const m of c.baseline?.scores ?? [])
       if (m.id === m.key && builtin.has(m.key) && !out.some((x) => x.id === m.id)) out.push({ id: m.key, key: m.key as MetricSpec["key"], threshold: 0.5 });
   return out;
 }
 
-export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number } };
+/**
+ * ontology：本体的基准问题评估（计划 M2-6）——这次评估的每条用例只用这个本体回答（draft = 用草稿），不用 Agent 自己绑定的本体、技能和工具
+ * （server/engine/wiring.ts 按评估会话找到这份配置）。
+ */
+export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number }; ontology?: { id: string; draft: boolean } };
 /** errors：出错的条数（含超时）；timeouts：其中超过每条用例时限的条数 */
 export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number; timeouts?: number };
 
@@ -334,7 +352,7 @@ const blankResult = (o: Partial<EvalResultRow> & Pick<EvalResultRow, "evalRunId"
 
 export async function createEvalRun(
   ctx: Context,
-  b: { kind: "records" | "dataset"; agentId: string; setId?: string; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig> },
+  b: { kind: "records" | "dataset"; agentId: string; setId?: string; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean } },
 ): Promise<EvalRunRow> {
   requireEdit(ctx);
   const agent = await resource(ctx, b.agentId, "agent");
@@ -361,10 +379,18 @@ export async function createEvalRun(
   let rows: EvalResultRow[];
   let metrics: MetricSpec[];
   const config: RunConfig = { metrics: [], judge };
+  if (b.ontology) {
+    if (b.kind !== "dataset") fail(400, "本体的基准问题只能按评估集跑");
+    // 运行者要看得到这个本体（之后评估运行按发起人的身份装它）
+    const { getOntology } = await import("../ontology/defs.ts");
+    const o = await getOntology(ctx, b.ontology.id, { need: "view" });
+    config.ontology = { id: o.id, draft: b.ontology.draft };
+  }
   if (b.kind === "dataset") {
     if (!b.setId) fail(400, "请选择评估集");
     const set = await getEvalSet(ctx, b.setId!);
-    const cases: EvalSetCase[] = set.data.cases ?? [];
+    // 本体的基准问题：「同意存储后可答」的题现在答不了，不跑、不算进通过率
+    const cases: EvalSetCase[] = (set.data.cases ?? []).filter((c: EvalSetCase) => !(b.ontology && c.needsStored));
     if (!cases.length) fail(400, "评估集里还没有用例");
     metrics = b.metrics ? (parse(evalMetricsSchema, b.metrics) as MetricSpec[]) : defaultDatasetMetrics(cases);
     run.setId = set.id;
@@ -377,7 +403,7 @@ export async function createEvalRun(
         caseId: c.id,
         input: c.input,
         expectedOutput: c.expectedOutput ?? "",
-        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
+        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, ...(c.expectedMetrics?.length ? { expectedMetrics: c.expectedMetrics } : {}), actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
         createdAt: run.createdAt + i,
       }),
     );
@@ -1165,6 +1191,7 @@ async function processRow(id: string): Promise<void> {
       toolsCalled: rec.toolsCalled,
       ...(d.expectedTools?.length ? { expectedTools: d.expectedTools } : {}),
       ...(d.expectedUi?.length ? { expectedUi: d.expectedUi } : {}),
+      ...(d.expectedMetrics?.length ? { expectedMetrics: d.expectedMetrics } : {}),
       ...(rec.ui ? { ui: rec.ui } : {}),
     };
     const judge = await makeJudge(await completerFor(ctx, judgeCfg), judgeCfg.model || judgeCfg.providerId);

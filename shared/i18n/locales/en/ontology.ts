@@ -1,6 +1,22 @@
 // 英文：本体（docs/superpowers/specs/2026-10-10-ontology-design.md）的译文（键 = 简体中文源文案）。
 // 多个任务并行追加：只在末尾追加，不重排。
 const dict: Record<string, string> = {
+  // ── M2-6：基准问题与发布门槛 ──
+  "{name} · 基准问题": "{name} · Benchmark questions",
+  "这个本体要能回答的问题。每道题写明要用哪些数据和指标；发布前检查有多少道能回答。": "Questions this ontology should be able to answer. Each one lists the data and metrics it needs; before publishing, Kumi checks how many can be answered.",
+  "本体构建助手还没准备好，暂时不能跑基准问题。先打开一次本体构建助手再试": "The ontology builder isn't set up yet, so benchmark questions can't run. Open the ontology builder once, then try again.",
+  "还没有基准问题：先让本体构建助手写 10–20 道": "No benchmark questions yet. Ask the ontology builder to write 10–20 first.",
+  "基准问题都要先同意存储数据才能回答，现在没有能跑的题": "Every benchmark question needs data storage consent before it can be answered, so there's nothing to run yet.",
+  "基准问题只有 {answerable} / {total} 道能回答（{rate}），共享核心要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉": "Only {answerable} of {total} benchmark questions can be answered ({rate}). The shared core needs at least {gate} to publish. Next: have the ontology builder add the metrics or data these questions need, or remove questions you don't need yet.",
+  "基准问题只有 {answerable} / {total} 道能回答（{rate}），低于 {gate}。可以照样发布，但这些题 Agent 还答不了": "Only {answerable} of {total} benchmark questions can be answered ({rate}), below {gate}. You can still publish, but agents can't answer these questions yet.",
+  "另有 {n} 道要先同意存储数据才能回答，不算在内": "{n} more need data storage consent before they can be answered; they aren't counted.",
+  "还没有基准问题。下一步：让本体构建助手写 10–20 道你们常问的问题，发布前会检查有多少道能回答": "No benchmark questions yet. Next: have the ontology builder write 10–20 questions your team often asks; before publishing, Kumi checks how many can be answered.",
+  "「{question}」还没写清要用哪些数据和指标": "\"{question}\" doesn't say which data and metrics it needs yet",
+  "「{question}」答不了：还没有「{name}」这类数据": "Can't answer \"{question}\": there's no \"{name}\" data yet",
+  "「{question}」答不了：还没有「{name}」这个指标": "Can't answer \"{question}\": there's no \"{name}\" metric yet",
+  "「{question}」答不了：「{title}」用到的数据项还没定义": "Can't answer \"{question}\": the data \"{title}\" uses isn't defined yet",
+  "「{question}」答不了：「{title}」需要的字段还没和平台数据对上": "Can't answer \"{question}\": the fields \"{title}\" needs aren't matched to platform data yet",
+  "「{question}」答不了：「{title}」的口径还不完整": "Can't answer \"{question}\": the definition of \"{title}\" isn't complete yet",
   // M1-2 表达式语言（shared/ontology/expr.ts、map-expr.ts、template.ts、server/ontology/expr-sql.ts）
   "第 {pos} 个字符：这里要是真假": "Character {pos}: this needs to be true or false",
   "第 {pos} 个字符：这里要是数字": "Character {pos}: this needs to be a number",

@@ -1,10 +1,10 @@
 // 评估指标（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）：哪些指标、需要什么字段、怎么构造 deepeval 指标、结果怎么整理。
 import { deepeval } from "./deepeval";
-import { cardGrounding, metricConsistency, uiChoice, type UiObserved } from "../../shared/eval-ui.ts";
+import { cardGrounding, expectedMetricsScore, metricConsistency, uiChoice, type ExpectedMetric, type UiObserved } from "../../shared/eval-ui.ts";
 
-export const METRIC_KEYS = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "custom"] as const;
+export const METRIC_KEYS = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "custom"] as const;
 /** 确定性指标：直接按运行记录算，不调评判模型（交互界面评估 §7） */
-const DETERMINISTIC = new Set<MetricKey>(["ui_choice", "card_grounding", "metric_consistency"]);
+const DETERMINISTIC = new Set<MetricKey>(["ui_choice", "card_grounding", "metric_consistency", "expected_metrics"]);
 export type MetricKey = (typeof METRIC_KEYS)[number];
 export type MetricSpec = { id: string; key: MetricKey; threshold: number; name?: string; criteria?: string };
 export type MetricResult = {
@@ -19,7 +19,7 @@ export type MetricResult = {
   skipped?: string[];
   error?: string;
   /** 确定性指标的依据（界面按语言拼成理由）：ui_choice 的期望 / 实际 / 精确率 / 召回率，card_grounding 的核对通过数 / 带数字的卡片数 */
-  facts?: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number };
+  facts?: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number };
 };
 
 /** 一次被评估的回答（来自运行记录或评估集重跑） */
@@ -35,6 +35,8 @@ export type EvalCase = {
   expectedUi?: string[];
   /** 这次运行实际出的界面（运行记录里认出的卡片、提问、预览） */
   ui?: UiObserved;
+  /** 期望数值（基准问题，计划 M2-6）：本体 compute_metric 应当算出的数 */
+  expectedMetrics?: ExpectedMetric[];
 };
 
 const REQUIRES: Record<MetricKey, (keyof EvalCase)[]> = {
@@ -47,6 +49,7 @@ const REQUIRES: Record<MetricKey, (keyof EvalCase)[]> = {
   ui_choice: ["expectedUi"],
   card_grounding: [],
   metric_consistency: [],
+  expected_metrics: ["expectedMetrics"],
   custom: ["input", "actualOutput"],
 };
 
@@ -82,6 +85,7 @@ async function buildMetric(spec: MetricSpec, judge: unknown) {
     case "ui_choice":
     case "card_grounding":
     case "metric_consistency":
+    case "expected_metrics":
       throw new Error("确定性指标不经过 deepeval");
     case "custom":
       return new M.GEval({ ...common, name: (spec.name || "Custom").slice(0, 80), criteria: (spec.criteria || "").slice(0, 4000), evaluationParams: [P.INPUT, P.ACTUAL_OUTPUT] });
@@ -115,6 +119,11 @@ function deterministic(spec: MetricSpec, c: EvalCase, base: MetricResult): Metri
     const m = metricConsistency(c.ui);
     if (!m) return { ...base, skipped: ["metricNumbers"] };
     return done(m.score, { consistent: m.consistent, labeled: m.labeled });
+  }
+  // 期望数值：这次 compute_metric 算出的数字里有没有用例写的期望值（容差内）
+  if (spec.key === "expected_metrics") {
+    const e = expectedMetricsScore(c.expectedMetrics, c.ui)!;
+    return done(e.score, { matched: e.matched, wanted: e.wanted });
   }
   const g = cardGrounding(c.ui);
   if (!g) return { ...base, skipped: ["numericCards"] };

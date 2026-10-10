@@ -275,6 +275,11 @@ export type ToolContext = {
    */
   ontology?: import("../ontology/runtime.ts").OntologyRuntime | null;
   /**
+   * 本体的基准问题评估（计划 M2-6，server/evals/service.ts 的 RunConfig.ontology）：这次运行只用这个本体（draft = 草稿）回答——
+   * 只编译本体读工具与 show_card / ask_user（记录模式），系统提示词只有 <ontology> 和一句规则，不带 Agent 自己的指令、技能、工具。
+   */
+  ontologyEval?: { id: string; draft: boolean };
+  /**
    * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
    */
@@ -1614,7 +1619,9 @@ export async function compileTools(
   // 装不出来不影响运行：没有工具、系统提示词里也没有 <ontology> 一节。
   if (tc.ontology === undefined) {
     try {
-      tc.ontology = await loadAgentOntology(tc.ctx, memoryCfg as AgentConfig);
+      tc.ontology = tc.ontologyEval
+        ? await (await import("../ontology/runtime.ts")).loadRuntime(tc.ctx, { ids: [tc.ontologyEval.id] }, { draft: tc.ontologyEval.draft })
+        : await loadAgentOntology(tc.ctx, memoryCfg as AgentConfig);
     } catch (e) {
       console.warn(`[tools] 本体加载失败，这次运行不带本体工具：` + (e instanceof Error ? e.message : String(e)));
       tc.ontology = null;

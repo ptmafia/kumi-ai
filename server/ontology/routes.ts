@@ -9,6 +9,7 @@ import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
 import { handleOntologyObjectsApi } from "./object-routes.ts";
+import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchmark.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
 import { handleOntologyImportApi } from "./import-routes.ts";
 
@@ -96,6 +97,21 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     }
     if (parts[2] === "versions" && parts.length === 3 && method === "GET") {
       h.send(res, await versions(ctx, ref));
+      return true;
+    }
+    // ── M2-6：基准问题（server/ontology/benchmark.ts） ──
+    if (parts[2] === "benchmark" && parts.length === 3 && method === "GET") {
+      h.send(res, await benchmarkStatus(ctx, ref, { draft: url.searchParams.get("draft") === "1" }));
+      return true;
+    }
+    if (parts[2] === "benchmark" && parts.length === 3 && method === "PUT") {
+      const b = parse(z.object({ cases: z.array(z.unknown()).max(500) }), await h.json(req, 1_000_000));
+      h.send(res, await saveBenchmarkQuestions(ctx, ref, b.cases, locale));
+      return true;
+    }
+    if (parts[2] === "benchmark" && parts[3] === "run" && parts.length === 4 && method === "POST") {
+      const b = parse(z.object({ draft: z.boolean().optional() }), await h.json(req, 2000));
+      h.send(res, await runBenchmark(ctx, ref, { draft: b.draft, locale }), 201);
       return true;
     }
   }

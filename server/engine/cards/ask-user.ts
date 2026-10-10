@@ -16,6 +16,7 @@ import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { parseJsonString, prepareJsonArgs } from "../../../shared/tool-args.ts";
+import { decisionFormProblems, decisionProblemsText } from "../../../shared/ontology/decisions.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -127,6 +128,12 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       context.abortSignal?.throwIfAborted();
       const norm = normalizeFormSchema(p.form);
       if (!norm.ok) throw new Error(`表单不对：${translate("zh", norm.error.message, norm.error.params)}`);
+      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；不合规退回并写清改法
+      const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+      if (cfg.ontologyCreator === true) {
+        const problems = decisionFormProblems(norm.schema);
+        if (problems.length) throw new Error(decisionProblemsText(problems));
+      }
       const q: QuestionArgs = { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);
       return resultOf(aid, q, await askHuman(tc, aid, toolCallId, q));

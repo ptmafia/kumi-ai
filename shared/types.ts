@@ -169,6 +169,9 @@ export type AgentConfig = {
   appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
+  /** 本体构建（计划 M2-4 / M2-6）：本体构建助手的开关。开着时 ask_user 按选择题规则检查（shared/ontology/decisions.ts），
+   * 带上基准问题与本体检查工具。默认关；老数据按 `=== true` 判定。 */
+  ontologyCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
    * 默认关；老数据按 `=== true` 判定。 */
   tableWrite?: boolean;

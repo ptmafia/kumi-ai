@@ -44,9 +44,9 @@ const declared = (schema: any, pointer: string) =>
     .slice(1)
     .reduce((s: any, key) => (s && s.properties && s.properties[key] ? s.properties[key] : null), schema) !== null;
 
-test("每个标准读动作都写进了对应平台的参考文件与 SKILL.md，SKILL.md 版本 1.5", () => {
+test("每个标准读动作都写进了对应平台的参考文件与 SKILL.md，SKILL.md 版本 1.6（1.6：在本体构建对话里接通后直接回到本体构建）", () => {
   const skill = read("SKILL.md");
-  assert.match(skill, /version: "1\.5"/);
+  assert.match(skill, /version: "1\.6"/);
   for (const a of STANDARD_ACTIONS) {
     assert.ok(read(REF[a.platform]).includes("`" + a.name + "`"), `${REF[a.platform]} 缺 ${a.name}`);
     assert.ok(skill.includes("`" + a.name + "`"), `SKILL.md 缺 ${a.name}`);

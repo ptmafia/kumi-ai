@@ -1,0 +1,116 @@
+/**
+ * 构建进度（计划 M2-4 §0.1「update_build_progress」；设计 §3.4 的第 0–10 步）：存在草稿的 build 字段里（不进定义哈希），
+ * 构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」，检查卡写「还有 N 项按推荐暂定」。
+ * 以及「人能看懂」的硬规则（计划 §F.1）：构建出来的类型、属性、关系、指标、约束都要有业务说明——undescribed 列出还缺的。
+ * 前后端共用、纯函数。
+ */
+import { msg, translate, type Locale } from "../../i18n/index.ts";
+import { isMetricReuse, type MetricDef, type OntologyDef } from "../types.ts";
+
+/** 第 0–10 步的名字（源文案）；第 0 步只在新建场景时有 */
+export const BUILD_STEPS: readonly string[] = [
+  msg("build-step::复用核心"),
+  msg("build-step::定范围"),
+  msg("build-step::盘点"),
+  msg("build-step::取样"),
+  msg("build-step::套模板"),
+  msg("build-step::关系"),
+  msg("build-step::口径"),
+  msg("build-step::划分"),
+  msg("build-step::基准问题"),
+  msg("build-step::校验"),
+  msg("build-step::评审"),
+];
+export const LAST_BUILD_STEP = BUILD_STEPS.length - 1;
+
+/** 一项要人定的决定：choice 是已经选的（没有 = 还没问）；pending = 用户选了「先按推荐，之后再看」 */
+export type BuildDecision = { id: string; title: string; choice?: string; recommended?: string; pending?: boolean; step?: number };
+
+export type BuildState = {
+  step: number;
+  decisions: BuildDecision[];
+  /** 最近一次更新（毫秒）与在哪个会话里 */
+  updatedAt?: number;
+  sessionId?: string;
+};
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** 草稿里的 build（可能是旧的、不完整的）→ BuildState；不是构建进度时 null */
+export function buildStateOf(raw: unknown): BuildState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const step = Number(o.step);
+  if (!Number.isInteger(step) || step < 0 || step > LAST_BUILD_STEP) return null;
+  const decisions: BuildDecision[] = [];
+  for (const d of Array.isArray(o.decisions) ? o.decisions.slice(0, 100) : []) {
+    if (!d || typeof d !== "object") continue;
+    const x = d as Record<string, unknown>;
+    const id = str(x.id, 80);
+    const title = str(x.title, 200);
+    if (!id || !title) continue;
+    const choice = str(x.choice, 200);
+    const recommended = str(x.recommended, 200);
+    const s = Number(x.step);
+    decisions.push({ id, title, ...(choice ? { choice } : {}), ...(recommended ? { recommended } : {}), ...(x.pending === true ? { pending: true } : {}), ...(Number.isInteger(s) && s >= 0 && s <= LAST_BUILD_STEP ? { step: s } : {}) });
+  }
+  return { step, decisions, ...(typeof o.updatedAt === "number" ? { updatedAt: o.updatedAt } : {}), ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}) };
+}
+
+/** 合并一次更新：决定按 id 覆盖或追加（模型可以只传这一批），步骤换成新的 */
+export function mergeBuildState(prev: BuildState | null, next: { step: number; decisions?: BuildDecision[] }, meta: { at: number; sessionId?: string }): BuildState {
+  const list = [...(prev?.decisions ?? [])];
+  for (const d of next.decisions ?? []) {
+    const i = list.findIndex((x) => x.id === d.id);
+    const merged: BuildDecision = { ...(i >= 0 ? list[i] : {}), ...d, step: d.step ?? (i >= 0 ? list[i].step : next.step) };
+    if (d.pending !== true) delete merged.pending;
+    if (i >= 0) list[i] = merged;
+    else list.push(merged);
+  }
+  return buildStateOf({ step: next.step, decisions: list, updatedAt: meta.at, ...(meta.sessionId ? { sessionId: meta.sessionId } : {}) })!;
+}
+
+export type BuildSummary = { step: number; stepTitle: string; decided: number; total: number; pending: number; pendingTitles: string[] };
+
+export function buildSummary(s: BuildState, locale: Locale = "zh"): BuildSummary {
+  const decided = s.decisions.filter((d) => d.choice).length;
+  const pendingList = s.decisions.filter((d) => d.pending);
+  return { step: s.step, stepTitle: translate(locale, BUILD_STEPS[s.step]), decided, total: s.decisions.length, pending: pendingList.length, pendingTitles: pendingList.map((d) => d.title) };
+}
+
+export const PROGRESS_LINE = msg("第 {step} 步 · {title} · 已决定 {decided} / 约 {total}");
+export const PROGRESS_LINE_NO_DECISIONS = msg("第 {step} 步 · {title}");
+export const PENDING_LINE = msg("还有 {n} 项按推荐暂定，之后再看");
+
+/** 页头的一句话：「第 6 步 · 口径 · 已决定 12 / 约 22」 */
+export function progressLine(s: BuildState, locale: Locale = "zh"): string {
+  const m = buildSummary(s, locale);
+  return m.total ? translate(locale, PROGRESS_LINE, { step: m.step, title: m.stepTitle, decided: m.decided, total: m.total }) : translate(locale, PROGRESS_LINE_NO_DECISIONS, { step: m.step, title: m.stepTitle });
+}
+
+/** 「还有 N 项按推荐暂定」；没有暂定项时 null */
+export function pendingLine(s: BuildState, locale: Locale = "zh"): string | null {
+  const n = s.decisions.filter((d) => d.pending).length;
+  return n ? translate(locale, PENDING_LINE, { n }) : null;
+}
+
+// ── 人能看懂：还缺业务说明的条目 ──
+
+export type UndescribedKind = "type" | "property" | "link" | "metric" | "constraint";
+export type Undescribed = { kind: UndescribedKind; name: string; title: string };
+
+/** 草稿里还没有业务说明的类型、属性、关系、指标、约束（已退役的不算；主键以外的技术属性同样要写——业务人员会在抽屉里看到它） */
+export function undescribed(def: Pick<OntologyDef, "types" | "links" | "metrics" | "constraints"> & Partial<Pick<OntologyDef, "extends">>): Undescribed[] {
+  const blank = (s: string | undefined) => !s?.trim();
+  const out: Undescribed[] = [];
+  for (const t of def.types ?? []) {
+    if (t.retired) continue;
+    if (blank(t.description)) out.push({ kind: "type", name: t.name, title: t.title || t.name });
+    for (const p of t.properties ?? []) if (!p.retired && blank(p.description)) out.push({ kind: "property", name: `${t.name}.${p.name}`, title: `${t.title || t.name} · ${p.title || p.name}` });
+  }
+  for (const [ty, ext] of Object.entries(def.extends ?? {})) for (const p of ext.properties ?? []) if (!p.retired && blank(p.description)) out.push({ kind: "property", name: `${ty}.${p.name}`, title: `${ty} · ${p.title || p.name}` });
+  for (const l of def.links ?? []) if (blank(l.description)) out.push({ kind: "link", name: l.name, title: l.title || l.name });
+  for (const m of (def.metrics ?? []).filter((x) => !isMetricReuse(x)) as MetricDef[]) if (blank(m.description)) out.push({ kind: "metric", name: m.name, title: m.title || m.name });
+  for (const c of def.constraints ?? []) if (blank(c.description)) out.push({ kind: "constraint", name: c.name, title: c.message || c.name });
+  return out;
+}

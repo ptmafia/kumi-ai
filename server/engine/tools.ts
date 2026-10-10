@@ -115,7 +115,7 @@ import { summarizeGuard, withReusedResults } from "./loop-guard";
 import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 import { compileOntologyImportTools } from "../ontology/import-tools.ts";
-import { compileOntologyCheckTools } from "../ontology/checks.ts";
+import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -1641,11 +1641,12 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 本体导入工具编译失败，这次运行不带导入工具：` + (e instanceof Error ? e.message : String(e)));
   }
-  // 本体构建助手的检查与基准问题（计划 M2-6，server/ontology/checks.ts）：run_ontology_checks / save_benchmark_questions，免确认
+  // 本体构建（Agent 开了 ontologyCreator，计划 M2-4，server/ontology/builder-tools.ts）：盘点来源、取样画像、套映射包、读周报与对列、
+  // 覆盖率、试算、对账、构建进度，以及 M2-6 的 run_ontology_checks / save_benchmark_questions。全部免确认、只读（只写草稿的构建元数据）
   try {
-    tools.push(...(await compileOntologyCheckTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+    tools.push(...(await compileOntologyBuilderTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
-    console.warn(`[tools] 本体检查工具编译失败，这次运行不带检查工具：` + (e instanceof Error ? e.message : String(e)));
+    console.warn(`[tools] 本体构建工具编译失败，这次运行不带构建工具：` + (e instanceof Error ? e.message : String(e)));
   }
 
   const subAgents = await subAgentList(tc);

@@ -12,7 +12,7 @@ import { integrationToolName, type IntegrationConfig, type Resource } from "../.
 import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
-import { isOntologyActionTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
+import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
 /** integration：系统集成动作所属的集成（会话里「需要连接」卡片用） */
 export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integration?: { id: string; name: string } };
@@ -71,6 +71,17 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 本体构建：检查与基准问题（计划 M2-6）
   run_ontology_checks: () => ({ kind: "tool", kindLabel: t("本体"), name: t("检查本体") }),
   save_benchmark_questions: (a) => ({ kind: "tool", kindLabel: t("本体"), name: Array.isArray(a.questions) ? t("保存基准问题（{n} 道）", { n: a.questions.length }) : t("保存基准问题") }),
+  // 本体构建助手的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
+  get_ontology: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看本体草稿") }),
+  list_sources: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("盘点数据来源") }),
+  sample_source: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.action) ? t("取样「{action}」", { action: str(a.action) }) : t("取样与画像") }),
+  apply_platform_pack: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.platform) ? t("套用 {platform} 映射包", { platform: platformLabel(str(a.platform), str(a.platform)) }) : t("套用平台映射包") }),
+  read_weekly_report: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("读周报") }),
+  propose_mapping: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.columns) ? t("核对周报的 {n} 列", { n: a.columns.length }) : t("核对周报的列") }),
+  score_links: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("算关联覆盖率") }),
+  preview_metric: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.metric === "string" && a.metric ? t("试算「{metric}」", { metric: a.metric }) : t("试算指标") }),
+  reconcile_totals: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("和平台对账") }),
+  update_build_progress: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.step === "number" ? t("记录进度：第 {step} 步", { step: a.step }) : t("记录构建进度") }),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),

@@ -1,0 +1,728 @@
+/**
+ * 本体构建助手的只读分析工具（计划 M2-4，设计 §3.3）：Agent 开了「本体构建」（ontologyCreator）才编译。
+ * 全部免确认、幂等、markReadOnly（取样、试算、对账要调平台，记 remote），有步骤名；全部按运行者本人的权限（去掉 trusted），
+ * 每次执行再查一遍开关。结果里写明下一步该做什么（next）。
+ *
+ * - get_ontology：草稿与已发布、计数、结构检查（含缺业务说明）、构建进度、画像、场景引用的核心类型；
+ * - list_sources：四个平台的接入情况（M2-2 的平台识别与 checkStandardActions），缺什么写成「交给集成构建」的做法，加上本会话的表格附件；
+ * - sample_source：取一页样本 + 画像（画像只有聚合统计，写进草稿 profiles；样本行打码，只在会话里）；
+ * - apply_platform_pack：映射包片段 → 变更集（不写入）+ 接通前还缺什么 + 已知陷阱与要问的决定；
+ * - read_weekly_report / propose_mapping：读周报（列画像、期间、按受限词表的建议）/ 校验「周报列 → 指标或分组」并核对数字；
+ * - score_links：两边各取一页样本，算关联字段的覆盖率与修复写法；
+ * - preview_metric：用草稿口径（或还没写进草稿的选项）实时试算；
+ * - reconcile_totals：本体合计 vs 平台原生合计（花费 ±1%、订单 ±2%），结果记进草稿 build.reconcile，发布门槛读它；
+ * - update_build_progress：写草稿 build（第几步、要人定的决定、按推荐暂定的项），页头显示进度。
+ *
+ * 集成不造轮子（2026-10-11 裁定）：这里不建集成、不存凭据、不试调。缺平台数据时结果里给出交接做法——
+ * load_skill integration-creator，用 save_integration / test_integration 按标准读动作建或补，接通后回来从断点继续。
+ * 草稿的 build / profiles 不进定义哈希（shared/ontology/version.ts），写它们不算改定义，不需要确认。
+ */
+import { Type, type Static } from "typebox";
+import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { ApiError, fail, resource, transaction, type Context } from "../store";
+import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
+import type { AgentConfig } from "../../shared/types.ts";
+import type { MeasureDef, MetricDef, OntologyDef } from "../../shared/ontology/types.ts";
+import { STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+import { platformLabel } from "../../shared/ontology/labels.ts";
+import { lintDef } from "../../shared/ontology/lint.ts";
+import { mergeFragment } from "../../shared/ontology/merge.ts";
+import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
+import { scoreLinks } from "../../shared/ontology/build/links-score.ts";
+import { buildStateOf, buildSummary, mergeBuildState, pendingLine, progressLine, undescribed, LAST_BUILD_STEP, type BuildDecision } from "../../shared/ontology/build/progress.ts";
+import { reconcileLine, storedReconcileOf, type StoredReconcile } from "../../shared/ontology/build/reconcile-record.ts";
+import type { StepNext } from "../../shared/ontology/step-next.ts";
+import { getAsset } from "../assets/repo";
+import { readAssetFile } from "../engine/assets";
+import { listUploads, readUpload } from "../engine/uploads";
+import { tableFormatOf } from "../engine/tabular";
+import { runOf } from "../engine/run-context";
+import { getOntology, lockOntology, ontologyData, publishedOf, coreRow, writeOntology } from "./defs.ts";
+import { loadRuntime } from "./runtime.ts";
+import type { Period } from "../../shared/ontology/time.ts";
+import { PACKS, packOf } from "./packs/index.ts";
+import { applyPackFor, platformSources } from "./packs/sources.ts";
+import { sampleSource } from "./build/sample.ts";
+import { previewMetric } from "./build/preview-metric.ts";
+import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
+import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
+import { compileOntologyCheckTools } from "./checks.ts";
+import type { OntologyToolKit } from "./tools.ts";
+import type { ToolContext } from "../engine/tools.ts";
+
+export const ONTOLOGY_BUILDER_TOOLS = [
+  "get_ontology",
+  "list_sources",
+  "sample_source",
+  "apply_platform_pack",
+  "read_weekly_report",
+  "propose_mapping",
+  "score_links",
+  "preview_metric",
+  "reconcile_totals",
+  "update_build_progress",
+] as const;
+type BuilderTool = (typeof ONTOLOGY_BUILDER_TOOLS)[number];
+/** 服务端步骤名（审批、事件用；会话里的步骤名由前端 conversation/labels.ts 生成） */
+export const ONTOLOGY_BUILDER_LABELS: Record<BuilderTool, string> = {
+  get_ontology: "查看本体草稿",
+  list_sources: "盘点数据来源",
+  sample_source: "取样与画像",
+  apply_platform_pack: "套用平台映射包",
+  read_weekly_report: "读周报",
+  propose_mapping: "核对周报的列",
+  score_links: "算关联覆盖率",
+  preview_metric: "试算指标",
+  reconcile_totals: "和平台对账",
+  update_build_progress: "记录构建进度",
+};
+/** 只读的种类：local = 只读数据库；remote = 要调平台 */
+const READ_KIND: Record<BuilderTool, "local" | "remote"> = {
+  get_ontology: "local",
+  list_sources: "local",
+  sample_source: "remote",
+  apply_platform_pack: "local",
+  read_weekly_report: "local",
+  propose_mapping: "remote",
+  score_links: "remote",
+  preview_metric: "remote",
+  reconcile_totals: "remote",
+  update_build_progress: "local",
+};
+
+/** 给模型的单个结果最多多少字节 */
+const RESULT_BYTES = 64 * 1024;
+/** 草稿里最多留多少份画像（按时间留最新的） */
+const PROFILES_MAX = 40;
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const zh = (message: string, params?: Params) => interpolate(message, params);
+const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
+const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
+const notes = (xs: BuildNote[], locale: Locale) => xs.map((n) => noteText(n, locale));
+
+/** 把对象里最长的数组从后面截短，直到放得下 */
+function fit<T extends Record<string, unknown>>(out: T, key: keyof T & string, note: string): T {
+  let text = JSON.stringify(out);
+  if (Buffer.byteLength(text) <= RESULT_BYTES) return out;
+  const list = [...((out[key] as unknown[]) ?? [])];
+  while (list.length > 1 && Buffer.byteLength(text) > RESULT_BYTES) {
+    list.splice(Math.max(1, Math.floor(list.length * 0.7)));
+    text = JSON.stringify({ ...out, [key]: list });
+  }
+  return { ...out, [key]: list, truncated: zh(note) };
+}
+
+// ---------------------------------------------------------------- 交接给集成构建
+
+const REFERENCE_FILE: Record<StandardPlatform, string> = { meta: "references/meta.md", google_ads: "references/google.md", shopify: "references/shopify.md", ga4: "references/ga4.md" };
+
+/**
+ * 「下一步」写成给模型的做法：缺平台数据交给集成构建（同一个对话里 load_skill integration-creator），没连接请用户点链接，
+ * 缺设置用 ask_user 问。不另造建集成的流程。
+ */
+export function handoffText(next: StepNext | undefined): string {
+  if (!next) return "";
+  switch (next.kind) {
+    case "build_integration": {
+      const p = next.platform as StandardPlatform | undefined;
+      const ref = p && REFERENCE_FILE[p] ? REFERENCE_FILE[p] : "references/";
+      return zh(
+        "在这个对话里接：load_skill integration-creator，按 {ref} 的「本体标准读动作」建集成（slug 用 {slug}，动作 {actions} 照抄，不改名）→ save_integration（用户确认）→ 把连接链接给用户、等用户连接账号 → test_integration 逐个试调读动作 → 请用户在集成页面点发布。接通后回来调 list_sources 确认，再从当前步骤继续。",
+        { ref, slug: next.integration, actions: (next.actions ?? []).join("、") || "—" },
+      );
+    }
+    case "add_actions":
+      return zh(
+        "在这个对话里补：load_skill integration-creator，先 get_integration（id {id}）读出集成「{name}」，在原定义上补上标准读动作 {actions}（照 references 里「本体标准读动作」抄，原有动作保留，不要另建集成）→ save_integration（用户确认）→ test_integration 试调新动作。补好后回来调 list_sources 确认，再从当前步骤继续。",
+        { id: next.integrationId, name: next.name ?? next.integration, actions: next.actions.join("、") },
+      );
+    case "fix_integration":
+      return zh("集成「{integration}」还是草稿或动作调不通：load_skill integration-creator，get_integration（id {id}）看定义、test_integration 试调「{action}」，调通后请用户在集成页面点发布，再回来继续。", {
+        integration: next.integration,
+        id: next.integrationId,
+        action: next.action,
+      });
+    case "connect":
+      return zh("请用户点这个链接连接账号：{url}（凭据只在集成页面填，不在对话里要）。连接后再调 list_sources 确认。", { url: next.connectUrl });
+    case "settings":
+      return zh("缺本体设置「{setting}」：用 ask_user 问用户（能从平台列出候选时先 sample_source 取出来做成选择题），再用 save_ontology 的设置变更写进本体设置。", { setting: next.setting });
+    case "retry":
+      return zh("平台这次没响应，稍后再试一次。");
+  }
+}
+
+/** 取样等调平台失败时：把原因和交接做法一起写进错误，模型照做 */
+function explainFailure(e: unknown, o: { integration?: string; action?: string; platform?: StandardPlatform }): never {
+  if (!(e instanceof ApiError)) throw e;
+  const code = e.code;
+  const message = translate("zh", e.message, e.params);
+  let next: StepNext | undefined;
+  if (code === "integration_missing" && o.platform) next = { kind: "build_integration", integration: STANDARD_PLATFORMS[o.platform].slug, platform: o.platform, actions: packOf(o.platform).requiredActions };
+  else if (code === "integration_missing") next = undefined;
+  const how = next ? handoffText(next) : code === "integration_not_connected" ? zh("请用户连接这个集成的账号（list_sources 里有连接链接），连接后再取样。") : code === "action_missing" ? zh("调 list_sources 看缺哪些标准读动作，按里面的 handoff 让集成构建补上。") : code === "missing_setting" ? zh("用 ask_user 问用户这个设置，再用 save_ontology 的设置变更写进本体设置。") : "";
+  throw new ApiError(e.status, how ? `${message}\n${how}` : message, { code });
+}
+
+// ---------------------------------------------------------------- 草稿与构建元数据
+
+type Loaded = { id: string; name: string; layer: "core" | "scenario"; draft: OntologyDef; settings: Record<string, string>; timezone?: string; currency?: string; draftHash: string; publishedHash: string | null; v: number };
+
+async function loadOntology(ctx: Context, ref: string | undefined, need: "view" | "edit" = "edit"): Promise<Loaded> {
+  const a = await getOntology(asUser(ctx), ref || "core", { need });
+  const d = ontologyData(a);
+  return {
+    id: a.id,
+    name: a.name,
+    layer: d.layer,
+    draft: d.draft,
+    settings: { ...(d.settings?.values ?? {}) },
+    timezone: d.settings?.timezone,
+    currency: d.settings?.currency,
+    draftHash: d.draftHash,
+    publishedHash: d.publishedHash,
+    v: d.v,
+  };
+}
+
+/** 只改草稿的构建元数据（build / profiles）：不进定义哈希，不算改定义，不需要确认；要编辑权限 */
+export async function writeBuildMeta(ctx: Context, ref: string, patch: (draft: OntologyDef) => Partial<Pick<OntologyDef, "build" | "profiles">>): Promise<OntologyDef> {
+  const user = asUser(ctx);
+  const id = (await getOntology(user, ref, { need: "edit" })).id;
+  return transaction(async () => {
+    await lockOntology(user, id);
+    const a = await getAsset(user, id, { need: "edit", kinds: ["ontology"] });
+    const data = ontologyData(a);
+    const draft = { ...data.draft, ...patch(data.draft) };
+    await writeOntology(user, a, { draft });
+    return draft;
+  });
+}
+
+// ---------------------------------------------------------------- 对账（工具与检查共用）
+
+/** 映射包的对账项 → reconcile 的写法（Google 的 cost_micros 带 scale） */
+function packSpecs(platforms?: StandardPlatform[]): ReconcileSpec[] {
+  return PACKS.filter((p) => !platforms || platforms.includes(p.platform)).flatMap((p) =>
+    (p.reconcile ?? []).map((r) => ({ measure: r.measure, action: r.action, input: r.input, total: r.scale ? { path: r.total, scale: r.scale } : r.total, tolerance: r.tolerance, platform: p.platform })),
+  );
+}
+
+/**
+ * 共享核心的草稿和平台对账（映射包里写的对账项），结果记进草稿 build.reconcile（发布门槛与检查卡读它）。
+ * 调平台：不能在发布事务里调，所以发布时只读记下来的结果。
+ */
+export async function reconcileOntology(ctx: Context, o: { period?: Period; platforms?: StandardPlatform[]; signal?: AbortSignal } = {}): Promise<StoredReconcile & { notes: string[] }> {
+  const user = asUser(ctx);
+  const core = await loadOntology(user, "core", "edit");
+  const rt = await loadRuntime(user, { ids: [core.id] }, { draft: true });
+  const report = await reconcile(user, rt, packSpecs(o.platforms), { period: o.period, signal: o.signal });
+  const record: StoredReconcile = {
+    at: Date.now(),
+    draftHash: core.draftHash,
+    period: report.period,
+    allWithin: report.allWithin,
+    results: report.results.map((r) => ({
+      measure: r.measure,
+      title: r.title,
+      platform: platformLabel(r.platform, r.platform),
+      ...(r.comparison ? { ontology: r.comparison.ours ?? undefined, platformTotal: r.comparison.theirs ?? undefined, diffPct: r.comparison.diffPct, within: r.comparison.within, tolerance: r.comparison.tolerance, notes: r.comparison.notes.map((n) => zh(n.message, n.params as Params)) } : {}),
+      ...(r.error ? { error: zh(r.error.message, r.error.params as Params) } : {}),
+    })),
+  };
+  await writeBuildMeta(user, "core", (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), reconcile: record } }));
+  return { ...record, notes: report.notes.map((n) => zh(n.message, n.params as Params)) };
+}
+
+// ---------------------------------------------------------------- 读文件（周报）
+
+const fileParam = Type.String({ description: "周报 / 投放表文件：会话附件的 id（up_ 开头，用户在输入框里上传的；list_sources 的 attachments 里有），或资产库里表格文件的 id" });
+
+async function readReportFile(t: ToolContext, id: string): Promise<{ name: string; mimeType: string; bytes: Uint8Array }> {
+  let file: { name: string; mimeType: string; bytes: Uint8Array };
+  if (/^up_[a-f0-9]{20}$/.test(id)) {
+    const { meta, bytes } = await readUpload(t.ctx, t.sessionId, id);
+    file = { name: meta.name, mimeType: meta.mimeType, bytes };
+  } else {
+    const a = await getAsset(asUser(t.ctx), id, { need: "view", withData: true });
+    if (a.kind !== "file") fail(400, "「{name}」不是文件：周报要是 CSV 或 Excel 表格", { name: a.name });
+    const { bytes, fileName, mimeType } = await readAssetFile(asUser(t.ctx), a.id);
+    file = { name: fileName || a.name, mimeType, bytes };
+  }
+  if (!tableFormatOf(file)) fail(400, "「{name}」不是表格文件：周报要是 CSV 或 Excel（.xlsx）", { name: file.name });
+  return file;
+}
+
+// ---------------------------------------------------------------- 参数
+
+const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
+const platformParam = Type.Union(
+  (Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]).map((p) => Type.Literal(p)),
+  { description: "平台：meta / google_ads / shopify / ga4" },
+);
+const rangeParam = Type.Object({ from: Type.String({ description: "YYYY-MM-DD" }), to: Type.String({ description: "YYYY-MM-DD" }) });
+const periodParam = (d: string) =>
+  Type.Union([Type.String({ description: `${d}：today、yesterday、last_7_days、last_30_days、last_month、this_month 等` }), rangeParam], { description: `${d}：预设名，或 { from, to }（YYYY-MM-DD）` });
+const getParams = Type.Object({ id: ontologyParam });
+const listParams = Type.Object({});
+const sampleParams = Type.Object({
+  integration: Type.String({ description: "集成的 id 或 slug（list_sources 里的 integration）" }),
+  action: Type.String({ description: "读动作名（标准读动作，例如 get_insights、list_orders）" }),
+  input: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "动作参数；可以用 {{setting.x}}、{{range.from}}、{{range.to}}。不传时按本体草稿里这个来源的参数" })),
+  type: Type.Optional(Type.String({ description: "按这个对象类型的来源映射画像（属性名为列）；不传按原始字段画像" })),
+  items: Type.Optional(Type.String({ description: "记录数组的位置（JSON Pointer）；不传自动找" })),
+  range: Type.Optional(Type.Object({ from: Type.String(), to: Type.String() }, { description: "{{range.from}} / {{range.to}} 的日期（YYYY-MM-DD）；不传按最近 30 天" })),
+  ontology: ontologyParam,
+});
+const packParams = Type.Object({
+  platform: platformParam,
+  integration: Type.Optional(Type.String({ description: "用哪个集成（id）；不传按 list_sources 选的那个" })),
+  settings: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "本体设置（例如 meta_account_id）；不传用已有的" })),
+});
+const reportParams = Type.Object({ file: fileParam, sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })), ontology: ontologyParam });
+const mappingParams = Type.Object({
+  file: fileParam,
+  sheet: Type.Optional(Type.String()),
+  columns: Type.Array(
+    Type.Object({
+      column: Type.String({ description: "周报的列名（原样）" }),
+      candidate: Type.String({ description: "对到的指标名或分组方式（只能从 read_weekly_report 给的 vocabulary 里选）" }),
+      reason: Type.Optional(Type.String({ maxLength: 300 })),
+      confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+    }),
+    { minItems: 1, maxItems: 60 },
+  ),
+  period: Type.Optional(periodParam("核对数字用的期间（不传按周报覆盖的日期）")),
+  ontology: ontologyParam,
+});
+const sideParam = (what: string) =>
+  Type.Object({
+    integration: Type.String({ description: `${what}的集成（id 或 slug）` }),
+    action: Type.String({ description: "读动作名" }),
+    input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    items: Type.Optional(Type.String()),
+    path: Type.String({ description: "关联字段在一条记录里的位置（JSON Pointer，例如 /lastVisit/utmParameters/campaign、/id）" }),
+    title: Type.Optional(Type.String({ description: "给人看的名字，例如「订单」「Meta 的广告活动」" })),
+  });
+const linksParams = Type.Object({
+  a: sideParam("A 边（例如订单）"),
+  b: sideParam("B 边（例如广告活动）"),
+  field: Type.Optional(Type.String({ description: "关联字段给人看的名字，例如「广告活动编号」" })),
+  platform: Type.Optional(platformParam),
+  normalize: Type.Optional(
+    Type.Object({
+      lower: Type.Optional(Type.Boolean()),
+      stripPrefix: Type.Optional(Type.Array(Type.String())),
+      digitsOnly: Type.Optional(Type.Boolean()),
+      urlParam: Type.Optional(Type.String({ description: "值是网址时取这个查询参数（utm_campaign / utm_id）" })),
+    }),
+  ),
+  ontology: ontologyParam,
+});
+const previewParams = Type.Object({
+  metric: Type.Union([Type.String({ description: "指标名" }), Type.Record(Type.String(), Type.Unknown(), { description: "还没写进草稿的指标定义（选择题的一个选项），同名覆盖" })]),
+  measures: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()), { maxItems: 10, description: "选项要用的度量（同名覆盖）" })),
+  period: periodParam("期间"),
+  groupBy: Type.Optional(Type.Array(Type.String(), { maxItems: 3 })),
+  filters: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  ontology: ontologyParam,
+});
+const reconcileParams = Type.Object({
+  period: Type.Optional(periodParam("期间，默认最近 7 天（平台回补窗口外更稳）")),
+  platforms: Type.Optional(Type.Array(platformParam, { maxItems: 4 })),
+});
+const progressParams = Type.Object({
+  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步（0 复用核心 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审）" }),
+  decisions: Type.Optional(
+    Type.Array(
+      Type.Object({
+        id: Type.String({ maxLength: 80, description: "决定项 id（例如 revenue_basis）" }),
+        title: Type.String({ maxLength: 200, description: "业务话写的题目，例如「收入按哪种口径算」" }),
+        choice: Type.Optional(Type.String({ maxLength: 200, description: "用户选的（还没问就不填）" })),
+        recommended: Type.Optional(Type.String({ maxLength: 200, description: "推荐项" })),
+        pending: Type.Optional(Type.Boolean({ description: "用户选了「先按推荐，之后再看」（ask_user 结果里的 pendingNote 列出的题）" })),
+      }),
+      { maxItems: 60, description: "这一批的决定项（按 id 覆盖或追加；没问到的也列上，页头写「已决定 N / 约 M」）" },
+    ),
+  ),
+  ontology: ontologyParam,
+});
+
+// ---------------------------------------------------------------- 编译
+
+/** 本体构建助手的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
+export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+  if (tc.ontologyEval) return [];
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  if (!isBuilder(cfg)) return [];
+  for (const name of ONTOLOGY_BUILDER_TOOLS) {
+    tc.labels.set(name, ONTOLOGY_BUILDER_LABELS[name]);
+    tc.approvalPolicy.set(name, () => false);
+    kit.markIdempotent(tc, name, true);
+    kit.markReadOnly(tc, name, READ_KIND[name]);
+  }
+  const still = async (t: ToolContext, context: ChordContext) => {
+    await kit.check(t, context);
+    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+  };
+  const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): AgentHarnessTool<ToolContext> =>
+    ({
+      name,
+      label: ONTOLOGY_BUILDER_LABELS[name],
+      description,
+      parameters,
+      executionMode: "sequential",
+      async execute(_id: string, p: unknown, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await still(t, context);
+        return kit.textResult(await run(p, t, context));
+      },
+    }) as never;
+
+  const tools: AgentHarnessTool<ToolContext>[] = [
+    tool(
+      "get_ontology",
+      "读本体草稿（不传 id = 共享核心）：定义、计数、结构检查（errors / warnings，含「缺业务说明」）、构建进度、已有的画像；场景另带引用得到的核心类型。" +
+        "每一步开始前、改完定义后都先读一遍。needsDescription 不为空时，先给这些条目写好业务说明（save_ontology），再往下走。",
+      getParams,
+      async (p: Static<typeof getParams>, t) => {
+        const locale = localeOf(t);
+        const o = await loadOntology(t.ctx, p.id, "view");
+        const { build, profiles, reviewed: _r, ...definition } = o.draft;
+        const issues = lintDef(o.draft);
+        const missing = undescribed(o.draft);
+        const state = buildStateOf(build);
+        const rec = storedReconcileOf(build);
+        let coreTypes: { name: string; title: string }[] | undefined;
+        if (o.layer === "scenario") {
+          const row = await coreRow(t.ctx);
+          const pub = row && !row.deletedAt ? await publishedOf(row.id) : null;
+          coreTypes = (pub?.types ?? []).map((x) => ({ name: x.name, title: x.title }));
+        }
+        const out = {
+          id: o.id,
+          name: o.name,
+          layer: o.layer,
+          publishedVersion: o.v,
+          unpublishedChanges: o.draftHash !== o.publishedHash,
+          counts: { types: definition.types.length, links: definition.links.length, metrics: definition.metrics.length, measures: definition.measures.length, constraints: definition.constraints.length, actions: definition.actions.length },
+          settings: { values: o.settings, timezone: o.timezone ?? null, currency: o.currency ?? null },
+          errors: issues.filter((i) => i.severity === "error").map((i) => ({ code: i.code, path: i.path, text: zh(i.message, i.params) })),
+          warnings: issues.filter((i) => i.severity === "warn").map((i) => ({ code: i.code, path: i.path, text: zh(i.message, i.params) })),
+          needsDescription: missing.slice(0, 60),
+          ...(state ? { build: { line: progressLine(state, locale), ...buildSummary(state, locale), decisions: state.decisions, ...(pendingLine(state, locale) ? { pendingLine: pendingLine(state, locale) } : {}) } } : {}),
+          ...(rec ? { reconcile: { line: reconcileLine(rec, locale), ...rec } } : {}),
+          profiles: Object.entries(profiles ?? {}).map(([k, v]) => ({ source: k, rows: (v as { rows?: number }).rows, at: (v as { at?: number }).at })),
+          ...(coreTypes ? { coreTypes } : {}),
+          definition,
+          next: missing.length
+            ? zh("还有 {n} 个条目没有业务说明（needsDescription）：先给它们各写一句营销人员看得懂的话，用 save_ontology 写进草稿，再继续。", { n: missing.length })
+            : state
+              ? zh("从第 {step} 步继续（{line}）。", { step: state.step, line: progressLine(state, "zh") })
+              : zh("还没开始构建：先 update_build_progress 记第 1 步（新建场景从第 0 步），再按 ontology-builder 的流程走。"),
+        };
+        return fit(out as unknown as Record<string, unknown>, "needsDescription", "说明清单太长已截断：先补前面这些");
+      },
+    ),
+    tool(
+      "list_sources",
+      "第 2 步盘点：四个平台（Meta 广告、Google Ads、Shopify、GA4）各有没有接入、连没连接、缺哪些标准读动作和本体设置，以及本会话里用户上传的表格附件。" +
+        "每个平台的 problems 按处理顺序列出，handoff 写了怎么在这个对话里补上（缺集成 / 缺动作 → load_skill integration-creator；没连接 → 给用户连接链接；缺设置 → ask_user）。",
+      listParams,
+      async (_p, t) => {
+        const locale = localeOf(t);
+        const list = await platformSources(asUser(t.ctx), { locale });
+        const ups = (await listUploads(t.ctx, t.sessionId).catch(() => [])).filter((u) => !u.pending && tableFormatOf(u));
+        const platforms = list.map((s) => ({
+          platform: s.platform,
+          label: s.label,
+          ready: s.ready,
+          integration: s.integration ? { id: s.integration.id, name: s.integration.name, slug: s.integration.slug, published: s.integration.ready, connected: s.integration.connected, missingActions: s.integration.missing } : null,
+          requiredActions: s.requiredActions,
+          settings: s.settings,
+          problems: s.problems.map((x) => ({ code: x.code, text: translate(locale, x.message, x.params), ...(x.next ? { next: x.next, handoff: handoffText(x.next) } : {}) })),
+        }));
+        const missing = platforms.filter((x) => !x.ready);
+        return {
+          platforms,
+          attachments: ups.map((u) => ({ id: u.id, name: u.name })),
+          next: missing.length
+            ? zh("还没就绪的平台：{list}。用户要用到的平台按 handoff 在这个对话里接通（一次一个），不用跳页面；暂时不用的可以先跳过，先用已就绪的平台往下走。", { list: missing.map((x) => x.label).join("、") })
+            : zh("四个平台都已就绪：进入第 3 步，用 sample_source 给每个平台的关键读动作各取一页。"),
+        };
+      },
+    ),
+    tool(
+      "sample_source",
+      "第 3 步取样与画像：用运行者的凭据调一次读动作（1 页），返回打码后的样本行（只在对话里看，不要整段贴给用户）和画像（类型、空值率、不同值个数、格式）。" +
+        "画像（只有统计数字）写进草稿，之后的检查会用。给 type 时按这个对象类型的来源映射画像。",
+      sampleParams,
+      async (p: Static<typeof sampleParams>, t, context) => {
+        const locale = localeOf(t);
+        const o = await loadOntology(t.ctx, p.ontology, "edit");
+        const ty = p.type ? o.draft.types.find((x) => x.name === p.type) : undefined;
+        if (p.type && !ty) fail(400, "草稿里没有对象类型「{type}」", { type: p.type });
+        const src = ty?.sources?.find((s) => s.integration === p.integration || s.id === p.integration);
+        let r;
+        try {
+          r = await sampleSource(asUser(t.ctx), {
+            integration: src?.integration ?? p.integration,
+            action: p.action,
+            input: p.input ?? (src?.action === p.action ? src.input : undefined),
+            items: p.items ?? (src?.action === p.action ? src.items : undefined),
+            ...(src ? { map: src.map, properties: ty!.properties } : {}),
+            setting: o.settings,
+            timezone: o.timezone,
+            ...(p.range ? { range: p.range } : {}),
+            signal: context.abortSignal,
+          });
+        } catch (e) {
+          explainFailure(e, { integration: p.integration, action: p.action });
+        }
+        const profile = r!.profile;
+        await writeBuildMeta(t.ctx, o.id, (d) => {
+          const all = { ...(d.profiles ?? {}), [profile.source]: profile as unknown as Record<string, unknown> };
+          const keep = Object.entries(all)
+            .sort((a, b) => Number((b[1] as { at?: number }).at ?? 0) - Number((a[1] as { at?: number }).at ?? 0))
+            .slice(0, PROFILES_MAX);
+          return { profiles: Object.fromEntries(keep) };
+        });
+        const fields = Object.entries(profile.fields).map(([name, f]) => ({
+          field: name,
+          kind: f.kind,
+          nullRate: f.nullRate,
+          distinct: f.distinct,
+          unique: f.unique,
+          ...(Object.keys(f.formats ?? {}).length ? { formats: f.formats } : {}),
+          ...(f.numeric ? { numeric: { min: f.numeric.min, max: f.numeric.max } } : {}),
+          ...(f.dates ? { dates: { from: f.dates.from, to: f.dates.to } } : {}),
+          ...(f.pii ? { personal: true } : {}),
+          ...(f.notes?.length ? { notes: notes(f.notes, locale) } : {}),
+        }));
+        return fit(
+          {
+            integration: r!.integration,
+            action: r!.action,
+            count: r!.count,
+            items: r!.items,
+            profileSaved: profile.source,
+            fields,
+            rows: r!.rows.slice(0, 10),
+            next: zh("画像已存进草稿。看 fields 里的空值率和格式：和映射包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。"),
+          },
+          "rows",
+          "样本太长已截断",
+        );
+      },
+    ),
+    tool(
+      "apply_platform_pack",
+      "第 4 步套模板：按平台映射包给出要加进共享核心草稿的类型、属性、关系、指标（变更集，不写入），以及接通前还缺什么（problems + handoff）、这个平台的已知陷阱（pitfalls，向用户解释时用）和第 6 步要问的决定项（decisions）。" +
+        "确认无误后用 save_ontology 提交 changes（要用户确认）。",
+      packParams,
+      async (p: Static<typeof packParams>, t) => {
+        const locale = localeOf(t);
+        const core = await loadOntology(t.ctx, "core", "edit");
+        const settings = { ...core.settings, ...(p.settings ?? {}) };
+        const r = await applyPackFor(asUser(t.ctx), p.platform, { settings, integrationId: p.integration, locale, timezone: core.timezone, currency: core.currency });
+        const changes = mergeFragment(core.draft, r.fragment);
+        const pack = packOf(p.platform);
+        const added = (kind: string) => changes.filter((c) => c.kind === kind && c.op === "add").map((c) => c.name);
+        return fit(
+          {
+            platform: p.platform,
+            integration: r.integration ? { id: r.integration.id, name: r.integration.name, slug: r.integration.slug, connected: r.integration.connected } : null,
+            summary: { types: added("type"), properties: added("property").length, links: added("link"), metrics: added("metric"), measures: added("measure").length, total: changes.length },
+            settings: r.settings,
+            problems: r.problems.map((x) => ({ code: x.code, text: translate(locale, x.message, x.params), ...(x.next ? { next: x.next, handoff: handoffText(x.next) } : {}) })),
+            pitfalls: pack.pitfalls.map((x) => ({ id: x.id, text: translate(locale, x.text) })),
+            decisions: pack.decisions,
+            changes,
+            next: r.problems.length
+              ? zh("先按 problems 的 handoff 把数据接通（变更集照样可以先提交：接通后就能用）。然后用 save_ontology 提交 changes，并把 settings 里还没写进本体设置的项一起写进去。")
+              : zh("用 save_ontology 提交 changes（target core）；向用户用一两句业务话说明加了哪些东西（summary），陷阱（pitfalls）在第 6 步出题时用上。"),
+          },
+          "changes",
+          "变更集太长已截断：分平台、分批提交",
+        );
+      },
+    ),
+    tool(
+      "read_weekly_report",
+      "读用户上传的周报 / 投放表：每列的类型、空值、合计行、覆盖的日期，以及按本体的受限词表（指标 + 分组方式）给每列的候选（vocabulary、suggestion）。之后用 propose_mapping 提出「列 → 指标或分组」并核对数字。",
+      reportParams,
+      async (p: Static<typeof reportParams>, t) => {
+        const locale = localeOf(t);
+        const o = await loadOntology(t.ctx, p.ontology, "view");
+        const file = await readReportFile(t, p.file);
+        const r = readWeeklyReport(file, { sheet: p.sheet, def: o.draft, samples: 3 });
+        return fit(
+          {
+            file: { name: file.name, rows: r.table.rows.length, columns: r.table.columns, ...(r.table.sheet ? { sheet: r.table.sheet } : {}) },
+            period: r.period ?? null,
+            columns: r.profile.columns.map((c) => ({ column: c.column, kind: c.kind, nullRate: c.nullRate, distinct: c.distinct, ...(c.unit ? { unit: c.unit } : {}), ...(c.samples ? { samples: c.samples } : {}), ...(c.pii ? { personal: true } : {}) })),
+            totalRows: r.profile.totalRows,
+            vocabulary: (r.vocabulary ?? []).map((v) => ({ id: v.id, title: translate(locale, v.title), kind: v.kind })),
+            suggestion: (r.suggestion?.columns ?? []).map((s) => ({ column: s.column, candidates: (s.candidates ?? []).slice(0, 3).map((c) => ({ id: c.id, title: translate(locale, c.title), score: c.score })) })),
+            notes: notes(r.notes, locale),
+            next: zh("按 vocabulary 给每一列选一个候选（选不出的不填），调 propose_mapping 核对；数字对不上的列在第 6 步口径题里用上（例如周报的收入和哪种口径一致）。"),
+          },
+          "columns",
+          "列太多已截断",
+        );
+      },
+    ),
+    tool(
+      "propose_mapping",
+      "核对你提出的「周报列 → 指标或分组」：候选必须在受限词表里、类型合得上；指标列再用草稿口径试算同一期间，和周报的数比（±1%）。" +
+        "返回每列的结论与「周报 N 列中 M 列对上」，给用户看、给第 6 步选择题当依据。",
+      mappingParams,
+      async (p: Static<typeof mappingParams>, t, context) => {
+        const locale = localeOf(t);
+        const o = await loadOntology(t.ctx, p.ontology, "view");
+        const file = await readReportFile(t, p.file);
+        const r = readWeeklyReport(file, { sheet: p.sheet, def: o.draft });
+        const vocabulary = r.vocabulary ?? [];
+        const period = p.period ?? (r.period ? { from: r.period.from, to: r.period.to } : null);
+        const previews: PreviewValue[] = [];
+        const metricIds = new Set(vocabulary.filter((v) => v.kind === "metric").map((v) => v.id));
+        if (period)
+          for (const c of p.columns) {
+            if (!metricIds.has(c.candidate) || previews.some((x) => x.candidate === c.candidate)) continue;
+            try {
+              const pv = await previewMetric(asUser(t.ctx), { ontology: o.id, metric: c.candidate, period: period as never, locale, signal: context.abortSignal });
+              previews.push({ candidate: c.candidate, value: pv.result?.total?.value ?? null });
+            } catch {
+              previews.push({ candidate: c.candidate, value: null });
+            }
+          }
+        const chk = checkColumnMapping(r, p.columns, { vocabulary, previews });
+        return {
+          line: zh("周报 {columns} 列中 {matched} 列对上，{verified} 列数字核对一致", { columns: chk.columns, matched: chk.matched, verified: chk.verified }),
+          matched: chk.matched,
+          verified: chk.verified,
+          columns: chk.columns,
+          checks: chk.checks.map((c) => ({ column: c.column, candidate: c.candidate, status: c.status, ...(c.consistency ? { consistency: c.consistency } : {}), notes: notes(c.notes, locale) })),
+          notes: notes(chk.notes, locale),
+          next: zh("把结果用一句话告诉用户（line）。status 是 mismatch 的列：差异多半来自口径（含税、退款、时区），在第 6 步出选择题，选项用 preview_metric 算出各口径的数，周报的数和哪个一致就推荐哪个。"),
+        };
+      },
+    ),
+    tool(
+      "score_links",
+      "第 5 步关系覆盖率：两边各取一页样本，按关联字段对上，算「带值的比例」「其中能对上的比例」、写法是否一致、对不上的高频值；覆盖率低于 50% 时给可以直接粘贴的修复写法（只建议，不代改平台设置）。",
+      linksParams,
+      async (p: Static<typeof linksParams>, t, context) => {
+        const locale = localeOf(t);
+        const o = await loadOntology(t.ctx, p.ontology, "view");
+        const side = async (s: Static<typeof linksParams>["a"]) => {
+          try {
+            const r = await sampleSource(asUser(t.ctx), { integration: s.integration, action: s.action, input: s.input, items: s.items, setting: o.settings, timezone: o.timezone, signal: context.abortSignal });
+            return r.rows.map((row) => ({ v: (row as Record<string, unknown>)[s.path] ?? null }));
+          } catch (e) {
+            explainFailure(e, { integration: s.integration, action: s.action });
+          }
+        };
+        const a = await side(p.a);
+        const b = await side(p.b);
+        const sc = scoreLinks(a, "v", b, "v", { normalize: { ...(p.normalize ?? {}) }, platform: p.platform, titles: { a: p.a.title ?? "A", b: p.b.title ?? "B", field: p.field ?? p.a.path } });
+        return {
+          rows: sc.rows,
+          presence: sc.presence,
+          coverage: sc.coverage,
+          overall: sc.overall,
+          formatConsistency: sc.formatConsistency,
+          unmatchedTop: sc.unmatchedTop,
+          notes: notes(sc.notes, locale),
+          fixes: sc.fixes.map((f) => ({ platform: f.platform, where: noteText(f.where, locale), paste: f.paste })),
+          next:
+            sc.overall < 0.5
+              ? zh("覆盖率低：把原因（notes）和可以粘贴的写法（fixes）告诉用户，由用户在平台上改；在这条关系的说明里写清「对不上的归到未归因」。这是一页样本的估计，提醒用户。")
+              : zh("覆盖率够用：在关系的说明里写一句依据（例如「近 30 天 85% 的订单能对上广告活动」），继续下一条关系。"),
+        };
+      },
+    ),
+    tool(
+      "preview_metric",
+      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量）实时算一个期间的数。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。暂不可算时返回原因，选项照样列出并写明原因。",
+      previewParams,
+      async (p: Static<typeof previewParams>, t, context) => {
+        const locale = localeOf(t);
+        const o = await loadOntology(t.ctx, p.ontology, "view");
+        const pv = await previewMetric(asUser(t.ctx), {
+          ontology: o.id,
+          metric: typeof p.metric === "string" ? p.metric : (p.metric as unknown as MetricDef),
+          measures: (p.measures ?? []) as unknown as MeasureDef[],
+          period: p.period as never,
+          groupBy: p.groupBy,
+          filters: p.filters,
+          locale,
+          signal: context.abortSignal,
+        });
+        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
+        const m = pv.result!;
+        return fit(
+          {
+            metric: pv.metric,
+            period: m.period,
+            total: m.total,
+            ...(m.totals ? { totals: m.totals } : {}),
+            rows: m.rows.slice(0, 50),
+            source: m.sourceLabel,
+            truncated: m.truncated,
+            ...(m.warnings.length ? { warnings: m.warnings.map((w) => translate(locale, w.message, w.params as Params)) } : {}),
+            ...(m.sourceErrors?.length ? { sourceErrors: m.sourceErrors.map((x) => ({ source: x.source, text: translate(locale, x.message, x.params as Params), ...(x.next ? { handoff: handoffText(x.next as StepNext) } : {}) })) } : {}),
+            next: m.truncated ? zh("结果只算了前 1,000 条（已截断）：选项里写明「只含前 1,000 条」，或缩短期间再算。") : zh("把数字写进选项说明（带单位和币种），并在推荐理由里写和周报 / 平台后台哪个数一致。"),
+          },
+          "rows",
+          "分组太多已截断",
+        );
+      },
+    ),
+    tool(
+      "reconcile_totals",
+      "第 9 步对账：共享核心草稿算出的合计 vs 平台后台的原生合计（花费 ±1%、订单数 ±2%，按映射包），返回每项的差异、是否在容差内、差异来源提示。结果记进草稿，发布检查与 run_ontology_checks 会用。",
+      reconcileParams,
+      async (p: Static<typeof reconcileParams>, t, context) => {
+        const locale = localeOf(t);
+        const r = await reconcileOntology(t.ctx, { period: p.period as Period | undefined, platforms: p.platforms as StandardPlatform[] | undefined, signal: context.abortSignal });
+        return {
+          line: reconcileLine(r, locale),
+          ...r,
+          next: r.allWithin
+            ? zh("都在容差内：告诉用户对账结果（差多少），继续第 9 步的其他检查（run_ontology_checks）。")
+            : zh("有超出容差的项：按 notes 找原因（时区、币种、测试单、退款），回到第 6 步出口径题改正，改完再对一次。共享核心对账没过不能发布。"),
+        };
+      },
+    ),
+    tool(
+      "update_build_progress",
+      "记录构建进度：现在第几步，以及要人定的决定项（题目用业务话；choice = 用户选的；pending = 用户选了「先按推荐，之后再看」）。每步开始时调一次，每批问题答完后再调一次。" +
+        "构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」，检查卡写「还有 N 项按推荐暂定」。只写草稿的构建进度，不改定义。",
+      progressParams,
+      async (p: Static<typeof progressParams>, t) => {
+        const locale = localeOf(t);
+        let line = "";
+        let pending: string | null = null;
+        let summary: ReturnType<typeof buildSummary> | null = null;
+        await writeBuildMeta(t.ctx, p.ontology || "core", (d) => {
+          const raw = (d.build as Record<string, unknown> | undefined) ?? {};
+          const next = mergeBuildState(buildStateOf(raw), { step: p.step, decisions: p.decisions as BuildDecision[] | undefined }, { at: Date.now(), sessionId: t.sessionId });
+          line = progressLine(next, locale);
+          pending = pendingLine(next, locale);
+          summary = buildSummary(next, locale);
+          return { build: { ...raw, ...next } };
+        });
+        return {
+          line,
+          ...(summary ? summary : {}),
+          ...(pending ? { pendingLine: pending } : {}),
+          next: zh("进度已记下（页头会显示）。按 ontology-builder 的流程做这一步。"),
+        };
+      },
+    ),
+  ];
+  // M2-6 的检查与基准问题（run_ontology_checks / save_benchmark_questions）也是构建工具
+  tools.push(...(await compileOntologyCheckTools(tc, kit)));
+  return tools;
+}

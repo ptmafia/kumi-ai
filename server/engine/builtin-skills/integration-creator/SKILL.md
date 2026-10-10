@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.5"
+  version: "1.6"
 ---
 
 # 集成构建
@@ -157,4 +157,4 @@ Kumi 的本体（业务模型）通过集成实时读平台数据，它的映射
 - 可以在标准动作之外再加别的动作。
 - 用户只要其中一部分时，也建齐这个平台的全部标准读动作（都是只读的）。
 - **Shopify 不建通用的 `graphql` 读动作**（调用方随便传查询的那种）：mutation 也走同一个 `POST /graphql.json`，读动作不需要用户确认，通用查询动作就能被拿去取消订单、改价格。每个动作的 `query` 参数写成 `const`（固定查询），Kumi 调用时一律按 `const` 发出；要别的数据就另加一个固定查询的动作。
-- 建好、试调通过、用户发布后，告诉用户可以回到「本体」继续。
+- 建好、试调通过、用户发布后，告诉用户可以回到「本体」继续。**在本体构建的对话里**（同时带着 ontology-builder 技能）被叫来接平台时：不用让用户回本体页面，接通后直接回到本体构建——`list_sources` 确认这个平台已就绪，再从原来的步骤继续。

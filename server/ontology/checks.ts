@@ -18,6 +18,8 @@ import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
 import { benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
 import { getOntology, ontologyData } from "./defs.ts";
+import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
+import { buildStateOf, pendingLine } from "../../shared/ontology/build/progress.ts";
 import { runOf } from "../engine/run-context";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -28,7 +30,7 @@ export const ONTOLOGY_CHECK_LABELS: Record<(typeof ONTOLOGY_CHECK_TOOLS)[number]
   save_benchmark_questions: "保存基准问题",
 };
 
-const STEP_NAME: Record<number, string> = { 4: msg("套模板与对字段"), 6: msg("定口径"), 8: msg("写基准问题") };
+const STEP_NAME: Record<number, string> = { 4: msg("套模板与对字段"), 6: msg("定口径"), 8: msg("写基准问题"), 9: msg("校验与对账") };
 export const CHECKS_TITLE = msg("本体检查结果");
 export const ITEM_STRUCTURE_OK = msg("结构检查通过，没有要先解决的问题");
 export const ITEM_BENCHMARK = msg("基准问题 {answerable} / {total} 道能回答（{rate}）");
@@ -36,6 +38,10 @@ export const ITEM_BENCHMARK_GATE = msg("共享核心要至少 {gate} 才能发�
 export const ITEM_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
 export const ITEM_NO_BENCHMARK = msg("还没有基准问题");
 export const ITEM_BACK_TO = msg("回到第 {n} 步：{step}");
+export const ITEM_RECONCILE_NONE = msg("还没和平台对账");
+export const ITEM_RECONCILE_GATE = msg("共享核心对账超出容差不能发布：先找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
+export const ITEM_RECONCILE_STALE = msg("对账之后定义又改过，发布前再对一次");
+export const ITEM_PENDING = msg("暂定的是：{items}");
 
 export type OntologyChecks = {
   ok: boolean;
@@ -55,7 +61,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const check = await publishCheck(ctx, a.id);
   const bench = await benchmarkStatus(ctx, a.id, { draft: true });
   const r = bench.answerability;
-  const own = (code: string) => code.startsWith("benchmark");
+  const own = (code: string) => code.startsWith("benchmark") || code === "reconcile_out";
   const problems = check.problems.filter((p) => !own(p.code)).map((p) => tr(p.message, p.params));
   const warnings = check.warnings.filter((w) => !own(w.code)).map((w) => tr(w.message, w.params));
   const items: ChecklistItem[] = [];
@@ -67,6 +73,25 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
     const below = r.rate < BENCHMARK_GATE;
     const detail = [below && layer === "core" ? tr(ITEM_BENCHMARK_GATE, { gate: ratePct(BENCHMARK_GATE) }) : "", r.excluded ? tr(ITEM_EXCLUDED, { n: r.excluded }) : ""].filter(Boolean).join(tr("；"));
     items.push({ id: "benchmark", text: tr(ITEM_BENCHMARK, { answerable: r.answerable, total: r.total, rate: ratePct(r.rate) }), ...(detail ? { detail } : {}), severity: below ? (layer === "core" ? "high" : "medium") : "low" });
+  }
+  // 对账（M2-4 reconcile_totals 记在草稿 build.reconcile）：只看共享核心；超出容差时核心拦发布
+  const build = ontologyData(a).draft?.build;
+  if (layer === "core") {
+    const rec = storedReconcileOf(build);
+    if (!rec) items.push({ id: "reconcile", text: tr(ITEM_RECONCILE_NONE), detail: back(9), severity: "medium" });
+    else {
+      const out = reconcileOutOfTolerance(rec);
+      const stale = rec.draftHash !== ontologyData(a).draftHash;
+      const detail = [out.length ? tr(ITEM_RECONCILE_GATE) : "", stale ? tr(ITEM_RECONCILE_STALE) : ""].filter(Boolean).join(tr("；"));
+      items.push({ id: "reconcile", text: reconcileLine(rec, locale), ...(detail ? { detail } : {}), severity: out.length ? "high" : stale ? "medium" : "low" });
+    }
+  }
+  // 用户选了「先按推荐，之后再看」的决定（update_build_progress 记的 pending）
+  const state = buildStateOf(build);
+  const pending = state ? pendingLine(state, locale) : null;
+  if (state && pending) {
+    const titles = state.decisions.filter((d) => d.pending).map((d) => d.title);
+    items.push({ id: "pending", text: pending, detail: tr(ITEM_PENDING, { items: titles.slice(0, 10).join(tr("、")) }).slice(0, 300), severity: "medium" });
   }
   const failures = r.cases.filter((c) => c.status === "unanswerable");
   for (const c of failures.slice(0, 50 - items.length - 1))

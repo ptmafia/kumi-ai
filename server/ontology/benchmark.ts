@@ -13,6 +13,7 @@ import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { EvalRuns, Workspaces } from "../db/entities.ts";
 import { fail, resource, type Context } from "../store";
+import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
@@ -186,10 +187,38 @@ export const GATE_WARN = msg("基准问题只有 {answerable} / {total} 道能�
 export const GATE_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
 export const GATE_NONE = msg("还没有基准问题。下一步：让本体构建助手写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
 
-/** 发布检查：核心可答率 < 80% 拦住（problem），场景、自动应用与回滚只提醒（warning）。只读数据库 */
+export const RECONCILE_BLOCK = msg("和平台对账超出容差：{items}。下一步：让本体构建助手找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
+export const RECONCILE_WARN = msg("和平台对账超出容差：{items}。可以照样发布，但这些数和平台后台对不上");
+
+/**
+ * 对账（M2-4 reconcile_totals 记在草稿 build.reconcile 的最近一次结果；发布事务里不能调平台）：
+ * 超出容差时共享核心拦发布（problem），其余只提醒。没对过账不拦。
+ */
+function reconcileGate(input: PublishCheckInput, build: unknown): Issue[] {
+  const rec = storedReconcileOf(build);
+  if (!rec || input.ontology.layer !== "core") return [];
+  const out = reconcileOutOfTolerance(rec);
+  if (!out.length) return [];
+  const block = input.kind === "publish";
+  const items = out.map((x) => reconcileItemText(x, "zh")).join("、");
+  return [issue("reconcile_out", "reconcile", block ? RECONCILE_BLOCK : RECONCILE_WARN, { items }, block ? "error" : "warn")];
+}
+
+/** 发布检查：核心可答率 < 80% 或对账超出容差拦住（problem），场景、自动应用与回滚只提醒（warning）。只读数据库 */
 export async function benchmarkPublishCheck(input: PublishCheckInput): Promise<{ problems?: Issue[]; warnings?: Issue[] } | void> {
   const sys: Context = { ...input.ctx, system: true };
   const a = await getAsset(sys, input.ontology.id, { kinds: ["ontology"] }).catch(() => null);
+  const rec = reconcileGate(input, a ? ontologyData(a).draft?.build : undefined);
+  const recProblems = rec.filter((x) => x.severity === "error");
+  const recWarnings = rec.filter((x) => x.severity === "warn");
+  const base = await answerabilityGate(input, sys, a);
+  const problems = [...recProblems, ...(base?.problems ?? [])];
+  const warnings = [...recWarnings, ...(base?.warnings ?? [])];
+  if (!problems.length && !warnings.length) return;
+  return { ...(problems.length ? { problems } : {}), ...(warnings.length ? { warnings } : {}) };
+}
+
+async function answerabilityGate(input: PublishCheckInput, sys: Context, a: Awaited<ReturnType<typeof getAsset>> | null): Promise<{ problems?: Issue[]; warnings?: Issue[] } | void> {
   const setId = a ? (ontologyData(a).settings?.benchmarkSetId ?? null) : null;
   const cases = await casesOf(sys, setId);
   if (!cases?.length) return { warnings: [issue("benchmark_none", "benchmark", GATE_NONE, undefined, "warn")] };

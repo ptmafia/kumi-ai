@@ -1,23 +1,95 @@
 import * as React from "react";
 import { Toaster as Sonner, toast, type ToasterProps } from "sonner";
+import { TOAST_DEFAULT, placeToasts, type Box, type ToastPlacement } from "@/lib/toastPlacement";
 
 export { toast };
+
+const LAYERS = '[role="dialog"], [role="alertdialog"]';
+const CONTROLS = 'button, a[href], input, select, textarea, [role="button"], [role="combobox"], [role="checkbox"], [role="switch"], [role="tab"]';
+/** 还没有提示时按一条的高度估 */
+const ESTIMATE = 72;
+
+const visibleBox = (r: DOMRect): Box | null => (r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null);
+const clip = (a: Box, b: Box): Box | null => {
+  const c = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+  return c.right > c.left && c.bottom > c.top ? c : null;
+};
+
+/** 量当前的对话框 / 抽屉与里面的按钮，算提示的位置（src/lib/toastPlacement.ts） */
+export function measureToastPlacement(): ToastPlacement {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const layers: Box[] = [];
+  const controls: Box[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>(LAYERS)) {
+    if (el.closest("[data-sonner-toaster]")) continue;
+    const lb = visibleBox(el.getBoundingClientRect());
+    if (!lb) continue;
+    layers.push(lb);
+    for (const c of el.querySelectorAll<HTMLElement>(CONTROLS)) {
+      const cb = visibleBox(c.getBoundingClientRect());
+      // 滚出可视区的按钮被层裁掉，不算
+      const shown = cb && clip(cb, lb);
+      if (shown) controls.push(shown);
+    }
+  }
+  const toasts = [...document.querySelectorAll<HTMLElement>("[data-sonner-toast]")];
+  const front = Math.max(0, ...toasts.map((t) => t.getBoundingClientRect().height));
+  // 叠起来的几条在后面露出一点
+  const height = (front || ESTIMATE) + Math.min(2, Math.max(0, toasts.length - 1)) * 16;
+  return placeToasts({ vw, vh, height, layers, controls });
+}
+
+/** 打开 / 关闭对话框、抽屉，窗口变化，滚动，提示出现时重新算（一帧最多一次） */
+function useToastPlacement(): ToastPlacement {
+  const [placement, setPlacement] = React.useState<ToastPlacement>(TOAST_DEFAULT);
+  React.useEffect(() => {
+    let frame = 0;
+    let last = JSON.stringify(TOAST_DEFAULT);
+    const update = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const next = measureToastPlacement();
+        const key = JSON.stringify(next);
+        if (key === last) return;
+        last = key;
+        setPlacement(next);
+      });
+    };
+    const mo = new MutationObserver(update);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "role", "aria-hidden"] });
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    update();
+    return () => {
+      mo.disconnect();
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+  return placement;
+}
 
 /**
  * 提示统一在右下角，同屏最多 3 条（spec §14.2）。颜色通过 sonner 的 CSS 变量接入 tokens。
  * richColors：成功/失败/警告/信息各用状态色的底和字（旧外壳的 Toaster 就开着它），
  * 失败提示不能和成功提示一样是白底黑字。
+ * 位置：平时抬高 72px（抽屉底栏约 57px，裁定 M3-17）；打开了对话框 / 抽屉时避开里面的按钮（useToastPlacement，计划 M1-12）。
  */
 export function Toaster(props: ToasterProps) {
+  const p = useToastPlacement();
   return (
     <Sonner
-      position="bottom-right"
-      // 抬高到抽屉底栏（约 57px）之上，免得提示盖住抽屉右下角的「取消」「保存」（裁定 M3-17）
-      offset={{ bottom: 72, right: 24 }}
+      position={p.position}
+      offset={p.offset}
+      mobileOffset={p.mobileOffset}
       visibleToasts={3}
       richColors
       style={
         {
+          "--width": `${p.width}px`,
           "--normal-bg": "var(--surface)",
           "--normal-text": "var(--ink)",
           "--normal-border": "var(--border-soft)",

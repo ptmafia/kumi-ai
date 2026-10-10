@@ -1,0 +1,51 @@
+// 提示（toast）的位置：有对话框 / 抽屉时不挡里面的按钮（计划 M1-12 第 2 项；src/lib/toastPlacement.ts）
+import test from "node:test";
+import assert from "node:assert/strict";
+import { TOAST_DEFAULT, placeToasts, toastBox, type Box } from "../src/lib/toastPlacement.ts";
+
+const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom });
+const hit = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+test("没有对话框 / 抽屉：照旧右下角，抬高 72px（避开页面底栏）", () => {
+  const p = placeToasts({ vw: 1280, vh: 800, height: 64, layers: [], controls: [] });
+  assert.deepEqual(p, TOAST_DEFAULT);
+});
+
+test("居中的对话框（走查第 010 张：发布检查）：放到对话框右边的空白里，不压右下角「关闭」", () => {
+  const dialog = box(320, 73, 960, 727);
+  const close = box(883, 674, 940, 706);
+  const p = placeToasts({ vw: 1280, vh: 800, height: 64, layers: [dialog], controls: [close, box(900, 90, 940, 114)] });
+  const t = toastBox(p, { vw: 1280, vh: 800, height: 64 });
+  assert.equal(hit(t, dialog), false, JSON.stringify(t));
+  assert.ok(p.width >= 260, "宽度够放一行字");
+});
+
+test("对话框太宽、两边放不下：在左右两列里找按钮之间的空档（不压底栏按钮，也不压右上角关闭）", () => {
+  const dialog = box(200, 40, 1080, 760);
+  const controls = [box(900, 700, 960, 736), box(970, 700, 1060, 736), box(1040, 56, 1064, 80), box(220, 300, 400, 330)];
+  const p = placeToasts({ vw: 1280, vh: 800, height: 64, layers: [dialog], controls });
+  const t = toastBox(p, { vw: 1280, vh: 800, height: 64 });
+  for (const c of controls) assert.equal(hit(t, c), false, `${JSON.stringify(t)} 压住了 ${JSON.stringify(c)}`);
+});
+
+test("右侧抽屉（720 宽）：放到抽屉左边的遮罩上", () => {
+  const drawer = box(560, 0, 1280, 800);
+  const p = placeToasts({ vw: 1280, vh: 800, height: 64, layers: [drawer], controls: [box(1100, 750, 1260, 790)] });
+  assert.equal(p.position, "bottom-left");
+  const t = toastBox(p, { vw: 1280, vh: 800, height: 64 });
+  assert.equal(hit(t, drawer), false);
+});
+
+test("窄屏（420 宽，提示占满宽度）：抽屉底栏在最下面时，提示抬到底栏上面", () => {
+  const drawer = box(0, 0, 420, 860);
+  const footer = [box(250, 806, 330, 846), box(340, 806, 410, 846)];
+  const p = placeToasts({ vw: 420, vh: 860, height: 64, layers: [drawer], controls: [...footer, box(380, 12, 408, 40)] });
+  const t = toastBox(p, { vw: 420, vh: 860, height: 64 });
+  for (const c of footer) assert.equal(hit(t, c), false, `${JSON.stringify(t)} 压住了 ${JSON.stringify(c)}`);
+});
+
+test("实在没有空档：退回默认位置（不乱跳）", () => {
+  const controls = Array.from({ length: 40 }, (_, i) => box(0, i * 20, 1280, i * 20 + 18));
+  const p = placeToasts({ vw: 1280, vh: 800, height: 64, layers: [box(0, 0, 1280, 800)], controls });
+  assert.deepEqual(p, TOAST_DEFAULT);
+});

@@ -100,8 +100,18 @@ test("Shopify：每个动作的 query 是 const 固定查询（与文中的 Grap
     // 调用时传别的查询也会被覆盖成 const
     assert.equal(applyConstInputs(a.input, { query: "mutation { x }", variables: { first: 1 } }).query, q.const);
   }
-  // 认证：令牌放在 X-Shopify-Access-Token（Shopify 不认 Authorization: Bearer）
-  assert.deepEqual(d.auth, { type: "api_key", in: "header", name: "X-Shopify-Access-Token" });
+  // 认证（M2-1b）：开发者后台应用的客户端凭据，令牌由引擎自动换取、续期，放在 X-Shopify-Access-Token（Shopify 不认 Authorization: Bearer）；
+  // 令牌地址与 baseUrl 是同一家店。后台旧自定义应用的 shpat_ 令牌（api_key）是备选
+  assert.equal(d.auth.type, "oauth2");
+  assert.equal(d.auth.oauth.grantType, "client_credentials");
+  assert.equal(d.auth.oauth.tokenHeader, "X-Shopify-Access-Token");
+  assert.equal(d.auth.oauth.tokenPrefix, "");
+  assert.equal(d.auth.oauth.clientId, "");
+  assert.equal(new URL(d.auth.oauth.tokenUrl).origin, new URL(d.baseUrl).origin);
+  assert.equal(new URL(d.auth.oauth.tokenUrl).pathname, "/admin/oauth/access_token");
+  assert.equal(d.credentialScope, "workspace");
+  assert.match(md, /"type": "api_key", "in": "header", "name": "X-Shopify-Access-Token"/);
+  assert.match(md, /shpat_/);
 });
 
 test("applyConstInputs：顶层与嵌套的 const 覆盖、补上没传的；不改调用方的输入；没有 const 原样返回", () => {

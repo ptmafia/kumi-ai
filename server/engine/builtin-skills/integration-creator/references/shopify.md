@@ -13,20 +13,53 @@
 - 基础地址：`https://{店铺}.myshopify.com/admin/api/{版本}`，所有查询都是 `POST /graphql.json`。`{店铺}` 是后台网址里的店铺标识（不是自定义域名），请用户提供。
 - 版本形如 `2026-10`，每季度发布一个、约一年后下线。建之前到版本页确认当前稳定版，写进 `baseUrl`（2026-10 核对时最新是 `2026-10`）。
 
-## 认证：令牌放在 `X-Shopify-Access-Token` 请求头
+## 认证：OAuth 客户端凭据，令牌放在 `X-Shopify-Access-Token`
 
-Shopify Admin API 只认 `X-Shopify-Access-Token: <令牌>` 这个请求头，**不认** `Authorization: Bearer`。所以这里一律用 `api_key` 认证：
+官方说明：https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant
+
+2026-01-01 起 Shopify 后台不能再新建「自定义应用」（legacy custom app），新应用都在 Shopify 开发者后台（Dev Dashboard）建。这种应用用 **客户端凭据**（OAuth 2.0 client credentials）换访问令牌：
+
+- 令牌地址：`POST https://{店铺}.myshopify.com/admin/oauth/access_token`，表单（`application/x-www-form-urlencoded`）带 `grant_type=client_credentials`、`client_id`、`client_secret`。
+- 返回 `access_token`、`scope`、`expires_in`（固定 86399，即 **24 小时过期**），没有 refresh token。
+- 调 Admin API 时令牌放在 `X-Shopify-Access-Token: <令牌>` 请求头，Shopify **不认** `Authorization: Bearer`。
+- 只有应用和店铺属于同一个 Shopify 组织（organization）才能用；不是的话令牌地址回 `shop_not_permitted`。
+
+Kumi 会用存好的 Client ID 与 Client Secret 自动换令牌、过期前续期，用户只填一次。**推荐这样配**：
+
+```json
+"auth": {
+  "type": "oauth2",
+  "oauth": {
+    "grantType": "client_credentials",
+    "tokenUrl": "https://example-store.myshopify.com/admin/oauth/access_token",
+    "scopes": [],
+    "clientId": "",
+    "tokenHeader": "X-Shopify-Access-Token",
+    "tokenPrefix": ""
+  }
+},
+"credentialScope": "workspace"
+```
+
+- `tokenUrl` 与 `baseUrl` 里的 `example-store` 换成同一个店铺标识。
+- `scopes` 写 `[]`：权限在开发者后台的应用版本里配，换令牌时不传 `scope`。
+- `clientId` 留空，由工作空间所有者在界面里填（一家店一个集成，团队共用）。
+
+告诉用户怎么准备（在 Shopify 开发者后台做，要店铺所在组织的权限）：
+
+1. 在 Dev Dashboard 新建应用。
+2. 在应用的版本里勾选下面「权限」一节列出的只读 scope，发布这个版本。
+3. 把应用安装到自己的店铺。
+4. 在应用的「设置」里复制 Client ID 与 Client Secret，到 `connectUrl` 打开的集成详情里填进去。保存后显示「已连接」就好了。
+
+**备选：店铺后台已有的旧自定义应用。** 2026-01-01 之前在后台「设置 → 应用和销售渠道 → 开发应用」建好的自定义应用，在「API 凭据」里有「Admin API 访问令牌」（`shpat_` 开头，不过期）。用户只有这种令牌、没有开发者后台的应用时，改用 `api_key`：
 
 ```json
 "auth": { "type": "api_key", "in": "header", "name": "X-Shopify-Access-Token" },
 "credentialScope": "workspace"
 ```
 
-令牌由工作空间所有者在界面里填（一家店一个集成，团队共用）。怎么拿令牌，按店铺情况告诉用户：
-
-- **店铺后台已有自定义应用**（2026-01-01 之前在「设置 → 应用和销售渠道 → 开发应用」建的）：在那个应用的「API 凭据」里看「Admin API 访问令牌」（`shpat_` 开头，不过期）。确认勾了下面的只读权限。
-- **新建应用**：2026-01-01 起后台不能再新建这种自定义应用，要到 Shopify 开发者后台（Dev Dashboard）建应用、装到自己的店。这种应用用「客户端凭据」换的令牌 **24 小时过期**，过期后要重新换、重新填。把这一点告诉用户；能用已有的后台自定义应用令牌就优先用它。
-- Kumi 的 `oauth2` 认证会把令牌放在 `Authorization` 头里，Shopify 不认，所以**不要**给 Shopify 用 `oauth2`。
+令牌由所有者在界面里填。不要把开发者后台换来的 24 小时令牌填进 `api_key`：第二天就失效，用户得每天重填。
 
 ## 权限（scope）
 
@@ -127,7 +160,7 @@ query KumiListProducts($first: Int!, $after: String, $query: String) {
 query KumiCountOrders($query: String) { ordersCount(query: $query, limit: null) { count precision } }
 ```
 
-完整定义（`baseUrl` 里的 `example-store` 换成真实的店铺标识）：
+完整定义（`baseUrl` 与 `tokenUrl` 里的 `example-store` 换成真实的店铺标识）：
 
 ```json
 {
@@ -136,7 +169,17 @@ query KumiCountOrders($query: String) { ordersCount(query: $query, limit: null) 
   "description": "读取 Shopify 店铺、订单、客户与商品（本体标准读动作，固定查询）",
   "docsUrl": "https://shopify.dev/docs/api/admin-graphql",
   "baseUrl": "https://example-store.myshopify.com/admin/api/2026-10",
-  "auth": { "type": "api_key", "in": "header", "name": "X-Shopify-Access-Token" },
+  "auth": {
+    "type": "oauth2",
+    "oauth": {
+      "grantType": "client_credentials",
+      "tokenUrl": "https://example-store.myshopify.com/admin/oauth/access_token",
+      "scopes": [],
+      "clientId": "",
+      "tokenHeader": "X-Shopify-Access-Token",
+      "tokenPrefix": ""
+    }
+  },
   "credentialScope": "workspace",
   "headers": {},
   "actions": [

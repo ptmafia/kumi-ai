@@ -31,7 +31,8 @@ metadata:
    - 平台给的是固定的 API Key / token（个人访问令牌、机器人令牌、内部集成令牌）：用 `api_key`（写明放在请求头还是查询参数、参数名）或 `bearer`。
    - 要以每个人自己的账号访问（各自的日历、邮箱）：`oauth2` + `credentialScope: "user"`，每个人在界面里连自己的账号。
    - 整个工作空间共用一个账号：`credentialScope: "workspace"`，只有工作空间所有者能填凭据或授权。
-   - 能用令牌就先用令牌：配置简单、少一次 OAuth 应用注册。需要每个人用自己的账号时才上 OAuth。
+   - 能用令牌就先用令牌：配置简单、少一次 OAuth 应用注册。需要每个人用自己的账号时才上 OAuth。例外：平台给的令牌会过期（例如只有 24 小时），而平台支持 OAuth 客户端凭据（client credentials）时，用下一条，免得用户每天重新粘贴令牌。
+   - 平台给的是应用的 Client ID 与 Client Secret，用它们直接向令牌地址换访问令牌（OAuth 2.0 client credentials，服务端对服务端，没有授权页；例如 Shopify 开发者后台的应用）：`oauth2` + `auth.oauth.grantType: "client_credentials"` + `credentialScope: "workspace"`。不写 `authorizeUrl`；令牌由 Kumi 自动获取、过期前续期，401 时自动重换一次。
    - AWS 的服务（Amazon SES 等）用 AWS 签名：`aws_sigv4`，`auth.aws` 写区域与服务名（例如 `{ "region": "us-east-1", "service": "ses" }`，区域与 `baseUrl` 里的一致）；Access Key ID、Secret Access Key（临时凭据还有 Session Token）由用户在界面里填。
    - 主认证之外每个请求还要带密钥请求头（Google Ads 的 `developer-token` 之类）：主认证照常选，再在 `secretHeaders` 里声明这些头（见下一步）。
 4. **起草**：只放用户这次要的动作（通常 1–5 个），`status` 先用 `draft`。规则：
@@ -47,11 +48,14 @@ metadata:
    - `secretHeaders`：值是密钥、每次调用都要带的请求头，最多 10 个，每个写 `name`、`description`（给填写的人看：这是什么、去平台哪里拿）、`required`（默认必填：没填时集成算没连接好）。`credentialScope: "user"` 时，属于集成本身、大家共用一个值的头（例如 Google Ads 的 developer token）加 `shared: true`，由所有者填一份；不加的每个人填自己的。名字不能是 `Authorization`、`Host`、`Cookie`、`Content-Type`、`X-Amz-*` 这类由认证或网络层设置的头，也不能和 `headers` 里的固定头或 API Key 的头重名。例如：`"secretHeaders": [{ "name": "developer-token", "description": "在 Google Ads 经理账号的「API 中心」里复制 developer token" }]`。
    - `aws_sigv4`：请求会按 AWS 签名规则签名（方法、路径、查询串、请求头、请求体都签进去），不要自己在 `headers` 里写 `Authorization` 或 `X-Amz-*`。
    - OAuth：`auth.oauth` 填授权地址、令牌地址、`scopes`，`clientId` 留空（`""`）——你不知道客户的 OAuth 应用，Client ID 由所有者在界面里登记；需要额外授权参数（例如 Google 的 `access_type: offline`）放在 `authParams`；令牌接口要求 HTTP Basic 传 client 凭据时 `tokenAuth: "basic"`，否则 `body`。client secret 不写在定义里，由所有者在界面里填。
+     - 客户端凭据：`grantType: "client_credentials"`，只写 `tokenUrl`（不写 `authorizeUrl`）；`scopes` 只在平台要求换令牌时带 `scope` 参数才写（Shopify 的权限在开发者后台配，写 `[]`）。
+     - 令牌不放在 `Authorization: Bearer` 里的平台：`tokenHeader` 写请求头名，`tokenPrefix` 写前缀（不要前缀写 `""`）。例如 Shopify：`"tokenHeader": "X-Shopify-Access-Token", "tokenPrefix": ""`。不写时是 `Authorization: Bearer <令牌>`。
 5. **保存并请用户连接**：调用 `save_integration`。把结果里的 `connectUrl` 给用户，告诉用户去那里做什么：
    - 令牌类：填哪个值、到平台哪里生成、需要勾哪些权限。
    - AWS 签名：请所有者在 IAM 里给一个只有需要权限的用户（例如只允许 `ses:SendEmail`、`ses:GetAccount`）创建访问密钥，在界面里填 Access Key ID 与 Secret Access Key。
    - 有 `secretHeaders` 时：告诉用户还要在「额外请求头」里填哪几个头、到平台哪里拿。结果里的 `secretHeaders` 是每个头填了没有。
-   - OAuth：请工作空间所有者打开结果里的 `connectUrl`，按集成详情「认证与连接」里的三步走：① 在平台上创建 OAuth 应用（回调地址和需要的 scope 在那一步可以复制）→ ② 填 Client ID 与 Client Secret → ③ 点「授权」或让成员「连接我的账号」。所有者还没完成时，其他成员在那里可以一键通知所有者。在对话里简单说明在平台的哪个后台创建应用即可，不要让用户把 Client ID 或 secret 发给你。
+   - OAuth 客户端凭据：请工作空间所有者打开 `connectUrl`，按「认证与连接」里的两步走：① 在平台开发者后台建应用、配好权限、装到自己的账号或店铺 → ② 填 Client ID 与 Client Secret，保存时 Kumi 立即换一次令牌，显示「已连接」就好了，之后不用再管令牌。没有回调地址，也没有「授权」按钮。
+   - OAuth（授权码）：请工作空间所有者打开结果里的 `connectUrl`，按集成详情「认证与连接」里的三步走：① 在平台上创建 OAuth 应用（回调地址和需要的 scope 在那一步可以复制）→ ② 填 Client ID 与 Client Secret → ③ 点「授权」或让成员「连接我的账号」。所有者还没完成时，其他成员在那里可以一键通知所有者。在对话里简单说明在平台的哪个后台创建应用即可，不要让用户把 Client ID 或 secret 发给你。
    连接完成前不要反复试调，等用户说好了再继续。
 6. **逐个试调读操作**：`test_integration`，每个读操作至少调一次，用真实的参数（向用户要表格 id、频道名这类非敏感的值）。看返回：
    - 401 / 403：凭据或权限不对，按平台的错误信息告诉用户该补什么权限、重新连接。
@@ -129,7 +133,7 @@ metadata:
 - Google（Sheets、Drive、Calendar、Gmail、Google Ads——OAuth + developer-token 请求头）：`references/google.md`
 - Google Analytics 4（Data API 报表）：`references/ga4.md`
 - Meta（Graph API、Marketing API、Instagram）：`references/meta.md`
-- Shopify（Admin GraphQL，令牌放在 `X-Shopify-Access-Token`）：`references/shopify.md`
+- Shopify（Admin GraphQL，OAuth 客户端凭据，令牌放在 `X-Shopify-Access-Token`）：`references/shopify.md`
 - 邮件发送（SendGrid、Mailchimp、Amazon SES——AWS 签名）：`references/email.md`
 - Slack：`references/slack.md`
 - GitHub：`references/github.md`

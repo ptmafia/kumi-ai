@@ -11,33 +11,41 @@ import { useEffect, useRef, useState } from "react";
 import { Hourglass, Sparkle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { announcementOf, formatElapsed, HINT_LONG_MS, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type RunActivity } from "./runActivity";
+import { announcementOf, createTickers, formatElapsed, nextPhaseStart, HINT_LONG_MS, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type PhaseStart, type RunActivity } from "./runActivity";
 import type { Step, TurnItem } from "./types";
 
-/** 每 intervalMs 毫秒更新一次的当前时间；active 为 false 时不走 */
-export function useNow(active: boolean, intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
+const tickers = createTickers();
+
+/**
+ * 每秒更新一次的当前时间；active 为 false 时不走。origin：从哪一刻算起的计时（阶段开始、运行开始）——
+ * 同一个 origin 的组件共用一个定时器、拿同一个 now，并在 origin 的整秒上更新（createTickers）
+ */
+export function useNow(active: boolean, origin = 0): number {
+  const [now, setNow] = useState(() => tickers.now(origin));
   useEffect(() => {
     if (!active) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [active, intervalMs]);
+    const off = tickers.subscribe(origin, setNow);
+    setNow(tickers.now(origin));
+    return off;
+  }, [active, origin]);
   return now;
 }
 
-/** 阶段开始的时刻：阶段（key）换了就重新计时；事件带了服务端时间就用它，否则用看到它的那一刻 */
-export function usePhaseStart(a: RunActivity | null): number {
-  const ref = useRef<{ key: string; at: number } | null>(null);
-  if (a && (!ref.current || ref.current.key !== a.key)) ref.current = { key: a.key, at: a.since ?? Date.now() };
-  return ref.current?.at ?? Date.now();
+/**
+ * 当前阶段从什么时候算起（nextPhaseStart）。只在 useConversation 里调一次、写回 activity.since，
+ * 署名计时与 15 / 60 秒说明读同一个值（以前各算各的：没有服务端时间时各用各渲染那一刻的 Date.now()）
+ */
+export function usePhaseStart(a: RunActivity | null): number | null {
+  const ref = useRef<PhaseStart>(null);
+  ref.current = nextPhaseStart(ref.current, a, Date.now());
+  return ref.current?.at ?? null;
 }
 
 /** 署名后面的状态行与它下面的说明。answer（正在输出文字）时什么都不显示：文字本身就是进展 */
 export function LiveStatus({ activity }: { activity: RunActivity }) {
-  const start = usePhaseStart(activity);
   const ticking = !activity.waiting && activity.kind !== "answer";
-  const now = useNow(ticking);
+  const now = useNow(ticking, activity.since ?? 0);
+  const start = activity.since ?? now;
   const ms = Math.max(0, now - start);
   if (activity.kind === "answer") return null;
   return (
@@ -56,9 +64,9 @@ export function LiveStatus({ activity }: { activity: RunActivity }) {
  * 长回合里署名早就滚出视野，说明只剩读屏能听到）。不是 live region：读屏的「这一步比较慢」由 RunAnnouncer 播。
  */
 export function LiveHint({ activity }: { activity: RunActivity | null }) {
-  const start = usePhaseStart(activity);
   const ticking = !!activity && !activity.waiting && activity.kind !== "answer";
-  const now = useNow(ticking);
+  const now = useNow(ticking, activity?.since ?? 0);
+  const start = activity?.since ?? now;
   const hint = ticking ? waitHint(now - start) : null;
   if (!hint) return null;
   return (
@@ -166,7 +174,7 @@ export function RunStatusBar({
 }) {
   const waiting = waitingSince !== null;
   // 等你时照样每秒刷新：显示的用时停住（按开始等的时刻算），悬停提示里的「另等你 N」在走
-  const now = useNow(running);
+  const now = useNow(running, startedAt ?? 0);
   if (!running && !counts.awaiting) return null;
   const elapsed = running && startedAt ? formatElapsed(workingMs({ startedAt, now: waiting ? waitingSince! : now, waitedMs, waitingSince })) : null;
   const waited = waitedText(waitedMs + (waiting ? Math.max(0, now - waitingSince!) : 0));

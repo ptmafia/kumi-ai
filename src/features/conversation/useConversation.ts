@@ -36,7 +36,7 @@ import { useEntryImages, useUploadPreviews } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo } from "./Transcript";
 import { limitedSummary } from "../../../shared/run-guard";
 import { formatElapsed, runActivity, workingMs } from "./runActivity";
-import { lastTurnSteps } from "./RunStatus";
+import { lastTurnSteps, usePhaseStart } from "./RunStatus";
 import type { PendingApproval, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
@@ -469,7 +469,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     wasRunning.current = live.running;
   }, [live.running]);
   // 当前在做什么（署名后面的状态行）：发送的瞬间就是「正在思考…」，运行结束后为 null（docs/ui-patterns.md「运行中与等待」）
-  const activity = runActivity({
+  const rawActivity = runActivity({
     running: live.running,
     sending: !!live.pendingUser,
     approvals: live.approvals.length,
@@ -487,6 +487,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       : null,
     toolStartedAt: (id) => live.tools[id]?.startedAt,
   });
+  // 阶段开始时刻只在这里定一次：署名计时与输入框上方的 15 / 60 秒说明读同一个 since（RunStatus.usePhaseStart）
+  const phaseStart = usePhaseStart(rawActivity);
+  const activity = rawActivity && { ...rawActivity, since: phaseStart };
   const retryInput = retryInputFor(live.lastInput, lastRun, live.messages);
   // 重试时带上原来的引用（不只发文字）
   const retryRefs = retryReferencesFor(live.lastInput, live.lastReferences, lastRun, live.messages);

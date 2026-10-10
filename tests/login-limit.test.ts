@@ -42,13 +42,55 @@ test("按邮箱限制失败次数：连续 10 次密码错误后，这个邮箱�
   assert.ok(await auth.signIn({ email: "victim@example.com", password: "correct-password-1" }));
 });
 
-test("账号不存在时也计算一次密码哈希（响应时间不泄露邮箱是否注册）", async () => {
-  auth._resetLoginLimitsForTests();
-  const t0 = performance.now();
-  await assert.rejects(auth.signIn({ email: "nobody@example.com", password: "whatever-pass" }));
-  const missing = performance.now() - t0;
-  const t1 = performance.now();
-  await assert.rejects(auth.signIn({ email: "victim@example.com", password: "wrong-pass-x" }));
-  const wrong = performance.now() - t1;
-  assert.ok(missing > wrong * 0.4, `不存在 ${missing.toFixed(1)}ms vs 密码错 ${wrong.toFixed(1)}ms`);
+// 防邮箱枚举：账号不存在时也要做一次同样代价的哈希比对。
+// 以前只比一次「不存在」与一次「密码错」的耗时（missing > wrong × 0.4）：负载下单个样本会被调度 / GC 拖慢（实测 25.8ms vs 130.8ms），
+// 而产品两条路径的工作量是一样的（多次交替采样中位数相等，fix/run-status-flaky 里量过）。现在分两层守：
+// 1. 确定性：两条路径都恰好调一次 scryptSync，参数形状一样（盐长、输出长度、代价参数）——跳过假哈希、或给假哈希用更低的代价都会当场失败；
+// 2. 统计：交替顺序各采 9 次，比中位数（扛得住 4 个被拖慢的样本），要求在 0.5–2 倍之间——跳过哈希时比值约 0.05，照样能抓到。
+test("账号不存在时也计算一次同样代价的密码哈希（响应时间不泄露邮箱是否注册）", async () => {
+  const crypto = await import("node:crypto");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { mock } = await import("node:test");
+  const calls: string[] = [];
+  const real = crypto.default.scryptSync;
+  const spy = mock.method(crypto.default, "scryptSync", (...args: Parameters<typeof real>) => {
+    const [, salt, keylen, opts] = args;
+    calls.push(JSON.stringify({ salt: String(salt).length, keylen, opts: opts ?? null }));
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    auth._resetLoginLimitsForTests();
+    await assert.rejects(auth.signIn({ email: "nobody@example.com", password: "whatever-pass" }), (e: any) => e.status === 401);
+    const missing = calls.splice(0);
+    await assert.rejects(auth.signIn({ email: "victim@example.com", password: "wrong-pass-x" }), (e: any) => e.status === 401);
+    const wrong = calls.splice(0);
+    assert.equal(missing.length, 1, "账号不存在时也要算一次哈希");
+    assert.deepEqual(missing, wrong, "两条路径的哈希参数一样");
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  }
+
+  const time = async (email: string) => {
+    auth._resetLoginLimitsForTests();
+    const t = performance.now();
+    await assert.rejects(auth.signIn({ email, password: "wrong-pass-x" }), (e: any) => e.status === 401);
+    return performance.now() - t;
+  };
+  const m: number[] = [];
+  const w: number[] = [];
+  for (let i = 0; i < 9; i++) {
+    // 交替先后，免得一种总在前面（缓存、调度）
+    if (i % 2) {
+      m.push(await time("nobody@example.com"));
+      w.push(await time("victim@example.com"));
+    } else {
+      w.push(await time("victim@example.com"));
+      m.push(await time("nobody@example.com"));
+    }
+  }
+  const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  const ratio = median(m) / median(w);
+  assert.ok(ratio > 0.5 && ratio < 2, `中位数：不存在 ${median(m).toFixed(1)}ms vs 密码错 ${median(w).toFixed(1)}ms（各 9 次：${m.map((x) => x.toFixed(0))} / ${w.map((x) => x.toFixed(0))}）`);
 });

@@ -136,3 +136,56 @@ export function announcementOf(a: RunActivity, agentName: string): string | null
       return null;
   }
 }
+
+/** 阶段开始的时刻：同一阶段（key 不变）只定一次，之后 since 再变也不动；换阶段用 since（服务端时间），不知道时用 now；没有阶段（运行结束）清掉 */
+export type PhaseStart = { key: string; at: number } | null;
+export function nextPhaseStart(prev: PhaseStart, a: RunActivity | null, now: number): PhaseStart {
+  if (!a) return null;
+  if (prev && prev.key === a.key) return prev;
+  return { key: a.key, at: a.since ?? now };
+}
+
+type TickClock = { now: () => number; setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (h: unknown) => void };
+const realTickClock: TickClock = { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
+
+/**
+ * 运行计时共用的时钟（署名后的「· N 秒」、15 / 60 秒说明、底栏的总时长）。按「从哪一刻算起」（origin）分组：
+ * - 同一个 origin 只有一个定时器，每一下把同一个 now 发给所有订阅者（React 在同一个任务里的更新合成一次渲染），
+ *   后挂上的组件也先拿这个 now —— 署名计时与 15 秒说明读同一个 now，不会一个到 15 秒、一个还停在 14 秒；
+ * - 定时器对齐 origin 的整秒（origin + 1 秒、+ 2 秒……）触发：「15 秒」在第 15 秒那一刻就出现，不会晚到将近 1 秒。
+ * 以前各组件各起一个 setInterval，相位随挂载时刻而定（run-status 走查偶发「15 秒时计时不对：· 14 秒」）。
+ */
+export function createTickers(clock: TickClock = realTickClock, periodMs = 1000) {
+  type Ticker = { now: number; handle: unknown; subs: Set<(now: number) => void> };
+  const all = new Map<number, Ticker>();
+  const schedule = (origin: number, tk: Ticker) => {
+    const n = clock.now();
+    const next = origin + (Math.floor((n - origin) / periodMs) + 1) * periodMs;
+    tk.handle = clock.setTimeout(() => {
+      tk.now = clock.now();
+      for (const f of tk.subs) f(tk.now);
+      schedule(origin, tk);
+    }, Math.max(1, next - n));
+  };
+  return {
+    /** origin 这一组在走时是它共用的 now；没在走时是当前时间 */
+    now: (origin: number) => all.get(origin)?.now ?? clock.now(),
+    subscribe(origin: number, fn: (now: number) => void) {
+      let tk = all.get(origin);
+      if (!tk) {
+        tk = { now: clock.now(), handle: null, subs: new Set() };
+        all.set(origin, tk);
+        schedule(origin, tk);
+      }
+      const own = tk;
+      own.subs.add(fn);
+      return () => {
+        own.subs.delete(fn);
+        if (!own.subs.size) {
+          clock.clearTimeout(own.handle);
+          if (all.get(origin) === own) all.delete(origin);
+        }
+      };
+    },
+  };
+}

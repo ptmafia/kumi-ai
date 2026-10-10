@@ -152,6 +152,29 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填（客户端凭据：Client Secret 没填或被令牌地址拒绝）；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
 
+## 本体
+
+本体（[设计](superpowers/specs/2026-10-10-ontology-design.md)）是 `kind: "ontology"` 的配置类资产：每个工作空间一个共享核心（第一次打开时自动建，归工作空间所有者）加任意多个场景。定义的草稿、发布、回滚只走下面的接口；通用的 `/resources` 新建、修改、回滚、删除本体一律 400 `use_ontology_api`（`GET /resources` 与 bootstrap 里有本体的摘要：层、标识、版本，不带定义全文）。`:id` 是本体资产 id，也可以写 `core`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /ontology | 总览：`{ core, coreTrashed, scenarios }`。`core` 没有时自动建一个空的；核心在回收站里时 `core: null`、`coreTrashed: { id, name, deletedAt }`，不另建。每项是摘要 `{ id, name, description, ownerId, layer, slug, v, dirty, types, metrics, actions, uses, publishedAt, updatedAt, permission }` |
+| POST | /ontology/scenarios | `{ name, slug, description?, uses? }` 新建场景（编辑者以上）。`slug` 小写字母开头、2–24 个字、不能是 `core`，工作空间内唯一（回收站里的也算，重复 409）；`uses` 只能是核心已发布的类型（否则 400）。记审计 `ontology.scenario.create` |
+| GET | /ontology/:id | `{ id, name, description, ownerId, updatedAt, permission, data, canEdit, canPublish, counts, boundAgents, core }`。`data` 是 `OntologyAssetData`（`layer, slug, draft, published, v, draftHash, publishedHash, settings, publishedAt`）；`counts` 是草稿里的类型 / 关系 / 约束 / 指标 / 动作数和实例数；`boundAgents` 是绑定了它、你看得到的 Agent；场景的 `core` 是引用的共享核心与它的已发布版本 |
+| PATCH | /ontology/:id | `{ name?, description?, settings?, ownerId? }`。名称、说明、设置要编辑权限；`settings` 与现有设置合并（时区要认识，币种三位大写字母），改 `piiAccess`（能查看个人信息的人）只有工作空间所有者能做，记审计 `ontology.pii_access`；`ownerId` 转移场景负责人（负责人或工作空间所有者，原负责人保留编辑权限），共享核心不能转移（400） |
+| DELETE | /ontology/:id | 删除进回收站（30 天，要能管理）：场景的实例、关系立即进入删除，扩展值删除；共享核心要先删掉全部场景（否则 409）。记审计 `ontology.scenario.delete` / `ontology.delete`。恢复、彻底删除走资产库（`POST /assets/:id/restore`、`DELETE /assets/:id?purge=1`） |
+| PUT | /ontology/:id/draft | `{ definition? \| changes?, expectedDraftHash }` 保存草稿（编辑权限）：整份定义，或一组变更（`ChangeOp`，`id` / `group` 可以不带；`kind: "setting"` 的改设置）。草稿可以暂时不合法（发布时检查），只要求形状对：不对 400 `invalid_definition`（`details.issues`）；变更对不上定义 400 `change_conflict`；最大 2 MB。`expectedDraftHash` 不是当前值 409 `conflict`，`details.draftHash` 是当前值。返回同 `GET /ontology/:id`，另带 `changes`（相对原草稿的差异） |
+| POST | /ontology/:id/import | `{ definition, expectedDraftHash? }` 导入整份定义成为草稿（同上），返回差异；原草稿的构建进度、画像、评审结论在导入的定义里没有时保留。记审计 `ontology.import` |
+| GET | /ontology/:id/export?v= | 导出：不带 `v` 是当前草稿，带 `v` 是那个已发布版本（没有 404）。`{ format: "kumi.ontology/1", name, layer, slug, v, definitionHash, definition }`，不含构建进度、画像、评审结论；导出的再导入草稿哈希不变 |
+| GET | /ontology/:id/publish-check | 发布前检查（编辑权限，不写库）：`{ ok, problems, warnings, v, draftHash, plan }`。`plan`：`changes`（每条带 `class: auto / review / owner`）、`metricVersions`（`{ 指标: { from, to } }`，新指标 `from: null`）、`availability`（每个指标能不能算、为什么）、`affectedScenarios`（核心发布会弄坏的场景与引用处）、`affectedAgents`、`needsOwner` |
+| POST | /ontology/:id/publish | `{ expectedDraftHash }` 发布：共享核心要能管理（工作空间所有者或被授予管理的成员），场景要能编辑（否则 403）。有问题 409 `publish_blocked`，`details.problems` / `details.warnings`；草稿哈希不对 409 `conflict`；草稿和已发布一样 400。成功返回同 `GET /ontology/:id`，另带 `v`、`warnings`、`plan`。记审计 `ontology.publish`（版本、变更数、口径变了的指标「2 → 3」） |
+| POST | /ontology/:id/rollback | `{ v }` 回滚：把版本 `v` 复制成草稿再发布，版本号继续递增；当前未发布的草稿被替换。检查与权限同发布；记审计 `ontology.rollback` |
+| GET | /ontology/:id/versions | 版本列表（新的在前）：`[{ v, kind: publish / auto_apply / rollback, definitionHash, publishedBy, publishedAt, changes, metricVersions }]` |
+
+不能发布的情况（`problems` 的 `code`）：结构校验与 lint 的错误（名字、引用、表达式、场景规则、同名指标没 `reuse` 也没 `overrides + reason` 的 `metric_clash`……）；改主键 `pk_changed`、改来源方式 `origin_changed`（都要建新类型）；场景里混进改共享核心的变更 `core_change`；核心发布会弄坏某个场景 `breaks_scenario`（`params.scenario` 是场景名，`path` 是场景里的引用处）；来源用的系统集成不存在 / 没发布 / 没有那个动作（`integration_missing` / `integration_draft` / `integration_action`）；来源类型改成落盘、人工维护的类型加个人信息属性（P0 一律拒绝，「同步与存储同意还没开放，这个类型先按实时查询」，`plan.needsOwner: true`）；实例存储与评估门槛注册的检查（`registerPublishCheck`）。
+
+发布时服务端写入：去掉的属性改成停用（`retired: true`，数据保留、槽位不变，同名加回来恢复）；属性槽位（已分配的不变）；每个指标的 `version`（口径字段变了 +1）与 `availability`（`{ live: true }`，或 `live: false` 加原因：带归因、跨类型、落盘的「需要先同意存储数据（P1 提供）」，「引用的度量不存在」，「有来源没有映射需要的属性」）。发布后草稿 = 已发布定义，`draftHash === publishedHash`。
+
 ## 会话与运行
 
 | 方法 | 路径 | 用途 |

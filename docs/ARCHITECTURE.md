@@ -192,6 +192,15 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 | `standard-actions.ts` | 标准读动作表（Meta / Google Ads / Shopify / GA4），映射包与集成构建的唯一出处 |
 | `expr.ts` / `map-expr.ts` / `template.ts` | 表达式语言、来源取值、input 模板（SQL 编译在 `server/ontology/expr-sql.ts`） |
 
+**资产、草稿与发布**（`server/ontology/`，接口见 [API.md](API.md)「本体」）：
+
+- **资产**：`ontology` 在 `server/assets/codecs.ts` 注册为配置类（明细表 `asset_ontologies`，没有密钥列；不进通用版本历史 `VERSIONED_KINDS`），默认可见性 `edit`：成员按角色封顶为查看，编辑者可编辑，工作空间所有者总能管理（`acl.ts` 的 `CONFIG_LIKE`）。能进回收站。`ontologyId`（各 `onto_*` 表的列）= 本体资产 id。
+- **共享核心唯一**（`defs.ts` 的 `ensureCore`）：第一次打开总览时建，锁工作空间行后再查一次，唯一索引 `(workspaceId, coreMarker)` 兜底；核心归工作空间所有者，在回收站里时不另建。场景的标识由唯一索引 `(workspaceId, slug)` 保证不重复。
+- **草稿**（`saveDraft`）：整份定义或一组 `ChangeOp`，只要求形状对；`expectedDraftHash`（`definitionHash`）做乐观锁，冲突 409 `conflict`。资产行先加 `pessimistic_write` 锁再读改写。
+- **发布**（`publish.ts`，一个事务）：`validateDef`（表达式用 `lintExpr`）+ lint 的错误 → 改主键 / 来源方式 → 场景混进核心变更 → owner 类变更（P0 拒绝）→ 来源的系统集成要存在、已发布、有那个动作 → 核心发布时拿每个场景的已发布定义对新核心再校验，只算新出现的错误 → `registerPublishCheck` 注册的检查（实例数据、评估门槛；在发布事务里执行，只做数据库操作）→ 去掉的属性改停用、`assignSlots`、`bumpMetricVersions`、`availability` → 写 `onto_versions`（不可改）与明细的 `published / v` → `onPublished` 钩子 → 审计。回滚把旧版本复制成草稿再走同一流程。场景总是用核心的最新已发布版本。
+- **已发布定义缓存**（`runtime-cache.ts`）：按（工作空间, 本体, v）缓存 `onto_versions` 的定义（LRU 64 个）；版本不可变，不用失效。`currentPublished(ws, id)` 先读明细的版本号再走缓存。
+- **删除**（`server/assets/hooks.ts` 登记）：进回收站时共享核心要先没有场景；这个本体的实例、关系软删（`deletedReason: "ontology_deleted"`，保留期任务 30 天后清），扩展值直接删；彻底删除时清掉 `onto_versions` 与残余的实例、关系、扩展值、违反记录、实例版本。
+
 ## 国际化
 
 界面、服务端错误与新工作空间的示例内容支持简体中文（源语言）、English、日本語（[设计](superpowers/specs/2026-10-07-i18n-design.md)）。

@@ -42,18 +42,28 @@ await setupTestDb("ontology-reconcile");
 await import("../server/assets/hooks");
 await import("../server/ontology/instance-hooks.ts");
 const fake = await startFakePlatforms();
-after(async () => {
+const cleanup = async () => {
   await fake.close();
   await teardownTestDb();
-});
+};
+after(cleanup);
 const { loadRuntime } = await import("../server/ontology/runtime.ts");
 const { reconcile } = await import("../server/ontology/build/reconcile.ts");
+const { PACKS } = await import("../server/ontology/packs/index.ts");
 
-const { ctx } = await seedWorkspace({ workspaceId: "ws_onto_reconcile", userId: "u_reconcile", name: "Reconcile" });
-await addFakeIntegrations(ctx, fake);
-const coreId = await publishDtcCore(ctx);
-seedDouble11(fake);
-const rt = await loadRuntime(ctx, { ids: [coreId] });
+// 准备工作出错时（例如发布被拦）先关掉假平台与数据库再抛：模块顶层失败时 after 不会跑，监听着的假平台会让进程一直挂着
+let ctx: Awaited<ReturnType<typeof seedWorkspace>>["ctx"];
+let rt: Awaited<ReturnType<typeof loadRuntime>>;
+try {
+  ({ ctx } = await seedWorkspace({ workspaceId: "ws_onto_reconcile", userId: "u_reconcile", name: "Reconcile" }));
+  await addFakeIntegrations(ctx, fake);
+  const coreId = await publishDtcCore(ctx);
+  seedDouble11(fake);
+  rt = await loadRuntime(ctx, { ids: [coreId] });
+} catch (e) {
+  await cleanup();
+  throw e;
+}
 const NOV = { from: "2026-11-01", to: "2026-11-11" };
 
 const META = {
@@ -103,4 +113,22 @@ test("算不了的写明原因：度量不存在、没接平台、集成缺动�
   const r = await reconcile(ctx, rt, [{ ...META, measure: "nope" }, { ...META, platform: "hubspot" as const }, { ...META, action: "get_account_totals" }], { period: NOV });
   assert.deepEqual(r.results.map((x) => x.error?.message), ["没有度量「{name}」，这一项没法对账", "还没接入{platform}，接入后才能对账", "集成「{name}」没有对账要用的读动作「{action}」：让集成构建助手补上"]);
   assert.equal(r.allWithin, false);
+});
+
+test("映射包的对账规格端到端：Meta 账户级花费、Google Ads customer 级花费、Shopify 订单数（不含测试单与取消单，±2%）", async () => {
+  fake.reset();
+  // 100 笔订单：1 笔测试单（两边都不算）、1 笔取消单（平台的 ordersCount 不算、本体算）→ 本体 99、平台 98，差 1.02%
+  const order = (i: number, extra: Record<string, unknown> = {}) => ({ id: `gid://shopify/Order/${i}`, legacyResourceId: String(i), name: `#${i}`, createdAt: `2026-11-0${(i % 9) + 1}T06:00:00Z`, test: false, currencyCode: "CNY", totalPriceSet: { shopMoney: { amount: "10.00", currencyCode: "CNY" } }, customer: { id: "gid://shopify/Customer/1" }, ...extra });
+  fake.shopify.orders.splice(0, Infinity, ...Array.from({ length: 98 }, (_, i) => order(i + 1)), order(99, { test: true }), order(100, { cancelledAt: "2026-11-05T00:00:00Z" }));
+  const specs = PACKS.flatMap((p) => p.reconcile ?? []);
+  assert.deepEqual(specs.map((s) => s.measure).sort(), ["orders", "spend", "spend"]);
+  const r = await reconcile(ctx, rt, specs, { period: NOV });
+  const by = Object.fromEntries(r.results.map((x) => [x.platform, x]));
+  assert.deepEqual([by.meta.comparison?.ours, by.meta.comparison?.theirs, by.meta.comparison?.within], [14960, 14960, true]);
+  assert.deepEqual([by.google_ads.comparison?.ours, by.google_ads.comparison?.theirs, by.google_ads.comparison?.within], [1155, 1155, true]);
+  assert.deepEqual([by.shopify.comparison?.ours, by.shopify.comparison?.theirs, by.shopify.comparison?.within, by.shopify.comparison?.diffPct], [99, 98, true, 0.010204]);
+  assert.equal(r.allWithin, true);
+  // 平台这边每个对账项只调一次（合计接口不翻页）
+  assert.equal(fake.callsOf("meta").filter((c) => c.query.level === "account").length, 1);
+  assert.equal(fake.callsOf("shopify").filter((c) => /ordersCount/.test(String(c.body?.query))).length, 1);
 });

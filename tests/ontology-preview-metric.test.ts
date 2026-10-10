@@ -15,18 +15,25 @@ await setupTestDb("ontology-preview-metric");
 await import("../server/assets/hooks");
 await import("../server/ontology/instance-hooks.ts");
 const fake = await startFakePlatforms();
-after(async () => {
+const cleanup = async () => {
   await fake.close();
   await teardownTestDb();
-});
+};
+after(cleanup);
 const { previewMetric } = await import("../server/ontology/build/preview-metric.ts");
 const { getOntology, ontologyData } = await import("../server/ontology/defs.ts");
 const { readWeeklyReport, checkColumnMapping } = await import("../server/ontology/build/weekly-report.ts");
 const { reportVocabulary } = await import("../shared/ontology/build/column-map.ts");
 
+// 准备出错时先关掉假平台与数据库再抛（模块顶层失败时 after 不会跑，进程会一直挂着）
 const { ctx } = await seedWorkspace({ workspaceId: "ws_onto_preview", userId: "u_preview", name: "Preview" });
-await addFakeIntegrations(ctx, fake);
-await publishDtcCore(ctx);
+try {
+  await addFakeIntegrations(ctx, fake);
+  await publishDtcCore(ctx);
+} catch (e) {
+  await cleanup();
+  throw e;
+}
 seedDouble11(fake);
 // 周报只算大促里的活动：去掉日常拉新 m9
 fake.meta.insights.splice(0, Infinity, ...fake.meta.insights.filter((r) => r.campaign_id !== "238500000009"));

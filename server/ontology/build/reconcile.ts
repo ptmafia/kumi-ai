@@ -32,6 +32,8 @@ export type ReconcileSpec = {
   total: MapExpr;
   /** 记录数组的位置（Meta 的 /data、Google 的 /results） */
   items?: string;
+  /** 取到的值再乘这个数（映射包写法：total 是指针、scale 单独写；Google 的 cost_micros × 1e-6） */
+  scale?: number;
   /** 容差（0.01 = ±1%） */
   tolerance: number;
   /** 只对这个平台的来源（不给就按集成里有没有这个动作判断） */
@@ -86,7 +88,7 @@ async function platformTotal(ctx: Context, integ: Resource<IntegrationConfig>, p
     const records = spec.items ? getPointer(data, spec.items) : [data];
     for (const rec of Array.isArray(records) ? records : records ? [records] : []) {
       const v = num(applyMapExpr(rec, spec.total, { setting }));
-      if (v !== null) total = (total ?? 0) + v;
+      if (v !== null) total = (total ?? 0) + v * (spec.scale ?? 1);
     }
     if (!spec.items || !page || page.style !== "cursor") break;
     const more = page.hasNext ? getPointer(data, page.hasNext) : true;

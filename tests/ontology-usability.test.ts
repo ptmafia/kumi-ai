@@ -124,13 +124,23 @@ test("设置项的说明：调用哪个集成时填进哪个参数、用于哪�
   assert.equal(settingHelp(old), "定义里已经没有来源用它，可以清空。");
 });
 
-test("会话步骤里的「去填写」：从工具结果里认出缺的设置项（错误与部分来源失败的说明都认）", async () => {
-  const { settingGapsIn } = await import("../src/features/ontology/settingsModel.ts");
+test("会话步骤里的「去填写」：读工具结果里结构化的 next.kind（失败结果末尾的 [next] 行、成功结果 JSON 里的 next），不匹配句子", async () => {
+  const { nextsInResult, nextTrailer } = await import("../shared/ontology/step-next.ts");
   const { nextText } = await import("../server/ontology/tools.ts");
-  const text = "实时查询失败：Meta：来源「meta_insights」要用设置「meta_account_id」，本体设置里还没填（" + nextText({ kind: "settings", setting: "meta_account_id" }) + "）";
-  assert.deepEqual(settingGapsIn(text), ["meta_account_id"]);
-  assert.deepEqual(settingGapsIn({ answerNotes: [nextText({ kind: "settings", setting: "ga4_property_id" }), nextText({ kind: "settings", setting: "ga4_property_id" })] }), ["ga4_property_id"]);
-  assert.deepEqual(settingGapsIn("没有问题"), []);
+  const settings = { kind: "settings", setting: "meta_account_id" } as const;
+  // 失败：文字 + 末尾一行
+  const failed = "实时查询失败：Meta：来源「meta_insights」要用设置「meta_account_id」（" + nextText(settings) + "）" + nextTrailer([settings, settings, { kind: "nope" }]);
+  assert.deepEqual(nextsInResult(failed), [settings]);
+  // 句子换了说法也不受影响；没有结构化字段就没有按钮
+  assert.deepEqual(nextsInResult("本体设置里填上「meta_account_id」"), []);
+  // 成功：JSON（带步骤标记）里的 next 与 sourceErrors[].next
+  const ok = "[step:c1] " + JSON.stringify({ rows: [], next: [{ kind: "settings", setting: "ga4_property_id" }], sourceErrors: [{ source: "Meta", next: { kind: "connect", integrationId: "i1", connectUrl: "#/connections/integrations?id=i1" } }] });
+  assert.deepEqual(nextsInResult(ok), [
+    { kind: "settings", setting: "ga4_property_id" },
+    { kind: "connect", integrationId: "i1", connectUrl: "#/connections/integrations?id=i1" },
+  ]);
+  assert.deepEqual(nextsInResult("没有问题"), []);
+  assert.equal(nextTrailer([]), "");
 });
 
 test("「去填写」按钮：下一步是缺设置时打开共享核心的本体设置并定位到缺的那一项", async () => {

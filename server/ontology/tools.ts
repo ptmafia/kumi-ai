@@ -24,6 +24,7 @@ import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
+import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
 
 /** compileTools 里的私有工具函数（避免 server/engine/tools.ts ↔ 本文件循环引用） */
 export type OntologyToolKit = {
@@ -142,12 +143,25 @@ export function nextText(next: LiveNext | undefined): string {
   }
 }
 
-/** 把本体层的 ApiError 换成给模型的说明（code 不变） */
+/**
+ * 把本体层的 ApiError 换成给模型的说明（code 不变）。有下一步（缺集成、没连接、缺设置……）时，文字末尾另起一行
+ * 「[next] [...]」放结构化的下一步（shared/ontology/step-next.ts）：会话步骤的「去填写」「去连接」按 kind 出按钮，不匹配句子。
+ */
 function explain(e: unknown): never {
   if (e instanceof ExprError) fail(400, e.message, e.params, { code: "bad_query" });
   if (!(e instanceof ApiError)) throw e;
-  const reason = e.message;
   const d = (e.details ?? {}) as Record<string, any>;
+  const nexts = uniqueNexts([d.next, ...((d.sources as LiveSourceReport[] | undefined) ?? []).map((s) => s.error?.next)]);
+  try {
+    explainText(e, d);
+  } catch (x) {
+    if (x instanceof ApiError) x.message += nextTrailer(nexts);
+    throw x;
+  }
+}
+
+function explainText(e: ApiError, d: Record<string, any>): never {
+  const reason = e.message;
   switch (e.code) {
     case "metric_unavailable": {
       const cp = d.counterpart as { name: string; title: string; available?: boolean } | undefined;
@@ -377,6 +391,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   const user = asUser(ctx);
   const ontology = { id: t.ontologyId, v: (t.ontologyId === rt.core?.id ? rt.core?.v : rt.scenarios.find((s) => s.id === t.ontologyId)?.v) ?? 0 };
   const notes: string[] = [];
+  const liveNexts: unknown[] = [];
   let rows: Record<string, unknown>[];
   let out: Record<string, unknown>;
   if (t.origin === "native") {
@@ -425,6 +440,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
         sourceErrors: live.sources.filter((s) => s.error && s.rows === 0).map((s) => ({ label: s.label, message: zh(s.error!.message, s.error!.params), next: s.error!.next })),
       }),
     );
+    liveNexts.push(...live.sources.filter((s) => s.error && s.rows === 0).map((s) => s.error!.next));
     if (rows.length >= limit) notes.push(zh("实时查询不翻页：要更多或更准的结果，加 where / period 缩小范围"));
   }
   // include：沿关系走一跳
@@ -444,7 +460,8 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     for (const [ln, m] of Object.entries(linked)) o[ln] = m.get(String(r._oid)) ?? [];
     return o;
   });
-  const result = { ...out, rows: shaped, ...(notes.length ? { notes } : {}) };
+  const nexts = uniqueNexts(liveNexts);
+  const result = { ...out, rows: shaped, ...(notes.length ? { notes } : {}), ...(nexts.length ? { next: nexts } : {}) };
   return fitRows(result as typeof result & { rows: unknown[] }, zh("结果超过 64 KB 已截断：用 select 只取需要的属性，或缩小范围 / 翻页"));
 }
 
@@ -584,7 +601,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
           answerNotes: metricAnswerNotes(res!),
           ...(warnings.length ? { warnings: warnings.map((w) => zh(w.message, w.params)) } : {}),
           ...(currencyWarning ? { currencyWarning: zh(currencyWarning.message, currencyWarning.params) } : {}),
-          ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: zh(x.message, x.params) })) } : {}),
+          ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: zh(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
         });
       });
     },

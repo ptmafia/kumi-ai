@@ -79,12 +79,6 @@ export function settingHelp(f: SettingField): string {
 /** 哪些对象类型的实时查询用它（类型标题） */
 export const settingTypes = (f: SettingField): string[] => [...new Set(f.uses.flatMap((u) => u.types))];
 
-/** 工具结果里「本体设置里填上「x」」认出缺的设置项（server/ontology/tools.ts 的 nextText；错误和部分来源失败的说明都认） */
-export function settingGapsIn(result: unknown): string[] {
-  const text = typeof result === "string" ? result : JSON.stringify(result ?? "");
-  return [...new Set([...text.matchAll(/本体设置里填上「([A-Za-z_][A-Za-z0-9_]*)」/g)].map((m) => m[1]))];
-}
-
 /** 「去填写」去哪：共享核心页上就地打开设置（保留页签、实例），其他地方跳到共享核心再打开 */
 export function settingsRoute(key: string, current: Route): Route {
   return current.name === "ontologyCore" ? { ...current, settings: key } : { name: "ontologyCore", settings: key };

@@ -6,7 +6,7 @@
 import { parseHash, type Route } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
 import { joinList, t } from "@/lib/i18n";
-import type { MapExpr, OntologyDef } from "../../../shared/ontology/types.ts";
+import type { MapExpr, OntologyDef, SourceBinding } from "../../../shared/ontology/types.ts";
 
 export type SettingUse = { integration: string; params: string[]; types: string[] };
 export type SettingField = {
@@ -33,6 +33,13 @@ function walk(v: unknown, path: string[], out: { key: string; param: string }[])
 
 const mapRefs = (map: Record<string, MapExpr>) =>
   Object.values(map ?? {}).flatMap((m) => (m && typeof m === "object" && "find" in m && m.find ? Object.values(m.find.where ?? {}).flatMap((w) => keysIn(String(w))) : []));
+
+/** 一个来源绑定用到的设置项（input、map 的 find 条件、下推筛选模板里的 {{setting.x}}） */
+export function settingKeysOfSource(s: Pick<SourceBinding, "input" | "map" | "filters">): string[] {
+  const refs: { key: string; param: string }[] = [];
+  walk(s.input ?? {}, [], refs);
+  return [...new Set([...refs.map((r) => r.key), ...mapRefs(s.map), ...(s.filters ?? []).flatMap((f) => keysIn(f.template ?? ""))])];
+}
 
 /**
  * 表单字段：定义（草稿、已发布，按顺序合并）里引用到的设置项在前，按第一次出现的顺序；

@@ -977,6 +977,27 @@ const dict: Record<string, string> = {
   "{n} 个对象类型还没有业务说明：{names}。补一句话，不懂技术的同事才知道它是什么": "{n} object types have no business description yet: {names}. Add a sentence so non-technical teammates know what each one is",
   "{n} 条关系还没有业务说明：{names}。补一句话，说清两边为什么连在一起": "{n} links have no business description yet: {names}. Add a sentence on why the two sides are connected",
   "{n} 个指标还没有业务说明：{names}。补一句话，说清它回答什么问题": "{n} metrics have no business description yet: {names}. Add a sentence on the question each one answers",
-  "{n} 条约束还没有业务说明：{names}。补一句话，说清为什么有这条规定": "{n} constraints have no business description yet: {names}. Add a sentence on why the rule exists"
+  "{n} 条约束还没有业务说明：{names}。补一句话，说清为什么有这条规定": "{n} constraints have no business description yet: {names}. Add a sentence on why the rule exists",
+  // M1-13 数据状态、技术细节（dataStatus.ts、parts.tsx）
+  "data-status::已接通": "Connected",
+  "data-status::缺集成": "Integration missing",
+  "data-status::未连接": "Not connected",
+  "data-status::缺设置": "Settings missing",
+  "data-status::有数据": "Has data",
+  "data-status::空": "Empty",
+  "data-status::暂不可算": "Can't calculate yet",
+  "还没有接入 {platform}": "{platform} isn't connected to Kumi yet",
+  "{platform} 的集成还是草稿，发布后才能用": "The {platform} integration is still a draft; publish it to use it",
+  "{platform} 的集成里还没有这份数据要用的动作": "The {platform} integration doesn't have the action this data needs yet",
+  "你还没有连接 {platform} 的账号": "You haven't connected your {platform} account yet",
+  "{platform} 要用的本体设置还没填：{keys}": "Ontology settings needed for {platform} aren't filled in: {keys}",
+  "实时 · 来自 {platform}": "Live · from {platform}",
+  "实时 · 来自 {platforms}": "Live · from {platforms}",
+  "团队在 Kumi 里维护": "Maintained by your team in Kumi",
+  "还没有数据：在实例里新建，或者让 Agent 帮你录入": "No data yet. Add some under Objects, or ask an agent to enter it",
+  "还没有配置来源": "No source set up yet",
+  "暂时算不了": "Can't be calculated right now",
+  "技术细节": "Technical details",
+  "给搭建本体的人和 Agent 看的标识与写法；日常使用不用管。": "Identifiers and expressions for whoever builds the ontology and for agents. You don't need these day to day."
 };
 export default dict;

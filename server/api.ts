@@ -1966,7 +1966,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const reqId = (req as { reqId?: string }).reqId;
         log.error("接口异常", { reqId, method: req.method, path: req.url?.split("?")[0], err: e });
         const status = e instanceof ApiError ? e.status : 500;
-        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务出错了，请稍后重试（请求 ID：{id}）", { id: reqId }) : translate(lang, "服务出错了，请稍后重试"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
+        // 带代码的业务错误（例如本体实时查询全部来源失败 502 live_failed）照样给 details：里面是给界面的下一步（去连接、去填写设置），不是内部细节
+        send(res, { error: e instanceof ApiError ? redactSecrets(e.localized(lang)) : reqId ? translate(lang, "服务出错了，请稍后重试（请求 ID：{id}）", { id: reqId }) : translate(lang, "服务出错了，请稍后重试"), ...(e instanceof ApiError && e.code ? { code: e.code } : {}), ...(e instanceof ApiError && e.code && e.details ? { details: e.details } : {}), ...(reqId ? { requestId: reqId } : {}) }, status);
       }
     } else res.end();
   }

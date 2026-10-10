@@ -182,6 +182,20 @@ test("试算：场景复用的核心指标按场景试算；没缺集成时整�
   assert.equal(miss.body.details.next.integration, "shopify");
 });
 
+test("试算：本体设置里缺来源参数时整次失败（502 live_failed）也带 details.next = settings，界面据此给「去填写」", async () => {
+  const before = ok(await call(OWNER, "/ontology/core")).data.settings;
+  ok(await call(OWNER, "/ontology/core", "PATCH", { settings: { values: {} } }));
+  try {
+    const r = await call(OWNER, "/ontology/metrics/platform_roas/try", "POST", { period: NOV });
+    assert.equal(r.status, 502, JSON.stringify(r.body));
+    assert.equal(r.body.code, "live_failed");
+    assert.deepEqual(r.body.details.next, { kind: "settings", setting: "meta_account_id" });
+    assert.ok(r.body.details.sources.every((x: any) => x.error?.next?.kind === "settings"));
+  } finally {
+    ok(await call(OWNER, "/ontology/core", "PATCH", { settings: { values: before.values } }));
+  }
+});
+
 test("实时查询：广告活动按名称搜索（选择器），带出处与 _oid；人工维护类型 400 not_live；成员能查", async () => {
   const r = ok(await call(MEM, "/ontology/live/campaign?q=" + encodeURIComponent("双11") + "&limit=50"));
   assert.equal(r.rows.length, 14);

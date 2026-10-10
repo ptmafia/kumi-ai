@@ -71,6 +71,7 @@ export function metricSourceOf(value: unknown): CardSourceMetric | null {
     perspective: p.perspective === "platform" ? "platform" : "ours",
     version: Number(p.version) || 1,
     scope: String(p.scope ?? "core"),
+    ...(typeof v.ontology?.id === "string" ? { ontologyId: v.ontology.id } : {}),
     ...(typeof p.scenarioTitle === "string" ? { scenarioTitle: p.scenarioTitle } : {}),
     ...(typeof p.variantLabel === "string" ? { variantLabel: p.variantLabel } : {}),
     mode: p.mode === "stored" ? "stored" : "live",

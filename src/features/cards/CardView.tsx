@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType } from "react";
+import { lazy, Suspense, useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, Bookmark, BookmarkCheck, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
 import { isReviewableCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
@@ -23,8 +23,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { sourceLabel, sourceNotes } from "./sources";
+import { metricDrawerTarget, sourceLabel, sourceNotes } from "./sources";
 import { cn } from "@/lib/utils";
+
+/** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
+const SourceMetricDrawer = lazy(() => import("@/features/ontology/SourceMetricDrawer").then((m) => ({ default: m.SourceMetricDrawer })));
 
 /** 卡片注册表的第一半：show_card 的 type → 正文组件（另一半是工具名 → 卡片，见 registry.tsx） */
 export const CARD_BODIES: { [K in CardType]: ComponentType<BodyProps<K>> } = {
@@ -200,13 +203,14 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
 }
 
 /**
- * 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤。本体指标的出处按界面语言写口径「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，
+ * 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤；本体指标的出处点开只读的指标抽屉看口径（抽屉里「查看步骤」再滚到步骤）。本体指标的出处按界面语言写口径「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，
  * 悬停看口径一句话；标了我方口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时下面另起一行提示。
  */
 function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void }) {
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
   const sep = joinList(["", ""]);
   const notes = sourceNotes(sources);
+  const [metric, setMetric] = useState<{ ontology: string; name: string; stepId: string } | null>(null);
   return (
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
       <p className="m-0 text-caption break-words text-ink-3">
@@ -214,11 +218,13 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
         {sources.map((s, i) => {
           const label = sourceLabel(s);
           const hint = s.metric?.summary;
+          const target = metricDrawerTarget(s);
+          const open = target ? () => setMetric({ ...target, stepId: s.stepId }) : onOpen ? () => onOpen(s.stepId) : null;
           return (
             <span key={s.stepId}>
               {i > 0 && sep}
-              {onOpen ? (
-                <button type="button" title={hint} onClick={() => onOpen(s.stepId)} className="rounded-xs text-ink-2 underline decoration-border-strong underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus">
+              {open ? (
+                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className="rounded-xs text-ink-2 underline decoration-border-strong underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus">
                   {label}
                 </button>
               ) : (
@@ -237,6 +243,11 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
           {n}
         </p>
       ))}
+      {metric && (
+        <Suspense fallback={null}>
+          <SourceMetricDrawer ontology={metric.ontology} name={metric.name} onClose={() => setMetric(null)} onOpenStep={onOpen ? () => onOpen(metric.stepId) : undefined} />
+        </Suspense>
+      )}
     </div>
   );
 }

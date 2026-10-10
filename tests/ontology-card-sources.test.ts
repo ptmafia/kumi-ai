@@ -10,7 +10,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CardView } from "../src/features/cards/CardView.tsx";
 import { CardEnvContext } from "../src/features/cards/CardImage.tsx";
-import { sourceLabel, sourceNotes } from "../src/features/cards/sources.ts";
+import { metricDrawerTarget, sourceLabel, sourceNotes } from "../src/features/cards/sources.ts";
 import { resolveCard } from "../shared/cards/resolve.ts";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import type { CardDetails, CardSourceMetric } from "../shared/cards/types.ts";
@@ -34,10 +34,11 @@ test("compute_metric 的结果 → 出处的口径（字段对应 provenance）�
     metric: { name: "platform_roas", version: 1, title: "ROAS（平台口径）", summary: "平台自报的转化价值 ÷ 花费", perspective: "platform", scope: "core" },
     provenance: { title: "ROAS（平台口径）", perspective: "platform", version: 1, scope: "core", mode: "live", fetchedAt: 1700000000000, platforms: ["Meta", "Google Ads"] },
     truncated: true,
+    ontology: { id: "ontology_core1", v: 3 },
     totals: [{ value: 2, currency: "CNY" }, { value: 3, currency: "USD" }],
     rows: [],
   };
-  assert.deepEqual(metricSourceOf(value), { ...base, fetchedAt: 1700000000000, summary: "平台自报的转化价值 ÷ 花费", truncated: true, currencies: ["CNY", "USD"] });
+  assert.deepEqual(metricSourceOf(value), { ...base, ontologyId: "ontology_core1", fetchedAt: 1700000000000, summary: "平台自报的转化价值 ÷ 花费", truncated: true, currencies: ["CNY", "USD"] });
   assert.equal(metricSourceOf({ rows: [] }), null);
 });
 
@@ -75,4 +76,15 @@ test("标了我方口径指标名却引用平台自报字段：出处加「平�
   assert.equal(sourceLabel({ stepId: "x", label: "读取报表" }), "读取报表");
   assert.equal(sourceLabel({ stepId: "x", label: "读取报表", platformReported: true }), "读取报表 · 平台口径");
   assert.equal(sourceLabel({ stepId: "x", label: "Read report", platformReported: true }, "en"), "Read report · Platform-reported");
+});
+
+test("点「来源：」里的指标出处：打开只读的指标抽屉（按本体 id 和本体里的指标名）；不是指标的出处仍然跳到步骤", () => {
+  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, ontologyId: "ontology_core1" } }), { ontology: "ontology_core1", name: "platform_roas" });
+  // 场景口径：运行时的指标名带场景前缀，抽屉里用场景里的名字
+  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo", ontologyId: "ontology_sc1" } }), { ontology: "ontology_sc1", name: "roas" });
+  // 旧卡片没有本体 id：核心的指标按 core 打开；场景的没法定位，退回跳到步骤
+  assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: base }), { ontology: "core", name: "platform_roas" });
+  assert.equal(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo" } }), null);
+  assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表" }), null);
+  assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表", platformReported: true }), null);
 });

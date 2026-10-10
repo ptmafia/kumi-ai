@@ -69,6 +69,8 @@ export function MetricDrawer({
   people,
   onClose,
   onOpenMetric,
+  readOnly = false,
+  footerStart,
 }: {
   opened: OpenedMetric;
   ontologyRef: string;
@@ -79,7 +81,11 @@ export function MetricDrawer({
   core: OntologyDef | null;
   people: Person[];
   onClose: () => void;
-  onOpenMetric: (name: string) => void;
+  /** 打开对照指标；不传时对照指标只写名字 */
+  onOpenMetric?: (name: string) => void;
+  /** 只读（会话卡片「来源：」点开）：只看口径和版本历史，不试算 */
+  readOnly?: boolean;
+  footerStart?: ReactNode;
 }) {
   const m = opened.def;
   const shown = opened.published ?? m;
@@ -144,6 +150,7 @@ export function MetricDrawer({
         </span>
       }
       description={<span data-user-content>{m.description}</span>}
+      footerStart={footerStart}
       footer={
         <Button variant="secondary" onClick={onClose}>
           {t("关闭")}
@@ -224,9 +231,13 @@ export function MetricDrawer({
               <>
                 <dt className="text-ink-3">{t("对照指标")}</dt>
                 <dd className="m-0">
-                  <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenMetric(m.counterpart!)}>
-                    {m.counterpart}
-                  </Button>
+                  {onOpenMetric ? (
+                    <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpenMetric(m.counterpart!)}>
+                      {m.counterpart}
+                    </Button>
+                  ) : (
+                    <Code>{m.counterpart}</Code>
+                  )}
                 </dd>
               </>
             )}
@@ -268,120 +279,122 @@ export function MetricDrawer({
           )}
         </section>
 
-        {/* 试算 */}
-        <section className="flex flex-col gap-3" data-ontology-try>
-          <div>
-            <h3 className="m-0 text-ui font-semibold text-ink">{t("试算")}</h3>
-            <p className="m-0 mt-0.5 text-caption text-ink-3">{t("按这个口径实时算一次，用你自己的集成凭据；结果不保存。")}</p>
-          </div>
-          {unavailable ? (
-            <Alert variant="warning">
-              <Info />
-              <AlertDescription className="flex flex-col items-start gap-2">
-                <span>
-                  {t("暂不可算：{reason}", {
-                    reason: avail?.reason ? t(avail.reason) : "",
-                  })}
-                </span>
-                {m.counterpart && (
-                  <Button size="sm" variant="secondary" onClick={() => onOpenMetric(m.counterpart!)}>
-                    {t("改用对照指标")}
-                  </Button>
-                )}
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-end gap-2">
-                {opened.published && opened.changed && (
-                  <label className="flex flex-col gap-1 text-caption text-ink-3">
-                    {t("按哪个版本")}
-                    <Segmented
-                      aria-label={t("按哪个版本")}
-                      value={source}
-                      onChange={setSource}
+        {/* 试算（只读时不显示） */}
+        {!readOnly && (
+          <section className="flex flex-col gap-3" data-ontology-try>
+            <div>
+              <h3 className="m-0 text-ui font-semibold text-ink">{t("试算")}</h3>
+              <p className="m-0 mt-0.5 text-caption text-ink-3">{t("按这个口径实时算一次，用你自己的集成凭据；结果不保存。")}</p>
+            </div>
+            {unavailable ? (
+              <Alert variant="warning">
+                <Info />
+                <AlertDescription className="flex flex-col items-start gap-2">
+                  <span>
+                    {t("暂不可算：{reason}", {
+                      reason: avail?.reason ? t(avail.reason) : "",
+                    })}
+                  </span>
+                  {m.counterpart && onOpenMetric && (
+                    <Button size="sm" variant="secondary" onClick={() => onOpenMetric(m.counterpart!)}>
+                      {t("改用对照指标")}
+                    </Button>
+                  )}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-end gap-2">
+                  {opened.published && opened.changed && (
+                    <label className="flex flex-col gap-1 text-caption text-ink-3">
+                      {t("按哪个版本")}
+                      <Segmented
+                        aria-label={t("按哪个版本")}
+                        value={source}
+                        onChange={setSource}
+                        options={[
+                          { value: "published", label: t("已发布") },
+                          { value: "draft", label: t("草稿") },
+                        ]}
+                      />
+                    </label>
+                  )}
+                  <Pick label={t("期间")} value={period} onChange={setPeriod} options={[...PERIOD_OPTIONS, { value: CUSTOM, label: t("period::自定义") }]} />
+                  {period === CUSTOM && (
+                    <>
+                      <label className="flex flex-col gap-1 text-caption text-ink-3">
+                        {t("开始")}
+                        <Input type="date" className="h-8 w-38" value={from} onChange={(e) => setFrom(e.target.value)} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-caption text-ink-3">
+                        {t("结束")}
+                        <Input type="date" className="h-8 w-38" value={to} onChange={(e) => setTo(e.target.value)} />
+                      </label>
+                    </>
+                  )}
+                  {opts.dims.length > 0 && (
+                    <Pick
+                      label={t("分组")}
+                      value={groupBy}
+                      onChange={setGroupBy}
                       options={[
-                        { value: "published", label: t("已发布") },
-                        { value: "draft", label: t("草稿") },
+                        { value: NONE, label: t("不分组") },
+                        ...opts.dims.map((d) => ({
+                          value: d,
+                          label: <span data-user-content>{dimLabel(d)}</span>,
+                        })),
                       ]}
                     />
-                  </label>
-                )}
-                <Pick label={t("期间")} value={period} onChange={setPeriod} options={[...PERIOD_OPTIONS, { value: CUSTOM, label: t("period::自定义") }]} />
-                {period === CUSTOM && (
-                  <>
-                    <label className="flex flex-col gap-1 text-caption text-ink-3">
-                      {t("开始")}
-                      <Input type="date" className="h-8 w-38" value={from} onChange={(e) => setFrom(e.target.value)} />
-                    </label>
-                    <label className="flex flex-col gap-1 text-caption text-ink-3">
-                      {t("结束")}
-                      <Input type="date" className="h-8 w-38" value={to} onChange={(e) => setTo(e.target.value)} />
-                    </label>
-                  </>
-                )}
-                {opts.dims.length > 0 && (
+                  )}
+                  {opts.grains.length > 0 && (
+                    <Pick
+                      label={t("按日期")}
+                      value={grain}
+                      onChange={setGrain}
+                      options={[
+                        { value: NONE, label: t("不按日期") },
+                        ...opts.grains.map((g: Grain) => ({
+                          value: g,
+                          label: GRAIN_LABEL[g],
+                        })),
+                      ]}
+                    />
+                  )}
                   <Pick
-                    label={t("分组")}
-                    value={groupBy}
-                    onChange={setGroupBy}
-                    options={[
-                      { value: NONE, label: t("不分组") },
-                      ...opts.dims.map((d) => ({
-                        value: d,
-                        label: <span data-user-content>{dimLabel(d)}</span>,
-                      })),
-                    ]}
+                    label={t("对比")}
+                    value={compare}
+                    onChange={setCompare}
+                    options={[{ value: NONE, label: t("不对比") }, { value: "previous_period", label: t("和上一期比") }, ...(m.counterpart ? [{ value: "counterpart", label: t("和对照指标比") }] : [])]}
+                  />
+                  <Button onClick={() => void run()} disabled={busy || customBad} data-ontology-try-run>
+                    {busy ? <Spinner aria-hidden className="size-3.5" /> : <Calculator />}
+                    {busy ? t("正在实时查询…") : t("试算")}
+                  </Button>
+                </div>
+                {!opened.published && <p className="m-0 text-caption text-ink-3">{t("这个指标还没发布：按草稿试算，Agent 发布后才用得到它。")}</p>}
+                {problem && (
+                  <ProblemNote
+                    tone="error"
+                    problems={[problem]}
+                    def={def}
+                    core={core}
+                    onRetry={() => void run()}
+                    extra={
+                      problem.counterpart && onOpenMetric ? (
+                        <Button size="sm" variant="secondary" className="self-start" onClick={() => onOpenMetric(problem.counterpart!.name)}>
+                          {t("改用对照指标：{title}", {
+                            title: problem.counterpart.title,
+                          })}
+                        </Button>
+                      ) : undefined
+                    }
                   />
                 )}
-                {opts.grains.length > 0 && (
-                  <Pick
-                    label={t("按日期")}
-                    value={grain}
-                    onChange={setGrain}
-                    options={[
-                      { value: NONE, label: t("不按日期") },
-                      ...opts.grains.map((g: Grain) => ({
-                        value: g,
-                        label: GRAIN_LABEL[g],
-                      })),
-                    ]}
-                  />
-                )}
-                <Pick
-                  label={t("对比")}
-                  value={compare}
-                  onChange={setCompare}
-                  options={[{ value: NONE, label: t("不对比") }, { value: "previous_period", label: t("和上一期比") }, ...(m.counterpart ? [{ value: "counterpart", label: t("和对照指标比") }] : [])]}
-                />
-                <Button onClick={() => void run()} disabled={busy || customBad} data-ontology-try-run>
-                  {busy ? <Spinner aria-hidden className="size-3.5" /> : <Calculator />}
-                  {busy ? t("正在实时查询…") : t("试算")}
-                </Button>
-              </div>
-              {!opened.published && <p className="m-0 text-caption text-ink-3">{t("这个指标还没发布：按草稿试算，Agent 发布后才用得到它。")}</p>}
-              {problem && (
-                <ProblemNote
-                  tone="error"
-                  problems={[problem]}
-                  def={def}
-                  core={core}
-                  onRetry={() => void run()}
-                  extra={
-                    problem.counterpart ? (
-                      <Button size="sm" variant="secondary" className="self-start" onClick={() => onOpenMetric(problem.counterpart!.name)}>
-                        {t("改用对照指标：{title}", {
-                          title: problem.counterpart.title,
-                        })}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              )}
-              {result && <TryResult result={result} dimLabel={dimLabel} fmt={fmt} def={def} core={core} onRetry={() => void run()} />}
-            </>
-          )}
-        </section>
+                {result && <TryResult result={result} dimLabel={dimLabel} fmt={fmt} def={def} core={core} onRetry={() => void run()} />}
+              </>
+            )}
+          </section>
+        )}
 
         {/* 版本历史 */}
         <section className="flex flex-col gap-2">

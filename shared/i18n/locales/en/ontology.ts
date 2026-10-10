@@ -826,5 +826,7 @@ const dict: Record<string, string> = {
   "还没有发布，发布后才能试算": "Not published yet. Publish first to try metrics",
   "「{type}」是人工维护的类型，不用实时查询": "\"{type}\" is maintained in Kumi and isn't queried live",
   "where 要是对象": "where must be an object",
+  "查看步骤": "View step",
+  "本体里已经没有这个指标。": "This metric is no longer in the ontology."
 };
 export default dict;

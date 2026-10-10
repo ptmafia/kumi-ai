@@ -26,3 +26,16 @@ export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): 
     out.push(translate(loc, msg("{metric} 含多个币种（{currencies}），按币种分别计算，没有合计"), { metric: s.metric!.title, currencies: list(s.metric!.currencies!, loc) }));
   return out;
 }
+
+/**
+ * 点「来源：」里的本体指标出处打开只读的指标抽屉（计划 M1-11）：本体按 id 找（旧卡片没有 id 时核心按 core），
+ * 指标名去掉运行时加的场景前缀。场景指标又没有本体 id 时定位不了，返回 null，照旧跳到步骤。
+ */
+export function metricDrawerTarget(s: CardSourceInfo): { ontology: string; name: string } | null {
+  const m = s.metric;
+  if (!m) return null;
+  const scoped = m.scope !== "core";
+  const name = scoped && m.name.startsWith(`${m.scope}.`) ? m.name.slice(m.scope.length + 1) : m.name;
+  const ontology = m.ontologyId ?? (scoped ? null : "core");
+  return ontology ? { ontology, name } : null;
+}

@@ -154,6 +154,8 @@ export type CardSourceMetric = {
   version: number;
   /** "core" 或场景标识 */
   scope: string;
+  /** 指标所在的本体资产 id（卡片上点出处打开只读的指标抽屉；旧卡片没有） */
+  ontologyId?: string;
   scenarioTitle?: string;
   variantLabel?: string;
   mode: "live" | "stored";

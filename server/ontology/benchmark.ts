@@ -5,8 +5,8 @@
  * - 可答性（shared/ontology/answerability.ts）：确定性，发布门槛与「可以问的问题」都用它；
  * - 跑一遍（runBenchmark）：用现有评估模块按评估集跑，评估任务带 config.ontology = { id, draft }，每条用例只用这个本体回答
  *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用本体构建助手（它本来就排除在 Agent 列表、推荐、质量统计之外），
- *   用户不用选 Agent，评估集也不绑 Agent。构建助手由 M2-4 的 ensureOntologyAssistant 建，用 setBenchmarkAgentResolver 接进来；
- *   接进来之前读工作空间设置 ontologyBuilder.agentId。
+ *   用户不用选 Agent，评估集也不绑 Agent。读工作空间设置 ontologyBuilder.agentId，还没有时用 M2-4 的 ensureOntologyAssistant 建一个；
+ *   测试可以用 setBenchmarkAgentResolver 换成别的 Agent。
  * - 发布门槛（registerPublishCheck）：共享核心可答率 < 80% 拦住发布，场景只提醒；理由写成业务话并给下一步。
  */
 import { In } from "typeorm";
@@ -45,8 +45,8 @@ async function benchmarkAgent(ctx: Context, locale: Locale): Promise<string> {
     /* 设置坏了就当没有 */
   }
   if (id && (await resource({ ...ctx, trusted: true }, id, "agent").then(() => true, () => false))) return id;
-  fail(409, "本体构建助手还没准备好，暂时不能跑基准问题。先打开一次本体构建助手再试");
-  return "";
+  // 还没有构建助手（M2-4）：直接建一个，用户不用先去打开它
+  return (await import("./assistant.ts")).ensureOntologyAssistant(ctx, locale);
 }
 
 // ── 读 ──

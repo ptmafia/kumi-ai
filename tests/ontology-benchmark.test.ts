@@ -194,11 +194,17 @@ test("跑一遍基准问题：跑在草稿上，只有本体读工具，提示�
   assert.equal(st.body.lastRun.draft, true);
 });
 
-test("没有构建助手时跑基准问题：409 写明先打开构建助手", async () => {
+test("没有构建助手时跑基准问题：自动建好本体构建助手（M2-4 ensureOntologyAssistant）再跑，用户不用先去打开它", async () => {
   bench.setBenchmarkAgentResolver(null);
   const r = await app.request("/ontology/core/benchmark/run", "POST", { draft: true });
-  assert.equal(r.status, 409);
-  assert.match(r.body.error, /本体构建助手/);
+  assert.equal(r.status, 201, r.text);
+  const { Workspaces } = await import("../server/db/entities.ts");
+  const w = await repo(Workspaces).findOneBy({ id: ctx.workspaceId });
+  const builderId = JSON.parse(w!.settings || "{}").ontologyBuilder?.agentId;
+  assert.ok(builderId, "建了本体构建助手并记进工作空间设置");
+  const run = (await app.request(`/evals/runs/${r.body.evalRunId}`)).body;
+  assert.equal(run.agentId, builderId, "评估运行用的是本体构建助手");
+  await evals._drainEvals(60_000);
 });
 
 test("本体构建助手的工具：save_benchmark_questions 写基准问题、run_ontology_checks 给检查条目与卡片（缺什么、回到第几步）；没开本体构建的 Agent 没有这两个工具", async () => {

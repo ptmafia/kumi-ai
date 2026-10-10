@@ -4,7 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { parse, type Context } from "../store";
+import { parse, requireInteractive, type Context } from "../store";
 import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
@@ -12,6 +12,7 @@ import { handleOntologyObjectsApi } from "./object-routes.ts";
 import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchmark.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
 import { handleOntologyImportApi } from "./import-routes.ts";
+import { ensureOntologyAssistant } from "./assistant.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -41,6 +42,13 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     const b = parse(z.object({ name: z.string().trim().min(1).max(80), slug: z.string().max(40), description: z.string().max(2000).optional(), uses: z.array(z.string().max(80)).max(200).optional() }), await h.json(req, 20_000));
     const a = await createScenario(ctx, b, locale);
     h.send(res, await presentOntology(ctx, a), 201);
+    return true;
+  }
+
+  // ── M2-4：本体构建助手（没有就建一个；编辑者以上、要登录使用） ──
+  if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
+    requireInteractive(ctx);
+    h.send(res, { agentId: await ensureOntologyAssistant(ctx, locale) });
     return true;
   }
 

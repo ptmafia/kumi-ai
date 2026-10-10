@@ -1,9 +1,9 @@
 ---
 name: integration-creator
-description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
+description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.4"
+  version: "1.5"
 ---
 
 # 集成构建
@@ -127,10 +127,30 @@ metadata:
 接这些平台前先读对应的参考文件（授权地址、令牌地址、常用 scope、基础地址、注意事项）：
 
 - Google（Sheets、Drive、Calendar、Gmail、Google Ads——OAuth + developer-token 请求头）：`references/google.md`
+- Google Analytics 4（Data API 报表）：`references/ga4.md`
 - Meta（Graph API、Marketing API、Instagram）：`references/meta.md`
+- Shopify（Admin GraphQL，令牌放在 `X-Shopify-Access-Token`）：`references/shopify.md`
 - 邮件发送（SendGrid、Mailchimp、Amazon SES——AWS 签名）：`references/email.md`
 - Slack：`references/slack.md`
 - GitHub：`references/github.md`
 - Notion：`references/notion.md`
 
 参考文件里的信息以平台官方文档为准；平台改了接口版本或地址时，按官方文档来，并告诉用户。
+
+## 给本体用的平台：按标准读动作建
+
+Kumi 的本体（业务模型）通过集成实时读平台数据，它的映射包只认固定的**标准读动作**。接下面四个平台时，不管用户这次是不是为了本体，都按参考文件里「本体标准读动作」一节建：
+
+| 平台 | 建议 slug | 标准读动作 | 参考 |
+|---|---|---|---|
+| Meta 广告 | `meta-ads` | `list_ad_accounts`、`list_campaigns`、`get_insights` | `references/meta.md` |
+| Google Ads | `google-ads` | `list_accessible_customers`、`search` | `references/google.md` |
+| Shopify | `shopify` | `get_shop`、`list_orders`、`list_customers`、`list_products`、`count_orders` | `references/shopify.md` |
+| GA4 | `ga4` | `run_report` | `references/ga4.md` |
+
+- **动作名、路径、参数名照抄，不改名、不合并、不拆分**；`fields` 之类的默认值也照抄。改了名本体就认不出来，会提示「缺少标准动作」。
+- 用户已经有这个平台的集成、但动作名不一样：先 `get_integration` 读出来，**补上**标准动作（原来的动作保留），不要另建一个集成。
+- 可以在标准动作之外再加别的动作。
+- 用户只要其中一部分时，也建齐这个平台的全部标准读动作（都是只读的）。
+- **Shopify 不建通用的 `graphql` 读动作**（调用方随便传查询的那种）：mutation 也走同一个 `POST /graphql.json`，读动作不需要用户确认，通用查询动作就能被拿去取消订单、改价格。每个动作的 `query` 参数写成 `const`（固定查询），Kumi 调用时一律按 `const` 发出；要别的数据就另加一个固定查询的动作。
+- 建好、试调通过、用户发布后，告诉用户可以回到「本体」继续。

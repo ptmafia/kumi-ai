@@ -128,6 +128,8 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
         const r = d.availability && !own.includes(d) ? d.availability : of(d, new Set([...seen, dep]));
         if (!r.live) return r;
       }
+      // 引用的指标落在不同的类型上 = 跨来源（例如花费 ÷ 订单数），P0 不算（计划 §0 第 1 条）
+      if (baseTypes(m, new Set([m.name])).size > 1) return { live: false, reason: STORAGE_REASON };
       return { live: true };
     }
     const names = [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x);
@@ -152,6 +154,17 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
     for (const s of sources) for (const p of need) if (!(p in s.map)) return { live: false, reason: UNMAPPED_REASON };
     return { live: true };
   };
+  /** 指标最终落在哪些类型上（derived 展开引用的指标） */
+  function baseTypes(m: MetricDef, seen: Set<string>): Set<string> {
+    if (m.type !== "derived") return new Set([m.measure, m.numerator, m.denominator].filter((x): x is string => !!x).map((n) => measureOf(n)?.on ?? `?${n}`));
+    const out = new Set<string>();
+    for (const dep of referencedMetrics(m.expr ?? "", { ...def, metrics: [...own, ...coreMetrics] })) {
+      if (seen.has(dep)) continue;
+      const d = own.find((x) => x.name === dep) ?? coreMetrics.find((x) => x.name === dep);
+      if (d) for (const t of baseTypes(d, new Set([...seen, dep]))) out.add(t);
+    }
+    return out;
+  }
   for (const m of own) out[m.name] = of(m, new Set([m.name]));
   return out;
 }

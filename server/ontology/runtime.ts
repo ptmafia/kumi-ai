@@ -105,7 +105,8 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   const coreRef = await coreRow(ctx);
   for (const id of ids) {
     if (id !== "core" && id !== coreRef?.id) continue;
-    const r = await loadUnit(ctx, coreRef?.id ?? id, draft, null);
+    // 没有核心时不顺手建一个（getOntology("core") 会建）
+    const r = coreRef && !coreRef.deletedAt ? await loadUnit(ctx, coreRef.id, draft, null) : "not_found";
     if (typeof r === "string") skipped.push({ id, reason: r });
     else {
       core = r;

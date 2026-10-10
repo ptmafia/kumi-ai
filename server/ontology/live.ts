@@ -213,6 +213,15 @@ function pushDown(s: SourceBinding, input: Record<string, unknown>, conds: Condi
 
 type SourceRun = { report: LiveSourceReport; rows: LiveRow[] };
 
+/** 来源映射里的常量属性满足全部条件吗（不是常量的属性不管） */
+function constantsMatch(s: SourceBinding, conds: Condition[]): boolean {
+  return conds.every((c) => {
+    const m = s.map[c.property];
+    if (!m || typeof m !== "object" || !("const" in m)) return true;
+    return matchCondition({ [c.property]: m.const }, c);
+  });
+}
+
 /** 跑一个来源 */
 async function runSource(
   ctx: Context,
@@ -399,8 +408,10 @@ export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string,
   const tz = q.timezone || rt.settings.timezone || "UTC";
   const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Math.floor(q.limit ?? LIVE_MAX_ROWS)));
   const warnings: LiveResult["warnings"] = [];
-  const bindings = (t.sources ?? []).filter((s) => !q.sources || q.sources.includes(s.id));
-  if (!bindings.length) throw new ApiError(400, msg("「{type}」没有来源绑定，查不了实时数据"), { params: { type: t.title || t.name }, code: "no_source" });
+  if (!t.sources?.length) throw new ApiError(400, msg("「{type}」没有来源绑定，查不了实时数据"), { params: { type: t.title || t.name }, code: "no_source" });
+  // 来源里写死的常量（platform: { const: "meta" }）对不上条件的来源不用调（筛 Meta 时不调 Google Ads）
+  const bindings = t.sources.filter((s) => (!q.sources || q.sources.includes(s.id)) && constantsMatch(s, conds));
+  if (!bindings.length) return { rows: [], fetchedAt: Date.now(), truncated: false, ...(q.range ? { range: q.range } : {}), coverage: { rows: 0, ratio: 1 }, sources: [], platforms: [], warnings: [] };
   let range = q.range;
   if (!range && bindings.some((s) => usesRange(pushDown(s, s.input ?? {}, conds)))) {
     const today = dateInZone(Date.now(), tz);

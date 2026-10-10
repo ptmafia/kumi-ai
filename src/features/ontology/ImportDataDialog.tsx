@@ -215,7 +215,7 @@ export function ImportDataDialog({
                 </label>
               )}
               <div
-                className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center"
+                className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border-strong px-4 py-6 text-center"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -255,7 +255,7 @@ export function ImportDataDialog({
                   <ul className="m-0 flex max-h-44 list-none flex-col overflow-y-auto rounded-md border border-border-soft p-1">
                     {library.map((a) => (
                       <li key={a.id}>
-                        <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-ui text-ink hover:bg-hover focus-visible:shadow-focus focus-visible:outline-none" onClick={() => void pickAsset(a)}>
+                        <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui text-ink hover:bg-hover focus-visible:shadow-focus focus-visible:outline-none" onClick={() => void pickAsset(a)}>
                           <FileSpreadsheet aria-hidden className="size-4 shrink-0 text-ink-3" />
                           <span data-user-content className="min-w-0 truncate">
                             {a.name}

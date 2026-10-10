@@ -12,7 +12,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { pruneNotifications } from "../assets/notifications";
@@ -170,7 +170,24 @@ async function referencedShas(workspaceId: string): Promise<Set<string>> {
   for (let i = 0; i < apps.length; i += 500) for (const a of await repo(AssetApps).find({ where: { id: In(apps.slice(i, i + 500)) }, select: { id: true, data: true } })) add(a.data);
   const templates = locators("template");
   for (let i = 0; i < templates.length; i += 500) for (const t of await repo(AssetTemplates).find({ where: { id: In(templates.slice(i, i + 500)) }, select: { id: true, sourceSha: true } })) add(t.sourceSha);
+  // 本体上传导入：等所有者同意、导入中、中断待续传的，文件转存在这里（server/ontology/import.ts），还要用
+  for (const r of await repo(OntoSyncRuns).find({ where: { workspaceId, status: In(LIVE_IMPORT_STATUSES) }, select: { id: true, source: true, counts: true } })) if (r.source.startsWith("import:")) add(r.counts);
   return out;
+}
+
+/** 还要用转存文件的导入状态 */
+const LIVE_IMPORT_STATUSES = ["pending_consent", "running", "failed"];
+
+/**
+ * 立即删掉一份不再有人引用的文件正文（本体上传导入同意 / 拒绝后清理转存的文件）。还被资产或别的导入引用时不删，返回 false。
+ */
+export async function releaseBlob(workspaceId: string, sha: string): Promise<boolean> {
+  if (!/^[a-f0-9]{64}$/.test(sha)) return false;
+  if ((await referencedShas(workspaceId)).has(sha)) return false;
+  return unlink(join(dataDir, "artifacts", workspaceId, sha)).then(
+    () => true,
+    () => false,
+  );
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;

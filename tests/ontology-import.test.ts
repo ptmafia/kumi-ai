@@ -361,6 +361,28 @@ test("个人信息：成员发起 → 等待同意、通知所有者；所有者
   const note = notes.map((n) => JSON.parse(n.data)).find((d) => d.importId === r.body.run.id);
   assert.equal(note.topic, "ontology_consent");
   assert.equal(note.file, "达人2.csv");
+  // 等待同意期间文件转存到不会过期的文件存储（资产文件同一个内容寻址存储）：首页附件删了、过期了也能同意
+  const { dataDir } = await import("../server/store.ts");
+  const { join } = await import("node:path");
+  const { existsSync, utimesSync } = await import("node:fs");
+  const stored = JSON.parse((await repo(OntoSyncRuns).findOneByOrFail({ id: r.body.run.id })).counts).file.ref;
+  assert.equal(stored.kind, "stored");
+  assert.match(stored.sha, /^[a-f0-9]{64}$/);
+  const blob = join(dataDir, "artifacts", ws, stored.sha);
+  assert.ok(existsSync(blob));
+  assert.equal((await fetch(app.base + `/api/uploads/${file.id}`, { method: "DELETE", headers: { cookie: editor.cookie, "x-workspace-id": ws, origin: app.base } })).status, 200, "首页附件删掉");
+  const saved = (await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.data_import.file_saved" } })).map((a) => JSON.parse(a.detail));
+  assert.ok(saved.some((d) => d.importId === r.body.run.id && d.file === "达人2.csv"));
+  // 保留期的无主文件回收不动等待中的导入文件（即使超过 7 天）
+  const old = new Date(Date.now() - 30 * 86400_000);
+  utimesSync(blob, old, old);
+  const { runRetention } = await import("../server/engine/retention.ts");
+  await runRetention();
+  assert.ok(existsSync(blob), "等待同意的文件不被回收");
+  // 只有发起人和所有者能看到这次导入（文件不经任何接口外露）
+  const other = await app.addMember("editor", "editor-other" as "editor");
+  assert.equal((await app.request(`/ontology/imports/${r.body.run.id}`, "GET", undefined, other)).status, 404);
+  assert.equal((await app.request(`/ontology/imports/${r.body.run.id}`, "GET", undefined, editor)).status, 200);
   const pending = await app.request("/ontology/imports?status=pending_consent");
   assert.ok(pending.body.imports.some((x: any) => x.id === r.body.run.id && x.requestedByName === "editor-b"));
   assert.equal((await app.request(`/ontology/imports/${r.body.run.id}/approve`, "POST", {}, editor)).status, 403, "发起人不能自己同意");
@@ -371,12 +393,19 @@ test("个人信息：成员发起 → 等待同意、通知所有者；所有者
   assert.equal(hong.email, "h***@example.com");
   assert.equal(hong._createdBy, ap.body.requestedBy, "按发起人写入");
   assert.equal((await app.request(`/ontology/imports/${r.body.run.id}/approve`, "POST", {})).status, 409);
+  assert.ok(!existsSync(blob), "同意并导入完成后清理转存的文件");
+  const removed = (await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.data_import.file_removed" } })).map((a) => JSON.parse(a.detail));
+  assert.ok(removed.some((d) => d.importId === r.body.run.id && d.reason === "done"));
 
   const file2 = await csv("达人3.csv", "账号,昵称,邮箱\n790,小绿,lv@example.com\n", editor);
   const r2 = await doImport({ file: file2, type: "influencer" }, editor);
   const rj = await app.request(`/ontology/imports/${r2.body.run.id}/reject`, "POST", {});
   assert.equal(rj.body.status, "rejected");
   assert.equal((await objects("influencer")).some((x) => x.handle === "790"), false);
+  const sha2 = JSON.parse((await repo(OntoSyncRuns).findOneByOrFail({ id: r2.body.run.id })).counts).file.ref.sha;
+  assert.ok(!existsSync(join(dataDir, "artifacts", ws, sha2)), "拒绝后清理转存的文件");
+  const removed2 = (await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.data_import.file_removed" } })).map((a) => JSON.parse(a.detail));
+  assert.ok(removed2.some((d) => d.importId === r2.body.run.id && d.reason === "rejected"));
 });
 
 test("撤回同意：这些属性的值从全部实例里清掉；之后发布再被拦，重新导入要再同意", async () => {

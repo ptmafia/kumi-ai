@@ -1652,6 +1652,10 @@ const dict: Record<string, string> = {
   "让助手完善": "Refine with the builder",
   "让本体构建助手搭建": "Build with the ontology builder",
   "也可以让本体构建助手按你接入的平台一步步搭建：缺哪个平台的数据，就在对话里直接接上。": "Or let the ontology builder build it step by step from the platforms you've connected. If a platform's data is missing, you can hook it up right in the conversation.",
-  "接着完善本体「{name}」（{id}）：": "Continue refining the ontology \"{name}\" ({id}): "
+  "接着完善本体「{name}」（{id}）：": "Continue refining the ontology \"{name}\" ({id}): ",
+  // ── M2-10 补充：等待同意的导入文件 ──
+  "等待同意的导入文件已经不在了，请发起人重新上传": "The file for this pending import is no longer available. Ask the requester to upload it again.",
+  "audit::转存等待同意的导入文件": "Keep the file of an import awaiting consent",
+  "audit::清理导入的转存文件": "Remove the kept import file"
 };
 export default dict;

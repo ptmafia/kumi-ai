@@ -25,7 +25,12 @@ export const IMPORT_BATCH_ROWS = 200;
 export const IMPORT_ERROR_SAMPLES = 50;
 
 /** 要导入的文件：首页 / 本体页上传的（POST /uploads）、会话附件、资产库里的表格文件 */
-export type ImportFileRef = { kind: "upload"; id: string } | { kind: "attachment"; id: string; sessionId?: string } | { kind: "asset"; id: string };
+export type ImportFileRef =
+  | { kind: "upload"; id: string }
+  | { kind: "attachment"; id: string; sessionId?: string }
+  | { kind: "asset"; id: string }
+  /** 服务端内部：等所有者同意期间转存进文件存储的副本（不接受客户端传入） */
+  | { kind: "stored"; sha: string; name: string; mimeType: string };
 
 /** 列名 → 属性名；null / 空串 = 这一列不导入 */
 export type ImportMapping = Record<string, string | null>;

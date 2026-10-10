@@ -109,6 +109,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.data_import": msg("audit::上传文件导入本体实例"),
   "ontology.data_import.request": msg("audit::请所有者同意导入含个人信息的文件"),
   "ontology.data_import.reject": msg("audit::拒绝导入含个人信息的文件"),
+  "ontology.data_import.file_saved": msg("audit::转存等待同意的导入文件"),
+  "ontology.data_import.file_removed": msg("audit::清理导入的转存文件"),
   "ontology.consent.grant": msg("audit::同意保存个人信息"),
   "ontology.consent.revoke": msg("audit::撤回保存个人信息的同意"),
 };

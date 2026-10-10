@@ -14,7 +14,8 @@ import { repo } from "../db/data-source.ts";
 import { Memberships, OntoObjects, OntoSyncRuns, Users, type OntoSyncRunRow } from "../db/entities.ts";
 import { getAsset } from "../assets/repo";
 import { requestOwnerSetup } from "../assets/notifications.ts";
-import { readAssetFile } from "../engine/assets";
+import { readAssetFile, readStoredBytes, storeAssetBytes } from "../engine/assets";
+import { releaseBlob } from "../engine/retention";
 import { readHomeUpload, readUpload } from "../engine/uploads";
 import { parseTableFile, tableFormatOf, TABLE_MAX_FILE_BYTES } from "../engine/tabular";
 import { objectId, keyOf } from "../../shared/ontology/ids.ts";
@@ -55,8 +56,15 @@ const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 
 /** 读要导入的文件（全部行，最多 IMPORT_MAX_ROWS + 1 行，超出由调用方拒绝）。sessionId：会话附件所在的会话（工具里是当前会话） */
 export async function readImportFile(ctx: Context, ref: ImportFileRef, o: { sheet?: string; sessionId?: string } = {}): Promise<LoadedFile> {
+  return parseImportBytes(await importFileBytes(ctx, ref, o), o);
+}
+
+/** 要导入的文件的原始字节（等所有者同意期间转存时用） */
+async function importFileBytes(ctx: Context, ref: ImportFileRef, o: { sessionId?: string } = {}): Promise<{ name: string; mimeType: string; bytes: Uint8Array }> {
   let file: { name: string; mimeType: string; bytes: Uint8Array };
-  if (ref.kind === "upload") {
+  if (ref.kind === "stored") {
+    file = { name: ref.name, mimeType: ref.mimeType, bytes: await readStoredBytes(ctx, ref.sha, msg("等待同意的导入文件已经不在了，请发起人重新上传")) };
+  } else if (ref.kind === "upload") {
     const { meta, bytes } = await readHomeUpload(ctx, ref.id);
     file = { name: meta.name, mimeType: meta.mimeType, bytes };
   } else if (ref.kind === "attachment") {
@@ -74,6 +82,10 @@ export async function readImportFile(ctx: Context, ref: ImportFileRef, o: { shee
     const { bytes } = await readAssetFile(asUser(ctx), a.id);
     file = { name, mimeType, bytes };
   }
+  return file;
+}
+
+function parseImportBytes(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string }): LoadedFile {
   if (!tableFormatOf(file)) fail(400, "「{name}」不是表格文件：只能导入 CSV、Excel（.xlsx）或 JSON 表格", { name: file.name });
   let parsed: ReturnType<typeof parseTableFile>;
   try {
@@ -381,8 +393,8 @@ export async function getImport(ctx: Context, id: string): Promise<ImportRun> {
   const r = await repo(OntoSyncRuns).findOne({ where: { workspaceId: ctx.workspaceId, id } });
   if (!r || !r.source.startsWith("import:")) fail(404, "找不到这次导入");
   const run = runOf(r!);
-  // 能看到这次导入的：发起人、所有者、对这个本体有查看权限的人
-  if (run.requestedBy !== ctx.userId && ctx.role !== "owner") await getOntology(asUser(ctx), run.ontologyId, { need: "view" });
+  // 只有发起人和所有者能看到这次导入（等待同意期间转存的文件只经它读）
+  if (run.requestedBy !== ctx.userId && ctx.role !== "owner") fail(404, "找不到这次导入");
   return withNames([run]).then((x) => x[0]);
 }
 
@@ -450,7 +462,12 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
       run.approvedBy = ctx.userId;
     } else {
       run.status = "pending_consent";
+      // 等所有者同意可能要好几天：文件转存进文件存储（与资产文件同一个内容寻址存储，不过期；只经这次导入读，发起人和所有者才能看到这次导入）
+      const raw = await importFileBytes(ctx, input.file, { sessionId: input.sessionId });
+      const sha = await storeAssetBytes(ctx, raw.bytes);
+      run.file = { ...run.file, ref: { kind: "stored", sha, name: raw.name, mimeType: raw.mimeType } };
       await saveRun(run, ctx.workspaceId, true);
+      await audit(ctx, "ontology.data_import.file_saved", tg.ct.ontologyId, { importId: run.id, file: f.name, bytes: raw.bytes.byteLength, sha: sha.slice(0, 12) });
       const notified = await requestOwnerSetup(ctx, { assetId: tg.ct.ontologyId, data: { topic: "ontology_consent", assetKind: "ontology", name: run.typeTitle, file: f.name, rows: f.total, importId: run.id } });
       await audit(ctx, "ontology.data_import.request", tg.ct.ontologyId, { importId: run.id, type: run.type, rows: f.total, columns: pii.map((c) => c.column) });
       return { run: (await withNames([run]))[0], waiting: true, notified };
@@ -495,7 +512,16 @@ export async function rejectImport(ctx: Context, id: string): Promise<ImportRun>
   const next: ImportRun = { ...run, status: "rejected", finishedAt: now(), approvedBy: ctx.userId };
   await saveRun(next, ctx.workspaceId);
   await audit(ctx, "ontology.data_import.reject", run.ontologyId, { importId: id, type: run.type });
+  await dropStoredFile(ctx, next, "rejected");
   return next;
+}
+
+/** 同意或拒绝之后清理转存的文件（还被资产或别的导入引用时保留），记审计 */
+async function dropStoredFile(ctx: Context, run: ImportRun, reason: "done" | "rejected"): Promise<void> {
+  const ref = run.file.ref;
+  if (ref.kind !== "stored") return;
+  const removed = await releaseBlob(ctx.workspaceId, ref.sha);
+  await audit(ctx, "ontology.data_import.file_removed", run.ontologyId, { importId: run.id, file: run.file.name, reason, removed });
 }
 
 /** 还在跑但这么久没动静的导入，算中断了（可以续传） */
@@ -567,6 +593,7 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
     ...(run.consentId ? { consentId: run.consentId } : {}),
     ...(run.pii.length ? { piiColumns: run.pii.map((c) => c.column) } : {}),
   });
+  if (run.status === "done") await dropStoredFile(ctx, run, "done");
   return (await withNames([run]))[0];
 }
 

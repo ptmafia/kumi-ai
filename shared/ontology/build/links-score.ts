@@ -142,7 +142,7 @@ export function scoreLinks(
     .slice(0, o.top ?? 5)
     .map(([value, count]) => ({ value: maskValue(value), count }));
 
-  const t = o.titles ?? { a: msg("记录"), b: msg("对方"), field: msg("关联字段") };
+  const t = o.titles ?? { a: msg("build::记录"), b: msg("build::对方"), field: msg("build::关联字段") };
   const notes: BuildNote[] = [];
   if (!rows) notes.push({ message: msg("{a}没有数据，算不了覆盖率"), params: { a: t.a } });
   else if (!bValues.size) notes.push({ message: msg("{b}没有数据，算不了覆盖率"), params: { b: t.b } });

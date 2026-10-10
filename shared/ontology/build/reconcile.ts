@@ -36,10 +36,10 @@ export function compareTotals(
   const o = ours ?? null;
   const t = theirs ?? null;
   const notes: BuildNote[] = [];
-  const title = context.title ?? msg("合计");
-  const source = context.source ?? msg("平台");
+  const title = context.title ?? msg("build::合计");
+  const source = context.source ?? msg("build::平台");
   if (o === null || t === null) {
-    notes.push({ message: msg("{title}：{side}没有数字，没法对账"), params: { title, side: o === null ? msg("本体") : source } });
+    notes.push({ message: msg("{title}：{side}没有数字，没法对账"), params: { title, side: o === null ? msg("build::本体") : source } });
     return { ours: o, theirs: t, diff: null, diffPct: null, tolerance, within: false, notes };
   }
   const diff = r6(o - t);

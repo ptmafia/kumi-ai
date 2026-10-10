@@ -29,12 +29,12 @@ test("客户表：类型、空值率、基数、唯一、值域、日期跨度�
   assert.equal(c["客户编号"].propertyType, "identifier");
   assert.equal(c["客户编号"].unique, true);
   assert.equal(c["客户编号"].pii, undefined);
-  assert.deepEqual(c["姓名"].pii, { level: "personal", by: "name", what: "姓名" });
+  assert.deepEqual(c["姓名"].pii, { level: "personal", by: "name", what: "build::姓名" });
   assert.equal(c["邮箱"].kind, "email");
   assert.equal(c["邮箱"].nulls, 1);
   assert.equal(c["邮箱"].nullRate, 0.2);
   assert.deepEqual(c["邮箱"].formats, { email: 4 });
-  assert.deepEqual(c["邮箱"].pii, { level: "contact", by: "both", what: "邮箱" });
+  assert.deepEqual(c["邮箱"].pii, { level: "contact", by: "both", what: "build::邮箱" });
   assert.equal(c["手机"].kind, "phone");
   assert.equal(c["手机"].propertyType, "phone");
   assert.equal(c["手机"].pii?.level, "contact");
@@ -103,7 +103,7 @@ test("类型冲突：大多数是日期、少数读不了，记下行号；日 /
   const n = p.columns[1];
   assert.equal(n.kind, "number");
   assert.deepEqual(n.mismatchedRows, [4]);
-  assert.ok(n.notes.some((x) => x.message.includes("没法按{kind}读") && x.params?.kind === "数字" && x.params?.rows === "4"));
+  assert.ok(n.notes.some((x) => x.message.includes("没法按{kind}读") && x.params?.kind === "build::数字" && x.params?.rows === "4"));
 });
 
 test("Excel 日期序号：列名像日期才当日期；列名像金额的「日均花费」不当日期", () => {
@@ -157,4 +157,12 @@ test("平台样本：按映射画像（属性名）与按原始字段路径画�
   assert.equal(raw.fields["/buyer/email"].pii?.level, "contact");
   const text = JSON.stringify(raw);
   for (const v of ["a@x.com", "2385", "omni_purchase"]) assert.ok(!text.includes(v), v);
+});
+
+test("noteText：参数里的词一起翻，英文列表用逗号", async () => {
+  const { noteText } = await import("../shared/ontology/build/profile.ts");
+  const n = { message: "{n} 个值和这一列的其他值不一样，没法按{kind}读（第 {rows} 行）", params: { n: 2, kind: "build::数字", rows: "3、4" } };
+  assert.equal(noteText(n, "zh"), "2 个值和这一列的其他值不一样，没法按数字读（第 3、4 行）");
+  assert.equal(noteText(n, "en"), "2 values differ from the rest of the column and can't be read as number (rows 3, 4)");
+  assert.equal(noteText(n, "ja"), "2 個の値がこの列のほかの値と異なり、数値として読めません（3、4 行目）");
 });

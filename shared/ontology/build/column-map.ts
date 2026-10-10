@@ -172,21 +172,21 @@ export function typeFit(kind: ValueKind, want: PropertyType | undefined): "good"
 }
 
 const TYPE_WORD: Partial<Record<PropertyType, string>> = {
-  number: msg("数字"),
-  currency: msg("金额"),
-  percentage: msg("百分比"),
-  date: msg("日期"),
-  datetime: msg("日期时间"),
-  boolean: msg("是 / 否"),
-  email: msg("邮箱"),
-  phone: msg("电话"),
-  identifier: msg("编号"),
-  single_select: msg("选项"),
-  multi_select: msg("选项"),
-  text: msg("文字"),
-  long_text: msg("文字"),
+  number: msg("build::数字"),
+  currency: msg("build::金额"),
+  percentage: msg("build::百分比"),
+  date: msg("build::日期"),
+  datetime: msg("build::日期时间"),
+  boolean: msg("build::是 / 否"),
+  email: msg("build::邮箱"),
+  phone: msg("build::电话"),
+  identifier: msg("build::编号"),
+  single_select: msg("build::选项"),
+  multi_select: msg("build::选项"),
+  text: msg("build::文字"),
+  long_text: msg("build::文字"),
 };
-export const typeWord = (t: PropertyType | undefined) => (t && TYPE_WORD[t]) || msg("文字");
+export const typeWord = (t: PropertyType | undefined) => (t && TYPE_WORD[t]) || msg("build::文字");
 
 // ---------------------------------------------------------------- 选项
 
@@ -322,7 +322,7 @@ export function reportVocabulary(def: Pick<OntologyDef, "metrics" | "types" | "l
   const types = def.types ?? [];
   for (const d of [...dims].sort()) {
     if (d === "date") {
-      out.push({ id: "date", title: msg("日期"), type: "date", kind: "dimension" });
+      out.push({ id: "date", title: msg("build::日期"), type: "date", kind: "dimension" });
       continue;
     }
     const head = d.split(".")[0];

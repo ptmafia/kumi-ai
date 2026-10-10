@@ -7,7 +7,7 @@
  *   要给人预览时另外传 samples，取前几个值（个人信息打码），这部分只在会话里用，不落盘（storedProfile 会去掉）。
  * 给人看的说明（notes）是 msg() 源文案 + 参数，三语字典在 shared/i18n/locales/{en,ja}/ontology.ts。
  */
-import { hasTranslation, msg, translate, type Locale, type Params } from "../../i18n/index.ts";
+import { hasTranslation, msg, stripContext, translate, type Locale, type Params } from "../../i18n/index.ts";
 import { nameLooksPersonal } from "../classify.ts";
 import { maskPii } from "../pii.ts";
 import { applyMap } from "../map-expr.ts";
@@ -17,16 +17,16 @@ import { formatOf, parseBooleanLike, parseDateLike, parseNumberLike, TOTAL_LABEL
 export type BuildNote = { message: string; params?: Params };
 
 /**
- * 把说明翻成某种语言的一句话。参数里也可能是源文案（「数字」「邮箱」「本体」这类词），一起翻；
+ * 把说明翻成某种语言的一句话。参数里也可能是源文案（「build::数字」「build::邮箱」这类带语境的词），一起翻（中文去掉语境前缀）；
  * 英文里列表的「、」换成「, 」。构建助手的工具结果、界面都用它（或者界面自己 t(message, params) 后同样处理参数）。
  */
 export function noteText(note: BuildNote, locale: Locale): string {
-  if (!note.params || locale === "zh") return translate(locale, note.message, note.params);
+  if (!note.params) return translate(locale, note.message);
   const params: Params = {};
   for (const [k, v] of Object.entries(note.params)) {
     if (typeof v !== "string") params[k] = v;
-    else if (hasTranslation(locale, v)) params[k] = translate(locale, v);
-    else params[k] = locale === "en" ? v.replace(/、/g, ", ") : v;
+    else if (locale !== "zh" && hasTranslation(locale, v)) params[k] = translate(locale, v);
+    else params[k] = locale === "en" ? stripContext(v).replace(/、/g, ", ") : stripContext(v);
   }
   return translate(locale, note.message, params);
 }
@@ -129,21 +129,21 @@ const MONEY_NAME = /(spend|cost|revenue|sales|gmv|amount|price|budget|value|金�
 // ---------------------------------------------------------------- 个人信息
 
 const PII_NAME_RULES: [RegExp, PiiGuess["level"], string][] = [
-  [/(健康|病历|病歴|诊断|診断|疾病|宗教|信仰|政治|性取向|民族|障害|health|diagnos|religio|ethnic|sexual)/i, "sensitive", msg("健康、宗教等敏感信息")],
-  [/(邮箱|邮件|郵件|電子郵件|メール|e-?mail)/i, "contact", msg("邮箱")],
-  [/(手机|手機|电话|電話|携帯|phone|mobile|tel\b|telephone)/i, "contact", msg("电话")],
-  [/(微信|wechat|weixin|openid|unionid|line\s*id)/i, "contact", msg("社交账号")],
-  [/(地址|住所|住址|address|zip|postcode|邮编|郵便番号)/i, "personal", msg("地址")],
-  [/(生日|出生|誕生日|生年月日|birthday|birthdate|\bdob\b)/i, "personal", msg("生日")],
-  [/(身份证|证件|マイナンバー|passport|idcard|\bssn\b)/i, "personal", msg("证件号")],
-  [/(姓名|名字|氏名|名前|联系人|收件人|收货人|顧客名|客户名|お客様名|会員名|full\s*name|first\s*name|last\s*name|nickname|realname)/i, "personal", msg("姓名")],
-  [/(性别|性別|gender)/i, "personal", msg("性别")],
+  [/(健康|病历|病歴|诊断|診断|疾病|宗教|信仰|政治|性取向|民族|障害|health|diagnos|religio|ethnic|sexual)/i, "sensitive", msg("build::健康、宗教等敏感信息")],
+  [/(邮箱|邮件|郵件|電子郵件|メール|e-?mail)/i, "contact", msg("build::邮箱")],
+  [/(手机|手機|电话|電話|携帯|phone|mobile|tel\b|telephone)/i, "contact", msg("build::电话")],
+  [/(微信|wechat|weixin|openid|unionid|line\s*id)/i, "contact", msg("build::社交账号")],
+  [/(地址|住所|住址|address|zip|postcode|邮编|郵便番号)/i, "personal", msg("build::地址")],
+  [/(生日|出生|誕生日|生年月日|birthday|birthdate|\bdob\b)/i, "personal", msg("build::生日")],
+  [/(身份证|证件|マイナンバー|passport|idcard|\bssn\b)/i, "personal", msg("build::证件号")],
+  [/(姓名|名字|氏名|名前|联系人|收件人|收货人|顧客名|客户名|お客様名|会員名|full\s*name|first\s*name|last\s*name|nickname|realname)/i, "personal", msg("build::姓名")],
+  [/(性别|性別|gender)/i, "personal", msg("build::性别")],
 ];
 
 /** 按列名猜个人信息（typeName：类型是「人」时裸的 name 也算） */
 export function piiByName(header: string, typeName = ""): Omit<PiiGuess, "by"> | null {
   for (const [re, level, what] of PII_NAME_RULES) if (re.test(header)) return { level, what };
-  if (nameLooksPersonal(header.replace(/\s+/g, "_"), typeName)) return { level: "personal", what: msg("姓名") };
+  if (nameLooksPersonal(header.replace(/\s+/g, "_"), typeName)) return { level: "personal", what: msg("build::姓名") };
   return null;
 }
 
@@ -252,7 +252,7 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   // 个人信息：列名或值像
   const byName = piiByName(column, o.typeName);
   const valueShare = fmtCount("email", "phone") / n;
-  const byValues: Omit<PiiGuess, "by"> | null = valueShare >= 0.3 ? { level: "contact", what: fmtCount("email") >= fmtCount("phone") ? msg("邮箱") : msg("电话") } : null;
+  const byValues: Omit<PiiGuess, "by"> | null = valueShare >= 0.3 ? { level: "contact", what: fmtCount("email") >= fmtCount("phone") ? msg("build::邮箱") : msg("build::电话") } : null;
   if (byName || byValues) out.pii = { ...(byName ?? byValues)!, by: byName && byValues ? "both" : byName ? "name" : "values" };
 
   // 说明
@@ -267,18 +267,18 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
 }
 
 const KIND_WORD: Record<ValueKind, string> = {
-  empty: msg("空"),
-  number: msg("数字"),
-  currency: msg("金额"),
-  percent: msg("百分比"),
-  date: msg("日期"),
-  datetime: msg("日期时间"),
-  date_range: msg("日期区间"),
-  boolean: msg("是 / 否"),
-  email: msg("邮箱"),
-  url: msg("网址"),
-  phone: msg("电话"),
-  text: msg("文字"),
+  empty: msg("build::空"),
+  number: msg("build::数字"),
+  currency: msg("build::金额"),
+  percent: msg("build::百分比"),
+  date: msg("build::日期"),
+  datetime: msg("build::日期时间"),
+  date_range: msg("build::日期区间"),
+  boolean: msg("build::是 / 否"),
+  email: msg("build::邮箱"),
+  url: msg("build::网址"),
+  phone: msg("build::电话"),
+  text: msg("build::文字"),
 };
 export const kindWord = (k: ValueKind) => KIND_WORD[k];
 

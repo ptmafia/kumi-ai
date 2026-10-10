@@ -2,7 +2,8 @@
  * 业务地图（计划 §F.1：关系图改成业务地图；node 测试直接加载）：节点 = 对象类型与指标，按数据来源分组（团队维护 / 来自广告平台 /
  * 来自店铺 / 来自分析工具 / 来自其他系统），每组一列、配色区分；孤立的类型也落在所属的组里。
  * - 关系是带箭头的实线，线上写短句（「包含多个」「属于一个」），完整的句子在提示与抽屉里；
- * - 指标是另一种节点（胶囊形、强调色），用细虚线连到它用到的类型；放在所在组的类型下面；
+ * - 指标是另一种节点（胶囊形、强调色）；只用到一个组的放在那个组的类型下面，用到多个组的（例如我方口径 ROAS 用店铺的订单和
+ *   广告平台的花费）放进各组下面的「跨来源指标」区（M1-14）；指标到它用到的类型的虚线默认不画，指向 / 点选时才画（mapFocus）；
  * - 每个节点写数据状态（dataStatus.ts）。
  *
  * 布局（确定、不重叠、不引第三方库）：
@@ -10,7 +11,8 @@
  * 2. 组内类型的顺序：先按左边各组里与它相连的类型的位置（重心），再按名字；同组里有关系的类型紧挨着；
  * 3. 组内指标排在类型下面，按它用到的第一个类型的位置、再按名字；
  * 4. 各组一样高；同一组的节点同宽（取组里最宽的）；
- * 5. 边：相邻两组之间从侧边连；隔了组的从顶上绕；同一组里的关系在右侧绕弧；指标的线在左侧绕弧。
+ * 5. 边：相邻两组之间从侧边连；隔了组的从顶上绕；同一组里的关系在右侧绕弧；指标的线在左侧绕弧；
+ * 6. 跨来源指标区在各组下面、横跨整张图，指标按它用到的第一个类型的位置排、一行放不下换行；线从胶囊顶上连到类型左侧。
  */
 import { t } from "@/lib/i18n";
 import { isMetricReuse, type Layer, type LinkDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
@@ -21,13 +23,16 @@ import { DATA_GROUPS, dataGroupOf, linkEnds, linkSentence, linkShort, metricType
 import { textWidth } from "./graphLayout";
 import { endName } from "./objectsModel";
 
+/** 地图上的分区：数据来源的组，加上「跨来源指标」区 */
+export type MapGroup = DataGroup | "cross";
+
 export type MapNode = {
   id: string;
   kind: "type" | "metric";
   label: string;
   /** 第二行：数据状态或口径 */
   sub?: string;
-  group: DataGroup;
+  group: MapGroup;
   /** 类型的来源平台（组标题里列出） */
   platforms?: string[];
   /** 场景页里引用的共享核心类型 */
@@ -114,7 +119,7 @@ export function mapData(o: {
         kind: "metric",
         label: m.title || m.name,
         sub: st && st.key !== "live" ? `${persp} · ${st.label}` : persp,
-        group: nodes.get(types[0])!.group,
+        group: new Set(types.map((ty) => nodes.get(ty)!.group)).size > 1 ? "cross" : nodes.get(types[0])!.group,
         ...(st ? { status: st } : {}),
       });
       for (const ty of types) edges.push({ id: `${id}>${ty}`, kind: "uses", from: id, to: ty, title: t("{metric} 用到 {type}", { metric: m.title || m.name, type: nodes.get(ty)!.label }) });
@@ -123,11 +128,29 @@ export function mapData(o: {
   return { nodes: [...nodes.values()], edges, links };
 }
 
+/**
+ * 指向 / 点选一个节点时亮哪些（其余变淡）：它自己、和它直接相连的节点与边——指标亮它用到的类型和那几条虚线；
+ * 类型亮相连的类型、关系、用到它的指标。没选时 null（全都正常显示、不画虚线）。
+ */
+export function mapFocus(edges: Pick<MapEdge, "id" | "from" | "to">[], id: string | null): { nodes: Set<string>; edges: Set<string> } | null {
+  if (!id) return null;
+  const nodes = new Set([id]);
+  const out = new Set<string>();
+  for (const e of edges)
+    if (e.from === id || e.to === id) {
+      out.add(e.id);
+      nodes.add(e.from);
+      nodes.add(e.to);
+    }
+  return { nodes, edges: out };
+}
+
 // ── 布局 ──
 
 export type PlacedMapNode = MapNode & { x: number; y: number; w: number; h: number; col: number };
 export type PlacedMapEdge = MapEdge & { path: string; labelX: number; labelY: number };
-export type PlacedGroup = { group: DataGroup; x: number; y: number; w: number; h: number; col: number };
+/** 组框；跨来源指标区的 col 是 -1 */
+export type PlacedGroup = { group: MapGroup; x: number; y: number; w: number; h: number; col: number };
 export type MapLayout = { width: number; height: number; groups: PlacedGroup[]; nodes: PlacedMapNode[]; edges: PlacedMapEdge[] };
 
 export const TYPE_H = 52;
@@ -141,9 +164,16 @@ const GUTTER = 132;
 const PAD = 20;
 const MIN_W = 140;
 const MAX_W = 210;
+/** 跨来源指标区：离上面各组的距离、胶囊之间的横向间距、胶囊最宽 */
+const CROSS_GAP = 28;
+const CROSS_GAP_X = 10;
+const CROSS_MAX_W = 300;
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const nodeW = (n: Pick<MapNode, "label" | "sub" | "kind">) => Math.max(MIN_W, Math.min(MAX_W, Math.max(textWidth(n.label), textWidth(n.sub ?? "") * 0.85) + (n.kind === "metric" ? 32 : 28)));
+/** 跨来源区里的胶囊写上状态（「暂不可算」）：名字 + 小字状态 */
+export const crossStatus = (n: Pick<MapNode, "status">) => (n.status && n.status.key !== "live" ? n.status.label : "");
+const crossW = (n: Pick<MapNode, "label" | "status">) => Math.min(CROSS_MAX_W, textWidth(n.label) + (crossStatus(n) ? Math.ceil((textWidth(crossStatus(n)) * 11) / 13) + 26 : 0) + 32);
 
 export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
   const nodes = [...nodesIn].sort((a, b) => byName(a.id, b.id));
@@ -151,6 +181,7 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
   const edges = [...edgesIn].filter((e) => ids.has(e.from) && ids.has(e.to)).sort((a, b) => byName(a.id, b.id));
   if (!nodes.length) return { width: 0, height: 0, groups: [], nodes: [], edges: [] };
   const groups = DATA_GROUPS.filter((g) => nodes.some((n) => n.group === g));
+  const crossIds = nodes.filter((n) => n.group === "cross").map((n) => n.id);
   const colOf = new Map(groups.map((g, i) => [g, i]));
   const linkEdges = edges.filter((e) => e.kind === "link");
   const nb = (id: string) => linkEdges.flatMap((e) => (e.from === id ? [e.to] : e.to === id ? [e.from] : []));
@@ -192,7 +223,7 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
     return types * TYPE_H + Math.max(0, types - 1) * GAP_TYPE + (types && metrics ? GAP_SECTION : 0) + metrics * METRIC_H + Math.max(0, metrics - 1) * GAP_METRIC;
   });
   // 隔组的关系从顶上绕：每条一道，顶上留出位置
-  const colIndex = (id: string) => colOf.get(nodeOf.get(id)!.group)!;
+  const colIndex = (id: string) => colOf.get(nodeOf.get(id)!.group as DataGroup) ?? -1;
   const overTop = linkEdges.filter((e) => Math.abs(colIndex(e.from) - colIndex(e.to)) > 1);
   const top = PAD + (overTop.length ? 22 + overTop.length * 18 : 0);
   const groupH = Math.max(...contentH) + GROUP_HEADER + GROUP_PAD * 2;
@@ -214,7 +245,36 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
     x += colW[ci] + GROUP_PAD * 2 + GUTTER;
   });
   let width = x - GUTTER - GROUP_PAD + PAD;
-  const height = top + groupH + PAD;
+  let height = top + groupH + PAD;
+
+  // 6. 跨来源指标区：横跨各组，胶囊一行放不下就换行
+  if (crossIds.length) {
+    const left = PAD;
+    const spanRight = placedGroups.length ? placedGroups.at(-1)!.x + placedGroups.at(-1)!.w : PAD + GROUP_PAD * 2 + MIN_W;
+    const firstUse = (id: string) => {
+      const ts = edges.filter((e) => e.kind === "uses" && e.from === id && placed.has(e.to)).map((e) => placed.get(e.to)!);
+      return ts.length ? Math.min(...ts.map((p) => p.col * 100 + (order.get(p.id) ?? 0))) : 1e9;
+    };
+    const sorted = [...crossIds].sort((a, b) => firstUse(a) - firstUse(b) || byName(a, b));
+    const right = Math.max(spanRight, left + GROUP_PAD * 2 + Math.max(...sorted.map((id) => crossW(nodeOf.get(id)!))));
+    const y0 = top + groupH + CROSS_GAP;
+    let cx = left + GROUP_PAD;
+    let cy = y0 + GROUP_PAD + GROUP_HEADER;
+    for (const id of sorted) {
+      const n = nodeOf.get(id)!;
+      const w = crossW(n);
+      if (cx > left + GROUP_PAD && cx + w > right - GROUP_PAD) {
+        cx = left + GROUP_PAD;
+        cy += METRIC_H + GAP_METRIC;
+      }
+      placed.set(id, { ...n, col: -1, x: cx, y: cy, w, h: METRIC_H });
+      cx += w + CROSS_GAP_X;
+    }
+    const h = cy + METRIC_H + GROUP_PAD - y0;
+    placedGroups.push({ group: "cross", col: -1, x: left, y: y0, w: right - left, h });
+    width = Math.max(width, right + PAD);
+    height = y0 + h + PAD;
+  }
 
   // 5. 边
   const pair = new Map<string, number>();
@@ -226,6 +286,11 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
     const yb = b.y + b.h / 2;
     const k = pair.get(`${a.col}:${e.kind}:${e.kind === "uses" ? a.id : ""}`) ?? 0;
     if (e.kind === "uses") {
+      if (a.col === -1) {
+        // 跨来源区：从胶囊顶上出发，连到类型左侧
+        const mx = a.x + a.w / 2;
+        return { ...e, path: `M ${mx} ${a.y} C ${mx} ${a.y - 60} ${b.x - 48} ${yb} ${b.x} ${yb}`, labelX: b.x, labelY: yb };
+      }
       if (a.col === b.col) {
         // 指标在左侧绕弧连到类型
         const bulge = 18 + (order.get(a.id)! % 3) * 6;

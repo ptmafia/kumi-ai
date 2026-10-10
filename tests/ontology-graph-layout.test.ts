@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { OntologyDef } from "../shared/ontology/types.ts";
-import { edgeLabelBox, fitView, overlaps, zoomAt } from "../src/features/ontology/graphLayout.ts";
-import { mapData, mapLayout, metricNodeId, type MapEdge, type MapNode } from "../src/features/ontology/mapModel.ts";
+import { edgeLabelBox, fitView, fitWidth, offscreenGroups, overlaps, zoomAt } from "../src/features/ontology/graphLayout.ts";
+import { mapData, mapFocus, mapLayout, metricNodeId, type MapEdge, type MapNode } from "../src/features/ontology/mapModel.ts";
 
 const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8")) as OntologyDef;
 const data = () => mapData({ layer: "core", slug: "core", def: dtc, core: null, typeTitle: (n) => n });
@@ -61,9 +61,10 @@ test("布局确定：打乱输入顺序结果相同；组的顺序是团队维�
   assert.deepEqual(a, b);
   assert.deepEqual(
     a.groups.map((g) => g.group),
-    ["team", "ads", "store", "analytics"],
+    ["team", "ads", "store", "analytics", "cross"],
   );
-  for (let i = 1; i < a.groups.length; i++) assert.ok(a.groups[i].x > a.groups[i - 1].x + a.groups[i - 1].w, "组从左到右排开、不重叠");
+  const cols = a.groups.filter((g) => g.group !== "cross");
+  for (let i = 1; i < cols.length; i++) assert.ok(cols[i].x > cols[i - 1].x + cols[i - 1].w, "组从左到右排开、不重叠");
 });
 
 test("不重叠：节点之间、节点都在自己组的框里；指标在类型下面；有关系的类型挨着", () => {
@@ -103,6 +104,73 @@ test("边：相邻组从侧边连、同组在右侧绕弧、隔组沿顶上绕�
   assert.ok(ac.labelY < far.groups[0].y, "标签在组框上方");
   assert.ok(far.groups[0].y > 20);
   assert.match(ac.path, /^M .* L .* Q /);
+});
+
+test("跨来源指标：用到多个数据来源组的指标单独放进「跨来源指标」区，在各组下面、横跨整张图；只用一个组的留在组里", () => {
+  const d = data();
+  const group = (id: string) => d.nodes.find((n) => n.id === id)!.group;
+  assert.equal(group(metricNodeId("roas")), "cross", "我方口径 ROAS 用到店铺的订单和广告平台的花费");
+  assert.equal(group(metricNodeId("platform_roas")), "ads");
+  assert.equal(group(metricNodeId("orders")), "store");
+  // 团队维护 + 广告平台也算跨来源
+  const nodes: MapNode[] = [
+    { id: "a", kind: "type", label: "A", group: "team" },
+    { id: "b", kind: "type", label: "B", group: "ads" },
+  ];
+  const mixed = mapData({
+    layer: "core",
+    slug: "core",
+    def: {
+      ...dtc,
+      metrics: [{ name: "spend_per_initiative", title: "每个活动花费", type: "ratio", numerator: "spend", denominator: "initiatives", perspective: "ours", format: "currency" }],
+      measures: [...dtc.measures, { name: "initiatives", on: "marketing_initiative", agg: "count" }],
+    } as OntologyDef,
+    core: null,
+    typeTitle: (n) => n,
+  });
+  const m = mixed.nodes.find((n) => n.id === metricNodeId("spend_per_initiative"));
+  assert.equal(m?.group, "cross");
+  const l = mapLayout(d.nodes, d.edges);
+  const band = l.groups.find((g) => g.group === "cross")!;
+  const cols = l.groups.filter((g) => g.group !== "cross");
+  assert.ok(band.y > Math.max(...cols.map((g) => g.y + g.h)), "跨来源区在各组下面");
+  assert.equal(band.x, cols[0].x);
+  assert.equal(band.x + band.w, cols.at(-1)!.x + cols.at(-1)!.w, "横跨整张图");
+  const roas = l.nodes.find((n) => n.id === metricNodeId("roas"))!;
+  assert.ok(roas.x >= band.x && roas.x + roas.w <= band.x + band.w && roas.y >= band.y && roas.y + roas.h <= band.y + band.h, "ROAS 在跨来源区里");
+  assert.ok(l.height >= band.y + band.h);
+  // 没有跨来源指标就不画这一区
+  const noCross = mapLayout(nodes, []);
+  assert.ok(!noCross.groups.some((g) => g.group === "cross"));
+});
+
+test("选中 / 悬停：指标只亮它和它用到的类型、它的虚线；类型亮它、相连的类型与关系、用到它的指标；没选就不亮", () => {
+  const d = data();
+  assert.equal(mapFocus(d.edges, null), null);
+  const r = mapFocus(d.edges, metricNodeId("roas"))!;
+  assert.deepEqual([...r.nodes].sort(), [metricNodeId("roas"), "ad_spend_daily", "order"].sort());
+  assert.deepEqual([...r.edges].sort(), [`${metricNodeId("roas")}>ad_spend_daily`, `${metricNodeId("roas")}>order`].sort());
+  const o = mapFocus(d.edges, "order")!;
+  for (const id of ["order", "customer", metricNodeId("orders"), metricNodeId("net_sales"), metricNodeId("roas")]) assert.ok(o.nodes.has(id), `${id} 应该亮`);
+  assert.ok(!o.nodes.has("ad_spend_daily"), "只通过 ROAS 间接相连的不亮");
+  assert.ok(o.edges.has("order_customer"));
+  assert.ok(o.edges.has(`${metricNodeId("roas")}>order`));
+  assert.ok(!o.edges.has(`${metricNodeId("roas")}>ad_spend_daily`));
+});
+
+test("适应宽度：打开时按宽度缩放（不放大、不小于下限）；放不下时右边还有哪些组", () => {
+  assert.deepEqual(fitWidth({ width: 1000, height: 500 }, 800, 0.75), { scale: 0.8, x: 0 });
+  assert.deepEqual(fitWidth({ width: 400, height: 500 }, 800, 0.75), { scale: 1, x: 200 });
+  assert.equal(fitWidth({ width: 2000, height: 500 }, 400, 0.75).scale, 0.75);
+  const groups = [
+    { group: "team" as const, x: 20, w: 100 },
+    { group: "ads" as const, x: 300, w: 100 },
+    { group: "store" as const, x: 600, w: 100 },
+  ];
+  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 1000), { left: [], right: [] });
+  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 410), { left: [], right: ["store"] });
+  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 350), { left: [], right: ["ads", "store"] }, "只露出一部分的也算");
+  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: -400 }, 380), { left: ["team", "ads"], right: [] });
 });
 
 test("空图", () => {

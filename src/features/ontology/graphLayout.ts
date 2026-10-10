@@ -36,6 +36,29 @@ export function fitView(layout: { width: number; height: number }, box: { width:
   return { scale, x: free(box.width, layout.width), y: free(box.height, layout.height) };
 }
 
+/**
+ * 适应宽度（业务地图打开时用，M1-14）：只按宽度缩放（不放大超过 1、不小于 minScale），放得下时水平居中；
+ * 高度不参与——容器按缩放后的图高调整，太高的部分往下拖着看。
+ */
+export function fitWidth(layout: { width: number; height: number }, boxWidth: number, minScale = 0): { scale: number; x: number } {
+  if (!layout.width || !boxWidth) return { scale: 1, x: 0 };
+  const scale = Math.max(minScale, Math.min(1, boxWidth / layout.width));
+  return { scale, x: layout.width * scale > boxWidth ? 0 : Math.round((boxWidth - layout.width * scale) / 2) };
+}
+
+/** 视口左右两边没整个露出来的组（按组的顺序）：用来提示「右边还有…」；露出一部分的也算 */
+export function offscreenGroups<G extends string>(groups: { group: G; x: number; w: number }[], view: { scale: number; x: number }, boxWidth: number): { left: G[]; right: G[] } {
+  const left: G[] = [];
+  const right: G[] = [];
+  for (const g of groups) {
+    const a = view.x + g.x * view.scale;
+    const b = view.x + (g.x + g.w) * view.scale;
+    if (a < -1) left.push(g.group);
+    else if (b > boxWidth + 1) right.push(g.group);
+  }
+  return { left, right };
+}
+
 /** 缩小的下限：再小字就读不清了 */
 export const MIN_ZOOM = 0.6;
 

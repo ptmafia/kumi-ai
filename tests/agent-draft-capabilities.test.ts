@@ -2,7 +2,7 @@
  * 起草推荐能力的规则（第四轮真实模型走查后，docs/superpowers/specs/2026-10-09-agent-create-design.md §3.5），模型是脚本化的：
  *   - 默认只推荐只读能力：有写操作的系统集成、其他 Agent 在描述没提到对应需要时挪进「可以再加」（optional），不丢；
  *     描述里写了「写进表格」才选上；
- *   - 产出资产、长期记忆不默认开，模型推荐了才开；交互卡片照旧默认开；
+ *   - 保存到资产库、记忆不默认开，模型推荐了才开；交互卡片照旧默认开；
  *   - 指令与能力一致：提到没选的能力、被挪进「可以再加」的能力、没接入的系统 → 带原因重试；
  *   - 绝对说法（「所有数字都用 X 核算」）→ 带原因重试；最后一次仍不合格照收；
  *   - 提示词写明只读优先、[writes] 标记与「需要时调用，拿到结果后直接给答案」；
@@ -87,7 +87,7 @@ const handles = async () => {
     sheets: handleOf(sys, "Google Sheets")!,
     helper: handleOf(sys, "落地页诊断")!,
     artifact: handleOf(sys, "保存到资产库")!,
-    memory: handleOf(sys, "长期记忆")!,
+    memory: handleOf(sys, "记忆")!,
     sys,
   };
 };
@@ -100,13 +100,13 @@ test("目录：会写的标 [writes]（能写的集成、其他 Agent），只�
   assert.doesNotMatch(H.sys, /B\d+ 创建技能/);
   assert.match(H.sys, /permissions: five switches/);
   assert.match(H.sys, new RegExp(`${H.calc} 指标计算器 —`));
-  assert.ok(H.artifact && H.memory, "产出资产、长期记忆进目录，由模型按场景推荐");
+  assert.ok(H.artifact && H.memory, "保存到资产库、记忆进目录，由模型按场景推荐");
   assert.match(H.sys, /Read-only by default/);
   assert.match(H.sys, /需要时调用<工具>；拿到结果后直接给出结论/, "中文起草给中文的措辞模板（第七轮走查：英文模板被抄进中文指令）");
   assert.match(H.sys, /Every step in the instructions must be doable/);
 });
 
-test("描述没提到写：能写的 Sheets、其他 Agent 挪进「可以再加」；只读的 GA、计算器照选；产出资产、长期记忆按推荐开", async () => {
+test("描述没提到写：能写的 Sheets、其他 Agent 挪进「可以再加」；只读的 GA、计算器照选；保存到资产库、记忆按推荐开", async () => {
   resetDraftLimits();
   seen.length = 0;
   replies = [
@@ -138,7 +138,7 @@ test("描述没提到写：能写的 Sheets、其他 Agent 挪进「可以再加
   ]);
   assert.equal(d.reasons[`integration:${sheets.id}`], "把预算表写进表格", "挪进「可以再加」的也带理由");
   assert.equal(r.body.dropped, 0, "挪走不算丢弃");
-  assert.equal(d.capabilities.some((c: any) => c.id === "artifactEnabled"), false, "产出资产没推荐就不开");
+  assert.equal(d.capabilities.some((c: any) => c.id === "artifactEnabled"), false, "保存到资产库没推荐就不开");
   assert.equal(seen.length, 1);
 });
 
@@ -222,7 +222,7 @@ test("usedAsStep（纯函数）：没接入的系统只有当成步骤才算—�
   for (const t of ["没有 Meta Ads 的消耗数据时，请用户提供。", "如需真实花费，建议连接 Meta Ads。", "Ask the user for the Meta Ads spend.", "Meta Ads のデータがない場合はユーザーに聞く。"]) assert.equal(usedAsStep(t, "Meta Ads"), false, t);
 });
 
-test("产出资产（第五轮）：没有交付物、或指令没写存什么 → 挪进「可以再加」，不重试；有报告且写了存进资产库 → 选上", async () => {
+test("保存到资产库（第五轮）：没有交付物、或指令没写存什么 → 挪进「可以再加」，不重试；有报告且写了存进资产库 → 选上", async () => {
   resetDraftLimits();
   seen.length = 0;
   replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }, { handle: H.artifact, reason: "存方案" }] }))];
@@ -341,14 +341,14 @@ test("权限：描述里没有对应需要，模型要开的全部关掉（记�
   assert.deepEqual(none.body.clamped, []);
 });
 
-test("权限：描述明确需要时照开——处理 CSV 开沙箱、记住品牌口吻开保存记忆（并补上长期记忆）、沉淀成技能、对接新系统；沙箱操作确认照默认关", async () => {
+test("权限：描述明确需要时照开——处理 CSV 开沙箱、记住品牌口吻开保存记忆（并补上记忆）、沉淀成技能、对接新系统；沙箱操作确认照默认关", async () => {
   resetDraftLimits();
   replies = [() => call(base({ capabilities: [{ handle: H.calc, reason: "算" }], permissions: ALL_ON }))];
   const r = await draft("每周上传渠道数据的 CSV，清洗后汇总；记住我们品牌的口吻偏好；把这套做法沉淀成技能；以后还要对接新的广告系统 API");
   assert.equal(r.status, 200, r.text);
   const p = r.body.draft.permissions;
   assert.deepEqual([p.memoryWrite, p.sandboxTools, p.sandboxConfirm, p.skillCreator, p.integrationCreator, p.soloMode], [true, true, false, true, true, false]);
-  assert.ok(r.body.draft.capabilities.some((c: any) => c.kind === "builtin" && c.id === "memoryEnabled"), "保存记忆要有长期记忆");
+  assert.ok(r.body.draft.capabilities.some((c: any) => c.kind === "builtin" && c.id === "memoryEnabled"), "保存记忆要有记忆");
   assert.deepEqual(r.body.clamped, []);
 });
 

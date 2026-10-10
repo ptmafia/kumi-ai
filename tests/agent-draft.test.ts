@@ -124,7 +124,7 @@ test("起草：强制调用 submit_agent_draft；结果是新建页能直接用�
       { kind: "tool", id: calculator.id },
       { kind: "builtin", id: "interactiveUi" },
     ],
-    "编号对回真实 id、重复的去掉、越界的过滤；默认只开交互卡片（产出资产、长期记忆不再默认开）",
+    "编号对回真实 id、重复的去掉、越界的过滤；默认只开交互卡片（保存到资产库、记忆不再默认开）",
   );
   assert.deepEqual(d.optional, [{ kind: "agent", id: helper.id }], "交给其他 Agent 是写类能力：描述没提到，挪进「可以再加」");
   assert.equal(d.reasons[`agent:${helper.id}`], "诊断落地页", "「可以再加」的理由照留");
@@ -341,7 +341,7 @@ test("目录与提示词（纯函数）：每类按最近更新最多 40 个；�
     c.entries.filter((e) => e.option.kind === "builtin").map((e) => [e.handle, e.option.name]),
     [
       ["B1", "Save to Library"],
-      ["B2", "Long-term memory"],
+      ["B2", "Memory"],
     ],
   );
   assert.doesNotMatch(systemPrompt("en", c), /Create skills|Create integrations/, "创建技能 / 系统集成是权限，不是能力目录里的项");

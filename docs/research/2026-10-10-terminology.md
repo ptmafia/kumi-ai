@@ -117,7 +117,7 @@
 | 概念 | 原来 | 现在（中 / 英 / 日） | 理由 |
 |---|---|---|---|
 | 系统提示词 | 它负责做什么 | **指令 / Instructions / 指示** | 英文所有产品都叫 Instructions；中文 Google、HubSpot、Notion 叫「指令」；日文都叫「指示」。原来的「它负责做什么」改写进输入框占位与说明 |
-| 读长期记忆 | 使用长期记忆 | **记忆 / Memory / メモリ** | OpenAI、Claude、Microsoft、Dify、Coze 的开关都叫 Memory / 记忆 |
+| 读长期记忆 | 使用长期记忆 | **记忆 / Memory / メモリ** | OpenAI、Claude、Microsoft、Dify、Coze 的开关都叫 Memory / 记忆。新建页摘要卡芯片、记忆页空状态（「还没有记忆」）也同名，界面上不再出现「长期记忆」 |
 | 写长期记忆 | 允许保存记忆 | **保存记忆 / Save memories / メモリを保存** | ChatGPT 是「已保存的记忆」，Claude 有「查看和编辑记忆」。开关用名词短语，不用「允许……」 |
 | 产出资产 | 允许产出资产 | **保存到资产库 / Save to Library / ライブラリに保存** | ChatGPT 的 Library、Kumi 已有的资产库同名；开关用名词短语。新建页摘要卡的能力芯片同名（不再写「产出资产」，2026-10-10 r7 走查） |
 | 运行代码、处理文件 | 能运行代码、处理文件（沙箱） | **代码执行 / Code execution / コード実行** | Claude「代码执行和文件创建」、Dify「代码执行」。比「代码解释器」（Microsoft、OpenAI）贴切：Kumi 的能力不只是解释 Python。「沙箱」去掉，「隔离的执行环境」写在说明里 |

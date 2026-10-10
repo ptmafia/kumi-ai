@@ -2,7 +2,7 @@
 const dict: Record<string, string> = {
   "capability::交互卡片": "Interactive cards",
   "capability::保存到资产库": "Save to Library",
-  "capability::长期记忆": "Long-term memory",
+  "capability::记忆": "Memory",
   "用卡片展示数据和选项，用表单向你提问。": "Shows data and options as cards and asks you questions with forms.",
   "把做好的报表、看板存进资产库。": "Saves finished reports and dashboards to the Library.",
   "记得工作空间和这个 Agent 的背景信息。": "Remembers background about the workspace and this agent.",
@@ -152,7 +152,7 @@ const dict: Record<string, string> = {
   "放弃这个新 Agent？": "Discard this new agent?",
   "还没有创建，草稿里的内容离开后不会保留。": "It hasn't been created yet. The draft won't be kept if you leave.",
   "还没有创建，写好的描述离开后不会保留。": "It hasn't been created yet. Your description won't be kept if you leave.",
-  "跨会话记住你的偏好和背景；打开时会一并打开「长期记忆」。": "Remembers your preferences and background across conversations. Turning it on also turns on Long-term memory.",
+  "跨会话记住你的偏好和背景；打开时会一并打开「记忆」。": "Remembers your preferences and background across conversations. Turning it on also turns on Memory.",
   "修改权限": "Change permissions",
   "调整": "Adjust",
   "现在是 {time}。": "Currently {time}.",

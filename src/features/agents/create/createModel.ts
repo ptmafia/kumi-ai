@@ -113,7 +113,7 @@ export const optionalLeft = (c: CardState): CapabilityRef[] => c.optional.filter
 export function toggleCapability(c: CardState, ref: CapabilityRef): CardState {
   if (hasCapability(c, ref)) {
     const capabilities = c.capabilities.filter((x) => capabilityKey(x) !== capabilityKey(ref));
-    // 去掉长期记忆时，允许保存记忆跟着关（shared/agent-memory.ts，与编辑页同一条规则）
+    // 去掉记忆时，允许保存记忆跟着关（shared/agent-memory.ts，与编辑页同一条规则）
     return ref.kind === "builtin" && ref.id === "memoryEnabled" ? withMemory({ ...c, capabilities }, setMemoryEnabled(memoryOf(c), false)) : { ...c, capabilities };
   }
   if (ref.kind !== "builtin" && c.capabilities.filter((x) => x.kind === ref.kind).length >= CAPABILITY_FIELD[ref.kind as ResourceCapabilityKind].max) return c;
@@ -140,7 +140,7 @@ export function cardToPayload(c: CardState, resources: Resource[]): { name: stri
     integrationIds: ids("integration"),
     subAgentIds: ids("agent"),
     ...(Object.fromEntries(BUILTIN_CAPABILITIES.map((b) => [b, on(b)])) as Pick<AgentConfig, BuiltinCapability>),
-    // 权限：Solo 永远关、免确认的工具永远空（创建后在编辑页「高级 · 权限」里改）；保存记忆要有长期记忆
+    // 权限：Solo 永远关、免确认的工具永远空（创建后在编辑页「高级 · 权限」里改）；保存记忆要有记忆
     soloMode: false,
     autoApprove: [],
     memoryWrite: clampMemory(memoryOf(c)).memoryWrite,
@@ -200,9 +200,9 @@ export function capabilityName(ref: CapabilityRef, options: CapabilityOption[]):
 }
 
 const MEMORY_REF = { kind: "builtin" as const, id: "memoryEnabled" };
-/** 卡片上的长期记忆（能力芯片）与允许保存记忆（权限开关），换成共享规则用的两个字段 */
+/** 卡片上的记忆（能力芯片）与允许保存记忆（权限开关），换成共享规则用的两个字段 */
 const memoryOf = (c: CardState): MemoryFlags => ({ memoryEnabled: hasCapability(c, MEMORY_REF), memoryWrite: c.permissions.memoryWrite });
-/** 把共享规则算出的两个字段写回卡片：长期记忆芯片加上 / 去掉，权限开关跟着改 */
+/** 把共享规则算出的两个字段写回卡片：记忆芯片加上 / 去掉，权限开关跟着改 */
 function withMemory(c: CardState, m: MemoryFlags): CardState {
   const has = hasCapability(c, MEMORY_REF);
   const capabilities = m.memoryEnabled === has ? c.capabilities : m.memoryEnabled ? [...c.capabilities, MEMORY_REF] : c.capabilities.filter((x) => capabilityKey(x) !== capabilityKey(MEMORY_REF));
@@ -211,7 +211,7 @@ function withMemory(c: CardState, m: MemoryFlags): CardState {
 
 /**
  * 改一个权限开关（关掉沙箱时「沙箱里的操作也要确认」与「能做应用」跟着关、打开能做应用时一并打开沙箱——shared/agent-sandbox.ts；
- * 打开允许保存记忆时一并打开长期记忆——shared/agent-memory.ts；都与编辑页同一条规则）
+ * 打开允许保存记忆时一并打开记忆——shared/agent-memory.ts；都与编辑页同一条规则）
  */
 export function setPermission(c: CardState, key: DraftPermissionSwitch, on: boolean): CardState {
   if (key === "memoryWrite") return withMemory(c, setMemoryWrite(memoryOf(c), on));

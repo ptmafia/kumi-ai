@@ -76,7 +76,7 @@ test("起草结果 → 卡片 → 新建请求体：卡片字段覆盖默认值�
   assert.equal(cardToPayload(off, resources).data.interactiveUi, false);
 });
 
-test("手动填写：空卡，指令先放描述里写过的文字，默认开着交互卡片、保存到资产库、长期记忆", () => {
+test("手动填写：空卡，指令先放描述里写过的文字，默认开着交互卡片、保存到资产库、记忆", () => {
   const c = manualCard("  每周汇总渠道数据  ", "demo");
   assert.equal(c.source, "manual");
   assert.equal(c.prompt, "每周汇总渠道数据");
@@ -121,7 +121,7 @@ test("摘要卡：头像按钮、名称与介绍可改、指令前 3 行 + 展�
   assert.match(html, /起草稿/);
   assert.match(html, /line-clamp-3[^>]*>你负责帮市场团队策划营销活动。/);
   assert.match(html, /展开修改/);
-  for (const name of ["指标计算器", "Google Sheets", "交互卡片", "保存到资产库", "长期记忆"]) assert.match(html, new RegExp(`aria-label="移除「${name}」"`), name);
+  for (const name of ["指标计算器", "Google Sheets", "交互卡片", "保存到资产库", "记忆"]) assert.match(html, new RegExp(`aria-label="移除「${name}」"`), name);
   assert.match(html, /title="工具 · 算预算"/, "推荐理由在悬停提示里");
   assert.match(html, /建议连接 小红书：发布笔记/);
   assert.match(html, /去连接/);
@@ -171,7 +171,7 @@ test("取消新建（第四轮走查）：离开确认说的是「放弃这个�
   }
 });
 
-test("「权限」行（编辑页「高级 · 权限」那一组）：起草推荐的照显示；Solo 永远关、免确认永远空；保存记忆要有长期记忆；原地开关", async () => {
+test("「权限」行（编辑页「高级 · 权限」那一组）：起草推荐的照显示；Solo 永远关、免确认永远空；保存记忆要有记忆；原地开关", async () => {
   const { permissionSummary, setPermission } = await import("../src/features/agents/create/createModel.ts");
   const draft = { ...result, draft: { ...result.draft, permissions: { soloMode: true, memoryWrite: true, sandboxTools: true, sandboxConfirm: false, skillCreator: false, integrationCreator: false, autoApprove: ["tool_x"] } } };
   const card = cardFromDraft(draft as any, "provider_1");
@@ -180,17 +180,17 @@ test("「权限」行（编辑页「高级 · 权限」那一组）：起草推�
   assert.equal(permissionSummary(card), "需要确认的操作都先问你 · 保存记忆 · 代码执行");
   const p = cardToPayload(card, resources).data;
   assert.deepEqual([p.soloMode, p.autoApprove, p.memoryWrite, p.sandboxTools, p.sandboxConfirm, p.skillCreator, p.integrationCreator], [false, [], true, true, false, false, false]);
-  // 去掉长期记忆：保存记忆跟着不生效
+  // 去掉记忆：保存记忆跟着不生效
   const noMem = toggleCapability(card, { kind: "builtin", id: "memoryEnabled" });
   assert.equal(cardToPayload(noMem, resources).data.memoryWrite, false);
   assert.equal(permissionSummary(noMem), "需要确认的操作都先问你 · 代码执行");
-  assert.equal(noMem.permissions.memoryWrite, false, "去掉长期记忆时保存记忆跟着关");
-  // 第五轮走查：没开长期记忆时打开「保存记忆」，一并打开长期记忆（不再灰掉、让人去找长期记忆在哪）
+  assert.equal(noMem.permissions.memoryWrite, false, "去掉记忆时保存记忆跟着关");
+  // 第五轮走查：没开记忆时打开「保存记忆」，一并打开记忆（不再灰掉、让人去找记忆在哪）
   const memAgain = setPermission(noMem, "memoryWrite", true);
-  assert.ok(memAgain.capabilities.some((c) => c.kind === "builtin" && c.id === "memoryEnabled"), "补上长期记忆");
+  assert.ok(memAgain.capabilities.some((c) => c.kind === "builtin" && c.id === "memoryEnabled"), "补上记忆");
   assert.equal(permissionSummary(memAgain), "需要确认的操作都先问你 · 保存记忆 · 代码执行");
   assert.equal(cardToPayload(memAgain, resources).data.memoryEnabled, true);
-  assert.equal(setPermission(memAgain, "memoryWrite", false).capabilities.some((c) => c.id === "memoryEnabled"), true, "关掉保存记忆不动长期记忆");
+  assert.equal(setPermission(memAgain, "memoryWrite", false).capabilities.some((c) => c.id === "memoryEnabled"), true, "关掉保存记忆不动记忆");
   // 原地开关：沙箱操作也确认；关掉沙箱时确认跟着关
   const confirm = setPermission(card, "sandboxConfirm", true);
   assert.equal(permissionSummary(confirm), "需要确认的操作都先问你 · 保存记忆 · 代码执行（执行前确认）");

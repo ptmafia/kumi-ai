@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ClipboardCheck, ExternalLink } from "lucide-react";
+import { CheckCheck, ClipboardCheck, ExternalLink } from "lucide-react";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,15 @@ export function ChangesSection({ detail, me, onChanged }: { detail: OntologyDeta
       setBusy(null);
     }
   };
+  /** 能发布的人一次通过全部（一个人的团队不用逐条点，也不用给自己发评审单） */
+  const approveAll = () =>
+    ask({
+      title: t("全部通过这 {n} 条？", { n: reviewable.length }),
+      description: t("你能发布这个本体，通过就等于评审过了：这些修改会标为评审通过，之后可以直接发布。想让同事一起看，用「发起评审」。"),
+      confirmLabel: t("全部通过"),
+      tone: "primary",
+      onConfirm: () => done("all", () => post(`/ontology/${encodeURIComponent(ref)}/changes/decide`, { ids: reviewable.map((i) => i.id), verdict: "approve" }), t("已标为评审通过")),
+    });
   const approve = (i: ChangeItem) => done(`ok:${i.id}`, () => post(`/ontology/${encodeURIComponent(ref)}/changes/decide`, { ids: [i.id], verdict: "approve" }), t("已标为评审通过"));
   const revert = (i: ChangeItem) =>
     ask({
@@ -112,11 +121,21 @@ export function ChangesSection({ detail, me, onChanged }: { detail: OntologyDeta
         title={t("待处理 · {n} 项", { n: view.pending })}
         description={t("要人处理的本体变更：助手提出的口径、身份、划分、动作必须评审通过才能发布；含个人信息的要工作空间所有者同意保存。")}
         actions={
-          view.can.review && reviewable.length > 0 && !view.review ? (
-            <Button size="sm" onClick={() => setReviewing(true)} data-ontology-start-review>
-              <ClipboardCheck />
-              {t("发起评审（{n} 条）", { n: reviewable.length })}
-            </Button>
+          reviewable.length > 0 && !view.review && (view.can.review || view.can.decide) ? (
+            <>
+              {view.can.decide && reviewable.length > 1 && (
+                <Button size="sm" disabled={!!busy} onClick={approveAll} data-ontology-approve-all>
+                  <CheckCheck />
+                  {t("全部通过（{n} 条）", { n: reviewable.length })}
+                </Button>
+              )}
+              {view.can.review && (
+                <Button size="sm" variant={view.can.decide && reviewable.length > 1 ? "secondary" : "primary"} onClick={() => setReviewing(true)} data-ontology-start-review>
+                  <ClipboardCheck />
+                  {t("发起评审（{n} 条）", { n: reviewable.length })}
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />

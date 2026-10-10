@@ -1,0 +1,61 @@
+// 概览页的主行动区（计划 M2-9 第 1 条）：第一屏只回答三件事——这套本体是什么、现在能不能用、下一步做什么；
+// 按状态给出唯一的主按钮（检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），其余是次要按钮。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { askableQuestions, connectPrefill, gapItems, heroPlan, readinessLine } from "../src/features/ontology/overviewModel.ts";
+import type { DataAccessItem } from "../src/features/ontology/templateModel.ts";
+
+const item = (o: Partial<DataAccessItem>): DataAccessItem => ({ key: "platform:shopify", kind: "platform", platform: "shopify", label: "Shopify", status: "missing_integration", next: null, questions: [], later: [], ...o });
+const shopify = item({ questions: ["这批新客的复购怎么样？", "本月订单数和客单价是多少？"] });
+const upload = item({ key: "upload:marketing_initiative", kind: "upload", platform: undefined, label: "营销活动", status: "empty", questions: ["双 11 各渠道 ROAS（平台口径）"] });
+const ga4Later = item({ key: "platform:ga4", platform: "ga4", label: "GA4", questions: [], later: ["上周网站的访问从哪些来源来？"] });
+
+test("还没发布：能发布的人主按钮是「检查并发布」，次要是「交给构建助手继续」", () => {
+  assert.deepEqual(heroPlan({ status: "draft", canEdit: true, canPublish: true, gaps: 2, agents: 0 }), { primary: "publish", secondary: ["assistant"] });
+  assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 1 }), { primary: "publish", secondary: ["assistant"] });
+});
+
+test("编辑者不能发布共享核心：主按钮交给构建助手；成员在有修改时仍能问已发布的版本", () => {
+  assert.deepEqual(heroPlan({ status: "draft", canEdit: true, canPublish: false, gaps: 0, agents: 0 }), { primary: "assistant", secondary: [] });
+  assert.deepEqual(heroPlan({ status: "dirty", canEdit: false, canPublish: false, gaps: 0, agents: 1 }), { primary: "ask", secondary: [] });
+  assert.deepEqual(heroPlan({ status: "draft", canEdit: false, canPublish: false, gaps: 0, agents: 0 }), { primary: null, secondary: [] });
+});
+
+test("已发布、还没有 Agent 在用：缺数据时先「去接数据」（次要「绑定到 Agent」），不缺时「绑定到 Agent」", () => {
+  assert.deepEqual(heroPlan({ status: "published", canEdit: true, canPublish: true, gaps: 2, agents: 0 }), { primary: "connect", secondary: ["bind"] });
+  assert.deepEqual(heroPlan({ status: "published", canEdit: true, canPublish: true, gaps: 0, agents: 0 }), { primary: "bind", secondary: [] });
+  assert.deepEqual(heroPlan({ status: "published", canEdit: false, canPublish: false, gaps: 3, agents: 0 }), { primary: null, secondary: [] });
+});
+
+test("已发布、有 Agent 在用：主按钮「去问问题」，还缺数据时次要「去接数据」（不一直催）", () => {
+  assert.deepEqual(heroPlan({ status: "published", canEdit: true, canPublish: true, gaps: 1, agents: 1 }), { primary: "ask", secondary: ["connect"] });
+  assert.deepEqual(heroPlan({ status: "published", canEdit: false, canPublish: false, gaps: 1, agents: 2 }), { primary: "ask", secondary: [] });
+});
+
+test("空的本体没有主行动区的按钮", () => {
+  assert.deepEqual(heroPlan({ status: "empty", canEdit: true, canPublish: true, gaps: 0, agents: 0 }), { primary: null, secondary: [] });
+});
+
+test("缺口：只算接上后能多回答题的项（同意存储后才可答的不算）", () => {
+  assert.deepEqual(gapItems([shopify, upload, ga4Later]).map((x) => x.key), ["platform:shopify", "upload:marketing_initiative"]);
+  assert.deepEqual(gapItems(null), []);
+});
+
+test("「去接数据」交给构建助手的预填：逐项写缺什么、能多回答几道题", () => {
+  const text = connectPrefill([shopify, upload]);
+  assert.match(text, /接入 Shopify（能多回答 2 道题）/);
+  assert.match(text, /上传「营销活动」（能多回答 1 道题）/);
+  assert.match(text, /在这个对话里/);
+});
+
+test("可以这样问：去掉要先上传数据才答得出的题（定义上能答、实际还没数据）", () => {
+  assert.deepEqual(askableQuestions(["双 11 各渠道 ROAS（平台口径）", "上周各渠道花了多少钱？"], [upload, shopify]), ["上周各渠道花了多少钱？"]);
+  assert.deepEqual(askableQuestions(undefined, [upload]), undefined);
+});
+
+test("现在能不能用：一句话写版本、在用的 Agent、基准问题能回答几道", () => {
+  assert.equal(readinessLine({ status: "draft", v: 0, agents: 0, answerable: 9, total: 12 }), "还没发布，Agent 还用不了。12 道基准问题里，现在能回答 9 道。");
+  assert.equal(readinessLine({ status: "published", v: 1, agents: 0, answerable: 9, total: 9 }), "v1 已发布，还没有 Agent 在用。9 道基准问题里，现在能回答 9 道。");
+  assert.equal(readinessLine({ status: "published", v: 2, agents: 1, answerable: null, total: null }), "v2 已发布，1 个 Agent 在用。");
+  assert.equal(readinessLine({ status: "dirty", v: 3, agents: 2, answerable: 10, total: 11 }), "v3 在用（2 个 Agent），有修改还没发布。11 道基准问题里，现在能回答 10 道。");
+});

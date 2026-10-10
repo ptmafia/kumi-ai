@@ -490,7 +490,6 @@ const dict: Record<string, string> = {
   "这个场景还是空的": "This scenario is empty",
   "共享核心放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。": "The shared core holds the object types, metrics, and sources shared across scenarios. A template is the fastest start: pick your platforms and the object types, links, and metrics are set up for you.",
   "导入一份场景定义：引用共享核心的类型，加上这个场景自己的对象、指标和动作。": "Import a scenario definition: use types from the shared core and add this scenario's own objects, metrics, and actions.",
-  "计数": "Counts",
   "还没发布": "Not published yet",
   "未发布的修改": "Unpublished changes",
   "检查下面的内容；发布后，绑定它的 Agent 才会用这套定义回答。": "Review the contents below. Agents bound to it start answering with this definition once it's published.",
@@ -500,7 +499,6 @@ const dict: Record<string, string> = {
   "打开共享核心": "Open shared core",
   "绑定的 Agent": "Bound agents",
   "还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。": "No agents are bound to it yet. Bind the ontology in an agent's capabilities on its edit page, and the agent answers with these definitions.",
-  "最近版本": "Recent versions",
   "还没有发布过。": "Not published yet.",
   "还没有对象类型": "No object types yet",
   "从平台映射包或模板开始最快。": "Starting from a platform mapping pack or a template is fastest.",
@@ -853,7 +851,6 @@ const dict: Record<string, string> = {
   "查看设置": "View settings",
   "时区 {tz} · 币种 {currency}": "Time zone {tz} · Currency {currency}",
   "来源参数 {n} 项": "{n} source parameters",
-  "设置保存后立即生效，不用重新发布。": "Settings take effect as soon as you save. No need to publish again.",
   "场景用共享核心的时区、币种和来源参数。": "Scenarios use the shared core's time zone, currency, and source parameters.",
   "还没填": "Not filled in",
   "调用 {integration} 时填进参数 {params}": "Passed as {params} when calling {integration}",
@@ -1926,6 +1923,40 @@ const dict: Record<string, string> = {
   "field::操作": "Operation",
   "field::参数": "Parameters",
   "field::效果": "Effects",
-  "field::确认要求": "Confirmation rule"
+  "field::确认要求": "Confirmation rule",
+  // 概览主行动区与「管理」（计划 M2-9）
+  "{n} 项等所有者同意": "{n} waiting for the owner's consent",
+  "已同意保存 {n} 项": "{n} consented",
+  "还没有规则": "No rules yet",
+  "{n} 条规则，{d} 条还没发布": "{n} rules, {d} not published yet",
+  "{n} 条规则": "{n} rules",
+  "上传「{type}」（能多回答 {n} 道题）": "upload \"{type}\" (answers {n} more questions)",
+  "接入 {platform}（能多回答 {n} 道题）": "connect {platform} (answers {n} more questions)",
+  "接着搭本体，把还缺的数据接上：{list}。缺平台就在这个对话里用集成构建接，缺表格就请我上传。接好后告诉我现在能回答哪些问题。":
+    "Keep building the ontology and fill in the missing data: {list}. Connect missing platforms right here in this conversation with the Integration builder, and ask me to upload any spreadsheet you need. When it's done, tell me which questions it can answer now.",
+  "还没发布，Agent 还用不了。": "Not published yet, so Agents can't use it. ",
+  "v{v} 在用（{n} 个 Agent），有修改还没发布。": "v{v} is in use ({n} Agents); some changes aren't published yet. ",
+  "v{v} 已发布，有修改还没发布。": "v{v} is published; some changes aren't published yet. ",
+  "v{v} 已发布，{n} 个 Agent 在用。": "v{v} is published and used by {n} Agents. ",
+  "v{v} 已发布，还没有 Agent 在用。": "v{v} is published, but no Agent uses it yet. ",
+  "{total} 道基准问题里，现在能回答 {a} 道。": "It can answer {a} of {total} benchmark questions now.",
+  "去接数据": "Connect data",
+  "去问问题": "Ask a question",
+  "绑定到 Agent": "Bind to an Agent",
+  "发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、把广告活动归到营销活动。":
+    "Once published, Agents bound to it answer with these definitions. You can also hand it to the builder first to settle definitions and group campaigns into marketing initiatives.",
+  "发布后，绑定它的 Agent 立即用新的定义回答。": "Once published, Agents bound to it answer with the new definitions right away.",
+  "还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。":
+    "Still missing: {names}. Connecting them answers {n} more questions. The builder sets it all up in one conversation: it connects missing platforms and asks you to upload any spreadsheet.",
+  "在 Agent 编辑页的「能力 → 本体」里选上它，Agent 就按这套口径回答，点下面的问题就能直接问。":
+    "Pick it under Capabilities → Ontology on an Agent's edit page. That Agent then answers with these definitions, and you can ask the questions below with one click.",
+  "用「{agent}」开新会话问；也可以点下面任何一个问题。": "Opens a new conversation with \"{agent}\". You can also click any question below.",
+  "查看改了什么": "See what changed",
+  "当前 v{v} · {time}发布": "Current v{v} · published {time}",
+  "全部通过这 {n} 条？": "Approve all {n}?",
+  "你能发布这个本体，通过就等于评审过了：这些修改会标为评审通过，之后可以直接发布。想让同事一起看，用「发起评审」。":
+    "You can publish this ontology, so approving counts as the review: these changes are marked as approved and you can publish right after. To have teammates look first, use Request review.",
+  "全部通过": "Approve all",
+  "全部通过（{n} 条）": "Approve all ({n})"
 };
 export default dict;

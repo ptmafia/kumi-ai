@@ -10,7 +10,7 @@ import type { Issue } from "../../../shared/ontology/issues.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { approveImport, grantTypeConsent, listConsents, listImports, rejectImport, requestTypeConsent, revokeConsent } from "./importApi";
 import { consentLine, consentLineText, countsLine, notifyDataChanged, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
-import { SectionHead } from "./parts";
+import { ManageRow } from "./parts";
 
 /** 同意书里给人看的几句（等待同意的导入：按导入记录写） */
 function pendingConsentLines(r: ImportRun, ontologyTitle: string): string[] {
@@ -134,9 +134,17 @@ export function ConsentsSection({
         )
     : [];
   if (!pending || !consents || (!pending.length && !consents.length && !uncovered.length)) return null;
+  /** 要所有者处理的：等同意的导入 + 草稿里还没同意的个人信息属性 */
+  const waiting = pending.length + uncovered.length;
   return (
-    <section className="flex flex-col gap-3" data-ontology-consents>
-      <SectionHead title={t("个人信息与同意")} description={t("含个人信息的数据要工作空间所有者同意才能保存。界面、导出和 Agent 都只看到打码后的值。")} />
+    <ManageRow
+      title={t("个人信息与同意")}
+      status={waiting ? t("{n} 项等所有者同意", { n: waiting }) : t("已同意保存 {n} 项", { n: consents.length })}
+      tone={waiting ? "warn" : "neutral"}
+      defaultOpen={waiting > 0}
+      data-ontology-consents
+    >
+      <p className="m-0 text-caption text-ink-3">{t("含个人信息的数据要工作空间所有者同意才能保存。界面、导出和 Agent 都只看到打码后的值。")}</p>
       {uncovered.length > 0 && <PiiConsentActions problems={uncovered} ontologyRef={ontologyRef} ontologyTitle={ontologyTitle} def={def} isOwner={isOwner} onGranted={load} />}
       {pending.length > 0 && (
         <ul aria-label={t("等你同意的导入")} className="m-0 flex list-none flex-col gap-2 p-0">
@@ -232,6 +240,6 @@ export function ConsentsSection({
           }}
         />
       )}
-    </section>
+    </ManageRow>
   );
 }

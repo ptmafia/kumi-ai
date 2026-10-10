@@ -164,8 +164,6 @@ const dict: Record<string, string> = {
   "「{name}」返回了错误（HTTP {status}），这次没列出可选的账户；可以先直接填写": "\"{name}\" returned an error (HTTP {status}), so no accounts could be listed this time. You can type the value in instead",
   "audit::从营销起步模板起步": "Started from a marketing starter template",
   // ── 模板对话框、数据接入、从账号里选 ──
-  "下一步": "Next steps",
-  "草稿已经起好。可以直接检查后发布，绑定的 Agent 就能按这套口径回答；也可以交给本体构建助手，接着定口径、把广告活动归到营销活动、检查基准问题。": "Your draft is ready. Check and publish it so bound agents answer with these definitions, or hand it to Ontology builder to settle definitions, group campaigns into initiatives and review benchmark questions.",
   "检查并发布": "Check and publish",
   "交给构建助手继续": "Continue with Ontology builder",
   "数据接入": "Data connections",

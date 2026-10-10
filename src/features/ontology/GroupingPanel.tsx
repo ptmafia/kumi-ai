@@ -17,7 +17,7 @@ import { groupableLinks, groupingRuleSentence, ruleMatchProblem } from "../../..
 import type { GroupingRuleDef, ObjectTypeDef, OntologyDef } from "../../../shared/ontology/types.ts";
 import { queryObjects } from "./api";
 import { confirmGrouping, previewGrouping, type GroupingPreview, type RuleInput } from "./driftApi";
-import { SectionHead, Say } from "./parts";
+import { ManageRow, Say } from "./parts";
 import { notePhrase } from "./driftModel";
 import type { ObjectRow, OntologyDetail } from "./types";
 
@@ -43,6 +43,8 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
   const def = detail.data.published ?? detail.data.draft;
   const group = groupableLinks(def)[0];
   const [targets, setTargets] = useState<ObjectRow[] | null>(null);
+  /** 展开细节：有还没发布的规则时默认展开 */
+  const [expanded, setExpanded] = useState<boolean | null>(null);
   useEffect(() => {
     if (!group) return;
     queryObjects(group.target.name, { limit: 200 }).then((r) => setTargets(r.rows), () => setTargets([]));
@@ -54,20 +56,26 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
     const row = targets?.find((r) => r._key === key);
     return row ? titleOfRow(group.target, row) : key;
   };
+  const count = published.length + drafts.length;
   return (
-    <section className="flex flex-col gap-3" data-ontology-grouping>
-      <SectionHead
-        title={t("分组规则")}
-        actions={
-          detail.canEdit ? (
-            <Button variant="secondary" size="sm" onClick={() => onOpenChange(true)} data-ontology-grouping-new>
-              <Plus />
-              {t("新建分组规则")}
-            </Button>
-          ) : undefined
-        }
-      />
-      <p className="m-0 -mt-2 text-caption text-ink-3">
+    <>
+    <ManageRow
+      title={t("分组规则")}
+      status={!count ? t("还没有规则") : drafts.length ? t("{n} 条规则，{d} 条还没发布", { n: count, d: drafts.length }) : t("{n} 条规则", { n: count })}
+      tone={drafts.length ? "warn" : "neutral"}
+      open={expanded ?? drafts.length > 0}
+      onOpenChange={setExpanded}
+      data-ontology-grouping
+      actions={
+        detail.canEdit ? (
+          <Button variant="secondary" size="sm" onClick={() => onOpenChange(true)} data-ontology-grouping-new>
+            <Plus />
+            {t("新建分组规则")}
+          </Button>
+        ) : undefined
+      }
+    >
+      <p className="m-0 text-caption text-ink-3">
         <Say p={{ source: msg("按名称把{member}归进{target}。新规则先预览命中哪些，确认后才关联；发布后，新出现的{member}会在检查变化时自动归进来。"), params: { member: group.member.title, target: group.target.title } }} />
       </p>
       {!published.length && !drafts.length ? (
@@ -91,8 +99,9 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
           ))}
         </ul>
       )}
-      {open && <GroupingRuleDialog def={def} member={group.member} target={group.target} targets={targets ?? []} onClose={() => onOpenChange(false)} onDone={onChanged} />}
-    </section>
+    </ManageRow>
+    {open && <GroupingRuleDialog def={def} member={group.member} target={group.target} targets={targets ?? []} onClose={() => onOpenChange(false)} onDone={onChanged} />}
+    </>
   );
 }
 

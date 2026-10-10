@@ -61,6 +61,58 @@ export function SectionHead({ title, description, actions }: { title: string; de
   );
 }
 
+/**
+ * 概览下半部分「管理」里的一行（计划 M2-9 第 1 条）：标题 + 一句现状（收起时也看得见），右边是这一项的按钮；
+ * 点标题展开细节。低频的管理功能（设置、检查变化、分组规则、同意、版本）都收在这里，不压过上面的主行动区。
+ * 要人处理时（tone="warn"）现状写成提醒色，并默认展开。open / onOpenChange 可以由外面控制（例如检查完自动展开结果）。
+ */
+export function ManageRow({
+  title,
+  status,
+  tone = "neutral",
+  actions,
+  open: controlled,
+  onOpenChange,
+  defaultOpen = false,
+  children,
+  ...rest
+}: {
+  title: string;
+  status?: ReactNode;
+  tone?: "neutral" | "warn";
+  actions?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (v: boolean) => void;
+  defaultOpen?: boolean;
+  children?: ReactNode;
+} & Record<`data-${string}`, string | boolean | undefined>) {
+  const [own, setOwn] = useState(defaultOpen);
+  const open = controlled ?? own;
+  const setOpen = (v: boolean) => (onOpenChange ? onOpenChange(v) : setOwn(v));
+  const body = !!children;
+  return (
+    <section className="border-b border-divider last:border-b-0" data-ontology-manage-row data-open={open && body ? "true" : "false"} {...rest}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+        <button
+          type="button"
+          aria-expanded={body ? open : undefined}
+          disabled={!body}
+          onClick={() => setOpen(!open)}
+          className="-mx-1 flex min-w-0 flex-[1_1_14rem] items-start gap-2 rounded-md px-1 py-0.5 text-left outline-none focus-visible:shadow-focus disabled:cursor-default"
+        >
+          <ChevronRight aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-ink-3 transition-transform duration-fast", open && body && "rotate-90", !body && "invisible")} />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
+            {status && <span className={cn("text-caption", tone === "warn" ? "text-warn-fg" : "text-ink-3")}>{status}</span>}
+          </span>
+        </button>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+      {open && body && <div className="flex flex-col gap-3 px-4 pb-4 sm:pl-10">{children}</div>}
+    </section>
+  );
+}
+
 /** 等宽的名字（类型名、属性名、表达式） */
 export function Code({ children, className }: { children: ReactNode; className?: string }) {
   return <code className={cn("rounded-xs bg-surface-2 px-1 font-mono text-caption text-ink-2 break-all", className)}>{children}</code>;

@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 import { openOntologyAssistant } from "./api";
 import { loadDrift, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
 import { assistantPrefill, driftSections, notePhrase, type DriftLine } from "./driftModel";
-import { SectionHead, Say } from "./parts";
+import { ManageRow, Say } from "./parts";
 import type { OntologyDetail } from "./types";
 
 /**
@@ -21,6 +21,8 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
   const [view, setView] = useState<DriftStatusView | null>(null);
   const [running, setRunning] = useState(false);
   const [undoing, setUndoing] = useState(false);
+  /** 展开细节：有待处理的默认展开；检查完自动展开看结果 */
+  const [open, setOpen] = useState<boolean | null>(null);
   const reload = () => loadDrift().then(setView, () => setView({ report: null, pending: [], autoApply: null }));
   useEffect(() => {
     void reload();
@@ -39,6 +41,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
       );
       onChanged();
       await reload();
+      setOpen(true);
     } catch (e) {
       toast.error(t("检查变化没完成：{error}", { error: (e as Error).message }));
     } finally {
@@ -49,30 +52,36 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
   const s = driftSections(view?.report ?? null, view?.pending ?? []);
   const rec = view?.autoApply ?? null;
   const canUndo = !!rec && !rec.undone && rec.v === detail.data.v && detail.canEdit;
+  const status = !view ? null : !view.report ? (
+    detail.canEdit ? t("还没检查过。平台改了字段或接口时，点「检查变化」就能发现。") : t("还没检查过。")
+  ) : (
+    <span data-ontology-drift-last>
+      <span title={formatFullTime(view.report.at)}>{t("上次检查 {time}", { time: formatListTime(view.report.at) })}</span>
+      {" · "}
+      {s.pending.length ? t("待处理 {n} 条", { n: s.pending.length }) : s.clear ? t("没有发现变化") : t("查了 {n} 个来源", { n: view.report.sources })}
+      {view.report.autoApplyOff ? <> · {t("自动应用已关闭")}</> : null}
+    </span>
+  );
   return (
-    <section className="flex flex-col gap-3" data-ontology-drift>
-      <SectionHead
-        title={t("检查变化")}
-        description={t("对比平台现在返回的字段和本体的对应关系。只新增的（新字段、新取值、新活动归类）会自动应用，其余放进待处理，由人确认。")}
-        actions={
-          detail.canEdit ? (
-            <Button variant="secondary" size="sm" disabled={running} onClick={() => void check()} data-ontology-drift-check>
-              {running ? <Spinner /> : <RefreshCw />}
-              {running ? t("正在检查…") : t("检查变化")}
-            </Button>
-          ) : undefined
-        }
-      />
-      {!view ? null : !view.report ? (
-        <p className="m-0 text-ui text-ink-3">{detail.canEdit ? t("还没检查过。平台改了字段或接口时，点「检查变化」就能发现。") : t("还没检查过。")}</p>
-      ) : (
+    <ManageRow
+      title={t("检查变化")}
+      status={status}
+      tone={s.pending.length ? "warn" : "neutral"}
+      open={open ?? s.pending.length > 0}
+      onOpenChange={setOpen}
+      data-ontology-drift
+      actions={
+        detail.canEdit ? (
+          <Button variant="secondary" size="sm" disabled={running} onClick={() => void check()} data-ontology-drift-check>
+            {running ? <Spinner /> : <RefreshCw />}
+            {running ? t("正在检查…") : t("检查变化")}
+          </Button>
+        ) : undefined
+      }
+    >
+      <p className="m-0 text-caption text-ink-3">{t("对比平台现在返回的字段和本体的对应关系。只新增的（新字段、新取值、新活动归类）会自动应用，其余放进待处理，由人确认。")}</p>
+      {view?.report && (
         <>
-          <p className="m-0 text-caption text-ink-3" data-ontology-drift-last>
-            <span title={formatFullTime(view.report.at)}>{t("上次检查 {time}", { time: formatListTime(view.report.at) })}</span>
-            {" · "}
-            {t("查了 {n} 个来源", { n: view.report.sources })}
-            {view.report.autoApplyOff ? <> · {t("自动应用已关闭")}</> : null}
-          </p>
           {s.clear && (
             <p className="m-0 flex items-center gap-1.5 text-ui text-ink-2">
               <CheckCircle2 aria-hidden className="size-4 shrink-0 text-ok-fg" />
@@ -139,7 +148,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
           }}
         />
       )}
-    </section>
+    </ManageRow>
   );
 }
 

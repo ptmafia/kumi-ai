@@ -204,7 +204,8 @@ export function OntologyDetailPage({
           }
           titleActions={
             <>
-              {detail.canEdit && (
+              {/* 概览在没发布时，主行动区已经有「交给构建助手继续」，页头不再重复 */}
+              {detail.canEdit && !(tab === "overview" && publishable) && (
                 <Button variant="secondary" onClick={() => void openOntologyAssistant(load, ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
                   <Bot />
                   {t("让助手完善")}
@@ -212,7 +213,8 @@ export function OntologyDetailPage({
               )}
               {publishable && (
                 <span title={blocked ?? undefined} className="inline-flex">
-                  <Button onClick={() => setPending("publish")} disabled={!!blocked} data-ontology-publish>
+                  {/* 概览的主行动区已经有主按钮「检查并发布」：页头的「发布」退成次要，一屏只有一个主按钮 */}
+                  <Button variant={tab === "overview" ? "secondary" : "primary"} onClick={() => setPending("publish")} disabled={!!blocked} data-ontology-publish>
                     <Rocket />
                     {t("发布")}
                   </Button>
@@ -284,7 +286,6 @@ export function OntologyDetailPage({
               detail={detail}
               core={core}
               changes={changes}
-              onTab={setTab}
               onStart={() => setPending("start")}
               onImport={() => setPending("import")}
               onVersions={() => setPending("versions")}
@@ -292,21 +293,25 @@ export function OntologyDetailPage({
               onPublish={publishable ? () => setPending("publish") : undefined}
               onImportData={onImportData}
               pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} />}
+              manage={
+                <>
+                  {isCore && detail.data.v > 0 && (
+                    <DriftSection
+                      detail={detail}
+                      onChanged={load}
+                      onSettings={() => settingsRoute(true)}
+                      onGrouping={() => {
+                        document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+                        if (detail.canEdit) setGrouping(true);
+                      }}
+                    />
+                  )}
+                  {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
+                  <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />
+                </>
+              }
             />
           )}
-          {tab === "overview" && isCore && detail.data.v > 0 && (
-            <DriftSection
-              detail={detail}
-              onChanged={load}
-              onSettings={() => settingsRoute(true)}
-              onGrouping={() => {
-                document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
-                if (detail.canEdit) setGrouping(true);
-              }}
-            />
-          )}
-          {tab === "overview" && isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
-          {tab === "overview" && <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />}
           {tab === "types" && (
             <TypesTab
               layer={detail.data.layer}

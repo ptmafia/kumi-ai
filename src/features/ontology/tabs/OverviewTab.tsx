@@ -1,33 +1,38 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, FileJson, Network, Settings2, Sparkles } from "lucide-react";
+import { Bot, ChevronRight, FileJson, MessageSquareText, MessagesSquare, Network, PlugZap, Rocket, Settings2, Sparkles } from "lucide-react";
 import { go } from "@/app/useRoute";
-import type { OntologyTab } from "@/app/routes";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { joinList, t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import type { ChangeOp, OntologyDef } from "../../../../shared/ontology/types.ts";
-import { BusinessSummary } from "../BusinessSummary";
-import { useBenchmarkQuestions } from "../benchmark";
+import { askAgent, BusinessSummary } from "../BusinessSummary";
+import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
-import { loadVersions } from "../api";
+import { loadVersions, ontologyRefinePrompt, openOntologyAssistant } from "../api";
 import { DraftDiff } from "../DraftDiff";
-import { DataAccessSection, NextStepsCard } from "../DataAccessSection";
-import { COUNT, VERSION_KIND_LABEL, detailStatus, publishBlockedReason } from "../model";
-import { SectionHead } from "../parts";
+import { DataAccessSection, useDataAccess } from "../DataAccessSection";
+import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
+import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, type HeroAction } from "../overviewModel";
+import { ManageRow, SectionHead, UserText } from "../parts";
 import { settingFields } from "../settingsModel";
-import { ONTOLOGY_TAB_SOURCE } from "../tabs";
+import { continuePrefill } from "../templateModel";
 import type { OntologyDetail, VersionEntry } from "../types";
+import { msg } from "../../../../shared/i18n/index.ts";
 
 /**
- * 概览页签（设计 §5.1 第 1 条）：计数（点了去对应页签）、未发布的修改（草稿差异 + 发布）、共享核心（场景页）、
- * 设置（时区、币种、来源参数缺几项，计划 M1-12）、绑定的 Agent、最近版本。还是空的时只有一个主按钮：核心「用营销起步模板开始」，场景「导入定义」。
+ * 概览页签（计划 M2-9 第 1 条，参考 Fivetran / Segment / dbt Cloud 的概览：状态一句话 + 一个主按钮，管理项收在下面）：
+ * 1. 主行动区：这套本体讲的是什么（业务摘要）、现在能不能用（版本、在用的 Agent、基准问题能回答几道）、下一步——按状态只有一个主按钮
+ *    （检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），下面是可以问的问题；
+ * 2. 要人处理的：待处理（本体变更清单）、数据接入清单、未发布的修改（第一次起草时默认收起，全是新增）；
+ * 3. 「管理」：设置、绑定的 Agent、检查变化、分组规则、个人信息与同意、版本——每项一行现状，点开看细节；要人处理时写成提醒色并展开。
+ * 还是空的时只有一个主按钮：核心「用营销起步模板开始」，场景「导入定义」。
  */
 export function OverviewTab({
   detail,
   core: coreDef,
   changes,
-  onTab,
   onStart,
   onImport,
   onVersions,
@@ -35,33 +40,39 @@ export function OverviewTab({
   onPublish,
   onImportData,
   pending,
+  manage,
 }: {
   detail: OntologyDetail;
   /** 场景页：共享核心的已发布定义（摘要里引用的核心类型） */
   core: OntologyDef | null;
   changes: ChangeOp[];
-  onTab: (tab: OntologyTab) => void;
   onStart: () => void;
   onImport: () => void;
   onVersions: () => void;
   /** 打开本体设置（场景页去共享核心的设置） */
   onSettings: () => void;
-  /** 打开发布检查（起步后的「下一步」） */
+  /** 打开发布检查 */
   onPublish?: () => void;
   /** 上传文件导入（数据接入清单里团队维护的类型还没有数据时） */
   onImportData?: (type: string) => void;
-  /** 「待处理」（本体变更清单，计划 M2-5）：放在「未发布的修改」下面 */
+  /** 「待处理」（本体变更清单，计划 M2-5）：放在主行动区下面 */
   pending?: ReactNode;
+  /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
+  manage?: ReactNode;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
   const ref = core ? "core" : detail.id;
+  const refreshKey = `${detail.data.draftHash}:${detail.data.v}`;
   const [versions, setVersions] = useState<VersionEntry[] | null>(null);
   useEffect(() => {
     loadVersions(ref).then(setVersions, () => setVersions([]));
   }, [ref, detail.data.v]);
-  /** 能回答的基准问题：「可以问的问题」优先列它们（计划 M2-6） */
-  const benchmarks = useBenchmarkQuestions(ref, detail.data.v > 0);
+  const unpublished = status.key === "draft" || status.key === "dirty";
+  /** 基准问题：没修改时看已发布定义，否则看草稿（发布前能回答几道） */
+  const bench = useBenchmarkStatus(status.key === "empty" ? null : ref, unpublished, refreshKey);
+  /** 数据接入清单：主行动区的「还缺」和下面的清单共用（共享核心、编辑者） */
+  const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
 
   if (status.key === "empty")
     return (
@@ -96,151 +107,217 @@ export function OverviewTab({
     );
 
   const blocked = publishBlockedReason(detail);
-  const stats: { tab: OntologyTab; n: number }[] = [
-    { tab: "types", n: detail.counts.types },
-    { tab: "links", n: detail.counts.links },
-    { tab: "metrics", n: detail.counts.metrics },
-    { tab: "actions", n: detail.counts.actions },
-    { tab: "objects", n: detail.counts.objects },
-  ];
+  const gaps = gapItems(access);
+  const agents = detail.boundAgents;
+  const plan = heroPlan({ status: status.key, canEdit: detail.canEdit, canPublish: detail.canPublish && !!onPublish, gaps: gaps.length, agents: agents.length });
+  const questions = askableQuestions(bench ? answerableQuestions(bench) : undefined, access);
+  const a = bench?.answerability;
+  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, answerable: a && a.rate !== null ? a.answerable : null, total: a && a.rate !== null ? a.total + (a.awaitingPlatform ?? 0) + (a.excluded ?? 0) : null });
+  const unlock = gaps.reduce((n, x) => n + x.questions.length, 0);
+
+  const run: Record<HeroAction, () => void> = {
+    publish: () => onPublish?.(),
+    connect: () => void openOntologyAssistant(() => {}, connectPrefill(gaps)),
+    ask: () => agents[0] && askAgent(agents[0].id, questions?.[0] ?? ""),
+    bind: () => go({ name: "agents" }),
+    assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? continuePrefill() : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
+  };
+  const ICON: Record<HeroAction, typeof Rocket> = { publish: Rocket, connect: PlugZap, ask: MessageSquareText, bind: Bot, assistant: MessagesSquare };
+  const LABEL: Record<HeroAction, string> = {
+    publish: t("检查并发布"),
+    connect: t("去接数据"),
+    ask: t("去问问题"),
+    bind: t("绑定到 Agent"),
+    assistant: t("交给构建助手继续"),
+  };
+  const DATA: Record<HeroAction, string> = { publish: "next-publish", connect: "next-connect", ask: "next-ask", bind: "next-bind", assistant: "next-assistant" };
+  const button = (k: HeroAction, primary: boolean) => {
+    const Icon = ICON[k];
+    return (
+      <Button key={k} variant={primary ? "primary" : "secondary"} onClick={run[k]} data-hero-primary={primary || undefined} {...{ [`data-ontology-${DATA[k]}`]: true }}>
+        <Icon />
+        {LABEL[k]}
+      </Button>
+    );
+  };
+  /** 主按钮下面一句：为什么是这一步 */
+  const why: Partial<Record<HeroAction, ReactNode>> = {
+    publish: status.key === "draft" ? t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、把广告活动归到营销活动。") : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
+    connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
+    bind: t("在 Agent 编辑页的「能力 → 本体」里选上它，Agent 就按这套口径回答，点下面的问题就能直接问。"),
+    assistant: blocked ?? undefined,
+    ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
+  };
+  const actions = plan.primary ? (
+    <div className="flex w-full flex-col gap-2" data-ontology-hero-actions data-ontology-hero-action={plan.primary}>
+      <div className="flex flex-wrap items-center gap-2">
+        {button(plan.primary, true)}
+        {plan.secondary.map((k) => button(k, false))}
+      </div>
+      {why[plan.primary] && <p className="m-0 text-caption text-ink-3">{why[plan.primary]}</p>}
+    </div>
+  ) : null;
+
   return (
-    <div className="flex flex-col gap-6">
-      {core && status.key === "draft" && detail.canEdit && <NextStepsCard canPublish={detail.canPublish && !!onPublish} onPublish={() => onPublish?.()} />}
-      <BusinessSummary def={detail.data.published ?? detail.data.draft} core={coreDef} agents={detail.boundAgents} published={detail.data.v > 0} benchmarks={benchmarks} />
-      <ul aria-label={t("计数")} className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-5">
-        {stats.map((s) => (
-          <li key={s.tab}>
-            <button
-              type="button"
-              onClick={() => onTab(s.tab)}
-              className="flex w-full flex-col items-start gap-0.5 rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
-            >
-              <span className="text-title-sm font-semibold tabular-nums text-ink">{s.n}</span>
-              <span className="text-caption text-ink-3">{t(ONTOLOGY_TAB_SOURCE[s.tab])}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      {core && detail.canEdit && <DataAccessSection def={detail.data.draft} onTemplate={onStart} onUpload={onImportData} refreshKey={`${detail.data.draftHash}:${detail.data.v}`} />}
-
-      {(status.key === "draft" || status.key === "dirty") && (
-        <section data-ontology-unpublished className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
-          <SectionHead
-            title={status.key === "draft" ? t("还没发布") : t("未发布的修改")}
-            description={status.key === "draft" ? t("检查下面的内容；发布后，绑定它的 Agent 才会用这套定义回答。") : t("和当前生效的 v{v} 相比，发布后生效。", { v: detail.data.v })}
-          />
-          <DraftDiff changes={changes} def={detail.data.draft} before={detail.data.published} />
-          {!detail.canPublish && blocked && <p className="m-0 text-caption text-ink-3">{blocked}</p>}
-        </section>
-      )}
+    <div className="flex flex-col gap-6" data-ontology-overview>
+      <div data-ontology-hero>
+        <BusinessSummary
+          def={detail.data.published ?? detail.data.draft}
+          core={coreDef}
+          agents={agents}
+          published={detail.data.v > 0}
+          benchmarks={questions}
+          status={readiness}
+          actions={actions}
+          bindHint={false}
+        />
+      </div>
 
       {pending}
 
-      {!core && (
-        <section className="flex flex-col gap-2">
-          <SectionHead title={t("共享核心")} />
-          <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui text-ink-2">
-            {detail.core && detail.core.v > 0
-              ? t("引用共享核心 v{v}：场景总是用核心最新的已发布版本。", { v: detail.core.v })
-              : t("共享核心还没有发布：先发布核心，场景才能引用它的类型。")}
-            <Button variant="link" size="sm" onClick={() => go({ name: "ontologyCore" })}>
-              {t("打开共享核心")}
-            </Button>
-          </p>
-        </section>
-      )}
+      {core && detail.canEdit && <DataAccessSection items={access} def={detail.data.draft} onTemplate={onStart} onUpload={onImportData} />}
 
-      <SettingsSummary detail={detail} onSettings={onSettings} />
+      {unpublished && <UnpublishedChanges detail={detail} changes={changes} first={status.key === "draft"} />}
 
-      <section className="flex flex-col gap-2">
-        <SectionHead title={t("绑定的 Agent")} />
-        {detail.boundAgents.length ? (
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {detail.boundAgents.map((a) => (
-              <li key={a.id}>
-                <Button variant="secondary" size="sm" data-user-content onClick={() => go({ name: "agent", agentId: a.id })}>
-                  {a.name}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 text-ui text-ink-3">{t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}</p>
-        )}
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <SectionHead
-          title={t("最近版本")}
-          actions={
-            versions && versions.length > 0 ? (
-              <Button variant="link" size="sm" onClick={onVersions}>
-                {t("版本历史")}
-              </Button>
-            ) : undefined
-          }
-        />
-        {!versions ? null : !versions.length ? (
-          <p className="m-0 text-ui text-ink-3">{t("还没有发布过。")}</p>
-        ) : (
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            {versions.slice(0, 3).map((x) => (
-              <li key={x.v} className="text-ui text-ink-2">
-                <span className="font-mono font-semibold text-ink">v{x.v}</span>
-                {" · "}
-                <span title={formatFullTime(x.publishedAt)}>{formatListTime(x.publishedAt)}</span>
-                {" · "}
-                {VERSION_KIND_LABEL[x.kind]}
-                {" · "}
-                {COUNT.changes(x.changes)}
-              </li>
-            ))}
-          </ul>
-        )}
+      <section className="flex flex-col gap-2" aria-labelledby="ontology-manage">
+        <h2 id="ontology-manage" className="m-0 text-ui font-semibold text-ink">
+          {t("管理")}
+        </h2>
+        <div className="flex flex-col rounded-lg border border-border-soft bg-surface" data-ontology-manage>
+          {!core && <CoreRefRow detail={detail} />}
+          <SettingsRow detail={detail} onSettings={onSettings} />
+          <AgentsRow agents={agents} />
+          {manage}
+          <VersionsRow versions={versions} onVersions={onVersions} />
+        </div>
       </section>
     </div>
   );
 }
 
-/** 「设置」一节：共享核心写时区、币种、来源参数缺几项 + 「编辑设置」；场景说明用共享核心的设置 */
-function SettingsSummary({ detail, onSettings }: { detail: OntologyDetail; onSettings: () => void }) {
+/** 未发布的修改：和已发布版本的差异。第一次起草（全是新增）时默认收起，只写一句摘要 */
+function UnpublishedChanges({ detail, changes, first }: { detail: OntologyDetail; changes: ChangeOp[]; first: boolean }) {
+  const [open, setOpen] = useState(!first);
+  return (
+    <section data-ontology-unpublished className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
+      <SectionHead
+        title={first ? t("还没发布") : t("未发布的修改")}
+        description={first ? t("检查下面的内容；发布后，绑定它的 Agent 才会用这套定义回答。") : t("和当前生效的 v{v} 相比，发布后生效。", { v: detail.data.v })}
+      />
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-ui text-ink-2 outline-none hover:text-ink focus-visible:shadow-focus"
+        data-ontology-unpublished-toggle
+      >
+        <ChevronRight aria-hidden className={cn("size-4 transition-transform duration-fast", open && "rotate-90")} />
+        {changeSummary(changes) || t("查看改了什么")}
+      </button>
+      {open && <DraftDiff changes={changes} def={detail.data.draft} before={detail.data.published} />}
+    </section>
+  );
+}
+
+/** 场景：引用的共享核心 */
+function CoreRefRow({ detail }: { detail: OntologyDetail }) {
+  return (
+    <ManageRow
+      title={t("共享核心")}
+      status={detail.core && detail.core.v > 0 ? t("引用共享核心 v{v}：场景总是用核心最新的已发布版本。", { v: detail.core.v }) : t("共享核心还没有发布：先发布核心，场景才能引用它的类型。")}
+      tone={detail.core && detail.core.v > 0 ? "neutral" : "warn"}
+      actions={
+        <Button variant="secondary" size="sm" onClick={() => go({ name: "ontologyCore" })}>
+          {t("打开共享核心")}
+        </Button>
+      }
+    />
+  );
+}
+
+/** 「设置」一行：共享核心写时区、币种、来源参数缺几项 + 「去填写 / 编辑设置」；场景说明用共享核心的设置 */
+function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSettings: () => void }) {
   const core = detail.data.layer === "core";
   const s = detail.data.settings;
   const fields = core ? settingFields([detail.data.draft, detail.data.published], s?.values ?? {}) : [];
   const required = fields.filter((f) => f.required);
   const missing = required.filter((f) => f.missing);
   const platformOf = (slug: string) => sourceName(detail.data.draft.types.flatMap((x) => x.sources ?? []).find((x) => x.integration === slug) ?? { integration: slug });
+  const status = !core
+    ? t("场景用共享核心的时区、币种和来源参数。")
+    : missing.length
+      ? t("还有 {n} 项来源参数没填，{platforms} 的数据现在查不到。", { n: missing.length, platforms: joinList([...new Set(missing.flatMap((f) => f.uses.map((u) => platformOf(u.integration))))]) })
+      : t("时区 {tz} · 币种 {currency}", { tz: s?.timezone || "UTC", currency: s?.currency || "USD" }) + (required.length ? " · " + t("来源参数 {n} 项", { n: required.length }) : "");
   return (
-    <section className="flex flex-col gap-2" data-ontology-settings-summary>
-      <SectionHead
-        title={t("设置")}
-        actions={
-          <Button variant="secondary" size="sm" onClick={onSettings} data-ontology-settings-open>
-            <Settings2 />
-            {!core ? t("打开共享核心的设置") : detail.canEdit ? (missing.length ? t("去填写") : t("编辑设置")) : t("查看设置")}
-          </Button>
-        }
-      />
-      {core ? (
-        <>
-          <p className="m-0 text-ui text-ink-2">
-            {t("时区 {tz} · 币种 {currency}", { tz: s?.timezone || "UTC", currency: s?.currency || "USD" })}
-            {required.length > 0 && <> · {t("来源参数 {n} 项", { n: required.length })}</>}
-          </p>
-          {missing.length > 0 && (
-            <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
-              <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              <span>
-                {t("还有 {n} 项来源参数没填，{platforms} 的数据现在查不到。", { n: missing.length, platforms: joinList([...new Set(missing.flatMap((f) => f.uses.map((u) => platformOf(u.integration))))]) })}
-              </span>
-            </p>
-          )}
-          <p className="m-0 text-caption text-ink-3">{t("设置保存后立即生效，不用重新发布。")}</p>
-        </>
-      ) : (
-        <p className="m-0 text-ui text-ink-3">{t("场景用共享核心的时区、币种和来源参数。")}</p>
+    <ManageRow
+      title={t("设置")}
+      status={status}
+      tone={missing.length ? "warn" : "neutral"}
+      data-ontology-settings-summary
+      actions={
+        <Button variant="secondary" size="sm" onClick={onSettings} data-ontology-settings-open>
+          <Settings2 />
+          {!core ? t("打开共享核心的设置") : detail.canEdit ? (missing.length ? t("去填写") : t("编辑设置")) : t("查看设置")}
+        </Button>
+      }
+    />
+  );
+}
+
+/** 绑定的 Agent：名字写在现状里，点开逐个打开 */
+function AgentsRow({ agents }: { agents: { id: string; name: string }[] }) {
+  return (
+    <ManageRow
+      title={t("绑定的 Agent")}
+      status={agents.length ? <span data-user-content>{agents.map((a) => a.name).join(t("、"))}</span> : t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}
+      data-ontology-agents
+    >
+      {agents.length > 0 && (
+        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+          {agents.map((a) => (
+            <li key={a.id}>
+              <Button variant="secondary" size="sm" data-user-content onClick={() => go({ name: "agent", agentId: a.id })}>
+                {a.name}
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
-    </section>
+    </ManageRow>
+  );
+}
+
+/** 版本：最近一版写在现状里，点开看最近三版，右边「版本历史」 */
+function VersionsRow({ versions, onVersions }: { versions: VersionEntry[] | null; onVersions: () => void }) {
+  const last = versions?.[0];
+  return (
+    <ManageRow
+      title={t("版本")}
+      status={!versions ? null : last ? <span title={formatFullTime(last.publishedAt)}>{t("当前 v{v} · {time}发布", { v: last.v, time: formatListTime(last.publishedAt) })}</span> : t("还没有发布过。")}
+      data-ontology-versions
+      actions={
+        versions && versions.length > 0 ? (
+          <Button variant="link" size="sm" onClick={onVersions}>
+            {t("版本历史")}
+          </Button>
+        ) : undefined
+      }
+    >
+      {versions && versions.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {versions.slice(0, 3).map((x) => (
+            <li key={x.v} className="text-ui text-ink-2">
+              <span className="font-mono font-semibold text-ink">v{x.v}</span>
+              {" · "}
+              <span title={formatFullTime(x.publishedAt)}>{formatListTime(x.publishedAt)}</span>
+              {" · "}
+              {VERSION_KIND_LABEL[x.kind]}
+              {" · "}
+              {COUNT.changes(x.changes)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </ManageRow>
   );
 }

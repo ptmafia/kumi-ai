@@ -43,6 +43,23 @@ export function platformWaitLine(items: { kind: string; label: string; questions
   return list.map((x) => t("另有 {n} 道接入 {platform} 后可答，发布时不算进可答率", { n: x.questions.length, platform: x.label })).join(t("；"));
 }
 
+/** 概览主行动区用：基准问题与可答率（已发布且没有修改时看已发布定义，否则看草稿）；读不到时 null */
+export function useBenchmarkStatus(ref: string | null | undefined, draft: boolean, refreshKey?: unknown): BenchmarkStatus | null {
+  const [s, setS] = useState<BenchmarkStatus | null>(null);
+  useEffect(() => {
+    if (!ref) return;
+    let live = true;
+    loadBenchmark(ref, draft).then(
+      (x) => live && setS(x),
+      () => live && setS(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ref, draft, refreshKey]);
+  return s;
+}
+
 /** 总览用：这个本体能回答的基准问题（已发布的看已发布定义，没发布过看草稿）；读不到时是 undefined（退回按定义举例） */
 export function useBenchmarkQuestions(ref: string | null | undefined, published: boolean): string[] | undefined {
   const [list, setList] = useState<string[] | undefined>(undefined);

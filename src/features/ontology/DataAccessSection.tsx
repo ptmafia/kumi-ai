@@ -1,47 +1,19 @@
 import { useEffect, useState } from "react";
-import { MessagesSquare, Rocket, Sparkles, Upload } from "lucide-react";
+import { Sparkles, Upload } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { openOntologyAssistant } from "./api";
 import { ONTOLOGY_DATA_EVENT } from "./importModel";
 import { SectionHead } from "./parts";
 import { NextButton } from "./ProblemNote";
-import { ACCESS_STATUS, accessHeadline, continuePrefill, loadDataAccess, type DataAccessItem } from "./templateModel";
-import { platformWaitLine } from "./benchmark";
+import { ACCESS_STATUS, accessHeadline, loadDataAccess, type DataAccessItem } from "./templateModel";
 
-/**
- * 起步后的下一步（计划 M2-8）：共享核心还没发布过时，概览最上面写两条路——检查后发布，或交给本体构建助手接着搭（口径、营销活动分组、基准问题）。
- */
-export function NextStepsCard({ canPublish, onPublish }: { canPublish: boolean; onPublish: () => void }) {
-  return (
-    <section data-ontology-next-steps className="flex flex-col gap-3 rounded-lg border border-accent-ink bg-surface p-4">
-      <SectionHead title={t("下一步")} description={t("草稿已经起好。可以直接检查后发布，绑定的 Agent 就能按这套口径回答；也可以交给本体构建助手，接着定口径、把广告活动归到营销活动、检查基准问题。")} />
-      <div className="flex flex-wrap gap-2">
-        {canPublish && (
-          <Button onClick={onPublish} data-ontology-next-publish>
-            <Rocket />
-            {t("检查并发布")}
-          </Button>
-        )}
-        <Button variant="secondary" onClick={() => void openOntologyAssistant(() => {}, continuePrefill())} data-ontology-next-assistant>
-          <MessagesSquare />
-          {t("交给构建助手继续")}
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-/**
- * 概览「数据接入」（计划 §F.2）：要回答基准问题还缺什么，按「接上后能多回答几道题」排序；每项一个一步就能完成的按钮——
- * 用集成构建助手接入 / 补动作（带预填）、去连接、去填写、再套一次模板（平台已接通、还没放进本体）、上传文件（团队维护的类型还没有数据）。
- * 窗口回到前台、上传导入完成后重新读。全都接通时不显示。
- */
-export function DataAccessSection({ def, onTemplate, onUpload, refreshKey }: { def: OntologyDef; onTemplate: () => void; onUpload?: (type: string) => void; refreshKey?: unknown }) {
+/** 数据接入清单（主行动区与「数据接入」一节共用一份）：窗口回到前台、上传导入完成后重新读；读不到时是空清单 */
+export function useDataAccess(enabled: boolean, refreshKey?: unknown): DataAccessItem[] | null {
   const [items, setItems] = useState<DataAccessItem[] | null>(null);
   useEffect(() => {
+    if (!enabled) return setItems(null);
     let live = true;
     const load = () =>
       loadDataAccess().then(
@@ -59,28 +31,34 @@ export function DataAccessSection({ def, onTemplate, onUpload, refreshKey }: { d
       window.removeEventListener(ONTOLOGY_DATA_EVENT, onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [refreshKey]);
+  }, [enabled, refreshKey]);
+  return items;
+}
+
+/**
+ * 概览「数据接入」（计划 §F.2）：要回答基准问题还缺什么，按「接上后能多回答几道题」排序；每项一个一步就能完成的按钮——
+ * 用集成构建助手接入 / 补动作（带预填）、去连接、去填写、再套一次模板（平台已接通、还没放进本体）、上传文件（团队维护的类型还没有数据）。
+ * 标题在窄屏占一整行，状态与按钮换到下一行（不和标题挤在一起）。全都接通时不显示。
+ */
+export function DataAccessSection({ items, def, onTemplate, onUpload }: { items: DataAccessItem[] | null; def: OntologyDef; onTemplate: () => void; onUpload?: (type: string) => void }) {
   if (!items?.length) return null;
   return (
     <section aria-labelledby="ontology-data-access" data-ontology-data-access className="flex flex-col gap-3">
       <SectionHead title={t("数据接入")} description={t("要回答这些问题还缺什么。按接上后能多回答的问题排序，每项点一下就能开始。")} />
-      {platformWaitLine(items) && (
-        <p data-ontology-access-waiting className="m-0 text-caption text-ink-2">
-          {platformWaitLine(items)}
-        </p>
-      )}
       <ul id="ontology-data-access" className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
         {items.map((x) => (
           <li key={x.key} data-ontology-access={x.key} className="flex flex-col gap-2 border-b border-divider px-4 py-3 last:border-b-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {/* 上传那一项的标题带类型标题（本体作者写的，算用户内容） */}
-              <span className="min-w-0 flex-1 text-ui font-medium text-ink" {...(x.kind === "upload" ? { "data-user-content": true } : {})}>
+              <span className="min-w-0 flex-[1_1_14rem] text-ui font-medium text-ink" {...(x.kind === "upload" ? { "data-user-content": true } : {})}>
                 {x.questions.length || x.later.length ? accessHeadline(x) : x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label })}
               </span>
-              <StatusPill tone={x.status === "not_in_core" ? "info" : x.status === "empty" ? "neutral" : "warn"} icon={null}>
-                {ACCESS_STATUS[x.status]}
-              </StatusPill>
-              <AccessButton item={x} def={def} onTemplate={onTemplate} onUpload={onUpload} />
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <StatusPill tone={x.status === "not_in_core" ? "info" : x.status === "empty" ? "neutral" : "warn"} icon={null} className="shrink-0">
+                  {ACCESS_STATUS[x.status]}
+                </StatusPill>
+                <AccessButton item={x} def={def} onTemplate={onTemplate} onUpload={onUpload} />
+              </span>
             </div>
             {x.questions.length > 0 && (
               <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption text-ink-2" aria-label={t("能多回答的问题")}>

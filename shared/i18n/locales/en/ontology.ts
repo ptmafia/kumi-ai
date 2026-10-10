@@ -2,6 +2,19 @@
 // 多个任务并行追加：只在末尾追加，不重排。
 const dict: Record<string, string> = {
   // ── M2-6：基准问题与发布门槛 ──
+  "这个 Agent 已经关了本体构建，请重新运行": "This agent no longer has Ontology builder turned on. Run it again.",
+  "套模板与对字段": "Apply the template and match fields",
+  "定口径": "Settle the definitions",
+  "写基准问题": "Write benchmark questions",
+  "本体检查结果": "Ontology check results",
+  "结构检查通过，没有要先解决的问题": "Structure check passed; nothing to fix first",
+  "基准问题 {answerable} / {total} 道能回答（{rate}）": "{answerable} of {total} benchmark questions can be answered ({rate})",
+  "共享核心要至少 {gate} 才能发布": "The shared core needs at least {gate} to publish",
+  "还没有基准问题": "No benchmark questions yet",
+  "回到第 {n} 步：{step}": "Go back to step {n}: {step}",
+  "检查本体": "Check ontology",
+  "保存基准问题": "Save benchmark questions",
+  "保存基准问题（{n} 道）": "Save benchmark questions ({n})",
   "{name} · 基准问题": "{name} · Benchmark questions",
   "这个本体要能回答的问题。每道题写明要用哪些数据和指标；发布前检查有多少道能回答。": "Questions this ontology should be able to answer. Each one lists the data and metrics it needs; before publishing, Kumi checks how many can be answered.",
   "本体构建助手还没准备好，暂时不能跑基准问题。先打开一次本体构建助手再试": "The ontology builder isn't set up yet, so benchmark questions can't run. Open the ontology builder once, then try again.",

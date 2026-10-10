@@ -64,6 +64,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   resolve_entity: (a) => ontologyStep("resolve_entity", a),
   query_objects: (a) => ontologyStep("query_objects", a),
   compute_metric: (a) => ontologyStep("compute_metric", a),
+  // 本体构建：检查与基准问题（计划 M2-6）
+  run_ontology_checks: () => ({ kind: "tool", kindLabel: t("本体"), name: t("检查本体") }),
+  save_benchmark_questions: (a) => ({ kind: "tool", kindLabel: t("本体"), name: Array.isArray(a.questions) ? t("保存基准问题（{n} 道）", { n: a.questions.length }) : t("保存基准问题") }),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),

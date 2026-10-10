@@ -115,6 +115,7 @@ import { summarizeGuard, withReusedResults } from "./loop-guard";
 import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 import { compileOntologyImportTools } from "../ontology/import-tools.ts";
+import { compileOntologyCheckTools } from "../ontology/checks.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -1639,6 +1640,12 @@ export async function compileTools(
     tools.push(...(await compileOntologyImportTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 本体导入工具编译失败，这次运行不带导入工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 本体构建助手的检查与基准问题（计划 M2-6，server/ontology/checks.ts）：run_ontology_checks / save_benchmark_questions，免确认
+  try {
+    tools.push(...(await compileOntologyCheckTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体检查工具编译失败，这次运行不带检查工具：` + (e instanceof Error ? e.message : String(e)));
   }
 
   const subAgents = await subAgentList(tc);

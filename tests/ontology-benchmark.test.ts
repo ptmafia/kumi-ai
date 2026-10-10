@@ -200,3 +200,41 @@ test("没有构建助手时跑基准问题：409 写明先打开构建助手", a
   assert.equal(r.status, 409);
   assert.match(r.body.error, /本体构建助手/);
 });
+
+test("本体构建助手的工具：save_benchmark_questions 写基准问题、run_ontology_checks 给检查条目与卡片（缺什么、回到第几步）；没开本体构建的 Agent 没有这两个工具", async () => {
+  const provider = (await app.request("/resources", "POST", { kind: "provider", name: "Scripted2", data: { protocol: "openai", baseUrl: model.base, model: "check-model", contextWindow: 32000, maxRetries: 0 }, secret: "k" })).body;
+  const mk = async (name: string, over: Record<string, unknown>) => (await app.request("/resources", "POST", { kind: "agent", name, data: { prompt: "p", providerId: provider.id, model: "check-model", memoryEnabled: false, status: "draft", ...over } })).body;
+  const builder = await mk("构建", { ontologyCreator: true });
+  const plain = await mk("普通", {});
+  const results: string[] = [];
+  let tools: string[] = [];
+  model.setScript("check-model", (i: ScriptInput) => {
+    tools = i.tools;
+    const n = i.toolResults.length;
+    if (!i.tools.includes("save_benchmark_questions")) return { text: "没有这个工具" };
+    if (n === 0) return { calls: [{ id: "call_save", name: "save_benchmark_questions", args: { questions: [{ input: "上周花了多少钱", metrics: ["spend"] }, { input: "上个月的获客成本", metrics: ["cac"] }, { input: "LTV", needsStored: true }] } }] };
+    if (n === 1) return { calls: [{ id: "call_check", name: "run_ontology_checks", args: {} }] };
+    results.push(...i.toolResults.map((r) => r.content));
+    return { text: "检查完了" };
+  });
+  const run = async (agentId: string) => {
+    const s = await app.request("/sessions", "POST", { agentId });
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "写基准问题并检查" });
+    return app.waitRun(r.body.runId);
+  };
+  const done = await run(builder.id);
+  assert.equal(done.status, "completed");
+  const strip = (x: string) => JSON.parse(x.replace(/^\s*\[step:[^\]]+\]\s*/, ""));
+  const saved = strip(results[0]);
+  assert.equal(saved.count, 3);
+  assert.deepEqual([saved.answerability.answerable, saved.answerability.total, saved.answerability.excluded], [1, 2, 1]);
+  const checks = strip(results[1]);
+  assert.equal(checks.card.type, "checklist");
+  assert.equal(checks.benchmark.rate, 0.5);
+  const bad = checks.items.find((x: any) => /获客成本/.test(x.text));
+  assert.ok(bad, JSON.stringify(checks.items));
+  assert.equal(bad.detail, "回到第 6 步：定口径");
+  assert.ok(checks.items.some((x: any) => x.id === "benchmark" && /1 \/ 2/.test(x.text) && /至少 80%/.test(x.detail)));
+  await run(plain.id);
+  assert.ok(!tools.includes("run_ontology_checks") && !tools.includes("save_benchmark_questions"));
+});

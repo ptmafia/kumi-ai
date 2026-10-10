@@ -54,6 +54,17 @@ export function textWidth(s: string): number {
   return Math.ceil(w);
 }
 
+/**
+ * 边的文字标签的底框（和画布同色）：画在所有连线之上，连线从框后面穿过，文字不会被压住。
+ * 标签字号是 micro（11px，按 textWidth 的 13px 估算等比缩小），框在标签点正上方（文字在曲线上方一点），左右各留 4px。
+ */
+export function edgeLabelBox(text: string, labelX: number, labelY: number): { x: number; y: number; w: number; h: number; cy: number } {
+  const w = Math.ceil((textWidth(text) * 11) / 13) + 8;
+  const h = 16;
+  const y = labelY - h;
+  return { x: Math.round(labelX - w / 2), y, w, h, cy: y + h / 2 };
+}
+
 export const nodeWidth = (n: Pick<GraphNode, "label" | "sub">) => Math.max(MIN_W, Math.min(MAX_W, Math.max(textWidth(n.label), textWidth(n.sub ?? "") * 0.85) + 28));
 
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

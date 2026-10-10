@@ -3,7 +3,7 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { NODE_H, fitView, graphLayout, textWidth, zoomAt, type GraphEdge, type GraphNode } from "./graphLayout";
+import { NODE_H, edgeLabelBox, fitView, graphLayout, textWidth, zoomAt, type GraphEdge, type GraphNode } from "./graphLayout";
 
 type View = { scale: number; x: number; y: number };
 
@@ -118,40 +118,37 @@ export function LinkGraph({ nodes, edges, onNode, onEdge, label }: { nodes: Grap
           </marker>
         </defs>
         <g transform={`translate(${v.x} ${v.y}) scale(${v.scale})`}>
+          {/* 先画全部连线，再画标签（带画布同色的底框），标签不会被别的连线压住 */}
           {layout.edges.map((e) => (
-            <g
-              key={e.id}
-              data-graph-hit
-              data-ontology-edge={e.id}
-              data-user-content
-              role="button"
-              tabIndex={0}
-              aria-label={e.note ? `${e.label} · ${e.note}` : e.label}
-              className="cursor-pointer outline-none [&:focus-visible_.edge-line]:stroke-[3] [&:hover_.edge-line]:stroke-[2.5]"
-              onClick={() => onEdge(e.id)}
-              onKeyDown={key(() => onEdge(e.id))}
-            >
+            <g key={e.id} data-graph-hit data-ontology-edge-line={e.id} className="cursor-pointer [&:hover_.edge-line]:stroke-[2.5]" onClick={() => onEdge(e.id)}>
               <path d={e.path} fill="none" strokeWidth={14} style={{ stroke: "transparent" }} />
               <path className="edge-line" d={e.path} fill="none" strokeWidth={1.5} strokeDasharray={e.dashed ? "5 4" : undefined} markerEnd="url(#onto-arrow)" style={{ stroke: "var(--ink-3)" }} />
-              <text
-                x={e.labelX}
-                y={e.labelY}
-                dy="-0.4em"
-                textAnchor="middle"
-                className="fill-ink-2 text-micro"
-                style={{
-                  paintOrder: "stroke",
-                  stroke: "var(--surface)",
-                  strokeWidth: 4,
-                  strokeLinejoin: "round",
-                }}
-              >
-                <title>{e.note ? `${e.label} · ${e.note}` : e.label}</title>
-                <tspan data-user-content>{clip(e.label, e.note ? 96 : 160)}</tspan>
-                {e.note && <tspan> · {e.note}</tspan>}
-              </text>
             </g>
           ))}
+          {layout.edges.map((e) => {
+            const shown = clip(e.label, e.note ? 96 : 160);
+            const b = edgeLabelBox(e.note ? `${shown} · ${e.note}` : shown, e.labelX, e.labelY);
+            return (
+              <g
+                key={e.id}
+                data-graph-hit
+                data-ontology-edge={e.id}
+                role="button"
+                tabIndex={0}
+                aria-label={e.note ? `${e.label} · ${e.note}` : e.label}
+                className="cursor-pointer outline-none [&:focus-visible_rect]:stroke-[1.5] [&:hover_rect]:stroke-[1.5]"
+                onClick={() => onEdge(e.id)}
+                onKeyDown={key(() => onEdge(e.id))}
+              >
+                <title>{e.note ? `${e.label} · ${e.note}` : e.label}</title>
+                <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={4} strokeWidth={0} style={{ fill: "var(--surface)", stroke: "var(--border-strong)" }} />
+                <text x={e.labelX} y={b.cy} dy="0.35em" textAnchor="middle" className="fill-ink-2 text-micro">
+                  <tspan data-user-content>{shown}</tspan>
+                  {e.note && <tspan> · {e.note}</tspan>}
+                </text>
+              </g>
+            );
+          })}
           {layout.nodes.map((n) => (
             <g
               key={n.id}

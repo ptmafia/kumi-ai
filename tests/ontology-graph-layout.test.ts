@@ -1,7 +1,7 @@
 // 关系图布局（计划 M1-10）：确定（与输入顺序无关）、节点不重叠、分层方向、环与自环、孤立节点、缩放适配。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fitView, graphLayout, overlaps, zoomAt, type GraphEdge, type GraphNode } from "../src/features/ontology/graphLayout.ts";
+import { edgeLabelBox, fitView, graphLayout, overlaps, zoomAt, type GraphEdge, type GraphNode } from "../src/features/ontology/graphLayout.ts";
 
 const N = (id: string, label = id, dashed = false): GraphNode => ({
   id,
@@ -83,4 +83,18 @@ test("缩放：适配容器不放大；以指针为中心缩放并限制范围",
   assert.deepEqual(z, { scale: 2, x: -100, y: -100 });
   assert.equal(zoomAt({ scale: 2.4, x: 0, y: 0 }, 2, 0, 0).scale, 2.5);
   assert.equal(zoomAt({ scale: 0.31, x: 0, y: 0 }, 0.5, 0, 0).scale, 0.3);
+});
+
+test("边的文字标签有同底色的底框：以标签点为中心，宽度按字数估算、中文更宽，框把文字整个盖住", () => {
+  const a = edgeLabelBox("包含 · 一对多", 300, 200);
+  assert.ok(a.x < 300 && a.x + a.w > 300, "水平居中在标签点上");
+  assert.equal(a.cy, a.y + a.h / 2);
+  assert.ok(a.h >= 16, "至少一行 micro 字高");
+  const wide = edgeLabelBox("包含包含包含", 0, 0);
+  const narrow = edgeLabelBox("abcabc", 0, 0);
+  assert.ok(wide.w > narrow.w, "中文比同字数的英文宽");
+  // 11px 的中文每字 11px，左右各留一点边
+  assert.ok(wide.w >= 6 * 11 + 8);
+  // 底框在标签点上方（文字在曲线上方一点），但仍盖住标签点附近的连线
+  assert.ok(a.y < 200 && a.y + a.h >= 196);
 });

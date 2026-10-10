@@ -21,6 +21,8 @@ const PAGES = [
   ["connections-skills", "/#/connections/skills"],
   ["connections-memory", "/#/connections/memory"],
   ["assets", "/#/assets"],
+  ["ontology", "/#/ontology"],
+  ["ontology-core", "/#/ontology/core"],
   ["apps", "/#/apps"],
   ["settings-models", "/#/settings/models"],
   ["settings-members", "/#/settings/members"],

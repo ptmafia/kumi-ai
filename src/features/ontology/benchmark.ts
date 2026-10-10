@@ -1,0 +1,52 @@
+/**
+ * 基准问题（计划 M2-6，GET /ontology/:id/benchmark）：总览「可以问的问题」优先用能回答的基准问题；发布确认框写可答率。
+ */
+import { useEffect, useState } from "react";
+import { api, post } from "@/api";
+import { t } from "@/lib/i18n";
+import { BENCHMARK_GATE, ratePct, type Answerability } from "../../../shared/ontology/answerability.ts";
+
+export type BenchmarkStatus = {
+  setId: string | null;
+  visible: boolean;
+  questions: { id: string; input: string; needsStored: boolean }[];
+  answerability: Answerability;
+  lastRun: { id: string; status: string; draft: boolean; total: number; done: number; passed: number; failed: number; passRate: number | null; createdAt: number; finishedAt: number | null } | null;
+};
+
+const enc = encodeURIComponent;
+export const loadBenchmark = (ref: string, draft: boolean) => api<BenchmarkStatus>(`/ontology/${enc(ref)}/benchmark${draft ? "?draft=1" : ""}`);
+export const runBenchmark = (ref: string, draft: boolean) => post<{ evalRunId: string; answerability: Answerability }>(`/ontology/${enc(ref)}/benchmark/run`, { draft });
+
+/** 能回答的基准问题（按评估集里的顺序）：总览「可以问的问题」用 */
+export function answerableQuestions(s: BenchmarkStatus | null | undefined): string[] {
+  if (!s?.visible) return [];
+  const ok = new Set(s.answerability.cases.filter((c) => c.status === "answerable").map((c) => c.caseId));
+  return s.questions.filter((q) => ok.has(q.id)).map((q) => q.input);
+}
+
+/** 发布确认框里的一行：「基准问题：11 / 12 道能回答（92%）· 另有 1 道同意存储后可答」；没有题时 null */
+export function benchmarkLine(s: BenchmarkStatus | null | undefined): { text: string; low: boolean } | null {
+  const a = s?.answerability;
+  if (!a || a.rate === null) return null;
+  const head = t("基准问题：{answerable} / {total} 道能回答（{rate}）", { answerable: a.answerable, total: a.total, rate: ratePct(a.rate) });
+  const tail = a.excluded ? t(" · 另有 {n} 道同意存储后可答", { n: a.excluded }) : "";
+  return { text: head + tail, low: a.rate < BENCHMARK_GATE };
+}
+
+/** 总览用：这个本体能回答的基准问题（已发布的看已发布定义，没发布过看草稿）；读不到时是 undefined（退回按定义举例） */
+export function useBenchmarkQuestions(ref: string | null | undefined, published: boolean): string[] | undefined {
+  const [list, setList] = useState<string[] | undefined>(undefined);
+  useEffect(() => {
+    if (!ref) return;
+    let live = true;
+    loadBenchmark(ref, !published).then(
+      (s) => live && setList(answerableQuestions(s)),
+      () => live && setList(undefined),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ref, published]);
+  return list;
+}

@@ -14,6 +14,7 @@ import { integrationIssues, integrationPrefill, issueText, metricBumps, missingI
 import { go } from "@/app/useRoute";
 import { openIntegrationAssistant } from "@/features/connections/integrations/api";
 import { LoadFailed } from "./parts";
+import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
 import type { OntologyDetail, PublishCheck } from "./types";
 
 /**
@@ -51,6 +52,12 @@ export function PublishDialog({
     loadPublishCheck(ref).then(setCheck, (e) => setLoadError((e as Error).message));
   };
   useEffect(load, [ref, current.data.draftHash]);
+  /** 基准问题的可答率（草稿）：确认框里写一行，没过的题在问题 / 提醒清单里（计划 M2-6） */
+  const [bench, setBench] = useState<BenchmarkStatus | null>(null);
+  useEffect(() => {
+    loadBenchmark(ref, true).then(setBench, () => setBench(null));
+  }, [ref, current.data.draftHash]);
+  const benchText = benchmarkLine(bench);
   const problems = blocked ?? check?.problems ?? [];
   const canGo = !!check && check.ok && !blocked;
   const publish = async () => {
@@ -96,6 +103,11 @@ export function PublishDialog({
             <Spinner label={t("正在检查…")} />
           ) : problems.length ? (
             <>
+              {benchText && (
+                <p data-ontology-benchmark-rate className="m-0 text-ui text-ink">
+                  {benchText.text}
+                </p>
+              )}
               {missingIntegrationsLine(ints.missing) && (
                 <p data-ontology-missing-integrations className="m-0 text-ui text-ink">
                   {missingIntegrationsLine(ints.missing)}
@@ -108,6 +120,11 @@ export function PublishDialog({
               <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
                 {publishHeadline(check)}
               </p>
+              {benchText && (
+                <p data-ontology-benchmark-rate className={benchText.low ? "m-0 text-ui text-warn-fg" : "m-0 text-ui text-ink-2"}>
+                  {benchText.text}
+                </p>
+              )}
               <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} hideSummary />
               {bumps.length > 0 && (
                 <Block title={t("口径变化")}>

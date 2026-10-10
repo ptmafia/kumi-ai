@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
 import { loadOntology, loadOverview } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
+import { useBenchmarkQuestions } from "./benchmark";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
 import { LoadFailed, SectionHead, StatusLine } from "./parts";
 import { NewScenarioDialog } from "./NewScenarioDialog";
@@ -55,6 +56,8 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
     loadOntology("core").then(setCoreDetail, () => setCoreDetail(null));
   }, [!!overview?.core, coreV, coreUpdated]); // eslint-disable-line react-hooks/exhaustive-deps
   const core = overview?.core ?? null;
+  /** 能回答的基准问题：「可以问的问题」优先列它们（计划 M2-6） */
+  const benchmarks = useBenchmarkQuestions(coreDetail ? "core" : null, (coreDetail?.data.v ?? 0) > 0);
   const coreEmpty = !!core && summaryStatus(core).key === "empty";
   const scenarios = overview ? filterScenarios(overview.scenarios, { q, mine: scope === "mine", userId: data.user.id }) : [];
   const hasScenarios = !!overview?.scenarios.length;
@@ -105,7 +108,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
           />
         ) : (
           <>
-            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} />}
+            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} benchmarks={benchmarks} />}
             <CoreCard core={core} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
               <SectionHead title={t("场景")} description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")} />

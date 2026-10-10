@@ -526,13 +526,15 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
 }
 
 /**
- * 3–5 个「可以问的问题」：有基准问题就用基准问题（最多 5 个）；没有就按指标和维度生成，跳过暂不可算的指标，每个问题用不同的指标：
+ * 3–5 个「可以问的问题」：能回答的基准问题优先（最多 5 个，不到 3 个时按定义补齐）；没有就按指标和维度生成，跳过暂不可算的指标，每个问题用不同的指标：
  * 有平台维度的比率指标「最近 7 天各平台的 ROAS（平台口径）是多少？」；有人工维护类型维度的「各营销活动的花费分别是多少？」；
  * 百分比指标「上个月的新客复购率是多少？」；按周的我方口径指标「最近 4 周每周的订单数怎么变化？」；对照口径「A 和 B 差多少？」。
  */
 export function sampleQuestions(def: OntologyDef, o: { benchmarks?: string[]; available?: (name: string) => boolean; core?: OntologyDef | null } = {}): string[] {
-  const bench = (o.benchmarks ?? []).map((x) => x.trim()).filter(Boolean);
-  if (bench.length) return bench.slice(0, 5);
+  const bench = [...new Set((o.benchmarks ?? []).map((x) => x.trim()).filter(Boolean))];
+  if (bench.length >= 3) return bench.slice(0, 5);
+  // 基准问题不到 3 个：排在前面，再按定义补到 3 个（计划 M2-6）
+  if (bench.length) return [...bench, ...sampleQuestions(def, { ...o, benchmarks: [] }).filter((x) => !bench.includes(x))].slice(0, Math.max(3, bench.length));
   const core = o.core ?? null;
   const metrics = (def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => (o.available ? o.available(m.name) : !m.attribution));
   const used = new Set<string>();

@@ -2,6 +2,8 @@
 // 多个任务并行追加：只在末尾追加，不重排。
 const dict: Record<string, string> = {
   // ── M2-6：基准问题与发布门槛 ──
+  "基准问题：{answerable} / {total} 道能回答（{rate}）": "Benchmark questions: {answerable} of {total} can be answered ({rate})",
+  " · 另有 {n} 道同意存储后可答": " · {n} more after data storage consent",
   "这个 Agent 已经关了本体构建，请重新运行": "This agent no longer has Ontology builder turned on. Run it again.",
   "套模板与对字段": "Apply the template and match fields",
   "定口径": "Settle the definitions",

@@ -8,6 +8,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { joinList, t } from "@/lib/i18n";
 import type { ChangeOp, OntologyDef } from "../../../../shared/ontology/types.ts";
 import { BusinessSummary } from "../BusinessSummary";
+import { useBenchmarkQuestions } from "../benchmark";
 import { sourceName } from "../readable";
 import { loadVersions } from "../api";
 import { DraftDiff } from "../DraftDiff";
@@ -49,6 +50,8 @@ export function OverviewTab({
   useEffect(() => {
     loadVersions(ref).then(setVersions, () => setVersions([]));
   }, [ref, detail.data.v]);
+  /** 能回答的基准问题：「可以问的问题」优先列它们（计划 M2-6） */
+  const benchmarks = useBenchmarkQuestions(ref, detail.data.v > 0);
 
   if (status.key === "empty")
     return (
@@ -92,7 +95,7 @@ export function OverviewTab({
   ];
   return (
     <div className="flex flex-col gap-6">
-      <BusinessSummary def={detail.data.published ?? detail.data.draft} core={coreDef} agents={detail.boundAgents} published={detail.data.v > 0} />
+      <BusinessSummary def={detail.data.published ?? detail.data.draft} core={coreDef} agents={detail.boundAgents} published={detail.data.v > 0} benchmarks={benchmarks} />
       <ul aria-label={t("计数")} className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-5">
         {stats.map((s) => (
           <li key={s.tab}>

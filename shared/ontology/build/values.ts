@@ -6,6 +6,12 @@
 
 export type Cell = string | number | boolean | null;
 
+// ---------------------------------------------------------------- 空值
+
+const BLANK_WORDS = new Set(["", "-", "--", "—", "n/a", "na", "null", "none", "无", "（空）", "(空)", "#n/a"]);
+/** 空单元格：空串、空白，以及表格里常见的占位「- / — / N/A / null / 无」（画像算空值；上传导入当没填） */
+export const isBlankCell = (v: Cell | undefined): boolean => v === null || v === undefined || (typeof v === "string" && BLANK_WORDS.has(v.trim().toLowerCase()));
+
 // ---------------------------------------------------------------- 数字
 
 export type NumberLike = {

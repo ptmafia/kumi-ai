@@ -12,7 +12,7 @@ import { nameLooksPersonal } from "../classify.ts";
 import { maskPii } from "../pii.ts";
 import { applyMap } from "../map-expr.ts";
 import type { MapExpr, PiiLevel, PropertyType } from "../types.ts";
-import { formatOf, parseBooleanLike, parseDateLike, parseNumberLike, TOTAL_LABEL, type Cell, type DateFormat, type FormatTag } from "./values.ts";
+import { formatOf, isBlankCell, parseBooleanLike, parseDateLike, parseNumberLike, TOTAL_LABEL, type Cell, type DateFormat, type FormatTag } from "./values.ts";
 
 export type BuildNote = { message: string; params?: Params };
 
@@ -156,7 +156,8 @@ const textOf = (v: Cell) => (v === null ? "" : String(v));
 /** 一列的画像。values 已去掉合计行；rowNos 是对应的数据行号 */
 export function profileColumn(column: string, index: number, values: Parsed[], o: { duplicateOf?: string; samples?: number; typeName?: string } = {}): ColumnProfile {
   const count = values.length;
-  const present = values.filter((v) => v.raw !== null && !(typeof v.raw === "string" && v.raw.trim() === ""));
+  // 「- / — / N/A」这类占位也算空（values.ts 的 isBlankCell）
+  const present = values.filter((v) => !isBlankCell(v.raw));
   const nulls = count - present.length;
   const unit = unitOf(column);
   const dateName = DATE_NAME.test(column) && !MONEY_NAME.test(column);

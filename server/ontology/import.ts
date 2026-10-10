@@ -25,38 +25,27 @@ import {
   IMPORT_ERROR_SAMPLES,
   IMPORT_MAX_ROWS,
   IMPORT_PREVIEW_ROWS,
+  activeMapping,
   consentText,
   convertRow,
   isBlank,
-  mappingIssues,
-  mappingOf,
+  isBlockingProblem,
   piiColumnsOf,
-  profileColumns,
-  suggestMapping,
+  sensitiveColumns,
   type Cell,
-  type ColumnProfile,
   type ConsentScope,
   type ConsentText,
   type ImportFileRef,
   type ImportMapping,
-  type MappingIssue,
-  type MappingSuggester,
-  type MappingSuggestion,
   type PiiColumn,
 } from "../../shared/ontology/import.ts";
+import { checkMapping, suggestColumnMapping, type ColumnSuggestion, type MappingProblem } from "../../shared/ontology/build/column-map.ts";
+import { profileTable, type BuildNote, type TableProfile } from "../../shared/ontology/build/profile.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type CatType, type InstanceRuntime } from "./catalog.ts";
 import { checkObject, insertObject, typeOrFail, updateObject } from "./objects.ts";
 import { normalizeObject, valueHash } from "./normalize.ts";
 import { consentCoverage, grantConsent, isConsentOwner } from "./consents.ts";
-
-// ---------------------------------------------------------------- 映射建议（M2-3 提交后换成它的通用实现）
-
-let suggester: MappingSuggester = suggestMapping;
-/** 换掉映射建议的实现（M2-3 的 server/ontology/build/ 在加载时调用）；签名见 shared/ontology/import.ts 的 MappingSuggester */
-export function useMappingSuggester(fn: MappingSuggester): void {
-  suggester = fn;
-}
 
 // ---------------------------------------------------------------- 读文件
 
@@ -115,6 +104,29 @@ export async function importTarget(ctx: Context, type: string): Promise<ImportTa
 const activeProps = (t: ObjectTypeDef) => t.properties.filter((p) => !p.retired);
 const isAuto = (t: ObjectTypeDef) => t.primaryKey.length === 1 && t.primaryKey[0] === AUTO_KEY;
 
+// ---------------------------------------------------------------- 画像与映射（M2-3 的 build/：profileTable / suggestColumnMapping / checkMapping）
+
+export type ImportProblem = MappingProblem & { blocking: boolean };
+type Analysis = { profile: TableProfile; columns: ColumnSuggestion[]; notes: BuildNote[]; mapping: ImportMapping; problems: ImportProblem[]; pii: PiiColumn[]; skip: Set<number> };
+
+/** 映射里空串当「不导入」；没写到的列也当不导入 */
+const cleanMapping = (columns: string[], m: ImportMapping): ImportMapping => ({ ...Object.fromEntries(columns.map((c) => [c, null])), ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "string" && v.trim() ? v.trim() : null])) });
+
+/**
+ * 一份文件对一个类型：画像、映射建议（没给映射就用建议的）、映射检查、个人信息列。
+ * 画像认出的敏感信息列（健康、宗教……）不管映射成什么都不导入；合计行跳过。
+ */
+function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping): Analysis {
+  const table = { columns: f.columns, rows: f.rows.slice(0, IMPORT_MAX_ROWS) };
+  const profile = profileTable(table, { samples: 3, typeName: tg.ct.name });
+  const suggestion = suggestColumnMapping(table, tg.ct.def, { samples: 3, profile });
+  const mapping = cleanMapping(f.columns, given ?? suggestion.mapping);
+  for (const c of sensitiveColumns(profile)) mapping[c] = null;
+  const check = checkMapping(table, tg.ct.def, activeMapping(mapping), { profile });
+  const problems = check.problems.map((p) => ({ ...p, blocking: isBlockingProblem(p) }));
+  return { profile, columns: suggestion.columns, notes: suggestion.notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
+}
+
 // ---------------------------------------------------------------- 逐行评估（预览与执行共用）
 
 export type RowError = { row: number; message: string; params?: Params; column?: string };
@@ -139,14 +151,14 @@ const emptyRow = (r: Record<string, Cell>) => Object.values(r).every((v) => isBl
  * 评估一批行（不写库）：转换 → 规范化与字段校验 → 主键 → 已有实例（按主键）→ 约束。
  * seenKeys：文件里已经出现过的主键（同一主键出现两次，后一行算错误）。
  */
-async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, rows: Record<string, Cell>[], offset: number, seenKeys: Map<string, number>): Promise<RowEval[]> {
+async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, rows: Record<string, Cell>[], offset: number, seenKeys: Map<string, number>, skip: Set<number> = new Set()): Promise<RowEval[]> {
   const def = tg.ct.def;
   const props = new Map(activeProps(def).map((p) => [p.name, p]));
   const out: RowEval[] = [];
   const prepared: { i: number; value: Record<string, unknown>; key: string | null; oid: string | null }[] = [];
   for (let j = 0; j < rows.length; j++) {
     const i = offset + j;
-    if (emptyRow(rows[j])) {
+    if (emptyRow(rows[j]) || skip.has(i)) {
       out[j] = { row: rowNo(i), action: "skip", key: null, oid: null, value: {}, errors: [], warnings: [] };
       continue;
     }
@@ -225,10 +237,12 @@ export type PiiInfo = {
 export type ImportPreview = {
   file: { name: string; sheet?: string; sheets?: string[]; rows: number; columns: string[] };
   type: { name: string; title: string; ontologyId: string; ontologyTitle: string; primaryKey: string[]; titleProperty: string; properties: { name: string; title: string; type: string; required: boolean; pii: string; key: boolean }[] };
-  profiles: ColumnProfile[];
-  suggestions: MappingSuggestion[];
+  /** 每一列：画像出来的类型、候选属性（得分与理由）、建议、问题、像不像个人信息、样例（个人信息已打码）——M2-3 的 ColumnSuggestion */
+  columns: ColumnSuggestion[];
+  notes: BuildNote[];
   mapping: ImportMapping;
-  mappingIssues: MappingIssue[];
+  /** 映射的问题（M2-3 的 checkMapping）；blocking 的挡住整次导入，其余只提醒 */
+  problems: ImportProblem[];
   preview: { row: number; action: RowAction; value: Record<string, unknown>; errors: RowError[]; warnings: RowError[] }[];
   counts: ImportCounts;
   errors: RowError[];
@@ -245,8 +259,7 @@ async function ownerName(workspaceId: string): Promise<string> {
   return (await repo(Users).findOne({ where: { id: m.userId }, select: { id: true, name: true } }))?.name ?? "";
 }
 
-async function piiInfo(ctx: Context, tg: ImportTarget, mapping: ImportMapping, profiles: ColumnProfile[], file: string, rows: number): Promise<PiiInfo> {
-  const columns = piiColumnsOf(mapping, tg.ct.def, profiles);
+async function piiInfo(ctx: Context, tg: ImportTarget, columns: PiiColumn[], file: string, rows: number): Promise<PiiInfo> {
   const needsConsent = columns.length > 0;
   const scope = consentScopeOf(tg, columns, { file, rows });
   return { columns, needsConsent, owner: isConsentOwner(ctx), ownerName: needsConsent ? await ownerName(ctx.workspaceId) : "", text: needsConsent ? consentText(scope, columns, tg.ontologyTitle) : [] };
@@ -280,12 +293,10 @@ export async function previewImport(ctx: Context, input: ImportInput, o: { sessi
   const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: o.sessionId });
   const tooMany = f.total > IMPORT_MAX_ROWS;
   const rows = f.rows.slice(0, IMPORT_MAX_ROWS);
-  const profiles = profileColumns(f.columns, rows);
-  const suggestions = suggester(profiles, tg.ct.def);
-  const mapping = input.mapping ? cleanMapping(input.mapping) : mappingOf(suggestions);
-  const issues = mappingIssues(f.columns, mapping, tg.ct.def);
-  const blocking = issues.some((i) => i.code !== "missing_required");
-  const evals = blocking ? [] : await evaluate(ctx, tg, mapping, rows, 0, new Map());
+  const a = analyze(tg, f, input.mapping);
+  const mapping = a.mapping;
+  const blocking = a.problems.some((x) => x.blocking);
+  const evals = blocking ? [] : await evaluate(ctx, tg, mapping, rows, 0, new Map(), a.skip);
   const def = tg.ct.def;
   const props = activeProps(def);
   const n = Math.min(Math.max(1, o.previewRows ?? IMPORT_PREVIEW_ROWS), 100);
@@ -300,22 +311,19 @@ export async function previewImport(ctx: Context, input: ImportInput, o: { sessi
       titleProperty: def.titleProperty,
       properties: props.map((p) => ({ name: p.name, title: p.title || p.name, type: p.type, required: !!p.required, pii: p.pii ?? "none", key: def.primaryKey.includes(p.name) })),
     },
-    profiles,
-    suggestions,
+    columns: a.columns,
+    notes: a.notes,
     mapping,
-    mappingIssues: issues,
+    problems: a.problems,
     preview: evals.slice(0, n).map((r) => ({ row: r.row, action: r.action, value: maskRecord(props, r.value), errors: r.errors, warnings: r.warnings })),
     counts: tally(evals),
     errors: evals.flatMap((r) => r.errors).slice(0, IMPORT_ERROR_SAMPLES),
-    pii: await piiInfo(ctx, tg, mapping, profiles, f.name, Math.min(f.total, IMPORT_MAX_ROWS)),
+    pii: await piiInfo(ctx, tg, a.pii, f.name, Math.min(f.total, IMPORT_MAX_ROWS)),
     tooMany,
     limits: { maxRows: IMPORT_MAX_ROWS, previewRows: n },
     importArgs: { file: input.file, type: tg.ct.name, mapping, ...(input.sheet ? { sheet: input.sheet } : {}) },
   };
 }
-
-/** 映射里空串当「不导入」 */
-const cleanMapping = (m: ImportMapping): ImportMapping => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "string" && v.trim() ? v.trim() : null]));
 
 // ---------------------------------------------------------------- 导入记录
 
@@ -409,11 +417,11 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
   const tg = await importTarget(ctx, input.type);
   const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: input.sessionId });
   assertRowLimit(f);
-  const mapping = cleanMapping(input.mapping ?? mappingOf(suggester(profileColumns(f.columns, f.rows), tg.ct.def)));
-  const issues = mappingIssues(f.columns, mapping, tg.ct.def).filter((i) => i.code !== "missing_required");
-  if (issues.length) throw new ApiError(400, issues[0].message, { params: issues[0].params, code: "import_mapping", details: { issues } });
-  const profiles = profileColumns(f.columns, f.rows);
-  const pii = piiColumnsOf(mapping, tg.ct.def, profiles);
+  const a = analyze(tg, f, input.mapping);
+  const mapping = a.mapping;
+  const issues = a.problems.filter((x) => x.blocking);
+  if (issues.length) throw new ApiError(400, issues[0].note.message, { params: issues[0].note.params, code: "import_mapping", details: { problems: issues } });
+  const pii = a.pii;
   const t = now();
   const run: ImportRun = {
     id: newId("oi"),
@@ -443,7 +451,7 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
     } else {
       run.status = "pending_consent";
       await saveRun(run, ctx.workspaceId, true);
-      const notified = await requestOwnerSetup(ctx, { assetId: tg.ct.ontologyId, data: { topic: "ontology_consent", name: run.typeTitle, file: f.name, rows: f.total, importId: run.id } });
+      const notified = await requestOwnerSetup(ctx, { assetId: tg.ct.ontologyId, data: { topic: "ontology_consent", assetKind: "ontology", name: run.typeTitle, file: f.name, rows: f.total, importId: run.id } });
       await audit(ctx, "ontology.data_import.request", tg.ct.ontologyId, { importId: run.id, type: run.type, rows: f.total, columns: pii.map((c) => c.column) });
       return { run: (await withNames([run]))[0], waiting: true, notified };
     }
@@ -467,7 +475,7 @@ export async function approveImport(ctx: Context, id: string, o: { wait?: boolea
   const who = await requesterCtx(ctx.workspaceId, run.requestedBy);
   const tg = await importTarget(who, run.type);
   const f = await readImportFile(who, run.file.ref, { sheet: run.file.sheet });
-  const pii = piiColumnsOf(run.mapping, tg.ct.def, profileColumns(f.columns, f.rows.slice(0, IMPORT_MAX_ROWS)));
+  const pii = analyze(tg, f, run.mapping).pii;
   const claimed = await repo(OntoSyncRuns).update({ workspaceId: ctx.workspaceId, id, status: "pending_consent" }, { status: "running" });
   if (!claimed.affected) fail(409, "这次导入已经处理过了");
   const consent = await grantConsent(ctx, consentScopeOf(tg, pii, { file: f.name, rows: f.total, importId: id }), consentText(consentScopeOf(tg, pii, { file: f.name, rows: f.total }), pii, tg.ontologyTitle));
@@ -507,7 +515,8 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
   assertRowLimit(f);
   const def = tg.ct.def;
   // 个人信息：执行时再核一次（映射或类型可能变了）——有没被同意覆盖的个人信息列就停下
-  const pii = piiColumnsOf(run.mapping, def, profileColumns(f.columns, f.rows));
+  const a = analyze(tg, f, run.mapping);
+  const pii = a.pii;
   const cov = await consentCoverage(ctx.workspaceId);
   const uncovered = pii.filter((c) => !cov.covers(tg.ct.ontologyId, def.name, c.property));
   if (uncovered.length) {
@@ -517,15 +526,15 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
   }
   // 已写过的主键（续传时，前面批次的主键要算进「文件里重复」的判断）
   const seen = new Map<string, number>();
-  if (run.cursor > 0) await evaluate(ctx, tg, run.mapping, f.rows.slice(0, run.cursor), 0, seen).catch(() => []);
+  if (run.cursor > 0) await evaluate(ctx, tg, a.mapping, f.rows.slice(0, run.cursor), 0, seen, a.skip).catch(() => []);
   try {
     for (let start = run.cursor; start < f.rows.length; start += IMPORT_BATCH_ROWS) {
       const batch = f.rows.slice(start, start + IMPORT_BATCH_ROWS);
-      const evals = await evaluate(ctx, tg, run.mapping, batch, start, seen);
+      const evals = await evaluate(ctx, tg, a.mapping, batch, start, seen, a.skip);
       for (const e of evals) {
         if (e.action === "create" || e.action === "update") {
           try {
-            if (e.action === "update" && e.oid) await updateObject(ctx, tg.rt, e.oid, convertRow(batch[e.row - 2 - start], run.mapping, new Map(activeProps(def).map((p) => [p.name, p])), tg.timezone), { via: { import: id } });
+            if (e.action === "update" && e.oid) await updateObject(ctx, tg.rt, e.oid, convertRow(batch[e.row - 2 - start], a.mapping, new Map(activeProps(def).map((p) => [p.name, p])), tg.timezone), { via: { import: id } });
             else await insertObject(ctx, tg.rt, tg.ct.name, e.value, { via: { import: id } });
             run.counts[e.action]++;
           } catch (err) {

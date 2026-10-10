@@ -176,10 +176,10 @@ test("按主键更新：改了的更新、没变的不动；修改映射（跳�
   assert.equal(d11.start_date, "2026-11-01", "没映射的属性保留原值");
   // 映射问题：缺主键、两列对一个属性 → 预览写明、导入拒绝
   const bad = await preview({ file, type: "marketing_initiative", mapping: { 活动名称: "name", 预算: "name" } });
-  assert.deepEqual(bad.body.mappingIssues.map((i: any) => i.code).sort(), ["duplicate_property", "missing_key"]);
+  assert.deepEqual(bad.body.problems.filter((i: any) => i.blocking).map((i: any) => i.code).sort(), ["duplicate", "required"]);
   const rej = await doImport({ file, type: "marketing_initiative", mapping: { 活动名称: "name" } });
   assert.equal(rej.status, 400);
-  assert.match(rej.body.error, /主键/);
+  assert.match(rej.body.error, /必填/);
 });
 
 test("TSV、XLSX（Excel 日期序号）、JSON；自动主键的类型只新增；不是表格、没有数据、没有这个类型都拒绝", async () => {
@@ -283,7 +283,7 @@ test("个人信息：所有者导入要勾同意；同意记录写明列与行�
   assert.equal(p.body.preview[0].value.email, "m***@example.com", "预览打码");
   assert.equal(p.body.preview[0].value.real_name, "***");
   assert.ok(!JSON.stringify(p.body).includes("王小美"));
-  assert.ok(p.body.profiles.find((x: any) => x.column === "联系电话").looksPersonal);
+  assert.ok(p.body.columns.find((x: any) => x.column === "联系电话").pii, "画像（M2-3）认出像个人信息");
   const no = await doImport(p.body.importArgs);
   assert.equal(no.status, 400);
   assert.equal(no.body.code, "import_consent_required");
@@ -320,7 +320,7 @@ test("个人信息：所有者导入要勾同意；同意记录写明列与行�
 });
 
 test("个人信息：成员发起 → 等待同意、通知所有者；所有者同意后按发起人导入；拒绝则作废", async () => {
-  const editor = await app.addMember("editor", "editor-b");
+  const editor = await app.addMember("editor", "editor-b" as "editor");
   const file = await csv("达人2.csv", "账号,昵称,邮箱\n789,小红,hong@example.com\n", editor);
   const p = await preview({ file, type: "influencer" }, editor);
   assert.equal(p.body.pii.owner, false);
@@ -356,7 +356,7 @@ test("撤回同意：这些属性的值从全部实例里清掉；之后发布�
   const list = await app.request("/ontology/consents");
   const active = list.body.consents.filter((c: any) => !c.revokedAt && c.scope.type === "influencer");
   assert.ok(active.length >= 2);
-  const editor = await app.addMember("editor", "editor-c");
+  const editor = await app.addMember("editor", "editor-c" as "editor");
   assert.equal((await app.request(`/ontology/consents/${active[0].id}/revoke`, "POST", {}, editor)).status, 403);
   // 撤回一部分：别的同意还覆盖着这些属性 → 不清；全部撤回 → 清掉
   let last: any = null;

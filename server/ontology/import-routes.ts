@@ -95,7 +95,7 @@ export async function handleOntologyImportApi(req: IncomingMessage, res: ServerR
       const a = await getOntology(ctx, b.ontology, { need: "edit" });
       const t = draftType(ontologyData(a).draft, b.type);
       if (!t) fail(400, "没有人工维护的类型「{type}」", { type: b.type });
-      const sent = await requestOwnerSetup(ctx, { assetId: a.id, data: { topic: "ontology_consent", name: t!.title || t!.name, type: t!.name } });
+      const sent = await requestOwnerSetup(ctx, { assetId: a.id, data: { topic: "ontology_consent", assetKind: "ontology", name: t!.title || t!.name, type: t!.name } });
       h.send(res, { sent });
       return true;
     }

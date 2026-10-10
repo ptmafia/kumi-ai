@@ -166,3 +166,14 @@ test("noteText：参数里的词一起翻，英文列表用逗号", async () => 
   assert.equal(noteText(n, "en"), "2 values differ from the rest of the column and can't be read as number (rows 3, 4)");
   assert.equal(noteText(n, "ja"), "2 個の値がこの列のほかの値と異なり、数値として読めません（3、4 行目）");
 });
+
+test("占位的空值（- / — / N/A / 无）算空，不把整列拉成文字", async () => {
+  const p = profileTable({ columns: ["预算"], rows: [{ 预算: "¥50,000" }, { 预算: "30000元" }, { 预算: "—" }, { 预算: "N/A" }, { 预算: "100" }, { 预算: "很多" }, { 预算: 1 }] });
+  const c = p.columns[0];
+  assert.equal(c.nulls, 2);
+  assert.equal(c.kind, "currency");
+  assert.equal(c.mismatched, 1);
+  const { isBlankCell } = await import("../shared/ontology/build/values.ts");
+  assert.ok(["", " ", "-", "—", "n/a", "无", null].every((v) => isBlankCell(v)));
+  assert.ok(![0, "0", "很多"].some((v) => isBlankCell(v)));
+});

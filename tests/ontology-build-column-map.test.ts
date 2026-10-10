@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readTable } from "../server/engine/tabular.ts";
-import { suggestColumnMapping, checkMapping, reportVocabulary, typeFit } from "../shared/ontology/build/column-map.ts";
+import { suggestColumnMapping, checkMapping, reportVocabulary, typeFit, optionMatcher, ROW_LEVEL_PROBLEMS } from "../shared/ontology/build/column-map.ts";
 import { dtcCore } from "./helpers/ontology-live.ts";
 
 const csv = (text: string) => {
@@ -108,6 +108,18 @@ test("检查给定的映射：不存在的列 / 属性、两列对一个属性�
   assert.equal(pii.ok, true, "个人信息不挡映射，挡的是导入前的所有者确认");
   assert.equal(pii.piiColumns.length, 1);
   assert.ok(pii.problems.some((p) => p.severity === "warn" && p.note.message.includes("没标成个人信息")));
+  // 每个问题带 code：上传导入（§F.2）按它区分挡住整次导入的、和只影响个别行的（ROW_LEVEL_PROBLEMS）
+  assert.deepEqual([...new Set(bad.problems.map((p) => p.code))].sort(), ["duplicate", "required", "type", "unknown_column", "unknown_property"]);
+  assert.ok(pii.problems.some((p) => p.code === "pii"));
+});
+
+test("选项匹配：值、标题不分大小写，平台认常见别名；只影响个别行的问题是 options / unique", () => {
+  const m = optionMatcher([{ value: "online", label: "线上" }, { value: "meta", label: "Meta" }]);
+  assert.equal(m("线上"), "online");
+  assert.equal(m("ONLINE"), "online");
+  assert.equal(m("Facebook"), "meta");
+  assert.equal(m("线下"), null);
+  assert.deepEqual([...ROW_LEVEL_PROBLEMS].sort(), ["options", "unique"]);
 });
 
 test("周报的受限词表：指标 + 分组方式；按词表给周报列提建议", () => {

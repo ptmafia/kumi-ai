@@ -53,7 +53,14 @@ export type ColumnSuggestion = {
   samples?: string[];
 };
 
-export type MappingProblem = { column?: string; property?: string; note: BuildNote; severity?: "error" | "warn" };
+/**
+ * code（checkMapping 给）：哪一类问题——unknown_column / unknown_property / duplicate / required，或者列对属性的
+ * type / options / unique / pii / empty。上传导入（§F.2）按它区分：unique / options 只影响个别行，逐行校验时拦下那几行即可，不挡整次导入。
+ */
+export type MappingProblem = { column?: string; property?: string; note: BuildNote; severity?: "error" | "warn"; code?: MappingProblemCode };
+export type MappingProblemCode = "unknown_column" | "unknown_property" | "duplicate" | "required" | "type" | "options" | "unique" | "pii" | "empty";
+/** 只影响个别行的问题（逐行校验会拦下那几行）：上传导入不因它们挡住整次导入 */
+export const ROW_LEVEL_PROBLEMS: readonly MappingProblemCode[] = ["options", "unique"];
 
 export type MappingSuggestion = {
   /** 目标类型名（周报核对时是 "report"） */
@@ -199,7 +206,8 @@ const OPTION_ALIASES: Record<string, string[]> = {
   tiktok: ["tiktok", "抖音", "ティックトック"],
 };
 
-function optionMatcher(options: SelectOption[]): (v: string) => string | null {
+/** 选项匹配：值或标题（规范化后）对上就返回选项的值；平台选项认常见别名。上传导入整理单选值也用它 */
+export function optionMatcher(options: SelectOption[]): (v: string) => string | null {
   const map = new Map<string, string>();
   for (const o of options) {
     map.set(normalizeHeader(o.value), o.value);
@@ -445,20 +453,20 @@ export function checkMapping(
     const col = profile.columns.find((c) => c.column === column);
     const cand = cands.find((c) => c.id === id);
     if (!col) {
-      problems.push({ column, severity: "error", note: { message: msg("表里没有「{column}」这一列"), params: { column } } });
+      problems.push({ column, severity: "error", code: "unknown_column", note: { message: msg("表里没有「{column}」这一列"), params: { column } } });
       continue;
     }
     if (!cand) {
-      problems.push({ column, property: id, severity: "error", note: { message: msg("「{name}」不在可选的属性里"), params: { name: id } } });
+      problems.push({ column, property: id, severity: "error", code: "unknown_property", note: { message: msg("「{name}」不在可选的属性里"), params: { name: id } } });
       continue;
     }
-    if (seen.has(id)) problems.push({ column, property: id, severity: "error", note: { message: msg("「{a}」和「{b}」都对到了「{title}」，只能留一列"), params: { a: seen.get(id)!, b: column, title: cand.title } } });
+    if (seen.has(id)) problems.push({ column, property: id, severity: "error", code: "duplicate", note: { message: msg("「{a}」和「{b}」都对到了「{title}」，只能留一列"), params: { a: seen.get(id)!, b: column, title: cand.title } } });
     seen.set(id, column);
     // 名字对不上不算问题（人可以决定）；类型、取值、唯一、个人信息照样检查
-    for (const x of scorePair(table, totals, col, cand, true).conflicts) problems.push({ column, property: id, severity: x.severity, note: x.note });
+    for (const x of scorePair(table, totals, col, cand, true).conflicts) problems.push({ column, property: id, severity: x.severity, code: x.category, note: x.note });
   }
   const mapped = new Set(Object.entries(mapping).filter(([column]) => profile.columns.some((c) => c.column === column)).map(([, id]) => id));
-  for (const c of cands) if (c.required && !mapped.has(c.id)) problems.push({ property: c.id, severity: "error", note: { message: msg("「{title}」是必填的，表里没找到对应的列"), params: { title: c.title } } });
+  for (const c of cands) if (c.required && !mapped.has(c.id)) problems.push({ property: c.id, severity: "error", code: "required", note: { message: msg("「{title}」是必填的，表里没找到对应的列"), params: { title: c.title } } });
   const piiColumns = suggestColumnMapping(table, target, { profile }).piiColumns.filter((p) => p.column && p.column in mapping);
   const blocking = problems.some((p) => p.severity === "error");
   return { ok: !blocking, problems, piiColumns };

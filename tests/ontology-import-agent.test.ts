@@ -196,7 +196,7 @@ test("映射有问题：确认卡不发，原因交给模型；拒绝确认：�
   const { sessionId, runId } = await startWithFile(agent.id, "导入", { name: "新活动.csv", text: "编号,活动名称\nn1,新活动\n" });
   const w = await waiting(runId);
   assert.equal(w.status, "awaiting_approval", w.error);
-  assert.match(refused, /导入不能执行[\s\S]*主键/);
+  assert.match(refused, /导入不能执行[\s\S]*「编号」是必填的/);
   assert.equal(w.actions.length, 1);
   await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: false, reason: "先不导" });
   await app.waitRun(runId);
@@ -236,7 +236,7 @@ test("含个人信息：免确认名单也要人确认，确认卡上有同意�
 });
 
 test("不是所有者：导入挂起、通知所有者，结果写明等所有者同意", async () => {
-  const editor = await app.addMember("editor", "editor-x");
+  const editor = await app.addMember("editor", "editor-x" as "editor");
   const agent = await agentOf("达人助手 2");
   const pub = await app.request(`/agents/${agent.id}/publish`, "POST", {});
   assert.equal(pub.status, 200, pub.text);

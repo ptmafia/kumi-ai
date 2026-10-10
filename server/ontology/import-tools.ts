@@ -9,10 +9,11 @@
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
-import { interpolate, type Params } from "../../shared/i18n/index.ts";
+import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { ImportFileRef, ImportMapping } from "../../shared/ontology/import.ts";
+import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { repo } from "../db/data-source.ts";
 import { CallRefused } from "../engine/approval.ts";
 import { Sessions } from "../db/entities.ts";
@@ -35,6 +36,8 @@ export const ONTOLOGY_IMPORT_LABELS: Record<(typeof ONTOLOGY_IMPORT_TOOLS)[numbe
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (message: string, params?: Params) => interpolate(message, params);
+/** 构建说明 → 给模型的中文（M2-3 的 noteText） */
+const note = (n: BuildNote) => noteText(n, "zh");
 const errText = (e: RowError) => `第 ${e.row} 行：${zh(e.message, e.params)}`;
 
 /** 构建助手（M2-4 加 ontologyCreator 开关）或绑定了本体的 Agent 才有 */
@@ -86,10 +89,21 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
   return {
     file: { id: args.file, name: p.file.name, rows: p.file.rows, columns: p.file.columns, ...(p.file.sheet ? { sheet: p.file.sheet } : {}), ...(p.file.sheets ? { sheets: p.file.sheets } : {}) },
     type: { name: p.type.name, title: p.type.title, primaryKey: p.type.primaryKey, properties: p.type.properties },
-    columns: p.profiles.map((c) => ({ column: c.column, filled: c.filled, empty: c.empty, distinct: c.distinct, format: c.format, looksPersonal: c.looksPersonal, samples: c.samples })),
-    suggestions: p.suggestions.map((s) => ({ column: s.column, property: s.property, propertyTitle: s.property ? props.get(s.property)?.title : null, confidence: s.confidence, reason: zh(s.reason) })),
+    // 每一列的建议（M2-3 的 suggestColumnMapping）：候选属性、得分与理由、问题；样例里个人信息已打码
+    suggestions: p.columns.map((c) => ({
+      column: c.column,
+      kind: c.kind,
+      suggested: c.suggested,
+      suggestedTitle: c.suggested ? props.get(c.suggested)?.title : null,
+      score: c.score,
+      candidates: c.candidates.map((x) => ({ property: x.id, title: x.title, score: x.score, reasons: x.reasons.map(note) })),
+      ...(c.conflicts.length ? { conflicts: c.conflicts.map(note) } : {}),
+      ...(c.pii ? { personalInfo: note({ message: c.pii.what }) } : {}),
+      ...(c.samples?.length ? { samples: c.samples } : {}),
+    })),
+    notes: p.notes.map(note),
     mapping: p.mapping,
-    mappingIssues: p.mappingIssues.map((i) => zh(i.message, i.params)),
+    problems: p.problems.map((x) => ({ ...(x.column ? { column: x.column } : {}), ...(x.property ? { property: x.property } : {}), blocking: x.blocking, text: note(x.note) })),
     preview: p.preview.slice(0, 10).map((r) => ({ row: r.row, action: r.action, value: r.value, ...(r.errors.length ? { errors: r.errors.map(errText) } : {}) })),
     counts: p.counts,
     errors: p.errors.slice(0, 10).map(errText),
@@ -104,8 +118,8 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
       : null,
     importArgs: { file: args.file, type: p.type.name, mapping: p.mapping, ...(args.sheet ? { sheet: args.sheet } : {}) },
     next:
-      p.mappingIssues.some((i) => i.code !== "missing_required")
-        ? "映射有问题：按 mappingIssues 改 mapping 后再预览；改不了就请用户确认哪一列对应哪个属性（ask_user）。"
+      p.problems.some((x) => x.blocking)
+        ? "映射有问题（problems 里 blocking 的）：改 mapping 后再预览；拿不准的请用户选哪一列对应哪个属性（ask_user）。"
         : "把映射（低把握的标出来）、计数和出错的行用一两句话告诉用户，然后调 import_objects（参数用 importArgs，用户可以在确认卡上改对应关系）。",
   };
 }
@@ -114,7 +128,7 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
 function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): PreviewView {
   const props = p.type.properties;
   const columns = p.file.columns;
-  const oneOf = [{ const: "", title: "不导入" }, ...props.map((x) => ({ const: x.name, title: x.title }))];
+  const oneOf = [{ const: "", title: msg("不导入") }, ...props.map((x) => ({ const: x.name, title: x.title }))];
   const schema = {
     type: "object",
     properties: {
@@ -135,12 +149,13 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
         file: p.file.name,
         rows: p.file.rows,
         type: p.type.title,
+        mapping: args.mapping,
         ontology: p.type.ontologyTitle,
         properties: props.map((x) => ({ name: x.name, title: x.title, pii: x.pii, key: x.key, required: x.required })),
-        columns: p.profiles.map((c) => ({ column: c.column, samples: c.samples, looksPersonal: c.looksPersonal })),
+        columns: p.columns.map((c) => ({ column: c.column, samples: c.samples ?? [], looksPersonal: !!c.pii })),
         counts: p.counts,
         errors: p.errors.slice(0, 5),
-        mappingIssues: p.mappingIssues,
+        problems: p.problems,
         pii: p.pii.needsConsent ? { columns: p.pii.columns, text: p.pii.text, owner, ownerName: p.pii.ownerName } : null,
       },
     },
@@ -212,7 +227,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     name: "preview_import",
     label: ONTOLOGY_IMPORT_LABELS.preview_import,
     description:
-      "读一个表格文件，提出「列 → 属性」的映射（suggestions，带把握程度和理由），预览前几行转换后的值和逐行校验（约束、必填、格式），按主键统计新增 / 更新 / 没变 / 出错的行数，并写明含不含个人信息。" +
+      "读一个表格文件，提出「列 → 属性」的映射（suggestions：每列的候选属性、得分与理由、问题），预览前几行转换后的值和逐行校验（约束、必填、格式），按主键统计新增 / 更新 / 没变 / 出错的行数，并写明含不含个人信息。" +
       "不写入。映射不对就带 mapping 再调一次。结果里的 importArgs 就是 import_objects 的参数。",
     parameters: previewParams,
     executionMode: "sequential",
@@ -233,9 +248,9 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
   (tc.previews ??= new Map()).set("import_objects", async (args: unknown) => {
     const a = args as ImportArgs;
     const pv = await previewImport(asUser(tc.ctx), { file: fileRefOf(a.file), type: a.type, mapping: a.mapping as ImportMapping, ...(a.sheet ? { sheet: a.sheet } : {}) }, { sessionId: tc.sessionId });
-    const blocking = pv.mappingIssues.filter((i) => i.code !== "missing_required");
+    const blocking = pv.problems.filter((x) => x.blocking);
     if (blocking.length || pv.tooMany) {
-      throw new CallRefused(`导入不能执行：${[...blocking.map((i) => zh(i.message, i.params)), ...(pv.tooMany ? [zh("文件有 {rows} 行，一次最多导入 {max} 行", { rows: pv.file.rows, max: pv.limits.maxRows })] : [])].join("；")}。改好映射（或请用户拆文件）后再调用。`);
+      throw new CallRefused(`导入不能执行：${[...blocking.map((x) => note(x.note)), ...(pv.tooMany ? [zh("文件有 {rows} 行，一次最多导入 {max} 行", { rows: pv.file.rows, max: pv.limits.maxRows })] : [])].join("；")}。改好映射（或请用户拆文件）后再调用。`);
     }
     return importPreviewView(pv, a, isConsentOwner(tc.ctx));
   });

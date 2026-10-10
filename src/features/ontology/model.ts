@@ -163,7 +163,7 @@ export function diffMarks(changes: ChangeOp[]): DiffMarks {
 /** 草稿相对已发布的差异（从没发布过 = 全部是新增） */
 export const draftChanges = (d: Pick<OntologyDetail, "data">): ChangeOp[] => diffDefs(d.data.published, d.data.draft);
 
-export const MARK_LABEL: Record<Mark, string> = { added: t("新增"), changed: t("修改"), removed: t("删除") };
+export const MARK_LABEL: Record<Mark, string> = { added: t("diff::新增"), changed: t("diff::修改"), removed: t("diff::删除") };
 export const MARK_TONE: Record<Mark, Tone> = { added: "ok", changed: "info", removed: "err" };
 
 /** 变更计数用的名词（带数量） */
@@ -264,19 +264,25 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
       return t("{type} 的扩展属性 {name}", { type: typeTitle(c.type), name: c.name });
     case "uses":
       return t("引用核心类型 {name}", { name: c.name });
-    case "link":
-      return titled([...(def?.links ?? []), ...(before?.links ?? [])], c.name);
+    case "link": {
+      const l = def?.links.find((x) => x.name === c.name) ?? before?.links.find((x) => x.name === c.name);
+      return l ? `${typeTitle(l.from)} ${l.title} → ${typeTitle(l.to)}` : c.name;
+    }
     case "metric":
       return metricTitle(c.name);
     case "measure":
-      return titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name);
+      return t("度量：{title}", { title: titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name) });
+    case "constraint":
+      return (def?.constraints.find((x) => x.name === c.name) ?? before?.constraints.find((x) => x.name === c.name))?.message || c.name;
+    case "guidance":
+      return (def?.guidance.find((x) => x.name === c.name) ?? before?.guidance.find((x) => x.name === c.name))?.text || c.name;
     case "action":
       return titled([...(def?.actions ?? []), ...(before?.actions ?? [])], c.name);
     case "synonym":
     case "description": {
       const o = parseOwner(c.name);
       const what = c.kind === "synonym" ? t("同义词") : t("描述");
-      if (!o || o.kind === "def") return what;
+      if (!o || o.kind === "def") return c.kind === "synonym" ? what : t("本体的说明");
       if (o.kind === "type") return `${typeTitle(o.type)} · ${what}`;
       if (o.kind === "property") return `${typeTitle(o.type)} · ${o.property} · ${what}`;
       return `${metricTitle(o.metric)} · ${what}`;
@@ -406,12 +412,15 @@ export function relatedOf(def: OntologyDef, typeName: string): { metrics: Metric
 
 export const PII_LABEL: Record<string, string> = { none: "", contact: t("联系方式"), personal: t("个人信息"), sensitive: t("敏感信息") };
 
-export const SEVERITY_LABEL: Record<"error" | "warn", string> = { error: t("拒绝"), warn: t("提醒") };
+export const SEVERITY_LABEL: Record<"error" | "warn", string> = { error: t("severity::拒绝"), warn: t("severity::提醒") };
 
 /** 属性类型的叫法：与数据表的列类型同一套，加电话、外部 ID */
 export const PROPERTY_TYPE_LABEL: Record<string, string> = { ...TYPE_LABEL, phone: t("column-type::电话"), identifier: t("column-type::外部 ID") };
 
-export const ACTION_OP_LABEL: Record<string, string> = { create: t("新建"), update: t("修改"), delete: t("删除"), link: t("关联"), unlink: t("解除关联") };
+export const ACTION_OP_LABEL: Record<string, string> = { create: t("action-op::新建"), update: t("action-op::修改"), delete: t("action-op::删除"), link: t("action-op::关联"), unlink: t("action-op::解除关联") };
+
+/** 版本是怎么来的 */
+export const VERSION_KIND_LABEL: Record<"publish" | "auto_apply" | "rollback", string> = { publish: t("version-kind::发布"), auto_apply: t("version-kind::自动应用"), rollback: t("version-kind::回滚") };
 
 export const CARDINALITY_LABEL: Record<string, string> = { one_to_one: t("cardinality::一对一"), one_to_many: t("cardinality::一对多"), many_to_one: t("cardinality::多对一"), many_to_many: t("cardinality::多对多") };
 export const BASIS_LABEL: Record<string, string> = { foreign_key: t("按外键"), id_rule: t("按 ID 映射"), manual: t("人工关联") };
@@ -427,3 +436,19 @@ export function sourceFieldsOf(ty: Pick<ObjectTypeDef, "sources">, prop: string)
   }
   return out;
 }
+
+/**
+ * 发布检查里和集成有关的问题（设计 D.3）：还没建的集成 → 用集成构建助手接入（预填平台标识与要建的标准读动作）；
+ * 建了但没发布、少动作的 → 去「连接与能力 → 系统集成」处理。
+ */
+export function integrationIssues(problems: Pick<Issue, "code" | "params">[], def: OntologyDef): { missing: { slug: string; actions: string[] }[]; unready: string[] } {
+  const slugOf = (i: Pick<Issue, "params">) => String(i.params?.slug ?? "");
+  const missingSlugs = [...new Set(problems.filter((i) => i.code === "integration_missing").map(slugOf).filter(Boolean))];
+  const unready = [...new Set(problems.filter((i) => i.code === "integration_draft" || i.code === "integration_action").map(slugOf).filter(Boolean))];
+  const actionsOf = (slug: string) => [...new Set(def.types.flatMap((ty) => (ty.sources ?? []).filter((s) => s.integration === slug).map((s) => s.action)))].sort();
+  return { missing: missingSlugs.map((slug) => ({ slug, actions: actionsOf(slug) })), unready };
+}
+
+/** 集成构建助手的预填：「接入 meta-ads，给本体用：按标准读动作 get_insights、list_campaigns 建」 */
+export const integrationPrefill = (missing: { slug: string; actions: string[] }[]) =>
+  missing.map((m) => t("接入 {slug}，给本体用：按标准读动作 {actions} 建", { slug: m.slug, actions: joinList(m.actions) })).join("\n");

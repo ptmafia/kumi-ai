@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/api";
+import { ONTOLOGY_TABS, type OntologyTab } from "@/app/routes";
+import { go, replaceRoute } from "@/app/useRoute";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TransferDialog } from "@/features/assets/TransferDialog";
+import { t } from "@/lib/i18n";
+import type { ApiError } from "@/lib/apiClient";
+import type { Bootstrap } from "../../../shared/types";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { deleteOntology, downloadDefinition, loadOntology } from "./api";
+import { ImportDialog } from "./ImportDialog";
+import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
+import { LoadFailed, StatusLine } from "./parts";
+import { PublishDialog } from "./PublishDialog";
+import { StartDialog } from "./StartDialog";
+import { ONTOLOGY_TAB_HELP, ONTOLOGY_TAB_SOURCE } from "./tabs";
+import { ActionsTab } from "./tabs/ActionsTab";
+import { ConstraintsTab } from "./tabs/ConstraintsTab";
+import { LinksTab } from "./tabs/LinksTab";
+import { MetricsTab } from "./tabs/MetricsTab";
+import { ObjectsTab } from "./tabs/ObjectsTab";
+import { OverviewTab } from "./tabs/OverviewTab";
+import { TypesTab } from "./tabs/TypesTab";
+import type { OntologyDetail, Person } from "./types";
+import { VersionsDrawer } from "./VersionsDrawer";
+
+type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delete" | null;
+
+/**
+ * 共享核心页 #/ontology/core 与场景页 #/ontology/:id（设计 §5.1，计划 M1-9）：同一套页签，差别写在每个页签里。
+ * 页头：名称 + 状态 + 版本 + 只实时查询（场景另有「引用核心 vN」）；右侧「发布」（有未发布的修改时）和 ⋯
+ * （版本历史、导入定义、导出定义、转移所有权（场景）、删除）。
+ */
+export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { ontologyRef: string; tab?: OntologyTab; data: Bootstrap }) {
+  const [detail, setDetail] = useState<OntologyDetail | null>(null);
+  const [error, setError] = useState<{ status?: number; message: string } | null>(null);
+  const [core, setCore] = useState<OntologyDef | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [pending, setPending] = useState<Pending>(null);
+  const load = useCallback(() => {
+    setError(null);
+    loadOntology(ontologyRef).then(setDetail, (e) => setError({ status: (e as ApiError).status, message: (e as Error).message }));
+  }, [ontologyRef]);
+  useEffect(() => {
+    load();
+    api<Person[]>("/workspace/people").then(setPeople, () => setPeople([]));
+  }, [load]);
+  const layer = detail?.data.layer;
+  // 资产库、通知按 id 打开的是核心：换成 #/ontology/core
+  useEffect(() => {
+    if (layer === "core" && ontologyRef !== "core") replaceRoute({ name: "ontologyCore", ...(tab !== "overview" ? { tab } : {}) });
+  }, [layer, ontologyRef, tab]);
+  // 场景页要共享核心的已发布定义（引用类型的标题与属性）
+  useEffect(() => {
+    if (layer !== "scenario") return;
+    loadOntology("core").then(
+      (c) => setCore(c.data.published),
+      () => setCore(null),
+    );
+  }, [layer]);
+  const changes = useMemo(() => (detail ? draftChanges(detail) : []), [detail]);
+  const marks = useMemo(() => diffMarks(changes), [changes]);
+  const routeOf = (next: OntologyTab) => (layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...(next !== "overview" ? { tab: next } : {}) } : { name: "ontologyScene" as const, id: ontologyRef, ...(next !== "overview" ? { tab: next } : {}) });
+  const setTab = (next: OntologyTab) => go(routeOf(next));
+
+  if (error)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-8 md:px-8">
+        {error.status === 404 ? (
+          <EmptyState
+            icon={SearchX}
+            title={t("找不到这个本体")}
+            description={t("它可能已被删除，或者你没有查看权限。")}
+            action={
+              <Button variant="secondary" onClick={() => go({ name: "ontology" })}>
+                {t("回到本体总览")}
+              </Button>
+            }
+          />
+        ) : (
+          <LoadFailed message={error.message} onRetry={load} />
+        )}
+      </div>
+    );
+  if (!detail)
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-8 md:px-8">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-40" />
+      </div>
+    );
+
+  const ref = detail.data.layer === "core" ? "core" : detail.id;
+  const isCore = detail.data.layer === "core";
+  const status = detailStatus(detail);
+  const publishable = detail.canEdit && (status.key === "draft" || status.key === "dirty");
+  const blocked = publishBlockedReason(detail);
+  const manage = detail.permission === "manage";
+  const typeTitle = (name: string) => detail.data.draft.types.find((x) => x.name === name)?.title || core?.types.find((x) => x.name === name)?.title || name;
+  const counts: Record<OntologyTab, number | null> = {
+    overview: null,
+    types: detail.counts.types + (detail.data.draft.uses?.length ?? 0),
+    links: detail.counts.links,
+    constraints: detail.counts.constraints + detail.data.draft.guidance.length,
+    metrics: detail.counts.metrics,
+    actions: detail.counts.actions,
+    objects: detail.counts.objects,
+  };
+  const onDetail = (d: OntologyDetail) => setDetail(d);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as OntologyTab)}>
+        <PageHeader
+          title={detail.name}
+          description={detail.description || (isCore ? t("跨场景共用的对象类型、指标和来源，所有来自集成的类型都在这里。") : t("场景引用共享核心，加上自己的对象和口径。"))}
+          notice={
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Button variant="link" size="sm" onClick={() => go({ name: "ontology" })} className="text-ink-3">
+                <ArrowLeft />
+                {t("本体总览")}
+              </Button>
+              <StatusLine
+                v={detail.data.v}
+                dirty={status.dirty}
+                empty={status.empty}
+                extra={
+                  !isCore ? (
+                    <StatusPill tone="neutral" icon={null} title={t("场景总是用共享核心最新的已发布版本")}>
+                      {detail.core && detail.core.v > 0 ? t("引用核心 v{v}", { v: detail.core.v }) : t("共享核心还没发布")}
+                    </StatusPill>
+                  ) : undefined
+                }
+              />
+            </div>
+          }
+          actions={
+            <>
+              {publishable && (
+                <span title={blocked ?? undefined} className="inline-flex">
+                  <Button onClick={() => setPending("publish")} disabled={!!blocked} data-ontology-publish>
+                    <Rocket />
+                    {t("发布")}
+                  </Button>
+                </span>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary" size="icon" aria-label={t("本体操作")} data-ontology-menu>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onSelect={() => setPending("versions")}>
+                    <History />
+                    {t("版本历史")}
+                  </DropdownMenuItem>
+                  {detail.canEdit && isCore && (
+                    <DropdownMenuItem onSelect={() => setPending("start")}>
+                      <Sparkles />
+                      {t("从模板开始")}
+                    </DropdownMenuItem>
+                  )}
+                  {detail.canEdit && (
+                    <DropdownMenuItem onSelect={() => setPending("import")}>
+                      <FileJson />
+                      {t("导入定义…")}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onSelect={() => void downloadDefinition(ref, detail.name, t("草稿")).catch((e) => toast.error(t("导出失败：{error}", { error: (e as Error).message })))}
+                  >
+                    <Download />
+                    {t("导出定义")}
+                  </DropdownMenuItem>
+                  {manage && !isCore && (
+                    <DropdownMenuItem onSelect={() => setPending("transfer")}>
+                      <UserRoundCog />
+                      {t("转移所有权…")}
+                    </DropdownMenuItem>
+                  )}
+                  {manage && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" onSelect={() => setPending("delete")}>
+                        <Trash2 />
+                        {isCore ? t("删除共享核心…") : t("删除场景…")}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+          className="border-b-0 pb-0"
+        >
+          <TabsList aria-label={t("本体页签")} className="-mx-4 px-6 md:-mx-8">
+            {ONTOLOGY_TABS.map((k) => (
+              <TabsTrigger key={k} value={k} data-ontology-tab={k}>
+                {t(ONTOLOGY_TAB_SOURCE[k])}
+                {counts[k] !== null && <span className="text-micro tabular-nums text-ink-3">{counts[k]}</span>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </PageHeader>
+        <TabsContent value={tab} className="mx-4 mt-3 mb-8 flex flex-col gap-4 md:mx-8">
+          {tab !== "overview" && <p className="m-0 text-caption text-ink-3">{t(ONTOLOGY_TAB_HELP[tab])}</p>}
+          {tab === "overview" && (
+            <OverviewTab
+              detail={detail}
+              changes={changes}
+              onTab={setTab}
+              onStart={() => setPending("start")}
+              onImport={() => setPending("import")}
+              onVersions={() => setPending("versions")}
+            />
+          )}
+          {tab === "types" && (
+            <TypesTab
+              layer={detail.data.layer}
+              draft={detail.data.draft}
+              core={core}
+              marks={marks}
+              canEdit={detail.canEdit}
+              onStart={() => setPending("start")}
+              onImport={() => setPending("import")}
+              onViewObjects={() => setTab("objects")}
+              typeTitle={typeTitle}
+            />
+          )}
+          {tab === "links" && <LinksTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
+          {tab === "constraints" && <ConstraintsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
+          {tab === "metrics" && <MetricsTab def={detail.data.draft} published={detail.data.published} marks={marks} />}
+          {tab === "actions" && <ActionsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
+          {tab === "objects" && <ObjectsTab count={detail.counts.objects} />}
+        </TabsContent>
+      </Tabs>
+
+      {pending === "publish" && <PublishDialog detail={detail} onClose={() => setPending(null)} onPublished={onDetail} />}
+      {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
+      {pending === "import" && (
+        <ImportDialog
+          ontologyRef={ref}
+          onClose={() => setPending(null)}
+          onImported={(d) => {
+            setDetail(d);
+            if (tab === "overview") return;
+            setTab("overview");
+          }}
+        />
+      )}
+      {pending === "start" && <StartDialog onClose={() => setPending(null)} onImported={load} />}
+      {pending === "transfer" && (
+        <TransferDialog
+          asset={{ id: detail.id, name: detail.name, kind: "ontology", ownerId: detail.ownerId }}
+          actorIsOwner={detail.ownerId === data.user.id}
+          workspaceOwner={data.workspace.role === "owner"}
+          onClose={() => setPending(null)}
+          onDone={load}
+        />
+      )}
+      {pending === "delete" && (
+        <ConfirmDialog
+          open
+          onClose={() => setPending(null)}
+          title={isCore ? t("删除共享核心？") : t("删除场景？")}
+          description={
+            isCore
+              ? t("共享核心和它的实例、关系一起移到回收站，绑定它的 Agent 不再能用它。要先删掉全部场景。30 天内可以在回收站恢复。")
+              : t("「{name}」和它的实例、关系一起移到回收站，绑定它的 {n} 个 Agent 不再能用它。30 天内可以在回收站恢复。", { name: detail.name, n: detail.boundAgents.length })
+          }
+          confirmLabel={t("删除")}
+          errorPrefix={t("删除失败：")}
+          successMessage={t("已移到回收站")}
+          onConfirm={async () => {
+            await deleteOntology(ref);
+            go({ name: "ontology" });
+          }}
+        />
+      )}
+    </div>
+  );
+}

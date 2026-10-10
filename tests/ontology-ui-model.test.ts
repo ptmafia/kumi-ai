@@ -119,7 +119,13 @@ test("差异分组：按页签分组，条目用标题（属性写「类型 · �
   const next = mut(coreDef(), (d) => d.types[0].properties.push(prop("objective", "text", { title: "目标" })));
   const groups = groupChanges(diffDefs(def, next), next, def);
   assert.deepEqual(groups, [{ section: "types", label: "对象类型", items: [{ id: groups[0].items[0].id, mark: "added", label: "广告活动 · 目标" }] }]);
-  const all = groupChanges(diffDefs(null, def), def, null).map((g) => g.section);
+  const firstGroups = groupChanges(diffDefs(null, def), def, null);
+  const label = (sec: string) => firstGroups.find((g) => g.section === sec)!.items.map((i) => i.label);
+  assert.deepEqual(label("links"), ["每日花费 属于 → 广告活动", "营销活动 包含 → 广告活动"], "关系写两端");
+  assert.ok(label("metrics").includes("度量：花费"), "度量和指标分得开");
+  assert.deepEqual(label("constraints"), ["结束日期不能早于开始日期", "日本市场的金额单位是 JPY，不要换算"], "约束写给人看的那句话");
+  assert.ok(label("other").includes("本体的说明"));
+  const all = firstGroups.map((g) => g.section);
   assert.deepEqual(all, ["types", "links", "metrics", "constraints", "actions", "other"]);
 });
 
@@ -177,4 +183,19 @@ test("对象类型：来源写法、相关指标与动作、场景页的两组",
   const g = scenarioTypeGroups(scenario, def);
   assert.equal(g.own.length, 0);
   assert.deepEqual(g.referenced.map((r) => [r.name, r.type?.title ?? null, r.extension]), [["campaign", "广告活动", 1], ["ghost", null, 0]]);
+});
+
+test("发布检查缺集成：列出要接入的集成与标准读动作，给集成构建助手预填", async () => {
+  const { integrationIssues, integrationPrefill } = await import("../src/features/ontology/model.ts");
+  const def = coreDef();
+  const problems = [
+    { code: "integration_missing", params: { id: "meta_campaigns", slug: "meta-ads" } },
+    { code: "integration_missing", params: { id: "meta_insights", slug: "meta-ads" } },
+    { code: "integration_draft", params: { id: "x", slug: "google-ads" } },
+    { code: "pk_changed", params: {} },
+  ] as any[];
+  const r = integrationIssues(problems, def);
+  assert.deepEqual(r.missing, [{ slug: "meta-ads", actions: ["get_insights", "list_campaigns"] }]);
+  assert.deepEqual(r.unready, ["google-ads"]);
+  assert.equal(integrationPrefill(r.missing), "接入 meta-ads，给本体用：按标准读动作 get_insights、list_campaigns 建");
 });

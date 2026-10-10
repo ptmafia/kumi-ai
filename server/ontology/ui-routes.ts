@@ -1,0 +1,248 @@
+/**
+ * 本体界面 B 用的接口（计划 M1-10）：指标试算、实时查询（实例浏览与关联选择器）、实例的关系与违反、约束的违反数。
+ * 由 server/ontology/routes.ts 的 M1-10 段调用；都只读，按「定义这个类型 / 指标的本体」的查看权限。
+ * 实时查询与试算用当前用户自己的凭据（ctx 就是这个用户），结果里个人信息已经打码（live.ts）。
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { In, IsNull } from "typeorm";
+import { ApiError, fail, parse, type Context } from "../store";
+import { requestLocale } from "../locale";
+import { msg } from "../../shared/i18n/index.ts";
+import { PERIOD_PRESETS } from "../../shared/ontology/time.ts";
+import { repo } from "../db/data-source.ts";
+import { OntoObjects, OntoViolations } from "../db/entities.ts";
+import { getOntology } from "./defs.ts";
+import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } from "./catalog.ts";
+import { typeOrFail } from "./objects.ts";
+import { linksOf } from "./links.ts";
+import { violators } from "./constraints.ts";
+import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
+import { computeMetric } from "./metrics.ts";
+import { loadRuntime } from "./runtime.ts";
+import { objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
+import { recordOf } from "./target.ts";
+
+type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
+
+/** 约束页签每条约束最多列这么多个违反的实例 */
+export const VIOLATORS_SHOWN = 20;
+/** 选择器默认取这么多条 */
+const PICKER_LIMIT = 200;
+
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const trySchema = z
+  .object({
+    /** 指标所在的本体（id 或 core）；不给 = 共享核心 */
+    ontology: z.string().max(80).optional(),
+    period: z.union([z.enum(PERIOD_PRESETS), z.object({ from: ymd, to: ymd }).strict()]),
+    groupBy: z.array(z.string().max(120)).max(3).optional(),
+    grain: z.enum(["day", "week", "month"]).optional(),
+    filters: z.record(z.string(), z.unknown()).optional(),
+    compare: z.enum(["previous_period", "counterpart"]).optional(),
+    /** 按草稿试算（草稿里新加或改过的指标） */
+    draft: z.boolean().optional(),
+  })
+  .strict();
+
+function jsonParam(url: URL, name: string): unknown {
+  const raw = url.searchParams.get(name);
+  if (raw === null || raw === "") return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fail(400, "{name} 不是合法的 JSON", { name });
+  }
+}
+
+async function instanceCatalog(ctx: Context): Promise<{ rt: InstanceRuntime; cat: Catalog }> {
+  const rt = await loadInstanceRuntime(ctx.workspaceId);
+  return { rt, cat: catalogOf(rt) };
+}
+
+/** 实例的标题：标题属性，没有时用键 */
+const titleOf = (titleProperty: string, r: Record<string, unknown>) => {
+  const v = r[titleProperty];
+  return v === null || v === undefined || v === "" ? String(r._key ?? r._oid ?? "") : String(v);
+};
+
+export async function handleOntologyUiApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
+  // POST /ontology/metrics/:name/try { ontology?, period, groupBy?, grain?, filters?, compare?, draft? }
+  if (parts[1] === "metrics" && parts.length === 4 && parts[3] === "try" && method === "POST") {
+    const name = decodeURIComponent(parts[2]);
+    const b = parse(trySchema, await h.json(req, 20_000));
+    const asset = await getOntology(ctx, b.ontology || "core", { need: "view" });
+    const rt = await loadRuntime(ctx, { ids: [asset.id] }, { draft: !!b.draft });
+    if (!rt.core && !rt.scenarios.length)
+      throw new ApiError(400, b.draft ? msg("草稿还是空的，没有可以试算的指标") : msg("还没有发布，发布后才能试算"), { code: "not_published" });
+    const signal = AbortSignal.timeout(60_000);
+    h.send(res, await computeMetric(ctx, rt, { metric: name, period: b.period, groupBy: b.groupBy, grain: b.grain, filters: b.filters, compare: b.compare, signal, locale: requestLocale(req) }));
+    return true;
+  }
+
+  // GET /ontology/live/:type?where=&from=&to=&q=&limit=：实时查询一个来源类型（实例页签、关联选择器）
+  if (parts[1] === "live" && parts.length === 3 && method === "GET") {
+    const type = decodeURIComponent(parts[2]);
+    const { cat } = await instanceCatalog(ctx);
+    const ct = typeOrFail(cat, type);
+    await getOntology(ctx, ct.ontologyId, { need: "view" });
+    if (ct.def.origin === "native") throw new ApiError(400, msg("「{type}」是人工维护的类型，不用实时查询"), { params: { type: ct.def.title || ct.name }, code: "not_live" });
+    const rt = await loadRuntime(ctx, { ids: [ct.ontologyId] });
+    const where = (jsonParam(url, "where") ?? {}) as Record<string, unknown>;
+    if (!where || typeof where !== "object" || Array.isArray(where)) fail(400, "where 要是对象");
+    const q = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
+    if (q) where[ct.def.titleProperty] = { contains: q };
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    const range = from && to ? parse(z.object({ from: ymd, to: ymd }), { from, to }) : undefined;
+    const limitRaw = Number(url.searchParams.get("limit") || PICKER_LIMIT);
+    const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : PICKER_LIMIT));
+    h.send(res, await fetchLive(ctx, rt, type, { where, range, limit, signal: AbortSignal.timeout(60_000) }));
+    return true;
+  }
+
+  // GET /ontology/objects/:type/:oid/related：按关系分组的关联对象（带对端标题；对端是来源类型时实时取标题）
+  if (parts[1] === "objects" && parts.length === 5 && parts[4] === "related" && method === "GET") {
+    const type = decodeURIComponent(parts[2]);
+    const oid = parts[3];
+    const { cat } = await instanceCatalog(ctx);
+    const ct = typeOrFail(cat, type);
+    await getOntology(ctx, ct.ontologyId, { need: "view" });
+    h.send(res, { groups: await relatedGroups(ctx, cat, type, oid) });
+    return true;
+  }
+
+  // GET /ontology/objects/:type/:oid/violations：这个实例还没解决的违反（提醒级的约束、发布后才加的拒绝级约束）
+  if (parts[1] === "objects" && parts.length === 5 && parts[4] === "violations" && method === "GET") {
+    const type = decodeURIComponent(parts[2]);
+    const oid = parts[3];
+    const { cat } = await instanceCatalog(ctx);
+    const ct = typeOrFail(cat, type);
+    await getOntology(ctx, ct.ontologyId, { need: "view" });
+    const rows = await repo(OntoViolations).find({ where: { workspaceId: ctx.workspaceId, objectId: oid, resolvedAt: IsNull() }, order: { firstSeenAt: "DESC" }, take: 50 });
+    const rules = new Map(cat.rules.map((r) => [r.name, r]));
+    h.send(res, {
+      violations: rows.map((v) => {
+        const detail = safeJson(v.detail);
+        const rule = rules.get(v.constraintName);
+        return {
+          constraint: rule?.def?.name ?? v.constraintName,
+          message: rule?.message ?? String(detail.message ?? v.constraintName),
+          severity: rule?.severity ?? (detail.severity === "error" ? "error" : "warn"),
+          firstSeenAt: Number(v.firstSeenAt),
+        };
+      }),
+    });
+    return true;
+  }
+
+  // GET /ontology/:id/violations：这个本体每条约束现在有多少个已存实例违反（按已发布定义全量检查）
+  if (parts.length === 3 && parts[2] === "violations" && method === "GET" && parts[1] !== "objects") {
+    const asset = await getOntology(ctx, parts[1], { need: "view" });
+    const { cat } = await instanceCatalog(ctx);
+    const out: { name: string; fullName: string; on: string; severity: "error" | "warn"; count: number | null; items: { oid: string; title: string }[] }[] = [];
+    for (const rule of cat.rules) {
+      if (rule.kind !== "constraint" || rule.ontologyId !== asset.id) continue;
+      const t = cat.types.get(rule.on);
+      // 来源类型不存实例：不做全量检查（实时数据在来源系统里）
+      const v = t && t.def.origin === "native" ? await violators(ctx.workspaceId, cat, rule, VIOLATORS_SHOWN) : null;
+      let items: { oid: string; title: string }[] = [];
+      if (v?.ids.length && t) {
+        const rows = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In(v.ids) } });
+        const byId = new Map(rows.map((r) => [r.id, recordOf(t.def, [], r as never)]));
+        items = v.ids.map((id) => ({ oid: id, title: byId.has(id) ? titleOf(t.def.titleProperty, byId.get(id)!) : id }));
+      }
+      out.push({ name: rule.def?.name ?? rule.name, fullName: rule.name, on: rule.on, severity: rule.severity, count: v ? v.count : null, items });
+    }
+    h.send(res, { constraints: out });
+    return true;
+  }
+  return false;
+}
+
+const safeJson = (s: unknown): Record<string, unknown> => {
+  try {
+    const v = JSON.parse(String(s ?? "{}"));
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+};
+
+export type RelatedItem = { linkId: string; oid: string; title: string; found: boolean };
+export type RelatedGroup = {
+  link: string;
+  /** 从这个实例看过去的名字（出方向用 title，入方向用 inverseTitle） */
+  title: string;
+  dir: "out" | "in";
+  basis: string;
+  peerType: string;
+  peerTitle: string;
+  peerOrigin: "native" | "source";
+  /** 只有人工关系能在界面上解除 */
+  manual: boolean;
+  items: RelatedItem[];
+  /** 对端是来源类型、标题没取全（超过一次取的上限或来源出错） */
+  partial?: boolean;
+};
+
+/** 一个实例的关系（两个方向），按关系分组，补上对端的标题 */
+async function relatedGroups(ctx: Context, cat: Catalog, type: string, oid: string): Promise<RelatedGroup[]> {
+  const records = await linksOf(ctx, oid);
+  const groups = new Map<string, RelatedGroup>();
+  for (const r of records) {
+    const l = cat.links.get(r.link);
+    if (!l) continue;
+    const dir: "out" | "in" = r.fromId === oid && l.from === type ? "out" : "in";
+    const peerType = dir === "out" ? l.to : l.from;
+    const peer = cat.types.get(peerType);
+    const key = `${r.link}\n${dir}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = {
+        link: r.link,
+        title: dir === "out" ? l.def.title : l.def.inverseTitle || l.def.title,
+        dir,
+        basis: l.def.basis,
+        peerType,
+        peerTitle: peer?.def.title || peerType,
+        peerOrigin: peer?.def.origin === "native" ? "native" : "source",
+        manual: l.def.basis === "manual",
+        items: [],
+      };
+      groups.set(key, g);
+    }
+    const peerId = dir === "out" ? r.toId : r.fromId;
+    g.items.push({ linkId: r.id, oid: peerId, title: peerId, found: false });
+  }
+  // 补标题：人工维护的直接读库；来源类型按 _oid 实时取（每组最多 LIVE_STEP_MAX 个）
+  const runtimes = new Map<string, Awaited<ReturnType<typeof loadRuntime>>>();
+  for (const g of groups.values()) {
+    const peer = cat.types.get(g.peerType);
+    if (!peer) continue;
+    const ids = g.items.map((x) => x.oid);
+    if (peer.def.origin === "native") {
+      const rows = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In(ids), deletedAt: IsNull() } });
+      const byId = new Map(rows.map((r) => [r.id, recordOf(peer.def, [], r as never)]));
+      for (const it of g.items) {
+        const rec = byId.get(it.oid);
+        if (rec) Object.assign(it, { title: titleOf(peer.def.titleProperty, rec), found: true });
+      }
+      continue;
+    }
+    try {
+      let rt = runtimes.get(peer.ontologyId);
+      if (!rt) runtimes.set(peer.ontologyId, (rt = await loadRuntime(ctx, { ids: [peer.ontologyId] })));
+      const got = await objectsByIds(ctx, rt, g.peerType, ids, { limit: LIVE_STEP_MAX, signal: AbortSignal.timeout(30_000) });
+      for (const it of g.items) {
+        const rec = got.objects.get(it.oid);
+        if (rec) Object.assign(it, { title: titleOf(peer.def.titleProperty, rec), found: true });
+      }
+      if (got.truncated || g.items.some((x) => !x.found)) g.partial = true;
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      g.partial = true;
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title));
+}

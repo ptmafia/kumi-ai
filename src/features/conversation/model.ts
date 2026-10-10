@@ -689,17 +689,6 @@ export function summarizeSteps(steps: Step[]) {
 
 const turnSteps = (turn: Turn) => turn.items.flatMap((i) => (i.type === "steps" ? i.steps : []));
 
-/**
- * 这一轮跑完后有失败的步骤（K-37）：在回答下面提示「以上面的步骤为准」——模型可能照样说「已经发布好了」。
- * 「需要连接」的失败有自己的卡片，不重复算；运行中不提示。
- */
-export function failureNotice(turn: Turn): string | null {
-  if (turn.running) return null;
-  const n = turnSteps(turn).filter((s) => s.status === "error" && !s.needsConnection).length;
-  if (!n) return null;
-  return n === 1 ? t("这次运行有 1 个步骤失败，回答里说的结果以上面的步骤为准。") : t("这次运行有 {n} 个步骤失败，回答里说的结果以上面的步骤为准。", { n });
-}
-
 /** 发布应用失败的步骤（K-37）：会话里给失败卡片（原因 + 重试），不显示发布卡片 */
 export const failedPublishes = (turn: Turn): Step[] => turnSteps(turn).filter((s) => s.toolName === "publish_app" && s.status === "error");
 

@@ -11,9 +11,8 @@ import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/type
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
-import { CircleAlert } from "lucide-react";
 import { ApprovalCard } from "./ApprovalCard";
-import { connectionNeeds, failureNotice, integrationCards } from "./model";
+import { connectionNeeds, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
 import { stepCards, type StepCardEnv } from "../cards/registry";
@@ -285,7 +284,6 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
   const cards = integrationCards(t);
-  const failNote = failureNotice(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
   // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）
   const guardLines = (v.guardNotices ?? [])
@@ -488,12 +486,6 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         </Fragment>
       ))}
       {!t.items.some((i) => i.id === "last-run-notice") && guardLines}
-      {failNote && (
-        <p role="note" className="m-0 flex items-center gap-1.5 text-caption text-err-fg">
-          <CircleAlert aria-hidden className="size-3.5 shrink-0" />
-          {failNote}
-        </p>
-      )}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>

@@ -62,6 +62,7 @@ function hostOf(url: string): string {
 function authFact(auth: unknown, scope: unknown, secretHeaders?: unknown): string {
   const type = isObj(auth) ? str(auth.type) : "";
   if (type === "none") return Array.isArray(secretHeaders) && secretHeaders.length ? "" : t("不需要凭据");
+  if (type === "oauth2" && isObj(auth) && isObj(auth.oauth) && auth.oauth.grantType === "client_credentials") return t("工作空间共用一组 Client ID 与 Client Secret（所有者填写），访问令牌自动获取");
   if (type === "oauth2") return scope === "user" ? t("每个人用自己的账号授权") : t("工作空间共用一个授权账号（所有者授权）");
   if (!type) return "";
   return scope === "user" ? t("每个人填自己的凭据") : t("工作空间共用一份凭据（所有者填写）");

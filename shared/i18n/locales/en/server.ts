@@ -539,5 +539,16 @@ const dict: Record<string, string> = {
   "当前 Agent 已关闭「技能构建」": "This agent has \"Skill builder\" turned off",
   "当前 Agent 已关闭「集成构建」": "This agent has \"Integration builder\" turned off",
   "当前 Agent 已关闭「数据表写入」": "This agent has \"Write to tables\" turned off",
+  // 系统集成：OAuth2 客户端凭据与令牌请求头（M2-1b）
+  "获取「{name}」的访问令牌失败，请稍后重试": "Couldn't get an access token for \"{name}\". Try again later.",
+  "「{name}」的令牌地址拒绝了 Client ID 或 Client Secret（HTTP {status}），请工作空间所有者检查后重新填写": "The token URL of \"{name}\" rejected the Client ID or Client Secret (HTTP {status}). The workspace owner needs to check them and enter them again.",
+  "这个集成用客户端凭据（client_credentials）获取令牌，不需要授权：工作空间所有者填好 Client ID 与 Client Secret 即可": "This integration gets tokens with client credentials (client_credentials), so no authorization is needed. The workspace owner only has to enter the Client ID and Client Secret.",
+  "还没有填写 Client Secret，或令牌地址拒绝了它": "The Client Secret hasn't been entered, or the token URL rejected it",
+  "令牌请求头名只能用字母、数字和 -": "Token header names can only use letters, numbers, and -",
+  "令牌前缀只能是一个词（字母、数字、_ 和 -，最多 40 个字符），例如 Bearer；不要前缀就写空字符串": "The token prefix must be a single word (letters, numbers, _ and -, up to 40 characters), such as Bearer. Use an empty string for no prefix.",
+  "客户端凭据（client_credentials）只能用于整个工作空间共用的凭据（credentialScope: \"workspace\"）": "Client credentials (client_credentials) can only be used with workspace-wide credentials (credentialScope: \"workspace\")",
+  "令牌请求头不能用「{name}」：这个头由网络层设置": "The token header can't be \"{name}\": the network layer sets this header",
+  "令牌请求头「{name}」和固定请求头重名了": "The token header \"{name}\" has the same name as a fixed header",
+  "令牌请求头「{name}」和额外请求头重名了": "The token header \"{name}\" has the same name as an extra header",
 };
 export default dict;

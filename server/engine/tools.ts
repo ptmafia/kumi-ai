@@ -777,7 +777,9 @@ const saveIntegrationParams = Type.Object({
     type: "object",
     description:
       '认证方式：{ "type": "none" | "api_key" | "bearer" | "basic" | "oauth2" | "aws_sigv4" }；api_key 另给 in（"header" | "query"）与 name（参数名）；' +
-      'oauth2 另给 oauth: { authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic" }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上；' +
+      'oauth2 另给 oauth: { grantType?: "authorization_code" | "client_credentials", authorizeUrl, tokenUrl, scopes: [], clientId, authParams?: {}, tokenAuth: "body" | "basic", tokenHeader?, tokenPrefix? }；新建时 clientId 留空 ""，由工作空间所有者在界面里登记，改已有集成时原样带上；' +
+      'grantType 默认 authorization_code（用户在平台授权页同意）；client_credentials 是用 Client ID + Client Secret 直接向 tokenUrl 换令牌（服务端对服务端，例如 Shopify 开发者后台的应用），不要 authorizeUrl、只能 credentialScope: "workspace"，令牌由 Kumi 自动获取并在过期前续期；' +
+      'tokenHeader / tokenPrefix：令牌放进哪个请求头、带什么前缀，不填是 Authorization: Bearer <令牌>，例如 Shopify 写 tokenHeader: "X-Shopify-Access-Token", tokenPrefix: ""；' +
       'aws_sigv4（AWS 签名，例如 Amazon SES）另给 aws: { region, service }（例如 { "region": "us-east-1", "service": "ses" }，区域要和 baseUrl 一致），Access Key 由用户在界面里填。这里绝不放密钥，凭据由用户在界面里填。',
   }),
   credentialScope: Type.Optional(Type.Union([Type.Literal("workspace"), Type.Literal("user")], { description: "workspace：整个工作空间共用一份凭据（所有者填）；user：每个人连自己的账号。默认 workspace" })),
@@ -2208,7 +2210,8 @@ export async function compileTools(
           // 额外密钥请求头填了没有（只有是否）
           ...(conn.headers ? { secretHeaders: conn.headers } : {}),
           connectUrl: integrationConnectUrl(saved.id),
-          ...(saved.data.auth.type === "oauth2" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
+          // 客户端凭据没有授权页，不需要回调地址
+          ...(saved.data.auth.type === "oauth2" && saved.data.auth.oauth?.grantType !== "client_credentials" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
           note: conn.connected
             ? "已保存。接下来用 test_integration 逐个试调动作。"
             : saved.data.credentialScope === "user"

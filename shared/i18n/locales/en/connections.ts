@@ -494,5 +494,14 @@ const dict: Record<string, string> = {
   "与「高级 · 权限」里的同名开关一起开关": "Turns on and off with the switch of the same name in \"Advanced · Permissions\"",
   "随「交互卡片」提供": "Provided with \"Interactive cards\"",
   "就是「内置能力」里的「交互卡片」，五个技能一起开关": "Same as \"Interactive cards\" in \"Built-in capabilities\"; the five skills turn on and off together",
+  // 系统集成：OAuth2 客户端凭据（M2-1b）
+  "Client ID 已保存": "Client ID saved",
+  "平台给的 Client Secret，与 Client ID 在同一个页面。": "The Client Secret from the platform, shown on the same page as the Client ID.",
+  "保存并连接": "Save and connect",
+  "在平台创建应用": "Create an app on the platform",
+  "这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，勾选需要的权限，安装到你自己的账号或店铺。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。不需要回调地址。": "Do this step in \"{name}\"'s developer console (usually needs that platform's admin): create an app, tick the permissions it needs, and install it on your own account or store. The platform then gives you a Client ID and Client Secret to enter in step 2. No callback URL is needed.",
+  "保存后 Kumi 用它们自动获取访问令牌，过期前自动续期，不用再手动换。整个工作空间共用。": "After you save, Kumi uses them to get access tokens automatically and renews them before they expire, so you never swap tokens by hand. Shared by the whole workspace.",
+  "令牌地址拒绝了这组 Client ID 与 Client Secret，请检查后重新填写。": "The token URL rejected this Client ID and Client Secret. Check them and enter them again.",
+  "已连接。": "Connected.",
 };
 export default dict;

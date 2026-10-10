@@ -46,7 +46,8 @@ export function integrationTags(integration: Pick<Resource, "data">): { draft: b
     draft,
     statusLabel: draft ? t("草稿") : t("status::已发布"),
     actionsText: n === 1 ? t("1 个动作") : t("{n} 个动作", { n }),
-    authLabel: (AUTH_LABEL[d.auth?.type ?? "none"] ?? AUTH_LABEL.none)(),
+    // OAuth 2.0 的客户端凭据模式另外写明（不需要授权页，填 Client ID 与 Client Secret 即可）
+    authLabel: d.auth?.type === "oauth2" && d.auth.oauth?.grantType === "client_credentials" ? t("OAuth 2.0（客户端凭据）") : (AUTH_LABEL[d.auth?.type ?? "none"] ?? AUTH_LABEL.none)(),
   };
 }
 export const INTEGRATION_DRAFT_HINT = t("草稿，运行时不提供");

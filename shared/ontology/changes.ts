@@ -454,8 +454,11 @@ export function draftChangeItems(o: { published: OntologyDef | null; draft: Onto
   return changes.map((c) => changeItem(c, { published: o.published, before: o.published, after: o.draft, layer: o.layer, piiConsented: o.piiConsented, autoApplyOn: false, proposals, reviewed: o.draft.reviewed }));
 }
 
-/** 要人处理的条目：必须评审还没通过的、要所有者同意的、被退回的 */
-export const needsDecision = (i: ChangeItem) => (i.mustReview && i.review?.verdict !== "approve") || i.classification === "owner" || i.review?.verdict === "reject";
+/**
+ * 要人处理的条目：Agent 提出、必须评审还没通过的（和发布门槛同一条）、要所有者同意的、被退回的。
+ * 人自己做的修改（套模板、导入定义、在界面里改）是他自己的决定，不再列成「待处理」（M2-9 走查：套完模板就冒出 15 条待处理，却又不拦发布）。
+ */
+export const needsDecision = (i: ChangeItem) => (i.mustReview && !!i.proposed && i.review?.verdict !== "approve") || i.classification === "owner" || i.review?.verdict === "reject";
 
 // ── 卡片（本体变更清单） ──
 

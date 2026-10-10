@@ -170,17 +170,22 @@ test("需要所有者同意：编辑者请所有者同意 → 通知 → 所有�
   assert.equal((await app.request("/ontology/consents", "POST", { ontology: "core", type: "initiative" })).status, 201);
   list = (await app.request("/ontology/core/changes")).body;
   const after = list.groups.flatMap((g: any) => g.items).find((x: any) => x.name === "owner_email");
-  assert.equal(after.classification, "review");
-  assert.equal(after.mustReview, true, "同意后仍必须评审");
+  // 同意后不再归「需要所有者同意」；这条是人自己加的（不是 Agent 提出的），不拦发布，也就不再列为待处理（M2-9）
+  assert.equal(after, undefined);
+  assert.ok(!(await publishCheck(owner, "core")).problems.some((x) => x.code === "needs_review"));
 });
 
 test("show_ontology_changes：把待处理整理成清单卡片，接着能发起评审", async () => {
-  const { sessionId, run: r } = await run("把待处理的整理一下", [{ id: "c_show", name: "show_ontology_changes", args: {} }]);
+  const change = { ...metricChange(), value: { ...(metricChange().value as object), title: "预算合计（待评审）" } };
+  const { sessionId, run: r } = await run("把待处理的整理一下", [
+    { id: "c_save_show", name: "save_ontology", args: { changes: [change] } },
+    { id: "c_show", name: "show_ontology_changes", args: {} },
+  ]);
   assert.equal(r.status, "completed", r.error);
   const msgs = (await app.request(`/sessions/${sessionId}`)).body.messages as any[];
   const res = msgs.find((m) => m.role === "toolResult" && m.data.toolCallId === "c_show").data;
   assert.equal(res.details.card.type, "ontology_changes");
-  assert.ok(res.details.card.data.groups.flatMap((g: any) => g.items).some((x: any) => x.name === "owner_email"));
+  assert.ok(res.details.card.data.groups.flatMap((g: any) => g.items).some((x: any) => x.kind === "metric"));
   const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_show", reviewers: [{ userId: "u_onto_boss" }], continueOnClose: false });
   assert.equal(rv.status, 201, rv.text);
 });

@@ -16,6 +16,7 @@ import {
   missingDescriptions,
   missingDescriptionsText,
   needsDecision,
+  pendingOverview,
   proposalsOf,
   pruneReviewed,
   withProposals,
@@ -226,4 +227,21 @@ test("三语：分组名、标记、卡片标题、拒绝发布的原因都有�
   }
   assert.equal(translate("en", "本体变更 · {name}", { name: "Core" }), "Ontology changes · Core");
   assert.equal(translate("ja", "本体变更 · {name}", { name: "コア" }), "オントロジーの変更 · コア");
+});
+
+test("待处理只算真要人处理的：人自己做的口径修改（套模板、导入定义、手改）不算，Agent 提出、还没通过的才算（与发布门槛一致）", () => {
+  const pub = base();
+  const m = metricUpdate();
+  const draft = applyChanges(pub, [m]);
+  // 人自己改的：必须评审，但不拦发布，也不进待处理
+  const mine = draftChangeItems({ published: pub, draft, layer: "core" })[0];
+  assert.equal(mine.mustReview, true);
+  assert.equal(needsDecision(mine), false);
+  assert.equal(pendingOverview({ published: pub, draft, layer: "core" }).count, 0);
+  // 同一条由 Agent 提出：进待处理
+  const d = diffDefs(pub, draft)[0];
+  draft.build = withProposals({ step: 6 }, [d], { at: 1, by: "u1", via: "assistant", sessionId: "s1" }, new Set([d.id]));
+  const proposed = draftChangeItems({ published: pub, draft, layer: "core" })[0];
+  assert.equal(needsDecision(proposed), true);
+  assert.equal(pendingOverview({ published: pub, draft, layer: "core" }).count, 1);
 });

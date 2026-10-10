@@ -582,7 +582,7 @@ export async function createHarness(
   // 提醒收尾 / 收尾轮的说明追加在上下文最后（排在其它追加之后，离模型的下一句最近）
   harness.hooks.on("transform_context", createLoopGuardTransform());
   harness.events.on("turn_end", createTurnGuard());
-  // 说要提问却没调 ask_user：运行结束前补一轮隐藏的提醒（server/engine/loop-guard.ts，每次运行最多一次）
+  // 说要提问 / 出卡片 / 调工具却没调，或生成的工具调用没送达：运行结束前补一轮隐藏的提醒（server/engine/loop-guard.ts，每次运行最多一次）
   harness.hooks.on("before_run_end", createAskNudgeHook());
   return harness;
 }

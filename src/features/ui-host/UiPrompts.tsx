@@ -78,7 +78,7 @@ function ToolConfirmDialog({ req, onDone }: { req: ToolConfirmRequest; onDone: (
             </span>
             {t("需要你确认：{name}", { name: req.label })}
           </DialogTitle>
-          <DialogDescription>{t("这个界面要执行一个有副作用的操作，确认后才会执行。")}</DialogDescription>
+          <DialogDescription>{t("应用要执行这个操作（会改动数据或发出内容），你确认后才会执行。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           {req.preview ? (

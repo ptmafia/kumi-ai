@@ -39,7 +39,7 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
     <span
       data-mention-token
       role="group"
-      aria-label={t("点名：{name}", { name: agent.name })}
+      aria-label={t("提及：{name}", { name: agent.name })}
       className={cn("inline-flex h-6 max-w-[min(100%,16rem)] min-w-0 shrink-0 items-center gap-1 rounded-xs bg-accent-soft text-ui text-accent-ink", onClear ? "pr-0.5 pl-1.5" : "px-1.5")}
     >
       <CornerDownRight className="size-3 shrink-0" aria-hidden />
@@ -73,7 +73,7 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
  */
 export function MentionNote({ agent, main, onClear, locked }: { agent: AgentLike; main: AgentLike; onClear: () => void; locked?: string | null }) {
   const [before, after = ""] = t("这条由 {name} 回答").split("{name}");
-  const detail = t("推理深度与确认方式按它的设置");
+  const detail = t("思考等级与确认方式按它的设置");
   return (
     <div data-mention-note className="@container/note">
       <div className="flex min-w-0 items-center gap-1.5 px-1 pt-1.5 pb-1.5 text-caption text-ink-3">
@@ -146,13 +146,13 @@ export function MentionPicker({ current, options, recentIds, popularIds, onChang
       listId={listId}
       activeId={`${listId}-${active}`}
       maxHeight={maxHeight}
-      footer={t("↑↓ 选择 · Enter 点名 · Esc 关闭")}
+      footer={t("↑↓ 选择 · Enter 提及 · Esc 关闭")}
     >
       <PickerGroup first title={t("请它来回答")} />
       {list.map((a, i) => (
         <AgentOption key={a.id} id={`${listId}-${i}`} agent={a} active={i === active} current={a.id === current?.id} onPick={() => pick(i)} onHover={() => setActive(i)} />
       ))}
-      {!list.length && <PickerNote>{query.trim() ? t("没有匹配「{q}」的 Agent", { q: query }) : t("没有能点名的 Agent")}</PickerNote>}
+      {!list.length && <PickerNote>{query.trim() ? t("没有匹配「{q}」的 Agent", { q: query }) : t("没有能提及的 Agent")}</PickerNote>}
     </PickerFrame>
   );
 }

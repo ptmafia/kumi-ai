@@ -51,6 +51,14 @@
 
 ## 4. 术语表
 
+**命名原则（2026-10-10 用户要求「不要自己造，调研竞品的命名」，调研与每个决定的理由见 [docs/research/2026-10-10-terminology.md](research/2026-10-10-terminology.md)）**
+
+1. **名字用业界通用词**：设置名、开关名、分组名照主流产品在那种语言里的叫法（OpenAI、Claude、Google、Microsoft、Dify、Coze……）——指令 / Instructions / 指示、记忆 / Memory / メモリ、温度 / Temperature / 温度、思考等级 / Thinking level / 思考レベル、代码执行 / Code execution / コード実行、提及 / Mention / メンション。
+2. **大白话只写在说明行**：它管什么、改了会怎样（影响谁、花不花钱、能不能撤销）、依赖什么。名字不写成句子（不用「能……」「允许……」「它负责做什么」）。
+3. **不露实现细节**（沙箱、harness、lane、slot、容器……），**也不造口语化的新词**（「回答的随机性」「点名」「全自动」这类已经换掉）。
+4. **没有共识时**取主流产品用得最多的，并在调研文档里写明理由（例如系统集成、评估集、最大轮数沿用）。
+5. 新增设置前先查调研文档；没覆盖到的概念，先补调研再定名。
+
 | 概念 | 中文 | 英文 | 日文 |
 |---|---|---|---|
 | 产品名 | Kumi（三语都写拉丁字母 Kumi，不译不注音；不用 Studio、Pi Studio、Pi Agent Studio，也不用「工作台」指产品；Pi Core 不对外）。标语：Kumi · 组建你的 Agent 团队 | Kumi. Tagline: Kumi · Build your agent team | Kumi。キャッチコピー：Kumi · エージェントのチームを、組もう |
@@ -77,18 +85,24 @@
 | 确认（工具调用前） | 确认（「调用前确认」「需要你确认」）；「授权」只用于 OAuth 与应用权限；不用「批准 / 业务授权」 | approval / requires approval | 承認 |
 | 审计 | 审计 / 操作审计 | audit log | 操作ログ |
 | 执行服务 | 执行服务（不用「脚本执行 / 执行设置」；「沙箱」只在技术说明里） | execution service | 実行サービス |
+| 执行环境 | 执行服务提供的「隔离环境 / 执行环境」（Agent 在里面执行代码、改文件、运行技能脚本、做应用；对应的 Agent 开关叫「代码执行」）；界面不写「沙箱」「容器」、版本号 | isolated / execution environment | 隔離環境／実行環境 |
+| 令牌 | 访问令牌（MCP、工具、自建执行服务的 Bearer 令牌；标签不写「Bearer Token」「认证 Token」，说明里可以写「以 Bearer 方式发送」） | access token | アクセストークン |
+| 思考等级 | 思考等级（Agent「高级 → 模型与运行」里的设置；输入框底栏写「思考：中」；档位 关闭 / 最少 / 低 / 中 / 高 / 极高 / 最大）。模型连接的能力标签叫「推理模型」。不写「深度思考 / 推理档位 / 推理深度 / 推理强度」。运行中的状态「正在深入思考…」「思考了 N 秒」不变。依据：Google 三语都叫「思考等级 / Thinking level / 思考レベル」，档位对齐 ChatGPT「极高」、Claude「Extra high」（docs/research/2026-10-10-terminology.md） | Thinking level（底栏 Thinking: {level}）；Reasoning model | 思考レベル；推論モデル |
+| 确认方式 | 会话的三档：始终询问 / 重要操作时询问 / 自动运行。Agent 没有代码执行（或工作空间没有执行服务）时只列「始终询问 / 自动运行」。编辑页开关「自动运行」（字段 `soloMode`，组摘要「自动运行开 / 关」）。界面不写「Solo」「全自动」「沙箱内自动」「逐次确认」。依据：ChatGPT 应用权限「始终询问 / 重要操作 / 从不询问」，Claude「手动 / 自动」，Relevance「Auto Run」 | Always ask / Ask for important actions / Auto-run | 常に確認 / 重要な操作のみ確認 / 自動実行 |
+| Agent 的设置项 | 指令（系统提示词；不写「它负责做什么」）、开场问题、提示词模板、记忆（读长期记忆）、保存记忆、保存到资产库、交互卡片、代码执行（在执行环境里运行代码、处理文件）、代码执行前确认、技能构建、应用构建、集成构建、数据表写入、自动运行、子 Agent；「高级 · 模型与运行」：模型名称、思考等级、温度、最大轮数、运行超时（按分钟填）、最大回复长度、确认超时（按分钟填）。能力页签里开关那一组叫「内置能力」。开关名用名词短语，不用「能……」「允许……」。依据见 docs/research/2026-10-10-terminology.md 第 3 节 | Instructions、Conversation starters、Prompt templates、Memory、Save memories、Save to Library、Interactive cards、Code execution、Require approval for code execution、Skill builder、App builder、Integration builder、Write to tables、Auto-run、Sub-agents；Model name、Thinking level、Temperature、Max turns、Run timeout、Max output tokens、Approval timeout；Built-in capabilities | 指示、会話スターター、プロンプトテンプレート、メモリ、メモリを保存、ライブラリに保存、インタラクティブカード、コード実行、コード実行前に承認、スキルの作成、アプリの作成、システム連携の作成、テーブルへの書き込み、自動実行、サブエージェント；モデル名、思考レベル、温度、最大ターン数、実行タイムアウト、最大出力トークン数、承認タイムアウト；組み込み機能 |
+| 评判模型设置 | 评判模型与时限（评估页工作空间级的设置；不叫「评估设置」）；Agent 的叫「自动评估设置」 | Judge model and time limit；Auto eval settings | 判定モデルと制限時間；自動評価の設定 |
 | 试调用 | 试调用（不用 试调 / 试调读） | 按钮 Try it，正文 test call | テスト呼び出し |
 | 标识（slug） | 标识 | ID | 識別子 |
 | 评估 / 评判 | 评估（evaluation）；评判（judge）：评判模型、评判标准、评判理由 | evaluation；judge | 評価；判定（判定モデル・判定基準・判定理由・判定エラー） |
 | 评估任务 | 评估任务 | eval run | 評価の実行 |
-| 评估集 / 用例 | 评估集 / 用例 | eval set / case | 評価セット / テストケース |
+| 评估集 / 用例 | 评估集 / 用例（单独出现、没有「评估集」上下文时写全称「测试用例」，如新建页的「测试用例」一行——Microsoft、Claude 都叫测试用例） | eval set / case | 評価セット / テストケース |
 | 改应用 | 接着改 / 修改（不用「迭代」） | keep improving / update | 改善を続ける／修正 |
 | 应用入口 | 侧边栏的「应用」（不用「菜单栏」） | sidebar | サイドバー |
 | 下线 / 下架 | 下线（应用发布）；下架（商店） | unpublish；delist | 公開停止；掲載停止 |
 | 有管理权限的人 | 有管理权限的成员（不用「管理者」） | members with manage access | 管理権限を持つメンバー |
 | 构建助手 | 应用构建助手、集成构建助手（技能标题也用「构建」，不用「创建器」） | app builder、integration builder | アプリ作成アシスタント、連携作成アシスタント |
-| 请其他 Agent 回答 | 请其他 Agent 回答（会话里 @ 点名一个 Agent 回答这一条；不说「转交」「切换 Agent」——会话的 Agent 建好后不能换，页头写「与 X」） | Ask another agent | ほかのエージェントに聞く |
-| 点名 / 引用 | 点名：@ 一个 Agent 请它回答这一条（选择器行尾「点名」、组名「请它来回答」、输入框上方「这条由 X 回答」、署名后的「点名」标签）；引用：@ 一个资产带进这条消息（行尾「引用」）。两者都用 `@`，不混用：Agent 只说点名，资产只说引用 | Ask（行尾、页脚）；Asked（署名后的标签）；Reference | 指名；参照 |
+| 请其他 Agent 回答 | 请其他 Agent 回答（「+」菜单项；会话里 @ 提及一个 Agent 回答这一条；不说「转交」「切换 Agent」——会话的 Agent 建好后不能换，页头写「与 X」） | Ask another agent | ほかのエージェントに聞く |
+| 提及 / 引用 | 提及：@ 一个 Agent 请它回答这一条（选择器行尾「提及」、组名「请它来回答」、输入框上方「这条由 X 回答」、署名后的「提及」标签）；引用：@ 一个资产带进这条消息（行尾「引用」）。两者都用 `@`，Agent 只说提及，资产只说引用。依据：Notion、Claude Code「@-mention」，Dify「提及 / メンション」（不再用自造的「点名」） | Mention（行尾、页脚）；Mentioned（署名后的标签）；Reference | メンション；参照 |
 | 交互卡片 | 交互卡片（Agent 在会话里展示数据、选项的卡片；「智能 UI」只用于官网 / 销售材料，界面不用） | Interactive cards | インタラクティブカード |
 | 提问 | 提问；待处理状态写「需要你回答」 | question；Needs your answer | 質問；回答が必要です |
 | 等你处理 | 等你处理（确认与提问合起来的待办：侧栏「等你处理 N」、输入框底栏运行状态「N 项等你处理」、标签页标题「（N 项等你处理）」；不再写「待确认 N」） | Waiting for you；{n} waiting for you | 対応待ち；対応待ち {n} 件 |

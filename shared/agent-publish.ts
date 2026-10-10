@@ -6,7 +6,7 @@ import { msg } from "./i18n/index.ts";
 
 export const PUBLISH_MISSING = {
   name: msg("名称为空"),
-  prompt: msg("「它负责做什么」为空"),
+  prompt: msg("「指令」为空"),
   model: msg("还没选模型：在「基本」里选一个模型连接"),
   modelDeleted: msg("所选的模型连接已被删除：在「基本」里重新选择"),
 } as const;

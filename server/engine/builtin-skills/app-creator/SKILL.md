@@ -144,7 +144,7 @@ const { groups } = await signups.aggregate({ groupBy: "session", metrics: [{ op:
 
 要读写外部平台，不要在应用里放密钥，用工作空间里的系统集成：集成定义了平台地址、认证方式和一组动作，凭据由使用者在「连接与能力 → 系统集成」里填写或授权，应用只说「调哪个集成的哪个动作」。
 
-1. 先确认集成存在且「已发布」，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，开了「能接入新系统」的 Agent 也能用 `get_integration` 读出来。没有合适的集成，先让用户用集成构建助手建一个。
+1. 先确认集成存在且「已发布」，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，开了「集成构建」的 Agent 也能用 `get_integration` 读出来。没有合适的集成，先让用户用集成构建助手建一个。
 2. `kumi-app.json` 每个用到的集成声明一条权限：`"permissions": ["integrations.call:google-sheets"]`。授权按集成标识记录（规则见 integration-creator 技能第 4 步）。
 3. 调用：
 

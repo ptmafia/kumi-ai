@@ -30,7 +30,7 @@ export function roleChangeCopy(m: Member, to: Member["role"]): { title: string; 
   const role = ROLE_LABEL[to];
   const title = t("把「{name}」改为{role}？", { name: m.name, role });
   const confirmLabel = t("改为{role}", { role });
-  if (to === "owner") return { title, confirmLabel, tone: "primary", description: t("对方可以管理成员、模型连接、API Key 和工作空间设置，也能查看操作审计。") };
+  if (to === "owner") return { title, confirmLabel, tone: "primary", description: t("对方可以管理成员、模型连接、API Key 和工作空间设置，也能查看操作审计。你仍是所有者，工作空间可以有多位所有者；要交出自己的所有者身份，用「转让所有者身份」。") };
   if (to === "viewer")
     return { title, confirmLabel, tone: "danger", description: t("对方只能查看分享给对方的内容，不能运行或修改；名下的资产保留。对方创建的 API Key 同步降为只读。") };
   if (to === "member")

@@ -110,7 +110,7 @@ export function connectionPills(r: Resource): Pill[] {
     auth === "pending"
       ? [{ tone: "warn", icon: "clock", label: t("OAuth 待授权") }]
       : auth === "unconfirmed"
-        ? [{ tone: "warn", icon: "clock", label: t("OAuth 待确认") }]
+        ? [{ tone: "warn", icon: "clock", label: t("OAuth 待验证") }]
         : auth === "authorized"
           ? [{ tone: "ok", icon: "shield", label: t("OAuth 已授权") }]
           : [];

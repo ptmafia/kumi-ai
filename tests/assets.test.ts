@@ -237,7 +237,7 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
   const { ProjectPreviewPanel } = await import("../src/features/assets/FileAsset.tsx");
   const idle = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: true, onStart: () => {} }));
   assert.match(idle, />启动预览</);
-  assert.match(idle, /在沙箱里运行这个项目/);
+  assert.match(idle, /在执行环境里运行这个项目/);
   const starting = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "starting", log: ["解压", "安装依赖：npm install"] }, canStart: true, onStart: () => {} }));
   assert.match(starting, /安装依赖：npm install/);
   const ready = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "ready", url: "https://8000-x.e2b.app/" }, canStart: true, onStart: () => {} }));

@@ -63,5 +63,6 @@ test("validateApiKey / toApiKeyPayload：有效天数 0 表示长期有效，这
   assert.equal(EMPTY_KEY.days, "90");
   assert.deepEqual(KEY_EXPIRY_OPTIONS.map((o) => o.value), ["30", "90", "365", "0"]);
   for (const o of KEY_EXPIRY_OPTIONS) assert.equal(validateApiKey({ ...EMPTY_KEY, name: "CI", days: o.value }).days, undefined);
-  assert.deepEqual(toApiKeyPayload({ ...EMPTY_KEY, name: "CI" }), { name: "CI", role: "editor", agentIds: [], expiresInDays: 90 });
+  // 默认「可使用」：能发起运行、不能改配置（最小权限，设置清晰度走查 W-09）
+  assert.deepEqual(toApiKeyPayload({ ...EMPTY_KEY, name: "CI" }), { name: "CI", role: "member", agentIds: [], expiresInDays: 90 });
 });

@@ -35,7 +35,7 @@ export function isPreviewUrl(url: string): boolean {
 export function PreviewFrame({ url, title }: { url: string; title: string }) {
   if (!isPreviewUrl(url)) return <p className="m-0 p-6 text-ui text-err-fg">{t("「{url}」不是可信的预览地址，不在页面里嵌入。", { url })}</p>;
   // 链接嵌在句子中间：整句一个键，按 {link} 切开，各语言的语序都能放对
-  const [before, after = ""] = t("预览没有加载出来：服务可能已停止（沙箱空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。").split("{link}");
+  const [before, after = ""] = t("预览没有加载出来：服务可能已停止（执行环境空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。").split("{link}");
   return (
     <object data={url} type="text/html" aria-label={t("预览：{title}", { title })} className="size-full bg-surface">
       <p className="m-0 p-6 text-ui text-ink-2">

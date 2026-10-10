@@ -285,7 +285,7 @@ try {
     check(homeList.locked.includes("skill-creator") && homeList.locked.includes("app-creator"), "没开启的内置技能应灰着列出：" + homeList.locked.join(","));
     const text = await p.locator("[data-slash-picker]").innerText();
     check(text.includes("未开启的内置技能"), "缺「未开启的内置技能」一组");
-    check(text.includes("在 Agent 设置里开启「能创建技能」后可用"), "缺技能构建的开启说明");
+    check(text.includes("在 Agent 设置里开启「技能构建」后可用"), "缺技能构建的开启说明");
     check(text.indexOf("未开启的内置技能") > text.indexOf("/ad-copy"), "没开启的应在最后");
     await p.locator('[data-slash-locked="skill-creator"]').getByRole("button", { name: "去开启" }).waitFor();
     await p.locator('[data-slash-locked="skill-creator"]').scrollIntoViewIfNeeded();
@@ -338,9 +338,9 @@ try {
     await geometry("会话 1280×800");
     await p.locator("[data-approval-mode]").focus();
     await p.keyboard.press("Enter");
-    await p.getByRole("menuitemradio", { name: /逐次确认/ }).waitFor();
+    await p.getByRole("menuitemradio", { name: /始终询问/ }).waitFor();
     await shot("会话-确认方式菜单");
-    await p.getByRole("menuitemradio", { name: /逐次确认/ }).focus();
+    await p.getByRole("menuitemradio", { name: /始终询问/ }).focus();
     await p.keyboard.press("Enter");
     await until(async () => (await api("GET", `/sessions/${sid}`)).body?.session?.approvalMode === "ask");
     check((await p.locator("[data-approval-mode]").getAttribute("data-approval-mode")) === "ask", "底栏没有更新");
@@ -616,9 +616,10 @@ try {
     await step(`截图-${lang}-会话 模板表单`, async () => {
       await p.goto(base + `/#/c/${sid}`);
       await box().waitFor();
+      // 会话页刚打开时技能与模板还没到，这时打的「/week」以前不会弹出选择（第二轮走查 en 这一步超时的根因，Composer 已改成
+      // 列表到了再补开）：这里照常一打开就打字，正好覆盖这种情况
       await box().focus();
       await p.keyboard.type("/week");
-      // 等选择列表出来再按 Enter（会话页刚载入时会把焦点放回输入框，偶尔吞掉打字）
       await p.locator("[data-slash-picker]").waitFor();
       await p.keyboard.press("Enter");
       await p.locator("[data-template-form]").waitFor();

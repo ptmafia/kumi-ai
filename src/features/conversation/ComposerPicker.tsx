@@ -178,7 +178,7 @@ export function PickerOption({
         {action && (
           <span data-picker-action={action} className="inline-flex shrink-0 items-center gap-0.5 text-micro text-ink-3">
             {action === "mention" && <CornerDownRight className="size-3" aria-hidden />}
-            {action === "mention" ? t("点名") : t("引用")}
+            {action === "mention" ? t("提及") : t("引用")}
           </span>
         )}
       </div>

@@ -28,7 +28,7 @@ import {
   type RunTier,
 } from "../../../../shared/agent-draft.ts";
 import { t } from "@/lib/i18n";
-import { LIMITS, newAgentDraft, toSavePayload, validateAgent, type AgentDraft } from "../model";
+import { FIELD_LABEL, LIMITS, newAgentDraft, toSavePayload, validateAgent, type AgentDraft } from "../model";
 
 export type CardState = {
   /** 起草的还是手动填的（卡片角标） */
@@ -221,17 +221,21 @@ export function setPermission(c: CardState, key: DraftPermissionSwitch, on: bool
   return { ...c, permissions: p };
 }
 
-/** 「权限」行的一句摘要：写入前需确认 · 可保存记忆 · 能运行代码 · 能做应用（与编辑页「高级 · 权限」的开关一一对应） */
+/**
+ * 「权限」行的一句摘要：需要确认的操作都先问你 · 可保存记忆 · 能运行代码 · 能做应用（与编辑页「高级 · 权限」的开关一一对应）。
+ * 第一项以前写「写入前需确认」——能运行代码时执行环境里的写入默认不问，说的不是真的（设置清晰度走查 A-05）；新建时全自动运行永远关、
+ * 没有免确认的工具，所以「需要确认的操作都先问你」总是成立。
+ */
 export function permissionSummary(c: CardState): string {
   const p = c.permissions;
   const memoryOn = clampMemory(memoryOf(c)).memoryWrite;
   return [
-    t("写入前需确认"),
-    memoryOn ? t("可保存记忆") : null,
-    p.sandboxTools ? (p.sandboxConfirm ? t("能运行代码（操作也确认）") : t("能运行代码")) : null,
-    p.skillCreator ? t("能创建技能") : null,
-    p.appCreator && p.sandboxTools ? t("能做应用") : null,
-    p.integrationCreator ? t("能接入新系统") : null,
+    t("需要确认的操作都先问你"),
+    memoryOn ? FIELD_LABEL.memoryWrite : null,
+    p.sandboxTools ? (p.sandboxConfirm ? t("代码执行（执行前确认）") : FIELD_LABEL.sandboxTools) : null,
+    p.skillCreator ? FIELD_LABEL.skillCreator : null,
+    p.appCreator && p.sandboxTools ? FIELD_LABEL.appCreator : null,
+    p.integrationCreator ? FIELD_LABEL.integrationCreator : null,
   ]
     .filter(Boolean)
     .join(" · ");

@@ -54,7 +54,7 @@ export function BasicTab({ form, readOnly, data }: SectionProps) {
         </div>
         {form.shown.name && <FieldError id={`${fieldDomId("name")}-error`}>{form.shown.name}</FieldError>}
       </div>
-      <FormField field="prompt" label={FIELD_LABEL.prompt} error={form.shown.prompt} counter={d.prompt.length > LIMITS.prompt * 0.8 ? `${d.prompt.length} / ${LIMITS.prompt}` : undefined}>
+      <FormField field="prompt" label={FIELD_LABEL.prompt} help={t("告诉 Agent 它负责做什么、怎么做；每次会话都会带上。")} error={form.shown.prompt} counter={d.prompt.length > LIMITS.prompt * 0.8 ? `${d.prompt.length} / ${LIMITS.prompt}` : undefined}>
         {(a) => (
           <Textarea
             {...a}
@@ -207,7 +207,7 @@ export function PromptTemplatesEditor({ form, readOnly }: Pick<SectionProps, "fo
               readOnly={readOnly}
               aria-label={t("模板 {n} 正文", { n: i + 1 })}
               aria-invalid={contentErr ? true : undefined}
-              placeholder={t("正文。$1、$2 取第几个参数，$ARGUMENTS 取全部参数。")}
+              placeholder={t("正文。$1 会换成第 1 个参数、$2 换成第 2 个，$ARGUMENTS 换成全部参数。例如：写一份 $1 部门的周报。")}
               className="font-mono text-caption"
               onChange={(e) => update(i, { content: e.target.value })}
               onBlur={() => form.touch(contentField)}

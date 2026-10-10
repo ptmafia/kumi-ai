@@ -21,7 +21,7 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
 
 const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 /** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
-const sandbox = (name: string): ToolInfo => ({ kind: "script", kindLabel: t("沙箱"), name });
+const sandbox = (name: string): ToolInfo => ({ kind: "script", kindLabel: t("执行环境"), name });
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   bash: () => sandbox(t("执行命令")),

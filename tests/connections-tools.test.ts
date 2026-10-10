@@ -278,7 +278,7 @@ test("toggleTool：勾上与取消", () => {
 test("ConnectionFields（MCP）：OAuth 下不显示密钥输入框，按授权状态给说明；无认证时整块隐藏", () => {
   const base = { kind: "mcp", errors: {}, onChange() {}, readOnly: false, hasSecret: true };
   const oauth = renderToStaticMarkup(h(ConnectionFields, { ...base, draft: { ...draftFromResource("mcp", mcp()), auth: "oauth" }, authState: "unconfirmed" } as any));
-  assert.doesNotMatch(oauth, /Bearer Token（可选）/);
+  assert.doesNotMatch(oauth, /访问令牌（可选）/);
   assert.match(oauth, /授权可能还没完成/);
   const none = renderToStaticMarkup(h(ConnectionFields, { ...base, draft: { ...draftFromResource("mcp", mcp()), auth: "none" }, authState: "none" } as any));
   assert.doesNotMatch(none, /Bearer Token/);
@@ -308,7 +308,7 @@ test("ConnectionFields（MCP，OAuth → Bearer）：不说「留空保持不变
   const html = renderToStaticMarkup(
     h(ConnectionFields, { kind: "mcp", draft, errors: {}, onChange() {}, readOnly: false, hasSecret: carry.keepsSecret, authState: "none", authSwitchNote: carry.note } as any),
   );
-  assert.match(html, /Bearer Token（可选）/);
+  assert.match(html, /访问令牌（可选）/);
   assert.doesNotMatch(html, /留空保持不变/);
   assert.doesNotMatch(html, /移除已保存的密钥/);
   assert.match(html, /从 OAuth 切换过来：原来的授权凭据会在保存时清除，请填写新的 Token。/);
@@ -331,10 +331,10 @@ const fields = (over: any = {}) =>
 test("ConnectionFields（工具，可编辑）：已有密钥时留空保持不变，并有「移除已保存的密钥」；显示字数计数", () => {
   const html = fields();
   assert.match(html, /<label[^>]*for="tool-name"/);
-  assert.match(html, /Bearer Token（可选）/);
+  assert.match(html, /访问令牌（可选）/);
   assert.match(html, /密钥已保存，留空则不变。/);
   assert.match(html, /移除已保存的密钥/);
-  assert.match(html, /参数定义（JSON Schema）/);
+  assert.match(html, /参数定义/);
   assert.match(html, /aria-label="启用工具"/);
   assert.match(html, /6 \/ 80/, "可编辑时显示名称字数计数");
 });
@@ -348,7 +348,7 @@ test("ConnectionFields：JSON 错误标在控件上（aria-invalid + 错误文�
 test("ConnectionFields（只读）：输入框 readOnly 不禁用；开关带 aria-disabled 不带 disabled；不显示密钥输入框；不显示字数计数（F6）", () => {
   const html = fields({ readOnly: true });
   assert.match(html, /<input[^>]*id="tool-name"[^>]*readOnly=""/);
-  assert.doesNotMatch(html, /Bearer Token（可选）/);
+  assert.doesNotMatch(html, /访问令牌（可选）/);
   assert.match(html, /密钥已加密保存。/);
   assert.doesNotMatch(html, /\/ 80/, "只读时不显示字数计数");
   const sw = html.match(/<button[^>]*role="switch"[^>]*>/g) ?? [];

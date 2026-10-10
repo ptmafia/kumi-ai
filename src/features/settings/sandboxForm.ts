@@ -10,9 +10,9 @@ export type SandboxMode = "e2b" | "cloudflare" | "external";
 export type SandboxForm = { mode: SandboxMode; key: string; url: string; template: string };
 
 export const SANDBOX_MODE_OPTIONS: { value: SandboxMode; label: string; description: string }[] = [
-  { value: "cloudflare", label: t("平台托管"), description: t("Kumi 提供的隔离执行环境：每个会话一个容器（Node 22 + Python 3.12），空闲后自动回收，无需任何配置。") },
-  { value: "e2b", label: t("E2B（自带 API Key）"), description: t("用你们自己的 E2B 账号：填入 E2B API Key，Kumi 会为每个会话创建云端沙箱。适合要求数据留在自己账号里的团队。") },
-  { value: "external", label: t("自建执行服务"), description: t("用你们自己部署的执行服务：填 URL 与 Token。") },
+  { value: "cloudflare", label: t("平台托管"), description: t("Kumi 提供的隔离环境，不用配置。每个会话单独一份，会话空闲一段时间后里面的临时文件会被清掉，要保留的请存到资产库。") },
+  { value: "e2b", label: t("E2B（自带 API Key）"), description: t("用你们自己的 E2B 账号：填入 E2B API Key，Kumi 会为每个会话在你们的账号里创建隔离环境。适合要求数据留在自己账号里的团队。") },
+  { value: "external", label: t("自建执行服务"), description: t("用你们自己部署的执行服务：填地址与访问令牌，一般由技术同事提供。") },
 ];
 
 /**

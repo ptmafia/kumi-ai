@@ -32,16 +32,16 @@ test("编辑器：新建默认取上限；21600 校验通过；没有这两个�
   assert.deepEqual([old.maxTurns, old.timeoutSeconds], [String(defaultAgent.maxTurns), String(defaultAgent.timeoutSeconds)]);
 });
 
-test("易读的时间：6 小时、2 小时 30 分、3 分钟、1 分 30 秒、45 秒；「运行限制」组摘要写 6 小时；说明写明等你不算", () => {
+test("易读的时间：6 小时、2 小时 30 分、3 分钟、1 分 30 秒、45 秒；「模型与运行」组摘要写 6 小时；说明写明按分钟填、等你不算", () => {
   assert.equal(readableSeconds(21_600), "6 小时");
   assert.equal(readableSeconds(9_000), "2 小时 30 分");
   assert.equal(readableSeconds(180), "3 分钟");
   assert.equal(readableSeconds(90), "1 分 30 秒");
   assert.equal(readableSeconds(45), "45 秒");
   const n = newAgentDraft({ resources: [] });
-  assert.match(groupSummary("limits", n), /^200 轮 · 6 小时 · /);
+  assert.match(groupSummary("limits", n), /^最多 200 轮 · 6 小时 · /);
   assert.doesNotMatch(groupSummary("limits", n), /21600/);
-  assert.match(rangeHelp("timeoutSeconds"), /最长 6 小时/);
+  assert.match(rangeHelp("timeoutSeconds"), /按分钟填，范围 15 秒–6 小时/);
   assert.match(rangeHelp("timeoutSeconds"), /等你确认或回答的时间不算/);
   assert.doesNotMatch(rangeHelp("timeoutSeconds"), /包含等待工具确认/);
 });

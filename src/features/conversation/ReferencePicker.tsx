@@ -155,7 +155,7 @@ export function ReferencePickerView(p: ViewProps) {
   return (
     <PickerFrame
       data-reference-picker
-      title={canMention ? t("点名或引用") : t("引用资产")}
+      title={canMention ? t("提及或引用") : t("引用资产")}
       label={t("可以引用的资产")}
       inline={p.inline}
       query={p.query}
@@ -168,7 +168,7 @@ export function ReferencePickerView(p: ViewProps) {
       activeId={`${listId}-${p.activeIndex}`}
       maxHeight={p.maxHeight}
       toolbar={toolbar}
-      footer={agentOnly ? t("↑↓ 选择 · Enter 点名 · Esc 关闭") : canMention ? t("↑↓ 选择 · Enter 点名 / 引用 · → 进入目录 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
+      footer={agentOnly ? t("↑↓ 选择 · Enter 提及 · Esc 关闭") : canMention ? t("↑↓ 选择 · Enter 提及 / 引用 · → 进入目录 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
     >
       {base > 0 && !agentOnly && <PickerGroup first title={t("请它来回答")} />}
       {agents.map((a, i) => (
@@ -180,7 +180,7 @@ export function ReferencePickerView(p: ViewProps) {
       {recent.map((r, i) => row(r, i, REFERENCE_KIND_LABEL[r.kind], "recent"))}
       {showRecent && !base && <PickerGroup title={t("资产库")} />}
       {items.map((it, i) => row(it, recent.length + i, itemMeta(it), "list"))}
-      {agentOnly && !base && <PickerNote>{p.query.trim() ? t("没有匹配「{q}」的 Agent", { q: p.query.trim() }) : t("没有能点名的 Agent")}</PickerNote>}
+      {agentOnly && !base && <PickerNote>{p.query.trim() ? t("没有匹配「{q}」的 Agent", { q: p.query.trim() }) : t("没有能提及的 Agent")}</PickerNote>}
       {!agentOnly && p.status === "loading" && <PickerLoading />}
       {!agentOnly && p.status === "error" && <PickerNote tone="error">{p.error || t("加载失败，请稍后重试")}</PickerNote>}
       {!agentOnly && p.status === "ready" && !items.length && !recent.length && (

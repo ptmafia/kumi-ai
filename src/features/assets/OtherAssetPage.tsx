@@ -185,6 +185,7 @@ export function OtherAssetPage({ assetId, data: boot, refresh }: { assetId: stri
         <TransferDialog
           asset={asset}
           actorIsOwner={asset.ownerId === boot.user.id}
+          workspaceOwner={boot.workspace.role === "owner"}
           onClose={() => setTransferring(false)}
           onDone={async () => {
             load();

@@ -35,20 +35,21 @@ test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型�
   assert.equal(SETTINGS_LABEL["api-keys"], "API Key");
 });
 
-test("providerPills：协议、密钥状态、推理 / 图片能力、上下文（spec §12.2 新增后两项）", () => {
+test("providerPills：协议、API Key 状态、推理模型 / 看图片能力、上下文（spec §12.2 新增后两项；术语标签带悬停说明）", () => {
   assert.deepEqual(providerPills(provider()).map((p) => [p.tone, p.label]), [
     ["neutral", "OpenAI 兼容"],
-    ["ok", "密钥已加密保存"],
-    ["neutral", "推理"],
+    ["ok", "API Key 已保存"],
+    ["neutral", "推理模型"],
     ["neutral", "128k 上下文"],
   ]);
   assert.deepEqual(providerPills(provider({ protocol: "openrouter", supportsReasoning: false, supportsImages: true, contextWindow: 200000 }, { hasSecret: false })).map((p) => p.label), [
     "OpenRouter",
-    "尚未设置密钥",
-    "图片",
+    "还没填 API Key",
+    "能看图片",
     "200k 上下文",
   ]);
   assert.equal(contextLabel(1048576), "1049k 上下文");
+  assert.ok(providerPills(provider()).filter((p) => /推理模型|上下文/.test(p.label)).every((p) => p.title), "术语标签有悬停说明");
 });
 
 test("withProtocol：只有新建时切换协议会覆盖 Base URL（基线 §6）", () => {
@@ -205,11 +206,11 @@ test("sandboxForm：E2B 模式只要 API Key（已存密钥时可留空）；外
 test("SandboxFields：E2B 模式显示 API Key 与模板输入；外部模式显示 URL 与 Token；两个模式都在切换控件里", () => {
   const e2b = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: false, error: null, onChange: () => {} }));
   assert.match(e2b, /E2B API Key/);
-  assert.match(e2b, /沙箱模板/);
-  assert.doesNotMatch(e2b, /执行服务 URL/);
+  assert.match(e2b, /E2B 模板/);
+  assert.doesNotMatch(e2b, /执行服务地址/);
   const external = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/execute", template: "" }, hasKey: true, cloudflareAvailable: false, error: null, onChange: () => {} }));
-  assert.match(external, /执行服务 URL/);
-  assert.match(external, /认证 Token/);
+  assert.match(external, /执行服务地址/);
+  assert.match(external, /访问令牌/);
   assert.match(external, /密钥已保存/);
   assert.match(external, /E2B（自带 API Key）/);
   assert.match(external, /自建执行服务/);
@@ -227,7 +228,8 @@ test("SandboxFields（K-22）：平台开通了托管执行服务时默认就是
   assert.doesNotMatch(off, /Cloudflare|平台托管/);
   const html = renderToStaticMarkup(h(SandboxFields, { form: { mode: "cloudflare", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: true, error: null, onChange: () => {} }));
   assert.match(html, /已开启 · 平台托管的执行环境/);
-  assert.match(html, /无需任何配置/);
+  assert.match(html, /不用配置/);
+  assert.doesNotMatch(html, /容器|Node 22|Python 3/, "不写实现细节");
   assert.match(html, /高级：使用自己的执行服务/);
   assert.doesNotMatch(html, /E2B（自带 API Key）|自建执行服务/, "高级选项默认收起");
   assert.doesNotMatch(html, /桥接 Worker 地址|Token|预览域名|<input|docs\/SANDBOX\.md/);
@@ -236,7 +238,7 @@ test("SandboxFields（K-22）：平台开通了托管执行服务时默认就是
   assert.match(own, /改用平台托管/);
   assert.match(own, /E2B（自带 API Key）/);
   assert.match(own, /自建执行服务/);
-  assert.match(own, /执行服务 URL/);
+  assert.match(own, /执行服务地址/);
 });
 
 test("PublishToggle：平台已开通时是一个开关；没开通时说明需要服务端配置，不给开关；不出现任何凭据输入", async () => {

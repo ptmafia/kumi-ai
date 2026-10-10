@@ -118,11 +118,9 @@ const dict: Record<string, string> = {
   "创建人": "Created by",
   "创建时间": "Created at",
   "打开这一行": "Open row",
-  "当前 Agent 已关闭「允许写数据表」": "This agent has turned off \"Allow writing to data tables\"",
   "导出失败：{error}": "Export failed: {error}",
   "导出条件不是合法的 JSON": "The export conditions aren't valid JSON",
   "共 {n} 行": "{n} rows",
-  "会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。": "When you @ a data table in a conversation, it can add and edit rows. You confirm each time.",
   "加一行": "Add row",
   "列": "Column",
   "列名要是字符串": "Column name must be a string",
@@ -155,7 +153,6 @@ const dict: Record<string, string> = {
   "已显示 {n} / 共 {total} 行": "Showing {n} of {total} rows",
   "应用没有声明数据表「{table}」：先在 kumi-app.json 的 tables 里声明，再重新发布": "The app hasn't declared table \"{table}\". Declare it under tables in kumi-app.json, then publish again",
   "应用已不再使用这张表：数据都还在，可以查看、导出，不需要时可以删除。": "The app no longer uses this table. The data is still here: you can view or export it, and delete it when you no longer need it.",
-  "允许写数据表": "Allow writing to data tables",
   "找不到这一行": "Row not found",
   "这是应用的键值存储，没有表结构": "This is the app's key-value storage; it has no table structure",
   "这是应用的键值数据，没有表结构：用 read_reference 读取": "This is the app's key-value data with no table structure: read it with read_reference",
@@ -173,5 +170,6 @@ const dict: Record<string, string> = {
   "audit::数据表删除行": "Table row deleted",
   "audit::导出数据表": "Table exported",
   "{column}：{value}": "{column}: {value}",
+  "这张表只允许添加的人修改自己的行": "In this table, people can only edit rows they added",
 };
 export default dict;

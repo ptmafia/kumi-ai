@@ -518,7 +518,12 @@ function RowDrawer({
         title={row ? (readOnly ? t("查看这一行") : t("编辑这一行")) : t("新增一行")}
         description={
           row
-            ? [pkColumn ? t("{column}：{value}", { column: pkColumn.title || pkColumn.name, value: formatCell(pkColumn, row[pkColumn.name], users) }) : "", t("{user} 添加于 {time}", { user: users[row._createdBy] || row._createdBy || t("应用"), time: formatFullTime(row._createdAt) })]
+            ? [
+                pkColumn ? t("{column}：{value}", { column: pkColumn.title || pkColumn.name, value: formatCell(pkColumn, row[pkColumn.name], users) }) : "",
+                t("{user} 添加于 {time}", { user: users[row._createdBy] || row._createdBy || t("应用"), time: formatFullTime(row._createdAt) }),
+                // 只读的原因（设置清晰度走查 P-10）：表能改、这一行改不了，是因为这张表只让添加的人改自己的行
+                readOnly && meta.canEdit && meta.rowPolicy === "creator" ? t("这张表只允许添加的人修改自己的行") : "",
+              ]
                 .filter(Boolean)
                 .join(" · ")
             : t("按表的结构校验，必填的列要填。")

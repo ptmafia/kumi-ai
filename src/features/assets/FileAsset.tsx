@@ -114,7 +114,7 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
     <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
       {state.status === "starting" ? (
         <>
-          <p className="m-0 text-ui text-ink-2">{t("正在沙箱里启动项目…")}</p>
+          <p className="m-0 text-ui text-ink-2">{t("正在执行环境里启动项目…")}</p>
           <ol className="m-0 list-none p-0 text-caption text-ink-3">
             {(state.log ?? []).map((l, i) => (
               <li key={i}>{l}</li>
@@ -133,7 +133,7 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
       ) : (
         <>
           <p className="m-0 max-w-md text-ui text-ink-2">
-            {t("在沙箱里运行这个项目并预览，约 30 分钟没人查看会自动关闭。")}
+            {t("在执行环境里运行这个项目并预览，约 30 分钟没人查看会自动关闭。")}
           </p>
           {canStart ? (
             <Button onClick={() => onStart(false)}>{t("启动预览")}</Button>

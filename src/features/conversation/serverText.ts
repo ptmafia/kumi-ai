@@ -35,7 +35,7 @@ const PATTERNS: [RegExp, string][] = [
   // i18n-ignore：匹配服务端 run_notice 的固定前缀
   [/服务升级期间，排队的消息没有发出，请重新发送：\n(?<messages>[\s\S]*)$/, msg("服务升级期间，排队的消息没有发出，请重新发送：\n{messages}")],
   // i18n-ignore：匹配服务端 run_notice 的固定前缀
-  [/沙箱暂时不可用，这次运行用不了文件和命令工具：(?<error>[\s\S]*)$/, msg("沙箱暂时不可用，这次运行用不了文件和命令工具：{error}")],
+  [/沙箱暂时不可用，这次运行用不了文件和命令工具：(?<error>[\s\S]*)$/, msg("执行环境暂时不可用，这次运行用不了文件和命令工具：{error}")],
   // i18n-ignore：匹配服务端 run_notice 的固定句式
   [/MCP 服务(?:器)?「(?<name>[^」]*)」连接失败，本次运行无法使用它的工具：(?<reason>[\s\S]*)$/, msg("MCP 服务「{name}」连接失败，本次运行无法使用它的工具：{reason}")],
   // i18n-ignore：匹配服务端中断收尾说明（recovery.ts）的固定句式

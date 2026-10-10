@@ -354,7 +354,7 @@ try {
   await step(page, "SES-AWS签名表单", async () => {
     await page.goto(base + `/#/connections/integrations?id=${ses.id}`);
     const dlg = page.getByRole("dialog");
-    await dlg.getByText("用 AWS 签名调用：区域 us-east-1 · 服务 ses").waitFor({ timeout: 10000 });
+    await dlg.getByText("这个平台用 AWS 访问密钥验证身份（区域 us-east-1，服务 ses）", { exact: false }).waitFor({ timeout: 10000 });
     await dlg.getByLabel("Access Key ID").waitFor();
   });
   await geometryShots("SES-未连接");

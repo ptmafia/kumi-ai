@@ -32,7 +32,8 @@ export { CASE_TIMEOUT_ERROR };
 
 export type JudgeConfig = { providerId: string; model: string };
 /** caseTimeoutMinutes：评估集任务里每条用例的时限（分钟，只算 Agent 干活的时间；server/evals/case-limit.ts） */
-export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean; caseTimeoutMinutes: number };
+/** judge.auto：所有者没选过评判模型（或选的连接已删除），用的是第一个模型连接——界面要写出来（设置清晰度走查 E-06） */
+export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto: boolean }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean; caseTimeoutMinutes: number };
 
 async function workspaceEvalSettings(workspaceId: string): Promise<Partial<JudgeConfig> & { caseTimeoutMinutes?: number }> {
   return (await workspaceEvalSection(workspaceId)) as Partial<JudgeConfig> & { caseTimeoutMinutes?: number };
@@ -45,7 +46,7 @@ export async function evalStatus(ctx: Context): Promise<EvalStatus> {
   const chosen = providers.find((p) => p.id === saved.providerId) ?? providers[0];
   return {
     available: !!chosen,
-    judge: chosen ? { providerId: chosen.id, model: saved.providerId === chosen.id && saved.model ? saved.model : chosen.model, name: chosen.name } : null,
+    judge: chosen ? { providerId: chosen.id, model: saved.providerId === chosen.id && saved.model ? saved.model : chosen.model, name: chosen.name, auto: saved.providerId !== chosen.id } : null,
     providers,
     isOwner: ctx.role === "owner",
     caseTimeoutMinutes: caseTimeoutMinutesOf(saved),

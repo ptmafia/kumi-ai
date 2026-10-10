@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { api, put } from "@/api";
 import { go } from "@/app/useRoute";
 import { SwitchRow } from "@/components/FormRow";
+import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -56,7 +57,7 @@ export function AgentEvalSection({ agentId, agentName = "", readOnly }: { agentI
       const p = await put<EvalPolicy>(`/evals/agents/${encodeURIComponent(agentId)}/policy`, { enabled: policy.enabled, samplePercent: policy.samplePercent, metrics: policy.metrics });
       setPolicy(p);
       setSaved(JSON.stringify(p));
-      toast.success(t("评估设置已保存"));
+      toast.success(t("自动评估设置已保存"));
     } catch (e) {
       toast.error(t("保存失败：{error}", { error: (e as Error).message }));
     } finally {
@@ -75,15 +76,21 @@ export function AgentEvalSection({ agentId, agentName = "", readOnly }: { agentI
       {policy.defaultSetId && <DefaultSetLine setId={policy.defaultSetId} agentId={agentId} agentName={agentName} canRun={!readOnly && status.available} />}
       <SwitchRow
         title={t("自动评估")}
-        description={t("每次运行结束后按抽样比例自动打分（用这个工作空间的评判模型，会产生模型调用费用）。低分的记录可以直接加入评估集。")}
+        description={
+          status.judge
+            ? t("每次运行结束后按抽样比例，用评判模型「{judge}」打分，每次打分都会产生模型调用费用。只评成员在会话里发起的运行，应用与公开链接发起的不评。低分的记录可以直接加入评估集。", { judge: status.judge.name })
+            : t("每次运行结束后按抽样比例自动打分，每次打分都会产生模型调用费用。只评成员在会话里发起的运行，应用与公开链接发起的不评。低分的记录可以直接加入评估集。")
+        }
       >
         <Switch checked={policy.enabled} disabled={readOnly || !status.available} onCheckedChange={(v) => set({ enabled: v })} aria-label={t("自动评估")} />
       </SwitchRow>
+      {readOnly && <p className="m-0 -mt-2 text-caption text-ink-3">{t("需要能编辑这个 Agent 才能改")}</p>}
       {policy.enabled && (
         <div className="flex flex-col gap-3 pl-1">
           <label className="flex items-center gap-2 text-ui text-ink-2">
             {t("抽样比例")}
             <Input
+              title={t("例如 20% ≈ 每 5 次运行评 1 次")}
               type="number"
               min={1}
               max={100}
@@ -95,15 +102,22 @@ export function AgentEvalSection({ agentId, agentName = "", readOnly }: { agentI
             />
             %
           </label>
-          <MetricsPicker disabled={readOnly} value={policy.metrics} onChange={(metrics: EvalMetricSpec[]) => set({ metrics })} />
+          <MetricsPicker live disabled={readOnly} value={policy.metrics} onChange={(metrics: EvalMetricSpec[]) => set({ metrics })} />
         </div>
       )}
       {!readOnly && (
-        <div>
+        // 这一节不进 Agent 的配置与版本，页头的「保存 / 发布」不会带上它：写在按钮旁边（设置清晰度走查 A-12）
+        <FormActions
+          hint={
+            policy.enabled && !metricsValid(policy.metrics)
+              ? t("至少选一个指标；自定义指标要填名称和评判标准。")
+              : t("这一节单独保存，不随页头的「保存」一起保存。")
+          }
+        >
           <Button variant="secondary" disabled={!dirty || busy || (policy.enabled && !metricsValid(policy.metrics))} onClick={() => void save()}>
-            {busy ? t("保存中…") : t("保存评估设置")}
+            {busy ? t("保存中…") : t("保存自动评估设置")}
           </Button>
-        </div>
+        </FormActions>
       )}
     </div>
   );

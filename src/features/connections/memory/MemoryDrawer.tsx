@@ -162,7 +162,7 @@ export function MemoryDrawer({
           <FormRow id="memory-content" label={t("内容")} help={t("记录已确定的业务事实，不要写入密码、令牌等凭据。")} error={errors.content} counter={`${draft.content.length} / 10000`}>
             {(a) => <Textarea {...a} rows={8} value={draft.content} onChange={(e) => set("content", e.target.value)} />}
           </FormRow>
-          <FormRow id="memory-scope" label={t("适用范围")}>
+          <FormRow id="memory-scope" label={t("适用范围")} help={draft.scope === "workspace" ? t("这个工作空间里所有打开了长期记忆的 Agent 都会用到。") : t("只有选中的 Agent 会用到。")}>
             {(a) => (
               <Pick
                 {...a}

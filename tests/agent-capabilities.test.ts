@@ -135,7 +135,7 @@ test("CapabilityChoices：系统集成一组——名称、状态、动作数、
   assert.match(empty, /还没有系统集成/);
 });
 
-test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移除）；默认开启三个开关；请其他 Agent 帮忙；查看者没有添加与移除", () => {
+test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移除）；内置能力三个开关；子 Agent；查看者没有添加与移除", () => {
   const html = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: false, data, agentId: "a" }));
   assert.match(html, /data-capability-list/);
   assert.equal(html.match(/<li /g)?.length, 4, "技能、工具、MCP 各一行，加上默认开着的交互卡片技能（内置技能是开关的视图）");
@@ -145,8 +145,8 @@ test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移�
   assert.match(html, /调用前确认/);
   assert.match(html, /aria-label="移除「示例营销指标」"/);
   assert.match(html, /添加能力/);
-  for (const label of ["交互卡片", "允许产出资产", "使用长期记忆"]) assert.match(html, new RegExp(`aria-label="${label}"`));
-  assert.match(html, /请其他 Agent 帮忙/);
+  for (const label of ["交互卡片", "保存到资产库", "记忆"]) assert.match(html, new RegExp(`aria-label="${label}"`));
+  assert.match(html, /子 Agent/);
   const viewer = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: true, data, agentId: "a" }));
   assert.doesNotMatch(viewer, /添加能力|移除「/);
 });

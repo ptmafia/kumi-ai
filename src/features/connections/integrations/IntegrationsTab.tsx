@@ -106,7 +106,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "" }: {
           icon={Cable}
           title={t("还没有系统集成")}
           description={
-            t("把 Google、Meta、Slack 等平台的接口做成动作，Agent 和应用都能调用。告诉集成构建助手要连哪个平台、做什么，它会查文档、起草，并请你填凭据、试调用。") +
+            t("把 Google、Meta、Slack 等平台的接口做成动作，Agent 和应用都能调用。告诉集成构建助手要连哪个平台、做什么，它会查文档、起草，并请你填凭据（工作空间共用的凭据由所有者填）、试调用。") +
             (editor ? "" : t("请联系所有者或编辑者新建。"))
           }
           action={add ?? undefined}

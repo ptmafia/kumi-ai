@@ -347,7 +347,6 @@ const dict: Record<string, string> = {
   "做一个团队周报收集页": "Build a page for collecting the team's weekly reports",
   "把报销申请的表单流程做成应用": "Turn the expense request form process into an app",
   "做一个活动报名页，报名记录存在应用里": "Build an event sign-up page that stores sign-ups in the app",
-  "还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在沙箱里开发应用": "No execution service yet: set one up in \"Workspace settings → Execution service\" so agents can build apps in a sandbox",
   "请选择要修改的应用": "Choose the app to update",
   "你对这个应用只有查看权限：请作者把你设为可编辑，或基于它的团队模板做一个新应用": "You can only view this app. Ask its author for edit access, or build a new app from its team template",
   "接着改应用「{name}」（appId: {id}，当前 v{version}）。沙箱里如果已经没有这个项目目录，先用 open_app_project 恢复源码；改完更新 APP_NOTES.md，构建后用 publish_app 传 appId 并在 changes 里写这一版改了什么。\n\n要改的地方：\n{request}": "Keep improving the app \"{name}\" (appId: {id}, currently v{version}). If the project directory is no longer in the sandbox, restore the source with open_app_project first. After the changes, update APP_NOTES.md, build, then publish with publish_app passing appId, and describe this version in changes.\n\nWhat to change:\n{request}",
@@ -532,5 +531,10 @@ const dict: Record<string, string> = {
   "「{name}」还没有填写请求头「{header}」：请让用户到「连接与能力 → 系统集成」里打开「{name}」填写，然后再试": "The \"{header}\" header for \"{name}\" hasn't been set yet: ask the user to open \"{name}\" in \"Connections → Integrations\", fill it in, then try again",
   "还有必填的额外请求头没有填写": "Some required extra headers haven't been set",
   "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）": "New agents start as drafts and can't be created as published. Create it first, then call POST /agents/:id/publish (runs the publish checks).",
+  "还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在执行环境里开发应用": "No execution service yet: set one up in \"Workspace settings → Execution service\" so agents can build apps in the execution environment",
+  "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或换用应用构建助手": "This agent can't build apps yet: turn on \"App builder\" in its settings, or use the app builder assistant.",
+  "当前 Agent 已关闭「技能构建」": "This agent has \"Skill builder\" turned off",
+  "当前 Agent 已关闭「集成构建」": "This agent has \"Integration builder\" turned off",
+  "当前 Agent 已关闭「数据表写入」": "This agent has \"Write to tables\" turned off",
 };
 export default dict;

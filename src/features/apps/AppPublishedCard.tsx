@@ -8,6 +8,7 @@ import { prefillComposer } from "@/lib/composerBus";
 import type { AppDetail } from "../../../shared/types";
 import { ShareDialog } from "../assets/ShareDialog";
 import { t } from "@/lib/i18n";
+import { STAGE_LABEL, stageOf } from "./creation";
 
 /**
  * 会话里 publish_app 之后的卡片（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：打开应用、固定到菜单（发布时已自动固定，可取消）、
@@ -17,12 +18,14 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
   const ref = `res:${assetId}` as const;
   const [detail, setDetail] = useState<AppDetail | null>(null);
   const [sharing, setSharing] = useState(false);
+  // 分享对话框关掉后重新取一次：可见范围可能变了
+  const [rev, setRev] = useState(0);
   useEffect(() => {
     // 只为几个按钮的状态（固定、作者、能否编辑）：加载失败就只给「打开应用」
     api<AppDetail>(`/apps/${encodeURIComponent(ref)}`)
       .then(setDetail)
       .catch(() => setDetail(null));
-  }, [ref]);
+  }, [ref, rev]);
   const togglePin = async () => {
     if (!detail) return;
     const pinned = !detail.install.pinned;
@@ -74,10 +77,15 @@ export function AppPublishedCard({ assetId, name, url, version, canEdit }: { ass
               {t("接着改")}
             </Button>
           )}
-          <span className="ml-auto text-caption text-ink-3">{detail.install.pinned ? t("已固定在侧边栏") : t("没有固定在侧边栏")}</span>
+          <span className="ml-auto text-caption text-ink-3">
+            {/* 谁看得到（设置清晰度走查 P-07）：新发布的应用只有自己看得到，写出来，免得以为同事已经能用了 */}
+            {stageOf(detail) === "private" ? (detail.mine ? t("目前只有你自己看得到，点「分享…」给工作空间成员") : STAGE_LABEL.private) : STAGE_LABEL[stageOf(detail)]}
+            {" · "}
+            {detail.install.pinned ? t("已固定在侧边栏") : t("没有固定在侧边栏")}
+          </span>
         </div>
       )}
-      {sharing && <ShareDialog assetId={assetId} name={name} kind="app" onClose={() => setSharing(false)} />}
+      {sharing && <ShareDialog assetId={assetId} name={name} kind="app" onClose={() => (setSharing(false), setRev((r) => r + 1))} />}
     </div>
   );
 }

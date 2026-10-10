@@ -30,7 +30,7 @@ export function McpToolsPanel({
   return (
     <ChoiceList
       label={t("MCP 工具")}
-      title={<span className="text-caption text-ink-3">{t("只有勾选的工具能被绑定这个服务的 Agent 使用")}</span>}
+      title={<span className="text-caption text-ink-3">{readOnly ? t("只有勾选的工具能被绑定这个服务的 Agent 使用") : t("勾选允许 Agent 使用的工具，点「保存」后生效。新发现的工具默认不勾选。")}</span>}
       aside={full && !readOnly ? <span className="text-caption text-warn-fg">{t("已选满 {n} 个，先取消几个再选", { n: MAX_ENABLED_TOOLS })}</span> : undefined}
       checkboxProps={readOnlyGuard(readOnly)}
       onToggle={(name) => onToggle(name)}

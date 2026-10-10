@@ -24,7 +24,7 @@ import { StarterChips } from "../StarterChips";
 import { Switch } from "@/components/ui/switch";
 import { DRAFT_PERMISSION_SWITCHES } from "../../../../shared/agent-draft.ts";
 import { FIELD_LABEL } from "../model";
-import { AppGapNote, appGapOf } from "../appReadiness";
+import { AppGapNote, SandboxGapNote, appGapOf } from "../appReadiness";
 import { capabilityName, hasCapability, optionalLeft, permissionSummary, reasoningSupported, setPermission, toggleCapability, type CardErrors, type CardState } from "./createModel";
 import { EvalCasesRow, RunRow, TemplatesRow } from "./DraftInitRows";
 
@@ -102,7 +102,7 @@ export function DraftCard({
           {card.source === "draft" ? t("起草稿") : t("手动填写")}
         </StatusPill>
       </header>
-      <Row label={t("它负责做什么")} htmlFor={promptOpen ? cardFieldId("prompt") : undefined}>
+      <Row label={FIELD_LABEL.prompt} htmlFor={promptOpen ? cardFieldId("prompt") : undefined}>
         {promptOpen ? (
           <div className="flex flex-col gap-1.5">
             <Textarea
@@ -326,7 +326,7 @@ function CapabilityAdder({ card, options, onChange }: { card: CardState; options
 const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string> = {
   memoryWrite: t("跨会话记住你的偏好和背景；打开时会一并打开「长期记忆」。"),
   sandboxTools: t("能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。"),
-  sandboxConfirm: t("打开后，每次执行命令、写入或编辑文件前都要你确认。"),
+  sandboxConfirm: t("打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。"),
   skillCreator: t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。"),
   appCreator: t("让它按你的需求做成应用并发布，发布前都要你确认。"),
   integrationCreator: t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。"),
@@ -371,6 +371,11 @@ function PermissionLine({ card, onChange, data }: { card: CardState; onChange: (
                     <AppGapNote data={data} />
                   </span>
                 )}
+                {k === "sandboxTools" && card.permissions.sandboxTools && (
+                  <span className="block text-caption">
+                    <SandboxGapNote data={data} />
+                  </span>
+                )}
                 {k === "sandboxTools" && card.permissions.appCreator && <span className="block text-caption text-ink-3">{t("「{field}」需要它，关掉会一并关掉", { field: FIELD_LABEL.appCreator })}</span>}
               </span>
               <Switch
@@ -382,7 +387,7 @@ function PermissionLine({ card, onChange, data }: { card: CardState; onChange: (
               />
             </label>
           ))}
-          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("写操作一律先问你。Solo 模式和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
+          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("需要确认的操作都会先问你。自动运行和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
         </PopoverContent>
       </Popover>
     </div>

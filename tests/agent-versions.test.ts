@@ -22,7 +22,7 @@ test("diffAgent：只列出变化的字段，按页面顺序；值换成人能�
       ["名称", "旧名字", "新名字"],
       ["模型连接", "演示模型", "团队默认模型"],
       ["工具", "示例营销指标", "（无）"],
-      ["使用长期记忆", "关闭", "开启"],
+      ["记忆", "关闭", "开启"],
       ["状态", "草稿", "已发布"],
     ],
   );
@@ -93,7 +93,7 @@ test("diffAgent（终审 Minor 6）：免审批白名单显示可读名（与审
   assert.equal(mcp[0].before, "增长数据 / query");
 });
 
-test("diffAgent：能运行代码、能创建技能、能接入新系统、Solo 模式这些开关显示开启 / 关闭，不是 true / false", () => {
+test("diffAgent：代码执行、技能构建、集成构建、自动运行这些开关显示开启 / 关闭，不是 true / false", () => {
   const changes = diffAgent(
     { name: "A", data: { prompt: "p", sandboxTools: false, skillCreator: false, integrationCreator: false, soloMode: false } },
     { name: "A", data: { prompt: "p", sandboxTools: true, skillCreator: true, integrationCreator: true, soloMode: true } },
@@ -102,10 +102,10 @@ test("diffAgent：能运行代码、能创建技能、能接入新系统、Solo 
   assert.deepEqual(
     changes.map((c) => [c.key, c.label, c.before, c.after]),
     [
-      ["soloMode", "Solo 模式", "关闭", "开启"],
-      ["sandboxTools", "能运行代码、处理文件（沙箱）", "关闭", "开启"],
-      ["skillCreator", "能创建技能", "关闭", "开启"],
-      ["integrationCreator", "能接入新系统", "关闭", "开启"],
+      ["soloMode", "自动运行", "关闭", "开启"],
+      ["sandboxTools", "代码执行", "关闭", "开启"],
+      ["skillCreator", "技能构建", "关闭", "开启"],
+      ["integrationCreator", "集成构建", "关闭", "开启"],
     ],
   );
 });

@@ -287,9 +287,9 @@ test("资产详情的编辑权限：应用只有作者能改；其他资产按�
 test("应用发布设置：路径形式下提示所有应用共用一个来源的风险与切换方法", async () => {
   const { PublishToggle } = await import("../src/features/settings/PublishFields.tsx");
   const path = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://kumi-dispatch.x.workers.dev/{name}/" } as any));
-  assert.match(path, /没有完全隔离/);
+  assert.match(path, /隔离不完整/);
   const sub = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange() {}, urlTemplate: "https://{name}.apps.example.com/" } as any));
-  assert.doesNotMatch(sub, /没有完全隔离/);
+  assert.doesNotMatch(sub, /隔离不完整/);
 });
 
 test("创建应用：阶段（仅自己可见 → 已分享 → 已上架）；前置条件的说明与「去设置」只给能设置的项；内置模板 8 个且都有预设描述", async () => {

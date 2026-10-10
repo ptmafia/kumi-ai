@@ -468,7 +468,7 @@ try {
     await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "执行服务", exact: true }).click();
     sandboxModeBefore = (await page.getByRole("radio", { checked: true }).first().textContent()) ?? "";
     await page.getByRole("radio", { name: "自建执行服务", exact: true }).click();
-    await page.getByLabel("执行服务 URL").fill("https://10.0.0.1/execute");
+    await page.getByLabel("执行服务地址").fill("https://10.0.0.1/execute");
     await page.getByRole("button", { name: "保存执行服务设置", exact: true }).click();
     const toast = page.locator('[data-sonner-toast][data-type="error"]').first();
     await toast.waitFor();
@@ -478,7 +478,7 @@ try {
   });
   allowHttp400 = false;
   // 没保存成功的 URL 留在表单里，之后离开这一页会先问"放弃未保存的更改？"（终审 M2）：清回已保存的空值、切回原来的模式
-  await page.getByLabel("执行服务 URL").fill("");
+  await page.getByLabel("执行服务地址").fill("");
   if (sandboxModeBefore) await page.getByRole("radio", { name: sandboxModeBefore, exact: true }).click();
 
   await step("搜索弹窗", async () => {
@@ -564,12 +564,12 @@ try {
     // 可操作性检查，不是应用逻辑——这里用 force 跳过该检查，才是真的把点击事件送到元素上再看有没有生效。
     // 4 个页签：开关在「能力」，模型连接在「基本」
     await page.getByRole("tab", { name: "能力" }).click();
-    const sw = page.getByRole("switch", { name: "使用长期记忆" });
+    const sw = page.getByRole("switch", { name: "记忆", exact: true });
     const before = await sw.getAttribute("aria-checked");
     await sw.click({ force: true });
     await page.waitForTimeout(200);
     const after = await sw.getAttribute("aria-checked");
-    if (after !== before) throw new Error(`查看者点「使用长期记忆」开关不应生效：${before} -> ${after}`);
+    if (after !== before) throw new Error(`查看者点「记忆」开关不应生效：${before} -> ${after}`);
     await page.getByRole("tab", { name: "基本" }).click();
     const combo = page.getByRole("combobox", { name: "模型连接" });
     await combo.click({ force: true });

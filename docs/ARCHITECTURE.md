@@ -171,6 +171,27 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 运行队列、全局业务幂等、不可篡改审计及租户计费不在此版本中。并发上限（12）按实例计。多实例下的运行归属与恢复见下节。
 
+## 本体
+
+本体（[设计](superpowers/specs/2026-10-10-ontology-design.md)、[P0 计划](superpowers/plans/2026-10-10-ontology-p0.md)）是配置类资产 `ontology`：每个工作空间一个共享核心（`layer: core`）加任意多个场景（`layer: scenario`，名字自动带「场景标识.」前缀）。定义有草稿与已发布两份，发布快照进 `onto_versions`。
+
+**模型**（`shared/ontology/`，前后端共用的纯函数，不引用 `server/`）：
+
+| 文件 | 内容 |
+|---|---|
+| `types.ts` | 对象类型与属性、来源绑定、关系、约束、说明、分组规则、度量、指标、动作、变更（`ChangeOp`）的类型 |
+| `schema.ts` | zod 形状校验：未知键剥掉、缺的数组补空（`parseDef` / `parseSettings` / `parseChangeSet`） |
+| `validate.ts` | `validateDef(def, { layer, slug, core, checkExpr })`：名字、引用、主键与标题属性、槽位上限、来源映射与模板变量、外键要对上目标主键、维度可达、场景规则（不能有来源类型、扩展不和核心重名、同名指标要 `reuse` 或 `overrides + reason`、场景约束只碰扩展属性）、P0 的存储限制。表达式检查由调用方注入 `expr.ts` 的 `lintExpr` |
+| `lint.ts` | 构建时的质量提示：缺主键 / 标题、关系没依据、指标缺时区 / 币种、含糊命名、孤立类型、指标引用不存在、同义重复没写 `variantOf`、敏感属性 |
+| `diff.ts` | `diffDefs` / `applyChanges`：属性、来源、同义词（整组）、说明分开出；服务端字段（槽位、指标版本）不进差异；`splitCoreChanges` 把场景变更集里改核心的拆出来 |
+| `classify.ts` | `classifyChange` → auto（加可选的非个人信息属性、同义词、补空说明、单选加选项、两端已发布的外键关系）/ owner（来源类型落盘、人工类型加个人信息、改 `piiAccess`）/ review（其余，含任何删除）；`mustReview` |
+| `version.ts` | `definitionHash`（规范化 JSON 的 sha256 前 16 位，不含构建元数据）、`bumpMetricVersions`（口径字段——度量及其过滤、公式、归因、时区、币种、维度、视角——变了才 +1） |
+| `slots.ts` | `assignSlots`：每个类型 t1–t6、n1–n4、d1–d2、u1–u2；事件时间固定 d1；已发布的槽位不动 |
+| `ids.ts` / `hash.ts` | 实例 key（主键分量 encodeURIComponent 后用「\|」连接，超长取哈希）与确定性 `_oid`；同构 sha256 / base32 |
+| `names.ts` | 场景前缀、`resolveName`（场景先找自己的，再找 `uses` 里的核心类型） |
+| `standard-actions.ts` | 标准读动作表（Meta / Google Ads / Shopify / GA4），映射包与集成构建的唯一出处 |
+| `expr.ts` / `map-expr.ts` / `template.ts` | 表达式语言、来源取值、input 模板（SQL 编译在 `server/ontology/expr-sql.ts`） |
+
 ## 国际化
 
 界面、服务端错误与新工作空间的示例内容支持简体中文（源语言）、English、日本語（[设计](superpowers/specs/2026-10-07-i18n-design.md)）。

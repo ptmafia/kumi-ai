@@ -151,7 +151,8 @@
   "title": "包含", "inverseTitle": "属于",          // 两个方向都能走，各有名字
   "cardinality": "one_to_many",                     // one_to_one | one_to_many | many_to_one | many_to_many（从 from 看）
   "basis": "manual",                                // 关系怎么得来：
-                                                    //   foreign_key：{ "fromProperty": "campaign_id", "toProperty": "external_id" }
+                                                    //   foreign_key：另写 "foreignKey": { "from": ["platform", "campaign_id"], "to": ["platform", "external_id"] }，
+                                                    //     to 必须等于目标类型的主键——live 时直接从键算出目标 _oid，不用取目标对象
                                                     //   id_rule：按一条 ID 映射规则（§2.3）
                                                     //   manual：人或内部动作建（Kumi 是事实源）
   "required": false                                 // from 一侧是否必须有至少一条（约束，§1.4）

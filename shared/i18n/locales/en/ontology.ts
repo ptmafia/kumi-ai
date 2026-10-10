@@ -1660,7 +1660,6 @@ const dict: Record<string, string> = {
   "归入到": "Group into",
   "按哪一项判断": "Match on",
   "已关联 {n} 个；规则发布后，新出现的也会自动归进来": "Linked {n}. After the rule is published, new ones will be grouped automatically.",
-  "已关联 {n} 个": "Linked {n}",
   "{n} 个没关联上：{reason}": "{n} couldn’t be linked: {reason}",
   "会关联 {n} 个（共查了 {total} 个）": "Will link {n} ({total} checked)",
   "没有新命中的（共查了 {total} 个）": "No new matches ({total} checked)",

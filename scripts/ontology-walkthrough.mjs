@@ -262,6 +262,9 @@ try {
             const r0 = c.getBoundingClientRect();
             const r = { left: Math.max(r0.left, lr.left), right: Math.min(r0.right, lr.right), top: Math.max(r0.top, lr.top), bottom: Math.min(r0.bottom, lr.bottom) };
             if (r.right <= r.left || r.bottom <= r.top) continue;
+            // 被上面一层（另一个抽屉、遮罩）盖住、用户看不见的按钮不算（例如本体设置抽屉下面指标抽屉里的「去填写」）
+            const top = document.elementsFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2).find((e) => !e.closest("[data-sonner-toaster]"));
+            if (top && top !== c && !c.contains(top)) continue;
             if (toasts.some((x) => x.left < r.right && r.left < x.right && x.top < r.bottom && r.top < x.bottom)) out.push(`提示压住了按钮「${(c.textContent || c.getAttribute("aria-label") || "").trim().slice(0, 20)}」`);
           }
         }
@@ -599,7 +602,21 @@ try {
     const selText = (await page.locator("[data-ontology-map-selection]").innerText().catch(() => "")).replace(/\s+/g, " ");
     if (!/ROAS 用到：订单、每日广告花费|ROAS 用到：每日广告花费、订单/.test(selText)) errors.push(`[05] 选中后没写用到哪些数据：${selText}`);
     if ((await usesNow()) !== 2) errors.push(`[05] 选中 ROAS 应画 2 条虚线，实际 ${await usesNow()}`);
-    await allViewports("08b-关系图-点选指标");
+    await allViewports("08b-关系图-点选指标", async () => {
+      // M1-14：说明条浮在画布里，画布滚进视口时就看得见，不压住选中的 ROAS
+      await page.locator("[data-ontology-graph]").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      const b = await page.evaluate(() => {
+        const r = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+        const bar = r("[data-ontology-map-selection]");
+        const box = r("[data-ontology-graph]");
+        const node = r('[data-ontology-node="metric:roas"] rect');
+        const hit = (a, c) => a && c && a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom;
+        return { ok: !!bar && !!box && bar.top >= box.top && bar.bottom <= box.bottom && bar.top >= 0 && bar.bottom <= window.innerHeight, covers: hit(bar, node) };
+      });
+      if (!b.ok) errors.push(`[05] ${page.viewportSize().width}x${page.viewportSize().height} 选中后的说明条不在画布里或不在视口里`);
+      if (b.covers) errors.push(`[05] ${page.viewportSize().width}x${page.viewportSize().height} 说明条压住了选中的 ROAS`);
+    });
     await page.getByRole("button", { name: "取消选择" }).click();
     await page.waitForTimeout(150);
     if ((await usesNow()) !== 0 || (await page.locator("[data-ontology-map-selection]").count())) errors.push("[05] 取消选择后还亮着");
@@ -998,7 +1015,22 @@ try {
       await page.locator("[data-ontology-settings]").waitFor({ state: "detached", timeout: 5000 });
       await page.locator('[data-ontology-tab="links"]').click();
       await page.locator("[data-ontology-graph]").waitFor();
-      await allViewports("L3-核心-关系图");
+      await allViewports("L3-核心-关系图", async (v) => {
+        if (v.width < 768) {
+          const radio = page.getByRole("radio").first();
+          if (await radio.count()) await radio.click();
+          await page.waitForTimeout(200);
+        }
+        await page.locator(`[aria-label="${T("适配", "Fit to view", "全体を表示")}"]`).click();
+        await page.waitForTimeout(150);
+        // M1-14：连线短句不把中文关系名拼进英文模板；组标题不截断
+        const r = await page.evaluate(() => ({
+          edges: [...document.querySelectorAll("[data-ontology-edge] tspan")].map((x) => x.textContent ?? ""),
+          titles: [...document.querySelectorAll("[data-ontology-map-group] > text:first-of-type")].map((x) => x.textContent ?? ""),
+        }));
+        if (LANG === "en") for (const e of r.edges) if (/[぀-ヿ㐀-鿿]/.test(e)) errors.push(`[en L3 ${v.name}] 连线短句里有中文：${e}`);
+        for (const x of r.titles) if (x.endsWith("…")) errors.push(`[${LANG} L3 ${v.name}] 组标题被截断：${x}`);
+      });
     });
     await step("指标抽屉与试算", async () => {
       await page.locator('[data-ontology-tab="metrics"]').click();

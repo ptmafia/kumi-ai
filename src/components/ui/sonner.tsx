@@ -14,6 +14,12 @@ const ESTIMATE = 72;
 const GAP = 14;
 
 const visibleBox = (r: DOMRect): Box | null => (r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null);
+/** 控件被上面一层（另一个抽屉、遮罩）盖住、用户看不见：按中心点最上面的元素判断，提示本身不算 */
+const covered = (c: Element, b: Box): boolean => {
+  if (typeof document.elementsFromPoint !== "function") return false;
+  const top = document.elementsFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2).find((e) => !e.closest("[data-sonner-toaster]"));
+  return !!top && top !== c && !c.contains(top);
+};
 const clip = (a: Box, b: Box): Box | null => {
   const c = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
   return c.right > c.left && c.bottom > c.top ? c : null;
@@ -35,7 +41,7 @@ export function measureToastPlacement(): ToastPlacement {
       const cb = visibleBox(c.getBoundingClientRect());
       // 滚出可视区的按钮被层裁掉，不算
       const shown = cb && clip(cb, lb);
-      if (shown) controls.push(shown);
+      if (shown && !covered(c, shown)) controls.push(shown);
     }
     for (const c of el.querySelectorAll<HTMLElement>(SOFT)) {
       const cb = visibleBox(c.getBoundingClientRect());

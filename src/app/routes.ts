@@ -43,8 +43,8 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab }
-  | { name: "ontologyScene"; id: string; tab?: OntologyTab }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -110,9 +110,9 @@ export function toHash(r: Route): string {
     case "ontology":
       return "#/ontology";
     case "ontologyCore":
-      return `#/ontology/core${r.tab && r.tab !== "overview" ? `?tab=${r.tab}` : ""}`;
+      return `#/ontology/core${ontologyQuery(r)}`;
     case "ontologyScene":
-      return `#/ontology/${e(r.id)}${r.tab && r.tab !== "overview" ? `?tab=${r.tab}` : ""}`;
+      return `#/ontology/${e(r.id)}${ontologyQuery(r)}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
     case "invite":
@@ -208,8 +208,12 @@ function parse(raw: string): Route {
     }
     case "ontology": {
       if (!seg[1]) return { name: "ontology" };
-      const tab = new URLSearchParams(query).get("tab") ?? undefined;
-      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab } : {};
+      const qs = new URLSearchParams(query);
+      const tab = qs.get("tab") ?? undefined;
+      const type = qs.get("type");
+      const oid = qs.get("oid");
+      // 类型与实例只在实例页签里有意义
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...(tab === "objects" && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
       return seg[1] === "core" ? { name: "ontologyCore", ...t } : { name: "ontologyScene", id: seg[1], ...t };
     }
     case "reviews":
@@ -226,4 +230,15 @@ function parse(raw: string): Route {
     default:
       return HOME;
   }
+}
+
+/** 本体页的查询串：?tab=，实例页签另带 &type=&oid= */
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string }): string {
+  if (!r.tab || r.tab === "overview") return "";
+  const p = new URLSearchParams({ tab: r.tab });
+  if (r.tab === "objects" && r.type) {
+    p.set("type", r.type);
+    if (r.oid) p.set("oid", r.oid);
+  }
+  return `?${p.toString()}`;
 }

@@ -129,6 +129,8 @@ type Props = {
   actions?: ReactNode;
   /** 页顶说明（权限说明、回收站规则）：在大标题下面，随内容滚走 */
   notice?: ReactNode;
+  /** 详情页的操作（发布、⋯）：和大标题同一行、在右侧，随内容滚走；工具条里只放页签 / 筛选（不再单独占一行） */
+  titleActions?: ReactNode;
   /** 筛选 / 排序行、页签、面包屑：在吸顶工具条里 */
   children?: ReactNode;
   /** 工具条的额外类（例如页签贴底：pb-0） */
@@ -148,6 +150,7 @@ export function PageHeaderView({
   description,
   actions,
   notice,
+  titleActions,
   children,
   className,
   size = "page",
@@ -157,13 +160,23 @@ export function PageHeaderView({
   barRef,
 }: Props & { stuck: boolean; sticky?: boolean; titleRef?: Ref<HTMLDivElement>; barRef?: Ref<HTMLElement> }) {
   const fade = "transition-opacity duration-fast ease-standard motion-reduce:transition-none";
+  const heading = (
+    <>
+      <h1 className={cn("m-0 font-serif font-semibold text-ink", size === "page" ? "text-title" : "text-title-sm")}>{title}</h1>
+      {description && <p className="mt-1 mb-0 text-ui text-ink-3">{description}</p>}
+    </>
+  );
   return (
     <>
       <div ref={titleRef} data-slot="page-title" className={cn("flex shrink-0 flex-col gap-3 px-4 md:px-8", size === "page" ? "pt-5 md:pt-7" : "pt-6")}>
-        <div className="min-w-0">
-          <h1 className={cn("m-0 font-serif font-semibold text-ink", size === "page" ? "text-title" : "text-title-sm")}>{title}</h1>
-          {description && <p className="mt-1 mb-0 text-ui text-ink-3">{description}</p>}
-        </div>
+        {titleActions ? (
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <div className="min-w-0 flex-[1_1_16rem]">{heading}</div>
+            <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{titleActions}</div>
+          </div>
+        ) : (
+          <div className="min-w-0">{heading}</div>
+        )}
         {notice}
       </div>
       {/* 窄屏（< 768px）内边距收窄；操作放不下时换到下一行（换行只取决于宽度，滚动时不变） */}
@@ -173,16 +186,19 @@ export function PageHeaderView({
         data-stuck={stuck}
         className={cn("top-0 z-20 flex shrink-0 flex-col gap-3 bg-canvas px-4 pt-3 pb-3 md:px-8", sticky ? "sticky" : "relative", className)}
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span
-            data-slot="page-mini-title"
-            aria-hidden={!stuck || undefined}
-            className={cn("min-w-0 flex-[1_1_8rem] truncate text-ui font-medium text-ink", fade, stuck ? "opacity-100" : "opacity-0")}
-          >
-            {title}
-          </span>
-          {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
-        </div>
+        {/* 详情页（titleActions）：操作在大标题行，工具条里只放页签，不再空出一行小标题 */}
+        {!(titleActions && !actions) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span
+              data-slot="page-mini-title"
+              aria-hidden={!stuck || undefined}
+              className={cn("min-w-0 flex-[1_1_8rem] truncate text-ui font-medium text-ink", fade, stuck ? "opacity-100" : "opacity-0")}
+            >
+              {title}
+            </span>
+            {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
+          </div>
+        )}
         {children}
         <div aria-hidden data-slot="page-toolbar-divider" className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-px bg-divider", fade, stuck ? "opacity-100" : "opacity-0")} />
       </header>

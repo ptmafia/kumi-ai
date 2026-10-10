@@ -30,6 +30,8 @@ const cases: [string, Route][] = [
   ["#/ontology/core?tab=bogus", { name: "ontologyCore" }],
   ["#/ontology/ontology_abc", { name: "ontologyScene", id: "ontology_abc" }],
   ["#/ontology/ontology_abc?tab=objects", { name: "ontologyScene", id: "ontology_abc", tab: "objects" }],
+  ["#/ontology/core?tab=objects&type=marketing_initiative", { name: "ontologyCore", tab: "objects", type: "marketing_initiative" }],
+  ["#/ontology/ontology_abc?tab=objects&type=promo.target&oid=o123", { name: "ontologyScene", id: "ontology_abc", tab: "objects", type: "promo.target", oid: "o123" }],
   ["#/apps", { name: "apps", tab: "discover" }],
   ["#/apps/mine", { name: "apps", tab: "mine" }],
   ["#/apps/installed", { name: "apps", tab: "installed" }],

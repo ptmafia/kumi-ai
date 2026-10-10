@@ -117,7 +117,7 @@ const DATETIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 export function localDate(v: unknown, tz: string): string | null {
   if (typeof v === "number" && Number.isFinite(v)) return dateInZone(v, tz);
   if (typeof v !== "string") return null;
-  if (isYmd(v)) return v;
+  if (dayNo(v) !== null) return v;
   if (!DATETIME.test(v)) return null;
   const ms = Date.parse(v.replace(" ", "T"));
   return Number.isFinite(ms) ? dateInZone(ms, tz) : null;

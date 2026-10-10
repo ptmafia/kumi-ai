@@ -1,0 +1,213 @@
+// 本体运行时（计划 M1-6）：按 Agent 绑定（本体 id 列表）装出一次运行用的定义——核心 + 绑定的场景，类型 / 关系 / 度量 / 指标 / 动作
+// 摊平成全名索引，带上核心的设置（setting.* 取值、时区、币种）。是实例层 InstanceRuntime 的超集（catalogOf 照样能用）。
+// - 权限：绑定的每个本体按运行者的查看权限读（看不到的跳过，记进 skipped）；只绑了场景时，核心按「场景依赖」读已发布版本（不判权限）。
+// - 裁剪：绑定了核心 → 核心的全部类型；只绑场景 → 场景 uses 的核心类型 + 场景自己的类型。关系两端都在范围里才留。
+// - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标（scope = core）。
+// - draft: true 给评估与试算用：用草稿（按发布规则补上槽位、指标版本与可算性），v 仍是已发布的版本号。
+import { getOntology, ontologyData, coreRow } from "./defs.ts";
+import { publishedVersion } from "./runtime-cache.ts";
+import { finalizeDefinition } from "./publish.ts";
+import { catalogOf } from "./catalog.ts";
+import { repo } from "../db/data-source.ts";
+import { AssetOntologies } from "../db/entities.ts";
+import type { Context } from "../store";
+import { definitionHash } from "../../shared/ontology/version.ts";
+import { resolveName, scopedName, type NameScope } from "../../shared/ontology/names.ts";
+import { isMetricReuse, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
+
+export type RuntimeUnit = { id: string; layer: Layer; slug: string; title: string; v: number; def: OntologyDef; definitionHash: string };
+export type RuntimeType = ObjectTypeDef & { ontologyId: string };
+export type RuntimeLink = LinkDef & { ontologyId: string; /** 全名 */ fromType: string; toType: string };
+export type RuntimeMeasure = MeasureDef & { ontologyId: string; /** 全名 */ fullName: string; onType: string };
+export type RuntimeMetric = {
+  def: MetricDef;
+  /** 全名：核心原样，场景「slug.name」 */
+  name: string;
+  ontologyId: string;
+  v: number;
+  definitionHash: string;
+  /** "core" 或场景标识 */
+  scope: "core" | string;
+  scenarioTitle?: string;
+  /** 场景里 reuse 的核心指标：从哪个场景来 */
+  reusedBy?: string[];
+};
+
+export type OntologyRuntime = {
+  core: (RuntimeUnit & { layer: "core" }) | null;
+  scenarios: (RuntimeUnit & { layer: "scenario" })[];
+  types: Map<string, RuntimeType>;
+  links: Map<string, RuntimeLink>;
+  measures: Map<string, RuntimeMeasure>;
+  metrics: Map<string, RuntimeMetric>;
+  actions: Map<string, ActionDef & { ontologyId: string }>;
+  settings: OntologySettings;
+  /** 绑定里看不到 / 没发布的本体 */
+  skipped: { id: string; reason: "not_found" | "unpublished" }[];
+  draft: boolean;
+  /** 核心是否在绑定里（只绑场景时核心只按依赖装进来） */
+  coreBound: boolean;
+};
+
+const DEFAULT_SETTINGS: OntologySettings = { autoApply: true, values: {}, timezone: "UTC", currency: "USD" };
+
+type Loaded = { id: string; name: string; layer: Layer; slug: string; v: number; def: OntologyDef; hash: string; settings: OntologySettings };
+
+async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: OntologyDef | null): Promise<Loaded | "not_found" | "unpublished"> {
+  let a;
+  try {
+    a = await getOntology(ctx, id, { need: "view" });
+  } catch {
+    return "not_found";
+  }
+  const d = ontologyData(a);
+  const settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
+  if (draft) {
+    const def = finalizeDefinition(d.published, d.draft, d.layer, d.slug, d.layer === "core" ? null : coreDef);
+    return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def, hash: definitionHash(def), settings };
+  }
+  if (!d.v) return "unpublished";
+  const pub = await publishedVersion(ctx.workspaceId, a.id, d.v);
+  if (!pub) return "unpublished";
+  return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def: pub.def, hash: pub.definitionHash, settings };
+}
+
+/** 核心按场景依赖读（不判权限）：已发布版本；draft 时用草稿 */
+async function coreForScenarios(ctx: Context, draft: boolean): Promise<Loaded | null> {
+  const row = await coreRow(ctx);
+  if (!row?.locatorId || row.deletedAt) return null;
+  const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId } });
+  if (!d) return null;
+  const settings = { ...DEFAULT_SETTINGS, ...(JSON.parse(d.settings || "{}") as Partial<OntologySettings>) };
+  const v = Number(d.v) || 0;
+  if (draft) {
+    const published = d.published ? (JSON.parse(d.published) as OntologyDef) : null;
+    const def = finalizeDefinition(published, JSON.parse(d.draft) as OntologyDef, "core", "core", null);
+    return { id: row.id, name: row.name, layer: "core", slug: "core", v, def, hash: definitionHash(def), settings };
+  }
+  if (!v) return null;
+  const pub = await publishedVersion(ctx.workspaceId, row.id, v);
+  return pub ? { id: row.id, name: row.name, layer: "core", slug: "core", v, def: pub.def, hash: pub.definitionHash, settings } : null;
+}
+
+/**
+ * 按绑定装运行时。binding.ids 是本体资产 id（ontology_…；"core" 指共享核心）；binding.actions 是允许的动作全名（不给 = 全部）。
+ * 绑定为空或全部看不到时返回空运行时（core 为 null、没有类型）。
+ */
+export async function loadRuntime(ctx: Context, binding: { ids: string[]; actions?: string[] }, o: { draft?: boolean } = {}): Promise<OntologyRuntime> {
+  const draft = !!o.draft;
+  const skipped: OntologyRuntime["skipped"] = [];
+  const loaded: Loaded[] = [];
+  const ids = [...new Set(binding.ids ?? [])];
+  let core: Loaded | null = null;
+  let coreBound = false;
+  // 先装核心（场景的名字解析要用到）
+  const coreRef = await coreRow(ctx);
+  for (const id of ids) {
+    if (id !== "core" && id !== coreRef?.id) continue;
+    const r = await loadUnit(ctx, coreRef?.id ?? id, draft, null);
+    if (typeof r === "string") skipped.push({ id, reason: r });
+    else {
+      core = r;
+      coreBound = true;
+    }
+  }
+  for (const id of ids) {
+    if (id === "core" || id === coreRef?.id) continue;
+    const r = await loadUnit(ctx, id, draft, core?.def ?? (await coreForScenarios(ctx, draft))?.def ?? null);
+    if (typeof r === "string") skipped.push({ id, reason: r });
+    else if (r.layer === "scenario") loaded.push(r);
+  }
+  if (!core && loaded.length) core = await coreForScenarios(ctx, draft);
+  loaded.sort((a, b) => a.slug.localeCompare(b.slug));
+
+  const unit = (l: Loaded): RuntimeUnit => ({ id: l.id, layer: l.layer, slug: l.slug, title: l.name, v: l.v, def: l.def, definitionHash: l.hash });
+  const rt: OntologyRuntime = {
+    core: core ? ({ ...unit(core), layer: "core" } as OntologyRuntime["core"]) : null,
+    scenarios: loaded.map((l) => ({ ...unit(l), layer: "scenario" }) as RuntimeUnit & { layer: "scenario" }),
+    types: new Map(),
+    links: new Map(),
+    measures: new Map(),
+    metrics: new Map(),
+    actions: new Map(),
+    settings: core?.settings ?? loaded[0]?.settings ?? { ...DEFAULT_SETTINGS },
+    skipped,
+    draft,
+    coreBound,
+  };
+  if (!rt.core && !rt.scenarios.length) return rt;
+
+  // 类型与关系：用实例层的目录（全名），再按绑定裁剪
+  const cat = catalogOf(rt);
+  const inScope = new Set<string>();
+  for (const [name, t] of cat.types) {
+    if (t.layer === "core" ? coreBound || rt.scenarios.some((s) => (s.def.uses ?? []).includes(name)) : true) inScope.add(name);
+  }
+  for (const name of [...inScope].sort()) {
+    const t = cat.types.get(name)!;
+    rt.types.set(name, { ...t.def, ontologyId: t.ontologyId });
+  }
+  for (const [name, l] of [...cat.links].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!inScope.has(l.from) || !inScope.has(l.to)) continue;
+    rt.links.set(name, { ...l.def, name, ontologyId: l.ontologyId, fromType: l.from, toType: l.to });
+  }
+
+  // 度量（全部单元都装：指标解析要用）与指标
+  const units = [...(rt.core ? [rt.core] : []), ...rt.scenarios];
+  const coreDef = rt.core?.def ?? null;
+  for (const u of units) {
+    const scope: NameScope = { layer: u.layer, slug: u.slug, core: coreDef };
+    for (const m of u.def.measures ?? []) {
+      const fullName = scopedName(u.layer, u.slug, m.name);
+      const on = resolveName(u.def, scope, m.on, "type");
+      rt.measures.set(fullName, { ...m, fullName, onType: on ? (on.layer === "core" ? on.name : scopedName("scenario", u.slug, on.name)) : m.on, ontologyId: u.id });
+    }
+  }
+  const coreMetric = (name: string) => (coreDef?.metrics ?? []).find((m) => !isMetricReuse(m) && m.name === name) as MetricDef | undefined;
+  const addCore = (name: string, reusedBy?: string) => {
+    const def = coreMetric(name);
+    if (!def || !rt.core) return;
+    const hit = rt.metrics.get(name);
+    if (hit) {
+      if (reusedBy) hit.reusedBy = [...new Set([...(hit.reusedBy ?? []), reusedBy])];
+      return;
+    }
+    rt.metrics.set(name, { def, name, ontologyId: rt.core.id, v: rt.core.v, definitionHash: rt.core.definitionHash, scope: "core", ...(reusedBy ? { reusedBy: [reusedBy] } : {}) });
+  };
+  if (coreBound) for (const m of coreDef?.metrics ?? []) if (!isMetricReuse(m)) addCore(m.name);
+  for (const s of rt.scenarios)
+    for (const m of s.def.metrics ?? []) {
+      if (isMetricReuse(m)) addCore(m.reuse, s.slug);
+      else {
+        const name = scopedName("scenario", s.slug, m.name);
+        rt.metrics.set(name, { def: m, name, ontologyId: s.id, v: s.v, definitionHash: s.definitionHash, scope: s.slug, scenarioTitle: s.title });
+      }
+    }
+
+  // 动作：绑定单元里的，按 binding.actions 过滤
+  const allowed = binding.actions ? new Set(binding.actions) : null;
+  for (const u of units) {
+    if (u.layer === "core" && !coreBound) continue;
+    for (const a of u.def.actions ?? []) {
+      const name = scopedName(u.layer, u.slug, a.name);
+      if (allowed && !allowed.has(name)) continue;
+      rt.actions.set(name, { ...a, name, ontologyId: u.id });
+    }
+  }
+  return rt;
+}
+
+/** 某个指标所在的本体单元（解析它的度量名用） */
+export function unitOf(rt: OntologyRuntime, ontologyId: string): RuntimeUnit | null {
+  if (rt.core?.id === ontologyId) return rt.core;
+  return rt.scenarios.find((s) => s.id === ontologyId) ?? null;
+}
+
+/** 在指标所在单元里解析一个度量名 → 运行时里的度量 */
+export function measureOf(rt: OntologyRuntime, m: RuntimeMetric, name: string): RuntimeMeasure | null {
+  const u = unitOf(rt, m.ontologyId);
+  if (!u) return null;
+  const r = resolveName(u.def, { layer: u.layer, slug: u.slug, core: rt.core?.def ?? null }, name, "measure");
+  if (!r) return null;
+  return rt.measures.get(r.layer === "core" ? r.name : scopedName("scenario", u.slug, r.name)) ?? null;
+}

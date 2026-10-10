@@ -1,0 +1,291 @@
+/**
+ * 假的广告与电商平台（计划 M1-6；M1-11 / M2 走查共用）：一个本地 http 服务，按 shared/ontology/standard-actions.ts 的标准读动作
+ * 模拟 Meta Graph（cursor 分页、time_range、filtering）、Google Ads search（GAQL 里的日期范围、nextPageToken、可调页大小）、
+ * Shopify GraphQL（客户端凭据换令牌、X-Shopify-Access-Token、variables.query 的 created_at / name 筛选、pageInfo 游标）、
+ * GA4 runReport（offset / limit / rowCount）。可以注入失败（401 / 429 / 5xx）、超过 256 KB 的响应、延迟。
+ * 用法：const fake = await startFakePlatforms(); 往 fake.meta.insights 等数组里放数据；fake.integrations() 给出四个集成的定义与凭据。
+ * 需要 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true"（集成引擎才放行 127.0.0.1）。
+ */
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+
+export type FakePlatform = StandardPlatform;
+export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any };
+
+export type MetaCampaign = { id: string; name: string; status?: string };
+export type MetaInsight = { campaign_id: string; campaign_name?: string; date_start: string; date_stop?: string; spend: string; account_currency?: string; action_values?: { action_type: string; value: string }[] };
+export type GoogleCampaign = { campaign: { id: string; name: string; status?: string; resourceName?: string } };
+export type GoogleRow = { campaign: { id: string; name?: string }; segments: { date: string }; metrics: { costMicros: string; conversionsValue: number }; customer?: { currencyCode: string } };
+export type ShopifyOrder = Record<string, unknown> & { id: string; name: string; createdAt: string };
+export type ShopifyCustomer = Record<string, unknown> & { id: string; createdAt: string };
+export type Ga4Row = { dimensionValues: { value: string }[]; metricValues: { value: string }[] };
+
+export const FAKE_IDS = { metaAccount: "act_1001", googleCustomer: "1234567890", ga4Property: "555000" };
+const TOKENS = { meta: "meta-token-x1", google_ads: "google-token-x1", ga4: "ga4-token-x1" } as const;
+const SHOPIFY_CLIENT = { id: "shop-client-id", secret: "shpss_fake-secret-1" };
+
+export type FakePlatforms = {
+  url: string;
+  meta: { campaigns: MetaCampaign[]; insights: MetaInsight[] };
+  google: { campaigns: GoogleCampaign[]; rows: GoogleRow[]; pageSize: number };
+  shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; tokensIssued: number };
+  ga4: { rows: Ga4Row[] };
+  /** 某个平台的请求一律回这个状态（times 次后恢复；不写 times = 一直） */
+  fail: Partial<Record<FakePlatform, { status: number; times?: number }>>;
+  /** 某个平台的请求回一个超过 256 KB 的响应 */
+  big: Partial<Record<FakePlatform, boolean>>;
+  delayMs: Partial<Record<FakePlatform, number>>;
+  calls: FakeCall[];
+  callsOf(p: FakePlatform): FakeCall[];
+  /** 清掉调用记录与注入的失败（数据不动） */
+  reset(): void;
+  /** 四个集成：资产名、定义（data）、全空间凭据信封（secret，JSON 串） */
+  integrations(): Record<FakePlatform, { name: string; data: Record<string, unknown>; secret: string }>;
+  close(): Promise<void>;
+};
+
+const readBody = (req: IncomingMessage) =>
+  new Promise<string>((r) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => r(Buffer.concat(chunks).toString("utf8")));
+  });
+const cursor = (n: number) => Buffer.from(`o:${n}`).toString("base64url");
+const offsetOf = (c: unknown) => {
+  if (typeof c !== "string" || !c) return 0;
+  const m = /^o:(\d+)$/.exec(Buffer.from(c, "base64url").toString("utf8"));
+  return m ? Number(m[1]) : 0;
+};
+
+/** Shopify 搜索语法的一小部分：created_at:>=YYYY-MM-DD、created_at:<=…、created_at:<…、name:#1001、id:… */
+function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
+  if (typeof q !== "string" || !q.trim()) return true;
+  for (const term of q.trim().split(/\s+/)) {
+    const m = /^([a-z_]+):(>=|<=|>|<)?(.+)$/.exec(term);
+    if (!m) continue;
+    const [, key, op, value] = m;
+    if (key === "created_at") {
+      const d = String(node.createdAt).slice(0, 10);
+      if (op === ">=" && !(d >= value)) return false;
+      if (op === ">" && !(d > value)) return false;
+      if (op === "<=" && !(d <= value)) return false;
+      if (op === "<" && !(d < value)) return false;
+    } else if (key === "name" && String(node.name) !== value) return false;
+    else if (key === "id" && String(node.legacyResourceId ?? node.id) !== value) return false;
+  }
+  return true;
+}
+
+export async function startFakePlatforms(): Promise<FakePlatforms> {
+  const state = {
+    meta: { campaigns: [] as MetaCampaign[], insights: [] as MetaInsight[] },
+    google: { campaigns: [] as GoogleCampaign[], rows: [] as GoogleRow[], pageSize: 10_000 },
+    shopify: { orders: [] as ShopifyOrder[], customers: [] as ShopifyCustomer[], tokensIssued: 0 },
+    ga4: { rows: [] as Ga4Row[] },
+    fail: {} as FakePlatforms["fail"],
+    big: {} as FakePlatforms["big"],
+    delayMs: {} as FakePlatforms["delayMs"],
+    calls: [] as FakeCall[],
+  };
+  const shopTokens = new Set<string>();
+
+  const server: Server = createServer(async (req, res) => {
+    const u = new URL(req.url!, "http://x");
+    const raw = await readBody(req);
+    let body: any = raw;
+    try {
+      body = raw ? JSON.parse(raw) : null;
+    } catch {
+      /* 表单或文本 */
+    }
+    const query = Object.fromEntries(u.searchParams);
+    const json = (status: number, v: unknown) => {
+      if (res.headersSent) return;
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(v));
+    };
+    const platform: FakePlatform | "token" | null = u.pathname === "/shopify/admin/oauth/access_token" ? "token" : u.pathname.startsWith("/meta/") ? "meta" : u.pathname.startsWith("/google/") ? "google_ads" : u.pathname.startsWith("/shopify/") ? "shopify" : u.pathname.startsWith("/ga4/") ? "ga4" : null;
+    if (!platform) return json(404, { error: "not found" });
+    state.calls.push({ platform, method: req.method!, path: u.pathname, query, body });
+
+    if (platform === "token") {
+      const form = new URLSearchParams(raw);
+      if (form.get("grant_type") !== "client_credentials" || form.get("client_id") !== SHOPIFY_CLIENT.id || form.get("client_secret") !== SHOPIFY_CLIENT.secret) return json(400, { error: "invalid_client" });
+      const token = `shpat_fake-${++state.shopify.tokensIssued}`;
+      shopTokens.add(token);
+      return json(200, { access_token: token, scope: "read_orders,read_customers", expires_in: 86399 });
+    }
+    const delay = state.delayMs[platform];
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    const f = state.fail[platform];
+    if (f && (f.times === undefined || f.times > 0)) {
+      if (f.times !== undefined) f.times--;
+      return json(f.status, { error: { message: `fake ${platform} error ${f.status}`, code: f.status } });
+    }
+    // 认证
+    if (platform === "shopify") {
+      if (!shopTokens.has(String(req.headers["x-shopify-access-token"] ?? ""))) return json(401, { errors: "[API] Invalid API key or access token (unrecognized login or wrong password)" });
+    } else if (req.headers.authorization !== `Bearer ${TOKENS[platform]}`) {
+      return json(401, { error: { message: "Invalid OAuth access token.", type: "OAuthException", code: 190 } });
+    }
+    if (state.big[platform]) return json(200, { data: [{ blob: "x".repeat(300_000) }] });
+
+    if (platform === "meta") {
+      const path = u.pathname.replace(/^\/meta\/v[\d.]+/, "");
+      const limit = Math.max(1, Math.min(500, Number(query.limit) || 25));
+      const page = <T>(list: T[]) => {
+        const start = offsetOf(query.after);
+        const data = list.slice(start, start + limit);
+        const more = start + limit < list.length;
+        return json(200, { data, paging: { cursors: { before: cursor(start), after: cursor(start + data.length) }, ...(more ? { next: `https://graph.facebook.com/next?after=${cursor(start + data.length)}` } : {}) } });
+      };
+      const filtering = query.filtering ? (JSON.parse(query.filtering) as { field: string; operator: string; value: unknown }[]) : [];
+      const passFilter = (id: string) => filtering.every((x) => !/\bid$/.test(x.field) || x.operator !== "IN" || (x.value as string[]).includes(id));
+      if (path === "/me/adaccounts") return page([{ id: FAKE_IDS.metaAccount, account_id: FAKE_IDS.metaAccount.slice(4), name: "Fake Meta", currency: "CNY", timezone_name: "Asia/Shanghai", account_status: 1 }]);
+      if (path === `/${FAKE_IDS.metaAccount}/campaigns`) return page(state.meta.campaigns.filter((c) => passFilter(c.id)));
+      if (path === `/${FAKE_IDS.metaAccount}/insights`) {
+        const tr = query.time_range ? (JSON.parse(query.time_range) as { since: string; until: string }) : null;
+        const rows = state.meta.insights.filter((r) => (!tr || (r.date_start >= tr.since && r.date_start <= tr.until)) && passFilter(r.campaign_id));
+        return page(rows.map((r) => ({ account_id: FAKE_IDS.metaAccount.slice(4), date_stop: r.date_start, ...r })));
+      }
+      return json(400, { error: { message: "Unknown path", code: 100 } });
+    }
+    if (platform === "google_ads") {
+      if (!u.pathname.endsWith(`/customers/${FAKE_IDS.googleCustomer}/googleAds:search`)) return json(404, { error: { code: 404, message: "not found" } });
+      const q = String(body?.query ?? "");
+      const between = /segments\.date\s+BETWEEN\s+'(\d{4}-\d{2}-\d{2})'\s+AND\s+'(\d{4}-\d{2}-\d{2})'/i.exec(q);
+      const idIn = /campaign\.id\s+IN\s+\(([^)]*)\)/i.exec(q);
+      const ids = idIn ? idIn[1].split(",").map((s) => s.trim().replace(/^'|'$/g, "")) : null;
+      const list: unknown[] = /segments\.date/i.test(q)
+        ? state.google.rows.filter((r) => (!between || (r.segments.date >= between[1] && r.segments.date <= between[2])) && (!ids || ids.includes(r.campaign.id)))
+        : state.google.campaigns.filter((c) => !ids || ids.includes(c.campaign.id));
+      const start = offsetOf(body?.pageToken);
+      const size = state.google.pageSize;
+      const results = list.slice(start, start + size);
+      return json(200, { results, ...(start + size < list.length ? { nextPageToken: cursor(start + size) } : {}), fieldMask: "campaign.id" });
+    }
+    if (platform === "shopify") {
+      const q = String(body?.query ?? "");
+      const vars = (body?.variables ?? {}) as { first?: number; after?: string; query?: string };
+      const field = /\borders\(/.test(q) ? "orders" : /\bcustomers\(/.test(q) ? "customers" : /\bshop\s*\{/.test(q) ? "shop" : null;
+      if (field === "shop") return json(200, { data: { shop: { id: "gid://shopify/Shop/1", name: "Fake Shop", myshopifyDomain: "fake.myshopify.com", ianaTimezone: "Asia/Shanghai", currencyCode: "CNY" } } });
+      if (!field) return json(200, { errors: [{ message: "unsupported query" }] });
+      const all = (field === "orders" ? state.shopify.orders : state.shopify.customers).filter((n) => shopifyMatch(n, vars.query));
+      const first = Math.max(1, Math.min(250, Number(vars.first) || 50));
+      const start = offsetOf(vars.after);
+      const nodes = all.slice(start, start + first);
+      const more = start + first < all.length;
+      return json(200, { data: { [field]: { nodes, pageInfo: { hasNextPage: more, endCursor: nodes.length ? cursor(start + nodes.length) : null } } }, extensions: { cost: { requestedQueryCost: first * 2 } } });
+    }
+    // GA4
+    if (!u.pathname.endsWith(`/properties/${FAKE_IDS.ga4Property}:runReport`)) return json(404, { error: { code: 404 } });
+    const range = (body?.dateRanges ?? [])[0] as { startDate: string; endDate: string } | undefined;
+    const ymd = (s: string) => s.replace(/-/g, "");
+    const rows = state.ga4.rows.filter((r) => !range || (r.dimensionValues[0].value >= ymd(range.startDate) && r.dimensionValues[0].value <= ymd(range.endDate)));
+    const offset = Number(body?.offset) || 0;
+    const limit = Number(body?.limit) || 10_000;
+    return json(200, { dimensionHeaders: (body?.dimensions ?? []).map((d: { name: string }) => ({ name: d.name })), metricHeaders: (body?.metrics ?? []).map((m: { name: string }) => ({ name: m.name, type: "TYPE_INTEGER" })), rows: rows.slice(offset, offset + limit), rowCount: rows.length });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+
+  const actionsOf = (p: FakePlatform) =>
+    STANDARD_ACTIONS.filter((a) => a.platform === p).map((a) => ({ name: a.name, title: a.name, description: "", method: a.method, path: a.path, input: a.input, effect: "read" }));
+  const fake: FakePlatforms = {
+    url,
+    meta: state.meta,
+    google: state.google,
+    shopify: state.shopify,
+    ga4: state.ga4,
+    fail: state.fail,
+    big: state.big,
+    delayMs: state.delayMs,
+    calls: state.calls,
+    callsOf: (p) => state.calls.filter((c) => c.platform === p),
+    reset() {
+      state.calls.length = 0;
+      for (const k of Object.keys(state.fail)) delete state.fail[k as FakePlatform];
+      for (const k of Object.keys(state.big)) delete state.big[k as FakePlatform];
+      for (const k of Object.keys(state.delayMs)) delete state.delayMs[k as FakePlatform];
+    },
+    integrations() {
+      const base = (p: FakePlatform, path: string, auth: Record<string, unknown>) => ({
+        slug: STANDARD_PLATFORMS[p].slug,
+        description: "假平台",
+        baseUrl: url + path,
+        auth,
+        credentialScope: "workspace",
+        headers: {},
+        actions: actionsOf(p),
+        status: "ready",
+      });
+      return {
+        meta: { name: "Meta Ads", data: base("meta", "/meta/v21.0", { type: "bearer" }), secret: JSON.stringify({ token: TOKENS.meta }) },
+        google_ads: { name: "Google Ads", data: base("google_ads", "/google/v18", { type: "bearer" }), secret: JSON.stringify({ token: TOKENS.google_ads }) },
+        shopify: {
+          name: "Shopify",
+          data: base("shopify", "/shopify/admin/api/2025-07", {
+            type: "oauth2",
+            oauth: { grantType: "client_credentials", authorizeUrl: "", tokenUrl: url + "/shopify/admin/oauth/access_token", scopes: [], clientId: SHOPIFY_CLIENT.id, tokenAuth: "body", tokenHeader: "X-Shopify-Access-Token", tokenPrefix: "" },
+          }),
+          secret: JSON.stringify({ clientSecret: SHOPIFY_CLIENT.secret }),
+        },
+        ga4: { name: "GA4", data: base("ga4", "/ga4/v1beta", { type: "bearer" }), secret: JSON.stringify({ token: TOKENS.ga4 }) },
+      };
+    },
+    async close() {
+      server.closeAllConnections();
+      await new Promise<void>((r) => server.close(() => r()));
+    },
+  };
+  return fake;
+}
+
+// ---------------------------------------------------------------- 「双 11」数据
+
+/**
+ * 「双 11」夹具（2026-11-01 至 11-11，11 天）：
+ * - Meta m1–m8 进「双 11 大促」，每天花费 10×i、购买价值 30×i（ROAS 3）；m9 不进，每天花费 1000、没有转化。
+ * - Google g1–g6 进「双 11 大促」，每天花费 5×j（costMicros）、转化价值 10×j（ROAS 2）。
+ * 手算：Meta 花费 10×36×11 = 3960、价值 11880；Google 花费 5×21×11 = 1155、价值 2310；合计 5115 / 14190 → ROAS 2.7742。
+ * m9：花费 11000。
+ */
+export const PROMO_DAYS = Array.from({ length: 11 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`);
+export const META_PROMO = Array.from({ length: 8 }, (_, i) => `m${i + 1}`);
+export const GOOGLE_PROMO = Array.from({ length: 6 }, (_, i) => `g${i + 1}`);
+
+export function seedDouble11(fake: FakePlatforms, o: { googleCurrency?: string; metaCurrency?: string } = {}): void {
+  const metaCur = o.metaCurrency ?? "CNY";
+  fake.meta.campaigns.splice(0, Infinity, ...[...META_PROMO, "m9"].map((id) => ({ id: `23850000000${id.slice(1)}`, name: id === "m9" ? "日常拉新" : `双11 Meta ${id}`, status: "ACTIVE" })));
+  fake.meta.insights.splice(0, Infinity);
+  for (const d of PROMO_DAYS) {
+    META_PROMO.forEach((id, i) =>
+      fake.meta.insights.push({
+        campaign_id: `23850000000${id.slice(1)}`,
+        campaign_name: `双11 Meta ${id}`,
+        date_start: d,
+        spend: String(10 * (i + 1)),
+        account_currency: metaCur,
+        action_values: [
+          { action_type: "link_click", value: "999" },
+          { action_type: "purchase", value: String(30 * (i + 1)) },
+        ],
+      }),
+    );
+    fake.meta.insights.push({ campaign_id: "238500000009", campaign_name: "日常拉新", date_start: d, spend: "1000", account_currency: metaCur });
+  }
+  fake.google.campaigns.splice(0, Infinity, ...GOOGLE_PROMO.map((id) => ({ campaign: { id: `9000${id.slice(1)}`, name: `双11 Google ${id}`, status: "ENABLED" } })));
+  fake.google.rows.splice(0, Infinity);
+  for (const d of PROMO_DAYS)
+    GOOGLE_PROMO.forEach((id, j) =>
+      fake.google.rows.push({
+        campaign: { id: `9000${id.slice(1)}`, name: `双11 Google ${id}` },
+        segments: { date: d },
+        metrics: { costMicros: String(5 * (j + 1) * 1_000_000), conversionsValue: 10 * (j + 1) },
+        customer: { currencyCode: o.googleCurrency ?? "CNY" },
+      }),
+    );
+}
+
+export const metaCampaignId = (id: string) => `23850000000${id.slice(1)}`;
+export const googleCampaignId = (id: string) => `9000${id.slice(1)}`;

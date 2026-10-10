@@ -3,8 +3,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fitView, graphLayout, overlaps, zoomAt, type GraphEdge, type GraphNode } from "../src/features/ontology/graphLayout.ts";
 
-const N = (id: string, label = id, dashed = false): GraphNode => ({ id, label, ...(dashed ? { dashed } : {}) });
-const E = (id: string, from: string, to: string): GraphEdge => ({ id, from, to, label: id });
+const N = (id: string, label = id, dashed = false): GraphNode => ({
+  id,
+  label,
+  ...(dashed ? { dashed } : {}),
+});
+const E = (id: string, from: string, to: string): GraphEdge => ({
+  id,
+  from,
+  to,
+  label: id,
+});
 
 const DTC_NODES = ["ad_account", "campaign", "ad_spend_daily", "order", "customer", "shop", "session_daily", "marketing_initiative"].map((x) => N(x, x === "marketing_initiative" ? "营销活动" : x));
 const DTC_EDGES = [E("initiative_campaigns", "marketing_initiative", "campaign"), E("spend_campaign", "ad_spend_daily", "campaign"), E("order_customer", "order", "customer")];
@@ -44,7 +53,10 @@ test("环、自环、同一对节点的多条边：不报错、不重叠，路�
   assert.equal(l.nodes.find((n) => n.id === "c")!.dashed, true);
   for (const e of l.edges) {
     assert.match(e.path, /^M [\d.-]+ [\d.-]+ C/);
-    const nums = e.path.split(" ").filter((x) => x !== "M" && x !== "C").map(Number);
+    const nums = e.path
+      .split(" ")
+      .filter((x) => x !== "M" && x !== "C")
+      .map(Number);
     for (let i = 1; i < nums.length; i += 2) assert.ok(nums[i] >= 0 && nums[i] <= l.height, `${e.id} 的 y 在画布里`);
     assert.ok(e.labelY >= 0);
   }
@@ -54,7 +66,12 @@ test("环、自环、同一对节点的多条边：不报错、不重叠，路�
 });
 
 test("指向不存在节点的边忽略；空图", () => {
-  assert.deepEqual(graphLayout([], []), { width: 0, height: 0, nodes: [], edges: [] });
+  assert.deepEqual(graphLayout([], []), {
+    width: 0,
+    height: 0,
+    nodes: [],
+    edges: [],
+  });
   assert.equal(graphLayout([N("a")], [E("x", "a", "zzz")]).edges.length, 0);
 });
 

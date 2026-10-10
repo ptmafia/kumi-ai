@@ -7,11 +7,38 @@
  * 5. 边：从起点右侧到终点左侧的三次贝塞尔；同层或往回的边绕成弧；自己连自己画成顶上的小环；同一对节点的多条边错开。
  */
 
-export type GraphNode = { id: string; label: string; sub?: string; dashed?: boolean };
-export type GraphEdge = { id: string; from: string; to: string; label: string; dashed?: boolean };
-export type PlacedNode = GraphNode & { x: number; y: number; w: number; h: number; layer: number };
-export type PlacedEdge = GraphEdge & { path: string; labelX: number; labelY: number };
-export type GraphLayout = { width: number; height: number; nodes: PlacedNode[]; edges: PlacedEdge[] };
+export type GraphNode = {
+  id: string;
+  label: string;
+  sub?: string;
+  dashed?: boolean;
+};
+export type GraphEdge = {
+  id: string;
+  from: string;
+  to: string;
+  /** 关系名（用户写的） */ label: string;
+  /** 基数等界面文案，接在关系名后面 */ note?: string;
+  dashed?: boolean;
+};
+export type PlacedNode = GraphNode & {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  layer: number;
+};
+export type PlacedEdge = GraphEdge & {
+  path: string;
+  labelX: number;
+  labelY: number;
+};
+export type GraphLayout = {
+  width: number;
+  height: number;
+  nodes: PlacedNode[];
+  edges: PlacedEdge[];
+};
 
 export const NODE_H = 52;
 const GAP_X = 120;
@@ -47,7 +74,8 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
     state.set(id, 1);
     for (const to of out.get(id)!) {
       const s = state.get(to);
-      if (s === 1) dag.get(to)!.add(id); // 回边：反过来
+      if (s === 1)
+        dag.get(to)!.add(id); // 回边：反过来
       else {
         dag.get(id)!.add(to);
         if (!s) visit(to);
@@ -119,7 +147,14 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
     c.forEach((id, i) => {
       const n = nodeOf.get(id)!;
       const w = nodeWidth(n);
-      placed.set(id, { ...n, layer: l, w, h: NODE_H, x: Math.round(x + (colW[l] - w) / 2), y: Math.round(top + i * (NODE_H + GAP_Y)) });
+      placed.set(id, {
+        ...n,
+        layer: l,
+        w,
+        h: NODE_H,
+        x: Math.round(x + (colW[l] - w) / 2),
+        y: Math.round(top + i * (NODE_H + GAP_Y)),
+      });
     });
     x += colW[l] + GAP_X;
   });
@@ -138,7 +173,12 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
     if (e.from === e.to) {
       const cx = a.x + a.w / 2;
       const r = 18 + shift;
-      return { ...e, path: `M ${cx - 14} ${a.y} C ${cx - 30} ${a.y - r * 2} ${cx + 30} ${a.y - r * 2} ${cx + 14} ${a.y}`, labelX: cx, labelY: a.y - r * 1.6 };
+      return {
+        ...e,
+        path: `M ${cx - 14} ${a.y} C ${cx - 30} ${a.y - r * 2} ${cx + 30} ${a.y - r * 2} ${cx + 14} ${a.y}`,
+        labelX: cx,
+        labelY: a.y - r * 1.6,
+      };
     }
     if (b.layer > a.layer) {
       const x1 = a.x + a.w;
@@ -146,7 +186,12 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
       const x2 = b.x;
       const y2 = b.y + b.h / 2;
       const dx = (x2 - x1) / 2;
-      return { ...e, path: `M ${x1} ${y1} C ${x1 + dx} ${y1 + shift} ${x2 - dx} ${y2 + shift} ${x2} ${y2}`, labelX: Math.round((x1 + x2) / 2), labelY: Math.round((y1 + y2) / 2 + shift) };
+      return {
+        ...e,
+        path: `M ${x1} ${y1} C ${x1 + dx} ${y1 + shift} ${x2 - dx} ${y2 + shift} ${x2} ${y2}`,
+        labelX: Math.round((x1 + x2) / 2),
+        labelY: Math.round((y1 + y2) / 2 + shift),
+      };
     }
     if (b.layer < a.layer) {
       // 往回的边：从起点左侧绕到终点右侧
@@ -155,7 +200,12 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
       const x2 = b.x + b.w;
       const y2 = b.y + b.h / 2;
       const dx = (x1 - x2) / 2;
-      return { ...e, path: `M ${x1} ${y1} C ${x1 - dx} ${y1 - 40 - shift} ${x2 + dx} ${y2 - 40 - shift} ${x2} ${y2}`, labelX: Math.round((x1 + x2) / 2), labelY: Math.round((y1 + y2) / 2 - 30 - shift) };
+      return {
+        ...e,
+        path: `M ${x1} ${y1} C ${x1 - dx} ${y1 - 40 - shift} ${x2 + dx} ${y2 - 40 - shift} ${x2} ${y2}`,
+        labelX: Math.round((x1 + x2) / 2),
+        labelY: Math.round((y1 + y2) / 2 - 30 - shift),
+      };
     }
     // 同一列：从右侧绕一个弧
     const x1 = a.x + a.w;
@@ -163,7 +213,12 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
     const x2 = b.x + b.w;
     const y2 = b.y + b.h / 2;
     const bulge = 56 + shift;
-    return { ...e, path: `M ${x1} ${y1} C ${x1 + bulge} ${y1} ${x2 + bulge} ${y2} ${x2} ${y2}`, labelX: Math.round(Math.max(x1, x2) + bulge * 0.75), labelY: Math.round((y1 + y2) / 2) };
+    return {
+      ...e,
+      path: `M ${x1} ${y1} C ${x1 + bulge} ${y1} ${x2 + bulge} ${y2} ${x2} ${y2}`,
+      labelX: Math.round(Math.max(x1, x2) + bulge * 0.75),
+      labelY: Math.round((y1 + y2) / 2),
+    };
   });
   // 自环与往回的边可能伸到上边界外：整体下移
   const minY = Math.min(0, ...placedEdges.map((e) => e.labelY - 16));
@@ -177,7 +232,12 @@ export function graphLayout(nodesIn: GraphNode[], edgesIn: GraphEdge[]): GraphLa
     height += dy;
   }
   const maxX = Math.max(width, ...placedEdges.map((e) => e.labelX + 60));
-  return { width: Math.round(maxX), height, nodes: nodes.map((n) => placed.get(n.id)!), edges: placedEdges };
+  return {
+    width: Math.round(maxX),
+    height,
+    nodes: nodes.map((n) => placed.get(n.id)!),
+    edges: placedEdges,
+  };
 }
 
 /** 路径整体下移 dy（只有 M / C 和数字） */
@@ -205,12 +265,20 @@ export const overlaps = (a: Pick<PlacedNode, "x" | "y" | "w" | "h">, b: Pick<Pla
 export function fitView(layout: Pick<GraphLayout, "width" | "height">, box: { width: number; height: number }): { scale: number; x: number; y: number } {
   if (!layout.width || !layout.height || !box.width || !box.height) return { scale: 1, x: 0, y: 0 };
   const scale = Math.min(1, box.width / layout.width, box.height / layout.height);
-  return { scale, x: Math.round((box.width - layout.width * scale) / 2), y: Math.round((box.height - layout.height * scale) / 2) };
+  return {
+    scale,
+    x: Math.round((box.width - layout.width * scale) / 2),
+    y: Math.round((box.height - layout.height * scale) / 2),
+  };
 }
 
 /** 以 (cx, cy) 为中心缩放，限制在 0.3–2.5 */
 export function zoomAt(view: { scale: number; x: number; y: number }, factor: number, cx: number, cy: number): { scale: number; x: number; y: number } {
   const scale = Math.max(0.3, Math.min(2.5, view.scale * factor));
   const k = scale / view.scale;
-  return { scale, x: Math.round(cx - (cx - view.x) * k), y: Math.round(cy - (cy - view.y) * k) };
+  return {
+    scale,
+    x: Math.round(cx - (cx - view.x) * k),
+    y: Math.round(cy - (cy - view.y) * k),
+  };
 }

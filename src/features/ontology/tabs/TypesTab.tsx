@@ -10,7 +10,7 @@ import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../../../shared
 import { COUNT, KIND_LABEL, PII_LABEL, PROPERTY_TYPE_LABEL, SEVERITY_LABEL, relatedOf, scenarioTypeGroups, sourceFieldsOf, typeOrigin, type DiffMarks } from "../model";
 import { Code, MarkPill, SectionHead } from "../parts";
 
-type Opened = { type: ObjectTypeDef; def: OntologyDef; core: boolean; extension: PropertyDef[] };
+export type Opened = { type: ObjectTypeDef; def: OntologyDef; core: boolean; extension: PropertyDef[] };
 
 /**
  * 对象类型页签（设计 §5.1 第 2 条）：类型列表（名称、类型、来源、属性数、草稿标记）；点开右侧抽屉看属性表、来源、约束、
@@ -134,8 +134,8 @@ function TypeList({ types, marks, onOpen }: { types: ObjectTypeDef[]; marks: Dif
   );
 }
 
-/** 类型抽屉：属性表、来源、约束、关系、相关指标与动作、「查看实例」 */
-function TypeDrawer({ opened, marks, typeTitle, onClose, onViewObjects }: { opened: Opened; marks: DiffMarks | null; typeTitle: (name: string) => string; onClose: () => void; onViewObjects: (type: string) => void }) {
+/** 类型抽屉：属性表、来源、约束、关系、相关指标与动作、「查看实例」（关系图点节点也打开它） */
+export function TypeDrawer({ opened, marks, typeTitle, onClose, onViewObjects }: { opened: Opened; marks: DiffMarks | null; typeTitle: (name: string) => string; onClose: () => void; onViewObjects: (type: string) => void }) {
   const { type: ty, def } = opened;
   const rel = relatedOf(def, ty.name);
   const props = ty.properties.filter((p) => !p.retired);

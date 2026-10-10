@@ -64,3 +64,26 @@ export function SectionHead({ title, description, actions }: { title: string; de
 export function Code({ children, className }: { children: ReactNode; className?: string }) {
   return <code className={cn("rounded-xs bg-surface-2 px-1 font-mono text-caption text-ink-2 break-all", className)}>{children}</code>;
 }
+
+/**
+ * 译文里夹着用户写的名字（类型标题、关系名）：名字包进 data-user-content，英文界面的走查不把它当成没翻译的中文。
+ * 用法：<UserText source="新建{type}" params={{ type: "营销活动" }} />（source 用 msg 字面量写在调用处）。
+ */
+export function UserText({ source, params }: { source: string; params: Record<string, string | number> }) {
+  const marks: Record<string, string> = {};
+  for (const k of Object.keys(params)) marks[k] = `\u0000${k}\u0000`;
+  const parts = t(source, marks).split("\u0000");
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 === 1 ? (
+          <span key={i} data-user-content>
+            {String(params[p] ?? "")}
+          </span>
+        ) : (
+          p
+        ),
+      )}
+    </>
+  );
+}

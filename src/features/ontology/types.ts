@@ -3,7 +3,8 @@
  */
 import type { AssetPermission } from "../../../shared/types";
 import type { Issue } from "../../../shared/ontology/issues.ts";
-import type { ChangeClass, ChangeOp, Layer, OntologyAssetData } from "../../../shared/ontology/types.ts";
+import type { ChangeClass, ChangeOp, Grain, Layer, OntologyAssetData } from "../../../shared/ontology/types.ts";
+import type { GroupValue, LiveNext, SourceError } from "./metricsModel";
 
 export type OntologySummary = {
   id: string;
@@ -76,3 +77,72 @@ export type VersionEntry = {
 };
 
 export type Person = { id: string; name: string; email: string; role: string };
+
+// ── 界面 B（计划 M1-10）：试算结果、实时查询、实例、关系、违反 ──
+
+
+export type MetricTotal = { value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
+export type MetricRow = { group: Record<string, GroupValue>; value: number | null; numerator?: number | null; denominator?: number | null; currency?: string; previous?: number | null; change?: number | null };
+
+/** POST /ontology/metrics/:name/try（server/ontology/metrics.ts 的 MetricResult） */
+export type MetricResult = {
+  metric: { name: string; version: number; title: string; summary: string; perspective: "ours" | "platform"; scope: string; scenarioTitle?: string; variantLabel?: string; format: "number" | "currency" | "percent" | "ratio"; type: string };
+  ontology: { id: string; v: number };
+  mode: "live" | "stored";
+  asOf?: number;
+  fetchedAt?: number;
+  period: { from: string; to: string };
+  timezone: string;
+  grain?: Grain;
+  groupBy: string[];
+  sources: string[];
+  sourceLabel: string;
+  truncated: boolean;
+  coverage?: { rows: number; ratio: number | null; through?: string };
+  rows: MetricRow[];
+  total: MetricTotal;
+  totals?: MetricTotal[];
+  currency?: string;
+  currencyWarning?: { message: string; params?: Record<string, string | number> };
+  warnings: { message: string; params?: Record<string, string | number> }[];
+  sourceErrors?: SourceError[];
+  previous?: { period: { from: string; to: string }; total: MetricTotal; totals?: MetricTotal[]; truncated: boolean };
+  counterpart?: { name: string; title: string; perspective: "ours" | "platform"; version: number; total?: MetricTotal; totals?: MetricTotal[]; rows?: MetricRow[]; unavailable?: { message: string; params?: Record<string, string | number> } };
+};
+
+/** 实例（已存的带版本；实时的带来源） */
+export type ObjectRow = Record<string, unknown> & { _oid: string; _key: string; _type: string; _origin: string; _version?: number; _createdAt?: number; _updatedAt?: number; _createdBy?: string; _updatedBy?: string; _source?: string; _platform?: string };
+
+export type LiveSourceReport = { id: string; integration: string; integrationId?: string; platform: string; label: string; calls: number; rows: number; truncated: boolean; error?: SourceError };
+
+/** GET /ontology/live/:type */
+export type LiveResult = {
+  rows: ObjectRow[];
+  fetchedAt: number;
+  truncated: boolean;
+  range?: { from: string; to: string };
+  coverage: { rows: number; ratio: number | null; through?: string };
+  sources: LiveSourceReport[];
+  platforms: string[];
+  warnings: { message: string; params?: Record<string, string | number> }[];
+};
+
+export type RelatedGroup = {
+  link: string;
+  title: string;
+  dir: "out" | "in";
+  basis: string;
+  peerType: string;
+  peerTitle: string;
+  peerOrigin: "native" | "source";
+  manual: boolean;
+  items: { linkId: string; oid: string; title: string; found: boolean }[];
+  partial?: boolean;
+};
+
+export type ObjectViolation = { constraint: string; message: string; severity: "error" | "warn"; firstSeenAt: number };
+
+/** GET /ontology/:id/violations */
+export type ConstraintViolations = { name: string; fullName: string; on: string; severity: "error" | "warn"; count: number | null; items: { oid: string; title: string }[] };
+
+export type { LiveNext };

@@ -20,6 +20,7 @@ import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { deleteOntology, downloadDefinition, loadOntology } from "./api";
 import { ImportDialog } from "./ImportDialog";
 import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
+import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
 import { PublishDialog } from "./PublishDialog";
 import { StartDialog } from "./StartDialog";
@@ -41,7 +42,7 @@ type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delet
  * 页头：名称 + 状态 + 版本 + 只实时查询（场景另有「引用核心 vN」）；右侧「发布」（有未发布的修改时）和 ⋯
  * （版本历史、导入定义、导出定义、转移所有权（场景）、删除）。
  */
-export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { ontologyRef: string; tab?: OntologyTab; data: Bootstrap }) {
+export function OntologyDetailPage({ ontologyRef, tab = "overview", type, oid, data }: { ontologyRef: string; tab?: OntologyTab; type?: string; oid?: string; data: Bootstrap }) {
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [core, setCore] = useState<OntologyDef | null>(null);
@@ -70,8 +71,13 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { on
   }, [layer]);
   const changes = useMemo(() => (detail ? draftChanges(detail) : []), [detail]);
   const marks = useMemo(() => diffMarks(changes), [changes]);
-  const routeOf = (next: OntologyTab) => (layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...(next !== "overview" ? { tab: next } : {}) } : { name: "ontologyScene" as const, id: ontologyRef, ...(next !== "overview" ? { tab: next } : {}) });
+  const routeOf = (next: OntologyTab, extra: { type?: string; oid?: string } = {}) => {
+    const q = { ...(next !== "overview" ? { tab: next } : {}), ...(next === "objects" && extra.type ? { type: extra.type, ...(extra.oid ? { oid: extra.oid } : {}) } : {}) };
+    return layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...q } : { name: "ontologyScene" as const, id: ontologyRef, ...q };
+  };
   const setTab = (next: OntologyTab) => go(routeOf(next));
+  /** 实例页签：选类型、开关实例抽屉（换类型是新的一步，开关抽屉替换当前地址，不堆历史） */
+  const objectsRoute = (o: { type?: string; oid?: string }, replace = false) => (replace ? replaceRoute(routeOf("objects", o)) : go(routeOf("objects", o)));
 
   if (error)
     return (
@@ -106,7 +112,9 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { on
   const publishable = detail.canEdit && (status.key === "draft" || status.key === "dirty");
   const blocked = publishBlockedReason(detail);
   const manage = detail.permission === "manage";
-  const typeTitle = (name: string) => detail.data.draft.types.find((x) => x.name === name)?.title || core?.types.find((x) => x.name === name)?.title || name;
+  const typeTitle = (name: string) => detail.data.draft.types.find((x) => x.name === name || `${detail.data.slug}.${x.name}` === name)?.title || core?.types.find((x) => x.name === name)?.title || name;
+  /** 类型抽屉 / 关系图里的「查看实例」：场景自己的类型换成带前缀的全名 */
+  const viewObjects = (name: string) => go(routeOf("objects", { type: detail.data.draft.types.some((x) => x.name === name) ? fullTypeName(detail.data.layer, detail.data.slug, name) : name }));
   const counts: Record<OntologyTab, number | null> = {
     overview: null,
     types: detail.counts.types + (detail.data.draft.uses?.length ?? 0),
@@ -122,7 +130,7 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { on
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <Tabs value={tab} onValueChange={(v) => setTab(v as OntologyTab)}>
         <PageHeader
-          title={detail.name}
+          title={<span data-user-content>{detail.name}</span>}
           description={detail.description || (isCore ? t("跨场景共用的对象类型、指标和来源，所有来自集成的类型都在这里。") : t("场景引用共享核心，加上自己的对象和口径。"))}
           notice={
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -144,7 +152,7 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { on
               />
             </div>
           }
-          actions={
+          titleActions={
             <>
               {publishable && (
                 <span title={blocked ?? undefined} className="inline-flex">
@@ -234,15 +242,34 @@ export function OntologyDetailPage({ ontologyRef, tab = "overview", data }: { on
               canEdit={detail.canEdit}
               onStart={() => setPending("start")}
               onImport={() => setPending("import")}
-              onViewObjects={() => setTab("objects")}
+              onViewObjects={viewObjects}
               typeTitle={typeTitle}
             />
           )}
-          {tab === "links" && <LinksTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
-          {tab === "constraints" && <ConstraintsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
-          {tab === "metrics" && <MetricsTab def={detail.data.draft} published={detail.data.published} marks={marks} />}
+          {tab === "links" && <LinksTab layer={detail.data.layer} slug={detail.data.slug} def={detail.data.draft} core={core} marks={marks} typeTitle={typeTitle} onViewObjects={viewObjects} />}
+          {tab === "constraints" && (
+            <ConstraintsTab
+              def={detail.data.draft}
+              marks={marks}
+              typeTitle={typeTitle}
+              ontologyRef={ref}
+              published={detail.data.v > 0}
+              onOpenObject={(type, oid) => go(routeOf("objects", { type, oid }))}
+            />
+          )}
+          {tab === "metrics" && <MetricsTab detail={detail} core={core} marks={marks} people={people} />}
           {tab === "actions" && <ActionsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
-          {tab === "objects" && <ObjectsTab count={detail.counts.objects} />}
+          {tab === "objects" && (
+            <ObjectsTab
+              detail={detail}
+              core={core}
+              people={people}
+              type={type}
+              oid={oid}
+              onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type))}
+              onGoTypes={() => setTab("types")}
+            />
+          )}
         </TabsContent>
       </Tabs>
 

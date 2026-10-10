@@ -1,0 +1,82 @@
+import type { ReactNode } from "react";
+import { AlertTriangle, ArrowRight, RotateCw, Sparkles } from "lucide-react";
+import { go } from "@/app/useRoute";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { buildPrefill, nextLabel, type LiveNext, type Problem } from "./metricsModel";
+
+/** 下一步：缺集成 → 集成构建助手（预填平台与标准读动作）；没连接 / 凭据失效 → 去连接；动作有问题 → 去检查集成；临时错误 → 重试 */
+export function NextButton({ next, def, core, onRetry }: { next: LiveNext; def: OntologyDef | null; core: OntologyDef | null; onRetry?: () => void }) {
+  switch (next.kind) {
+    case "build_integration":
+      return (
+        <Button size="sm" variant="secondary" data-ontology-next="build_integration" onClick={() => void openIntegrationAssistant(async () => {}, buildPrefill(next, def, core))}>
+          <Sparkles />
+          {nextLabel(next)}
+        </Button>
+      );
+    case "connect":
+    case "fix_integration":
+      return (
+        <Button
+          size="sm"
+          variant="secondary"
+          data-ontology-next={next.kind}
+          onClick={() =>
+            go({
+              name: "connections",
+              tab: "integrations",
+              id: next.integrationId,
+            })
+          }
+        >
+          <ArrowRight />
+          {nextLabel(next)}
+        </Button>
+      );
+    case "retry":
+      return onRetry ? (
+        <Button size="sm" variant="ghost" data-ontology-next="retry" onClick={onRetry}>
+          <RotateCw />
+          {nextLabel(next)}
+        </Button>
+      ) : null;
+    default:
+      return null;
+  }
+}
+
+/** 一组问题（原因 + 下一步按钮）；tone=error 时整次失败，warn 时只是部分来源出错 */
+export function ProblemNote({
+  problems,
+  tone = "warn",
+  def,
+  core,
+  onRetry,
+  extra,
+}: {
+  problems: Problem[];
+  tone?: "error" | "warn";
+  def: OntologyDef | null;
+  core: OntologyDef | null;
+  onRetry?: () => void;
+  extra?: ReactNode;
+}) {
+  if (!problems.length) return null;
+  return (
+    <Alert variant={tone === "error" ? "destructive" : "warning"} data-ontology-problem={tone}>
+      <AlertTriangle />
+      <AlertDescription className="flex flex-col gap-2">
+        {problems.map((p, i) => (
+          <div key={i} className="flex flex-col items-start gap-1.5">
+            <span>{p.message}</span>
+            {p.next && <NextButton next={p.next} def={def} core={core} onRetry={onRetry} />}
+          </div>
+        ))}
+        {extra}
+      </AlertDescription>
+    </Alert>
+  );
+}

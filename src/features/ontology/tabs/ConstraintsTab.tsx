@@ -1,18 +1,61 @@
-import { ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
+import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import type { OntologyDef } from "../../../../shared/ontology/types.ts";
-import { SEVERITY_LABEL, type DiffMarks } from "../model";
+import { loadViolations } from "../api";
+import { SEVERITY_LABEL, countOf, type DiffMarks } from "../model";
 import { Code, MarkPill, SectionHead } from "../parts";
+import type { ConstraintViolations } from "../types";
+import { msg } from "../../../../shared/i18n/index.ts";
+
+const violatorCount = (n: number) => countOf(n, msg("1 个实例违反"), msg("{n} 个实例违反"));
 
 /**
  * 约束页签（设计 §5.1 第 4 条）：分「约束」与「说明」两组。约束行：作用对象、一句话（违反时给用户看的话）、表达式（等宽）、
- * 严重程度（拒绝 / 提醒）。说明是写给 Agent 的口径提示（例如「日本市场金额是 JPY，不换算」），不做检查。
+ * 严重程度（拒绝 / 提醒）、当前违反数（按已发布定义对已存实例全量检查；点开看是哪些实例，计划 M1-10）。
+ * 说明是写给 Agent 的口径提示（例如「日本市场金额是 JPY，不换算」），不做检查。
  */
-export function ConstraintsTab({ def, marks, typeTitle }: { def: OntologyDef; marks: DiffMarks; typeTitle: (name: string) => string }) {
+export function ConstraintsTab({
+  def,
+  marks,
+  typeTitle,
+  ontologyRef,
+  published,
+  onOpenObject,
+}: {
+  def: OntologyDef;
+  marks: DiffMarks;
+  typeTitle: (name: string) => string;
+  ontologyRef: string;
+  /** 发布过（违反数按已发布定义算） */
+  published: boolean;
+  onOpenObject: (type: string, oid: string) => void;
+}) {
+  const [counts, setCounts] = useState<Map<string, ConstraintViolations> | null>(null);
+  const [open, setOpen] = useState<{
+    c: ConstraintViolations;
+    message: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!published || !def.constraints.length) return;
+    loadViolations(ontologyRef).then(
+      (r) => setCounts(new Map(r.constraints.map((c) => [c.name, c]))),
+      () => setCounts(new Map()),
+    );
+  }, [ontologyRef, published, def.constraints.length]);
   if (!def.constraints.length && !def.guidance.length)
-    return <EmptyState className="flex-none" icon={ShieldCheck} title={t("还没有约束和说明")} description={t("约束在写入实例时检查，例如「结束日期不能早于开始日期」；说明告诉 Agent 怎么理解数据，例如「日本市场的金额是 JPY，不换算」。")} />;
+    return (
+      <EmptyState
+        className="flex-none"
+        icon={ShieldCheck}
+        title={t("还没有约束和说明")}
+        description={t("约束在写入实例时检查，例如「结束日期不能早于开始日期」；说明告诉 Agent 怎么理解数据，例如「日本市场的金额是 JPY，不换算」。")}
+      />
+    );
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
@@ -34,6 +77,7 @@ export function ConstraintsTab({ def, marks, typeTitle }: { def: OntologyDef; ma
                   {t("作用于")} <span data-user-content>{typeTitle(c.on)}</span> · <Code>{c.name}</Code>
                 </span>
                 <Code className="self-start">{c.check}</Code>
+                <ViolationLine v={counts?.get(c.name)} loading={published && counts === null} published={published} onOpen={(v) => setOpen({ c: v, message: c.message })} />
                 {c.description && (
                   <span data-user-content className="text-caption text-ink-3">
                     {c.description}
@@ -75,6 +119,62 @@ export function ConstraintsTab({ def, marks, typeTitle }: { def: OntologyDef; ma
           <p className="m-0 text-ui text-ink-3">{t("还没有说明。")}</p>
         )}
       </section>
+      {open && (
+        <Drawer
+          open
+          onClose={() => setOpen(null)}
+          eyebrow={t("违反约束的实例")}
+          title={<span data-user-content>{open.message}</span>}
+          description={t("按已发布的定义对已存实例检查的结果；改正实例后违反会自动消失。")}
+          footer={
+            <Button variant="secondary" onClick={() => setOpen(null)}>
+              {t("关闭")}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-2" data-ontology-violators={open.c.name}>
+            <p className="m-0 text-ui text-ink-2">{violatorCount(open.c.count ?? 0)}</p>
+            <ul className="m-0 flex list-none flex-col p-0">
+              {open.c.items.map((it) => (
+                <li key={it.oid} className="border-b border-divider py-1.5 last:border-b-0">
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    onClick={() => {
+                      setOpen(null);
+                      onOpenObject(open.c.on, it.oid);
+                    }}
+                  >
+                    <span data-user-content>{it.title}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {(open.c.count ?? 0) > open.c.items.length && <p className="m-0 text-caption text-ink-3">{t("只列出前 {n} 个。", { n: open.c.items.length })}</p>}
+          </div>
+        </Drawer>
+      )}
     </div>
+  );
+}
+
+/** 一条约束的违反数：0 写「没有违反」；有违反的可点开；来源类型不做全量检查；没发布写「发布后检查」 */
+function ViolationLine({ v, loading, published, onOpen }: { v: ConstraintViolations | undefined; loading: boolean; published: boolean; onOpen: (v: ConstraintViolations) => void }) {
+  if (loading) return null;
+  if (!published || !v) return <span className="text-caption text-ink-3">{t("发布后按已存实例检查违反数。")}</span>;
+  if (v.count === null) return <span className="text-caption text-ink-3">{t("作用在来自集成的类型上：数据在来源系统里，写入时不检查，也不统计违反数。")}</span>;
+  if (v.count === 0)
+    return (
+      <span className="flex items-center gap-1.5 text-caption text-ok-fg" data-ontology-violations="0">
+        <ShieldCheck className="size-3.5" aria-hidden />
+        {t("没有实例违反")}
+      </span>
+    );
+  return (
+    <Button variant="link" size="sm" className="h-auto self-start p-0 text-warn-fg" onClick={() => onOpen(v)} data-ontology-violations={v.count}>
+      <ShieldAlert className="size-3.5" aria-hidden />
+      {violatorCount(v.count)}
+    </Button>
   );
 }

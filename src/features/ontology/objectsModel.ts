@@ -19,9 +19,8 @@ export const LIVE_MAX = 1000;
 export const LINK_PICK_MAX = 50;
 
 export const COUNT_OBJ = {
-  objects: (n: number) => countOf(n, msg("1 个实例"), msg("{n} 个实例")),
-  rows: (n: number) => countOf(n, msg("1 条"), msg("{n} 条")),
-  linked: (n: number, title: string) => (n === 1 ? t("{title} 1 个", { title }) : t("{title} {n} 个", { title, n })),
+  /** 「包含 14 个广告活动」 */
+  linked: (n: number, verb: string, peer: string) => (n === 1 ? t("{verb} 1 个{peer}", { verb, peer }) : t("{verb} {n} 个{peer}", { verb, n, peer })),
   selected: (n: number) => countOf(n, msg("已选 1 个"), msg("已选 {n} 个")),
 };
 
@@ -53,13 +52,27 @@ export function browseTypes(o: { layer: Layer; slug: string; draft: OntologyDef;
   for (const ty of o.draft.types) {
     if (ty.retired) continue;
     const pub = pubTypes.get(ty.name);
-    out.push({ name: fullTypeName(o.layer, o.slug, ty.name), title: (pub ?? ty).title || ty.name, type: pub ?? ty, core: false, extension: [], published: !!pub && !pub.retired });
+    out.push({
+      name: fullTypeName(o.layer, o.slug, ty.name),
+      title: (pub ?? ty).title || ty.name,
+      type: pub ?? ty,
+      core: false,
+      extension: [],
+      published: !!pub && !pub.retired,
+    });
   }
   if (o.layer === "scenario")
     for (const name of o.published?.uses ?? o.draft.uses ?? []) {
       const ty = o.core?.types.find((x) => x.name === name && !x.retired);
       if (!ty) continue;
-      out.push({ name, title: ty.title || name, type: ty, core: true, extension: (o.published?.extends?.[name]?.properties ?? []).filter((p) => !p.retired), published: !!o.published });
+      out.push({
+        name,
+        title: ty.title || name,
+        type: ty,
+        core: true,
+        extension: (o.published?.extends?.[name]?.properties ?? []).filter((p) => !p.retired),
+        published: !!o.published,
+      });
     }
   const rank = (b: BrowseType) => (b.type.origin === "native" ? 0 : 1);
   return out.sort((a, b) => rank(a) - rank(b) || (a.core === b.core ? 0 : a.core ? 1 : -1));
@@ -95,7 +108,12 @@ export const sourceLabelOf = (s: { integration: string; pack?: { platform: Platf
 export function liveScopeLabel(ty: Pick<ObjectTypeDef, "sources">): string {
   const names = [...new Set((ty.sources ?? []).map(sourceLabelOf))];
   const max = new Intl.NumberFormat(localeTag()).format(LIVE_MAX);
-  return names.length ? t("实时 · 来自 {sources} · 最多 {max} 条", { sources: joinList(names), max }) : t("实时 · 还没有来源");
+  return names.length
+    ? t("实时 · 来自 {sources} · 最多 {max} 条", {
+        sources: joinList(names),
+        max,
+      })
+    : t("实时 · 还没有来源");
 }
 
 /** 来源调用要日期范围（用了 {{range.from}}）：实例页签给日期范围选择 */
@@ -123,7 +141,14 @@ export function sortLocal<T extends Record<string, unknown>>(rows: T[], sort: So
 
 // ── 版本历史 ──
 
-export type VersionLine = { version: number; at: number; by: string; op: "insert" | "update" | "delete"; changes: { name: string; title: string; before: unknown; after: unknown }[]; reason?: string };
+export type VersionLine = {
+  version: number;
+  at: number;
+  by: string;
+  op: "insert" | "update" | "delete";
+  changes: { name: string; title: string; before: unknown; after: unknown }[];
+  reason?: string;
+};
 
 /** 实例的一条版本记录 → 界面上的一行：新建 / 修改了哪些属性（前 → 后） / 删除 */
 export function versionLine(v: { version: number; diff: unknown; by: string; at: number }, columns: Pick<TableColumn, "name" | "title">[]): VersionLine {
@@ -134,11 +159,28 @@ export function versionLine(v: { version: number; diff: unknown; by: string; at:
   if (op === "update")
     for (const src of [d.changes, d.extension])
       for (const [name, pair] of Object.entries((src && typeof src === "object" ? src : {}) as Record<string, unknown>))
-        if (Array.isArray(pair)) changes.push({ name, title: title(name), before: pair[0], after: pair[1] });
-  return { version: v.version, at: v.at, by: v.by, op, changes, ...(op === "delete" && typeof d.reason === "string" ? { reason: d.reason } : {}) };
+        if (Array.isArray(pair))
+          changes.push({
+            name,
+            title: title(name),
+            before: pair[0],
+            after: pair[1],
+          });
+  return {
+    version: v.version,
+    at: v.at,
+    by: v.by,
+    op,
+    changes,
+    ...(op === "delete" && typeof d.reason === "string" ? { reason: d.reason } : {}),
+  };
 }
 
-export const VERSION_OP_LABEL: Record<VersionLine["op"], string> = { insert: t("object-op::新建"), update: t("object-op::修改"), delete: t("object-op::删除") };
+export const VERSION_OP_LABEL: Record<VersionLine["op"], string> = {
+  insert: t("object-op::新建"),
+  update: t("object-op::修改"),
+  delete: t("object-op::删除"),
+};
 
 // ── 写入失败 ──
 
@@ -164,7 +206,11 @@ function endName(def: OntologyDef, layer: Layer, slug: string, name: string): st
   return own ? scopedName("scenario", slug, own.name) : name;
 }
 
-export type GraphData = { nodes: GraphNode[]; edges: GraphEdge[]; links: Map<string, LinkDef> };
+export type GraphData = {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  links: Map<string, LinkDef>;
+};
 
 /**
  * 关系图的节点与边：节点是对象类型（场景页里引用的核心类型画虚线框，场景加的边是实线）；边写关系名与基数。
@@ -173,7 +219,13 @@ export type GraphData = { nodes: GraphNode[]; edges: GraphEdge[]; links: Map<str
 export function graphData(o: { layer: Layer; slug: string; def: OntologyDef; core: OntologyDef | null; typeTitle: (name: string) => string }): GraphData {
   const nodes = new Map<string, GraphNode>();
   const add = (id: string, label: string, dashed: boolean, sub?: string) => {
-    if (!nodes.has(id)) nodes.set(id, { id, label, ...(sub ? { sub } : {}), ...(dashed ? { dashed: true } : {}) });
+    if (!nodes.has(id))
+      nodes.set(id, {
+        id,
+        label,
+        ...(sub ? { sub } : {}),
+        ...(dashed ? { dashed: true } : {}),
+      });
   };
   for (const ty of o.def.types) if (!ty.retired) add(endName(o.def, o.layer, o.slug, ty.name), ty.title || ty.name, false, ty.origin === "native" ? t("人工维护") : t("实时"));
   const coreTitle = (n: string) => o.core?.types.find((x) => x.name === n)?.title || o.typeTitle(n);
@@ -186,16 +238,96 @@ export function graphData(o: { layer: Layer; slug: string; def: OntologyDef; cor
     if (!nodes.has(from)) add(from, coreTitle(from), o.layer === "scenario", o.layer === "scenario" ? t("核心") : undefined);
     if (!nodes.has(to)) add(to, coreTitle(to), o.layer === "scenario", o.layer === "scenario" ? t("核心") : undefined);
     const id = o.layer === "core" ? l.name : scopedName("scenario", o.slug, l.name);
-    edges.push({ id, from, to, label: `${l.title} · ${CARDINALITY_LABEL[l.cardinality] ?? l.cardinality}` });
+    edges.push({
+      id,
+      from,
+      to,
+      label: l.title,
+      note: CARDINALITY_LABEL[l.cardinality] ?? l.cardinality,
+    });
     links.set(id, l);
   }
   if (o.layer === "scenario" && o.core) {
     const used = new Set(o.def.uses ?? []);
     for (const l of o.core.links)
       if (used.has(l.from) && used.has(l.to) && !links.has(l.name)) {
-        edges.push({ id: l.name, from: l.from, to: l.to, label: `${l.title} · ${CARDINALITY_LABEL[l.cardinality] ?? l.cardinality}`, dashed: true });
+        edges.push({
+          id: l.name,
+          from: l.from,
+          to: l.to,
+          label: l.title,
+          note: CARDINALITY_LABEL[l.cardinality] ?? l.cardinality,
+          dashed: true,
+        });
         links.set(l.name, l);
       }
   }
   return { nodes: [...nodes.values()], edges, links };
+}
+
+// ── 实例抽屉：能人工关联的关系 ──
+
+export type ManualLink = {
+  /** 关系的全名（POST /ontology/links 用） */
+  link: string;
+  /** 从这个类型看过去的名字：出方向用 title，入方向用 inverseTitle */
+  title: string;
+  /** 这个类型在 from 一侧 = out */
+  dir: "out" | "in";
+  peerType: string;
+  peerTitle: string;
+  cardinality: LinkDef["cardinality"];
+};
+
+/**
+ * 一个类型能在界面上建的关系（只有人工关系能建）：本体自己的关系 + 场景页上共享核心里两端都被引用的关系。
+ * 两个方向都算（广告活动的抽屉里也能把它加进营销活动）。
+ */
+export function manualLinksFor(o: { layer: Layer; slug: string; def: OntologyDef; core: OntologyDef | null; type: string; typeTitle: (name: string) => string }): ManualLink[] {
+  const out: ManualLink[] = [];
+  const push = (l: LinkDef, id: string, from: string, to: string) => {
+    if (l.basis !== "manual") return;
+    if (from === o.type)
+      out.push({
+        link: id,
+        title: l.title,
+        dir: "out",
+        peerType: to,
+        peerTitle: o.typeTitle(to),
+        cardinality: l.cardinality,
+      });
+    if (to === o.type)
+      out.push({
+        link: id,
+        title: l.inverseTitle || l.title,
+        dir: "in",
+        peerType: from,
+        peerTitle: o.typeTitle(from),
+        cardinality: l.cardinality,
+      });
+  };
+  for (const l of o.def.links) push(l, o.layer === "core" ? l.name : scopedName("scenario", o.slug, l.name), endName(o.def, o.layer, o.slug, l.from), endName(o.def, o.layer, o.slug, l.to));
+  if (o.layer === "scenario" && o.core) {
+    const used = new Set(o.def.uses ?? []);
+    for (const l of o.core.links) if (used.has(l.from) && used.has(l.to)) push(l, l.name, l.from, l.to);
+  }
+  return out;
+}
+
+/** 这一侧最多只能关联一个（多对一的 from 一侧、一对多的 to 一侧、一对一的两侧） */
+export const singlePeer = (l: Pick<ManualLink, "cardinality" | "dir">) =>
+  l.cardinality === "one_to_one" || (l.cardinality === "many_to_one" && l.dir === "out") || (l.cardinality === "one_to_many" && l.dir === "in");
+
+// ── 实时数据的日期范围 ──
+
+export type RangePreset = "last_7_days" | "last_30_days" | "last_90_days" | "custom";
+
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** 预设 → 日期（本地时间；不含今天，今天的数据平台常常还没出完） */
+export function rangeOf(preset: Exclude<RangePreset, "custom">, now = new Date()): { from: string; to: string } {
+  const days = preset === "last_7_days" ? 7 : preset === "last_30_days" ? 30 : 90;
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+  return { from: ymd(from), to: ymd(to) };
 }

@@ -29,17 +29,34 @@ const { addMember } = await import("./helpers/apps.ts");
 const { objectId } = await import("../shared/ontology/ids.ts");
 
 const ws = "ws_onto_ui_api";
-const { ctx } = await seedWorkspace({ workspaceId: ws, userId: "u_ui_owner", name: "UI" });
+const { ctx } = await seedWorkspace({
+  workspaceId: ws,
+  userId: "u_ui_owner",
+  name: "UI",
+});
 await addMember(ws, "u_ui_mem", "member");
 const cookieOf = async (userId: string) => {
   const token = `tok_${userId}`;
-  await insertRow("auth_sessions", { token: sha(token), userId, expiresAt: Date.now() + 3600_000 });
+  await insertRow("auth_sessions", {
+    token: sha(token),
+    userId,
+    expiresAt: Date.now() + 3600_000,
+  });
   return `kumi_session=${token}`;
 };
 const OWNER = await cookieOf("u_ui_owner");
 const MEM = await cookieOf("u_ui_mem");
 const call = async (cookie: string, path: string, method = "GET", body?: unknown) => {
-  const r = await fetch(base + "/api" + path, { method, headers: { cookie, "x-workspace-id": ws, "content-type": "application/json", origin: base }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  const r = await fetch(base + "/api" + path, {
+    method,
+    headers: {
+      cookie,
+      "x-workspace-id": ws,
+      "content-type": "application/json",
+      origin: base,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
   const text = await r.text();
   let parsed: any = text;
   try {
@@ -57,7 +74,13 @@ const ok = (r: { status: number; body: any }, status = 200) => {
 await addFakeIntegrations(ctx, fake);
 // 夹具之外加一条提醒级约束：预算超过 4000 记违反（不拦写入）
 await publishDtcCore(ctx, (d) => {
-  d.constraints.push({ name: "budget_cap", on: "marketing_initiative", check: "budget == null || budget <= 4000", severity: "warn", message: "预算超过 4000" });
+  d.constraints.push({
+    name: "budget_cap",
+    on: "marketing_initiative",
+    check: "budget == null || budget <= 4000",
+    severity: "warn",
+    message: "预算超过 4000",
+  });
 });
 const promoId = await publishPromo(ctx);
 seedDouble11(fake);
@@ -65,21 +88,40 @@ const NOV = { from: "2026-11-01", to: "2026-11-11" };
 const campaignOid = (platform: string, id: string) => objectId(ws, "campaign", `${platform}|${id}`);
 
 test("试算：平台口径 ROAS 按渠道分组，带来源标签与出处；成员也能试算", async () => {
-  const r = ok(await call(OWNER, "/ontology/metrics/platform_roas/try", "POST", { period: NOV, groupBy: ["platform"] }));
+  const r = ok(
+    await call(OWNER, "/ontology/metrics/platform_roas/try", "POST", {
+      period: NOV,
+      groupBy: ["platform"],
+    }),
+  );
   assert.equal(r.mode, "live");
   assert.deepEqual(r.rows.map((x: any) => x.group.platform).sort(), ["google_ads", "meta"]);
   assert.equal(r.sourceLabel, "实时 · 含 Meta、Google Ads");
   assert.equal(r.metric.perspective, "platform");
   assert.equal(r.truncated, false);
-  const m = ok(await call(MEM, "/ontology/metrics/platform_roas/try", "POST", { period: NOV }));
+  const m = ok(
+    await call(MEM, "/ontology/metrics/platform_roas/try", "POST", {
+      period: NOV,
+    }),
+  );
   assert.ok(m.total.value > 0);
 });
 
 test("试算：英文界面的来源标签是英文；上一期对比；按日分桶", async () => {
   const r = await fetch(base + "/api/ontology/metrics/spend/try", {
     method: "POST",
-    headers: { cookie: OWNER, "x-workspace-id": ws, "content-type": "application/json", origin: base, "accept-language": "en" },
-    body: JSON.stringify({ period: NOV, compare: "previous_period", grain: "day" }),
+    headers: {
+      cookie: OWNER,
+      "x-workspace-id": ws,
+      "content-type": "application/json",
+      origin: base,
+      "accept-language": "en",
+    },
+    body: JSON.stringify({
+      period: NOV,
+      compare: "previous_period",
+      grain: "day",
+    }),
   });
   const b = await r.json();
   assert.equal(r.status, 200, JSON.stringify(b));
@@ -90,17 +132,40 @@ test("试算：英文界面的来源标签是英文；上一期对比；按日�
 });
 
 test("试算：暂不可算 400 metric_unavailable（带原因与对照指标）；未知指标、坏期间、坏分组 400", async () => {
-  const u = await call(OWNER, "/ontology/metrics/roas/try", "POST", { period: NOV });
+  const u = await call(OWNER, "/ontology/metrics/roas/try", "POST", {
+    period: NOV,
+  });
   assert.equal(u.status, 400);
   assert.equal(u.body.code, "metric_unavailable");
   assert.equal(u.body.details.counterpart.name, "platform_roas");
   assert.equal((await call(OWNER, "/ontology/metrics/nope/try", "POST", { period: NOV })).body.code, "unknown_metric");
-  assert.equal((await call(OWNER, "/ontology/metrics/spend/try", "POST", { period: "forever" })).status, 400);
-  assert.equal((await call(OWNER, "/ontology/metrics/spend/try", "POST", { period: NOV, groupBy: ["shoe_size"] })).body.code, "bad_group_by");
+  assert.equal(
+    (
+      await call(OWNER, "/ontology/metrics/spend/try", "POST", {
+        period: "forever",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await call(OWNER, "/ontology/metrics/spend/try", "POST", {
+        period: NOV,
+        groupBy: ["shoe_size"],
+      })
+    ).body.code,
+    "bad_group_by",
+  );
 });
 
 test("试算：场景复用的核心指标按场景试算；没缺集成时整次失败给出下一步", async () => {
-  const r = ok(await call(OWNER, "/ontology/metrics/spend/try", "POST", { ontology: promoId, period: NOV, groupBy: ["platform"] }));
+  const r = ok(
+    await call(OWNER, "/ontology/metrics/spend/try", "POST", {
+      ontology: promoId,
+      period: NOV,
+      groupBy: ["platform"],
+    }),
+  );
   assert.equal(r.rows.length, 2);
   // 订单类指标来自 Shopify：把 Shopify 集成删掉后 409 integration_missing，details.next 指向集成构建
   const { resources } = await import("../server/store.ts");
@@ -108,7 +173,9 @@ test("试算：场景复用的核心指标按场景试算；没缺集成时整�
   const shop = (await resources(ctx, "integration")).find((x: any) => x.data?.slug === "shopify");
   assert.ok(shop);
   await trashAsset(ctx, shop!.id);
-  const miss = await call(OWNER, "/ontology/metrics/orders/try", "POST", { period: NOV });
+  const miss = await call(OWNER, "/ontology/metrics/orders/try", "POST", {
+    period: NOV,
+  });
   assert.equal(miss.status, 409, JSON.stringify(miss.body));
   assert.equal(miss.body.code, "integration_missing");
   assert.equal(miss.body.details.next.kind, "build_integration");
@@ -134,13 +201,47 @@ test("实时查询：广告活动按名称搜索（选择器），带出处与 _
 });
 
 test("实例的关系：营销活动关联广告活动后，按关系分组并带上实时取到的标题；成员不能建关系", async () => {
-  const created = ok(await call(OWNER, "/ontology/objects/marketing_initiative", "POST", { value: { code: "d11", name: "双 11", start_date: "2026-11-01", end_date: "2026-11-11", budget: 3000 } }), 201);
+  const created = ok(
+    await call(OWNER, "/ontology/objects/marketing_initiative", "POST", {
+      value: {
+        code: "d11",
+        name: "双 11",
+        start_date: "2026-11-01",
+        end_date: "2026-11-11",
+        budget: 3000,
+      },
+    }),
+    201,
+  );
   const d11 = created.object._oid;
   const m1 = campaignOid("meta", metaCampaignId("m1"));
   const g1 = campaignOid("google_ads", googleCampaignId("g1"));
-  ok(await call(OWNER, "/ontology/links", "POST", { link: "initiative_campaigns", fromId: d11, toId: m1 }), 201);
-  ok(await call(OWNER, "/ontology/links", "POST", { link: "initiative_campaigns", fromId: d11, toId: g1 }), 201);
-  assert.equal((await call(MEM, "/ontology/links", "POST", { link: "initiative_campaigns", fromId: d11, toId: g1 })).status, 403);
+  ok(
+    await call(OWNER, "/ontology/links", "POST", {
+      link: "initiative_campaigns",
+      fromId: d11,
+      toId: m1,
+    }),
+    201,
+  );
+  ok(
+    await call(OWNER, "/ontology/links", "POST", {
+      link: "initiative_campaigns",
+      fromId: d11,
+      toId: g1,
+    }),
+    201,
+  );
+  assert.equal(
+    (
+      await call(MEM, "/ontology/links", "POST", {
+        link: "initiative_campaigns",
+        fromId: d11,
+        toId: g1,
+      })
+    ).status,
+    403,
+  );
   const rel = ok(await call(MEM, `/ontology/objects/marketing_initiative/${d11}/related`));
   assert.equal(rel.groups.length, 1);
   const g = rel.groups[0];
@@ -157,7 +258,17 @@ test("实例的关系：营销活动关联广告活动后，按关系分组并�
 });
 
 test("违反：提醒级约束违反的实例记进违反清单；约束页签的违反数与实例列表；实例自己的违反", async () => {
-  const big = ok(await call(OWNER, "/ontology/objects/marketing_initiative", "POST", { value: { code: "x12", name: "双 12", start_date: "2026-12-01", budget: 5000 } }), 201);
+  const big = ok(
+    await call(OWNER, "/ontology/objects/marketing_initiative", "POST", {
+      value: {
+        code: "x12",
+        name: "双 12",
+        start_date: "2026-12-01",
+        budget: 5000,
+      },
+    }),
+    201,
+  );
   assert.equal(big.warnings.length, 1);
   const v = ok(await call(MEM, "/ontology/core/violations"));
   const cap = v.constraints.find((c: any) => c.name === "budget_cap");

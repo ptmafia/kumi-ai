@@ -3,26 +3,7 @@
  * 只依赖列定义（TableColumn）与 tableModel 的纯函数，不依赖数据表接口。
  */
 import { useEffect, useState } from "react";
-import {
-  AlignLeft,
-  AtSign,
-  Braces,
-  Calendar,
-  CalendarClock,
-  CircleDollarSign,
-  CircleDot,
-  Filter,
-  Hash,
-  Link2,
-  Percent,
-  Plus,
-  Tags,
-  ToggleLeft,
-  Type,
-  User,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { AlignLeft, AtSign, Braces, Calendar, CalendarClock, CircleDollarSign, CircleDot, Filter, Hash, Link2, Percent, Plus, Tags, ToggleLeft, Type, User, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -76,7 +57,12 @@ export function Cell({ col, value, users }: { col: TableColumn; value: unknown; 
         {text}
       </a>
     );
-  if (col.type === "datetime") return <span title={formatFullTime(new Date(String(value)).getTime())} className="whitespace-nowrap">{text}</span>;
+  if (col.type === "datetime")
+    return (
+      <span title={formatFullTime(new Date(String(value)).getTime())} className="whitespace-nowrap">
+        {text}
+      </span>
+    );
   return <span className={cn("block truncate", col.type === "json" && "font-mono text-caption")}>{text}</span>;
 }
 
@@ -112,7 +98,16 @@ export function FilterPopover({ columns, conds, onChange }: { columns: TableColu
             const ops = filterOpsOf(col.type);
             return (
               <div key={i} className="flex flex-wrap items-center gap-2">
-                <Select value={col.name} onValueChange={(v) => set(i, { column: v, op: filterOpsOf(columns.find((c) => c.name === v)!.type)[0], value: "" })}>
+                <Select
+                  value={col.name}
+                  onValueChange={(v) =>
+                    set(i, {
+                      column: v,
+                      op: filterOpsOf(columns.find((c) => c.name === v)!.type)[0],
+                      value: "",
+                    })
+                  }
+                >
                   <SelectTrigger size="sm" className="w-36" aria-label={t("列")}>
                     <SelectValue />
                   </SelectTrigger>
@@ -124,7 +119,20 @@ export function FilterPopover({ columns, conds, onChange }: { columns: TableColu
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={ops.includes(d.op) ? (d.op === "empty" && d.value === "false" ? "not_empty" : d.op) : ops[0]} onValueChange={(v) => set(i, v === "not_empty" ? { op: "empty", value: "false" } : { op: v as FilterOp, value: v === "empty" ? "true" : d.op === "empty" ? "" : d.value })}>
+                <Select
+                  value={ops.includes(d.op) ? (d.op === "empty" && d.value === "false" ? "not_empty" : d.op) : ops[0]}
+                  onValueChange={(v) =>
+                    set(
+                      i,
+                      v === "not_empty"
+                        ? { op: "empty", value: "false" }
+                        : {
+                            op: v as FilterOp,
+                            value: v === "empty" ? "true" : d.op === "empty" ? "" : d.value,
+                          },
+                    )
+                  }
+                >
                   <SelectTrigger size="sm" className="w-32" aria-label={t("条件")}>
                     <SelectValue />
                   </SelectTrigger>
@@ -173,11 +181,24 @@ export function FilterPopover({ columns, conds, onChange }: { columns: TableColu
     </Popover>
   );
 }
-const blank = (columns: TableColumn[]): Condition => ({ column: columns[0]?.name ?? "", op: filterOpsOf(columns[0]?.type ?? "text")[0], value: "" });
+const blank = (columns: TableColumn[]): Condition => ({
+  column: columns[0]?.name ?? "",
+  op: filterOpsOf(columns[0]?.type ?? "text")[0],
+  value: "",
+});
 
 function ValueInput({ col, value, onChange }: { col: TableColumn; value: string; onChange: (v: string) => void }) {
   if (col.type === "boolean" || col.type === "single_select" || col.type === "multi_select") {
-    const options = col.type === "boolean" ? [{ value: "true", label: t("是") }, { value: "false", label: t("否") }] : (col.options ?? []).map((o) => ({ value: o.value, label: o.label || o.value }));
+    const options =
+      col.type === "boolean"
+        ? [
+            { value: "true", label: t("是") },
+            { value: "false", label: t("否") },
+          ]
+        : (col.options ?? []).map((o) => ({
+            value: o.value,
+            label: o.label || o.value,
+          }));
     return (
       <Select value={value || undefined} onValueChange={onChange}>
         <SelectTrigger size="sm" className="w-40" aria-label={t("值")}>
@@ -196,4 +217,3 @@ function ValueInput({ col, value, onChange }: { col: TableColumn; value: string;
   const type = col.type === "date" ? "date" : col.type === "datetime" ? "datetime-local" : col.type === "number" || col.type === "currency" || col.type === "percentage" ? "number" : "text";
   return <Input className="h-8 w-40" type={type} aria-label={t("值")} value={value} placeholder={col.type === "percentage" ? "%" : undefined} onChange={(e) => onChange(e.target.value)} />;
 }
-

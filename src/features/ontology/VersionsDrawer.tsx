@@ -1,17 +1,19 @@
-import { useEffect, useState } from "react";
-import { Download, History, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Download, History, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { openIntegrationAssistant } from "@/features/connections/integrations/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import { downloadDefinition, errorCode, loadVersions, rollbackOntology } from "./api";
-import { COUNT, VERSION_KIND_LABEL, detailStatus, issueText, rollbackCopy } from "./model";
+import { COUNT, VERSION_KIND_LABEL, detailStatus, integrationIssues, integrationPrefill, issueText, rollbackCopy } from "./model";
 import { LoadFailed } from "./parts";
 import type { OntologyDetail, Person, VersionEntry } from "./types";
 
@@ -25,6 +27,12 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
   const [list, setList] = useState<VersionEntry[] | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<VersionEntry | null>(null);
+  /** 回滚被发布检查拦下：完整的问题清单（不只是 toast 里的前几条） */
+  const [blocked, setBlocked] = useState<{ v: number; problems: Issue[] } | null>(null);
+  const blockedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    blockedRef.current?.scrollIntoView({ block: "nearest" });
+  }, [blocked]);
   const load = () => {
     setError("");
     loadVersions(ref).then(setList, (e) => setError((e as Error).message));
@@ -34,8 +42,31 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
   const current = detail.data.v;
   const dirty = detailStatus(detail).key === "dirty";
   const copy = pending ? rollbackCopy({ from: pending.v, next: current + 1, dirty }) : null;
+  const ints = blocked ? integrationIssues(blocked.problems, detail.data.published ?? detail.data.draft) : null;
   return (
     <Drawer open onClose={onClose} eyebrow={detail.name} title={t("版本历史")} description={t("每次发布生成一个版本，Agent 用最新的版本回答。回滚会把旧版本发布成新的版本号，之前的版本都还在。")}>
+      {blocked && (
+        <Alert ref={blockedRef} variant="destructive" className="mb-4" data-ontology-rollback-blocked>
+          <AlertTriangle />
+          <AlertDescription className="flex flex-col gap-2">
+            <span className="font-medium">{t("不能回滚到 v{v}：这个版本的定义现在过不了发布检查", { v: blocked.v })}</span>
+            <ul className="m-0 list-disc pl-5">
+              {blocked.problems.map((p, i) => (
+                <li key={i}>{issueText(p)}</li>
+              ))}
+            </ul>
+            {ints && ints.missing.length > 0 && (
+              <Button size="sm" variant="secondary" className="self-start" onClick={() => void openIntegrationAssistant(async () => {}, integrationPrefill(ints.missing))}>
+                <Sparkles />
+                {t("用集成构建助手接入缺的集成")}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" className="self-start" onClick={() => setBlocked(null)}>
+              {t("知道了")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       {error ? (
         <LoadFailed message={error} onRetry={load} />
       ) : !list ? (
@@ -96,7 +127,10 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
             } catch (e) {
               if (errorCode(e) === "publish_blocked") {
                 const problems = ((e as { details?: { problems?: Issue[] } }).details?.problems ?? []) as Issue[];
-                throw new Error(problems.length ? problems.map(issueText).slice(0, 3).join(" · ") : (e as Error).message);
+                if (!problems.length) throw e;
+                // 问题可能很多：关掉确认框，在抽屉顶上列出完整清单
+                setBlocked({ v: pending.v, problems });
+                return;
               }
               throw e;
             }

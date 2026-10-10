@@ -23,7 +23,10 @@ import { loadRuntime } from "./runtime.ts";
 import { objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
 import { recordOf } from "./target.ts";
 
-type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
+type Helpers = {
+  send: (res: ServerResponse, data: unknown, status?: number) => void;
+  json: (req: IncomingMessage, max?: number) => Promise<any>;
+};
 
 /** 约束页签每条约束最多列这么多个违反的实例 */
 export const VIOLATORS_SHOWN = 20;
@@ -71,12 +74,25 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
   if (parts[1] === "metrics" && parts.length === 4 && parts[3] === "try" && method === "POST") {
     const name = decodeURIComponent(parts[2]);
     const b = parse(trySchema, await h.json(req, 20_000));
-    const asset = await getOntology(ctx, b.ontology || "core", { need: "view" });
+    const asset = await getOntology(ctx, b.ontology || "core", {
+      need: "view",
+    });
     const rt = await loadRuntime(ctx, { ids: [asset.id] }, { draft: !!b.draft });
-    if (!rt.core && !rt.scenarios.length)
-      throw new ApiError(400, b.draft ? msg("草稿还是空的，没有可以试算的指标") : msg("还没有发布，发布后才能试算"), { code: "not_published" });
+    if (!rt.core && !rt.scenarios.length) throw new ApiError(400, b.draft ? msg("草稿还是空的，没有可以试算的指标") : msg("还没有发布，发布后才能试算"), { code: "not_published" });
     const signal = AbortSignal.timeout(60_000);
-    h.send(res, await computeMetric(ctx, rt, { metric: name, period: b.period, groupBy: b.groupBy, grain: b.grain, filters: b.filters, compare: b.compare, signal, locale: requestLocale(req) }));
+    h.send(
+      res,
+      await computeMetric(ctx, rt, {
+        metric: name,
+        period: b.period,
+        groupBy: b.groupBy,
+        grain: b.grain,
+        filters: b.filters,
+        compare: b.compare,
+        signal,
+        locale: requestLocale(req),
+      }),
+    );
     return true;
   }
 
@@ -86,7 +102,11 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     const { cat } = await instanceCatalog(ctx);
     const ct = typeOrFail(cat, type);
     await getOntology(ctx, ct.ontologyId, { need: "view" });
-    if (ct.def.origin === "native") throw new ApiError(400, msg("「{type}」是人工维护的类型，不用实时查询"), { params: { type: ct.def.title || ct.name }, code: "not_live" });
+    if (ct.def.origin === "native")
+      throw new ApiError(400, msg("「{type}」是人工维护的类型，不用实时查询"), {
+        params: { type: ct.def.title || ct.name },
+        code: "not_live",
+      });
     const rt = await loadRuntime(ctx, { ids: [ct.ontologyId] });
     const where = (jsonParam(url, "where") ?? {}) as Record<string, unknown>;
     if (!where || typeof where !== "object" || Array.isArray(where)) fail(400, "where 要是对象");
@@ -97,7 +117,15 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     const range = from && to ? parse(z.object({ from: ymd, to: ymd }), { from, to }) : undefined;
     const limitRaw = Number(url.searchParams.get("limit") || PICKER_LIMIT);
     const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : PICKER_LIMIT));
-    h.send(res, await fetchLive(ctx, rt, type, { where, range, limit, signal: AbortSignal.timeout(60_000) }));
+    h.send(
+      res,
+      await fetchLive(ctx, rt, type, {
+        where,
+        range,
+        limit,
+        signal: AbortSignal.timeout(60_000),
+      }),
+    );
     return true;
   }
 
@@ -119,7 +147,15 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     const { cat } = await instanceCatalog(ctx);
     const ct = typeOrFail(cat, type);
     await getOntology(ctx, ct.ontologyId, { need: "view" });
-    const rows = await repo(OntoViolations).find({ where: { workspaceId: ctx.workspaceId, objectId: oid, resolvedAt: IsNull() }, order: { firstSeenAt: "DESC" }, take: 50 });
+    const rows = await repo(OntoViolations).find({
+      where: {
+        workspaceId: ctx.workspaceId,
+        objectId: oid,
+        resolvedAt: IsNull(),
+      },
+      order: { firstSeenAt: "DESC" },
+      take: 50,
+    });
     const rules = new Map(cat.rules.map((r) => [r.name, r]));
     h.send(res, {
       violations: rows.map((v) => {
@@ -140,7 +176,14 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
   if (parts.length === 3 && parts[2] === "violations" && method === "GET" && parts[1] !== "objects") {
     const asset = await getOntology(ctx, parts[1], { need: "view" });
     const { cat } = await instanceCatalog(ctx);
-    const out: { name: string; fullName: string; on: string; severity: "error" | "warn"; count: number | null; items: { oid: string; title: string }[] }[] = [];
+    const out: {
+      name: string;
+      fullName: string;
+      on: string;
+      severity: "error" | "warn";
+      count: number | null;
+      items: { oid: string; title: string }[];
+    }[] = [];
     for (const rule of cat.rules) {
       if (rule.kind !== "constraint" || rule.ontologyId !== asset.id) continue;
       const t = cat.types.get(rule.on);
@@ -148,11 +191,23 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
       const v = t && t.def.origin === "native" ? await violators(ctx.workspaceId, cat, rule, VIOLATORS_SHOWN) : null;
       let items: { oid: string; title: string }[] = [];
       if (v?.ids.length && t) {
-        const rows = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In(v.ids) } });
+        const rows = await repo(OntoObjects).find({
+          where: { workspaceId: ctx.workspaceId, id: In(v.ids) },
+        });
         const byId = new Map(rows.map((r) => [r.id, recordOf(t.def, [], r as never)]));
-        items = v.ids.map((id) => ({ oid: id, title: byId.has(id) ? titleOf(t.def.titleProperty, byId.get(id)!) : id }));
+        items = v.ids.map((id) => ({
+          oid: id,
+          title: byId.has(id) ? titleOf(t.def.titleProperty, byId.get(id)!) : id,
+        }));
       }
-      out.push({ name: rule.def?.name ?? rule.name, fullName: rule.name, on: rule.on, severity: rule.severity, count: v ? v.count : null, items });
+      out.push({
+        name: rule.def?.name ?? rule.name,
+        fullName: rule.name,
+        on: rule.on,
+        severity: rule.severity,
+        count: v ? v.count : null,
+        items,
+      });
     }
     h.send(res, { constraints: out });
     return true;
@@ -169,7 +224,12 @@ const safeJson = (s: unknown): Record<string, unknown> => {
   }
 };
 
-export type RelatedItem = { linkId: string; oid: string; title: string; found: boolean };
+export type RelatedItem = {
+  linkId: string;
+  oid: string;
+  title: string;
+  found: boolean;
+};
 export type RelatedGroup = {
   link: string;
   /** 从这个实例看过去的名字（出方向用 title，入方向用 inverseTitle） */
@@ -222,21 +282,38 @@ async function relatedGroups(ctx: Context, cat: Catalog, type: string, oid: stri
     if (!peer) continue;
     const ids = g.items.map((x) => x.oid);
     if (peer.def.origin === "native") {
-      const rows = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In(ids), deletedAt: IsNull() } });
+      const rows = await repo(OntoObjects).find({
+        where: {
+          workspaceId: ctx.workspaceId,
+          id: In(ids),
+          deletedAt: IsNull(),
+        },
+      });
       const byId = new Map(rows.map((r) => [r.id, recordOf(peer.def, [], r as never)]));
       for (const it of g.items) {
         const rec = byId.get(it.oid);
-        if (rec) Object.assign(it, { title: titleOf(peer.def.titleProperty, rec), found: true });
+        if (rec)
+          Object.assign(it, {
+            title: titleOf(peer.def.titleProperty, rec),
+            found: true,
+          });
       }
       continue;
     }
     try {
       let rt = runtimes.get(peer.ontologyId);
       if (!rt) runtimes.set(peer.ontologyId, (rt = await loadRuntime(ctx, { ids: [peer.ontologyId] })));
-      const got = await objectsByIds(ctx, rt, g.peerType, ids, { limit: LIVE_STEP_MAX, signal: AbortSignal.timeout(30_000) });
+      const got = await objectsByIds(ctx, rt, g.peerType, ids, {
+        limit: LIVE_STEP_MAX,
+        signal: AbortSignal.timeout(30_000),
+      });
       for (const it of g.items) {
         const rec = got.objects.get(it.oid);
-        if (rec) Object.assign(it, { title: titleOf(peer.def.titleProperty, rec), found: true });
+        if (rec)
+          Object.assign(it, {
+            title: titleOf(peer.def.titleProperty, rec),
+            found: true,
+          });
       }
       if (got.truncated || g.items.some((x) => !x.found)) g.partial = true;
     } catch (e) {

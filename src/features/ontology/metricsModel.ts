@@ -4,7 +4,6 @@
  * 叫法参照 dbt Semantic Layer / Cube / Looker：度量（measure）、维度（dimension）、粒度（grain）、期间（period）。
  */
 import { joinList, localeTag, t } from "@/lib/i18n";
-import { msg } from "../../../shared/i18n/index.ts";
 import { isMetricReuse, metricKey, type Grain, type MeasureDef, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import type { PeriodPreset } from "../../../shared/ontology/time.ts";
 import type { VersionEntry } from "./types";
@@ -20,11 +19,24 @@ export const AGG_LABEL: Record<MeasureDef["agg"], string> = {
   avg: t("agg::平均值"),
 };
 
-export const GRAIN_LABEL: Record<Grain, string> = { day: t("grain::按日"), week: t("grain::按周"), month: t("grain::按月") };
+export const GRAIN_LABEL: Record<Grain, string> = {
+  day: t("grain::按日"),
+  week: t("grain::按周"),
+  month: t("grain::按月"),
+};
 
-export const METRIC_TYPE_LABEL: Record<MetricDef["type"], string> = { simple: t("metric-type::简单"), ratio: t("metric-type::比率"), derived: t("metric-type::派生") };
+export const METRIC_TYPE_LABEL: Record<MetricDef["type"], string> = {
+  simple: t("metric-type::简单"),
+  ratio: t("metric-type::比率"),
+  derived: t("metric-type::派生"),
+};
 
-export const FORMAT_LABEL: Record<MetricDef["format"], string> = { number: t("format::数字"), currency: t("format::金额"), percent: t("format::百分比"), ratio: t("format::比值") };
+export const FORMAT_LABEL: Record<MetricDef["format"], string> = {
+  number: t("format::数字"),
+  currency: t("format::金额"),
+  percent: t("format::百分比"),
+  ratio: t("format::比值"),
+};
 
 /** 试算能选的期间（顺序即下拉顺序）；另有「自定义」 */
 export const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
@@ -56,7 +68,18 @@ export const measureOf = (def: OntologyDef, core: OntologyDef | null, name: stri
 
 const typeOf = (def: OntologyDef, core: OntologyDef | null, name: string) => def.types.find((x) => x.name === name) ?? core?.types.find((x) => x.name === name) ?? null;
 
-export type MeasureRow = { role: string; name: string; title: string; agg: string; on: string; onTitle: string; property?: string; propertyTitle?: string; filter?: string; time?: string };
+export type MeasureRow = {
+  role: string;
+  name: string;
+  title: string;
+  agg: string;
+  on: string;
+  onTitle: string;
+  property?: string;
+  propertyTitle?: string;
+  filter?: string;
+  time?: string;
+};
 
 /** 口径的结构化展示：每个度量一行（分子 / 分母 / 度量），derived 写公式 */
 export function metricMeasures(def: OntologyDef, core: OntologyDef | null, m: MetricDef): MeasureRow[] {
@@ -111,8 +134,14 @@ export function dimensionLabel(def: OntologyDef, core: OntologyDef | null, m: Me
 }
 
 /** 指标能怎么试算：可分组的维度（不含 date）、可选的粒度 */
-export function tryOptionsOf(m: MetricDef): { dims: string[]; grains: Grain[] } {
-  return { dims: (m.dimensions ?? []).filter((d) => d !== "date"), grains: (m.dimensions ?? []).includes("date") ? (m.grains?.length ? m.grains : ["day"]) : [] };
+export function tryOptionsOf(m: MetricDef): {
+  dims: string[];
+  grains: Grain[];
+} {
+  return {
+    dims: (m.dimensions ?? []).filter((d) => d !== "date"),
+    grains: (m.dimensions ?? []).includes("date") ? (m.grains?.length ? m.grains : ["day"]) : [],
+  };
 }
 
 // ── 数字与分组 ──
@@ -122,9 +151,22 @@ export function formatMetricValue(v: number | null | undefined, format: MetricDe
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   const tag = localeTag();
   try {
-    if (format === "currency" && currency) return new Intl.NumberFormat(tag, { style: "currency", currency, maximumFractionDigits: 2 }).format(v);
-    if (format === "percent") return new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 2 }).format(v);
-    if (format === "ratio") return new Intl.NumberFormat(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+    if (format === "currency" && currency)
+      return new Intl.NumberFormat(tag, {
+        style: "currency",
+        currency,
+        maximumFractionDigits: 2,
+      }).format(v);
+    if (format === "percent")
+      return new Intl.NumberFormat(tag, {
+        style: "percent",
+        maximumFractionDigits: 2,
+      }).format(v);
+    if (format === "ratio")
+      return new Intl.NumberFormat(tag, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(v);
   } catch {
     /* 不认识的币种：按数字显示 */
   }
@@ -137,7 +179,11 @@ export const formatNumber = (v: number | null | undefined) => (v === null || v =
 /** 相对上一期的变化：+12.5% / −3% */
 export function formatChange(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-  const s = new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(v);
+  const s = new Intl.NumberFormat(localeTag(), {
+    style: "percent",
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+  }).format(v);
   return s.replace("-", "−");
 }
 
@@ -152,12 +198,24 @@ export function groupText(g: GroupValue | undefined): string {
 }
 
 /** 平台标识的显示名（结果里 platform 维度是原始值 meta / google_ads） */
-const PLATFORM: Record<string, string> = { meta: "Meta", google_ads: "Google Ads", shopify: "Shopify", ga4: "GA4", hubspot: "HubSpot" };
+const PLATFORM: Record<string, string> = {
+  meta: "Meta",
+  google_ads: "Google Ads",
+  shopify: "Shopify",
+  ga4: "GA4",
+  hubspot: "HubSpot",
+};
 export const groupDisplay = (dim: string, g: GroupValue | undefined) => (dim === "platform" && typeof g === "string" && PLATFORM[g] ? PLATFORM[g] : groupText(g));
 
 // ── 版本历史 ──
 
-export type MetricVersionEntry = { version: number; v: number; at: number; by: string; kind: VersionEntry["kind"] };
+export type MetricVersionEntry = {
+  version: number;
+  v: number;
+  at: number;
+  by: string;
+  kind: VersionEntry["kind"];
+};
 
 /** 指标的版本历史：本体每次发布记了各指标的版本，口径变了（版本号变了）的那次算一条；新的在前 */
 export function metricHistory(versions: Pick<VersionEntry, "v" | "metricVersions" | "publishedAt" | "publishedBy" | "kind">[], name: string): MetricVersionEntry[] {
@@ -169,7 +227,14 @@ export function metricHistory(versions: Pick<VersionEntry, "v" | "metricVersions
       last = undefined;
       continue;
     }
-    if (ver !== last) out.push({ version: ver, v: x.v, at: x.publishedAt, by: x.publishedBy, kind: x.kind });
+    if (ver !== last)
+      out.push({
+        version: ver,
+        v: x.v,
+        at: x.publishedAt,
+        by: x.publishedBy,
+        kind: x.kind,
+      });
     last = ver;
   }
   return out.reverse();
@@ -180,12 +245,21 @@ export function metricHistory(versions: Pick<VersionEntry, "v" | "metricVersions
 export type LiveNext =
   | { kind: "build_integration"; integration: string; platform?: string }
   | { kind: "connect"; integrationId: string; connectUrl: string }
-  | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
+  | {
+      kind: "fix_integration";
+      integrationId: string;
+      integration: string;
+      action: string;
+    }
   | { kind: "settings"; setting: string }
   | { kind: "retry" };
 
 /** 界面上的一个问题：原因（已翻译）+ 下一步（按钮） */
-export type Problem = { message: string; next?: LiveNext; counterpart?: { name: string; title: string; available: boolean } };
+export type Problem = {
+  message: string;
+  next?: LiveNext;
+  counterpart?: { name: string; title: string; available: boolean };
+};
 
 type ApiErr = { message?: string; code?: string; details?: Record<string, unknown> } | null | undefined;
 
@@ -206,10 +280,20 @@ export function problemOf(e: ApiErr): Problem {
   return next ? { message, next } : { message };
 }
 
-export type SourceError = { code: string; message: string; params?: Record<string, string | number>; next?: LiveNext; source?: string };
+export type SourceError = {
+  code: string;
+  message: string;
+  params?: Record<string, string | number>;
+  next?: LiveNext;
+  source?: string;
+};
 
 /** 部分来源出错（其余照常算了）：每个来源一条，原因是源文案，按界面语言翻译 */
-export const sourceProblems = (errors: SourceError[] | undefined): Problem[] => (errors ?? []).map((e) => ({ message: t(e.message, e.params), ...(e.next ? { next: e.next } : {}) }));
+export const sourceProblems = (errors: SourceError[] | undefined): Problem[] =>
+  (errors ?? []).map((e) => ({
+    message: t(e.message, e.params),
+    ...(e.next ? { next: e.next } : {}),
+  }));
 
 /** 下一步按钮的文字 */
 export function nextLabel(n: LiveNext): string {
@@ -230,7 +314,10 @@ export function nextLabel(n: LiveNext): string {
 /** 缺集成时给集成构建助手的预填（平台标识 + 本体要用的标准读动作） */
 export function buildPrefill(n: Extract<LiveNext, { kind: "build_integration" }>, def: OntologyDef | null, core: OntologyDef | null): string {
   const actions = [...new Set([...(def?.types ?? []), ...(core?.types ?? [])].flatMap((ty) => (ty.sources ?? []).filter((s) => s.integration === n.integration).map((s) => s.action)))].sort();
-  return t("接入 {slug}，给本体用：按标准读动作 {actions} 建", { slug: n.integration, actions: joinList(actions.length ? actions : [n.integration]) });
+  return t("接入 {slug}，给本体用：按标准读动作 {actions} 建", {
+    slug: n.integration,
+    actions: joinList(actions.length ? actions : [n.integration]),
+  });
 }
 
 /** 截断与覆盖率的说明：「只取到前 1,000 条（约覆盖 62%，到 11-06），数字偏小。缩小期间或按渠道筛选后再试」 */
@@ -238,7 +325,13 @@ export function coverageNote(r: { truncated: boolean; coverage?: { rows: number;
   if (!r.truncated) return null;
   const rows = new Intl.NumberFormat(localeTag()).format(r.coverage?.rows ?? 0);
   const ratio = r.coverage?.ratio;
-  const pct = ratio === null || ratio === undefined ? null : new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 0 }).format(ratio);
+  const pct =
+    ratio === null || ratio === undefined
+      ? null
+      : new Intl.NumberFormat(localeTag(), {
+          style: "percent",
+          maximumFractionDigits: 0,
+        }).format(ratio);
   const through = r.coverage?.through;
   if (pct && through) return t("只取到前 {rows} 条（约覆盖 {pct}，到 {date}），数字偏小。缩小期间或加筛选后再试。", { rows, pct, date: through });
   if (pct) return t("只取到前 {rows} 条（约覆盖 {pct}），数字偏小。缩小期间或加筛选后再试。", { rows, pct });
@@ -249,7 +342,3 @@ export function coverageNote(r: { truncated: boolean; coverage?: { rows: number;
 export function resultCaption(r: { period: { from: string; to: string }; timezone: string; grain?: Grain; sourceLabel: string }): string {
   return [r.sourceLabel, `${r.period.from} ~ ${r.period.to}`, r.timezone, r.grain ? GRAIN_LABEL[r.grain] : ""].filter(Boolean).join(" · ");
 }
-
-export const COUNT_METRIC = {
-  versions: (n: number) => (n === 1 ? t(msg("1 个版本")) : t(msg("{n} 个版本"), { n })),
-};

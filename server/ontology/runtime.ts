@@ -4,6 +4,7 @@
 // - 裁剪：绑定了核心 → 核心的全部类型；只绑场景 → 场景 uses 的核心类型 + 场景自己的类型。关系两端都在范围里才留。
 // - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标（scope = core）。
 // - draft: true 给评估与试算用：用草稿（按发布规则补上槽位、指标版本与可算性），v 仍是已发布的版本号。
+//   drafts 可以按本体 id 换掉库里的草稿（试算还没保存的口径选项；M2-3 previewMetric）。
 import { getOntology, ontologyData, coreRow } from "./defs.ts";
 import { publishedVersion } from "./runtime-cache.ts";
 import { finalizeDefinition } from "./publish.ts";
@@ -53,7 +54,11 @@ const DEFAULT_SETTINGS: OntologySettings = { autoApply: true, values: {}, timezo
 
 type Loaded = { id: string; name: string; layer: Layer; slug: string; v: number; def: OntologyDef; hash: string; settings: OntologySettings };
 
-async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: OntologyDef | null): Promise<Loaded | "not_found" | "unpublished"> {
+/** 试算用：按本体 id（核心也可以用 "core"）替换库里的草稿（计划 M2-3 previewMetric） */
+type DraftOverrides = Record<string, OntologyDef>;
+const overrideOf = (drafts: DraftOverrides | undefined, id: string, layer: Layer) => drafts?.[id] ?? (layer === "core" ? drafts?.core : undefined);
+
+async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: OntologyDef | null, drafts?: DraftOverrides): Promise<Loaded | "not_found" | "unpublished"> {
   let a;
   try {
     a = await getOntology(ctx, id, { need: "view" });
@@ -63,7 +68,7 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
   const d = ontologyData(a);
   const settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
   if (draft) {
-    const def = finalizeDefinition(d.published, d.draft, d.layer, d.slug, d.layer === "core" ? null : coreDef);
+    const def = finalizeDefinition(d.published, overrideOf(drafts, a.id, d.layer) ?? d.draft, d.layer, d.slug, d.layer === "core" ? null : coreDef);
     return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def, hash: definitionHash(def), settings };
   }
   if (!d.v) return "unpublished";
@@ -73,7 +78,7 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
 }
 
 /** 核心按场景依赖读（不判权限）：已发布版本；draft 时用草稿 */
-async function coreForScenarios(ctx: Context, draft: boolean): Promise<Loaded | null> {
+async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOverrides): Promise<Loaded | null> {
   const row = await coreRow(ctx);
   if (!row?.locatorId || row.deletedAt) return null;
   const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId } });
@@ -82,7 +87,7 @@ async function coreForScenarios(ctx: Context, draft: boolean): Promise<Loaded | 
   const v = Number(d.v) || 0;
   if (draft) {
     const published = d.published ? (JSON.parse(d.published) as OntologyDef) : null;
-    const def = finalizeDefinition(published, JSON.parse(d.draft) as OntologyDef, "core", "core", null);
+    const def = finalizeDefinition(published, overrideOf(drafts, row.id, "core") ?? (JSON.parse(d.draft) as OntologyDef), "core", "core", null);
     return { id: row.id, name: row.name, layer: "core", slug: "core", v, def, hash: definitionHash(def), settings };
   }
   if (!v) return null;
@@ -94,7 +99,7 @@ async function coreForScenarios(ctx: Context, draft: boolean): Promise<Loaded | 
  * 按绑定装运行时。binding.ids 是本体资产 id（ontology_…；"core" 指共享核心）；binding.actions 是允许的动作全名（不给 = 全部）。
  * 绑定为空或全部看不到时返回空运行时（core 为 null、没有类型）。
  */
-export async function loadRuntime(ctx: Context, binding: { ids: string[]; actions?: string[] }, o: { draft?: boolean } = {}): Promise<OntologyRuntime> {
+export async function loadRuntime(ctx: Context, binding: { ids: string[]; actions?: string[] }, o: { draft?: boolean; drafts?: DraftOverrides } = {}): Promise<OntologyRuntime> {
   const draft = !!o.draft;
   const skipped: OntologyRuntime["skipped"] = [];
   const loaded: Loaded[] = [];
@@ -106,7 +111,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   for (const id of ids) {
     if (id !== "core" && id !== coreRef?.id) continue;
     // 没有核心时不顺手建一个（getOntology("core") 会建）
-    const r = coreRef && !coreRef.deletedAt ? await loadUnit(ctx, coreRef.id, draft, null) : "not_found";
+    const r = coreRef && !coreRef.deletedAt ? await loadUnit(ctx, coreRef.id, draft, null, o.drafts) : "not_found";
     if (typeof r === "string") skipped.push({ id, reason: r });
     else {
       core = r;
@@ -115,11 +120,11 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   }
   for (const id of ids) {
     if (id === "core" || id === coreRef?.id) continue;
-    const r = await loadUnit(ctx, id, draft, core?.def ?? (await coreForScenarios(ctx, draft))?.def ?? null);
+    const r = await loadUnit(ctx, id, draft, core?.def ?? (await coreForScenarios(ctx, draft, o.drafts))?.def ?? null, o.drafts);
     if (typeof r === "string") skipped.push({ id, reason: r });
     else if (r.layer === "scenario") loaded.push(r);
   }
-  if (!core && loaded.length) core = await coreForScenarios(ctx, draft);
+  if (!core && loaded.length) core = await coreForScenarios(ctx, draft, o.drafts);
   loaded.sort((a, b) => a.slug.localeCompare(b.slug));
 
   const unit = (l: Loaded): RuntimeUnit => ({ id: l.id, layer: l.layer, slug: l.slug, title: l.name, v: l.v, def: l.def, definitionHash: l.hash });

@@ -129,6 +129,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
 | `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队 / 运行并发满或排空时延后多久 |
+| `EVAL_JUDGE_TIMEOUT_MS` / `EVAL_JUDGE_RETRY_BACKOFF_MS` | 180000 / 2000 | 评判模型单次调用的总时限（到时该指标记「评判超时（N 秒）」，不重试）/ 连接中断、5xx、429 时重试 2 次的退避基数。评判与 Agent 生成一样走流式出站：连接与流式空闲另按 `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter 模型列表地址 |
 | `KUMI_CLIENT_DIR` | `dist/client` | 前端构建产物目录 |
 

@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { formatFullTime } from "@/lib/format";
 import type { CompareTone, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
 import type { AgentConfig, EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
-import { assumptionPreset, DEFAULT_RECORD_METRICS, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
+import { assumptionPreset, DEFAULT_RECORD_METRICS, errorReason, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
 import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
 import { useDialogGuard } from "@/components/useDialogGuard";
@@ -444,7 +444,7 @@ export function ComparisonSummary({ comparison }: { comparison: { baseline: Tone
 /** 一个指标结果的小标签：通过 / 未通过 / 不适用 / 出错，悬停看理由 */
 export function ScoreChip({ m }: { m: MetricResult }) {
   const state = scoreState(m);
-  const title = state === "skipped" ? skippedReason(m) : state === "error" ? m.error : m.reason;
+  const title = state === "skipped" ? skippedReason(m) : state === "error" ? errorReason(m) : m.reason;
   return (
     <Badge variant={state === "pass" ? "ok" : state === "fail" ? "err" : state === "error" ? "warn" : "neutral"} title={title || undefined} className="gap-1 tabular-nums">
       <span>{metricLabel(m)}</span>

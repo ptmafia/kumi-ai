@@ -103,7 +103,7 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
 
   const rules = [
     msg("数字一律用 compute_metric 算，不要自己加减乘除，也不要用平台自报的字段代替本体里的指标；卡片里的数字用 $ref 引用 compute_metric 的结果。"),
-    msg("用户提到具体的营销活动、广告活动、客户、订单时，先用 resolve_entity 找到对象；有多个候选时用 ask_user 让用户选，不要猜。"),
+    msg("用户提到具体的营销活动、广告活动、客户、订单时，先用 resolve_entity 找到对象；结果标了 confident 时直接用第一个候选，并在回答里说明选的是哪个；没有 confident 而候选不止一个时用 ask_user 让用户选，不要猜。"),
     msg("平台口径和我方口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
     msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
     msg("类型的属性、指标的完整口径、约束用 describe_ontology 查。"),

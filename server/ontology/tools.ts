@@ -468,8 +468,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     name: "resolve_entity",
     label: ONTOLOGY_TOOL_LABELS.resolve_entity,
     description:
-      "把用户说的叫法（「双 11」、活动名、订单号、外部 ID）解析成本体里的对象，返回候选 [{ _oid, type, title, score, matchedBy, mode }]。" +
-      "用户提到具体对象时先调它；只有一个候选就用它的 _oid（compute_metric 的 filters、query_objects 的 where）；多个候选用 ask_user 让用户选，不要猜；没有候选就照实说。",
+      "把用户说的叫法（「双 11」、活动名、订单号、外部 ID）解析成本体里的对象，返回 { candidates: [{ _oid, type, title, score, matchedBy, exact, mode }], confident }。" +
+      "精确命中（名称或规范化后完全相同、标识相同）排在只是包含这几个字的候选前面。用户提到具体对象时先调它，不限定 type 也可以；" +
+      "confident 为 true（只有一个精确命中）时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
+      "只有一个候选时也直接用；confident 为 false 且候选不止一个时用 ask_user 让用户选，不要猜；没有候选就照实说。",
     parameters: resolveParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
@@ -483,8 +485,16 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         }
         s.setAttributes({ rows: res!.candidates.length });
         const n = res!.candidates.length;
-        const note = n === 0 ? zh("没有找到：照实告诉用户，或请用户换个叫法") : n > 1 ? zh("有 {n} 个候选：用 ask_user 让用户选一个，不要猜", { n }) : zh("只有一个候选，可以直接用它的 _oid");
-        return kit.textResult({ text: params.text, candidates: res!.candidates, note, ...(res!.warnings.length ? { warnings: res!.warnings.map((w) => zh(w.message, w.params)) } : {}) });
+        const first = res!.candidates[0];
+        const note =
+          n === 0
+            ? zh("没有找到：照实告诉用户，或请用户换个叫法")
+            : res!.confident && n > 1
+              ? zh("「{title}」（{type}）是唯一的精确匹配：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个只是名字里包含这几个字", { title: first.title, type: first.typeTitle, rest: n - 1 })
+              : n > 1
+                ? zh("有 {n} 个候选：用 ask_user 让用户选一个，不要猜", { n })
+                : zh("只有一个候选，可以直接用它的 _oid");
+        return kit.textResult({ text: params.text, candidates: res!.candidates, confident: res!.confident || n === 1, note, ...(res!.warnings.length ? { warnings: res!.warnings.map((w) => zh(w.message, w.params)) } : {}) });
       });
     },
   } as AgentHarnessTool<ToolContext, typeof resolveParams, Record<string, never>> as never);

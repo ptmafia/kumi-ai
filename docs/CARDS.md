@@ -104,7 +104,7 @@ Value 有三种写法：
 
 - 按界面语言写口径：「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」（只有一个平台写「只含 Meta」，场景口径写「大促复盘口径 v3」，人工维护的写「人工维护」）；悬停看口径一句话；点了打开只读的指标抽屉（`src/features/ontology/SourceMetricDrawer.tsx`：卡片上标的口径版本的定义与版本历史，不试算。口径版本和当前一样时用当前已发布的定义；不一样时按 `ontologyV`（旧卡片没有时取「这个指标还是那个版本」的最近一次发布）从 `GET /ontology/:id/export?v=` 取当时的定义，顶上写「这是卡片计算时的口径 v1。当前已是 v2。」并给「查看当前口径」；取不到时显示当前的并注明，`cardMetric.ts`），抽屉底部「查看步骤」再滚到那次 `compute_metric` 的步骤。旧卡片没有 `ontologyId` 时核心指标按 core 打开，场景指标退回直接跳到步骤（`metricDrawerTarget`）。
 - 结果被截断（实时查询有上限）或含多个币种（按币种分行、没有合计）时，「来源：」下面另起一行提示。
-- 卡片上标了我方口径指标名（例如「ROAS」）、引用的却不是 `compute_metric`（平台自报的字段）：那个出处加「平台口径」，避免混看（`sources[i].platformReported`）；本体里查出来的对象属性（`query_objects` 等，例如「累计订单数」）有自己的含义，名字里碰巧带指标名也不加。工具步骤的出处名（「查询对象」）按界面语言显示。
+- 卡片上标了我方口径指标名（例如「ROAS」）、引用的却不是 `compute_metric`（平台自报的字段）：那个出处加「平台口径」，避免混看（`sources[i].platformReported`）。工具步骤的出处名（「查询对象」）按界面语言显示。
 - 绑了本体的运行，核对结果另带 `metricConsistency: { labeled, consistent }`：标签对上指标标题、同义词或名字（取最长的叫法，「ROAS（平台口径）」不算成「ROAS」）的数字有几个，其中用 `$ref` 引用同一指标（含对照口径、变体）`compute_metric` 结果里 `value` / `previous` 的有几个。有不一致时工具结果提醒模型改用 `$ref`：「指标口径：N 个标了指标名的数字里有 M 个不是 compute_metric 算出来的…」。
 
 ## 4. 卡片动作

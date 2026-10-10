@@ -11,7 +11,7 @@
  * 2. 组内类型的顺序：先按左边各组里与它相连的类型的位置（重心），再按名字；同组里有关系的类型紧挨着；
  * 3. 组内指标排在类型下面，按它用到的第一个类型的位置、再按名字；
  * 4. 各组一样高；同一组的节点同宽（取组里最宽的）；
- * 5. 边：相邻两组之间从侧边连；隔了组的从顶上绕；同一组里的关系在右侧绕弧；指标的线在左侧绕弧；
+ * 5. 边：相邻两组之间从侧边连；隔了组的从顶上绕；同一组里的关系在右侧绕弧（短句标签从弧的中段往右排，英文长句不压节点）；指标的线在左侧绕弧；
  * 6. 跨来源指标区在各组下面、横跨整张图，标题在左边一栏，指标按它用到的第一个类型的位置排、一行放不下换行；
  *    线走直角：从胶囊顶上出发，经区上方的空隙横走到类型所在组框的左外侧，再竖着上去、横着进类型左侧。
  */
@@ -20,8 +20,8 @@ import { isMetricReuse, type Layer, type LinkDef, type MetricDef, type ObjectTyp
 import { scopedName } from "../../../shared/ontology/names.ts";
 import type { DataStatus } from "./dataStatus";
 import { PERSPECTIVE_LABEL } from "./model";
-import { DATA_GROUPS, dataGroupOf, linkEnds, linkSentence, linkShort, metricTypes, say, typePlatforms, type DataGroup } from "./readable";
-import { textWidth } from "./graphLayout";
+import { DATA_GROUP_LABEL, DATA_GROUPS, dataGroupOf, linkEnds, linkSentence, linkShort, metricTypes, say, typePlatforms, type DataGroup } from "./readable";
+import { edgeLabelBox, textWidth } from "./graphLayout";
 import { endName } from "./objectsModel";
 
 /** 地图上的分区：数据来源的组，加上「跨来源指标」区 */
@@ -178,7 +178,14 @@ const nodeW = (n: Pick<MapNode, "label" | "sub" | "kind">) => Math.max(MIN_W, Ma
 export const crossStatus = (n: Pick<MapNode, "status">) => (n.status && n.status.key !== "live" ? n.status.label : "");
 const crossW = (n: Pick<MapNode, "label" | "status">) => Math.min(CROSS_MAX_W, textWidth(n.label) + (crossStatus(n) ? Math.ceil((textWidth(crossStatus(n)) * 11) / 13) + 26 : 0) + 32);
 
-export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
+/** 组标题最宽多少（再长就截断，全文进提示） */
+const GROUP_TITLE_MAX = 272;
+
+/**
+ * groupTitle：组框里的标题行（默认：组名、平台「Meta · Google Ads」）；组宽至少放得下它们（英文「Maintained by your team」不截断），
+ * 但不超过 GROUP_TITLE_MAX。
+ */
+export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[], opts: { groupTitle?: (g: DataGroup) => string[] } = {}): MapLayout {
   const nodes = [...nodesIn].sort((a, b) => byName(a.id, b.id));
   const ids = new Set(nodes.map((n) => n.id));
   const edges = [...edgesIn].filter((e) => ids.has(e.from) && ids.has(e.to)).sort((a, b) => byName(a.id, b.id));
@@ -219,7 +226,9 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
 
   // 4. 坐标
   const nodeOf = new Map(nodes.map((n) => [n.id, n]));
-  const colW = columns.map((c) => Math.max(MIN_W, ...c.map((id) => nodeW(nodeOf.get(id)!))));
+  const defaultTitle = (g: DataGroup) => [DATA_GROUP_LABEL[g], [...new Set(nodes.filter((n) => n.group === g && n.kind === "type").flatMap((n) => n.platforms ?? []))].join(" · ")];
+  const titleW = (g: DataGroup) => Math.min(GROUP_TITLE_MAX, Math.max(0, ...(opts.groupTitle ?? defaultTitle)(g).map(textWidth)) + 24) - GROUP_PAD * 2;
+  const colW = columns.map((c, ci) => Math.max(MIN_W, titleW(groups[ci]), ...c.map((id) => nodeW(nodeOf.get(id)!))));
   const contentH = columns.map((c) => {
     const types = c.filter((id) => nodeOf.get(id)!.kind === "type").length;
     const metrics = c.length - types;
@@ -318,7 +327,7 @@ export function mapLayout(nodesIn: MapNode[], edgesIn: MapEdge[]): MapLayout {
       const bulge = 44 + k * 22;
       const xr = a.x + a.w;
       const mid = (ya + yb) / 2;
-      return { ...e, path: `M ${xr} ${ya} C ${xr + bulge} ${ya} ${xr + bulge} ${yb} ${xr} ${yb}`, labelX: Math.round(xr + bulge * 0.75), labelY: Math.round(mid) };
+      return { ...e, path: `M ${xr} ${ya} C ${xr + bulge} ${ya} ${xr + bulge} ${yb} ${xr} ${yb}`, labelX: Math.round(xr + bulge * 0.5 + edgeLabelBox(e.label ?? "", 0, 0).w / 2), labelY: Math.round(mid) };
     }
     if (Math.abs(a.col - b.col) === 1) {
       const [x1, x2] = a.col < b.col ? [a.x + a.w, b.x] : [a.x, b.x + b.w];

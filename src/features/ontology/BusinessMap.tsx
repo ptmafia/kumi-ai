@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Tone } from "@/components/StatusPill";
-import { edgeLabelBox, fitWidth, offscreenGroups, textWidth, zoomAt } from "./graphLayout";
+import { edgeLabelBox, fitWidth, offscreenGroups, selectionBarAt, textWidth, zoomAt } from "./graphLayout";
 import { CROSS_HEAD_W, crossStatus, mapFocus, mapLayout, type MapEdge, type MapGroup, type MapLayout, type MapNode } from "./mapModel";
 import { DATA_GROUP_LABEL, type DataGroup } from "./readable";
 
@@ -177,6 +177,8 @@ export function BusinessMap({
   };
 
   const sel = selected ? nodeOf(selected) : undefined;
+  /** 说明条浮在画布里：选中的节点在下半边就放顶上 */
+  const barAt = selectionBarAt(sel ?? null, v, size.height);
   const selSummary = (n: MapNode) => {
     const uses = layout.edges.filter((e) => e.kind === "uses");
     if (n.kind === "metric") {
@@ -380,7 +382,7 @@ export function BusinessMap({
             </Button>
           </div>
         )}
-        {below && (
+        {below && !(sel && barAt === "bottom") && (
           <div data-map-overlay data-ontology-map-more="below" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-14 items-end justify-center bg-linear-to-t from-surface via-surface/80 to-transparent pb-2">
             <Button size="sm" variant="secondary" className="pointer-events-auto shadow-pop" onClick={() => pan(0, -Math.round(size.height * 0.7))}>
               {t("下面还有内容")}
@@ -388,23 +390,29 @@ export function BusinessMap({
             </Button>
           </div>
         )}
-      </div>
-      {sel && (
-        <div data-ontology-map-selection role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">
-          <span data-user-content className="min-w-0 flex-1">
-            {selSummary(sel)}
-            {sel.status && sel.status.key !== "live" && <span className="text-ink-3">{` · ${sel.status.label}`}</span>}
-          </span>
-          <div className="flex gap-1">
-            <Button size="sm" variant="secondary" onClick={() => onNode(sel.id, sel.kind)}>
-              {t("查看详情")}
-            </Button>
-            <Button size="icon-sm" variant="ghost" aria-label={t("取消选择")} title={t("取消选择")} onClick={() => setSelected(null)}>
-              <X />
-            </Button>
+        {sel && (
+          <div
+            data-map-overlay
+            data-ontology-map-selection
+            data-at={barAt}
+            role="status"
+            className={cn("absolute inset-x-2 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-border-soft bg-surface/95 px-3 py-2 text-caption text-ink-2 shadow-pop", barAt === "top" ? "top-2" : "bottom-2")}
+          >
+            <span data-user-content className="min-w-0 flex-1">
+              {selSummary(sel)}
+              {sel.status && sel.status.key !== "live" && <span className="text-ink-3">{` · ${sel.status.label}`}</span>}
+            </span>
+            <div className="flex gap-1">
+              <Button size="sm" variant="secondary" onClick={() => onNode(sel.id, sel.kind)}>
+                {t("查看详情")}
+              </Button>
+              <Button size="icon-sm" variant="ghost" aria-label={t("取消选择")} title={t("取消选择")} onClick={() => setSelected(null)}>
+                <X />
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <MapLegend groups={present} statuses={statuses.size > 0} />
         <div className="flex shrink-0 items-center gap-2">

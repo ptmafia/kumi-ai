@@ -59,6 +59,12 @@ export function offscreenGroups<G extends string>(groups: { group: G; x: number;
   return { left, right };
 }
 
+/** 选中后的说明条浮在画布顶上还是底下（M1-14）：选中的节点（缩放平移后）在下半边就放顶上，免得压住它 */
+export function selectionBarAt(node: { y: number; h: number } | null, view: { scale: number; y: number }, boxHeight: number): "top" | "bottom" {
+  if (!node) return "bottom";
+  return view.y + (node.y + node.h / 2) * view.scale > boxHeight / 2 ? "top" : "bottom";
+}
+
 /** 缩小的下限：再小字就读不清了 */
 export const MIN_ZOOM = 0.6;
 

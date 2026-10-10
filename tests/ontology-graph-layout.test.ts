@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { OntologyDef } from "../shared/ontology/types.ts";
-import { edgeLabelBox, fitView, fitWidth, offscreenGroups, overlaps, zoomAt } from "../src/features/ontology/graphLayout.ts";
+import { edgeLabelBox, fitView, fitWidth, offscreenGroups, overlaps, selectionBarAt, zoomAt } from "../src/features/ontology/graphLayout.ts";
 import { mapData, mapFocus, mapLayout, metricNodeId, type MapEdge, type MapNode } from "../src/features/ontology/mapModel.ts";
 
 const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8")) as OntologyDef;
@@ -173,6 +173,45 @@ test("适应宽度：打开时按宽度缩放（不放大、不小于下限）�
   assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 410), { left: [], right: ["store"] });
   assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 350), { left: [], right: ["ads", "store"] }, "只露出一部分的也算");
   assert.deepEqual(offscreenGroups(groups, { scale: 1, x: -400 }, 380), { left: ["team", "ads"], right: [] });
+});
+
+test("组宽按组标题自适应（M1-14）：英文「Maintained by your team」这类长标题和平台行不被截断；太长的才封顶", async () => {
+  const { textWidth } = await import("../src/features/ontology/graphLayout.ts");
+  const d = data();
+  const title = (g: string) => (g === "team" ? ["Maintained by your team"] : g === "ads" ? ["From ad platforms", "Meta · Google Ads · TikTok Ads"] : ["X"]);
+  const l = mapLayout(d.nodes, d.edges, { groupTitle: title });
+  const g = (id: string) => l.groups.find((x) => x.group === id)!;
+  assert.ok(g("team").w - 24 >= textWidth("Maintained by your team"), `团队维护组宽 ${g("team").w}`);
+  assert.ok(g("ads").w - 24 >= textWidth("Meta · Google Ads · TikTok Ads"), `广告平台组宽 ${g("ads").w}`);
+  for (const n of l.nodes.filter((x) => x.group === "team")) assert.equal(n.w, g("team").w - 28, "节点跟着组变宽");
+  const long = mapLayout(d.nodes, d.edges, { groupTitle: (x) => [x === "team" ? "A".repeat(200) : "x"] });
+  assert.ok(long.groups.find((x) => x.group === "team")!.w <= 300, "太长的封顶，剩下的截断、全文进提示");
+  // 不给就按中文组名，和以前一样宽
+  assert.deepEqual(mapLayout(d.nodes, d.edges).groups.map((x) => x.w), mapLayout(d.nodes, d.edges, {}).groups.map((x) => x.w));
+});
+
+test("选中后的说明条浮在画布里（M1-14）：选中的节点在下半边时放顶上，否则放底下，不压住选中的节点", () => {
+  assert.equal(selectionBarAt({ y: 400, h: 30 }, { scale: 1, y: 0 }, 500), "top");
+  assert.equal(selectionBarAt({ y: 60, h: 52 }, { scale: 1, y: 0 }, 500), "bottom");
+  assert.equal(selectionBarAt({ y: 400, h: 30 }, { scale: 0.5, y: 0 }, 500), "bottom", "按缩放后的位置算");
+  assert.equal(selectionBarAt(null, { scale: 1, y: 0 }, 500), "bottom");
+});
+
+test("同组关系的短句标签（英文更长，「belongs to one」）在弧的右边：不压住节点，也不伸进下一组", () => {
+  const nodes: MapNode[] = [
+    { id: "a", kind: "type", label: "A", group: "ads" },
+    { id: "b", kind: "type", label: "B", group: "ads" },
+    { id: "c", kind: "type", label: "C", group: "store" },
+  ];
+  const l = mapLayout(nodes, [{ id: "ab", kind: "link", from: "a", to: "b", label: "belongs to one" }]);
+  const e = l.edges[0];
+  const box = edgeLabelBox("belongs to one", e.labelX, e.labelY);
+  const ads = l.groups.find((g) => g.group === "ads")!;
+  const store = l.groups.find((g) => g.group === "store")!;
+  const a = l.nodes.find((n) => n.id === "a")!;
+  assert.ok(box.x > a.x + a.w, `标签左边 ${box.x} 压住了节点（右边 ${a.x + a.w}）`);
+  assert.ok(box.x + box.w < store.x, "不伸进下一组");
+  assert.ok(e.labelX > ads.x + ads.w);
 });
 
 test("空图", () => {

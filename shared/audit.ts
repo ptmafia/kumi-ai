@@ -99,6 +99,12 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.scenario.update": msg("audit::修改场景"),
   "ontology.scenario.transfer": msg("audit::转移场景负责人"),
   "ontology.scenario.delete": msg("audit::删除场景"),
+  "ontology.object.insert": msg("audit::新增本体实例"),
+  "ontology.object.update": msg("audit::修改本体实例"),
+  "ontology.object.delete": msg("audit::删除本体实例"),
+  "ontology.link.insert": msg("audit::新增本体关系"),
+  "ontology.link.delete": msg("audit::解除本体关系"),
+  "ontology.export": msg("audit::导出本体实例"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

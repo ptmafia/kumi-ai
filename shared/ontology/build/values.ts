@@ -1,0 +1,249 @@
+/**
+ * 单元格取值的识别（计划 M2-3，构建用的确定性能力）：上传的表格、周报、平台样本里一个值「看起来是什么」。
+ * 只做确定性的识别，不调模型：千分位、货币符号、百分比、括号负数、全角数字；常见日期写法；邮箱、网址、UTM、点击 ID、
+ * 币种代码、时区、电话、真假。画像（profile.ts）按列汇总这些结果，映射建议（column-map.ts）用它判断类型对不对得上。
+ */
+
+export type Cell = string | number | boolean | null;
+
+// ---------------------------------------------------------------- 数字
+
+export type NumberLike = {
+  value: number;
+  /** plain：纯数字；thousands：带千分位；currency：带货币符号 / 单位；percent：百分比（value 是小数，12% → 0.12） */
+  kind: "plain" | "thousands" | "currency" | "percent";
+  /** 从符号或单位认出来的币种（ISO 代码） */
+  currency?: string;
+};
+
+/** 货币符号 / 单位 → ISO 代码（¥ 有歧义：人民币和日元都写 ¥，单独出现时不定币种） */
+const CURRENCY_MARKS: [RegExp, string | null][] = [
+  [/^(?:US\$|USD)/i, "USD"],
+  [/^(?:HK\$|HKD)/i, "HKD"],
+  [/^(?:NT\$|TWD)/i, "TWD"],
+  [/^(?:S\$|SGD)/i, "SGD"],
+  [/^(?:A\$|AUD)/i, "AUD"],
+  [/^(?:C\$|CAD)/i, "CAD"],
+  [/^(?:RMB|CNY|CN¥|人民币)/i, "CNY"],
+  [/^(?:JPY|JP¥)/i, "JPY"],
+  [/^(?:EUR|€)/i, "EUR"],
+  [/^(?:GBP|£)/i, "GBP"],
+  [/^(?:KRW|₩)/i, "KRW"],
+  [/^\$/, "USD"],
+  [/^[¥￥]/, null],
+];
+const SUFFIX_MARKS: [RegExp, string | null][] = [
+  [/(?:元|块|人民币|RMB|CNY)$/i, "CNY"],
+  [/(?:円|日元|JPY)$/i, "JPY"],
+  [/(?:美元|USD)$/i, "USD"],
+  [/(?:EUR|€)$/i, "EUR"],
+  [/(?:GBP|£)$/i, "GBP"],
+  [/(?:KRW|원|₩)$/i, "KRW"],
+];
+
+/** 全角数字与符号 → 半角 */
+export const halfWidth = (s: string) =>
+  s.replace(/[０-９．，－＋％（）]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/　/g, " ");
+
+const PLAIN = /^-?\d+(?:\.\d+)?$/;
+const THOUSANDS = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+
+/**
+ * 「¥1,234.50」「1,234円」「-$12」「(1,234)」「12.5%」「１２３」→ 数字。认不出来返回 null。
+ * 不认欧式写法（1.234,56）：中日英的周报里几乎没有，认错的代价比认不出大。
+ */
+export function parseNumberLike(v: Cell): NumberLike | null {
+  if (typeof v === "number") return Number.isFinite(v) ? { value: v, kind: "plain" } : null;
+  if (typeof v !== "string") return null;
+  let s = halfWidth(v).trim();
+  if (!s) return null;
+  let negative = false;
+  if (/^\(.*\)$/.test(s)) (negative = true), (s = s.slice(1, -1).trim());
+  if (s.startsWith("-") || s.startsWith("−")) (negative = !negative), (s = s.slice(1).trim());
+  else if (s.startsWith("+")) s = s.slice(1).trim();
+  let currency: string | null | undefined;
+  for (const [re, code] of CURRENCY_MARKS) {
+    const m = re.exec(s);
+    if (m) {
+      currency = code;
+      s = s.slice(m[0].length).trim();
+      break;
+    }
+  }
+  if (currency === undefined)
+    for (const [re, code] of SUFFIX_MARKS) {
+      const m = re.exec(s);
+      if (m) {
+        currency = code;
+        s = s.slice(0, m.index).trim();
+        break;
+      }
+    }
+  if (s.startsWith("-") && currency !== undefined) (negative = !negative), (s = s.slice(1).trim());
+  let percent = false;
+  if (currency === undefined && s.endsWith("%")) (percent = true), (s = s.slice(0, -1).trim());
+  let kind: NumberLike["kind"];
+  if (PLAIN.test(s)) kind = "plain";
+  else if (THOUSANDS.test(s)) (kind = "thousands"), (s = s.replace(/,/g, ""));
+  else return null;
+  if (s.replace(/[-.]/g, "").length > 17) return null;
+  let value = Number(s);
+  if (!Number.isFinite(value)) return null;
+  if (negative) value = -value;
+  if (percent) return { value: round(value / 100), kind: "percent" };
+  if (currency !== undefined) return { value, kind: "currency", ...(currency ? { currency } : {}) };
+  return { value, kind };
+}
+
+const round = (n: number) => Math.round(n * 1e12) / 1e12;
+
+// ---------------------------------------------------------------- 日期
+
+export type DateFormat = "iso" | "slash_ymd" | "cjk" | "compact" | "month_first" | "day_first" | "excel_serial" | "iso_datetime";
+export type DateLike = {
+  /** YYYY-MM-DD */
+  ymd: string;
+  format: DateFormat;
+  /** 带时刻 */
+  time?: boolean;
+  /** 2026-11-01 ~ 2026-11-07 这种区间：结束日 */
+  to?: string;
+  /** 月 / 日都 ≤ 12，分不清哪个在前 */
+  ambiguous?: boolean;
+};
+
+const pad = (n: number | string) => String(n).padStart(2, "0");
+
+function ymdOf(y: number, m: number, d: number): string | null {
+  if (y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? `${y}-${pad(m)}-${pad(d)}` : null;
+}
+
+/** Excel 的日期序号（1900 日期系统；25569 = 1970-01-01）→ YYYY-MM-DD */
+export function excelSerialDate(n: number): string | null {
+  if (!Number.isFinite(n) || n < 20000 || n > 80000) return null;
+  const d = new Date(Math.round((Math.floor(n) - 25569) * 86400000));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * 一个值能不能读成日期。monthFirst 决定 11/01/2026 这种写法按「月/日」还是「日/月」读（列级判断后再传进来）。
+ * 纯数字只认 20261101（8 位）；Excel 序号要列名像日期时才认（allowSerial）。
+ */
+export function parseDateLike(v: Cell, o: { monthFirst?: boolean; allowSerial?: boolean } = {}): DateLike | null {
+  if (typeof v === "number") {
+    if (Number.isInteger(v) && v >= 19000101 && v <= 22001231) {
+      const r = ymdOf(Math.floor(v / 10000), Math.floor(v / 100) % 100, v % 100);
+      return r ? { ymd: r, format: "compact" } : null;
+    }
+    if (o.allowSerial) {
+      const r = excelSerialDate(v);
+      return r ? { ymd: r, format: "excel_serial", ...(Number.isInteger(v) ? {} : { time: true }) } : null;
+    }
+    return null;
+  }
+  if (typeof v !== "string") return null;
+  const s = halfWidth(v).trim();
+  if (!s) return null;
+  // 区间：2026-11-01 ~ 2026-11-07 / 2026/11/01-2026/11/07 / 2026-11-01 至 2026-11-07
+  const range = /^(.+?)\s*(?:~|〜|～|–|—|至|到|to|\s-\s)\s*(.+)$/i.exec(s);
+  if (range && !/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const a = parseDateLike(range[1], o);
+    const b = parseDateLike(range[2], o);
+    if (a && b && !a.to && !b.to) return { ...a, to: b.ymd };
+  }
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (m) {
+    const r = ymdOf(+m[1], +m[2], +m[3]);
+    return r ? { ymd: r, format: "iso" } : null;
+  }
+  m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.exec(s);
+  if (m) {
+    const r = ymdOf(+m[1], +m[2], +m[3]);
+    return r ? { ymd: r, format: "iso_datetime", time: true } : null;
+  }
+  m = /^(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(s);
+  if (m) {
+    const r = ymdOf(+m[1], +m[2], +m[3]);
+    return r ? { ymd: r, format: "slash_ymd", ...(/:/.test(s) ? { time: true } : {}) } : null;
+  }
+  m = /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?$/.exec(s);
+  if (m) {
+    const r = ymdOf(+m[1], +m[2], +m[3]);
+    return r ? { ymd: r, format: "cjk" } : null;
+  }
+  m = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (m) {
+    const r = ymdOf(+m[1], +m[2], +m[3]);
+    return r ? { ymd: r, format: "compact" } : null;
+  }
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(s);
+  if (m) {
+    const a = +m[1];
+    const b = +m[2];
+    const ambiguous = a <= 12 && b <= 12 && a !== b;
+    const monthFirst = a > 12 ? false : b > 12 ? true : o.monthFirst !== false;
+    const r = monthFirst ? ymdOf(+m[3], a, b) : ymdOf(+m[3], b, a);
+    return r ? { ymd: r, format: monthFirst ? "month_first" : "day_first", ...(ambiguous ? { ambiguous: true } : {}), ...(/:/.test(s) ? { time: true } : {}) } : null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- 格式标签
+
+export type FormatTag = "email" | "url" | "utm" | "click_id" | "currency_code" | "timezone" | "phone";
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i;
+const URL_RE = /^https?:\/\/[^\s]+$/i;
+const UTM = /(?:^|[?&])utm_(?:source|medium|campaign|content|term|id)=/i;
+const CLICK_ID = /^(?:fb\.\d\.\d{10,}\.[\w-]+|(?:Cj0|EAIa|CjwK)[\w-]{20,}|IwAR[\w-]{20,})$/;
+const CN_MOBILE = /^(?:\+?86)?1[3-9]\d{9}$/;
+const JP_PHONE = /^0\d{1,4}-\d{1,4}-\d{3,4}$/;
+const INTL_PHONE = /^\+\d[\d\s-]{6,18}$/;
+
+let currencyCodes: Set<string> | null = null;
+let timeZones: Set<string> | null = null;
+const intlValues = (key: string): string[] => {
+  const f = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf;
+  try {
+    return f ? f(key) : [];
+  } catch {
+    return [];
+  }
+};
+const isCurrencyCode = (s: string) => (currencyCodes ??= new Set([...intlValues("currency"), "CNY", "USD", "JPY", "EUR", "GBP", "HKD", "TWD", "KRW", "SGD", "AUD", "CAD"])).has(s);
+const isTimeZone = (s: string) => (timeZones ??= new Set([...intlValues("timeZone"), "UTC", "Etc/UTC"])).has(s);
+
+/** 一个文字值的格式标签（没有返回 null） */
+export function formatOf(v: Cell): FormatTag | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s) return null;
+  if (EMAIL.test(s)) return "email";
+  if (UTM.test(s)) return "utm";
+  if (URL_RE.test(s)) return "url";
+  if (CLICK_ID.test(s)) return "click_id";
+  if (/^[A-Z]{3}$/.test(s) && isCurrencyCode(s)) return "currency_code";
+  if (/^[A-Za-z_]+\/[A-Za-z_\-+0-9/]+$/.test(s) && isTimeZone(s)) return "timezone";
+  const compact = s.replace(/[\s()-]/g, "");
+  if (CN_MOBILE.test(compact) || JP_PHONE.test(s) || INTL_PHONE.test(s)) return "phone";
+  return null;
+}
+
+// ---------------------------------------------------------------- 真假
+
+const TRUE_WORDS = new Set(["true", "yes", "y", "是", "对", "有", "はい", "有り", "あり", "✓", "✔", "√"]);
+const FALSE_WORDS = new Set(["false", "no", "n", "否", "不是", "无", "没有", "いいえ", "無し", "なし", "✗", "×"]);
+
+export function parseBooleanLike(v: Cell): boolean | null {
+  if (typeof v === "boolean") return v;
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  if (TRUE_WORDS.has(s)) return true;
+  if (FALSE_WORDS.has(s)) return false;
+  return null;
+}
+
+/** 合计行的标记（任何一格写着「合计 / 总计 / 小计 / Total」） */
+export const TOTAL_LABEL = /^\s*(?:合计|总计|小计|总和|合計|総計|小計|總計|grand\s*total|sub-?total|total|sum)\s*[:：]?\s*$/i;

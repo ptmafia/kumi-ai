@@ -2689,6 +2689,8 @@ export async function compileTools(
       };
       tc.approvalPolicy.set("query_table", () => false);
       markIdempotent(tc, "query_table", true);
+      // 只读：没登记时 loop-guard 把它当写操作，每次成功都清空已缓存的读结果
+      markReadOnly(tc, "query_table", "local");
       tc.labels.set("query_table", "查询数据表");
       const queryTableTool: AgentHarnessTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
         name: "query_table",

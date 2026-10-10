@@ -10,7 +10,7 @@ import { requestLocale } from "../../locale";
 import { translate } from "../../../shared/i18n/index.ts";
 import { activeColumns, displayValue } from "../../../shared/tables.ts";
 import { countRows, deleteRow, insertRows, maxRows, openTableById, queryRows, tableRetired, toRow, updateRow, userNames, type TableHandle } from "./store";
-import { scanRaw } from "./query";
+import { scanRaw, tableTarget } from "./query";
 
 type Helpers = { send(res: ServerResponse, body: unknown, status?: number): void; json(req: IncomingMessage, max?: number): Promise<unknown> };
 
@@ -118,7 +118,7 @@ export async function handleTableApi(req: IncomingMessage, res: ServerResponse, 
     const lines: string[] = [];
     const header = [...cols.map((c) => c.title || c.name), translate(lang, "创建时间"), translate(lang, "创建人")];
     const raws = [];
-    for await (const r of scanRaw(t.id, t.schema, q, maxRows())) raws.push(toRow(t.schema, r));
+    for await (const r of scanRaw(tableTarget(t.id, t.schema), q, maxRows())) raws.push(toRow(t.schema, r));
     const users = await userNames(t.schema, raws);
     for (const r of raws) lines.push([...cols.map((c) => displayValue(c, r[c.name], users)), new Date(r._createdAt).toISOString(), users[r._createdBy] ?? r._createdBy].map(csvCell).join(","));
     await audit(ctx, "table.export", a.id, { table: t.name, rows: raws.length });

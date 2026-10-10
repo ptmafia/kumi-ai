@@ -157,7 +157,7 @@ export function OverviewTab({
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
     bind: t("在 Agent 编辑页的「能力 → 本体」里选上它，Agent 就按这套口径回答，点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
-    review: t("构建助手提出的口径、身份、划分和动作要先评审通过才能发布：在下面「待处理」里通过，或发起评审请同事看。"),
+    review: t("助手新加的指标算法、客户识别、广告活动归类和动作，要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。"),
     ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
   };
   const actions = plan.primary ? (
@@ -209,7 +209,8 @@ export function OverviewTab({
 
 /** 未发布的修改：和已发布版本的差异。第一次起草（全是新增）时默认收起，只写一句摘要 */
 function UnpublishedChanges({ detail, changes, first }: { detail: OntologyDetail; changes: ChangeOp[]; first: boolean }) {
-  const [open, setOpen] = useState(!first);
+  // 第一次起草全是新增、改动多的时候默认收起（待处理里已经逐条列了助手提的修改）；只改了几处时直接展开
+  const [open, setOpen] = useState(!first && changes.length <= 6);
   return (
     <section data-ontology-unpublished className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
       <SectionHead
@@ -259,7 +260,7 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
     ? t("场景用共享核心的时区、币种和来源参数。")
     : missing.length
       ? t("还有 {n} 项来源参数没填，{platforms} 的数据现在查不到。", { n: missing.length, platforms: joinList([...new Set(missing.flatMap((f) => f.uses.map((u) => platformOf(u.integration))))]) })
-      : t("时区 {tz} · 币种 {currency}", { tz: s?.timezone || "UTC", currency: s?.currency || "USD" }) + (required.length ? " · " + t("来源参数 {n} 项", { n: required.length }) : "");
+      : t("时区 {tz} · 币种 {currency}", { tz: s?.timezone || "UTC", currency: s?.currency || "USD" }) + (required.length ? " · " + t("账户设置 {n} 项已填", { n: required.length }) : "");
   return (
     <ManageRow
       title={t("设置")}

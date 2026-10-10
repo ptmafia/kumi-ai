@@ -7,6 +7,7 @@ const dict: Record<string, string> = {
   ...templates,
   // ── M2-6：基准问题与发布门槛 ──
   "基准问题：{answerable} / {total} 道能回答（{rate}）": "Benchmark questions: {answerable} of {total} can be answered ({rate})",
+  "基准问题：已接入的平台上 {answerable} / {total} 道能回答（{rate}）": "Benchmark questions on connected platforms: {answerable} of {total} can be answered ({rate})",
   " · 另有 {n} 道同意存储后可答": " · {n} more after data storage consent",
   " · 另有 {n} 道接入 {platform} 后可答": " · {n} more once {platform} is connected",
   "另有 {n} 道接入 {platform} 后可答，发布时不算进可答率": "{n} more questions can be answered once {platform} is connected; they don't count toward the answer rate when publishing",
@@ -850,7 +851,6 @@ const dict: Record<string, string> = {
   "编辑设置": "Edit settings",
   "查看设置": "View settings",
   "时区 {tz} · 币种 {currency}": "Time zone {tz} · Currency {currency}",
-  "来源参数 {n} 项": "{n} source parameters",
   "场景用共享核心的时区、币种和来源参数。": "Scenarios use the shared core's time zone, currency, and source parameters.",
   "还没填": "Not filled in",
   "调用 {integration} 时填进参数 {params}": "Passed as {params} when calling {integration}",
@@ -1668,7 +1668,6 @@ const dict: Record<string, string> = {
   "检查完了：没有要处理的变化": "Check complete: nothing needs your attention",
   "检查变化没完成：{error}": "Couldn't finish checking for changes: {error}",
   "检查变化": "Check for changes",
-  "对比平台现在返回的字段和本体的对应关系。只新增的（新字段、新取值、新活动归类）会自动应用，其余放进待处理，由人确认。": "Compares what the platforms return now with how the ontology maps it. Additive changes (new fields, new values, grouping new campaigns) are applied automatically; everything else waits for review.",
   "还没检查过。平台改了字段或接口时，点「检查变化」就能发现。": "Not checked yet. When a platform changes its fields or API, click “Check for changes” to find out.",
   "还没检查过。": "Not checked yet.",
   "上次检查 {time}": "Last checked: {time}",
@@ -1930,14 +1929,10 @@ const dict: Record<string, string> = {
   "还没有规则": "No rules yet",
   "{n} 条规则，{d} 条还没发布": "{n} rules, {d} not published yet",
   "{n} 条规则": "{n} rules",
-  "上传「{type}」（能多回答 {n} 道题）": "upload \"{type}\" (answers {n} more questions)",
-  "接入 {platform}（能多回答 {n} 道题）": "connect {platform} (answers {n} more questions)",
-  "接着搭本体，把还缺的数据接上：{list}。缺平台就在这个对话里用集成构建接，缺表格就请我上传。接好后告诉我现在能回答哪些问题。":
-    "Keep building the ontology and fill in the missing data: {list}. Connect missing platforms right here in this conversation with the Integration builder, and ask me to upload any spreadsheet you need. When it's done, tell me which questions it can answer now.",
   "还没发布，Agent 还用不了。": "Not published yet, so Agents can't use it. ",
-  "v{v} 在用（{n} 个 Agent），有修改还没发布。": "v{v} is in use ({n} Agents); some changes aren't published yet. ",
+  "v{v} 在用（{n} 个 Agent），有修改还没发布。": "v{v} is in use (Agents using it: {n}); some changes aren't published yet. ",
   "v{v} 已发布，有修改还没发布。": "v{v} is published; some changes aren't published yet. ",
-  "v{v} 已发布，{n} 个 Agent 在用。": "v{v} is published and used by {n} Agents. ",
+  "v{v} 已发布，{n} 个 Agent 在用。": "v{v} is published. Agents using it: {n}. ",
   "v{v} 已发布，还没有 Agent 在用。": "v{v} is published, but no Agent uses it yet. ",
   "{total} 道基准问题里，现在能回答 {a} 道。": "It can answer {a} of {total} benchmark questions now.",
   "去接数据": "Connect data",
@@ -1961,9 +1956,16 @@ const dict: Record<string, string> = {
   "发布后，{total} 道基准问题里能回答 {a} 道。": "Once published, it can answer {a} of {total} benchmark questions.",
   "{total} 道基准问题里，现在能回答 {a} 道，发布后能回答 {b} 道。": "It can answer {a} of {total} benchmark questions now, and {b} once published.",
   "先处理待处理（{n} 项）": "Handle to-dos first ({n})",
-  "构建助手提出的口径、身份、划分和动作要先评审通过才能发布：在下面「待处理」里通过，或发起评审请同事看。":
-    "Definitions, identity, grouping and actions proposed by the builder must be approved before publishing. Approve them under To do below, or request a review from teammates.",
   "它还没有关联任何对象，下面的数字按关联的对象算，所以是 0。先把相关的对象关联进来：实例抽屉里「添加关联」，或在概览「管理 → 分组规则」按名称自动归进来。":
-    "Nothing is linked to it yet. The numbers below are calculated from linked objects, so they're 0. Link related objects first: use Add links in the object drawer, or let a grouping rule (Overview → Manage → Grouping rules) add them by name."
+    "Nothing is linked to it yet. The numbers below are calculated from linked objects, so they're 0. Link related objects first: use Add links in the object drawer, or let a grouping rule (Overview → Manage → Grouping rules) add them by name.",
+  // M2-9 逐页阅读后的措辞
+  "change-pill::必须评审": "Needs review",
+  "检查广告平台和店铺返回的数据有没有新增或改动。只是新增的（新的数据项、新的取值、新活动归类）自动加上，其余放进待处理由你确认。":
+    "Checks whether the data from your ad platforms and store gained or changed anything. Pure additions (new data fields, new values, newly grouped campaigns) are added automatically; everything else goes to To do for you to confirm.",
+  "还有 {n} 项助手提的修改要先通过": "{n} changes from the builder need approval first",
+  "帮我把本体还缺的数据接上：{list}。缺平台就在这个对话里接，缺表格就请我上传。": "Help me connect the data the ontology is still missing: {list}. Connect missing platforms right here in this conversation, and ask me to upload any spreadsheet you need.",
+  "助手新加的指标算法、客户识别、广告活动归类和动作，要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。":
+    "Metric formulas, customer matching, campaign grouping and actions added by the builder must be approved before publishing: use Approve all under To do below, or Request review to ask teammates.",
+  "账户设置 {n} 项已填": "{n} account settings filled in"
 };
 export default dict;

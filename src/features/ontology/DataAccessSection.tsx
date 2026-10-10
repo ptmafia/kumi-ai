@@ -51,7 +51,7 @@ export function DataAccessSection({ items, def, onTemplate, onUpload }: { items:
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {/* 上传那一项的标题带类型标题（本体作者写的，算用户内容） */}
               <span className="min-w-0 flex-[1_1_14rem] text-ui font-medium text-ink" {...(x.kind === "upload" ? { "data-user-content": true } : {})}>
-                {x.questions.length || x.later.length ? accessHeadline(x) : x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label })}
+                {x.questions.length ? accessHeadline(x) : x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label })}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <StatusPill tone={x.status === "not_in_core" ? "info" : x.status === "empty" ? "neutral" : "warn"} icon={null} className="shrink-0">
@@ -70,8 +70,7 @@ export function DataAccessSection({ items, def, onTemplate, onUpload }: { items:
                 {x.questions.length > 5 && <li>{t("还有 {n} 道", { n: x.questions.length - 5 })}</li>}
               </ul>
             )}
-            {x.later.length > 0 && <p data-user-content className="m-0 text-caption text-ink-3">{t("同意存储数据后（之后提供）还能回答：{list}", { list: x.later.map((q) => t("「{question}」", { question: q })).join(" ") })}</p>}
-            {!x.questions.length && !x.later.length && x.brings && <p className="m-0 text-caption text-ink-3">{t("接上后能用：{brings}", { brings: x.brings })}</p>}
+            {!x.questions.length && x.brings && <p className="m-0 text-caption text-ink-3">{t("接上后能用：{brings}", { brings: x.brings })}</p>}
           </li>
         ))}
       </ul>

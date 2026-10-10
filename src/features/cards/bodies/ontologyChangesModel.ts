@@ -18,7 +18,7 @@ export function itemPills(i: ChangeItem, o: { saved?: boolean; autoApplied?: boo
   const out: ItemPill[] = [];
   if (i.review?.verdict === "approve") out.push({ key: "approved", tone: "ok", text: t("评审通过") });
   else if (i.review?.verdict === "reject") out.push({ key: "rejected", tone: "err", text: t("评审退回"), ...(i.review.comment ? { hint: i.review.comment } : {}) });
-  else if (i.mustReview) out.push({ key: "review", tone: "warn", text: t("必须评审"), hint: t("口径、身份、划分、动作和个人信息的改动要评审通过后才能发布") });
+  else if (i.mustReview) out.push({ key: "review", tone: "warn", text: t("change-pill::必须评审"), hint: t("口径、身份、划分、动作和个人信息的改动要评审通过后才能发布") });
   if (i.classification === "owner")
     out.push(
       i.ownerNeed === "storage"

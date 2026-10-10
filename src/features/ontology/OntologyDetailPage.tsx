@@ -214,9 +214,9 @@ export function OntologyDetailPage({
                 </Button>
               )}
               {publishable && (
-                <span title={blocked ?? undefined} className="inline-flex">
+                <span title={blocked ?? (blocking ? t("还有 {n} 项助手提的修改要先通过", { n: blocking }) : undefined)} className="inline-flex">
                   {/* 概览的主行动区已经有主按钮「检查并发布」：页头的「发布」退成次要，一屏只有一个主按钮 */}
-                  <Button variant={tab === "overview" ? "secondary" : "primary"} onClick={() => setPending("publish")} disabled={!!blocked} data-ontology-publish>
+                  <Button variant={tab === "overview" ? "secondary" : "primary"} onClick={() => setPending("publish")} disabled={!!blocked || blocking > 0} data-ontology-publish>
                     <Rocket />
                     {t("发布")}
                   </Button>

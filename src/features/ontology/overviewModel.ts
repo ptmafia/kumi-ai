@@ -24,12 +24,11 @@ export function heroPlan(o: { status: StatusKey; canEdit: boolean; canPublish: b
 /** 缺口：接上后能多回答题的项（只有「同意存储后可答」的不算，P0 接不上） */
 export const gapItems = (items: DataAccessItem[] | null | undefined): DataAccessItem[] => (items ?? []).filter((x) => x.questions.length > 0);
 
-const gapPhrase = (x: DataAccessItem) =>
-  x.kind === "upload" ? t("上传「{type}」（能多回答 {n} 道题）", { type: x.label, n: x.questions.length }) : t("接入 {platform}（能多回答 {n} 道题）", { platform: x.label, n: x.questions.length });
+const gapPhrase = (x: DataAccessItem) => (x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label }));
 
 /** 「去接数据」交给本体构建助手的预填：缺什么、各能多回答几道题，请它在这个对话里接好 */
 export function connectPrefill(gaps: DataAccessItem[]): string {
-  return t("接着搭本体，把还缺的数据接上：{list}。缺平台就在这个对话里用集成构建接，缺表格就请我上传。接好后告诉我现在能回答哪些问题。", { list: gaps.map(gapPhrase).join(t("、")) });
+  return t("帮我把本体还缺的数据接上：{list}。缺平台就在这个对话里接，缺表格就请我上传。", { list: gaps.map(gapPhrase).join(t("、")) });
 }
 
 /** 主行动区里「还缺」那一句：Shopify、「营销活动」 */

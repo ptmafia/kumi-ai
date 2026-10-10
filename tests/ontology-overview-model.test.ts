@@ -41,11 +41,10 @@ test("缺口：只算接上后能多回答题的项（同意存储后才可答�
   assert.deepEqual(gapItems(null), []);
 });
 
-test("「去接数据」交给构建助手的预填：逐项写缺什么、能多回答几道题", () => {
+test("「去接数据」交给构建助手的预填：一句话写缺什么（短，像人说的话）", () => {
   const text = connectPrefill([shopify, upload]);
-  assert.match(text, /接入 Shopify（能多回答 2 道题）/);
-  assert.match(text, /上传「营销活动」（能多回答 1 道题）/);
-  assert.match(text, /在这个对话里/);
+  assert.match(text, /接入 Shopify、上传「营销活动」/);
+  assert.match(text, /在这个对话里接/);
 });
 
 test("可以这样问：去掉要先上传数据才答得出的题（定义上能答、实际还没数据）", () => {

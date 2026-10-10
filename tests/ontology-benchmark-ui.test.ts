@@ -55,6 +55,8 @@ test("接入平台后可答：确认框写「另有 N 道接入 X 后可答」�
   const { platformWaitLine } = await import("../src/features/ontology/benchmark.ts");
   const s = status({ answerability: { ...status().answerability, awaitingPlatform: 2, byPlatform: [{ platform: "GA4", n: 2 }] } });
   assert.match(benchmarkLine(s)!.text, / · 另有 2 道接入 GA4 后可答$/);
+  // 分母只算已接入的平台：开头写明，免得和概览里「12 道里能回答 4 道」对不上
+  assert.match(benchmarkLine(s)!.text, /^基准问题：已接入的平台上 2 \/ 3 道能回答（67%）/);
   assert.equal(platformWaitLine([{ kind: "platform", label: "GA4", questions: ["a", "b"] }, { kind: "platform", label: "Google Ads", questions: [] }, { kind: "upload", label: "营销活动", questions: ["c"] }]), "另有 2 道接入 GA4 后可答，发布时不算进可答率");
   assert.equal(platformWaitLine([]), null);
 });

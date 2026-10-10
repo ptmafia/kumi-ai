@@ -79,7 +79,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
         ) : undefined
       }
     >
-      <p className="m-0 text-caption text-ink-3">{t("对比平台现在返回的字段和本体的对应关系。只新增的（新字段、新取值、新活动归类）会自动应用，其余放进待处理，由人确认。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动。只是新增的（新的数据项、新的取值、新活动归类）自动加上，其余放进待处理由你确认。")}</p>
       {view?.report && (
         <>
           {s.clear && (

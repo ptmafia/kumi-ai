@@ -1,0 +1,153 @@
+/**
+ * 本体的「人话」（计划 §F.1，M1-13）：关系句、指标公式句、约束句（常见形态 + 回退）、类型句与数据分组、业务摘要、可以问的问题。
+ * 全部确定：同一份定义得到同一句话。node 里 t() 返回中文源文案。
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { ConstraintDef, MetricDef, OntologyDef } from "../shared/ontology/types.ts";
+import {
+  constraintConsequence,
+  constraintText,
+  dataGroupOf,
+  linkBasisSentence,
+  linkEnds,
+  linkSentence,
+  linkShort,
+  metricFormula,
+  metricGroupBy,
+  metricSources,
+  metricTypes,
+  ontologySummary,
+  phraseParts,
+  sampleQuestions,
+  say,
+  typeSentence,
+} from "../src/features/ontology/readable.ts";
+
+const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8")) as OntologyDef;
+const link = (n: string) => dtc.links.find((l) => l.name === n)!;
+const metric = (n: string) => dtc.metrics.find((m) => (m as MetricDef).name === n) as MetricDef;
+const type = (n: string) => dtc.types.find((x) => x.name === n)!;
+const C = (check: string, severity: "error" | "warn" = "error", extra: Partial<ConstraintDef> = {}): ConstraintDef => ({ name: "c", on: "marketing_initiative", check, severity, message: "不对", ...extra });
+
+test("关系写成一句话：一对多「一个营销活动包含多个广告活动」，多对一按事件用「条」", () => {
+  const ends = (n: string) => linkEnds(link(n), dtc, null);
+  assert.equal(say(linkSentence(link("initiative_campaigns"), ends("initiative_campaigns").from, ends("initiative_campaigns").to)), "一个营销活动包含多个广告活动");
+  assert.equal(say(linkSentence(link("spend_campaign"), ends("spend_campaign").from, ends("spend_campaign").to)), "每条每日广告花费属于一个广告活动");
+  assert.equal(say(linkSentence(link("order_customer"), ends("order_customer").from, ends("order_customer").to)), "每条订单属于一个客户");
+  assert.equal(say(linkSentence({ title: "", cardinality: "many_to_many" }, { title: "达人" }, { title: "营销活动" })), "一个达人可以对应多个营销活动，反过来也一样");
+});
+
+test("连线上的短句：包含多个 / 属于一个", () => {
+  assert.equal(say(linkShort(link("initiative_campaigns"))), "包含多个");
+  assert.equal(say(linkShort(link("spend_campaign"))), "属于一个");
+});
+
+test("关系怎么来的：外键写成「按广告活动的平台、活动 ID 自动对应」，人工关联写怎么做", () => {
+  assert.equal(say(linkBasisSentence(link("spend_campaign"), dtc, null)), "按广告活动的平台、活动 ID 自动对应，不用手动维护");
+  assert.equal(say(linkBasisSentence(link("order_customer"), dtc, null)), "按客户的客户 ID 自动对应，不用手动维护");
+  assert.match(say(linkBasisSentence(link("initiative_campaigns"), dtc, null)), /^在 Kumi 里手动关联/);
+});
+
+test("指标公式句：比率用度量标题相除，简单指标写度量怎么算、过滤写成人话", () => {
+  assert.equal(say(metricFormula(metric("platform_roas"), dtc, null)), "ROAS（平台口径） = 转化价值（平台自报） ÷ 花费");
+  assert.equal(say(metricFormula(metric("spend"), dtc, null)), "花费 = 每日广告花费的花费合计");
+  assert.equal(say(metricFormula(metric("orders"), dtc, null)), "订单数 = 订单的数量，不含测试订单");
+  assert.equal(say(metricFormula(metric("returning_customers"), dtc, null)), "复购客户数 = 客户的数量，只算下单次数至少为 2 的");
+  assert.equal(say(metricFormula(metric("repeat_rate"), dtc, null)), "新客复购率 = 复购客户数 ÷ 新客数");
+  const derived = { ...metric("spend"), name: "d", title: "利润", type: "derived", expr: "net_sales - spend" } as MetricDef;
+  assert.equal(say(metricFormula(derived, dtc, null)), "利润 = 订单金额 − 花费");
+});
+
+test("指标的数据来源与分组：来自哪些平台、可以按什么分组", () => {
+  assert.equal(say(metricSources(metric("platform_roas"), dtc, null)), "数据来自 Meta、Google Ads");
+  assert.equal(say(metricSources(metric("orders"), dtc, null)), "数据来自 Shopify");
+  assert.deepEqual(metricTypes(metric("roas"), dtc, null), ["order", "ad_spend_daily"]);
+  assert.equal(say(metricGroupBy(metric("platform_roas"), dtc, null)), "可以按平台、广告活动、营销活动、日期分组");
+  assert.equal(say(metricGroupBy({ ...metric("orders"), dimensions: [] }, dtc, null)), "不能分组，只看合计");
+});
+
+test("约束句：常见形态翻成规则，并写明违反会怎样", () => {
+  const c = (x: ConstraintDef) => constraintText(x, dtc, null);
+  const max = c(dtc.constraints.find((x) => x.name === "max_campaigns")!);
+  assert.equal(max.sentence, "一个营销活动最多包含 50 个广告活动");
+  assert.equal(max.fromExpr, true);
+  assert.equal(max.consequence, "保存时会被拦下");
+  assert.equal(c(dtc.constraints.find((x) => x.name === "dates_ordered")!).sentence, "营销活动的结束日期如果填了，不能早于开始日期");
+  assert.equal(c(C("end_date >= start_date")).sentence, "营销活动的结束日期不能早于开始日期");
+  assert.equal(c(C("count(link.initiative_campaigns) < 10")).sentence, "一个营销活动最多包含 9 个广告活动");
+  assert.equal(c(C("count(link.initiative_campaigns) >= 1")).sentence, "一个营销活动至少包含 1 个广告活动");
+  assert.equal(c(C("budget >= 0")).sentence, "营销活动的预算不能小于 0");
+  assert.equal(c(C("budget > 0", "warn")).sentence, "营销活动的预算要大于 0");
+  assert.equal(c(C("budget > 0", "warn")).consequence, "会提醒，但允许保存");
+  assert.equal(c(C("budget <= 100000")).sentence, "营销活动的预算不能超过 100,000");
+  assert.equal(c(C("budget >= 0 && budget <= 100000")).sentence, "营销活动的预算要在 0 到 100,000 之间");
+  assert.equal(c(C("name != null")).sentence, "营销活动的名称必须填写");
+  assert.equal(c(C("len(name) > 0")).sentence, "营销活动的名称必须填写");
+  assert.equal(c(C("code in ['a', 'b']")).sentence, "营销活动的编号只能是 a、b 之一");
+  assert.equal(c(C("0 <= budget")).sentence, "营销活动的预算不能小于 0");
+});
+
+test("约束句：认不出来的形态回退到说明，再回退到提示语", () => {
+  const c = (x: ConstraintDef) => constraintText(x, dtc, null);
+  const odd = c(C("daysBetween(start_date, end_date) <= 30", "error", { description: "大促不能超过 30 天" }));
+  assert.equal(odd.sentence, "大促不能超过 30 天");
+  assert.equal(odd.fromExpr, false);
+  assert.equal(c(C("daysBetween(start_date, end_date) <= 30", "warn", { message: "大促最长 30 天" })).sentence, "大促最长 30 天");
+  assert.equal(c(C("((")).sentence, "不对", "表达式坏了也不报错");
+});
+
+test("违反时的说明：提示语和规则一样只写后果，不一样时带上提示语", () => {
+  assert.equal(say(constraintConsequence({ severity: "error", message: "一个营销活动最多包含 50 个广告活动" }, "一个营销活动最多包含 50 个广告活动")), "违反时：保存时会被拦下");
+  assert.equal(say(constraintConsequence({ severity: "warn", message: "预算太高了" }, "营销活动的预算不能超过 100,000")), "违反时：会提醒，但允许保存，提示「预算太高了」");
+});
+
+test("类型句与数据分组：说明优先；来源类型写来自哪些平台；人工维护写团队维护", () => {
+  assert.equal(say(typeSentence(type("ad_spend_daily"))), "每日广告花费来自 Meta、Google Ads，每次实时查询");
+  assert.equal(say(typeSentence(type("marketing_initiative"))), "营销活动由团队在 Kumi 里维护");
+  assert.equal(say(typeSentence({ ...type("order"), description: "Shopify 里的每一笔订单" })), "Shopify 里的每一笔订单");
+  assert.deepEqual(
+    dtc.types.map((x) => [x.name, dataGroupOf(x)]),
+    [
+      ["ad_account", "ads"],
+      ["campaign", "ads"],
+      ["ad_spend_daily", "ads"],
+      ["order", "store"],
+      ["customer", "store"],
+      ["shop", "store"],
+      ["session_daily", "analytics"],
+      ["marketing_initiative", "team"],
+    ],
+  );
+  assert.equal(dataGroupOf({ origin: "source", sources: [{ integration: "my-crm" } as never] }), "other");
+});
+
+test("业务摘要：覆盖哪些对象、数据从哪来（按来源分组）、团队维护哪些、有哪些指标", () => {
+  const s = ontologySummary(dtc).map(say);
+  assert.deepEqual(s, [
+    "这套本体覆盖 8 类业务对象：广告账户、广告活动、每日广告花费、订单、客户、店铺、每日会话、营销活动。",
+    "广告数据来自 Meta、Google Ads；店铺数据来自 Shopify；网站访问数据来自 GA4，都是实时查询，不保存副本。",
+    "营销活动由团队在 Kumi 里维护。",
+    "定义了 9 个指标，例如 ROAS（平台口径）、ROAS、新客复购率。",
+  ]);
+  assert.deepEqual(ontologySummary({ ...dtc, types: [] }), []);
+});
+
+test("可以问的问题：基准问题优先；没有就按指标与维度生成 3–5 个，跳过暂不可算的，各用不同的指标", () => {
+  assert.deepEqual(sampleQuestions(dtc, { benchmarks: ["双 11 各渠道 ROAS", " ", "a", "b", "c", "d", "e"] }), ["双 11 各渠道 ROAS", "a", "b", "c", "d"]);
+  const q = sampleQuestions(dtc);
+  assert.deepEqual(q, ["最近 7 天各平台的 ROAS（平台口径）是多少？", "各营销活动的花费分别是多少？", "上个月的新客复购率是多少？", "最近 4 周每周的订单数怎么变化？"]);
+  assert.ok(!q.some((x) => /^ROAS是|的ROAS是/.test(x)), "暂不可算的 ROAS（我方口径）不出现");
+  // 只有一个指标：一个问题
+  assert.deepEqual(sampleQuestions({ ...dtc, metrics: [metric("orders")] }), ["最近 4 周每周的订单数怎么变化？"]);
+});
+
+test("中日文里半角英数与汉字之间补空格；参数标成用户内容", () => {
+  const parts = phraseParts({ source: "最近 7 天各平台的{metric}是多少？", params: { metric: "ROAS（平台口径）" } });
+  assert.deepEqual(parts, [
+    { text: "最近 7 天各平台的 ", user: false },
+    { text: "ROAS（平台口径）", user: true },
+    { text: "是多少？", user: false },
+  ]);
+});

@@ -235,8 +235,8 @@
   ],
   "links": [
     { "name": "initiative_campaigns", "from": "marketing_initiative", "to": "campaign", "title": "包含", "inverseTitle": "属于", "cardinality": "one_to_many", "basis": "manual" },
-    { "name": "spend_campaign", "from": "ad_spend_daily", "to": "campaign", "title": "所属活动", "inverseTitle": "每日花费", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["platform", "campaign_id"], "to": ["platform", "external_id"] } },
-    { "name": "order_customer", "from": "order", "to": "customer", "title": "下单客户", "inverseTitle": "订单", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["customer_id"], "to": ["customer_id"] } }
+    { "name": "spend_campaign", "from": "ad_spend_daily", "to": "campaign", "title": "属于", "inverseTitle": "有", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["platform", "campaign_id"], "to": ["platform", "external_id"] } },
+    { "name": "order_customer", "from": "order", "to": "customer", "title": "属于", "inverseTitle": "下了", "cardinality": "many_to_one", "basis": "foreign_key", "foreignKey": { "from": ["customer_id"], "to": ["customer_id"] } }
   ],
   "constraints": [
     { "name": "dates_ordered", "on": "marketing_initiative", "check": "end_date == null || end_date >= start_date", "severity": "error", "message": "结束日期不能早于开始日期" },

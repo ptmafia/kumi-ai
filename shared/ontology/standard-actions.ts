@@ -246,3 +246,10 @@ export function checkStandardActions(platform: Platform, actions: ActionLike[]):
   }
   return { missing, mismatched };
 }
+
+/** 来源绑定的平台：映射包里写了平台的用它，否则按集成标识对上标准平台（meta-ads → meta），都对不上是 unknown（前后端共用） */
+export function sourcePlatform(s: { integration: string; pack?: { platform: Platform } }): Platform {
+  if (s.pack?.platform) return s.pack.platform;
+  const hit = (Object.entries(STANDARD_PLATFORMS) as [Platform, { slug: string }][]).find(([, v]) => v.slug === s.integration);
+  return hit ? hit[0] : "unknown";
+}

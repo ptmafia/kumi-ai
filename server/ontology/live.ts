@@ -21,7 +21,7 @@ import { maskRecord, isPiiProperty } from "../../shared/ontology/pii.ts";
 import { whereConditions, matchCondition, type Condition } from "../../shared/ontology/where.ts";
 import { addDays, chunkRange, inRange, localDate, rangeDays, type DateRange } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
-import { STANDARD_PLATFORMS, standardAction } from "../../shared/ontology/standard-actions.ts";
+import { sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
 import type { ObjectTypeDef, Platform, PropertyDef, SourceBinding } from "../../shared/ontology/types.ts";
@@ -107,11 +107,7 @@ export type LiveQuery = {
 /** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状） */
 export const connectUrlOf = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
 
-export function platformOf(s: SourceBinding): Platform {
-  if (s.pack?.platform) return s.pack.platform;
-  const hit = (Object.entries(STANDARD_PLATFORMS) as [Platform, { slug: string }][]).find(([, v]) => v.slug === s.integration);
-  return hit ? hit[0] : "unknown";
-}
+export const platformOf = (s: SourceBinding): Platform => sourcePlatform(s);
 
 /** 来源类型或 400（人工维护的类型走 stored） */
 export function liveTypeOrFail(rt: OntologyRuntime, type: string): ObjectTypeDef {

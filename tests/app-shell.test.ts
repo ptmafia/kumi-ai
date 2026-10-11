@@ -132,6 +132,13 @@ test("K-31：「等你确认」通知的文案与去处（回到会话）", asyn
   assert.deepEqual(notificationTarget(n), { name: "chat", sessionId: "session_1" });
 });
 
+test("「等你确认」通知（N9a-2）：带工具名时，认得的工具按界面语言写名字（不用服务端存的中文标签）；认不出的照用", async () => {
+  const { notificationText } = await import("../src/app/notifications.ts");
+  const n = (data: Record<string, unknown>) => ({ kind: "approval_pending" as any, actorName: "", data: { assetKind: "conversation", ...data }, assetId: "session_1", assetAvailable: true }) as any;
+  assert.equal(notificationText(n({ name: "SERVER_LABEL", tool: "save_ontology" })), "有一个操作在等你确认：保存本体变更");
+  assert.equal(notificationText(n({ name: "Ptengine · 查询", tool: "int_abcdefgh12_query" })), "有一个操作在等你确认：Ptengine · 查询");
+});
+
 test("K-38：「请你开启做应用需要的设置」通知去设置页", async () => {
   const { notificationText, notificationTarget } = await import("../src/app/notifications.ts");
   const n = { kind: "setup_request" as any, actorName: "佐藤 健", data: { topic: "apps", settings: "sandbox" }, assetId: null, assetAvailable: false };

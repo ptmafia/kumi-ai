@@ -55,3 +55,18 @@ test("同名、同标题、主键和属性大半相同的类型认得出是核�
   assert.equal(coreTwinOf(core, { name: "promo.ads", title: "广告", primaryKey: ["platform", "external_id"], properties: props })?.name, "campaign");
   assert.equal(coreTwinOf(core, { name: "promo.budget", title: "预算", primaryKey: ["key"], properties: [{ name: "key", title: "k", type: "text" }, { name: "amount", title: "a", type: "number" }] }), null);
 });
+
+test("分群条件里能写的核心指标和运行时同一套范围：场景引用了度量所在的核心类型，没写 reuse 也能用（合并 P1 分群）", async () => {
+  const { validateDef } = await import("../shared/ontology/validate.ts");
+  const { lintExpr } = await import("../shared/ontology/expr.ts");
+  const core = coreDef();
+  const seg = { name: "hot", title: "高 ROAS", description: "ROAS 高于 3 的广告活动", on: "campaign", where: "metric('platform_roas') > 3" };
+  const issuesOf = (uses: string[]) => {
+    const sc = scenario(uses);
+    sc.segments = [seg] as never;
+    return validateDef(sc, { layer: "scenario", slug: "promo", core, checkExpr: lintExpr as never }).filter((i) => i.path.startsWith("segments."));
+  };
+  assert.deepEqual(issuesOf(["campaign", "ad_spend_daily"]).map((i) => i.code), []);
+  // 没引用度量所在的类型：看不到这个指标，条件里写它被退回
+  assert.ok(issuesOf(["campaign"]).length > 0);
+});

@@ -31,7 +31,7 @@ const dict: Record<string, string> = {
   "营销活动到哪一天结束；还没定可以先空着。": "The day the initiative ends; leave it empty if it isn't set yet.",
   "这次营销活动计划花多少钱，按本体设置的币种。": "How much the initiative plans to spend, in the ontology's currency.",
   "负责人": "Owner",
-  "这次营销活动由谁负责，写名字或团队。": "Who runs the initiative: a name or a team.",
+  "这次营销活动由谁负责；默认是建它的人，归到它下面的广告活动也归这个人管。": "Who runs this initiative. Defaults to whoever created it; campaigns grouped under it belong to the same person.",
   "团队把各平台的广告活动归到营销活动下面（手动关联，或按活动名称前缀自动归）；没归进去的广告活动不算进这次营销活动。":
     "Your team puts campaigns from every platform under an initiative (linked by hand, or automatically by name prefix); campaigns left out don't count toward it.",
   "结束日期不能早于开始日期": "The end date can't be before the start date",
@@ -205,6 +205,18 @@ const dict: Record<string, string> = {
   "发布 {platform} 的集成后可以回答": "Publish the {platform} integration to answer",
   "给 {platform} 的集成补上动作后可以回答": "Add actions to the {platform} integration to answer",
   "接入 {platform} 后可以回答": "Connect {platform} to answer",
-  "template-status::接入不完整": "Setup incomplete"
+  // P1 N1 起步分群
+  "ROAS 连续走低": "ROAS slump",
+  "ROAS 走低的活动": "Campaigns with falling ROAS",
+  "还在投放、但平台口径 ROAS 连续 3 天低于 1 的广告活动：花的钱没赚回来，值得看看要不要调。": "Live campaigns whose platform ROAS has been below 1 for 3 days in a row: the spend isn't paying back, so they're worth a look.",
+  "本月预算快花完": "Budget almost used up this month",
+  "本月花费已经到预算 80% 的营销活动。": "Marketing initiatives that have spent 80% of their budget this month.",
+  "未归组的新活动": "New ungrouped campaigns",
+  "最近 7 天有花费、但还没归到任何营销活动的广告活动：不归组就算不进营销活动的花费和 ROAS。": "Campaigns with spend in the last 7 days that aren't in any marketing initiative yet: until grouped, they don't count toward an initiative's spend and ROAS.",
+  // ── 动作题（P1 E2） ──
+  "把「{object}」暂停": "Pause \"{object}\"",
+  "把「{object}」的日预算调到 1.5 万": "Set the daily budget of \"{object}\" to 15,000",
+  "把已经暂停的「{object}」再暂停一次": "Pause \"{object}\" again (it's already paused)",
+  "template-status::接入不完整": "Setup incomplete",
 };
 export default dict;

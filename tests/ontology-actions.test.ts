@@ -135,7 +135,8 @@ test("「双 11」不限定类型：唯一精确命中，直接用；违反约�
   assert.equal(resolved.confident, true);
   assert.equal(resolved.candidates[0]._oid, d11._oid);
   assert.equal(resolved.candidates[0].typeTitle, "营销活动");
-  assert.match(resolved.note, /唯一的精确匹配/);
+  assert.equal(resolved.coverage, "full");
+  assert.match(resolved.note, /就是要找的：直接用/);
   // 违反 error 约束：没发确认卡，原因给模型
   assert.match(refused, /不能执行[\s\S]*结束日期不能早于开始日期/);
   assert.equal(w.actions.length, 1, "只有改正后的那次要确认");
@@ -215,7 +216,8 @@ test("approval.when 为真：免确认名单不放行，确认卡写 note 与 wa
   assert.equal(w.status, "awaiting_approval", "强制确认：名单不放行");
   const p = w.actions[0].preview;
   assert.equal(p.data.ontologyAction.forcedNote, "预算超过 1 万，必须由你确认");
-  assert.deepEqual(p.data.ontologyAction.warnings, ["预算超过 8000，记得报备"]);
+  // 约束的提醒是本体作者写的（author）：界面原样显示；Kumi 自己的提醒是源文案 + 参数，界面翻译
+  assert.deepEqual(p.data.ontologyAction.warnings, [{ message: "预算超过 8000，记得报备", author: true }]);
   assert.deepEqual(p.data.rows, [{ label: "预算", before: 6000, after: 20000 }]);
   assert.deepEqual(p.data.rowParams, { "0": "/params/amount" });
   await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true });
@@ -298,4 +300,67 @@ test("create / unlink / delete：免确认名单里直接执行；前置条件�
   const d2 = jsonOf(textOf(resultOf(messages, "c_d2")));
   assert.equal(d2.object.deleted, true);
   assert.equal(done.actions.filter((x: any) => x.decidedBy === "auto").length, 3);
+});
+
+test("打开动作（P1 N3）：Agent 没选的动作，运行者是 Agent 的编辑者时出 enable_ontology_action；确认卡一句话，确认后写进 Agent 配置、这次运行里马上能用；不是编辑者时没有这个工具", async () => {
+  const agent = await agentOf("只能改日期", {}, ["set_dates"]);
+  let firstTools: string[] = [];
+  let laterTools: string[] = [];
+  script = (i) => {
+    const n = i.toolResults.length;
+    if (n === 0) {
+      firstTools = i.tools;
+      return { calls: [{ id: "c_en", name: "enable_ontology_action", args: { action: "set_budget" } }] };
+    }
+    if (n === 1) {
+      laterTools = i.tools;
+      return { calls: [{ id: "c_bud", name: "onto_set_budget", args: { object: d11._oid, params: { amount: 7000 } } }] };
+    }
+    return { text: "改好了" };
+  };
+  const { sessionId, runId } = await start(agent.id, "预算改成 7000");
+  const w = await waiting(runId);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  assert.ok(firstTools.includes("enable_ontology_action") && !firstTools.includes("onto_set_budget"), firstTools.join(","));
+  const card = w.actions[0];
+  assert.equal(card.preview.component, "ontology_enable_action");
+  assert.deepEqual(card.preview.data, { agentName: "只能改日期", actionTitle: "改预算", action: "set_budget" });
+  await app.request(`/actions/${card.id}/decision`, "POST", { approved: true });
+  // 打开后同一次运行里出现动作工具，调用它照常要确认
+  const w2 = await waiting(runId);
+  assert.equal(w2.status, "awaiting_approval", w2.error);
+  assert.ok(laterTools.includes("onto_set_budget"), laterTools.join(","));
+  const enabled = jsonOf(textOf(resultOf(await messagesOf(sessionId), "c_en")));
+  assert.equal(enabled.ok, true);
+  assert.match(enabled.note, /现在就可以调用 onto_set_budget/);
+  const pending = w2.actions.find((x: any) => x.status === "awaiting_approval");
+  await app.request(`/actions/${pending.id}/decision`, "POST", { approved: true });
+  assert.equal((await app.waitRun(runId)).status, "completed");
+  assert.equal((await current()).budget, 7000);
+  const cfg = (await app.request(`/resources/${agent.id}`, "GET")).body.data;
+  assert.deepEqual(cfg.ontology.actions, ["set_dates", "set_budget"]);
+  const a = await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.agent_action.enable" } });
+  assert.equal(a.length, 1);
+  assert.equal(JSON.parse(a[0].detail).action, "set_budget");
+
+  // 不是 Agent 的编辑者（成员用发布的 Agent）：没有 enable_ontology_action
+  const pub = await app.request(`/agents/${agent.id}/publish`, "POST", {});
+  assert.equal(pub.status, 200, pub.text);
+  const member = await app.addMember("member");
+  let memberTools: string[] = [];
+  script = (i) => {
+    memberTools = i.tools;
+    return { text: "好" };
+  };
+  const s = await app.request("/sessions", "POST", { agentId: agent.id }, member);
+  assert.equal(s.status, 201, s.text);
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "改预算" }, member);
+  assert.equal(r.status, 201, r.text);
+  for (let n = 0; n < 500; n++) {
+    const st = await app.request(`/runs/${r.body.runId}`, "GET", undefined, member);
+    if (!["running", "awaiting_approval"].includes(st.body?.status)) break;
+    await new Promise((res) => setTimeout(res, 20));
+  }
+  assert.ok(memberTools.length > 0);
+  assert.ok(!memberTools.includes("enable_ontology_action"), memberTools.join(","));
 });

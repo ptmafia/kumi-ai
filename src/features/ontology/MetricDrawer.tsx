@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Grain, MetricDef, OntologyDef } from "../../../shared/ontology/types.ts";
 import { loadVersions, tryMetric } from "./api";
@@ -40,6 +40,7 @@ import {
 import { Code, Say, TechDetails, UserText } from "./parts";
 import { measureSentence, metricFormula, metricGroupBy, metricSources } from "./readable";
 import { msg } from "../../../shared/i18n/index.ts";
+import { triggersPhrase } from "../../../shared/ontology/guidance-sentence.ts";
 import { ProblemNote } from "./ProblemNote";
 import type { MetricResult, Person, VersionEntry } from "./types";
 
@@ -105,6 +106,9 @@ export function MetricDrawer({
   const [groupBy, setGroupBy] = useState<string>(opts.dims.includes("platform") ? "platform" : NONE);
   const [grain, setGrain] = useState<string>(NONE);
   const [compare, setCompare] = useState<string>(NONE);
+  // 分群（P1 N1）：本体里圈的类型能按它分组的分群，试算时可以只算分群里的对象；没有就不出现
+  const segments = (def.segments ?? []).filter((s) => (m.dimensions ?? []).includes(s.on));
+  const [segment, setSegment] = useState<string>(NONE);
   const [source, setSource] = useState<"published" | "draft">(opened.published ? "published" : "draft");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MetricResult | null>(null);
@@ -128,6 +132,7 @@ export function MetricDrawer({
         ...(groupBy !== NONE ? { groupBy: [groupBy] } : {}),
         ...(grain !== NONE ? { grain } : {}),
         ...(compare !== NONE ? { compare: compare as "previous_period" | "counterpart" } : {}),
+        ...(segment !== NONE ? { filters: { segment } } : {}),
         ...(source === "draft" ? { draft: true } : {}),
       });
       setResult(r);
@@ -140,6 +145,7 @@ export function MetricDrawer({
   };
   const nameOf = (id: string) => (id === "system" ? t("系统") : (people.find((p) => p.id === id)?.name ?? ""));
   const dimLabel = (d: string) => dimensionLabel(def, core, m, d);
+  const guidance = (def.guidance ?? []).filter((g) => g.metric && (g.metric === opened.name || g.metric === m.name));
   const counterpartTitle = m.counterpart ? metricDefOf(def, core, m.counterpart)?.def.title || m.counterpart : "";
   const cur = result?.currency ?? m.currency;
   const fmt = (v: number | null | undefined, currency?: string) => formatMetricValue(v, result?.metric.format ?? m.format, currency ?? cur);
@@ -258,6 +264,28 @@ export function MetricDrawer({
                 </dd>
               </>
             )}
+            {/* 挂在这个指标上的说明（P1 E3）：取数时随结果给 Agent；有触发词的写明问到什么时提醒 */}
+            {guidance.length > 0 && (
+              <>
+                <dt className="text-ink-3">{t("说明")}</dt>
+                <dd className="m-0 flex min-w-0 flex-col gap-0.5" data-ontology-metric-guidance>
+                  {guidance.map((g) => {
+                    const tp = triggersPhrase(g.triggers, locale());
+                    return (
+                      <span key={g.name}>
+                        <span data-user-content>{g.text}</span>
+                        {tp && (
+                          <span className="text-caption text-ink-3">
+                            {" · "}
+                            <Say p={tp} />
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </dd>
+              </>
+            )}
           </dl>
         </section>
 
@@ -313,6 +341,14 @@ export function MetricDrawer({
                         <Input type="date" className="h-8 w-38" value={to} onChange={(e) => setTo(e.target.value)} />
                       </label>
                     </>
+                  )}
+                  {segments.length > 0 && (
+                    <Pick
+                      label={t("分群")}
+                      value={segment}
+                      onChange={setSegment}
+                      options={[{ value: NONE, label: t("不限") }, ...segments.map((s) => ({ value: s.name, label: <span data-user-content>{s.title}</span> }))]}
+                    />
                   )}
                   {opts.dims.length > 0 && (
                     <Pick

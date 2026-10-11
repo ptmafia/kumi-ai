@@ -13,13 +13,14 @@ import { fail, resource, type Context } from "../store";
 import { translate, msg, type Locale } from "../../shared/i18n/index.ts";
 import type { ChecklistItem } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
-import { BENCHMARK_GATE, ratePct } from "../../shared/ontology/answerability.ts";
+import { BENCHMARK_GATE, BENCHMARK_MAX, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
 import { GATE_PLATFORM, benchmarkStatus, mergeBenchmarkCases, normalizeBenchmarkRefs, saveBenchmarkQuestions, storedBenchmarkCases } from "./benchmark.ts";
 import { sessionScenario } from "./build/session-build.ts";
 import { ontologyLinks, wrapUpText } from "./build/links.ts";
 import { getOntology, ontologyData } from "./defs.ts";
+import { compareStatus } from "./compare.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { buildStateOf, pendingLine, scratchStepOf } from "../../shared/ontology/build/progress.ts";
 import { runOf } from "../engine/run-context";
@@ -46,6 +47,10 @@ export const ITEM_RECONCILE_NONE = msg("还没和平台对账");
 export const ITEM_RECONCILE_GATE = msg("共享核心对账超出容差不能发布：先找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
 export const ITEM_RECONCILE_STALE = msg("对账之后定义又改过，发布前再对一次");
 export const ITEM_PENDING = msg("暂定的是：{items}");
+/** save_benchmark_questions 的结果句子（P1 E5）：去重与超过上限时挑掉的题 */
+export const SAVED_NOTE = msg("保存了 {count} 道基准问题");
+export const SAVED_NOTE_DUPLICATES = msg("保存了 {count} 道，去掉了 {removed} 道重复的");
+export const SAVED_NOTE_DROPPED = msg("基准问题最多 {max} 道，按话题挑了 {max} 道，没保存的：{questions}");
 
 export type OntologyChecks = {
   ok: boolean;
@@ -65,7 +70,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const check = await publishCheck(ctx, a.id);
   const bench = await benchmarkStatus(ctx, a.id, { draft: true });
   const r = bench.answerability;
-  const own = (code: string) => code.startsWith("benchmark") || code === "reconcile_out";
+  const own = (code: string) => code.startsWith("benchmark") || code === "reconcile_out" || code.startsWith("compare_");
   const problems = check.problems.filter((p) => !own(p.code)).map((p) => tr(p.message, p.params));
   const warnings = check.warnings.filter((w) => !own(w.code)).map((w) => tr(w.message, w.params));
   const items: ChecklistItem[] = [];
@@ -95,6 +100,12 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
       const detail = [out.length ? tr(ITEM_RECONCILE_GATE) : "", stale ? tr(ITEM_RECONCILE_STALE) : ""].filter(Boolean).join(tr("；"));
       items.push({ id: "reconcile", text: reconcileLine(rec, locale), ...(detail ? { detail } : {}), severity: out.length ? "high" : stale ? "medium" : "low" });
     }
+  }
+  // 改前改后（P1 E2）：草稿里有口径 / 动作改动时一行，和评审卡、发布对话框同一个句子
+  const cmp = await compareStatus(ctx, a.id, locale).catch(() => null);
+  if (cmp?.needed && cmp.line) {
+    const g = check.problems.find((p) => p.code.startsWith("compare_")) ?? check.warnings.find((w) => w.code.startsWith("compare_"));
+    items.push({ id: "compare", text: cmp.line, ...(g ? { detail: tr(g.message, g.params).slice(0, 300) } : {}), severity: cmp.bad ? (layer === "core" ? "high" : "medium") : cmp.status === "done" || cmp.status === "none" ? "low" : "medium" });
   }
   // 用户选了「先按推荐，之后再看」的决定（update_build_progress 记的 pending）
   const state = buildStateOf(build);
@@ -140,6 +151,17 @@ const questionParams = Type.Object({
     ),
   ),
   needsStored: Type.Optional(Type.Boolean({ description: "要先同意存储数据才能回答（跨来源、我方口径、多跳关系）：不算进可答率" })),
+  expectedAction: Type.Optional(
+    Type.Object(
+      {
+        action: Type.String({ maxLength: 200, description: "期望准备的本体动作名，例如 pause_campaign" }),
+        object: Type.Optional(Type.String({ maxLength: 200, description: "要操作的对象的标题，例如「春季拉新 A」" })),
+        params: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "期望的参数，例如 { daily_budget: 15000 }" })),
+        refused: Type.Optional(Type.Boolean({ description: "期望被前置条件拦下（例如暂停一个已经暂停的活动）" })),
+      },
+      { description: "动作题（改前改后用来回归动作）：期望 Agent 准备哪个动作；评估里动作只记录不执行" },
+    ),
+  ),
   id: Type.Optional(Type.String({ maxLength: 64, description: "改已有的题时带上它的 id" })),
 });
 const saveParams = Type.Object({
@@ -165,6 +187,7 @@ async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
     ontologyRefs: { types: q.types ?? [], metrics: q.metrics ?? [] },
     ...(q.expectedMetrics?.length ? { expectedMetrics: q.expectedMetrics } : {}),
     ...(q.needsStored ? { needsStored: true } : {}),
+    ...(q.expectedAction ? { expectedAction: q.expectedAction } : {}),
   }));
   return { ref: stored.id, name: stored.name, incoming, ...mergeBenchmarkCases(stored.cases, incoming, { replace: p?.replace === true, remove: p?.remove }) };
 }
@@ -230,7 +253,9 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
       description:
         "第 8 步：保存这个本体的基准问题（存进「{本体名} · 基准问题」评估集，没有就建；每个场景有自己的一套）。默认追加：已有的题不动，同一句话或带 id 的题是改那一道；" +
         "要删题写 remove（题的 id 或原话），整套换掉写 replace: true——都会先请用户确认，确认卡上写明会删掉几道。先让用户整批勾选（ask_user 多选），再保存。" +
-        "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored。保存后调 run_ontology_checks。",
+        "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored；" +
+        "本体有动作时加 1–3 道动作题（「把春季拉新 A 暂停」），写 expectedAction（期望被前置条件拦下的标 refused），改动作时改前改后靠它回归。" +
+        "只差大小写、全角半角、空白或句末标点的题算同一道，只留一道（用户写过、改过的优先）；最多 30 道，超过时按话题挑。结果的 note 用一句话告诉用户。保存后调 run_ontology_checks。",
       parameters: saveParams,
       executionMode: "sequential",
       async execute(_id, p: SaveArgs, _u, t, _inv, context) {
@@ -247,10 +272,17 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         if (norm.problems.length) throw new Error(`基准问题的引用对不上本体，没有保存：\n${norm.problems.slice(0, 15).join("\n")}\n改好 types / metrics 后重新提交（默认是追加：只交要加或要改的题）。`);
         // 按引用改好的题再合并一次（追加；replace / remove 已经在确认卡上让用户看过要删掉的）
         const merged = mergeBenchmarkCases((await storedBenchmarkCases(asUser(t.ctx), plan.ref)).cases, norm.cases as never, { replace: p.replace === true, remove: p.remove });
-        const saved = await saveBenchmarkQuestions(asUser(t.ctx), plan.ref, merged.cases, localeOf(t));
+        const locale = localeOf(t);
+        // 写入时再去重、超过上限按话题挑（P1 E5）；构建助手写的题记来源 generated
+        const saved = await saveBenchmarkQuestions(asUser(t.ctx), plan.ref, merged.cases, locale, { origin: "generated" });
         const st = await benchmarkStatus(asUser(t.ctx), plan.ref, { draft: true });
+        const note = [
+          translate(locale, saved.removedDuplicates ? SAVED_NOTE_DUPLICATES : SAVED_NOTE, { count: saved.count, removed: saved.removedDuplicates }),
+          ...(saved.dropped.length ? [translate(locale, SAVED_NOTE_DROPPED, { max: BENCHMARK_MAX, questions: saved.dropped.map((x) => `「${x}」`).join("、") })] : []),
+        ].join(locale === "en" ? ". " : "。");
         return kit.textResult({
           ...saved,
+          note,
           ontology: { id: plan.ref, name: plan.name },
           added: merged.added,
           updated: merged.updated,

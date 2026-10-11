@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, Bookmark, BookmarkCheck, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
-import { isReviewableCard } from "../../../shared/reviews";
+import { isReviewableCard, isServerReviewCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
 import type { CardAction, CardDetails, CardSourceInfo, CardType, ChannelWarning } from "../../../shared/cards/types";
 import type { BodyProps } from "./bodies/props";
@@ -16,6 +16,7 @@ import { GoogleAdBody } from "./bodies/GoogleAd";
 import { EmailBody } from "./bodies/Email";
 import { ChannelPostBody } from "./bodies/ChannelPost";
 import { OntologyChangesBody } from "./bodies/OntologyChanges";
+import { OntologyActionBody } from "./bodies/OntologyAction";
 import { useCardEnv } from "./CardImage";
 import { warningText } from "./warnings";
 import { go } from "@/app/useRoute";
@@ -44,10 +45,16 @@ export const CARD_BODIES: { [K in CardType]: ComponentType<BodyProps<K>> } = {
   email: EmailBody,
   channel_post: ChannelPostBody,
   ontology_changes: OntologyChangesBody,
+  ontology_action: OntologyActionBody,
 };
 
 /** 服务端生成的卡片：标题、按钮文字按当前界面语言 */
-function localizeServerCard(card: CardDetails["card"]): CardDetails["card"] {
+export function localizeServerCard(card: CardDetails["card"]): CardDetails["card"] {
+  if (card.type === "ontology_action") {
+    const d = card.data as { title?: string; objectTitle?: string };
+    if (!d.title) return card;
+    return { ...card, title: d.objectTitle ? t("{action}「{object}」", { action: d.title, object: d.objectTitle }) : d.title };
+  }
   if (card.type !== "ontology_changes") return card;
   const d = card.data as { ontologyName?: string };
   return { ...card, title: t("本体变更 · {name}", { name: d.ontologyName ?? "" }), actions: card.actions.map((a) => (a.kind === "review" ? { ...a, label: t("发起评审") } : a)) };
@@ -91,7 +98,8 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
   const save = () => (saved ? onSave?.() : setNaming(true));
   const Body = CARD_BODIES[card.type] as ComponentType<BodyProps>;
   const warnAt = useMemo(() => warnLookup(card.warnings), [card.warnings]);
-  const canReview = !!onRequestReview && isReviewableCard(card.type);
+  // 只能由服务端发起评审的卡片（本体动作：通过会执行）不在卡片上再发起
+  const canReview = !!onRequestReview && isReviewableCard(card.type) && !isServerReviewCard(card.type);
   const actions = card.actions.filter((a) => (a.kind !== "review" || canReview) && (a.kind !== "reply" || !readOnly) && (a.kind !== "save" || !!onSave));
   const run = async (a: CardAction) => {
     if (a.kind === "save") return save();

@@ -752,8 +752,19 @@ try {
     if ((await hero()).action !== "publish") errors.push("[J9] 全部通过后主按钮应变回检查并发布");
     await page.locator("[data-ontology-next-publish]").click();
     await page.locator("[data-ontology-publish-headline]").waitFor({ timeout: 15000 });
+    // 新加的指标进了评审（P1 E2）：后台比较改前改后，比完前发布按钮写「正在比较改前改后（约 N 分钟）」并等着；
+    // 打开发布对话框就跳过 60 秒防抖立即开始，比完自动刷新——用户什么都不用点（不加步数、不加点击）
+    const confirm = page.locator("[data-ontology-publish-confirm]");
+    const waiting = await confirm.innerText();
+    const t0 = Date.now();
+    if (await confirm.isDisabled()) {
+      if (!/正在比较改前改后/.test(waiting)) errors.push(`[J9] 发布按钮不可点却没写正在比较：${waiting}`);
+      await page.locator("[data-ontology-publish-confirm]:not([disabled])").waitFor({ timeout: 300_000 });
+    }
+    notes.push(`发布 v2 前等改前改后：${Math.round((Date.now() - t0) / 1000)} 秒（按钮：${waiting}）`);
+    notes.push(`发布 v2 的改前改后：${await page.locator("[data-ontology-compare]").first().innerText().catch(() => "")}`);
     await allViewports("J09b-发布确认-v2");
-    await page.locator("[data-ontology-publish-confirm]").click();
+    await confirm.click();
     await page.getByText("已发布 v2").first().waitFor({ timeout: 15000 });
   });
 

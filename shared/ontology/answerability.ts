@@ -17,13 +17,92 @@ import { isMetricReuse, ONTO_NAME, type MetricDef, type OntologyDef } from "./ty
 /** 发布门槛：共享核心可答率至少 80%（设计 §9 Q17） */
 export const BENCHMARK_GATE = 0.8;
 
+/** 基准题的来源（P1 E5）：user = 人写的；history = 从真实提问里挑的；generated = 构建助手生成的。去重时 user > history > generated */
+export const BENCHMARK_ORIGINS = ["user", "history", "generated"] as const;
+export type BenchmarkOrigin = (typeof BENCHMARK_ORIGINS)[number];
+/** 动作题（P1 E2）：期望 Agent 准备哪个动作；refused = 期望拒绝 */
+export type ExpectedAction = { action: string; object?: string; params?: Record<string, unknown>; refused?: boolean };
+
 export type BenchmarkCase = {
   id: string;
   input: string;
   ontologyRefs?: { types: string[]; metrics: string[] };
   expectedMetrics?: { metric: string }[];
   needsStored?: boolean;
+  origin?: BenchmarkOrigin;
+  expectedAction?: ExpectedAction;
 };
+/** 基准题最多几道（P1 E5） */
+export const BENCHMARK_MAX = 30;
+/** 改前改后一次最多比几道（P1 E2） */
+export const COMPARE_CASES_MAX = 20;
+
+/** 句末标点（benchmarkKey 去掉） */
+const TRAILING_PUNCT = /[。？！?!.．…~～]+$/u;
+/**
+ * 基准题的去重键（P1 E5；使用缺口的 asked 行也用它）：NFKC → 小写 → 去首尾空白、连续空白合一 → 去句末标点。
+ * 「上周 ROAS 多少？」与「上周 roas 多少」是同一道题。
+ */
+export function benchmarkKey(input: string): string {
+  return String(input ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(TRAILING_PUNCT, "")
+    .trim();
+}
+
+/** 来源的优先级（数小的优先）；没写来源的当作人写的（评估集界面里加的题不带来源） */
+const originRank = (c: BenchmarkCase): number => BENCHMARK_ORIGINS.indexOf(c.origin ?? "user");
+
+/**
+ * 去重（P1 E5，设计 §12.5）：benchmarkKey 相同的题只留一道——按来源 user > history > generated 留，同级留先写的。
+ * kept 保持原顺序；removed 是去掉的题。
+ */
+export function dedupeCases<T extends BenchmarkCase>(cases: T[]): { kept: T[]; removed: T[] } {
+  const best = new Map<string, number>();
+  cases.forEach((c, i) => {
+    const k = benchmarkKey(c.input);
+    const j = best.get(k);
+    if (j === undefined || originRank(c) < originRank(cases[j]!)) best.set(k, i);
+  });
+  const keep = new Set(best.values());
+  return { kept: cases.filter((_, i) => keep.has(i)), removed: cases.filter((_, i) => !keep.has(i)) };
+}
+
+/** 题的话题：排序后的 ontologyRefs.metrics + 「|」 + 排序后的 types */
+export function benchmarkTopic(c: BenchmarkCase): string {
+  return [...(c.ontologyRefs?.metrics ?? [])].sort().join(",") + "|" + [...(c.ontologyRefs?.types ?? [])].sort().join(",");
+}
+
+/**
+ * 多样性挑选（P1 E5，设计 §12.5）：超过 max 时按话题轮流挑——话题按题数降序（同数按先出现的），
+ * 每轮每个话题取一道，话题内按来源优先级、再按原顺序。返回的题保持原顺序。
+ */
+export function pickDiverse<T extends BenchmarkCase>(cases: T[], max: number): T[] {
+  if (cases.length <= max) return [...cases];
+  const topics = new Map<string, number[]>();
+  cases.forEach((c, i) => {
+    const t = benchmarkTopic(c);
+    topics.set(t, [...(topics.get(t) ?? []), i]);
+  });
+  const queues = [...topics.values()]
+    .sort((a, b) => b.length - a.length || a[0]! - b[0]!)
+    .map((q) => q.sort((a, b) => originRank(cases[a]!) - originRank(cases[b]!) || a - b));
+  const picked = new Set<number>();
+  for (let round = 0; picked.size < max; round++) {
+    let any = false;
+    for (const q of queues) {
+      if (round >= q.length) continue;
+      any = true;
+      picked.add(q[round]!);
+      if (picked.size >= max) break;
+    }
+    if (!any) break;
+  }
+  return cases.filter((_, i) => picked.has(i));
+}
 /** 指标能不能算（publish.ts metricAvailability 的结果）；needsStorage = 只差「先同意存储数据」 */
 export type MetricAvailabilityMap = Record<string, { live: boolean; reason?: string; needsStorage?: boolean }>;
 export type BenchmarkReason = { message: string; params: Record<string, string | number> };

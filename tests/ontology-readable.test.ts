@@ -46,7 +46,7 @@ test("连线上的短句：包含多个 / 属于一个", () => {
 
 test("英文里不把中文的关系名拼进英文模板（M1-14）：关系名是中文时改用不带关系名的英文句子；英文关系名照用；中文界面不变", async () => {
   const { translate } = await import("../shared/i18n/index.ts");
-  const en = (p: { source: string; params: Record<string, string | number> }) => translate("en", p.source, p.params);
+  const en = (p: { source: string; params: Record<string, unknown> }) => translate("en", p.source, p.params as Record<string, string | number>);
   const ic = link("initiative_campaigns");
   const sc = link("spend_campaign");
   assert.equal(en(linkShort(ic, "en")), "has many");
@@ -191,4 +191,147 @@ test("补说明：列出缺业务说明的条目（带自动生成的参考句�
   assert.equal(next.links.find((x) => x.name === "initiative_campaigns")!.description, undefined, "空的不写");
   assert.equal(next.constraints.find((x) => x.name === "max_campaigns")!.description, "平台一次最多投 50 个");
   assert.equal(missingDescriptions(next).length, items.length - 2);
+});
+
+// ── 分群的一句话（P1 N1）：shared/ontology/readable.ts，三语 ──
+
+test("分群写成一句话：指标、连续天数、关系、负责人、属性；认不出时回退到说明", async () => {
+  const { segmentSentence } = await import("../shared/ontology/readable.ts");
+  const cat = { def: dtc, core: null };
+  const S = (where: string, extra: Record<string, unknown> = {}) => ({ name: "s", title: "分群", on: "campaign", where, ...extra });
+  const hp = S("metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000", { window: "last_7_days" });
+  assert.equal(segmentSentence(hp, cat), "最近 7 天 ROAS（平台口径）高于 3，并且最近 7 天花费高于 10,000 的广告活动");
+  assert.equal(segmentSentence(S("status == 'active' && daysInRow('platform_roas', '<', 1.5) >= 3"), cat), "状态是 active，并且 ROAS（平台口径）连续 3 天低于 1.5 的广告活动");
+  assert.equal(segmentSentence({ ...S("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget"), on: "marketing_initiative" }, cat), "预算大于 0，并且本月花费不低于预算的 80%的营销活动");
+  assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat), "还没归到任何营销活动的广告活动");
+  assert.equal(segmentSentence(S("owner == me()"), cat), "由我负责的广告活动");
+  assert.equal(segmentSentence(S("len(name) > 3", { description: "名字长的活动" }), cat), "名字长的活动");
+  assert.equal(segmentSentence(S("len(name) > 3"), cat), "按条件圈出的广告活动");
+  // 英文、日文
+  assert.equal(segmentSentence(hp, cat, "en"), "广告活动 where ROAS（平台口径） over last 7 days is above 3, and 花费 over last 7 days is above 10,000");
+  assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat, "en"), "广告活动 where not yet in any 营销活动");
+  // 界面模块设了 ui：日文里数字与单位之间是不换行空格
+  assert.equal(segmentSentence(hp, cat, "ja").replace(/\u00a0/g, " "), "過去 7 日間の ROAS（平台口径）が 3 を上回る、かつ過去 7 日間の花费が 10,000 を上回る广告活动");
+  assert.equal(segmentSentence(S("owner == me()"), cat, "ja"), "自分が担当する广告活动");
+});
+
+test("分群确认卡上能改的数字：每个和数字比较的阈值一项（标签是指标或属性），改了写回条件", async () => {
+  const { segmentKnobs, setSegmentNumber } = await import("../shared/ontology/readable.ts");
+  const cat = { def: dtc, core: null };
+  const seg = { on: "campaign", where: "metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000 && daysInRow('platform_roas', '<', 1.5) >= 3" };
+  const k = segmentKnobs(seg, cat);
+  assert.deepEqual(k.map((x) => [x.label, x.value]), [["ROAS（平台口径）", 3], ["花费", 10000], ["ROAS（平台口径）", 1.5], ["连续天数", 3]]);
+  const next = setSegmentNumber(seg.where, k[1], 20000);
+  assert.equal(next, "metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 20000 && daysInRow('platform_roas', '<', 1.5) >= 3");
+  assert.equal(setSegmentNumber(seg.where, k[2], 1.2), "metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000 && daysInRow('platform_roas', '<', 1.2) >= 3");
+  // 认不出的写法没有能改的数字
+  assert.deepEqual(segmentKnobs({ on: "campaign", where: "len(name) > 3" }, cat), []);
+  // 用了不写期间的 metric()：期间可以改（window）
+  const { segmentUsesWindow } = await import("../shared/ontology/readable.ts");
+  assert.equal(segmentUsesWindow(seg.where), true);
+  assert.equal(segmentUsesWindow("metric('spend', 'this_month') > 1"), false);
+});
+
+test("确认卡改阈值：writeKnobs 按原位置写回，readKnobs 读回现在的值；条件被改成别的时读不回", async () => {
+  const { segmentKnobs, writeKnobs, readKnobs } = await import("../shared/ontology/readable.ts");
+  const where = "metric('platform_roas') > 3 && metric('spend') > 10000";
+  const k = segmentKnobs({ on: "campaign", where }, { def: dtc, core: null });
+  const next = writeKnobs(where, k, [2.5, 800]);
+  assert.equal(next, "metric('platform_roas') > 2.5 && metric('spend') > 800");
+  assert.deepEqual(readKnobs(where, k, next), [2.5, 800]);
+  assert.deepEqual(readKnobs(where, k, where), [3, 10000]);
+  assert.equal(readKnobs(where, k, "status == 'x'"), null);
+});
+
+// ── 自动规则（P1 N7）：ruleSentence 四种条件、三种响应、检查时间、额度；三语；句子里能改的数字 ──
+test("自动规则的一句话：四种条件 × 三种响应 × 检查时间（中文）", async () => {
+  const { ruleSentence, ruleKnobs, applyRuleNumbers } = await import("../shared/ontology/rules.ts");
+  const cat = { def: { ...dtc, segments: [{ name: "roas_slump", title: "ROAS 连续走低", on: "campaign", where: "daysInRow('platform_roas', '<', 1.5) >= 3" }], actions: [{ name: "pause_campaign", title: "暂停广告活动", kind: "integration", op: "update", on: "campaign", parameters: { type: "object" } }] } as unknown as OntologyDef, core: null };
+  const where = { where: "daysInRow('platform_roas', '<', 1.5) >= 3", type: "campaign" };
+  assert.equal(
+    ruleSentence({ when: where, then: [{ notify: ["owner"] }, { agent: "a1", ask: "看看原因" }] }, cat, "zh", { agent: () => "投放分析" }),
+    "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知负责人，并请「投放分析」分析：看看原因（每天最多 3 次）。",
+  );
+  assert.equal(ruleSentence({ when: { segment: "roas_slump", on: "enter" }, check: "daily@08:30", then: [{ notify: ["creator"] }] }, cat, "zh"), "每天 08:30 检查：当广告活动进入「ROAS 连续走低」时，通知我。");
+  assert.equal(ruleSentence({ when: { segment: "roas_slump", on: "leave" }, then: [{ notify: ["creator"] }] }, cat, "zh", { creator: "Yuki" }), "每天 09:00 检查：当广告活动离开「ROAS 连续走低」时，通知 Yuki。");
+  assert.equal(ruleSentence({ when: { metric: { name: "spend", period: "today", op: ">=", value: 8000 } }, check: "hourly", then: [{ notify: ["creator"] }] }, cat, "zh"), "每小时检查：当今天花费不低于 8,000 时，通知我。");
+  assert.equal(ruleSentence({ when: { gap: { min: 1 } }, then: [{ notify: ["ontology_owner"] }] }, cat, "zh"), "每天 09:00 检查：当本体出现新的待处理时，通知本体负责人。");
+  assert.equal(
+    ruleSentence({ when: where, then: [{ notify: ["owner"] }, { action: "pause_campaign", mode: "prepare" }, { action: "pause_campaign", mode: "auto" }] }, cat, "zh"),
+    "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知负责人，准备好「暂停广告活动」等你确认，并自动执行「暂停广告活动」（每次最多 5 个，每天最多 10 次）。",
+  );
+  // 句子里能改的数字：阈值、连续天数、检查时间
+  const knobs = ruleKnobs({ when: where }, cat, "zh");
+  assert.deepEqual(knobs.map((k) => [k.key, k.value]), [["where:0", 1.5], ["where:1", 3], ["time", "09:00"]]);
+  const next = applyRuleNumbers({ when: where }, cat, { "where:0": 1.2, "where:1": 4, time: "10:00" });
+  assert.deepEqual(next, { when: { where: "daysInRow('platform_roas', '<', 1.2) >= 4", type: "campaign" }, check: "daily@10:00" });
+  assert.deepEqual(applyRuleNumbers({ when: { metric: { name: "spend", period: "today", op: ">", value: 1 } } }, cat, { value: 9 }).when, { metric: { name: "spend", period: "today", op: ">", value: 9 } });
+  assert.throws(() => applyRuleNumbers({ when: where }, cat, { nope: 1 }));
+  assert.throws(() => applyRuleNumbers({ when: where }, cat, { time: "25:00" }));
+});
+
+test("自动规则的一句话：英文、日文", async () => {
+  const { ruleSentence } = await import("../shared/ontology/rules.ts");
+  const cat = { def: dtc, core: null };
+  const r = { when: { where: "daysInRow('platform_roas', '<', 1.5) >= 3", type: "campaign" }, then: [{ notify: ["owner"] }, { agent: "a1", ask: "look into it" }] };
+  const en = ruleSentence(r, cat, "en", { agent: () => "Ads analyst" });
+  const ja = ruleSentence(r, cat, "ja", { agent: () => "広告分析" });
+  assert.match(en, /^Checked daily at 09:00: /);
+  assert.match(en, /1\.5/);
+  // 类型、指标的标题是定义里写的（这份夹具是中文），框架文字不能漏翻
+  assert.doesNotMatch(en, /检查|通知|当|分析/);
+  assert.equal(en, "Checked daily at 09:00: when a 广告活动 matches: ROAS（平台口径） below 1.5 for 3 days in a row, notify the owner, and ask “Ads analyst” to analyze: look into it (up to 3 times a day).");
+  assert.match(ja, /^毎日 09:00 にチェック：/);
+  assert.match(ja, /広告分析/);
+});
+
+// ── N9a-2：确认卡上的句子落库成结构（{message, params}），显示时按界面语言翻；同一份结构三语都和直接生成的一样 ──
+
+test("分群句子、能改的阈值标签可以结构化：JSON 往返后按 zh / en / ja 显示，和直接按该语言生成的一样", async () => {
+  const { segmentSentence, segmentPhrase, segmentKnobs, segmentKnobsPhrase, toMsg, msgSay } = await import("../shared/ontology/readable.ts");
+  const cat = { def: dtc, core: null };
+  const S = (where: string, extra: Record<string, unknown> = {}) => ({ name: "s", title: "分群", on: "campaign", where, ...extra });
+  const segs = [
+    S("metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000", { window: "last_7_days" }),
+    S("status == 'active' && daysInRow('platform_roas', '<', 1.5) >= 3"),
+    { ...S("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget"), on: "marketing_initiative" },
+    S("!exists(link.initiative_campaigns) || owner == me()"),
+    S("status in ['active', 'paused'] && name != null"),
+    S("len(name) > 3"),
+  ];
+  for (const seg of segs) {
+    const wire = JSON.parse(JSON.stringify(toMsg(segmentPhrase(seg, cat))));
+    assert.equal(typeof wire.message, "string");
+    for (const lang of ["zh", "en", "ja"] as const) assert.equal(msgSay(wire, lang), segmentSentence(seg, cat, lang), `${seg.where} · ${lang}`);
+  }
+  const seg = S("metric('platform_roas') > 3 && daysInRow('platform_roas', '<', 1.5) >= 3");
+  const knobs = JSON.parse(JSON.stringify(segmentKnobsPhrase(seg, cat).map((k) => ({ ...k, label: toMsg(k.label) }))));
+  for (const lang of ["zh", "en", "ja"] as const)
+    assert.deepEqual(knobs.map((k: any) => msgSay(k.label, lang)), segmentKnobs(seg, cat, lang).map((k) => k.label));
+  assert.equal(msgSay(knobs[2].label, "en"), "Days in a row");
+});
+
+test("自动规则的一句话与能改的数字可以结构化（N9a-2）：JSON 往返后三语和直接生成的一样（含英文里类型名首字母小写）", async () => {
+  const { ruleSentence, rulePhrase, ruleKnobs, ruleKnobsPhrase } = await import("../shared/ontology/rules.ts");
+  const { toMsg, msgSay } = await import("../shared/ontology/readable.ts");
+  const cat = { def: { ...dtc, segments: [{ name: "roas_slump", title: "ROAS 连续走低", on: "campaign", where: "daysInRow('platform_roas', '<', 1.5) >= 3" }], actions: [{ name: "pause_campaign", title: "暂停广告活动", kind: "integration", op: "update", on: "campaign", parameters: { type: "object" } }] } as unknown as OntologyDef, core: null };
+  const where = { where: "daysInRow('platform_roas', '<', 1.5) >= 3", type: "campaign" };
+  const names = { agent: () => "投放分析", user: (id: string) => (id === "u2" ? "Yuki" : undefined), creator: "Nathan" };
+  const drafts: any[] = [
+    { when: where, then: [{ notify: ["owner", "creator", "u2"] }, { agent: "a1", ask: "看看原因" }] },
+    { when: { segment: "roas_slump", on: "leave" }, then: [{ notify: ["creator"] }], check: "daily@10:30" },
+    { when: { metric: { name: "spend", period: "today", op: ">", value: 1000 } }, then: [{ notify: ["creator"] }], check: "hourly" },
+    { when: { metric: { name: "spend", period: "last_7_days", op: "<", value: 5, of: "campaign", segment: "roas_slump" } }, then: [] },
+    { when: { gap: { min: 3 } }, then: [{ notify: ["ontology_owner"] }] },
+    { when: where, then: [{ notify: ["owner"] }, { action: "pause_campaign", mode: "prepare" }, { action: "pause_campaign", mode: "auto" }] },
+    { when: { where: "len(name) > 3", type: "campaign" }, then: [{ notify: ["owner"] }] },
+  ];
+  for (const r of drafts) {
+    const wire = JSON.parse(JSON.stringify(toMsg(rulePhrase(r, cat, names))));
+    for (const lang of ["zh", "en", "ja"] as const) assert.equal(msgSay(wire, lang), ruleSentence(r, cat, lang, names), `${JSON.stringify(r.when)} · ${lang}`);
+  }
+  for (const r of [drafts[0], drafts[2]]) {
+    const knobs = JSON.parse(JSON.stringify(ruleKnobsPhrase(r, cat).map((k) => ({ ...k, label: toMsg(k.label) }))));
+    for (const lang of ["zh", "en", "ja"] as const) assert.deepEqual(knobs.map((k: any) => msgSay(k.label, lang)), ruleKnobs(r, cat, lang).map((k) => k.label));
+  }
 });

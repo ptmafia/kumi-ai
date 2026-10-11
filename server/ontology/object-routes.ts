@@ -2,6 +2,7 @@
  * 本体实例与关系的接口（/api/ontology/objects、/api/ontology/links；计划 M1-5）。由 server/ontology/routes.ts 的 M1-5 段调用。
  * 权限按定义这个类型（或关系）的本体资产：查看权限能读、能导出；编辑权限能增删改。场景扩展属性的写入要场景的编辑权限。
  * 实例按已发布定义读写（loadInstanceRuntime）；只有人工维护（native）的类型能写。
+ * 负责人（P1 N2）：列表与单个实例带 owner（成员 id）与 _ownerVia；where 里可以写 { owner: "me" }；PUT /objects/:oid/owner 改负责人。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -16,9 +17,11 @@ import { OntoLinks, OntoObjects, OntoObjectVersions } from "../db/entities.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } from "./catalog.ts";
-import { assertPiiQuery, deleteObject, extensionProps, getObject, insertObject, queryObjects, scenarioOrFail, storedTarget, typeOrFail, updateObject } from "./objects.ts";
+import { assertPiiQuery, deleteObject, extensionProps, getObject, insertObject, queryObjects, scenarioOrFail, storedQuery, typeOrFail, updateObject } from "./objects.ts";
+import { attachOwnersForUi, setOwner } from "./owners.ts";
 import { link, linkOrFail, linksOf, unlink } from "./links.ts";
 import { columnTypeOf } from "./target.ts";
+import { segmentMembersCached, segmentWhere } from "./segments.ts";
 import "./instance-hooks.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -84,6 +87,14 @@ async function writable(ctx: Context, cat: Catalog, type: string, scenarioRef: s
 }
 
 export async function handleOntologyObjectsApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
+  // ── 负责人（P1 N2）──
+  // PUT /ontology/objects/:oid/owner { type, userId | null, ontology? }：编辑者随便改；成员只能改自己负责的或认领没人负责的
+  if (parts[1] === "objects" && parts.length === 4 && parts[3] === "owner" && method === "PUT") {
+    const b = parse(z.object({ type: z.string().min(1).max(120), userId: z.string().max(64).nullable(), ontology: z.string().max(80).optional() }), await h.json(req, 4000));
+    h.send(res, await setOwner(ctx, { type: b.type, objectId: decodeURIComponent(parts[2]).slice(0, 40), userId: b.userId, ...(b.ontology ? { ontologyId: b.ontology } : {}) }));
+    return true;
+  }
+
   // ── 实例 ──
   if (parts[1] === "objects" && parts.length >= 3) {
     const type = decodeURIComponent(parts[2]);
@@ -92,7 +103,16 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
     if (parts.length === 3 && method === "GET") {
       const { rt, cat } = await runtime(ctx);
       await readable(ctx, cat, type, scenarioRef);
-      h.send(res, await queryObjects(ctx, rt, type, { ...queryOf(url), scenario: scenarioRef }));
+      const q = queryOf(url);
+      // ?segment=<分群名>：只列这个分群里的对象（P1 N1；分群在定义这个类型的本体里）
+      const segment = url.searchParams.get("segment");
+      if (segment) {
+        const r = await segmentMembersCached(ctx, typeOrFail(cat, type).ontologyId, segment.slice(0, 120));
+        q.where = { ...(q.where ?? {}), ...segmentWhere(r) };
+      }
+      const page = await queryObjects(ctx, rt, type, { ...q, scenario: scenarioRef });
+      await attachOwnersForUi(ctx, rt, type, page.rows);
+      h.send(res, page);
       return true;
     }
     // POST /ontology/objects/:type { value, scenario? }
@@ -108,13 +128,15 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
       const { rt, cat } = await runtime(ctx);
       const { ct, scenario } = await readable(ctx, cat, type, scenarioRef);
       const q = queryOf(url);
+      const segment = url.searchParams.get("segment");
+      if (segment) q.where = { ...(q.where ?? {}), ...segmentWhere(await segmentMembersCached(ctx, ct.ontologyId, segment.slice(0, 120))) };
       const lang = requestLocale(req);
       const props = [...ct.def.properties, ...extensionProps(cat, scenario, ct.name)].filter((p) => !p.retired);
       const header = [...props.map((p) => p.title || p.name), translate(lang, "创建时间")];
       const lines: string[] = [];
-      const target = storedTarget(ctx, rt, type, scenarioRef);
-      assertPiiQuery(rt, type, { where: q.where, sort: q.sort }, scenarioRef);
-      for await (const r of scanRaw(target, { where: q.where, sort: q.sort }, EXPORT_MAX_ROWS))
+      const sq = await storedQuery(ctx, rt, type, q.where, { scenario: scenarioRef, via: "export" });
+      assertPiiQuery(rt, type, { where: sq.where, sort: q.sort }, scenarioRef);
+      for await (const r of scanRaw(sq.target, { where: sq.where, sort: q.sort }, EXPORT_MAX_ROWS))
         lines.push([...props.map((p) => displayValue({ type: columnTypeOf(p.type), options: p.options, currency: p.currency }, r[p.name])), new Date(r._createdAt).toISOString()].map(csvCell).join(","));
       await audit(ctx, "ontology.export", ct.ontologyId, { type: ct.name, rows: lines.length, ...(scenario ? { scenario: scenario.slug } : {}) });
       const body = "﻿" + header.map(csvCell).join(",") + "\r\n" + lines.map((l) => l + "\r\n").join("");
@@ -135,6 +157,7 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
         await readable(ctx, cat, type, scenarioRef);
         const o = await getObject(ctx, rt, oid, { scenario: scenarioRef });
         if (!o || o._type !== type) fail(404, "找不到这个实例", undefined, { code: "object_not_found" });
+        await attachOwnersForUi(ctx, rt, type, [o]);
         h.send(res, o);
         return true;
       }

@@ -1,0 +1,320 @@
+// 自动规则的对话入口（本体 P1 设计 §4.2；计划 N7）：说一句话 + 一张能试跑的确认卡。不加表单、不加页面。
+// - create_rule / update_rule（要确认，确认卡 ontology_rule：一句话、试跑、现在符合的、可改的数字 / 收件人 / 请 Agent 分析、费用与来源）；
+//   这两个工具一律要人确认（tc.forced：Solo 与免确认名单都不放行——规则会一直在后台跑）。
+// - pause_rule（要确认，卡上只有一句话）、list_rules（只读）。
+// - 谁有：绑定了本体的 Agent（运行者看得到绑定的本体）与本体构建助手；评估运行（基准问题评估 / 评估会话）一律没有或拒绝。
+// - 权限沿用 rules.ts：查看者只能建只提醒自己的；通知别人 / 请 Agent 分析 / 动作要编辑权限；自动执行还要动作标了 automatable。
+// - 确认时把卡上列出的「现在已经符合的」记成基线：不补发通知（Q12）。
+import { Type, type Static } from "typebox";
+import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { ApiError, fail, resource, type Context } from "../store";
+import { translate, type Locale } from "../../shared/i18n/index.ts";
+import type { AgentConfig } from "../../shared/types.ts";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import { ruleSentence, type RuleDraft, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
+import { repo } from "../db/data-source.ts";
+import { Sessions } from "../db/entities.ts";
+import { runOf } from "../engine/run-context";
+import { schedulerNow } from "../engine/scheduler.ts";
+import { CallRefused } from "../engine/approval";
+import { boundAgents, getOntology, resolveOntologyId } from "./defs.ts";
+import { unitOf } from "./runtime.ts";
+import { canNotifyOthers, checkRuleDraft, computeHits, createRule, getRule, rulesOf, setRuleStatus, updateRule, type RuleRecord } from "./rules.ts";
+import { previewBaseline, rulePreview } from "./rule-preview.ts";
+import type { OntologyToolKit } from "./tools.ts";
+import type { ToolContext } from "../engine/tools.ts";
+
+export const RULE_TOOL_LABELS = {
+  create_rule: "建自动规则",
+  update_rule: "改自动规则",
+  pause_rule: "暂停自动规则",
+  list_rules: "查看自动规则",
+} as const;
+export const RULE_TOOLS = Object.keys(RULE_TOOL_LABELS) as (keyof typeof RULE_TOOL_LABELS)[];
+
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
+const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
+const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.message, e.params) : e instanceof Error ? e.message : String(e));
+/** 自动规则会一直在后台跑：建、改都必须由人确认（Solo、免确认名单都不放行） */
+const ALWAYS_CONFIRM = "自动规则会在后台一直运行，建和改都要人确认";
+const DEFAULT_ASK = "看看原因，给出建议";
+
+async function isEvalSession(tc: ToolContext): Promise<boolean> {
+  const row = await repo(Sessions).findOne({ where: { id: tc.sessionId, workspaceId: tc.ctx.workspaceId }, select: { id: true, kind: true } });
+  return row?.kind === "eval";
+}
+
+// ---------------------------------------------------------------- 参数
+
+const whenSchema = Type.Unsafe<RuleWhen>({
+  type: "object",
+  description:
+    "触发条件，四种写一种：" +
+    "① 进入 / 离开一个已有分群 { segment: \"分群名\", on: \"enter\" | \"leave\" }；" +
+    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }；" +
+    "③ 一个数越过阈值 { metric: { name: \"指标名\", period: \"today\" | \"yesterday\" | \"last_7_days\" | \"this_month\" …, op: \">\" | \">=\" | \"<\" | \"<=\", value: 数字, of?: \"按哪个类型逐个看（不写 = 整体）\", segment?: \"只看这个分群\" } }；" +
+    "④ 本体出现新的待处理（Agent 答不上的叫法、缺的指标）{ gap: { min: 1 } }。",
+  properties: {
+    segment: { type: "string" },
+    on: { type: "string", enum: ["enter", "leave"] },
+    type: { type: "string" },
+    where: { type: "string" },
+    metric: { type: "object" },
+    gap: { type: "object" },
+  },
+});
+const thenSchema = Type.Unsafe<RuleThen[]>({
+  type: "array",
+  maxItems: 5,
+  description:
+    "满足条件时做什么（不写 = 只通知：能编辑本体的人默认通知负责人，其余只提醒自己）：" +
+    "{ notify: [\"owner\" | \"creator\" | \"ontology_owner\" | 成员 id] }（owner = 每个对象的负责人，没有负责人时发给创建者；creator = 提醒自己）；" +
+    "{ agent?: \"Agent id（不写 = 你自己）\", ask: \"让 Agent 做什么\" }（请 Agent 分析，每天最多 3 次，按 Agent 的模型计费）；" +
+    "{ action: \"动作名\", mode: \"prepare\" }（准备好动作等人确认）。只有用户明确要求、动作标了可自动执行时才写 mode: \"auto\"。",
+  items: { type: "object" },
+});
+const ruleFields = {
+  title: Type.Optional(Type.String({ maxLength: 80, description: "规则的短名（「ROAS 连续走低」）；不写用条件生成" })),
+  check: Type.Optional(Type.String({ description: "检查时间：daily@HH:mm（本体时区，默认 daily@09:00）；只有「今天」的整体指标可以 hourly" })),
+  limits: Type.Optional(Type.Object({ agentRunsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 3 })), actionsPerRun: Type.Optional(Type.Integer({ minimum: 0, maximum: 5 })), actionsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })) })),
+};
+const createParams = Type.Object({
+  ontology: Type.Optional(Type.String({ description: "规则挂在哪个本体：本体 id、core 或场景标识。不写 = 绑定的第一个（构建助手默认共享核心）" })),
+  when: whenSchema,
+  then: Type.Optional(thenSchema),
+  ...ruleFields,
+});
+const updateParams = Type.Object({
+  id: Type.String({ description: "规则 id（list_rules 查）" }),
+  when: Type.Optional(whenSchema),
+  then: Type.Optional(thenSchema),
+  ...ruleFields,
+});
+const pauseParams = Type.Object({ id: Type.String({ description: "规则 id（list_rules 查）" }), resume: Type.Optional(Type.Boolean({ description: "true = 恢复运行" })) });
+const listParams = Type.Object({ ontology: Type.Optional(Type.String({ description: "本体 id、core 或场景标识；不写 = 绑定的全部" })) });
+
+type CreateArgs = Static<typeof createParams>;
+type UpdateArgs = Static<typeof updateParams>;
+
+// ---------------------------------------------------------------- 目标与默认值
+
+/** 规则挂的本体：绑定的 Agent 只能是它绑定的；构建助手任意看得到的（默认核心） */
+async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefined): Promise<string> {
+  const ids = cfg.ontology?.ids ?? [];
+  if (isBuilder(cfg)) return resolveOntologyId(asUser(t.ctx), raw || "core");
+  if (!ids.length) throw new CallRefused("这个 Agent 没有绑定本体，不能建自动规则。");
+  const id = raw ? await resolveOntologyId(asUser(t.ctx), raw).catch(() => raw) : ids[0];
+  if (!ids.includes(id)) throw new CallRefused(`只能给这个 Agent 绑定的本体建规则（${ids.join("、")}）。`);
+  return id;
+}
+
+/** 「请 Agent 分析」默认找谁：自己（绑定了这个本体时），否则绑定了它的第一个 Agent */
+async function defaultAgent(t: ToolContext, cfg: AgentConfig, ontologyId: string): Promise<{ id: string; name: string } | undefined> {
+  if ((cfg.ontology?.ids ?? []).includes(ontologyId)) {
+    const me = await resource(t.ctx, t.agentId, "agent").catch(() => null);
+    if (me) return { id: me.id, name: me.name };
+  }
+  const list = await boundAgents(asUser(t.ctx), [ontologyId]).catch(() => []);
+  return list[0] ? { id: list[0].id, name: list[0].name } : undefined;
+}
+
+/** 模型写的响应 → 规范的 then：「me」→ creator；agent 不写 = 默认 Agent；ask 不写给默认要求；没写响应 → 通知（编辑者默认负责人） */
+function normalizeThen(raw: RuleThen[] | undefined, o: { canOthers: boolean; hasOwner: boolean; agent?: { id: string } }): RuleThen[] {
+  const out: RuleThen[] = [];
+  for (const x of Array.isArray(raw) ? raw : []) {
+    if (!x || typeof x !== "object") continue;
+    if ("notify" in x && Array.isArray(x.notify)) out.push({ notify: [...new Set(x.notify.map((n) => (n === "me" || n === "self" ? "creator" : String(n))))] });
+    else if ("agent" in x || "ask" in x) {
+      const a = x as { agent?: string; ask?: string };
+      const id = a.agent && a.agent !== "self" ? a.agent : o.agent?.id;
+      if (id) out.push({ agent: id, ask: String(a.ask ?? "").trim().slice(0, 500) || DEFAULT_ASK });
+    } else if ("action" in x) out.push(x);
+  }
+  if (!out.some((x) => "notify" in x)) out.unshift({ notify: [o.canOthers && o.hasOwner ? "owner" : "creator"] });
+  return out;
+}
+
+const agentNameOf = (t: ToolContext) => {
+  const cache = new Map<string, string>();
+  return async (ids: string[]) => {
+    for (const id of ids) if (!cache.has(id)) cache.set(id, (await resource(t.ctx, id, "agent").catch(() => null))?.name ?? "");
+    return (id: string) => cache.get(id) || undefined;
+  };
+};
+
+/** 建 / 改规则的准备：检查（失败交给模型，不发卡）→ 规范化的草稿 → 确认卡要的东西 */
+async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen; then?: RuleThen[]; title?: string; check?: string; limits?: RuleDraft["limits"] }, o: { existing?: RuleRecord } = {}) {
+  const cfg = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+  const ontologyId = o.existing ? o.existing.ontologyId : await targetOf(t, cfg, args.ontology);
+  const user = asUser(t.ctx);
+  const agent = await defaultAgent(t, cfg, ontologyId);
+  // 先粗查一次（拿到运行时与权限），用来决定默认收件人
+  let probe;
+  try {
+    probe = await checkRuleDraft(user, ontologyId, { when: args.when, check: args.check as RuleDraft["check"], then: [{ notify: ["creator"] }] });
+  } catch (e) {
+    throw new CallRefused(`这条规则建不了：${zh(e)}。按原因改了再调；改不了就如实告诉用户。`);
+  }
+  const canOthers = canNotifyOthers(probe.level);
+  const ruleType = "segment" in probe.when ? (probe.rt.segments?.get(probe.when.segment)?.on ?? null) : "where" in probe.when ? probe.when.type : "metric" in probe.when ? (probe.when.metric.of ?? null) : null;
+  const hasOwner = !!ruleType && !!(probe.rt.types.get(ruleType) ?? [...probe.rt.types.values()].find((x) => x.name.endsWith(`.${ruleType}`)))?.owner;
+  const then = args.then ? normalizeThen(args.then, { canOthers, hasOwner, agent }) : (o.existing?.then ?? normalizeThen(undefined, { canOthers, hasOwner, agent }));
+  const draft: RuleDraft & { title: string } = { title: (args.title ?? o.existing?.title ?? "").trim(), when: args.when, check: (args.check ?? o.existing?.check) as RuleDraft["check"], then, ...(args.limits || o.existing ? { limits: { ...(o.existing?.limits ?? {}), ...(args.limits ?? {}) } } : {}) };
+  let checked;
+  try {
+    checked = await checkRuleDraft(user, ontologyId, draft);
+  } catch (e) {
+    throw new CallRefused(`这条规则建不了：${zh(e)}。按原因改了再调（例如成员只能建只提醒自己的规则：notify 写 creator）；改不了就如实告诉用户。`);
+  }
+  const normalized: RuleDraft & { title: string } = { ...draft, when: checked.when, check: checked.check, then: checked.then };
+  if (!normalized.title) {
+    const u = unitOf(checked.rt, ontologyId);
+    normalized.title = u ? ruleSentence({ when: checked.when, then: [] }, { def: u.def, core: u.layer === "scenario" ? (checked.rt.core?.def ?? null) : null }, "zh").replace(/^[^：:]*[：:]\s*/, "").replace(/[。.]$/, "").slice(0, 80) : "";
+  }
+  const names = await agentNameOf(t)([...then.filter((x): x is { agent: string; ask: string } => "agent" in x).map((x) => x.agent)]);
+  return { ontologyId, ontologyName: (await getOntology(user, ontologyId).catch(() => null))?.name ?? "", draft: normalized, checked, agent, agentName: (id: string) => names(id) ?? (agent?.id === id ? agent.name : undefined) };
+}
+
+// ---------------------------------------------------------------- 工具
+
+/**
+ * 编译自动规则工具：绑定了本体（看得到、已发布）的 Agent 与本体构建助手；评估运行没有。
+ */
+export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+  if (tc.ontologyEval) return [];
+  if (tc.ctx.apiKeyId) return [];
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent").catch(() => null))?.data as AgentConfig | undefined;
+  if (!cfg) return [];
+  if (!isBuilder(cfg) && !(tc.ontology && (cfg.ontology?.ids ?? []).length)) return [];
+  for (const [k, v] of Object.entries(RULE_TOOL_LABELS)) tc.labels.set(k, v);
+  for (const n of ["create_rule", "update_rule", "pause_rule"]) {
+    tc.approvalPolicy.set(n, () => true);
+    kit.markIdempotent(tc, n, false);
+  }
+  tc.approvalPolicy.set("list_rules", () => false);
+  kit.markIdempotent(tc, "list_rules", true);
+  kit.markReadOnly(tc, "list_rules", "local");
+  (tc.forced ??= new Map()).set("create_rule", async () => ALWAYS_CONFIRM);
+  tc.forced.set("update_rule", async () => ALWAYS_CONFIRM);
+
+  const previews = (tc.previews ??= new Map());
+  previews.set("create_rule", async (raw: unknown, context?: ChordContext): Promise<PreviewView> => {
+    const a = (raw ?? {}) as CreateArgs;
+    const p = await prepare(tc, a);
+    return rulePreview(tc.ctx, { op: "create", ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, createdBy: tc.ctx.userId, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal });
+  });
+  previews.set("update_rule", async (raw: unknown, context?: ChordContext): Promise<PreviewView> => {
+    const a = (raw ?? {}) as UpdateArgs;
+    const rule = await getRule(asUser(tc.ctx), a.id).catch((e) => {
+      throw new CallRefused(`找不到这条规则：${zh(e)}。先用 list_rules 查 id。`);
+    });
+    const p = await prepare(tc, { ...a, when: a.when ?? rule.when }, { existing: rule });
+    return rulePreview(tc.ctx, { op: "update", ruleId: rule.id, ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, before: rule, createdBy: rule.createdBy, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal });
+  });
+  previews.set("pause_rule", async (raw: unknown): Promise<PreviewView> => {
+    const a = (raw ?? {}) as Static<typeof pauseParams>;
+    const rule = await getRule(asUser(tc.ctx), a.id).catch((e) => {
+      throw new CallRefused(`找不到这条规则：${zh(e)}。先用 list_rules 查 id。`);
+    });
+    const p = await prepare(tc, { when: rule.when }, { existing: rule });
+    return rulePreview(tc.ctx, { op: a.resume ? "resume" : "pause", ruleId: rule.id, ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, createdBy: rule.createdBy, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, sessionId: tc.sessionId, sentenceOnly: true });
+  });
+
+  const refuseEval = async (t: ToolContext) => {
+    if (await isEvalSession(t)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+  };
+  const done = (r: RuleRecord, extra: Record<string, unknown>) => kit.textResult({ id: r.id, title: r.title, status: r.status, ontologyId: r.ontologyId, ...extra });
+
+  return [
+    {
+      name: "create_rule",
+      label: RULE_TOOL_LABELS.create_rule,
+      description:
+        "建一条自动规则（用户说「…时提醒我 / 负责人」「盯着…」「每天看看…」时用它，不要只回答）。要用户确认：确认卡写成一句话，" +
+        "用最近 30 天的数据试跑（「过去 30 天会提醒 2 次」），列出现在已经符合的（不补发通知），阈值、检查时间、收件人、要不要请 Agent 分析都能在卡上改。" +
+        "先看本体里有没有现成的分群（describe_ontology），有就用 when.segment；没有就把条件写进 when.where（同分群的表达式），不要先去定义分群。" +
+        "默认每天 9:00 检查、只通知；只有用户要求时才加请 Agent 分析或动作。建好后告诉用户：规则在本体概览「管理 → 自动规则」里，通知里也能直接静默或停掉。",
+      parameters: createParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: CreateArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await kit.check(t, context);
+        await refuseEval(t);
+        const prep = await prepare(t, p);
+        let baseline = previewBaseline(t.sessionId, prep.ontologyId, prep.draft.when);
+        if (!baseline && !("gap" in prep.draft.when)) {
+          // 改过卡上的数字（条件变了）：按改后的条件重算一次现在符合的
+          const hits = await computeHits(asUser(t.ctx), prep.checked.rt, { when: prep.draft.when, ontologyId: prep.ontologyId, createdBy: t.ctx.userId, lastCheckAt: null }, prep.checked.tz, schedulerNow(), context.abortSignal).catch(() => null);
+          baseline = hits ? [...hits.oids] : undefined;
+        }
+        const r = await createRule(asUser(t.ctx), prep.ontologyId, prep.draft, { mode: "tool", ...(baseline ? { baseline } : {}) });
+        return done(r, {
+          sentence: ruleSentence(r, { def: unitOf(prep.checked.rt, r.ontologyId)?.def ?? prep.checked.rt.core!.def, core: prep.checked.rt.core?.def ?? null }, localeOf(t), { agent: prep.agentName }),
+          next: "规则已建好并开始运行。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
+        });
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+    {
+      name: "update_rule",
+      label: RULE_TOOL_LABELS.update_rule,
+      description: "改一条自动规则（条件、检查时间、响应、标题）。要用户确认，确认卡写改之前和改之后的句子并重新试跑。只改要改的字段；改了条件后，已经符合的对象重新记基线、不补发通知。",
+      parameters: updateParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: UpdateArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await kit.check(t, context);
+        await refuseEval(t);
+        const rule = await getRule(asUser(t.ctx), p.id);
+        const prep = await prepare(t, { ...p, when: p.when ?? rule.when }, { existing: rule });
+        const r = await updateRule(asUser(t.ctx), rule.id, { title: p.title, when: prep.draft.when, check: prep.draft.check, then: prep.draft.then, ...(p.limits ? { limits: p.limits } : {}) });
+        return done(r, { next: "已改好。用一句话告诉用户改了什么。" });
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+    {
+      name: "pause_rule",
+      label: RULE_TOOL_LABELS.pause_rule,
+      description: "暂停一条自动规则（resume: true 恢复）。要用户确认。用户说「别再提醒了」「停掉那条规则」时用；只想自己不收提醒时，告诉用户在通知里点「不再提醒我」。",
+      parameters: pauseParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: Static<typeof pauseParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await kit.check(t, context);
+        await refuseEval(t);
+        const r = await setRuleStatus(asUser(t.ctx), p.id, p.resume ? "active" : "paused");
+        return done(r, { next: p.resume ? "已恢复运行。" : "已暂停：到点不再检查。要恢复可以在本体概览「管理 → 自动规则」里打开开关。" });
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+    {
+      name: "list_rules",
+      label: RULE_TOOL_LABELS.list_rules,
+      description: "列出本体下你能管的自动规则与提醒你的规则（id、标题、一句话、状态）。改 / 停规则前先用它找 id。",
+      parameters: listParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: Static<typeof listParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await kit.check(t, context);
+        const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+        const ids = p.ontology ? [await targetOf(t, now, p.ontology)] : isBuilder(now) ? [await resolveOntologyId(asUser(t.ctx), "core")] : (now.ontology?.ids ?? []);
+        const out: Record<string, unknown>[] = [];
+        for (const id of ids) {
+          let level: string;
+          let rt;
+          try {
+            const c = await checkRuleDraft(asUser(t.ctx), id, { when: { gap: { min: 1 } }, then: [{ notify: ["creator"] }] });
+            level = c.level;
+            rt = c.rt;
+          } catch {
+            continue;
+          }
+          const u = unitOf(rt, id);
+          const cat = { def: u?.def ?? rt.core!.def, core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null };
+          for (const r of await rulesOf(t.ctx.workspaceId, id)) {
+            const mine = r.createdBy === t.ctx.userId;
+            const forMe = r.followers.includes(t.ctx.userId);
+            if (!mine && !forMe && !canNotifyOthers(level as never)) continue;
+            out.push({ id: r.id, ontologyId: id, title: r.title, status: r.status, mine, sentence: ruleSentence(r, cat, localeOf(t)) });
+          }
+        }
+        return kit.textResult({ rules: out, ...(out.length ? {} : { note: "还没有自动规则。" }) });
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+  ];
+}

@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { REVIEW_COMMENT_MAX, type ReviewVerdict } from "../../../shared/reviews";
+import { REVIEW_COMMENT_MAX, isServerReviewCard, type ReviewVerdict } from "../../../shared/reviews";
 import { CardView } from "../cards/CardView";
 import { CardEnvContext } from "../cards/CardImage";
 import { ReviewResultCard } from "./ReviewResultCard";
@@ -82,8 +82,10 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
   const set = (itemId: string, patch: Partial<Draft[string]>) => setDraft((d) => ({ ...d, [itemId]: { ...(d[itemId] ?? { comment: "" }), ...patch } }));
   // 评审人在关闭前只拿得到自己的意见：有就是提交过
   const submitted = r.me.isReviewer && r.responses.length > 0;
+  // 要做决定的评审（本体动作，通过会执行）：只能通过或退回，必须给整体结论；第一位评审人提交后评审就结束
+  const decisive = isServerReviewCard(r.card.card.type);
   // 整体意见可选：只逐项给意见也能提交，但至少要有一项
-  const missing = !Object.values(draft).some((v) => v.verdict) ? t("至少给出一项意见（逐项或整体）") : null;
+  const missing = decisive ? (!draft[""]?.verdict ? t("请选择通过或退回") : null) : !Object.values(draft).some((v) => v.verdict) ? t("至少给出一项意见（逐项或整体）") : null;
   const submit = async () => {
     if (missing || busy) return;
     setBusy(true);
@@ -187,7 +189,7 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
             {r.items.map((it) => (
               <ItemOpinion key={it.id} title={r.card.card.type === "ontology_changes" ? reviewItemTitle(it.id, it.title) : it.title} stars={r.stars} value={draft[it.id]} onChange={(p) => set(it.id, p)} />
             ))}
-            <ItemOpinion title={t("整体意见")} overall stars={false} value={draft[""]} onChange={(p) => set("", p)} />
+            <ItemOpinion title={decisive ? t("你的结论") : t("整体意见")} overall stars={false} decisive={decisive} value={draft[""]} onChange={(p) => set("", p)} />
             <div className="flex flex-wrap items-center justify-end gap-2">
               {missing && <span className="text-caption text-ink-3">{missing}</span>}
               <Button type="submit" disabled={!!missing || busy}>
@@ -209,7 +211,7 @@ function mine(r: ReviewView): Draft {
   return d;
 }
 
-function ItemOpinion({ title, overall, stars, value, onChange }: { title: string; overall?: boolean; stars: boolean; value?: Draft[string]; onChange: (p: Partial<Draft[string]>) => void }) {
+function ItemOpinion({ title, overall, stars, decisive, value, onChange }: { title: string; overall?: boolean; stars: boolean; decisive?: boolean; value?: Draft[string]; onChange: (p: Partial<Draft[string]>) => void }) {
   const score = value?.score ?? 0;
   return (
     <fieldset data-review-item={overall ? "overall" : title} className="m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-border-soft bg-surface px-4 py-3">
@@ -223,7 +225,7 @@ function ItemOpinion({ title, overall, stars, value, onChange }: { title: string
           aria-label={t("「{name}」的结论", { name: title })}
           value={value?.verdict ?? ""}
           onChange={(v) => v && onChange({ verdict: v })}
-          options={(["approve", "reject", "abstain"] as const).map((v) => ({ value: v, label: VERDICT_LABEL[v] }))}
+          options={(decisive ? (["approve", "reject"] as const) : (["approve", "reject", "abstain"] as const)).map((v) => ({ value: v, label: VERDICT_LABEL[v] }))}
         />
         {stars && (
           <div role="radiogroup" aria-label={t("给「{name}」打分", { name: title })} className="flex items-center">
@@ -247,7 +249,7 @@ function ItemOpinion({ title, overall, stars, value, onChange }: { title: string
         rows={2}
         maxLength={REVIEW_COMMENT_MAX}
         aria-label={overall ? t("整体意见") : t("「{name}」的批注", { name: title })}
-        placeholder={overall ? t("写下你的整体意见（可选）") : t("批注（可选）")}
+        placeholder={decisive ? t("退回时写明原因（发起人会看到）") : overall ? t("写下你的整体意见（可选）") : t("批注（可选）")}
         value={value?.comment ?? ""}
         onChange={(e) => onChange({ comment: e.target.value })}
       />

@@ -389,3 +389,87 @@ test("renderInput：变量、保留类型、缺值", () => {
   assert.match(checkTemplate({ a: "{{range.start}}" })[0].message, /不认识的模板变量/);
   assert.match(checkTemplate({ a: "{{setting.x" })[0].message, /模板写得不对/);
 });
+
+// ---------------------------------------------------------------- 分群用的四个函数（P1 计划 §A.1，N1）
+
+test("分群函数：metric() / daysInRow() / me() 的解析与元数", () => {
+  const m = parseExpr("metric('roas', 'last_7_days') > 3");
+  assert.equal(m.k, "bin");
+  assert.deepEqual((m as any).l.fn, "metric");
+  parseExpr("metric('spend') > 10000");
+  parseExpr("daysInRow('roas', '<', 1.5) >= 3");
+  parseExpr("me() == 'u1'");
+  throwsExpr("metric() > 1", /metric 的参数个数不对/);
+  throwsExpr("metric('a', 'last_7_days', 1) > 1", /metric 的参数个数不对/);
+  throwsExpr("daysInRow('roas', '<') > 1", /daysInRow 的参数个数不对/);
+  throwsExpr("me(1) == 'x'", /me 的参数个数不对/);
+});
+
+const SEG: ExprScope = { props: { status: "single_select", budget: "currency", owner_id: "user" }, links: { initiative_campaigns: { name: "text" } }, metrics: ["roas", "spend"], me: true, owner: true };
+
+test("分群函数：类型检查（只在分群作用域里能用，参数要是字面量）", () => {
+  assert.deepEqual(lintExpr("metric('roas', 'last_7_days') > 3 && metric('spend') > 10000", SEG, "boolean"), []);
+  assert.deepEqual(lintExpr("status == 'active' && daysInRow('roas', '<', 1.5) >= 3", SEG, "boolean"), []);
+  assert.deepEqual(lintExpr("owner == me()", SEG, "boolean"), []);
+  assert.deepEqual(lintExpr("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget", SEG, "boolean"), []);
+  const say = (src: string, s: ExprScope = SEG) => lintExpr(src, s, "boolean").map((i) => interpolate(i.message, i.params)).join("\n");
+  // 别的地方（约束、过滤）不能用
+  assert.match(say("metric('roas') > 1", { props: {} }), /这里不能用 metric\(\)/);
+  assert.match(say("daysInRow('roas', '<', 1) > 1", { props: {} }), /这里不能用 daysInRow\(\)/);
+  assert.match(say("me() == 'x'", { props: {} }), /这里不能用 me\(\)/);
+  assert.match(say("owner == 'x'", { props: {} }), /没有属性「owner」/);
+  // 指标名要存在、期间要是预设、比较符与阈值要是字面量
+  assert.match(say("metric('nope') > 1"), /没有指标「nope」/);
+  assert.match(say("metric(status) > 1"), /metric 的第 1 个参数要写成带引号的名字/);
+  assert.match(say("metric('roas', 'last_3_days') > 1"), /期间「last_3_days」不认识/);
+  assert.match(say("daysInRow('roas', '==', 1) > 1"), /daysInRow 的比较要写 <、<=、> 或 >=/);
+  assert.match(say("daysInRow('roas', '<', budget) > 1"), /daysInRow 的第 3 个参数要写数字/);
+  // 聚合里不能用
+  assert.match(say("exists(link.initiative_campaigns, metric('roas') > 1)"), /关系对端不能用 metric\(\)/);
+  // 类型：metric 是数字
+  assert.match(say("metric('roas') == 'x'"), /数字和文本不能比较/);
+});
+
+test("分群函数：求值（预取的指标值、连续天数、当前用户）", () => {
+  const env: Partial<ExprEnv> = {
+    this: { status: "active", budget: 100, owner: "u1" },
+    userId: "u1",
+    metric: (name, period) => (name === "roas" ? (period === "last_7_days" || period === null ? 3.5 : 1) : name === "spend" ? 85 : null),
+    daysInRow: (name, op, value) => (name === "roas" && op === "<" && value === 1.5 ? 4 : 0),
+  };
+  assert.equal(evb("metric('roas') > 3", env), true);
+  assert.equal(evb("metric('roas', 'last_30_days') > 3", env), false);
+  assert.equal(evb("metric('spend', 'this_month') >= 0.8 * budget", env), true);
+  assert.equal(evb("daysInRow('roas', '<', 1.5) >= 3", env), true);
+  assert.equal(evb("daysInRow('roas', '<', 2) >= 3", env), false);
+  assert.equal(evb("owner == me()", env), true);
+  assert.equal(evb("owner == me()", { ...env, userId: "u2" }), false);
+  // 没有预取时：metric 是 null（比较为假），daysInRow 是 0，me() 是 null
+  assert.equal(ev("metric('roas')"), null);
+  assert.equal(ev("daysInRow('roas', '<', 1)"), 0);
+  assert.equal(ev("me()"), null);
+});
+
+test("分群函数：exprCalls 列出用到的指标调用（预取用）", async () => {
+  const { exprCalls } = await import("../shared/ontology/expr.ts");
+  const e = parseExpr("metric('roas', 'last_7_days') > 3 && metric('spend') > 1 && daysInRow('roas', '<', 1.5) >= 3 && owner == me()");
+  assert.deepEqual(exprCalls(e), {
+    metrics: [
+      { name: "roas", period: "last_7_days" },
+      { name: "spend", period: null },
+    ],
+    daysInRow: [{ name: "roas", op: "<", value: 1.5 }],
+    me: true,
+    owner: true,
+  });
+});
+
+test("SQL 编译：me() 编成参数；metric() / daysInRow() 不能下推", () => {
+  const s = new FakeSql("postgres");
+  const target = { ...objectSqlTarget(s, { alias: "o", properties: [{ name: "owner_id", type: "user", slot: "t1" }] }), userId: "u_9" };
+  assert.equal(compileExprSql(parseExpr("owner_id == me()"), s, target), `(o."t1" IS NOT DISTINCT FROM CAST($1 AS TEXT))`);
+  assert.deepEqual(s.params, ["u_9"]);
+  assert.throws(() => compile("sqlite", "metric('roas') > 1"), said(/metric\(\) 要先算指标，不能下推到数据库/));
+  assert.throws(() => compile("sqlite", "daysInRow('roas', '<', 1) > 1"), said(/daysInRow\(\) 要先算指标，不能下推到数据库/));
+  assert.throws(() => compile("sqlite", "me() == 'x'"), said(/不知道当前用户/));
+});

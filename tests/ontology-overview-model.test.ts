@@ -2,7 +2,7 @@
 // 按状态给出唯一的主按钮（检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），其余是次要按钮。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askableQuestions, connectPrefill, gapItems, heroPlan, fixPrefill, readinessLine, withData } from "../src/features/ontology/overviewModel.ts";
+import { askableQuestions, connectPrefill, fixPrefill, gapItems, heroPlan, readinessLine, withData } from "../src/features/ontology/overviewModel.ts";
 import type { DataAccessItem } from "../src/features/ontology/templateModel.ts";
 
 const item = (o: Partial<DataAccessItem>): DataAccessItem => ({ key: "platform:shopify", kind: "platform", platform: "shopify", label: "Shopify", status: "missing_integration", next: null, questions: [], later: [], ...o });
@@ -74,7 +74,6 @@ test("能回答几道和「还缺什么」用同一个口径：定义上能答�
   // 读不到基准问题列表时不改
   assert.deepEqual(withData({ a: 3, total: 5 }, undefined, [upload]), { a: 3, total: 5 });
 });
-
 test("「还不能发布」交给构建助手处理：预填写清是哪套本体、问题清单（去重，最多 12 条，其余写还有几条）", () => {
   const text = fixPrefill("共享核心", ["还没有「达人」这类数据", "还没有「达人」这类数据", "指标「单次互动成本」没写时区"]);
   assert.match(text, /^共享核心还不能发布/);

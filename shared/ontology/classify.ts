@@ -1,7 +1,10 @@
 /**
  * 变更分类（计划 §A.7「classifyChange 规则」，设计 §3.7 / §3.8）：
  * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
+ *   说明 / 约束只加了触发词（P1 E3）；
  *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
+ * - 收窄一律 review（Semantica 建议 4）：选项、关系端点、基数、同义词、触发词、来源映射收成旧集合的真子集，
+ *   以及字段从有值改成空——上面的 auto 规则都只认「旧的全在、只多不少」，其余改动落到 review。
  * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
  *   P0 里 owner 一律不能发布（同步与存储同意还没开放）；例外：所有者已同意保存的个人信息属性（上传导入的同意，
  *   onto_consents，计划 M2-10）不再归为 owner，按涉及个人信息归为 review。
@@ -10,7 +13,7 @@
 import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
 import { parseName } from "./names.ts";
-import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
+import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, OwnerDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
 
 export const AUTO_DESCRIPTION_MAX = 300;
 
@@ -80,8 +83,23 @@ export function touchesPii(c: ChangeOp): boolean {
   return false;
 }
 
-/** 必须评审：指标、身份、分组、动作，以及涉及个人信息的 */
-export const mustReview = (c: ChangeOp) => ["metric", "identity", "grouping", "action"].includes(c.group) || touchesPii(c);
+/** 必须评审：指标、身份、分组、动作，以及涉及个人信息的；分群只有改、删要评审（新增确认即生效，P1 N1） */
+export const mustReview = (c: ChangeOp) => (c.kind === "segment" ? c.op !== "add" : c.kind === "owner" ? !ownerOnlyAdds(c) : ["metric", "identity", "grouping", "action"].includes(c.group)) || touchesPii(c);
+
+/**
+ * 负责人（P1 N2）只新增：第一次给类型配负责人，或者只在规则末尾追加（属性、继承、已有规则都没变）。
+ * 只影响通知发给谁和「我负责的」，不改口径 → 确认即生效；改、删要评审。
+ */
+export function ownerOnlyAdds(c: Pick<ChangeOp, "kind" | "op" | "value" | "before">): boolean {
+  if (c.kind !== "owner" || c.op === "remove") return false;
+  if (c.op === "add" || !c.before) return true;
+  const a = c.before as OwnerDef;
+  const b = (c.value ?? {}) as OwnerDef;
+  if ((a.property ?? null) !== (b.property ?? null) || (a.from ?? null) !== (b.from ?? null)) return false;
+  const ar = a.rules ?? [];
+  const br = b.rules ?? [];
+  return br.length > ar.length && ar.every((r, i) => JSON.stringify(r) === JSON.stringify(br[i]));
+}
 
 /** 分类的附加信息：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审） */
 export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean };
@@ -106,6 +124,10 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
 
   // ── review：删除、必须评审的 ──
   if (c.op === "remove") return "review";
+  // 分群（P1 N1）：新增只加不改口径，确认即生效；改、删会影响用到它的自动规则和应用，要评审
+  if (c.kind === "segment") return c.op === "add" ? "auto" : "review";
+  // 负责人（P1 N2）：新增负责人、只追加规则 → 确认即生效；改、删要评审
+  if (c.kind === "owner") return ownerOnlyAdds(c) ? "auto" : "review";
   if (mustReview(c)) return "review";
 
   // ── auto ──
@@ -133,6 +155,10 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     case "source":
       // 来源只是给新属性补了映射（已有的取值、入参、翻页都没变）：只新增，不改口径（检查变化、映射包更新，计划 M2-7）
       return c.op === "update" && mapOnlyExtended(c.before as SourceBinding | undefined, c.value as SourceBinding | undefined) ? "auto" : "review";
+    case "guidance":
+    case "constraint":
+      // 只改了触发词（P1 E3）：和同义词同级，只影响什么时候提醒，不改口径
+      return c.op === "update" && onlyTriggersChanged(c.before, c.value) ? "auto" : "review";
     case "link": {
       if (c.op !== "add") return "review";
       const l = c.value as LinkDef | undefined;
@@ -149,6 +175,15 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     // 场景里引用的核心类型：核心总是用最新已发布版本，已引用（uses）即视为已发布
     return layer === "scenario" && (published.uses ?? []).includes(name);
   }
+}
+
+/** 说明 / 约束只是加了触发词（其余字段都没变；原有的触发词都还在——去掉、换掉、收窄要评审，Semantica 建议 4） */
+function onlyTriggersChanged(before: unknown, after: unknown): boolean {
+  if (!before || !after || typeof before !== "object" || typeof after !== "object") return false;
+  const { triggers: bt, ...br } = before as { triggers?: string[] };
+  const { triggers: at, ...ar } = after as { triggers?: string[] };
+  const next = new Set(at ?? []);
+  return sameJson(br, ar) && !sameJson(bt ?? [], at ?? []) && (bt ?? []).every((x) => next.has(x));
 }
 
 /** 单选属性只是加了选项（其余都没变） */

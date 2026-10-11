@@ -13,7 +13,7 @@
 // 这一条在旧运行时下是天然成立的（它的 call_agent 调的是真正的 createRun，子运行
 // 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
 import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
-import { releasePendingWaits } from "./human-wait";
+import { releasePendingWaits, waitingOnHuman } from "./human-wait";
 import { cascadeParent } from "./run-tree";
 
 /** 每个实例同时在途的运行上限（顶层 + 子运行合计）。按实例规格用 MAX_CONCURRENT_RUNS 调整。 */
@@ -159,10 +159,15 @@ export async function drainHarnessRuns(
  * 每一轮重新读 harnessRuns——排空期间才登记的子运行（call_agent）、审批通过后继续的运行都要等到。
  * 这期间实例已不接新运行（server/lifecycle.ts 的 draining），心跳照常续，别的实例不会回收这些运行；
  * 审批可以从任何实例做出（驱动实例轮询 actions 表）。到期仍没跑完的交给第二阶段 drainHarnessRuns 中止。
+ *
+ * 只在等人处理（确认卡、提问没人点，runs.status = awaiting_approval）的运行不等：人什么时候点没法预期，等满 finishMs
+ * （生产默认 10 分钟）只会让停机卡住（走查脚本就是这样卡住的）。剩下的运行全都在等人时第一阶段立即结束，交给第二阶段
+ * 以「服务升级」原因中止：等待按 onRelease 解除、运行落成 interrupted，用户可以点「继续」。排空期间有人点了，它就不再是
+ * 「在等人」，照常等它跑完。
  */
 export async function finishHarnessRuns(finishMs: number): Promise<{ total: number; finished: boolean }> {
   const total = harnessRuns.size;
-  return { total, finished: await waitUntilEmpty(finishMs) };
+  return { total, finished: await waitUntilEmpty(finishMs, { skipWaitingOnHuman: true }) };
 }
 
 /** 等 harnessRuns 里的运行全部落定（每轮重读，覆盖中途新登记的运行），最多 ms 毫秒。
@@ -171,11 +176,11 @@ const settledRuns = new WeakSet<Promise<void>>();
 const watchedRuns = new WeakSet<Promise<void>>();
 /** 有运行落定时唤醒正在等待的排空循环 */
 let wake: (() => void) | undefined;
-function pendingRuns(): Promise<void>[] {
-  const out: Promise<void>[] = [];
-  for (const p of harnessRuns.values()) {
+function pendingRuns(): { id: string; p: Promise<void> }[] {
+  const out: { id: string; p: Promise<void> }[] = [];
+  for (const [id, p] of harnessRuns) {
     if (settledRuns.has(p)) continue;
-    out.push(p);
+    out.push({ id, p });
     // 每个 Promise 只挂一次落定标记（排空期间每 500ms 一轮，不能每轮都挂）
     if (!watchedRuns.has(p)) {
       watchedRuns.add(p);
@@ -188,11 +193,13 @@ function pendingRuns(): Promise<void>[] {
   }
   return out;
 }
-async function waitUntilEmpty(ms: number): Promise<boolean> {
+async function waitUntilEmpty(ms: number, o: { skipWaitingOnHuman?: boolean } = {}): Promise<boolean> {
   const deadline = Date.now() + ms;
   for (;;) {
     const pending = pendingRuns();
     if (!pending.length) return true;
+    // 剩下的全在等人处理：不再等（见 finishHarnessRuns）
+    if (o.skipWaitingOnHuman && pending.every((r) => waitingOnHuman(r.id))) return false;
     const left = deadline - Date.now();
     if (left <= 0) return false;
     let timer: ReturnType<typeof setTimeout> | undefined;

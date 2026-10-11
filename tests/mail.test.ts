@@ -49,7 +49,7 @@ test("默认不发信：邀请照旧返回链接，emailed=false；SES 占位同
 
 test("换成别的发送方式：邀请时带上收件人、工作空间、邀请人、链接；发信失败不影响生成链接", async () => {
   const got: any[] = [];
-  mail._setMailSenderForTests({ name: "fake", sendInvite: async (m) => (got.push(m), { sent: true }) });
+  mail._setMailSenderForTests({ name: "fake", sendInvite: async (m) => (got.push(m), { sent: true }), sendNotice: async () => ({ sent: false }) });
   const r = await invite("b@example.com");
   assert.equal(r.body.emailed, true);
   assert.equal(got.length, 1);
@@ -57,7 +57,7 @@ test("换成别的发送方式：邀请时带上收件人、工作空间、邀�
   assert.equal(got[0].workspaceName, "营销部");
   assert.equal(got[0].inviteUrl, r.body.inviteUrl);
   assert.equal(got[0].role, "editor");
-  mail._setMailSenderForTests({ name: "broken", sendInvite: async () => { throw new Error("boom"); } });
+  mail._setMailSenderForTests({ name: "broken", sendInvite: async () => { throw new Error("boom"); }, sendNotice: async () => { throw new Error("boom"); } });
   const r2 = await invite("c@example.com");
   assert.equal(r2.status, 200);
   assert.equal(r2.body.emailed, false);

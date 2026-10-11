@@ -28,6 +28,7 @@ export function BindAgentDialog({
   def,
   core = null,
   questions,
+  ruleStarters = [],
   defaultProviderId,
   onClose,
   onBound,
@@ -41,6 +42,8 @@ export function BindAgentDialog({
   core?: OntologyDef | null;
   /** 能回答的基准问题：新建的 Agent 拿前 4 道当开场问题 */
   questions: string[];
+  /** 推荐规则（P1 N7，已翻译）：绑定时补进开场问题 */
+  ruleStarters?: string[];
   defaultProviderId?: string | null;
   onClose: () => void;
   onBound: () => void | Promise<void>;
@@ -76,13 +79,13 @@ export function BindAgentDialog({
     const done: string[] = [];
     try {
       if (createNew) {
-        const p = newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, def, core, questions, taken, name: newName });
+        const p = newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, def, core, questions, ruleStarters, taken, name: newName });
         const created = await post<Resource<AgentConfig>>("/resources", { kind: "agent", ...p });
         done.push(created.name);
       }
       for (const id of picked) {
         const latest = await api<Resource<AgentConfig>>(`/resources/${id}`);
-        const body = ontologyBindPayload(latest, ontologyId);
+        const body = ontologyBindPayload(latest, ontologyId, ruleStarters);
         if (body) await put(`/resources/${id}`, body);
         done.push(latest.name);
       }

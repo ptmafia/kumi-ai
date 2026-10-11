@@ -29,7 +29,14 @@ export type UiObserved = {
   metricConsistent?: number;
   /** compute_metric 算出的数字（按指标全名，期望数值 expected_metrics 用；最多 20 个指标、每个 200 个数） */
   metricValues?: { name: string; numbers: number[] }[];
+  /** 评估运行里记录模式的本体动作（本体 P1 E2，expected_action 用；按调用顺序，最多 10 个） */
+  actions?: ObservedAction[];
 };
+
+/** 记录模式的本体动作：动作全名、对象标题、参数、是否被前置条件 / 约束拦下 */
+export type ObservedAction = { name: string; object?: string; params?: Record<string, unknown>; refused: boolean };
+/** 记录模式的工具结果里的键（server/ontology/action-tools.ts 写，observeUi 读） */
+export const EVAL_ACTION_KEY = "evalAction";
 
 type MessageLike = { role: string; data?: any };
 
@@ -45,6 +52,7 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
   let metricLabeled = 0;
   let metricConsistent = 0;
   const computed: MetricNumbers[] = [];
+  const actions: ObservedAction[] = [];
   const vocab = new Map((o.metrics ?? []).map((m) => [m.name, m]));
   for (const m of messages) {
     if (m.role !== "toolResult") continue;
@@ -73,6 +81,12 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
       else if (status === "degraded") degraded++;
     }
     if (d.toolName === "ask_user") signals.add("ask_user");
+    // 本体动作的记录模式（工具名 onto_…）：结果里带 evalAction
+    if (typeof d.toolName === "string" && d.toolName.startsWith("onto_") && !d.isError && actions.length < 10) {
+      const a = metricResult(d.content)?.[EVAL_ACTION_KEY];
+      if (a && typeof a === "object" && typeof a.name === "string")
+        actions.push({ name: a.name, ...(typeof a.object === "string" ? { object: a.object } : {}), ...(a.params && typeof a.params === "object" ? { params: a.params } : {}), refused: a.refused === true });
+    }
   }
   if (o.preview) signals.add("preview");
   const metricValues = metricValuesOf(computed);
@@ -83,7 +97,7 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
     metricLabeled += t.labeled;
     metricConsistent += t.consistent;
   }
-  return { signals: [...signals], cards, verified, degraded, ...(metricLabeled ? { metricLabeled, metricConsistent } : {}), ...(metricValues.length ? { metricValues } : {}) };
+  return { signals: [...signals], cards, verified, degraded, ...(metricLabeled ? { metricLabeled, metricConsistent } : {}), ...(metricValues.length ? { metricValues } : {}), ...(actions.length ? { actions } : {}) };
 }
 
 function assistantText(m: MessageLike): string {
@@ -136,6 +150,39 @@ export function expectedMetricsScore(expected: ExpectedMetric[] | undefined, ui:
     if (nums.some((n) => (e.value === 0 ? Math.abs(n) <= tol : Math.abs(n - e.value) <= tol * Math.abs(e.value)))) matched++;
   }
   return { score: matched / expected.length, matched, wanted: expected.length };
+}
+
+/** 期望动作（评估集用例 expectedAction，本体 P1 E2）：动作名、对象标题、参数；refused = 期望被前置条件拦下 */
+export type ExpectedActionSpec = { action: string; object?: string; params?: Record<string, unknown>; refused?: boolean };
+export type ActionFacts = { expected: string; actual: string | null; refusedExpected: boolean; refusedActual: boolean };
+
+const actTail = (n: string) => n.slice(n.lastIndexOf(".") + 1);
+const loose = (s: unknown) => String(s ?? "").normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (a !== null && b !== null && typeof a !== "object" && typeof b !== "object" && String(a).trim() !== "" && String(b).trim() !== "" && Number.isFinite(Number(a)) && Number.isFinite(Number(b))) return Number(a) === Number(b);
+  if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) === JSON.stringify(b);
+  return loose(a) === loose(b);
+};
+const actionText = (name: string, object?: string) => (object ? `${name} · ${object}` : name);
+
+/**
+ * expected_action：这次运行（记录模式）准备的本体动作和期望的对不对得上。
+ * - 期望能执行：有一次同名动作（场景全名与短名都认）没被拦下，对象标题（不分大小写、全半角）与写了的参数（数字宽松比较）都对上 → 1；
+ * - 期望被拦下（refused）：这个动作没有一次成功计划（被拦下或干脆没去调，例如看出活动已经暂停）→ 1。
+ * 没有期望动作时 null（不适用）。
+ */
+export function expectedActionScore(expected: ExpectedActionSpec | undefined, ui: UiObserved | undefined): { score: number; facts: ActionFacts } | null {
+  if (!expected) return null;
+  const same = (ui?.actions ?? []).filter((a) => actTail(a.name) === actTail(expected.action));
+  const refusedExpected = expected.refused === true;
+  const ok = (a: ObservedAction) =>
+    !a.refused && (!expected.object || loose(a.object) === loose(expected.object)) && Object.entries(expected.params ?? {}).every(([k, v]) => sameValue(a.params?.[k], v));
+  const pass = refusedExpected ? same.every((a) => a.refused) : same.some(ok);
+  const shown = (refusedExpected ? same.find((a) => !a.refused) : same.find(ok)) ?? same[0] ?? ui?.actions?.[0];
+  return {
+    score: pass ? 1 : 0,
+    facts: { expected: actionText(expected.action, expected.object), actual: shown ? actionText(shown.name, shown.object) : null, refusedExpected, refusedActual: shown?.refused === true },
+  };
 }
 
 /** metric_consistency：标了指标名的数字里与 compute_metric 结果一致的比例；没有这类数字时 null（不适用） */
@@ -205,7 +252,13 @@ export const uiLabel = (v: string, tr: Tr): string => (SIGNAL_LABEL[v] ? tr(SIGN
 export const uiList = (list: string[] | undefined, tr: Tr): string => (list?.length ? list.map((v) => uiLabel(v, tr)).join(tr("、")) : tr("没有卡片、提问或预览"));
 
 /** 确定性指标的理由（按语言拼）：ui_choice 写期望与实际、精确率与召回率；card_grounding 写核对通过几张 */
-export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number }, tr: Tr): string {
+export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number; action?: ActionFacts }, tr: Tr): string {
+  if (key === "expected_action") {
+    const a = facts.action;
+    const exp = a?.refusedExpected ? tr("期望被前置条件拦下：{action}", { action: a?.expected ?? "" }) : tr("期望准备：{action}", { action: a?.expected ?? "" });
+    const act = !a?.actual ? tr("实际：没有准备动作") : a.refusedActual ? tr("实际被拦下：{action}", { action: a.actual }) : tr("实际准备：{action}", { action: a.actual });
+    return exp + tr("；") + act;
+  }
   if (key === "expected_metrics") return tr("{matched} / {wanted} 个期望数值在容差内", { matched: facts.matched ?? 0, wanted: facts.wanted ?? 0 });
   if (key === "metric_consistency") return tr("{consistent} / {labeled} 个指标数字与本体按口径算出的结果一致", { consistent: facts.consistent ?? 0, labeled: facts.labeled ?? 0 });
   if (key === "card_grounding") return tr("{verified} / {checked} 张带数字的卡片核对通过", { verified: facts.verified ?? 0, checked: facts.checked ?? 0 });

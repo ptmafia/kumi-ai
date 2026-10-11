@@ -6,6 +6,8 @@
  * 语法：字面量（数字、'字符串' / "字符串"、true、false、null）| 属性名 | this.x | old.x | params.x | object.x
  *       == != < <= > >= | && || ! | + - * / | x in [..] | 括号
  * 函数：len lower contains startsWith now today daysBetween coalesce abs
+ * 分群专用（P1 §A.1，作用域给了才能用）：metric('指标'[, '期间']) daysInRow('指标', '<', 1.5) me()，以及虚拟属性 owner。
+ *   metric / daysInRow 不在表达式里算：segments.ts 先按对象预取，求值时从环境取（ExprEnv.metric / daysInRow）；SQL 不能下推。
  * 一跳聚合：count(link.r[, 条件]) | exists(link.r[, 条件]) | sum / min / max(link.r, 属性[, 条件])
  *   聚合的属性与条件里，裸属性名指关系对端的对象；this.x 仍指当前对象。
  * 限制：长度 ≤ 1000、节点 ≤ 200；没有循环，不能跨两跳。
@@ -19,13 +21,14 @@
  */
 import { msg, type Params } from "../i18n/index.ts";
 import { SYSTEM_PROPS } from "./types.ts";
+import { PERIOD_PRESETS } from "./time.ts";
 
 // ---------------------------------------------------------------- AST
 
 export type BinOp = "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "+" | "-" | "*" | "/";
 export type RefRoot = "this" | "old" | "params" | "object";
 export type AggFn = "count" | "sum" | "min" | "max" | "exists";
-export type FnName = "len" | "lower" | "contains" | "startsWith" | "now" | "today" | "daysBetween" | "coalesce" | "abs";
+export type FnName = "len" | "lower" | "contains" | "startsWith" | "now" | "today" | "daysBetween" | "coalesce" | "abs" | "metric" | "daysInRow" | "me";
 
 export type Expr =
   | { k: "lit"; v: string | number | boolean | null; pos: number }
@@ -65,7 +68,15 @@ const FNS: Record<FnName, [number, number]> = {
   daysBetween: [2, 2],
   coalesce: [2, 10],
   abs: [1, 1],
+  metric: [1, 2],
+  daysInRow: [3, 3],
+  me: [0, 0],
 };
+/** 分群专用的函数：作用域没给就不能用 */
+const SEGMENT_FNS = new Set<FnName>(["metric", "daysInRow", "me"]);
+/** daysInRow 的比较符 */
+export const DAYS_IN_ROW_OPS = ["<", "<=", ">", ">="] as const;
+export type DaysInRowOp = (typeof DAYS_IN_ROW_OPS)[number];
 const AGGS: AggFn[] = ["count", "sum", "min", "max", "exists"];
 const ROOTS: RefRoot[] = ["this", "old", "params", "object"];
 const RESERVED = new Set(["true", "false", "null", "in", "link", ...ROOTS]);
@@ -352,6 +363,29 @@ export function exprRefs(e: Expr): { props: string[]; old: string[]; params: str
   return { props: [...props], old: [...old], params: [...params], object: [...object], links: [...links] };
 }
 
+/** 分群预取用：表达式里的 metric() / daysInRow() 调用（去重、按出现顺序）、有没有用 me() 和 owner */
+export type ExprCalls = { metrics: { name: string; period: string | null }[]; daysInRow: { name: string; op: string; value: number }[]; me: boolean; owner: boolean };
+export function exprCalls(e: Expr): ExprCalls {
+  const out: ExprCalls = { metrics: [], daysInRow: [], me: false, owner: false };
+  const seen = new Set<string>();
+  walkExpr(e, (n, inAgg) => {
+    if (n.k === "prop" && n.name === "owner" && !inAgg) out.owner = true;
+    if (n.k !== "call" || inAgg) return;
+    if (n.fn === "me") out.me = true;
+    const lit = (i: number) => (n.args[i]?.k === "lit" ? (n.args[i] as { v: unknown }).v : undefined);
+    if (n.fn === "metric" && typeof lit(0) === "string") {
+      const period = typeof lit(1) === "string" ? (lit(1) as string) : null;
+      const key = `m\n${lit(0)}\n${period}`;
+      if (!seen.has(key)) (seen.add(key), out.metrics.push({ name: lit(0) as string, period }));
+    }
+    if (n.fn === "daysInRow" && typeof lit(0) === "string" && typeof lit(1) === "string" && typeof lit(2) === "number") {
+      const key = `d\n${lit(0)}\n${lit(1)}\n${lit(2)}`;
+      if (!seen.has(key)) (seen.add(key), out.daysInRow.push({ name: lit(0) as string, op: lit(1) as string, value: lit(2) as number }));
+    }
+  });
+  return out;
+}
+
 // ---------------------------------------------------------------- 类型检查
 
 export type ExprType = "string" | "number" | "boolean" | "date" | "datetime" | "list" | "json" | "null" | "any";
@@ -371,6 +405,12 @@ export type ExprScope = {
   object?: Record<string, string>;
   /** 关系名 → 对端对象的属性；不给 = 不能用一跳聚合 */
   links?: Record<string, Record<string, string>>;
+  /** 分群：metric() / daysInRow() 能用的指标名；不给 = 不能用 */
+  metrics?: string[];
+  /** 分群、自动规则：能用 me() */
+  me?: boolean;
+  /** 分群：能用虚拟属性 owner（对象的负责人；类型自己有 owner 属性时仍指那个属性） */
+  owner?: boolean;
 };
 
 const TYPE_OF: Record<string, ExprType> = {
@@ -438,6 +478,7 @@ export function checkExpr(e: Expr, scope: ExprScope, expect?: ExprType): ExprIss
         return n.v === null ? "null" : typeof n.v === "number" ? "number" : typeof n.v === "boolean" ? "boolean" : "string";
       case "prop": {
         const t = propType(cur, n.name);
+        if (t === null && n.name === "owner" && !inAgg && scope.owner) return "string";
         if (t === null) {
           add(n, inAgg ? msg("第 {pos} 个字符：关系对端没有属性「{name}」") : msg("第 {pos} 个字符：没有属性「{name}」"), { name: n.name });
           return "any";
@@ -510,6 +551,7 @@ export function checkExpr(e: Expr, scope: ExprScope, expect?: ExprType): ExprIss
         return "boolean";
       }
       case "call": {
+        if (SEGMENT_FNS.has(n.fn)) return segmentCall(n, inAgg);
         const a = n.args.map((x) => infer(x, cur, inAgg));
         switch (n.fn) {
           case "len":
@@ -575,6 +617,33 @@ export function checkExpr(e: Expr, scope: ExprScope, expect?: ExprType): ExprIss
       }
     }
   };
+  /** metric() / daysInRow() / me()：参数只能是字面量（要在求值前预取） */
+  const segmentCall = (n: Extract<Expr, { k: "call" }>, inAgg: boolean): ExprType => {
+    const out: ExprType = n.fn === "me" ? "string" : "number";
+    if (inAgg) {
+      add(n, msg("第 {pos} 个字符：关系对端不能用 {fn}()"), { fn: n.fn });
+      return out;
+    }
+    if (n.fn === "me" ? !scope.me : !scope.metrics) {
+      add(n, msg("第 {pos} 个字符：这里不能用 {fn}()"), { fn: n.fn });
+      return out;
+    }
+    if (n.fn === "me") return out;
+    const name = n.args[0];
+    if (name.k !== "lit" || typeof name.v !== "string") add(name, msg("第 {pos} 个字符：{fn} 的第 {n} 个参数要写成带引号的名字"), { fn: n.fn, n: 1 });
+    else if (!scope.metrics!.includes(name.v)) add(name, msg("第 {pos} 个字符：没有指标「{name}」"), { name: name.v });
+    if (n.fn === "metric") {
+      const p = n.args[1];
+      if (p && (p.k !== "lit" || typeof p.v !== "string")) add(p, msg("第 {pos} 个字符：{fn} 的第 {n} 个参数要写成带引号的名字"), { fn: n.fn, n: 2 });
+      else if (p && !(PERIOD_PRESETS as readonly string[]).includes(p.v as string)) add(p, msg("第 {pos} 个字符：期间「{period}」不认识"), { period: String((p as { v: unknown }).v) });
+      return out;
+    }
+    const op = n.args[1];
+    if (op.k !== "lit" || !(DAYS_IN_ROW_OPS as readonly unknown[]).includes(op.v)) add(op, msg("第 {pos} 个字符：daysInRow 的比较要写 <、<=、> 或 >="));
+    const v = n.args[2];
+    if (v.k !== "lit" || typeof v.v !== "number") add(v, msg("第 {pos} 个字符：{fn} 的第 {n} 个参数要写数字"), { fn: n.fn, n: 3 });
+    return out;
+  };
   const t = infer(e, scope.props, false);
   if (expect && t !== expect && t !== "any" && !(expect === "boolean" && t === "null")) issues.push({ message: msg("结果要是{want}，实际是{type}"), params: { want: TYPE_LABEL[expect], type: TYPE_LABEL[t] } });
   return issues;
@@ -602,6 +671,12 @@ export type ExprEnv = {
   now?: number;
   /** today() 用的时区（IANA）；默认 UTC */
   timezone?: string;
+  /** me()：当前查看的人 / 运行者 */
+  userId?: string;
+  /** metric(name, period)：当前对象预取好的指标值（period 没写时是 null，用分群的 window） */
+  metric?: (name: string, period: string | null) => number | null;
+  /** daysInRow(name, op, value)：当前对象到昨天为止连续满足条件的天数 */
+  daysInRow?: (name: string, op: string, value: number) => number;
 };
 
 const norm = (v: unknown) => (v === undefined ? null : v);
@@ -723,6 +798,17 @@ function ev(e: Expr, env: ExprEnv, cur: ExprRecord): unknown {
         case "abs": {
           const n = asNum(a[0]);
           return n === null ? null : Math.abs(n);
+        }
+        case "me":
+          return env.userId ?? null;
+        case "metric": {
+          if (typeof a[0] !== "string" || !env.metric) return null;
+          const v = env.metric(a[0], typeof a[1] === "string" ? a[1] : null);
+          return asNum(v);
+        }
+        case "daysInRow": {
+          if (typeof a[0] !== "string" || typeof a[1] !== "string" || typeof a[2] !== "number" || !env.daysInRow) return 0;
+          return env.daysInRow(a[0], a[1], a[2]);
         }
       }
       return null;

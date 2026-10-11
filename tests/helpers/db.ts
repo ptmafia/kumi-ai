@@ -213,6 +213,13 @@ const TABLE_ENTITY = {
   onto_quarantine: "OntoQuarantine",
   onto_consents: "OntoConsents",
   onto_suppressions: "OntoSuppressions",
+  scheduled_jobs: "ScheduledJobs",
+  onto_owners: "OntoOwners",
+  onto_rules: "OntoRules",
+  onto_rule_states: "OntoRuleStates",
+  onto_rule_runs: "OntoRuleRuns",
+  onto_gaps: "OntoGaps",
+  onto_aliases: "OntoAliases",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

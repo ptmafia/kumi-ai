@@ -114,7 +114,8 @@ test("列映射校验：受限词表、类型、数值一致性 ±1%——周报
     { candidate: "spend", value: 1150, where: { 渠道: "Google" } },
     { candidate: "platform_roas", value: 3, where: { 渠道: "Meta", 周: "2026-11-01 ~ 2026-11-11" } },
   ];
-  const c = checkColumnMapping(r, proposals, { vocabulary, previews });
+  const suggested = readWeeklyReport(file("weekly.csv"), { def: core }).suggestion?.mapping;
+  const c = checkColumnMapping(r, proposals, { vocabulary, previews, suggested });
   assert.equal(c.columns, 8);
   assert.equal(c.matched, 7);
   const by = Object.fromEntries(c.checks.map((x) => [x.column, x]));
@@ -141,7 +142,31 @@ test("列映射校验：受限词表、类型、数值一致性 ±1%——周报
   assert.equal(bad.checks[1].status, "type_conflict");
   assert.equal(bad.checks[2].status, "unknown_column");
   const noTotal = { table: { columns: ["渠道", "ROAS"], rows: [{ 渠道: "Meta", ROAS: 3 }, { 渠道: "Google", ROAS: 2 }] }, profile: readWeeklyReport({ name: "x.csv", mimeType: "text/csv", bytes: strToU8("渠道,ROAS\nMeta,3\nGoogle,2\n") }).profile };
-  const ratio = checkColumnMapping(noTotal, [{ column: "ROAS", candidate: "platform_roas" }], { vocabulary, previews: [{ candidate: "platform_roas", value: 2.5 }] });
+  const ratio = checkColumnMapping(noTotal, [{ column: "ROAS", candidate: "platform_roas", confidence: 0.85 }], { vocabulary, previews: [{ candidate: "platform_roas", value: 2.5 }] });
   assert.equal(ratio.checks[0].status, "unchecked");
   assert.equal(ratio.checks[0].notes[0].message, "「{column}」是比率，不能把各行加起来比：指明要核对哪一行（例如某个渠道）");
+});
+
+test("列映射的把握（Semantica 建议 3）：没给置信度或是缺省值（0 / 0.5 / 1）、又没有数字核对、不是按列名词表对上的列 → needs_review，不算对上", () => {
+  const r = readWeeklyReport(file("weekly.csv"));
+  const vocabulary = reportVocabulary(core);
+  const suggested = readWeeklyReport(file("weekly.csv"), { def: core }).suggestion?.mapping;
+  // 订单 → net_sales（词表建议的是 orders）：只能靠模型自己的把握
+  const one = (confidence?: number, previews: PreviewValue[] = []) =>
+    checkColumnMapping(r, [{ column: "订单", candidate: "net_sales", ...(confidence !== undefined ? { confidence } : {}) }], { vocabulary, previews, suggested });
+  for (const c of [undefined, 0, 0.5, 1, 0.6]) {
+    const x = one(c);
+    assert.equal(x.checks[0].status, "needs_review", `confidence=${c}`);
+    assert.equal(x.matched, 0);
+    assert.equal(x.checks[0].notes[0].message, "「{column}」对到「{title}」没有把握（没给置信度或是缺省值，也没有数字核对）：出题请用户确认，不要当作已对上");
+  }
+  assert.equal(one(0.9).checks[0].status, "unchecked", "给了明确的高置信度");
+  assert.equal(one(0.9).matched, 1);
+  // 有数字核对过：不看置信度
+  assert.equal(one(undefined, [{ candidate: "net_sales", value: 155 }]).checks[0].status, "ok");
+  // 按列名词表对上的：不看置信度
+  const named = checkColumnMapping(r, [{ column: "订单", candidate: "orders" }], { vocabulary, suggested });
+  assert.equal(named.checks[0].status, "unchecked");
+  // 没对上的列里写明要人确认的
+  assert.deepEqual(one().notes.at(-1), { message: "要你确认的列：{columns}", params: { columns: "订单" } });
 });

@@ -81,3 +81,102 @@ test("一个来源出错：其余照常、给出提醒；空文本 400", async (
   fake.reset();
   await assert.rejects(resolveEntity(ctx, rt, { text: "  " }), (e: any) => e.status === 400);
 });
+
+// ---------------------------------------------------------------- P1 E4：解析三档 + 上下文消歧（设计 §12.4）
+const { disambiguate, contextTokens } = await import("../server/ontology/resolve.ts");
+const { repo } = await import("../server/db/data-source.ts");
+const { OntoAliases } = await import("../server/db/entities.ts");
+const { objectId } = await import("../shared/ontology/ids.ts");
+
+test("上下文分词：中文二字组、拉丁字母按单词（含中英混合）、去掉要找的文字本身的词", () => {
+  assert.deepEqual([...contextTokens("Meta 上的品牌词")].sort(), ["meta", "上的", "品牌", "牌词", "的品"].sort());
+  assert.deepEqual([...contextTokens("2026 年双十一花了多少")].sort(), ["2026", "11", "了多", "多少", "年双", "花了"].sort());
+  assert.deepEqual([...contextTokens("google_ads")].sort(), ["ads", "google"]);
+  assert.deepEqual([...contextTokens("Meta 上的品牌词", "品牌词")].sort(), ["meta", "上的", "的品"].sort());
+});
+
+test("disambiguate（纯函数）：重合数唯一最大且 > 0 选它；并列或都是 0 返回 null", () => {
+  const c = (id: string) => ({ _oid: id, type: "campaign", typeTitle: "广告活动", title: "品牌词", score: 1, matchedBy: "name" as const, mode: "live" as const, exact: true });
+  const profiles = new Map([
+    ["a", "品牌词 广告活动 meta Meta"],
+    ["b", "品牌词 广告活动 google_ads Google Ads"],
+  ]);
+  assert.equal(disambiguate([c("a"), c("b")], profiles, "Meta 上的品牌词")?._oid, "a");
+  assert.equal(disambiguate([c("a"), c("b")], profiles, "Google Ads 的品牌词 spend 多少")?._oid, "b");
+  assert.equal(disambiguate([c("a"), c("b")], profiles, "品牌词花了多少", "品牌词"), null);
+  assert.equal(disambiguate([c("a"), c("b")], profiles, ""), null);
+  assert.equal(disambiguate([c("a")], profiles, "随便"), null, "只有一个候选不用消歧");
+});
+
+test("三档：唯一精确命中 full；没有候选 none；只有包含式命中且分不出 partial + ambiguous", async () => {
+  const full = await resolveEntity(ctx, rt, { text: "618 年中大促", type: "marketing_initiative" });
+  assert.equal(full.coverage, "full");
+  assert.equal(full.ambiguous, false);
+  assert.equal(full.confident, true);
+  const none = await resolveEntity(ctx, rt, { text: "完全不存在的东西" });
+  assert.equal(none.coverage, "none");
+  assert.equal(none.ambiguous, false);
+  assert.equal(none.candidates.length, 0);
+  const part = await resolveEntity(ctx, rt, { text: "双 11" });
+  assert.equal(part.coverage, "partial");
+  assert.equal(part.ambiguous, true);
+  assert.equal(part.confident, false);
+});
+
+test("上下文消歧：「2026 双 11」「2025 双 11」，上下文「2026 年双 11 花了多少」→ full，选 2026；平分时仍 partial（要追问）", async () => {
+  const { object: y26 } = await insertObject(ctx, rt, "marketing_initiative", { code: "d11_26", name: "2026 双 11" });
+  await insertObject(ctx, rt, "marketing_initiative", { code: "d11_25", name: "2025 双 11" });
+  const r = await resolveEntity(ctx, rt, { text: "双 11", context: "2026 年双 11 花了多少" });
+  assert.equal(r.coverage, "full");
+  assert.equal(r.ambiguous, false);
+  assert.equal(r.confident, true);
+  assert.equal(r.candidates[0]._oid, y26._oid);
+  // 中文数字写法的上下文也能对上（规范化）
+  const cn = await resolveEntity(ctx, rt, { text: "双十一", context: "二〇二六年的双十一效果怎样" });
+  assert.equal(cn.coverage, "full", "「二〇二六」规范化成 2026");
+  assert.equal(cn.candidates[0]._oid, y26._oid);
+  // 上下文里没有能区分的词：平分 → partial，要追问
+  const tie = await resolveEntity(ctx, rt, { text: "双 11", context: "双 11 花了多少" });
+  assert.equal(tie.coverage, "partial");
+  assert.equal(tie.ambiguous, true);
+  assert.equal(tie.confident, false);
+});
+
+test("上下文消歧：Meta 与 Google Ads 各有一个「品牌词」，「Meta 上的品牌词」→ full 选 Meta；中英混合「Google Ads 的品牌词 spend」→ Google；平分仍追问", async () => {
+  fake.meta.campaigns.push({ id: "238500000077", name: "品牌词", status: "ACTIVE" });
+  fake.google.campaigns.push({ campaign: { id: "900077", name: "品牌词", status: "ENABLED" } });
+  const both = await resolveEntity(ctx, rt, { text: "品牌词" });
+  assert.equal(both.candidates.filter((c) => c.exact).length, 2);
+  assert.equal(both.coverage, "partial");
+  assert.equal(both.ambiguous, true);
+  const meta = await resolveEntity(ctx, rt, { text: "品牌词", context: "Meta 上的品牌词" });
+  assert.equal(meta.coverage, "full");
+  assert.equal(meta.confident, true);
+  assert.equal(meta.candidates[0].title, "品牌词");
+  assert.equal(meta.candidates[0]._oid, objectId(ws, "campaign", "meta|238500000077"));
+  const google = await resolveEntity(ctx, rt, { text: "品牌词", context: "Google Ads 的品牌词 spend 是多少" });
+  assert.equal(google.coverage, "full");
+  assert.equal(google.candidates[0]._oid, objectId(ws, "campaign", "google_ads|900077"));
+  const tie = await resolveEntity(ctx, rt, { text: "品牌词", context: "品牌词上周花了多少" });
+  assert.equal(tie.coverage, "partial");
+  assert.equal(tie.ambiguous, true);
+});
+
+test("对象别名（onto_aliases，规范化后相等）命中 → full、matchedBy alias；限定了别的类型时不算", async () => {
+  await repo(OntoAliases).insert({ id: "alias_e4_1", workspaceId: ws, ontologyId: coreId, objectId: d11._oid, type: "marketing_initiative", alias: "光棍节大促", aliasNorm: normalizeText("光棍节大促"), source: "user", gapId: null, by: "u_resolve", at: Date.now() });
+  const r = await resolveEntity(ctx, rt, { text: "光棍节 大促" });
+  assert.equal(r.coverage, "full");
+  assert.equal(r.confident, true);
+  assert.equal(r.candidates[0]._oid, d11._oid);
+  assert.equal(r.candidates[0].matchedBy, "alias");
+  assert.equal(r.candidates[0].exact, true);
+  assert.equal(r.candidates[0].title, "双 11 大促");
+  const other = await resolveEntity(ctx, rt, { text: "光棍节大促", type: "campaign" });
+  assert.equal(other.coverage, "none");
+  // 实时类型（广告活动）的别名：按 _oid 取回这一行
+  const metaOid = objectId(ws, "campaign", "meta|238500000077");
+  await repo(OntoAliases).insert({ id: "alias_e4_2", workspaceId: ws, ontologyId: coreId, objectId: metaOid, type: "campaign", alias: "脸书品牌", aliasNorm: normalizeText("脸书品牌"), source: "gap", gapId: null, by: "u_resolve", at: Date.now() });
+  const live = await resolveEntity(ctx, rt, { text: "脸书品牌" });
+  assert.equal(live.coverage, "full");
+  assert.deepEqual([live.candidates[0]._oid, live.candidates[0].title, live.candidates[0].matchedBy, live.candidates[0].mode], [metaOid, "品牌词", "alias", "live"]);
+});

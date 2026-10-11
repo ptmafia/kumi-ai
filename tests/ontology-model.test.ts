@@ -206,6 +206,26 @@ test("动作：只能改人工维护的类型；link 要人工关系；参数是
   has(core(mut(coreDef(), (d) => (d.actions[0].effects = [{ set: { ghost: "1" } }]))), "unknown_prop");
 });
 
+test("集成动作（P1）：可以作用在来源类型上，只做 update；绑定要是标准写动作、模板变量只认 object / params / setting；反向动作要在本体里", () => {
+  const pause = {
+    name: "pause_campaign",
+    title: "暂停广告活动",
+    on: "campaign",
+    kind: "integration" as const,
+    op: "update" as const,
+    parameters: { type: "object", properties: {} },
+    integration: [{ when: "platform == 'meta'", standard: "meta.update_campaign_status", input: { campaign_id: "{{object.external_id}}", status: "PAUSED" } }],
+  };
+  const ok = core(mut(coreDef(), (d) => d.actions.push(pause as never)));
+  for (const c of ["action_native", "action_integration_op", "action_standard", "template_var", "action_inverse"]) assert.ok(!codes(ok).includes(c), `不应有 ${c}：${JSON.stringify(codes(ok))}`);
+  has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, op: "delete" } as never))), "action_integration_op");
+  has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, integration: [{ ...pause.integration[0], standard: "meta.list_campaigns" }] } as never))), "action_standard");
+  has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, integration: [{ ...pause.integration[0], input: { x: "{{range.from}}" } }] } as never))), "template_var");
+  has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, inverse: "ghost" } as never))), "action_inverse");
+  // 内部动作仍然只能改人工维护的类型
+  has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, kind: "internal", integration: undefined } as never))), "action_native");
+});
+
 test("场景规则：不能有来源类型、扩展不能和核心重名、同名指标要复用或声明、约束只碰扩展属性", () => {
   has(scen(mut(scenarioDef(), (d) => d.types.push({ ...campaignType(), name: "big_promo.ads" }))), "scenario_source");
   has(scen(mut(scenarioDef(), (d) => d.extends!.campaign.properties.push(prop("status", "text")))), "extension_clash");

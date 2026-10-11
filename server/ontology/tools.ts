@@ -8,20 +8,27 @@
 import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
-import { interpolate, type Params } from "../../shared/i18n/index.ts";
+import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
 import { resolvePeriod, type Period } from "../../shared/ontology/time.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
-import type { ObjectTypeDef } from "../../shared/ontology/types.ts";
+import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, type OntologyRuntime, type RuntimeMeasure } from "./runtime.ts";
+import { loadRuntime, type OntologyRuntime, type RuntimeMeasure, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { firstSentence } from "./summary.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
+import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { computeMetric, dimensionTitle, findMetric, type MetricResult } from "./metrics.ts";
-import { resolveEntity } from "./resolve.ts";
-import { fetchLive, type LiveNext, type LiveSourceReport } from "./live.ts";
+import { findSegment, segmentMembers } from "./segments.ts";
+import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
+import { noteMetricComputed, recordGap } from "./gaps.ts";
+import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport } from "./live.ts";
+import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
+import { metricNotes, queryNotes } from "./notes.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
@@ -45,6 +52,40 @@ export const ONTOLOGY_TOOL_LABELS: Record<(typeof ONTOLOGY_READ_TOOLS)[number], 
 /** query_objects 一页默认 / 最多几行 */
 export const QUERY_DEFAULT_LIMIT = 50;
 export const QUERY_MAX_LIMIT = 200;
+/** 记使用缺口的出口（P1 E4 → E1：resolve_entity、没有这个指标、report_ontology_gap）：默认是 gaps.ts 的 recordGap；测试可以换掉 */
+export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
+/** 缺口记在哪个本体：给了的就用它，否则绑定的核心，再否则第一个场景 */
+const gapUnit = (rt: OntologyRuntime, ontologyId?: string) => ontologyId ?? (rt.core && rt.coreBound ? rt.core.id : (rt.scenarios[0]?.id ?? rt.core?.id));
+/** 「没有这个指标」记缺口（compute_metric / describe_ontology） */
+async function recordMissingMetric(tc: ToolContext, rt: OntologyRuntime, e: unknown, metric: string | undefined): Promise<void> {
+  if (!(e instanceof ApiError) || e.code !== "unknown_metric" || !metric) return;
+  const ontologyId = gapUnit(rt);
+  if (ontologyId) await resolveGaps.record(tc, { ontologyId, kind: "metric_missing", term: metric, detail: { metric: metric.slice(0, 120) } }).catch((x) => console.warn("[ontology] recordGap failed", x));
+}
+
+/** 使用缺口的工具（P1 E1）：Agent 记用户的纠正、问到本体里没有的概念。免确认、不只读（写缺口表）、不幂等 */
+export const REPORT_GAP_TOOL = "report_ontology_gap";
+/** 步骤名（界面不出现「缺口」这个词） */
+export const REPORT_GAP_LABEL = "记下本体要改进的地方";
+const reportGapParams = Type.Object({
+  kind: Type.Union([Type.Literal("correction"), Type.Literal("missing_concept")], { description: "correction：用户纠正了你对本体数据的理解（叫法、口径、范围）；missing_concept：用户问到本体里没有的概念" }),
+  term: Type.String({ minLength: 1, maxLength: 200, description: "用户说的叫法（概括成一个词或短语，不要整句话），例如「双 11」「复购率」" }),
+  expected: Type.Optional(Type.String({ maxLength: 400, description: "correction 时写用户期望的意思（一句话），例如「还要算上预热期」" })),
+});
+/** partial 时最多给几个候选让用户选（ask_user） */
+const ASK_CHOICES_MAX = 4;
+
+/** resolve_entity 三档对应的 note（设计 §12.4）；结果是给模型看的中文 */
+export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">): string {
+  const first = res.candidates[0];
+  if (res.coverage === "none") return zh("没有找到：照实告诉用户没找到；这次已经记下，之后本体会补上。也可以请用户换个叫法");
+  if (res.coverage === "full")
+    return res.candidates.length > 1
+      ? zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个不用管", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })
+      : zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它", { title: first.title, type: first.typeTitle });
+  return zh("有 {n} 个候选分不出是哪个：用 ask_user 让用户从前 {max} 个里选一个，不要猜", { n: res.candidates.length, max: Math.min(ASK_CHOICES_MAX, res.candidates.length) });
+}
+
 /** 单个结果最多给模型多少字节（与集成工具一致） */
 export const ONTOLOGY_RESULT_BYTES = 64 * 1024;
 
@@ -228,7 +269,7 @@ const periodSchema = Type.Unsafe<Period>({
 });
 const whereSchema = Type.Unsafe<Record<string, unknown>>({
   type: "object",
-  description: '条件，全部是「且」：{ "属性": 值 }（等于）或 { "属性": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }',
+  description: '条件，全部是「且」：{ "属性": 值 }（等于）或 { "属性": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }。类型有负责人时可以按负责人筛：{ "owner": "me" }（用户自己负责的，同 owner == me()）、{ "owner": "成员名字或邮箱" }、{ "owner": null }（还没有负责人）',
   additionalProperties: true,
 });
 const describeParams = Type.Object({
@@ -236,11 +277,14 @@ const describeParams = Type.Object({
   metric: Type.Optional(Type.String({ description: "指标名（看完整口径、度量、可按的维度、版本、能不能算）" })),
   link: Type.Optional(Type.String({ description: "关系名" })),
   action: Type.Optional(Type.String({ description: "动作名" })),
+  q: Type.Optional(Type.String({ maxLength: 80, description: "不带 type / metric / link / action 时按关键词筛概览（名字、标题、同义词、说明）" })),
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, description: "概览只列名字时翻第几页" })),
 });
 const resolveParams = Type.Object({
   text: Type.String({ description: "用户说的叫法，例如「双 11」「订单 #1001」" }),
   type: Type.Optional(Type.String({ description: "限定对象类型（不写时按文字里的类型词或全部类型找）" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "最多几个候选，默认 5" })),
+  context: Type.Optional(Type.String({ description: `用户的原话（最多 ${RESOLVE_CONTEXT_MAX} 字），用来分辨同名对象，例如「Meta 上的品牌词花了多少」` })),
 });
 const queryParams = Type.Object({
   type: Type.String({ description: "对象类型名" }),
@@ -250,6 +294,7 @@ const queryParams = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: QUERY_MAX_LIMIT, description: `一页几行，默认 ${QUERY_DEFAULT_LIMIT}` })),
   cursor: Type.Optional(Type.String({ description: "上一页结果里的 nextCursor（只有人工维护的类型能翻页）" })),
   select: Type.Optional(Type.Array(Type.String(), { maxItems: 40, description: "只返回这些属性（_oid 总会带上）" })),
+  segment: Type.Optional(Type.String({ description: "只查这个分群里的对象（分群名；resolve_entity 命中分群时给的 _oid 去掉「segment:」前缀就是它）" })),
   include: Type.Optional(
     Type.Array(Type.Object({ link: Type.String({ description: "关系名" }), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })) }), { maxItems: 3, description: "沿关系带出相连的对象（一跳）" }),
   ),
@@ -260,14 +305,16 @@ const metricParams = Type.Object({
   groupBy: Type.Optional(Type.Array(Type.String(), { maxItems: 3, description: "按哪些维度分组（指标的「可按」里列出的，例如 platform、campaign、marketing_initiative、date）" })),
   grain: Type.Optional(Type.Union([Type.Literal("day"), Type.Literal("week"), Type.Literal("month")], { description: "按 date 分组时的粒度" })),
   filters: Type.Optional(
-    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，或对度量类型属性的条件' }),
+    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件' }),
   ),
   compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
 });
 
 // ---------------------------------------------------------------- describe_ontology
 
-function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?: string; link?: string; action?: string }) {
+export type DescribeArgs = { type?: string; metric?: string; link?: string; action?: string; q?: string; page?: number };
+
+async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
   const ontologyOf = (id: string) => {
     const u = id === rt.core?.id ? rt.core : rt.scenarios.find((s) => s.id === id);
     return u ? { id: u.id, title: u.title, layer: u.layer, v: u.v } : { id };
@@ -303,6 +350,8 @@ function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?
             ...(x.pii && x.pii !== "none" ? { pii: x.pii } : {}),
           })),
         ...(t.sources?.length ? { sources: [...new Set(t.sources.map((s) => platformLabel(s.pack?.platform, s.integration)))] } : {}),
+        // 负责人（P1 N2）：怎么定的（句子）；按负责人筛用 where: { owner: "me" }
+        ...(t.owner ? { owner: await ownerText(ctx, rt, t) } : {}),
       },
       links: links.map((l) => ({ name: l.name, title: l.title, inverseTitle: l.inverseTitle, from: l.fromType, to: l.toType, cardinality: l.cardinality, basis: l.basis })),
       constraints: cat.rules.filter((r) => r.on === t.name).map((r) => ({ name: r.name, kind: r.kind, severity: r.severity, message: r.message, ...(r.def?.check ? { check: r.def.check } : {}) })),
@@ -356,8 +405,8 @@ function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?
     if (!a) fail(400, "这个 Agent 没有绑定动作「{name}」", { name: p.action.slice(0, 80) }, { code: "unknown_action" });
     return { ontology: ontologyOf(a!.ontologyId), action: { ...a, ontologyId: undefined } };
   }
-  // 概览：全部类型（人工维护的带实例数）、关系、指标、动作
-  return overview(ctx, rt);
+  // 概览：有体积上限（按需加载：目录常驻，细节按需）
+  return describeOverview(ctx, rt, { q: p.q, page: p.page });
 }
 
 function guidanceOn(rt: OntologyRuntime, type: string) {
@@ -370,50 +419,114 @@ function guidanceOn(rt: OntologyRuntime, type: string) {
   return out;
 }
 
-async function overview(ctx: Context, rt: OntologyRuntime) {
-  const types = [];
-  for (const t of rt.types.values()) {
-    let count: number | undefined;
-    if (t.origin === "native") count = await countObjects(asUser(ctx), rt, t.name).catch(() => undefined);
-    types.push({ name: t.name, title: t.title, mode: modeOf(t), ...(t.synonyms?.length ? { synonyms: t.synonyms } : {}), ...(t.description ? { description: t.description } : {}), ...(count !== undefined ? { count } : {}) });
-  }
-  return {
+/** 概览里条目合计不超过这个数时，每条带一句话（类型带实例数）；超过时只列名字与每类数量、翻页 */
+export const OVERVIEW_FULL_MAX = 60;
+/** 只列名字时每页最多几条（各类合计） */
+export const OVERVIEW_PAGE_SIZE = 150;
+/** 概览（JSON）的体积上限（字符） */
+export const OVERVIEW_MAX_CHARS = 16_000;
+
+type OverviewItem = { kind: "types" | "links" | "metrics" | "segments" | "actions"; name: string; title: string; hay: string[]; full: () => Promise<Record<string, unknown>> | Record<string, unknown> };
+
+/**
+ * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用构建助手、kumi.ontology.describe() 共用）。
+ * 按需加载（用户 2026-10-11）：像 skill 一样目录常驻、细节按需——
+ * - 条目合计 ≤ OVERVIEW_FULL_MAX：每条是名字、标题 + 一句话（说明的第一句；类型带方式与实例数，指标带版本、能不能算）；
+ * - 更多：只列名字与标题，counts 是每类数量，按 OVERVIEW_PAGE_SIZE 翻页（page），note 写明怎么筛、怎么看细节；
+ * - q：按名字、标题、同义词、说明（规范化后包含）筛，筛完再按上面两档。可按的维度、属性、口径都在带参数的 describe 里。
+ */
+export async function describeOverview(ctx: Context, rt: OntologyRuntime, p: { q?: string; page?: number } = {}) {
+  const sentence = (d?: string) => firstSentence(d);
+  const one = (d?: string) => (sentence(d) ? { summary: sentence(d) } : {});
+  const items: OverviewItem[] = [];
+  const byName = <T extends { name: string }>(xs: Iterable<T>) => [...xs].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const t of byName(rt.types.values()))
+    items.push({
+      kind: "types",
+      name: t.name,
+      title: t.title,
+      hay: [t.name, t.title, ...(t.synonyms ?? []), t.description ?? ""],
+      full: async () => {
+        const count = t.origin === "native" ? await countObjects(asUser(ctx), rt, t.name).catch(() => undefined) : undefined;
+        return { name: t.name, title: t.title, mode: modeOf(t), ...one(t.description), ...(count !== undefined ? { count } : {}) };
+      },
+    });
+  for (const m of byName(rt.metrics.values()))
+    items.push({
+      kind: "metrics",
+      name: m.name,
+      title: m.def.title,
+      hay: [m.name, m.def.title, ...(m.def.synonyms ?? []), m.def.description ?? ""],
+      full: () => ({ name: m.name, title: m.def.title, version: m.def.version ?? m.v, ...one(m.def.description), ...(m.def.availability?.live === false || m.def.attribution ? { available: false } : {}) }),
+    });
+  for (const g of byName(rt.segments?.values() ?? []))
+    items.push({ kind: "segments", name: g.name, title: g.def.title, hay: [g.name, g.def.title, ...(g.def.synonyms ?? []), g.def.description ?? ""], full: () => ({ name: g.name, title: g.def.title, on: g.on, summary: segmentText(rt, g), ...(g.def.availability?.live === false ? { available: false } : {}) }) });
+  for (const l of byName(rt.links.values())) items.push({ kind: "links", name: l.name, title: l.title, hay: [l.name, l.title, l.inverseTitle ?? "", l.description ?? ""], full: () => ({ name: l.name, title: l.title, from: l.fromType, to: l.toType }) });
+  for (const a of byName(rt.actions.values())) items.push({ kind: "actions", name: a.name, title: a.title, hay: [a.name, a.title, a.description ?? ""], full: () => ({ name: a.name, title: a.title, ...one(a.description) }) });
+
+  const q = normalizeText(p.q ?? "");
+  const hits = q ? items.filter((i) => i.hay.some((h) => h && normalizeText(h).includes(q))) : items;
+  const kinds = ["types", "links", "metrics", "segments", "actions"] as const;
+  const counts = Object.fromEntries(kinds.map((k) => [k, hits.filter((i) => i.kind === k).length])) as Record<(typeof kinds)[number], number>;
+  const full = hits.length <= OVERVIEW_FULL_MAX;
+  const pages = full ? 1 : Math.max(1, Math.ceil(hits.length / OVERVIEW_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.floor(p.page ?? 1)), pages);
+  const shown = full ? hits : hits.slice((page - 1) * OVERVIEW_PAGE_SIZE, page * OVERVIEW_PAGE_SIZE);
+  const lists: Record<string, Record<string, unknown>[]> = Object.fromEntries(kinds.map((k) => [k, []]));
+  for (const i of shown) lists[i.kind].push(full ? await i.full() : { name: i.name, title: i.title });
+  const out = {
     ontology: {
-      ...(rt.core ? { core: { id: rt.core.id, title: rt.core.title, v: rt.core.v, bound: rt.coreBound } } : {}),
-      scenarios: rt.scenarios.map((s) => ({ id: s.id, slug: s.slug, title: s.title, v: s.v, ...(s.def.description ? { description: s.def.description } : {}) })),
+      ...(rt.core ? { core: { id: rt.core.id, title: rt.core.title, v: rt.core.v, bound: rt.coreBound, ...one(rt.core.def.description) } } : {}),
+      scenarios: rt.scenarios.map((s) => ({ id: s.id, slug: s.slug, title: s.title, v: s.v, ...one(s.def.description) })),
       timezone: rt.settings.timezone,
       currency: rt.settings.currency,
     },
-    types,
-    links: [...rt.links.values()].map((l) => ({ name: l.name, title: l.title, from: l.fromType, to: l.toType })),
-    metrics: [...rt.metrics.values()].map((m) => ({
-      name: m.name,
-      title: m.def.title,
-      version: m.def.version ?? m.v,
-      perspective: m.def.perspective,
-      dimensions: m.def.dimensions,
-      available: m.def.availability?.live !== false && !m.def.attribution,
-      ...(m.def.availability?.reason ? { reason: zh(m.def.availability.reason) } : {}),
-    })),
-    actions: [...rt.actions.values()].map((a) => ({ name: a.name, title: a.title })),
+    detail: full ? ("summary" as const) : ("names" as const),
+    counts,
+    page,
+    pages,
+    ...(q ? { q: p.q } : {}),
+    ...lists,
+    note: full
+      ? zh("细节按需看：带 type / metric / link / action 之一看那一项（属性、口径、可按的维度、参数）。")
+      : zh("本体较大，这里只列名字（第 {page} / {pages} 页，共 {n} 条）：带 q 按关键词筛（命中少时每条带一句话），带 type / metric / link / action 看细节，page 翻页。", { page, pages, n: hits.length }),
   };
+  return out;
+}
+
+/** 分群的一句话（中文，给模型看） */
+function segmentText(rt: OntologyRuntime, g: RuntimeSegment): string {
+  const u = g.ontologyId === rt.core?.id ? rt.core : rt.scenarios.find((x) => x.id === g.ontologyId);
+  return segmentSentence(g.def, { def: u?.def ?? { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null }, "zh");
 }
 
 // ---------------------------------------------------------------- query_objects
 
-type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[] };
+type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[]; segment?: string };
 
-async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal) {
+async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
   const t = typeOrFail(rt, p.type);
   const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
   const user = asUser(ctx);
+  // 负责人（P1 N2）：where 里的 owner 可以写成员名字或邮箱
+  if (p.where) p = { ...p, where: await ownerWhereByName(user, p.where) };
   const ontology = { id: t.ontologyId, v: (t.ontologyId === rt.core?.id ? rt.core?.v : rt.scenarios.find((s) => s.id === t.ontologyId)?.v) ?? 0 };
   const notes: string[] = [];
   const liveNexts: unknown[] = [];
   let rows: Record<string, unknown>[];
   let out: Record<string, unknown>;
+  // 分群（P1 N1）：先算出命中的对象，人工维护的按 _oid 筛，实时的取回来后再筛
+  let seg: { name: string; title: string; v: number; count: number; truncated: boolean; ids: Set<string> } | null = null;
+  if (p.segment) {
+    const def = findSegment(rt, p.segment);
+    if (def.on !== t.name) fail(400, "分群「{segment}」圈的是{on}，不能用来查{type}", { segment: def.def.title, on: rt.types.get(def.on)?.title ?? def.on, type: t.title }, { code: "bad_segment" });
+    const r = await segmentMembers(user, rt, def.name, { userId: ctx.userId, signal });
+    seg = { name: def.name, title: def.def.title, v: def.v, count: r.count, truncated: r.truncated, ids: new Set(r.oids) };
+    notes.push(zh("只列出分群「{segment}」里的{type}（现在 {count} 个）；回答里说明是按这个分群筛的", { segment: def.def.title, type: t.title, count: r.count }));
+    if (r.truncated) notes.push(zh("分群只看了花费最高的 500 个对象，可能有漏掉的"));
+  }
   if (t.origin === "native") {
-    const where = { ...(p.where ?? {}) };
+    const where: Record<string, unknown> = { ...(p.where ?? {}), ...(seg ? { _oid: { in: seg.ids.size ? [...seg.ids] : ["\u0000none"] } } : {}) };
     if (p.period && t.timeProperty) {
       const r = resolvePeriod(p.period, rt.settings.timezone || "UTC");
       where[t.timeProperty] = { gte: r.from, lte: r.to };
@@ -425,8 +538,8 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     if (page.nextCursor) notes.push(zh("还有更多，用 nextCursor 继续读"));
   } else {
     const range = p.period ? resolvePeriod(p.period, rt.settings.timezone || "UTC") : undefined;
-    const live = await fetchLive(user, rt, t.name, { where: p.where, range, limit, signal });
-    rows = live.rows;
+    const live = await fetchLive(user, rt, t.name, { where: p.where, range, limit: seg ? LIVE_MAX_ROWS : limit, signal });
+    rows = seg ? live.rows.filter((r) => seg!.ids.has(String(r._oid))) : live.rows;
     if (p.sort) {
       const desc = p.sort.startsWith("-");
       const key = desc ? p.sort.slice(1) : p.sort;
@@ -471,16 +584,109 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     if (tr.truncated) notes.push(zh("沿「{link}」带出的对象不完整（实时查询有上限）", { link: inc.link }));
     for (const e of tr.errors ?? []) notes.push(zh(e.message, e.params));
   }
-  const keep = p.select?.length ? new Set(["_oid", t.titleProperty, ...p.select]) : null;
+  // 负责人（P1 N2）：每行带 owner（成员 id）与 ownerName（名字；离开的成员标「（已离开）」）
+  const owners = await attachOwners(user, rt, t.name, rows.slice(0, limit));
+  const names = owners.size ? await memberNames(user, [...owners.values()].map((i) => i.userId)) : new Map();
+  const keep = p.select?.length ? new Set(["_oid", t.titleProperty, ...p.select, ...(owners.size ? ["owner"] : [])]) : null;
   const shaped = rows.slice(0, limit).map((r) => {
     const o: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(r)) if (!keep ? !["_source", "_type"].includes(k) : keep.has(k)) o[k] = v;
+    for (const [k, v] of Object.entries(r)) if (!keep ? !["_source", "_type", "_ownerVia"].includes(k) : keep.has(k)) o[k] = v;
+    if (owners.size) {
+      const id = owners.get(String(r._oid))?.userId ?? null;
+      o.owner = id;
+      o.ownerName = ownerNameText(names.get(id ?? ""), id);
+    }
     for (const [ln, m] of Object.entries(linked)) o[ln] = m.get(String(r._oid)) ?? [];
     return o;
   });
   const nexts = uniqueNexts(liveNexts);
-  const result = { ...out, rows: shaped, ...(notes.length ? { notes } : {}), ...(nexts.length ? { next: nexts } : {}) };
+  // answerNotes：这次查询本身的情况（翻页、截断、来源失败）；notes：本体里这个类型的注意事项（P1 E3，按触发词挑）
+  const related = queryNotes(rt, t.name, { userText, where: p.where });
+  const result = { ...out, ...(seg ? { segment: { name: seg.name, title: seg.title, v: seg.v, count: seg.count, truncated: seg.truncated } } : {}), rows: shaped, ...(notes.length ? { answerNotes: notes } : {}), ...(related.length ? { notes: related } : {}), ...(nexts.length ? { next: nexts } : {}) };
   return fitRows(result as typeof result & { rows: unknown[] }, zh("结果超过 64 KB 已截断：用 select 只取需要的属性，或缩小范围 / 翻页"));
+}
+
+/** 类型的负责人怎么定（中文句子，给模型看；成员写名字） */
+async function ownerText(ctx: Context, rt: OntologyRuntime, t: RuntimeType): Promise<string> {
+  const u = t.ontologyId === rt.core?.id ? rt.core : rt.scenarios.find((x) => x.id === t.ontologyId);
+  const names = await memberNames(ctx, (t.owner?.rules ?? []).map((r) => r.user));
+  const local = { ...t, name: u?.layer === "scenario" ? t.name.slice(t.name.indexOf(".") + 1) : t.name };
+  const parts = inLocale("zh", () => ownerSentences(local, { def: u?.def ?? emptyDef(), core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null }, (id) => ownerNameText(names.get(id), id) ?? id).map(say));
+  return `${parts.join("；")}。单个对象可以手动改。按负责人筛：where { "owner": "me" }。`;
+}
+
+/** 测试用：直接调 query_objects 的实现 */
+export const queryObjectsTool = query;
+
+// ---------------------------------------------------------------- 同一组读函数（P1 N8：Agent 工具与应用 kumi.ontology 共用）
+
+export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart" };
+
+/**
+ * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
+ * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
+ */
+export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) {
+  const res = await computeMetric(asUser(ctx), rt, {
+    metric: params.metric,
+    period: params.period,
+    ...(params.groupBy ? { groupBy: params.groupBy } : {}),
+    ...(params.grain ? { grain: params.grain } : {}),
+    ...(params.filters ? { filters: params.filters } : {}),
+    ...(params.compare ? { compare: params.compare } : {}),
+    signal: o.signal,
+    locale: "zh",
+  });
+  const { warnings, currencyWarning, sourceErrors, ...rest } = res;
+  // 同义词：评估「指标口径一致」认回答里的叫法用
+  const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
+  const used = rt.metrics.get(res.metric.name);
+  const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters }) : [];
+  // 提醒按调用方的语言写（应用按界面语言；Agent 不传，给模型的中文）
+  const inLang = (m: string, p?: Params) => (o.locale ? translate(o.locale, m, p) : zh(m, p));
+  return {
+    ...rest,
+    metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
+    source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
+    answerNotes: metricAnswerNotes(res),
+    ...(notes.length ? { notes } : {}),
+    ...(warnings.length ? { warnings: warnings.map((w) => inLang(w.message, w.params)) } : {}),
+    ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
+    ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: inLang(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
+  };
+}
+
+export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string };
+
+/** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
+export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
+  const res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
+  return {
+    res,
+    out: {
+      text: params.text,
+      candidates: res.candidates,
+      coverage: res.coverage,
+      ambiguous: res.ambiguous,
+      confident: res.confident,
+      note: resolveNote(res),
+      ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
+    },
+  };
+}
+
+/**
+ * Agent 的读工具与应用的 kumi.ontology 共用的一组函数（P1 N8，设计 §5.1「同一套口径」）：describe / query / metric / resolve。
+ * rt 由调用方按身份装好（Agent：绑定；应用：kumi-app.json 的 ontology.use ∩ 授权）；ctx 按使用者本人（去掉 trusted）读，实时查询用使用者的凭据。
+ * 错误原样抛 ApiError（给人看的说明）；Agent 工具另外换成给模型的说明。
+ */
+export function ontologyReadApi(ctx: Context, rt: OntologyRuntime) {
+  return {
+    describe: (p: DescribeArgs = {}) => describe(ctx, rt, p),
+    query: (p: QueryArgs, o: { signal?: AbortSignal; userText?: string } = {}) => query(ctx, rt, { ...p, type: typeOrFail(rt, p.type).name }, o.signal, o.userText),
+    metric: (p: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) => metricResult(ctx, rt, p, o),
+    resolve: async (p: ResolveArgs, o: { signal?: AbortSignal } = {}) => (await resolveResult(ctx, rt, p, o)).out,
+  };
 }
 
 // ---------------------------------------------------------------- 编译
@@ -503,13 +709,18 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     name: "describe_ontology",
     label: ONTOLOGY_TOOL_LABELS.describe_ontology,
     description:
-      "读绑定的本体的完整定义：不带参数是概览（类型、关系、指标、动作，人工维护的类型带实例数）；带 type / metric / link / action 之一看那一项的全部细节（属性、约束、说明、口径、版本、能不能算）。",
+      "读绑定的本体：不带参数是概览（类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，可以 q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的全部细节（属性、约束、说明、口径、可按的维度、版本、能不能算）。",
     parameters: describeParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
       const ontologyId = params.type ? toolContext.ontology?.types.get(params.type)?.ontologyId : undefined;
       const r = await guard(kit, toolContext, context, ontologyId);
-      return kit.textResult(await describe(toolContext.ctx, r, params));
+      try {
+        return kit.textResult(await describe(toolContext.ctx, r, params));
+      } catch (e) {
+        await recordMissingMetric(toolContext, r, e, params.metric);
+        throw e;
+      }
     },
   } as AgentHarnessTool<ToolContext, typeof describeParams, Record<string, never>> as never);
 
@@ -517,33 +728,39 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     name: "resolve_entity",
     label: ONTOLOGY_TOOL_LABELS.resolve_entity,
     description:
-      "把用户说的叫法（「双 11」、活动名、订单号、外部 ID）解析成本体里的对象，返回 { candidates: [{ _oid, type, title, score, matchedBy, exact, mode }], confident }。" +
-      "精确命中（名称或规范化后完全相同、标识相同）排在只是包含这几个字的候选前面。用户提到具体对象时先调它，不限定 type 也可以；" +
-      "confident 为 true（只有一个精确命中）时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
-      "只有一个候选时也直接用；confident 为 false 且候选不止一个时用 ask_user 让用户选，不要猜；没有候选就照实说。",
+      "把用户说的叫法（「双 11」、活动名、订单号、外部 ID、对象的别名）解析成本体里的对象，返回 { candidates: [{ _oid, type, title, score, matchedBy, exact, mode }], coverage, ambiguous, confident, note }。" +
+      "context 传用户的原话，用来分辨同名对象（「Meta 上的品牌词」「2026 年双 11」）。用户提到具体对象时先调它，不限定 type 也可以。" +
+      "coverage 为 full 时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
+      "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
+      "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
     parameters: resolveParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
       const r = await guard(kit, toolContext, context, params.type ? toolContext.ontology?.types.get(params.type)?.ontologyId : undefined);
       return span(context, { tool: "resolve_entity", ...(params.type ? { type: params.type } : {}) }, async (s) => {
-        let res;
+        let res: ResolveResult;
+        let out: Awaited<ReturnType<typeof resolveResult>>["out"];
         try {
-          res = await resolveEntity(asUser(toolContext.ctx), r, { text: params.text, type: params.type, limit: params.limit, signal: context.abortSignal });
+          ({ res, out } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
         } catch (e) {
           explain(e);
         }
-        s.setAttributes({ rows: res!.candidates.length });
-        const n = res!.candidates.length;
-        const first = res!.candidates[0];
-        const note =
-          n === 0
-            ? zh("没有找到：照实告诉用户，或请用户换个叫法")
-            : res!.confident && n > 1
-              ? zh("「{title}」（{type}）是唯一的精确匹配：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个只是名字里包含这几个字", { title: first.title, type: first.typeTitle, rest: n - 1 })
-              : n > 1
-                ? zh("有 {n} 个候选：用 ask_user 让用户选一个，不要猜", { n })
-                : zh("只有一个候选，可以直接用它的 _oid");
-        return kit.textResult({ text: params.text, candidates: res!.candidates, confident: res!.confident || n === 1, note, ...(res!.warnings.length ? { warnings: res!.warnings.map((w) => zh(w.message, w.params)) } : {}) });
+        s.setAttributes({ rows: res!.candidates.length, coverage: res!.coverage });
+        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果
+        if (res!.coverage === "none" || res!.ambiguous) {
+          const top = res!.candidates[0];
+          const ontologyId = (params.type ? r.types.get(params.type)?.ontologyId : top ? r.types.get(top.type)?.ontologyId : undefined) ?? (r.core && r.coreBound ? r.core.id : (r.scenarios[0]?.id ?? r.core?.id));
+          if (ontologyId)
+            await resolveGaps
+              .record(toolContext, {
+                ontologyId,
+                kind: res!.coverage === "none" ? "resolve_none" : "resolve_partial",
+                term: params.text,
+                ...(res!.ambiguous ? { detail: { candidates: res!.candidates.slice(0, ASK_CHOICES_MAX).map((c) => c.title) } } : {}),
+              })
+              .catch((e) => console.warn("[ontology] recordGap failed", e));
+        }
+        return kit.textResult(out!);
       });
     },
   } as AgentHarnessTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
@@ -554,7 +771,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     description:
       "按类型查本体里的对象（明细）：where 筛选、period 限定时间、sort 排序、select 只取部分属性、include 沿关系带出相连对象。" +
       `一页默认 ${QUERY_DEFAULT_LIMIT} 行、最多 ${QUERY_MAX_LIMIT} 行；实时类型直接查来源（每次最多 1,000 条、不翻页），人工维护的类型用 nextCursor 翻页。` +
-      "要合计、比率、分组的数字用 compute_metric，不要自己把行加起来。结果里 truncated 为 true 时回答要说明数据不全。",
+      "要合计、比率、分组的数字用 compute_metric，不要自己把行加起来。结果里 truncated 为 true 时回答要说明数据不全；answerNotes 是这次查询的情况，回答时照做；" +
+      "notes 是这个口径的注意事项，回答时照做。",
     parameters: queryParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
@@ -564,7 +782,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         const started = Date.now();
         let out;
         try {
-          out = await query(toolContext.ctx, r, { ...params, type: t!.name } as QueryArgs, context.abortSignal);
+          out = await query(toolContext.ctx, r, { ...params, type: t!.name } as QueryArgs, context.abortSignal, toolContext.userText);
         } catch (e) {
           explain(e);
         }
@@ -579,7 +797,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     label: ONTOLOGY_TOOL_LABELS.compute_metric,
     description:
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
-      "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, … }。" +
+      "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
+      "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。',
     parameters: metricParams,
     executionMode: "sequential",
@@ -593,37 +812,46 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       const r = await guard(kit, toolContext, context, ontologyId);
       return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
-        let res: MetricResult;
+        let out: Awaited<ReturnType<typeof metricResult>>;
         try {
-          res = await computeMetric(asUser(toolContext.ctx), r, {
-            metric: params.metric,
-            period: params.period,
-            ...(params.groupBy ? { groupBy: params.groupBy } : {}),
-            ...(params.grain ? { grain: params.grain } : {}),
-            ...(params.filters ? { filters: params.filters } : {}),
-            ...(params.compare ? { compare: params.compare } : {}),
-            signal: context.abortSignal,
-            locale: "zh",
-          });
+          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText });
         } catch (e) {
+          await recordMissingMetric(toolContext, r, e, params.metric);
           explain(e);
         }
-        s.setAttributes({ type: res!.metric.name, mode: res!.mode, rows: res!.rows.length, ms: Date.now() - started });
-        const { warnings, currencyWarning, sourceErrors, ...rest } = res!;
-        // 同义词：评估「指标口径一致」认回答里的叫法用
-        const synonyms = r.metrics.get(res!.metric.name)?.def.synonyms ?? [];
-        return kit.textResult({
-          ...rest,
-          metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
-          source: metricSourceLabel(res!.provenance),
-          answerNotes: metricAnswerNotes(res!),
-          ...(warnings.length ? { warnings: warnings.map((w) => zh(w.message, w.params)) } : {}),
-          ...(currencyWarning ? { currencyWarning: zh(currencyWarning.message, currencyWarning.params) } : {}),
-          ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: zh(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
-        });
+        s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
+        // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标
+        const unit = gapUnit(r, r.metrics.get(out!.metric.name)?.ontologyId);
+        if (unit) await noteMetricComputed(toolContext, unit, out!.metric.name);
+        return kit.textResult(out!);
       });
     },
   } as AgentHarnessTool<ToolContext, typeof metricParams, Record<string, never>> as never);
+
+  // 使用缺口（P1 E1）：基准问题评估里不编译（评估运行不记缺口）
+  if (!tc.ontologyEval) {
+    tc.labels.set(REPORT_GAP_TOOL, REPORT_GAP_LABEL);
+    tc.approvalPolicy.set(REPORT_GAP_TOOL, () => false);
+    kit.markIdempotent(tc, REPORT_GAP_TOOL, false);
+    tools.push({
+      name: REPORT_GAP_TOOL,
+      label: REPORT_GAP_LABEL,
+      description:
+        "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
+        "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。",
+      parameters: reportGapParams,
+      executionMode: "sequential",
+      async execute(_id, params, _u, toolContext, _inv, context) {
+        const r = await guard(kit, toolContext, context);
+        const ontologyId = gapUnit(r);
+        if (ontologyId)
+          await resolveGaps
+            .record(toolContext, { ontologyId, kind: params.kind === "correction" ? "correction" : "resolve_none", term: params.term, ...(params.expected ? { detail: { expected: params.expected } } : {}) })
+            .catch((e) => console.warn("[ontology] recordGap failed", e));
+        return kit.textResult({ recorded: true, note: zh("已记下。照常回答用户，不用特意提这件事") });
+      },
+    } as AgentHarnessTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
+  }
 
   return tools;
 }

@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.7"
+  version: "1.8"
 ---
 
 # 集成构建
@@ -163,4 +163,17 @@ Kumi 的本体（业务模型）通过集成实时读平台数据，它的映射
 - 可以在标准动作之外再加别的动作。
 - 用户只要其中一部分时，也建齐这个平台的全部标准读动作（都是只读的）。
 - **Shopify 不建通用的 `graphql` 读动作**（调用方随便传查询的那种）：mutation 也走同一个 `POST /graphql.json`，读动作不需要用户确认，通用查询动作就能被拿去取消订单、改价格。每个动作的 `query` 参数写成 `const`（固定查询），Kumi 调用时一律按 `const` 发出；要别的数据就另加一个固定查询的动作。
-- 建好、试调通过、用户发布后，告诉用户可以回到「本体」继续。**在本体构建的对话里**（同时带着 ontology-builder 技能）被叫来接平台时：不用让用户回本体页面，接通后直接回到本体构建——`list_sources` 确认这个平台已就绪，再从原来的步骤继续。
+- 建好、试调通过、用户发布后，告诉用户可以回到「本体」继续。
+
+### 本体动作要改平台设置时：按标准写动作建
+
+本体里的「暂停广告活动」「恢复广告活动」「调整日预算」经集成改平台，只认固定的**标准写动作**（同样以 Kumi 代码里的 `shared/ontology/standard-actions.ts` 为准）。用户（或预填的话）说要「补上标准写动作」时，在**已有的那个集成上**加（`get_integration` 读出来、补上、保存，不另建），按参考文件里「本体标准写动作」一节照抄：
+
+| 平台 | 标准写动作 | 授权范围 | 参考 |
+|---|---|---|---|
+| Meta 广告 | `update_campaign_status`、`update_campaign_budget` | `ads_management`（系统用户令牌生成时勾上） | `references/meta.md` |
+| Google Ads | `mutate_campaign_status`、`mutate_campaign_budget` | `https://www.googleapis.com/auth/adwords`（读写同一个） | `references/google.md` |
+
+- 一律 `effect: "write"`（调用前要用户确认），带参考文件里的 `preview`（确认卡上「发出去的样子」）。**不要**标成读操作，也不要设 `approval: false`。
+- 金额按平台单位：Meta 的 `daily_budget` 是账户币种的最小单位（整数），Google Ads 的 `amountMicros` 是 micros（字符串）。本体按元填、自己换算，集成里不要再换算。
+- 试调写动作会真的改平台：只在用户明确同意、指定了一个可以改的活动时试调；否则只试调读动作，写动作保存后由本体动作的确认卡第一次执行。**在本体构建的对话里**（同时带着 ontology-builder 技能）被叫来接平台时：不用让用户回本体页面，接通后直接回到本体构建——`list_sources` 确认这个平台已就绪，再从原来的步骤继续。

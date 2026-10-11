@@ -135,3 +135,30 @@ test("v2：工具指纹把 ui、visibility、preview 算进去", async () => {
   assert.notEqual(toolsDigestOf(withPreview), d);
   assert.equal(toolsDigestOf(parseManifest({ manifestVersion: 2, name: "x", tools: [readTool, writeTool] })), d);
 });
+
+test("本体（P1 N8）：ontology.use / actions 换成权限 ontology.read:<标识>、ontology.action:<动作>；授权页三语标签", async () => {
+  const { ontologyScopeOf } = await import("../server/engine/apps/manifest");
+  const m = parseManifest({ manifestVersion: 2, name: "看板", permissions: ["user.read"], ontology: { use: ["core", "promo", "core"], actions: ["pause_campaign", "promo.tag"], segments: ["high_potential"] } });
+  assert.deepEqual(m.ontology, { use: ["core", "promo"], actions: ["pause_campaign", "promo.tag"], segments: ["high_potential"] });
+  assert.deepEqual(m.permissions, ["user.read", "ontology.read:core", "ontology.read:promo", "ontology.action:pause_campaign", "ontology.action:promo.tag"]);
+  assert.deepEqual(ontologyScopeOf("ontology.read:promo"), { kind: "read", name: "promo" });
+  assert.deepEqual(ontologyScopeOf("ontology.action:promo.tag"), { kind: "action", name: "promo.tag" });
+  assert.equal(ontologyScopeOf("data.user"), undefined);
+  // 已经写进 permissions 的（与声明一致）不重复；没声明的本体权限拒绝
+  assert.deepEqual(parseManifest({ manifestVersion: 2, name: "x", permissions: ["ontology.read:core"], ontology: { use: ["core"] } }).permissions, ["ontology.read:core"]);
+  const bad = (raw: Record<string, unknown>, re: RegExp) => assert.throws(() => parseManifest({ manifestVersion: 2, name: "x", ...raw }), (e: any) => e.status === 400 && re.test(e.message), JSON.stringify(raw));
+  bad({ permissions: ["ontology.read:promo"] }, /ontology\.read:promo.*ontology\.use/);
+  bad({ ontology: { use: [] } }, /ontology\.use/);
+  bad({ ontology: { use: ["Bad Slug"] } }, /本体标识/);
+  bad({ ontology: { use: ["core"], actions: ["Pause!"] } }, /动作名/);
+  bad({ ontology: { use: ["core"], extra: 1 } }, /extra/);
+  // 标签：有名字用名字，没有时用标识；三语
+  const names = { ontologies: { promo: "大促复盘" }, actions: { pause_campaign: "暂停广告活动" } };
+  assert.equal(scopeLabel("ontology.read:promo", m, "zh", names), "读取本体「大促复盘」（指标、对象）");
+  assert.equal(scopeLabel("ontology.action:pause_campaign", m, "zh", names), "执行本体动作「暂停广告活动」（每次会先请你确认）");
+  assert.equal(scopeLabel("ontology.read:core", m), "读取本体「core」（指标、对象）");
+  assert.equal(scopeLabel("ontology.read:promo", m, "en", names), 'Read the ontology "大促复盘" (metrics, objects)');
+  assert.equal(scopeLabel("ontology.action:pause_campaign", m, "en", names), 'Run the ontology action "暂停广告活动" (asks you to confirm every time)');
+  assert.equal(scopeLabel("ontology.read:promo", m, "ja", names), "オントロジー「大促复盘」を読み取る（指標、オブジェクト）");
+  assert.equal(scopeLabel("ontology.action:pause_campaign", m, "ja", names), "オントロジーのアクション「暂停广告活动」を実行する（毎回確認します）");
+});

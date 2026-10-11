@@ -44,6 +44,8 @@ export type MetricProvenance = {
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名），例如 ["Meta", "Google Ads"] */
   platforms: string[];
+  /** 只算了某个分群（P1 N1）：v 是分群所在本体的版本 */
+  segment?: { name: string; title: string; v: number };
 };
 
 /** 口径：平台口径 / 我方口径 / 「{场景}口径」（场景自己声明的我方口径）；带变体标签时加在后面 */
@@ -57,10 +59,11 @@ export function perspectiveLabel(p: Pick<MetricProvenance, "perspective" | "scop
   return p.variantLabel ? `${base}（${p.variantLabel}）` : base;
 }
 
-/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；人工维护的数据写「人工维护」 */
+/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；人工维护的数据写「人工维护」；只算某个分群时加「分群：高潜活动 v2」 */
 export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): string {
   const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("人工维护"));
-  return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, mode].join(" · ");
+  const segment = p.segment ? [translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v })] : [];
+  return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, ...segment, mode].join(" · ");
 }
 
 // ---------------------------------------------------------------- 会话里的步骤名（计划 M1-7）

@@ -3,7 +3,7 @@
 import { msg } from "../../../shared/i18n/index.ts";
 import { emptyDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { metric, prop, txOf } from "../packs/build.ts";
-import { initiativeParts, initiativeType, reportingGuidance } from "./common.ts";
+import { initiativeParts, initiativeType, reportingGuidance, starterSegments } from "./common.ts";
 import type { MarketingTemplate } from "./types.ts";
 
 const OPEN = 'stage != "won" && stage != "lost"';
@@ -109,7 +109,7 @@ export const b2bTemplate: MarketingTemplate = {
         },
       ],
       guidance: [
-        ...reportingGuidance(tx, has),
+        ...reportingGuidance(tx, has, "deal"),
         { name: "hubspot_later", on: "deal", text: tx(msg("公司和交易现在由团队维护；HubSpot 映射包随后提供，接入后交易阶段按 HubSpot 的管道读取。")) },
       ],
       measures: [
@@ -127,6 +127,7 @@ export const b2bTemplate: MarketingTemplate = {
         metric(tx, o, { name: "win_rate", title: msg("赢单率"), synonyms: ["成交率", "win rate", "受注率"], description: msg("已经谈完的交易里赢了多少：赢单数 ÷（赢单数 + 输单数）。"), type: "ratio", numerator: "won_deals", denominator: "closed_deals", dimensions: dealDims, perspective: "ours", format: "percent" }),
       ],
       actions: parts.actions,
+      segments: starterSegments(tx, has),
     };
     return def;
   },

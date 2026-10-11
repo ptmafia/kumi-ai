@@ -54,6 +54,8 @@ export type OntologyDetail = {
   core: { id: string; v: number } | null;
   /** 场景：共享核心「待处理」里有几项（场景里改核心的条目拆进了核心草稿） */
   corePending?: number;
+  /** 正在用的集成动作（Agent 选中、没过期的自动规则用到）：「能读，不能改」只看这些（P1 N6） */
+  actionsInUse?: string[];
 };
 
 export type ClassifiedChange = ChangeOp & { class: ChangeClass };
@@ -115,7 +117,7 @@ export type MetricResult = {
 };
 
 /** 实例（已存的带版本；实时的带来源） */
-export type ObjectRow = Record<string, unknown> & { _oid: string; _key: string; _type: string; _origin: string; _version?: number; _createdAt?: number; _updatedAt?: number; _createdBy?: string; _updatedBy?: string; _source?: string; _platform?: string };
+export type ObjectRow = Record<string, unknown> & { _oid: string; _key: string; _type: string; _origin: string; _version?: number; _createdAt?: number; _updatedAt?: number; _createdBy?: string; _updatedBy?: string; _source?: string; _platform?: string; /** 负责人从哪来（P1 N2）：手动指定、属性、跟着所属的对象、规则 */ _ownerVia?: "manual" | "property" | "from" | "rule" | null; _ownerName?: string; _ownerLeft?: boolean };
 
 export type LiveSourceReport = { id: string; integration: string; integrationId?: string; platform: string; label: string; calls: number; rows: number; truncated: boolean; error?: SourceError };
 

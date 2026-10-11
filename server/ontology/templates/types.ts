@@ -20,7 +20,15 @@ export type TemplatePlatform = {
 };
 
 /** 一道默认基准问题：题目是营销人员的原话（msg 源文案）；types / metrics 是要用的类型与指标 */
-export type TemplateQuestion = { id: string; input: string; types: string[]; metrics: string[]; needsStored?: boolean };
+/**
+ * action：动作题（P1 E2 改前改后回归动作）——期望准备的动作、参数；refused = 期望被前置条件拦下。
+ * 对象不写死：pick 说起步时从工作空间里真实的广告活动挑哪一个（在投的第一个 / 在投的第二个 / 已暂停的），题目里的 {object} 换成它的名字；
+ * 挑不到就不放这道题（避免永远持平的无效题）。
+ */
+export type ActionPick = "active" | "another_active" | "paused";
+export type TemplateQuestion = { id: string; input: string; types: string[]; metrics: string[]; needsStored?: boolean; action?: { action: string; pick?: ActionPick; params?: Record<string, unknown>; refused?: boolean } };
+/** 起步时取到的真实对象（广告活动的名字与状态，状态按平台原样） */
+export type TemplateObject = { title: string; status: string | null };
 
 export type TemplateBuild = {
   /** 已就绪、要放进核心的平台 → 集成的 slug */

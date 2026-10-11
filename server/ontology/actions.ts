@@ -1,5 +1,7 @@
-// 本体的内部动作（设计 §1.6；计划 M1-8）：Agent 通过 onto_<动作名> 工具执行，只能改人工维护（native）的类型。
-// - planAction：读对象最新值 → 参数套进 effects → 前置条件 → 规范化 → 约束（error 拦下、warn 标出）→ 关系的基数与两端约束 → 强制确认条件。
+// 本体的动作（设计 §1.6；计划 M1-8、P1 N3）：Agent 通过 onto_<动作名> 工具执行。内部动作只能改人工维护（native）的类型；
+// 集成动作（kind = integration）经集成改平台设置，可以作用在来源类型上，计划与调用在 action-integration.ts。
+// - planAction：读对象最新值 → 参数套进 effects → 前置条件 → 规范化 → 约束（error 拦下、warn 标出）→ 关系的基数与两端约束 → 强制确认条件
+//   → 先请别人评审的条件（review.when，P1 N4：工具改为提交评审，见 action-review.ts）。
 //   预览（action-preview.ts）和执行都用它；执行前重跑一遍（修改后执行改了参数也会重新检查）。
 // - executeAction：在一个事务里写实例、关系、版本记录（版本 origin = action，diff 带动作名与确认记录 id），审计 ontology.action。
 //   失败整体回滚；update 带 expectedVersion（计划时读到的版本），被别人改过就 409。
@@ -21,6 +23,8 @@ import { link as linkObjects, unlink as unlinkObjects } from "./links.ts";
 import { normalizeObject } from "./normalize.ts";
 import { objectsByIds } from "./traverse.ts";
 import { unitOf, type OntologyRuntime } from "./runtime.ts";
+import { callOnce, planIntegration, platformName, recentUnknown, type IntegrationRef } from "./action-integration.ts";
+import type { StepNext } from "../../shared/ontology/step-next.ts";
 
 /** link / unlink 一次最多几个对端 */
 export const ACTION_LINK_MAX = 50;
@@ -28,9 +32,21 @@ export const ACTION_LINK_MAX = 50;
 export type RuntimeAction = ActionDef & { ontologyId: string };
 export type ActionArgs = { object?: string; toIds?: string[]; params?: Record<string, unknown> };
 /** 一条问题：message 是源文案或本体作者写的说明，params 插值 */
-export type ActionIssue = { message: string; params?: Params; constraint?: string; property?: string };
-export type ActionChange = { property: string; title: string; before: unknown; after: unknown; /** 值直接来自这个参数（确认卡上改参数时跟着变） */ param?: string };
+export type ActionIssue = {
+  message: string;
+  params?: Params;
+  constraint?: string;
+  property?: string;
+  /** 集成动作的问题种类：write_action_missing / write_scope_missing / integration_missing / recent_unknown … */
+  code?: string;
+  /** 一步就能完成的下一步（会话步骤上出按钮） */
+  next?: StepNext;
+};
+export type ActionChange = { property: string; title: string; before: unknown; after: unknown; /** 值直接来自这个参数（确认卡上改参数时跟着变） */ param?: string; /** 单选 / 多选属性的选项（确认卡显示选项名） */ options?: { value: string; label: string }[] };
 export type ActionPeer = { oid: string; title: string; found: boolean };
+/** 单选 / 多选属性的选项（确认卡的前后对比显示选项名） */
+const optionsOf = (p: { options?: { value: string; label?: string }[] }) => (p.options?.length ? { options: p.options.map((o) => ({ value: o.value, label: o.label || o.value })) } : {});
+
 export type ActionPlan = {
   action: { name: string; title: string; op: ActionDef["op"]; type: string; typeTitle: string; link?: { name: string; title: string } };
   /** 作用的对象（create 没有；create 执行后才有 _oid） */
@@ -44,10 +60,14 @@ export type ActionPlan = {
   warnings: ActionIssue[];
   /** approval.when 为真：这次必须由人确认（自动运行、免确认名单都不跳过） */
   forcedNote?: string;
+  /** review.when 为真（P1 N4）：这次要先请别人评审，通过后由服务端以发起人身份执行；reviewers 是定义里的写法（成员 / 邮箱 / role:…） */
+  review?: { note: string; reviewers: string[] };
   /** 场景动作：写场景扩展属性用的场景标识 */
   scenario: string | null;
   /** 写入用：create 是完整的值，update 是改动 */
   value: Record<string, unknown>;
+  /** 集成动作：要调的集成写动作与渲染好的入参（计划时定好，执行照它调） */
+  integrationRef?: IntegrationRef;
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -62,7 +82,7 @@ export function actionType(rt: OntologyRuntime, a: RuntimeAction): CatType {
   const full = r ? (r.layer === "core" ? r.name : r.name.includes(".") ? r.name : `${u!.slug}.${r.name}`) : null;
   const t = full ? cat.types.get(full) : undefined;
   if (!t) throw new ApiError(400, msg("动作「{name}」作用的类型不在本体里"), { params: { name: a.title || a.name }, code: "action_type" });
-  if (t.def.origin !== "native") throw new ApiError(400, msg("动作「{name}」只能改人工维护的类型"), { params: { name: a.title || a.name }, code: "action_native" });
+  if (t.def.origin !== "native" && a.kind !== "integration") throw new ApiError(400, msg("动作「{name}」只能改人工维护的类型"), { params: { name: a.title || a.name }, code: "action_native" });
   return t;
 }
 
@@ -137,6 +157,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
   const warnings: ActionIssue[] = [];
   const ext = extensionProps(cat, scenario ? (cat.scenarios.get(u!.id) ?? null) : null, t.name);
   const props = [...t.def.properties, ...ext];
+  if (a.kind === "integration") return planIntegrationAction(ctx, rt, a, t, args, o);
   const l = a.op === "link" || a.op === "unlink" ? actionLink(rt, a) : null;
   const plan: ActionPlan = {
     action: { name: a.name, title: a.title, op: a.op, type: t.name, typeTitle: t.def.title || t.name, ...(l ? { link: { name: l.name, title: l.def.title || l.name } } : {}) },
@@ -229,7 +250,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
         const b = before ? (before[p.name] ?? null) : null;
         const af = next[p.name] ?? null;
         if (JSON.stringify(b) === JSON.stringify(af)) continue;
-        plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}) });
+        plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}), ...optionsOf(p) });
       }
       if (a.op === "update" && !plan.changes.length) warnings.push({ message: msg("这次没有改动任何属性") });
     } catch (e) {
@@ -241,11 +262,83 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
     await planLinks(ctx, rt, cat, t, l, a.op as "link" | "unlink", plan, args, o.signal);
   }
 
-  // 4. 强制确认
+  // 4. 强制确认；先请别人评审
   if (a.approval?.when && !errors.length) {
     const self = plan.after ?? before ?? {};
     if (holds(a.approval.when, { self, params, object: before, timezone })) plan.forcedNote = a.approval.note;
   }
+  if (a.review?.when && !errors.length && holds(a.review.when, { self: plan.after ?? before ?? {}, params, object: before, timezone })) plan.review = { note: a.review.note, reviewers: [...a.review.reviewers] };
+  return plan;
+}
+
+/**
+ * 集成动作的计划：读对象最新值（来源类型实时取）→ 前置条件 → 前后对比（参数与 effects，只给人看；人工维护的类型执行成功后写回）
+ * → 选绑定、找集成、渲染入参（action-integration.ts）→ 10 分钟内结果不明的提醒 → 强制确认。
+ */
+async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, t: CatType, args: ActionArgs, o: { signal?: AbortSignal }): Promise<ActionPlan> {
+  const params = isObj(args.params) ? args.params : {};
+  const timezone = rt.settings.timezone || "UTC";
+  const errors: ActionIssue[] = [];
+  const warnings: ActionIssue[] = [];
+  const plan: ActionPlan = {
+    action: { name: a.name, title: a.title, op: a.op, type: t.name, typeTitle: t.def.title || t.name },
+    object: null,
+    before: null,
+    after: null,
+    changes: [],
+    linksAdded: [],
+    linksRemoved: [],
+    errors,
+    warnings,
+    scenario: null,
+    value: {},
+  };
+  const oid = typeof args.object === "string" ? args.object : "";
+  let before: Record<string, unknown> | null = null;
+  if (oid) {
+    if (t.def.origin === "native") before = (await getObject(ctx, rt, oid)) as Record<string, unknown> | null;
+    else {
+      const got = await objectsByIds(ctx, rt, t.name, [oid], { signal: o.signal });
+      before = got.objects.get(oid) ?? null;
+      if (!before && got.errors?.length) {
+        const e = got.errors[0];
+        errors.push({ message: e.message, params: e.params, ...(e.next ? { next: e.next } : {}) });
+        return plan;
+      }
+    }
+  }
+  if (!before || (before._type !== undefined && before._type !== t.name)) {
+    errors.push({ message: msg("找不到要改的「{type}」：object 要是这个类型的实例的 _oid（先用 resolve_entity 或 query_objects 找到）"), params: { type: t.def.title || t.name } });
+    return plan;
+  }
+  plan.before = before;
+  plan.object = { _oid: oid, title: titleOf(t, before), version: Number(before._version ?? 0) };
+  const env = { self: before, params, object: before, timezone };
+  for (const pc of a.preconditions ?? []) if (!holds(pc, env)) errors.push({ message: msg("不满足前置条件：{condition}"), params: { condition: pc } });
+  // 前后对比：参数里与属性同名的值 + effects（只是给人看「会改成什么」，平台以集成为准）
+  try {
+    const vals = valuesOf(a, t.def.properties, params, before);
+    plan.value = vals.value;
+    plan.after = { ...before, ...vals.value };
+    for (const p of t.def.properties) {
+      if (p.retired || !(p.name in vals.value)) continue;
+      const b = before[p.name] ?? null;
+      const af = vals.value[p.name] ?? null;
+      if (JSON.stringify(b) === JSON.stringify(af)) continue;
+      plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}), ...optionsOf(p) });
+    }
+  } catch (e) {
+    errors.push(issueOf(e));
+  }
+  if (errors.length) return plan;
+  const bound = await planIntegration(ctx, rt, t, a, { before, params, timezone });
+  errors.push(...bound.errors);
+  warnings.push(...bound.warnings);
+  if (bound.ref) plan.integrationRef = bound.ref;
+  if (bound.ref && (await recentUnknown(ctx, oid, a.name)))
+    warnings.push({ code: "recent_unknown", message: msg("10 分钟内对「{title}」执行过同一个动作，结果不明：请先到 {platform} 核对，确认没有改过再执行"), params: { title: plan.object.title, platform: platformName(bound.ref.platform) } });
+  if (a.approval?.when && !errors.length && holds(a.approval.when, { self: plan.after ?? before, params, object: before, timezone })) plan.forcedNote = a.approval.note;
+  if (a.review?.when && !errors.length && holds(a.review.when, { self: plan.after ?? before, params, object: before, timezone })) plan.review = { note: a.review.note, reviewers: [...a.review.reviewers] };
   return plan;
 }
 
@@ -359,7 +452,8 @@ async function planLinks(ctx: Context, rt: OntologyRuntime, cat: Catalog, t: Cat
 }
 
 export type ActionOutcome = {
-  ok: true;
+  /** 集成动作结果不明时 false（unknown = true） */
+  ok: boolean;
   action: string;
   op: ActionDef["op"];
   object: Record<string, unknown> | null;
@@ -367,7 +461,17 @@ export type ActionOutcome = {
   linksAdded: ActionPeer[];
   linksRemoved: ActionPeer[];
   warnings: ActionIssue[];
+  /** 集成动作：调用结果不明（超时、连不上、平台 5xx）——不知道平台改没改，不要重复操作 */
+  unknown?: boolean;
+  /** 集成动作：调了哪个集成、平台回的状态 */
+  integration?: { id: string; name: string; platform: string; action: string; status: number | null };
+  /** 记录模式（E2 改前改后）：只计划、不执行 */
+  recorded?: boolean;
+  plan?: ActionPlan;
 };
+
+/** executeAction 的选项：via = 谁发起的（agent / automation:<id> / app:<ref> / review:<id>）；record = 记录模式，只计划不执行 */
+export type ExecuteOptions = { actionId: string; via?: string; record?: boolean; signal?: AbortSignal; /** 并进审计 ontology.action 的字段（评审通过后执行：评审单与评审人） */ audit?: Record<string, unknown> };
 
 const shortValue = (v: unknown) => {
   const s = typeof v === "string" ? v : JSON.stringify(v ?? null);
@@ -378,8 +482,10 @@ const shortValue = (v: unknown) => {
  * 执行一次计划好的动作（调用方先 planAction，errors 为空才调）。一个事务里写实例、关系与版本；
  * 并发冲突（pg 串行化失败、mysql 死锁）整体重试。审计 ontology.action。
  */
-export async function executeAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: { actionId: string }): Promise<ActionOutcome> {
+export async function executeAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
   if (plan.errors.length) throw new ApiError(400, plan.errors[0].message, { params: plan.errors[0].params, code: "action_check" });
+  if (o.record) return { ok: true, recorded: true, plan, action: a.name, op: a.op, object: null, changes: plan.changes, linksAdded: plan.linksAdded, linksRemoved: plan.linksRemoved, warnings: plan.warnings };
+  if (a.kind === "integration") return executeIntegration(ctx, rt, a, plan, args, o);
   const via: ActionVia = { action: a.name, actionId: o.actionId };
   const scenario = plan.scenario;
   let object: Record<string, unknown> | null = null;
@@ -419,10 +525,55 @@ export async function executeAction(ctx: Context, rt: OntologyRuntime, a: Runtim
           actionId: o.actionId,
           params: Object.fromEntries(Object.entries(isObj(args.params) ? args.params : {}).map(([k, v]) => [k, shortValue(v)])),
           result: { changes: plan.changes.map((c) => c.property), linksAdded: plan.linksAdded.length, linksRemoved: plan.linksRemoved.length },
+          via: o.via ?? "agent",
+          ...(o.audit ?? {}),
         });
       },
       { serializable: a.op === "link" || a.op === "unlink" },
     ),
   );
   return { ok: true, action: a.name, op: a.op, object, changes: plan.changes, linksAdded: plan.linksAdded, linksRemoved: plan.linksRemoved, warnings };
+}
+
+const auditParams = (args: ActionArgs) => Object.fromEntries(Object.entries(isObj(args.params) ? args.params : {}).map(([k, v]) => [k, shortValue(v)]));
+
+/**
+ * 集成动作的执行：调一次集成写动作（不重试），审计 ontology.action（integration：集成、写动作、状态码、耗时、结果不明）。
+ * 成功：人工维护的类型按 effects 写回；来源类型没有实例可写，下次实时读取以平台为准。
+ * 结果不明：返回 ok=false、unknown=true（不抛错：让 Agent 如实告诉用户去平台核对）。明确失败：抛给人看的说明。
+ */
+async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
+  const ref = plan.integrationRef;
+  if (!ref) throw new ApiError(400, msg("这次没有执行：没有可调用的集成写动作"), { code: "action_check" });
+  const r = await callOnce(ctx, ref, { signal: o.signal, action: a.name, via: o.via ?? "agent" });
+  const unknown = !r.ok && r.unknown;
+  const integration = { id: ref.integrationId, name: ref.integrationName, platform: ref.platform, action: ref.action, status: r.status };
+  const oid = plan.object?._oid ?? a.name;
+  const auditDetail = {
+    action: a.name,
+    op: a.op,
+    ontologyId: a.ontologyId,
+    type: plan.action.type,
+    actionId: o.actionId,
+    params: auditParams(args),
+    via: o.via ?? "agent",
+    ...(o.audit ?? {}),
+    integration: { id: ref.integrationId, action: ref.action, standard: ref.standard, status: r.status, ms: r.ms, ...(unknown ? { unknown: true } : {}) },
+    ok: r.ok,
+  };
+  let object: Record<string, unknown> | null = plan.after;
+  if (r.ok && plan.action && catalogOf(rt).types.get(plan.action.type)?.def.origin === "native" && Object.keys(plan.value).length && plan.object) {
+    // 人工维护的类型：平台改好了再写回（写回失败不影响平台上的结果，照常审计，提醒一句）
+    try {
+      const via: ActionVia = { action: a.name, actionId: o.actionId };
+      const w = await withRetry(() => tx(() => updateObject(ctx, rt, plan.object!._oid, plan.value, { expectedVersion: plan.object!.version, via })));
+      object = w.object as Record<string, unknown>;
+    } catch {
+      plan.warnings.push({ message: msg("平台上已经改好了，但没能同步写回 Kumi 里的记录：下次读取时以平台为准") });
+    }
+  }
+  await audit(ctx, "ontology.action", oid, { ...auditDetail, result: { changes: plan.changes.map((c) => c.property) } });
+  if (!r.ok && !r.unknown) throw r.error;
+  if (unknown && o.signal?.aborted) throw o.signal.reason ?? new Error("aborted");
+  return { ok: r.ok, ...(unknown ? { unknown: true } : {}), action: a.name, op: a.op, object, changes: plan.changes, linksAdded: [], linksRemoved: [], warnings: plan.warnings, integration };
 }

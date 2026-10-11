@@ -172,6 +172,10 @@ if (settled.settled + settled.failed + settled.pending > 0)
 (await import("./engine/retention")).startRetention();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
+// 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领
+await import("./ontology/jobs.ts");
+const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
+const stopScheduler = startScheduler();
 lifecycle.markReady();
 log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
@@ -220,6 +224,7 @@ const forced = new Promise<void>((r) => (forceNow = r));
  *   1. 标记 draining：readyz 503，负载均衡摘除本实例；新运行回 503（换实例重试）；
  *   2. 等 PRESTOP_DELAY_MS 让摘除生效，然后停止接收新连接（已有连接上的请求照常，响应带 Connection: close）；
  *   3. 第一阶段：在途运行自然跑完，最多 DRAIN_TIMEOUT_MS（心跳照常，别的实例不会回收；审批可在任何实例做出）；
+ *      只在等人确认 / 回答的运行不等，剩下的全在等人时立即进入第二阶段（finishHarnessRuns）；
  *   4. 第二阶段：剩下的以「服务升级」原因中止（落成 interrupted，前端可「继续」），最多等 SHUTDOWN_GRACE_MS；
  *   5. 通知打开着的事件流去别的实例续传；关 harness / 释放沙箱（各自限时）；刷完事件再关库；退出。
  * 整体有硬截止：超过就直接退出，不让编排系统 SIGKILL 时留下更糟的状态。再收到一次信号 = 跳过第一阶段。
@@ -233,6 +238,7 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   stopping = true;
   lifecycle.beginDrain();
   stopEvalRunner();
+  stopScheduler();
   log.info(`开始停机（${reason}）`, { drainMs, graceMs: SHUTDOWN_GRACE_MS });
   setTimeout(() => {
     log.error("停机超过硬截止，强制退出");
@@ -258,6 +264,8 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   await withTimeout(closeAllE2bSandboxes(), 10_000, "释放沙箱");
   // 运行结束钩子（自动评估、补写评审结论等）关库前跑完
   await withTimeout(runHooksSettled(), 5_000, "运行结束钩子");
+  // 在途的定时任务关库前跑完；超时就中止并把认领放回，别的实例马上接手
+  await withTimeout(schedulerSettled(5_000), 10_000, "定时任务");
   // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
   await withTimeout(allEventsFlushed(), 5_000, "写完事件");
   await withTimeout(closeDb(), 5_000, "关闭数据库");

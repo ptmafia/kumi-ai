@@ -75,7 +75,6 @@ export function withData(count: { a: number; total: number } | null, answerable:
   const n = answerable.filter((q) => waiting.has(q)).length;
   return { ...count, a: Math.max(0, count.a - n) };
 }
-
 /** 「还不能发布」对话框里「交给构建助手处理」的预填：哪套本体、发布检查列出的问题（去重，最多 12 条） */
 export function fixPrefill(name: string, problems: string[]): string {
   const list = [...new Set(problems.map((x) => x.trim()).filter(Boolean))];

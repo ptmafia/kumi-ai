@@ -2,8 +2,10 @@ import { ArrowRight } from "lucide-react";
 import type { BodyProps } from "./props";
 import { formatChange, formatNumber } from "../format";
 import { t } from "@/lib/i18n";
+import { diffValueText } from "../../../../shared/cards/preview";
 
-const show = (v: number | string | null, unit?: string) => (typeof v === "number" || v === null ? formatNumber(v, unit) : v);
+/** 数字按界面语言格式化；单选 / 多选属性显示选项名（本体动作的确认卡、评审卡） */
+const show = (v: number | string | null, unit?: string, options?: { value: string; label: string }[]) => (typeof v === "number" || v === null ? formatNumber(v, unit) : diffValueText(v, options, t("、")));
 
 /** 变更前后对比（预算、出价、配置）：数字两边都有时附上变化率 */
 export function DiffBody({ card }: BodyProps<"diff">) {
@@ -24,11 +26,11 @@ export function DiffBody({ card }: BodyProps<"diff">) {
               <th scope="row" className="w-1/3 py-1.5 pr-2 text-left font-normal break-words text-ink-3">
                 {r.label}
               </th>
-              <td className="py-1.5 pr-2 break-words text-ink-3 tabular-nums line-through decoration-ink-4">{show(r.before, r.unit)}</td>
+              <td className="py-1.5 pr-2 break-words text-ink-3 tabular-nums line-through decoration-ink-4">{show(r.before, r.unit, r.options)}</td>
               <td className="py-1.5 break-words text-ink tabular-nums">
                 <span className="inline-flex flex-wrap items-center gap-1">
                   <ArrowRight aria-hidden className="size-3.5 shrink-0 text-ink-4" />
-                  <span className="font-medium">{show(r.after, r.unit)}</span>
+                  <span className="font-medium">{show(r.after, r.unit, r.options)}</span>
                   {change !== null && <span className="text-caption text-ink-3">{formatChange(change)}</span>}
                 </span>
               </td>

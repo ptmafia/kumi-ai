@@ -32,7 +32,7 @@ export type DataAccessItem = {
   kind: "platform" | "upload";
   platform?: PlatformKey;
   label: string;
-  status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty";
+  status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty" | "read_only";
   next: AccessNext | null;
   questions: string[];
   later: string[];
@@ -106,6 +106,7 @@ export const ACCESS_STATUS: Record<DataAccessItem["status"], string> = {
   missing_settings: t("template-status::缺设置"),
   not_in_core: t("template-status::已接通，还没放进本体"),
   empty: t("template-status::还没有数据"),
+  read_only: t("data-status::能读，不能改"),
 };
 
 /** 清单一项的标题：「接入 GA4 后可以回答」「上传营销活动后可以回答」 */

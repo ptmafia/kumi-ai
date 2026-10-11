@@ -66,6 +66,12 @@ test("argsSummary：取前两个参数，跳过 content、draftId、more 这类�
   assert.equal(argsSummary("tool_x", { range: "7d", breakdown: "device", extra: 1 }), "range: 7d, breakdown: device");
   assert.equal(argsSummary("create_artifact", { title: "报告", content: "<html>…", more: true }), "title: 报告");
   assert.equal(argsSummary("call_agent", { name: "A", input: "将移动端出价下调 10%" }), "“将移动端出价下调 10%”");
+  // 本体构建类工具：步骤名已经是人话，不跟原始参数（日文界面曾露出「changes: [{"op":…」）
+  assert.equal(argsSummary("save_ontology", { changes: [{ op: "add", kind: "type" }] }), "");
+  assert.equal(argsSummary("propose_ontology_changes", { changes: [{ op: "add" }] }), "");
+  assert.equal(argsSummary("propose_type_from_data", { title: "达人", file: "up_1" }), "");
+  assert.equal(argsSummary("run_ontology_checks", { ontology: "core" }), "");
+  assert.equal(argsSummary("save_benchmark_questions", { questions: [{ input: "x" }] }), "");
 });
 
 test("buildTurns：一轮 = 一条用户消息 + 之后的回复；工具调用与结果配对成步骤并算耗时", () => {

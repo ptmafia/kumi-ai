@@ -22,5 +22,5 @@ export async function pollActivity(deps: {
   deps.patch((b) => ({ ...b, activeSessions: r.active, unreadNotifications: r.unreadNotifications, ...(r.unreadSessions !== undefined ? { unreadSessions: r.unreadSessions } : {}), ...(recent ? { recentSessions: recent } : {}) }));
 }
 
-/** 侧边栏「最近」的请求（与 bootstrap 的 recentSessions 同一口径） */
-export const RECENT_PATH = "/sessions?kind=conversation&archived=0&limit=30";
+/** 侧边栏「最近」的请求（与 bootstrap 的 recentSessions 同一口径：真实会话 + 自动规则建的会话） */
+export const RECENT_PATH = "/sessions?kind=conversation,automation&archived=0&limit=30";

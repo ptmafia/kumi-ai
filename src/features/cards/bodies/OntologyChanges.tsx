@@ -9,8 +9,16 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
-import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
-import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
+import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData, type OwnerPreview, type SegmentPreview } from "../../../../shared/ontology/changes";
+import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PERIOD_OPTIONS } from "@/features/ontology/metricsModel";
+import type { CompareView } from "../../../../shared/ontology/compare";
+import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
+import { SayMsg } from "@/features/ontology/parts";
+import { msgSay } from "@/features/ontology/readable";
+import { useCardEnv } from "../CardImage";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
@@ -20,7 +28,11 @@ const FOLD = 6;
 
 /** 卡片正文（结果卡、评审页、本体页）：只读 */
 export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
-  return <OntologyChangesView data={card.data} />;
+  // 评审页（只读）：口径 / 动作分组下多一行改前改后（P1 E2，读当前草稿的比较）；会话里的结果卡不读
+  const env = useCardEnv();
+  const wants = !!env.readOnly && card.data.groups.some((g) => g.section === "metric" || g.section === "action");
+  const [compare] = useCompare(wants ? card.data.ontologyId : null);
+  return <OntologyChangesView data={card.data} compare={compare} />;
 }
 
 /**
@@ -28,16 +40,34 @@ export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
  * 每条有前后对比、依据（画像 / 覆盖率 / 周报列 / 预览数字），标「必须评审」「会自动应用」「需要所有者同意」与评审结论。
  * 确认卡上（args + onArgs）：每条可以取消勾选（参数 skip）；editing 时名称和业务说明可以改（修改后执行）。
  */
-export function OntologyChangesView({ data, args, editing, onArgs, actions }: { data: OntologyChangesData; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; actions?: (i: ChangeItem) => ReactNode }) {
+export function OntologyChangesView({
+  data,
+  args,
+  editing,
+  onArgs,
+  actions,
+  compare,
+}: {
+  data: OntologyChangesData;
+  args?: Record<string, unknown>;
+  editing?: boolean;
+  onArgs?: (next: Record<string, unknown>) => void;
+  actions?: (i: ChangeItem) => ReactNode;
+  /** 改前改后（P1 E2）：口径 / 动作分组（第一个）标题下多一行 */
+  compare?: CompareView | null;
+}) {
   const saved = !!data.saved;
+  const compareAt = compare?.needed ? data.groups.find((g) => g.section === "metric" || g.section === "action")?.section : undefined;
   const autoApplied = !!data.saved?.autoApplied;
   const skipped = skippedOf(args);
   return (
     <div data-ontology-changes className="flex min-w-0 flex-col gap-3">
       <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
       {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{t("只新增的已自动应用为 v{v}，Agent 马上能用；其余写进了草稿", { v: data.saved!.autoApplied!.v })}</p>}
+      {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} args={args} editing={editing} onArgs={onArgs} />)}
+      {data.owners?.map((p) => <OwnerBlock key={p.type} p={p} />)}
       {data.groups.map((g) => (
-        <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
+        <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} compare={g.section === compareAt ? compare : null} />
       ))}
       {data.split && (
         <section aria-label={t("拆出的核心变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
@@ -51,7 +81,123 @@ export function OntologyChangesView({ data, args, editing, onArgs, actions }: { 
   );
 }
 
-function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions }: { g: ChangeGroupView; saved: boolean; autoApplied: boolean; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; skipped: Set<number>; actions?: (i: ChangeItem) => ReactNode }) {
+/**
+ * 分群（P1 N1）：新增的写「现在命中谁」（总数与前几个）；改 / 删的写有几条自动规则、几个应用在用它（没人用时不出现）。
+ * 修改时阈值、期间可以改（写回参数里的条件与 window）；改过之后命中数是按改之前的条件算的，标出来。
+ */
+function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void }) {
+  const hit = p.op === "add" ? segmentHitLine(p) : segmentUsageLine(p);
+  if (!hit && p.op !== "add") return null;
+  const wherePtr = p.arg !== undefined ? `/changes/${p.arg}/value/where` : null;
+  const windowPtr = p.arg !== undefined ? `/changes/${p.arg}/value/window` : null;
+  const curWhere = wherePtr && args ? (getPointer(args, wherePtr) as string | undefined) : undefined;
+  const curWindow = (windowPtr && args ? (getPointer(args, windowPtr) as string | undefined) : undefined) ?? p.window;
+  const values = p.where && p.knobs?.length && curWhere !== undefined ? readKnobs(p.where, p.knobs, curWhere) : null;
+  const changed = (curWhere !== undefined && curWhere !== p.where) || (p.window !== undefined && curWindow !== p.window);
+  const set = (ptr: string, v: string) => {
+    if (!args || !onArgs) return;
+    const next = structuredClone(args);
+    setPointer(next, ptr, v);
+    onArgs(next);
+  };
+  return (
+    <section data-segment-preview={p.name} aria-label={t("分群「{name}」", { name: p.title })} className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 p-3">
+      <p className="m-0 text-ui break-words text-ink">
+        <span data-user-content className="font-semibold">{p.title}</span>
+        {t("segment-card::：")}
+        <SayMsg m={p.sentence} />
+      </p>
+      {hit && <p className={cn("m-0 text-caption break-words", p.error ? "text-warn-fg" : "text-ink-2")}>{changed ? t("{hit}（按改之前的条件）", { hit }) : hit}</p>}
+      {editing && p.op === "add" && wherePtr && (
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          {values &&
+            p.knobs!.map((k, i) => (
+              <label key={k.pos} className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+                <SayMsg m={k.label} />
+                <Input
+                  type="number"
+                  className="w-28"
+                  aria-label={t("「{name}」的阈值", { name: msgSay(k.label) })}
+                  value={String(values[i])}
+                  onChange={(e) => set(wherePtr, writeKnobs(p.where!, p.knobs!, values.map((v, j) => (j === i ? Number(e.target.value) : v))))}
+                />
+              </label>
+            ))}
+          {p.window && windowPtr && (
+            <label className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+              <span>{t("期间")}</span>
+              <Select value={curWindow} onValueChange={(v) => set(windowPtr, v)}>
+                <SelectTrigger size="sm" className="w-36" aria-label={t("期间")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PERIOD_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 负责人（P1 N2）：改完以后负责人怎么定（几句）、新规则会归给谁（「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」与前几个）、
+ * 已经有负责人所以不变的个数、负责人会变的对象。删除负责人时只写会变的对象。
+ */
+function OwnerBlock({ p }: { p: OwnerPreview }) {
+  return (
+    <section data-owner-preview={p.type} aria-label={t("「{type}」的负责人", { type: p.typeTitle })} className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 p-3">
+      <p className="m-0 text-ui font-semibold break-words text-ink">
+        {t("「{type}」的负责人", { type: p.typeTitle })}
+      </p>
+      {p.rules.map((r, i) => (
+        <div key={i} className="flex min-w-0 flex-col gap-0.5">
+          <p className="m-0 text-ui break-words text-ink">
+            <SayMsg m={r.sentence} />
+          </p>
+          {r.sample.length > 0 && (
+            <p className="m-0 text-caption break-words text-ink-2" data-user-content>
+              {r.count > r.sample.length ? t("{names}……", { names: r.sample.join(t("、")) }) : r.sample.join(t("、"))}
+            </p>
+          )}
+        </div>
+      ))}
+      {p.kept > 0 && <p className="m-0 text-caption break-words text-ink-3">{t("另有 {n} 个已经有负责人（手动指定或跟着所属的对象），不变", { n: p.kept })}</p>}
+      {!p.rules.length && p.lines.length > 0 && (
+        <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-ui text-ink-2">
+          {p.lines.map((l, i) => (
+            <li key={i} className="break-words">
+              <SayMsg m={l} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.error ? (
+        <p className="m-0 text-caption break-words text-warn-fg">{t("现在算不了：{reason}", { reason: msgSay(p.error) })}</p>
+      ) : !p.rules.length && p.changed > 0 ? (
+        <p className="m-0 text-caption break-words text-ink-2">
+          {t("{n} 个对象的负责人会变：", { n: p.changed })}
+          {p.changedSample.map((m, i) => (
+            <span key={i}>
+              {i > 0 && t("、")}
+              <SayMsg m={m} />
+            </span>
+          ))}
+          {p.changed > p.changedSample.length && t("{names}……", { names: "" })}
+        </p>
+      ) : null}
+      {p.truncated && <p className="m-0 text-caption text-ink-3">{t("只看了前 1,000 个")}</p>}
+    </section>
+  );
+}
+
+function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions, compare }: { g: ChangeGroupView; saved: boolean; autoApplied: boolean; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; skipped: Set<number>; actions?: (i: ChangeItem) => ReactNode; compare?: CompareView | null }) {
   const [open, setOpen] = useState(false);
   const shown = open ? g.items : g.items.slice(0, FOLD);
   return (
@@ -60,6 +206,7 @@ function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions 
         {sectionTitle(g.section)} <span className="text-caption font-normal tabular-nums text-ink-3">{g.items.length}</span>
         <span className="text-caption font-normal break-words text-ink-3">{t(CHANGE_SECTION_HINT[g.section])}</span>
       </h4>
+      {compare && <CompareLine view={compare} />}
       <ul className="m-0 flex list-none flex-col p-0">
         {shown.map((i) => (
           <Item key={i.id} i={i} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={i.arg !== undefined && skipped.has(i.arg)} actions={actions} />

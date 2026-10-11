@@ -206,3 +206,113 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 - 归因窗口：自 2026-01-12 起 `7d_view`、`28d_view` 不再返回数据（不报错、只是空），**不要**在 `action_attribution_windows` 里请求它们；1 天点击、7 天点击、28 天点击、1 天浏览、1 天互动浏览仍可用。不传时按每个广告组自己的归因设置。
 - 历史范围：多数细分最多回看 13 个月。
 - UTM 规则：`url_tags`（追加到落地页地址的查询参数，例如 `utm_campaign={{campaign.id}}`）是**广告创意（AdCreative）**的字段，不在广告（Ad）上：`GET /{creative_id}?fields=url_tags`，或在广告上 `fields=creative{url_tags}`。
+
+## 本体标准写动作（Meta 广告）
+
+本体动作「暂停广告活动」「恢复广告活动」「调整日预算」经集成改 Meta，只认下面两个**标准写动作**（约定的唯一出处同样是 `shared/ontology/standard-actions.ts`）。在已有的 `meta-ads` 集成上补，不另建；动作名、路径、参数名照抄。
+
+| 动作 | 方法与路径 | 参数 | 用途 |
+|---|---|---|---|
+| `update_campaign_status` | POST `/{campaign_id}` | `campaign_id`、`status`（`ACTIVE` / `PAUSED`） | 暂停、恢复广告系列 |
+| `update_campaign_budget` | POST `/{campaign_id}` | `campaign_id`、`daily_budget`（最小货币单位，整数） | 改广告系列日预算 |
+
+- 都是写操作（`effect: "write"`），调用前要用户确认；带下面的 `preview`。Graph API 的 POST 接受 JSON 请求体，成功返回 `{ "success": true }`。
+- 权限：系统用户令牌要勾 `ads_management`（只有 `ads_read` 时平台回 `code: 200` 一类的权限错误，本体会提示「能读，不能改」、请用户重新生成令牌）。
+- `campaign_id` 是数字 id（`list_campaigns` 返回的 `id`），不带 `act_`。
+- `status` 只用 `ACTIVE` / `PAUSED`；`DELETED`、`ARCHIVED` 不进标准动作（删除不能撤回）。
+- `daily_budget` 是账户币种的**最小单位**（分）；日元、韩元等没有小数的币种就是元（见 https://developers.facebook.com/docs/marketing-api/currencies ）。只有用「广告系列预算」（Advantage+ 预算）的系列才有系列级日预算，否则预算在广告组上，系列的 `daily_budget` 为空——本体的「调整日预算」对这种系列直接拦下。
+- 平台对同一广告对象的预算修改有频率限制，失败时不要自动重试（本体也从不重试）。
+
+```json
+[
+  {
+    "name": "update_campaign_status",
+    "title": "改广告系列状态",
+    "description": "暂停或恢复一个广告系列（status 写 PAUSED / ACTIVE）。成功返回 { success: true }。",
+    "method": "POST",
+    "path": "/{campaign_id}",
+    "input": {
+      "type": "object",
+      "properties": {
+        "campaign_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "广告系列 id（数字，不带 act_）"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "PAUSED"
+          ],
+          "description": "ACTIVE 恢复投放，PAUSED 暂停"
+        }
+      },
+      "required": [
+        "campaign_id",
+        "status"
+      ]
+    },
+    "effect": "write",
+    "preview": {
+      "component": "diff",
+      "fields": {},
+      "impact": [
+        {
+          "label": "广告系列",
+          "value": "/campaign_id",
+          "format": "text"
+        },
+        {
+          "label": "改成",
+          "value": "/status",
+          "format": "text"
+        }
+      ]
+    }
+  },
+  {
+    "name": "update_campaign_budget",
+    "title": "改广告系列日预算",
+    "description": "改一个广告系列的日预算（只有用广告系列预算的系列才有系列级日预算）。daily_budget 是账户币种的最小单位（例如分），整数。成功返回 { success: true }。",
+    "method": "POST",
+    "path": "/{campaign_id}",
+    "input": {
+      "type": "object",
+      "properties": {
+        "campaign_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "广告系列 id（数字，不带 act_）"
+        },
+        "daily_budget": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "新的日预算，账户币种的最小单位（例如 8000 = 80.00 元）"
+        }
+      },
+      "required": [
+        "campaign_id",
+        "daily_budget"
+      ]
+    },
+    "effect": "write",
+    "preview": {
+      "component": "diff",
+      "fields": {},
+      "impact": [
+        {
+          "label": "广告系列",
+          "value": "/campaign_id",
+          "format": "text"
+        },
+        {
+          "label": "新的日预算（最小货币单位）",
+          "value": "/daily_budget",
+          "format": "count"
+        }
+      ]
+    }
+  }
+]
+```

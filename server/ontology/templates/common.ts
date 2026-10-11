@@ -1,6 +1,6 @@
 // 两个营销起步模板共用的部分：营销活动（团队维护）、它和广告活动的关系与约束、改预算的动作、报表口径与回补窗口的说明。
 import { msg } from "../../../shared/i18n/index.ts";
-import type { ActionDef, ConstraintDef, GuidanceDef, LinkDef, ObjectTypeDef } from "../../../shared/ontology/types.ts";
+import type { ActionDef, ConstraintDef, GuidanceDef, LinkDef, ObjectTypeDef, SegmentDef } from "../../../shared/ontology/types.ts";
 import { prop, type Tx } from "../packs/build.ts";
 import type { PlatformRole, TemplateBuild } from "./types.ts";
 
@@ -24,8 +24,10 @@ export function initiativeType(tx: Tx, b: TemplateBuild): ObjectTypeDef {
       prop(tx, "start_date", "date", msg("开始日期"), msg("营销活动从哪一天开始。")),
       prop(tx, "end_date", "date", msg("结束日期"), msg("营销活动到哪一天结束；还没定可以先空着。")),
       prop(tx, "budget", "currency", msg("预算"), msg("这次营销活动计划花多少钱，按本体设置的币种。"), { currency: b.currency }),
-      prop(tx, "owner", "text", msg("负责人"), msg("这次营销活动由谁负责，写名字或团队。")),
+      prop(tx, "owner", "user", msg("负责人"), msg("这次营销活动由谁负责；默认是建它的人，归到它下面的广告活动也归这个人管。")),
     ],
+    // 负责人（P1 N2）：看「负责人」这一项；提醒发给他，「只看我负责的」按它筛
+    owner: { property: "owner" },
   };
 }
 
@@ -90,20 +92,62 @@ export function initiativeParts(tx: Tx, has: Record<PlatformRole, boolean>): { l
 }
 
 /** 报表口径、币种与回补窗口的说明（Agent 回答最近几天的数时会提醒） */
-export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>): GuidanceDef[] {
+export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>, fallback?: string): GuidanceDef[] {
+  // 挂在类型上、带触发词（P1 E3）：不进系统提示词，Agent 取数时问到这些词才随结果给。挂在哪个类型：有广告就挂广告花费，否则订单、访问，都没有用模板给的（B2B 是交易）
+  const anchor = has.ads ? "ad_spend_daily" : has.shop ? "order" : has.analytics ? "session_daily" : fallback;
+  const at = (g: GuidanceDef): GuidanceDef => (anchor ? { ...g, on: anchor } : g);
   const out: GuidanceDef[] = [
-    { name: "reporting_timezone", text: tx(msg("报表按本体设置里的时区切日期。广告账户、店铺、GA4 的时区和它不一样时，同一天的数字会有出入，回答按天的数字时说明用的是哪个时区。")) },
-    { name: "reporting_currency", text: tx(msg("金额不换算币种：不同币种的金额分开列，不加在一起。")) },
+    at({ name: "reporting_timezone", text: tx(msg("报表按本体设置里的时区切日期。广告账户、店铺、GA4 的时区和它不一样时，同一天的数字会有出入，回答按天的数字时说明用的是哪个时区。")), triggers: ["时区", "按天", "每天", "对不上", "timezone", "daily", "タイムゾーン", "日別"] }),
+    at({ name: "reporting_currency", text: tx(msg("金额不换算币种：不同币种的金额分开列，不加在一起。")), triggers: ["币种", "汇率", "换算", "美元", "日元", "currency", "exchange", "通貨"] }),
   ];
   if (has.ads || has.analytics)
-    out.push({
-      name: "backfill_window",
-      text: tx(msg("最近几天的数字之后还会变：广告平台自报的转化按归因窗口回补（Meta 最多 28 天，Google Ads 到转化窗口，最长 90 天），GA4 最近两天的数据还在处理。回答最近几天的数时提醒「之后还会变」。")),
-    });
+    out.push(
+      at({
+        name: "backfill_window",
+        text: tx(msg("最近几天的数字之后还会变：广告平台自报的转化按归因窗口回补（Meta 最多 28 天，Google Ads 到转化窗口，最长 90 天），GA4 最近两天的数据还在处理。回答最近几天的数时提醒「之后还会变」。")),
+        triggers: ["今天", "昨天", "最近", "这几天", "today", "yesterday", "recent", "昨日"],
+      }),
+    );
   if (has.ads && has.shop)
-    out.push({
-      name: "platform_vs_ours",
-      text: tx(msg("平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
-    });
+    out.push(
+      at({
+        name: "platform_vs_ours",
+        text: tx(msg("平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
+        triggers: ["ROAS", "口径", "转化", "订单", "回报", "attribution", "conversion", "コンバージョン"],
+      }),
+    );
   return out;
+}
+
+/**
+ * 起步就带的分群（P1 N1）：给自动规则的推荐用（N7）。只在接了广告平台时有（要用花费、平台口径 ROAS、营销活动与广告活动的关系）。
+ * 不带「高潜活动」：那是每个团队自己的标准，留给用户说一句话定义。
+ */
+export function starterSegments(tx: Tx, has: Record<PlatformRole, boolean>): SegmentDef[] {
+  if (!has.ads) return [];
+  return [
+    {
+      name: "roas_slump",
+      title: tx(msg("ROAS 连续走低")),
+      synonyms: [tx(msg("ROAS 走低的活动"))],
+      on: "campaign",
+      description: tx(msg("还在投放、但平台口径 ROAS 连续 3 天低于 1 的广告活动：花的钱没赚回来，值得看看要不要调。")),
+      where: "status in ['active', 'enabled'] && daysInRow('platform_roas', '<', 1) >= 3",
+    },
+    {
+      name: "budget_80",
+      title: tx(msg("本月预算快花完")),
+      on: "marketing_initiative",
+      description: tx(msg("本月花费已经到预算 80% 的营销活动。")),
+      where: "budget > 0 && metric('spend', 'this_month') >= 0.8 * budget",
+    },
+    {
+      name: "ungrouped",
+      title: tx(msg("未归组的新活动")),
+      on: "campaign",
+      description: tx(msg("最近 7 天有花费、但还没归到任何营销活动的广告活动：不归组就算不进营销活动的花费和 ROAS。")),
+      where: "metric('spend') > 0 && !exists(link.initiative_campaigns)",
+      window: "last_7_days",
+    },
+  ];
 }

@@ -23,3 +23,15 @@ export async function runApprovalMode(workspaceId: string, runId: string): Promi
     return null;
   }
 }
+
+/** 这次运行在自动规则建的会话（kind = automation，本体 P1 N6）里：确认方式固定「始终询问」，Solo、免确认名单都不放行 */
+export async function runIsAutomation(workspaceId: string, runId: string): Promise<boolean> {
+  try {
+    const run = await repo(Runs).findOne({ where: { id: runId, workspaceId }, select: { id: true, sessionId: true } });
+    if (!run) return false;
+    const row = await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId }, select: { id: true, kind: true } });
+    return row?.kind === "automation";
+  } catch {
+    return false;
+  }
+}

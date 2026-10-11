@@ -74,6 +74,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   resolve_entity: (a) => ontologyStep("resolve_entity", a),
   query_objects: (a) => ontologyStep("query_objects", a),
   compute_metric: (a) => ontologyStep("compute_metric", a),
+  // 使用缺口（P1 E1）：Agent 记下用户的纠正、问到本体里没有的概念（界面不出现「缺口」这个词）
+  report_ontology_gap: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.term) ? t("记下「{term}」，本体之后改进", { term: str(a.term) }) : t("记下本体要改进的地方") }),
   // 上传文件导入（server/ontology/import-tools.ts）
   list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),
   preview_import: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("预览导入") }),
@@ -99,11 +101,43 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_ontology: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("保存本体变更（{n} 条）", { n: a.changes.length }) : t("保存本体变更") }),
   propose_ontology_changes: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("提议本体变更（{n} 条）", { n: a.changes.length }) : t("提议本体变更") }),
   show_ontology_changes: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("整理本体变更清单") }),
+  // 自动规则（P1 N7）
+  create_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("建自动规则「{title}」", { title: a.title }) : t("建自动规则") }),
+  update_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("改自动规则「{title}」", { title: a.title }) : t("改自动规则") }),
+  pause_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: a.resume === true ? t("恢复自动规则") : t("暂停自动规则") }),
+  list_rules: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看自动规则") }),
+  enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
   create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景「{name}」", { name: str(a.name) }) : t("新建场景") }),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
+
+/**
+ * 步骤名已经用人话写清做了什么的本体类工具（本体构建、变更清单、检查与基准问题、导入、自动规则…）：
+ * 步骤行不再跟一串原始参数（「changes: [{"op":…」「type: marketing_initiative」），参数留在展开后的「参数」里。
+ */
+export function stepNameSaysAll(toolName: string): boolean {
+  const b = BUILTIN[toolName];
+  if (!b) return false;
+  const l = b({});
+  return l.kind === "ontology" || l.kindLabel === t("本体");
+}
+
+/**
+ * 确认卡标题（N9a-2）：服务端存下的工具标签（approval.name）是运行时写的中文；认得的工具（内置、本体、自动规则、本体动作）
+ * 换成界面上的步骤名，跟着界面语言走。认不出的（系统集成、MCP、自定义工具）照用服务端的（那是用户起的名字）。
+ */
+export function localApprovalLabel<O extends { source: string | null; label: string }>(o: O, tool: string | undefined, args: Record<string, unknown>, label: Labeler): O {
+  if (!tool) return o;
+  // 本体动作：服务端写「本体动作 · 改预算」（动作名是用户写的），框架文字按界面语言
+  if (isOntologyActionTool(tool)) {
+    const prefix = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀（server/ontology/action-tools.ts）
+    return o.label.startsWith(prefix) ? { ...o, label: t("本体动作 · {name}", { name: o.label.slice(prefix.length) }) } : o;
+  }
+  if (!(tool in BUILTIN)) return o;
+  return { ...o, label: label(tool, args ?? {}).name };
+}
 
 export function createLabeler(resources: Resource[], mcpNames: Map<string, string> = new Map()): Labeler {
   const tools = new Map(

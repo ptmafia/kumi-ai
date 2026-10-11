@@ -5,16 +5,19 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
+import type { AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
 import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
 import { msg } from "../../../shared/i18n/index.ts";
 import { joinList, t } from "@/lib/i18n";
+import type { OntologyChangesData } from "../../../shared/ontology/changes";
+import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
 /** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
-/** warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; warnings?: string[] };
+/** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」；
+ *  warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string; warnings?: string[] };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -110,8 +113,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     return { title: d?.type ? t("导入数据到「{type}」", { type: d.type }) : t("导入数据"), facts: [], code: [] };
   },
   // 本体变更清单（server/ontology/change-tools.ts）：分组、前后对比、依据在预览面板（OntologyChangesView）里
-  save_ontology: (_a, _r, preview) => ontologyChangesSummary(preview, "save"),
-  propose_ontology_changes: (_a, _r, preview) => ontologyChangesSummary(preview, "propose"),
+  save_ontology: (a, _r, preview) => ontologyChangesSummary(preview, "save", a),
+  propose_ontology_changes: (a, _r, preview) => ontologyChangesSummary(preview, "propose", a),
   create_scenario: (a) => ({
     title: t("新建场景「{name}」", { name: str(a.name) }),
     facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用共享核心的 {n} 个类型", { n: a.uses.length }) : "", t("负责人是你，建好后是草稿")].filter(Boolean),
@@ -216,6 +219,16 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
       code: [],
     };
   },
+  // 给 Agent 打开本体动作（server/ontology/action-tools.ts）：「给『投放分析』打开『暂停广告活动』」
+  enable_ontology_action: (a, _resources, preview) => {
+    const p = preview?.component === "ontology_enable_action" ? (preview.data as Partial<OntologyEnableActionData>) : null;
+    const action = str(p?.actionTitle) || str(a.action);
+    return { title: p?.agentName ? t("给「{agent}」打开「{action}」", { agent: str(p.agentName), action }) : t("打开本体动作「{action}」", { action }), facts: [t("确认后这个 Agent 就能用它")], code: [] };
+  },
+  // 自动规则（server/ontology/rule-tools.ts，P1 N7）：句子、试跑、现在符合的在预览面板（OntologyRuleView）里
+  create_rule: (a, _r, preview) => ruleSummary(preview, a, "create"),
+  update_rule: (a, _r, preview) => ruleSummary(preview, a, "update"),
+  pause_rule: (a, _r, preview) => ruleSummary(preview, a, a.resume === true ? "resume" : "pause"),
   save_benchmark_questions: (_a, _resources, preview) => {
     // 只有会删掉已有的题时才要确认（server/ontology/checks.ts）：写明会删掉几道、是哪几道
     const p = preview?.component === "benchmark_save" ? (preview.data as BenchmarkSavePreviewData) : null;
@@ -253,9 +266,22 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   },
 };
 
-function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose"): ApprovalSummary {
+function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown>, op: "create" | "update" | "pause" | "resume"): ApprovalSummary {
+  const d = preview?.component === "ontology_rule" && isObj(preview.data) ? (preview.data as { title?: string; ontology?: { name?: string } }) : null;
+  const title = str(d?.title) || str(a.title);
+  if (op === "pause") return { title: title ? t("暂停自动规则「{title}」：到点不再检查，之后可以在本体概览里恢复", { title }) : t("暂停自动规则"), facts: [], code: [], confirm: t("暂停") };
+  if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("恢复") };
+  if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改") };
+  const name = str(d?.ontology?.name);
+  return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行") };
+}
+
+function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {
   const d = isObj(preview?.data) ? (preview!.data as { ontologyName?: string }) : null;
   const name = str(d?.ontologyName);
+  // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」
+  if (d && Array.isArray((d as OntologyChangesData).groups) && appliesOnConfirm(d as OntologyChangesData, args))
+    return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效") };
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
 }

@@ -5,7 +5,9 @@ import { z } from "zod";
 import { msg } from "../i18n/index.ts";
 import { COLUMN_TYPES, FILTER_OPS } from "../tables.ts";
 import { issue, type Issue } from "./issues.ts";
-import { AGGS, CHANGE_KINDS, EXTRA_PROPERTY_TYPES, PII_LEVELS, PLATFORMS, type ChangeSet, type OntologyDef, type OntologySettings } from "./types.ts";
+import { ACTION_KINDS, AGGS, CHANGE_KINDS, EXTRA_PROPERTY_TYPES, OWNER_FROM, PII_LEVELS, PLATFORMS, SEGMENT_DESCRIPTION_MAX, TRIGGER_LEN_MAX, TRIGGERS_MAX, type ChangeSet, type OntologyDef, type OntologySettings } from "./types.ts";
+import { PERIOD_PRESETS } from "./time.ts";
+import { GAP_KINDS } from "./gaps.ts";
 
 const str = z.string();
 const nonEmpty = z.string().min(1);
@@ -81,6 +83,15 @@ export const sourceSchema = z.object({
   deletes: z.enum(["full_scan", "flag", "none"]).optional(),
 });
 
+/** 分组规则的匹配（负责人规则复用） */
+const groupingMatchSchema = z.object({ property: nonEmpty, prefix: str.optional(), regex: str.optional(), where: str.optional() });
+/** 负责人（P1 §A.2） */
+export const ownerSchema = z.object({
+  property: nonEmpty.optional(),
+  from: z.string().regex(OWNER_FROM).optional(),
+  rules: z.array(z.object({ match: groupingMatchSchema, user: nonEmpty })).optional(),
+});
+
 export const typeSchema = z.object({
   name: nonEmpty,
   title: nonEmpty,
@@ -99,6 +110,7 @@ export const typeSchema = z.object({
   erasure: z.enum(["delete", "detach"]).optional(),
   renamedFrom: str.optional(),
   retired: z.boolean().optional(),
+  owner: ownerSchema.optional(),
 });
 
 export const linkSchema = z.object({
@@ -115,13 +127,26 @@ export const linkSchema = z.object({
   description: str.optional(),
 });
 
-export const constraintSchema = z.object({ name: nonEmpty, title: str.optional(), on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional() });
-export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), legacy: z.boolean().optional() });
+/** 触发词（P1 §A.7）：最多 TRIGGERS_MAX 个，每个 1–TRIGGER_LEN_MAX 字 */
+const triggersSchema = z.array(z.string().trim().min(1).max(TRIGGER_LEN_MAX)).max(TRIGGERS_MAX);
+export const constraintSchema = z.object({ name: nonEmpty, title: str.optional(), on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional(), triggers: triggersSchema.optional() });
+export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), metric: str.optional(), triggers: triggersSchema.optional(), legacy: z.boolean().optional() });
 export const groupingRuleSchema = z.object({
   name: nonEmpty,
   link: nonEmpty,
   target: z.object({ type: nonEmpty, key: nonEmpty }),
-  match: z.object({ property: nonEmpty, prefix: str.optional(), regex: str.optional(), where: str.optional() }),
+  match: groupingMatchSchema,
+});
+/** 分群（P1 §A.1） */
+export const segmentSchema = z.object({
+  name: nonEmpty,
+  title: nonEmpty,
+  synonyms: strList.optional(),
+  on: nonEmpty,
+  description: z.string().max(SEGMENT_DESCRIPTION_MAX).optional(),
+  where: nonEmpty,
+  window: z.enum(PERIOD_PRESETS).optional(),
+  availability: z.object({ live: z.boolean(), reason: str.optional(), params: z.record(z.string(), z.union([z.string(), z.number()])).optional() }).optional(),
 });
 export const measureSchema = z.object({ name: nonEmpty, on: nonEmpty, agg: z.enum(AGGS), property: str.optional(), filter: str.optional(), time: str.optional(), title: nonEmpty, description: str.optional() });
 
@@ -156,18 +181,29 @@ export const metricReuseSchema = z.object({ reuse: nonEmpty });
 /** 有 reuse 键的按复用解析，其余按完整指标 */
 export const metricSchema = z.union([metricReuseSchema, metricDefSchema]);
 
-export const actionSchema = z.object({
+/** 集成动作的绑定（P1 §A.3） */
+export const integrationBindingSchema = z.object({ when: str.optional(), standard: nonEmpty, integration: str.optional(), input: record });
+/** 动作的字段（structure-check 按它查形状、认不支持的键）；actionSchema 再加上集成动作的跨字段检查 */
+export const actionObjectSchema = z.object({
   name: nonEmpty,
   title: nonEmpty,
   description: str.optional(),
   on: str.optional(),
-  kind: z.literal("internal"),
+  kind: z.enum(ACTION_KINDS),
   op: z.enum(["create", "update", "delete", "link", "unlink"]),
   link: str.optional(),
   parameters: record,
   effects: z.array(z.object({ set: z.record(z.string(), str) })).optional(),
   preconditions: strList.optional(),
   approval: z.object({ when: nonEmpty, note: nonEmpty }).optional(),
+  integration: z.array(integrationBindingSchema).optional(),
+  inverse: str.optional(),
+  review: z.object({ when: nonEmpty, note: nonEmpty, reviewers: z.array(nonEmpty).min(1) }).optional(),
+  automatable: z.boolean().optional(),
+});
+export const actionSchema = actionObjectSchema.superRefine((a, c) => {
+  // 集成动作至少绑一个标准写动作
+  if (a.kind === "integration" && !a.integration?.length) c.addIssue({ code: "custom", path: ["integration"], message: "integration required" });
 });
 
 export const ontologyDefSchema = z.object({
@@ -179,6 +215,7 @@ export const ontologyDefSchema = z.object({
   measures: z.array(measureSchema).default([]),
   metrics: z.array(metricSchema).default([]),
   actions: z.array(actionSchema).default([]),
+  segments: z.array(segmentSchema).optional(),
   groupingRules: z.array(groupingRuleSchema).optional(),
   identityRules: z.array(record).optional(),
   uses: strList.optional(),
@@ -195,6 +232,7 @@ export const settingsSchema = z.object({
   currency: str.default("USD"),
   benchmarkSetId: str.optional(),
   piiAccess: strList.optional(),
+  access: z.object({ mode: z.literal("all") }).optional(),
 });
 
 export const changeOpSchema = z.object({
@@ -207,7 +245,14 @@ export const changeOpSchema = z.object({
   before: z.unknown().optional(),
   reason: str.optional(),
   evidence: z
-    .object({ profile: str.optional(), coverage: z.number().optional(), reportColumn: str.optional(), preview: z.unknown().optional(), samples: z.array(z.unknown()).optional() })
+    .object({
+      profile: str.optional(),
+      coverage: z.number().optional(),
+      reportColumn: str.optional(),
+      preview: z.unknown().optional(),
+      samples: z.array(z.unknown()).optional(),
+      usage: z.object({ gapId: nonEmpty, kind: z.enum(GAP_KINDS), count: z.number().int().min(0), users: z.number().int().min(0), lastSeenAt: z.number() }).optional(),
+    })
     .optional(),
   group: z.enum(["metric", "identity", "grouping", "structure", "action", "guidance"]).optional(),
 });

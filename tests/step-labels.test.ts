@@ -23,6 +23,23 @@ test("应用与资产：发布应用用显示名、预览、打开源码、保�
   assert.equal(label("create_skill", {}).name, "创建技能");
 });
 
+test("确认卡标题按界面语言（N9a-2）：认得的工具（内置、本体、自动规则、本体动作）用界面上的步骤名，不用服务端存下的中文标签；认不出的照用服务端的", async () => {
+  const { localApprovalLabel } = await import("../src/features/conversation/labels.ts");
+  const o = { source: null, label: "保存本体变更" };
+  assert.deepEqual(localApprovalLabel(o, "save_ontology", { changes: [{}] }, label), { source: null, label: "保存本体变更（1 条）" });
+  assert.equal(localApprovalLabel({ source: null, label: "新建场景" }, "create_scenario", { name: "大促" }, label).label, "新建场景「大促」");
+  assert.equal(localApprovalLabel({ source: null, label: "导入数据" }, "import_objects", {}, label).label, "导入数据");
+  assert.equal(localApprovalLabel({ source: null, label: "建自动规则" }, "create_rule", { title: "ROAS 走低" }, label).label, "建自动规则「ROAS 走低」");
+  // 子 Agent 转发的：来源照留，名字也换成界面语言
+  assert.deepEqual(localApprovalLabel({ source: "投放助手", label: "打开本体动作" }, "enable_ontology_action", {}, label), { source: "投放助手", label: "打开本体动作" });
+  // 本体动作：服务端写的是「本体动作 · 改预算」
+  assert.equal(localApprovalLabel({ source: null, label: "本体动作 · 改预算" }, "onto_update_budget", { object: "x" }, label).label, "本体动作 · 改预算");
+  assert.equal(localApprovalLabel({ source: null, label: "改预算" }, "onto_update_budget", {}, label).label, "改预算");
+  // 认不出的（系统集成、MCP、自定义工具）：照用服务端的
+  assert.deepEqual(localApprovalLabel({ source: null, label: "Ptengine · 查询" }, "int_abcdefgh12_query", {}, label), { source: null, label: "Ptengine · 查询" });
+  assert.deepEqual(localApprovalLabel({ source: null, label: "x" }, undefined, {}, label), { source: null, label: "x" });
+});
+
 test("构建步骤名不露出技术标识（走查 8）：试算一律写「试算指标」，读取集成 / 取样写集成名", () => {
   assert.equal(label("preview_metric", { metric: "cost_per_engagement" }).name, "试算指标");
   assert.equal(label("preview_metric", { metric: { name: "cpe", title: "单次互动成本" } }).name, "试算指标");

@@ -228,3 +228,170 @@ GAQL 示例：
 ```
 
 经理账号代管时在 `headers` 里加 `"login-customer-id": "<经理账号 10 位 id>"`。
+
+## 本体标准写动作（Google Ads）
+
+本体动作「暂停广告活动」「恢复广告活动」「调整日预算」经集成改 Google Ads，只认下面两个**标准写动作**（约定的唯一出处是 `shared/ontology/standard-actions.ts`）。在已有的 `google-ads` 集成上补，不另建；动作名、路径、参数名照抄。
+
+| 动作 | 方法与路径 | 参数 | 用途 |
+|---|---|---|---|
+| `mutate_campaign_status` | POST `/customers/{customer_id}/campaigns:mutate` | `customer_id`、`operations`（一条：`update.resourceName`、`update.status`，`updateMask: "status"`） | 暂停（`PAUSED`）、恢复（`ENABLED`）广告系列 |
+| `mutate_campaign_budget` | POST `/customers/{customer_id}/campaignBudgets:mutate` | `customer_id`、`operations`（一条：`update.resourceName`、`update.amountMicros`，`updateMask: "amountMicros"`） | 改预算金额 |
+
+- 都是写操作（`effect: "write"`），调用前要用户确认；带下面的 `preview`。授权范围 `https://www.googleapis.com/auth/adwords` 读写同一个，不用另加。
+- `resourceName`：系列是 `customers/<客户 id>/campaigns/<系列 id>`，预算是 `customers/<客户 id>/campaignBudgets/<预算 id>`（预算 id 用 GAQL `SELECT campaign.id, campaign_budget.id FROM campaign` 查）。
+- `updateMask` 是逗号分隔的字段名（标准动作里固定为一个字段）；`amountMicros` 是 int64，写成字符串；金额要是币种最小单位的整数倍（例如人民币 0.01 元 = 10,000 micros）。
+- 预算默认可以被多个系列共用（`explicitly_shared`）：改共享预算会同时改到用它的其他系列，确认卡上要让用户知道。
+- 一次只改一条（`operations` 只放一项），不开 `partialFailure`：要么成功、要么整体失败。失败不要自动重试（本体也从不重试）。
+
+```json
+[
+  {
+    "name": "mutate_campaign_status",
+    "title": "改广告系列状态",
+    "description": "暂停或恢复一个广告系列：operations[0].update 写 resourceName（customers/<客户 id>/campaigns/<系列 id>）与 status（PAUSED / ENABLED），updateMask 固定 status。",
+    "method": "POST",
+    "path": "/customers/{customer_id}/campaigns:mutate",
+    "input": {
+      "type": "object",
+      "properties": {
+        "customer_id": {
+          "type": "string",
+          "pattern": "^[0-9]{10}$",
+          "description": "不带 - 的 10 位客户 id"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "update": {
+                "type": "object",
+                "properties": {
+                  "resourceName": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ENABLED",
+                      "PAUSED"
+                    ]
+                  }
+                },
+                "required": [
+                  "resourceName",
+                  "status"
+                ]
+              },
+              "updateMask": {
+                "type": "string",
+                "const": "status"
+              }
+            },
+            "required": [
+              "update",
+              "updateMask"
+            ]
+          }
+        }
+      },
+      "required": [
+        "customer_id",
+        "operations"
+      ]
+    },
+    "effect": "write",
+    "preview": {
+      "component": "diff",
+      "fields": {},
+      "impact": [
+        {
+          "label": "广告系列",
+          "value": "/operations/0/update/resourceName",
+          "format": "text"
+        },
+        {
+          "label": "改成",
+          "value": "/operations/0/update/status",
+          "format": "text"
+        }
+      ]
+    }
+  },
+  {
+    "name": "mutate_campaign_budget",
+    "title": "改广告系列预算",
+    "description": "改一个预算的金额：operations[0].update 写 resourceName（customers/<客户 id>/campaignBudgets/<预算 id>）与 amountMicros（micros，字符串），updateMask 固定 amountMicros。共享预算会同时改到用它的其他系列。",
+    "method": "POST",
+    "path": "/customers/{customer_id}/campaignBudgets:mutate",
+    "input": {
+      "type": "object",
+      "properties": {
+        "customer_id": {
+          "type": "string",
+          "pattern": "^[0-9]{10}$",
+          "description": "不带 - 的 10 位客户 id"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "update": {
+                "type": "object",
+                "properties": {
+                  "resourceName": {
+                    "type": "string"
+                  },
+                  "amountMicros": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$"
+                  }
+                },
+                "required": [
+                  "resourceName",
+                  "amountMicros"
+                ]
+              },
+              "updateMask": {
+                "type": "string",
+                "const": "amountMicros"
+              }
+            },
+            "required": [
+              "update",
+              "updateMask"
+            ]
+          }
+        }
+      },
+      "required": [
+        "customer_id",
+        "operations"
+      ]
+    },
+    "effect": "write",
+    "preview": {
+      "component": "diff",
+      "fields": {},
+      "impact": [
+        {
+          "label": "预算",
+          "value": "/operations/0/update/resourceName",
+          "format": "text"
+        },
+        {
+          "label": "新的金额（micros）",
+          "value": "/operations/0/update/amountMicros",
+          "format": "count"
+        }
+      ]
+    }
+  }
+]
+```

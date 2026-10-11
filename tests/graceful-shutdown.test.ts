@@ -139,3 +139,46 @@ test("运行的中止信号：取消 / 超时 / 排空中止时一并触发（MC
   assert.equal(ac.signal.aborted, true);
   runAbortControllers.delete("run_sig");
 });
+
+test("排空第一阶段不等「只在等人确认」的运行：别的运行跑完就结束，不空等到 DRAIN_TIMEOUT；第二阶段中止它、等待解除并落定（运行可「继续」）", async () => {
+  const { finishHarnessRuns, harnessCancelReasons, SERVER_RESTART_REASON } = await import("../server/engine/concurrency");
+  const { openWait } = await import("../server/engine/human-wait");
+  // 一个运行卡在等人确认（会话里的确认卡没人点）：等待解除前驱动 Promise 不落定
+  const h = openWait<string>({ actionId: "act_shutdown_wait", runId: "run_waiting", onRelease: (reason) => `released:${reason}` });
+  let released: string | undefined;
+  harnessRuns.set("run_waiting", h.promise.then((v) => void (released = v)).then(() => void harnessRuns.delete("run_waiting")));
+  const seen: string[] = [];
+  cascadeLanes.set("run_waiting", fakeLane(seen));
+  // 另一个运行正常在跑，150ms 后跑完：第一阶段要等它
+  let releaseBusy!: () => void;
+  harnessRuns.set("run_busy", new Promise<void>((res) => (releaseBusy = res)).then(() => void harnessRuns.delete("run_busy")));
+  setTimeout(() => releaseBusy(), 150);
+  const t0 = Date.now();
+  const r = await finishHarnessRuns(60_000);
+  const took = Date.now() - t0;
+  assert.equal(r.finished, false, "还有在等人的运行：交给第二阶段");
+  assert.ok(took >= 140, `要等正常的运行跑完，实际 ${took}ms`);
+  assert.ok(took < 2_000, `不能为等人确认空等到排空上限，实际 ${took}ms`);
+  assert.deepEqual(seen, [], "第一阶段不中止");
+  assert.equal(released, undefined);
+  const d = await drainHarnessRuns(1_000, SERVER_RESTART_REASON);
+  assert.deepEqual(d, { total: 1, settled: true }, "等待被解除，运行在宽限期内落定");
+  assert.deepEqual(seen, ["run_waiting"]);
+  assert.match(released ?? "", /^released:/, "确认卡按「运行已终止」解除");
+  assert.equal(harnessCancelReasons.get("run_waiting"), SERVER_RESTART_REASON, "按「服务升级」收尾（interrupted，用户可点「继续」）");
+  harnessCancelReasons.clear();
+});
+
+test("排空第一阶段：等人确认的运行在排空期间被处理了，就接着等它跑完", async () => {
+  const { finishHarnessRuns } = await import("../server/engine/concurrency");
+  const { openWait, takeWaiter } = await import("../server/engine/human-wait");
+  const h = openWait<string>({ actionId: "act_shutdown_ok", runId: "run_ok", onRelease: () => "released" });
+  // 有人点了确认之后运行还要再跑 100ms
+  harnessRuns.set("run_ok", h.promise.then(() => new Promise<void>((res) => setTimeout(res, 100))).then(() => void harnessRuns.delete("run_ok")));
+  let releaseBusy!: () => void;
+  harnessRuns.set("run_busy2", new Promise<void>((res) => (releaseBusy = res)).then(() => void harnessRuns.delete("run_busy2")));
+  setTimeout(() => takeWaiter<string>("act_shutdown_ok")!("approved"), 30);
+  setTimeout(() => releaseBusy(), 60);
+  const r = await finishHarnessRuns(5_000);
+  assert.equal(r.finished, true, "确认之后它就不是在等人了，第一阶段等它跑完");
+});

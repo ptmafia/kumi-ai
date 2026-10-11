@@ -11,6 +11,8 @@
 //   const r = await kumi.agents.chat("writer", "写一份周报", { onDelta: (t) => out.append(t) }); // agents.chat:writer
 //   const list = await kumi.assets.list();                 // assets.read；保存用 kumi.assets.save（assets.write）
 //   const res = await kumi.integrations.call("google-sheets", "read_range", { spreadsheetId, range }); // integrations.call:google-sheets
+//   const m = await kumi.ontology.metric("platform_roas", { period: "last_7_days", mine: true }); // 本体（kumi-app.json 的 ontology.use）
+//   caption.textContent = kumi.ontology.sourceLabel(m);   // 出处：与 Agent 卡片上的「来源：」逐字相同，必须显示
 //
 // 工具界面（kumi-app.json 里工具的 ui）：
 //   const args = await kumi.toolInput();                   // 这次调用的参数
@@ -294,6 +296,15 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
     },
     integrations: {
       call: (integration, action, input = {}) => invoke("integrations.call", { integration, action, input }),
+    },
+    // 本体（kumi-app.json 的 ontology）：与 Agent 同一套口径；action 每次都由使用者在 Kumi 的确认卡上允许后才执行
+    ontology: {
+      describe: (q = {}) => invoke("ontology.describe", q),
+      query: (type, q = {}) => invoke("ontology.query", { type, ...q }),
+      metric: (metric, q = {}) => invoke("ontology.metric", { metric, ...q }),
+      resolve: (text, q = {}) => invoke("ontology.resolve", { text, ...q }),
+      action: (name, args = {}) => invoke("ontology.action", { name, ...args }),
+      sourceLabel: (result) => (result && typeof result.source === "string" ? result.source : ""),
     },
   };
 }

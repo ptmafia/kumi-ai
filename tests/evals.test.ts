@@ -369,6 +369,9 @@ test("取消：未开始的不再处理；删除只给发起人或所有者", as
 test("续跑：心跳过期的「处理中」放回队列重新处理；多次中断的放弃", async () => {
   const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
   const rowId = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body.results[0].id;
+  // 发起时本实例的运行器已经开始认领（setTimeout 0），先等它处理完，再模拟「另一个实例认领后崩溃」——
+  // 否则本实例还在处理这一行时被改成别的实例，两次处理同时写同一行（pg 全量回归里偶发记成出错）
+  await evals._drainEvals();
   // 模拟另一个实例认领后崩溃：先把它标成很久以前开始处理的
   await updateRows("eval_results", { id: rowId }, { status: "running", heartbeatAt: 1, instanceId: "dead", attempts: 1 });
   await evals._drainEvals();
@@ -376,6 +379,7 @@ test("续跑：心跳过期的「处理中」放回队列重新处理；多次�
   assert.equal(done.body.results[0].status, "done");
   const r2 = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
   const row2 = (await call(EDITOR, `/evals/runs/${r2.body.id}`)).body.results[0].id;
+  await evals._drainEvals();
   await updateRows("eval_results", { id: row2 }, { status: "running", heartbeatAt: 1, instanceId: "dead", attempts: 3 });
   await evals._drainEvals();
   const gave = await call(EDITOR, `/evals/runs/${r2.body.id}`);

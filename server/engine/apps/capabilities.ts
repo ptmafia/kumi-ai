@@ -17,7 +17,7 @@ import { integrationPreview } from "../cards/preview";
 import type { PreviewView } from "../../../shared/cards/types.ts";
 import { ACTION_NAME, INTEGRATION_SLUG } from "../../integrations/schema";
 import type { ArtifactConfig, IntegrationConfig, Resource } from "../../../shared/types";
-import { interpolate, msg, type Params } from "../../../shared/i18n/index.ts";
+import { interpolate, msg, type Locale, type Params } from "../../../shared/i18n/index.ts";
 
 export type InvokeContext = {
   ctx: Context;
@@ -32,6 +32,8 @@ export type InvokeContext = {
    * 需要确认的能力（integrations.call 的写动作）没确认时抛 confirmation_required，不执行。
    */
   confirmed?: boolean;
+  /** 请求的界面语言（结果里给人看的文字、本体出处按它写；没有时中文） */
+  locale?: Locale;
 };
 export type Capability<A = any> = {
   name: string;
@@ -88,7 +90,7 @@ export async function invokeCapability(
   /** 经应用令牌调用时：令牌签发时的权限与是否只读 */
   token?: { scopes: string[]; readOnly: boolean },
   /** confirmed：使用者已在 Kumi 的确认卡上允许（只由 Kumi 页面在用户点了「允许执行」后带上；应用的 iframe 碰不到这个接口） */
-  opts: { confirmed?: boolean } = {},
+  opts: { confirmed?: boolean; locale?: Locale } = {},
 ): Promise<unknown> {
   const cap = registry.get(name);
   if (!cap) fail(400, "未知能力 {name}", { name });
@@ -114,7 +116,7 @@ export async function invokeCapability(
   if (scope && (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))))
     await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) }, "permission_denied");
   try {
-    const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly, confirmed: !!token || opts.confirmed === true }, parsed.data, emit);
+    const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly, confirmed: !!token || opts.confirmed === true, ...(opts.locale ? { locale: opts.locale } : {}) }, parsed.data, emit);
     // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记
     if (await isWrite()) await audit(ctx, "app.invoke", ref, { capability: name, ok: true });
     return value;
@@ -323,3 +325,7 @@ registerCapability(agentsChatCapability);
 // 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §4.1）
 import { tableCapabilities } from "./tables-capability";
 for (const c of tableCapabilities) registerCapability(c);
+
+// 应用读本体（P1 N8，server/engine/apps/ontology-capability.ts）：ontology.describe / query / metric / resolve / action
+import { ontologyCapabilities } from "./ontology-capability";
+for (const c of ontologyCapabilities) registerCapability(c);

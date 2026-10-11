@@ -121,3 +121,17 @@ test("对账突变：同一段时间的花费变了 > 5% → 待处理", async (
 test("成员不能检查变化", async () => {
   await assert.rejects(checkDrift({ workspaceId: ws, userId: "u_drift_mia", role: "member" }), (e: any) => e.status === 403);
 });
+
+test("检查变化也处理使用缺口（P1 E1）：结果并进同一份报告与待处理；没配评判模型时交给助手", async () => {
+  const { upsertGap } = await import("../server/ontology/gaps.ts");
+  const coreId = (await getOntology(ctx, "core")).id;
+  for (const u of ["u_drift", "u_drift_mia", "u_drift_x"]) await upsertGap(ws, { ontologyId: coreId, kind: "resolve_none", term: "复购金额", userId: u, runId: "r" });
+  const r = await checkDrift(ctx);
+  const gap = r.items.find((i) => i.kind === "usage_gap");
+  assert.ok(gap, JSON.stringify(texts(r)));
+  assert.equal(gap!.status, "pending");
+  assert.equal(noteText(gap!.text, "zh"), "「复购金额」在本体里对不上（最近 30 天问到 3 次 · 3 个人），让助手看看要补什么");
+  const st = await driftStatus(ctx);
+  assert.ok(st.pending.some((i) => i.id === gap!.id), "概览「检查变化」的待处理里有它");
+  assert.ok(st.report!.items.some((i) => i.id === gap!.id));
+});

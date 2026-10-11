@@ -2,7 +2,7 @@
 // 官方文档：Marketing API Insights https://developers.facebook.com/docs/marketing-api/insights ，
 // 币种与最小单位 https://developers.facebook.com/docs/marketing-api/currencies ，变更日志 https://developers.facebook.com/docs/graph-api/changelog
 import { msg } from "../../../shared/i18n/index.ts";
-import { standardAction } from "../../../shared/ontology/standard-actions.ts";
+import { minorFactor, standardAction, ZERO_DECIMAL_CURRENCIES } from "../../../shared/ontology/standard-actions.ts";
 import type { MapExpr, SourceBinding } from "../../../shared/ontology/types.ts";
 import { adFragment } from "./ads.ts";
 import type { PlatformPack } from "./types.ts";
@@ -12,8 +12,8 @@ const pack = { platform: "meta" as const, version: META_PACK_VERSION };
 const page = standardAction("meta", "list_campaigns")!.page;
 
 /** Meta 预算的最小单位换算：这些币种的 offset 是 1（没有小数），其余是 100（https://developers.facebook.com/docs/marketing-api/currencies） */
-export const META_ZERO_DECIMAL = new Set(["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"]);
-export const metaBudgetScale = (currency: string | undefined) => (currency && META_ZERO_DECIMAL.has(currency.trim().toUpperCase()) ? 1 : 0.01);
+export const META_ZERO_DECIMAL = ZERO_DECIMAL_CURRENCIES;
+export const metaBudgetScale = (currency: string | undefined) => 1 / minorFactor(currency);
 
 const conversion = (pointer: string): MapExpr => ({ path: pointer, find: { where: { action_type: "{{setting.meta_conversion_action}}" }, path: "/value" }, scale: 1, default: 0 });
 

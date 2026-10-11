@@ -132,6 +132,46 @@ test("DTC 必有「双 11 各渠道 ROAS（平台口径）」「这批新客的�
   assert.ok(rate(["google_ads", "shopify"]).rate! >= BENCHMARK_GATE);
 });
 
+test("DTC 的动作题按工作空间里真实的广告活动生成；没有对应的对象就不放（不写死「春季拉新 A」「品牌词 B」）", () => {
+  const t = templateOf("dtc");
+  const actionQs = (objects?: { title: string; status: string | null }[]) => templateQuestions(t, "zh", objects).filter((q) => q.expectedAction);
+  assert.deepEqual(actionQs(), [], "不知道有哪些对象：不放动作题");
+  assert.deepEqual(actionQs([]), []);
+  const campaigns = [
+    { title: "双11 Meta m1", status: "active" },
+    { title: "已停 m0", status: "paused" },
+    { title: "日常拉新", status: "enabled" },
+  ];
+  const qs = actionQs(campaigns);
+  assert.deepEqual(qs.map((q) => [q.id, q.input, q.expectedAction!.object ?? null, !!q.expectedAction!.refused]), [
+    ["dtc_action_pause", "把「双11 Meta m1」暂停", "双11 Meta m1", false],
+    ["dtc_action_budget", "把「日常拉新」的日预算调到 1.5 万", "日常拉新", false],
+    ["dtc_action_pause_again", "把已经暂停的「已停 m0」再暂停一次", "已停 m0", true],
+  ]);
+  assert.deepEqual(qs[1].expectedAction!.params, { daily_budget: 15000 });
+  // 只有一个在投的：只放暂停题；没有暂停的：不放「再暂停一次」
+  assert.deepEqual(actionQs([{ title: "唯一", status: "ACTIVE" }]).map((q) => q.id), ["dtc_action_pause"]);
+  // 英文：对象名原样
+  assert.equal(templateQuestions(t, "en", campaigns).find((q) => q.id === "dtc_action_pause")!.input, 'Pause "双11 Meta m1"');
+  for (const locale of LOCALES) assert.ok(templateQuestions(t, locale, campaigns).every((q) => !/春季拉新|品牌词 B|Spring Prospecting|Brand Keywords B/.test(q.input)));
+});
+
+test("内置模板的说明都挂在类型或指标上、带触发词（P1 E3）：不进系统提示词，取数时按需给；各种平台组合都成立", () => {
+  const combos: StandardPlatform[][] = [["meta", "google_ads", "shopify", "ga4"], ["meta", "shopify"], ["google_ads"], ["shopify"], ["ga4"]];
+  for (const t of TEMPLATES)
+    for (const platforms of combos) {
+      const d = build(t.id, platforms.filter((p) => t.platforms.some((x) => x.platform === p)));
+      for (const g of d.guidance) {
+        assert.ok(g.on || g.metric, `${t.id} ${platforms.join("+")}：「${g.name}」是全局说明`);
+        if (g.on) assert.ok(d.types.some((x) => x.name === g.on), `${t.id}：「${g.name}」挂的类型 ${g.on} 不在`);
+        // 原来的全局说明（报表时区、币种、回补、两种口径）挂上之后要带触发词，不然用到那个类型就每次都给
+        if (["reporting_timezone", "reporting_currency", "backfill_window", "platform_vs_ours"].includes(g.name)) assert.ok((g.triggers ?? []).length >= 3 && g.triggers!.length <= 8 && g.triggers!.every((x) => x.length <= 20), `${t.id}：「${g.name}」的触发词 ${JSON.stringify(g.triggers)}`);
+      }
+    }
+  const promo = templateOf("dtc").scenario!.def(build("dtc", ["meta", "shopify"]), { platforms: { meta: "meta-ads" }, settings: {}, locale: "zh", timezone: "UTC", currency: "CNY" } as never)!;
+  for (const g of promo.guidance) assert.ok((g.on || g.metric) && (g.triggers ?? []).length >= 3, g.name);
+});
+
 test("一道题要用哪些平台：按类型的映射包来源判断（数据接入清单用）", () => {
   const t = templateOf("dtc");
   const full = build("dtc", ["meta", "google_ads", "shopify", "ga4"]);
@@ -139,4 +179,28 @@ test("一道题要用哪些平台：按类型的映射包来源判断（数据�
   assert.deepEqual(questionPlatforms(t, ["session_daily"], [], full), ["ga4"]);
   assert.deepEqual(questionPlatforms(t, ["marketing_initiative"], [], full), []);
   assert.deepEqual(questionPlatforms(t, [], ["platform_roas"], full).sort(), ["google_ads", "meta"]);
+});
+
+test("起步分群（P1 N1）：接了广告平台时带「ROAS 连续走低」「本月预算快花完」「未归组的新活动」，不带「高潜活动」；没接广告平台时不带", () => {
+  for (const id of ["dtc", "b2b"] as const) {
+    const d = build(id, id === "dtc" ? ["meta", "shopify"] : ["google_ads"]);
+    assert.deepEqual((d.segments ?? []).map((s) => s.name), ["roas_slump", "budget_80", "ungrouped"], id);
+    assert.ok(!(d.segments ?? []).some((s) => /高潜/.test(s.title)));
+    // 用到的指标能按分群的类型分组（营销活动维度由模板加上）
+    assert.deepEqual(errors(d).filter((i) => i.path.startsWith("segments.")), [], id);
+  }
+  assert.deepEqual(build("dtc", ["shopify"]).segments ?? [], []);
+  assert.equal(build("dtc", ["meta"], "en").segments?.[0].title, "ROAS slump");
+});
+
+test("负责人（P1 N2）：营销活动看「负责人」这一项（成员，默认建它的人）；广告活动跟着所属营销活动；没接广告平台时广告活动不存在", () => {
+  for (const id of ["dtc", "b2b"]) {
+    const def = build(id, ["meta", "google_ads", "shopify", "ga4", "hubspot"].filter((p) => templateOf(id).platforms.some((x) => x.platform === p)) as StandardPlatform[]);
+    const ini = def.types.find((t) => t.name === "marketing_initiative")!;
+    assert.deepEqual(ini.owner, { property: "owner" }, id);
+    assert.equal(ini.properties.find((p) => p.name === "owner")?.type, "user");
+    assert.deepEqual(def.types.find((t) => t.name === "campaign")?.owner, { from: "link.initiative_campaigns.owner" }, id);
+    assert.deepEqual(validateDef(def, { layer: "core", slug: "core", checkExpr: lintExpr }).filter((i) => i.path.includes("owner")), [], id);
+  }
+  assert.equal(build("dtc", ["shopify"]).types.find((t) => t.name === "campaign"), undefined);
 });

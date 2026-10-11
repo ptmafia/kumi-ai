@@ -218,7 +218,6 @@ const dict: Record<string, string> = {
   "场景「{scenario}」用到的「{path}」会失效：先改场景，或和场景一起改": "\"{path}\" used by scenario \"{scenario}\" would break. Update the scenario first, or change both together",
   "共享核心不在了：先恢复共享核心": "The shared core is gone. Restore it first",
   "只有共享核心的管理者可以发布核心变更": "Only managers of the shared core can publish core changes",
-  "没有要发布的改动": "There are no changes to publish",
   "还不能发布：有 {n} 个问题要先解决": "Can't publish yet: {n} issues to fix first",
   "本体请在本体页面里编辑和发布": "Edit and publish ontologies on the Ontology page",
   "audit::发布本体": "Published ontology",
@@ -2139,5 +2138,14 @@ const dict: Record<string, string> = {
   "旧写法，待处理": "Old format, needs attention",
   "从旧写法的约束转来，先当说明保留：现在不会检查数据，也不会把数据排除在统计外。": "Converted from an old-format rule and kept as a note for now: it doesn't check data or leave any data out of the numbers.",
   "处理本体「{name}」（{id}）里旧写法的规则「{text}」（说明 {guidance}）：如果本意是统计时排除某些数据，改成度量的筛选条件并删掉这条说明；如果只是给 Agent 的口径提示，保留成普通说明（去掉旧写法标记）；不需要就删掉。": "Handle the old-format rule \"{text}\" in ontology \"{name}\" ({id}) (note {guidance}): if the intent is to leave some data out of the numbers, turn it into a filter on the measure and delete this note; if it's just guidance for Agents, keep it as a regular note (drop the old-format flag); otherwise delete it.",
+  "有 {n} 项改动在共享核心里：要在共享核心的「待处理」里处理和发布。": "{n} changes are in the shared core: review and publish them under the shared core's Pending.",
+  "去共享核心的待处理": "Open the shared core's Pending",
+  "已经是最新版本": "Already up to date",
+  "草稿和已发布的 v{v} 一样，没有要发布的改动。基准问题、导入的数据保存后就生效，不用发布。": "The draft is the same as published v{v}, so there's nothing to publish. Benchmark questions and imported data take effect as soon as they're saved.",
+  "{name}助手": "{name} assistant",
+  "场景用共享核心的时区、币种（{tz} · {currency}）：要改就改共享核心的设置": "Scenarios use the shared core's time zone and currency ({tz} · {currency}). To change them, change the shared core's settings.",
+  "场景标识「{slug}」和共享核心的类型「{title}」同名，场景里的名字会解析不了：换一个标识（例如 {slug}_ops）": "The scenario ID \"{slug}\" is the same as the shared core type \"{title}\", so names in the scenario couldn't be resolved. Pick another ID (for example {slug}_ops).",
+  "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）": "Already up to date: the draft is the same as what's published, so there's nothing to publish (benchmark questions and imported data take effect as soon as they're saved).",
+  "「{question}」答不了：「{title}」是共享核心的指标，这个场景还没引用它用到的类型（{types}）": "Can't answer \"{question}\": \"{title}\" is a shared core metric, and this scenario doesn't reference the types it uses yet ({types}).",
 };
 export default dict;

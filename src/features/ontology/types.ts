@@ -52,6 +52,8 @@ export type OntologyDetail = {
   boundAgents: { id: string; name: string }[];
   /** 场景：引用的共享核心（总是用它最新的已发布版本） */
   core: { id: string; v: number } | null;
+  /** 场景：共享核心「待处理」里有几项（场景里改核心的条目拆进了核心草稿） */
+  corePending?: number;
 };
 
 export type ClassifiedChange = ChangeOp & { class: ChangeClass };

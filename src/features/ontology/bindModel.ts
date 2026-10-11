@@ -34,9 +34,13 @@ export function ontologyBindPayload(latest: Resource<AgentConfig>, ontologyId: s
   return { kind: "agent", name: latest.name, data: { ...latest.data, ontology: { ...cur, ids: [...cur.ids, ontologyId], actions: cur.actions ?? [] } } };
 }
 
-/** 新建 Agent 的默认名称：「营销数据助手」，被占用时加序号 */
-export function defaultAgentName(taken: string[]): string {
-  const base = t("营销数据助手");
+/**
+ * 新建 Agent 的默认名称：场景用场景名（「走查 10 · 门店活动」→「门店活动助手」，取最后一段；走查 10），共享核心用「营销数据助手」；
+ * 被占用时加序号
+ */
+export function defaultAgentName(taken: string[], scenarioName?: string): string {
+  const short = scenarioName?.split(/\s*[·・|｜]\s*/).filter(Boolean).at(-1)?.trim();
+  const base = short ? t("{name}助手", { name: short }) : t("营销数据助手");
   let name = base;
   for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
   return name;

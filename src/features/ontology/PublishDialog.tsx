@@ -64,7 +64,9 @@ export function PublishDialog({
   }, [ref, current.data.draftHash]);
   const benchText = benchmarkLine(bench);
   const problems = blocked ?? check?.problems ?? [];
-  const canGo = !!check && check.ok && !blocked;
+  // 已发布、草稿和发布的一样：没有要发布的（基准问题、导入的数据保存后就生效，不用发布；走查 10：点了发布才报「没有要发布的改动」）
+  const upToDate = current.data.v > 0 && current.data.draftHash === current.data.publishedHash;
+  const canGo = !!check && check.ok && !blocked && !upToDate;
   const publish = async () => {
     if (!check || busy) return;
     setBusy(true);
@@ -92,9 +94,11 @@ export function PublishDialog({
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>{check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
+          <DialogTitle>{upToDate ? t("已经是最新版本") : check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
           <DialogDescription>
-            {problems.length
+            {upToDate
+              ? t("草稿和已发布的 v{v} 一样，没有要发布的改动。基准问题、导入的数据保存后就生效，不用发布。", { v: current.data.v })
+              : problems.length
               ? t("有 {n} 个问题要先解决。改好草稿后再发布。", { n: problems.length })
               : detail.data.layer === "core"
                 ? t("发布后，绑定了共享核心或引用它的场景的 Agent 立即用新的定义回答。")
@@ -132,7 +136,7 @@ export function PublishDialog({
                   {benchText.text}
                 </p>
               )}
-              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} hideSummary />
+              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} core={core} hideSummary />
               {bumps.length > 0 && (
                 <Block title={t("口径变化")}>
                   {bumps.map((b) => (
@@ -206,7 +210,7 @@ export function PublishDialog({
               {t("交给构建助手处理")}
             </Button>
           )}
-          {!problems.length && (
+          {!problems.length && !upToDate && (
             <Button disabled={!canGo || busy} onClick={() => void publish()} data-ontology-publish-confirm>
               <Rocket />
               {busy ? t("发布中…") : t("发布")}

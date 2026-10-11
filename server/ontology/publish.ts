@@ -386,7 +386,7 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   const data = ontologyData(l.a);
   if (o.expectedDraftHash !== undefined && o.expectedDraftHash !== data.draftHash)
     fail(409, "草稿已被别人改过，请刷新后再改", undefined, { code: "conflict", details: { draftHash: data.draftHash } });
-  if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "没有要发布的改动");
+  if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）", undefined, { code: "nothing_to_publish" });
   const { check, next } = await runChecks(ctx, l, o.kind);
   if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
   const v = check.v;

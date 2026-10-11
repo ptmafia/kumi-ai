@@ -64,7 +64,7 @@ export function ConversationHeader({
     if (save && v && v !== title) await onRename(v);
   };
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-divider px-3 sm:px-5">
+    <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-divider px-3 py-1.5 sm:h-12 sm:flex-nowrap sm:px-5 sm:py-0">
       {editing ? (
         <Input
           autoFocus
@@ -114,7 +114,8 @@ export function ConversationHeader({
         </StatusPill>
       )}
       {progress && (
-        // 窄的时候截断：悬停看全文，点开（触屏也行）弹出完整的进度（走查 9：1280 宽下「第 1 步 · 定范围 · 已决定 0 / …」读不全）
+        // 窄的时候截断：悬停看全文，点开（触屏也行）弹出完整的进度（走查 9：1280 宽下「第 1 步 · 定范围 · 已决定 0 / …」读不全）；
+        // 手机宽度换到第二行占满一行，Agent 名和进度都看得全（走查 10：420 宽下「本…」「第 5 步 · 定指…」）
         <Popover>
           <PopoverTrigger asChild>
             <button
@@ -122,7 +123,7 @@ export function ConversationHeader({
               data-build-progress
               title={[progress.line, progress.pending].filter(Boolean).join("\n")}
               aria-label={t("构建进度：{line}", { line: progress.line })}
-              className="flex min-w-0 shrink items-center rounded-full outline-none focus-visible:shadow-focus"
+              className="order-last flex min-w-0 shrink basis-full items-center rounded-full outline-none focus-visible:shadow-focus sm:order-none sm:basis-auto"
             >
               <StatusPill tone={progress.pending ? "warn" : "info"} icon={ListChecks} className="min-w-0 max-w-full">
                 <span className="truncate">{progress.line}</span>
@@ -174,7 +175,7 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
         >
           <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
           {before.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{before.trim()}</span>}
-          <span className="max-w-[6em] min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
+          <span className="max-w-[9em] min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
           {after.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{after.trim()}</span>}
         </button>
       </PopoverTrigger>

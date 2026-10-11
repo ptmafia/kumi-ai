@@ -125,6 +125,9 @@ const detachedOf = async (sessionId: string) => {
 };
 const notesIn = async (sessionId: string) =>
   ((await app.request(`/sessions/${sessionId}`)).body.messages as any[]).filter((m) => m.role === "custom" && m.data?.customType === RULE_NOTE_TYPE).map((m) => m.content as string);
+/** 说明的结构（N9a-2）：每条都带 details.text，按 zh / en 显示；英文里没有框架文字的汉字（名字是夹具里的中文，先去掉） */
+const notesMsgIn = async (sessionId: string) =>
+  ((await app.request(`/sessions/${sessionId}`)).body.messages as any[]).filter((m) => m.role === "custom" && m.data?.customType === RULE_NOTE_TYPE).map((m) => m.data.details?.text);
 const decide = (actionId: string, body: unknown) => app.request(`/actions/${actionId}/decision`, "POST", body);
 
 test("能读，不能改只看正在用的集成动作：没有 Agent 选中、没有规则用到时 actionsInUse 为空；规则用到暂停后有它", async () => {
@@ -241,6 +244,14 @@ test("准备动作：挂起的确认不占运行；会话里能看到确认卡�
   assert.equal(detail.prepared[0].expiresAt, clock + DAY);
   assert.equal(detail.prepared[0].preview.data.ontologyAction.object.title, "双11 Meta m3");
   assert.match((await notesIn(s.id)).join("\n"), /准备了 2 个动作，等你确认/);
+  {
+    const { msgSay } = await import("../shared/ontology/readable.ts");
+    const msgs = await notesMsgIn(s.id);
+    assert.ok(msgs.length > 0 && msgs.every((m: any) => m && typeof m.message === "string"), JSON.stringify(msgs));
+    assert.equal(msgSay(msgs[0], "zh"), (await notesIn(s.id))[0]);
+    const en = msgs.map((m: any) => msgSay(m, "en")).join("\n").replace(/ROAS 连续走低|建议暂停|暂停广告活动|双11 Meta m\d+/g, "");
+    assert.doesNotMatch(en, /[\u4e00-\u9fff]/, en);
+  }
   // 允许执行
   const ok = await decide(rows[0].id, { approved: true });
   assert.equal(ok.status, 200, ok.text);

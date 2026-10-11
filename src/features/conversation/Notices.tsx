@@ -5,6 +5,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { INTERRUPTED_TEXT } from "./runState";
 import { t } from "@/lib/i18n";
 import { serverText } from "./serverText";
+import { SayMsg } from "@/features/ontology/parts";
+import type { TextMsg } from "@/features/ontology/readable";
 
 /** 会话里与连接、运行状态相关的提示文案（集中放，后续 i18n 抽取） */
 export const NOTICE_TEXT = {
@@ -93,7 +95,7 @@ export function PublishFailedCard({ reason, onRetry }: { reason: string; onRetry
  * 自动规则写进会话的说明（本体 P1 N6）：这次准备了 / 自动执行了 / 提交评审了什么，结果写回时也是一条。
  * 自动执行过的对象各有「撤回」：为反向动作准备一张确认卡（同样要确认，不直接执行）。
  */
-export function RuleNoteItem({ text, undo, onUndo }: { text: string; undo?: { oid: string; title: string; actionTitle: string }[]; onUndo?: (oid: string) => Promise<void> }) {
+export function RuleNoteItem({ text, msg, undo, onUndo }: { text: string; /** 结构化的说明（N9a-2）：按界面语言显示；没有时显示 text */ msg?: TextMsg; undo?: { oid: string; title: string; actionTitle: string }[]; onUndo?: (oid: string) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const run = async (oid: string) => {
@@ -111,9 +113,15 @@ export function RuleNoteItem({ text, undo, onUndo }: { text: string; undo?: { oi
         <Zap aria-hidden className="size-3.5" />
         {t("自动规则")}
       </span>
-      <p className="m-0 text-ui break-words whitespace-pre-line text-ink-2" data-user-content>
-        {text}
-      </p>
+      {msg ? (
+        <p className="m-0 text-ui break-words whitespace-pre-line text-ink-2">
+          <SayMsg m={msg} />
+        </p>
+      ) : (
+        <p className="m-0 text-ui break-words whitespace-pre-line text-ink-2" data-user-content>
+          {text}
+        </p>
+      )}
       {undo && onUndo && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label={t("可以撤回的")}>
           {undo.map((u) => (

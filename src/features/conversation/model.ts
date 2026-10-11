@@ -255,7 +255,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       if (m.data?.customType === RULE_NOTE_TYPE) {
         const d = (m.data?.details ?? {}) as Partial<RuleNoteDetails>;
         const text = (m.content || textOf(m)).trim();
-        if (text) current().items.push({ type: "rule_note", id: m.id, text, ruleId: String(d.ruleId ?? ""), runId: String(d.runId ?? ""), ...(Array.isArray(d.undo) && d.undo.length ? { undo: d.undo } : {}) });
+        if (text) current().items.push({ type: "rule_note", id: m.id, text, ...(d.text && typeof d.text.message === "string" ? { msg: d.text } : {}), ruleId: String(d.ruleId ?? ""), runId: String(d.runId ?? ""), ...(Array.isArray(d.undo) && d.undo.length ? { undo: d.undo } : {}) });
       }
       continue;
     }

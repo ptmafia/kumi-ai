@@ -1,5 +1,6 @@
 import type { MentionRef } from "../../../shared/mention";
 import type { ReferenceRef } from "../../../shared/references";
+import type { TextMsg } from "../../../shared/ontology/readable";
 
 export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference" | "ontology";
 /** running 进行中 · done 完成 · error 失败 · awaiting 等待人工确认 · stopped 运行已结束但这一步没有结果（被停止或中断） */
@@ -116,7 +117,7 @@ export type TurnItem =
   /** 写回会话的评审结论（评审单 §6.4）：不接着运行时是一条可见的 custom 消息 */
   | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock }
   /** 自动规则写进 automation 会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象各有「撤回」 */
-  | { type: "rule_note"; id: string; text: string; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] };
+  | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] };
 
 export type ErrorKind = "send" | "run" | "stream";
 

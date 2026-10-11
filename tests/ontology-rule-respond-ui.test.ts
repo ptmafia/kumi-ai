@@ -41,4 +41,9 @@ test("会话：自动规则的说明是 rule_note，自动执行过的对象带�
   }
   const second = turns[0].items[1];
   assert.ok(second.type === "rule_note" && second.undo === undefined);
+  // 结构化的说明（N9a-2）：details.text 原样带到界面，按界面语言显示
+  const m = { message: "已执行：{item}", params: { item: { message: "{action}「{object}」", params: { action: "暂停广告活动", object: "品牌词 B" } } } };
+  const [t3] = buildTurns({ ...empty, messages: [note("m3", "已执行：暂停广告活动「品牌词 B」", { ruleId: "rule_1", runId: "rrun_1", text: m })], approvals: [] });
+  const third = t3.items[0];
+  assert.ok(third.type === "rule_note" && JSON.stringify(third.msg) === JSON.stringify(m));
 });

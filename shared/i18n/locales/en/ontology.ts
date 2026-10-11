@@ -2647,7 +2647,7 @@ const dict: Record<string, string> = {
   "list::{a}、{b}": "{a}, {b}",
   "{names}……": "{names}…",
   "{action}「{object}」": "{action} “{object}”",
-  "{action}「{object}」": "{action} “{object}”",
+  "list::{a}；{b}": "{a}; {b}",
   "「{column}」对到「{title}」没有把握（没给置信度或是缺省值，也没有数字核对）：出题请用户确认，不要当作已对上": "Not sure \"{column}\" maps to \"{title}\" (no confidence or a default value, and no numbers to check): ask the user to confirm; don't treat it as matched",
   "要你确认的列：{columns}": "Columns for you to confirm: {columns}",
   "「{column}」有 {pct} 的行有值：建议设为必填，先把空着的 {empty} 行补上": "\"{column}\" has values in {pct} of rows: suggest making it required after filling in the {empty} empty rows",

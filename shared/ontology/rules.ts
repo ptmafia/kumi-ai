@@ -338,7 +338,7 @@ export const isRuleActionEntry = (x: unknown): x is RuleActionEntry => !!x && ty
 
 /** 自动规则写进 automation 会话的说明（role: custom, display: true）；details 带撤回要用的信息 */
 export const RULE_NOTE_TYPE = "kumi.rule_note";
-export type RuleNoteDetails = { ruleId: string; runId: string; /** 自动执行了、可以撤回的对象 */ undo?: { oid: string; title: string; actionTitle: string }[] };
+export type RuleNoteDetails = { ruleId: string; runId: string; /** 自动执行了、可以撤回的对象 */ undo?: { oid: string; title: string; actionTitle: string }[]; /** 说明的结构（N9a-2）：界面按界面语言显示；content 是给模型看的、按创建者语言写好的文字 */ text?: TextMsg };
 
 // ---------------------------------------------------------------- N7：确认卡（tc.previews 的 ontology_rule）与抽屉
 

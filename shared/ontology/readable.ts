@@ -149,7 +149,7 @@ export function fromMsg(m: TextMsg): Phrase {
 /** 结构化文案的纯文本（lang 不给时用当前语言：界面里就是界面语言） */
 export const msgSay = (m: TextMsg, lang?: Locale): string => (lang ? inLocale(lang, () => say(fromMsg(m))) : say(fromMsg(m)));
 /** 一串用户内容 / 半句话连起来（「、」，英文「, 」），保持结构 */
-const joinArgs = (items: PhraseArg[]): PhraseArg => (items.length ? items.slice(1).reduce<PhraseArg>((a, b) => P(msg("list::{a}、{b}"), { a, b }), items[0]) : "");
+export const joinArgs = (items: PhraseArg[]): PhraseArg => (items.length ? items.slice(1).reduce<PhraseArg>((a, b) => P(msg("list::{a}、{b}"), { a, b }), items[0]) : "");
 
 /** 用户写的名字，取不到时用标识 */
 type Titles = { type: (name: string) => string };

@@ -24,6 +24,7 @@ import { log } from "../log";
 import { notify } from "../assets/notifications";
 import { msg, normalizeLocale, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
+import { CONCAT, inLocale, joinArgs, P, say, toMsg, type Phrase, type PhraseArg } from "../../shared/ontology/readable.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import {
@@ -169,7 +170,10 @@ async function ontologyTz(workspaceId: string, ontologyId: string): Promise<stri
 }
 
 /** 往会话里写一条说明（模型也看得到）：空闲时直接写；正在运行时交给这次运行的 lane；都不行就放弃（结果仍在运行记录里） */
-async function appendNote(ctx: Ctx, sessionId: string, text: string, details: RuleNoteDetails): Promise<void> {
+async function appendNote(ctx: Ctx, sessionId: string, note: Phrase, locale: Locale, base: RuleNoteDetails): Promise<void> {
+  // 给模型看的文字按创建者语言写好；界面按界面语言显示结构（details.text，N9a-2）
+  const text = inLocale(locale, () => say(note));
+  const details: RuleNoteDetails = { ...base, text: toMsg(note) };
   const s = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, activeRun: true, createdBy: true } });
   if (!s) return;
   const message = { role: "custom" as const, customType: RULE_NOTE_TYPE, content: text, display: true, details, timestamp: Date.now() };
@@ -504,24 +508,31 @@ async function analyse(st: State, t: Extract<RuleThen, { agent: string }>, fired
 
 // ---------------------------------------------------------------- 响应入口
 
-const itemText = (l: Locale, e: Pick<RuleActionEntry, "actionTitle" | "title" | "note">, withWhy = false) =>
-  withWhy && e.note ? translate(l, NOTE.itemWhy, { action: e.actionTitle, object: e.title, reason: translate(l, e.note.message, e.note.params) }) : translate(l, NOTE.item, { action: e.actionTitle, object: e.title });
+/** 说明里的半句话（结构，N9a-2）：BuildNote 的参数去掉空值 */
+const noteP = (n: BuildNote): Phrase => P(n.message, Object.fromEntries(Object.entries(n.params ?? {}).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined)));
+const itemP = (e: Pick<RuleActionEntry, "actionTitle" | "title" | "note">, withWhy = false): Phrase =>
+  withWhy && e.note ? P(NOTE.itemWhy, { action: e.actionTitle, object: e.title, reason: noteP(e.note) }) : P(NOTE.item, { action: e.actionTitle, object: e.title });
+/** 几行连成一段（换行） */
+const linesP = (xs: Phrase[]): Phrase => xs.slice(1).reduce<Phrase>((a, b) => P(CONCAT, { a: P(CONCAT, { a, b: "\n" }), b }), xs[0]);
+/** 报错原因：接口错误是结构（跟着显示语言），其余是原始报错 */
+const errorArg = (e: unknown): PhraseArg => (e instanceof ApiError ? noteP({ message: e.source, params: e.params }) : String(e instanceof Error ? e.message : e).slice(0, 300));
+/** 不满足执行条件的原因（结构）：几条之间用分号 */
+const issueArg = (plan: ActionPlan): PhraseArg => plan.errors.map((e) => noteP(e as BuildNote)).reduce<PhraseArg | null>((a, b) => (a === null ? b : P(msg("list::{a}；{b}"), { a, b })), null) ?? "";
 
 /** 一次响应写进会话的说明 */
-function responseNote(st: State): string | null {
-  const l = st.locale;
+function responseNote(st: State): Phrase | null {
   const entries = st.entries.filter(isRuleActionEntry);
   if (!entries.length) return null;
   const by = (s: RuleActionEntry["status"]) => entries.filter((e) => e.status === s);
-  const list = (xs: RuleActionEntry[], why = false) => xs.map((e) => itemText(l, e, why)).join(listSep(l));
-  const lines = [translate(l, NOTE.head, { title: st.rule.title })];
-  if (by("done").length) lines.push(translate(l, NOTE.done, { list: list(by("done")) }));
-  if (by("unknown").length) lines.push(translate(l, NOTE.unknown, { list: list(by("unknown")) }));
-  if (by("failed").length) lines.push(translate(l, NOTE.failed, { list: list(by("failed"), true) }));
-  if (by("prepared").length) lines.push(translate(l, NOTE.prepared, { n: by("prepared").length, list: list(by("prepared"), true) }));
-  if (by("review").length) lines.push(translate(l, NOTE.review, { list: list(by("review")) }));
-  if (by("skipped").length) lines.push(translate(l, NOTE.skipped, { list: list(by("skipped"), true) }));
-  return lines.join("\n");
+  const list = (xs: RuleActionEntry[], why = false) => joinArgs(xs.map((e) => itemP(e, why)));
+  const lines = [P(NOTE.head, { title: st.rule.title })];
+  if (by("done").length) lines.push(P(NOTE.done, { list: list(by("done")) }));
+  if (by("unknown").length) lines.push(P(NOTE.unknown, { list: list(by("unknown")) }));
+  if (by("failed").length) lines.push(P(NOTE.failed, { list: list(by("failed"), true) }));
+  if (by("prepared").length) lines.push(P(NOTE.prepared, { n: by("prepared").length, list: list(by("prepared"), true) }));
+  if (by("review").length) lines.push(P(NOTE.review, { list: list(by("review")) }));
+  if (by("skipped").length) lines.push(P(NOTE.skipped, { list: list(by("skipped"), true) }));
+  return linesP(lines);
 }
 
 /** 通知里「这次做了什么」 */
@@ -551,7 +562,7 @@ export async function respondToRule(ctx: Context, rule: RuleRecord, fired: RuleF
   const note = responseNote(st);
   const analysis = rule.then.filter((t): t is Extract<RuleThen, { agent: string }> => "agent" in t);
   // 说明先写（会话还空闲），再请 Agent 分析
-  if (note && st.sessionId) await appendNote(ctx, st.sessionId, note, undoDetails(st));
+  if (note && st.sessionId) await appendNote(ctx, st.sessionId, note, st.locale, undoDetails(st));
   if (analysis.length) {
     const rt = await loadRuntime(asUser(ctx), { ids: [rule.ontologyId] }).catch(() => null);
     for (const t of analysis.slice(0, 1)) await analyse(st, t, fired, rt);
@@ -600,7 +611,7 @@ const sessionOfRun = async (workspaceId: string, runId: string) => (await repo(R
 /** 挂起的确认过期：标 expired、运行记录、会话说明、通知（「已过期，没有执行」） */
 async function expireRows(rows: ActionRow[]): Promise<number> {
   let n = 0;
-  const bySession = new Map<string, { ctx: Context; items: string[]; ruleIds: Set<string>; runIds: Set<string>; createdBy: string; rule: string }>();
+  const bySession = new Map<string, { ctx: Context; items: Phrase[]; ruleIds: Set<string>; runIds: Set<string>; createdBy: string; rule: string }>();
   for (const row of rows) {
     const r = await repo(Actions).update({ id: row.id, status: "awaiting_approval" }, { status: "expired", updatedAt: Date.now() });
     if (!r.affected) continue;
@@ -612,13 +623,13 @@ async function expireRows(rows: ActionRow[]): Promise<number> {
     const rule = await repo(OntoRules).findOne({ where: { id: meta.ruleId, workspaceId: row.workspaceId } });
     if (!sessionId || !rule) continue;
     const g = bySession.get(sessionId) ?? { ctx: { workspaceId: row.workspaceId, userId: rule.createdBy, role: "member" as const }, items: [], ruleIds: new Set<string>(), runIds: new Set<string>(), createdBy: rule.createdBy, rule: rule.id };
-    g.items.push(translate(await userLocale(rule.createdBy), NOTE.item, { action: meta.actionTitle, object: meta.title }));
+    g.items.push(P(NOTE.item, { action: meta.actionTitle, object: meta.title }));
     g.runIds.add(meta.runId);
     bySession.set(sessionId, g);
   }
   for (const [sessionId, g] of bySession) {
     const l = await userLocale(g.createdBy);
-    await appendNote(g.ctx, sessionId, translate(l, NOTE.expired, { list: g.items.join(listSep(l)) }), { ruleId: g.rule, runId: [...g.runIds][0] });
+    await appendNote(g.ctx, sessionId, P(NOTE.expired, { list: joinArgs(g.items) }), l, { ruleId: g.rule, runId: [...g.runIds][0] });
     // 通知更新为「已过期，没有执行」
     const ns = await repo(Notifications).find({ where: { workspaceId: g.ctx.workspaceId, userId: g.createdBy, kind: "ontology_rule" }, order: { createdAt: "DESC" }, take: 50 });
     for (const x of ns) {
@@ -653,10 +664,10 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
     fail(409, "已过期，没有执行");
   }
   const l = await userLocale(ctx.userId);
-  const item = translate(l, NOTE.item, { action: meta!.actionTitle, object: meta!.title });
+  const item = P(NOTE.item, { action: meta!.actionTitle, object: meta!.title });
   const sessionId = await sessionOfRun(ctx.workspaceId, row.runId);
-  const why = d.reason.trim() ? "\n" + translate(l, NOTE.reason, { reason: d.reason.trim().slice(0, 500) }) : "";
-  const note = (text: string) => (sessionId ? appendNote(ctx, sessionId, text + why, { ruleId: meta!.ruleId, runId: meta!.runId }) : Promise.resolve());
+  const why = d.reason.trim() ? P(NOTE.reason, { reason: d.reason.trim().slice(0, 500) }) : null;
+  const note = (text: Phrase) => (sessionId ? appendNote(ctx, sessionId, why ? linesP([text, why]) : text, l, { ruleId: meta!.ruleId, runId: meta!.runId }) : Promise.resolve());
   const entry = (status: RuleActionEntry["status"], n?: BuildNote) =>
     meta!.undoOf
       ? Promise.resolve(null)
@@ -668,7 +679,7 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
     const r = await repo(Actions).update({ id: row.id, status: "awaiting_approval" }, { status: "rejected", decidedBy: ctx.userId, reason: d.reason || null, updatedAt: Date.now() });
     if (!r.affected) fail(409, "这条审批已经处理或已过期");
     await entry("rejected");
-    await note(translate(l, NOTE.decidedRejected, { item }));
+    await note(P(NOTE.decidedRejected, { item }));
     return { ok: true, resumed: false, executed: false, status: "rejected" };
   }
   // 以点按钮的人的身份：按最新已发布定义重装运行时，要能编辑这个本体
@@ -685,7 +696,7 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
     const reason = translate(l, T.checkFailed, { reason: issueReason(plan, l) });
     await settle("failed", { status: "skipped", reason });
     await entry("skipped", { message: T.checkFailed, params: { reason: issueReason(plan, l) } });
-    await note(translate(l, NOTE.decidedSkipped, { item, reason }));
+    await note(P(NOTE.decidedSkipped, { item, reason: P(T.checkFailed, { reason: issueArg(plan) }) }));
     return { ok: true, resumed: false, executed: false, status: "skipped" };
   }
   // 修改后执行时可能改到了要评审的范围：提交评审
@@ -694,7 +705,7 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
     const { review } = await submitActionReview(user, rt!, a!, plan, args, { sessionId: sessionId ?? "", via: `automation:${meta!.ruleId}`, reviewers: route.reviewers, locale: l });
     await settle("completed", { status: "review", reviewId: review.id });
     if (!meta!.undoOf) await patchEntry(ctx.workspaceId, meta!.runId, (e) => e.actionId === row.id, (e) => ({ ...e, status: "review", reviewId: review.id }));
-    await note(translate(l, NOTE.decidedReview, { item }));
+    await note(P(NOTE.decidedReview, { item }));
     return { ok: true, resumed: false, executed: false, status: "review" };
   }
   await repo(Actions).update({ id: row.id }, { status: "running", updatedAt: Date.now() });
@@ -703,19 +714,19 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
     if (out.unknown) {
       await settle("completed", { status: "unknown" });
       await entry("unknown");
-      await note(translate(l, NOTE.decidedUnknown, { item }));
+      await note(P(NOTE.decidedUnknown, { item }));
       return { ok: true, resumed: false, executed: true, status: "unknown" };
     }
     await settle("completed", { status: "done" });
     await entry("done", undefined);
     if (!meta!.undoOf && plan.before) await patchEntry(ctx.workspaceId, meta!.runId, (e) => e.actionId === row.id, (e) => ({ ...e, before: beforeOf(plan) ?? e.before }));
-    await note(translate(l, NOTE.decidedDone, { item }));
+    await note(P(NOTE.decidedDone, { item }));
     return { ok: true, resumed: false, executed: true, status: "done" };
   } catch (e) {
     const reason = errorReason(e, l);
     await settle("failed", { status: "failed", reason });
     await entry("failed", { message: T.failed, params: { reason } });
-    await note(translate(l, NOTE.decidedFailed, { item, reason }));
+    await note(P(NOTE.decidedFailed, { item, reason: errorArg(e) }));
     return { ok: true, resumed: false, executed: false, status: "failed" };
   }
 }
@@ -780,7 +791,7 @@ export async function undoRuleAction(ctx: Context, ruleId: string, o: { runId: s
   const actionId = await prepare(st, rt, inv!, plan, args, { undoOf: o.objectId, runId: run!.id });
   if (!actionId || !st.sessionId) throw new ApiError(500, st.sessionError?.message ?? msg("没能建自动规则的会话：{reason}"), { params: st.sessionError?.params ?? { reason: "" } });
   await patchEntry(ctx.workspaceId, run!.id, (e) => e.oid === o.objectId && e.status === "done", (e) => ({ ...e, undo: { actionId: actionId!, sessionId: st.sessionId! } }));
-  await appendNote(ctx, st.sessionId, translate(locale, NOTE.undo, { item: translate(locale, NOTE.item, { action: inv!.title, object: plan.object?.title ?? entry!.title }) }), { ruleId, runId: run!.id });
+  await appendNote(ctx, st.sessionId, P(NOTE.undo, { item: P(NOTE.item, { action: inv!.title, object: plan.object?.title ?? entry!.title }) }), locale, { ruleId, runId: run!.id });
   await audit(ctx, "ontology.action.undo", ruleId, { runId: run!.id, objectId: o.objectId, action: inv!.name, of: entry!.action, actionId, sessionId: st.sessionId });
   return { sessionId: st.sessionId, actionId: actionId! };
 }

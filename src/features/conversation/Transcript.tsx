@@ -432,7 +432,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       case "review_result":
         return <ReviewResultCard key={i.id} result={i.result} />;
       case "rule_note":
-        return <RuleNoteItem key={i.id} text={i.text} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
+        return <RuleNoteItem key={i.id} text={i.text} msg={i.msg} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":
         return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
       case "interrupted":

@@ -114,6 +114,17 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
 };
 
 /**
+ * 步骤名已经用人话写清做了什么的本体类工具（本体构建、变更清单、检查与基准问题、导入、自动规则…）：
+ * 步骤行不再跟一串原始参数（「changes: [{"op":…」「type: marketing_initiative」），参数留在展开后的「参数」里。
+ */
+export function stepNameSaysAll(toolName: string): boolean {
+  const b = BUILTIN[toolName];
+  if (!b) return false;
+  const l = b({});
+  return l.kind === "ontology" || l.kindLabel === t("本体");
+}
+
+/**
  * 确认卡标题（N9a-2）：服务端存下的工具标签（approval.name）是运行时写的中文；认得的工具（内置、本体、自动规则、本体动作）
  * 换成界面上的步骤名，跟着界面语言走。认不出的（系统集成、MCP、自定义工具）照用服务端的（那是用户起的名字）。
  */

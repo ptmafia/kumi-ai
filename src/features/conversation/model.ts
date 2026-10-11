@@ -16,7 +16,7 @@ import { splitUserContent, type ReferenceRef } from "../../../shared/references"
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
-import { splitForwardedName } from "./labels";
+import { splitForwardedName, stepNameSaysAll } from "./labels";
 import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
@@ -99,6 +99,8 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   if (isOntologyStepTool(toolName) || isOntologyActionTool(toolName)) return "";
   // 自动规则（P1 N7）：步骤名已经写了规则名，参数里是条件表达式，主视图不出现
   if (toolName === "create_rule" || toolName === "update_rule" || toolName === "pause_rule" || toolName === "list_rules") return "";
+  // 本体构建、变更清单、检查等：步骤名已经是人话（「保存本体变更（3 条）」），不跟原始参数（「changes: [{"op":…」）
+  if (stepNameSaysAll(toolName)) return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
@@ -398,7 +400,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       name: childName,
       toolName: childName,
       args,
-      argsSummary: argsSummary("", args),
+      argsSummary: argsSummary(childName, args),
       status: tool.status,
       durationMs: tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined,
       result: liveResultText(tool.result),

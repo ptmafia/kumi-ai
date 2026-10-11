@@ -1484,6 +1484,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           otherBranchUserMessages: otherBranchUserMessages(tree),
           // 交互卡片的评审状态（卡片下方「评审中 · n/total」，server/engine/reviews.ts）
           reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id),
+          // 自动规则准备好、等人确认的动作（本体 P1 N6：挂起的确认，24 小时内有效；确认卡复用动作确认卡）
+          ...(s.kind === "automation" ? { prepared: hide(await (await import("./ontology/rule-respond.ts")).preparedFor(ctx, s.id)) } : {}),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {

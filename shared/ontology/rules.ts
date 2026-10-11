@@ -123,12 +123,17 @@ export type RuleNoticeData = {
   count: number;
   /** 最多 RULE_NOTIFY_LIST_MAX 个 */
   items: { oid: string; title: string }[];
-  /** N6：有 Agent 分析 / 准备动作时的会话 */
+  /** N6：有 Agent 分析 / 准备动作时的会话（只给创建者的那条带：会话是创建者的） */
   sessionId?: string;
+  /** N6：这次除了通知还做了什么（只给创建者的那条带）；expired = 准备的动作过期了、没有执行 */
+  response?: RuleNoticeResponse;
 };
 
+/** 通知里「这次做了什么」：准备了几个等确认、自动执行了几个、提交了几个评审、有没有请 Agent 分析；action = 动作标题 */
+export type RuleNoticeResponse = { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean };
+
 /** ontology_rule_paused 通知的 data（reason = "expiring" 是 N6 的到期提醒） */
-export type RulePausedNoticeData = { name: string; assetKind: "ontology"; ruleId: string; title: string; reason: RulePausedReason["code"] | "expiring"; note?: BuildNote; next?: Record<string, unknown> };
+export type RulePausedNoticeData = { name: string; assetKind: "ontology"; ruleId: string; title: string; reason: RulePausedReason["code"] | "expiring"; note?: BuildNote; next?: Record<string, unknown>; /** expiring：到期时间（同一个到期时间只提醒一次） */ expiresAt?: number };
 
 /** daily@HH:mm 的时与分；不合法返回 null */
 export function parseRuleCheck(check: string): { hourly: true } | { hourly: false; hour: number; minute: number } | null {
@@ -139,3 +144,38 @@ export function parseRuleCheck(check: string): { hourly: true } | { hourly: fals
 
 /** 只有「今天」期间的整体指标可以每小时检查（Q4） */
 export const hourlyAllowed = (when: RuleWhen): boolean => "metric" in when && when.metric.period === "today" && !when.metric.of;
+
+// ---------------------------------------------------------------- N6：响应（请 Agent 分析、准备动作、自动执行、撤回）
+
+/**
+ * 运行记录里一个对象上的动作（onto_rule_runs.actions 的一项）。
+ * status：prepared 准备好等确认 · done 已执行 · unknown 调了平台但结果不明 · failed 执行失败（不重试）· review 提交了评审 ·
+ * skipped 没做（前置条件不满足、超出上限…，原因在 note）· rejected 有人拒绝了 · expired 24 小时没人处理。
+ */
+export type RuleActionEntry = {
+  oid: string;
+  title: string;
+  /** 动作全名与标题 */
+  action: string;
+  actionTitle: string;
+  mode: "prepare" | "auto";
+  status: "prepared" | "done" | "unknown" | "failed" | "review" | "skipped" | "rejected" | "expired";
+  /** 挂起的确认（actions 行 id）；自动执行时是审计用的动作 id */
+  actionId?: string;
+  reviewId?: string;
+  /** 没做 / 降级的原因（句子，三语按 message 翻译） */
+  note?: BuildNote;
+  /** 执行前对象的属性值（撤回时给反向动作填参数：改回原预算） */
+  before?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+  /** 撤回：为反向动作准备的确认 */
+  undo?: { actionId: string; sessionId: string };
+};
+/** 运行记录里的「请 Agent 分析」：哪个运行、哪个 Agent（费用从 runs.cost 汇总到 onto_rule_runs.cost） */
+export type RuleAnalysisEntry = { analysis: { runId: string; agentId: string } };
+export type RuleRunAction = RuleActionEntry | RuleAnalysisEntry;
+export const isRuleActionEntry = (x: unknown): x is RuleActionEntry => !!x && typeof x === "object" && typeof (x as RuleActionEntry).oid === "string" && typeof (x as RuleActionEntry).status === "string";
+
+/** 自动规则写进 automation 会话的说明（role: custom, display: true）；details 带撤回要用的信息 */
+export const RULE_NOTE_TYPE = "kumi.rule_note";
+export type RuleNoteDetails = { ruleId: string; runId: string; /** 自动执行了、可以撤回的对象 */ undo?: { oid: string; title: string; actionTitle: string }[] };

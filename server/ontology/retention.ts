@@ -41,5 +41,8 @@ export async function pruneOntology(o: { now?: number; batch?: number } = {}): P
   n += (await repo(OntoLinks).delete({ deletedAt: LessThan(cutoff) })).affected ?? 0;
   n += (await repo(OntoViolations).delete({ resolvedAt: LessThan(cutoff) })).affected ?? 0;
   n += (await repo(OntoQuarantine).delete({ createdAt: LessThan(t - QUARANTINE_DAYS * DAY) })).affected ?? 0;
+  // 自动规则准备好、24 小时没人处理的动作（P1 N6）：标 expired，通知改成「已过期，没有执行」
+  const { expirePreparedActions } = await import("./rule-respond.ts");
+  n += await expirePreparedActions(t).catch(() => 0);
   return n;
 }

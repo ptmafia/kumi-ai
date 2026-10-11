@@ -5,5 +5,7 @@
 // 以后的任务类型（E2 的 ontology_compare 等）在自己的模块里登记，并在这里导入一行。
 import "./rules.ts";
 import "./rule-mail.ts";
+// 自动规则的响应（N6）：登记 setRuleResponder、挂起确认的处理、每日的到期提醒
+import "./rule-respond.ts";
 // - ontology_compare：改前改后对比（P1 E2，server/ontology/compare.ts）
 import "./compare.ts";

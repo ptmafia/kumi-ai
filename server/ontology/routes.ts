@@ -52,6 +52,15 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
+  // ── P1 N6：撤回一次自动执行（为反向动作准备一张确认卡，返回会话；不直接执行） ──
+  if (parts[1] === "rules" && parts[3] === "undo" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    const b = parse(z.object({ runId: z.string().min(1).max(64), objectId: z.string().min(1).max(64) }).strict(), await h.json(req, 2000));
+    const { undoRuleAction } = await import("./rule-respond.ts");
+    h.send(res, await undoRuleAction(ctx, parts[2], b));
+    return true;
+  }
+
   // ── M2-4：本体构建助手（没有就建一个；编辑者以上、要登录使用） ──
   if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
     requireInteractive(ctx);

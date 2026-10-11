@@ -65,6 +65,7 @@ import {
 import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from "./approval";
 import { subscribeLaneEvents } from "./events";
 import { registerRun, runContext, runOf } from "./run-context";
+import { RULE_AGENT_MAX_TURNS, RULE_AGENT_TIMEOUT_MS } from "../../shared/ontology/rules.ts";
 import { canWrapUp, enterFinal, summarizeGuard, TIME_LIMIT_REASON } from "./loop-guard";
 import { evalCaseTimeoutSeconds, evalOntologyFor } from "../evals/case-limit";
 import type { RunGuard } from "../../shared/types";
@@ -538,7 +539,9 @@ export async function runWithHarness(
   const mentioned = agentId !== mainAgentId;
   // 运行者要能看到这个 Agent（资产权限）；之后按 Agent 的配置加载它引用的技能、工具、模型连接、子 Agent、记忆，
   // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
-  const agent = mentioned ? await assertMentionable(ctx, session, agentId) : ((await resource(ctx, agentId, "agent")) as Resource<AgentConfig>);
+  const loadedAgent = mentioned ? await assertMentionable(ctx, session, agentId) : ((await resource(ctx, agentId, "agent")) as Resource<AgentConfig>);
+  // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
+  const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(loadedAgent) : loadedAgent;
   /** 发送人本人的权限（临时技能是否看得到、审计记谁） */
   const senderCtx = ctx;
   ctx = { ...ctx, trusted: true };
@@ -741,6 +744,14 @@ export async function runWithHarness(
   harnessRuns.set(runId, driving);
 
   return { runId, status: "running" };
+}
+
+/** 自动规则会话里的运行上限（设计 §4.5）：轮数 ≤ RULE_AGENT_MAX_TURNS、超时 ≤ RULE_AGENT_TIMEOUT_MS；Agent 自己的更小就用 Agent 的 */
+function automationCapped(a: Resource<AgentConfig>): Resource<AgentConfig> {
+  const turns = Number(a.data.maxTurns) > 0 ? Math.min(Number(a.data.maxTurns), RULE_AGENT_MAX_TURNS) : RULE_AGENT_MAX_TURNS;
+  const capS = RULE_AGENT_TIMEOUT_MS / 1000;
+  const secs = Number(a.data.timeoutSeconds) > 0 ? Math.min(Number(a.data.timeoutSeconds), capS) : capS;
+  return { ...a, data: { ...a.data, maxTurns: turns, timeoutSeconds: secs } };
 }
 
 /**

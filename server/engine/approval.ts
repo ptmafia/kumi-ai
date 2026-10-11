@@ -78,7 +78,7 @@ import {
 } from "../store";
 import { emit } from "../runtime";
 import { rootRunOf } from "./run-tree";
-import { runApprovalMode } from "./approval-mode";
+import { runApprovalMode, runIsAutomation } from "./approval-mode";
 import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
 import { msg } from "../../shared/i18n/index.ts";
@@ -331,7 +331,9 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
     const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
     const aid = computeActionId(rid, event.toolCallId, name, args);
-    const solo = await soloModeFor(ctx, cfg, rid);
+    // 自动规则建的会话（本体 P1 N6）：确认方式固定「始终询问」——Solo、免确认名单都不放行，这类运行永远不会自己写平台
+    const strict = await runIsAutomation(ctx.workspaceId, rid);
+    const solo = !strict && (await soloModeFor(ctx, cfg, rid));
 
     // ★ resolver 必须在 actions 行以 awaiting_approval 可见**之前**登记（Ruling P /
     // N3，Task 9 / Ruling AA Minor 4 再前移）。原先整段同步执行，INSERT 与
@@ -395,7 +397,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       } catch {
         forced = null;
       }
-      const autoApproved = !isRetry && !forced && (solo || (cfg.autoApprove || []).includes(name));
+      const autoApproved = !isRetry && !forced && !strict && (solo || (cfg.autoApprove || []).includes(name));
       // Solo 下没人能回答"结果未知要不要再执行一次"：直接拒绝并告诉模型原因，不挂起、不重复执行
       if (solo && isRetry) {
         const reason = "Solo 模式：上次执行这个调用时服务中断、外部结果未知，为避免重复执行已自动拒绝。请先用只读方式核实结果，或换一种做法。";
@@ -558,6 +560,22 @@ export async function decideApproval(
   requireRun(ctx);
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
+  // 挂起的确认（detached，本体 P1 N6 自动规则准备好的动作）：没有运行在等，不唤醒运行；由服务端以点按钮的人的身份重新检查并执行
+  if (a!.detached) {
+    if (a!.status !== "awaiting_approval" || deciding.has(actionId) || !preparedDecider) fail(409, "这条审批已经处理或已过期");
+    const edit = approved && submittedArgs ? editedArgsFor(ctx, a!, submittedArgs) : null;
+    deciding.add(actionId);
+    try {
+      const out = await preparedDecider!(ctx, a!, { approved, reason, args: edit?.args ?? null });
+      if (edit) {
+        const { audit } = await import("../store");
+        await audit(ctx, "action.edit", actionId, { actionId, tool: a!.name, changes: edit.changes });
+      }
+      return out;
+    } finally {
+      deciding.delete(actionId);
+    }
+  }
   if (a.status !== "awaiting_approval" || deciding.has(actionId))
     fail(409, "这条审批已经处理或已过期");
   // 修改后执行（交互卡片 §3.7.3）：只在允许执行时有效；改动只能落在预览声明的 editable 里，再按参数 schema 校验
@@ -607,6 +625,13 @@ export async function decideApproval(
   return resolve
     ? { ok: true, resumed: true }
     : { ok: true, resumed: false, message: msg("已记录你的选择，运行稍后会继续。") };
+}
+
+/** 挂起的确认的处理函数（server/ontology/rule-respond.ts 登记；engine 不直接依赖本体模块） */
+export type PreparedDecider = (ctx: Context, row: import("../db/entities.ts").ActionRow, d: { approved: boolean; reason: string; args: Record<string, unknown> | null }) => Promise<{ ok: true; resumed: false; executed: boolean; status: string; message?: undefined }>;
+let preparedDecider: PreparedDecider | null = null;
+export function setPreparedDecider(fn: PreparedDecider | null): void {
+  preparedDecider = fn;
 }
 
 /**

@@ -53,6 +53,7 @@ import {
   type RuleFired,
   type RuleLimits,
   type RuleNoticeData,
+  type RuleNoticeResponse,
   type RulePausedNoticeData,
   type RulePausedReason,
   type RuleRunDetail,
@@ -600,7 +601,7 @@ export function setRuleOwnerResolver(fn: RuleOwnerResolver | undefined): void {
 }
 
 /** N6：通知之外的响应（请 Agent 分析、准备 / 自动执行动作）。返回值写进运行记录 */
-export type RuleResponse = { sessionId?: string | null; reviewIds?: string[]; actions?: unknown[]; cost?: number | null; notes?: BuildNote[] };
+export type RuleResponse = { sessionId?: string | null; reviewIds?: string[]; actions?: unknown[]; cost?: number | null; notes?: BuildNote[]; /** 给创建者的通知里「这次做了什么」 */ notice?: RuleNoticeResponse };
 export type RuleResponder = (ctx: Context, rule: RuleRecord, fired: RuleFired[], run: { id: string; at: number }) => Promise<RuleResponse | void>;
 let responder: RuleResponder | null = null;
 export function setRuleResponder(fn: RuleResponder | null): void {
@@ -884,13 +885,7 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
   await repo(OntoRules).update({ id: rule.id }, { lastCheckAt: now, nextCheckAt: nextCheckAt(rule.check, tz, now), failures: 0 });
   if (!fire.length) return 0;
 
-  // 通知：按收件人拆开
-  const { byUser, redirected } = await recipientsOf(rule, firedObjects, asset, env, now, hits.type);
-  if (redirected) notes.push({ message: REDIRECTED, params: { n: redirected } });
-  for (const [userId, items] of byUser) {
-    detail.recipients[userId] = items.length;
-    await notifyFired(rule, userId, items, asset, runId, hits, leaveRule ? "leave" : "enter", now);
-  }
+  // 响应（N6：请 Agent 分析、准备 / 自动执行动作）先做：创建者的通知要带上会话链接和这次做了什么
   let resp: RuleResponse | void = undefined;
   if (responder && rule.then.some((t) => !("notify" in t)))
     try {
@@ -899,6 +894,14 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
       notes.push({ message: GENERIC_FAILURE, params: { error: String(e instanceof Error ? e.message : e).slice(0, 200) } });
     }
   if (resp?.notes) notes.push(...resp.notes);
+  const creatorExtra: Pick<RuleNoticeData, "sessionId" | "response"> = { ...(resp?.sessionId ? { sessionId: resp.sessionId } : {}), ...(resp?.notice ? { response: resp.notice } : {}) };
+  // 通知：按收件人拆开
+  const { byUser, redirected } = await recipientsOf(rule, firedObjects, asset, env, now, hits.type);
+  if (redirected) notes.push({ message: REDIRECTED, params: { n: redirected } });
+  for (const [userId, items] of byUser) {
+    detail.recipients[userId] = items.length;
+    await notifyFired(rule, userId, items, asset, runId, hits, leaveRule ? "leave" : "enter", now, userId === rule.createdBy ? creatorExtra : {});
+  }
   await repo(OntoRuleRuns).update(
     { id: runId },
     { fired: JSON.stringify(detail), ...(resp?.actions ? { actions: JSON.stringify(resp.actions) } : {}), ...(resp?.sessionId ? { sessionId: resp.sessionId } : {}), ...(resp?.reviewIds?.length ? { reviewIds: JSON.stringify(resp.reviewIds) } : {}), ...(typeof resp?.cost === "number" ? { cost: resp.cost } : {}) },
@@ -939,7 +942,7 @@ async function recipientsOf(rule: RuleRecord, fired: RuleFired[], asset: LoadedA
 }
 
 /** 一条通知；同一规则同一收件人 1 小时内还没读的合并（照评审回复的合并写法） */
-async function notifyFired(rule: RuleRecord, userId: string, items: RuleFired[], asset: LoadedAsset, runId: string, hits: Hits, event: "enter" | "leave", now: number): Promise<void> {
+async function notifyFired(rule: RuleRecord, userId: string, items: RuleFired[], asset: LoadedAsset, runId: string, hits: Hits, event: "enter" | "leave", now: number, extra: Pick<RuleNoticeData, "sessionId" | "response"> = {}): Promise<void> {
   const list = items.map((f) => ({ oid: f.oid, title: f.title }));
   // 通知的 createdAt 是墙上时间（notify 写的），合并窗口也按墙上时间算
   const wall = Date.now();
@@ -954,14 +957,14 @@ async function notifyFired(rule: RuleRecord, userId: string, items: RuleFired[],
       const d = j<RuleNoticeData>(same.data, {} as RuleNoticeData);
       const seen = new Set(d.items.map((x) => x.oid));
       const fresh = list.filter((x) => !seen.has(x.oid));
-      const merged: RuleNoticeData = { ...d, runId, count: d.count + fresh.length, items: [...d.items, ...fresh].slice(0, RULE_NOTIFY_LIST_MAX) };
+      const merged: RuleNoticeData = { ...d, ...extra, runId, count: d.count + fresh.length, items: [...d.items, ...fresh].slice(0, RULE_NOTIFY_LIST_MAX) };
       await repo(Notifications).update({ id: same.id }, { createdAt: wall, data: JSON.stringify(merged) });
       return;
     }
   } catch (e) {
     log.warn("合并自动规则通知失败", { err: e });
   }
-  const data: RuleNoticeData = { name: asset.name, assetKind: "ontology", ruleId: rule.id, runId, title: rule.title, ...(hits.typeTitle ? { typeTitle: hits.typeTitle } : {}), event, count: list.length, items: list.slice(0, RULE_NOTIFY_LIST_MAX) };
+  const data: RuleNoticeData = { name: asset.name, assetKind: "ontology", ruleId: rule.id, runId, title: rule.title, ...(hits.typeTitle ? { typeTitle: hits.typeTitle } : {}), event, count: list.length, items: list.slice(0, RULE_NOTIFY_LIST_MAX), ...extra };
   await notify({ workspaceId: rule.workspaceId, userId, actorId: "system", kind: "ontology_rule", assetId: rule.ontologyId, data });
 }
 

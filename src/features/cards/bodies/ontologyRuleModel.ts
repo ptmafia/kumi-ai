@@ -3,18 +3,18 @@
  * 卡上「修改」时收件人（通知负责人 / 只提醒我）与「同时请 Agent 分析」怎么写回参数 then。
  */
 import { joinList, localeTag, t } from "@/lib/i18n";
-import type { BuildNote } from "../../../../shared/ontology/build/profile";
+import { msgSay, type TextMsg } from "@/features/ontology/readable";
 import type { RuleBacktest, RulePreviewData, RuleThen } from "../../../../shared/ontology/rules";
 
 /** 「10-31」这种短日期（按界面语言） */
 export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(localeTag(), { month: "numeric", day: "numeric", timeZone: "UTC" });
 
-const isFailed = (b: RulePreviewData["backtest"]): b is { failed: BuildNote } => !!b && "failed" in b;
+const isFailed = (b: RulePreviewData["backtest"]): b is { failed: TextMsg } => !!b && "failed" in b;
 
 /** 试跑的头一句：「按过去 30 天，这条规则会提醒 2 次：」/「一次也不会提醒」/ 出错的原因 */
 export function backtestLine(b: RulePreviewData["backtest"]): { text: string; failed: boolean } | null {
   if (!b) return null;
-  if (isFailed(b)) return { text: t(b.failed.message, b.failed.params as never), failed: true };
+  if (isFailed(b)) return { text: msgSay(b.failed), failed: true };
   const r = b as RuleBacktest;
   if (!r.days) return { text: t("规则建好后从下一次检查开始算，现在还没有可以试跑的数据"), failed: false };
   if (!r.count) return { text: t("按过去 {days} 天的数据，这条规则一次也不会提醒", { days: r.days }), failed: false };

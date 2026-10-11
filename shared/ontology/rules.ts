@@ -7,7 +7,7 @@ import { msg, type Locale } from "../i18n/index.ts";
 import type { BuildNote } from "./build/profile.ts";
 import type { Period } from "./time.ts";
 import { isMetricReuse, type OntologyDef } from "./types.ts";
-import { inLocale, metricCondition, metricDefOf, readableNumber, say, segmentCondition, segmentKnobs, setSegmentNumber } from "./readable.ts";
+import { CONCAT, inLocale, LOWER_FIRST_EN, metricConditionPhrase, metricDefOf, P, readableNumber, say, segmentConditionPhrase, segmentKnobs, segmentKnobsPhrase, setSegmentNumber, type Phrase, type PhraseArg, type TextMsg } from "./readable.ts";
 
 export type RuleOp = ">" | ">=" | "<" | "<=";
 export type RuleWhen =
@@ -113,52 +113,51 @@ const RS = {
 /** 本体里的名字：全名（场景的「slug.name」）或本地名都认 */
 const byName = <T extends { name: string }>(list: T[] | undefined, n: string): T | undefined => list?.find((x) => x.name === n) ?? list?.find((x) => n.endsWith(`.${x.name}`));
 const typeTitle = (cat: ReadableCatalog, n: string) => (byName(cat.def.types, n) ?? byName(cat.core?.types, n))?.title || n;
-const lowerFirst = (s: string, l: Locale) => (l === "en" ? s.charAt(0).toLowerCase() + s.slice(1) : s);
-const sayIn = (source: string, params: Record<string, string | number> = {}) => say({ source, params });
+const lower = (s: string): Phrase => P(LOWER_FIRST_EN, { text: s });
+const cat2 = (a: PhraseArg, b: PhraseArg): Phrase => P(CONCAT, { a, b });
+const joinWith = (items: PhraseArg[], sep: string): PhraseArg => (items.length ? items.slice(1).reduce<PhraseArg>((acc, x) => cat2(cat2(acc, P(sep)), x), items[0]) : "");
 
-function whenText(w: RuleWhen, cat: ReadableCatalog, l: Locale): string {
+function whenPhrase(w: RuleWhen, cat: ReadableCatalog): Phrase {
   if ("segment" in w) {
     const seg = byName(cat.def.segments, w.segment) ?? byName(cat.core?.segments, w.segment);
-    return sayIn(w.on === "leave" ? RS.segLeave : RS.segEnter, { type: lowerFirst(seg ? typeTitle(cat, seg.on) : "", l), segment: seg?.title || w.segment });
+    return P(w.on === "leave" ? RS.segLeave : RS.segEnter, { type: lower(seg ? typeTitle(cat, seg.on) : ""), segment: seg?.title || w.segment });
   }
   if ("where" in w) {
-    const type = lowerFirst(typeTitle(cat, w.type), l);
-    const cond = segmentCondition({ on: byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type, where: w.where }, cat);
-    return cond ? sayIn(RS.whereCond, { cond, type }) : sayIn(RS.whereAny, { type });
+    const type = lower(typeTitle(cat, w.type));
+    const cond = segmentConditionPhrase({ on: byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type, where: w.where }, cat);
+    return cond ? P(RS.whereCond, { cond, type }) : P(RS.whereAny, { type });
   }
   if ("metric" in w) {
     const m = w.metric;
     const local = m.name.includes(".") && !metricDefOf(cat.def, cat.core, m.name) ? m.name.slice(m.name.indexOf(".") + 1) : m.name;
     const title = metricDefOf(cat.def, cat.core, local)?.def.title || local;
-    const cond = metricCondition({ metric: title, period: typeof m.period === "string" ? m.period : `${m.period.from}~${m.period.to}`, op: m.op, value: m.value });
-    let out = m.of ? sayIn(RS.metricOf, { cond, type: lowerFirst(typeTitle(cat, m.of), l) }) : sayIn(RS.metricAll, { cond });
-    if (m.segment) {
-      const seg = byName(cat.def.segments, m.segment) ?? byName(cat.core?.segments, m.segment);
-      out += sayIn(RS.onlySegment, { segment: seg?.title || m.segment });
-    }
-    return out;
+    const cond = metricConditionPhrase({ metric: title, period: typeof m.period === "string" ? m.period : `${m.period.from}~${m.period.to}`, op: m.op, value: m.value });
+    const out = m.of ? P(RS.metricOf, { cond, type: lower(typeTitle(cat, m.of)) }) : P(RS.metricAll, { cond });
+    if (!m.segment) return out;
+    const seg = byName(cat.def.segments, m.segment) ?? byName(cat.core?.segments, m.segment);
+    return cat2(out, P(RS.onlySegment, { segment: seg?.title || m.segment }));
   }
-  return w.gap.min > 1 ? sayIn(RS.gapMin, { n: w.gap.min }) : sayIn(RS.gap);
+  return w.gap.min > 1 ? P(RS.gapMin, { n: w.gap.min }) : P(RS.gap);
 }
 
-function thenTexts(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): string[] {
-  const out: string[] = [];
+function thenPhrases(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): Phrase[] {
+  const out: Phrase[] = [];
   const limits = { ...RULE_DEFAULTS.limits, ...(r.limits ?? {}) };
   const notifies = r.then.filter((t): t is { notify: string[] } => "notify" in t).flatMap((t) => t.notify);
   if (notifies.length) {
-    const who = [...new Set(notifies)].map((x) =>
-      x === "owner" ? sayIn(RS.owner) : x === "ontology_owner" ? sayIn(RS.ontologyOwner) : x === "creator" ? names.creator || sayIn(RS.me) : names.user?.(x) || sayIn(RS.member),
+    const who = [...new Set(notifies)].map((x): PhraseArg =>
+      x === "owner" ? P(RS.owner) : x === "ontology_owner" ? P(RS.ontologyOwner) : x === "creator" ? names.creator || P(RS.me) : names.user?.(x) || P(RS.member),
     );
-    out.push(sayIn(RS.notify, { who: who.join(sayIn(RS.whoSep)) }));
+    out.push(P(RS.notify, { who: joinWith(who, RS.whoSep) }));
   }
   for (const t of r.then) {
     if ("agent" in t) {
-      const agent = names.agent?.(t.agent) || sayIn(RS.agentFallback);
+      const agent = names.agent?.(t.agent) || P(RS.agentFallback);
       const ask = t.ask?.trim().replace(/\s+/g, " ").slice(0, 120);
-      out.push((ask ? sayIn(RS.agent, { agent, ask }) : sayIn(RS.agentPlain, { agent })) + sayIn(RS.agentLimit, { n: limits.agentRunsPerDay }));
+      out.push(cat2(ask ? P(RS.agent, { agent, ask }) : P(RS.agentPlain, { agent }), P(RS.agentLimit, { n: limits.agentRunsPerDay })));
     } else if ("action" in t) {
       const action = (byName(cat.def.actions, t.action) ?? byName(cat.core?.actions, t.action))?.title || t.action;
-      out.push(t.mode === "auto" ? sayIn(RS.auto, { action }) + sayIn(RS.autoLimit, { run: limits.actionsPerRun, day: limits.actionsPerDay }) : sayIn(RS.prepare, { action }));
+      out.push(t.mode === "auto" ? cat2(P(RS.auto, { action }), P(RS.autoLimit, { run: limits.actionsPerRun, day: limits.actionsPerDay })) : P(RS.prepare, { action }));
     }
   }
   return out;
@@ -170,15 +169,18 @@ function thenTexts(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): string
  * 名字（成员、Agent）定义里没有，由 names 给；不给时写「我」「成员」「Agent」。
  */
 export function ruleSentence(r: RuleDraft, rt: ReadableCatalog, locale: Locale, names: RuleNames = {}): string {
-  return inLocale(locale, () => {
-    const when = whenText(r.when, rt, locale);
-    const parts = thenTexts(r, rt, names);
-    const then = parts.length > 1 ? parts.slice(0, -1).join(sayIn(RS.sep)) + sayIn(RS.and) + parts.at(-1) : (parts[0] ?? "");
-    const c = parseRuleCheck(r.check ?? RULE_DEFAULTS.check);
-    if (c && c.hourly) return then ? sayIn(RS.hourly, { when, then }) : sayIn(RS.hourlyOnly, { when });
-    const time = c ? `${String(c.hour).padStart(2, "0")}:${String(c.minute).padStart(2, "0")}` : "09:00";
-    return then ? sayIn(RS.daily, { time, when, then }) : sayIn(RS.dailyOnly, { time, when });
-  });
+  return inLocale(locale, () => say(rulePhrase(r, rt, names)));
+}
+
+/** 同一句话的结构（不绑语言，N9a-2）：确认卡落库存它（toMsg），显示时按界面语言翻 */
+export function rulePhrase(r: RuleDraft, rt: ReadableCatalog, names: RuleNames = {}): Phrase {
+  const when = whenPhrase(r.when, rt);
+  const parts = thenPhrases(r, rt, names);
+  const then: PhraseArg = parts.length > 1 ? cat2(cat2(joinWith(parts.slice(0, -1), RS.sep), P(RS.and)), parts.at(-1)!) : (parts[0] ?? "");
+  const c = parseRuleCheck(r.check ?? RULE_DEFAULTS.check);
+  if (c && c.hourly) return then ? P(RS.hourly, { when, then }) : P(RS.hourlyOnly, { when });
+  const time = c ? `${String(c.hour).padStart(2, "0")}:${String(c.minute).padStart(2, "0")}` : "09:00";
+  return then ? P(RS.daily, { time, when, then }) : P(RS.dailyOnly, { time, when });
 }
 
 // ---------------------------------------------------------------- 句子里能直接改的数字（抽屉「即改即存」、确认卡「修改」）
@@ -188,20 +190,23 @@ export type RuleKnob = { key: string; label: string; value: number | string; kin
 const KNOB = { value: msg("rule::阈值"), time: msg("rule::检查时间") };
 
 export function ruleKnobs(r: Pick<RuleDraft, "when" | "check">, cat: ReadableCatalog, locale: Locale): RuleKnob[] {
-  return inLocale(locale, () => {
-    const out: RuleKnob[] = [];
-    const w = r.when;
-    if ("metric" in w) {
-      const title = metricDefOf(cat.def, cat.core, w.metric.name)?.def.title;
-      out.push({ key: "value", label: title ? `${title} · ${sayIn(KNOB.value)}` : sayIn(KNOB.value), value: w.metric.value, kind: "number" });
-    } else if ("where" in w) {
-      const on = byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type;
-      segmentKnobs({ on, where: w.where }, cat).forEach((k, i) => out.push({ key: `where:${i}`, label: k.label, value: k.value, kind: "number" }));
-    }
-    const c = parseRuleCheck(r.check ?? RULE_DEFAULTS.check);
-    if (c && !c.hourly) out.push({ key: "time", label: sayIn(KNOB.time), value: `${String(c.hour).padStart(2, "0")}:${String(c.minute).padStart(2, "0")}`, kind: "time" });
-    return out;
-  });
+  return inLocale(locale, () => ruleKnobsPhrase(r, cat).map((k) => ({ ...k, label: say(k.label) })));
+}
+
+/** 同上，标签是结构（N9a-2） */
+export function ruleKnobsPhrase(r: Pick<RuleDraft, "when" | "check">, cat: ReadableCatalog): (Omit<RuleKnob, "label"> & { label: Phrase })[] {
+  const out: (Omit<RuleKnob, "label"> & { label: Phrase })[] = [];
+  const w = r.when;
+  if ("metric" in w) {
+    const title = metricDefOf(cat.def, cat.core, w.metric.name)?.def.title;
+    out.push({ key: "value", label: title ? P("{a} · {b}", { a: title, b: P(KNOB.value) }) : P(KNOB.value), value: w.metric.value, kind: "number" });
+  } else if ("where" in w) {
+    const on = byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type;
+    segmentKnobsPhrase({ on, where: w.where }, cat).forEach((k, i) => out.push({ key: `where:${i}`, label: k.label, value: k.value, kind: "number" }));
+  }
+  const c = parseRuleCheck(r.check ?? RULE_DEFAULTS.check);
+  if (c && !c.hourly) out.push({ key: "time", label: P(KNOB.time), value: `${String(c.hour).padStart(2, "0")}:${String(c.minute).padStart(2, "0")}`, kind: "time" });
+  return out;
 }
 
 /** 按 key 改句子里的数字，返回新的条件与检查时间；不认识的 key、不合法的值抛 Error（调用方转 400） */
@@ -350,15 +355,16 @@ export type RulePreviewData = {
   ruleId?: string;
   ontology: { id: string; name: string };
   title: string;
-  sentence: string;
+  /** 句子（结构，N9a-2：确认卡按界面语言显示，切换语言跟着变） */
+  sentence: TextMsg;
   /** 改规则：改之前的句子 */
-  before?: string;
-  /** 句子里能改的数字（确认卡「修改」） */
-  knobs: RuleKnob[];
+  before?: TextMsg;
+  /** 句子里能改的数字（确认卡「修改」）；标签是结构 */
+  knobs: (Omit<RuleKnob, "label"> & { label: TextMsg })[];
   /** 临时条件里每个数字的位置（改阈值时写回 /when/where，readable.ts writeKnobs） */
-  where?: { text: string; knobs: { label: string; value: number; pos: number; len: number }[] };
-  /** null：这类规则不试跑（缺口）；failed：试跑出错（说明按界面语言翻译） */
-  backtest: RuleBacktest | { failed: BuildNote } | null;
+  where?: { text: string; knobs: { label: TextMsg; value: number; pos: number; len: number }[] };
+  /** null：这类规则不试跑（缺口）；failed：试跑出错（说明按界面语言翻译；原因是接口错误时也是结构） */
+  backtest: RuleBacktest | { failed: TextMsg } | null;
   /** 现在已经符合的（不补发通知，Q12） */
   current: { count: number; titles: string[]; truncated: boolean } | null;
   /** 收件人：能不能通知别人（编辑者）；现在是不是通知负责人 */

@@ -71,9 +71,9 @@ const preview: RulePreviewData = {
   op: "create",
   ontology: { id: "o1", name: "共享核心" },
   title: "ROAS 连续走低",
-  sentence: "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知我。",
-  knobs: [{ key: "where:0", label: "ROAS（平台口径）", value: 1.5, kind: "number" }],
-  where: { text: "daysInRow('platform_roas', '<', 1.5) >= 3", knobs: [{ label: "ROAS（平台口径）", value: 1.5, pos: 26, len: 3 }] },
+  sentence: { message: "rule::每天 {time} 检查：{when}，{then}。", params: { time: "09:00", when: { message: "rule::当出现{cond}的{type}时", params: { cond: "ROAS（平台口径）连续 3 天低于 1.5", type: { message: "{text}\u0001lower", params: { text: "广告活动" } } } }, then: { message: "rule::通知{who}", params: { who: { message: "rule::我" } } } } },
+  knobs: [{ key: "where:0", label: { message: "{text}", params: { text: "ROAS（平台口径）" } }, value: 1.5, kind: "number" }],
+  where: { text: "daysInRow('platform_roas', '<', 1.5) >= 3", knobs: [{ label: { message: "{text}", params: { text: "ROAS（平台口径）" } }, value: 1.5, pos: 26, len: 3 }] },
   backtest: { days: 30, count: 2, fires: [{ day: "2026-10-31", objects: [{ title: "春季拉新 A", owner: "Yuki" }], more: 0 }, { day: "2026-10-17", objects: [{ title: "春季拉新 A" }], more: 0 }] },
   current: { count: 1, titles: ["品牌词 B"], truncated: false },
   recipients: { canOthers: true, owner: false, hasOwner: true },
@@ -90,7 +90,8 @@ test("确认卡：试跑「会提醒 2 次」与每次是谁、现在符合的�
   assert.equal(sourcesLine(preview.sources), "实时查询 Meta、Google Ads · 每次检查约 2 次调用");
   assert.equal(sourcesLine({ native: true }), "读 Kumi 里的数据，不调用广告平台");
   const html = renderToStaticMarkup(h(OntologyRuleView, { data: preview, args: {}, editing: false, onArgs: () => {} }));
-  assert.match(html, /每天 09:00 检查/);
+  const plain = html.replace(/<[^>]+>/g, "");
+  assert.match(plain, /每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知我。/);
   assert.match(html, /会提醒 2 次/);
   assert.doesNotMatch(html, /daysInRow|platform_roas|where/, "主视图里不出现表达式与标识");
   const auto = renderToStaticMarkup(h(OntologyRuleView, { data: { ...preview, auto: { platforms: ["Meta"], actions: ["暂停广告活动"] } }, args: {}, editing: false, onArgs: () => {} }));

@@ -310,3 +310,28 @@ test("分群句子、能改的阈值标签可以结构化：JSON 往返后按 zh
     assert.deepEqual(knobs.map((k: any) => msgSay(k.label, lang)), segmentKnobs(seg, cat, lang).map((k) => k.label));
   assert.equal(msgSay(knobs[2].label, "en"), "Days in a row");
 });
+
+test("自动规则的一句话与能改的数字可以结构化（N9a-2）：JSON 往返后三语和直接生成的一样（含英文里类型名首字母小写）", async () => {
+  const { ruleSentence, rulePhrase, ruleKnobs, ruleKnobsPhrase } = await import("../shared/ontology/rules.ts");
+  const { toMsg, msgSay } = await import("../shared/ontology/readable.ts");
+  const cat = { def: { ...dtc, segments: [{ name: "roas_slump", title: "ROAS 连续走低", on: "campaign", where: "daysInRow('platform_roas', '<', 1.5) >= 3" }], actions: [{ name: "pause_campaign", title: "暂停广告活动", kind: "integration", op: "update", on: "campaign", parameters: { type: "object" } }] } as unknown as OntologyDef, core: null };
+  const where = { where: "daysInRow('platform_roas', '<', 1.5) >= 3", type: "campaign" };
+  const names = { agent: () => "投放分析", user: (id: string) => (id === "u2" ? "Yuki" : undefined), creator: "Nathan" };
+  const drafts: any[] = [
+    { when: where, then: [{ notify: ["owner", "creator", "u2"] }, { agent: "a1", ask: "看看原因" }] },
+    { when: { segment: "roas_slump", on: "leave" }, then: [{ notify: ["creator"] }], check: "daily@10:30" },
+    { when: { metric: { name: "spend", period: "today", op: ">", value: 1000 } }, then: [{ notify: ["creator"] }], check: "hourly" },
+    { when: { metric: { name: "spend", period: "last_7_days", op: "<", value: 5, of: "campaign", segment: "roas_slump" } }, then: [] },
+    { when: { gap: { min: 3 } }, then: [{ notify: ["ontology_owner"] }] },
+    { when: where, then: [{ notify: ["owner"] }, { action: "pause_campaign", mode: "prepare" }, { action: "pause_campaign", mode: "auto" }] },
+    { when: { where: "len(name) > 3", type: "campaign" }, then: [{ notify: ["owner"] }] },
+  ];
+  for (const r of drafts) {
+    const wire = JSON.parse(JSON.stringify(toMsg(rulePhrase(r, cat, names))));
+    for (const lang of ["zh", "en", "ja"] as const) assert.equal(msgSay(wire, lang), ruleSentence(r, cat, lang, names), `${JSON.stringify(r.when)} · ${lang}`);
+  }
+  for (const r of [drafts[0], drafts[2]]) {
+    const knobs = JSON.parse(JSON.stringify(ruleKnobsPhrase(r, cat).map((k) => ({ ...k, label: toMsg(k.label) }))));
+    for (const lang of ["zh", "en", "ja"] as const) assert.deepEqual(knobs.map((k: any) => msgSay(k.label, lang)), ruleKnobs(r, cat, lang).map((k) => k.label));
+  }
+});

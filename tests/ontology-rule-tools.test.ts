@@ -110,7 +110,12 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   assert.equal(act.preview.component, "ontology_rule");
   const d = act.preview.data;
   assert.equal(d.op, "create");
-  assert.equal(d.sentence, "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知我。");
+  // 句子与能改的数字标签是结构（N9a-2）：确认卡按界面语言显示，切换语言跟着变
+  const { msgSay } = await import("../shared/ontology/readable.ts");
+  assert.equal(msgSay(d.sentence, "zh"), "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知我。");
+  assert.match(msgSay(d.sentence, "en"), /^Checked daily at 09:00: /);
+  assert.deepEqual(d.knobs.slice(0, 2).map((k: any) => msgSay(k.label, "en")), ["ROAS（平台口径）", "Days in a row"]);
+  assert.doesNotMatch(msgSay(d.knobs[2].label, "en"), /检查/);
   // 试跑：A 两次（10-17、10-31），B 在 11-11 还只有 2 天
   assert.equal(d.backtest.count, 2, JSON.stringify(d.backtest));
   assert.deepEqual(d.backtest.fires.map((f: any) => [f.day, f.objects.map((o: any) => o.title)]), [["2026-10-31", [NAME.A]], ["2026-10-17", [NAME.A]]]);

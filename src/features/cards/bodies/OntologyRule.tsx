@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
 import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
+import { SayMsg } from "@/features/ontology/parts";
+import { msgSay } from "@/features/ontology/readable";
 import type { RuleBacktest, RulePreviewData } from "../../../../shared/ontology/rules";
 import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, recipientsOf, setAgent, setRecipients, sourcesLine } from "./ontologyRuleModel";
 
@@ -23,14 +25,14 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
   const pauseOnly = data.op === "pause" || data.op === "resume";
   return (
     <div data-ontology-rule-preview={data.op} className={cn("flex min-w-0 flex-col gap-2.5 rounded-md border bg-surface p-3", data.auto ? "border-err-border" : "border-warn-border")}>
-      {data.before && data.before !== data.sentence && (
+      {data.before && JSON.stringify(data.before) !== JSON.stringify(data.sentence) && (
         <p className="m-0 text-caption break-words text-ink-3">
           {t("改之前：")}
-          <span data-user-content className="line-through decoration-ink-4">{data.before}</span>
+          <SayMsg m={data.before} className="line-through decoration-ink-4" />
         </p>
       )}
-      <p data-rule-sentence data-user-content className="m-0 text-ui font-medium break-words text-ink">
-        {data.sentence}
+      <p data-rule-sentence className="m-0 text-ui font-medium break-words text-ink">
+        <SayMsg m={data.sentence} />
       </p>
       {!pauseOnly && bt && (
         <section aria-label={t("试跑")} data-rule-backtest className="flex min-w-0 flex-col gap-1">
@@ -96,14 +98,14 @@ function RuleEditor({ data, args, onArgs }: { data: RulePreviewData; args: Recor
           values &&
           data.where.knobs.map((k, i) => (
             <label key={k.pos} className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
-              <span data-user-content>{k.label}</span>
-              <Input type="number" className="w-28" aria-label={t("「{name}」的阈值", { name: k.label })} value={String(values[i])} onChange={(e) => set("/when/where", writeKnobs(data.where!.text, data.where!.knobs, values.map((v, j) => (j === i ? Number(e.target.value) : v))))} />
+              <SayMsg m={k.label} />
+              <Input type="number" className="w-28" aria-label={t("「{name}」的阈值", { name: msgSay(k.label) })} value={String(values[i])} onChange={(e) => set("/when/where", writeKnobs(data.where!.text, data.where!.knobs, values.map((v, j) => (j === i ? Number(e.target.value) : v))))} />
             </label>
           ))}
         {metricKnob && (
           <label className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
-            <span data-user-content>{metricKnob.label}</span>
-            <Input type="number" className="w-28" aria-label={metricKnob.label} value={String(getPointer(args, "/when/metric/value") ?? metricKnob.value)} onChange={(e) => set("/when/metric/value", Number(e.target.value))} />
+            <SayMsg m={metricKnob.label} />
+            <Input type="number" className="w-28" aria-label={msgSay(metricKnob.label)} value={String(getPointer(args, "/when/metric/value") ?? metricKnob.value)} onChange={(e) => set("/when/metric/value", Number(e.target.value))} />
           </label>
         )}
         {timeKnob && (

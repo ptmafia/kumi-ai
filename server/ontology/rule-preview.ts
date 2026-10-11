@@ -1,5 +1,5 @@
 // 自动规则的确认卡（本体 P1 设计 §4.2；计划 N7）：tc.previews 里的 ontology_rule，从上到下——
-//   1. 一句话（ruleSentence，按这次运行的语言）；
+//   1. 一句话（rulePhrase 的结构，确认卡按界面语言显示）；
 //   2. 试跑：最近 30 天按天回放（与真实检查同一套求值 computeHits、同一套边沿与防抖 ruleEdges，所以次数一致）。
 //      daysInRow 用的按天指标一次取够 30 + 14 天、按天切（segments.ts 的 DailySource），不逐天查平台；
 //      其余（指标期间、整体指标）逐天算，总时长超过 40 秒就只报看过的天数。第一天只记基线（和新规则第一次检查一样）；
@@ -10,15 +10,14 @@ import { createHash } from "node:crypto";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { Locale } from "../../shared/i18n/index.ts";
 import { msg } from "../../shared/i18n/index.ts";
-import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import { dateInZone, exprCalls, tryParseExpr } from "../../shared/ontology/expr.ts";
-import { metricTypes, segmentKnobs, typePlatforms } from "../../shared/ontology/readable.ts";
+import { metricTypes, segmentKnobsPhrase, toMsg, typePlatforms, type TextMsg } from "../../shared/ontology/readable.ts";
 import {
   parseRuleCheck,
   RULE_BACKTEST_DAYS,
   RULE_DEFAULTS,
-  ruleKnobs,
-  ruleSentence,
+  ruleKnobsPhrase,
+  rulePhrase,
   type ReadableCatalog,
   type RuleBacktest,
   type RuleDraft,
@@ -193,7 +192,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
   const cat: ReadableCatalog = { def: u?.def ?? { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, core: u?.layer === "scenario" ? (p.rt.core?.def ?? null) : null };
   const names = await userNames([p.createdBy, ...p.draft.then.flatMap((t) => ("notify" in t ? t.notify : []))]);
   const nameOpts: RuleNames = { user: (id) => names.get(id), agent: p.agentName, ...(ctx.userId !== p.createdBy && names.get(p.createdBy) ? { creator: names.get(p.createdBy) } : {}) };
-  const sentence = ruleSentence(p.draft, cat, p.locale, nameOpts);
+  const sentence = toMsg(rulePhrase(p.draft, cat, nameOpts));
   const now = p.now ?? schedulerNow();
   const w = p.draft.when;
   const notifies = p.draft.then.filter((t): t is { notify: string[] } => "notify" in t).flatMap((t) => t.notify);
@@ -227,7 +226,9 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
       backtest = result;
     } catch (e) {
       log.warn("自动规则试跑失败", { err: e });
-      const note: BuildNote = e instanceof ApiError ? { message: BACKTEST_FAILED, params: { reason: e.message } } : { message: BACKTEST_FAILED, params: { reason: String(e instanceof Error ? e.message : e).slice(0, 200) } };
+      // 接口错误：原因也是结构（按界面语言翻）；其余是原始报错，原样
+      const reason: string | TextMsg = e instanceof ApiError ? { message: e.source, ...(e.params ? { params: Object.fromEntries(Object.entries(e.params).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined)) } : {}) } : String(e instanceof Error ? e.message : e).slice(0, 200);
+      const note: TextMsg = { message: BACKTEST_FAILED, params: { reason } };
       backtest = { failed: note };
     }
   }
@@ -258,9 +259,9 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
     ontology: { id: p.ontologyId, name: p.ontologyName },
     title: p.draft.title,
     sentence,
-    ...(p.before ? { before: ruleSentence(p.before, cat, p.locale, nameOpts) } : {}),
-    knobs: ruleKnobs(p.draft, cat, p.locale),
-    ...(whereText !== null && whereType ? { where: { text: whereText, knobs: segmentKnobs({ on: whereType, where: whereText }, cat, p.locale) } } : {}),
+    ...(p.before ? { before: toMsg(rulePhrase(p.before, cat, nameOpts)) } : {}),
+    knobs: ruleKnobsPhrase(p.draft, cat).map((k) => ({ ...k, label: toMsg(k.label) })),
+    ...(whereText !== null && whereType ? { where: { text: whereText, knobs: segmentKnobsPhrase({ on: whereType, where: whereText }, cat).map((k) => ({ ...k, label: toMsg(k.label) })) } } : {}),
     backtest,
     current,
     recipients: { canOthers: canNotifyOthers(p.level), owner: notifies.includes("owner"), hasOwner },

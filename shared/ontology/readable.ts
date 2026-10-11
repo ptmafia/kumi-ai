@@ -91,7 +91,17 @@ const CJK = /[぀-ヿ㐀-鿿豈-﫿]/;
 const LATIN = /[A-Za-z0-9]/;
 
 /** 一句话拆成段：译好的模板文字与参数（参数 user=true）；中日文里半角英数与汉字假名相邻时补空格 */
+/** 句中的名字在英文里首字母小写（「when a campaign matches」）：结构里用这个源文案包住名字，显示时按语言处理 */
+export const LOWER_FIRST_EN = "{text}\u0001lower";
+/** 直接相连的两段（结构里拼接用，不翻译） */
+export const CONCAT = "{a}{b}";
 function flatParts(p: Phrase): { text: string; user: boolean }[] {
+  if (p.source === LOWER_FIRST_EN) {
+    const v = p.params.text;
+    if (isPhrase(v)) return flatParts(v);
+    const s = String(v ?? "");
+    return [{ text: locale() === "en" ? s.charAt(0).toLowerCase() + s.slice(1) : s, user: true }];
+  }
   const marks: Record<string, string> = {};
   for (const k of Object.keys(p.params)) marks[k] = `\u0000${k}\u0000`;
   const raw = t(p.source, marks).split("\u0000");
@@ -1001,6 +1011,16 @@ export const ownerLeft = (name: string): Phrase => P(msg("{name}（已离开）"
 export const NO_OWNER: Phrase = P(msg("没有负责人"));
 
 // ── 自动规则（P1 N7）用到的分群小句：条件本身（不带类型）、整体指标的比较、数字格式 ──
+
+/** 分群条件那一段的结构（不绑语言）；认不出返回 null */
+export function segmentConditionPhrase(seg: Pick<SegmentDef, "on" | "where" | "window">, cat: ReadableCatalog): Phrase | null {
+  const parsed = tryParseExpr(seg.where);
+  return "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
+}
+
+/** 指标和一个数比较的结构（不绑语言） */
+export const metricConditionPhrase = (o: { metric: string; period: string; op: string; value: number }): Phrase =>
+  P(METRIC_CMP[o.op] ?? METRIC_CMP[">"], { period: periodArg(o.period), metric: o.metric, value: fmtNum(o.value) });
 
 /** 分群条件那一段（「ROAS（平台口径）连续 3 天低于 1.5」）；认不出返回 null。lang 不给时用当前语言 */
 export function segmentCondition(seg: Pick<SegmentDef, "on" | "where" | "window">, cat: ReadableCatalog, lang?: Locale): string | null {

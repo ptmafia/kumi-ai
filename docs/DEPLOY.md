@@ -184,8 +184,8 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 |---|---|---|
 | `SCHEDULER_CONCURRENCY` | 4 | 每个实例同时跑几个定时任务 |
 | `SCHEDULER_STALE_MS` | 180000 | 多久没心跳视为实例失联 |
-| `ONTOLOGY_RULE_CHECKS_PER_DAY` | 200 | 每个工作空间每天最多检查几次（同一查询合并后算一次），超了往后排 1 小时 |
-| `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY` | 20 | 每个工作空间每天最多请 Agent 分析几次（另有每条规则每天 3 次） |
+| `ONTOLOGY_RULE_CHECKS_PER_DAY` | 200 | 「内部」套餐每个工作空间每天最多检查几次（同一查询合并后算一次），超了往后排 1 小时；其余套餐按套餐的 `ruleChecksPerDay` |
+| `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY` | 20 | 「内部」套餐每个工作空间每天最多请 Agent 分析几次（另有每条规则每天 3 次）；其余套餐按 `ruleAgentRunsPerDay` |
 
 ### 其他调优项
 

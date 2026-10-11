@@ -46,6 +46,20 @@ export const GAP_UNDO_COOLDOWN_DAYS = 30;
 export const ASKED_RUN_IDS_MAX = 3;
 /** 每周最多从真实提问里挑几道基准题 */
 export const HISTORY_PER_WEEK_MAX = 3;
+/** 从真实提问补题（P1 E5，设计 §12.5）：最近 30 天至少几个人问过；或能编辑本体的人自己问过至少几次 */
+export const HISTORY_MIN_USERS = 2;
+export const HISTORY_EDITOR_MIN_COUNT = 3;
+/**
+ * asked 行（E1 的 recordAsked 写，E5 的 supplementBenchmark 读）：key = gapKey("asked", 用户原话)，term 不存原话；
+ * users = 问过的人（JSON 数组），count = 次数，detail = AskedDetail（JSON）。
+ * 补成基准题后 status = applied、processedAt = 补题时间（每周上限按它数）。
+ */
+export type AskedDetail = {
+  /** 最近几次问到它的顶层运行（最多 ASKED_RUN_IDS_MAX 个，新的在后）；补题时用 recordOfRun 取回原话 */
+  runIds: string[];
+  /** 这次运行里 compute_metric 算过的指标（本体里的名字，去重）；补成的题以它为 ontologyRefs.metrics */
+  metrics?: string[];
+};
 
 /** onto_gaps.key：asked 用 sha256(benchmarkKey(term))（整句提问，长度不定）；其余用 normalizeText(term) */
 export function gapKey(kind: GapKind, term: string): string {

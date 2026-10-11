@@ -208,7 +208,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 **实例、关系与约束**（`server/ontology/`，接口见 [API.md](API.md)「本体实例与关系」，存储细节见 [DATABASE.md](DATABASE.md) §5）：
 
 - **定义目录**（`catalog.ts`）：`InstanceRuntime`（核心与场景的已发布定义，M1-6 的 `OntologyRuntime` 是它的超集）摊平成全名 → 类型 / 关系 / 规则（约束与状态流转 guard，表达式已解析，带「定义里写的关系名 → 存储名与方向」）/ 场景扩展。`loadInstanceRuntime(ws)` 读工作空间里不在回收站的全部已发布本体。
-- **值**（`normalize.ts`）：复用数据表的 `normalizeValue`，加 `phone`（E.164）与 `identifier`（原样文本）；字段级约束（必填、长度、范围、正则、选项）；按槽位产出列值。
+- **值**（`normalize.ts`）：复用数据表的 `normalizeValue`，加 `phone`（E.164；没写国家码的中国大陆手机号补 `+86`，`shared/ontology/import.ts` 的 `phoneValue`）与 `identifier`（原样文本）；字段级约束（必填、长度、范围、正则、选项）；按槽位产出列值。
 - **写**（`objects.ts`）：只有 native 类型能写；事务里规范化 → 主键 → 唯一（先查、唯一索引兜底）→ 约束（`constraints.ts` 的 `checkWrite`：对象级表达式、一跳聚合、状态流转与 guard；error 拒绝，warn 写入并记进 `onto_violations`，改正后关闭）→ 写行与版本历史。场景扩展属性的值写 `onto_extensions`，查询时按场景左连（扩展属性名不带前缀，`validateDef` 保证不与核心属性重名）。
 - **关系**（`links.ts`）：P0 只手动建 manual 关系；端点可以是 live 对象的确定性 `_oid`。基数违反拒绝，`required` 关系不能解除最后一条；建 / 解除关系后对两端重跑用到这条关系的约束。约束的一跳聚合里，没有存储行的 live 对端只有 `_oid`、照样计数（JS 与 SQL 一致）。
 - **查询**：复用数据表的查询引擎（`QueryTarget`，`target.ts` 的 `objectTarget`），`queryObjects` / `countObjects` / `aggregateObjects` 只查 native 类型。

@@ -93,7 +93,7 @@ const T = {
 };
 /** 会话里的说明（一次响应一条，按行写） */
 const NOTE = {
-  head: msg("自动规则「{title}」："),
+  head: msg("「{title}」："),
   prepared: msg("准备了 {n} 个动作，等你确认（24 小时内有效）：{list}"),
   done: msg("已自动执行：{list}"),
   unknown: msg("已经调用了平台，但结果不明：请到平台核对，不要重复操作：{list}"),
@@ -110,6 +110,8 @@ const NOTE = {
   decidedReview: msg("已提交评审，通过后会自动执行：{item}"),
   expired: msg("已过期，没有执行：{list}"),
   undo: msg("准备好了撤回，等你确认：{item}"),
+  /** 点允许 / 拒绝时附的理由（确认卡上写「模型会看到」：写进会话的说明里） */
+  reason: msg("理由：{reason}"),
 };
 /** 请 Agent 分析的首条消息（服务端生成；对象名称放进引用块，按数据对待） */
 const ASK = {
@@ -653,7 +655,8 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
   const l = await userLocale(ctx.userId);
   const item = translate(l, NOTE.item, { action: meta!.actionTitle, object: meta!.title });
   const sessionId = await sessionOfRun(ctx.workspaceId, row.runId);
-  const note = (text: string) => (sessionId ? appendNote(ctx, sessionId, text, { ruleId: meta!.ruleId, runId: meta!.runId }) : Promise.resolve());
+  const why = d.reason.trim() ? "\n" + translate(l, NOTE.reason, { reason: d.reason.trim().slice(0, 500) }) : "";
+  const note = (text: string) => (sessionId ? appendNote(ctx, sessionId, text + why, { ruleId: meta!.ruleId, runId: meta!.runId }) : Promise.resolve());
   const entry = (status: RuleActionEntry["status"], n?: BuildNote) =>
     meta!.undoOf
       ? Promise.resolve(null)

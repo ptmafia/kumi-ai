@@ -86,7 +86,7 @@ export function ApprovalCard({
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
   const preview = approval.preview;
   // 有单独的预览面板（发出去的样子）时，摘要只留一句标题；发布应用的预览直接写进摘要，没有面板
-  const panel = !!preview && preview.component !== "app_publish";
+  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "integration_save";
   const canModify = !!preview?.editable.length && !retry && canEdit;
   const [editing, setEditing] = useState(false);
   const original = isPlainObject(approval.args) ? approval.args : {};
@@ -164,6 +164,19 @@ export function ApprovalCard({
         <p data-approval-subject className="m-0 text-ui break-words text-ink-2">
           {summary.subject}
         </p>
+      )}
+      {/* 要明显提醒的（例如要删除的系统集成动作还在被使用）：警示框，不收进「查看详情」 */}
+      {!!summary?.warnings?.length && (
+        <Alert variant="destructive" data-approval-warnings>
+          <AlertTriangle />
+          <AlertDescription>
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              {summary.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
       )}
       {preview && <PreviewPanel preview={preview} args={edited} editing={editing} onArgs={setEdited} />}
       {summary ? (

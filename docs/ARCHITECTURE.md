@@ -84,7 +84,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - OAuth（`server/integrations/oauth.ts`）：授权码 + PKCE，state 一次性、10 分钟有效，与 MCP 共用 `oauth_states`；回调地址 `/api/integrations/oauth/callback`。常见平台的 OAuth 应用由客户自己在向导里登记（Client ID / Secret）；非所有者可以「通知所有者」完成设置。另一种 `grantType: "client_credentials"`（客户端凭据，例如 Shopify 开发者后台的应用）没有授权页：所有者登记 Client ID / Secret 时引擎（`clientCredentialsToken`）立即换一次令牌，之后按需换、过期前 60 秒续期、401 重换一次，与刷新 token 同一把凭据锁、同一个进程内合并；只能全空间凭据。令牌默认放 `Authorization: Bearer`，定义的 `tokenHeader` / `tokenPrefix` 可以换（Shopify 用 `X-Shopify-Access-Token`、不带前缀）。
 - 凭据（`server/integrations/credentials.ts`）：信封里除了主认证的字段，还有 `aws`（Access Key ID / Secret Access Key / Session Token）与 `headers`（额外请求头的值）。额外请求头逐个设置（`PUT /integrations/:id/credentials/headers`），重填主凭据不丢；每个人凭据的集成里标了 `shared` 的头属于集成本身，与 OAuth 的 Client Secret 一样存在工作空间凭据里。连接状态只给「已配置 / 未配置」，这些值与 AWS 密钥都进工作空间脱敏清单。
 - 使用方：Agent 绑定（`integrationIds`，最多 10 个）后每个动作是一个工具，写操作默认要确认，执行时以运行者的凭据调用；应用经 `kumi.integrations.call` 调用（[APPS.md](APPS.md)）；集成页的「试调用」。
-- 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
+- 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认；确认卡分清「新建集成」与「更新已有集成」，列出动作的新增 / 删除 / 改名 / 修改，被删或改名的动作还有 Agent、应用、本体数据来源在用时显示警示框，`server/integrations/save-preview.ts` + `shared/integration-diff.ts`）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
 
 ## 新建 Agent 与起草
 

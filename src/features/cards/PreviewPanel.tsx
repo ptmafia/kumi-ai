@@ -45,7 +45,7 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 发起评审（start_review）的确认卡：评审单的样子，评审人 / 截止时间 / 说明可改（src/features/reviews/ReviewPreview.tsx）
   if (p.preview.component === "review") return <ReviewPreview {...p} />;
   // 发布应用（publish_app）：预览只用来写确认卡上的摘要（新建 / 更新已有应用），没有单独的面板
-  if (p.preview.component === "app_publish") return null;
+  if (p.preview.component === "app_publish" || p.preview.component === "integration_save") return null;
   // 本体变更清单（save_ontology / propose_ontology_changes）：逐条勾选，修改时名称与业务说明可改
   if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;

@@ -29,6 +29,7 @@ import { getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { autoApply } from "./auto-apply.ts";
+import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
 
 export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[] };
@@ -120,6 +121,9 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     submitted.push({ c, i });
   }
   if (!submitted.length) return { ok: false, refusal: "所有变更都被取消勾选了，没有要保存的。" };
+  // 负责人规则里的成员可以写名字或邮箱（P1 N2）：换成成员 id；对不上时拒绝并列出成员
+  const ownerRefusal = await resolveOwnerUsers(ctx, submitted.map((x) => x.c));
+  if (ownerRefusal) return { ok: false, refusal: ownerRefusal };
 
   const data = ontologyData(a!);
   const layer = data.layer;

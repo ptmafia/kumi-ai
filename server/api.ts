@@ -740,6 +740,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "DELETE" && parts[1] && parts.length === 2) {
         const transferTo = url.searchParams.get("transferTo") || null;
         const r = await removeMember(ctx, parts[1], transferTo);
+        // 本体（P1 N2）：负责人保留原值、显示「（已离开）」；自动规则那一半由登记的钩子做
+        await (await import("./ontology/owners.ts")).onMemberRemoved(ctx, parts[1]);
         await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys, archivedConversations: r.archivedConversations });
         return send(res, { ok: true, ...r });
       }

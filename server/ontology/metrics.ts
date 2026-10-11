@@ -17,7 +17,7 @@ import { scopedName } from "../../shared/ontology/names.ts";
 import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../../shared/ontology/labels.ts";
 import type { Grain, MetricDef, PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
-import { assertPiiQuery, storedTarget } from "./objects.ts";
+import { assertPiiQuery, storedQuery } from "./objects.ts";
 import { fetchLive, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
@@ -288,9 +288,9 @@ async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, wher
   }
   const rows: Record<string, unknown>[] = [];
   let truncated = false;
-  const target = storedTarget(ctx, rt, t.name);
-  assertPiiQuery(rt, t.name, { where });
-  for await (const r of scanRaw(target, { where }, STORED_SCAN_MAX + 1)) {
+  const q = await storedQuery(ctx, rt, t.name, where, { via: "metric" });
+  assertPiiQuery(rt, t.name, { where: q.where });
+  for await (const r of scanRaw(q.target, { where: q.where }, STORED_SCAN_MAX + 1)) {
     if (rows.length >= STORED_SCAN_MAX) {
       truncated = true;
       break;

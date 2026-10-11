@@ -1,5 +1,5 @@
 // 分群（P1 设计 §2.1；计划 N1）：按条件圈出一组对象（「高潜活动」），Agent、实例筛选、试算、自动规则、应用共用。
-// - 纯属性条件：人工维护的类型编成 SQL（compileExprSql，me() 是参数）；编不了（例如负责人还没接上）或来源类型时在内存里逐个求值
+// - 纯属性条件：人工维护的类型编成 SQL（compileExprSql，me() 是参数；负责人只看属性时 owner 也编进去）；编不了（负责人要继承或按规则算）或来源类型时在内存里逐个求值
 //   （来源类型实时取，最多 1,000 条）。
 // - 用到 metric()：同一个指标、同一段期间只算一次 computeMetric({ groupBy: [分群的类型] })，按对象取值；daysInRow() 按天分桶，
 //   只看最近 14 个已经结束的整天（今天不算，平台会回补）。没有数据的对象指标值是 null（比较为假）。
@@ -15,6 +15,7 @@ import { repo } from "../db/data-source.ts";
 import { OntoObjects } from "../db/entities.ts";
 import { dialect, scanRaw, Sql } from "../engine/tables/query.ts";
 import { compileExprSql, objectSqlTarget, type TargetProperty } from "./expr-sql.ts";
+import { ownerIsVirtual, ownerPushable } from "./owner-sql.ts";
 import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
 import { linkedIds } from "./links.ts";
@@ -119,7 +120,7 @@ function attributeSql(c: Ctx): { count: { sql: string; params: unknown[] }; list
     const s = new Sql(dialect());
     const links: Record<string, { link: string; dir: "out" | "in"; properties: TargetProperty[] }> = {};
     for (const [n, l] of Object.entries(c.seg.links)) links[n] = { link: l.link, dir: l.dir, properties: targetProps(c.rt.types.get(l.peer)?.properties ?? []) };
-    const target = objectSqlTarget(s, { alias: "r", properties: targetProps(t.properties), links, now: c.now, timezone: c.tz, userId: c.userId });
+    const target = objectSqlTarget(s, { alias: "r", properties: targetProps(t.properties), links, now: c.now, timezone: c.tz, userId: c.userId, ...(t.owner ? { owner: { property: t.owner.property ?? null, pushable: ownerPushable(t) } } : {}) });
     const head = `${s.q("onto_objects")} r WHERE r.${s.q("workspaceId")} = ${s.p(c.ctx.workspaceId)} AND r.${s.q("type")} = ${s.p(t.name)} AND r.${s.q("deletedAt")} IS NULL`;
     const cond = compileExprSql(c.expr, s, target);
     const sql = count ? `SELECT COUNT(*) AS n FROM ${head} AND (${cond})` : `SELECT r.${s.q("id")} AS id FROM ${head} AND (${cond}) ORDER BY r.${s.q("id")} LIMIT ${SEGMENT_OBJECTS_MAX}`;
@@ -194,6 +195,12 @@ async function peersOf(c: Ctx, oids: string[]): Promise<(oid: string, link: stri
 type Prefetched = { metric?: (oid: string, name: string, period: string | null) => number | null; daysInRow?: (oid: string, name: string, op: string, value: number) => number };
 
 async function evaluate(c: Ctx, records: Record<string, unknown>[], pre: Prefetched): Promise<Record<string, unknown>[]> {
+  // 负责人（P1 N2）：条件里用到 owner 时先把每个对象的负责人算出来写进记录
+  const t = c.rt.types.get(c.seg.on)!;
+  if (t.owner && ownerIsVirtual(t) && exprCalls(c.expr).owner) {
+    const { attachOwners } = await import("./owners.ts");
+    await attachOwners(c.ctx, c.rt, t.name, records);
+  }
   const peers = await peersOf(
     c,
     records.map((r) => String(r._oid)),

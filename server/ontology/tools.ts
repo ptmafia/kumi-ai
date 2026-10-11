@@ -13,16 +13,17 @@ import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared
 import { resolvePeriod, type Period } from "../../shared/ontology/time.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
-import type { ObjectTypeDef } from "../../shared/ontology/types.ts";
+import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, type OntologyRuntime, type RuntimeSegment } from "./runtime.ts";
-import { segmentSentence } from "../../shared/ontology/readable.ts";
+import { loadRuntime, type OntologyRuntime, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { computeMetric, findMetric, type MetricResult } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { recordGap } from "./gaps.ts";
 import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport } from "./live.ts";
+import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, queryNotes } from "./notes.ts";
@@ -243,7 +244,7 @@ const periodSchema = Type.Unsafe<Period>({
 });
 const whereSchema = Type.Unsafe<Record<string, unknown>>({
   type: "object",
-  description: '条件，全部是「且」：{ "属性": 值 }（等于）或 { "属性": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }',
+  description: '条件，全部是「且」：{ "属性": 值 }（等于）或 { "属性": { "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "in" | "empty": 值 } }。类型有负责人时可以按负责人筛：{ "owner": "me" }（用户自己负责的，同 owner == me()）、{ "owner": "成员名字或邮箱" }、{ "owner": null }（还没有负责人）',
   additionalProperties: true,
 });
 const describeParams = Type.Object({
@@ -284,7 +285,7 @@ const metricParams = Type.Object({
 
 // ---------------------------------------------------------------- describe_ontology
 
-function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?: string; link?: string; action?: string }) {
+async function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?: string; link?: string; action?: string }) {
   const ontologyOf = (id: string) => {
     const u = id === rt.core?.id ? rt.core : rt.scenarios.find((s) => s.id === id);
     return u ? { id: u.id, title: u.title, layer: u.layer, v: u.v } : { id };
@@ -320,6 +321,8 @@ function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?
             ...(x.pii && x.pii !== "none" ? { pii: x.pii } : {}),
           })),
         ...(t.sources?.length ? { sources: [...new Set(t.sources.map((s) => platformLabel(s.pack?.platform, s.integration)))] } : {}),
+        // 负责人（P1 N2）：怎么定的（句子）；按负责人筛用 where: { owner: "me" }
+        ...(t.owner ? { owner: await ownerText(ctx, rt, t) } : {}),
       },
       links: links.map((l) => ({ name: l.name, title: l.title, inverseTitle: l.inverseTitle, from: l.fromType, to: l.toType, cardinality: l.cardinality, basis: l.basis })),
       constraints: cat.rules.filter((r) => r.on === t.name).map((r) => ({ name: r.name, kind: r.kind, severity: r.severity, message: r.message, ...(r.def?.check ? { check: r.def.check } : {}) })),
@@ -420,6 +423,8 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   const t = typeOrFail(rt, p.type);
   const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
   const user = asUser(ctx);
+  // 负责人（P1 N2）：where 里的 owner 可以写成员名字或邮箱
+  if (p.where) p = { ...p, where: await ownerWhereByName(user, p.where) };
   const ontology = { id: t.ontologyId, v: (t.ontologyId === rt.core?.id ? rt.core?.v : rt.scenarios.find((s) => s.id === t.ontologyId)?.v) ?? 0 };
   const notes: string[] = [];
   const liveNexts: unknown[] = [];
@@ -494,10 +499,18 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     if (tr.truncated) notes.push(zh("沿「{link}」带出的对象不完整（实时查询有上限）", { link: inc.link }));
     for (const e of tr.errors ?? []) notes.push(zh(e.message, e.params));
   }
-  const keep = p.select?.length ? new Set(["_oid", t.titleProperty, ...p.select]) : null;
+  // 负责人（P1 N2）：每行带 owner（成员 id）与 ownerName（名字；离开的成员标「（已离开）」）
+  const owners = await attachOwners(user, rt, t.name, rows.slice(0, limit));
+  const names = owners.size ? await memberNames(user, [...owners.values()].map((i) => i.userId)) : new Map();
+  const keep = p.select?.length ? new Set(["_oid", t.titleProperty, ...p.select, ...(owners.size ? ["owner"] : [])]) : null;
   const shaped = rows.slice(0, limit).map((r) => {
     const o: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(r)) if (!keep ? !["_source", "_type"].includes(k) : keep.has(k)) o[k] = v;
+    for (const [k, v] of Object.entries(r)) if (!keep ? !["_source", "_type", "_ownerVia"].includes(k) : keep.has(k)) o[k] = v;
+    if (owners.size) {
+      const id = owners.get(String(r._oid))?.userId ?? null;
+      o.owner = id;
+      o.ownerName = ownerNameText(names.get(id ?? ""), id);
+    }
     for (const [ln, m] of Object.entries(linked)) o[ln] = m.get(String(r._oid)) ?? [];
     return o;
   });
@@ -507,6 +520,18 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   const result = { ...out, ...(seg ? { segment: { name: seg.name, title: seg.title, v: seg.v, count: seg.count, truncated: seg.truncated } } : {}), rows: shaped, ...(notes.length ? { answerNotes: notes } : {}), ...(related.length ? { notes: related } : {}), ...(nexts.length ? { next: nexts } : {}) };
   return fitRows(result as typeof result & { rows: unknown[] }, zh("结果超过 64 KB 已截断：用 select 只取需要的属性，或缩小范围 / 翻页"));
 }
+
+/** 类型的负责人怎么定（中文句子，给模型看；成员写名字） */
+async function ownerText(ctx: Context, rt: OntologyRuntime, t: RuntimeType): Promise<string> {
+  const u = t.ontologyId === rt.core?.id ? rt.core : rt.scenarios.find((x) => x.id === t.ontologyId);
+  const names = await memberNames(ctx, (t.owner?.rules ?? []).map((r) => r.user));
+  const local = { ...t, name: u?.layer === "scenario" ? t.name.slice(t.name.indexOf(".") + 1) : t.name };
+  const parts = inLocale("zh", () => ownerSentences(local, { def: u?.def ?? emptyDef(), core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null }, (id) => ownerNameText(names.get(id), id) ?? id).map(say));
+  return `${parts.join("；")}。单个对象可以手动改。按负责人筛：where { "owner": "me" }。`;
+}
+
+/** 测试用：直接调 query_objects 的实现 */
+export const queryObjectsTool = query;
 
 // ---------------------------------------------------------------- 编译
 

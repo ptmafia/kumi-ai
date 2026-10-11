@@ -19,6 +19,8 @@ import { renderInput, renderString, templateVars } from "../../shared/ontology/t
 import { keyOf, objectId } from "../../shared/ontology/ids.ts";
 import { maskRecord, isPiiProperty } from "../../shared/ontology/pii.ts";
 import { whereConditions, matchCondition, type Condition } from "../../shared/ontology/where.ts";
+import { takeOwnerWhere } from "./owner-sql.ts";
+import { scopedWhere } from "./scope.ts";
 import { addDays, chunkRange, inRange, localDate, rangeDays, type DateRange } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
@@ -402,6 +404,18 @@ async function runSource(
  */
 export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string, q: LiveQuery = {}): Promise<LiveResult> {
   const t = liveTypeOrFail(rt, type);
+  // 可见范围（scope.ts，P1 恒为空）与负责人条件（虚拟属性 owner，P1 N2）：负责人不在来源里，取回来后在 Kumi 里算出来再筛
+  const scoped = scopedWhere(ctx, type, q.where, "live");
+  const { where, conds: ownerConds } = takeOwnerWhere(t, scoped, ctx.userId ?? "");
+  if (!ownerConds.length) return fetchLiveRaw(ctx, rt, t, { ...q, where });
+  const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Math.floor(q.limit ?? LIVE_MAX_ROWS)));
+  const r = await fetchLiveRaw(ctx, rt, t, { ...q, where, limit: LIVE_MAX_ROWS });
+  const { filterByOwner } = await import("./owners.ts");
+  const rows = await filterByOwner(ctx, rt, type, r.rows, ownerConds);
+  return { ...r, rows: rows.slice(0, limit), truncated: r.truncated || rows.length > limit, coverage: { ...r.coverage, rows: Math.min(rows.length, limit) } };
+}
+
+async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, q: LiveQuery): Promise<LiveResult> {
   const conds = liveConditions(t, q.where);
   const tz = q.timezone || rt.settings.timezone || "UTC";
   const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Math.floor(q.limit ?? LIVE_MAX_ROWS)));

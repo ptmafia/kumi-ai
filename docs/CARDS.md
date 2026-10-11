@@ -167,6 +167,18 @@ Value 有三种写法：
 - **结束后**：关闭钩子（`server/ontology/action-review.ts`）在通过时以发起人的身份重新装运行时、重新计划，指纹不一致（对象被改过、入参变了）、前置条件不满足、发起人没有编辑权限或已离开 → 不执行；否则执行（集成动作照常只调一次、不重试）。退回、过期、没人通过 → 不执行。结果写进评审汇总的 `outcome { status: done / unknown / skipped / failed / rejected, message, params }`：写回会话的「评审结论」多一行、评审结论卡显示它、`review_closed` 通知的 `data.outcome` 是状态（铃铛里写「已通过，已执行」等）。
 - **没有别的评审人**（定义只写了 `role:owner` 而发起人就是所有者……）：不提交评审，改为本人强制确认，确认卡写「没有别的评审人，改为请你确认：…」（`data.ontologyAction.selfReview`），Solo、免确认名单同样不放行。
 
+### 自动规则的确认卡（ontology_rule）
+
+本体 P1 N7（设计 §4.2）。`create_rule` / `update_rule` / `pause_rule`（`server/ontology/rule-tools.ts`）的预览组件（`PreviewView.component: "ontology_rule"`，`data` 是 `shared/ontology/rules.ts` 的 `RulePreviewData`，`server/ontology/rule-preview.ts` 生成，前端 `src/features/cards/bodies/OntologyRule.tsx`）。不是结果卡片，只在确认卡上出现；和其他确认卡同一个框架。从上到下：
+
+- **一句话**（`sentence`，`ruleSentence` 按这次运行的语言；改规则时上面一行「改之前：…」）；
+- **试跑**（`backtest`）：最近 30 天、每天在规则的检查时间（本体时区）回放一次，和真实检查同一套求值（`computeHits`）、边沿与防抖（`ruleEdges`），第一天只记基线；daysInRow 用的按天指标一次取够、按天切。写「按过去 30 天的数据，这条规则会提醒 2 次：」和最近 10 次（每次最多 5 个对象，通知负责人时带负责人）；超过 40 秒只报看过的天数；出错写原因（`failed`）。本体出现新的待处理（`when.gap`）不试跑；
+- **现在符合的**（`current`）：「现在符合的 1 个不会再补发通知：品牌词 B」（Q12）。确认时把这批对象记成基线（预览时算好、按会话缓存 30 分钟；卡上改过条件就按改后的重算）；
+- **费用与警示**：打开了请 Agent 分析时写「请「投放分析」分析：每天最多 3 次，按 Agent 的模型计费，记在你名下」；有自动执行时卡片用警示色，写「会在没有人确认的情况下改 Meta 里的设置（暂停广告活动）」；
+- **数据来源**（`sources`）：「实时查询 Meta、Google Ads · 每次检查约 2 次调用」（指标查询数 × 来源平台数），只用 Kumi 里的数据时「读 Kumi 里的数据，不调用广告平台」。
+- **修改后执行**：`editable` 是 `/when`、`/check`、`/then`；界面只给这些控件——临时条件里的数字（阈值、连续天数，`writeKnobs` 写回 `/when/where`）、整体指标的阈值（`/when/metric/value`）、每天几点检查（`/check`）、提醒谁（负责人 / 只提醒我，只在能编辑本体、类型配了负责人时出现）、「同时请「投放分析」分析」（`/then` 里加 / 去 `{ agent, ask }`）。改了条件时写「试跑和现在符合的是按改之前的条件算的」。服务端照常校验（`checkRuleDraft`：权限、形状、引用）。
+- 确认卡标题（`approvalSummary.ts`）：建「在「共享核心」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改」，主按钮「开始运行」；改「修改自动规则「…」」/「保存修改」；暂停「暂停自动规则「…」：到点不再检查…」/「暂停」。建、改一律要人确认（`tc.forced`）。
+
 ## 4b. 向用户提问（ask_user）
 
 ```jsonc

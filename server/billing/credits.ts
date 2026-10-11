@@ -550,12 +550,15 @@ export async function balanceView(workspaceId: string, at: number = billingNow()
   const b = await ensurePeriod(workspaceId, at);
   const unlimited = b.overdraftLimit >= UNLIMITED_MILLI;
   const reason = b.pausedReason === "dispute" || b.pausedReason === "overdue" ? b.pausedReason : "velocity";
+  // 试用积分单独算出来（都在加购那一档里）：界面把「试用积分」和真正买的「加购」分开写
+  const trialMilli = b.purchased > 0 ? (await repo(CreditGrants).find({ where: { workspaceId, kind: "trial", remaining: MoreThan(0) }, select: { id: true, remaining: true, expiresAt: true } })).filter((g) => g.expiresAt == null || Number(g.expiresAt) > at).reduce((n, g) => n + Number(g.remaining), 0) : 0;
   return {
     periodStart: b.periodStart,
     periodEnd: b.periodEnd,
     monthly: displayCredits(b.monthly),
     included: displayCredits(b.included),
     purchased: displayCredits(b.purchased),
+    trial: displayCredits(Math.min(trialMilli, Math.max(0, b.purchased))),
     available: displayCredits(b.included + b.purchased),
     overdraftLimit: unlimited ? 0 : displayCredits(b.overdraftLimit),
     usedThisPeriod: displayCredits(b.usedThisPeriod),

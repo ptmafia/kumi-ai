@@ -177,3 +177,36 @@ test("积分流水的备注：系统标识显示成中文名，平台管理员�
   assert.equal(ledgerNoteText("pro → starter"), "专业版 → 入门版");
   assert.equal(ledgerNoteText("活动补偿：上周模型服务中断"), "活动补偿：上周模型服务中断");
 });
+
+// ---------------------------------------------------------------- §M.3 通读第 1 轮
+test("金额：界面语言自己的货币用符号，别的货币写代码（日文里的人民币不再写成「￥799」）；美元一直是 $", async () => {
+  const { formatMoney } = await import("../src/features/billing/format.ts");
+  assert.equal(formatMoney(79_900, "CNY", "zh"), "¥799");
+  assert.match(formatMoney(79_900, "CNY", "ja"), /^CNY\s799$/u);
+  assert.equal(formatMoney(24_800, "JPY", "ja"), "￥24,800");
+  assert.match(formatMoney(24_800, "JPY", "zh"), /^JPY\s24,800$/u);
+  assert.equal(formatMoney(15_900, "USD", "zh"), "$159");
+});
+
+test("余额：试用积分从加购里单独算出来（试用送的不再写成「加购」）", async () => {
+  const ctx = await ws("pro", { status: "trialing" });
+  const C = await import("../server/billing/credits.ts");
+  await C.grantCredits(ctx.workspaceId, { kind: "trial", credits: 2000, expiresAt: Date.now() + 14 * 86_400_000, reason: "trial", by: "system" });
+  await C.grantCredits(ctx.workspaceId, { kind: "purchase", credits: 10_000, expiresAt: Date.now() + 365 * 86_400_000, reason: "pack_10k", by: "system" });
+  const v = await C.balanceView(ctx.workspaceId);
+  assert.equal(v.purchased, 12_000);
+  assert.equal(v.trial, 2000);
+});
+
+test("「套餐与账单」积分一块：试用积分与加购分开写、写失效日；有一句积分大概够用多少的参考", async () => {
+  const { BillingSections } = await import("../src/features/billing/BillingPage.tsx");
+  const { CREDITS_REFERENCE } = await import("../src/features/billing/billingCopy.ts");
+  const now = Date.UTC(2026, 9, 12);
+  const sub: any = { plan: "pro", planVersion: "2026-10", status: "trialing", interval: "none", currency: "USD", region: "global", seats: 0, editors: 1, periodStart: now, periodEnd: null, trialEndsAt: now + 14 * 86_400_000, cancelAt: null, scheduled: null, channel: "none", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: null, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
+  const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 0, included: 0, purchased: 11_995, trial: 1995, available: 11_995, overdraftLimit: 200, usedThisPeriod: 5, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], payment: "card" };
+  const noop = () => {};
+  const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
+  assert.match(html, /加购 10,000/);
+  assert.match(html, /试用积分 1,995（2026-10-26 失效）/);
+  assert.ok(html.includes(CREDITS_REFERENCE.slice(0, 12)));
+});

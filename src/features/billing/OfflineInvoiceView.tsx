@@ -30,7 +30,7 @@ export function offlineInvoiceText(d: OfflineInvoice): string {
       : [t("收款账户请联系我们获取")]),
     kv(t("金额"), amount),
     kv(t("识别码（转账附言）"), inv.reference ?? inv.number),
-    ...(inv.dueAt ? [kv(t("有效期"), t("{date} 前", { date: formatBillingDate(inv.dueAt) }))] : []),
+    ...(inv.dueAt ? [kv(t("付款截止"), formatBillingDate(inv.dueAt))] : []),
   ];
   return lines.join("\n");
 }
@@ -52,7 +52,7 @@ export function OfflineInvoiceView({ data, className }: { data: OfflineInvoice; 
       : []),
     [t("金额"), amount, true],
     [t("识别码（转账附言）"), inv.reference ?? inv.number, true],
-    ...(inv.dueAt ? ([[t("有效期"), t("{date} 前", { date: formatBillingDate(inv.dueAt) })]] as [string, string][]) : []),
+    ...(inv.dueAt ? ([[t("付款截止"), formatBillingDate(inv.dueAt)]] as [string, string][]) : []),
     [t("内容"), invoiceTitle(inv)],
     ...(data.details?.name ? ([[t("付款方"), [data.details.name, data.details.taxId].filter(Boolean).join(" · ")]] as [string, string][]) : []),
     ...(data.jpRegistrationNo ? ([[t("登记号码"), data.jpRegistrationNo]] as [string, string][]) : []),
@@ -67,17 +67,18 @@ export function OfflineInvoiceView({ data, className }: { data: OfflineInvoice; 
         </span>
       </div>
       {!data.payee && <p className="m-0 rounded-md bg-warn-bg px-3 py-2 text-ui text-warn-fg">{t("收款账户请联系我们获取")}</p>}
-      <dl className="m-0 grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-2 text-ui">
+      {/* 窄屏上下排（B11 通读：420 宽时账号、识别码被拆成两行，照着转账容易抄错） */}
+      <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-0.5 text-ui sm:grid-cols-[minmax(6rem,auto)_1fr] sm:gap-y-2">
         {rows.map(([k, v, strong]) => (
           <div key={k} className="contents">
-            <dt className="text-ink-3">{k}</dt>
-            <dd className={strong ? "m-0 min-w-0 break-all font-medium text-ink tabular-nums" : "m-0 min-w-0 break-words text-ink"}>{v}</dd>
+            <dt className="text-ink-3 max-sm:mt-1.5">{k}</dt>
+            <dd className={strong ? "m-0 min-w-0 break-words font-medium text-ink tabular-nums" : "m-0 min-w-0 break-words text-ink"}>{v}</dd>
           </div>
         ))}
       </dl>
       <p className="m-0 text-caption text-ink-3">
         {inv.applies.type === "subscription"
-          ? t("转账时请在附言里填写识别码。到账后（通常 1–3 个工作日）由我们确认，本期积分随即发放；有效期内没有到账，会回到原来的套餐。")
+          ? t("转账时请在附言里填写识别码。到账后（通常 1–3 个工作日）由我们确认，本期积分随即发放；付款截止日前没有到账，会回到生成这张通知书之前的套餐（例如试用或免费版）。")
           : t("转账时请在附言里填写识别码。到账后（通常 1–3 个工作日）由我们确认，积分随即到账。")}
       </p>
       <div data-offline-invoice-actions className="flex flex-wrap gap-2">

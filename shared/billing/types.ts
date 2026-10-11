@@ -123,6 +123,8 @@ export type BalanceView = {
   monthly: number;
   included: number;
   purchased: number;
+  /** purchased 里还没用完、没过期的试用积分（「加购」与「试用积分」分开写；B11 通读：试用送的被写成加购，会以为被收了钱） */
+  trial?: number;
   available: number;
   overdraftLimit: number;
   usedThisPeriod: number;

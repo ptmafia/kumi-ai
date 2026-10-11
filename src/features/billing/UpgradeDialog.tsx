@@ -14,7 +14,7 @@ import { BILLING_TERMS } from "../../../shared/billing/terms";
 import { msg } from "../../../shared/i18n/index";
 import type { BillingDetails, Currency, PlanId, SubscriptionView } from "../../../shared/billing/types";
 import { billingApi, type BillingOverview, type OfflineInvoice, type PackOffer, type PlanOffer } from "./api";
-import { changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
+import { CREDITS_REFERENCE, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
 import { formatMoney } from "./format";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 
@@ -138,6 +138,7 @@ export function CreditPacksPanel({ overview, busy, onBuy, onShowPlans }: { overv
         ))}
       </div>
       <p className="m-0 text-caption text-ink-3">{t("积分用于 Kumi 模型和平台提供的执行服务；自带 API Key 的模型不扣积分。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t(CREDITS_REFERENCE)}</p>
     </div>
   );
 }
@@ -265,7 +266,14 @@ export function UpgradeDialog({
     const target = t("{plan}（{interval}）", { plan: planName(offer.id), interval: interval === "year" ? t("按年付") : t("按月付") });
     ask({
       title: when === "now" ? t("改为{plan}？", { plan: target }) : t("到期后改为{plan}？", { plan: target }),
-      description: when === "now" ? t("立即生效：按本期剩余天数补差价（用当前的付款方式扣款），积分按剩余天数补发。") : downgradeCopy(sub.periodEnd, offer),
+      description:
+        when === "now"
+          ? t("立即生效：今天扣{plan}的价格减去现在套餐本期没用完的部分（用当前的付款方式），积分按剩余天数补发；之后{every} {amount}。", {
+              plan: target,
+              every: interval === "year" ? t("billing::每年") : t("billing::每月"),
+              amount: offer.prices[interval] ? withTax(formatMoney(offer.prices[interval]!.base, overview.currency, locale()), overview.currency) : "—",
+            })
+          : downgradeCopy(sub.periodEnd, offer, { editors: sub.editors, ...(offer.prices[interval] ? { price: withTax(formatMoney(offer.prices[interval]!.base, overview.currency, locale()), overview.currency) } : {}) }),
       confirmLabel: t("确认更改"),
       tone: "primary",
       errorPrefix: t("更改套餐失败："),
@@ -307,13 +315,18 @@ export function UpgradeDialog({
 
   const sub = overview?.subscription;
   const paidPlan = sub && (sub.plan === "starter" || sub.plan === "pro") && sub.status !== "trialing";
-  const title = step.kind === "details" ? t("填写开票信息") : step.kind === "invoice" ? t("付款通知书已生成") : paidPlan ? t(BILLING_TERMS.changePlan) : t(BILLING_TERMS.upgrade);
+  const title = step.kind === "details" ? t("填写开票信息") : step.kind === "invoice" ? t("付款通知书已生成") : tab === "credits" ? t(BILLING_TERMS.buyCredits) : paidPlan ? t(BILLING_TERMS.changePlan) : t(BILLING_TERMS.upgrade);
   const description =
     step.kind === "details"
       ? t("付款通知书和发票按这里的抬头开具；抬头和税号必填。")
       : step.kind === "invoice"
         ? t("功能已经开通。请按通知书完成对公转账，到账后发放本期积分。")
-        : reason || t("选择适合团队的套餐，之后随时可以更改。");
+        : reason ||
+          (tab === "credits"
+            ? t("买的积分 12 个月内有效，先用套餐包含的，再用买的。")
+            : sub?.status === "trialing"
+              ? t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分。")
+              : t("选择适合团队的套餐，之后随时可以更改。"));
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()}>

@@ -37,7 +37,8 @@ export function sessionStatsText(runs: Run[], turns: Pick<Turn, "user">[], other
   const credits = runs.reduce((a, r) => a + (Number(r.credits) || 0), 0);
   return (
     t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
-    (stats.tokens !== null ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
+    // 用 Kumi 模型（扣积分）时写积分、不写 tokens（B11 通读：tokens 会让人以为按字收费）
+    (stats.tokens !== null && !(credits > 0) ? ` · ${formatTokens(stats.tokens)} tokens` : "") +
     (credits > 0 ? ` · ${runCreditsText(credits)}` : "") +
     (stats.cost !== null && stats.cost > 0 ? ` · $${stats.cost < 0.01 ? stats.cost.toFixed(5) : stats.cost.toFixed(3)}` : "")
   );

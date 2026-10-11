@@ -122,7 +122,8 @@ const TAG: Record<Locale, string> = { zh: "zh-CN", en: "en-US", ja: "ja-JP" };
 /** 与前端 src/features/billing/format.ts 的 formatMoney 同一规则（假结账页是服务端渲染的） */
 function formatMoneyPlain(amount: number, currency: Currency, locale: Locale): string {
   const whole = amount % MINOR[currency] === 0;
-  return new Intl.NumberFormat(TAG[locale], { style: "currency", currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(amount / MINOR[currency]);
+  const home = locale === "zh" ? "CNY" : locale === "ja" ? "JPY" : "USD";
+  return new Intl.NumberFormat(TAG[locale], { style: "currency", currency, currencyDisplay: currency === home || currency === "USD" ? "narrowSymbol" : "code", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(amount / MINOR[currency]);
 }
 
 /** /api/billing/*（B5）与 /api/admin/billing/{stripe,invoices,workspaces/:id/invoices}；处理了返回 true */

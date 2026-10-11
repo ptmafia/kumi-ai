@@ -219,7 +219,8 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
           {planLine && (
             <DropdownMenuItem data-account-plan onSelect={() => go({ name: "settings", tab: data.workspace.role === "owner" ? "billing" : "usage" })}>
               <CreditCard />
-              <span className="min-w-0 flex-1 truncate">{planLine}</span>
+              {/* 不截断：窄屏抽屉里「プロ トライアル · 残り 14 日」被截成「残り …」，剩几天正是要看的（B11 通读） */}
+              <span className="min-w-0 flex-1 break-words">{planLine}</span>
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />

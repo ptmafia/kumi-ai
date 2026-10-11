@@ -107,7 +107,7 @@ export function UsageView(p: UsageViewProps) {
         <EmptyState
           className="flex-none"
           icon={BarChart3}
-          title={p.range === "period" ? t("本周期还没有用量") : t("这段时间还没有用量")}
+          title={p.self ? (p.range === "period" ? t("你本周期还没有用量") : t("你这段时间还没有用量")) : p.range === "period" ? t("本周期还没有用量") : t("这段时间还没有用量")}
           description={p.self ? t("你和 Agent 对话、运行应用后，这里会按来源、Agent、模型列出用了多少积分。") : t("成员和 Agent 对话、运行应用或评估后，这里会列出用了多少积分。")}
         />
       )}
@@ -118,7 +118,7 @@ export function UsageView(p: UsageViewProps) {
               <TableRow>
                 <TableHead>{NAME_HEAD[by]}</TableHead>
                 <TableHead className="text-right">{t("积分")}</TableHead>
-                <TableHead className="text-right">tokens</TableHead>
+                <TableHead className="text-right">{t("usage::用量")}</TableHead>
                 <TableHead className="w-20 text-right">{t("占比")}</TableHead>
               </TableRow>
             </TableHeader>
@@ -146,6 +146,11 @@ export function UsageView(p: UsageViewProps) {
             </TableFooter>
           </Table>
         </div>
+      )}
+      {r && r.rows.length > 0 && (
+        <p className="mx-4 md:mx-8 mt-0 mb-6 max-w-2xl text-caption text-ink-3" data-usage-note>
+          {t("「用量」一列：模型调用写 tokens（模型读写的文字量），执行服务写分钟数（Agent 在云端运行代码、处理文件的时间）。自带 API Key 的调用不扣积分。每一行的积分向上取整显示，合计按实际用量算，可能比各行相加略少。")}
+        </p>
       )}
     </>
   );

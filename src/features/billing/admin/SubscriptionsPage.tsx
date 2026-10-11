@@ -47,7 +47,7 @@ export function SubscriptionsPage({ isPlatformAdmin, focusWorkspace }: { isPlatf
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader title={t("订阅")} description={t("查看和更改各工作空间的套餐，发放积分、确认到账。所有操作都要填原因，记在被操作的工作空间的操作审计里。")}>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <SearchInput className="sm:w-80" value={q} onChange={setQ} placeholder={t("搜索工作空间名称、ID 或所有者邮箱")} />
+          <SearchInput className="sm:w-96" value={q} onChange={setQ} placeholder={t("搜索工作空间名称、ID 或所有者邮箱")} />
           <FilterChips
             aria-label={t("筛选")}
             value={filter}

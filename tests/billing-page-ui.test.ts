@@ -60,12 +60,14 @@ const handlers = { primary: noop, cancel: noop, buyCredits: noop, manageMembers:
 test("当前套餐卡：五种状态 × 付款方式各一句", () => {
   const trial = planCard(sub({ status: "trialing", trialEndsAt: NOW + 9 * DAY, channel: "none", paymentMethod: null, price: null }), { now: NOW });
   assert.equal(trial.title, "专业版试用 · 还剩 9 天");
-  assert.match(trial.line, /之后改为免费版/);
+  assert.match(trial.line, /之后自动改为免费版、不会扣费/);
   const card = planCard(sub(), { now: NOW });
   assert.equal(card.title, "专业版");
   assert.equal(card.line, "按月付 · 下次付款 2026-11-11 · ¥2,999");
+  // 美元、日元价不含税（B11 通读）
+  assert.equal(planCard(sub({ price: { currency: "USD", base: 49_900, extraSeat: null } }), { now: NOW }).line, "按月付 · 下次付款 2026-11-11 · $499（不含税）");
   const offline = planCard(sub({ channel: "offline", paymentMethod: { kind: "bank_transfer" }, interval: "year", price: { currency: "CNY", base: 2_999_000, extraSeat: null } }), { now: NOW });
-  assert.equal(offline.line, "按年付 · 对公转账 · 到期 2026-11-11 · ¥29,990");
+  assert.equal(offline.line, "按年付 · 对公转账 · 到期 2026-11-11 · ¥29,990。到期前 7 天会在这里生成下一期付款通知书；要更改套餐请联系 Kumi");
   const pending = planCard(sub({ status: "pending_payment", channel: "offline" }), { now: NOW, openInvoice: invoice() });
   assert.match(pending.line, /^等待到账 · 付款通知书 KM-2610-AB12/);
   assert.match(planCard(sub({ status: "past_due" }), { now: NOW }).line, /续费扣款没有成功：请更新付款方式/);
@@ -74,7 +76,10 @@ test("当前套餐卡：五种状态 × 付款方式各一句", () => {
   assert.equal(planCard(sub({ plan: "free", channel: "none", price: null, periodEnd: null }), { now: NOW }).title, "免费版");
   assert.equal(planCard(sub({ plan: "internal" }), { now: NOW }).title, "不计费");
   const scheduled = planCard(sub({ scheduled: { plan: "starter", interval: "month", at: NOV11 } }), { now: NOW });
-  assert.match(scheduled.line, /2026-11-11 起改为入门版（按月付）/);
+  assert.equal(scheduled.line, "专业版用到 2026-11-11；之后改为入门版（按月付）");
+  // 有价目时写那天起扣多少（不写现在套餐的「下次付款」，B11 通读）
+  const withPrice = planCard(sub({ price: { currency: "USD", base: 49_900, extraSeat: null }, scheduled: { plan: "starter", interval: "month", at: NOV11 } }), { now: NOW, offers: [offer("starter")], currency: "USD" });
+  assert.match(withPrice.line, /^专业版用到 2026-11-11；之后改为入门版（按月付），每月扣 \$\d+（不含税）$/);
 });
 
 test("主按钮：免费 / 试用「升级」，付费「更改套餐」，已取消「恢复订阅」，逾期（卡）「更新付款方式」，企业版没有", () => {
@@ -194,7 +199,9 @@ test("改套餐什么时候生效与降级确认句；付款回来的提示", ()
   assert.equal(changeTiming({ plan: "starter", interval: "month" }, { plan: "pro", interval: "month" }), "now");
   assert.equal(changeTiming({ plan: "pro", interval: "month" }, { plan: "starter", interval: "month" }), "period_end");
   assert.equal(changeTiming({ plan: "pro", interval: "year" }, { plan: "pro", interval: "month" }), "period_end");
-  assert.equal(downgradeCopy(NOV11, offer("starter")), "到 2026-11-11 生效，在那之前照常使用现在的套餐。之后应用超过 5 个时不能再新建，现有的照常使用。");
+  assert.equal(downgradeCopy(NOV11, offer("starter")), "到 2026-11-11 生效，在那之前照常使用现在的套餐。之后：每月 10,000 积分、含 2 位编辑者。应用超过 5 个、场景本体超过 3 个时不能再新建，现有的照常使用。");
+  // 编辑者比新套餐多：写清保留、不能再新增（B11 通读）
+  assert.match(downgradeCopy(NOV11, offer("starter"), { editors: 6, price: "$159（不含税）" }), /之后：每月扣 \$159（不含税）、每月 10,000 积分、含 2 位编辑者。现在的 6 位编辑者都保留，但不能再把成员改成编辑者。/);
   assert.equal(checkoutResultFrom("#/settings/billing?checkout=success"), "success");
   assert.equal(checkoutResultFrom("#/settings/billing?checkout=cancel"), "cancel");
   assert.equal(checkoutResultFrom("#/settings/billing"), null);

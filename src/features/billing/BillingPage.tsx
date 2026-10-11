@@ -29,6 +29,7 @@ import {
 } from "./billingCopy";
 import { onBillingChanged } from "./billingEvents";
 import { formatMoney } from "./format";
+import { CREDITS_REFERENCE } from "./billingCopy";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 import { BillingDetailsForm, UpgradeDialog, type UpgradeTab } from "./UpgradeDialog";
 
@@ -75,7 +76,7 @@ export type BillingHandlers = {
 export function BillingSections({ overview, now = Date.now(), h, detailsEditor }: { overview: BillingOverview; now?: number; h: BillingHandlers; detailsEditor?: ReactNode }) {
   const sub = overview.subscription;
   const open = openOfflineInvoice(overview);
-  const card = planCard(sub, { now, openInvoice: open });
+  const card = planCard(sub, { now, openInvoice: open, offers: overview.plans, currency: overview.currency });
   const primary = primaryAction(sub, { openInvoice: open });
   const bal = overview.balance;
   const l = locale();
@@ -86,6 +87,9 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
   const bank = overview.payment === "bank_transfer" || (sub.paymentMethod && "kind" in sub.paymentMethod);
   const details = sub.billingDetails;
   const fmtCredits = (n: number) => n.toLocaleString(l === "zh" ? "zh-CN" : l === "ja" ? "ja-JP" : "en-US");
+  // 没带 trial 的旧数据：试用中按加购那一档都是试用积分算
+  const trial = bal ? Math.min(bal.trial ?? (sub.status === "trialing" ? bal.purchased : 0), bal.purchased) : 0;
+  const bought = bal ? Math.max(0, bal.purchased - trial) : 0;
 
   // 进度条：套餐包含剩余 / 加购剩余，按「本期总额（月额度 + 加购剩余）」算比例（整数百分比）
   const total = bal ? Math.max(bal.monthly, bal.included) + bal.purchased : 0;
@@ -158,13 +162,13 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
             </p>
             <div
               role="img"
-              aria-label={
-                bal.monthly > 0
-                  ? t("套餐包含 {a} · 加购 {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.purchased) })
-                  : sub.status === "trialing"
-                    ? t("试用积分 {n}", { n: fmtCredits(bal.purchased) })
-                    : t("加购 {n}", { n: fmtCredits(bal.purchased) })
-              }
+              aria-label={[
+                bal.monthly > 0 ? t("套餐包含 {a} / {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.monthly) }) : null,
+                bought > 0 || (bal.monthly === 0 && trial === 0) ? t("加购 {n}", { n: fmtCredits(bought) }) : null,
+                trial > 0 ? t("试用积分 {n}", { n: fmtCredits(trial) }) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2"
             >
               <span className="h-full bg-ink" style={{ width: `${pct(bal.included)}%` }} />
@@ -177,15 +181,26 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                   {t("套餐包含 {a} / {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.monthly) })}
                 </span>
               )}
-              {(bal.purchased > 0 || bal.monthly === 0) && (
+              {/* 试用送的积分与真正买的加购分开写（都记在加购那一档，B3 / B10；B11 通读：试用的被写成「加购」会以为被收了钱） */}
+              {(bought > 0 || (bal.monthly === 0 && trial === 0)) && (
                 <span>
                   <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink-3 align-middle" />
-                  {/* 试用发的积分记在加购那一档（B3 / B10），试用期间按「试用积分」说 */}
-                  {sub.status === "trialing" ? t("试用积分 {n}", { n: fmtCredits(bal.purchased) }) : t("加购 {n}", { n: fmtCredits(bal.purchased) })}
+                  {t("加购 {n}", { n: fmtCredits(bought) })}
                 </span>
               )}
-              <span>{t("本周期到 {date}，之后套餐包含的积分重新发放（不结转）", { date: formatBillingDate(bal.periodEnd) })}</span>
+              {trial > 0 && (
+                <span>
+                  <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink-3 align-middle" />
+                  {sub.trialEndsAt ? t("试用积分 {n}（{date} 失效）", { n: fmtCredits(trial), date: formatBillingDate(sub.trialEndsAt) }) : t("试用积分 {n}", { n: fmtCredits(trial) })}
+                </span>
+              )}
+              {sub.status === "trialing" ? (
+                <span>{t("试用期间用的是试用积分和加购的积分；升级后按套餐每月发放积分（不结转），加购的 12 个月内有效")}</span>
+              ) : (
+                <span>{t("本周期到 {date}，之后套餐包含的积分重新发放（不结转）", { date: formatBillingDate(bal.periodEnd) })}</span>
+              )}
             </p>
+            <p className="m-0 text-caption text-ink-3">{t(CREDITS_REFERENCE)}</p>
             {sub.plan === "free" && <p className="m-0 text-caption text-ink-3">{t("免费版不能购买积分：升级后可以购买")}</p>}
           </div>
         )}

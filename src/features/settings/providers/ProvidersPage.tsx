@@ -112,7 +112,15 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
 
   return (
     <>
-      <SettingsHeader title={t("nav::模型连接")} description={t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「基本」页签里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")} action={add} />
+      <SettingsHeader
+        title={t("nav::模型连接")}
+        description={
+          providers.some(isKumiProvider)
+            ? t("工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里添加自己的 API Key（支持 OpenAI、Anthropic 和兼容它们的服务）。")
+            : t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「基本」页签里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")
+        }
+        action={add}
+      />
       {testing && (
         <p role="status" className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">
           {t("正在测试「{name}」，一次只能测试一个连接。", { name: testing.name })}

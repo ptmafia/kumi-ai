@@ -6,6 +6,8 @@ import { displayCredits } from "../../../shared/billing/credits.ts";
 const TAG: Record<Locale, string> = { zh: "zh-CN", en: "en-US", ja: "ja-JP" };
 /** 每种货币 1 元 = 多少最小单位 */
 const MINOR: Record<Currency, number> = { CNY: 100, JPY: 1, USD: 100 };
+/** 界面语言自己的货币用窄符号（¥ / ￥ / $）；别的货币写代码（「CNY 799」「JPY 24,800」）：人民币和日元都是 ¥，日文界面里的「￥799」会被当成日元（B11 通读） */
+const HOME: Record<Locale, Currency> = { zh: "CNY", ja: "JPY", en: "USD" };
 
 /** 299900 CNY → ¥2,999；19950 CNY → ¥199.50；79800 JPY → ￥79,800（日文）；15900 USD → $159。整数金额不带小数 */
 export function formatMoney(amount: number, currency: Currency, locale: Locale): string {
@@ -14,7 +16,7 @@ export function formatMoney(amount: number, currency: Currency, locale: Locale):
   return new Intl.NumberFormat(TAG[locale], {
     style: "currency",
     currency,
-    currencyDisplay: "narrowSymbol",
+    currencyDisplay: currency === HOME[locale] || currency === "USD" ? "narrowSymbol" : "code",
     minimumFractionDigits: whole ? 0 : 2,
     maximumFractionDigits: whole ? 0 : 2,
   }).format(amount / minor);

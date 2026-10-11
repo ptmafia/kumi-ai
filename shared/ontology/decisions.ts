@@ -83,6 +83,10 @@ export function decisionKindOf(form: FormSchema, key: string): DecisionKind | un
   return METRIC_WORDS.test(`${f.title ?? ""} ${f.description ?? ""}`) ? "metric" : undefined;
 }
 
+/** 选项说明里写着「现在算不出来」（这样的选项不能推荐） */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const UNCOMPUTABLE = /(算不出|暂不可算|暂时做不到|做不出|算不了|没法算|无法计算|不能直接相除|暂时不能算|不支持跨)/;
+
 /** 只有标识、没有给人看的文字的选项（q1、cost_total）：用户看不懂（真实模型走查 10 严重 6、一般） */
 const bareIdentifier = (o: { const: string; title?: string }) => {
   const shown = (o.title ?? o.const).trim();
@@ -170,6 +174,17 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
             `这是口径题（决定指标怎么算）：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」。` +
             `如果这题不是口径题——是结构题（金额怎么存、用什么区分每一条）、处理方式题（某列导不进去怎么办）或范围题——在这题上写 "x-kumi-kind": "structure" / "handling" / "scope"，就不要求数字` +
             (step === undefined ? `；第 1 步定范围的题在表单顶层加 "x-kumi-step": 1` : ""),
+        });
+    }
+    // 口径题不能推荐现在算不出来的选项（真实模型走查 11 严重 1：「本体暂时算不出这个数」的选项被标成推荐，同一题问了 3 次）
+    if (kind === "metric" && !multi) {
+      const rec = recommendedOf(f);
+      const recOpt = opts.find((o) => o.const === rec);
+      if (recOpt?.description && UNCOMPUTABLE.test(recOpt.description))
+        out.push({
+          field: key,
+          problem: `${label}的推荐项「${recOpt.title ?? recOpt.const}」写着现在算不出来`,
+          fix: "推荐项必须是 preview_metric 算得出数的口径：把推荐改到算得出的那个选项上；算不出来的选项照样列出、说明里写「暂时做不到」和原因。分母在另一个类型上（例如「该等级在会员表里的全部人数」）时，两个类型之间有关系就算得出——先用 preview_metric 算出来（分母写另一个类型上的度量，分组用两边都有的维度），再出题",
         });
     }
     const j = jargonIn([f.title, f.description, reason, ...opts.flatMap((o) => [o.title, o.description])]);

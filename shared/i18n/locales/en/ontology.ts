@@ -2357,6 +2357,7 @@ const dict: Record<string, string> = {
   "改前改后都答不了": "Can't be answered before or after",
   "没比较：改前改后都出错了": "Not compared: both answers errored",
   "没比较：这道题没有期望值，也没有可用的评判模型": "Not compared: this question has no expected value and no judge model is available",
+  "没比较：改前改后都没算出这个指标（工具出错或没有调用）": "Not compared: neither version calculated this metric (the tool failed or wasn't called)",
   "正在比较改前改后，比较完才能发布（通常几分钟）": "Comparing before / after. You can publish once it's done (usually a few minutes)",
   "正在比较改前改后，可以照样发布": "Comparing before / after. You can still publish",
   "改了以后有 {n} 道题答错了：「{questions}」。下一步：让助手看看": "Answered wrong after the change ({n}): \"{questions}\". Next: ask the assistant to take a look",

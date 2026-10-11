@@ -137,7 +137,8 @@ export async function guard(kit: OntologyToolKit, tc: ToolContext, context: Chor
   const rt = tc.ontology;
   if (!rt) fail(403, "这个 Agent 没有绑定本体");
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
-  const bound = new Set(cfg.ontology?.ids ?? []);
+  // 基准题评估（改前改后对比）用构建助手跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
+  const bound = new Set([...(cfg.ontology?.ids ?? []), ...(tc.ontologyEval ? [tc.ontologyEval.id] : [])]);
   const units = grantingUnits(rt!, ontologyId);
   const stillBound = units.filter((u) => bound.has(u.id));
   if (!stillBound.length) fail(403, "这个 Agent 已经不再绑定本体「{name}」，请重新运行", { name: units[0]?.title ?? "" });

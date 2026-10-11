@@ -41,7 +41,7 @@ import {
 } from "../../shared/ontology/compare.ts";
 export type { CompareView };
 import type { BenchmarkCase } from "../../shared/ontology/answerability.ts";
-import type { ObservedAction } from "../../shared/eval-ui.ts";
+import { computedMetric, type UiObserved } from "../../shared/eval-ui.ts";
 import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { NameScope } from "../../shared/ontology/names.ts";
 import { ensureJob, registerJobKind, removeJob, schedulerNow } from "../engine/scheduler.ts";
@@ -157,7 +157,7 @@ function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: bo
   const score = (key: string) => scores.find((m) => m.key === key && !m.skipped && !m.error);
   const exp = c.expectedAction ? score("expected_action") : c.expectedMetrics?.length ? score("expected_metrics") : undefined;
   const mc = score("metric_consistency");
-  const ui = parse<{ actions?: ObservedAction[] } | null>(row.uiStats, null);
+  const ui = parse<UiObserved | null>(row.uiStats, null);
   const want = c.expectedAction ? c.expectedAction.action.slice(c.expectedAction.action.lastIndexOf(".") + 1) : null;
   const act = (ui?.actions ?? []).find((a) => !want || a.name.slice(a.name.lastIndexOf(".") + 1) === want) ?? ui?.actions?.[0];
   const data = parse<{ retrievalContext?: string[] }>(row.data, {});
@@ -165,6 +165,7 @@ function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: bo
     status: done ? "done" : "error",
     answerable,
     ...(exp && typeof exp.success === "boolean" ? { expected: exp.success ? "pass" : "fail" } : {}),
+    ...(exp && !c.expectedAction && c.expectedMetrics?.length ? { computed: c.expectedMetrics.some((m) => computedMetric(ui ?? undefined, m.metric)) } : {}),
     ...(mc && typeof mc.score === "number" ? { consistency: mc.score } : {}),
     ...(act ? { action: { name: act.name, ...(act.object ? { object: act.object } : {}), refused: act.refused } } : {}),
     answer: row.actualOutput ?? "",

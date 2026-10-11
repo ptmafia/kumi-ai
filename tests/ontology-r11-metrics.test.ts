@@ -173,7 +173,7 @@ test("严重 1：分母在另一个类型上（该等级在会员表里的全部
   // 分母不按期间切：会员都是 9 月以前注册的，照样算进全部人数
   assert.equal(p.result!.total.denominator, 20);
   // 对不上会员名单的流水（M2007）单独一组，标「未关联到会员」，没有分母
-  const lost = p.result!.rows.find((r: any) => r.group[level]?.unlinked);
+  const lost: any = p.result!.rows.find((r: any) => r.group[level]?.unlinked);
   assert.ok(lost, JSON.stringify(p.result!.rows));
   assert.equal(lost.group[level].title, "（未关联到会员）");
   assert.equal(lost.numerator, 399);
@@ -244,10 +244,53 @@ test("严重 6：「没有关联到会员」写成 exists(link.…)（全名、�
 
 test("一般 5：按会员等级拆时，对不上会员名单的流水标「（未关联到会员）」，并写明不是等级为空的会员", async () => {
   const p = await pv({ name: "amt", title: "订单金额", type: "simple", measure: "order_amount_earn", dimensions: [level], grains: ["month"], timezone: "Asia/Shanghai", perspective: "ours", format: "currency" }, [amountEarn], { groupBy: [level] });
-  const lost = p.result!.rows.find((r: any) => r.group[level]?.unlinked);
+  const lost: any = p.result!.rows.find((r: any) => r.group[level]?.unlinked);
   assert.equal(lost?.group[level].title, "（未关联到会员）");
   assert.equal(lost?.group[level].target, "会员");
   const warn = p.result!.warnings.map((w: any) => translate("zh", w.message, w.params)).join("\n");
   assert.match(warn, /1 条记录没有关联到「会员」.*不是某个会员的属性为空/);
   void memberNo;
+});
+
+test("严重 6：基准题评估用构建助手跑（没绑定本体），compute_metric 照样能用；期望值按指标标题写也判得出对错", async () => {
+  const evals = await import("../server/evals/service");
+  const { fakeCompleter } = await import("../server/evals/deepeval");
+  const bench = await import("../server/ontology/benchmark.ts");
+  const { EvalResults } = await import("../server/db/entities.ts");
+  evals._setCompleterForTests(async () => fakeCompleter);
+  const stop = evals.startEvalRunner();
+  bench.setBenchmarkAgentResolver(async () => agentId);
+  try {
+    await bench.saveBenchmarkQuestions(owner as never, scenario, [{ id: "q_avg", input: "普通会员 9 月人均订单金额是多少", ontologyRefs: { types: [], metrics: ["avg_per_level_member"] }, expectedMetrics: [{ metric: "人均订单金额", period: "2026-09", value: 515.38 }] }]);
+    steps = [() => call("e_cm", "compute_metric", { metric: "人均订单金额", period: SEPT, filters: { [level]: "普通" } }), () => ({ text: "普通会员 9 月人均订单金额 ¥515.38" })];
+    const { evalRunId } = await bench.runBenchmark(owner as never, scenario, { draft: false });
+    await evals._drainEvals(120_000);
+    const row = await repo(EvalResults).findOneBy({ evalRunId });
+    assert.ok(row, "有评估结果");
+    assert.doesNotMatch(errors.e_cm ?? "", /不再绑定/, errors.e_cm);
+    assert.equal(seen.e_cm?.total?.value !== undefined, true, errors.e_cm);
+    const score = JSON.parse(row!.scores).find((x: any) => x.key === "expected_metrics");
+    assert.equal(score.score, 1, row!.scores);
+  } finally {
+    stop();
+    bench.setBenchmarkAgentResolver(null);
+    evals._setCompleterForTests(undefined);
+  }
+});
+
+test("严重 6：「排除对不上会员名单的流水」写死编号被退回，给 exists(link.…) 写法；排除真实会员（测试号）照常；按关系写的一次通过", async () => {
+  const measure = (name: string, filter: string) => ({ op: "add", kind: "measure", name, value: { name, on, agg: "sum", property: pts, filter, title: "兑换积分", description: "兑换掉的积分" } });
+  steps = [
+    () => call("h_bad", "save_ontology", { target: scenario, changes: [measure("redeemed_points", `${kind} == '兑换' && !(${memberNo} in ['M3050', 'M0999', 'M2007'])`)] }),
+    () => call("h_real", "save_ontology", { target: scenario, changes: [measure("redeemed_points_x", `${kind} == '兑换' && !(${memberNo} in ['M1001'])`)] }),
+    () => call("h_ok", "save_ontology", { target: scenario, changes: [measure("redeemed_points", `${kind} == '兑换' && exists(link.${linkShort})`)] }),
+    () => ({ text: "好了" }),
+  ];
+  const s3 = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const r = await drive(await send(s3, "兑换率不算对不上会员名单的流水"));
+  assert.equal(r.run.status, "completed", r.run.error);
+  assert.match(errors.h_bad, /写死了/);
+  assert.ok(errors.h_bad.includes(`exists(link.${linkShort})`), errors.h_bad);
+  assert.ok(!seen.h_real.raw, errors.h_real);
+  assert.ok(!seen.h_ok.raw, errors.h_ok);
 });

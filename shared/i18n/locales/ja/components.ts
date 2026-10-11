@@ -92,5 +92,7 @@ const dict: Record<string, string> = {
   "字段「{key}」的推荐理由太长（最多 {n} 个字）": "項目「{key}」のおすすめの理由が長すぎます（最大 {n} 文字）",
   "字段「{key}」最多一个推荐项": "項目「{key}」のおすすめは 1 つまでです",
   "字段「{key}」的推荐项要同时是默认值（default）": "項目「{key}」のおすすめは既定値（default）にもしてください",
+  // 页面里一块渲染不出来（SectionBoundary）
+  "这部分内容显示不出来": "この部分を表示できません",
 };
 export default dict;

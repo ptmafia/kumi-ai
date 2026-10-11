@@ -2115,5 +2115,22 @@ const dict: Record<string, string> = {
   "构建进度：{line}": "Build progress: {line}",
   "绑定 / 新建": "Bind / create",
   "还没有 Agent 绑定它。选一个 Agent 或新建一个，用这里的口径回答。": "No agent is bound to it yet. Pick an agent or create one to answer with these definitions.",
+  // 写法不完整的约束：降级文案与交给构建助手修正
+  "作用的类型": "the type it applies to",
+  "检查条件": "the condition to check",
+  "违反时怎么处理（拦下或提醒）": "what happens when it's broken (block or warn)",
+  "违反时的提示": "the message shown when it's broken",
+  "这条约束写法不完整：缺少{fields}": "This rule is incomplete: missing {fields}",
+  "修正本体「{name}」（{id}）里写法不完整的约束「{constraint}」：{problem}。约束只能写保存数据时必须成立的条件；如果本意是统计时排除某些数据，改成度量的筛选条件，并删掉这条约束。": "Fix the incomplete rule \"{constraint}\" in ontology \"{name}\" ({id}): {problem}. A rule can only state a condition that must hold when data is saved; if the intent is to leave some data out of the numbers, turn it into a filter on the measure and delete this rule.",
+  "违反时怎么处理还没写清楚": "What happens when it's broken isn't set yet",
+  "违反时：还没写清楚": "If broken: not set yet",
+  "写法不完整": "Incomplete",
+  "这条约束现在不会检查数据。": "This rule doesn't check any data right now.",
+  "交给构建助手修正": "Ask the builder assistant to fix",
+  "原始写法": "Raw definition",
+  // 读取时转成说明的旧写法约束（legacy）：约束页签降级显示与交给构建助手处理
+  "旧写法，待处理": "Old format, needs attention",
+  "从旧写法的约束转来，先当说明保留：现在不会检查数据，也不会把数据排除在统计外。": "Converted from an old-format rule and kept as a note for now: it doesn't check data or leave any data out of the numbers.",
+  "处理本体「{name}」（{id}）里旧写法的规则「{text}」（说明 {guidance}）：如果本意是统计时排除某些数据，改成度量的筛选条件并删掉这条说明；如果只是给 Agent 的口径提示，保留成普通说明（去掉旧写法标记）；不需要就删掉。": "Handle the old-format rule \"{text}\" in ontology \"{name}\" ({id}) (note {guidance}): if the intent is to leave some data out of the numbers, turn it into a filter on the measure and delete this note; if it's just guidance for Agents, keep it as a regular note (drop the old-format flag); otherwise delete it.",
 };
 export default dict;

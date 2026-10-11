@@ -3,6 +3,7 @@ import { ArrowLeft, Bot, Download, FileJson, History, MoreHorizontal, Rocket, Se
 import { toast } from "sonner";
 import { api } from "@/api";
 import { ONTOLOGY_TABS, type OntologyOpen, type OntologyTab } from "@/app/routes";
+import { SectionBoundary } from "@/components/Boundary";
 import { go, replaceRoute } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -194,6 +195,8 @@ export function OntologyDetailPage({
     objects: detail.counts.objects,
   };
   const onDetail = (d: OntologyDetail) => setDetail(d);
+  /** 每个页签套一层错误边界：一块渲染不出来只换掉这一块；定义变了（助手改好、回滚）自动重新试 */
+  const sectionKey = `${tab}:${detail.data.draftHash}:${detail.data.v}`;
   const isOwner = data.workspace.role === "owner";
   /** 能上传导入的类型：这个本体里已发布的人工维护类型（你有编辑权限时） */
   const importTypes = detail.canEdit
@@ -310,98 +313,118 @@ export function OntologyDetailPage({
         <TabsContent value={tab} className="mx-4 mt-3 mb-8 flex flex-col gap-4 md:mx-8">
           {tab !== "overview" && <p className="m-0 text-caption text-ink-3">{t(ONTOLOGY_TAB_HELP[tab])}</p>}
           {tab === "overview" && (
-            <OverviewTab
-              detail={detail}
-              core={core}
-              changes={changes}
-              onStart={() => setPending("start")}
-              onImport={() => setPending("import")}
-              onVersions={() => setPending("versions")}
-              onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
-              onPublish={publishable ? () => setPending("publish") : undefined}
-              onImportData={onImportData}
-              pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={setBlocking} />}
-              blocking={blocking}
-              defaultProviderId={data.settings.defaultProviderId}
-              onBound={load}
-              openBind={openBind}
-              onBindClosed={() => setOpenBind(false)}
-              manage={
-                <>
-                  {isCore && detail.data.v > 0 && (
-                    <DriftSection
-                      detail={detail}
-                      onChanged={load}
-                      onSettings={() => settingsRoute(true)}
-                      onGrouping={() => {
-                        document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
-                        if (detail.canEdit) setGrouping(true);
-                      }}
-                    />
-                  )}
-                  {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
-                  <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />
-                </>
-              }
-            />
+            <SectionBoundary source="ontology:overview" resetKey={sectionKey}>
+              <OverviewTab
+                detail={detail}
+                core={core}
+                changes={changes}
+                onStart={() => setPending("start")}
+                onImport={() => setPending("import")}
+                onVersions={() => setPending("versions")}
+                onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
+                onPublish={publishable ? () => setPending("publish") : undefined}
+                onImportData={onImportData}
+                pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={setBlocking} />}
+                blocking={blocking}
+                defaultProviderId={data.settings.defaultProviderId}
+                onBound={load}
+                openBind={openBind}
+                onBindClosed={() => setOpenBind(false)}
+                manage={
+                  <>
+                    {isCore && detail.data.v > 0 && (
+                      <DriftSection
+                        detail={detail}
+                        onChanged={load}
+                        onSettings={() => settingsRoute(true)}
+                        onGrouping={() => {
+                          document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+                          if (detail.canEdit) setGrouping(true);
+                        }}
+                      />
+                    )}
+                    {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
+                    <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />
+                  </>
+                }
+              />
+            </SectionBoundary>
           )}
           {tab === "types" && (
-            <TypesTab
-              layer={detail.data.layer}
-              slug={detail.data.slug}
-              env={env}
-              published={detail.data.v > 0}
-              draft={detail.data.draft}
-              core={core}
-              marks={marks}
-              canEdit={detail.canEdit}
-              onStart={() => setPending("start")}
-              onImport={() => setPending("import")}
-              onViewObjects={viewObjects}
-              onImportData={onImportData}
-              typeTitle={typeTitle}
-            />
+            <SectionBoundary source="ontology:types" resetKey={sectionKey}>
+              <TypesTab
+                layer={detail.data.layer}
+                slug={detail.data.slug}
+                env={env}
+                published={detail.data.v > 0}
+                draft={detail.data.draft}
+                core={core}
+                marks={marks}
+                canEdit={detail.canEdit}
+                onStart={() => setPending("start")}
+                onImport={() => setPending("import")}
+                onViewObjects={viewObjects}
+                onImportData={onImportData}
+                typeTitle={typeTitle}
+              />
+            </SectionBoundary>
           )}
           {tab === "links" && (
-            <LinksTab
-              detail={detail}
-              core={core}
-              marks={marks}
-              people={people}
-              env={env}
-              typeTitle={typeTitle}
-              onViewObjects={viewObjects}
-              onImportData={onImportData}
-              dataType={type}
-              dataOid={oid}
-              onDataPick={(t, o) => replaceRoute(routeOf("links", { type: t, oid: o }))}
-              onOpenObject={(t, o) => go(routeOf("objects", { type: t, ...(o ? { oid: o } : {}) }))}
-            />
+            <SectionBoundary source="ontology:links" resetKey={sectionKey}>
+              <LinksTab
+                detail={detail}
+                core={core}
+                marks={marks}
+                people={people}
+                env={env}
+                typeTitle={typeTitle}
+                onViewObjects={viewObjects}
+                onImportData={onImportData}
+                dataType={type}
+                dataOid={oid}
+                onDataPick={(t, o) => replaceRoute(routeOf("links", { type: t, oid: o }))}
+                onOpenObject={(t, o) => go(routeOf("objects", { type: t, ...(o ? { oid: o } : {}) }))}
+              />
+            </SectionBoundary>
           )}
           {tab === "constraints" && (
-            <ConstraintsTab
-              def={detail.data.draft}
-              core={core}
-              marks={marks}
-              typeTitle={typeTitle}
-              ontologyRef={ref}
-              published={detail.data.v > 0}
-              onOpenObject={(type, oid) => go(routeOf("objects", { type, oid }))}
-            />
+            <SectionBoundary source="ontology:constraints" resetKey={sectionKey}>
+              <ConstraintsTab
+                def={detail.data.draft}
+                core={core}
+                marks={marks}
+                typeTitle={typeTitle}
+                ontologyRef={ref}
+                published={detail.data.v > 0}
+                ontologyName={detail.name}
+                canEdit={detail.canEdit}
+                onOpenObject={(type, oid) => go(routeOf("objects", { type, oid }))}
+              />
+            </SectionBoundary>
           )}
-          {tab === "metrics" && <MetricsTab detail={detail} core={core} marks={marks} people={people} env={env} />}
-          {tab === "actions" && <ActionsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
+          {tab === "metrics" && (
+            <SectionBoundary source="ontology:metrics" resetKey={sectionKey}>
+              <MetricsTab detail={detail} core={core} marks={marks} people={people} env={env} />
+            </SectionBoundary>
+          )}
+          {tab === "actions" && (
+            <SectionBoundary source="ontology:actions" resetKey={sectionKey}>
+              <ActionsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />
+            </SectionBoundary>
+          )}
           {tab === "objects" && (
-            <ObjectsTab
-              detail={detail}
-              core={core}
-              people={people}
-              type={type}
-              oid={oid}
-              onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type))}
-              onGoTypes={() => setTab("types")}
-              onImportData={onImportData}
-            />
+            <SectionBoundary source="ontology:objects" resetKey={sectionKey}>
+              <ObjectsTab
+                detail={detail}
+                core={core}
+                people={people}
+                type={type}
+                oid={oid}
+                onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type))}
+                onGoTypes={() => setTab("types")}
+                onImportData={onImportData}
+              />
+            </SectionBoundary>
           )}
         </TabsContent>
       </Tabs>

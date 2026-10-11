@@ -54,12 +54,12 @@ test("接通 Meta + Shopify：两个平台可用、另两个仍缺集成；Meta 
   assert.equal(await code(settingOptions(ctx, "google_customer_id")), "integration_missing");
 });
 
-test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；12 道基准问题；场景「大促复盘」草稿；不发布", async () => {
+test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；15 道基准问题（12 道问答题 + 3 道动作题）；场景「大促复盘」草稿；不发布", async () => {
   const r = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
   assert.deepEqual(r.included.sort(), ["meta", "shopify"]);
   assert.deepEqual(r.missing.map((m) => [m.platform, m.next?.kind]), [["google_ads", "build_integration"], ["ga4", "build_integration"]]);
   assert.ok(r.changes > 20);
-  assert.deepEqual(r.questions, { added: 12, total: 12 });
+  assert.deepEqual(r.questions, { added: 15, total: 15 }, "12 道问答题 + 3 道动作题（P1 E2）");
   assert.equal(r.scenario?.created, true);
   assert.equal(r.detail.data.v, 0);
   const types = r.detail.data.draft.types.map((t) => t.name);
@@ -82,11 +82,11 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
   assert.deepEqual(chk.problems.map((p) => p.code), []);
   const bs = await benchmarkStatus(ctx, "core", { draft: true });
   // GA4 还没接入：它的 2 道题「接入 GA4 后可答」，和「同意存储后可答」的 1 道一样不计入分母（主会话裁定 2026-10-11）
-  assert.equal(bs.answerability.total, 9);
+  assert.equal(bs.answerability.total, 12, "含 3 道动作题（广告活动在）");
   assert.equal(bs.answerability.excluded, 1);
   assert.equal(bs.answerability.awaitingPlatform, 2);
   assert.deepEqual(bs.answerability.byPlatform, [{ platform: "GA4", n: 2 }]);
-  assert.equal(bs.answerability.answerable, 9);
+  assert.equal(bs.answerability.answerable, 12);
   assert.ok(chk.warnings.some((w) => w.code === "benchmark_platform" && w.params?.platform === "GA4" && w.params?.n === 2));
   const r = await publish(ctx, "core");
   assert.equal(r.v, 1);
@@ -97,7 +97,7 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
 
 test("数据接入清单：按接通后能多回答的题排序——接入 GA4（2 道，用集成构建助手接入）在前；营销活动还没有数据（上传文件）；Google Ads 多不了题排在后面", async () => {
   const d = await dataAccess(ctx, "zh");
-  assert.equal(d.questions, 12);
+  assert.equal(d.questions, 15);
   const keys = d.items.map((x) => x.key);
   assert.equal(keys[0], "platform:ga4");
   const ga4 = d.items[0];

@@ -20,7 +20,8 @@ export type TemplatePlatform = {
 };
 
 /** 一道默认基准问题：题目是营销人员的原话（msg 源文案）；types / metrics 是要用的类型与指标 */
-export type TemplateQuestion = { id: string; input: string; types: string[]; metrics: string[]; needsStored?: boolean };
+/** action：动作题（P1 E2 改前改后回归动作）——期望准备的动作、对象标题（msg 源文案，按语言翻）、参数；refused = 期望被前置条件拦下 */
+export type TemplateQuestion = { id: string; input: string; types: string[]; metrics: string[]; needsStored?: boolean; action?: { action: string; object?: string; params?: Record<string, unknown>; refused?: boolean } };
 
 export type TemplateBuild = {
   /** 已就绪、要放进核心的平台 → 集成的 slug */

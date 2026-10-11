@@ -15,6 +15,7 @@ import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { openOntologyAssistant } from "./api";
 import { SectionHead } from "./parts";
 import type { OntologyDetail } from "./types";
+import type { CompareView } from "../../../shared/ontology/compare";
 
 /** GET /ontology/:id/changes（server/ontology/change-review.ts） */
 export type ChangeListView = {
@@ -28,6 +29,8 @@ export type ChangeListView = {
   pending: number;
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
+  /** 改前改后（P1 E2）：口径 / 动作分组下的一行；没有要比较的变更时 null */
+  compare?: CompareView | null;
 };
 
 /**
@@ -45,6 +48,13 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   useEffect(() => {
     void reload();
   }, [ref, detail.data.draftHash, detail.data.v]);
+  // 改前改后还在比较：每 10 秒刷新一次（后台比较完不会改草稿）
+  const comparing = !!view?.compare?.needed && (view.compare.status === null || view.compare.status === "waiting" || view.compare.status === "running");
+  useEffect(() => {
+    if (!comparing) return;
+    const id = setInterval(() => void reload(), 10_000);
+    return () => clearInterval(id);
+  }, [comparing, ref]); // eslint-disable-line react-hooks/exhaustive-deps
   const blockingCount = view?.counts.blocking ?? 0;
   useEffect(() => onBlocking?.(blockingCount), [blockingCount]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!view || (!view.groups.length && !view.review && !view.findings.length)) return null;
@@ -170,7 +180,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
           )}
         </div>
       )}
-      {view.groups.length > 0 && <OntologyChangesView data={{ ontologyId: view.id, ontologyName: view.name, layer: view.layer, target: ref, groups: view.groups, counts: view.counts }} actions={actions} />}
+      {view.groups.length > 0 && <OntologyChangesView data={{ ontologyId: view.id, ontologyName: view.name, layer: view.layer, target: ref, groups: view.groups, counts: view.counts }} actions={actions} compare={view.compare} />}
       {reviewing && <StartReviewDialog ontology={ref} title={detail.name} me={me} onClose={() => setReviewing(false)} onStarted={() => void reload()} />}
     </section>
   );

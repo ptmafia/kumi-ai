@@ -203,7 +203,7 @@ test("到点：两个评估任务只跑受影响的题，动作是记录模式�
   assert.equal(api.body.bad, true);
   assert.equal(api.body.cases.length, 2);
   const en = await app.request("/ontology/core/compare", "GET", undefined, { headers: { "accept-language": "en" } });
-  assert.equal(en.body.line, "Before / after: 1 better · 0 worse · 1 regressions");
+  assert.equal(en.body.line, "Before / after: 1 better · 0 worse · 1 regressed");
 });
 
 test("改好后重比：跑的过程中草稿又变了就作废重来；没有硬伤、变好 > 退步可以发布", async () => {

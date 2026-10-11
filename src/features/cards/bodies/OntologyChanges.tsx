@@ -13,6 +13,9 @@ import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type Cha
 import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PERIOD_OPTIONS } from "@/features/ontology/metricsModel";
+import type { CompareView } from "../../../../shared/ontology/compare";
+import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
+import { useCardEnv } from "../CardImage";
 import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, skippedOf, toggleSkip } from "./ontologyChangesModel";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
@@ -22,7 +25,11 @@ const FOLD = 6;
 
 /** 卡片正文（结果卡、评审页、本体页）：只读 */
 export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
-  return <OntologyChangesView data={card.data} />;
+  // 评审页（只读）：口径 / 动作分组下多一行改前改后（P1 E2，读当前草稿的比较）；会话里的结果卡不读
+  const env = useCardEnv();
+  const wants = !!env.readOnly && card.data.groups.some((g) => g.section === "metric" || g.section === "action");
+  const [compare] = useCompare(wants ? card.data.ontologyId : null);
+  return <OntologyChangesView data={card.data} compare={compare} />;
 }
 
 /**
@@ -30,8 +37,24 @@ export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
  * 每条有前后对比、依据（画像 / 覆盖率 / 周报列 / 预览数字），标「必须评审」「会自动应用」「需要所有者同意」与评审结论。
  * 确认卡上（args + onArgs）：每条可以取消勾选（参数 skip）；editing 时名称和业务说明可以改（修改后执行）。
  */
-export function OntologyChangesView({ data, args, editing, onArgs, actions }: { data: OntologyChangesData; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; actions?: (i: ChangeItem) => ReactNode }) {
+export function OntologyChangesView({
+  data,
+  args,
+  editing,
+  onArgs,
+  actions,
+  compare,
+}: {
+  data: OntologyChangesData;
+  args?: Record<string, unknown>;
+  editing?: boolean;
+  onArgs?: (next: Record<string, unknown>) => void;
+  actions?: (i: ChangeItem) => ReactNode;
+  /** 改前改后（P1 E2）：口径 / 动作分组（第一个）标题下多一行 */
+  compare?: CompareView | null;
+}) {
   const saved = !!data.saved;
+  const compareAt = compare?.needed ? data.groups.find((g) => g.section === "metric" || g.section === "action")?.section : undefined;
   const autoApplied = !!data.saved?.autoApplied;
   const skipped = skippedOf(args);
   return (
@@ -41,7 +64,7 @@ export function OntologyChangesView({ data, args, editing, onArgs, actions }: { 
       {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} args={args} editing={editing} onArgs={onArgs} />)}
       {data.owners?.map((p) => <OwnerBlock key={p.type} p={p} />)}
       {data.groups.map((g) => (
-        <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
+        <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} compare={g.section === compareAt ? compare : null} />
       ))}
       {data.split && (
         <section aria-label={t("拆出的核心变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
@@ -165,7 +188,7 @@ function OwnerBlock({ p }: { p: OwnerPreview }) {
   );
 }
 
-function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions }: { g: ChangeGroupView; saved: boolean; autoApplied: boolean; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; skipped: Set<number>; actions?: (i: ChangeItem) => ReactNode }) {
+function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions, compare }: { g: ChangeGroupView; saved: boolean; autoApplied: boolean; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; skipped: Set<number>; actions?: (i: ChangeItem) => ReactNode; compare?: CompareView | null }) {
   const [open, setOpen] = useState(false);
   const shown = open ? g.items : g.items.slice(0, FOLD);
   return (
@@ -174,6 +197,7 @@ function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions 
         {sectionTitle(g.section)} <span className="text-caption font-normal tabular-nums text-ink-3">{g.items.length}</span>
         <span className="text-caption font-normal break-words text-ink-3">{t(CHANGE_SECTION_HINT[g.section])}</span>
       </h4>
+      {compare && <CompareLine view={compare} />}
       <ul className="m-0 flex list-none flex-col p-0">
         {shown.map((i) => (
           <Item key={i.id} i={i} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={i.arg !== undefined && skipped.has(i.arg)} actions={actions} />

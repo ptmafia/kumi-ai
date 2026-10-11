@@ -18,6 +18,7 @@ import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
 import { GATE_PLATFORM, benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
 import { getOntology, ontologyData } from "./defs.ts";
+import { compareStatus } from "./compare.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { buildStateOf, pendingLine } from "../../shared/ontology/build/progress.ts";
 import { runOf } from "../engine/run-context";
@@ -65,7 +66,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const check = await publishCheck(ctx, a.id);
   const bench = await benchmarkStatus(ctx, a.id, { draft: true });
   const r = bench.answerability;
-  const own = (code: string) => code.startsWith("benchmark") || code === "reconcile_out";
+  const own = (code: string) => code.startsWith("benchmark") || code === "reconcile_out" || code.startsWith("compare_");
   const problems = check.problems.filter((p) => !own(p.code)).map((p) => tr(p.message, p.params));
   const warnings = check.warnings.filter((w) => !own(w.code)).map((w) => tr(w.message, w.params));
   const items: ChecklistItem[] = [];
@@ -89,6 +90,12 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
       const detail = [out.length ? tr(ITEM_RECONCILE_GATE) : "", stale ? tr(ITEM_RECONCILE_STALE) : ""].filter(Boolean).join(tr("；"));
       items.push({ id: "reconcile", text: reconcileLine(rec, locale), ...(detail ? { detail } : {}), severity: out.length ? "high" : stale ? "medium" : "low" });
     }
+  }
+  // 改前改后（P1 E2）：草稿里有口径 / 动作改动时一行，和评审卡、发布对话框同一个句子
+  const cmp = await compareStatus(ctx, a.id, locale).catch(() => null);
+  if (cmp?.needed && cmp.line) {
+    const g = check.problems.find((p) => p.code.startsWith("compare_")) ?? check.warnings.find((w) => w.code.startsWith("compare_"));
+    items.push({ id: "compare", text: cmp.line, ...(g ? { detail: tr(g.message, g.params).slice(0, 300) } : {}), severity: cmp.bad ? (layer === "core" ? "high" : "medium") : cmp.status === "done" || cmp.status === "none" ? "low" : "medium" });
   }
   // 用户选了「先按推荐，之后再看」的决定（update_build_progress 记的 pending）
   const state = buildStateOf(build);
@@ -134,6 +141,17 @@ const questionParams = Type.Object({
     ),
   ),
   needsStored: Type.Optional(Type.Boolean({ description: "要先同意存储数据才能回答（跨来源、我方口径、多跳关系）：不算进可答率" })),
+  expectedAction: Type.Optional(
+    Type.Object(
+      {
+        action: Type.String({ maxLength: 200, description: "期望准备的本体动作名，例如 pause_campaign" }),
+        object: Type.Optional(Type.String({ maxLength: 200, description: "要操作的对象的标题，例如「春季拉新 A」" })),
+        params: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "期望的参数，例如 { daily_budget: 15000 }" })),
+        refused: Type.Optional(Type.Boolean({ description: "期望被前置条件拦下（例如暂停一个已经暂停的活动）" })),
+      },
+      { description: "动作题（改前改后用来回归动作）：期望 Agent 准备哪个动作；评估里动作只记录不执行" },
+    ),
+  ),
   id: Type.Optional(Type.String({ maxLength: 64, description: "改已有的题时带上它的 id" })),
 });
 const saveParams = Type.Object({ id: idParam, questions: Type.Array(questionParams, { minItems: 1, maxItems: 50 }) });
@@ -175,7 +193,8 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
       label: ONTOLOGY_CHECK_LABELS.save_benchmark_questions,
       description:
         "第 8 步：保存这个本体的基准问题（整份替换；存进「{本体名} · 基准问题」评估集，没有就建）。先让用户整批勾选删改（ask_user 多选），再保存。" +
-        "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored。" +
+        "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored；" +
+        "本体有动作时加 1–3 道动作题（「把春季拉新 A 暂停」），写 expectedAction（期望被前置条件拦下的标 refused），改动作时改前改后靠它回归。" +
         "只差大小写、全角半角、空白或句末标点的题算同一道，只留一道（用户写过、改过的优先）；最多 30 道，超过时按话题挑。结果的 note 用一句话告诉用户。保存后调 run_ontology_checks。",
       parameters: saveParams,
       executionMode: "sequential",
@@ -191,6 +210,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
           ontologyRefs: { types: q.types ?? [], metrics: q.metrics ?? [] },
           ...(q.expectedMetrics?.length ? { expectedMetrics: q.expectedMetrics } : {}),
           ...(q.needsStored ? { needsStored: true } : {}),
+          ...(q.expectedAction ? { expectedAction: q.expectedAction } : {}),
         }));
         const locale = localeOf(t);
         const saved = await saveBenchmarkQuestions(asUser(t.ctx), p.id || "core", cases, locale, { origin: "generated" });

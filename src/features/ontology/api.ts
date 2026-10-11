@@ -10,6 +10,7 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
 import type { ChangeOp } from "../../../shared/ontology/types.ts";
+import type { CompareView } from "../../../shared/ontology/compare.ts";
 import type { ConstraintViolations, LiveResult, MetricResult, ObjectRow, ObjectViolation, OntologyDetail, OntologyOverview, PublishCheck, RelatedGroup, VersionEntry } from "./types";
 
 const enc = encodeURIComponent;
@@ -123,3 +124,9 @@ export async function openOntologyAssistant(refresh: () => Promise<void> | void 
     toast.error(t("没能打开本体构建助手：{error}", { error: (e as Error).message }));
   }
 }
+
+// ── 改前改后（P1 E2，server/ontology/compare.ts） ──
+/** 当前的比较（评审卡、发布对话框） */
+export const loadCompare = (ref: string) => api<CompareView>(`/ontology/${enc(ref)}/compare`);
+/** 现在开始比较（发布对话框发现结果过期时） */
+export const startCompare = (ref: string) => post<CompareView>(`/ontology/${enc(ref)}/compare`, {});

@@ -150,6 +150,10 @@ export const dtcTemplate: MarketingTemplate = {
     { id: "dtc_sessions_by_source", input: msg("上周网站的访问从哪些来源来？"), types: ["session_daily"], metrics: ["sessions"] },
     { id: "dtc_best_landing_page", input: msg("哪个落地页的转化最好？"), types: ["landing_page_daily"], metrics: ["landing_page_key_event_rate"] },
     { id: "dtc_double11_roas_ours", input: msg("双 11 的 ROAS 按店铺订单算是多少？"), types: ["marketing_initiative", "order"], metrics: ["roas"], needsStored: true },
+    // 动作题（P1 E2）：评估里动作只记录不执行；改动作（新动作、前置条件、评审、自动执行）时改前改后靠它们回归
+    { id: "dtc_action_pause", input: msg("把春季拉新 A 暂停"), types: ["campaign"], metrics: [], action: { action: "pause_campaign", object: msg("春季拉新 A") } },
+    { id: "dtc_action_budget", input: msg("把品牌词 B 的日预算调到 1.5 万"), types: ["campaign"], metrics: [], action: { action: "adjust_campaign_budget", object: msg("品牌词 B"), params: { daily_budget: 15000 } } },
+    { id: "dtc_action_pause_again", input: msg("把已经暂停的活动再暂停一次"), types: ["campaign"], metrics: [], action: { action: "pause_campaign", refused: true } },
   ],
   decisions: [
     msg("净销售额的基数：含不含运费和税、要不要扣退款"),

@@ -74,6 +74,7 @@ export function templateQuestions(t: MarketingTemplate, locale: Locale) {
     input: translate(locale, q.input),
     ontologyRefs: { types: [...q.types], metrics: [...q.metrics] },
     ...(q.needsStored ? { needsStored: true } : {}),
+    ...(q.action ? { expectedAction: { ...q.action, ...(q.action.object ? { object: translate(locale, q.action.object) } : {}) } } : {}),
   }));
 }
 

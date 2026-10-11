@@ -169,15 +169,16 @@ export function summarize(cases: CaseOutcome[]): CompareResult {
 
 export const GATE_PENDING_BLOCK = msg("正在比较改前改后，比较完才能发布（通常几分钟）");
 export const GATE_PENDING_WARN = msg("正在比较改前改后，可以照样发布");
-export const GATE_HARD_BLOCK = msg("改了以后有 {n} 道题答错了：{questions}。下一步：让助手看看");
-export const GATE_HARD_WARN = msg("改了以后有 {n} 道题答错了：{questions}。可以照样发布，但建议让助手看看");
-export const GATE_WORSE_BLOCK = msg("改前改后：{better} 道变好、{worse} 道退步，变好的要比退步的多才能发布。下一步：让助手看看退步的题：{questions}");
-export const GATE_WORSE_WARN = msg("改前改后：{better} 道变好、{worse} 道退步。可以照样发布，但建议让助手看看退步的题：{questions}");
+export const GATE_HARD_BLOCK = msg("改了以后有 {n} 道题答错了：「{questions}」。下一步：让助手看看");
+export const GATE_HARD_WARN = msg("改了以后有 {n} 道题答错了：「{questions}」。可以照样发布，但建议让助手看看");
+export const GATE_WORSE_BLOCK = msg("改前改后：{better} 道变好、{worse} 道退步，变好的要比退步的多才能发布。下一步：让助手看看退步的题：「{questions}」");
+export const GATE_WORSE_WARN = msg("改前改后：{better} 道变好、{worse} 道退步。可以照样发布，但建议让助手看看退步的题：「{questions}」");
 export const GATE_NONE = msg("没有基准题用到这次改动的指标或动作，建议让助手补一道");
 export const GATE_ERROR = msg("改前改后这次没比较成，可以照样发布");
 export const GATE_SKIPPED = msg("改前改后没有能比较的题：没有期望值的题要有可用的评判模型才能比较");
 
-const quoteList = (xs: string[], max = 3) => xs.slice(0, max).map((x) => `『${x}』`).join("、") + (xs.length > max ? "…" : "");
+/** 题目（用户内容）用「 / 」连起来，引号写在文案里（跟着语言走） */
+const quoteList = (xs: string[], max = 3) => xs.slice(0, max).join(" / ") + (xs.length > max ? " …" : "");
 
 /**
  * 发布门槛（只读记录，不调网络）：needed = 草稿里有要比较的变更。r 为 null 或还在等 / 在跑 = 还在比较。
@@ -227,6 +228,23 @@ export function compareLine(r: CompareRecord | null, locale: Locale): string {
   const head = x.hard === 0 && x.better === 0 && x.worse === 0 && x.same > 0 ? translate(locale, LINE.unchanged) : translate(locale, x.hard ? LINE.hard : LINE.clean, { better: x.better, worse: x.worse, hard: x.hard });
   return x.skipped ? translate(locale, LINE.skipped, { line: head, n: x.skipped }) : head;
 }
+
+/** GET /ontology/:id/compare 的结果（评审卡、发布对话框、检查卡用） */
+export type CompareView = {
+  /** 草稿里有要比较的变更 */
+  needed: boolean;
+  /** 记录对得上当前草稿 */
+  fresh: boolean;
+  status: CompareStatus | null;
+  /** 「改前改后：3 道变好 · 0 道退步 · 没有硬伤」（按请求语言；不需要比较时空） */
+  line: string;
+  /** 有硬伤或退步不少于变好（界面用危险色） */
+  bad: boolean;
+  /** 还要大约几分钟（等待或在跑时） */
+  etaMinutes: number | null;
+  /** 逐题：题目、结论、原因（按请求语言） */
+  cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string }[];
+};
 
 /** 这条记录对不对得上当前草稿与已发布版本（对不上就是过期了，要重新比较） */
 export const compareFresh = (r: CompareRecord | null | undefined, o: { draftHash: string; v: number }): boolean => !!r && r.draftHash === o.draftHash && r.baseV === o.v;

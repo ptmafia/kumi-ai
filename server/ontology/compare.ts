@@ -37,7 +37,9 @@ import {
   type CaseOutcome,
   type CaseSide,
   type CompareRecord,
+  type CompareView,
 } from "../../shared/ontology/compare.ts";
+export type { CompareView };
 import type { BenchmarkCase } from "../../shared/ontology/answerability.ts";
 import type { ObservedAction } from "../../shared/eval-ui.ts";
 import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
@@ -45,7 +47,7 @@ import type { NameScope } from "../../shared/ontology/names.ts";
 import { ensureJob, registerJobKind, removeJob, schedulerNow } from "../engine/scheduler.ts";
 import { coreRow, getOntology, lockOntology, ontologyData, publishedOf, resolveOntologyId, writeOntology } from "./defs.ts";
 import { casesOf, checkAnswerability, runBenchmark } from "./benchmark.ts";
-import { registerPublishCheck, type PublishCheckInput } from "./publish.ts";
+import { registerPublishCheck, type PublishCheckInput, type PublishCheckResult } from "./publish.ts";
 
 export const COMPARE_JOB = "ontology_compare";
 /** 跑的时候多久看一次两个评估任务 */
@@ -305,21 +307,6 @@ registerJobKind(COMPARE_JOB, {
 
 // ── 读 ──
 
-export type CompareView = {
-  /** 草稿里有要比较的变更 */
-  needed: boolean;
-  /** 记录对得上当前草稿 */
-  fresh: boolean;
-  status: CompareRecord["status"] | null;
-  /** 「改前改后：3 道变好 · 0 道退步 · 没有硬伤」（按请求语言；没有记录时空） */
-  line: string;
-  /** 有硬伤或退步（界面用危险色） */
-  bad: boolean;
-  /** 还要大约几分钟（等待或在跑时） */
-  etaMinutes: number | null;
-  /** 逐题：题目、结论、原因（按请求语言） */
-  cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string }[];
-};
 
 /**
  * 当前有效的记录：对得上当前草稿的那条；对不上（还没排上或过期）时，没有受影响的题算 none，没有可用的评判模型（评估跑不起来）算 error，
@@ -366,7 +353,7 @@ export async function compareStatus(ctx: Context, ref: string, locale: Locale): 
 // ── 发布检查 ──
 
 /** 发布检查（只读数据库）：要比较而结果对不上当前草稿 → 还在比较；其余按 compareGate。场景只提醒 */
-export async function compareCheck(input: PublishCheckInput): Promise<{ problems?: ReturnType<typeof compareGate>["issue"][]; warnings?: ReturnType<typeof compareGate>["issue"][] } | void> {
+export async function compareCheck(input: PublishCheckInput): Promise<PublishCheckResult | void> {
   if (input.kind !== "publish") return;
   const sys = sysOf(input.ctx.workspaceId);
   const s = await stateOf(sys, input.ontology.id).catch(() => null);
@@ -378,7 +365,7 @@ export async function compareCheck(input: PublishCheckInput): Promise<{ problems
   if (!g.issue) return;
   return g.block ? { problems: [g.issue] } : { warnings: [g.issue] };
 }
-registerPublishCheck(compareCheck as (input: PublishCheckInput) => Promise<void>);
+registerPublishCheck(compareCheck);
 
 // ── 接口 ──
 

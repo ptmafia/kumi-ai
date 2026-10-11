@@ -266,12 +266,15 @@ export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: u
   const setId = await ensureBenchmarkSet(ctx, ref, locale);
   const { getEvalSet, saveEvalSetCases } = await import("../evals/service.ts");
   const current: BenchmarkCase[] = (await getEvalSet(ctx, setId)).data.cases ?? [];
-  const before = new Map(current.map((c) => [c.id, c.origin]));
+  const before = new Map(current.map((c) => [c.id, c]));
   const withOrigin = cases.map((c) => {
     if (!c || typeof c !== "object") return c as BenchmarkCase;
     const x = c as BenchmarkCase;
-    const origin = x.origin ?? (typeof x.id === "string" ? before.get(x.id) : undefined) ?? o.origin;
-    return (origin ? { ...x, origin } : x) as BenchmarkCase;
+    const prev = typeof x.id === "string" ? before.get(x.id) : undefined;
+    const origin = x.origin ?? prev?.origin ?? o.origin;
+    // 动作题（P1 E2）：同 id 的题重写时没带期望动作就沿用原来的（构建助手整份重写不会把它丢掉）
+    const expectedAction = x.expectedAction ?? prev?.expectedAction;
+    return { ...x, ...(origin ? { origin } : {}), ...(expectedAction ? { expectedAction } : {}) } as BenchmarkCase;
   });
   const { kept, removed } = dedupeCases(withOrigin);
   const picked = pickDiverse(kept, BENCHMARK_MAX);

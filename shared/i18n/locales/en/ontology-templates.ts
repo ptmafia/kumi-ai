@@ -216,5 +216,11 @@ const dict: Record<string, string> = {
   "本月花费已经到预算 80% 的营销活动。": "Marketing initiatives that have spent 80% of their budget this month.",
   "未归组的新活动": "New ungrouped campaigns",
   "最近 7 天有花费、但还没归到任何营销活动的广告活动：不归组就算不进营销活动的花费和 ROAS。": "Campaigns with spend in the last 7 days that aren't in any marketing initiative yet: until grouped, they don't count toward an initiative's spend and ROAS.",
+  // ── 动作题（P1 E2） ──
+  "把春季拉新 A 暂停": "Pause Spring Prospecting A",
+  "春季拉新 A": "Spring Prospecting A",
+  "把品牌词 B 的日预算调到 1.5 万": "Set Brand Keywords B's daily budget to 15,000",
+  "品牌词 B": "Brand Keywords B",
+  "把已经暂停的活动再暂停一次": "Pause a campaign that's already paused",
 };
 export default dict;

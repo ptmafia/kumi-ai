@@ -16,7 +16,7 @@ export function agentCapabilities(agent: Resource<AgentConfig>) {
 
 type OntologySummaryData = { layer?: "core" | "scenario"; v?: number };
 /**
- * 会话页头小卡片里的一行「本体：大促复盘 v3 · 共享核心 v7 · 实时查询」：绑定的本体（场景在前）与版本；只绑了场景时补上它依赖的共享核心；
+ * 会话页头小卡片里的一行「本体：大促复盘 v3 · 公共本体 v7 · 实时查询」：绑定的本体（场景在前）与版本；只绑了场景时补上它依赖的公共本体；
  * 没发布的写「未发布」（运行时不提供）。没有绑定返回 null。资源表里是本体摘要（server/resource-summary.ts）。
  */
 export function agentOntologyLine(agent: Resource<AgentConfig>, resources: Resource[]): string | null {

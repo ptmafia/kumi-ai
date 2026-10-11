@@ -33,9 +33,9 @@ export type ExprCheck = (src: string, scope: ExprCheckScope, expect?: "boolean" 
 
 export type ValidateOptions = {
   layer: Layer;
-  /** 核心固定 "core" */
+  /** 公共本体固定 "core" */
   slug: string;
-  /** 场景校验时传核心的已发布定义 */
+  /** 场景校验时传公共本体的已发布定义 */
   core?: OntologyDef | null;
   /** 表达式检查（传 expr.ts 的 lintExpr） */
   checkExpr?: ExprCheck;
@@ -77,12 +77,12 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   };
   const typeOf = (name: string) => findType(def, scope, name);
   const typePath = (t: string) => `types.${t}`;
-  /** 引用的类型找不到；没写类型名时说清是哪一条缺（missing：「约束「x」没写作用于哪个类型」之类的源文案，参数 name 是那一条的名字） */
+  /** 引用的类型找不到；没写类型名时说清是哪一条缺（missing：「验证规则「x」没写作用于哪个类型」之类的源文案，参数 name 是那一条的名字） */
   const unknownType = (name: string | undefined, path: string, missing?: { message: string; name: string }) => {
     if (typeof name !== "string" || !name) return add("missing_type", path, missing?.message ?? msg("「{name}」没写作用于哪个类型"), { name: missing?.name ?? path });
-    add("unknown_type", path, msg("找不到类型「{name}」（场景里用核心类型要先在 uses 里引用）"), { name });
+    add("unknown_type", path, msg("找不到类型「{name}」（场景里用公共类型要先在 uses 里引用）"), { name });
   };
-  /** 类型的全部属性（场景里引用核心类型时加上本场景对它的扩展） */
+  /** 类型的全部属性（场景里引用公共类型时加上本场景对它的扩展） */
   const propsOf = (t: ObjectTypeDef): PropertyDef[] => {
     const ext = layer === "scenario" ? (def.extends?.[t.name]?.properties ?? []) : [];
     return [...t.properties.filter((p) => !p.retired), ...ext.filter((p) => !p.retired)];
@@ -102,9 +102,9 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
 
   if (layer === "scenario" && !isValidSlug(slug)) add("bad_slug", "slug", msg("场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字"), { slug });
   if (layer === "core") {
-    if ((def.uses?.length ?? 0) > 0 || Object.keys(def.extends ?? {}).length > 0) add("core_scenario_fields", "uses", msg("共享核心不能有 uses 或 extends，这两项只用在场景里"));
+    if ((def.uses?.length ?? 0) > 0 || Object.keys(def.extends ?? {}).length > 0) add("core_scenario_fields", "uses", msg("公共本体不能有 uses 或 extends，这两项只用在场景里"));
   } else {
-    if ((def.identityRules?.length ?? 0) > 0) add("identity_core_only", "identityRules", msg("ID 映射规则只能写在共享核心"));
+    if ((def.identityRules?.length ?? 0) > 0) add("identity_core_only", "identityRules", msg("ID 映射规则只能写在公共本体"));
     for (const u of def.uses ?? []) if (!opts.core?.types.some((t) => t.name === u)) unknownType(u, `uses.${u}`);
   }
 
@@ -113,11 +113,11 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   for (const t of def.types) {
     const p0 = typePath(t.name);
     checkName(t.name, p0);
-    if (layer === "scenario" && t.origin === "source") add("scenario_source", p0, msg("场景里不能定义来自集成的类型：「{type}」要放进共享核心"), { type: t.name });
+    if (layer === "scenario" && t.origin === "source") add("scenario_source", p0, msg("场景里不能定义来自集成的类型：「{type}」要放进公共本体"), { type: t.name });
     validateProperties(t.properties, `${p0}.properties`);
     const names = new Set(t.properties.filter((p) => !p.retired).map((p) => p.name));
     const isAuto = t.primaryKey.length === 1 && t.primaryKey[0] === AUTO_KEY;
-    if (isAuto && t.origin !== "native") add("pk_auto", `${p0}.primaryKey`, msg("只有人工维护的类型才能用自动主键（_auto）"));
+    if (isAuto && t.origin !== "native") add("pk_auto", `${p0}.primaryKey`, msg("只有团队维护的类型才能用自动主键（_auto）"));
     if (t.primaryKey.length < 1 || t.primaryKey.length > 3) add("pk_count", `${p0}.primaryKey`, msg("类型「{type}」的主键要有 1–3 个属性"), { type: t.name });
     else if (!isAuto) for (const k of t.primaryKey) if (!names.has(k)) add("pk_missing", `${p0}.primaryKey`, msg("类型「{type}」的主键「{name}」不是它的属性"), { type: t.name, name: k });
     if (!names.has(t.titleProperty) && !SYS.has(t.titleProperty)) add("title_missing", `${p0}.titleProperty`, msg("类型「{type}」的标题属性「{name}」不是它的属性"), { type: t.name, name: t.titleProperty });
@@ -128,13 +128,13 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     }
     for (const group of t.uniques ?? []) for (const n of group) if (!names.has(n)) add("unique_missing", `${p0}.uniques`, msg("类型「{type}」的组合唯一里没有属性「{name}」"), { type: t.name, name: n });
     const demand = slotDemand(t);
-    if (demand.u > SLOT_LIMITS.u) add("too_many_uniques", `${p0}.uniques`, msg("类型「{type}」的唯一约束最多 {n} 个（属性上的唯一与组合唯一合计）"), { type: t.name, n: SLOT_LIMITS.u });
+    if (demand.u > SLOT_LIMITS.u) add("too_many_uniques", `${p0}.uniques`, msg("类型「{type}」的唯一键最多 {n} 个（属性上的唯一与组合唯一合计）"), { type: t.name, n: SLOT_LIMITS.u });
     if (demand.t > SLOT_LIMITS.t) add("too_many_indexes", `${p0}.properties`, msg("类型「{type}」的文本索引属性最多 {n} 个"), { type: t.name, n: SLOT_LIMITS.t });
     if (demand.n > SLOT_LIMITS.n) add("too_many_indexes", `${p0}.properties`, msg("类型「{type}」的数值索引属性最多 {n} 个"), { type: t.name, n: SLOT_LIMITS.n });
     if (demand.d > SLOT_LIMITS.d) add("too_many_indexes", `${p0}.properties`, msg("类型「{type}」的时间索引属性最多 {n} 个（事件的时间属性占一个）"), { type: t.name, n: SLOT_LIMITS.d });
 
-    // 来源与存储（P0：来源类型只能实时；人工维护的类型不能含个人信息）
-    if (t.origin === "native" && (t.sources?.length ?? 0) > 0) add("native_sources", `${p0}.sources`, msg("人工维护的类型「{type}」不能有来源绑定"), { type: t.name });
+    // 来源与存储（P0：来源类型只能实时；团队维护的类型不能含个人信息）
+    if (t.origin === "native" && (t.sources?.length ?? 0) > 0) add("native_sources", `${p0}.sources`, msg("团队维护的类型「{type}」不能有来源绑定"), { type: t.name });
     if (t.origin === "source") {
       if (!t.sources?.length && layer === "core") add("source_required", `${p0}.sources`, msg("来自集成的类型「{type}」至少要有一个来源"), { type: t.name });
       if (t.storage === "stored") add("stored_unavailable", `${p0}.storage`, msg("同步与存储同意还没开放，这个类型先按实时查询"));
@@ -142,7 +142,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (t.origin === "native")
       for (const p of t.properties)
         if (!p.retired && (p.pii === "contact" || p.pii === "personal") && !opts.piiConsented?.(t.name, p.name))
-          add("native_pii", `${p0}.properties.${p.name}`, msg("人工维护的类型「{type}」有个人信息属性「{name}」：要工作空间所有者先同意保存"), { type: t.name, name: p.name });
+          add("native_pii", `${p0}.properties.${p.name}`, msg("团队维护的类型「{type}」有个人信息属性「{name}」：要工作空间所有者先同意保存"), { type: t.name, name: p.name });
     const ids = new Set<string>();
     for (const s of t.sources ?? []) {
       const sp = `${p0}.sources.${s.id}`;
@@ -178,12 +178,12 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       const p0 = `extends.${coreType}`;
       const ct = opts.core?.types.find((t) => t.name === coreType);
       if (!(def.uses ?? []).includes(coreType) || !ct) {
-        add("extends_uses", p0, msg("场景扩展的「{type}」要先在 uses 里引用核心类型"), { type: coreType });
+        add("extends_uses", p0, msg("场景扩展的「{type}」要先在 uses 里引用公共类型"), { type: coreType });
         continue;
       }
       validateProperties(ext.properties, `${p0}.properties`);
       for (const p of ext.properties)
-        if (ct.properties.some((c) => c.name === p.name)) add("extension_clash", `${p0}.properties.${p.name}`, msg("扩展属性「{name}」和核心类型「{type}」的属性重名"), { name: p.name, type: coreType });
+        if (ct.properties.some((c) => c.name === p.name)) add("extension_clash", `${p0}.properties.${p.name}`, msg("扩展属性「{name}」和公共类型「{type}」的属性重名"), { name: p.name, type: coreType });
     }
   }
 
@@ -206,24 +206,24 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     }
   }
 
-  // ── 约束、说明、分组规则 ──
+  // ── 验证规则、说明、分组规则 ──
   checkDuplicates(def.constraints.map((c) => c.name), "constraints");
   for (const c of def.constraints) {
     const p0 = `constraints.${c.name}`;
     checkName(c.name, p0);
     const t = typeOf(c.on);
     if (!t) {
-      unknownType(c.on, `${p0}.on`, { message: msg("约束「{name}」没写作用于哪个类型（on）"), name: c.name });
+      unknownType(c.on, `${p0}.on`, { message: msg("验证规则「{name}」没写作用于哪个类型（on）"), name: c.name });
       continue;
     }
     if (layer === "scenario" && resolveName(def, scope, c.on)?.layer === "core") {
-      // 场景约束只能作用于场景类型或扩展属性：核心类型上的约束只能用扩展属性（和场景关系）
+      // 场景验证规则只能作用于场景类型或扩展属性：公共类型上的验证规则只能用扩展属性（和场景关系）
       const ext = new Set((def.extends?.[t.name]?.properties ?? []).map((p) => p.name));
       const coreProps = new Set(t.properties.map((p) => p.name));
       for (const id of identifiersIn(c.check)) {
         const local = id.replace(/^(this|old)\./, "");
         if (coreProps.has(local) && !ext.has(local)) {
-          add("scenario_constraint", `${p0}.check`, msg("场景约束「{name}」只能作用于场景类型或扩展属性，不能用核心属性「{prop}」"), { name: c.name, prop: local });
+          add("scenario_constraint", `${p0}.check`, msg("场景验证规则「{name}」只能作用于场景类型或扩展属性，不能用公共属性「{prop}」"), { name: c.name, prop: local });
           break;
         }
       }
@@ -234,7 +234,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   for (const g of def.guidance) {
     const p0 = `guidance.${g.name}`;
     checkName(g.name, p0);
-    if (g.text.length > GUIDANCE_MAX) add("guidance_long", p0, msg("说明「{name}」不能超过 {n} 个字"), { name: g.name, n: GUIDANCE_MAX });
+    if (g.text.length > GUIDANCE_MAX) add("guidance_long", p0, msg("AI 指令「{name}」不能超过 {n} 个字"), { name: g.name, n: GUIDANCE_MAX });
     if (g.on && !typeOf(g.on)) unknownType(g.on, `${p0}.on`);
   }
   checkDuplicates((def.groupingRules ?? []).map((g) => g.name), "groupingRules");
@@ -246,7 +246,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       add("unknown_link", `${p0}.link`, msg("找不到关系「{name}」"), { name: g.link });
       continue;
     }
-    if (l.basis !== "manual") add("grouping_manual", `${p0}.link`, msg("分组规则「{name}」要用一条人工关系"), { name: g.name });
+    if (l.basis !== "manual") add("grouping_manual", `${p0}.link`, msg("分组规则「{name}」要用一条手动关联"), { name: g.name });
     const target = typeOf(g.target.type);
     if (!target) unknownType(g.target?.type, `${p0}.target`, { message: msg("分组规则「{name}」没写归到哪个类型（target.type）"), name: g.name });
     const ends = [typeOf(l.from), typeOf(l.to)];
@@ -277,7 +277,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
    */
   function segmentWhere(g: NonNullable<OntologyDef["segments"]>[number], t: ObjectTypeDef, p0: string) {
     const ownMetrics = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
-    // 场景里能用的核心指标：和运行时、可答性同一套范围（shared/ontology/scope.ts：显式复用的 + 度量全落在 uses 引用的核心类型上的）
+    // 场景里能用的公共指标：和运行时、可答性同一套范围（shared/ontology/scope.ts：显式复用的 + 度量全落在 uses 引用的公共类型上的）
     const inScope = layer === "scenario" ? coreMetricsInScope(def, opts.core) : new Set<string>();
     const coreMetricDefs = ((opts.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => inScope.has(m.name));
     const usable = [...ownMetrics, ...coreMetricDefs];
@@ -353,7 +353,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   const coreMetrics = (opts.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[];
   for (const m of def.metrics) {
     if (isMetricReuse(m)) {
-      if (layer === "core") add("reuse_core", `metrics.${m.reuse}`, msg("只有场景才能复用核心指标"));
+      if (layer === "core") add("reuse_core", `metrics.${m.reuse}`, msg("只有场景才能复用公共指标"));
       else if (!coreMetrics.some((c) => c.name === m.reuse)) add("unknown_metric", `metrics.${m.reuse}`, msg("找不到指标「{name}」"), { name: m.reuse });
       continue;
     }
@@ -362,10 +362,10 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (layer === "scenario") {
       const local = parseName(m.name).scope === slug ? parseName(m.name).local : m.name;
       if (coreMetrics.some((c) => c.name === local) && m.overrides !== local)
-        add("metric_clash", p0, msg("场景指标「{name}」和核心指标同名：复用核心指标（reuse），或写 overrides 和 reason 声明场景口径"), { name: local });
+        add("metric_clash", p0, msg("场景指标「{name}」和公共指标同名：复用公共指标（reuse），或写 overrides 和 reason 声明场景口径"), { name: local });
       if (m.overrides && !coreMetrics.some((c) => c.name === m.overrides)) add("unknown_metric", `${p0}.overrides`, msg("找不到指标「{name}」"), { name: m.overrides });
     } else if (m.overrides) add("unknown_metric", `${p0}.overrides`, msg("找不到指标「{name}」"), { name: m.overrides });
-    if (m.overrides && !m.reason?.trim()) add("override_reason", p0, msg("指标「{name}」覆盖核心口径，要写原因（reason）"), { name: m.name });
+    if (m.overrides && !m.reason?.trim()) add("override_reason", p0, msg("指标「{name}」覆盖公共本体口径，要写原因（reason）"), { name: m.name });
     if (m.variantOf) {
       if (!resolveName(def, scope, m.variantOf, "metric")) add("unknown_metric", `${p0}.variantOf`, msg("找不到指标「{name}」"), { name: m.variantOf });
       if (!m.variantLabel?.trim() || !m.reason?.trim()) add("variant_fields", p0, msg("指标「{name}」是「{base}」的另一个口径，要写口径标签（variantLabel）和原因（reason）"), { name: m.name, base: m.variantOf });
@@ -397,8 +397,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     const t = a.on ? typeOf(a.on) : undefined;
     if (a.on && !t) unknownType(a.on, `${p0}.on`);
     if (!a.on && a.op !== "create") add("action_on", p0, msg("动作「{name}」要指定作用的类型"), { name: a.name });
-    // 内部动作只能改人工维护的类型；集成动作（P1 §A.3）经集成改平台，可以作用在来源类型上，只做 update
-    if (a.kind !== "integration" && t && t.origin !== "native") add("action_native", p0, msg("动作「{name}」只能改人工维护的类型"), { name: a.name });
+    // 内部动作只能改团队维护的类型；集成动作（P1 §A.3）经集成改平台，可以作用在来源类型上，只做 update
+    if (a.kind !== "integration" && t && t.origin !== "native") add("action_native", p0, msg("动作「{name}」只能改团队维护的类型"), { name: a.name });
     if (a.kind === "integration") {
       if (a.op !== "update") add("action_integration_op", `${p0}.op`, msg("集成动作「{name}」只能修改一个对象（op 写 update）"), { name: a.name });
       if (!a.integration?.length) add("action_integration", `${p0}.integration`, msg("集成动作「{name}」至少要绑定一个标准写动作"), { name: a.name });
@@ -414,7 +414,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       add("action_inverse", `${p0}.inverse`, msg("动作「{name}」的反向动作「{inverse}」不在本体里"), { name: a.name, inverse: a.inverse });
     if (a.op === "link" || a.op === "unlink") {
       const l = a.link ? def.links.find((x) => x.name === a.link || scopedName(layer, slug, x.name) === scopedName(layer, slug, a.link!)) : undefined;
-      if (!l || l.basis !== "manual") add("action_link", `${p0}.link`, msg("动作「{name}」要指定一条人工关系"), { name: a.name });
+      if (!l || l.basis !== "manual") add("action_link", `${p0}.link`, msg("动作「{name}」要指定一条手动关联"), { name: a.name });
     }
     if (a.parameters.type !== "object") add("action_params", `${p0}.parameters`, msg("动作「{name}」的参数要是 JSON Schema 对象（type: object）"), { name: a.name });
     if (t) {

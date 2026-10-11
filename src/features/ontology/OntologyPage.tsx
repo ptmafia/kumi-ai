@@ -12,7 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
 import { loadOntology, loadOverview, openOntologyAssistant, openScratchAssistant } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
@@ -25,8 +25,8 @@ import { ONTOLOGY_TAB_HELP } from "./tabs";
 import type { OntologyDetail, OntologyOverview, OntologySummary, Person } from "./types";
 
 /**
- * 本体总览 #/ontology（设计 §5.0，计划 M1-9）：上面是共享核心卡，下面是场景列表（搜索、「我的」）。
- * 核心还是空的时只有一个主按钮「用营销起步模板开始」；成员看到「请编辑者搭建本体」。核心在回收站里时说明情况并给恢复入口。
+ * 本体总览 #/ontology（设计 §5.0，计划 M1-9）：上面是公共本体卡，下面是场景列表（搜索、「我的」）。
+ * 公共本体还是空的时只有一个主按钮「用营销起步模板开始」；成员看到「请编辑者搭建本体」。公共本体在回收站里时说明情况并给恢复入口。
  */
 export function OntologyPage({ data }: { data: Bootstrap }) {
   const role = data.workspace.role;
@@ -38,7 +38,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
   const [scope, setScope] = useState<"all" | "mine">("all");
   const [creating, setCreating] = useState(false);
   const [starting, setStarting] = useState(false);
-  /** 共享核心的定义：开头的业务摘要与可以问的问题 */
+  /** 公共本体的定义：开头的业务摘要与可以问的问题 */
   const [coreDetail, setCoreDetail] = useState<OntologyDetail | null>(null);
   const load = useCallback(() => {
     setError("");
@@ -71,7 +71,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
           editable && core && hasScenarios ? (
             <Button onClick={() => setCreating(true)}>
               <Plus />
-              {t("新建场景")}
+              {t("新建场景本体")}
             </Button>
           ) : undefined
         }
@@ -92,8 +92,10 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             icon={Network}
             title={t("还没有本体")}
             description={
-              // 页头已经写了本体是什么，这里只写怎么开始（走查 8：说明写了两遍）
-              editable ? t("营销投放从模板开始最快。业务没有合适的模板（达人营销、私域社群、线下门店……）也可以，让本体构建助手从零搭建。") : t("请编辑者搭建本体。")
+              // 页头已经写了本体是什么，这里只写怎么开始（走查 8：说明写了两遍）。中文第一次出现多一句类比（术语改名 §4.2）：
+              // 营销人熟悉「指标体系」「语义层」；英日文 Ontology / オントロジー 已是通行叫法，不需要
+              (locale() === "zh" ? t("本体（Ontology）和指标体系、语义层类似，但除了指标口径，还包括业务对象、关系和 Agent 能做的动作。") : "") +
+              (editable ? t("营销投放从模板开始最快。业务没有合适的模板（达人营销、私域社群、线下门店……）也可以，让本体构建助手从零搭建。") : t("请编辑者搭建本体。"))
             }
             action={
               editable ? (
@@ -116,8 +118,8 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             <CoreCard core={core} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
               <SectionHead
-                title={t("场景")}
-                description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")}
+                title={t("场景本体")}
+                description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。单独发布，可以绑定到不同的 Agent。")}
                 actions={
                   editable ? (
                     <Button size="sm" variant="ghost" onClick={() => void openScratchAssistant(load)} data-ontology-scratch>
@@ -145,13 +147,13 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
                 <EmptyState
                   compact
                   className="flex-none rounded-lg border border-border-soft"
-                  title={t("还没有场景")}
-                  description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。")}
+                  title={t("还没有场景本体")}
+                  description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。")}
                   action={
                     editable ? (
                       <Button variant="secondary" onClick={() => setCreating(true)}>
                         <Plus />
-                        {t("新建场景")}
+                        {t("新建场景本体")}
                       </Button>
                     ) : undefined
                   }
@@ -175,7 +177,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
                   }
                 />
               ) : (
-                <ul id="ontology-scenarios" aria-label={t("场景")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+                <ul id="ontology-scenarios" aria-label={t("场景本体")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
                   {scenarios.map((s) => (
                     <ScenarioRow key={s.id} s={s} owner={nameOf(s.ownerId)} />
                   ))}
@@ -191,11 +193,11 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
   );
 }
 
-/** 共享核心卡：状态、计数、在用的 Agent；有未发布的修改时写明下一步 */
+/** 公共本体卡：状态、计数、在用的 Agent；有未发布的修改时写明下一步 */
 function CoreCard({ core }: { core: OntologySummary }) {
   const s = summaryStatus(core);
   return (
-    <section aria-label={t("共享核心")}>
+    <section aria-label={t("公共本体")}>
       <button
         type="button"
         data-ontology-core-card
@@ -210,14 +212,14 @@ function CoreCard({ core }: { core: OntologySummary }) {
             <span className="truncate text-ui font-semibold text-ink">{core.name}</span>
             <StatusLine v={core.v} dirty={core.dirty} empty={false} />
           </span>
-          <span className="text-caption text-ink-3">{t("跨场景共用的对象类型、指标和来源，所有来自集成的类型都在这里。")}</span>
+          <span className="text-caption text-ink-3">{t("全团队共用的一份。所有来自集成的对象类型、指标和来源都在这里，各场景本体直接引用。")}</span>
           <span className="text-caption text-ink-2">
             {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), COUNT.agentsUsing(core.agents)].join(" · ")}
           </span>
-          {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开共享核心，检查后发布")}</span> : null}
+          {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开公共本体，检查后发布")}</span> : null}
           {(core.pending ?? 0) > 0 && (
             <span data-ontology-core-pending className="text-caption font-medium text-warn-fg">
-              {t("待处理 {n} 项：要人确认的修改或发现，打开共享核心处理", { n: core.pending ?? 0 })}
+              {t("待处理 {n} 项：要人确认的修改或发现，打开公共本体处理", { n: core.pending ?? 0 })}
             </span>
           )}
         </span>
@@ -258,14 +260,14 @@ function ScenarioRow({ s, owner }: { s: OntologySummary; owner: string }) {
   );
 }
 
-/** 核心在回收站里：说明情况；所有者直接恢复，其他人请所有者恢复 */
+/** 公共本体在回收站里：说明情况；所有者直接恢复，其他人请所有者恢复 */
 function CoreTrashed({ trashed, owner, onRestored }: { trashed: NonNullable<OntologyOverview["coreTrashed"]>; owner: boolean; onRestored: () => void }) {
   const [busy, setBusy] = useState(false);
   const restore = async () => {
     setBusy(true);
     try {
       await post(`/assets/${encodeURIComponent(trashed.id)}/restore`);
-      toast.success(t("已恢复共享核心"));
+      toast.success(t("已恢复公共本体"));
       onRestored();
     } catch (e) {
       toast.error(t("恢复失败：{error}", { error: (e as Error).message }));
@@ -276,14 +278,14 @@ function CoreTrashed({ trashed, owner, onRestored }: { trashed: NonNullable<Onto
   return (
     <Alert variant="warning" data-ontology-core-trashed>
       <RotateCcw aria-hidden />
-      <AlertTitle>{t("共享核心在回收站里")}</AlertTitle>
+      <AlertTitle>{t("公共本体在回收站里")}</AlertTitle>
       <AlertDescription>
         <p className="m-0">
           {t("「{name}」{time}被移到回收站，场景和 Agent 暂时用不了它。恢复后一切照旧；30 天后会被彻底删除。", { name: trashed.name, time: formatListTime(trashed.deletedAt) })}
         </p>
         {owner ? (
           <Button size="sm" variant="secondary" className="mt-2" disabled={busy} onClick={() => void restore()}>
-            {busy ? t("恢复中…") : t("恢复共享核心")}
+            {busy ? t("恢复中…") : t("恢复公共本体")}
           </Button>
         ) : (
           <p className="m-0 mt-1">{t("请工作空间所有者在资产库的回收站里恢复。")}</p>

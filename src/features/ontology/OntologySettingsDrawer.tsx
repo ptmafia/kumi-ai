@@ -143,8 +143,8 @@ export function SettingsForm({
 }
 
 /**
- * 本体设置抽屉（共享核心页「概览 → 设置」、各处「去填写」打开，地址带 ?settings=<设置项>）。
- * 保存走 PATCH /api/ontology/core { settings }：立即生效，不进草稿、不用重新发布，也不进版本历史；场景用共享核心的设置。
+ * 本体设置抽屉（公共本体页「概览 → 设置」、各处「去填写」打开，地址带 ?settings=<设置项>）。
+ * 保存走 PATCH /api/ontology/core { settings }：立即生效，不进草稿、不用重新发布，也不进版本历史；场景用公共本体的设置。
  * 只有编辑者能改，成员只读。
  */
 export function OntologySettingsDrawer({ detail, focus, onClose, onSaved }: { detail: OntologyDetail; focus?: string; onClose: () => void; onSaved: (d: OntologyDetail) => void }) {
@@ -187,7 +187,7 @@ export function OntologySettingsDrawer({ detail, focus, onClose, onSaved }: { de
       width={560}
       busy={busy}
       title={t("本体设置")}
-      description={t("保存后立即生效，不用重新发布，也不进版本历史。场景用共享核心的设置。")}
+      description={t("保存后立即生效，不用重新发布，也不进版本历史。场景用公共本体的设置。")}
       footerStart={missing > 0 ? <span className="text-caption text-warn-fg">{t("还有 {n} 项没填", { n: missing })}</span> : undefined}
       footer={
         detail.canEdit ? (
@@ -207,7 +207,7 @@ export function OntologySettingsDrawer({ detail, focus, onClose, onSaved }: { de
       }
     >
       <div data-ontology-settings className="flex flex-col gap-4">
-        {!detail.canEdit && <p className="m-0 text-ui text-ink-3">{t("你可以查看设置；修改要编辑权限，请联系共享核心的编辑者。")}</p>}
+        {!detail.canEdit && <p className="m-0 text-ui text-ink-3">{t("你可以查看设置；修改要编辑权限，请联系公共本体的编辑者。")}</p>}
         <SettingsForm
           fields={fields}
           values={values}

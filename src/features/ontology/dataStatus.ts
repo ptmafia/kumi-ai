@@ -1,9 +1,9 @@
 /**
- * 数据状态（计划 §F.1 业务地图的节点状态，F.2 会再完善；node 测试直接加载）：每个对象类型、每个指标现在能不能拿到数据，
+ * 数据状态（计划 §F.1 关系图的节点状态，F.2 会再完善；node 测试直接加载）：每个对象类型、每个指标现在能不能拿到数据，
  * 不能的话缺什么、下一步点哪里。只用界面上已有的信息判断，不额外调用平台：
  * - 来源类型：集成建了没有、发布了没有、有没有这个动作（集成列表）→ 账号连上了没有（GET /integrations/connections）→
  *   来源要用的本体设置填了没有（settingsModel）；多个来源时取最差的那个，并写明是哪个平台；
- * - 人工维护的类型：有没有实例（查一条）。
+ * - 团队维护的类型：有没有对象（查一条）。
  * 状态：已接通 / 缺集成 / 未连接 / 缺设置 / 有数据 / 空；指标取它用到的类型里最差的，另有「暂不可算」。
  * P1 N3：来源类型上有正在用的集成动作（暂停、调预算…，被 Agent 选中或被没过期的自动规则用到）、集成里却没有对应的标准写动作
  * 或授权不够时是「能读，不能改」——读数照常（指标不受影响），按钮是「让集成构建助手补上」（预填标准写动作）或「去连接」重新授权。
@@ -39,7 +39,7 @@ export type StatusEnv = {
   integrations: IntegrationLite[] | null;
   /** 集成 id → 当前用户连上了没有（没有这一项 = 不知道，按已连接算） */
   connections: Record<string, { connected: boolean } | undefined>;
-  /** 本体设置（共享核心上的 values） */
+  /** 本体设置（公共本体上的 values） */
   settings: Record<string, string>;
   /** 已发布的动作（看来源类型上的集成动作能不能执行）；不给 = 不判断 */
   actions?: ActionDef[];
@@ -48,7 +48,7 @@ export type StatusEnv = {
    * 和概览「数据接入」同一条判断（server/ontology/templates/apply.ts enabledOntologyActions）；不给 = 都没在用。
    */
   inUse?: string[];
-  /** 人工维护的类型有没有实例（还没查到为 undefined） */
+  /** 团队维护的类型有没有对象（还没查到为 undefined） */
   hasData?: (type: string) => boolean | undefined;
 };
 
@@ -100,12 +100,12 @@ function worst(list: DataStatus[], platforms: string[]): DataStatus {
   return status("live", t("实时 · 来自 {platforms}", { platforms: joinList(platforms) }));
 }
 
-/** 对象类型的数据状态；还判断不了（集成列表、实例数还没取到）时返回 null */
+/** 对象类型的数据状态；还判断不了（集成列表、对象数还没取到）时返回 null */
 export function typeDataStatus(ty: Pick<ObjectTypeDef, "name" | "origin" | "sources">, env: StatusEnv, fullName = ty.name): DataStatus | null {
   if (ty.origin === "native") {
     const has = env.hasData?.(fullName);
     if (has === undefined) return null;
-    return has ? status("has_data", t("团队在 Kumi 里维护")) : status("empty", t("还没有数据：上传文件导入，或者在实例里新建"));
+    return has ? status("has_data", t("团队在 Kumi 里维护")) : status("empty", t("还没有数据：上传文件导入，或者在「对象」页签里新建"));
   }
   if (!env.integrations) return null;
   const sources = ty.sources ?? [];

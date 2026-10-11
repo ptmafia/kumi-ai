@@ -168,7 +168,7 @@ export function consentLine(c: ConsentRecord, propTitle: (type: string, prop: st
 
 /** 撤回确认框的说明 */
 export const revokeText = (c: ConsentRecord, propTitle: (type: string, prop: string) => string) =>
-  t("撤回后，「{type}」里所有实例的{props}会立即清掉（同一类型还有别的同意覆盖这些属性时保留），Agent 和界面都再也看不到；其余数据保留。要再保存这些信息，得重新同意。", {
+  t("撤回后，「{type}」里所有对象的{props}会立即清掉（同一类型还有别的同意覆盖这些属性时保留），Agent 和界面都再也看不到；其余数据保留。要再保存这些信息，得重新同意。", {
     type: c.scope.typeTitle,
     props: joinList(c.scope.properties.map((p) => propTitle(c.scope.type, p))),
   });

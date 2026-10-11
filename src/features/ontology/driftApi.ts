@@ -1,6 +1,6 @@
 /**
- * 检查变化、自动应用、分组规则的接口（计划 M2-7；server/ontology/drift-routes.ts）。只对共享核心。
- * 使用缺口的处理结果与对象别名（P1 E1）核心、场景都有。
+ * 检查变化、自动应用、分组规则的接口（计划 M2-7；server/ontology/drift-routes.ts）。只对公共本体。
+ * 改进建议的处理结果与对象别名（P1 E1）公共本体、场景都有。
  */
 import { api, del, post } from "@/api";
 import type { BuildNote } from "../../../shared/ontology/build/profile.ts";
@@ -31,11 +31,11 @@ export const undoAutoApply = (v: number) => post<OntologyDetail & { v: number }>
 export const previewGrouping = (rule: RuleInput) => post<GroupingPreview>("/ontology/core/grouping/preview", { rule }, { timeoutMs: 70_000 });
 export const confirmGrouping = (rule: RuleInput, oids: string[]) => post<{ rule: GroupingRuleDef; linked: number; failed: { title: string; reason: string }[]; ruleSaved: boolean }>("/ontology/core/grouping", { rule, oids }, { timeoutMs: 70_000 });
 
-// ── 使用缺口（P1 E1，server/ontology/gaps.ts）：处理结果、对象别名 ──
+// ── 改进建议（P1 E1，server/ontology/gaps.ts）：处理结果、对象别名 ──
 export type AliasView = { id: string; alias: string; objectId: string; type: string; ontologyId: string; source: string; canRemove: boolean };
-/** 最近一次处理的结果（核心、场景都有；核心的同时并进 /drift） */
+/** 最近一次处理的结果（公共本体、场景都有；公共本体的同时并进 /drift） */
 export const loadUsage = (ref: string) => api<{ report: GapReport | null; pending: DriftItem[] }>(`/ontology/${encodeURIComponent(ref)}/usage`);
-/** 一个对象的别名（对象抽屉「也叫」） */
+/** 一个对象的别名（对象抽屉「同义词」） */
 export const loadAliases = (oid: string) => api<{ aliases: AliasView[] }>(`/ontology/aliases?object=${encodeURIComponent(oid)}`);
 /** 删别名 / 撤销自动加的别名（30 天内不再自动加） */
 export const removeAlias = (id: string) => del(`/ontology/aliases/${encodeURIComponent(id)}`);

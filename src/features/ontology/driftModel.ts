@@ -15,7 +15,7 @@ import type { DriftItem, DriftReport } from "../../../shared/ontology/drift.ts";
 export const ONTOLOGY_PENDING_EVENT = "kumi:ontology-pending-changed";
 export const notifyPendingChanged = () => window.dispatchEvent(new Event(ONTOLOGY_PENDING_EVENT));
 
-/** 概览「待处理」里检查变化的发现一行（核心）：上面列了变更时说「另有」，只有发现时直接说有几项、去哪处理 */
+/** 概览「待处理」里检查变化的发现一行（公共本体）：上面列了变更时说「另有」，只有发现时直接说有几项、去哪处理 */
 export const pendingFindingsLine = (n: number, hasChanges: boolean): string =>
   hasChanges ? t("另有 {n} 项是检查变化的发现，见下方「检查变化」", { n }) : t("{n} 项是检查变化的发现，到下方「检查变化」里处理", { n });
 
@@ -52,7 +52,7 @@ export function driftSections(report: DriftReport | null, pending: DriftItem[]):
 
 /** 交给本体构建助手（它会整理成本体变更清单并发起评审，计划 M2-5）的预填 */
 export function assistantPrefill(name: string, id: string, lines: DriftLine[]): string {
-  // 使用缺口的缺指标（P1 E1）带预填：「补指标「复购率」：……；口径写好后提交评审」
+  // 改进建议的缺指标（P1 E1）带预填：「补指标「复购率」：……；口径写好后提交评审」
   const textOf = (l: DriftLine) => (l.item.next?.kind === "assistant" && l.item.next.prefill ? noteText(l.item.next.prefill, locale()) : l.text);
   const list = lines.slice(0, 20).map((l, i) => `${i + 1}. ${textOf(l)}`).join("\n");
   return t("处理「{name}」（{id}）检查变化发现的 {n} 项待处理：整理成本体变更清单，需要评审的发起评审。\n{list}", { name, id, n: lines.length, list });

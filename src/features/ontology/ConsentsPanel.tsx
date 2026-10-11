@@ -23,7 +23,7 @@ function pendingConsentLines(r: ImportRun, ontologyTitle: string): string[] {
 }
 
 /**
- * 发布检查里「人工维护的类型有个人信息属性，要所有者先同意」：所有者就地同意（确认框写清存什么、存哪、谁能看、Agent 只看打码值），
+ * 发布检查里「团队维护的类型有个人信息属性，要所有者先同意」：所有者就地同意（确认框写清存什么、存哪、谁能看、Agent 只看打码值），
  * 别人一键请所有者同意（站内通知）。
  */
 /** 类型级同意的同意书（哪些列、存在哪、谁能看、Agent 只看打码值）：「管理」与「待处理」的同意确认框共用 */
@@ -117,7 +117,7 @@ export function ConsentsSection({
   ontologyId: string;
   ontologyRef: string;
   ontologyTitle: string;
-  /** 草稿：里面含个人信息属性、还没同意的人工维护类型，在这里就地同意 */
+  /** 草稿：里面含个人信息属性、还没同意的团队维护类型，在这里就地同意 */
   def: OntologyDef;
   propTitle: (type: string, prop: string) => string;
   onChanged: () => void;
@@ -135,7 +135,7 @@ export function ConsentsSection({
     window.addEventListener(ONTOLOGY_CONSENT_EVENT, load);
     return () => window.removeEventListener(ONTOLOGY_CONSENT_EVENT, load);
   }, [load]);
-  // 草稿里含个人信息属性、还没被同意覆盖的人工维护类型（发布会被拦）：当成发布检查的问题交给 PiiConsentActions
+  // 草稿里含个人信息属性、还没被同意覆盖的团队维护类型（发布会被拦）：当成发布检查的问题交给 PiiConsentActions
   const uncovered: Issue[] = consents
     ? def.types
         .filter((ty) => ty.origin === "native" && !ty.retired)

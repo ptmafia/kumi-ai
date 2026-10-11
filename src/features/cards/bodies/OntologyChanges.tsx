@@ -28,7 +28,7 @@ const FOLD = 6;
 
 /** 卡片正文（结果卡、评审页、本体页）：只读 */
 export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
-  // 评审页（只读）：口径 / 动作分组下多一行改前改后（P1 E2，读当前草稿的比较）；会话里的结果卡不读
+  // 评审页（只读）：口径 / 动作分组下多一行变更前后（P1 E2，读当前草稿的比较）；会话里的结果卡不读
   const env = useCardEnv();
   const wants = !!env.readOnly && card.data.groups.some((g) => g.section === "metric" || g.section === "action");
   const [compare] = useCompare(wants ? card.data.ontologyId : null);
@@ -36,7 +36,7 @@ export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
 }
 
 /**
- * 本体变更清单（计划 M2-5，设计 §3.8）：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，
+ * 本体变更清单（计划 M2-5，设计 §3.8）：按组（口径、身份、划分、动作、结构、AI 指令、设置）列出增 / 改 / 删，
  * 每条有前后对比、依据（画像 / 覆盖率 / 周报列 / 预览数字），标「必须评审」「会自动应用」「需要所有者同意」与评审结论。
  * 确认卡上（args + onArgs）：每条可以取消勾选（参数 skip）；editing 时名称和业务说明可以改（修改后执行）。
  */
@@ -53,7 +53,7 @@ export function OntologyChangesView({
   editing?: boolean;
   onArgs?: (next: Record<string, unknown>) => void;
   actions?: (i: ChangeItem) => ReactNode;
-  /** 改前改后（P1 E2）：口径 / 动作分组（第一个）标题下多一行 */
+  /** 变更前后（P1 E2）：口径 / 动作分组（第一个）标题下多一行 */
   compare?: CompareView | null;
 }) {
   const saved = !!data.saved;
@@ -70,8 +70,8 @@ export function OntologyChangesView({
         <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} compare={g.section === compareAt ? compare : null} />
       ))}
       {data.split && (
-        <section aria-label={t("拆出的核心变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
-          <p className="m-0 text-caption break-words text-ink-2">{t("这些改的是共享核心「{name}」，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布", { name: data.split.coreName })}</p>
+        <section aria-label={t("拆出的公共本体变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
+          <p className="m-0 text-caption break-words text-ink-2">{t("这些改的是公共本体「{name}」，已拆成公共本体变更：写进公共本体的草稿，需要公共本体的管理者评审和发布", { name: data.split.coreName })}</p>
           {data.split.groups.map((g) => (
             <Group key={g.section} g={g} saved={saved} autoApplied={false} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
           ))}
@@ -245,7 +245,7 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
     .filter((r) => !r.tech && !editingField(r))
     .map(live)
     .filter((r) => !(i.op === "add" && label.endsWith(rowValue(r.after))));
-  // 约束没有名字：给一个就地起名的入口（不用先点底部的「修改」）
+  // 验证规则没有名字：给一个就地起名的入口（不用先点底部的「修改」）
   const [naming, setNaming] = useState(false);
   const untitled = untitledConstraint(i, title) && !!i.edit?.title && !!onArgs && !editing && !skipped;
   return (

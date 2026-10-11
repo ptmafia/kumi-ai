@@ -1,6 +1,6 @@
 /**
  * 页面上用的数据状态（dataStatus.ts 的判断 + 取数）：集成列表来自页面数据（bootstrap 的 resources），连接状态按 id 批量取
- * （窗口回到前台、授权完成时自动刷新），人工维护的类型各查一条看有没有实例。
+ * （窗口回到前台、授权完成时自动刷新），团队维护的类型各查一条看有没有对象。
  */
 import { useEffect, useMemo, useState } from "react";
 import { useIntegrationConnections } from "@/features/connections/integrations/api";
@@ -55,7 +55,7 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
   const natives = useMemo(() => (o.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => fullTypeName(o.layer, o.slug, x.name)), [o.published, o.layer, o.slug]);
   const [has, setHas] = useState<Record<string, boolean>>({});
   const key = natives.join(",");
-  // 上传导入、所有者同意后（ConsentsPanel 的 ONTOLOGY_DATA_EVENT）重新查一次有没有实例
+  // 上传导入、所有者同意后（ConsentsPanel 的 ONTOLOGY_DATA_EVENT）重新查一次有没有对象
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const on = () => setTick((n) => n + 1);
@@ -80,7 +80,7 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
       settings: o.settings,
       actions: o.published?.actions ?? [],
       inUse: o.actionsInUse ?? [],
-      // 没发布过的类型还没有实例
+      // 没发布过的类型还没有对象
       hasData: (type) => (natives.includes(type) ? has[type] : false),
     }),
     [integrations, conns.loaded, conns.map, o.settings, has, natives, o.published, o.actionsInUse],

@@ -40,9 +40,9 @@ const LIVE_PAGE = 200;
 const ALL_SEGMENTS = "__all__";
 
 /**
- * 实例页签（设计 §5.1 第 7 条，计划 M1-10）：左侧选类型（窄屏是下拉），右侧表格——列头排序、筛选、翻页、导出 CSV（人工维护的）；
- * 来自集成的类型按实时查询（用你自己的凭据，最多 1,000 条，截断时提示缩小范围）。点一行打开实例抽屉：属性、出处、关系、版本、违反；
- * 人工维护的类型能新建、编辑、删除、添加关联（写入时检查约束）。地址带 ?type=&oid=，刷新、分享都回到同一个实例。
+ * 对象页签（设计 §5.1 第 7 条，计划 M1-10）：左侧选类型（窄屏是下拉），右侧表格——列头排序、筛选、翻页、导出 CSV（团队维护的）；
+ * 来自集成的类型按实时查询（用你自己的凭据，最多 1,000 条，截断时提示缩小范围）。点一行打开对象抽屉：属性、出处、关系、版本、违反；
+ * 团队维护的类型能新建、编辑、删除、添加关联（写入时检查验证规则）。地址带 ?type=&oid=，刷新、分享都回到同一个对象。
  */
 export function ObjectsTab({
   detail,
@@ -103,7 +103,7 @@ export function ObjectsTab({
   const native = types.filter((x) => x.type.origin === "native");
   const live = types.filter((x) => x.type.origin !== "native");
   const groups = [
-    { key: "native", label: t("人工维护"), items: native },
+    { key: "native", label: t("团队维护"), items: native },
     { key: "live", label: t("实时"), items: live },
   ].filter((g) => g.items.length);
 
@@ -129,7 +129,7 @@ export function ObjectsTab({
                 <span data-user-content className="min-w-0 flex-1 truncate">
                   {x.title}
                 </span>
-                {x.core && <span className="shrink-0 text-micro text-ink-3">{t("核心")}</span>}
+                {x.core && <span className="shrink-0 text-micro text-ink-3">{t("公共")}</span>}
               </button>
             ))}
           </div>
@@ -159,7 +159,7 @@ export function ObjectsTab({
   );
 }
 
-/** 一个类型的实例：工具条（筛选、日期、导出、新建）+ 表格 + 抽屉 */
+/** 一个类型的对象：工具条（筛选、日期、导出、新建）+ 表格 + 抽屉 */
 function TypeObjects({
   detail,
   core,
@@ -183,7 +183,7 @@ function TypeObjects({
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
-  // 分群（P1 N1）：这个类型有分群时筛选栏多一个下拉；选中的分群跟着地址走（打开、关上实例时保留）
+  // 分群（P1 N1）：这个类型有分群时筛选栏多一个下拉；选中的分群跟着地址走（打开、关上对象时保留）
   const segments = useMemo(() => typeSegments(bt, detail.data.published, core), [bt, detail.data.published, core]);
   const seg = segments.find((s) => s.name === segmentRaw) ?? null;
   const segment = seg?.name;
@@ -192,7 +192,7 @@ function TypeObjects({
   // 个人信息属性：只能按完整值筛选（等于 / 为空），不能排序（服务端同样拦，见 server/ontology/objects.ts 的 assertPiiQuery）
   const piiColumns = useMemo(() => new Set([...ty.properties, ...bt.extension].filter((p) => !p.retired && isPiiProperty(p)).map((p) => p.name)), [ty, bt.extension]);
   const scenario = bt.core && bt.extension.length ? detail.id : null;
-  // 场景页里引用的核心类型：在共享核心里维护
+  // 场景页里引用的公共类型：在公共本体里维护
   const canWrite = isNative && detail.canEdit && !bt.core;
   const [conds, setConds] = useState<Condition[]>([]);
   const [sort, setSort] = useState<SortState>(null);
@@ -299,7 +299,7 @@ function TypeObjects({
         </h2>
         {isNative ? (
           <StatusPill tone="neutral" icon={null}>
-            {t("人工维护")}
+            {t("团队维护")}
           </StatusPill>
         ) : (
           <StatusPill tone="info" icon={null} data-ontology-live-scope>
@@ -308,16 +308,16 @@ function TypeObjects({
         )}
         {bt.core && (
           <StatusPill tone="neutral" icon={null}>
-            {t("核心")}
+            {t("公共")}
           </StatusPill>
         )}
       </div>
       <p className="m-0 text-caption text-ink-3">
         {isNative
           ? bt.core
-            ? t("在共享核心里维护；这里能看，也能读写本场景加的扩展属性。")
+            ? t("在公共本体里维护；这里能看，也能读写本场景加的扩展属性。")
             : canWrite
-              ? t("在 Kumi 里新建和编辑，写入时按约束检查。")
+              ? t("在 Kumi 里新建和编辑，写入时按验证规则检查。")
               : t("在 Kumi 里维护，你可以查看；编辑者能新建和编辑。")
           : t("每次打开时按你的集成凭据实时查询，不保存；要改数据，在来源系统里改。")}
       </p>
@@ -328,7 +328,7 @@ function TypeObjects({
     return (
       <section className="flex min-w-0 flex-1 flex-col gap-3">
         {header}
-        <EmptyState compact className="flex-none" icon={Table2} title={t("这个类型还没发布")} description={t("发布后就能在这里查看和新建实例。")} />
+        <EmptyState compact className="flex-none" icon={Table2} title={t("这个类型还没发布")} description={t("发布后就能在这里查看和新建对象。")} />
       </section>
     );
 
@@ -465,7 +465,7 @@ function TypeObjects({
           <EmptyState
             compact
             className="flex-none"
-            title={t("没有符合条件的实例")}
+            title={t("没有符合条件的对象")}
             action={
               <Button
                 variant="secondary"
@@ -624,7 +624,7 @@ function LiveNotes({ live, def, core, onRetry }: { live: LiveResult; def: Ontolo
   );
 }
 
-/** 实例表格：表头吸顶（表格自己的滚动区里，横竖都能滚），点列头排序，点行打开抽屉；窄屏横向滑动 */
+/** 对象表格：表头吸顶（表格自己的滚动区里，横竖都能滚），点列头排序，点行打开抽屉；窄屏横向滑动 */
 function ObjectTable({
   columns,
   rows,
@@ -697,7 +697,7 @@ function ObjectTable({
                 key={r._oid}
                 tabIndex={0}
                 data-ontology-object-row={r._oid}
-                aria-label={t("打开这个实例")}
+                aria-label={t("打开这个对象")}
                 className="cursor-pointer border-b border-divider last:border-0 hover:bg-hover/60 focus-visible:bg-hover/60 focus-visible:outline-none"
                 onClick={() => onOpen(r)}
                 onKeyDown={(e) => {

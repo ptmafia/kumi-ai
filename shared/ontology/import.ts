@@ -1,5 +1,5 @@
 /**
- * 上传文件导入成人工维护的实例（计划 §F.2「缺什么传什么」，M2-10）：纯函数部分，前后端共用。
+ * 上传文件导入成团队维护的对象（计划 §F.2「缺什么传什么」，M2-10）：纯函数部分，前后端共用。
  * 列的画像、「列 → 属性」的映射建议与映射检查一律用 M2-3 的 shared/ontology/build/（profileTable / suggestColumnMapping / checkMapping），
  * 这里不另打分。这里只有导入自己的部分：
  * - 单元格 → 属性值（coerceCell / convertRow）：识别数字、日期、真假用 build/values.ts，选项用 build/column-map.ts 的 optionMatcher；
@@ -223,6 +223,6 @@ export function consentText(s: ConsentScope, columns: PiiColumn[], ontologyTitle
   out.push({ key: msg("存在哪里：Kumi 的数据库，本体「{ontology}」里的「{type}」"), params: { ontology: ontologyTitle, type: s.typeTitle } });
   out.push({ key: msg("谁能看：能查看这个本体的工作空间成员；个人信息在界面、导出和 Agent 里都只显示打码后的值") });
   out.push({ key: msg("Agent 只能看到打码后的值（例如 a***@example.com、手机只留后 4 位）") });
-  out.push({ key: msg("撤回同意后：这些属性的值立即从全部实例里清掉，Agent 再也看不到；其余业务数据保留") });
+  out.push({ key: msg("撤回同意后：这些属性的值立即从全部对象里清掉，Agent 再也看不到；其余业务数据保留") });
   return out;
 }

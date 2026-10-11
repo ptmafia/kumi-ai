@@ -12,7 +12,7 @@ const dict: Record<string, string> = {
   "花费 → 线索 → 交易": "Spend → leads → deals",
   "自营网店的营销团队用：广告花了多少、带来多少访问、成交多少订单，按营销活动（例如双 11）复盘。":
     "For marketing teams running their own online store: how much you spent on ads, how many visits it brought, how many orders closed, reviewed by marketing initiative (for example Singles' Day).",
-  "做企业客户生意的营销团队用：广告花了多少、网站来了多少线索、管道里有多少交易、赢了多少。公司和交易先由团队维护，HubSpot 映射包随后提供。":
+  "做企业客户生意的营销团队用：广告花了多少、网站来了多少线索、管道里有多少交易、赢了多少。公司和交易先由团队维护，HubSpot 数据包随后提供。":
     "For marketing teams selling to businesses: how much you spent on ads, how many leads the site brought, what's in the pipeline, and what you won. Your team maintains companies and deals for now; the HubSpot mapping pack comes later.",
   "广告花费、点击、平台自报的转化和 ROAS": "Ad spend, clicks, platform-reported conversions and ROAS",
   "订单、销售额、新客和复购": "Orders, sales, new customers and repeat purchases",
@@ -20,7 +20,7 @@ const dict: Record<string, string> = {
   "网站访问、来源、落地页和留资": "Site visits, sources, landing pages and sign-ups",
   "DTC 电商的营销本体：广告花费从广告平台来，订单从店铺来，访问从 GA4 来；营销活动由团队维护。":
     "Marketing ontology for DTC e-commerce: ad spend comes from the ad platforms, orders from the store, visits from GA4; your team maintains marketing initiatives.",
-  "B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 GA4 来；公司、交易和营销活动由团队维护（HubSpot 映射包随后提供）。":
+  "B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 GA4 来；公司、交易和营销活动由团队维护（HubSpot 数据包随后提供）。":
     "Marketing ontology for B2B: ad spend comes from the ad platforms, site visits and sign-ups from GA4; your team maintains companies, deals and marketing initiatives (the HubSpot mapping pack comes later).",
   "团队自己定的一次大促或主题投放，例如「双 11」「春季新品」。把各平台的广告活动归到它下面，就能按营销活动看花费和 ROAS。":
     "A promotion or themed push your team defines, such as \"Singles' Day\" or \"Spring launch\". Put campaigns from every platform under it to see spend and ROAS by initiative.",
@@ -48,14 +48,14 @@ const dict: Record<string, string> = {
   "金额不换算币种：不同币种的金额分开列，不加在一起。": "Amounts aren't converted: amounts in different currencies are listed separately, never added together.",
   "最近几天的数字之后还会变：广告平台自报的转化按归因窗口回补（Meta 最多 28 天，Google Ads 到转化窗口，最长 90 天），GA4 最近两天的数据还在处理。回答最近几天的数时提醒「之后还会变」。":
     "Figures for the last few days can still change later: platform-reported conversions are backfilled within the attribution window (up to 28 days for Meta, up to the conversion window of at most 90 days for Google Ads), and GA4 is still processing the last two days. When answering about recent days, mention that the numbers may change later.",
-  "平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。":
+  "平台口径和自有口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。":
     "Show platform-reported and our-definition figures side by side, never added: conversions reported by each ad platform add up to more than the store's actual orders. When someone asks for ROAS without a definition, use platform-reported and say so.",
   "净销售额": "Net sales",
   "有效订单的商品金额合计（扣了折扣，不含运费和税）；不含测试单和取消单，已退款的金额没有扣掉。":
     "Total item amount of valid orders (after discounts, excluding shipping and tax); excludes test and canceled orders, and refunds aren't deducted.",
   "不含运费和税": "Excluding shipping and tax",
   "看商品本身卖了多少钱时用；要看顾客实付总额用「订单金额」。": "Use it to see what the products themselves sold for; for what customers actually paid, use Order total.",
-  "ROAS（我方口径）": "ROAS (our definition)",
+  "ROAS（自有口径）": "ROAS (first-party)",
   "店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费。要先同意存储数据才能算（之后提供），现在先看平台口径。":
     "Net sales ÷ spend, after crediting store orders to campaigns by the UTM tags of the customer's last visit. It needs consent to store data first (coming later); use platform-reported for now.",
   "大促复盘": "Promotion review",
@@ -127,7 +127,7 @@ const dict: Record<string, string> = {
   "交易金额不能是负数，填错会被拒绝。": "A deal amount can't be negative; a negative value is rejected.",
   "赢单或输单的交易要填成交日期": "Won or lost deals need a close date",
   "赢单或输单的交易要填成交日期，不然「本季度赢单」算不进去；只提醒，不拒绝。": "Won or lost deals need a close date, or they won't count toward \"won this quarter\"; this is only a warning.",
-  "公司和交易现在由团队维护；HubSpot 映射包随后提供，接入后交易阶段按 HubSpot 的管道读取。":
+  "公司和交易现在由团队维护；HubSpot 数据包随后提供，接入后交易阶段按 HubSpot 的管道读取。":
     "Your team maintains companies and deals for now; the HubSpot mapping pack comes later, and once connected, deal stages follow HubSpot's pipeline.",
   "交易数": "Deals",
   "管道金额": "Pipeline value",
@@ -181,8 +181,8 @@ const dict: Record<string, string> = {
   "从账号里选": "Choose from your account",
   "选一个账户": "Choose an account",
   "起步失败：{error}": "Couldn't start: {error}",
-  "模板按营销团队常用的口径，预先放好对象类型、关系、指标和基准问题，再按你接入的平台补齐数据来源。起步后是草稿，检查后再发布。": "Templates come with the object types, links, metrics and benchmark questions marketing teams usually use, then fill in data sources from the platforms you've connected. You get a draft to check before publishing.",
-  "共享核心里已有的内容不会被改动，只补上缺的。": "Existing items in the shared core stay as they are; only missing ones are added.",
+  "模板按营销团队常用的口径，预先放好对象类型、关系、指标和基准问题，再按你接入的平台补齐数据来源。起步后是草稿，检查后再发布。": "Templates come with the object types, relationships, metrics and benchmark questions marketing teams usually use, then fill in data sources from the platforms you've connected. You get a draft to check before publishing.",
+  "公共本体里已有的内容不会被改动，只补上缺的。": "Existing items in the shared ontology stay as they are; only missing ones are added.",
   "没能读取模板：{error}": "Couldn't load templates: {error}",
   "需要的平台": "Platforms it uses",
   "广告平台有一个就能起步；没接的平台之后也能补，概览的「数据接入」会写接上后能多回答哪些问题。": "One ad platform is enough to start. You can add the rest later; Data connections on the overview shows which questions each one unlocks.",

@@ -1,6 +1,6 @@
 /**
- * 名字与作用域（设计 §1.1.1）：核心类型用短名（campaign），场景里的类型、关系、指标……自动带「场景标识.」前缀（big_promo.initiative）。
- * 场景定义里既可以写全名，也可以写短名；引用核心的东西只写短名，并且核心类型要先列进 uses。
+ * 名字与作用域（设计 §1.1.1）：公共类型用短名（campaign），场景里的类型、关系、指标……自动带「场景标识.」前缀（big_promo.initiative）。
+ * 场景定义里既可以写全名，也可以写短名；引用公共本体的东西只写短名，并且公共类型要先列进 uses。
  */
 import { ONTO_NAME, SCENARIO_SLUG, isMetricReuse, metricKey, type Layer, type OntologyDef } from "./types.ts";
 
@@ -12,13 +12,13 @@ export function parseName(full: string): { scope: string | null; local: string }
   return i < 0 ? { scope: null, local: full } : { scope: full.slice(0, i), local: full.slice(i + 1) };
 }
 
-/** 本体里一个名字的全名：核心原样；场景加「slug.」前缀（已经带了就不再加） */
+/** 本体里一个名字的全名：公共本体原样；场景加「slug.」前缀（已经带了就不再加） */
 export function scopedName(layer: Layer, slug: string, name: string): string {
   if (layer === "core") return name;
   return name.startsWith(slug + SCOPE_SEP) ? name : slug + SCOPE_SEP + name;
 }
 
-/** 名字是否合法：核心是短名；场景可以是短名或带自己前缀的全名 */
+/** 名字是否合法：公共本体是短名；场景可以是短名或带自己前缀的全名 */
 export function isValidName(layer: Layer, slug: string, name: string): boolean {
   if (typeof name !== "string") return false;
   if (layer === "core") return ONTO_NAME.test(name);
@@ -53,8 +53,8 @@ function namesOf(def: OntologyDef | null | undefined, kind: NameKind): string[] 
 
 /**
  * 在一个本体里解析引用：
- * - 核心：只在自己里找；
- * - 场景：先找自己的（全名或补上前缀），再找核心——类型必须已列进 uses，指标可以是 reuse 的。
+ * - 公共本体：只在自己里找；
+ * - 场景：先找自己的（全名或补上前缀），再找公共本体——类型必须已列进 uses，指标可以是 reuse 的。
  * 找不到返回 null。
  */
 export function resolveName(def: OntologyDef, scope: NameScope, name: string, kind: NameKind = "type"): Resolved | null {
@@ -73,7 +73,7 @@ export function resolveName(def: OntologyDef, scope: NameScope, name: string, ki
   return namesOf(scope.core, kind).includes(name) ? { name, layer: "core" } : null;
 }
 
-/** 找到类型定义（场景里引用核心类型时返回核心的定义） */
+/** 找到类型定义（场景里引用公共类型时返回公共本体的定义） */
 export function findType(def: OntologyDef, scope: NameScope, name: string) {
   const r = resolveName(def, scope, name, "type");
   if (!r) return undefined;

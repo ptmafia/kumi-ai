@@ -45,7 +45,7 @@ export async function downloadDefinition(ref: string, name: string, draftLabel: 
 /** 服务端的错误代码：409 conflict（草稿被别人改过）、409 publish_blocked（发布检查没过） */
 export const errorCode = (e: unknown) => (e as ApiError | undefined)?.code;
 
-// ── 界面 B（计划 M1-10）：试算、实时查询、实例、关系、违反 ──
+// ── 界面 B（计划 M1-10）：试算、实时查询、对象、关系、违反 ──
 
 export type TryInput = { ontology?: string; period: string | { from: string; to: string }; groupBy?: string[]; grain?: string; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; draft?: boolean };
 export const tryMetric = (name: string, b: TryInput) => post<MetricResult>(`/ontology/metrics/${enc(name)}/try`, b, { timeoutMs: 70_000 });
@@ -99,8 +99,8 @@ export const loadViolations = (ref: string) => api<{ constraints: ConstraintViol
 
 // ── 本体构建助手（计划 M2-4） ──
 
-/** 「让助手完善」的预填：「接着完善共享核心：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），助手按名字找场景 */
-export const ontologyRefinePrompt = (name: string, id: string) => (id === "core" ? t("接着完善共享核心：") : t("接着完善场景「{name}」：", { name }));
+/** 「让助手完善」的预填：「接着完善公共本体：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），助手按名字找场景 */
+export const ontologyRefinePrompt = (name: string, id: string) => (id === "core" ? t("接着完善公共本体：") : t("接着完善场景「{name}」：", { name }));
 
 /**
  * 没有合适的模板时（M2-11）：打开本体构建助手，预填「从零搭建」。助手第一句话会说明怎么一步步建起来。
@@ -128,7 +128,7 @@ export async function openOntologyAssistant(refresh: () => Promise<void> | void 
   }
 }
 
-// ── 改前改后（P1 E2，server/ontology/compare.ts） ──
+// ── 变更前后（P1 E2，server/ontology/compare.ts） ──
 /** 当前的比较（评审卡、发布对话框） */
 export const loadCompare = (ref: string) => api<CompareView>(`/ontology/${enc(ref)}/compare`);
 /** 现在开始比较（发布对话框发现结果过期时） */

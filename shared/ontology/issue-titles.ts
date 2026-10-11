@@ -8,7 +8,7 @@ import { isMetricReuse, type MetricDef, type OntologyDef } from "./types.ts";
 
 type Named = { name?: string; title?: string; message?: string; text?: string };
 
-/** 定义里所有名字 → 标题（类型、关系、度量、指标、动作；约束用提示语；属性按「类型.属性」） */
+/** 定义里所有名字 → 标题（类型、关系、度量、指标、动作；验证规则用提示语；属性按「类型.属性」） */
 export function titleIndex(...defs: (OntologyDef | null | undefined)[]): Map<string, string> {
   const out = new Map<string, string>();
   const put = (name: unknown, title: unknown) => {

@@ -19,12 +19,12 @@ import { isMetricReuse } from "../../../../shared/ontology/types.ts";
 const violatorCount = (n: number) => countOf(n, msg("1 条数据不符合"), msg("{n} 条数据不符合"));
 
 /**
- * 约束页签（设计 §5.1 第 4 条）：分「约束」与「说明」两组。约束行：作用对象、一句话（违反时给用户看的话）、表达式（等宽）、
- * 严重程度（拒绝 / 提醒）、当前违反数（按已发布定义对已存实例全量检查；点开看是哪些实例，计划 M1-10）。
+ * 验证规则页签（设计 §5.1 第 4 条）：分「验证规则」与「说明」两组。验证规则行：作用对象、一句话（违反时给用户看的话）、表达式（等宽）、
+ * 严重程度（拒绝 / 提醒）、当前违反数（按已发布定义对已存对象全量检查；点开看是哪些对象，计划 M1-10）。
  * 说明是写给 Agent 的口径提示（例如「日本市场金额是 JPY，不换算」），不做检查。
- * 写法不完整的约束（旧形状、缺 on / check / severity / message）不崩：写「这条约束写法不完整：缺少…」，能编辑的人可以交给构建助手修正。
- * 服务端读取时会先补全旧约束（shared/ontology/upgrade.ts），补不全的转成标了 legacy 的说明：说明组里标「旧写法，待处理」，同样给修正入口；
- * 这里的降级显示兜底没经过补全的定义（例如直接传进来的草稿）。约束写了标题（title）时句子用标题，翻出来的规则写在下面。
+ * 写法不完整的验证规则（旧形状、缺 on / check / severity / message）不崩：写「这条验证规则写法不完整：缺少…」，能编辑的人可以交给构建助手修正。
+ * 服务端读取时会先补全旧验证规则（shared/ontology/upgrade.ts），补不全的转成标了 legacy 的说明：说明组里标「旧写法，待处理」，同样给修正入口；
+ * 这里的降级显示兜底没经过补全的定义（例如直接传进来的草稿）。验证规则写了标题（title）时句子用标题，翻出来的规则写在下面。
  */
 export function ConstraintsTab({
   def,
@@ -38,14 +38,14 @@ export function ConstraintsTab({
   onOpenObject,
 }: {
   def: OntologyDef;
-  /** 场景页：共享核心的已发布定义（约束作用在核心类型上时取标题、关系） */
+  /** 场景页：公共本体的已发布定义（验证规则作用在公共类型上时取标题、关系） */
   core: OntologyDef | null;
   marks: DiffMarks;
   typeTitle: (name: string) => string;
   ontologyRef: string;
   /** 本体名（交给构建助手修正时写进预填） */
   ontologyName: string;
-  /** 能编辑：写法不完整的约束给「交给构建助手修正」 */
+  /** 能编辑：写法不完整的验证规则给「交给构建助手修正」 */
   canEdit: boolean;
   /** 发布过（违反数按已发布定义算） */
   published: boolean;
@@ -72,16 +72,16 @@ export function ConstraintsTab({
       <EmptyState
         className="flex-none"
         icon={ShieldCheck}
-        title={t("还没有约束和说明")}
-        description={t("约束在写入实例时检查，例如「结束日期不能早于开始日期」；说明告诉 Agent 怎么理解数据，例如「日本市场的金额是 JPY，不换算」。")}
+        title={t("还没有验证规则和 AI 指令")}
+        description={t("验证规则在写入对象时检查，例如「结束日期不能早于开始日期」；AI 指令告诉 Agent 怎么理解数据，例如「日本市场的金额是 JPY，不换算」。")}
       />
     );
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
-        <SectionHead title={t("约束")} description={t("保存数据时要满足的规定。")} />
+        <SectionHead title={t("验证规则")} description={t("录入或导入数据时检查是否合规；可以设成拦下或只提醒。不会把数据排除出统计。")} />
         {def.constraints.length ? (
-          <ul aria-label={t("约束")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+          <ul aria-label={t("验证规则")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
             {def.constraints.map((c, i) => {
               const x = constraintText(c, def, core);
               const problem = x.problem;
@@ -106,7 +106,7 @@ export function ConstraintsTab({
                     // 写法不完整：写清缺什么；服务端也查不了它，不显示违反数
                     <div role="note" data-ontology-constraint-problem={c.name} className="flex flex-col items-start gap-1.5">
                       <span className="text-caption text-warn-fg">{problem.text}</span>
-                      <span className="text-caption text-ink-3">{t("这条约束现在不会检查数据。")}</span>
+                      <span className="text-caption text-ink-3">{t("这条验证规则现在不会检查数据。")}</span>
                       {canEdit && (
                         <Button size="sm" variant="secondary" onClick={() => void openOntologyAssistant(() => {}, constraintFixPrefill(ontologyName, ontologyRef, c))} data-ontology-constraint-fix={c.name}>
                           <Sparkles />
@@ -150,13 +150,13 @@ export function ConstraintsTab({
             })}
           </ul>
         ) : (
-          <p className="m-0 text-ui text-ink-3">{t("还没有约束。")}</p>
+          <p className="m-0 text-ui text-ink-3">{t("还没有验证规则。")}</p>
         )}
       </section>
       <section className="flex flex-col gap-2">
-        <SectionHead title={t("说明")} description={t("写给 Agent 的口径提示，回答时照着理解数据，不做检查。")} />
+        <SectionHead title={t("AI 指令")} description={t("写给所有绑定了这个本体的 Agent 的提醒，问到相关的词时才用上，例如「退款单不算进销售额」。不做检查。")} />
         {def.guidance.length ? (
-          <ul aria-label={t("说明")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
+          <ul aria-label={t("AI 指令")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
             {def.guidance.map((g) => (
               <li key={g.name} data-ontology-guidance={g.name} className="flex flex-col gap-1 border-b border-divider px-4 py-3 last:border-b-0">
                 <span className="flex flex-wrap items-center gap-2">
@@ -171,9 +171,9 @@ export function ConstraintsTab({
                   <MarkPill mark={marks.guidance.get(g.name)} />
                 </span>
                 {g.legacy && (
-                  // 读取时补不全的旧约束：先当说明保留（发布检查提示待处理，不挡发布），能编辑的人交给构建助手改成度量筛选 / 普通说明 / 删掉
+                  // 读取时补不全的旧验证规则：先当 AI 指令保留（发布检查提示待处理，不挡发布），能编辑的人交给构建助手改成度量筛选 / 普通说明 / 删掉
                   <div role="note" data-ontology-guidance-legacy={g.name} className="flex flex-col items-start gap-1.5">
-                    <span className="text-caption text-warn-fg">{t("从旧写法的约束转来，先当说明保留：现在不会检查数据，也不会把数据排除在统计外。")}</span>
+                    <span className="text-caption text-warn-fg">{t("从旧写法的验证规则转来，先当 AI 指令保留：现在不会检查数据，也不会把数据排除在统计外。")}</span>
                     {canEdit && (
                       <Button size="sm" variant="secondary" onClick={() => void openOntologyAssistant(() => {}, legacyGuidanceFixPrefill(ontologyName, ontologyRef, g))} data-ontology-guidance-fix={g.name}>
                         <Sparkles />
@@ -187,7 +187,7 @@ export function ConstraintsTab({
             ))}
           </ul>
         ) : (
-          <p className="m-0 text-ui text-ink-3">{t("还没有说明。")}</p>
+          <p className="m-0 text-ui text-ink-3">{t("还没有 AI 指令。")}</p>
         )}
       </section>
       {open && (
@@ -230,7 +230,7 @@ export function ConstraintsTab({
   );
 }
 
-/** 一条约束的违反数：0 写「没有违反」；有违反的可点开；来源类型不做全量检查；没发布写「发布后检查」 */
+/** 一条验证规则的违反数：0 写「没有违反」；有违反的可点开；来源类型不做全量检查；没发布写「发布后检查」 */
 function ViolationLine({ v, loading, published, onOpen }: { v: ConstraintViolations | undefined; loading: boolean; published: boolean; onOpen: (v: ConstraintViolations) => void }) {
   if (loading) return null;
   if (!published || !v) return <span className="text-caption text-ink-3">{t("发布后检查现有数据符不符合。")}</span>;

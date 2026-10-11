@@ -1,12 +1,12 @@
 /**
  * 写入前的结构检查（真实模型走查 8，阻断 2 / 严重 4、5）：save_ontology / propose_ontology_changes 出确认卡之前、preview_metric 试算临时定义之前，
  * 跑和发布检查同一套结构校验（形状 + validateDef + lintDef 的 error），不合格就带改法退回给模型——不再「先写后检查」：
- * 以前度量缺 on、指标没 dimensions、约束写成 type: exclusion、基准问题引用中文标题都能写进草稿，发布时才冒出 40 条问题，模型修不动。
+ * 以前度量缺 on、指标没 dimensions、验证规则写成 type: exclusion、基准问题引用中文标题都能写进草稿，发布时才冒出 40 条问题，模型修不动。
  *
  * - completeChange：能确定的先补上，不退回——propose_type_from_data 给过的类型（模型改写时丢了 titleProperty 等）按记下的提议补全；
  *   指标缺时区 / 币种 / 粒度按本体设置补；度量把「collaboration.cost」写进 property 且没写 on 时拆开。
- * - shapeProblems：这批动到的条目逐个按 schema 查形状（缺字段、多出不支持的键），每条写清缺什么、怎么写；约束只支持「写入时必须成立的条件」，
- *   用约束「排除测试单」这类写法直接拒绝，并指向度量的 filter。
+ * - shapeProblems：这批动到的条目逐个按 schema 查形状（缺字段、多出不支持的键），每条写清缺什么、怎么写；验证规则只支持「写入时必须成立的条件」，
+ *   用验证规则「排除测试单」这类写法直接拒绝，并指向度量的 filter。
  * - newStructureProblems：validateDef + lintDef 里这批新带来的 error（草稿原有的不拦），按问题种类给改法（列出现有的类型名、度量名、可用的维度……）。
  *   存储同意、个人信息同意这类「要人点」的门槛不在这里拦（保存后在「待处理」里处理）。
  * 文案是给模型看的中文（工具错误），不进界面。纯函数。
@@ -140,8 +140,8 @@ type Entity = { list: keyof OntologyDef; label: string; schema: z.ZodTypeAny; sh
 const ENTITIES: Entity[] = [
   { list: "types", label: "类型", schema: typeSchema, shape: typeSchema.shape },
   { list: "links", label: "关系", schema: linkSchema, shape: linkSchema.shape },
-  { list: "constraints", label: "约束", schema: constraintSchema, shape: constraintSchema.shape },
-  { list: "guidance", label: "说明", schema: guidanceSchema, shape: guidanceSchema.shape },
+  { list: "constraints", label: "验证规则", schema: constraintSchema, shape: constraintSchema.shape },
+  { list: "guidance", label: "AI 指令", schema: guidanceSchema, shape: guidanceSchema.shape },
   { list: "measures", label: "度量", schema: measureSchema, shape: measureSchema.shape },
   { list: "metrics", label: "指标", schema: metricDefSchema, shape: metricDefSchema.shape },
   { list: "actions", label: "动作", schema: actionSchema, shape: actionObjectSchema.shape },
@@ -152,10 +152,10 @@ const ENTITIES: Entity[] = [
 /** 每个字段怎么写（给模型的改法） */
 const HINT: Record<string, string> = {
   "types.kind": "\"entity\"（长期存在的东西，例如达人）或 \"event\"（发生过的事，例如一次合作，要再写 timeProperty）",
-  "types.origin": "\"native\"（人工维护 / 上传导入）或 \"source\"（来自集成，实时查询）",
+  "types.origin": "\"native\"（团队维护 / 上传导入）或 \"source\"（来自集成，实时查询）",
   "types.primaryKey": "用哪几个属性区分每一条，例如 [\"nickname\"]；propose_type_from_data 给的 changes 原样传就有",
   "types.titleProperty": "显示名用哪个属性，例如 \"nickname\"；propose_type_from_data 给的 changes 原样传就有",
-  "types.storage": "\"live\"（实时）；人工维护的类型也写 \"live\"",
+  "types.storage": "\"live\"（实时）；团队维护的类型也写 \"live\"",
   "types.properties": "属性数组，每个 { name, title, type, description }",
   "types.title": "给人看的名字，例如「达人」",
   "links.from": "从哪个类型连出：类型名，例如 \"collaboration\"",
@@ -181,7 +181,7 @@ const HINT: Record<string, string> = {
   "metrics.perspective": "\"ours\"（按我们自己的数据算）或 \"platform\"（平台自报的口径）",
   "metrics.format": "\"number\" / \"currency\"（再写 currency）/ \"percent\" / \"ratio\"",
   "metrics.multiplier": "比例指标的结果再乘的数，正数，例如每千次阅读成本写 1000",
-  "groupingRules.link": "用哪条人工关系：关系名",
+  "groupingRules.link": "用哪条手动关联：关系名",
   "groupingRules.target": "{ type: 归到哪个类型, key: 那条对象的主键值 }",
   "groupingRules.match": "{ property: 按哪个属性匹配, prefix / regex / where 之一 }",
   "segments.title": "给人看的名字，例如「高潜活动」",
@@ -207,19 +207,19 @@ function unknownFieldFix(list: "metrics" | "measures", extra: string[], known: S
   );
 }
 
-/** 约束只支持「写入时必须成立的条件」：拿它来排除数据的写法（type / condition / target / exclude…）直接拒绝 */
+/** 验证规则只支持「写入时必须成立的条件」：拿它来排除数据的写法（type / condition / target / exclude…）直接拒绝 */
 const CONSTRAINT_FIX =
-  "约束只支持写入时必须成立的检查：{ name, title: 给人看的短名字（例如「费用不能是负数」）, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
-  "要在指标里排除测试单、内部账号这类数据，不用约束：给度量写 filter（例如 \"filter\": \"!(influencer_name in ['路人甲', '小白测试号'])\"），而且排除哪些要先用选择题问用户";
+  "验证规则只支持写入时必须成立的检查：{ name, title: 给人看的短名字（例如「费用不能是负数」）, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
+  "要在指标里排除测试单、内部账号这类数据，不用验证规则：给度量写 filter（例如 \"filter\": \"!(influencer_name in ['路人甲', '小白测试号'])\"），而且排除哪些要先用选择题问用户";
 
-/** 约束的检查没有引用任何属性（去掉字符串之后只剩字面量和运算符）：结果永远一样 */
+/** 验证规则的检查没有引用任何属性（去掉字符串之后只剩字面量和运算符）：结果永远一样 */
 export function constantCheck(check: string): boolean {
   const bare = check.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, " ");
   const ids = bare.match(/[A-Za-z_\u0080-\uffff][A-Za-z0-9_.\u0080-\uffff]*/g) ?? [];
   return !ids.some((x) => !/^(true|false|null|undefined|and|or|not|in)$/i.test(x));
 }
 const CONSTANT_CHECK_FIX =
-  "约束要写一个会检查数据的条件，引用这个类型的属性，例如 \"cost >= 0\"、\"!(display_name in ['路人甲'])\"。只是想说明一件事（例如「对不上的会归到未关联」），写进关系或类型的说明，不要建约束；要在指标里排除某些行，给度量写 filter";
+  "验证规则要写一个会检查数据的条件，引用这个类型的属性，例如 \"cost >= 0\"、\"!(display_name in ['路人甲'])\"。只是想说明一件事（例如「对不上的会归到未关联」），写进关系或类型的说明，不要建验证规则；要在指标里排除某些行，给度量写 filter";
 
 const nameOf = (v: unknown, i: number) => (isObj(v) && typeof v.name === "string" && v.name ? v.name : isObj(v) && typeof v.reuse === "string" ? v.reuse : `第 ${i + 1} 个`);
 
@@ -237,7 +237,7 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
         continue;
       }
       if (e.list === "metrics" && "reuse" in v) {
-        if (!metricReuseSchema.safeParse(v).success) out.push({ what, problem: "复用核心指标要写成 { reuse: 核心指标名 }", fix: "只写 reuse" });
+        if (!metricReuseSchema.safeParse(v).success) out.push({ what, problem: "复用公共指标要写成 { reuse: 公共指标名 }", fix: "只写 reuse" });
         continue;
       }
       const known = new Set(Object.keys(e.shape));
@@ -279,10 +279,10 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
 
 /** 形状问题给人看的话（不出现字段名）；没列的用通用说法，字段名只在路径里 */
 const SHAPE_MESSAGE: Record<string, string> = {
-  "constraints.check": msg("约束「{name}」还没写要检查的条件"),
-  "constraints.severity": msg("约束「{name}」还没定不满足时是拒绝写入还是只提醒"),
-  "constraints.message": msg("约束「{name}」还没写不满足时给人看的提示"),
-  "constraints.on": msg("约束「{name}」还没定作用于哪类东西"),
+  "constraints.check": msg("验证规则「{name}」还没写要检查的条件"),
+  "constraints.severity": msg("验证规则「{name}」还没定不满足时是拒绝写入还是只提醒"),
+  "constraints.message": msg("验证规则「{name}」还没写不满足时给人看的提示"),
+  "constraints.on": msg("验证规则「{name}」还没定作用于哪类东西"),
   "metrics.grains": msg("指标「{name}」还没定能按日、周还是月看"),
   "metrics.perspective": msg("指标「{name}」还没定按我们自己的数据还是平台报的数算"),
   "metrics.format": msg("指标「{name}」还没定显示成数字、金额还是百分比"),
@@ -307,7 +307,7 @@ export function shapeIssues(def: OntologyDef): Issue[] {
       const r = e.schema.safeParse(v);
       if (r.success) continue;
       const name = nameOf(v, i);
-      // 给人看的名字：标题（约束用提示语）；都没有时才用名字
+      // 给人看的名字：标题（验证规则用提示语）；都没有时才用名字
       const shown = isObj(v) ? [v.title, v.message, v.description, name].find((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 40) ?? name : name;
       const seen = new Set<string>();
       for (const iss of r.error.issues) {
@@ -357,11 +357,11 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     case "unknown_type":
     case "missing_type": {
       const byTitle = types.find((t) => t.title === p.name || (t.synonyms ?? []).includes(p.name));
-      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题）。现有类型：${typeList}${scope.layer === "scenario" ? "；用共享核心的类型要先写进 uses" : ""}`;
+      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题）。现有类型：${typeList}${scope.layer === "scenario" ? "；用公共本体的类型要先写进 uses" : ""}`;
     }
     case "unknown_measure":
     case "lint_unknown_measure":
-      // 场景里也列出引用的核心类型上的度量（场景能直接用，不用再建；走查 10：只列场景自己的，模型以为「还没有」反复重写）
+      // 场景里也列出引用的公共类型上的度量（场景能直接用，不用再建；走查 10：只列场景自己的，模型以为「还没有」反复重写）
       return `写度量名（不是标题）；现有度量：${list([...(def.measures ?? []), ...(scope.layer === "scenario" ? (scope.core?.measures ?? []).filter((m) => (def.uses ?? []).includes(m.on)) : [])].map((m) => `${m.name}（${m.title}）`))}。还没有的度量放进同一批 changes 里一起提交（kind: "measure"）`;
     case "unknown_metric":
     case "lint_unknown_metric":
@@ -430,7 +430,7 @@ export function newStructureProblems(before: OntologyDef, after: OntologyDef, op
 }
 
 const LIST_LABEL: Record<string, string> = Object.fromEntries(ENTITIES.map((e) => [e.list, e.label]));
-/** 「constraints.test_rows_excluded.check」→「约束「test_rows_excluded」（check）」 */
+/** 「constraints.test_rows_excluded.check」→「验证规则「test_rows_excluded」（check）」 */
 function pathLabel(path: string): string {
   const [head, ...rest] = path.split(".");
   const label = LIST_LABEL[head];

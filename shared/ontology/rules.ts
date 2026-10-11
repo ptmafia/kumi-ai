@@ -17,7 +17,7 @@ export type RuleWhen =
   | { metric: { name: string; period: Period; filters?: Record<string, unknown>; segment?: string; op: RuleOp; value: number; of?: string } }
   /** 某类对象满足表达式 */
   | { where: string; type: string }
-  /** 使用缺口攒够了（E1 的事件来源） */
+  /** 改进建议攒够了（E1 的事件来源） */
   | { gap: { min: number } };
 export type RuleThen =
   /** owner / creator / ontology_owner / 成员 id */
@@ -73,7 +73,7 @@ export const RULE_TICK_MINUTES = 15;
 export const RULE_ENV = { agentRunsPerDay: "ONTOLOGY_RULE_AGENT_RUNS_PER_DAY", checksPerDay: "ONTOLOGY_RULE_CHECKS_PER_DAY" } as const;
 export const RULE_ENV_DEFAULTS = { agentRunsPerDay: 20, checksPerDay: 200 } as const;
 
-/** 句子函数要用的定义（本体自己的定义 + 场景时的核心定义）；N1 把句子函数挪到 shared/ontology/readable.ts 后可以换成那边的目录类型 */
+/** 句子函数要用的定义（本体自己的定义 + 场景时的公共本体定义）；N1 把句子函数挪到 shared/ontology/readable.ts 后可以换成那边的目录类型 */
 export type ReadableCatalog = { def: OntologyDef; core: OntologyDef | null };
 
 /** 句子里的人名、Agent 名（定义里没有，调用方给；不给时用「我」「成员」「Agent」） */
@@ -91,11 +91,11 @@ const RS = {
   metricAll: msg("rule::当{cond}时"),
   metricOf: msg("rule::当出现{cond}的{type}时"),
   onlySegment: msg("rule::（只看「{segment}」）"),
-  gap: msg("rule::当本体出现新的待处理时"),
+  gap: msg("rule::当本体出现新的改进建议时"),
   gapMin: msg("rule::当本体攒够 {n} 条新的待处理时"),
   notify: msg("rule::通知{who}"),
   owner: msg("rule::负责人"),
-  ontologyOwner: msg("rule::本体负责人"),
+  ontologyOwner: msg("rule::本体所有者"),
   me: msg("rule::我"),
   member: msg("rule::成员"),
   agent: msg("rule::请「{agent}」分析：{ask}"),
@@ -236,7 +236,7 @@ export function applyRuleNumbers(r: Pick<RuleDraft, "when" | "check">, cat: Read
   return { when, check };
 }
 
-/** 本体里能当规则对象的指标（句子、确认卡用）；reuse 的到核心里找 */
+/** 本体里能当规则对象的指标（句子、确认卡用）；reuse 的到公共本体里找 */
 export const ruleMetricTitle = (cat: ReadableCatalog, name: string): string => metricDefOf(cat.def, cat.core, name)?.def.title || (cat.def.metrics.find((m) => !isMetricReuse(m) && name.endsWith(`.${m.name}`)) as { title?: string } | undefined)?.title || name;
 export { readableNumber };
 

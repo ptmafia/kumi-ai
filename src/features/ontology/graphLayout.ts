@@ -1,5 +1,5 @@
 /**
- * 图的通用小工具（业务地图 mapModel.ts、数据视图用；纯函数，node 测试直接加载）：估算文字宽度、按宽度截断、连线标签的底框、矩形重叠、
+ * 图的通用小工具（关系图 mapModel.ts、数据视图用；纯函数，node 测试直接加载）：估算文字宽度、按宽度截断、连线标签的底框、矩形重叠、
  * 缩放到容器（有下限）、以指针为中心缩放。
  */
 
@@ -37,7 +37,7 @@ export function fitView(layout: { width: number; height: number }, box: { width:
 }
 
 /**
- * 适应宽度（业务地图打开时用，M1-14）：按宽度缩放（不放大超过 1、不小于 minScale），放得下时水平居中；
+ * 适应宽度（关系图打开时用，M1-14）：按宽度缩放（不放大超过 1、不小于 minScale），放得下时水平居中；
  * 给了 maxHeight（画布最高能多高）时也不超过它——容器按缩放后的图高调整，整张图一眼看全；到了下限还放不下的才拖着看。
  */
 export function fitWidth(layout: { width: number; height: number }, boxWidth: number, minScale = 0, maxHeight = Infinity): { scale: number; x: number } {

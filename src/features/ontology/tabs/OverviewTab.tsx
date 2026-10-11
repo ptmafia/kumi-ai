@@ -29,7 +29,7 @@ import { msg } from "../../../../shared/i18n/index.ts";
  *    （检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），下面是可以问的问题；
  * 2. 要人处理的：待处理（本体变更清单）、数据接入清单、未发布的修改（第一次起草时默认收起，全是新增）；
  * 3. 「管理」：设置、绑定的 Agent、检查变化、分组规则、个人信息与同意、版本——每项一行现状，点开看细节；要人处理时写成提醒色并展开。
- * 还是空的时只有一个主按钮：核心「用营销起步模板开始」，场景「导入定义」。
+ * 还是空的时只有一个主按钮：公共本体「用营销起步模板开始」，场景「导入定义」。
  */
 export function OverviewTab({
   detail,
@@ -50,13 +50,13 @@ export function OverviewTab({
   onBound,
 }: {
   detail: OntologyDetail;
-  /** 场景页：共享核心的已发布定义（摘要里引用的核心类型） */
+  /** 场景页：公共本体的已发布定义（摘要里引用的公共类型） */
   core: OntologyDef | null;
   changes: ChangeOp[];
   onStart: () => void;
   onImport: () => void;
   onVersions: () => void;
-  /** 打开本体设置（场景页去共享核心的设置） */
+  /** 打开本体设置（场景页去公共本体的设置） */
   onSettings: () => void;
   /** 打开发布检查 */
   onPublish?: () => void;
@@ -88,7 +88,7 @@ export function OverviewTab({
   /** 基准问题：现在（已发布的版本）能回答几道、可以问哪些；有修改时另看草稿（发布后能回答几道） */
   const benchNow = useBenchmarkStatus(detail.data.v > 0 ? ref : null, false, refreshKey);
   const benchDraft = useBenchmarkStatus(status.key !== "empty" && unpublished ? ref : null, true, refreshKey);
-  /** 数据接入清单：主行动区的「还缺」和下面的清单共用（共享核心、编辑者） */
+  /** 数据接入清单：主行动区的「还缺」和下面的清单共用（公共本体、编辑者） */
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
   /** 「绑定到 Agent」的选择框（就地绑定，不跳 Agent 编辑页） */
   const [binding, setBinding] = useState(false);
@@ -101,12 +101,12 @@ export function OverviewTab({
       <EmptyState
         className="flex-none"
         icon={Network}
-        title={core ? t("共享核心还是空的") : t("这个场景还是空的")}
+        title={core ? t("公共本体还是空的") : t("这个场景还是空的")}
         description={
           <>
             {core
-              ? t("共享核心放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。")
-              : t("场景引用共享核心的类型，再加上自己的对象、指标和动作。可以让构建助手带你搭建，也可以用营销起步模板，或者导入一份定义。")}
+              ? t("公共本体放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。")
+              : t("场景本体引用公共本体的类型，再加上自己的对象、口径和动作。可以让构建助手带你搭建，也可以用营销起步模板，或者导入一份定义。")}
             {!detail.canEdit && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
           </>
         }
@@ -281,23 +281,23 @@ function UnpublishedChanges({ detail, changes, first, core = null }: { detail: O
   );
 }
 
-/** 场景：引用的共享核心 */
+/** 场景：引用的公共本体 */
 function CoreRefRow({ detail }: { detail: OntologyDetail }) {
   return (
     <ManageRow
-      title={t("共享核心")}
-      status={detail.core && detail.core.v > 0 ? t("引用共享核心 v{v}：场景总是用核心最新的已发布版本。", { v: detail.core.v }) : t("共享核心还没有发布：先发布核心，场景才能引用它的类型。")}
+      title={t("公共本体")}
+      status={detail.core && detail.core.v > 0 ? t("引用公共本体 v{v}：场景总是用公共本体最新的已发布版本。", { v: detail.core.v }) : t("公共本体还没有发布：先发布公共本体，场景才能引用它的类型。")}
       tone={detail.core && detail.core.v > 0 ? "neutral" : "warn"}
       actions={
         <Button variant="secondary" size="sm" onClick={() => go({ name: "ontologyCore" })}>
-          {t("打开共享核心")}
+          {t("打开公共本体")}
         </Button>
       }
     />
   );
 }
 
-/** 「设置」一行：共享核心写时区、币种、来源参数缺几项 + 「去填写 / 编辑设置」；场景说明用共享核心的设置 */
+/** 「设置」一行：公共本体写时区、币种、来源参数缺几项 + 「去填写 / 编辑设置」；场景说明用公共本体的设置 */
 function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSettings: () => void }) {
   const core = detail.data.layer === "core";
   const s = detail.data.settings;
@@ -306,7 +306,7 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
   const missing = required.filter((f) => f.missing);
   const platformOf = (slug: string) => sourceName(detail.data.draft.types.flatMap((x) => x.sources ?? []).find((x) => x.integration === slug) ?? { integration: slug });
   const status = !core
-    ? t("场景用共享核心的时区、币种和来源参数。")
+    ? t("场景用公共本体的时区、币种和来源参数。")
     : missing.length
       ? t("还有 {n} 项来源参数没填，{platforms} 的数据现在查不到。", { n: missing.length, platforms: joinList([...new Set(missing.flatMap((f) => f.uses.map((u) => platformOf(u.integration))))]) })
       : t("时区 {tz} · 币种 {currency}", { tz: s?.timezone || "UTC", currency: s?.currency || "USD" }) + (required.length ? " · " + t("账户设置 {n} 项已填", { n: required.length }) : "");
@@ -319,7 +319,7 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
       actions={
         <Button variant="secondary" size="sm" onClick={onSettings} data-ontology-settings-open>
           <Settings2 />
-          {!core ? t("打开共享核心的设置") : detail.canEdit ? (missing.length ? t("去填写") : t("编辑设置")) : t("查看设置")}
+          {!core ? t("打开公共本体的设置") : detail.canEdit ? (missing.length ? t("去填写") : t("编辑设置")) : t("查看设置")}
         </Button>
       }
     />
@@ -328,7 +328,7 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
 
 /**
  * 绑定的 Agent：名字写在现状里，点开逐个打开；右边「绑定 / 新建」就地选 Agent 或新建一个（和主按钮「绑定到 Agent」同一个选择框）。
- * 已经有 Agent 在用时也能再绑一个（走查 9：共享核心已有 Agent 在用，新业务没有入口另建一个）。还没发布时不给（Agent 只用已发布的定义）。
+ * 已经有 Agent 在用时也能再绑一个（走查 9：公共本体已有 Agent 在用，新业务没有入口另建一个）。还没发布时不给（Agent 只用已发布的定义）。
  */
 function AgentsRow({ agents, onBind }: { agents: { id: string; name: string }[]; onBind?: () => void }) {
   return (

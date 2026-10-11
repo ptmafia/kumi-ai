@@ -51,7 +51,7 @@ const sortColumn = (s: unknown): string | null => (typeof s === "string" ? s.rep
 const groupColumn = (g: unknown): string | null => (typeof g === "string" ? g : g && typeof g === "object" && typeof (g as { column?: unknown }).column === "string" ? (g as { column: string }).column : null);
 
 /**
- * 已存实例的查询里有没有试探个人信息的写法（contains / 比较、按它排序、按它分组、对它求最大最小）：
+ * 已存对象的查询里有没有试探个人信息的写法（contains / 比较、按它排序、按它分组、对它求最大最小）：
  * 有就返回业务语言的原因（源文案 + 参数）；where 的格式问题不在这里管（交给查询引擎）。
  */
 export function piiQueryProblem(props: Pick<PropertyDef, "name" | "title" | "pii">[], q: PiiQuery, conditions: (where: unknown) => { property: string; op: string }[]): PiiQueryProblem | null {

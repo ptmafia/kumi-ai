@@ -26,7 +26,7 @@ const titleOfRow = (ty: ObjectTypeDef, r: ObjectRow) => {
   return typeof v === "string" && v.trim() ? v : r._key;
 };
 
-/** 规则写成句子（目标实例的标题按 key 查，查不到写 key） */
+/** 规则写成句子（目标对象的标题按 key 查，查不到写 key） */
 function ruleText(def: OntologyDef, r: GroupingRuleDef, targetTitle: (key: string) => string): BuildNote {
   const ends = groupableLinks(def).find((g) => g.link.name === r.link && g.target.name === r.target.type);
   const member = ends?.member;
@@ -37,7 +37,7 @@ function ruleText(def: OntologyDef, r: GroupingRuleDef, targetTitle: (key: strin
 /**
  * 概览「分组规则」（计划 M2-7）：例如「名称以 2611_ 开头的广告活动 → 归入营销活动『双 11』」。
  * 规则写成句子；新建时先预览命中哪些，勾选后确认才生效（关联勾选的，规则写进草稿，发布后新活动自动归进来）。
- * 只在共享核心里有「团队维护的类型 ← 来自平台的类型」这种人工关系时出现。
+ * 只在公共本体里有「团队维护的类型 ← 来自平台的类型」这种手动关联时出现。
  */
 export function GroupingSection({ detail, onChanged, open, onOpenChange }: { detail: OntologyDetail; onChanged: () => void; open: boolean; onOpenChange: (v: boolean) => void }) {
   const def = detail.data.published ?? detail.data.draft;
@@ -173,7 +173,7 @@ function GroupingRuleDialog({ def, member, target, targets, onClose, onDone }: {
         <DialogBody>
           {!targets.length ? (
             <p className="m-0 text-ui text-ink-2">
-              <Say p={{ source: msg("还没有{target}。先在「实例」里新建一个，例如「双 11」，再回来设规则。"), params: { target: target.title } }} />
+              <Say p={{ source: msg("还没有{target}。先在「对象」页签里新建一个，例如「双 11」，再回来设规则。"), params: { target: target.title } }} />
             </p>
           ) : (
             <>

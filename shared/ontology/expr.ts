@@ -1,5 +1,5 @@
 /**
- * 本体表达式语言（设计 §1.4；计划 §A.6、M1-2）：约束、度量过滤、动作前置条件、状态守卫共用的白名单子集。
+ * 本体表达式语言（设计 §1.4；计划 §A.6、M1-2）：验证规则、度量过滤、动作前置条件、状态守卫共用的白名单子集。
  * 自写词法 / 语法分析，不用 eval / Function。同一份 AST 在 JS 里求值（evalExpr），也能编成三种数据库的 SQL
  * （server/ontology/expr-sql.ts）。
  *
@@ -397,7 +397,7 @@ export type ExprType = "string" | "number" | "boolean" | "date" | "datetime" | "
 export type ExprScope = {
   /** 当前对象（裸属性名、this.x、old.x） */
   props: Record<string, string>;
-  /** 允许 old.x（更新时的约束、动作） */
+  /** 允许 old.x（更新时的验证规则、动作） */
   old?: boolean;
   /** params.x：键 → 类型；"any" 不检查键；不给 = 不能用 */
   params?: Record<string, string> | "any";
@@ -460,7 +460,7 @@ const isText = (t: ExprType) => t === "string" || t === "date" || t === "datetim
 const comparable = (a: ExprType, b: ExprType) => a === "any" || b === "any" || a === "null" || b === "null" || a === b || (isText(a) && isText(b));
 
 /**
- * 类型与引用检查。expect = "boolean" 时要求结果是真假（约束、过滤、条件）。
+ * 类型与引用检查。expect = "boolean" 时要求结果是真假（验证规则、过滤、条件）。
  * 返回全部问题（不在第一个就停）。
  */
 export function checkExpr(e: Expr, scope: ExprScope, expect?: ExprType): ExprIssue[] {
@@ -720,7 +720,7 @@ export function evalExpr(e: Expr, env: ExprEnv): unknown {
   return ev(e, env, env.this);
 }
 
-/** 求值并按「只有 true 算真」转成布尔（约束、条件用） */
+/** 求值并按「只有 true 算真」转成布尔（验证规则、条件用） */
 export const evalBool = (e: Expr, env: ExprEnv): boolean => evalExpr(e, env) === true;
 
 function ev(e: Expr, env: ExprEnv, cur: ExprRecord): unknown {

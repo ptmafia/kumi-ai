@@ -1,7 +1,7 @@
 /**
  * 本体设置（计划 M1-12 第 1 项）：设置项从定义里读——来源绑定的 input、map 的 find 条件、下推筛选模板里引用的 {{setting.<key>}}。
  * 每一项：字段名（key）、用在哪个集成的哪个调用参数、哪些对象类型的实时查询要用（说明）、必填（有来源用它）、类型（文本）。
- * 设置存在共享核心上（PATCH /api/ontology/core { settings }），保存后立即生效，不进草稿、不用重新发布；场景用核心的设置。
+ * 设置存在公共本体上（PATCH /api/ontology/core { settings }），保存后立即生效，不进草稿、不用重新发布；场景用公共本体的设置。
  */
 import { parseHash, type Route } from "@/app/routes";
 import { go, replaceRoute } from "@/app/useRoute";
@@ -86,12 +86,12 @@ export function settingHelp(f: SettingField): string {
 /** 哪些对象类型的实时查询用它（类型标题） */
 export const settingTypes = (f: SettingField): string[] => [...new Set(f.uses.flatMap((u) => u.types))];
 
-/** 「去填写」去哪：共享核心页上就地打开设置（保留页签、实例），其他地方跳到共享核心再打开 */
+/** 「去填写」去哪：公共本体页上就地打开设置（保留页签、对象），其他地方跳到公共本体再打开 */
 export function settingsRoute(key: string, current: Route): Route {
   return current.name === "ontologyCore" ? { ...current, settings: key } : { name: "ontologyCore", settings: key };
 }
 
-/** 打开本体设置并定位到 key：已经在共享核心页上就地打开（替换地址，不堆历史），否则跳过去 */
+/** 打开本体设置并定位到 key：已经在公共本体页上就地打开（替换地址，不堆历史），否则跳过去 */
 export function openSettings(key: string) {
   const current = parseHash(window.location.hash);
   const next = settingsRoute(key, current);

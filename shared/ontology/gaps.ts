@@ -1,5 +1,5 @@
 /**
- * 使用缺口与别名（P1 E1，设计 §12.1；计划 §A.6）：Agent 用本体时「没找到 / 只找到一部分 / 缺指标 / 被纠正 / 问过」的记录，
+ * 改进建议与别名（P1 E1，设计 §12.1；计划 §A.6）：Agent 用本体时「没找到 / 只找到一部分 / 缺指标 / 被纠正 / 问过」的记录，
  * 攒够次数后由评判模型提议补同义词、别名、说明或指标。P1-0 放类型、常量与 gapKey；E1 补依据句子、处理结果的记录与评判模型回答的解析。
  */
 import { msg, type Locale } from "../i18n/index.ts";
@@ -100,7 +100,7 @@ export const GAP_TEXT = {
   synonymApplied: msg("已把「{term}」加成「{target}」的另一个叫法（最近 {days} 天问到 {count} 次 · {users} 个人）"),
   synonymPending: msg("建议把「{term}」加成「{target}」的另一个叫法（最近 {days} 天问到 {count} 次 · {users} 个人）"),
   aliasApplied: msg("现在说「{term}」也能找到{type}「{title}」（最近 {days} 天问到 {count} 次 · {users} 个人）"),
-  guidancePending: msg("建议加一条说明：{text}（最近 {days} 天问到 {count} 次 · {users} 个人）"),
+  guidancePending: msg("建议加一条 AI 指令：{text}（最近 {days} 天问到 {count} 次 · {users} 个人）"),
   metricPending: msg("还没有「{term}」这个指标：{need}（最近 {days} 天问到 {count} 次 · {users} 个人）"),
   unmatchedPending: msg("「{term}」在本体里对不上（最近 {days} 天问到 {count} 次 · {users} 个人），让助手看看要补什么"),
   correctionPending: msg("「{term}」被纠正了 {count} 次（{users} 个人）：{expected}。让助手看看本体要不要改"),

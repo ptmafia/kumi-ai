@@ -27,8 +27,8 @@ const SAMPLE_ROWS = 5;
 
 /**
  * 对象类型页签（设计 §5.1 第 2 条；计划 §F.1 人可读性）：每个类型一行——名字、一句话（说明或「来自哪些平台 / 团队维护」）、数据状态。
- * 点开右侧抽屉：一句话、数据状态与下一步、3–5 条样例数据、属性、相关的关系 / 指标 / 约束 / 动作（都写成句子），
- * 标识、主键、来源字段这些放在底部的「技术细节」里。场景页分「本场景的」和「引用的核心类型」两组。
+ * 点开右侧抽屉：一句话、数据状态与下一步、3–5 条样例数据、属性、相关的关系 / 指标 / 验证规则 / 动作（都写成句子），
+ * 标识、主键、来源字段这些放在底部的「技术细节」里。场景页分「本场景的」和「引用的公共类型」两组。
  */
 export function TypesTab({
   layer,
@@ -47,12 +47,12 @@ export function TypesTab({
   ontologyId,
 }: {
   typeTitle: (name: string) => string;
-  /** 本体 id（分群「现在 N 个」用；场景页里引用的核心类型按共享核心算） */
+  /** 本体 id（分群「现在 N 个」用；场景页里引用的公共类型按公共本体算） */
   ontologyId?: string;
   layer: "core" | "scenario";
   slug: string;
   draft: OntologyDef;
-  /** 场景页：共享核心的已发布定义（取引用类型的标题与属性） */
+  /** 场景页：公共本体的已发布定义（取引用类型的标题与属性） */
   core: OntologyDef | null;
   marks: DiffMarks;
   canEdit: boolean;
@@ -62,7 +62,7 @@ export function TypesTab({
   onStart: () => void;
   onImport: () => void;
   onViewObjects: (type: string, segment?: string) => void;
-  /** 上传文件导入（全名）：人工维护、已发布、你能编辑的类型才有；不传就不显示 */
+  /** 上传文件导入（全名）：团队维护、已发布、你能编辑的类型才有；不传就不显示 */
   onImportData?: (type: string) => void;
 }) {
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -75,7 +75,7 @@ export function TypesTab({
         className="flex-none"
         icon={Boxes}
         title={t("还没有对象类型")}
-        description={layer === "core" ? t("从平台映射包或模板开始最快。") : t("导入一份场景定义，或者在定义里引用共享核心的类型。")}
+        description={layer === "core" ? t("从平台数据包或模板开始最快。") : t("导入一份场景定义，或者在定义里引用公共本体的类型。")}
         action={canEdit ? <Button onClick={layer === "core" ? onStart : onImport}>{layer === "core" ? t("从模板开始") : t("导入定义")}</Button> : undefined}
       />
     );
@@ -93,7 +93,7 @@ export function TypesTab({
             )}
           </section>
           <section className="flex flex-col gap-2">
-            <SectionHead title={t("引用的核心类型")} description={t("来自共享核心，只读；本场景可以给它们加扩展属性和关系。要改核心定义，在共享核心里改。")} />
+            <SectionHead title={t("引用的公共类型")} description={t("来自公共本体，只读；本场景可以给它们加扩展属性和关系。要改公共本体定义，在公共本体里改。")} />
             {groups.referenced.length ? (
               <ul className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
                 {groups.referenced.map((r) => (
@@ -108,12 +108,12 @@ export function TypesTab({
                         <span className="flex flex-wrap items-center gap-2">
                           <span data-user-content className="truncate text-ui font-medium text-ink">{r.type?.title ?? r.name}</span>
                           <StatusPill tone="neutral" icon={null}>
-                            {t("核心")}
+                            {t("公共")}
                           </StatusPill>
                           {r.type && <StatusBadge s={statusOf(r.type, true)} />}
                         </span>
                         <span className="text-caption text-ink-3">
-                          {r.type ? <Say p={typeSentence(r.type)} /> : t("共享核心里还没有发布这个类型")}
+                          {r.type ? <Say p={typeSentence(r.type)} /> : t("公共本体里还没有发布这个类型")}
                           {r.extension > 0 && " · "}
                           {r.extension > 0 && COUNT.extensionsAdded(r.extension)}
                         </span>
@@ -124,7 +124,7 @@ export function TypesTab({
                 ))}
               </ul>
             ) : (
-              <p className="m-0 text-ui text-ink-3">{t("还没有引用共享核心的类型。")}</p>
+              <p className="m-0 text-ui text-ink-3">{t("还没有引用公共本体的类型。")}</p>
             )}
           </section>
         </>
@@ -161,7 +161,7 @@ function TypeList({ types, marks, statusOf, onOpen }: { types: ObjectTypeDef[]; 
                 <MarkPill mark={marks.types.get(ty.name)} />
               </span>
               <Say p={typeSentence(ty)} className="text-caption text-ink-3" />
-              {!!ty.synonyms?.length && <span data-user-content className="truncate text-caption text-ink-3">{t("也叫：{names}", { names: joinList(ty.synonyms) })}</span>}
+              {!!ty.synonyms?.length && <span data-user-content className="truncate text-caption text-ink-3">{t("同义词：{names}", { names: joinList(ty.synonyms) })}</span>}
             </span>
             <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
           </button>
@@ -171,7 +171,7 @@ function TypeList({ types, marks, statusOf, onOpen }: { types: ObjectTypeDef[]; 
   );
 }
 
-/** 类型抽屉：一句话、数据状态与下一步、样例数据、属性、相关（句子）；技术细节在底部（业务地图点节点也打开它） */
+/** 类型抽屉：一句话、数据状态与下一步、样例数据、属性、相关（句子）；技术细节在底部（关系图点节点也打开它） */
 export function TypeDrawer({
   opened,
   marks,
@@ -188,12 +188,12 @@ export function TypeDrawer({
   marks: DiffMarks | null;
   typeTitle: (name: string) => string;
   env: StatusEnv;
-  /** 实例接口用的全名 */
+  /** 对象接口用的全名 */
   fullName: string;
   published: boolean;
   onClose: () => void;
   onViewObjects: (type: string, segment?: string) => void;
-  /** 上传文件导入：人工维护、已发布、你能编辑的类型才给（场景页里引用的核心类型在共享核心里导入） */
+  /** 上传文件导入：团队维护、已发布、你能编辑的类型才给（场景页里引用的公共类型在公共本体里导入） */
   onImportData?: (type: string) => void;
   /** 本体 id 或 core：分群的「现在 N 个」按它算；不给就只写句子 */
   ontology?: string;
@@ -212,14 +212,14 @@ export function TypeDrawer({
       open
       onClose={onClose}
       width={640}
-      eyebrow={opened.core ? t("共享核心 · 对象类型") : t("对象类型")}
+      eyebrow={opened.core ? t("公共本体 · 对象类型") : t("对象类型")}
       title={<span data-user-content>{ty.title || ty.name}</span>}
       description={<Say p={typeSentence(ty)} />}
       footerStart={
         <span className="flex flex-wrap gap-2">
           <Button variant="ghost" onClick={() => onViewObjects(ty.name)}>
             <Table2 />
-            {t("查看实例")}
+            {t("查看对象")}
           </Button>
           {canImport && (
             <Button variant="ghost" onClick={() => onImportData!(fullName)} data-ontology-type-import={ty.name}>
@@ -309,7 +309,7 @@ export function TypeDrawer({
               </Related>
             )}
             {rel.constraints.length > 0 && (
-              <Related title={t("约束")}>
+              <Related title={t("验证规则")}>
                 {rel.constraints.map((c) => {
                   const x = constraintText(c, def, null);
                   return (
@@ -325,7 +325,7 @@ export function TypeDrawer({
               </Related>
             )}
             {guidance.length > 0 && (
-              <Related title={t("说明")}>
+              <Related title={t("AI 指令")}>
                 {guidance.map((g) => (
                   <li key={`g:${g.name}`} data-ontology-guidance={g.name}>
                     <span data-user-content>{g.text}</span>
@@ -374,7 +374,7 @@ export function TypeDrawer({
                     <Code>{s.integration}</Code>
                     <span aria-hidden>·</span>
                     <Code>{s.action}</Code>
-                    {s.pack && <span className="text-ink-3">{t("平台映射包 {platform} v{version}", { platform: s.pack.platform, version: s.pack.version })}</span>}
+                    {s.pack && <span className="text-ink-3">{t("平台数据包 {platform} v{version}", { platform: s.pack.platform, version: s.pack.version })}</span>}
                   </li>
                 ))}
               </ul>
@@ -403,7 +403,7 @@ export function TypeDrawer({
   );
 }
 
-/** 分群一行：名字 + 句子；发布了的写「现在 N 个」和「查看」（跳到实例页签并带上这个分群） */
+/** 分群一行：名字 + 句子；发布了的写「现在 N 个」和「查看」（跳到对象页签并带上这个分群） */
 function SegmentRow({ s, def, ontology, onView }: { s: SegmentDef; def: OntologyDef; ontology?: string; onView: () => void }) {
   const [state, setState] = useState<{ count: number; truncated: boolean } | "unpublished" | "loading" | { error: string } | null>(ontology ? "loading" : null);
   useEffect(() => {
@@ -455,7 +455,7 @@ function Related({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /**
- * 样例数据：3–5 条。来自集成的实时取（要日期的取最近 7 天），人工维护的读已存的；没发布、取不到时写原因和下一步。
+ * 样例数据：3–5 条。来自集成的实时取（要日期的取最近 7 天），团队维护的读已存的；没发布、取不到时写原因和下一步。
  * 列：标题属性 + 最多 3 个有值的属性。
  */
 function Samples({ ty, fullName, published, def }: { ty: ObjectTypeDef; fullName: string; published: boolean; def: OntologyDef }) {
@@ -486,7 +486,7 @@ function Samples({ ty, fullName, published, def }: { ty: ObjectTypeDef; fullName
       ) : rows === null ? (
         <Skeleton className="h-24" />
       ) : !rows.length ? (
-        <p className="m-0 text-ui text-ink-3">{live ? t("这段时间来源里没有数据。") : t("还没有数据：上传文件导入，或者在实例里新建。")}</p>
+        <p className="m-0 text-ui text-ink-3">{live ? t("这段时间来源里没有数据。") : t("还没有数据：上传文件导入，或者在「对象」页签里新建。")}</p>
       ) : (
         <div data-ontology-sample-table>
           <Table containerClassName="rounded-lg border border-border-soft">

@@ -117,8 +117,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   save_ontology: (a, _r, preview) => ontologyChangesSummary(preview, "save", a),
   propose_ontology_changes: (a, _r, preview) => ontologyChangesSummary(preview, "propose", a),
   create_scenario: (a) => ({
-    title: t("新建场景「{name}」", { name: str(a.name) }),
-    facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用共享核心的 {n} 个类型", { n: a.uses.length }) : "", t("负责人是你，建好后是草稿")].filter(Boolean),
+    title: t("新建场景本体「{name}」", { name: str(a.name) }),
+    facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用公共本体的 {n} 个类型", { n: a.uses.length }) : "", t("所有者是你，建好后是草稿")].filter(Boolean),
     code: [],
   }),
   bash: (a) => {

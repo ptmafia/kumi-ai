@@ -3,7 +3,7 @@
  * 全部是确定性的纯函数：同一份定义永远得到同一句话，不调模型。
  * - 关系：「一个营销活动包含多个广告活动」「按广告活动的平台、活动 ID 自动对应」；连线上的短句「包含多个」；
  * - 指标：公式句「ROAS（平台口径）= 转化价值（平台自报）÷ 花费」、数据来自哪些平台、可以按什么分组；
- * - 约束：写了标题用标题；否则先认常见形态（比较、count(link…)、日期先后、非空、取值范围、取值列表），认不出来回退到定义里的说明；违反会怎样另起一句；
+ * - 验证规则：写了标题用标题；否则先认常见形态（比较、count(link…)、日期先后、非空、取值范围、取值列表），认不出来回退到定义里的说明；违反会怎样另起一句；
  *   写法不完整的（旧形状）降级：constraintProblem 写缺什么，constraintFixPrefill / legacyGuidanceFixPrefill 交给构建助手修正；
  * - 类型：一句话说明、属于哪一组数据来源（广告平台 / 店铺 / 分析工具 / 团队维护）；
  * - 概览：几句业务摘要、3–5 个「可以问的问题」。
@@ -52,11 +52,11 @@ const joinList = (items: string[]): string => items.join(locale() === "en" ? ", 
 
 // ── 找定义（指标抽屉也用：src/features/ontology/metricsModel.ts 从这里再导出） ──
 
-/** 度量：先在本体自己里找，再到共享核心里找 */
+/** 度量：先在本体自己里找，再到公共本体里找 */
 export const measureOf = (def: OntologyDef, core: OntologyDef | null, name: string | undefined): MeasureDef | null =>
   (name && (def.measures.find((m) => m.name === name) ?? core?.measures.find((m) => m.name === name))) || null;
 
-/** 指标定义：场景里复用（reuse）的指标到共享核心里找 */
+/** 指标定义：场景里复用（reuse）的指标到公共本体里找 */
 export function metricDefOf(def: OntologyDef, core: OntologyDef | null, name: string): { def: MetricDef; reused: boolean } | null {
   const own = def.metrics.find((m) => metricKey(m) === name);
   if (own && !isMetricReuse(own)) return { def: own, reused: false };
@@ -275,7 +275,7 @@ export const sourceName = (s: { integration: string; pack?: { platform: Platform
 /** 类型的来源平台（显示名，去重、按出现顺序） */
 export const typePlatforms = (ty: Pick<ObjectTypeDef, "sources">) => [...new Set((ty.sources ?? []).map(sourceName))];
 
-/** 类型属于哪一组数据：人工维护 → 团队维护；来源按第一个来源的平台归组 */
+/** 类型属于哪一组数据：团队维护 → 团队维护；来源按第一个来源的平台归组 */
 export function dataGroupOf(ty: Pick<ObjectTypeDef, "origin" | "sources">): DataGroup {
   if (ty.origin === "native") return "team";
   const first = ty.sources?.[0];
@@ -375,7 +375,7 @@ export function metricTypes(m: MetricDef, def: OntologyDef, core: OntologyDef | 
   return [...new Set(metricMeasureNames(m).map((n) => measureOf(def, core, n)?.on).filter((x): x is string => !!x))];
 }
 
-/** 指标的数据从哪来：「数据来自 Meta、Google Ads」；人工维护的「数据由团队在 Kumi 里维护」；两种都有时写在一起 */
+/** 指标的数据从哪来：「数据来自 Meta、Google Ads」；团队维护的「数据由团队在 Kumi 里维护」；两种都有时写在一起 */
 export function metricSources(m: MetricDef, def: OntologyDef, core: OntologyDef | null): Phrase {
   const types = metricTypes(m, def, core).map((n) => typeDefOf(def, core, n)).filter((x): x is ObjectTypeDef => !!x);
   const platforms = [...new Set(types.flatMap((ty) => (ty.origin === "source" ? typePlatforms(ty) : [])))];
@@ -392,7 +392,7 @@ export function metricGroupBy(m: MetricDef, def: OntologyDef, core: OntologyDef 
   return dims.length ? P(msg("可以按{dims}分组"), { dims: joinList(dims) }) : P(msg("不能分组，只看合计"));
 }
 
-// ── 约束 ──
+// ── 验证规则 ──
 
 /** 属性节点（裸名或 this.x）→ 属性定义 */
 function propOf(e: Expr, ty: Pick<ObjectTypeDef, "properties"> | null): PropertyDef | null {
@@ -464,7 +464,7 @@ const condText = (e: Expr, ty: ObjectTypeDef | null): string | null => {
 type Rule = { text: string; scoped: boolean };
 
 /**
- * 「必须满足」的写法（约束）：把条件换成规定的口吻。scoped = 句子里已经带了类型（「一个营销活动最多…」），否则调用方在前面加「{类型}的」。
+ * 「必须满足」的写法（验证规则）：把条件换成规定的口吻。scoped = 句子里已经带了类型（「一个营销活动最多…」），否则调用方在前面加「{类型}的」。
  * optional：外层是「a 为空，或者 a 满足条件」，只有比较能这样写（「结束日期如果填了，不能早于开始日期」）。
  */
 function ruleText(e: Expr, on: { title: string; type: ObjectTypeDef | null }, links: (name: string) => { verb: string; peer: string } | null, optional?: string): Rule | null {
@@ -577,7 +577,7 @@ export type ConstraintText = {
   rule: string | null;
   /** 违反会怎样：「保存时会被拦下」「会提醒，但允许保存」 */
   consequence: string;
-  /** 写法不完整（旧形状、模型写错的）：缺什么；规范的约束是 null */
+  /** 写法不完整（旧形状、模型写错的）：缺什么；规范的验证规则是 null */
   problem: ConstraintProblem | null;
 };
 
@@ -590,9 +590,9 @@ export const CONSEQUENCE: Record<ConstraintDef["severity"], string> = {
   },
 };
 
-// ── 写法不完整的约束 ──
+// ── 写法不完整的验证规则 ──
 // 定义是从库里原样读出来的 JSON：写入前结构检查（structure-check）上线前，模型写进过 { condition, type: "exclusion" }、{ type: "note" }、
-// 缺 on 的约束，发布、回滚都能把它们带回来。界面不能假设字段都在，缺了就降级成「这条约束写法不完整：缺少…」，并交给构建助手修正。
+// 缺 on 的验证规则，发布、回滚都能把它们带回来。界面不能假设字段都在，缺了就降级成「这条验证规则写法不完整：缺少…」，并交给构建助手修正。
 
 const CONSTRAINT_FIELDS = ["on", "check", "severity", "message"] as const;
 export type ConstraintField = (typeof CONSTRAINT_FIELDS)[number];
@@ -602,30 +602,30 @@ const CONSTRAINT_FIELD_LABEL: Record<ConstraintField, string> = {
   severity: msg("违反时怎么处理（拦下或提醒）"),
   message: msg("违反时的提示"),
 };
-export type ConstraintProblem = { missing: ConstraintField[]; /** 「这条约束写法不完整：缺少作用的类型」 */ text: string };
+export type ConstraintProblem = { missing: ConstraintField[]; /** 「这条验证规则写法不完整：缺少作用的类型」 */ text: string };
 
 const filledText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const isSeverity = (v: unknown): v is ConstraintDef["severity"] => v === "error" || v === "warn";
-/** 不规范的约束可能带的旧字段（title、condition、type…），只读来做回退 */
+/** 不规范的验证规则可能带的旧字段（title、condition、type…），只读来做回退 */
 type LooseConstraint = Partial<Record<keyof ConstraintDef, unknown>>;
 
-/** 约束给人看的名字：标题（title，走查 9 起可选）优先，再用标识；都没有时「（未命名约束）」（和确认卡同一个说法） */
+/** 验证规则给人看的名字：标题（title，走查 9 起可选）优先，再用标识；都没有时「（未命名验证规则）」（和确认卡同一个说法） */
 export function constraintLabel(c: unknown): string {
   const o = (c && typeof c === "object" ? c : {}) as LooseConstraint;
-  return ([o.title, o.name].find(filledText) ?? t("（未命名约束）")).trim();
+  return ([o.title, o.name].find(filledText) ?? t("（未命名验证规则）")).trim();
 }
 
-/** 约束缺哪些必填字段（与 schema 的 constraintSchema 同一套：on / check / severity / message）；规范的返回 null */
+/** 验证规则缺哪些必填字段（与 schema 的 constraintSchema 同一套：on / check / severity / message）；规范的返回 null */
 export function constraintProblem(c: unknown): ConstraintProblem | null {
   const o = (c && typeof c === "object" ? c : {}) as LooseConstraint;
   const missing = CONSTRAINT_FIELDS.filter((k) => (k === "severity" ? !isSeverity(o.severity) : !filledText(o[k])));
   if (!missing.length) return null;
-  return { missing, text: t("这条约束写法不完整：缺少{fields}", { fields: joinList(missing.map((k) => t(CONSTRAINT_FIELD_LABEL[k]))) }) };
+  return { missing, text: t("这条验证规则写法不完整：缺少{fields}", { fields: joinList(missing.map((k) => t(CONSTRAINT_FIELD_LABEL[k]))) }) };
 }
 
-/** 交给构建助手修正一条写法不完整的约束（预填到助手输入框） */
+/** 交给构建助手修正一条写法不完整的验证规则（预填到助手输入框） */
 export function constraintFixPrefill(ontologyName: string, ontologyId: string, c: Pick<ConstraintDef, "name" | "title">): string {
-  return t("修正本体「{name}」（{id}）里写法不完整的约束「{constraint}」：{problem}。约束只能写保存数据时必须成立的条件；如果本意是统计时排除某些数据，改成度量的筛选条件，并删掉这条约束。", {
+  return t("修正本体「{name}」（{id}）里写法不完整的验证规则「{constraint}」：{problem}。验证规则只能写保存数据时必须成立的条件；如果本意是统计时排除某些数据，改成度量的筛选条件，并删掉这条验证规则。", {
     name: ontologyName,
     id: ontologyId,
     // 标题和标识都写上：标题给人看，标识让构建助手找得到是哪一条
@@ -634,9 +634,9 @@ export function constraintFixPrefill(ontologyName: string, ontologyId: string, c
   });
 }
 
-/** 交给构建助手处理一条旧写法转来的说明（guidance.legacy，shared/ontology/upgrade.ts：读取时补不全的旧约束先当说明保留） */
+/** 交给构建助手处理一条旧写法转来的 AI 指令（guidance.legacy，shared/ontology/upgrade.ts：读取时补不全的旧验证规则先当 AI 指令保留） */
 export function legacyGuidanceFixPrefill(ontologyName: string, ontologyId: string, g: Pick<GuidanceDef, "name" | "text">): string {
-  return t("处理本体「{name}」（{id}）里旧写法的规则「{text}」（说明 {guidance}）：如果本意是统计时排除某些数据，改成度量的筛选条件并删掉这条说明；如果只是给 Agent 的口径提示，保留成普通说明（去掉旧写法标记）；不需要就删掉。", {
+  return t("处理本体「{name}」（{id}）里旧写法的规则「{text}」（AI 指令 {guidance}）：如果本意是统计时排除某些数据，改成度量的筛选条件并删掉这条 AI 指令；如果只是给 Agent 的口径提示，保留成普通 AI 指令（去掉旧写法标记）；不需要就删掉。", {
     name: ontologyName,
     id: ontologyId,
     text: g.text,
@@ -645,7 +645,7 @@ export function legacyGuidanceFixPrefill(ontologyName: string, ontologyId: strin
 }
 
 /**
- * 约束写成一句话：先认常见形态，认不出来回退到说明（description），再回退到违反时的提示（message）。
+ * 验证规则写成一句话：先认常见形态，认不出来回退到说明（description），再回退到违反时的提示（message）。
  * 属性上的规则前面带类型：「营销活动的结束日期如果填了，不能早于开始日期」；数量规则本身带类型：「一个营销活动最多包含 50 个广告活动」。
  * 写了标题（title）的句子用标题，翻出来的规则放在 rule 里由界面写在下面；写法不完整的（缺作用的类型或检查条件）不翻表达式，
  * 依次回退到标题、说明、提示、标识；problem 写明缺什么。
@@ -655,7 +655,7 @@ export function constraintText(c: Pick<ConstraintDef, "on" | "check" | "severity
   const loose = c as LooseConstraint;
   const consequence = isSeverity(c.severity) ? CONSEQUENCE[c.severity] : t("违反时怎么处理还没写清楚");
   const title = filledText(loose.title) ? loose.title.trim() : null;
-  const fallback = ([loose.title, loose.description, loose.message, loose.name].find(filledText) ?? t("（未命名约束）")).trim();
+  const fallback = ([loose.title, loose.description, loose.message, loose.name].find(filledText) ?? t("（未命名验证规则）")).trim();
   if (!filledText(c.on) || !filledText(c.check)) return { sentence: fallback, fromExpr: false, rule: null, consequence, problem };
   const ty = typeDefOf(def, core, c.on);
   const typeTitle = ty?.title || c.on;
@@ -703,7 +703,7 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
   const types = [...def.types.filter((x) => !x.retired), ...(def.uses ?? []).map((n) => core?.types.find((x) => x.name === n)).filter((x): x is ObjectTypeDef => !!x && !x.retired)];
   const out: Phrase[] = [];
   if (!types.length) return out;
-  // 同一个标题只写一次（场景引用的核心类型和场景自己的类型同名时，走查 10：「门店、门店活动、门店、门店活动」）
+  // 同一个标题只写一次（场景引用的公共类型和场景自己的类型同名时，走查 10：「门店、门店活动、门店、门店活动」）
   const titles = [...new Set(types.map((x) => x.title || x.name))];
   out.push(P(msg("这套本体覆盖 {n} 类业务对象：{types}。"), { n: titles.length, types: joinList(titles) }));
   const sources: string[] = [];
@@ -730,8 +730,8 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
 
 /**
  * 3–5 个「可以问的问题」：能回答的基准问题优先（最多 5 个，不到 3 个时按定义补齐）；没有就按指标和维度生成，跳过暂不可算的指标，每个问题用不同的指标：
- * 有平台维度的比率指标「最近 7 天各平台的 ROAS（平台口径）是多少？」；有人工维护类型维度的「各营销活动的花费分别是多少？」；
- * 百分比指标「上个月的新客复购率是多少？」；按周的我方口径指标「最近 4 周每周的订单数怎么变化？」；对照口径「A 和 B 差多少？」。
+ * 有平台维度的比率指标「最近 7 天各平台的 ROAS（平台口径）是多少？」；有团队维护类型维度的「各营销活动的花费分别是多少？」；
+ * 百分比指标「上个月的新客复购率是多少？」；按周的自有口径指标「最近 4 周每周的订单数怎么变化？」；对照口径「A 和 B 差多少？」。
  */
 export function sampleQuestions(def: OntologyDef, o: { benchmarks?: string[]; available?: (name: string) => boolean; core?: OntologyDef | null } = {}): string[] {
   const bench = [...new Set((o.benchmarks ?? []).map((x) => x.trim()).filter(Boolean))];
@@ -815,7 +815,7 @@ export function applyDescriptions(def: OntologyDef, values: Record<string, strin
 
 // ── 分群（P1 N1） ──
 
-/** 句子函数要用的定义：本体自己的定义 + 场景时的核心定义 */
+/** 句子函数要用的定义：本体自己的定义 + 场景时的公共本体定义 */
 export type ReadableCatalog = { def: OntologyDef; core: OntologyDef | null };
 
 /** 句中的期间（英文首字母小写：单独的键，结构化落库时也跟着显示语言走） */

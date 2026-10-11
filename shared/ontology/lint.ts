@@ -56,7 +56,7 @@ export function lintDef(def: OntologyDef): Issue[] {
   for (const m of metrics) vague(m.name, `metrics.${m.name}`);
   for (const m of measures) vague(m.name, `measures.${m.name}`);
 
-  // 5. 孤立类型：既没有关系，也没有被度量、约束、动作、说明用到
+  // 5. 孤立类型：既没有关系，也没有被度量、验证规则、动作、说明用到
   if (types.length > 1) {
     const used = new Set<string>();
     for (const l of links) used.add(l.from).add(l.to);
@@ -115,7 +115,7 @@ export function lintDef(def: OntologyDef): Issue[] {
     ["types", msg("{n} 个对象类型还没有业务说明：{names}。补一句话，不懂技术的同事才知道它是什么"), types.filter((t) => !t.retired && blank(t.description))],
     ["links", msg("{n} 条关系还没有业务说明：{names}。补一句话，说清两边为什么连在一起"), links.filter((l) => blank(l.description)).map((l) => ({ name: l.name, title: `${typeTitleOf(types, l.from)} → ${typeTitleOf(types, l.to)}` }))],
     ["metrics", msg("{n} 个指标还没有业务说明：{names}。补一句话，说清它回答什么问题"), metrics.filter((m) => blank(m.description))],
-    ["constraints", msg("{n} 条约束还没有业务说明：{names}。补一句话，说清为什么有这条规定"), (def.constraints ?? []).filter((c) => blank(c.description)).map((c) => ({ name: c.name, title: c.message }))],
+    ["constraints", msg("{n} 条验证规则还没有业务说明：{names}。补一句话，说清为什么有这条规定"), (def.constraints ?? []).filter((c) => blank(c.description)).map((c) => ({ name: c.name, title: c.message }))],
   ];
   for (const [path, message, xs] of missing) if (xs.length) warn("lint_no_description", path, message, { n: xs.length, names: listed(xs) });
 
@@ -166,7 +166,7 @@ export function lintDef(def: OntologyDef): Issue[] {
     return !BACKFILL_WORDS.test(m.description ?? "") && !BACKFILL_WORDS.test(guidanceText);
   });
   if (restating.length)
-    warn("lint_no_backfill_note", "metrics", msg("{n} 个指标的数据来自广告平台或 GA4，最近几天的数字之后还会变（平台回补）：{names}。在指标说明或本体说明里写一句，Agent 回答最近几天的数时才会提醒"), { n: restating.length, names: listed(restating) });
+    warn("lint_no_backfill_note", "metrics", msg("{n} 个指标的数据来自广告平台或 GA4，最近几天的数字之后还会变（平台回补）：{names}。在指标说明或 AI 指令里写一句，Agent 回答最近几天的数时才会提醒"), { n: restating.length, names: listed(restating) });
   return out;
 }
 

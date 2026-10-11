@@ -16,8 +16,8 @@ import { msg } from "../../../shared/i18n/index.ts";
 import type { ObjectRow, Person } from "./types";
 
 /**
- * 新建 / 编辑一个人工维护的实例（计划 M1-10）：按属性类型生成表单（复用数据表的 SchemaForm 映射），主键在编辑时不能改。
- * 服务端按约束检查：字段不合法、唯一重复落到那一格；违反「拒绝」级约束、状态流转写在表单上方；「提醒」级的保存后提示。
+ * 新建 / 编辑一个团队维护的对象（计划 M1-10）：按属性类型生成表单（复用数据表的 SchemaForm 映射），主键在编辑时不能改。
+ * 服务端按验证规则检查：字段不合法、唯一重复落到那一格；违反「拒绝」级验证规则、状态流转写在表单上方；「提醒」级的保存后提示。
  * 编辑带 expectedVersion：别人刚改过时提示刷新，不会盖掉别人的修改。
  */
 export function ObjectForm({
@@ -98,8 +98,8 @@ export function ObjectForm({
         busy={busy}
         width={560}
         eyebrow={<span data-user-content>{bt.title}</span>}
-        title={row ? t("编辑实例") : <UserText source={msg("新建{type}")} params={{ type: bt.title }} />}
-        description={row ? t("主键不能改；保存时按约束检查。") : t("带 * 的必填；保存时按约束检查，例如结束日期不能早于开始日期。")}
+        title={row ? t("编辑对象") : <UserText source={msg("新建{type}")} params={{ type: bt.title }} />}
+        description={row ? t("主键不能改；保存时按验证规则检查。") : t("带 * 的必填；保存时按验证规则检查，例如结束日期不能早于开始日期。")}
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={guard.requestClose}>
@@ -123,7 +123,7 @@ export function ObjectForm({
           {formError && (
             <Alert variant="destructive" data-ontology-object-error>
               <AlertTriangle />
-              {/* 违反约束时是定义里写的那句话（用户写的） */}
+              {/* 违反验证规则时是定义里写的那句话（用户写的） */}
               <AlertDescription data-user-content>{formError}</AlertDescription>
             </Alert>
           )}

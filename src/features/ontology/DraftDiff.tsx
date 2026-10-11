@@ -12,7 +12,7 @@ const FOLD = 8;
  * 草稿差异（计划 M1-9）：一句话摘要 + 按页签分组的条目，每条带「新增 / 修改 / 删除」标记。
  * def 是改后的定义、before 是改前的（取标题用）。导入预览、概览页「未发布的修改」、发布确认框共用。
  */
-export function DraftDiff({ changes, def, before, core = null, emptyText, hideSummary }: { changes: ChangeOp[]; def: OntologyDef | null; before: OntologyDef | null; /** 场景引用的共享核心（「引用核心类型」写标题） */ core?: OntologyDef | null; emptyText?: string; /** 上面已经写了摘要（发布确认框） */ hideSummary?: boolean }) {
+export function DraftDiff({ changes, def, before, core = null, emptyText, hideSummary }: { changes: ChangeOp[]; def: OntologyDef | null; before: OntologyDef | null; /** 场景引用的公共本体（「引用公共类型」写标题） */ core?: OntologyDef | null; emptyText?: string; /** 上面已经写了摘要（发布确认框） */ hideSummary?: boolean }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (!changes.length) return <p className="m-0 text-ui text-ink-3">{emptyText ?? t("没有改动")}</p>;
   const groups = groupChanges(changes, def, before, core);

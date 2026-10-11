@@ -54,7 +54,7 @@ export function BindAgentDialog({
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [createNew, setCreateNew] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** 新建 Agent 的名字：场景默认「<场景名>助手」，共享核心默认「营销数据助手」，可以改 */
+  /** 新建 Agent 的名字：场景默认「<场景名>助手」，公共本体默认「营销数据助手」，可以改 */
   const [name, setName] = useState<string | null>(null);
   useEffect(() => {
     api<Resource[]>("/resources").then(

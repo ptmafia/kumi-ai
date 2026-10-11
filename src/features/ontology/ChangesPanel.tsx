@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CheckCheck, ClipboardCheck, ExternalLink } from "lucide-react";
+import { CheckCheck, ClipboardCheck, ExternalLink, Sparkles } from "lucide-react";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/useConfirm";
 import { formatListTime } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { noteText, type BuildNote } from "../../../shared/ontology/build/profile.ts";
 import type { ChangeCounts, ChangeGroupView, ChangeItem } from "../../../shared/ontology/changes";
 import { OntologyChangesView } from "../cards/bodies/OntologyChanges";
 import { itemTitle } from "../cards/bodies/ontologyChangesModel";
@@ -23,7 +24,7 @@ export type ChangeListView = {
   total: number;
   groups: ChangeGroupView[];
   counts: ChangeCounts;
-  findings: { id: string; text: string }[];
+  findings: { id: string; text: string; next?: { kind: string; prefill?: BuildNote } }[];
   pending: number;
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
@@ -150,9 +151,33 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
           </Button>
         </p>
       )}
-      {view.findings.length > 0 && <p className="m-0 text-caption text-ink-3">{t("另有 {n} 项是检查变化的发现（来源报错、字段消失等），见下方「检查变化」", { n: view.findings.length })}</p>}
+      {view.findings.length > 0 && view.layer === "core" && <p className="m-0 text-caption text-ink-3">{t("另有 {n} 项是检查变化的发现（来源报错、字段消失等），见下方「检查变化」", { n: view.findings.length })}</p>}
+      {view.findings.length > 0 && view.layer !== "core" && (
+        // 场景没有「检查变化」：使用缺口（P1 E1）要人看的条目直接列在这里，整批「让助手处理」
+        <div className="flex flex-col gap-2" data-ontology-findings>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {view.findings.map((f) => (
+              <li key={f.id} className="text-ui break-words text-ink-2">
+                {f.text}
+              </li>
+            ))}
+          </ul>
+          {detail.canEdit && (
+            <Button size="sm" variant="secondary" className="self-start" onClick={() => void openOntologyAssistant(undefined, findingsPrefill(detail.name, detail.id, view.findings))} data-ontology-findings-assistant>
+              <Sparkles />
+              {t("让助手处理")}
+            </Button>
+          )}
+        </div>
+      )}
       {view.groups.length > 0 && <OntologyChangesView data={{ ontologyId: view.id, ontologyName: view.name, layer: view.layer, target: ref, groups: view.groups, counts: view.counts }} actions={actions} />}
       {reviewing && <StartReviewDialog ontology={ref} title={detail.name} me={me} onClose={() => setReviewing(false)} onStarted={() => void reload()} />}
     </section>
   );
+}
+
+/** 场景「待处理」里不带变更的条目交给本体构建助手的预填（缺指标的条目用它自己的预填） */
+export function findingsPrefill(name: string, id: string, findings: ChangeListView["findings"]): string {
+  const list = findings.slice(0, 20).map((f, i) => `${i + 1}. ${f.next?.prefill ? noteText(f.next.prefill, locale()) : f.text}`).join("\n");
+  return t("处理「{name}」（{id}）待处理里的 {n} 项：需要改本体的整理成本体变更清单，需要评审的发起评审。\n{list}", { name, id, n: findings.length, list });
 }

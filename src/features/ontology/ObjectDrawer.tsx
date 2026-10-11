@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link2, Network, Pencil, Plus, ShieldAlert, Trash2, Unlink } from "lucide-react";
+import { Link2, Network, Pencil, Plus, ShieldAlert, Trash2, Unlink, X } from "lucide-react";
 import { parseHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import { Combobox } from "@/components/Combobox";
 import { memberOptions } from "@/components/MemberPicker";
 import { ownerFromPeer } from "../../../shared/ontology/readable.ts";
 import { LinkPicker } from "./LinkPicker";
+import { loadAliases, removeAlias, type AliasView } from "./driftApi";
 import { SEVERITY_LABEL } from "./model";
 import { problemOf, type Problem } from "./metricsModel";
 import { ObjectForm } from "./ObjectForm";
@@ -217,6 +218,7 @@ export function ObjectDrawer({
                 <h3 className="m-0 text-ui font-semibold text-ink">{t("属性")}</h3>
                 <dl className="m-0 grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
                   {ty.owner && <OwnerRow bt={bt} row={row} people={people} me={me} canEdit={detail.canEdit} peerTitle={ownerPeer} onChanged={(r) => { setRow(r); onChanged(); }} />}
+                  <AliasRow oid={oid} />
                   {columns.filter((c) => !(ty.owner?.property && c.name === ty.owner.property)).map((c) => (
                     <div key={c.name} className="contents">
                       <dt data-user-content className="text-ink-3">
@@ -547,6 +549,50 @@ function OwnerRow({ bt, row, people, me, canEdit, peerTitle, onChanged }: { bt: 
             }
           />
         )}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * 也叫（P1 E1）：对象的别名（使用缺口自动加的、或以后人加的）。没有别名时整行不出现；能编辑那个本体的人点 × 删掉
+ * （自动加的删掉后 30 天内不再自动加）。
+ */
+function AliasRow({ oid }: { oid: string }) {
+  const [aliases, setAliases] = useState<AliasView[]>([]);
+  const load = useCallback(() => {
+    loadAliases(oid).then(
+      (r) => setAliases(r.aliases),
+      () => setAliases([]),
+    );
+  }, [oid]);
+  useEffect(load, [load]);
+  if (!aliases.length) return null;
+  const remove = async (a: AliasView) => {
+    try {
+      await removeAlias(a.id);
+      toast.success(t("已删掉别名「{alias}」", { alias: a.alias }));
+      load();
+    } catch (e) {
+      toast.error(t("没能删掉：{error}", { error: (e as Error).message }));
+    }
+  };
+  return (
+    <div className="contents" data-ontology-object-aliases>
+      <dt className="text-ink-3">{t("也叫")}</dt>
+      <dd className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 text-ink">
+        {aliases.map((a) => (
+          <span key={a.id} className="inline-flex items-center gap-0.5 rounded-md bg-surface-2 px-1.5 py-0.5">
+            <span data-user-content className="break-words">
+              {a.alias}
+            </span>
+            {a.canRemove && (
+              <button type="button" className="rounded-sm p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉别名「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
+                <X aria-hidden className="size-3.5" />
+              </button>
+            )}
+          </span>
+        ))}
       </dd>
     </div>
   );

@@ -5,8 +5,9 @@
 import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeEvidence, type ChangeItem, type ChangeSection, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../../shared/i18n";
+import { gapEvidenceText } from "../../../../shared/ontology/gaps";
 
 export type Mark = "added" | "changed" | "removed";
 export const markOf = (op: ChangeItem["op"]): Mark => (op === "add" ? "added" : op === "remove" ? "removed" : "changed");
@@ -31,10 +32,11 @@ export function itemPills(i: ChangeItem, o: { saved?: boolean; autoApplied?: boo
   return out;
 }
 
-/** 依据：画像 · 覆盖率 · 周报列 · 预览数字（label 是界面文字，value 是用户内容） */
+/** 依据：使用情况（P1 E1：「最近 30 天有 4 次问到「复购」没找到 · 3 个人」）· 画像 · 覆盖率 · 周报列 · 预览数字（label 是界面文字，value 是用户内容） */
 export function evidenceParts(e: ChangeEvidence | undefined): { label: string; value: string }[] {
   if (!e) return [];
   return [
+    e.usage ? { label: t("依据"), value: gapEvidenceText(e.usage, locale()) } : null,
     e.profile ? { label: t("画像"), value: e.profile } : null,
     typeof e.coverage === "number" ? { label: t("覆盖率"), value: formatNumber(e.coverage, "percent") } : null,
     e.reportColumn ? { label: t("周报列"), value: e.reportColumn } : null,

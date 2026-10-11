@@ -73,6 +73,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   resolve_entity: (a) => ontologyStep("resolve_entity", a),
   query_objects: (a) => ontologyStep("query_objects", a),
   compute_metric: (a) => ontologyStep("compute_metric", a),
+  // 使用缺口（P1 E1）：Agent 记下用户的纠正、问到本体里没有的概念（界面不出现「缺口」这个词）
+  report_ontology_gap: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.term) ? t("记下「{term}」，本体之后改进", { term: str(a.term) }) : t("记下本体要改进的地方") }),
   // 上传文件导入（server/ontology/import-tools.ts）
   list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),
   preview_import: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("预览导入") }),

@@ -16,7 +16,15 @@ export type ReportProposal = { column: string; candidate: string; reason?: strin
 /** 一个候选的试算结果；where 的键是周报的列名 */
 export type PreviewValue = { candidate: string; value: number | null; where?: Record<string, string | number> };
 
-export type ProposalStatus = "ok" | "unchecked" | "mismatch" | "type_conflict" | "not_in_vocabulary" | "unknown_column";
+export type ProposalStatus = "ok" | "unchecked" | "needs_review" | "mismatch" | "type_conflict" | "not_in_vocabulary" | "unknown_column";
+
+/**
+ * 缺省的置信度不算可信（Semantica 建议 3）：模型没给、或给的是常见的缺省值（0 / 0.5 / 1），或低于 MAPPING_CONFIDENCE_MIN，
+ * 而这一列又没有别的佐证（数字核对一致、按列名对上词表的建议）时，状态是 needs_review：不算对上，要出题请用户确认。
+ */
+export const MAPPING_CONFIDENCE_MIN = 0.7;
+const DEFAULT_CONFIDENCES = new Set([0, 0.5, 1]);
+export const confidenceTrusted = (c: number | undefined) => typeof c === "number" && Number.isFinite(c) && !DEFAULT_CONFIDENCES.has(c) && c >= MAPPING_CONFIDENCE_MIN;
 
 export type ProposalCheck = {
   column: string;
@@ -89,7 +97,7 @@ const whereText = (w: Record<string, string | number>) =>
 /**
  * 校验构建助手提出的周报列映射。vocabulary 用 reportVocabulary(def)；previews 是 previewMetric 算出来的数字。
  */
-export function checkColumnMapping(report: Report, proposals: ReportProposal[], o: { vocabulary: MappingCandidate[]; previews?: PreviewValue[]; tolerance?: number }): ColumnMappingCheck {
+export function checkColumnMapping(report: Report, proposals: ReportProposal[], o: { vocabulary: MappingCandidate[]; previews?: PreviewValue[]; tolerance?: number; /** 按列名对词表的建议（readWeeklyReport 的 suggestion.mapping）：和它一致算有佐证 */ suggested?: Record<string, string> }): ColumnMappingCheck {
   const tol = o.tolerance ?? REPORT_TOLERANCE;
   const vocab = new Map(o.vocabulary.map((c) => [c.id, c]));
   const checks: ProposalCheck[] = [];
@@ -110,7 +118,14 @@ export function checkColumnMapping(report: Report, proposals: ReportProposal[], 
       continue;
     }
     const previews = (o.previews ?? []).filter((x) => x.candidate === p.candidate);
+    // 没有数字可核对时看佐证：按列名对上词表的建议，或模型给了明确的高置信度
+    const corroborated = o.suggested?.[p.column] === p.candidate || confidenceTrusted(p.confidence);
+    const lowTrust = { column: p.column, candidate: p.candidate, title, status: "needs_review" as const, notes: [{ message: msg("「{column}」对到「{title}」没有把握（没给置信度或是缺省值，也没有数字核对）：出题请用户确认，不要当作已对上"), params: { column: p.column, title } }] };
     if (cand.kind !== "metric" || !previews.length) {
+      if (!corroborated) {
+        checks.push(lowTrust);
+        continue;
+      }
       const notes: BuildNote[] = [{ message: cand.kind === "metric" ? msg("「{column}」对上「{title}」（还没有试算数字可核对）") : msg("「{column}」对上「{title}」"), params: { column: p.column, title } }];
       checks.push({ column: p.column, candidate: p.candidate, title, status: cand.kind === "metric" ? "unchecked" : "ok", notes });
       continue;
@@ -134,6 +149,10 @@ export function checkColumnMapping(report: Report, proposals: ReportProposal[], 
       notes.push(within ? { message: msg("「{column}」{where}：周报 {report}，按「{title}」的口径算出 {preview}，一致（差 {pct}）"), params } : { message: msg("「{column}」{where}：周报 {report}，按「{title}」的口径算出 {preview}，差 {pct}，超过 ±{tol}：口径可能不一样"), params });
     }
     const status: ProposalStatus = !consistency.length ? "unchecked" : consistency.every((c) => c.within) ? "ok" : "mismatch";
+    if (status === "unchecked" && !corroborated) {
+      checks.push({ ...lowTrust, notes: [...lowTrust.notes, ...notes] });
+      continue;
+    }
     checks.push({ column: p.column, candidate: p.candidate, title, status, consistency, notes });
   }
   const matched = checks.filter((c) => c.status === "ok" || c.status === "unchecked").length;
@@ -142,6 +161,9 @@ export function checkColumnMapping(report: Report, proposals: ReportProposal[], 
   const notes: BuildNote[] = [{ message: msg("周报 {total} 列中 {matched} 列对上，其中 {verified} 列的数字核对一致"), params: { total: columns, matched, verified } }];
   const accepted = new Set(checks.filter((c) => c.status === "ok" || c.status === "unchecked").map((c) => c.column));
   const left = report.profile.columns.filter((c) => !accepted.has(c.column)).map((c) => c.column);
-  if (left.length) notes.push({ message: msg("还没对上的列：{columns}"), params: { columns: left.join("、") } });
+  const review = checks.filter((c) => c.status === "needs_review").map((c) => c.column);
+  const leftOver = left.filter((c) => !review.includes(c));
+  if (leftOver.length) notes.push({ message: msg("还没对上的列：{columns}"), params: { columns: leftOver.join("、") } });
+  if (review.length) notes.push({ message: msg("要你确认的列：{columns}"), params: { columns: review.join("、") } });
   return { checks, matched, verified, columns, notes };
 }

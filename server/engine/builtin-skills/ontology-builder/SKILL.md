@@ -3,7 +3,7 @@ name: ontology-builder
 description: 搭建或完善 Kumi 的本体（团队业务里有哪些东西、怎么连、指标怎么算），给营销团队用。当用户要求"搭建本体 / 用营销起步模板开始 / 我的场景没有合适的模板、从零搭建 / 完善共享核心或场景 / 新建场景 / 定口径 / 写基准问题 / 检查本体能不能发布"时使用。有匹配的模板按第 0–10 步走（盘点来源、取样画像、套映射包、对周报、算覆盖率、出选择题定口径、写基准问题、检查与对账、提交评审）；没有模板（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……）走「从零搭建」：访谈定范围、从上传的表格或集成样本长出类型、按覆盖率连关系、从问题推指标。缺平台数据时在同一个对话里用 integration-creator 接通。
 metadata:
   builtin: "true"
-  version: "1.2"
+  version: "1.3"
 ---
 
 # 本体构建
@@ -22,7 +22,7 @@ metadata:
    - 约束：「一个营销活动最多包含 200 个广告活动，超过会被拒绝，防止分错组。」
    - 不写「外键」「主键」「JSON Pointer」「槽位」「live / stored」这些词；写「按广告活动编号自动对应」「实时」「已同步」。
    - `get_ontology` 返回的 `needsDescription` 不为空时，先补说明（`save_ontology`）再往下走。发布检查也会因为缺说明提醒用户。
-   - 写给 Agent 的说明（`guidance`）和只提醒的约束（`severity: "warn"`）同时写 `triggers`：3–6 个营销人员问到这件事时会说的词，中英日常见写法都带上（例如 `["退款", "净额", "refund", "返金"]`），每个不超过 20 字、最多 8 个。说明能挂在指标上的写 `metric`，否则挂在类型上（`on`）；两个都不写的是全局说明，只留真正处处适用的。**触发词由你写，不出题、不让用户填**；Agent 取数时只在问到这些词时收到这条提醒，系统提示词里只放全局说明。只改触发词的变更会自动应用。
+   - 写给 Agent 的说明（`guidance`）和只提醒的约束（`severity: "warn"`）同时写 `triggers`：3–6 个营销人员问到这件事时会说的词，中英日常见写法都带上（例如 `["退款", "净额", "refund", "返金"]`），每个不超过 20 字、最多 8 个。说明能挂在指标上的写 `metric`，否则挂在类型上（`on`）；两个都不写的是全局说明，只留真正处处适用的。**触发词由你写，不出题、不让用户填**；Agent 取数时只在问到这些词时收到这条提醒，系统提示词里只放全局说明。只加触发词的变更会自动应用；去掉、换掉触发词算收窄，要评审。
 2. **提问一律是选择题，带数字和推荐项。** 用 `ask_user`，每批 ≤ 10 题，开「全部按推荐」；每题 2–6 个选项，每个选项的说明里写**用他们自己的数据算出的数字**（`preview_metric` 的结果），标一个推荐项并写理由（「和你上传的周报一致」「和 Shopify 后台『净销售额』一致」）。不合规的表单会被退回并写明改法。写法见 `references/questions.md`。
    - 用营销人员的话问：「这笔订单算哪个活动」，不说「订单的外键」。
    - 第 1 步「定范围」的题可以没有数字，可以有一个可选的开放题（「你们最常问的 3 个问题」）。
@@ -66,6 +66,10 @@ metadata:
 - 个人信息（姓名、微信、电话、邮箱、地址）照样标出来：告诉用户「联系人微信是个人信息，要工作空间所有者同意后才能保存，Agent 只看到打码后的值」。敏感信息（健康、宗教……）不放进来。
 - 场景已有共享核心、只是多了一块新业务：新的人工维护类型可以放进新场景（`create_scenario` 后 `propose_type_from_data { ontology: <场景 id> }`）；来自集成的类型只能放共享核心。
 - 不要一次长出很多类型：先长出回答第 1 步问题必需的 2–4 个，答得上了再加。
+- **按出现频次和非空率定结构**（`propose_type_from_data` 已按这个出草案，你照着向用户解释）：
+  - 表格不到 3 行（`tooFew`，没有 `changes`）：不单独建类型。问用户这些信息要不要并进已有类型当属性（例如「大区」放到门店上），或者先不放；用户坚持单独建时带 `allowFewRows: true` 再调一次。
+  - 每行都有值的列已设必填；有值的行 ≥ 95% 的列在 `why` 里写了「建议必填」——告诉用户空着的那几行，补上后再改成必填（现在设必填，空着的行导入会被拒）。
+  - 有值的行 < 50% 的列（`sparse`）设为可选，说明里写明「只有 N% 的行有值」，不拿它当名字、时间或关系；不要在类型说明里强调它，回答问题时也不要当成每条都有的信息。
 
 ## 每一步开始前
 
@@ -132,14 +136,14 @@ metadata:
 - `list_sources`：第 2 步，以及每次接通一个平台之后。
 - `sample_source { integration, action, input?, type? }`：样本行已打码，只在对话里看，**不要整段贴给用户**；告诉用户结论（「最近 30 天 412 笔订单，72% 带 UTM」）。
 - `apply_platform_pack { platform, integration?, settings? }`：返回变更集 `changes`（不写入）、`problems`、`pitfalls`（向用户解释时用业务话转述）、`decisions`（第 6 步要问的决定项）。用 `save_ontology` 提交。
-- `read_weekly_report { file }` → `propose_mapping { file, columns }`：「周报 8 列中 7 列对上」；数字对不上的列是第 6 步口径题的依据。
+- `read_weekly_report { file }` → `propose_mapping { file, columns }`：「周报 8 列中 7 列对上」；数字对不上的列是第 6 步口径题的依据。每列的 `confidence` 按你真实的把握给（0–1），不要统一填 1 或 0.5：没给、或是 0 / 0.5 / 1 这类缺省值，又没有数字核对、列名也对不上词表建议的列，结果是 `needs_review`（`toConfirm`）——不算对上，不能当口径题的推荐依据，单独出一题请用户确认这一列对的是什么。
 - `score_links { a, b, field, platform }`：覆盖率与修复写法；是一页样本的估计，告诉用户。
 - `preview_metric { metric, period, measures? }`：给选择题的每个选项算数；`metric` 可以传还没写进草稿的指标定义。
 - `reconcile_totals { period? }`：第 9 步；超出容差时共享核心不能发布，按 `notes` 找原因（时区、币种、测试单、退款），回到第 6 步。
 - `run_ontology_checks`：第 9 步；把返回的 `card` 原样 `show_card` 给用户，没过的条目写了回到第几步。
 - `save_benchmark_questions`：第 8 步；题目写营销人员的原话，写法见 `references/capability-questions.md`。
 - `update_build_progress { step, decisions }`：见上。
-- `propose_type_from_data { file | integration + action, name, title, columns?, primaryKey?, linkTo?, ontology? }`：没有模板时从数据长出类型（见「从零搭建」）。只读、不用确认；结果里的 `changes` 原样交给 `save_ontology`，样本值只在对话里看。
+- `propose_type_from_data { file | integration + action, name, title, columns?, primaryKey?, linkTo?, ontology?, allowFewRows? }`：没有模板时从数据长出类型（见「从零搭建」；`properties[].fill` 是有值的行占比，`sparse` 是不到一半）。只读、不用确认；结果里的 `changes` 原样交给 `save_ontology`，样本值只在对话里看。
 - `save_ontology { target?, changes, summary? }`：把变更集写进草稿（要用户确认）。确认卡就是「本体变更清单」：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，标「必须评审」「会自动应用」「需要所有者同意」；用户可以逐条取消、改名称和说明。每条带上 `reason`（一句业务话）和 `evidence`（`profile` 画像、`coverage` 覆盖率、`reportColumn` 周报列、`preview` 预览数字），评审人靠它们判断。**缺业务说明会被拒绝**，按拒绝原因补好再提交。`target` 是场景时，改共享核心的条目会自动拆成核心变更。只新增、不改口径的条目在本体已发布时会自动应用。
 - `create_scenario { name, slug, description, uses }`：新建场景（要确认），之后 `save_ontology` 的 `target` 用返回的 id。
 - `show_ontology_changes { id? }`：把草稿里待处理的变更（必须评审没通过的、要所有者同意的、被退回的、检查变化放进草稿的）整理成清单卡片。用户从「检查变化 · 让助手处理」或本体页「待处理」过来时先调它。

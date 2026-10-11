@@ -249,6 +249,30 @@ test("撞名降级为待处理；撤销自动加的别名后 30 天内不再自�
   assert.deepEqual([reopened!.status, reopened!.count], ["open", 1]);
 });
 
+test("佐证门槛（Semantica 建议 3）：只有 1 个人用过的说法，次数够了也不自动加同义词 / 别名，进待处理", async () => {
+  answers.set("投入产出", { kind: "synonym", targetRef: "metric", targetName: "roas", reason: "投入产出就是 ROAS" });
+  answers.set("十一大促", { kind: "alias", objectId: d11._oid, objectType: "marketing_initiative", reason: "就是双 11" });
+  for (const t of ["投入产出", "十一大促"]) await seed("resolve_none", t, ["u_gap_a", "u_gap_a", "u_gap_a"]);
+  assert.equal((await gapRow("resolve_none", "投入产出"))!.count, 3);
+  const v0 = (await data()).v;
+  const r = await processGaps(ctx, coreId, Date.now(), { completer: judge });
+  assert.equal((await data()).v, v0, "没自动发布");
+  const d = await data();
+  assert.ok(!d.published.metrics.find((m: any) => m.name === "roas").synonyms.includes("投入产出"));
+  assert.ok(d.draft.metrics.find((m: any) => m.name === "roas").synonyms.includes("投入产出"), "同义词进草稿待处理");
+  assert.equal((await gapRow("resolve_none", "投入产出"))!.status, "proposed");
+  const syn = r.items.find((x) => /投入产出/.test(noteText(x.text, "zh")))!;
+  assert.equal(syn.status, "pending");
+  assert.match(noteText(syn.text, "zh"), /^建议把「投入产出」加成「ROAS」的另一个叫法（最近 30 天问到 3 次 · 1 个人）/);
+  assert.equal(await repo(OntoAliases).count({ where: { workspaceId: ws, aliasNorm: "十一大促" } }), 0, "别名也不自动写");
+  assert.equal((await gapRow("resolve_none", "十一大促"))!.status, "proposed");
+  // 2 个人用过（共 3 次）：自动应用
+  answers.set("产出比", { kind: "synonym", targetRef: "metric", targetName: "roas", reason: "产出比就是 ROAS" });
+  await seed("resolve_none", "产出比", ["u_gap_a", "u_gap_b", "u_gap_a"]);
+  await processGaps(ctx, coreId, Date.now(), { completer: judge });
+  assert.ok((await data()).published.metrics.find((m: any) => m.name === "roas").synonyms.includes("产出比"), "2 个人就自动应用");
+});
+
 test("没配评判模型：全部进待处理，交给构建助手", async () => {
   await seed("resolve_none", "笔记本", ABC);
   await seed("correction", "大促期", ABC.slice(0, 2), { expected: "大促期从 10 月 20 日算起" });

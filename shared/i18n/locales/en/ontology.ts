@@ -2646,5 +2646,11 @@ const dict: Record<string, string> = {
   "period-inline::上月": "last month",
   "list::{a}、{b}": "{a}, {b}",
   "{names}……": "{names}…",
+  "「{column}」对到「{title}」没有把握（没给置信度或是缺省值，也没有数字核对）：出题请用户确认，不要当作已对上": "Not sure \"{column}\" maps to \"{title}\" (no confidence or a default value, and no numbers to check): ask the user to confirm; don't treat it as matched",
+  "要你确认的列：{columns}": "Columns for you to confirm: {columns}",
+  "「{column}」有 {pct} 的行有值：建议设为必填，先把空着的 {empty} 行补上": "\"{column}\" has values in {pct} of rows: suggest making it required after filling in the {empty} empty rows",
+  "「{column}」只有 {pct} 的行有值：设为可选，不当名字、时间或关系用": "\"{column}\" has values in only {pct} of rows: optional, and not used as the name, time, or a relationship",
+  "只有 {pct} 的行有值。": "Only {pct} of rows have a value.",
+  "「{file}」只有 {rows} 行，太少，先不单独建类型：可以并进已有类型当属性，或者先不放": "\"{file}\" has only {rows} rows — too few for its own type: add it to an existing type as properties, or leave it out for now",
 };
 export default dict;

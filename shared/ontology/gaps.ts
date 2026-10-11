@@ -35,6 +35,8 @@ export const GAP_WINDOW_DAYS = 30;
 export const GAP_MIN_COUNT = 3;
 /** 被纠正（correction）至少几次才处理 */
 export const GAP_CORRECTION_MIN = 2;
+/** 自动加同义词 / 别名至少要几个人用过这个说法（Semantica 建议 3：防止一个人的口头习惯被反复问进本体）；不够的进待处理 */
+export const GAP_AUTO_USERS_MIN = 2;
 /** 一次运行最多记几个缺口 */
 export const GAP_PER_RUN_MAX = 10;
 /** users 列最多记几个人 */

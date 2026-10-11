@@ -16,7 +16,8 @@
  * 3. 评判模型（评估设置里的，judgeCompleter）对每条只选一种：同义词 / 别名 / 说明 / 缺指标 / 不是本体的问题，写一句理由；
  *    没配评判模型、回答不合格、校验不过（目标不在、和别的东西撞名）的一律降级为「待处理」交给构建助手；
  * 4. 分流：同义词 → 变更交给 autoApply（只新增 → 自动发布新版本并通知编辑者，可撤销；自动应用关着 → 草稿待处理）；
- *    别名 → 写 onto_aliases（不是定义、不出版本，可撤销；撤销后 30 天内不再自动加）；说明 → 变更进草稿待评审；
+ *    别名 → 写 onto_aliases（不是定义、不出版本，可撤销；撤销后 30 天内不再自动加）；
+ *    同义词 / 别名要 ≥ GAP_AUTO_USERS_MIN（2）个人用过才自动写，只有一个人的进待处理（Semantica 建议 3）；说明 → 变更进草稿待评审；
  *    缺指标 → 「待处理」提醒，按钮是现有的「让助手处理」（预填写好缺什么）；不是本体的问题 → dismissed，记一条提醒。
  * 结果写草稿 build.gaps.report（条目复用 DriftItem：usage_gap / usage_alias / benchmark_added）与 build.gaps.evidence
  * （来自缺口的变更的依据，评审卡「依据」一行）；待处理并进 pendingDriftItems → 概览「待处理」与核心「检查变化」。
@@ -38,6 +39,7 @@ import { diffDefs } from "../../shared/ontology/diff.ts";
 import { pendingDriftItems, type DriftItem } from "../../shared/ontology/drift.ts";
 import {
   ASKED_RUN_IDS_MAX,
+  GAP_AUTO_USERS_MIN,
   GAP_CORRECTION_MIN,
   GAP_EXPECTED_MAX,
   GAP_MIN_COUNT,
@@ -497,8 +499,14 @@ export async function processGaps(ctx: Context, ontologyId: string, now = Date.n
         continue;
       }
 
+      // 只有一个人用过的说法：不自动写（同义词进草稿待处理，别名交给助手）
+      const corroborated = g.userList.length >= GAP_AUTO_USERS_MIN;
       if (proposal.kind === "alias") {
         const want = proposal;
+        if (!corroborated) {
+          await handOff();
+          continue;
+        }
         const obj = built!.catalog.objects.find((x) => x._oid === want.objectId);
         const norm = normalizeText(g.term);
         const sameTitle = built!.catalog.objects.some((x) => x._oid !== obj?._oid && normalizeText(x.title) === norm);
@@ -561,7 +569,7 @@ export async function processGaps(ctx: Context, ontologyId: string, now = Date.n
         await mark("applied");
         continue;
       }
-      const r = await autoApply(actor, id, changes, { notes: new Map(changes.map((c) => [c.id, applied])) });
+      const r = await autoApply(actor, id, changes, { notes: new Map(changes.map((c) => [c.id, applied])), ...(corroborated ? {} : { force: "pending" as const }) });
       const ids = changes.map((c) => c.id);
       if (r.status === "applied") {
         def = next;

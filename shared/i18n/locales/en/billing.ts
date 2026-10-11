@@ -605,5 +605,14 @@ const dict: Record<string, string> = {
   "这个工作空间有 {n} 张付款卡因拒付列入黑名单：以后任何工作空间绑定这些卡都会被暂停。": "This workspace has {n} payment cards blocked after a dispute: any workspace that adds one of these cards will be paused.",
   // B7 试用期间积分那一行
   "试用积分 {n}": "Trial credits {n}",
+  // B12 接本体 P1：自动规则与写回广告平台的套餐、用量来源
+  "{plan}最多 {limit} 条自动规则：现有的照常运行，要新建请升级套餐": "The {plan} plan allows {limit} automated rules. Existing rules keep running; upgrade to create more",
+  "{plan}的自动规则不能请 Agent 分析：升级套餐后可用": "Automated rules on the {plan} plan can't ask an agent to analyze. Upgrade to use it",
+  "{plan}不能经集成改广告平台里的设置：升级套餐后可用": "The {plan} plan can't change ad platform settings through integrations. Upgrade to use it",
+  "自动规则每天检查的次数": "Automated rule checks per day",
+  "当前套餐不含自动规则请 Agent 分析，这次没有请：升级套餐后可用": "Your plan doesn't include asking an agent to analyze from automated rules, so it wasn't asked this time. Upgrade to use it",
+  "当前套餐不能经集成改广告平台里的设置，改为准备好等你确认（确认前要先升级套餐）": "Your plan can't change ad platform settings through integrations, so this was prepared for you to confirm instead (upgrade before confirming)",
+  "usage::改前改后对比": "Before/after comparison",
+  "usage::整理没对上的叫法": "Reviewing unmatched terms",
 };
 export default dict;

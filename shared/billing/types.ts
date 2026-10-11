@@ -12,8 +12,11 @@ export type Interval = "month" | "year" | "none";
 export type SubscriptionStatus = "trialing" | "active" | "pending_payment" | "past_due" | "canceled";
 export type Channel = "none" | "stripe" | "offline";
 export type ModelTier = "economy" | "standard" | "premium" | "flagship";
-/** 用量来源。本体 P1 合并后加 "rule"（计划 B12） */
-export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox";
+/**
+ * 用量来源。本体 P1 的三处无人值守用量（计划 B12）：rule = 自动规则请 Agent 分析的会话（记在规则创建者名下），
+ * compare = 改前改后对比（草稿与已发布各跑一遍受影响的基准题 + A/B 裁判），gap = 整理 Agent 答不上的叫法（评判模型提改进建议）
+ */
+export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox" | "rule" | "compare" | "gap";
 export type UsageKind = "model" | "sandbox";
 export type GrantKind = "period" | "purchase" | "trial" | "grant";
 export type LedgerReason = "usage" | "period_reset" | "purchase" | "grant" | "expire" | "upgrade" | "clawback" | "adjust";
@@ -26,7 +29,7 @@ export const REGIONS: readonly Region[] = ["cn", "global"];
 export const CURRENCIES: readonly Currency[] = ["CNY", "JPY", "USD"];
 export const PLAN_IDS: readonly PlanId[] = ["free", "starter", "pro", "enterprise", "agency_client", "internal"];
 export const MODEL_TIERS: readonly ModelTier[] = ["economy", "standard", "premium", "flagship"];
-export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox"];
+export const USAGE_SOURCES: readonly UsageSource[] = ["conversation", "app", "api", "eval", "builder", "draft", "title", "sandbox", "rule", "compare", "gap"];
 export const SUBSCRIPTION_STATUSES: readonly SubscriptionStatus[] = ["trialing", "active", "pending_payment", "past_due", "canceled"];
 
 /** 1 积分 = 1000 毫积分 */
@@ -100,10 +103,12 @@ export type Entitlements = {
   evals: boolean;
   apiKeys: boolean;
   draftsPerDay: number | null;
-  /** 以下三项与 writeActions 属于本体 P1，合并后由 B12 接上 */
+  /** 以下属于本体 P1（计划 B12）：自动规则数（只拦新建）、能不能请 Agent 分析、每天请 Agent 分析几次、每天检查几次、能不能写回广告平台（集成动作）。
+   *  ruleAgentRunsPerDay / ruleChecksPerDay 为 null 时用环境变量现值（ONTOLOGY_RULE_AGENT_RUNS_PER_DAY / ONTOLOGY_RULE_CHECKS_PER_DAY） */
   rules: number | null;
   ruleAgent: boolean;
   ruleAgentRunsPerDay: number | null;
+  ruleChecksPerDay: number | null;
   writeActions: boolean;
 };
 /** 价格快照（最小货币单位）：订阅签约时存一份，调价不影响老客户（决定 14）。积分包不在快照里 */

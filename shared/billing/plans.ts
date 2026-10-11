@@ -69,6 +69,7 @@ const STARTER: Entitlements = {
   rules: 10,
   ruleAgent: true,
   ruleAgentRunsPerDay: 20,
+  ruleChecksPerDay: 300,
   writeActions: true,
 };
 const PRO: Entitlements = {
@@ -85,6 +86,7 @@ const PRO: Entitlements = {
   draftsPerDay: 300,
   rules: 50,
   ruleAgentRunsPerDay: 50,
+  ruleChecksPerDay: 1500,
 };
 
 const defs: Omit<PlanDef, "version">[] = [
@@ -110,6 +112,7 @@ const defs: Omit<PlanDef, "version">[] = [
       rules: 3,
       ruleAgent: false,
       ruleAgentRunsPerDay: 0,
+      ruleChecksPerDay: 100,
       writeActions: false,
     },
   },
@@ -140,7 +143,7 @@ const defs: Omit<PlanDef, "version">[] = [
     prices: {},
     contactSales: true,
     priceFrom: { CNY: 1_200_000, JPY: 300_000 },
-    entitlements: { ...PRO, editorSeatsIncluded: 15, monthlyCredits: 200_000, apps: null, rules: null, ruleAgentRunsPerDay: 200 },
+    entitlements: { ...PRO, editorSeatsIncluded: 15, monthlyCredits: 200_000, apps: null, rules: null, ruleAgentRunsPerDay: 200, ruleChecksPerDay: 5000 },
   },
   {
     // 代理商的客户工作空间（决定 13）：平台管理员手动设，不对外售卖
@@ -177,6 +180,7 @@ const defs: Omit<PlanDef, "version">[] = [
       rules: null,
       ruleAgent: true,
       ruleAgentRunsPerDay: null,
+      ruleChecksPerDay: null,
       writeActions: true,
     },
   },

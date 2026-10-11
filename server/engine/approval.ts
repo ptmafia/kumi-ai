@@ -563,6 +563,11 @@ export async function decideApproval(
   requireRun(ctx);
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
+  // 「允许执行」前的检查（计费 B12 的套餐检查）：抛错时什么都不改，确认还在等（402 → 前端弹升级对话框，升级后再点一次）
+  if (approved && a!.status === "awaiting_approval" && approvalGuards.length) {
+    const args = (submittedArgs ? editedArgsFor(ctx, a!, submittedArgs)?.args : null) ?? (JSON.parse(a!.args || "{}") as Record<string, unknown>);
+    for (const g of approvalGuards) await g(ctx, a!, args);
+  }
   // 挂起的确认（detached，本体 P1 N6 自动规则准备好的动作）：没有运行在等，不唤醒运行；由服务端以点按钮的人的身份重新检查并执行
   if (a!.detached) {
     if (a!.status !== "awaiting_approval" || deciding.has(actionId) || !preparedDecider) fail(409, "这条审批已经处理或已过期");
@@ -628,6 +633,16 @@ export async function decideApproval(
   return resolve
     ? { ok: true, resumed: true }
     : { ok: true, resumed: false, message: msg("已记录你的选择，运行稍后会继续。") };
+}
+
+/**
+ * 「允许执行」前的检查（按参数，修改后执行时是改后的参数）：抛错 = 不执行、不改确认的状态，错误原样返回给点按钮的人。
+ * server/ontology/rule-respond.ts 登记计费 B12 的套餐检查（写回广告平台、自动规则条数、请 Agent 分析）；engine 不直接依赖本体与计费模块。
+ */
+export type ApprovalGuard = (ctx: Context, row: import("../db/entities.ts").ActionRow, args: Record<string, unknown>) => Promise<void>;
+const approvalGuards: ApprovalGuard[] = [];
+export function addApprovalGuard(fn: ApprovalGuard): void {
+  if (!approvalGuards.includes(fn)) approvalGuards.push(fn);
 }
 
 /** 挂起的确认的处理函数（server/ontology/rule-respond.ts 登记；engine 不直接依赖本体模块） */

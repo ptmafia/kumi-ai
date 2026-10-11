@@ -24,6 +24,7 @@ export const ENTITLEMENT_FIELDS: readonly { key: keyof Entitlements; label: stri
   { key: "rules", label: msg("自动规则数"), kind: "count" },
   { key: "ruleAgent", label: msg("自动规则可以请 Agent 分析"), kind: "bool" },
   { key: "ruleAgentRunsPerDay", label: msg("每天请 Agent 分析的次数"), kind: "count" },
+  { key: "ruleChecksPerDay", label: msg("自动规则每天检查的次数"), kind: "count" },
   { key: "writeActions", label: msg("集成动作"), kind: "bool" },
 ];
 

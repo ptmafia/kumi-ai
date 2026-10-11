@@ -1,6 +1,7 @@
 // Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md）：评估任务、队列运行器、自动评估、质量统计、评估集与闭环。
 // 队列就是 eval_results：pending 的行由运行器认领（条件更新 + 心跳），心跳过期的重新认领——多实例安全、重启续跑。
 import type { KumiModelOption } from "../../shared/billing/models.ts";
+import type { UsageSource } from "../../shared/billing/types.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, Not } from "typeorm";
 import { z } from "zod";
@@ -100,20 +101,23 @@ let completerOverride: ((ctx: Context, j: JudgeConfig) => Promise<Completer>) | 
 export function _setCompleterForTests(f: typeof completerOverride): void {
   completerOverride = f;
 }
-/** ref：评判记在哪个评估任务、哪个 Agent 上（计费 B2 计量：source = eval，sourceRef = 评估任务 id，记在发起人名下） */
-const completerFor = (ctx: Context, j: JudgeConfig, ref?: { evalRunId: string; agentId?: string | null }) =>
+/**
+ * ref：评判记在哪个评估任务、哪个 Agent 上（计费 B2 计量：source = eval，sourceRef = 评估任务 id，记在发起人名下）。
+ * source：本体的改前改后对比（compare）与整理没对上的叫法（gap）共用评判模型，用量分开记（计费 B12）
+ */
+const completerFor = (ctx: Context, j: JudgeConfig, ref?: { evalRunId?: string; agentId?: string | null; source?: UsageSource }) =>
   completerOverride
     ? completerOverride(ctx, j)
-    : providerCompleter(ctx, j.providerId, j.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "eval", sourceRef: ref?.evalRunId ?? null, agentId: ref?.agentId ?? null });
+    : providerCompleter(ctx, j.providerId, j.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: ref?.source ?? "eval", sourceRef: ref?.evalRunId ?? null, agentId: ref?.agentId ?? null });
 
 /**
  * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：使用缺口的提议、改前改后的 A/B 裁判共用）。
  * 工作空间没有可用的模型连接、或取补全失败时返回 null（调用方降级）。
  */
-export async function judgeCompleter(ctx: Context): Promise<Completer | null> {
+export async function judgeCompleter(ctx: Context, o: { source?: "compare" | "gap" } = {}): Promise<Completer | null> {
   try {
     const j = await resolveJudge({ ...ctx, trusted: true });
-    return await completerFor(ctx, j);
+    return await completerFor(ctx, j, o.source ? { source: o.source } : undefined);
   } catch {
     return null;
   }
@@ -299,7 +303,8 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
  * ontology：本体的基准问题评估（计划 M2-6）——这次评估的每条用例只用这个本体回答（draft = 用草稿），不用 Agent 自己绑定的本体、技能和工具
  * （server/engine/wiring.ts 按评估会话找到这份配置）。
  */
-export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number }; ontology?: { id: string; draft: boolean } };
+/** meterSource：用量记成哪个来源（不写 = eval；本体改前改后对比发起的 = compare，计费 B12） */
+export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number }; ontology?: { id: string; draft: boolean }; meterSource?: "compare" };
 /** errors：出错的条数（含超时）；timeouts：其中超过每条用例时限的条数 */
 export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number; timeouts?: number };
 
@@ -393,7 +398,7 @@ const blankResult = (o: Partial<EvalResultRow> & Pick<EvalResultRow, "evalRunId"
 
 export async function createEvalRun(
   ctx: Context,
-  b: { kind: "records" | "dataset"; agentId: string; setId?: string; caseIds?: string[]; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean } },
+  b: { kind: "records" | "dataset"; agentId: string; setId?: string; caseIds?: string[]; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean }; meterSource?: "compare" },
 ): Promise<EvalRunRow> {
   requireEdit(ctx);
   // 套餐不含评估（免费版）→ 402 plan_required（计费 B4）
@@ -421,7 +426,7 @@ export async function createEvalRun(
   };
   let rows: EvalResultRow[];
   let metrics: MetricSpec[];
-  const config: RunConfig = { metrics: [], judge };
+  const config: RunConfig = { metrics: [], judge, ...(b.meterSource ? { meterSource: b.meterSource } : {}) };
   if (b.ontology) {
     if (b.kind !== "dataset") fail(400, "本体的基准问题只能按评估集跑");
     // 运行者要看得到这个本体（之后评估运行按发起人的身份装它）
@@ -1249,7 +1254,7 @@ async function processRow(id: string): Promise<void> {
       ...(d.expectedAction ? { expectedAction: d.expectedAction } : {}),
       ...(rec.ui ? { ui: rec.ui } : {}),
     };
-    const judge = await makeJudge(await completerFor(ctx, judgeCfg, { evalRunId: run.id, agentId: run.agentId }), judgeCfg.model || judgeCfg.providerId);
+    const judge = await makeJudge(await completerFor(ctx, judgeCfg, { evalRunId: run.id, agentId: run.agentId, ...(config.meterSource ? { source: config.meterSource } : {}) }), judgeCfg.model || judgeCfg.providerId);
     const scores = await scoreCase(c, metrics, judge);
     // 评判出错（模型不可用、回复不合格式）不是 Agent 的质量问题：这一行记为出错，不进通过率
     const judgeError = scores.find((m) => m.error)?.error;

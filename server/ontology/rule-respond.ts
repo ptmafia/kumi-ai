@@ -43,16 +43,17 @@ import {
   type RuleThen,
 } from "../../shared/ontology/rules.ts";
 import { consumeDailyQuota, schedulerNow } from "../engine/scheduler.ts";
-import { setPreparedDecider } from "../engine/approval.ts";
+import { addApprovalGuard, setPreparedDecider } from "../engine/approval.ts";
 import { onRunFinished } from "../engine/run-hooks.ts";
 import { boundAgents, getOntology } from "./defs.ts";
 import { canStartWithProvider, isCreditsExhausted } from "../billing/credits.ts";
+import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
 import { loadRuntime, unitOf, type OntologyRuntime } from "./runtime.ts";
 import { actionType, executeAction, planAction, type ActionArgs, type ActionPlan, type RuntimeAction } from "./actions.ts";
 import { actionPreview, integrationActionPreview } from "./action-preview.ts";
 import { reviewRoute, submitActionReview } from "./action-review.ts";
 import { actionToolName } from "./action-tools.ts";
-import { getRule, registerDailyStep, ruleRecordOf, returnAgentRun, setRuleResponder, takeAgentRun, type RuleRecord, type RuleResponse } from "./rules.ts";
+import { getRule, registerDailyStep, requireRulePlan, ruleRecordOf, returnAgentRun, setRuleResponder, takeAgentRun, type RuleRecord, type RuleResponse } from "./rules.ts";
 
 const DAY_MS = 86_400_000;
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -81,6 +82,8 @@ const T = {
   agentFailed: msg("没能请 Agent 分析：{reason}"),
   /** 计费 B3：Agent 用 Kumi 模型、工作空间积分用完——规则照常检查与通知，只跳过这次分析 */
   credits: msg("积分不足，这次没有请 Agent 分析"),
+  noRuleAgent: msg("当前套餐不含自动规则请 Agent 分析，这次没有请：升级套餐后可用"),
+  noWriteActions: msg("当前套餐不能经集成改广告平台里的设置，改为准备好等你确认（确认前要先升级套餐）"),
   actionGone: msg("动作「{action}」已经不在本体的已发布版本里"),
   noObjects: msg("这条规则命中的是整体指标，没有可以执行动作的对象"),
   overRun: msg("超出每次最多 {n} 个对象，还有 {more} 个这次没处理"),
@@ -377,6 +380,8 @@ async function handleAction(st: State, t: Extract<RuleThen, { action: string }>,
   const max = t.mode === "auto" ? limits.actionsPerRun * 2 : limits.actionsPerRun;
   if (objects.length > max) st.notes.push({ message: T.overRun, params: { n: max, more: objects.length - max } });
   const editOk = await canEdit(ctx, rt, a);
+  // 套餐（计费 B12）：不含写回平台时集成动作不自动执行，降级为准备动作（点「允许执行」时弹升级对话框）
+  const writeOk = a.kind !== "integration" || (await entitlements(ctx.workspaceId)).writeActions;
   let autoUsed = 0;
   for (const f of objects.slice(0, max)) {
     const args: ActionArgs = { object: f.oid, ...(t.params ? { params: t.params } : {}) };
@@ -413,7 +418,8 @@ async function handleAction(st: State, t: Extract<RuleThen, { action: string }>,
     let why: BuildNote | null = null;
     if (t.mode === "auto") {
       const range = outOfRange(a, t.params);
-      if (!a.automatable) why = { message: T.notAutomatable, params: { action: a.title } };
+      if (!writeOk) why = { message: T.noWriteActions };
+      else if (!a.automatable) why = { message: T.notAutomatable, params: { action: a.title } };
       else if (!editOk) why = { message: T.creatorNoEdit };
       else if (plan.forcedNote) why = { message: T.forced, params: { note: plan.forcedNote } };
       else if (route && "self" in route) why = { message: T.selfReview };
@@ -500,6 +506,11 @@ async function analyse(st: State, t: Extract<RuleThen, { agent: string }>, fired
   const ok = await analysisAgent(ctx, rule, t.agent);
   if (!ok.ok) {
     st.notes.push(ok.note);
+    return;
+  }
+  // 套餐（计费 B12）：降级后不含请 Agent 分析——规则照常检查与通知，只跳过分析、写原因
+  if (!(await entitlements(ctx.workspaceId)).ruleAgent) {
+    st.notes.push({ message: T.noRuleAgent });
     return;
   }
   // 积分（计费 B3，设计 3.4）：Agent 用 Kumi 模型且积分用完时不占额度、不建会话，通知里写一句原因
@@ -754,6 +765,26 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
 }
 
 setPreparedDecider(decidePrepared);
+
+/** 工具参数里的 then 有没有「请 Agent 分析」（规范化之前：agent 或 ask 键） */
+const asksAgent = (then: unknown): boolean => Array.isArray(then) && then.some((x) => !!x && typeof x === "object" && ("agent" in x || "ask" in x));
+
+/**
+ * 「允许执行」前的套餐检查（计费 B12，server/engine/approval.ts addApprovalGuard）：402 plan_required 原样返回给点按钮的人，前端弹统一的升级对话框，确认卡还在。
+ * - 写回广告平台（集成动作，会话里的确认卡与自动规则准备好的动作）：套餐的 writeActions；
+ * - create_rule：自动规则条数（rules）；要请 Agent 分析时 ruleAgent；
+ * - update_rule：新加了请 Agent 分析时 ruleAgent（原来就有的照常能改别的）。
+ */
+export async function planGuard(ctx: Context, row: ActionRow, args: Record<string, unknown>): Promise<void> {
+  const preview = json<{ data?: { ontologyAction?: { integration?: unknown } } } | null>(row.preview, null);
+  if (preview?.data?.ontologyAction?.integration) await requireEntitlement(ctx, "writeActions");
+  if (row.name === "create_rule") await requireRulePlan(ctx, asksAgent(args.then) ? [{ agent: "", ask: "" }] : []);
+  if (row.name === "update_rule" && asksAgent(args.then)) {
+    const old = await repo(OntoRules).findOne({ where: { id: String(args.id ?? ""), workspaceId: ctx.workspaceId }, select: { id: true, then: true } });
+    if (!old || !asksAgent(json(old.then, []))) await requireEntitlement(ctx, "ruleAgent");
+  }
+}
+addApprovalGuard(planGuard);
 
 /** 会话里还没处理的挂起确认（GET /sessions/:id 的 prepared；确认卡复用动作确认卡） */
 export async function preparedFor(ctx: Context, sessionId: string): Promise<{ actionId: string; name: string; tool: string; agentId: string; args: unknown; preview?: PreviewView; expiresAt: number }[]> {

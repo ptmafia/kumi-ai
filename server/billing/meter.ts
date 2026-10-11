@@ -16,7 +16,7 @@ import { creditsMilliFromCost } from "../../shared/billing/credits.ts";
 import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import type { AgentConfig, Resource } from "../../shared/types.ts";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
-import { ModelPrices, Sessions, UsageEvents, Workspaces } from "../db/entities.ts";
+import { EvalResults, EvalRuns, ModelPrices, Sessions, UsageEvents, Workspaces } from "../db/entities.ts";
 import { id, now, resource, transaction, type Context } from "../store.ts";
 import { streamFor } from "../runtime.ts";
 import { log } from "../log.ts";
@@ -215,8 +215,13 @@ export async function meterSandboxMinutes(m: { workspaceId: string; userId: stri
 
 // ---------------- harness 运行：记在谁名下、来源、模型 ----------------
 
-/** 会话类型 → 用量来源：conversation / debug → conversation，app → app，api → api，eval → eval；构建助手 → builder */
+/**
+ * 会话类型 → 用量来源：conversation / debug → conversation，app → app，api → api，eval → eval；构建助手 → builder；
+ * automation（本体 P1 自动规则请 Agent 分析，计费 B12）→ rule（会话以规则创建者身份运行，记在创建者名下）。
+ * 改前改后对比跑的评估会话由 runMeterFor 按评估任务改成 compare。
+ */
 export function sourceOfRun(kind: string | null | undefined, agentId: string, builderIds: string[]): UsageSource {
+  if (kind === "automation") return "rule";
   if (builderIds.includes(agentId)) return "builder";
   if (kind === "app") return "app";
   if (kind === "api") return "api";
@@ -241,10 +246,27 @@ export async function runMeterFor(ctx: Context, agent: Resource<AgentConfig>, se
   if (o.parent) return { ...o.parent, agentId: agent.id, providerId: provider.id, model, managed };
   const session = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true, appRef: true, appUserId: true } });
   const ws = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
-  const source = sourceOfRun(session?.kind, agent.id, builderAgentIdsOf(ws?.settings));
-  const sourceRef = source === "app" ? (session?.appRef ?? null) : source === "api" ? (ctx.apiKeyId ?? null) : null;
+  let source = sourceOfRun(session?.kind, agent.id, builderAgentIdsOf(ws?.settings));
+  let sourceRef = source === "app" ? (session?.appRef ?? null) : source === "api" ? (ctx.apiKeyId ?? null) : null;
+  // 评估会话：记评估任务 id；改前改后对比发起的评估任务（config.meterSource = compare）记成 compare（计费 B12）
+  if (session?.kind === "eval") {
+    const evalRunId = (await repo(EvalResults).findOne({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true, evalRunId: true } }))?.evalRunId ?? null;
+    if (evalRunId) {
+      sourceRef = evalRunId;
+      if (source === "eval" && meterSourceOfEvalRun((await repo(EvalRuns).findOne({ where: { id: evalRunId }, select: { id: true, config: true } }))?.config) === "compare") source = "compare";
+    }
+  }
   const userId = (source === "app" ? session?.appUserId : null) || ctx.userId;
   return { workspaceId: ctx.workspaceId, userId, source, sourceRef, agentId: agent.id, providerId: provider.id, model, managed };
+}
+
+/** 评估任务 config 里的 meterSource（改前改后对比发起的 = compare）；别的都是普通评估 */
+export function meterSourceOfEvalRun(config: string | null | undefined): "compare" | null {
+  try {
+    return (JSON.parse(config || "{}") as { meterSource?: unknown }).meterSource === "compare" ? "compare" : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------------- 不经 harness 的三处 ----------------

@@ -455,7 +455,7 @@ export async function processGaps(ctx: Context, ontologyId: string, now = Date.n
   const evidence: GapEvidenceMap = {};
   if (due.length) {
     const actor = await actorOf(ctx, a.ownerId);
-    const completer = o.completer !== undefined ? o.completer : await (await import("../evals/service.ts")).judgeCompleter(sys(ctx));
+    const completer = o.completer !== undefined ? o.completer : await (await import("../evals/service.ts")).judgeCompleter(sys(ctx), { source: "gap" });
     const built = completer ? await buildCatalog(actor, id, pub) : null;
     const rt = built?.rt ?? null;
     const used = namesInUse(pub, rt);

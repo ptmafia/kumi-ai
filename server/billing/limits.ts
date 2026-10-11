@@ -33,6 +33,9 @@ const LIMIT_MESSAGE: Partial<Record<keyof Entitlements, string>> = {
   ontologyMaxLinks: msg("{plan}最多 {limit} 条本体关系：现有的照常使用，要新增请升级套餐"),
   appTableRows: msg("{plan}每张表最多 {limit} 行：要新增行，请升级套餐"),
   appDataBytes: msg("{plan}的应用数据最多 {mb} MB：要写入更多，请升级套餐"),
+  rules: msg("{plan}最多 {limit} 条自动规则：现有的照常运行，要新建请升级套餐"),
+  ruleAgent: msg("{plan}的自动规则不能请 Agent 分析：升级套餐后可用"),
+  writeActions: msg("{plan}不能经集成改广告平台里的设置：升级套餐后可用"),
 };
 const GENERIC_MESSAGE = msg("{plan}不含这项功能：升级套餐后可用");
 const SEAT_MESSAGE = msg("编辑者席位已用完（{used} / {limit}）：要增加编辑者，先加一个席位");
@@ -74,6 +77,15 @@ export async function planLimitError(workspaceId: string, feature: keyof Entitle
     ...(suggested ? { plan: suggested } : {}),
     current,
   });
+}
+
+/**
+ * 自动规则的每日额度（计划 B12）：套餐里是数字就按套餐；null（「内部」套餐、不限）= 环境变量现值
+ * （ONTOLOGY_RULE_AGENT_RUNS_PER_DAY / ONTOLOGY_RULE_CHECKS_PER_DAY，行为与计费前一致）。
+ */
+export async function ruleDailyQuota(workspaceId: string, key: "ruleAgentRunsPerDay" | "ruleChecksPerDay", envValue: number): Promise<number> {
+  const v = (await entitlements(workspaceId))[key];
+  return typeof v === "number" ? v : envValue;
 }
 
 export type DataQuotaKey = "ontologyMaxObjects" | "ontologyMaxLinks" | "appTableRows" | "appDataBytes";

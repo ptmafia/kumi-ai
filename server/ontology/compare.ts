@@ -195,7 +195,7 @@ async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ out
   const scope = (core: OntologyDef | null): NameScope => ({ layer: s.layer, slug: s.slug, core });
   const user = rec.by ? await authorize(rec.by, sys.workspaceId).catch(() => null) : null;
   const { judgeCompleter } = await import("../evals/service.ts");
-  const complete = user ? await judgeCompleter(user) : null;
+  const complete = user ? await judgeCompleter(user, { source: "compare" }) : null;
   const { pairwiseJudge } = await import("../evals/pairwise.ts");
   const outcomes: CaseOutcome[] = [];
   for (const c of cases) {
@@ -248,8 +248,9 @@ async function handle(sys: Context, id: string, now: number): Promise<void> {
     if (!user) return void (await fail(errorNote(ERR_ACTOR)));
     let runs: { draft: string; published: string };
     try {
-      const draft = await runBenchmark(user, id, { draft: true, caseIds: rec.caseIds });
-      const published = await runBenchmark(user, id, { draft: false, caseIds: rec.caseIds });
+      // 用量记成「改前改后对比」（计费 B12），不混进用户自己发起的评估
+      const draft = await runBenchmark(user, id, { draft: true, caseIds: rec.caseIds, meterSource: "compare" });
+      const published = await runBenchmark(user, id, { draft: false, caseIds: rec.caseIds, meterSource: "compare" });
       runs = { draft: draft.evalRunId, published: published.evalRunId };
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);

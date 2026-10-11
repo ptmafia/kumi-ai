@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceLabel, sourceNotes, type MetricDrawerTarget } from "./sources";
+import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { cn } from "@/lib/utils";
 
 /** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
@@ -240,7 +240,7 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
       <p className="m-0 text-caption break-words text-ink-3">
         {before}
-        {sources.map((s, i) => {
+        {uniqueSources(sources).map((s, i) => {
           const label = sourceLabel(s);
           const hint = s.metric?.summary;
           const target = metricDrawerTarget(s);

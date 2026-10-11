@@ -9,7 +9,7 @@ import type { OntologyDef } from "../../../../shared/ontology/types.ts";
 import { loadViolations, openOntologyAssistant } from "../api";
 import { SEVERITY_LABEL, countOf, type DiffMarks } from "../model";
 import { MarkPill, SectionHead, TechDetails } from "../parts";
-import { constraintConsequence, constraintFixPrefill, constraintText } from "../readable";
+import { constraintConsequence, constraintFixPrefill, constraintText, legacyGuidanceFixPrefill } from "../readable";
 import { Say } from "../parts";
 import type { ConstraintViolations } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
@@ -21,6 +21,8 @@ const violatorCount = (n: number) => countOf(n, msg("1 条数据不符合"), msg
  * 严重程度（拒绝 / 提醒）、当前违反数（按已发布定义对已存实例全量检查；点开看是哪些实例，计划 M1-10）。
  * 说明是写给 Agent 的口径提示（例如「日本市场金额是 JPY，不换算」），不做检查。
  * 写法不完整的约束（旧形状、缺 on / check / severity / message）不崩：写「这条约束写法不完整：缺少…」，能编辑的人可以交给构建助手修正。
+ * 服务端读取时会先补全旧约束（shared/ontology/upgrade.ts），补不全的转成标了 legacy 的说明：说明组里标「旧写法，待处理」，同样给修正入口；
+ * 这里的降级显示兜底没经过补全的定义（例如直接传进来的草稿）。约束写了标题（title）时句子用标题，翻出来的规则写在下面。
  */
 export function ConstraintsTab({
   def,
@@ -109,7 +111,12 @@ export function ConstraintsTab({
                   ) : (
                     <>
                       <Say p={constraintConsequence(c, x.sentence)} className="text-caption text-ink-2" />
-                      {c.description && x.fromExpr && (
+                      {x.rule && x.rule !== x.sentence && (
+                        <span data-user-content data-ontology-constraint-rule className="text-caption text-ink-2">
+                          {x.rule}
+                        </span>
+                      )}
+                      {c.description && c.description.trim() !== x.sentence && (
                         <span data-user-content className="text-caption text-ink-3">
                           {c.description}
                         </span>
@@ -150,8 +157,25 @@ export function ConstraintsTab({
                   <span data-user-content className="min-w-0 text-ui text-ink">
                     {g.text}
                   </span>
+                  {g.legacy && (
+                    <StatusPill tone="warn" icon={null}>
+                      {t("旧写法，待处理")}
+                    </StatusPill>
+                  )}
                   <MarkPill mark={marks.guidance.get(g.name)} />
                 </span>
+                {g.legacy && (
+                  // 读取时补不全的旧约束：先当说明保留（发布检查提示待处理，不挡发布），能编辑的人交给构建助手改成度量筛选 / 普通说明 / 删掉
+                  <div role="note" data-ontology-guidance-legacy={g.name} className="flex flex-col items-start gap-1.5">
+                    <span className="text-caption text-warn-fg">{t("从旧写法的约束转来，先当说明保留：现在不会检查数据，也不会把数据排除在统计外。")}</span>
+                    {canEdit && (
+                      <Button size="sm" variant="secondary" onClick={() => void openOntologyAssistant(() => {}, legacyGuidanceFixPrefill(ontologyName, ontologyRef, g))} data-ontology-guidance-fix={g.name}>
+                        <Sparkles />
+                        {t("交给构建助手修正")}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <span className="text-caption text-ink-3">
                   {g.on ? (
                     <>

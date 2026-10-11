@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bot, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api";
-import { ONTOLOGY_TABS, type OntologyTab } from "@/app/routes";
+import { ONTOLOGY_TABS, type OntologyOpen, type OntologyTab } from "@/app/routes";
 import { SectionBoundary } from "@/components/Boundary";
 import { go, replaceRoute } from "@/app/useRoute";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -60,6 +60,7 @@ export function OntologyDetailPage({
   oid,
   settings,
   start,
+  open,
   data,
 }: {
   ontologyRef: string;
@@ -70,6 +71,8 @@ export function OntologyDetailPage({
   settings?: string;
   /** 打开「用营销起步模板开始」（从集成抽屉「回到本体」回来时；打开后从地址里去掉） */
   start?: true;
+  /** 打开就做的事（构建助手收尾给的链接 ?open=bind / publish / pending）：做完从地址里去掉 */
+  open?: OntologyOpen;
   data: Bootstrap;
 }) {
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
@@ -98,6 +101,19 @@ export function OntologyDetailPage({
     setPending("start");
     replaceRoute({ name: "ontologyCore" });
   }, [start]);
+  /** ?open=bind：概览打开「绑定到 Agent」选择框（就地选择或新建，走查 9） */
+  const [openBind, setOpenBind] = useState(false);
+  const loaded = !!detail;
+  useEffect(() => {
+    if (!open || !loaded) return;
+    if (open === "bind") setOpenBind(true);
+    else if (open === "publish") {
+      if (detail?.canPublish) setPending("publish");
+    }
+    else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }), 300);
+    replaceRoute(ontologyRef === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: ontologyRef });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 详情第一次读到时做一次
+  }, [open, loaded, ontologyRef]);
   const layer = detail?.data.layer;
   // 资产库、通知按 id 打开的是核心：换成 #/ontology/core
   useEffect(() => {
@@ -312,6 +328,8 @@ export function OntologyDetailPage({
                 blocking={blocking}
                 defaultProviderId={data.settings.defaultProviderId}
                 onBound={load}
+                openBind={openBind}
+                onBindClosed={() => setOpenBind(false)}
                 manage={
                   <>
                     {isCore && detail.data.v > 0 && (

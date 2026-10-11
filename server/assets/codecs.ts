@@ -3,6 +3,7 @@
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
+import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
 export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -214,20 +215,23 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
       }
       return { cases, description: asset.description };
     }
-    case "ontology":
+    case "ontology": {
+      // 读取时规范化：早先发布的条目缺后来加的必填字段（指标粒度、口径、格式，约束旧写法）时能确定的补上（shared/ontology/upgrade.ts）
+      const settings = parse(row?.settings, {});
       return {
         layer: row?.layer === "core" ? "core" : "scenario",
         slug: str(row?.slug),
-        draft: parse(row?.draft, null),
-        published: row?.published ? parse(row.published, null) : null,
+        draft: upgradeDef(parse(row?.draft, null), settings),
+        published: row?.published ? upgradeDef(parse(row.published, null), settings) : null,
         v: Number(row?.v) || 0,
         draftHash: str(row?.draftHash),
         publishedHash: row?.publishedHash ? str(row.publishedHash) : null,
-        settings: parse(row?.settings, {}),
+        settings,
         publishedAt: row?.publishedAt == null ? null : Number(row.publishedAt),
         // 说明在资产的描述列（与 describe() 对应）：写回 data 时不会被清掉
         description: asset.description,
       };
+    }
     case "template":
       return { prompt: str(row?.prompt), sourceSha: str(row?.sourceSha), sourceAppId: str(row?.sourceAppId), sourceVersion: num(row?.sourceVersion), iconData: str(row?.iconData), description: asset.description };
     default:

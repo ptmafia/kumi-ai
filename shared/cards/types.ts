@@ -247,11 +247,15 @@ export type OntologyActionPreviewData = {
   forcedNote?: string;
 };
 
+/** save_benchmark_questions 的确认卡（只有会删掉已有的题时才要确认）：加几道、改几道、会删掉哪些、保存后一共几道 */
+export type BenchmarkSavePreviewData = { ontologyName: string; added: number; updated: number; removed: string[]; total: number };
+
 export type PreviewView = {
   /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts）；
    *  integration_save：保存系统集成（save_integration，data 是 IntegrationSavePreviewData：新建 / 更新、动作的增删改名与被删动作的使用方，确认卡写成摘要）；
+   *  benchmark_save：保存基准问题时要删掉已有的题（save_benchmark_questions，data 是 BenchmarkSavePreviewData，确认卡写「会删掉 N 道」）；
    *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "integration_save";
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "integration_save" | "benchmark_save";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

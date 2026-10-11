@@ -2,7 +2,7 @@
  * 本体变更清单卡片（ontology_changes，计划 M2-5）的纯函数：每条的标记（必须评审 / 会自动应用 / 需要所有者同意 / 评审结论）、
  * 依据一行、计数一行、取消勾选（参数 skip）。确认卡、结果卡、评审页、本体页「待处理」共用。
  */
-import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeSection, type MeasureText } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeRow, type ChangeSection, type MeasureText } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
 import { t } from "@/lib/i18n";
@@ -85,7 +85,8 @@ const SETTING_LABEL: Record<string, string> = { timezone: CHANGE_FIELD_LABEL.tim
 export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name" | "detail">, title?: string): string {
   // 关系写成完整的句子（「关系 · 每个合作属于一个达人」），不只写「属于」
   const link = i.kind === "link" && i.detail?.link ? linkSentence({ ...i.detail.link, title: title ?? i.detail.link.title }) : null;
-  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : (title ?? (i.title || i.name)));
+  // 约束没写名字：显示「（未命名约束）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
+  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名约束）")) : (title ?? (i.title || i.name)));
   return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, own].filter(Boolean).join(" · ");
 }
 
@@ -120,4 +121,13 @@ export const skippedOf = (args: Record<string, unknown> | undefined): Set<number
 
 /** 前后对比的值：空写「（空）」 */
 export const rowValue = (v: string | null) => v ?? t("（空）");
+
+/** 前后对比的值：有业务话（维度标题、按日 / 按周、金额、我方口径……）用业务话，否则原值 */
+export function rowSide(r: Pick<ChangeRow, "before" | "after" | "words">, side: "before" | "after"): string {
+  const w = r.words?.[side];
+  return w?.length ? w.map((x) => t(x)).join(t("、")) : rowValue(r[side]);
+}
+
+/** 约束还没有名字（确认卡上提示改名） */
+export const untitledConstraint = (i: Pick<ChangeItem, "kind" | "title">, title?: string) => i.kind === "constraint" && !(title?.trim() || i.title);
 

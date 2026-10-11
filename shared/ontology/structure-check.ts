@@ -17,6 +17,7 @@ import { issue } from "./issues.ts";
 import { actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, typeSchema } from "./schema.ts";
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { lintDef } from "./lint.ts";
+import { inferFormat } from "./upgrade.ts";
 import { findType, type NameScope } from "./names.ts";
 import { isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
 import type { Issue } from "./issues.ts";
@@ -73,6 +74,14 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
       filled.push(`指标「${c.name}」的币种（本体设置的 ${ctx.currency}）`);
     }
     if (v.grains === undefined) v.grains = ["day", "week", "month"];
+    // 口径、显示格式能确定的也补上，不拿来问用户（走查 9：修旧会话问了「时间粒度」「显示格式」这类技术题）
+    if (v.perspective === undefined) v.perspective = "ours";
+    const format = v.format === undefined ? inferFormat(v, ctx.draft) : undefined;
+    if (format) {
+      v.format = format;
+      filled.push(`指标「${c.name}」的显示格式（按单位推断为 ${format}）`);
+      if (format === "currency" && v.currency === undefined && ctx.currency) v.currency = ctx.currency;
+    }
   }
   if (c.kind === "measure" && typeof v.property === "string" && v.property.includes(".") && v.on === undefined) {
     const [on, property] = [v.property.slice(0, v.property.indexOf(".")), v.property.slice(v.property.indexOf(".") + 1)];
@@ -165,8 +174,17 @@ const HINT: Record<string, string> = {
 
 /** 约束只支持「写入时必须成立的条件」：拿它来排除数据的写法（type / condition / target / exclude…）直接拒绝 */
 const CONSTRAINT_FIX =
-  "约束只支持写入时必须成立的检查：{ name, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
+  "约束只支持写入时必须成立的检查：{ name, title: 给人看的短名字（例如「费用不能是负数」）, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
   "要在指标里排除测试单、内部账号这类数据，不用约束：给度量写 filter（例如 \"filter\": \"!(influencer_name in ['路人甲', '小白测试号'])\"），而且排除哪些要先用选择题问用户";
+
+/** 约束的检查没有引用任何属性（去掉字符串之后只剩字面量和运算符）：结果永远一样 */
+export function constantCheck(check: string): boolean {
+  const bare = check.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, " ");
+  const ids = bare.match(/[A-Za-z_\u0080-\uffff][A-Za-z0-9_.\u0080-\uffff]*/g) ?? [];
+  return !ids.some((x) => !/^(true|false|null|undefined|and|or|not|in)$/i.test(x));
+}
+const CONSTANT_CHECK_FIX =
+  "约束要写一个会检查数据的条件，引用这个类型的属性，例如 \"cost >= 0\"、\"!(display_name in ['路人甲'])\"。只是想说明一件事（例如「对不上的会归到未关联」），写进关系或类型的说明，不要建约束；要在指标里排除某些行，给度量写 filter";
 
 const nameOf = (v: unknown, i: number) => (isObj(v) && typeof v.name === "string" && v.name ? v.name : isObj(v) && typeof v.reuse === "string" ? v.reuse : `第 ${i + 1} 个`);
 
@@ -193,6 +211,11 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
         out.push({ what, problem: `不支持「${extra.join("」「")}」`, fix: CONSTRAINT_FIX });
         continue;
       }
+      // 恒真 / 恒假的检查（「true」「1 == 1」）什么也不检查（真实模型走查 9：check: "true" 也通过了校验）
+      if (e.list === "constraints" && typeof v.check === "string" && constantCheck(v.check)) {
+        out.push({ what, problem: `check「${v.check}」不检查任何数据（结果永远一样）`, fix: CONSTANT_CHECK_FIX });
+        continue;
+      }
       if (e.list === "measures" && typeof v.property === "string" && v.property.includes(".")) {
         const [on, prop] = [v.property.slice(0, v.property.indexOf(".")), v.property.slice(v.property.indexOf(".") + 1)];
         out.push({ what, problem: `property 写成了「${v.property}」`, fix: `property 只写属性名，类型写在 on：\"on\": \"${on}\", \"property\": \"${prop}\"` });
@@ -214,6 +237,24 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
   return out;
 }
 
+/** 形状问题给人看的话（不出现字段名）；没列的用通用说法，字段名只在路径里 */
+const SHAPE_MESSAGE: Record<string, string> = {
+  "constraints.check": msg("约束「{name}」还没写要检查的条件"),
+  "constraints.severity": msg("约束「{name}」还没定不满足时是拒绝写入还是只提醒"),
+  "constraints.message": msg("约束「{name}」还没写不满足时给人看的提示"),
+  "constraints.on": msg("约束「{name}」还没定作用于哪类东西"),
+  "metrics.grains": msg("指标「{name}」还没定能按日、周还是月看"),
+  "metrics.perspective": msg("指标「{name}」还没定按我们自己的数据还是平台报的数算"),
+  "metrics.format": msg("指标「{name}」还没定显示成数字、金额还是百分比"),
+  "metrics.dimensions": msg("指标「{name}」还没定能按什么拆开看"),
+  "metrics.timezone": msg("指标「{name}」还没定按哪个时区算日期"),
+  "metrics.description": msg("指标「{name}」还缺业务说明"),
+  "metrics.title": msg("指标「{name}」还缺给人看的名字"),
+  "measures.on": msg("度量「{name}」还没定作用于哪类东西"),
+  "measures.agg": msg("度量「{name}」还没定怎么汇总（求和、计数……）"),
+  "measures.title": msg("度量「{name}」还缺给人看的名字"),
+};
+
 /** 发布检查用的形状问题（给人看，源文案）：「度量「cost」缺「on」」「指标「cpe」的「dimensions」格式不对」 */
 export function shapeIssues(def: OntologyDef): Issue[] {
   const out: Issue[] = [];
@@ -223,13 +264,16 @@ export function shapeIssues(def: OntologyDef): Issue[] {
       const r = e.schema.safeParse(v);
       if (r.success) continue;
       const name = nameOf(v, i);
+      // 给人看的名字：标题（约束用提示语）；都没有时才用名字
+      const shown = isObj(v) ? [v.title, v.message, v.description, name].find((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 40) ?? name : name;
       const seen = new Set<string>();
       for (const iss of r.error.issues) {
         const field = String(iss.path[0] ?? "");
         if (seen.has(field)) continue;
         seen.add(field);
         const missing = isObj(v) && field && v[field] === undefined;
-        out.push(issue("shape", `${String(e.list)}.${name}${field ? `.${field}` : ""}`, missing ? msg("「{name}」缺「{field}」") : msg("「{name}」的「{field}」格式不对"), { name, field: field || "—" }));
+        const text = SHAPE_MESSAGE[`${String(e.list)}.${field}`] ?? (missing ? msg("「{name}」还缺一项必填设置") : msg("「{name}」有一项设置的写法不对"));
+        out.push(issue("shape", `${String(e.list)}.${name}${field ? `.${field}` : ""}`, text, { name: shown, field: field || "—" }));
       }
     }
   return out;

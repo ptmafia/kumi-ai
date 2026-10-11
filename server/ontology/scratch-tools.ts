@@ -27,6 +27,8 @@ import { getOntology, ontologyData, publishedOf } from "./defs.ts";
 import { readImportFile } from "./import.ts";
 import { sampleSource } from "./build/sample.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
+import { sessionScenario } from "./build/session-build.ts";
+import { otherBusinessTypes } from "./build/links.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -83,10 +85,22 @@ export function draftOnlyScratchType(build: unknown, type: string): ScratchImpor
 
 // ---------------------------------------------------------------- 关系的对方：已有的人工维护类型
 
-async function linkTargets(t: ToolContext, def: OntologyDef, self: string, build: unknown, only?: string[]): Promise<LinkTarget[]> {
+/**
+ * linkTo 里写的可以是类型名、类型标题，也可以是本会话刚 propose 过的文件（附件 id 或文件名）：都换成类型名。
+ */
+function linkToTypes(only: string[] | undefined, types: ObjectTypeDef[], pending: ScratchImport[]): string[] | undefined {
+  if (!only?.length) return undefined;
+  return only.map((x) => types.find((ty) => ty.name === x || ty.name.endsWith(`.${x}`) || ty.title === x)?.name ?? pending.find((p) => p.file === x || p.fileName === x || p.title === x)?.type ?? x);
+}
+
+async function linkTargets(t: ToolContext, def: OntologyDef, self: string, build: unknown, onlyRaw?: string[]): Promise<LinkTarget[]> {
   const out: LinkTarget[] = [];
   const pending = scratchImportsOf(build);
-  for (const ty of def.types) {
+  // 草稿里的类型，加上这个对话里刚从文件长出、还没保存进草稿的（先长「一」那边、还没保存就长「多」那边时也能算覆盖率，走查 9 严重 4）
+  const proposed = Object.values(proposedTypesOf(build)).filter((x) => !def.types.some((ty) => ty.name === x.name) && pending.some((p) => p.type === x.name));
+  const types = [...def.types, ...proposed];
+  const only = linkToTypes(onlyRaw, types, pending);
+  for (const ty of types) {
     if (ty.name === self || ty.retired || ty.origin !== "native" || ty.primaryKey.length !== 1 || ty.primaryKey[0] === "_auto") continue;
     if (only?.length && !only.includes(ty.name)) continue;
     const key = ty.primaryKey[0];
@@ -140,8 +154,9 @@ const proposeParams = Type.Object({
   synonyms: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 10 })),
   columns: Type.Optional(Type.Array(columnParam, { maxItems: 120, description: "改属性名、标题、说明，或跳过某列；不传按初稿" })),
   primaryKey: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: 3, description: "用哪几列区分每一条（列名）；不传按画像选" })),
-  linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些已有类型找关系；不传 = 本体里全部人工维护的类型" })),
-  ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心。来自集成的类型只能放进共享核心" })),
+  linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些类型找关系：类型名、标题，或这个对话里刚 propose 过的文件（附件 id / 文件名，还没保存进草稿也行）；不传 = 本体里全部人工维护的类型和这个对话刚长出的类型" })),
+  ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心。来自集成的类型只能放进共享核心" })),
+  intoCore: Type.Optional(Type.Boolean({ description: "共享核心里已经有别的业务时，用户明确说要放进共享核心才传 true；新业务应该先 create_scenario" })),
 });
 
 // ---------------------------------------------------------------- 编译
@@ -177,7 +192,9 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
   const user = asUser(t.ctx);
   if (!p.file && !(p.integration && p.action)) fail(400, "要给一份表格（file），或者一个集成读动作（integration + action）");
   if (p.file && p.integration) fail(400, "file 和 integration 只能给一个：一次从一份数据长出一个类型");
-  const a = await getOntology(user, p.ontology || "core", { need: "edit" });
+  // 不传 ontology：表格长出的类型放进这个对话建的场景（集成的只能放共享核心）
+  const scenario = !p.ontology && p.file ? await sessionScenario(t.ctx, t.sessionId) : null;
+  const a = await getOntology(user, p.ontology || scenario?.id || "core", { need: "edit" });
   const data = ontologyData(a);
   const draft = data.draft;
   if (data.layer === "scenario" && p.integration) fail(400, "来自集成的类型只能放进共享核心：不传 ontology（共享核心），场景里再引用它");
@@ -197,6 +214,17 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       throw e;
     }
     const g = growType({ ...common, table: { columns: f.columns, rows: f.rows }, sourceLabel: f.name, origin: "native" });
+    // 共享核心里已经有别的业务、这份数据又和它们对不上：新业务先建场景（走查 9 阻断 2）
+    if (data.layer === "core" && !p.intoCore) {
+      const others = otherBusinessTypes(draft, t.sessionId);
+      const linked = new Set(g.links.filter((l) => l.link).map((l) => l.to));
+      if (others.length && !others.some((x) => linked.has(x.name)))
+        // i18n-ignore：给模型看的工具错误
+        throw new ApiError(
+          400,
+          zh("共享核心里已经有别的业务（{types}），「{title}」和它们对不上：新业务先建场景——用选择题请用户确认场景名，create_scenario，再 propose_type_from_data（不传 ontology 就会放进这个对话建的场景）。用户明确要放进共享核心时再传 intoCore: true", { types: others.slice(0, 6).map((x) => `「${x.title}」`).join(""), title: p.title.trim() }),
+        );
+    }
     const sheet = p.sheet ?? f.sheet;
     // 记下：画像（只有统计）、文件与列 → 属性的对应（发布后接着导入）
     await writeBuildMeta(t.ctx, a.id, (d) => {
@@ -207,10 +235,18 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
     return resultOf(g, say, {
       file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
       importArgs: { file: p.file, type: typeName, mapping: g.mapping, ...(sheet ? { sheet } : {}) },
+      ...(g.period ? { period: g.period } : {}),
+      ...(data.layer === "scenario" ? { ontology: { id: a.id, name: a.name, layer: "scenario" } } : {}),
       next: zh(
-        "用一两句业务话告诉用户长出了什么（类型、几个属性、按什么区分每一条、哪些是个人信息、和谁有关系、覆盖率），拿不准的用 ask_user 问；需要改名或跳过列就带 columns 再调一次。然后把 changes 原样交给 save_ontology。" +
-          "{pii}发布后（发布由用户在本体页点）get_ontology 的 pendingImports 会给出导入参数：用原来的文件 preview_import → import_objects，不用让用户重新上传。",
-        { pii: g.properties.some((x) => x.pii) ? "这个类型有个人信息：保存后要工作空间所有者在本体页「待处理」里同意保存，才能发布。" : "" },
+        "用一两句业务话告诉用户长出了什么（类型、几个属性、按什么区分每一条、哪些是个人信息、和谁有关系、覆盖率），拿不准的用 ask_user 问；需要改名或跳过列就带 columns 再调一次。然后把 changes 原样交给 save_ontology{target}。" +
+          "{period}{pii}发布后（发布由用户在本体页点）get_ontology 的 pendingImports 会给出导入参数：用原来的文件 preview_import → import_objects，不用让用户重新上传。",
+        {
+          target: data.layer === "scenario" ? `（target: "${a.id}"）` : "",
+          period: g.period
+            ? zh("「{columns}」是某一个周期的数，表里没有日期：不要直接长成长期存在的东西（下次上传会覆盖）。先用选择题问用户要不要加一个「{grain}」日期（每次上传填这个周期第一天），要的话请用户在表里加上这一列再上传、重新长出。", { columns: g.period.columns.join("」「"), grain: g.period.grain === "week" ? "周" : g.period.grain === "month" ? "月" : "日" })
+            : "",
+          pii: g.properties.some((x) => x.pii) ? "这个类型有个人信息：保存后要工作空间所有者在本体页「待处理」里同意保存，才能发布。" : "",
+        },
       ),
     });
   }

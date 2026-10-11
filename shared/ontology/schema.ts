@@ -115,8 +115,8 @@ export const linkSchema = z.object({
   description: str.optional(),
 });
 
-export const constraintSchema = z.object({ name: nonEmpty, on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional() });
-export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional() });
+export const constraintSchema = z.object({ name: nonEmpty, title: str.optional(), on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional() });
+export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), legacy: z.boolean().optional() });
 export const groupingRuleSchema = z.object({
   name: nonEmpty,
   link: nonEmpty,

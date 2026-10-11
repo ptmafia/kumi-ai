@@ -281,6 +281,50 @@ export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: u
   return { setId, count: ((saved.data as { cases?: unknown[] }).cases ?? []).length };
 }
 
+type StoredCase = { id?: string; input: string } & Record<string, unknown>;
+const sameQuestion = (a: string, b: string) => a.replace(/[\s\p{P}]+/gu, "").toLowerCase() === b.replace(/[\s\p{P}]+/gu, "").toLowerCase();
+
+/**
+ * 这次保存会怎样（真实模型走查 9：同一套题被整套替换了三次，达人 15 → 门店 12 → B2B 10 → 社群 12）：
+ * 默认追加——同 id 或同一句话的题更新，其余加在后面，已有的题不动；replace 才整套替换（不在这次里的删掉）；remove 删掉指定的题（id 或原话）。
+ * 返回合并后的整套题与「会删掉哪些」（有要删的就要用户确认，确认卡写明会删掉几道）。
+ */
+export function mergeBenchmarkCases(existing: StoredCase[], incoming: StoredCase[], o: { replace?: boolean; remove?: string[] } = {}): { cases: StoredCase[]; removed: StoredCase[]; added: number; updated: number } {
+  const out = existing.map((c) => ({ ...c }));
+  const touched = new Set<number>();
+  let added = 0;
+  let updated = 0;
+  for (const q of incoming) {
+    const i = out.findIndex((c, k) => !touched.has(k) && ((q.id && c.id === q.id) || sameQuestion(c.input, q.input)));
+    if (i >= 0) {
+      out[i] = { ...q, ...(out[i].id ? { id: out[i].id } : {}) };
+      touched.add(i);
+      updated++;
+    } else {
+      out.push({ ...q });
+      touched.add(out.length - 1);
+      added++;
+    }
+  }
+  const drop = new Set<number>();
+  if (o.replace) out.forEach((_, k) => !touched.has(k) && drop.add(k));
+  for (const r of o.remove ?? []) out.forEach((c, k) => (c.id === r || sameQuestion(c.input, r)) && drop.add(k));
+  return { cases: out.filter((_, k) => !drop.has(k)), removed: out.filter((_, k) => drop.has(k)), added, updated };
+}
+
+/** 一个本体的基准问题评估集里现在的题（还没有评估集时空） */
+export async function storedBenchmarkCases(ctx: Context, ref: string): Promise<{ id: string; name: string; cases: StoredCase[] }> {
+  const a = await getOntology(ctx, ref, { need: "view" });
+  const setId = ontologyData(a).settings?.benchmarkSetId ?? null;
+  if (!setId) return { id: a.id, name: a.name, cases: [] };
+  try {
+    const set = await getAsset(ctx, setId, { kinds: ["evalset"] });
+    return { id: a.id, name: a.name, cases: ((set.data as { cases?: StoredCase[] }).cases ?? []).filter((c) => c && typeof c.input === "string") };
+  } catch {
+    return { id: a.id, name: a.name, cases: [] };
+  }
+}
+
 /** 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答。返回评估任务 id 与当前的可答性 */
 export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
   const draft = o.draft !== false;

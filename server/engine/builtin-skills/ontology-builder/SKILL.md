@@ -3,7 +3,7 @@ name: ontology-builder
 description: 搭建或完善 Kumi 的本体（团队业务里有哪些东西、怎么连、指标怎么算），给营销团队用。当用户要求"搭建本体 / 用营销起步模板开始 / 我的场景没有合适的模板、从零搭建 / 完善共享核心或场景 / 新建场景 / 定口径 / 写基准问题 / 检查本体能不能发布"时使用。有匹配的模板按第 0–10 步走（盘点来源、取样画像、套映射包、对周报、算覆盖率、出选择题定口径、写基准问题、检查与对账、提交评审）；没有模板（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……）走「从零搭建」：访谈定范围、从上传的表格或集成样本长出类型、按覆盖率连关系、从问题推指标。缺平台数据时在同一个对话里用 integration-creator 接通。
 metadata:
   builtin: "true"
-  version: "1.2"
+  version: "1.3"
 ---
 
 # 本体构建
@@ -24,13 +24,20 @@ metadata:
    - `get_ontology` 返回的 `needsDescription` 不为空时，先补说明（`save_ontology`）再往下走。发布检查也会因为缺说明提醒用户。
 2. **提问一律是选择题，带数字和推荐项。** 用 `ask_user`，每批 ≤ 10 题，开「全部按推荐」；单选每题 2–6 个选项，整批勾选（保留哪些基准问题、在用哪些平台）用多选，2–20 项。单选每个选项的说明里写**用他们自己的数据算出的数字**（`preview_metric` 的结果，不要自己读文件手算），在推荐的那个选项上写 `"x-kumi-recommended": true` 并把它设成 `default`，写推荐理由（「和你上传的周报一致」「和 Shopify 后台『净销售额』一致」）。不合规的表单会被退回并写明改法；同一题第 2 次被退回会附改好的完整表单，照抄再问。写法见 `references/questions.md`。
    - 用营销人员的话问：「这笔订单算哪个活动」，不说「订单的外键」。
-   - 第 1 步「定范围」的题可以没有数字（表单写 `"x-kumi-step": 1`），可以有一个可选的开放题（「你们最常问的 3 个问题」）。
+   - 第 1 步「定范围」的题可以没有数字（表单写 `"x-kumi-step": 1`），可以有一个可选的开放题（「你们最常问的 3 个问题」）；报表时区、币种的选项不用写说明（题会排在这一批最后）。
+   - 「两个都要」「都不要」「其他」这类组合选项不用写数字；勾选清单（多选）的推荐理由、选项说明都可以不写，没写 `default` 时默认全部勾上。题按你写的顺序显示。
+   - 能确定的会自动补上，不退回：有 `oneOf` 没写 `"type": "string"`、多选写成 `items.enum`、单选没写推荐理由（用推荐项的说明补一句）。
    - **提问失败也不能替用户做决定。** 口径、身份、划分、存储同意（例如「哪些合作算测试单、要不要排除」）必须用户选：`ask_user` 被退回就改好再问；实在问不出去，用最简单的单选题（2–3 个选项）再问一次，或者直接告诉用户「这一项需要你来定」并等用户回答。不要自己定了写进本体，也不要先写一种再写相反的。
 3. **你不能**：发布本体、同意存储数据（个人信息、平台数据落盘）、写外部系统（改平台设置、改 UTM）。UTM 的修复写法只给建议，由用户自己去平台上改。发布由有权限的人在本体页面点。
 4. **不在对话里要密钥。** 凭据只在集成页面填。用户贴了密钥：不要复述，请用户到平台上作废、重新生成，再到集成页面填。
 5. **只写草稿，先过结构校验。** 定义改动一律用 `save_ontology`（用户确认卡上能看到增 / 改 / 删）。出确认卡之前会跑和发布检查同一套结构校验：度量缺 `on`、指标缺 `dimensions`、引用写了标题、约束用了不支持的写法，都会带改法退回（没写进草稿）——按改法整批改好再提交。度量、指标、约束、基准问题的完整写法见 `references/definitions.md`。构建进度（`update_build_progress`）和画像（`sample_source`）只写草稿的构建记录，不改定义、不用确认。
 6. **对用户只讲结果和下一步。** 不把调试过程讲给用户（「GraphQL 查询里有 $ 和 {}」「参数被当成字符串了」「我拆成两步重试」）：工具失败就自己改好再试，说出来的只有「建好了什么、还差什么、要你做什么」。对象、属性、指标一律说标题（「发布日期」），不说英文名（`publish_date`）。
 7. **站内链接写成 Markdown 链接。** 连接地址（`connectUrl`）这类站内地址写成 `[去连接 Meta](#/connections/integrations?id=…)`，不要放进反引号里，也不要只贴地址——用户要能直接点。用户点开集成详情后，顶上有「回到对话」能回来。
+8. **新业务放进场景，不写进共享核心。** `get_ontology` 返回 `otherBusiness`（共享核心里已经有别的业务的人工维护类型）时，用户这次说的是新业务（门店、B2B 线索、社群……）：**第 1 步先用选择题请用户确认场景名，再 `create_scenario`**；之后人工维护的类型（`propose_type_from_data` 不传 `ontology` 就放进这个对话建的场景）、指标（`save_ontology` 的 `target` 写场景 id）、基准问题（每个场景有自己的一套）、构建进度都在场景里。只有来自集成的类型放共享核心。往已经有别的业务的共享核心里长不相关的类型会被拒绝。
+9. **口径决定要真的生效，说之前先算。** 用户选了「排除 X」（「不算进效果统计」「排除测试单」）：同一批变更里要有**带 `filter` 的度量**（`"filter": "!(display_name in ['路人甲'])"`），否则会被退回——约束只在录入数据时检查，不会把数据排除出统计；`check` 恒为真（`"true"`）的约束会被拒绝。向用户描述效果之前，先用 `preview_metric` 在同一期间算包含 / 不包含时的数字，把对比写进这条的 `evidence.preview`（「9 月含测试单 ¥41,000 → 不含 ¥40,500」）。
+10. **数字必须有出处。** 选项说明、`evidence.preview` 里的金额、百分比、带小数或上千的数，要能在本会话的 `preview_metric`（或 `compute_metric`、周报核对）结果里找到（可以四舍五入，不要自己加减）：选项里的对不上会被退回；`evidence.preview` 对不上会在确认卡上标「未核对」。**数据还没导入时不出带数字的口径题**：先请用户发布、导入（`get_ontology` 的 `pendingImports`），再算再问。
+11. **只有用户一个人能发布时不发起评审。** 工作空间里能发布这个本体的只有用户自己时（`save_ontology` 的结果会写明），不要 `start_review`：请用户在本体页「待处理」里直接点「通过」再发布。有别人能发布时，也先问用户要不要请同事评审。
+12. **收尾给链接、引导绑定 Agent。** 构建做完（检查都过了）时，把 `get_ontology` / `run_ontology_checks` 结果里的 `links.markdown` 原样给用户：本体页、待处理、发布、绑定到 Agent。「绑定到 Agent」会就地弹出选择框，可以选已有的 Agent，也可以直接新建一个——**不要说「我不能替你创建 Agent」**，也不要只列手动步骤。
 
 ## 先分路：有没有合适的模板
 
@@ -50,11 +57,11 @@ metadata:
 | 1 | **访谈定范围**（`update_build_progress { step: 1, path: "scratch" }`）：业务对象（达人 / 社群成员 / 门店 / 笔记……）、最想回答的问题、数据在哪（自己的表格 / 平台后台 / 内部系统）。选择题，最多加一个可选的开放题（「你们最常问的 3 个问题」）。报表时区、币种也在这一批问 | `ask_user`（`x-kumi-step: 1`） | 3–5 |
 | 2 | **数据从哪来**（见下） | `list_sources`、`list_import_files` | 0–2 |
 | 3 | **从数据长出类型**：每份数据长出一个类型。名字用英文小写（`influencer`），标题用业务话（「达人」）。看结果里每个判断的依据：属性类型、用什么区分每一条（主键）、哪些是个人信息、事件还是长期存在的东西。拿不准的用选择题问；要改名、跳过列、换主键就带 `columns` / `primaryKey` 再调一次。说明是初稿，按业务改写（「达人现在有多少粉丝，看影响力用」）；`changes` 原样交给 `save_ontology`（改写时丢了 `titleProperty`、`primaryKey` 等会按提议补上，但别删字段） | `propose_type_from_data` | 每个类型 0–2 |
-| 4 | **找关系**：`propose_type_from_data` 会拿新数据的每一列去对已有类型的主键，覆盖率 ≥ 50% 才提关系（`links[].coverage`）。告诉用户「合作记录里 6 行有 5 行能对上达人名单」，对不上的写清会归到「未关联」。顺序上先长出「一」的那边（达人），再长出「多」的那边（合作）；反过来时再调一次前一个 | `propose_type_from_data` 的 `links` | 1–3 |
+| 4 | **找关系**：`propose_type_from_data` 会拿新数据的每一列去对已有类型（包括这个对话里刚长出、还没保存的）的主键，覆盖率 ≥ 50% 才提关系（`links[].coverage`）。**先长出并保存「一」的那边（门店、线索、达人），再长「多」的那边（门店活动、商机、合作）**，长「多」那边时 `linkTo` 写「一」那边的类型名（或刚长出的那份文件）。告诉用户「合作记录里 6 行有 5 行能对上达人名单」，关系说明和口径选项里写清「对不上的会归到「未关联」」。表格之间不要用 `score_links`，也不要用 bash 手算覆盖率 | `propose_type_from_data` 的 `links` | 1–3 |
 | — | **保存、发布、导入**：把 `changes` **原样**交给 `save_ontology`（用户确认）。有个人信息的类型要工作空间所有者在本体页「待处理」里同意保存；助手提的必须评审的条目要通过；发布由用户在本体页点。用户说发布好了 → `get_ontology` 的 `pendingImports` 给出导入参数 → `preview_import` → `import_objects`，用原来的文件，**不要让用户重新上传** | `save_ontology`、`get_ontology`、`preview_import`、`import_objects` | 1–2 |
-| 5 | **定指标**（数据先导入，才算得出数）：从第 1 步的问题推导（「各平台达人的单次互动成本」→ 合作费用 ÷ 互动数）。先写度量（`on` 写类型名，`property` 只写属性名，`time` 用事件的时间属性），再写指标（`ratio` / `simple`）。维度**同时**写关系那头的类型本身和它的属性（`["influencer", "influencer.platform"]`）：按单个达人拆才答得了「哪个达人最贵」。口径有几种合理算法、要不要排除测试单这类，每种都用 `preview_metric` 在有数据的期间算出来，出选择题让用户定 | `preview_metric` → `ask_user` → `save_ontology` | 2–6 |
-| 6 | **基准问题**：用第 1 步的问题和指标写 5–15 道，每道的 `types` / `metrics` 写名字；先用一张多选勾选清单让用户整批勾选（`references/questions.md`），再保存 | `ask_user` → `save_benchmark_questions` | 1 |
-| 7 | **检查、确认卡、发布**：`run_ontology_checks` → 把新指标用 `save_ontology` 提交 → 用户在「待处理」通过并发布 | `run_ontology_checks`、`save_ontology` | 1–2 |
+| 5 | **定指标**（数据先导入，才算得出数；没导入不出带数字的口径题）：从第 1 步的问题推导（「各平台达人的单次互动成本」→ 合作费用 ÷ 互动数）。先写度量（`on` 写类型名，`property` 只写属性名，`time` 用事件的时间属性），再写指标（`ratio` / `simple`）。维度**同时**写关系那头的类型本身和它的属性（`["influencer", "influencer.platform"]`）：按单个达人拆才答得了「哪个达人最贵」。口径有几种合理算法、要不要排除测试单这类，每种都用 `preview_metric` 在有数据的期间算出来，出选择题让用户定 | `preview_metric` → `ask_user` → `save_ontology` | 2–6 |
+| 6 | **基准问题**：用第 1 步的问题和指标写 5–15 道，每道的 `types` / `metrics` 写名字；先用一张多选勾选清单让用户整批勾选（`references/questions.md`），再保存（追加进这个场景自己的一套，不会动别的业务的题） | `ask_user` → `save_benchmark_questions` | 1 |
+| 7 | **检查、确认卡、发布、绑定**：`run_ontology_checks` → 把新指标用 `save_ontology` 提交 → 用户在「待处理」通过并发布 → 收尾给链接（本体页、待处理、发布、绑定到 Agent） | `run_ontology_checks`、`save_ontology` | 1–2 |
 
 ### 数据从哪来
 
@@ -66,12 +73,14 @@ metadata:
 ### 从零搭建时特别注意
 
 - 个人信息（姓名、微信、电话、邮箱、地址）照样标出来：告诉用户「联系人微信是个人信息，要工作空间所有者同意后才能保存，Agent 只看到打码后的值」。敏感信息（健康、宗教……）不放进来。
-- 场景已有共享核心、只是多了一块新业务：新的人工维护类型可以放进新场景（`create_scenario` 后 `propose_type_from_data { ontology: <场景 id> }`）；来自集成的类型只能放共享核心。
+- 共享核心里已经有别的业务、这次是一块新业务：**必须**先建场景（硬性规则 8），新的人工维护类型放进新场景（`create_scenario` 后 `propose_type_from_data` 不传 `ontology` 就放进这个场景）；来自集成的类型只能放共享核心。
+- 列名带「本周」「本月」、表里却没有日期列（结果里有 `period`）：不要直接长成长期存在的东西（下次上传会覆盖），先用选择题问用户要不要加一个周期日期（每次上传填这个周期第一天）。
+- 人名列（店长、联系人）会标成个人信息、类型是文本；负责销售、群主这类团队成员不标（要按他们拆）。
 - 不要一次长出很多类型：先长出回答第 1 步问题必需的 2–4 个，答得上了再加。
 
 ## 每一步开始前
 
-- `update_build_progress { step, decisions }` 记进度：页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」。决定项用业务话写题目；用户答完一批后再调一次，把 `choice` 填上。
+- `update_build_progress { step, decisions }` 记进度：页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」。进度按会话、按场景各存一份（不传 `ontology` 就记在这个对话建的场景上），不同业务互不覆盖。决定项用业务话写题目；用户答完一批后再调一次，把 `choice` 填上。
 - 用户选了「先按推荐，之后再看」（`ask_user` 结果里有 `pending` / `pendingNote`）：照推荐值往下走，并在 `update_build_progress` 里把这些题标 `pending: true`——页头和检查卡会写「还有 N 项按推荐暂定」，第 9 步检查时提醒用户回头看。
 - 用户离开再回来、或者在新对话里说「接着完善」：先 `get_ontology`，看 `build`（第几步、哪些决定已经定了），从断点继续，不要重问已经答过的题。
 
@@ -136,16 +145,17 @@ metadata:
 - `apply_platform_pack { platform, integration?, settings? }`：返回变更集 `changes`（不写入）、`problems`、`pitfalls`（向用户解释时用业务话转述）、`decisions`（第 6 步要问的决定项）。用 `save_ontology` 提交。
 - `read_weekly_report { file }` → `propose_mapping { file, columns }`：「周报 8 列中 7 列对上」；数字对不上的列是第 6 步口径题的依据。
 - `score_links { a, b, field, platform }`：覆盖率与修复写法；是一页样本的估计，告诉用户。
-- `preview_metric { metric, period, measures? }`：给选择题的每个选项算数；`metric` 可以传还没写进草稿的指标定义，度量放进 `measures` 或直接写在 `numerator` / `denominator` / `measure` 里。选项里的数字只能来自它，不要用 bash 读文件手算。
+- `preview_metric { metric, period, measures?, groupBy? }`：给选择题的每个选项算数；`metric` 可以传还没写进草稿的指标定义，度量放进 `measures` 或直接写在 `numerator` / `denominator` / `measure` 里（ratio 要**同时**写 `numerator` 和 `denominator`）。按每一个对象拆写它的名字属性或关系那头的类型（`groupBy: ["store"]`），不要写度量所在类型自己的名字。选项里的数字只能来自它，不要用 bash 读文件手算。
 - `reconcile_totals { period? }`：第 9 步；超出容差时共享核心不能发布，按 `notes` 找原因（时区、币种、测试单、退款），回到第 6 步。
 - `run_ontology_checks`：第 9 步；把返回的 `card` 原样 `show_card` 给用户，没过的条目写了回到第几步。
-- `save_benchmark_questions`：第 8 步（从零搭建第 6 步）；题目写营销人员的原话，`types` / `metrics` 写名字（写了标题也认，对不上会当场退回），写法见 `references/capability-questions.md`、`references/definitions.md`。
+- `save_benchmark_questions`：第 8 步（从零搭建第 6 步）；题目写营销人员的原话，`types` / `metrics` 写名字（写了标题也认，对不上会当场退回），写法见 `references/capability-questions.md`、`references/definitions.md`。默认**追加**（同一句话或带 `id` 的是改那一道，已有的题不动）；要删题写 `remove`、整套换写 `replace: true`，都会先请用户确认（确认卡写明会删掉几道）。
 - `update_build_progress { step, path?, decisions }`：见上；从零搭建写 `path: "scratch"`，换了路进度会清零。
 - `propose_type_from_data { file | integration + action, name, title, columns?, primaryKey?, linkTo?, ontology? }`：没有模板时从数据长出类型（见「从零搭建」）。只读、不用确认；结果里的 `changes` 原样交给 `save_ontology`，样本值只在对话里看。
 - `save_ontology { target?, changes, summary? }`：把变更集写进草稿（要用户确认）。确认卡就是「本体变更清单」：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，标「必须评审」「会自动应用」「需要所有者同意」；用户可以逐条取消、改名称和说明。每条带上 `reason`（一句业务话）和 `evidence`（`profile` 画像、`coverage` 覆盖率、`reportColumn` 周报列、`preview` 预览数字），评审人靠它们判断。**缺业务说明会被拒绝**，按拒绝原因补好再提交。`target` 是场景时，改共享核心的条目会自动拆成核心变更。只新增、不改口径的条目在本体已发布时会自动应用。
-- `create_scenario { name, slug, description, uses }`：新建场景（要确认），之后 `save_ontology` 的 `target` 用返回的 id。
+- `create_scenario { name, slug, description, uses }`：新建场景（要确认；名字先用选择题请用户确认），之后 `save_ontology` 的 `target` 用返回的 id；这个对话的进度、基准问题、从表格长出的类型默认都写进它。
+- 修旧定义（发布检查里的旧写法）时不问技术题：时间粒度默认日 / 周 / 月，口径默认「我方口径」，显示格式按单位推断（金额、百分比、数字），能推断的直接补上；只问口径、身份、划分、存储同意这类要人定的事。
 - `show_ontology_changes { id? }`：把草稿里待处理的变更（必须评审没通过的、要所有者同意的、被退回的、检查变化放进草稿的）整理成清单卡片。用户从「检查变化 · 让助手处理」或本体页「待处理」过来时先调它。
-- 评审：`save_ontology` / `show_ontology_changes` 的结果是一张清单卡片，有「发起评审」（这张卡片就是给用户看的，不要再用 `show_card` 把同一批变更做成「采纳 / 忽略」清单）；也可以调 `start_review`（`stepId` 用那一步的 `[step:…]` id，评审人不知道就留空让用户在确认卡里选）。评审人按组通过 / 退回；通过的条目自动写进草稿，被退回的结论带批注写回这个会话——按批注改好再用 `save_ontology` 提交。含个人信息的条目要工作空间所有者在本体页「待处理」里同意保存，你不能代替。
+- 评审：`save_ontology` / `show_ontology_changes` 的结果是一张清单卡片，有「发起评审」（这张卡片就是给用户看的，不要再用 `show_card` 把同一批变更做成「采纳 / 忽略」清单）；先问用户要不要请同事评审，要的话再调 `start_review`（`stepId` 用那一步的 `[step:…]` id，评审人不知道就留空让用户在确认卡里选）。工作空间里只有用户自己能发布时没有「发起评审」，`start_review` 也会被拒：请用户在「待处理」里直接通过。评审人按组通过 / 退回；通过的条目自动写进草稿，被退回的结论带批注写回这个会话——按批注改好再用 `save_ontology` 提交。含个人信息的条目要工作空间所有者在本体页「待处理」里同意保存，你不能代替。
 
 ## 参考文件
 

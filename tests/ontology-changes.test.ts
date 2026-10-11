@@ -116,7 +116,8 @@ test("构建助手：缺说明被拒 → 确认卡 → 修改一条、取消一�
   const metric = groups[0].items[0];
   assert.equal(metric.mustReview, true);
   assert.equal(metric.title, "预算合计（按周报）");
-  assert.deepEqual(metric.evidence, { reportColumn: "预算", preview: "¥50,000" });
+  // 这个会话没有试算过 ¥50,000：确认卡上标「未核对」（真实模型走查 9，严重 3）
+  assert.deepEqual(metric.evidence, { reportColumn: "预算", preview: "¥50,000（未核对）" });
   assert.ok(metric.rows.some((r: any) => r.field === "field::名称" && r.before === "预算合计" && r.after === "预算合计（按周报）"));
   const channel = groups[1].items.find((x: any) => x.name === "channel");
   assert.equal(channel.autoApply, true, "已发布、只新增：会自动应用");
@@ -150,11 +151,13 @@ test("构建助手：缺说明被拒 → 确认卡 → 修改一条、取消一�
   assert.equal(saved.saved, true);
   assert.deepEqual(saved.autoApplied, { v: 2, count: 1 });
   assert.match(saved.next, /必须评审/);
-  assert.match(saved.next, /start_review/);
+  // 工作空间里能发布的只有所有者自己：不发起评审，请用户在「待处理」里直接通过（真实模型走查 9 严重 5；有别人能发布时见 ontology-review）
+  assert.match(saved.next, /只有用户自己.*「待处理」里直接点「通过」/);
+  assert.doesNotMatch(saved.next, /start_review/);
   const res = resultOf(await messagesOf(sessionId), "c_save");
   assert.equal(res.details.kind, "card");
   assert.equal(res.details.card.type, "ontology_changes");
-  assert.equal(res.details.card.actions[0].kind, "review");
+  assert.ok(!res.details.card.actions.some((a: any) => a.kind === "review"), "不给「发起评审」");
   assert.equal(res.details.card.data.saved.autoApplied.v, 2);
   // 发布检查：助手提出、必须评审的口径没通过 → 拦
   const chk = await publishCheck(owner, "core");

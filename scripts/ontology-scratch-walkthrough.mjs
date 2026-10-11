@@ -8,6 +8,8 @@
 //   W4 所有者同意保存个人信息、全部通过、发布（界面路径由首次使用旅程走查覆盖，这里用接口）；
 //   W5 上传「合作记录.xlsx」→ 用原来的文件导入达人（不用重新上传）→ 长出「合作」与「合作属于达人」→ 确认 → 发布；
 //   W6 「接着定指标」→ 导入合作记录 → 指标选择题（选项带上个月的数）→ 保存指标 → 基准问题 → 检查 → 发布；
+//   W6c 走查 9 界面：页头构建进度点开弹出完整进度、提问卡长选项标题换行不截断；草稿加带标题的约束与旧写法说明（legacy）→ 约束页签句子用标题、
+//       说明标「旧写法，待处理」；本体页 ?open=bind / pending / publish 打开就做、做完从地址里去掉（三种视口都截图）；
 //   W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」：卡片带来源；
 //   W8 新建场景对话框、总览的场景区也有「从零搭建」入口；
 //   W9 没有映射包的平台：假「小红书」在同一个对话里建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → Agent 实时查询。
@@ -138,6 +140,35 @@ const SCOPE = {
     required: ["business", "data"],
   },
 };
+const W6C_TEXT = {
+  summary: "加度量「曝光数」和约束「费用不能是负数」",
+  measure: "合作内容被看到的次数合计，算单次曝光成本用。",
+  measureReason: "单次曝光成本要用",
+  constraint: "合作费用录成负数时提醒，避免把成本算歪；只提醒，不拦下保存。",
+  constraintReason: "录错的负数费用会把成本算歪",
+};
+const LONG_OPTIONS = {
+  title: "数据范围",
+  form: {
+    type: "object",
+    "x-kumi-accept-recommended": true,
+    // 定范围的题（第 1 步）不要求选项带数字（shared/ontology/decisions.ts）
+    "x-kumi-step": 1,
+    properties: {
+      scope: {
+        type: "string",
+        title: "这次先放进哪些数据？",
+        "x-kumi-reason": "你已经上传了达人名单和合作记录",
+        default: "own",
+        oneOf: [
+          { const: "own", title: "我们自己的表格（达人名单、合作记录、活动排期表、费用结算单，CSV 或 Excel 都行）", description: "先用手上已有的表格把口径定下来", "x-kumi-recommended": true },
+          { const: "both", title: "自己的表格加上小红书、抖音、B站后台导出的笔记与视频数据（要先在后台导出或接入）", description: "覆盖面更全，但要多花时间接数据" },
+        ],
+      },
+    },
+    required: ["scope"],
+  },
+};
 function decide(j) {
   const msgs = j.messages ?? [];
   const lastUser = [...msgs].reverse().find((m) => m.role === "user");
@@ -234,6 +265,25 @@ function decide(j) {
       if (!has("save_ontology")) return call("save_ontology", { summary: "从小红书的笔记样本长出「小红书笔记」", changes: resultOf("propose_type_from_data").changes });
       const g = resultOf("propose_type_from_data");
       return say(`「小红书笔记」长出来了：按笔记编号区分每一篇，点赞数、收藏数、作者、发布时间都对上了（我看了样本里取出的值）；作者昵称是个人信息，只显示打码后的值。翻页：${g.source.pageWhy}。实时查询，不存副本。请通过并发布。`);
+    }
+    // W6c：带标题的约束 + 要评审的度量（「待处理」里有内容，?open=pending 要滚到它）
+    if (/再加上曝光数和费用规则/.test(user)) {
+      if (!has("save_ontology"))
+        return call("save_ontology", {
+          summary: W6C_TEXT.summary,
+          changes: [
+            { op: "add", kind: "measure", name: "collab_impressions", value: { name: "collab_impressions", title: "曝光数", description: W6C_TEXT.measure, on: "collaboration", agg: "sum", property: "impressions", time: "publish_date" }, reason: W6C_TEXT.measureReason },
+            { op: "add", kind: "constraint", name: "collab_cost_ok", value: { name: "collab_cost_ok", title: "费用不能是负数", description: W6C_TEXT.constraint, on: "collaboration", check: "cost >= 0", severity: "warn", message: "合作费用不能是负数" }, reason: W6C_TEXT.constraintReason },
+          ],
+        });
+      const saved = resultOf("save_ontology");
+      if (!saved || saved.raw) return say("保存失败：" + JSON.stringify(saved).slice(0, 600));
+      return say("曝光数和「费用不能是负数」写进草稿了，请在「待处理」里通过。");
+    }
+    // W6c：选项标题很长的提问卡（走查 9：420 宽下选项标题被截断读不全）
+    if (/再确认一下数据范围/.test(user)) {
+      if (!has("ask_user")) return call("ask_user", LONG_OPTIONS, "再确认一下数据范围：");
+      return say("好的，数据范围按你选的来。");
     }
     return say("好的。");
   }
@@ -644,6 +694,139 @@ try {
     } else errors.push("[W6b] 已发布、还没有 Agent 时主按钮应是「绑定到 Agent」");
   });
 
+  await step("W6c 走查 9 界面：页头构建进度弹出层、提问卡选项标题换行；本体页 ?open=bind / pending / publish；约束标题与旧写法说明", null, async () => {
+    // ---- 页头构建进度：截断时悬停看全文（title），点开弹出完整进度，弹出层在视口里、文字不被裁 ----
+    await page.goto(base + `/#/c/${buildSid}`);
+    await page.reload();
+    const trigger = page.locator("[data-build-progress]").first();
+    await trigger.waitFor({ timeout: 15000 });
+    const full = (await trigger.getAttribute("title")) ?? "";
+    const line = full.split("\n")[0];
+    if (!/第 9 步/.test(line)) errors.push(`[W6c] 页头进度的全文不对：${JSON.stringify(full)}`);
+    await convoViewports("W14c-构建会话-页头进度弹出层", async (v) => {
+      await page.keyboard.press("Escape");
+      const tb = await trigger.boundingBox();
+      if (!tb || tb.x < -1 || tb.x + tb.width > v.width + 1) errors.push(`[W6c ${v.name}] 页头进度出了窗口：${JSON.stringify(tb)}`);
+      const cut = await trigger.evaluate((el) => {
+        const s = el.querySelector(".truncate");
+        return s ? s.scrollWidth > s.clientWidth + 1 : false;
+      });
+      if (cut && !full) errors.push(`[W6c ${v.name}] 页头进度截断了却没有悬停全文`);
+      notes.push(`页头进度 ${v.name}：${cut ? "截断（悬停 / 点开看全文）" : "完整显示"}`);
+      await trigger.click();
+      const pop = page.locator("[data-build-progress-full]");
+      await pop.waitFor({ timeout: 5000 });
+      await page.waitForTimeout(400); // 等弹出动画结束再量、再截图
+      const r = await pop.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, text: el.innerText, clipped: [...el.querySelectorAll("p")].some((p) => p.scrollWidth > p.clientWidth + 1) };
+      });
+      if (r.left < -1 || r.right > v.width + 1 || r.top < -1 || r.bottom > v.height + 1) errors.push(`[W6c ${v.name}] 进度弹出层出了视口：${JSON.stringify(r)}`);
+      if (!r.text.includes(line)) errors.push(`[W6c ${v.name}] 进度弹出层没有完整进度：${r.text}`);
+      if (r.clipped) errors.push(`[W6c ${v.name}] 进度弹出层里的字被裁掉`);
+    });
+    await page.keyboard.press("Escape");
+
+    // ---- 提问卡：选项标题很长时换行、不截断，三种宽度都读得全 ----
+    await send("再确认一下数据范围");
+    const q = page.locator("[data-question]").filter({ hasText: "这次先放进哪些数据" }).last();
+    await q.waitFor({ timeout: 60000 });
+    await convoViewports("W14d-构建会话-提问卡长选项换行", async (v) => {
+      await q.scrollIntoViewIfNeeded();
+      const titles = await q.locator("[data-option-title]").evaluateAll((els) =>
+        els.map((el) => {
+          const b = el.getBoundingClientRect();
+          const card = el.closest("[data-question]").getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return { text: el.textContent, clipped: el.scrollWidth > el.clientWidth + 1 || cs.textOverflow === "ellipsis" || cs.whiteSpace === "nowrap", outside: b.right > card.right + 1 || b.left < card.left - 1, lines: Math.round(b.height / parseFloat(cs.lineHeight || "20")) };
+        }),
+      );
+      if (titles.length < 2) errors.push(`[W6c ${v.name}] 提问卡选项标题没找到：${titles.length}`);
+      for (const x of titles) {
+        if (x.clipped) errors.push(`[W6c ${v.name}] 选项标题被截断：${x.text.slice(0, 30)}`);
+        if (x.outside) errors.push(`[W6c ${v.name}] 选项标题出了卡片：${x.text.slice(0, 30)}`);
+      }
+      if (v.width === 420 && !titles.some((x) => x.lines >= 2)) errors.push(`[W6c 420] 长选项标题在 420 宽下应换行：${JSON.stringify(titles.map((x) => x.lines))}`);
+    });
+    await q.locator("[data-accept-recommended]").click();
+    await page.getByText("数据范围按你选的来", { exact: false }).first().waitFor({ timeout: 60000 });
+
+    // ---- 草稿里加一条带标题的约束、一条旧写法转来的说明（legacy）：约束页签句子用标题、规则写在下面；说明标「旧写法，待处理」 ----
+    await send("再加上曝光数和费用规则");
+    const add = await approve("曝光数");
+    await add.getByRole("button", { name: "允许执行" }).click();
+    await page.getByText("曝光数和「费用不能是负数」写进草稿了", { exact: false }).first().waitFor({ timeout: 60000 });
+    // 旧写法转来的说明（legacy）：真实数据由读取时补全产生，这里直接写进草稿
+    const cur = await ok("GET", "/ontology/core");
+    await ok("PUT", "/ontology/core/draft", {
+      expectedDraftHash: cur.data.draftHash,
+      changes: [
+        { op: "add", kind: "guidance", name: "test_rows_excluded", value: { name: "test_rows_excluded", text: "「路人甲」这类测试单不算进效果统计", on: "collaboration", legacy: true }, reason: "旧写法的约束" },
+      ],
+    });
+    await page.goto(base + "/#/ontology/core?tab=constraints");
+    await page.reload();
+    const row = page.locator('[data-ontology-constraint="collab_cost_ok"]');
+    await row.waitFor({ timeout: 15000 });
+    const sentence = (await row.locator("[data-ontology-constraint-sentence]").innerText()).trim();
+    if (sentence !== "费用不能是负数") errors.push(`[W6c] 约束句子应用标题：${sentence}`);
+    const rule = (await row.locator("[data-ontology-constraint-rule]").innerText().catch(() => "")).trim();
+    if (!/费用不能小于 0/.test(rule)) errors.push(`[W6c] 标题下面应写翻出来的规则：${JSON.stringify(rule)}`);
+    if (await page.locator("[data-ontology-constraint-problem]").count()) errors.push("[W6c] 服务端补全后不该再有「写法不完整」的约束");
+    const legacy = page.locator('[data-ontology-guidance-legacy="test_rows_excluded"]');
+    await legacy.waitFor({ timeout: 10000 });
+    if (!(await page.locator('[data-ontology-guidance="test_rows_excluded"]').getByText("旧写法，待处理").count())) errors.push("[W6c] 旧写法说明没标「旧写法，待处理」");
+    if (!(await page.locator('[data-ontology-guidance-fix="test_rows_excluded"]').count())) errors.push("[W6c] 旧写法说明没有「交给构建助手修正」");
+    await allViewports("W14e-约束-标题与旧写法说明", async () => row.scrollIntoViewIfNeeded());
+    await allViewports("W14f-约束-旧写法说明", async () => legacy.scrollIntoViewIfNeeded());
+
+    // ---- ?open=：构建助手收尾给的链接，打开就做、做完从地址里去掉 ----
+    // 第一种宽度按「新标签页打开链接」整页加载，其余按「在会话里点链接」页内跳转
+    const openAt = async (open, v) => {
+      await page.keyboard.press("Escape");
+      if (v.name === "1280x800") await page.goto("about:blank");
+      else {
+        await page.goto(base + "/#/ontology");
+        await page.locator("main").first().waitFor({ timeout: 15000 });
+      }
+      await page.goto(base + `/#/ontology/core?open=${open}`);
+      await page.locator("[data-ontology-hero]").waitFor({ timeout: 15000 });
+      for (let i = 0; i < 30 && page.url().includes("open="); i++) await page.waitForTimeout(100);
+      if (page.url().includes("open=")) errors.push(`[W6c ${v.name}] ?open=${open} 做完没从地址里去掉：${page.url()}`);
+    };
+    await allViewports("W14g-本体页-open=bind", async (v) => {
+      await openAt("bind", v);
+      const dlg = page.locator("[data-ontology-bind-dialog]");
+      await dlg.waitFor({ timeout: 10000 }).catch(() => errors.push(`[W6c ${v.name}] ?open=bind 没打开「绑定到 Agent」`));
+      await page.waitForTimeout(400); // 等对话框动画结束再截图
+    });
+    await page.keyboard.press("Escape");
+    await allViewports("W14h-本体页-open=pending", async (v) => {
+      await openAt("pending", v);
+      const sec = page.locator("[data-ontology-changes-pending]");
+      await sec.waitFor({ timeout: 10000 });
+      await page.waitForTimeout(900);
+      const b = await sec.boundingBox();
+      if (!b || b.y < -1 || b.y > v.height * 0.6) errors.push(`[W6c ${v.name}] ?open=pending 没把「待处理」滚到眼前：${JSON.stringify(b)}`);
+    });
+    // 「待处理」里通过（界面路径由首次使用旅程走查覆盖），再看 ?open=publish：能发布，发布检查提示旧写法待处理（不挡发布）
+    {
+      const list = await ok("GET", "/ontology/core/changes");
+      const ids = list.groups.flatMap((g) => g.items).filter((x) => x.mustReview && x.review?.verdict !== "approve").map((x) => x.id);
+      if (ids.length) await ok("POST", "/ontology/core/changes/decide", { ids, verdict: "approve" });
+    }
+    await allViewports("W14i-本体页-open=publish", async (v) => {
+      await openAt("publish", v);
+      const head = page.locator("[data-ontology-publish-headline]");
+      await head.waitFor({ timeout: 15000 }).catch(() => errors.push(`[W6c ${v.name}] ?open=publish 没打开发布`));
+      await page.waitForTimeout(400);
+      const dlg = page.getByRole("dialog").last();
+      const text = await dlg.innerText().catch(() => "");
+      if (!/旧写法的规则/.test(text) || !/路人甲/.test(text)) errors.push(`[W6c ${v.name}] 发布检查没提示旧写法待处理：${text.replace(/\s+/g, " ").slice(0, 160)}`);
+    });
+    await page.keyboard.press("Escape");
+  });
+
   let askSid = "";
   await step("W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」，卡片带来源", { clicks: 3, decisions: 0 }, async () => {
     const core = await ok("GET", "/ontology/core");
@@ -728,7 +911,7 @@ try {
     for (const x of (await ok("GET", "/bootstrap")).sessions ?? []) if (x.title) named.push(x.title, x.title.slice(0, 8));
     const b = (await ok("GET", `/sessions/${buildSid}`)).messages ?? [];
     for (const m of b) for (const c of m.data?.content ?? []) if (c.type === "toolCall" && c.name === "ask_user") named.push(c.arguments?.title, ...Object.values(c.arguments?.form?.properties ?? {}).flatMap((f) => [f.title, f["x-kumi-reason"], ...(f.oneOf ?? []).flatMap((o) => [o.title, o.description])]));
-    named.push("先定范围", "达人", "合作", "所", "达", "笔", "这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题", "按推荐", "共享核心", "笔记分析", "小红书", "我们发过哪些小红书笔记？", "发布好了，合作记录也传上来了", "发布了，接着定指标", "连好了，也发布了", "我们还在小红书上发笔记，没有现成的映射包，也想放进本体", "上个月各平台达人的单次互动成本");
+    named.push(...Object.values(W6C_TEXT), "曝光数", "费用不能是负数", "合作费用不能是负数", "「路人甲」这类测试单不算进效果统计", "再确认一下数据范围", "再加上曝光数和费用规则", "好的，数据范围按你选的来。", "曝光数和「费用不能是负数」写进草稿了，请在「待处理」里通过。", "先定范围", "达人", "合作", "所", "达", "笔", "这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题", "按推荐", "共享核心", "笔记分析", "小红书", "我们发过哪些小红书笔记？", "发布好了，合作记录也传上来了", "发布了，接着定指标", "连好了，也发布了", "我们还在小红书上发笔记，没有现成的映射包，也想放进本体", "上个月各平台达人的单次互动成本");
   } catch (e) {
     errors.push("[en] 读名字失败：" + e.message);
   }

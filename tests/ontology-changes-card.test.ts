@@ -279,3 +279,33 @@ test("确认卡对营销人员友好（走查 8）：新类型列属性（名称
   assert.ok(!upd.rows.some((r) => r.field === "作用于"));
   assert.equal(evidenceText({ profile: "达人名单.csv", coverage: 1 }), "来自你上传的「达人名单.csv」 · 覆盖率 100%");
 });
+
+test("确认卡不出现原值（走查 9）：维度写标题、粒度 / 口径 / 格式 / 违反时写业务话；约束没名字显示「（未命名约束）」，标题不用整段提示语", async () => {
+  const { itemTitle, rowSide, untitledConstraint } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  const pub = base();
+  const m0 = pub.metrics[0] as any;
+  const after = applyChanges(pub, [
+    normalizeChange({ op: "update", kind: "metric", name: "spend", value: { ...m0, dimensions: ["campaign", "campaign.name", "date"], grains: ["day", "week", "month"], perspective: "ours", format: "number" } }),
+  ] as ChangeOp[]);
+  const it = diffDefs(pub, after).map((c) => changeItem(c, { published: pub, before: pub, after, layer: "core" })).find((i) => i.kind === "metric")!;
+  const shown = Object.fromEntries(it.rows.filter((r) => !r.tech).map((r) => [r.field, [rowSide(r, "before"), rowSide(r, "after")]]));
+  assert.deepEqual(shown["field::可以按什么分组"], ["不拆", "广告活动、广告活动 · 活动名称、日期"]);
+  assert.deepEqual(shown["field::时间粒度"], ["按日", "按日、按周、按月"]);
+  assert.deepEqual(shown["field::口径"], ["平台口径", "我方口径"]);
+  assert.deepEqual(shown["field::显示格式"], ["金额", "数字"]);
+  for (const [, v] of Object.entries(shown)) assert.doesNotMatch(v.join(" "), /\[|"|\bours\b|\bcurrency\b|\bnumber\b|\bday\b/);
+
+  const long = "对不上达人名单的合作（如「路人甲」「小白测试号」）保留在记录里，按达人分组时不出现、归到「未关联」；按活动或整体汇总时仍算进去。";
+  const withC = applyChanges(pub, [
+    normalizeChange({ op: "add", kind: "constraint", name: "unmatched_kept", value: { name: "unmatched_kept", on: "campaign", check: "name != null", severity: "warn", message: long, description: "说明" } }),
+    normalizeChange({ op: "add", kind: "constraint", name: "cost_ok", value: { name: "cost_ok", on: "campaign", check: "name != null", severity: "error", message: "名称不能为空", description: "说明" } }),
+    normalizeChange({ op: "add", kind: "constraint", name: "named", value: { name: "named", title: "活动要有名字", on: "campaign", check: "name != null", severity: "error", message: long, description: "说明" } }),
+  ] as ChangeOp[]);
+  const cs = diffDefs(pub, withC).map((c) => changeItem(c, { published: pub, before: pub, after: withC, layer: "core" }));
+  const by = (n: string) => cs.find((i) => i.name === n)!;
+  assert.equal(itemTitle(by("unmatched_kept")), "约束 · （未命名约束）");
+  assert.ok(untitledConstraint(by("unmatched_kept")));
+  assert.ok(!untitledConstraint(by("unmatched_kept"), "保留对不上的合作"));
+  assert.equal(itemTitle(by("cost_ok")), "约束 · 名称不能为空", "短提示语可以当名字");
+  assert.equal(itemTitle(by("named")), "约束 · 活动要有名字");
+});

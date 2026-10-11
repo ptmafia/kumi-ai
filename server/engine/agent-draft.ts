@@ -89,7 +89,7 @@ export const resetDraftLimits = () => windows.clear();
 
 // ---- 能力目录
 const KIND_PREFIX: Record<CapabilityKind, string> = { skill: "S", tool: "T", mcp: "M", integration: "I", ontology: "O", agent: "A", builtin: "B" };
-const KIND_TITLE: Record<CapabilityKind, string> = { skill: "Skills", tool: "Tools", mcp: "MCP servers", integration: "Integrations (connected outside systems)", ontology: "Ontologies (the team's shared business definitions: objects, links and metric definitions; bind one when the agent answers questions about campaigns, spend, ROAS, orders or customers)", agent: "Other agents it can hand work to", builtin: "Built-in abilities" };
+const KIND_TITLE: Record<CapabilityKind, string> = { skill: "Skills", tool: "Tools", mcp: "MCP servers", integration: "Integrations (connected outside systems)", ontology: "Ontologies (the team's shared business definitions: objects, links and metric definitions; each line lists what it covers. Recommend one only when the agent's work is about those objects or metrics; it is offered as an optional add-on, not selected)", agent: "Other agents it can hand work to", builtin: "Built-in abilities" };
 /** 模型能推荐的内置能力：交互卡片单独用 interactiveCards 字段；保存到资产库、记忆不默认开，场景需要时推荐 */
 const MODEL_BUILTINS = new Set(["artifactEnabled", "memoryEnabled"]);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -129,12 +129,12 @@ function catalogText(c: Catalog): string {
 // 「需要计算环比…时，call 指标计算器 when needed；」）
 // i18n-ignore：给起草模型看的示例与替换用的句子，按起草语言写
 const WORDING: Record<Locale, { tool: string; toolGeneric: string; save: string; ask: string }> = {
-  zh: { tool: "需要时调用<工具>；拿到结果后直接给出结论", toolGeneric: "需要时调用工具；拿到结果后直接给出结论", save: "把最终报告保存到资产库", ask: "请用户提供 Meta Ads 的花费" },
-  en: { tool: "call <tool> when needed; once you have the result, give the answer directly", toolGeneric: "call the tool when needed; once you have the result, give the answer directly", save: "save the final report to the library", ask: "ask the user for the Meta Ads spend" },
-  ja: { tool: "必要なときに<ツール>を呼び出し、結果が出たらそのまま回答する", toolGeneric: "必要なときにツールを呼び出し、結果が出たらそのまま回答する", save: "最終レポートをライブラリに保存する", ask: "Meta 広告の費用をユーザーに聞く" },
+  zh: { tool: "需要时调用<工具>；拿到结果后直接给出结论", toolGeneric: "需要时调用工具；拿到结果后直接给出结论", save: "把最终报告保存到资产库", ask: "请用户上传那个系统导出的数据" },
+  en: { tool: "call <tool> when needed; once you have the result, give the answer directly", toolGeneric: "call the tool when needed; once you have the result, give the answer directly", save: "save the final report to the library", ask: "ask the user to upload an export from that system" },
+  ja: { tool: "必要なときに<ツール>を呼び出し、結果が出たらそのまま回答する", toolGeneric: "必要なときにツールを呼び出し、結果が出たらそのまま回答する", save: "最終レポートをライブラリに保存する", ask: "そのシステムから書き出したデータのアップロードをユーザーに頼む" },
 };
 /** 中文 / 日文指令里残留的英文模板句（规则里的措辞示例被原样抄进来）；没有返回 null */
-const ENGLISH_TEMPLATE = /\bcall\s+[^;；。\n]{1,40}?\s+when needed\b|\bwhen needed\b|\bonce you have the result\b|\bgive the answer directly\b|\bsave the final report to the library\b|\bask the user for the\b/i;
+const ENGLISH_TEMPLATE = /\bcall\s+[^;；。\n]{1,40}?\s+when needed\b|\bwhen needed\b|\bonce you have the result\b|\bgive the answer directly\b|\bsave the final report to the library\b|\bask the user to upload an export\b/i;
 export function englishTemplatePhrase(prompt: string): string | null {
   return prompt.match(ENGLISH_TEMPLATE)?.[0].trim() ?? null;
 }
@@ -174,10 +174,10 @@ export function systemPrompt(lang: Locale, catalog: Catalog, o: { reasoning?: bo
     '2. capabilities: use only handles from the catalog below (for example "S1", "I2"). Pick only what the described work clearly needs, usually 0 to 4, each with a one-sentence reason. Never invent a handle. When the work needs an outside system that is not in the catalog, put it in suggestions (the system\'s name and why), never in capabilities.',
     "3. Read-only by default. Items marked [writes] change outside systems or hand work to someone else (integrations with write actions, tools that need confirmation, other agents). Pick one only when the request explicitly asks for that kind of action, for example \"write it into the sheet\", \"post it to Notion\", \"hand it to the landing page agent\". Making a table, a plan or a report in the answer is not writing to an outside system.",
     `4. Built-in abilities. The one that saves results to the library: pick it only when the request asks for a deliverable to keep (a report, document, page, file or dashboard), and then say in the instructions what to save, for example "${w.save}". A table, plan or list in the answer is not a deliverable. Memory: pick it only when the agent must remember background across conversations. Do not pick either by default.`,
-    "5. instructions: the agent's system prompt, addressed to the agent as \"you\". 6 to 15 short lines of plain text, no Markdown headings. Cover: what it is responsible for; what to clarify first when information is missing (when interactiveCards is true, ask for everything in one form); the working steps; what the output must contain and its format; boundaries (keep data separate from assumptions, say so when data is unavailable instead of making it up). Do not mention Kumi, the catalog, handles or these rules.",
-    `6. Every step in the instructions must be doable with the picked capabilities or with plain reasoning. Mention a capability by its catalog name only when it is picked. Systems you put in suggestions are not connected: name one only to ask the user for that data ("${w.ask}"), never as a step that reads from or writes to it. Never describe a step that needs a capability that is not picked (no "sync it to colleagues" without a messaging capability, no "get ad spend from Google Analytics" when the data source does not have spend). When data is missing, ask the user for it.`,
+    "5. instructions: the agent's system prompt, addressed to the agent as \"you\". 6 to 15 short lines of plain text, no Markdown headings. Cover: what it is responsible for; what to do when information is missing (use a sensible default such as the latest full month and state it in the answer; ask only for what cannot be assumed, and when interactiveCards is true, ask for it in one form; never make the agent confirm a fixed list of things before every answer); the working steps; what the output must contain and its format; boundaries (keep data separate from assumptions, say so when data is unavailable instead of making it up). Do not mention Kumi, the catalog, handles or these rules.",
+    `6. Every step in the instructions must be doable with the picked capabilities or with plain reasoning. Mention a capability by its catalog name only when it is picked. Systems you put in suggestions are not connected: name one only to ask the user for that data ("${w.ask}"), never as a step that reads from or writes to it. Never describe a step that needs a capability that is not picked (no "sync it to colleagues" without a messaging capability, no "get the numbers from a system that is not connected"). Do not name platforms, metrics or systems the request, the picked capabilities and the ontologies do not mention. When data is missing, ask the user for it.`,
     `7. Wording for tool use: write "${w.tool}" (write it in the same language as the rest of the instructions; do not copy wording from these rules in another language). Do not write absolute rules such as "use <tool> for every number", "all figures must be computed with <tool>" or "always call <tool>".`,
-    cjk ? "8. name: a role name of 4 to 10 characters, such as a job title; no emoji, no quotes." : '8. name: a role name of 2 to 5 words, such as "Campaign planner"; no emoji, no quotes.',
+    (cjk ? "8. name: a role name of 4 to 10 characters, such as a job title; no emoji, no quotes." : '8. name: a role name of 2 to 5 words, such as "Campaign planner"; no emoji, no quotes.') + ' When the request gives the agent a name, use exactly that name, unchanged.',
     cjk ? "9. description: one sentence of at most 40 characters saying what it produces." : "9. description: one sentence of at most 90 characters saying what it produces.",
     cjk
       ? "10. starters: 2 to 4 first messages a user of this agent would actually send, each a complete request that fits the scenario and carries concrete details (example numbers, names or dates), each at most 30 characters. No greetings, no questions about the agent itself."
@@ -447,6 +447,92 @@ const absoluteWording = (prompt: string): string | null => {
 const findable = (name: string) => name.trim().length >= (/[一-鿿぀-ヿ]/.test(name) ? 2 : 3);
 const mentions = (prompt: string, name: string) => findable(name) && prompt.toLowerCase().includes(name.trim().toLowerCase());
 
+// ---- 真实模型走查 9：用户指定的名字、本体只在相关时推荐（进「可以再加」）、DTC 残留、每次先确认一串事
+
+/** 描述里给 Agent 起的名字：叫「…」、名字是「…」、命名为「…」、named "…"、「…」という名前；没有返回 null */
+const NAME_PATTERNS = [
+  /(?:名字|名称|名)\s*(?:叫|是|为|就叫|写成|用)\s*[「『“"]([^」』”"\n]{1,40})[」』”"]/,
+  /(?:叫做?|命名为|取名为?|起名为?)\s*[「『“"]([^」』”"\n]{1,40})[」』”"]/,
+  /\b(?:named|called|name it|name:)\s*["“]([^"”\n]{1,40})["”]/i,
+  /[「『“"]([^」』”"\n]{1,40})[」』”"]\s*(?:という名前|と名付け|って名前)/,
+  /名前(?:は|を)\s*[「『“"]([^」』”"\n]{1,40})[」』”"]/,
+];
+export function requestedName(text: string): string | null {
+  for (const r of NAME_PATTERNS) {
+    const m = r.exec(text);
+    const v = m?.[1]?.trim();
+    if (v) return clip(v, NAME_MAX);
+  }
+  return null;
+}
+
+/** 描述里直接说了要用本体（任何一套） */
+const ONTOLOGY_INTENT = /本体|口径|ontology|オントロジー|定義どおり/i;
+/** Agent 的用途和这套本体相关：描述里提到本体里的类型 / 指标标题，或本体的名字，或直接说要用本体 */
+export function ontologyRelevant(option: Pick<CapabilityOption, "name" | "terms">, request: string): boolean {
+  const text = request.toLowerCase();
+  if (ONTOLOGY_INTENT.test(request)) return true;
+  if (findable(option.name) && text.includes(option.name.trim().toLowerCase()) && option.name.trim() !== "共享核心") return true;
+  return (option.terms ?? []).some((x) => findable(x) && text.includes(x.trim().toLowerCase()));
+}
+// i18n-ignore：给用户看的理由按起草语言写（卡片上「可以再加」的提示）
+const ONTOLOGY_REASON: Record<Locale, (terms: string) => string> = {
+  zh: (terms) => (terms ? `和「${terms}」有关：绑定后按这套本体的口径回答` : "绑定后按这套本体的口径回答"),
+  en: (terms) => (terms ? `Related to ${terms}: bind it to answer with these definitions` : "Bind it to answer with these definitions"),
+  ja: (terms) => (terms ? `「${terms}」に関係します：紐づけるとこの定義で回答します` : "紐づけるとこの定義で回答します"),
+};
+const matchedTerms = (option: Pick<CapabilityOption, "terms">, request: string, lang: Locale) => {
+  const text = request.toLowerCase();
+  const hit = (option.terms ?? []).filter((x) => findable(x) && text.includes(x.trim().toLowerCase())).slice(0, 3);
+  return hit.join(lang === "en" ? ", " : "、");
+};
+
+/**
+ * 模板时代（DTC 电商）的说法：描述、选中的能力和本体里都没有时不能出现在指令里（走查 9：门店活动 Agent 的指令里写了「ROAS、订单或客户口径」、建议接 Google Analytics）。
+ */
+const DTC_TERMS: { label: string; re: RegExp }[] = [
+  { label: "ROAS", re: /\bROAS\b|投产比|广告支出回报/i },
+  { label: "Google Analytics", re: /google\s*analytics|\bGA4\b/i },
+  { label: "Shopify", re: /shopify/i },
+  { label: "订单", re: /订单|\borders?\b|注文/i },
+];
+export function residueTerms(prompt: string, context: string): string[] {
+  return DTC_TERMS.filter((x) => x.re.test(prompt) && !x.re.test(context)).map((x) => x.label);
+}
+
+/** 指令要求每次先确认一串事（「先确认三件事」）：每个问题都先弹表单（走查 9） */
+const CONFIRM_FIRST = [
+  /(先|首先|开始前|回答前|每次)[^。\n；;]{0,8}确认(以下|下面)?\s*([一二两三四五六七八九十0-9]+)\s*(件事|点|项|个问题|个信息)/,
+  /(まず|最初に|回答の前に|毎回)[^。\n]{0,8}([一二三四五0-9]+)\s*(つ|点|項目)[^。\n]{0,6}確認/,
+  /\b(first|before (answering|anything|you start)),?\s+(always\s+)?confirm\s+(these\s+|the following\s+)?(two|three|four|five|\d)\s+(things|points|items|details)\b/i,
+];
+export const confirmFirst = (prompt: string): string | null => {
+  for (const r of CONFIRM_FIRST) {
+    const m = r.exec(prompt);
+    if (m) return m[0];
+  }
+  return null;
+};
+
+/**
+ * 本体的目录项带上它覆盖的内容（已发布定义里的类型、指标标题和同义词）：模型看得出这套本体讲的是什么，
+ * 服务端据此判断 Agent 的用途和它相关不相关（ontologyRelevant）。读不到定义的照旧。
+ */
+export async function withOntologyTerms(options: CapabilityOption[]): Promise<CapabilityOption[]> {
+  if (!options.some((o) => o.kind === "ontology")) return options;
+  const { publishedOf } = await import("../ontology/defs.ts");
+  return Promise.all(
+    options.map(async (o) => {
+      if (o.kind !== "ontology") return o;
+      const def = await publishedOf(o.id).catch(() => null);
+      if (!def) return o;
+      const terms = [...new Set([...def.types.filter((t) => !t.retired).flatMap((t) => [t.title, ...(t.synonyms ?? [])]), ...def.metrics.flatMap((m) => ("reuse" in m ? [] : [m.title, ...(m.synonyms ?? [])]))].filter((x): x is string => !!x?.trim()))];
+      const covers = terms.slice(0, 16).join(", ");
+      return { ...o, terms, description: [o.description, covers ? `covers: ${covers}` : ""].filter(Boolean).join(" — ") };
+    }),
+  );
+}
+
 // ---- 提示词模板与评估用例的整理（起草按意图初始化，2026-10-10）
 /** 模板名规则与 agentSchema 一致：小写字母、数字、- 和 _，≤ 40 */
 const TEMPLATE_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -501,14 +587,15 @@ export function normalizeSubmission(
   const parsed = rawSchema.safeParse(raw);
   if (!parsed.success) throw new DraftRejected(`arguments do not match the schema (${parsed.error.issues.map((i) => `${i.path.join(".") || "root"}: ${i.message}`).join("; ").slice(0, 300)})`, "schema");
   const r = parsed.data;
-  const name = clip(oneLine(stripQuotes(r.name)), NAME_MAX);
+  // 用户在描述里指定了名字：原样用，不让模型改（走查 9：「走查 9 · 门店活动助手」被改成「门店活动助手」）
+  const name = requestedName(o.request ?? "") ?? clip(oneLine(stripQuotes(r.name)), NAME_MAX);
   if (!name) throw new DraftRejected("name is empty", "schema");
   const strictMode = o.strict ?? true;
   // 中文 / 日文指令里的英文模板句：可重试时带原因重试（下面），最后一次直接换成起草语言的说法
   const rawPrompt = r.instructions.trim().slice(0, PROMPT_MAX);
   const prompt = strictMode ? rawPrompt : localizeTemplateWording(rawPrompt, lang);
   if (prompt.length < PROMPT_MIN) throw new DraftRejected(`instructions are too short (at least ${PROMPT_MIN} characters)`, "short");
-  if (!matchesLanguage(`${name}\n${prompt}`, lang)) throw new DraftRejected(`name and instructions must be written in ${LANGUAGE_NAME[lang]}`, "language");
+  if (!matchesLanguage(`${clip(oneLine(stripQuotes(r.name)), NAME_MAX) || name}\n${prompt}`, lang)) throw new DraftRejected(`name and instructions must be written in ${LANGUAGE_NAME[lang]}`, "language");
   const request = o.request ?? "";
   const strict = o.strict ?? true;
   const needs = requestedNeeds(request);
@@ -529,6 +616,15 @@ export function normalizeSubmission(
     }
     const key = capabilityKey(option);
     if (seen.has(key)) continue;
+    // 本体：只在用途相关时推荐，而且放进「可以再加」、不默认勾（走查 9：和本体无关的「活动策划」也被绑上共享核心）
+    if (option.kind === "ontology") {
+      if (!ontologyRelevant(option, request)) continue;
+      seen.add(key);
+      optional.push({ kind: "ontology", id: option.id });
+      const reason = typeof c === "string" ? "" : oneLine(c.reason ?? "");
+      reasons[key] = clip(reason || ONTOLOGY_REASON[lang](matchedTerms(option, request, lang)), 120);
+      continue;
+    }
     const field = option.kind === "builtin" ? null : CAPABILITY_FIELD[option.kind];
     const n = perKind.get(option.kind) ?? 0;
     if (field && n >= field.max) {
@@ -549,7 +645,7 @@ export function normalizeSubmission(
     const pickedNames = () => new Set(catalog.entries.filter((e) => picked.some((c) => capabilityKey(c) === capabilityKey(e.option))).map((e) => e.option.name.trim().toLowerCase()));
     for (const e of catalog.entries) {
       const key = capabilityKey(e.option);
-      if (e.option.kind === "builtin" || seen.has(key) || pickedNames().has(e.option.name.trim().toLowerCase()) || !mentions(prompt, e.option.name) || !asked(e.option, needs, request)) continue;
+      if (e.option.kind === "builtin" || e.option.kind === "ontology" || seen.has(key) || pickedNames().has(e.option.name.trim().toLowerCase()) || !mentions(prompt, e.option.name) || !asked(e.option, needs, request)) continue;
       const field = CAPABILITY_FIELD[e.option.kind as Exclude<CapabilityKind, "builtin">];
       const n = perKind.get(e.option.kind) ?? 0;
       if (n >= field.max) continue;
@@ -559,10 +655,19 @@ export function normalizeSubmission(
       autoPicked++;
     }
   }
+  // 和用途相关、模型没推荐的本体也放进「可以再加」（默认不勾）
+  for (const e of catalog.entries) {
+    const key = capabilityKey(e.option);
+    if (e.option.kind !== "ontology" || seen.has(key) || optional.length >= OPTIONAL_MAX || !ontologyRelevant(e.option, request)) continue;
+    seen.add(key);
+    optional.push({ kind: "ontology", id: e.option.id });
+    reasons[key] = clip(ONTOLOGY_REASON[lang](matchedTerms(e.option, request, lang)), 120);
+  }
   // 「可以再加」：模型推荐的（适合这个角色、但描述没要求的，多是写进已连接的表格 / 文档）
   for (const c of r.alsoUseful ?? []) {
     const option = byHandle.get((typeof c === "string" ? c : c.handle).trim().toUpperCase());
     if (!option || (option.kind === "builtin" && option.id === "interactiveUi")) continue;
+    if (option.kind === "ontology" && !ontologyRelevant(option, request)) continue;
     const key = capabilityKey(option);
     if (seen.has(key) || optional.length >= OPTIONAL_MAX) continue;
     seen.add(key);
@@ -611,6 +716,8 @@ export function normalizeSubmission(
     const sName = clip(oneLine(stripQuotes(typeof s === "string" ? s : s.name)), 40);
     const reason = clip(oneLine(typeof s === "string" ? "" : (s.reason ?? "")), 80);
     if (!sName || URLISH.test(sName) || URLISH.test(reason) || names.has(sName.toLowerCase()) || suggestions.some((x) => x.name.toLowerCase() === sName.toLowerCase())) continue;
+    // 描述里没提的模板时代平台（Google Analytics、Shopify……）不建议（走查 9）
+    if (residueTerms(sName, request).length) continue;
     if (suggestions.length < SUGGESTION_MAX) suggestions.push({ name: sName, reason });
   }
 
@@ -624,7 +731,7 @@ export function normalizeSubmission(
     const flagged = new Set<string>();
     for (const e of catalog.entries) {
       const lower = e.option.name.trim().toLowerCase();
-      if (e.option.kind === "builtin" || pickedNames.has(lower) || flagged.has(lower) || !mentions(prompt, e.option.name)) continue;
+      if (e.option.kind === "builtin" || e.option.kind === "ontology" || pickedNames.has(lower) || flagged.has(lower) || !mentions(prompt, e.option.name)) continue;
       flagged.add(lower);
       if (!asked(e.option, needs, request)) {
         codes.add("unpicked_write");
@@ -640,6 +747,21 @@ export function normalizeSubmission(
         codes.add("unconnected");
         problems.push(`"${s.name}" is not connected; do not describe steps that read from or write to it (ask the user for that data instead)`);
       }
+    // 模板时代的说法（ROAS、订单、Google Analytics……）：描述、目录里的能力名和说明、本体内容都没提到的不能写进指令
+    // 上下文：描述 + 选中和「可以再加」的能力（名字、说明、本体内容）；目录里有同名能力的（例如接了 Google Analytics 却没选）由上面那条管
+    const offered = new Set([...picked, ...optional].map(capabilityKey));
+    const context = [request, ...catalog.entries.filter((e) => offered.has(capabilityKey(e.option))).flatMap((e) => [e.option.name, e.option.description, ...(e.option.terms ?? [])])].join("\n");
+    const catalogNames = catalog.entries.map((e) => e.option.name).join("\n");
+    const residue = residueTerms(prompt, context).filter((label) => !DTC_TERMS.find((x) => x.label === label)!.re.test(catalogNames));
+    if (residue.length) {
+      codes.add("residue");
+      problems.push(`the instructions mention ${residue.map((x) => `"${x}"`).join(", ")}, which the request, the capabilities and the ontologies do not mention; remove it`);
+    }
+    const confirm = confirmFirst(prompt);
+    if (confirm) {
+      codes.add("confirm_first");
+      problems.push(`the instructions make the agent confirm a fixed list before answering ("${clip(confirm, 40)}"); use sensible defaults, state them in the answer, and ask only for what cannot be assumed`);
+    }
     const absolute = absoluteWording(prompt);
     if (absolute) {
       codes.add("absolute");
@@ -747,7 +869,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   // 能做应用要工作空间配好执行环境并开通应用发布：没准备好时起草不推荐（摘要卡上的开关也是灰的）
   const appReady = groupReady("appCreator", await builtinEnvFor(ctx));
   const all = (await Promise.all((["skill", "tool", "mcp", "integration", "ontology", "agent"] as const).map((k) => resources(ctx, k)))).flat();
-  const catalog = buildCatalog(allowedCapabilities(all, { builderIds: await builderIds(ctx.workspaceId) }), lang);
+  const catalog = buildCatalog(await withOntologyTerms(allowedCapabilities(all, { builderIds: await builderIds(ctx.workspaceId) })), lang);
   // 推理深度只在模型连接支持推理时起草（与编辑页、输入框同一个判断：provider.data.supportsReasoning）
   const supportsReasoning = (provider!.data as { supportsReasoning?: boolean }).supportsReasoning === true;
   // 今天的日期与用户的时区：与运行的系统提示词同一个口径（todaySection），开场问题 / 模板 / 测试用例里的日期据此写（第七轮走查：起草出了「6/2-6/8」）

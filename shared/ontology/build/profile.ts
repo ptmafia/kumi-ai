@@ -128,6 +128,9 @@ const DATE_NAME = /(date|日期|日付|^日$|^day$|^天$|时间|時間|^time$|�
 const ID_NAME = /(^id$|_id$|\bid\b|编号|編號|番号|单号|订单号|コード|\bcode\b|^no\.?$)/i;
 const isIdName = (column: string) => ID_NAME.test(column) || /[a-z]Id$/.test(column);
 const MONEY_NAME = /(spend|cost|revenue|sales|gmv|amount|price|budget|value|金额|金額|花费|消耗|费用|費用|收入|销售|売上|成交|预算|予算|价|価|広告費|消化)/i;
+/** 计数类的列（「成交单数」「到店人数」「下单数」）：名字里带「成交」「销售」也不是金额（真实模型走查 9：「成交单数」认成了金额） */
+const COUNT_NAME = /(数$|数量|人数|单数|次数|件数|个数|笔数|单量|件$|回数|count|qty|quantity|number of|\bnum\b|_num$|orders$|^orders?\b)/i;
+const isMoneyName = (column: string) => MONEY_NAME.test(column) && !COUNT_NAME.test(column);
 
 // ---------------------------------------------------------------- 个人信息
 
@@ -139,7 +142,7 @@ const PII_NAME_RULES: [RegExp, PiiGuess["level"], string][] = [
   [/(地址|住所|住址|address|zip|postcode|邮编|郵便番号)/i, "personal", msg("build::地址")],
   [/(生日|出生|誕生日|生年月日|birthday|birthdate|\bdob\b)/i, "personal", msg("build::生日")],
   [/(身份证|证件|マイナンバー|passport|idcard|\bssn\b)/i, "personal", msg("build::证件号")],
-  [/(姓名|名字|氏名|名前|联系人|收件人|收货人|顧客名|客户名|お客様名|会員名|full\s*name|first\s*name|last\s*name|nickname|realname)/i, "personal", msg("build::姓名")],
+  [/(姓名|名字|氏名|名前|联系人|收件人|收货人|顧客名|客户名|お客様名|会員名|店长|店長|full\s*name|first\s*name|last\s*name|nickname|realname|contact\s*name|store\s*manager)/i, "personal", msg("build::姓名")],
   [/(性别|性別|gender)/i, "personal", msg("build::性别")],
 ];
 
@@ -214,7 +217,7 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
     const ns = nums.filter(Boolean) as NonNullable<(typeof nums)[number]>[];
     const pct = ns.filter((x) => x.kind === "percent").length;
     const cur = ns.filter((x) => x.kind === "currency").length;
-    kind = pct / ns.length >= 0.5 || unit === "%" ? "percent" : cur > 0 || (unit && unit.length === 3 && /^[A-Z]{3}$/.test(unit)) || MONEY_NAME.test(column) ? "currency" : "number";
+    kind = pct / ns.length >= 0.5 || unit === "%" ? "percent" : cur > 0 || (unit && unit.length === 3 && /^[A-Z]{3}$/.test(unit)) || isMoneyName(column) ? "currency" : "number";
     ok = (i) => !!nums[i];
   } else if (boolOk / n >= MAJ && distinct <= 4) {
     kind = "boolean";
@@ -251,13 +254,12 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
     const lens = present.map((v) => [...textOf(v.raw).trim()].length);
     out.length = { min: Math.min(...lens), max: Math.max(...lens), avg: round4(lens.reduce((a, b) => a + b, 0) / lens.length) };
   }
-  out.propertyType = propertyTypeOf(out);
-
-  // 个人信息：列名或值像
+  // 个人信息：列名或值像（先认个人信息再定属性类型：人名不当「编号」，真实模型走查 9）
   const byName = piiByName(column, o.typeName);
   const valueShare = fmtCount("email", "phone") / n;
   const byValues: Omit<PiiGuess, "by"> | null = valueShare >= 0.3 ? { level: "contact", what: fmtCount("email") >= fmtCount("phone") ? msg("build::邮箱") : msg("build::电话") } : null;
   if (byName || byValues) out.pii = { ...(byName ?? byValues)!, by: byName && byValues ? "both" : byName ? "name" : "values" };
+  out.propertyType = propertyTypeOf(out);
 
   // 说明
   notes.push(kindNote(out));

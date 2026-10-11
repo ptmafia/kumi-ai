@@ -5,6 +5,7 @@
 import { repo } from "../db/data-source.ts";
 import { AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
+import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 
 export const RUNTIME_CACHE_MAX = 64;
 
@@ -24,7 +25,7 @@ export async function publishedVersion(workspaceId: string, ontologyId: string, 
   }
   const row = await repo(OntoVersions).findOne({ where: { workspaceId, ontologyId, v } });
   if (!row) return null;
-  const entry: PublishedVersion = { ontologyId, v, def: JSON.parse(row.definition) as OntologyDef, definitionHash: row.definitionHash, publishedAt: Number(row.publishedAt) };
+  const entry: PublishedVersion = { ontologyId, v, def: parseStoredDef(row.definition), definitionHash: row.definitionHash, publishedAt: Number(row.publishedAt) };
   cache.set(k, entry);
   while (cache.size > RUNTIME_CACHE_MAX) cache.delete(cache.keys().next().value!);
   return entry;

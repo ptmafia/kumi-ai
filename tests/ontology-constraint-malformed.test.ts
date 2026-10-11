@@ -14,8 +14,10 @@ import {
   missingDescriptions,
   say,
   constraintFixPrefill,
+  legacyGuidanceFixPrefill,
 } from "../src/features/ontology/readable.ts";
 import { ConstraintsTab } from "../src/features/ontology/tabs/ConstraintsTab.tsx";
+import { upgradeDef } from "../shared/ontology/upgrade.ts";
 import {
   Boundary,
   SectionBoundary,
@@ -97,10 +99,14 @@ test("constraintText / constraintConsequence 遇到旧形状不抛错，句子�
       c.name,
     );
   }
+  // 写了标题（title）的优先用标题，再回退到说明
+  assert.equal(constraintText(exclusion, def, null).sentence, "测试单不算进效果");
   assert.equal(
-    constraintText(exclusion, def, null).sentence,
+    constraintText({ ...exclusion, title: undefined } as unknown as ConstraintDef, def, null).sentence,
     exclusion.description,
   );
+  // 什么名字都没有：和确认卡同一个说法
+  assert.equal(constraintText({ type: "note" } as unknown as ConstraintDef, def, null).sentence, "（未命名约束）");
   assert.equal(constraintText(target, def, null).sentence, "t");
   // 缺 on 但表达式能翻：不带类型名乱拼，回退到提示语
   assert.equal(constraintText(noOn, def, null).sentence, "预算不能是负数");
@@ -116,7 +122,7 @@ test("missingDescriptions：旧形状的约束不崩，标题回退到名字", (
 test("交给构建助手修正的预填：带本体、约束名与缺什么", () => {
   const p = constraintFixPrefill("共享核心", "core", exclusion);
   assert.match(p, /共享核心/);
-  assert.match(p, /test_rows_excluded/);
+  assert.match(p, /测试单不算进效果（test_rows_excluded）/, "标题给人看、标识给构建助手找");
   assert.match(p, /缺少检查条件/);
 });
 
@@ -220,4 +226,88 @@ test("本体详情页每个页签都套了 SectionBoundary（某一块出错不�
       new RegExp(`tab === "${tab}" && \\(?\\s*<SectionBoundary`),
       tab,
     );
+});
+
+const noMarks = () => ({
+  types: new Map(),
+  links: new Map(),
+  constraints: new Map(),
+  guidance: new Map(),
+  metrics: new Map(),
+  measures: new Map(),
+  actions: new Map(),
+  properties: new Map(),
+});
+const renderTab = (d: OntologyDef, canEdit = true) =>
+  renderToStaticMarkup(
+    h(ConstraintsTab, {
+      def: d,
+      core: null,
+      marks: noMarks(),
+      typeTitle: (n: string) => n,
+      ontologyRef: "core",
+      ontologyName: "共享核心",
+      canEdit,
+      published: false,
+      onOpenObject: () => {},
+    } as never),
+  );
+
+test("约束写了标题：句子用标题，翻出来的规则写在下面；没写标题照常翻成句子", () => {
+  const base = dtc.constraints.find((x) => x.name === "max_campaigns")!;
+  const titled = { ...base, title: "每个营销活动别挂太多广告" };
+  const x = constraintText(titled, dtc, null);
+  assert.equal(x.sentence, "每个营销活动别挂太多广告");
+  assert.equal(x.rule, "一个营销活动最多包含 50 个广告活动");
+  assert.equal(constraintText(base, dtc, null).sentence, "一个营销活动最多包含 50 个广告活动");
+  const html = renderTab({ ...dtc, constraints: [titled] });
+  assert.match(html, /每个营销活动别挂太多广告/);
+  assert.match(html, /data-ontology-constraint-rule[^>]*>一个营销活动最多包含 50 个广告活动/);
+});
+
+test("服务端补全（upgradeDef）之后：补得全的约束不再显示写法不完整；补不全的成了 legacy 说明，标「旧写法，待处理」并给修正入口", () => {
+  const up = upgradeDef(def);
+  // 补全后的约束都是完整的
+  for (const c of up.constraints) assert.equal(constraintProblem(c), null, c.name);
+  const legacy = up.guidance.filter((g) => g.legacy);
+  assert.ok(legacy.length >= 1, "至少一条补不全的转成 legacy 说明");
+  const html = renderTab(up);
+  assert.doesNotMatch(html, /这条约束写法不完整/);
+  for (const g of legacy) {
+    assert.match(html, new RegExp(`data-ontology-guidance-legacy="${g.name}"`));
+    assert.match(html, new RegExp(`data-ontology-guidance-fix="${g.name}"`));
+  }
+  assert.match(html, /旧写法，待处理/);
+  // 只读的人看到提示，没有修正按钮
+  const ro = renderTab(up, false);
+  assert.match(ro, /旧写法，待处理/);
+  assert.doesNotMatch(ro, /data-ontology-guidance-fix/);
+  // 预填写清是哪条、怎么处理
+  const p = legacyGuidanceFixPrefill("共享核心", "core", legacy[0]);
+  assert.match(p, /共享核心/);
+  assert.match(p, new RegExp(legacy[0].name));
+  assert.match(p, /度量的筛选条件/);
+});
+
+test("发布检查里就地同意个人信息：params 已换成标题时，同意按钮仍按路径里的类型名（R9-int：以前拿标题去同意，400「没有人工维护的类型「达人」」）", async () => {
+  const { PiiConsentActions } = await import("../src/features/ontology/ConsentsPanel.tsx");
+  const d: OntologyDef = {
+    ...dtc,
+    types: [
+      ...dtc.types,
+      { name: "influencer", title: "达人", kind: "entity", origin: "native", storage: "stored", primaryKey: ["handle"], properties: [{ name: "handle", title: "账号", type: "string" }, { name: "email", title: "邮箱", type: "email", pii: "contact" }] } as never,
+    ],
+  };
+  const html = renderToStaticMarkup(
+    h(PiiConsentActions, {
+      problems: [{ code: "native_pii", severity: "error", path: "types.influencer.properties.email", message: "", params: { type: "达人", name: "邮箱" } }],
+      ontologyRef: "core",
+      ontologyTitle: "共享核心",
+      def: d,
+      isOwner: true,
+      onGranted: () => {},
+    } as never),
+  );
+  assert.match(html, /data-ontology-pii-consent-grant="influencer"/);
+  assert.match(html, /「达人」要保存个人信息/);
 });

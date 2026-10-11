@@ -18,7 +18,7 @@
  *
  * 文案是给模型看的（中文，模型按用户语言重写给用户），不进界面。纯函数，前后端共用。
  */
-import { fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type FormField, type FormSchema } from "../schema-form.ts";
+import { fillMissingTypes, fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type FormField, type FormSchema } from "../schema-form.ts";
 import { translate } from "../i18n/index.ts";
 
 export const DECISION_MAX_FIELDS = 10;
@@ -34,6 +34,24 @@ export type DecisionProblem = { field?: string; problem: string; fix: string };
 const JARGON: RegExp[] = [/对象类型/, /外键/, /主键/, /槽位/, /表达式/, /JSON/i, /\bschema\b/i, /\bslug\b/i, /\bobject types?\b/i, /\bforeign keys?\b/i, /\bprimary keys?\b/i, /\bcardinality\b/i, /オブジェクトタイプ/, /外部キー/, /主キー/, /カーディナリティ/, /スキーマ/];
 
 const hasDigit = (s: string | undefined) => !!s && /\p{Nd}/u.test(s);
+
+/**
+ * 报表时区、币种这类题（真实模型走查 9：第 1 步时区 / 币种选项缺说明被退回）：选项本身就说明了自己（「北京（Asia/Shanghai）」「人民币（CNY）」），
+ * 第 1 步不要求写说明。按字段名、标题，或选项全是时区 / 币种代码认。
+ */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const TZ_CURRENCY = /(时区|時區|币种|幣種|货币|貨幣|通貨|タイムゾーン|time ?zone|currency)/i;
+const tzOrCurrencyCode = (v: unknown) => typeof v === "string" && (/^[A-Z]{3}$/.test(v) || v === "UTC" || /^[A-Z][A-Za-z_]+\/[A-Za-z_]+(\/[A-Za-z_]+)?$/.test(v));
+export function isTimezoneOrCurrencyField(key: string, f: { title?: unknown }, consts: unknown[]): boolean {
+  return TZ_CURRENCY.test(key) || (typeof f.title === "string" && TZ_CURRENCY.test(f.title)) || (consts.length > 0 && consts.every(tzOrCurrencyCode));
+}
+
+/**
+ * 组合 / 兜底选项（「两个都要」「都不要」「其他」「以上都要」）：没有单独的数可算，不要求数字（真实模型走查 9：「两个都要」没有数字被退回）。
+ */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const COMBO_OPTION = /(两个都|兩個都|都要|都不要|都不用|都不算|以上都|全都|全部都要|其他|其它|暂不|暫不|先不|不需要|不设|不設|^\s*(不用|不要|否)|both|neither|all of the above|none of|\bother\b|どちらも|両方|すべて|その他)/i;
+export const isComboOption = (o: { title?: string; const?: string }): boolean => COMBO_OPTION.test(String(o.title ?? "")) || COMBO_OPTION.test(String(o.const ?? ""));
 /** 第一个出现的建模术语（没有时 null）；基准问题的题目也用它检查 */
 export const jargonIn = (texts: (string | undefined)[]): string | null => {
   for (const t of texts) {
@@ -102,11 +120,14 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
       out.push({ field: key, problem: `${label}没有推荐项`, fix });
     }
     const reason = f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined;
-    if (!reason) out.push({ field: key, problem: `${label}没写推荐理由`, fix: `在这题上（和 title、oneOf 同一层）加 "x-kumi-reason": "一句为什么推荐"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 ${REASON_MAX} 字` });
+    // 多选是勾选清单（保留哪些基准问题、在用哪些平台）：每项是事实，推荐理由、选项说明都可以不写（真实模型走查 9）
+    if (!reason && !multi) out.push({ field: key, problem: `${label}没写推荐理由`, fix: `在这题上（和 title、oneOf 同一层）加 "x-kumi-reason": "一句为什么推荐"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 ${REASON_MAX} 字` });
+    const selfExplained = multi || (scope && isTimezoneOrCurrencyField(key, f, opts.map((o) => o.const)));
     for (const o of opts) {
       const name = o.title ?? o.const;
-      if (!o.description?.trim()) out.push({ field: key, problem: `${label}的选项「${name}」没写依据`, fix: `在这个选项里加 "description": "这个选项意味着什么、用他们自己的数据算出来是多少"` });
-      else if (!scope && !multi && !hasDigit(o.description))
+      if (!o.description?.trim()) {
+        if (!selfExplained && !isComboOption(o)) out.push({ field: key, problem: `${label}的选项「${name}」没写依据`, fix: `在这个选项里加 "description": "这个选项意味着什么、用他们自己的数据算出来是多少"` });
+      } else if (!scope && !multi && !isComboOption(o) && !hasDigit(o.description))
         out.push({
           field: key,
           problem: `${label}的选项「${name}」没有数字依据`,
@@ -157,26 +178,64 @@ const rawOptions = (f: Obj): Obj[] | null => {
   return null;
 };
 
+const firstSentence = (s: unknown, max: number) => {
+  const t = typeof s === "string" ? s.trim() : "";
+  const one = (/^[^。！？!?\n]*/.exec(t)?.[0] ?? t).trim();
+  return one.length > max ? one.slice(0, max - 1) + "…" : one;
+};
+
 /**
- * 构建助手的提问表单先做机械修补（对原始参数、在 normalizeFormSchema 之前；不改传入的对象）：
+ * 构建助手的提问表单先做机械修补（对原始参数、在 normalizeFormSchema 之前；不改传入的对象）。能确定的都补上，不退回：
  * （选项上的 "x-kumi-recommended": false 由 normalizeFormSchema 统一当作没写，这里不另做；推荐标记只认 true。）
- * - 没开「全部按推荐」→ 打开；
+ * - 没开「全部按推荐」→ 打开；没写步骤时用构建进度里的当前步骤（o.step，1–11）；步骤写在了每一题上（"x-kumi-step": 1）→ 提到表单顶层；
+ * - 有 oneOf / enum 却没写 type → "string"；有 items 没写 type → "array"（真实模型走查 9：C 连退 3 次都是缺 type）；
+ * - enum 换成 oneOf（才能标推荐项）：多选的 items.enum 换成 items.oneOf，default 就是推荐的那一组（走查 9：多选 enum 是最常见的失败）；
  * - 单选：有 default 且是某个选项、没有推荐标记 → 那个选项就是推荐项；只有一个推荐标记、没写 default → default 设成它；
- * - 多选：default 那一组 ↔ 推荐标记那一组，同理；
- * - 没写步骤时用构建进度里的当前步骤（o.step，1–11）。
+ *   没写推荐理由 → 用推荐项的说明写一句（「推荐「X」：……」）；
+ * - 多选：default 那一组 ↔ 推荐标记那一组，同理；都没写就默认全部勾上；
+ * - 第 1 步：报表时区、币种这类题挪到最后（走查 9：题序被打乱，币种排第一）。
  * 返回修补后的表单与改了什么（给模型的话）。
  */
 export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { form: unknown; changes: string[] } {
   if (!isObj(raw) || !isObj(raw.properties)) return { form: raw, changes: [] };
-  const form = clone(raw);
+  const form = clone(fillMissingTypes(raw) as Obj);
   const changes: string[] = [];
   if (form["x-kumi-accept-recommended"] !== true) {
     form["x-kumi-accept-recommended"] = true;
     changes.push("加了 \"x-kumi-accept-recommended\": true");
   }
+  const props = form.properties as Obj;
+  // 步骤写在了题上：每题都写了同一个步骤就提到顶层（题上的去掉）
+  const fieldSteps = Object.values(props)
+    .filter(isObj)
+    .map((f) => f["x-kumi-step"]);
+  if (form["x-kumi-step"] === undefined && fieldSteps.length && fieldSteps.every((x) => x === fieldSteps[0]) && Number.isInteger(fieldSteps[0])) {
+    form["x-kumi-step"] = fieldSteps[0];
+    changes.push(`步骤 "x-kumi-step": ${String(fieldSteps[0])} 写在表单顶层`);
+  }
+  for (const f of Object.values(props)) if (isObj(f)) delete f["x-kumi-step"];
   if (form["x-kumi-step"] === undefined && o.step !== undefined && Number.isInteger(o.step) && o.step >= 1 && o.step <= 11) form["x-kumi-step"] = o.step;
-  for (const [key, f] of Object.entries(form.properties as Obj)) {
+  for (const [key, f] of Object.entries(props)) {
     if (!isObj(f)) continue;
+    const title = String(f.title ?? key);
+    // 缺 type：有选项的单选补 string，有 items 的补 array
+    if (f.type === undefined && (Array.isArray(f.oneOf) || Array.isArray(f.enum))) {
+      f.type = "string";
+      changes.push(`「${title}」补了 "type": "string"`);
+    } else if (f.type === undefined && isObj(f.items)) {
+      f.type = "array";
+      changes.push(`「${title}」补了 "type": "array"`);
+    }
+    // enum 换成 oneOf（才能写说明、标推荐项）
+    if (f.type === "string" && Array.isArray(f.enum) && !Array.isArray(f.oneOf)) {
+      f.oneOf = (f.enum as unknown[]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => ({ const: String(v), title: String(v) }));
+      delete f.enum;
+      changes.push(`「${title}」的 enum 换成了 oneOf`);
+    }
+    if (f.type === "array" && isObj(f.items) && Array.isArray(f.items.enum) && !Array.isArray(f.items.oneOf)) {
+      f.items = { oneOf: (f.items.enum as unknown[]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => ({ const: String(v), title: String(v) })) };
+      changes.push(`「${title}」的 items.enum 换成了 items.oneOf`);
+    }
     const opts = rawOptions(f);
     if (!opts) continue;
     const flagged = opts.filter((op) => op["x-kumi-recommended"] === true);
@@ -185,32 +244,59 @@ export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { f
       const def = Array.isArray(f.default) ? (f.default as unknown[]) : undefined;
       if (!flagged.length && def?.length && def.every((d) => consts.includes(d))) {
         for (const op of opts) if (def.includes(op.const)) op["x-kumi-recommended"] = true;
-        changes.push(`「${String(f.title ?? key)}」按 default 标了推荐项`);
+        changes.push(`「${title}」按 default 标了推荐项`);
       } else if (flagged.length && def === undefined) {
         f.default = flagged.map((op) => op.const);
-        changes.push(`「${String(f.title ?? key)}」的 default 写成了推荐的那一组`);
+        changes.push(`「${title}」的 default 写成了推荐的那一组`);
+      } else if (!flagged.length && !def?.length) {
+        // 勾选清单没写推荐也没写 default：默认全部勾上（用户取消不要的）
+        for (const op of opts) op["x-kumi-recommended"] = true;
+        f.default = consts;
+        changes.push(`「${title}」没写推荐，默认全部勾上`);
       }
       continue;
     }
+    let rec = flagged.length === 1 ? flagged[0] : undefined;
     if (!flagged.length && typeof f.default === "string" && consts.includes(f.default)) {
-      const hit = opts.find((op) => op.const === f.default)!;
-      hit["x-kumi-recommended"] = true;
-      changes.push(`「${String(f.title ?? key)}」按 default 把「${String(hit.title ?? hit.const)}」标成推荐项`);
+      rec = opts.find((op) => op.const === f.default)!;
+      rec["x-kumi-recommended"] = true;
+      changes.push(`「${title}」按 default 把「${String(rec.title ?? rec.const)}」标成推荐项`);
     } else if (flagged.length === 1 && f.default === undefined) {
       f.default = flagged[0].const;
-      changes.push(`「${String(f.title ?? key)}」的 default 写成了推荐项「${String(flagged[0].title ?? flagged[0].const)}」`);
+      changes.push(`「${title}」的 default 写成了推荐项「${String(flagged[0].title ?? flagged[0].const)}」`);
     }
+    if (rec && (typeof f["x-kumi-reason"] !== "string" || !String(f["x-kumi-reason"]).trim())) {
+      const why = firstSentence(rec.description, 150);
+      f["x-kumi-reason"] = `推荐「${String(rec.title ?? rec.const)}」${why ? `：${why}` : ""}`.slice(0, REASON_MAX);
+      changes.push(`「${title}」用推荐项的说明写了推荐理由`);
+    }
+  }
+  // 第 1 步：时区、币种这类题放到最后（其余按模型给的顺序）
+  if (form["x-kumi-step"] === 1) {
+    const keys = Object.keys(props);
+    const late = keys.filter((k) => isObj(props[k]) && isTimezoneOrCurrencyField(k, props[k] as Obj, (rawOptions(props[k] as Obj) ?? []).map((op) => op.const)));
+    if (late.length && late.length < keys.length && keys.slice(-late.length).join("\n") !== late.join("\n"))
+      form.properties = Object.fromEntries([...keys.filter((k) => !late.includes(k)), ...late].map((k) => [k, props[k]]));
   }
   return { form, changes };
 }
 
-export type DecisionExample = { form: Obj; changes: string[]; remaining: DecisionProblem[] };
+/**
+ * 同一题被退回后再交的表单按上一次的题序排（真实模型走查 9：deepseek 重交时把整份表单的键按字母重排，币种跑到第一题——
+ * 不是服务端或界面排的序：存下的参数、规范化、界面都按 properties 的顺序）。和上一次的题有一半以上相同才按它排，新加的题放后面。
+ */
+export function keepFieldOrder(form: unknown, previous: string[] | undefined): unknown {
+  if (!previous?.length || !isObj(form) || !isObj(form.properties)) return form;
+  const keys = Object.keys(form.properties);
+  const same = keys.filter((k) => previous.includes(k));
+  if (same.length * 2 < keys.length) return form;
+  const ordered = [...previous.filter((k) => keys.includes(k)), ...keys.filter((k) => !previous.includes(k))];
+  if (ordered.join("\n") === keys.join("\n")) return form;
+  const props = form.properties as Obj;
+  return { ...form, properties: Object.fromEntries(ordered.map((k) => [k, props[k]])) };
+}
 
-const firstSentence = (s: unknown, max: number) => {
-  const t = typeof s === "string" ? s.trim() : "";
-  const one = (/^[^。！？!?\n]*/.exec(t)?.[0] ?? t).trim();
-  return one.length > max ? one.slice(0, max - 1) + "…" : one;
-};
+export type DecisionExample = { form: Obj; changes: string[]; remaining: DecisionProblem[] };
 
 /**
  * 按模型当前的内容改出一份能通过的完整表单（同一题第 2 次被退回起附在错误后面）。格式问题（选项写法、多余的键、说明长度、

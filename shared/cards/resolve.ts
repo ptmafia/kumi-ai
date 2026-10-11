@@ -44,6 +44,56 @@ export function emptyColumnKeys(columns: readonly Pick<TableColumn, "key">[], ro
   return columns.filter((c) => rows.every((r) => empty(r[c.key]))).map((c) => c.key);
 }
 
+// ── 数字列的单位按指标结果补（真实模型走查 9：单客成本列没有 ¥、转化率列显示成小数） ──
+
+type UnitHint = { currency?: string; percent?: true };
+
+/** 一列的格子（逐格写的取前几格；整行引用按第一行和 map 拼出引用） */
+function cellsOf(rows: unknown, key: string): unknown[] {
+  if (isObject(rows) && typeof rows.$ref === "string") {
+    const map = isObject(rows.map) ? (rows.map as Record<string, string>) : null;
+    const inner = map ? map[key] : `/${key}`;
+    return typeof inner === "string" ? [{ $ref: `${rows.$ref}/0${inner}` }] : [];
+  }
+  return (Array.isArray(rows) ? rows : []).slice(0, 5).map((r) => (isObject(r) ? r[key] : undefined));
+}
+
+/** 一个格子引用的是不是本体指标结果里的金额 / 百分比 */
+function unitHint(v: unknown, step: (id: string) => StepSource | undefined, docOf: (s: StepSource) => unknown, depth = 0): UnitHint | null {
+  if (depth > 6) return null;
+  if (isRef(v)) {
+    const { stepId, pointer } = splitRef(v.$ref);
+    const s = step(stepId);
+    const doc = s?.metric ? docOf(s) : undefined;
+    const fmt = isObject(doc) && isObject(doc.metric) ? doc.metric.format : undefined;
+    const parts = pointer.split("/");
+    const key = parts.pop();
+    if (!fmt || (key !== "value" && key !== "previous")) return null;
+    if (fmt === "percent") return { percent: true };
+    if (fmt !== "currency") return null;
+    const row = getPointer(doc, parts.join("/"));
+    const cur = (isObject(row) && typeof row.currency === "string" && row.currency) || (isObject(doc) && isObject(doc.total) && typeof doc.total.currency === "string" ? doc.total.currency : "");
+    return cur ? { currency: cur } : null;
+  }
+  if (isCalc(v)) {
+    const args = Array.isArray(v.$calc.args) ? v.$calc.args : [];
+    const op = v.$calc.op;
+    if (op === "pct_change" || op === "share") return { percent: true };
+    const first = unitHint(args[0], step, docOf, depth + 1);
+    if (op === "ratio") return first?.currency && !unitHint(args[1], step, docOf, depth + 1)?.currency ? { currency: first.currency } : null;
+    return first?.currency ? { currency: first.currency } : null;
+  }
+  return null;
+}
+
+/** 列没写单位：引用的是金额指标结果 → 金额列（带币种）；是百分比指标结果、列写成数字 → 百分比列 */
+function withMetricUnit(c: TableColumn, cells: unknown[], step: (id: string) => StepSource | undefined, docOf: (s: StepSource) => unknown): TableColumn {
+  const hint = cells.map((x) => unitHint(x, step, docOf)).find(Boolean);
+  if (hint?.currency && (c.type === "number" || c.type === "currency")) return { ...c, type: "currency", unit: `currency:${hint.currency}` };
+  if (hint?.percent && c.type === "number") return { ...c, type: "percent" };
+  return c;
+}
+
 /** 卡片里所有 $ref 引用到的 stepId */
 function refStepIds(v: unknown, out: Set<string>, depth = 0): Set<string> {
   if (depth > 40) return out;
@@ -172,7 +222,8 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
       break;
     case "table": {
       const numeric = new Set<string>((d.columns as any[]).filter((c) => NUMERIC_COLUMNS.has(c.type)).map((c) => c.key));
-      data = { columns: d.columns, rows: resolveRows(d.rows, numeric, MAX_TABLE_ROWS, "data/rows"), ...(d.select ? { select: d.select } : {}) };
+      const columns = (d.columns as TableColumn[]).map((c) => (NUMERIC_COLUMNS.has(c.type) && !c.unit ? withMetricUnit(c, cellsOf(d.rows, c.key), (id) => used.get(id), docOf) : c));
+      data = { columns, rows: resolveRows(d.rows, numeric, MAX_TABLE_ROWS, "data/rows"), ...(d.select ? { select: d.select } : {}) };
       break;
     }
     case "chart": {

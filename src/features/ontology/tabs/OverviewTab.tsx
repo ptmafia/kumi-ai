@@ -43,6 +43,8 @@ export function OverviewTab({
   pending,
   blocking = 0,
   manage,
+  openBind,
+  onBindClosed,
   defaultProviderId,
   onBound,
 }: {
@@ -69,6 +71,9 @@ export function OverviewTab({
   onBound?: () => void | Promise<void>;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
+  /** 打开就弹出「绑定到 Agent」（构建助手收尾给的链接 ?open=bind） */
+  openBind?: boolean;
+  onBindClosed?: () => void;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -86,6 +91,9 @@ export function OverviewTab({
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
   /** 「绑定到 Agent」的选择框（就地绑定，不跳 Agent 编辑页） */
   const [binding, setBinding] = useState(false);
+  useEffect(() => {
+    if (openBind) setBinding(true);
+  }, [openBind]);
 
   if (status.key === "empty")
     return (
@@ -219,7 +227,7 @@ export function OverviewTab({
         <div className="flex flex-col rounded-lg border border-border-soft bg-surface" data-ontology-manage>
           {!core && <CoreRefRow detail={detail} />}
           <SettingsRow detail={detail} onSettings={onSettings} />
-          <AgentsRow agents={agents} />
+          <AgentsRow agents={agents} onBind={detail.data.v > 0 ? () => setBinding(true) : undefined} />
           {manage}
           <VersionsRow versions={versions} onVersions={onVersions} />
         </div>
@@ -232,7 +240,10 @@ export function OverviewTab({
           core={coreDef}
           questions={questions ?? []}
           defaultProviderId={defaultProviderId}
-          onClose={() => setBinding(false)}
+          onClose={() => {
+            setBinding(false);
+            onBindClosed?.();
+          }}
           onBound={async () => {
             await onBound?.();
           }}
@@ -312,13 +323,24 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
   );
 }
 
-/** 绑定的 Agent：名字写在现状里，点开逐个打开 */
-function AgentsRow({ agents }: { agents: { id: string; name: string }[] }) {
+/**
+ * 绑定的 Agent：名字写在现状里，点开逐个打开；右边「绑定 / 新建」就地选 Agent 或新建一个（和主按钮「绑定到 Agent」同一个选择框）。
+ * 已经有 Agent 在用时也能再绑一个（走查 9：共享核心已有 Agent 在用，新业务没有入口另建一个）。还没发布时不给（Agent 只用已发布的定义）。
+ */
+function AgentsRow({ agents, onBind }: { agents: { id: string; name: string }[]; onBind?: () => void }) {
   return (
     <ManageRow
       title={t("绑定的 Agent")}
-      status={agents.length ? <span data-user-content>{agents.map((a) => a.name).join(t("、"))}</span> : t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}
+      status={agents.length ? <span data-user-content>{agents.map((a) => a.name).join(t("、"))}</span> : onBind ? t("还没有 Agent 绑定它。选一个 Agent 或新建一个，用这里的口径回答。") : t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}
       data-ontology-agents
+      actions={
+        onBind ? (
+          <Button variant="secondary" size="sm" onClick={onBind} data-ontology-agents-bind>
+            <Bot />
+            {t("绑定 / 新建")}
+          </Button>
+        ) : undefined
+      }
     >
       {agents.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">

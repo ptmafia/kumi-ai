@@ -142,6 +142,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 - **入口**：`runWithHarness(ctx, agentId, sessionId, …)` 本来就把 Agent 与会话分开传；`agentId ≠ sessions.agentId` 即点名（`POST /sessions/:id/runs` 的 `agentId`）。按发送人的权限校验（`server/engine/mention.ts` 的 `assertMentionable`：看得到、已发布或能编辑它、不是构建助手、普通会话、不在运行中），写操作审计 `agent.mention`。
 - **点名块**：这一条用户消息开头写 `<mention agent="Y" id="…">这一条由「Y」回答。</mention>`（`shared/mention.ts`，与引用块、附件块同一种写法；用户自己打的同名标签先清掉）。模型据此分清历史里哪段是谁写的；它随会话持久化，分支、重新生成、导出都自然带着。重新生成沿用点名块里的 Agent；`runs.agentId` 记「谁实际回答了」。
+- **内置模板的说明不进系统提示词**（P1 E3 收尾）：报表时区、币种、回补窗口、两种口径这几条原来是全局说明，现在挂在广告花费（没有广告挂订单 / 访问，B2B 挂交易）上并带触发词，「大促复盘」的说明挂在营销活动上；Agent 取数时问到这些词才随结果给（`notesFor`）。模板动作题的对象由 `templateQuestions(t, locale, objects)` 按起步时用调用者凭据取的一页广告活动（`campaignSamples`）挑：在投的第一个暂停、第二个调日预算、已暂停的再暂停（期望被拦下）；挑不到就不放。
 - **系统提示词**：`RunRecord.mention`（运行注册表）→ `buildSystemPrompt` 的一节：Y 被点名时写明主 Agent 是谁、只回答这一条；X 的会话里点名过别人时写明带点名块之后的回复不是它写的。与指令、技能、记忆一样按 runId 解析。
 - **harness 实例与模型目录**：会话级 harness 一律以**主 Agent** 构造；模型目录注册「参与者」（主 Agent + `runs.agentId` 里回答过的 + 这次的）及它们的可达子 Agent，`configHash` 覆盖整个集合——第一次 @Y 重建一次，之后 X、Y 交替不重建。模型连接已删除的参与者跳过（不拖垮会话）。
 - **每次运行的对齐**（原有逻辑 + 三个 harness 级配置）：`lane.setModel` / `setThinkingLevel` / `setActiveTools`、`setTools`、`setResources` 照旧按「这次运行的 Agent」；另外 `harness.setStreamOptions` / `setRetryPolicy`（请求头、缓存保留、重试次数跟连接走）与 `setCompactionSettings`。compaction 的阈值是「当前 lane 模型的窗口 − reserveTokens」而设置是 harness 级的，所以每次运行按参与者里**最小的上下文窗口**算（`compactionForRun`）：阈值统一为「最小窗口 − 按它算的预留」，保留的近期原文也按最小窗口——小窗口的 Y 接手时不会被大窗口 X 留下的长上下文撑爆。

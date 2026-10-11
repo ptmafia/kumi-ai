@@ -92,21 +92,30 @@ export function initiativeParts(tx: Tx, has: Record<PlatformRole, boolean>): { l
 }
 
 /** 报表口径、币种与回补窗口的说明（Agent 回答最近几天的数时会提醒） */
-export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>): GuidanceDef[] {
+export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>, fallback?: string): GuidanceDef[] {
+  // 挂在类型上、带触发词（P1 E3）：不进系统提示词，Agent 取数时问到这些词才随结果给。挂在哪个类型：有广告就挂广告花费，否则订单、访问，都没有用模板给的（B2B 是交易）
+  const anchor = has.ads ? "ad_spend_daily" : has.shop ? "order" : has.analytics ? "session_daily" : fallback;
+  const at = (g: GuidanceDef): GuidanceDef => (anchor ? { ...g, on: anchor } : g);
   const out: GuidanceDef[] = [
-    { name: "reporting_timezone", text: tx(msg("报表按本体设置里的时区切日期。广告账户、店铺、GA4 的时区和它不一样时，同一天的数字会有出入，回答按天的数字时说明用的是哪个时区。")) },
-    { name: "reporting_currency", text: tx(msg("金额不换算币种：不同币种的金额分开列，不加在一起。")) },
+    at({ name: "reporting_timezone", text: tx(msg("报表按本体设置里的时区切日期。广告账户、店铺、GA4 的时区和它不一样时，同一天的数字会有出入，回答按天的数字时说明用的是哪个时区。")), triggers: ["时区", "按天", "每天", "对不上", "timezone", "daily", "タイムゾーン", "日別"] }),
+    at({ name: "reporting_currency", text: tx(msg("金额不换算币种：不同币种的金额分开列，不加在一起。")), triggers: ["币种", "汇率", "换算", "美元", "日元", "currency", "exchange", "通貨"] }),
   ];
   if (has.ads || has.analytics)
-    out.push({
-      name: "backfill_window",
-      text: tx(msg("最近几天的数字之后还会变：广告平台自报的转化按归因窗口回补（Meta 最多 28 天，Google Ads 到转化窗口，最长 90 天），GA4 最近两天的数据还在处理。回答最近几天的数时提醒「之后还会变」。")),
-    });
+    out.push(
+      at({
+        name: "backfill_window",
+        text: tx(msg("最近几天的数字之后还会变：广告平台自报的转化按归因窗口回补（Meta 最多 28 天，Google Ads 到转化窗口，最长 90 天），GA4 最近两天的数据还在处理。回答最近几天的数时提醒「之后还会变」。")),
+        triggers: ["今天", "昨天", "最近", "这几天", "today", "yesterday", "recent", "昨日"],
+      }),
+    );
   if (has.ads && has.shop)
-    out.push({
-      name: "platform_vs_ours",
-      text: tx(msg("平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
-    });
+    out.push(
+      at({
+        name: "platform_vs_ours",
+        text: tx(msg("平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
+        triggers: ["ROAS", "口径", "转化", "订单", "回报", "attribution", "conversion", "コンバージョン"],
+      }),
+    );
   return out;
 }
 

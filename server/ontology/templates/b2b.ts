@@ -109,7 +109,7 @@ export const b2bTemplate: MarketingTemplate = {
         },
       ],
       guidance: [
-        ...reportingGuidance(tx, has),
+        ...reportingGuidance(tx, has, "deal"),
         { name: "hubspot_later", on: "deal", text: tx(msg("公司和交易现在由团队维护；HubSpot 映射包随后提供，接入后交易阶段按 HubSpot 的管道读取。")) },
       ],
       measures: [

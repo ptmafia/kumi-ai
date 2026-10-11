@@ -16,7 +16,8 @@ import { getAsset } from "../../assets/repo";
 import { callIntegration } from "../../integrations/engine.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
-import { applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
+import { applyMap, applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
+import { log } from "../../log";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { renderInput } from "../../../shared/ontology/template.ts";
@@ -29,6 +30,7 @@ import { connectUrlOf } from "../live.ts";
 import { PACKS, packOf, packSettingDefaults, type PackProblemCode } from "../packs/index.ts";
 import { platformCandidates, platformSources, type PlatformSource } from "../packs/sources.ts";
 import { questionPlatforms, templateCore, templateOf, templateQuestions, TEMPLATES, type MarketingTemplate, type TemplateBuild } from "./index.ts";
+import type { TemplateObject } from "./types.ts";
 
 /** 这些问题没解决前，平台不放进核心（集成不存在 / 没发布 / 缺动作时发布检查会拦住） */
 const BLOCKING: PackProblemCode[] = ["integration_missing", "integration_draft", "actions_missing", "actions_mismatch"];
@@ -121,7 +123,9 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   // 基准问题：已有的保留，模板的题按 id / 题目去重后补上
   const existing = await benchmarkCases(ctx, ontologyData(asset).settings?.benchmarkSetId ?? null);
   const seen = new Set(existing.flatMap((c) => [c.id, c.input.trim()]));
-  const fresh = templateQuestions(t, locale).filter((q) => !seen.has(q.id) && !seen.has(q.input.trim()));
+  // 动作题按工作空间里真实的广告活动生成（取不到就不放动作题）
+  const objects = t.questions.some((q) => q.action?.pick) ? await campaignSamples(ctx, fragment, build, values) : [];
+  const fresh = templateQuestions(t, locale, objects).filter((q) => !seen.has(q.id) && !seen.has(q.input.trim()));
   let total = existing.length;
   if (fresh.length) total = (await saveBenchmarkQuestions(ctx, "core", [...existing, ...fresh], locale, { origin: "generated" })).count;
 
@@ -150,6 +154,35 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
     questions: { added: fresh.length, total },
     scenario,
   };
+}
+
+/** 动作题用的真实对象：按刚套上的映射包，用调用者自己的凭据取一页广告活动（名字与状态）；取不到（没连接、出错）是空的，不影响起步 */
+async function campaignSamples(ctx: Context, fragment: OntologyDef, build: TemplateBuild, values: Record<string, string>): Promise<TemplateObject[]> {
+  const campaign = fragment.types.find((x) => x.name === "campaign");
+  if (!campaign?.sources?.length) return [];
+  const { integrations } = await platformCandidates(ctx);
+  const bySlug = new Map([...integrations.values()].map((i) => [i.data?.slug, i]));
+  const out: TemplateObject[] = [];
+  for (const src of campaign.sources) {
+    if (!Object.values(build.platforms).includes(src.integration)) continue;
+    const integ = bySlug.get(src.integration);
+    if (!integ) continue;
+    try {
+      const input = renderInput(structuredClone(src.input), { setting: values, page: { size: 50 } });
+      const res = await callIntegration(ctx, integ, src.action, input as Record<string, unknown>);
+      if (!res.ok) continue;
+      const raw = getPointer(res.data, src.items);
+      for (const item of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+        const v = applyMap(item, src.map).value;
+        const title = v[campaign.titleProperty];
+        if (title === null || title === undefined || title === "") continue;
+        out.push({ title: String(title).slice(0, 120), status: v.status === null || v.status === undefined ? null : String(v.status) });
+      }
+    } catch (e) {
+      log.warn("起步时取广告活动样本失败（动作题先不放）", { integration: src.integration, err: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- 从标准动作结果里选设置

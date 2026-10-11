@@ -54,12 +54,20 @@ test("接通 Meta + Shopify：两个平台可用、另两个仍缺集成；Meta 
   assert.equal(await code(settingOptions(ctx, "google_customer_id")), "integration_missing");
 });
 
-test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；15 道基准问题（12 道问答题 + 3 道动作题）；场景「大促复盘」草稿；不发布", async () => {
+test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；15 道基准问题（12 道问答题 + 3 道动作题，按 Meta 里真实的广告活动生成）；场景「大促复盘」草稿；不发布", async () => {
+  fake.meta.campaigns.splice(0, Infinity, { id: "238500000101", name: "秋季拉新", status: "ACTIVE" }, { id: "238500000102", name: "品牌词", status: "ACTIVE" }, { id: "238500000103", name: "清仓", status: "PAUSED" });
   const r = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
   assert.deepEqual(r.included.sort(), ["meta", "shopify"]);
   assert.deepEqual(r.missing.map((m) => [m.platform, m.next?.kind]), [["google_ads", "build_integration"], ["ga4", "build_integration"]]);
   assert.ok(r.changes > 20);
   assert.deepEqual(r.questions, { added: 15, total: 15 }, "12 道问答题 + 3 道动作题（P1 E2）");
+  {
+    const { getAsset } = await import("../server/assets/repo");
+    const setId = (r.detail.data.settings as { benchmarkSetId?: string }).benchmarkSetId!;
+    const acts = ((await getAsset(ctx, setId, { kinds: ["evalset"] })).data as { cases: { input: string; expectedAction?: unknown }[] }).cases.filter((c) => c.expectedAction);
+    assert.deepEqual(acts.map((c) => c.input), ["把「秋季拉新」暂停", "把「品牌词」的日预算调到 1.5 万", "把已经暂停的「清仓」再暂停一次"]);
+  }
+  fake.meta.campaigns.splice(0, Infinity);
   assert.equal(r.scenario?.created, true);
   assert.equal(r.detail.data.v, 0);
   const types = r.detail.data.draft.types.map((t) => t.name);

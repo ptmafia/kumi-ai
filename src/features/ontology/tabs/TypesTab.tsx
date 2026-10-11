@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Cell } from "@/features/assets/TableParts";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
+import { guidanceSentence } from "../../../../shared/ontology/guidance-sentence.ts";
 import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../../../shared/ontology/types.ts";
 import { liveQuery, queryObjects } from "../api";
 import { typeDataStatus, type DataStatus, type StatusEnv } from "../dataStatus";
@@ -193,6 +194,8 @@ export function TypeDrawer({
   const { type: ty, def } = opened;
   const canImport = !!onImportData && ty.origin === "native" && published && !opened.core;
   const rel = relatedOf(def, ty.name);
+  // 挂在这个类型上的说明（P1 E3：取数时随结果给 Agent；有触发词的写明问到什么时提醒）
+  const guidance = def.guidance.filter((g) => g.on === ty.name);
   const props = ty.properties.filter((p) => !p.retired);
   const status = typeDataStatus(ty, env, fullName);
   return (
@@ -261,7 +264,7 @@ export function TypeDrawer({
           </Table>
         </section>
 
-        {(rel.constraints.length > 0 || rel.links.length > 0 || rel.metrics.length > 0 || rel.actions.length > 0) && (
+        {(rel.constraints.length > 0 || rel.links.length > 0 || rel.metrics.length > 0 || rel.actions.length > 0 || guidance.length > 0) && (
           <section className="flex flex-col gap-3" data-ontology-type-related>
             <h3 className="m-0 text-ui font-semibold text-ink">{t("相关")}</h3>
             {rel.links.length > 0 && (
@@ -299,6 +302,19 @@ export function TypeDrawer({
                     </li>
                   );
                 })}
+              </Related>
+            )}
+            {guidance.length > 0 && (
+              <Related title={t("说明")}>
+                {guidance.map((g) => (
+                  <li key={`g:${g.name}`} data-ontology-guidance={g.name}>
+                    <span data-user-content>{g.text}</span>
+                    <span className="text-caption text-ink-3">
+                      {" · "}
+                      <Say p={guidanceSentence(g, { type: typeTitle, metric: (n) => n }, locale())} />
+                    </span>
+                  </li>
+                ))}
               </Related>
             )}
             {rel.actions.length > 0 && (

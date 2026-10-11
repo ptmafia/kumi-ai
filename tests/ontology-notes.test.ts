@@ -112,3 +112,19 @@ test("场景里的说明：短名按场景前缀解析；也能挂在核心类�
   assert.deepEqual(notesFor(rt, { types: ["big_promo.target"], haystack: "" }), [{ name: "big_promo.target_note", text: "大促目标按含税算" }]);
   assert.deepEqual(names(notesFor(rt, { types: ["campaign"], haystack: "大促效果" })), ["big_promo.campaign_note"]);
 });
+
+test("说明的句子（三语）：作用在哪里 + 有触发词时加半句「问到『退款』『净额』时提醒 Agent」", async () => {
+  const { guidanceSentence, triggersPhrase } = await import("../shared/ontology/guidance-sentence.ts");
+  const { translate } = await import("../shared/i18n/index.ts");
+  const titles = { type: (n: string) => ({ campaign: "广告活动" })[n] ?? n, metric: (n: string) => ({ platform_roas: "ROAS（平台口径）" })[n] ?? n };
+  const say = (lang: "zh" | "en" | "ja", p: { source: string; params: Record<string, string | number> }) => translate(lang, p.source, p.params);
+  const g = { on: "campaign", triggers: ["退款", "净额"] };
+  assert.equal(say("zh", guidanceSentence(g, titles, "zh")), "作用于广告活动 · 问到『退款』『净额』时提醒 Agent");
+  assert.equal(say("en", guidanceSentence({ on: "campaign", triggers: ["refund", "net"] }, titles, "en")), 'Applies to 广告活动 · Reminds the Agent when someone asks about "refund", "net"');
+  assert.equal(say("ja", guidanceSentence(g, titles, "ja")), "广告活动 に適用 · 『退款』『净额』について聞かれたら Agent に注意を促します");
+  assert.equal(say("zh", guidanceSentence({ metric: "platform_roas" }, titles, "zh")), "用于指标ROAS（平台口径）");
+  assert.equal(say("en", guidanceSentence({}, titles, "en")), "Whole ontology");
+  assert.equal(say("zh", guidanceSentence({ triggers: ["复购"] }, titles, "zh")), "整个本体 · 问到『复购』时提醒 Agent");
+  assert.equal(triggersPhrase([], "zh"), null);
+  assert.equal(say("ja", triggersPhrase(["返金"], "ja")!), "『返金』について聞かれたら Agent に注意を促します");
+});

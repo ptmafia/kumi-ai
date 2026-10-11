@@ -6,6 +6,7 @@ import { joinList, locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import { searchItems } from "../../../shared/match.ts";
 import { diffDefs, parseOwner } from "../../../shared/ontology/diff.ts";
+import { triggersPhrase } from "../../../shared/ontology/guidance-sentence.ts";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import { parseDef } from "../../../shared/ontology/schema.ts";
 import { SCENARIO_SLUG, isMetricReuse, metricKey, type ChangeKind, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
@@ -299,8 +300,12 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
       return t("度量：{title}", { title: titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name) });
     case "constraint":
       return (def?.constraints.find((x) => x.name === c.name) ?? before?.constraints.find((x) => x.name === c.name))?.message || c.name;
-    case "guidance":
-      return (def?.guidance.find((x) => x.name === c.name) ?? before?.guidance.find((x) => x.name === c.name))?.text || c.name;
+    case "guidance": {
+      // 评审卡的说明行：正文 + 有触发词时半句「问到『退款』『净额』时提醒 Agent」（P1 E3）
+      const g = def?.guidance.find((x) => x.name === c.name) ?? before?.guidance.find((x) => x.name === c.name);
+      const tp = triggersPhrase(g?.triggers, locale());
+      return (g?.text || c.name) + (tp ? " · " + t(tp.source, tp.params) : "");
+    }
     case "action":
       return titled([...(def?.actions ?? []), ...(before?.actions ?? [])], c.name);
     case "synonym":

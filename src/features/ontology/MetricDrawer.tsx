@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Grain, MetricDef, OntologyDef } from "../../../shared/ontology/types.ts";
 import { loadVersions, tryMetric } from "./api";
@@ -40,6 +40,7 @@ import {
 import { Code, Say, TechDetails, UserText } from "./parts";
 import { measureSentence, metricFormula, metricGroupBy, metricSources } from "./readable";
 import { msg } from "../../../shared/i18n/index.ts";
+import { triggersPhrase } from "../../../shared/ontology/guidance-sentence.ts";
 import { ProblemNote } from "./ProblemNote";
 import type { MetricResult, Person, VersionEntry } from "./types";
 
@@ -140,6 +141,7 @@ export function MetricDrawer({
   };
   const nameOf = (id: string) => (id === "system" ? t("系统") : (people.find((p) => p.id === id)?.name ?? ""));
   const dimLabel = (d: string) => dimensionLabel(def, core, m, d);
+  const guidance = (def.guidance ?? []).filter((g) => g.metric && (g.metric === opened.name || g.metric === m.name));
   const counterpartTitle = m.counterpart ? metricDefOf(def, core, m.counterpart)?.def.title || m.counterpart : "";
   const cur = result?.currency ?? m.currency;
   const fmt = (v: number | null | undefined, currency?: string) => formatMetricValue(v, result?.metric.format ?? m.format, currency ?? cur);
@@ -255,6 +257,28 @@ export function MetricDrawer({
                   ) : (
                     <span data-user-content>{counterpartTitle}</span>
                   )}
+                </dd>
+              </>
+            )}
+            {/* 挂在这个指标上的说明（P1 E3）：取数时随结果给 Agent；有触发词的写明问到什么时提醒 */}
+            {guidance.length > 0 && (
+              <>
+                <dt className="text-ink-3">{t("说明")}</dt>
+                <dd className="m-0 flex min-w-0 flex-col gap-0.5" data-ontology-metric-guidance>
+                  {guidance.map((g) => {
+                    const tp = triggersPhrase(g.triggers, locale());
+                    return (
+                      <span key={g.name}>
+                        <span data-user-content>{g.text}</span>
+                        {tp && (
+                          <span className="text-caption text-ink-3">
+                            {" · "}
+                            <Say p={tp} />
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
                 </dd>
               </>
             )}

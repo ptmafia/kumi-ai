@@ -4,7 +4,7 @@ import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import type { OntologyDef } from "../../../../shared/ontology/types.ts";
 import { loadViolations } from "../api";
 import { SEVERITY_LABEL, countOf, type DiffMarks } from "../model";
@@ -13,6 +13,8 @@ import { constraintConsequence, constraintText } from "../readable";
 import { Say } from "../parts";
 import type { ConstraintViolations } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
+import { guidanceSentence } from "../../../../shared/ontology/guidance-sentence.ts";
+import { isMetricReuse } from "../../../../shared/ontology/types.ts";
 
 const violatorCount = (n: number) => countOf(n, msg("1 条数据不符合"), msg("{n} 条数据不符合"));
 
@@ -41,6 +43,10 @@ export function ConstraintsTab({
   onOpenObject: (type: string, oid: string) => void;
 }) {
   const [counts, setCounts] = useState<Map<string, ConstraintViolations> | null>(null);
+  const metricTitle = (name: string) => {
+    const m = [...def.metrics, ...(core?.metrics ?? [])].find((x) => !isMetricReuse(x) && x.name === name);
+    return m && !isMetricReuse(m) ? m.title || name : name;
+  };
   const [open, setOpen] = useState<{
     c: ConstraintViolations;
     message: string;
@@ -114,15 +120,7 @@ export function ConstraintsTab({
                   </span>
                   <MarkPill mark={marks.guidance.get(g.name)} />
                 </span>
-                <span className="text-caption text-ink-3">
-                  {g.on ? (
-                    <>
-                      {t("作用于")} <span data-user-content>{typeTitle(g.on)}</span>
-                    </>
-                  ) : (
-                    t("整个本体")
-                  )}
-                </span>
+                <Say p={guidanceSentence(g, { type: typeTitle, metric: metricTitle }, locale())} className="text-caption text-ink-3" />
               </li>
             ))}
           </ul>

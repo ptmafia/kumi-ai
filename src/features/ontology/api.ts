@@ -2,7 +2,7 @@
  * 本体接口（/api/ontology，server/ontology/routes.ts）。ref 是本体资产 id 或别名 core。
  */
 import { toast } from "sonner";
-import { api, del, patch, post, workspaceId } from "@/api";
+import { api, del, patch, post, put, workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { saveDraft as saveInputDraft } from "@/features/conversation/drafts";
 import { assistantLanding, refreshAgentList } from "@/features/connections/integrations/assistantEntry";
@@ -85,6 +85,9 @@ export const deleteObject = (type: string, oid: string) => del(`/ontology/object
 /** 分群现在命中几个（P1 N1；按查看的人缓存 5 分钟）。ontology 是本体 id 或 core */
 export const segmentCount = (ontology: string, name: string) =>
   post<{ segment: { name: string; title: string; v: number }; count: number; truncated: boolean; sample: { oid: string; title: string }[] }>(`/ontology/${enc(ontology)}/segments/${enc(name)}/count`, {}, { timeoutMs: 70_000 });
+/** 改负责人（P1 N2）：userId = null 去掉手动指定，回到按规则 / 跟着所属对象算 */
+export const setObjectOwner = (type: string, oid: string, userId: string | null) =>
+  put<{ userId: string | null; via: "manual" | "property" | "from" | "rule" | null; name: string | null; left: boolean }>(`/ontology/objects/${enc(oid)}/owner`, { type, userId }, { timeoutMs: 70_000 });
 export const objectVersions = (type: string, oid: string) => api<{ versions: { version: number; diff: unknown; by: string; at: number }[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/versions`);
 export const objectRelated = (type: string, oid: string) => api<{ groups: RelatedGroup[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/related`, { timeoutMs: 70_000 });
 export const objectViolations = (type: string, oid: string) => api<{ violations: ObjectViolation[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/violations`);

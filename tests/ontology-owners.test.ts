@@ -256,7 +256,7 @@ test("负责人规则：预览会归给谁（已有更靠前负责人的不变�
   assert.equal(item?.classification, "auto");
   assert.ok(saved.autoApplied, JSON.stringify(saved));
   const a = await getOntology(ctx, "core");
-  const camp = a.data.published!.types.find((t) => t.name === "campaign")!;
+  const camp = a.data.published!.types.find((t: { name: string }) => t.name === "campaign")!;
   assert.deepEqual(camp.owner?.rules?.at(-1), { match: { property: "name", prefix: "双11 Meta m" }, user: "u_mem2" });
   // 名字对不上：拒绝并列出成员
   const { planChangeSet } = await import("../server/ontology/change-set.ts");
@@ -264,4 +264,20 @@ test("负责人规则：预览会归给谁（已有更靠前负责人的不变�
   assert.equal(bad.ok, false);
   assert.match((bad as { refusal: string }).refusal, /Nobody/);
   void loadInstanceRuntime;
+});
+
+test("确认卡：负责人规则写成句子带数量与前几个；已有负责人的不变单独写；名字对上成员", async () => {
+  const { changesPreview } = await import("../server/ontology/change-tools.ts");
+  const a = await getOntology(ctx, "core");
+  const camp = a.data.draft.types.find((t: { name: string }) => t.name === "campaign")!;
+  const view: any = await changesPreview({ ctx, runId: "run_none" } as any, {
+    changes: [{ op: "update", kind: "owner", type: "campaign", name: "campaign", value: { ...camp.owner, rules: [...(camp.owner?.rules ?? []), { match: { property: "name", prefix: "双11" }, user: "u_yuki" }] } }],
+  });
+  const p = view.data.owners[0];
+  assert.equal(p.typeTitle, "广告活动");
+  // Meta m1–m8 被前一条规则（双11 Meta m → u_mem2）先拿走了；Google 的跟着营销活动：都不变
+  assert.equal(p.rules[0].sentence, "名称以「双11」开头的 0 个广告活动 → 负责人 u_yuki");
+  assert.ok(p.kept >= 14, String(p.kept));
+  const items = view.data.groups.flatMap((g: any) => g.items);
+  assert.equal(items.find((i: any) => i.kind === "owner").autoApply, true);
 });

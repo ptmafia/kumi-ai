@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Boxes, Download, Plus, RefreshCw, Table2, Upload, X
 import { toast } from "sonner";
 import { download } from "@/api";
 import { EmptyState } from "@/components/EmptyState";
+import { FilterChips } from "@/components/FilterChips";
 import { StatusPill } from "@/components/StatusPill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +54,7 @@ export function ObjectsTab({
   onRoute,
   onGoTypes,
   onImportData,
+  me,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -65,6 +67,8 @@ export function ObjectsTab({
   onGoTypes: () => void;
   /** 上传文件导入（全名）；不传就不显示 */
   onImportData?: (type: string) => void;
+  /** 当前用户（「只看我负责的」） */
+  me?: string;
 }) {
   const layer = detail.data.layer;
   const slug = detail.data.slug;
@@ -150,7 +154,7 @@ export function ObjectsTab({
           </SelectContent>
         </Select>
       </div>
-      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} segment={segment} onRoute={onRoute} onImportData={onImportData} />
+      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} segment={segment} onRoute={onRoute} onImportData={onImportData} me={me} />
     </div>
   );
 }
@@ -165,6 +169,7 @@ function TypeObjects({
   segment: segmentRaw,
   onRoute: onRouteRaw,
   onImportData,
+  me,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -174,6 +179,7 @@ function TypeObjects({
   segment?: string;
   onRoute: (o: { type?: string; oid?: string; segment?: string }) => void;
   onImportData?: (type: string) => void;
+  me?: string;
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
@@ -190,7 +196,11 @@ function TypeObjects({
   const canWrite = isNative && detail.canEdit && !bt.core;
   const [conds, setConds] = useState<Condition[]>([]);
   const [sort, setSort] = useState<SortState>(null);
-  const where = useMemo(() => whereOf(conds, columns), [conds, columns]);
+  // 负责人（P1 N2）：类型有负责人时筛选栏多一个「只看我负责的」；表格里没有负责人这一列时补一列（只读）
+  const hasOwner = !!ty.owner && !!me;
+  const [scope, setScope] = useState<"all" | "mine">("all");
+  const tableColumns = useMemo(() => (ty.owner && !columns.some((c) => c.name === "owner") ? [...columns, { name: "owner", title: t("负责人"), type: "user" } as TableColumn] : columns), [ty.owner, columns]);
+  const where = useMemo(() => ({ ...whereOf(conds, columns), ...(hasOwner && scope === "mine" ? { owner: "me" } : {}) }), [conds, columns, hasOwner, scope]);
   const whereKey = JSON.stringify(where);
   const needsRange = !isNative && typeNeedsRange(ty);
   const [preset, setPreset] = useState<RangePreset>("last_7_days");
@@ -273,7 +283,12 @@ function TypeObjects({
 
   const liveRows = useMemo(() => (live ? sortLocal(live.rows, sort) : []), [live, sort]);
   const rows: ObjectRow[] = isNative ? (page?.rows ?? []) : liveRows.slice(0, shown);
-  const filtering = conds.length > 0;
+  const filtering = conds.length > 0 || scope === "mine";
+  const users = useMemo(() => {
+    const out: Record<string, string> = Object.fromEntries(people.map((p) => [p.id, p.name || p.email]));
+    for (const r of rows) if (typeof r.owner === "string" && r._ownerName) out[r.owner] = r._ownerLeft ? t("{name}（已离开）", { name: r._ownerName }) : r._ownerName;
+    return out;
+  }, [people, rows]);
   const openRow = oid ? (rows.find((r) => r._oid === oid) ?? null) : null;
 
   const header = (
@@ -336,6 +351,17 @@ function TypeObjects({
               ))}
             </SelectContent>
           </Select>
+        )}
+        {hasOwner && (
+          <FilterChips
+            aria-label={t("负责人")}
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "all", label: t("全部") },
+              { value: "mine", label: t("只看我负责的") },
+            ]}
+          />
         )}
         {conds.map((c, i) => {
           const col = columns.find((x) => x.name === c.column);
@@ -441,7 +467,14 @@ function TypeObjects({
             className="flex-none"
             title={t("没有符合条件的实例")}
             action={
-              <Button variant="secondary" size="sm" onClick={() => setConds([])}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setConds([]);
+                  setScope("all");
+                }}
+              >
                 {t("清空筛选")}
               </Button>
             }
@@ -477,8 +510,9 @@ function TypeObjects({
         <>
           {live && <LiveNotes live={live} def={detail.data.draft} core={core} onRetry={() => void load()} />}
           <ObjectTable
-            columns={columns}
-            noSort={piiColumns}
+            columns={tableColumns}
+            users={users}
+            noSort={tableColumns !== columns ? new Set([...piiColumns, "owner"]) : piiColumns}
             rows={rows}
             sort={sort}
             title={bt.title}
@@ -533,6 +567,7 @@ function TypeObjects({
           fetchedAt={live?.fetchedAt}
           canWrite={canWrite}
           scenario={scenario}
+          me={me}
           onClose={() => onRoute({ type: bt.name })}
           onOpen={(type, id) => onRoute({ type, oid: id })}
           onChanged={() => void load()}
@@ -599,9 +634,12 @@ function ObjectTable({
   onOpen,
   footer,
   noSort,
+  users,
 }: {
   /** 不能按它排序的列（个人信息） */
   noSort?: Set<string>;
+  /** 成员 id → 名字（负责人、成员类型的属性） */
+  users: Record<string, string>;
   columns: TableColumn[];
   rows: ObjectRow[];
   sort: SortState;
@@ -671,7 +709,7 @@ function ObjectTable({
               >
                 {columns.map((c) => (
                   <td key={c.name} data-user-content className={cn("max-w-72 px-3 py-2 align-top", alignRight(c.type) && "text-right tabular-nums")}>
-                    <Cell col={c} value={r[c.name]} users={{}} />
+                    <Cell col={c} value={r[c.name]} users={users} />
                   </td>
                 ))}
               </tr>

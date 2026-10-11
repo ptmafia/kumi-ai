@@ -18,7 +18,7 @@ import { typeOrFail } from "./objects.ts";
 import { linksOf } from "./links.ts";
 import { violators } from "./constraints.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
-import { attachOwners } from "./owners.ts";
+import { attachOwnersForUi } from "./owners.ts";
 import { computeMetric } from "./metrics.ts";
 import { loadRuntime } from "./runtime.ts";
 import { objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
@@ -137,7 +137,7 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
       signal: AbortSignal.timeout(60_000),
     });
     // 负责人（P1 N2）：每行带 owner 与出处
-    await attachOwners(ctx, rt, type, live.rows);
+    await attachOwnersForUi(ctx, rt, type, live.rows);
     h.send(res, live);
     return true;
   }

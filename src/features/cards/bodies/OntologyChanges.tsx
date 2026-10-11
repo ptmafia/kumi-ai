@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
-import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData, type OwnerPreview, type SegmentPreview } from "../../../../shared/ontology/changes";
 import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PERIOD_OPTIONS } from "@/features/ontology/metricsModel";
@@ -39,6 +39,7 @@ export function OntologyChangesView({ data, args, editing, onArgs, actions }: { 
       <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
       {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{t("只新增的已自动应用为 v{v}，Agent 马上能用；其余写进了草稿", { v: data.saved!.autoApplied!.v })}</p>}
       {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} args={args} editing={editing} onArgs={onArgs} />)}
+      {data.owners?.map((p) => <OwnerBlock key={p.type} p={p} />)}
       {data.groups.map((g) => (
         <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
       ))}
@@ -115,6 +116,51 @@ function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: 
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * 负责人（P1 N2）：改完以后负责人怎么定（几句）、新规则会归给谁（「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」与前几个）、
+ * 已经有负责人所以不变的个数、负责人会变的对象。删除负责人时只写会变的对象。
+ */
+function OwnerBlock({ p }: { p: OwnerPreview }) {
+  return (
+    <section data-owner-preview={p.type} aria-label={t("「{type}」的负责人", { type: p.typeTitle })} className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 p-3">
+      <p className="m-0 text-ui font-semibold break-words text-ink">
+        {t("「{type}」的负责人", { type: p.typeTitle })}
+      </p>
+      {p.rules.map((r, i) => (
+        <div key={i} className="flex min-w-0 flex-col gap-0.5">
+          <p className="m-0 text-ui break-words text-ink" data-user-content>
+            {r.sentence}
+          </p>
+          {r.sample.length > 0 && (
+            <p className="m-0 text-caption break-words text-ink-2" data-user-content>
+              {r.count > r.sample.length ? t("{names}……", { names: r.sample.join(t("list::、")) }) : r.sample.join(t("list::、"))}
+            </p>
+          )}
+        </div>
+      ))}
+      {p.kept > 0 && <p className="m-0 text-caption break-words text-ink-3">{t("另有 {n} 个已经有负责人（手动指定或跟着所属的对象），不变", { n: p.kept })}</p>}
+      {!p.rules.length && p.lines.length > 0 && (
+        <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-ui text-ink-2">
+          {p.lines.map((l, i) => (
+            <li key={i} data-user-content className="break-words">
+              {l}
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.error ? (
+        <p className="m-0 text-caption break-words text-warn-fg">{t("现在算不了：{reason}", { reason: p.error })}</p>
+      ) : !p.rules.length && p.changed > 0 ? (
+        <p className="m-0 text-caption break-words text-ink-2">
+          {t("{n} 个对象的负责人会变：", { n: p.changed })}
+          <span data-user-content>{p.changed > p.changedSample.length ? t("{names}……", { names: p.changedSample.join(t("list::、")) }) : p.changedSample.join(t("list::、"))}</span>
+        </p>
+      ) : null}
+      {p.truncated && <p className="m-0 text-caption text-ink-3">{t("只看了前 1,000 个")}</p>}
     </section>
   );
 }

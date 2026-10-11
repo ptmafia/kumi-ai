@@ -486,6 +486,29 @@ export type OntologyChangesData = {
   saved?: { autoApplied?: { v: number; count: number } };
   /** 确认卡：变更里的分群（P1 N1）——新增的「现在命中谁」，改 / 删的「有几条自动规则、几个应用在用它」 */
   segments?: SegmentPreview[];
+  /** 确认卡：变更里的负责人（P1 N2）——负责人怎么定、新规则会归给谁、哪些对象的负责人会变 */
+  owners?: OwnerPreview[];
+};
+
+/**
+ * 确认卡上一个类型的负责人变更（P1 N2）。文字都已按请求语言写好；名字是用户内容。
+ * rules：新加的规则，「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」与前几个对象；kept：规则命中、但已经有更靠前的负责人（不变）。
+ */
+export type OwnerPreview = {
+  arg?: number;
+  type: string;
+  typeTitle: string;
+  op: "add" | "update" | "remove";
+  /** 改完以后负责人怎么定（按取值顺序的几句） */
+  lines: string[];
+  rules: { sentence: string; count: number; sample: string[] }[];
+  kept: number;
+  /** 负责人会变的对象数与前几个「标题：原来 → 之后」 */
+  changed: number;
+  changedSample: string[];
+  truncated?: boolean;
+  /** 现在算不了（来源没连接……）：原因 */
+  error?: string;
 };
 
 /** 确认卡上一个分群：arg 是提交里的序号（阈值、期间改回参数用）；sample 是前几个对象的标题（用户内容） */

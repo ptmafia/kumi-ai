@@ -178,6 +178,20 @@ export async function attachOwners(ctx: Context, rt: AnyRuntime, type: string, r
   return info;
 }
 
+/** 界面用：attachOwners 之后再写上负责人的名字（_ownerName）与是否已离开（_ownerLeft） */
+export async function attachOwnersForUi(ctx: Context, rt: AnyRuntime, type: string, rows: Row[]): Promise<void> {
+  const info = await attachOwners(ctx, rt, type, rows);
+  if (!info.size) return;
+  const names = await memberNames(ctx, [...info.values()].map((i) => i.userId));
+  for (const r of rows) {
+    const id = info.get(String(r._oid))?.userId;
+    if (!id) continue;
+    const n = names.get(id);
+    r._ownerName = n?.name ?? id;
+    if (n?.left) r._ownerLeft = true;
+  }
+}
+
 /** 按负责人条件筛（内存）：先算负责人再筛；行里写上 owner */
 export async function filterByOwner<R extends Row>(ctx: Context, rt: AnyRuntime, type: string, rows: R[], conds: OwnerCond[]): Promise<R[]> {
   if (!conds.length) return rows;

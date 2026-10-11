@@ -18,7 +18,7 @@ import { scanRaw } from "../engine/tables/query.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } from "./catalog.ts";
 import { assertPiiQuery, deleteObject, extensionProps, getObject, insertObject, queryObjects, scenarioOrFail, storedQuery, typeOrFail, updateObject } from "./objects.ts";
-import { attachOwners, setOwner } from "./owners.ts";
+import { attachOwnersForUi, setOwner } from "./owners.ts";
 import { link, linkOrFail, linksOf, unlink } from "./links.ts";
 import { columnTypeOf } from "./target.ts";
 import { segmentMembersCached, segmentWhere } from "./segments.ts";
@@ -111,7 +111,7 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
         q.where = { ...(q.where ?? {}), ...segmentWhere(r) };
       }
       const page = await queryObjects(ctx, rt, type, { ...q, scenario: scenarioRef });
-      await attachOwners(ctx, rt, type, page.rows);
+      await attachOwnersForUi(ctx, rt, type, page.rows);
       h.send(res, page);
       return true;
     }
@@ -157,7 +157,7 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
         await readable(ctx, cat, type, scenarioRef);
         const o = await getObject(ctx, rt, oid, { scenario: scenarioRef });
         if (!o || o._type !== type) fail(404, "找不到这个实例", undefined, { code: "object_not_found" });
-        await attachOwners(ctx, rt, type, [o]);
+        await attachOwnersForUi(ctx, rt, type, [o]);
         h.send(res, o);
         return true;
       }

@@ -375,6 +375,7 @@ export function OntologyDetailPage({
               type={type}
               oid={oid}
               segment={segment}
+              me={data.user.id}
               onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type) || (o.type === type && o.segment !== segment))}
               onGoTypes={() => setTab("types")}
               onImportData={onImportData}

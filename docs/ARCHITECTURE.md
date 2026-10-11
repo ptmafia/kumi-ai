@@ -307,6 +307,17 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **读取时规范化**（`shared/ontology/upgrade.ts`，真实模型走查 9 阻断 1）：发布检查后来加了必填字段，早先发布的条目缺这些字段会挡住整个共享核心。所有读定义的地方（资产编解码 `server/assets/codecs.ts` 的草稿与已发布、`publish.ts` / `runtime.ts` / `defs.ts` / `runtime-cache.ts` 直接读库的，统一用 `parseStoredDef`）都过 `upgradeDef`：指标缺 `grains` → 日 / 周 / 月，缺 `perspective` → `ours`，缺 `format` → 按单位推断（有币种或金额属性 → 金额，比率 → 百分比，其余数字），缺 `timezone` / `currency` 按本体设置；约束有 `check` 的补 `severity: "warn"` 和提示语；旧写法 `type: "note"` → 说明，`type: "exclusion"` 带能在作用类型上解析的条件 → 给那个类型上的度量加 `filter: "!(条件)"`（已写过同一条件不重复）并留一条说明，转不了的 → 说明并标 `legacy: true`，发布检查给提醒 `legacy_constraint`（「旧写法的规则……待处理」），不挡发布。已经合规的条目原样返回（同一个对象），草稿与已发布按同一规则规范化，不会冒出假变更；下次发布按新形状写回。新指标保存时（`completeChange`）口径、格式能确定的也补上，不拿来问用户。约束可以写 `title`（给人看的短名字）：确认卡上没名字时显示「（未命名约束）」并给「起个名字」入口，短提示语（不超过 24 字、一句话）才直接当名字。界面兜底（`src/features/ontology/readable.ts`）：约束页签的句子标题优先（`constraintText` 的 `rule` 是从表达式翻出来的规则，写在标题下面）；`constraintProblem` 认出缺 `on` / `check` / `severity` / `message` 的约束（例如没经过 `upgradeDef` 直接传进来的定义），降级显示并给「交给构建助手修正」（`constraintFixPrefill`）；`legacy` 说明标「旧写法，待处理」，同样给修正入口（`legacyGuidanceFixPrefill`）。确认卡的字段值写业务话（`changeRows` 的 `words`：维度写标题「达人 · 平台」，粒度 / 口径 / 格式 / 违反时 / 对应方式写成「按日」「我方口径」「金额」……）。
 - **待处理数**：`pendingOverview`——要人处理的变更（Agent 提出、必须评审还没通过的——与发布门槛 `blocking` 同一条；要所有者同意、被退回、检查变化放进草稿待处理的；人自己套模板、导入、手改的不算，计划 M2-9）加上检查变化里不带变更的发现；资产摘要的 `pending`（总览核心卡「待处理 N 项」）与概览「待处理」是同一个数。
 
+## 计费
+
+计费（[设计](superpowers/specs/2026-10-11-billing-design.md)、[计划](superpowers/plans/2026-10-11-billing.md)）：工作空间套餐 + 编辑者席位 + 每月积分池 + 加购积分；Kumi 模型（平台托管）的调用与平台托管沙箱的分钟扣积分，自带 Key 的模型调用只记用量不扣。
+
+- **共享契约**（`shared/billing/`，前后端共用、不引用 `server/`）：`types.ts`（类型与常量：`CREDIT_MILLI`、透支比例、试用天数、免费邮箱域名……）、`plans.ts`（套餐目录 `PLANS`，键 `id@版本`，当前版本 `2026-10`；价格只写在这里，最小货币单位；权益 `Entitlements`，`internal` 的配额为 null = 用环境变量现值）、`models.ts`（Kumi 模型目录：区域、档位、上游、四类单价〔微美元 / 百万 tokens〕；上游 Key 的环境变量名）、`credits.ts`（成本 → 毫积分的整数折算、显示取整、透支上限）、`errors.ts`（402 错误码）、`terms.ts`（三语术语）。
+- **单位**：积分在库里与计算里一律是毫积分整数，界面向上取整到 1 积分；成本是微美元；金额是分 / 円 / cent。显示只走 `src/features/billing/format.ts`。
+- **服务端**（`server/billing/`）：`region.ts`（`KUMI_REGION`、默认币种、`KUMI_BILLING_DEFAULT_PLAN`：未设置时生产 `trial`、其他 `internal`）、`subscriptions.ts`（订阅与权益）、`meter.ts`（计量）、`credits.ts`（积分池）、`tick.ts`（每小时一次的状态检查，步骤用 `registerBillingStep` 登记）、`channels/`（收款渠道）、`routes.ts`（`/api/billing*`、`/api/usage*`、`/api/admin/billing*` 的入口，挂在 `server/api.ts`）。批 0 只有导出桩：`entitlements()` 返回「内部」套餐的权益、`canStart()` 放行，现有行为不变。
+- **402**：`fail(402, "<中文>", params, { code })`，`code` 是 `plan_required / credits_exhausted / seat_required / payment_overdue / models_paused` 之一；前端交给 `useUpgradePrompt()`（`src/features/billing/`）统一处理，不在各功能页单独放升级入口。
+- **界面入口**：工作空间设置多「套餐与账单」（仅所有者）与「用量」（所有角色，非所有者只看自己），平台管理多「订阅」；通知种类 `billing`（点开去「套餐与账单」）；运行保护的收尾原因多 `credits`（「积分已用完，这一轮请 Agent 先写出总结」）。
+- **已有工作空间**：迁移 `1758000050000-Billing` 给每个补一行「内部」套餐的订阅与余额（不计费、不设限）。
+
 ## 国际化
 
 界面、服务端错误与新工作空间的示例内容支持简体中文（源语言）、English、日本語（[设计](superpowers/specs/2026-10-07-i18n-design.md)）。
@@ -327,6 +338,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_pages / asset_files / asset_apps / asset_messages | 页面正文、文件元数据、已发布应用、存下来的消息 |
 | asset_tables / table_rows | 应用的数据表（按应用 × 表名 × 用户 / 共享；表名为空是键值存储；`schema` 是当前生效的表结构）与行（`value` 是行的 JSON，索引列另写槽位 t / n / u，见 [DATABASE.md](DATABASE.md) §5） |
 | asset_ontologies / onto_* | 本体：定义（草稿 / 已发布）与发布快照 `onto_versions`；实例 `onto_objects`（槽位 t / n / d / u）、关系 `onto_links`、场景扩展值 `onto_extensions`、实例历史、约束违反；ID 映射、同步、同意等 6 张表 P1 才用，见 [DATABASE.md](DATABASE.md) §5「本体的表」 |
+| billing_subscriptions / credit_balances / credit_grants / credit_ledger / usage_events / model_prices / billing_invoices / trial_claims | 计费：每个工作空间一行订阅与余额、积分发放与流水、用量明细、模型目录价、账单、试用判定键；单位全是整数（毫积分 / 微美元 / 最小货币单位），见「计费」与 [DATABASE.md](DATABASE.md) §5「计费的表」 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |

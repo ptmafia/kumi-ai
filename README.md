@@ -347,7 +347,7 @@ npm run build
 npm run smoke
 ```
 
-真实协议适配用本地 HTTP 测试服务验证，不使用用户的模型密钥，也不向实际业务平台发请求。`npm run walkthrough` 等走查脚本用浏览器把界面走一遍，启动的服务不读 `.env`（`KUMI_SKIP_DOTENV=1`）。
+真实协议适配用本地 HTTP 测试服务验证，不使用用户的模型密钥，也不向实际业务平台发请求。`npm run walkthrough` 等走查脚本用浏览器把界面走一遍，启动的服务不读 `.env`（`KUMI_SKIP_DOTENV=1`）。本体的走查见第 3 节「本体」末尾；`scripts/ontology-p1-ux-count.mjs` 数本体界面的入口、区块与控件，和计划的「交互不变复杂」表对不上时退出码 1。
 
 主要代码：
 
@@ -361,6 +361,7 @@ npm run smoke
 | `server/assets/` | 资产库：权限、目录、分享、链接、通知、所有权 |
 | `server/integrations/` | 系统集成：定义校验、凭据、OAuth、调用引擎、发布检查、构建助手 |
 | `server/evals/` | 评估：指标、deepeval 评判、运行记录、队列、报告 |
+| `server/ontology/`、`shared/ontology/` | 本体：定义与校验、发布、实例与实时查询、指标、构建助手工具、变更与评审、分群、负责人、动作（含写广告平台与主管评审）、自动规则、使用缺口、改前改后 |
 | `server/db/` | TypeORM 数据源、实体、迁移 |
 | `sandbox/` | 执行服务实现（Cloudflare 桥接、E2B、本机开发）与应用分发 Worker |
 | `tests/` | 测试 |

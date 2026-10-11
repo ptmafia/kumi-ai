@@ -369,7 +369,7 @@ try {
       await page.locator('[data-ontology-compare="done"]').waitFor({ timeout: 20000 });
       const line = await page.locator("[data-ontology-compare]").first().innerText();
       if (lang === "en" && !/Before \/ after: 1 better · 0 worse · 1 regressed/.test(line)) errors.push(`[en] 一行结果：${line}`);
-      if (lang === "ja" && !/変更前後：改善 1 件/.test(line)) errors.push(`[ja] 一行结果：${line}`);
+      if (lang === "ja" && !/変更前後の比較：改善 1 件 · 悪化 0 件 · 重大な劣化 1 件/.test(line)) errors.push(`[ja] 一行结果：${line}`);
       if (lang === "en") {
         const han = await hanOutsideUser("[data-ontology-compare]");
         if (han.length) errors.push(`[en] 变更前后里有汉字：${han.join(" | ")}`);

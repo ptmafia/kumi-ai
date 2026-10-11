@@ -1179,6 +1179,75 @@ try {
       await useWorkspace(setup.workspaceId);
     });
   }
+
+  // =========================== 三语术语页（docs/research/2026-10-11-ontology-terminology.md）===========================
+  // 本体总览、新建场景本体、类型页签与抽屉、关系表、规则与指令：新词在、旧词不在
+  const OLD = { zh: /共享核心|核心类型|也叫|约束|实例/, en: /Shared core|shared core|Link types|Constraints|Guidance|Also called/, ja: /共有コア|コアのタイプ|制約|ガイダンス|別名/ };
+  const noOld = async (where) => {
+    const text = await page.locator("main").innerText().catch(() => "");
+    const dlg = await page.locator('[role="dialog"]').allInnerTexts().catch(() => []);
+    const m = (text + "\n" + dlg.join("\n")).match(OLD[LANG]);
+    if (m) errors.push(`[${LANG} 术语 ${where}] 还有旧词「${m[0]}」`);
+  };
+  for (const lang of ["zh", "en", "ja"]) {
+    LANG = lang;
+    await page.evaluate(async (l) => {
+      await fetch("/api/auth/locale", { method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ locale: l }) });
+      localStorage.setItem("kumi-locale", l);
+    }, lang);
+    await step("术语：本体总览与新建场景本体", async () => {
+      await page.goto(base + "/#/ontology");
+      await page.reload();
+      await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
+      await noOld("总览");
+      await allViewports("TERM1-本体总览");
+      await page.getByRole("button", { name: T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成") }).first().click();
+      await page.locator('[role="dialog"]').waitFor({ timeout: 5000 });
+      await noOld("新建场景本体");
+      await allViewports("TERM2-新建场景本体");
+      await page.keyboard.press("Escape");
+    });
+    await step("术语：类型、关系、规则与指令", async () => {
+      await page.goto(base + "/#/ontology/core");
+      await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
+      await page.locator('[data-ontology-tab="types"]').click();
+      await page.locator("[data-ontology-type]").first().waitFor({ timeout: 10000 });
+      await noOld("类型页签");
+      await allViewports("TERM3-类型页签");
+      await page.locator("[data-ontology-type]").first().click();
+      await page.locator("[data-ontology-type-drawer]").waitFor({ timeout: 10000 });
+      await noOld("类型抽屉");
+      await allViewports("TERM4-类型抽屉");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await page.locator('[data-ontology-tab="links"]').click();
+      await page.getByRole("radio", { name: T("表", "Table", "表") }).click();
+      await noOld("关系");
+      await allViewports("TERM5-关系");
+      const tab = await page.locator('[data-ontology-tab="constraints"]').innerText();
+      if (!tab.trim().startsWith(T("规则与指令", "Rules & instructions", "ルールと指示"))) errors.push(`[${LANG} 术语] 页签名不对：${tab}`);
+      await page.locator('[data-ontology-tab="constraints"]').click();
+      await page.locator('[aria-label="' + T("验证规则", "Validation rules", "入力規則") + '"]').first().waitFor({ timeout: 10000 });
+      await noOld("规则与指令");
+      await allViewports("TERM6-验证规则");
+      await allViewports("TERM7-AI指令", async () => page.getByRole("heading", { name: T("AI 指令", "AI instructions", "AI 指示") }).first().scrollIntoViewIfNeeded().catch(() => {}));
+    });
+    await step("术语：发布对话框（?open=publish）", async () => {
+      await page.goto(base + "/#/ontology");
+      await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
+      await page.goto(base + "/#/ontology/core?open=publish");
+      await page.locator("[data-ontology-publish-headline]").waitFor({ timeout: 30000 });
+      await noOld("发布对话框");
+      // 发布检查的问题句里插着用户写的类型名（中文），英文的汉字检查不适用：只截图
+      for (const v of VIEWPORTS) {
+        await page.setViewportSize({ width: v.width, height: v.height });
+        await page.waitForTimeout(300);
+        await shot(`TERM8-发布对话框-${v.name}`);
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.keyboard.press("Escape");
+    });
+  }
 } finally {
   await browser?.close();
   server.kill();

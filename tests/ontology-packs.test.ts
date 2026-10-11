@@ -354,3 +354,29 @@ test("合并进已有核心：不改用户写的标题和说明、已有指标�
   // 再合并一次同一个包：没有变更
   assert.deepEqual(mergeFragment(merged, frag("google_ads")), []);
 });
+
+test("集成动作（P1 N3）：两个广告包各带暂停 / 恢复 / 调整日预算，绑定自己平台的标准写动作；合并后同名动作带两个平台的绑定、过校验；反向动作互指；默认不能自动执行", () => {
+  for (const p of ["meta", "google_ads"] as const) {
+    const d = frag(p);
+    assert.deepEqual(d.actions.map((a) => a.name), ["pause_campaign", "resume_campaign", "adjust_campaign_budget"]);
+    for (const a of d.actions) {
+      assert.equal(a.kind, "integration");
+      assert.equal(a.automatable, false);
+      assert.deepEqual(a.integration!.map((b) => b.when), [`platform == '${p}'`]);
+      assert.ok(a.integration!.every((b) => b.standard.startsWith(`${p}.`)));
+    }
+  }
+  const merged = mergeDefs(mergeDefs(emptyDef(), frag("meta")), frag("google_ads"));
+  const by = (n: string) => merged.actions.find((a) => a.name === n)!;
+  assert.deepEqual(by("pause_campaign").integration!.map((b) => b.standard), ["meta.update_campaign_status", "google_ads.mutate_campaign_status"]);
+  assert.deepEqual(by("adjust_campaign_budget").integration!.map((b) => b.standard), ["meta.update_campaign_budget", "google_ads.mutate_campaign_budget"]);
+  assert.equal(by("pause_campaign").inverse, "resume_campaign");
+  assert.equal(by("resume_campaign").inverse, "pause_campaign");
+  assert.equal(by("adjust_campaign_budget").approval!.note, "调整超过 20% 时先请你确认");
+  const budget = (by("adjust_campaign_budget").parameters.properties as Record<string, { minimum?: number; maximum?: number }>).daily_budget;
+  assert.ok(budget.minimum! > 0 && budget.maximum! > budget.minimum!);
+  const issues = validate(merged).filter((i) => i.path.startsWith("actions"));
+  assert.deepEqual(issues, []);
+  // 再合并一次不重复绑定
+  assert.equal(mergeDefs(merged, frag("meta")).actions.find((a) => a.name === "pause_campaign")!.integration!.length, 2);
+});

@@ -525,7 +525,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     }
   };
   // 服务端的工具标签是运行时写的中文：认得的工具确认卡标题按界面语言用步骤名（labels.ts，N9a-2）
-  const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label);
+  const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label, a.preview);
   const approvalView = (a: PendingApproval): ApprovalView => ({
     ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,

@@ -2,7 +2,7 @@
 // 按状态给出唯一的主按钮（检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），其余是次要按钮。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askableQuestions, connectPrefill, fixPrefill, gapItems, heroPlan, readinessLine } from "../src/features/ontology/overviewModel.ts";
+import { askableQuestions, connectPrefill, fixPrefill, gapItems, heroPlan, readinessLine, withData } from "../src/features/ontology/overviewModel.ts";
 import type { DataAccessItem } from "../src/features/ontology/templateModel.ts";
 
 const item = (o: Partial<DataAccessItem>): DataAccessItem => ({ key: "platform:shopify", kind: "platform", platform: "shopify", label: "Shopify", status: "missing_integration", next: null, questions: [], later: [], ...o });
@@ -65,6 +65,15 @@ test("有 Agent 提出、还没通过的修改拦着发布：主按钮先去处�
   assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 0, blocking: 0 }), { primary: "publish", secondary: ["assistant"] });
 });
 
+test("能回答几道和「还缺什么」用同一个口径：定义上能答、但还没数据的题不算现在能回答（走查 8：「15 道能回答」又说「还缺合作，接上后多回答 11 道」）", () => {
+  const answerable = ["双 11 各渠道 ROAS（平台口径）", "上周各渠道花了多少钱？", "这批新客的复购怎么样？"];
+  // upload 那一项的题定义上能答、还没数据；shopify 那一项里只有一道是现在定义上能答的
+  assert.deepEqual(withData({ a: 3, total: 5 }, answerable, [upload, shopify]), { a: 1, total: 5 });
+  assert.deepEqual(withData({ a: 3, total: 5 }, answerable, []), { a: 3, total: 5 });
+  assert.equal(withData(null, answerable, [upload]), null);
+  // 读不到基准问题列表时不改
+  assert.deepEqual(withData({ a: 3, total: 5 }, undefined, [upload]), { a: 3, total: 5 });
+});
 test("「还不能发布」交给构建助手处理：预填写清是哪套本体、问题清单（去重，最多 12 条，其余写还有几条）", () => {
   const text = fixPrefill("共享核心", ["还没有「达人」这类数据", "还没有「达人」这类数据", "指标「单次互动成本」没写时区"]);
   assert.match(text, /^共享核心还不能发布/);

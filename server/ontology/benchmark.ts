@@ -17,13 +17,13 @@ import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from ".
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
-import { answerability, BENCHMARK_GATE, BENCHMARK_MAX, dedupeCases, pickDiverse, ratePct, type Answerability, type BenchmarkOrigin, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { answerability, benchmarkKey, resolveRef, BENCHMARK_GATE, BENCHMARK_MAX, dedupeCases, pickDiverse, ratePct, type Answerability, type BenchmarkOrigin, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
 import { mergeDefs } from "../../shared/ontology/merge.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { PACKS, packSettingDefaults } from "./packs/index.ts";
 import { templateCore, templateOf, type MarketingTemplate } from "./templates/index.ts";
-import { isMetricReuse, emptyDef, type Layer, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { isMetricReuse, emptyDef, ONTO_NAME, type Layer, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { NameScope } from "../../shared/ontology/names.ts";
 import { coreRow, getOntology, ontologyData, patchOntology, publishedOf } from "./defs.ts";
 import { MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON, metricAvailability, registerPublishCheck, type PublishCheckInput } from "./publish.ts";
@@ -254,6 +254,33 @@ export async function ensureBenchmarkSet(ctx: Context, ref: string, locale: Loca
   return set.id;
 }
 
+/**
+ * 保存前把题目里的引用换成名字（写了标题、同义词的按草稿解析）；解析不了、模板里也没有的列出来（给模型的改法）。
+ * 接入平台后才有的类型 / 指标（platformFor 认得）照样保存。
+ */
+export async function normalizeBenchmarkRefs<T extends { input: string; ontologyRefs?: { types: string[]; metrics: string[] } }>(ctx: Context, ref: string, cases: T[]): Promise<{ cases: T[]; problems: string[] }> {
+  const l = await load(ctx, ref, true, "edit");
+  const scope: NameScope = { layer: l.layer, slug: l.slug, core: l.core };
+  const hints = refHints(l.def, scope);
+  const problems: string[] = [];
+  const types = l.def.types.map((t) => `${t.name}（${t.title}）`).join("、") || "还没有";
+  const metrics = (l.def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).map((m) => `${m.name}（${m.title}）`).join("、") || "还没有";
+  const out = cases.map((c) => {
+    if (!c.ontologyRefs) return c;
+    const fix = (kind: "type" | "metric", xs: string[]) =>
+      xs.map((x) => {
+        const r = resolveRef(l.def, scope, x, kind);
+        if (r) return r;
+        // 写的是合法名字（还没定义的指标 cac、还没接的平台类型）照样保存，可答性里会写缺什么；写的不是名字又对不上标题的是引用写错了
+        if (!ONTO_NAME.test(x.includes(".") ? x.slice(x.indexOf(".") + 1) : x) && !hints.platformFor?.(kind, x) && !hints.labelFor?.(kind, x))
+          problems.push(`「${c.input}」的${kind === "type" ? "类型" : "指标"}「${x}」找不到：写${kind === "type" ? `类型名，现有 ${types}` : `指标名，现有 ${metrics}；还没定义的指标先用 save_ontology 加上`}`);
+        return x;
+      });
+    return { ...c, ontologyRefs: { types: fix("type", c.ontologyRefs.types), metrics: fix("metric", c.ontologyRefs.metrics) } };
+  });
+  return { cases: out, problems };
+}
+
 /** 保存基准问题的结果：removedDuplicates = 去掉的重复题数；dropped = 超过 BENCHMARK_MAX 时没进的题（题目原文） */
 export type SaveBenchmarkResult = { setId: string; count: number; removedDuplicates: number; dropped: string[] };
 
@@ -286,6 +313,51 @@ export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: u
     removedDuplicates: removed.length,
     dropped: kept.filter((c) => !chosen.has(c)).map((c) => String(c.input ?? "")),
   };
+}
+
+type StoredCase = { id?: string; input: string } & Record<string, unknown>;
+/** 同一句话：和写入时去重同一个键（benchmarkKey：NFKC、大小写、空白、句末标点） */
+const sameQuestion = (a: string, b: string) => benchmarkKey(a) === benchmarkKey(b);
+
+/**
+ * 这次保存会怎样（真实模型走查 9：同一套题被整套替换了三次，达人 15 → 门店 12 → B2B 10 → 社群 12）：
+ * 默认追加——同 id 或同一句话的题更新，其余加在后面，已有的题不动；replace 才整套替换（不在这次里的删掉）；remove 删掉指定的题（id 或原话）。
+ * 返回合并后的整套题与「会删掉哪些」（有要删的就要用户确认，确认卡写明会删掉几道）。
+ */
+export function mergeBenchmarkCases(existing: StoredCase[], incoming: StoredCase[], o: { replace?: boolean; remove?: string[] } = {}): { cases: StoredCase[]; removed: StoredCase[]; added: number; updated: number } {
+  const out = existing.map((c) => ({ ...c }));
+  const touched = new Set<number>();
+  let added = 0;
+  let updated = 0;
+  for (const q of incoming) {
+    const i = out.findIndex((c, k) => !touched.has(k) && ((q.id && c.id === q.id) || sameQuestion(c.input, q.input)));
+    if (i >= 0) {
+      out[i] = { ...q, ...(out[i].id ? { id: out[i].id } : {}) };
+      touched.add(i);
+      updated++;
+    } else {
+      out.push({ ...q });
+      touched.add(out.length - 1);
+      added++;
+    }
+  }
+  const drop = new Set<number>();
+  if (o.replace) out.forEach((_, k) => !touched.has(k) && drop.add(k));
+  for (const r of o.remove ?? []) out.forEach((c, k) => (c.id === r || sameQuestion(c.input, r)) && drop.add(k));
+  return { cases: out.filter((_, k) => !drop.has(k)), removed: out.filter((_, k) => drop.has(k)), added, updated };
+}
+
+/** 一个本体的基准问题评估集里现在的题（还没有评估集时空） */
+export async function storedBenchmarkCases(ctx: Context, ref: string): Promise<{ id: string; name: string; cases: StoredCase[] }> {
+  const a = await getOntology(ctx, ref, { need: "view" });
+  const setId = ontologyData(a).settings?.benchmarkSetId ?? null;
+  if (!setId) return { id: a.id, name: a.name, cases: [] };
+  try {
+    const set = await getAsset(ctx, setId, { kinds: ["evalset"] });
+    return { id: a.id, name: a.name, cases: ((set.data as { cases?: StoredCase[] }).cases ?? []).filter((c) => c && typeof c.input === "string") };
+  } catch {
+    return { id: a.id, name: a.name, cases: [] };
+  }
 }
 
 /**

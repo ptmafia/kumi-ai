@@ -5,7 +5,9 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
+import type { AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
+import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
+import { msg } from "../../../shared/i18n/index.ts";
 import { joinList, t } from "@/lib/i18n";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
@@ -13,8 +15,9 @@ import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
 /** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
-/** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」 */
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string };
+/** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」；
+ *  warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string; warnings?: string[] };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -78,8 +81,21 @@ function secretHeadersFact(list: unknown): string {
   return names.length ? t("另需填写请求头：{list}", { list: joinList(names) }) : "";
 }
 
-const actionText = (a: Partial<IntegrationAction>) =>
+const actionText = (a: Pick<Partial<IntegrationAction>, "title" | "name" | "effect">) =>
   t("{title}（{effect}）", { title: str(a.title) || str(a.name), effect: a.effect === "write" ? t("会修改数据") : t("只读") });
+
+/** 系统集成动作改了哪一项（save_integration 确认卡「修改动作：读取广告数据（改了地址、参数）」） */
+const ACTION_FIELD_LABEL: Record<IntegrationActionField, string> = {
+  title: msg("名称"),
+  description: msg("说明"),
+  method: msg("请求方式"),
+  path: msg("地址"),
+  input: msg("参数"),
+  query: msg("查询参数"),
+  effect: msg("读写"),
+  approval: msg("确认要求"),
+  preview: msg("预览"),
+};
 
 type Integration = Resource<IntegrationConfig>;
 const integrationsOf = (resources: Resource[]) => resources.filter((r): r is Integration => r.kind === "integration");
@@ -151,26 +167,48 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     if (a.replace_existing === true) facts.push(t("覆盖同名技能（保留版本历史）"));
     return { title: name ? t("创建技能「{name}」", { name }) : t("创建技能"), facts, code: [] };
   },
-  save_integration: (a) => {
+  save_integration: (a, _resources, preview) => {
     const actions = Array.isArray(a.actions) ? (a.actions as unknown[]).filter(isObj) : [];
     const name = str(a.name) || str(a.slug);
     const n = actions.length;
-    const title = str(a.id)
-      ? n === 1
-        ? t("更新系统集成「{name}」：1 个动作", { name })
-        : t("更新系统集成「{name}」：{n} 个动作", { name, n })
+    // 服务端的预览（server/integrations/save-preview.ts）：新建还是更新哪个已有集成、动作改了什么、被删的动作谁在用
+    const p = preview?.component === "integration_save" ? (preview.data as unknown as IntegrationSavePreviewData) : null;
+    const update = p ? p.mode === "update" : !!str(a.id);
+    const current = p?.current?.name || name;
+    const title = update
+      ? t("更新已有集成「{name}」", { name: current })
       : n === 1
-        ? t("保存系统集成「{name}」：1 个动作", { name })
-        : t("保存系统集成「{name}」：{n} 个动作", { name, n });
+        ? t("新建集成「{name}」：1 个动作", { name })
+        : t("新建集成「{name}」：{n} 个动作", { name, n });
     const host = hostOf(str(a.baseUrl));
+    const list = (xs: IntegrationActionBrief[]) => joinList(xs.map((x) => actionText(x)));
+    const actionFacts = !update || !p
+      ? [n ? t("动作：{list}", { list: joinList(actions.map((x) => actionText(x as Partial<IntegrationAction>))) }) : ""]
+      : [
+          p.added.length ? t("新增动作：{list}", { list: list(p.added) }) : "",
+          p.removed.length ? t("删除动作：{list}", { list: list(p.removed) }) : "",
+          p.renamed.length ? t("改了动作名：{list}", { list: joinList(p.renamed.map((r) => t("「{from}」→「{to}」", { from: r.from.name, to: r.to.name }))) }) : "",
+          p.changed.length ? t("修改动作：{list}", { list: joinList(p.changed.map((c) => t("{title}（改了{fields}）", { title: c.title, fields: joinList(c.fields.map((f) => t(ACTION_FIELD_LABEL[f]))) }))) }) : "",
+          !p.added.length && !p.removed.length && !p.renamed.length && !p.changed.length ? t("动作没有变化") : p.unchanged ? t("其余 {n} 个动作不变", { n: p.unchanged }) : "",
+        ];
     const facts = [
+      update && p?.current && p.name !== p.current.name ? t("改名为「{name}」", { name: p.name }) : "",
       host && t("连接到 {host}", { host }),
       authFact(a.auth, a.credentialScope, a.secretHeaders),
       secretHeadersFact(a.secretHeaders),
-      n ? t("动作：{list}", { list: joinList(actions.map((x) => actionText(x as Partial<IntegrationAction>))) }) : "",
-      a.status === "ready" ? t("标记为可用，Agent 可以使用") : "",
+      ...actionFacts,
+      update ? (p?.current?.status === "ready" ? t("这个集成已发布：保存后用它的 Agent 和应用马上按新的定义调用") : "") : t("新建的集成是草稿：要在集成详情里点「发布」后 Agent 和应用才能用"),
     ].filter(Boolean);
-    return { title, facts, code: [] };
+    // 被删除 / 改名的动作还有人在用：明显提醒（确认卡上的警示框）
+    const who = (u: IntegrationActionUsers) =>
+      joinList([...u.agents.map((x) => t("Agent「{name}」", { name: x })), ...u.apps.map((x) => t("应用「{name}」", { name: x })), ...u.ontologies.map((x) => t("本体「{name}」的数据来源", { name: x }))]);
+    const warnings = p
+      ? [
+          ...p.removed.filter((r) => hasUsers(r.users)).map((r) => t("要删除的动作「{action}」还在被使用：{who}。删掉后它们调用这个动作会失败。", { action: r.title, who: who(r.users!) })),
+          ...p.renamed.filter((r) => hasUsers(r.users)).map((r) => t("动作「{from}」改名为「{to}」：{who}还在用旧名字，改名后会找不到它。", { from: r.from.name, to: r.to.name, who: who(r.users!) })),
+        ]
+      : [];
+    return { title, facts, code: [], ...(warnings.length ? { warnings } : {}) };
   },
   test_integration: (a, resources) => {
     const r = findIntegration(resources, str(a.id));
@@ -191,6 +229,18 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   create_rule: (a, _r, preview) => ruleSummary(preview, a, "create"),
   update_rule: (a, _r, preview) => ruleSummary(preview, a, "update"),
   pause_rule: (a, _r, preview) => ruleSummary(preview, a, a.resume === true ? "resume" : "pause"),
+  save_benchmark_questions: (_a, _resources, preview) => {
+    // 只有会删掉已有的题时才要确认（server/ontology/checks.ts）：写明会删掉几道、是哪几道
+    const p = preview?.component === "benchmark_save" ? (preview.data as BenchmarkSavePreviewData) : null;
+    if (!p) return { title: t("保存基准问题"), facts: [], code: [] };
+    const facts = [
+      p.added ? t("新增 {n} 道", { n: p.added }) : "",
+      p.updated ? t("改 {n} 道", { n: p.updated }) : "",
+      t("保存后一共 {n} 道", { n: p.total }),
+      ...p.removed.slice(0, 20).map((q) => t("删掉：{question}", { question: q })),
+    ].filter(Boolean);
+    return { title: t("保存「{name}」的基准问题", { name: p.ontologyName }), facts, code: [], ...(p.removed.length ? { warnings: [t("会删掉 {n} 道已有的基准问题", { n: p.removed.length })] } : {}) };
+  },
   publish_app: (a, _resources, preview) => {
     const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });
     // 服务端的预览（server/engine/apps/publish-preview.ts）说清这次是新建还是更新哪个已有应用

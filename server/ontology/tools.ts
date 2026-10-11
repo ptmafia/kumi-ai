@@ -15,12 +15,12 @@ import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, type OntologyRuntime, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { loadRuntime, type OntologyRuntime, type RuntimeMeasure, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
 import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
-import { computeMetric, findMetric, type MetricResult } from "./metrics.ts";
+import { computeMetric, dimensionTitle, findMetric, type MetricResult } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -106,6 +106,7 @@ export async function loadAgentOntology(ctx: Context, cfg: Pick<AgentConfig, "on
 
 /** 指标的叫法（指标口径一致的核对用，shared/ontology/metric-consistency.ts）：全名、标题、同义词、口径；对照口径与变体换成全名 */
 export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
+  const measureFull = (m: { scope: string }, name: string) => (rt.measures.has(name) ? name : m.scope !== "core" && rt.measures.has(`${m.scope}.${name}`) ? `${m.scope}.${name}` : name);
   const full = (m: { scope: string }, name: string | undefined) => (!name ? undefined : rt.metrics.has(name) ? name : m.scope !== "core" && rt.metrics.has(`${m.scope}.${name}`) ? `${m.scope}.${name}` : name);
   return [...rt.metrics.values()].map((m) => ({
     name: m.name,
@@ -114,6 +115,10 @@ export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
     perspective: m.def.perspective,
     ...(m.def.counterpart ? { counterpart: full(m, m.def.counterpart) } : {}),
     ...(m.def.variantOf ? { variantOf: full(m, m.def.variantOf) } : {}),
+    // 用到的度量（全名）：比率结果里的分子分母和同一度量的简单指标对得上（度量和指标同名，走查 9）
+    ...(m.def.measure ? { measure: measureFull(m, m.def.measure) } : {}),
+    ...(m.def.numerator ? { numerator: measureFull(m, m.def.numerator) } : {}),
+    ...(m.def.denominator ? { denominator: measureFull(m, m.def.denominator) } : {}),
   }));
 }
 
@@ -174,7 +179,7 @@ export function nextText(next: LiveNext | undefined): string {
     case "build_integration":
       return zh("请用户用集成构建助手接入「{platform}」（在「连接与能力 → 系统集成」里新建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
     case "connect":
-      return zh("请用户打开 {url} 连接自己的账号，然后再问", { url: next.connectUrl });
+      return zh("把这个 Markdown 链接原样写给用户：[去连接账号]({url})（不要放进反引号），请用户连接自己的账号后再问", { url: next.connectUrl });
     case "add_actions":
       return zh("请用户让集成构建助手给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
     case "fix_integration":
@@ -364,6 +369,15 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
     }
     const d = m!.def;
     const measures = [d.measure, d.numerator, d.denominator].filter((x): x is string => !!x);
+    const ms = measures.map((n) => [...rt.measures.values()].find((x) => x.name === n || x.fullName === n)).filter((x): x is RuntimeMeasure => !!x);
+    const base = ms[0];
+    /** 度量带上标题：作用于的类型、属性、按哪个时间归属（回答里用标题，不用英文名） */
+    const withTitles = (x: RuntimeMeasure) => {
+      const ty = rt.types.get(x.onType);
+      const propTitle = (p: string | null | undefined) => (p ? (ty?.properties.find((q) => q.name === p)?.title ?? p) : undefined);
+      const time = x.time ?? ty?.timeProperty ?? null;
+      return { ...x, onTitle: ty?.title ?? x.onType, ...(x.property ? { propertyTitle: propTitle(x.property) } : {}), ...(time ? { timeTitle: propTitle(time) } : {}) };
+    };
     return {
       ontology: ontologyOf(m!.ontologyId),
       metric: {
@@ -375,8 +389,10 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
         ...(m!.scenarioTitle ? { scenarioTitle: m!.scenarioTitle } : {}),
         available: d.availability?.live !== false && !d.attribution,
         ...(d.availability?.reason ? { reason: zh(d.availability.reason) } : {}),
+        // 维度的标题：回答里写标题，不写英文名（走查 8：回答里出现 publish_date）
+        ...(d.dimensions?.length && base ? { dimensionTitles: Object.fromEntries(d.dimensions.map((x) => [x, dimensionTitle(rt, base.onType, x)])) } : {}),
       },
-      measures: measures.map((n) => [...rt.measures.values()].find((x) => x.name === n || x.fullName === n)).filter(Boolean),
+      measures: ms.map(withTitles),
     };
   }
   if (p.link) {

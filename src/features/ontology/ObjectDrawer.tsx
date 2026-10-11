@@ -537,7 +537,7 @@ function OwnerRow({ bt, row, people, me, canEdit, peerTitle, onChanged }: { bt: 
             disabled={busy}
             footer={
               via === "manual" && (canEdit || owner === me) ? (
-                <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => void change(null)}>
+                <Button variant="ghost" size="sm" onClick={() => void change(null)}>
                   {t("恢复默认（不再手动指定）")}
                 </Button>
               ) : undefined
@@ -587,7 +587,7 @@ function AliasRow({ oid }: { oid: string }) {
               {a.alias}
             </span>
             {a.canRemove && (
-              <button type="button" className="rounded-sm p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉别名「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
+              <button type="button" className="rounded-xs p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉别名「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
                 <X aria-hidden className="size-3.5" />
               </button>
             )}

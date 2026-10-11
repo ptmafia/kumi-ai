@@ -312,3 +312,23 @@ test("leaveGuard 的单例在 node 里（import.meta.env 为 undefined）可以�
   }
   assert.deepEqual(calls, []);
 });
+
+test("ConfirmDialog：描述是列表等块级内容时不套在 <p> 里（走查 8：同意书的 <ul> 在 <p> 里，React 报 <p> cannot contain a nested <ul>）", () => {
+  const html = renderToStaticMarkup(
+    h(
+      AlertDialog,
+      { open: true },
+      h(ConfirmDialogBody, {
+        title: "同意保存？",
+        description: h("ul", null, h("li", null, "含个人信息的列：邮箱")),
+        cancelLabel: "取消",
+        confirmLabel: "同意",
+        tone: "primary",
+        busy: false,
+        onConfirmClick() {},
+      }),
+    ),
+  );
+  assert.doesNotMatch(html, /<p[^>]*>\s*<ul/, html);
+  assert.match(html, /<ul><li>含个人信息的列：邮箱<\/li><\/ul>/);
+});

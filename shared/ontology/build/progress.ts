@@ -23,11 +23,35 @@ export const BUILD_STEPS: readonly string[] = [
 ];
 export const LAST_BUILD_STEP = BUILD_STEPS.length - 1;
 
+/**
+ * 从零搭建（没有模板）这条路自己的步骤（真实模型走查 8：长出类型那步显示成「第 3 步 · 取样」）。
+ * 第 0 步同样是「复用核心」；第 1–7 步对应开场白里说的 7 步。
+ */
+export const SCRATCH_STEPS: readonly string[] = [
+  msg("build-step::复用核心"),
+  msg("build-step::定范围"),
+  msg("build-step::数据从哪来"),
+  msg("build-step::长出类型"),
+  msg("build-step::找关系"),
+  msg("build-step::定指标"),
+  msg("build-step::基准问题"),
+  msg("build-step::检查与发布"),
+];
+export const LAST_SCRATCH_STEP = SCRATCH_STEPS.length - 1;
+export type BuildPath = "template" | "scratch";
+/** 从零搭建时模型按模板流程写了第 8–10 步：对到从零搭建的步骤 */
+const SCRATCH_FROM_TEMPLATE: Record<number, number> = { 8: 6, 9: 7, 10: 7 };
+const stepsOf = (path: BuildPath | undefined) => (path === "scratch" ? SCRATCH_STEPS : BUILD_STEPS);
+/** 模板流程的「回到第 N 步」（4 套模板、6 口径、8 基准问题、9 校验）在从零搭建里是第几步 */
+export const scratchStepOf = (templateStep: number): number => ({ 4: 3, 5: 4, 6: 5, 8: 6, 9: 7, 10: 7 })[templateStep] ?? templateStep;
+
 /** 一项要人定的决定：choice 是已经选的（没有 = 还没问）；pending = 用户选了「先按推荐，之后再看」 */
 export type BuildDecision = { id: string; title: string; choice?: string; recommended?: string; pending?: boolean; step?: number };
 
 export type BuildState = {
   step: number;
+  /** 哪条路：按模板（默认）/ 从零搭建；步骤名按路走 */
+  path?: BuildPath;
   decisions: BuildDecision[];
   /** 最近一次更新（毫秒）与在哪个会话里 */
   updatedAt?: number;
@@ -41,7 +65,8 @@ export function buildStateOf(raw: unknown): BuildState | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   const step = Number(o.step);
-  if (!Number.isInteger(step) || step < 0 || step > LAST_BUILD_STEP) return null;
+  const path: BuildPath | undefined = o.path === "scratch" ? "scratch" : o.path === "template" ? "template" : undefined;
+  if (!Number.isInteger(step) || step < 0 || step > (path === "scratch" ? LAST_SCRATCH_STEP : LAST_BUILD_STEP)) return null;
   const decisions: BuildDecision[] = [];
   for (const d of Array.isArray(o.decisions) ? o.decisions.slice(0, 100) : []) {
     if (!d || typeof d !== "object") continue;
@@ -54,11 +79,20 @@ export function buildStateOf(raw: unknown): BuildState | null {
     const s = Number(x.step);
     decisions.push({ id, title, ...(choice ? { choice } : {}), ...(recommended ? { recommended } : {}), ...(x.pending === true ? { pending: true } : {}), ...(Number.isInteger(s) && s >= 0 && s <= LAST_BUILD_STEP ? { step: s } : {}) });
   }
-  return { step, decisions, ...(typeof o.updatedAt === "number" ? { updatedAt: o.updatedAt } : {}), ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}) };
+  return { step, ...(path ? { path } : {}), decisions, ...(typeof o.updatedAt === "number" ? { updatedAt: o.updatedAt } : {}), ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}) };
 }
 
-/** 合并一次更新：决定按 id 覆盖或追加（模型可以只传这一批），步骤换成新的 */
-export function mergeBuildState(prev: BuildState | null, next: { step: number; decisions?: BuildDecision[] }, meta: { at: number; sessionId?: string }): BuildState {
+/**
+ * 合并一次更新：决定按 id 覆盖或追加（模型可以只传这一批），步骤换成新的。
+ * 换了路（模板 ↔ 从零搭建），或者在另一个会话里从第 0–1 步重新开始：进度清零，不沿用上一条路的决定（真实模型走查 8）。
+ * 从零搭建时模型按模板流程写了第 8–10 步，对到从零搭建的步骤。
+ */
+export function mergeBuildState(prev: BuildState | null, next: { step: number; decisions?: BuildDecision[]; path?: BuildPath }, meta: { at: number; sessionId?: string }): BuildState {
+  const path = next.path ?? prev?.path;
+  const restart = !!prev && ((!!next.path && (prev.path ?? "template") !== next.path) || (!!meta.sessionId && !!prev.sessionId && meta.sessionId !== prev.sessionId && next.step <= 1));
+  if (restart) prev = null;
+  const step = path === "scratch" && next.step > LAST_SCRATCH_STEP ? (SCRATCH_FROM_TEMPLATE[next.step] ?? LAST_SCRATCH_STEP) : next.step;
+  next = { ...next, step };
   const list = [...(prev?.decisions ?? [])];
   for (const d of next.decisions ?? []) {
     const i = list.findIndex((x) => x.id === d.id);
@@ -67,7 +101,38 @@ export function mergeBuildState(prev: BuildState | null, next: { step: number; d
     if (i >= 0) list[i] = merged;
     else list.push(merged);
   }
-  return buildStateOf({ step: next.step, decisions: list, updatedAt: meta.at, ...(meta.sessionId ? { sessionId: meta.sessionId } : {}) })!;
+  return buildStateOf({ step: next.step, ...(path ? { path } : {}), decisions: list, updatedAt: meta.at, ...(meta.sessionId ? { sessionId: meta.sessionId } : {}) })!;
+}
+
+/** 每个会话各自的进度最多留几份（按更新时间留最新的） */
+const SESSIONS_MAX = 12;
+
+/**
+ * 按会话取进度（真实模型走查 9：几个业务在不同会话里搭，进度只有一份、互相覆盖）：这个会话自己的那份；
+ * 没有（新会话说「接着完善」）就用最近一次的。
+ */
+export function sessionBuildState(raw: unknown, sessionId?: string): BuildState | null {
+  const own = sessionId ? (raw as { sessions?: Record<string, unknown> } | undefined)?.sessions?.[sessionId] : undefined;
+  return buildStateOf(own) ?? buildStateOf(raw);
+}
+
+/**
+ * 记一次进度：只改这个会话自己的那份（sessions[会话]），顶层留最近一次的（检查卡、发布检查读它）。
+ * 这个会话还没有记录时：第 2 步以后是接着上一次（新会话里「接着完善」），第 0–1 步从头开始。
+ */
+export function mergeSessionBuild(raw: Record<string, unknown> | undefined, next: { step: number; decisions?: BuildDecision[]; path?: BuildPath }, meta: { at: number; sessionId?: string }): { build: Record<string, unknown>; state: BuildState } {
+  const base = raw ?? {};
+  const sessions = { ...((base.sessions as Record<string, unknown> | undefined) ?? {}) };
+  const own = meta.sessionId ? buildStateOf(sessions[meta.sessionId]) : null;
+  const latest = buildStateOf(base);
+  const prev = own ?? (latest && (next.step > 1 || latest.sessionId === meta.sessionId) ? latest : null);
+  const state = mergeBuildState(prev, next, meta);
+  if (meta.sessionId) sessions[meta.sessionId] = state;
+  const kept = Object.entries(sessions)
+    .sort((a, b) => Number((b[1] as { updatedAt?: number })?.updatedAt ?? 0) - Number((a[1] as { updatedAt?: number })?.updatedAt ?? 0))
+    .slice(0, SESSIONS_MAX);
+  const { step: _s, path: _p, decisions: _d, updatedAt: _u, sessionId: _i, ...rest } = base;
+  return { build: { ...rest, ...state, sessions: Object.fromEntries(kept) }, state };
 }
 
 export type BuildSummary = { step: number; stepTitle: string; decided: number; total: number; pending: number; pendingTitles: string[] };
@@ -75,7 +140,7 @@ export type BuildSummary = { step: number; stepTitle: string; decided: number; t
 export function buildSummary(s: BuildState, locale: Locale = "zh"): BuildSummary {
   const decided = s.decisions.filter((d) => d.choice).length;
   const pendingList = s.decisions.filter((d) => d.pending);
-  return { step: s.step, stepTitle: translate(locale, BUILD_STEPS[s.step]), decided, total: s.decisions.length, pending: pendingList.length, pendingTitles: pendingList.map((d) => d.title) };
+  return { step: s.step, stepTitle: translate(locale, stepsOf(s.path)[s.step]), decided, total: s.decisions.length, pending: pendingList.length, pendingTitles: pendingList.map((d) => d.title) };
 }
 
 export const PROGRESS_LINE = msg("第 {step} 步 · {title} · 已决定 {decided} / 约 {total}");
@@ -90,7 +155,7 @@ export const PENDING_LINE_TITLES = msg("{line}：{titles}");
 export type BuildProgressData = { step: number; stepKey: string; decided: number; total: number; pending: number };
 
 export function buildProgressData(s: BuildState): BuildProgressData {
-  return { step: s.step, stepKey: BUILD_STEPS[s.step], decided: s.decisions.filter((d) => d.choice).length, total: s.decisions.length, pending: s.decisions.filter((d) => d.pending).length };
+  return { step: s.step, stepKey: stepsOf(s.path)[s.step], decided: s.decisions.filter((d) => d.choice).length, total: s.decisions.length, pending: s.decisions.filter((d) => d.pending).length };
 }
 
 /** 暂定项的题目（用户写的，原样显示） */
@@ -98,7 +163,7 @@ export const pendingTitlesOf = (s: BuildState): string[] => s.decisions.filter((
 
 /** 按语言渲染：line =「第 6 步 · 口径 · 已决定 12 / 约 22」；pending =「还有 N 项按推荐暂定，之后再看：题目、题目」（没有暂定项时没有） */
 export function buildProgressText(p: BuildProgressData & { pendingTitles?: string[] }, locale: Locale = "zh"): { line: string; pending?: string } {
-  const title = BUILD_STEPS.includes(p.stepKey) ? translate(locale, p.stepKey) : translate(locale, BUILD_STEPS[p.step] ?? "");
+  const title = BUILD_STEPS.includes(p.stepKey) || SCRATCH_STEPS.includes(p.stepKey) ? translate(locale, p.stepKey) : translate(locale, BUILD_STEPS[p.step] ?? "");
   const line = p.total ? translate(locale, PROGRESS_LINE, { step: p.step, title, decided: p.decided, total: p.total }) : translate(locale, PROGRESS_LINE_NO_DECISIONS, { step: p.step, title });
   if (!p.pending) return { line };
   const head = translate(locale, PENDING_LINE, { n: p.pending });

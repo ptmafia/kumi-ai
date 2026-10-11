@@ -88,7 +88,7 @@ function RouteSwitch({
       if (route.agentId === "new") return <AgentCreatePage key={ws} data={data} refresh={refresh} />;
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} tab={route.tab} focus={route.focus} refresh={refresh} />;
     case "connections":
-      return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} data={data} refresh={refresh} />;
+      return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
     case "assets":
       return <AssetsPage key={route.folderId ?? "root"} data={data} folderId={route.folderId} refresh={refresh} />;
     case "asset":
@@ -111,9 +111,9 @@ function RouteSwitch({
     case "ontology":
       return <OntologyPage key={ws} data={data} />;
     case "ontologyCore":
-      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} settings={route.settings} rules={route.rules} data={data} />;
+      return <OntologyDetailPage key={`${ws}/core`} ontologyRef="core" tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} settings={route.settings} rules={route.rules} start={route.start} open={route.open} data={data} />;
     case "ontologyScene":
-      return <OntologyDetailPage key={route.id} ontologyRef={route.id} tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} rules={route.rules} data={data} />;
+      return <OntologyDetailPage key={route.id} ontologyRef={route.id} tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} rules={route.rules} open={route.open} data={data} />;
     case "review":
       return <ReviewPage key={route.reviewId} reviewId={route.reviewId} />;
     case "link":

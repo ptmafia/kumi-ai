@@ -39,3 +39,13 @@ test("确认卡标题按界面语言（N9a-2）：认得的工具（内置、本
   assert.deepEqual(localApprovalLabel({ source: null, label: "Ptengine · 查询" }, "int_abcdefgh12_query", {}, label), { source: null, label: "Ptengine · 查询" });
   assert.deepEqual(localApprovalLabel({ source: null, label: "x" }, undefined, {}, label), { source: null, label: "x" });
 });
+
+test("构建步骤名不露出技术标识（走查 8）：试算一律写「试算指标」，读取集成 / 取样写集成名", () => {
+  assert.equal(label("preview_metric", { metric: "cost_per_engagement" }).name, "试算指标");
+  assert.equal(label("preview_metric", { metric: { name: "cpe", title: "单次互动成本" } }).name, "试算指标");
+  assert.equal(label("get_integration", { id: "integration_ee330124cd5343159f83fd12965b6fbf" }).name, "读取系统集成");
+  const withInt = createLabeler([{ id: "integration_ee330124cd5343159f83fd12965b6fbf", kind: "integration", name: "Meta 广告", data: { slug: "meta-ads", actions: [] } } as never]);
+  assert.equal(withInt("get_integration", { id: "integration_ee330124cd5343159f83fd12965b6fbf" }).name, "读取「Meta 广告」");
+  assert.equal(withInt("sample_source", { integration: "meta-ads", action: "get_insights" }).name, "取样「Meta 广告」");
+  assert.equal(label("sample_source", { action: "get_insights" }).name, "取样与画像");
+});

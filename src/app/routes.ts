@@ -21,6 +21,10 @@ export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
+/** 本体页打开就做的事（?open=）：bind 打开「绑定到 Agent」选择框，publish 打开发布，pending 滚到「待处理」 */
+export const ONTOLOGY_OPEN = ["bind", "publish", "pending"] as const;
+export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
+
 export type Route =
   | { name: "home"; agentId?: string }
   | { name: "chat"; sessionId: string }
@@ -30,7 +34,8 @@ export type Route =
   /** agentId = "new" 是新建页；tab：打开这个页签；focus：首页「去选择模型」→ 「基本」页签并聚焦模型（走查 K-05） */
   | { name: "agent"; agentId: string; tab?: AgentTab; focus?: "model" }
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
-  | { name: "connections"; tab: ConnectionTab; id?: string; q?: string }
+  /** back：从哪里来（站内地址，例如会话 #/c/xxx、模板对话框 #/ontology/core?start=1），集成抽屉里给「回到对话」 */
+  | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
   /** add：模型连接页打开时直接打开「添加模型」表单（首页「去添加模型」） */
@@ -43,8 +48,8 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string }
-  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -88,7 +93,7 @@ export function toHash(r: Route): string {
     case "agent":
       return `#/agents/${e(r.agentId)}${r.tab || r.focus ? `?${[r.tab && `tab=${r.tab}`, r.focus && `focus=${r.focus}`].filter(Boolean).join("&")}` : ""}`;
     case "connections":
-      return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}`;
+      return `#/connections/${r.tab}${r.id ? `?id=${e(r.id)}` : r.q ? `?q=${e(r.q)}` : ""}${r.back ? `${r.id || r.q ? "&" : "?"}back=${e(r.back)}` : ""}`;
     case "assets":
       return r.folderId ? `#/assets?folder=${e(r.folderId)}` : "#/assets";
     case "asset":
@@ -189,7 +194,8 @@ function parse(raw: string): Route {
       const p = new URLSearchParams(query);
       const id = p.get("id");
       const q = p.get("q");
-      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : q ? { q } : {}) };
+      const back = safeBack(p.get("back"));
+      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
     }
     case "assets":
       if (seg[1]) return { name: "asset", assetId: seg[1] };
@@ -220,7 +226,9 @@ function parse(raw: string): Route {
       // 自动规则抽屉只在概览上（通知点开带 ?rules=<规则 id>）
       const rules = !("tab" in t) ? qs.get("rules") : null;
       const r = rules ? { rules } : {};
-      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...r, ...(settings !== null ? { settings } : {}) } : { name: "ontologyScene", id: seg[1], ...t, ...r };
+      const open = qs.get("open") ?? undefined;
+      const o = inList(ONTOLOGY_OPEN, open) ? { open } : {};
+      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...r, ...(settings !== null ? { settings } : {}), ...(qs.get("start") === "1" ? { start: true as const } : {}), ...o } : { name: "ontologyScene", id: seg[1], ...t, ...r, ...o };
     }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
@@ -239,7 +247,20 @@ function parse(raw: string): Route {
 }
 
 /** 本体页的查询串：?tab=，实例页签与关系页签（数据视图）另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; settings?: string; rules?: string }): string {
+/** 「回到…」只认站内地址，不认集成页自己（防止绕圈），太长的不要 */
+function safeBack(v: string | null): string | undefined {
+  if (!v || !v.startsWith("#/") || v.startsWith("#/connections") || v.length > 300) return undefined;
+  return v;
+}
+
+/** 集成抽屉「回到…」按钮写什么：会话（含首页带预填的入口）/ 本体 / 其他页面 */
+export function backLabelKey(back: string): "chat" | "ontology" | "page" {
+  if (back === "#/" || back.startsWith("#/c/") || back.startsWith("#/?")) return "chat";
+  if (back.startsWith("#/ontology")) return "ontology";
+  return "page";
+}
+
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; settings?: string; rules?: string; start?: true; open?: OntologyOpen }): string {
   const p = new URLSearchParams();
   if ((!r.tab || r.tab === "overview") && r.rules) p.set("rules", r.rules);
   if (r.tab && r.tab !== "overview") {
@@ -251,6 +272,8 @@ function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segm
     }
   }
   if (r.settings !== undefined) p.set("settings", r.settings);
+  if (r.start) p.set("start", "1");
+  if (r.open) p.set("open", r.open);
   const qs = p.toString();
   return qs ? `?${qs}` : "";
 }

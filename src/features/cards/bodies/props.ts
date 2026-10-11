@@ -8,6 +8,8 @@ import type { CardType, ChannelWarning, ResolvedCard } from "../../../../shared/
 export type BodyProps<T extends CardType = CardType> = {
   card: ResolvedCard<T>;
   degraded: boolean;
+  /** 没找到出处的数字的路径（data/rows/0/cost 这种写法）：表格只标这几个格子 */
+  unverified?: ReadonlySet<string>;
   state: CardActionState;
   setState: (fn: (s: CardActionState) => CardActionState) => void;
   readOnly: boolean;

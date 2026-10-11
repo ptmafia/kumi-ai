@@ -8,7 +8,7 @@
 // - 口径：比率分母为 0 → null；不跨币种合计（多个币种按币种分行并警告）；compare: previous_period / counterpart。
 // - 暂不可算（发布时算好的 availability，或 derived 跨类型）→ 400 metric_unavailable，文案「{指标} 暂不可算：{原因}」。
 import { ApiError, type Context } from "../store";
-import { msg, type Locale, type Params } from "../../shared/i18n/index.ts";
+import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { ExprError, evalBool, evalExpr, parseExpr, type Expr } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
 import { bucketOf, localDate, inRange, previousPeriod, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
@@ -61,6 +61,8 @@ export type Note = { message: string; params?: Params };
 
 export type MetricResult = {
   metric: { name: string; version: number; title: string; summary: string; perspective: "ours" | "platform"; scope: string; scenarioTitle?: string; variantLabel?: string; format: MetricDef["format"]; type: MetricDef["type"] };
+  /** 分组维度的标题（回答里写标题，不写 influencer.platform 这类英文名） */
+  groupByTitles?: Record<string, string>;
   ontology: { id: string; v: number };
   definitionHash: string;
   mode: "live" | "stored";
@@ -201,6 +203,15 @@ export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: str
     }
   }
   return null;
+}
+
+/** 维度的标题（给模型看的工具结果里用，回答里写「达人 · 平台」而不是 influencer.platform）；找不到时原样 */
+export function dimensionTitle(rt: OntologyRuntime, typeName: string, dim: string): string {
+  const d = resolveDimension(rt, typeName, dim);
+  if (!d) return dim;
+  if (d.kind === "date") return translate("zh", msg("日期"));
+  if (d.kind === "prop") return d.prop.title || dim;
+  return d.prop ? `${d.target.title} · ${d.prop.title || d.prop.name}` : d.target.title;
 }
 
 type DimValue = { key: string; value: GroupValue };
@@ -693,6 +704,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     timezone: tz,
     ...(grain ? { grain } : {}),
     groupBy,
+    ...(groupBy.length ? { groupByTitles: Object.fromEntries(groupBy.map((g) => [g, dimensionTitle(rt, base.onType, g)])) } : {}),
     sources: f.platforms,
     sourceLabel: f.mode === "live" ? liveSourceLabel(f.platforms, locale) : metricSourceLabel(provenance, locale).split(" · ").pop()!,
     provenance,

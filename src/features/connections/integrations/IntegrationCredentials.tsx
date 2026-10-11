@@ -25,6 +25,8 @@ import {
   connectionState,
   credentialEnvelope,
   credentialFields,
+  credentialUseLine,
+  readOnlyHint,
   secretHeaderPatches,
   secretHeaderRows,
   type Connection,
@@ -42,11 +44,14 @@ function CredentialForm({
   submitLabel,
   busy,
   onSubmit,
+  hint,
 }: {
   id: string;
   /** 集成名：输入框说明里写「在「X」后台…」 */
   name: string;
   fields: CredentialField[];
+  /** 补在令牌 / 密钥说明后的一句（只读集成：只给读权限就够） */
+  hint?: string | null;
   submitLabel: string;
   busy: boolean;
   onSubmit: (values: Partial<Record<CredentialField, string>>) => Promise<boolean>;
@@ -64,7 +69,7 @@ function CredentialForm({
       }}
     >
       {fields.map((f) => (
-        <FormRow key={f} id={`${id}-${f}`} label={CREDENTIAL_LABEL[f]()} help={CREDENTIAL_HELP[f](name)}>
+        <FormRow key={f} id={`${id}-${f}`} label={CREDENTIAL_LABEL[f]()} help={hint && (f === "token" || f === "apiKey") ? `${CREDENTIAL_HELP[f](name)}${hint}` : CREDENTIAL_HELP[f](name)}>
           {(a11y) => (
             <Input
               {...a11y}
@@ -423,7 +428,7 @@ export function IntegrationCredentials({
             {resource.hasSecret && <span className="text-caption text-ink-3">{t("已保存")}</span>}
           </div>
           {/* 后果写在这一块里（标题行放不下）：所有人的 Agent 都以这个账号读写（设置清晰度走查 C-08） */}
-          <p className="m-0 text-caption text-ink-3">{t("所有成员的 Agent 和应用都用这个账号读写数据。")}</p>
+          <p className="m-0 text-caption text-ink-3">{credentialUseLine(d.actions ?? [])}</p>
           {!owner ? (
             // 只有所有者能填工作空间凭据：写清楚，并给「通知所有者」（与 OAuth 的设置步骤同一个入口，K-02）
             <p className="m-0 flex flex-wrap items-center gap-2 text-caption text-ink-3">
@@ -442,6 +447,7 @@ export function IntegrationCredentials({
                 <CredentialForm
                   id={`int-ws-${resource.id}`}
                   name={resource.name}
+                  hint={readOnlyHint(d.actions ?? [])}
                   fields={wsFields}
                   submitLabel={t("保存凭据")}
                   busy={busy === "save-workspace"}
@@ -469,6 +475,7 @@ export function IntegrationCredentials({
           <CredentialForm
             id={`int-user-${resource.id}`}
             name={resource.name}
+            hint={readOnlyHint(d.actions ?? [])}
             fields={userFields}
             submitLabel={mineConnected ? t("更新我的凭据") : t("连接我的账号")}
             busy={busy === "save-user"}

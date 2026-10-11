@@ -51,7 +51,9 @@ test("页头：有进度时显示进度标签，暂定时用提醒色、悬停�
   assert.doesNotMatch(none, /data-build-progress/);
 });
 
-test("「让助手完善」的预填写本体名和 id", async () => {
+test("「让助手完善」的预填写本体名，不带「（core）」这类内部标识（走查 8）", async () => {
   const { ontologyRefinePrompt } = await import("../src/features/ontology/api.ts");
-  assert.equal(ontologyRefinePrompt("共享核心", "core"), "接着完善本体「共享核心」（core）：");
+  assert.equal(ontologyRefinePrompt("共享核心", "core"), "接着完善共享核心：");
+  assert.equal(ontologyRefinePrompt("DTC 投放复盘", "onto_123"), "接着完善场景「DTC 投放复盘」：");
+  assert.doesNotMatch(ontologyRefinePrompt("DTC 投放复盘", "onto_123"), /onto_123/);
 });

@@ -195,6 +195,12 @@ test("暂不可算：我方口径 ROAS 返回原因与可改用的平台口径�
   assert.equal(d.metric.name, "roas");
   assert.equal(d.metric.available, false);
   assert.equal(d.metric.perspectiveLabel, "我方口径");
+  // 工具结果带标题（走查 8：Agent 回答里出现 publish_date）：度量作用于的类型、属性、按哪个时间归属都有标题
+  const spend = d.measures.find((m: any) => m.name === "spend");
+  assert.equal(spend.onTitle, "每日广告花费");
+  assert.ok(spend.propertyTitle && spend.propertyTitle !== "spend", JSON.stringify(spend));
+  assert.ok(spend.timeTitle && spend.timeTitle !== "date" , JSON.stringify(spend));
+  assert.deepEqual(d.metric.dimensionTitles, { date: "日期" });
   const t = jsonOf(textOf(resultOf(messages, "call_t")));
   assert.equal(t.type.name, "campaign");
   assert.equal(t.type.mode, "live");

@@ -24,12 +24,12 @@ show_card({
 
 ```
 已展示卡片「近 7 天投放」（kpi）[step:call_x]；数字核对：3 个全部有出处
-已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）
+已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张
 ```
 
 结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正；字符串不是合法 JSON 时报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`sources` / `actions` 是「……请直接传数组」）。所有工具都是同一种处理（`shared/tool-args.ts`）：`ask_user` 的 `form`、集成 / 应用 / MCP / 自定义工具里只接受对象或数组的参数、整份参数被写成字符串，都按 schema 解析回来，不合法就这样报错，不再交给 schema 报「must be object」。`ask_user` 的 `form` 另外先做保守修复（见 §4b「表单容错」）。
 
-同一轮里一张卡片因为数字没核对上降级了、后面又展示了同标题或同类型且核对通过的卡片时，前一张在会话里收起成一行「「标题」已被下面的卡片取代」，点开能看原样（不删除，审计看得到模型最初展示了什么）。
+同一轮里一张卡片因为数字没核对上降级了、后面又展示了同标题的卡片（不论核对结果）或同类型且核对通过的卡片时，前一张在会话里收起成一行「「标题」已被下面的卡片取代」，点开能看原样（不删除，审计看得到模型最初展示了什么）。
 
 ## 2. 组件目录
 
@@ -38,7 +38,7 @@ show_card({
 | type | data | 界面 |
 |---|---|---|
 | `kpi` | `items[1..6]: { label, value: Value, unit?, compare?: { value: Value, label }, goodWhen?: "up" \| "down" }` | 指标块；有 `compare` 时算变化率，按 `goodWhen` 着色并带箭头 |
-| `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit? }`；`rows`（≤ 200 行，或整行 `$ref`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列按 `priority` 收进每行「更多」，最多显示 6 列；超过 20 行先显示 20 行 |
+| `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit? }`；`rows`（≤ 200 行，或整行 `$ref`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列收进每行「更多」，最多显示 6 列；挑列顺序：`priority`（用户问到的指标标 1）→ 第一列 → 数字列 → 其余；超过 20 行先显示 20 行 |
 | `chart` | `kind: line\|bar\|stacked_bar\|donut`；`x: { key, label, type: category\|time }`；`series[1..8]: { key, label }`；`rows`（≤ 366 个点，或整行 `$ref`）；`unit?` | 折线 / 柱状 / 堆叠柱 / 环形；悬停看数值；≥ 2 个系列时有图例，点击开关系列；随时可切到「表格」 |
 | `compare` | `items[2..12]: { id, title, body（Markdown ≤ 2000）, image?, meta?: [{ label, value }], tags? }`；`select?: single\|multi`；`score?: none\|stars` | 选稿：选中、打星、逐条批注；正文列宽 < 560 时单列 |
 | `checklist` | `items[1..50]: { id, text, detail?, severity?: high\|medium\|low }` | 逐条「采纳 / 忽略」 |
@@ -52,6 +52,8 @@ show_card({
 `cta` 取 Meta 的枚举：`LEARN_MORE`、`SHOP_NOW`、`SIGN_UP`、`SUBSCRIBE`、`CONTACT_US`、`DOWNLOAD`、`BOOK_TRAVEL`、`GET_OFFER`、`GET_QUOTE`、`APPLY_NOW`、`ORDER_NOW`、`WATCH_MORE`、`SEND_MESSAGE`、`NO_BUTTON`；按钮文字按界面语言显示，广告正文原样。
 
 `unit`：`currency:USD`（币种来自数据，不按界面语言换算）、`percent`（值是比例，0.025 显示 2.5%；绝对值大于 1.5 的按已经是百分数处理）、或任意文字（「次」「人」）。不知道单位（例如数据里没写币种）就不设 `unit`；`unit` 里不写说明文字（「（币种未标注）」），要说明写在 `subtitle` 或 `note`。
+
+表格的数字列没写 `unit` 时，核对阶段按引用的本体指标结果补（`shared/cards/resolve.ts` 的 `withMetricUnit`）：引用的是金额指标（`compute_metric` 结果 `metric.format: "currency"`）的 `value` / `previous` → 金额列，币种取那一行的 `currency`；`$calc` 的 `ratio` 金额 ÷ 非金额（单客成本）、`sum` / `avg` 等第一个参数是金额 → 金额列；百分比指标或 `pct_change` / `share` 写成 `number` 列 → 百分比列；计数和分子分母不补。显示时一列数字统一小数位（`src/features/cards/format.ts` 的 `columnDigits`：金额有小数就都 2 位、都是整数或都上千 0 位；百分比 1 位、有不到 1% 的 2 位、都是整百分数 0 位；数字按这列最多要的位数，最多 2 位）。「来源：」里显示文字相同的出处只写一次（同一指标算了几次）。
 
 ### 渠道规则（提示，不阻止）
 
@@ -96,7 +98,7 @@ Value 有三种写法：
 
 表格解析（`server/engine/tabular.ts`）：第一行是表头（空的叫 `col_N`，重名的加 `_2`）；纯数字的格子转成数字，「1,234」「12%」这类原样保留（核对时也认得）；XLSX 读共享字符串、行内字符串、数值、布尔，默认第一个工作表，`sheet` 选别的。一次默认 200 行、最多 500 行，结果不超过 64 KB，最多 60 列；截断时 `truncated: true`，`note` 写明「只返回了第 1–200 行（共 600 行），用 offset=200 继续读」。附件清单块里表格类附件旁写着用 `read_attachment` 读。
 
-**任何一个没核对上，整张卡片降级为文字**：顶部写「这些数字没有找到出处，只按文字显示」，`kpi` / `diff` 变成「标签：值」列表，`chart` 不画图、改成表格。全部通过的卡片底部显示出处，点了滚到对应的步骤。
+**任何一个没核对上，整张卡片降级为文字**（表格除外：表格只在没找到出处的格子上标出，顶部写「有 N 个数字没有找到出处，已在格子上标出」，出处照常显示）：顶部写「这些数字没有找到出处，只按文字显示」，`kpi` / `diff` 变成「标签：值」列表，`chart` 不画图、改成表格。全部通过的卡片底部显示出处，点了滚到对应的步骤。
 
 ### 本体指标的口径出处
 
@@ -207,7 +209,7 @@ ask_user({
 
 - `form` 写成 JSON 字符串而且字符串本身坏了（结尾少 `}`、多写 `}` 提前关上最外层、在字段名前多写一个 `{`、尾随逗号、多转义一层 `{\"type\"…}`、编码了两次、套了 ```` ```json ```` 代码块）：`prepareArguments` 先保守修复（`shared/tool-args.ts` 的 `repairJson`，不碰字符串里的内容、字符串被截断的不猜），修好后**还要通过表单结构校验**才用；修不好时报「form 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」，下一行附「你传的内容在第 N 个字符附近：…⟪这里⟫…」；能按原内容解析出来、只是表单还有问题的，写明问题并给出按原内容改好的 form。交给 harness 校验时 `form` 一定是对象，不会再出现「form: must be object」（之前的漏洞：编码了两次的字符串解析出来还是字符串、数组 / null 原样交给 schema）。
 - 表单不合规时，错误写清哪个字段、第几个选项、哪个键、期望什么、怎么改，并附最小正确示例（`normalizeFormSchema` 返回的 `error.hint`，只给模型看，界面不显示）。例如「表单不对：字段「cost_basis」的选项不对。字段「cost_basis」的 oneOf 第 2 个选项的「x-kumi-recommended」只能写 true（标推荐项）或者不写；收到 "yes"。正确的单选题示例：{…}」。
-- 同一次运行里同一类表单错误连续第二次：结果里再附上按模型自己的内容改好的完整 form（`fixFormSchema`：选项写成字符串的转成 `{ const }`、`value` / `label` 改成 `const` / `title`、多余的键去掉、过长的说明截短、推荐项与 `default` 对齐），照抄就能过。
+- 同一次运行里同一类表单错误连续第二次：结果里再附上按模型自己的内容改好的完整 form（`fixFormSchema`：选项写成字符串的转成 `{ const }`、`value` / `label` 改成 `const` / `title`、多余的键去掉、过长的说明截短、推荐项与 `default` 对齐），照抄就能过。本体构建助手的选择题共用这一套退回记录，只是按题目标题计数、附的是在 `fixFormSchema` 之上叠加了选择题规则的 `exampleDecisionForm`（见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「提问」）。
 - 工具说明与 kumi-cards §6 写明：`form` 直接传对象、选项只能有 `const` / `title` / `description` / `x-kumi-recommended`、推荐项只在那一项上写 `true`，并给出完整示例（示例本身由测试校验合规）。
 
 - 返回：回答了 `{"answered": true, "values": {…}}`；跳过 / 超时 / 评估运行 / 这次运行没人能回答 `{"answered": false, "reason": "skipped" | "timeout" | "eval" | "unavailable", "note": "没人回答：按最合理的假设继续…"}`——不是工具错误，模型照常往下走。

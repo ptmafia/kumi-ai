@@ -132,7 +132,7 @@ async function drive(runId: string, answers: Record<string, Record<string, unkno
     const run = await app.waitRun(runId, pausedOrDone);
     if (run.status !== "awaiting_approval") return { run, approved };
     for (const a of run.actions ?? []) {
-      if (a.status !== "awaiting_approval") continue;
+      if (a.status !== "awaiting_approval" && a.status !== "awaiting_input") continue;
       if (a.kind === "question") {
         const r = await app.request(`/actions/${a.id}/answer`, "POST", { values: answers[a.toolCallId] ?? answers.default ?? {} });
         assert.equal(r.status, 200, r.text);
@@ -264,6 +264,7 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
   for (const t of ["propose_type_from_data", "list_import_files", "preview_import", "import_objects", "save_ontology", "preview_metric"]) assert.ok(seen.tools.includes(t), `构建助手有 ${t}`);
   for (const t of ["publish_ontology", "grant_consent"]) assert.ok(!seen.tools.includes(t), `没有 ${t}`);
   assert.match(seen.c_get0.next, /还没开始构建/);
+  assert.equal(seen.c_scope.answered, true, "第 1 步定范围的题一次问出去（缺推荐理由自动补上，走查 9）");
   const g1 = seen.c_grow1;
   assert.equal(g1.type.kind, "entity");
   assert.deepEqual(g1.type.primaryKey, ["display_name"]);

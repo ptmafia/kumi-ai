@@ -632,8 +632,11 @@ export function Composer(p: Props) {
               {hint}
             </span>
           ))}
-        {p.trailing}
-        <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
+        {/* 回到最新、发送 / 停止键不收缩：状态再长也不能把它们挤出输入框 */}
+        <span className="flex shrink-0 items-center gap-1">
+          {p.trailing}
+          <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
+        </span>
       </div>
     </div>
     </div>

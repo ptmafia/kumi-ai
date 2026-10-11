@@ -13,6 +13,7 @@ import { repo } from "../db/data-source.ts";
 import { AssetOntologies } from "../db/entities.ts";
 import type { Context } from "../store";
 import { definitionHash } from "../../shared/ontology/version.ts";
+import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { resolveName, scopedName, type NameScope } from "../../shared/ontology/names.ts";
 import { isMetricReuse, type SegmentDef, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 
@@ -100,8 +101,8 @@ async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOver
   const settings = { ...DEFAULT_SETTINGS, ...(JSON.parse(d.settings || "{}") as Partial<OntologySettings>) };
   const v = Number(d.v) || 0;
   if (draft) {
-    const published = d.published ? (JSON.parse(d.published) as OntologyDef) : null;
-    const def = finalizeDefinition(published, overrideOf(drafts, row.id, "core") ?? (JSON.parse(d.draft) as OntologyDef), "core", "core", null);
+    const published = d.published ? parseStoredDef(d.published, d.settings) : null;
+    const def = finalizeDefinition(published, overrideOf(drafts, row.id, "core") ?? parseStoredDef(d.draft, d.settings), "core", "core", null);
     return { id: row.id, name: row.name, layer: "core", slug: "core", v, def, hash: definitionHash(def), settings };
   }
   if (!v) return null;

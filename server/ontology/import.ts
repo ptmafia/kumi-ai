@@ -237,8 +237,11 @@ const tally = (list: RowEval[], c: ImportCounts = { create: 0, update: 0, unchan
 export type ImportInput = { file: ImportFileRef; type: string; mapping?: ImportMapping; sheet?: string };
 
 export type PiiInfo = {
+  /** 要所有者同意的个人信息列（已经被同意覆盖的属性不再列，见 covered） */
   columns: PiiColumn[];
-  /** 要所有者同意（要导入的列里有个人信息；每次导入都要，同意书写明这次的文件与行数） */
+  /** 已经同意过保存的个人信息列（类型级同意或以前的导入）：这次不再问（真实模型走查 8：同一列前后同意 3 次） */
+  covered: PiiColumn[];
+  /** 要所有者同意（要导入的列里有还没被同意覆盖的个人信息；同意书写明这次的文件与行数） */
   needsConsent: boolean;
   /** 发起人就是所有者（确认即同意） */
   owner: boolean;
@@ -271,10 +274,19 @@ async function ownerName(workspaceId: string): Promise<string> {
   return (await repo(Users).findOne({ where: { id: m.userId }, select: { id: true, name: true } }))?.name ?? "";
 }
 
-async function piiInfo(ctx: Context, tg: ImportTarget, columns: PiiColumn[], file: string, rows: number): Promise<PiiInfo> {
+/** 个人信息列分成还要同意的、已经被同意覆盖的（looks 列的属性没标成个人信息，同意记录里也有它时同样算覆盖） */
+async function splitCovered(ctx: Context, tg: ImportTarget, pii: PiiColumn[]): Promise<{ uncovered: PiiColumn[]; covered: PiiColumn[] }> {
+  if (!pii.length) return { uncovered: [], covered: [] };
+  const cov = await consentCoverage(ctx.workspaceId);
+  const hit = (c: PiiColumn) => cov.covers(tg.ct.ontologyId, tg.ct.name, c.property);
+  return { uncovered: pii.filter((c) => !hit(c)), covered: pii.filter(hit) };
+}
+
+async function piiInfo(ctx: Context, tg: ImportTarget, all: PiiColumn[], file: string, rows: number): Promise<PiiInfo> {
+  const { uncovered: columns, covered } = await splitCovered(ctx, tg, all);
   const needsConsent = columns.length > 0;
   const scope = consentScopeOf(tg, columns, { file, rows });
-  return { columns, needsConsent, owner: isConsentOwner(ctx), ownerName: needsConsent ? await ownerName(ctx.workspaceId) : "", text: needsConsent ? consentText(scope, columns, tg.ontologyTitle) : [] };
+  return { columns, covered, needsConsent, owner: isConsentOwner(ctx), ownerName: needsConsent ? await ownerName(ctx.workspaceId) : "", text: needsConsent ? consentText(scope, columns, tg.ontologyTitle) : [] };
 }
 
 function consentScopeOf(tg: ImportTarget, columns: PiiColumn[], o: { file: string; rows: number; importId?: string }): ConsentScope {
@@ -433,7 +445,8 @@ export async function startImport(ctx: Context, input: StartInput): Promise<Star
   const mapping = a.mapping;
   const issues = a.problems.filter((x) => x.blocking);
   if (issues.length) throw new ApiError(400, issues[0].note.message, { params: issues[0].note.params, code: "import_mapping", details: { problems: issues } });
-  const pii = a.pii;
+  // 已经被同意覆盖的个人信息列不再问（类型级同意、以前的导入）；只为还没同意的列写同意 / 等所有者同意
+  const pii = (await splitCovered(ctx, tg, a.pii)).uncovered;
   const t = now();
   const run: ImportRun = {
     id: newId("oi"),
@@ -492,11 +505,12 @@ export async function approveImport(ctx: Context, id: string, o: { wait?: boolea
   const who = await requesterCtx(ctx.workspaceId, run.requestedBy);
   const tg = await importTarget(who, run.type);
   const f = await readImportFile(who, run.file.ref, { sheet: run.file.sheet });
-  const pii = analyze(tg, f, run.mapping).pii;
+  const pii = (await splitCovered(ctx, tg, analyze(tg, f, run.mapping).pii)).uncovered;
   const claimed = await repo(OntoSyncRuns).update({ workspaceId: ctx.workspaceId, id, status: "pending_consent" }, { status: "running" });
   if (!claimed.affected) fail(409, "这次导入已经处理过了");
-  const consent = await grantConsent(ctx, consentScopeOf(tg, pii, { file: f.name, rows: f.total, importId: id }), consentText(consentScopeOf(tg, pii, { file: f.name, rows: f.total }), pii, tg.ontologyTitle));
-  const next: ImportRun = { ...run, status: "running", pii, consentId: consent.id, approvedBy: ctx.userId, heartbeatAt: now() };
+  // 等待期间这些列已经被别的同意覆盖了（例如所有者在「待处理」里同意了类型）：不再写同意记录
+  const consent = pii.length ? await grantConsent(ctx, consentScopeOf(tg, pii, { file: f.name, rows: f.total, importId: id }), consentText(consentScopeOf(tg, pii, { file: f.name, rows: f.total }), pii, tg.ontologyTitle)) : null;
+  const next: ImportRun = { ...run, status: "running", pii, ...(consent ? { consentId: consent.id } : {}), approvedBy: ctx.userId, heartbeatAt: now() };
   await saveRun(next, ctx.workspaceId);
   const job = runImport(who, id);
   if (o.wait) return job;

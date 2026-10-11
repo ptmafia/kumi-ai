@@ -107,7 +107,7 @@ test("降级：直接写的数字找不到出处，结果告诉模型哪些没�
   const card = resultOf(messages, "call_c2");
   assert.equal(card.details.verification.status, "degraded");
   assert.deepEqual(card.details.verification.unverified, ["data/items/1/value"]);
-  assert.match(textOf(card).join("\n"), /1 个数字没有找到出处，已改用文字显示：data\/items\/1\/value。部分数字未核对，请用 \$ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）/);
+  assert.match(textOf(card).join("\n"), /1 个数字没有找到出处，已改用文字显示：data\/items\/1\/value。部分数字未核对，请用同一个标题、用 \$ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张/);
 });
 
 test("结构不对是工具错误（模型看得到原因）；字符串化的 data 被 prepareArguments 救回来", async () => {
@@ -172,4 +172,14 @@ test("可用性：API Key、应用发起的运行没有 show_card；评估、调
   await repo(Sessions).update({ id: owner.id }, { kind: "conversation" });
   assert.equal((await uiAvailability({ ctx: { ...ctx, apiKeyId: "key_1" }, sessionId: owner.id, agentId: agent.id }, cfg)).showCard, false);
   assert.equal((await uiAvailability({ ctx, sessionId: owner.id, agentId: agent.id }, { interactiveUi: false } as any)).showCard, false);
+});
+
+test("本体变更清单卡片展示过的运行里，show_card 不再接受「采纳 / 忽略」清单卡片（走查 8：模型又自做一张重复清单）", async () => {
+  const { showCardTool, markChangesCardShown, DUPLICATE_CHANGES_CARD } = await import("../server/engine/cards/show-card.ts");
+  const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+  const tool = showCardTool();
+  const tc = { runId: "run_dup_changes", sessionId: "s", ctx: { workspaceId: app.workspace, userId: "u", role: "owner" } } as any;
+  markChangesCardShown("run_dup_changes");
+  const spec = { type: "checklist", title: "要采纳的变更", data: { items: [{ id: "a", text: "加时区" }] } };
+  await assert.rejects(tool.execute("call_dup", spec as any, () => {}, tc, {} as any, BACKGROUND_CONTEXT as any), (e: Error) => e.message === DUPLICATE_CHANGES_CARD);
 });

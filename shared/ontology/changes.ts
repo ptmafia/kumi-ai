@@ -16,7 +16,7 @@ import { diffDefs, parseOwner } from "./diff.ts";
 import { undescribed, type Undescribed } from "./build/progress.ts";
 import { pendingDriftItems, type DriftItem } from "./drift.ts";
 import { gapEvidenceOf, type GapUsage } from "./gaps.ts";
-import { isMetricReuse, metricKey, type ChangeClass, type ChangeGroup, type ChangeKind, type ChangeOp, type Layer, type OntologyDef, type OntologySettings } from "./types.ts";
+import { isMetricReuse, metricKey, type LinkDef, type MeasureDef, type ObjectTypeDef, type ChangeClass, type ChangeGroup, type ChangeKind, type ChangeOp, type Layer, type OntologyDef, type OntologySettings } from "./types.ts";
 
 // ── 哈希、提议记录、评审记录 ──
 
@@ -49,6 +49,16 @@ export function withProposals(build: unknown, changes: ChangeOp[], meta: Omit<Pr
   for (const [id, p] of Object.entries(prev)) if (open.has(id)) next[id] = p;
   for (const c of changes) if (open.has(c.id)) next[c.id] = { ...meta, hash: changeHash(c) };
   return { ...base, proposed: next };
+}
+
+/**
+ * 这次保存在「草稿 vs 已发布」差异里动到的条目（新出现的、内容哈希变了的），按差异条目本身算（不是提交的那条 update）：
+ * 待处理与发布门槛按「草稿 vs 已发布」的差异算哈希，提议记录要和它对得上（真实模型走查 8：补时区提交的是 update，
+ * 差异里还是 add，哈希对不上，条目从待处理消失、绕过评审发布）。
+ */
+export function touchedOpenChanges(published: OntologyDef | null, before: OntologyDef, after: OntologyDef): ChangeOp[] {
+  const old = new Map(diffDefs(published, before).map((c) => [c.id, changeHash(c)]));
+  return diffDefs(published, after).filter((c) => old.get(c.id) !== changeHash(c));
 }
 
 /** 草稿 reviewed 里去掉已经不在差异里的旧结论 */
@@ -216,10 +226,49 @@ export function valueText(v: unknown, max = 160): string | null {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
-export type ChangeRow = { field: string; tech?: true; before: string | null; after: string | null };
+/**
+ * words：值写成业务话（源文案或用户写的标题，界面逐个 t() 后用顿号连起来）；有 words 时界面不显示 before / after 原值
+ * （走查 9：确认卡上直接出现 ["influencer","influencer.platform"]、currency、ours、number）
+ */
+export type ChangeRow = { field: string; tech?: true; before: string | null; after: string | null; words?: { before?: string[]; after?: string[] } };
+
+/** 枚举值的业务话（源文案） */
+const VALUE_WORDS: Record<string, Record<string, string>> = {
+  grains: { day: msg("grain::按日"), week: msg("grain::按周"), month: msg("grain::按月") },
+  perspective: { ours: msg("我方口径"), platform: msg("平台口径") },
+  format: { number: msg("format::数字"), currency: msg("format::金额"), percent: msg("format::百分比"), ratio: msg("format::比值") },
+  severity: { error: msg("保存时会被拦下"), warn: msg("会提醒，但允许保存") },
+  cardinality: { one_to_one: msg("cardinality::一对一"), one_to_many: msg("cardinality::一对多"), many_to_one: msg("cardinality::多对一"), many_to_many: msg("cardinality::多对多") },
+  type: { simple: msg("metric-type::简单"), ratio: msg("metric-type::比率"), derived: msg("metric-type::派生") },
+  required: { true: msg("是"), false: msg("否") },
+  unique: { true: msg("是"), false: msg("否") },
+};
+
+/** 名字 → 标题（类型、「类型.属性」、指标、度量）；维度写成「达人 · 平台」 */
+export type TitleOf = (name: string) => string | undefined;
+
+/** 一个字段的值写成业务话；认不出的返回 undefined（界面显示原值） */
+export function valueWords(field: string, v: unknown, titleOf?: TitleOf): string[] | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (field === "dimensions" && Array.isArray(v)) {
+    if (!v.length) return [msg("不拆")];
+    return v.map((d) => {
+      const name = String(d);
+      if (name === "date") return msg("field::日期");
+      if (!name.includes(".")) return titleOf?.(name) ?? name;
+      const [ty, ...rest] = name.split(".");
+      return [titleOf?.(ty) ?? ty, titleOf?.(name) ?? rest.join(".")].join(" · ");
+    });
+  }
+  const table = VALUE_WORDS[field];
+  if (!table) return undefined;
+  const list = Array.isArray(v) ? v : [v];
+  const out = list.map((x) => table[String(x)]);
+  return out.every(Boolean) ? (out as string[]) : undefined;
+}
 
 /** 前后对比：逐个顶层字段，只列变了的（类型 / 属性的新增、删除只给说明这一行） */
-export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">): ChangeRow[] {
+export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">, titleOf?: TitleOf): ChangeRow[] {
   if (c.kind === "description" || c.kind === "synonym" || c.kind === "uses" || c.kind === "setting")
     return [{ field: c.kind === "synonym" ? "synonyms" : c.kind === "description" ? "description" : "value", before: valueText(c.before, 300), after: valueText(c.value, 300) }].map(label);
   const a = isObj(c.before) ? c.before : {};
@@ -232,7 +281,16 @@ export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">
   const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "name" && canonicalJson(a[k] ?? null) !== canonicalJson(b[k] ?? null));
   // 业务字段在前，技术字段在后
   keys.sort((x, y) => Number(!(x in CHANGE_FIELD_LABEL)) - Number(!(y in CHANGE_FIELD_LABEL)));
-  return keys.map((k) => label({ field: k, before: valueText(a[k]), after: valueText(b[k]) }));
+  // 度量的算法（汇总方式、作用于、属性、筛选）写成一句业务话（ChangeItem.detail.measure），原始字段放进技术细节
+  const MEASURE_TECH = new Set(["agg", "on", "property", "filter", "time"]);
+  return keys.map((k) => {
+    if (c.kind === "measure" && MEASURE_TECH.has(k)) return { field: k, tech: true as const, before: valueText(a[k]), after: valueText(b[k]) };
+    const row = label({ field: k, before: valueText(a[k]), after: valueText(b[k]) });
+    if (row.tech) return row;
+    // 指标的 type 才是简单 / 比率 / 派生；别的条目的 type 原样
+    const words = k === "type" && c.kind !== "metric" ? {} : { before: valueWords(k, a[k], titleOf), after: valueWords(k, b[k], titleOf) };
+    return words.before || words.after ? { ...row, words: { ...(words.before ? { before: words.before } : {}), ...(words.after ? { after: words.after } : {}) } } : row;
+  });
 }
 function label(r: ChangeRow): ChangeRow {
   const l = CHANGE_FIELD_LABEL[r.field];
@@ -253,6 +311,9 @@ const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined =
   if (u && typeof u.term === "string") out.usage = { gapId: u.gapId, kind: u.kind, term: u.term, count: u.count, users: u.users, lastSeenAt: u.lastSeenAt };
   return Object.keys(out).length ? out : undefined;
 };
+
+/** 提示语能直接当约束名的最长字数 */
+export const CONSTRAINT_TITLE_MAX = 24;
 
 /** 标题：对象类型、关系、指标……的业务名；属性等挂在类型下面的写 owner（类型的业务名） */
 export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value" | "before">, after: OntologyDef | null, before: OntologyDef | null): { title: string; owner?: string } {
@@ -304,8 +365,11 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
       }
       return { title: c.name };
     }
-    case "constraint":
-      return { title: (typeof v.message === "string" && v.message) || c.name };
+    case "constraint": {
+      // 约束的名字：写了标题用标题；提示语短（一句话）时用提示语；都没有时留空，界面显示「（未命名约束）」并给改名入口（走查 9：标题变成整段提示语）
+      const msgText = typeof v.message === "string" ? v.message.trim() : "";
+      return { title: own || (msgText && msgText.length <= CONSTRAINT_TITLE_MAX && !/[。；;\n]/.test(msgText) ? msgText : "") };
+    }
     case "guidance":
       return { title: (typeof v.text === "string" && v.text.slice(0, 80)) || c.name };
     case "action":
@@ -372,11 +436,82 @@ export type ChangeItem = {
   rows: ChangeRow[];
   reason?: string;
   evidence?: ChangeEvidence;
+  /** 给营销人员看的结构化说明（界面按语言写成句子，不用看原始 JSON） */
+  detail?: ChangeDetail;
   /** 确认卡：这一条来自提交的第几条变更（取消勾选按它跳过，同一条提交拆出的几项一起跳过） */
   arg?: number;
   /** 确认卡：可以改的文字在参数里的位置（JSON Pointer） */
   edit?: { title?: string; description?: string };
+  /** 指标：服务端自动加上的「按单个对象拆」维度（off = 用户在确认卡上取消了，参数 noAutoDimensions） */
+  autoDimensions?: { name: string; title: string; off?: true }[];
 };
+
+/** 度量写成业务话：「合作」的「费用」求和（类型、属性取业务名） */
+export type MeasureText = { agg: string; on: string; property?: string; filtered?: true };
+/**
+ * 条目的结构化说明：新类型列属性（名称、类型、主键、个人信息）；关系写两端与对应方式（「每个合作属于一个达人」）；
+ * 度量写汇总方式、作用于哪个类型的哪个属性（改前 / 改后）。
+ */
+export type ChangeDetail = {
+  properties?: { title: string; type: string; key?: true; pii?: true }[];
+  link?: { from: string; to: string; title: string; cardinality: string };
+  measure?: { before?: MeasureText; after?: MeasureText };
+};
+
+function changeDetail(c: Pick<ChangeOp, "kind" | "op" | "value" | "before">, defs: OntologyDef[]): ChangeDetail | undefined {
+  const typeOf = (name: string) => {
+    for (const d of defs) {
+      const t = d.types.find((x) => x.name === name);
+      if (t) return t;
+    }
+    return undefined;
+  };
+  const typeTitle = (name: string) => typeOf(name)?.title || name;
+  if (c.kind === "type" && c.op !== "update") {
+    const t = (c.op === "add" ? c.value : c.before) as Partial<ObjectTypeDef> | undefined;
+    const props = (t?.properties ?? []).filter((p) => !p.retired);
+    if (!props.length) return undefined;
+    const keys = new Set(t?.primaryKey ?? []);
+    return { properties: props.map((p) => ({ title: p.title || p.name, type: p.type, ...(keys.has(p.name) ? { key: true as const } : {}), ...(p.pii && p.pii !== "none" ? { pii: true as const } : {}) })) };
+  }
+  if (c.kind === "link") {
+    const l = (isObj(c.value) ? c.value : c.before) as Partial<LinkDef> | undefined;
+    if (!l?.from || !l.to) return undefined;
+    return { link: { from: typeTitle(l.from), to: typeTitle(l.to), title: l.title || "", cardinality: l.cardinality ?? "many_to_one" } };
+  }
+  if (c.kind === "measure") {
+    const text = (v: unknown): MeasureText | undefined => {
+      if (!isObj(v)) return undefined;
+      const m = v as Partial<MeasureDef>;
+      // 属性可以写成「类型.属性」：作用于没写时按它补
+      const [pt, pp] = typeof m.property === "string" && m.property.includes(".") ? (m.property.split(".", 2) as [string, string]) : [undefined, m.property];
+      const on = m.on || pt || "";
+      const ty = on ? typeOf(on) : undefined;
+      const prop = pp ? ty?.properties.find((x) => x.name === pp)?.title || pp : undefined;
+      return { agg: m.agg ?? "", on: on ? ty?.title || on : "", ...(prop ? { property: prop } : {}), ...(m.filter ? { filtered: true as const } : {}) };
+    };
+    const out = { before: text(c.before), after: text(c.value) };
+    return out.before || out.after ? { measure: { ...(out.before ? { before: out.before } : {}), ...(out.after ? { after: out.after } : {}) } } : undefined;
+  }
+  return undefined;
+}
+
+/** 名字 → 标题（类型、「类型.属性」、指标、度量），按定义依次找 */
+function titleResolver(defs: OntologyDef[]): TitleOf {
+  return (name) => {
+    for (const d of defs) {
+      if (name.includes(".")) {
+        const [ty, p] = [name.slice(0, name.indexOf(".")), name.slice(name.indexOf(".") + 1)];
+        const hit = d.types.find((x) => x.name === ty)?.properties.find((x) => x.name === p)?.title;
+        if (hit) return hit;
+        continue;
+      }
+      const hit = d.types.find((x) => x.name === name)?.title ?? (d.metrics.find((x) => !isMetricReuse(x) && x.name === name) as { title?: string } | undefined)?.title ?? d.measures.find((x) => x.name === name)?.title;
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+}
 
 export type ItemContext = {
   published: OntologyDef | null;
@@ -425,7 +560,8 @@ export function changeItem(c: ChangeOp, o: ItemContext): ChangeItem {
     ...(proposed ? { proposed: true as const } : {}),
     ...(review ? { review } : {}),
     ...(proposed && must && review?.verdict !== "approve" ? { blocking: true as const } : {}),
-    rows: changeRows(c),
+    rows: changeRows(c, titleResolver([o.after, o.before, o.published].filter(Boolean) as OntologyDef[])),
+    ...((d) => (d ? { detail: d } : {}))(changeDetail(c, [o.after, o.before, o.published].filter(Boolean) as OntologyDef[])),
     ...(c.reason ? { reason: c.reason } : {}),
     ...(ev ? { evidence: ev } : {}),
   };

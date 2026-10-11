@@ -99,14 +99,16 @@ export const loadViolations = (ref: string) => api<{ constraints: ConstraintViol
 
 // ── 本体构建助手（计划 M2-4） ──
 
-/** 「让助手完善」的预填：接着完善本体「{name}」（{id}）： */
-export const ontologyRefinePrompt = (name: string, id: string) => t("接着完善本体「{name}」（{id}）：", { name, id });
+/** 「让助手完善」的预填：「接着完善共享核心：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），助手按名字找场景 */
+export const ontologyRefinePrompt = (name: string, id: string) => (id === "core" ? t("接着完善共享核心：") : t("接着完善场景「{name}」：", { name }));
 
 /**
  * 没有合适的模板时（M2-11）：打开本体构建助手，预填「从零搭建」。助手第一句话会说明怎么一步步建起来。
  * 新建场景时带上场景名：助手先建场景，再往里长出类型。
  */
 export const scratchPrompt = (scenario?: string) => (scenario?.trim() ? t("新建场景「{name}」：我的场景没有合适的模板，带我从零搭建", { name: scenario.trim() }) : t("我的场景没有合适的模板，带我从零搭建本体"));
+/** 已经建好、还是空的场景：交给构建助手搭建它（没有合适的模板就从零搭建） */
+export const scenarioBuildPrompt = (name: string) => t("场景「{name}」还是空的，带我把它搭起来：有合适的模板就用模板，没有就从零搭建", { name });
 export const openScratchAssistant = (refresh: () => Promise<void> | void = () => {}, scenario?: string) => openOntologyAssistant(refresh, scratchPrompt(scenario));
 
 /**

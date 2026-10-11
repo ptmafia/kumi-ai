@@ -3,7 +3,8 @@
  * 全部是确定性的纯函数：同一份定义永远得到同一句话，不调模型。
  * - 关系：「一个营销活动包含多个广告活动」「按广告活动的平台、活动 ID 自动对应」；连线上的短句「包含多个」；
  * - 指标：公式句「ROAS（平台口径）= 转化价值（平台自报）÷ 花费」、数据来自哪些平台、可以按什么分组；
- * - 约束：先认常见形态（比较、count(link…)、日期先后、非空、取值范围、取值列表），认不出来回退到定义里的说明；违反会怎样另起一句；
+ * - 约束：写了标题用标题；否则先认常见形态（比较、count(link…)、日期先后、非空、取值范围、取值列表），认不出来回退到定义里的说明；违反会怎样另起一句；
+ *   写法不完整的（旧形状）降级：constraintProblem 写缺什么，constraintFixPrefill / legacyGuidanceFixPrefill 交给构建助手修正；
  * - 类型：一句话说明、属于哪一组数据来源（广告平台 / 店铺 / 分析工具 / 团队维护）；
  * - 概览：几句业务摘要、3–5 个「可以问的问题」。
  * 关系名（title）的约定：是动词短语，读作「{起点} {title} {终点}」（包含、属于）。
@@ -19,7 +20,7 @@ import { keepNumberWithUnit, LOCALE_TAG, msg, translate, type Locale, type Param
 import { tryParseExpr, type Expr } from "./expr.ts";
 import { PLATFORM_LABELS } from "./labels.ts";
 import { sourcePlatform } from "./standard-actions.ts";
-import { isMetricReuse, metricKey, OWNER_FROM, SEGMENT_DEFAULT_WINDOW, type ConstraintDef, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OwnerRuleDef, type Platform, type PropertyDef, type SegmentDef } from "./types.ts";
+import { isMetricReuse, metricKey, OWNER_FROM, SEGMENT_DEFAULT_WINDOW, type ConstraintDef, type GuidanceDef, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OwnerRuleDef, type Platform, type PropertyDef, type SegmentDef } from "./types.ts";
 
 // ── 语言 ──
 
@@ -565,12 +566,16 @@ function ruleText(e: Expr, on: { title: string; type: ObjectTypeDef | null }, li
 }
 
 export type ConstraintText = {
-  /** 规则本身（一句话） */
+  /** 规则本身（一句话）：写了标题（title）用标题，否则用从表达式翻出来的规则，再回退到说明 / 提示语 / 标识 */
   sentence: string;
-  /** 是从表达式翻出来的（false = 回退到说明 / 提示语） */
+  /** 句子是从表达式翻出来的（false = 标题或回退到说明 / 提示语） */
   fromExpr: boolean;
+  /** 从表达式翻出来的规则（翻不出来、写法不完整时 null）；句子用了标题时界面把它写在下面 */
+  rule: string | null;
   /** 违反会怎样：「保存时会被拦下」「会提醒，但允许保存」 */
   consequence: string;
+  /** 写法不完整（旧形状、模型写错的）：缺什么；规范的约束是 null */
+  problem: ConstraintProblem | null;
 };
 
 export const CONSEQUENCE: Record<ConstraintDef["severity"], string> = {
@@ -582,13 +587,75 @@ export const CONSEQUENCE: Record<ConstraintDef["severity"], string> = {
   },
 };
 
+// ── 写法不完整的约束 ──
+// 定义是从库里原样读出来的 JSON：写入前结构检查（structure-check）上线前，模型写进过 { condition, type: "exclusion" }、{ type: "note" }、
+// 缺 on 的约束，发布、回滚都能把它们带回来。界面不能假设字段都在，缺了就降级成「这条约束写法不完整：缺少…」，并交给构建助手修正。
+
+const CONSTRAINT_FIELDS = ["on", "check", "severity", "message"] as const;
+export type ConstraintField = (typeof CONSTRAINT_FIELDS)[number];
+const CONSTRAINT_FIELD_LABEL: Record<ConstraintField, string> = {
+  on: msg("作用的类型"),
+  check: msg("检查条件"),
+  severity: msg("违反时怎么处理（拦下或提醒）"),
+  message: msg("违反时的提示"),
+};
+export type ConstraintProblem = { missing: ConstraintField[]; /** 「这条约束写法不完整：缺少作用的类型」 */ text: string };
+
+const filledText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+const isSeverity = (v: unknown): v is ConstraintDef["severity"] => v === "error" || v === "warn";
+/** 不规范的约束可能带的旧字段（title、condition、type…），只读来做回退 */
+type LooseConstraint = Partial<Record<keyof ConstraintDef, unknown>>;
+
+/** 约束给人看的名字：标题（title，走查 9 起可选）优先，再用标识；都没有时「（未命名约束）」（和确认卡同一个说法） */
+export function constraintLabel(c: unknown): string {
+  const o = (c && typeof c === "object" ? c : {}) as LooseConstraint;
+  return ([o.title, o.name].find(filledText) ?? t("（未命名约束）")).trim();
+}
+
+/** 约束缺哪些必填字段（与 schema 的 constraintSchema 同一套：on / check / severity / message）；规范的返回 null */
+export function constraintProblem(c: unknown): ConstraintProblem | null {
+  const o = (c && typeof c === "object" ? c : {}) as LooseConstraint;
+  const missing = CONSTRAINT_FIELDS.filter((k) => (k === "severity" ? !isSeverity(o.severity) : !filledText(o[k])));
+  if (!missing.length) return null;
+  return { missing, text: t("这条约束写法不完整：缺少{fields}", { fields: joinList(missing.map((k) => t(CONSTRAINT_FIELD_LABEL[k]))) }) };
+}
+
+/** 交给构建助手修正一条写法不完整的约束（预填到助手输入框） */
+export function constraintFixPrefill(ontologyName: string, ontologyId: string, c: Pick<ConstraintDef, "name" | "title">): string {
+  return t("修正本体「{name}」（{id}）里写法不完整的约束「{constraint}」：{problem}。约束只能写保存数据时必须成立的条件；如果本意是统计时排除某些数据，改成度量的筛选条件，并删掉这条约束。", {
+    name: ontologyName,
+    id: ontologyId,
+    // 标题和标识都写上：标题给人看，标识让构建助手找得到是哪一条
+    constraint: filledText(c.name) && constraintLabel(c) !== c.name.trim() ? t("{name}（{id}）", { name: constraintLabel(c), id: c.name.trim() }) : constraintLabel(c),
+    problem: constraintProblem(c)?.text ?? "",
+  });
+}
+
+/** 交给构建助手处理一条旧写法转来的说明（guidance.legacy，shared/ontology/upgrade.ts：读取时补不全的旧约束先当说明保留） */
+export function legacyGuidanceFixPrefill(ontologyName: string, ontologyId: string, g: Pick<GuidanceDef, "name" | "text">): string {
+  return t("处理本体「{name}」（{id}）里旧写法的规则「{text}」（说明 {guidance}）：如果本意是统计时排除某些数据，改成度量的筛选条件并删掉这条说明；如果只是给 Agent 的口径提示，保留成普通说明（去掉旧写法标记）；不需要就删掉。", {
+    name: ontologyName,
+    id: ontologyId,
+    text: g.text,
+    guidance: g.name,
+  });
+}
+
 /**
  * 约束写成一句话：先认常见形态，认不出来回退到说明（description），再回退到违反时的提示（message）。
  * 属性上的规则前面带类型：「营销活动的结束日期如果填了，不能早于开始日期」；数量规则本身带类型：「一个营销活动最多包含 50 个广告活动」。
+ * 写了标题（title）的句子用标题，翻出来的规则放在 rule 里由界面写在下面；写法不完整的（缺作用的类型或检查条件）不翻表达式，
+ * 依次回退到标题、说明、提示、标识；problem 写明缺什么。
  */
-export function constraintText(c: Pick<ConstraintDef, "on" | "check" | "severity" | "message" | "description">, def: OntologyDef, core: OntologyDef | null): ConstraintText {
+export function constraintText(c: Pick<ConstraintDef, "on" | "check" | "severity" | "message" | "description" | "title">, def: OntologyDef, core: OntologyDef | null): ConstraintText {
+  const problem = constraintProblem(c);
+  const loose = c as LooseConstraint;
+  const consequence = isSeverity(c.severity) ? CONSEQUENCE[c.severity] : t("违反时怎么处理还没写清楚");
+  const title = filledText(loose.title) ? loose.title.trim() : null;
+  const fallback = ([loose.title, loose.description, loose.message, loose.name].find(filledText) ?? t("（未命名约束）")).trim();
+  if (!filledText(c.on) || !filledText(c.check)) return { sentence: fallback, fromExpr: false, rule: null, consequence, problem };
   const ty = typeDefOf(def, core, c.on);
-  const title = ty?.title || c.on;
+  const typeTitle = ty?.title || c.on;
   const links = (name: string) => {
     const l = def.links.find((x) => x.name === name || x.name.endsWith(`.${name}`)) ?? core?.links.find((x) => x.name === name);
     if (!l) return null;
@@ -599,18 +666,20 @@ export function constraintText(c: Pick<ConstraintDef, "on" | "check" | "severity
   const parsed = tryParseExpr(c.check);
   let sentence: string | null = null;
   if ("expr" in parsed) {
-    const rule = ruleText(parsed.expr, { title, type: ty }, links);
-    if (rule) sentence = rule.scoped ? rule.text : say(P(msg("{type}的{rule}"), { type: title, rule: rule.text }));
+    const rule = ruleText(parsed.expr, { title: typeTitle, type: ty }, links);
+    if (rule) sentence = rule.scoped ? rule.text : say(P(msg("{type}的{rule}"), { type: typeTitle, rule: rule.text }));
   }
-  const consequence = CONSEQUENCE[c.severity];
-  if (sentence) return { sentence, fromExpr: true, consequence };
-  return { sentence: c.description?.trim() || c.message, fromExpr: false, consequence };
+  if (title) return { sentence: title, fromExpr: false, rule: sentence, consequence, problem };
+  if (sentence) return { sentence, fromExpr: true, rule: sentence, consequence, problem };
+  return { sentence: fallback, fromExpr: false, rule: null, consequence, problem };
 }
 
-/** 违反时：「保存时会被拦下，提示「一个营销活动最多包含 50 个广告活动」」；提示语和规则一样时只写后果 */
+/** 违反时：「保存时会被拦下，提示「一个营销活动最多包含 50 个广告活动」」；提示语和规则一样（或没写提示）时只写后果；没写处理方式时写「还没写清楚」 */
 export function constraintConsequence(c: Pick<ConstraintDef, "severity" | "message">, sentence: string): Phrase {
-  const same = c.message.replace(/[。.\s]/g, "") === sentence.replace(/[。.\s]/g, "") || sentence.endsWith(c.message);
-  return same ? P(c.severity === "error" ? msg("违反时：保存时会被拦下") : msg("违反时：会提醒，但允许保存")) : P(c.severity === "error" ? msg("违反时：保存时会被拦下，提示「{message}」") : msg("违反时：会提醒，但允许保存，提示「{message}」"), { message: c.message });
+  if (!isSeverity(c.severity)) return P(msg("违反时：还没写清楚"));
+  const message = filledText(c.message) ? c.message : "";
+  const same = !message || message.replace(/[。.\s]/g, "") === sentence.replace(/[。.\s]/g, "") || sentence.endsWith(message);
+  return same ? P(c.severity === "error" ? msg("违反时：保存时会被拦下") : msg("违反时：会提醒，但允许保存")) : P(c.severity === "error" ? msg("违反时：保存时会被拦下，提示「{message}」") : msg("违反时：会提醒，但允许保存，提示「{message}」"), { message });
 }
 
 // ── 概览：业务摘要与可以问的问题 ──
@@ -721,7 +790,7 @@ export function missingDescriptions(def: OntologyDef, core: OntologyDef | null =
         return { kind: "links" as const, name: l.name, title: `${e.from.title} → ${e.to.title}`, hint: say(linkSentence(l, e.from, e.to)) };
       }),
     ...(def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => blank(m.description)).map((m) => ({ kind: "metrics" as const, name: m.name, title: m.title || m.name, hint: say(metricFormula(m, def, core)) })),
-    ...def.constraints.filter((c) => blank(c.description)).map((c) => ({ kind: "constraints" as const, name: c.name, title: c.message, hint: constraintText(c, def, core).sentence })),
+    ...def.constraints.filter((c) => blank(c.description)).map((c) => ({ kind: "constraints" as const, name: c.name, title: c.title?.trim() || c.message || c.name, hint: constraintText(c, def, core).sentence })),
   ];
 }
 

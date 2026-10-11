@@ -201,10 +201,11 @@ export type LinkDef = {
   description?: string;
 };
 
-/** triggers：用户的话里出现这些词时，工具结果带上这条约束（P1 §A.7） */
-export type ConstraintDef = { name: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string; triggers?: string[] };
-/** text ≤ 1000；metric：挂在指标上；triggers：用户的话里出现这些词时，工具结果带上这条说明（P1 §A.7） */
-export type GuidanceDef = { name: string; text: string; on?: string; metric?: string; triggers?: string[] };
+/** title：给人看的名字（可选；没有时界面显示「（未命名约束）」）；triggers：用户的话里出现这些词时，工具结果带上这条约束（P1 §A.7） */
+export type ConstraintDef = { name: string; title?: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string; triggers?: string[] };
+/** text ≤ 1000；metric：挂在指标上；triggers：用户的话里出现这些词时，工具结果带上这条说明（P1 §A.7）；
+ *  legacy = 读取时从旧写法的约束转来、还没处理（发布检查提示，不挡发布；shared/ontology/upgrade.ts） */
+export type GuidanceDef = { name: string; text: string; on?: string; metric?: string; triggers?: string[]; legacy?: boolean };
 /** 触发词：每条说明 / 约束最多几个、每个最多几个字；一次工具结果最多带几条 notes */
 export const TRIGGERS_MAX = 8;
 export const TRIGGER_LEN_MAX = 20;

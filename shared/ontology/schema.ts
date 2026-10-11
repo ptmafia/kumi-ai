@@ -129,8 +129,8 @@ export const linkSchema = z.object({
 
 /** 触发词（P1 §A.7）：最多 TRIGGERS_MAX 个，每个 1–TRIGGER_LEN_MAX 字 */
 const triggersSchema = z.array(z.string().trim().min(1).max(TRIGGER_LEN_MAX)).max(TRIGGERS_MAX);
-export const constraintSchema = z.object({ name: nonEmpty, on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional(), triggers: triggersSchema.optional() });
-export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), metric: str.optional(), triggers: triggersSchema.optional() });
+export const constraintSchema = z.object({ name: nonEmpty, title: str.optional(), on: nonEmpty, check: nonEmpty, severity: z.enum(["error", "warn"]), message: nonEmpty, description: str.optional(), triggers: triggersSchema.optional() });
+export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), metric: str.optional(), triggers: triggersSchema.optional(), legacy: z.boolean().optional() });
 export const groupingRuleSchema = z.object({
   name: nonEmpty,
   link: nonEmpty,
@@ -181,28 +181,28 @@ export const metricSchema = z.union([metricReuseSchema, metricDefSchema]);
 
 /** 集成动作的绑定（P1 §A.3） */
 export const integrationBindingSchema = z.object({ when: str.optional(), standard: nonEmpty, integration: str.optional(), input: record });
-export const actionSchema = z
-  .object({
-    name: nonEmpty,
-    title: nonEmpty,
-    description: str.optional(),
-    on: str.optional(),
-    kind: z.enum(ACTION_KINDS),
-    op: z.enum(["create", "update", "delete", "link", "unlink"]),
-    link: str.optional(),
-    parameters: record,
-    effects: z.array(z.object({ set: z.record(z.string(), str) })).optional(),
-    preconditions: strList.optional(),
-    approval: z.object({ when: nonEmpty, note: nonEmpty }).optional(),
-    integration: z.array(integrationBindingSchema).optional(),
-    inverse: str.optional(),
-    review: z.object({ when: nonEmpty, note: nonEmpty, reviewers: z.array(nonEmpty).min(1) }).optional(),
-    automatable: z.boolean().optional(),
-  })
-  .superRefine((a, c) => {
-    // 集成动作至少绑一个标准写动作
-    if (a.kind === "integration" && !a.integration?.length) c.addIssue({ code: "custom", path: ["integration"], message: "integration required" });
-  });
+/** 动作的字段（structure-check 按它查形状、认不支持的键）；actionSchema 再加上集成动作的跨字段检查 */
+export const actionObjectSchema = z.object({
+  name: nonEmpty,
+  title: nonEmpty,
+  description: str.optional(),
+  on: str.optional(),
+  kind: z.enum(ACTION_KINDS),
+  op: z.enum(["create", "update", "delete", "link", "unlink"]),
+  link: str.optional(),
+  parameters: record,
+  effects: z.array(z.object({ set: z.record(z.string(), str) })).optional(),
+  preconditions: strList.optional(),
+  approval: z.object({ when: nonEmpty, note: nonEmpty }).optional(),
+  integration: z.array(integrationBindingSchema).optional(),
+  inverse: str.optional(),
+  review: z.object({ when: nonEmpty, note: nonEmpty, reviewers: z.array(nonEmpty).min(1) }).optional(),
+  automatable: z.boolean().optional(),
+});
+export const actionSchema = actionObjectSchema.superRefine((a, c) => {
+  // 集成动作至少绑一个标准写动作
+  if (a.kind === "integration" && !a.integration?.length) c.addIssue({ code: "custom", path: ["integration"], message: "integration required" });
+});
 
 export const ontologyDefSchema = z.object({
   description: str.optional(),

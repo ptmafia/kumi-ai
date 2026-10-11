@@ -1,7 +1,7 @@
 // 本体变更清单走查（计划 M2-5）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts）+ 假模型，在真实界面上走一遍并截图：
 //   1. 发布一个只有人工维护类型的小核心；本体构建助手（换成假模型）提交变更集：口径 1 条（必须评审）、属性 2 条（会自动应用）、设置 1 条；
 //   2. 会话里的确认卡「本体变更清单」：分组、前后对比、依据、标记；「修改」后改名称、取消勾选一条 →「修改后执行」；
-//   3. 结果卡（已自动应用、必须评审）；卡片上「发起评审」对话框；
+//   3. 结果卡（已自动应用、必须评审）；工作空间里只有所有者自己能发布：卡片上不给「发起评审」（走查 9 严重 5，请用户在「待处理」里直接通过）；
 //   4. 本体概览「待处理」（拦发布的口径、发起评审、直接通过、撤回）；总览核心卡「待处理 1 项」；
 //   5. en / ja：结果卡与「待处理」，英文里除用户内容外没有汉字。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，检查不横向溢出、对话框在视口里、卡片的按钮看得见。
@@ -56,7 +56,7 @@ function decide(j) {
   if (!(j.tools ?? []).length) return { text: "按周报改预算口径" };
   if (user.includes("[变更]")) {
     if (results === 0) return { calls: [{ id: "call_save", name: "save_ontology", args: { summary: "按周报改预算口径，加主推渠道和负责小组", changes: CHANGES } }] };
-    return { text: "已写进草稿：主推渠道已自动应用；预算口径必须评审，请在卡片上发起评审。" };
+    return { text: "已写进草稿：主推渠道已自动应用；预算口径必须评审，请在本体页「待处理」里通过。" };
   }
   return { text: "好的。" };
 }
@@ -230,17 +230,15 @@ try {
     await page.locator("[data-approval]").getByRole("button", { name: "修改后执行" }).click();
   });
 
-  await step("03 结果卡与发起评审对话框", async () => {
+  await step("03 结果卡：只有自己能发布时不给发起评审", async () => {
     await page.locator('[data-card="ontology_changes"]').waitFor({ timeout: 20000 });
     const text = await page.locator('[data-card="ontology_changes"]').innerText();
     if (!text.includes("已自动应用")) errors.push("[03] 结果卡没有「已自动应用」");
     if (!text.includes("预算合计（含追加预算）")) errors.push("[03] 结果卡没有改过的名称");
     if (await page.locator('[data-card="ontology_changes"] [data-change-item]').filter({ hasText: "负责小组" }).count()) errors.push("[03] 取消勾选的条目还在");
     await allViewports("04-结果卡", '[data-card="ontology_changes"] button');
-    await page.locator('[data-card="ontology_changes"]').getByRole("button", { name: "发起评审" }).first().click();
-    await page.getByRole("dialog").waitFor();
-    await allViewports("05-发起评审对话框");
-    await page.keyboard.press("Escape");
+    // 能发布的只有所有者自己：评审找不到别人看，卡片上不给「发起评审」（发起评审对话框由概览「待处理」那一步覆盖）
+    if (await page.locator('[data-card="ontology_changes"]').getByRole("button", { name: "发起评审" }).count()) errors.push("[03] 只有自己能发布时卡片上不该有「发起评审」");
   });
 
   await step("04 本体概览「待处理」与总览核心卡", async () => {

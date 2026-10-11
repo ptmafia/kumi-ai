@@ -16,11 +16,13 @@ import type { AgentConfig } from "../../shared/types.ts";
 import { BENCHMARK_GATE, BENCHMARK_MAX, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
-import { GATE_PLATFORM, benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
+import { GATE_PLATFORM, benchmarkStatus, mergeBenchmarkCases, normalizeBenchmarkRefs, saveBenchmarkQuestions, storedBenchmarkCases } from "./benchmark.ts";
+import { sessionScenario } from "./build/session-build.ts";
+import { ontologyLinks, wrapUpText } from "./build/links.ts";
 import { getOntology, ontologyData } from "./defs.ts";
 import { compareStatus } from "./compare.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
-import { buildStateOf, pendingLine } from "../../shared/ontology/build/progress.ts";
+import { buildStateOf, pendingLine, scratchStepOf } from "../../shared/ontology/build/progress.ts";
 import { runOf } from "../engine/run-context";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -32,6 +34,8 @@ export const ONTOLOGY_CHECK_LABELS: Record<(typeof ONTOLOGY_CHECK_TOOLS)[number]
 };
 
 const STEP_NAME: Record<number, string> = { 4: msg("套模板与对字段"), 6: msg("定口径"), 8: msg("写基准问题"), 9: msg("校验与对账") };
+/** 从零搭建时：按模板步号对应的从零搭建步骤名 */
+const SCRATCH_STEP_NAME: Record<number, string> = { 4: msg("长出类型"), 6: msg("定指标") };
 export const CHECKS_TITLE = msg("本体检查结果");
 export const ITEM_STRUCTURE_OK = msg("结构检查通过，没有要先解决的问题");
 export const ITEM_BENCHMARK = msg("基准问题 {answerable} / {total} 道能回答（{rate}）");
@@ -72,7 +76,9 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const items: ChecklistItem[] = [];
   if (!problems.length) items.push({ id: "structure", text: tr(ITEM_STRUCTURE_OK), severity: "low" });
   problems.slice(0, 15).forEach((p, i) => items.push({ id: `problem_${i}`, text: p.slice(0, 300), severity: "high" }));
-  const back = (n?: number) => (n && STEP_NAME[n] ? tr(ITEM_BACK_TO, { n, step: tr(STEP_NAME[n]) }) : undefined);
+  // 从零搭建这条路的步号不同（第 3 步长出类型、第 5 步定指标、第 6 步基准问题、第 7 步检查与发布）
+  const scratch = buildStateOf(ontologyData(a).draft?.build)?.path === "scratch";
+  const back = (n?: number) => (n && STEP_NAME[n] ? tr(ITEM_BACK_TO, { n: scratch ? scratchStepOf(n) : n, step: tr(scratch && SCRATCH_STEP_NAME[n] ? SCRATCH_STEP_NAME[n] : STEP_NAME[n]) }) : undefined);
   if (!bench.questions.length) items.push({ id: "benchmark", text: tr(ITEM_NO_BENCHMARK), detail: back(8), severity: "medium" });
   else if (r.rate !== null) {
     const below = r.rate < BENCHMARK_GATE;
@@ -83,7 +89,11 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const build = ontologyData(a).draft?.build;
   if (layer === "core") {
     const rec = storedReconcileOf(build);
-    if (!rec) items.push({ id: "reconcile", text: tr(ITEM_RECONCILE_NONE), detail: back(9), severity: "medium" });
+    // 没有平台来源（从零搭建、全是上传的数据）时没有可对的，不提醒（走查 8）
+    const hasPlatform = (ontologyData(a).draft?.types ?? []).some((x) => (x.sources ?? []).some((s) => s.pack));
+    if (!rec) {
+      if (hasPlatform) items.push({ id: "reconcile", text: tr(ITEM_RECONCILE_NONE), detail: back(9), severity: "medium" });
+    }
     else {
       const out = reconcileOutOfTolerance(rec);
       const stale = rec.draftHash !== ontologyData(a).draftHash;
@@ -123,11 +133,11 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 const idParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
-const checksParams = Type.Object({ id: idParam });
+const checksParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心" })) });
 const questionParams = Type.Object({
   input: Type.String({ minLength: 1, maxLength: 500, description: "营销人员会问的原话，例如「双 11 各渠道 ROAS（平台口径）」；用业务话，不写字段名" }),
-  types: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的对象类型（名字）" })),
-  metrics: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的指标（名字）" })),
+  types: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的对象类型：写类型名（例如 influencer），写标题也认" })),
+  metrics: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的指标：写指标名（例如 cost_per_engagement），写标题也认" })),
   expectedMetrics: Type.Optional(
     Type.Array(
       Type.Object({
@@ -154,8 +164,33 @@ const questionParams = Type.Object({
   ),
   id: Type.Optional(Type.String({ maxLength: 64, description: "改已有的题时带上它的 id" })),
 });
-const saveParams = Type.Object({ id: idParam, questions: Type.Array(questionParams, { minItems: 1, maxItems: 50 }) });
+const saveParams = Type.Object({
+  id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心。每个场景有自己的一套基准问题" })),
+  questions: Type.Array(questionParams, { maxItems: 50, description: "要加的题（同一句话或带 id 的是改那一道）；只删题时可以是空数组" }),
+  replace: Type.Optional(Type.Boolean({ description: "整套替换：不在这次里的题都删掉（要用户确认，确认卡写明会删掉几道）。默认 false = 追加，已有的题不动" })),
+  remove: Type.Optional(Type.Array(Type.String({ maxLength: 500 }), { maxItems: 50, description: "要删掉的题：题的 id 或原话（要用户确认）" })),
+});
 type SaveArgs = Static<typeof saveParams>;
+
+/** 基准问题要写进哪个本体：不传 = 这个对话建的场景，没有场景就是共享核心 */
+async function benchmarkTarget(t: ToolContext, id: string | undefined): Promise<string> {
+  return id || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
+}
+
+/** 这次保存会怎样：合并后的整套题、会删掉的题（确认卡与执行用同一个） */
+async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
+  const ref = await benchmarkTarget(t, p?.id);
+  const stored = await storedBenchmarkCases(asUser(t.ctx), ref);
+  const incoming = (p?.questions ?? []).map((q) => ({
+    ...(q.id ? { id: q.id } : {}),
+    input: q.input,
+    ontologyRefs: { types: q.types ?? [], metrics: q.metrics ?? [] },
+    ...(q.expectedMetrics?.length ? { expectedMetrics: q.expectedMetrics } : {}),
+    ...(q.needsStored ? { needsStored: true } : {}),
+    ...(q.expectedAction ? { expectedAction: q.expectedAction } : {}),
+  }));
+  return { ref: stored.id, name: stored.name, incoming, ...mergeBenchmarkCases(stored.cases, incoming, { replace: p?.replace === true, remove: p?.remove }) };
+}
 
 /** 本体构建助手的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
 export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
@@ -164,7 +199,20 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
   if (!isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_CHECK_TOOLS) tc.labels.set(name, ONTOLOGY_CHECK_LABELS[name]);
   tc.approvalPolicy.set("run_ontology_checks", () => false);
-  tc.approvalPolicy.set("save_benchmark_questions", () => false);
+  // 追加不用确认；会删掉已有的题（replace / remove）时要用户确认，确认卡写明会删掉几道（走查 9）
+  tc.approvalPolicy.set("save_benchmark_questions", async (args) => ((await benchmarkPlan(tc, args as SaveArgs).catch(() => null))?.removed.length ?? 0) > 0);
+  (tc.previews ??= new Map()).set("save_benchmark_questions", async (args: unknown) => {
+    const plan = await benchmarkPlan(tc, args as SaveArgs);
+    return {
+      component: "benchmark_save",
+      data: { ontologyName: plan.name, added: plan.added, updated: plan.updated, removed: plan.removed.map((c) => c.input), total: plan.cases.length },
+      impact: [],
+      editable: [],
+      schema: saveParams as unknown as Record<string, unknown>,
+      fields: {},
+      warnings: [],
+    };
+  });
   kit.markIdempotent(tc, "run_ontology_checks", true);
   kit.markIdempotent(tc, "save_benchmark_questions", true);
   kit.markReadOnly(tc, "run_ontology_checks", "remote");
@@ -185,14 +233,24 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
       executionMode: "sequential",
       async execute(_id, p: Static<typeof checksParams>, _u, t, _inv, context) {
         await still(t, context);
-        return kit.textResult(await ontologyChecks(asUser(t.ctx), p.id || "core", localeOf(t)));
+        // 不传 id：这个对话建的场景，没有就是共享核心
+        const ref = p.id || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
+        const r = await ontologyChecks(asUser(t.ctx), ref, localeOf(t));
+        const a = await getOntology(asUser(t.ctx), ref, { need: "view" });
+        const o = { id: a.id, layer: ontologyData(a).layer };
+        // i18n-ignore：给模型看的话
+        const next = r.ok
+          ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o)}`
+          : `把 card 原样用 show_card 给用户看，按没过的条目回到对应步骤补；都过了再收尾（给本体页、待处理、发布、绑定到 Agent 的链接）。`;
+        return kit.textResult({ ...r, ontology: { id: a.id, name: a.name }, links: ontologyLinks(o), next });
       },
     },
     {
       name: "save_benchmark_questions",
       label: ONTOLOGY_CHECK_LABELS.save_benchmark_questions,
       description:
-        "第 8 步：保存这个本体的基准问题（整份替换；存进「{本体名} · 基准问题」评估集，没有就建）。先让用户整批勾选删改（ask_user 多选），再保存。" +
+        "第 8 步：保存这个本体的基准问题（存进「{本体名} · 基准问题」评估集，没有就建；每个场景有自己的一套）。默认追加：已有的题不动，同一句话或带 id 的题是改那一道；" +
+        "要删题写 remove（题的 id 或原话），整套换掉写 replace: true——都会先请用户确认，确认卡上写明会删掉几道。先让用户整批勾选（ask_user 多选），再保存。" +
         "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored；" +
         "本体有动作时加 1–3 道动作题（「把春季拉新 A 暂停」），写 expectedAction（期望被前置条件拦下的标 refused），改动作时改前改后靠它回归。" +
         "只差大小写、全角半角、空白或句末标点的题算同一道，只留一道（用户写过、改过的优先）；最多 30 道，超过时按话题挑。结果的 note 用一句话告诉用户。保存后调 run_ontology_checks。",
@@ -204,22 +262,33 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const bad = p.questions.map((q) => ({ q: q.input, j: questionJargon(q.input) })).filter((x) => x.j);
         // i18n-ignore：给模型看的工具错误
         if (bad.length) throw new Error(`基准问题要写营销人员会问的原话，不写字段名和建模术语：${bad.map((x) => `「${x.q}」里的「${x.j}」`).join("、")}。改成业务话（例如「双 11 各渠道 ROAS（平台口径）」），要用的类型和指标写进 types / metrics`);
-        const cases = p.questions.map((q) => ({
-          ...(q.id ? { id: q.id } : {}),
-          input: q.input,
-          ontologyRefs: { types: q.types ?? [], metrics: q.metrics ?? [] },
-          ...(q.expectedMetrics?.length ? { expectedMetrics: q.expectedMetrics } : {}),
-          ...(q.needsStored ? { needsStored: true } : {}),
-          ...(q.expectedAction ? { expectedAction: q.expectedAction } : {}),
-        }));
+        if (!p.questions.length && !p.remove?.length) throw new Error("questions 是空的：至少给一道题，或者用 remove 写要删掉的题");
+        const plan = await benchmarkPlan(t, p);
+        // 引用写了标题、同义词的换成名字；解析不了的当场退回（不再保存后报「还没有这类数据」，真实模型走查 8）
+        const norm = await normalizeBenchmarkRefs(asUser(t.ctx), plan.ref, plan.incoming);
+        // i18n-ignore：给模型看的工具错误
+        if (norm.problems.length) throw new Error(`基准问题的引用对不上本体，没有保存：\n${norm.problems.slice(0, 15).join("\n")}\n改好 types / metrics 后重新提交（默认是追加：只交要加或要改的题）。`);
+        // 按引用改好的题再合并一次（追加；replace / remove 已经在确认卡上让用户看过要删掉的）
+        const merged = mergeBenchmarkCases((await storedBenchmarkCases(asUser(t.ctx), plan.ref)).cases, norm.cases as never, { replace: p.replace === true, remove: p.remove });
         const locale = localeOf(t);
-        const saved = await saveBenchmarkQuestions(asUser(t.ctx), p.id || "core", cases, locale, { origin: "generated" });
-        const st = await benchmarkStatus(asUser(t.ctx), p.id || "core", { draft: true });
+        // 写入时再去重、超过上限按话题挑（P1 E5）；构建助手写的题记来源 generated
+        const saved = await saveBenchmarkQuestions(asUser(t.ctx), plan.ref, merged.cases, locale, { origin: "generated" });
+        const st = await benchmarkStatus(asUser(t.ctx), plan.ref, { draft: true });
         const note = [
           translate(locale, saved.removedDuplicates ? SAVED_NOTE_DUPLICATES : SAVED_NOTE, { count: saved.count, removed: saved.removedDuplicates }),
           ...(saved.dropped.length ? [translate(locale, SAVED_NOTE_DROPPED, { max: BENCHMARK_MAX, questions: saved.dropped.map((x) => `「${x}」`).join("、") })] : []),
         ].join(locale === "en" ? ". " : "。");
-        return kit.textResult({ ...saved, note, answerability: { rate: st.answerability.rate, answerable: st.answerability.answerable, total: st.answerability.total, excluded: st.answerability.excluded } });
+        return kit.textResult({
+          ...saved,
+          note,
+          ontology: { id: plan.ref, name: plan.name },
+          added: merged.added,
+          updated: merged.updated,
+          removed: merged.removed.length,
+          answerability: { rate: st.answerability.rate, answerable: st.answerability.answerable, total: st.answerability.total, excluded: st.answerability.excluded },
+          // i18n-ignore：给模型看的话
+          next: `「${plan.name}」的基准问题：新增 ${merged.added} 道、改了 ${merged.updated} 道${merged.removed.length ? `、删掉 ${merged.removed.length} 道` : ""}，现在一共 ${saved.count} 道（已有的题默认保留；要删题用 remove，整套换用 replace，都会先请用户确认）。接着调 run_ontology_checks。`,
+        });
       },
     },
   ];

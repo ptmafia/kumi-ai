@@ -241,6 +241,48 @@ test("save_integration 新建与更新：返回 id / slug / status / version / c
   await assert.rejects(run((await toolsOf(tcBob)).save_integration, tcBob, { id: ownerSaved.id, ...def({ slug: ownerSaved.slug }) }), /只有查看权限/);
 });
 
+test("save_integration 确认卡预览：新建 / 更新已有集成分清；列出新增、删除、改名、修改的动作；被删的动作谁在用（Agent、本体的数据来源）", async () => {
+  await import("../server/ontology/instance-hooks.ts");
+  const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
+  const agent = await makeAgent(ALICE);
+  const tc = await runTc(alice, agent.id);
+  const { save_integration } = await toolsOf(tc);
+  const preview = (args: unknown) => tc.previews!.get("save_integration")!(args);
+  const d = def();
+  const fresh = (await preview({ name: "预览平台", ...d }))!;
+  assert.equal(fresh.component, "integration_save");
+  assert.equal((fresh.data as any).mode, "create");
+  assert.equal((fresh.data as any).added.length, actions.length);
+  const created = json(await run(save_integration, tc, { name: "预览平台", ...d }));
+  // 绑定了这个集成的 Agent；本体的数据来源用到 get_item
+  const user = await makeAgent(ALICE, { integrationCreator: false, integrationIds: [created.id] });
+  const core = await getOntology(owner, "core");
+  await saveDraft(owner, "core", {
+    expectedDraftHash: core.data.draftHash,
+    definition: {
+      types: [{ name: "item", title: "条目", description: "平台上的条目", kind: "entity", origin: "source", storage: "live", primaryKey: ["id"], titleProperty: "id", properties: [{ name: "id", title: "编号", type: "identifier", description: "条目编号" }], sources: [{ id: "s1", integration: d.slug, action: "get_item", input: {}, items: "/items", map: { id: "/id" } }] }],
+      links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [],
+    },
+  });
+  const next = [
+    ...actions.filter((a) => a.name !== "get_item" && a.name !== "peek" && a.name !== "create_item"),
+    { ...actions.find((a) => a.name === "peek")!, name: "peek_v2" },
+    { ...actions.find((a) => a.name === "create_item")!, path: "/items/new" },
+    { name: "list_items", title: "列出条目", description: "", method: "GET", path: "/items", input: { type: "object", properties: {} }, effect: "read" },
+  ];
+  const upd = (await preview({ id: created.id, ...d, actions: next }))!.data as any;
+  assert.equal(upd.mode, "update");
+  assert.equal(upd.current.name, "预览平台");
+  assert.deepEqual(upd.added.map((a: any) => a.name), ["list_items"]);
+  assert.deepEqual(upd.removed.map((a: any) => a.name), ["get_item"]);
+  assert.deepEqual(upd.renamed.map((r: any) => [r.from.name, r.to.name]), [["peek", "peek_v2"]]);
+  assert.deepEqual(upd.changed.map((c: any) => [c.name, c.fields]), [["create_item", ["path"]]]);
+  assert.equal(upd.unchanged, 2);
+  assert.ok(upd.removed[0].users.agents.includes(user.name), JSON.stringify(upd.removed[0].users));
+  assert.ok(upd.removed[0].users.ontologies.length === 1, JSON.stringify(upd.removed[0].users));
+  assert.deepEqual(upd.renamed[0].users.ontologies, [], "本体只用了 get_item");
+});
+
 test("get_integration：id 或 slug 读出定义与连接状态，不含任何凭据；看不到的集成读不到", async () => {
   const agent = await makeAgent(ALICE);
   const tc = await runTc(alice, agent.id);

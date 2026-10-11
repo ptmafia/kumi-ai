@@ -25,7 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
-import { metricDrawerTarget, sourceLabel, sourceNotes, type MetricDrawerTarget } from "./sources";
+import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { cn } from "@/lib/utils";
 
 /** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
@@ -86,7 +86,11 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
   // 服务端生成的卡片（本体变更清单）：标题与按钮按界面语言重写（存的是发起人语言的文字）
   const card = useMemo(() => localizeServerCard(raw), [raw]);
   const readOnly = !!env.readOnly || !onAction;
-  const degraded = verification.status === "degraded";
+  // 表格：只把没找到出处的那几个格子标出来，整张卡片照常显示来源（真实模型走查 8：2 个格子没出处整张表就降级）；
+  // 指标卡、图表的数字没对上时仍整张改成文字
+  const partial = verification.status === "degraded" && card.type === "table";
+  const degraded = verification.status === "degraded" && !partial;
+  const unverified = useMemo(() => new Set(partial ? verification.unverified : []), [partial, verification.unverified]);
   const [state, setState] = useState<CardActionState>({});
   const [busy, setBusy] = useState<string | null>(null);
   // 存进资产库前先起名（默认卡片标题，可改；真实模型走查 #6）；存过的直接打开
@@ -150,6 +154,12 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
           </DropdownMenu>
         )}
       </header>
+      {partial && (
+        <p role="note" className="mx-4 mt-2 mb-0 flex items-start gap-1.5 text-caption text-warn-fg">
+          <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {t("有 {n} 个数字没有找到出处，已在格子上标出", { n: verification.unverified.length })}
+        </p>
+      )}
       {degraded && (
         <p role="note" className="mx-4 mt-2 mb-0 flex items-start gap-1.5 rounded-md border border-warn-border bg-warn-surface px-3 py-1.5 text-caption text-warn-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -158,7 +168,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       )}
       {/* data-content：卡片的标题、正文、备注是模型写的内容，不套日文界面的词组断行（设计走查 C-06） */}
       <div data-content className="min-w-0 px-4 py-3">
-        <Body card={card} degraded={degraded} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
+        <Body card={card} degraded={degraded} unverified={unverified} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
       </div>
       {card.warnings.length > 0 && (
         <ul aria-label={t("渠道提示")} className="m-0 mx-4 mb-2 flex list-none flex-col gap-0.5 p-0">
@@ -238,7 +248,7 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
       <p className="m-0 text-caption break-words text-ink-3">
         {before}
-        {sources.map((s, i) => {
+        {uniqueSources(sources).map((s, i) => {
           const label = sourceLabel(s);
           const hint = s.metric?.summary;
           const target = metricDrawerTarget(s);

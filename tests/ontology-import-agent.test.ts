@@ -28,7 +28,7 @@ const { repo } = await import("../server/db/data-source.ts");
 const { Memberships, OntoConsents, OntoObjects, Notifications } = await import("../server/db/entities.ts");
 const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
 const { publish } = await import("../server/ontology/publish.ts");
-const { grantConsent } = await import("../server/ontology/consents.ts");
+const { grantConsent, revokeConsent } = await import("../server/ontology/consents.ts");
 
 const ws = app.workspace;
 const ownerRow = await repo(Memberships).findOneBy({ workspaceId: ws, role: "owner" });
@@ -52,6 +52,7 @@ const def = {
         { name: "handle", title: "账号", type: "identifier" },
         { name: "nickname", title: "昵称", type: "text", required: true },
         { name: "email", title: "邮箱", type: "email", pii: "contact" },
+        { name: "wechat", title: "微信", type: "text", pii: "contact" },
       ],
     },
   ],
@@ -63,9 +64,11 @@ const def = {
   actions: [],
 } as unknown as OntologyDef;
 const core = await getOntology(owner, "core");
-await grantConsent(owner, { kind: "type", ontologyId: core.id, type: "influencer", typeTitle: "达人", properties: ["email"] }, []);
+const typeConsent = await grantConsent(owner, { kind: "type", ontologyId: core.id, type: "influencer", typeTitle: "达人", properties: ["email", "wechat"] }, []);
 await saveDraft(owner, "core", { definition: def, expectedDraftHash: core.data.draftHash });
 await publish(owner, "core");
+// 发布用的类型级同意撤回（还没有数据）：已经被同意覆盖的列导入时不再问，下面要测的是导入时的同意
+await revokeConsent(owner, typeConsent.id);
 const coreId = core.id;
 
 const created = async (kind: string, name: string, data: unknown, secret?: string, as?: { cookie: string }) => {
@@ -247,7 +250,7 @@ test("不是所有者：导入挂起、通知所有者，结果写明等所有�
     if (n === 2) return { calls: [{ id: "c_i", name: "import_objects", args: jsonOf(i.toolResults[1].content).importArgs }] };
     return { text: "已请所有者确认" };
   };
-  const { sessionId, runId } = await startWithFile(agent.id, "导入达人名单", { name: "达人2.csv", text: "账号,昵称,邮箱\nk2,阿强,qiang@example.com\n" }, editor);
+  const { sessionId, runId } = await startWithFile(agent.id, "导入达人名单", { name: "达人2.csv", text: "账号,昵称,微信\nk2,阿强,qiang_wx\n" }, editor);
   const w = await waiting(runId, editor);
   assert.equal(w.status, "awaiting_approval", w.error);
   assert.equal(w.actions[0].preview.data.ontologyImport.pii.owner, false);

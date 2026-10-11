@@ -2,7 +2,7 @@
  * 本体变更清单卡片（ontology_changes，计划 M2-5）的纯函数：每条的标记（必须评审 / 会自动应用 / 需要所有者同意 / 评审结论）、
  * 依据一行、计数一行、取消勾选（参数 skip）。确认卡、结果卡、评审页、本体页「待处理」共用。
  */
-import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeEvidence, type ChangeItem, type ChangeSection, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeRow, type ChangeSection, type MeasureText, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
 import { locale, t } from "@/lib/i18n";
@@ -38,7 +38,8 @@ export function evidenceParts(e: ChangeEvidence | undefined): { label: string; v
   if (!e) return [];
   return [
     e.usage ? { label: t("依据"), value: gapEvidenceText(e.usage, locale()) } : null,
-    e.profile ? { label: t("画像"), value: e.profile } : null,
+    // 画像来自上传的文件时写成「来自你上传的「xxx.csv」」（走查 8：「画像 xxx.csv」看不懂）
+    e.profile ? (/\.(csv|tsv|xlsx?|json)$/i.test(e.profile.trim()) ? { label: "", value: t("来自你上传的「{file}」", { file: e.profile.trim() }) } : { label: t("画像"), value: e.profile }) : null,
     typeof e.coverage === "number" ? { label: t("覆盖率"), value: formatNumber(e.coverage, "percent") } : null,
     e.reportColumn ? { label: t("周报列"), value: e.reportColumn } : null,
     e.preview ? { label: t("预览"), value: e.preview } : null,
@@ -48,8 +49,26 @@ export function evidenceParts(e: ChangeEvidence | undefined): { label: string; v
 /** 依据一行（纯文字，例如评审摘要） */
 export const evidenceText = (e: ChangeEvidence | undefined): string | null => {
   const parts = evidenceParts(e);
-  return parts.length ? parts.map((p) => `${p.label} ${p.value}`).join(" · ") : null;
+  return parts.length ? parts.map((p) => (p.label ? `${p.label} ${p.value}` : p.value)).join(" · ") : null;
 };
+
+const AGG_TEXT: Record<string, string> = { sum: msg("agg::求和"), count: msg("agg::计数"), count_distinct: msg("agg::去重计数"), min: msg("agg::最小值"), max: msg("agg::最大值"), avg: msg("agg::平均值") };
+
+/** 度量写成一句业务话：「合作」的「费用」求和、「合作」计数（带筛选） */
+export function measureText(m: MeasureText | undefined): string {
+  if (!m) return t("（空）");
+  const agg = AGG_TEXT[m.agg] ? t(AGG_TEXT[m.agg]) : m.agg;
+  const s = m.property ? t("「{on}」的「{property}」{agg}", { on: m.on || t("（没写类型）"), property: m.property, agg }) : t("「{on}」{agg}", { on: m.on || t("（没写类型）"), agg });
+  return m.filtered ? t("{text}（带筛选）", { text: s }) : s;
+}
+
+/** 关系写成完整的句子：「每个合作属于一个达人」 */
+export function linkSentence(l: NonNullable<ChangeDetail["link"]>): string {
+  if (!l.title) return t("{from} 和 {to} 对应起来", { from: l.from, to: l.to });
+  if (l.cardinality === "one_to_many") return t("每个{from}{title}多个{to}", l);
+  if (l.cardinality === "many_to_many") return t("{from}和{to}多对多：{title}", l);
+  return t("每个{from}{title}一个{to}", l);
+}
 
 /** 计数一行：「4 条变更 · 1 条必须评审 · 1 条会自动应用 · 1 条需要所有者同意」 */
 export function countsLine(c: ChangeCounts, o: { saved?: boolean } = {}): string {
@@ -66,8 +85,11 @@ export function countsLine(c: ChangeCounts, o: { saved?: boolean } = {}): string
 const SETTING_LABEL: Record<string, string> = { timezone: CHANGE_FIELD_LABEL.timezone, currency: CHANGE_FIELD_LABEL.currency, autoApply: msg("自动应用"), piiAccess: msg("能查看个人信息的人") };
 
 /** 一条的标题：「指标 · 预算合计」「属性 · 营销活动 · 主推渠道」「设置 · 时区」 */
-export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name">, title?: string): string {
-  const own = i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : (title ?? (i.title || i.name));
+export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name" | "detail">, title?: string): string {
+  // 关系写成完整的句子（「关系 · 每个合作属于一个达人」），不只写「属于」
+  const link = i.kind === "link" && i.detail?.link ? linkSentence({ ...i.detail.link, title: title ?? i.detail.link.title }) : null;
+  // 约束没写名字：显示「（未命名约束）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
+  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名约束）")) : (title ?? (i.title || i.name)));
   return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, own].filter(Boolean).join(" · ");
 }
 
@@ -79,6 +101,16 @@ export function reviewItemTitle(id: string, title: string): string {
 }
 
 /** 取消 / 恢复勾选一条提交（参数 skip） */
+/** 确认卡上取消 / 恢复自动加上的「按单个对象拆」维度（参数 noAutoDimensions，按提交的序号） */
+export function toggleAutoDimensions(args: Record<string, unknown>, arg: number): Record<string, unknown> {
+  const cur = Array.isArray(args.noAutoDimensions) ? (args.noAutoDimensions as number[]) : [];
+  const next = cur.includes(arg) ? cur.filter((x) => x !== arg) : [...cur, arg].sort((a, b) => a - b);
+  const out = { ...args };
+  if (next.length) out.noAutoDimensions = next;
+  else delete out.noAutoDimensions;
+  return out;
+}
+
 export function toggleSkip(args: Record<string, unknown>, arg: number): Record<string, unknown> {
   const cur = Array.isArray(args.skip) ? (args.skip as number[]) : [];
   const next = cur.includes(arg) ? cur.filter((x) => x !== arg) : [...cur, arg].sort((a, b) => a - b);
@@ -92,6 +124,15 @@ export const skippedOf = (args: Record<string, unknown> | undefined): Set<number
 
 /** 前后对比的值：空写「（空）」 */
 export const rowValue = (v: string | null) => v ?? t("（空）");
+
+/** 前后对比的值：有业务话（维度标题、按日 / 按周、金额、我方口径……）用业务话，否则原值 */
+export function rowSide(r: Pick<ChangeRow, "before" | "after" | "words">, side: "before" | "after"): string {
+  const w = r.words?.[side];
+  return w?.length ? w.map((x) => t(x)).join(t("、")) : rowValue(r[side]);
+}
+
+/** 约束还没有名字（确认卡上提示改名） */
+export const untitledConstraint = (i: Pick<ChangeItem, "kind" | "title">, title?: string) => i.kind === "constraint" && !(title?.trim() || i.title);
 
 
 // ── 分群（P1 N1）：确认卡上的「现在命中谁」与「谁在用它」 ──

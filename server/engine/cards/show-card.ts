@@ -19,7 +19,17 @@ export const MAX_CARDS_PER_RUN = 8;
 
 /** 每次运行已经展示了几张卡片（运行结束清掉） */
 const shown = new Map<string, number>();
-onRunFinished((e) => void shown.delete(e.runId));
+/** 这次运行里已经给用户看过本体变更清单卡片（save_ontology / propose_ontology_changes / show_ontology_changes）的运行 */
+const changesShown = new Set<string>();
+onRunFinished((e) => {
+  shown.delete(e.runId);
+  changesShown.delete(e.runId);
+});
+/** 本体变更清单卡片展示过了：之后同一次运行里不再接受 checklist 卡片（模型常把同一批变更再做成「采纳 / 忽略」清单，真实模型走查 8） */
+export const markChangesCardShown = (runId: string) => {
+  if (runId) changesShown.add(runId);
+};
+export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户看过了（可以逐条看、发起评审）：不要再用 show_card 把这些变更做成「采纳 / 忽略」清单，用一两句话说明就行。";
 
 const params = Type.Object({
   type: Type.Union(SHOW_CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
@@ -54,7 +64,7 @@ const DESCRIPTION = [
   "data 直接传对象，不要先转成 JSON 字符串。",
   "type 与 data：",
   "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label }, goodWhen?: up|down } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；不要猜币种：不知道单位（例如数据里没写币种）就不设 unit，unit 里也不要写说明文字（如「（币种未标注）」），要说明就写在 subtitle 或 note。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
-  "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3 }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
+  "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3（用户问到的指标列标 1；放不下的列收进每行的「更多」，数字列优先显示） }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
   "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
   "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
   "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low } }——问题清单，用户逐条采纳 / 忽略",
@@ -82,6 +92,8 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       context.abortSignal?.throwIfAborted();
       const parsed = parseCardSpec(raw);
       if (!parsed.ok) throw new Error(`卡片参数不对：${parsed.error}`);
+      // i18n-ignore：给模型看的工具错误
+      if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId)) throw new Error(DUPLICATE_CHANGES_CARD);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
@@ -117,7 +129,11 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
       if (v.status === "verified") parts.push(`数字核对：${v.checked} 个全部有出处`);
       else if (v.status === "degraded")
-        parts.push(`数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）`);
+        parts.push(
+          card.type === "table"
+            ? `数字核对：${v.unverified.length} 个格子没有找到出处，卡片上已经标出这几个格子：${v.unverified.slice(0, 12).join("、")}。要修正就用同一个标题重新调用 show_card（用 $ref 引用工具结果里的值），新卡片会替换这张；不要换个标题再出一张同样的表`
+            : `数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张`,
+        );
       else parts.push("卡片里没有要核对的数字");
       const mc = v.metricConsistency;
       if (mc && mc.consistent < mc.labeled)

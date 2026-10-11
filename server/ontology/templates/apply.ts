@@ -336,7 +336,8 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
   let enabled: Set<string> | undefined;
   for (const s of sources) {
     const p = s.platform;
-    if (t && !t.platforms.some((x) => x.platform === p) && !inCore(p)) continue;
+    // 只列这套本体用到的、或者按它的模板可能要接的平台；从零搭建的本体（不像任何模板）只列已经在用的平台（走查 8：处处是 DTC 的平台）
+    if (!inCore(p) && (!t || !t.platforms.some((x) => x.platform === p))) continue;
     const brings = t?.platforms.find((x) => x.platform === p)?.brings;
     const problem = s.problems[0];
     let status: DataAccessItem["status"];

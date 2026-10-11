@@ -338,12 +338,13 @@ function OptionLabel({ o }: { o: FormOption }) {
     <span className="flex min-w-0 items-center gap-2">
       {img && <img src={img} alt="" className="size-8 shrink-0 rounded-md border border-border-soft object-cover" />}
       <span className="flex min-w-0 flex-col">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate" title={o.title ?? o.const}>
+        {/* 标题可以换行，不截断（走查 9：420 宽下「我们自己的表格（门店清单、活动表、销售流…」读不全） */}
+        <span className="flex min-w-0 items-start gap-1.5">
+          <span data-option-title className="min-w-0 break-words whitespace-normal">
             {o.title ?? o.const}
           </span>
           {recommended && (
-            <span data-recommended className="shrink-0 rounded-xs bg-accent-soft px-1 text-caption font-medium text-accent-ink">
+            <span data-recommended className="mt-px shrink-0 rounded-xs bg-accent-soft px-1 text-caption font-medium text-accent-ink">
               {t("推荐")}
             </span>
           )}
@@ -405,7 +406,7 @@ function RadioOptions({
             className={cn(
               "min-w-0 outline-none transition-colors duration-fast focus-visible:shadow-focus",
               buttons
-                ? cn("rounded-md border px-2.5 py-1 text-ui", checked ? "border-accent-ink bg-accent-soft text-accent-ink" : "border-border-strong text-ink-2 hover:bg-hover")
+                ? cn("rounded-md border px-2.5 py-1 text-left text-ui", checked ? "border-accent-ink bg-accent-soft text-accent-ink" : "border-border-strong text-ink-2 hover:bg-hover")
                 : cn("flex items-center gap-2 rounded-md px-1 py-1 text-left text-ui", checked ? "text-ink" : "text-ink-2 hover:bg-hover"),
             )}
           >

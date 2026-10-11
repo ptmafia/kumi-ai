@@ -5,6 +5,8 @@
 import { t } from "@/lib/i18n";
 import { draftToPayload, newAgentDraft } from "@/features/agents/model";
 import type { AgentConfig, Resource } from "../../../shared/types";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { agentDefaults } from "./contentModel";
 
 /** 一个 Agent 最多绑定几个本体（shared/types.ts AgentConfig.ontology 的说明） */
 export const ONTOLOGY_BIND_MAX = 5;
@@ -46,24 +48,31 @@ export function ontologyBindPayload(latest: Resource<AgentConfig>, ontologyId: s
   return { kind: "agent", name: latest.name, data: { ...latest.data, ontology: { ...cur, ids: [...cur.ids, ontologyId], actions: cur.actions ?? [] }, ...(starters.length !== (latest.data?.starters ?? []).length ? { starters } : {}) } };
 }
 
-/**
- * 新建一个用这套本体回答的 Agent：默认名称（被占用时加序号）、指令、说明、图标头像、开场问题（能回答的前 4 道；有推荐规则时前 3 道 + 第一条推荐规则），
- * 绑定这个本体、开交互卡片（卡片出处写口径）；模型用工作空间的默认模型连接。新建的是草稿：能编辑它的人马上就能用。
- */
-export function newOntologyAgentPayload(o: { resources: Resource[]; defaultProviderId?: string | null; ontologyId: string; questions: string[]; taken: string[]; /** 推荐规则（已翻译）：留一个位置给第一条 */ ruleStarters?: string[] }): { name: string; data: AgentConfig } {
+/** 新建 Agent 的默认名称：「营销数据助手」，被占用时加序号 */
+export function defaultAgentName(taken: string[]): string {
   const base = t("营销数据助手");
   let name = base;
-  for (let i = 2; o.taken.includes(name); i++) name = `${base} ${i}`;
+  for (let i = 2; taken.includes(name); i++) name = `${base} ${i}`;
+  return name;
+}
+
+/**
+ * 新建一个用这套本体回答的 Agent：名称（用户在选择框里改过的用改过的，否则默认名称）、说明、指令、开场问题按本体的类型、指标和
+ * 基准问题生成（contentModel.agentDefaults，不写死 ROAS、双 11；有推荐规则时前 3 道 + 第一条推荐规则）、图标头像，
+ * 绑定这个本体、开交互卡片（卡片出处写口径）；模型用工作空间的默认模型连接。新建的是草稿：能编辑它的人马上就能用。
+ */
+export function newOntologyAgentPayload(o: { resources: Resource[]; defaultProviderId?: string | null; ontologyId: string; def: OntologyDef; core?: OntologyDef | null; questions: string[]; taken: string[]; name?: string; /** 推荐规则（已翻译）：留一个位置给第一条 */ ruleStarters?: string[] }): { name: string; data: AgentConfig } {
+  const name = o.name?.trim() || defaultAgentName(o.taken);
+  const d = agentDefaults(o.def, o.core ?? null, o.questions);
   const draft = newAgentDraft({ resources: o.resources, defaultProviderId: o.defaultProviderId });
   return draftToPayload({
     ...draft,
     name,
-    description: t("按本体的口径回答营销数据问题：花费、ROAS、订单、新客"),
-    prompt: t(
-      "你帮营销团队回答数据问题（花费、ROAS、订单、新客、复购等）。\n- 数字一律用绑定的本体算：先找对象（例如营销活动「双 11」），再用本体里的指标计算，不自己估算或手算。\n- 回答写清口径、期间和数据来自哪些平台；用卡片展示数字。\n- 数据不全、被截断、或答不了时照实说，并告诉用户下一步怎么做。\n- 用用户的语言回答。",
-    ),
+    description: d.description,
+    prompt: d.prompt,
     avatar: { type: "icon", value: "chart-column" },
-    starters: withRuleStarters(o.questions.slice(0, o.ruleStarters?.length ? 3 : 4), o.ruleStarters?.slice(0, 1)),
+    // 开场问题：按本体生成的前 4 道；有推荐规则时前 3 道 + 第一条推荐规则（P1）
+    starters: withRuleStarters(d.starters.slice(0, o.ruleStarters?.length ? 3 : 4), o.ruleStarters?.slice(0, 1)),
     interactiveUi: true,
     ontology: { ids: [o.ontologyId], actions: [] },
   });

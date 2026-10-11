@@ -66,14 +66,52 @@ test("save_integration：集成名、动作数、认证方式与每个动作读 
       { name: "clear", title: "清空", effect: "write", method: "POST", path: "/z" },
     ],
   })!;
-  assert.equal(s.title, "保存系统集成「Google Sheets」：3 个动作");
+  assert.equal(s.title, "新建集成「Google Sheets」：3 个动作");
+  assert.ok(s.facts.some((f) => f.includes("新建的集成是草稿")));
   assert.ok(s.facts.includes("连接到 sheets.googleapis.com"));
   assert.ok(s.facts.includes("每个人用自己的账号授权"));
   assert.ok(s.facts.some((f) => f.includes("读取单元格（只读）") && f.includes("追加行（会修改数据）")));
   const upd = summarizeApproval("save_integration", { id: "integration_1", name: "Google Sheets", actions: [], auth: { type: "none" }, status: "ready" })!;
-  assert.equal(upd.title, "更新系统集成「Google Sheets」：0 个动作");
+  assert.equal(upd.title, "更新已有集成「Google Sheets」");
   assert.ok(upd.facts.includes("不需要凭据"));
-  assert.ok(upd.facts.includes("标记为可用，Agent 可以使用"));
+  // 发布由人在集成详情里点：参数里的 status 不起作用，不再写「标记为可用」
+  assert.ok(!upd.facts.some((f) => f.includes("标记为可用")));
+});
+
+test("save_integration 更新已有集成：按预览列出新增、删除、改名、修改的动作，被删的动作有人在用时明显提醒", () => {
+  const preview = {
+    component: "integration_save",
+    data: {
+      mode: "update",
+      name: "Meta 广告",
+      current: { id: "integration_1", name: "Meta 广告", status: "ready" },
+      added: [{ name: "list_ads", title: "列出广告", method: "GET", path: "/ads", effect: "read" }],
+      removed: [{ name: "get_ad_insights", title: "读取广告数据", method: "GET", path: "/insights", effect: "read", users: { agents: ["投放助手"], apps: [], ontologies: ["核心本体"] } }],
+      renamed: [{ from: { name: "get_campaigns", title: "读取广告活动", method: "GET", path: "/campaigns", effect: "read" }, to: { name: "list_campaigns", title: "列出广告活动", method: "GET", path: "/campaigns", effect: "read" }, users: { agents: [], apps: ["周报"], ontologies: [] } }],
+      changed: [{ name: "get_account", title: "读取账户", method: "GET", path: "/me", effect: "read", fields: ["path", "input"] }],
+      unchanged: 2,
+    },
+    impact: [], editable: [], schema: {}, fields: {}, warnings: [],
+  } as any;
+  const s = summarizeApproval("save_integration", { id: "integration_1", name: "Meta 广告", slug: "meta-ads", actions: [], auth: { type: "bearer" }, credentialScope: "workspace" }, [], preview)!;
+  assert.equal(s.title, "更新已有集成「Meta 广告」");
+  assert.ok(s.facts.includes("新增动作：列出广告（只读）"), JSON.stringify(s.facts));
+  assert.ok(s.facts.includes("删除动作：读取广告数据（只读）"));
+  assert.ok(s.facts.includes("改了动作名：「get_campaigns」→「list_campaigns」"));
+  assert.ok(s.facts.includes("修改动作：读取账户（改了地址、参数）"));
+  assert.ok(s.facts.includes("其余 2 个动作不变"));
+  assert.ok(s.facts.some((f) => f.includes("这个集成已发布")));
+  assert.equal(s.warnings?.length, 2);
+  assert.match(s.warnings![0], /读取广告数据.*Agent「投放助手」.*本体「核心本体」的数据来源/);
+  assert.match(s.warnings![1], /get_campaigns.*list_campaigns.*应用「周报」/);
+  // 确认卡：警示框在摘要外面，不收进「查看详情」
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval: { actionId: "a1", name: "保存系统集成", tool: "save_integration", args: {}, preview } as any, source: null, label: "保存系统集成", summary: s, timeoutSeconds: 600, canEdit: true, onDecide: noop }));
+  assert.match(html, /data-approval-warnings/);
+  assert.match(html, /要删除的动作「读取广告数据」还在被使用/);
+  // 动作没变：写一句「动作没有变化」
+  const same = summarizeApproval("save_integration", { id: "integration_1", name: "Meta 广告", actions: [] }, [], { ...preview, data: { ...preview.data, added: [], removed: [], renamed: [], changed: [], unchanged: 3 } })!;
+  assert.ok(same.facts.includes("动作没有变化"));
+  assert.equal(same.warnings, undefined);
 });
 
 test("publish_app：新应用写名字与「发布后只有你能看到」；给已有应用发布新版本另一句", () => {

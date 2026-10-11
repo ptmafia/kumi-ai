@@ -129,3 +129,13 @@ test("个人信息属性的查询限制（纯函数）与界面筛选只给「�
   assert.equal(p({ metrics: [{ op: "count", column: "email" }] }), null);
   assert.deepEqual(piiFilterOps({ type: "email" }), ["eq", "empty"]);
 });
+
+test("「待处理」里同意保存先看同意书：哪些列、存在哪、谁能看、Agent 只看打码值（走查 8：一键就同意了）", async () => {
+  const { typeConsentLines } = await import("../src/features/ontology/ConsentsPanel.tsx");
+  const def = { types: [{ name: "talent", title: "达人", kind: "entity", origin: "native", storage: "stored", primaryKey: ["id"], titleProperty: "id", properties: [{ name: "id", title: "编号", type: "identifier" }, { name: "wechat", title: "联系人微信", type: "text", pii: "contact" }] }] } as any;
+  const lines = typeConsentLines(def, "talent", "共享核心");
+  assert.ok(lines.some((l) => l.includes("联系人微信")), JSON.stringify(lines));
+  assert.ok(lines.some((l) => l.includes("共享核心")));
+  assert.ok(lines.some((l) => l.includes("谁能看")));
+  assert.ok(lines.some((l) => l.includes("Agent 只能看到打码后的值")));
+});

@@ -145,6 +145,31 @@ function enumProblem(v: unknown, where: string): string | null {
 }
 
 /**
+ * 字段漏写 type、但从选项看得出来的（真实模型走查 9：单选写了 oneOf 却没写 "type": "string"，连退 3 次）：
+ * 有 oneOf / enum 的补 "string"，有 items 的补 "array"；多选把选项写在题上的挪进 items。只补能确定的，返回副本（不改原对象）；不是表单时原样返回。
+ */
+export function fillMissingTypes(raw: unknown): unknown {
+  if (!isObj(raw) || !isObj(raw.properties)) return raw;
+  let changed = false;
+  const properties: Record<string, unknown> = {};
+  for (const [k, f] of Object.entries(raw.properties)) {
+    if (isObj(f) && f.type === "array" && f.items === undefined && (Array.isArray(f.oneOf) || Array.isArray(f.enum))) {
+      // 多选把选项写在了题上（"type": "array", "enum": […]）：挪进 items
+      const { oneOf, enum: en, ...rest } = f;
+      properties[k] = { ...rest, items: Array.isArray(oneOf) ? { oneOf } : { enum: en } };
+      changed = true;
+    } else if (isObj(f) && f.type === undefined && (Array.isArray(f.oneOf) || Array.isArray(f.enum))) {
+      properties[k] = { type: "string", ...f };
+      changed = true;
+    } else if (isObj(f) && f.type === undefined && isObj(f.items)) {
+      properties[k] = { type: "array", ...f };
+      changed = true;
+    } else properties[k] = f;
+  }
+  return changed ? { ...raw, properties } : raw;
+}
+
+/**
  * 去掉不影响含义、模型又常写错的扩展键（2026-10-11 真实使用：deepseek 写 "x-kumi-recommended": false 21 次、
  * 多选题上写 "x-kumi-widget": "choice"）：不认识的 x-kumi-* 键、这种字段用不上的 / 值不认识的 x-kumi-widget、
  * 值为 false 的 x-kumi-recommended / x-kumi-accept-recommended。返回清理后的副本（不改原对象）。

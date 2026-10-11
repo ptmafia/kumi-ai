@@ -243,7 +243,8 @@ registerPublishCheck(async (input) => {
         "needs_review",
         "changes",
         msg("这些条目是助手提出的、必须评审，还没通过：{names}。在概览的「待处理」里发起评审，或由能发布的人直接通过"),
-        { names: items.map((i) => (i.owner ? `${i.owner} · ${i.title}` : i.title)).join("、") },
+        // 度量和指标同名（「商机数」既是度量也是指标）时只列一次（走查 9：清单里同一个名字出现两次）
+        { names: [...new Set(items.map((i) => (i.owner ? `${i.owner} · ${i.title}` : i.title)))].join("、") },
       ),
     ],
   };

@@ -9,7 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { useDialogGuard } from "@/components/useDialogGuard";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { dropUpload, libraryTables, openImportAssistant, previewImport, startImport, uploadImportFile } from "./importApi";
 import {
@@ -311,6 +311,12 @@ export function ImportDataDialog({
                     {loading && <Spinner className="ml-2 inline-flex" label={t("正在更新预览…")} />}
                   </p>
                   {preview.pii.needsConsent && <ConsentBox preview={preview} consent={consent} onConsent={setConsent} />}
+                  {/* 已经同意过保存的个人信息列：不再问一遍，写一句让人知道（走查 8：同一列前后同意 3 次） */}
+                  {!!preview.pii.covered?.length && (
+                    <p className="m-0 text-caption text-ink-3" data-ontology-import-consent-covered>
+                      {t("「{columns}」已经同意过保存，这次不用再同意；界面和 Agent 只看到打码后的值。", { columns: joinList(preview.pii.covered.map((c) => c.column)) })}
+                    </p>
+                  )}
                   <MappingTable preview={preview} mapping={mapping ?? preview.mapping} options={options} onChange={(col, prop) => setMapping({ ...(mapping ?? preview.mapping), [col]: prop })} />
                   {(issues.length > 0 || warnIssues.length > 0) && (
                     <ul aria-label={t("对应关系的问题")} className="m-0 flex list-none flex-col gap-1 p-0">

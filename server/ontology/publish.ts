@@ -23,12 +23,15 @@ import { msg } from "../../shared/i18n/index.ts";
 import { classifyChange } from "../../shared/ontology/classify.ts";
 import { diffDefs, splitCoreChanges } from "../../shared/ontology/diff.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
+import { legacyGuidance, parseStoredDef } from "../../shared/ontology/upgrade.ts";
+import { titledIssues } from "../../shared/ontology/issue-titles.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
 import { lintDef } from "../../shared/ontology/lint.ts";
 import { findType, resolveName, type NameScope } from "../../shared/ontology/names.ts";
 import { assignSlots } from "../../shared/ontology/slots.ts";
 import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
+import { shapeIssues } from "../../shared/ontology/structure-check.ts";
 import { bumpMetricVersions, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
 import { consentCoverage } from "./consents.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
@@ -67,6 +70,7 @@ export const STORAGE_REASON = msg("需要先同意存储数据（P1 提供）");
 export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
 export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
+export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当说明保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布");
 
 const checkExpr = lintExpr as unknown as ExprCheck;
 const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
@@ -215,7 +219,17 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
   const warnings: Issue[] = [];
   // lint 的引用检查只看本定义；场景引用核心的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
   const lint = lintDef(o.draft).filter((i) => o.layer === "core" || !SCOPE_BLIND_LINT.has(i.code));
-  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr, piiConsented: o.piiConsented }), ...lint]) (i.severity === "error" ? problems : warnings).push(i);
+  // 形状不对的条目（缺字段）先列出来；语义检查在形状不对时可能跑不完，不让它把整个检查弄崩（真实模型走查 8）
+  let semantic: Issue[] = [];
+  try {
+    semantic = validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr, piiConsented: o.piiConsented });
+  } catch {
+    semantic = [];
+  }
+  for (const i of [...shapeIssues(o.draft), ...semantic, ...lint]) (i.severity === "error" ? problems : warnings).push(i);
+  // 读取时转不了的旧写法约束（已先当说明保留）：提醒待处理，不挡发布（真实模型走查 9 阻断 1）
+  for (const g of legacyGuidance(o.draft))
+    warnings.push(issue("legacy_constraint", `guidance.${g.name}`, LEGACY_MESSAGE, { text: g.text.length > 40 ? `${g.text.slice(0, 40)}…` : g.text }, "warn"));
   // 改主键、改来源方式：拒绝（建一个新类型）
   for (const t of o.draft.types) {
     const prev = o.published?.types.find((p) => p.name === t.name);
@@ -258,8 +272,8 @@ async function loadFor(ctx: Context, id: string, need: Level, draftOverride?: On
   if (data.layer === "scenario") {
     const row = await coreRow(ctx);
     if (row && !row.deletedAt && row.locatorId) {
-      const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true } });
-      core = { id: row.id, def: d?.published ? (JSON.parse(d.published) as OntologyDef) : null };
+      const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true, settings: true } });
+      core = { id: row.id, def: d?.published ? parseStoredDef(d.published, d.settings) : null };
     } else core = { id: "", def: null };
   }
   return { a, layer: data.layer, slug: data.slug, published: data.published, draft: draftOverride ?? data.draft ?? emptyDef(), core };
@@ -267,14 +281,14 @@ async function loadFor(ctx: Context, id: string, need: Level, draftOverride?: On
 
 /** 核心发布：每个场景的已发布定义对新核心再校验，新出现的错误就是被弄坏的引用处 */
 async function scenarioImpact(ctx: Context, published: OntologyDef | null, next: OntologyDef): Promise<{ id: string; name: string; issues: Issue[] }[]> {
-  const ds = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true, slug: true, published: true } });
+  const ds = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true, slug: true, published: true, settings: true } });
   const live = ds.filter((d) => d.published);
   if (!live.length) return [];
   const assets = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ontology", locatorId: In(live.map((d) => d.id)), deletedAt: IsNull() }, select: { id: true, name: true, locatorId: true } });
   const out: { id: string; name: string; issues: Issue[] }[] = [];
   for (const asset of assets) {
     const d = live.find((x) => x.id === asset.locatorId)!;
-    const def = JSON.parse(d.published!) as OntologyDef;
+    const def = parseStoredDef(d.published!, d.settings);
     const opts = { layer: "scenario" as const, slug: d.slug, checkExpr };
     const issues = newErrors(validateDef(def, { ...opts, core: published }), validateDef(def, { ...opts, core: next }));
     if (issues.length) out.push({ id: asset.id, name: asset.name, issues });
@@ -361,8 +375,9 @@ async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ 
     next,
     check: {
       ok: finalProblems.length === 0,
-      problems: finalProblems,
-      warnings: dedupe(warnings),
+      // 显示用：参数里的英文名换成标题（路径里仍是名字，给构建助手改）
+      problems: titledIssues(finalProblems, l.draft, coreDef),
+      warnings: titledIssues(dedupe(warnings), l.draft, coreDef),
       v: (data.v ?? 0) + 1,
       draftHash: definitionHash(l.draft),
       plan: { changes: base.classified, metricVersions, availability, affectedScenarios, affectedAgents, needsOwner: base.classified.some((c) => c.class === "owner") },
@@ -446,7 +461,7 @@ export async function rollback(ctx: Context, ref: string, v: number) {
   const id = await resolveOntologyId(ctx, ref);
   const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: id, v } });
   if (!row) fail(404, "找不到这个版本");
-  const draft = JSON.parse(row!.definition) as OntologyDef;
+  const draft = parseStoredDef(row!.definition);
   return transaction(() => publishLocked(ctx, id, { kind: "rollback", draft, fromV: v }));
 }
 

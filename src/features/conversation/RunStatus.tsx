@@ -194,7 +194,9 @@ export function RunStatusBar({
   ].filter((x): x is Exclude<typeof x, false> => !!x);
   const full = [...parts.map((p) => p.text), ...(waited ? [waited] : [])].join(" · ");
   return (
-    <span data-run-status data-waiting={waiting || undefined} title={full} className="flex min-w-0 shrink-0 items-center gap-1 text-caption whitespace-nowrap">
+    // 窄的时候可以收缩、超出的藏起来（全文在悬停里），不把右边的停止键挤出去（走查 9：420 宽右下的停止键被裁掉）；
+    // 放不下时先截「运行中 · 用时」，失败、待处理照常显示
+    <span data-run-status data-waiting={waiting || undefined} title={full} className="flex min-w-0 shrink items-center gap-1 overflow-hidden text-caption whitespace-nowrap">
       {parts.map((p, i) => {
         const label = (
           <>
@@ -205,7 +207,7 @@ export function RunStatusBar({
           </>
         );
         return (
-          <span key={p.key} data-run-status-part={p.key} className="inline-flex shrink-0 items-center gap-1">
+          <span key={p.key} data-run-status-part={p.key} className={cn("inline-flex items-center gap-1", p.key === "running" ? "min-w-0 shrink overflow-hidden" : "shrink-0")}>
             {i > 0 && <span aria-hidden className="text-ink-4">·</span>}
             {p.go ? (
               <button type="button" onClick={p.go} title={[full, t("跳到对应位置")].join("\n")} aria-label={p.text} className={cn("rounded-xs px-0.5 tabular-nums outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}>

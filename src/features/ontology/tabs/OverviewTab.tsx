@@ -11,15 +11,15 @@ import { askAgent, BusinessSummary } from "../BusinessSummary";
 import { BindAgentDialog } from "../BindAgentDialog";
 import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
-import { loadVersions, ontologyRefinePrompt, openOntologyAssistant } from "../api";
+import { loadVersions, ontologyRefinePrompt, openOntologyAssistant, scenarioBuildPrompt } from "../api";
 import { DraftDiff } from "../DraftDiff";
 import { DataAccessSection, useDataAccess } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
-import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, type HeroAction } from "../overviewModel";
+import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, withData, type HeroAction } from "../overviewModel";
+import { draftPrefill, publishWhy, reviewWhy } from "../contentModel";
 import { ManageRow, SectionHead, UserText } from "../parts";
 import { ruleStartersFor } from "../../../../shared/ontology/rules";
 import { settingFields } from "../settingsModel";
-import { continuePrefill } from "../templateModel";
 import type { OntologyDetail, VersionEntry } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
 
@@ -44,6 +44,8 @@ export function OverviewTab({
   pending,
   blocking = 0,
   manage,
+  openBind,
+  onBindClosed,
   defaultProviderId,
   onBound,
 }: {
@@ -70,6 +72,9 @@ export function OverviewTab({
   onBound?: () => void | Promise<void>;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
+  /** 打开就弹出「绑定到 Agent」（构建助手收尾给的链接 ?open=bind） */
+  openBind?: boolean;
+  onBindClosed?: () => void;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -87,6 +92,9 @@ export function OverviewTab({
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
   /** 「绑定到 Agent」的选择框（就地绑定，不跳 Agent 编辑页） */
   const [binding, setBinding] = useState(false);
+  useEffect(() => {
+    if (openBind) setBinding(true);
+  }, [openBind]);
 
   if (status.key === "empty")
     return (
@@ -98,7 +106,7 @@ export function OverviewTab({
           <>
             {core
               ? t("共享核心放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。")
-              : t("导入一份场景定义：引用共享核心的类型，加上这个场景自己的对象、指标和动作。")}
+              : t("场景引用共享核心的类型，再加上自己的对象、指标和动作。可以让构建助手带你搭建，也可以用营销起步模板，或者导入一份定义。")}
             {!detail.canEdit && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
           </>
         }
@@ -110,10 +118,20 @@ export function OverviewTab({
                 {t("用营销起步模板开始")}
               </Button>
             ) : (
-              <Button onClick={onImport}>
-                <FileJson />
-                {t("导入定义")}
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2" data-ontology-scenario-empty-actions>
+                <Button onClick={() => void openOntologyAssistant(() => {}, scenarioBuildPrompt(detail.name))} data-ontology-scenario-build>
+                  <MessagesSquare />
+                  {t("让构建助手搭建")}
+                </Button>
+                <Button variant="secondary" onClick={onStart} data-ontology-scenario-template>
+                  <Sparkles />
+                  {t("用模板起步")}
+                </Button>
+                <Button variant="ghost" onClick={onImport}>
+                  <FileJson />
+                  {t("导入定义")}
+                </Button>
+              </div>
             )
           ) : undefined
         }
@@ -131,7 +149,9 @@ export function OverviewTab({
     const a = b?.answerability;
     return a && a.rate !== null ? { a: a.answerable, total: a.total + (a.awaitingPlatform ?? 0) + (a.excluded ?? 0) } : null;
   };
-  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, now: detail.data.v > 0 ? count(benchNow) : null, after: unpublished ? count(benchDraft) : null });
+  // 能回答几道与「数据接入」同一个口径：定义上能答、还要先接数据的题不算
+  const ready = (b: typeof bench) => withData(count(b), b ? answerableQuestions(b) : undefined, access);
+  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, now: detail.data.v > 0 ? ready(benchNow) : null, after: unpublished ? ready(benchDraft) : null });
   const unlock = gaps.reduce((n, x) => n + x.questions.length, 0);
 
   const run: Record<HeroAction, () => void> = {
@@ -140,7 +160,7 @@ export function OverviewTab({
     ask: () => agents[0] && askAgent(agents[0].id, questions?.[0] ?? ""),
     bind: () => setBinding(true),
     review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
-    assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? continuePrefill() : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
+    assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
   };
   const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, bind: Bot, assistant: MessagesSquare };
   const LABEL: Record<HeroAction, string> = {
@@ -163,11 +183,11 @@ export function OverviewTab({
   };
   /** 主按钮下面一句：为什么是这一步 */
   const why: Partial<Record<HeroAction, ReactNode>> = {
-    publish: status.key === "draft" ? t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、把广告活动归到营销活动。") : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
+    publish: status.key === "draft" ? publishWhy(detail.data.draft) : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
     bind: t("选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
-    review: t("助手新加的指标算法、客户识别、广告活动归类和动作，要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。"),
+    review: reviewWhy(changes, detail.data.draft),
     ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
   };
   const actions = plan.primary ? (
@@ -208,7 +228,7 @@ export function OverviewTab({
         <div className="flex flex-col rounded-lg border border-border-soft bg-surface" data-ontology-manage>
           {!core && <CoreRefRow detail={detail} />}
           <SettingsRow detail={detail} onSettings={onSettings} />
-          <AgentsRow agents={agents} />
+          <AgentsRow agents={agents} onBind={detail.data.v > 0 ? () => setBinding(true) : undefined} />
           {manage}
           <VersionsRow versions={versions} onVersions={onVersions} />
         </div>
@@ -217,10 +237,15 @@ export function OverviewTab({
         <BindAgentDialog
           ontologyId={detail.id}
           ontologyName={detail.name}
+          def={detail.data.published ?? detail.data.draft}
+          core={coreDef}
           questions={questions ?? []}
           ruleStarters={ruleStartersFor(detail.data.published).map((x) => t(x))}
           defaultProviderId={defaultProviderId}
-          onClose={() => setBinding(false)}
+          onClose={() => {
+            setBinding(false);
+            onBindClosed?.();
+          }}
           onBound={async () => {
             await onBound?.();
           }}
@@ -300,13 +325,24 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
   );
 }
 
-/** 绑定的 Agent：名字写在现状里，点开逐个打开 */
-function AgentsRow({ agents }: { agents: { id: string; name: string }[] }) {
+/**
+ * 绑定的 Agent：名字写在现状里，点开逐个打开；右边「绑定 / 新建」就地选 Agent 或新建一个（和主按钮「绑定到 Agent」同一个选择框）。
+ * 已经有 Agent 在用时也能再绑一个（走查 9：共享核心已有 Agent 在用，新业务没有入口另建一个）。还没发布时不给（Agent 只用已发布的定义）。
+ */
+function AgentsRow({ agents, onBind }: { agents: { id: string; name: string }[]; onBind?: () => void }) {
   return (
     <ManageRow
       title={t("绑定的 Agent")}
-      status={agents.length ? <span data-user-content>{agents.map((a) => a.name).join(t("、"))}</span> : t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}
+      status={agents.length ? <span data-user-content>{agents.map((a) => a.name).join(t("、"))}</span> : onBind ? t("还没有 Agent 绑定它。选一个 Agent 或新建一个，用这里的口径回答。") : t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}
       data-ontology-agents
+      actions={
+        onBind ? (
+          <Button variant="secondary" size="sm" onClick={onBind} data-ontology-agents-bind>
+            <Bot />
+            {t("绑定 / 新建")}
+          </Button>
+        ) : undefined
+      }
     >
       {agents.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">

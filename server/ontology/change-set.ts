@@ -12,6 +12,9 @@ import { interpolate, translate, type Locale } from "../../shared/i18n/index.ts"
 import { changeOpSchema } from "../../shared/ontology/schema.ts";
 import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, splitCoreChanges } from "../../shared/ontology/diff.ts";
 import { lintDef } from "../../shared/ontology/lint.ts";
+import { lintExpr } from "../../shared/ontology/expr.ts";
+import type { ExprCheck } from "../../shared/ontology/validate.ts";
+import { completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -19,20 +22,22 @@ import {
   missingDescriptions,
   missingDescriptionsText,
   settingChangeWithBefore,
+  touchedOpenChanges,
   withProposals,
   type ChangeItem,
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { emptyDef, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
+import { emptyDef, type ChangeOp, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
+import { sessionExcludeChoices } from "./build/session-build.ts";
 import { autoApply } from "./auto-apply.ts";
 import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
 
-export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[] };
+export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[]; noAutoDimensions?: number[] };
 
 type Side = { a: LoadedAsset; before: OntologyDef; after: OntologyDef; changes: ChangeOp[]; args: number[] };
 
@@ -45,6 +50,10 @@ export type ChangeSetPlan =
       data: OntologyChangesData;
       /** lint 的 error（草稿可以暂时不合法，发布时拦；告诉模型） */
       lintErrors: string[];
+      /** 提交的第 i 条补全后的样子（completeChange；保存时用它，不再重新解析原始参数） */
+      byArg: Map<number, ChangeOp>;
+      /** 自动补上的（给模型的话） */
+      filled: string[];
     };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -86,7 +95,8 @@ function editOf(c: ChangeOp, i: number): ChangeItem["edit"] | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
   const out: NonNullable<ChangeItem["edit"]> = {};
-  if (typeof o.title === "string") out.title = `/changes/${i}/value/title`;
+  // 约束的名字可以没写：确认卡上照样给改名入口（写进 value.title）
+  if (typeof o.title === "string" || c.kind === "constraint") out.title = `/changes/${i}/value/title`;
   if (typeof o.description === "string") out.description = `/changes/${i}/value/description`;
   return out.title || out.description ? out : undefined;
 }
@@ -100,8 +110,34 @@ function applyOrRefuse(def: OntologyDef, cs: ChangeOp[], name: string): Ontology
   }
 }
 
+const hasFilter = (c: ChangeOp) => c.kind === "measure" && c.op !== "remove" && !!c.value && typeof (c.value as { filter?: unknown }).filter === "string" && !!(c.value as { filter: string }).filter.trim();
+
+/** 这个会话里用户选了「排除 X」之后，有没有保存过带 filter 的度量（草稿 build.filtersSaved，按会话记时间） */
+const filtersSavedAt = (build: unknown, sessionId: string): number => Number(((build as { filtersSaved?: Record<string, unknown> } | undefined)?.filtersSaved ?? {})[sessionId] ?? 0) || 0;
+
+/**
+ * 用户选了「排除 X」（「不算进效果统计」「排除测试单」）之后，改口径的这批变更（度量、指标、约束）里要有带 filter 的度量；
+ * 没有就退回并写明改法：约束只在写入时检查，不会把数据排除出统计。
+ */
+async function exclusionRefusal(ctx: Context, sessionId: string, draft: OntologyDef, changes: ChangeOp[]): Promise<string | null> {
+  if (!changes.some((c) => c.kind === "measure" || c.kind === "metric" || c.kind === "constraint")) return null;
+  if (changes.some(hasFilter)) return null;
+  const done = filtersSavedAt(draft.build, sessionId);
+  const pending = (await sessionExcludeChoices(ctx, sessionId)).filter((x) => x.at > done);
+  if (!pending.length) return null;
+  const measures = (draft.measures ?? []).map((m) => `${m.name}（${m.title}）`).slice(0, 12).join("、") || "（还没有）";
+  const picked = pending.map((x) => `在「${x.question}」里选了「${x.option}」`).join("；");
+  // i18n-ignore：给模型看的工具错误
+  return [
+    `这批变更还不能保存：用户${picked}，但这批里没有带 filter 的度量——数字里不会真的排除，告诉用户「已排除」就是错的。`,
+    "约束只在录入数据时检查（提醒或拒绝），不会把已有的数据排除出统计。要让这个决定生效：给要用到的度量写 filter，和指标放在同一批里提交，例如",
+    `{ "op": "update", "kind": "measure", "name": "collab_cost", "value": { …原来的定义, "filter": "!(display_name in ['路人甲', '小白测试号'])" } }（filter 用这个度量所在类型的属性；现有度量：${measures}）。`,
+    "提交前先用 preview_metric 对比包含 / 不包含时的数字（同一期间各算一次），把对比写进这条的 evidence.preview（例如「9 月含测试单 ¥41,000 → 不含 ¥40,500」），再向用户描述效果。",
+  ].join("\n");
+}
+
 /** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心 */
-export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale } = {}): Promise<ChangeSetPlan> {
+export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const user = asUser(ctx);
   const ref = args.target || "core";
   let a: LoadedAsset;
@@ -128,6 +164,14 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   const data = ontologyData(a!);
   const layer = data.layer;
   const draft = data.draft ?? emptyDef();
+  // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
+  const filled: string[] = [];
+  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: data.settings?.timezone, currency: data.settings?.currency };
+  for (const x of submitted) {
+    const r = completeChange(x.c, cctx);
+    x.c = r.change;
+    filled.push(...r.filled);
+  }
   const settings = submitted.filter((x) => x.c.kind === "setting");
   if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
     return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
@@ -137,6 +181,7 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   let corePart: { c: ChangeOp; i: number }[] = [];
   let ownPart = defs;
   let core: Side | null = null;
+  let corePublished: OntologyDef | null = null;
   if (layer === "scenario") {
     let coreAsset: LoadedAsset | null = null;
     try {
@@ -145,6 +190,7 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
       coreAsset = null;
     }
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
+    corePublished = coreAsset ? ontologyData(coreAsset).published : null;
     const split = splitCoreChanges(
       defs.map((x) => x.c),
       coreDraft,
@@ -168,12 +214,48 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     }
   }
 
-  const after = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+  const first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+  if (typeof first === "string") return { ok: false, refusal: first };
+  // 按单个对象拆的维度由服务端兜底：指标的度量所在类型多对一指向实体类型（合作 → 达人），维度里没有它就加上，
+  // 确认卡上写明，用户可以取消（参数 noAutoDimensions，按提交的序号）
+  const offDims = new Set(args.noAutoDimensions ?? []);
+  const autoDims = new Map<number, { name: string; title: string; off?: true }[]>();
+  const dimScope = { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished };
+  for (const x of ownPart) {
+    if (x.c.kind !== "metric" || x.c.op === "remove" || !x.c.value || typeof x.c.value !== "object" || "reuse" in (x.c.value as object)) continue;
+    const m = first.metrics.find((y) => "name" in y && y.name === x.c.name) as MetricDef | undefined;
+    const add = m ? entityDimensions(first, dimScope, m) : [];
+    if (!add.length) continue;
+    if (offDims.has(x.i)) {
+      autoDims.set(x.i, add.map((d) => ({ ...d, off: true as const })));
+      continue;
+    }
+    autoDims.set(x.i, add);
+    const v = x.c.value as { dimensions?: string[] };
+    x.c = { ...x.c, value: { ...v, dimensions: [...(Array.isArray(v.dimensions) ? v.dimensions : []), ...add.map((d) => d.name)] } };
+    filled.push(`指标「${x.c.name}」的维度加上了 ${add.map((d) => `「${d.name}」（按单个${d.title}拆）`).join("、")}`);
+  }
+  const after = autoDims.size ? applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name) : first;
   if (typeof after === "string") return { ok: false, refusal: after };
 
   // 本体也要给人看：这批带来的类型、属性、关系、指标、约束都要有业务说明
   const missing = [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
   if (missing.length) return { ok: false, refusal: missingDescriptionsText(missing) };
+
+  // 写入前跑和发布检查同一套结构校验：这批新带来的问题带改法退回，不出确认卡、不写草稿（真实模型走查 8）
+  const checkExpr = lintExpr as unknown as ExprCheck;
+  const structure = [
+    ...shapeProblems(draft, after),
+    ...newStructureProblems(draft, after, { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished, checkExpr }),
+    ...(core ? [...shapeProblems(core.before, core.after), ...newStructureProblems(core.before, core.after, { layer: "core", slug: "core", checkExpr })] : []),
+  ];
+  if (structure.length) return { ok: false, refusal: structureRefusalText(structure, filled) };
+
+  // 用户在选择题里选了「排除 X」：这批改口径的变更里要有带 filter 的度量，决定才真的生效（真实模型走查 9 严重 2）
+  if (o.sessionId) {
+    const exclusion = await exclusionRefusal(ctx, o.sessionId, draft, submitted.map((x) => x.c));
+    if (exclusion) return { ok: false, refusal: exclusion };
+  }
 
   const consents = await consentCoverage(ctx.workspaceId);
   const autoApplyOn = !!data.published && data.settings?.autoApply !== false;
@@ -186,7 +268,8 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
       const enriched: ChangeOp = src && src.id === c.id ? { ...c, ...(src.reason ? { reason: src.reason } : {}), ...(src.evidence ? { evidence: src.evidence } : {}) } : src ? { ...c, ...(src.reason ? { reason: src.reason } : {}), ...(src.evidence ? { evidence: src.evidence } : {}) } : c;
       const it = changeItem(enriched, { published: sd.published, before: side.before, after: side.after, layer: sd.layer, piiConsented: (t, p) => consents.covers(side.a.id, t, p), autoApplyOn: auto });
       const edit = i !== undefined && src ? editOf(src, i) : undefined;
-      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}) };
+      const dims = i !== undefined && c.kind === "metric" ? autoDims.get(i) : undefined;
+      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}), ...(dims ? { autoDimensions: dims } : {}) };
     });
     return { changes, items };
   };
@@ -221,6 +304,8 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     target: { a: a!, before: draft, after, changes: own.changes, args: ownPart.map((x) => x.i), settings: settings.map((x) => x.c), settingArgs: settings.map((x) => x.i) },
     core,
     lintErrors,
+    byArg: new Map(submitted.map((x) => [x.i, x.c])),
+    filled,
     data: {
       ontologyId: a!.id,
       ontologyName: a!.name,
@@ -240,25 +325,32 @@ export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（构建助手 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
   const user = asUser(ctx);
-  const plan = await planChangeSet(user, args, o);
+  const plan = await planChangeSet(user, args, { ...o, sessionId: meta.sessionId });
   // i18n-ignore：给模型看的工具错误
   if (!plan.ok) throw new Error(plan.refusal);
   const { target, core } = plan;
-  const submitted = (idx: number[]) => idx.map((i) => normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
-  const record = async (id: string, changes: ChangeOp[]) => {
+  const submitted = (idx: number[]) => idx.map((i) => plan.byArg.get(i) ?? normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
+  // 记下 Agent 提出的：按保存后「草稿 vs 已发布」差异里这次动到的条目记哈希（和待处理、发布门槛同一个口径）；
+  // 动到的条目旧的评审结论哈希对不上，自然作废，回到待处理
+  const record = async (id: string, before: OntologyDef, changes: ChangeOp[]) => {
     if (!changes.length) return;
     await writeBuildMeta(user, id, (d) => {
       const pub = ontologyData(id === target.a.id ? target.a : core!.a).published;
       const open = new Set(diffDefs(pub, d).map((c) => c.id));
-      return { build: withProposals(d.build, changes, { ...meta, at: Date.now() }, open) as OntologyDef["build"] };
+      return { build: withProposals(d.build, touchedOpenChanges(pub, before, d), { ...meta, at: Date.now() }, open) as OntologyDef["build"] };
     });
   };
   // 场景（或核心）自己的部分 + 设置
   const saved = await saveDraft(user, target.a.id, { changes: submitted([...target.args, ...target.settingArgs]) });
-  await record(target.a.id, saved.changes);
+  await record(target.a.id, target.before, saved.changes);
   if (core) {
     const c = await saveDraft(user, core.a.id, { changes: submitted(core.args) });
-    await record(core.a.id, c.changes);
+    await record(core.a.id, core.before, c.changes);
+  }
+  // 这个会话保存过带 filter 的度量：之前选的「排除 X」已经落到数字上
+  if (meta.sessionId && [...plan.byArg.values()].some(hasFilter)) {
+    const sid = meta.sessionId;
+    await writeBuildMeta(user, target.a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), filtersSaved: { ...(((d.build as { filtersSaved?: Record<string, number> }) ?? {}).filtersSaved ?? {}), [sid]: Date.now() } } as OntologyDef["build"] }));
   }
   // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2）
   const { scheduleCompareQuietly } = await import("./compare.ts");

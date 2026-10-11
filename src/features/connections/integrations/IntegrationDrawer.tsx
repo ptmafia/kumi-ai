@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Link2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Link2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
 import { canEdit as canEditRole, type Role } from "@/app/permissions";
+import { backLabelKey, parseHash } from "@/app/routes";
+import { go } from "@/app/useRoute";
 import { Drawer } from "@/components/Drawer";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
@@ -23,6 +25,9 @@ import { BindAgentsDialog } from "./BindAgentsDialog";
 import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
 import { basicsDirty, basicsError, basicsOf, configOf, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
 
+/** 抽屉顶上「回到…」：会话 / 本体 / 刚才的页面 */
+const BACK_LABEL = { chat: () => t("回到对话"), ontology: () => t("回到本体"), page: () => t("回到刚才的页面") } as const;
+
 export type IntegrationDrawerTab = "overview" | "actions" | "test" | "history";
 
 /**
@@ -39,6 +44,7 @@ export function IntegrationDrawer({
   refresh,
   onClose,
   onDelete,
+  back,
 }: {
   resource: Resource;
   open: boolean;
@@ -48,6 +54,8 @@ export function IntegrationDrawer({
   refresh: () => Promise<void>;
   onClose: () => void;
   onDelete: (r: Resource) => void;
+  /** 从哪里来（站内地址）：抽屉顶上给「回到对话 / 回到本体」，填完凭据一步回去（走查 8） */
+  back?: string;
 }) {
   const [tab, setTab] = useState<IntegrationDrawerTab>("overview");
   const can = integrationAbilities(resource, role);
@@ -155,6 +163,12 @@ export function IntegrationDrawer({
   return (
     <>
       <Drawer open={open} onClose={guard.requestClose} busy={saving} eyebrow={t("系统集成")} title={resource.name} width={560} footer={footer} footerStart={footerStart}>
+        {back && (
+          <Button variant="link" size="sm" className="mb-2 h-auto self-start p-0" onClick={() => go(parseHash(back))} data-integration-back>
+            <ArrowLeft />
+            {BACK_LABEL[backLabelKey(back)]()}
+          </Button>
+        )}
         <IntegrationStatusBar resource={resource} canEdit={can.edit} onPublish={() => setPublishMode("publish")} onUnpublish={() => setPublishMode("unpublish")} />
         <Tabs value={tab} onValueChange={(v) => setTab(v as IntegrationDrawerTab)} className="mt-3">
           <TabsList aria-label={t("详情分页")} className="-mx-5 mb-4 px-3">

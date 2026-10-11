@@ -66,7 +66,7 @@ import { showCardTool } from "./cards/show-card";
 import { askHuman, askUserTool } from "./cards/ask-user";
 import { fetchUiResource, mcpToolResult, toolUiMeta, visibleToModel } from "./ui/mcp";
 import { normalizeFormSchema } from "../../shared/schema-form.ts";
-import { startReviewPreview, startReviewTool } from "./cards/start-review";
+import { reviewBlocked, startReviewPreview, startReviewTool } from "./cards/start-review";
 import { appToolPreview, integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { switchOn } from "../../shared/builtin-skills.ts";
@@ -105,6 +105,7 @@ import { integrationToolName, type AgentConfig, type IntegrationConfig, type Res
 import { msg } from "../../shared/i18n/index.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
+import { integrationSavePreview } from "../integrations/save-preview";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
 import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateRow } from "./tables/store";
@@ -1431,7 +1432,8 @@ export async function compileTools(
   // 只在有卡片、而且这次运行有人能回答时提供（评估运行、Solo、API Key、应用发起的都没有）
   if (ui.showCard && ui.askUser === "on") {
     tc.labels.set("start_review", "发起评审");
-    tc.approvalPolicy.set("start_review", () => true);
+    // 不该发起评审时（例如本体只有运行者自己能发布）不弹确认卡，执行时直接告诉模型改法
+    tc.approvalPolicy.set("start_review", async (args) => !(await reviewBlocked(tc, args)));
     markIdempotent(tc, "start_review", false);
     (tc.previews ??= new Map()).set("start_review", (args: unknown) => startReviewPreview(tc, args));
     tools.push(startReviewTool() as unknown as AgentHarnessTool<ToolContext>);
@@ -2256,6 +2258,8 @@ export async function compileTools(
 
     tc.labels.set("save_integration", "保存系统集成");
     tc.approvalPolicy.set("save_integration", () => true);
+    // 确认卡：新建还是更新哪个已有集成、动作的增删改名，被删的动作谁在用（server/integrations/save-preview.ts）
+    (tc.previews ??= new Map()).set("save_integration", (args: unknown) => integrationSavePreview(asUser(tc), args, (ref) => findIntegration(asUser(tc), ref)));
     markIdempotent(tc, "save_integration", false);
     const saveIntegration: AgentHarnessTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
       name: "save_integration",

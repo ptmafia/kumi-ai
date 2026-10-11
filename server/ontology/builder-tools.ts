@@ -22,14 +22,17 @@ import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/
 import { ApiError, fail, resource, transaction, type Context } from "../store";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
-import type { MeasureDef, MetricDef, OntologyDef } from "../../shared/ontology/types.ts";
+import type { ChangeOp, MeasureDef, MetricDef, OntologyDef } from "../../shared/ontology/types.ts";
 import { STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { lintDef } from "../../shared/ontology/lint.ts";
 import { mergeFragment } from "../../shared/ontology/merge.ts";
 import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { scoreLinks } from "../../shared/ontology/build/links-score.ts";
-import { buildProgressData, buildStateOf, buildSummary, mergeBuildState, pendingLine, pendingTitlesOf, progressLine, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
+import { buildProgressData, buildSummary, mergeSessionBuild, pendingLine, pendingTitlesOf, progressLine, sessionBuildState, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildPath, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
+import { sessionScenario } from "./build/session-build.ts";
+import { ontologyLinks, otherBusinessTypes } from "./build/links.ts";
+import { noteBuildStep } from "./build/session-step.ts";
 import { reconcileLine, storedReconcileOf, type StoredReconcile } from "../../shared/ontology/build/reconcile-record.ts";
 import type { StepNext } from "../../shared/ontology/step-next.ts";
 import { getAsset } from "../assets/repo";
@@ -43,12 +46,15 @@ import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformSources } from "./packs/sources.ts";
 import { sampleSource } from "./build/sample.ts";
-import { previewMetric } from "./build/preview-metric.ts";
+import { previewMetric, withOption } from "./build/preview-metric.ts";
 import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
 import { compileOntologyCheckTools } from "./checks.ts";
 import { compileOntologyChangeTools } from "./change-tools.ts";
-import { compileOntologyScratchTools, pendingImportsOf } from "./scratch-tools.ts";
+import { compileOntologyScratchTools, pendingImportsOf, scratchImportsOf } from "./scratch-tools.ts";
+import { completeChange, dimensionsFor, newStructureProblems, shapeProblems, structureRefusalText, type StructureProblem } from "../../shared/ontology/structure-check.ts";
+import { lintExpr } from "../../shared/ontology/expr.ts";
+import type { ExprCheck } from "../../shared/ontology/validate.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -146,7 +152,8 @@ export function handoffText(next: StepNext | undefined): string {
         action: next.action,
       });
     case "connect":
-      return zh("请用户点这个链接连接账号：{url}（凭据只在集成页面填，不在对话里要）。连接后再调 list_sources 确认。", { url: next.connectUrl });
+      // 站内链接写成 Markdown 链接（会话里渲染成能点的链接；放进反引号就成了不能点的代码）
+      return zh("把这个 Markdown 链接原样写给用户，请用户点它连接账号：[去连接账号]({url})（不要放进反引号；凭据只在集成页面填，不在对话里要）。连接后再调 list_sources 确认。", { url: next.connectUrl });
     case "settings":
       return zh("缺本体设置「{setting}」：用 ask_user 问用户（能从平台列出候选时先 sample_source 取出来做成选择题），再用 save_ontology 的设置变更写进本体设置。", { setting: next.setting });
     case "retry":
@@ -258,6 +265,7 @@ async function readReportFile(t: ToolContext, id: string): Promise<{ name: strin
 // ---------------------------------------------------------------- 参数
 
 const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
+const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心" }));
 const platformParam = Type.Union(
   (Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]).map((p) => Type.Literal(p)),
   { description: "平台：meta / google_ads / shopify / ga4" },
@@ -327,14 +335,15 @@ const previewParams = Type.Object({
   period: periodParam("期间"),
   groupBy: Type.Optional(Type.Array(Type.String(), { maxItems: 3 })),
   filters: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-  ontology: ontologyParam,
+  ontology: sessionOntologyParam,
 });
 const reconcileParams = Type.Object({
   period: Type.Optional(periodParam("期间，默认最近 7 天（平台回补窗口外更稳）")),
   platforms: Type.Optional(Type.Array(platformParam, { maxItems: 4 })),
 });
 const progressParams = Type.Object({
-  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步（0 复用核心 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审）" }),
+  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步。按模板：0 复用核心 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审；从零搭建（path: scratch）：1 定范围 · 2 数据从哪来 · 3 长出类型 · 4 找关系 · 5 定指标 · 6 基准问题 · 7 检查与发布" }),
+  path: Type.Optional(Type.Union([Type.Literal("template"), Type.Literal("scratch")], { description: "哪条路：template 按模板（默认）/ scratch 从零搭建。第 1 步时一定写上；换路时进度清零，不沿用上一条路的决定" })),
   decisions: Type.Optional(
     Type.Array(
       Type.Object({
@@ -347,8 +356,103 @@ const progressParams = Type.Object({
       { maxItems: 60, description: "这一批的决定项（按 id 覆盖或追加；没问到的也列上，页头写「已决定 N / 约 M」）" },
     ),
   ),
-  ontology: ontologyParam,
+  ontology: sessionOntologyParam,
 });
+
+// ---------------------------------------------------------------- 试算的临时定义
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * preview_metric 的临时定义（还没写进草稿的选项）：metric 可以是名字或定义；定义里的 measure / numerator / denominator 可以直接写度量定义（提出来、没名字的起名），
+ * 缺的默认值补上（时区、币种按本体设置，维度 []，粒度、口径、格式给默认），再跑和 save_ontology 同一套结构检查，问题带改法。
+ */
+export function tempDefinitions(o: Pick<Loaded, "draft" | "layer" | "timezone" | "currency">, metric: unknown, measures: unknown[]): { metric: string | MetricDef; measures: MeasureDef[]; problems: StructureProblem[] } {
+  const ms: Obj[] = measures.filter(isObj).map((x) => ({ ...x }));
+  if (typeof metric === "string") return { metric, measures: ms as unknown as MeasureDef[], problems: [] };
+  const m: Obj = isObj(metric) ? { ...metric } : {};
+  if (typeof m.name !== "string" || !m.name) m.name = "preview_option";
+  for (const f of ["measure", "numerator", "denominator"] as const)
+    if (isObj(m[f])) {
+      const inner = { ...(m[f] as Obj) };
+      if (typeof inner.name !== "string" || !inner.name) inner.name = `${String(m.name)}_${f}`;
+      ms.push(inner);
+      m[f] = inner.name;
+    }
+  if (m.type === undefined) m.type = m.numerator ? "ratio" : m.measure ? "simple" : "derived";
+  // 没写维度：按度量所在类型能用的维度都给上（试算时按什么拆都行，真实模型走查 9：临时定义没写维度，带 groupBy 就被退回）
+  if (m.dimensions === undefined) {
+    const baseName = String(m.measure ?? m.numerator ?? "");
+    const on = ms.find((x) => x.name === baseName)?.on ?? o.draft.measures.find((x) => x.name === baseName)?.on;
+    const scope = { layer: o.layer, slug: o.layer === "core" ? "core" : "", core: null };
+    m.dimensions = typeof on === "string" ? dimensionsFor(o.draft, scope, on).filter((d) => d !== "date") : [];
+  }
+  for (const [k, v] of Object.entries({ title: String(m.name), description: "", dimensions: [], perspective: "ours", format: "number" })) if (m[k] === undefined) m[k] = v;
+  const cctx = { draft: o.draft, timezone: o.timezone ?? "UTC", currency: o.currency };
+  const done = (kind: "metric" | "measure", v: Obj) => completeChange({ id: "", op: "add", kind, name: String(v.name), value: v } as ChangeOp, cctx).change.value as Obj;
+  const metricDef = done("metric", m) as unknown as MetricDef;
+  const measureDefs = ms.map((x) => done("measure", x)) as unknown as MeasureDef[];
+  const after = withOption(o.draft, metricDef, measureDefs);
+  const scope = { layer: o.layer, slug: o.layer === "core" ? "core" : "", core: null };
+  const problems = [...shapeProblems(o.draft, after), ...(o.layer === "core" ? newStructureProblems(o.draft, after, { ...scope, checkExpr: lintExpr as unknown as ExprCheck }) : [])];
+  // ratio 要同时有分子和分母，simple 要有度量（场景里不跑整套结构检查，这两条单独查；走查 9：ratio 漏写 denominator）
+  const what = `指标「${String(m.name)}」`;
+  // i18n-ignore：给模型看的工具错误
+  if (m.type === "ratio" && (!m.numerator || !m.denominator) && !problems.some((x) => x.what.startsWith(what)))
+    problems.push({ what, problem: `ratio 缺 ${!m.numerator ? "numerator（分子）" : "denominator（分母）"}`, fix: "ratio 指标同时写 numerator 和 denominator：都可以写度量名，或直接写度量定义 { on, agg, property, title }" });
+  // i18n-ignore：给模型看的工具错误
+  if (m.type === "simple" && !m.measure && !problems.some((x) => x.what.startsWith(what))) problems.push({ what, problem: "simple 缺 measure", fix: "simple 指标写 measure：度量名，或直接写度量定义 { on, agg, property, title }" });
+  return { metric: metricDef, measures: measureDefs, problems };
+}
+
+/**
+ * 试算被退回时附一份按模型自己的内容改好的写法（真实模型走查 9：ratio 漏写 denominator，A、B 各退一次）：
+ * ratio 缺分母就补一个「同一类型的条数」占位，提醒换成真正的分母；simple 缺 measure 同理。
+ */
+export function previewExample(o: Pick<Loaded, "draft">, metric: unknown, period: unknown): string {
+  const m: Obj = isObj(metric) ? { ...metric } : { name: String(metric) };
+  const ref = (v: unknown) => (isObj(v) ? v : typeof v === "string" ? (o.draft.measures.find((x) => x.name === v) as unknown as Obj | undefined) ?? { name: v } : undefined);
+  const num = ref(m.numerator ?? m.measure);
+  const on = (num?.on as string | undefined) ?? o.draft.measures[0]?.on ?? "<类型名>";
+  const placeholder = { on, agg: "count", title: "条数（换成真正的分母）" };
+  const type = m.type ?? (m.numerator || m.denominator ? "ratio" : "simple");
+  const fixed: Obj =
+    type === "ratio"
+      ? { name: m.name ?? "preview_option", title: m.title ?? m.name, type: "ratio", numerator: m.numerator ?? placeholder, denominator: m.denominator ?? placeholder }
+      : { name: m.name ?? "preview_option", title: m.title ?? m.name, type: "simple", measure: m.measure ?? placeholder };
+  // i18n-ignore：给模型看的写法示例
+  return `正确写法（按你的内容改的；ratio 要同时写 numerator 和 denominator，度量可以直接写定义 { on, agg, property, filter, title }）：${JSON.stringify({ metric: fixed, period: period ?? "last_month" })}`;
+}
+
+/** 按不了的维度：给出能用的维度与按单个对象拆的写法（类型名本身不能当这个类型自己的维度，用它的名字属性） */
+function groupByHelp(o: Pick<Loaded, "draft" | "layer">, metric: string | MetricDef, measures: MeasureDef[], groupBy: string[] | undefined): string {
+  const def = withOption(o.draft, metric, measures);
+  const m = def.metrics.find((x) => "name" in x && x.name === (typeof metric === "string" ? metric : metric.name)) as MetricDef | undefined;
+  const on = def.measures.find((x) => x.name === (m?.measure ?? m?.numerator))?.on;
+  const t = on ? def.types.find((x) => x.name === on) : undefined;
+  const scope = { layer: o.layer, slug: o.layer === "core" ? "core" : "", core: null };
+  const dims = on ? dimensionsFor(def, scope, on) : [];
+  const own = (groupBy ?? []).filter((g) => g === on);
+  // i18n-ignore：给模型看的工具错误
+  return [
+    own.length && t ? `「${on}」是度量所在的类型本身，不能当它自己的维度：要按每一个「${t.title}」拆，写它的名字属性，例如 "groupBy": ["${t.titleProperty}"]。` : "",
+    dims.length ? `这个指标能按：${dims.slice(0, 30).join("、")}（关系那头的类型写类型名，例如按单个达人拆写 "influencer"）。` : "",
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+/** 试算用到的人工维护类型里，从文件长出、还没导入的（数据不在 Kumi 里，算出来的数不含它们） */
+function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDef, measures: MeasureDef[]): string[] {
+  const def = withOption(o.draft, metric, measures);
+  const m = def.metrics.find((x) => "name" in x && x.name === (typeof metric === "string" ? metric : metric.name)) as MetricDef | undefined;
+  if (!m) return [];
+  const ons = new Set([m.measure, m.numerator, m.denominator].map((n) => def.measures.find((x) => x.name === n)?.on).filter((x): x is string => !!x));
+  return scratchImportsOf(o.draft.build)
+    .filter((x) => !x.importedAt && ons.has(x.type))
+    .map((x) => x.title);
+}
 
 // ---------------------------------------------------------------- 编译
 
@@ -393,7 +497,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const { build, profiles, reviewed: _r, ...definition } = o.draft;
         const issues = lintDef(o.draft);
         const missing = undescribed(o.draft);
-        const state = buildStateOf(build);
+        // 进度按会话存：读这个会话自己的那份（没有就用最近一次的）
+        const state = sessionBuildState(build, t.sessionId);
+        // 这个会话建的场景；共享核心里已经有别的业务（人工维护的类型不是这个会话长出来的）时，新业务要先建场景（走查 9 阻断 2）
+        const scenario = await sessionScenario(t.ctx, t.sessionId);
+        const others = o.layer === "core" && !scenario ? otherBusinessTypes(o.draft, t.sessionId) : [];
         const rec = storedReconcileOf(build);
         // M2-11：从文件长出、已经发布、还没导入的类型——用原来的文件接着导入
         const pendingImports = await pendingImportsOf(o.id, build);
@@ -420,8 +528,18 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           profiles: Object.entries(profiles ?? {}).map(([k, v]) => ({ source: k, rows: (v as { rows?: number }).rows, at: (v as { at?: number }).at })),
           ...(coreTypes ? { coreTypes } : {}),
           ...(pendingImports.length ? { pendingImports } : {}),
+          ...(scenario && scenario.id !== o.id ? { sessionScenario: scenario } : {}),
+          ...(others.length ? { otherBusiness: others.map((x) => x.title) } : {}),
+          links: ontologyLinks(o),
           definition,
-          next: pendingImports.length
+          next: others.length
+            ? zh(
+                "共享核心里已经有别的业务（{types}）。新业务不要写进共享核心：第 1 步先用选择题请用户确认场景名（例如「门店活动」），再 create_scenario；之后人工维护的类型（propose_type_from_data 的 ontology）、指标（save_ontology 的 target）、基准问题、构建进度都写进这个场景。来自集成的类型才放共享核心。",
+                { types: others.slice(0, 8).map((x) => `「${x.title}」`).join("、") },
+              )
+            : scenario && scenario.id !== o.id
+              ? zh("这个会话在搭场景「{name}」（id {id}）：读它用 get_ontology { id }，人工维护的类型、指标、基准问题、进度都写进它。", { name: scenario.name, id: scenario.id })
+              : pendingImports.length
             ? zh("{types} 已经发布、还没导入数据：用 pendingImports 的 importArgs 调 preview_import，再 import_objects（文件就是用户之前上传的那份，不用重新上传）。", { types: pendingImports.map((x) => `「${x.title}」`).join("、") })
             : missing.length
             ? zh("还有 {n} 个条目没有业务说明（needsDescription）：先给它们各写一句营销人员看得懂的话，用 save_ontology 写进草稿，再继续。", { n: missing.length })
@@ -631,6 +749,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
       async (p: Static<typeof linksParams>, t, context) => {
         const locale = localeOf(t);
         const o = await loadOntology(t.ctx, p.ontology, "view");
+        // 表格之间的关系不用它：propose_type_from_data 的 linkTo 直接算（走查 9：模型写 integration: "file" 报「还没有集成 file」，最后用 bash 手算）
+        for (const s of [p.a, p.b])
+          if (/^(file|files|upload|csv|xlsx|excel|表格|文件)$/i.test(s.integration) || /^up_[a-f0-9]{20}$/.test(s.integration))
+            // i18n-ignore：给模型看的工具错误
+            throw new ApiError(400, "score_links 只算集成样本之间的覆盖率。上传的表格之间的关系用 propose_type_from_data 的 linkTo：长「多」那边（例如门店活动）时写 linkTo: [\"一那边的类型名\"]（或刚长出的那份文件的附件 id），结果里的 links[].coverage 就是覆盖率，并直接提出关系。不要用 bash 读文件手算");
         const side = async (s: Static<typeof linksParams>["a"]) => {
           try {
             const r = await sampleSource(asUser(t.ctx), { integration: s.integration, action: s.action, input: s.input, items: s.items, setting: o.settings, timezone: o.timezone, signal: context.abortSignal });
@@ -660,22 +783,37 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     ),
     tool(
       "preview_metric",
-      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量）实时算一个期间的数。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。暂不可算时返回原因，选项照样列出并写明原因。",
+      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量；numerator / denominator / measure 里也可以直接写度量定义 { on, agg, property, title }）实时算一个期间的数。选项里的数字一律用它算，不要自己读文件手算。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。暂不可算时返回原因，选项照样列出并写明原因。",
       previewParams,
       async (p: Static<typeof previewParams>, t, context) => {
         const locale = localeOf(t);
-        const o = await loadOntology(t.ctx, p.ontology, "view");
-        const pv = await previewMetric(asUser(t.ctx), {
-          ontology: o.id,
-          metric: typeof p.metric === "string" ? p.metric : (p.metric as unknown as MetricDef),
-          measures: (p.measures ?? []) as unknown as MeasureDef[],
-          period: p.period as never,
-          groupBy: p.groupBy,
-          filters: p.filters,
-          locale,
-          signal: context.abortSignal,
-        });
-        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
+        // 不传 ontology：这个对话建了场景就在场景上试算
+        const o = await loadOntology(t.ctx, p.ontology || (await sessionScenario(t.ctx, t.sessionId))?.id, "view");
+        // 还没写进草稿的临时定义：指标里直接写的度量提出来，缺的默认值补上，再跑和 save_ontology 同一套结构检查（真实模型走查 8）
+        const temp = tempDefinitions(o, p.metric, p.measures ?? []);
+        if (temp.problems.length)
+          throw new Error(`${structureRefusalText(temp.problems, [], "试算用的临时定义不对，按下面改好再试算（metric 传指标定义，measures 传它要用的度量；也可以在 numerator / denominator / measure 里直接写度量定义）：")}\n${previewExample(o, p.metric, p.period)}`);
+        const pending = pendingScratchTypes(o, temp.metric, temp.measures);
+        let pv;
+        try {
+          pv = await previewMetric(asUser(t.ctx), {
+            ontology: o.id,
+            metric: temp.metric,
+            measures: temp.measures,
+            period: p.period as never,
+            groupBy: p.groupBy,
+            filters: p.filters,
+            locale,
+            signal: context.abortSignal,
+          });
+        } catch (e) {
+          if (e instanceof ApiError && e.code === "bad_group_by") throw new ApiError(e.status, `${translate("zh", e.message, e.params)}。${groupByHelp(o, temp.metric, temp.measures, p.groupBy)}`, { code: e.code });
+          throw e;
+        }
+        const notImported = pending.length
+          ? zh("「{types}」的数据还没导入（文件已上传，类型发布后才能导入）：现在算出来的数不含这些数据。先请用户发布、再用 get_ontology 的 pendingImports 导入，然后再试算；不要自己读文件手算，选项里的数字要出自试算。", { types: pending.join("」「") })
+          : undefined;
+        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), ...(notImported ? { notImported } : {}), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
         const m = pv.result!;
         return fit(
           {
@@ -688,6 +826,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             truncated: m.truncated,
             ...(m.warnings.length ? { warnings: m.warnings.map((w) => translate(locale, w.message, w.params as Params)) } : {}),
             ...(m.sourceErrors?.length ? { sourceErrors: m.sourceErrors.map((x) => ({ source: x.source, text: translate(locale, x.message, x.params as Params), ...(x.next ? { handoff: handoffText(x.next as StepNext) } : {}) })) } : {}),
+            ...(notImported ? { notImported } : {}),
             next: m.truncated ? zh("结果只算了前 1,000 条（已截断）：选项里写明「只含前 1,000 条」，或缩短期间再算。") : zh("把数字写进选项说明（带单位和币种），并在推荐理由里写和周报 / 平台后台哪个数一致。"),
           },
           "rows",
@@ -723,15 +862,18 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         let summary: ReturnType<typeof buildSummary> | null = null;
         let progress: BuildProgressData | null = null;
         let pendingTitles: string[] = [];
-        await writeBuildMeta(t.ctx, p.ontology || "core", (d) => {
+        // 不传 ontology：这个会话建了场景就记在场景上（不同场景、不同会话的进度互不覆盖，走查 9）
+        const target = p.ontology || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
+        await writeBuildMeta(t.ctx, target, (d) => {
           const raw = (d.build as Record<string, unknown> | undefined) ?? {};
-          const next = mergeBuildState(buildStateOf(raw), { step: p.step, decisions: p.decisions as BuildDecision[] | undefined }, { at: Date.now(), sessionId: t.sessionId });
+          const { build, state: next } = mergeSessionBuild(raw, { step: p.step, decisions: p.decisions as BuildDecision[] | undefined, ...(p.path ? { path: p.path as BuildPath } : {}) }, { at: Date.now(), sessionId: t.sessionId });
           line = progressLine(next, locale);
           pending = pendingLine(next, locale);
           summary = buildSummary(next, locale);
           progress = buildProgressData(next);
           pendingTitles = pendingTitlesOf(next);
-          return { build: { ...raw, ...next } };
+          noteBuildStep(t.sessionId, next.step);
+          return { build };
         });
         return {
           ...(progress ? { progress, pendingTitles } : {}),

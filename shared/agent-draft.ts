@@ -47,7 +47,8 @@ export type CapabilityRef = { kind: CapabilityKind; id: string };
  * writes：会写入外部系统或交出工作——有写操作的系统集成、要确认的工具、其他 Agent。
  * 起草时描述里没提到对应的需要，这些只出现在「可以再加」里（默认不选）。
  */
-export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number; writes?: boolean };
+/** terms：本体里的类型、指标标题（起草时判断 Agent 的用途和这套本体相关不相关；只有本体有） */
+export type CapabilityOption = CapabilityRef & { name: string; description: string; updatedAt: number; writes?: boolean; terms?: string[] };
 
 /** 每类在 AgentConfig 里的字段与上限（与 agentSchema 一致） */
 export const CAPABILITY_FIELD = {

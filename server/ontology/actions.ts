@@ -536,7 +536,7 @@ const auditParams = (args: ActionArgs) => Object.fromEntries(Object.entries(isOb
 async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
   const ref = plan.integrationRef;
   if (!ref) throw new ApiError(400, msg("这次没有执行：没有可调用的集成写动作"), { code: "action_check" });
-  const r = await callOnce(ctx, ref, { signal: o.signal });
+  const r = await callOnce(ctx, ref, { signal: o.signal, action: a.name, via: o.via ?? "agent" });
   const unknown = !r.ok && r.unknown;
   const integration = { id: ref.integrationId, name: ref.integrationName, platform: ref.platform, action: ref.action, status: r.status };
   const oid = plan.object?._oid ?? a.name;

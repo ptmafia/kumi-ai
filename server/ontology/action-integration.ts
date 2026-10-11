@@ -4,12 +4,13 @@
 //   （绑定写了集成 id 用它，否则按平台找已发布的）→ 有没有按约定建的写动作、授权范围够不够 → 渲染入参、金额换成平台单位。
 //   缺写动作 / 缺授权 / 没集成：errors 里带 code 与 next（会话步骤出「让集成构建助手补上」「去连接」按钮）。
 //   同一对象同一动作 10 分钟内有过「结果不明」：warnings 里提醒先核对。
-// - 执行：callIntegration（运行者的凭据、OAuth 刷新、safeFetch、脱敏都不变），**从不重试**；
+// - 执行：callIntegrationAudited（运行者的凭据、OAuth 刷新、safeFetch、脱敏都不变），**从不重试**；
 //   超时、连不上、平台 5xx、运行被停 → 结果不明（outcome.unknown），文案「请到平台核对，不要重复操作」；
-//   成功后按 effects 写回人工维护的实例（来源类型没有实例，只记审计）。每次执行都审计 ontology.action（带 integration、via）。
+//   成功后按 effects 写回人工维护的实例（来源类型没有实例，只记审计）。每次执行都审计 ontology.action（带 integration、via），
+//   写动作另记 integration.call（来源 via = ontology、ontologyAction、origin，参数脱敏）。
 import { MoreThan } from "typeorm";
 import { ApiError, audit, resource, resources, type Context } from "../store";
-import { callIntegration } from "../integrations/engine.ts";
+import { callIntegrationAudited } from "../integrations/engine.ts";
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { evalBool, parseExpr, ExprError, type ExprRecord } from "../../shared/ontology/expr.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
@@ -186,7 +187,7 @@ export type IntegrationCallOutcome = { ok: true; status: number; ms: number; dat
  * 调一次集成写动作：只调一次，不重试。超时、连不上、平台 5xx、运行被停 → 结果不明；
  * 没连接、参数不对（400）、平台 4xx → 明确失败（error 是给人看的说明，code / details.next 带下一步）。
  */
-export async function callOnce(ctx: Context, ref: IntegrationRef, o: { signal?: AbortSignal } = {}): Promise<IntegrationCallOutcome> {
+export async function callOnce(ctx: Context, ref: IntegrationRef, o: { signal?: AbortSignal; action?: string; via?: string } = {}): Promise<IntegrationCallOutcome> {
   const started = Date.now();
   const ms = () => Date.now() - started;
   let integ: Resource<IntegrationConfig>;
@@ -199,7 +200,8 @@ export async function callOnce(ctx: Context, ref: IntegrationRef, o: { signal?: 
     return { ok: false, unknown: false, status: null, ms: ms(), error: new ApiError(409, msg("集成「{name}」的写动作 {action} 已经不在了，请重新发起"), { params: { name: integ.name, action: ref.action }, code: "write_action_missing" }) };
   let res;
   try {
-    res = await callIntegration(ctx, integ, ref.action, ref.input, { signal: o.signal });
+    // 写动作记审计 integration.call（与 Agent、应用调写动作同一份格式，参数经工作空间脱敏器）；来源是本体动作与发起方式
+    res = await callIntegrationAudited(ctx, integ, ref.action, ref.input, { via: "ontology", ontologyAction: o.action ?? "", origin: o.via ?? "agent" }, { signal: o.signal });
   } catch (e) {
     if (o.signal?.aborted) return { ok: false, unknown: true, status: null, ms: ms() };
     if (e instanceof ApiError && (e.status === 504 || e.status === 502)) return { ok: false, unknown: true, status: null, ms: ms() };

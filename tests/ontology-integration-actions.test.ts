@@ -259,3 +259,33 @@ test("记录模式：只计划、不调集成", async () => {
   assert.equal(posts("meta").length, 0);
   assert.equal((await audits()).length, n);
 });
+
+test("本体集成动作也记 integration.call（与 Agent / 应用调写动作同一份格式）：成功、平台拒绝都记，来源 via = ontology 带本体动作名与发起方式，参数经脱敏器", async () => {
+  fake.reset();
+  const rt = await runtime();
+  const pause = rt.actions.get("pause_campaign")!;
+  const calls = async () => (await repo(Audit).find({ where: { workspaceId: ws, action: "integration.call", target: metaInt.id }, order: { createdAt: "ASC" } })).map((r) => JSON.parse(r.detail));
+  const n0 = (await calls()).length;
+  const args = { object: metaOid("m7") };
+  const plan = await planAction(ctx, rt, pause, args);
+  await executeAction(ctx, rt, pause, plan, args, { actionId: "t_ic", via: "review:rv1" });
+  const ok = (await calls()).slice(n0);
+  assert.equal(ok.length, 1);
+  assert.equal(ok[0].action, "update_campaign_status");
+  assert.equal(ok[0].ok, true);
+  assert.equal(ok[0].status, 200);
+  assert.equal(ok[0].via, "ontology");
+  assert.equal(ok[0].ontologyAction, "pause_campaign");
+  assert.equal(ok[0].origin, "review:rv1");
+  assert.deepEqual(ok[0].input, { campaign_id: metaCampaignId("m7"), status: "PAUSED" });
+  // 平台拒绝（403）：同样记一条，ok = false
+  fake.reset();
+  const p2 = await planAction(ctx, rt, pause, { object: metaOid("m8") });
+  fake.fail.meta = { status: 403, times: 1 };
+  await assert.rejects(executeAction(ctx, rt, pause, p2, { object: metaOid("m8") }, { actionId: "t_ic2" }));
+  const bad = (await calls()).slice(n0 + 1);
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].ok, false);
+  assert.equal(bad[0].status, 403);
+  assert.equal(bad[0].origin, "agent");
+});

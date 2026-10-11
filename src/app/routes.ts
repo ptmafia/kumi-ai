@@ -43,6 +43,8 @@ export type Route =
   | { name: "settings"; tab: SettingsTab; add?: true }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
+  /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
+  | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
   /** Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览 / 评估任务 / 评估集；agentId 打开某个 Agent 的质量 */
   | { name: "evals"; tab: EvalTab; agentId?: string }
   | { name: "evalRun"; runId: string }
@@ -105,6 +107,8 @@ export function toHash(r: Route): string {
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
       return "#/store";
+    case "subscriptions":
+      return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
     case "evals":
       return `#/evals${r.tab === "overview" ? "" : `/${r.tab}`}${r.agentId ? `?agent=${e(r.agentId)}` : ""}`;
     case "evalRun":
@@ -207,6 +211,10 @@ function parse(raw: string): Route {
     }
     case "store":
       return { name: "store" };
+    case "subscriptions": {
+      const ws = new URLSearchParams(query).get("ws");
+      return ws ? { name: "subscriptions", ws } : { name: "subscriptions" };
+    }
     case "evals": {
       if (seg[1] === "runs" && seg[2]) return { name: "evalRun", runId: seg[2] };
       if (seg[1] === "sets" && seg[2]) return { name: "evalSet", setId: seg[2] };

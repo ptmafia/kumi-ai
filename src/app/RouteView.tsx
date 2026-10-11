@@ -102,6 +102,8 @@ function RouteSwitch({
     case "store":
       // 商店管理在设置的「平台管理」分区里（feat/sidebar）：路由 #/store 不变，页面带着设置的左侧导航
       return <SettingsPage key={ws} tab="store" data={data} refresh={refresh} />;
+    case "subscriptions":
+      return <SettingsPage key={`${ws}/${route.ws ?? ""}`} tab="subscriptions" focusWorkspace={route.ws} data={data} refresh={refresh} />;
     case "evals":
       return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
     case "evalRun":

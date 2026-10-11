@@ -7,6 +7,7 @@ const toolLabeler = () => (labeler ??= createLabeler([]));
 import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
 import { ROLE_LABEL, type Role } from "./permissions";
+import { upgradeRequestText } from "@/features/billing/billingCopy";
 
 export type NotificationItem = {
   id: string;
@@ -125,6 +126,8 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
         return n.data.reason === "dispute" ? t("工作空间「{name}」收到拒付，Kumi 模型已暂停，请在平台管理「订阅」里处理", { name: n.data.wsName ?? "" }) : t("工作空间「{name}」的 Kumi 模型用量异常，已自动暂停，请在平台管理「订阅」里核对", { name: n.data.wsName ?? "" });
       if (n.data.event === "models_paused") return n.data.reason === "dispute" ? t("收到一笔拒付，Kumi 模型已暂停使用，请联系我们处理；自带 API Key 的模型照常可用") : t("Kumi 模型用量异常，已暂停使用，请联系我们恢复；自带 API Key 的模型照常可用");
       if (n.data.event === "reconcile_mismatch") return t("工作空间「{name}」的积分账目对不上，请在平台管理「订阅」里核对", { name: n.data.wsName ?? "" });
+      // 成员被套餐或积分拦下，请所有者处理（B7；服务端同一原因 24 小时一次）
+      if (n.data.event === "upgrade_requested") return upgradeRequestText(n.data.reason, (n.data as { feature?: string }).feature, actor);
       return t("套餐与账单有新的提醒");
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
@@ -147,6 +150,8 @@ function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
   if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "sandbox" ? "sandbox" : "publish" };
   if (n.kind === "handover") return { name: "assets" };
+  // 发给平台管理员的（Kumi 模型被暂停、对账不一致）：去平台管理「订阅」并打开那个工作空间的抽屉
+  if (n.kind === "billing" && n.data.admin && n.data.workspaceId) return { name: "subscriptions", ws: n.data.workspaceId };
   if (n.kind === "billing") return { name: "settings", tab: "billing" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;

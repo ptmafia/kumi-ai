@@ -19,7 +19,7 @@ import { publishCheck } from "./publish.ts";
 import { GATE_PLATFORM, benchmarkStatus, normalizeBenchmarkRefs, saveBenchmarkQuestions } from "./benchmark.ts";
 import { getOntology, ontologyData } from "./defs.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
-import { buildStateOf, pendingLine } from "../../shared/ontology/build/progress.ts";
+import { buildStateOf, pendingLine, scratchStepOf } from "../../shared/ontology/build/progress.ts";
 import { runOf } from "../engine/run-context";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -31,6 +31,8 @@ export const ONTOLOGY_CHECK_LABELS: Record<(typeof ONTOLOGY_CHECK_TOOLS)[number]
 };
 
 const STEP_NAME: Record<number, string> = { 4: msg("套模板与对字段"), 6: msg("定口径"), 8: msg("写基准问题"), 9: msg("校验与对账") };
+/** 从零搭建时：按模板步号对应的从零搭建步骤名 */
+const SCRATCH_STEP_NAME: Record<number, string> = { 4: msg("长出类型"), 6: msg("定指标") };
 export const CHECKS_TITLE = msg("本体检查结果");
 export const ITEM_STRUCTURE_OK = msg("结构检查通过，没有要先解决的问题");
 export const ITEM_BENCHMARK = msg("基准问题 {answerable} / {total} 道能回答（{rate}）");
@@ -67,7 +69,9 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const items: ChecklistItem[] = [];
   if (!problems.length) items.push({ id: "structure", text: tr(ITEM_STRUCTURE_OK), severity: "low" });
   problems.slice(0, 15).forEach((p, i) => items.push({ id: `problem_${i}`, text: p.slice(0, 300), severity: "high" }));
-  const back = (n?: number) => (n && STEP_NAME[n] ? tr(ITEM_BACK_TO, { n, step: tr(STEP_NAME[n]) }) : undefined);
+  // 从零搭建这条路的步号不同（第 3 步长出类型、第 5 步定指标、第 6 步基准问题、第 7 步检查与发布）
+  const scratch = buildStateOf(ontologyData(a).draft?.build)?.path === "scratch";
+  const back = (n?: number) => (n && STEP_NAME[n] ? tr(ITEM_BACK_TO, { n: scratch ? scratchStepOf(n) : n, step: tr(scratch && SCRATCH_STEP_NAME[n] ? SCRATCH_STEP_NAME[n] : STEP_NAME[n]) }) : undefined);
   if (!bench.questions.length) items.push({ id: "benchmark", text: tr(ITEM_NO_BENCHMARK), detail: back(8), severity: "medium" });
   else if (r.rate !== null) {
     const below = r.rate < BENCHMARK_GATE;

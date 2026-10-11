@@ -29,7 +29,8 @@ import { lintDef } from "../../shared/ontology/lint.ts";
 import { mergeFragment } from "../../shared/ontology/merge.ts";
 import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { scoreLinks } from "../../shared/ontology/build/links-score.ts";
-import { buildProgressData, buildStateOf, buildSummary, mergeBuildState, pendingLine, pendingTitlesOf, progressLine, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
+import { buildProgressData, buildStateOf, buildSummary, mergeBuildState, pendingLine, pendingTitlesOf, progressLine, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildPath, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
+import { noteBuildStep } from "./build/session-step.ts";
 import { reconcileLine, storedReconcileOf, type StoredReconcile } from "../../shared/ontology/build/reconcile-record.ts";
 import type { StepNext } from "../../shared/ontology/step-next.ts";
 import { getAsset } from "../assets/repo";
@@ -337,7 +338,8 @@ const reconcileParams = Type.Object({
   platforms: Type.Optional(Type.Array(platformParam, { maxItems: 4 })),
 });
 const progressParams = Type.Object({
-  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步（0 复用核心 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审）" }),
+  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步。按模板：0 复用核心 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审；从零搭建（path: scratch）：1 定范围 · 2 数据从哪来 · 3 长出类型 · 4 找关系 · 5 定指标 · 6 基准问题 · 7 检查与发布" }),
+  path: Type.Optional(Type.Union([Type.Literal("template"), Type.Literal("scratch")], { description: "哪条路：template 按模板（默认）/ scratch 从零搭建。第 1 步时一定写上；换路时进度清零，不沿用上一条路的决定" })),
   decisions: Type.Optional(
     Type.Array(
       Type.Object({
@@ -772,12 +774,13 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         let pendingTitles: string[] = [];
         await writeBuildMeta(t.ctx, p.ontology || "core", (d) => {
           const raw = (d.build as Record<string, unknown> | undefined) ?? {};
-          const next = mergeBuildState(buildStateOf(raw), { step: p.step, decisions: p.decisions as BuildDecision[] | undefined }, { at: Date.now(), sessionId: t.sessionId });
+          const next = mergeBuildState(buildStateOf(raw), { step: p.step, decisions: p.decisions as BuildDecision[] | undefined, ...(p.path ? { path: p.path as BuildPath } : {}) }, { at: Date.now(), sessionId: t.sessionId });
           line = progressLine(next, locale);
           pending = pendingLine(next, locale);
           summary = buildSummary(next, locale);
           progress = buildProgressData(next);
           pendingTitles = pendingTitlesOf(next);
+          noteBuildStep(t.sessionId, next.step);
           return { build: { ...raw, ...next } };
         });
         return {

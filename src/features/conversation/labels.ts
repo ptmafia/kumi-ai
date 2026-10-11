@@ -66,7 +66,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
-  get_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.id) ? t("读取「{name}」", { name: str(a.id) }) : t("读取系统集成") }),
+  // 只有 id（integration_ee33…）时不显示它：createLabeler 按资源换成集成名，找不到就写「读取系统集成」（走查 8）
+  get_integration: () => ({ kind: "tool", kindLabel: t("系统集成"), name: t("读取系统集成") }),
   test_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.action) ? t("试调用「{action}」", { action: str(a.action) }) : t("step::试调用系统集成") }),
   // 本体（docs/superpowers/specs/2026-10-10-ontology-design.md §4.3）：结果回来后 model.ts 再按结果换成「计算了 ROAS（平台口径 v1）· 按渠道」
   describe_ontology: (a) => ontologyStep("describe_ontology", a),
@@ -83,13 +84,18 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 本体构建助手的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
   get_ontology: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看本体草稿") }),
   list_sources: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("盘点数据来源") }),
-  sample_source: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.action) ? t("取样「{action}」", { action: str(a.action) }) : t("取样与画像") }),
+  // 动作名（list_orders）是技术标识：createLabeler 按资源换成集成名
+  sample_source: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("取样与画像") }),
   apply_platform_pack: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.platform) ? t("套用 {platform} 映射包", { platform: platformLabel(str(a.platform), str(a.platform)) }) : t("套用平台映射包") }),
   read_weekly_report: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("读周报") }),
   propose_type_from_data: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("从数据长出「{title}」", { title: a.title }) : t("从数据长出类型") }),
   propose_mapping: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.columns) ? t("核对周报的 {n} 列", { n: a.columns.length }) : t("核对周报的列") }),
   score_links: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("算关联覆盖率") }),
-  preview_metric: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.metric === "string" && a.metric ? t("试算「{metric}」", { metric: a.metric }) : t("试算指标") }),
+  // 指标名（cost_per_engagement）是技术标识：只在传了临时定义、带标题时写标题（走查 8）
+  preview_metric: (a) => {
+    const title = a.metric && typeof a.metric === "object" ? str((a.metric as Record<string, unknown>).title) : "";
+    return { kind: "ontology", kindLabel: t("本体"), name: title ? t("试算「{metric}」", { metric: title }) : t("试算指标") };
+  },
   reconcile_totals: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("和平台对账") }),
   update_build_progress: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.step === "number" ? t("记录进度：第 {step} 步", { step: a.step }) : t("记录构建进度") }),
   // 本体变更清单（计划 M2-5，server/ontology/change-tools.ts）
@@ -116,7 +122,19 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
       ),
   );
   const mcpServers = new Map(resources.filter((r) => r.kind === "mcp").map((r) => [r.id.slice(-8), r.name] as const));
+  // 集成的 id / slug → 名字（步骤名不露出 integration_ee33… 这类标识）
+  const integrationNames = new Map<string, string>();
+  for (const r of resources.filter((x) => x.kind === "integration")) {
+    integrationNames.set(r.id, r.name);
+    const slug = (r.data as { slug?: unknown } | undefined)?.slug;
+    if (typeof slug === "string" && slug) integrationNames.set(slug, r.name);
+  }
+  const integrationName = (v: unknown) => (typeof v === "string" ? integrationNames.get(v.trim()) : undefined);
   return (toolName, args) => {
+    if (toolName === "get_integration" || toolName === "sample_source") {
+      const name = integrationName((args ?? {})[toolName === "get_integration" ? "id" : "integration"]);
+      if (name) return toolName === "get_integration" ? { kind: "tool", kindLabel: t("系统集成"), name: t("读取「{name}」", { name }) } : { kind: "ontology", kindLabel: t("本体"), name: t("取样「{name}」", { name }) };
+    }
     const builtin = BUILTIN[toolName];
     if (builtin) return builtin(args ?? {});
     if (toolName.startsWith("int_")) {

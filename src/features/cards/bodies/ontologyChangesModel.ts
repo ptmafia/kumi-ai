@@ -2,7 +2,7 @@
  * 本体变更清单卡片（ontology_changes，计划 M2-5）的纯函数：每条的标记（必须评审 / 会自动应用 / 需要所有者同意 / 评审结论）、
  * 依据一行、计数一行、取消勾选（参数 skip）。确认卡、结果卡、评审页、本体页「待处理」共用。
  */
-import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeEvidence, type ChangeItem, type ChangeSection } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeEvidence, type ChangeItem, type ChangeSection, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
 import { t } from "@/lib/i18n";
@@ -90,3 +90,32 @@ export const skippedOf = (args: Record<string, unknown> | undefined): Set<number
 /** 前后对比的值：空写「（空）」 */
 export const rowValue = (v: string | null) => v ?? t("（空）");
 
+
+// ── 分群（P1 N1）：确认卡上的「现在命中谁」与「谁在用它」 ──
+
+/** 「现在有 4 个：春季拉新 A、春季拉新 B……」；没有命中、算不了、只看了前 500 个各一句 */
+export function segmentHitLine(p: Pick<SegmentPreview, "count" | "truncated" | "sample" | "error">): string {
+  if (p.error) return t("现在算不了：{reason}", { reason: p.error });
+  if (p.count === undefined) return "";
+  if (!p.count) return t("现在没有符合的");
+  const names = (p.sample ?? []).join(t("list::、"));
+  const more = p.count > (p.sample?.length ?? 0);
+  if (p.truncated) return t("现在至少有 {n} 个（只看了花费最高的 500 个）：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
+  return p.count === 1 ? t("现在有 1 个：{names}", { names }) : t("现在有 {n} 个：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
+}
+
+/** 改 / 删已有分群：「有 2 条自动规则、1 个应用在用它，改了会影响它们」；没人用时不写 */
+export function segmentUsageLine(p: Pick<SegmentPreview, "usage" | "op">): string {
+  const u = p.usage;
+  if (!u || (!u.rules && !u.apps)) return "";
+  const parts = [u.rules ? t("{n} 条自动规则", { n: u.rules }) : "", u.apps ? t("{n} 个应用", { n: u.apps }) : ""].filter(Boolean).join(t("list::、"));
+  return p.op === "remove" ? t("有 {who}在用它，删了以后它们会停下", { who: parts }) : t("有 {who}在用它，改了会影响它们", { who: parts });
+}
+
+/** 这次确认后全部直接生效（每一条没取消勾选的都会自动应用）：主按钮写「保存并生效」 */
+export function appliesOnConfirm(d: Pick<OntologyChangesData, "groups" | "split">, args?: Record<string, unknown>): boolean {
+  if (d.split?.groups.some((g) => g.items.length)) return false;
+  const skipped = skippedOf(args);
+  const items = d.groups.flatMap((g) => g.items).filter((i) => i.arg === undefined || !skipped.has(i.arg));
+  return items.length > 0 && items.every((i) => i.autoApply);
+}

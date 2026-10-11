@@ -245,3 +245,22 @@ test("待处理只算真要人处理的：人自己做的口径修改（套模�
   assert.equal(needsDecision(proposed), true);
   assert.equal(pendingOverview({ published: pub, draft, layer: "core" }).count, 1);
 });
+
+test("分群（P1 N1）：确认卡「现在命中谁」与「谁在用它」的句子；全部会自动应用时主按钮「保存并生效」", async () => {
+  const { segmentHitLine, segmentUsageLine, appliesOnConfirm } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  assert.equal(segmentHitLine({ count: 4, sample: ["春季拉新 A", "B", "C", "D"] }), "现在有 4 个：春季拉新 A、B、C、D");
+  assert.equal(segmentHitLine({ count: 9, sample: ["A", "B", "C", "D", "E"] }), "现在有 9 个：A、B、C、D、E……");
+  assert.equal(segmentHitLine({ count: 1, sample: ["A"] }), "现在有 1 个：A");
+  assert.equal(segmentHitLine({ count: 0, sample: [] }), "现在没有符合的");
+  assert.equal(segmentHitLine({ count: 500, truncated: true, sample: ["A"] }), "现在至少有 500 个（只看了花费最高的 500 个）：A……");
+  assert.equal(segmentHitLine({ error: "来源没连接" }), "现在算不了：来源没连接");
+  assert.equal(segmentUsageLine({ op: "update", usage: { rules: 2, apps: 1 } }), "有 2 条自动规则、1 个应用在用它，改了会影响它们");
+  assert.equal(segmentUsageLine({ op: "remove", usage: { rules: 1, apps: 0 } }), "有 1 条自动规则在用它，删了以后它们会停下");
+  assert.equal(segmentUsageLine({ op: "update", usage: { rules: 0, apps: 0 } }), "", "没人用时不写");
+  const item = (id: string, arg: number, autoApply: boolean) => ({ id, arg, ...(autoApply ? { autoApply: true } : {}) }) as any;
+  const d = (items: any[]) => ({ groups: [{ section: "metric", items }] }) as any;
+  assert.equal(appliesOnConfirm(d([item("a", 0, true)])), true);
+  assert.equal(appliesOnConfirm(d([item("a", 0, true), item("b", 1, false)])), false);
+  assert.equal(appliesOnConfirm(d([item("a", 0, true), item("b", 1, false)]), { skip: [1] }), true, "取消勾选了要评审的那条");
+  assert.equal(appliesOnConfirm(d([])), false);
+});

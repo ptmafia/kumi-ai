@@ -484,6 +484,27 @@ export type OntologyChangesData = {
   skipped?: number[];
   /** 结果卡：已经写进草稿 / 已经自动应用（版本号） */
   saved?: { autoApplied?: { v: number; count: number } };
+  /** 确认卡：变更里的分群（P1 N1）——新增的「现在命中谁」，改 / 删的「有几条自动规则、几个应用在用它」 */
+  segments?: SegmentPreview[];
+};
+
+/** 确认卡上一个分群：arg 是提交里的序号（阈值、期间改回参数用）；sample 是前几个对象的标题（用户内容） */
+export type SegmentPreview = {
+  arg?: number;
+  name: string;
+  title: string;
+  op: "add" | "update" | "remove";
+  sentence: string;
+  count?: number;
+  truncated?: boolean;
+  sample?: string[];
+  /** 现在算不了（指标暂不可算、来源没连接……）：原因，已按请求语言写好 */
+  error?: string;
+  usage?: { rules: number; apps: number };
+  /** 新增：原条件、能改的阈值（标签已按请求语言写好）、期间（条件里有不写期间的指标时才给） */
+  where?: string;
+  knobs?: { label: string; value: number; pos: number; len: number }[];
+  window?: string;
 };
 
 /** 评审项：每个分组一项（可以整组通过）；标题是源文案，评审页翻译 */

@@ -14,9 +14,12 @@ import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
-import { translate, type Locale } from "../../shared/i18n/index.ts";
-import { CHANGE_KINDS } from "../../shared/ontology/types.ts";
-import { changeCounts, groupItems, pendingOverview, type ChangeItem, type OntologyChangesData } from "../../shared/ontology/changes.ts";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { segmentKnobs, segmentSentence, segmentUsesWindow } from "../../shared/ontology/readable.ts";
+import { loadRuntime, type OntologyRuntime } from "./runtime.ts";
+import { segmentMembers, segmentUsage } from "./segments.ts";
+import { CHANGE_KINDS, SEGMENT_DEFAULT_WINDOW } from "../../shared/ontology/types.ts";
+import { changeCounts, groupItems, pendingOverview, type ChangeItem, type OntologyChangesData, type SegmentPreview } from "../../shared/ontology/changes.ts";
 import { noteText } from "../../shared/ontology/build/profile.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
@@ -24,7 +27,7 @@ import { runOf } from "../engine/run-context";
 import { CallRefused } from "../engine/approval";
 import { createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
-import { planChangeSet, saveChangeSet, type ChangeSetArgs } from "./change-set.ts";
+import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
 import { changesCard } from "./change-review.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -94,8 +97,54 @@ export async function changesPreview(tc: ToolContext, raw: unknown): Promise<Pre
   const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc) });
   if (!plan.ok) throw new CallRefused(plan.refusal);
   const items = [...plan.data.groups, ...(plan.data.split?.groups ?? [])].flatMap((g) => g.items);
-  const editable = ["/skip", ...new Set(items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)))];
-  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [] } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+  const segments = await segmentPreviews(tc, plan);
+  // 新增分群的阈值、期间可以在卡上改（修改后执行）
+  const segEdit = segments.filter((x) => x.op === "add" && x.arg !== undefined).flatMap((x) => [`/changes/${x.arg}/value/where`, `/changes/${x.arg}/value/window`]);
+  const editable = ["/skip", ...new Set([...items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)), ...segEdit])];
+  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [], ...(segments.length ? { segments } : {}) } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+}
+
+/**
+ * 确认卡上的分群（P1 N1）：新增的按草稿算「现在命中谁」（总数 + 前 5 个，查看的人是运行者）；改 / 删的写有几条自动规则、几个应用在用它。
+ * 算不了（指标暂不可算、来源没连接、超时）时写原因，不拦确认。
+ */
+async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<SegmentPreview[]> {
+  const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "segment");
+  if (!items.length) return [];
+  const locale = localeOf(tc);
+  const user = asUser(tc.ctx);
+  const id = plan.target.a.id;
+  let rt: OntologyRuntime | null = null;
+  try {
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after } });
+  } catch {
+    rt = null;
+  }
+  const out: SegmentPreview[] = [];
+  for (const i of items) {
+    const def = (i.op === "remove" ? plan.target.before : plan.target.after).segments?.find((x) => x.name === i.name);
+    if (!def) continue;
+    const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
+    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, sentence: segmentSentence(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core }, locale) };
+    const cat = { def: plan.target.after, core };
+    const knobs = i.op === "add" ? segmentKnobs(def, cat, locale) : [];
+    const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window ?? SEGMENT_DEFAULT_WINDOW } : {}) } : {};
+    if (i.op !== "add") {
+      const usage = await segmentUsage(tc.ctx, id, def.name);
+      out.push({ ...base, ...(usage.rules || usage.apps ? { usage } : {}) });
+      continue;
+    }
+    try {
+      if (!rt) throw new ApiError(400, msg("本体还没装好，稍后再试"));
+      const r = await segmentMembers(user, rt, def.name, { userId: tc.ctx.userId, signal: AbortSignal.timeout(20_000) });
+      out.push({ ...base, ...edit, count: r.count, truncated: r.truncated, sample: r.sample.map((x) => x.title) });
+    } catch (e) {
+      const text = e instanceof ApiError ? translate(locale, e.message, e.params) : e instanceof Error && e.name === "TimeoutError" ? translate(locale, msg("算得太久了，确认后可以在类型的「分群」里再看")) : null;
+      if (text === null) throw e;
+      out.push({ ...base, ...edit, error: text });
+    }
+  }
+  return out;
 }
 
 /** 结果里给模型看的话 */

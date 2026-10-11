@@ -7,11 +7,14 @@
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
 import type { AppPublishPreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
 import { joinList, t } from "@/lib/i18n";
+import type { OntologyChangesData } from "../../../shared/ontology/changes";
+import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
 /** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string };
+/** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」 */
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -94,8 +97,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     return { title: d?.type ? t("导入数据到「{type}」", { type: d.type }) : t("导入数据"), facts: [], code: [] };
   },
   // 本体变更清单（server/ontology/change-tools.ts）：分组、前后对比、依据在预览面板（OntologyChangesView）里
-  save_ontology: (_a, _r, preview) => ontologyChangesSummary(preview, "save"),
-  propose_ontology_changes: (_a, _r, preview) => ontologyChangesSummary(preview, "propose"),
+  save_ontology: (a, _r, preview) => ontologyChangesSummary(preview, "save", a),
+  propose_ontology_changes: (a, _r, preview) => ontologyChangesSummary(preview, "propose", a),
   create_scenario: (a) => ({
     title: t("新建场景「{name}」", { name: str(a.name) }),
     facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用共享核心的 {n} 个类型", { n: a.uses.length }) : "", t("负责人是你，建好后是草稿")].filter(Boolean),
@@ -203,7 +206,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   },
 };
 
-function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose"): ApprovalSummary {
+function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {
   const d = isObj(preview?.data) ? (preview!.data as { ontologyName?: string }) : null;
   const name = str(d?.ontologyName);
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
@@ -212,6 +215,9 @@ function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" |
 
 /** tool：原始工具名（approval_required.tool）；resources 用来找系统集成动作的显示名与参数说明；preview：服务端给的预览（发布应用用它写明新建还是更新） */
 export function summarizeApproval(tool: string | undefined, args: unknown, resources: Resource[] = [], preview?: PreviewView): ApprovalSummary | null {
+  // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」
+  if (d && Array.isArray((d as OntologyChangesData).groups) && appliesOnConfirm(d as OntologyChangesData, args))
+    return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效") };
   if (!tool) return null;
   const a = isObj(args) ? args : {};
   const builtin = BUILTIN[tool];

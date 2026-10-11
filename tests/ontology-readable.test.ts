@@ -214,3 +214,31 @@ test("分群写成一句话：指标、连续天数、关系、负责人、属�
   assert.equal(segmentSentence(hp, cat, "ja").replace(/\u00a0/g, " "), "過去 7 日間の ROAS（平台口径）が 3 を上回る、かつ過去 7 日間の花费が 10,000 を上回る广告活动");
   assert.equal(segmentSentence(S("owner == me()"), cat, "ja"), "自分が担当する广告活动");
 });
+
+test("分群确认卡上能改的数字：每个和数字比较的阈值一项（标签是指标或属性），改了写回条件", async () => {
+  const { segmentKnobs, setSegmentNumber } = await import("../shared/ontology/readable.ts");
+  const cat = { def: dtc, core: null };
+  const seg = { on: "campaign", where: "metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000 && daysInRow('platform_roas', '<', 1.5) >= 3" };
+  const k = segmentKnobs(seg, cat);
+  assert.deepEqual(k.map((x) => [x.label, x.value]), [["ROAS（平台口径）", 3], ["花费", 10000], ["ROAS（平台口径）", 1.5], ["连续天数", 3]]);
+  const next = setSegmentNumber(seg.where, k[1], 20000);
+  assert.equal(next, "metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 20000 && daysInRow('platform_roas', '<', 1.5) >= 3");
+  assert.equal(setSegmentNumber(seg.where, k[2], 1.2), "metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000 && daysInRow('platform_roas', '<', 1.2) >= 3");
+  // 认不出的写法没有能改的数字
+  assert.deepEqual(segmentKnobs({ on: "campaign", where: "len(name) > 3" }, cat), []);
+  // 用了不写期间的 metric()：期间可以改（window）
+  const { segmentUsesWindow } = await import("../shared/ontology/readable.ts");
+  assert.equal(segmentUsesWindow(seg.where), true);
+  assert.equal(segmentUsesWindow("metric('spend', 'this_month') > 1"), false);
+});
+
+test("确认卡改阈值：writeKnobs 按原位置写回，readKnobs 读回现在的值；条件被改成别的时读不回", async () => {
+  const { segmentKnobs, writeKnobs, readKnobs } = await import("../shared/ontology/readable.ts");
+  const where = "metric('platform_roas') > 3 && metric('spend') > 10000";
+  const k = segmentKnobs({ on: "campaign", where }, { def: dtc, core: null });
+  const next = writeKnobs(where, k, [2.5, 800]);
+  assert.equal(next, "metric('platform_roas') > 2.5 && metric('spend') > 800");
+  assert.deepEqual(readKnobs(where, k, next), [2.5, 800]);
+  assert.deepEqual(readKnobs(where, k, where), [3, 10000]);
+  assert.equal(readKnobs(where, k, "status == 'x'"), null);
+});

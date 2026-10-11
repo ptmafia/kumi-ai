@@ -816,3 +816,79 @@ export function segmentSentence(seg: Pick<SegmentDef, "on" | "where" | "window" 
   };
   return lang ? inLocale(lang, run) : run();
 }
+
+/** 确认卡上能改的阈值：和数字比较的 metric() / 属性 / daysInRow 的值与天数（pos、len 是条件里那段数字的位置） */
+export type SegmentKnob = { label: string; value: number; pos: number; len: number };
+
+const NUM_AT = /^-?\s*(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/;
+
+export function segmentKnobs(seg: Pick<SegmentDef, "on" | "where">, cat: ReadableCatalog, lang?: Locale): SegmentKnob[] {
+  const run = () => {
+    const parsed = tryParseExpr(seg.where);
+    if (!("expr" in parsed)) return [];
+    const ty = typeDefOf(cat.def, cat.core, seg.on);
+    const out: SegmentKnob[] = [];
+    const num = (e: Expr, label: string) => {
+      if (e.k !== "lit" || typeof e.v !== "number") return;
+      const m = NUM_AT.exec(seg.where.slice(e.pos));
+      if (m) out.push({ label, value: e.v, pos: e.pos, len: m[0].length });
+    };
+    const metricTitle = (n: Expr | undefined) => (n?.k === "lit" && typeof n.v === "string" ? metricDefOf(cat.def, cat.core, n.v)?.def.title || n.v : "");
+    const walk = (e: Expr): void => {
+      if (e.k === "bin" && (e.op === "&&" || e.op === "||")) {
+        walk(e.l);
+        return walk(e.r);
+      }
+      if (e.k === "un") return walk(e.x);
+      if (e.k !== "bin") return;
+      const side = (x: Expr, other: Expr) => {
+        if (x.k === "call" && x.fn === "metric") num(other, metricTitle(x.args[0]));
+        else if (x.k === "call" && x.fn === "daysInRow") {
+          num(x.args[2], metricTitle(x.args[0]));
+          num(other, t("segment::连续天数"));
+        } else {
+          const p = x.k === "prop" || x.k === "ref" ? propOf(x, ty) : null;
+          if (p) num(other, p.title || p.name);
+        }
+      };
+      side(e.l, e.r);
+      side(e.r, e.l);
+    };
+    walk(parsed.expr);
+    return out.sort((a, b) => a.pos - b.pos);
+  };
+  return lang ? inLocale(lang, run) : run();
+}
+
+/** 把条件里一处阈值换成新数字 */
+export const setSegmentNumber = (where: string, k: Pick<SegmentKnob, "pos" | "len">, value: number): string => where.slice(0, k.pos) + String(value) + where.slice(k.pos + k.len);
+
+/** 条件里有不写期间的 metric()（期间按分群的 window，确认卡上可以改） */
+export const segmentUsesWindow = (where: string): boolean => /metric\(\s*['"][^'"]+['"]\s*\)/.test(where);
+
+/** 卡上改了阈值后的条件：按原条件里的位置从后往前换（每个数字都换成 values 里的值） */
+export function writeKnobs(original: string, knobs: Pick<SegmentKnob, "pos" | "len">[], values: number[]): string {
+  let out = original;
+  knobs
+    .map((k, i) => ({ k, v: values[i] }))
+    .sort((a, b) => b.k.pos - a.k.pos)
+    .forEach(({ k, v }) => (out = setSegmentNumber(out, k, Number.isFinite(v) ? v : 0)));
+  return out;
+}
+
+/** 从现在的条件里读回每个阈值（只改过这些数字时）；对不上时返回 null */
+export function readKnobs(original: string, knobs: Pick<SegmentKnob, "pos" | "len" | "value">[], current: string): number[] | null {
+  if (current === original) return knobs.map((k) => k.value);
+  const out: number[] = [];
+  let shift = 0;
+  let prevEnd = 0;
+  for (const k of [...knobs].sort((a, b) => a.pos - b.pos)) {
+    if (original.slice(prevEnd, k.pos) !== current.slice(prevEnd + shift, k.pos + shift)) return null;
+    const m = NUM_AT.exec(current.slice(k.pos + shift));
+    if (!m) return null;
+    out.push(Number(m[0].replace(/\s+/g, "")));
+    shift += m[0].length - k.len;
+    prevEnd = k.pos + k.len;
+  }
+  return original.slice(prevEnd) === current.slice(prevEnd + shift) ? out : null;
+}

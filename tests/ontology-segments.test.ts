@@ -156,6 +156,30 @@ test("接口：POST /ontology/:id/segments/:name/count「现在 N 个」；实�
   assert.equal(nope.status, 400);
 });
 
+test("确认卡（本体变更清单）：新增分群写「现在命中谁」、能改的阈值与期间；新增分群会自动应用（主按钮「保存并生效」）", async () => {
+  const { changesPreview } = await import("../server/ontology/change-tools.ts");
+  const tc = { ctx, runId: "run_none", sessionId: "s_none" } as never;
+  const p = await changesPreview(tc, {
+    changes: [
+      { op: "add", kind: "segment", name: "lonely", value: { name: "lonely", title: "孤儿活动", on: "campaign", where: "!exists(link.initiative_campaigns)" } },
+      { op: "add", kind: "segment", name: "hot", value: { name: "hot", title: "热门活动", on: "campaign", where: "metric('platform_roas') > 3 && metric('spend') > 10000" } },
+    ],
+  });
+  const segs = (p.data as any).segments;
+  assert.equal(segs.length, 2);
+  const lonely = segs.find((x: any) => x.name === "lonely");
+  assert.equal(lonely.count, 1);
+  assert.deepEqual(lonely.sample, ["日常拉新"]);
+  assert.equal(lonely.sentence, "还没归到任何营销活动的广告活动");
+  assert.equal(lonely.knobs, undefined);
+  const hot = segs.find((x: any) => x.name === "hot");
+  assert.deepEqual(hot.knobs.map((k: any) => [k.label, k.value]), [["ROAS（平台口径）", 3], ["花费", 10000]]);
+  assert.equal(hot.window, "last_7_days");
+  assert.ok(p.editable.includes(`/changes/${hot.arg}/value/where`) && p.editable.includes(`/changes/${hot.arg}/value/window`));
+  const items = (p.data as any).groups.flatMap((g: any) => g.items);
+  assert.ok(items.every((i: any) => i.kind === "segment" && i.classification === "auto" && i.autoApply), JSON.stringify(items));
+});
+
 test("500 上限：命中超过 500 个时只返回 500 个，truncated", async () => {
   const many = await loadRuntime(ctx, { ids: [coreId] });
   for (let i = 0; i < 501; i++) await insertObject(ctx, many, "marketing_initiative", { code: `bulk${i}`, name: `批量 ${i}`, budget: 9000 });

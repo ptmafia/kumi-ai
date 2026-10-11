@@ -9,8 +9,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
-import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
-import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, skippedOf, toggleSkip } from "./ontologyChangesModel";
+import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
+import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PERIOD_OPTIONS } from "@/features/ontology/metricsModel";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, skippedOf, toggleSkip } from "./ontologyChangesModel";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
 const MARK_TEXT = { added: () => t("diff::新增"), changed: () => t("diff::修改"), removed: () => t("diff::删除") };
@@ -35,6 +38,7 @@ export function OntologyChangesView({ data, args, editing, onArgs, actions }: { 
     <div data-ontology-changes className="flex min-w-0 flex-col gap-3">
       <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
       {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{t("只新增的已自动应用为 v{v}，Agent 马上能用；其余写进了草稿", { v: data.saved!.autoApplied!.v })}</p>}
+      {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} args={args} editing={editing} onArgs={onArgs} />)}
       {data.groups.map((g) => (
         <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
       ))}
@@ -47,6 +51,71 @@ export function OntologyChangesView({ data, args, editing, onArgs, actions }: { 
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * 分群（P1 N1）：新增的写「现在命中谁」（总数与前几个）；改 / 删的写有几条自动规则、几个应用在用它（没人用时不出现）。
+ * 修改时阈值、期间可以改（写回参数里的条件与 window）；改过之后命中数是按改之前的条件算的，标出来。
+ */
+function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void }) {
+  const hit = p.op === "add" ? segmentHitLine(p) : segmentUsageLine(p);
+  if (!hit && p.op !== "add") return null;
+  const wherePtr = p.arg !== undefined ? `/changes/${p.arg}/value/where` : null;
+  const windowPtr = p.arg !== undefined ? `/changes/${p.arg}/value/window` : null;
+  const curWhere = wherePtr && args ? (getPointer(args, wherePtr) as string | undefined) : undefined;
+  const curWindow = (windowPtr && args ? (getPointer(args, windowPtr) as string | undefined) : undefined) ?? p.window;
+  const values = p.where && p.knobs?.length && curWhere !== undefined ? readKnobs(p.where, p.knobs, curWhere) : null;
+  const changed = (curWhere !== undefined && curWhere !== p.where) || (p.window !== undefined && curWindow !== p.window);
+  const set = (ptr: string, v: string) => {
+    if (!args || !onArgs) return;
+    const next = structuredClone(args);
+    setPointer(next, ptr, v);
+    onArgs(next);
+  };
+  return (
+    <section data-segment-preview={p.name} aria-label={t("分群「{name}」", { name: p.title })} className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 p-3">
+      <p className="m-0 text-ui break-words text-ink">
+        <span data-user-content className="font-semibold">{p.title}</span>
+        {t("segment-card::：")}
+        <span data-user-content>{p.sentence}</span>
+      </p>
+      {hit && <p className={cn("m-0 text-caption break-words", p.error ? "text-warn-fg" : "text-ink-2")}>{changed ? t("{hit}（按改之前的条件）", { hit }) : hit}</p>}
+      {editing && p.op === "add" && wherePtr && (
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          {values &&
+            p.knobs!.map((k, i) => (
+              <label key={k.pos} className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+                <span data-user-content>{k.label}</span>
+                <Input
+                  type="number"
+                  className="w-28"
+                  aria-label={t("「{name}」的阈值", { name: k.label })}
+                  value={String(values[i])}
+                  onChange={(e) => set(wherePtr, writeKnobs(p.where!, p.knobs!, values.map((v, j) => (j === i ? Number(e.target.value) : v))))}
+                />
+              </label>
+            ))}
+          {p.window && windowPtr && (
+            <label className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+              <span>{t("期间")}</span>
+              <Select value={curWindow} onValueChange={(v) => set(windowPtr, v)}>
+                <SelectTrigger size="sm" className="w-36" aria-label={t("期间")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PERIOD_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

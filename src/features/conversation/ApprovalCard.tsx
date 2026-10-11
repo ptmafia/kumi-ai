@@ -236,7 +236,7 @@ export function ApprovalCard({
             </Button>
             <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>
               {busy === "allow" && <Spinner label={t("处理中…")} />}
-              {retry ? t("确认再执行一次") : changed ? t("修改后执行") : t("允许执行")}
+              {retry ? t("确认再执行一次") : changed ? t("修改后执行") : (summary?.confirm ?? t("允许执行"))}
             </Button>
           </div>
         </>

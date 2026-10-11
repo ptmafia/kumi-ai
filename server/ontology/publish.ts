@@ -66,7 +66,13 @@ export function onPublished(fn: PublishedHook): void {
   if (!afterPublish.includes(fn)) afterPublish.push(fn);
 }
 
-export const STORAGE_REASON = msg("需要先同意存储数据（P1 提供）");
+/** 要先把数据同步存储下来才能算（带归因、来自集成却要落盘的）：这项功能还没开放 */
+export const STORAGE_REASON = msg("要先把数据同步存储下来才能算，这项功能还没开放");
+/**
+ * 分子、分母（或 derived 引用的指标）落在不同的类型上：暂时不能跨类型算（真实模型走查 10 严重 3：「按会员人数」写成「积分流水」÷「会员」，
+ * 显示「需要先同意存储数据（P1 提供）」——露内部代号，用户也已经同意过个人信息）。按人数算要在同一类型上去重计数。
+ */
+export const CROSS_TYPE_REASON = msg("分子和分母在不同的业务对象上，暂时不能跨对象算；按人数算的话，在同一个对象上按人去重计数");
 export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
 export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
@@ -134,7 +140,7 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
         if (!r.live) return r;
       }
       // 引用的指标落在不同的类型上 = 跨来源（例如花费 ÷ 订单数），P0 不算（计划 §0 第 1 条）
-      if (baseTypes(m, new Set([m.name])).size > 1) return { live: false, reason: STORAGE_REASON };
+      if (baseTypes(m, new Set([m.name])).size > 1) return { live: false, reason: CROSS_TYPE_REASON };
       return { live: true };
     }
     const names = [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x);
@@ -142,7 +148,7 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
     if (!names.length || measures.some((x) => !x)) return { live: false, reason: MISSING_MEASURE_REASON };
     const types = [...new Set(measures.map((x) => x!.on))].map((on) => findType(def, scope, on));
     if (types.some((t) => !t)) return { live: false, reason: MISSING_MEASURE_REASON };
-    if (new Set(types.map((t) => t!.name)).size > 1) return { live: false, reason: STORAGE_REASON };
+    if (new Set(types.map((t) => t!.name)).size > 1) return { live: false, reason: CROSS_TYPE_REASON };
     const t = types[0]!;
     if (t.origin === "native") return { live: true };
     if (t.storage === "stored") return { live: false, reason: STORAGE_REASON };

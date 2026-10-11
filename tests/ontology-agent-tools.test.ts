@@ -189,7 +189,7 @@ test("暂不可算：我方口径 ROAS 返回原因与可改用的平台口径�
   const { messages } = await run(agent.id, "双 11 ROAS 多少");
   const u = resultOf(messages, "call_u");
   assert.equal(u.isError, true);
-  assert.match(textOf(u), /「ROAS」暂不可算：需要先同意存储数据（P1 提供）。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它；可以改用「ROAS（平台口径）」（platform_roas）算/);
+  assert.match(textOf(u), /「ROAS」暂不可算：要先把数据同步存储下来，这项功能还没开放。如实告诉用户这个指标现在算不了和原因，不要用别的数字冒充它；可以改用「ROAS（平台口径）」（platform_roas）算/);
   const d = jsonOf(textOf(resultOf(messages, "call_d")));
   assert.equal(d.metric.name, "roas");
   assert.equal(d.metric.available, false);

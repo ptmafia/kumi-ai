@@ -39,7 +39,7 @@ test("位置：在「## 运行约束」之后、技能目录之前；两次构�
   assert.match(a, /营销活动 —包含→ 广告活动 `initiative_campaigns`/);
   assert.match(a, /ROAS（平台口径） `platform_roas`@1/);
   // 我方口径 ROAS 暂不可算，附原因与对照指标
-  assert.match(a, /ROAS `roas`@1.*暂不可算：需要先同意存储数据（P1 提供） · 可以改用「ROAS（平台口径）」`platform_roas`/);
+  assert.match(a, /ROAS `roas`@1.*暂不可算：要先把数据同步存储下来才能算，这项功能还没开放 · 可以改用「ROAS（平台口径）」`platform_roas`/);
   assert.match(a, /平台口径的 ROAS 是各平台自报的转化价值除以花费/);
   assert.match(a, /数字一律用 compute_metric 算/);
   assert.match(a, /结果标了 confident 时直接用第一个候选，并在回答里说明选的是哪个；没有 confident 而候选不止一个时用 ask_user/);

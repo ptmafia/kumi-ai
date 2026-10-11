@@ -136,14 +136,14 @@ test("发布摘要：版本号与变更、口径版本变化、暂不可算的�
     plan: {
       changes: diffDefs(null, def).filter((c) => c.kind === "type"),
       metricVersions: { platform_roas: { from: 2, to: 3 }, spend_total: { from: 1, to: 1 }, new_one: { from: null, to: 1 } },
-      availability: { platform_roas: { live: false, reason: "需要先同意存储数据（P1 提供）" }, spend_total: { live: true } },
+      availability: { platform_roas: { live: false, reason: "要先把数据同步存储下来才能算，这项功能还没开放" }, spend_total: { live: true } },
     },
   } as any;
   assert.equal(publishHeadline(check), "将发布 v4：新增 3 个对象类型");
   assert.equal(publishHeadline(check, 2), "将把 v2 的定义发布为 v4：新增 3 个对象类型");
   assert.equal(publishHeadline({ v: 2, plan: { changes: [] } } as any), "将发布 v2");
   assert.deepEqual(metricBumps(check, def), [{ name: "platform_roas", title: "ROAS（平台口径）", from: 2, to: 3 }]);
-  assert.deepEqual(unavailableMetrics(check, def), [{ name: "platform_roas", title: "ROAS（平台口径）", reason: "需要先同意存储数据（P1 提供）" }]);
+  assert.deepEqual(unavailableMetrics(check, def), [{ name: "platform_roas", title: "ROAS（平台口径）", reason: "要先把数据同步存储下来才能算，这项功能还没开放" }]);
 });
 
 test("回滚确认：有未发布的修改时写明会被替换", () => {

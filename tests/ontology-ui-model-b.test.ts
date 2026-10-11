@@ -152,7 +152,7 @@ test("指标的版本历史：口径版本变了的那次发布算一条，新�
 
 test("出错的原因与下一步：暂不可算带对照指标；缺集成给集成构建（预填平台与标准读动作）；没连接给去连接", () => {
   const u = problemOf({
-    message: "「ROAS」暂不可算：需要先同意存储数据（P1 提供）",
+    message: "「ROAS」暂不可算：要先把数据同步存储下来，这项功能还没开放",
     code: "metric_unavailable",
     details: {
       counterpart: {

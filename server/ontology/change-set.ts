@@ -135,8 +135,38 @@ async function exclusionRefusal(ctx: Context, sessionId: string, draft: Ontology
   ].join("\n");
 }
 
-/** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心 */
+/** 同一个退回连续出现几次，就告诉模型这是系统问题、停下来（真实模型走查 10 阻断 1：同样的两条退回交替出现 147 次） */
+export const SAME_REFUSAL_LIMIT = 3;
+const refusalCounts = new Map<string, { at: number; counts: Map<string, number> }>();
+/** 退回文案里每次都会变的部分（序号、数字）不算区别 */
+const refusalKey = (text: string) => text.replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+/** 记下这个会话的一次退回；同样的退回到了 SAME_REFUSAL_LIMIT 次，在后面写明「这是系统问题，停止重试并告诉用户」 */
+export function noteRefusal(sessionId: string | undefined, text: string): string {
+  if (!sessionId) return text;
+  const now = Date.now();
+  for (const [k, v] of refusalCounts) if (now - v.at > 3_600_000) refusalCounts.delete(k);
+  const entry = refusalCounts.get(sessionId) ?? { at: now, counts: new Map<string, number>() };
+  entry.at = now;
+  const key = refusalKey(text);
+  const n = (entry.counts.get(key) ?? 0) + 1;
+  entry.counts.set(key, n);
+  refusalCounts.set(sessionId, entry);
+  if (n < SAME_REFUSAL_LIMIT) return text;
+  // i18n-ignore：给模型看的工具错误
+  return `${text}\n\n【这是系统问题，停止重试】同样的退回已经出现 ${n} 次：照着改法改了还被退回，说明是系统这边的问题，不是你的写法。不要再调 save_ontology 重试，把卡住的地方（上面这段原文）用业务话告诉用户，请用户反馈给管理员；其他不受影响的步骤可以继续。`;
+}
+/** 这批保存成功了：清掉这个会话记下的退回 */
+export function clearRefusals(sessionId: string | undefined): void {
+  if (sessionId) refusalCounts.delete(sessionId);
+}
+
+/** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心。同样的退回反复出现时，文案里写明这是系统问题 */
 export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
+  const plan = await planChangeSetOnce(ctx, args, o);
+  return plan.ok ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
+}
+
+async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const user = asUser(ctx);
   const ref = args.target || "core";
   let a: LoadedAsset;
@@ -321,9 +351,10 @@ export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（构建助手 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
   const user = asUser(ctx);
-  const plan = await planChangeSet(user, args, { ...o, sessionId: meta.sessionId });
+  const plan = await planChangeSetOnce(user, args, { ...o, sessionId: meta.sessionId });
   // i18n-ignore：给模型看的工具错误
   if (!plan.ok) throw new Error(plan.refusal);
+  clearRefusals(meta.sessionId);
   const { target, core } = plan;
   const submitted = (idx: number[]) => idx.map((i) => plan.byArg.get(i) ?? normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
   // 记下 Agent 提出的：按保存后「草稿 vs 已发布」差异里这次动到的条目记哈希（和待处理、发布门槛同一个口径）；

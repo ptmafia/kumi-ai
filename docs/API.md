@@ -534,7 +534,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /apps | 能用的应用：工作空间里的、商店里的、已安装但不可用的 |
 | GET | /apps/create/readiness | 能不能做应用、缺什么（角色、应用发布、执行服务、模型） |
 | POST | /apps/create/setup-request | 编辑者请所有者开启前置条件 |
-| POST | /apps/create | `{ mode: "describe" \| "template" \| "iterate", description, agentId?, appId?, templateId?, continueSession? }` 开始做应用（打开应用构建助手的会话） |
+| POST | /apps/create | `{ mode: "describe" \| "template" \| "iterate", description, agentId?, appId?, templateId?, continueSession? }` 开始做应用（打开应用构建助手的会话）。新应用（describe / template）到了套餐的应用数上限时 402 `plan_required`（`feature: "apps"`），开工前就拦 |
 | GET / DELETE | /apps/builds、/apps/builds/:sessionId | 制作中的应用 / 移除 |
 | PUT | /apps/pinned-order | `{ refs }` 侧边栏固定应用的顺序 |
 | GET | /apps/:ref | 应用详情：manifest、权限说明、安装状态 |

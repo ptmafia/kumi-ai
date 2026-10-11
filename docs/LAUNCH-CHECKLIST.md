@@ -169,7 +169,7 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
 
 ## 19. 计费上线：收款（B5）
 
-- **Stripe test mode 走一遍**（计划 §M.4）：设 `STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）各一次，确认与打桩结果一致；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。开发与测试一直用打桩，没有调过真实网关。
+- **Stripe test mode 走一遍**（计划 §M.4）：设 `STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）各一次，确认与打桩结果一致；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。开发与测试一直用打桩，没有调过真实网关。**B11 验收时本机没有 Stripe test 账号、也不配置任何 Stripe 密钥，这一步记为「待上线前补」**（docs/product-review/2026-10-12-billing.md），由上线负责人拿 test 账号跑一次并把结果补进那份记录。
 - **Stripe 后台配置**（docs/DEPLOY.md「Stripe」）：webhook 端点与 7 个事件、Customer Portal 只开「付款方式」与「发票历史」、扣款重试规则；live 下重新调一次 `POST /api/admin/billing/stripe/catalog` 建价格。
 - **切 live**：`sk_live_…` + live 端点的 `whsec_…` + `BILLING_LIVE=1`（只在 `NODE_ENV=production` 生效）。live 密钥只放在部署平台的密钥管理里。
 - **日本**：適格請求書発行事業者の登録（税理士确认，决定 9）后填 `JP_INVOICE_REGISTRATION_NO`；Stripe 发票上的「登録番号」自定义字段与 10% 消费税单列在 test mode 里核对一张；`BILLING_BANK_ACCOUNT_JP` 填振込先。

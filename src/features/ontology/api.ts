@@ -48,8 +48,9 @@ export const errorCode = (e: unknown) => (e as ApiError | undefined)?.code;
 export type TryInput = { ontology?: string; period: string | { from: string; to: string }; groupBy?: string[]; grain?: string; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; draft?: boolean };
 export const tryMetric = (name: string, b: TryInput) => post<MetricResult>(`/ontology/metrics/${enc(name)}/try`, b, { timeoutMs: 70_000 });
 
-export const liveQuery = (type: string, o: { where?: Record<string, unknown>; from?: string; to?: string; q?: string; limit?: number } = {}) => {
+export const liveQuery = (type: string, o: { where?: Record<string, unknown>; from?: string; to?: string; q?: string; limit?: number; segment?: string } = {}) => {
   const p = new URLSearchParams();
+  if (o.segment) p.set("segment", o.segment);
   if (o.where && Object.keys(o.where).length) p.set("where", JSON.stringify(o.where));
   if (o.from && o.to) {
     p.set("from", o.from);
@@ -61,8 +62,9 @@ export const liveQuery = (type: string, o: { where?: Record<string, unknown>; fr
   return api<LiveResult>(`/ontology/live/${enc(type)}${qs ? `?${qs}` : ""}`, { timeoutMs: 70_000 });
 };
 
-const objectQuery = (o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null }) => {
+const objectQuery = (o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null; segment?: string }) => {
   const p = new URLSearchParams();
+  if (o.segment) p.set("segment", o.segment);
   if (o.where && Object.keys(o.where).length) p.set("where", JSON.stringify(o.where));
   if (o.sort) p.set("sort", o.sort);
   if (o.cursor) p.set("cursor", o.cursor);
@@ -71,15 +73,18 @@ const objectQuery = (o: { where?: Record<string, unknown>; sort?: string; cursor
   const qs = p.toString();
   return qs ? `?${qs}` : "";
 };
-export const queryObjects = (type: string, o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null }) =>
+export const queryObjects = (type: string, o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null; segment?: string }) =>
   api<{ rows: ObjectRow[]; nextCursor: string | null }>(`/ontology/objects/${enc(type)}${objectQuery(o)}`);
-export const objectsCsvPath = (type: string, o: { where?: Record<string, unknown>; sort?: string; scenario?: string | null }) => `/ontology/objects/${enc(type)}/export.csv${objectQuery(o)}`;
+export const objectsCsvPath = (type: string, o: { where?: Record<string, unknown>; sort?: string; scenario?: string | null; segment?: string }) => `/ontology/objects/${enc(type)}/export.csv${objectQuery(o)}`;
 export const getObject = (type: string, oid: string, scenario?: string | null) => api<ObjectRow>(`/ontology/objects/${enc(type)}/${enc(oid)}${scenario ? `?scenario=${enc(scenario)}` : ""}`);
 export const createObject = (type: string, value: Record<string, unknown>, scenario?: string | null) =>
   post<{ object: ObjectRow; warnings: { message: string; params?: Record<string, string | number> }[] }>(`/ontology/objects/${enc(type)}`, { value, ...(scenario ? { scenario } : {}) });
 export const patchObject = (type: string, oid: string, value: Record<string, unknown>, expectedVersion?: number, scenario?: string | null) =>
   patch<{ object: ObjectRow; warnings: { message: string; params?: Record<string, string | number> }[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}`, { value, ...(expectedVersion ? { expectedVersion } : {}), ...(scenario ? { scenario } : {}) });
 export const deleteObject = (type: string, oid: string) => del(`/ontology/objects/${enc(type)}/${enc(oid)}`);
+/** 分群现在命中几个（P1 N1；按查看的人缓存 5 分钟）。ontology 是本体 id 或 core */
+export const segmentCount = (ontology: string, name: string) =>
+  post<{ segment: { name: string; title: string; v: number }; count: number; truncated: boolean; sample: { oid: string; title: string }[] }>(`/ontology/${enc(ontology)}/segments/${enc(name)}/count`, {}, { timeoutMs: 70_000 });
 export const objectVersions = (type: string, oid: string) => api<{ versions: { version: number; diff: unknown; by: string; at: number }[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/versions`);
 export const objectRelated = (type: string, oid: string) => api<{ groups: RelatedGroup[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/related`, { timeoutMs: 70_000 });
 export const objectViolations = (type: string, oid: string) => api<{ violations: ObjectViolation[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/violations`);

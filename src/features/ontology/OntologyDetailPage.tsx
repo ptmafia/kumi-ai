@@ -56,6 +56,7 @@ export function OntologyDetailPage({
   tab = "overview",
   type,
   oid,
+  segment,
   settings,
   data,
 }: {
@@ -63,6 +64,8 @@ export function OntologyDetailPage({
   tab?: OntologyTab;
   type?: string;
   oid?: string;
+  /** 实例页签：只看这个分群（分群名，P1 N1） */
+  segment?: string;
   /** 打开本体设置（共享核心；值是要定位的设置项） */
   settings?: string;
   data: Bootstrap;
@@ -113,15 +116,15 @@ export function OntologyDetailPage({
     settings: (layer === "scenario" ? coreSettings : detail?.data.settings?.values) ?? {},
   });
   const marks = useMemo(() => diffMarks(changes), [changes]);
-  const routeOf = (next: OntologyTab, extra: { type?: string; oid?: string } = {}) => {
-    const q = { ...(next !== "overview" ? { tab: next } : {}), ...((next === "objects" || next === "links") && extra.type ? { type: extra.type, ...(extra.oid ? { oid: extra.oid } : {}) } : {}) };
+  const routeOf = (next: OntologyTab, extra: { type?: string; oid?: string; segment?: string } = {}) => {
+    const q = { ...(next !== "overview" ? { tab: next } : {}), ...((next === "objects" || next === "links") && extra.type ? { type: extra.type, ...(extra.oid ? { oid: extra.oid } : {}), ...(next === "objects" && extra.segment ? { segment: extra.segment } : {}) } : {}) };
     return layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...q } : { name: "ontologyScene" as const, id: ontologyRef, ...q };
   };
   const setTab = (next: OntologyTab) => go(routeOf(next));
   /** 本体设置：就地打开 / 关闭（地址带 ?settings=，替换当前地址；保留页签与实例） */
-  const settingsRoute = (open: boolean) => replaceRoute({ ...routeOf(tab, { type, oid }), ...(open ? { settings: "" } : {}) });
+  const settingsRoute = (open: boolean) => replaceRoute({ ...routeOf(tab, { type, oid, segment }), ...(open ? { settings: "" } : {}) });
   /** 实例页签：选类型、开关实例抽屉（换类型是新的一步，开关抽屉替换当前地址，不堆历史） */
-  const objectsRoute = (o: { type?: string; oid?: string }, replace = false) => (replace ? replaceRoute(routeOf("objects", o)) : go(routeOf("objects", o)));
+  const objectsRoute = (o: { type?: string; oid?: string; segment?: string }, replace = false) => (replace ? replaceRoute(routeOf("objects", o)) : go(routeOf("objects", o)));
 
   if (error)
     return (
@@ -158,7 +161,7 @@ export function OntologyDetailPage({
   const manage = detail.permission === "manage";
   const typeTitle = (name: string) => detail.data.draft.types.find((x) => x.name === name || `${detail.data.slug}.${x.name}` === name)?.title || core?.types.find((x) => x.name === name)?.title || name;
   /** 类型抽屉 / 关系图里的「查看实例」：场景自己的类型换成带前缀的全名 */
-  const viewObjects = (name: string) => go(routeOf("objects", { type: detail.data.draft.types.some((x) => x.name === name) ? fullTypeName(detail.data.layer, detail.data.slug, name) : name }));
+  const viewObjects = (name: string, seg?: string) => go(routeOf("objects", { type: detail.data.draft.types.some((x) => x.name === name) ? fullTypeName(detail.data.layer, detail.data.slug, name) : name, ...(seg ? { segment: seg } : {}) }));
   const counts: Record<OntologyTab, number | null> = {
     overview: null,
     types: detail.counts.types + (detail.data.draft.uses?.length ?? 0),
@@ -332,6 +335,7 @@ export function OntologyDetailPage({
               onViewObjects={viewObjects}
               onImportData={onImportData}
               typeTitle={typeTitle}
+              ontologyId={detail.id}
             />
           )}
           {tab === "links" && (
@@ -370,7 +374,8 @@ export function OntologyDetailPage({
               people={people}
               type={type}
               oid={oid}
-              onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type))}
+              segment={segment}
+              onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type) || (o.type === type && o.segment !== segment))}
               onGoTypes={() => setTab("types")}
               onImportData={onImportData}
             />

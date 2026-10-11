@@ -43,8 +43,8 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string }
-  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -212,8 +212,9 @@ function parse(raw: string): Route {
       const tab = qs.get("tab") ?? undefined;
       const type = qs.get("type");
       const oid = qs.get("oid");
-      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义
-      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
+      const segment = qs.get("segment");
+      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义；分群只在实例页签
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}) } : {}) } : {};
       // 本体设置只在共享核心上（场景用核心的设置）
       const settings = qs.get("settings");
       return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}) } : { name: "ontologyScene", id: seg[1], ...t };
@@ -235,13 +236,14 @@ function parse(raw: string): Route {
 }
 
 /** 本体页的查询串：?tab=，实例页签与关系页签（数据视图）另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string }): string {
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; settings?: string }): string {
   const p = new URLSearchParams();
   if (r.tab && r.tab !== "overview") {
     p.set("tab", r.tab);
     if ((r.tab === "objects" || r.tab === "links") && r.type) {
       p.set("type", r.type);
       if (r.oid) p.set("oid", r.oid);
+      if (r.tab === "objects" && r.segment) p.set("segment", r.segment);
     }
   }
   if (r.settings !== undefined) p.set("settings", r.settings);

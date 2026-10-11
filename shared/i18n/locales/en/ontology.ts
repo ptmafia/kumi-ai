@@ -2130,6 +2130,12 @@ const dict: Record<string, string> = {
   "本体还没装好，稍后再试": "The ontology isn't ready yet. Try again later",
   "算得太久了，确认后可以在类型的「分群」里再看": "This took too long. After confirming, check it again under the type's Segments",
   "segment::连续天数": "Days in a row",
+  "分群": "Segments",
+  "不限": "Any",
+  "所有{type}": "All {type}",
+  "发布后能看到现在有几个": "Publish to see how many match now",
+  "现在至少 {n} 个": "At least {n} now",
+  "现在 {n} 个": "{n} now",
   // N3 集成动作（P1 §A.3 / §A.4）
   "集成动作「{name}」只能修改一个对象（op 写 update）": "Integration action \"{name}\" can only change one object (op must be update)",
   "集成动作「{name}」至少要绑定一个标准写动作": "Integration action \"{name}\" must be bound to at least one standard write action",

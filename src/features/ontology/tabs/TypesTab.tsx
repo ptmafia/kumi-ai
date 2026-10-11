@@ -9,15 +9,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Cell } from "@/features/assets/TableParts";
 import { joinList, locale, t } from "@/lib/i18n";
 import { guidanceSentence } from "../../../../shared/ontology/guidance-sentence.ts";
-import type { ObjectTypeDef, OntologyDef, PropertyDef } from "../../../../shared/ontology/types.ts";
-import { liveQuery, queryObjects } from "../api";
+import type { ObjectTypeDef, OntologyDef, PropertyDef, SegmentDef } from "../../../../shared/ontology/types.ts";
+import type { ApiError } from "@/lib/apiClient";
+import { liveQuery, queryObjects, segmentCount } from "../api";
 import { typeDataStatus, type DataStatus, type StatusEnv } from "../dataStatus";
 import { COUNT, KIND_LABEL, PII_LABEL, PROPERTY_TYPE_LABEL, relatedOf, scenarioTypeGroups, sourceFieldsOf, type DiffMarks } from "../model";
 import { problemOf, type Problem } from "../metricsModel";
 import { columnsOf, objectTitle, rangeOf, typeNeedsRange } from "../objectsModel";
 import { NextButton, ProblemNote } from "../ProblemNote";
 import { Code, MarkPill, SectionHead, Say, TechDetails } from "../parts";
-import { constraintText, linkEnds, linkSentence, metricFormula, typeSentence } from "../readable";
+import { constraintText, linkEnds, linkSentence, metricFormula, segmentSentence, typeSentence } from "../readable";
 import type { ObjectRow } from "../types";
 
 export type Opened = { type: ObjectTypeDef; def: OntologyDef; core: boolean; extension: PropertyDef[] };
@@ -43,8 +44,11 @@ export function TypesTab({
   onViewObjects,
   onImportData,
   typeTitle,
+  ontologyId,
 }: {
   typeTitle: (name: string) => string;
+  /** 本体 id（分群「现在 N 个」用；场景页里引用的核心类型按共享核心算） */
+  ontologyId?: string;
   layer: "core" | "scenario";
   slug: string;
   draft: OntologyDef;
@@ -57,7 +61,7 @@ export function TypesTab({
   published: boolean;
   onStart: () => void;
   onImport: () => void;
-  onViewObjects: (type: string) => void;
+  onViewObjects: (type: string, segment?: string) => void;
   /** 上传文件导入（全名）：人工维护、已发布、你能编辑的类型才有；不传就不显示 */
   onImportData?: (type: string) => void;
 }) {
@@ -127,7 +131,7 @@ export function TypesTab({
       ) : (
         <TypeList types={draft.types} marks={marks} statusOf={(ty) => statusOf(ty, false)} onOpen={(ty) => setOpened({ type: ty, def: draft, core: false, extension: [] })} />
       )}
-      {opened && <TypeDrawer opened={opened} marks={opened.core ? null : marks} typeTitle={typeTitle} env={env} fullName={full(opened)} published={published} onClose={() => setOpened(null)} onViewObjects={onViewObjects} onImportData={onImportData} />}
+      {opened && <TypeDrawer opened={opened} marks={opened.core ? null : marks} typeTitle={typeTitle} env={env} fullName={full(opened)} published={published} onClose={() => setOpened(null)} onViewObjects={onViewObjects} onImportData={onImportData} {...(ontologyId ? { ontology: opened.core ? "core" : ontologyId } : {})} />}
     </div>
   );
 }
@@ -178,6 +182,7 @@ export function TypeDrawer({
   onClose,
   onViewObjects,
   onImportData,
+  ontology,
 }: {
   opened: Opened;
   marks: DiffMarks | null;
@@ -187,15 +192,19 @@ export function TypeDrawer({
   fullName: string;
   published: boolean;
   onClose: () => void;
-  onViewObjects: (type: string) => void;
+  onViewObjects: (type: string, segment?: string) => void;
   /** 上传文件导入：人工维护、已发布、你能编辑的类型才给（场景页里引用的核心类型在共享核心里导入） */
   onImportData?: (type: string) => void;
+  /** 本体 id 或 core：分群的「现在 N 个」按它算；不给就只写句子 */
+  ontology?: string;
 }) {
   const { type: ty, def } = opened;
   const canImport = !!onImportData && ty.origin === "native" && published && !opened.core;
   const rel = relatedOf(def, ty.name);
   // 挂在这个类型上的说明（P1 E3：取数时随结果给 Agent；有触发词的写明问到什么时提醒）
   const guidance = def.guidance.filter((g) => g.on === ty.name);
+  // 圈这个类型的分群（P1 N1）：没有就不出现这一节
+  const segments = (def.segments ?? []).filter((s) => s.on === ty.name);
   const props = ty.properties.filter((p) => !p.retired);
   const status = typeDataStatus(ty, env, fullName);
   return (
@@ -242,6 +251,17 @@ export function TypeDrawer({
         )}
 
         <Samples ty={ty} fullName={fullName} published={published} def={def} />
+
+        {segments.length > 0 && (
+          <section className="flex flex-col gap-2" data-ontology-type-segments>
+            <h3 className="m-0 text-ui font-semibold text-ink">{t("分群")}</h3>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {segments.map((s) => (
+                <SegmentRow key={s.name} s={s} def={def} ontology={ontology} onView={() => onViewObjects(ty.name, s.name)} />
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="flex flex-col gap-2">
           <h3 className="m-0 text-ui font-semibold text-ink">{t("属性")}</h3>
@@ -380,6 +400,48 @@ export function TypeDrawer({
         </TechDetails>
       </div>
     </Drawer>
+  );
+}
+
+/** 分群一行：名字 + 句子；发布了的写「现在 N 个」和「查看」（跳到实例页签并带上这个分群） */
+function SegmentRow({ s, def, ontology, onView }: { s: SegmentDef; def: OntologyDef; ontology?: string; onView: () => void }) {
+  const [state, setState] = useState<{ count: number; truncated: boolean } | "unpublished" | "loading" | { error: string } | null>(ontology ? "loading" : null);
+  useEffect(() => {
+    if (!ontology) return;
+    let alive = true;
+    segmentCount(ontology, s.name).then(
+      (r) => alive && setState({ count: r.count, truncated: r.truncated }),
+      (e: ApiError) => alive && setState(e.code === "unknown_segment" ? "unpublished" : { error: e.message }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [ontology, s.name]);
+  return (
+    <li data-ontology-segment={s.name} className="flex min-w-0 flex-col gap-1 rounded-md border border-border-soft p-2.5">
+      <p className="m-0 text-ui break-words text-ink-2">
+        <span data-user-content className="font-medium text-ink">
+          {s.title}
+        </span>
+        {t("segment-card::：")}
+        <span data-user-content>{segmentSentence(s, { def, core: null })}</span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-caption text-ink-3">
+        {state === "loading" && <Skeleton className="h-4 w-16" />}
+        {state === "unpublished" && <span>{t("发布后能看到现在有几个")}</span>}
+        {state && typeof state === "object" && "error" in state && <span className="text-warn-fg">{t("现在算不了：{reason}", { reason: state.error })}</span>}
+        {state && typeof state === "object" && "count" in state && (
+          <>
+            <span data-ontology-segment-count className="tabular-nums">
+              {state.truncated ? t("现在至少 {n} 个", { n: state.count }) : t("现在 {n} 个", { n: state.count })}
+            </span>
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={onView}>
+              {t("查看")}
+            </Button>
+          </>
+        )}
+      </div>
+    </li>
   );
 }
 

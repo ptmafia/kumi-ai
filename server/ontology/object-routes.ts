@@ -116,6 +116,8 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
       const { rt, cat } = await runtime(ctx);
       const { ct, scenario } = await readable(ctx, cat, type, scenarioRef);
       const q = queryOf(url);
+      const segment = url.searchParams.get("segment");
+      if (segment) q.where = { ...(q.where ?? {}), ...segmentWhere(await segmentMembersCached(ctx, ct.ontologyId, segment.slice(0, 120))) };
       const lang = requestLocale(req);
       const props = [...ct.def.properties, ...extensionProps(cat, scenario, ct.name)].filter((p) => !p.retired);
       const header = [...props.map((p) => p.title || p.name), translate(lang, "创建时间")];

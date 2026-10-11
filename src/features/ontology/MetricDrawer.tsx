@@ -106,6 +106,9 @@ export function MetricDrawer({
   const [groupBy, setGroupBy] = useState<string>(opts.dims.includes("platform") ? "platform" : NONE);
   const [grain, setGrain] = useState<string>(NONE);
   const [compare, setCompare] = useState<string>(NONE);
+  // 分群（P1 N1）：本体里圈的类型能按它分组的分群，试算时可以只算分群里的对象；没有就不出现
+  const segments = (def.segments ?? []).filter((s) => (m.dimensions ?? []).includes(s.on));
+  const [segment, setSegment] = useState<string>(NONE);
   const [source, setSource] = useState<"published" | "draft">(opened.published ? "published" : "draft");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MetricResult | null>(null);
@@ -129,6 +132,7 @@ export function MetricDrawer({
         ...(groupBy !== NONE ? { groupBy: [groupBy] } : {}),
         ...(grain !== NONE ? { grain } : {}),
         ...(compare !== NONE ? { compare: compare as "previous_period" | "counterpart" } : {}),
+        ...(segment !== NONE ? { filters: { segment } } : {}),
         ...(source === "draft" ? { draft: true } : {}),
       });
       setResult(r);
@@ -337,6 +341,14 @@ export function MetricDrawer({
                         <Input type="date" className="h-8 w-38" value={to} onChange={(e) => setTo(e.target.value)} />
                       </label>
                     </>
+                  )}
+                  {segments.length > 0 && (
+                    <Pick
+                      label={t("分群")}
+                      value={segment}
+                      onChange={setSegment}
+                      options={[{ value: NONE, label: t("不限") }, ...segments.map((s) => ({ value: s.name, label: <span data-user-content>{s.title}</span> }))]}
+                    />
                   )}
                   {opts.dims.length > 0 && (
                     <Pick

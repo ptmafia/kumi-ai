@@ -494,3 +494,15 @@ test("实例抽屉能建的关系：人工关系两个方向都算；外键关�
     to: "2026-01-02",
   });
 });
+
+test("实例页签的分群下拉（P1 N1）：只列定义这个类型的本体里、圈这个类型的分群；引用的核心类型用核心的分群", async () => {
+  const { typeSegments } = await import("../src/features/ontology/objectsModel.ts");
+  const seg = (name: string, on: string) => ({ name, title: name, on, where: "status == 'x'" });
+  const pub = { segments: [seg("a", "campaign"), seg("b", "marketing_initiative")] } as any;
+  const core = { segments: [seg("c", "campaign")] } as any;
+  const ty = { name: "campaign" } as any;
+  assert.deepEqual(typeSegments({ type: ty, core: false }, pub, core).map((s) => s.name), ["a"]);
+  assert.deepEqual(typeSegments({ type: ty, core: true }, pub, core).map((s) => s.name), ["c"]);
+  assert.deepEqual(typeSegments({ type: { name: "promo.target" } as any, core: false }, { segments: [seg("t", "target")] } as any, null).map((s) => s.name), ["t"]);
+  assert.deepEqual(typeSegments({ type: ty, core: false }, null, core), []);
+});

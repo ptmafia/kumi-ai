@@ -21,11 +21,13 @@ export const TITLE_MAX = 16;
 
 // i18n-ignore：发给模型的提示词，按用户输入的语言各写一份
 const TITLE_PROMPT: Record<Locale, string> = {
-  zh: "你负责给对话起标题。用不超过 16 个字概括用户这次的任务，只输出标题本身，不要标点、引号或解释。",
-  en: "You write titles for conversations. Summarize the user's task in at most 6 words. Output only the title itself, with no punctuation, quotes or explanation.",
-  ja: "あなたは会話にタイトルを付けます。ユーザーの依頼を 16 文字以内で要約し、タイトルだけを出力してください。句読点、引用符、説明は不要です。",
+  zh: "你负责给对话起标题。用不超过 16 个字概括用户这次的任务，尽量沿用原文里的词，不要删掉词开头或结尾的字（「从零搭建」不能写成「零搭建」）。只输出标题本身，不要标点、引号或解释。",
+  en: "You write titles for conversations. Summarize the user's task in at most 6 words, keeping the original wording where possible and never cutting words short. Output only the title itself, with no punctuation, quotes or explanation.",
+  ja: "あなたは会話にタイトルを付けます。ユーザーの依頼を 16 文字以内で要約し、できるだけ原文の語をそのまま使い、語の先頭や末尾を削らないでください。タイトルだけを出力してください。句読点、引用符、説明は不要です。",
 };
 export const titlePromptFor = (lang: Locale) => TITLE_PROMPT[lang];
+/** 起标题的调用参数：不要随机性（走查 8：默认温度下模型把「从零搭建」缩成「零搭建」） */
+export const TITLE_STREAM_OPTIONS = { maxTokens: 32, temperature: 0 } as const;
 /** 标题长度上限：中文、日文按字，英文按字符（不在单词中间断开） */
 const TITLE_LIMIT: Record<Locale, number> = { zh: TITLE_MAX, ja: TITLE_MAX, en: 40 };
 
@@ -63,7 +65,7 @@ async function completeWithAgentModel(ctx: Context, agent: AgentConfig, input: s
     },
     {
       apiKey,
-      maxTokens: 32,
+      ...TITLE_STREAM_OPTIONS,
       signal: AbortSignal.timeout(15000),
       fetch: safeFetch as typeof fetch,
       ...streamOptionsFor(provider, {}),
@@ -100,7 +102,10 @@ export async function maybeGenerateTitle(
   try {
     const agent = (await resource(ctx, agentId, "agent")).data as AgentConfig;
     if (!agent.providerId || agent.providerId === "demo") return;
-    const title = sanitizeTitle(await deps.complete(ctx, agent, input), detectTextLocale(input));
+    const raw = await deps.complete(ctx, agent, input);
+    const title = sanitizeTitle(raw, detectTextLocale(input));
+    // 留一条原文，标题不对劲时能看到模型到底返回了什么
+    if (process.env.KUMI_DEBUG_TITLE) console.info("[session-title]", JSON.stringify({ raw: raw.slice(0, 80), title }));
     if (title && title !== provisional) await applyTitle(ctx, sessionId, provisional, title);
   } catch (e) {
     console.warn("[session-title] 自动命名失败：", (e as Error).message);

@@ -102,11 +102,11 @@ Value 有三种写法：
 
 ### 本体指标的口径出处
 
-出处是本体的 `compute_metric` 结果时，`ResolvedCard.sources[i].metric` 带结构化的口径（`CardSourceMetric`：名称、标题、平台 / 我方 / 场景口径、版本、范围 core 或场景、实时 / 人工维护、取数时间、取到数据的平台、口径一句话、`truncated`、多币种 `currencies`、所在本体 `ontologyId` 与当时的本体版本 `ontologyV`；字段对应结果里的 `provenance` 与 `ontology.id` / `ontology.v`）。卡片底部仍是「来源：」，不另起入口：
+出处是本体的 `compute_metric` 结果时，`ResolvedCard.sources[i].metric` 带结构化的口径（`CardSourceMetric`：名称、标题、平台 / 我方 / 场景口径、版本、范围 core 或场景、实时 / 团队维护、取数时间、取到数据的平台、口径一句话、`truncated`、多币种 `currencies`、所在本体 `ontologyId` 与当时的本体版本 `ontologyV`；字段对应结果里的 `provenance` 与 `ontology.id` / `ontology.v`）。卡片底部仍是「来源：」，不另起入口：
 
-- 按界面语言写口径：「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」（只有一个平台写「只含 Meta」，场景口径写「大促复盘口径 v3」，人工维护的写「人工维护」）；悬停看口径一句话；点了打开只读的指标抽屉（`src/features/ontology/SourceMetricDrawer.tsx`：卡片上标的口径版本的定义与版本历史，不试算。口径版本和当前一样时用当前已发布的定义；不一样时按 `ontologyV`（旧卡片没有时取「这个指标还是那个版本」的最近一次发布）从 `GET /ontology/:id/export?v=` 取当时的定义，顶上写「这是卡片计算时的口径 v1。当前已是 v2。」并给「查看当前口径」；取不到时显示当前的并注明，`cardMetric.ts`），抽屉底部「查看步骤」再滚到那次 `compute_metric` 的步骤。旧卡片没有 `ontologyId` 时核心指标按 core 打开，场景指标退回直接跳到步骤（`metricDrawerTarget`）。
+- 按界面语言写口径：「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」（只有一个平台写「只含 Meta」，场景口径写「大促复盘口径 v3」，团队维护的写「团队维护」）；悬停看口径一句话；点了打开只读的指标抽屉（`src/features/ontology/SourceMetricDrawer.tsx`：卡片上标的口径版本的定义与版本历史，不试算。口径版本和当前一样时用当前已发布的定义；不一样时按 `ontologyV`（旧卡片没有时取「这个指标还是那个版本」的最近一次发布）从 `GET /ontology/:id/export?v=` 取当时的定义，顶上写「这是卡片计算时的口径 v1。当前已是 v2。」并给「查看当前口径」；取不到时显示当前的并注明，`cardMetric.ts`），抽屉底部「查看步骤」再滚到那次 `compute_metric` 的步骤。旧卡片没有 `ontologyId` 时公共指标按 core 打开，场景指标退回直接跳到步骤（`metricDrawerTarget`）。
 - 结果被截断（实时查询有上限）或含多个币种（按币种分行、没有合计）时，「来源：」下面另起一行提示。
-- 「平台口径」按出处判断，不按标签（M2-9 验收，`platformReportedSteps`）：数字来自集成动作的原始结果，或本体查询（`query_objects`）结果里被平台口径指标用到的属性（例如每日广告花费的转化价值、花费），那个出处加「平台口径」（`sources[i].platformReported`），避免和我方口径混看；来自 `compute_metric` 的出处自己写口径；「累计订单数」这类名字里碰巧带指标名、但不是平台口径用到的属性不标。工具步骤的出处名（「查询对象」）按界面语言显示。
+- 「平台口径」按出处判断，不按标签（M2-9 验收，`platformReportedSteps`）：数字来自集成动作的原始结果，或本体查询（`query_objects`）结果里被平台口径指标用到的属性（例如每日广告花费的转化价值、花费），那个出处加「平台口径」（`sources[i].platformReported`），避免和自有口径混看；来自 `compute_metric` 的出处自己写口径；「累计订单数」这类名字里碰巧带指标名、但不是平台口径用到的属性不标。工具步骤的出处名（「查询对象」）按界面语言显示。
 - 绑了本体的运行，核对结果另带 `metricConsistency: { labeled, consistent }`：标签对上指标标题、同义词或名字（取最长的叫法，「ROAS（平台口径）」不算成「ROAS」）的数字有几个，其中用 `$ref` 引用同一指标（含对照口径、变体）`compute_metric` 结果里 `value` / `previous` 的有几个。有不一致时工具结果提醒模型改用 `$ref`：「指标口径：N 个标了指标名的数字里有 M 个不是 compute_metric 算出来的…」。
 
 ## 4. 卡片动作
@@ -155,10 +155,10 @@ Value 有三种写法：
 
 服务端生成的卡片（计划 M2-5，设计 §3.8），模型不能用 `show_card` 画：本体构建助手的 `save_ontology` / `show_ontology_changes`、绑定了本体的 Agent 的 `propose_ontology_changes` 的结果里直接带上（`details` 是 `CardDetails`），在会话里和 `show_card` 一样显示成卡片。服务端只认这几个工具与 `show_card` 的结果是卡片（`server/engine/cards/actions.ts` 的 `CARD_TOOLS`）。
 
-- **内容**（`shared/ontology/changes.ts` 的 `OntologyChangesData`）：按组——口径、身份、划分、动作、结构、说明、设置——列出增 / 改 / 删。每条写业务名（属性带所属类型），前后对比逐字段（业务字段在前，其余收进「技术细节」），依据（画像、覆盖率、周报列、预览数字）与理由，标「必须评审」「会自动应用」（结果卡上是「已自动应用」）「需要所有者同意存储」，以及评审结论（通过 / 退回 + 意见）。场景变更集里改共享核心的条目单列「已拆成核心变更」。
-- **确认卡**：`save_ontology` / `propose_ontology_changes` 的预览组件就是这张清单（`PreviewView.component: "ontology_changes"`）。每条可以取消勾选（参数 `skip`，提交里的序号；同一条提交拆出的几项一起跳过），「修改」时名称与业务说明可改（`editable` 是 `/skip` 与 `/changes/<i>/value/title`、`/changes/<i>/value/description`）。缺业务说明、套不上草稿、场景里夹带核心变更而运行者不能编辑共享核心时，不发确认卡，原因与改法直接交给模型。
-- **评审**：清单卡片能发起评审（`REVIEWABLE_CARD_TYPES`），评审项是分组（拆出的核心变更是 `core:<组>`），可以整组通过；整体意见算进每一组，有人退回就是退回。评审单关闭时服务端（`server/ontology/change-review.ts` 的关闭钩子）把每组结论写进草稿的 `reviewed`（按条目内容的哈希，内容改过的不写），不依赖模型；来自会话的结论照常写回会话（`<review_result>`）。本体页「待处理」也能直接把必须评审的条目整理成这张卡片发起评审（评审单不在会话里，只写回草稿）。
-- **改前改后**（本体 P1 E2）：「待处理」与评审单（只读）里，口径 / 动作分组（第一个）标题下多一行「改前改后：3 道变好 · 0 道退步 · 没有硬伤」（读 `GET /ontology/:id/compare` 的当前结果；有硬伤或退步不少于变好用危险色；点开逐题：题目、变好 / 退步 / 持平 / 硬伤 / 没比较、一句原因）。会话里的结果卡与确认卡不显示。没有按钮。
+- **内容**（`shared/ontology/changes.ts` 的 `OntologyChangesData`）：按组——口径、身份、划分、动作、结构、AI 指令、设置——列出增 / 改 / 删。每条写业务名（属性带所属类型），前后对比逐字段（业务字段在前，其余收进「技术细节」），依据（画像、覆盖率、周报列、预览数字）与理由，标「必须评审」「会自动应用」（结果卡上是「已自动应用」）「需要所有者同意存储」，以及评审结论（通过 / 退回 + 意见）。场景变更集里改公共本体的条目单列「已拆成公共本体变更」。
+- **确认卡**：`save_ontology` / `propose_ontology_changes` 的预览组件就是这张清单（`PreviewView.component: "ontology_changes"`）。每条可以取消勾选（参数 `skip`，提交里的序号；同一条提交拆出的几项一起跳过），「修改」时名称与业务说明可改（`editable` 是 `/skip` 与 `/changes/<i>/value/title`、`/changes/<i>/value/description`）。缺业务说明、套不上草稿、场景里夹带公共本体变更而运行者不能编辑公共本体时，不发确认卡，原因与改法直接交给模型。
+- **评审**：清单卡片能发起评审（`REVIEWABLE_CARD_TYPES`），评审项是分组（拆出的公共本体变更是 `core:<组>`），可以整组通过；整体意见算进每一组，有人退回就是退回。评审单关闭时服务端（`server/ontology/change-review.ts` 的关闭钩子）把每组结论写进草稿的 `reviewed`（按条目内容的哈希，内容改过的不写），不依赖模型；来自会话的结论照常写回会话（`<review_result>`）。本体页「待处理」也能直接把必须评审的条目整理成这张卡片发起评审（评审单不在会话里，只写回草稿）。
+- **变更前后**（本体 P1 E2）：「待处理」与评审单（只读）里，口径 / 动作分组（第一个）标题下多一行「前后对比：3 道变好 · 0 道退步 · 没有严重退步」（读 `GET /ontology/:id/compare` 的当前结果；有严重退步或退步不少于变好用危险色；点开逐题：题目、变好 / 退步 / 持平 / 严重退步 / 没比较、一句原因）。会话里的结果卡与确认卡不显示。没有按钮。
 
 ### 交给主管评审的本体动作（ontology_action）
 
@@ -179,7 +179,7 @@ Value 有三种写法：
 - **费用与警示**：打开了请 Agent 分析时写「请「投放分析」分析：每天最多 3 次，按 Agent 的模型计费，记在你名下」；有自动执行时卡片用警示色，写「会在没有人确认的情况下改 Meta 里的设置（暂停广告活动）」；
 - **数据来源**（`sources`）：「实时查询 Meta、Google Ads · 每次检查约 2 次调用」（指标查询数 × 来源平台数），只用 Kumi 里的数据时「读 Kumi 里的数据，不调用广告平台」。
 - **修改后执行**：`editable` 是 `/when`、`/check`、`/then`；界面只给这些控件——临时条件里的数字（阈值、连续天数，`writeKnobs` 写回 `/when/where`）、整体指标的阈值（`/when/metric/value`）、每天几点检查（`/check`）、提醒谁（负责人 / 只提醒我，只在能编辑本体、类型配了负责人时出现）、「同时请「投放分析」分析」（`/then` 里加 / 去 `{ agent, ask }`）。改了条件时写「试跑和现在符合的是按改之前的条件算的」。服务端照常校验（`checkRuleDraft`：权限、形状、引用）。
-- 确认卡标题（`approvalSummary.ts`）：建「在「共享核心」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改」，主按钮「开始运行」；改「修改自动规则「…」」/「保存修改」；暂停「暂停自动规则「…」：到点不再检查…」/「暂停」。建、改一律要人确认（`tc.forced`）。
+- 确认卡标题（`approvalSummary.ts`）：建「在「公共本体」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改」，主按钮「开始运行」；改「修改自动规则「…」」/「保存修改」；暂停「暂停自动规则「…」：到点不再检查…」/「暂停」。建、改一律要人确认（`tc.forced`）。
 
 ## 4b. 向用户提问（ask_user）
 

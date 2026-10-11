@@ -14,7 +14,7 @@ import { OntoObjects } from "../../db/entities.ts";
 import { ApiError, audit, fail, type Context } from "../../store";
 import { getAsset } from "../../assets/repo";
 import { callIntegration } from "../../integrations/engine.ts";
-import { translate, type Locale } from "../../../shared/i18n/index.ts";
+import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
 import { applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
@@ -221,8 +221,8 @@ export type DataAccessItem = {
   platform?: StandardPlatform;
   /** 平台名或类型标题 */
   label: string;
-  /** 缺什么：没有集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通但还没放进本体 / 还没有数据 */
-  status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty";
+  /** 缺什么：没有集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通但还没放进本体 / 还没有数据 / 能读不能改（P1 N3：本体动作要的写动作或授权缺了） */
+  status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty" | "read_only";
   /** 一步就能完成的下一步：集成构建助手 / 去连接 / 去填写 / 再套一次模板 / 上传文件 */
   next: StepNext | { kind: "template"; template: string } | { kind: "upload"; type: string } | null;
   /** 接通后能多回答的基准问题；later = 还要先同意存储数据（之后提供） */
@@ -251,6 +251,25 @@ export function templateOfDef(def: OntologyDef): MarketingTemplate | null {
 /** 一份定义里来自某个平台的类型 */
 const typesFrom = (def: OntologyDef, p: StandardPlatform) => def.types.filter((x) => (x.sources ?? []).some((s) => s.pack?.platform === p)).map((x) => x.name);
 
+/**
+ * 能读，不能改（P1 N3）：本体里绑在这个平台上的集成动作要的标准写动作，选中的集成里没按约定建（→ 让集成构建助手补上），
+ * 或建了但授权范围不够（→ 去连接重新授权）。没有集成动作、或都齐了：null。
+ */
+function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource): { next: StepNext; titles: string[] } | null {
+  const cand = s.integration;
+  if (!cand) return null;
+  const used = (def.actions ?? []).filter((a) => a.kind === "integration" && (a.integration ?? []).some((b) => b.standard.startsWith(`${p}.`)));
+  const lacking = [...new Set(used.flatMap((a) => (a.integration ?? []).map((b) => b.standard)).filter((w) => w.startsWith(`${p}.`) && !cand.writes.includes(w)))];
+  if (!lacking.length) return null;
+  const names = lacking.map((w) => w.slice(p.length + 1));
+  const titles = used.filter((a) => (a.integration ?? []).some((b) => lacking.includes(b.standard))).map((a) => a.title);
+  const built = names.every((n) => cand.writeActions.includes(n));
+  return {
+    next: built ? { kind: "connect", integrationId: cand.id, connectUrl: connectUrlOf(cand.id) } : { kind: "add_actions", integrationId: cand.id, integration: cand.slug, name: cand.name, platform: p, actions: names, write: true },
+    titles,
+  };
+}
+
 export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items: DataAccessItem[]; questions: number }> {
   const core = await coreState(ctx, locale);
   const def = core.draft;
@@ -272,7 +291,12 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
     let questions: string[] = [];
     let later: string[] = [];
     if (inCore(p)) {
-      if (!problem) continue;
+      if (!problem) {
+        // 读数都通了：看本体动作要的写动作（P1 N3）——缺了是「能读，不能改」，一步补上
+        const ro = readOnlyOf(core.published ?? def, p, s);
+        if (ro) items.push({ key: `platform:${p}`, kind: "platform", platform: p, label: s.label, status: "read_only", next: ro.next, questions: [], later: [], brings: translate(locale, msg("补上后，本体动作「{actions}」就能改 {platform} 里的设置"), { actions: ro.titles.join(locale === "en" ? ", " : "、"), platform: s.label }) });
+        continue;
+      }
       status = STATUS_OF[problem.code];
       next = s.problems.find((x) => x.next)?.next ?? null;
       // 已经在本体里、但数据接不通：用到这个平台类型的题现在拿不到数

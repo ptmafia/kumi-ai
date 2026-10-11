@@ -2178,5 +2178,7 @@ const dict: Record<string, string> = {
   "集成动作": "Integration action",
   "动作「{name}」已经不在 Agent 绑定的本体里": "The action \"{name}\" is no longer in the ontology bound to this agent",
   "这个 Agent 已经选了 {n} 个本体动作，到上限了：先在 Agent 编辑页去掉不用的": "This agent already has {n} ontology actions, which is the limit. Remove ones you don't use on the agent's edit page first",
+  "补上后，本体动作「{actions}」就能改 {platform} 里的设置": "Once added, the ontology actions \"{actions}\" can change settings in {platform}",
+  "让本体动作能改 {platform} 里的设置": "Let ontology actions change settings in {platform}",
 };
 export default dict;

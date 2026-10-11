@@ -7,7 +7,7 @@ import { resources, type Context } from "../../store";
 import { connectionsOf } from "../../integrations/credentials.ts";
 import { translate, type Locale } from "../../../shared/i18n/index.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
-import { checkStandardActions, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import { checkStandardActions, hasStandardWriteAction, STANDARD_WRITE_ACTIONS, writeScopeGranted, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import type { IntegrationConfig, Resource } from "../../../shared/types.ts";
 import { applyPack, detectScore, DETECT_THRESHOLD, PACKS, packOf, type ApplyPackOptions, type ApplyPackResult, type PackIntegration, type PackProblem } from "./index.ts";
 
@@ -23,6 +23,9 @@ export type PlatformCandidate = {
   /** 映射包要用、集成里还没有的标准读动作；同名但写法不对的 */
   missing: string[];
   mismatched: StandardMismatch[];
+  /** 按约定建好、授权范围也够的标准写动作（"<platform>.<name>"，P1 N3「能读，不能改」）；writeActions = 集成里有的写动作名 */
+  writes: string[];
+  writeActions: string[];
 };
 
 export type PlatformSource = {
@@ -84,6 +87,8 @@ export async function platformCandidates(ctx: Context): Promise<{ byPlatform: Re
       connected: conns[r.id]?.connected !== false,
       missing: chk.missing.filter((a) => pack.requiredActions.includes(a)).sort(),
       mismatched: chk.mismatched.filter((m) => pack.requiredActions.includes(m.name)),
+      writes: STANDARD_WRITE_ACTIONS.filter((w) => w.platform === pack.platform && hasStandardWriteAction(w, cfg.actions ?? []) && writeScopeGranted(w, cfg.auth)).map((w) => `${w.platform}.${w.name}`),
+      writeActions: (cfg.actions ?? []).filter((a) => a.effect === "write").map((a) => a.name),
     });
   }
   for (const k of Object.keys(byPlatform) as StandardPlatform[]) byPlatform[k].sort(better);

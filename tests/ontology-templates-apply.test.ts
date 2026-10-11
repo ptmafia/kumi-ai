@@ -112,8 +112,15 @@ test("数据接入清单：按接通后能多回答的题排序——接入 GA4�
   assert.deepEqual(g.questions, []);
   assert.ok(g.brings);
   assert.ok(keys.indexOf("platform:google_ads") > keys.indexOf("upload:marketing_initiative"));
-  // 已接通的 Meta / Shopify 不在清单里
-  assert.ok(!keys.includes("platform:meta") && !keys.includes("platform:shopify"));
+  // 已接通的 Shopify 不在清单里；Meta 读数通了，但集成里还没有本体动作要的写动作：「能读，不能改」，一步让集成构建助手补上（P1 N3）
+  assert.ok(!keys.includes("platform:shopify"));
+  const meta = d.items.find((x) => x.key === "platform:meta")!;
+  assert.equal(meta.status, "read_only");
+  assert.deepEqual(meta.questions, []);
+  assert.equal(meta.next?.kind, "add_actions");
+  assert.deepEqual((meta.next as { actions: string[]; write?: boolean }).actions, ["update_campaign_status", "update_campaign_budget"]);
+  assert.equal((meta.next as { write?: boolean }).write, true);
+  assert.equal(meta.brings, "补上后，本体动作「暂停广告活动、恢复广告活动、调整日预算」就能改 Meta 里的设置");
 });
 
 test("GA4 接通后清单写「再套一次模板」；再套一次：只补 GA4 的部分，已有的题和场景不重复建", async () => {

@@ -192,3 +192,25 @@ test("补说明：列出缺业务说明的条目（带自动生成的参考句�
   assert.equal(next.constraints.find((x) => x.name === "max_campaigns")!.description, "平台一次最多投 50 个");
   assert.equal(missingDescriptions(next).length, items.length - 2);
 });
+
+// ── 分群的一句话（P1 N1）：shared/ontology/readable.ts，三语 ──
+
+test("分群写成一句话：指标、连续天数、关系、负责人、属性；认不出时回退到说明", async () => {
+  const { segmentSentence } = await import("../shared/ontology/readable.ts");
+  const cat = { def: dtc, core: null };
+  const S = (where: string, extra: Record<string, unknown> = {}) => ({ name: "s", title: "分群", on: "campaign", where, ...extra });
+  const hp = S("metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000", { window: "last_7_days" });
+  assert.equal(segmentSentence(hp, cat), "最近 7 天 ROAS（平台口径）高于 3，并且最近 7 天花费高于 10,000 的广告活动");
+  assert.equal(segmentSentence(S("status == 'active' && daysInRow('platform_roas', '<', 1.5) >= 3"), cat), "状态是 active，并且 ROAS（平台口径）连续 3 天低于 1.5 的广告活动");
+  assert.equal(segmentSentence({ ...S("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget"), on: "marketing_initiative" }, cat), "预算大于 0，并且本月花费不低于预算的 80%的营销活动");
+  assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat), "还没归到任何营销活动的广告活动");
+  assert.equal(segmentSentence(S("owner == me()"), cat), "由我负责的广告活动");
+  assert.equal(segmentSentence(S("len(name) > 3", { description: "名字长的活动" }), cat), "名字长的活动");
+  assert.equal(segmentSentence(S("len(name) > 3"), cat), "按条件圈出的广告活动");
+  // 英文、日文
+  assert.equal(segmentSentence(hp, cat, "en"), "广告活动 where ROAS（平台口径） over last 7 days is above 3, and 花费 over last 7 days is above 10,000");
+  assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat, "en"), "广告活动 where not yet in any 营销活动");
+  // 界面模块设了 ui：日文里数字与单位之间是不换行空格
+  assert.equal(segmentSentence(hp, cat, "ja").replace(/\u00a0/g, " "), "過去 7 日間の ROAS（平台口径）が 3 を上回る、かつ過去 7 日間の花费が 10,000 を上回る广告活动");
+  assert.equal(segmentSentence(S("owner == me()"), cat, "ja"), "自分が担当する广告活动");
+});

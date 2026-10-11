@@ -56,17 +56,9 @@ export const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
 
 // ── 找定义 ──
 
-/** 指标定义：场景里复用（reuse）的指标到共享核心里找 */
-export function metricDefOf(def: OntologyDef, core: OntologyDef | null, name: string): { def: MetricDef; reused: boolean } | null {
-  const own = def.metrics.find((m) => metricKey(m) === name);
-  if (own && !isMetricReuse(own)) return { def: own, reused: false };
-  const c = core?.metrics.find((m) => !isMetricReuse(m) && m.name === name) as MetricDef | undefined;
-  return c ? { def: c, reused: true } : null;
-}
-
-/** 度量：先在本体自己里找，再到共享核心里找 */
-export const measureOf = (def: OntologyDef, core: OntologyDef | null, name: string | undefined): MeasureDef | null =>
-  (name && (def.measures.find((m) => m.name === name) ?? core?.measures.find((m) => m.name === name))) || null;
+// 指标定义、度量、维度的叫法：和句子函数共用（shared/ontology/readable.ts）
+export { dimensionLabel, measureOf, metricDefOf } from "./readable";
+import { measureOf } from "./readable";
 
 const typeOf = (def: OntologyDef, core: OntologyDef | null, name: string) => def.types.find((x) => x.name === name) ?? core?.types.find((x) => x.name === name) ?? null;
 
@@ -117,22 +109,6 @@ export function metricMeasures(def: OntologyDef, core: OntologyDef | null, m: Me
     });
   }
   return out;
-}
-
-/** 维度的叫法：度量所在类型的属性用属性标题；对象类型用类型标题；「类型.属性」写「类型 · 属性」；date 是「日期」 */
-export function dimensionLabel(def: OntologyDef, core: OntologyDef | null, m: MetricDef, dim: string): string {
-  if (dim === "date") return t("日期");
-  const base = measureOf(def, core, m.measure ?? m.numerator ?? m.denominator);
-  const baseType = base ? typeOf(def, core, base.on) : null;
-  const prop = baseType?.properties.find((p) => p.name === dim);
-  if (prop) return prop.title || dim;
-  const [head, tail] = dim.includes(".") ? [dim.slice(0, dim.lastIndexOf(".")), dim.slice(dim.lastIndexOf(".") + 1)] : [dim, ""];
-  const ty = typeOf(def, core, head);
-  const link = def.links.find((l) => l.name === head) ?? core?.links.find((l) => l.name === head);
-  const headTitle = ty?.title || link?.title || head;
-  if (!tail) return headTitle;
-  const target = ty ?? (link ? typeOf(def, core, link.to) : null);
-  return `${headTitle} · ${target?.properties.find((p) => p.name === tail)?.title || tail}`;
 }
 
 /** 指标能怎么试算：可分组的维度（不含 date）、可选的粒度 */

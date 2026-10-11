@@ -34,7 +34,7 @@ export function ReviewResultCard({ result }: { result: ReviewResultBlock }) {
         <ul aria-label={t("整体意见")} className="m-0 flex list-none flex-col gap-1 p-0">
           {s.overall.map((o, i) => (
             <li key={i} className="text-ui break-words text-ink-2">
-              <span className="font-medium text-ink">{t("{name}：", { name: o.reviewer })}</span>
+              <span className="font-medium text-ink" data-user-content>{t("{name}：", { name: o.reviewer })}</span>
               <span className={cn("font-medium", verdictTone(o.verdict))}>{VERDICT_LABEL[o.verdict]}</span>
               {o.comment ? ` · ${o.comment}` : ""}
             </li>

@@ -257,7 +257,9 @@ export async function onActionReviewClosed(info: ReviewClosedInfo): Promise<{ ou
       const p = out.integration?.platform ?? "";
       return outcome("unknown", msg("评审通过了，已经调用了 {platform}，但结果不明：请到 {console} 核对，不要重复操作"), { platform: platformName(p), console: CONSOLE[p] ?? platformName(p) });
     }
-    return outcome("done", msg("评审通过了，已执行：{title}"), { title: actionReviewTitle(action, plan, locale) });
+    return plan.object
+      ? outcome("done", msg("评审通过了，已执行：{action}「{object}」"), { action: action.title, object: plan.object.title })
+      : outcome("done", msg("评审通过了，已执行：{action}"), { action: action.title });
   } catch (e) {
     const reason = e instanceof ApiError ? translate(locale, e.source, e.params) : e instanceof Error ? e.message : String(e);
     return outcome("failed", msg("评审通过了，但执行失败（没有重试）：{reason}"), { reason });

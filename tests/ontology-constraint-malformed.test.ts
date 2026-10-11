@@ -288,3 +288,26 @@ test("服务端补全（upgradeDef）之后：补得全的约束不再显示写�
   assert.match(p, new RegExp(legacy[0].name));
   assert.match(p, /度量的筛选条件/);
 });
+
+test("发布检查里就地同意个人信息：params 已换成标题时，同意按钮仍按路径里的类型名（R9-int：以前拿标题去同意，400「没有人工维护的类型「达人」」）", async () => {
+  const { PiiConsentActions } = await import("../src/features/ontology/ConsentsPanel.tsx");
+  const d: OntologyDef = {
+    ...dtc,
+    types: [
+      ...dtc.types,
+      { name: "influencer", title: "达人", kind: "entity", origin: "native", storage: "stored", primaryKey: ["handle"], properties: [{ name: "handle", title: "账号", type: "string" }, { name: "email", title: "邮箱", type: "email", pii: "contact" }] } as never,
+    ],
+  };
+  const html = renderToStaticMarkup(
+    h(PiiConsentActions, {
+      problems: [{ code: "native_pii", severity: "error", path: "types.influencer.properties.email", message: "", params: { type: "达人", name: "邮箱" } }],
+      ontologyRef: "core",
+      ontologyTitle: "共享核心",
+      def: d,
+      isOwner: true,
+      onGranted: () => {},
+    } as never),
+  );
+  assert.match(html, /data-ontology-pii-consent-grant="influencer"/);
+  assert.match(html, /「达人」要保存个人信息/);
+});

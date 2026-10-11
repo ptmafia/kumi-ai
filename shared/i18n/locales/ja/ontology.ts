@@ -2085,6 +2085,8 @@ const dict: Record<string, string> = {
   "交给构建助手帮我接数据": "構築アシスタントにデータ接続を任せる",
   "去连接或检查集成后，在集成详情顶上点「回到本体」，就会回到这里接着起步。": "連携を接続・確認したら、連携の詳細の上部にある「オントロジーに戻る」をクリックすると、ここに戻って続けられます。",
   "用营销起步模板「{template}」搭建本体。我还没接入平台：先带我接上 {platforms}（有一个就能起步），接好后再按模板起步。": "マーケティングのスターターテンプレート「{template}」でオントロジーを作ります。まだプラットフォームを接続していないので、まず {platforms} の接続を案内してください（1 つあれば始められます）。接続できたらテンプレートで始めます。",
-  "回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。": "回答でタイプ、プロパティ、ディメンション、指標に触れるときはタイトル（例：「公開日」「インフルエンサー · プラットフォーム」）を使い、内部名やフィールド名（publish_date、influencer.platform）は使わないでください。ツール結果の title、propertyTitle、timeTitle、dimensionTitles、groupByTitles がタイトルです。"
+  "回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。": "回答でタイプ、プロパティ、ディメンション、指標に触れるときはタイトル（例：「公開日」「インフルエンサー · プラットフォーム」）を使い、内部名やフィールド名（publish_date、influencer.platform）は使わないでください。ツール結果の title、propertyTitle、timeTitle、dimensionTitles、groupByTitles がタイトルです。",
+  // 已经同意过的个人信息列导入时不再问（走查 8）
+  "「{columns}」已经同意过保存，这次不用再同意；界面和 Agent 只看到打码后的值。": "「{columns}」は保存の同意済みのため、今回は同意不要です。画面とエージェントにはマスクされた値だけが表示されます。",
 };
 export default dict;

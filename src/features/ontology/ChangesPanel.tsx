@@ -13,6 +13,8 @@ import { itemTitle } from "../cards/bodies/ontologyChangesModel";
 import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { openOntologyAssistant } from "./api";
 import { SectionHead } from "./parts";
+import { typeConsentLines } from "./ConsentsPanel";
+import { notifyConsentChanged, ONTOLOGY_CONSENT_EVENT } from "./importModel";
 import type { OntologyDetail } from "./types";
 
 /** GET /ontology/:id/changes（server/ontology/change-review.ts） */
@@ -44,9 +46,17 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   useEffect(() => {
     void reload();
   }, [ref, detail.data.draftHash, detail.data.v]);
+  // 在「管理」里同意 / 撤回个人信息后，这里「需要所有者同意」的条目立即更新
+  useEffect(() => {
+    const on = () => void reload();
+    window.addEventListener(ONTOLOGY_CONSENT_EVENT, on);
+    return () => window.removeEventListener(ONTOLOGY_CONSENT_EVENT, on);
+  }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
   const blockingCount = view?.counts.blocking ?? 0;
   useEffect(() => onBlocking?.(blockingCount), [blockingCount]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!view || (!view.groups.length && !view.review && !view.findings.length)) return null;
+  // 确认框放在清单外面也渲染：「全部通过」之后清单清空、整块不显示，确认框不能跟着被卸掉
+  // （开着的确认框被直接卸掉会留下页面不响应点击的遮罩状态，下一次点击没反应——走查 8「全部通过第一次点没反应」）
+  if (!view || (!view.groups.length && !view.review && !view.findings.length)) return confirmEl;
 
   const items = view.groups.flatMap((g) => g.items);
   const reviewable = items.filter((i) => i.mustReview && i.review?.verdict !== "approve" && i.classification !== "owner");
@@ -81,7 +91,28 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
       onConfirm: () => done(`rv:${i.id}`, () => post(`/ontology/${encodeURIComponent(ref)}/changes/revert`, { ids: [i.id] }), t("已撤回")),
     });
   const typeOf = (i: ChangeItem) => (i.kind === "type" ? i.name : (i.type ?? ""));
-  const consent = (i: ChangeItem) => done(`cs:${i.id}`, () => post("/ontology/consents", { ontology: ref, type: typeOf(i) }), t("已同意保存，这条还要评审通过才能发布"));
+  // 同意保存：先给所有者看同意书（哪些列、存在哪、谁能看、Agent 只看打码值），确认后才生效（走查 8：一键就同意了）
+  const consent = (i: ChangeItem) => {
+    const type = typeOf(i);
+    const tdef = detail.data.draft?.types.find((x) => x.name === type);
+    ask({
+      title: t("同意保存「{type}」的个人信息？", { type: tdef?.title || type }),
+      description: (
+        <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5" data-ontology-consent-summary>
+          {typeConsentLines(detail.data.draft ?? { types: [] } as never, type, detail.name).map((l, k) => (
+            <li key={k}>{l}</li>
+          ))}
+        </ul>
+      ),
+      confirmLabel: t("同意"),
+      tone: "primary",
+      onConfirm: () =>
+        done(`cs:${i.id}`, async () => {
+          await post("/ontology/consents", { ontology: ref, type });
+          notifyConsentChanged();
+        }, t("已同意保存，这条还要评审通过才能发布")),
+    });
+  };
   const requestConsent = (i: ChangeItem) => done(`rq:${i.id}`, () => post("/ontology/consents/request", { ontology: ref, type: typeOf(i) }), t("已通知工作空间所有者"));
   const fixWithAssistant = (i: ChangeItem) =>
     void openOntologyAssistant(undefined, t("按评审意见修改本体「{name}」（{id}）里的「{item}」：{comment}", { name: detail.name, id: detail.id, item: itemTitle(i), comment: i.review?.comment ?? "" }));

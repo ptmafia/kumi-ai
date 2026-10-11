@@ -2085,6 +2085,8 @@ const dict: Record<string, string> = {
   "交给构建助手帮我接数据": "Have the builder connect my data",
   "去连接或检查集成后，在集成详情顶上点「回到本体」，就会回到这里接着起步。": "After connecting or checking an integration, click \"Back to ontology\" at the top of the integration details to return here and continue.",
   "用营销起步模板「{template}」搭建本体。我还没接入平台：先带我接上 {platforms}（有一个就能起步），接好后再按模板起步。": "Build the ontology with the marketing starter template \"{template}\". I haven't connected any platform yet: first help me connect {platforms} (one is enough to start), then start from the template.",
-  "回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。": "When answering, refer to types, properties, dimensions and metrics by their titles (e.g. \"Publish date\", \"Influencer · Platform\"), not internal or field names (publish_date, influencer.platform); title, propertyTitle, timeTitle, dimensionTitles and groupByTitles in tool results are the titles."
+  "回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。": "When answering, refer to types, properties, dimensions and metrics by their titles (e.g. \"Publish date\", \"Influencer · Platform\"), not internal or field names (publish_date, influencer.platform); title, propertyTitle, timeTitle, dimensionTitles and groupByTitles in tool results are the titles.",
+  // 已经同意过的个人信息列导入时不再问（走查 8）
+  "「{columns}」已经同意过保存，这次不用再同意；界面和 Agent 只看到打码后的值。": "\"{columns}\" already have consent to be saved, so no consent is needed this time; the UI and Agents only see masked values.",
 };
 export default dict;

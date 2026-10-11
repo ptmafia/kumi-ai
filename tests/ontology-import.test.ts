@@ -61,6 +61,8 @@ const influencer = {
     { name: "email", title: "邮箱", type: "email", pii: "contact", index: true },
     { name: "real_name", title: "真实姓名", type: "text", pii: "personal" },
     { name: "note", title: "备注", type: "text" },
+    { name: "wechat", title: "微信", type: "text", pii: "contact" },
+    { name: "line_id", title: "LINE 账号", type: "text", pii: "contact" },
   ],
 };
 const baseDef = (): OntologyDef =>
@@ -266,12 +268,27 @@ test("类型含个人信息属性：没同意拒绝发布；成员只能请所�
   assert.equal((await app.request("/ontology/consents", "POST", { ontology: "core", type: "influencer" }, editor)).status, 403);
   const g = await app.request("/ontology/consents", "POST", { ontology: "core", type: "influencer" });
   assert.equal(g.status, 201, g.text);
-  assert.deepEqual(g.body.scope.properties.sort(), ["email", "real_name"]);
+  assert.deepEqual(g.body.scope.properties.sort(), ["email", "line_id", "real_name", "wechat"]);
   assert.ok(g.body.text.some((x: any) => /Agent 只能看到打码后的值/.test(x.key)));
   const ok = await publishCheck(owner, "core");
   assert.equal(ok.ok, true, JSON.stringify(ok.problems));
   assert.ok(ok.plan.changes.every((c) => c.class !== "owner"));
   await publish(owner, "core");
+});
+
+test("个人信息：已经同意过的列导入时不再问（类型级同意与导入同意合并，走查 8：同一列同意 3 次）", async () => {
+  const file = await csv("达人0.csv", "账号,昵称,邮箱\n001,小白,bai@example.com\n");
+  const p = await preview({ file, type: "influencer" });
+  assert.equal(p.status, 200, p.text);
+  assert.equal(p.body.pii.needsConsent, false, "类型级同意已经覆盖了邮箱");
+  assert.deepEqual(p.body.pii.covered.map((c: any) => c.column), ["邮箱"]);
+  const before = await repo(OntoConsents).count({ where: { workspaceId: ws } });
+  const r = await doImport(p.body.importArgs);
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.body.run.status, "done");
+  assert.equal(await repo(OntoConsents).count({ where: { workspaceId: ws } }), before, "不再写一条同意");
+  // 撤回类型级同意（清掉刚导入的邮箱），后面的导入重新走同意
+  for (const c of (await app.request("/ontology/consents")).body.consents.filter((x: any) => !x.revokedAt && x.scope.type === "influencer")) assert.equal((await app.request(`/ontology/consents/${c.id}/revoke`, "POST", {})).status, 200);
 });
 
 test("个人信息：所有者导入要勾同意；同意记录写明列与行数；读出打码、版本记录不留原值", async () => {
@@ -348,7 +365,8 @@ test("个人信息属性的查询限制：只能按完整值筛选，不能模�
 
 test("个人信息：成员发起 → 等待同意、通知所有者；所有者同意后按发起人导入；拒绝则作废", async () => {
   const editor = await app.addMember("editor", "editor-b" as "editor");
-  const file = await csv("达人2.csv", "账号,昵称,邮箱\n789,小红,hong@example.com\n", editor);
+  // 邮箱已经被上一条的导入同意覆盖：用还没同意过的「微信」
+  const file = await csv("达人2.csv", "账号,昵称,微信\n789,小红,hong_wx88\n", editor);
   const p = await preview({ file, type: "influencer" }, editor);
   assert.equal(p.body.pii.owner, false);
   assert.equal(p.body.pii.ownerName, "owner");
@@ -390,14 +408,14 @@ test("个人信息：成员发起 → 等待同意、通知所有者；所有者
   assert.equal(ap.status, 200, ap.text);
   assert.equal(ap.body.status, "done");
   const hong = (await objects("influencer")).find((x) => x.handle === "789");
-  assert.equal(hong.email, "h***@example.com");
+  assert.notEqual(hong.wechat, "hong_wx88", "读出打码");
   assert.equal(hong._createdBy, ap.body.requestedBy, "按发起人写入");
   assert.equal((await app.request(`/ontology/imports/${r.body.run.id}/approve`, "POST", {})).status, 409);
   assert.ok(!existsSync(blob), "同意并导入完成后清理转存的文件");
   const removed = (await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.data_import.file_removed" } })).map((a) => JSON.parse(a.detail));
   assert.ok(removed.some((d) => d.importId === r.body.run.id && d.reason === "done"));
 
-  const file2 = await csv("达人3.csv", "账号,昵称,邮箱\n790,小绿,lv@example.com\n", editor);
+  const file2 = await csv("达人3.csv", "账号,昵称,LINE 账号\n790,小绿,lv_line\n", editor);
   const r2 = await doImport({ file: file2, type: "influencer" }, editor);
   const rj = await app.request(`/ontology/imports/${r2.body.run.id}/reject`, "POST", {});
   assert.equal(rj.body.status, "rejected");
@@ -415,13 +433,13 @@ test("撤回同意：这些属性的值从全部实例里清掉；之后发布�
   const editor = await app.addMember("editor", "editor-c" as "editor");
   assert.equal((await app.request(`/ontology/consents/${active[0].id}/revoke`, "POST", {}, editor)).status, 403);
   // 撤回一部分：别的同意还覆盖着这些属性 → 不清；全部撤回 → 清掉
-  let last: any = null;
+  let clearedObjects = 0;
   for (const c of active) {
     const r = await app.request(`/ontology/consents/${c.id}/revoke`, "POST", {});
     assert.equal(r.status, 200, r.text);
-    last = r.body;
+    clearedObjects += r.body.cleared?.objects ?? 0;
   }
-  assert.ok(last.cleared && last.cleared.objects >= 3, JSON.stringify(last));
+  assert.ok(clearedObjects >= 3, String(clearedObjects));
   for (const o of await repo(OntoObjects).find({ where: { workspaceId: ws, type: "influencer" } })) {
     const v = JSON.parse(o.value);
     assert.equal(v.email, undefined);
@@ -429,7 +447,7 @@ test("撤回同意：这些属性的值从全部实例里清掉；之后发布�
     for (const slot of ["t1", "t2", "t3", "t4", "t5", "t6", "u1", "u2"] as const) assert.ok(!String((o as any)[slot] ?? "").includes("@"), `${slot} 里不留邮箱`);
   }
   const revokes = await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.consent.revoke" } });
-  assert.equal(revokes.length, active.length);
+  assert.equal(revokes.length, active.length + 1, "每次撤回一条审计（前面撤回过一次类型级同意）");
   const check = await publishCheck(owner, "core");
   assert.equal(check.ok, false, "撤回后，含个人信息属性的类型再发布要重新同意");
   assert.ok(check.problems.some((p) => p.code === "native_pii"));

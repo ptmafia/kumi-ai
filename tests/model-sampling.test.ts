@@ -14,7 +14,7 @@ import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp } from "./helpers/scripted-model.ts";
 
 await setupTestDb("model-sampling");
-const { rejectsSamplingParams, isSamplingParamError, stripSamplingParams, withSamplingGuard, _resetLearnedSamplingForTests } = await import("../server/engine/sampling");
+const { rejectsSamplingParams, isSamplingParamError, stripSamplingParams, withSamplingGuard, _resetLearnedSamplingForTests, forbidsDisabledThinking, forbidsForcedToolChoice, isDisabledThinkingError, isForcedToolChoiceError } = await import("../server/engine/sampling");
 const { modelFor, streamFor } = await import("../server/runtime");
 const { patchPayload } = await import("../server/engine/generation");
 const { TITLE_STREAM_OPTIONS } = await import("../server/engine/session-title");
@@ -30,11 +30,14 @@ const upstream: Server = createServer(async (req, res) => {
   const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
   const sampling = ["temperature", "top_p", "top_k"].some((k) => k in body);
   if (req.url?.includes("/v1/messages")) {
-    if (STRICT.has(body.model) && sampling) {
+    const reject = (message: string) => {
       reqs.push({ api: "anthropic", body, status: 400 });
       res.writeHead(400, { "Content-Type": "application/json" });
-      return void res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: `${body.model} does not support non-default temperature` } }));
-    }
+      res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message } }));
+    };
+    if (STRICT.has(body.model) && sampling) return reject(`${body.model} does not support non-default temperature`);
+    if (STRICT.has(body.model) && body.thinking?.type === "disabled") return reject("thinking.type: disabled is not supported for this model. Omit thinking or use adaptive.");
+    if (STRICT.has(body.model) && ["any", "tool"].includes(body.tool_choice?.type)) return reject('tool_choice: type "tool" and "any" are not supported for this model.');
     reqs.push({ api: "anthropic", body, status: 200 });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const ev = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
@@ -81,8 +84,8 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   assert.equal(r.status, 201, r.text);
   return r.body;
 };
-const provider = (protocol: "anthropic" | "openai", model: string) =>
-  created("provider", `${protocol} ${model}`, { protocol, baseUrl: protocol === "anthropic" ? origin : origin + "/v1", model, contextWindow: 16000, maxRetries: 0 }, "k");
+const provider = (protocol: "anthropic" | "openai", model: string, extra: Record<string, unknown> = {}) =>
+  created("provider", `${protocol} ${model} ${Math.random().toString(36).slice(2, 6)}`, { protocol, baseUrl: protocol === "anthropic" ? origin : origin + "/v1", model, contextWindow: 16000, maxRetries: 0, ...extra }, "k");
 const agent = async (providerId: string, model: string, extra: Record<string, unknown> = {}) => {
   const a = await created("agent", "采样测试 " + model + " " + Math.random().toString(36).slice(2, 6), { prompt: "你是测试助手", providerId, model, memoryEnabled: false, interactiveUi: false, artifactEnabled: false, ...extra });
   assert.equal((await app.request(`/agents/${a.id}/publish`, "POST", {})).status, 200);
@@ -256,5 +259,90 @@ test("streamFor（标题 / 起草 / 评判 / 评估 / 连接测试共用）：�
     const last = reqs.slice(before).at(-1)!;
     assert.equal(last.status, 200);
     assert.equal("temperature" in last.body, false, model);
+  }
+});
+
+// ---------------- 关闭思考与强制指定工具（同一张能力表的另外两列） ----------------
+
+test("能力表：不接受 thinking disabled 的（Opus 5.5+、Sonnet 5.5+、Fable / Mythos）；不接受强制指定工具的（Opus 5.5+、Sonnet 5.5+、Fable / Mythos 5.1+）", () => {
+  for (const id of ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5", "claude-fable-5-1", "claude-mythos-5-1", "anthropic/claude-sonnet-5.5"]) assert.equal(forbidsDisabledThinking(id), true, id);
+  for (const id of ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5", "gpt-5-mini"]) assert.equal(forbidsDisabledThinking(id), false, id);
+  for (const id of ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-mythos-5-1"]) assert.equal(forbidsForcedToolChoice(id), true, id);
+  for (const id of ["claude-fable-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-sonnet-4-6", "deepseek-chat"]) assert.equal(forbidsForcedToolChoice(id), false, id);
+});
+
+test("错误识别：thinking disabled 与强制 tool_choice 的 400；不误认别的", () => {
+  assert.ok(isDisabledThinkingError("400 thinking.type: disabled is not supported for this model"));
+  assert.ok(isDisabledThinkingError('400 {"message":"thinking: {type: \\"disabled\\"} is not allowed"}'));
+  assert.ok(!isDisabledThinkingError("400 thinking 块缺少 signature"));
+  assert.ok(!isDisabledThinkingError("400 temperature is not supported"));
+  assert.ok(isForcedToolChoiceError('tool_choice: type "tool" and "any" are not supported for this model.'));
+  assert.ok(!isForcedToolChoiceError("Requests which include `tool_use` or `tool_result` blocks must define tools."));
+});
+
+test("withSamplingGuard：表内模型——思考关闭不发 disabled（thinkingLevelMap.off 置 null，请求体里的 disabled 删掉），强制 tool_choice 去掉；none / auto 保留", async () => {
+  _resetLearnedSamplingForTests();
+  const { impl, calls } = fakeImpl(() => null);
+  const g = withSamplingGuard(impl);
+  await g({ id: "claude-sonnet-5-5", provider: "p", baseUrl: "b", compat: {}, thinkingLevelMap: { high: "high" } }, {}, { toolChoice: { type: "tool", name: "x" } }).result();
+  assert.equal(calls[0].model.thinkingLevelMap.off, null);
+  assert.equal(calls[0].model.thinkingLevelMap.high, "high");
+  assert.equal(calls[0].options.toolChoice, undefined);
+  const onPayload = calls[0].options.onPayload;
+  assert.deepEqual(await onPayload({ thinking: { type: "disabled" }, tool_choice: { type: "any" }, x: 1 }, {}), { x: 1 });
+  assert.deepEqual(await onPayload({ tool_choice: "required" }, {}), {});
+  assert.deepEqual(await onPayload({ tool_choice: { type: "function", function: { name: "x" } } }, {}), {});
+  assert.deepEqual(await onPayload({ thinking: { type: "adaptive" }, tool_choice: { type: "none" } }, {}), { thinking: { type: "adaptive" }, tool_choice: { type: "none" } });
+  assert.deepEqual(await onPayload({ tool_choice: "none" }, {}), { tool_choice: "none" });
+  // 表外的普通模型：强制 tool_choice、thinking 原样
+  await g({ id: "claude-sonnet-4-6", provider: "p", baseUrl: "b", compat: {} }, {}, { toolChoice: { type: "tool", name: "x" } }).result();
+  assert.deepEqual(calls[1].options.toolChoice, { type: "tool", name: "x" });
+  assert.equal(calls[1].options.onPayload, undefined);
+});
+
+test("withSamplingGuard：表外模型依次回 thinking disabled、强制 tool_choice 的 400——每类去掉后重试一次，最终成功；学到后直接不带", async () => {
+  _resetLearnedSamplingForTests();
+  const { impl, calls } = fakeImpl((_n, m, o) =>
+    m.thinkingLevelMap?.off !== null ? "400 thinking.type: disabled is not supported for this model" : o.toolChoice ? '400 tool_choice: type "tool" and "any" are not supported for this model.' : null,
+  );
+  const g = withSamplingGuard(impl);
+  const model = { id: "acme-next", provider: "p2", baseUrl: "b", compat: {} };
+  const r = await g(model, {}, { toolChoice: { type: "any" } }).result();
+  assert.equal(r.stopReason, "stop");
+  assert.equal(calls.length, 3);
+  await g(model, {}, { toolChoice: { type: "any" } }).result();
+  assert.equal(calls.length, 4, "学到之后一次就成");
+  const never = fakeImpl(() => "400 thinking.type: disabled is not supported");
+  const r2 = await withSamplingGuard(never.impl)({ id: "acme-never", provider: "p3", baseUrl: "b", compat: {} }, {}, {}).result();
+  assert.equal(r2.stopReason, "error");
+  assert.equal(never.calls.length, 2, "同一类只重试一次");
+});
+
+test("假上游端到端：claude-sonnet-5-5 连接开了「支持推理」、思考等级关闭，请求里不带 thinking disabled，运行成功；表外模型 400 后重试成功", async () => {
+  _resetLearnedSamplingForTests();
+  for (const model of ["claude-sonnet-5-5", "acme-strict-model"]) {
+    const p = await provider("anthropic", model, { supportsReasoning: true });
+    const a = await agent(p.id, model, { reasoningLevel: "off" });
+    const text = "积分兑换率是多少-H-" + model;
+    const run = await ask(a.id, text);
+    assert.equal(run.status, "completed", run.error ?? "");
+    const rs = runReqs(model, text);
+    assert.equal(rs.at(-1)!.status, 200);
+    assert.notEqual(rs.at(-1)!.body.thinking?.type, "disabled");
+    if (model === "claude-sonnet-5-5") assert.ok(rs.every((r) => r.status === 200), "表内模型第一次就不挨 400");
+  }
+});
+
+test("streamFor 强制指定工具（起草 agent-draft 的用法）：claude-sonnet-5-5 不发强制 tool_choice；表外模型 400 后去掉重试成功；普通模型照发", async () => {
+  _resetLearnedSamplingForTests();
+  const tool = { name: "submit_draft", description: "交草稿", parameters: { type: "object", properties: {} } };
+  for (const [model, forced] of [["claude-sonnet-5-5", false], ["acme-strict-model", false], ["claude-sonnet-4-6", true]] as const) {
+    const p = { id: "prov_tc_" + model, data: { protocol: "anthropic", baseUrl: origin, model } } as any;
+    const context = { systemPrompt: "起草", messages: [{ role: "user", content: "起草-I", timestamp: Date.now() }], tools: [tool] };
+    const before = reqs.length;
+    const r = await streamFor(p)(modelFor(p, model, 1000), context as any, { apiKey: "k", maxRetries: 0, toolChoice: { type: "tool", name: "submit_draft" } } as any).result();
+    assert.equal(r.stopReason, "stop", model + "：" + r.errorMessage);
+    const last = reqs.slice(before).at(-1)!;
+    assert.equal(last.body.tool_choice?.type === "tool", forced, model);
   }
 });

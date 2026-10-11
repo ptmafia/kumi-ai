@@ -69,6 +69,17 @@
 | POST | /admin/billing/workspaces/:id/invoices | 登记线下账单（日本請求書 / 合同账单）：`{ currency, subtotal, tax, externalNumber?, description?, dueAt?, applies: { type: "subscription", plan, interval, seats? } \| { type: "credits", pack } \| { type: "none" }, reason }` → 201。不立即改订阅，「确认到账」时按 `applies` 生效 |
 | POST | /admin/billing/stripe/catalog | 按 lookup_key 给当前上架的套餐与积分包建 Stripe 产品与价格（幂等；打桩直接返回）→ `{ lookupKeys, mode }` |
 
+## 用量（所有角色）
+
+所有者、编辑者看整个工作空间；成员、查看者（含按角色收窄后的 API Key）只看自己名下的用量（服务端强制 `userId = 自己`），`by=member` 403。积分在这两个接口里是**毫积分整数**（1 积分 = 1000），界面显示时向上取整到 1 积分。实现见 `server/billing/usage.ts`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /usage?range=&by= | `range`：`period`（本积分周期，默认）\| `last_period` \| `30d`；`by`：`source`（默认）\| `member` \| `agent` \| `model`；其他值 400。返回 `{ range: { from, to }（[from, to) 毫秒）, by, total, rows: [{ key, label, credits, inputTokens（含缓存写入）, cacheReadTokens, outputTokens, minutes, byok }], runOutAt, scope: "workspace" \| "self", balance: { used, total, unlimited, periodStart, periodEnd } }`。`rows` 按积分从高到低；自带 API Key 的调用合成一行（`key: "byok"`，`byok: true`，积分 0，排最后），平台托管沙箱合成一行（`key: "sandbox"`，「执行服务（分钟）」）——四种分组都一样，所以 `total`（= 各行积分之和）四种分组相等。`label` 按请求语言（成员名、Agent 名、Kumi 模型名；已删除 / 已移出的写明）；超过 200 行时尾部合成一行 `key: "rest"`「其余 N 项」。`runOutAt`：按近 7 天的日均用量（工作空间不满 7 天按实际天数，至少 1 天）估算工作空间积分池什么时候用完；够用到周期结束、近 7 天没用、不限额时 `null`，已经用完时等于现在。`balance` 是整个工作空间本周期的积分池（成员看到的也是工作空间的）：`used` 本周期已用、`total` = 已用 + 剩余（套餐包含 + 加购），`unlimited` 是不计费的工作空间 |
+| GET | /usage/export.csv?range=&tz= | 明细 CSV（UTF-8 带 BOM，按时间从新到旧，逐批写出）：时间（按 `tz` 时区）、成员、来源、Agent、模型、自带 API Key（是 / 否）、输入 / 缓存命中 / 缓存写入 / 输出 tokens、执行服务（分钟）、积分（三位小数，精确到毫积分）、运行 ID。范围与可见性同上；最多 100,000 行，超出时最后一行写「已达到导出上限 100,000 行，请缩小时间范围后再导出」 |
+
+运行行（`GET /sessions/:id` 的 `runs[]`、`GET /runs/:id`）带 `credits`（毫积分；用 Kumi 模型才大于 0，pg / mysql 可能是字符串）、`cacheReadTokens`、`cacheWriteTokens`：会话里每轮最后一段回复旁显示「约 X 积分」，页头统计加上积分，美元费用只算自带 Key 的运行。
+
 ## 成员与邀请（所有者）
 
 | 方法 | 路径 | 用途 |
@@ -562,10 +573,10 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 |---|---|
 | `plan_required` | 到了套餐上限或套餐不含这项：新建应用（发布新应用、确认卡预览也会提前返回）、新建场景本体、发起评估 / 打开自动评估、新建 API Key、当天起草次数（最近 24 小时）、邀请 / 改角色 / 接受邀请时成员与查看者超出 `membersMax`、免费版加第 2 位编辑者、本体实例 / 关系与应用数据（行数、总量）超出套餐值。**只拦新建**：降级后超出的已有资源照常读写。环境变量（`ONTOLOGY_MAX_*`、`APP_TABLE_MAX_ROWS`、`APP_DATA_MAX_BYTES`）是「内部」套餐的值与全局上限，到了它照旧 413 |
 | `seat_required` | 付费套餐加编辑者（邀请编辑者、改为编辑者 / 所有者、接受编辑者邀请、把所有者转让给成员 / 查看者）超出已购席位；`details.previewable = true`（Stripe 订阅，可自助加席位）或 `false`（线下付款，联系我们） |
-| `plan_required`（`feature: "model_tier"`） | 用 Kumi 模型时套餐不含这个档位（免费版只有经济档）：发送消息、API Key 调 Agent、起草、评判 |
-| `credits_exhausted` | Kumi 模型（或平台托管沙箱）开始前可用积分 ≤ 0：`POST /sessions/:id/runs`、`POST /agents/:id/runs`（API Key）、应用调 Agent（应用 SDK 收到同样的 `code`）、起草、评判；不建运行。自带 Key 的模型不受影响；正在跑的运行跑完（透支用光时进收尾轮，`run_notice`「积分已用完，这一轮请 Agent 先写出总结」）。会话标题此时静默保留临时名 |
+| `plan_required`（`feature: "model_tier"`） | 用 Kumi 模型时套餐不含这个档位（免费版只有经济档）：发送消息、API Key 调 Agent、起草、评判；用个人邮箱（免费邮箱域名）注册的专业版试用只有经济、标准档（`details.plan = "pro"`） |
+| `credits_exhausted` | Kumi 模型（或平台托管沙箱）开始前可用积分 ≤ 0：`POST /sessions/:id/runs`、`POST /agents/:id/runs`（API Key）、应用调 Agent（应用 SDK 收到同样的 `code`）、起草、评判；不建运行。自带 Key 的模型不受影响；正在跑的运行跑完（透支用光时进收尾轮，`run_notice`「积分已用完，这一轮请 Agent 先写出总结」）。会话标题此时静默保留临时名。用个人邮箱注册的专业版试用当天（UTC）Kumi 模型已用满 500 积分时同样返回（`details.limit = 500`，第二天恢复） |
 | `payment_overdue` | 订阅逾期超过 14 天：Kumi 模型与平台托管沙箱暂停，自带 Key 照常 |
-| `models_paused` | 风控暂停了 Kumi 模型（速度熔断、拒付；平台管理员恢复） |
+| `models_paused` | 风控暂停了 Kumi 模型与平台托管沙箱（速度熔断：最近 1 小时 > 2,000 积分且 > 近 7 天小时均值 10 倍；拒付或绑了拒付黑名单里的卡）；平台管理员在「订阅」里恢复 |
 
 ## 外部调用
 

@@ -8,7 +8,7 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { openOntologyAssistant } from "./api";
 import { loadDrift, removeAlias, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
-import { assistantPrefill, driftSections, notePhrase, type DriftLine } from "./driftModel";
+import { assistantPrefill, driftSections, notePhrase, notifyPendingChanged, type DriftLine } from "./driftModel";
 import { ManageRow, Say } from "./parts";
 import type { OntologyDetail } from "./types";
 
@@ -40,6 +40,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
             : t("检查完了：没有要处理的变化"),
       );
       onChanged();
+      notifyPendingChanged();
       await reload();
       setOpen(true);
     } catch (e) {
@@ -54,6 +55,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
     try {
       await removeAlias(aliasId);
       toast.success(t("已撤销，30 天内不会再自动加这个叫法"));
+      notifyPendingChanged();
       await reload();
     } catch (e) {
       toast.error(t("没能撤销：{error}", { error: (e as Error).message }));
@@ -154,6 +156,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
           onConfirm={async () => {
             await undoAutoApply(rec.v);
             onChanged();
+            notifyPendingChanged();
             await reload();
           }}
         />

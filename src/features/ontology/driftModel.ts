@@ -8,6 +8,13 @@ import { hasTranslation, stripContext, translate, type Locale } from "../../../s
 import type { Phrase } from "./readable";
 import type { DriftItem, DriftReport } from "../../../shared/ontology/drift.ts";
 
+/**
+ * 「检查变化」改了待处理（检查完、撤销别名、撤销自动应用）：结果写在草稿的构建元数据里，不改 draftHash，
+ * 概览「待处理」（ChangesPanel）不会因为 draftHash 变化重读——靠这个事件通知它重读。
+ */
+export const ONTOLOGY_PENDING_EVENT = "kumi:ontology-pending-changed";
+export const notifyPendingChanged = () => window.dispatchEvent(new Event(ONTOLOGY_PENDING_EVENT));
+
 export type DriftLine = { id: string; text: string; phrase: Phrase; item: DriftItem };
 export type DriftSections = { applied: DriftLine[]; pending: DriftLine[]; info: DriftLine[]; clear: boolean };
 

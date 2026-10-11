@@ -16,6 +16,7 @@ import { openOntologyAssistant } from "./api";
 import { SectionHead } from "./parts";
 import { typeConsentLines } from "./ConsentsPanel";
 import { notifyConsentChanged, ONTOLOGY_CONSENT_EVENT } from "./importModel";
+import { ONTOLOGY_PENDING_EVENT } from "./driftModel";
 import type { OntologyDetail } from "./types";
 import type { CompareView } from "../../../shared/ontology/compare";
 
@@ -61,7 +62,11 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   useEffect(() => {
     const on = () => void reload();
     window.addEventListener(ONTOLOGY_CONSENT_EVENT, on);
-    return () => window.removeEventListener(ONTOLOGY_CONSENT_EVENT, on);
+    window.addEventListener(ONTOLOGY_PENDING_EVENT, on);
+    return () => {
+      window.removeEventListener(ONTOLOGY_CONSENT_EVENT, on);
+      window.removeEventListener(ONTOLOGY_PENDING_EVENT, on);
+    };
   }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
   const blockingCount = view?.counts.blocking ?? 0;
   useEffect(() => onBlocking?.(blockingCount), [blockingCount]); // eslint-disable-line react-hooks/exhaustive-deps

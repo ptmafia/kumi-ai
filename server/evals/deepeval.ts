@@ -2,7 +2,8 @@
 // 评判模型直接用工作空间的模型连接；没有模型连接时评估不可用（引导去添加模型）。deepeval 的遥测、读 .env、写缓存全部关掉。
 import { join } from "node:path";
 import { dataDir, fail, now, resource, resourceSecret, type Context } from "../store";
-import { modelFor, streamFor, streamOptionsFor } from "../runtime";
+import { modelFor, streamOptionsFor } from "../runtime";
+import { meteredStream, type MeterInput } from "../billing/meter.ts";
 import { llmFetch } from "../network";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import type { Resource } from "../../shared/types";
@@ -116,7 +117,8 @@ function classify(message: string): { retry: boolean; reason: string } {
 }
 
 /** 用模型连接补全（与会话标题生成同一套调用方式；私网保护照旧） */
-export async function providerCompleter(ctx: Context, providerId: string, modelId: string): Promise<Completer> {
+/** meter：评判的计量（计费 B2）——source = eval，sourceRef = 评估任务 id；不给时记在 ctx 的人名下、没有 sourceRef */
+export async function providerCompleter(ctx: Context, providerId: string, modelId: string, meter?: Omit<MeterInput, "usage" | "providerId" | "model" | "managed">): Promise<Completer> {
   const provider = (await resource({ ...ctx, trusted: true }, providerId, "provider")) as Resource;
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider.id);
   if (!apiKey && provider.data.protocol !== "builtin") fail(400, "评判用的模型连接没有 API Key");
@@ -124,7 +126,7 @@ export async function providerCompleter(ctx: Context, providerId: string, modelI
   const once = async (text: string) => {
     const timeoutMs = judgeTimeoutMs();
     const signal = AbortSignal.timeout(timeoutMs);
-    const result = await streamFor(provider)(
+    const result = await meteredStream(provider, meter ?? { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "eval" })(
       model as any,
       { systemPrompt: JUDGE_SYSTEM, messages: [{ role: "user", content: text, timestamp: now() }] },
       // 重试由下面自己做（SDK 只重试拿到响应头之前的错误，流到一半断开不管），SDK 不再叠加重试

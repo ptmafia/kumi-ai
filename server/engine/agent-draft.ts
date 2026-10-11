@@ -24,8 +24,9 @@ import { z } from "zod";
 import type { Tool } from "@earendil-works/pi-ai";
 import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
-import { audit, fail, now, resources, resourceSecret, type Context } from "../store";
-import { modelFor, streamFor, streamOptionsFor } from "../runtime";
+import { audit, fail, id, now, resources, resourceSecret, type Context } from "../store";
+import { modelFor, streamOptionsFor } from "../runtime";
+import { meteredStream } from "../billing/meter.ts";
 import { safeFetch } from "../network";
 import { workspaceDefaultProvider } from "../default-model";
 import { inc } from "../metrics";
@@ -826,11 +827,13 @@ const forcedChoice = (form: ToolChoiceForm) =>
 /** 服务商不接受强制指定工具（部分推理模型、本地兼容服务）的报错 */
 const toolChoiceRefused = (message: string) => /tool_choice|tool choice|toolchoice/i.test(message);
 
-async function callModel(provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal, tool: Tool) {
+/** meterRef：这一次起草的标识（计费 B2 计量的 sourceRef；一次起草最多调 3 次模型，几行同一个 sourceRef） */
+async function callModel(ctx: Context, meterRef: string, provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal, tool: Tool) {
   const model = modelFor(provider, "", 6000);
   const form = toolChoiceForm(provider, (model as { api?: string }).api);
   const choice = force ? forcedChoice(form) : undefined;
-  const result = await streamFor(provider)(
+  // 计量（计费 B2）：每次起草请求记一行，记在触发的人名下，source = draft
+  const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "draft", sourceRef: meterRef })(
     model as any,
     { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: now() }], tools: [tool] },
     {
@@ -877,6 +880,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   const tool = draftToolFor(supportsReasoning);
 
   const usage: Usage = { input: 0, output: 0, cost: 0 };
+  const meterRef = id("draft");
   const startedAt = Date.now();
   /** 每次被拒的原因类别（审计里量重试是被哪条规则触发的） */
   const rejections: string[] = [];
@@ -893,7 +897,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
     attempts++;
     let r;
     try {
-      r = await callModel(provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
+      r = await callModel(ctx, meterRef, provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
     } catch (e) {
       lastError = (e as Error)?.message ?? String(e);
       break;

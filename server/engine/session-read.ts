@@ -20,6 +20,7 @@ export const RUN_SUMMARY_COLUMNS = {
   id: true, sessionId: true, status: true, mode: true, inputTokens: true,
   outputTokens: true, turns: true, toolCalls: true, error: true,
   createdAt: true, finishedAt: true, cost: true, agentId: true, reasoningMs: true, waitedMs: true, guard: true,
+  cacheReadTokens: true, cacheWriteTokens: true, credits: true,
 } as const;
 
 /** runs.guard（JSON 文本）→ 对象；没有或坏了就不带这个键 */

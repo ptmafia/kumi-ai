@@ -48,6 +48,14 @@ export type RunRecord = {
   guard?: import("./loop-guard").LoopGuardState;
   /** 到上限时不进收尾轮、直接停（评估运行：照原上限打分；子运行沿用父运行的） */
   noWrapUp?: boolean;
+  /** 计量（计费 B2，server/billing/meter.ts 的 runMeterFor）：usage 事件记在谁名下、来源、模型；演示模型没有 */
+  meter?: import("../billing/meter").RunMeter;
+  /** usage 事件累计的缓存读 / 写 tokens 与毫积分，运行收尾写进 runs.cacheReadTokens / cacheWriteTokens / credits（server/engine/events.ts） */
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  credits?: number;
+  /** 计量时扣减给出「透支用光」（计费 B3 接收尾轮） */
+  creditsOut?: boolean;
 };
 
 const runs = new Map<string, RunRecord>();

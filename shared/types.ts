@@ -328,6 +328,10 @@ export type Run = {
   waitedMs?: number;
   /** 平台对这次运行的保护动作（server/engine/loop-guard.ts）；什么都没发生时没有这个键 */
   guard?: RunGuard;
+  /** 计费计量（server/billing/meter.ts）：缓存命中 / 缓存写入的输入 tokens（inputTokens 不含这两项），与这次运行扣的毫积分（自带 Key 为 0） */
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  credits?: number;
 };
 /**
  * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；

@@ -108,6 +108,7 @@ import {
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
+import { runMeterFor } from "../billing/meter.ts";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
@@ -812,6 +813,10 @@ async function driveKumiRun(
   let releaseHarness: (() => void) | undefined;
   let mainLane: AgentLane | undefined;
   let runCost = 0;
+  /** 计量（计费 B2）：本运行（不含子运行）的缓存读 / 写 tokens 与毫积分，收尾写进 runs */
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
+  let runCredits = 0;
   /** 模型推理累计时长（毫秒，server/engine/events.ts 记在运行登记上），收尾写进 runs.reasoningMs */
   let reasoningMs = 0;
   /** 运行保护的摘要（server/engine/loop-guard.ts），收尾写进 runs.guard、run_finished 与审计 */
@@ -1224,7 +1229,9 @@ async function driveKumiRun(
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
       // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）；isEval 在上面定时间上限时已读过
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(request.timeZone ? { timeZone: request.timeZone } : {}), ...(isEval ? { noWrapUp: true } : {}) });
+      // 计量（计费 B2）：这次运行的用量记在谁名下、来源、模型（演示模型没有）。查不到只记日志，不挡运行
+      const meter = await runMeterFor(ctx, agent, sessionId).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(meter ? { meter } : {}), ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(request.timeZone ? { timeZone: request.timeZone } : {}), ...(isEval ? { noWrapUp: true } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
@@ -1390,6 +1397,13 @@ async function driveKumiRun(
       // 这不是假想：Task 17 切换默认运行时之后，integration 的取消用例变成
       // flaky，诊断日志打出 `lane存在=false` 而 DB 状态仍是 running，才定位到
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
+      // 计量（计费 B2）：usage 事件的写库排在本运行的事件链上，等它们落库后运行登记上的积分 / 估算成本才完整。
+      // 排在删 lane 之前：这期间到达的取消仍能找到 lane（对已落定的 lane 是空操作），不扩大「lane 已删、终态未落库」的窗口
+      await eventsFlushed(runId).catch(() => undefined);
+      const meterRec = runOf(runId);
+      cacheReadTokens = meterRec?.cacheReadTokens ?? 0;
+      cacheWriteTokens = meterRec?.cacheWriteTokens ?? 0;
+      runCredits = meterRec?.credits ?? 0;
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
       reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
@@ -1507,6 +1521,9 @@ async function driveKumiRun(
             turns,
             toolCalls,
             cost: runCost,
+            cacheReadTokens,
+            cacheWriteTokens,
+            credits: runCredits,
             reasoningMs,
             guard: runGuard ? JSON.stringify(runGuard) : null,
             error: finalError || null,

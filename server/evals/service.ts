@@ -90,7 +90,11 @@ let completerOverride: ((ctx: Context, j: JudgeConfig) => Promise<Completer>) | 
 export function _setCompleterForTests(f: typeof completerOverride): void {
   completerOverride = f;
 }
-const completerFor = (ctx: Context, j: JudgeConfig) => (completerOverride ? completerOverride(ctx, j) : providerCompleter(ctx, j.providerId, j.model));
+/** ref：评判记在哪个评估任务、哪个 Agent 上（计费 B2 计量：source = eval，sourceRef = 评估任务 id，记在发起人名下） */
+const completerFor = (ctx: Context, j: JudgeConfig, ref?: { evalRunId: string; agentId?: string | null }) =>
+  completerOverride
+    ? completerOverride(ctx, j)
+    : providerCompleter(ctx, j.providerId, j.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "eval", sourceRef: ref?.evalRunId ?? null, agentId: ref?.agentId ?? null });
 
 // ---------------- 评估集 ----------------
 
@@ -1196,7 +1200,7 @@ async function processRow(id: string): Promise<void> {
       ...(d.expectedMetrics?.length ? { expectedMetrics: d.expectedMetrics } : {}),
       ...(rec.ui ? { ui: rec.ui } : {}),
     };
-    const judge = await makeJudge(await completerFor(ctx, judgeCfg), judgeCfg.model || judgeCfg.providerId);
+    const judge = await makeJudge(await completerFor(ctx, judgeCfg, { evalRunId: run.id, agentId: run.agentId }), judgeCfg.model || judgeCfg.providerId);
     const scores = await scoreCase(c, metrics, judge);
     // 评判出错（模型不可用、回复不合格式）不是 Agent 的质量问题：这一行记为出错，不进通过率
     const judgeError = scores.find((m) => m.error)?.error;

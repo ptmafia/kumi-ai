@@ -168,6 +168,8 @@ if (settled.settled + settled.failed + settled.pending > 0)
       (settled.pending ? `，${settled.pending} 个超出预算` : "") +
       (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
   );
+// 价目表（计费 B2，server/billing/meter.ts）：把 Kumi 模型目录的单价同步进 model_prices（价格变了插新行、带生效时间）。失败只记日志：计量照常，成本按库里已有的价算
+await (await import("./billing/meter")).syncModelPrices().catch((e) => log.error("价目表同步失败", { err: e }));
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./engine/retention")).startRetention();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）

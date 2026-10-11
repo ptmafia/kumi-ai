@@ -9,7 +9,8 @@
 import { repo } from "../db/data-source.ts";
 import { Assets, Sessions } from "../db/entities.ts";
 import { now, resource, resourceSecret, type Context } from "../store";
-import { modelFor, streamFor, streamOptionsFor } from "../runtime";
+import { modelFor, streamOptionsFor } from "../runtime";
+import { meteredStream } from "../billing/meter.ts";
 import { safeFetch } from "../network";
 import type { AgentConfig } from "../../shared/types";
 import { detectTextLocale, type Locale } from "../../shared/i18n/index.ts";
@@ -49,15 +50,17 @@ export function sanitizeTitle(raw: string, lang: Locale = "zh"): string | null {
 }
 
 export type TitleDeps = {
-  complete: (ctx: Context, agent: AgentConfig, input: string) => Promise<string>;
+  /** ref：这是哪个会话、哪个 Agent 的标题（计量记 sourceRef = 会话 id） */
+  complete: (ctx: Context, agent: AgentConfig, input: string, ref?: { sessionId: string; agentId: string }) => Promise<string>;
 };
 
-async function completeWithAgentModel(ctx: Context, agent: AgentConfig, input: string): Promise<string> {
+async function completeWithAgentModel(ctx: Context, agent: AgentConfig, input: string, ref?: { sessionId: string; agentId: string }): Promise<string> {
   const provider = await resource(ctx, agent.providerId, "provider");
   const apiKey = await resourceSecret(ctx, provider.id);
   if (!apiKey) throw new Error("模型连接没有 API Key");
   const model = modelFor(provider, agent.model || "", 32);
-  const result = await streamFor(provider)(
+  // 计量（计费 B2）：标题这一次模型请求记在触发的人名下，source = title
+  const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "title", sourceRef: ref?.sessionId ?? null, agentId: ref?.agentId ?? null })(
     model as any,
     {
       systemPrompt: TITLE_PROMPT[detectTextLocale(input)],
@@ -102,7 +105,7 @@ export async function maybeGenerateTitle(
   try {
     const agent = (await resource(ctx, agentId, "agent")).data as AgentConfig;
     if (!agent.providerId || agent.providerId === "demo") return;
-    const raw = await deps.complete(ctx, agent, input);
+    const raw = await deps.complete(ctx, agent, input, { sessionId, agentId });
     const title = sanitizeTitle(raw, detectTextLocale(input));
     // 留一条原文，标题不对劲时能看到模型到底返回了什么
     if (process.env.KUMI_DEBUG_TITLE) console.info("[session-title]", JSON.stringify({ raw: raw.slice(0, 80), title }));

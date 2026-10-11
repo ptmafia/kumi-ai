@@ -122,3 +122,15 @@ test("句子：负责人规则「名称以 JP_ 开头的 12 个广告活动 → 
   // 分群里的 owner == me()：类型的负责人看的是自己的「负责人」属性时也读作「由我负责」
   assert.equal(segmentSentence({ on: "marketing_initiative", where: "owner == me()" }, { def: pub, core: null }), "由我负责的营销活动");
 });
+
+test("负责人句子可以结构化（N9a-2）：嵌套的「还没有负责人时：…」、「（已离开）」、「没有负责人」按显示语言翻，名字原样", async () => {
+  const { toMsg, msgSay, ownerLeft } = await import("../shared/ontology/readable.ts");
+  const rule = { match: { property: "name", prefix: "JP_" } };
+  const camp = mut(pub, (d) => (d.types.find((t) => t.name === "campaign")!.owner!.rules = [{ ...rule, user: "u_yuki" }])).types.find((t) => t.name === "campaign")!;
+  const names = (id: string) => (id === "u_yuki" ? ownerLeft("Yuki") : id);
+  const wire = JSON.parse(JSON.stringify(ownerSentences(camp, { def: pub, core: null }, names).map(toMsg)));
+  assert.equal(msgSay(wire[1], "zh"), "还没有负责人时：name 以「JP_」开头的广告活动 → 负责人 Yuki（已离开）");
+  assert.equal(msgSay(wire[1], "en"), inLocale("en", () => say(ownerSentences(camp, { def: pub, core: null }, names)[1])));
+  assert.doesNotMatch(msgSay(wire[1], "en"), /还没有负责人时|已离开|负责人 /);
+  assert.doesNotMatch(msgSay(wire[1], "ja"), /还没有负责人时|已离开/);
+});

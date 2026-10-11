@@ -284,3 +284,29 @@ test("自动规则的一句话：英文、日文", async () => {
   assert.match(ja, /^毎日 09:00 にチェック：/);
   assert.match(ja, /広告分析/);
 });
+
+// ── N9a-2：确认卡上的句子落库成结构（{message, params}），显示时按界面语言翻；同一份结构三语都和直接生成的一样 ──
+
+test("分群句子、能改的阈值标签可以结构化：JSON 往返后按 zh / en / ja 显示，和直接按该语言生成的一样", async () => {
+  const { segmentSentence, segmentPhrase, segmentKnobs, segmentKnobsPhrase, toMsg, msgSay } = await import("../shared/ontology/readable.ts");
+  const cat = { def: dtc, core: null };
+  const S = (where: string, extra: Record<string, unknown> = {}) => ({ name: "s", title: "分群", on: "campaign", where, ...extra });
+  const segs = [
+    S("metric('platform_roas', 'last_7_days') > 3 && metric('spend') > 10000", { window: "last_7_days" }),
+    S("status == 'active' && daysInRow('platform_roas', '<', 1.5) >= 3"),
+    { ...S("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget"), on: "marketing_initiative" },
+    S("!exists(link.initiative_campaigns) || owner == me()"),
+    S("status in ['active', 'paused'] && name != null"),
+    S("len(name) > 3"),
+  ];
+  for (const seg of segs) {
+    const wire = JSON.parse(JSON.stringify(toMsg(segmentPhrase(seg, cat))));
+    assert.equal(typeof wire.message, "string");
+    for (const lang of ["zh", "en", "ja"] as const) assert.equal(msgSay(wire, lang), segmentSentence(seg, cat, lang), `${seg.where} · ${lang}`);
+  }
+  const seg = S("metric('platform_roas') > 3 && daysInRow('platform_roas', '<', 1.5) >= 3");
+  const knobs = JSON.parse(JSON.stringify(segmentKnobsPhrase(seg, cat).map((k) => ({ ...k, label: toMsg(k.label) }))));
+  for (const lang of ["zh", "en", "ja"] as const)
+    assert.deepEqual(knobs.map((k: any) => msgSay(k.label, lang)), segmentKnobs(seg, cat, lang).map((k) => k.label));
+  assert.equal(msgSay(knobs[2].label, "en"), "Days in a row");
+});

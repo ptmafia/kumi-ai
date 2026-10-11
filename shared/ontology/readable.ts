@@ -81,18 +81,28 @@ export function dimensionLabel(def: OntologyDef, core: OntologyDef | null, m: Me
 
 // ── 句子：源文案 + 参数 ──
 
-export type Phrase = { source: string; params: Record<string, string | number> };
-const P = (source: string, params: Record<string, string | number> = {}): Phrase => ({ source, params });
+/** 参数：字符串、数字是用户内容（名字、数字，原样显示）；嵌套的 Phrase 是我们写的半句话（跟着显示语言一起翻） */
+export type PhraseArg = string | number | Phrase;
+export type Phrase = { source: string; params: Record<string, PhraseArg> };
+export const P = (source: string, params: Record<string, PhraseArg> = {}): Phrase => ({ source, params });
+const isPhrase = (v: unknown): v is Phrase => !!v && typeof v === "object" && typeof (v as Phrase).source === "string";
 
 const CJK = /[぀-ヿ㐀-鿿豈-﫿]/;
 const LATIN = /[A-Za-z0-9]/;
 
 /** 一句话拆成段：译好的模板文字与参数（参数 user=true）；中日文里半角英数与汉字假名相邻时补空格 */
-export function phraseParts(p: Phrase): { text: string; user: boolean }[] {
+function flatParts(p: Phrase): { text: string; user: boolean }[] {
   const marks: Record<string, string> = {};
   for (const k of Object.keys(p.params)) marks[k] = `\u0000${k}\u0000`;
   const raw = t(p.source, marks).split("\u0000");
-  const parts = raw.map((s, i) => (i % 2 === 1 ? { text: String(p.params[s] ?? ""), user: true } : { text: s, user: false })).filter((x) => x.text !== "");
+  return raw.flatMap((s, i) => {
+    if (i % 2 === 0) return [{ text: s, user: false }];
+    const v = p.params[s];
+    return isPhrase(v) ? flatParts(v) : [{ text: String(v ?? ""), user: true }];
+  });
+}
+export function phraseParts(p: Phrase): { text: string; user: boolean }[] {
+  const parts = flatParts(p).filter((x) => x.text !== "");
   if (locale() === "en") return parts;
   for (let i = 1; i < parts.length; i++) {
     const a = parts[i - 1].text;
@@ -109,6 +119,27 @@ export function phraseParts(p: Phrase): { text: string; user: boolean }[] {
 
 /** 一句话的纯文本 */
 export const say = (p: Phrase): string => phraseParts(p).map((x) => x.text).join("");
+const sayArg = (a: PhraseArg): string => (isPhrase(a) ? say(a) : String(a));
+
+/**
+ * 落库 / 跨端传的结构化文案（N9a-2）：确认卡等服务端生成、存进事件的句子不按运行语言拼好，存成 { message, params }，
+ * 界面按当前界面语言翻（切换语言后跟着变）。params 里字符串、数字是用户内容（原样），嵌套的 { message, params } 是我们写的半句话。
+ */
+export type TextMsg = { message: string; params?: Record<string, string | number | TextMsg> };
+export function toMsg(p: Phrase): TextMsg {
+  const keys = Object.keys(p.params);
+  if (!keys.length) return { message: p.source };
+  return { message: p.source, params: Object.fromEntries(keys.map((k) => [k, isPhrase(p.params[k]) ? toMsg(p.params[k] as Phrase) : (p.params[k] as string | number)])) };
+}
+export function fromMsg(m: TextMsg): Phrase {
+  const params: Record<string, PhraseArg> = {};
+  for (const [k, v] of Object.entries(m.params ?? {})) params[k] = v && typeof v === "object" ? fromMsg(v) : v;
+  return P(m.message, params);
+}
+/** 结构化文案的纯文本（lang 不给时用当前语言：界面里就是界面语言） */
+export const msgSay = (m: TextMsg, lang?: Locale): string => (lang ? inLocale(lang, () => say(fromMsg(m))) : say(fromMsg(m)));
+/** 一串用户内容 / 半句话连起来（「、」，英文「, 」），保持结构 */
+const joinArgs = (items: PhraseArg[]): PhraseArg => (items.length ? items.slice(1).reduce<PhraseArg>((a, b) => P(msg("list::{a}、{b}"), { a, b }), items[0]) : "");
 
 /** 用户写的名字，取不到时用标识 */
 type Titles = { type: (name: string) => string };
@@ -356,34 +387,38 @@ function propOf(e: Expr, ty: Pick<ObjectTypeDef, "properties"> | null): Property
   return ty?.properties.find((p) => p.name === name) ?? { name, title: name, type: "text" };
 }
 const isDateProp = (p: PropertyDef | null) => p?.type === "date" || p?.type === "datetime";
-const litText = (e: Expr, p: PropertyDef | null): string | null => {
+const litArg = (e: Expr, p: PropertyDef | null): PhraseArg | null => {
   if (e.k === "un" && e.op === "-" && e.x.k === "lit" && typeof e.x.v === "number") return fmtNum(-e.x.v);
   if (e.k !== "lit" || e.v === null) return null;
   if (typeof e.v === "number") return fmtNum(e.v);
-  if (typeof e.v === "boolean") return e.v ? t("是") : t("否");
+  if (typeof e.v === "boolean") return e.v ? P(msg("是")) : P(msg("否"));
   return p?.options?.find((o) => o.value === e.v)?.label || String(e.v);
+};
+const litText = (e: Expr, p: PropertyDef | null): string | null => {
+  const a = litArg(e, p);
+  return a === null ? null : sayArg(a);
 };
 const isNull = (e: Expr) => e.k === "lit" && e.v === null;
 const FLIP: Record<string, string> = { "<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!=" };
 
 /** 一个比较（属性 与 值 / 属性）写成条件短句：用于度量过滤（「下单次数至少为 2」） */
-function condText(e: Expr, ty: ObjectTypeDef | null): string | null {
+function condPhrase(e: Expr, ty: ObjectTypeDef | null): Phrase | null {
   if (e.k === "bin" && (e.op === "&&" || e.op === "||")) {
-    const a = condText(e.l, ty);
-    const b = condText(e.r, ty);
+    const a = condPhrase(e.l, ty);
+    const b = condPhrase(e.r, ty);
     if (!a || !b) return null;
-    return say(e.op === "&&" ? P(msg("{a}并且{b}"), { a, b }) : P(msg("{a}或者{b}"), { a, b }));
+    return e.op === "&&" ? P(msg("{a}并且{b}"), { a, b }) : P(msg("{a}或者{b}"), { a, b });
   }
   const bare = propOf(e, ty);
-  if (bare && bare.type === "boolean") return say(P(msg("{prop}为是"), { prop: bare.title || bare.name }));
+  if (bare && bare.type === "boolean") return P(msg("{prop}为是"), { prop: bare.title || bare.name });
   if (e.k === "un" && e.op === "!") {
     const p = propOf(e.x, ty);
-    if (p) return say(P(msg("{prop}为否"), { prop: p.title || p.name }));
+    if (p) return P(msg("{prop}为否"), { prop: p.title || p.name });
   }
   if (e.k === "in") {
     const p = propOf(e.x, ty);
-    const vals = e.list.map((x) => litText(x, p));
-    if (p && vals.every((v): v is string => v !== null)) return say(P(msg("{prop}是 {values} 之一"), { prop: p.title || p.name, values: joinList(vals) }));
+    const vals = e.list.map((x) => litArg(x, p));
+    if (p && vals.every((v): v is PhraseArg => v !== null)) return P(msg("{prop}是 {values} 之一"), { prop: p.title || p.name, values: joinArgs(vals) });
     return null;
   }
   if (e.k !== "bin" || !(e.op in FLIP)) return null;
@@ -397,16 +432,20 @@ function condText(e: Expr, ty: ObjectTypeDef | null): string | null {
   const p = propOf(l, ty);
   if (!p) return null;
   const prop = p.title || p.name;
-  if (isNull(r)) return op === "==" ? say(P(msg("{prop}没填"), { prop })) : op === "!=" ? say(P(msg("{prop}已填"), { prop })) : null;
+  if (isNull(r)) return op === "==" ? P(msg("{prop}没填"), { prop }) : op === "!=" ? P(msg("{prop}已填"), { prop }) : null;
   const q = propOf(r, ty);
-  const value = q ? q.title || q.name : litText(r, p);
+  const value = q ? q.title || q.name : litArg(r, p);
   if (value === null) return null;
   const date = isDateProp(p) && (!!q || r.k === "lit");
   const table: Record<string, string> = date
     ? { "==": msg("{prop}是 {value}"), "!=": msg("{prop}不是 {value}"), ">": msg("{prop}晚于{value}"), ">=": msg("{prop}不早于{value}"), "<": msg("{prop}早于{value}"), "<=": msg("{prop}不晚于{value}") }
     : { "==": msg("{prop}是 {value}"), "!=": msg("{prop}不是 {value}"), ">": msg("{prop}大于 {value}"), ">=": msg("{prop}至少为 {value}"), "<": msg("{prop}小于 {value}"), "<=": msg("{prop}不超过 {value}") };
-  return say(P(table[op], { prop, value }));
+  return P(table[op], { prop, value });
 }
+const condText = (e: Expr, ty: ObjectTypeDef | null): string | null => {
+  const p = condPhrase(e, ty);
+  return p ? say(p) : null;
+};
 
 type Rule = { text: string; scoped: boolean };
 
@@ -693,23 +732,21 @@ export function applyDescriptions(def: OntologyDef, values: Record<string, strin
 /** 句子函数要用的定义：本体自己的定义 + 场景时的核心定义 */
 export type ReadableCatalog = { def: OntologyDef; core: OntologyDef | null };
 
-const PERIOD_LABEL: Record<string, string> = {
-  today: msg("period::今天"),
-  yesterday: msg("period::昨天"),
-  last_7_days: msg("period::最近 7 天"),
-  last_14_days: msg("period::最近 14 天"),
-  last_30_days: msg("period::最近 30 天"),
-  last_90_days: msg("period::最近 90 天"),
-  this_week: msg("period::本周"),
-  last_week: msg("period::上周"),
-  this_month: msg("period::本月"),
-  last_month: msg("period::上月"),
+/** 句中的期间（英文首字母小写：单独的键，结构化落库时也跟着显示语言走） */
+const PERIOD_INLINE: Record<string, string> = {
+  today: msg("period-inline::今天"),
+  yesterday: msg("period-inline::昨天"),
+  last_7_days: msg("period-inline::最近 7 天"),
+  last_14_days: msg("period-inline::最近 14 天"),
+  last_30_days: msg("period-inline::最近 30 天"),
+  last_90_days: msg("period-inline::最近 90 天"),
+  this_week: msg("period-inline::本周"),
+  last_week: msg("period-inline::上周"),
+  this_month: msg("period-inline::本月"),
+  last_month: msg("period-inline::上月"),
 };
-/** 期间的叫法（英文里放在句中，首字母小写） */
-const periodText = (p: string) => {
-  const s = PERIOD_LABEL[p] ? t(PERIOD_LABEL[p]) : p;
-  return locale() === "en" ? s.charAt(0).toLowerCase() + s.slice(1) : s;
-};
+/** 期间的叫法（预设名之外的原样：已经写好的期间文字） */
+const periodArg = (p: string): PhraseArg => (PERIOD_INLINE[p] ? P(PERIOD_INLINE[p]) : p);
 
 const METRIC_CMP: Record<string, string> = {
   ">": msg("segment::{period}{metric}高于 {value}"),
@@ -727,7 +764,7 @@ const IN_ROW: Record<string, string> = {
 };
 
 /** 条件里的一段 → 短句；认不出返回 null（整句回退） */
-function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: ReadableCatalog): string | null {
+function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: ReadableCatalog): Phrase | null {
   const { def, core } = cat;
   const ty = typeDefOf(def, core, seg.on);
   const metricTitle = (n: Expr | undefined) => (n?.k === "lit" && typeof n.v === "string" ? metricDefOf(def, core, n.v)?.def.title || n.v : null);
@@ -735,13 +772,13 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     const a = segmentCond(e.l, seg, cat);
     const b = segmentCond(e.r, seg, cat);
     if (!a || !b) return null;
-    return say(e.op === "&&" ? P(msg("segment::{a}，并且{b}"), { a, b }) : P(msg("segment::{a}，或者{b}"), { a, b }));
+    return e.op === "&&" ? P(msg("segment::{a}，并且{b}"), { a, b }) : P(msg("segment::{a}，或者{b}"), { a, b });
   }
   // 负责人：owner == me() / owner == null
   if (e.k === "bin" && e.op === "==" && ((e.l.k === "prop" && e.l.name === "owner") || (e.r.k === "prop" && e.r.name === "owner")) && (!ty?.properties.some((p) => p.name === "owner") || ty.owner?.property === "owner")) {
     const other = e.l.k === "prop" && e.l.name === "owner" ? e.r : e.l;
-    if (other.k === "call" && other.fn === "me") return t("segment::由我负责");
-    if (isNull(other)) return t("segment::还没有负责人");
+    if (other.k === "call" && other.fn === "me") return P(msg("segment::由我负责"));
+    if (isNull(other)) return P(msg("segment::还没有负责人"));
     return null;
   }
   // exists(link.r) / !exists(link.r)
@@ -752,7 +789,7 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     const out = l.from === seg.on || l.from.endsWith(`.${seg.on}`);
     const peer = typeDefOf(def, core, out ? l.to : l.from)?.title || (out ? l.to : l.from);
     const src = out ? (ex.neg ? msg("segment::还没有任何{peer}") : msg("segment::至少有一个{peer}")) : ex.neg ? msg("segment::还没归到任何{peer}") : msg("segment::已经归到{peer}");
-    return say(P(src, { peer }));
+    return P(src, { peer });
   }
   if (e.k === "bin" && ["<", "<=", ">", ">=", "==", "!="].includes(e.op)) {
     let l = e.l;
@@ -767,39 +804,39 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     if (l.k === "call" && l.fn === "daysInRow" && r.k === "lit" && typeof r.v === "number" && (op === ">=" || op === ">")) {
       const metric = metricTitle(l.args[0]);
       const inner = l.args[1]?.k === "lit" ? String((l.args[1] as { v: unknown }).v) : "";
-      const value = litText(l.args[2], null);
+      const value = litArg(l.args[2], null);
       if (!metric || !IN_ROW[inner] || value === null) return null;
-      return say(P(IN_ROW[inner], { metric, n: fmtNum(op === ">" ? r.v + 1 : r.v), value }));
+      return P(IN_ROW[inner], { metric, n: fmtNum(op === ">" ? r.v + 1 : r.v), value });
     }
     // metric('m'[, 'period']) 比较 值 / 属性 / 系数 × 属性
     if (l.k === "call" && l.fn === "metric") {
       const metric = metricTitle(l.args[0]);
       const p = l.args[1]?.k === "lit" ? String((l.args[1] as { v: unknown }).v) : seg.window || SEGMENT_DEFAULT_WINDOW;
-      const value = valueText(r, ty);
+      const value = valueArg(r, ty);
       if (!metric || value === null) return null;
-      return say(P(METRIC_CMP[op], { period: periodText(p), metric, value }));
+      return P(METRIC_CMP[op], { period: periodArg(p), metric, value });
     }
     // daysBetween(prop, today()) <= n：「创建时间在最近 7 天内」
     if (l.k === "call" && l.fn === "daysBetween" && l.args[1]?.k === "call" && l.args[1].fn === "today" && r.k === "lit" && typeof r.v === "number" && (op === "<=" || op === "<")) {
       const p = propOf(l.args[0], ty);
       if (!p) return null;
-      return say(P(msg("segment::{prop}在最近 {n} 天内"), { prop: p.title || p.name, n: fmtNum(op === "<" ? r.v - 1 : r.v) }));
+      return P(msg("segment::{prop}在最近 {n} 天内"), { prop: p.title || p.name, n: fmtNum(op === "<" ? r.v - 1 : r.v) });
     }
   }
-  return condText(e, ty);
+  return condPhrase(e, ty);
 }
 
 /** 比较右边的值：数字、属性、「系数 × 属性」（写成「预算的 80%」） */
-function valueText(e: Expr, ty: ObjectTypeDef | null): string | null {
+function valueArg(e: Expr, ty: ObjectTypeDef | null): PhraseArg | null {
   if (e.k === "bin" && e.op === "*") {
     const [k, x] = e.l.k === "lit" ? [e.l, e.r] : [e.r, e.l];
     const p = propOf(x, ty);
-    if (k.k === "lit" && typeof k.v === "number" && p) return say(P(msg("segment::{prop}的 {pct}%"), { prop: p.title || p.name, pct: fmtNum(Math.round(k.v * 10000) / 100) }));
+    if (k.k === "lit" && typeof k.v === "number" && p) return P(msg("segment::{prop}的 {pct}%"), { prop: p.title || p.name, pct: fmtNum(Math.round(k.v * 10000) / 100) });
     return null;
   }
   const p = e.k === "prop" || e.k === "ref" ? propOf(e, ty) : null;
   if (p) return p.title || p.name;
-  return litText(e, null);
+  return litArg(e, null);
 }
 
 /**
@@ -807,14 +844,18 @@ function valueText(e: Expr, ty: ObjectTypeDef | null): string | null {
  * 认不出的写法回退到说明（description），再回退到「按条件圈出的{type}」。lang 不给时用当前语言。
  */
 export function segmentSentence(seg: Pick<SegmentDef, "on" | "where" | "window" | "description">, cat: ReadableCatalog, lang?: Locale): string {
-  const run = () => {
-    const type = typeDefOf(cat.def, cat.core, seg.on)?.title || seg.on;
-    const parsed = tryParseExpr(seg.where);
-    const cond = "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
-    if (cond) return say(P(msg("segment::{cond}的{type}"), { cond, type }));
-    return seg.description?.trim() || say(P(msg("segment::按条件圈出的{type}"), { type }));
-  };
+  const run = () => say(segmentPhrase(seg, cat));
   return lang ? inLocale(lang, run) : run();
+}
+
+/** 同一句话的结构（不绑语言）：确认卡等落库的地方存它（toMsg），显示时按界面语言翻 */
+export function segmentPhrase(seg: Pick<SegmentDef, "on" | "where" | "window" | "description">, cat: ReadableCatalog): Phrase {
+  const type = typeDefOf(cat.def, cat.core, seg.on)?.title || seg.on;
+  const parsed = tryParseExpr(seg.where);
+  const cond = "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
+  if (cond) return P(msg("segment::{cond}的{type}"), { cond, type });
+  const d = seg.description?.trim();
+  return d ? P("{text}", { text: d }) : P(msg("segment::按条件圈出的{type}"), { type });
 }
 
 /** 确认卡上能改的阈值：和数字比较的 metric() / 属性 / daysInRow 的值与天数（pos、len 是条件里那段数字的位置） */
@@ -823,15 +864,21 @@ export type SegmentKnob = { label: string; value: number; pos: number; len: numb
 const NUM_AT = /^-?\s*(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/;
 
 export function segmentKnobs(seg: Pick<SegmentDef, "on" | "where">, cat: ReadableCatalog, lang?: Locale): SegmentKnob[] {
+  const run = () => segmentKnobsPhrase(seg, cat).map((k) => ({ ...k, label: sayArg(k.label) }));
+  return lang ? inLocale(lang, run) : run();
+}
+
+/** 同上，标签是结构（指标、属性标题是用户内容；「连续天数」跟着显示语言） */
+export function segmentKnobsPhrase(seg: Pick<SegmentDef, "on" | "where">, cat: ReadableCatalog): (Omit<SegmentKnob, "label"> & { label: Phrase })[] {
   const run = () => {
     const parsed = tryParseExpr(seg.where);
     if (!("expr" in parsed)) return [];
     const ty = typeDefOf(cat.def, cat.core, seg.on);
-    const out: SegmentKnob[] = [];
-    const num = (e: Expr, label: string) => {
+    const out: (Omit<SegmentKnob, "label"> & { label: Phrase })[] = [];
+    const num = (e: Expr, label: string | Phrase) => {
       if (e.k !== "lit" || typeof e.v !== "number") return;
       const m = NUM_AT.exec(seg.where.slice(e.pos));
-      if (m) out.push({ label, value: e.v, pos: e.pos, len: m[0].length });
+      if (m) out.push({ label: typeof label === "string" ? P("{text}", { text: label }) : label, value: e.v, pos: e.pos, len: m[0].length });
     };
     const metricTitle = (n: Expr | undefined) => (n?.k === "lit" && typeof n.v === "string" ? metricDefOf(cat.def, cat.core, n.v)?.def.title || n.v : "");
     const walk = (e: Expr): void => {
@@ -845,7 +892,7 @@ export function segmentKnobs(seg: Pick<SegmentDef, "on" | "where">, cat: Readabl
         if (x.k === "call" && x.fn === "metric") num(other, metricTitle(x.args[0]));
         else if (x.k === "call" && x.fn === "daysInRow") {
           num(x.args[2], metricTitle(x.args[0]));
-          num(other, t("segment::连续天数"));
+          num(other, P(msg("segment::连续天数")));
         } else {
           const p = x.k === "prop" || x.k === "ref" ? propOf(x, ty) : null;
           if (p) num(other, p.title || p.name);
@@ -857,7 +904,7 @@ export function segmentKnobs(seg: Pick<SegmentDef, "on" | "where">, cat: Readabl
     walk(parsed.expr);
     return out.sort((a, b) => a.pos - b.pos);
   };
-  return lang ? inLocale(lang, run) : run();
+  return run();
 }
 
 /** 把条件里一处阈值换成新数字 */
@@ -906,10 +953,10 @@ const OWNER_RULE: Record<"prefix" | "regex" | "both" | "where", [string, string]
  * 一条负责人规则：「名称以「JP_」开头的 12 个广告活动 → 负责人 Yuki」（count 不给时不写数量）。
  * type、prop、user 是业务名（类型标题、属性标题、成员名字）。
  */
-export function ownerRuleSentence(rule: Pick<OwnerRuleDef, "match">, o: { type: string; prop: string; user: string; count?: number }): Phrase {
+export function ownerRuleSentence(rule: Pick<OwnerRuleDef, "match">, o: { type: string; prop: string; user: PhraseArg; count?: number }): Phrase {
   const m = rule.match;
   const kind = m.prefix && m.regex ? "both" : m.prefix ? "prefix" : m.regex ? "regex" : "where";
-  const params: Record<string, string | number> = { type: o.type, prop: o.prop, user: o.user };
+  const params: Record<string, PhraseArg> = { type: o.type, prop: o.prop, user: o.user };
   if (m.prefix) params.prefix = m.prefix;
   if (m.regex) params.regex = m.regex;
   if (o.count !== undefined) params.n = fmtNum(o.count);
@@ -931,7 +978,7 @@ export function ownerFromPeer(ty: Pick<ObjectTypeDef, "name" | "owner">, cat: Re
  * 「看「负责人」这一项」→「（没填时）跟着所属营销活动的负责人」→「（还没有负责人时：）名称以 JP_ 开头的广告活动 → 负责人 Yuki」。
  * 类型没配负责人时返回空数组。userName：成员 id → 名字。
  */
-export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName: (id: string) => string): Phrase[] {
+export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName: (id: string) => PhraseArg): Phrase[] {
   const o = ty.owner;
   if (!o) return [];
   const out: Phrase[] = [];
@@ -943,10 +990,15 @@ export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName
   }
   for (const r of o.rules ?? []) {
     const rule = ownerRuleSentence(r, { type: ty.title || ty.name, prop: ty.properties.find((p) => p.name === r.match.property)?.title || r.match.property, user: userName(r.user) });
-    out.push(out.length ? P(msg("owner::还没有负责人时：{rule}"), { rule: say(rule) }) : rule);
+    out.push(out.length ? P(msg("owner::还没有负责人时：{rule}"), { rule }) : rule);
   }
   return out;
 }
+
+/** 已经离开工作空间的成员：「Yuki（已离开）」（结构，跟着显示语言） */
+export const ownerLeft = (name: string): Phrase => P(msg("{name}（已离开）"), { name });
+/** 没有负责人（结构） */
+export const NO_OWNER: Phrase = P(msg("没有负责人"));
 
 // ── 自动规则（P1 N7）用到的分群小句：条件本身（不带类型）、整体指标的比较、数字格式 ──
 
@@ -954,14 +1006,15 @@ export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName
 export function segmentCondition(seg: Pick<SegmentDef, "on" | "where" | "window">, cat: ReadableCatalog, lang?: Locale): string | null {
   const run = () => {
     const parsed = tryParseExpr(seg.where);
-    return "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
+    const c = "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
+    return c ? say(c) : null;
   };
   return lang ? inLocale(lang, run) : run();
 }
 
 /** 指标和一个数比较（「今天花费高于 1,000」）；period 是预设名或已经写好的期间文字 */
 export function metricCondition(o: { metric: string; period: string; op: string; value: number }, lang?: Locale): string {
-  const run = () => say(P(METRIC_CMP[o.op] ?? METRIC_CMP[">"], { period: PERIOD_LABEL[o.period] ? periodText(o.period) : o.period, metric: o.metric, value: fmtNum(o.value) }));
+  const run = () => say(P(METRIC_CMP[o.op] ?? METRIC_CMP[">"], { period: periodArg(o.period), metric: o.metric, value: fmtNum(o.value) }));
   return lang ? inLocale(lang, run) : run();
 }
 

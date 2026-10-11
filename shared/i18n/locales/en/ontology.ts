@@ -2634,5 +2634,16 @@ const dict: Record<string, string> = {
   "场景「{name}」": "The scenario \"{name}\"",
   "交给构建助手处理": "Hand off to the builder",
   "rules-title::自动规则": "Automated rules",
+  "period-inline::今天": "today",
+  "period-inline::昨天": "yesterday",
+  "period-inline::最近 7 天": "last 7 days",
+  "period-inline::最近 14 天": "last 14 days",
+  "period-inline::最近 30 天": "last 30 days",
+  "period-inline::最近 90 天": "last 90 days",
+  "period-inline::本周": "this week",
+  "period-inline::上周": "last week",
+  "period-inline::本月": "this month",
+  "period-inline::上月": "last month",
+  "list::{a}、{b}": "{a}, {b}",
 };
 export default dict;

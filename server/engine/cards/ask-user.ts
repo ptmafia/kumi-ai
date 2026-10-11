@@ -16,7 +16,8 @@ import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { parseJsonString, prepareJsonArgs } from "../../../shared/tool-args.ts";
-import { decisionFormProblems, decisionProblemsText } from "../../../shared/ontology/decisions.ts";
+import { decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
+import { buildStepOf } from "../../ontology/build/session-step.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -106,6 +107,18 @@ function outcomeOfRow(row: { status: string; answer?: string | null; decidedBy?:
   return undefined;
 }
 
+/** 这次运行里每道题（按标题）被退回了几次：第 2 次起附上改好的示例（进程内，有上限） */
+const rejections = new Map<string, number>();
+/** 记一次退回，返回这道题是不是已经被退回过（这是第 2 次及以后） */
+function rejected(runId: string, title: string): boolean {
+  const k = `${runId}\u0000${title}`;
+  const n = (rejections.get(k) ?? 0) + 1;
+  rejections.delete(k);
+  rejections.set(k, n);
+  if (rejections.size > 2000) rejections.delete(rejections.keys().next().value!);
+  return n >= 2;
+}
+
 export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, QuestionDetails> {
   return {
     name: ASK_USER,
@@ -126,13 +139,24 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
     },
     async execute(toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
-      const norm = normalizeFormSchema(p.form);
-      if (!norm.ok) throw new Error(`表单不对：${translate("zh", norm.error.message, norm.error.params)}`);
-      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；不合规退回并写清改法
+      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（false 当没写、default 就是推荐项……），
+      // 不合规退回并写清改法；同一题第 2 次被退回起附上按当前内容改好的完整表单（真实模型走查 8）
       const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
-      if (cfg.ontologyCreator === true) {
+      const builder = cfg.ontologyCreator === true;
+      const step = builder ? buildStepOf(tc.sessionId) : undefined;
+      const form = builder ? repairDecisionForm(p.form, { step }).form : p.form;
+      const norm = normalizeFormSchema(form);
+      if (!norm.ok) {
+        const text = `表单不对：${translate("zh", norm.error.message, norm.error.params)}`;
+        const ex = builder && rejected(tc.runId, p.title) ? exampleDecisionForm(p.form, { step }) : null;
+        throw new Error(ex ? `${text}\n${exampleText(ex)}` : text);
+      }
+      if (builder) {
         const problems = decisionFormProblems(norm.schema);
-        if (problems.length) throw new Error(decisionProblemsText(problems));
+        if (problems.length) {
+          const ex = rejected(tc.runId, p.title) ? exampleDecisionForm(p.form, { step }) : null;
+          throw new Error(decisionProblemsText(problems, ex ? { example: ex } : {}));
+        }
       }
       const q: QuestionArgs = { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);

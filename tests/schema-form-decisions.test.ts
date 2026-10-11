@@ -58,13 +58,13 @@ test("normalizeFormSchema：接受选项说明、推荐项、推荐理由、全�
 test("推荐项：单选最多一个、必须同时是 default；多选的推荐项就是 default 那一组；说明 ≤ 300 字", () => {
   const one = (patch: Record<string, unknown>) => ({ type: "object", properties: { a: { type: "string", oneOf: [{ const: "x", title: "X" }, { const: "y", title: "Y" }], ...patch } } });
   assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": true }, { const: "y", "x-kumi-recommended": true }], default: "x" }))!, /最多一个推荐项/);
-  assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": true }, { const: "y" }] }))!, /推荐项要同时是默认值/);
-  assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": true }, { const: "y" }], default: "y" }))!, /推荐项要同时是默认值/);
-  assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": "yes" }], default: "x" }))!, /选项不对/);
-  assert.match(reason(one({ oneOf: [{ const: "x", description: "说".repeat(301) }] }))!, /选项不对/);
+  assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": true }, { const: "y" }] }))!, /推荐项「{option}」要同时是默认值/);
+  assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": true }, { const: "y" }], default: "y" }))!, /推荐项「{option}」要同时是默认值/);
+  assert.match(reason(one({ oneOf: [{ const: "x", "x-kumi-recommended": "yes" }], default: "x" }))!, /x-kumi-recommended 只能写 true/);
+  assert.match(reason(one({ oneOf: [{ const: "x", description: "说".repeat(301) }] }))!, /description 要是文字，最多 \{max\} 字/);
   assert.match(reason(one({ "x-kumi-reason": "理".repeat(201) }))!, /推荐理由太长/);
   const multi = { type: "object", properties: { p: { type: "array", default: ["a"], items: { oneOf: [{ const: "a", "x-kumi-recommended": true }, { const: "b", "x-kumi-recommended": true }] } } } };
-  assert.match(reason(multi)!, /推荐项要同时是默认值/);
+  assert.match(reason(multi)!, /要同时是默认值/);
   assert.equal(reason({ ...multi, properties: { p: { ...multi.properties.p, default: ["b", "a"] } } }), null);
   // 保留字段名：x-kumi- 开头的留给回答里的待定标记
   assert.match(reason({ type: "object", properties: { [PENDING_KEY]: { type: "string" } } })!, /不合法/);

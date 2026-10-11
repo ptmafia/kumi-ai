@@ -1,0 +1,381 @@
+{
+ "source": "真实模型走查 8 第 1 轮（/tmp/kumi-onto-real/turn1-detail.txt）里模型实际提交的 ask_user 参数",
+ "calls": [
+  {
+   "title": "先定范围：这套本体主要用来回答什么？",
+   "description": "你的达人名单里有 12 位达人、3 个平台（小红书 5 位、抖音 4 位、B站 3 位），报价合计 8.98 万元。先确认几件事，后面我按这个长出对象和指标。不确定的可以点「全部按推荐」。",
+   "form": {
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你名单里已经有平台、粉丝数、报价，加上合作记录就能直接算「花得值不值」，这是达人营销最常问的",
+      "default": "both",
+      "oneOf": [
+       {
+        "const": "cost_efficiency",
+        "title": "合作花得值不值",
+        "description": "只看效果：各平台达人的单次互动成本、千次曝光成本。需要再补一份合作记录（发布日期、曝光、互动、费用），否则算不出数",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "roster",
+        "title": "达人库管理",
+        "description": "只看名单：12 位达人、3 个平台、粉丝数 2.35 万–41.8 万、报价 1500–19000 元，用现有这份表就能建起来",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "both",
+        "title": "两者都要（先管达人库，再看合作效果）",
+        "description": "先用手上这份名单建「达人」（12 条），再加「合作」记录算成本效率；名单里报价合计 8.98 万元、平均 7483 元/位",
+        "x-kumi-recommended": true
+       }
+      ]
+     },
+     "data_source": {
+      "type": "string",
+      "title": "达人数据现在在哪",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单先长成「达人」，之后要算互动成本还得有笔记/视频的互动数据，平台后台那部分我们在这个对话里接",
+      "default": "file_plus_platform",
+      "oneOf": [
+       {
+        "const": "file",
+        "title": "就是我们自己的表格",
+        "description": "只用这次上传的达人名单（12 行、5 列），建完就能查「谁粉丝最多、报价多少」",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "file_plus_platform",
+        "title": "表格 + 平台后台",
+        "description": "名单建「达人」，小红书/抖音/B站的笔记、视频数据接进来算互动；现在名单里 3 个平台都有人，接上后能按平台比",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "platform_only",
+        "title": "主要在平台后台",
+        "description": "以平台数据为准，表格只是临时整理；这样达人的报价、联系方式就没有来源，得另外补",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你们合作的是国内平台，按北京时间看日报周报最不容易和平台后台对不上",
+      "default": "Asia/Shanghai",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国标准时间（Asia/Shanghai）",
+        "description": "按北京时间切「今天/上周/上个月」；小红书、抖音、B站 后台默认也是北京时间",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "UTC",
+        "title": "UTC",
+        "description": "按世界标准时间切；和国内平台后台会差 8 小时，跨天的数据容易对不上",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单里的报价是 1500–19000 这样的数，看着是人民币，和国内达人结算一致",
+      "default": "CNY",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "description": "报价按元算：12 位达人合计 8.98 万元，最贵的是橙子说美妆 19000 元",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）",
+        "description": "报价按美元算：合计约 1.26 万美元；如果实际是人民币结算，金额会差约 7 倍",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的问题",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "这三个问题都能用手上的名单 + 一份合作记录回答，先按这个定指标",
+      "default": "cost",
+      "oneOf": [
+       {
+        "const": "cost",
+        "title": "哪个平台/达人合作最划算",
+        "description": "按平台比单次互动成本：需要合作记录里的互动数和费用，名单里 3 个平台各有 3–5 位达人可比",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "roster",
+        "title": "达人库里谁粉丝多、报价多少",
+        "description": "用手上这份名单就能答：粉丝最多是橙子说美妆 41.8 万，报价最高也是她 19000 元",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "budget",
+        "title": "预算怎么分给达人",
+        "description": "按报价和粉丝数排优先级：名单里 12 位合计 8.98 万元，可先按平台分组看",
+        "x-kumi-recommended": false
+       }
+      ]
+     }
+    }
+   },
+   "submitLabel": "提交"
+  },
+  {
+   "title": "先定范围：这套本体主要用来回答什么？",
+   "description": "你的达人名单里有 12 位达人、3 个平台（小红书 5 位、抖音 4 位、B站 3 位），报价合计 8.98 万元。先确认几件事，后面我按这个长出对象和指标。不确定的可以点「全部按推荐」。",
+   "form": {
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你名单里已经有平台、粉丝数、报价，加上合作记录就能直接算「花得值不值」，这是达人营销最常问的",
+      "default": "both",
+      "oneOf": [
+       {
+        "const": "cost_efficiency",
+        "title": "合作花得值不值",
+        "description": "只看效果：各平台达人的单次互动成本、千次曝光成本。需要再补一份合作记录（发布日期、曝光、互动、费用），否则算不出数"
+       },
+       {
+        "const": "roster",
+        "title": "达人库管理",
+        "description": "只看名单：12 位达人、3 个平台、粉丝数 2.35 万–41.8 万、报价 1500–19000 元，用现有这份表就能建起来"
+       },
+       {
+        "const": "both",
+        "title": "两者都要（先管达人库，再看合作效果）",
+        "description": "先用手上这份名单建「达人」（12 条），再加「合作」记录算成本效率；名单里报价合计 8.98 万元、平均 7483 元/位"
+       }
+      ]
+     },
+     "data_source": {
+      "type": "string",
+      "title": "达人数据现在在哪",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单先长成「达人」，之后要算互动成本还得有笔记/视频的互动数据，平台后台那部分我们在这个对话里接",
+      "default": "file_plus_platform",
+      "oneOf": [
+       {
+        "const": "file",
+        "title": "就是我们自己的表格",
+        "description": "只用这次上传的达人名单（12 行、5 列），建完就能查「谁粉丝最多、报价多少」"
+       },
+       {
+        "const": "file_plus_platform",
+        "title": "表格 + 平台后台",
+        "description": "名单建「达人」，小红书/抖音/B站的笔记、视频数据接进来算互动；现在名单里 3 个平台都有人，接上后能按平台比"
+       },
+       {
+        "const": "platform_only",
+        "title": "主要在平台后台",
+        "description": "以平台数据为准，表格只是临时整理；这样达人的报价、联系方式就没有来源，得另外补"
+       }
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你们合作的是国内平台，按北京时间看日报周报最不容易和平台后台对不上",
+      "default": "Asia/Shanghai",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国标准时间（Asia/Shanghai）",
+        "description": "按北京时间切「今天/上周/上个月」；小红书、抖音、B站 后台默认也是北京时间"
+       },
+       {
+        "const": "UTC",
+        "title": "UTC",
+        "description": "按世界标准时间切；和国内平台后台会差 8 小时，跨天的数据容易对不上"
+       }
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单里的报价是 1500–19000 这样的数，看着是人民币，和国内达人结算一致",
+      "default": "CNY",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "description": "报价按元算：12 位达人合计 8.98 万元，最贵的是橙子说美妆 19000 元"
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）",
+        "description": "报价按美元算：合计约 1.26 万美元；如果实际是人民币结算，金额会差约 7 倍"
+       }
+      ]
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的问题",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "这三个问题都能用手上的名单 + 一份合作记录回答，先按这个定指标",
+      "default": "cost",
+      "oneOf": [
+       {
+        "const": "cost",
+        "title": "哪个平台/达人合作最划算",
+        "description": "按平台比单次互动成本：需要合作记录里的互动数和费用，名单里 3 个平台各有 3–5 位达人可比"
+       },
+       {
+        "const": "roster",
+        "title": "达人库里谁粉丝多、报价多少",
+        "description": "用手上这份名单就能答：粉丝最多是橙子说美妆 41.8 万，报价最高也是她 19000 元"
+       },
+       {
+        "const": "budget",
+        "title": "预算怎么分给达人",
+        "description": "按报价和粉丝数排优先级：名单里 12 位合计 8.98 万元，可先按平台分组看"
+       }
+      ]
+     }
+    }
+   },
+   "submitLabel": "提交"
+  },
+  {
+   "title": "先定范围：这套本体主要用来回答什么？",
+   "description": "你的达人名单里有 12 位达人、3 个平台（小红书 5 位、抖音 4 位、B站 3 位），报价合计 8.98 万元。先确认几件事，后面我按这个长出对象和指标。不确定的可以点「全部按推荐」。",
+   "form": {
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你名单里已经有平台、粉丝数、报价，加上合作记录就能直接算「花得值不值」，这是达人营销最常问的",
+      "default": "both",
+      "oneOf": [
+       {
+        "const": "cost_efficiency",
+        "title": "合作花得值不值",
+        "description": "只看效果：各平台达人的单次互动成本、千次曝光成本。名单里 3 个平台各有 3–5 位达人可比，但还要补一份合作记录（发布日期、曝光、互动、费用）才算得出数"
+       },
+       {
+        "const": "roster",
+        "title": "达人库管理",
+        "description": "只看名单：12 位达人、3 个平台、粉丝数 2.35 万–41.8 万、报价 1500–19000 元，用现有这份表就能建起来"
+       },
+       {
+        "const": "both",
+        "title": "两者都要（先管达人库，再看合作效果）",
+        "description": "先用手上这份名单建「达人」（12 条），再加「合作」记录算成本效率；名单里报价合计 8.98 万元、平均 7483 元/位"
+       }
+      ]
+     },
+     "data_source": {
+      "type": "string",
+      "title": "达人数据现在在哪",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单先长成「达人」，之后要算互动成本还得有笔记/视频的互动数据，平台后台那部分我们在这个对话里接",
+      "default": "file_plus_platform",
+      "oneOf": [
+       {
+        "const": "file",
+        "title": "就是我们自己的表格",
+        "description": "只用这次上传的达人名单（12 行、5 列），建完就能查「谁粉丝最多、报价多少」；互动、曝光这类数就没有来源"
+       },
+       {
+        "const": "file_plus_platform",
+        "title": "表格 + 平台后台",
+        "description": "名单建「达人」（12 条），小红书/抖音/B站的笔记、视频数据接进来算互动；现在名单里 3 个平台都有人，接上后能按平台比"
+       },
+       {
+        "const": "platform_only",
+        "title": "主要在平台后台",
+        "description": "以平台数据为准，表格只是临时整理；这样 12 位达人的报价（合计 8.98 万元）和联系方式就没有来源，得另外补"
+       }
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你们合作的是国内平台，按北京时间看日报周报最不容易和平台后台对不上",
+      "default": "Asia/Shanghai",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国标准时间（Asia/Shanghai）",
+        "description": "按北京时间切「今天/上周/上个月」；小红书、抖音、B站 后台默认也是北京时间，12 位达人的合作日期不会跨天错位"
+       },
+       {
+        "const": "UTC",
+        "title": "UTC",
+        "description": "按世界标准时间切；和国内平台后台会差 8 小时，晚上发布的合作容易算到前一天"
+       }
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单里的报价是 1500–19000 这样的数，看着是人民币，和国内达人结算一致",
+      "default": "CNY",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "description": "报价按元算：12 位达人合计 8.98 万元，最贵的是橙子说美妆 19000 元"
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）",
+        "description": "报价按美元算：合计约 1.26 万美元；如果实际是人民币结算，金额会差约 7 倍"
+       }
+      ]
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的问题",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "这三个问题都能用手上的名单 + 一份合作记录回答，先按这个定指标",
+      "default": "cost",
+      "oneOf": [
+       {
+        "const": "cost",
+        "title": "哪个平台/达人合作最划算",
+        "description": "按平台比单次互动成本：需要合作记录里的互动数和费用，名单里 3 个平台各有 3–5 位达人可比"
+       },
+       {
+        "const": "roster",
+        "title": "达人库里谁粉丝多、报价多少",
+        "description": "用手上这份名单就能答：粉丝最多是橙子说美妆 41.8 万，报价最高也是她 19000 元"
+       },
+       {
+        "const": "budget",
+        "title": "预算怎么分给达人",
+        "description": "按报价和粉丝数排优先级：名单里 12 位合计 8.98 万元，可先按平台分组看"
+       }
+      ]
+     }
+    }
+   },
+   "submitLabel": "提交"
+  }
+ ]
+}

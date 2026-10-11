@@ -87,23 +87,34 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
-function badOptions(v: unknown): boolean {
-  if (v === undefined) return false;
-  return (
-    !Array.isArray(v) ||
-    !v.length ||
-    v.length > 50 ||
-    v.some(
-      (o) =>
-        !isObj(o) ||
-        typeof o.const !== "string" ||
-        (o.title !== undefined && !str(o.title, 200)) ||
-        (o.description !== undefined && !str(o.description, OPTION_DESCRIPTION_MAX)) ||
-        (o["x-kumi-recommended"] !== undefined && o["x-kumi-recommended"] !== true) ||
-        Object.keys(o).some((k) => !OPTION_KEYS.includes(k)),
-    )
-  );
+/**
+ * 选项的毛病（没有时 null）：写清是哪一题、第几个 / 哪个选项、哪个键，以及怎么改（参数 key、n、option、kw）。
+ * "x-kumi-recommended": false 当作没写（normalizeFormSchema 会去掉它）。
+ */
+function optionsProblem(v: unknown, key: string): FormError | null {
+  if (v === undefined) return null;
+  if (!Array.isArray(v) || !v.length || v.length > 50) return { message: msg("字段「{key}」的 oneOf 要是 1–50 个选项的数组，每个选项写成 {\"const\": \"值\", \"title\": \"显示名\"}"), params: { key } };
+  for (const [i, o] of v.entries()) {
+    const n = i + 1;
+    if (!isObj(o)) return { message: msg("字段「{key}」的第 {n} 个选项要写成 {\"const\": \"值\", \"title\": \"显示名\"}"), params: { key, n } };
+    if (typeof o.const !== "string" || !o.const) return { message: msg("字段「{key}」的第 {n} 个选项缺 const（选项的值，要是文字）"), params: { key, n } };
+    const option = typeof o.title === "string" && o.title ? o.title : o.const;
+    for (const k of Object.keys(o))
+      if (!OPTION_KEYS.includes(k)) return { message: msg("字段「{key}」的选项「{option}」不支持「{kw}」：选项只能有 const、title、description、x-kumi-image、x-kumi-recommended，去掉「{kw}」"), params: { key, option, kw: k } };
+    if (o.title !== undefined && !str(o.title, 200)) return { message: msg("字段「{key}」的选项「{option}」的 title 要是文字，最多 200 字"), params: { key, option } };
+    if (o.description !== undefined && !str(o.description, OPTION_DESCRIPTION_MAX)) return { message: msg("字段「{key}」的选项「{option}」的 description 要是文字，最多 {max} 字"), params: { key, option, max: OPTION_DESCRIPTION_MAX } };
+    const rec = o["x-kumi-recommended"];
+    if (rec !== undefined && rec !== true && rec !== false) return { message: msg("字段「{key}」的选项「{option}」的 x-kumi-recommended 只能写 true（推荐项），其他选项不写"), params: { key, option } };
+  }
+  return null;
 }
+/** 去掉 "x-kumi-recommended": false（当作没写） */
+const cleanOptions = (v: FormOption[] | undefined): FormOption[] | undefined =>
+  v?.map((o) => {
+    if ((o as Record<string, unknown>)["x-kumi-recommended"] !== false) return o;
+    const { "x-kumi-recommended": _r, ...rest } = o as Record<string, unknown>;
+    return rest as FormOption;
+  });
 const badEnum = (v: unknown) => v !== undefined && (!Array.isArray(v) || !v.length || v.length > 50 || v.some((x) => typeof x !== "string"));
 
 /** 选项（enum 或 oneOf）：值与显示名 */
@@ -143,7 +154,9 @@ export function normalizeFormSchema(raw: unknown): { ok: true; schema: FormSchem
     if ((f.title !== undefined && !str(f.title, 200)) || (f.description !== undefined && !str(f.description, 1000))) return fail(msg("字段「{key}」的标题或说明太长"), { key });
     if (f["x-kumi-reason"] !== undefined && !str(f["x-kumi-reason"], REASON_MAX)) return fail(msg("字段「{key}」的推荐理由太长（最多 {n} 个字）"), { key, n: REASON_MAX });
     if (type === "string") {
-      if (badEnum(f.enum) || badOptions(f.oneOf)) return fail(msg("字段「{key}」的选项不对"), { key });
+      if (badEnum(f.enum)) return fail(msg("字段「{key}」的 enum 要是 1–50 个文字的数组"), { key });
+      const op = optionsProblem(f.oneOf, key);
+      if (op) return { ok: false as const, error: op };
       if (f.format !== undefined && !["date", "date-time", "email", "uri"].includes(String(f.format))) return fail(msg("字段「{key}」的格式不支持"), { key });
       if (f["x-kumi-widget"] !== undefined && !["textarea", "choice"].includes(String(f["x-kumi-widget"]))) return fail(msg("字段「{key}」的控件不支持"), { key });
       if (f.pattern !== undefined) {
@@ -162,13 +175,16 @@ export function normalizeFormSchema(raw: unknown): { ok: true; schema: FormSchem
       if (f.default !== undefined && typeof f.default !== "boolean") return fail(msg("字段「{key}」的默认值类型不对"), { key });
     } else {
       const items = f.items;
-      if (!isObj(items) || Object.keys(items).some((k) => !["type", "enum", "oneOf"].includes(k)) || (items.type !== undefined && items.type !== "string") || !(items.enum || items.oneOf) || badEnum(items.enum) || badOptions(items.oneOf))
+      if (!isObj(items) || Object.keys(items).some((k) => !["type", "enum", "oneOf"].includes(k)) || (items.type !== undefined && items.type !== "string") || !(items.enum || items.oneOf) || badEnum(items.enum))
         return fail(msg("字段「{key}」的多选只支持一组文字选项"), { key });
+      const op = optionsProblem(items.oneOf, key);
+      if (op) return { ok: false as const, error: op };
       if (f.default !== undefined && (!Array.isArray(f.default) || f.default.some((x) => typeof x !== "string"))) return fail(msg("字段「{key}」的默认值类型不对"), { key });
     }
-    const rec = recommendedProblem(f as FormField);
-    if (rec) return fail(rec, { key });
-    properties[key] = f as FormField;
+    const field = (type === "string" && f.oneOf ? { ...f, oneOf: cleanOptions(f.oneOf as FormOption[]) } : type === "array" ? { ...f, items: { ...(f.items as object), ...((f.items as { oneOf?: FormOption[] }).oneOf ? { oneOf: cleanOptions((f.items as { oneOf: FormOption[] }).oneOf) } : {}) } } : f) as FormField;
+    const rec = recommendedProblem(field, key);
+    if (rec) return { ok: false as const, error: rec };
+    properties[key] = field;
   }
   const order = Array.isArray(raw["x-kumi-order"]) ? (raw["x-kumi-order"] as unknown[]).filter((k): k is string => typeof k === "string" && k in properties) : [];
   const keys = [...new Set([...order, ...Object.keys(properties)])];
@@ -188,18 +204,21 @@ export function normalizeFormSchema(raw: unknown): { ok: true; schema: FormSchem
   };
 }
 
-/** 推荐项不合规时的原因（源文案，参数 key）：单选最多一个且要同时是 default；多选的推荐项就是 default 那一组 */
-function recommendedProblem(f: FormField): string | null {
+/** 推荐项不合规时的原因（源文案与参数）：单选最多一个且要同时是 default；多选的推荐项就是 default 那一组 */
+function recommendedProblem(f: FormField, key: string): FormError | null {
   const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
-  const rec = (opts ?? []).filter((o) => o["x-kumi-recommended"] === true).map((o) => o.const);
+  const rec = (opts ?? []).filter((o) => o["x-kumi-recommended"] === true);
   if (!rec.length) return null;
+  const names = rec.map((o) => o.title || o.const);
   if (f.type === "string") {
-    if (rec.length > 1) return msg("字段「{key}」最多一个推荐项");
-    if (f.default !== rec[0]) return msg("字段「{key}」的推荐项要同时是默认值（default）");
+    if (rec.length > 1) return { message: msg("字段「{key}」最多一个推荐项（现在 {options} 都标了）：只在一个选项上写 \"x-kumi-recommended\": true"), params: { key, options: names.join("、") } };
+    if (f.default !== rec[0].const) return { message: msg("字段「{key}」的推荐项「{option}」要同时是默认值：把这题的 default 写成 \"{value}\""), params: { key, option: names[0], value: rec[0].const } };
     return null;
   }
   const def = f.type === "array" && Array.isArray(f.default) ? f.default : [];
-  if (def.length !== rec.length || rec.some((x) => !def.includes(x))) return msg("字段「{key}」的推荐项要同时是默认值（default）");
+  const consts = rec.map((o) => o.const);
+  if (def.length !== consts.length || consts.some((x) => !def.includes(x)))
+    return { message: msg("字段「{key}」的推荐项要同时是默认值：把这题的 default 写成 {value}"), params: { key, value: JSON.stringify(consts) } };
   return null;
 }
 

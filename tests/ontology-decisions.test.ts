@@ -34,7 +34,7 @@ test("开放式填空被拒（「请定义 ROAS」），改法写清要改成选
   const f: FormSchema = { ...good, properties: { ...good.properties, roas: { type: "string", title: "请定义 ROAS", "x-kumi-widget": "textarea" } } };
   const p = decisionFormProblems(f);
   assert.equal(p.length, 1);
-  assert.match(p[0].problem, /「请定义 ROAS」不是选择题/);
+  assert.match(p[0].problem, /「请定义 ROAS」（roas）不是选择题/);
   assert.match(p[0].fix, /选项的单选/);
   // 数字输入也算填空
   assert.match(problems({ ...good, properties: { n: { type: "number", title: "退款率" } } }).join(), /不是选择题/);
@@ -91,7 +91,7 @@ test("第 1 步定范围：选项可以没有数字，可以有一个可选的�
 test("给模型的错误：逐条写问题和改法", () => {
   const text = decisionProblemsText(decisionFormProblems({ ...good, properties: { roas: { type: "string", title: "请定义 ROAS" } } }));
   assert.match(text, /选择题规则/);
-  assert.match(text, /1\. 「请定义 ROAS」不是选择题。改法：/);
+  assert.match(text, /1\. 「请定义 ROAS」（roas）不是选择题。改法：/);
 });
 
 // ── 端到端：ask_user 在本体构建助手里按规则检查 ──
@@ -132,7 +132,7 @@ test("本体构建助手：开放式提问被退回（工具错误写改法）�
   const done = await app.waitRun(await start(builder.id));
   assert.equal(done.status, "completed");
   assert.match(seen, /选择题规则/);
-  assert.match(seen, /「请定义 ROAS」不是选择题/);
+  assert.match(seen, /「请定义 ROAS」（roas）不是选择题/);
   assert.ok(!done.actions.some((a: any) => a.kind === "question"), "没有向人提问");
 
   script = (i) => (i.toolResults.length ? { text: "收到" } : { calls: [{ id: "call_open2", name: "ask_user", args: open }] });

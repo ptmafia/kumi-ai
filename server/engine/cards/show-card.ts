@@ -19,7 +19,17 @@ export const MAX_CARDS_PER_RUN = 8;
 
 /** 每次运行已经展示了几张卡片（运行结束清掉） */
 const shown = new Map<string, number>();
-onRunFinished((e) => void shown.delete(e.runId));
+/** 这次运行里已经给用户看过本体变更清单卡片（save_ontology / propose_ontology_changes / show_ontology_changes）的运行 */
+const changesShown = new Set<string>();
+onRunFinished((e) => {
+  shown.delete(e.runId);
+  changesShown.delete(e.runId);
+});
+/** 本体变更清单卡片展示过了：之后同一次运行里不再接受 checklist 卡片（模型常把同一批变更再做成「采纳 / 忽略」清单，真实模型走查 8） */
+export const markChangesCardShown = (runId: string) => {
+  if (runId) changesShown.add(runId);
+};
+export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户看过了（可以逐条看、发起评审）：不要再用 show_card 把这些变更做成「采纳 / 忽略」清单，用一两句话说明就行。";
 
 const params = Type.Object({
   type: Type.Union(SHOW_CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
@@ -82,6 +92,8 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       context.abortSignal?.throwIfAborted();
       const parsed = parseCardSpec(raw);
       if (!parsed.ok) throw new Error(`卡片参数不对：${parsed.error}`);
+      // i18n-ignore：给模型看的工具错误
+      if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId)) throw new Error(DUPLICATE_CHANGES_CARD);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);

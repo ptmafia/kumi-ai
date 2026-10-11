@@ -302,11 +302,18 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (!t.owner) continue;
     const p0 = `${typePath(t.name)}.owner`;
     const o = t.owner;
-    if (!o.property && !o.from && !o.rules?.length) add("owner_empty", p0, msg("类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则"), { type: t.title || t.name });
+    if (!o.property && !o.byName && !o.from && !o.rules?.length) add("owner_empty", p0, msg("类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则"), { type: t.title || t.name });
     if (o.property) {
       const p = propsOf(t).find((x) => x.name === o.property && !x.retired);
       if (!p) add("unknown_prop", `${p0}.property`, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: o.property });
+      else if (p.type === "text" || p.type === "email") add("owner_property_type", `${p0}.property`, msg("「{name}」是文字，不是成员：值是成员的姓名或邮箱时，改用按姓名对应成员（byName）"), { name: p.title || p.name });
       else if (p.type !== "user") add("owner_property_type", `${p0}.property`, msg("负责人看的「{name}」要是成员类型的属性"), { name: p.title || p.name });
+    }
+    // 按姓名对应成员（真实模型走查 11 严重 8：店长是文本列）：要是文字或邮箱属性
+    if (o.byName) {
+      const p = propsOf(t).find((x) => x.name === o.byName && !x.retired);
+      if (!p) add("unknown_prop", `${p0}.byName`, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: o.byName });
+      else if (p.type !== "text" && p.type !== "email") add("owner_by_name_type", `${p0}.byName`, msg("按姓名对应成员要看文字或邮箱属性，「{name}」不是"), { name: p.title || p.name });
     }
     if (o.from) ownerFrom(t, o.from, `${p0}.from`);
     (o.rules ?? []).forEach((r, i) => {

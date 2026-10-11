@@ -2186,5 +2186,23 @@ const dict: Record<string, string> = {
   "这个 Agent 已经选了 {n} 个本体动作，到上限了：先在 Agent 编辑页去掉不用的": "This agent already has {n} ontology actions, which is the limit. Remove ones you don't use on the agent's edit page first",
   "补上后，本体动作「{actions}」就能改 {platform} 里的设置": "Once added, the ontology actions \"{actions}\" can change settings in {platform}",
   "让本体动作能改 {platform} 里的设置": "Let ontology actions change settings in {platform}",
+  // ── P1 N2：负责人 ──
+  "owner::{prop}以「{prefix}」开头的{type} → 负责人 {user}": "{type} whose {prop} starts with “{prefix}” → owner {user}",
+  "owner::{prop}以「{prefix}」开头的 {n} 个{type} → 负责人 {user}": "{n} {type} whose {prop} starts with “{prefix}” → owner {user}",
+  "owner::{prop}符合「{regex}」的{type} → 负责人 {user}": "{type} whose {prop} matches “{regex}” → owner {user}",
+  "owner::{prop}符合「{regex}」的 {n} 个{type} → 负责人 {user}": "{n} {type} whose {prop} matches “{regex}” → owner {user}",
+  "owner::{prop}以「{prefix}」开头、并且符合「{regex}」的{type} → 负责人 {user}": "{type} whose {prop} starts with “{prefix}” and matches “{regex}” → owner {user}",
+  "owner::{prop}以「{prefix}」开头、并且符合「{regex}」的 {n} 个{type} → 负责人 {user}": "{n} {type} whose {prop} starts with “{prefix}” and matches “{regex}” → owner {user}",
+  "owner::满足条件的{type} → 负责人 {user}": "{type} that meet the condition → owner {user}",
+  "owner::满足条件的 {n} 个{type} → 负责人 {user}": "{n} {type} that meet the condition → owner {user}",
+  "owner::看「{prop}」这一项": "Set by the “{prop}” field",
+  "owner::跟着所属{peer}的负责人": "Follows the owner of its {peer}",
+  "owner::没填时跟着所属{peer}的负责人": "If empty, follows the owner of its {peer}",
+  "owner::还没有负责人时：{rule}": "If there's still no owner: {rule}",
+  "负责人看的「{name}」要是成员类型的属性": "The owner field \"{name}\" must be a member-type property",
+  "类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则": "The owner of \"{type}\" needs at least one way to be set: a field, who to follow, or rules",
+  "负责人规则至少要写一个条件：开头是什么，或者符合什么写法": "An owner rule needs at least one condition: what it starts with, or a pattern it matches",
+  "负责人只能跟着唯一的另一端走：从「{type}」看，关系「{name}」对过去不止一个": "The owner can only follow a single related object: from \"{type}\", the relationship \"{name}\" leads to more than one",
+  "「{peer}」还没有负责人，「{type}」不能跟着它": "\"{peer}\" has no owner yet, so \"{type}\" can't follow it",
 };
 export default dict;

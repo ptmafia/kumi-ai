@@ -19,7 +19,7 @@ import { keepNumberWithUnit, LOCALE_TAG, msg, translate, type Locale, type Param
 import { tryParseExpr, type Expr } from "./expr.ts";
 import { PLATFORM_LABELS } from "./labels.ts";
 import { sourcePlatform } from "./standard-actions.ts";
-import { isMetricReuse, metricKey, SEGMENT_DEFAULT_WINDOW, type ConstraintDef, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type Platform, type PropertyDef, type SegmentDef } from "./types.ts";
+import { isMetricReuse, metricKey, OWNER_FROM, SEGMENT_DEFAULT_WINDOW, type ConstraintDef, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OwnerRuleDef, type Platform, type PropertyDef, type SegmentDef } from "./types.ts";
 
 // ── 语言 ──
 
@@ -738,7 +738,7 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     return say(e.op === "&&" ? P(msg("segment::{a}，并且{b}"), { a, b }) : P(msg("segment::{a}，或者{b}"), { a, b }));
   }
   // 负责人：owner == me() / owner == null
-  if (e.k === "bin" && e.op === "==" && ((e.l.k === "prop" && e.l.name === "owner") || (e.r.k === "prop" && e.r.name === "owner")) && !ty?.properties.some((p) => p.name === "owner")) {
+  if (e.k === "bin" && e.op === "==" && ((e.l.k === "prop" && e.l.name === "owner") || (e.r.k === "prop" && e.r.name === "owner")) && (!ty?.properties.some((p) => p.name === "owner") || ty.owner?.property === "owner")) {
     const other = e.l.k === "prop" && e.l.name === "owner" ? e.r : e.l;
     if (other.k === "call" && other.fn === "me") return t("segment::由我负责");
     if (isNull(other)) return t("segment::还没有负责人");
@@ -891,4 +891,59 @@ export function readKnobs(original: string, knobs: Pick<SegmentKnob, "pos" | "le
     prevEnd = k.pos + k.len;
   }
   return original.slice(prevEnd) === current.slice(prevEnd + shift) ? out : null;
+}
+
+// ── 负责人（P1 N2）：规则与「负责人怎么定」写成句子 ──
+
+const OWNER_RULE: Record<"prefix" | "regex" | "both" | "where", [string, string]> = {
+  prefix: [msg("owner::{prop}以「{prefix}」开头的{type} → 负责人 {user}"), msg("owner::{prop}以「{prefix}」开头的 {n} 个{type} → 负责人 {user}")],
+  regex: [msg("owner::{prop}符合「{regex}」的{type} → 负责人 {user}"), msg("owner::{prop}符合「{regex}」的 {n} 个{type} → 负责人 {user}")],
+  both: [msg("owner::{prop}以「{prefix}」开头、并且符合「{regex}」的{type} → 负责人 {user}"), msg("owner::{prop}以「{prefix}」开头、并且符合「{regex}」的 {n} 个{type} → 负责人 {user}")],
+  where: [msg("owner::满足条件的{type} → 负责人 {user}"), msg("owner::满足条件的 {n} 个{type} → 负责人 {user}")],
+};
+
+/**
+ * 一条负责人规则：「名称以「JP_」开头的 12 个广告活动 → 负责人 Yuki」（count 不给时不写数量）。
+ * type、prop、user 是业务名（类型标题、属性标题、成员名字）。
+ */
+export function ownerRuleSentence(rule: Pick<OwnerRuleDef, "match">, o: { type: string; prop: string; user: string; count?: number }): Phrase {
+  const m = rule.match;
+  const kind = m.prefix && m.regex ? "both" : m.prefix ? "prefix" : m.regex ? "regex" : "where";
+  const params: Record<string, string | number> = { type: o.type, prop: o.prop, user: o.user };
+  if (m.prefix) params.prefix = m.prefix;
+  if (m.regex) params.regex = m.regex;
+  if (o.count !== undefined) params.n = fmtNum(o.count);
+  return P(OWNER_RULE[kind][o.count === undefined ? 0 : 1], params);
+}
+
+/** owner.from 指向的关系与对端类型（只走一跳）；认不出返回 null */
+export function ownerFromPeer(ty: Pick<ObjectTypeDef, "name" | "owner">, cat: ReadableCatalog): { link: LinkDef; peer: ObjectTypeDef | null; out: boolean } | null {
+  const name = ty.owner?.from ? OWNER_FROM.exec(ty.owner.from)?.[1] : undefined;
+  if (!name) return null;
+  const l = cat.def.links.find((x) => x.name === name || x.name.endsWith(`.${name}`)) ?? cat.core?.links.find((x) => x.name === name);
+  if (!l) return null;
+  const out = l.from === ty.name || l.from.endsWith(`.${ty.name}`) || ty.name.endsWith(`.${l.from}`);
+  return { link: l, peer: typeDefOf(cat.def, cat.core, out ? l.to : l.from), out };
+}
+
+/**
+ * 类型的负责人怎么定，按取值顺序（单个对象手动指定的不在这里）：
+ * 「看「负责人」这一项」→「（没填时）跟着所属营销活动的负责人」→「（还没有负责人时：）名称以 JP_ 开头的广告活动 → 负责人 Yuki」。
+ * 类型没配负责人时返回空数组。userName：成员 id → 名字。
+ */
+export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName: (id: string) => string): Phrase[] {
+  const o = ty.owner;
+  if (!o) return [];
+  const out: Phrase[] = [];
+  if (o.property) out.push(P(msg("owner::看「{prop}」这一项"), { prop: ty.properties.find((p) => p.name === o.property)?.title || o.property }));
+  if (o.from) {
+    const r = ownerFromPeer(ty, cat);
+    const peer = r?.peer?.title || r?.peer?.name || o.from;
+    out.push(P(out.length ? msg("owner::没填时跟着所属{peer}的负责人") : msg("owner::跟着所属{peer}的负责人"), { peer }));
+  }
+  for (const r of o.rules ?? []) {
+    const rule = ownerRuleSentence(r, { type: ty.title || ty.name, prop: ty.properties.find((p) => p.name === r.match.property)?.title || r.match.property, user: userName(r.user) });
+    out.push(out.length ? P(msg("owner::还没有负责人时：{rule}"), { rule: say(rule) }) : rule);
+  }
+  return out;
 }

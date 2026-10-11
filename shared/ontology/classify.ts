@@ -11,7 +11,7 @@
 import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
 import { parseName } from "./names.ts";
-import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
+import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, OwnerDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
 
 export const AUTO_DESCRIPTION_MAX = 300;
 
@@ -82,7 +82,22 @@ export function touchesPii(c: ChangeOp): boolean {
 }
 
 /** 必须评审：指标、身份、分组、动作，以及涉及个人信息的；分群只有改、删要评审（新增确认即生效，P1 N1） */
-export const mustReview = (c: ChangeOp) => (c.kind === "segment" ? c.op !== "add" : ["metric", "identity", "grouping", "action"].includes(c.group)) || touchesPii(c);
+export const mustReview = (c: ChangeOp) => (c.kind === "segment" ? c.op !== "add" : c.kind === "owner" ? !ownerOnlyAdds(c) : ["metric", "identity", "grouping", "action"].includes(c.group)) || touchesPii(c);
+
+/**
+ * 负责人（P1 N2）只新增：第一次给类型配负责人，或者只在规则末尾追加（属性、继承、已有规则都没变）。
+ * 只影响通知发给谁和「我负责的」，不改口径 → 确认即生效；改、删要评审。
+ */
+export function ownerOnlyAdds(c: Pick<ChangeOp, "kind" | "op" | "value" | "before">): boolean {
+  if (c.kind !== "owner" || c.op === "remove") return false;
+  if (c.op === "add" || !c.before) return true;
+  const a = c.before as OwnerDef;
+  const b = (c.value ?? {}) as OwnerDef;
+  if ((a.property ?? null) !== (b.property ?? null) || (a.from ?? null) !== (b.from ?? null)) return false;
+  const ar = a.rules ?? [];
+  const br = b.rules ?? [];
+  return br.length > ar.length && ar.every((r, i) => JSON.stringify(r) === JSON.stringify(br[i]));
+}
 
 /** 分类的附加信息：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审） */
 export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean };
@@ -109,6 +124,8 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
   if (c.op === "remove") return "review";
   // 分群（P1 N1）：新增只加不改口径，确认即生效；改、删会影响用到它的自动规则和应用，要评审
   if (c.kind === "segment") return c.op === "add" ? "auto" : "review";
+  // 负责人（P1 N2）：新增负责人、只追加规则 → 确认即生效；改、删要评审
+  if (c.kind === "owner") return ownerOnlyAdds(c) ? "auto" : "review";
   if (mustReview(c)) return "review";
 
   // ── auto ──

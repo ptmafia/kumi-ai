@@ -2186,5 +2186,23 @@ const dict: Record<string, string> = {
   "这个 Agent 已经选了 {n} 个本体动作，到上限了：先在 Agent 编辑页去掉不用的": "このエージェントはすでにオントロジーのアクションを {n} 個選んでおり、上限です。先にエージェントの編集ページで使わないものを外してください",
   "补上后，本体动作「{actions}」就能改 {platform} 里的设置": "追加すると、オントロジーのアクション「{actions}」で {platform} の設定を変更できます",
   "让本体动作能改 {platform} 里的设置": "オントロジーのアクションで {platform} の設定を変更できるようにする",
+  // ── P1 N2：负责人 ──
+  "owner::{prop}以「{prefix}」开头的{type} → 负责人 {user}": "{prop}が「{prefix}」で始まる{type} → 担当者 {user}",
+  "owner::{prop}以「{prefix}」开头的 {n} 个{type} → 负责人 {user}": "{prop}が「{prefix}」で始まる{type} {n} 件 → 担当者 {user}",
+  "owner::{prop}符合「{regex}」的{type} → 负责人 {user}": "{prop}が「{regex}」に一致する{type} → 担当者 {user}",
+  "owner::{prop}符合「{regex}」的 {n} 个{type} → 负责人 {user}": "{prop}が「{regex}」に一致する{type} {n} 件 → 担当者 {user}",
+  "owner::{prop}以「{prefix}」开头、并且符合「{regex}」的{type} → 负责人 {user}": "{prop}が「{prefix}」で始まり「{regex}」に一致する{type} → 担当者 {user}",
+  "owner::{prop}以「{prefix}」开头、并且符合「{regex}」的 {n} 个{type} → 负责人 {user}": "{prop}が「{prefix}」で始まり「{regex}」に一致する{type} {n} 件 → 担当者 {user}",
+  "owner::满足条件的{type} → 负责人 {user}": "条件を満たす{type} → 担当者 {user}",
+  "owner::满足条件的 {n} 个{type} → 负责人 {user}": "条件を満たす{type} {n} 件 → 担当者 {user}",
+  "owner::看「{prop}」这一项": "「{prop}」の項目で決まる",
+  "owner::跟着所属{peer}的负责人": "所属する{peer}の担当者に従う",
+  "owner::没填时跟着所属{peer}的负责人": "空欄のときは所属する{peer}の担当者に従う",
+  "owner::还没有负责人时：{rule}": "担当者がまだいない場合：{rule}",
+  "负责人看的「{name}」要是成员类型的属性": "担当者を決める「{name}」はメンバー型の属性にしてください",
+  "类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则": "「{type}」の担当者は、項目・従う相手・ルールのいずれかで決めてください",
+  "负责人规则至少要写一个条件：开头是什么，或者符合什么写法": "担当者ルールには少なくとも 1 つ条件が必要です：何で始まるか、どの書き方に一致するか",
+  "负责人只能跟着唯一的另一端走：从「{type}」看，关系「{name}」对过去不止一个": "担当者は相手が 1 つに決まる関係にしか従えません：「{type}」から見ると、関係「{name}」の相手は複数あります",
+  "「{peer}」还没有负责人，「{type}」不能跟着它": "「{peer}」にはまだ担当者がいないため、「{type}」は従えません",
 };
 export default dict;

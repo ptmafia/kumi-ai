@@ -286,6 +286,41 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     }
   }
 
+  // ── 负责人（P1 §A.2，N2）：属性要是成员类型；继承只走一跳、只走 many_to_one，对端要有负责人；规则同分组规则的写法 ──
+  for (const t of def.types) {
+    if (!t.owner) continue;
+    const p0 = `${typePath(t.name)}.owner`;
+    const o = t.owner;
+    if (!o.property && !o.from && !o.rules?.length) add("owner_empty", p0, msg("类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则"), { type: t.title || t.name });
+    if (o.property) {
+      const p = propsOf(t).find((x) => x.name === o.property && !x.retired);
+      if (!p) add("unknown_prop", `${p0}.property`, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: o.property });
+      else if (p.type !== "user") add("owner_property_type", `${p0}.property`, msg("负责人看的「{name}」要是成员类型的属性"), { name: p.title || p.name });
+    }
+    if (o.from) ownerFrom(t, o.from, `${p0}.from`);
+    (o.rules ?? []).forEach((r, i) => {
+      const pr = `${p0}.rules.${i}`;
+      if (!hasProp(t, r.match.property)) add("unknown_prop", pr, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: r.match.property });
+      if (!r.match.prefix?.trim() && !r.match.regex?.trim() && !r.match.where?.trim()) add("owner_rule_empty", pr, msg("负责人规则至少要写一个条件：开头是什么，或者符合什么写法"));
+      if (r.match.regex && regexProblem(r.match.regex)) add("pattern_bad", pr, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找、嵌套量词）"), { name: r.match.regex.slice(0, 60) });
+      checkExpr(r.match.where, `${pr}.where`, { props: propTypes(t) }, "boolean");
+    });
+  }
+
+  /** owner.from = "link.<关系>.owner"：关系存在、从这个类型看是多对一（或一对一），对端类型配了负责人 */
+  function ownerFrom(t: ObjectTypeDef, from: string, path: string) {
+    const name = /^link\.(.+)\.owner$/.exec(from)?.[1] ?? "";
+    const l = def.links.find((x) => scopedName(layer, slug, x.name) === scopedName(layer, slug, name)) ?? opts.core?.links.find((x) => x.name === name);
+    if (!l) return add("unknown_link", path, msg("找不到关系「{name}」"), { name });
+    const fromType = typeOf(l.from)?.name;
+    const toType = typeOf(l.to)?.name;
+    const out = fromType === t.name && (l.cardinality === "many_to_one" || l.cardinality === "one_to_one");
+    const inn = toType === t.name && (l.cardinality === "one_to_many" || l.cardinality === "one_to_one");
+    if (!out && !inn) return add("owner_from_direction", path, msg("负责人只能跟着唯一的另一端走：从「{type}」看，关系「{name}」对过去不止一个"), { type: t.title || t.name, name: l.title || l.name });
+    const peer = typeOf(out ? l.to : l.from);
+    if (peer && !peer.owner) add("owner_from_peer", path, msg("「{peer}」还没有负责人，「{type}」不能跟着它"), { peer: peer.title || peer.name, type: t.title || t.name });
+  }
+
   // ── 度量与指标 ──
   checkDuplicates(def.measures.map((m) => m.name), "measures");
   for (const m of def.measures) {

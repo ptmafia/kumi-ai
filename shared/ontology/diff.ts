@@ -81,7 +81,7 @@ const omit = <T extends object, K extends keyof T>(o: T, keys: K[]): Omit<T, K> 
 const propValue = (p: PropertyDef) => omit(p, ["slot"]);
 const propShell = (p: PropertyDef) => omit(p, ["slot", "synonyms", "description"]);
 const typeValue = (t: ObjectTypeDef): ObjectTypeDef => ({ ...omit(t, ["uniqueSlots"]), properties: t.properties.map(propValue) });
-const typeShell = (t: ObjectTypeDef) => omit(t, ["properties", "sources", "synonyms", "description", "uniqueSlots"]);
+const typeShell = (t: ObjectTypeDef) => omit(t, ["properties", "sources", "synonyms", "description", "uniqueSlots", "owner"]);
 const metricValue = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability"]));
 const metricShell = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability", "synonyms"]));
 const identityKey = (r: Record<string, unknown>, i: number) => (typeof r.name === "string" && r.name ? r.name : `#${i}`);
@@ -129,6 +129,8 @@ export function diffDefs(from: OntologyDef | null, to: OntologyDef): ChangeOp[] 
       continue;
     }
     if (!sameJson(typeShell(prev), typeShell(t))) out.push(make("update", "type", t.name, { value: typeShell(t), before: typeShell(prev) }));
+    // 负责人（P1 N2）：类型上的 owner 单独一条（type、name 都是类型名）
+    if (!sameJson(prev.owner ?? null, t.owner ?? null)) out.push(make(!prev.owner ? "add" : !t.owner ? "remove" : "update", "owner", t.name, { type: t.name, value: t.owner, before: prev.owner }));
     const fromProps = new Map(prev.properties.map((p) => [p.name, p]));
     const toProps = new Set(t.properties.map((p) => p.name));
     for (const p of t.properties) {
@@ -225,7 +227,7 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
         else if (c.op === "add") upsert(d.types, (t) => t.name, c.name, v as ObjectTypeDef);
         else {
           const t = needType(c, c.name);
-          const keep = { properties: t.properties, sources: t.sources, synonyms: t.synonyms, description: t.description, uniqueSlots: t.uniqueSlots };
+          const keep = { properties: t.properties, sources: t.sources, synonyms: t.synonyms, description: t.description, uniqueSlots: t.uniqueSlots, owner: v && typeof v === "object" && Object.hasOwn(v, "owner") ? (v as ObjectTypeDef).owner : t.owner };
           const next = { ...(v as ObjectTypeDef), ...keep } as ObjectTypeDef;
           for (const k of Object.keys(keep) as (keyof typeof keep)[]) if (next[k] === undefined) delete next[k];
           upsert(d.types, (x) => x.name, c.name, next);
@@ -354,6 +356,11 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
         if (!Object.keys(ext).length) delete d.extends;
         break;
       }
+      case "owner": {
+        const t = needType(c, c.type ?? c.name);
+        setOpt(t, "owner", c.op === "remove" ? undefined : (v as ObjectTypeDef["owner"]), (x) => !x);
+        break;
+      }
       case "setting":
         // 设置不在定义里：由 applySettingChanges 处理
         break;
@@ -418,7 +425,7 @@ export function splitCoreChanges(cs: ChangeOp[], coreDef: OntologyDef | null): {
     let isCore = false;
     if (c.kind === "source" || c.kind === "identityRule") isCore = true;
     else if (c.kind === "type") isCore = coreTypes.has(c.name) || (c.op === "add" && (c.value as ObjectTypeDef | undefined)?.origin === "source");
-    else if (c.kind === "property") isCore = coreTypes.has(c.type ?? "");
+    else if (c.kind === "property" || c.kind === "owner") isCore = coreTypes.has(c.type ?? c.name);
     else if (c.kind === "synonym" || c.kind === "description") {
       const o = parseOwner(c.name);
       isCore = !!o && ((o.kind !== "def" && o.kind !== "metric" && coreTypes.has(o.type)) || (o.kind === "metric" && (coreDef?.metrics ?? []).some((m) => !isMetricReuse(m) && m.name === o.metric)));

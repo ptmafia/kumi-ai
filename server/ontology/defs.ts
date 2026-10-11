@@ -133,9 +133,27 @@ export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<A
   return row!.deletedAt ? null : metaOf(row!);
 }
 
-/** :id → 资产 id（core 别名按需自动建核心） */
+/** 本体资产 id 的样子（ontology_ 开头）；别的写法按名字、标识找 */
+const ONTOLOGY_ID = /^ontology_[A-Za-z0-9]+$/;
+
+/**
+ * 按名字或场景标识找本体（看得到的里面找；走查 11 严重 2：构建助手用名字、标识读场景都报「找不到资产」）。
+ * 对上不止一个时 400 列出候选（名字 + 标识 + id），一个也没有时 404 列出现有的本体。
+ */
+async function ontologyIdByName(ctx: Context, ref: string, locale: Locale): Promise<string> {
+  const want = ref.trim().toLowerCase();
+  const l = await listOntologies(ctx, locale);
+  const all = [...(l.core ? [l.core] : []), ...l.scenarios];
+  const hits = all.filter((x) => x.slug.toLowerCase() === want || x.name.trim().toLowerCase() === want);
+  const line = (xs: typeof all) => xs.map((x) => `${x.name}（${x.layer === "core" ? CORE_REF : x.slug}，${x.id}）`).join("、");
+  if (hits.length === 1) return hits[0].id;
+  if (hits.length > 1) fail(400, "「{ref}」对上了不止一个本体：{list}。用 id 指定", { ref: ref.slice(0, 80), list: line(hits) }, { code: "ambiguous_ontology" });
+  fail(404, "找不到本体「{ref}」。现有本体：{list}（可以写 id、名字或标识）", { ref: ref.slice(0, 80), list: line(all) || "—" }, { code: "not_found" });
+}
+
+/** :id → 资产 id（core 别名按需自动建核心；名字、场景标识也认） */
 export async function resolveOntologyId(ctx: Context, ref: string, locale: Locale = "zh"): Promise<string> {
-  if (ref !== CORE_REF) return ref;
+  if (ref !== CORE_REF) return ONTOLOGY_ID.test(ref) ? ref : ontologyIdByName(ctx, ref, locale);
   const core = await ensureCore(ctx, locale);
   if (!core) fail(404, "共享核心在回收站里：先恢复，或彻底删除后再重新开始");
   return core!.id;

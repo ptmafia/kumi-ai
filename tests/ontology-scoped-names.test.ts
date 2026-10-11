@@ -204,3 +204,13 @@ test("写错名字时退回文案给出正确写法", async () => {
   assert.equal(bad.ok, false);
   if (!bad.ok) assert.match(bad.refusal, /能用的指标：.*mp\.order_amount_total_metric（订单金额合计）/, bad.refusal);
 });
+
+test("按名字、场景标识读本体（构建助手 get_ontology 同一个入口）；重名时列出候选，找不到时列出现有的", async () => {
+  assert.equal((await getOntology(owner, "会员积分")).id, sc.id);
+  assert.equal((await getOntology(owner, "mp")).id, sc.id);
+  assert.equal((await getOntology(owner, sc.id)).id, sc.id);
+  const twin = await createScenario(owner, { name: "会员积分", slug: "mp_two" });
+  await assert.rejects(getOntology(owner, "会员积分"), (e: any) => e.status === 400 && /（mp_two，/.test(e.params?.list) && /（mp，/.test(e.params?.list));
+  assert.equal((await getOntology(owner, "mp_two")).id, twin.id);
+  await assert.rejects(getOntology(owner, "没有这个"), (e: any) => e.status === 404 && /会员积分/.test(e.params?.list));
+});

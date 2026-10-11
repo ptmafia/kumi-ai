@@ -265,8 +265,8 @@ async function readReportFile(t: ToolContext, id: string): Promise<{ name: strin
 
 // ---------------------------------------------------------------- 参数
 
-const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
-const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心" }));
+const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 共享核心" }));
+const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 这个对话建的场景，没有场景就是共享核心" }));
 const platformParam = Type.Union(
   (Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]).map((p) => Type.Literal(p)),
   { description: "平台：meta / google_ads / shopify / ga4" },

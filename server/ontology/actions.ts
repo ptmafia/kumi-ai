@@ -1,6 +1,7 @@
 // 本体的动作（设计 §1.6；计划 M1-8、P1 N3）：Agent 通过 onto_<动作名> 工具执行。内部动作只能改人工维护（native）的类型；
 // 集成动作（kind = integration）经集成改平台设置，可以作用在来源类型上，计划与调用在 action-integration.ts。
-// - planAction：读对象最新值 → 参数套进 effects → 前置条件 → 规范化 → 约束（error 拦下、warn 标出）→ 关系的基数与两端约束 → 强制确认条件。
+// - planAction：读对象最新值 → 参数套进 effects → 前置条件 → 规范化 → 约束（error 拦下、warn 标出）→ 关系的基数与两端约束 → 强制确认条件
+//   → 先请别人评审的条件（review.when，P1 N4：工具改为提交评审，见 action-review.ts）。
 //   预览（action-preview.ts）和执行都用它；执行前重跑一遍（修改后执行改了参数也会重新检查）。
 // - executeAction：在一个事务里写实例、关系、版本记录（版本 origin = action，diff 带动作名与确认记录 id），审计 ontology.action。
 //   失败整体回滚；update 带 expectedVersion（计划时读到的版本），被别人改过就 409。
@@ -56,6 +57,8 @@ export type ActionPlan = {
   warnings: ActionIssue[];
   /** approval.when 为真：这次必须由人确认（自动运行、免确认名单都不跳过） */
   forcedNote?: string;
+  /** review.when 为真（P1 N4）：这次要先请别人评审，通过后由服务端以发起人身份执行；reviewers 是定义里的写法（成员 / 邮箱 / role:…） */
+  review?: { note: string; reviewers: string[] };
   /** 场景动作：写场景扩展属性用的场景标识 */
   scenario: string | null;
   /** 写入用：create 是完整的值，update 是改动 */
@@ -256,11 +259,12 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
     await planLinks(ctx, rt, cat, t, l, a.op as "link" | "unlink", plan, args, o.signal);
   }
 
-  // 4. 强制确认
+  // 4. 强制确认；先请别人评审
   if (a.approval?.when && !errors.length) {
     const self = plan.after ?? before ?? {};
     if (holds(a.approval.when, { self, params, object: before, timezone })) plan.forcedNote = a.approval.note;
   }
+  if (a.review?.when && !errors.length && holds(a.review.when, { self: plan.after ?? before ?? {}, params, object: before, timezone })) plan.review = { note: a.review.note, reviewers: [...a.review.reviewers] };
   return plan;
 }
 
@@ -331,6 +335,7 @@ async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: Runti
   if (bound.ref && (await recentUnknown(ctx, oid, a.name)))
     warnings.push({ code: "recent_unknown", message: msg("10 分钟内对「{title}」执行过同一个动作，结果不明：请先到 {platform} 核对，确认没有改过再执行"), params: { title: plan.object.title, platform: platformName(bound.ref.platform) } });
   if (a.approval?.when && !errors.length && holds(a.approval.when, { self: plan.after ?? before, params, object: before, timezone })) plan.forcedNote = a.approval.note;
+  if (a.review?.when && !errors.length && holds(a.review.when, { self: plan.after ?? before, params, object: before, timezone })) plan.review = { note: a.review.note, reviewers: [...a.review.reviewers] };
   return plan;
 }
 
@@ -463,7 +468,7 @@ export type ActionOutcome = {
 };
 
 /** executeAction 的选项：via = 谁发起的（agent / automation:<id> / app:<ref> / review:<id>）；record = 记录模式，只计划不执行 */
-export type ExecuteOptions = { actionId: string; via?: string; record?: boolean; signal?: AbortSignal };
+export type ExecuteOptions = { actionId: string; via?: string; record?: boolean; signal?: AbortSignal; /** 并进审计 ontology.action 的字段（评审通过后执行：评审单与评审人） */ audit?: Record<string, unknown> };
 
 const shortValue = (v: unknown) => {
   const s = typeof v === "string" ? v : JSON.stringify(v ?? null);
@@ -518,6 +523,7 @@ export async function executeAction(ctx: Context, rt: OntologyRuntime, a: Runtim
           params: Object.fromEntries(Object.entries(isObj(args.params) ? args.params : {}).map(([k, v]) => [k, shortValue(v)])),
           result: { changes: plan.changes.map((c) => c.property), linksAdded: plan.linksAdded.length, linksRemoved: plan.linksRemoved.length },
           via: o.via ?? "agent",
+          ...(o.audit ?? {}),
         });
       },
       { serializable: a.op === "link" || a.op === "unlink" },
@@ -548,6 +554,7 @@ async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeA
     actionId: o.actionId,
     params: auditParams(args),
     via: o.via ?? "agent",
+    ...(o.audit ?? {}),
     integration: { id: ref.integrationId, action: ref.action, standard: ref.standard, status: r.status, ms: r.ms, ...(unknown ? { unknown: true } : {}) },
     ok: r.ok,
   };

@@ -10,7 +10,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> } };
   createdAt: number;
   read: boolean;
 };
@@ -62,17 +62,34 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       return actor ? t("{actor} 评审了「{name}」", { actor, name }) : t("有人评审了「{name}」", { name });
     case "review_closed":
       if (n.data.reason === "cancelled") return actor ? t("{actor} 撤销了评审「{name}」", { actor, name }) : t("评审「{name}」已撤销", { name });
+      // 本体动作的主管评审（P1 N4）：通过后执行的结果
+      if (n.data.outcome === "done") return t("评审「{name}」已通过，已执行", { name });
+      if (n.data.outcome === "unknown") return t("评审「{name}」已通过，执行结果不明：请到平台核对", { name });
+      if (n.data.outcome === "failed") return t("评审「{name}」已通过，但执行失败", { name });
+      if (n.data.outcome === "skipped") return t("评审「{name}」已通过，但情况变了，没有执行", { name });
+      if (n.data.outcome === "rejected" && n.data.reason !== "expired") return t("评审「{name}」没有通过，没有执行", { name });
       if (n.data.reason === "expired") return t("评审「{name}」已到截止时间", { name });
       return t("评审「{name}」已结束", { name });
     case "ontology_auto_apply":
       // 本体自动应用了只新增的变更（计划 M2-7）：点开去本体概览，能看到改了什么、能撤销
       return count === 1 ? t("「{name}」自动应用了 1 条只新增的变更（v{v}），可以在概览里撤销", { name, v: n.data.v ?? "" }) : t("「{name}」自动应用了 {n} 条只新增的变更（v{v}），可以在概览里撤销", { name, n: count, v: n.data.v ?? "" });
-    case "ontology_rule":
-      // 自动规则的提醒（本体 P1）：先给通用句子，N5 / N7 细化
-      return t("自动规则「{title}」有新的提醒", { title: n.data.title || name });
-    case "ontology_rule_paused":
-      // 自动规则暂停了；reason 是给人看的原因（N5 / N7 细化，到期提醒 reason = "expiring"）
-      return t("自动规则「{title}」已暂停：{reason}", { title: n.data.title || name, reason: n.data.reason ?? "" });
+    case "ontology_rule": {
+      // 自动规则的提醒（本体 P1 N5）：「ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B」；最多列 3 个名字，其余写「等」
+      const title = n.data.title || name;
+      const items = (n.data.items ?? []).map((x) => x.title).filter(Boolean);
+      if (!items.length) return t("自动规则「{title}」有新的提醒", { title });
+      const shown = items.slice(0, 3).join(t("、"));
+      const names = count > 3 ? t("{names} 等", { names: shown }) : shown;
+      return n.data.typeTitle ? t("{title} · {n} 个{type}：{names}", { title, n: count || items.length, type: n.data.typeTitle, names }) : t("{title}：{names}", { title, names });
+    }
+    case "ontology_rule_paused": {
+      // 自动规则暂停了（P1 N5）：note 是原因的句子；到期提醒 reason = "expiring"（N6）
+      const title = n.data.title || name;
+      if (n.data.reason === "expiring") return t("自动规则「{title}」7 天后到期，续期后接着运行", { title });
+      if (n.data.reason === "expired") return t("自动规则「{title}」已到期，续期后接着运行", { title });
+      const reason = n.data.note ? t(n.data.note.message, n.data.note.params) : "";
+      return reason ? t("自动规则「{title}」已暂停：{reason}", { title, reason }) : t("自动规则「{title}」已暂停", { title });
+    }
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
@@ -93,6 +110,11 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
   if (n.kind === "handover") return { name: "assets" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
+  // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）
+  if ((n.kind === "ontology_rule" || n.kind === "ontology_rule_paused") && n.data.ruleId) {
+    if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
+    return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
+  }
   return assetRoute(n.data.assetKind, n.assetId);
 }
 

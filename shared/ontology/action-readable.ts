@@ -4,6 +4,7 @@
  * - approvalSentence：「调整超过 20% 时先请你确认（自动运行也不跳过）」——note 是本体作者写的
  * - integrationActionSentence：「会改 Meta 广告里的设置」
  * - automatableSentence：「可在自动规则里自动执行」
+ * - reviewSentence：「调整后的日预算超过 ¥10,000 时，先请主管评审（评审人：王主管）」（P1 N4）
  * 句式与 readable.ts 的条件短句同一套源文案（「{prop}是 {value}」…），已有三语翻译。
  */
 import { LOCALE_TAG, msg, translate, type Locale } from "../i18n/index.ts";
@@ -100,6 +101,19 @@ export const approvalSentence = (note: string, lang: Locale) => translate(lang, 
 export function integrationActionSentence(standards: string[], lang: Locale): string {
   const platforms = [...new Set(standards.map((s) => s.split(".")[0]))].map((p) => PLATFORM_LABELS[p as Platform] || p);
   return translate(lang, msg("会改 {platforms} 里的设置"), { platforms: platforms.join(SEP[lang]) });
+}
+
+/** 评审人的称呼：三种角色写成人话，成员按调用方给的名字（没有名字时原样，通常是邮箱） */
+export function reviewerLabel(ref: string, lang: Locale, names?: ReadonlyMap<string, string>): string {
+  if (ref === "role:owner") return translate(lang, msg("工作空间所有者"));
+  if (ref === "role:core_maintainer") return translate(lang, msg("共享核心的维护者"));
+  if (ref === "role:scenario_owner") return translate(lang, msg("场景负责人"));
+  return names?.get(ref) ?? ref;
+}
+
+/** 主管评审：「调整后的日预算超过 ¥10,000 时，先请主管评审（评审人：王主管）」——note 是本体作者写的 */
+export function reviewSentence(note: string, reviewers: string[], lang: Locale): string {
+  return reviewers.length ? translate(lang, msg("{note}（评审人：{who}）"), { note, who: reviewers.join(SEP[lang]) }) : note;
 }
 
 /** 允许自动规则自动执行 */

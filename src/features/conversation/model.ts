@@ -491,6 +491,8 @@ export const ASK_USER = "ask_user";
 const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
 /** 结果里带卡片的工具（服务端生成的本体变更清单，计划 M2-5）：完成且有卡片时作为卡片显示，否则是普通步骤 */
 export const CARD_RESULT_TOOLS = new Set(["save_ontology", "propose_ontology_changes", "show_ontology_changes"]);
+/** 结果里可能带卡片的工具：上面这些，加上本体动作（onto_*：提交主管评审时结果是 ontology_action 卡片，计划 P1 N4） */
+export const isCardResultTool = (name: string) => CARD_RESULT_TOOLS.has(name) || name.startsWith("onto_");
 
 /**
  * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
@@ -498,7 +500,7 @@ export const CARD_RESULT_TOOLS = new Set(["save_ontology", "propose_ontology_cha
  */
 function splitCardSteps(turns: Turn[]) {
   // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
-  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (CARD_RESULT_TOOLS.has(s.toolName) && !!cardOf(s));
+  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (isCardResultTool(s.toolName) && !!cardOf(s));
   for (const t of turns) {
     if (!t.items.some((i) => i.type === "steps" && i.steps.some(standalone))) continue;
     const out: TurnItem[] = [];
@@ -518,7 +520,7 @@ function splitCardSteps(turns: Turn[]) {
         else {
           flush();
           if (appUiOf(s)) out.push({ type: "app", id: `app-${s.id}`, step: s, autoLoad: false });
-          else out.push(s.toolName === SHOW_CARD || CARD_RESULT_TOOLS.has(s.toolName) ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
+          else out.push(s.toolName === SHOW_CARD || isCardResultTool(s.toolName) ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
         }
       }
       flush();

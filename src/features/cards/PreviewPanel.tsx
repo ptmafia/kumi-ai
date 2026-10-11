@@ -209,6 +209,12 @@ function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
           {c}
         </p>
       ))}
+      {a.selfReview && (
+        <p className="m-0 flex items-start gap-1.5 text-caption break-words text-warn-fg" data-ontology-action-self-review>
+          <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {t("没有别的评审人，改为请你确认：{note}", { note: a.selfReview })}
+        </p>
+      )}
       {a.forcedNote && (
         <p className="m-0 flex items-start gap-1.5 text-caption break-words text-warn-fg">
           <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />

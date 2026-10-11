@@ -24,6 +24,12 @@ export function ReviewResultCard({ result }: { result: ReviewResultBlock }) {
       <p className="m-0 text-caption text-ink-3">
         {s.reason === "expired" ? t("已到截止时间，{n}/{total} 人提交", { n: s.responded, total: s.total }) : t("{n}/{total} 人提交", { n: s.responded, total: s.total })}
       </p>
+      {/* 评审后服务端做了什么（本体动作通过后执行的结果，计划 P1 N4） */}
+      {s.outcome && (
+        <p data-review-outcome={s.outcome.status} className={cn("m-0 text-ui font-medium break-words", s.outcome.status === "done" ? "text-ok-fg" : s.outcome.status === "rejected" ? "text-ink-2" : "text-warn-fg")}>
+          {t(s.outcome.message, s.outcome.params)}
+        </p>
+      )}
       {s.overall.length > 0 && (
         <ul aria-label={t("整体意见")} className="m-0 flex list-none flex-col gap-1 p-0">
           {s.overall.map((o, i) => (

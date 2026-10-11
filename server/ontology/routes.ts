@@ -17,6 +17,8 @@ import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./
 import { isTemplateId } from "./templates/index.ts";
 import { handleDriftApi } from "./drift-routes.ts";
 import { handleChangesApi } from "./change-review.ts";
+// 本体动作的主管评审：注册评审单关闭钩子（P1 N4）
+import "./action-review.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 

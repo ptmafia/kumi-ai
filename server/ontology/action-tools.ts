@@ -26,6 +26,9 @@ import { getOntology } from "./defs.ts";
 import { ACTION_LINK_MAX, actionType, executeAction, planAction, type ActionArgs, type ActionIssue, type ActionPlan, type RuntimeAction } from "./actions.ts";
 import { actionPreview, integrationActionPreview } from "./action-preview.ts";
 import { platformName } from "./action-integration.ts";
+import { reviewRoute, submitActionReview } from "./action-review.ts";
+import { Actions } from "../db/entities.ts";
+import { runOf } from "../engine/run-context.ts";
 import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { guard, loadAgentOntology, type OntologyToolKit } from "./tools.ts";
 import type { OntologyRuntime } from "./runtime.ts";
@@ -81,6 +84,8 @@ export function refusalText(a: Pick<RuntimeAction, "title">, plan: ActionPlan): 
 
 /** 集成动作每次都要人确认：给确认钩子的（非空即强制）说明，界面上显示的是确认卡里的句子 */
 const PLATFORM_WRITE = "集成动作会改广告平台里的设置，每次都要人确认";
+/** 定义要求评审、但没有别的评审人时给确认钩子的说明（非空即强制） */
+const NO_REVIEWER = "没有别的评审人，改为请你确认";
 /** 结果不明时怎么跟用户说：到哪里核对 */
 const CONSOLE: Record<string, string> = { meta: "Meta 广告管理工具", google_ads: "Google Ads 后台" };
 
@@ -116,23 +121,41 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
     const tool = actionToolName(name);
     const schema = paramsSchema(a, typeTitle);
     tc.labels.set(tool, `本体动作 · ${a.title}`);
-    tc.approvalPolicy.set(tool, () => true);
+    // 要先请别人评审（review.when 为真、有别的评审人）：不出本人确认卡，执行时提交评审（P1 N4）；其余一律要确认
+    tc.approvalPolicy.set(tool, async (args?: unknown) => {
+      try {
+        const { rt: fresh, action } = await freshAction(tc, name);
+        if (!action.review?.when) return true;
+        const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
+        const route = await reviewRoute(asUser(tc.ctx), action, plan);
+        return !(route && "reviewers" in route);
+      } catch {
+        return true;
+      }
+    });
     kit.markIdempotent(tc, tool, false);
     // 确认卡：按最新定义计划一次；有 error 不发确认卡，原因交给模型
     (tc.previews ??= new Map()).set(tool, async (args: unknown) => {
       const { rt: fresh, action } = await freshAction(tc, name);
       const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
       if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
-      if (action.kind === "integration" && plan.integrationRef) return integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>);
-      return actionPreview(action, plan, schema as unknown as Record<string, unknown>);
+      const view =
+        action.kind === "integration" && plan.integrationRef ? await integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>) : actionPreview(action, plan, schema as unknown as Record<string, unknown>);
+      // 定义要求评审、但没有别的评审人：改为本人确认，卡上写明
+      const route = await reviewRoute(asUser(tc.ctx), action, plan);
+      if (route && "self" in route) view.data = { ...view.data, ontologyAction: { ...(view.data.ontologyAction as object), selfReview: route.self } };
+      return view;
     });
     // approval.when 为真：这次必须由人确认
     (tc.forced ??= new Map()).set(tool, async (args: unknown) => {
       try {
         const { rt: fresh, action } = await freshAction(tc, name);
         if (action.kind === "integration") return PLATFORM_WRITE;
-        if (!action.approval?.when) return null;
-        return (await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs)).forcedNote ?? null;
+        if (!action.approval?.when && !action.review?.when) return null;
+        const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
+        // 要评审却没有别的评审人：改为本人确认，同样不许自动通过
+        if (plan.review) return plan.forcedNote ?? NO_REVIEWER;
+        return plan.forcedNote ?? null;
       } catch {
         // 读不到最新定义：集成动作仍然强制确认（编译时的定义），内部动作照常
         return a.kind === "integration" ? PLATFORM_WRITE : null;
@@ -163,6 +186,31 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
         const plan = await planAction(asUser(toolContext.ctx), fresh, action, args, { signal: context.abortSignal });
         if (plan.errors.length) fail(400, "这次没有执行：{reason}", { reason: refusalText(action, plan) }, { code: "action_check" });
         const actionId = computeActionId(toolContext.runId, toolCallId, tool, params);
+        // 先请别人评审（P1 N4）：不执行，提交评审；通过后服务端以发起人身份重新检查再执行，结果写回这个会话
+        const route = await reviewRoute(asUser(toolContext.ctx), action, plan);
+        if (route && "reviewers" in route) {
+          const { review, card } = await submitActionReview(asUser(toolContext.ctx), fresh, action, plan, args, {
+            sessionId: toolContext.sessionId,
+            stepId: toolCallId,
+            agentId: toolContext.agentId,
+            via: "agent",
+            reviewers: route.reviewers,
+            locale: runOf(toolContext.runId)?.locale ?? "zh",
+          });
+          const names = route.reviewers.map((r) => r.name).join("、");
+          const text = JSON.stringify({
+            ok: true,
+            submitted: true,
+            reviewId: review.id,
+            reviewers: route.reviewers.map((r) => r.name),
+            note: interpolate("还没有执行：已提交「{names}」评审（{reason}）。通过后会以用户的身份自动执行，结果写回这个会话。不要再调用这个动作；告诉用户已提交给谁评审，然后结束这一轮。", { names, reason: plan.review!.note }),
+          });
+          return { content: [{ type: "text" as const, text }], details: card } as never;
+        }
+        // 其余情况一律要人确认过（评审条件在确认之后才变成不成立、或确认卡被绕过时拦下）
+        // 按运行与这次调用找确认记录（修改后执行时参数变了，记录 id 是按原参数算的）
+        const row = await repo(Actions).findOne({ where: { workspaceId: toolContext.ctx.workspaceId, runId: toolContext.runId, toolCallId, status: "approved" }, select: { id: true } });
+        if (!row) fail(409, "这次调用没有经过确认，没有执行：请重新调用（会先请用户确认）", undefined, { code: "not_approved" });
         let out;
         try {
           out = await executeAction(asUser(toolContext.ctx), fresh, action, plan, args, { actionId, via: "agent", signal: context.abortSignal });

@@ -7,8 +7,14 @@ import { msg, translate, type Locale } from "./i18n/index.ts";
 import type { CardType, ResolvedCard } from "./cards/types.ts";
 import { changeReviewItems, type OntologyChangesData } from "./ontology/changes.ts";
 
-export const REVIEWABLE_CARD_TYPES = ["compare", "checklist", "meta_ad", "google_ad", "email", "channel_post", "ontology_changes"] as const satisfies readonly CardType[];
+export const REVIEWABLE_CARD_TYPES = ["compare", "checklist", "meta_ad", "google_ad", "email", "channel_post", "ontology_changes", "ontology_action"] as const satisfies readonly CardType[];
 export const isReviewableCard = (type: string): boolean => (REVIEWABLE_CARD_TYPES as readonly string[]).includes(type);
+/**
+ * 只能由服务端发起评审的卡片（本体动作的主管评审，计划 P1 N4）：用户不能在卡片上再发起一次（通过会执行动作）；
+ * 评审人只能通过或退回（不能弃权）；第一位评审人给出结论评审就结束。
+ */
+export const SERVER_REVIEW_CARD_TYPES = ["ontology_action"] as const satisfies readonly CardType[];
+export const isServerReviewCard = (type: string): boolean => (SERVER_REVIEW_CARD_TYPES as readonly string[]).includes(type);
 
 export const REVIEW_VERDICTS = ["approve", "reject", "abstain"] as const;
 export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
@@ -44,7 +50,7 @@ export const reviewHasStars = (card: Pick<ResolvedCard, "type" | "data">) => car
 export type ReviewResponseInput = { itemId: string; verdict: ReviewVerdict; score?: number | null; comment?: string };
 
 /** 提交的校验：返回错误文案（msg 源文案，调用方 fail 出去），没问题返回 null。itemId 为空串是整体意见，可选——只逐项给意见也能提交，但至少要有一项 */
-export function reviewResponsesError(items: ReviewItem[], responses: ReviewResponseInput[], o: { stars: boolean }): { key: string; params?: Record<string, string | number> } | null {
+export function reviewResponsesError(items: ReviewItem[], responses: ReviewResponseInput[], o: { stars: boolean; decisive?: boolean }): { key: string; params?: Record<string, string | number> } | null {
   const ids = new Set(items.map((i) => i.id));
   const seen = new Set<string>();
   for (const r of responses) {
@@ -52,6 +58,8 @@ export function reviewResponsesError(items: ReviewItem[], responses: ReviewRespo
     seen.add(r.itemId);
     if (r.itemId !== "" && !ids.has(r.itemId)) return { key: msg("评审项「{id}」不在这张评审单里"), params: { id: r.itemId } };
     if (!(REVIEW_VERDICTS as readonly string[]).includes(r.verdict)) return { key: msg("结论只能是通过、退回或弃权") };
+    // 要做决定的评审（本体动作）：只能通过或退回，而且要给整体结论
+    if (o.decisive && r.verdict === "abstain") return { key: msg("这张评审单只能通过或退回") };
     if (r.score !== undefined && r.score !== null) {
       if (!o.stars || r.itemId === "") return { key: msg("这张评审单不打星") };
       if (!Number.isInteger(r.score) || r.score < 1 || r.score > 5) return { key: msg("打分只能是 1–5 星") };
@@ -59,6 +67,7 @@ export function reviewResponsesError(items: ReviewItem[], responses: ReviewRespo
     if (r.comment !== undefined && (typeof r.comment !== "string" || [...r.comment].length > REVIEW_COMMENT_MAX)) return { key: msg("每条意见最多 {n} 字"), params: { n: REVIEW_COMMENT_MAX } };
   }
   if (!seen.size) return { key: msg("至少给出一项意见（逐项或整体）") };
+  if (o.decisive && !seen.has("")) return { key: msg("请选择通过或退回") };
   return null;
 }
 
@@ -71,7 +80,14 @@ export type ReviewSummary = {
   items: ReviewSummaryItem[];
   /** 每人的整体意见 */
   overall: { reviewer: string; verdict: ReviewVerdict; comment?: string }[];
+  /**
+   * 评审结束后服务端做了什么（本体动作的主管评审：通过后以发起人身份执行）。message 是源文案、params 插值，
+   * 写回会话时按发起人的语言、评审结论卡按界面语言翻译
+   */
+  outcome?: ReviewOutcome;
 };
+/** done = 已执行；unknown = 结果不明；skipped = 通过了但情况变了 / 没有权限，没有执行；failed = 执行失败；rejected = 退回 / 过期 / 没人通过，没有执行 */
+export type ReviewOutcome = { status: "done" | "unknown" | "skipped" | "failed" | "rejected"; message: string; params?: Record<string, string | number> };
 
 /** 关闭时的结论汇总：每项的通过 / 退回 / 弃权数、平均分（一位小数）、批注；每人的整体意见 */
 export function summarizeReview(o: {
@@ -116,10 +132,11 @@ export function reviewResultLine(title: string, summary: ReviewSummary, locale: 
     : translate(locale, "评审「{title}」已结束：{n}/{total} 人提交", params);
 }
 
-/** 写回会话的正文：人话一行 + <review_result> 块（块里是汇总，给模型；界面用它渲染「评审结论」卡） */
+/** 写回会话的正文：人话一行（评审后服务端做了什么时再加一行）+ <review_result> 块（块里是汇总，给模型；界面用它渲染「评审结论」卡） */
 export function buildReviewResultText(o: { reviewId: string; stepId: string; title: string; summary: ReviewSummary; locale: Locale }): string {
   const block: ReviewResultBlock = { reviewId: o.reviewId, stepId: o.stepId, card: o.title, summary: o.summary };
-  return `${reviewResultLine(o.title, o.summary, o.locale)}${BLOCK_START}${JSON.stringify(block).replaceAll("</review_result>", "<\\/review_result>")}${BLOCK_END}`;
+  const outcome = o.summary.outcome ? `\n${translate(o.locale, o.summary.outcome.message, o.summary.outcome.params)}` : "";
+  return `${reviewResultLine(o.title, o.summary, o.locale)}${outcome}${BLOCK_START}${JSON.stringify(block).replaceAll("</review_result>", "<\\/review_result>")}${BLOCK_END}`;
 }
 
 /** 从消息正文里剥掉 <review_result> 块 */

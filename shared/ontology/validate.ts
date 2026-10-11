@@ -10,7 +10,7 @@ import { standardWriteAction } from "./standard-actions.ts";
 import { issue, type Issue } from "./issues.ts";
 import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
-import { AUTO_KEY, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
+import { AUTO_KEY, REVIEWER_ROLES, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 import { identifiersIn } from "./version.ts";
 
 export const EXPR_MAX = 1000;
@@ -411,6 +411,11 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       const s: ExprCheckScope = { props: propTypes(t), links: linksScope(t), params: "any", object: propTypes(t) };
       for (const [i, pc] of (a.preconditions ?? []).entries()) checkExpr(pc, `${p0}.preconditions.${i}`, s, "boolean");
       checkExpr(a.approval?.when, `${p0}.approval.when`, s, "boolean");
+      // 先请别人评审（P1 N4）：条件同强制确认；评审人是成员（id / 邮箱 / 名字）或三种角色
+      checkExpr(a.review?.when, `${p0}.review.when`, s, "boolean");
+      for (const r of a.review?.reviewers ?? [])
+        if (r.startsWith("role:") && !(REVIEWER_ROLES as readonly string[]).includes(r))
+          add("action_reviewer", `${p0}.review.reviewers`, msg("动作「{name}」的评审人「{reviewer}」不认识：写成员的邮箱，或 role:owner / role:core_maintainer / role:scenario_owner"), { name: a.name, reviewer: r });
     }
   }
   return out;

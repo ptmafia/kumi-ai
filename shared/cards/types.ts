@@ -5,8 +5,11 @@ import type { OntologyChangesData } from "../ontology/changes.ts";
 
 /** show_card 能画的卡片类型（模型写的） */
 export const SHOW_CARD_TYPES = ["kpi", "table", "chart", "compare", "checklist", "timeline", "diff", "meta_ad", "google_ad", "email", "channel_post"] as const;
-/** 服务端生成的卡片：工具结果直接带上，模型不能用 show_card 画。ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，计划 M2-5） */
-export const SERVER_CARD_TYPES = ["ontology_changes"] as const;
+/**
+ * 服务端生成的卡片：工具结果直接带上，模型不能用 show_card 画。ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，计划 M2-5）；
+ * ontology_action：交给主管评审的本体动作（计划 P1 N4，只读：前后对比、集成预览、参数）
+ */
+export const SERVER_CARD_TYPES = ["ontology_changes", "ontology_action"] as const;
 export const CARD_TYPES = [...SHOW_CARD_TYPES, ...SERVER_CARD_TYPES] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
@@ -136,6 +139,30 @@ export type CardData = {
   email: { fromName: string; fromAddress: string; subject: string; preheader?: string; html?: string; text?: string; recipients?: number | null; sendAt?: string };
   channel_post: { platform: string; account: string; avatar?: ResolvedImage; text: string; media?: ResolvedImage[]; link?: string; scheduledAt?: string };
   ontology_changes: OntologyChangesData;
+  ontology_action: OntologyActionCardData;
+};
+
+/**
+ * 交给评审的本体动作（server/ontology/action-review.ts 生成；评审单与会话里只读显示）。
+ * 评审人只能通过或退回：args 是评审时定下的参数，通过后服务端以发起人的身份按它重新检查、再执行。
+ */
+export type OntologyActionCardData = {
+  /** 动作所在的本体；ids = 计划时用的运行时（Agent 绑定的本体） */
+  ontologyId: string;
+  ids: string[];
+  /** 动作全名与标题 */
+  action: string;
+  title: string;
+  args: { object?: string; toIds?: string[]; params?: Record<string, unknown> };
+  /** 和确认卡同一份预览（前后对比、集成预览、data.ontologyAction），只读 */
+  preview: PreviewView;
+  /** 本体作者写的评审原因（review.note）与解析出的评审人 */
+  review: { note: string; reviewers: { id: string; name: string }[] };
+  /** 谁发起的：agent / automation:<id> / app:<ref> */
+  via: string;
+  agentId?: string;
+  /** 评审时的计划指纹：通过后重新计划，不一致就不执行 */
+  fingerprint: string;
 };
 
 export type ResolvedCard<T extends CardType = CardType> = {
@@ -259,6 +286,8 @@ export type OntologyActionPreviewData = {
   /** 前置条件（表达式，界面用 shared/ontology/action-readable.ts 写成句子，不直接显示）与句子要用的属性标题 */
   preconditions?: string[];
   props?: { name: string; title: string; type: string; options?: { value: string; label?: string }[] }[];
+  /** 定义要求先请别人评审（P1 N4），但没有别的评审人：改为本人确认；值是本体作者写的评审原因 */
+  selfReview?: string;
 };
 
 export type PreviewView = {

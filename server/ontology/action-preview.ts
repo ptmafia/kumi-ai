@@ -30,7 +30,7 @@ export function editableParams(a: Pick<RuntimeAction, "parameters">): { pointer:
 
 export function actionPreview(a: RuntimeAction, plan: ActionPlan, schema: Record<string, unknown>): PreviewView {
   const editable = editableParams(a);
-  const rows = plan.changes.slice(0, 30).map((c) => ({ label: c.title.slice(0, 80), before: cell(c.before), after: cell(c.after) }));
+  const rows = plan.changes.slice(0, 30).map((c) => ({ label: c.title.slice(0, 80), before: cell(c.before), after: cell(c.after), ...(c.options?.length ? { options: c.options } : {}) }));
   // 行的「改后」直接来自某个参数时：确认卡上改这个参数，这一行跟着变
   const rowParams: Record<string, string> = {};
   plan.changes.slice(0, 30).forEach((c, i) => {

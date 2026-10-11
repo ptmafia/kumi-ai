@@ -101,7 +101,15 @@ export function previewCard(view: { component: PreviewComponent; data: PreviewVi
       break;
     case "diff": {
       const rows = Array.isArray(d.rows) ? d.rows : [];
-      data = { rows: rows.filter(isObject).map((r) => ({ label: String(r.label ?? ""), before: num(r.before) ?? (r.before === undefined || r.before === null ? null : String(r.before)), after: num(r.after) ?? (r.after === undefined || r.after === null ? null : String(r.after)), ...(r.unit ? { unit: String(r.unit) } : {}) })) };
+      data = {
+        rows: rows.filter(isObject).map((r) => ({
+          label: String(r.label ?? ""),
+          before: num(r.before) ?? (r.before === undefined || r.before === null ? null : String(r.before)),
+          after: num(r.after) ?? (r.after === undefined || r.after === null ? null : String(r.after)),
+          ...(r.unit ? { unit: String(r.unit) } : {}),
+          ...(Array.isArray(r.options) && r.options.length ? { options: r.options.filter(isObject).map((o) => ({ value: String(o.value ?? ""), label: String(o.label ?? o.value ?? "") })) } : {}),
+        })),
+      };
       break;
     }
     case "table": {
@@ -112,4 +120,22 @@ export function previewCard(view: { component: PreviewComponent; data: PreviewVi
     }
   }
   return { type: view.component, title, data: data as never, sources: [], actions: [], warnings: channelWarnings(view.component, data) };
+}
+
+/**
+ * 前后对比里的一个值：单选 / 多选属性换成选项名（「paused」→「已暂停」；多选是 JSON 数组，逐个换、用顿号连起来）；
+ * 不认识的值、没有选项时原样。
+ */
+export function diffValueText<T extends number | string | null>(v: T, options: { value: string; label: string }[] | undefined, sep = "、"): T | string {
+  if (!options?.length || typeof v !== "string") return v;
+  const label = (x: string) => options.find((o) => o.value === x)?.label || x;
+  if (v.startsWith("[")) {
+    try {
+      const list = JSON.parse(v) as unknown;
+      if (Array.isArray(list) && list.every((x) => typeof x === "string")) return (list as string[]).map(label).join(sep);
+    } catch {
+      // 不是 JSON：按单个值
+    }
+  }
+  return label(v);
 }

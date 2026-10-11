@@ -105,7 +105,7 @@ export type ChartKind = "line" | "bar" | "stacked_bar" | "donut";
 export type CompareItem = { id: string; title: string; body: string; image?: ResolvedImage; meta?: { label: string; value: string }[]; tags?: string[] };
 export type ChecklistItem = { id: string; text: string; detail?: string; severity?: "high" | "medium" | "low" };
 export type TimelineItem = { id: string; start: string; end?: string; title: string; channel?: string; status?: string };
-export type DiffRow = { label: string; before: number | string | null; after: number | string | null; unit?: string };
+export type DiffRow = { label: string; before: number | string | null; after: number | string | null; unit?: string; /** 单选 / 多选属性的选项（显示选项名，不显示原始值；只在确认卡的预览里有） */ options?: { value: string; label: string }[] };
 
 export type CardData = {
   kpi: { items: KpiItem[] };

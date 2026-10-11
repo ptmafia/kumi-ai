@@ -42,8 +42,11 @@ export type ActionIssue = {
   /** 一步就能完成的下一步（会话步骤上出按钮） */
   next?: StepNext;
 };
-export type ActionChange = { property: string; title: string; before: unknown; after: unknown; /** 值直接来自这个参数（确认卡上改参数时跟着变） */ param?: string };
+export type ActionChange = { property: string; title: string; before: unknown; after: unknown; /** 值直接来自这个参数（确认卡上改参数时跟着变） */ param?: string; /** 单选 / 多选属性的选项（确认卡显示选项名） */ options?: { value: string; label: string }[] };
 export type ActionPeer = { oid: string; title: string; found: boolean };
+/** 单选 / 多选属性的选项（确认卡的前后对比显示选项名） */
+const optionsOf = (p: { options?: { value: string; label?: string }[] }) => (p.options?.length ? { options: p.options.map((o) => ({ value: o.value, label: o.label || o.value })) } : {});
+
 export type ActionPlan = {
   action: { name: string; title: string; op: ActionDef["op"]; type: string; typeTitle: string; link?: { name: string; title: string } };
   /** 作用的对象（create 没有；create 执行后才有 _oid） */
@@ -247,7 +250,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
         const b = before ? (before[p.name] ?? null) : null;
         const af = next[p.name] ?? null;
         if (JSON.stringify(b) === JSON.stringify(af)) continue;
-        plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}) });
+        plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}), ...optionsOf(p) });
       }
       if (a.op === "update" && !plan.changes.length) warnings.push({ message: msg("这次没有改动任何属性") });
     } catch (e) {
@@ -322,7 +325,7 @@ async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: Runti
       const b = before[p.name] ?? null;
       const af = vals.value[p.name] ?? null;
       if (JSON.stringify(b) === JSON.stringify(af)) continue;
-      plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}) });
+      plan.changes.push({ property: p.name, title: p.title || p.name, before: b, after: af, ...(vals.fromParam.has(p.name) ? { param: vals.fromParam.get(p.name) } : {}), ...optionsOf(p) });
     }
   } catch (e) {
     errors.push(issueOf(e));

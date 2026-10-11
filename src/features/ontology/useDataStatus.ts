@@ -19,7 +19,10 @@ export function integrationsOf(resources: Resource[]): IntegrationLite[] {
     .map((r) => {
       const c = (r.data ?? {}) as Partial<IntegrationConfig>;
       // 按约定建好、授权范围也够的标准写动作（P1 N3「能读，不能改」）
-      const writes = STANDARD_WRITE_ACTIONS.filter((w) => hasStandardWriteAction(w, c.actions ?? []) && writeScopeGranted(w, c.auth ?? { type: "none" })).map((w) => `${w.platform}.${w.name}`);
+      // 列表里的是摘要（动作的参数定义去掉了）：建好了哪些标准写动作用服务端算好的 standardWrites；全文时自己判断
+      const built = (c as { standardWrites?: unknown }).standardWrites;
+      const has = (w: (typeof STANDARD_WRITE_ACTIONS)[number]) => (Array.isArray(built) ? built.includes(`${w.platform}.${w.name}`) : hasStandardWriteAction(w, c.actions ?? []));
+      const writes = STANDARD_WRITE_ACTIONS.filter((w) => has(w) && writeScopeGranted(w, c.auth ?? { type: "none" })).map((w) => `${w.platform}.${w.name}`);
       return { id: r.id, slug: c.slug ?? "", ready: c.status === "ready", actions: (c.actions ?? []).map((a) => a.name), writes };
     })
     .filter((x) => x.slug);

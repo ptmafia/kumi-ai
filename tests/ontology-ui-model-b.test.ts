@@ -424,10 +424,11 @@ test("业务地图的数据：核心页节点是全部类型（加指标）；�
   assert.ok(ids.includes("promo.target"));
   assert.ok(s.nodes.filter((n) => n.id !== "promo.target" && n.kind === "type").every((n) => n.dashed));
   const own = s.edges.find((e) => e.id === "promo.target_initiative")!;
-  assert.equal(own.from, "promo.target");
-  assert.equal(own.to, "marketing_initiative");
+  // 业务地图的线从「一」指向「多」：多对一反过来画，短句用反向的说法
+  assert.equal(own.from, "marketing_initiative");
+  assert.equal(own.to, "promo.target");
   assert.ok(!own.dashed);
-  assert.equal(own.label, "属于一个");
+  assert.equal(own.label, "目标多个");
   assert.equal(own.title, "每个目标属于一个营销活动");
   const coreEdge = s.edges.find((e) => e.id === "initiative_campaigns")!;
   assert.equal(coreEdge.dashed, true);

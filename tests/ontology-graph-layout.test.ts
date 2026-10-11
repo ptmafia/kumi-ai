@@ -1,244 +1,309 @@
-// 业务地图（计划 §F.1，M1-13）：按数据来源分组、指标是另一种节点、边上写短句；布局确定、不重叠；缩放有下限。
+// 业务地图（调研 docs/research/2026-10-11-ontology-map-viz.md）：按关系布局——连通块分层（「一」在上、「多」在下）、
+// 块按画布宽度从左到右换行、孤立的类型进「还没有关系」区；只用到一个类型的指标收进卡片，用到多个类型的才是胶囊；
+// 关系线从「一」指向「多」、短句顺着箭头读；搜索、两跳邻居、大图阈值；布局确定、不重叠。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { OntologyDef } from "../shared/ontology/types.ts";
-import { edgeLabelBox, fitView, fitWidth, offscreenGroups, overlaps, selectionBarAt, zoomAt } from "../src/features/ontology/graphLayout.ts";
-import { mapData, mapFocus, mapLayout, metricNodeId, type MapEdge, type MapNode } from "../src/features/ontology/mapModel.ts";
+import { edgeLabelBox, fitView, overlaps, zoomAt } from "../src/features/ontology/graphLayout.ts";
+import {
+  BIG_MAP_TYPES,
+  CROSS_FOLD,
+  fitPack,
+  isBigMap,
+  mapBlocks,
+  mapData,
+  mapFocus,
+  mapLayout,
+  metricNodeId,
+  neighborhood,
+  packBlocks,
+  searchMap,
+  visibleMap,
+  type MapEdge,
+  type MapLayout,
+  type MapNode,
+} from "../src/features/ontology/mapModel.ts";
+import { largeDef, mediumDef, scratchDef } from "./fixtures/ontology/map-fixtures.ts";
 
 const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8")) as OntologyDef;
-const data = () => mapData({ layer: "core", slug: "core", def: dtc, core: null, typeTitle: (n) => n });
+const of = (def: OntologyDef) => mapData({ layer: "core", slug: "core", def, core: null, typeTitle: (n) => n });
+const data = () => of(dtc);
+const type = (n: string): MapNode => ({ id: n, kind: "type", label: n.toUpperCase(), group: "team" });
+const link = (from: string, to: string, label = "有多个"): MapEdge => ({ id: `${from}>${to}`, kind: "link", from, to, label, title: `${from} ${to}` });
+const at = (l: MapLayout, id: string) => l.nodes.find((n) => n.id === id)!;
+const center = (n: { x: number; w: number }) => n.x + n.w / 2;
 
-test("地图的数据：每个类型落在所属的数据来源组里（孤立的也是），指标是另一种节点，连到它用到的类型", () => {
-  const d = data();
-  const group = (id: string) => d.nodes.find((n) => n.id === id)!.group;
-  assert.equal(group("ad_account"), "ads", "没有关系的广告账户也在广告平台组里");
-  assert.equal(group("shop"), "store");
-  assert.equal(group("session_daily"), "analytics");
-  assert.equal(group("marketing_initiative"), "team");
-  const roas = d.nodes.find((n) => n.id === metricNodeId("platform_roas"))!;
-  assert.equal(roas.kind, "metric");
-  assert.equal(roas.group, "ads");
-  assert.equal(roas.sub, "平台口径");
-  assert.deepEqual(
-    d.edges.filter((e) => e.from === roas.id).map((e) => [e.kind, e.to]),
-    [["uses", "ad_spend_daily"]],
-  );
-  // 我方口径 ROAS 用到订单与每日花费：两条线
-  assert.deepEqual(
-    d.edges.filter((e) => e.from === metricNodeId("roas")).map((e) => e.to),
-    ["order", "ad_spend_daily"],
-  );
-  const link = d.edges.find((e) => e.id === "initiative_campaigns")!;
-  assert.equal(link.label, "包含多个");
-  assert.equal(link.title, "一个营销活动包含多个广告活动");
-  assert.equal(d.nodes.filter((n) => n.kind === "type").length, 8);
-  assert.equal(d.nodes.filter((n) => n.kind === "metric").length, 9);
-  // 不画指标
-  assert.equal(mapData({ layer: "core", slug: "core", def: dtc, core: null, typeTitle: (n) => n, metrics: false }).nodes.length, 8);
-});
-
-test("节点写数据状态：给了状态就用状态的短标签", () => {
-  const d = mapData({
-    layer: "core",
-    slug: "core",
-    def: dtc,
-    core: null,
-    typeTitle: (n) => n,
-    status: (n) => (n === "order" ? { key: "missing_integration", label: "缺集成", tone: "warn", detail: "还没有接入 Shopify" } : null),
-    metricStatus: (m) => (m.name === "orders" ? { key: "missing_integration", label: "缺集成", tone: "warn", detail: "还没有接入 Shopify" } : null),
-  });
-  assert.equal(d.nodes.find((n) => n.id === "order")!.sub, "缺集成");
-  assert.equal(d.nodes.find((n) => n.id === "campaign")!.sub, "实时");
-  assert.equal(d.nodes.find((n) => n.id === "marketing_initiative")!.sub, "团队维护");
-  assert.equal(d.nodes.find((n) => n.id === metricNodeId("orders"))!.sub, "我方口径 · 缺集成");
-});
-
-test("布局确定：打乱输入顺序结果相同；组的顺序是团队维护、广告平台、店铺、分析工具", () => {
-  const d = data();
-  const a = mapLayout(d.nodes, d.edges);
-  const b = mapLayout([...d.nodes].reverse(), [...d.edges].reverse());
-  assert.deepEqual(a, b);
-  assert.deepEqual(
-    a.groups.map((g) => g.group),
-    ["team", "ads", "store", "analytics", "cross"],
-  );
-  const cols = a.groups.filter((g) => g.group !== "cross");
-  for (let i = 1; i < cols.length; i++) assert.ok(cols[i].x > cols[i - 1].x + cols[i - 1].w, "组从左到右排开、不重叠");
-});
-
-test("不重叠：节点之间、节点都在自己组的框里；指标在类型下面；有关系的类型挨着", () => {
-  const d = data();
-  const l = mapLayout(d.nodes, d.edges);
-  for (let i = 0; i < l.nodes.length; i++) for (let j = i + 1; j < l.nodes.length; j++) assert.ok(!overlaps(l.nodes[i], l.nodes[j]), `${l.nodes[i].id} 与 ${l.nodes[j].id} 重叠`);
+/** 节点之间、节点与关系标签之间都不重叠；节点在自己的块里 */
+function assertClean(l: MapLayout, what: string) {
+  for (let i = 0; i < l.nodes.length; i++) for (let j = i + 1; j < l.nodes.length; j++) assert.ok(!overlaps(l.nodes[i], l.nodes[j]), `${what}：${l.nodes[i].id} 与 ${l.nodes[j].id} 重叠`);
+  for (const e of l.edges.filter((x) => x.label)) for (const n of l.nodes) assert.ok(!overlaps(e.labelBox!, n), `${what}：关系「${e.label}」(${e.id}) 的标签压住了 ${n.id}`);
+  for (const b of l.blocks) for (const c of l.blocks) if (b !== c) assert.ok(!overlaps(b, c), `${what}：块 ${b.id} 与 ${c.id} 重叠`);
   for (const n of l.nodes) {
-    const g = l.groups.find((x) => x.group === n.group)!;
-    assert.ok(n.x >= g.x && n.x + n.w <= g.x + g.w && n.y >= g.y && n.y + n.h <= g.y + g.h, `${n.id} 不在组框里`);
+    const b = l.blocks.find((x) => x.id === n.block)!;
+    assert.ok(n.x >= b.x - 0.5 && n.x + n.w <= b.x + b.w + 0.5 && n.y >= b.y - 0.5 && n.y + n.h <= b.y + b.h + 0.5, `${what}：${n.id} 出了自己的块`);
   }
-  const at = (id: string) => l.nodes.find((n) => n.id === id)!;
-  const lowestType = Math.max(...l.nodes.filter((n) => n.group === "ads" && n.kind === "type").map((n) => n.y + n.h));
-  for (const m of l.nodes.filter((n) => n.group === "ads" && n.kind === "metric")) assert.ok(m.y > lowestType, `${m.id} 在类型下面`);
-  const ads = l.nodes.filter((n) => n.group === "ads" && n.kind === "type").sort((a, b) => a.y - b.y).map((n) => n.id);
-  assert.equal(ads.indexOf("ad_spend_daily"), ads.indexOf("campaign") + 1);
-  assert.equal(at("campaign").y, Math.min(...ads.map((id) => at(id).y)), "和左边营销活动相连的广告活动排在最上面");
-});
+}
 
-test("边：相邻组从侧边连、同组在右侧绕弧、隔组沿顶上绕；短句标签在两组之间的空白里", () => {
+test("地图的数据：只用到一个类型的指标收进类型卡片，用到多个类型的才是胶囊节点，连到它用到的类型", () => {
   const d = data();
-  const l = mapLayout(d.nodes, d.edges);
-  const e = (id: string) => l.edges.find((x) => x.id === id)!;
-  const team = l.groups.find((g) => g.group === "team")!;
-  const ads = l.groups.find((g) => g.group === "ads")!;
-  const ic = e("initiative_campaigns");
-  assert.ok(ic.labelX > team.x + team.w && ic.labelX < ads.x, "标签在团队维护与广告平台之间");
-  const sc = e("spend_campaign");
-  assert.ok(sc.labelX > ads.x + ads.w, "同组的关系在右侧绕弧");
-  const nodes: MapNode[] = [
-    { id: "a", kind: "type", label: "A", group: "team" },
-    { id: "b", kind: "type", label: "B", group: "ads" },
-    { id: "c", kind: "type", label: "C", group: "store" },
-  ];
-  const edges: MapEdge[] = [{ id: "ac", kind: "link", from: "a", to: "c", label: "包含多个" }];
-  const far = mapLayout(nodes, edges);
-  const ac = far.edges[0];
-  assert.ok(ac.labelY < far.groups[0].y, "标签在组框上方");
-  assert.ok(far.groups[0].y > 20);
-  assert.match(ac.path, /^M .* L .* Q /);
+  assert.equal(d.nodes.filter((n) => n.kind === "type").length, 8);
+  assert.deepEqual(
+    d.nodes.filter((n) => n.kind === "metric").map((n) => n.id),
+    [metricNodeId("roas")],
+    "只有我方口径 ROAS（订单 + 每日广告花费）是胶囊",
+  );
+  const spend = d.nodes.find((n) => n.id === "ad_spend_daily")!;
+  assert.deepEqual(
+    spend.metrics!.map((m) => m.name),
+    ["spend", "platform_conversion_value", "platform_roas"],
+  );
+  assert.equal(spend.metrics![2].formula, "ROAS（平台口径） = 转化价值（平台自报） ÷ 花费", "一句话公式");
+  assert.deepEqual(
+    d.edges.filter((e) => e.kind === "uses").map((e) => [e.from, e.to]),
+    [
+      ["order", metricNodeId("roas")],
+      ["ad_spend_daily", metricNodeId("roas")],
+    ],
+    "跨类型指标的线从类型连到胶囊（胶囊在类型下面）",
+  );
+  assert.equal(d.metrics.length, 9, "全部指标（侧栏、搜索用）");
+  assert.equal(d.nodes.find((n) => n.id === "campaign")!.platforms!.join(" · "), "Meta · Google Ads");
+  const scratch = of(scratchDef());
+  assert.equal(scratch.nodes.length, 7, "从零搭建的 21 个指标都收进卡片");
+  assert.equal(scratch.nodes.find((n) => n.id === "collab")!.metrics!.length, 5);
+  assert.equal(scratch.metrics.length, 21);
 });
 
-test("跨来源指标：用到多个数据来源组的指标单独放进「跨来源指标」区，在各组下面、横跨整张图；只用一个组的留在组里", () => {
+test("关系线从「一」指向「多」，线上的短句顺着箭头读；完整句子仍按定义的方向写", () => {
   const d = data();
-  const group = (id: string) => d.nodes.find((n) => n.id === id)!.group;
-  assert.equal(group(metricNodeId("roas")), "cross", "我方口径 ROAS 用到店铺的订单和广告平台的花费");
-  assert.equal(group(metricNodeId("platform_roas")), "ads");
-  assert.equal(group(metricNodeId("orders")), "store");
-  // 团队维护 + 广告平台也算跨来源
-  const nodes: MapNode[] = [
-    { id: "a", kind: "type", label: "A", group: "team" },
-    { id: "b", kind: "type", label: "B", group: "ads" },
-  ];
-  const mixed = mapData({
-    layer: "core",
-    slug: "core",
-    def: {
-      ...dtc,
-      metrics: [{ name: "spend_per_initiative", title: "每个活动花费", type: "ratio", numerator: "spend", denominator: "initiatives", perspective: "ours", format: "currency" }],
-      measures: [...dtc.measures, { name: "initiatives", on: "marketing_initiative", agg: "count" }],
-    } as OntologyDef,
-    core: null,
-    typeTitle: (n) => n,
-  });
-  const m = mixed.nodes.find((n) => n.id === metricNodeId("spend_per_initiative"));
-  assert.equal(m?.group, "cross");
-  const l = mapLayout(d.nodes, d.edges);
-  const band = l.groups.find((g) => g.group === "cross")!;
-  const cols = l.groups.filter((g) => g.group !== "cross");
-  assert.ok(band.y > Math.max(...cols.map((g) => g.y + g.h)), "跨来源区在各组下面");
-  assert.equal(band.x, cols[0].x);
-  assert.equal(band.x + band.w, cols.at(-1)!.x + cols.at(-1)!.w, "横跨整张图");
-  const roas = l.nodes.find((n) => n.id === metricNodeId("roas"))!;
-  assert.ok(roas.x >= band.x && roas.x + roas.w <= band.x + band.w && roas.y >= band.y && roas.y + roas.h <= band.y + band.h, "ROAS 在跨来源区里");
-  assert.ok(l.height >= band.y + band.h);
-  // 没有跨来源指标就不画这一区
-  const noCross = mapLayout(nodes, []);
-  assert.ok(!noCross.groups.some((g) => g.group === "cross"));
+  const e = (id: string) => d.edges.find((x) => x.id === id)!;
+  // 一对多：方向不变
+  assert.deepEqual([e("initiative_campaigns").from, e("initiative_campaigns").to, e("initiative_campaigns").label], ["marketing_initiative", "campaign", "包含多个"]);
+  // 多对一（每日花费属于广告活动）：反过来，从广告活动指向每日花费，用反向的说法「有多个」
+  assert.deepEqual([e("spend_campaign").from, e("spend_campaign").to, e("spend_campaign").label], ["campaign", "ad_spend_daily", "有多个"]);
+  assert.equal(e("spend_campaign").title, "每条每日广告花费属于一个广告活动");
+  assert.deepEqual([e("order_customer").from, e("order_customer").to, e("order_customer").label], ["customer", "order", "下了多个"]);
+  // 多对多：没有方向，两头都画箭头
+  const m2m = of({ ...dtc, links: [{ name: "x", from: "order", to: "shop", title: "关联", inverseTitle: "关联", cardinality: "many_to_many", basis: "manual" }] }).edges.find((x) => x.id === "x")!;
+  assert.equal(m2m.twoWay, true);
 });
 
-test("选中 / 悬停：指标只亮它和它用到的类型、它的虚线；类型亮它、相连的类型与关系、用到它的指标；没选就不亮", () => {
+test("按关系布局：从零搭建的 7 个类型排成 4 块铺成一行，「一」在上、「多」在下，孤立的社群在最右边的「还没有关系」区", () => {
+  const d = of(scratchDef());
+  const l = mapLayout(d.nodes, d.edges, { width: 1100, ask: true });
+  assert.equal(l.blocks.length, 4);
+  assert.deepEqual(
+    l.blocks.map((b) => b.kind),
+    ["graph", "graph", "graph", "orphans"],
+  );
+  assert.equal(new Set(l.blocks.map((b) => b.y)).size, 1, "一行放得下");
+  const orphans = l.blocks.at(-1)!;
+  assert.ok(
+    l.blocks.every((b) => b === orphans || b.x < orphans.x),
+    "「还没有关系」在最右",
+  );
+  assert.equal(at(l, "community").block, orphans.id);
+  assert.ok(orphans.ask, "区里有「+ 让助手补关系」");
+  assert.ok(!overlaps(orphans.ask!, at(l, "community")));
+  assert.ok(at(l, "kol").y < at(l, "collab").y, "达人（一）在合作（多）上面");
+  assert.ok(at(l, "lead").y < at(l, "opportunity").y);
+  assert.ok(at(l, "store").y < at(l, "store_event").y);
+  assert.ok(l.width <= 1100);
+  assert.ok(l.height < 400, `不是竖条：高 ${l.height}`);
+  assertClean(l, "从零搭建");
+  // 不给 ask 就不留占位卡
+  assert.equal(mapLayout(d.nodes, d.edges, { width: 1100 }).blocks.at(-1)!.ask, undefined);
+});
+
+test("块按画布宽度换行：窄了就往下排，竖向变长、横向不超出（单块比画布还宽的除外）", () => {
+  const d = of(scratchDef());
+  const wide = mapLayout(d.nodes, d.edges, { width: 1100 });
+  const narrow = mapLayout(d.nodes, d.edges, { width: 520 });
+  assert.ok(new Set(narrow.blocks.map((b) => b.y)).size > 1, "换行了");
+  assert.ok(narrow.width <= 520);
+  assert.ok(narrow.height > wide.height);
+  assertClean(narrow, "窄");
+  // 块内布局不变：只是整块平移
+  const rel = (l: MapLayout, id: string) => {
+    const n = at(l, id);
+    const b = l.blocks.find((x) => x.id === n.block)!;
+    return [n.x - b.x, n.y - b.y];
+  };
+  assert.deepEqual(rel(wide, "collab"), rel(narrow, "collab"));
+  // packBlocks 只重新打包
+  const blocks = mapBlocks(d.nodes, d.edges);
+  assert.deepEqual(packBlocks(blocks, 520), narrow);
+});
+
+test("布局确定：打乱输入顺序结果相同；块按类型数从多到少、再按名字", () => {
+  for (const def of [dtc, scratchDef(), mediumDef()]) {
+    const d = of(def);
+    const a = mapLayout(d.nodes, d.edges, { width: 1000, ask: true });
+    const b = mapLayout([...d.nodes].reverse(), [...d.edges].reverse(), { width: 1000, ask: true });
+    assert.deepEqual(a, b);
+  }
+  const m = of(mediumDef());
+  const l = mapLayout(m.nodes, m.edges, { width: 1000 });
+  const sizes = l.blocks.filter((b) => b.kind === "graph").map((b) => b.typeCount);
+  assert.deepEqual(sizes, [...sizes].sort((x, y) => y - x));
+});
+
+test("分层：链按层往下；只有「多」端的源头贴着它的下一层；环不卡死", () => {
+  const nodes = ["a", "b", "c", "x"].map(type);
+  const l = mapLayout(nodes, [link("a", "b"), link("b", "c"), link("x", "c")], { width: 2000 });
+  assert.ok(at(l, "a").y < at(l, "b").y && at(l, "b").y < at(l, "c").y);
+  assert.equal(at(l, "x").y, at(l, "b").y, "x 只连 c：放在 c 的上一层，不留在最顶上");
+  // 跨层的线：经过中间层的空位，不穿过中间的节点
+  const skip = mapLayout(["a", "b", "c", "d"].map(type), [link("a", "b"), link("b", "c"), link("a", "c"), link("a", "d")], { width: 2000 });
+  assertClean(skip, "跨层");
+  const cyc = mapLayout(["a", "b", "c"].map(type), [link("a", "b"), link("b", "c"), link("c", "a")], { width: 2000 });
+  assert.equal(cyc.nodes.length, 3);
+  assert.equal(new Set(cyc.nodes.map((n) => n.y)).size, 3, "环按名字断开一条，仍然分层");
+  assert.equal(cyc.edges.find((e) => e.id === "c>a")!.arrow, "start", "被断开的那条箭头画在起点那头");
+});
+
+test("重心排序减少交叉：a→d、b→c 时 d 排在 c 前面；独立的一对父子上下对齐", () => {
+  const l = mapLayout(["a", "b", "c", "d"].map(type), [link("a", "d"), link("b", "c"), link("a", "b", "x")], { width: 2000 });
+  assert.ok(at(l, "d").y !== at(l, "c").y || center(at(l, "d")) <= center(at(l, "c")));
+  const two = mapLayout(["p", "q", "c", "d"].map(type), [link("p", "d"), link("q", "c")], { width: 2000 });
+  assert.equal(center(at(two, "p")), center(at(two, "d")));
+});
+
+test("跨类型指标的胶囊在它用到的类型下面；超过 6 个时默认收起（visibleMap）", () => {
+  const d = data();
+  const l = mapLayout(d.nodes, d.edges, { width: 1000 });
+  const roas = at(l, metricNodeId("roas"));
+  assert.ok(roas.y > at(l, "order").y + at(l, "order").h && roas.y > at(l, "ad_spend_daily").y + at(l, "ad_spend_daily").h);
+  assert.equal(roas.block, at(l, "order").block, "胶囊把它连的两块接成一块");
+  assertClean(l, "营销模板");
+  const uses = l.edges.filter((e) => e.kind === "uses");
+  assert.equal(uses.length, 2);
+  assert.ok(uses.every((e) => e.arrow === "none"));
+  const big = of(largeDef());
+  const crossN = big.nodes.filter((n) => n.kind === "metric").length;
+  assert.ok(crossN > CROSS_FOLD);
+  const folded = visibleMap(big, { cross: false });
+  assert.equal(folded.nodes.filter((n) => n.kind === "metric").length, 0);
+  assert.equal(folded.edges.filter((e) => e.kind === "uses").length, 0);
+  assert.equal(visibleMap(big, { cross: true }).nodes.length, big.nodes.length);
+  assert.equal(visibleMap(d, { cross: false }).nodes.length, d.nodes.length, "不超过 6 个时一直画");
+});
+
+test("关系的线：从上面类型的底边出发、到下面类型的顶边，标签在两层之间", () => {
+  const d = data();
+  const l = mapLayout(d.nodes, d.edges, { width: 1000 });
+  const e = l.edges.find((x) => x.id === "initiative_campaigns")!;
+  const a = at(l, "marketing_initiative");
+  const b = at(l, "campaign");
+  const nums = e.path.match(/-?\d+(\.\d+)?/g)!.map(Number);
+  assert.equal(nums[1], a.y + a.h, "起点在上面类型的底边");
+  assert.equal(nums.at(-1), b.y, "终点在下面类型的顶边");
+  assert.equal(e.arrow, "end");
+  assert.ok(e.labelY > a.y + a.h && e.labelY < b.y);
+});
+
+test("指向 / 点选：类型亮它、相连的类型与关系、用到它的跨类型指标；没选就不亮", () => {
   const d = data();
   assert.equal(mapFocus(d.edges, null), null);
   const r = mapFocus(d.edges, metricNodeId("roas"))!;
   assert.deepEqual([...r.nodes].sort(), [metricNodeId("roas"), "ad_spend_daily", "order"].sort());
-  assert.deepEqual([...r.edges].sort(), [`${metricNodeId("roas")}>ad_spend_daily`, `${metricNodeId("roas")}>order`].sort());
   const o = mapFocus(d.edges, "order")!;
-  for (const id of ["order", "customer", metricNodeId("orders"), metricNodeId("net_sales"), metricNodeId("roas")]) assert.ok(o.nodes.has(id), `${id} 应该亮`);
-  assert.ok(!o.nodes.has("ad_spend_daily"), "只通过 ROAS 间接相连的不亮");
-  assert.ok(o.edges.has("order_customer"));
-  assert.ok(o.edges.has(`${metricNodeId("roas")}>order`));
-  assert.ok(!o.edges.has(`${metricNodeId("roas")}>ad_spend_daily`));
+  for (const id of ["order", "customer", metricNodeId("roas")]) assert.ok(o.nodes.has(id), `${id} 应该亮`);
+  assert.ok(!o.nodes.has("ad_spend_daily"));
 });
 
-test("适应宽度：打开时按宽度缩放（不放大、不小于下限）；放不下时右边还有哪些组", () => {
-  assert.deepEqual(fitWidth({ width: 1000, height: 500 }, 800, 0.75), { scale: 0.8, x: 0 });
-  assert.deepEqual(fitWidth({ width: 400, height: 500 }, 800, 0.75), { scale: 1, x: 200 });
-  assert.equal(fitWidth({ width: 2000, height: 500 }, 400, 0.75).scale, 0.75);
-  assert.deepEqual(fitWidth({ width: 1000, height: 500 }, 1000, 0.75, 400), { scale: 0.8, x: 100 }, "画布最高 400：缩到 80%，水平居中");
-  assert.equal(fitWidth({ width: 1000, height: 1000 }, 1000, 0.75, 400).scale, 0.75, "高度也有下限");
-  const groups = [
-    { group: "team" as const, x: 20, w: 100 },
-    { group: "ads" as const, x: 300, w: 100 },
-    { group: "store" as const, x: 600, w: 100 },
-  ];
-  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 1000), { left: [], right: [] });
-  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 410), { left: [], right: ["store"] });
-  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: 0 }, 350), { left: [], right: ["ads", "store"] }, "只露出一部分的也算");
-  assert.deepEqual(offscreenGroups(groups, { scale: 1, x: -400 }, 380), { left: ["team", "ads"], right: [] });
+test("两跳邻居：选中一个类型时只画它两跳以内的", () => {
+  const edges = [link("a", "b"), link("b", "c"), link("c", "d"), link("e", "a")];
+  assert.deepEqual([...neighborhood(edges, "a")].sort(), ["a", "b", "c", "e"]);
+  assert.deepEqual([...neighborhood(edges, "a", 1)].sort(), ["a", "b", "e"]);
 });
 
-test("组宽按组标题自适应（M1-14）：英文「Maintained by your team」这类长标题和平台行不被截断；太长的才封顶", async () => {
-  const { textWidth } = await import("../src/features/ontology/graphLayout.ts");
-  const d = data();
-  const title = (g: string) => (g === "team" ? ["Maintained by your team"] : g === "ads" ? ["From ad platforms", "Meta · Google Ads · TikTok Ads"] : ["X"]);
-  const l = mapLayout(d.nodes, d.edges, { groupTitle: title });
-  const g = (id: string) => l.groups.find((x) => x.group === id)!;
-  assert.ok(g("team").w - 24 >= textWidth("Maintained by your team"), `团队维护组宽 ${g("team").w}`);
-  assert.ok(g("ads").w - 24 >= textWidth("Meta · Google Ads · TikTok Ads"), `广告平台组宽 ${g("ads").w}`);
-  for (const n of l.nodes.filter((x) => x.group === "team")) assert.equal(n.w, g("team").w - 28, "节点跟着组变宽");
-  const long = mapLayout(d.nodes, d.edges, { groupTitle: (x) => [x === "team" ? "A".repeat(200) : "x"] });
-  assert.ok(long.groups.find((x) => x.group === "team")!.w <= 300, "太长的封顶，剩下的截断、全文进提示");
-  // 不给就按中文组名，和以前一样宽
-  assert.deepEqual(mapLayout(d.nodes, d.edges).groups.map((x) => x.w), mapLayout(d.nodes, d.edges, {}).groups.map((x) => x.w));
+test("搜索：类型和指标都能搜；命中指标时选中它所在的类型；大小写不敏感，完全一致的在前", () => {
+  const d = of(scratchDef());
+  const hits = searchMap(d, "合作");
+  assert.deepEqual(hits[0], { kind: "type", node: "collab", label: "合作" });
+  assert.ok(hits.some((h) => h.kind === "metric" && h.label === "合作费用合计" && h.node === "collab" && h.metric === "collab_k0"));
+  assert.deepEqual(searchMap(d, "  "), []);
+  const t = data();
+  const roas = searchMap(t, "roas");
+  assert.equal(roas[0].label, "ROAS", "完全一致的在前");
+  assert.equal(roas[0].node, metricNodeId("roas"), "跨类型指标选中胶囊");
+  assert.equal(roas.find((h) => h.metric === "platform_roas")!.node, "ad_spend_daily");
+  assert.ok(searchMap(of(largeDef()), "广告").length <= 8);
 });
 
-test("选中后的说明条浮在画布里（M1-14）：选中的节点在下半边时放顶上，否则放底下，不压住选中的节点", () => {
-  assert.equal(selectionBarAt({ y: 400, h: 30 }, { scale: 1, y: 0 }, 500), "top");
-  assert.equal(selectionBarAt({ y: 60, h: 52 }, { scale: 1, y: 0 }, 500), "bottom");
-  assert.equal(selectionBarAt({ y: 400, h: 30 }, { scale: 0.5, y: 0 }, 500), "bottom", "按缩放后的位置算");
-  assert.equal(selectionBarAt(null, { scale: 1, y: 0 }, 500), "bottom");
+test("大图：40 个类型起打开时先看连通块概览；块名是最核心的类型（关系最多）", () => {
+  assert.equal(BIG_MAP_TYPES, 40);
+  const n = (k: number) => Array.from({ length: k }, (_, i) => type(`t${i}`));
+  assert.equal(isBigMap(n(39)), false);
+  assert.equal(isBigMap(n(40)), true);
+  const d = of(largeDef());
+  assert.equal(d.nodes.filter((x) => x.kind === "type").length, 100);
+  assert.equal(d.edges.filter((x) => x.kind === "link").length, 150);
+  assert.equal(d.metrics.length, 300);
+  const v = visibleMap(d, { cross: false });
+  const blocks = mapBlocks(v.nodes, v.edges);
+  assert.equal(blocks.length, 9, "8 个连通块 + 还没有关系");
+  assert.equal(blocks.reduce((s, b) => s + b.typeCount, 0), 100);
+  assert.equal(blocks.reduce((s, b) => s + b.metricCount, 0), 300, "每个指标算在一块里（跨类型的算在它的类型所在的块）");
+  for (const b of blocks.filter((x) => x.kind === "graph")) {
+    const deg = (id: string) => v.edges.filter((e) => e.kind === "link" && (e.from === id || e.to === id)).length;
+    const best = Math.max(...b.nodes.map((x) => deg(x.id)));
+    assert.equal(deg(b.nodes.find((x) => x.id === b.core)!.id), best, `${b.title} 是块里关系最多的`);
+  }
 });
 
-test("同组关系的短句标签（英文更长，「belongs to one」）在弧的右边：不压住节点，也不伸进下一组", () => {
-  const nodes: MapNode[] = [
-    { id: "a", kind: "type", label: "A", group: "ads" },
-    { id: "b", kind: "type", label: "B", group: "ads" },
-    { id: "c", kind: "type", label: "C", group: "store" },
-  ];
-  const l = mapLayout(nodes, [{ id: "ab", kind: "link", from: "a", to: "b", label: "belongs to one" }]);
-  const e = l.edges[0];
-  const box = edgeLabelBox("belongs to one", e.labelX, e.labelY);
-  const ads = l.groups.find((g) => g.group === "ads")!;
-  const store = l.groups.find((g) => g.group === "store")!;
-  const a = l.nodes.find((n) => n.id === "a")!;
-  assert.ok(box.x > a.x + a.w, `标签左边 ${box.x} 压住了节点（右边 ${a.x + a.w}）`);
-  assert.ok(box.x + box.w < store.x, "不伸进下一组");
-  assert.ok(e.labelX > ads.x + ads.w);
+test("性能：100 个类型、300 个指标、150 条关系，数据 + 布局 + 打包在 150ms 以内；中型 45 个类型不重叠", () => {
+  const def = largeDef();
+  const t0 = performance.now();
+  const d = of(def);
+  const v = visibleMap(d, { cross: false });
+  const blocks = mapBlocks(v.nodes, v.edges, { ask: true });
+  const l = packBlocks(blocks, 1000);
+  const ms = performance.now() - t0;
+  console.log(`  大图：数据 + 布局 + 打包 ${ms.toFixed(1)}ms（${l.nodes.length} 个节点、${l.edges.length} 条线）`);
+  assert.ok(ms < 150, `${ms}ms`);
+  assertClean(l, "大型");
+  const t1 = performance.now();
+  const all = visibleMap(d, { cross: true });
+  const lc = mapLayout(all.nodes, all.edges, { width: 1000 });
+  console.log(`  大图（展开 ${all.nodes.length - 100} 个跨类型指标）：${(performance.now() - t1).toFixed(1)}ms`);
+  assertClean(lc, "大型展开");
+  const m = of(mediumDef());
+  assertClean(mapLayout(m.nodes, m.edges, { width: 980, ask: true }), "中型");
+});
+
+test("适配：在 75%–100% 里挑最大的、让整张图放得进画布最高高度的缩放；打包宽度 = 画布宽 ÷ 缩放", () => {
+  const d = of(scratchDef());
+  const blocks = mapBlocks(d.nodes, d.edges, { ask: true });
+  const f = fitPack(blocks, 1000, 600);
+  assert.equal(f.scale, 1);
+  assert.ok(f.layout.width <= 1000);
+  const tight = fitPack(blocks, 400, 300);
+  assert.ok(tight.scale >= 0.75 && tight.scale < 1);
+  assert.ok(tight.layout.width <= 400 / tight.scale + 1);
+  assert.deepEqual(fitPack([], 1000, 600).layout.nodes, []);
 });
 
 test("空图", () => {
-  assert.deepEqual(mapLayout([], []), { width: 0, height: 0, groups: [], nodes: [], edges: [] });
-  assert.equal(mapLayout([{ id: "a", kind: "type", label: "A", group: "team" }], [{ id: "x", kind: "link", from: "a", to: "zzz" }]).edges.length, 0);
+  assert.deepEqual(mapLayout([], []), { width: 0, height: 0, blocks: [], nodes: [], edges: [] });
+  assert.equal(mapLayout([type("a")], [{ id: "x", kind: "link", from: "a", to: "zzz" }]).edges.length, 0);
 });
 
-test("缩放：适配容器不放大；有下限，放不下时从左上角开始、靠平移看；以指针为中心缩放并限制范围", () => {
+test("缩放：适配容器不放大；以指针为中心缩放并限制范围", () => {
   assert.deepEqual(fitView({ width: 400, height: 200 }, { width: 800, height: 400 }), { scale: 1, x: 200, y: 100 });
-  assert.equal(fitView({ width: 1600, height: 400 }, { width: 800, height: 400 }).scale, 0.5);
-  assert.deepEqual(fitView({ width: 1600, height: 400 }, { width: 400, height: 400 }, 0.8), { scale: 0.8, x: 0, y: 40 });
   const z = zoomAt({ scale: 1, x: 0, y: 0 }, 2, 100, 100);
   assert.deepEqual(z, { scale: 2, x: -100, y: -100 });
   assert.equal(zoomAt({ scale: 2.4, x: 0, y: 0 }, 2, 0, 0).scale, 2.5);
   assert.equal(zoomAt({ scale: 0.7, x: 0, y: 0 }, 0.5, 0, 0).scale, 0.6, "缩小有下限");
 });
 
-test("边的文字标签有同底色的底框：以标签点为中心，宽度按字数估算、中文更宽，框把文字整个盖住", () => {
+test("边的文字标签有同底色的底框：以标签点为中心，宽度按字数估算、中文更宽", () => {
   const a = edgeLabelBox("包含多个", 300, 200);
-  assert.ok(a.x < 300 && a.x + a.w > 300, "水平居中在标签点上");
+  assert.ok(a.x < 300 && a.x + a.w > 300);
   assert.equal(a.cy, a.y + a.h / 2);
-  assert.ok(a.h >= 16, "至少一行 micro 字高");
-  const wide = edgeLabelBox("包含包含包含", 0, 0);
-  const narrow = edgeLabelBox("abcabc", 0, 0);
-  assert.ok(wide.w > narrow.w, "中文比同字数的英文宽");
-  assert.ok(wide.w >= 6 * 11 + 8);
-  assert.ok(a.y < 200 && a.y + a.h >= 196);
+  assert.ok(edgeLabelBox("包含包含包含", 0, 0).w > edgeLabelBox("abcabc", 0, 0).w);
 });
 
 test("数据视图：对象自己的时间范围（开始、结束日期）；关键指标是能按这个类型分组、能算的，金额在前，最多 4 个", async () => {

@@ -1182,7 +1182,8 @@ try {
 
   // =========================== 三语术语页（docs/research/2026-10-11-ontology-terminology.md）===========================
   // 本体总览、新建场景本体、类型页签与抽屉、关系表、规则与指令：新词在、旧词不在
-  const OLD = { zh: /共享核心|核心类型|也叫|约束|实例/, en: /Shared core|shared core|Link types|Constraints|Guidance|Also called/, ja: /共有コア|コアのタイプ|制約|ガイダンス|別名/ };
+  let termScenarioId = "";
+  const OLD = { zh: /共享核心|核心类型|复用核心|人工维护|业务地图|也叫|约束|实例/, en: /Shared core|shared core|Link types|Constraints|Guidance|Also called/, ja: /共有コア|コアのタイプ|制約|ガイダンス|別名/ };
   const noOld = async (where) => {
     const text = await page.locator("main").innerText().catch(() => "");
     const dlg = await page.locator('[role="dialog"]').allInnerTexts().catch(() => []);
@@ -1231,6 +1232,25 @@ try {
       await noOld("规则与指令");
       await allViewports("TERM6-验证规则");
       await allViewports("TERM7-AI指令", async () => page.getByRole("heading", { name: T("AI 指令", "AI instructions", "AI 指示") }).first().scrollIntoViewIfNeeded().catch(() => {}));
+    });
+    // 走查 11 X3：只引用公共类型的场景本体，页头计数、指标页签（「公共本体」标记）都算上引用的类型
+    await step("术语：场景本体页（引用公共类型）", async () => {
+      if (!termScenarioId) {
+        const pub = (await ok("GET", "/ontology/core")).data.published;
+        const uses = (pub?.types ?? []).map((x) => x.name);
+        if (!uses.length) throw new Error("公共本体还没有已发布的类型");
+        termScenarioId = (await ok("POST", "/ontology/scenarios", { name: "大促复盘", slug: "term_review", uses })).id;
+      }
+      await page.goto(base + `/#/ontology/${termScenarioId}`);
+      await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
+      await noOld("场景本体概览");
+      await allViewports("TERM9-场景本体-概览");
+      await page.locator('[data-ontology-tab="metrics"]').click();
+      await page.waitForTimeout(500);
+      const metrics = await page.locator("main").innerText();
+      if (!metrics.includes(T("公共本体", "Shared ontology", "共通オントロジー"))) errors.push(`[${LANG} 术语 场景指标] 引用类型上的公共本体指标没有「公共本体」标记`);
+      await noOld("场景本体指标");
+      await allViewports("TERM10-场景本体-指标");
     });
     await step("术语：发布对话框（?open=publish）", async () => {
       await page.goto(base + "/#/ontology");

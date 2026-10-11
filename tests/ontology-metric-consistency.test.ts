@@ -113,20 +113,49 @@ test("卡片引用 compute_metric：出处带结构化口径，指标口径全�
   assert.doesNotMatch(textOf(card), /指标口径/, "全部一致时不提醒");
 });
 
-test("手写指标数字、回答写错、引用平台自报字段：不一致，提醒改用 $ref；出处标平台口径", async () => {
-  script = flow(
-    () => ({ type: "kpi", title: "双 11 ROAS", data: { items: [{ label: "Meta ROAS（平台口径）", value: 3 }, { label: "ROAS", value: { $ref: "c_r#/candidates/0/score" } }] } }),
-    "ROAS（平台口径）是 4.5。",
-  );
+test("手写指标数字、回答写错、引用平台自报字段：不一致，提醒改用 $ref；出处按来源标平台口径", async () => {
+  // 第四步查每日广告花费：卡片上「ROAS」引用的是平台自报的转化价值（被平台口径指标用到的属性）——按出处标平台口径
+  script = (i) => {
+    const n = i.toolResults.length;
+    if (n < 3 && n !== 2) return flow(() => ({}), "")(i);
+    if (n === 2) return { calls: [{ id: "c_q", name: "query_objects", args: { type: "ad_spend_daily", period: NOV, limit: 5 } }] };
+    if (n === 3) return { calls: [{ id: "c_c", name: "show_card", args: { type: "kpi", title: "双 11 ROAS", data: { items: [{ label: "Meta ROAS（平台口径）", value: 3 }, { label: "ROAS", value: { $ref: "c_q#/rows/0/conversion_value" } }] } } }] };
+    return { text: "ROAS（平台口径）是 4.5。" };
+  };
   const { runId, messages } = await ask("双 11 ROAS 多少");
   runs.bad = runId;
   const card = resultOf(messages, "c_c");
   assert.deepEqual(card.details.verification.metricConsistency, { labeled: 2, consistent: 0 });
   assert.match(textOf(card), /指标口径：2 个标了指标名的数字里有 2 个不是 compute_metric 算出来的/);
-  const platform = card.details.card.sources.find((s: any) => s.stepId === "c_r");
-  assert.equal(platform.platformReported, true, "标了我方口径 ROAS、引用的却不是 compute_metric");
+  const platform = card.details.card.sources.find((s: any) => s.stepId === "c_q");
+  assert.equal(platform.platformReported, true, "数字来自平台自报的转化价值，按出处标平台口径");
   assert.equal(card.details.card.sources.find((s: any) => s.stepId === "c_m"), undefined);
+});
 
+test("名字里带指标名的列（累计订单数）只要数字不是平台自报的，就不标平台口径", async () => {
+  script = (i) => {
+    const n = i.toolResults.length;
+    if (n === 0) return { calls: [{ id: "c_q2", name: "query_objects", args: { type: "customer", period: NOV, select: ["customer_id", "orders_count"], limit: 5 } }] };
+    if (n === 1)
+      return {
+        calls: [
+          {
+            id: "c_c2",
+            name: "show_card",
+            args: { type: "table", title: "新客", data: { columns: [{ key: "id", label: "客户编号", type: "text" }, { key: "n", label: "累计订单数", type: "number" }], rows: { $ref: "c_q2#/rows", map: { id: "/customer_id", n: "/orders_count" } } } },
+          },
+        ],
+      };
+    return { text: "好的。" };
+  };
+  const { messages } = await ask("双 11 的新客");
+  const card = resultOf(messages, "c_c2");
+  const src = card.details.card.sources.find((s: any) => s.stepId === "c_q2");
+  assert.ok(src, JSON.stringify(card.details.card.sources));
+  assert.equal(src.platformReported, undefined, "累计订单数不是平台口径指标用到的数");
+});
+
+test("没有指标数字的运行", async () => {
   script = () => ({ text: "好的，我在。" });
   runs.none = (await ask("你好")).runId;
 });

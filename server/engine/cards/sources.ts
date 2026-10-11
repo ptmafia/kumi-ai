@@ -125,6 +125,7 @@ export async function stepSourcesFor(
     return {
       stepId,
       label: metricLabel ?? labelOf(r.toolName),
+      tool: r.toolName,
       ok: !r.isError && r.toolName !== SHOW_CARD,
       ...(r.toolName === SHOW_CARD ? { card: true } : {}),
       ...(metric ? { metric } : {}),

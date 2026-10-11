@@ -6,7 +6,9 @@
  *   对上本体指标的标题、同义词或名字（不分大小写、去掉空白与标点比；多个都对上时取最长的那个，所以「ROAS（平台口径）」不会算成「ROAS」）。
  * - 「一致」：卡片——数字用 $ref 引用了这个指标（或它的对照口径、变体）的 compute_metric 结果里的 value / previous（$calc 的每个参数都是这样的引用也算）；
  *   直接写的数字、引用平台自报字段的都不算。回答——数字在显示精度内等于这个指标的 compute_metric 结果里的某个数（百分比互认）。
- * - 卡片上标了我方口径指标名、引用的却不是 compute_metric 的数字：那一步标 platformReported（卡片底部加「平台口径」，避免混看）。
+ * - 「平台口径」按出处判断，不按标签（M2-9 验收）：platformReportedSteps——数字来自集成动作的原始结果、或本体查询出来的、
+ *   被平台口径指标用到的属性（例如每日广告花费的转化价值），那一步标 platformReported（卡片底部加「平台口径」）；
+ *   来自 compute_metric 的出处自己写口径；「累计订单数」这类名字里碰巧带指标名的属性不标。
  */
 import type { CardSpec } from "../cards/types.ts";
 import type { SourceLookup } from "../cards/resolve.ts";
@@ -106,11 +108,10 @@ function labeledValues(spec: CardSpec): { cells: Labeled[]; rowRefs: { label: st
  * 卡片的指标口径一致：标了指标名的数字几个、引用了同一指标 compute_metric 结果的几个；
  * platformSteps：标了我方口径指标名、引用的却是别的步骤（平台自报字段）的那些步骤。
  */
-export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, vocab: MetricVocab[]): ConsistencyCount & { platformSteps: string[] } {
+export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, vocab: MetricVocab[]): ConsistencyCount {
   let labeled = 0;
   let consistent = 0;
-  const platform = new Set<string>();
-  if (!vocab.length) return { labeled, consistent, platformSteps: [] };
+  if (!vocab.length) return { labeled, consistent };
   /** 一个值是不是指标族里 compute_metric 结果的 value / previous；同时记下引用的非指标步骤 */
   const check = (v: unknown, family: Set<string>, refs: string[], depth = 0): boolean => {
     if (depth > 8) return false;
@@ -137,7 +138,6 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     labeled++;
     const refs: string[] = [];
     if (check(c.value, familyOf(ms, vocab), refs)) consistent++;
-    else if (ms.some((m) => m.perspective === "ours")) for (const r of refs) platform.add(r);
   }
   for (const r of rowRefs) {
     const ms = matchMetrics(r.label, vocab);
@@ -149,9 +149,72 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     labeled += n;
     const inner = r.ref.map ? r.ref.map[r.key] : `/${r.key}`;
     if (s?.ok && s.metric && familyOf(ms, vocab).has(s.metric.name) && typeof inner === "string" && VALUE_KEYS.has(lastToken(inner))) consistent += n;
-    else if (s?.ok && !s.metric && ms.some((m) => m.perspective === "ours")) platform.add(stepId);
   }
-  return { labeled, consistent, platformSteps: [...platform] };
+  return { labeled, consistent };
+}
+
+// ---------------------------------------------------------------- 平台口径的出处
+
+/** 某个对象类型的某个属性是不是平台自报的数（被平台口径指标用到） */
+export type PlatformField = (type: string, property: string) => boolean;
+type MeasureLike = { name: string; on?: string; onType?: string; property?: string };
+type MetricLike = { name: string; perspective?: string; measure?: string; numerator?: string; denominator?: string };
+
+/** 平台口径指标（perspective platform）用到的度量落在哪些「类型 · 属性」上：比率指标的分子分母可以是度量，也可以是别的指标 */
+export function platformFieldsOf(metrics: MetricLike[], measures: MeasureLike[]): PlatformField {
+  const measureOf = new Map(measures.map((m) => [m.name, m]));
+  const metricOf = new Map(metrics.map((m) => [m.name, m]));
+  const fields = new Set<string>();
+  const key = (type: string, prop: string) => `${type}\u0000${prop}`;
+  const local = (type: string) => type.slice(type.lastIndexOf(".") + 1);
+  const visit = (name: string, seen: Set<string>) => {
+    const me = measureOf.get(name);
+    if (me) {
+      if (me.property) fields.add(key(local(me.onType ?? me.on ?? ""), me.property));
+      return;
+    }
+    const mt = metricOf.get(name);
+    if (!mt || seen.has(name)) return;
+    seen.add(name);
+    for (const n of [mt.measure, mt.numerator, mt.denominator]) if (n) visit(n, seen);
+  };
+  for (const m of metrics) if (m.perspective === "platform") for (const n of [m.measure, m.numerator, m.denominator]) if (n) visit(n, new Set([m.name]));
+  return (type, prop) => fields.has(key(local(type), prop));
+}
+
+/** 卡片里每个 $ref 引用的步骤与属性（整行引用按 map 的每一列算） */
+function refsIn(v: unknown, out: { stepId: string; prop: string }[], depth = 0): void {
+  if (depth > 12) return;
+  if (isRef(v)) {
+    const { stepId, pointer } = splitRef(v.$ref);
+    const map = (v as { map?: unknown }).map;
+    if (isObject(map)) for (const inner of Object.values(map)) typeof inner === "string" && out.push({ stepId, prop: lastToken(inner) });
+    else out.push({ stepId, prop: lastToken(pointer) });
+    return;
+  }
+  if (isCalc(v)) {
+    for (const a of Array.isArray(v.$calc.args) ? v.$calc.args : []) refsIn(a, out, depth + 1);
+    return;
+  }
+  if (Array.isArray(v)) for (const x of v) refsIn(x, out, depth + 1);
+  else if (isObject(v)) for (const x of Object.values(v)) refsIn(x, out, depth + 1);
+}
+
+/**
+ * 要标「平台口径」的步骤（按出处，不按标签）：集成动作的原始结果；本体查询（query_objects）结果里被平台口径指标用到的属性。
+ * compute_metric 的出处自己写口径（平台口径 / 我方口径），不另标；别的步骤（读报表、查找对象）不知道口径，不标。
+ */
+export function platformReportedSteps(spec: CardSpec, lookup: SourceLookup, isPlatformField: PlatformField): string[] {
+  const refs: { stepId: string; prop: string }[] = [];
+  refsIn(spec.data, refs);
+  const out = new Set<string>();
+  for (const r of refs) {
+    const s = lookup(r.stepId);
+    if (!s?.ok || s.metric || s.card) continue;
+    if (s.tool?.startsWith("int_")) out.add(r.stepId);
+    else if (s.tool === "query_objects" && isObject(s.value) && typeof s.value.type === "string" && isPlatformField(s.value.type, r.prop)) out.add(r.stepId);
+  }
+  return [...out];
 }
 
 // ---------------------------------------------------------------- 回答

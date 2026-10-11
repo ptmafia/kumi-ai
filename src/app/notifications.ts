@@ -14,7 +14,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean; /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string };
   createdAt: number;
   read: boolean;
 };
@@ -118,6 +118,13 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.event === "invoice_overdue") return n.data.reverted ? t("付款通知书 14 天未到账，已回到原来的套餐") : t("套餐已到期但还没有收到付款，请尽快完成付款");
       if (n.data.event === "payment_received") return t("已确认收到付款");
       if (n.data.event === "downgraded") return t("工作空间已改为免费版，数据都还在");
+      // 试用与风控（B10）：试用快到期 / 已结束；Kumi 模型被暂停（发给所有者，以及带 admin 的发给平台管理员）；对账不一致（只给平台管理员）
+      if (n.data.event === "trial_ending") return t("专业版试用还剩 {n} 天，到期后改为免费版", { n: n.data.days ?? 3 });
+      if (n.data.event === "trial_ended") return t("专业版试用已结束，工作空间已改为免费版，数据都还在");
+      if (n.data.event === "models_paused" && n.data.admin)
+        return n.data.reason === "dispute" ? t("工作空间「{name}」收到拒付，Kumi 模型已暂停，请在平台管理「订阅」里处理", { name: n.data.wsName ?? "" }) : t("工作空间「{name}」的 Kumi 模型用量异常，已自动暂停，请在平台管理「订阅」里核对", { name: n.data.wsName ?? "" });
+      if (n.data.event === "models_paused") return n.data.reason === "dispute" ? t("收到一笔拒付，Kumi 模型已暂停使用，请联系我们处理；自带 API Key 的模型照常可用") : t("Kumi 模型用量异常，已暂停使用，请联系我们恢复；自带 API Key 的模型照常可用");
+      if (n.data.event === "reconcile_mismatch") return t("工作空间「{name}」的积分账目对不上，请在平台管理「订阅」里核对", { name: n.data.wsName ?? "" });
       return t("套餐与账单有新的提醒");
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");

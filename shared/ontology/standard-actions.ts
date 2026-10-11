@@ -247,6 +247,177 @@ export function checkStandardActions(platform: Platform, actions: ActionLike[]):
   return { missing, mismatched };
 }
 
+// ---------------------------------------------------------------- 标准写动作（P1 §A.4，N3）
+
+/**
+ * 金额参数的单位换算：本体里的金额都是主单位（元），平台要的是
+ * - minor：账户币种的最小单位（Meta 的 daily_budget，分；日元、韩元等没有小数的币种不换算），整数；
+ * - micros：百万分之一（Google Ads 的 amountMicros），int64 写成字符串。
+ * 换算在本体动作渲染入参之后做（server/ontology/actions.ts），集成动作只认平台单位。
+ */
+export type AmountUnit = "minor" | "micros";
+
+export type StandardWriteSpec = {
+  platform: "meta" | "google_ads";
+  name: string;
+  method: "POST";
+  path: string;
+  /** 关键入参 */
+  inputs: string[];
+  /** 参数 JSON Schema（与 integration-creator 参考文件里的示例定义一致，去掉 description） */
+  input: JsonSchemaFragment;
+  write: true;
+  /** 平台不保证幂等：从不自动重试 */
+  idempotentHint: false;
+  /** 入参里哪些位置是金额（JSON Pointer），本体按主单位填、这里换算成平台单位 */
+  amounts?: { pointer: string; unit: AmountUnit }[];
+  /** 写操作要的授权范围（OAuth scope）；集成用 OAuth 且 scopes 里没有时判为「能读，不能改」 */
+  scopes?: string[];
+  note?: string;
+};
+
+/** Meta 预算的最小单位：这些币种的 offset 是 1（没有小数），其余是 100（https://developers.facebook.com/docs/marketing-api/currencies） */
+export const ZERO_DECIMAL_CURRENCIES = new Set(["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"]);
+/** 主单位 → 最小单位的倍数 */
+export const minorFactor = (currency: string | undefined | null) => (currency && ZERO_DECIMAL_CURRENCIES.has(currency.trim().toUpperCase()) ? 1 : 100);
+
+/** 主单位 → 平台单位；不是有限数字时原样返回（交给平台或参数校验报错） */
+export function toPlatformAmount(v: unknown, unit: AmountUnit, currency?: string | null): unknown {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return v;
+  if (unit === "minor") return Math.round(n * minorFactor(currency));
+  return String(Math.round(n * 100) * 10_000);
+}
+
+const META_WRITE_SCOPES = ["ads_management"];
+const GOOGLE_ADS_SCOPES = ["https://www.googleapis.com/auth/adwords"];
+
+export const STANDARD_WRITE_ACTIONS: StandardWriteSpec[] = [
+  {
+    platform: "meta",
+    name: "update_campaign_status",
+    method: "POST",
+    path: "/{campaign_id}",
+    inputs: ["campaign_id", "status"],
+    input: {
+      type: "object",
+      properties: { campaign_id: { type: "string", pattern: "^[0-9]+$" }, status: { type: "string", enum: ["ACTIVE", "PAUSED"] } },
+      required: ["campaign_id", "status"],
+    },
+    write: true,
+    idempotentHint: false,
+    scopes: META_WRITE_SCOPES,
+    note: "请求体 { status }；成功返回 { success: true }",
+  },
+  {
+    platform: "meta",
+    name: "update_campaign_budget",
+    method: "POST",
+    path: "/{campaign_id}",
+    inputs: ["campaign_id", "daily_budget"],
+    input: {
+      type: "object",
+      properties: { campaign_id: { type: "string", pattern: "^[0-9]+$" }, daily_budget: { type: "integer", minimum: 1 } },
+      required: ["campaign_id", "daily_budget"],
+    },
+    write: true,
+    idempotentHint: false,
+    amounts: [{ pointer: "/daily_budget", unit: "minor" }],
+    scopes: META_WRITE_SCOPES,
+    note: "daily_budget 是账户币种的最小单位（整数）；只有用广告系列预算（Advantage+ 预算）的活动才有活动级日预算",
+  },
+  {
+    platform: "google_ads",
+    name: "mutate_campaign_status",
+    method: "POST",
+    path: "/customers/{customer_id}/campaigns:mutate",
+    inputs: ["customer_id", "operations"],
+    input: {
+      type: "object",
+      properties: {
+        customer_id: { type: "string", pattern: "^[0-9]{10}$" },
+        operations: {
+          type: "array",
+          minItems: 1,
+          maxItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              update: { type: "object", properties: { resourceName: { type: "string" }, status: { type: "string", enum: ["ENABLED", "PAUSED"] } }, required: ["resourceName", "status"] },
+              updateMask: { type: "string", const: "status" },
+            },
+            required: ["update", "updateMask"],
+          },
+        },
+      },
+      required: ["customer_id", "operations"],
+    },
+    write: true,
+    idempotentHint: false,
+    scopes: GOOGLE_ADS_SCOPES,
+    note: "resourceName = customers/{customer_id}/campaigns/{campaign_id}",
+  },
+  {
+    platform: "google_ads",
+    name: "mutate_campaign_budget",
+    method: "POST",
+    path: "/customers/{customer_id}/campaignBudgets:mutate",
+    inputs: ["customer_id", "operations"],
+    input: {
+      type: "object",
+      properties: {
+        customer_id: { type: "string", pattern: "^[0-9]{10}$" },
+        operations: {
+          type: "array",
+          minItems: 1,
+          maxItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              update: { type: "object", properties: { resourceName: { type: "string" }, amountMicros: { type: "string", pattern: "^[0-9]+$" } }, required: ["resourceName", "amountMicros"] },
+              updateMask: { type: "string", const: "amountMicros" },
+            },
+            required: ["update", "updateMask"],
+          },
+        },
+      },
+      required: ["customer_id", "operations"],
+    },
+    write: true,
+    idempotentHint: false,
+    amounts: [{ pointer: "/operations/0/update/amountMicros", unit: "micros" }],
+    scopes: GOOGLE_ADS_SCOPES,
+    note: "resourceName = customers/{customer_id}/campaignBudgets/{budget_id}；共享预算会同时改到其他活动",
+  },
+];
+
+/** 标准写动作："<platform>.<name>" → 约定；不认识返回 undefined */
+export function standardWriteAction(ref: string): StandardWriteSpec | undefined {
+  const dot = ref.indexOf(".");
+  if (dot < 0) return undefined;
+  const platform = ref.slice(0, dot);
+  const name = ref.slice(dot + 1);
+  return STANDARD_WRITE_ACTIONS.find((a) => a.platform === platform && a.name === name);
+}
+
+/**
+ * 集成里有没有按约定建的标准写动作：同名、POST、同路径、标成写操作、标准参数都在。
+ * 不符合约定（例如标成了读操作）按缺少算——写动作绕过确认是更大的问题。
+ */
+export function hasStandardWriteAction(spec: StandardWriteSpec, actions: ActionLike[]): boolean {
+  const a = actions.find((x) => x.name === spec.name);
+  if (!a || a.method.toUpperCase() !== spec.method || a.path !== spec.path || a.effect !== "write") return false;
+  const props = ((a.input as JsonSchemaFragment | undefined)?.properties ?? {}) as Record<string, JsonSchemaFragment>;
+  return Object.keys(spec.input.properties ?? {}).every((k) => !!props[k]);
+}
+
+/** OAuth 集成的授权范围里有没有写权限（非 OAuth 的令牌看不出来，按有算） */
+export function writeScopeGranted(spec: StandardWriteSpec, auth: { type: string; oauth?: { scopes?: string[] } }): boolean {
+  if (auth.type !== "oauth2" || !spec.scopes?.length) return true;
+  const have = new Set(auth.oauth?.scopes ?? []);
+  return spec.scopes.some((s) => have.has(s));
+}
+
 /** 来源绑定的平台：映射包里写了平台的用它，否则按集成标识对上标准平台（meta-ads → meta），都对不上是 unknown（前后端共用） */
 export function sourcePlatform(s: { integration: string; pack?: { platform: Platform } }): Platform {
   if (s.pack?.platform) return s.pack.platform;

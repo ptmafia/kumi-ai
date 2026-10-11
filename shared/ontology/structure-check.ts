@@ -14,7 +14,7 @@
 import type { z } from "zod";
 import { interpolate, msg } from "../i18n/index.ts";
 import { issue } from "./issues.ts";
-import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, typeSchema } from "./schema.ts";
+import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, segmentSchema, typeSchema } from "./schema.ts";
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { lintDef } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
@@ -132,6 +132,7 @@ const ENTITIES: Entity[] = [
   { list: "metrics", label: "指标", schema: metricDefSchema, shape: metricDefSchema.shape },
   { list: "actions", label: "动作", schema: actionSchema, shape: actionObjectSchema.shape },
   { list: "groupingRules", label: "分组规则", schema: groupingRuleSchema, shape: groupingRuleSchema.shape },
+  { list: "segments", label: "分群", schema: segmentSchema, shape: segmentSchema.shape },
 ];
 
 /** 每个字段怎么写（给模型的改法） */
@@ -168,6 +169,11 @@ const HINT: Record<string, string> = {
   "groupingRules.link": "用哪条人工关系：关系名",
   "groupingRules.target": "{ type: 归到哪个类型, key: 那条对象的主键值 }",
   "groupingRules.match": "{ property: 按哪个属性匹配, prefix / regex / where 之一 }",
+  "segments.title": "给人看的名字，例如「高潜活动」",
+  "segments.on": "分的是哪个类型：类型名（不是标题），例如 \"campaign\"",
+  "segments.where": "条件表达式，例如 \"metric('platform_roas') > 3 && metric('spend') > 10000\"（metric 不写期间时按 window）",
+  "segments.window": "metric() 不写期间时看的时间段：\"last_7_days\" 这类预设，不写默认最近 7 天",
+  "segments.description": "一句营销人员看得懂的话（300 字以内）",
   "actions.kind": "\"internal\"",
   "actions.op": "\"create\" / \"update\" / \"delete\" / \"link\" / \"unlink\"",
   "actions.parameters": "参数的 JSON Schema：{ \"type\": \"object\", \"properties\": { … } }",
@@ -254,6 +260,9 @@ const SHAPE_MESSAGE: Record<string, string> = {
   "measures.on": msg("度量「{name}」还没定作用于哪类东西"),
   "measures.agg": msg("度量「{name}」还没定怎么汇总（求和、计数……）"),
   "measures.title": msg("度量「{name}」还缺给人看的名字"),
+  "segments.where": msg("分群「{name}」还没写条件"),
+  "segments.on": msg("分群「{name}」还没定分的是哪类东西"),
+  "segments.title": msg("分群「{name}」还缺给人看的名字"),
 };
 
 /** 发布检查用的形状问题（给人看，源文案）：「度量「cost」缺「on」」「指标「cpe」的「dimensions」格式不对」 */

@@ -48,6 +48,12 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
   return row?.kind === "eval";
 }
 
+/** 分群怎么写（两个写入工具的说明里都带） */
+const SEGMENT_HINT =
+  "用户定义一组对象（「把高潜活动定义为最近 7 天 ROAS 大于 3、花费超过 1 万的广告活动」）时加一条分群：{ op: \"add\", kind: \"segment\", name, value: { name, title, synonyms?, on: 类型名, description, where, window? } }。" +
+  "where 用本体表达式，可以写属性、一跳关系（exists(link.关系)）、metric('指标名'[, '期间'])、daysInRow('指标名', '<', 1.5)（连续几天）、me()；用到的指标要能按 on 这个类型分组。window 是 metric() 不写期间时用的期间（默认 last_7_days）。" +
+  "新增分群确认后直接生效（确认卡写现在命中哪些对象，阈值可以在卡上改）；改、删已有分群要评审。";
+
 // ── 参数 ──
 
 const changeParam = Type.Object(
@@ -56,7 +62,7 @@ const changeParam = Type.Object(
     id: Type.Optional(Type.String({ maxLength: 80, description: "不用填；照搬上一步给的条目时带着也行（服务端会重算）" })),
     group: Type.Optional(Type.String({ maxLength: 40, description: "不用填；照搬时带着也行（服务端按 kind 重算，不用这里的值）" })),
     op: Type.Union([Type.Literal("add"), Type.Literal("update"), Type.Literal("remove")]),
-    kind: Type.Union(CHANGE_KINDS.map((k) => Type.Literal(k)), { description: "type / property / link / constraint / guidance / measure / metric / action / groupingRule / identityRule / source / synonym / description / setting / extension / uses" }),
+    kind: Type.Union(CHANGE_KINDS.map((k) => Type.Literal(k)), { description: "type / property / link / constraint / guidance / measure / metric / action / groupingRule / identityRule / source / synonym / description / setting / extension / uses / segment（分群）" }),
     type: Type.Optional(Type.String({ description: "property / source / extension：所属的对象类型名" })),
     name: Type.String({ description: "条目名。synonym / description：归属（def、type/<类型>、property/<类型>/<属性>、metric/<指标>）；setting：设置键（时区 timezone、币种 currency、来源参数写 values.<键>）" }),
     value: Type.Optional(Type.Unknown({ description: "新值（add / update）：完整的类型、属性、关系、指标……定义，带业务说明 description" })),
@@ -208,7 +214,8 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         "把变更集写进本体草稿（要用户确认，确认卡是「本体变更清单」：按组列增 / 改 / 删、前后对比、依据与预览数字，标必须评审 / 会自动应用 / 需要所有者同意；用户可以逐条取消、改名称和说明）。" +
         "changes 用 apply_platform_pack 给的，或按 ChangeOp 自己写（type / property / link / metric / constraint …，value 是完整定义）；本体设置写 kind: \"setting\"（name 是 timezone、currency 或 values.<键>，value 是值）。" +
         "每个类型、属性、关系、指标、约束都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
-        "target 是场景时，改共享核心的条目会自动拆成核心变更。不发布：发布由用户做。",
+        "target 是场景时，改共享核心的条目会自动拆成核心变更。不发布：发布由用户做。" +
+        SEGMENT_HINT,
       parameters: changeSetParams,
       executionMode: "sequential",
       async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
@@ -294,6 +301,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
       label: ONTOLOGY_CHANGE_LABELS.propose_ontology_changes,
       description:
         "用户纠正口径或定义时（「ROAS 不是这么算的」「这个渠道应该叫……」）用它起草本体变更，不要写进记忆。要用户确认（确认卡是本体变更清单），确认后写进本体草稿；" +
+        SEGMENT_HINT +
         "口径、身份、划分、动作类的条目必须评审通过、由能发布的人发布后才生效，告诉用户这一点。target 是绑定的本体 id（不传 = 绑定的第一个）。" +
         "每个类型、属性、关系、指标、约束都要有一句业务说明（value.description）。",
       parameters: changeSetParams,

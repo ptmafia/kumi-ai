@@ -302,6 +302,18 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **分组规则**（`GroupingRuleDef`：一条人工关系、目标 `{ type, key }`、`match: { property, prefix?, regex?, where? }`，写了的条件都满足才算命中）：`previewGroupingRule` 实时取成员（广告活动）→ 句子（「名称以「2611_」开头的广告活动 → 归入营销活动「双 11」」）、会新关联的、已在里面的、已归到别处的（人工改过的不动）、和其他规则冲突的；`confirmGroupingRule(rule, oids)` 只关联勾选的（关系 `basis: manual`，`evidence: { rule, value }`，基数与约束照常检查），规则写进共享核心草稿（定义变更，按 review 评审后发布）；发布后 `applyGroupingRules` 在检查变化时把能明确判定的新成员归进去。审计 `ontology.grouping.apply`。
 - **给 M2-5 / M2-9 的接口**：待评审的修改已在草稿里，`diffDefs(published, draft)` 就能拿到，评审结论走 M2-5；`GET /ontology/core/drift` 的 `pending` 每条带 `changes`（变更 id）和人话；界面「让助手处理」用 `openOntologyAssistant` 预填逐条待处理（`driftModel.assistantPrefill`）。
 
+### 分群（P1 N1）
+
+分群是本体定义的一部分（`OntologyDef.segments`，[P1 设计](superpowers/specs/2026-10-11-ontology-p1-design.md) §2.1）：按条件圈出一组对象，例如「高潜活动」。和指标同等对待：进草稿、发布、版本；新增分群归为 `auto`（确认即生效，走自动应用），改、删归为 `review`。
+
+- **条件**：P0 表达式加四个只在分群作用域里能用的写法（`shared/ontology/expr.ts`）：`metric('指标'[, '期间'])`（这个对象在这段时间的指标值，期间不写用分群的 `window`，默认最近 7 天）、`daysInRow('指标', '<', 1.5)`（到昨天为止连续满足的天数，只看最近 14 个已经结束的整天）、`me()`（查看的人 / 运行者）、虚拟属性 `owner`（类型配了负责人时，N2 接上取值）。参数必须是字面量（求值前预取，`exprCalls`）。SQL 里 `me()` 编成参数，`metric()` / `daysInRow()` 不能下推。
+- **定义检查**（`validate.ts`）：条件按分群类型的属性、一跳关系、本体里的指标检查；用到的指标要能按分群的类型分组（维度里有这个类型，`segment_metric_dimension`）；不能引用别的分群（`segment_ref`）；名字不和类型、指标重名。发布时写回 `availability`（`publish.ts` 的 `segmentAvailability`）：用到的指标暂不可算，分群也暂不可算，原因沿用指标的。
+- **求值**（`server/ontology/segments.ts` 的 `segmentMembers(ctx, rt, name, { userId, signal?, at? })` → `{ segment, oids, count, truncated, values, sample }`）：纯属性条件在人工维护的类型上编成 SQL（计数 + 前 500 个 id），编不了或是来源类型时在内存里逐个求值（来源类型实时取，最多 1,000 条；一跳关系按关系批量取对端）。用到指标时同一指标、同一期间只算一次 `computeMetric({ groupBy: [分群的类型] })`，按对象取值；看哪些对象 = 有指标数据的对象，超过 500 个时取花费最高的 500 个（`truncated`）。`segmentMembersCached` 是界面用的版本（按查看的人缓存 5 分钟）。`segmentUsage(ctx, ontologyId, name)` 返回有几条自动规则、几个应用在用它（N7 / N8 接上之前恒为 0）。
+- **到处能用**：运行时（`runtime.ts`）带 `segments`（全名、所在本体与版本、条件里的指标名与关系名对应到运行时的全名）。Agent：`query_objects { segment }`、`compute_metric { filters: { segment } }`（换成对分群类型的筛选，出处 `provenance.segment`，「来源：」多一段「分群：高潜活动 v2」）、`resolve_entity` 按标题和同义词命中分群（`matchedBy: "segment"`，`_oid` 是 `segment:<名>`）、`describe_ontology` 概览与系统提示词摘要各列每个分群一句话。界面：类型抽屉有分群时多一节「分群」（句子 + 现在 N 个 + 查看）、实例页签筛选栏有分群时多一个下拉（地址带 `segment`，导出也按它）、指标试算可以只算一个分群。
+- **人能看懂**：句子由 `shared/ontology/readable.ts` 的 `segmentSentence(seg, { def, core }, locale?)` 生成（「最近 7 天 ROAS（平台口径）高于 3，并且最近 7 天花费高于 10,000 的广告活动」），认不出的写法回退到说明，再回退到「按条件圈出的{类型}」。句子函数整体从 `src/features/ontology/readable.ts` 挪到了 shared（界面启动时 `setReadableLocale`，服务端用 `inLocale`），界面的引用不变。
+- **一句话 + 一张卡**：Agent / 构建助手用 `propose_ontology_changes` / `save_ontology` 加一条 `kind: "segment"`；确认卡（本体变更清单）上新增的分群写「现在有 4 个：……」（按草稿算，`changesPreview` 的 `segments`），阈值与期间可以改（`segmentKnobs` / `writeKnobs` 写回条件）；改 / 删已有分群写有几条自动规则、几个应用在用它（没人用时不写）。每一条都会直接生效时主按钮是「保存并生效」。
+- **起步模板**：接了广告平台时带「ROAS 连续走低」「本月预算快花完」「未归组的新活动」三个分群（给自动规则的推荐用），不带「高潜活动」。
+
 ### 本体变更清单与评审
 
 计划 M2-5、设计 §3.8。代码：`shared/ontology/changes.ts`（纯函数，前后端共用），`server/ontology/change-set.ts`（算 / 写变更集）、`change-tools.ts`（工具）、`change-review.ts`（待处理、评审、发布检查、接口），界面 `src/features/cards/bodies/OntologyChanges.tsx`（清单）与 `src/features/ontology/ChangesPanel.tsx`（概览「待处理」）。

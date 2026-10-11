@@ -109,6 +109,8 @@
 | 平台映射包 / 营销起步模板 | 平台映射包 / 营销起步模板 | Platform mapping pack / Marketing starter template | プラットフォームマッピングパック / マーケティング スターターテンプレート |
 | 本体构建助手 | 本体构建助手（开关叫「本体构建」） | Ontology builder | オントロジー作成アシスタント / オントロジーの作成 |
 | 检查变化 / 本体变更 / 分组规则 | 检查变化 / 本体变更 / 分组规则 | Check for changes / Ontology changes / Grouping rules | 変更を確認 / オントロジーの変更 / グループ化ルール |
+| 分群 | 分群（按条件圈出的一组对象，例如高潜活动；Agent、筛选、自动规则、应用都能用。类型抽屉里的一节、实例筛选栏的下拉、句子「最近 7 天 ROAS（平台口径）高于 3 的广告活动」；界面不出现表达式和 `segment`） | Segments（单数 segment） | セグメント |
+| 保存并生效 | 保存并生效（本体变更确认卡上每一条都会直接生效时的主按钮，例如新增分群；其余照旧「允许执行」） | Save and apply | 保存して反映 |
 | 业务地图 / 数据视图 / 技术细节 | 业务地图（关系页签的图，按数据来源分组）/ 数据视图（从一个具体对象出发）/ 技术细节（标识与表达式的折叠区）；数据状态：已接通 / 缺集成 / 未连接 / 缺设置 / 有数据 / 空。约束的严重程度写「会拦下 / 只提醒」，后果写「保存时会被拦下 / 会提醒，但允许保存」；主视图不写「外键 / 主键 / 外部 ID / 实例违反」，写「按 X 自动对应」「编号」「数据不符合」 | Business map / Data view / Technical details；Connected / Integration missing / Not connected / Settings missing / Has data / Empty；Blocks saving / Warns only | ビジネスマップ / データビュー / 技術的な詳細；接続済み / 連携が未作成 / 未接続 / 設定が未入力 / データあり / データなし；保存を止める / 警告のみ |
 | 本体设置 / 来源参数 / 去填写 | 本体设置（共享核心的设置抽屉）/ 来源参数（来源调用集成时填进去的值，参照 Airbyte / Fivetran 的 source configuration）/ 去填写（缺设置的下一步按钮） | Ontology settings / Source parameters / Fill in | オントロジー設定 / ソースパラメータ / 入力 |
 | 评估 / 评判 | 评估（evaluation）；评判（judge）：评判模型、评判标准、评判理由 | evaluation；judge | 評価；判定（判定モデル・判定基準・判定理由・判定エラー） |

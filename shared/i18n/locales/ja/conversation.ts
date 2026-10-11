@@ -497,5 +497,8 @@ const dict: Record<string, string> = {
   "工作空间共用一组 Client ID 与 Client Secret（所有者填写），访问令牌自动获取": "ワークスペースで 1 組の Client ID と Client Secret を共有します（オーナーが入力）。アクセストークンは自動で取得されます",
   "允许使用": "許可",
   "按修改保存并生效": "修正を保存して反映",
+  // R11-E 走查 11 S7：运行中插话带附件
+  "{text} · 附件：{files}": "{text} · 添付：{files}",
+  "附件：{files}": "添付：{files}",
 };
 export default dict;

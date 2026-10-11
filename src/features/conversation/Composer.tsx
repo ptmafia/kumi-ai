@@ -254,7 +254,8 @@ export function Composer(p: Props) {
   const canReference = !!p.onAddReference && (p.mode === "idle" || p.mode === "sending");
   // 技能与模板只能在空闲时发（运行中的输入是插话）
   const canCommand = commands.length > 0 && p.mode === "idle";
-  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
+  // 运行中也能加附件（Agent 正等用户上传时，附件随插话发出；走查 11 S7）
+  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending" || p.mode === "stop" || p.mode === "steer");
   const closePopup = () => {
     setPopup(null);
     focusText();
@@ -312,7 +313,7 @@ export function Composer(p: Props) {
   };
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
-  const blocker = p.mode === "idle" ? attachmentsBlocker(attachments) : null;
+  const blocker = p.mode === "idle" || p.mode === "steer" ? attachmentsBlocker(attachments) : null;
   // 直接输入「/没开启的内置技能 …」：与在菜单里看到的一样说明原因，不发出去，也不当普通消息发
   const locked = p.mode === "idle" ? lockedCommandOf(p.value, commands) : null;
   const enable = locked ? p.enableCommand?.(locked) : undefined;
@@ -547,7 +548,7 @@ export function Composer(p: Props) {
         {plusMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly || p.mode === "stop" || p.mode === "steer"}>
+              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly}>
                 <Plus />
               </Button>
             </DropdownMenuTrigger>

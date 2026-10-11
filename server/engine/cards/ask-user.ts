@@ -67,7 +67,7 @@ const DESCRIPTION = [
   "string + enum 或 oneOf（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 minimum / maximum）；",
   "boolean（开关）；array + items.enum / items.oneOf（多选，minItems / maxItems；多选不用 x-kumi-widget）。不支持嵌套 object、$ref、anyOf。",
   "选项两种写法：enum: [\"Meta\", \"Google Ads\"]（值就是显示名）；或 oneOf: [{ \"const\": \"值\", \"title\": \"显示名\", \"description\": \"一行说明（可选）\" }]——每个选项只能有 const / title / description / x-kumi-recommended，值写在 const（文字），不要写 value、label。",
-  "推荐项：只在推荐的那个选项上写 \"x-kumi-recommended\": true（其余选项不写这个键），单选的推荐项同时写成字段的 default，多选的 default 就是推荐的那几项。",
+  "推荐项：只在推荐的那个选项上写 \"x-kumi-recommended\": true（其余选项不写这个键），单选的推荐项同时写成字段的 default，多选的 default 就是推荐的那几项。问用户手里有什么、做过什么（上传了哪几份）是事实题，不写推荐项、不设 default。",
   "完整示例：{ \"type\": \"object\", \"properties\": { \"goal\": { \"type\": \"string\", \"title\": \"这次活动更看重什么？\", \"oneOf\": [{ \"const\": \"acquire\", \"title\": \"拉新\", \"x-kumi-recommended\": true }, { \"const\": \"convert\", \"title\": \"转化\" }], \"default\": \"acquire\", \"x-kumi-widget\": \"choice\" }, \"channels\": { \"type\": \"array\", \"title\": \"投放渠道\", \"items\": { \"enum\": [\"Meta\", \"Google Ads\", \"TikTok\"] } }, \"budget\": { \"type\": \"number\", \"title\": \"总预算\", \"minimum\": 0, \"x-kumi-unit\": \"currency:CNY\" } }, \"required\": [\"goal\", \"budget\"] }",
   "表单不合规时工具会返回哪个字段、第几个选项、哪个键要怎么改；照着改一次就能过，同一类问题再错会直接给出改好的 form。",
   "字段的 title 只写字段名，title 里不要写「可选」「选填」「(optional)」：没放进 required 的字段，界面会自己标出可选。",

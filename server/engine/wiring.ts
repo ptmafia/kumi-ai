@@ -443,18 +443,30 @@ export async function steerKumiRun(
   runId: string,
   input: string,
   mode: SteerMode,
+  uploadIds?: string[],
 ) {
   const run = await ownRun(ctx, runId);
   requireRun(ctx);
   const lane = harnessRunLanes.get(run.id);
+  // 运行中加的附件随插话发出（走查 11 S7）：附件清单块拼在插话正文后面（与发消息同一种块，前端照样剥成附件）；
+  // 插话成功后再认领（去掉待发送），插话失败附件仍留在输入框
+  const uploads = uploadIds?.length ? await peekPendingUploads(ctx, run.sessionId, uploadIds) : [];
+  if (uploads.length) input = `${input}\n\n${await attachmentsBlock(ctx, run.sessionId, uploads, {})}`;
+  const claim = async () => {
+    if (uploads.length) await claimUploads(ctx, run.sessionId, uploads.map((u) => u.id));
+  };
   const cmd = { kind: "steer", input, mode } as const;
   if (!lane) {
     // 运行不在本实例：库里仍在途就写命令行交给驱动实例，等一小会儿拿结果（Phase 10）
     if (run.status !== "running" && run.status !== "awaiting_approval") fail(409, "这个运行已经结束，无法继续插话");
     const cid = await enqueueRunCommand(ctx, run.id, cmd);
     const remote = await waitForCommandResult(cid);
-    if (!remote) return { ok: true as const, mode, queued: true as const };
+    if (!remote) {
+      await claim();
+      return { ok: true as const, mode, queued: true as const };
+    }
     if (!remote.ok) fail(409, remote.source ?? remote.error, remote.params);
+    await claim();
     return { ok: true as const, mode, entryId: remote.entryId };
   }
   // 三种队列都是 harness 原生能力：steer 在当前轮的下一个可打断点插入；followUp 排到本次
@@ -462,6 +474,7 @@ export async function steerKumiRun(
   const result = await applyRunCommand(ctx, run.id, lane, cmd);
   void recordHandledCommand(ctx, run.id, cmd, result);
   if (!result.ok) fail(409, result.source ?? result.error, result.params);
+  await claim();
   return { ok: true as const, mode, entryId: result.entryId };
 }
 

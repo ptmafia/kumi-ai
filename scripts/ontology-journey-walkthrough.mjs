@@ -13,7 +13,7 @@
 //   J9 概览「待处理」全部通过 → 检查并发布 v2；
 //   J10 会话里上传营销活动清单 CSV → 预览 → 导入确认卡（对应关系、计数）→ 导入；数据状态变成「有数据」；
 //   J10d 概览「管理 → 分组规则」：名称以「双11」开头的广告活动归进「双 11」（预览命中 8 个）→ 确认 → 发布 v3；
-//   J11 概览主按钮「绑定到 Agent」→ Agent「投放分析」能力 → 本体，保存并发布；
+//   J11 概览主按钮「绑定到 Agent」→ 选择框里勾「投放分析」、再新建一个「营销数据助手」→ 绑定（就地完成，不跳 Agent 编辑页）；
 //   J12 概览主按钮「去问问题」→ 预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片；
 //   J13 同一个会话问「这批新客的复购怎么样？」→ 用 Shopify 实时数据，卡片里邮箱打码。
 // 补充路径：
@@ -479,7 +479,7 @@ try {
     for (const s of (await ok("GET", "/bootstrap")).sessions ?? []) if (s.title) named.push(s.title, s.title.slice(0, 8));
     for (const m of core.metrics) if (m.description) named.push(m.description);
     named.push("双 11 期间的新客复购（Shopify 实时）", "这批新客（邮箱已打码）", "双 11 各渠道 ROAS（平台口径）", "接上 Shopify 和营销活动清单");
-    named.push("本体构建助手", "接上 Shopify…", "接上 Shopify", "连好了，也发布了", "营销活动清单在这里");
+    named.push("营销数据助手", "本体构建助手", "接上 Shopify…", "接上 Shopify", "连好了，也发布了", "营销活动清单在这里");
   };
   const userText = () =>
     [...modelTexts, ...named.filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "这批新客的复购怎么样？", "双 11 各渠道 ROAS", "接上 Shopify 和营销活动清单", "营销活动清单.csv", "达人名单.csv", "投放分析", "所有者", "共享核心", "营销活动", "双 11", "达人", "投", "所"].sort((a, b) => b.length - a.length);
@@ -812,7 +812,7 @@ try {
     await page.getByText("已发布 v3").first().waitFor({ timeout: 15000 });
   });
 
-  await journey("J11 概览：主按钮「绑定到 Agent」（还缺的只有 Google Ads / GA4 时退到次要）→ Agent 能力 → 本体，保存并发布", { clicks: 7, decisions: 1 }, async () => {
+  await journey("J11 概览：主按钮「绑定到 Agent」→ 选择框里勾「投放分析」、再新建一个用这套本体回答的 Agent → 绑定，主按钮变成「去问问题」", { clicks: 4, decisions: 1 }, async () => {
     await page.locator('[data-ontology-tab="overview"]').click();
     const h = await hero();
     notes.push(`导入后：${h.readiness} · 主按钮 ${h.action}`);
@@ -820,37 +820,31 @@ try {
     if (await page.locator('[data-ontology-access="upload:marketing_initiative"]').count()) errors.push("[J11] 导入后清单里还有上传营销活动");
     if (!/双 11 各渠道 ROAS/.test(await page.locator("[data-ontology-questions]").innerText().catch(() => ""))) errors.push("[J11] 导入后「可以这样问」应有双 11 的问题");
     await allViewports("J11-概览-导入后");
+    // 就地绑定：不跳 Agent 编辑页
     await page.locator("[data-ontology-next-bind]").click();
-    await page.waitForURL(/#\/agents/, { timeout: 10000 });
-    await allViewports("J11a-Agent列表");
-    // 「投放分析」那张卡片上的「编辑」
-    await page.evaluate(() => {
-      const edits = [...document.querySelectorAll("main button")].filter((b) => b.textContent.trim() === "编辑");
-      const mine = edits.find((b) => {
-        let el = b.parentElement;
-        while (el && !el.textContent.includes("投放分析")) el = el.parentElement;
-        return el && [...el.querySelectorAll("button")].filter((x) => x.textContent.trim() === "编辑").length === 1;
-      });
-      mine?.click();
-    });
-    await page.waitForURL(/#\/agents\/[^?]+/, { timeout: 10000 });
-    await page.getByRole("tab", { name: "能力" }).click();
-    const btn = page.getByRole("button", { name: "选择本体" });
-    await btn.waitFor({ timeout: 15000 });
-    await btn.scrollIntoViewIfNeeded();
-    await btn.click();
-    const dlg = page.getByRole("dialog");
-    await dlg.getByRole("checkbox").first().click();
-    await dlg.getByRole("button", { name: "完成" }).click();
-    await page.locator("[data-ontology-list]").waitFor();
-    await allViewports("J11b-Agent-能力-本体", async () => page.locator("[data-ontology-list]").scrollIntoViewIfNeeded());
-    await page.getByLabel("编辑器页头").getByRole("button", { name: "保存", exact: true }).click();
-    await page.getByLabel("未保存的更改").waitFor({ state: "detached", timeout: 10000 });
-    await page.getByLabel("编辑器页头").getByRole("button", { name: "发布", exact: true }).click();
-    const confirm = page.getByRole("alertdialog");
-    await confirm.waitFor({ timeout: 5000 });
-    await confirm.getByRole("button", { name: "发布", exact: true }).click();
-    await page.getByText("已发布「投放分析」").first().waitFor({ timeout: 10000 });
+    const dlg = page.locator("[data-ontology-bind-dialog]");
+    await dlg.waitFor({ timeout: 10000 });
+    await dlg.getByText("投放分析", { exact: true }).waitFor({ timeout: 10000 });
+    if (await dlg.getByText("本体构建助手", { exact: true }).count()) errors.push("[J11] 内置构建助手不该出现在绑定列表里");
+    if (!/营销数据助手/.test(await dlg.locator("[data-ontology-bind-new]").innerText())) errors.push("[J11] 新建一项没写默认名称");
+    await dlg.getByText("投放分析", { exact: true }).click();
+    await dlg.locator("[data-ontology-bind-new]").click();
+    await allViewports("J11a-绑定到Agent-选择框");
+    if (!/绑定到 2 个 Agent/.test(await dlg.locator("[data-ontology-bind-confirm]").innerText())) errors.push("[J11] 确认按钮没写绑定到 2 个 Agent");
+    await dlg.locator("[data-ontology-bind-confirm]").click();
+    await dlg.waitFor({ state: "detached", timeout: 15000 });
+    if (!page.url().includes("#/ontology/core")) errors.push(`[J11] 绑定后应留在本体概览：${page.url()}`);
+    const after = await hero();
+    if (after.action !== "ask") errors.push(`[J11] 绑定后主按钮应是去问问题，实际 ${after.action}`);
+    const agents = (await ok("GET", "/bootstrap")).resources.filter((r) => r.kind === "agent");
+    const analyst = await ok("GET", `/resources/${setup.analystId}`);
+    if (!analyst.data?.ontology?.ids?.length) errors.push("[J11] 投放分析没绑上本体");
+    const fresh = agents.find((r) => r.name === "营销数据助手");
+    if (!fresh) errors.push("[J11] 没有新建「营销数据助手」");
+    else {
+      const full = await ok("GET", `/resources/${fresh.id}`);
+      if (!full.data?.ontology?.ids?.length || full.data?.avatar?.value !== "chart-column" || !(full.data?.starters ?? []).length) errors.push(`[J11] 新建的 Agent 默认值不对：${JSON.stringify({ o: full.data?.ontology, a: full.data?.avatar, s: full.data?.starters })}`);
+    }
   });
 
   let askSid = "";
@@ -859,7 +853,7 @@ try {
     await page.locator("[data-ontology-core-card]").click();
     const h = await hero();
     if (h.action !== "ask") errors.push(`[J12] 绑定后主按钮应是去问问题，实际 ${h.action}`);
-    if (!/1 个 Agent 在用/.test(h.readiness)) errors.push(`[J12] 没写有 Agent 在用：${h.readiness}`);
+    if (!/2 个 Agent 在用/.test(h.readiness)) errors.push(`[J12] 没写有 Agent 在用：${h.readiness}`);
     await allViewports("J12-概览-去问问题");
     await page.locator("[data-ontology-next-ask]").click();
     const box = page.locator("textarea[data-composer]");

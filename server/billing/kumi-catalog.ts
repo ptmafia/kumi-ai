@@ -54,6 +54,12 @@ export function availableManagedModel(id: string, region: Region = billingRegion
   return availableManagedModels(region).find((m) => m.id === id);
 }
 
+/** 连接能不能看图片：Kumi 模型按 Agent 选的模型（空 = 默认模型）判断，其他连接看连接上的设置（server/engine/wiring.ts 用） */
+export function providerSupportsImages(p: { data?: any }, model?: string): boolean {
+  if (p.data?.protocol !== "kumi") return !!p.data?.supportsImages;
+  return !!((model && availableManagedModel(model)) || defaultManagedModel())?.images;
+}
+
 /** 资源里存的 data（只有 protocol 与可能过期的 model）→ 返回给前端与运行时的完整 data：现算默认模型与可选模型 */
 export function kumiResourceData(stored: Record<string, unknown> | null | undefined): Record<string, unknown> {
   const region = billingRegion();

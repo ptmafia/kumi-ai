@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { E2B_IDLE_MS } from "./e2b-env";
 import { fireRunFinished } from "./run-hooks";
 import {
@@ -584,7 +585,7 @@ export async function runWithHarness(
   const runFiles = request.kind === "prompt" ? request.files : undefined;
   if (request.kind !== "template" && (request.images?.length || runFiles?.length || request.uploadIds?.length)) {
     const supports =
-      cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
+      cfg.providerId === "demo" || providerSupportsImages(await resource(ctx, cfg.providerId, "provider"), cfg.model);
     validateRunImages(request.images, supports);
     validateRunFiles(runFiles);
     if (runFiles?.length && request.uploadIds?.length) fail(400, "files 与 attachments 只能选一种");
@@ -609,7 +610,7 @@ export async function runWithHarness(
     }
   }
   if (request.kind !== "template" && referenced.length) {
-    const supports = cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
+    const supports = cfg.providerId === "demo" || providerSupportsImages(await resource(ctx, cfg.providerId, "provider"), cfg.model);
     request.references = referenced;
     request.supportsImages = supports;
     // 引用的图片文件：连接支持图片时作为图片内容发给模型（与附件里的图片共用张数上限）

@@ -60,7 +60,7 @@ await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
 const upstreamOrigin = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`;
 
 const kp = await import("../server/billing/kumi-provider.ts");
-const { _setUpstreamBaseUrlForTests } = await import("../server/billing/kumi-catalog.ts");
+const { _setUpstreamBaseUrlForTests, providerSupportsImages } = await import("../server/billing/kumi-catalog.ts");
 for (const u of ["deepseek", "dashscope", "moonshot", "openrouter", "openai"] as const) _setUpstreamBaseUrlForTests(u, `${upstreamOrigin}/v1`);
 _setUpstreamBaseUrlForTests("anthropic", upstreamOrigin);
 
@@ -128,6 +128,12 @@ test("可选模型：本区域目录 ∩ 已配 Key 的上游；一个都没配�
     assert.deepEqual(ids(kp.availableManagedModels("cn")), ["deepseek-flash", "deepseek-v4-pro", "kimi-k2.6", "kimi-k3", "qwen-flash", "qwen-max"]);
     assert.equal(kp.defaultManagedModel("global")?.id, "gpt-5.6-luna");
     assert.equal(kp.defaultManagedModel("cn")?.id, "deepseek-flash");
+    // 看不看得懂图片按 Agent 选的模型（空 = 默认模型）
+    process.env.KUMI_REGION = "global";
+    assert.equal(providerSupportsImages({ data: { protocol: "kumi" } }, ""), true, "GPT-5.6 Luna 能看图片");
+    assert.equal(providerSupportsImages({ data: { protocol: "kumi" } }, "deepseek-flash"), false);
+    assert.equal(providerSupportsImages({ data: { protocol: "openai", supportsImages: true } }, "deepseek-flash"), true);
+    delete process.env.KUMI_REGION;
     // 空白值等于没配
     process.env.KUMI_MODEL_KEY_OPENAI = "  ";
     assert.equal(kp.defaultManagedModel("global")?.id, "deepseek-flash", "默认模型的上游没配 Key 时退到第一个可用的");

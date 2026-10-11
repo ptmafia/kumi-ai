@@ -260,6 +260,10 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
     const c = await saveDraft(user, core.a.id, { changes: submitted(core.args) });
     await record(core.a.id, c.changes);
   }
+  // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2）
+  const { scheduleCompareQuietly } = await import("./compare.ts");
+  await scheduleCompareQuietly(user, target.a.id);
+  if (core) await scheduleCompareQuietly(user, core.a.id);
   await audit(user, "ontology.changes.save", target.a.id, { name: target.a.name, changes: saved.changes.length + target.settings.length, core: core?.changes.length ?? 0, via: meta.via });
 
   // 只新增的：随即自动应用（本体已发布、自动应用开着；发布检查不过就留在草稿里）

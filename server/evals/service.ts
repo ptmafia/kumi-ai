@@ -267,13 +267,15 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
   if (cases.some((c) => c.context?.length)) out.push({ id: "faithfulness", key: "faithfulness", threshold: 0.5 });
   // 基准问题的期望数值：确定性比对，全部在容差内才算过
   if (cases.some((c) => c.expectedMetrics?.length)) out.push({ id: "expected_metrics", key: "expected_metrics", threshold: 1 });
+  // 动作题（本体 P1 E2）：评估里动作只记录不执行，确定性比对准备的动作
+  if (cases.some((c) => c.expectedAction)) out.push({ id: "expected_action", key: "expected_action", threshold: 1 });
   // 有期望界面的评估集：界面选择、卡片数字有出处，以及「写明假设」（评估运行里没人回答提问）
   if (cases.some((c) => c.expectedUi?.length)) {
     out.push({ id: "ui_choice", key: "ui_choice", threshold: 0.5 }, { id: "card_grounding", key: "card_grounding", threshold: 0.8 });
     out.push({ ...ASSUMPTION_DISCLOSURE });
   }
   // 加入时评过的内置指标也带上（例如任务完成度），回归才能和当时的分数逐项比较（K-18）；自定义指标没有存评判标准，不带
-  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics"]);
+  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action"]);
   for (const c of cases)
     for (const m of c.baseline?.scores ?? [])
       if (m.id === m.key && builtin.has(m.key) && !out.some((x) => x.id === m.id)) out.push({ id: m.key, key: m.key as MetricSpec["key"], threshold: 0.5 });
@@ -378,7 +380,7 @@ const blankResult = (o: Partial<EvalResultRow> & Pick<EvalResultRow, "evalRunId"
 
 export async function createEvalRun(
   ctx: Context,
-  b: { kind: "records" | "dataset"; agentId: string; setId?: string; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean } },
+  b: { kind: "records" | "dataset"; agentId: string; setId?: string; caseIds?: string[]; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean } },
 ): Promise<EvalRunRow> {
   requireEdit(ctx);
   const agent = await resource(ctx, b.agentId, "agent");
@@ -416,7 +418,9 @@ export async function createEvalRun(
     if (!b.setId) fail(400, "请选择评估集");
     const set = await getEvalSet(ctx, b.setId!);
     // 本体的基准问题：「同意存储后可答」的题现在答不了，不跑、不算进通过率
-    const cases: EvalSetCase[] = (set.data.cases ?? []).filter((c: EvalSetCase) => !(b.ontology && c.needsStored));
+    // caseIds（本体 P1 E2 改前改后）：只跑这些题
+    const only = b.caseIds ? new Set(b.caseIds) : null;
+    const cases: EvalSetCase[] = (set.data.cases ?? []).filter((c: EvalSetCase) => !(b.ontology && c.needsStored) && (!only || only.has(c.id)));
     if (!cases.length) fail(400, "评估集里还没有用例");
     metrics = b.metrics ? (parse(evalMetricsSchema, b.metrics) as MetricSpec[]) : defaultDatasetMetrics(cases);
     run.setId = set.id;
@@ -429,7 +433,7 @@ export async function createEvalRun(
         caseId: c.id,
         input: c.input,
         expectedOutput: c.expectedOutput ?? "",
-        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, ...(c.expectedMetrics?.length ? { expectedMetrics: c.expectedMetrics } : {}), actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
+        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, ...(c.expectedMetrics?.length ? { expectedMetrics: c.expectedMetrics } : {}), ...(c.expectedAction ? { expectedAction: c.expectedAction } : {}), actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
         createdAt: run.createdAt + i,
       }),
     );
@@ -1219,6 +1223,7 @@ async function processRow(id: string): Promise<void> {
       ...(d.expectedTools?.length ? { expectedTools: d.expectedTools } : {}),
       ...(d.expectedUi?.length ? { expectedUi: d.expectedUi } : {}),
       ...(d.expectedMetrics?.length ? { expectedMetrics: d.expectedMetrics } : {}),
+      ...(d.expectedAction ? { expectedAction: d.expectedAction } : {}),
       ...(rec.ui ? { ui: rec.ui } : {}),
     };
     const judge = await makeJudge(await completerFor(ctx, judgeCfg), judgeCfg.model || judgeCfg.providerId);

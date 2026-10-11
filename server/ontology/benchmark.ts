@@ -72,11 +72,19 @@ async function load(ctx: Context, ref: string, draft: boolean, need: "view" | "e
 }
 
 /** 评估集里的题（集不存在、在回收站或看不到时是 null） */
-async function casesOf(ctx: Context, setId: string | null): Promise<BenchmarkCase[] | null> {
+export async function casesOf(ctx: Context, setId: string | null): Promise<BenchmarkCase[] | null> {
   if (!setId) return null;
   try {
     const set = await getAsset(ctx, setId, { kinds: ["evalset"] });
-    return ((set.data as { cases?: BenchmarkCase[] }).cases ?? []).map((c) => ({ id: c.id, input: c.input, ontologyRefs: c.ontologyRefs, expectedMetrics: c.expectedMetrics, needsStored: c.needsStored }));
+    return ((set.data as { cases?: BenchmarkCase[] }).cases ?? []).map((c) => ({
+      id: c.id,
+      input: c.input,
+      ontologyRefs: c.ontologyRefs,
+      expectedMetrics: c.expectedMetrics,
+      needsStored: c.needsStored,
+      ...(c.origin ? { origin: c.origin } : {}),
+      ...(c.expectedAction ? { expectedAction: c.expectedAction } : {}),
+    }));
   } catch {
     return null;
   }
@@ -277,8 +285,11 @@ export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: u
   };
 }
 
-/** 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答。返回评估任务 id 与当前的可答性 */
-export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
+/**
+ * 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答；caseIds（P1 E2 改前改后）= 只跑这些题。返回评估任务 id 与当前的可答性。
+ * 动作题（expectedAction）在评估里是记录模式（只计划、不执行），用确定性指标 expected_action 判分。
+ */
+export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale; caseIds?: string[] } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
   const draft = o.draft !== false;
   const l = await load(ctx, ref, draft);
   const cases = await casesOf(ctx, l.setId);
@@ -286,15 +297,17 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
   const agentId = o.agentId ?? (await benchmarkAgent(ctx, o.locale ?? "zh"));
   const { createEvalRun } = await import("../evals/service.ts");
   const full = await getAsset(ctx, l.setId!, { kinds: ["evalset"] });
-  const all = ((full.data as { cases?: { expectedMetrics?: unknown[]; expectedOutput?: string; needsStored?: boolean }[] }).cases ?? []).filter((c) => !c.needsStored);
+  const only = o.caseIds ? new Set(o.caseIds) : null;
+  const all = ((full.data as { cases?: { id: string; expectedMetrics?: unknown[]; expectedOutput?: string; needsStored?: boolean; expectedAction?: unknown }[] }).cases ?? []).filter((c) => !c.needsStored && (!only || only.has(c.id)));
   if (!all.length) fail(400, "基准问题都要先同意存储数据才能回答，现在没有能跑的题");
   const metrics = [
     { id: "answer_relevancy", key: "answer_relevancy", threshold: 0.5 },
     { id: "metric_consistency", key: "metric_consistency", threshold: 0.9 },
     ...(all.some((c) => c.expectedMetrics?.length) ? [{ id: "expected_metrics", key: "expected_metrics", threshold: 1 }] : []),
     ...(all.some((c) => c.expectedOutput) ? [{ id: "correctness", key: "correctness", threshold: 0.5 }] : []),
+    ...(all.some((c) => c.expectedAction) ? [{ id: "expected_action", key: "expected_action", threshold: 1 }] : []),
   ];
-  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft } });
+  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft }, ...(only ? { caseIds: [...only] } : {}) });
   return { evalRunId: run.id, answerability: checkAnswerability(l.def, { layer: l.layer, slug: l.slug, core: l.core }, cases!) };
 }
 

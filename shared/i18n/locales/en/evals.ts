@@ -341,5 +341,14 @@ const dict: Record<string, string> = {
   "需要期望数值": "Needs expected values",
   "本体的基准问题只能按评估集跑": "Ontology benchmark questions can only run as an eval set",
   "{matched} / {wanted} 个期望数值在容差内": "{matched} / {wanted} expected values within tolerance",
+  // ── 期望动作（P1 E2） ──
+  "期望动作": "Expected action",
+  "评估里本体动作只记录不执行：准备的动作、对象和参数是否和用例写的一致；期望被拦下的要真的被拦下（不用评判模型）": "In evals, ontology actions are recorded, not run: whether the prepared action, object, and parameters match the case; if it should be blocked, it must actually be blocked (no judge model)",
+  "需要期望动作": "Needs an expected action",
+  "期望准备：{action}": "Expected to prepare: {action}",
+  "期望被前置条件拦下：{action}": "Expected to be blocked by a precondition: {action}",
+  "实际：没有准备动作": "actual: no action prepared",
+  "实际准备：{action}": "actual: prepared {action}",
+  "实际被拦下：{action}": "actual: blocked {action}",
 };
 export default dict;

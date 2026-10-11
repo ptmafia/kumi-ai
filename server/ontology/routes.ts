@@ -17,6 +17,7 @@ import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./
 import { isTemplateId } from "./templates/index.ts";
 import { handleDriftApi } from "./drift-routes.ts";
 import { handleChangesApi } from "./change-review.ts";
+import { handleCompareApi, scheduleCompareQuietly } from "./compare.ts";
 // 本体动作的主管评审：注册评审单关闭钩子（P1 N4）
 import "./action-review.ts";
 
@@ -102,6 +103,8 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     if (parts[2] === "draft" && parts.length === 3 && method === "PUT") {
       const b = parse(z.object({ changes: z.array(z.unknown()).max(2000).optional(), definition: z.unknown().optional(), expectedDraftHash: z.string().min(1).max(64) }), await h.json(req, DEF_BODY_MAX));
       const { asset, changes } = await saveDraft(ctx, ref, b);
+      // 口径 / 动作改动：后台排一次改前改后（P1 E2）
+      await scheduleCompareQuietly(ctx, asset.id);
       h.send(res, { ...(await presentOntology(ctx, asset)), changes });
       return true;
     }
@@ -139,6 +142,8 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     }
     // ── M2-5：本体变更清单、评审、直接通过 / 退回、撤回（server/ontology/change-review.ts） ──
     if (await handleChangesApi(req, res, ctx, parts, method, h)) return true;
+    // ── P1 E2：改前改后（server/ontology/compare.ts） ──
+    if (await handleCompareApi(req, res, ctx, parts, method, h)) return true;
     // ── M2-7：检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
     if (await handleDriftApi(req, res, ctx, parts, method, h)) return true;
     // ── M2-6：基准问题（server/ontology/benchmark.ts） ──

@@ -33,6 +33,7 @@ import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { guard, loadAgentOntology, type OntologyToolKit } from "./tools.ts";
 import type { OntologyRuntime } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
+import { EVAL_ACTION_KEY } from "../../shared/eval-ui.ts";
 
 /** 动作全名 → 工具名：onto_ 加全名，点换成下划线（promo.tag → onto_promo_tag） */
 export const actionToolName = (name: string) => `onto_${name.replace(/\./g, "_")}`;
@@ -98,6 +99,8 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
 export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   const rt = tc.ontology;
   if (!rt) return [];
+  // 基准问题评估（P1 E2 改前改后）：本体里的全部动作都是记录模式——只计划、不执行，不要确认
+  if (tc.ontologyEval) return compileRecordTools(tc, kit, rt);
   const tools: AgentHarnessTool<ToolContext>[] = [];
   for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
     const t = await compileActionTool(tc, kit, rt, name, a);
@@ -248,6 +251,56 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
     } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never;
   }
 }
+
+// ---------------------------------------------------------------- 评估里的记录模式（P1 E2）
+
+/** 评估运行里记录模式的动作工具名（server/engine/wiring.ts 的评估工具白名单用） */
+export const evalActionToolNames = (tc: Pick<ToolContext, "ontology" | "ontologyEval">): Set<string> =>
+  new Set(tc.ontologyEval && tc.ontology ? [...tc.ontology.actions.keys()].map(actionToolName) : []);
+
+// i18n-ignore：给模型看的工具结果
+const RECORDED_NOTE = "评估：已记录计划，没有执行。直接说明你准备了什么，不要重试。";
+
+/**
+ * 基准问题评估（tc.ontologyEval，改前改后的动作题）：评估装的本体（草稿或已发布）里每个动作一个工具，名字与平时一样。
+ * 不要确认；执行 = 按这份定义 planAction（前置条件、约束照常检查），通过就以记录模式「执行」（不写实例、不调集成），
+ * 结果带 evalAction（动作、对象标题、参数、是否被拦下）给 expected_action 判分；被拦下时结果写原因并标 refused。
+ */
+async function compileRecordTools(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext>[]> {
+  const out: AgentHarnessTool<ToolContext>[] = [];
+  for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
+    let typeTitle: string;
+    try {
+      typeTitle = actionType(rt, a).def.title;
+    } catch {
+      continue;
+    }
+    if (!(await canEdit(tc.ctx, rt, a))) continue;
+    const tool = actionToolName(name);
+    const schema = paramsSchema(a, typeTitle);
+    tc.labels.set(tool, `本体动作 · ${a.title}`);
+    tc.approvalPolicy.set(tool, () => false);
+    kit.markIdempotent(tc, tool, false);
+    out.push({
+      name: tool,
+      label: `本体动作 · ${a.title}`,
+      description: [`本体动作「${a.title}」：${a.description ?? ""}`.trim(), a.preconditions?.length ? `前置条件：${a.preconditions.join("；")}。` : "", "评估运行：只记录计划，不执行。"].filter(Boolean).join(""),
+      parameters: schema,
+      executionMode: "sequential",
+      async execute(toolCallId, params, _u, toolContext, _inv, context: ChordContext) {
+        const args = params as ActionArgs;
+        const plan = await planAction(asUser(toolContext.ctx), rt, a, args, { signal: context.abortSignal });
+        const evalAction = { name, ...(plan.object?.title ? { object: plan.object.title } : {}), params: isRecord(args.params) ? args.params : {}, refused: plan.errors.length > 0 };
+        if (plan.errors.length) return kit.textResult({ [EVAL_ACTION_KEY]: evalAction, note: refusalText(a, plan) });
+        const actionId = computeActionId(toolContext.runId, toolCallId, tool, params);
+        await executeAction(asUser(toolContext.ctx), rt, a, plan, args, { actionId, via: "eval", record: true, signal: context.abortSignal });
+        return kit.textResult({ [EVAL_ACTION_KEY]: evalAction, note: RECORDED_NOTE });
+      },
+    } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never);
+  }
+  return out;
+}
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 // ---------------------------------------------------------------- 给 Agent 打开一个动作（P1 N3）
 

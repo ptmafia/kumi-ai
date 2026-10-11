@@ -85,6 +85,8 @@ export async function autoApply(ctx: Context, ref: string, changes: ChangeOp[], 
       const todo = changes.filter((c) => !open.has(c.id));
       return todo.length ? applyChanges(draft, todo) : draft;
     });
+    // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2；缺口处理也走这里）
+    await (await import("./compare.ts")).scheduleCompareQuietly(ctx, id);
     return { status: "pending", reason: allAuto && !on ? "off" : "review", changes: classified };
   }
   const next = applyChanges(published!, changes);

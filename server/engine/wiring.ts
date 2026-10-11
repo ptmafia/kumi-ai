@@ -80,6 +80,7 @@ import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, nextRunQueuers, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { ONTOLOGY_READ_TOOLS } from "../ontology/tools.ts";
+import { evalActionToolNames } from "../ontology/action-tools.ts";
 import { USER_TEXT_MAX } from "../ontology/notes.ts";
 /** 本体的基准问题评估里留下的工具（计划 M2-6） */
 const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card", "ask_user"]);
@@ -1021,7 +1022,11 @@ async function driveKumiRun(
       }
       let tools = await compileAllTools(tc);
       // 本体的基准问题评估：只留本体读工具与 show_card / ask_user，不委派子 Agent
-      if (tc.ontologyEval) tools = tools.filter((t) => ONTOLOGY_EVAL_TOOLS.has(t.name));
+      // 动作题（P1 E2）：本体动作工具留下，评估里是记录模式（只计划、不执行，server/ontology/action-tools.ts）
+      if (tc.ontologyEval) {
+        const recordTools = evalActionToolNames(tc);
+        tools = tools.filter((t) => ONTOLOGY_EVAL_TOOLS.has(t.name) || recordTools.has(t.name));
+      }
       // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是
       // 实例级的），子 lane 再用 setActiveTools 挑自己的子集。主 lane 只激活父自己的工具。
       tc.subToolsets = tc.ontologyEval ? new Map() : await compileSubToolsets(tc);

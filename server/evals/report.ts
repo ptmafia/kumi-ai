@@ -29,6 +29,7 @@ const METRIC_LABEL: Record<string, string> = {
   card_grounding: msg("卡片数字有出处"),
   metric_consistency: msg("指标口径一致"),
   expected_metrics: msg("期望数值"),
+  expected_action: msg("期望动作"),
 };
 const DETAIL_MAX = 100;
 

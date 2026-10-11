@@ -315,6 +315,8 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
     const v = String(process.env[k] ?? "").trim();
     if (v) out.push(v);
   }
+  // Kumi 模型的平台 Key（计费 B1，KUMI_MODEL_KEY_*）：同上，所有工作空间共用、只该出现在服务端
+  for (const [k, v] of Object.entries(process.env)) if (k.startsWith("KUMI_MODEL_KEY_") && String(v ?? "").trim()) out.push(String(v).trim());
   const sandbox = decrypted(ws?.secret);
   if (sandbox) out.push(sandbox);
   return [...new Set(out.filter((s) => s.length >= MIN_SECRET_LENGTH))];

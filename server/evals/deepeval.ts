@@ -121,7 +121,7 @@ function classify(message: string): { retry: boolean; reason: string } {
 export async function providerCompleter(ctx: Context, providerId: string, modelId: string, meter?: Omit<MeterInput, "usage" | "providerId" | "model" | "managed">): Promise<Completer> {
   const provider = (await resource({ ...ctx, trusted: true }, providerId, "provider")) as Resource;
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider.id);
-  if (!apiKey && provider.data.protocol !== "builtin") fail(400, "评判用的模型连接没有 API Key");
+  if (!apiKey && provider.data.protocol !== "builtin" && provider.data.protocol !== "kumi") fail(400, "评判用的模型连接没有 API Key");
   const model = modelFor(provider, modelId || "", JUDGE_MAX_TOKENS);
   const once = async (text: string) => {
     const timeoutMs = judgeTimeoutMs();

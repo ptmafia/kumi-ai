@@ -629,7 +629,8 @@ export async function runWithHarness(
   }
   const provider = cfg.providerId !== "demo" ? await resource(ctx, cfg.providerId, "provider") : null;
   // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
-  if (provider && !(await resourceSecret(ctx, provider.id))) fail(400, "这个模型连接还没有设置 API Key");
+  // Kumi 模型（计费 B1）的 Key 在平台，不在连接上
+  if (provider && provider.data?.protocol !== "kumi" && !(await resourceSecret(ctx, provider.id))) fail(400, "这个模型连接还没有设置 API Key");
   // 这次运行实际生效的推理深度（消息里指定的只覆盖这一次；driveKumiRun 据此对齐 lane 的设置）
   request.reasoningLevel = effectiveReasoningLevel(provider, cfg, request.reasoningLevel);
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是

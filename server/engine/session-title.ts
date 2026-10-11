@@ -57,7 +57,8 @@ export type TitleDeps = {
 async function completeWithAgentModel(ctx: Context, agent: AgentConfig, input: string, ref?: { sessionId: string; agentId: string }): Promise<string> {
   const provider = await resource(ctx, agent.providerId, "provider");
   const apiKey = await resourceSecret(ctx, provider.id);
-  if (!apiKey) throw new Error("模型连接没有 API Key");
+  // Kumi 模型（计费 B1）的 Key 在平台：streamFor 自己现取
+  if (!apiKey && provider.data?.protocol !== "kumi") throw new Error("模型连接没有 API Key");
   const model = modelFor(provider, agent.model || "", 32);
   // 计量（计费 B2）：标题这一次模型请求记在触发的人名下，source = title
   const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "title", sourceRef: ref?.sessionId ?? null, agentId: ref?.agentId ?? null })(

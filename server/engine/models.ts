@@ -29,6 +29,7 @@ import {
 import { modelFor } from "../runtime";
 import { withMandatoryReasoningRetry } from "./model-retry";
 import { buildBuiltinProvider } from "./catalog";
+import { buildKumiProvider } from "../billing/kumi-provider";
 import { resources, resourceSecret, type Context } from "../store";
 import { llmFetch } from "../network";
 
@@ -46,6 +47,8 @@ const CATALOG_MAX_TOKENS = 4096;
 function buildProvider(ctx: Context, providerResource: Resource): Provider {
   // Phase 6：内置目录 provider 整体由 catalog.ts 包装（目录模型 + 工作空间密钥 + safeFetch）。
   if (providerResource.data.protocol === "builtin") return buildBuiltinProvider(ctx, providerResource);
+  // 计费 B1：Kumi 模型（平台托管）。硬约束 2 唯一的例外：上游 Key 来自平台环境变量，只在 kumiStream 里现取（server/billing/kumi-catalog.ts）
+  if (providerResource.data.protocol === "kumi") return buildKumiProvider(ctx, providerResource);
   const model: Model<any> = {
     ...modelFor(
       providerResource,

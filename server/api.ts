@@ -923,6 +923,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);
+        // 「Kumi 模型」连接由平台维护（计费 B1）：在地址检查等之前拒绝，不把租户给的地址拿去解析
+        if (old?.kind === "provider" && old.data?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能新建或修改");
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
@@ -988,6 +990,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const r = await resource(ctx, parts[1]);
         // 本体删除进回收站、要先删场景（server/ontology/defs.ts）：走 DELETE /api/ontology/:id
         if (r.kind === "ontology") useOntologyApi();
+        if (r.kind === "provider" && r.data?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能修改或删除");
         await getAsset(ctx, r.id, { need: "manage", withData: false });
         await assertUnreferenced(ctx, r.id);
         // 彻底删除：各类型的清理（会话、记忆、技能文件、应用下线……）在 server/assets/hooks.ts
@@ -1231,6 +1234,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
+      // Kumi 模型由平台维护与监控，没有「测试」（界面上也不给这个按钮）
+      if ((await resource(ctx, parts[1], "provider")).data?.protocol === "kumi") fail(400, "Kumi 模型由平台提供，不需要测试");
       return send(res, await testProvider(ctx, parts[1]));
     }
     // 新建 Agent 的起草（spec 2026-10-09-agent-create §3）：工作空间默认模型一次结构化输出；要能编辑、要登录（API Key 不能起草）

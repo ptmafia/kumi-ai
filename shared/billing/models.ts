@@ -80,3 +80,11 @@ export function tierEstimate(tier: ModelTier): number {
 }
 
 export const managedModel = (id: string): ManagedModel | undefined => MANAGED_MODELS.find((m) => m.id === id);
+
+/** 「Kumi 模型」连接的 protocol（计划 §0.2 第 4、5 条） */
+export const KUMI_PROTOCOL = "kumi";
+/**
+ * 「Kumi 模型」连接在资源列表里带的可选模型（resources(ctx, "provider") 返回的 data.models；B1）。
+ * allowed：套餐档位是否允许（B4 之前恒 true）；estimate：「一次分析约 X 积分」。
+ */
+export type KumiModelOption = { id: string; label: string; tier: ModelTier; estimate: number; allowed: boolean; images: boolean };

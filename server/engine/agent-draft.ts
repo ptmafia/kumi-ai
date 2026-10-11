@@ -879,7 +879,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   await requireEntitlement(ctx, "draftsPerDay", () => draftsToday(ctx.workspaceId));
   if (!take(`w:${ctx.workspaceId}`, limits.perDay, 24 * 3600_000)) fail(429, "这个工作空间今天的起草次数已用完，明天再试，或手动填写");
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider!.id);
-  if (!apiKey && provider!.data.protocol !== "builtin") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
+  if (!apiKey && provider!.data.protocol !== "builtin" && provider!.data.protocol !== "kumi") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
 
   const lang = draftLanguage(req.description, uiLocale, req.refine);
   // 能做应用要工作空间配好执行环境并开通应用发布：没准备好时起草不推荐（摘要卡上的开关也是灰的）

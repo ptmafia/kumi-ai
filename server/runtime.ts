@@ -13,6 +13,7 @@ import { formatSkillDirectory, skillMetadata } from "./engine/skills-resources";
 import { mergeSkillLists } from "./engine/sandbox";
 import type { Skill } from "@earendil-works/pi-agent-core";
 import { builtinModel, builtinStreamSimple } from "./engine/catalog";
+import { kumiModel, kumiStream, platformModelKeys } from "./billing/kumi-catalog.ts";
 import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import type {
@@ -178,6 +179,13 @@ export function modelFor(
   modelId: string,
   maxTokens: number,
 ): Model<any> {
+  if (provider.data.protocol === "kumi") {
+    // 计费 B1：Kumi 模型（平台托管）——元数据取托管目录；空 = 本区域默认模型。不在本区域、上游没配 Key 的模型不能用
+    const wanted = modelId || "";
+    const m = kumiModel(wanted, maxTokens);
+    if (!m) fail(400, "Kumi 模型「{model}」暂时不可用，请在 Agent 的「基本」页签换一个模型", { model: wanted || provider.data.model || "" });
+    return m!;
+  }
   if (provider.data.protocol === "builtin") {
     // Phase 6：目录模型原样拿来（api / baseUrl / compat / contextWindow / cost / input / reasoning
     // 全是目录里的），只把 provider 主键换成协议名（调用方再覆盖成资源 id）、maxTokens 换成 Agent 的。
@@ -349,7 +357,10 @@ const openrouterHeaders = {
  * 从新位置 import 复用同一份自愈实现。
  */
 export const streamFor = (provider: Resource) =>
-  provider.data.protocol === "builtin"
+  // 计费 B1：Kumi 模型按模型找上游、现取平台 Key（调用方传的 apiKey 不用），出站固定 llmFetch
+  provider.data.protocol === "kumi"
+    ? kumiStream("streamSimple")
+    : provider.data.protocol === "builtin"
     ? builtinStreamSimple(provider.data.builtinProvider)
     : withMandatoryReasoningRetry(
         provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
@@ -574,6 +585,8 @@ async function awaitRun(
  * 结果，即模型自己也可能读到这个未脱敏的错误文本）。
  */
 export function redactSecrets(text: string): string {
+  // 平台模型 Key（计费 B1）不一定是 sk- 开头：按已配置的明文精确替换
+  for (const k of platformModelKeys()) text = text.split(k).join("[redacted]");
   return text
     .replace(/(?:sk-|Bearer\s+)[a-zA-Z0-9_\-.]{8,}/g, "[redacted]")
     .slice(0, 1200);

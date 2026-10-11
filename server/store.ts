@@ -22,6 +22,7 @@ import { AVATAR_DATA_LIMITS, AVATAR_THUMB_LIMITS, checkAvatarImage, isAgentIconN
 import { clampMemory } from "../shared/agent-memory.ts";
 import { clampApp } from "../shared/agent-sandbox.ts";
 import { isBuiltinProvider } from "./engine/catalog";
+import { availableManagedModel, kumiResourceData } from "./billing/kumi-catalog.ts";
 import type { Resource, Kind, Workspace } from "../shared/types";
 import { RUN_LIMITS } from "../shared/types";
 import { repo, tx, initDb, getDataSource } from "./db/data-source.ts";
@@ -205,13 +206,15 @@ function assetKindsOf(kind: Kind): AssetKind[] {
 const DEFAULT_LIST_KINDS: AssetKind[] = ["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "page", "file", "app"];
 
 export function toResource(a: LoadedAsset | (AssetMeta & { permission: string; data?: any })): Resource {
+  // 「Kumi 模型」连接（计费 B1）：Key 在平台，不在资源里——算「有密钥」；可选模型与默认模型按当前平台配置现算
+  const kumi = a.wireKind === "provider" && a.data?.protocol === "kumi";
   return {
     id: a.id,
     workspaceId: a.workspaceId,
     kind: a.wireKind as Kind,
     name: a.name,
-    data: a.data,
-    hasSecret: !!a.hasSecret,
+    data: kumi ? kumiResourceData(a.data) : a.data,
+    hasSecret: kumi || !!a.hasSecret,
     createdAt: a.createdAt,
     updatedAt: a.updatedAt,
     assetKind: a.kind,
@@ -296,15 +299,15 @@ export async function addResource(
   const a = await createAsset(ctx, assetKind, name, data, { secret: secret || undefined, ...o });
   return toResource(a);
 }
-/**
- * 系统集成的 slug 在工作空间内唯一（应用按 slug 调用、Agent 工具名里也有它）：调用方先锁工作空间行（lockTree），
- * 再按列表摘要里的 slug 查重——查重与写入在同一事务、同一把锁下，并发新建同名的只有一个成功（sqlite 的事务本身串行）。
 /** 再新建一个应用前的套餐检查（计费 B4）：apps 到了上限 → 402 plan_required。只拦新建，已有应用照常更新 */
 export async function requireAppSlot(ctx: Context): Promise<void> {
   const { requireEntitlement } = await import("./billing/subscriptions.ts");
   const { appCount } = await import("./billing/limits.ts");
   await requireEntitlement(ctx, "apps", () => appCount(ctx.workspaceId));
 }
+/**
+ * 系统集成的 slug 在工作空间内唯一（应用按 slug 调用、Agent 工具名里也有它）：调用方先锁工作空间行（lockTree），
+ * 再按列表摘要里的 slug 查重——查重与写入在同一事务、同一把锁下，并发新建同名的只有一个成功（sqlite 的事务本身串行）。
  * 不看权限：别人私有目录里的同名集成同样算占用。
  */
 async function assertSlugFree(ctx: Context, slug: unknown, selfId: string | null) {
@@ -688,7 +691,11 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
     data = clampApp<any>(clampMemory<any>(parse(agentSchema, input)));
     for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
     data.ontology = await validateOntologyBinding(ctx, data.ontology, boundRefs);
-    if (data.providerId !== "demo") await resource(ctx, data.providerId, "provider");
+    if (data.providerId !== "demo") {
+      const p = await resource(ctx, data.providerId, "provider");
+      // Kumi 模型：模型只能从当前可选的托管模型里选（空 = 用默认模型）
+      if (p.data?.protocol === "kumi" && data.model && !availableManagedModel(data.model)) fail(400, "Kumi 模型里没有「{model}」，请换一个模型", { model: data.model });
+    }
   } else if (kind === "tool") {
     data = parse(toolSchema, input);
     if (data.type === "http" && !data.url) fail(400, "请输入工具 URL");
@@ -697,7 +704,11 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
     if (data.type === "builtin" && !data.builtin) fail(400, "请选择内置工具");
   } else if (kind === "mcp") data = parse(mcpSchema, input);
   else if (kind === "integration") data = await (await import("./integrations/schema.ts")).validateIntegration(input);
-  else if (kind === "provider") data = parse(providerSchema, input);
+  else if (kind === "provider") {
+    // 「Kumi 模型」由平台提供（计费 B1，硬约束 2 的例外）：租户不能新建这种连接，也不能把别的连接改成它
+    if ((input as { protocol?: unknown } | null)?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能新建或修改");
+    data = parse(providerSchema, input);
+  }
   else if (kind === "memory") {
     data = parse(memorySchema, input);
     if (data.scope === "agent") await resource(ctx, data.agentId, "agent");
@@ -770,6 +781,8 @@ export async function createApiKey(
 ) {
   requireOwner(ctx);
   if (role === "owner") fail(400, "API Key 不能授予所有者权限");
+  // 套餐不含 API Key（免费版、入门版、客户工作空间）→ 402 plan_required；已有的 Key 照常使用（计费 B4）
+  await (await import("./billing/subscriptions.ts")).requireEntitlement(ctx, "apiKeys");
   for (const aid of agentIds) await resource(ctx, aid, "agent");
   const secret = "kumi_" + randomBytes(32).toString("base64url");
   const rid = id("key");
@@ -781,8 +794,6 @@ export async function createApiKey(
     hash: sha(secret),
     role,
     agentIds: JSON.stringify(agentIds),
-  // 套餐不含 API Key（免费版、入门版、客户工作空间）→ 402 plan_required；已有的 Key 照常使用（计费 B4）
-  await (await import("./billing/subscriptions.ts")).requireEntitlement(ctx, "apiKeys");
     createdAt: now(),
     lastUsedAt: null,
     expiresAt,

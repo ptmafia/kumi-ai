@@ -179,7 +179,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 | 文件 | 内容 |
 |---|---|
-| `types.ts` | 对象类型与属性、来源绑定、关系、约束、说明、分组规则、度量、指标、动作、变更（`ChangeOp`）的类型 |
+| `types.ts` | 对象类型与属性、来源绑定、关系、约束、说明、分组规则、度量、指标、动作、变更（`ChangeOp`）的类型；P1 加分群（`SegmentDef`，`OntologyDef.segments`）、负责人（`ObjectTypeDef.owner`、设置 `access`）、集成动作与评审（`ActionDef.kind: "integration"`、`integration` 绑定、`inverse`、`review`、`automatable`）、说明 / 约束的触发词（`triggers`）、变更种类 `segment` / `owner`、变更依据 `evidence.usage` |
 | `schema.ts` | zod 形状校验：未知键剥掉、缺的数组补空（`parseDef` / `parseSettings` / `parseChangeSet`） |
 | `validate.ts` | `validateDef(def, { layer, slug, core, checkExpr })`：名字、引用、主键与标题属性、槽位上限、来源映射与模板变量、外键要对上目标主键、维度可达、场景规则（不能有来源类型、扩展不和核心重名、同名指标要 `reuse` 或 `overrides + reason`、场景约束只碰扩展属性）、P0 的存储限制。表达式检查由调用方注入 `expr.ts` 的 `lintExpr` |
 | `lint.ts` | 构建时的质量提示：缺主键 / 标题、关系没依据、指标缺时区 / 币种、含糊命名、孤立类型、指标引用不存在、同义重复没写 `variantOf`、敏感属性 |
@@ -189,6 +189,8 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 | `slots.ts` | `assignSlots`：每个类型 t1–t6、n1–n4、d1–d2、u1–u2；事件时间固定 d1；已发布的槽位不动 |
 | `ids.ts` / `hash.ts` | 实例 key（主键分量 encodeURIComponent 后用「\|」连接，超长取哈希）与确定性 `_oid`；同构 sha256 / base32 |
 | `names.ts` | 场景前缀、`resolveName`（场景先找自己的，再找 `uses` 里的核心类型） |
+| `rules.ts` / `gaps.ts` / `compare.ts` | P1 的契约：自动规则（`RuleWhen` / `RuleThen` / `RuleView`、默认值与上限常量、`ruleSentence`）、使用缺口（`GapKind`、`GapProposal`、门槛常量、`gapKey`）、改前改后（`CaseSide`、`CompareRecord`、`judgeCase` / `compareGate` / `compareLine`）。规则是挂在本体下的运行时记录（`onto_rules`），不进定义、不出版本 |
+| `normalize-text.ts` | 比较用的规范化文本（NFKC、小写、中文数字转阿拉伯数字、去空白标点），实体解析、缺口的键、别名共用；`server/ontology/resolve.ts` 再导出 |
 | `standard-actions.ts` | 标准读动作表（Meta / Google Ads / Shopify / GA4），映射包与集成构建的唯一出处 |
 | `merge.ts` | `mergeDefs` / `mergeFragment`：把映射包 / 模板的片段合并进核心草稿——只增不删，已有的标题、说明、指标、关系不覆盖；单选选项取并集；映射包管的来源（带 `pack` 标记）按 id 换成新版本；产出 `ChangeOp[]` |
 | `step-next.ts` | 工具结果与来源错误里结构化的「下一步」（`build_integration` / `add_actions` / `connect` / `fix_integration` / `settings` / `retry`），界面按 `kind` 出按钮 |

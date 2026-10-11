@@ -40,6 +40,8 @@ export type SqlTarget = {
   now?: number;
   /** today() 的时区，默认 UTC */
   timezone?: string;
+  /** me() 编成这个参数（分群：当前查看的人）；不给时 me() 不能编 */
+  userId?: string;
   /** 默认 onto_objects / onto_links */
   tables?: { objects: string; links: string };
 };
@@ -156,7 +158,8 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
   };
 
   const call = (n: Extract<Expr, { k: "call" }>, cur: SqlTarget, inAgg: boolean): C => {
-    const args = n.args.map((x) => comp(x, cur, inAgg));
+    // metric() / daysInRow() 的参数是名字字面量，不编（否则会登记用不上的参数）
+    const args = n.fn === "metric" || n.fn === "daysInRow" ? [] : n.args.map((x) => comp(x, cur, inAgg));
     const a0 = args[0];
     switch (n.fn) {
       case "len":
@@ -203,6 +206,12 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
         const t = vs.find((c) => c.t !== "null")?.t ?? "null";
         return { sql: `COALESCE(${vs.map((c) => c.sql).join(", ")})`, t };
       }
+      case "me":
+        if (target.userId === undefined) return bad(n, msg("第 {pos} 个字符：不知道当前用户，me() 不能在这里用"));
+        return { sql: param(target.userId), t: "text" };
+      case "metric":
+      case "daysInRow":
+        return bad(n, msg("第 {pos} 个字符：{fn}() 要先算指标，不能下推到数据库"), { fn: n.fn });
     }
   };
 
@@ -298,6 +307,8 @@ export function objectSqlTarget(
     now?: number;
     timezone?: string;
     tables?: { objects: string; links: string };
+    /** me() 的取值（分群） */
+    userId?: string;
   },
 ): SqlTarget {
   const byName = new Map(o.properties.map((p) => [p.name, p]));
@@ -306,6 +317,7 @@ export function objectSqlTarget(
     now: o.now,
     timezone: o.timezone,
     tables: o.tables,
+    ...(o.userId !== undefined ? { userId: o.userId } : {}),
     prop(name) {
       const sys = Object.hasOwn(SYSTEM_COLUMNS, name) ? SYSTEM_COLUMNS[name] : undefined;
       if (sys) return { sql: `${o.alias}.${s.q(sys.column)}`, kind: sys.kind };

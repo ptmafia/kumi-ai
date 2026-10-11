@@ -6,6 +6,10 @@ const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
   ...templates,
   // ── M2-6：基准问题与发布门槛 ──
+  // P1 E5：保存基准问题的结果句子
+  "保存了 {count} 道基准问题": "Saved {count} benchmark questions",
+  "保存了 {count} 道，去掉了 {removed} 道重复的": "Saved {count} questions and removed {removed} duplicates",
+  "基准问题最多 {max} 道，按话题挑了 {max} 道，没保存的：{questions}": "A benchmark can have at most {max} questions, so {max} were picked across topics. Not saved: {questions}",
   "基准问题：{answerable} / {total} 道能回答（{rate}）": "Benchmark questions: {answerable} of {total} can be answered ({rate})",
   "基准问题：已接入的平台上 {answerable} / {total} 道能回答（{rate}）": "Benchmark questions on connected platforms: {answerable} of {total} can be answered ({rate})",
   " · 另有 {n} 道同意存储后可答": " · {n} more after data storage consent",
@@ -2059,6 +2063,16 @@ const dict: Record<string, string> = {
   "audit::改前改后对比": "Before/after comparison",
   "changes::分群": "Segment",
   "changes::负责人": "Owner",
-  "分群「{name}」和对象类型或指标重名了，换一个名字": "The segment \"{name}\" has the same name as an object type or metric. Pick another name"
+  "分群「{name}」和对象类型或指标重名了，换一个名字": "The segment \"{name}\" has the same name as an object type or metric. Pick another name",
+  // ── P1 N1 分群 ──
+  "第 {pos} 个字符：不知道当前用户，me() 不能在这里用": "Character {pos}: the current user is unknown, so me() can't be used here",
+  "第 {pos} 个字符：{fn}() 要先算指标，不能下推到数据库": "Character {pos}: {fn}() needs metrics computed first and can't run in the database",
+  "第 {pos} 个字符：关系对端不能用 {fn}()": "Character {pos}: {fn}() can't be used for the linked object",
+  "第 {pos} 个字符：这里不能用 {fn}()": "Character {pos}: {fn}() can't be used here",
+  "第 {pos} 个字符：{fn} 的第 {n} 个参数要写成带引号的名字": "Character {pos}: argument {n} of {fn} must be a quoted name",
+  "第 {pos} 个字符：没有指标「{name}」": "Character {pos}: there is no metric \"{name}\"",
+  "第 {pos} 个字符：期间「{period}」不认识": "Character {pos}: unknown period \"{period}\"",
+  "第 {pos} 个字符：daysInRow 的比较要写 <、<=、> 或 >=": "Character {pos}: the comparison in daysInRow must be <, <=, > or >=",
+  "第 {pos} 个字符：{fn} 的第 {n} 个参数要写数字": "Character {pos}: argument {n} of {fn} must be a number"
 };
 export default dict;

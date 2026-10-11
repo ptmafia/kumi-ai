@@ -1,4 +1,4 @@
-// live / 指标 / 解析测试共用（计划 M1-6）：在一个工作空间里建好假平台的集成（标准读动作）、发布 DTC 核心与「大促复盘」场景、填好设置。
+// live / 指标 / 解析测试共用（计划 M1-6）：在一个工作空间里建好假平台的集成（标准读动作）、发布 DTC 公共本体与「大促复盘」场景、填好设置。
 // 调用前要先 setupTestDb（这里的 server 模块都是动态 import）。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ export async function addFakeIntegrations(ctx: Context, fake: FakePlatforms, onl
   return out;
 }
 
-/** 发布 DTC 核心（可以先改定义），填设置；返回核心 id */
+/** 发布 DTC 公共本体（可以先改定义），填设置；返回公共本体 id */
 export async function publishDtcCore(ctx: Context, edit?: (d: OntologyDef) => void, settings: Record<string, unknown> = {}): Promise<string> {
   const { saveDraft, getOntology, patchOntology } = await import("../../server/ontology/defs.ts");
   const { publish } = await import("../../server/ontology/publish.ts");

@@ -173,7 +173,7 @@ const ref = apps.refOf(published.id);
 await apps.autoInstallForCreator(ctx, ref, {});
 await apps.updateInstall(ctx, ref, { toolAgents: [agent.id] });
 
-// 本体：只有人工维护的「营销活动」与「预算合计」指标、「改名」动作，发布；两个营销活动
+// 本体：只有团队维护的「营销活动」与「预算合计」指标、「改名」动作，发布；两个营销活动
 const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
 const { publish } = await import("../server/ontology/publish.ts");
 const { loadRuntime } = await import("../server/ontology/runtime.ts");

@@ -13,7 +13,7 @@ test("私有资产：所有者看到「目录「营销周报」（非公开）�
 });
 
 test("本体的发布、回滚：带上发布后的版本号", () => {
-  assert.deepEqual(auditTarget(e({ action: "ontology.publish", targetName: "共享核心", targetKind: "ontology", detail: { v: 3 } }), l), { text: "本体「共享核心」 → v3", mono: false });
+  assert.deepEqual(auditTarget(e({ action: "ontology.publish", targetName: "公共本体", targetKind: "ontology", detail: { v: 3 } }), l), { text: "本体「公共本体」 → v3", mono: false });
   assert.deepEqual(auditTarget(e({ action: "ontology.scenario.create", targetName: "大促", targetKind: "ontology", detail: {} }), l), { text: "本体「大促」", mono: false });
 });
 

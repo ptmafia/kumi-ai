@@ -1,7 +1,7 @@
 // 检查变化与分组规则走查（计划 M2-7）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts）+ 假广告平台，在真实界面上走一遍并截图：
-//   1. 发布一个只接 Meta 的共享核心；概览「检查变化」第一次只记基线（「没有发现变化」）；
+//   1. 发布一个只接 Meta 的公共本体；概览「检查变化」第一次只记基线（「没有发现变化」）；
 //   2. 假平台给广告活动加字段「objective」、出现新状态 archived → 再检查：「这次自动应用了」两条人话，版本 +1；「最近一次自动应用」展开、撤销确认框；
-//   3. 假平台把 name 改名成 campaign_name、objective 变成数字 → 再检查：「待处理」两条 +「让助手处理」；总览核心卡「待处理 N 项」；
+//   3. 假平台把 name 改名成 campaign_name、objective 变成数字 → 再检查：「待处理」两条 +「让助手处理」；总览公共本体卡「待处理 N 项」；
 //   4. 分组规则：新建 → 选「双 11」、开头是「双11 Meta」→ 句子 → 预览命中（勾选列表）→ 确认 → 规则以句子列出（未发布）。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，检查不横向溢出、对话框在视口里、按钮看得见；zh 全流程，en / ja 再看概览与分组对话框（英文里不夹汉字）。
 // 用法：npm run build && node --import tsx scripts/ontology-drift-walkthrough.mjs（环境变量：CHROME_PATH、DRIFT_WALK_OUT）
@@ -22,7 +22,7 @@ mkdirSync(out, { recursive: true });
 const fake = await startFakePlatforms();
 seedDouble11(fake);
 
-// 只接 Meta 的核心：DTC 夹具里留下 Meta 的来源与团队维护的类型；广告活动的状态改成单选
+// 只接 Meta 的公共本体：DTC 夹具里留下 Meta 的来源与团队维护的类型；广告活动的状态改成单选
 const core = JSON.parse(readFileSync("tests/fixtures/ontology/dtc-core.json", "utf8"));
 for (const t of core.types) if (t.sources) t.sources = t.sources.filter((s) => s.integration === "meta-ads");
 core.types = core.types.filter((t) => t.origin === "native" || t.sources?.length);
@@ -133,7 +133,7 @@ try {
   await page.waitForURL(/#\//, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(800);
 
-  await step("00 准备：Meta 集成、发布核心、营销活动「双 11」", async () => {
+  await step("00 准备：Meta 集成、发布公共本体、营销活动「双 11」", async () => {
     const meta = fake.integrations().meta;
     const r = await api("POST", "/resources", { kind: "integration", name: meta.name, data: meta.data, secret: meta.secret });
     if (r.status >= 300) throw new Error("建集成失败 " + JSON.stringify(r.body));
@@ -183,7 +183,7 @@ try {
     await allViewports("06-待处理", "[data-ontology-drift-group=pending]");
     await page.goto(base + "/#/ontology");
     await page.locator("[data-ontology-core-pending]").waitFor({ timeout: 10000 });
-    await allViewports("07-总览-核心卡待处理", "[data-ontology-core-card]");
+    await allViewports("07-总览-公共本体卡待处理", "[data-ontology-core-card]");
     // 改回来，分组规则按名称匹配
     for (const c of fake.meta.campaigns) {
       c.name = c.campaign_name;

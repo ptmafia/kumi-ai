@@ -8,12 +8,12 @@
 //   W4 所有者同意保存个人信息、全部通过、发布（界面路径由首次使用旅程走查覆盖，这里用接口）；
 //   W5 上传「合作记录.xlsx」→ 用原来的文件导入达人（不用重新上传）→ 长出「合作」与「合作属于达人」→ 确认 → 发布；
 //   W6 「接着定指标」→ 导入合作记录 → 指标选择题（选项带上个月的数）→ 保存指标 → 基准问题 → 检查 → 发布；
-//   W6c 走查 9 界面：页头构建进度点开弹出完整进度、提问卡长选项标题换行不截断；草稿加带标题的约束与旧写法说明（legacy）→ 约束页签句子用标题、
+//   W6c 走查 9 界面：页头构建进度点开弹出完整进度、提问卡长选项标题换行不截断；草稿加带标题的验证规则与旧写法说明（legacy）→ 验证规则页签句子用标题、
 //       说明标「旧写法，待处理」；本体页 ?open=bind / pending / publish 打开就做、做完从地址里去掉（三种视口都截图）；
-//   W6d 业务地图：按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片；
+//   W6d 关系图：按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片；
 //   W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」：卡片带来源；
 //   W8 新建场景对话框、总览的场景区也有「从零搭建」入口；
-//   W9 没有映射包的平台：假「小红书」在同一个对话里建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → Agent 实时查询。
+//   W9 没有数据包的平台：假「小红书」在同一个对话里建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → Agent 实时查询。
 // 三语：zh 全流程；en / ja 看空状态（另一个空工作空间）、模板对话框、新建场景、构建会话、问答卡片（en 里不能有汉字，用户内容除外）。
 // 用法：npm run build && node --import tsx scripts/ontology-scratch-walkthrough.mjs（环境变量：CHROME_PATH、SCRATCH_WALK_OUT；
 // 调试用 WALK_FAIL_FAST=1 第一个失败就停）
@@ -136,13 +136,13 @@ const SCOPE = {
     "x-kumi-step": 1,
     properties: {
       business: { type: "string", title: "这套本体主要回答什么？", "x-kumi-reason": "你说在做达人营销", default: "kol", oneOf: [{ const: "kol", title: "达人合作的投入产出", description: "达人、合作、费用、互动", "x-kumi-recommended": true }, { const: "content", title: "笔记内容表现", description: "点赞、收藏、评论" }] },
-      data: { type: "string", title: "数据在哪？", "x-kumi-reason": "你已经上传了达人名单", default: "files", oneOf: [{ const: "files", title: "我们自己的表格", description: "达人名单、合作记录（CSV / Excel）", "x-kumi-recommended": true }, { const: "platform", title: "小红书 / 抖音后台", description: "没有现成的映射包，在这里接" }] },
+      data: { type: "string", title: "数据在哪？", "x-kumi-reason": "你已经上传了达人名单", default: "files", oneOf: [{ const: "files", title: "我们自己的表格", description: "达人名单、合作记录（CSV / Excel）", "x-kumi-recommended": true }, { const: "platform", title: "小红书 / 抖音后台", description: "没有现成的数据包，在这里接" }] },
     },
     required: ["business", "data"],
   },
 };
 const W6C_TEXT = {
-  summary: "加度量「曝光数」和约束「费用不能是负数」",
+  summary: "加度量「曝光数」和验证规则「费用不能是负数」",
   measure: "合作内容被看到的次数合计，算单次曝光成本用。",
   measureReason: "单次曝光成本要用",
   constraint: "合作费用录成负数时提醒，避免把成本算歪；只提醒，不拦下保存。",
@@ -255,7 +255,7 @@ function decide(j) {
       const rows = (a.rows ?? []).map((r) => `${r.group["influencer.platform"]?.title ?? r.group["influencer.platform"] ?? "未关联"} ¥${Number(r.value).toFixed(2)}`).join("、");
       return say(`合作记录导好了（${imp?.counts?.create ?? 0} 条）。按你选的口径，上个月的单次互动成本：${rows}。\n\n指标「单次互动成本」和 3 道基准问题都写进了草稿，检查都过了。请在「待处理」里通过并发布；发布后绑定到一个 Agent，就能问「上个月各平台达人的单次互动成本」。`);
     }
-    if (/小红书/.test(user) && /映射包/.test(user)) {
+    if (/小红书/.test(user) && /数据包/.test(user)) {
       if (!has("load_skill")) return call("load_skill", { name: "integration-creator" });
       if (!has("save_integration")) return call("save_integration", { name: "小红书", ...XHS_DEF });
       return say("我按小红书的接口建好了集成「小红书」，读动作是「笔记列表」（list_notes）。请点卡片上的「去连接」填令牌、发布，好了回我「连好了」。");
@@ -267,7 +267,7 @@ function decide(j) {
       const g = resultOf("propose_type_from_data");
       return say(`「小红书笔记」长出来了：按笔记编号区分每一篇，点赞数、收藏数、作者、发布时间都对上了（我看了样本里取出的值）；作者昵称是个人信息，只显示打码后的值。翻页：${g.source.pageWhy}。实时查询，不存副本。请通过并发布。`);
     }
-    // W6c：带标题的约束 + 要评审的度量（「待处理」里有内容，?open=pending 要滚到它）
+    // W6c：带标题的验证规则 + 要评审的度量（「待处理」里有内容，?open=pending 要滚到它）
     if (/再加上曝光数和费用规则/.test(user)) {
       if (!has("save_ontology"))
         return call("save_ontology", {
@@ -663,13 +663,13 @@ try {
     if (r.v !== 3) errors.push(`[W6] 应发布 v3：${r.v}`);
   });
 
-  await step("W6b 共享核心概览按本体内容写：数据存在 Kumi、数据来自上传的文件、没有 DTC 的平台和说法；新建 Agent 能改名（走查 8）", null, async () => {
+  await step("W6b 公共本体概览按本体内容写：导入到 Kumi、数据来自上传的文件、没有 DTC 的平台和说法；新建 Agent 能改名（走查 8）", null, async () => {
     await page.goto(base + "/#/ontology/core");
     await page.reload();
     const hero = page.locator("[data-ontology-hero]");
     await hero.waitFor({ timeout: 15000 });
     const mode = await page.locator("[data-ontology-data-mode]").first().innerText().catch(() => "");
-    if (mode !== "数据存在 Kumi") errors.push(`[W6b] 数据状态应是「数据存在 Kumi」：${mode}`);
+    if (mode !== "导入到 Kumi") errors.push(`[W6b] 数据状态应是「导入到 Kumi」：${mode}`);
     const access = page.locator("[data-ontology-data-access]");
     await access.waitFor({ timeout: 15000 });
     const at = await access.innerText();
@@ -678,7 +678,7 @@ try {
     if (!(await access.locator("[data-ontology-upload-any]").count())) errors.push("[W6b] 数据接入没有上传入口");
     const all = await page.locator("[data-ontology-overview]").innerText();
     for (const w of ["广告活动", "ROAS", "双 11", "和平台对账", "指标算法"]) if (all.includes(w)) errors.push(`[W6b] 概览里出现了 DTC 文案「${w}」`);
-    await allViewports("W14a-核心概览-从零搭建", async () => access.scrollIntoViewIfNeeded());
+    await allViewports("W14a-公共本体概览-从零搭建", async () => access.scrollIntoViewIfNeeded());
     const bind = page.locator("[data-ontology-next-bind]");
     if (await bind.count()) {
       await bind.click();
@@ -695,7 +695,7 @@ try {
     } else errors.push("[W6b] 已发布、还没有 Agent 时主按钮应是「绑定到 Agent」");
   });
 
-  await step("W6c 走查 9 界面：页头构建进度弹出层、提问卡选项标题换行；本体页 ?open=bind / pending / publish；约束标题与旧写法说明", null, async () => {
+  await step("W6c 走查 9 界面：页头构建进度弹出层、提问卡选项标题换行；本体页 ?open=bind / pending / publish；验证规则标题与旧写法说明", null, async () => {
     // ---- 页头构建进度：截断时悬停看全文（title），点开弹出完整进度，弹出层在视口里、文字不被裁 ----
     await page.goto(base + `/#/c/${buildSid}`);
     await page.reload();
@@ -752,7 +752,7 @@ try {
     await q.locator("[data-accept-recommended]").click();
     await page.getByText("数据范围按你选的来", { exact: false }).first().waitFor({ timeout: 60000 });
 
-    // ---- 草稿里加一条带标题的约束、一条旧写法转来的说明（legacy）：约束页签句子用标题、规则写在下面；说明标「旧写法，待处理」 ----
+    // ---- 草稿里加一条带标题的验证规则、一条旧写法转来的说明（legacy）：验证规则页签句子用标题、规则写在下面；说明标「旧写法，待处理」 ----
     await send("再加上曝光数和费用规则");
     const add = await approve("曝光数");
     await add.getByRole("button", { name: "允许执行" }).click();
@@ -762,7 +762,7 @@ try {
     await ok("PUT", "/ontology/core/draft", {
       expectedDraftHash: cur.data.draftHash,
       changes: [
-        { op: "add", kind: "guidance", name: "test_rows_excluded", value: { name: "test_rows_excluded", text: "「路人甲」这类测试单不算进效果统计", on: "collaboration", legacy: true }, reason: "旧写法的约束" },
+        { op: "add", kind: "guidance", name: "test_rows_excluded", value: { name: "test_rows_excluded", text: "「路人甲」这类测试单不算进效果统计", on: "collaboration", legacy: true }, reason: "旧写法的验证规则" },
       ],
     });
     await page.goto(base + "/#/ontology/core?tab=constraints");
@@ -770,16 +770,16 @@ try {
     const row = page.locator('[data-ontology-constraint="collab_cost_ok"]');
     await row.waitFor({ timeout: 15000 });
     const sentence = (await row.locator("[data-ontology-constraint-sentence]").innerText()).trim();
-    if (sentence !== "费用不能是负数") errors.push(`[W6c] 约束句子应用标题：${sentence}`);
+    if (sentence !== "费用不能是负数") errors.push(`[W6c] 验证规则句子应用标题：${sentence}`);
     const rule = (await row.locator("[data-ontology-constraint-rule]").innerText().catch(() => "")).trim();
     if (!/费用不能小于 0/.test(rule)) errors.push(`[W6c] 标题下面应写翻出来的规则：${JSON.stringify(rule)}`);
-    if (await page.locator("[data-ontology-constraint-problem]").count()) errors.push("[W6c] 服务端补全后不该再有「写法不完整」的约束");
+    if (await page.locator("[data-ontology-constraint-problem]").count()) errors.push("[W6c] 服务端补全后不该再有「写法不完整」的验证规则");
     const legacy = page.locator('[data-ontology-guidance-legacy="test_rows_excluded"]');
     await legacy.waitFor({ timeout: 10000 });
     if (!(await page.locator('[data-ontology-guidance="test_rows_excluded"]').getByText("旧写法，待处理").count())) errors.push("[W6c] 旧写法说明没标「旧写法，待处理」");
     if (!(await page.locator('[data-ontology-guidance-fix="test_rows_excluded"]').count())) errors.push("[W6c] 旧写法说明没有「交给构建助手修正」");
-    await allViewports("W14e-约束-标题与旧写法说明", async () => row.scrollIntoViewIfNeeded());
-    await allViewports("W14f-约束-旧写法说明", async () => legacy.scrollIntoViewIfNeeded());
+    await allViewports("W14e-验证规则-标题与旧写法说明", async () => row.scrollIntoViewIfNeeded());
+    await allViewports("W14f-验证规则-旧写法说明", async () => legacy.scrollIntoViewIfNeeded());
 
     // ---- ?open=：构建助手收尾给的链接，打开就做、做完从地址里去掉 ----
     // 第一种宽度按「新标签页打开链接」整页加载，其余按「在会话里点链接」页内跳转
@@ -828,7 +828,7 @@ try {
     await page.keyboard.press("Escape");
   });
 
-  await step("W6d 业务地图：从零搭建的本体按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片", null, async () => {
+  await step("W6d 关系图：从零搭建的本体按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片", null, async () => {
     await page.goto(base + "/#/ontology/core?tab=links");
     await page.reload();
     await page.locator("[data-ontology-graph]").waitFor({ timeout: 15000 });
@@ -848,7 +848,7 @@ try {
     if (r.capsules) errors.push(`[W6d] 只用到一个类型的指标该收进卡片，不画胶囊：${r.capsules}`);
     if (!r.above) errors.push("[W6d] 达人（一）应在合作（多）上面");
     if (!(Number(r.metrics) >= 1)) errors.push(`[W6d] 合作卡片该写指标数：${r.metrics}`);
-    await allViewports("W13b-业务地图", async (v) => {
+    await allViewports("W13b-关系图", async (v) => {
       if (v.width < 768) {
         const radio = page.getByRole("radio").first();
         if ((await radio.getAttribute("aria-checked")) !== "true") await radio.click();
@@ -873,7 +873,7 @@ try {
     if (await card.getByText("这些数字没有找到出处").count()) errors.push("[W7] 卡片降级为文字");
     const src = await card.locator("[data-card-source]").first().innerText();
     notes.push(`单次互动成本卡片来源：${src}`);
-    if (!/单次互动成本 · 我方口径 v1 · 人工维护/.test(src)) errors.push(`[W7] 来源不对：${src}`);
+    if (!/单次互动成本 · 自有口径 v1 · 团队维护/.test(src)) errors.push(`[W7] 来源不对：${src}`);
     await convoViewports("W14-会话-单次互动成本卡片", async () => card.scrollIntoViewIfNeeded());
   });
 
@@ -883,7 +883,7 @@ try {
     const entry = page.locator("main [data-ontology-scratch]").first();
     await entry.waitFor({ timeout: 15000 });
     await allViewports("W15-总览-场景区-从零搭建", async () => entry.scrollIntoViewIfNeeded());
-    await page.getByRole("button", { name: "新建场景" }).first().click();
+    await page.getByRole("button", { name: "新建场景本体" }).first().click();
     const dlg = page.getByRole("dialog");
     await dlg.locator("[data-ontology-scratch]").waitFor({ timeout: 10000 });
     await dlg.getByRole("textbox").first().fill("达人营销复盘");
@@ -898,9 +898,9 @@ try {
   });
 
   let xhsSid = "";
-  await step("W9 没有映射包的平台：假「小红书」→ 同一个对话里建非标准读动作 → 从样本长出「小红书笔记」→ 发布 → Agent 实时查询", null, async () => {
+  await step("W9 没有数据包的平台：假「小红书」→ 同一个对话里建非标准读动作 → 从样本长出「小红书笔记」→ 发布 → Agent 实时查询", null, async () => {
     await page.goto(base + `/#/c/${buildSid}`);
-    await send("我们还在小红书上发笔记，没有现成的映射包，也想放进本体");
+    await send("我们还在小红书上发笔记，没有现成的数据包，也想放进本体");
     const integ = await approve("小红书");
     await convoViewports("W17-构建会话-建小红书集成", async () => integ.scrollIntoViewIfNeeded());
     await integ.getByRole("button", { name: "允许执行" }).click();
@@ -941,7 +941,7 @@ try {
     for (const x of (await ok("GET", "/bootstrap")).sessions ?? []) if (x.title) named.push(x.title, x.title.slice(0, 8));
     const b = (await ok("GET", `/sessions/${buildSid}`)).messages ?? [];
     for (const m of b) for (const c of m.data?.content ?? []) if (c.type === "toolCall" && c.name === "ask_user") named.push(c.arguments?.title, ...Object.values(c.arguments?.form?.properties ?? {}).flatMap((f) => [f.title, f["x-kumi-reason"], ...(f.oneOf ?? []).flatMap((o) => [o.title, o.description])]));
-    named.push(...Object.values(W6C_TEXT), "曝光数", "费用不能是负数", "合作费用不能是负数", "「路人甲」这类测试单不算进效果统计", "再确认一下数据范围", "再加上曝光数和费用规则", "好的，数据范围按你选的来。", "曝光数和「费用不能是负数」写进草稿了，请在「待处理」里通过。", "先定范围", "达人", "合作", "所", "达", "笔", "这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题", "按推荐", "共享核心", "笔记分析", "小红书", "我们发过哪些小红书笔记？", "发布好了，合作记录也传上来了", "发布了，接着定指标", "连好了，也发布了", "我们还在小红书上发笔记，没有现成的映射包，也想放进本体", "上个月各平台达人的单次互动成本");
+    named.push(...Object.values(W6C_TEXT), "曝光数", "费用不能是负数", "合作费用不能是负数", "「路人甲」这类测试单不算进效果统计", "再确认一下数据范围", "再加上曝光数和费用规则", "好的，数据范围按你选的来。", "曝光数和「费用不能是负数」写进草稿了，请在「待处理」里通过。", "先定范围", "达人", "合作", "所", "达", "笔", "这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题", "按推荐", "公共本体", "笔记分析", "小红书", "我们发过哪些小红书笔记？", "发布好了，合作记录也传上来了", "发布了，接着定指标", "连好了，也发布了", "我们还在小红书上发笔记，没有现成的数据包，也想放进本体", "上个月各平台达人的单次互动成本");
   } catch (e) {
     errors.push("[en] 读名字失败：" + e.message);
   }

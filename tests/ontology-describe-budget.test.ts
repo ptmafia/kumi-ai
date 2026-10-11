@@ -39,7 +39,7 @@ function bigRuntime(nTypes: number, nMetrics: number): OntologyRuntime {
   const links = new Map();
   for (let i = 0; i + 1 < nTypes; i++) links.set(`link_${i}`, { name: `link_${i}`, title: "属于", inverseTitle: "有", from: `object_type_${i}`, to: `object_type_${i + 1}`, fromType: `object_type_${i}`, toType: `object_type_${i + 1}`, cardinality: "many_to_one", basis: "manual", ontologyId: "core_id" });
   return {
-    core: { id: "core_id", title: "共享核心", slug: "core", v: 7, layer: "core", def: { description: "团队的业务模型。", types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] } },
+    core: { id: "core_id", title: "公共本体", slug: "core", v: 7, layer: "core", def: { description: "团队的业务模型。", types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] } },
     scenarios: [],
     types,
     links,

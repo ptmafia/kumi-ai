@@ -1,4 +1,4 @@
-// 使用缺口的界面逻辑（本体 P1 E1）：缺指标交给助手时用自带的预填；场景「待处理」的预填；评审卡「依据」一行。
+// 改进建议的界面逻辑（本体 P1 E1）：缺指标交给助手时用自带的预填；场景「待处理」的预填；评审卡「依据」一行。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assistantPrefill, driftLine } from "../src/features/ontology/driftModel.ts";
@@ -12,7 +12,7 @@ const metric: DriftItem = { id: "gap:m", kind: "usage_gap", status: "pending", g
 const plain: DriftItem = { id: "gap:p", kind: "usage_gap", status: "pending", gap: "g2", text: { message: GAP_TEXT.unmatchedPending, params: { term: "笔记本", days: 30, count: 3, users: 2 } }, next: { kind: "assistant" } };
 
 test("检查变化「让助手处理」：缺指标用自带的预填，别的用句子", () => {
-  const s = assistantPrefill("共享核心", "ontology_1", [driftLine(metric), driftLine(plain)]);
+  const s = assistantPrefill("公共本体", "ontology_1", [driftLine(metric), driftLine(plain)]);
   assert.match(s, /1\. 补指标「复购率」：老客户再次下单的比例。最近 30 天问到 5 次 · 3 个人；口径写好后提交评审/);
   assert.match(s, /2\. 「笔记本」在本体里对不上/);
 });

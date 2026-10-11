@@ -1,11 +1,11 @@
 // 真实模型走查 9（构建助手这一侧，R9-1）：用走查的三份样例数据各走一遍脚本化模型的从零搭建，三库都跑。
-// 前提：共享核心里已经有别的业务（达人，已发布、绑了一个 Agent、有 3 道基准问题）。
-// A 门店活动：核心有别的业务 → 第 1 步先建场景（不建场景时从表格长类型被拒）；进度、基准问题按场景存（追加，不覆盖核心的题；
+// 前提：公共本体里已经有别的业务（达人，已发布、绑了一个 Agent、有 3 道基准问题）。
+// A 门店活动：公共本体有别的业务 → 第 1 步先建场景（不建场景时从表格长类型被拒）；进度、基准问题按场景存（追加，不覆盖公共本体的题；
 //   整套替换要确认、确认卡写「会删掉 N 道」）；门店还没保存就长门店活动，linkTo 写刚上传的文件也算得出覆盖率；
 //   选项里的数字要出自 preview_metric（自编的被退回）；只有自己能发布时不发起评审；收尾给本体页 / 待处理 / 发布 / 绑定到 Agent 的链接；
 //   「去问问题」用绑定了这个场景的 Agent。
 // B B2B 线索：另一个会话、另一个场景，进度互不覆盖；联系人标个人信息、列名没有 field_N；商机对线索的覆盖率（线索没保存也算）；
-//   用户选了「排除」后只写约束被退回、check 恒真被拒，带 filter 的度量才通过；确认卡依据里自编的数标「未核对」。
+//   用户选了「排除」后只写验证规则被退回、check 恒真被拒，带 filter 的度量才通过；确认卡依据里自编的数标「未核对」。
 // C 私域社群：「本周」列没有日期 → 提示加周期日期；数据没导入不出带数字的口径题；试算漏写分母、按类型自己拆给出正确写法。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -129,7 +129,7 @@ async function ownerPublish(ref: string, consentTypes: string[] = []) {
 const draftOf = async (ref: string) => (await getOntology(owner, ref)).data.draft as any;
 const benchOf = async (ref: string) => (await app.request(`/ontology/${ref}/benchmark`)).body;
 
-// ---- 前提：共享核心已经有「达人」（已发布）、3 道基准问题、绑了一个 Agent ----
+// ---- 前提：公共本体已经有「达人」（已发布）、3 道基准问题、绑了一个 Agent ----
 const KOLS = { columns: ["昵称", "平台", "粉丝数"], rows: [{ 昵称: "小美", 平台: "小红书", 粉丝数: "120000" }, { 昵称: "阿强", 平台: "抖音", 粉丝数: "350000" }, { 昵称: "桃子", 平台: "小红书", 粉丝数: "56000" }] };
 const kol = growType({ table: KOLS as never, name: "influencer", title: "达人", sourceLabel: "达人名单.csv", locale: "zh" });
 await saveDraft(owner, "core", { changes: kol.changes });
@@ -149,7 +149,7 @@ const scope = (extra: Record<string, unknown> = {}) => ({
     properties: {
       // 走查 9 的原样写法：时区排第一、选项没写说明、单选没写 type、步骤写在题上
       timezone: { title: "报表时区", "x-kumi-step": 1, default: "Asia/Shanghai", oneOf: [{ const: "Asia/Shanghai", title: "北京（Asia/Shanghai）" }, { const: "Asia/Tokyo", title: "东京（Asia/Tokyo）" }] },
-      scenario: { title: "这块业务放进哪个场景", "x-kumi-step": 1, default: "new", oneOf: [{ const: "new", title: "新建场景（推荐）", description: "和达人营销分开，基准问题、进度各管各的" }, { const: "core", title: "放进共享核心", description: "和达人营销混在一起" }] },
+      scenario: { title: "这块业务放进哪个场景", "x-kumi-step": 1, default: "new", oneOf: [{ const: "new", title: "新建场景（推荐）", description: "和达人营销分开，基准问题、进度各管各的" }, { const: "core", title: "放进公共本体", description: "和达人营销混在一起" }] },
       ...extra,
     },
   },
@@ -165,7 +165,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
 
   steps = [
     () => call("a_get", "get_ontology", {}),
-    // 不建场景就从表格长类型：共享核心里已经有别的业务，被拒
+    // 不建场景就从表格长类型：公共本体里已经有别的业务，被拒
     () => call("a_grow0", "propose_type_from_data", { file: stores, name: "store", title: "门店" }),
     () => call("a_scope", "ask_user", scope()),
     () => call("a_scn", "create_scenario", { name: "门店活动", slug: "store_ops", description: "各城市门店活动花了多少钱、带来多少成交" }),
@@ -181,12 +181,12 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
   assert.equal(d.run.status, "completed", d.run.error);
   assert.match(seen.a_get.next, /先用选择题请用户确认场景名.*create_scenario/);
   assert.deepEqual(seen.a_get.otherBusiness, ["达人"]);
-  assert.match(errors.a_grow0, /共享核心里已经有别的业务（「达人」）/);
+  assert.match(errors.a_grow0, /公共本体里已经有别的业务（「达人」）/);
   assert.deepEqual(d.asked, ["a_scope"], "第 1 步的题一次问出去（缺 type、缺说明、步骤写在题上都自动补上）");
   scenarioA = seen.a_scn.id;
   assert.ok(scenarioA, JSON.stringify(seen.a_scn));
   assert.equal(seen.a_scn.links.bind, `#/ontology/${scenarioA}?open=bind`);
-  // 进度记在场景上，核心的进度不动
+  // 进度记在场景上，公共本体的进度不动
   assert.equal((await draftOf(scenarioA)).build.step, 1);
   assert.equal((await draftOf("core")).build?.step, undefined);
   // 不传 ontology：表格长出的类型放进这个会话建的场景
@@ -205,7 +205,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
   const sd = await draftOf(scenarioA);
   assert.ok(sd.types.some((t: any) => t.name === "store_ops.store_event"));
   assert.ok(sd.links.some((l: any) => l.to === "store_ops.store"));
-  assert.ok(!(await draftOf("core")).types.some((t: any) => t.name.includes("store")), "共享核心不动");
+  assert.ok(!(await draftOf("core")).types.some((t: any) => t.name.includes("store")), "公共本体不动");
   // 只有所有者一个人能发布：结果里写「直接通过」，卡片上不给「发起评审」
   assert.match(seen.a_save1.next ?? "", /能发布「门店活动」的只有用户自己/);
 
@@ -254,7 +254,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
   assert.equal(seen.a_b1.count, 2);
   assert.equal(seen.a_b2.count, 3, "追加：已有的 2 道还在，同一句话的那道是改");
   assert.equal(seen.a_b2.updated, 1);
-  assert.equal((await benchOf(coreId)).questions.length, 3, "共享核心的基准问题不动");
+  assert.equal((await benchOf(coreId)).questions.length, 3, "公共本体的基准问题不动");
   // 整套替换会删掉 2 道：要确认，确认卡写明
   const rep = d.approved.find((a) => a.toolCallId === "a_b3");
   assert.ok(rep, "整套替换要用户确认");
@@ -295,7 +295,7 @@ test("B B2B 线索：另一个会话、另一个场景，进度互不覆盖；�
   let runId = await send(sB, "我们是 B2B，线索和商机都在表格里，帮我从零搭。", [leads, opps]);
   let d = await drive(runId);
   assert.equal(d.run.status, "completed", d.run.error);
-  assert.deepEqual(seen.b_get.otherBusiness, ["达人"], "门店在场景 A 里，不算共享核心的业务");
+  assert.deepEqual(seen.b_get.otherBusiness, ["达人"], "门店在场景 A 里，不算公共本体的业务");
   const scenarioB = seen.b_scn.id;
   // 进度：B 记在自己的场景上，A 的进度不动
   assert.equal((await draftOf(scenarioB)).build.step, 3);
@@ -332,7 +332,7 @@ test("B B2B 线索：另一个会话、另一个场景，进度互不覆盖；�
       }),
     // check 恒真：拒绝
     () => call("b_c0", "save_ontology", { target: scenarioB, changes: [{ op: "add", kind: "constraint", name: "always", value: { name: "always", on: "b2b.lead", check: "true", severity: "warn", message: "无", description: "无" } }] }),
-    // 只写录入时提醒的约束、没有带 filter 的度量：决定没生效，退回
+    // 只写录入时提醒的验证规则、没有带 filter 的度量：决定没生效，退回
     () => call("b_c1", "save_ontology", { target: scenarioB, changes: [{ op: "add", kind: "constraint", name: "no_test", value: { name: "no_test", on: "b2b.lead", check: "!(company in ['星河科技'])", severity: "warn", message: "这是测试线索", description: "录入测试线索时提醒" } }] }),
     // 带 filter 的度量 + 指标；依据里写了一个没算过的数
     () =>

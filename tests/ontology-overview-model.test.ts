@@ -15,7 +15,7 @@ test("还没发布：能发布的人主按钮是「检查并发布」，次要�
   assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 1 }), { primary: "publish", secondary: ["assistant"] });
 });
 
-test("编辑者不能发布共享核心：主按钮交给构建助手；成员在有修改时仍能问已发布的版本", () => {
+test("编辑者不能发布公共本体：主按钮交给构建助手；成员在有修改时仍能问已发布的版本", () => {
   assert.deepEqual(heroPlan({ status: "draft", canEdit: true, canPublish: false, gaps: 0, agents: 0 }), { primary: "assistant", secondary: [] });
   assert.deepEqual(heroPlan({ status: "dirty", canEdit: false, canPublish: false, gaps: 0, agents: 1 }), { primary: "ask", secondary: [] });
   assert.deepEqual(heroPlan({ status: "draft", canEdit: false, canPublish: false, gaps: 0, agents: 0 }), { primary: null, secondary: [] });
@@ -75,11 +75,11 @@ test("能回答几道和「还缺什么」用同一个口径：定义上能答�
   assert.deepEqual(withData({ a: 3, total: 5 }, undefined, [upload]), { a: 3, total: 5 });
 });
 test("「还不能发布」交给构建助手处理：预填写清是哪套本体、问题清单（去重，最多 12 条，其余写还有几条）", () => {
-  const text = fixPrefill("共享核心", ["还没有「达人」这类数据", "还没有「达人」这类数据", "指标「单次互动成本」没写时区"]);
-  assert.match(text, /^共享核心还不能发布/);
+  const text = fixPrefill("公共本体", ["还没有「达人」这类数据", "还没有「达人」这类数据", "指标「单次互动成本」没写时区"]);
+  assert.match(text, /^公共本体还不能发布/);
   assert.match(text, /1\. 还没有「达人」这类数据\n2\. 指标「单次互动成本」没写时区/);
   assert.doesNotMatch(text, /3\./);
-  const many = fixPrefill("共享核心", Array.from({ length: 15 }, (_, i) => `问题 ${i + 1}`));
+  const many = fixPrefill("公共本体", Array.from({ length: 15 }, (_, i) => `问题 ${i + 1}`));
   assert.match(many, /12\. 问题 12/);
   assert.doesNotMatch(many, /13\. /);
   assert.match(many, /还有 3 条/);

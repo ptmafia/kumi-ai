@@ -1,7 +1,7 @@
 /**
- * 说明和约束的触发词（P1 E3，设计 §12.3）：notesFor 按这次用到的指标 / 类型和触发词挑出「相关提醒」。
+ * 说明和验证规则的触发词（P1 E3，设计 §12.3）：notesFor 按这次用到的指标 / 类型和触发词挑出「相关提醒」。
  * - 有触发词的：规范化后的任一触发词出现在规范化后的 haystack 里才给；没有触发词的说明：用到就给；
- * - 约束只给 warn、有触发词且命中的（文本 = message + description）；
+ * - 验证规则只给 warn、有触发词且命中的（文本 = message + description）；
  * - 排序：挂在指标上 > 挂在类型上；同级按名字；最多 NOTES_MAX 条。
  */
 import test from "node:test";
@@ -18,7 +18,7 @@ function rtOf(core: OntologyDef, scenario?: OntologyDef): OntologyRuntime {
   const metrics = new Map<string, any>();
   for (const m of core.metrics) if ("name" in m) metrics.set(m.name, { def: m, name: m.name, ontologyId: "core", v: 1, definitionHash: "h", scope: "core" });
   return {
-    core: { id: "core", layer: "core", slug: "", title: "核心", v: 1, def: core, definitionHash: "h" },
+    core: { id: "core", layer: "core", slug: "", title: "公共", v: 1, def: core, definitionHash: "h" },
     scenarios: scenario ? [{ id: "sc", layer: "scenario", slug: "big_promo", title: "大促", v: 1, def: scenario, definitionHash: "h" }] : [],
     types,
     links: new Map(),
@@ -70,14 +70,14 @@ test("挂在指标上的说明：只在用到这个指标时给，排在类型�
   assert.deepEqual(names(notesFor(rt, { types: ["ad_spend_daily"], haystack: "回报" })), ["a_type"], "没用到指标时指标说明不给");
 });
 
-test("约束只给 severity 为 warn、有触发词且命中的；文本是 message + description", () => {
+test("验证规则只给 severity 为 warn、有触发词且命中的；文本是 message + description", () => {
   const rt = rtOf(
     withNotes(
       [],
       [
         { name: "jp_currency", on: "ad_spend_daily", check: "true", severity: "warn", message: "日本站金额是 JPY", description: "不换算", triggers: ["净额", "日本"] },
-        { name: "no_triggers", on: "ad_spend_daily", check: "true", severity: "warn", message: "没触发词的约束" },
-        { name: "hard", on: "ad_spend_daily", check: "true", severity: "error", message: "error 约束", triggers: ["净额"] },
+        { name: "no_triggers", on: "ad_spend_daily", check: "true", severity: "warn", message: "没触发词的验证规则" },
+        { name: "hard", on: "ad_spend_daily", check: "true", severity: "error", message: "error 验证规则", triggers: ["净额"] },
       ],
     ),
   );
@@ -102,7 +102,7 @@ test("中文数字、全角、空白与标点规范化后命中", () => {
   assert.deepEqual(names(notesFor(rt, { types: ["campaign"], haystack: "roas 多少" })), ["fw"]);
 });
 
-test("场景里的说明：短名按场景前缀解析；也能挂在核心类型上", () => {
+test("场景里的说明：短名按场景前缀解析；也能挂在公共类型上", () => {
   const sc = scenarioDef();
   sc.guidance = [
     { name: "target_note", on: "target", text: "大促目标按含税算" },

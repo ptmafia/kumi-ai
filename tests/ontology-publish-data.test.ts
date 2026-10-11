@@ -1,5 +1,5 @@
-// 发布时对已存实例的检查（计划 M1-5，设计 §1.9）：新加 error 约束有违反时不拒绝、返回违反数；加必填且已有空值、加唯一且已有重复、
-// 收紧选项时拒绝；去掉有实例的类型给警告。约束全量检查（SQL）与写入时（JS）对 live 对端的计数一致。三库同一套断言。
+// 发布时对已存对象的检查（计划 M1-5，设计 §1.9）：新加 error 验证规则有违反时不拒绝、返回违反数；加必填且已有空值、加唯一且已有重复、
+// 收紧选项时拒绝；去掉有对象的类型给警告。验证规则全量检查（SQL）与写入时（JS）对 live 对端的计数一致。三库同一套断言。
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, seedWorkspace, teardownTestDb } from "./helpers/db.ts";
@@ -42,7 +42,7 @@ test("没有数据问题的变更：通过，无警告", async () => {
   assert.deepEqual(r, { problems: [], warnings: [] });
 });
 
-test("新加的 error 约束有违反：不拒绝，警告里写违反数（含沿关系的一跳聚合，live 对端也计数）", async () => {
+test("新加的 error 验证规则有违反：不拒绝，警告里写违反数（含沿关系的一跳聚合，live 对端也计数）", async () => {
   const next: OntologyDef = {
     ...CORE,
     constraints: [
@@ -79,7 +79,7 @@ test("加唯一且已有重复：拒绝；组合唯一同理", async () => {
   assert.equal(r3.problems[0]?.code, "data_duplicate");
 });
 
-test("去掉有实例的类型：警告写明实例数", async () => {
+test("去掉有对象的类型：警告写明对象数", async () => {
   const r = await check({ ...CORE, types: CORE.types.filter((t) => t.name !== "budget_line"), links: CORE.links.filter((l) => l.name !== "budget_owner") });
   assert.deepEqual(r.problems, []);
   assert.equal(r.warnings.length, 1);
@@ -87,7 +87,7 @@ test("去掉有实例的类型：警告写明实例数", async () => {
   assert.equal(r.warnings[0].params?.n, 1);
 });
 
-test("全量检查与写入检查一致：同一条约束，SQL 找到的违反者就是 JS 判为违反的", async () => {
+test("全量检查与写入检查一致：同一条验证规则，SQL 找到的违反者就是 JS 判为违反的", async () => {
   const { catalogOf } = await import("../server/ontology/catalog.ts");
   const cat = catalogOf(rt);
   const rule = cat.rules.find((r) => r.name === "max_campaigns")!;

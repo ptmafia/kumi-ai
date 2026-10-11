@@ -1,4 +1,4 @@
-// 查询引擎参数化（计划 M1-5）：数据表经 tableTarget 的结果不变；同一套 where / sort / 游标 / 聚合能用在别的表上（本体实例的
+// 查询引擎参数化（计划 M1-5）：数据表经 tableTarget 的结果不变；同一套 where / sort / 游标 / 聚合能用在别的表上（本体对象的
 // 范围、软删、系统字段映射、时间槽毫秒、左连的扩展列）。三库同一套断言。
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";

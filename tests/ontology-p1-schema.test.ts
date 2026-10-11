@@ -1,5 +1,5 @@
 // 本体 P1 契约（计划 docs/superpowers/plans/2026-10-11-ontology-p1.md §A、P1-0）：新字段的 zod 正反例、分群的结构校验、
-// 变更种类、规则 / 缺口 / 改前改后的常量、normalizeText 的新位置、基准题键与评估集用例的新字段、审计键、通知种类、会话类型。
+// 变更种类、规则 / 缺口 / 变更前后的常量、normalizeText 的新位置、基准题键与评估集用例的新字段、审计键、通知种类、会话类型。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseDef, parseSettings, parseChangeSet } from "../shared/ontology/schema.ts";
@@ -82,7 +82,7 @@ test("集成动作：kind=integration 必须有 integration 绑定；review.revi
   assert.equal(ok(coreDef()).actions[0].kind, "internal");
 });
 
-test("说明与约束的触发词：最多 8 个、每个最多 20 字；说明可以挂指标", () => {
+test("说明与验证规则的触发词：最多 8 个、每个最多 20 字；说明可以挂指标", () => {
   const v = ok(mut(coreDef(), (d) => {
     d.guidance[0] = { ...d.guidance[0], metric: "platform_roas", triggers: ["日本", "JPY"] };
     d.constraints[0] = { ...d.constraints[0], triggers: ["日期"] };
@@ -107,7 +107,7 @@ test("变更种类加 segment、owner：分群归指标组，负责人归结构�
   assert.ok(!parseChangeSet({ target: "core", changes: [{ op: "add", kind: "segment", name: "x", evidence: { usage: { ...usage, kind: "nope" } } }] }).ok);
 });
 
-test("规则、缺口、改前改后的常量；ruleSentence 给出确定性的一句话", () => {
+test("规则、缺口、变更前后的常量；ruleSentence 给出确定性的一句话", () => {
   assert.equal(RULE_DEFAULTS.check, "daily@09:00");
   assert.deepEqual(RULE_DEFAULTS.limits, { agentRunsPerDay: 3, actionsPerRun: 5, actionsPerDay: 10 });
   assert.equal(RULE_AUTO_EXPIRES_DAYS, 90);

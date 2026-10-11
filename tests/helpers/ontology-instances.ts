@@ -1,4 +1,4 @@
-// 实例层测试共用的定义（计划 M1-5）：核心（营销活动 native、广告活动 live、预算行 native 自动主键）+ 两个场景（各自扩展营销活动）。
+// 对象层测试共用的定义（计划 M1-5）：公共本体（营销活动 native、广告活动 live、预算行 native 自动主键）+ 两个场景（各自扩展营销活动）。
 // 槽位按发布时的规则分配（assignSlots），与真实发布一致。
 import { assignSlots } from "../../shared/ontology/slots.ts";
 import type { ObjectTypeDef, OntologyDef } from "../../shared/ontology/types.ts";

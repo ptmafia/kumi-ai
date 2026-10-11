@@ -21,8 +21,8 @@ test("分组：待处理以服务端算的为准，已自动应用与提醒取�
 
 test("交给助手：带本体名、id 与逐条待处理", () => {
   const s = driftSections(report([]), [item("p1", "pending", "第一条"), item("p2", "pending", "第二条")]);
-  const text = assistantPrefill("共享核心", "core", s.pending);
-  assert.match(text, /处理「共享核心」（core）检查变化发现的 2 项待处理/);
+  const text = assistantPrefill("公共本体", "core", s.pending);
+  assert.match(text, /处理「公共本体」（core）检查变化发现的 2 项待处理/);
   assert.match(text, /1\. 第一条\n2\. 第二条/);
 });
 

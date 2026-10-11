@@ -21,7 +21,7 @@ await repo(Memberships).insert({ workspaceId: ws, userId: "u_rm_en", role: "memb
 await repo(Users).update({ id: "u_rm_en" }, { locale: "en" });
 
 const notice = (userId: string, title: string, items: string[]) =>
-  notify({ workspaceId: ws, userId, actorId: "system", kind: "ontology_rule", assetId: "ontology_x", data: { name: "核心", assetKind: "ontology", ruleId: "r_" + title, runId: "rr", title, typeTitle: "广告活动", event: "enter", count: items.length, items: items.map((t, i) => ({ oid: "o" + i, title: t })) } });
+  notify({ workspaceId: ws, userId, actorId: "system", kind: "ontology_rule", assetId: "ontology_x", data: { name: "公共", assetKind: "ontology", ruleId: "r_" + title, runId: "rr", title, typeTitle: "广告活动", event: "enter", count: items.length, items: items.map((t, i) => ({ oid: "o" + i, title: t })) } });
 
 test("没配邮件服务：不建汇总任务，也不发", async () => {
   mail._setMailSenderForTests(undefined);

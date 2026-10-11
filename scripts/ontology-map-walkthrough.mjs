@@ -1,4 +1,4 @@
-// 业务地图改版的截图自查（调研 docs/research/2026-10-11-ontology-map-viz.md）：生产构建 + 四份本体，各放在一个工作空间里：
+// 关系图改版的截图自查（调研 docs/research/2026-10-11-ontology-map-viz.md）：生产构建 + 四份本体，各放在一个工作空间里：
 //   scratch：走查 9 那种从零搭建的本体（7 个类型、3 条关系、21 个指标，数据都由团队维护）；
 //   template：营销模板（dtc-core：8 个类型、4 种来源、跨类型指标 ROAS）；
 //   medium：45 个类型的合成本体；large：100 个类型、150 条关系、300 个指标的合成本体。
@@ -146,7 +146,7 @@ try {
     for (const x of r) errors.push(`[${LANG} ${label}] ${x}`);
   };
   const toMap = async () => {
-    // 窄屏默认是表：切到业务地图
+    // 窄屏默认是表：切到关系图
     const radio = page.getByRole("radio").first();
     if ((await radio.getAttribute("aria-checked").catch(() => "true")) !== "true") await radio.click();
     await page.waitForTimeout(250);

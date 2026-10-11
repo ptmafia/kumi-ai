@@ -1,6 +1,6 @@
 // 负责人（P1 计划 N2，设计 §2.2）：取值顺序五档（手动指定 → 属性 → 沿关系继承 → 规则 → 没有）；继承只走一跳；
 // 规则按顺序取第一个；手动指定覆盖一切；类型从实时改成落盘后 _oid 不变照样对得上；改负责人的权限（成员只能改自己负责的、
-// 认领没人负责的）；owner == me() 在 SQL（人工维护）与内存（实时）里结果一致；where { owner: "me" }；scopeFilter 被每个读入口调用；
+// 认领没人负责的）；owner == me() 在 SQL（团队维护）与内存（实时）里结果一致；where { owner: "me" }；scopeFilter 被每个读入口调用；
 // 离开的成员显示「（已离开）」；负责人规则的预览与确认（写名字也行，只追加 = 确认即生效）。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
@@ -138,7 +138,7 @@ test("权限：编辑者随便改；成员只能改自己负责的、认领没�
   await assert.rejects(setOwner(as("u_mem", "member"), { type: "marketing_initiative", objectId: z._oid, userId: "u_mem2" }), (e: unknown) => e instanceof ApiError && e.status === 403);
   const claimed = await setOwner(as("u_mem", "member"), { type: "marketing_initiative", objectId: z._oid, userId: "u_mem" });
   assert.deepEqual([claimed.userId, claimed.via], ["u_mem", "property"]);
-  // 人工维护的类型看属性：改的是属性本身，不另存手动指定
+  // 团队维护的类型看属性：改的是属性本身，不另存手动指定
   assert.equal(await repo(OntoOwners).countBy({ workspaceId: ws, objectId: z._oid }), 0);
   assert.equal((await queryObjects(ctx, rt, "marketing_initiative", { where: { code: "z1" } })).rows[0].owner, "u_mem");
   await assert.rejects(setOwner(as("u_view", "viewer"), { type: "campaign", objectId: meta("m2"), userId: "u_view" }), (e: unknown) => e instanceof ApiError && e.status === 403);
@@ -148,7 +148,7 @@ test("权限：编辑者随便改；成员只能改自己负责的、认领没�
   assert.ok(audits.length >= 5);
 });
 
-test("owner == me()：人工维护的编成 SQL、实时的在内存里算，结果与逐个算负责人一致；where { owner: \"me\" } 同样", async () => {
+test("owner == me()：团队维护的编成 SQL、实时的在内存里算，结果与逐个算负责人一致；where { owner: \"me\" } 同样", async () => {
   for (const who of [OWN, "u_mem", "u_yuki"]) {
     const c = as(who, who === OWN ? "owner" : who === "u_yuki" ? "editor" : "member");
     const inis = (await queryObjects(ctx, rt, "marketing_initiative", { limit: 100 })).rows;
@@ -165,7 +165,7 @@ test("owner == me()：人工维护的编成 SQL、实时的在内存里算，结
     const live = (await fetchLive(c, rt, "campaign", { where: { owner: "me" }, limit: 1000 })).rows.map((r) => r._oid).sort();
     assert.deepEqual(live, expectCamp, `实时 where owner me ${who}`);
   }
-  // 手动指定也编进 SQL：把 x12 手动交给 Yuki 之外的写法（人工维护看属性时改属性），另存一条手动指定模拟旧数据
+  // 手动指定也编进 SQL：把 x12 手动交给 Yuki 之外的写法（团队维护看属性时改属性），另存一条手动指定模拟旧数据
   await insertRow("onto_owners", { id: "oown_t", workspaceId: ws, ontologyId: coreId, objectId: x12._oid, userId: "u_yuki", by: OWN, at: Date.now() });
   const seg = await segmentMembers(as("u_yuki", "editor"), rt, "my_initiatives", { userId: "u_yuki" });
   assert.ok(seg.oids.includes(x12._oid));
@@ -202,7 +202,7 @@ async function call(path: string, method = "GET", body?: unknown, tok = "tok_own
   return { status: r.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
 }
 
-test("接口：列表与单个实例带 owner 和出处；?where={owner:\"me\"}；实时查询同样；PUT /objects/:oid/owner", async () => {
+test("接口：列表与单个对象带 owner 和出处；?where={owner:\"me\"}；实时查询同样；PUT /objects/:oid/owner", async () => {
   const list = await call(`/ontology/objects/marketing_initiative?where=${encodeURIComponent(JSON.stringify({ owner: "me" }))}`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.ok(list.body.rows.every((r: any) => r.owner === OWN && r._ownerVia));

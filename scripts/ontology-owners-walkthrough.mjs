@@ -1,7 +1,7 @@
 // 负责人走查（本体 P1 N2）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts）+ 假模型，在真实界面上走一遍并截图：
-//   1. 发布一个小核心：营销活动（负责人看「负责人」这一项）+ 素材（跟着所属营销活动；名称以 JP_ 开头的归 Yuki）；邀请成员 Yuki；
-//   2. 实例页签：营销活动筛选栏有「只看我负责的」，点了只剩自己负责的；素材表格补「负责人」一列；没有负责人的类型没有这个开关；
-//   3. 实例抽屉：「负责人」一行（名字 · 跟着所属营销活动 / 按负责人规则），点「更改」选成员；
+//   1. 发布一个小公共本体：营销活动（负责人看「负责人」这一项）+ 素材（跟着所属营销活动；名称以 JP_ 开头的归 Yuki）；邀请成员 Yuki；
+//   2. 对象页签：营销活动筛选栏有「只看我负责的」，点了只剩自己负责的；素材表格补「负责人」一列；没有负责人的类型没有这个开关；
+//   3. 对象抽屉：「负责人」一行（名字 · 跟着所属营销活动 / 按负责人规则），点「更改」选成员；
 //   4. 会话：Agent 说「日本市场的素材都归 Yuki 管」→ 本体变更确认卡写「名称以「JP_」开头的 1 个素材 → 负责人 Yuki」与「保存并生效」；
 //   5. Yuki（成员）登录：没人负责的素材能「认领」，别人负责的没有按钮；
 //   6. en / ja：抽屉与确认卡，英文里除用户内容外没有汉字。
@@ -222,7 +222,7 @@ try {
   await login(page, EMAIL, PASSWORD);
   let sessionId = "";
   const oids = {};
-  await step("01 准备：发布核心、邀请 Yuki、建实例", async () => {
+  await step("01 准备：发布公共本体、邀请 Yuki、建对象", async () => {
     await page.goto(base + "/#/ontology");
     await page.waitForTimeout(600);
     const cur = await api(page, "GET", "/ontology/core");
@@ -239,7 +239,7 @@ try {
     const yuki = people.find((x) => x.email === YUKI_EMAIL).id;
     const mk = async (type, value) => {
       const o = await api(page, "POST", `/ontology/objects/${type}`, { value });
-      if (o.status >= 300) throw new Error("建实例失败 " + JSON.stringify(o.body));
+      if (o.status >= 300) throw new Error("建对象失败 " + JSON.stringify(o.body));
       return o.body.object._oid;
     };
     oids.d11 = await mk("initiative", { code: "d11", name: "双 11" });
@@ -257,7 +257,7 @@ try {
     if (u.status >= 300) throw new Error("改 Agent 失败 " + JSON.stringify(u.body));
   });
 
-  await step("02 实例页签：营销活动有「只看我负责的」", async () => {
+  await step("02 对象页签：营销活动有「只看我负责的」", async () => {
     await page.goto(base + "/#/ontology/core?tab=objects&type=initiative");
     await page.locator('[data-ontology-objects="initiative"]').waitFor({ timeout: 15000 });
     const chips = page.locator('[data-ontology-objects="initiative"] [role="radiogroup"]');
@@ -281,7 +281,7 @@ try {
     await allViewports(page, "04-素材表格");
   });
 
-  await step("04 实例抽屉：负责人一行、更改", async () => {
+  await step("04 对象抽屉：负责人一行、更改", async () => {
     await page.goto(base + `/#/ontology/core?tab=objects&type=asset&oid=${oids.main}`);
     await page.locator("[data-ontology-owner-row]").waitFor({ timeout: 15000 });
     const t = await page.locator("[data-ontology-owner-row]").innerText();

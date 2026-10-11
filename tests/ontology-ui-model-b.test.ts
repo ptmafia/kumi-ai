@@ -1,6 +1,6 @@
 /**
  * 本体界面 B 的纯逻辑（计划 M1-10）：指标抽屉（口径的结构化展示、维度叫法、数字格式、分组文字、版本历史、出错时的下一步、截断说明）、
- * 实例页签（能浏览的类型、属性 → 列、实时范围说明、要不要日期、本地排序、版本记录、写入失败落到哪个字段）、关系图的节点与边。
+ * 对象页签（能浏览的类型、属性 → 列、实时范围说明、要不要日期、本地排序、版本记录、写入失败落到哪个字段）、关系图的节点与边。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -42,7 +42,7 @@ const core = fixture("dtc-core.json");
 const promo = fixture("promo-scenario.json");
 const metric = (name: string) => core.metrics.find((m) => "name" in m && m.name === name) as MetricDef;
 
-test("指标定义：场景里复用的指标到核心里找", () => {
+test("指标定义：场景里复用的指标到公共本体里找", () => {
   assert.equal(metricDefOf(core, null, "platform_roas")?.reused, false);
   const r = metricDefOf(promo, core, "spend");
   assert.ok(r);
@@ -222,7 +222,7 @@ test("截断说明：带覆盖率与覆盖到的日期；没截断不说", () =>
   );
 });
 
-test("能浏览的类型：人工维护的排前面；只在草稿里的标未发布；场景页带引用的核心类型与扩展属性", () => {
+test("能浏览的类型：团队维护的排前面；只在草稿里的标未发布；场景页带引用的公共类型与扩展属性", () => {
   const draft = {
     ...core,
     types: [
@@ -298,7 +298,7 @@ test("属性 → 列：外部 ID 当文本、停用的不显示、扩展属性�
   assert.equal(editableColumns(mi, [], "insert").find((c) => c.name === "code")!.required, true);
 });
 
-test("实时范围说明与要不要日期；实例标题；本地排序空值在后", () => {
+test("实时范围说明与要不要日期；对象标题；本地排序空值在后", () => {
   const spend = core.types.find((x) => x.name === "ad_spend_daily")!;
   assert.equal(liveScopeLabel(spend), "实时 · 来自 Meta、Google Ads · 最多 1,000 条");
   assert.equal(typeNeedsRange(spend), true);
@@ -353,7 +353,7 @@ test("版本记录：新建 / 修改了哪些属性（含扩展）/ 删除", () 
   assert.equal(d.reason, "user");
 });
 
-test("写入失败落到字段：不合法的值、唯一重复落到那一格；违反约束写在表单上方", () => {
+test("写入失败落到字段：不合法的值、唯一重复落到那一格；违反验证规则写在表单上方", () => {
   assert.deepEqual(
     writeErrorOf({
       message: "x",
@@ -381,7 +381,7 @@ test("写入失败落到字段：不合法的值、唯一重复落到那一格�
   assert.deepEqual(writeErrorOf(null), { message: "保存失败", form: true });
 });
 
-test("业务地图的数据：核心页节点是全部类型（加指标）；场景页引用的核心类型画虚线、核心关系画虚线、场景关系画实线", () => {
+test("关系图的数据：公共本体页节点是全部类型（加指标）；场景页引用的公共类型画虚线、公共本体的关系画虚线、场景关系画实线", () => {
   const g = mapData({
     layer: "core",
     slug: "core",
@@ -424,7 +424,7 @@ test("业务地图的数据：核心页节点是全部类型（加指标）；�
   assert.ok(ids.includes("promo.target"));
   assert.ok(s.nodes.filter((n) => n.id !== "promo.target" && n.kind === "type").every((n) => n.dashed));
   const own = s.edges.find((e) => e.id === "promo.target_initiative")!;
-  // 业务地图的线从「一」指向「多」：多对一反过来画，短句用反向的说法
+  // 关系图的线从「一」指向「多」：多对一反过来画，短句用反向的说法
   assert.equal(own.from, "marketing_initiative");
   assert.equal(own.to, "promo.target");
   assert.ok(!own.dashed);
@@ -434,7 +434,7 @@ test("业务地图的数据：核心页节点是全部类型（加指标）；�
   assert.equal(coreEdge.dashed, true);
 });
 
-test("实例抽屉能建的关系：人工关系两个方向都算；外键关系不算；场景页带上核心里两端都被引用的人工关系", async () => {
+test("对象抽屉能建的关系：手动关联两个方向都算；外键关系不算；场景页带上公共本体里两端都被引用的手动关联", async () => {
   const { manualLinksFor, singlePeer, rangeOf } = await import("../src/features/ontology/objectsModel.ts");
   const title = (n: string) => n;
   const mi = manualLinksFor({
@@ -496,7 +496,7 @@ test("实例抽屉能建的关系：人工关系两个方向都算；外键关�
   });
 });
 
-test("实例页签的分群下拉（P1 N1）：只列定义这个类型的本体里、圈这个类型的分群；引用的核心类型用核心的分群", async () => {
+test("对象页签的分群下拉（P1 N1）：只列定义这个类型的本体里、圈这个类型的分群；引用的公共类型用公共本体的分群", async () => {
   const { typeSegments } = await import("../src/features/ontology/objectsModel.ts");
   const seg = (name: string, on: string) => ({ name, title: name, on, where: "status == 'x'" });
   const pub = { segments: [seg("a", "campaign"), seg("b", "marketing_initiative")] } as any;

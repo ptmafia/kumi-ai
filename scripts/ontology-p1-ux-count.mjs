@@ -2,8 +2,8 @@
 // 和 §I 的表对比，不一致退出码 1。
 //   空工作空间（= P0 首次使用旅程结束时：本体已发布、营销活动有数据、Agent 已绑定；没有分群、没有自动规则、没有别名）数一次；
 //   再加上 P1 旅程会留下的东西（分群「大预算营销活动」随新版本发布、一条自动规则、「双 11」的别名「双十一大促」）再数一次。
-// 本体只用人工维护的类型（营销活动带负责人属性、广告活动的负责人跟着营销活动，同营销起步模板的默认），不用接平台：数的是界面结构，不是数据。
-// 「评审卡的改前改后 / 依据」只在有口径改动、来自缺口的变更时出现，由 ontology-compare-walkthrough / ontology-changes-walkthrough 覆盖，这里不数。
+// 本体只用团队维护的类型（营销活动带负责人属性、广告活动的负责人跟着营销活动，同营销起步模板的默认），不用接平台：数的是界面结构，不是数据。
+// 「评审卡的变更前后 / 依据」只在有口径改动、来自缺口的变更时出现，由 ontology-compare-walkthrough / ontology-changes-walkthrough 覆盖，这里不数。
 // 「提醒发邮件」开关只在配了邮件服务时出现：走查环境没配，两次都应是 0。
 // 用法：npm run build && node --import tsx scripts/ontology-p1-ux-count.mjs（环境变量：CHROME_PATH、UX_COUNT_OUT）
 import { spawn } from "node:child_process";
@@ -22,17 +22,17 @@ mkdirSync(out, { recursive: true });
 // §I 的表：P0、P1（空）、P1（旅程后）
 const EXPECTED = {
   "I.1 侧栏里和本体相关的入口": [1, 1, 1],
-  "I.1 本体页面（总览 / 核心页 / 场景页）": [3, 3, 3],
-  "I.1 核心页页签": [7, 7, 7],
+  "I.1 本体页面（总览 / 公共本体页 / 场景页）": [3, 3, 3],
+  "I.1 公共本体页页签": [7, 7, 7],
   "I.1 概览区块（种类，最多）": [5, 5, 5],
   "I.1 建东西的表单（规则、分群、负责人）": [0, 0, 0],
   "I.1 Agent 编辑页本体一节的控件": [2, 2, 2],
   "I.2 概览「管理」的「自动规则」行": [null, 0, 1],
   "I.2 类型抽屉「分群」节": [null, 0, 1],
-  "I.2 实例筛选栏「分群」下拉": [null, 0, 1],
-  "I.2 实例筛选栏「只看我负责的」· 营销活动": [null, 1, 1],
-  "I.2 实例筛选栏「只看我负责的」· 广告活动": [null, 1, 1],
-  "I.2 对象抽屉「也叫」行（双 11）": [null, 0, 1],
+  "I.2 对象筛选栏「分群」下拉": [null, 0, 1],
+  "I.2 对象筛选栏「只看我负责的」· 营销活动": [null, 1, 1],
+  "I.2 对象筛选栏「只看我负责的」· 广告活动": [null, 1, 1],
+  "I.2 对象抽屉「同义词」行（双 11）": [null, 0, 1],
   "I.2 账户菜单「提醒发邮件」开关（没配邮件服务）": [null, 0, 0],
 };
 
@@ -156,8 +156,8 @@ try {
     // I.1 侧栏
     await open("#/ontology/core", "[data-ontology-overview]");
     c["I.1 侧栏里和本体相关的入口"] = await n('nav [data-nav="ontology"], aside [data-nav="ontology"], [data-nav="ontology"]');
-    c["I.1 本体页面（总览 / 核心页 / 场景页）"] = ontologyPages;
-    c["I.1 核心页页签"] = await n("[data-ontology-tab]");
+    c["I.1 本体页面（总览 / 公共本体页 / 场景页）"] = ontologyPages;
+    c["I.1 公共本体页页签"] = await n("[data-ontology-tab]");
     // 概览区块：直接子元素逐个认出是哪一种（主行动区、待处理、数据接入、没发布的修改、管理）
     const kinds = await page.evaluate(() =>
       [...document.querySelector("[data-ontology-overview]").children].map((el) =>
@@ -193,19 +193,19 @@ try {
     await page.waitForTimeout(800);
     c["I.2 类型抽屉「分群」节"] = await n("[data-ontology-type-drawer] [data-ontology-type-segments]");
     await shot(`${label}-类型抽屉`);
-    // 实例筛选栏
+    // 对象筛选栏
     await open("#/ontology/core?tab=objects&type=marketing_initiative", "[data-ontology-objects]");
     await page.waitForTimeout(600);
-    c["I.2 实例筛选栏「分群」下拉"] = await n("[data-ontology-segment-filter]");
-    c["I.2 实例筛选栏「只看我负责的」· 营销活动"] = await n('[role="radiogroup"][aria-label="负责人"]');
-    await shot(`${label}-实例-营销活动`);
+    c["I.2 对象筛选栏「分群」下拉"] = await n("[data-ontology-segment-filter]");
+    c["I.2 对象筛选栏「只看我负责的」· 营销活动"] = await n('[role="radiogroup"][aria-label="负责人"]');
+    await shot(`${label}-对象-营销活动`);
     await open("#/ontology/core?tab=objects&type=campaign", "[data-ontology-objects]");
     await page.waitForTimeout(600);
-    c["I.2 实例筛选栏「只看我负责的」· 广告活动"] = await n('[role="radiogroup"][aria-label="负责人"]');
-    // 对象抽屉「也叫」
+    c["I.2 对象筛选栏「只看我负责的」· 广告活动"] = await n('[role="radiogroup"][aria-label="负责人"]');
+    // 对象抽屉「同义词」
     await open(`#/ontology/core?tab=objects&type=marketing_initiative&oid=${d11._oid}`, "[data-ontology-object-drawer]");
     await page.waitForTimeout(800);
-    c["I.2 对象抽屉「也叫」行（双 11）"] = await n("[data-ontology-object-aliases]");
+    c["I.2 对象抽屉「同义词」行（双 11）"] = await n("[data-ontology-object-aliases]");
     await shot(`${label}-对象抽屉`);
     // 账户菜单「提醒发邮件」：只在配了邮件服务时有（bootstrap.ruleMail）
     c["I.2 账户菜单「提醒发邮件」开关（没配邮件服务）"] = (await ok("GET", "/bootstrap")).ruleMail === undefined ? 0 : 1;

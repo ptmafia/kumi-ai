@@ -1,4 +1,4 @@
-// 业务地图的测试夹具（调研 docs/research/2026-10-11-ontology-map-viz.md §5.5）：
+// 关系图的测试夹具（调研 docs/research/2026-10-11-ontology-map-viz.md §5.5）：
 // - scratchDef：走查 9 那种从零搭建的本体——7 个类型、3 条关系、21 个指标，数据都由团队维护；
 // - syntheticDef：确定的合成本体（同一组参数每次一样），给 45 / 100 个类型的大图用。
 // 单元测试（tests/ontology-map-layout.test.ts）和截图自查（scripts/ontology-map-walkthrough.mjs）共用。

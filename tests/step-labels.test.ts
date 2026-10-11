@@ -27,7 +27,7 @@ test("确认卡标题按界面语言（N9a-2）：认得的工具（内置、本
   const { localApprovalLabel } = await import("../src/features/conversation/labels.ts");
   const o = { source: null, label: "保存本体变更" };
   assert.deepEqual(localApprovalLabel(o, "save_ontology", { changes: [{}] }, label), { source: null, label: "保存本体变更（1 条）" });
-  assert.equal(localApprovalLabel({ source: null, label: "新建场景" }, "create_scenario", { name: "大促" }, label).label, "新建场景「大促」");
+  assert.equal(localApprovalLabel({ source: null, label: "新建场景本体" }, "create_scenario", { name: "大促" }, label).label, "新建场景本体「大促」");
   assert.equal(localApprovalLabel({ source: null, label: "导入数据" }, "import_objects", {}, label).label, "导入数据");
   assert.equal(localApprovalLabel({ source: null, label: "建自动规则" }, "create_rule", { title: "ROAS 走低" }, label).label, "建自动规则「ROAS 走低」");
   // 子 Agent 转发的：来源照留，名字也换成界面语言

@@ -1,8 +1,8 @@
 // 真实模型走查 9（阻断 2、严重 2、严重 6）的纯函数部分：
 // - 构建进度按会话存：不同会话互不覆盖，新会话「接着完善」从最近一次接着；
 // - 基准问题默认追加（同一句话是改），整套替换 / 删题算出会删掉哪些；
-// - 约束的 check 恒为真被拒；
-// - 收尾链接（本体页、待处理、发布、绑定到 Agent）；共享核心里「别的业务」。
+// - 验证规则的 check 恒为真被拒；
+// - 收尾链接（本体页、待处理、发布、绑定到 Agent）；公共本体里「别的业务」。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeSessionBuild, sessionBuildState } from "../shared/ontology/build/progress.ts";
@@ -46,7 +46,7 @@ test("基准问题默认追加：同 id 或同一句话是改；replace 删掉�
   assert.deepEqual(mergeBenchmarkCases(old, [], { remove: ["小红书上有几个达人"] }).removed.map((c) => c.id), ["c2"], "按原话删");
 });
 
-test("约束的 check 恒为真 / 恒为假被拒，改法指向说明或度量 filter", () => {
+test("验证规则的 check 恒为真 / 恒为假被拒，改法指向说明或度量 filter", () => {
   for (const c of ["true", "1 == 1", "!false", "'a' == 'a'"]) assert.ok(constantCheck(c), c);
   for (const c of ["cost >= 0", "!(display_name in ['路人甲'])"]) assert.ok(!constantCheck(c), c);
   const after = { ...emptyDef(), constraints: [{ name: "unmatched_kept", on: "collaboration", check: "true", severity: "warn" as const, message: "对不上的保留", description: "对不上的保留" }] };
@@ -56,7 +56,7 @@ test("约束的 check 恒为真 / 恒为假被拒，改法指向说明或度量 
   assert.match(p[0].fix, /写进关系或类型的说明/);
 });
 
-test("收尾链接：本体页、待处理、发布、绑定到 Agent（就地选择框）；共享核心里别的业务", () => {
+test("收尾链接：本体页、待处理、发布、绑定到 Agent（就地选择框）；公共本体里别的业务", () => {
   const core = ontologyLinks({ id: "ontology_x", layer: "core" });
   assert.equal(core.ontology, "#/ontology/core");
   assert.equal(core.bind, "#/ontology/core?open=bind");

@@ -94,5 +94,5 @@ test("来源标签：一个来源「只含」，多个「含」；指标出处�
   assert.equal(liveSourceLabel(["Meta"], "en"), "Live · Meta only");
   const prov = { title: "ROAS", perspective: "platform" as const, version: 1, scope: "core", mode: "live" as const, platforms: ["Meta"] };
   assert.equal(metricSourceLabel(prov, "zh"), "ROAS · 平台口径 v1 · 实时 · 只含 Meta");
-  assert.equal(metricSourceLabel({ ...prov, perspective: "ours", scope: "promo", scenarioTitle: "大促复盘", mode: "stored", platforms: [] }, "zh"), "ROAS · 大促复盘口径 v1 · 人工维护");
+  assert.equal(metricSourceLabel({ ...prov, perspective: "ours", scope: "promo", scenarioTitle: "大促复盘", mode: "stored", platforms: [] }, "zh"), "ROAS · 大促复盘口径 v1 · 团队维护");
 });

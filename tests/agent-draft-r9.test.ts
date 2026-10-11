@@ -13,7 +13,7 @@ await setupTestDb("agent-draft-r9");
 test.after(teardownTestDb);
 const { normalizeSubmission, buildCatalog, requestedName, ontologyRelevant, residueTerms, confirmFirst, systemPrompt } = await import("../server/engine/agent-draft.ts");
 
-const store: CapabilityOption = { kind: "ontology", id: "ontology_core", name: "共享核心", description: "跨场景共享", updatedAt: 2, terms: ["门店", "门店活动", "单客成本", "到店转化率", "达人", "合作"] };
+const store: CapabilityOption = { kind: "ontology", id: "ontology_core", name: "公共本体", description: "跨场景共享", updatedAt: 2, terms: ["门店", "门店活动", "单客成本", "到店转化率", "达人", "合作"] };
 const calc: CapabilityOption = { kind: "tool", id: "tool_calc", name: "指标计算器", description: "算转化率、变化率", updatedAt: 1 };
 const catalog = buildCatalog([store, calc], "zh");
 const handle = (id: string) => catalog.entries.find((e) => e.option.id === id)!.handle;
@@ -94,7 +94,7 @@ test("目录：已发布的本体带上类型、指标标题（和同义词）",
   };
   await saveDraft(ctx, "core", { definition: def as never, expectedDraftHash: a.data.draftHash });
   await publish(ctx, "core");
-  const [o] = await withOntologyTerms([{ kind: "ontology", id: a.id, name: "共享核心", description: "跨场景共享", updatedAt: 1 }]);
+  const [o] = await withOntologyTerms([{ kind: "ontology", id: a.id, name: "公共本体", description: "跨场景共享", updatedAt: 1 }]);
   assert.deepEqual(o.terms, ["门店", "店铺", "门店数量"]);
   assert.match(o.description, /covers: 门店, 店铺, 门店数量/);
 });

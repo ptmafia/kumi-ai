@@ -1,4 +1,4 @@
-// 业务地图（调研 docs/research/2026-10-11-ontology-map-viz.md）：按关系布局——连通块分层（「一」在上、「多」在下）、
+// 关系图（调研 docs/research/2026-10-11-ontology-map-viz.md）：按关系布局——连通块分层（「一」在上、「多」在下）、
 // 块按画布宽度从左到右换行、孤立的类型进「还没有关系」区；只用到一个类型的指标收进卡片，用到多个类型的才是胶囊；
 // 关系线从「一」指向「多」、短句顺着箭头读；搜索、两跳邻居、大图阈值；布局确定、不重叠。
 import test from "node:test";
@@ -57,7 +57,7 @@ test("地图的数据：只用到一个类型的指标收进类型卡片，用�
   assert.deepEqual(
     d.nodes.filter((n) => n.kind === "metric").map((n) => n.id),
     [metricNodeId("roas")],
-    "只有我方口径 ROAS（订单 + 每日广告花费）是胶囊",
+    "只有自有口径 ROAS（订单 + 每日广告花费）是胶囊",
   );
   const spend = d.nodes.find((n) => n.id === "ad_spend_daily")!;
   assert.deepEqual(
@@ -239,7 +239,7 @@ test("搜索：类型和指标都能搜；命中指标时选中它所在的类�
   assert.ok(searchMap(of(largeDef()), "广告").length <= 8);
 });
 
-test("大图：40 个类型起打开时先看连通块概览；块名是最核心的类型（关系最多）", () => {
+test("大图：40 个类型起打开时先看连通块概览；块名是最关键的类型（关系最多）", () => {
   assert.equal(BIG_MAP_TYPES, 40);
   const n = (k: number) => Array.from({ length: k }, (_, i) => type(`t${i}`));
   assert.equal(isBigMap(n(39)), false);

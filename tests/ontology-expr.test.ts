@@ -30,7 +30,7 @@ function throwsExpr(src: string, re: RegExp, pos?: number) {
 
 // ---------------------------------------------------------------- 设计 §1.4 / §1.5 / §1.6 的示例
 
-test("约束：结束日期不早于开始日期", () => {
+test("验证规则：结束日期不早于开始日期", () => {
   const src = "end_date == null || end_date >= start_date";
   assert.equal(evb(src, { this: { start_date: "2026-11-01", end_date: null } }), true);
   assert.equal(evb(src, { this: { start_date: "2026-11-01", end_date: "2026-11-11" } }), true);
@@ -230,7 +230,7 @@ function compile(d: Dialect, src: string) {
   return { sql: compileExprSql(parseExpr(src), s, target), params: s.params };
 }
 
-test("SQL 快照：日期约束（三种数据库）", () => {
+test("SQL 快照：日期验证规则（三种数据库）", () => {
   const src = "end_date == null || end_date >= start_date";
   assert.deepEqual(compile("sqlite", src), {
     sql: `((json_extract(o."value", '$."end_date"') IS NULL) OR COALESCE(json_extract(o."value", '$."end_date"') >= json_extract(o."value", '$."start_date"'), FALSE))`,
@@ -413,7 +413,7 @@ test("分群函数：类型检查（只在分群作用域里能用，参数要�
   assert.deepEqual(lintExpr("owner == me()", SEG, "boolean"), []);
   assert.deepEqual(lintExpr("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget", SEG, "boolean"), []);
   const say = (src: string, s: ExprScope = SEG) => lintExpr(src, s, "boolean").map((i) => interpolate(i.message, i.params)).join("\n");
-  // 别的地方（约束、过滤）不能用
+  // 别的地方（验证规则、过滤）不能用
   assert.match(say("metric('roas') > 1", { props: {} }), /这里不能用 metric\(\)/);
   assert.match(say("daysInRow('roas', '<', 1) > 1", { props: {} }), /这里不能用 daysInRow\(\)/);
   assert.match(say("me() == 'x'", { props: {} }), /这里不能用 me\(\)/);

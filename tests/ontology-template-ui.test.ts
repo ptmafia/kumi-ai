@@ -29,7 +29,7 @@ test("能不能起步：模板要的平台里至少一个能放进本体", () =>
   assert.equal(canStart([src({ usable: false }), src({ platform: "shopify", usable: true })], ["meta", "shopify"]), true);
 });
 
-test("能点选的设置和服务端映射包一致", () => {
+test("能点选的设置和服务端数据包一致", () => {
   assert.deepEqual([...PICKABLE_SETTINGS].sort(), pickableSettings().map((x) => x.key).sort());
 });
 

@@ -49,7 +49,7 @@ test("auto：补空着的说明（≤ 300 字）；改已有说明、超长、�
   assert.equal(classifyChange(only(pub, mut(pub, (d) => delete d.description)), pub, "core"), "review");
 });
 
-test("auto：说明 / 约束只改了触发词（P1 E3）；连带改了别的、新增、删除仍 review", () => {
+test("auto：说明 / 验证规则只改了触发词（P1 E3）；连带改了别的、新增、删除仍 review", () => {
   const g = only(pub, mut(pub, (d) => (d.guidance[0].triggers = ["日元", "JPY"])));
   assert.equal(g.kind, "guidance");
   assert.equal(classifyChange(g, pub, "core"), "auto", "加触发词");
@@ -64,7 +64,7 @@ test("auto：说明 / 约束只改了触发词（P1 E3）；连带改了别的�
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.guidance[0].metric = "platform_roas"))), pub, "core"), "review", "改挂在哪里");
   const c = only(pub, mut(pub, (d) => (d.constraints[0].triggers = ["日期"])));
   assert.equal(c.kind, "constraint");
-  assert.equal(classifyChange(c, pub, "core"), "auto", "约束只加触发词");
+  assert.equal(classifyChange(c, pub, "core"), "auto", "验证规则只加触发词");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => ((d.constraints[0].triggers = ["日期"]), (d.constraints[0].severity = "warn")))), pub, "core"), "review");
   assert.equal(cls({ op: "add", kind: "guidance", name: "new_note", value: { name: "new_note", text: "x", triggers: ["a"] } }), "review", "新增说明");
 });
@@ -92,22 +92,22 @@ test("收窄一律 review（Semantica 建议 4）：选项、关系端点、基�
   review("本体说明从有值改成空", mut(pub, (d) => (d.description = "")));
   review("属性说明从有值改成空", mut(pub, (d) => (d.types[0].properties[2].description = "")), mut(pub, (d) => (d.types[0].properties[2].description = "活动名称")));
   review("来源映射少了一个键", mut(pub, (d) => delete (d.types[0].sources![0].map as Record<string, unknown>).status));
-  review("约束只剩部分触发词", mut(pub, (d) => (d.constraints[0].triggers = ["日期"])), mut(pub, (d) => (d.constraints[0].triggers = ["日期", "结束"])));
+  review("验证规则只剩部分触发词", mut(pub, (d) => (d.constraints[0].triggers = ["日期"])), mut(pub, (d) => (d.constraints[0].triggers = ["日期", "结束"])));
 });
 
-test("auto：加外键关系且两端都已发布；人工关系、端点未发布 review", () => {
+test("auto：加外键关系且两端都已发布；手动关联、端点未发布 review", () => {
   const fk = { name: "spend_campaign2", from: "ad_spend_daily", to: "campaign", title: "t", inverseTitle: "i", cardinality: "many_to_one" as const, basis: "foreign_key" as const, foreignKey: { from: ["platform", "campaign_id"], to: ["platform", "external_id"] } };
   assert.equal(cls({ op: "add", kind: "link", name: fk.name, value: fk }), "auto");
   assert.equal(cls({ op: "add", kind: "link", name: fk.name, value: { ...fk, to: "order" } }), "review");
   assert.equal(cls({ op: "add", kind: "link", name: fk.name, value: fk }, null), "review", "从未发布");
   assert.equal(cls({ op: "add", kind: "link", name: fk.name, value: { ...fk, basis: "manual" } }), "review");
   assert.equal(cls({ op: "update", kind: "link", name: "spend_campaign", value: { ...fk, basis: "id_rule" } }), "review", "关系依据改动");
-  // 场景：引用（uses）的核心类型视为已发布
+  // 场景：引用（uses）的公共类型视为已发布
   const sfk = { ...fk, name: "target_campaign", from: "big_promo.target", to: "campaign" };
   assert.equal(cls({ op: "add", kind: "link", name: sfk.name, value: sfk }, scenarioDef(), "scenario"), "auto");
 });
 
-test("owner：来源类型改成落盘、人工维护的类型加 contact / personal 属性、改 piiAccess", () => {
+test("owner：来源类型改成落盘、团队维护的类型加 contact / personal 属性、改 piiAccess", () => {
   assert.equal(cls({ op: "add", kind: "type", name: "orders", value: { ...campaignType(), name: "orders", storage: "stored" } }), "owner");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.types[0].storage = "stored"))), pub, "core"), "owner");
   assert.equal(cls({ op: "add", kind: "property", type: "marketing_initiative", name: "owner_email", value: prop("owner_email", "email", { pii: "contact" }) }), "owner");
@@ -118,7 +118,7 @@ test("owner：来源类型改成落盘、人工维护的类型加 contact / pers
   assert.equal(cls({ op: "update", kind: "setting", name: "autoApply", value: false }), "review");
 });
 
-test("review：指标、度量、约束、动作、身份规则、分组规则、来源映射、类型、任何删除", () => {
+test("review：指标、度量、验证规则、动作、身份规则、分组规则、来源映射、类型、任何删除", () => {
   const reviewOnly: [string, OntologyDef][] = [
     ["metric", mut(pub, (d) => ((d.metrics[0] as MetricDef).timezone = "UTC"))],
     ["metric add", mut(pub, (d) => d.metrics.push({ ...(d.metrics[1] as MetricDef), name: "spend2" }))],

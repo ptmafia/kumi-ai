@@ -3,7 +3,7 @@
 // - 构建助手提出变更 → 确认卡（本体变更清单：分组、前后对比、依据、必须评审 / 会自动应用）→ 修改一条、取消一条 → 写进草稿
 //   （设置一起写；只新增的自动应用成新版本）→ 结果卡 → 发布检查拦「必须评审」的条目；
 // - 拒绝确认：不写入；
-// - 场景变更集里改核心的条目拆成核心变更；
+// - 场景变更集里改公共本体的条目拆成公共本体变更；
 // - 普通 Agent 的 propose_ontology_changes：编辑者以上才有；构建助手有 save_ontology、create_scenario、show_ontology_changes。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -167,7 +167,7 @@ test("构建助手：缺说明被拒 → 确认卡 → 修改一条、取消一�
   assert.equal(list.pending, 1);
   assert.equal(list.groups[0].items[0].blocking, true);
   assert.equal(list.can.decide, true);
-  // 总览核心卡同一个数
+  // 总览公共本体卡同一个数
   const ov = (await app.request("/ontology")).body;
   assert.equal(ov.core.pending, 1);
 });
@@ -183,7 +183,7 @@ test("拒绝确认：不写入", async () => {
   assert.equal(ontologyData(await getOntology(owner, "core")).draftHash, before);
 });
 
-test("场景变更集里改核心的条目拆成核心变更", async () => {
+test("场景变更集里改公共本体的条目拆成公共本体变更", async () => {
   const sc = await app.request("/ontology/scenarios", "POST", { name: "大促复盘", slug: "promo", description: "双 11 复盘", uses: ["initiative"] });
   assert.equal(sc.status, 201, sc.text);
   const scenarioId = sc.body.id;
@@ -214,7 +214,7 @@ test("场景变更集里改核心的条目拆成核心变更", async () => {
   assert.equal((await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true })).status, 200);
   assert.equal((await app.waitRun(runId)).status, "completed");
   const core = ontologyData(await getOntology(owner, "core"));
-  assert.ok(core.draft.types.find((t) => t.name === "initiative")!.properties.some((x) => x.name === "region"), "拆进核心草稿");
+  assert.ok(core.draft.types.find((t) => t.name === "initiative")!.properties.some((x) => x.name === "region"), "拆进公共本体草稿");
   const scen = ontologyData(await getOntology(owner, scenarioId));
   assert.ok(scen.draft.guidance.some((g) => g.name === "promo_note"));
 });

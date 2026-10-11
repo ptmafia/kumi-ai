@@ -120,13 +120,13 @@ test("diffAgent：头像与底色进历史版本——默认 → 图片 → 表�
 });
 
 test("diffAgent（M1-7）：本体绑定显示本体名与动作数；已删除的本体写明；版本里引用了已删除的本体算缺失", () => {
-  const res = [...resources, { id: "ontology_p", kind: "ontology", name: "大促复盘" }, { id: "ontology_c", kind: "ontology", name: "共享核心" }] as any[];
+  const res = [...resources, { id: "ontology_p", kind: "ontology", name: "大促复盘" }, { id: "ontology_c", kind: "ontology", name: "公共本体" }] as any[];
   const changes = diffAgent(
     { name: "A", data: { prompt: "p" } },
     { name: "A", data: { prompt: "p", ontology: { ids: ["ontology_p", "ontology_c"], actions: ["promo.tag"] } } },
     res,
   );
-  assert.deepEqual(changes.map((c) => [c.label, c.before, c.after]), [["本体", "（无）", "大促复盘、共享核心 · 1 个动作"]]);
+  assert.deepEqual(changes.map((c) => [c.label, c.before, c.after]), [["本体", "（无）", "大促复盘、公共本体 · 1 个动作"]]);
   const gone = diffAgent({ name: "A", data: { prompt: "p", ontology: { ids: ["ontology_x"], actions: [] } } }, { name: "A", data: { prompt: "p" } }, res);
   assert.equal(gone[0].before, "已删除的本体");
   const missing = missingReferences({ prompt: "p", ontology: { ids: ["ontology_x", "ontology_p"], actions: [] } } as any, res);

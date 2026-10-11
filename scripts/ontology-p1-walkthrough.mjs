@@ -1,14 +1,14 @@
 // 本体 P1 一体化走查（计划 N9 / §M；补齐只有服务端测试的四段）：生产构建 + 假广告平台（tests/helpers/fake-ad-platforms.ts）+ 脚本化的假模型，
 // 中英日三种语言各走一遍（同一个工作空间，每种语言用自己的分群、广告活动和叫法），每一步在 1280×800 / 1280×640 / 420 宽截图并做几何检查：
 //   A. 对话里建分群：说一句话 → 本体变更确认卡上「现在有 N 个：…」→「修改」改阈值 →「按修改保存并生效」→ 自动发布；
-//      类型抽屉「分群」一节写「现在 N 个」，实例页签「分群」下拉筛出同样那几个；
+//      类型抽屉「分群」一节写「现在 N 个」，对象页签「分群」下拉筛出同样那几个；
 //   B. 写广告平台：Agent 还没打开「暂停广告活动」→ 一张「给「投放分析」打开「暂停广告活动」」的确认 → 动作确认卡（状态 active → paused、
 //      经集成「Meta Ads」）→ 允许 → 假 Meta 收到一次写请求、广告活动已暂停；审计里有「执行本体动作」「调用系统集成」；
 //   C. 主管评审：「把日预算调到 1500」超过评审线 → 不出本人确认卡，会话里是「交给主管评审」的只读卡 → 王主管在评审单里通过 →
 //      服务端用发起人身份执行（假 Meta 的日预算变了）→ 结论写回发起人的会话；
 //   D. 越用越懂：两个人三次问到本体里对不上的叫法（「光棍节大促」；「双十一大促」现在已经能直接对上「双 11」）、三次问到没有的指标 →「检查变化」（每日任务的同一步）→
 //      「自动应用了」一行「现在说「光棍节大促」也能找到营销活动「双 11」」、「待处理」一行缺的指标 + 概览「待处理」的计数 →
-//      实例抽屉「也叫：光棍节大促」→ 再问时直接找到（解析为完整命中）→ 抽屉里删掉别名（撤销）。
+//      对象抽屉「同义词：光棍节大促」→ 再问时直接找到（解析为完整命中）→ 抽屉里删掉别名（撤销）。
 // 判断模型（评估设置里的评判模型）就是这个假模型：按提示词里的叫法给出别名 / 补指标的提议。
 // 用法：npm run build && node --import tsx scripts/ontology-p1-walkthrough.mjs（环境变量：CHROME_PATH、P1_WALK_OUT、P1_WALK_LANGS=zh,en,ja）
 import { spawn } from "node:child_process";
@@ -47,7 +47,7 @@ for (const [i, c] of fake.google.campaigns.entries()) Object.assign(c, { custome
 const metaOver = (yuan) => fake.meta.campaigns.filter((c) => Number(c.daily_budget) > yuan * 100).map((c) => c.name);
 const metaCampaign = (m) => fake.meta.campaigns.find((c) => c.id === metaCampaignId(m));
 
-// ---- 核心：DTC 夹具 + 广告活动的账户、日预算 + 映射包的三个集成动作；调日预算超过 1000 先请王主管评审 ----
+// ---- 公共本体：DTC 夹具 + 广告活动的账户、日预算 + 数据包的三个集成动作；调日预算超过 1000 先请王主管评审 ----
 const core = JSON.parse(readFileSync("tests/fixtures/ontology/dtc-core.json", "utf8"));
 {
   const campaign = core.types.find((x) => x.name === "campaign");
@@ -328,7 +328,7 @@ try {
   await login(page, EMAIL, PASSWORD);
   let coreId = "";
   const objs = {};
-  await step("00 准备：四个集成（Meta、Google Ads 带写动作）、发布核心、营销活动、王主管、Agent 绑定本体", async () => {
+  await step("00 准备：四个集成（Meta、Google Ads 带写动作）、发布公共本体、营销活动、王主管、Agent 绑定本体", async () => {
     const defs = fake.integrations();
     const PREVIEW = { component: "diff", fields: {}, impact: [{ label: "新状态", value: "/status", format: "text" }] };
     const writes = (p) =>
@@ -412,7 +412,7 @@ try {
       else if (!found.every((w) => w.replace(/\s+/g, " ") === "daily_budget > 650")) errors.push(`[${lang} A3] 改过的阈值没生效：${found.join(" | ")}`);
     });
 
-    if (PARTS.has("A")) await step("A4 类型抽屉「分群」一节、实例页签「分群」下拉", async () => {
+    if (PARTS.has("A")) await step("A4 类型抽屉「分群」一节、对象页签「分群」下拉", async () => {
       await page.goto(base + "/#/ontology/core?tab=types");
       await page.reload();
       // Meta、Google Ads 的写动作都按约定建好了：广告活动不该标「能读，不能改」
@@ -437,7 +437,7 @@ try {
       if (rows.length !== want650.length || want650.some((n) => !seen.includes(n))) errors.push(`[${lang} A4] 分群筛出来的不是 ${want650.join("、")}：${rows.map((x) => x.replace(/\s+/g, " ").slice(0, 40)).join(" | ")}`);
       const filter = await page.locator("[data-ontology-segment-filter]").innerText();
       if (!filter.includes(P.segTitle)) errors.push(`[${lang} A4] 分群下拉没显示「${P.segTitle}」：${filter}`);
-      await allViewports(page, "A5-实例页签-分群筛选", { visible: "[data-ontology-segment-filter]" });
+      await allViewports(page, "A5-对象页签-分群筛选", { visible: "[data-ontology-segment-filter]" });
     });
 
     // ------------------------------------------------------------ B. 写广告平台
@@ -575,13 +575,13 @@ try {
       } else errors.push(`[${lang} D2] 概览「待处理」里没有检查变化的发现`);
     });
 
-    if (PARTS.has("D")) await step("D4 实例抽屉「也叫」→ 再问直接找到 → 删掉别名", async () => {
+    if (PARTS.has("D")) await step("D4 对象抽屉「同义词」→ 再问直接找到 → 删掉别名", async () => {
       await page.goto(base + `/#/ontology/core?tab=objects&type=marketing_initiative&oid=${objs.d11}`);
       await page.reload();
       const row = page.locator("[data-ontology-object-aliases]");
       await row.waitFor({ timeout: 15000 });
-      if (!(await row.innerText()).includes(P.term)) errors.push(`[${lang} D4] 「也叫」里没有「${P.term}」`);
-      await allViewports(page, "D4-实例抽屉-也叫", { visible: "[data-ontology-alias-remove]", scope: "[data-ontology-object-drawer]" });
+      if (!(await row.innerText()).includes(P.term)) errors.push(`[${lang} D4] 「同义词」里没有「${P.term}」`);
+      await allViewports(page, "D4-对象抽屉-同义词", { visible: "[data-ontology-alias-remove]", scope: "[data-ontology-object-drawer]" });
       const sid = await newSession(page);
       const before = bodies.length;
       await say(page, sid, `[叫法:${lang}] ${P.term} 的花费是多少`);
@@ -596,8 +596,8 @@ try {
       await page.reload();
       await page.locator("[data-ontology-alias-remove]").first().waitFor({ timeout: 15000 });
       await page.locator("[data-ontology-alias-remove]").first().click();
-      await page.locator("[data-ontology-object-aliases]").waitFor({ state: "detached", timeout: 10000 }).catch(() => errors.push(`[${lang} D4] 删掉别名后「也叫」还在`));
-      await allViewports(page, "D5-实例抽屉-别名已删");
+      await page.locator("[data-ontology-object-aliases]").waitFor({ state: "detached", timeout: 10000 }).catch(() => errors.push(`[${lang} D4] 删掉别名后「同义词」还在`));
+      await allViewports(page, "D5-对象抽屉-别名已删");
       const left = await ok(page, "GET", `/ontology/aliases?object=${objs.d11}`);
       if ((left.aliases ?? left ?? []).length) errors.push(`[${lang} D4] 删掉后接口里还有别名`);
     });

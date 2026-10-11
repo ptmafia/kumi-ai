@@ -1,5 +1,5 @@
 /**
- * 本体模型测试用的小定义：一个 DTC 风格的共享核心（广告活动、每日花费、营销活动）与一个大促场景。
+ * 本体模型测试用的小定义：一个 DTC 风格的公共本体（广告活动、每日花费、营销活动）与一个大促场景。
  * 每次调用都返回新对象，测试可以随便改。
  */
 import type { MetricDef, ObjectTypeDef, OntologyDef, PropertyDef } from "../../shared/ontology/types.ts";

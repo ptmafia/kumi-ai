@@ -78,7 +78,7 @@ test("分类：新增负责人、只在末尾加规则 → auto，不标必须�
   assert.equal(classifyChange(only(pub, camp((o) => (o.from = "link.other.owner"))), pub, "core"), "review", "改继承");
   assert.equal(classifyChange(only(pub, camp((o) => (o.property = "x"))), pub, "core"), "review", "补上属性也会改已有对象的负责人");
   assert.equal(classifyChange(only(pub, none), pub, "core"), "review");
-  // 场景里改核心类型的负责人：拆成核心变更
+  // 场景里改公共类型的负责人：拆成公共本体变更
   const split = splitCoreChanges([addRule], pub);
   assert.equal(split.core.length, 1);
 });

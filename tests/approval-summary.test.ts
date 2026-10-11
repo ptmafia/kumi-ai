@@ -86,7 +86,7 @@ test("save_integration 更新已有集成：按预览列出新增、删除、改
       name: "Meta 广告",
       current: { id: "integration_1", name: "Meta 广告", status: "ready" },
       added: [{ name: "list_ads", title: "列出广告", method: "GET", path: "/ads", effect: "read" }],
-      removed: [{ name: "get_ad_insights", title: "读取广告数据", method: "GET", path: "/insights", effect: "read", users: { agents: ["投放助手"], apps: [], ontologies: ["核心本体"] } }],
+      removed: [{ name: "get_ad_insights", title: "读取广告数据", method: "GET", path: "/insights", effect: "read", users: { agents: ["投放助手"], apps: [], ontologies: ["公共本体"] } }],
       renamed: [{ from: { name: "get_campaigns", title: "读取广告活动", method: "GET", path: "/campaigns", effect: "read" }, to: { name: "list_campaigns", title: "列出广告活动", method: "GET", path: "/campaigns", effect: "read" }, users: { agents: [], apps: ["周报"], ontologies: [] } }],
       changed: [{ name: "get_account", title: "读取账户", method: "GET", path: "/me", effect: "read", fields: ["path", "input"] }],
       unchanged: 2,
@@ -102,7 +102,7 @@ test("save_integration 更新已有集成：按预览列出新增、删除、改
   assert.ok(s.facts.includes("其余 2 个动作不变"));
   assert.ok(s.facts.some((f) => f.includes("这个集成已发布")));
   assert.equal(s.warnings?.length, 2);
-  assert.match(s.warnings![0], /读取广告数据.*Agent「投放助手」.*本体「核心本体」的数据来源/);
+  assert.match(s.warnings![0], /读取广告数据.*Agent「投放助手」.*本体「公共本体」的数据来源/);
   assert.match(s.warnings![1], /get_campaigns.*list_campaigns.*应用「周报」/);
   // 确认卡：警示框在摘要外面，不收进「查看详情」
   const html = renderToStaticMarkup(h(ApprovalCard, { approval: { actionId: "a1", name: "保存系统集成", tool: "save_integration", args: {}, preview } as any, source: null, label: "保存系统集成", summary: s, timeoutSeconds: 600, canEdit: true, onDecide: noop }));

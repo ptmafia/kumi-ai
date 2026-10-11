@@ -86,7 +86,7 @@ test("条目：分类、必须评审、自动应用、前后对比、依据、�
   assert.deepEqual(changeCounts(items), { total: 2, mustReview: 1, autoApply: 1, owner: 0, blocking: 0, reviewed: 0, rejected: 0 });
 });
 
-test("需要所有者同意：人工维护的类型加联系方式属性；所有者同意过的不再归 owner，但仍必须评审", () => {
+test("需要所有者同意：团队维护的类型加联系方式属性；所有者同意过的不再归 owner，但仍必须评审", () => {
   const pub = base();
   const c = normalizeChange({ op: "add", kind: "property", type: "initiative", name: "owner_email", value: { name: "owner_email", title: "负责人邮箱", type: "email", pii: "contact", description: "活动负责人的邮箱" } });
   const after = applyChanges(pub, [c]);
@@ -165,11 +165,11 @@ test("提议与评审记录：按内容哈希，改过之后作废；只有 Agen
   assert.deepEqual(Object.keys(proposalsOf(withProposals(draft.build, [], { at: 3, by: "u1", via: "agent" }, new Set()))), []);
 });
 
-test("评审项按分组（含拆出去的核心变更）；评审汇总 → 每组结论（有人退回就退回，整体意见算进每组）", () => {
+test("评审项按分组（含拆出去的公共本体变更）；评审汇总 → 每组结论（有人退回就退回，整体意见算进每组）", () => {
   const pub = base();
   const after = applyChanges(pub, [metricUpdate(), propAdd()]);
   const items = diffDefs(pub, after).map((c) => changeItem(c, { published: pub, before: pub, after, layer: "core" }));
-  const data = { ontologyId: "o1", ontologyName: "共享核心", layer: "core" as const, target: "core", groups: groupItems(items), counts: changeCounts(items) };
+  const data = { ontologyId: "o1", ontologyName: "公共本体", layer: "core" as const, target: "core", groups: groupItems(items), counts: changeCounts(items) };
   assert.deepEqual(changeReviewItems(data), [
     { id: "metric", title: "changes::口径" },
     { id: "structure", title: "changes::结构" },
@@ -209,7 +209,7 @@ test("界面模型：标记（必须评审 / 会自动应用 / 已自动应用 /
   assert.equal(itemTitle(p), "属性 · 广告活动 · 投放状态");
   assert.deepEqual(toggleSkip({ changes: [] }, 2), { changes: [], skip: [2] });
   assert.deepEqual(toggleSkip({ changes: [], skip: [2] }, 2), { changes: [] });
-  assert.equal(reviewItemTitle("core:metric", "changes::口径"), "共享核心 · 口径");
+  assert.equal(reviewItemTitle("core:metric", "changes::口径"), "公共本体 · 口径");
 });
 
 test("三语：分组名、标记、卡片标题、拒绝发布的原因都有英文和日文", async () => {
@@ -299,7 +299,7 @@ test("确认卡对营销人员友好（走查 8）：新类型列属性（名称
   assert.equal(evidenceText({ profile: "达人名单.csv", coverage: 1 }), "来自你上传的「达人名单.csv」 · 覆盖率 100%");
 });
 
-test("确认卡不出现原值（走查 9）：维度写标题、粒度 / 口径 / 格式 / 违反时写业务话；约束没名字显示「（未命名约束）」，标题不用整段提示语", async () => {
+test("确认卡不出现原值（走查 9）：维度写标题、粒度 / 口径 / 格式 / 违反时写业务话；验证规则没名字显示「（未命名验证规则）」，标题不用整段提示语", async () => {
   const { itemTitle, rowSide, untitledConstraint } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
   const pub = base();
   const m0 = pub.metrics[0] as any;
@@ -310,7 +310,7 @@ test("确认卡不出现原值（走查 9）：维度写标题、粒度 / 口径
   const shown = Object.fromEntries(it.rows.filter((r) => !r.tech).map((r) => [r.field, [rowSide(r, "before"), rowSide(r, "after")]]));
   assert.deepEqual(shown["field::可以按什么分组"], ["不拆", "广告活动、广告活动 · 活动名称、日期"]);
   assert.deepEqual(shown["field::时间粒度"], ["按日", "按日、按周、按月"]);
-  assert.deepEqual(shown["field::口径"], ["平台口径", "我方口径"]);
+  assert.deepEqual(shown["field::口径"], ["平台口径", "自有口径"]);
   assert.deepEqual(shown["field::显示格式"], ["金额", "数字"]);
   for (const [, v] of Object.entries(shown)) assert.doesNotMatch(v.join(" "), /\[|"|\bours\b|\bcurrency\b|\bnumber\b|\bday\b/);
 
@@ -322,11 +322,11 @@ test("确认卡不出现原值（走查 9）：维度写标题、粒度 / 口径
   ] as ChangeOp[]);
   const cs = diffDefs(pub, withC).map((c) => changeItem(c, { published: pub, before: pub, after: withC, layer: "core" }));
   const by = (n: string) => cs.find((i) => i.name === n)!;
-  assert.equal(itemTitle(by("unmatched_kept")), "约束 · （未命名约束）");
+  assert.equal(itemTitle(by("unmatched_kept")), "验证规则 · （未命名验证规则）");
   assert.ok(untitledConstraint(by("unmatched_kept")));
   assert.ok(!untitledConstraint(by("unmatched_kept"), "保留对不上的合作"));
-  assert.equal(itemTitle(by("cost_ok")), "约束 · 名称不能为空", "短提示语可以当名字");
-  assert.equal(itemTitle(by("named")), "约束 · 活动要有名字");
+  assert.equal(itemTitle(by("cost_ok")), "验证规则 · 名称不能为空", "短提示语可以当名字");
+  assert.equal(itemTitle(by("named")), "验证规则 · 活动要有名字");
 });
 
 test("分群确认卡改了阈值：句子跟着改成新数字（P1 营销人员通读：改成 650 了标题还写 600）", async () => {

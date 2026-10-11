@@ -1,5 +1,5 @@
 // 写入前的结构检查（真实模型走查 8，阻断 2 / 严重 4、5）：save_ontology 出确认卡之前跑和发布检查同一套校验，不合格带改法退回；
-// 能确定的先补上（propose_type_from_data 提议过的类型、指标时区）；约束只支持写入时的检查，「排除测试单」写法直接拒绝；
+// 能确定的先补上（propose_type_from_data 提议过的类型、指标时区）；验证规则只支持写入时的检查，「排除测试单」写法直接拒绝；
 // validateDef 不再露出「{name}」占位符；发布检查列出形状问题而不是崩掉。三库都跑（DB 部分）。
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ test("validateDef：没写类型名时不露出「{name}」，说清是哪一条
   });
   const texts = validateDef(raw, core).map((i) => interpolate(i.message, i.params as never));
   for (const t of texts) assert.doesNotMatch(t, /\{\w+\}/, t);
-  assert.ok(texts.includes("约束「test_rows_excluded」没写作用于哪个类型（on）"), texts.join("\n"));
+  assert.ok(texts.includes("验证规则「test_rows_excluded」没写作用于哪个类型（on）"), texts.join("\n"));
   assert.ok(texts.includes("度量「cost」没写作用于哪个类型（on）"));
   assert.ok(texts.some((t) => /关系「l」没写从哪个类型连出/.test(t)));
 });
@@ -62,7 +62,7 @@ test("validateDef 扫一遍：缺各种字段的草稿，所有文案都没有�
   for (const t of all) assert.doesNotMatch(t, /\{\w+\}/, t);
 });
 
-test("形状：度量缺 on / property 写成「类型.属性」、指标缺 dimensions、约束写成排除规则，各自写清改法", () => {
+test("形状：度量缺 on / property 写成「类型.属性」、指标缺 dimensions、验证规则写成排除规则，各自写清改法", () => {
   const before = kolDef();
   const after = with_(before, {
     measures: [{ name: "cost_sum", agg: "sum", property: "collaboration.cost", title: "合作费用" } as never],
@@ -73,7 +73,7 @@ test("形状：度量缺 on / property 写成「类型.属性」、指标缺 dim
   const text = p.map((x) => `${x.what}：${x.problem}。${x.fix}`).join("\n");
   assert.match(text, /度量「cost_sum」：property 写成了「collaboration.cost」.*"on": "collaboration", "property": "cost"/);
   assert.match(text, /指标「cpe」：缺 dimensions.*\["influencer", "influencer.platform"\]/);
-  assert.match(text, /约束「test_rows_excluded」：不支持「type」「target」「condition」.*给度量写 filter.*先用选择题问用户/);
+  assert.match(text, /验证规则「test_rows_excluded」：不支持「type」「target」「condition」.*给度量写 filter.*先用选择题问用户/);
   // 没动的条目不查
   assert.deepEqual(shapeProblems(after, after), []);
 });
@@ -116,7 +116,7 @@ test("发布检查的形状问题：给人看的源文案用标题和业务话�
   const raw = with_(kolDef(), { constraints: [{ name: "test_rows_excluded", type: "exclusion", description: "测试单不算" } as never] });
   const list = shapeIssues(raw);
   const t = list.map((i) => interpolate(i.message, i.params as never));
-  assert.ok(t.includes("约束「测试单不算」还没定作用于哪类东西"), t.join("\n"));
+  assert.ok(t.includes("验证规则「测试单不算」还没定作用于哪类东西"), t.join("\n"));
   assert.ok(list.some((i) => i.path === "constraints.test_rows_excluded.on"));
   assert.ok(t.every((s) => !/\b(on|check|severity|message)\b/.test(s)), t.join("\n"));
 });
@@ -143,7 +143,7 @@ test("save_ontology：结构问题在确认卡之前退回（不写草稿），�
   const refusal = (bad as { refusal: string }).refusal;
   assert.match(refusal, /还不能保存/);
   assert.match(refusal, /度量「budget_x」：缺 on/);
-  assert.match(refusal, /约束「test_rows_excluded」：不支持「type」「condition」/);
+  assert.match(refusal, /验证规则「test_rows_excluded」：不支持「type」「condition」/);
   const draft = ontologyData(await getOntology(owner, "core")).draft;
   assert.ok(!draft.measures.some((m) => m.name === "budget_x"), "没写进草稿");
 

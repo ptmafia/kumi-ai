@@ -1,9 +1,9 @@
 // 本体内部动作（计划 M1-8，设计 §1.6）：脚本化模型端到端。
 // - 「双 11」不限定 type 解析：唯一精确命中（confident），直接用；
-// - 违反 error 约束：预览时就拦下（不发确认卡），模型拿到原因；改正后重试 → 确认卡（diff 前后对比、可改的参数）；
+// - 违反 error 验证规则：预览时就拦下（不发确认卡），模型拿到原因；改正后重试 → 确认卡（diff 前后对比、可改的参数）；
 // - 修改后执行：改了参数会重新检查——改对了写入（版本 origin = action、审计 ontology.action），改错了拒绝执行；
 // - 拒绝：不写入；
-// - approval.when 为真：免确认名单不放行（必须确认），确认卡写 note 与 warn 约束；为假时照名单自动执行；
+// - approval.when 为真：免确认名单不放行（必须确认），确认卡写 note 与 warn 验证规则；为假时照名单自动执行；
 // - 权限撤销（Agent 不再选这个动作 / 不再绑定本体）：确认后执行 403；
 // - link：一次把多个广告活动归到营销活动，确认卡列出要关联的对象。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -106,7 +106,7 @@ const textOf = (data: any) => (data?.content ?? []).filter((b: any) => b.type ==
 const jsonOf = (content: string) => JSON.parse(content.replace(/^\[step:[^\]]+\]\s*/, ""));
 const current = async () => (await getObject(ctx, await loadRuntime(ctx, { ids: [coreId] }), d11._oid))!;
 
-test("「双 11」不限定类型：唯一精确命中，直接用；违反约束预览时就拦下，改正后确认卡有前后对比；修改后执行重新检查并写入", async () => {
+test("「双 11」不限定类型：唯一精确命中，直接用；违反验证规则预览时就拦下，改正后确认卡有前后对比；修改后执行重新检查并写入", async () => {
   const agent = await agentOf("活动助手");
   let tools: string[] = [];
   let resolved: any = null;
@@ -137,7 +137,7 @@ test("「双 11」不限定类型：唯一精确命中，直接用；违反约�
   assert.equal(resolved.candidates[0].typeTitle, "营销活动");
   assert.equal(resolved.coverage, "full");
   assert.match(resolved.note, /就是要找的：直接用/);
-  // 违反 error 约束：没发确认卡，原因给模型
+  // 违反 error 验证规则：没发确认卡，原因给模型
   assert.match(refused, /不能执行[\s\S]*结束日期不能早于开始日期/);
   assert.equal(w.actions.length, 1, "只有改正后的那次要确认");
   const act = w.actions[0];
@@ -173,7 +173,7 @@ test("「双 11」不限定类型：唯一精确命中，直接用；违反约�
   assert.deepEqual(JSON.parse(audit[0].detail).result.changes, ["end_date"]);
 });
 
-test("修改后执行改成违反约束：执行时重新检查、拒绝；拒绝确认：不写入", async () => {
+test("修改后执行改成违反验证规则：执行时重新检查、拒绝；拒绝确认：不写入", async () => {
   const agent = await agentOf("活动助手 2");
   const call = (id: string, end: string) => ({ calls: [{ id, name: "onto_set_dates", args: { object: d11._oid, params: { start_date: "2026-11-01", end_date: end } } }] });
   script = (i) => (i.toolResults.length === 0 ? call("c_e1", "2026-11-25") : { text: "好" });
@@ -201,7 +201,7 @@ test("修改后执行改成违反约束：执行时重新检查、拒绝；拒�
   assert.equal((await current()).end_date, before.end_date);
 });
 
-test("approval.when 为真：免确认名单不放行，确认卡写 note 与 warn 约束；为假时照名单自动执行", async () => {
+test("approval.when 为真：免确认名单不放行，确认卡写 note 与 warn 验证规则；为假时照名单自动执行", async () => {
   const agent = await agentOf("预算助手", { autoApprove: ["onto_set_budget"] });
   script = (i) => (i.toolResults.length === 0 ? { calls: [{ id: "c_b1", name: "onto_set_budget", args: { object: d11._oid, params: { amount: 6000 } } }] } : { text: "好" });
   const a = await start(agent.id, "预算改成 6000");
@@ -216,7 +216,7 @@ test("approval.when 为真：免确认名单不放行，确认卡写 note 与 wa
   assert.equal(w.status, "awaiting_approval", "强制确认：名单不放行");
   const p = w.actions[0].preview;
   assert.equal(p.data.ontologyAction.forcedNote, "预算超过 1 万，必须由你确认");
-  // 约束的提醒是本体作者写的（author）：界面原样显示；Kumi 自己的提醒是源文案 + 参数，界面翻译
+  // 验证规则的提醒是本体作者写的（author）：界面原样显示；Kumi 自己的提醒是源文案 + 参数，界面翻译
   assert.deepEqual(p.data.ontologyAction.warnings, [{ message: "预算超过 8000，记得报备", author: true }]);
   assert.deepEqual(p.data.rows, [{ label: "预算", before: 6000, after: 20000 }]);
   assert.deepEqual(p.data.rowParams, { "0": "/params/amount" });

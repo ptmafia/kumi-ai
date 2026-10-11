@@ -99,7 +99,7 @@ test("个人信息列：映射到 contact / personal 属性的；映射了、画
   );
   assert.deepEqual(piiColumnsOf({ 账号: "handle", 昵称: "nickname" }, kol, prof), []);
   assert.deepEqual(sensitiveColumns(profileTable({ columns: ["账号", "健康状况"], rows: [{ 账号: "a", 健康状况: "良好" }] })), ["健康状况"]);
-  const text = consentText({ kind: "upload_import", ontologyId: "o", type: "influencer", typeTitle: "达人", properties: ["email", "note"], file: "达人.csv", rows: 2 }, list, "共享核心");
+  const text = consentText({ kind: "upload_import", ontologyId: "o", type: "influencer", typeTitle: "达人", properties: ["email", "note"], file: "达人.csv", rows: 2 }, list, "公共本体");
   assert.equal(text[0].params?.rows, 2);
   assert.ok(text.some((x) => /Agent 只能看到打码后的值/.test(x.key)));
   assert.ok(text.some((x) => /Agent 能看到原值/.test(x.key)), "looks 列如实写明");

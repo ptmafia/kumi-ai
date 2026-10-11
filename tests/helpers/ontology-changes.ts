@@ -1,4 +1,4 @@
-// 本体变更清单测试共用（计划 M2-5）：一个只有人工维护类型的小核心（不依赖集成，可以直接发布），和一条按周报改的指标变更。
+// 本体变更清单测试共用（计划 M2-5）：一个只有团队维护类型的小公共本体（不依赖集成，可以直接发布），和一条按周报改的指标变更。
 import type { OntologyDef } from "../../shared/ontology/types.ts";
 
 export const baseDef = (): OntologyDef =>

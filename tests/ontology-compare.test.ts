@@ -1,8 +1,8 @@
-// 改前改后对比（本体 P1 E2，设计 §12.2）：脚本化模型 + 假平台 + 测试时钟，三库都跑。
+// 变更前后对比（本体 P1 E2，设计 §12.2）：脚本化模型 + 假平台 + 测试时钟，三库都跑。
 // - 保存口径 / 动作变更 → 草稿 build.compare 记 waiting，60 秒后才开始（期间再改重新计时）；
-// - 到点：两个评估任务（草稿 / 已发布）只跑受影响的题；评估里动作是记录模式（不写实例、不调集成），expected_action 判分；
-// - 跑完：逐题判定写回（动作题草稿准备了别的对象 = 硬伤；没有期望值的题匿名 A/B 裁判，裁判看不到版本信息），审计 ontology.compare；
-// - 发布门槛：有硬伤拦核心发布；改好后重比，没有硬伤、变好 > 退步可以发布；还在比较时拦（compare_pending）；
+// - 到点：两个评估任务（草稿 / 已发布）只跑受影响的题；评估里动作是记录模式（不写对象、不调集成），expected_action 判分；
+// - 跑完：逐题判定写回（动作题草稿准备了别的对象 = 严重退步；没有期望值的题匿名 A/B 裁判，裁判看不到版本信息），审计 ontology.compare；
+// - 发布门槛：有严重退步拦公共本体发布；改好后重比，没有严重退步、变好 > 退步可以发布；还在比较时拦（compare_pending）；
 // - 跑的过程中草稿又变了：结果作废，按新草稿再来一次；
 // - 接口 GET / POST /ontology/core/compare；变更清单带这一行。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -88,7 +88,7 @@ bench.setBenchmarkAgentResolver(async () => agent.id);
 /**
  * 脚本：草稿的 <ontology> 里 ROAS 的说明带 DRAFT_MARK。
  * - ROAS 题：草稿写「按口径」（裁判更喜欢），已发布写「大概」；
- * - 动作题：已发布准备「双 11」；草稿在 WRONG_OBJECT 模式下准备「春季拉新 A」（被前置条件拦下 = 硬伤），否则「双 11」。
+ * - 动作题：已发布准备「双 11」；草稿在 WRONG_OBJECT 模式下准备「春季拉新 A」（被前置条件拦下 = 严重退步），否则「双 11」。
  */
 let wrongObject = true;
 const seen: { draft: boolean; tools: string[]; input: string }[] = [];
@@ -142,17 +142,17 @@ test("保存口径 / 动作变更：记 waiting，60 秒后才开始；再改重
   assert.equal(rec.startAt, T0 + 90_000);
   await tick(T0 + 60_000);
   assert.equal((await runsOf()).length, 0, "还没到点，不跑");
-  // 还在比较：核心发布被拦
+  // 还在比较：公共本体发布被拦
   const check = await publishCheck(ctx, "core");
   assert.ok(check.problems.some((p) => p.code === "compare_pending"), JSON.stringify(check.problems));
   const api = await app.request("/ontology/core/compare");
   assert.equal(api.status, 200);
   assert.equal(api.body.needed, true);
-  assert.equal(api.body.line, "改前改后：正在比较…");
+  assert.equal(api.body.line, "前后对比：正在比较…");
   assert.ok(api.body.etaMinutes >= 1);
 });
 
-test("到点：两个评估任务只跑受影响的题，动作是记录模式；跑完逐题判定（草稿准备了别的对象 = 硬伤），审计；发布被拦", async () => {
+test("到点：两个评估任务只跑受影响的题，动作是记录模式；跑完逐题判定（草稿准备了别的对象 = 严重退步），审计；发布被拦", async () => {
   await tick(T0 + 90_000);
   const runs = await runsOf();
   assert.equal(runs.length, 2);
@@ -163,11 +163,11 @@ test("到点：两个评估任务只跑受影响的题，动作是记录模式�
   assert.equal(rec.status, "running");
   assert.deepEqual(Object.keys(rec.runs).sort(), ["draft", "published"]);
   await evals._drainEvals(120_000);
-  // 动作工具在评估里出现、记录模式：实例没被改
+  // 动作工具在评估里出现、记录模式：对象没被改
   const actionSeen = seen.filter((s) => /预算清空/.test(s.input));
   assert.ok(actionSeen.every((s) => s.tools.includes("onto_clear_budget")), JSON.stringify(actionSeen.map((s) => s.tools)));
   const versions = await repo(OntoObjectVersions).find({ where: { workspaceId: ws, objectId: d11._oid } });
-  assert.equal(versions.length, 1, "记录模式不写实例");
+  assert.equal(versions.length, 1, "记录模式不写对象");
   // expected_action 判分：已发布对、草稿错
   const draftRun = runs.find((r) => JSON.parse(r.config).ontology.draft)!;
   const detail = (await app.request(`/evals/runs/${draftRun.id}`)).body;
@@ -192,21 +192,21 @@ test("到点：两个评估任务只跑受影响的题，动作是记录模式�
   assert.equal(JSON.parse(aud!.detail).hard, 1);
   // 定时任务做完删掉
   assert.equal(await scheduler.getJob(ws, COMPARE_JOB, coreId), null);
-  // 发布门槛：硬伤拦
+  // 发布门槛：严重退步拦
   const check = await publishCheck(ctx, "core");
   const p = check.problems.find((x) => x.code === "compare_hard");
   assert.ok(p, JSON.stringify(check.problems));
   assert.match(String(p!.params!.questions), /把双 11 的预算清空/);
   // 接口与变更清单的一行
   const api = await app.request("/ontology/core/compare");
-  assert.equal(api.body.line, "改前改后：1 道变好 · 0 道退步 · 1 道硬伤");
+  assert.equal(api.body.line, "前后对比：1 道变好 · 0 道退步 · 1 道严重退步");
   assert.equal(api.body.bad, true);
   assert.equal(api.body.cases.length, 2);
   const en = await app.request("/ontology/core/compare", "GET", undefined, { headers: { "accept-language": "en" } });
   assert.equal(en.body.line, "Before / after: 1 better · 0 worse · 1 regressed");
 });
 
-test("改好后重比：跑的过程中草稿又变了就作废重来；没有硬伤、变好 > 退步可以发布", async () => {
+test("改好后重比：跑的过程中草稿又变了就作废重来；没有严重退步、变好 > 退步可以发布", async () => {
   wrongObject = false;
   T = T0 + 200_000;
   await changeDraft("budget > 2");
@@ -236,7 +236,7 @@ test("改好后重比：跑的过程中草稿又变了就作废重来；没有�
   assert.ok(!check.problems.some((x) => x.code.startsWith("compare_")), JSON.stringify(check.problems));
   const changes = await app.request("/ontology/core/changes");
   assert.equal(changes.status, 200);
-  assert.equal(changes.body.compare.line, "改前改后：1 道变好 · 0 道退步 · 没有硬伤");
+  assert.equal(changes.body.compare.line, "前后对比：1 道变好 · 0 道退步 · 没有严重退步");
   await publish(ctx, "core");
   // 发布后没有要比较的了
   const api = await app.request("/ontology/core/compare");
@@ -256,5 +256,5 @@ test("没有受影响的题：只提醒，不拦", async () => {
   assert.ok(check.warnings.some((w) => w.code === "compare_none"), JSON.stringify(check.warnings));
   assert.ok(!check.problems.some((x) => x.code.startsWith("compare_")));
   const api = await app.request("/ontology/core/compare");
-  assert.equal(api.body.line, "改前改后：没有基准题用到这次改动");
+  assert.equal(api.body.line, "前后对比：没有基准题用到这次改动");
 });

@@ -12,7 +12,7 @@ const pub = coreDef();
 const email = prop("owner_email", "email", { pii: "contact" });
 const consented = (type: string, p: string) => type === "marketing_initiative" && p === "owner_email";
 
-test("给人工维护的类型加个人信息属性：没同意 → owner；同意覆盖了 → review（仍必须评审）；同意里没有这个属性 → owner", () => {
+test("给团队维护的类型加个人信息属性：没同意 → owner；同意覆盖了 → review（仍必须评审）；同意里没有这个属性 → owner", () => {
   const c = normalizeChange({ op: "add", kind: "property", type: "marketing_initiative", name: "owner_email", value: email } as Omit<ChangeOp, "id" | "group">);
   assert.equal(classifyChange(c, pub, "core"), "owner");
   assert.equal(classifyChange(c, pub, "core", { piiConsented: consented }), "review");
@@ -20,7 +20,7 @@ test("给人工维护的类型加个人信息属性：没同意 → owner；同�
   assert.equal(classifyChange(c, pub, "core", { piiConsented: (t, p) => t === "marketing_initiative" && p === "other" }), "owner");
 });
 
-test("新加含个人信息属性的人工维护类型：属性都被同意覆盖才不是 owner", () => {
+test("新加含个人信息属性的团队维护类型：属性都被同意覆盖才不是 owner", () => {
   const ty = { ...initiativeType(), name: "kol", properties: [...initiativeType().properties, email, prop("real_name", "text", { pii: "personal" })] };
   const c = normalizeChange({ op: "add", kind: "type", name: "kol", value: ty } as Omit<ChangeOp, "id" | "group">);
   assert.equal(classifyChange(c, pub, "core", { piiConsented: (t, p) => t === "kol" && p === "owner_email" }), "owner");

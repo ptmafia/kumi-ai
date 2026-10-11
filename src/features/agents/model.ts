@@ -246,7 +246,8 @@ export function normalizeAgent(data?: Partial<AgentConfig> | null): AgentConfig 
     reasoningLevel: REASONING.includes(d.reasoningLevel as AgentConfig["reasoningLevel"])
       ? (d.reasoningLevel as AgentConfig["reasoningLevel"])
       : "off",
-    temperature: num(d.temperature, 0.3),
+    // 不设（null / 老数据没有这个键）= 用模型默认值（走查 11 X1：新一代 Claude 只接受默认温度）
+    temperature: typeof d.temperature === "number" && Number.isFinite(d.temperature) ? d.temperature : null,
     starters: strings(d.starters),
     promptTemplates: templates(d.promptTemplates),
     status: d.status === "ready" ? "ready" : "draft",
@@ -264,7 +265,7 @@ export function draftFromConfig(name: string, data?: Partial<AgentConfig> | null
     maxTokens: String(c.maxTokens),
     timeoutSeconds: String(c.timeoutSeconds),
     approvalTimeoutSeconds: String(c.approvalTimeoutSeconds),
-    temperature: String(c.temperature),
+    temperature: c.temperature === null ? "" : String(c.temperature),
   };
 }
 export const draftFromResource = (r: Pick<Resource<AgentConfig>, "name" | "data">): AgentDraft => draftFromConfig(r.name, r.data);
@@ -285,6 +286,8 @@ export const TEMPLATE_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
  * 按字段规则解析数字框的文本；格式不对、整数字段不是整数、超出范围都返回 null。
  * 整数字段接受"12.0"这种整数值的小数写法（Chrome 的数字框允许这样输入），与 isDirty 的数值比较一致；保存时写成 12。
  */
+/** 可以留空的数字字段：留空 = 不设，用模型默认值 */
+export const OPTIONAL_NUMBER_FIELDS: ReadonlySet<NumberField> = new Set<NumberField>(["temperature"]);
 function parseNumberField(field: NumberField, raw: string): number | null {
   const spec = NUMBER_FIELDS[field];
   const t = raw.trim();
@@ -402,7 +405,10 @@ export function validateAgent(d: AgentDraft, opts: { resources?: Resource[] } = 
   if (opts.resources && d.providerId !== "demo" && !opts.resources.some((r) => r.kind === "provider" && r.id === d.providerId))
     e.providerId = t("所选的模型连接已被删除，请重新选择");
   if (d.model.length > LIMITS.model) e.model = t("模型名称最多 {n} 个字", { n: LIMITS.model });
-  for (const k of NUMBER_KEYS) if (parseNumberField(k, d[k]) === null) e[k] = numberError(k);
+  for (const k of NUMBER_KEYS) {
+    if (OPTIONAL_NUMBER_FIELDS.has(k) && !d[k].trim()) continue;
+    if (parseNumberField(k, d[k]) === null) e[k] = numberError(k);
+  }
   return e;
 }
 
@@ -440,7 +446,7 @@ export function draftToPayload(d: AgentDraft): { name: string; data: AgentConfig
       maxTokens: Number(maxTokens.trim()),
       timeoutSeconds: Number(timeoutSeconds.trim()),
       approvalTimeoutSeconds: Number(approvalTimeoutSeconds.trim()),
-      temperature: Number(temperature.trim()),
+      temperature: temperature.trim() ? Number(temperature.trim()) : null,
     },
   };
 }

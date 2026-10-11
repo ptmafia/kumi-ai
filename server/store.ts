@@ -523,7 +523,8 @@ export const agentSchema = z.object({
   reasoningLevel: z
     .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
     .default("off"),
-  temperature: z.number().min(0).max(2).default(0.3),
+  /** null = 不设，用模型默认值（server/engine/sampling.ts：新一代 Claude 不接受自定义温度） */
+  temperature: z.number().min(0).max(2).nullable().default(null),
   starters: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
   promptTemplates: z
     .array(

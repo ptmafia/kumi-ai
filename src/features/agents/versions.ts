@@ -64,6 +64,9 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Lab
       const actions = o.actions.length === 1 ? t("1 个动作") : t("{n} 个动作", { n: o.actions.length });
       return o.actions.length ? [names || t("（无）"), actions].join(" · ") : names;
     }
+    case "temperature":
+      // 留空 = 不设，用模型默认值（走查 11 X1）
+      return String(v).trim() || t("默认");
     case "providerId":
       return v === "demo" ? t("演示模型") : (resources.find((r) => r.id === v)?.name ?? t("已删除的模型连接"));
     case "autoApprove":

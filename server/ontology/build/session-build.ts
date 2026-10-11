@@ -10,7 +10,8 @@ import { In } from "typeorm";
 import type { Context } from "../../store";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
-import { splitPending } from "../../../shared/schema-form.ts";
+import { splitPending, type FormSchema } from "../../../shared/schema-form.ts";
+import { decisionKindOf } from "../../../shared/ontology/decisions.ts";
 import { listAssets } from "../../assets/repo";
 import { ontologyData } from "../defs.ts";
 import { sessionToolResults } from "../../engine/cards/sources.ts";
@@ -61,11 +62,12 @@ export async function sessionNumbers(tc: ToolContext, context?: ChordContext): P
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** 一张提问表单里选项说明的文字（单选、多选） */
+/** 一张提问表单里口径题（决定指标怎么算）的选项说明文字；结构题、处理方式题、范围题、认不出种类的不核数字（真实模型走查 10 严重 2） */
 function optionTexts(form: Obj): string[] {
   const out: string[] = [];
-  for (const f of Object.values(isObj(form.properties) ? form.properties : {})) {
+  for (const [key, f] of Object.entries(isObj(form.properties) ? form.properties : {})) {
     if (!isObj(f)) continue;
+    if (decisionKindOf(form as unknown as FormSchema, key) !== "metric") continue;
     const holder = f.type === "array" && isObj(f.items) ? f.items : f;
     for (const o of Array.isArray(holder.oneOf) ? holder.oneOf : []) if (isObj(o) && typeof o.description === "string") out.push(o.description);
   }
@@ -73,7 +75,8 @@ function optionTexts(form: Obj): string[] {
 }
 
 /**
- * 构建助手的选择题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）：
+ * 构建助手的口径题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）。结构题、处理方式题、范围题不核：
+ * 两条规则（口径题要数字、数据没导入不能出带数字的题）只对口径题，不会互相把出路堵死。
  * - 这个会话从文件长出的类型还没导入数据：不能出带数字的口径题，先请用户发布、导入；
  * - 选项说明里的数字在本会话的试算结果里找不到：退回，写明是哪几个数、怎么改。
  */

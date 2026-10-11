@@ -105,3 +105,84 @@ test("严重 1：ratio 可以写 multiplier（每千次 × 1000）；写在别�
   const simple = withMetric({ ...metric([]), type: "simple", measure: "member_points.order_amount_earn", numerator: undefined, denominator: undefined, multiplier: 1000 } as never);
   assert.ok(validateDef(simple, scn).some((i) => i.code === "multiplier"));
 });
+
+// ── 严重 2：提问规则按题目种类 ──
+
+import { decisionFormProblems, decisionKindOf, repairDecisionForm } from "../shared/ontology/decisions.ts";
+import { normalizeFormSchema, type FormSchema } from "../shared/schema-form.ts";
+
+const choice = (title: string, opts: { const: string; title: string; description: string }[], extra: Record<string, unknown> = {}) => ({
+  type: "string",
+  title,
+  default: opts[0].const,
+  "x-kumi-reason": "和你们现在的做法一致",
+  oneOf: opts.map((o, i) => ({ ...o, ...(i === 0 ? { "x-kumi-recommended": true } : {}) })),
+  ...extra,
+});
+const formOf = (props: Record<string, unknown>, extra: Record<string, unknown> = {}): FormSchema => {
+  const n = normalizeFormSchema({ type: "object", "x-kumi-accept-recommended": true, "x-kumi-step": 3, properties: props, ...extra });
+  assert.ok(n.ok, JSON.stringify(n));
+  return (n as { schema: FormSchema }).schema;
+};
+// 走查 10 B 第 3 步的结构题、A 的处理方式题：没有数字
+const amountStore = choice("成本这一列怎么存", [{ const: "yuan", title: "按元存", description: "和表格里的写法一样" }, { const: "fen", title: "按分存", description: "整数，不会有小数误差" }]);
+const phoneHandling = choice("手机号导不进去怎么办", [{ const: "plus86", title: "自动补上 +86 再导入", description: "大陆手机号都能导进去" }, { const: "skip", title: "这一列先不导", description: "其余列照常导入" }]);
+const basis = choice("人均订单金额按哪种口径算", [{ const: "per_order", title: "按笔数算", description: "订单金额合计 ÷ 流水笔数" }, { const: "per_member", title: "按会员人数算", description: "订单金额合计 ÷ 会员人数" }]);
+
+test("严重 2：结构题、处理方式题、范围题不要求数字（标了种类或按内容认）；口径题照样要数字", () => {
+  assert.deepEqual(decisionFormProblems(formOf({ store: amountStore, phone: phoneHandling })), [], "没标种类、按内容认不出是口径题：按最宽松的规则");
+  assert.deepEqual(decisionFormProblems(formOf({ store: { ...amountStore, "x-kumi-kind": "structure" } })), []);
+  assert.deepEqual(decisionFormProblems(formOf({ phone: phoneHandling }, { "x-kumi-kind": "handling" })), []);
+  const p = decisionFormProblems(formOf({ basis })).map((x) => x.problem + x.fix);
+  assert.ok(p.some((x) => /没有数字依据/.test(x)), "按内容认得出是口径题");
+  assert.ok(p.some((x) => /x-kumi-kind/.test(x)), "改法里写明：不是口径题就标种类");
+  // 标成结构题就不要求数字（模型说了算）
+  assert.deepEqual(decisionFormProblems(formOf({ basis: { ...basis, "x-kumi-kind": "structure" } })), []);
+  // 标成口径题：哪怕题目看不出来，也要数字
+  assert.ok(decisionFormProblems(formOf({ store: { ...amountStore, "x-kumi-kind": "metric" } })).some((x) => /没有数字依据/.test(x.problem)));
+});
+
+test("严重 2：题目种类的判定——字段上的覆盖表单上的；第 1 步是范围题；不认识的种类退回", () => {
+  const f = formOf({ a: { ...amountStore, "x-kumi-kind": "metric" }, b: amountStore, c: basis }, { "x-kumi-kind": "structure" });
+  assert.equal(decisionKindOf(f, "a"), "metric");
+  assert.equal(decisionKindOf(f, "b"), "structure");
+  assert.equal(decisionKindOf(f, "c"), "structure", "表单标了种类：按表单的");
+  const g = formOf({ b: amountStore, c: basis });
+  assert.equal(decisionKindOf(g, "b"), undefined, "看不出来：不归类（最宽松）");
+  assert.equal(decisionKindOf(g, "c"), "metric");
+  assert.equal(decisionKindOf(formOf({ c: basis }, { "x-kumi-step": 1 }), "c"), "scope");
+  const bad = normalizeFormSchema({ type: "object", properties: { b: { ...amountStore, "x-kumi-kind": "money" } } });
+  assert.equal(bad.ok, false);
+  assert.match((bad as { error: { hint?: string } }).error.hint ?? "", /metric/);
+});
+
+// ── 推荐理由不重复；enum 修补带上题目文字 ──
+
+test("一般：推荐理由不再写成「推荐「X」：推荐「X」：…」——自动补的理由只写推荐项的说明", () => {
+  const r = repairDecisionForm({ type: "object", properties: { basis: { ...basis, "x-kumi-reason": undefined } } });
+  const reason = String(((r.form as any).properties.basis)["x-kumi-reason"]);
+  assert.doesNotMatch(reason, /推荐「/);
+  assert.equal(reason, "订单金额合计 ÷ 流水笔数");
+});
+
+test("严重 6：items.enum 修补成选项时带上题目文字（enumNames / 说明里逐行列出的）；只有标识没有文字的退回", () => {
+  const qs = ["上个月各渠道的每千次阅读成本", "哪个渠道的转化最好", "小红书上个月花了多少钱"];
+  const withNames = repairDecisionForm({ type: "object", "x-kumi-step": 6, properties: { keep: { type: "array", title: "要保留哪些基准问题", items: { enum: ["q1", "q2", "q3"], enumNames: qs }, default: ["q1", "q2", "q3"] } } });
+  assert.deepEqual(((withNames.form as any).properties.keep.items.oneOf as any[]).map((o) => o.title), qs);
+  const inDesc = repairDecisionForm({ type: "object", "x-kumi-step": 6, properties: { keep: { type: "array", title: "要保留哪些基准问题", description: qs.map((q, i) => `q${i + 1}：${q}`).join("\n"), items: { enum: ["q1", "q2", "q3"] } } } });
+  assert.deepEqual(((inDesc.form as any).properties.keep.items.oneOf as any[]).map((o) => o.title), qs);
+  // 只有 q1…q3、英文标识（cost_total）：用户看不懂，退回
+  const bare = repairDecisionForm({ type: "object", "x-kumi-step": 6, properties: { keep: { type: "array", title: "要保留哪些基准问题", items: { enum: ["q1", "q2", "q3"] } }, more: { type: "array", title: "还要加哪些指标", items: { oneOf: [{ const: "cost_total" }, { const: "cost_per_conversion" }] } } } });
+  const n = normalizeFormSchema(bare.form);
+  assert.ok(n.ok);
+  const p = decisionFormProblems((n as { schema: FormSchema }).schema).map((x) => x.problem);
+  assert.ok(p.some((x) => /「q1」/.test(x)), p.join("\n"));
+  assert.ok(p.some((x) => /「cost_total」/.test(x)), p.join("\n"));
+});
+
+test("一般：界面上推荐理由开头已经是「推荐「X」：」的去掉，只写一次", async () => {
+  const { stripRecommendPrefix } = await import("../src/components/SchemaForm.tsx");
+  const rec = { const: "per_order", title: "按笔数算（推荐）" };
+  assert.equal(stripRecommendPrefix("推荐「按笔数算（推荐）」：推荐「按笔数算（推荐）」：订单金额合计 ÷ 流水笔数", rec), "订单金额合计 ÷ 流水笔数");
+  assert.equal(stripRecommendPrefix("和周报一致", rec), "和周报一致");
+});

@@ -64,6 +64,20 @@ export function focusFirstError(root: HTMLElement | null, schema: FormSchema, er
 const CHOICE_MAX = 6;
 const RADIO_MAX = 8;
 const unitText = (u?: string) => (!u ? "" : u.startsWith("currency:") ? u.slice(9) : u === "percent" ? "%" : u);
+/** 推荐理由开头已经是「推荐「X」：」「推荐 X：」时去掉（界面会自己写「推荐「X」：」） */
+export function stripRecommendPrefix(reason: string | undefined, recommended: FormOption | undefined): string | undefined {
+  if (!reason || !recommended) return reason;
+  const names = [recommended.title, recommended.const].filter((x): x is string => !!x).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  let out = reason;
+  for (let i = 0; i < 3; i++) {
+    // i18n-ignore：用来匹配的词，不是界面文案
+    const next = out.replace(new RegExp(`^\\s*(推荐|Recommended:?|おすすめ)\\s*[「"“]?(${names.join("|")})[」"”]?\\s*[：:·,，]?\\s*`), "");
+    if (next === out) break;
+    out = next;
+  }
+  return out.trim() || reason;
+}
+
 /** 选项图片只认 https 地址（资产、会话工具结果里的图片由调用方换成地址后传进来） */
 const imageOf = (o: FormOption) => (o["x-kumi-image"] && /^https:\/\//.test(o["x-kumi-image"]) ? o["x-kumi-image"] : undefined);
 
@@ -180,8 +194,9 @@ function FieldRow({
   // 选项组（单选、多选）：fieldset + legend 做标签
   const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
   // 选择题（计划 M2-6）：推荐理由写在选项下面；「先按推荐，之后再看」
-  const reason = f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined;
   const recommended = opts?.find((o) => o["x-kumi-recommended"] === true);
+  // 理由里已经写了「推荐「X」：」（旧会话、模型自己写的）就去掉，界面只写一次（真实模型走查 10：「推荐「X」：推荐「X」：…」）
+  const reason = stripRecommendPrefix(f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined, recommended);
   const extras =
     reason || onPending ? (
       <div className="flex flex-col gap-1">

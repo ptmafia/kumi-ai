@@ -427,6 +427,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 译文按模块放在 `shared/i18n/locales/{en,ja}/<模块>.ts`，缺译回落中文。同一句中文在不同位置意思不同时用「语境::原文」区分（`t("kind::工具")`）。
 语言：账号上保存的（`users.locale`，账号菜单的「语言」切换）→ 本机 → 浏览器语言（zh / ja，其余 en）；切换后整页刷新。前端每个请求带 `x-locale`，服务端按它（其次 Accept-Language，再次中文）渲染错误信息。
 服务端写进运行记录的固定句子（中断原因、排队提示）保持中文原文，前端显示时翻译（`src/features/conversation/serverText.ts`）。
+存进会话、卡片的句子不按运行语言拼好：确认卡上的分群 / 负责人块、自动规则的句子与能改的数字、自动规则写进会话的说明存成结构 `TextMsg = { message, params }`（`shared/ontology/readable.ts`：参数里字符串、数字是用户内容，嵌套的 `{ message, params }` 是我们写的半句话；`segmentPhrase`、`rulePhrase`、`ruleKnobsPhrase`、`toMsg` / `msgSay`），界面用 `SayMsg` 按界面语言显示，切换语言后跟着变；给模型看的文字仍按运行（创建者）语言。确认卡标题与「等你确认」通知里的工具名：认得的工具用界面上的步骤名（`localApprovalLabel`），本体动作「本体动作 · 动作名」与评审卡「动作「对象」」在界面上重拼（`localizeServerCard`、卡片出处 `sourceLabel`）。
 新增文案：照写中文并包进 `t()`，在两个语言的字典里补上译文；`tests/i18n.test.ts` 会检查缺译、多余的键、占位符与漏包的中文，`node --import tsx scripts/i18n-report.ts <路径>` 列出某个目录的缺口，`node scripts/i18n-walkthrough.mjs` 三种语言各走一遍界面。
 
 ## 持久化对象

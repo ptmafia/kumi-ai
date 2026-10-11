@@ -74,7 +74,8 @@ test("合作记录 → 合作：事件类型、组合主键、按覆盖率识别
   assert.equal(t.properties.find((p) => p.name === "publish_date")!.type, "date");
   assert.equal(t.properties.find((p) => p.name === "cost")!.type, "currency");
   assert.equal(t.properties.find((p) => p.name === "engagements")!.type, "number");
-  assert.deepEqual(t.primaryKey, ["influencer", "campaign"]);
+  // 事件类数据的组合主键带上日期：同一个达人同一个活动换个日子再合作不会覆盖（走查 10）
+  assert.deepEqual(t.primaryKey, ["influencer", "campaign", "publish_date"]);
   assert.match(g.primaryKey.why.message, /合起来/);
   // 关系：「达人」列 5/6 对上达人的昵称
   assert.equal(g.links.length, 1);

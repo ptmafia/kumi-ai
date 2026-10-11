@@ -74,6 +74,21 @@ export function parseDatetime(s: string, tz: string): string | null {
 }
 
 /**
+ * 电话：中国大陆手机号没写国家码（13812345678、86 13812345678）自动补上 +86，其余去掉空格、横线、括号后原样（真实模型走查 10：
+ * 会员表 20 个纯数字手机号全被「要是国际格式」拒收）。服务端 normalizeProp 用同一个函数。
+ */
+export function phoneValue(raw: unknown): unknown {
+  if (typeof raw !== "string" && typeof raw !== "number") return raw;
+  const s = String(raw).trim().replace(/[\s\-().]/g, "");
+  const cn = /^(?:\+?86|0086)?(1[3-9]\d{9})$/.exec(s);
+  if (cn) return `+86${cn[1]}`;
+  return typeof raw === "number" ? s : String(raw).trim();
+}
+
+/** 这些值里有中国大陆手机号没写国家码（导入时会补 +86）：预览里写明 */
+export const isBareCnMobile = (raw: unknown): boolean => (typeof raw === "string" || typeof raw === "number") && /^(?:86|0086)?1[3-9]\d{9}$/.test(String(raw).trim().replace(/[\s\-().]/g, ""));
+
+/**
  * 一个单元格 → 属性值（整理脏数据，最终校验交给服务端 normalizeObject）：
  * 空白与「- / N/A / 无」当空；数字、金额、百分比（12% → 0.12）、日期、是 / 否按 build/values.ts 识别；
  * 日期列里的数字按 Excel 日期序号读；选项按值、标题、平台别名对上；多选按逗号、顿号、分号拆；标识与电话里的数字原样当文字。
@@ -126,6 +141,7 @@ export function coerceCell(p: Pick<PropertyDef, "type" | "options">, raw: Cell |
     case "email":
       return String(s).toLowerCase();
     case "phone":
+      return phoneValue(s);
     case "identifier":
     case "text":
     case "long_text":

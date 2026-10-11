@@ -78,7 +78,15 @@ export type GrowResult = {
    * 列名带「本周 / 本月」这类周期词、却没有日期列（真实模型走查 9：「本周发言数」长成了长期存在的东西，下周上传会覆盖）：
    * 要问用户加不加一个周期日期（每次上传填这周一 / 这个月 1 号），按周期一条一条存。
    */
-  period?: { columns: string[]; grain: "day" | "week" | "month" };
+  period?: {
+    columns: string[];
+    grain: "day" | "week" | "month";
+    /**
+     * 表里有日期列（每行是一件事，例如一篇内容的发布日期），列名却带「本周 / 本月」（真实模型走查 10：「本周新增关注」被模型直接改名成「新增关注」）：
+     * 这一列是哪个周期的数（发布那一周、还是上传时的这一周）要问用户，不能静默改名。值是那个日期列的列名。
+     */
+    dated?: string;
+  };
 };
 
 // ---------------------------------------------------------------- 属性名
@@ -393,6 +401,18 @@ export function growType(input: GrowInput): GrowResult {
     pkCols = kept.filter((k) => present(k) && !k.col.pii).slice(0, 1);
     pkWhy = { message: msg("样本里没有每行都不一样的字段，先用「{columns}」区分；取到更多数据后再核一次"), params: { columns: pkCols.map((k) => k.col.column).join(" + ") || "—" } };
   }
+  // 事件类数据（有「发布日期」「日期」这类发生时间）：区分每一条要带上日期，不然下个月同名的活动会覆盖这一条（真实模型走查 10：
+  // 门店活动的主键是「门店 + 活动名」）。用户指定的不改，只提醒；单独一列编号（活动编号、订单号）本身就能区分，不加
+  const happened = kept.find((k) => DATE_TYPES.has(k.col.propertyType as PropertyType) && !k.col.pii && EVENT_DATE.test(k.col.column) && !NOT_EVENT_DATE.test(k.col.column));
+  const idOnly = pkCols.length === 1 && ID_LIKE.test(pkCols[0].col.column);
+  if (happened && pkCols.length && !idOnly && !pkCols.includes(happened)) {
+    // 单独一列就能区分的（线索的公司名）只提醒：别的类型要按这一列对上它，加了日期就对不上了
+    if (asked.length || pkCols.length === 1) notes.push({ message: msg("「{columns}」里没有日期：同一个{title}换个日子再发生会覆盖上一条，建议把「{date}」也加进来区分每一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title, date: happened.col.column } });
+    else if (pkCols.length < 3) {
+      pkCols = [...pkCols, happened];
+      pkWhy = { message: msg("「{columns}」合起来区分每一条：带上日期，同一个{title}换个日子再发生不会覆盖上一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title } };
+    } else notes.push({ message: msg("「{columns}」里没有日期：同一个{title}换个日子再发生会覆盖上一条，建议把「{date}」也加进来区分每一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title, date: happened.col.column } });
+  }
   const pkSet = new Set(pkCols.map((k) => k.name));
   const primaryKey = pkCols.length ? pkCols.map((k) => k.name) : [AUTO_KEY];
 
@@ -462,6 +482,16 @@ export function growType(input: GrowInput): GrowResult {
       if (!cols.length) continue;
       period = { columns: cols, grain };
       notes.push({ message: msg("「{columns}」是某一个周期的数，表里没有日期：每次上传会覆盖上一次的数。要按周期存的话，加一个日期列（例如每次上传填这个周期第一天的日期）"), params: { columns: cols.join("」「") } });
+      break;
+    }
+  // 有日期列、列名却带周期词：是哪个周期的数要问用户（不静默改名）
+  if (!period && dateProps.length)
+    for (const [re, grain] of PERIOD) {
+      const cols = kept.filter((k) => re.test(k.col.column) && !DATE_TYPES.has(props.find((p) => p.name === k.name)!.type)).map((k) => k.col.column);
+      if (!cols.length) continue;
+      const dated = (eventDate ?? dateProps[0]).col.column;
+      period = { columns: cols, grain, dated };
+      notes.push({ message: msg("「{columns}」是某一个周期的数，每行的日期是「{date}」：这个周期是哪一周 / 哪个月（跟着「{date}」，还是上传时的那一段）要先问清楚"), params: { columns: cols.join("」「"), date: dated } });
       break;
     }
 

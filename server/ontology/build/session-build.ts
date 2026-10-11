@@ -166,3 +166,46 @@ export async function sessionExcludeChoices(ctx: Context, sessionId: string): Pr
   }
   return out.sort((a, b) => a.at - b.at);
 }
+
+// ---------------------------------------------------------------- 用户在口径题里选了哪一项
+
+export type MetricChoice = {
+  question: string;
+  picked: { const: string; title: string; description: string };
+  others: { const: string; title: string; description: string }[];
+  at: number;
+};
+
+/**
+ * 这个会话里用户在构建助手的口径题（x-kumi-kind: metric，或按题目内容认出的）里选的项（真实模型走查 10 严重 3：
+ * 用户选了「按会员人数算」，保存的指标仍按笔数，理由栏写「用户选的口径：订单金额 ÷ 流水笔数」）。同一题答过多次只留最后一次。
+ */
+export async function sessionMetricChoices(ctx: Context, sessionId: string): Promise<MetricChoice[]> {
+  const runs = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true } });
+  if (!runs.length) return [];
+  const rows = await repo(Actions).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true, updatedAt: true } });
+  const byQuestion = new Map<string, MetricChoice>();
+  for (const r of rows) {
+    let form: Obj;
+    let values: Record<string, unknown>;
+    try {
+      form = (JSON.parse(r.args || "{}") as { form?: Obj }).form ?? {};
+      values = splitPending(JSON.parse(r.answer || "{}")).values;
+    } catch {
+      continue;
+    }
+    if (!isObj(form.properties)) continue;
+    for (const [key, f] of Object.entries(form.properties)) {
+      if (!isObj(f) || f.type === "array" || !Array.isArray(f.oneOf)) continue;
+      if (decisionKindOf(form as unknown as FormSchema, key) !== "metric") continue;
+      const opts = (f.oneOf as unknown[]).filter(isObj).map((o) => ({ const: String(o.const), title: String(o.title ?? o.const), description: typeof o.description === "string" ? o.description : "" }));
+      const picked = opts.find((o) => o.const === values[key]);
+      if (!picked) continue;
+      const question = String(f.title ?? key);
+      const at = Number(r.updatedAt);
+      const prev = byQuestion.get(question);
+      if (!prev || prev.at <= at) byQuestion.set(question, { question, picked, others: opts.filter((o) => o !== picked), at });
+    }
+  }
+  return [...byQuestion.values()].sort((a, b) => a.at - b.at);
+}

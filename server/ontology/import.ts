@@ -31,6 +31,7 @@ import {
   convertRow,
   isBlank,
   isBlockingProblem,
+  isBareCnMobile,
   piiColumnsOf,
   sensitiveColumns,
   type Cell,
@@ -136,7 +137,15 @@ function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping): Analys
   for (const c of sensitiveColumns(profile)) mapping[c] = null;
   const check = checkMapping(table, tg.ct.def, activeMapping(mapping), { profile });
   const problems = check.problems.map((p) => ({ ...p, blocking: isBlockingProblem(p) }));
-  return { profile, columns: suggestion.columns, notes: suggestion.notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
+  // 电话列里的大陆手机号没写国家码：导入时补 +86，预览里写明（真实模型走查 10）
+  const notes = [...suggestion.notes];
+  for (const [col, prop] of Object.entries(mapping)) {
+    const p = prop ? tg.ct.def.properties.find((x) => x.name === prop && !x.retired) : undefined;
+    if (p?.type !== "phone") continue;
+    const n = table.rows.filter((r) => isBareCnMobile(r[col])).length;
+    if (n) notes.push({ message: msg("「{column}」里有 {n} 个手机号没写国家码，按中国大陆号码自动补上 +86 再导入"), params: { column: col, n } });
+  }
+  return { profile, columns: suggestion.columns, notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
 }
 
 // ---------------------------------------------------------------- 逐行评估（预览与执行共用）

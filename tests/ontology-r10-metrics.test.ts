@@ -186,3 +186,90 @@ test("一般：界面上推荐理由开头已经是「推荐「X」：」的去�
   assert.equal(stripRecommendPrefix("推荐「按笔数算（推荐）」：推荐「按笔数算（推荐）」：订单金额合计 ÷ 流水笔数", rec), "订单金额合计 ÷ 流水笔数");
   assert.equal(stripRecommendPrefix("和周报一致", rec), "和周报一致");
 });
+
+// ── 严重 3：用户选的口径要和保存的定义对得上 ──
+
+import { choiceMismatches, choiceMismatchText } from "../shared/ontology/build/choice-check.ts";
+
+test("严重 3：用户选了「按会员人数算」，保存的却是 订单金额 ÷ 流水笔数——对不上，退回；按人去重计数的定义通过", () => {
+  const choices = [
+    {
+      question: "人均订单金额按哪种口径算",
+      picked: { const: "per_member", title: "按会员人数算", description: "订单金额合计 ÷ 会员人数。现在算不出来：要跨两个对象" },
+      others: [{ const: "per_order", title: "按笔数算（推荐）", description: "订单金额合计 ÷ 流水笔数。9 月整体 ¥396.07/笔；普通 ¥343.58" }],
+    },
+    {
+      question: "积分兑换率按哪种口径算",
+      picked: { const: "by_points", title: "按积分数量算", description: "兑换积分 ÷ 积分合计。9 月整体 31.2%" },
+      others: [{ const: "by_count", title: "按笔数算", description: "兑换笔数 ÷ 流水笔数。9 月整体 26.7%" }],
+    },
+  ];
+  const base = memberDef();
+  const wrong = {
+    ...base,
+    measures: [
+      { name: "member_points.order_amount_total", on: "member_points.points_record", agg: "sum", property: "order_amount", time: "record_date", title: "订单金额合计" },
+      { name: "member_points.record_count", on: "member_points.points_record", agg: "count", time: "record_date", title: "流水笔数" },
+    ],
+    metrics: [{ ...metric([]), title: "平均订单金额", numerator: "member_points.order_amount_total", denominator: "member_points.record_count", reason: "用户选的口径：订单金额 ÷ 流水笔数" }],
+  } as unknown as OntologyDef;
+  const bad = choiceMismatches(choices, wrong, ["member_points.avg_order"]);
+  assert.equal(bad.length, 1, JSON.stringify(bad));
+  assert.equal(bad[0].picked.const, "per_member");
+  assert.equal(bad[0].matched.const, "per_order");
+  const text = choiceMismatchText(bad);
+  assert.match(text, /选了「按会员人数算」/);
+  assert.match(text, /count_distinct/);
+  const right = {
+    ...wrong,
+    measures: [wrong.measures[0], { name: "member_points.member_count", on: "member_points.points_record", agg: "count_distinct", property: "member_no", time: "record_date", title: "会员人数" }],
+    metrics: [{ ...(wrong.metrics[0] as object), denominator: "member_points.member_count" }],
+  } as unknown as OntologyDef;
+  assert.deepEqual(choiceMismatches(choices, right, ["member_points.avg_order"]), []);
+});
+
+// ── 一般：中国大陆手机号 ──
+
+test("一般：纯数字的中国大陆手机号自动补 +86（导入整理、服务端校验同一套）；别的号码照旧要国际格式", async () => {
+  const { coerceCell, isBareCnMobile } = await import("../shared/ontology/import.ts");
+  const phone = { type: "phone" } as never;
+  assert.equal(coerceCell(phone, "13248916473"), "+8613248916473");
+  assert.equal(coerceCell(phone, 13248916473), "+8613248916473");
+  assert.equal(coerceCell(phone, "86 132-4891-6473"), "+8613248916473");
+  assert.equal(coerceCell(phone, "+8613248916473"), "+8613248916473");
+  assert.equal(coerceCell(phone, "+81 90 1234 5678"), "+81 90 1234 5678");
+  assert.ok(isBareCnMobile("13248916473") && !isBareCnMobile("+8613248916473") && !isBareCnMobile("12345"));
+  const { normalizeProp } = await import("../server/ontology/normalize.ts");
+  const p = { name: "mobile", title: "手机", type: "phone" } as never;
+  assert.equal(normalizeProp(p, "13552328768"), "+8613552328768");
+  assert.throws(() => normalizeProp(p, "12345"), /国际格式/);
+});
+
+// ── 一般：主键带日期、「本周」列要问周期 ──
+
+import { readFileSync } from "node:fs";
+import { growType } from "../shared/ontology/build/grow-type.ts";
+const csvOf = (dir: string, file: string) => {
+  const lines = readFileSync(new URL(`./fixtures/ontology/${dir}/${file}`, import.meta.url), "utf8").replace(/^﻿/, "").trim().split(/\r?\n/);
+  const columns = lines[0].split(",");
+  return { columns, rows: lines.slice(1).map((l) => Object.fromEntries(l.split(",").map((v, i) => [columns[i], v]))) };
+};
+
+test("一般：事件类数据（门店活动）的主键建议带上日期——「门店 + 活动名」下个月同名活动会覆盖", () => {
+  const g = growType({ table: csvOf("real-walk-9", "store-events.csv"), name: "store_event", title: "门店活动", sourceLabel: "门店活动.csv", locale: "zh", currency: "CNY" });
+  assert.equal(g.type.kind, "event");
+  assert.ok(g.type.primaryKey.includes(g.type.timeProperty!), JSON.stringify(g.type.primaryKey));
+  assert.match(g.primaryKey.why.message, /带上日期/);
+  // 用户指定的主键不带日期：不改，提醒
+  const asked = growType({ table: csvOf("real-walk-9", "store-events.csv"), name: "store_event", title: "门店活动", sourceLabel: "门店活动.csv", locale: "zh", currency: "CNY", primaryKey: ["门店", "活动名"] });
+  assert.equal(asked.type.primaryKey.length, 2);
+  assert.ok(asked.notes.some((n) => /换个日子再发生会覆盖/.test(n.message)));
+});
+
+test("一般：表里有日期、列名带「本周」（本周新增关注）：标出周期、提示先问用户，不静默改名", () => {
+  const g = growType({ table: csvOf("real-walk-10", "content.csv"), name: "content", title: "内容", sourceLabel: "内容.csv", locale: "zh", currency: "CNY" });
+  assert.deepEqual(g.period, { columns: ["本周新增关注"], grain: "week", dated: "发布日期" });
+  assert.ok(g.notes.some((n) => /要先问清楚/.test(n.message)));
+  // 属性标题保留「本周」（改不改名要用户定）
+  assert.equal(g.properties.find((p) => p.column === "本周新增关注")!.title, "本周新增关注");
+});

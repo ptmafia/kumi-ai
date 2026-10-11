@@ -244,7 +244,7 @@ test("场景里改核心指标：拆进共享核心草稿，结果写清去核�
   const d = await drive(await send(session, "单客成本的说明改一下"));
   assert.equal(d.run.status, "completed", d.run.error);
   assert.ok(seen.sp.split, errors.sp);
-  assert.match(seen.sp.next, /共享核心「共享核心」的「待处理」/);
+  assert.match(seen.sp.next, /写进了共享核心的草稿：要在共享核心的「待处理」/, "默认名不重复拼（走查 11 G6）");
   assert.match(seen.sp.next, /\(#\/ontology\/core\?open=pending\)/);
   assert.doesNotMatch(seen.sp.next, new RegExp(`#/ontology/${scenarioId}\\?open=pending`), "不叫用户去场景的待处理");
   const detail = (await app.request(`/ontology/${scenarioId}`)).body;

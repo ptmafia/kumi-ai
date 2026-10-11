@@ -38,6 +38,7 @@ import { writeBuildMeta } from "./builder-tools.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
+import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 
 export const ONTOLOGY_CHANGE_LABELS = {
   save_ontology: "保存本体变更",
@@ -297,9 +298,11 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   if (d.split) {
     const n = d.split.groups.reduce((k, g) => k + g.items.length, 0);
     const core = ontologyLinks({ id: d.split.coreId, layer: "core" });
+    // 公共本体的名字是默认名时不拼成「共享核心「共享核心」」（走查 11 G6）
+    const coreLabel = isDefaultCoreName(d.split.coreName) ? "共享核心" : `共享核心「${d.split.coreName}」`;
     // 走查 10：拆进核心的改动，助手却叫用户去场景的「待处理」，那里是空的
     next.push(
-      `场景里改共享核心的 ${n} 条已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿：要在共享核心「${d.split.coreName}」的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去共享核心的待处理](${core.pending})。` +
+      `场景里改共享核心的 ${n} 条已拆成核心变更，写进了${coreLabel}的草稿：要在${coreLabel}的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去共享核心的待处理](${core.pending})。` +
         "能发布共享核心的是工作空间所有者和核心维护者；用户不能发布时，请他转给他们。",
     );
   }

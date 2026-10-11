@@ -172,6 +172,10 @@ if (settled.settled + settled.failed + settled.pending > 0)
 (await import("./engine/retention")).startRetention();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
+// 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领
+await import("./ontology/jobs.ts");
+const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
+const stopScheduler = startScheduler();
 lifecycle.markReady();
 log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
@@ -233,6 +237,7 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   stopping = true;
   lifecycle.beginDrain();
   stopEvalRunner();
+  stopScheduler();
   log.info(`开始停机（${reason}）`, { drainMs, graceMs: SHUTDOWN_GRACE_MS });
   setTimeout(() => {
     log.error("停机超过硬截止，强制退出");
@@ -258,6 +263,8 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   await withTimeout(closeAllE2bSandboxes(), 10_000, "释放沙箱");
   // 运行结束钩子（自动评估、补写评审结论等）关库前跑完
   await withTimeout(runHooksSettled(), 5_000, "运行结束钩子");
+  // 在途的定时任务关库前跑完；超时就中止并把认领放回，别的实例马上接手
+  await withTimeout(schedulerSettled(5_000), 10_000, "定时任务");
   // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
   await withTimeout(allEventsFlushed(), 5_000, "写完事件");
   await withTimeout(closeDb(), 5_000, "关闭数据库");

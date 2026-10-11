@@ -96,6 +96,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_ontology: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("保存本体变更（{n} 条）", { n: a.changes.length }) : t("保存本体变更") }),
   propose_ontology_changes: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("提议本体变更（{n} 条）", { n: a.changes.length }) : t("提议本体变更") }),
   show_ontology_changes: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("整理本体变更清单") }),
+  enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
   create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景「{name}」", { name: str(a.name) }) : t("新建场景") }),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),

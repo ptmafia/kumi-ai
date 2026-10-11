@@ -72,3 +72,23 @@ test("指标：暂不可算优先；否则取用到的类型里最差的；都�
   assert.equal(bad.key, "missing_integration");
   assert.equal(bad.detail, "还没有接入 Shopify");
 });
+
+test("能读，不能改（P1 N3）：类型上有集成动作、集成里没有对应写动作 → 让集成构建助手补写动作；建了但授权不够 → 去连接；指标照常可算", () => {
+  const actions = [
+    { name: "pause_campaign", title: "暂停广告活动", on: "campaign", kind: "integration", op: "update", parameters: { type: "object", properties: {} }, integration: [{ when: "platform == 'meta'", standard: "meta.update_campaign_status", input: {} }] },
+  ] as OntologyDef["actions"];
+  const withWrites = (writes: string[], actionsOf: string[] = []) => ALL.map((x) => (x.slug === "meta-ads" ? { ...x, actions: [...x.actions, ...actionsOf], writes } : { ...x, writes: [] }));
+  // 没有集成动作：不判断写
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]) }))!.key, "live");
+  const ro = typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions }))!;
+  assert.equal(ro.key, "read_only");
+  assert.equal(ro.label, "能读，不能改");
+  assert.match(ro.detail, /Meta 能读，不能改：集成里还没有写动作/);
+  assert.deepEqual(ro.next, { kind: "add_actions", integrationId: "i-meta", integration: "meta-ads", platform: "meta", actions: ["update_campaign_status"], write: true });
+  const scope = typeDataStatus(type("campaign"), env({ integrations: withWrites([], ["update_campaign_status"]), actions }))!;
+  assert.equal(scope.key, "read_only");
+  assert.equal(scope.next?.kind, "connect");
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites(["meta.update_campaign_status"], ["update_campaign_status"]), actions }))!.key, "live");
+  // 更差的状态（缺设置）优先
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, settings: { ...SETTINGS, meta_account_id: "" } }))!.key, "missing_settings");
+});

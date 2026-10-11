@@ -5,7 +5,7 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
+import type { AppPublishPreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
 import { joinList, t } from "@/lib/i18n";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
@@ -180,6 +180,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
       facts: argFacts(a.input, action?.input),
       code: [],
     };
+  },
+  // 给 Agent 打开本体动作（server/ontology/action-tools.ts）：「给『投放分析』打开『暂停广告活动』」
+  enable_ontology_action: (a, _resources, preview) => {
+    const p = preview?.component === "ontology_enable_action" ? (preview.data as Partial<OntologyEnableActionData>) : null;
+    const action = str(p?.actionTitle) || str(a.action);
+    return { title: p?.agentName ? t("给「{agent}」打开「{action}」", { agent: str(p.agentName), action }) : t("打开本体动作「{action}」", { action }), facts: [t("确认后这个 Agent 就能用它")], code: [] };
   },
   publish_app: (a, _resources, preview) => {
     const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });

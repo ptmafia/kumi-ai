@@ -495,5 +495,7 @@ export const integrationPrefill = (missing: { slug: string; actions: string[] }[
  * 集成已有、只是少了标准读动作时给集成构建助手的预填（M2-2）：在这个集成上补，不另建。
  * 开头和「让 AI 接着完善」一样（集成名 + id），助手据此找到要改的集成。
  */
-export const addActionsPrefill = (n: { integrationId: string; integration: string; name?: string; actions: string[] }) =>
-  t("接着完善集成「{name}」（{id}）：补上本体要用的标准读动作 {actions}，按标准读动作的约定建，不另建集成", { name: n.name || n.integration, id: n.integrationId, actions: joinList(n.actions) });
+export const addActionsPrefill = (n: { integrationId: string; integration: string; name?: string; actions: string[]; write?: boolean }) =>
+  n.write
+    ? t("接着完善集成「{name}」（{id}）：补上本体动作要用的标准写动作 {actions}，按标准写动作的约定建（标成写操作），不另建集成", { name: n.name || n.integration, id: n.integrationId, actions: joinList(n.actions) })
+    : t("接着完善集成「{name}」（{id}）：补上本体要用的标准读动作 {actions}，按标准读动作的约定建，不另建集成", { name: n.name || n.integration, id: n.integrationId, actions: joinList(n.actions) });

@@ -11,7 +11,12 @@
 // - 只为运行者能编辑的动作编译工具（看得到但不能改的本体，动作不出现）。
 import { Type } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
-import { ApiError, fail, resource, type Context } from "../store";
+import { ApiError, audit, fail, resource, updateResource, type Context } from "../store";
+import { getAsset } from "../assets/repo";
+import { peekHarness } from "../engine/registry";
+import { loadRuntime } from "./runtime.ts";
+import { scopedName } from "../../shared/ontology/names.ts";
+import type { PreviewView } from "../../shared/cards/types.ts";
 import { interpolate, msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { repo } from "../db/data-source.ts";
@@ -84,19 +89,30 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
   return row?.kind === "eval";
 }
 
-/** 编译绑定的动作工具（tc.ontology.actions 已按 Agent 配置里选的动作过滤） */
+/** 编译绑定的动作工具（tc.ontology.actions 已按 Agent 配置里选的动作过滤）；运行者是 Agent 的编辑者时另有 enable_ontology_action */
 export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   const rt = tc.ontology;
-  if (!rt || !rt.actions.size) return [];
+  if (!rt) return [];
   const tools: AgentHarnessTool<ToolContext>[] = [];
   for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
+    const t = await compileActionTool(tc, kit, rt, name, a);
+    if (t) tools.push(t);
+  }
+  const enable = await compileEnableTool(tc, kit, rt);
+  if (enable) tools.push(enable);
+  return tools;
+}
+
+/** 一个动作的工具；类型不在了、运行者不能编辑时 null */
+async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime, name: string, a: RuntimeAction): Promise<AgentHarnessTool<ToolContext> | null> {
+  {
     let typeTitle: string;
     try {
       typeTitle = actionType(rt, a).def.title;
     } catch {
-      continue;
+      return null;
     }
-    if (!(await canEdit(tc.ctx, rt, a))) continue;
+    if (!(await canEdit(tc.ctx, rt, a))) return null;
     const tool = actionToolName(name);
     const schema = paramsSchema(a, typeTitle);
     tc.labels.set(tool, `本体动作 · ${a.title}`);
@@ -132,7 +148,7 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
     ]
       .filter(Boolean)
       .join("");
-    tools.push({
+    return {
       name: tool,
       label: `本体动作 · ${a.title}`,
       description,
@@ -181,7 +197,114 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
           note: plan.forcedNote ? interpolate("已按用户确认执行（这次必须确认：{note}）。在回答里说明改了什么", { note: plan.forcedNote }) : "已执行。在回答里说明改了什么",
         });
       },
-    } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never);
+    } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never;
   }
-  return tools;
+}
+
+// ---------------------------------------------------------------- 给 Agent 打开一个动作（P1 N3）
+
+export const ENABLE_TOOL = "enable_ontology_action";
+/** Agent 最多选这么多个本体动作（与 Agent 编辑页一致，src/features/agents/model.ts LIMITS.ontologyActions） */
+const AGENT_ACTIONS_MAX = 30;
+
+/** 绑定的本体里、Agent 还没选、运行者能编辑的动作 */
+async function enableCandidates(ctx: Context, rt: OntologyRuntime, bound: string[]): Promise<{ name: string; action: RuntimeAction }[]> {
+  const out: { name: string; action: RuntimeAction }[] = [];
+  for (const u of [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios]) {
+    for (const a of u.def.actions ?? []) {
+      const name = scopedName(u.layer, u.slug, a.name);
+      if (bound.includes(name)) continue;
+      const action = { ...a, name, ontologyId: u.id } as RuntimeAction;
+      if (await canEdit(ctx, rt, action)) out.push({ name, action });
+    }
+  }
+  return out.sort((x, y) => x.name.localeCompare(y.name));
+}
+
+/** 运行者能不能编辑这个 Agent */
+async function canEditAgent(ctx: Context, agentId: string): Promise<boolean> {
+  try {
+    await getAsset(asUser(ctx), agentId, { need: "edit", withData: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * enable_ontology_action：Agent 想用的动作还没打开时，运行者是 Agent 的编辑者 → 会话里一张确认卡「给『投放分析』打开『暂停广告活动』」，
+ * 确认后写进 Agent 配置的 ontology.actions，并在**这次运行里**马上编译出动作工具（不用去 Agent 编辑页）。审计 ontology.agent_action.enable。
+ * 只在运行者能编辑 Agent、还有没打开的动作时编译；评估运行拒绝。
+ */
+async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext> | null> {
+  if (!tc.agentId || !(await canEditAgent(tc.ctx, tc.agentId))) return null;
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const bound = cfg.ontology?.actions ?? [];
+  const candidates = await enableCandidates(tc.ctx, rt, bound);
+  if (!candidates.length) return null;
+  const agentName = (await resource(tc.ctx, tc.agentId, "agent")).name;
+  tc.labels.set(ENABLE_TOOL, "打开本体动作");
+  tc.approvalPolicy.set(ENABLE_TOOL, () => true);
+  kit.markIdempotent(tc, ENABLE_TOOL, true);
+  // 确认卡：一句话「给『投放分析』打开『暂停广告活动』」（没有预览面板）
+  (tc.previews ??= new Map()).set(ENABLE_TOOL, async (args: unknown) => {
+    const want = String((args as { action?: unknown } | null)?.action ?? "");
+    const hit = candidates.find((c) => c.name === want);
+    if (!hit) throw new CallRefused(interpolate("没有可以打开的动作「{name}」：可以打开的有 {list}", { name: want, list: candidates.map((c) => c.name).join(", ") }));
+    return { component: "ontology_enable_action", data: { agentName, actionTitle: hit.action.title, action: hit.name }, impact: [], editable: [], schema: {}, fields: {}, warnings: [] } as PreviewView;
+  });
+  const parameters = Type.Object({ action: Type.String({ enum: candidates.map((c) => c.name), description: "要打开的动作（全名）" }) });
+  return {
+    name: ENABLE_TOOL,
+    label: "打开本体动作",
+    description: [
+      `给这个 Agent 打开一个本体动作（写进 Agent 配置，确认后这次运行里就能用）。用户想做的事要用下面某个还没打开的动作时调用；要用户确认。`,
+      `还没打开的动作：${candidates.map((c) => `${c.name}（${c.action.title}）`).join("；")}。`,
+    ].join(""),
+    parameters,
+    executionMode: "sequential",
+    async execute(_id, params, _u, toolContext, _inv, context: ChordContext) {
+      await kit.check(toolContext, context);
+      if (await isEvalSession(toolContext)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+      const want = String((params as { action?: unknown }).action ?? "");
+      const agent = await resource(toolContext.ctx, toolContext.agentId, "agent");
+      const now = agent.data as AgentConfig;
+      const ids = now.ontology?.ids ?? [];
+      const actions = now.ontology?.actions ?? [];
+      const fresh = await loadRuntime(asUser(toolContext.ctx), { ids, actions: [want] });
+      const action = fresh.actions.get(want);
+      if (!action) fail(404, "动作「{name}」已经不在 Agent 绑定的本体里", { name: want });
+      if (!(await canEdit(toolContext.ctx, fresh, action!))) fail(403, "你没有编辑本体的权限，不能执行动作「{name}」", { name: action!.title });
+      if (!actions.includes(want)) {
+        if (actions.length >= AGENT_ACTIONS_MAX) fail(400, "这个 Agent 已经选了 {n} 个本体动作，到上限了：先在 Agent 编辑页去掉不用的", { n: AGENT_ACTIONS_MAX });
+        // 以运行者身份改 Agent（没有编辑权限会 403）
+        await updateResource(asUser(toolContext.ctx), toolContext.agentId, agent.name, { ...now, ontology: { ids, actions: [...actions, want] } });
+        await audit(toolContext.ctx, "ontology.agent_action.enable", toolContext.agentId, { action: want, ontologyId: action!.ontologyId, sessionId: toolContext.sessionId });
+      }
+      // 这次运行里马上能用：编译动作工具，登记到 harness 的工具表并激活
+      let live = false;
+      try {
+        const rtNow = toolContext.ontology;
+        if (rtNow) rtNow.actions.set(want, action!);
+        const tool = rtNow ? await compileActionTool(toolContext, kit, rtNow, want, action!) : null;
+        const entry = peekHarness(toolContext.ctx.workspaceId, toolContext.sessionId);
+        if (tool && entry && toolContext.lane) {
+          const existing = await entry.harness.getTools(context);
+          if (!existing.some((t) => t.name === tool.name)) await entry.harness.setTools([...existing, tool], context);
+          const active = await toolContext.lane.getActiveTools(context);
+          if (!active.includes(tool.name)) await toolContext.lane.setActiveTools([...active, tool.name], context);
+          live = true;
+        }
+      } catch (e) {
+        console.warn("[ontology] 打开动作后没能在这次运行里编译出工具：" + (e instanceof Error ? e.message : String(e)));
+      }
+      return kit.textResult({
+        ok: true,
+        action: want,
+        title: action!.title,
+        tool: actionToolName(want),
+        note: live ? `已打开「${action!.title}」：现在就可以调用 ${actionToolName(want)}。` : `已打开「${action!.title}」：从下一条消息起可以用。请告诉用户再说一次要做的事。`,
+      });
+    },
+  } as AgentHarnessTool<ToolContext, typeof parameters, Record<string, never>> as never;
 }

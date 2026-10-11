@@ -1,5 +1,5 @@
 import { useMemo, useState, type ComponentType } from "react";
-import { AlertTriangle, CircleSlash, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CircleSlash, Plug, ShieldAlert } from "lucide-react";
 import type { CardActionState } from "../../../shared/card-action";
 import type { OntologyActionPreviewData, PreviewComponent, PreviewView } from "../../../shared/cards/types";
 import { ReviewPreview } from "../reviews/ReviewPreview";
@@ -11,7 +11,8 @@ import { formatDateText, formatNumber } from "./format";
 import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
+import { integrationActionSentence, preconditionSentence, type PropLite } from "../../../shared/ontology/action-readable.ts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ImportApprovalNotes, type ImportApprovalData } from "@/features/ontology/ImportApprovalNotes";
 import { OntologyChangesView } from "./bodies/OntologyChanges";
@@ -46,6 +47,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "review") return <ReviewPreview {...p} />;
   // 发布应用（publish_app）：预览只用来写确认卡上的摘要（新建 / 更新已有应用），没有单独的面板
   if (p.preview.component === "app_publish") return null;
+  // 给 Agent 打开本体动作（enable_ontology_action）：确认卡只有一句话（approvalSummary），没有面板
+  if (p.preview.component === "ontology_enable_action") return null;
   // 本体变更清单（save_ontology / propose_ontology_changes）：逐条勾选，修改时名称与业务说明可改
   if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
@@ -180,8 +183,25 @@ export function choicesAt(schema: unknown, ptr: string): { value: string; title:
 function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
   const names = (list: { oid: string; title: string }[]) => joinList(list.map((x) => `「${x.title}」`));
   const link = a.link?.title ?? "";
+  const lang = locale();
+  const conditions = (a.preconditions ?? []).map((c) => preconditionSentence(c, (a.props ?? []) as PropLite[], lang)).filter((x): x is string => !!x);
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
+      {/* 集成动作（P1 N3）：会改哪个平台，经哪个集成；前置条件写成句子 */}
+      {a.integration && (
+        <p className="m-0 flex items-start gap-1.5 text-ui break-words text-ink-2" data-ontology-action-integration={a.integration.platform}>
+          <Plug aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+          <span>
+            {integrationActionSentence([a.integration.standard], lang)}
+            {t("（经集成「{name}」）", { name: a.integration.name })}
+          </span>
+        </p>
+      )}
+      {conditions.map((c) => (
+        <p key={c} className="m-0 text-caption break-words text-ink-3" data-ontology-action-precondition>
+          {c}
+        </p>
+      ))}
       {a.forcedNote && (
         <p className="m-0 flex items-start gap-1.5 text-caption break-words text-warn-fg">
           <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />

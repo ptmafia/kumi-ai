@@ -362,7 +362,7 @@ export function OntologyDetailPage({
             />
           )}
           {tab === "metrics" && <MetricsTab detail={detail} core={core} marks={marks} people={people} env={env} />}
-          {tab === "actions" && <ActionsTab def={detail.data.draft} marks={marks} typeTitle={typeTitle} />}
+          {tab === "actions" && <ActionsTab def={detail.data.draft} core={core} marks={marks} typeTitle={typeTitle} />}
           {tab === "objects" && (
             <ObjectsTab
               detail={detail}

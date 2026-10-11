@@ -1,16 +1,21 @@
 import { Zap } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { approvalSentence, automatableSentence, integrationActionSentence, preconditionSentence } from "../../../../shared/ontology/action-readable.ts";
 import type { OntologyDef } from "../../../../shared/ontology/types.ts";
 import { ACTION_OP_LABEL, type DiffMarks } from "../model";
 import { MarkPill, TechDetails } from "../parts";
 
 /**
  * 动作页签（设计 §5.1 第 6 条）：名称、作用对象、做什么（新建 / 修改 / 关联…）、内部动作、前置条件、强制确认的条件。
- * P0 只有内部动作（改 Kumi 里人工维护的实例）；执行前是否先问人按 Agent 的确认方式，approval 写的条件命中时一定先问。
+ * 内部动作改 Kumi 里人工维护的实例；集成动作（P1 N3）经集成改广告平台的设置，每次都先问人。
+ * 前置条件、强制确认、会改哪个平台、能不能在自动规则里自动执行都写成句子（shared/ontology/action-readable.ts）；表达式只在技术细节里。
  */
-export function ActionsTab({ def, marks, typeTitle }: { def: OntologyDef; marks: DiffMarks; typeTitle: (name: string) => string }) {
+export function ActionsTab({ def, marks, typeTitle, core = null }: { def: OntologyDef; marks: DiffMarks; typeTitle: (name: string) => string; core?: OntologyDef | null }) {
+  const lang = locale();
+  /** 动作作用的类型的属性（句子里用标题）：本单元或核心里按名字找 */
+  const propsOf = (on: string | undefined) => (on ? (def.types.find((x) => x.name === on || x.name.endsWith(`.${on}`)) ?? core?.types.find((x) => x.name === on))?.properties ?? [] : []);
   if (!def.actions.length)
     return <EmptyState className="flex-none" icon={Zap} title={t("还没有动作")} description={t("动作让 Agent 能改人工维护的实例，例如新建营销活动、把广告活动关联进来；改之前检查约束。")} />;
   return (
@@ -24,9 +29,15 @@ export function ActionsTab({ def, marks, typeTitle }: { def: OntologyDef; marks:
             <StatusPill tone="neutral" icon={null}>
               {ACTION_OP_LABEL[a.op] ?? a.op}
             </StatusPill>
-            <StatusPill tone="neutral" icon={null} title={t("改 Kumi 里人工维护的实例，不调用外部系统")}>
-              {t("内部动作")}
-            </StatusPill>
+            {a.kind === "integration" ? (
+              <StatusPill tone="info" icon={null} title={t("经集成改广告平台里的设置，每次都先请你确认")}>
+                {t("集成动作")}
+              </StatusPill>
+            ) : (
+              <StatusPill tone="neutral" icon={null} title={t("改 Kumi 里人工维护的实例，不调用外部系统")}>
+                {t("内部动作")}
+              </StatusPill>
+            )}
             <MarkPill mark={marks.actions.get(a.name)} />
           </span>
           {a.on && (
@@ -39,10 +50,27 @@ export function ActionsTab({ def, marks, typeTitle }: { def: OntologyDef; marks:
               {a.description}
             </span>
           )}
+          {a.kind === "integration" && a.integration?.length ? (
+            <span className="text-caption text-ink-2" data-ontology-action-sentence="integration">
+              {integrationActionSentence(a.integration.map((b) => b.standard), lang)}
+            </span>
+          ) : null}
+          {(a.preconditions ?? []).map((c) => {
+            const s = preconditionSentence(c, propsOf(a.on), lang);
+            return s ? (
+              <span key={c} className="text-caption text-ink-3" data-ontology-action-sentence="precondition">
+                {s}
+              </span>
+            ) : null;
+          })}
           {a.approval && (
-            <span className="text-caption text-ink-3">
-              {t("有些情况下会先请你确认：")}
-              <span data-user-content>{a.approval.note}</span>
+            <span className="text-caption text-ink-3" data-ontology-action-sentence="approval">
+              {approvalSentence(a.approval.note, lang)}
+            </span>
+          )}
+          {a.automatable && (
+            <span className="text-caption text-ink-3" data-ontology-action-sentence="automatable">
+              {automatableSentence(lang)}
             </span>
           )}
           <TechDetails

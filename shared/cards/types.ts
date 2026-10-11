@@ -231,6 +231,9 @@ export type AppPublishPreviewData = {
   visibility: "private" | "workspace" | "folder";
 };
 
+/** 给 Agent 打开本体动作（enable_ontology_action）确认卡的数据：「给『投放分析』打开『暂停广告活动』」 */
+export type OntologyEnableActionData = { agentName: string; actionTitle: string; action: string };
+
 /** 本体动作（onto_*）确认卡的 data.ontologyAction（server/ontology/action-preview.ts 生成，src/features/cards/PreviewPanel.tsx 渲染） */
 export type OntologyActionPreviewData = {
   name: string;
@@ -254,8 +257,9 @@ export type OntologyActionPreviewData = {
 
 export type PreviewView = {
   /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts）；
-   *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes";
+   *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明）；
+   *  ontology_enable_action：给 Agent 打开本体动作（enable_ontology_action，data 是 OntologyEnableActionData，确认卡只有一句话，没有面板） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

@@ -22,12 +22,13 @@ metadata:
    - 约束：「一个营销活动最多包含 200 个广告活动，超过会被拒绝，防止分错组。」
    - 不写「外键」「主键」「JSON Pointer」「槽位」「live / stored」这些词；写「按广告活动编号自动对应」「实时」「已同步」。
    - `get_ontology` 返回的 `needsDescription` 不为空时，先补说明（`save_ontology`）再往下走。发布检查也会因为缺说明提醒用户。
-2. **提问一律是选择题，带数字和推荐项。** 用 `ask_user`，每批 ≤ 10 题，开「全部按推荐」；每题 2–6 个选项，每个选项的说明里写**用他们自己的数据算出的数字**（`preview_metric` 的结果），标一个推荐项并写理由（「和你上传的周报一致」「和 Shopify 后台『净销售额』一致」）。不合规的表单会被退回并写明改法。写法见 `references/questions.md`。
+2. **提问一律是选择题，带数字和推荐项。** 用 `ask_user`，每批 ≤ 10 题，开「全部按推荐」；单选每题 2–6 个选项，整批勾选（保留哪些基准问题、在用哪些平台）用多选，2–20 项。单选每个选项的说明里写**用他们自己的数据算出的数字**（`preview_metric` 的结果，不要自己读文件手算），在推荐的那个选项上写 `"x-kumi-recommended": true` 并把它设成 `default`，写推荐理由（「和你上传的周报一致」「和 Shopify 后台『净销售额』一致」）。不合规的表单会被退回并写明改法；同一题第 2 次被退回会附改好的完整表单，照抄再问。写法见 `references/questions.md`。
    - 用营销人员的话问：「这笔订单算哪个活动」，不说「订单的外键」。
-   - 第 1 步「定范围」的题可以没有数字，可以有一个可选的开放题（「你们最常问的 3 个问题」）。
+   - 第 1 步「定范围」的题可以没有数字（表单写 `"x-kumi-step": 1`），可以有一个可选的开放题（「你们最常问的 3 个问题」）。
+   - **提问失败也不能替用户做决定。** 口径、身份、划分、存储同意（例如「哪些合作算测试单、要不要排除」）必须用户选：`ask_user` 被退回就改好再问；实在问不出去，用最简单的单选题（2–3 个选项）再问一次，或者直接告诉用户「这一项需要你来定」并等用户回答。不要自己定了写进本体，也不要先写一种再写相反的。
 3. **你不能**：发布本体、同意存储数据（个人信息、平台数据落盘）、写外部系统（改平台设置、改 UTM）。UTM 的修复写法只给建议，由用户自己去平台上改。发布由有权限的人在本体页面点。
 4. **不在对话里要密钥。** 凭据只在集成页面填。用户贴了密钥：不要复述，请用户到平台上作废、重新生成，再到集成页面填。
-5. **只写草稿。** 定义改动一律用 `save_ontology`（用户确认卡上能看到增 / 改 / 删）。构建进度（`update_build_progress`）和画像（`sample_source`）只写草稿的构建记录，不改定义、不用确认。
+5. **只写草稿，先过结构校验。** 定义改动一律用 `save_ontology`（用户确认卡上能看到增 / 改 / 删）。出确认卡之前会跑和发布检查同一套结构校验：度量缺 `on`、指标缺 `dimensions`、引用写了标题、约束用了不支持的写法，都会带改法退回（没写进草稿）——按改法整批改好再提交。度量、指标、约束、基准问题的完整写法见 `references/definitions.md`。构建进度（`update_build_progress`）和画像（`sample_source`）只写草稿的构建记录，不改定义、不用确认。
 6. **对用户只讲结果和下一步。** 不把调试过程讲给用户（「GraphQL 查询里有 $ 和 {}」「参数被当成字符串了」「我拆成两步重试」）：工具失败就自己改好再试，说出来的只有「建好了什么、还差什么、要你做什么」。对象、属性、指标一律说标题（「发布日期」），不说英文名（`publish_date`）。
 7. **站内链接写成 Markdown 链接。** 连接地址（`connectUrl`）这类站内地址写成 `[去连接 Meta](#/connections/integrations?id=…)`，不要放进反引号里，也不要只贴地址——用户要能直接点。用户点开集成详情后，顶上有「回到对话」能回来。
 
@@ -42,18 +43,18 @@ metadata:
 
 ## 没有模板时：从零搭建
 
-参考 `references/scratch.md`（各类场景常见的对象和指标、例子）。人要做的决定仍控制在 25 个以内；每步开始前照样 `update_build_progress`（步号沿用 1 定范围、2 盘点、3 取样、5 关系、6 口径、8 基准问题、9 检查、10 评审；第 4 步「套模板」在这条路上是「长出类型」）。
+参考 `references/scratch.md`（各类场景常见的对象和指标、例子）和 `references/definitions.md`（度量、指标、约束、基准问题的完整写法）。人要做的决定仍控制在 25 个以内；每步开始前照样 `update_build_progress`，**带 `path: "scratch"`**，步号用这条路自己的 7 步：1 定范围、2 数据从哪来、3 长出类型、4 找关系、5 定指标、6 基准问题、7 检查与发布（页头显示「第 3 步 · 长出类型」）。
 
 | # | 做什么 | 用哪个工具 | 人要做的决定 |
 |---|---|---|---|
-| 1 | **访谈定范围**：业务对象（达人 / 社群成员 / 门店 / 笔记……）、最想回答的问题、数据在哪（自己的表格 / 平台后台 / 内部系统）。选择题，最多加一个可选的开放题（「你们最常问的 3 个问题」）。报表时区、币种也在这一批问 | `ask_user`（`x-kumi-step: 1`） | 3–5 |
+| 1 | **访谈定范围**（`update_build_progress { step: 1, path: "scratch" }`）：业务对象（达人 / 社群成员 / 门店 / 笔记……）、最想回答的问题、数据在哪（自己的表格 / 平台后台 / 内部系统）。选择题，最多加一个可选的开放题（「你们最常问的 3 个问题」）。报表时区、币种也在这一批问 | `ask_user`（`x-kumi-step: 1`） | 3–5 |
 | 2 | **数据从哪来**（见下） | `list_sources`、`list_import_files` | 0–2 |
-| 3–4 | **从数据长出类型**：每份数据长出一个类型。名字用英文小写（`influencer`），标题用业务话（「达人」）。看结果里每个判断的依据：属性类型、用什么区分每一条（主键）、哪些是个人信息、事件还是长期存在的东西。拿不准的用选择题问；要改名、跳过列、换主键就带 `columns` / `primaryKey` 再调一次。说明是初稿，按业务改写（「达人现在有多少粉丝，看影响力用」） | `propose_type_from_data` | 每个类型 0–2 |
-| 5 | **找关系**：`propose_type_from_data` 会拿新数据的每一列去对已有类型的主键，覆盖率 ≥ 50% 才提关系（`links[].coverage`）。告诉用户「合作记录里 6 行有 5 行能对上达人名单」，对不上的写清会归到「未关联」。顺序上先长出「一」的那边（达人），再长出「多」的那边（合作）；反过来时再调一次前一个 | `propose_type_from_data` 的 `links` | 1–3 |
+| 3 | **从数据长出类型**：每份数据长出一个类型。名字用英文小写（`influencer`），标题用业务话（「达人」）。看结果里每个判断的依据：属性类型、用什么区分每一条（主键）、哪些是个人信息、事件还是长期存在的东西。拿不准的用选择题问；要改名、跳过列、换主键就带 `columns` / `primaryKey` 再调一次。说明是初稿，按业务改写（「达人现在有多少粉丝，看影响力用」）；`changes` 原样交给 `save_ontology`（改写时丢了 `titleProperty`、`primaryKey` 等会按提议补上，但别删字段） | `propose_type_from_data` | 每个类型 0–2 |
+| 4 | **找关系**：`propose_type_from_data` 会拿新数据的每一列去对已有类型的主键，覆盖率 ≥ 50% 才提关系（`links[].coverage`）。告诉用户「合作记录里 6 行有 5 行能对上达人名单」，对不上的写清会归到「未关联」。顺序上先长出「一」的那边（达人），再长出「多」的那边（合作）；反过来时再调一次前一个 | `propose_type_from_data` 的 `links` | 1–3 |
 | — | **保存、发布、导入**：把 `changes` **原样**交给 `save_ontology`（用户确认）。有个人信息的类型要工作空间所有者在本体页「待处理」里同意保存；助手提的必须评审的条目要通过；发布由用户在本体页点。用户说发布好了 → `get_ontology` 的 `pendingImports` 给出导入参数 → `preview_import` → `import_objects`，用原来的文件，**不要让用户重新上传** | `save_ontology`、`get_ontology`、`preview_import`、`import_objects` | 1–2 |
-| 6 | **定指标**：从第 1 步的问题推导（「各平台达人的单次互动成本」→ 合作费用 ÷ 互动数，按达人的平台分组）。先写度量（`sum` 某个数字属性，`time` 用事件的时间属性），再写指标（`ratio` / `simple`），维度写成「关系那头的类型.属性」（`influencer.platform`）。口径有几种合理算法时，每种都用 `preview_metric` 在有数据的期间算出来，出选择题 | `preview_metric` → `ask_user` → `save_ontology` | 2–6 |
-| 8 | **基准问题**：用第 1 步的问题和指标写 5–15 道，每道写清用到的类型和指标 | `save_benchmark_questions` | 1 |
-| 9–10 | **检查、确认卡、发布**：`run_ontology_checks` → 把新指标用 `save_ontology` 提交 → 用户在「待处理」通过并发布 | `run_ontology_checks`、`save_ontology` | 1–2 |
+| 5 | **定指标**（数据先导入，才算得出数）：从第 1 步的问题推导（「各平台达人的单次互动成本」→ 合作费用 ÷ 互动数）。先写度量（`on` 写类型名，`property` 只写属性名，`time` 用事件的时间属性），再写指标（`ratio` / `simple`）。维度**同时**写关系那头的类型本身和它的属性（`["influencer", "influencer.platform"]`）：按单个达人拆才答得了「哪个达人最贵」。口径有几种合理算法、要不要排除测试单这类，每种都用 `preview_metric` 在有数据的期间算出来，出选择题让用户定 | `preview_metric` → `ask_user` → `save_ontology` | 2–6 |
+| 6 | **基准问题**：用第 1 步的问题和指标写 5–15 道，每道的 `types` / `metrics` 写名字；先用一张多选勾选清单让用户整批勾选（`references/questions.md`），再保存 | `ask_user` → `save_benchmark_questions` | 1 |
+| 7 | **检查、确认卡、发布**：`run_ontology_checks` → 把新指标用 `save_ontology` 提交 → 用户在「待处理」通过并发布 | `run_ontology_checks`、`save_ontology` | 1–2 |
 
 ### 数据从哪来
 
@@ -86,7 +87,7 @@ metadata:
 | 5 | **关系与身份**：每条跨平台的关系算覆盖率；低于 50% 的写出原因和可以直接粘贴的修复写法 | `score_links` | 3–6 |
 | 6 | **口径**：按映射包的决定项（收入基数、退款、测试单、新客定义、报表时区、币种、Meta 转化口径……）出选择题，每个选项用 `preview_metric` 算出数字，推荐项对齐周报 | `preview_metric` → `ask_user` → `save_ontology` | 6–10 |
 | 7 | **营销活动划分**：从活动名归纳命名规律，提议分组**规则**（「`2611_` 开头的 14 个活动 → 双 11」），不逐条分配 | `ask_user` → `save_ontology` | 1–2 |
-| 8 | **基准问题**：从周报列、第 1 步的问题和模板默认问题写 10–20 道，每道写清要用的指标；用户整批勾选删改 | `save_benchmark_questions` | 1 |
+| 8 | **基准问题**：从周报列、第 1 步的问题和模板默认问题写 10–20 道，每道写清要用的指标（写名字）；用一张多选勾选清单（2–20 项，`default` 是推荐保留的那些，见 `references/questions.md`）让用户整批勾选，再保存 | `ask_user` → `save_benchmark_questions` | 1 |
 | 9 | **检查与对账**：结构、说明、基准问题可答率（共享核心 ≥ 80%）、和平台后台对账（花费 ±1%、订单 ±2%）；没过的回到对应步骤 | `run_ontology_checks`、`reconcile_totals` | 0–1 |
 | 10 | **提交评审**：`save_ontology` 的确认卡 → 发起评审 → 有权限的人发布 | `save_ontology`、`start_review` | 2 |
 
@@ -135,11 +136,11 @@ metadata:
 - `apply_platform_pack { platform, integration?, settings? }`：返回变更集 `changes`（不写入）、`problems`、`pitfalls`（向用户解释时用业务话转述）、`decisions`（第 6 步要问的决定项）。用 `save_ontology` 提交。
 - `read_weekly_report { file }` → `propose_mapping { file, columns }`：「周报 8 列中 7 列对上」；数字对不上的列是第 6 步口径题的依据。
 - `score_links { a, b, field, platform }`：覆盖率与修复写法；是一页样本的估计，告诉用户。
-- `preview_metric { metric, period, measures? }`：给选择题的每个选项算数；`metric` 可以传还没写进草稿的指标定义。
+- `preview_metric { metric, period, measures? }`：给选择题的每个选项算数；`metric` 可以传还没写进草稿的指标定义，度量放进 `measures` 或直接写在 `numerator` / `denominator` / `measure` 里。选项里的数字只能来自它，不要用 bash 读文件手算。
 - `reconcile_totals { period? }`：第 9 步；超出容差时共享核心不能发布，按 `notes` 找原因（时区、币种、测试单、退款），回到第 6 步。
 - `run_ontology_checks`：第 9 步；把返回的 `card` 原样 `show_card` 给用户，没过的条目写了回到第几步。
-- `save_benchmark_questions`：第 8 步；题目写营销人员的原话，写法见 `references/capability-questions.md`。
-- `update_build_progress { step, decisions }`：见上。
+- `save_benchmark_questions`：第 8 步（从零搭建第 6 步）；题目写营销人员的原话，`types` / `metrics` 写名字（写了标题也认，对不上会当场退回），写法见 `references/capability-questions.md`、`references/definitions.md`。
+- `update_build_progress { step, path?, decisions }`：见上；从零搭建写 `path: "scratch"`，换了路进度会清零。
 - `propose_type_from_data { file | integration + action, name, title, columns?, primaryKey?, linkTo?, ontology? }`：没有模板时从数据长出类型（见「从零搭建」）。只读、不用确认；结果里的 `changes` 原样交给 `save_ontology`，样本值只在对话里看。
 - `save_ontology { target?, changes, summary? }`：把变更集写进草稿（要用户确认）。确认卡就是「本体变更清单」：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，标「必须评审」「会自动应用」「需要所有者同意」；用户可以逐条取消、改名称和说明。每条带上 `reason`（一句业务话）和 `evidence`（`profile` 画像、`coverage` 覆盖率、`reportColumn` 周报列、`preview` 预览数字），评审人靠它们判断。**缺业务说明会被拒绝**，按拒绝原因补好再提交。`target` 是场景时，改共享核心的条目会自动拆成核心变更。只新增、不改口径的条目在本体已发布时会自动应用。
 - `create_scenario { name, slug, description, uses }`：新建场景（要确认），之后 `save_ontology` 的 `target` 用返回的 id。
@@ -152,4 +153,5 @@ metadata:
 - `references/packs.md`：四个平台映射包的已知陷阱，怎么用业务话向用户解释。
 - `references/questions.md`：选择题的写法与例子（收入基数三选一带数字）。
 - `references/capability-questions.md`：基准问题的写法。
+- `references/definitions.md`：度量、指标（含维度）、约束、基准问题引用的完整正确写法。
 - `references/scratch.md`：没有模板时，各类场景（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM）常见的对象、关系和指标，以及「达人营销」的完整例子。

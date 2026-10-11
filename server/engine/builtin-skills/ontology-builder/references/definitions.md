@@ -1,0 +1,58 @@
+# 度量、指标、约束、基准问题的完整写法
+
+`save_ontology` 在出确认卡之前会跑和发布检查同一套结构校验：缺字段、引用写错、维度对不上，都会带改法退回（没写进草稿，用户也没看到确认卡）。照下面的完整例子写，一次就能过。引用一律写**名字**（`name`，英文小写），不写标题（「达人」）。
+
+## 度量（kind: "measure"）
+
+```json
+{ "op": "add", "kind": "measure", "name": "collab_cost",
+  "value": { "name": "collab_cost", "on": "collaboration", "agg": "sum", "property": "cost", "time": "publish_date", "title": "合作费用" } }
+```
+
+- `on`：作用于哪个类型（类型名）。**必填**。
+- `property`：只写属性名（`"cost"`），不写成 `"collaboration.cost"`。`agg` 是 `count` 时可以不写。
+- `agg`：`sum` / `count` / `count_distinct` / `avg` / `min` / `max`。
+- `time`：按哪个日期属性切「上个月」；不写时用类型的时间属性。
+- `filter`（可选）：只算一部分，例如排除测试单 `"!(influencer_name in ['路人甲', '小白测试号'])"`。**排除哪些是业务决定，先用选择题问用户**，不要自己定。
+
+## 指标（kind: "metric"）
+
+```json
+{ "op": "add", "kind": "metric", "name": "cost_per_engagement",
+  "value": { "name": "cost_per_engagement", "title": "单次互动成本", "description": "合作费用 ÷ 互动数，回答「哪个平台、哪个达人花得值」。",
+    "type": "ratio", "numerator": "collab_cost", "denominator": "collab_engagements",
+    "dimensions": ["influencer", "influencer.platform", "campaign"], "grains": ["day", "week", "month"],
+    "timezone": "Asia/Shanghai", "currency": "CNY", "perspective": "ours", "format": "currency" } }
+```
+
+- `type`：`simple`（写 `measure`）/ `ratio`（写 `numerator`、`denominator`）/ `derived`（写 `expr`，只引用指标名）。分子分母的度量要么草稿里已有，要么放进**同一批** changes。
+- `dimensions`：能按什么拆。本类型的属性名（`campaign`），或一跳关系那头的类型（`influencer`，按单个达人拆）和「类型.属性」（`influencer.platform`）。**有关系时把对方类型本身也加上**，否则答不了「哪个达人最贵」。不拆写 `[]`。
+- `timezone` / `currency` 不写时按本体设置补上。
+
+## 约束（kind: "constraint"）
+
+约束是**写入数据时必须成立的检查**，不是筛选规则：
+
+```json
+{ "op": "add", "kind": "constraint", "name": "cost_not_negative",
+  "value": { "name": "cost_not_negative", "on": "collaboration", "check": "cost >= 0", "severity": "error", "message": "合作费用不能是负数", "description": "录入合作记录时费用不能是负数，防止填错。" } }
+```
+
+- 只有这几个字段：`name`、`on`、`check`（表达式）、`severity`（`error` 拒绝写入 / `warn` 只提醒）、`message`、`description`。
+- `type: "exclusion"`、`target`、`condition` 这类写法不支持，会被拒绝。要在指标里排除测试单，用度量的 `filter`（见上）。
+
+## 基准问题（save_benchmark_questions）
+
+```json
+{ "questions": [
+  { "input": "上个月各平台达人的单次互动成本", "types": ["collaboration", "influencer"], "metrics": ["cost_per_engagement"] },
+  { "input": "哪个达人最贵", "types": ["influencer"], "metrics": ["cost_per_engagement"] }
+] }
+```
+
+- `types` / `metrics` 写名字；写了标题也认（会换成名字），对不上的当场退回并列出现有的名字。
+- 先让用户整批勾选（见 `questions.md` 的「勾选清单」），再保存。
+
+## 选项里的数字
+
+选择题每个选项的数字都用 `preview_metric` 算：还没写进草稿的度量可以放进 `measures`，或直接写在指标的 `numerator` / `denominator` / `measure` 里（`{ "on": "collaboration", "agg": "sum", "property": "cost", "title": "合作费用" }`）。从文件长出的类型要先发布、导入（`pendingImports`）才算得出数；**不要用 bash 读文件手算**。

@@ -12,7 +12,6 @@ import { notificationTarget, notificationText } from "../src/app/notifications.t
 import { settingsSections, PLATFORM_LABEL, paneLabel } from "../src/features/settings/nav.ts";
 import { formatCredits, formatMoney } from "../src/features/billing/format.ts";
 import { billingErrorOf } from "../src/features/billing/useUpgradePrompt.ts";
-import { planDef } from "../shared/billing/plans.ts";
 
 const BILLING_AUDIT = [
   "billing.plan.change", "billing.plan.schedule", "billing.subscription.cancel", "billing.subscription.renew", "billing.subscription.admin_update",
@@ -116,16 +115,8 @@ test("默认套餐：KUMI_BILLING_DEFAULT_PLAN 优先；未设置时生产 → t
   }
 });
 
-test("服务端桩：entitlements 返回 internal 权益、canStart 放行（批 1 之前不影响任何现有行为）", async () => {
-  const { entitlements } = await import("../server/billing/subscriptions.ts");
+// entitlements 与价目读侧已由 B4 实现（读库）：没有订阅行时默认 internal、价目按库里的版本，见 tests/billing-entitlements.test.ts
+test("服务端桩：canStart 放行（批 1 之前不影响任何现有行为）", async () => {
   const { canStart } = await import("../server/billing/credits.ts");
-  assert.deepEqual(await entitlements("ws_any"), planDef("internal").entitlements);
   await canStart({ workspaceId: "ws_any", userId: "u", role: "member" }, { managed: true, tier: "flagship", sandbox: true });
-});
-
-test("价目桩：读侧返回代码默认（当前版本、默认积分包按币种过滤）", async () => {
-  const { loadCatalog, planAt, creditPacks } = await import("../server/billing/catalog.ts");
-  assert.equal((await loadCatalog()).currentPlan.pro, "2026-10");
-  assert.deepEqual(await planAt("internal"), planDef("internal"));
-  assert.deepEqual((await creditPacks("JPY")).map((p) => p.prices.JPY), [9_800, 88_000]);
 });

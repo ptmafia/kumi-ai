@@ -22,6 +22,7 @@ import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetD
 import { validTimezone } from "../../shared/ontology/validate.ts";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
+import { requireEntitlement } from "../billing/subscriptions.ts";
 
 export const CORE_REF = "core";
 export const CORE_SLUG = "core";
@@ -406,6 +407,8 @@ export async function createScenario(ctx: Context, input: ScenarioInput, locale:
   const name = input.name.trim();
   if (!name) fail(400, "名称不能为空");
   if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
+  // 场景数按套餐（计费 B4）：到了上限 402 plan_required；回收站里的不算，已有的照常使用
+  await requireEntitlement(ctx, "ontologyScenarios", () => liveScenarios(ctx.workspaceId));
   const uses = [...new Set(input.uses ?? [])];
   if (uses.length) {
     const core = await ensureCore(ctx, locale);

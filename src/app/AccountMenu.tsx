@@ -19,6 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -216,25 +217,28 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
         </DropdownMenuContent>
       </DropdownMenu>
       <AccountDialog user={user} open={account} onClose={() => setAccount(false)} />
-      <NewWorkspaceDialog open={creating} onClose={() => setCreating(false)} refresh={refresh} />
+      <NewWorkspaceDialog open={creating} onClose={() => setCreating(false)} refresh={refresh} platformAdmin={!!data.isPlatformAdmin} />
     </>
   );
 }
 
 /** 新建工作空间（从账号菜单的工作空间子菜单打开） */
-function NewWorkspaceDialog({ open, onClose, refresh }: { open: boolean; onClose: () => void; refresh: () => Promise<void> }) {
+function NewWorkspaceDialog({ open, onClose, refresh, platformAdmin }: { open: boolean; onClose: () => void; refresh: () => Promise<void>; platformAdmin: boolean }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  // 平台管理员可以把新工作空间直接放进「内部」套餐（计费 B4）；其他人看不到这一项，服务端也会忽略
+  const [internal, setInternal] = useState(false);
   const close = () => {
     // 关掉时清空名称，下次打开是空的（M0 报告遗留第 9 条）
     onClose();
     setName("");
+    setInternal(false);
   };
   const createWorkspace = async () => {
     setBusy(true);
     const from = location.hash;
     try {
-      const w = await post("/workspaces", { name });
+      const w = await post("/workspaces", { name, ...(platformAdmin && internal ? { plan: "internal" } : {}) });
       setWorkspace(w.id);
       await refresh();
       if (location.hash === from) replaceRoute({ name: "home" });
@@ -263,6 +267,12 @@ function NewWorkspaceDialog({ open, onClose, refresh }: { open: boolean; onClose
         >
           <DialogBody>
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("工作空间名称")} aria-label={t("工作空间名称")} autoFocus />
+            {platformAdmin && (
+              <label className="mt-3 flex items-start gap-2 text-ui text-ink-2">
+                <Checkbox className="mt-0.5" checked={internal} onCheckedChange={(v) => setInternal(!!v)} />
+                {t("使用内部套餐：不计费、不设限（只有平台管理员能选）")}
+              </label>
+            )}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" disabled={busy} onClick={close}>

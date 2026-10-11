@@ -12,6 +12,7 @@ import { z } from "zod";
 import { isUniqueViolation, repo } from "./db/data-source.ts";
 import { Invites, Memberships, Users, Workspaces, type InviteRow } from "./db/entities.ts";
 import { audit, fail, hashPassword, id, now, requireOwner, sha, transaction, type Context } from "./store";
+import { checkEditorSeat, checkMemberSlot } from "./billing/limits.ts";
 
 export const INVITE_TTL_MS = 7 * 24 * 3600 * 1000;
 const emailSchema = z.string().trim().email().max(200).transform((s) => s.toLowerCase());
@@ -30,6 +31,8 @@ export async function createInvite(
   const role = roleSchema.parse(input.role);
   const existing = await repo(Users).findOne({ where: { email }, select: { id: true } });
   if (existing && (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: existing.id }))) fail(409, "这个用户已经是成员");
+  // 套餐（计费 B4，设计 6.4）：邀请编辑者占一个编辑者席位，邀请成员 / 查看者占一个成员名额；同一邮箱的旧邀请会作废，不重复算
+  await checkSeatFor(ctx.workspaceId, role, email);
   const token = randomBytes(24).toString("base64url");
   const row: InviteRow = {
     id: id("inv"),
@@ -131,6 +134,8 @@ export async function acceptInvite(
     userId = id("usr");
     created = true;
   }
+  // 邀请之后可能降级了：接受前按当前套餐再查一次席位 / 成员名额（这条邀请本身不重复算）
+  if (!(await repo(Memberships).existsBy({ workspaceId: row.workspaceId, userId }))) await checkSeatFor(row.workspaceId, row.role, row.email);
   // 建号、占用邀请、加成员在同一个事务里：并发撤销 / 并发接受时不会留下没有成员关系的孤儿账号（终审 M22）
   await transaction(async () => {
     if (created) {
@@ -149,6 +154,12 @@ export async function acceptInvite(
   });
   await audit({ workspaceId: row.workspaceId, userId, role: row.role as Context["role"] }, "member.join", userId, { inviteId: row.id, role: row.role });
   return { userId, workspaceId: row.workspaceId, created };
+}
+
+/** 加一个这个角色的人之前的套餐检查：编辑者看席位，成员 / 查看者看成员上限（计费 B4） */
+async function checkSeatFor(workspaceId: string, role: string, email: string): Promise<void> {
+  if (role === "editor") await checkEditorSeat(workspaceId, { exceptEmail: email });
+  else await checkMemberSlot(workspaceId, { exceptEmail: email });
 }
 
 /** 撤销某个空间里发给这些邮箱的待接受邀请（成员被移除等场景用）。 */

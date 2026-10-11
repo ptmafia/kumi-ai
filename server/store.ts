@@ -290,12 +290,21 @@ export async function addResource(
         return createAsset(ctx, "integration", name, data, { secret: secret || undefined, ...o });
       }),
     );
-  const a = await createAsset(ctx, assetKindFor(kind as WireKind, data), name, data, { secret: secret || undefined, ...o });
+  const assetKind = assetKindFor(kind as WireKind, data);
+  // 新应用按套餐的应用数（计费 B4）：到了上限 402 plan_required；发布前 planAppPublish 已先查过一次，这里兜底
+  if (assetKind === "app") await requireAppSlot(ctx);
+  const a = await createAsset(ctx, assetKind, name, data, { secret: secret || undefined, ...o });
   return toResource(a);
 }
 /**
  * 系统集成的 slug 在工作空间内唯一（应用按 slug 调用、Agent 工具名里也有它）：调用方先锁工作空间行（lockTree），
  * 再按列表摘要里的 slug 查重——查重与写入在同一事务、同一把锁下，并发新建同名的只有一个成功（sqlite 的事务本身串行）。
+/** 再新建一个应用前的套餐检查（计费 B4）：apps 到了上限 → 402 plan_required。只拦新建，已有应用照常更新 */
+export async function requireAppSlot(ctx: Context): Promise<void> {
+  const { requireEntitlement } = await import("./billing/subscriptions.ts");
+  const { appCount } = await import("./billing/limits.ts");
+  await requireEntitlement(ctx, "apps", () => appCount(ctx.workspaceId));
+}
  * 不看权限：别人私有目录里的同名集成同样算占用。
  */
 async function assertSlugFree(ctx: Context, slug: unknown, selfId: string | null) {
@@ -772,6 +781,8 @@ export async function createApiKey(
     hash: sha(secret),
     role,
     agentIds: JSON.stringify(agentIds),
+  // 套餐不含 API Key（免费版、入门版、客户工作空间）→ 402 plan_required；已有的 Key 照常使用（计费 B4）
+  await (await import("./billing/subscriptions.ts")).requireEntitlement(ctx, "apiKeys");
     createdAt: now(),
     lastUsedAt: null,
     expiresAt,

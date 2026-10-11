@@ -2,17 +2,17 @@
 // 键值存储：表名为空串的那张表（结构化数据表见 server/engine/tables/，docs/superpowers/specs/2026-10-09-app-tables-design.md）。
 // 每个 (应用, 工作空间, 用户) 一张表：个人数据表归这个用户、默认私有；userId 为空串是空间共享表，全体成员可编辑。
 // 表在第一次写入时建成资产（出现在资产库里，可以分享、删除）；行在 table_rows。
-// 值是 JSON；单值 ≤ 256 KB，每个 (应用, 空间) 所有表合计 ≤ APP_DATA_MAX_BYTES（默认 20 MB）。
+// 值是 JSON；单值 ≤ 256 KB，每个 (应用, 空间) 所有表合计 ≤ 套餐的应用数据上限（与 APP_DATA_MAX_BYTES 取小，默认 20 MB）。
 import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
 import { Assets, AssetTables, TableRows } from "../../db/entities.ts";
 import { fail, now, transaction, type Context } from "../../store";
 import { createAsset, workspaceOwner } from "../../assets/repo";
 import { deletePaths } from "../../assets/paths";
-import { refreshSummary } from "../tables/store";
+import { envTotalMax, refreshSummary } from "../tables/store";
+import { planLimitError, quotaOf } from "../../billing/limits.ts";
 
 const VALUE_MAX = 256 * 1024;
-const totalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
 export const APP_DATA_KEY_MAX = 200;
 
 /** 一张表的定位：应用、空间、用户（空串 = 共享表）；ctx 与应用名用于第一次写入时建表资产 */
@@ -73,7 +73,9 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
   if (value === undefined) fail(400, "value 不能为空；删除请用 delete");
   const text = JSON.stringify(value);
   const size = Buffer.byteLength(text);
-  const limit = totalMax();
+  // 总量上限按套餐（计费 B4）：套餐值与 APP_DATA_MAX_BYTES 取小，来自套餐时到了 402 plan_required
+  const q = await quotaOf(w.workspaceId, "appDataBytes", envTotalMax());
+  const limit = q.limit;
   if (size > Math.min(VALUE_MAX, limit)) fail(413, "单个值不能超过 {kb} KB", { kb: Math.round(Math.min(VALUE_MAX, limit) / 1024) });
   const tableId = await ensureTable(w);
   // 配额用 SUM 在库里算（不把全部行读进来）；整段放进事务：sqlite 下串行，pg/mysql 下并发最多超出「并发数 × 单值上限」。
@@ -86,7 +88,10 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
         .select("COALESCE(SUM(d.size), 0)", "total")
         .where("d.tableId IN (:...ids) AND NOT (d.tableId = :t AND d.key = :key)", { ids, t: tableId, key })
         .getRawOne<{ total: string | number }>();
-      if (Number(row?.total ?? 0) + size > limit) fail(413, "应用数据总量超过上限（{mb} MB）", { mb: Math.round(limit / 1024 / 1024) || 1 });
+      if (Number(row?.total ?? 0) + size > limit) {
+        if (q.fromPlan) throw await planLimitError(w.workspaceId, "appDataBytes", { limit, used: Number(row?.total ?? 0) });
+        fail(413, "应用数据总量超过上限（{mb} MB）", { mb: Math.round(limit / 1024 / 1024) || 1 });
+      }
       const updated = await repo(TableRows).update({ tableId, key }, { value: text, size, updatedAt: now(), updatedBy: w.ctx?.userId ?? "" });
       if (!updated.affected) await repo(TableRows).insert({ tableId, key, value: text, size, updatedAt: now(), createdAt: now(), createdBy: w.ctx?.userId ?? "", updatedBy: w.ctx?.userId ?? "" });
     });

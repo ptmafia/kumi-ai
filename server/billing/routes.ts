@@ -3,11 +3,17 @@
 // 注意：Stripe webhook（POST /api/billing/stripe/webhook）要读原始请求体、不走登录，由 B5 在鉴权之前单独接。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "../store.ts";
+import { billingStatus } from "./limits.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
 /** parts 是去掉 /api 之后的路径段；处理了返回 true */
-export async function handleBillingApi(_req: IncomingMessage, _res: ServerResponse, _ctx: Context, _parts: string[], _method: string, _url: URL, _h: Helpers): Promise<boolean> {
+export async function handleBillingApi(_req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, _url: URL, h: Helpers): Promise<boolean> {
+  // GET /api/billing/status（B4）：账号菜单那一行，所有角色可读 { plan, status, trialEndsAt, available }
+  if (method === "GET" && parts[0] === "billing" && parts[1] === "status" && parts.length === 2) {
+    h.send(res, await billingStatus(ctx));
+    return true;
+  }
   return false;
 }
 

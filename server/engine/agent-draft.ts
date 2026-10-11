@@ -21,9 +21,11 @@
 import { todaySection } from "./language-reminder";
 import { Type } from "typebox";
 import { z } from "zod";
+import { MoreThan } from "typeorm";
 import type { Tool } from "@earendil-works/pi-ai";
 import { repo } from "../db/data-source.ts";
-import { Workspaces } from "../db/entities.ts";
+import { UsageEvents, Workspaces } from "../db/entities.ts";
+import { requireEntitlement } from "../billing/subscriptions.ts";
 import { audit, fail, id, now, resources, resourceSecret, type Context } from "../store";
 import { modelFor, streamOptionsFor } from "../runtime";
 import { meteredStream } from "../billing/meter.ts";
@@ -87,6 +89,15 @@ function take(key: string, max: number, ms: number): boolean {
   return true;
 }
 export const resetDraftLimits = () => windows.clear();
+
+/**
+ * 最近 24 小时的起草次数（计费 B4）：usage_events 里 source = draft 的行。一次起草最多调 3 次模型，同一次起草的行 sourceRef 相同，
+ * 按 sourceRef 去重（没有 sourceRef 的行各算一次）。
+ */
+async function draftsToday(workspaceId: string): Promise<number> {
+  const rows = await repo(UsageEvents).find({ where: { workspaceId, source: "draft", at: MoreThan(Date.now() - 24 * 3600_000) }, select: { id: true, sourceRef: true } });
+  return new Set(rows.map((r) => r.sourceRef || r.id)).size;
+}
 
 // ---- 能力目录
 const KIND_PREFIX: Record<CapabilityKind, string> = { skill: "S", tool: "T", mcp: "M", integration: "I", ontology: "O", agent: "A", builtin: "B" };
@@ -864,6 +875,8 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   if (!provider) fail(409, "工作空间还没有可用的模型，没法起草。先添加模型，或手动填写", undefined, { code: "no_model" });
   const limits = draftLimits();
   if (!take(`u:${ctx.workspaceId}:${ctx.userId}`, limits.perMinute, 60_000)) fail(429, "起草太频繁，请稍后重试");
+  // 每天次数按套餐（计费 B4）：最近 24 小时的起草用量（usage_events，多实例一致）到了 draftsPerDay → 402；「内部」套餐不按套餐计
+  await requireEntitlement(ctx, "draftsPerDay", () => draftsToday(ctx.workspaceId));
   if (!take(`w:${ctx.workspaceId}`, limits.perDay, 24 * 3600_000)) fail(429, "这个工作空间今天的起草次数已用完，明天再试，或手动填写");
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider!.id);
   if (!apiKey && provider!.data.protocol !== "builtin") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");

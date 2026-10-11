@@ -1,7 +1,8 @@
 import { defaultAgent } from "../shared/types";
 import { id, now, transaction, addResource, type Context } from "./store";
 import { repo } from "./db/data-source.ts";
-import { Workspaces, Memberships } from "./db/entities.ts";
+import { Workspaces, Memberships, Users } from "./db/entities.ts";
+import { createInitialSubscription } from "./billing/subscriptions.ts";
 import { importSkill } from "./skills";
 import { translate, type Locale } from "../shared/i18n/index.ts";
 import { EXAMPLE_AGENT, EXAMPLE_SKILL_DESCRIPTION, EXAMPLE_TOOLS } from "../shared/example-content.ts";
@@ -84,19 +85,25 @@ export async function createWorkspace(
   locale: Locale = "zh",
   withExample = true,
 ) {
+  /** plan = "internal"：平台管理员建的工作空间直接进「内部」套餐（不是平台管理员时忽略，计费 B4） */
+  o: { plan?: "internal" } = {},
   const tr = (s: string) => translate(locale, s);
   const wid = id("ws"),
     ctx: Context = { workspaceId: wid, userId, role: "owner" };
   await transaction(async () => {
     await repo(Workspaces).insert({
+    const createdAt = now();
       id: wid,
       name,
-      createdAt: now(),
+      createdAt,
       settings: "{}",
       secret: null,
     });
     await repo(Memberships).insert({ workspaceId: wid, userId, role: "owner" });
   });
+    // 订阅与余额（计费 B4）：按 KUMI_BILLING_DEFAULT_PLAN（非生产默认「内部」）
+    const user = await repo(Users).findOne({ where: { id: userId }, select: { id: true, email: true } });
+    await createInitialSubscription(null, { id: wid, createdAt }, { id: userId, email: user?.email ?? "" }, locale, o);
   if (withExample) {
     const skill = await importSkill(ctx, "SKILL.md", Buffer.from(EXAMPLE_SKILL[locale]));
     const metrics = await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.metrics_demo.name), {

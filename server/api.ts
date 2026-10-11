@@ -606,10 +606,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // API Key 不能建工作空间（先校验 Key：无效的回 401，有效的回 403）
       if (viaApiKey) requireInteractive(await requestContext(req));
       const body = parse(
-        z.object({ name: z.string().trim().min(1).max(60) }),
+        // plan: "internal"（计费 B4）：平台管理员建的工作空间直接进「内部」套餐；不是平台管理员时忽略
+        z.object({ name: z.string().trim().min(1).max(60), plan: z.literal("internal").optional() }),
         await json(req, 5000),
       );
-      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req))), 201);
+      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, body.plan ? { plan: body.plan } : {})), 201);
     }
     const ctx = await requestContext(req);
     if (parts[0] === "apps" || parts[0] === "store") {

@@ -92,5 +92,21 @@ const dict: Record<string, string> = {
   "有效期（天）要写成正整数": "Validity (days) must be a positive integer",
   "至少给一个币种的价格": "Give a price in at least one currency",
   "{currency} 的价格要写成正整数（最小货币单位）": "The {currency} price must be a positive integer in the smallest currency unit",
+  // Plan limits & seats (B4: server/billing/limits.ts; new-workspace dialog)
+  "{plan}最多 {limit} 个应用：现有的照常使用，要新建请升级套餐": "The {plan} plan allows up to {limit} apps. Existing apps keep working; upgrade to create more",
+  "{plan}最多 {limit} 个场景本体：现有的照常使用，要新建请升级套餐": "The {plan} plan allows up to {limit} scenario ontologies. Existing ones keep working; upgrade to create more",
+  "{plan}不含评估：升级套餐后可以发起评估": "The {plan} plan doesn't include evals. Upgrade to run evals",
+  "{plan}不含 API Key：升级套餐后可以创建": "The {plan} plan doesn't include API keys. Upgrade to create one",
+  "{plan}每天最多起草 {limit} 次，今天的已用完：明天再试、手动填写，或升级套餐": "The {plan} plan allows {limit} drafts a day and today's are used up. Try again tomorrow, fill it in yourself, or upgrade",
+  "{plan}最多 {limit} 位成员和查看者：要邀请更多人，请升级套餐": "The {plan} plan allows up to {limit} members and viewers. Upgrade to invite more people",
+  "{plan}最多 {limit} 位编辑者（含所有者）：要增加编辑者，请升级套餐": "The {plan} plan allows up to {limit} editors (including owners). Upgrade to add editors",
+  "{plan}最多 {limit} 个本体实例：现有的照常使用，要新增请升级套餐": "The {plan} plan allows up to {limit} ontology objects. Existing ones keep working; upgrade to add more",
+  "{plan}最多 {limit} 条本体关系：现有的照常使用，要新增请升级套餐": "The {plan} plan allows up to {limit} ontology links. Existing ones keep working; upgrade to add more",
+  "{plan}每张表最多 {limit} 行：要新增行，请升级套餐": "The {plan} plan allows up to {limit} rows per table. Upgrade to add more rows",
+  "{plan}的应用数据最多 {mb} MB：要写入更多，请升级套餐": "The {plan} plan allows up to {mb} MB of app data. Upgrade to store more",
+  "{plan}不含这项功能：升级套餐后可用": "The {plan} plan doesn't include this feature. Upgrade to use it",
+  "编辑者席位已用完（{used} / {limit}）：要增加编辑者，先加一个席位": "All editor seats are in use ({used} / {limit}). Add a seat to add another editor",
+  "编辑者席位已用完（{used} / {limit}）：请联系我们增加席位": "All editor seats are in use ({used} / {limit}). Contact us to add seats",
+  "使用内部套餐：不计费、不设限（只有平台管理员能选）": "Use the Internal plan: no billing, no limits (platform admins only)",
 };
 export default dict;

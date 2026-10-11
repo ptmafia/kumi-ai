@@ -5,6 +5,7 @@
 import { repo } from "./db/data-source.ts";
 import { Memberships, Workspaces } from "./db/entities.ts";
 import { fail, requireOwner, transaction, type Context } from "./store";
+import { checkEditorSeat, checkMemberSlot } from "./billing/limits.ts";
 import { lockTree } from "./assets/paths";
 import { notify } from "./assets/notifications";
 
@@ -27,6 +28,10 @@ export async function changeMemberRole(ctx: Context, userId: string, role: Role)
     const previous = await memberRole(ctx.workspaceId, userId);
     if (previous === role) return { role, previous, changed: false };
     if (previous === "owner" && (await repo(Memberships).countBy({ workspaceId: ctx.workspaceId, role: "owner" })) <= 1) fail(400, "工作空间至少要有一位所有者");
+    // 套餐（计费 B4，设计 6.4）：升为编辑者 / 所有者占一个编辑者席位，降为成员 / 查看者占一个成员名额（免费版最多 5 人）
+    const seat = (r: Role) => r === "owner" || r === "editor";
+    if (seat(role) && !seat(previous)) await checkEditorSeat(ctx.workspaceId);
+    if (!seat(role) && seat(previous)) await checkMemberSlot(ctx.workspaceId);
     await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId }, { role });
     return { role, previous, changed: true };
   });

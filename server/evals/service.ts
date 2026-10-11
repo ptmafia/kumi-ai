@@ -25,6 +25,7 @@ import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
 import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
+import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
 
 /** 用例的 Agent 运行超过每条用例时限：这一条记为出错（不进通过率），汇总里单独算「超时」，不让整个任务失败（shared/eval-ui.ts） */
 export { CASE_TIMEOUT_ERROR };
@@ -360,6 +361,8 @@ export async function createEvalRun(
   b: { kind: "records" | "dataset"; agentId: string; setId?: string; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean } },
 ): Promise<EvalRunRow> {
   requireEdit(ctx);
+  // 套餐不含评估（免费版）→ 402 plan_required（计费 B4）
+  await requireEntitlement(ctx, "evals");
   const agent = await resource(ctx, b.agentId, "agent");
   const judge = await resolveJudge(ctx, b.judge);
   const run: EvalRunRow = {
@@ -801,6 +804,8 @@ export async function getPolicy(ctx: Context, agentId: string): Promise<EvalPoli
 
 export async function savePolicy(ctx: Context, agentId: string, b: { enabled: boolean; samplePercent: number; metrics?: unknown; judge?: Partial<JudgeConfig> }): Promise<EvalPolicy> {
   requireEdit(ctx);
+  // 打开自动评估要套餐含评估（计费 B4）；关掉不拦
+  if (b.enabled) await requireEntitlement(ctx, "evals");
   // 改自动评估策略要能编辑这个 Agent
   const a = await resource(ctx, agentId, "agent");
   if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个 Agent 只有查看权限");
@@ -864,6 +869,8 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
   if (e.status !== "completed" || e.demo) return false;
   const policy = await repo(EvalPolicies).findOne({ where: { agentId: e.agentId, workspaceId: e.workspaceId } });
   if (!policy?.enabled || random() * 100 >= policy.samplePercent) return false;
+  // 降级到不含评估的套餐后，已开的自动评估不再发起新的评估（只拦新建，已有结果照常看）
+  if (!(await entitlements(e.workspaceId)).evals) return false;
   if ((await evalSessionIds(e.workspaceId, [e.sessionId])).size) return false;
   // 运行的用户不是成员（应用、公开链接发起的运行等）：取不到它的记录权限，不评
   if (!(await authorize(e.userId, e.workspaceId).catch(() => null))) return false;

@@ -9,9 +9,16 @@ import { msg, type Params } from "../../../shared/i18n/index.ts";
 import { activeColumns, uniqueConstraints, type StoredSchema, type TableRow, type TableSpec } from "../../../shared/tables.ts";
 import { buildRow, initialSchema, keyFromId, keyOf, newRowKey, planSchema, ROW_MAX_BYTES, schemaHash, slotValues, transformRow, usersOf, type RowProblem, type ValueEnv } from "./schema";
 import { aggregateRaw, countRaw, dialect, queryRaw, tableTarget, type AggregateInput, type QueryInput, type RawRow } from "./query";
+import { planLimitError, quotaOf } from "../../billing/limits.ts";
 
-export const maxRows = () => Math.max(1, Number(process.env.APP_TABLE_MAX_ROWS) || 50_000);
-export const totalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
+// 配额按套餐（计费 B4，设计 5.3）：套餐的 appTableRows / appDataBytes 与环境变量取小；环境变量是「内部」套餐的值与全局上限。
+// 上限来自套餐时到了 402 plan_required，来自环境变量时照旧 413。
+const envMaxRows = () => Math.max(1, Number(process.env.APP_TABLE_MAX_ROWS) || 50_000);
+export const envTotalMax = () => Math.max(1024, Number(process.env.APP_DATA_MAX_BYTES) || 20 * 1024 * 1024);
+/** 这个工作空间每张表的行数上限 */
+export const maxRows = async (workspaceId: string) => (await quotaOf(workspaceId, "appTableRows", envMaxRows())).limit;
+/** 这个工作空间每个应用的数据总量上限（字节） */
+export const totalMax = async (workspaceId: string) => (await quotaOf(workspaceId, "appDataBytes", envTotalMax())).limit;
 export const INSERT_MANY_MAX = 500;
 
 /** 一张已打开（已按 manifest 迁移好）的结构化数据表 */
@@ -401,15 +408,23 @@ async function precheck(h: TableHandle, items: { key: string; slots: Record<stri
 /** 配额：这张表的行数、这个应用在本空间所有表合计的大小 */
 async function checkQuota(h: TableHandle, addRows: number, addBytes: number, exceptKey?: string) {
   if (addRows > 0) {
+    const q = await quotaOf(h.workspaceId, "appTableRows", envMaxRows());
     const n = await repo(TableRows).count({ where: { tableId: h.id } });
-    if (n + addRows > maxRows()) throw new ApiError(413, msg("这张表已经有 {n} 行，达到上限（{max} 行）"), { params: { n, max: maxRows() }, code: "row_limit" });
+    if (n + addRows > q.limit) {
+      if (q.fromPlan) throw await planLimitError(h.workspaceId, "appTableRows", { limit: q.limit, used: n });
+      throw new ApiError(413, msg("这张表已经有 {n} 行，达到上限（{max} 行）"), { params: { n, max: q.limit }, code: "row_limit" });
+    }
   }
   const ids = (await repo(AssetTables).find({ where: { workspaceId: h.workspaceId, appRef: h.appRef }, select: { id: true } })).map((r) => r.id);
   const qb = repo(TableRows).createQueryBuilder("d").select("COALESCE(SUM(d.size), 0)", "total").where("d.tableId IN (:...ids)", { ids: ids.length ? ids : [h.id] });
   if (exceptKey) qb.andWhere("NOT (d.tableId = :t AND d.key = :k)", { t: h.id, k: exceptKey });
   const row = await qb.getRawOne<{ total: string | number }>();
-  const limit = totalMax();
-  if (Number(row?.total ?? 0) + addBytes > limit) throw new ApiError(413, msg("应用数据总量超过上限（{mb} MB）"), { params: { mb: Math.round(limit / 1024 / 1024) || 1 }, code: "quota_exceeded" });
+  const q = await quotaOf(h.workspaceId, "appDataBytes", envTotalMax());
+  const limit = q.limit;
+  if (Number(row?.total ?? 0) + addBytes > limit) {
+    if (q.fromPlan) throw await planLimitError(h.workspaceId, "appDataBytes", { limit, used: Number(row?.total ?? 0) });
+    throw new ApiError(413, msg("应用数据总量超过上限（{mb} MB）"), { params: { mb: Math.round(limit / 1024 / 1024) || 1 }, code: "quota_exceeded" });
+  }
 }
 
 function sized(value: Record<string, unknown>): { text: string; size: number } {

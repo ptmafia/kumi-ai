@@ -266,7 +266,7 @@ pg/mysql。
 
 | 表 | 内容 | 唯一索引 | 其他索引 |
 |---|---|---|---|
-| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare`）、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload` | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，唯一不以 `workspaceId` 开头的索引 |
+| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare`）、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload` | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，唯一不以 `workspaceId` 开头的索引。另有 `kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@2026-10-11`、`rule_agent:<规则 id>@…`），不会被认领，两天后由定时任务清掉 |
 | `onto_owners` | 平台对象的手动负责人（优先于类型上的 `owner` 规则） | `uq_onto_owners_object (workspaceId, objectId)` | `idx_onto_owners_user (workspaceId, userId)` |
 | `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status (workspaceId, ontologyId, status)`、`idx_onto_rules_creator (workspaceId, createdBy)`、`idx_onto_rules_next (workspaceId, nextCheckAt)` |
 | `onto_rule_states` | 规则 × 对象的进出状态（进入时间、离开时间、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |

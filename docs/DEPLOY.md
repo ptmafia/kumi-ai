@@ -110,6 +110,22 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `PLATFORM_ADMIN_USER_IDS` | 平台管理员的用户 ID（逗号分隔），能进「账号菜单 → 平台管理」 |
 | `APP_INVOKE_PER_MINUTE` / `APP_DATA_MAX_BYTES` / `APP_TOOL_TIMEOUT_MS` | 应用调用 Kumi 的速率、每个应用的数据总量、应用工具超时 |
 
+### 定时任务（多实例）
+
+自动规则的检查、本体的每日任务（检查变化等）、自动规则的每日汇总邮件跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`）。**每个实例都启动定时任务，不用指定「主实例」**：
+
+- 认领是条件更新（`status = 'idle' AND nextRunAt <= now` 才改成 `running` 并写上实例 id），同一个任务同一时刻只会有一个实例在跑；
+- 跑的时候写心跳；实例崩溃 / 被杀后心跳过期（`SCHEDULER_STALE_MS`，默认 3 分钟），别的实例把它放回再跑；连续中断或出错 3 次推迟 1 小时并记 `lastError`；
+- 排空（SIGTERM）后不再认领新的，在途的跑完再关库；5 秒内没跑完就中止并把认领放回，别的实例马上接手；
+- 滚动升级时新旧实例并存：只认领自己登记过的任务种类，新加的种类由新版本实例跑。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SCHEDULER_CONCURRENCY` | 4 | 每个实例同时跑几个定时任务 |
+| `SCHEDULER_STALE_MS` | 180000 | 多久没心跳视为实例失联 |
+| `ONTOLOGY_RULE_CHECKS_PER_DAY` | 200 | 每个工作空间每天最多检查几次（同一查询合并后算一次），超了往后排 1 小时 |
+| `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY` | 20 | 每个工作空间每天最多请 Agent 分析几次（另有每条规则每天 3 次） |
+
 ### 其他调优项
 
 一般不用改，默认值见 `.env.example`。

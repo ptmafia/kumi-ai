@@ -309,11 +309,41 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 - **条件**：P0 表达式加四个只在分群作用域里能用的写法（`shared/ontology/expr.ts`）：`metric('指标'[, '期间'])`（这个对象在这段时间的指标值，期间不写用分群的 `window`，默认最近 7 天）、`daysInRow('指标', '<', 1.5)`（到昨天为止连续满足的天数，只看最近 14 个已经结束的整天）、`me()`（查看的人 / 运行者）、虚拟属性 `owner`（类型配了负责人时，N2 接上取值）。参数必须是字面量（求值前预取，`exprCalls`）。SQL 里 `me()` 编成参数，`metric()` / `daysInRow()` 不能下推。
 - **定义检查**（`validate.ts`）：条件按分群类型的属性、一跳关系、本体里的指标检查；用到的指标要能按分群的类型分组（维度里有这个类型，`segment_metric_dimension`）；不能引用别的分群（`segment_ref`）；名字不和类型、指标重名。发布时写回 `availability`（`publish.ts` 的 `segmentAvailability`）：用到的指标暂不可算，分群也暂不可算，原因沿用指标的。
-- **求值**（`server/ontology/segments.ts` 的 `segmentMembers(ctx, rt, name, { userId, signal?, at? })` → `{ segment, oids, count, truncated, values, sample }`）：纯属性条件在人工维护的类型上编成 SQL（计数 + 前 500 个 id），编不了或是来源类型时在内存里逐个求值（来源类型实时取，最多 1,000 条；一跳关系按关系批量取对端）。用到指标时同一指标、同一期间只算一次 `computeMetric({ groupBy: [分群的类型] })`，按对象取值；看哪些对象 = 有指标数据的对象，超过 500 个时取花费最高的 500 个（`truncated`）。`segmentMembersCached` 是界面用的版本（按查看的人缓存 5 分钟）。`segmentUsage(ctx, ontologyId, name)` 返回有几条自动规则、几个应用在用它（N7 / N8 接上之前恒为 0）。
+- **求值**（`server/ontology/segments.ts` 的 `segmentMembers(ctx, rt, name, { userId, signal?, at? })` → `{ segment, oids, count, truncated, values, sample }`）：纯属性条件在人工维护的类型上编成 SQL（计数 + 前 500 个 id），编不了或是来源类型时在内存里逐个求值（来源类型实时取，最多 1,000 条；一跳关系按关系批量取对端）。用到指标时同一指标、同一期间只算一次 `computeMetric({ groupBy: [分群的类型] })`，按对象取值；看哪些对象 = 有指标数据的对象，超过 500 个时取花费最高的 500 个（`truncated`）。`segmentMembersCached` 是界面用的版本（按查看的人缓存 5 分钟）。`segmentUsage(ctx, ontologyId, name)` 返回有几条自动规则、几个应用在用它（N7 / N8 接上之前恒为 0；规则数可以用 `rules.ts` 的 `rulesUsingSegment`）。
 - **到处能用**：运行时（`runtime.ts`）带 `segments`（全名、所在本体与版本、条件里的指标名与关系名对应到运行时的全名）。Agent：`query_objects { segment }`、`compute_metric { filters: { segment } }`（换成对分群类型的筛选，出处 `provenance.segment`，「来源：」多一段「分群：高潜活动 v2」）、`resolve_entity` 按标题和同义词命中分群（`matchedBy: "segment"`，`_oid` 是 `segment:<名>`）、`describe_ontology` 概览与系统提示词摘要各列每个分群一句话。界面：类型抽屉有分群时多一节「分群」（句子 + 现在 N 个 + 查看）、实例页签筛选栏有分群时多一个下拉（地址带 `segment`，导出也按它）、指标试算可以只算一个分群。
 - **人能看懂**：句子由 `shared/ontology/readable.ts` 的 `segmentSentence(seg, { def, core }, locale?)` 生成（「最近 7 天 ROAS（平台口径）高于 3，并且最近 7 天花费高于 10,000 的广告活动」），认不出的写法回退到说明，再回退到「按条件圈出的{类型}」。句子函数整体从 `src/features/ontology/readable.ts` 挪到了 shared（界面启动时 `setReadableLocale`，服务端用 `inLocale`），界面的引用不变。
 - **一句话 + 一张卡**：Agent / 构建助手用 `propose_ontology_changes` / `save_ontology` 加一条 `kind: "segment"`；确认卡（本体变更清单）上新增的分群写「现在有 4 个：……」（按草稿算，`changesPreview` 的 `segments`），阈值与期间可以改（`segmentKnobs` / `writeKnobs` 写回条件）；改 / 删已有分群写有几条自动规则、几个应用在用它（没人用时不写）。每一条都会直接生效时主按钮是「保存并生效」。
 - **起步模板**：接了广告平台时带「ROAS 连续走低」「本月预算快花完」「未归组的新活动」三个分群（给自动规则的推荐用），不带「高潜活动」。
+
+### 定时任务（P1 N5）
+
+`server/engine/scheduler.ts`：通用定时任务，表 `scheduled_jobs` 一行一个任务（工作空间 + 种类 + 键唯一）。原 P1a 的同步、E2 的改前改后比较以后都用它。
+
+- **登记与建任务**：`registerJobKind(kind, { handler(ctx, job, { now, signal }) → { nextRunAt | null, payload? }, timeoutMs })`（模块加载时登记，`server/ontology/jobs.ts` 汇总本体的，`server/index.ts` 在 `startScheduler()` 之前导入）；`ensureJob(ws, kind, key, nextRunAt, payload?)` 幂等（`INSERT … ON CONFLICT DO NOTHING / INSERT IGNORE`，能在事务里调；已有时空闲任务取较早的时间）；`removeJob`。处理函数的 `ctx` 是工作空间的系统身份，要用某个人的凭据时自己 `authorize`；返回 `nextRunAt: null` 删掉任务（一次性任务）。
+- **认领**：照评估队列——条件更新（`status = 'idle' AND nextRunAt <= now` → `running`、写实例 id 与心跳、`attempts + 1`），影响 0 行就是别的实例抢到了；只认领本实例登记过的种类。跑的时候写心跳；心跳过期（`SCHEDULER_STALE_MS`）的放回 idle，中断或出错到 3 次记 `lastError`、推迟 1 小时、归零；出错不到 3 次 1 分钟后再试；超时（`timeoutMs`）先判失败再中止信号。空闲 30 秒一轮、有活 1 秒一轮，每实例并发 `SCHEDULER_CONCURRENCY`（4）。
+- **停机**：`isDraining()` 时不认领；`startScheduler()` 的返回值在排空开始时调用（停止认领），关库前 `schedulerSettled(5000)` 等在途任务，超时就中止并把本实例的认领放回（别的实例马上接手）。
+- **按天的额度**：`consumeDailyQuota(ws, name, limit)` / `releaseDailyQuota` / `dailyQuotaUsed`：同一张表里 `kind = 'quota'`、`status = 'counter'` 的行（`attempts` 当计数，条件更新 `attempts < limit`，多实例安全），按 UTC 日，两天后清掉。
+- **测试钩子**：`_setSchedulerClock(fn)`（测试时钟）、`_tickSchedulerOnce(now?, { instanceId? })`（跑一轮并等它认领的任务跑完；`instanceId` 模拟别的实例）。
+
+### 自动规则的检查（P1 N5）
+
+自动规则（[P1 设计](superpowers/specs/2026-10-11-ontology-p1-design.md) §4）是挂在本体下的运行时记录（`onto_rules`），不进定义、不出版本。代码：`server/ontology/rules.ts`（服务层 + 检查 + 每日任务注册口）、`rule-mail.ts`（每日汇总邮件）；类型与常量在 `shared/ontology/rules.ts`。
+
+- **服务层**：`createRule(ctx, ontologyRef, draft, { mode, baseline? })`（只通知自己 → 查看者能建；通知别人 / 请 Agent / 动作 → 编辑者；`mode: auto` → 编辑者且动作 `automatable`；`hourly` 只许「今天」的整体指标；分群 / 指标写成运行时全名；带自动执行的 90 天到期；`baseline` 是确认卡上「现在已经符合的」对象，记下不补发，不给时第一次检查只记基线——Q12）、`updateRule`（改了条件清掉状态、重新记基线）、`setRuleStatus`（恢复时清失败次数与原因）、`snoozeRule(ctx, id, days, { self })`（收件人只静默自己 → `snoozes[userId]`；创建者 / 编辑者静默整条 → `snoozed`）、`setRuleFollow`（也提醒我 / 不再提醒我）、`deleteRule`（本体下没规则了删检查任务）、`copyRule`、`takeoverRule`、`renewRule`、`getRule`、`rulesOf`、`rulesUsingSegment`。都写审计 `ontology.rule.*`。建规则时 `ensureJob(ws, "ontology_rules", ontologyId, nextCheckAt)`。
+- **检查**（`ontology_rules` 任务，每个本体一个，`checkDueRules(ctx, ontologyId, now)`，醒来时间 = 最早的 `nextCheckAt` / 静默到期 / 到期，最晚 24 小时一次）：
+  1. 静默到期改回 active；`expiresAt` 到了改 expired 并通知创建者；
+  2. 到点的 active 规则按「同一查询 + 同一创建者」归并，每组用**创建者的凭据**算一次（创建者不同就分开算——不放大权限），每组占一次 `ONTOLOGY_RULE_CHECKS_PER_DAY` 额度（用完了这组往后排 1 小时，运行记录写明）；**全部算完再处理**（冻结命中集合：同一次检查里响应写回的对象不会触发别的规则，下一次照常）；
+  3. 命中：分群用 `segmentMembers(…, { userId: 创建者, at: 本体时区的今天 })`；临时条件（`where` + `type`）拼成不进本体的分群同一套求值；指标的期间按测试时钟解析成日期，`of` 给了就按那个类型逐个比、否则比整体合计（「对象」是 `metric:<指标>`）；有来源报错不当成命中（避免一边失败导致的误报）；`gap` 由 E1 经 `setGapSource` 接上（之前恒为空）；
+  4. 与 `onto_rule_states` 比：进入（不在 → 在）触发，`leave` 规则反之；同一对象 24 小时内只触发一次（`debounced` 计数）；一直在里面不重复；结果被截断时不判「离开」；
+  5. 通知：一次检查的新命中合成一条 `ontology_rule`，按收件人拆开——`owner` 每个对象的负责人各收自己的（`setRuleOwnerResolver`，默认读 `onto_owners`，N2 的 `ownerOf` 接上后换掉；没有负责人 → 创建者），`creator`、`ontology_owner`（本体资产的所有者）、成员 id、`followers`；收件人看不到这个本体（或已不是成员）→ 改给创建者并在运行记录写明；`muted`、`snoozes` 未到期的跳过；同一规则同一收件人 1 小时内还没读的通知合并（照评审回复的写法）。通知数据 `RuleNoticeData`（标题、类型标题、最多 20 个对象），铃铛里写「ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B」，点开去会话（有 Agent 分析 / 准备动作时）或本体概览 `?rules=<规则>`；
+  6. 运行记录 `onto_rule_runs`（每条规则留最近 30 次）：`fired` 是 `RuleRunDetail`（触发的对象与数、防抖数、收件人、说明句子：第一次只记基线、改发给创建者、口径从 vN 起、限流跳过）；审计 `ontology.rule.fire`；
+  7. 响应：`then` 里有 Agent / 动作时交给 `setRuleResponder` 登记的函数（N6），返回的会话、评审单、动作、费用写回运行记录；
+  8. 失败：用到的分群 / 指标没了或暂不可算、创建者已离开 → 立即暂停（`pausedReason.code` = `unavailable` / `member_left`）；平台限流（429）只跳过、不重试、不计失败；其余（缺集成、没授权、缺设置…）记 `failed`，连续 3 次 → `paused`，`pausedReason` 带句子与 P0 数据状态的 `next`（去连接 / 去填写 / 重新授权），通知创建者 `ontology_rule_paused`。
+- **发布后**（`onPublished`，在发布事务里）：用到的分群被删 / 暂不可算、指标被删的规则暂停并写原因；确保这个本体的每日任务在。
+- **成员离开**：`onMemberRemoved(ctx, userId)` 暂停他建的规则、通知本体负责人（可以「接管」），并把他从各规则的关注 / 静音 / 静默里去掉（由成员移除流程经 N2 的 `registerMemberRemoved` 钩子调用）。
+- **Agent 额度**（N6 用）：`takeAgentRun(rule)` 每条规则每天 `limits.agentRunsPerDay`（≤ 3）、每个工作空间每天 `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY`（20），拿不到返回「今天的自动分析次数用完了」；`returnAgentRun` 退回。
+- **每日任务**（`ontology_daily`，每个已发布本体每天 08:30 本体时区；发布时建，本体没了自己删掉）：`registerDailyStep(name, fn(ctx, ontologyId, now))` 按登记顺序跑，一步出错不影响下一步。已登记 `drift`（共享核心以所有者身份跑检查变化）；E1 登记 `gaps`、`benchmark`。
+- **每日汇总邮件**（`ontology_mail_digest`，每个工作空间一个，每天 18:00 核心时区；只在部署配了邮件服务时由建规则顺手建）：当天给每人的 `ontology_rule` 通知合成一封（`memberships.ruleMail = 1` 的人），按收件人的界面语言写，底部「在 Kumi 里关闭邮件」链到 `#/?account=mail`（打开账户菜单，里面有开关；开关只在配了邮件服务、且有通知别人的规则时出现，`bootstrap.ruleMail`，`PATCH /api/me/membership`）。
 
 ### 本体变更清单与评审
 

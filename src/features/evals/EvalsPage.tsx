@@ -27,6 +27,7 @@ import type { AgentQuality, EvalRun, EvalStatus, GoldenSet } from "./types";
 import { Segmented } from "@/components/ui/segmented";
 import { t } from "@/lib/i18n";
 import { EVAL_TAB_SOURCE } from "./tabs";
+import { kumiModelHint } from "@/features/agents/runtime";
 
 const TAB_LABEL = Object.fromEntries(Object.entries(EVAL_TAB_SOURCE).map(([k, v]) => [k, t(v)])) as Record<EvalTab, string>;
 export const KIND_LABEL: Record<EvalRun["kind"], string> = { records: t("运行记录"), dataset: t("评估集"), auto: t("自动评估") };
@@ -100,6 +101,7 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   const [model, setModel] = useState(status.judge?.model ?? "");
   const [minutes, setMinutes] = useState(String(status.caseTimeoutMinutes));
   const [saving, setSaving] = useState(false);
+  const kumiModels = status.providers.find((p) => p.id === providerId)?.models;
   const m = Number(minutes);
   const minutesOk = Number.isInteger(m) && m >= EVAL_CASE_LIMIT_MINUTES.min && m <= EVAL_CASE_LIMIT_MINUTES.max;
   const save = async () => {
@@ -151,10 +153,23 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
                     ))}
                   </SelectContent>
                 </Select>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-caption font-medium text-ink-2">{t("模型名称（留空用连接的默认模型）")}</span>
-                  <Input value={model} maxLength={200} onChange={(e) => setModel(e.target.value)} />
-                </label>
+                {kumiModels ? (
+                  // Kumi 模型（计费 B1）：在可选的托管模型里选，右侧标档位与「一次分析约 X 积分」
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-ink-2">{t("模型")}</span>
+                    <Pick
+                      label={t("模型")}
+                      value={model}
+                      onChange={setModel}
+                      options={kumiModels.map((m) => ({ value: m.id, label: m.label, hint: kumiModelHint(m), disabled: !m.allowed }))}
+                    />
+                  </label>
+                ) : (
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-caption font-medium text-ink-2">{t("模型名称（留空用连接的默认模型）")}</span>
+                    <Input value={model} maxLength={200} onChange={(e) => setModel(e.target.value)} />
+                  </label>
+                )}
                 <label className="flex flex-col gap-1.5">
                   <span className="text-caption font-medium text-ink-2">{t("每条用例时限（分钟）")}</span>
                   <Input

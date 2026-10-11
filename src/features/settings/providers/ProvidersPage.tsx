@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { SettingsHeader } from "../SettingsHeader";
 import { ProviderDrawer } from "./ProviderDrawer";
 import { providerPills, testFailureText, testSuccessText } from "./providerForm";
+import { isKumiProvider } from "@/features/agents/runtime";
+import type { KumiModelOption } from "../../../../shared/billing/models.ts";
 
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms）），与 ConnectionsTab.tsx 一致（F5）。 */
 const DRAWER_EXIT_MS = 180;
@@ -126,7 +128,27 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         />
       ) : (
         <ul aria-label={t("nav::模型连接")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
-          {providers.map((p) => (
+          {/* Kumi 模型（平台托管，计费 B1）排最上面：Key 在平台，没有「测试」「编辑」「删除」，只能设为默认 */}
+          {providers.filter(isKumiProvider).map((p) => {
+            const models = ((p.data as { models?: KumiModelOption[] })?.models ?? []).map((m) => m.label);
+            return (
+              <ResourceRow
+                key={p.id}
+                icon={<KIND_ICON.provider />}
+                name={t("Kumi 模型")}
+                description={{ text: t("由 Kumi 提供，用积分计费，不用填 API Key"), tone: "muted", mono: false }}
+                pills={[
+                  ...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []),
+                  { tone: "neutral" as const, icon: null, label: t("{n} 个模型", { n: models.length }), title: models.join("、") },
+                ]}
+                usage={usageText(agentsUsing(p, data.resources).length)}
+                primary={null}
+                menu={owner && !(p.id === defaultProvider?.id && data.settings.defaultProviderId === p.id) ? [{ key: "default", label: t("设为默认模型"), onSelect: () => void makeDefault({ ...p, name: t("Kumi 模型") }) }] : []}
+                menuLabel={t("更多操作 · {name}", { name: t("Kumi 模型") })}
+              />
+            );
+          })}
+          {providers.filter((p) => !isKumiProvider(p)).map((p) => (
             <ResourceRow
               key={p.id}
               icon={<KIND_ICON.provider />}

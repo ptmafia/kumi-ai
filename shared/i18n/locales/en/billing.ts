@@ -108,5 +108,16 @@ const dict: Record<string, string> = {
   "编辑者席位已用完（{used} / {limit}）：要增加编辑者，先加一个席位": "All editor seats are in use ({used} / {limit}). Add a seat to add another editor",
   "编辑者席位已用完（{used} / {limit}）：请联系我们增加席位": "All editor seats are in use ({used} / {limit}). Contact us to add seats",
   "使用内部套餐：不计费、不设限（只有平台管理员能选）": "Use the Internal plan: no billing, no limits (platform admins only)",
+  // Kumi models (B1: server/billing/kumi-*.ts, model pickers, Models settings)
+  "Kumi 模型 · {model}": "Kumi models · {model}",
+  "Kumi 模型 · {model}（暂时不可用）": "Kumi models · {model} (unavailable)",
+  "{tier} · 一次分析约 {n} 积分": "{tier} · about {n} credits per analysis",
+  "专业版可用": "Available on Pro",
+  "{n} 个模型": "{n} models",
+  "Kumi 模型由平台提供，不能新建或修改": "Kumi models are provided by the platform and can't be created or changed",
+  "Kumi 模型由平台提供，不能修改或删除": "Kumi models are provided by the platform and can't be changed or deleted",
+  "Kumi 模型由平台提供，不需要测试": "Kumi models are provided by the platform and don't need testing",
+  "Kumi 模型「{model}」暂时不可用，请在 Agent 的「基本」页签换一个模型": "The Kumi model \"{model}\" isn't available right now. Pick another model in \"Basics\"",
+  "Kumi 模型里没有「{model}」，请换一个模型": "\"{model}\" isn't one of the Kumi models. Pick another model",
 };
 export default dict;

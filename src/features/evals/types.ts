@@ -1,9 +1,10 @@
 /** 评估接口的返回（与 server/evals/service.ts 对应） */
 import type { EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+import type { KumiModelOption } from "../../../shared/billing/models.ts";
 import type { CaseBaseline, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
 
 export type JudgeConfig = { providerId: string; model: string };
-export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto?: boolean }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean; caseTimeoutMinutes: number };
+export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto?: boolean }) | null; providers: { id: string; name: string; model: string; models?: KumiModelOption[] }[]; isOwner: boolean; caseTimeoutMinutes: number };
 export type MetricFacts = { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number };
 export type MetricResult = { id: string; key: EvalMetricKey; name: string; threshold: number; score?: number; success?: boolean; reason?: string; skipped?: string[]; error?: string; facts?: MetricFacts };
 export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number; timeouts?: number };

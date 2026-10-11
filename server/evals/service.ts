@@ -1,5 +1,6 @@
 // Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md）：评估任务、队列运行器、自动评估、质量统计、评估集与闭环。
 // 队列就是 eval_results：pending 的行由运行器认领（条件更新 + 心跳），心跳过期的重新认领——多实例安全、重启续跑。
+import type { KumiModelOption } from "../../shared/billing/models.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, Not } from "typeorm";
 import { z } from "zod";
@@ -35,7 +36,8 @@ export { CASE_TIMEOUT_ERROR };
 export type JudgeConfig = { providerId: string; model: string };
 /** caseTimeoutMinutes：评估集任务里每条用例的时限（分钟，只算 Agent 干活的时间；server/evals/case-limit.ts） */
 /** judge.auto：所有者没选过评判模型（或选的连接已删除），用的是第一个模型连接——界面要写出来（设置清晰度走查 E-06） */
-export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto: boolean }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean; caseTimeoutMinutes: number };
+/** providers[].models：「Kumi 模型」连接（计费 B1）可选的托管模型，评判模型在这几个里选，不用手填模型名 */
+export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto: boolean }) | null; providers: { id: string; name: string; model: string; models?: KumiModelOption[] }[]; isOwner: boolean; caseTimeoutMinutes: number };
 
 async function workspaceEvalSettings(workspaceId: string): Promise<Partial<JudgeConfig> & { caseTimeoutMinutes?: number }> {
   return (await workspaceEvalSection(workspaceId)) as Partial<JudgeConfig> & { caseTimeoutMinutes?: number };
@@ -43,7 +45,12 @@ async function workspaceEvalSettings(workspaceId: string): Promise<Partial<Judge
 
 /** 评估能不能用：要有模型连接（评判模型）；没有时界面说明不可用并引导去添加模型 */
 export async function evalStatus(ctx: Context): Promise<EvalStatus> {
-  const providers = (await resources({ ...ctx, trusted: true }, "provider")).map((p) => ({ id: p.id, name: p.name, model: String((p.data as { model?: string }).model ?? "") }));
+  const providers = (await resources({ ...ctx, trusted: true }, "provider")).map((p) => ({
+    id: p.id,
+    name: p.name,
+    model: String((p.data as { model?: string }).model ?? ""),
+    ...(p.data?.protocol === "kumi" ? { models: (p.data as { models: KumiModelOption[] }).models } : {}),
+  }));
   const saved = await workspaceEvalSettings(ctx.workspaceId);
   const chosen = providers.find((p) => p.id === saved.providerId) ?? providers[0];
   return {

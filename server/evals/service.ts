@@ -906,7 +906,8 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
   kick();
   return true;
 }
-onRunFinished((e) => void maybeAutoEval(e));
+// 返回 promise（不 void）：停机 / 测试关库前 runHooksSettled 要能等到它
+onRunFinished(async (e) => void (await maybeAutoEval(e)));
 
 // ---------------- 质量 ----------------
 

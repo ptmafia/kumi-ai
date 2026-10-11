@@ -107,7 +107,7 @@ test("变更种类加 segment、owner：分群归指标组，负责人归结构�
   assert.ok(!parseChangeSet({ target: "core", changes: [{ op: "add", kind: "segment", name: "x", evidence: { usage: { ...usage, kind: "nope" } } }] }).ok);
 });
 
-test("规则、缺口、改前改后的常量；ruleSentence 还没实现时明确抛错", () => {
+test("规则、缺口、改前改后的常量；ruleSentence 给出确定性的一句话", () => {
   assert.equal(RULE_DEFAULTS.check, "daily@09:00");
   assert.deepEqual(RULE_DEFAULTS.limits, { agentRunsPerDay: 3, actionsPerRun: 5, actionsPerDay: 10 });
   assert.equal(RULE_AUTO_EXPIRES_DAYS, 90);
@@ -117,7 +117,11 @@ test("规则、缺口、改前改后的常量；ruleSentence 还没实现时明�
   assert.equal(BENCHMARK_MAX, 30);
   assert.equal(COMPARE_CASES_MAX, 20);
   const draft: RuleDraft = { when: { segment: "high_potential", on: "enter" }, then: [{ notify: ["owner"] }] };
-  assert.throws(() => ruleSentence(draft, { def: coreDef(), core: null }, "zh"));
+  const sentence = ruleSentence(draft, { def: { ...coreDef(), segments: [segment] } as OntologyDef, core: null }, "zh");
+  assert.match(sentence, /^每天 09:00 检查/);
+  assert.match(sentence, /高潜活动/);
+  assert.match(sentence, /负责人/);
+  assert.equal(ruleSentence(draft, { def: { ...coreDef(), segments: [segment] } as OntologyDef, core: null }, "zh"), sentence);
 });
 
 test("normalizeText 挪到 shared，resolve.ts 再导出同一个函数", () => {
@@ -155,9 +159,12 @@ test("审计键一次加齐；会话类型有 automation；规则通知有通用
   assert.ok((SESSION_KINDS as readonly string[]).includes("automation"));
   const n = (kind: "ontology_rule" | "ontology_rule_paused", data: object) => notificationText({ kind, actorName: "", data } as Parameters<typeof notificationText>[0]);
   assert.match(n("ontology_rule", { title: "高潜活动提醒" }), /高潜活动提醒/);
-  const paused = n("ontology_rule_paused", { title: "高潜活动提醒", reason: "连续 3 次失败" });
+  // 暂停原因是一句可翻译的话（data.note），不是英文代码；到期提醒走 reason
+  const paused = n("ontology_rule_paused", { title: "高潜活动提醒", note: { message: "连续 3 次失败" } });
   assert.match(paused, /高潜活动提醒/);
-  assert.match(paused, /连续 3 次失败/);
+  assert.match(paused, /已暂停：连续 3 次失败/);
+  assert.match(n("ontology_rule_paused", { title: "高潜活动提醒" }), /自动规则「高潜活动提醒」已暂停$/);
+  assert.match(n("ontology_rule_paused", { title: "高潜活动提醒", reason: "expiring" }), /7 天后到期/);
 });
 
 test("分群（N1）：where 的检查——用到的指标存在且能按分群的类型分组、不能引用分群、期间与写法", async () => {

@@ -283,3 +283,28 @@ test("一般：「本周新增关注」不能静默改名成「新增关注」�
   assert.equal(periodRenameText(proposed, change("发布当周新增关注")), null);
   assert.equal(periodRenameText(proposed, change("新增关注", "按发布日期所在的周统计")), null);
 });
+
+test("建议：场景名选项可以带「自己填」（x-kumi-other）——不要求数字和说明，回答可以是用户填的文字", async () => {
+  const { validateFormValues } = await import("../shared/schema-form.ts");
+  const form = formOf(
+    {
+      scenario: {
+        type: "string",
+        title: "这块业务的场景叫什么",
+        default: "points",
+        "x-kumi-reason": "和你说的业务一致",
+        oneOf: [
+          { const: "points", title: "会员积分", description: "积分获得与兑换", "x-kumi-recommended": true },
+          { const: "crm", title: "会员运营", description: "会员、等级、积分" },
+          { const: "other", title: "自己填", "x-kumi-other": true },
+        ],
+      },
+    },
+    { "x-kumi-step": 1 },
+  );
+  assert.equal((form.properties.scenario as any).oneOf[2]["x-kumi-other"], true);
+  assert.deepEqual(decisionFormProblems(form), []);
+  assert.deepEqual(validateFormValues(form, { scenario: "积分商城" }), {});
+  assert.deepEqual(validateFormValues(form, { scenario: "points" }), {});
+  assert.match(validateFormValues(form, { scenario: "other" }).scenario.message, /请填写/);
+});

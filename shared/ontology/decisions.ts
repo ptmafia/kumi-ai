@@ -51,7 +51,7 @@ export function isTimezoneOrCurrencyField(key: string, f: { title?: unknown }, c
  */
 // i18n-ignore：用来匹配的词表，不是界面文案
 const COMBO_OPTION = /(两个都|兩個都|都要|都不要|都不用|都不算|以上都|全都|全部都要|其他|其它|暂不|暫不|先不|不需要|不设|不設|^\s*(不用|不要|否)|both|neither|all of the above|none of|\bother\b|どちらも|両方|すべて|その他)/i;
-export const isComboOption = (o: { title?: string; const?: string }): boolean => COMBO_OPTION.test(String(o.title ?? "")) || COMBO_OPTION.test(String(o.const ?? ""));
+export const isComboOption = (o: { title?: string; const?: string; "x-kumi-other"?: true }): boolean => o["x-kumi-other"] === true || COMBO_OPTION.test(String(o.title ?? "")) || COMBO_OPTION.test(String(o.const ?? ""));
 /** 第一个出现的建模术语（没有时 null）；基准问题的题目也用它检查 */
 export const jargonIn = (texts: (string | undefined)[]): string | null => {
   for (const t of texts) {

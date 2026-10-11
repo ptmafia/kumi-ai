@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formFieldKeys, hasOptionalMark, optionsOf, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
+import { formFieldKeys, hasOptionalMark, optionsOf, otherOptionOf, OTHER_MAX, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
 
 export type { FormSchema, FormValues, FormError, FormField } from "../../shared/schema-form.ts";
 export { defaultsOf, validateFormValues, coerceFormValues, normalizeFormSchema } from "../../shared/schema-form.ts";
@@ -240,7 +240,10 @@ function FieldRow({
     const current = typeof value === "string" ? value : "";
     const widget = f.type === "string" ? f["x-kumi-widget"] : undefined;
     const buttons = widget === "choice" && opts.length <= CHOICE_MAX;
-    if (opts.length > RADIO_MAX && !buttons)
+    // 「自己填」：选中它、或者值不是任何一个选项（已经填了文字）时出输入框
+    const other = otherOptionOf(opts);
+    const otherPicked = !!other && !!current && (current === other.const || !opts.some((o) => o.const === current));
+    if (opts.length > RADIO_MAX && !buttons && !other)
       return (
         <div className="flex min-w-0 flex-col gap-1.5" data-field={name}>
           <Label htmlFor={id}>{labelEl}</Label>
@@ -262,7 +265,20 @@ function FieldRow({
     return (
       <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" data-field={name}>
         <legend className="mb-1.5 p-0">{labelEl}</legend>
-        <RadioOptions id={id} label={label} options={opts} value={current} buttons={buttons} clearable={!required} readOnly={readOnly} a11y={a11y} onChange={onChange} />
+        <RadioOptions id={id} label={label} options={opts} value={otherPicked ? other!.const : current} buttons={buttons} clearable={!required} readOnly={readOnly} a11y={a11y} onChange={onChange} />
+        {otherPicked && (
+          <Input
+            data-other-input
+            aria-label={other!.title ?? other!.const}
+            value={current === other!.const ? "" : current}
+            maxLength={OTHER_MAX}
+            readOnly={readOnly}
+            autoFocus={current === other!.const}
+            autoComplete="off"
+            placeholder={t("填写你自己的")}
+            onChange={(e) => onChange(e.target.value.trim() ? e.target.value : other!.const)}
+          />
+        )}
         {extras}
         {help}
       </fieldset>

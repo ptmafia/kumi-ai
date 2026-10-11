@@ -14,8 +14,8 @@ import { computeActionId } from "../approval";
 import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
-import { coerceFormValues, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
-import { parseJsonString, prepareJsonArgs } from "../../../shared/tool-args.ts";
+import { coerceFormValues, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
+import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
 import { decisionFormProblems, decisionProblemsText } from "../../../shared/ontology/decisions.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
@@ -48,7 +48,9 @@ const NOBODY = "没人回答：按最合理的假设继续，并在最终回复�
 const params = Type.Object({
   title: Type.String({ maxLength: 80, description: "问题本身，例如「这次活动更看重什么？」" }),
   description: Type.Optional(Type.String({ maxLength: 500, description: "为什么问、怎么填（可选）" })),
-  form: Type.Record(Type.String(), Type.Unknown(), { description: "表单的 JSON Schema 子集，见工具说明" }),
+  form: Type.Record(Type.String(), Type.Unknown(), {
+    description: '表单（JSON 对象，直接传对象，不要写成字符串）：{ "type": "object", "properties": { 字段名: 字段定义 }, "required": [字段名] }。字段写法见工具说明',
+  }),
   submitLabel: Type.Optional(Type.String({ maxLength: 20, description: "提交按钮的文字，默认「提交」" })),
   allowSkip: Type.Optional(Type.Boolean({ description: "默认 true：用户可以跳过，让你自己判断" })),
 });
@@ -58,10 +60,14 @@ const DESCRIPTION = [
   "用一张表单向用户提问，等用户填完再继续。只在缺的信息会明显改变结果、而且你没法合理假设时才问；能从对话、引用的资产、工具结果里推出来的不要问。",
   "把要问的放进一张表单，不要连续问；预填你最有把握的值（default），但预算、目标值这类关键数字不预填、留空让用户填；字段 ≤ 7 个，选项 ≤ 6 个时用 choice。",
   "用户已经说过的信息（例如消息里的「预算 5 万元」「11 月上旬」「目标拉新」），作为字段默认值（default）预填，并在这个字段的 description 里标「来自你的消息」（用用户的语言写，英文 From your message、日文 メッセージより）——关键数字也一样：这是用户自己给的，不是你猜的。不要让用户再填一遍他说过的话。",
-  "form 是扁平的 JSON Schema：{ \"type\": \"object\", \"properties\": { 字段: … }, \"required\": [...] }，最多 12 个字段、8 KB。字段类型：",
+  "form 直接传 JSON 对象，不要先序列化成字符串（字符串里少一个括号就会失败）。form 是扁平的 JSON Schema：{ \"type\": \"object\", \"properties\": { 字段名: 字段定义 }, \"required\": [字段名] }，最多 12 个字段、8 KB。字段类型：",
   "string（title / description / default / minLength / maxLength / pattern / format: date|date-time|email|uri；x-kumi-widget: textarea 多行）；",
-  "string + enum 或 oneOf: [{ const, title }]（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 min / max）；",
-  "boolean（开关）；array + items.enum / items.oneOf（多选，minItems / maxItems）。不支持嵌套 object、$ref、anyOf。",
+  "string + enum 或 oneOf（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 minimum / maximum）；",
+  "boolean（开关）；array + items.enum / items.oneOf（多选，minItems / maxItems；多选不用 x-kumi-widget）。不支持嵌套 object、$ref、anyOf。",
+  "选项两种写法：enum: [\"Meta\", \"Google Ads\"]（值就是显示名）；或 oneOf: [{ \"const\": \"值\", \"title\": \"显示名\", \"description\": \"一行说明（可选）\" }]——每个选项只能有 const / title / description / x-kumi-recommended，值写在 const（文字），不要写 value、label。",
+  "推荐项：只在推荐的那个选项上写 \"x-kumi-recommended\": true（其余选项不写这个键），单选的推荐项同时写成字段的 default，多选的 default 就是推荐的那几项。",
+  "完整示例：{ \"type\": \"object\", \"properties\": { \"goal\": { \"type\": \"string\", \"title\": \"这次活动更看重什么？\", \"oneOf\": [{ \"const\": \"acquire\", \"title\": \"拉新\", \"x-kumi-recommended\": true }, { \"const\": \"convert\", \"title\": \"转化\" }], \"default\": \"acquire\", \"x-kumi-widget\": \"choice\" }, \"channels\": { \"type\": \"array\", \"title\": \"投放渠道\", \"items\": { \"enum\": [\"Meta\", \"Google Ads\", \"TikTok\"] } }, \"budget\": { \"type\": \"number\", \"title\": \"总预算\", \"minimum\": 0, \"x-kumi-unit\": \"currency:CNY\" } }, \"required\": [\"goal\", \"budget\"] }",
+  "表单不合规时工具会返回哪个字段、第几个选项、哪个键要怎么改；照着改一次就能过，同一类问题再错会直接给出改好的 form。",
   "字段的 title 只写字段名，title 里不要写「可选」「选填」「(optional)」：没放进 required 的字段，界面会自己标出可选。",
   "返回 { answered: true, values } 或 { answered: false, reason: skipped|timeout|eval|unavailable }。没人回答不是错误：按最合理的假设继续，并在最终回复里列出你做的假设。用户填的数字可以在 show_card 里用 { \"$ref\": \"<这次的 id>#/values/<字段>\" } 引用。",
 ].join("\n");
@@ -74,6 +80,78 @@ const tryJson = (v: unknown) => {
     return v;
   }
 };
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const formOk = (v: unknown) => isPlainObject(v) && normalizeFormSchema(v).ok;
+
+/** 整份参数写成了字符串：能解析就解析；不合法时保守修复（修好且 form 合规才用），否则照通用的说法报错 */
+function parseArgsString(raw: string): unknown {
+  try {
+    return parseJsonString("参数", raw);
+  } catch (e) {
+    const fixed = repairJson(raw, (v) => isPlainObject(v) && formOk(typeof v.form === "string" ? tryJson(v.form) : v.form));
+    if (fixed) return fixed.value;
+    throw e;
+  }
+}
+
+/**
+ * form 写成了字符串（2026-10-11 真实使用，deepseek 3 天 8 次，都是 JSON 本身写坏了：结尾少 }、多写 }、字段名前多一个 {）：
+ * 合法就解析；不合法时保守修复，修好且表单合规才用；修不好报错，写清第几个字符附近、附近原文，能按原内容修好的给出修好的 form。
+ */
+function parseFormString(s: string): unknown {
+  let cause: unknown;
+  try {
+    const v = JSON.parse(s.trim());
+    if (typeof v !== "string") return v;
+  } catch (e) {
+    cause = e;
+  }
+  const fixed = repairJson(s, formOk);
+  if (fixed) return fixed.value;
+  const lines = [jsonStringError("form", s, "object", cause).message];
+  if (cause) {
+    const spot = jsonErrorSpot(s, cause);
+    // i18n-ignore：给模型看的修改说明（以下同）
+    lines.push(`你传的内容在第 ${spot.at} 个字符附近：${spot.snippet}`);
+  }
+  const loose = repairJson(s, isPlainObject);
+  if (loose) {
+    const norm = normalizeFormSchema(loose.value);
+    const suggestion = fixFormSchema(loose.value);
+    lines.push(`${loose.fixes.length ? `按原内容做了这些修补（${loose.fixes.join("；")}）后能解析` : "能解析"}，但表单还有问题：${norm.ok ? "" : problemText(norm.error)}`);
+    if (suggestion) lines.push(`按你的内容改好的 form（直接把它作为对象传给 form，不要再包成字符串）：${JSON.stringify(suggestion)}`);
+  } else {
+    lines.push(`常见原因：结尾少了 } 或 ]、在字段名前多写了 {、字符串里的引号没有转义、内容被截断。最省事的做法：form 直接传对象，不要写成字符串。最小示例：${FORM_EXAMPLE}`);
+  }
+  throw new Error(lines.join("\n"));
+}
+
+/** 表单定义错误的完整说法（给模型看）：源文案按中文写出 + 哪里、怎么改 */
+const problemText = (e: FormError) => `${translate("zh", e.message, e.params)}${e.hint ? `。${e.hint}` : ""}`;
+
+/** 同一次运行里上一次表单错误是哪一类、连续几次（ToolContext 随运行释放） */
+const formProblems = new WeakMap<object, { kind: string; n: number }>();
+
+/**
+ * 表单不合规时给模型的说法：问题与改法；同一类错误连续第二次起，附上按模型自己的内容改好的完整 form，照抄就能过。
+ */
+function formProblemText(tc: object, form: unknown, e: FormError): string {
+  const kind = e.message;
+  const last = formProblems.get(tc);
+  const n = last?.kind === kind ? last.n + 1 : 1;
+  formProblems.set(tc, { kind, n });
+  // i18n-ignore：给模型看的修改说明（以下同）
+  const lines = [`表单不对：${problemText(e)}`];
+  if (n >= 2) {
+    const fixed = fixFormSchema(form);
+    lines.push(
+      fixed
+        ? `同一类问题已经连续 ${n} 次了。这是按你的内容改好的完整 form，直接把它作为 form 的对象值重试：${JSON.stringify(fixed)}`
+        : `同一类问题已经连续 ${n} 次了。按这个最小示例的写法重写有问题的字段：${FORM_EXAMPLE}`,
+    );
+  }
+  return lines.join("\n");
+}
 
 function resultOf(actionId: string, q: QuestionArgs, o: Outcome | { kind: "eval" } | { kind: "unavailable" }) {
   const answered = o.kind === "answered";
@@ -114,20 +192,30 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
     parameters: params,
     executionMode: "sequential",
     replay: "safe",
-    // 与 show_card 同一套：整份参数或 form 写成字符串时解析，不合法时说清在第几个字符附近；多包了一层的拆掉
+    // 与 show_card 同一套：整份参数或 form 写成字符串时解析；多包了一层的拆掉。form 字符串不合法时先保守修复（修好且表单合规才用），
+    // 修不好再报错（位置、附近原文、按原内容修好的建议）。保证交给 harness 校验时 form 一定是对象，不会被「must be object」拦下。
     prepareArguments: (raw: unknown) => {
-      let v = typeof raw === "string" ? parseJsonString("参数", raw) : (raw as any);
-      if (v && typeof v === "object" && !Array.isArray(v) && !("form" in v) && Object.keys(v).length === 1) {
+      let v = typeof raw === "string" ? parseArgsString(raw) : (raw as any);
+      if (isPlainObject(v) && !("form" in v) && Object.keys(v).length === 1) {
         const inner = Object.values(v)[0];
         const parsed = typeof inner === "string" ? tryJson(inner) : inner;
-        if (parsed && typeof parsed === "object" && "form" in (parsed as object)) v = parsed;
+        if (isPlainObject(parsed) && "form" in parsed) v = parsed;
       }
-      return prepareJsonArgs(params, v) as any;
+      if (isPlainObject(v) && typeof v.form === "string") v = { ...v, form: parseFormString(v.form) };
+      const out = prepareJsonArgs(params, v) as any;
+      if (isPlainObject(out)) {
+        // i18n-ignore：给模型看的修改说明
+        if (out.form === undefined) throw new Error(`缺少 form：把要问的字段写成一个对象传给 form，例如 ${FORM_EXAMPLE}`);
+        // i18n-ignore：给模型看的修改说明
+        if (!isPlainObject(out.form)) throw new Error(`form 要是对象（{ "type": "object", "properties": { … } }），收到的是${Array.isArray(out.form) ? "数组" : out.form === null ? " null" : ` ${typeof out.form}`}。例如：${FORM_EXAMPLE}`);
+      }
+      return out;
     },
     async execute(toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
       const norm = normalizeFormSchema(p.form);
-      if (!norm.ok) throw new Error(`表单不对：${translate("zh", norm.error.message, norm.error.params)}`);
+      if (!norm.ok) throw new Error(formProblemText(tc, p.form, norm.error));
+      formProblems.delete(tc);
       // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；不合规退回并写清改法
       const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
       if (cfg.ontologyCreator === true) {

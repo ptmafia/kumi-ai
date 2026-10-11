@@ -66,3 +66,139 @@ export function prepareJsonArgs(schema: unknown, raw: unknown): unknown {
   return out ?? v;
 }
 
+// ---------------------------------------------------------------- 保守修复（ask_user 的 form，2026-10-11 真实使用）
+// deepseek 把 form 写成 JSON 字符串时常见的几种笔误（用户库里 3 天 8 次）：结尾少一两个 }、多写一个 } 提前关上了最外层、
+// 在 properties 里给字段多包了一个 {（`}, {"budget": {…}`）、尾随逗号、被转义了两次（`{\"type\": …}`）、套了 ```json 代码块。
+// 这里只做这几种不改含义的修补；修好的结果由调用方再过一遍结构校验（表单 schema），过了才用。
+
+export type JsonRepair = { value: unknown; text: string; fixes: string[] };
+
+/** 一遍扫描修补括号与逗号（不碰字符串里的内容）；dropKeyBrace：对象里该写字段名的位置多出来的 { 去掉 */
+function patchBrackets(s: string, dropKeyBrace: boolean): { text: string; fixes: string[] } | null {
+  const out: string[] = [];
+  const stack: string[] = [];
+  const fixes = new Set<string>();
+  let inStr = false;
+  let esc = false;
+  let expectKey = false;
+  const restHasValue = (i: number) => /[^\s}\]]/.test(s.slice(i + 1));
+  const dropTrailingComma = () => {
+    let j = out.length - 1;
+    while (j >= 0 && /\s/.test(out[j])) j--;
+    if (j >= 0 && out[j] === ",") {
+      out.splice(j, 1);
+      fixes.add("去掉了尾随逗号");
+    }
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      out.push(c);
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      if (stack.at(-1) === "{") expectKey = false;
+      out.push(c);
+    } else if (c === "{" || c === "[") {
+      if (dropKeyBrace && stack.at(-1) === "{" && expectKey) {
+        fixes.add("去掉了字段名前面多写的 {");
+        continue;
+      }
+      stack.push(c);
+      expectKey = c === "{";
+      out.push(c);
+    } else if (c === "}" || c === "]") {
+      dropTrailingComma();
+      const open = c === "}" ? "{" : "[";
+      if (!stack.length) {
+        fixes.add(`去掉了多余的 ${c}`);
+        continue;
+      }
+      if (stack.at(-1) !== open) return null;
+      // 最外层被提前关上、后面还有内容：这个括号是多写的
+      if (stack.length === 1 && restHasValue(i)) {
+        fixes.add(`去掉了多余的 ${c}`);
+        continue;
+      }
+      stack.pop();
+      expectKey = false;
+      out.push(c);
+    } else if (c === ",") {
+      if (stack.at(-1) === "{") expectKey = true;
+      out.push(c);
+    } else out.push(c);
+  }
+  // 字符串没写完（截断了）：不猜内容
+  if (inStr) return null;
+  dropTrailingComma();
+  if (stack.length) {
+    const closers = stack.reverse().map((x) => (x === "{" ? "}" : "]"));
+    out.push(closers.join(""));
+    fixes.add(`末尾补上了缺的 ${closers.join(" ")}`);
+  }
+  return { text: out.join(""), fixes: [...fixes] };
+}
+
+const tryParse = (s: string): { ok: true; value: unknown } | { ok: false } => {
+  try {
+    return { ok: true, value: JSON.parse(s) };
+  } catch {
+    return { ok: false };
+  }
+};
+
+/**
+ * 保守地修一段不合法（或被编码了两次）的 JSON 字符串：依次试「原样」「补括号、去尾随逗号、去多余的括号」「再去掉字段名前多写的 {」，
+ * 也试拆掉代码块、多出来的一层转义；每个能解析的候选交给 accept 判断（例如表单结构校验），第一个被接受的返回；都不行返回 null。
+ */
+export function repairJson(raw: string, accept: (v: unknown) => boolean = () => true, depth = 0): JsonRepair | null {
+  let s = raw.trim();
+  const pre: string[] = [];
+  const fence = /^```[a-zA-Z]*\s*([\s\S]*?)\s*```$/.exec(s);
+  if (fence) {
+    s = fence[1].trim();
+    pre.push("去掉了 ``` 代码块标记");
+  }
+  const bases = [{ text: s, fixes: pre }];
+  // 多转义了一层：{\"type\": …}
+  if (/^[{[]\s*\\"/.test(s)) {
+    const un = tryParse(`"${s}"`);
+    if (un.ok && typeof un.value === "string") bases.push({ text: un.value.trim(), fixes: [...pre, '去掉了多出来的一层转义（\\"）'] });
+  }
+  const seen = new Set<string>();
+  for (const base of bases) {
+    for (const mode of [null, false, true] as const) {
+      const p = mode === null ? { text: base.text, fixes: [] } : patchBrackets(base.text, mode);
+      if (!p || seen.has(p.text)) continue;
+      seen.add(p.text);
+      const r = tryParse(p.text);
+      if (!r.ok) continue;
+      const fixes = [...base.fixes, ...p.fixes];
+      // 整个是一个 JSON 字符串（编码了两次）："{\"type\": …}"
+      if (typeof r.value === "string") {
+        if (depth < 2 && /^\s*[{[]/.test(r.value)) {
+          const inner = repairJson(r.value, accept, depth + 1);
+          if (inner) return { ...inner, fixes: [...fixes, "拆开了编码了两次的字符串", ...inner.fixes] };
+        }
+        continue;
+      }
+      if (accept(r.value)) return { value: r.value, text: p.text, fixes };
+    }
+  }
+  return null;
+}
+
+/** 解析失败的位置（从 1 数）与附近的原文（标出位置），给模型看 */
+export function jsonErrorSpot(s: string, cause?: unknown): { at: number; snippet: string } {
+  const m = /position (\d+)/.exec(cause instanceof Error ? cause.message : "");
+  const t = s.trim();
+  const pos = m ? Number(m[1]) : t.length;
+  const from = Math.max(0, pos - 50);
+  const to = Math.min(t.length, pos + 20);
+  return { at: pos + (m ? 1 : 0), snippet: `${from > 0 ? "…" : ""}${t.slice(from, pos)}⟪这里⟫${t.slice(pos, to)}${to < t.length ? "…" : ""}` };
+}
+

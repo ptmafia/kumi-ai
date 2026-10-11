@@ -94,9 +94,10 @@ test("1. 所有编译出来的工具都有参数容错（没有自己 prepareArg
   assert.equal(withOwn.prepareArguments, own);
 });
 
-test("1. 端到端：模型给 ask_user 传了坏的 form 字符串，工具结果是这句提示（不是「must be object」）", async () => {
+// 只少了结尾括号的 form 现在会被保守修复后直接问出去（tests/ask-user-form-robust.test.ts）；这里用修不好的（截断在字符串中间）
+test("1. 端到端：模型给 ask_user 传了修不好的 form 字符串，工具结果是这句提示（不是「must be object」）", async () => {
   script = (i) =>
-    i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_bad_form", name: "ask_user", args: { title: "预算多少？", form: '{"type": "object", "properties": {"budget": {"type": "number"}' } }] };
+    i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_bad_form", name: "ask_user", args: { title: "预算多少？", form: '{"type": "object", "properties": {"budget": {"type": "number", "title": "预' } }] };
   const { bodies } = await run("帮我做个活动 brief");
   const text = toolText(bodies, "call_bad_form");
   assert.match(text, /form 是字符串且不是合法 JSON（第 \d+ 个字符附近），请直接传对象/);

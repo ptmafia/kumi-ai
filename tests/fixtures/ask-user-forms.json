@@ -1,0 +1,455 @@
+{
+ "_note": "ask_user 真实失败样本（用户库 2026-10-08 ~ 10-11，模型 deepseek）：form 写成坏 JSON 字符串、x-kumi-recommended: false、多选上写 x-kumi-widget。tests/ask-user-form-robust.test.ts 用作回归。",
+ "form1": "{\"type\": \"object\", \"properties\": {\"fetch_mode\": {\"type\": \"string\", \"title\": \"网页内容怎么获取\", \"description\": \"应用本身在浏览器里跑，直接抓取外部网页会被跨域(CORS)拦住。\", \"enum\": [\"agent\", \"manual\", \"both\"], \"default\": \"both\", \"x-kumi-widget\": \"choice\", \"oneOf\": [{\"const\": \"agent\", \"title\": \"由 Agent 抓取（推荐）\"}, {\"const\": \"manual\", \"title\": \"我手动粘贴网页内容\"}, {\"const\": \"both\", \"title\": \"两种都要\"}]}, \"score_dim\": {\"type\": \"array\", \"title\": \"评分维度（可多选）\", \"items\": {\"enum\": [\"结构化数据\", \"内容可读性\", \"权威与引用\", \"技术可抓取性\", \"语义与问答匹配\", \"E-E-A-T 信号\"]}, \"default\": [\"结构化数据\", \"内容可读性\", \"权威与引用\", \"技术可抓取性\", \"语义与问答匹配\"]}, \"output\": {\"type\": \"string\", \"title\": \"结果要能导出吗\", \"enum\": [\"页面内查看即可\", \"要能导出报告\", \"要能存进资产库\"], \"default\": \"要能存进资产库\"}, \"history\": {\"type\": \"string\", \"title\": \"要不要保存历史监测记录\", \"enum\": [\"要（工作空间共享）\", \"要（仅我自己）\", \"不要\"], \"default\": \"要（工作空间共享）\"}}\n",
+ "jsonStrings": [
+  {
+   "error": "Validation failed for tool \"ask_user\":",
+   "form": "{\"type\": \"object\", \"properties\": {\"goal\": {\"type\": \"string\", \"title\": \"活动目标\", \"oneOf\": [{\"const\": \"拉新\", \"title\": \"拉新\"}, {\"const\": \"转化\", \"title\": \"转化\"}, {\"const\": \"品牌\", \"title\": \"品牌\"}], \"x-kumi-widget\": \"choice\", \"default\": \"转化\"}, {\"budget\": {\"type\": \"number\", \"title\": \"总预算\", \"x-kumi-unit\": \"currency:CNY\", \"minimum\": 0, \"default\": 100000}, {\"start\": {\"type\": \"string\", \"title\": \"开始日期\", \"format\": \"date\"}, {\"end\": {\"type\": \"string\", \"title\": \"结束日期\", \"format\": \"date\"}, \"audience\": {\"type\": \"string\", \"title\": \"目标人群\", \"x-kumi-widget\": \"textarea\", \"description\": \"例如：一线城市 25-35 岁女性，近 90 天加购未下单\"}, \"channels\": {\"type\": \"array\", \"title\": \"投放渠道\", \"items\": {\"oneOf\": [{\"const\": \"Meta\", \"title\": \"Meta\"}, {\"const\": \"Google Ads\", \"title\": \"Google Ads\"}, {\"const\": \"邮件\", \"title\": \"邮件\"}, {\"const\": \"小红书\", \"title\": \"小红书\"}, {\"const\": \"抖音\", \"title\": \"抖音\"}]}, \"minItems\": 1, \"default\": [\"Meta\", \"Google Ads\", \"邮件\"]}, {\"constraints\": {\"type\": \"string\", \"title\": \"禁用词 / 品牌要求\", \"x-kumi-widget\": \"textarea\", \"description\": \"选填，例如不能出现「最」「第一」等极限词\"}}, \"required\": [\"goal\", \"budget\", \"channels\"]}"
+  },
+  {
+   "error": "form 是字符串且不是合法 JSON（第 266 个字符附近），请直接传对象",
+   "form": "{\"type\": \"object\", \"properties\": {\"goal\": {\"type\": \"string\", \"title\": \"活动目标\", \"oneOf\": [{\"const\": \"acquisition\", \"title\": \"拉新\"}, {\"const\": \"conversion\", \"title\": \"转化 / 成交\"}, {\"const\": \"brand\", \"title\": \"品牌曝光\"}], \"x-kumi-widget\": \"choice\", \"default\": \"conversion\"}, {\"budget\": {\"type\": \"number\", \"title\": \"总预算\", \"minimum\": 0, \"x-kumi-unit\": \"currency:CNY\"}, {\"currency\": {\"type\": \"string\", \"title\": \"币种\", \"oneOf\": [{\"const\": \"CNY\", \"title\": \"人民币 CNY\"}, {\"const\": \"USD\", \"title\": \"美元 USD\"}, {\"const\": \"JPY\", \"title\": \"日元 JPY\"}, {\"const\": \"TWD\", \"title\": \"新台币 TWD\"}], \"x-kumi-widget\": \"choice\"}, {\"start\": {\"type\": \"string\", \"title\": \"开始日期\", \"format\": \"date\"}, {\"end\": {\"type\": \"string\", \"title\": \"结束日期\", \"format\": \"date\"}, \"audience\": {\"type\": \"string\", \"title\": \"目标人群\", \"x-kumi-widget\": \"textarea\", \"default\": \"上周已产生转化的相似人群（Google 转化主力 + Meta 次之），叠加各渠道再营销受众\"}, \"channels\": {\"type\": \"array\", \"title\": \"投放渠道\", \"items\": {\"oneOf\": [{\"const\": \"Meta\", \"title\": \"Meta\"}, {\"const\": \"Google\", \"title\": \"Google\"}, {\"const\": \"LINE\", \"title\": \"LINE\"}, {\"const\": \"TikTok\", \"title\": \"TikTok\"}, {\"const\": \"email\", \"title\": \"邮件\"}]}, \"minItems\": 1, \"default\": [\"Google\", \"Meta\", \"TikTok\"]}, \"constraints\": {\"type\": \"string\", \"title\": \"禁用词 / 品牌要求（可选）\", \"x-kumi-widget\": \"textarea\"}}}"
+  },
+  {
+   "error": "form 是字符串且不是合法 JSON（第 791 个字符附近），请直接传对象",
+   "form": "{\"type\": \"object\", \"properties\": {\"fetch_mode\": {\"type\": \"string\", \"title\": \"网页内容怎么获取\", \"description\": \"应用本身在浏览器里跑，直接抓取外部网页会被跨域(CORS)拦住。\", \"enum\": [\"agent\", \"manual\", \"both\"], \"default\": \"both\", \"x-kumi-widget\": \"choice\", \"oneOf\": [{\"const\": \"agent\", \"title\": \"由 Agent 抓取（推荐）\"}, {\"const\": \"manual\", \"title\": \"我手动粘贴网页内容\"}, {\"const\": \"both\", \"title\": \"两种都要\"}]}, \"score_dim\": {\"type\": \"array\", \"title\": \"评分维度（可多选）\", \"items\": {\"enum\": [\"结构化数据\", \"内容可读性\", \"权威与引用\", \"技术可抓取性\", \"语义与问答匹配\", \"E-E-A-T 信号\"]}, \"default\": [\"结构化数据\", \"内容可读性\", \"权威与引用\", \"技术可抓取性\", \"语义与问答匹配\"]}, \"output\": {\"type\": \"string\", \"title\": \"结果要能导出吗\", \"enum\": [\"页面内查看即可\", \"要能导出报告\", \"要能存进资产库\"], \"default\": \"要能存进资产库\"}, \"history\": {\"type\": \"string\", \"title\": \"要不要保存历史监测记录\", \"enum\": [\"要（工作空间共享）\", \"要（仅我自己）\", \"不要\"], \"default\": \"要（工作空间共享）\"}}"
+  },
+  {
+   "error": "form 是字符串且不是合法 JSON（第 651 个字符附近），请直接传对象",
+   "form": "{\"type\": \"object\", \"properties\": {\"fetch_mode\": {\"type\": \"string\", \"title\": \"网页内容怎么获取\", \"description\": \"应用在浏览器里跑，直接抓外部网页会被跨域(CORS)拦住。\", \"enum\": [\"agent\", \"manual\", \"both\"], \"default\": \"both\", \"x-kumi-widget\": \"choice\"}, \"score_dim\": {\"type\": \"array\", \"title\": \"评分维度（可多选）\", \"items\": {\"enum\": [\"结构化数据\", \"内容可读性\", \"权威与引用\", \"技术可抓取性\", \"语义与问答匹配\", \"E-E-A-T 信号\"]}, \"default\": [\"结构化数据\", \"内容可读性\", \"权威与引用\", \"技术可抓取性\", \"语义与问答匹配\"]}, \"output\": {\"type\": \"string\", \"title\": \"结果要能导出吗\", \"enum\": [\"页面内查看即可\", \"要能导出报告\", \"要能存进资产库\"], \"default\": \"要能存进资产库\"}, \"history\": {\"type\": \"string\", \"title\": \"要不要保存历史监测记录\", \"enum\": [\"要（工作空间共享）\", \"要（仅我自己）\", \"不要\"], \"default\": \"要（工作空间共享）\"}}"
+  },
+  {
+   "error": "form 是字符串且不是合法 JSON（第 761 个字符附近），请直接传对象",
+   "form": "{\"type\": \"object\", \"properties\": {\"scope\": {\"type\": \"string\", \"title\": \"这套本体主要回答什么\", \"x-kumi-widget\": \"choice\", \"oneOf\": [{\"const\": \"cost_efficiency\", \"title\": \"合作花得值不值：各平台达人的单次互动成本、千次曝光成本\"}, {\"const\": \"roster\", \"title\": \"达人库管理：谁在哪个平台、粉丝多少、报价多少、怎么联系\"}, {\"const\": \"both\", \"title\": \"两者都要（先管达人库，再看合作效果）\"}], \"default\": \"both\", \"description\": \"推荐「两者都要」：名单里已经有平台、粉丝数、报价，加上合作记录就能算成本效率\"}, \"data_source\": {\"type\": \"string\", \"title\": \"达人数据现在在哪\", \"x-kumi-widget\": \"choice\", \"oneOf\": [{\"const\": \"file\", \"title\": \"就是我们自己的表格（这次上传的达人名单）\"}, {\"const\": \"file_plus_platform\", \"title\": \"表格 + 平台后台（小红书 / 抖音 / B站 的笔记、视频数据）\"}, {\"const\": \"platform_only\", \"title\": \"主要在平台后台，表格只是临时整理\"}], \"default\": \"file_plus_platform\", \"description\": \"推荐「表格 + 平台后台」：名单先长成「达人」，之后要算互动成本还得有笔记/视频的互动数据\"}, {\"timezone\": {\"type\": \"string\", \"title\": \"报表时区\", \"x-kumi-widget\": \"choice\", \"oneOf\": [{\"const\": \"Asia/Shanghai\", \"title\": \"中国标准时间（Asia/Shanghai）\"}, {\"const\": \"UTC\", \"title\": \"UTC\"}], \"default\": \"Asia/Shanghai\", \"description\": \"推荐 Asia/Shanghai：你们在国内平台投放，按北京时间看日报周报\"}, {\"currency\": {\"type\": \"string\", \"title\": \"报表币种\", \"x-kumi-widget\": \"choice\", \"oneOf\": [{\"const\": \"CNY\", \"title\": \"人民币（CNY）\"}, {\"const\": \"USD\", \"title\": \"美元（USD）\"}], \"default\": \"CNY\", \"description\": \"推荐 CNY：名单里的报价是 1500–19000 这样的数，看着是人民币\"}, \"top_questions\": {\"type\": \"string\", \"title\": \"你们最常问的 3 个问题\", \"x-kumi-widget\": \"textarea\", \"description\": \"可选。例如「上个月哪个平台达人最划算」「哪个达人报价涨了」\"}}}"
+  },
+  {
+   "error": "form 是字符串且不是合法 JSON（第 487 个字符附近），请直接传对象",
+   "form": "{\"type\": \"object\", \"x-kumi-accept-recommended\": true, \"properties\": {\"platform_integration\": {\"type\": \"string\", \"title\": \"平台后台现在接吗？\", \"x-kumi-widget\": \"choice\", \"x-kumi-reason\": \"现有 15 条合作里的曝光、互动已经在表格里，先用表格就能回答「哪个平台/达人合作最划算」，不用等接口\", \"default\": \"later\", \"oneOf\": [{\"const\": \"now\", \"title\": \"现在就接（小红书优先）\", \"description\": \"在这里建集成：现有 15 条合作的笔记数据以后能实时取，不用手工导\"}, {\"const\": \"later\", \"title\": \"先不接，先用表格搭\", \"description\": \"推荐：现有 12 位达人 + 15 条合作已经够回答你的问题，接口之后随时补\", \"x-kumi-recommended\": true}]}}}, \"required\": [\"platform_integration\"]}"
+  },
+  {
+   "error": "form 是字符串且不是合法 JSON（第 1439 个字符附近），请直接传对象",
+   "form": "{\"type\": \"object\", \"properties\": {\"scope\": {\"type\": \"string\", \"title\": \"这套本体主要回答什么\", \"x-kumi-widget\": \"choice\", \"default\": \"达人合作效果（哪个平台/达人最划算）\", \"oneOf\": [{\"const\": \"达人合作效果（哪个平台/达人最划算）\", \"title\": \"达人合作效果（哪个平台/达人最划算）\"}, {\"const\": \"达人库管理（有哪些达人、报价多少）\", \"title\": \"达人库管理（有哪些达人、报价多少）\"}, {\"const\": \"两者都要（先管达人库，再看合作效果）\", \"title\": \"两者都要（先管达人库，再看合作效果）\"}, {\"const\": \"还要加上广告投放（Meta / Google Ads）和店铺订单\", \"title\": \"还要加上广告投放（Meta / Google Ads）和店铺订单\"}]}, \"data_source\": {\"type\": \"string\", \"title\": \"数据在哪\", \"x-kumi-widget\": \"choice\", \"default\": \"我们自己的表格（达人名单、合作记录）\", \"oneOf\": [{\"const\": \"我们自己的表格（达人名单、合作记录）\", \"title\": \"我们自己的表格（达人名单、合作记录）\"}, {\"const\": \"平台后台（小红书 / 抖音 / B站）\", \"title\": \"平台后台（小红书 / 抖音 / B站）\"}, {\"const\": \"表格 + 平台后台\", \"title\": \"表格 + 平台后台\"}, {\"const\": \"公司内部系统（CRM 等）\", \"title\": \"公司内部系统（CRM 等）\"}]}, \"timezone\": {\"type\": \"string\", \"title\": \"报表时区\", \"x-kumi-widget\": \"choice\", \"default\": \"Asia/Shanghai\", \"oneOf\": [{\"const\": \"Asia/Shanghai\", \"title\": \"Asia/Shanghai（北京时间）\"}, {\"const\": \"Asia/Tokyo\", \"title\": \"Asia/Tokyo\"}, {\"const\": \"America/Los_Angeles\", \"title\": \"America/Los_Angeles\"}]}, \"currency\": {\"type\": \"string\", \"title\": \"报表币种\", \"x-kumi-widget\": \"choice\", \"default\": \"CNY\", \"oneOf\": [{\"const\": \"CNY\", \"title\": \"CNY（人民币）\"}, {\"const\": \"USD\", \"title\": \"USD（美元）\"}, {\"const\": \"JPY\", \"title\": \"JPY（日元）\"}]}, \"top_questions\": {\"type\": \"string\", \"title\": \"你们最常问的 3 个问题\", \"description\": \"可选，用你自己的话写，例如「上个月哪个平台的达人最划算」\", \"x-kumi-widget\": \"textarea\"}}"
+  }
+ ],
+ "options": [
+  {
+   "error": "表单不对：字段「scope」的选项不对",
+   "form": {
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你名单里已经有平台、粉丝数、报价，加上合作记录就能直接算「花得值不值」，这是达人营销最常问的",
+      "default": "both",
+      "oneOf": [
+       {
+        "const": "cost_efficiency",
+        "title": "合作花得值不值",
+        "description": "只看效果：各平台达人的单次互动成本、千次曝光成本。需要再补一份合作记录（发布日期、曝光、互动、费用），否则算不出数",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "roster",
+        "title": "达人库管理",
+        "description": "只看名单：12 位达人、3 个平台、粉丝数 2.35 万–41.8 万、报价 1500–19000 元，用现有这份表就能建起来",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "both",
+        "title": "两者都要（先管达人库，再看合作效果）",
+        "description": "先用手上这份名单建「达人」（12 条），再加「合作」记录算成本效率；名单里报价合计 8.98 万元、平均 7483 元/位",
+        "x-kumi-recommended": true
+       }
+      ]
+     },
+     "data_source": {
+      "type": "string",
+      "title": "达人数据现在在哪",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单先长成「达人」，之后要算互动成本还得有笔记/视频的互动数据，平台后台那部分我们在这个对话里接",
+      "default": "file_plus_platform",
+      "oneOf": [
+       {
+        "const": "file",
+        "title": "就是我们自己的表格",
+        "description": "只用这次上传的达人名单（12 行、5 列），建完就能查「谁粉丝最多、报价多少」",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "file_plus_platform",
+        "title": "表格 + 平台后台",
+        "description": "名单建「达人」，小红书/抖音/B站的笔记、视频数据接进来算互动；现在名单里 3 个平台都有人，接上后能按平台比",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "platform_only",
+        "title": "主要在平台后台",
+        "description": "以平台数据为准，表格只是临时整理；这样达人的报价、联系方式就没有来源，得另外补",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你们合作的是国内平台，按北京时间看日报周报最不容易和平台后台对不上",
+      "default": "Asia/Shanghai",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国标准时间（Asia/Shanghai）",
+        "description": "按北京时间切「今天/上周/上个月」；小红书、抖音、B站 后台默认也是北京时间",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "UTC",
+        "title": "UTC",
+        "description": "按世界标准时间切；和国内平台后台会差 8 小时，跨天的数据容易对不上",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单里的报价是 1500–19000 这样的数，看着是人民币，和国内达人结算一致",
+      "default": "CNY",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "description": "报价按元算：12 位达人合计 8.98 万元，最贵的是橙子说美妆 19000 元",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）",
+        "description": "报价按美元算：合计约 1.26 万美元；如果实际是人民币结算，金额会差约 7 倍",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的问题",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "这三个问题都能用手上的名单 + 一份合作记录回答，先按这个定指标",
+      "default": "cost",
+      "oneOf": [
+       {
+        "const": "cost",
+        "title": "哪个平台/达人合作最划算",
+        "description": "按平台比单次互动成本：需要合作记录里的互动数和费用，名单里 3 个平台各有 3–5 位达人可比",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "roster",
+        "title": "达人库里谁粉丝多、报价多少",
+        "description": "用手上这份名单就能答：粉丝最多是橙子说美妆 41.8 万，报价最高也是她 19000 元",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "budget",
+        "title": "预算怎么分给达人",
+        "description": "按报价和粉丝数排优先级：名单里 12 位合计 8.98 万元，可先按平台分组看",
+        "x-kumi-recommended": false
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "error": "表单不对：字段「scope」的选项不对",
+   "form": {
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你名单里已经有平台、粉丝数、报价，加上合作记录就能直接算「花得值不值」，这是达人营销最常问的",
+      "default": "both",
+      "oneOf": [
+       {
+        "const": "cost_efficiency",
+        "title": "合作花得值不值",
+        "description": "只看效果：各平台达人的单次互动成本、千次曝光成本。名单里 3 个平台各有 3–5 位达人可比，但还要补一份合作记录（发布日期、曝光、互动、费用）才算得出数",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "roster",
+        "title": "达人库管理",
+        "description": "只看名单：12 位达人、3 个平台、粉丝数 2.35 万–41.8 万、报价 1500–19000 元，用现有这份表就能建起来",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "both",
+        "title": "两者都要（先管达人库，再看合作效果）",
+        "description": "先用手上这份名单建「达人」（12 条），再加「合作」记录算成本效率；名单里报价合计 8.98 万元、平均 7483 元/位",
+        "x-kumi-recommended": true
+       }
+      ]
+     },
+     "data_source": {
+      "type": "string",
+      "title": "达人数据现在在哪",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单先长成「达人」，之后要算互动成本还得有笔记/视频的互动数据，平台后台那部分我们在这个对话里接",
+      "default": "file_plus_platform",
+      "oneOf": [
+       {
+        "const": "file",
+        "title": "就是我们自己的表格",
+        "description": "只用这次上传的达人名单（12 行、5 列），建完就能查「谁粉丝最多、报价多少」；互动、曝光这类数就没有来源",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "file_plus_platform",
+        "title": "表格 + 平台后台",
+        "description": "名单建「达人」（12 条），小红书/抖音/B站的笔记、视频数据接进来算互动；现在名单里 3 个平台都有人，接上后能按平台比",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "platform_only",
+        "title": "主要在平台后台",
+        "description": "以平台数据为准，表格只是临时整理；这样 12 位达人的报价（合计 8.98 万元）和联系方式就没有来源，得另外补",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你们合作的是国内平台，按北京时间看日报周报最不容易和平台后台对不上",
+      "default": "Asia/Shanghai",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国标准时间（Asia/Shanghai）",
+        "description": "按北京时间切「今天/上周/上个月」；小红书、抖音、B站 后台默认也是北京时间，12 位达人的合作日期不会跨天错位",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "UTC",
+        "title": "UTC",
+        "description": "按世界标准时间切；和国内平台后台会差 8 小时，晚上发布的合作容易算到前一天",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "名单里的报价是 1500–19000 这样的数，看着是人民币，和国内达人结算一致",
+      "default": "CNY",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "description": "报价按元算：12 位达人合计 8.98 万元，最贵的是橙子说美妆 19000 元",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）",
+        "description": "报价按美元算：合计约 1.26 万美元；如果实际是人民币结算，金额会差约 7 倍",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的问题",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "这三个问题都能用手上的名单 + 一份合作记录回答，先按这个定指标",
+      "default": "cost",
+      "oneOf": [
+       {
+        "const": "cost",
+        "title": "哪个平台/达人合作最划算",
+        "description": "按平台比单次互动成本：需要合作记录里的互动数和费用，名单里 3 个平台各有 3–5 位达人可比",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "roster",
+        "title": "达人库里谁粉丝多、报价多少",
+        "description": "用手上这份名单就能答：粉丝最多是橙子说美妆 41.8 万，报价最高也是她 19000 元",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "budget",
+        "title": "预算怎么分给达人",
+        "description": "按报价和粉丝数排优先级：名单里 12 位合计 8.98 万元，可先按平台分组看",
+        "x-kumi-recommended": false
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "error": "表单不对：字段「cost_basis」的选项不对",
+   "form": {
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "properties": {
+     "cost_basis": {
+      "type": "string",
+      "title": "单次互动成本按哪种口径算",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "互动是达人内容最直接的效果，且你这份记录里互动数完整；按互动算能直接回答「哪个平台/达人最划算」",
+      "default": "per_engagement",
+      "oneOf": [
+       {
+        "const": "per_engagement",
+        "title": "费用 ÷ 互动数",
+        "description": "上个月 15 条合作：费用 10.15 万元 ÷ 互动 36590 = 单次互动成本 2.77 元；按平台看小红书 2.46 元、抖音 2.72 元、B站 3.81 元",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_impression",
+        "title": "费用 ÷ 曝光 × 1000（千次曝光成本）",
+        "description": "上个月 15 条合作：费用 10.15 万元 ÷ 曝光 975800 × 1000 = 千次曝光成本 104.02 元；按平台看抖音 83.67 元最便宜、小红书 136.48 元、B站 142.42 元",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "both",
+        "title": "两个都算，看板里并列",
+        "description": "单次互动成本 2.77 元 + 千次曝光成本 104.02 元；两个口径结论不一样（按互动小红书最划算、按曝光抖音最划算），并列能看清",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "test_rows": {
+      "type": "string",
+      "title": "路人甲、小白测试号这两条要不要算进效果",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "这两条看着是测试单（费用 600 元、400 元，互动只有 240、150），算进去会把整体成本拉高一点点",
+      "default": "exclude",
+      "oneOf": [
+       {
+        "const": "exclude",
+        "title": "不算进效果，单独标出来",
+        "description": "只看 13 条真实合作：费用 10.05 万元、互动 36200、单次互动成本 2.78 元（比含测试单的 2.77 元略高）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "include",
+        "title": "算进去",
+        "description": "15 条全算：费用 10.15 万元、互动 36590、单次互动成本 2.77 元；测试单只占 1000 元，影响很小",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "flag",
+        "title": "算进去，但打上「测试」标记",
+        "description": "总数用 15 条（2.77 元），同时能单独筛出测试单看；需要给「合作」加一个「是否测试」属性",
+        "x-kumi-recommended": false
+       }
+      ]
+     },
+     "unmatched": {
+      "type": "string",
+      "title": "对不上达人的两条怎么处理",
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "合作记录 15 行里有 13 行能对上达人名单（86.7%），路人甲、小白测试号不在名单里",
+      "default": "keep_unlinked",
+      "oneOf": [
+       {
+        "const": "keep_unlinked",
+        "title": "保留，归到「未关联」",
+        "description": "按达人分组时这两条不出现；按活动/整体汇总时仍算进去（含它们费用 1000 元）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "exclude_all",
+        "title": "直接排除",
+        "description": "所有统计都不算这两条：整体费用从 10.15 万降到 10.05 万元",
+        "x-kumi-recommended": false
+       },
+       {
+        "const": "add_to_roster",
+        "title": "补进达人名单",
+        "description": "把这两位也当达人建档；但他们没有粉丝数、报价、联系方式，名单会多 2 条不完整的记录",
+        "x-kumi-recommended": false
+       }
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "unknownKey": [
+  {
+   "error": "表单不对：字段「channels」不支持「x-kumi-widget」",
+   "form": {
+    "type": "object",
+    "properties": {
+     "channels": {
+      "type": "array",
+      "title": "要覆盖哪些渠道",
+      "items": {
+       "enum": [
+        "Meta",
+        "Google Ads",
+        "TikTok",
+        "邮件",
+        "自然搜索",
+        "其他"
+       ]
+      },
+      "x-kumi-widget": "choice"
+     },
+     "date_range": {
+      "type": "string",
+      "title": "上周的日期范围",
+      "description": "例如 2025-06-02 至 2025-06-08",
+      "format": "date"
+     },
+     "spend_source": {
+      "type": "string",
+      "title": "各渠道花费数字",
+      "description": "没有可用来源就请直接填，例如：Meta 12000；Google Ads 8000；TikTok 3000（注明币种）",
+      "x-kumi-widget": "textarea"
+     },
+     "conv_source": {
+      "type": "string",
+      "title": "转化数据从哪里来",
+      "description": "GA4 属性 ID / 平台后台导出 / 你直接给数字",
+      "x-kumi-widget": "textarea"
+     },
+     "sheet": {
+      "type": "string",
+      "title": "周报表的表格链接或 ID",
+      "description": "Google Sheets 网址 /d/ 与 /edit 之间的那串字符"
+     },
+     "sheet_tab": {
+      "type": "string",
+      "title": "工作表名称",
+      "description": "例如 周报"
+     },
+     "columns": {
+      "type": "string",
+      "title": "要写入哪几列",
+      "description": "例如 渠道、花费、转化数、转化成本、环比",
+      "x-kumi-widget": "textarea"
+     }
+    },
+    "required": [
+     "channels",
+     "date_range",
+     "spend_source",
+     "conv_source"
+    ]
+   }
+  }
+ ]
+}

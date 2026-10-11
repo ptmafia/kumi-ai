@@ -100,6 +100,10 @@ test("「套餐与账单」五块：当前套餐 · 积分 · 编辑者席位 ·
   assert.match(html, /加购 10,000/);
   assert.match(html, /href="https:\/\/pay.example\/inv"/);
   assert.doesNotMatch(html, /毫积分|目录价|webhook|渠道|internal/);
+  const trial = sub({ status: "trialing", trialEndsAt: NOW + 9 * DAY, channel: "none", paymentMethod: null, price: null });
+  const trialHtml = renderToStaticMarkup(h(BillingSections, { overview: overview(trial, { balance: { periodStart: NOW, periodEnd: NOV11, monthly: 0, included: 0, purchased: 2_000, available: 2_000, overdraftLimit: 200, usedThisPeriod: 0, paused: null } }), now: NOW, h: handlers }));
+  assert.match(trialHtml, /试用积分 2,000/);
+  assert.doesNotMatch(trialHtml, /套餐包含 0 \/ 0|加购 2,000/);
 });
 
 test("升级对话框：月付 / 年付价格（年付写折合每月与全年总价）；当前套餐那一列不可点；企业版联系我们", () => {

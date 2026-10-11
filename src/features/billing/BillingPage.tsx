@@ -158,21 +158,32 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
             </p>
             <div
               role="img"
-              aria-label={t("套餐包含 {a} · 加购 {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.purchased) })}
+              aria-label={
+                bal.monthly > 0
+                  ? t("套餐包含 {a} · 加购 {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.purchased) })
+                  : sub.status === "trialing"
+                    ? t("试用积分 {n}", { n: fmtCredits(bal.purchased) })
+                    : t("加购 {n}", { n: fmtCredits(bal.purchased) })
+              }
               className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2"
             >
               <span className="h-full bg-ink" style={{ width: `${pct(bal.included)}%` }} />
               <span className="h-full bg-ink-3" style={{ width: `${pct(bal.purchased)}%` }} />
             </div>
             <p className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-caption text-ink-3">
-              <span>
-                <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink align-middle" />
-                {t("套餐包含 {a} / {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.monthly) })}
-              </span>
-              <span>
-                <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink-3 align-middle" />
-                {t("加购 {n}", { n: fmtCredits(bal.purchased) })}
-              </span>
+              {bal.monthly > 0 && (
+                <span>
+                  <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink align-middle" />
+                  {t("套餐包含 {a} / {b}", { a: fmtCredits(bal.included), b: fmtCredits(bal.monthly) })}
+                </span>
+              )}
+              {(bal.purchased > 0 || bal.monthly === 0) && (
+                <span>
+                  <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink-3 align-middle" />
+                  {/* 试用发的积分记在加购那一档（B3 / B10），试用期间按「试用积分」说 */}
+                  {sub.status === "trialing" ? t("试用积分 {n}", { n: fmtCredits(bal.purchased) }) : t("加购 {n}", { n: fmtCredits(bal.purchased) })}
+                </span>
+              )}
               <span>{t("本周期到 {date}，之后套餐包含的积分重新发放（不结转）", { date: formatBillingDate(bal.periodEnd) })}</span>
             </p>
             {sub.plan === "free" && <p className="m-0 text-caption text-ink-3">{t("免费版不能购买积分：升级后可以购买")}</p>}
@@ -396,6 +407,7 @@ export function BillingPage() {
     primary: () => {
       if (!overview || !sub) return;
       const a = primaryAction(sub, { openInvoice: open });
+      setNote(null);
       if (a === "upgrade" || a === "change") setUpgrade("plans");
       else if (a === "renew")
         void run("primary", async () => {
@@ -421,7 +433,10 @@ export function BillingPage() {
         },
       });
     },
-    buyCredits: () => setUpgrade("credits"),
+    buyCredits: () => {
+      setNote(null);
+      setUpgrade("credits");
+    },
     manageMembers: () => go({ name: "settings", tab: "members" }),
     openPortal: () => void run("portal", async () => window.location.assign((await billingApi.portal()).url)),
     editDetails: () => setEditing(true),

@@ -604,5 +604,7 @@ const dict: Record<string, string> = {
   "{actor} 想{action}，需要升级套餐": "{actor} wants to {action}, which needs a plan upgrade",
   "{actor} 想用的功能超出了当前套餐，需要升级套餐": "{actor} wants a feature beyond the current plan, which needs an upgrade",
   "这个工作空间有 {n} 张付款卡因拒付列入黑名单：以后任何工作空间绑定这些卡都会被暂停。": "This workspace has {n} payment cards blocked after a dispute: any workspace that adds one of these cards will be paused.",
+  // B7 试用期间积分那一行
+  "试用积分 {n}": "Trial credits {n}",
 };
 export default dict;

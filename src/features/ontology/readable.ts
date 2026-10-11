@@ -498,7 +498,7 @@ export function constraintFixPrefill(ontologyName: string, ontologyId: string, c
     name: ontologyName,
     id: ontologyId,
     // 标题和标识都写上：标题给人看，标识让构建助手找得到是哪一条
-    constraint: filledText(c.name) && constraintLabel(c) !== c.name.trim() ? `${constraintLabel(c)}（${c.name.trim()}）` : constraintLabel(c),
+    constraint: filledText(c.name) && constraintLabel(c) !== c.name.trim() ? t("{name}（{id}）", { name: constraintLabel(c), id: c.name.trim() }) : constraintLabel(c),
     problem: constraintProblem(c)?.text ?? "",
   });
 }

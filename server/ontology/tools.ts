@@ -8,6 +8,7 @@
 import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
+import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
 import { resolvePeriod, type Period } from "../../shared/ontology/time.ts";
@@ -152,7 +153,9 @@ export async function guard(kit: OntologyToolKit, tc: ToolContext, context: Chor
 }
 
 function typeOrFail(rt: OntologyRuntime, name: string) {
-  const t = rt.types.get(name) ?? [...rt.types.values()].find((x) => x.title === name || (x.synonyms ?? []).includes(name));
+  // 全名、短名、标题、同义词都认；有歧义时报错并列出全名（走查 11 X2）
+  const k = pickName(rt.types, name, (x) => [x.title, ...(x.synonyms ?? [])]);
+  const t = k ? rt.types.get(k) : undefined;
   if (!t) fail(400, "没有对象类型「{type}」（可以用：{types}）", { type: String(name).slice(0, 80), types: [...rt.types.keys()].join(", ") }, { code: "unknown_type" });
   return t!;
 }
@@ -396,7 +399,8 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
     };
   }
   if (p.link) {
-    const l = rt.links.get(p.link);
+    const lk = pickName(rt.links, p.link, (x) => [x.title]);
+    const l = lk ? rt.links.get(lk) : undefined;
     if (!l) fail(400, "没有关系「{name}」", { name: p.link.slice(0, 80) }, { code: "unknown_link" });
     return { ontology: ontologyOf(l!.ontologyId), link: { ...l, ontologyId: undefined } };
   }
@@ -507,6 +511,7 @@ type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Perio
 async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
   const t = typeOrFail(rt, p.type);
   const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
+  p = { ...p, type: t.name };
   const user = asUser(ctx);
   // 负责人（P1 N2）：where 里的 owner 可以写成员名字或邮箱
   if (p.where) p = { ...p, where: await ownerWhereByName(user, p.where) };

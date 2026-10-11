@@ -8,7 +8,7 @@ import { checkRegex } from "./expr.ts";
 import { checkTemplate, isTemplateVar } from "./template.ts";
 import { standardWriteAction } from "./standard-actions.ts";
 import { issue, type Issue } from "./issues.ts";
-import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName, type NameScope } from "./names.ts";
+import { findType, isValidName, isValidSlug, parseName, resolveName, resolveRef, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
 import { AUTO_KEY, REVIEWER_ROLES, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 import { identifiersIn } from "./version.ts";
@@ -80,6 +80,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   /** 引用的类型找不到；没写类型名时说清是哪一条缺（missing：「约束「x」没写作用于哪个类型」之类的源文案，参数 name 是那一条的名字） */
   const unknownType = (name: string | undefined, path: string, missing?: { message: string; name: string }) => {
     if (typeof name !== "string" || !name) return add("missing_type", path, missing?.message ?? msg("「{name}」没写作用于哪个类型"), { name: missing?.name ?? path });
+    const r = resolveRef(def, scope, name, "type");
+    if (!r.ok && r.reason === "ambiguous") return add("ambiguous_type", path, msg("「{name}」有歧义，可能是：{choices}。写全名区分"), { name, choices: r.candidates.join("、") });
     add("unknown_type", path, msg("找不到类型「{name}」（场景里用核心类型要先在 uses 里引用）"), { name });
   };
   /** 类型的全部属性（场景里引用核心类型时加上本场景对它的扩展） */

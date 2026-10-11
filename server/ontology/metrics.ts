@@ -8,6 +8,7 @@
 // - 口径：比率分母为 0 → null；不跨币种合计（多个币种按币种分行并警告）；compare: previous_period / counterpart。
 // - 暂不可算（发布时算好的 availability，或 derived 跨类型）→ 400 metric_unavailable，文案「{指标} 暂不可算：{原因}」。
 import { ApiError, type Context } from "../store";
+import { pickName } from "./rt-names.ts";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
@@ -100,10 +101,9 @@ const lower = (s: string) => s.trim().toLowerCase();
 
 /** 按名字（全名、场景短名）、标题或同义词找指标 */
 export function findMetric(rt: OntologyRuntime, name: string): RuntimeMetric {
-  const hit =
-    rt.metrics.get(name) ??
-    rt.scenarios.map((s) => rt.metrics.get(scopedName("scenario", s.slug, name))).find(Boolean) ??
-    [...rt.metrics.values()].find((m) => lower(m.def.title) === lower(name) || (m.def.synonyms ?? []).some((x) => lower(x) === lower(name)));
+  // 全名、短名、标题、同义词都认；有歧义时报错并列出全名（走查 11 X2：和写入同一套规则）
+  const key = pickName(rt.metrics, name, (m) => [m.def.title, ...(m.def.synonyms ?? [])]);
+  const hit = key ? rt.metrics.get(key) : undefined;
   if (!hit) throw new ApiError(400, msg("没有指标「{name}」"), { params: { name: String(name).slice(0, 80) }, code: "unknown_metric", details: { available: [...rt.metrics.keys()] } });
   return hit;
 }

@@ -471,8 +471,13 @@ try {
     const headline = page.locator("[data-ontology-publish-headline]");
     await headline.waitFor({ timeout: 15000 });
     const dlg = await page.locator('[role="dialog"]').innerText();
-    // 只是平台还没接入的题不计入分母（M2-8 裁定）：只接 Meta + Shopify 时 9 / 9，另有 2 道接入 GA4 后可答
-    if (!/基准问题：已接入的平台上 9 \/ 9 道能回答（100%）/.test(dlg) || !/另有 2 道接入 GA4 后可答/.test(dlg)) errors.push(`[T5] 发布确认没写基准问题可答率：${dlg.replace(/\s+/g, " ").slice(0, 300)}`);
+    // 只是平台还没接入的题不计入分母（M2-8 裁定）：只接 Meta + Shopify 时已接入的题全部能答，另有几道接入 GA4 后可答。
+    // 期望值从基准问题接口推出（模板的题数会变），只断言「全部能答」与「GA4 那几道单独写」
+    const a = (await ok("GET", "/ontology/core/benchmark?draft=1")).answerability;
+    const ga4 = (a.byPlatform ?? []).find((x) => x.platform === "GA4")?.n ?? 0;
+    if (a.answerable !== a.total || !a.total) errors.push(`[T5] 只接 Meta + Shopify 时已接入的题应全部能答：${a.answerable} / ${a.total}`);
+    if (!ga4) errors.push("[T5] 应有几道题要接入 GA4 后可答");
+    if (!dlg.includes(`基准问题：已接入的平台上 ${a.answerable} / ${a.total} 道能回答（100%）`) || !dlg.includes(`另有 ${ga4} 道接入 GA4 后可答`)) errors.push(`[T5] 发布确认没写基准问题可答率（应 ${a.answerable} / ${a.total}、GA4 ${ga4} 道）：${dlg.replace(/\s+/g, " ").slice(0, 300)}`);
     await allViewports("T06-发布确认");
     await page.locator("[data-ontology-publish-confirm]").click();
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });

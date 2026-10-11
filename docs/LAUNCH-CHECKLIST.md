@@ -165,3 +165,14 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
   - 中国区（`KUMI_REGION=cn`）只放运营主体实际拿到备案 / 接入的国产模型：没拿到的那家不要配它的 Key（不配就不出现）。
   - 已有工作空间：服务启动时自动补建「Kumi 模型」连接；只有原来没有可用默认模型的工作空间会把它设成默认。
 - **平台托管沙箱计费**：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/index.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
+
+## 19. 计费上线：收款（B5）
+
+- **Stripe test mode 走一遍**（计划 §M.4）：设 `STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）各一次，确认与打桩结果一致；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。开发与测试一直用打桩，没有调过真实网关。
+- **Stripe 后台配置**（docs/DEPLOY.md「Stripe」）：webhook 端点与 7 个事件、Customer Portal 只开「付款方式」与「发票历史」、扣款重试规则；live 下重新调一次 `POST /api/admin/billing/stripe/catalog` 建价格。
+- **切 live**：`sk_live_…` + live 端点的 `whsec_…` + `BILLING_LIVE=1`（只在 `NODE_ENV=production` 生效）。live 密钥只放在部署平台的密钥管理里。
+- **日本**：適格請求書発行事業者の登録（税理士确认，决定 9）后填 `JP_INVOICE_REGISTRATION_NO`；Stripe 发票上的「登録番号」自定义字段与 10% 消费税单列在 test mode 里核对一张；`BILLING_BANK_ACCOUNT_JP` 填振込先。
+- **中国**：`BILLING_BANK_ACCOUNT_CN` 填对公账户；付款通知书打印样式请财务看一遍；增值税发票 MVP 在外部开、在平台管理登记。
+- **美元税费**：MVP 不代收美欧税（Q2）；上线后按收入看要不要接 Stripe Tax。
+- **减少编辑者席位**：现在只能增加（所有者在 Kumi 里加，按比例收）；减少要联系我们由平台管理员改。上线后看要不要做「本期结束时按编辑者人数自动减」。
+- **对账**：设计 6.6 的「Σ 流水与余额、Σ 用量与扣减」每小时对账告警还没接进 `billingTick`（只有积分池自身的不变量测试），上线前补上或改成每日一次。

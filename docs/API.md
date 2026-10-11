@@ -40,6 +40,35 @@
 | POST | /workspaces | `{ name, plan?: "internal" }` 创建工作空间（仅登录）。同时建订阅与积分余额：套餐按 `KUMI_BILLING_DEFAULT_PLAN`（非生产默认「内部」）；`plan: "internal"` 只对平台管理员生效（别人传了忽略） |
 | GET | /billing/status | 账号菜单那一行（所有角色）：`{ plan, status, trialEndsAt, available }`——`plan` 为 `free / starter / pro / enterprise / agency_client / internal`，`available` 是可用积分（向上取整，可为负 = 透支中；「内部」套餐不限额度为 `null`） |
 
+## 套餐与账单（所有者）
+
+只接受登录的所有者（其他角色与 API Key 403；`GET /billing/status` 所有角色可读，见上）。金额一律是**最小货币单位整数**（分 / 円 / cent），积分是积分（向上取整）。海外（`KUMI_REGION=global`）用 Stripe 收卡；没配 `STRIPE_SECRET_KEY` 时是打桩——结账地址是 Kumi 自己的测试付款页，不发生收款。中国区（`cn`）只用对公转账。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /billing | 总览：`{ subscription: SubscriptionView, balance: BalanceView \| null, invoices: InvoiceView[]（最近 24 张）, plans（升级对话框三列：入门 / 专业 / 企业，按当前币种的月付 / 年付价、额外席位价、企业版「起」价）, packs（积分包：积分数、价格、有效期）, currency, currencies（可选币种：付过款后只有一个；cn 只有 CNY）, payment: "card" \| "bank_transfer", testMode }`（类型见 `shared/billing/types.ts`、`server/billing/payments.ts`） |
+| POST | /billing/checkout | `{ plan: "starter" \| "pro", interval: "month" \| "year", currency?: "USD" \| "JPY" }` → `{ url }`（Stripe Checkout；打桩时 `/api/billing/fake-checkout/:id`）。席位 = max(套餐包含, 当前编辑者人数)。付完回到 `/#/settings/billing?checkout=success`（取消 `?checkout=cancel`），订阅由 webhook 开通——前端看到 `success` 时轮询 `GET /billing`。cn 400「请选择对公转账」；已有银行卡订阅 409（用 `/billing/change`）；付过款后换币种 400 |
+| POST | /billing/credits/checkout | `{ pack }`（积分包标识，如 `pack_10k`）→ `{ url }`，一次性付款；到账后发放 12 个月有效的加购积分。免费版 402 `plan_required` |
+| POST | /billing/offline-invoice | `{ kind: "subscription" \| "credits", plan?, interval?, pack?, details: { name, taxId?, address?, phone?, bank?, account?, email? } }`（只在 cn）→ 201 付款通知书 `{ invoice, payee: { name, bank, account } \| null, details, workspaceName, jpRegistrationNo }`。`invoice.reference` 是识别码（= 账单编号，付款附言填它），`dueAt` = 14 天后。套餐类**立即开通**（`status: pending_payment`），到账后发本期积分；14 天没到账回到原套餐。已有未付的 409 |
+| POST | /billing/change | `{ plan, interval }`：已有银行卡订阅时改套餐 → `{ when: "now" \| "period_end", at }`。升级（含月付改年付）立即生效、Stripe 按剩余天数补差价、按本周期剩余比例补积分；降级（含年付改月付）本期结束生效（`subscription.scheduled`）。已取消 / 逾期中 409 |
+| POST | /billing/cancel | 取消（本期结束生效，到期前可恢复；到期转免费版，数据保留） |
+| POST | /billing/renew | 恢复已取消的订阅（到期前） |
+| GET | /billing/seats/preview?seats=N | 加到 N 个编辑者席位：`{ seats, amountNow（现在按剩余天数收）, amountNext（之后每期）, currency }`。只对银行卡订阅；线下付款 400「请联系我们」 |
+| POST | /billing/seats | `{ seats }` 确认后立即生效（只能增加），返回 `{ seats }`；之后重试原来的改角色 / 邀请 |
+| POST | /billing/portal | → `{ url }`：Stripe Customer Portal（换卡、看 Stripe 发票）。还没绑卡 400 |
+| PUT | /billing/details | 开票信息（同上 `details`） |
+| GET | /billing/invoices/:id | 一张账单：付款通知书可打印页的数据（同 `/billing/offline-invoice` 的返回） |
+| GET · POST | /billing/fake-checkout/:id | 只在打桩模式：GET 是测试付款页（HTML，「支付成功」「支付失败」两个按钮），POST `result=success\|fail`（表单，303 跳回）或 JSON `{ result }`（返回 `{ redirect }`）。只有这次结账所属工作空间的所有者能用 |
+| POST | /billing/stripe/webhook | Stripe webhook（不登录；读原始请求体验 `Stripe-Signature`，`STRIPE_WEBHOOK_SECRET`，打桩用固定的测试密钥）。签名不对 400；同一事件重复推送只处理一次（返回 `{ received: true, duplicate: true }`）；处理出错 500（Stripe 重试）。处理的事件见 [DEPLOY.md](DEPLOY.md)「Stripe」 |
+
+**平台管理员**（`PLATFORM_ADMIN_USER_IDS` / 已验证的 `PLATFORM_ADMIN_EMAILS`；API Key 与其他人 403「只有平台管理员可以操作」）：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /admin/billing/invoices/:id/paid | `{ paidAt?, channelRef?（银行流水号）, note? }` 确认到账：账单 `open → paid`（已处理过 409），按账单生效——套餐转为正常并发本期积分、积分包发放加购积分；审计 `billing.invoice.paid` 记在客户工作空间，所有者收到通知 |
+| POST | /admin/billing/workspaces/:id/invoices | 登记线下账单（日本請求書 / 合同账单）：`{ currency, subtotal, tax, externalNumber?, description?, dueAt?, applies: { type: "subscription", plan, interval, seats? } \| { type: "credits", pack } \| { type: "none" }, reason }` → 201。不立即改订阅，「确认到账」时按 `applies` 生效 |
+| POST | /admin/billing/stripe/catalog | 按 lookup_key 给当前上架的套餐与积分包建 Stripe 产品与价格（幂等；打桩直接返回）→ `{ lookupKeys, mode }` |
+
 ## 成员与邀请（所有者）
 
 | 方法 | 路径 | 用途 |
@@ -50,7 +79,7 @@
 | POST | /members/invites/:id/reissue | 重新生成邀请链接，旧链接失效 |
 | DELETE | /members/invites/:id | 撤销邀请 |
 | PATCH | /members/:userId | `{ role: "owner" \| "editor" \| "member" \| "viewer" }` 改角色。不能改自己；至少保留一位所有者；对方的 API Key 按新角色生效；记审计、通知对方 |
-| POST | /members/:userId/transfer-owner | `{ confirmName }`（要与工作空间名称一致）转让所有者：对方成为所有者，自己改为编辑者 |
+| POST | /members/:userId/transfer-owner | `{ confirmName }`（要与工作空间名称一致）转让所有者：对方成为所有者，自己改为编辑者。转给成员 / 查看者时多出一位编辑者，先查编辑者席位（402 `seat_required` / `plan_required`，同改角色） |
 | GET | /members/:userId/handover | 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话 |
 | DELETE | /members/:userId?transferTo= | 移出成员：名下有资产时必须指定接收人（同一事务转移资产、撤销授权、吊销其 API Key）；对方的会话不转移，归档并改为私有（返回 `archivedConversations`）；对方的个人 Agent 记忆删除 |
 | GET | /invites/:token | 邀请信息（无需登录） |
@@ -532,7 +561,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | code | 何时 |
 |---|---|
 | `plan_required` | 到了套餐上限或套餐不含这项：新建应用（发布新应用、确认卡预览也会提前返回）、新建场景本体、发起评估 / 打开自动评估、新建 API Key、当天起草次数（最近 24 小时）、邀请 / 改角色 / 接受邀请时成员与查看者超出 `membersMax`、免费版加第 2 位编辑者、本体实例 / 关系与应用数据（行数、总量）超出套餐值。**只拦新建**：降级后超出的已有资源照常读写。环境变量（`ONTOLOGY_MAX_*`、`APP_TABLE_MAX_ROWS`、`APP_DATA_MAX_BYTES`）是「内部」套餐的值与全局上限，到了它照旧 413 |
-| `seat_required` | 付费套餐加编辑者（邀请编辑者、改为编辑者 / 所有者、接受编辑者邀请）超出已购席位；`details.previewable = true`（Stripe 订阅，可自助加席位）或 `false`（线下付款，联系我们） |
+| `seat_required` | 付费套餐加编辑者（邀请编辑者、改为编辑者 / 所有者、接受编辑者邀请、把所有者转让给成员 / 查看者）超出已购席位；`details.previewable = true`（Stripe 订阅，可自助加席位）或 `false`（线下付款，联系我们） |
 | `plan_required`（`feature: "model_tier"`） | 用 Kumi 模型时套餐不含这个档位（免费版只有经济档）：发送消息、API Key 调 Agent、起草、评判 |
 | `credits_exhausted` | Kumi 模型（或平台托管沙箱）开始前可用积分 ≤ 0：`POST /sessions/:id/runs`、`POST /agents/:id/runs`（API Key）、应用调 Agent（应用 SDK 收到同样的 `code`）、起草、评判；不建运行。自带 Key 的模型不受影响；正在跑的运行跑完（透支用光时进收尾轮，`run_notice`「积分已用完，这一轮请 Agent 先写出总结」）。会话标题此时静默保留临时名 |
 | `payment_overdue` | 订阅逾期超过 14 天：Kumi 模型与平台托管沙箱暂停，自带 Key 照常 |

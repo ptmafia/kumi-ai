@@ -117,3 +117,15 @@ export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts } = {
     ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。）",
   },
 };
+
+/**
+ * 积分用完（透支用光）进收尾轮时给模型的提醒（计费 B3，server/engine/loop-guard.ts）：外形与上面相同，测试与走查的假模型统一剥掉。
+ * 收尾轮也失败（模型仍调工具 / 超时）时运行按 CREDITS_STOP_REASON 停下。
+ */
+export const CREDITS_REMINDERS: Texts = {
+  zh: "（提醒：这个工作空间的积分已用完，这一轮不再提供工具。请根据目前已有的结果写出总结和下一步建议；没做完的写明没做完。）",
+  en: "(Reminder: this workspace has run out of credits, so no tools are available in this turn. Write a summary of the results so far and suggest next steps; say what is unfinished.)",
+  ja: "（リマインダー：このワークスペースのクレジットを使い切ったため、このターンではツールを使えません。ここまでの結果をもとにまとめと次の一手を書いてください。終わっていないことは終わっていないと書いてください。）",
+};
+/** 停止文案（runs.error）：积分用完、收尾轮也没能写出总结；评估运行不进收尾轮，透支用光时直接按它停 */
+export const CREDITS_STOP_REASON = "积分已用完，运行已停止";

@@ -119,5 +119,23 @@ const dict: Record<string, string> = {
   "Kumi 模型由平台提供，不需要测试": "Kumi models are provided by the platform and don't need testing",
   "Kumi 模型「{model}」暂时不可用，请在 Agent 的「基本」页签换一个模型": "The Kumi model \"{model}\" isn't available right now. Pick another model in \"Basics\"",
   "Kumi 模型里没有「{model}」，请换一个模型": "\"{model}\" isn't one of the Kumi models. Pick another model",
+  // Credit pool (B3: server/billing/credits.ts, run guard, notifications, conversation bar)
+  "本月积分已用完，新的问题暂时不能发送：购买积分或升级套餐后继续": "You've used all credits for this month, so new questions can't be sent. Buy credits or upgrade your plan to continue",
+  "本月积分已用完，执行服务暂停：购买积分或升级套餐后继续": "You've used all credits for this month, so the execution service is paused. Buy credits or upgrade your plan to continue",
+  "Kumi 模型已暂停使用：请联系我们恢复；自带 API Key 的模型照常可用": "Kumi models are paused. Contact us to resume them; models with your own API key keep working",
+  "账单逾期已超过 {days} 天，Kumi 模型暂停使用：付款后恢复；自带 API Key 的模型照常可用": "Your invoice is more than {days} days overdue, so Kumi models are paused. They resume once payment arrives; models with your own API key keep working",
+  "{plan}不含「{tier}」档的 Kumi 模型：换一个模型，或升级套餐": "The {plan} plan doesn't include {tier} Kumi models. Pick another model, or upgrade your plan",
+  "Kumi · 本月积分已用完": "Kumi · You've used all credits for this month",
+  "Kumi · 积分已用完，运行已进入收尾": "Kumi · Credits ran out and runs are wrapping up",
+  "工作空间「{workspace}」本月的积分已用完：新的问题暂时不能发送，正在运行的会照常跑完。购买积分或升级套餐后继续使用：{link}": "The workspace \"{workspace}\" has used all its credits for this month. New questions can't be sent for now; runs in progress will finish. Buy credits or upgrade your plan to continue: {link}",
+  "工作空间「{workspace}」的积分和透支额度都已用完：正在运行的会话这一轮先写出总结后停下。购买积分或升级套餐后继续使用：{link}": "The workspace \"{workspace}\" has used all its credits and its overdraft. Conversations in progress will write a summary in this turn and then stop. Buy credits or upgrade your plan to continue: {link}",
+  "积分已用完，运行已停止": "Credits ran out, so the run was stopped",
+  "积分不足，这次没有请 Agent 分析": "Not enough credits, so the agent wasn't asked to analyze this time",
+  "积分已用完": "Credits ran out",
+  "积分已用完，剩下的用例没有评估": "Credits ran out, so the remaining cases weren't evaluated",
+  "本月积分已用了 80%": "You've used 80% of this month's credits",
+  "本月积分已用完，新的问题暂时不能发送": "You've used all credits for this month. New questions can't be sent for now",
+  "积分和透支额度都已用完，正在运行的会话已请 Agent 先写出总结": "Credits and overdraft are used up. Running conversations were asked to write a summary first",
+  "已通知所有者": "The owner has been notified",
 };
 export default dict;

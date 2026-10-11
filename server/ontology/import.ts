@@ -159,6 +159,45 @@ function errorOf(i: number, e: unknown, props: Map<string, PropertyDef>): RowErr
 
 const emptyRow = (r: Record<string, Cell>) => Object.values(r).every((v) => isBlank(v));
 
+/** 工作空间成员：id、名字 / 邮箱（小写）→ id；重名记 null */
+type MemberIndex = { ids: Set<string>; byName: Map<string, string | null> };
+async function memberIndex(workspaceId: string): Promise<MemberIndex> {
+  const ms = await repo(Memberships).find({ where: { workspaceId }, select: { userId: true } });
+  const users = ms.length ? await repo(Users).find({ where: { id: In(ms.map((m) => m.userId)) }, select: { id: true, name: true, email: true } }) : [];
+  const byName = new Map<string, string | null>();
+  const add = (k: string | null | undefined, id: string) => {
+    const n = (k ?? "").trim().toLowerCase();
+    if (!n) return;
+    byName.set(n, byName.has(n) && byName.get(n) !== id ? null : id);
+  };
+  for (const u of users) {
+    add(u.name, u.id);
+    add(u.email, u.id);
+  }
+  return { ids: new Set(users.map((u) => u.id)), byName };
+}
+
+/**
+ * 「成员」类属性（例如营销活动的负责人）：表格里写的是名字或邮箱，换成成员 id。
+ * 对不上的（找不到或重名）这一格留空、整行照常导入，记一条提醒——负责人可以导入后在实例里指定（不因为一列名字让整行出错）。
+ */
+function resolveMemberCells(value: Record<string, unknown>, props: Map<string, PropertyDef>, members: MemberIndex | null, row: number): RowError[] {
+  if (!members) return [];
+  const out: RowError[] = [];
+  for (const p of props.values()) {
+    if (p.type !== "user") continue;
+    const v = value[p.name];
+    if (typeof v !== "string" || !v.trim() || members.ids.has(v)) continue;
+    const id = members.byName.get(v.trim().toLowerCase());
+    if (id) value[p.name] = id;
+    else {
+      delete value[p.name];
+      out.push({ row, message: msg("「{column}」里的「{value}」对不上工作空间成员（找不到或重名），这一行先不填，导入后可以在实例里指定"), params: { column: p.title || p.name, value: v.trim().slice(0, 60) }, column: p.title || p.name });
+    }
+  }
+  return out;
+}
+
 /**
  * 评估一批行（不写库）：转换 → 规范化与字段校验 → 主键 → 已有实例（按主键）→ 约束。
  * seenKeys：文件里已经出现过的主键（同一主键出现两次，后一行算错误）。
@@ -167,6 +206,8 @@ async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, 
   const def = tg.ct.def;
   const props = new Map(activeProps(def).map((p) => [p.name, p]));
   const out: RowEval[] = [];
+  const members = [...props.values()].some((p) => p.type === "user") ? await memberIndex(ctx.workspaceId) : null;
+  const memberWarnings = new Map<number, RowError[]>();
   const prepared: { i: number; value: Record<string, unknown>; key: string | null; oid: string | null }[] = [];
   for (let j = 0; j < rows.length; j++) {
     const i = offset + j;
@@ -175,6 +216,8 @@ async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, 
       continue;
     }
     const value = convertRow(rows[j], mapping, props, tg.timezone);
+    const mw = resolveMemberCells(value, props, members, rowNo(i));
+    if (mw.length) memberWarnings.set(i, mw);
     let key: string | null = null;
     if (!isAuto(def)) {
       try {
@@ -209,7 +252,7 @@ async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, 
     try {
       const core = live ? normalizeObject(def, p.value, { mode: "patch", existing: live.value, userId: ctx.userId }) : normalizeObject(def, p.value, { mode: "insert", userId: ctx.userId });
       if (live && valueHash(core) === live.valueHash) {
-        out[j] = { row: rowNo(p.i), action: "unchanged", key: p.key, oid: p.oid, value: core, errors: [], warnings: [] };
+        out[j] = { row: rowNo(p.i), action: "unchanged", key: p.key, oid: p.oid, value: core, errors: [], warnings: memberWarnings.get(p.i) ?? [] };
         continue;
       }
       const sys = { _oid: p.oid ?? "", _key: p.key ?? "", _type: tg.ct.name, _origin: "native" };
@@ -219,7 +262,7 @@ async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, 
         out[j] = { row: rowNo(p.i), action: "error", key: p.key, oid: p.oid, value: core, errors: [{ row: rowNo(p.i), message: h.message, ...(h.params ? { params: h.params as Params } : {}) }], warnings: [] };
         continue;
       }
-      out[j] = { row: rowNo(p.i), action: live ? "update" : "create", key: p.key, oid: p.oid, value: core, errors: [], warnings: check.warnings.map((w) => ({ row: rowNo(p.i), message: w.message, ...(w.params ? { params: w.params as Params } : {}) })) };
+      out[j] = { row: rowNo(p.i), action: live ? "update" : "create", key: p.key, oid: p.oid, value: core, errors: [], warnings: [...(memberWarnings.get(p.i) ?? []), ...check.warnings.map((w) => ({ row: rowNo(p.i), message: w.message, ...(w.params ? { params: w.params as Params } : {}) }))] };
     } catch (e) {
       out[j] = { row: rowNo(p.i), action: "error", key: p.key, oid: p.oid, value: p.value, errors: [errorOf(p.i, e, props)], warnings: [] };
     }
@@ -574,7 +617,13 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
       for (const e of evals) {
         if (e.action === "create" || e.action === "update") {
           try {
-            if (e.action === "update" && e.oid) await updateObject(ctx, tg.rt, e.oid, convertRow(batch[e.row - 2 - start], a.mapping, new Map(activeProps(def).map((p) => [p.name, p])), tg.timezone), { via: { import: id } });
+            if (e.action === "update" && e.oid) {
+              const props = new Map(activeProps(def).map((p) => [p.name, p]));
+              const patch = convertRow(batch[e.row - 2 - start], a.mapping, props, tg.timezone);
+              // 成员列：和评估时一样换成成员 id，对不上的不改原值
+              for (const p of props.values()) if (p.type === "user" && Object.hasOwn(patch, p.name)) { if (Object.hasOwn(e.value, p.name)) patch[p.name] = e.value[p.name]; else delete patch[p.name]; }
+              await updateObject(ctx, tg.rt, e.oid, patch, { via: { import: id } });
+            }
             else await insertObject(ctx, tg.rt, tg.ct.name, e.value, { via: { import: id } });
             run.counts[e.action]++;
           } catch (err) {

@@ -1601,6 +1601,7 @@ const dict: Record<string, string> = {
   "「{name}」里没有数据：第一行要是列名，下面每行一条": "\"{name}\" has no data. The first row should hold column names, with one record per row below.",
   "「{type}」的数据来自集成，不能上传文件导入：在来源系统里维护": "Data for \"{type}\" comes from an integration, so it can't be imported from a file. Maintain it in the source system.",
   "这一行写入失败：{reason}": "Couldn't save this row: {reason}",
+  "「{column}」里的「{value}」对不上工作空间成员（找不到或重名），这一行先不填，导入后可以在实例里指定": "\"{column}\" value \"{value}\" doesn't match a workspace member (not found or more than one match). Left empty for this row; you can set it on the record after importing",
   "主键「{properties}」是空的：这一行没法判断是新增还是更新": "Primary key \"{properties}\" is empty, so there's no way to tell whether this row is new or an update",
   "和第 {first} 行的主键重复：同一条数据只能出现一次": "Same primary key as row {first}. Each record can appear only once.",
   "「{name}」有 {rows} 行，一次最多导入 {max} 行：请拆成几个文件分别导入": "\"{name}\" has {rows} rows, but up to {max} can be imported at once. Split it into several files.",

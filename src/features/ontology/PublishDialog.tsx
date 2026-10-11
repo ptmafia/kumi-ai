@@ -65,11 +65,14 @@ export function PublishDialog({
     loadBenchmark(ref, true).then(setBench, () => setBench(null));
   }, [ref, current.data.draftHash]);
   const benchText = benchmarkLine(bench);
-  /** 改前改后（P1 E2）：一行结果；还在比较时每 10 秒刷新，比较完重新做发布检查；结果对不上当前草稿就现在开始 */
+  /**
+   * 改前改后（P1 E2）：一行结果；还在比较时每 10 秒刷新，比较完重新做发布检查。
+   * 结果对不上当前草稿、或还在改完后的 60 秒防抖里：现在就开始（打开发布就是改完了，不用再等防抖）。
+   */
   const [compare, reloadCompare] = useCompare(ref, [current.data.draftHash], 10_000);
   const [kicked, setKicked] = useState("");
   useEffect(() => {
-    if (!compare?.needed || compare.fresh || compare.status !== null || !current.canEdit || kicked === current.data.draftHash) return;
+    if (!compare?.needed || !(compare.status === null || compare.status === "waiting") || !current.canEdit || kicked === current.data.draftHash) return;
     setKicked(current.data.draftHash);
     startCompare(ref).then(reloadCompare, () => undefined);
   }, [compare, current.canEdit, current.data.draftHash, kicked, ref]); // eslint-disable-line react-hooks/exhaustive-deps

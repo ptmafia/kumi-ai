@@ -5,8 +5,8 @@
  *   来源要用的本体设置填了没有（settingsModel）；多个来源时取最差的那个，并写明是哪个平台；
  * - 人工维护的类型：有没有实例（查一条）。
  * 状态：已接通 / 缺集成 / 未连接 / 缺设置 / 有数据 / 空；指标取它用到的类型里最差的，另有「暂不可算」。
- * P1 N3：来源类型上有集成动作（暂停、调预算…）、集成里却没有对应的标准写动作或授权不够时是「能读，不能改」——
- * 读数照常（指标不受影响），按钮是「让集成构建助手补上」（预填标准写动作）或「去连接」重新授权。
+ * P1 N3：来源类型上有正在用的集成动作（暂停、调预算…，被 Agent 选中或被没过期的自动规则用到）、集成里却没有对应的标准写动作
+ * 或授权不够时是「能读，不能改」——读数照常（指标不受影响），按钮是「让集成构建助手补上」（预填标准写动作）或「去连接」重新授权。
  */
 import { joinList, t } from "@/lib/i18n";
 import type { Tone } from "@/components/StatusPill";
@@ -43,6 +43,11 @@ export type StatusEnv = {
   settings: Record<string, string>;
   /** 已发布的动作（看来源类型上的集成动作能不能执行）；不给 = 不判断 */
   actions?: ActionDef[];
+  /**
+   * 正在用的集成动作（定义里的名字）：被绑定的 Agent 选中，或被没过期的自动规则用到。「能读，不能改」只看这些——
+   * 和概览「数据接入」同一条判断（server/ontology/templates/apply.ts enabledOntologyActions）；不给 = 都没在用。
+   */
+  inUse?: string[];
   /** 人工维护的类型有没有实例（还没查到为 undefined） */
   hasData?: (type: string) => boolean | undefined;
 };
@@ -106,7 +111,9 @@ export function typeDataStatus(ty: Pick<ObjectTypeDef, "name" | "origin" | "sour
   const sources = ty.sources ?? [];
   if (!sources.length) return status("missing_integration", t("还没有配置来源"));
   // 这个类型上的集成动作要用的标准写动作
-  const writes = [...new Set((env.actions ?? []).filter((a) => a.kind === "integration" && (a.on === ty.name || (a.on && fullName.endsWith(`.${a.on}`)))).flatMap((a) => (a.integration ?? []).map((b) => b.standard)))];
+  // 只看正在用的（Agent 选中、没过期的自动规则用到）：模板默认带的集成动作没人打开时不提，不给首次使用加噪音
+  const inUse = new Set(env.inUse ?? []);
+  const writes = [...new Set((env.actions ?? []).filter((a) => a.kind === "integration" && inUse.has(a.name) && (a.on === ty.name || (a.on && fullName.endsWith(`.${a.on}`)))).flatMap((a) => (a.integration ?? []).map((b) => b.standard)))];
   return worst(
     sources.map((s) => sourceStatus(s, env, writes)),
     [...new Set(sources.map(sourceName))],

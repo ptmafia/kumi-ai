@@ -25,7 +25,7 @@ export function integrationsOf(resources: Resource[]): IntegrationLite[] {
     .filter((x) => x.slug);
 }
 
-export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: string; published: OntologyDef | null; settings: Record<string, string> }): StatusEnv {
+export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: string; published: OntologyDef | null; settings: Record<string, string>; /** 正在用的集成动作（GET /ontology/:id 的 actionsInUse） */ actionsInUse?: string[] }): StatusEnv {
   // 页面数据里的集成可能是旧的（刚在集成构建助手里建好）：打开时和窗口回到前台时重新取一次
   const [fresh, setFresh] = useState<Resource[] | null>(null);
   useEffect(() => {
@@ -76,9 +76,10 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
       connections: conns.map,
       settings: o.settings,
       actions: o.published?.actions ?? [],
+      inUse: o.actionsInUse ?? [],
       // 没发布过的类型还没有实例
       hasData: (type) => (natives.includes(type) ? has[type] : false),
     }),
-    [integrations, conns.loaded, conns.map, o.settings, has, natives, o.published],
+    [integrations, conns.loaded, conns.map, o.settings, has, natives, o.published, o.actionsInUse],
   );
 }

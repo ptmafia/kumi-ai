@@ -52,6 +52,8 @@ export type OntologyDetail = {
   boundAgents: { id: string; name: string }[];
   /** 场景：引用的共享核心（总是用它最新的已发布版本） */
   core: { id: string; v: number } | null;
+  /** 正在用的集成动作（Agent 选中、没过期的自动规则用到）：「能读，不能改」只看这些（P1 N6） */
+  actionsInUse?: string[];
 };
 
 export type ClassifiedChange = ChangeOp & { class: ChangeClass };

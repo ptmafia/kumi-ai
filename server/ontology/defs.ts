@@ -16,7 +16,7 @@ import { lockTree } from "../assets/paths";
 import { transferAsset } from "../assets/ownership";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { ChangeApplyError, applyChanges, applySettingChanges, diffDefs, normalizeChange } from "../../shared/ontology/diff.ts";
-import { isValidSlug } from "../../shared/ontology/names.ts";
+import { isValidSlug, scopedName } from "../../shared/ontology/names.ts";
 import { changeOpSchema, parseDef, parseSettings } from "../../shared/ontology/schema.ts";
 import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetData, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 import { validTimezone } from "../../shared/ontology/validate.ts";
@@ -67,6 +67,11 @@ export type OntologyDetail = {
   boundAgents: { id: string; name: string }[];
   /** 场景：引用的共享核心（总是用它最新的已发布版本） */
   core: { id: string; v: number } | null;
+  /**
+   * 正在用的集成动作（已发布定义里的名字）：被 Agent 选中，或被没过期的自动规则用到（P1 N6）。
+   * 业务地图节点、类型状态的「能读，不能改」只看这些，和概览「数据接入」同一条判断。
+   */
+  actionsInUse: string[];
 };
 
 export const defaultSettings = (): OntologySettings => {
@@ -212,7 +217,21 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
     },
     boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
     core,
+    actionsInUse: await actionsInUseOf(ctx, data),
   };
+}
+
+/** 已发布定义里正在用的集成动作（Agent 选中的全名、自动规则里写的名字都认）；没有集成动作时不查 */
+async function actionsInUseOf(ctx: Context, data: OntologyAssetData): Promise<string[]> {
+  const actions = (data.published?.actions ?? []).filter((x) => x.kind === "integration");
+  if (!actions.length) return [];
+  try {
+    const { enabledOntologyActions } = await import("./templates/apply.ts");
+    const on = await enabledOntologyActions(ctx);
+    return actions.filter((x) => on.has(x.name) || on.has(scopedName(data.layer, data.slug, x.name))).map((x) => x.name);
+  } catch {
+    return [];
+  }
 }
 
 /**

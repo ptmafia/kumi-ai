@@ -80,15 +80,18 @@ test("能读，不能改（P1 N3）：类型上有集成动作、集成里没有
   const withWrites = (writes: string[], actionsOf: string[] = []) => ALL.map((x) => (x.slug === "meta-ads" ? { ...x, actions: [...x.actions, ...actionsOf], writes } : { ...x, writes: [] }));
   // 没有集成动作：不判断写
   assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]) }))!.key, "live");
-  const ro = typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions }))!;
+  // 有集成动作、但没人用（没有 Agent 选中、没有未过期的自动规则用到）：不提（和概览「数据接入」同一条判断）
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions }))!.key, "live");
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, inUse: ["resume_campaign"] }))!.key, "live");
+  const ro = typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, inUse: ["pause_campaign"] }))!;
   assert.equal(ro.key, "read_only");
   assert.equal(ro.label, "能读，不能改");
   assert.match(ro.detail, /Meta 能读，不能改：集成里还没有写动作/);
   assert.deepEqual(ro.next, { kind: "add_actions", integrationId: "i-meta", integration: "meta-ads", platform: "meta", actions: ["update_campaign_status"], write: true });
-  const scope = typeDataStatus(type("campaign"), env({ integrations: withWrites([], ["update_campaign_status"]), actions }))!;
+  const scope = typeDataStatus(type("campaign"), env({ integrations: withWrites([], ["update_campaign_status"]), actions, inUse: ["pause_campaign"] }))!;
   assert.equal(scope.key, "read_only");
   assert.equal(scope.next?.kind, "connect");
-  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites(["meta.update_campaign_status"], ["update_campaign_status"]), actions }))!.key, "live");
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites(["meta.update_campaign_status"], ["update_campaign_status"]), actions, inUse: ["pause_campaign"] }))!.key, "live");
   // 更差的状态（缺设置）优先
-  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, settings: { ...SETTINGS, meta_account_id: "" } }))!.key, "missing_settings");
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, inUse: ["pause_campaign"], settings: { ...SETTINGS, meta_account_id: "" } }))!.key, "missing_settings");
 });

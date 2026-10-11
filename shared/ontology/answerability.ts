@@ -11,7 +11,7 @@
  */
 import { msg } from "../i18n/index.ts";
 import { resolveName, type NameScope } from "./names.ts";
-import { isMetricReuse, type MetricDef, type OntologyDef } from "./types.ts";
+import { isMetricReuse, ONTO_NAME, type MetricDef, type OntologyDef } from "./types.ts";
 
 /** 发布门槛：共享核心可答率至少 80%（设计 §9 Q17） */
 export const BENCHMARK_GATE = 0.8;
@@ -53,7 +53,7 @@ export type AnswerabilityOptions = {
 export const REASON_NO_REFS = msg("「{question}」还没写清要用哪些数据和指标");
 export const REASON_NO_TYPE = msg("「{question}」答不了：还没有「{name}」这类数据");
 export const REASON_NO_METRIC = msg("「{question}」答不了：还没有「{name}」这个指标");
-/** 引用解析不了、模板里也没有这个名字：是引用写错了（例如写了标题以外的叫法），不是「没有数据」（真实模型走查 8） */
+/** 引用写的不是名字、按标题和同义词也解析不了：是引用写错了，不是「没有数据」（真实模型走查 8） */
 export const REASON_BAD_TYPE_REF = msg("「{question}」的引用不对：本体里没有叫「{name}」的类型（引用写类型名或标题，现有：{list}）");
 export const REASON_BAD_METRIC_REF = msg("「{question}」的引用不对：本体里没有叫「{name}」的指标（引用写指标名或标题，现有：{list}）");
 /** 带一句业务说明的版本（labelFor 给了说明时用） */
@@ -122,8 +122,9 @@ export function answerability(
 ): Answerability {
   const missing = (kind: "type" | "metric", name: string, question: string): BenchmarkReason => {
     const l = o.labelFor?.(kind, name);
-    // 模板里也没有这个名字：是引用写错了，不是「还没有这类数据」
-    if (!l && o.labelFor) return { message: kind === "type" ? REASON_BAD_TYPE_REF : REASON_BAD_METRIC_REF, params: { question, name, list: existing(def, kind) } };
+    // 引用写的不是名字（例如「达人」这种标题、写错的叫法），按标题也找不到：是引用写错了，不是「还没有这类数据」。
+    // 写的是合法名字但还没定义的（cac），仍是「还没有这个指标」（回去定义它）
+    if (!l && !ONTO_NAME.test(name.includes(".") ? name.slice(name.indexOf(".") + 1) : name)) return { message: kind === "type" ? REASON_BAD_TYPE_REF : REASON_BAD_METRIC_REF, params: { question, name, list: existing(def, kind) } };
     const description = firstSentence(l?.description);
     const params = { question, name: l?.title || name, ...(description ? { description } : {}) };
     return { message: kind === "type" ? (description ? REASON_NO_TYPE_DESC : REASON_NO_TYPE) : description ? REASON_NO_METRIC_DESC : REASON_NO_METRIC, params };

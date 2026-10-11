@@ -23,7 +23,7 @@ import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { PACKS, packSettingDefaults } from "./packs/index.ts";
 import { templateCore, templateOf, type MarketingTemplate } from "./templates/index.ts";
-import { isMetricReuse, emptyDef, type Layer, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { isMetricReuse, emptyDef, ONTO_NAME, type Layer, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { NameScope } from "../../shared/ontology/names.ts";
 import { coreRow, getOntology, ontologyData, patchOntology, publishedOf } from "./defs.ts";
 import { MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON, metricAvailability, registerPublishCheck, type PublishCheckInput } from "./publish.ts";
@@ -263,7 +263,8 @@ export async function normalizeBenchmarkRefs<T extends { input: string; ontology
       xs.map((x) => {
         const r = resolveRef(l.def, scope, x, kind);
         if (r) return r;
-        if (!hints.platformFor?.(kind, x) && !hints.labelFor?.(kind, x))
+        // 写的是合法名字（还没定义的指标 cac、还没接的平台类型）照样保存，可答性里会写缺什么；写的不是名字又对不上标题的是引用写错了
+        if (!ONTO_NAME.test(x.includes(".") ? x.slice(x.indexOf(".") + 1) : x) && !hints.platformFor?.(kind, x) && !hints.labelFor?.(kind, x))
           problems.push(`「${c.input}」的${kind === "type" ? "类型" : "指标"}「${x}」找不到：写${kind === "type" ? `类型名，现有 ${types}` : `指标名，现有 ${metrics}；还没定义的指标先用 save_ontology 加上`}`);
         return x;
       });

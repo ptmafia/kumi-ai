@@ -28,7 +28,17 @@ export function integrationsOf(resources: Resource[]): IntegrationLite[] {
     .filter((x) => x.slug);
 }
 
-export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: string; published: OntologyDef | null; settings: Record<string, string>; /** 正在用的集成动作（GET /ontology/:id 的 actionsInUse） */ actionsInUse?: string[] }): StatusEnv {
+export function useDataStatus(o: {
+  resources: Resource[];
+  layer: Layer;
+  slug: string;
+  published: OntologyDef | null;
+  settings: Record<string, string>;
+  /** 正在用的集成动作（GET /ontology/:id 的 actionsInUse） */
+  actionsInUse?: string[];
+  /** 场景页：公共本体的已发布定义（引用的人工维护类型也查有没有数据；走查 11 X3：引用的类型显示「空」） */
+  core?: OntologyDef | null;
+}): StatusEnv {
   // 页面数据里的集成可能是旧的（刚在集成构建助手里建好）：打开时和窗口回到前台时重新取一次
   const [fresh, setFresh] = useState<Resource[] | null>(null);
   useEffect(() => {
@@ -52,7 +62,12 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
   }, []);
   const integrations = useMemo(() => integrationsOf(fresh ?? o.resources), [fresh, o.resources]);
   const conns = useIntegrationConnections(integrations.map((x) => x.id));
-  const natives = useMemo(() => (o.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => fullTypeName(o.layer, o.slug, x.name)), [o.published, o.layer, o.slug]);
+  const natives = useMemo(() => {
+    const own = (o.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => fullTypeName(o.layer, o.slug, x.name));
+    const uses = new Set(o.layer === "scenario" ? (o.published?.uses ?? []) : []);
+    const used = (o.core?.types ?? []).filter((x) => uses.has(x.name) && x.origin === "native" && !x.retired).map((x) => x.name);
+    return [...new Set([...own, ...used])];
+  }, [o.published, o.layer, o.slug, o.core]);
   const [has, setHas] = useState<Record<string, boolean>>({});
   const key = natives.join(",");
   // 上传导入、所有者同意后（ConsentsPanel 的 ONTOLOGY_DATA_EVENT）重新查一次有没有实例

@@ -14,14 +14,14 @@ import { repo } from "../db/data-source.ts";
 import { OntoObjects, OntoViolations } from "../db/entities.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } from "./catalog.ts";
-import { typeOrFail } from "./objects.ts";
+import { queryObjects, typeOrFail } from "./objects.ts";
 import { linksOf } from "./links.ts";
 import { violators } from "./constraints.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
 import { attachOwnersForUi } from "./owners.ts";
 import { computeMetric } from "./metrics.ts";
 import { loadRuntime } from "./runtime.ts";
-import { objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
+import { objectsByIds, peerRecords, LIVE_STEP_MAX } from "./traverse.ts";
 import { recordOf } from "./target.ts";
 import { segmentMembersCached, segmentWhere } from "./segments.ts";
 
@@ -310,6 +310,41 @@ async function relatedGroups(ctx: Context, cat: Catalog, type: string, oid: stri
             title: titleOf(peer.def.titleProperty, rec),
             found: true,
           });
+  // 外键关系不写进 onto_links（按键算出来）：人工维护的类型按键找对端（走查 11 X3：门店抽屉写「这个类型没有关系」）
+  if (cat.types.get(type)?.def.origin === "native") {
+    for (const cl of cat.links.values()) {
+      if (cl.def.basis !== "foreign_key" || (cl.from !== type && cl.to !== type)) continue;
+      try {
+        let rt = runtimes.get(cl.ontologyId);
+        if (!rt) runtimes.set(cl.ontologyId, (rt = await loadRuntime(ctx, { ids: [cl.ontologyId] })));
+        const l = rt.links.get(cl.name);
+        if (!l || !rt.types.has(type)) continue;
+        const { rows } = await queryObjects(ctx, rt, type, { where: { _oid: oid }, limit: 1 });
+        if (!rows[0]) continue;
+        for (const dir of [...(cl.from === type ? ["out" as const] : []), ...(cl.to === type ? ["in" as const] : [])]) {
+          const peerType = dir === "out" ? cl.to : cl.from;
+          const peer = cat.types.get(peerType);
+          const { peers } = await peerRecords(ctx, rt, l, rows, dir, { signal: AbortSignal.timeout(30_000) });
+          const list = peers.get(oid) ?? [];
+          if (!list.length) continue;
+          groups.set(`${cl.name}\n${dir}`, {
+            link: cl.name,
+            title: dir === "out" ? cl.def.title : cl.def.inverseTitle || cl.def.title,
+            dir,
+            basis: cl.def.basis,
+            peerType,
+            peerTitle: peer?.def.title || peerType,
+            peerOrigin: peer?.def.origin === "native" ? "native" : "source",
+            manual: false,
+            items: list.slice(0, LIVE_STEP_MAX).map((r) => ({ linkId: "", oid: String(r._oid), title: peer ? titleOf(peer.def.titleProperty, r as never) : String(r._oid), found: true })),
+            ...(list.length > LIVE_STEP_MAX ? { partial: true } : {}),
+          });
+        }
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+      }
+    }
+  }
       }
       continue;
     }

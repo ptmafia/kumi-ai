@@ -15,7 +15,7 @@ import { liveQuery, queryObjects, segmentCount } from "../api";
 import { typeDataStatus, type DataStatus, type StatusEnv } from "../dataStatus";
 import { COUNT, KIND_LABEL, PII_LABEL, PROPERTY_TYPE_LABEL, relatedOf, scenarioTypeGroups, sourceFieldsOf, type DiffMarks } from "../model";
 import { problemOf, type Problem } from "../metricsModel";
-import { columnsOf, objectTitle, rangeOf, typeNeedsRange } from "../objectsModel";
+import { columnsOf, fullTypeName, objectTitle, rangeOf, typeNeedsRange } from "../objectsModel";
 import { NextButton, ProblemNote } from "../ProblemNote";
 import { Code, MarkPill, SectionHead, Say, TechDetails } from "../parts";
 import { constraintText, linkEnds, linkSentence, metricFormula, segmentSentence, typeSentence } from "../readable";
@@ -68,7 +68,8 @@ export function TypesTab({
   const [opened, setOpened] = useState<Opened | null>(null);
   const groups = layer === "scenario" ? scenarioTypeGroups(draft, core) : null;
   const empty = !draft.types.length && !(groups?.referenced.length ?? 0);
-  const full = (o: Opened) => (layer === "core" || o.core ? o.type.name : `${slug}.${o.type.name}`);
+  // 场景自己的类型可能已经存成全名（「slug.member」）：用 fullTypeName，不重复加前缀（走查 11 X3）
+  const full = (o: Opened) => (o.core ? o.type.name : fullTypeName(layer, slug, o.type.name));
   if (empty)
     return (
       <EmptyState
@@ -79,7 +80,7 @@ export function TypesTab({
         action={canEdit ? <Button onClick={layer === "core" ? onStart : onImport}>{layer === "core" ? t("从模板开始") : t("导入定义")}</Button> : undefined}
       />
     );
-  const statusOf = (ty: ObjectTypeDef, isCore: boolean) => typeDataStatus(ty, env, layer === "core" || isCore ? ty.name : `${slug}.${ty.name}`);
+  const statusOf = (ty: ObjectTypeDef, isCore: boolean) => typeDataStatus(ty, env, isCore ? ty.name : fullTypeName(layer, slug, ty.name));
   return (
     <div className="flex flex-col gap-6">
       {groups ? (

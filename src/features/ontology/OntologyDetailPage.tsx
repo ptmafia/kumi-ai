@@ -146,6 +146,7 @@ export function OntologyDetailPage({
     published: detail?.data.published ?? null,
     settings: (layer === "scenario" ? coreSettings : detail?.data.settings?.values) ?? {},
     actionsInUse: detail?.actionsInUse,
+    core: layer === "scenario" ? core : null,
   });
   const marks = useMemo(() => diffMarks(changes), [changes]);
   const routeOf = (next: OntologyTab, extra: { type?: string; oid?: string; segment?: string } = {}) => {

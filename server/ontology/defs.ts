@@ -23,6 +23,7 @@ import { validTimezone } from "../../shared/ontology/validate.ts";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
+import { coreMetricsInScope } from "../../shared/ontology/scope.ts";
 
 export const CORE_REF = "core";
 export const CORE_SLUG = "core";
@@ -196,6 +197,8 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
   const objects = await repo(OntoObjects).count({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() } });
   let core: OntologyDetail["core"] = null;
   let corePending: number | undefined;
+  // 场景页头的计数也算上引用的公共本体类型带来的（走查 11 X3：只引用核心类型的场景显示关系 0、指标 0、实例 0）
+  const shared = { links: 0, metrics: 0, objects: 0 };
   if (data.layer === "scenario") {
     const row = await coreRow(ctx);
     const d = row && !row.deletedAt && row.locatorId ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true, draft: true, published: true, settings: true } }) : null;
@@ -203,7 +206,14 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
       core = { id: row.id, v: Number(d.v) || 0 };
       const { consentCoverage } = await import("./consents.ts");
       const cov = await consentCoverage(ctx.workspaceId);
-      corePending = pendingOverview({ published: d.published ? parseStoredDef(d.published, d.settings) : null, draft: parseStoredDef(d.draft, d.settings), layer: "core", piiConsented: (t, p) => cov.covers(row.id, t, p) }).count;
+      const corePub = d.published ? parseStoredDef(d.published, d.settings) : null;
+      corePending = pendingOverview({ published: corePub, draft: parseStoredDef(d.draft, d.settings), layer: "core", piiConsented: (t, p) => cov.covers(row.id, t, p) }).count;
+      const uses = new Set((draft.uses ?? []).filter((u) => corePub?.types.some((t) => t.name === u)));
+      if (corePub && uses.size) {
+        shared.links = corePub.links.filter((l) => uses.has(l.from) && uses.has(l.to)).length;
+        shared.metrics = coreMetricsInScope(draft, corePub).size;
+        shared.objects = await repo(OntoObjects).count({ where: { workspaceId: ctx.workspaceId, ontologyId: row.id, type: In([...uses]), deletedAt: IsNull() } });
+      }
     }
   }
   const { description: _d, ...rest } = data;
@@ -219,11 +229,11 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
     canPublish: canPublishOf(data.layer, a.permission),
     counts: {
       types: draft.types.length,
-      links: draft.links.length,
+      links: draft.links.length + shared.links,
       constraints: draft.constraints.length,
-      metrics: draft.metrics.filter((m) => !isMetricReuse(m)).length,
+      metrics: draft.metrics.filter((m) => !isMetricReuse(m)).length + shared.metrics,
       actions: draft.actions.length,
-      objects,
+      objects: objects + shared.objects,
     },
     boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
     core,

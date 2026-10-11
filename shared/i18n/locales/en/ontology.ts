@@ -2135,6 +2135,14 @@ const dict: Record<string, string> = {
   "segment::{prop}的 {pct}%": "{pct}% of {prop}",
   "segment::{cond}的{type}": "{type} where {cond}",
   "segment::按条件圈出的{type}": "{type} matching a condition",
+  "segment::{peer}的{prop}合计": "total {prop} of {peer}",
+  "segment::{peer}的{prop}最小值": "lowest {prop} of {peer}",
+  "segment::{peer}的{prop}最大值": "highest {prop} of {peer}",
+  "segment::{peer}数量": "number of {peer}",
+  "segment::累计": "all time",
+  "segment::按条件「{where}」圈出的{type}": "{type} matching the condition \"{where}\"",
+  "试算分群要写它圈的是哪个类型（on）": "To try out a segment, say which type it covers (on)",
+  "正在按改后的条件重算命中数……": "Recounting matches with the edited condition…",
   "分群「{name}」不能引用别的分群「{other}」：要复用就把条件写成指标": "The segment \"{name}\" can't refer to another segment \"{other}\". To reuse it, write the condition as a metric",
   "分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它": "The segment \"{name}\" uses the metric \"{metric}\", which can't be grouped by \"{type}\". Add it to the metric's dimensions",
   "没有分群「{name}」": "There is no segment \"{name}\"",
@@ -2815,5 +2823,8 @@ const dict: Record<string, string> = {
   "{type}的负责人": "{type} owner",
   "这些改的是共享核心，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布": "These change the shared core, so they were split out as core changes: written to the shared core's draft, to be reviewed and published by the core maintainers",
   "共享核心 v{v}": "Shared core v{v}",
+  // ── 走查 11 R11-B：场景页算上引用的公共本体类型 ──
+  "公共本体": "Shared core",
+  "引用的类型上的公共本体指标，口径和公共本体一致": "A shared core metric on a referenced type. It uses the shared core's definition.",
 };
 export default dict;

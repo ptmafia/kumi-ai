@@ -23,6 +23,7 @@ import { PERSPECTIVE_LABEL } from "./model";
 import { dataGroupOf, linkEnds, linkSentence, linkShort, metricFormula, metricTypes, say, typePlatforms, typeSentence, type DataGroup } from "./readable";
 import { clipText, overlaps, textWidth } from "./graphLayout";
 import { endName } from "./objectsModel";
+import { coreMetricsInScope } from "../../../shared/ontology/scope.ts";
 
 /** 类型数到这么多就是「大图」：打开时先看连通块概览，选中类型时只画它两跳以内的 */
 export const BIG_MAP_TYPES = 40;
@@ -146,6 +147,12 @@ export function mapData(o: {
   const metrics: MapMetric[] = [];
   if (o.metrics !== false) {
     const own = o.def.metrics.map((m) => (isMetricReuse(m) ? (o.core?.metrics.find((x) => !isMetricReuse(x) && x.name === m.reuse) as MetricDef | undefined) : m)).filter((m): m is MetricDef => !!m);
+    // 场景引用的公共本体类型上的指标（不用复用也能用，和运行时同一套范围）：引用的类型上不再写「还没有指标」（走查 11 X3）
+    if (o.layer === "scenario" && o.core)
+      for (const n of coreMetricsInScope(o.def, o.core)) {
+        const m = o.core.metrics.find((x) => !isMetricReuse(x) && x.name === n) as MetricDef | undefined;
+        if (m && !own.some((x) => x.name === n)) own.push(m);
+      }
     const formulaDef = o.layer === "scenario" && o.core ? { ...o.def, measures: [...o.def.measures, ...o.core.measures] } : o.def;
     for (const m of own) {
       const types = [

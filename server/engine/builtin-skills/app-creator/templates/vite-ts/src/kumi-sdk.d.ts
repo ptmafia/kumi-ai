@@ -130,7 +130,10 @@ export type Kumi = {
     save(asset: { name: string; description?: string; html: string } | { name: string; description?: string; file: { mimeType: string; base64: string; fileName?: string } }): Promise<{ id: string; name: string }>;
   };
   integrations: {
-    /** 以使用者的身份与凭据调用系统集成的一个动作；需要权限 integrations.call:<integration> */
+    /**
+     * 以使用者的身份与凭据调用系统集成的一个动作；需要权限 integrations.call:<integration>。
+     * 写动作（effect: write）执行前 Kumi 会弹确认卡，使用者允许后才执行、Promise 才返回（可能改过参数）；拒绝时抛 KumiError，code 为 "rejected"。读动作直接执行。
+     */
     call<T = unknown>(integration: string, action: string, input?: Record<string, unknown>): Promise<IntegrationCallResult<T>>;
   };
 };

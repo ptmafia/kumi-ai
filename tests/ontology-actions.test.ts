@@ -135,7 +135,8 @@ test("「双 11」不限定类型：唯一精确命中，直接用；违反约�
   assert.equal(resolved.confident, true);
   assert.equal(resolved.candidates[0]._oid, d11._oid);
   assert.equal(resolved.candidates[0].typeTitle, "营销活动");
-  assert.match(resolved.note, /唯一的精确匹配/);
+  assert.equal(resolved.coverage, "full");
+  assert.match(resolved.note, /就是要找的：直接用/);
   // 违反 error 约束：没发确认卡，原因给模型
   assert.match(refused, /不能执行[\s\S]*结束日期不能早于开始日期/);
   assert.equal(w.actions.length, 1, "只有改正后的那次要确认");

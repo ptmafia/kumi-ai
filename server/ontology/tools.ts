@@ -18,7 +18,8 @@ import { getOntology } from "./defs.ts";
 import { loadRuntime, type OntologyRuntime } from "./runtime.ts";
 import { catalogOf } from "./catalog.ts";
 import { computeMetric, findMetric, type MetricResult } from "./metrics.ts";
-import { resolveEntity } from "./resolve.ts";
+import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
+import { recordGap } from "./gaps.ts";
 import { fetchLive, type LiveNext, type LiveSourceReport } from "./live.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
@@ -46,6 +47,22 @@ export const ONTOLOGY_TOOL_LABELS: Record<(typeof ONTOLOGY_READ_TOOLS)[number], 
 /** query_objects 一页默认 / 最多几行 */
 export const QUERY_DEFAULT_LIMIT = 50;
 export const QUERY_MAX_LIMIT = 200;
+/** resolve_entity 记缺口的出口（P1 E4 → E1）：默认是 gaps.ts 的 recordGap；测试可以换掉 */
+export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
+/** partial 时最多给几个候选让用户选（ask_user） */
+const ASK_CHOICES_MAX = 4;
+
+/** resolve_entity 三档对应的 note（设计 §12.4）；结果是给模型看的中文 */
+export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">): string {
+  const first = res.candidates[0];
+  if (res.coverage === "none") return zh("没有找到：照实告诉用户没找到；这次已经记下，之后本体会补上。也可以请用户换个叫法");
+  if (res.coverage === "full")
+    return res.candidates.length > 1
+      ? zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个不用管", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })
+      : zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它", { title: first.title, type: first.typeTitle });
+  return zh("有 {n} 个候选分不出是哪个：用 ask_user 让用户从前 {max} 个里选一个，不要猜", { n: res.candidates.length, max: Math.min(ASK_CHOICES_MAX, res.candidates.length) });
+}
+
 /** 单个结果最多给模型多少字节（与集成工具一致） */
 export const ONTOLOGY_RESULT_BYTES = 64 * 1024;
 
@@ -237,6 +254,7 @@ const resolveParams = Type.Object({
   text: Type.String({ description: "用户说的叫法，例如「双 11」「订单 #1001」" }),
   type: Type.Optional(Type.String({ description: "限定对象类型（不写时按文字里的类型词或全部类型找）" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: "最多几个候选，默认 5" })),
+  context: Type.Optional(Type.String({ description: `用户的原话（最多 ${RESOLVE_CONTEXT_MAX} 字），用来分辨同名对象，例如「Meta 上的品牌词花了多少」` })),
 });
 const queryParams = Type.Object({
   type: Type.String({ description: "对象类型名" }),
@@ -504,10 +522,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     name: "resolve_entity",
     label: ONTOLOGY_TOOL_LABELS.resolve_entity,
     description:
-      "把用户说的叫法（「双 11」、活动名、订单号、外部 ID）解析成本体里的对象，返回 { candidates: [{ _oid, type, title, score, matchedBy, exact, mode }], confident }。" +
-      "精确命中（名称或规范化后完全相同、标识相同）排在只是包含这几个字的候选前面。用户提到具体对象时先调它，不限定 type 也可以；" +
-      "confident 为 true（只有一个精确命中）时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
-      "只有一个候选时也直接用；confident 为 false 且候选不止一个时用 ask_user 让用户选，不要猜；没有候选就照实说。",
+      "把用户说的叫法（「双 11」、活动名、订单号、外部 ID、对象的别名）解析成本体里的对象，返回 { candidates: [{ _oid, type, title, score, matchedBy, exact, mode }], coverage, ambiguous, confident, note }。" +
+      "context 传用户的原话，用来分辨同名对象（「Meta 上的品牌词」「2026 年双 11」）。用户提到具体对象时先调它，不限定 type 也可以。" +
+      "coverage 为 full 时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
+      "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。",
     parameters: resolveParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
@@ -515,22 +533,34 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       return span(context, { tool: "resolve_entity", ...(params.type ? { type: params.type } : {}) }, async (s) => {
         let res;
         try {
-          res = await resolveEntity(asUser(toolContext.ctx), r, { text: params.text, type: params.type, limit: params.limit, signal: context.abortSignal });
+          res = await resolveEntity(asUser(toolContext.ctx), r, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: context.abortSignal });
         } catch (e) {
           explain(e);
         }
-        s.setAttributes({ rows: res!.candidates.length });
-        const n = res!.candidates.length;
-        const first = res!.candidates[0];
-        const note =
-          n === 0
-            ? zh("没有找到：照实告诉用户，或请用户换个叫法")
-            : res!.confident && n > 1
-              ? zh("「{title}」（{type}）是唯一的精确匹配：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个只是名字里包含这几个字", { title: first.title, type: first.typeTitle, rest: n - 1 })
-              : n > 1
-                ? zh("有 {n} 个候选：用 ask_user 让用户选一个，不要猜", { n })
-                : zh("只有一个候选，可以直接用它的 _oid");
-        return kit.textResult({ text: params.text, candidates: res!.candidates, confident: res!.confident || n === 1, note, ...(res!.warnings.length ? { warnings: res!.warnings.map((w) => zh(w.message, w.params)) } : {}) });
+        s.setAttributes({ rows: res!.candidates.length, coverage: res!.coverage });
+        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果
+        if (res!.coverage === "none" || res!.ambiguous) {
+          const top = res!.candidates[0];
+          const ontologyId = (params.type ? r.types.get(params.type)?.ontologyId : top ? r.types.get(top.type)?.ontologyId : undefined) ?? (r.core && r.coreBound ? r.core.id : (r.scenarios[0]?.id ?? r.core?.id));
+          if (ontologyId)
+            await resolveGaps
+              .record(toolContext, {
+                ontologyId,
+                kind: res!.coverage === "none" ? "resolve_none" : "resolve_partial",
+                term: params.text,
+                ...(res!.ambiguous ? { detail: { candidates: res!.candidates.slice(0, ASK_CHOICES_MAX).map((c) => c.title) } } : {}),
+              })
+              .catch((e) => console.warn("[ontology] recordGap failed", e));
+        }
+        return kit.textResult({
+          text: params.text,
+          candidates: res!.candidates,
+          coverage: res!.coverage,
+          ambiguous: res!.ambiguous,
+          confident: res!.confident,
+          note: resolveNote(res!),
+          ...(res!.warnings.length ? { warnings: res!.warnings.map((w) => zh(w.message, w.params)) } : {}),
+        });
       });
     },
   } as AgentHarnessTool<ToolContext, typeof resolveParams, Record<string, never>> as never);

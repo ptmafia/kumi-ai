@@ -6,6 +6,12 @@
 // 规范化：全角转半角、小写、去掉空白与标点、中文数字转阿拉伯数字（十一 → 11）。
 // 排序：精确命中（标题等于原文、规范化后相等，或标识相等）排在只是子串命中的前面；只有一个精确命中时 confident: true
 // （Agent 直接用它、在回答里说明选了哪个，不追问；计划 M1-8 主会话裁定：「双 11」命中十几个子串候选时每次都被追问，不好用）。
+// P1 E4（设计 §12.4）：
+// - 对象别名：先查 onto_aliases（规范化后相等，绑定的本体里）→ matchedBy alias、精确命中；
+// - 三档 coverage：full = 唯一精确命中，或只有一个候选，或最高一档的候选用上下文分出了唯一一个；partial = 分不出（ambiguous）；none = 没有候选；
+// - 上下文消歧（确定性）：最高一档 = 精确命中的那些；没有精确命中时全部包含式候选算同一档（分数差只来自位置，不代表更可能）。
+//   画像文字 = 标题 + 类型标题 + 平台（值与选项名）+ 行里已有的一跳 many_to_one 目标标题；上下文去掉要找的文字本身的词后，
+//   按中文二字组 / 拉丁字母与数字整词算重合数，唯一最大且 > 0 选它。
 import { ApiError, type Context } from "../store";
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { templateVars } from "../../shared/ontology/template.ts";
@@ -14,6 +20,10 @@ import { storedTarget } from "./objects.ts";
 import { fetchLive } from "./live.ts";
 import type { OntologyRuntime, RuntimeType } from "./runtime.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
+import { In } from "typeorm";
+import { repo } from "../db/data-source.ts";
+import { OntoAliases } from "../db/entities.ts";
+import { getObject } from "./objects.ts";
 
 export type Candidate = {
   _oid: string;
@@ -30,16 +40,57 @@ export type Candidate = {
 /** 解析三档（P1 E4）：full = 整句都对上了；partial = 只对上一部分；none = 一个也没对上 */
 export type Coverage = "full" | "partial" | "none";
 /**
- * confident：只有一个精确命中（它排第一）——直接用它，不用问。
- * coverage / ambiguous：P1 E4 填写（P1-0 先占位为可选，E4 实现后改成必填）。
+ * confident：coverage 为 full（第一个候选就是要找的）——直接用它，不用问。
+ * ambiguous：最高一档有多个候选、上下文也分不出（要追问；记缺口 resolve_partial）。
  */
-export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage?: Coverage; ambiguous?: boolean; warnings: { message: string; params?: Params }[] };
+export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage: Coverage; ambiguous: boolean; warnings: { message: string; params?: Params }[] };
+/** 上下文最多看多少字 */
+export const RESOLVE_CONTEXT_MAX = 300;
 
 export const RESOLVE_SCAN_MAX = 2000;
 const LIVE_PAGE = 200;
 
 // normalizeText / cnNumber 挪到了 shared/ontology/normalize-text.ts（P1：缺口、别名、前端共用），这里再导出
 export { normalizeText };
+
+/**
+ * 消歧用的词：先按空白与标点切开，每段规范化（中文数字转阿拉伯数字），再把拉丁字母与数字的连续段当一个词，
+ * 其余文字（中文、日文）取相邻二字组。exclude 里的词去掉（要找的文字本身每个候选都有，不能用来区分）。
+ */
+export function contextTokens(s: string, exclude?: string): Set<string> {
+  const out = new Set<string>();
+  for (const piece of String(s ?? "").normalize("NFKC").split(/[\s\p{P}\p{S}_]+/u)) {
+    for (const run of normalizeText(piece).match(/[a-z0-9]+|[^a-z0-9]+/g) ?? []) {
+      if (/^[a-z0-9]/.test(run)) out.add(run);
+      else {
+        const ch = [...run];
+        for (let i = 0; i + 1 < ch.length; i++) out.add(ch[i] + ch[i + 1]);
+      }
+    }
+  }
+  if (exclude) for (const w of contextTokens(exclude)) out.delete(w);
+  return out;
+}
+
+/**
+ * 上下文消歧（纯函数）：top 是最高一档的候选，profiles 是 _oid → 画像文字，context 是用户原话。
+ * 重合词数唯一最大且 > 0 时返回那个候选；并列、都是 0、少于两个候选时返回 null。
+ */
+export function disambiguate(top: Candidate[], profiles: Map<string, string>, context: string, exclude?: string): Candidate | null {
+  if (top.length < 2) return null;
+  const words = contextTokens(String(context ?? "").slice(0, RESOLVE_CONTEXT_MAX), exclude);
+  if (!words.size) return null;
+  let best: Candidate | null = null;
+  let bestN = 0;
+  let tie = false;
+  for (const c of top) {
+    let n = 0;
+    for (const w of contextTokens(profiles.get(c._oid) ?? c.title)) if (words.has(w)) n++;
+    if (n > bestN) [best, bestN, tie] = [c, n, false];
+    else if (n === bestN && n > 0) tie = true;
+  }
+  return best && !tie ? best : null;
+}
 
 const looksLikeId = (s: string) => /^#?[A-Za-z0-9_\-:/.]{2,80}$/.test(s.trim()) && /\d/.test(s);
 
@@ -58,7 +109,7 @@ const typeWords = (t: RuntimeType) => [t.title, t.name, ...(t.synonyms ?? [])].m
 /** 来源调用要不要日期（要的话不拿来做名称搜索） */
 const needsRange = (t: RuntimeType) => (t.sources ?? []).some((s) => templateVars(s.input ?? {}).some((v) => v.startsWith("range.")));
 
-export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text: string; type?: string; limit?: number; signal?: AbortSignal }): Promise<ResolveResult> {
+export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text: string; type?: string; limit?: number; context?: string; signal?: AbortSignal }): Promise<ResolveResult> {
   const raw = String(q.text ?? "").trim().slice(0, 200);
   if (!raw) throw new ApiError(400, msg("要查找的文字是空的"), { code: "bad_query" });
   const limit = Math.max(1, Math.min(20, Math.floor(q.limit ?? 5)));
@@ -88,6 +139,45 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     if (!prev || Number(prev.exact) < Number(c.exact) || (prev.exact === c.exact && prev.score < c.score)) out.set(c._oid, c);
   };
   const idText = looksLikeId(text) ? text.trim() : null;
+  const profiles = new Map<string, string>();
+  const profileOf = (t: RuntimeType, r: Record<string, unknown>, title: string) => {
+    const parts = [title, t.title];
+    const platform = r.platform ?? r._platform;
+    if (platform !== null && platform !== undefined && platform !== "") {
+      parts.push(String(platform));
+      const label = t.properties.find((p) => p.name === "platform")?.options?.find((o) => o.value === platform)?.label;
+      if (label) parts.push(label);
+    }
+    // 行里已有的一跳 many_to_one 目标标题（例如每日花费行的 campaign_name），不额外查询
+    for (const l of rt.links.values()) {
+      if (l.fromType !== t.name || l.cardinality !== "many_to_one") continue;
+      const to = rt.types.get(l.toType);
+      const v = to ? r[`${to.name.split(".").pop()}_${to.titleProperty}`] : undefined;
+      if (typeof v === "string" && v) parts.push(v);
+    }
+    return parts.join(" ");
+  };
+  const typeNames = new Set(types.map((t) => t.name));
+
+  // 对象别名：规范化后相等（原文和去掉类型词后的文字都试）
+  const unitIds = [...(rt.core ? [rt.core.id] : []), ...rt.scenarios.map((u) => u.id)];
+  const aliasNorms = [...new Set([normalizeText(raw), norm].filter(Boolean))];
+  const aliases = unitIds.length && aliasNorms.length ? await repo(OntoAliases).find({ where: { workspaceId: ctx.workspaceId, ontologyId: In(unitIds), aliasNorm: In(aliasNorms) } }) : [];
+  for (const a of aliases) {
+    const t = rt.types.get(a.type);
+    if (!t || !typeNames.has(t.name) || out.has(a.objectId)) continue;
+    try {
+      const r: Record<string, unknown> | null =
+        t.origin === "native" ? await getObject(ctx, rt, a.objectId) : ((await fetchLive(ctx, rt, t.name, { where: { _oid: a.objectId }, limit: 1, signal: q.signal })).rows[0] ?? null);
+      if (!r) continue;
+      const title = String(r[t.titleProperty] ?? r._key ?? "");
+      put({ _oid: a.objectId, type: t.name, typeTitle: t.title, title, score: 1, matchedBy: "alias", mode: t.origin === "native" ? "stored" : "live", exact: true });
+      profiles.set(a.objectId, profileOf(t, r, title));
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      warnings.push({ message: e.source, params: e.params });
+    }
+  }
 
   for (const t of types) {
     const titleOf = (r: Record<string, unknown>) => String(r[t.titleProperty] ?? r._key ?? "");
@@ -96,10 +186,14 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       const title = titleOf(r);
       if (idText && idProps.some((p) => r[p] !== null && r[p] !== undefined && String(r[p]).toLowerCase() === idText.toLowerCase())) {
         put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, score: 1, matchedBy: "identifier", mode, exact: true });
+        profiles.set(String(r._oid), profileOf(t, r, title));
         return;
       }
       const s = score(title, text, norm);
-      if (s) put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, ...s, mode });
+      if (s) {
+        put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, ...s, mode });
+        profiles.set(String(r._oid), profileOf(t, r, title));
+      }
     };
     if (t.origin === "native") {
       for await (const r of scanRaw(storedTarget(ctx, rt, t.name), {}, RESOLVE_SCAN_MAX)) consider(r, "stored");
@@ -122,10 +216,15 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       warnings.push({ message: e.source, params: e.params });
     }
   }
-  const all = [...out.values()];
-  const candidates = all
-    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || (a.mode === b.mode ? 0 : a.mode === "stored" ? -1 : 1) || a.title.localeCompare(b.title))
-    .slice(0, limit)
-    .map((c) => ({ ...c, score: Math.round(c.score * 100) / 100 }));
-  return { candidates, confident: all.filter((c) => c.exact).length === 1, warnings };
+  const all = [...out.values()].sort(
+    (a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || (a.mode === b.mode ? 0 : a.mode === "stored" ? -1 : 1) || a.title.localeCompare(b.title),
+  );
+  // 三档：唯一精确命中 / 只有一个候选 → full；最高一档用上下文分出唯一一个 → full（排到第一）；分不出 → partial；没有 → none
+  const exact = all.filter((c) => c.exact);
+  let chosen: Candidate | null = exact.length === 1 ? exact[0] : all.length === 1 ? all[0] : null;
+  if (!chosen && all.length > 1 && q.context) chosen = disambiguate(exact.length ? exact : all, profiles, q.context, raw);
+  const coverage: Coverage = !all.length ? "none" : chosen ? "full" : "partial";
+  const ordered = chosen ? [chosen, ...all.filter((c) => c !== chosen)] : all;
+  const candidates = ordered.slice(0, limit).map((c) => ({ ...c, score: Math.round(c.score * 100) / 100 }));
+  return { candidates, confident: coverage === "full", coverage, ambiguous: coverage === "partial", warnings };
 }

@@ -159,7 +159,8 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   const resolved = jsonOf(textOf(resultOf(messages, "call_r")));
   assert.equal(resolved.candidates.length, 1);
   assert.equal(resolved.candidates[0]._oid, d11._oid);
-  assert.match(resolved.note, /只有一个候选/);
+  assert.equal(resolved.coverage, "full");
+  assert.match(resolved.note, /就是要找的：直接用/);
 
   const m = jsonOf(textOf(resultOf(messages, "call_m")));
   assert.deepEqual(m.ontology, { id: coreId, v: 1 }, "运行开始时固定的版本");

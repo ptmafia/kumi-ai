@@ -44,7 +44,7 @@ test("位置：在「## 运行约束」之后、技能目录之前；两次构�
   assert.doesNotMatch(a, /平台口径的 ROAS 是各平台自报的转化价值除以花费/);
   assert.match(a, /## 说明\n- 说明 1 条：取数时随结果给出\n/);
   assert.match(a, /数字一律用 compute_metric 算/);
-  assert.match(a, /结果标了 confident 时直接用第一个候选，并在回答里说明选的是哪个；没有 confident 而候选不止一个时用 ask_user/);
+  assert.match(a, /context 传用户的原话）；coverage 为 full 时直接用第一个候选，并在回答里说明选的是哪个；partial 时用 ask_user/);
   assert.doesNotMatch(a, /\d{4}-\d{2}-\d{2}|实例数|数据截至/);
   assert.doesNotMatch(a, /## 可以执行的动作/, "没选动作时不列");
 

@@ -41,7 +41,7 @@ export type ChangeListView = {
  * 被退回的带着意见。每条用业务语言写、带依据。可以整批「发起评审」（复用评审单），能发布的人可以直接「通过」，编辑者可以「撤回修改」；
  * 所有者就地「同意保存」，其他人「请所有者同意」（复用个人信息同意，M2-10）。和总览核心卡「待处理 N 项」是同一个数。
  */
-export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: OntologyDetail; me: string; onChanged: () => void; onBlocking?: (n: number) => void }) {
+export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: OntologyDetail; me: string; onChanged: () => void; onBlocking?: (n: number, consent: number) => void }) {
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [view, setView] = useState<ChangeListView | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -69,7 +69,9 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
     };
   }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
   const blockingCount = view?.counts.blocking ?? 0;
-  useEffect(() => onBlocking?.(blockingCount), [blockingCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 其中要所有者「同意保存」的条数：主行动区的说明照按钮写（走查 11 G1）
+  const consentCount = (view?.groups ?? []).flatMap((g) => g.items).filter((i) => i.classification === "owner" && i.ownerNeed === "consent").length;
+  useEffect(() => onBlocking?.(blockingCount, consentCount), [blockingCount, consentCount]); // eslint-disable-line react-hooks/exhaustive-deps
   // 确认框放在清单外面也渲染：「全部通过」之后清单清空、整块不显示，确认框不能跟着被卸掉
   // （开着的确认框被直接卸掉会留下页面不响应点击的遮罩状态，下一次点击没反应——走查 8「全部通过第一次点没反应」）
   // 场景里改共享核心的条目拆进了核心草稿：在场景这里也说一声，给入口（走查 10：助手叫用户去场景的待处理，那里是空的）
@@ -138,13 +140,19 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
           ))}
         </ul>
       ),
-      confirmLabel: t("同意"),
+      // 能发布的人同意保存就是看过了：同一步标为评审通过，不用再点「全部通过」（走查 11 G1）
+      confirmLabel: view.can.decide && i.mustReview ? t("同意并通过") : t("同意"),
       tone: "primary",
       onConfirm: () =>
-        done(`cs:${i.id}`, async () => {
-          await post("/ontology/consents", { ontology: ref, type });
-          notifyConsentChanged();
-        }, t("已同意保存，这条还要评审通过才能发布")),
+        done(
+          `cs:${i.id}`,
+          async () => {
+            await post("/ontology/consents", { ontology: ref, type });
+            notifyConsentChanged();
+            if (view.can.decide && i.mustReview) await post(`/ontology/${encodeURIComponent(ref)}/changes/decide`, { ids: [i.id], verdict: "approve" });
+          },
+          view.can.decide && i.mustReview ? t("已同意保存，这条也标为评审通过") : t("已同意保存，这条还要评审通过才能发布"),
+        ),
     });
   };
   const requestConsent = (i: ChangeItem) => done(`rq:${i.id}`, () => post("/ontology/consents/request", { ontology: ref, type: typeOf(i) }), t("已通知工作空间所有者"));

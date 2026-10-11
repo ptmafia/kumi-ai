@@ -2778,5 +2778,9 @@ const dict: Record<string, string> = {
   "含个人信息的数据要工作空间所有者同意才能保存。标成个人信息的属性在界面、导出和 Agent 里都只显示打码后的值。": "Data with personal information can only be saved with the workspace owner's consent. Properties marked as personal information are masked in the UI, exports, and agents.",
   // ── 走查 11 R11-B：场景前缀名字读写一致 ──
   "「{name}」有歧义，可能是：{choices}。写全名区分": "\"{name}\" is ambiguous. It could be: {choices}. Use the full name to tell them apart.",
+  "同意并通过": "Agree and approve",
+  "已同意保存，这条也标为评审通过": "Consent saved. This change is also marked as approved.",
+  "要先处理才能发布：在下面「待处理」里点「同意保存」，工作空间所有者同意后就算通过。": "Handle this before publishing: click \"Consent to store\" under \"To do\" below. Once the workspace owner agrees, it counts as approved.",
+  "要先处理才能发布：在下面「待处理」里，个人信息的条目点「同意保存」，其余的「全部通过」，或「发起评审」请同事看。": "Handle these before publishing: under \"To do\" below, click \"Consent to store\" for personal information items and \"Approve all\" for the rest, or \"Request review\" to ask a colleague.",
 };
 export default dict;

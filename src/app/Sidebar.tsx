@@ -121,7 +121,7 @@ export function Sidebar({
 
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{TEAM_SECTION}</p>
       {teamNav(data.workspace.role).map((item) => (
-        <NavItem key={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} >
+        <NavItem key={item.key} data-nav={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} >
           {item.label}
         </NavItem>
       ))}

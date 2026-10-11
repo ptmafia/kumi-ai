@@ -66,7 +66,7 @@ test("只绑场景：只出现场景引用的核心类型，场景各一句话�
   assert.doesNotMatch(s, /`session_daily`|`shop`|`customer`/, "没引用的核心类型不出现");
   assert.match(s, /大促复盘只看营销活动关联的广告活动/);
   assert.match(s, /`platform_roas`@1/);
-  assert.doesNotMatch(s, /`roas`@/, "场景没复用的核心指标不出现");
+  assert.match(s, /`orders`@/, "度量落在场景引用的核心类型上的核心指标也出现（走查 10 阻断 2）");
 
   const en = ontologySummary(rt, "en");
   assert.match(en, /## Object types/);

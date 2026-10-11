@@ -575,7 +575,9 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
   const types = [...def.types.filter((x) => !x.retired), ...(def.uses ?? []).map((n) => core?.types.find((x) => x.name === n)).filter((x): x is ObjectTypeDef => !!x && !x.retired)];
   const out: Phrase[] = [];
   if (!types.length) return out;
-  out.push(P(msg("这套本体覆盖 {n} 类业务对象：{types}。"), { n: types.length, types: joinList(types.map((x) => x.title || x.name)) }));
+  // 同一个标题只写一次（场景引用的核心类型和场景自己的类型同名时，走查 10：「门店、门店活动、门店、门店活动」）
+  const titles = [...new Set(types.map((x) => x.title || x.name))];
+  out.push(P(msg("这套本体覆盖 {n} 类业务对象：{types}。"), { n: titles.length, types: joinList(titles) }));
   const sources: string[] = [];
   for (const g of DATA_GROUPS) {
     if (g === "team") continue;

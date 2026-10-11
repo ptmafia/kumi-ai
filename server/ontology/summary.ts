@@ -4,7 +4,7 @@
 // - 框架文字按运行者的界面语言写（msg 源文案 + 词典），本体里的名字、说明是用户写的原文。
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { perspectiveLabel } from "../../shared/ontology/labels.ts";
-import type { OntologyRuntime, RuntimeMetric } from "./runtime.ts";
+import type { OntologyRuntime, RuntimeMetric, RuntimeType } from "./runtime.ts";
 
 export const SUMMARY_TOKEN_BUDGET = 3000;
 
@@ -45,12 +45,17 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
 
   // 对象类型
   const types: Section = { full: [], names: [] };
+  // 同一个标题的类型（场景另建了一份和核心同名的）：标题后面写是哪一份，免得 Agent 看到两个「门店」（走查 10）
+  const titleCount = new Map<string, number>();
+  for (const t of rt.types.values()) titleCount.set(t.title, (titleCount.get(t.title) ?? 0) + 1);
+  const titleOf = (t: RuntimeType) =>
+    (titleCount.get(t.title) ?? 0) > 1 ? `${t.title}（${rt.core?.id === t.ontologyId ? tr(msg("共享核心")) : rt.scenarios.find((s) => s.id === t.ontologyId)?.title ?? ""}）` : t.title;
   for (const [name, t] of byName([...rt.types])) {
     const mode = t.origin === "source" ? tr(msg("实时")) : tr(msg("人工维护"));
     const syn = t.synonyms?.length ? tr(msg("（也叫：{list}）"), { list: list([...t.synonyms].sort()) }) : "";
     const desc = firstSentence(t.description);
-    types.full.push(`- ${t.title} \`${name}\`${syn} · ${mode}${desc ? colon + desc : ""}`);
-    types.names.push(`${t.title} \`${name}\``);
+    types.full.push(`- ${titleOf(t)} \`${name}\`${syn} · ${mode}${desc ? colon + desc : ""}`);
+    types.names.push(`${titleOf(t)} \`${name}\``);
   }
 
   // 关系

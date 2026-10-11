@@ -217,7 +217,9 @@ test("场景绑定：复用的核心指标照常算，出处是核心口径；�
   near(r.total.value, 14190 / 5115);
   assert.equal(r.metric.scope, "core");
   assert.equal(r.provenance.scope, "core");
-  await assert.rejects(computeMetric(ctx, rtPromo, { metric: "orders", period: NOV }), (e: any) => e.code === "unknown_metric", "场景没复用的核心指标不在范围里");
+  // 场景引用了订单：核心的订单数也在范围里（度量落在引用的核心类型上，走查 10 阻断 2）
+  assert.ok(rtPromo.metrics.has("orders"), "度量落在场景引用的核心类型上的核心指标在范围里");
+  await assert.rejects(computeMetric(ctx, rtPromo, { metric: "no_such_metric", period: NOV }), (e: any) => e.code === "unknown_metric");
 
   const b = await computeMetric(ctx, rt, { metric: "initiative_budget", period: { from: "2026-11-01", to: "2026-11-30" } });
   assert.equal(b.mode, "stored");

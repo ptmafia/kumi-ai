@@ -2,7 +2,7 @@
 // 摊平成全名索引，带上核心的设置（setting.* 取值、时区、币种）。是实例层 InstanceRuntime 的超集（catalogOf 照样能用）。
 // - 权限：绑定的每个本体按运行者的查看权限读（看不到的跳过，记进 skipped）；只绑了场景时，核心按「场景依赖」读已发布版本（不判权限）。
 // - 裁剪：绑定了核心 → 核心的全部类型；只绑场景 → 场景 uses 的核心类型 + 场景自己的类型。关系两端都在范围里才留。
-// - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标（scope = core）。
+// - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标、度量全落在场景 uses 类型上的核心指标（scope = core）。
 // - draft: true 给评估与试算用：用草稿（按发布规则补上槽位、指标版本与可算性），v 仍是已发布的版本号。
 //   drafts 可以按本体 id 换掉库里的草稿（试算还没保存的口径选项；M2-3 previewMetric）。
 import { getOntology, ontologyData, coreRow } from "./defs.ts";
@@ -15,6 +15,7 @@ import type { Context } from "../store";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { resolveName, scopedName, type NameScope } from "../../shared/ontology/names.ts";
+import { coreMetricsInScope } from "../../shared/ontology/scope.ts";
 import { isMetricReuse, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 
 export type RuntimeUnit = { id: string; layer: Layer; slug: string; title: string; v: number; def: OntologyDef; definitionHash: string };
@@ -181,7 +182,12 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
     }
     rt.metrics.set(name, { def, name, ontologyId: rt.core.id, v: rt.core.v, definitionHash: rt.core.definitionHash, scope: "core", ...(reusedBy ? { reusedBy: [reusedBy] } : {}) });
   };
-  if (coreBound) for (const m of coreDef?.metrics ?? []) if (!isMetricReuse(m)) addCore(m.name);
+  if (coreBound) {
+    for (const m of coreDef?.metrics ?? []) if (!isMetricReuse(m)) addCore(m.name);
+  } else {
+    // 只绑场景：度量全落在场景引用的核心类型上的核心指标也看得到（与可答性检查同一套判断，shared/ontology/scope.ts；走查 10 阻断 2）
+    for (const s of rt.scenarios) for (const name of coreMetricsInScope(s.def, coreDef)) addCore(name);
+  }
   for (const s of rt.scenarios)
     for (const m of s.def.metrics ?? []) {
       if (isMetricReuse(m)) addCore(m.reuse, s.slug);

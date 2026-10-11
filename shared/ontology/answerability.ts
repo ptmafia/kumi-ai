@@ -11,6 +11,7 @@
  */
 import { msg } from "../i18n/index.ts";
 import { resolveName, type NameScope } from "./names.ts";
+import { coreMetricsInScope, missingUsesFor } from "./scope.ts";
 import { isMetricReuse, ONTO_NAME, type MetricDef, type OntologyDef } from "./types.ts";
 
 /** 发布门槛：共享核心可答率至少 80%（设计 §9 Q17） */
@@ -59,6 +60,9 @@ export const REASON_BAD_METRIC_REF = msg("「{question}」的引用不对：本�
 /** 带一句业务说明的版本（labelFor 给了说明时用） */
 export const REASON_NO_TYPE_DESC = msg("「{question}」答不了：还没有「{name}」这类数据（{description}）");
 export const REASON_NO_METRIC_DESC = msg("「{question}」答不了：还没有「{name}」这个指标（{description}）");
+
+/** 共享核心的指标，场景没引用它用到的核心类型：绑这个场景的 Agent 看不到它 */
+export const REASON_CORE_OUT_OF_SCOPE = msg("「{question}」答不了：「{title}」是共享核心的指标，这个场景还没引用它用到的类型（{types}）");
 
 /** 说明只取第一句（。.！!？? 之前），最多 60 字 */
 const firstSentence = (s: string | undefined): string => {
@@ -129,6 +133,8 @@ export function answerability(
     const params = { question, name: l?.title || name, ...(description ? { description } : {}) };
     return { message: kind === "type" ? (description ? REASON_NO_TYPE_DESC : REASON_NO_TYPE) : description ? REASON_NO_METRIC_DESC : REASON_NO_METRIC, params };
   };
+  let visible: Set<string> | null = null;
+  const inScope = () => (visible ??= coreMetricsInScope(def, scope.core));
   const out: CaseVerdict[] = [];
   for (const c of cases) {
     const question = c.input.length > 60 ? c.input.slice(0, 59) + "…" : c.input;
@@ -167,6 +173,13 @@ export function answerability(
         }
         reasons.push(missing("metric", m, question));
         step ??= 6;
+        continue;
+      }
+      // 场景用核心的指标：要和运行时同一套范围（度量落在 uses 引用的核心类型上，或显式复用），否则绑场景的 Agent 调不到（走查 10 阻断 2）
+      if (r.layer === "core" && scope.layer === "scenario" && !inScope().has(r.name)) {
+        const need = missingUsesFor(def, scope.core, r.name).map((t) => scope.core?.types.find((x) => x.name === t)?.title || t);
+        reasons.push({ message: REASON_CORE_OUT_OF_SCOPE, params: { question, title: metricTitle(def, scope, "core", r.name), types: need.join("、") || "—" } });
+        step ??= 4;
         continue;
       }
       const a = availability[r.name];

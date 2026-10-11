@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { consentText } from "../../../shared/ontology/import.ts";
 import type { Issue } from "../../../shared/ontology/issues.ts";
+import { splitIssuePath } from "../../../shared/ontology/issue-titles.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { approveImport, grantTypeConsent, listConsents, listImports, rejectImport, requestTypeConsent, revokeConsent } from "./importApi";
 import { consentLine, consentLineText, countsLine, notifyConsentChanged, notifyDataChanged, ONTOLOGY_CONSENT_EVENT, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
@@ -38,7 +39,8 @@ export function typeConsentLines(def: OntologyDef, name: string, ontologyTitle: 
 
 export function PiiConsentActions({ problems, ontologyRef, ontologyTitle, def, isOwner, onGranted }: { problems: Issue[]; ontologyRef: string; ontologyTitle: string; def: OntologyDef; isOwner: boolean; onGranted: () => void }) {
   // 类型名取路径（types.<名字>.properties.<属性>）：发布检查返回的 params 已换成给人看的标题（shared/ontology/issue-titles.ts），拿它去同意会对不上类型
-  const typeOf = (p: Issue) => (p.path.startsWith("types.") ? p.path.split(".")[1] : String(p.params?.type ?? ""));
+  // 场景里的类型名带点（member_points.member）：按路径规则拆，不能按点切（走查 10：同意按钮拿到「member_points」，同意接口 400）
+  const typeOf = (p: Issue) => (p.path.startsWith("types.") ? splitIssuePath(p.path).entity : String(p.params?.type ?? ""));
   const types = [...new Set(problems.filter((p) => p.code === "native_pii").map(typeOf))].filter(Boolean);
   const [asking, setAsking] = useState<string | null>(null);
   if (!types.length) return null;

@@ -28,8 +28,9 @@ import {
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { emptyDef, type ChangeOp, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
-import { getOntology, ontologyData, saveDraft } from "./defs.ts";
+import { emptyDef, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { coreTwinOf } from "../../shared/ontology/scope.ts";
+import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
@@ -205,7 +206,9 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const draft = data.draft ?? emptyDef();
   // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
   const filled: string[] = [];
-  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: data.settings?.timezone, currency: data.settings?.currency };
+  // 场景的时区、币种跟共享核心（场景建的时候抄过来，核心改了会同步）
+  const cs = layer === "scenario" ? await coreSettings(ctx) : null;
+  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency };
   for (const x of submitted) {
     const r = completeChange(x.c, cctx);
     x.c = r.change;
@@ -214,6 +217,9 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const settings = submitted.filter((x) => x.c.kind === "setting");
   if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
     return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
+  // 场景用共享核心的时区、币种（真实模型走查 10 严重 7）：场景里改不了
+  if (layer === "scenario" && settings.some((x) => x.c.name === "timezone" || x.c.name === "currency"))
+    return { ok: false, refusal: "场景用共享核心的时区、币种，场景里改不了：这批变更里去掉 timezone / currency。确实要改，就改共享核心的设置（target 不传，kind: \"setting\"），所有场景跟着变。" };
   const defs = submitted.filter((x) => x.c.kind !== "setting");
 
   // 场景里夹带的核心变更拆出来，另存进核心草稿（运行者要能编辑共享核心）
@@ -230,6 +236,22 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     }
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
     corePublished = coreAsset ? ontologyData(coreAsset).published : null;
+    // 核心里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了核心的门店活动，又从同一份表建了 store_event.store_event 并导入）
+    for (const x of defs) {
+      if (x.c.kind !== "type" || x.c.op !== "add" || !x.c.value || typeof x.c.value !== "object") continue;
+      const v = x.c.value as ObjectTypeDef;
+      const twin = coreTwinOf(corePublished, { name: x.c.name, title: v.title, primaryKey: v.primaryKey ?? [], properties: v.properties ?? [] });
+      if (!twin) continue;
+      const used = (draft.uses ?? []).includes(twin.name);
+      return {
+        ok: false,
+        refusal:
+          `共享核心里已经有「${twin.title || twin.name}」（${twin.name}，主键 ${twin.primaryKey.join(" + ")}）：场景里不要再建一份「${v.title || x.c.name}」，数据会分成两份、指标也会对不上。` +
+          (used ? `这个场景已经引用了它，` : `改为引用核心类型：这批里换成 { "op": "add", "kind": "uses", "name": "${twin.name}" }，`) +
+          `数据直接导入核心类型（preview_import / import_objects 的 type 写 "${twin.name}"，preview_import 会给出列和属性的对应）；指标的度量 on 写 "${twin.name}"。` +
+          `要给它加场景专用的列，用 kind: "extension"。用户明确要在场景里另建一份、和核心分开时，换一个名字和标题再提交。`,
+      };
+    }
     const split = splitCoreChanges(
       defs.map((x) => x.c),
       coreDraft,

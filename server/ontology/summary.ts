@@ -69,27 +69,24 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     metrics.names.push(`${m.def.title} \`${name}\`@${m.def.version ?? m.v}`);
   }
 
-  // 说明（全文）
+  // 说明（全文）：只列全局说明（没有 on、没有 metric）；挂在类型 / 指标上的取数时随结果给出（P1 E3，server/ontology/notes.ts），这里只写条数
   const guidance: Section = { full: [], names: [] };
+  let attached = 0;
   const units = [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios];
-  const usedTypes = new Set(rt.types.keys());
   for (const u of units) {
     const prefix = u.layer === "core" ? "" : `${u.slug}.`;
     for (const g of [...(u.def.guidance ?? [])].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      // 只绑场景时，核心里作用在没引用的类型上的说明不列
-      if (g.on && u.layer === "core" && !usedTypes.has(g.on)) continue;
-      const on = g.on ? `（${rt.types.get(g.on)?.title ?? rt.types.get(prefix + g.on)?.title ?? g.on}）` : "";
-      guidance.full.push(`- ${on}${g.text.trim()}`);
+      if (g.on || g.metric) {
+        attached++;
+        continue;
+      }
+      guidance.full.push(`- ${g.text.trim()}`);
       guidance.names.push(`\`${prefix}${g.name}\``);
     }
   }
-  // 只绑了场景：核心的说明里作用在场景引用的类型上的也列
-  if (!rt.coreBound && rt.core)
-    for (const g of [...(rt.core.def.guidance ?? [])].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (!g.on || !usedTypes.has(g.on)) continue;
-      guidance.full.push(`- （${rt.types.get(g.on)?.title ?? g.on}）${g.text.trim()}`);
-      guidance.names.push(`\`${g.name}\``);
-    }
+  // 只绑了场景：核心的说明里挂在场景引用的类型 / 指标上的，取数时也会给
+  if (!rt.coreBound && rt.core) for (const g of rt.core.def.guidance ?? []) if ((g.on && rt.types.has(g.on)) || (g.metric && rt.metrics.has(g.metric))) attached++;
+  const attachedLine = attached ? `- ${tr(msg("说明 {n} 条：取数时随结果给出"), { n: attached })}` : "";
 
   // 绑定的动作
   const actions: string[] = [];
@@ -122,7 +119,11 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     sec(msg("ontology-summary::对象类型"), types, deg.types);
     sec(msg("ontology-summary::关系"), links, deg.links);
     sec(msg("ontology-summary::指标"), metrics, deg.metrics);
-    sec(msg("ontology-summary::说明"), guidance, deg.guidance);
+    if (guidance.full.length || attachedLine) {
+      out.push(title(msg("ontology-summary::说明")));
+      if (guidance.full.length) out.push(...(deg.guidance ? [list(guidance.names)] : guidance.full));
+      if (attachedLine) out.push(attachedLine);
+    }
     if (actions.length) out.push(title(msg("ontology-summary::可以执行的动作")), ...actions);
     out.push(title(msg("ontology-summary::规则")), ...rules, "</ontology>");
     return out.join("\n");

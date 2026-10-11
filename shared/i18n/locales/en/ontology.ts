@@ -578,6 +578,7 @@ const dict: Record<string, string> = {
   "平台口径和我方口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。": "Don't compare platform-reported and our-definition numbers as if they were the same. Say which definition and version you used in the answer (for example \"Platform-reported v1\").",
   "指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。": "When a metric isn't available yet, results were cut off, totals are split by currency, or a source isn't connected, tell the user plainly as the tool result explains, and give the next step.",
   "类型的属性、指标的完整口径、约束用 describe_ontology 查。": "Look up type properties, full metric definitions and constraints with describe_ontology.",
+  "说明 {n} 条：取数时随结果给出": "Notes on types and metrics: {n}, given along with query results",
   "（本体较大，部分内容只列名字，详细用 describe_ontology 查）": "(The ontology is large, so some sections list names only. Use describe_ontology for details.)",
   "ontology-summary::对象类型": "Object types",
   "ontology-summary::关系": "Links",

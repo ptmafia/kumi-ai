@@ -113,6 +113,27 @@ test("便捷方法映射到能力与参数（接口不变）", async () => {
   ]);
 });
 
+test("kumi.ontology（P1 N8）：describe / query / metric / resolve / action 映射到能力；sourceLabel 取结果里的出处", async () => {
+  const calls: any[] = [];
+  const { kumi } = connect({ invoke: async (cap, args) => (calls.push([cap, args]), cap === "ontology.metric" ? { source: "ROAS · 平台口径 v1 · 实时 · 只含 Meta", total: { value: 2 } } : null) });
+  await kumi.ontology.describe();
+  await kumi.ontology.describe({ metric: "roas" });
+  await kumi.ontology.query("campaign", { where: { status: "ACTIVE" }, segment: "high_potential", mine: true, limit: 20 });
+  const m = await kumi.ontology.metric("platform_roas", { period: "last_7_days", groupBy: ["date"], grain: "week", mine: true });
+  await kumi.ontology.resolve("双 11", { type: "marketing_initiative" });
+  await kumi.ontology.action("pause_campaign", { object: "o_1", params: { reason: "x" } });
+  assert.deepEqual(calls, [
+    ["ontology.describe", {}],
+    ["ontology.describe", { metric: "roas" }],
+    ["ontology.query", { type: "campaign", where: { status: "ACTIVE" }, segment: "high_potential", mine: true, limit: 20 }],
+    ["ontology.metric", { metric: "platform_roas", period: "last_7_days", groupBy: ["date"], grain: "week", mine: true }],
+    ["ontology.resolve", { text: "双 11", type: "marketing_initiative" }],
+    ["ontology.action", { name: "pause_campaign", object: "o_1", params: { reason: "x" } }],
+  ]);
+  assert.equal(kumi.ontology.sourceLabel(m), "ROAS · 平台口径 v1 · 实时 · 只含 Meta");
+  assert.equal(kumi.ontology.sourceLabel(null), "");
+});
+
 test("agents.chat：流式片段交给 onDelta / onEvent，返回最终结果", async () => {
   const { kumi } = connect({
     invoke: async (cap, args, chunk) => {

@@ -8,6 +8,9 @@ export declare class KumiError extends Error {
    * - 数据表："table_not_found" "invalid_row" "unknown_column" "invalid_query" "unique_violation" "row_not_found" "conflict"
    *   "primary_key_immutable" "not_row_creator" "row_too_large" "row_limit" "quota_exceeded"
    * - "permission_denied"：应用没有获得这个权限（使用者撤销了，或 kumi-app.json 没申请）
+   * - 本体："ontology_forbidden"（使用者还不能查看声明的本体，请找它的负责人）"ontology_unavailable"（本体没发布 / 被删）
+   *   "unknown_type" "unknown_metric" "metric_unavailable"（指标暂不可算）"bad_query" "bad_filter" "action_check"（动作这次不能执行）
+   *   "integration_missing" / "integration_not_connected"（实时数据的来源没接入 / 使用者没连接）"rejected"（使用者在确认卡上拒绝了）
    */
   code?: string;
   /**
@@ -68,6 +71,51 @@ export type AssetContent =
   | { id: string; name: string; format: "html"; content: string }
   | { id: string; name: string; format: "file"; fileName: string; mimeType: string; base64: string }
   | { id: string; name: string; format: "app"; url: string };
+// ---- 本体（kumi-app.json 的 ontology）----
+/** 期间：预设或 { from, to }（含两端，按本体时区） */
+export type OntologyPeriod = "today" | "yesterday" | "last_7_days" | "last_14_days" | "last_30_days" | "last_90_days" | "this_week" | "last_week" | "this_month" | "last_month" | { from: string; to: string };
+/** 出处：指标名、口径版本、模式（live 实时 / stored 人工维护）、数据截至、只算的分群 */
+export type OntologyProvenance = { title?: string; perspective?: "ours" | "platform"; version?: number; scope?: string; mode: "live" | "stored"; asOf?: number; fetchedAt?: number; platforms?: string[]; segment?: { name?: string; title: string; v: number }; [k: string]: unknown };
+export type OntologySummary = {
+  /** false：本体没发布、被删或改了标识，reason 写原因（界面显示空状态） */
+  available: boolean;
+  reason?: string;
+  ontology: { core?: { id: string; title: string; v: number }; scenarios: { id: string; slug: string; title: string; v: number }[]; timezone?: string; currency?: string };
+  types: { name: string; title: string; mode: "live" | "stored"; synonyms?: string[]; description?: string; count?: number }[];
+  links: { name: string; title: string; from: string; to: string }[];
+  metrics: { name: string; title: string; version: number; perspective: "ours" | "platform"; dimensions?: string[]; available: boolean; reason?: string }[];
+  actions: { name: string; title: string }[];
+  segments?: { name: string; title: string; on: string; description: string; available?: false }[];
+};
+export type OntologyQuery = { where?: Record<string, Condition>; segment?: string; /** 只要我负责的（类型配了负责人时） */ mine?: boolean; period?: OntologyPeriod; sort?: string; /** 1–200 */ limit?: number; cursor?: string | null; include?: { link: string; limit?: number }[]; select?: string[] };
+export type OntologyQueryResult = { type: string; typeTitle: string; rows: (Record<string, unknown> & { _oid: string; owner?: string | null; ownerName?: string | null })[]; nextCursor: string | null; mode: "live" | "stored"; asOf?: number; fetchedAt?: number; total?: number; truncated?: boolean; segment?: { name: string; title: string; v: number; count: number }; provenance: OntologyProvenance; source: string };
+export type OntologyMetricQuery = { period: OntologyPeriod; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; segment?: string; mine?: boolean; compare?: "previous_period" | "counterpart" };
+export type OntologyMetricRow = { group: Record<string, string | null | { id?: string; title: string }>; value: number | null; numerator?: number | null; denominator?: number | null; currency?: string; previous?: number | null; change?: number | null };
+export type OntologyMetricResult = {
+  rows: OntologyMetricRow[];
+  total: { value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
+  /** 多个币种时按币种分开的合计（total.value 为 null，不要自己相加） */
+  totals?: { value: number | null; currency?: string }[];
+  metric: { name: string; title: string; version: number; summary: string; format?: string };
+  v: number;
+  mode: "live" | "stored";
+  asOf?: number;
+  fetchedAt?: number;
+  period: { from: string; to: string };
+  timezone: string;
+  truncated: boolean;
+  warnings?: string[];
+  provenance: OntologyProvenance;
+  /** 出处文字（与 Agent 卡片「来源：」逐字相同）：用 kumi.ontology.sourceLabel(result) 取 */
+  source: string;
+  previous?: { period: { from: string; to: string }; total: { value: number | null } };
+};
+export type OntologyCandidate = { _oid: string; type: string; typeTitle: string; title: string; score: number; matchedBy: string; exact: boolean; mode: "live" | "stored" };
+export type OntologyActionResult =
+  | { ok: true; object: { _oid: string; title: string } | null; changes?: { property: string; title: string }[]; warnings?: string[] }
+  | { ok: true; submitted: true; reviewId: string; reviewers: string[]; message: string }
+  | { ok: false; unknown: true; object: { _oid: string; title: string } | null; message: string };
+
 /** 系统集成一次调用的结果：平台返回的 HTTP 状态与响应（JSON 能解析就是对象，否则是文本；超过 256 KB 截断） */
 export type IntegrationCallResult<T = unknown> = { ok: boolean; status: number; data: T; truncated: boolean };
 type DataApi = {
@@ -135,6 +183,21 @@ export type Kumi = {
      * 写动作（effect: write）执行前 Kumi 会弹确认卡，使用者允许后才执行、Promise 才返回（可能改过参数）；拒绝时抛 KumiError，code 为 "rejected"。读动作直接执行。
      */
     call<T = unknown>(integration: string, action: string, input?: Record<string, unknown>): Promise<IntegrationCallResult<T>>;
+  };
+  /**
+   * 本体（kumi-app.json 的 ontology.use；权限 ontology.read:<标识>）：与 Agent 同一套口径，以使用者的身份与凭据读。
+   * 数字一律用 metric 让 Kumi 算，不要在前端自己加减乘除；显示数字的地方必须显示 sourceLabel(result)。
+   */
+  ontology: {
+    /** 能用的类型、属性、关系、指标、分群、动作；带 type / metric / link / action 之一看那一项的细节 */
+    describe(q?: { type?: string; metric?: string; link?: string; action?: string }): Promise<OntologySummary>;
+    query(type: string, q?: OntologyQuery): Promise<OntologyQueryResult>;
+    metric(name: string, q: OntologyMetricQuery): Promise<OntologyMetricResult>;
+    resolve(text: string, q?: { type?: string; limit?: number }): Promise<OntologyCandidate[]>;
+    /** 执行本体动作（权限 ontology.action:<动作>）：每次都先弹 Kumi 的动作确认卡，使用者允许后才执行；拒绝时抛 KumiError code "rejected"；要评审时返回 submitted */
+    action(name: string, args: { object?: string; toIds?: string[]; params?: Record<string, unknown> }): Promise<OntologyActionResult>;
+    /** 出处文字：「ROAS（平台口径） · 平台口径 v1 · 实时 · 只含 Meta」 */
+    sourceLabel(result: { source?: string } | null | undefined): string;
   };
 };
 export type Transport = { start(onMessage: (m: any, origin?: string) => void): void; send(m: any): void; lock?(origin: string): void; stop?(): void };

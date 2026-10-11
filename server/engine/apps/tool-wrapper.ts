@@ -52,6 +52,14 @@ function makeKumi(s) {
     assets: { list: () => invoke("assets.list", {}), read: (id) => invoke("assets.read", { id }), save: (a) => invoke("assets.save", a) },
     agents: { chat: (slot, input, o = {}) => invoke("agents.chat", o.sessionId ? { slot, input, sessionId: o.sessionId } : { slot, input }) },
     integrations: { call: (integration, action, input = {}) => invoke("integrations.call", { integration, action, input }) },
+    ontology: {
+      describe: (q = {}) => invoke("ontology.describe", q),
+      query: (type, q = {}) => invoke("ontology.query", { type, ...q }),
+      metric: (metric, q = {}) => invoke("ontology.metric", { metric, ...q }),
+      resolve: (text, q = {}) => invoke("ontology.resolve", { text, ...q }),
+      action: (name, args = {}) => invoke("ontology.action", { name, ...args }),
+      sourceLabel: (result) => (result && typeof result.source === "string" ? result.source : ""),
+    },
   };
 }
 export default {

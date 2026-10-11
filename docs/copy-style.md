@@ -142,6 +142,32 @@
 | 评审单 | 评审单（资产类型）；动作「发起评审」；结论「通过 / 退回 / 弃权」。「确认」只用于工具执行前，「评审」是对内容的意见，不触发执行 | review；Request review；Approve / Reject / Abstain | レビュー；レビューを依頼；承認 / 差し戻し / 棄権 |
 | 状态：草稿 / 已发布 | 草稿 / 已发布（Agent、系统集成共用；数据里仍是 draft / ready）；操作按钮「发布」「改回草稿」 | Draft / Published；Publish / Change to draft | 下書き / 公開済み；公開 / 下書きに戻す |
 | 试用 | 试用（Agent 编辑页右边的「试用」栏、「创建并试用」、它建的会话在列表里的「试用」标记与类型筛选；2026-10-09 起不再写「调试」，数据里的会话类型仍是 `debug`） | Try it（栏头、按钮）；Trial（会话标记、类型筛选、名字前缀 Trial · ） | 試用 |
+| 套餐与账单（设置分区） | 套餐与账单（计费，计划 2026-10-11-billing §D；参照 Zoom "Plans & Billing"、Notion「账单」、Slack「プランと支払い情報」） | Plans & billing | プランと請求 |
+| 用量（设置分区） | 用量（参照 Vercel、OpenAI Platform "Usage"） | Usage | 使用量 |
+| 订阅（平台管理分区） | 订阅（参照 Stripe Dashboard） | Subscriptions | サブスクリプション |
+| 套餐 / 当前套餐 | 套餐 / 当前套餐（不写「方案」「计划」「版本」） | Plan / Current plan | プラン / 現在のプラン |
+| 升级 / 更改套餐 | 升级（免费版、试用中的主按钮）/ 更改套餐（已付费时）；全站只有一个升级对话框，各功能页不放「升级」按钮 | Upgrade / Change plan | アップグレード / プランを変更 |
+| 取消订阅 / 恢复订阅 | 取消订阅 / 恢复订阅（参照 Stripe Customer Portal；本期结束生效，到期前可恢复） | Cancel plan / Renew plan | プランをキャンセル / プランを再開 |
+| 按月付 / 按年付 | 按月付 / 按年付（年付列显示折合每月，下面写「按年付 ¥7,990」） | Monthly / Yearly | 月払い / 年払い |
+| 下次付款 | 下次付款（「下次付款 2026-11-11 · ¥2,999」；线下付款写「到期」） | Next payment | 次回のお支払い |
+| 套餐名 | 免费版 / 入门版 / 专业版 / 企业版 / 客户工作空间；「内部」只在平台管理里出现，工作空间里写「不计费」 | Free / Starter / Pro / Enterprise / Client workspace | フリー / スターター / プロ / エンタープライズ / クライアントワークスペース |
+| 试用 | 专业版试用 · 还剩 {n} 天（与 Agent 编辑页的「试用」是两回事，计费里总带「专业版」） | Pro trial · {n} days left | プロ トライアル · 残り {n} 日 |
+| 编辑者席位 | 编辑者席位（只算所有者与编辑者；成员、查看者不占席位；参照 Hex、Figma） | Editor seats | 編集者シート |
+| 积分 / 积分余额 | 积分 / 积分余额（参照 Dust、Hex、OpenAI Platform；不写「点数」「额度」「token」；界面不出现毫积分、目录价、系数） | Credits / Credit balance | クレジット / クレジット残高 |
+| 套餐包含 / 加购 | 套餐包含 / 加购（试用期间那一档写「试用积分」） | Included / Purchased | プランに含まれる / 追加購入 |
+| 购买积分 | 购买积分（升级对话框的第二个页签、提示条的按钮） | Buy credits | クレジットを購入 |
+| 付款方式 | 付款方式（卡写「Visa •••• 4242」，「管理」打开 Stripe 的页面） | Payment method | お支払い方法 |
+| 账单 | 账单（列表；单张也叫账单，不写「订单」） | Invoices | 請求書 |
+| 开票信息 | 开票信息（抬头、税号……；不写「发票抬头信息」） | Billing details | 請求先情報 |
+| 对公转账 | 对公转账（参照 Slack） | Bank transfer | 銀行振込 |
+| 付款通知书 | 付款通知书（对公转账的收款账户、金额、识别码、有效期；参照 Stripe bank transfer instructions） | Payment instructions | お振込のご案内 |
+| 等待到账 / 确认到账 | 等待到账（订阅状态）/ 确认到账（平台管理员的操作；参照 Stripe "Awaiting payment"、"Mark as paid"） | Awaiting payment / Mark as paid | 入金待ち / 入金済みにする |
+| 发放积分 / 扣回积分 | 发放积分 / 扣回积分（平台管理员；参照 Stripe credit grants） | Grant credits / Revoke credits | クレジットを付与 / クレジットを取り消す |
+| Kumi 模型 | Kumi 模型（说明行「由 Kumi 提供，用积分计费，不用填 API Key」；不写「托管模型」「平台模型」） | Kumi models | Kumi モデル |
+| 自带 API Key | 自带 API Key（行业通称 BYOK；用量表里一行「自带 API Key（不扣积分）」） | Your own API key | 独自の API キー |
+| 模型档位 | 经济 / 标准 / 高级 / 旗舰（参照 Copilot Studio basic / standard / premium） | Economy / Standard / Premium / Flagship | エコノミー / スタンダード / プレミアム / フラッグシップ |
+| 执行服务（分钟） | 执行服务（分钟）（沿用现有「执行服务」） | Execution service (minutes) | 実行サービス（分） |
+| 积分用完 | 本月积分已用完（提示条、通知；其他角色多一句「已通知所有者」） | You've used all credits for this month | 今月のクレジットを使い切りました |
 
 ## 5. 给模型看的文本（技能、助手提示词、工具说明）
 

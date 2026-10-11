@@ -46,20 +46,22 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /billing | 总览：`{ subscription: SubscriptionView, balance: BalanceView \| null, invoices: InvoiceView[]（最近 24 张）, plans（升级对话框三列：入门 / 专业 / 企业，按当前币种的月付 / 年付价、额外席位价、企业版「起」价）, packs（积分包：积分数、价格、有效期）, currency, currencies（可选币种：付过款后只有一个；cn 只有 CNY）, payment: "card" \| "bank_transfer", testMode }`（类型见 `shared/billing/types.ts`、`server/billing/payments.ts`） |
+| GET | /billing?currency= | 总览：`{ subscription: SubscriptionView, balance: BalanceView \| null, invoices: InvoiceView[]（最近 24 张）, plans（升级对话框三列：入门 / 专业 / 企业，按当前币种的月付 / 年付价、额外席位价、企业版「起」价）, packs（积分包：积分数、价格、有效期）, currency, currencies（可选币种：付过款后只有一个；cn 只有 CNY）, payment: "card" \| "bank_transfer", testMode, salesEmail（企业版「联系我们」，`BILLING_SALES_EMAIL`，没配时 null） }`。`currency`（`USD` / `JPY`）：升级对话框切换币种时按这个币种给价格，不在 `currencies` 里的忽略（类型见 `shared/billing/types.ts`、`server/billing/payments.ts`） |
 | POST | /billing/checkout | `{ plan: "starter" \| "pro", interval: "month" \| "year", currency?: "USD" \| "JPY" }` → `{ url }`（Stripe Checkout；打桩时 `/api/billing/fake-checkout/:id`）。席位 = max(套餐包含, 当前编辑者人数)。付完回到 `/#/settings/billing?checkout=success`（取消 `?checkout=cancel`），订阅由 webhook 开通——前端看到 `success` 时轮询 `GET /billing`。cn 400「请选择对公转账」；已有银行卡订阅 409（用 `/billing/change`）；付过款后换币种 400 |
 | POST | /billing/credits/checkout | `{ pack }`（积分包标识，如 `pack_10k`）→ `{ url }`，一次性付款；到账后发放 12 个月有效的加购积分。免费版 402 `plan_required` |
 | POST | /billing/offline-invoice | `{ kind: "subscription" \| "credits", plan?, interval?, pack?, details: { name, taxId?, address?, phone?, bank?, account?, email? } }`（只在 cn）→ 201 付款通知书 `{ invoice, payee: { name, bank, account } \| null, details, workspaceName, jpRegistrationNo }`。`invoice.reference` 是识别码（= 账单编号，付款附言填它），`dueAt` = 14 天后。套餐类**立即开通**（`status: pending_payment`），到账后发本期积分；14 天没到账回到原套餐。已有未付的 409 |
 | POST | /billing/change | `{ plan, interval }`：已有银行卡订阅时改套餐 → `{ when: "now" \| "period_end", at }`。升级（含月付改年付）立即生效、Stripe 按剩余天数补差价、按本周期剩余比例补积分；降级（含年付改月付）本期结束生效（`subscription.scheduled`）。已取消 / 逾期中 409 |
 | POST | /billing/cancel | 取消（本期结束生效，到期前可恢复；到期转免费版，数据保留） |
 | POST | /billing/renew | 恢复已取消的订阅（到期前） |
-| GET | /billing/seats/preview?seats=N | 加到 N 个编辑者席位：`{ seats, amountNow（现在按剩余天数收）, amountNext（之后每期）, currency }`。只对银行卡订阅；线下付款 400「请联系我们」 |
+| GET | /billing/seats/preview?seats=N | 加到 N 个编辑者席位：`{ seats, amountNow（现在按剩余天数收）, amountNext（之后每期整张账单：套餐加全部席位）, currency, interval（month / year，确认框写「每月 / 每年」） }`。只对银行卡订阅；线下付款 400「请联系我们」 |
 | POST | /billing/seats | `{ seats }` 确认后立即生效（只能增加），返回 `{ seats }`；之后重试原来的改角色 / 邀请 |
 | POST | /billing/portal | → `{ url }`：Stripe Customer Portal（换卡、看 Stripe 发票）。还没绑卡 400 |
 | PUT | /billing/details | 开票信息（同上 `details`） |
 | GET | /billing/invoices/:id | 一张账单：付款通知书可打印页的数据（同 `/billing/offline-invoice` 的返回） |
 | GET · POST | /billing/fake-checkout/:id | 只在打桩模式：GET 是测试付款页（HTML，「支付成功」「支付失败」两个按钮），POST `result=success\|fail`（表单，303 跳回）或 JSON `{ result }`（返回 `{ redirect }`）。只有这次结账所属工作空间的所有者能用 |
 | POST | /billing/stripe/webhook | Stripe webhook（不登录；读原始请求体验 `Stripe-Signature`，`STRIPE_WEBHOOK_SECRET`，打桩用固定的测试密钥）。签名不对 400；同一事件重复推送只处理一次（返回 `{ received: true, duplicate: true }`）；处理出错 500（Stripe 重试）。处理的事件见 [DEPLOY.md](DEPLOY.md)「Stripe」 |
+
+**所有计费 402 的统一处理**（界面）：所有者弹升级对话框（积分用完停在「购买积分」；`seat_required` 且 `details.previewable` 弹席位确认框，确认后 `POST /billing/seats` 再重试原操作；`payment_overdue` 去「套餐与账单」），其他角色提示「已通知工作空间所有者」。服务端在统一错误处理里给**非所有者**（登录用户，不含 API Key）触发的计费 402 发所有者通知：`kind: "billing"`、`data: { event: "upgrade_requested", reason: <402 的 code>, feature? }`，同一工作空间同一原因（code + feature）24 小时内只发一次（已读也算）。
 
 **平台管理员**（`PLATFORM_ADMIN_USER_IDS` / 已验证的 `PLATFORM_ADMIN_EMAILS`；API Key 与其他人 403「只有平台管理员可以操作」）：
 

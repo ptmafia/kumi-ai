@@ -199,13 +199,13 @@ test("界面模型：标记（必须评审 / 会自动应用 / 已自动应用 /
   const m = items.find((i) => i.kind === "metric")!;
   const p = items.find((i) => i.kind === "property")!;
   assert.deepEqual(itemPills(m).map((x) => x.text), ["必须评审"]);
-  assert.deepEqual(itemPills(p).map((x) => x.text), ["会自动应用"]);
+  assert.deepEqual(itemPills(p).map((x) => x.text), ["确认后直接生效"]);
   assert.deepEqual(itemPills(p, { saved: true, autoApplied: true }).map((x) => x.text), ["已自动应用"]);
   assert.deepEqual(itemPills(p, { saved: true, autoApplied: false }).map((x) => x.text), ["没能自动应用，留在草稿里"]);
   assert.deepEqual(itemPills({ ...m, review: { verdict: "reject", by: "u", at: 1, comment: "不对" } }).map((x) => [x.text, x.hint]), [["评审退回", "不对"]]);
   assert.deepEqual(itemPills({ ...p, classification: "owner", ownerNeed: "consent", autoApply: undefined }).map((x) => x.text), ["需要所有者同意存储"]);
   assert.equal(evidenceText({ reportColumn: "预算", preview: "¥50,000", coverage: 0.85 }), "覆盖率 85% · 周报列 预算 · 预览 ¥50,000");
-  assert.equal(countsLine(changeCounts(items)), "2 条变更 · 1 条必须评审 · 1 条会自动应用");
+  assert.equal(countsLine(changeCounts(items)), "2 条变更 · 1 条必须评审 · 1 条确认后直接生效");
   assert.equal(itemTitle(p), "属性 · 广告活动 · 投放状态");
   assert.deepEqual(toggleSkip({ changes: [] }, 2), { changes: [], skip: [2] });
   assert.deepEqual(toggleSkip({ changes: [], skip: [2] }, 2), { changes: [] });
@@ -218,7 +218,7 @@ test("三语：分组名、标记、卡片标题、拒绝发布的原因都有�
   for (const [k, en, ja] of [
     ["changes::口径", "Definitions", "定義"],
     ["必须评审", "Must review", "要レビュー"],
-    ["会自动应用", "Will apply automatically", "自動適用"],
+    ["确认后直接生效", "Takes effect when you approve", "承認するとすぐ反映"],
     ["需要所有者同意存储", "Needs owner's consent to store", "保存にオーナーの同意が必要"],
   ] as const) {
     if (k !== "必须评审") assert.equal(translate("en", k), en);
@@ -327,4 +327,21 @@ test("确认卡不出现原值（走查 9）：维度写标题、粒度 / 口径
   assert.ok(!untitledConstraint(by("unmatched_kept"), "保留对不上的合作"));
   assert.equal(itemTitle(by("cost_ok")), "约束 · 名称不能为空", "短提示语可以当名字");
   assert.equal(itemTitle(by("named")), "约束 · 活动要有名字");
+});
+
+test("分群确认卡改了阈值：句子跟着改成新数字（P1 营销人员通读：改成 650 了标题还写 600）", async () => {
+  const { sentenceWithKnobs } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  const m = { message: "segment::{cond}的{type}", params: { cond: { message: "{prop}大于 {value}", params: { prop: "日预算", value: "600" } }, type: "广告活动" } };
+  const out = sentenceWithKnobs(m, [600], [650]);
+  assert.deepEqual(out, { message: "segment::{cond}的{type}", params: { cond: { message: "{prop}大于 {value}", params: { prop: "日预算", value: "650" } }, type: "广告活动" } });
+  assert.equal(sentenceWithKnobs(m, [600], [600]), m, "没改不动");
+  const big = { message: "{v}", params: { v: "10,000" } };
+  assert.deepEqual(sentenceWithKnobs(big, [10000], [15000]), { message: "{v}", params: { v: "15,000" } }, "千分位写法也认");
+});
+
+test("结果卡：全部直接生效时不说「其余写进了草稿」（P1 营销人员通读）", async () => {
+  const { autoAppliedLine } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  const c = { total: 1, mustReview: 0, autoApply: 1, owner: 0, blocking: 0, reviewed: 0, rejected: 0 };
+  assert.equal(autoAppliedLine(2, c), "已生效，发布成了 v2，Agent 马上能用");
+  assert.equal(autoAppliedLine(3, { ...c, total: 3, mustReview: 2 }), "只新增的已自动应用为 v3，Agent 马上能用；其余写进了草稿");
 });

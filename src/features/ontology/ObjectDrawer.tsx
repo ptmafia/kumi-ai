@@ -571,7 +571,7 @@ function AliasRow({ oid }: { oid: string }) {
   const remove = async (a: AliasView) => {
     try {
       await removeAlias(a.id);
-      toast.success(t("已删掉别名「{alias}」", { alias: a.alias }));
+      toast.success(t("已从「也叫」里删掉「{alias}」", { alias: a.alias }));
       load();
     } catch (e) {
       toast.error(t("没能删掉：{error}", { error: (e as Error).message }));

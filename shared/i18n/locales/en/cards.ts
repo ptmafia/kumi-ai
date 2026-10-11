@@ -120,7 +120,7 @@ const dict: Record<string, string> = {
   "动作「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}": "Preview field \"{field}\" of action \"{name}\" is set to \"{value}\". To use a parameter, write a JSON Pointer such as /{value}",
   "动作「{name}」的影响面「{label}」只能取参数或查数结果": "Impact item \"{label}\" of action \"{name}\" can only use a parameter or a lookup result",
   "动作「{name}」的可修改字段「{path}」不在参数里": "Editable field \"{path}\" of action \"{name}\" isn't one of its parameters",
-  "audit::修改后执行": "Edited and ran a tool call",
+  "audit::改了参数后允许执行": "Approved with edits",
   "有一个问题在等你回答：{name}": "A question is waiting for your answer: {name}",
   "audit::回答 Agent 的提问": "Answered an agent's question",
   "回答问题需要登录 Kumi": "Sign in to Kumi to answer questions",
@@ -188,5 +188,9 @@ const dict: Record<string, string> = {
   "每个{from}{title}多个{to}": "Each {from} {title} several {to}",
   "{from}和{to}多对多：{title}": "{from} and {to}, many to many: {title}",
   "每个{from}{title}一个{to}": "Each {from} {title} one {to}",
+  "业务说明": "Description",
+  "已生效，发布成了 v{v}，Agent 马上能用": "Applied and published as v{v}; agents can use it right away",
+  "approval::修改": "Edit",
+  "alias::撤销": "Undo",
 };
 export default dict;

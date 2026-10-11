@@ -118,6 +118,12 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
     const name = l.resources.find((x) => x.id === e.target)?.name ?? e.targetName;
     return name ? { text: t("MCP 服务「{name}」", { name }), mono: false } : { text: e.target, mono: true };
   }
+  // 本体动作：「暂停广告活动「双11 Meta m4」」（P1 营销人员通读：对象一栏只有对象编号）；旧记录没写标题时照旧
+  if (e.action === "ontology.action" && typeof d.title === "string" && typeof d.object === "string") return { text: t("{action}「{object}」", { action: d.title, object: d.object }), mono: false };
+  if (e.action === "ontology.agent_action.enable") {
+    const name = l.resources.find((x) => x.id === e.target)?.name ?? e.targetName;
+    if (name) return { text: t("Agent「{name}」", { name }), mono: false };
+  }
   if (e.action === "settings.update") return { text: t("执行服务设置"), mono: false };
   // 评估：任务本身不是资产，没有名字可显示，不露出 evrun_ 这样的 ID；评估集、报告、Agent 的自动评估由服务端按资产补名字（上面那条分支）
   if (e.action.startsWith("eval.run.")) return { text: t("audit::评估任务"), mono: false };

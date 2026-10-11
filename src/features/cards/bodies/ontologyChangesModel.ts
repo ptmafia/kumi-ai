@@ -29,7 +29,7 @@ export function itemPills(i: ChangeItem, o: { saved?: boolean; autoApplied?: boo
           ? { key: "owner", tone: "err", text: t("需要所有者修改"), hint: t("能查看个人信息的人只有工作空间所有者能改") }
           : { key: "owner", tone: "err", text: t("需要所有者同意存储"), hint: t("含个人信息：工作空间所有者同意保存后才能发布") },
     );
-  if (i.autoApply) out.push(o.saved ? (o.autoApplied ? { key: "auto", tone: "ok", text: t("已自动应用") } : { key: "auto", tone: "neutral", text: t("没能自动应用，留在草稿里") }) : { key: "auto", tone: "ok", text: t("会自动应用"), hint: t("只新增、不改口径：保存后直接生效，可以在概览里撤销") });
+  if (i.autoApply) out.push(o.saved ? (o.autoApplied ? { key: "auto", tone: "ok", text: t("已自动应用") } : { key: "auto", tone: "neutral", text: t("没能自动应用，留在草稿里") }) : { key: "auto", tone: "ok", text: t("确认后直接生效"), hint: t("只新增、不改口径：保存后直接生效，可以在概览里撤销") });
   return out;
 }
 
@@ -76,7 +76,7 @@ export function countsLine(c: ChangeCounts, o: { saved?: boolean } = {}): string
   if (c.mustReview) parts.push(c.mustReview === 1 ? t("1 条必须评审") : t("{n} 条必须评审", { n: c.mustReview }));
   if (c.reviewed) parts.push(c.reviewed === 1 ? t("1 条评审通过") : t("{n} 条评审通过", { n: c.reviewed }));
   if (c.rejected) parts.push(c.rejected === 1 ? t("1 条评审退回") : t("{n} 条评审退回", { n: c.rejected }));
-  if (c.autoApply) parts.push(o.saved ? (c.autoApply === 1 ? t("1 条已自动应用") : t("{n} 条已自动应用", { n: c.autoApply })) : c.autoApply === 1 ? t("1 条会自动应用") : t("{n} 条会自动应用", { n: c.autoApply }));
+  if (c.autoApply) parts.push(o.saved ? (c.autoApply === 1 ? t("1 条已自动应用") : t("{n} 条已自动应用", { n: c.autoApply })) : c.autoApply === 1 ? t("1 条确认后直接生效") : t("{n} 条确认后直接生效", { n: c.autoApply }));
   if (c.owner) parts.push(c.owner === 1 ? t("1 条需要所有者同意") : t("{n} 条需要所有者同意", { n: c.owner }));
   return parts.join(" · ");
 }
@@ -136,6 +136,27 @@ export const untitledConstraint = (i: Pick<ChangeItem, "kind" | "title">, title?
 
 
 // ── 分群（P1 N1）：确认卡上的「现在命中谁」与「谁在用它」 ──
+
+/** 结果卡上自动应用的一行：全部直接生效时只说生效了；还有要评审的才说「其余写进了草稿」 */
+export const autoAppliedLine = (v: number, c: ChangeCounts): string =>
+  c.autoApply >= c.total ? t("已生效，发布成了 v{v}，Agent 马上能用", { v }) : t("只新增的已自动应用为 v{v}，Agent 马上能用；其余写进了草稿", { v });
+
+type Sentence = { message: string; params?: Record<string, string | number | Sentence> };
+/**
+ * 分群确认卡改了阈值以后，句子里的旧数字换成新数字（P1 营销人员通读：改成 650 了标题还写 600）。句子是服务端拼好的
+ * 结构化文案，数字在参数里（可能带千分位）；只换和旧值相同的参数，没改时原样返回。
+ */
+export function sentenceWithKnobs<T extends Sentence>(m: T, before: number[], after: number[]): T {
+  const swaps = new Map<string, string>();
+  before.forEach((b, i) => {
+    if (after[i] === undefined || after[i] === b || !Number.isFinite(after[i])) return;
+    for (const f of [(n: number) => String(n), (n: number) => n.toLocaleString("en-US")]) swaps.set(f(b), f(after[i]));
+  });
+  if (!swaps.size) return m;
+  const walk = (x: Sentence): Sentence =>
+    x.params ? { ...x, params: Object.fromEntries(Object.entries(x.params).map(([k, v]) => [k, typeof v === "object" ? walk(v) : swaps.has(String(v)) ? swaps.get(String(v))! : v])) } : x;
+  return walk(m) as T;
+}
 
 /** 「现在有 4 个：春季拉新 A、春季拉新 B……」；没有命中、算不了、只看了前 500 个各一句 */
 export function segmentHitLine(p: Pick<SegmentPreview, "count" | "truncated" | "sample" | "error">): string {

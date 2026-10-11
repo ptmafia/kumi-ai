@@ -28,3 +28,13 @@ test("强制确认、集成动作、自动执行：三语", () => {
     assert.doesNotMatch(automatableSentence(l), /可在自动规则/);
   }
 });
+
+test("交给主管评审的卡片（ontology_action）不显示「这次必须由你确认」：评审已经替代了本人确认，评审人看到会以为要自己确认（P1 走查）", async () => {
+  const { reviewPreview } = await import("../src/features/cards/bodies/ontologyActionModel.ts");
+  const preview = { component: "diff", data: { rows: [], ontologyAction: { name: "adjust_campaign_budget", forcedNote: "调整超过 20% 时先请你确认", preconditions: [] } } } as never;
+  const out = reviewPreview(preview) as unknown as { data: { ontologyAction: Record<string, unknown> } };
+  assert.equal(out.data.ontologyAction.forcedNote, undefined);
+  assert.equal(out.data.ontologyAction.name, "adjust_campaign_budget", "其余照旧");
+  assert.equal((preview as unknown as { data: { ontologyAction: Record<string, unknown> } }).data.ontologyAction.forcedNote, "调整超过 20% 时先请你确认", "不改原对象");
+  assert.equal(reviewPreview(undefined as never), undefined);
+});

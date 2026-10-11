@@ -181,7 +181,7 @@ npm start
 - **越用越懂**：Agent 答不上的叫法、你纠正它的地方会被记下（只记叫法、次数、几个人，不存对话原文）。每天整理一次：至少两个人、反复这么叫的说法，同义词自动加进本体（发布新版本、通知编辑者、可撤销），对象的别名（「双十一大促」=「双 11」）直接生效、实例抽屉里多一行「也叫」（能删）；之后再问就直接答、不追问。只有一个人这么叫的，交给助手、进「待处理」。缺的指标进「待处理」，「让助手处理」后由助手写口径、走评审，评审卡上写依据「最近 30 天有 3 次问到「复购率」没找到 · 3 个人」。经常被问到、还没在基准问题里的提问会补成基准题。界面上不出现「缺口」这个词，Agent 的步骤写「记下本体要改进的地方」。
 - **应用读本体**：见下面「应用」。
 
-走查：`scripts/ontology-journey-walkthrough.mjs`（第一次使用全程）、`ontology-walkthrough.mjs`（导入定义的路径）、`ontology-scratch-walkthrough.mjs`（从零搭建）、`ontology-map-walkthrough.mjs`（业务地图，含 45 / 100 个类型）、`ontology-owners` / `ontology-rules` / `ontology-rule-respond` / `ontology-action-review` / `ontology-compare` / `ontology-changes` / `ontology-drift` / `ontology-import` 各一个；`ontology-p1-ux-count.mjs` 在真实界面上数入口、区块和控件，确认用了这些能力以后界面没有变复杂。
+走查：`scripts/ontology-journey-walkthrough.mjs`（第一次使用全程）、`ontology-walkthrough.mjs`（导入定义的路径）、`ontology-scratch-walkthrough.mjs`（从零搭建）、`ontology-map-walkthrough.mjs`（业务地图，含 45 / 100 个类型）、`ontology-p1-walkthrough.mjs`（P1 一体化：对话里建分群、打开动作并暂停广告活动、主管评审、越用越懂的别名与待处理，中英日三语）；`ontology-owners` / `ontology-rules` / `ontology-rule-respond` / `ontology-action-review` / `ontology-compare` / `ontology-changes` / `ontology-drift` / `ontology-import` 各一个；应用读本体在 `app-ui-walkthrough.mjs`；`ontology-p1-ux-count.mjs` 在真实界面上数入口、区块和控件，确认用了这些能力以后界面没有变复杂。
 
 ### 资产库
 

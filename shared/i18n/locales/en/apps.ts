@@ -289,7 +289,7 @@ const dict: Record<string, string> = {
   "应用要用的 Agent（{slot}）": "Agent the app uses ({slot})",
   "为「{name}」选择 Agent": "Choose an agent for \"{name}\"",
   "先为每一项选择一个 Agent": "Choose an agent for each item first",
-  "撤销立即生效：应用里用到这项权限的功能会出错或不能用。确认新版本时不会被重新授予；撤销过的可以在这里恢复。": "Revoking takes effect right away: features in the app that use this permission will fail or stop working. It isn't granted again when you confirm a new version; you can restore it here.",
+  "撤销后马上生效：应用里用到这项权限的数字或按钮会不能用。应用以后更新也不会自动再拿回这项权限；撤销过的可以在这里恢复。": "Revoking takes effect right away: numbers or buttons in the app that use this permission stop working. App updates won't get it back automatically; you can restore it here.",
   "未授权": "Not allowed",
   "只对你自己生效：你和这些 Agent 会话时它们能用这些工具。别人用同一个 Agent 时，要对方在自己的「权限」里也勾上。勾选后立即保存。": "Applies only to you: these agents can use the tools in your conversations with them. When others use the same agent, they need to tick it in their own \"Permissions\" too. Changes save right away.",
   "工作空间还没有配置执行服务，Agent 要用它来开发和构建应用。": "The workspace has no execution service yet. Agents need it to develop and build apps.",

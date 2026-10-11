@@ -13,7 +13,8 @@
 //      elicitation 走提问卡（标明来自 MCP 服务），回答后工具拿到值；中英日三种视口几何检查。
 //   7. 应用读本体（P1 N8）：授权说明里有「读取本体「…」（指标、对象）」「执行本体动作「改名」（每次会先请你确认）」；应用页里的看板用
 //      kumi.ontology.metric 取「预算合计」并显示 kumi.ontology.sourceLabel——数字与出处和 Agent 一侧（compute_metric 的同一个函数）逐字相同；
-//      英文界面出处按英文写；点「改名」弹出动作确认卡，拒绝时应用收到 rejected，允许后执行并记审计 ontology.action（via app:<ref>）；三种视口几何检查。
+//      英文界面出处按英文写；「应用操作 → 权限」对话框里两行；Agent 会话里 compute_metric + show_card 的卡片，数字与「来源：」和应用页逐字相同；
+//      点「改名」弹出动作确认卡，拒绝时应用收到 rejected，允许后执行并记审计 ontology.action（via app:<ref>）；三种视口几何检查。
 // 用法：npm run build && node scripts/app-ui-walkthrough.mjs
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -48,6 +49,14 @@ function decide(j) {
   const mcpTool = (desc) => (j.tools ?? []).find((t) => (t.function.description ?? "").includes(desc))?.function.name;
   if (user.includes("[MCP 图]")) return results === 0 ? { calls: [{ id: `call_mcp_${bodies.length}`, name: mcpTool("画一张指标折线图"), args: { metric: "CTR" } }] } : { text: "CTR 的折线图在上面。" };
   if (user.includes("[MCP 问]")) return results === 0 ? { calls: [{ id: `call_ask_${bodies.length}`, name: mcpTool("问用户叫什么"), args: {} }] } : { text: "知道了：" + textOf(msgs.at(-1)).slice(0, 80) };
+  if (user.includes("[本体数]")) {
+    // 应用读本体（P1 N8）：Agent 一侧真实地 compute_metric → show_card，卡片「来源：」与应用页上的出处逐字对比
+    const after = msgs.slice(i + 1);
+    const mid = after.flatMap((m) => m.tool_calls ?? []).find((c) => c.function?.name === "compute_metric")?.id;
+    if (results === 0) return { calls: [{ id: `call_metric_${bodies.length}`, name: "compute_metric", args: { metric: "total_budget", period: "last_30_days" } }] };
+    if (results === 1) return { calls: [{ id: `call_card_${bodies.length}`, name: "show_card", args: { type: "kpi", title: "预算合计", data: { items: [{ label: "预算合计", value: { $ref: `${mid}#/total/value` } }] } } }] };
+    return { text: "预算合计见上面的卡片。" };
+  }
   if (user.includes("[界面]")) return results === 0 ? { calls: [{ id: `call_plan_${bodies.length}`, name: plan, args: { total: 100000 } }] } : { text: "预算已经按渠道分好了，在上面的界面里挑一个方案。" };
   if (user.includes("用 ") && user.includes("的方案")) return { text: "好，按这个方案执行。" };
   return { text: "好的。" };
@@ -421,12 +430,54 @@ try {
     await shot("应用读本体-英文出处");
     await setLocale("zh");
   });
+  await step("应用读本体：权限对话框里两行（读取本体、执行本体动作「每次会先请你确认」）", async () => {
+    await page.goto(base + `/#/apps/${ontoRef}`);
+    await page.reload();
+    await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
+    await page.getByRole("button", { name: "应用操作", exact: true }).last().click(); // 侧栏的应用条目也有同名菜单，取应用栏上的
+    await page.getByRole("menuitem", { name: "权限" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor({ timeout: 10000 });
+    const text = await dialog.innerText();
+    if (!/读取本体「.+」（指标、对象）/.test(text)) throw new Error("权限对话框里没有读取本体：" + text.slice(0, 300));
+    if (!text.includes("执行本体动作「改名」（每次会先请你确认）")) throw new Error("权限对话框里没有执行本体动作：" + text.slice(0, 300));
+    await page.waitForTimeout(300);
+    for (const b of await pageGeometry()) errors.push(`[应用权限对话框] ${b}`);
+    checks++;
+    await shot("应用读本体-权限对话框");
+    await page.keyboard.press("Escape");
+  });
+  await step("应用读本体：Agent 会话里同一个指标的卡片——数字与「来源：」和应用页逐字相同", async () => {
+    const coreId = (await api("GET", "/ontology/core")).body.id;
+    const a = (await api("GET", `/resources/${setup.agentId}`)).body;
+    const u = await api("PUT", `/resources/${setup.agentId}`, { kind: "agent", name: a.name, data: { ...a.data, ontology: { ids: [coreId], actions: [] } } });
+    if (u.status >= 300) throw new Error("给 Agent 绑定本体失败：" + JSON.stringify(u.body).slice(0, 300));
+    const sid = (await api("POST", "/sessions", { agentId: setup.agentId })).body.id;
+    const r = await api("POST", `/sessions/${sid}/runs`, { input: "[本体数] 预算合计是多少" });
+    if (r.status >= 300) throw new Error("运行失败：" + JSON.stringify(r.body));
+    await page.goto(base + `/#/c/${sid}`);
+    await page.reload();
+    const card = page.locator("[data-card]").first();
+    await card.waitFor({ timeout: 20000 });
+    const src = (await card.locator("[data-card-source]").first().innerText()).trim();
+    if (src !== setup.onto.source) throw new Error(`Agent 卡片的来源和应用页不一样：卡片「${src}」，应用「${setup.onto.source}」`);
+    const digits = (await card.innerText()).replace(/[^0-9]/g, "");
+    if (!digits.includes(String(setup.onto.total))) throw new Error(`Agent 卡片的数字不是 ${setup.onto.total}：${await card.innerText()}`);
+    for (const vp of VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(300);
+      for (const b of await page.evaluate(geometry)) errors.push(`[应用读本体-Agent 卡片-${vp.name}] ${b}`);
+      checks++;
+      await shot(`应用读本体-Agent卡片-${vp.name}`);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
   await step("应用执行本体动作：弹出动作确认卡；拒绝时应用收到 rejected；允许后执行并记审计", async () => {
     await page.goto(base + `/#/apps/${ontoRef}`);
     await page.reload();
     const frame = ontoFrame();
     await frame.getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
-    await frame.getByRole("button", { name: "把「双 11」改名" }).click();
+    await frame.getByRole("button", { name: "把「双 11 大促」改名" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("预算看板 · 本体动作 · 改名", { exact: false }).waitFor({ timeout: 15000 });
     await page.waitForTimeout(400); // 等入场动画播完
@@ -437,9 +488,9 @@ try {
     await dialog.getByRole("button", { name: "拒绝" }).click();
     await frame.getByText("没执行：", { exact: false }).waitFor({ timeout: 10000 });
     if (!(await frame.getByText("rejected", { exact: false }).count())) throw new Error("拒绝时应用没拿到 rejected");
-    await frame.getByRole("button", { name: "把「双 11」改名" }).click();
+    await frame.getByRole("button", { name: "把「双 11 大促」改名" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "允许执行" }).click();
-    await frame.getByText("已执行：双 11 大促").waitFor({ timeout: 15000 });
+    await frame.getByText("已执行：双 11 大促 · 第二波", { exact: true }).waitFor({ timeout: 15000 });
     const audit = await api("GET", "/audit?limit=50");
     const row = (audit.body?.entries ?? []).find((e) => e.action === "ontology.action");
     if (!row || row.detail?.via !== `app:${ontoRef}`) throw new Error("审计里没有这次本体动作：" + JSON.stringify(audit.body).slice(0, 300));

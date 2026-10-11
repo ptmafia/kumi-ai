@@ -145,7 +145,7 @@ export const DRIFT_TEXT = {
   typeChanged: msg("{platform} 的「{field}」从{before}变成了{after}，{type}的「{prop}」可能算不对"),
   newOptionApplied: msg("{platform} 的{type}出现了新的「{prop}」取值：{values}，已自动加进选项"),
   newOptionPending: msg("{platform} 的{type}出现了新的「{prop}」取值：{values}，加进选项要你确认"),
-  noRecords: msg("{platform} 的{type}这次没取到记录，字段没法比较"),
+  noRecords: msg("{platform} 这次没有返回{type}的数据，暂时没法检查有没有变化（这段时间没有投放或订单时属于正常）"),
   allClear: msg("没有发现变化"),
 } as const;
 

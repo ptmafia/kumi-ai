@@ -215,20 +215,20 @@ export function ApprovalCard({
               value={reason}
               autoFocus
               aria-label={t("审批理由")}
-              placeholder={t("说明允许或拒绝的理由，模型会看到")}
+              placeholder={t("说明允许或拒绝的理由，Agent 会看到")}
               onChange={(e) => setReason(e.target.value)}
             />
           ) : (
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setReasonOpen(true)}>
               <Plus />
-              {t("附上理由（模型会看到）")}
+              {t("附上理由（Agent 会看到）")}
             </Button>
           )}
           <div className="sticky bottom-0 -mx-4 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">
             {canModify && (
               <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
                 <Pencil />
-                {editing ? t("收起修改") : t("修改")}
+                {editing ? t("收起修改") : t("approval::修改")}
               </Button>
             )}
             {changed && (
@@ -249,9 +249,9 @@ export function ApprovalCard({
               {busy === "deny" && <Spinner label={t("处理中…")} />}
               {t("拒绝")}
             </Button>
-            <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>
+            <Button size="sm" disabled={!!busy} onClick={() => void decide(true)} data-approval-allow>
               {busy === "allow" && <Spinner label={t("处理中…")} />}
-              {retry ? t("确认再执行一次") : changed ? t("修改后执行") : (summary?.confirm ?? t("允许执行"))}
+              {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
             </Button>
           </div>
         </>

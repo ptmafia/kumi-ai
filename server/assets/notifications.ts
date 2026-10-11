@@ -13,7 +13,12 @@ import { log } from "../log";
 /** question_pending：有问题等你回答了一段时间（交互卡片 ask_user） */
 /** review_requested / review_responded（10 分钟内合并）/ review_closed：评审单（交互卡片 §6.3） */
 /** ontology_auto_apply：本体自动应用了只新增的变更（计划 M2-7），通知能编辑的人，点了去本体概览（可以撤销） */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply";
+/** billing：套餐与账单的提醒（计费计划 §A.6），data.event 见 BillingNotificationEvent，点了去「套餐与账单」 */
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "billing";
+/** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
+export type BillingNotificationEvent =
+  | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"
+  | "invoice_overdue" | "payment_received" | "models_paused" | "upgrade_requested" | "downgraded";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

@@ -1,7 +1,7 @@
 // 英文：settings 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
   "设置分区": "Settings sections",
-  "你是{role}：可以查看模型连接和数据与存储，其他设置只有工作空间所有者可以管理。": "Your role is {role}: you can view model connections and data & storage. Only the workspace owner can manage other settings.",
+  "你是{role}：可以查看模型连接、自己的用量和数据与存储，其他设置只有工作空间所有者可以管理。": "Your role is {role}: you can view model connections, your own usage, and data & storage. Only the workspace owner can manage other settings.",
   "模型连接": "Model connection",
   "成员": "Members",
   "执行服务": "Execution service",

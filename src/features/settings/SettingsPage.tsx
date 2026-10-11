@@ -14,22 +14,27 @@ import { SandboxPage } from "./SandboxPage";
 import { PublishPage } from "./PublishPage";
 import { SharingPage } from "./SharingPage";
 import { StorePage } from "@/features/apps/StorePage";
+import { BillingComingSoon } from "@/features/billing/ComingSoon";
 import { paneLabel, resolveSettingsTab, settingsSections, type SettingsPane } from "./nav";
 
 /**
  * 工作空间设置 #/settings/:tab（spec §12.1）：左侧二级导航，顶部是工作空间名称。
- * 非所有者只看得到"模型连接"和"数据与存储"，页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
+ * 非所有者只看得到"模型连接"、"用量"和"数据与存储"，页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
  * 平台管理员多一个「平台管理」分区：商店管理（#/store，路由不变，feat/sidebar 从主导航移到这里）。
  */
 export function SettingsPage({ tab, add, data, refresh }: { tab: SettingsPane; add?: true; data: Bootstrap; refresh: () => Promise<void> }) {
   const role = data.workspace.role;
   const admin = !!data.isPlatformAdmin;
   const sections = settingsSections(role, admin);
-  const shown: SettingsPane = tab === "store" ? "store" : resolveSettingsTab(tab, role);
+  // 平台管理的分区（商店管理、订阅）不按工作空间角色收口；「订阅」的路由与页面由计费 B9 接上
+  const shown: SettingsPane = tab === "store" || tab === "subscriptions" ? tab : resolveSettingsTab(tab, role);
   useEffect(() => {
-    if (shown !== tab && shown !== "store") replaceRoute({ name: "settings", tab: shown });
+    if (shown !== tab && shown !== "store" && shown !== "subscriptions") replaceRoute({ name: "settings", tab: shown });
   }, [shown, tab]);
-  const open = (p: SettingsPane) => go(p === "store" ? { name: "store" } : { name: "settings", tab: p });
+  const open = (p: SettingsPane) => {
+    if (p === "store") go({ name: "store" });
+    else if (p !== "subscriptions") go({ name: "settings", tab: p });
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -58,17 +63,19 @@ export function SettingsPage({ tab, add, data, refresh }: { tab: SettingsPane; a
         ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        {!isOwner(role) && shown !== "store" && (
+        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
-            {t("你是{role}：可以查看模型连接和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
+            {t("你是{role}：可以查看模型连接、自己的用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
           </PermissionNote>
         )}
         {shown === "store" ? (
           <StorePage isPlatformAdmin={admin} />
-        ) : shown === "models" ? (
+        ) : shown === "subscriptions" ? null : shown === "models" ? (
           <ProvidersPage data={data} refresh={refresh} openAdd={add} />
         ) : shown === "members" ? (
           <MembersPage data={data} />
+        ) : shown === "billing" || shown === "usage" ? (
+          <BillingComingSoon pane={shown} />
         ) : shown === "api-keys" ? (
           <ApiKeysPage data={data} />
         ) : shown === "sandbox" ? (

@@ -120,6 +120,27 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.data_import.file_removed": msg("audit::清理导入的转存文件"),
   "ontology.consent.grant": msg("audit::同意保存个人信息"),
   "ontology.consent.revoke": msg("audit::撤回保存个人信息的同意"),
+  // 计费（计划 docs/superpowers/plans/2026-10-11-billing.md §A.5）
+  "billing.plan.change": msg("audit::更改套餐"),
+  "billing.plan.schedule": msg("audit::预约到期后更改套餐"),
+  "billing.subscription.cancel": msg("audit::取消订阅"),
+  "billing.subscription.renew": msg("audit::恢复订阅"),
+  "billing.subscription.admin_update": msg("audit::平台管理员修改订阅"),
+  "billing.seats.change": msg("audit::修改编辑者席位"),
+  "billing.credits.purchase": msg("audit::购买积分"),
+  "billing.credits.grant": msg("audit::发放积分"),
+  "billing.credits.clawback": msg("audit::扣回积分"),
+  "billing.invoice.create": msg("audit::生成账单"),
+  "billing.invoice.paid": msg("audit::确认到账"),
+  "billing.invoice.void": msg("audit::作废账单"),
+  "billing.invoice.tax": msg("audit::登记发票"),
+  "billing.details.update": msg("audit::修改开票信息"),
+  "billing.trial.start": msg("audit::开始专业版试用"),
+  "billing.trial.end": msg("audit::专业版试用结束"),
+  "billing.models.pause": msg("audit::暂停 Kumi 模型"),
+  "billing.models.resume": msg("audit::恢复 Kumi 模型"),
+  "billing.past_due": msg("audit::付款逾期"),
+  "billing.downgrade": msg("audit::降为免费版"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

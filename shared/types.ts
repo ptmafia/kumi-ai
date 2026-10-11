@@ -331,7 +331,7 @@ export type Run = {
 };
 /**
  * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
- * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结；
+ * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复 / 积分用完——计费设计 3.4），summarized = 收尾轮给出了总结；
  * askNudged = 说要提问却没调 ask_user，补过一轮提醒；toolNudged = 补过一轮调用工具的提醒：intent = 说要出卡片 / 调工具却没调，
  * swallowed = 模型生成的工具调用没有送达（输出 tokens 远多于送回的内容）。每次运行最多补一次提醒（两种共用）。
  */
@@ -339,7 +339,7 @@ export type RunGuard = {
   repeats: number;
   reused: number;
   reminded: boolean;
-  wrapUp?: "max_turns" | "timeout" | "loop";
+  wrapUp?: "max_turns" | "timeout" | "loop" | "credits";
   summarized?: boolean;
   askNudged?: boolean;
   toolNudged?: "intent" | "swallowed";

@@ -19,6 +19,7 @@ import en_mention from "./en/mention.ts";
 import en_agentCreate from "./en/agentCreate.ts";
 import en_tables from "./en/tables.ts";
 import en_ontology from "./en/ontology.ts";
+import en_billing from "./en/billing.ts";
 import ja_common from "./ja/common.ts";
 import ja_app from "./ja/app.ts";
 import ja_components from "./ja/components.ts";
@@ -39,15 +40,16 @@ import ja_mention from "./ja/mention.ts";
 import ja_agentCreate from "./ja/agentCreate.ts";
 import ja_tables from "./ja/tables.ts";
 import ja_ontology from "./ja/ontology.ts";
+import ja_billing from "./ja/billing.ts";
 
 const merge = (...ds: Record<string, string>[]) => Object.assign({}, ...ds) as Record<string, string>;
-export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention", "agentCreate", "tables", "ontology"] as const;
+export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention", "agentCreate", "tables", "ontology", "billing"] as const;
 export const DICTS: Record<"en" | "ja", Record<string, string>> = {
-  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention, en_agentCreate, en_tables, en_ontology),
-  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention, ja_agentCreate, ja_tables, ja_ontology),
+  en: merge(en_common, en_app, en_components, en_auth, en_home, en_sessions, en_conversation, en_agents, en_connections, en_assets, en_apps, en_settings, en_server, en_evals, en_cards, en_reviews, en_mention, en_agentCreate, en_tables, en_ontology, en_billing),
+  ja: merge(ja_common, ja_app, ja_components, ja_auth, ja_home, ja_sessions, ja_conversation, ja_agents, ja_connections, ja_assets, ja_apps, ja_settings, ja_server, ja_evals, ja_cards, ja_reviews, ja_mention, ja_agentCreate, ja_tables, ja_ontology, ja_billing),
 };
 /** 按模块（静态检查用：同一条源文案不能在一个语言的两个模块里给出不同译文） */
 export const BY_MODULE: Record<"en" | "ja", Record<string, Record<string, string>>> = {
-  en: { common: en_common, app: en_app, components: en_components, auth: en_auth, home: en_home, sessions: en_sessions, conversation: en_conversation, agents: en_agents, connections: en_connections, assets: en_assets, apps: en_apps, settings: en_settings, server: en_server, evals: en_evals, cards: en_cards, reviews: en_reviews, mention: en_mention, tables: en_tables, ontology: en_ontology },
-  ja: { common: ja_common, app: ja_app, components: ja_components, auth: ja_auth, home: ja_home, sessions: ja_sessions, conversation: ja_conversation, agents: ja_agents, connections: ja_connections, assets: ja_assets, apps: ja_apps, settings: ja_settings, server: ja_server, evals: ja_evals, cards: ja_cards, reviews: ja_reviews, mention: ja_mention, tables: ja_tables, ontology: ja_ontology },
+  en: { common: en_common, app: en_app, components: en_components, auth: en_auth, home: en_home, sessions: en_sessions, conversation: en_conversation, agents: en_agents, connections: en_connections, assets: en_assets, apps: en_apps, settings: en_settings, server: en_server, evals: en_evals, cards: en_cards, reviews: en_reviews, mention: en_mention, tables: en_tables, ontology: en_ontology, billing: en_billing },
+  ja: { common: ja_common, app: ja_app, components: ja_components, auth: ja_auth, home: ja_home, sessions: ja_sessions, conversation: ja_conversation, agents: ja_agents, connections: ja_connections, assets: ja_assets, apps: ja_apps, settings: ja_settings, server: ja_server, evals: ja_evals, cards: ja_cards, reviews: ja_reviews, mention: ja_mention, tables: ja_tables, ontology: ja_ontology, billing: ja_billing },
 };

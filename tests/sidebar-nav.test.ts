@@ -33,7 +33,7 @@ test("「商店管理」在设置里平台管理员才看得到的「平台管�
   assert.ok(owner.every((s) => !s.items.includes("store")));
   const admin = settingsSections("member", true);
   assert.deepEqual(admin.at(-1), { title: "平台管理", items: ["store"] });
-  assert.deepEqual(admin[0].items, ["models", "data"]);
+  assert.deepEqual(admin[0].items, ["models", "usage", "data"]);
 });
 
 test("设置页的「商店管理」：平台管理员在设置的左侧导航里看到它并处于选中状态", async () => {

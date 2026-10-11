@@ -9,12 +9,12 @@ import { t } from "@/lib/i18n";
  */
 export const SETTINGS_ENTRY = t("工作空间设置");
 
-/** 设置里的一个分区：工作空间设置（标题是工作空间名，由页面填）、平台管理（只给平台管理员） */
-export type SettingsPane = SettingsTab | "store";
+/** 设置里的一个分区：工作空间设置（标题是工作空间名，由页面填）、平台管理（只给平台管理员）。subscriptions（订阅）由计费 B9 挂到平台管理分区 */
+export type SettingsPane = SettingsTab | "store" | "subscriptions";
 export type SettingsSection = { title: string | null; items: SettingsPane[] };
 export const PLATFORM_SECTION = t("平台管理");
-export const PLATFORM_LABEL: Record<"store", string> = { store: t("商店管理") };
-export const paneLabel = (p: SettingsPane): string => (p === "store" ? PLATFORM_LABEL.store : SETTINGS_LABEL[p]);
+export const PLATFORM_LABEL: Record<"store" | "subscriptions", string> = { store: t("商店管理"), subscriptions: t("订阅") };
+export const paneLabel = (p: SettingsPane): string => (p === "store" || p === "subscriptions" ? PLATFORM_LABEL[p] : SETTINGS_LABEL[p]);
 
 export function settingsSections(role: Role, isPlatformAdmin: boolean): SettingsSection[] {
   const sections: SettingsSection[] = [{ title: null, items: visibleSettingsTabs(role) }];
@@ -26,6 +26,8 @@ export function settingsSections(role: Role, isPlatformAdmin: boolean): Settings
 export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   models: t("nav::模型连接"),
   members: t("成员"),
+  billing: t("套餐与账单"),
+  usage: t("用量"),
   "api-keys": t("API Key"),
   sandbox: t("执行服务"),
   publish: t("应用发布"),
@@ -34,9 +36,9 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   data: t("数据与存储"),
 };
 
-/** 非所有者只看得到"模型连接"和"数据与存储"。 */
+/** 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）和"数据与存储"。 */
 export function visibleSettingsTabs(role: Role): SettingsTab[] {
-  return isOwner(role) ? [...SETTINGS_TABS] : ["models", "data"];
+  return isOwner(role) ? [...SETTINGS_TABS] : ["models", "usage", "data"];
 }
 
 /** 非所有者直接访问其他子页时，重定向到"模型连接"（spec §12.1）。 */

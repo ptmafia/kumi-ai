@@ -6,11 +6,11 @@ import { ROLE_LABEL, type Role } from "./permissions";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "billing";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string };
   createdAt: number;
   read: boolean;
 };
@@ -76,6 +76,9 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.topic === "ontology_consent") return actor ? t("{actor} 请你同意「{name}」保存个人信息", { actor, name }) : t("有成员请你同意「{name}」保存个人信息", { name });
       // 成员请所有者完成系统集成的设置（K-02）
       return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
+    case "billing":
+      // 计费（计划 §A.6）：各事件的句子由 B3 / B5 / B10 补，先给通用句
+      return t("套餐与账单有新的提醒");
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
   }
@@ -85,6 +88,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
   if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "sandbox" ? "sandbox" : "publish" };
   if (n.kind === "handover") return { name: "assets" };
+  if (n.kind === "billing") return { name: "settings", tab: "billing" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
   return assetRoute(n.data.assetKind, n.assetId);

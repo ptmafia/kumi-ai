@@ -20,6 +20,8 @@ export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5
 const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
   models: () => t("search::模型 服务商 OpenAI Anthropic 默认模型"),
   members: () => t("search::邀请 同事 角色 移除"),
+  billing: () => t("search::套餐 升级 付款 发票 账单 积分 席位"),
+  usage: () => t("search::用量 积分 消耗 tokens"),
   "api-keys": () => t("search::密钥 令牌 外部系统 调用"),
   sandbox: () => t("search::沙箱 E2B Cloudflare 执行环境"),
   publish: () => t("search::应用 发布"),

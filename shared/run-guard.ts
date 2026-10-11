@@ -28,6 +28,8 @@ export const NOTICE_REMIND = "已提醒收尾：Agent 在重复同样的调用";
 export const NOTICE_FINAL_LOOP = "已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具";
 export const NOTICE_FINAL_TURNS = "已达到最大轮数，最后一轮请 Agent 写出总结";
 export const NOTICE_FINAL_TIME = "已达到运行时间上限，最后一轮请 Agent 写出总结";
+/** 积分用完（透支用光）进收尾轮（计费设计 3.4、计划 §A.6） */
+export const NOTICE_FINAL_CREDITS = "积分已用完，这一轮请 Agent 先写出总结";
 export const NOTICE_ASK = "已提醒提问：Agent 说要先问清信息，但没有发出问题";
 export const NOTICE_TOOL = "已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用";
 export const NOTICE_SWALLOWED = "已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字";
@@ -43,6 +45,7 @@ export function guardNotices(guard: { reminded?: boolean; wrapUp?: string; askNu
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
   else if (guard.wrapUp === "max_turns") out.push(NOTICE_FINAL_TURNS);
   else if (guard.wrapUp === "timeout") out.push(NOTICE_FINAL_TIME);
+  else if (guard.wrapUp === "credits") out.push(NOTICE_FINAL_CREDITS);
   return out;
 }
 

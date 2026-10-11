@@ -71,7 +71,7 @@ export function ConversationHeader({
           value={value}
           maxLength={120}
           aria-label={t("会话名称")}
-          className="h-7 max-w-md"
+          className="h-7 max-w-md max-sm:flex-1"
           onChange={(e) => setValue(e.target.value)}
           onBlur={() => void finish(true)}
           onKeyDown={(e) => {
@@ -97,21 +97,26 @@ export function ConversationHeader({
             setValue(title);
             setEditing(true);
           }}
-          className="min-w-0 truncate rounded-md px-1 text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus"
+          className="min-w-0 truncate rounded-md px-1 text-left text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus max-sm:flex-1"
         >
           {title}
         </button>
       )}
-      {agent && <AgentIdentity agent={agent} data={data} canEdit={canEdit} />}
-      {agent && isDemoAgent(agent) && (
-        <StatusPill tone="neutral" icon={FlaskConical}>
-          {t("演示")}
-        </StatusPill>
-      )}
-      {!!session.archived && (
-        <StatusPill tone="neutral" icon={Archive}>
-          {t("已归档")}
-        </StatusPill>
+      {/* 手机宽度：第一行会话名 + 分享 / ⋯，Agent 名单独一行、能放多长放多长（走查 11 G9：420 宽「走查 11 · 会员积分…」被截、按钮挤到第二行） */}
+      {(agent || !!session.archived) && (
+        <div data-session-agent-row className="flex min-w-0 items-center gap-x-2.5 max-sm:order-2 max-sm:basis-full">
+          {agent && <AgentIdentity agent={agent} data={data} canEdit={canEdit} />}
+          {agent && isDemoAgent(agent) && (
+            <StatusPill tone="neutral" icon={FlaskConical}>
+              {t("演示")}
+            </StatusPill>
+          )}
+          {!!session.archived && (
+            <StatusPill tone="neutral" icon={Archive}>
+              {t("已归档")}
+            </StatusPill>
+          )}
+        </div>
       )}
       {progress && (
         // 窄的时候截断：悬停看全文，点开（触屏也行）弹出完整的进度（走查 9：1280 宽下「第 1 步 · 定范围 · 已决定 0 / …」读不全）；
@@ -141,15 +146,16 @@ export function ConversationHeader({
       <span className="ml-auto hidden min-w-0 truncate font-sans text-caption tabular-nums text-ink-3 sm:inline" title={statsText}>
         {statsText}
       </span>
-      <span className="ml-auto sm:hidden" />
-      {references}
-      {onShare && (
-        <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onShare} aria-label={t("分享")}>
-          <Share2 />
-          <span className="hidden sm:inline">{t("分享")}</span>
-        </Button>
-      )}
-      {menu}
+      <span className="flex shrink-0 items-center gap-x-2.5 max-sm:order-1">
+        {references}
+        {onShare && (
+          <Button variant="ghost" size="sm" className="shrink-0 whitespace-nowrap" onClick={onShare} aria-label={t("分享")}>
+            <Share2 />
+            <span className="hidden sm:inline">{t("分享")}</span>
+          </Button>
+        )}
+        {menu}
+      </span>
     </header>
   );
 }
@@ -175,7 +181,7 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
         >
           <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
           {before.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{before.trim()}</span>}
-          <span className="max-w-[9em] min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
+          <span className="min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
           {after.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{after.trim()}</span>}
         </button>
       </PopoverTrigger>

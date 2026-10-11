@@ -544,7 +544,10 @@ export function Composer(p: Props) {
           )}
         </div>
       )}
-      <div className="mt-2 flex min-w-0 items-center gap-1">
+      {/* 底栏三列：左边的按钮 | 状态或提示（可截断）| 回到最新与发送 / 停止键。输入框窄时运行状态单独占下面一行，
+          不再被「回到最新」挤得只剩「2 个失败 · 2 个已自…」、把「N 项待处理」截没（走查 11 G9） */}
+      <div data-composer-bar className="mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-1">
+        <div className="flex min-w-0 items-center gap-1">
         {plusMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -615,10 +618,14 @@ export function Composer(p: Props) {
         )}
         {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
         {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
-        <span className="min-w-2 flex-1" />
+        </div>
         {status ? (
-          status
-        ) : hint &&
+          <div data-composer-status className="flex min-w-0 justify-end pl-2 @max-[519px]:col-span-full @max-[519px]:row-start-2 @max-[519px]:justify-start @max-[519px]:pl-0">
+            {status}
+          </div>
+        ) : (
+          <div className="flex min-w-0 justify-end pl-2">
+        {hint &&
           (sendKeyHint ? (
             <button
               type="button"
@@ -633,8 +640,10 @@ export function Composer(p: Props) {
               {hint}
             </span>
           ))}
+          </div>
+        )}
         {/* 回到最新、发送 / 停止键不收缩：状态再长也不能把它们挤出输入框 */}
-        <span className="flex shrink-0 items-center gap-1">
+        <span className="col-start-3 row-start-1 flex shrink-0 items-center gap-1">
           {p.trailing}
           <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
         </span>

@@ -210,3 +210,9 @@ test("排队中的插话带附件：剥掉附件块，写文件名", async () =>
   assert.equal(queueText(block), "附件：走查11-会员.csv");
   assert.equal(queueText("补充一句"), "补充一句");
 });
+
+test("底栏：运行状态单独一格，输入框窄时换到下面一行，不和「回到最新」、停止键挤在一起（走查 11 G9）", () => {
+  const html = render({ mode: "stop", status: h("span", { "data-run-status": "" }, "2 个失败 · 2 个已自行处理 · 1 项待处理"), trailing: h("button", { "data-slot": "jump-to-latest" }, "回到最新") });
+  assert.match(html, /data-composer-status[^>]*@max-\[519px\]:col-span-full[^>]*@max-\[519px\]:row-start-2|class="[^"]*@max-\[519px\]:col-span-full[^"]*@max-\[519px\]:row-start-2[^"]*"[^>]*data-composer-status/);
+  assert.match(html, /col-start-3 row-start-1/, "回到最新与停止键固定在第一行最右");
+});

@@ -20,7 +20,8 @@ import { Sessions } from "../db/entities.ts";
 import { listAssets } from "../assets/repo";
 import { listUploads } from "../engine/uploads";
 import { tableFormatOf } from "../engine/tabular";
-import { getOntology } from "./defs.ts";
+import { getOntology, ontologyData } from "./defs.ts";
+import { draftOnlyScratchType, markScratchImported } from "./scratch-tools.ts";
 import { catalogOf, loadInstanceRuntime } from "./catalog.ts";
 import { importSummary, previewImport, runImport, startImport, type ImportPreview, type RowError } from "./import.ts";
 import { isConsentOwner } from "./consents.ts";
@@ -64,6 +65,30 @@ async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ nam
     if (editable.get(ct.ontologyId)) out.push({ name: ct.name, title: ct.def.title || ct.name, ontologyId: ct.ontologyId, def: ct.def });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * 构建助手要导入的类型还在草稿里（M2-11：刚从文件长出来、还没发布）：说清楚要先发布，文件已经记下、不用重新上传。
+ */
+async function explainUnpublished(tc: ToolContext, type: string): Promise<void> {
+  for (const ref of ["core", ...(await scenarioIds(tc))]) {
+    const a = await getOntology(asUser(tc.ctx), ref, { need: "view" }).catch(() => null);
+    if (!a) continue;
+    const draft = ontologyData(a).draft;
+    const ty = draft?.types.find((x) => x.name === type);
+    if (!ty) continue;
+    const pending = draftOnlyScratchType(draft?.build, type);
+    fail(
+      409,
+      "「{type}」还在草稿里，没发布，现在不能导入：请用户在本体页处理「待处理」（含个人信息的要所有者同意）后点「检查并发布」。发布后再调 get_ontology，用 pendingImports 的参数导入{file}",
+      { type: ty.title || type, file: pending ? `（文件「${pending.fileName}」已经记下，不用重新上传）` : "" },
+    );
+  }
+}
+
+async function scenarioIds(tc: ToolContext): Promise<string[]> {
+  const { listOntologies } = await import("./defs.ts");
+  return (await listOntologies(asUser(tc.ctx)).catch(() => ({ scenarios: [] as { id: string }[] }))).scenarios.map((s) => s.id);
 }
 
 /** 文件参数：会话附件的 id（up_…）或资产库里文件的 id */
@@ -172,7 +197,8 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
   if (!tc.ontology && !isBuilder(cfg)) return [];
   const types = await importableTypes(tc, cfg);
-  if (!types.length) return [];
+  // 构建助手没有能导入的类型时也编译（M2-11 从零搭建：类型刚在这个对话里长出来、发布后要接着导入）
+  if (!types.length && !isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_IMPORT_TOOLS) tc.labels.set(name, ONTOLOGY_IMPORT_LABELS[name]);
   tc.approvalPolicy.set("list_import_files", () => false);
   tc.approvalPolicy.set("preview_import", () => false);
@@ -189,6 +215,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
     if (!(now.ontology?.ids?.length) && !isBuilder(now)) fail(403, "这个 Agent 已经不再绑定本体，请重新运行");
     const list = await importableTypes(t, now);
+    if (type && !list.some((x) => x.name === type) && isBuilder(now)) await explainUnpublished(t, type);
     if (type && !list.some((x) => x.name === type)) fail(403, "不能导入到「{type}」：只能导入你能编辑的、人工维护的类型（{types}）", { type, types: list.map((x) => x.name).join(", ") || "—" });
     return list;
   };
@@ -291,6 +318,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         ...(run.errors.length ? { errors: run.errors.slice(0, 10).map(errText) } : {}),
         ...(started.waiting ? { waitingFor: pv.pii.ownerName || "工作空间所有者" } : {}),
         ...(run.status === "done" && run.counts.create + run.counts.update + run.counts.unchanged > 0 ? { dataStatus: "有数据" } : {}),
+        ...(run.status === "done" ? await markScratchImported(ctx, run.ontologyId, run.type, a.file).then(() => ({}), () => ({})) : {}),
         note: importSummary(run) + (run.status === "done" ? "在回答里用一两句话说明导入了多少、有几行出错（原因）；然后接着回答用户原来的问题。" : ""),
       });
     },

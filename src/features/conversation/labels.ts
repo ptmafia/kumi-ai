@@ -86,6 +86,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   sample_source: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.action) ? t("取样「{action}」", { action: str(a.action) }) : t("取样与画像") }),
   apply_platform_pack: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.platform) ? t("套用 {platform} 映射包", { platform: platformLabel(str(a.platform), str(a.platform)) }) : t("套用平台映射包") }),
   read_weekly_report: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("读周报") }),
+  propose_type_from_data: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("从数据长出「{title}」", { title: a.title }) : t("从数据长出类型") }),
   propose_mapping: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.columns) ? t("核对周报的 {n} 列", { n: a.columns.length }) : t("核对周报的列") }),
   score_links: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("算关联覆盖率") }),
   preview_metric: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.metric === "string" && a.metric ? t("试算「{metric}」", { metric: a.metric }) : t("试算指标") }),

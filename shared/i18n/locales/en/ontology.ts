@@ -1998,6 +1998,14 @@ const dict: Record<string, string> = {
   "每一条是一件发生过的事，按「{time}」算时间。": "Each record is something that happened, dated by \"{time}\".",
   "「{column}」和别的属性也很像，导入时再核一下对应关系": "\"{column}\" also looks like another property; double-check the matching when importing",
   "从「{source}」的样本长出「{title}」": "\"{title}\" grown from a sample of \"{source}\"",
-  "从「{file}」长出「{title}」": "\"{title}\" grown from \"{file}\""
+  "从「{file}」长出「{title}」": "\"{title}\" grown from \"{file}\"",
+  "从数据长出「{title}」": "Grow \"{title}\" from data",
+  "从数据长出类型": "Grow a type from data",
+  "「{type}」还在草稿里，没发布，现在不能导入：请用户在本体页处理「待处理」（含个人信息的要所有者同意）后点「检查并发布」。发布后再调 get_ontology，用 pendingImports 的参数导入{file}": "\"{type}\" is still a draft and hasn't been published, so it can't be imported yet: ask the user to handle To do on the ontology page (personal information needs the owner's consent), then click Check and publish. After publishing, call get_ontology and import with the pendingImports arguments{file}",
+  "要给一份表格（file），或者一个集成读动作（integration + action）": "Give a spreadsheet (file) or an integration read action (integration + action)",
+  "file 和 integration 只能给一个：一次从一份数据长出一个类型": "Give either file or integration, not both: one type is grown from one data source at a time",
+  "来自集成的类型只能放进共享核心：不传 ontology（共享核心），场景里再引用它": "Types that come from an integration can only go in the shared core: leave out ontology (the shared core), then reference it from the scenario",
+  "类型名「{name}」不合规：英文小写字母开头，只含小写字母、数字和下划线，最多 40 个字": "The type name \"{name}\" isn't valid: start with a lowercase letter and use only lowercase letters, digits and underscores, up to 40 characters",
+  "「{action}」这次没有返回记录：换一个有数据的时间范围或参数再取样": "\"{action}\" returned no records this time: try a date range or parameters that have data"
 };
 export default dict;

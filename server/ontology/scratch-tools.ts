@@ -1,0 +1,275 @@
+/**
+ * 没有模板的场景，由构建助手从零搭建本体（计划 M2-11）：
+ * - propose_type_from_data：一份上传的表格、资产库里的表格，或某个集成读动作（含非标准动作）的样本 → 新类型的变更集草案
+ *   （属性、类型、主键候选、个人信息、业务说明初稿、关系的覆盖率，每个判断带依据）。不写定义：changes 原样交给 save_ontology（要确认）。
+ *   打分全在 shared/ontology/build/grow-type.ts（复用 M2-3 的画像、映射检查、覆盖率）。
+ *   - 文件：记进草稿构建记录 build.scratch.imports（文件引用 + 列 → 属性的对应），类型发布后 get_ontology 列出「待导入」，
+ *     用原来的文件直接导入，用户不用重新上传；
+ *   - 集成动作：用运行者的凭据取一页样本，按 JSON Pointer 给 map，按响应字段与动作参数给分页建议，并给出映射后的值（打码）验证映射。
+ * - 只写草稿的构建记录（build / profiles），不进定义哈希，不用确认（和 sample_source 一样）。
+ */
+import { Type, type Static } from "typebox";
+import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { IsNull } from "typeorm";
+import { ApiError, fail, resource, type Context } from "../store";
+import { interpolate, type Locale, type Params } from "../../shared/i18n/index.ts";
+import type { AgentConfig } from "../../shared/types.ts";
+import { ONTO_NAME, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { growType, linkTargetFromTable, suggestPaging, type LinkTarget } from "../../shared/ontology/build/grow-type.ts";
+import { noteText, profileTable, storedProfile, type BuildNote } from "../../shared/ontology/build/profile.ts";
+import type { Cell } from "../../shared/ontology/build/values.ts";
+import type { ImportFileRef } from "../../shared/ontology/import.ts";
+import { repo } from "../db/data-source.ts";
+import { OntoObjects } from "../db/entities.ts";
+import { runOf } from "../engine/run-context";
+import { getOntology, ontologyData, publishedOf } from "./defs.ts";
+import { readImportFile } from "./import.ts";
+import { sampleSource } from "./build/sample.ts";
+import { writeBuildMeta } from "./builder-tools.ts";
+import type { OntologyToolKit } from "./tools.ts";
+import type { ToolContext } from "../engine/tools.ts";
+
+export const ONTOLOGY_SCRATCH_TOOLS = ["propose_type_from_data"] as const;
+export const ONTOLOGY_SCRATCH_LABELS: Record<(typeof ONTOLOGY_SCRATCH_TOOLS)[number], string> = { propose_type_from_data: "从数据长出类型" };
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const zh = (message: string, params?: Params) => interpolate(message, params);
+const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
+const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
+const fileRefOf = (id: string): ImportFileRef => (/^up_[a-f0-9]{20}$/.test(id) ? { kind: "attachment", id } : { kind: "asset", id });
+
+// ---------------------------------------------------------------- 构建记录：从文件长出的类型，发布后待导入
+
+export type ScratchImport = { type: string; title: string; file: string; fileName: string; sheet?: string; mapping: Record<string, string | null>; at: number; sessionId?: string; importedAt?: number };
+
+export function scratchImportsOf(build: unknown): ScratchImport[] {
+  const list = (build as { scratch?: { imports?: unknown } } | undefined)?.scratch?.imports;
+  return Array.isArray(list) ? (list as ScratchImport[]).filter((x) => x && typeof x.type === "string" && typeof x.file === "string") : [];
+}
+
+/** 已经发布、还没导入的「从文件长出的类型」：给 import_objects 的参数（原来的文件，不用重新上传） */
+export async function pendingImportsOf(ontologyId: string, build: unknown): Promise<{ type: string; title: string; fileName: string; importArgs: { file: string; type: string; mapping: Record<string, string | null>; sheet?: string } }[]> {
+  const list = scratchImportsOf(build).filter((x) => !x.importedAt);
+  if (!list.length) return [];
+  const pub = await publishedOf(ontologyId);
+  const published = new Map((pub?.types ?? []).map((t) => [t.name, t]));
+  return list
+    .filter((x) => published.has(x.type))
+    .map((x) => {
+      // 发布前后属性可能被改名或删掉：对不上的列不导入
+      const names = new Set(published.get(x.type)!.properties.filter((p) => !p.retired).map((p) => p.name));
+      const mapping = Object.fromEntries(Object.entries(x.mapping).map(([c, p]) => [c, p && names.has(p) ? p : null]));
+      return { type: x.type, title: x.title, fileName: x.fileName, importArgs: { file: x.file, type: x.type, mapping, ...(x.sheet ? { sheet: x.sheet } : {}) } };
+    });
+}
+
+/** 导入完成后标记（构建助手导入的、对得上的文件）：get_ontology 不再列为待导入 */
+export async function markScratchImported(ctx: Context, ontologyId: string, type: string, file: string): Promise<void> {
+  const a = await getOntology(asUser(ctx), ontologyId, { need: "edit" }).catch(() => null);
+  if (!a) return;
+  if (!scratchImportsOf(ontologyData(a).draft?.build).some((x) => x.type === type && x.file === file && !x.importedAt)) return;
+  await writeBuildMeta(ctx, ontologyId, (d) => {
+    const raw = (d.build as Record<string, unknown> | undefined) ?? {};
+    const imports = scratchImportsOf(raw).map((x) => (x.type === type && x.file === file && !x.importedAt ? { ...x, importedAt: Date.now() } : x));
+    return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports } } };
+  });
+}
+
+/** 草稿里有、还没发布的从文件长出的类型（导入工具用来解释「先发布」） */
+export function draftOnlyScratchType(build: unknown, type: string): ScratchImport | undefined {
+  return scratchImportsOf(build).find((x) => x.type === type);
+}
+
+// ---------------------------------------------------------------- 关系的对方：已有的人工维护类型
+
+async function linkTargets(t: ToolContext, def: OntologyDef, self: string, build: unknown, only?: string[]): Promise<LinkTarget[]> {
+  const out: LinkTarget[] = [];
+  const pending = scratchImportsOf(build);
+  for (const ty of def.types) {
+    if (ty.name === self || ty.retired || ty.origin !== "native" || ty.primaryKey.length !== 1 || ty.primaryKey[0] === "_auto") continue;
+    if (only?.length && !only.includes(ty.name)) continue;
+    const key = ty.primaryKey[0];
+    const prop = ty.properties.find((p) => p.name === key);
+    const base = { type: ty.name, title: ty.title || ty.name, key, keyTitle: prop?.title || key, primaryKey: ty.primaryKey };
+    // 1) 已经导入的实例：主键的值
+    const rows = await repo(OntoObjects).find({ where: { workspaceId: t.ctx.workspaceId, type: ty.name, deletedAt: IsNull() }, select: { id: true, key: true }, take: 5000 });
+    const values: Cell[] = rows.map((r) => {
+      try {
+        return decodeURIComponent(r.key);
+      } catch {
+        return r.key;
+      }
+    });
+    // 2) 这个对话里刚从文件长出、还没导入的：读那份文件主键那一列
+    const p = pending.find((x) => x.type === ty.name);
+    const column = p ? Object.entries(p.mapping).find(([, v]) => v === key)?.[0] : undefined;
+    if (p && column) {
+      try {
+        const f = await readImportFile(asUser(t.ctx), fileRefOf(p.file), { sheet: p.sheet, sessionId: p.sessionId ?? t.sessionId });
+        out.push(linkTargetFromTable(f, { ...base, column }));
+        continue;
+      } catch {
+        /* 文件不在了：只用已导入的 */
+      }
+    }
+    if (values.length) out.push({ ...base, values });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 参数
+
+const columnParam = Type.Object({
+  column: Type.String({ description: "列名（文件）或字段路径（集成样本，例如 /author/nickname），原样" }),
+  name: Type.Optional(Type.String({ description: "属性名：英文小写、下划线，例如 followers" })),
+  title: Type.Optional(Type.String({ maxLength: 80, description: "给人看的名字，例如「粉丝数」" })),
+  description: Type.Optional(Type.String({ maxLength: 500, description: "业务说明（一句营销人员看得懂的话）" })),
+  skip: Type.Optional(Type.Boolean({ description: "这一列不要" })),
+});
+const proposeParams = Type.Object({
+  file: Type.Optional(Type.String({ description: "上传的表格：会话附件的 id（up_ 开头），或资产库里表格文件的 id（list_import_files 列出的）" })),
+  sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })),
+  integration: Type.Optional(Type.String({ description: "集成的 id 或 slug（取样本用；和 file 二选一）" })),
+  action: Type.Optional(Type.String({ description: "读动作名（可以是非标准动作，例如 integration-creator 建的 list_notes）" })),
+  input: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "动作参数（会原样写进来源绑定；可以用 {{range.from}} 等）" })),
+  items: Type.Optional(Type.String({ description: "记录数组的位置（JSON Pointer）；不传自动找" })),
+  name: Type.String({ description: "新类型的名字：英文小写、下划线，例如 influencer、collaboration、xhs_note（场景里不用带前缀）" }),
+  title: Type.String({ minLength: 1, maxLength: 80, description: "给人看的名字，例如「达人」「合作」" }),
+  description: Type.Optional(Type.String({ maxLength: 500, description: "这个类型的业务说明；不传就用初稿，之后改写" })),
+  synonyms: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 10 })),
+  columns: Type.Optional(Type.Array(columnParam, { maxItems: 120, description: "改属性名、标题、说明，或跳过某列；不传按初稿" })),
+  primaryKey: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: 3, description: "用哪几列区分每一条（列名）；不传按画像选" })),
+  linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些已有类型找关系；不传 = 本体里全部人工维护的类型" })),
+  ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心。来自集成的类型只能放进共享核心" })),
+});
+
+// ---------------------------------------------------------------- 编译
+
+export function compileOntologyScratchTools(tc: ToolContext, kit: OntologyToolKit): AgentHarnessTool<ToolContext>[] {
+  const name = "propose_type_from_data";
+  tc.labels.set(name, ONTOLOGY_SCRATCH_LABELS[name]);
+  tc.approvalPolicy.set(name, () => false);
+  kit.markIdempotent(tc, name, true);
+  kit.markReadOnly(tc, name, "remote");
+  const tool = {
+    name,
+    label: ONTOLOGY_SCRATCH_LABELS[name],
+    description:
+      "没有模板时从数据长出一个新类型：给一份表格（file：用户上传的附件或资产库表格），或一个集成读动作（integration + action，可以是 integration-creator 刚建的非标准动作）。" +
+      "返回新类型的变更集草案 changes（属性、属性类型、主键、个人信息标记、业务说明初稿、和已有类型的关系），以及每个判断的依据（properties[].why、primaryKey、kind、links[].coverage）。" +
+      "不写入：先用一两句业务话把结果告诉用户（拿不准的用 ask_user 选择题问），需要时带 columns / primaryKey 再调一次，然后把 changes 原样交给 save_ontology。" +
+      "文件长出的类型会记下文件：发布后 get_ontology 的 pendingImports 给出导入参数，用原来的文件直接导入，不用让用户重新上传。",
+    parameters: proposeParams,
+    executionMode: "sequential",
+    async execute(_id: string, params: unknown, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+      await kit.check(t, context);
+      const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+      if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+      return kit.textResult(await propose(params as Static<typeof proposeParams>, t, context));
+    },
+  };
+  return [tool as never];
+}
+
+async function propose(p: Static<typeof proposeParams>, t: ToolContext, context: ChordContext) {
+  const locale = localeOf(t);
+  const user = asUser(t.ctx);
+  if (!p.file && !(p.integration && p.action)) fail(400, "要给一份表格（file），或者一个集成读动作（integration + action）");
+  if (p.file && p.integration) fail(400, "file 和 integration 只能给一个：一次从一份数据长出一个类型");
+  const a = await getOntology(user, p.ontology || "core", { need: "edit" });
+  const data = ontologyData(a);
+  const draft = data.draft;
+  if (data.layer === "scenario" && p.integration) fail(400, "来自集成的类型只能放进共享核心：不传 ontology（共享核心），场景里再引用它");
+  const local = p.name.includes(".") ? p.name.slice(p.name.indexOf(".") + 1) : p.name;
+  if (!ONTO_NAME.test(local)) fail(400, "类型名「{name}」不合规：英文小写字母开头，只含小写字母、数字和下划线，最多 40 个字", { name: p.name });
+  const typeName = data.layer === "scenario" ? `${data.slug}.${local}` : local;
+  const targets = await linkTargets(t, draft, typeName, draft.build, p.linkTo);
+  const common = { name: typeName, title: p.title.trim(), description: p.description, synonyms: p.synonyms, columns: p.columns, primaryKey: p.primaryKey, linkTargets: targets, currency: data.settings?.currency, locale, base: draft };
+  const say = (n: BuildNote) => noteText(n, locale);
+
+  if (p.file) {
+    let f;
+    try {
+      f = await readImportFile(user, fileRefOf(p.file), { sheet: p.sheet, sessionId: t.sessionId });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) fail(404, "找不到文件「{file}」：用 list_import_files 看看本会话的附件和资产库里的表格", { file: p.file });
+      throw e;
+    }
+    const g = growType({ ...common, table: { columns: f.columns, rows: f.rows }, sourceLabel: f.name, origin: "native" });
+    const sheet = p.sheet ?? f.sheet;
+    // 记下：画像（只有统计）、文件与列 → 属性的对应（发布后接着导入）
+    await writeBuildMeta(t.ctx, a.id, (d) => {
+      const raw = (d.build as Record<string, unknown> | undefined) ?? {};
+      const imports = [...scratchImportsOf(raw).filter((x) => x.type !== typeName), { type: typeName, title: p.title.trim(), file: p.file!, fileName: f.name, ...(sheet ? { sheet } : {}), mapping: g.mapping, at: Date.now(), sessionId: t.sessionId }].slice(-20);
+      return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(profileTable({ columns: f.columns, rows: f.rows }), `file:${f.name}`) as unknown as Record<string, unknown> } };
+    });
+    return resultOf(g, say, {
+      file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
+      importArgs: { file: p.file, type: typeName, mapping: g.mapping, ...(sheet ? { sheet } : {}) },
+      next: zh(
+        "用一两句业务话告诉用户长出了什么（类型、几个属性、按什么区分每一条、哪些是个人信息、和谁有关系、覆盖率），拿不准的用 ask_user 问；需要改名或跳过列就带 columns 再调一次。然后把 changes 原样交给 save_ontology。" +
+          "{pii}发布后（发布由用户在本体页点）get_ontology 的 pendingImports 会给出导入参数：用原来的文件 preview_import → import_objects，不用让用户重新上传。",
+        { pii: g.properties.some((x) => x.pii) ? "这个类型有个人信息：保存后要工作空间所有者在本体页「待处理」里同意保存，才能发布。" : "" },
+      ),
+    });
+  }
+
+  // 集成读动作的样本（可以是非标准动作）
+  let s;
+  try {
+    s = await sampleSource(user, { integration: p.integration!, action: p.action!, input: p.input, items: p.items, setting: data.settings?.values ?? {}, timezone: data.settings?.timezone, raw: true, signal: context.abortSignal });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "integration_missing")
+      throw new ApiError(e.status, `${zh(e.message, e.params)}\n${zh("在这个对话里接：load_skill integration-creator，按平台文档建集成和读动作（动作名用小写下划线，例如 list_notes）→ save_integration（用户确认）→ 用户连接、发布 → 再调我。")}`, { code: e.code });
+    throw e;
+  }
+  if (!s.count) fail(400, "「{action}」这次没有返回记录：换一个有数据的时间范围或参数再取样", { action: p.action! });
+  const paging = suggestPaging(s.envelope ?? {}, s.inputKeys ?? [], p.input ?? {});
+  const g = growType({ ...common, records: s.records ?? [], sourceLabel: `${s.integration.name} · ${s.action}`, origin: "source", source: { integration: s.integration.slug || s.integration.id, action: s.action, items: s.items, input: p.input ?? {}, page: paging.page } });
+  await writeBuildMeta(t.ctx, a.id, (d) => ({ profiles: { ...(d.profiles ?? {}), [s.profile.source]: s.profile as unknown as Record<string, unknown> } }));
+  return resultOf(g, say, {
+    source: {
+      integration: s.integration.slug || s.integration.id,
+      action: s.action,
+      items: s.items,
+      sampled: s.count,
+      map: g.type.sources?.[0]?.map,
+      page: paging.page,
+      pageWhy: say(paging.why),
+      mapped: g.mapped,
+    },
+    next: zh(
+      "看 source.mapped：这是按新映射从样本里取出的值（已打码），确认每个属性取到的是对的（数字是数字、日期是日期）；不对就带 columns 改或跳过再调一次。分页按 source.page（{why}）。" +
+        "然后把 changes 原样交给 save_ontology；保存后用 sample_source（type 传这个类型名）再验一次，发布后就能实时查询。",
+      { why: say(paging.why) },
+    ),
+  });
+}
+
+function resultOf(g: ReturnType<typeof growType>, say: (n: BuildNote) => string, extra: Record<string, unknown>) {
+  const t: ObjectTypeDef = g.type;
+  return {
+    type: { name: t.name, title: t.title, kind: t.kind, primaryKey: t.primaryKey, titleProperty: t.titleProperty, ...(t.timeProperty ? { timeProperty: t.timeProperty } : {}), description: t.description },
+    kind: say(g.kind.why),
+    primaryKey: { properties: g.primaryKey.properties, why: say(g.primaryKey.why), candidates: g.primaryKey.candidates.map((c) => ({ columns: c.columns, why: say(c.why) })) },
+    titleProperty: say(g.titleProperty.why),
+    properties: g.properties.map((x) => ({
+      column: x.column,
+      property: x.property,
+      title: x.title,
+      type: x.type,
+      ...(x.pii ? { personal: x.pii } : {}),
+      ...(x.key ? { key: true } : {}),
+      ...(x.linkTo ? { linkTo: x.linkTo } : {}),
+      description: t.properties.find((p) => p.name === x.property)?.description,
+      why: x.why.map(say),
+    })),
+    skipped: g.skipped.map((x) => ({ column: x.column, why: say(x.why) })),
+    links: g.links.map((l) => ({ column: l.column, to: l.to, toTitle: l.toTitle, coverage: l.coverage, matched: l.matched, rows: l.rows, proposed: !!l.link, why: say(l.why) })),
+    ...(g.mappingProblems.length ? { mappingProblems: g.mappingProblems.map((x) => say(x.note)) } : {}),
+    notes: g.notes.map(say),
+    personalInfo: g.properties.filter((x) => x.pii).map((x) => ({ column: x.column, property: x.property, level: x.pii })),
+    changes: g.changes,
+    ...extra,
+  };
+}

@@ -16,6 +16,7 @@ import { addDays } from "../../../shared/ontology/time.ts";
 import { dateInZone } from "../../../shared/ontology/expr.ts";
 import { flattenRecord, piiByName, profileSample, type StoredProfile } from "../../../shared/ontology/build/profile.ts";
 import { formatOf } from "../../../shared/ontology/build/values.ts";
+import { envelopeOf } from "../../../shared/ontology/build/grow-type.ts";
 import type { MapExpr, PropertyDef } from "../../../shared/ontology/types.ts";
 import type { IntegrationConfig, Resource } from "../../../shared/types";
 
@@ -38,6 +39,8 @@ export type SampleInput = {
   range?: { from: string; to: string };
   timezone?: string;
   signal?: AbortSignal;
+  /** 从零搭建（M2-11）用：另外返回原始记录、响应里除记录以外的字段、动作参数名——只在服务端用，不给模型、不落盘 */
+  raw?: boolean;
 };
 
 export type SampleResult = {
@@ -50,6 +53,10 @@ export type SampleResult = {
   /** 画像（只有聚合统计，可以写进草稿 profiles） */
   profile: StoredProfile;
   items: string;
+  /** raw: true 时才有 */
+  records?: unknown[];
+  envelope?: Record<string, string>;
+  inputKeys?: string[];
 };
 
 async function findIntegration(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
@@ -120,5 +127,8 @@ export async function sampleSource(ctx: Context, o: SampleInput): Promise<Sample
     // 有属性定义按属性的 pii 打码，再按名字 / 值兜底（属性没标但看起来像个人信息）
     return maskFlat(props.length ? maskRecord(props, mapped) : mapped);
   });
-  return { integration: { id: integ.id, name: integ.name, slug: integ.data.slug ?? "" }, action: o.action, rows, count: records.length, profile, items };
+  const extra = o.raw
+    ? { records, envelope: envelopeOf(res.data, items), inputKeys: Object.keys((integ.data.actions?.find((a) => a.name === o.action)?.input?.properties as Record<string, unknown> | undefined) ?? {}) }
+    : {};
+  return { integration: { id: integ.id, name: integ.name, slug: integ.data.slug ?? "" }, action: o.action, rows, count: records.length, profile, items, ...extra };
 }

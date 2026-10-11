@@ -48,6 +48,7 @@ import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
 import { compileOntologyCheckTools } from "./checks.ts";
 import { compileOntologyChangeTools } from "./change-tools.ts";
+import { compileOntologyScratchTools, pendingImportsOf } from "./scratch-tools.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -394,6 +395,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const missing = undescribed(o.draft);
         const state = buildStateOf(build);
         const rec = storedReconcileOf(build);
+        // M2-11：从文件长出、已经发布、还没导入的类型——用原来的文件接着导入
+        const pendingImports = await pendingImportsOf(o.id, build);
         let coreTypes: { name: string; title: string }[] | undefined;
         if (o.layer === "scenario") {
           const row = await coreRow(t.ctx);
@@ -415,8 +418,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           ...(rec ? { reconcile: { line: reconcileLine(rec, locale), ...rec } } : {}),
           profiles: Object.entries(profiles ?? {}).map(([k, v]) => ({ source: k, rows: (v as { rows?: number }).rows, at: (v as { at?: number }).at })),
           ...(coreTypes ? { coreTypes } : {}),
+          ...(pendingImports.length ? { pendingImports } : {}),
           definition,
-          next: missing.length
+          next: pendingImports.length
+            ? zh("{types} 已经发布、还没导入数据：用 pendingImports 的 importArgs 调 preview_import，再 import_objects（文件就是用户之前上传的那份，不用重新上传）。", { types: pendingImports.map((x) => `「${x.title}」`).join("、") })
+            : missing.length
             ? zh("还有 {n} 个条目没有业务说明（needsDescription）：先给它们各写一句营销人员看得懂的话，用 save_ontology 写进草稿，再继续。", { n: missing.length })
             : state
               ? zh("从第 {step} 步继续（{line}）。", { step: state.step, line: progressLine(state, "zh") })
@@ -727,5 +733,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
   tools.push(...(await compileOntologyCheckTools(tc, kit)));
   // M2-5 的写入工具：save_ontology（要确认，确认卡是本体变更清单）、create_scenario、show_ontology_changes
   tools.push(...compileOntologyChangeTools(tc, kit));
+  // M2-11 没有模板时从零搭建：propose_type_from_data（从文件或集成样本长出类型）
+  tools.push(...compileOntologyScratchTools(tc, kit));
   return tools;
 }

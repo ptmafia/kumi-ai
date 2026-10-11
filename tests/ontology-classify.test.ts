@@ -49,6 +49,22 @@ test("auto：补空着的说明（≤ 300 字）；改已有说明、超长、�
   assert.equal(classifyChange(only(pub, mut(pub, (d) => delete d.description)), pub, "core"), "review");
 });
 
+test("auto：说明 / 约束只改了触发词（P1 E3）；连带改了别的、新增、删除仍 review", () => {
+  const g = only(pub, mut(pub, (d) => (d.guidance[0].triggers = ["日元", "JPY"])));
+  assert.equal(g.kind, "guidance");
+  assert.equal(classifyChange(g, pub, "core"), "auto", "加触发词");
+  const withT = mut(pub, (d) => (d.guidance[0].triggers = ["日元"]));
+  assert.equal(classifyChange(only(withT, mut(withT, (d) => (d.guidance[0].triggers = ["日元", "円"]))), withT, "core"), "auto", "改触发词");
+  assert.equal(classifyChange(only(withT, mut(withT, (d) => delete d.guidance[0].triggers)), withT, "core"), "auto", "去掉触发词");
+  assert.equal(classifyChange(only(pub, mut(pub, (d) => ((d.guidance[0].triggers = ["日元"]), (d.guidance[0].text = "改了")))), pub, "core"), "review", "连带改了正文");
+  assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.guidance[0].metric = "platform_roas"))), pub, "core"), "review", "改挂在哪里");
+  const c = only(pub, mut(pub, (d) => (d.constraints[0].triggers = ["日期"])));
+  assert.equal(c.kind, "constraint");
+  assert.equal(classifyChange(c, pub, "core"), "auto", "约束只加触发词");
+  assert.equal(classifyChange(only(pub, mut(pub, (d) => ((d.constraints[0].triggers = ["日期"]), (d.constraints[0].severity = "warn")))), pub, "core"), "review");
+  assert.equal(cls({ op: "add", kind: "guidance", name: "new_note", value: { name: "new_note", text: "x", triggers: ["a"] } }), "review", "新增说明");
+});
+
 test("auto：单选属性加选项（只放宽）；去选项、改别的 review", () => {
   assert.equal(classifyChange(only(pub, mut(pub, (d) => d.types[0].properties[3].options!.push({ value: "deleted" }))), pub, "core"), "auto");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => d.types[0].properties[3].options!.pop())), pub, "core"), "review");

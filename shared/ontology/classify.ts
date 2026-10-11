@@ -1,6 +1,7 @@
 /**
  * 变更分类（计划 §A.7「classifyChange 规则」，设计 §3.7 / §3.8）：
  * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
+ *   说明 / 约束只改了触发词（P1 E3）；
  *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
  * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
  *   P0 里 owner 一律不能发布（同步与存储同意还没开放）；例外：所有者已同意保存的个人信息属性（上传导入的同意，
@@ -133,6 +134,10 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     case "source":
       // 来源只是给新属性补了映射（已有的取值、入参、翻页都没变）：只新增，不改口径（检查变化、映射包更新，计划 M2-7）
       return c.op === "update" && mapOnlyExtended(c.before as SourceBinding | undefined, c.value as SourceBinding | undefined) ? "auto" : "review";
+    case "guidance":
+    case "constraint":
+      // 只改了触发词（P1 E3）：和同义词同级，只影响什么时候提醒，不改口径
+      return c.op === "update" && onlyTriggersChanged(c.before, c.value) ? "auto" : "review";
     case "link": {
       if (c.op !== "add") return "review";
       const l = c.value as LinkDef | undefined;
@@ -149,6 +154,14 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     // 场景里引用的核心类型：核心总是用最新已发布版本，已引用（uses）即视为已发布
     return layer === "scenario" && (published.uses ?? []).includes(name);
   }
+}
+
+/** 说明 / 约束只是触发词变了（其余字段都没变） */
+function onlyTriggersChanged(before: unknown, after: unknown): boolean {
+  if (!before || !after || typeof before !== "object" || typeof after !== "object") return false;
+  const { triggers: bt, ...br } = before as { triggers?: string[] };
+  const { triggers: at, ...ar } = after as { triggers?: string[] };
+  return sameJson(br, ar) && !sameJson(bt ?? [], at ?? []);
 }
 
 /** 单选属性只是加了选项（其余都没变） */

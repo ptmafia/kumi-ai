@@ -67,8 +67,6 @@ export function summaryStatus(s: Pick<OntologySummary, "v" | "dirty" | "types" |
 /** 版本号：从没发布过不写 */
 export const versionLabel = (v: number) => (v > 0 ? `v${v}` : "");
 
-/** P0 只有实时查询与人工维护的实例（设计 §1.8；同意存储在 P1） */
-export const dataModeLabel = () => t("只实时查询");
 
 // ── 总览 ──
 

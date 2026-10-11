@@ -542,7 +542,7 @@ const cardOf = (s: CardLike) => {
 };
 
 /**
- * 同一轮里，数字没核对上（降级成文字）的卡片，后面又有一张同标题或同类型、核对通过的卡片时，前一张就是被它取代的：
+ * 同一轮里，数字没核对上的卡片，后面又有一张同标题的（不论核对结果）或同类型、核对通过的卡片时，前一张就是被它取代的：
  * 收起成一行「已被下面的卡片取代」（可以展开，不删除——审计要看得到）。
  */
 function markSupersededCards(turns: Turn[]) {
@@ -553,7 +553,8 @@ function markSupersededCards(turns: Turn[]) {
       if (d?.verification?.status !== "degraded") return;
       const later = cards.slice(k + 1).some((x) => {
         const o = cardOf(x.step);
-        return o?.verification?.status === "verified" && (o.card!.title === d.card!.title || o.card!.type === d.card!.type);
+        // 同标题的重新展示（模型按核对结果改了再出一张）不论核对结果都算替换；不同标题的要核对通过、同类型才算（走查 8：同一张卡出现两次）
+        return o?.card!.title === d.card!.title || (o?.verification?.status === "verified" && o.card!.type === d.card!.type);
       });
       if (later) item.superseded = true;
     });

@@ -9,7 +9,7 @@ import { consentText } from "../../../shared/ontology/import.ts";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { approveImport, grantTypeConsent, listConsents, listImports, rejectImport, requestTypeConsent, revokeConsent } from "./importApi";
-import { consentLine, consentLineText, countsLine, notifyDataChanged, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
+import { consentLine, consentLineText, countsLine, notifyConsentChanged, notifyDataChanged, ONTOLOGY_CONSENT_EVENT, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
 import { ManageRow } from "./parts";
 
 /** 同意书里给人看的几句（等待同意的导入：按导入记录写） */
@@ -25,20 +25,23 @@ function pendingConsentLines(r: ImportRun, ontologyTitle: string): string[] {
  * 发布检查里「人工维护的类型有个人信息属性，要所有者先同意」：所有者就地同意（确认框写清存什么、存哪、谁能看、Agent 只看打码值），
  * 别人一键请所有者同意（站内通知）。
  */
+/** 类型级同意的同意书（哪些列、存在哪、谁能看、Agent 只看打码值）：「管理」与「待处理」的同意确认框共用 */
+export function typeConsentLines(def: OntologyDef, name: string, ontologyTitle: string): string[] {
+  const tdef = def.types.find((x) => x.name === name);
+  const props = (tdef?.properties ?? []).filter((p) => !p.retired && (p.pii === "contact" || p.pii === "personal"));
+  return consentText(
+    { kind: "type", ontologyId: "", type: name, typeTitle: tdef?.title || name, properties: props.map((p) => p.name) },
+    props.map((p) => ({ column: p.title || p.name, property: p.name, propertyTitle: p.title || p.name, level: p.pii as "contact" | "personal" })),
+    ontologyTitle,
+  ).map(consentLineText);
+}
+
 export function PiiConsentActions({ problems, ontologyRef, ontologyTitle, def, isOwner, onGranted }: { problems: Issue[]; ontologyRef: string; ontologyTitle: string; def: OntologyDef; isOwner: boolean; onGranted: () => void }) {
   const types = [...new Set(problems.filter((p) => p.code === "native_pii").map((p) => String(p.params?.type ?? "")))].filter(Boolean);
   const [asking, setAsking] = useState<string | null>(null);
   if (!types.length) return null;
   const ty = (name: string) => def.types.find((x) => x.name === name);
-  const linesOf = (name: string) => {
-    const tdef = ty(name);
-    const props = (tdef?.properties ?? []).filter((p) => !p.retired && (p.pii === "contact" || p.pii === "personal"));
-    return consentText(
-      { kind: "type", ontologyId: "", type: name, typeTitle: tdef?.title || name, properties: props.map((p) => p.name) },
-      props.map((p) => ({ column: p.title || p.name, property: p.name, propertyTitle: p.title || p.name, level: p.pii as "contact" | "personal" })),
-      ontologyTitle,
-    ).map(consentLineText);
-  };
+  const linesOf = (name: string) => typeConsentLines(def, name, ontologyTitle);
   return (
     <div className="flex flex-col gap-2" data-ontology-pii-consent>
       {types.map((name) => (
@@ -84,6 +87,7 @@ export function PiiConsentActions({ problems, ontologyRef, ontologyTitle, def, i
           onConfirm={async () => {
             await grantTypeConsent(ontologyRef, asking);
             onGranted();
+            notifyConsentChanged();
           }}
         />
       )}
@@ -122,6 +126,11 @@ export function ConsentsSection({
     listConsents().then((r) => setConsents(r.consents.filter((c) => !c.revokedAt)), () => setConsents([]));
   }, []);
   useEffect(load, [load]);
+  // 别处（「待处理」的同意保存、发布对话框）同意或撤回后立即重新查
+  useEffect(() => {
+    window.addEventListener(ONTOLOGY_CONSENT_EVENT, load);
+    return () => window.removeEventListener(ONTOLOGY_CONSENT_EVENT, load);
+  }, [load]);
   // 草稿里含个人信息属性、还没被同意覆盖的人工维护类型（发布会被拦）：当成发布检查的问题交给 PiiConsentActions
   const uncovered: Issue[] = consents
     ? def.types
@@ -205,6 +214,7 @@ export function ConsentsSection({
             toast.success(done.status === "done" ? t("已导入「{type}」：{counts}", { type: done.typeTitle, counts: countsLine(done.counts) }) : t("已同意，正在导入"));
             load();
             notifyDataChanged();
+            notifyConsentChanged();
             onChanged();
           }}
         />
@@ -236,6 +246,7 @@ export function ConsentsSection({
             await revokeConsent(confirm.consent.id);
             load();
             notifyDataChanged();
+            notifyConsentChanged();
             onChanged();
           }}
         />

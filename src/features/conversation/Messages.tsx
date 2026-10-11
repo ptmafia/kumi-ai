@@ -15,6 +15,7 @@ import { formatDuration, formatFullTime, formatTime, formatTokens } from "@/lib/
 import { waitedText } from "./runActivity";
 import { commitChunk, newChunkState, rehypeChunks } from "./chunkFade";
 import { cn } from "@/lib/utils";
+import { currentHash, inAppCodeHref, withBack } from "./inAppLink";
 import { t } from "@/lib/i18n";
 
 const actionButton =
@@ -281,7 +282,7 @@ export function AgentByline({ name, color, avatar, mentioned, live, status, belo
  *   拼进图片地址带出去（零点击外发），所以改成"外部图片 · {alt 或域名}"的链接，点了才在新标签页打开。
  *   index.html 的 CSP（img-src 'self' data: blob:）是第二道防线。
  * - http(s) 链接在新标签页打开，不让 Kumi 所在的标签页跳走、丢掉输入框里的草稿；
- *   站内 #/ 链接保持原样。
+ *   站内 #/ 链接在本页跳转；去集成页的带上当前地址（back），抽屉里能回到对话；行内代码里的站内地址也渲染成链接。
  * urlTransform：默认规则会把 data: / blob: 清成空地址，这里只对图片的 src 放行这两种；
  * 其余一律交给默认规则（javascript: 之类仍然被清掉）。
  */
@@ -318,10 +319,24 @@ const markdownComponents: Components = {
         {children}
       </a>
     ) : (
-      <a href={href} {...rest}>
+      // 站内链接：去集成页时带上当前地址，集成抽屉里能「回到对话」
+      <a href={href ? withBack(href, currentHash()) : href} {...rest}>
         {children}
       </a>
     ),
+  // 行内代码里只有一个站内地址（助手把 #/connections/… 写成了代码）：渲染成能点的链接（走查 8）
+  code: ({ node: _node, className, children, ...rest }) => {
+    const href = !className && typeof children === "string" ? inAppCodeHref(children) : null;
+    return href ? (
+      <a href={withBack(href, currentHash())} className="font-mono" data-in-app-link>
+        {children}
+      </a>
+    ) : (
+      <code className={className} {...rest}>
+        {children}
+      </code>
+    );
+  },
 };
 
 /** 一段 Markdown（与 Agent 回复同样的渲染与链接 / 图片规则）：资产库里存下来的消息用 */

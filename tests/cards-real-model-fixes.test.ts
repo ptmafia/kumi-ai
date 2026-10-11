@@ -68,7 +68,7 @@ test("3. 降级时结果里明确要求用 $ref 重新调用", async () => {
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "看看" });
   await app.waitRun(r.body.runId);
   const tool = model.bodies.at(-1).messages.find((m: any) => m.role === "tool");
-  assert.match(JSON.stringify(tool.content), /部分数字未核对，请用 \$ref 重新调用 show_card/);
+  assert.match(JSON.stringify(tool.content), /部分数字未核对，请用同一个标题、用 \$ref 重新调用 show_card/);
 });
 
 test("7. 上传的 CSV：用 read_reference 读出来后，这次结果就是出处，卡片核对通过", async () => {

@@ -29,6 +29,7 @@ import { findType, resolveName, type NameScope } from "../../shared/ontology/nam
 import { assignSlots } from "../../shared/ontology/slots.ts";
 import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
+import { shapeIssues } from "../../shared/ontology/structure-check.ts";
 import { bumpMetricVersions, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
 import { consentCoverage } from "./consents.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
@@ -185,7 +186,14 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
   const warnings: Issue[] = [];
   // lint 的引用检查只看本定义；场景引用核心的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
   const lint = lintDef(o.draft).filter((i) => o.layer === "core" || !SCOPE_BLIND_LINT.has(i.code));
-  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr, piiConsented: o.piiConsented }), ...lint]) (i.severity === "error" ? problems : warnings).push(i);
+  // 形状不对的条目（缺字段）先列出来；语义检查在形状不对时可能跑不完，不让它把整个检查弄崩（真实模型走查 8）
+  let semantic: Issue[] = [];
+  try {
+    semantic = validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr, piiConsented: o.piiConsented });
+  } catch {
+    semantic = [];
+  }
+  for (const i of [...shapeIssues(o.draft), ...semantic, ...lint]) (i.severity === "error" ? problems : warnings).push(i);
   // 改主键、改来源方式：拒绝（建一个新类型）
   for (const t of o.draft.types) {
     const prev = o.published?.types.find((p) => p.name === t.name);

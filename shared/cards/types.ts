@@ -249,8 +249,9 @@ export type OntologyActionPreviewData = {
 
 export type PreviewView = {
   /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts）；
+   *  integration_save：保存系统集成（save_integration，data 是 IntegrationSavePreviewData：新建 / 更新、动作的增删改名与被删动作的使用方，确认卡写成摘要）；
    *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes";
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "integration_save";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

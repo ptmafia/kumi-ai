@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后绑定给 Agent（每个动作是一个工具）或在应用里调用。
 metadata:
   builtin: "true"
-  version: "1.6"
+  version: "1.7"
 ---
 
 # 集成构建
@@ -22,6 +22,12 @@ metadata:
 - 用户主动把密钥贴进对话：不要复述、不要写进任何参数或文件。提醒用户这段内容已经留在会话记录里，建议到平台上作废、重新生成，再到界面里填新的。
 - 集成定义里不能有密钥：不要在 `headers` 里放 `Authorization`、`Cookie` 或名字带 token / secret / key / password 的头，不要给这类参数写默认值。`save_integration` 会拒绝。平台除了主认证还要求每个请求带一个密钥请求头时（例如 Google Ads 的 `developer-token`），在 `secretHeaders` 里声明它的名字和说明，值由用户在界面里填。
 - 只申请做事需要的最小权限（OAuth scope、平台后台里的权限）。
+
+## 和用户说话
+
+- 只讲结果和下一步：建好了什么、还差什么、要用户做什么。不把调试过程讲给用户（「GraphQL 查询里含 $ 和 {}，序列化时容易出问题」「参数被当成字符串了」「我拆成两步重试」）——工具报错就自己改好再试。
+- 站内链接写成 Markdown 链接：`connectUrl` 写成 `[去连接 Meta](#/connections/integrations?id=…)`，不要放进反引号，也不要只贴地址。用户在集成详情里填好凭据后，顶上有「回到对话」能回来。
+- 凭据说明按这个集成的读写范围写：只读的集成，告诉用户给只读权限就够了。
 
 ## 工作流程
 

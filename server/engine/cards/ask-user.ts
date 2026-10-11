@@ -16,7 +16,8 @@ import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
-import { decisionFormProblems, decisionProblemsText } from "../../../shared/ontology/decisions.ts";
+import { decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
+import { buildStepOf } from "../../ontology/build/session-step.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -129,27 +130,35 @@ function parseFormString(s: string): unknown {
 /** 表单定义错误的完整说法（给模型看）：源文案按中文写出 + 哪里、怎么改 */
 const problemText = (e: FormError) => `${translate("zh", e.message, e.params)}${e.hint ? `。${e.hint}` : ""}`;
 
-/** 同一次运行里上一次表单错误是哪一类、连续几次（ToolContext 随运行释放） */
-const formProblems = new WeakMap<object, { kind: string; n: number }>();
+/**
+ * 同一次运行里表单被退回的记录（ToolContext 随运行释放）：上一次退回是哪一类（key）、连续几次。
+ * 通用的 ask_user 按错误类别记（同一类错误连续第二次）；本体构建助手按题目标题记（同一题第 2 次被退回，不论这次是哪种错）。
+ * 连续第二次起附上按模型自己的内容改好的完整 form；问出去了就清掉。
+ */
+const rejections = new WeakMap<object, { key: string; n: number }>();
+function noteRejection(tc: object, key: string): number {
+  const last = rejections.get(tc);
+  const n = last?.key === key ? last.n + 1 : 1;
+  rejections.set(tc, { key, n });
+  return n;
+}
+
+/** 通用的改好的 form（fixFormSchema）；改不好时给最小示例 */
+function fixedFormText(form: unknown, n: number): string {
+  const fixed = fixFormSchema(form);
+  // i18n-ignore：给模型看的修改说明（以下同）
+  return fixed
+    ? `同一类问题已经连续 ${n} 次了。这是按你的内容改好的完整 form，直接把它作为 form 的对象值重试：${JSON.stringify(fixed)}`
+    : `同一类问题已经连续 ${n} 次了。按这个最小示例的写法重写有问题的字段：${FORM_EXAMPLE}`;
+}
 
 /**
- * 表单不合规时给模型的说法：问题与改法；同一类错误连续第二次起，附上按模型自己的内容改好的完整 form，照抄就能过。
+ * 表单定义不合规时给模型的说法：问题与改法；连续第二次起附上改好的完整 form（suggest 给出，本体构建助手换成按选择题规则改好的）。
  */
-function formProblemText(tc: object, form: unknown, e: FormError): string {
-  const kind = e.message;
-  const last = formProblems.get(tc);
-  const n = last?.kind === kind ? last.n + 1 : 1;
-  formProblems.set(tc, { kind, n });
-  // i18n-ignore：给模型看的修改说明（以下同）
+function formProblemText(e: FormError, n: number, suggest: () => string): string {
+  // i18n-ignore：给模型看的修改说明
   const lines = [`表单不对：${problemText(e)}`];
-  if (n >= 2) {
-    const fixed = fixFormSchema(form);
-    lines.push(
-      fixed
-        ? `同一类问题已经连续 ${n} 次了。这是按你的内容改好的完整 form，直接把它作为 form 的对象值重试：${JSON.stringify(fixed)}`
-        : `同一类问题已经连续 ${n} 次了。按这个最小示例的写法重写有问题的字段：${FORM_EXAMPLE}`,
-    );
-  }
+  if (n >= 2) lines.push(suggest());
   return lines.join("\n");
 }
 
@@ -213,15 +222,32 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
     },
     async execute(toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
-      const norm = normalizeFormSchema(p.form);
-      if (!norm.ok) throw new Error(formProblemText(tc, p.form, norm.error));
-      formProblems.delete(tc);
-      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；不合规退回并写清改法
+      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（default 就是推荐项、补「全部按推荐」……），
+      // 不合规退回并写清改法。退回记录与「连续第二次附改好的 form」和通用的 ask_user 是同一套（noteRejection），
+      // 构建助手按题目计数、附的是按选择题规则改好的表单（exampleDecisionForm，在 fixFormSchema 之上叠加选择题规则）
       const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
-      if (cfg.ontologyCreator === true) {
-        const problems = decisionFormProblems(norm.schema);
-        if (problems.length) throw new Error(decisionProblemsText(problems));
+      const builder = cfg.ontologyCreator === true;
+      const step = builder ? buildStepOf(tc.sessionId) : undefined;
+      const form = builder ? repairDecisionForm(p.form, { step }).form : p.form;
+      const decisionExample = () => exampleDecisionForm(p.form, { step });
+      const norm = normalizeFormSchema(form);
+      if (!norm.ok) {
+        const n = noteRejection(tc, builder ? `question:${p.title}` : `form:${norm.error.message}`);
+        throw new Error(
+          formProblemText(norm.error, n, () => {
+            const ex = builder ? decisionExample() : null;
+            return ex ? exampleText(ex) : fixedFormText(form, n);
+          }),
+        );
       }
+      if (builder) {
+        const problems = decisionFormProblems(norm.schema);
+        if (problems.length) {
+          const ex = noteRejection(tc, `question:${p.title}`) >= 2 ? decisionExample() : null;
+          throw new Error(decisionProblemsText(problems, ex ? { example: ex } : {}));
+        }
+      }
+      rejections.delete(tc);
       const q: QuestionArgs = { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);
       return resultOf(aid, q, await askHuman(tc, aid, toolCallId, q));

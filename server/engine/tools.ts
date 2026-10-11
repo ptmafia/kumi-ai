@@ -105,6 +105,7 @@ import { integrationToolName, type AgentConfig, type IntegrationConfig, type Res
 import { msg } from "../../shared/i18n/index.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
+import { integrationSavePreview } from "../integrations/save-preview";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
 import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateRow } from "./tables/store";
@@ -2234,6 +2235,8 @@ export async function compileTools(
 
     tc.labels.set("save_integration", "保存系统集成");
     tc.approvalPolicy.set("save_integration", () => true);
+    // 确认卡：新建还是更新哪个已有集成、动作的增删改名，被删的动作谁在用（server/integrations/save-preview.ts）
+    (tc.previews ??= new Map()).set("save_integration", (args: unknown) => integrationSavePreview(asUser(tc), args, (ref) => findIntegration(asUser(tc), ref)));
     markIdempotent(tc, "save_integration", false);
     const saveIntegration: AgentHarnessTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
       name: "save_integration",

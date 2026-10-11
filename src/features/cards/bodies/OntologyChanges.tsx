@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
 import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
-import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, skippedOf, toggleSkip } from "./ontologyChangesModel";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowValue, sectionTitle, skippedOf, toggleAutoDimensions, toggleSkip } from "./ontologyChangesModel";
+import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
 const MARK_TEXT = { added: () => t("diff::新增"), changed: () => t("diff::修改"), removed: () => t("diff::删除") };
@@ -115,6 +116,22 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
           ))}
           {actions?.(i)}
         </div>
+        {i.autoDimensions?.length ? (() => {
+          // 取消与否以确认卡上的参数为准（点了之后马上反映，不用等服务端重算）
+          const offNow = args && i.arg !== undefined ? (Array.isArray(args.noAutoDimensions) ? (args.noAutoDimensions as number[]).includes(i.arg) : false) : i.autoDimensions.some((d) => d.off);
+          return (
+          <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-ink-2">
+            <span className="break-words">
+              {i.autoDimensions.map((d) => (offNow ? t("不自动加按「{name}」拆", { name: d.title }) : t("已自动加上按「{name}」拆", { name: d.title }))).join(t("；"))}
+            </span>
+            {onArgs && args && i.arg !== undefined && !skipped && (
+              <button type="button" className="text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => onArgs(toggleAutoDimensions(args, i.arg!))}>
+                {offNow ? t("恢复") : t("取消")}
+              </button>
+            )}
+          </p>
+          );
+        })() : null}
         {i.review?.verdict === "reject" && i.review.comment && <p className="m-0 text-caption break-words whitespace-pre-wrap text-err-fg">{t("退回意见：{comment}", { comment: i.review.comment })}</p>}
         {editing && !skipped && (i.edit?.title || i.edit?.description) && (
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -147,6 +164,36 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
             </dl>
           )
         )}
+        {i.detail?.measure && (
+          <div data-change-measure className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">
+            <span className="text-ink-3">{t("算法")}</span>
+            {i.op === "update" ? (
+              <>
+                <span data-user-content className="text-ink-3 line-through">{measureText(i.detail.measure.before)}</span>
+                <ArrowRight aria-hidden className="size-3 shrink-0 self-center text-ink-4" />
+                <span data-user-content className="text-ink-2">{measureText(i.detail.measure.after)}</span>
+              </>
+            ) : (
+              <span data-user-content className="text-ink-2">{measureText(i.op === "remove" ? i.detail.measure.before : i.detail.measure.after)}</span>
+            )}
+          </div>
+        )}
+        {i.detail?.properties && (
+          <div data-change-properties className="flex min-w-0 flex-col gap-0.5 text-caption">
+            <span className="text-ink-3">{t("属性（{n} 个）", { n: i.detail.properties.length })}</span>
+            <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-0.5 p-0 text-ink-2">
+              {i.detail.properties.map((p, k) => (
+                <li key={k} className="min-w-0 break-words">
+                  <span data-user-content>{p.title}</span>
+                  <span className="text-ink-3">
+                    {" "}
+                    {[PROPERTY_TYPE_LABEL[p.type] ?? p.type, p.key ? t("主键") : "", p.pii ? t("个人信息") : ""].filter(Boolean).join(t("、"))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {(ev.length > 0 || i.reason) && (
           <p data-change-evidence className="m-0 flex flex-wrap gap-x-2 text-caption break-words text-ink-3">
             {i.reason && (
@@ -155,8 +202,9 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
               </span>
             )}
             {ev.map((p) => (
-              <span key={p.label}>
-                {p.label} <span data-user-content className="text-ink-2">{p.value}</span>
+              <span key={p.label || p.value}>
+                {p.label && `${p.label} `}
+                <span data-user-content className="text-ink-2">{p.value}</span>
               </span>
             ))}
           </p>

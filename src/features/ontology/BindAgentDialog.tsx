@@ -5,12 +5,14 @@ import { useBuilderAgentIds } from "@/app/builderAgents";
 import { ChoiceList } from "@/components/ChoiceList";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { refreshAgentList } from "@/features/connections/integrations/assistantEntry";
 import { joinList, t } from "@/lib/i18n";
 import type { AgentConfig, Resource } from "../../../shared/types";
-import { newOntologyAgentPayload, ontologyBindOptions, ontologyBindPayload, type OntologyBindOption } from "./bindModel";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { defaultAgentName, newOntologyAgentPayload, ontologyBindOptions, ontologyBindPayload, type OntologyBindOption } from "./bindModel";
 import { UserText } from "./parts";
 import { msg } from "../../../shared/i18n/index.ts";
 
@@ -22,6 +24,8 @@ import { msg } from "../../../shared/i18n/index.ts";
 export function BindAgentDialog({
   ontologyId,
   ontologyName,
+  def,
+  core = null,
   questions,
   defaultProviderId,
   onClose,
@@ -29,6 +33,9 @@ export function BindAgentDialog({
 }: {
   ontologyId: string;
   ontologyName: string;
+  /** 本体定义（新建 Agent 的说明、指令按它的类型和指标写） */
+  def: OntologyDef;
+  core?: OntologyDef | null;
   /** 能回答的基准问题：新建的 Agent 拿前 4 道当开场问题 */
   questions: string[];
   defaultProviderId?: string | null;
@@ -41,6 +48,8 @@ export function BindAgentDialog({
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [createNew, setCreateNew] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** 新建 Agent 的名字：默认「营销数据助手」，可以改 */
+  const [name, setName] = useState<string | null>(null);
   useEffect(() => {
     api<Resource[]>("/resources").then(
       (list) => {
@@ -53,16 +62,18 @@ export function BindAgentDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 打开时取一次
   }, [ontologyId]);
   const options: OntologyBindOption[] = resources ? ontologyBindOptions(resources, ontologyId, builders) : [];
-  const newName = resources ? newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, questions, taken: resources.filter((r) => r.kind === "agent").map((r) => r.name) }).name : "";
+  const taken = (resources ?? []).filter((r) => r.kind === "agent").map((r) => r.name);
+  const newName = name ?? (resources ? defaultAgentName(taken) : "");
+  const nameMissing = createNew && !newName.trim();
   const count = picked.size + (createNew ? 1 : 0);
 
   const save = async () => {
-    if (!count || saving || !resources) return;
+    if (!count || saving || !resources || nameMissing) return;
     setSaving(true);
     const done: string[] = [];
     try {
       if (createNew) {
-        const p = newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, questions, taken: resources.filter((r) => r.kind === "agent").map((r) => r.name) });
+        const p = newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, def, core, questions, taken, name: newName });
         const created = await post<Resource<AgentConfig>>("/resources", { kind: "agent", ...p });
         done.push(created.name);
       }
@@ -102,15 +113,22 @@ export function BindAgentDialog({
             <Spinner label={t("加载中…")} />
           ) : (
             <>
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border-soft bg-surface px-3 py-2.5" data-ontology-bind-new>
-                <Checkbox className="mt-0.5" checked={createNew} disabled={saving} onCheckedChange={(v) => setCreateNew(v === true)} aria-label={t("新建一个用这套本体回答的 Agent")} />
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-ui font-medium text-ink">{t("新建一个用这套本体回答的 Agent")}</span>
-                  <span className="text-caption text-ink-3">
-                    <UserText source={msg("名为「{name}」，指令、头像和开场问题都已写好，之后可以在 Agent 编辑页改。新建的是草稿：你马上就能用，要给团队用再发布。")} params={{ name: newName }} />
+              <div className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface px-3 py-2.5" data-ontology-bind-new>
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <Checkbox className="mt-0.5" checked={createNew} disabled={saving} onCheckedChange={(v) => setCreateNew(v === true)} aria-label={t("新建一个用这套本体回答的 Agent")} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-ui font-medium text-ink">{t("新建一个用这套本体回答的 Agent")}</span>
+                    <span className="text-caption text-ink-3">{t("指令、头像和开场问题按这套本体写好，之后可以在 Agent 编辑页改。新建的是草稿：你马上就能用，要给团队用再发布。")}</span>
                   </span>
-                </span>
-              </label>
+                </label>
+                {createNew && (
+                  <label className="flex flex-col gap-1 pl-6">
+                    <span className="text-caption font-medium text-ink-2">{t("Agent 名称")}</span>
+                    <Input value={newName} onChange={(e) => setName(e.target.value)} maxLength={60} disabled={saving} aria-invalid={nameMissing || undefined} data-ontology-bind-name />
+                    {nameMissing && <span className="text-caption text-err-fg">{t("填一个名称")}</span>}
+                  </label>
+                )}
+              </div>
               {options.length > 0 && (
                 <ChoiceList
                   label={t("已有的 Agent")}
@@ -133,7 +151,7 @@ export function BindAgentDialog({
           <Button variant="secondary" disabled={saving} onClick={onClose}>
             {t("取消")}
           </Button>
-          <Button disabled={!count || saving} onClick={() => void save()} data-ontology-bind-confirm>
+          <Button disabled={!count || saving || nameMissing} onClick={() => void save()} data-ontology-bind-confirm>
             {saving && <Spinner aria-hidden className="size-3.5" />}
             {saving ? t("保存中…") : count > 1 ? t("绑定到 {n} 个 Agent", { n: count }) : t("绑定")}
           </Button>

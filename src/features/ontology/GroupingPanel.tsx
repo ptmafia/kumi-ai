@@ -79,7 +79,9 @@ export function GroupingSection({ detail, onChanged, open, onOpenChange }: { det
         <Say p={{ source: msg("按名称把{member}归进{target}。新规则先预览命中哪些，确认后才关联；发布后，新出现的{member}会在检查变化时自动归进来。"), params: { member: group.member.title, target: group.target.title } }} />
       </p>
       {!published.length && !drafts.length ? (
-        <p className="m-0 text-ui text-ink-3">{t("还没有分组规则。例如：名称以「2611_」开头的广告活动都归进「双 11」。")}</p>
+        <p className="m-0 text-ui text-ink-3">
+          <Say p={{ source: msg("还没有分组规则。例如：名称以同一个前缀开头的{member}，都归进同一个{target}。"), params: { member: group.member.title, target: group.target.title } }} />
+        </p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {published.map((r) => (

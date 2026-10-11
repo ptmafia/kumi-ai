@@ -91,3 +91,18 @@ test("周报对试算：花费的合计与各渠道、平台口径 ROAS 都在 �
   assert.equal(c.checks[0].consistency?.length, 3);
   assert.equal(c.verified, 2);
 });
+
+test("还没写进草稿的度量直接写在指标里（走查 8）：提出来、补默认值后能试算；度量缺 on 时带改法退回", async () => {
+  const { tempDefinitions } = await import("../server/ontology/builder-tools.ts");
+  const d = ontologyData(await getOntology(ctx, "core"));
+  const o = { draft: d.draft, layer: "core" as const, timezone: "Asia/Shanghai", currency: "CNY" };
+  const t = tempDefinitions(o, { name: "meta_spend_opt", title: "Meta 花费", measure: { on: "ad_spend_daily", agg: "sum", property: "spend", filter: 'platform == "meta"', title: "Meta 花费" } }, []);
+  assert.deepEqual(t.problems, []);
+  assert.equal(typeof t.metric === "string" ? "" : t.metric.measure, "meta_spend_opt_measure");
+  const p = await previewMetric(ctx, { metric: t.metric, measures: t.measures, period: NOV });
+  assert.equal(p.result?.total.value, 3960);
+  const bad = tempDefinitions(o, { name: "x", measure: "x_m" }, [{ name: "x_m", agg: "sum", property: "ad_spend_daily.spend", title: "花费" }]);
+  assert.equal(bad.problems.length, 0, "「类型.属性」自动拆开");
+  const bad2 = tempDefinitions(o, { name: "x", measure: "x_m" }, [{ name: "x_m", agg: "sum", property: "spend", title: "花费" }]);
+  assert.match(bad2.problems.map((x) => `${x.what}${x.problem}${x.fix}`).join(), /度量「x_m」缺 on/);
+});

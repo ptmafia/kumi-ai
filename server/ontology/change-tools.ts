@@ -9,6 +9,7 @@
  * - propose_ontology_changes（绑定了本体的普通 Agent）：与 save_ontology 同一种变更集与确认卡；运行者是编辑者以上才编译；评估运行里拒绝。
  * 全部按运行者本人的权限（去掉 trusted）。
  */
+import { markChangesCardShown } from "../engine/cards/show-card.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
@@ -76,6 +77,7 @@ const changeSetParams = Type.Object({
   changes: Type.Array(changeParam, { minItems: 1, maxItems: 300 }),
   summary: Type.Optional(Type.String({ maxLength: 300, description: "这批改了什么，一句业务话（卡片副标题）" })),
   skip: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 300, description: "不用填：用户在确认卡上取消勾选的条目（changes 的序号）" })),
+  noAutoDimensions: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 300, description: "不用填：用户在确认卡上取消了自动加上的「按单个对象拆」维度的指标（changes 的序号）" })),
 });
 type ChangeSetParams = Static<typeof changeSetParams>;
 const scenarioParams = Type.Object({
@@ -94,7 +96,7 @@ export async function changesPreview(tc: ToolContext, raw: unknown): Promise<Pre
   const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc) });
   if (!plan.ok) throw new CallRefused(plan.refusal);
   const items = [...plan.data.groups, ...(plan.data.split?.groups ?? [])].flatMap((g) => g.items);
-  const editable = ["/skip", ...new Set(items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)))];
+  const editable = ["/skip", "/noAutoDimensions", ...new Set(items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)))];
   return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [] } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
 }
 
@@ -109,8 +111,10 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
   if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
   if (d.split) next.push(`场景里改共享核心的条目已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿，需要核心维护者评审和发布。`);
+  const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
+  if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
-  next.push("用一两句业务话告诉用户改了什么。你不能发布：发布由用户在本体页点「发布」。");
+  next.push("用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。你不能发布：发布由用户在本体页点「发布」。");
   return {
     saved: true,
     ontology: { id: d.ontologyId, name: d.ontologyName, layer: d.layer },
@@ -130,6 +134,7 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
   const r = await saveChangeSet(asUser(t.ctx), p as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale });
   const reviewable = [...r.data.groups, ...(r.data.split?.groups ?? [])].some((g) => g.items.some((i) => i.mustReview));
   const card = changesCard(r.data, locale, { reviewable });
+  markChangesCardShown(t.runId);
   return { content: [{ type: "text" as const, text: JSON.stringify(resultForModel(r.data, r)) }], details: card };
 }
 
@@ -206,13 +211,14 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
           next: !ov.items.length && !findings.length
             ? "没有待处理的变更。"
             : [
-                ov.items.length ? (reviewable ? "清单卡片已经给用户看了：必须评审的请用户点「发起评审」，或你调 start_review（stepId 用这一步）。" : "清单卡片已经给用户看了。") : "",
+                ov.items.length ? (reviewable ? "清单卡片已经给用户看了（不要再用 show_card 做一张「采纳 / 忽略」清单）：必须评审的请用户点「发起评审」，或你调 start_review（stepId 用这一步）。" : "清单卡片已经给用户看了，不要再用 show_card 重复列一遍。") : "",
                 ov.items.some((i) => i.review?.verdict === "reject") ? "被退回的条目按批注（review.comment）改好，用 save_ontology 重新提交。" : "",
                 findings.length ? "findings 是检查变化里要人看的发现：来源报错 / 接口改了的，按 list_sources 的 handoff 交给集成构建修；字段消失的，改对应关系后用 save_ontology 提交。" : "",
               ]
                 .filter(Boolean)
                 .join("\n"),
         };
+        if (ov.items.length) markChangesCardShown(t.runId);
         return { content: [{ type: "text" as const, text: JSON.stringify(out) }], details: changesCard(data, locale, { reviewable }) };
       },
     } as unknown as AgentHarnessTool<ToolContext>,

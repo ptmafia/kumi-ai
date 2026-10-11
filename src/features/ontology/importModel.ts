@@ -11,6 +11,9 @@ import type { Tone } from "@/components/StatusPill";
 /** 页面上「数据变了」的事件：导入、所有者同意、撤回后，数据状态重新查一次（useDataStatus 监听） */
 export const ONTOLOGY_DATA_EVENT = "kumi:ontology-data-changed";
 export const notifyDataChanged = () => window.dispatchEvent(new Event(ONTOLOGY_DATA_EVENT));
+/** 「个人信息同意变了」的事件：在「待处理」或「管理」里同意 / 撤回后，两处的计数都立即更新，不用刷新（走查 8） */
+export const ONTOLOGY_CONSENT_EVENT = "kumi:ontology-consent-changed";
+export const notifyConsentChanged = () => window.dispatchEvent(new Event(ONTOLOGY_CONSENT_EVENT));
 
 export type ImportFileRef = { kind: "upload"; id: string } | { kind: "asset"; id: string };
 export type ImportMapping = Record<string, string | null>;
@@ -32,7 +35,7 @@ export type ImportPreview = {
   preview: { row: number; action: RowAction; value: Record<string, unknown>; errors: RowError[]; warnings: RowError[] }[];
   counts: ImportCounts;
   errors: RowError[];
-  pii: { columns: PiiColumn[]; needsConsent: boolean; owner: boolean; ownerName: string; text: ConsentLine[] };
+  pii: { columns: PiiColumn[]; covered?: PiiColumn[]; needsConsent: boolean; owner: boolean; ownerName: string; text: ConsentLine[] };
   tooMany: boolean;
   limits: { maxRows: number; previewRows: number };
 };

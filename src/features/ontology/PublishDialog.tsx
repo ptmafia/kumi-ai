@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Cable, CircleAlert, PencilLine, Rocket } from "lucide-react";
+import { Cable, CircleAlert, MessagesSquare, PencilLine, Rocket } from "lucide-react";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { DescribeDialog } from "./DescribeDialog";
 import { toast } from "sonner";
@@ -8,7 +8,8 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Spinner } from "@/components/ui/spinner";
 import { joinList, t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
-import { errorCode, loadPublishCheck, publishOntology } from "./api";
+import { errorCode, loadPublishCheck, openOntologyAssistant, publishOntology } from "./api";
+import { fixPrefill } from "./overviewModel";
 import { DraftDiff } from "./DraftDiff";
 import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
 import { go } from "@/app/useRoute";
@@ -192,6 +193,19 @@ export function PublishDialog({
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {problems.length ? t("关闭") : t("取消")}
           </Button>
+          {/* 还不能发布：除了关闭，交给构建助手逐条处理（打开构建会话，预填问题清单；走查 8） */}
+          {problems.length > 0 && current.canEdit && (
+            <Button
+              onClick={() => {
+                onClose();
+                void openOntologyAssistant(() => {}, fixPrefill(detail.data.layer === "core" ? t("共享核心") : t("场景「{name}」", { name: detail.name }), problems.map(issueText)));
+              }}
+              data-ontology-publish-fix
+            >
+              <MessagesSquare />
+              {t("交给构建助手处理")}
+            </Button>
+          )}
           {!problems.length && (
             <Button disabled={!canGo || busy} onClick={() => void publish()} data-ontology-publish-confirm>
               <Rocket />

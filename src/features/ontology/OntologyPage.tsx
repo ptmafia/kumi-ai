@@ -92,11 +92,8 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             icon={Network}
             title={t("还没有本体")}
             description={
-              <>
-                {t("本体描述业务里有哪些东西、怎么连、怎么算、能做什么，以及它们的实际数据。绑定到 Agent 后，Agent 用同一套口径回答。")}
-                {!editable && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
-                {editable && <span className="mt-2 block">{t("业务没有合适的模板（达人营销、私域社群、线下门店……）也可以：在模板对话框里选「没有合适的模板」，或者让本体构建助手从零搭建。")}</span>}
-              </>
+              // 页头已经写了本体是什么，这里只写怎么开始（走查 8：说明写了两遍）
+              editable ? t("营销投放从模板开始最快。业务没有合适的模板（达人营销、私域社群、线下门店……）也可以，让本体构建助手从零搭建。") : t("请编辑者搭建本体。")
             }
             action={
               editable ? (

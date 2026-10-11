@@ -4,7 +4,7 @@
  * （server/ontology/templates/apply.ts）。
  */
 import { api, post } from "@/api";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 import type { Tone } from "@/components/StatusPill";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import type { OntologyDetail } from "./types";
@@ -56,7 +56,7 @@ const ROW_LABEL: Record<RowStatus, string> = {
   ready: t("template-status::已接通"),
   missing_integration: t("template-status::没有集成"),
   integration_draft: t("template-status::集成是草稿"),
-  missing_actions: t("template-status::缺动作"),
+  missing_actions: t("template-status::接入不完整"),
   not_connected: t("template-status::未连接"),
   missing_settings: t("template-status::缺设置"),
 };
@@ -101,7 +101,7 @@ export const guessCurrency = (locale: string) => (locale.startsWith("ja") ? "JPY
 export const ACCESS_STATUS: Record<DataAccessItem["status"], string> = {
   missing_integration: t("template-status::没有集成"),
   integration_draft: t("template-status::集成是草稿"),
-  missing_actions: t("template-status::缺动作"),
+  missing_actions: t("template-status::接入不完整"),
   not_connected: t("template-status::未连接"),
   missing_settings: t("template-status::缺设置"),
   not_in_core: t("template-status::已接通，还没放进本体"),
@@ -127,5 +127,6 @@ export function accessHeadline(x: DataAccessItem): string {
   }
 }
 
-/** 本体构建助手接着搭的预填 */
-export const continuePrefill = () => t("接着搭建本体：共享核心已经按营销起步模板起好草稿。帮我定口径、把广告活动归到营销活动、检查基准问题，然后告诉我能不能发布。");
+/** 一个平台都没接时「交给构建助手帮我接数据」的预填：用哪个模板、要接哪些平台，接好后再起步 */
+export const connectFirstPrefill = (template: string, platforms: string[]) =>
+  t("用营销起步模板「{template}」搭建本体。我还没接入平台：先带我接上 {platforms}（有一个就能起步），接好后再按模板起步。", { template, platforms: joinList(platforms) });

@@ -11,14 +11,14 @@ import { askAgent, BusinessSummary } from "../BusinessSummary";
 import { BindAgentDialog } from "../BindAgentDialog";
 import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
-import { loadVersions, ontologyRefinePrompt, openOntologyAssistant } from "../api";
+import { loadVersions, ontologyRefinePrompt, openOntologyAssistant, scenarioBuildPrompt } from "../api";
 import { DraftDiff } from "../DraftDiff";
 import { DataAccessSection, useDataAccess } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
-import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, type HeroAction } from "../overviewModel";
+import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, withData, type HeroAction } from "../overviewModel";
+import { draftPrefill, publishWhy, reviewWhy } from "../contentModel";
 import { ManageRow, SectionHead, UserText } from "../parts";
 import { settingFields } from "../settingsModel";
-import { continuePrefill } from "../templateModel";
 import type { OntologyDetail, VersionEntry } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
 
@@ -97,7 +97,7 @@ export function OverviewTab({
           <>
             {core
               ? t("共享核心放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。")
-              : t("导入一份场景定义：引用共享核心的类型，加上这个场景自己的对象、指标和动作。")}
+              : t("场景引用共享核心的类型，再加上自己的对象、指标和动作。可以让构建助手带你搭建，也可以用营销起步模板，或者导入一份定义。")}
             {!detail.canEdit && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
           </>
         }
@@ -109,10 +109,20 @@ export function OverviewTab({
                 {t("用营销起步模板开始")}
               </Button>
             ) : (
-              <Button onClick={onImport}>
-                <FileJson />
-                {t("导入定义")}
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2" data-ontology-scenario-empty-actions>
+                <Button onClick={() => void openOntologyAssistant(() => {}, scenarioBuildPrompt(detail.name))} data-ontology-scenario-build>
+                  <MessagesSquare />
+                  {t("让构建助手搭建")}
+                </Button>
+                <Button variant="secondary" onClick={onStart} data-ontology-scenario-template>
+                  <Sparkles />
+                  {t("用模板起步")}
+                </Button>
+                <Button variant="ghost" onClick={onImport}>
+                  <FileJson />
+                  {t("导入定义")}
+                </Button>
+              </div>
             )
           ) : undefined
         }
@@ -130,7 +140,9 @@ export function OverviewTab({
     const a = b?.answerability;
     return a && a.rate !== null ? { a: a.answerable, total: a.total + (a.awaitingPlatform ?? 0) + (a.excluded ?? 0) } : null;
   };
-  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, now: detail.data.v > 0 ? count(benchNow) : null, after: unpublished ? count(benchDraft) : null });
+  // 能回答几道与「数据接入」同一个口径：定义上能答、还要先接数据的题不算
+  const ready = (b: typeof bench) => withData(count(b), b ? answerableQuestions(b) : undefined, access);
+  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, now: detail.data.v > 0 ? ready(benchNow) : null, after: unpublished ? ready(benchDraft) : null });
   const unlock = gaps.reduce((n, x) => n + x.questions.length, 0);
 
   const run: Record<HeroAction, () => void> = {
@@ -139,7 +151,7 @@ export function OverviewTab({
     ask: () => agents[0] && askAgent(agents[0].id, questions?.[0] ?? ""),
     bind: () => setBinding(true),
     review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
-    assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? continuePrefill() : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
+    assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
   };
   const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, bind: Bot, assistant: MessagesSquare };
   const LABEL: Record<HeroAction, string> = {
@@ -162,11 +174,11 @@ export function OverviewTab({
   };
   /** 主按钮下面一句：为什么是这一步 */
   const why: Partial<Record<HeroAction, ReactNode>> = {
-    publish: status.key === "draft" ? t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、把广告活动归到营销活动。") : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
+    publish: status.key === "draft" ? publishWhy(detail.data.draft) : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
     bind: t("选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
-    review: t("助手新加的指标算法、客户识别、广告活动归类和动作，要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。"),
+    review: reviewWhy(changes, detail.data.draft),
     ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
   };
   const actions = plan.primary ? (
@@ -216,6 +228,8 @@ export function OverviewTab({
         <BindAgentDialog
           ontologyId={detail.id}
           ontologyName={detail.name}
+          def={detail.data.published ?? detail.data.draft}
+          core={coreDef}
           questions={questions ?? []}
           defaultProviderId={defaultProviderId}
           onClose={() => setBinding(false)}

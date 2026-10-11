@@ -52,7 +52,7 @@ const card = (id: string, title: string, type: string, status: "verified" | "deg
 const turnsOf = (messages: any[]) =>
   buildTurns({ messages: [{ id: "u1", role: "user", content: "看看", data: { content: "看看" }, runId: "r", createdAt: 0 }, ...messages], running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: label as any });
 
-test("9. 同一轮里降级的卡片后面又有同标题或同类型、核对通过的卡片：前一张标成被取代；不同类型、或后面的也没通过的不收", () => {
+test("9. 同一轮里降级的卡片后面又有同标题的（不论核对结果）或同类型、核对通过的卡片：前一张标成被取代；不同标题、不同类型的不收", () => {
   const items = turnsOf([
     ...card("c1", "上周总览", "kpi", "degraded", 1),
     ...card("c2", "渠道明细", "table", "degraded", 3),
@@ -62,7 +62,8 @@ test("9. 同一轮里降级的卡片后面又有同标题或同类型、核对�
   ])[0].items.filter((i) => i.type === "card") as any[];
   assert.deepEqual(
     items.map((i) => [i.step.id, !!i.superseded]),
-    [["c1", true], ["c2", false], ["c3", false], ["c4", false], ["c5", false]],
+    [["c1", true], ["c2", false], ["c3", false], ["c4", true], ["c5", false]],
+    "c5 和 c4 同标题：模型按核对结果重新出的同一张卡（走查 8：同一张卡出现两次），即使仍有格子没出处也替换前一张",
   );
   // 同标题、不同类型也算取代
   const same = turnsOf([...card("d1", "总览", "kpi", "degraded", 1), ...card("d2", "总览", "table", "verified", 3)])[0].items.filter((i) => i.type === "card") as any[];

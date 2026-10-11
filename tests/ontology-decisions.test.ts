@@ -34,7 +34,7 @@ test("开放式填空被拒（「请定义 ROAS」），改法写清要改成选
   const f: FormSchema = { ...good, properties: { ...good.properties, roas: { type: "string", title: "请定义 ROAS", "x-kumi-widget": "textarea" } } };
   const p = decisionFormProblems(f);
   assert.equal(p.length, 1);
-  assert.match(p[0].problem, /「请定义 ROAS」不是选择题/);
+  assert.match(p[0].problem, /「请定义 ROAS」（roas）不是选择题/);
   assert.match(p[0].fix, /选项的单选/);
   // 数字输入也算填空
   assert.match(problems({ ...good, properties: { n: { type: "number", title: "退款率" } } }).join(), /不是选择题/);
@@ -91,7 +91,7 @@ test("第 1 步定范围：选项可以没有数字，可以有一个可选的�
 test("给模型的错误：逐条写问题和改法", () => {
   const text = decisionProblemsText(decisionFormProblems({ ...good, properties: { roas: { type: "string", title: "请定义 ROAS" } } }));
   assert.match(text, /选择题规则/);
-  assert.match(text, /1\. 「请定义 ROAS」不是选择题。改法：/);
+  assert.match(text, /1\. 「请定义 ROAS」（roas）不是选择题。改法：/);
 });
 
 // ── 端到端：ask_user 在本体构建助手里按规则检查 ──
@@ -132,7 +132,7 @@ test("本体构建助手：开放式提问被退回（工具错误写改法）�
   const done = await app.waitRun(await start(builder.id));
   assert.equal(done.status, "completed");
   assert.match(seen, /选择题规则/);
-  assert.match(seen, /「请定义 ROAS」不是选择题/);
+  assert.match(seen, /「请定义 ROAS」（roas）不是选择题/);
   assert.ok(!done.actions.some((a: any) => a.kind === "question"), "没有向人提问");
 
   script = (i) => (i.toolResults.length ? { text: "收到" } : { calls: [{ id: "call_open2", name: "ask_user", args: open }] });
@@ -168,4 +168,29 @@ test("基准问题的题目：建模术语和字段名被认出来", async () =>
   assert.equal(questionJargon("Weekly spend by platform"), null);
   assert.equal(questionJargon("查 ad_spend_daily 的花费"), "ad_spend_daily");
   assert.equal(questionJargon("订单的主键是什么"), "主键");
+});
+
+test("同一题第 2 次被退回：错误里附按当前内容改好的完整表单；推荐写 false、只写 default 的不再退回（走查 8）", async () => {
+  const seen: string[] = [];
+  const bad = { title: "收入口径", form: { type: "object", properties: { revenue: { type: "string", title: "收入按哪种算？", oneOf: [{ const: "gross", title: "含税" }, { const: "net", title: "不含税" }] } } } };
+  script = (i) => {
+    if (i.toolResults.length) seen.push(i.toolResults.at(-1)!.content);
+    return seen.length < 2 ? { calls: [{ id: `call_bad_${seen.length}`, name: "ask_user", args: bad }] } : { text: "改好再问" };
+  };
+  const done = await app.waitRun(await start(builder.id));
+  assert.equal(done.status, "completed");
+  assert.doesNotMatch(seen[0], /被退回不止一次/);
+  assert.match(seen[1], /被退回不止一次/);
+  assert.match(seen[1], /"x-kumi-accept-recommended":true/);
+  assert.match(seen[1], /不要因为提问被退回就自己替用户定口径/);
+
+  // x-kumi-recommended: false + 只写 default：修补后直接问出去
+  const loose = { title: "收入口径 2", form: { type: "object", "x-kumi-step": 6, properties: { revenue: { ...revenueField, oneOf: revenueField.oneOf.map((o) => ({ ...o, "x-kumi-recommended": false })) } } } };
+  script = (i) => (i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_loose", name: "ask_user", args: loose }] });
+  const runId = await start(builder.id);
+  const run = await app.waitRun(runId, (r) => r.status === "awaiting_approval");
+  const act = run.actions.find((a: any) => a.kind === "question");
+  assert.ok(act, "问出去了");
+  await app.request(`/actions/${act.id}/answer`, "POST", { skipped: true });
+  await app.waitRun(runId);
 });

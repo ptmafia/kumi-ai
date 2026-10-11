@@ -22,3 +22,13 @@ test("应用与资产：发布应用用显示名、预览、打开源码、保�
   assert.equal(label("save_asset", { path: "/x/report.html" }).name, "保存「report.html」到资产库");
   assert.equal(label("create_skill", {}).name, "创建技能");
 });
+
+test("构建步骤名不露出技术标识（走查 8）：试算一律写「试算指标」，读取集成 / 取样写集成名", () => {
+  assert.equal(label("preview_metric", { metric: "cost_per_engagement" }).name, "试算指标");
+  assert.equal(label("preview_metric", { metric: { name: "cpe", title: "单次互动成本" } }).name, "试算指标");
+  assert.equal(label("get_integration", { id: "integration_ee330124cd5343159f83fd12965b6fbf" }).name, "读取系统集成");
+  const withInt = createLabeler([{ id: "integration_ee330124cd5343159f83fd12965b6fbf", kind: "integration", name: "Meta 广告", data: { slug: "meta-ads", actions: [] } } as never]);
+  assert.equal(withInt("get_integration", { id: "integration_ee330124cd5343159f83fd12965b6fbf" }).name, "读取「Meta 广告」");
+  assert.equal(withInt("sample_source", { integration: "meta-ads", action: "get_insights" }).name, "取样「Meta 广告」");
+  assert.equal(label("sample_source", { action: "get_insights" }).name, "取样与画像");
+});

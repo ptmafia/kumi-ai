@@ -857,6 +857,12 @@ async function driveKumiRun(
     const o = await evalOntologyFor(ctx.workspaceId, sessionId).catch(() => null);
     if (o) tc.ontologyEval = o;
   }
+  // 运行开始时会话的累计用量：收尾时 getStats 是整场会话的累计，减掉它才是这次运行的增量（runs.inputTokens / outputTokens）。
+  // 真实模型走查 8：以前记的是累计值，页头又把各次运行加起来，显示成 5,271.8k
+  const usageAtStart = await openSessionStore(ctx, sessionId)
+    .then((s) => s.getStats(BACKGROUND_CONTEXT))
+    .then((st) => ({ input: st.usage.input || 0, output: st.usage.output || 0 }))
+    .catch(() => ({ input: 0, output: 0 }));
   const runTimeoutMs = isEval
     ? (await evalCaseTimeoutSeconds(ctx.workspaceId).catch(() => EVAL_CASE_LIMIT_MINUTES.default * 60)) * 1000
     : (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
@@ -1338,8 +1344,8 @@ async function driveKumiRun(
 
         const session = await openSessionStore(ctx, sessionId);
         const stats = await session.getStats(BACKGROUND_CONTEXT);
-        inputTokens = stats.usage.input || 0;
-        outputTokens = stats.usage.output || 0;
+        inputTokens = Math.max(0, (stats.usage.input || 0) - usageAtStart.input);
+        outputTokens = Math.max(0, (stats.usage.output || 0) - usageAtStart.output);
       }
     } finally {
       clearTimeout(timeoutTimer);

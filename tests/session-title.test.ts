@@ -98,3 +98,13 @@ test("provisionalTitle / clipTitle：短的原样；超长在词组边界截断�
   assert.equal(clipTitle("Summarize the quarterly marketing report for the board", 32), "Summarize the quarterly…");
   assert.equal(clipTitle("一".repeat(40), 10), "一".repeat(9) + "…", "没有断开点时按字截断");
 });
+
+test("标题不丢字（走查 8：「从零搭建达人营销本体」变成「零搭建…」）：清洗不删开头的字；起标题不要随机性、提示词要求沿用原文的词", async () => {
+  const { titlePromptFor, TITLE_STREAM_OPTIONS } = await import("../server/engine/session-title.ts");
+  for (const raw of ["从零搭建达人营销本体", "「从零搭建达人营销本体」", "**从零搭建达人营销本体**", "标题：从零搭建达人营销本体。"]) assert.equal(sanitizeTitle(raw), "从零搭建达人营销本体");
+  assert.equal(TITLE_STREAM_OPTIONS.temperature, 0);
+  assert.equal(TITLE_STREAM_OPTIONS.maxTokens, 32);
+  assert.match(titlePromptFor("zh"), /沿用原文/);
+  assert.match(titlePromptFor("en"), /original wording/i);
+  assert.match(titlePromptFor("ja"), /原文/);
+});

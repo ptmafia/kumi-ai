@@ -505,5 +505,11 @@ const dict: Record<string, string> = {
   "已连接。": "Connected.",
   "凭据无效": "Invalid credentials",
   "换 Client ID 后，已保存的 Client Secret 会清空，要一起重新填写。": "Changing the Client ID clears the saved Client Secret, so enter both again.",
+  "回到本体": "Back to ontology",
+  "回到对话": "Back to conversation",
+  "回到刚才的页面": "Back to previous page",
+  "所有成员的 Agent 和应用都用这个账号调用这个集成。": "All members' Agents and apps call this integration with this account.",
+  "所有成员的 Agent 和应用都用这个账号读取数据（这个集成只读，不会改平台上的东西）。": "All members' Agents and apps read data with this account (this integration is read-only and never changes anything on the platform).",
+  "这个集成只读：生成令牌时给只读权限就够了。": " This integration is read-only: read-only permissions are enough when you create the token."
 };
 export default dict;

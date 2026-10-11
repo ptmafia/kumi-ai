@@ -140,7 +140,12 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
             ? "这次导入含个人信息：import_objects 的确认卡上有同意书，用户（工作空间所有者）确认即同意保存。Agent 只能看到打码后的值。"
             : zh("这次导入含个人信息：用户不是工作空间所有者，确认后会通知所有者（{owner}）同意，同意后自动导入。", { owner: p.pii.ownerName || "所有者" }),
         }
-      : null,
+      : p.pii.covered.length
+        ? {
+            columns: p.pii.covered.map((c) => ({ column: c.column, property: c.propertyTitle, level: c.level })),
+            note: "这些个人信息列所有者已经同意过保存（类型级同意或以前的导入），这次不用再同意，也不要再请用户同意。Agent 只能看到打码后的值。",
+          }
+        : null,
     importArgs: { file: args.file, type: p.type.name, mapping: p.mapping, ...(args.sheet ? { sheet: args.sheet } : {}) },
     next:
       p.problems.some((x) => x.blocking)

@@ -201,13 +201,12 @@ try {
     await allViewports("08-类型抽屉-达人-空-上传文件导入");
   });
 
-  await step("04 达人：含邮箱 → 同意书 → 勾选同意后导入；邮箱打码", async () => {
+  await step("04 达人：含邮箱 → 发布时已经同意过，不再问一遍、写明已同意 → 导入；邮箱打码", async () => {
     await page.locator("[data-ontology-type-import]").click();
     await page.locator("[data-ontology-import-input]").setInputFiles(KOLS);
-    await page.locator("[data-ontology-import-consent]").waitFor({ timeout: 15000 });
-    if (!(await page.locator("[data-ontology-import-submit]").isDisabled())) errors.push("[04] 没勾同意时导入按钮应不可用");
-    await allViewports("09-含个人信息-同意书");
-    await page.locator("[data-ontology-import-consent-check]").click();
+    await page.locator("[data-ontology-import-consent-covered]").waitFor({ timeout: 15000 });
+    if (await page.locator("[data-ontology-import-consent]").count()) errors.push("[04] 发布时已同意过邮箱，导入时不该再要同意（走查 8：同一列同意 3 次）");
+    await allViewports("09-含个人信息-已同意过");
     await page.locator("[data-ontology-import-submit]").click();
     await page.locator('[data-ontology-import-result="done"]').waitFor({ timeout: 20000 });
     await page.getByRole("button", { name: "完成" }).click();
@@ -222,7 +221,7 @@ try {
     await page.locator("[data-ontology-consents]").waitFor({ timeout: 10000 });
     await page.locator("[data-ontology-consents]").scrollIntoViewIfNeeded();
     // 「管理」里的一行：现状写「已同意保存 N 项」，点开看是哪些
-    if (!/已同意保存 2 项/.test(await page.locator("[data-ontology-consents]").innerText())) errors.push("[05] 管理里没写已同意几项");
+    if (!/已同意保存 1 项/.test(await page.locator("[data-ontology-consents]").innerText())) errors.push("[05] 管理里没写已同意几项（发布时同意过一次，导入没再问）");
     await page.locator("[data-ontology-consents] button[aria-expanded]").first().click();
     await allViewports("11-概览-个人信息与同意");
     await page.locator("[data-ontology-consent]").first().getByRole("button", { name: "撤回" }).click();

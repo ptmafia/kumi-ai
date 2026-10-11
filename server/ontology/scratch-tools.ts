@@ -15,6 +15,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { interpolate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { ONTO_NAME, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { proposedTypesOf } from "../../shared/ontology/structure-check.ts";
 import { growType, linkTargetFromTable, suggestPaging, type LinkTarget } from "../../shared/ontology/build/grow-type.ts";
 import { noteText, profileTable, storedProfile, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import type { Cell } from "../../shared/ontology/build/values.ts";
@@ -201,7 +202,7 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
     await writeBuildMeta(t.ctx, a.id, (d) => {
       const raw = (d.build as Record<string, unknown> | undefined) ?? {};
       const imports = [...scratchImportsOf(raw).filter((x) => x.type !== typeName), { type: typeName, title: p.title.trim(), file: p.file!, fileName: f.name, ...(sheet ? { sheet } : {}), mapping: g.mapping, at: Date.now(), sessionId: t.sessionId }].slice(-20);
-      return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(profileTable({ columns: f.columns, rows: f.rows }), `file:${f.name}`) as unknown as Record<string, unknown> } };
+      return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), imports, proposed: withProposed(raw, g.type) } }, profiles: { ...(d.profiles ?? {}), [`file:${f.name}`]: storedProfile(profileTable({ columns: f.columns, rows: f.rows }), `file:${f.name}`) as unknown as Record<string, unknown> } };
     });
     return resultOf(g, say, {
       file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
@@ -226,7 +227,10 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
   if (!s.count) fail(400, "「{action}」这次没有返回记录：换一个有数据的时间范围或参数再取样", { action: p.action! });
   const paging = suggestPaging(s.envelope ?? {}, s.inputKeys ?? [], p.input ?? {});
   const g = growType({ ...common, records: s.records ?? [], sourceLabel: `${s.integration.name} · ${s.action}`, origin: "source", source: { integration: s.integration.slug || s.integration.id, action: s.action, items: s.items, input: p.input ?? {}, page: paging.page } });
-  await writeBuildMeta(t.ctx, a.id, (d) => ({ profiles: { ...(d.profiles ?? {}), [s.profile.source]: s.profile as unknown as Record<string, unknown> } }));
+  await writeBuildMeta(t.ctx, a.id, (d) => {
+    const raw = (d.build as Record<string, unknown> | undefined) ?? {};
+    return { build: { ...raw, scratch: { ...((raw.scratch as Record<string, unknown>) ?? {}), proposed: withProposed(raw, g.type) } }, profiles: { ...(d.profiles ?? {}), [s.profile.source]: s.profile as unknown as Record<string, unknown> } };
+  });
   return resultOf(g, say, {
     source: {
       integration: s.integration.slug || s.integration.id,
@@ -244,6 +248,13 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       { why: say(paging.why) },
     ),
   });
+}
+
+/** 记下这次提议的类型（最多 20 个，按类型名覆盖）：模型改写 changes 丢了 titleProperty 等字段时，save_ontology 按它补全 */
+function withProposed(raw: Record<string, unknown>, type: ObjectTypeDef): Record<string, ObjectTypeDef> {
+  const prev = proposedTypesOf(raw);
+  delete prev[type.name];
+  return Object.fromEntries([...Object.entries(prev), [type.name, type] as const].slice(-20));
 }
 
 function resultOf(g: ReturnType<typeof growType>, say: (n: BuildNote) => string, extra: Record<string, unknown>) {
@@ -270,6 +281,15 @@ function resultOf(g: ReturnType<typeof growType>, say: (n: BuildNote) => string,
     notes: g.notes.map(say),
     personalInfo: g.properties.filter((x) => x.pii).map((x) => ({ column: x.column, property: x.property, level: x.pii })),
     changes: g.changes,
+    ...(g.links.some((l) => l.link)
+      ? {
+          dimensionsHint: zh("给「{title}」定指标时，维度除了关系那头的属性（例如 {examples}），也加上关系那头的类型本身（{types}）：这样才能按单个对象拆，回答「哪个达人最贵」这类问题。", {
+            title: t.title,
+            examples: g.links.filter((l) => l.link).map((l) => `${l.to}.platform`).join("、"),
+            types: g.links.filter((l) => l.link).map((l) => `"${l.to}"`).join("、"),
+          }),
+        }
+      : {}),
     ...extra,
   };
 }

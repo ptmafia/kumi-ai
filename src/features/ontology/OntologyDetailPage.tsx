@@ -25,6 +25,7 @@ import { notifyDataChanged } from "./importModel";
 import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
 import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
+import { dataModeOf } from "./contentModel";
 import { OntologySettingsDrawer } from "./OntologySettingsDrawer";
 import { PublishDialog } from "./PublishDialog";
 import { TemplateDialog } from "./TemplateDialog";
@@ -57,6 +58,7 @@ export function OntologyDetailPage({
   type,
   oid,
   settings,
+  start,
   data,
 }: {
   ontologyRef: string;
@@ -65,6 +67,8 @@ export function OntologyDetailPage({
   oid?: string;
   /** 打开本体设置（共享核心；值是要定位的设置项） */
   settings?: string;
+  /** 打开「用营销起步模板开始」（从集成抽屉「回到本体」回来时；打开后从地址里去掉） */
+  start?: true;
   data: Bootstrap;
 }) {
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
@@ -88,6 +92,11 @@ export function OntologyDetailPage({
     load();
     api<Person[]>("/workspace/people").then(setPeople, () => setPeople([]));
   }, [load]);
+  useEffect(() => {
+    if (!start) return;
+    setPending("start");
+    replaceRoute({ name: "ontologyCore" });
+  }, [start]);
   const layer = detail?.data.layer;
   // 资产库、通知按 id 打开的是核心：换成 #/ontology/core
   useEffect(() => {
@@ -191,6 +200,7 @@ export function OntologyDetailPage({
                 {t("本体总览")}
               </Button>
               <StatusLine
+                mode={dataModeOf(detail.data.draft, core)}
                 v={detail.data.v}
                 dirty={status.dirty}
                 empty={status.empty}
@@ -233,8 +243,8 @@ export function OntologyDetailPage({
                     <History />
                     {t("版本历史")}
                   </DropdownMenuItem>
-                  {detail.canEdit && isCore && (
-                    <DropdownMenuItem onSelect={() => setPending("start")}>
+                  {detail.canEdit && (
+                    <DropdownMenuItem onSelect={() => setPending("start")} data-ontology-menu-template>
                       <Sparkles />
                       {t("从模板开始")}
                     </DropdownMenuItem>
@@ -397,6 +407,8 @@ export function OntologyDetailPage({
         <TemplateDialog
           onClose={() => setPending(null)}
           onStarted={(r) => {
+            // 模板放进的是共享核心（场景里打开时起步后去共享核心看结果）
+            if (!isCore) return go({ name: "ontologyCore" });
             setDetail(r.detail);
             if (tab !== "overview") setTab("overview");
           }}

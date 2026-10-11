@@ -25,6 +25,7 @@ import { joinList, locale, t } from "@/lib/i18n";
 import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
+import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
@@ -248,6 +249,12 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (m.role === "custom") {
       const r = m.data?.customType === REVIEW_RESULT_TYPE ? stripReviewResultBlock(m.content || textOf(m)).result : undefined;
       if (r) current().items.push({ type: "review_result", id: m.id, result: r });
+      // 自动规则写进会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象可以撤回
+      if (m.data?.customType === RULE_NOTE_TYPE) {
+        const d = (m.data?.details ?? {}) as Partial<RuleNoteDetails>;
+        const text = (m.content || textOf(m)).trim();
+        if (text) current().items.push({ type: "rule_note", id: m.id, text, ruleId: String(d.ruleId ?? ""), runId: String(d.runId ?? ""), ...(Array.isArray(d.undo) && d.undo.length ? { undo: d.undo } : {}) });
+      }
       continue;
     }
     const t = current();

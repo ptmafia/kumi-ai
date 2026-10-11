@@ -10,7 +10,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> } };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean } };
   createdAt: number;
   read: boolean;
 };
@@ -77,10 +77,12 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 自动规则的提醒（本体 P1 N5）：「ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B」；最多列 3 个名字，其余写「等」
       const title = n.data.title || name;
       const items = (n.data.items ?? []).map((x) => x.title).filter(Boolean);
-      if (!items.length) return t("自动规则「{title}」有新的提醒", { title });
+      const did = ruleResponseText(n.data.response);
+      if (!items.length) return [t("自动规则「{title}」有新的提醒", { title }), ...did].join(" · ");
       const shown = items.slice(0, 3).join(t("、"));
       const names = count > 3 ? t("{names} 等", { names: shown }) : shown;
-      return n.data.typeTitle ? t("{title} · {n} 个{type}：{names}", { title, n: count || items.length, type: n.data.typeTitle, names }) : t("{title}：{names}", { title, names });
+      const head = n.data.typeTitle ? t("{title} · {n} 个{type}：{names}", { title, n: count || items.length, type: n.data.typeTitle, names }) : t("{title}：{names}", { title, names });
+      return [head, ...did].join(" · ");
     }
     case "ontology_rule_paused": {
       // 自动规则暂停了（P1 N5）：note 是原因的句子；到期提醒 reason = "expiring"（N6）
@@ -102,6 +104,18 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
   }
+}
+
+/** 自动规则这次除了通知还做了什么（P1 N6）：「建议暂停 2 个 · 去确认」「已自动暂停 2 个」「已请 Agent 分析」；准备的过期了写「已过期，没有执行」 */
+function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
+  if (!r) return [];
+  const out: string[] = [];
+  const action = r.action ?? "";
+  if (r.done) out.push(t("已自动执行 {n} 个「{action}」", { n: r.done, action }));
+  if (r.prepared) out.push(r.expired ? t("准备的动作已过期，没有执行") : t("准备了 {n} 个「{action}」，去确认", { n: r.prepared, action }));
+  if (r.review) out.push(t("已提交 {n} 个评审", { n: r.review }));
+  if (r.analysis) out.push(t("已请 Agent 分析"));
+  return out;
 }
 
 /** 点开去哪：有资产且还在的去资产；离职交接没有单个资产，去资产库「我的」；成为所有者去成员页，其余角色变化没有去处 */

@@ -35,7 +35,7 @@ import { AgentByline, AssistantText, UserMessage } from "./Messages";
 import { EndedStatus, LiveStatus, ReasoningLine } from "./RunStatus";
 import { CardPlaceholder } from "../cards/CardPlaceholder";
 import type { RunActivity } from "./runActivity";
-import { InterruptedItem, NoticeLine, ReconnectingLine, RunErrorItem } from "./Notices";
+import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
@@ -97,6 +97,8 @@ export type TranscriptData = {
   /** 审批卡的来源、标题里的工具名、超时（I1：来源按 agentId 判断） */
   approvalView: (a: PendingApproval) => ApprovalView;
   onDecide: (a: PendingApproval, d: ApprovalDecision) => Promise<void>;
+  /** 自动规则会话里「撤回」一次自动执行（本体 P1 N6）；undefined：不给按钮（查看者、已归档） */
+  onUndoRule?: (ruleId: string, runId: string, objectId: string) => Promise<void>;
   /** 用同一段输入重新发起一次运行；只挂在最后一轮的运行错误上。undefined：不能重试 */
   onRetry?: () => void;
   /** 事件连接中断后重新连接 */
@@ -164,6 +166,7 @@ export function rawTextOf(i: TurnItem): string {
       return i.markdown;
     case "notice":
     case "interrupted":
+    case "rule_note":
       return i.text;
     case "error":
       return i.message;
@@ -215,6 +218,7 @@ type TurnCallbacks = {
   continueRun: () => void;
   retryConnected: (integrationName: string) => void;
   retryPublish: () => void;
+  undoRule?: (ruleId: string, runId: string, objectId: string) => Promise<void>;
   saveMessage?: (entryId: string, name?: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
   cardAction?: (stepId: string, actionId: string, state: CardActionState) => Promise<boolean>;
@@ -427,6 +431,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         );
       case "review_result":
         return <ReviewResultCard key={i.id} result={i.result} />;
+      case "rule_note":
+        return <RuleNoteItem key={i.id} text={i.text} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":
         return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
       case "interrupted":
@@ -519,6 +525,7 @@ export function Transcript(p: TranscriptProps) {
       continueRun: () => latest.current.onContinue?.(),
       retryConnected: (name) => latest.current.onRetryConnected?.(name),
       retryPublish: () => latest.current.onRetryPublish?.(),
+      undoRule: p.onUndoRule ? (ruleId, runId, oid) => latest.current.onUndoRule?.(ruleId, runId, oid) ?? Promise.resolve() : undefined,
       saveMessage: p.onSaveMessage ? (id, name) => latest.current.onSaveMessage?.(id, name) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
       answer: p.onAnswer ? (actionId, body) => latest.current.onAnswer?.(actionId, body) ?? Promise.resolve({ ok: false } as AnswerOutcome) : undefined,

@@ -223,13 +223,14 @@ export function ApprovalCard({
                 {t("撤销修改")}
               </Button>
             )}
-            {approval.tool && !retry && canAutoApprove && !changed && (
+            {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
+            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动允许「{name}」", { name })}
               </label>
             )}
-            <span className="ml-auto text-caption text-ink-3">{timeoutText(timeoutSeconds)}</span>
+            <span className="ml-auto text-caption text-ink-3">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
               {busy === "deny" && <Spinner label={t("处理中…")} />}
               {t("拒绝")}

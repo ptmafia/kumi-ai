@@ -3,10 +3,9 @@
 // 可以改的只有 params 下的简单属性（JSON Pointer /params/<名字>）；改了以后执行时重新检查（actions.ts planAction）。
 // 文案：属性名、约束说明、动作名是本体作者写的内容，原样给；界面上的框架文字由前端翻译（src/features/cards/PreviewPanel.tsx）。
 import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
-import { interpolate } from "../../shared/i18n/index.ts";
 import type { Context } from "../store";
 import { integrationPreview } from "../engine/cards/preview";
-import type { OntologyActionPreviewData, PreviewView } from "../../shared/cards/types.ts";
+import type { OntologyActionPreviewData, OntologyActionWarning, PreviewView } from "../../shared/cards/types.ts";
 import type { ActionIssue, ActionPlan, RuntimeAction } from "./actions.ts";
 import type { CatType } from "./catalog.ts";
 
@@ -14,7 +13,11 @@ import type { CatType } from "./catalog.ts";
 export type OntologyActionPreview = OntologyActionPreviewData;
 
 const SCALAR = new Set(["string", "number", "integer", "boolean"]);
-const issueText = (i: ActionIssue) => interpolate(i.message, i.params);
+/** 确认卡上的提醒：约束的说明是本体作者写的（author，原样显示）；Kumi 自己的提醒给源文案 + 参数，前端按界面语言翻译 */
+const warningOf = (i: ActionIssue): OntologyActionWarning => {
+  const params = i.params ? Object.fromEntries(Object.entries(i.params).filter(([, v]) => typeof v === "string" || typeof v === "number")) as Record<string, string | number> : undefined;
+  return { message: i.message, ...(params && Object.keys(params).length ? { params } : {}), ...(i.constraint ? { author: true } : {}) };
+};
 const cell = (v: unknown): number | string | null => (v === null || v === undefined ? null : typeof v === "number" || typeof v === "string" ? v : typeof v === "boolean" ? String(v) : JSON.stringify(v));
 
 /** 参数里能在确认卡上改的：params 下的简单属性 */
@@ -42,7 +45,7 @@ export function actionPreview(a: RuntimeAction, plan: ActionPlan, schema: Record
     ...(plan.action.link ? { link: plan.action.link } : {}),
     linksAdded: plan.linksAdded.map((p) => ({ oid: p.oid, title: p.title })),
     linksRemoved: plan.linksRemoved.map((p) => ({ oid: p.oid, title: p.title })),
-    warnings: plan.warnings.map(issueText),
+    warnings: plan.warnings.map(warningOf),
     ...(plan.forcedNote ? { forcedNote: plan.forcedNote } : {}),
   };
   return {

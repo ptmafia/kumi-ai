@@ -234,6 +234,9 @@ export type AppPublishPreviewData = {
 /** 给 Agent 打开本体动作（enable_ontology_action）确认卡的数据：「给『投放分析』打开『暂停广告活动』」 */
 export type OntologyEnableActionData = { agentName: string; actionTitle: string; action: string };
 
+/** 本体动作确认卡上的一条提醒（见 OntologyActionPreviewData.warnings） */
+export type OntologyActionWarning = { message: string; params?: Record<string, string | number>; author?: boolean };
+
 /** 本体动作（onto_*）确认卡的 data.ontologyAction（server/ontology/action-preview.ts 生成，src/features/cards/PreviewPanel.tsx 渲染） */
 export type OntologyActionPreviewData = {
   name: string;
@@ -244,8 +247,11 @@ export type OntologyActionPreviewData = {
   link?: { name: string; title: string };
   linksAdded: { oid: string; title: string }[];
   linksRemoved: { oid: string; title: string }[];
-  /** 违反的 warn 约束（已插值的说明，本体作者写的） */
-  warnings: string[];
+  /**
+   * 提醒：author = 违反的 warn 约束（本体作者写的说明，界面原样插值显示）；
+   * 其余是 Kumi 自己的提醒（10 分钟内结果不明、上次被拒……）：message 是源文案、params 插值，前端按界面语言翻译
+   */
+  warnings: OntologyActionWarning[];
   /** approval.when 为真：必须由人确认的原因（本体作者写的） */
   forcedNote?: string;
   /** 集成动作（P1 N3）：经哪个集成改哪个平台；确认卡写「会改 Meta 里的设置」，每次都要人确认 */

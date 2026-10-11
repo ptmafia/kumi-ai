@@ -1,7 +1,7 @@
 import { useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, CircleSlash, Plug, ShieldAlert } from "lucide-react";
 import type { CardActionState } from "../../../shared/card-action";
-import type { OntologyActionPreviewData, PreviewComponent, PreviewView } from "../../../shared/cards/types";
+import type { OntologyActionPreviewData, OntologyActionWarning, PreviewComponent, PreviewView } from "../../../shared/cards/types";
 import { ReviewPreview } from "../reviews/ReviewPreview";
 import { previewCard } from "../../../shared/cards/preview";
 import { getPointer, setPointer } from "../../../shared/cards/values";
@@ -12,6 +12,7 @@ import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { joinList, locale, t } from "@/lib/i18n";
+import { interpolate } from "../../../shared/i18n/index.ts";
 import { integrationActionSentence, preconditionSentence, type PropLite } from "../../../shared/ontology/action-readable.ts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ImportApprovalNotes, type ImportApprovalData } from "@/features/ontology/ImportApprovalNotes";
@@ -180,6 +181,12 @@ export function choicesAt(schema: unknown, ptr: string): { value: string; title:
 }
 
 /** 本体动作的确认卡：要关联 / 解除的对象、违反的提醒类约束、必须确认的原因（动作名、对象在确认卡标题里） */
+/** 确认卡上的一条提醒：约束的说明是本体作者写的，原样插值；Kumi 自己的提醒按界面语言翻译（旧数据是拼好的文字） */
+export function actionWarningText(w: OntologyActionWarning | string): string {
+  if (typeof w === "string") return w;
+  return w.author ? interpolate(w.message, w.params) : t(w.message, w.params);
+}
+
 function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
   const names = (list: { oid: string; title: string }[]) => joinList(list.map((x) => `「${x.title}」`));
   const link = a.link?.title ?? "";
@@ -221,10 +228,10 @@ function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
       {a.op === "delete" && a.object && <p className="m-0 text-ui break-words text-ink-2">{t("删除{type}「{title}」，它的关系一起解除", { type: a.typeTitle, title: a.object.title })}</p>}
       {a.warnings.length > 0 && (
         <ul aria-label={t("违反的提醒类约束")} className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {a.warnings.map((w) => (
-            <li key={w} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
+          {a.warnings.map((w, i) => (
+            <li key={i} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
               <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              {t("提醒：{message}", { message: w })}
+              {t("提醒：{message}", { message: actionWarningText(w) })}
             </li>
           ))}
         </ul>

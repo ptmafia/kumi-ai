@@ -198,6 +198,10 @@ test("超时：结果不明，只调了一次、不重试；10 分钟内再计�
   const w = again.warnings.find((x) => x.code === "recent_unknown");
   assert.ok(w, JSON.stringify(again.warnings));
   assert.equal(w!.params!.platform, "Meta");
+  // 确认卡上的提醒是结构化的（源文案 + 参数，前端按界面语言翻译），不是服务端拼好的中文
+  const { actionPreview } = await import("../server/ontology/action-preview.ts");
+  const shown = (actionPreview(pause, again, {}).data.ontologyAction as any).warnings;
+  assert.deepEqual(shown, [{ message: w!.message, params: { title: "双11 Meta m3", platform: "Meta" } }]);
   // 平台 5xx
   fake.reset();
   const g = await planAction(ctx, rt, pause, { object: googleOid("g3") });

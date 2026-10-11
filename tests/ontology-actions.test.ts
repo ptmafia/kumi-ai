@@ -216,7 +216,8 @@ test("approval.when 为真：免确认名单不放行，确认卡写 note 与 wa
   assert.equal(w.status, "awaiting_approval", "强制确认：名单不放行");
   const p = w.actions[0].preview;
   assert.equal(p.data.ontologyAction.forcedNote, "预算超过 1 万，必须由你确认");
-  assert.deepEqual(p.data.ontologyAction.warnings, ["预算超过 8000，记得报备"]);
+  // 约束的提醒是本体作者写的（author）：界面原样显示；Kumi 自己的提醒是源文案 + 参数，界面翻译
+  assert.deepEqual(p.data.ontologyAction.warnings, [{ message: "预算超过 8000，记得报备", author: true }]);
   assert.deepEqual(p.data.rows, [{ label: "预算", before: 6000, after: 20000 }]);
   assert.deepEqual(p.data.rowParams, { "0": "/params/amount" });
   await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true });

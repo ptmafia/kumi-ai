@@ -1,6 +1,8 @@
 // 系统提示词里的本体摘要（设计 §4.2；计划 M1-7、§0 第 16 条）：放在「## 运行约束」之后、技能目录之前。
 // - 内容确定：按名字排序，不带时间、实例数、「数据截至」（这些会变，会打破提示缓存；describe_ontology 给）。
-// - 预算 ≤ 3,000 tokens（按字符估算：汉字 / 假名每个约 1 个，其他约 4 个字符 1 个）；超了按「指标 → 类型 → 关系 → 说明」的顺序降级成只列名字。
+// - 预算 ≤ 3,000 tokens（按字符估算：汉字 / 假名每个约 1 个，其他约 4 个字符 1 个）；超了按「指标 → 类型 → 关系 → 说明」的顺序降级成只列名字；
+//   只列名字还超（大本体，例如 100 个类型、300 个指标）就按「关系 → 指标 → 分群 → 类型」截短名单，写明「另有 N 个」，用 describe_ontology 的 q 查。
+//   属性从不进摘要（按需加载：describe_ontology 带 type 才看）。
 // - 框架文字按运行者的界面语言写（msg 源文案 + 词典），本体里的名字、说明是用户写的原文。
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { perspectiveLabel } from "../../shared/ontology/labels.ts";
@@ -126,18 +128,21 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
 
   const attrs = [rt.core ? `core="v${rt.core.v}"` : "", rt.scenarios.length ? `scenarios="${rt.scenarios.map((s) => `${s.slug}@${s.v}`).join(",")}"` : ""].filter(Boolean).join(" ");
   const title = (s: string) => `## ${tr(s)}`;
+  const cap = { links: Infinity, metrics: Infinity, segments: Infinity, types: Infinity };
   const build = (deg: { metrics: boolean; types: boolean; links: boolean; guidance: boolean }) => {
     const out: string[] = [`<ontology${attrs ? " " + attrs : ""}>`, ...head];
     if (Object.values(deg).some(Boolean)) out.push(tr(msg("（本体较大，部分内容只列名字，详细用 describe_ontology 查）")));
-    const sec = (name: string, s: Section, short: boolean) => {
+    const sec = (name: string, s: Section, short: boolean, limit: number) => {
       if (!s.full.length) return;
       out.push(title(name));
-      out.push(...(short ? [list(s.names)] : s.full));
+      if (!short) return void out.push(...s.full);
+      const more = s.names.length - limit;
+      out.push(more > 0 ? list(s.names.slice(0, limit)) + " " + tr(msg("……另有 {n} 个，用 describe_ontology 带 q 按关键词查"), { n: more }) : list(s.names));
     };
-    sec(msg("ontology-summary::对象类型"), types, deg.types);
-    sec(msg("ontology-summary::关系"), links, deg.links);
-    sec(msg("ontology-summary::指标"), metrics, deg.metrics);
-    sec(msg("ontology-summary::分群"), segments, deg.metrics);
+    sec(msg("ontology-summary::对象类型"), types, deg.types, cap.types);
+    sec(msg("ontology-summary::关系"), links, deg.links, cap.links);
+    sec(msg("ontology-summary::指标"), metrics, deg.metrics, cap.metrics);
+    sec(msg("ontology-summary::分群"), segments, deg.metrics, cap.segments);
     if (guidance.full.length || attachedLine) {
       out.push(title(msg("ontology-summary::说明")));
       if (guidance.full.length) out.push(...(deg.guidance ? [list(guidance.names)] : guidance.full));
@@ -153,6 +158,14 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     if (estimateTokens(text) <= budget) break;
     deg[k] = true;
     text = build(deg);
+  }
+  // 只列名字还超：截短名单（每次减半，最少留 10 个）
+  const sizes = { links: links.names.length, metrics: metrics.names.length, segments: segments.names.length, types: types.names.length };
+  for (const k of ["links", "metrics", "segments", "types"] as const) {
+    while (estimateTokens(text) > budget && Math.min(cap[k], sizes[k]) > 10) {
+      cap[k] = Math.max(10, Math.floor(Math.min(cap[k], sizes[k]) / 2));
+      text = build(deg);
+    }
   }
   return text;
 }

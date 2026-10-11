@@ -76,16 +76,25 @@ export type AssetContent =
 export type OntologyPeriod = "today" | "yesterday" | "last_7_days" | "last_14_days" | "last_30_days" | "last_90_days" | "this_week" | "last_week" | "this_month" | "last_month" | { from: string; to: string };
 /** 出处：指标名、口径版本、模式（live 实时 / stored 人工维护）、数据截至、只算的分群 */
 export type OntologyProvenance = { title?: string; perspective?: "ours" | "platform"; version?: number; scope?: string; mode: "live" | "stored"; asOf?: number; fetchedAt?: number; platforms?: string[]; segment?: { name?: string; title: string; v: number }; [k: string]: unknown };
+/**
+ * describe() 不带参数的概览：只用来检查本体能不能用（available / reason），不要每次打开应用都调。
+ * 条目少时每条是名字 + 一句话（detail: "summary"）；本体大时只有名字与每类数量（detail: "names"），q 按关键词筛、page 翻页。
+ * 属性、口径、可按的维度要带 type / metric 看（构建时用 describe_ontology 工具看好，写进代码）。
+ */
 export type OntologySummary = {
   /** false：本体没发布、被删或改了标识，reason 写原因（界面显示空状态） */
   available: boolean;
   reason?: string;
-  ontology: { core?: { id: string; title: string; v: number }; scenarios: { id: string; slug: string; title: string; v: number }[]; timezone?: string; currency?: string };
-  types: { name: string; title: string; mode: "live" | "stored"; synonyms?: string[]; description?: string; count?: number }[];
-  links: { name: string; title: string; from: string; to: string }[];
-  metrics: { name: string; title: string; version: number; perspective: "ours" | "platform"; dimensions?: string[]; available: boolean; reason?: string }[];
-  actions: { name: string; title: string }[];
-  segments?: { name: string; title: string; on: string; description: string; available?: false }[];
+  ontology: { core?: { id: string; title: string; v: number; summary?: string }; scenarios: { id: string; slug: string; title: string; v: number; summary?: string }[]; timezone?: string; currency?: string };
+  detail?: "summary" | "names";
+  counts?: { types: number; links: number; metrics: number; segments: number; actions: number };
+  page?: number;
+  pages?: number;
+  types: { name: string; title: string; mode?: "live" | "stored"; summary?: string; count?: number }[];
+  links: { name: string; title: string; from?: string; to?: string }[];
+  metrics: { name: string; title: string; version?: number; summary?: string; available?: false }[];
+  actions: { name: string; title: string; summary?: string }[];
+  segments?: { name: string; title: string; on?: string; summary?: string; available?: false }[];
 };
 export type OntologyQuery = { where?: Record<string, Condition>; segment?: string; /** 只要我负责的（类型配了负责人时） */ mine?: boolean; period?: OntologyPeriod; sort?: string; /** 1–200 */ limit?: number; cursor?: string | null; include?: { link: string; limit?: number }[]; select?: string[] };
 export type OntologyQueryResult = { type: string; typeTitle: string; rows: (Record<string, unknown> & { _oid: string; owner?: string | null; ownerName?: string | null })[]; nextCursor: string | null; mode: "live" | "stored"; asOf?: number; fetchedAt?: number; total?: number; truncated?: boolean; segment?: { name: string; title: string; v: number; count: number }; provenance: OntologyProvenance; source: string };
@@ -190,7 +199,8 @@ export type Kumi = {
    */
   ontology: {
     /** 能用的类型、属性、关系、指标、分群、动作；带 type / metric / link / action 之一看那一项的细节 */
-    describe(q?: { type?: string; metric?: string; link?: string; action?: string }): Promise<OntologySummary>;
+    /** 只在需要时调（可用性检查、报 ontology_unavailable 后拿原因）；带 type / metric / link / action 看那一项的细节；q 按关键词筛、page 翻页 */
+    describe(q?: { type?: string; metric?: string; link?: string; action?: string; q?: string; page?: number }): Promise<OntologySummary>;
     query(type: string, q?: OntologyQuery): Promise<OntologyQueryResult>;
     metric(name: string, q: OntologyMetricQuery): Promise<OntologyMetricResult>;
     resolve(text: string, q?: { type?: string; limit?: number }): Promise<OntologyCandidate[]>;

@@ -150,7 +150,7 @@ const where = z.record(z.string(), z.unknown());
 const period = z.union([z.string().max(40), z.object({ from: z.string().max(20), to: z.string().max(20) }).strict()]);
 const name = z.string().min(1).max(120);
 
-const describeArgs = z.object({ type: name.optional(), metric: name.optional(), link: name.optional(), action: name.optional() }).strict();
+const describeArgs = z.object({ type: name.optional(), metric: name.optional(), link: name.optional(), action: name.optional(), q: z.string().max(80).optional(), page: z.number().int().min(1).max(50).optional() }).strict();
 const queryArgs = z
   .object({
     type: name,
@@ -346,6 +346,8 @@ const builderDescribeParams = Type.Object({
   metric: Type.Optional(Type.String({ description: "指标名（看口径、可按的维度、能不能算）" })),
   link: Type.Optional(Type.String({ description: "关系名" })),
   action: Type.Optional(Type.String({ description: "动作名（看参数）" })),
+  q: Type.Optional(Type.String({ maxLength: 80, description: "不带 type / metric / link / action 时按关键词筛概览（名字、标题、同义词、说明）" })),
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, description: "概览只列名字时翻第几页" })),
 });
 
 /**
@@ -370,12 +372,13 @@ export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: Ontolo
     name,
     label: ONTOLOGY_TOOL_LABELS.describe_ontology,
     description:
-      "读工作空间里已发布的本体（做应用用）：不带参数是概览（本体标识、类型、关系、指标、分群、动作）；带 type / metric / link / action 之一看那一项的细节。" +
+      "读工作空间里已发布的本体（做应用用）：不带参数是概览（本体标识，类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的细节。" +
+      "构建时在这里把要用的名字定好写进代码；应用运行时不要每次打开都调 kumi.ontology.describe()，直接取数，取数报 ontology_unavailable 时再用 describe() 拿原因做空状态。" +
       "应用里用 kumi.ontology 取数（见 app-creator 的 references/ontology.md）：kumi-app.json 的 ontology.use 写本体标识（核心是 core），" +
       "数字一律用 kumi.ontology.metric 算、不要在前端自己加减乘除，显示数字的地方必须显示 kumi.ontology.sourceLabel(result)。",
     parameters: builderDescribeParams,
     executionMode: "sequential",
-    async execute(_id: string, params: { type?: string; metric?: string; link?: string; action?: string }, _u: unknown, toolContext: ToolContext, _inv: unknown, context: never) {
+    async execute(_id: string, params: { type?: string; metric?: string; link?: string; action?: string; q?: string; page?: number }, _u: unknown, toolContext: ToolContext, _inv: unknown, context: never) {
       await kit.check(toolContext, context);
       const out = (await ontologyReadApi(toolContext.ctx, rt).describe(params)) as Record<string, unknown>;
       const overview = !params.type && !params.metric && !params.link && !params.action;

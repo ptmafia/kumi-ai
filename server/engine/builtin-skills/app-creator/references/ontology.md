@@ -21,9 +21,10 @@
 
 ## 2. 先看有什么
 
-动手前用 `describe_ontology` 工具（你在构建应用时就有）看工作空间里已发布的本体：类型、属性、关系、指标（能按哪些维度分组）、分群、动作，以及每个本体的**标识**（核心是 `core`，场景是自己的标识，例如 `promo`）。
+**构建时**用 `describe_ontology` 工具（你在构建应用时就有）看工作空间里已发布的本体，把要用的名字定下来写进代码；**应用运行时不再读本体定义**——像技能一样，目录常驻、细节按需。
 
-- 不带参数是概览；带 `type` / `metric` / `action` 看那一项的细节（属性、口径、可按的维度、动作的参数）。
+- 不带参数是概览：本体**标识**（核心是 `core`，场景是自己的标识，例如 `promo`），类型、关系、指标、分群、动作的名字和一句话。本体大时概览只列名字和每类数量：用 `q` 按关键词筛（「ROAS」「营销活动」），`page` 翻页。
+- 带 `type` / `metric` / `action` 看那一项的细节（属性、口径、可按的维度、动作的参数）。只看要用的那几项。
 - 记下要用的：本体标识、类型名、指标名、分群名、动作名。名字只用 describe 里出现过的，不要猜。
 - 场景里的指标、分群、动作名带前缀（`promo.roas`）；场景复用的核心指标不带。
 - 需要的指标或动作本体里没有：告诉用户「本体里还没有『复购率』」，请他在本体助手里加上，不要在应用里自己算一个替代。
@@ -56,9 +57,7 @@
 import { kumi, KumiError } from "./kumi-sdk.js";
 await kumi!.ready();
 
-const info = await kumi!.ontology.describe();                       // 能用的类型、指标、分群、动作（按授权裁剪）
-if (!info.available) showEmpty(info.reason);                          // 本体没发布 / 被删：显示原因
-
+// 名字在构建时用 describe_ontology 定好，直接取数；不要每次打开都调 describe()
 const list = await kumi!.ontology.query("marketing_initiative", {    // 对象明细
   where: { status: "进行中" }, sort: "-start_date", limit: 50, mine: true,
 });
@@ -79,6 +78,7 @@ caption.textContent = kumi!.ontology.sourceLabel(roas);              // 出处�
 - `metric(name, q)`：`period` 必填（`today`、`yesterday`、`last_7_days`、`last_14_days`、`last_30_days`、`last_90_days`、`this_week`、`last_week`、`this_month`、`last_month` 或 `{ from, to }`）；`groupBy` 只能用指标「可按」里的维度（describe 里的 `dimensions`）；按时间分组写 `groupBy: ["date"]` + `grain: "day" | "week" | "month"`；`filters` 按维度筛（`{ marketing_initiative: "<_oid>" }`）；`compare: "previous_period"` 每行带 `previous` 与 `change`。
 - 结果里的对象（`group` 里的维度）是 `{ id, title }`：显示 `title`，要跳转或再查用 `id`（就是 `_oid`）。
 - 个人信息（邮箱、电话、地址）在结果里已经打码，应用拿不到原值，也不能按它们的部分值筛选。
+- `describe()`：**只用来检查本体能不能用**，不要在每次打开时调。取数报 `ontology_unavailable`（409）时再调它，拿 `available: false` 的 `reason` 做空状态。不带参数时只返回名字和一句话（本体大时只有名字与每类数量）；属性、口径、可按的维度在构建时用 `describe_ontology` 看好，不要在运行时读。
 
 ## 5. 按分群与「我负责的」筛选
 
@@ -129,7 +129,7 @@ try {
 
 | 情况 | 返回 | 界面怎么做 |
 |---|---|---|
-| 本体还没发布、被删、改了标识 | `describe()` → `{ available: false, reason }`；其他调用 409 `ontology_unavailable` | 空状态写 `reason`，加一句「请在 Kumi 的本体里发布后再打开」 |
+| 本体还没发布、被删、改了标识 | 取数 409 `ontology_unavailable`；这时调 `describe()` → `{ available: false, reason }` | 空状态写 `reason`，加一句「请在 Kumi 的本体里发布后再打开」 |
 | 使用者还不能查看声明的本体 | 403 `ontology_forbidden`（「你还不能查看本体「…」，请找它的负责人」） | 整页显示 message，不要显示空表格 |
 | 使用者撤销了授权 | 403 `permission_denied` | 提示到应用的权限里重新授权 |
 | 类型 / 指标名写错 | 400 `unknown_type` / `unknown_metric` | 代码 bug：用 describe 里的名字 |
@@ -180,9 +180,16 @@ const PERIOD = { from: weeksAgo(8), to: today() };
 
 async function init() {
   await kumi!.ready();
-  const info = await kumi!.ontology.describe();
-  if (!info.available) return showEmpty(info.reason!);
+  // 不先调 describe()：名字在构建时定好了，直接取数；本体不能用时各区块会报 ontology_unavailable
   await Promise.all([loadTotals(), loadTrend()]);
+}
+
+/** 本体没发布 / 被删：这时才调 describe() 拿原因，整页显示空状态 */
+async function unavailable(e: unknown): Promise<boolean> {
+  if (!(e instanceof KumiError && e.code === "ontology_unavailable")) return false;
+  const info = await kumi!.ontology.describe();
+  showEmpty(info.reason ?? (e as Error).message);
+  return true;
 }
 
 async function loadTotals() {
@@ -194,7 +201,7 @@ async function loadTotals() {
     renderKpi("#roas", roas.total.value, kumi!.ontology.sourceLabel(roas), roas.truncated);
     renderKpi("#spend", spend.total.value, kumi!.ontology.sourceLabel(spend), spend.truncated, spend.totals);
   } catch (e) {
-    renderBlockError("#totals", (e as Error).message);
+    if (!(await unavailable(e))) renderBlockError("#totals", (e as Error).message);
   }
 }
 
@@ -213,6 +220,7 @@ async function loadTrend() {
     renderLines([...series.values()]);
     document.querySelector("#trend-source")!.textContent = kumi!.ontology.sourceLabel(r);   // 必须显示出处
   } catch (e) {
+    if (await unavailable(e)) return;
     if (e instanceof KumiError && e.code === "integration_not_connected") renderBlockError("#trend", "请先在 Kumi 的「连接与能力 → 系统集成」里连接广告账号");
     else renderBlockError("#trend", (e as Error).message);
   }

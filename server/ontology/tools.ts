@@ -16,6 +16,8 @@ import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
 import { loadRuntime, type OntologyRuntime, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { firstSentence } from "./summary.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { computeMetric, findMetric, type MetricResult } from "./metrics.ts";
@@ -270,6 +272,8 @@ const describeParams = Type.Object({
   metric: Type.Optional(Type.String({ description: "指标名（看完整口径、度量、可按的维度、版本、能不能算）" })),
   link: Type.Optional(Type.String({ description: "关系名" })),
   action: Type.Optional(Type.String({ description: "动作名" })),
+  q: Type.Optional(Type.String({ maxLength: 80, description: "不带 type / metric / link / action 时按关键词筛概览（名字、标题、同义词、说明）" })),
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, description: "概览只列名字时翻第几页" })),
 });
 const resolveParams = Type.Object({
   text: Type.String({ description: "用户说的叫法，例如「双 11」「订单 #1001」" }),
@@ -303,7 +307,9 @@ const metricParams = Type.Object({
 
 // ---------------------------------------------------------------- describe_ontology
 
-async function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; metric?: string; link?: string; action?: string }) {
+export type DescribeArgs = { type?: string; metric?: string; link?: string; action?: string; q?: string; page?: number };
+
+async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
   const ontologyOf = (id: string) => {
     const u = id === rt.core?.id ? rt.core : rt.scenarios.find((s) => s.id === id);
     return u ? { id: u.id, title: u.title, layer: u.layer, v: u.v } : { id };
@@ -383,8 +389,8 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: { type?: string; m
     if (!a) fail(400, "这个 Agent 没有绑定动作「{name}」", { name: p.action.slice(0, 80) }, { code: "unknown_action" });
     return { ontology: ontologyOf(a!.ontologyId), action: { ...a, ontologyId: undefined } };
   }
-  // 概览：全部类型（人工维护的带实例数）、关系、指标、动作
-  return overview(ctx, rt);
+  // 概览：有体积上限（按需加载：目录常驻，细节按需）
+  return describeOverview(ctx, rt, { q: p.q, page: p.page });
 }
 
 function guidanceOn(rt: OntologyRuntime, type: string) {
@@ -397,34 +403,79 @@ function guidanceOn(rt: OntologyRuntime, type: string) {
   return out;
 }
 
-async function overview(ctx: Context, rt: OntologyRuntime) {
-  const types = [];
-  for (const t of rt.types.values()) {
-    let count: number | undefined;
-    if (t.origin === "native") count = await countObjects(asUser(ctx), rt, t.name).catch(() => undefined);
-    types.push({ name: t.name, title: t.title, mode: modeOf(t), ...(t.synonyms?.length ? { synonyms: t.synonyms } : {}), ...(t.description ? { description: t.description } : {}), ...(count !== undefined ? { count } : {}) });
-  }
-  return {
+/** 概览里条目合计不超过这个数时，每条带一句话（类型带实例数）；超过时只列名字与每类数量、翻页 */
+export const OVERVIEW_FULL_MAX = 60;
+/** 只列名字时每页最多几条（各类合计） */
+export const OVERVIEW_PAGE_SIZE = 150;
+/** 概览（JSON）的体积上限（字符） */
+export const OVERVIEW_MAX_CHARS = 16_000;
+
+type OverviewItem = { kind: "types" | "links" | "metrics" | "segments" | "actions"; name: string; title: string; hay: string[]; full: () => Promise<Record<string, unknown>> | Record<string, unknown> };
+
+/**
+ * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用构建助手、kumi.ontology.describe() 共用）。
+ * 按需加载（用户 2026-10-11）：像 skill 一样目录常驻、细节按需——
+ * - 条目合计 ≤ OVERVIEW_FULL_MAX：每条是名字、标题 + 一句话（说明的第一句；类型带方式与实例数，指标带版本、能不能算）；
+ * - 更多：只列名字与标题，counts 是每类数量，按 OVERVIEW_PAGE_SIZE 翻页（page），note 写明怎么筛、怎么看细节；
+ * - q：按名字、标题、同义词、说明（规范化后包含）筛，筛完再按上面两档。可按的维度、属性、口径都在带参数的 describe 里。
+ */
+export async function describeOverview(ctx: Context, rt: OntologyRuntime, p: { q?: string; page?: number } = {}) {
+  const sentence = (d?: string) => firstSentence(d);
+  const one = (d?: string) => (sentence(d) ? { summary: sentence(d) } : {});
+  const items: OverviewItem[] = [];
+  const byName = <T extends { name: string }>(xs: Iterable<T>) => [...xs].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const t of byName(rt.types.values()))
+    items.push({
+      kind: "types",
+      name: t.name,
+      title: t.title,
+      hay: [t.name, t.title, ...(t.synonyms ?? []), t.description ?? ""],
+      full: async () => {
+        const count = t.origin === "native" ? await countObjects(asUser(ctx), rt, t.name).catch(() => undefined) : undefined;
+        return { name: t.name, title: t.title, mode: modeOf(t), ...one(t.description), ...(count !== undefined ? { count } : {}) };
+      },
+    });
+  for (const m of byName(rt.metrics.values()))
+    items.push({
+      kind: "metrics",
+      name: m.name,
+      title: m.def.title,
+      hay: [m.name, m.def.title, ...(m.def.synonyms ?? []), m.def.description ?? ""],
+      full: () => ({ name: m.name, title: m.def.title, version: m.def.version ?? m.v, ...one(m.def.description), ...(m.def.availability?.live === false || m.def.attribution ? { available: false } : {}) }),
+    });
+  for (const g of byName(rt.segments?.values() ?? []))
+    items.push({ kind: "segments", name: g.name, title: g.def.title, hay: [g.name, g.def.title, ...(g.def.synonyms ?? []), g.def.description ?? ""], full: () => ({ name: g.name, title: g.def.title, on: g.on, summary: segmentText(rt, g), ...(g.def.availability?.live === false ? { available: false } : {}) }) });
+  for (const l of byName(rt.links.values())) items.push({ kind: "links", name: l.name, title: l.title, hay: [l.name, l.title, l.inverseTitle ?? "", l.description ?? ""], full: () => ({ name: l.name, title: l.title, from: l.fromType, to: l.toType }) });
+  for (const a of byName(rt.actions.values())) items.push({ kind: "actions", name: a.name, title: a.title, hay: [a.name, a.title, a.description ?? ""], full: () => ({ name: a.name, title: a.title, ...one(a.description) }) });
+
+  const q = normalizeText(p.q ?? "");
+  const hits = q ? items.filter((i) => i.hay.some((h) => h && normalizeText(h).includes(q))) : items;
+  const kinds = ["types", "links", "metrics", "segments", "actions"] as const;
+  const counts = Object.fromEntries(kinds.map((k) => [k, hits.filter((i) => i.kind === k).length])) as Record<(typeof kinds)[number], number>;
+  const full = hits.length <= OVERVIEW_FULL_MAX;
+  const pages = full ? 1 : Math.max(1, Math.ceil(hits.length / OVERVIEW_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.floor(p.page ?? 1)), pages);
+  const shown = full ? hits : hits.slice((page - 1) * OVERVIEW_PAGE_SIZE, page * OVERVIEW_PAGE_SIZE);
+  const lists: Record<string, Record<string, unknown>[]> = Object.fromEntries(kinds.map((k) => [k, []]));
+  for (const i of shown) lists[i.kind].push(full ? await i.full() : { name: i.name, title: i.title });
+  const out = {
     ontology: {
-      ...(rt.core ? { core: { id: rt.core.id, title: rt.core.title, v: rt.core.v, bound: rt.coreBound } } : {}),
-      scenarios: rt.scenarios.map((s) => ({ id: s.id, slug: s.slug, title: s.title, v: s.v, ...(s.def.description ? { description: s.def.description } : {}) })),
+      ...(rt.core ? { core: { id: rt.core.id, title: rt.core.title, v: rt.core.v, bound: rt.coreBound, ...one(rt.core.def.description) } } : {}),
+      scenarios: rt.scenarios.map((s) => ({ id: s.id, slug: s.slug, title: s.title, v: s.v, ...one(s.def.description) })),
       timezone: rt.settings.timezone,
       currency: rt.settings.currency,
     },
-    types,
-    links: [...rt.links.values()].map((l) => ({ name: l.name, title: l.title, from: l.fromType, to: l.toType })),
-    metrics: [...rt.metrics.values()].map((m) => ({
-      name: m.name,
-      title: m.def.title,
-      version: m.def.version ?? m.v,
-      perspective: m.def.perspective,
-      dimensions: m.def.dimensions,
-      available: m.def.availability?.live !== false && !m.def.attribution,
-      ...(m.def.availability?.reason ? { reason: zh(m.def.availability.reason) } : {}),
-    })),
-    actions: [...rt.actions.values()].map((a) => ({ name: a.name, title: a.title })),
-    ...(rt.segments?.size ? { segments: [...rt.segments.values()].map((g) => ({ name: g.name, title: g.def.title, on: g.on, description: segmentText(rt, g), ...(g.def.availability?.live === false ? { available: false } : {}) })) } : {}),
+    detail: full ? ("summary" as const) : ("names" as const),
+    counts,
+    page,
+    pages,
+    ...(q ? { q: p.q } : {}),
+    ...lists,
+    note: full
+      ? zh("细节按需看：带 type / metric / link / action 之一看那一项（属性、口径、可按的维度、参数）。")
+      : zh("本体较大，这里只列名字（第 {page} / {pages} 页，共 {n} 条）：带 q 按关键词筛（命中少时每条带一句话），带 type / metric / link / action 看细节，page 翻页。", { page, pages, n: hits.length }),
   };
+  return out;
 }
 
 /** 分群的一句话（中文，给模型看） */
@@ -615,7 +666,7 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
  */
 export function ontologyReadApi(ctx: Context, rt: OntologyRuntime) {
   return {
-    describe: (p: { type?: string; metric?: string; link?: string; action?: string } = {}) => describe(ctx, rt, p),
+    describe: (p: DescribeArgs = {}) => describe(ctx, rt, p),
     query: (p: QueryArgs, o: { signal?: AbortSignal; userText?: string } = {}) => query(ctx, rt, { ...p, type: typeOrFail(rt, p.type).name }, o.signal, o.userText),
     metric: (p: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) => metricResult(ctx, rt, p, o),
     resolve: async (p: ResolveArgs, o: { signal?: AbortSignal } = {}) => (await resolveResult(ctx, rt, p, o)).out,
@@ -642,7 +693,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     name: "describe_ontology",
     label: ONTOLOGY_TOOL_LABELS.describe_ontology,
     description:
-      "读绑定的本体的完整定义：不带参数是概览（类型、关系、指标、动作，人工维护的类型带实例数）；带 type / metric / link / action 之一看那一项的全部细节（属性、约束、说明、口径、版本、能不能算）。",
+      "读绑定的本体：不带参数是概览（类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，可以 q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的全部细节（属性、约束、说明、口径、可按的维度、版本、能不能算）。",
     parameters: describeParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {

@@ -47,6 +47,29 @@ export function isTimezoneOrCurrencyField(key: string, f: { title?: unknown }, c
 }
 
 /**
+ * 场景名这类题（真实模型走查 11 一般 8：场景名选项因为「没写依据」被退回）：选项就是名字本身，没有依据可写。按字段名、标题认。
+ */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const NAME_FIELD = /(场景名|场景的名字|场景名称|场景叫|叫什么名|起个名|取个名|scenario[ _]?(name|title)|scene[ _]?(name|title)|シナリオ名)/i;
+export function isNameField(key: string, f: { title?: unknown }): boolean {
+  return NAME_FIELD.test(key) || (typeof f.title === "string" && NAME_FIELD.test(f.title));
+}
+
+/** 选项说明只是选项名里的一部分（「北京时间（Asia/Shanghai）」的说明写「Asia/Shanghai」）：界面上重复，去掉 */
+const looseText = (s: unknown) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+export function repeatsTitle(title: unknown, description: unknown): boolean {
+  const t = looseText(title);
+  const d = looseText(description);
+  if (!t || !d) return false;
+  return t.includes(d);
+}
+
+/** 选项文字里的金额写成 ¥（「18.82 元/人」→「¥18.82/人」「5 万元」→「¥5 万」）：和卡片、回答里的金额写法一致 */
+export function yuanToSymbol(s: string): string {
+  return s.replace(/(?<![¥\d.,])(\d[\d,]*(?:\.\d+)?)\s*(万|亿)?\s*元(?![素宵旦])/g, (_m, n: string, unit: string | undefined) => `¥${n}${unit ? ` ${unit}` : ""}`);
+}
+
+/**
  * 组合 / 兜底选项（「两个都要」「都不要」「其他」「以上都要」）：没有单独的数可算，不要求数字（真实模型走查 9：「两个都要」没有数字被退回）。
  */
 // i18n-ignore：用来匹配的词表，不是界面文案
@@ -151,7 +174,7 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
     const reason = f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined;
     // 多选是勾选清单（保留哪些基准问题、在用哪些平台）：每项是事实，推荐理由、选项说明都可以不写（真实模型走查 9）
     if (!reason && !multi) out.push({ field: key, problem: `${label}没写推荐理由`, fix: `在这题上（和 title、oneOf 同一层）加 "x-kumi-reason": "一句为什么推荐"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 ${REASON_MAX} 字` });
-    const selfExplained = multi || (scope && isTimezoneOrCurrencyField(key, f, opts.map((o) => o.const)));
+    const selfExplained = multi || (scope && isTimezoneOrCurrencyField(key, f, opts.map((o) => o.const))) || (decisionKindOf(form, key) !== "metric" && isNameField(key, f));
     // 只有口径题要求选项带数字；结构题、处理方式题、范围题、认不出种类的都不要求（严重 2）
     const kind = decisionKindOf(form, key);
     const needsNumber = kind === "metric" && !scope && !multi;
@@ -271,7 +294,7 @@ const firstSentence = (s: unknown, max: number) => {
  * - 第 1 步：报表时区、币种这类题挪到最后（走查 9：题序被打乱，币种排第一）。
  * 返回修补后的表单与改了什么（给模型的话）。
  */
-export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { form: unknown; changes: string[] } {
+export function repairDecisionForm(raw: unknown, o: { step?: number; /** 这个对话在搭场景（场景跟共享核心的时区、币种，不问） */ scenario?: boolean } = {}): { form: unknown; changes: string[] } {
   if (!isObj(raw) || !isObj(raw.properties)) return { form: raw, changes: [] };
   const form = clone(fillMissingTypes(raw) as Obj);
   const changes: string[] = [];
@@ -325,6 +348,20 @@ export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { f
     }
     const opts = rawOptions(f);
     if (!opts) continue;
+    // 时区、币种的选项说明只重复选项名的去掉（这两题不要求说明）；金额写成 ¥（真实模型走查 11 一般 8）
+    const tzField = isTimezoneOrCurrencyField(key, f, opts.map((op) => op.const));
+    for (const op of opts) {
+      if (tzField && typeof op.description === "string" && repeatsTitle(op.title ?? op.const, op.description)) {
+        delete op.description;
+        changes.push(`「${title}」的选项「${String(op.title ?? op.const)}」说明只重复了选项名，去掉了`);
+      }
+      for (const k of ["title", "description"] as const)
+        if (typeof op[k] === "string" && yuanToSymbol(op[k] as string) !== op[k]) {
+          op[k] = yuanToSymbol(op[k] as string);
+          changes.push(`「${title}」选项里的金额写成了 ¥`);
+        }
+    }
+    if (typeof f["x-kumi-reason"] === "string" && yuanToSymbol(f["x-kumi-reason"]) !== f["x-kumi-reason"]) f["x-kumi-reason"] = yuanToSymbol(f["x-kumi-reason"]);
     const flagged = opts.filter((op) => op["x-kumi-recommended"] === true);
     const consts = opts.map((op) => op.const);
     if (f.type === "array") {
@@ -356,6 +393,16 @@ export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { f
       // 界面上会写「推荐「X」：理由」，理由里不再带「推荐「X」」（真实模型走查 10：「推荐「X」：推荐「X」：…」每题都有）
       f["x-kumi-reason"] = reasonFrom(rec);
       changes.push(`「${title}」用推荐项的说明写了推荐理由`);
+    }
+  }
+  // 搭场景时不问时区、币种：场景跟共享核心的设置走，场景里改不了（真实模型走查 11 一般 8）。在搭场景 = 这个对话建了场景，或这张表单在问场景名
+  const tzKeys = (p: Obj) => Object.keys(p).filter((k) => isObj(p[k]) && isTimezoneOrCurrencyField(k, p[k] as Obj, (rawOptions(p[k] as Obj) ?? []).map((op) => op.const)));
+  if (o.scenario || Object.entries(props).some(([k, f]) => isObj(f) && isNameField(k, f))) {
+    const drop = tzKeys(props);
+    if (drop.length && drop.length < Object.keys(props).length) {
+      for (const k of drop) delete props[k];
+      if (Array.isArray(form.required)) form.required = (form.required as unknown[]).filter((k) => !drop.includes(String(k)));
+      changes.push(`搭场景不问时区、币种（场景跟共享核心的设置）：去掉了「${drop.join("」「")}」`);
     }
   }
   // 第 1 步：时区、币种这类题放到最后（其余按模型给的顺序）
@@ -393,7 +440,7 @@ export type DecisionExample = { form: Obj; changes: string[]; remaining: Decisio
  * - 选项没写说明的：第 1 步与多选用选项标题，其余要模型补数字（remaining）。
  * remaining 是还要模型补内容的地方（数字依据、建模术语）；为空时照抄就能通过。
  */
-export function exampleDecisionForm(raw: unknown, o: { step?: number } = {}): DecisionExample | null {
+export function exampleDecisionForm(raw: unknown, o: { step?: number; scenario?: boolean } = {}): DecisionExample | null {
   const r = repairDecisionForm(raw, o);
   if (!isObj(r.form) || !isObj(r.form.properties)) return null;
   // 先按通用规则改对格式；改不对（例如题太多、有嵌套题）就从修补后的原样开始，叠加完选择题规则后再改一次

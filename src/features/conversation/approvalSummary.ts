@@ -215,15 +215,15 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
 function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {
   const d = isObj(preview?.data) ? (preview!.data as { ontologyName?: string }) : null;
   const name = str(d?.ontologyName);
+  // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」
+  if (d && Array.isArray((d as OntologyChangesData).groups) && appliesOnConfirm(d as OntologyChangesData, args))
+    return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效") };
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
 }
 
 /** tool：原始工具名（approval_required.tool）；resources 用来找系统集成动作的显示名与参数说明；preview：服务端给的预览（发布应用用它写明新建还是更新） */
 export function summarizeApproval(tool: string | undefined, args: unknown, resources: Resource[] = [], preview?: PreviewView): ApprovalSummary | null {
-  // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」
-  if (d && Array.isArray((d as OntologyChangesData).groups) && appliesOnConfirm(d as OntologyChangesData, args))
-    return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效") };
   if (!tool) return null;
   const a = isObj(args) ? args : {};
   const builtin = BUILTIN[tool];

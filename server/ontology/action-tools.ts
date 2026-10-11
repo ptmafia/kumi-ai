@@ -2,21 +2,26 @@
 // - 一律要确认（approvalPolicy → true）、不幂等；确认卡是 tc.previews 里的 diff 预览（action-preview.ts），params 下的简单属性可以改。
 // - 预览时就违反 error 约束 / 前置条件：抛 CallRefused，不发确认卡，原因交给模型（改了再调）。
 // - approval.when 为真：tc.forced 返回 note——自动运行、免确认名单都不跳过（server/engine/approval.ts）。
+// - 集成动作（P1 N3，改广告平台的设置）：每次都要人确认（tc.forced 一律非空，Solo、免确认名单都不放行）；确认卡是集成动作自己的预览
+//   加本体动作的说明（action-preview.ts integrationActionPreview）；执行只调一次集成、不重试，结果不明时如实告诉用户去平台核对。
+//   缺写动作 / 缺授权：不发确认卡，原因末尾带结构化的下一步（会话步骤出「让集成构建助手补上」「去连接」）。
 // - 执行：check → 绑定还在、运行者还看得到（guard）→ 重读 Agent 配置，动作还在 ontology.actions → 按最新已发布定义重装运行时、
 //   动作还在 → 运行者对类型所在本体有编辑权限 → 评估运行一律拒绝 → 重跑 planAction（修改后执行也会重新检查）→ executeAction。
 //   权限撤销 403。
 // - 只为运行者能编辑的动作编译工具（看得到但不能改的本体，动作不出现）。
 import { Type } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
-import { fail, resource, type Context } from "../store";
-import { interpolate } from "../../shared/i18n/index.ts";
+import { ApiError, fail, resource, type Context } from "../store";
+import { interpolate, msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { CallRefused, computeActionId } from "../engine/approval.ts";
 import { getOntology } from "./defs.ts";
 import { ACTION_LINK_MAX, actionType, executeAction, planAction, type ActionArgs, type ActionIssue, type ActionPlan, type RuntimeAction } from "./actions.ts";
-import { actionPreview } from "./action-preview.ts";
+import { actionPreview, integrationActionPreview } from "./action-preview.ts";
+import { platformName } from "./action-integration.ts";
+import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { guard, loadAgentOntology, type OntologyToolKit } from "./tools.ts";
 import type { OntologyRuntime } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -64,8 +69,15 @@ async function canEdit(ctx: Context, rt: OntologyRuntime, a: RuntimeAction): Pro
 /** 给模型的拒绝原因：逐条写违反了什么，改了再调 */
 export function refusalText(a: Pick<RuntimeAction, "title">, plan: ActionPlan): string {
   const list = plan.errors.map((e, i) => `${i + 1}. ${issueText(e)}`).join("\n");
-  return interpolate("动作「{title}」不能执行：\n{list}\n按上面的原因改参数（或换一个对象）后再调用；改不了就如实告诉用户原因。", { title: a.title, list });
+  const text = interpolate("动作「{title}」不能执行：\n{list}\n按上面的原因改参数（或换一个对象）后再调用；改不了就如实告诉用户原因。", { title: a.title, list });
+  // 结构化的下一步（缺写动作、缺授权、没集成）：会话步骤据此出按钮，不匹配句子
+  return text + nextTrailer(plan.errors.map((e) => e.next));
 }
+
+/** 集成动作每次都要人确认：给确认钩子的（非空即强制）说明，界面上显示的是确认卡里的句子 */
+const PLATFORM_WRITE = "集成动作会改广告平台里的设置，每次都要人确认";
+/** 结果不明时怎么跟用户说：到哪里核对 */
+const CONSOLE: Record<string, string> = { meta: "Meta 广告管理工具", google_ads: "Google Ads 后台" };
 
 async function isEvalSession(tc: ToolContext): Promise<boolean> {
   const row = await repo(Sessions).findOne({ where: { id: tc.sessionId, workspaceId: tc.ctx.workspaceId }, select: { id: true, kind: true } });
@@ -95,23 +107,28 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
       const { rt: fresh, action } = await freshAction(tc, name);
       const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
       if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
+      if (action.kind === "integration" && plan.integrationRef) return integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>);
       return actionPreview(action, plan, schema as unknown as Record<string, unknown>);
     });
     // approval.when 为真：这次必须由人确认
     (tc.forced ??= new Map()).set(tool, async (args: unknown) => {
       try {
         const { rt: fresh, action } = await freshAction(tc, name);
+        if (action.kind === "integration") return PLATFORM_WRITE;
         if (!action.approval?.when) return null;
         return (await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs)).forcedNote ?? null;
       } catch {
-        return null;
+        // 读不到最新定义：集成动作仍然强制确认（编译时的定义），内部动作照常
+        return a.kind === "integration" ? PLATFORM_WRITE : null;
       }
     });
     const description = [
       `本体动作「${a.title}」：${a.description ?? ""}`.trim(),
       a.op === "create" ? `新建一个「${typeTitle}」。` : a.op === "update" ? `修改一个「${typeTitle}」。` : a.op === "delete" ? `删除一个「${typeTitle}」。` : a.op === "link" ? `把一个「${typeTitle}」与别的对象关联起来。` : `解除一个「${typeTitle}」与别的对象的关联。`,
       a.preconditions?.length ? `前置条件：${a.preconditions.join("；")}。` : "",
-      "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反约束会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
+      a.kind === "integration"
+        ? "会经集成改广告平台里的设置：每次都要用户确认；只调用一次、不会自动重试。结果不明时不要再调，请用户到平台核对。"
+        : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反约束会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
     ]
       .filter(Boolean)
       .join("");
@@ -130,7 +147,32 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
         const plan = await planAction(asUser(toolContext.ctx), fresh, action, args, { signal: context.abortSignal });
         if (plan.errors.length) fail(400, "这次没有执行：{reason}", { reason: refusalText(action, plan) }, { code: "action_check" });
         const actionId = computeActionId(toolContext.runId, toolCallId, tool, params);
-        const out = await executeAction(asUser(toolContext.ctx), fresh, action, plan, args, { actionId });
+        let out;
+        try {
+          out = await executeAction(asUser(toolContext.ctx), fresh, action, plan, args, { actionId, via: "agent", signal: context.abortSignal });
+        } catch (e) {
+          // 集成动作明确失败（没连接、缺权限、平台拒绝）：原因 + 结构化的下一步
+          if (e instanceof ApiError && action.kind === "integration") {
+            const x = new ApiError(e.status, msg("这次没有改成：{reason}。没有重试；按原因处理后再执行"), { params: { reason: e.message }, code: e.code ?? "action_failed", ...(e.details ? { details: e.details } : {}) });
+            x.message += nextTrailer([(e.details as { next?: unknown } | undefined)?.next]);
+            throw x;
+          }
+          throw e;
+        }
+        if (out.unknown) {
+          const platform = out.integration?.platform ?? "";
+          return kit.textResult({
+            ok: false,
+            unknown: true,
+            title: action.title,
+            objectTitle: plan.object?.title ?? "",
+            integration: out.integration,
+            note: interpolate("结果不明：没有收到 {platform} 的确认（超时或连接中断），不知道改没改成。不要再调用这个动作；请用户到 {console} 核对，确认没改过再执行。", {
+              platform: platformName(platform),
+              console: CONSOLE[platform] ?? platformName(platform),
+            }),
+          });
+        }
         return kit.textResult({
           ...out,
           title: action.title,

@@ -2,9 +2,13 @@
 // data.ontologyAction 写清是哪个动作、哪个对象、加 / 去哪些关系、违反了哪些 warn 约束、为什么必须确认（approval.note）。
 // 可以改的只有 params 下的简单属性（JSON Pointer /params/<名字>）；改了以后执行时重新检查（actions.ts planAction）。
 // 文案：属性名、约束说明、动作名是本体作者写的内容，原样给；界面上的框架文字由前端翻译（src/features/cards/PreviewPanel.tsx）。
+import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { interpolate } from "../../shared/i18n/index.ts";
+import type { Context } from "../store";
+import { integrationPreview } from "../engine/cards/preview";
 import type { OntologyActionPreviewData, PreviewView } from "../../shared/cards/types.ts";
 import type { ActionIssue, ActionPlan, RuntimeAction } from "./actions.ts";
+import type { CatType } from "./catalog.ts";
 
 /** 确认卡 data.ontologyAction（前端 PreviewPanel / approvalSummary 读） */
 export type OntologyActionPreview = OntologyActionPreviewData;
@@ -49,5 +53,42 @@ export function actionPreview(a: RuntimeAction, plan: ActionPlan, schema: Record
     schema,
     fields: Object.fromEntries(editable.map((e) => [e.title, e.pointer])),
     warnings: [],
+  };
+}
+
+/**
+ * 集成动作的确认卡（设计 §3.1；计划 N3）：集成动作自己的 preview 声明（integrationPreview，按渲染好的入参跑，影响面、查数都照旧）
+ * + data.ontologyAction（本体动作名与对象、「会改 Meta 里的设置」、前置条件句子、强制确认原因、提醒）。
+ * 可以改的只有本体动作的参数（/params/x，执行时重新计划、重新渲染入参）；集成预览里的可编辑字段不用（指向的是平台入参）。
+ * 本体的前后对比（参数直接改的属性）在集成预览是没有行的 diff 时补进去；集成没有声明预览时就用本体的前后对比。
+ */
+export async function integrationActionPreview(ctx: Context, a: RuntimeAction, plan: ActionPlan, t: CatType, schema: Record<string, unknown>, context?: ChordContext): Promise<PreviewView> {
+  const base = actionPreview(a, plan, schema);
+  const ref = plan.integrationRef!;
+  const used = new Set((a.preconditions ?? []).join(" ").match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []);
+  const oa: OntologyActionPreview = {
+    ...(base.data.ontologyAction as OntologyActionPreview),
+    integration: { platform: ref.platform, name: ref.integrationName, standard: ref.standard },
+    ...(a.preconditions?.length
+      ? {
+          preconditions: a.preconditions,
+          props: t.def.properties.filter((p) => used.has(p.name)).map((p) => ({ name: p.name, title: p.title || p.name, type: p.type, ...(p.options ? { options: p.options.map((o) => ({ value: o.value, ...(o.label ? { label: o.label } : {}) })) } : {}) })),
+        }
+      : {}),
+  };
+  let ip: PreviewView | undefined;
+  try {
+    ip = await integrationPreview(ctx, ref.integrationId, ref.action, ref.input, context);
+  } catch {
+    ip = undefined;
+  }
+  if (!ip) return { ...base, data: { ...base.data, ontologyAction: oa } };
+  const emptyDiff = ip.component === "diff" && !(Array.isArray(ip.data.rows) && ip.data.rows.length);
+  return {
+    ...ip,
+    data: { ...ip.data, ...(emptyDiff ? { rows: base.data.rows, ...(base.data.rowParams ? { rowParams: base.data.rowParams } : {}) } : {}), ontologyAction: oa },
+    editable: base.editable,
+    schema,
+    fields: base.fields,
   };
 }

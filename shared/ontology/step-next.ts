@@ -9,10 +9,11 @@
  * 与 server/ontology/live.ts 的 LiveNext 同一个形状。
  * - build_integration：还没有这个平台的集成 → 打开集成构建助手新建（actions = 要建的标准读动作，预填用）；
  * - add_actions：集成已经有了，只是少了（或写得不对）标准读动作 → 打开集成构建助手给这个集成补上，不另建（M2-2）。
+ * - write：要补的是标准写动作（本体的集成动作，P1 N3）；预填按写动作的约定写。
  */
 export type StepNext =
-  | { kind: "build_integration"; integration: string; platform?: string; actions?: string[] }
-  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[] }
+  | { kind: "build_integration"; integration: string; platform?: string; actions?: string[]; write?: boolean }
+  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean }
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "settings"; setting: string }

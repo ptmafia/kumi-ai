@@ -45,8 +45,8 @@ export type LiveRow = Record<string, unknown> & { _oid: string; _key: string; _t
 
 /** 下一步该做什么（界面与 Agent 照着引导） */
 export type LiveNext =
-  | { kind: "build_integration"; integration: string; platform: Platform; actions?: string[] }
-  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[] }
+  | { kind: "build_integration"; integration: string; platform: Platform; actions?: string[]; write?: boolean }
+  | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "connect"; integrationId: string; connectUrl: string }
   | { kind: "settings"; setting: string }

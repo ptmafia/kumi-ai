@@ -4,6 +4,7 @@
  *   以 campaign 为公共类型：Meta 与 Google Ads 是同一个类型的两个来源。
  * - 来源：同 id 的来源如果是映射包管的（带 pack 标记、同一平台），换成新片段里的（映射包升级）；用户自己写的来源不动。
  * - 关系、度量、指标、约束、说明、动作：按名字，没有的才加；已有的一律不覆盖（口径由人定）。
+ *   例外：同名的集成动作（P1 N3）补上还没有的平台绑定（按标准写动作名）——Meta 与 Google Ads 的包各带自己平台的绑定。
  * mergeFragment 产出 ChangeOp[]（diffDefs 算），给变更清单 / 自动应用分类用。纯函数、前后端共用。
  */
 import { sameJson } from "./hash.ts";
@@ -75,7 +76,13 @@ export function mergeDefs(core: OntologyDef, fragment: OntologyDef): OntologyDef
   out.guidance = addMissing(out.guidance, fragment.guidance, byName);
   out.measures = addMissing(out.measures, fragment.measures, byName);
   out.metrics = addMissing(out.metrics, fragment.metrics, metricKey);
-  out.actions = addMissing(out.actions, fragment.actions, byName);
+  out.actions = addMissing(out.actions, fragment.actions, byName).map((a) => {
+    const f = fragment.actions.find((x) => x.name === a.name);
+    if (!f || a.kind !== "integration" || f.kind !== "integration" || !f.integration?.length) return a;
+    const have = new Set((a.integration ?? []).map((b) => b.standard));
+    const extra = f.integration.filter((b) => !have.has(b.standard));
+    return extra.length ? { ...a, integration: [...(a.integration ?? []), ...clone(extra)] } : a;
+  });
   if (blank(out.description) && fragment.description) out.description = fragment.description;
   return out;
 }

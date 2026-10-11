@@ -364,7 +364,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
         if (t) checkExpr(b.when, `${bp}.when`, { props: propTypes(t), params: "any", object: propTypes(t) }, "boolean");
       }
     }
-    if (a.inverse !== undefined && !def.actions.some((x) => x.name === a.inverse && x.name !== a.name))
+    if (a.inverse !== undefined && !def.actions.some((x) => x.name === a.inverse))
       add("action_inverse", `${p0}.inverse`, msg("动作「{name}」的反向动作「{inverse}」不在本体里"), { name: a.name, inverse: a.inverse });
     if (a.op === "link" || a.op === "unlink") {
       const l = a.link ? def.links.find((x) => x.name === a.link || scopedName(layer, slug, x.name) === scopedName(layer, slug, a.link!)) : undefined;

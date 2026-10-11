@@ -245,6 +245,11 @@ export type OntologyActionPreviewData = {
   warnings: string[];
   /** approval.when 为真：必须由人确认的原因（本体作者写的） */
   forcedNote?: string;
+  /** 集成动作（P1 N3）：经哪个集成改哪个平台；确认卡写「会改 Meta 里的设置」，每次都要人确认 */
+  integration?: { platform: string; name: string; standard: string };
+  /** 前置条件（表达式，界面用 shared/ontology/action-readable.ts 写成句子，不直接显示）与句子要用的属性标题 */
+  preconditions?: string[];
+  props?: { name: string; title: string; type: string; options?: { value: string; label?: string }[] }[];
 };
 
 export type PreviewView = {

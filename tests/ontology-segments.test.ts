@@ -5,7 +5,8 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+import { createServer, type Server } from "node:http";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
 import { startFakePlatforms, seedDouble11, metaCampaignId, googleCampaignId, META_PROMO, GOOGLE_PROMO } from "./helpers/fake-ad-platforms.ts";
 import { addFakeIntegrations, publishDtcCore } from "./helpers/ontology-live.ts";
 import type { SegmentDef } from "../shared/ontology/types.ts";
@@ -14,7 +15,13 @@ await setupTestDb("ontology-segments");
 await import("../server/assets/hooks");
 await import("../server/ontology/instance-hooks.ts");
 const fake = await startFakePlatforms();
+const { handleApi } = await import("../server/api.ts");
+const app: Server = createServer((req, res) => void handleApi(req, res));
+await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
+const base = "http://127.0.0.1:" + (app.address() as any).port;
 after(async () => {
+  app.closeAllConnections();
+  app.close();
   await fake.close();
   await teardownTestDb();
 });
@@ -124,6 +131,29 @@ test("发布检查：分群引用别的分群、用到的指标不能按分群�
   assert.ok(codes.includes("segment_metric_dimension@segments.by_date.where"), codes.join("\n"));
   const plan = check.plan.changes.filter((c) => c.kind === "segment");
   assert.deepEqual(plan.map((c) => `${c.op}:${c.name}:${c.class}`).sort(), ["add:by_date:auto", "add:chained:auto"]);
+});
+
+test("接口：POST /ontology/:id/segments/:name/count「现在 N 个」；实例列表与实时查询带 ?segment= 只列分群里的对象", async () => {
+  const { sha } = await import("../server/store.ts");
+  await insertRow("auth_sessions", { token: sha("tok_seg"), userId, expiresAt: Date.now() + 3600_000 });
+  const call = async (path: string, method = "GET") => {
+    const r = await fetch(base + "/api" + path, { method, headers: { cookie: "kumi_session=tok_seg", "x-workspace-id": ws, "content-type": "application/json", origin: base }, ...(method === "POST" ? { body: "{}" } : {}) });
+    return { status: r.status, body: JSON.parse((await r.text()) || "null") };
+  };
+  const c = await call(`/ontology/${coreId}/segments/big_budget/count`, "POST");
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal(c.body.count, 1);
+  assert.deepEqual(c.body.sample, [{ oid: d11._oid, title: "双 11 大促" }]);
+  const byTitle = await call(`/ontology/core/segments/${encodeURIComponent("大预算营销活动")}/count`, "POST");
+  assert.equal(byTitle.body.count, 1);
+  const list = await call(`/ontology/objects/marketing_initiative?segment=empty_initiative`);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.deepEqual(list.body.rows.map((r: any) => r._oid), [x12._oid]);
+  const live = await call(`/ontology/live/campaign?segment=ungrouped`);
+  assert.equal(live.status, 200, JSON.stringify(live.body));
+  assert.deepEqual(live.body.rows.map((r: any) => r.name), ["日常拉新"]);
+  const nope = await call(`/ontology/${coreId}/segments/nope/count`, "POST");
+  assert.equal(nope.status, 400);
 });
 
 test("500 上限：命中超过 500 个时只返回 500 个，truncated", async () => {

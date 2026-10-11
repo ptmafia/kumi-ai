@@ -19,6 +19,7 @@ import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } fr
 import { assertPiiQuery, deleteObject, extensionProps, getObject, insertObject, queryObjects, scenarioOrFail, storedTarget, typeOrFail, updateObject } from "./objects.ts";
 import { link, linkOrFail, linksOf, unlink } from "./links.ts";
 import { columnTypeOf } from "./target.ts";
+import { segmentMembersCached, segmentWhere } from "./segments.ts";
 import "./instance-hooks.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -92,7 +93,14 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
     if (parts.length === 3 && method === "GET") {
       const { rt, cat } = await runtime(ctx);
       await readable(ctx, cat, type, scenarioRef);
-      h.send(res, await queryObjects(ctx, rt, type, { ...queryOf(url), scenario: scenarioRef }));
+      const q = queryOf(url);
+      // ?segment=<分群名>：只列这个分群里的对象（P1 N1；分群在定义这个类型的本体里）
+      const segment = url.searchParams.get("segment");
+      if (segment) {
+        const r = await segmentMembersCached(ctx, typeOrFail(cat, type).ontologyId, segment.slice(0, 120));
+        q.where = { ...(q.where ?? {}), ...segmentWhere(r) };
+      }
+      h.send(res, await queryObjects(ctx, rt, type, { ...q, scenario: scenarioRef }));
       return true;
     }
     // POST /ontology/objects/:type { value, scenario? }

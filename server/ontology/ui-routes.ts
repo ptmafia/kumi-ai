@@ -22,6 +22,7 @@ import { computeMetric } from "./metrics.ts";
 import { loadRuntime } from "./runtime.ts";
 import { objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
 import { recordOf } from "./target.ts";
+import { segmentMembersCached, segmentWhere } from "./segments.ts";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -96,6 +97,14 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
+  // POST /ontology/:id/segments/:name/count：分群现在命中几个（类型抽屉、确认卡）；查看权限；按查看的人缓存 5 分钟
+  if (parts.length === 5 && parts[2] === "segments" && parts[4] === "count" && method === "POST") {
+    const asset = await getOntology(ctx, parts[1], { need: "view" });
+    const r = await segmentMembersCached(ctx, asset.id, decodeURIComponent(parts[3]).slice(0, 120), { signal: AbortSignal.timeout(60_000) });
+    h.send(res, { segment: r.segment, count: r.count, truncated: r.truncated, sample: r.sample });
+    return true;
+  }
+
   // GET /ontology/live/:type?where=&from=&to=&q=&limit=：实时查询一个来源类型（实例页签、关联选择器）
   if (parts[1] === "live" && parts.length === 3 && method === "GET") {
     const type = decodeURIComponent(parts[2]);
@@ -110,6 +119,9 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     const rt = await loadRuntime(ctx, { ids: [ct.ontologyId] });
     const where = (jsonParam(url, "where") ?? {}) as Record<string, unknown>;
     if (!where || typeof where !== "object" || Array.isArray(where)) fail(400, "where 要是对象");
+    // ?segment=<分群名>：只列这个分群里的对象（P1 N1）
+    const segment = url.searchParams.get("segment");
+    if (segment) Object.assign(where, segmentWhere(await segmentMembersCached(ctx, ct.ontologyId, segment.slice(0, 120))));
     const q = (url.searchParams.get("q") ?? "").trim().slice(0, 100);
     if (q) where[ct.def.titleProperty] = { contains: q };
     const from = url.searchParams.get("from");

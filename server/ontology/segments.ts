@@ -334,6 +334,32 @@ async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<O
   return { oids: hits.map((h) => String(h._oid)), count: hits.length, truncated, values, sample: hits.slice(0, SEGMENT_SAMPLE).map((r) => ({ oid: String(r._oid), title: title(r) })) };
 }
 
+// ---------------------------------------------------------------- 界面用（带缓存）
+
+/** 界面「现在 N 个」、实例筛选的结果缓存 5 分钟（键含本体版本与查看的人：me() 因人而异） */
+export const SEGMENT_CACHE_MS = 5 * 60_000;
+const SEGMENT_CACHE_MAX = 200;
+const cache = new Map<string, { at: number; value: SegmentMembers }>();
+
+/**
+ * 界面用：按查看的人算一个本体里的分群（分群名是本体里写的名字或全名）。ctx 是查看的人，调用方先判断查看权限。
+ */
+export async function segmentMembersCached(ctx: Context, ontologyId: string, name: string, o: { signal?: AbortSignal; fresh?: boolean } = {}): Promise<SegmentMembers> {
+  const { loadRuntime } = await import("./runtime.ts");
+  const rt = await loadRuntime({ ...ctx, trusted: false }, { ids: [ontologyId] });
+  const seg = findSegment(rt, name);
+  const key = `${ctx.workspaceId}|${ontologyId}|${seg.v}|${seg.name}|${ctx.userId}`;
+  const hit = cache.get(key);
+  if (hit && !o.fresh && Date.now() - hit.at < SEGMENT_CACHE_MS) return hit.value;
+  const value = await segmentMembers(ctx, rt, seg.name, { userId: ctx.userId, signal: o.signal });
+  if (cache.size >= SEGMENT_CACHE_MAX) cache.delete(cache.keys().next().value!);
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/** 分群命中的对象 → 实例查询的 where（没有命中时给一个不会命中的值） */
+export const segmentWhere = (r: SegmentMembers): Record<string, unknown> => ({ _oid: { in: r.oids.length ? r.oids : ["\u0000none"] } });
+
 // ---------------------------------------------------------------- 谁在用
 
 /**

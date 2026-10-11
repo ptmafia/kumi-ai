@@ -2073,6 +2073,11 @@ const dict: Record<string, string> = {
   "第 {pos} 个字符：没有指标「{name}」": "Character {pos}: there is no metric \"{name}\"",
   "第 {pos} 个字符：期间「{period}」不认识": "Character {pos}: unknown period \"{period}\"",
   "第 {pos} 个字符：daysInRow 的比较要写 <、<=、> 或 >=": "Character {pos}: the comparison in daysInRow must be <, <=, > or >=",
-  "第 {pos} 个字符：{fn} 的第 {n} 个参数要写数字": "Character {pos}: argument {n} of {fn} must be a number"
+  "第 {pos} 个字符：{fn} 的第 {n} 个参数要写数字": "Character {pos}: argument {n} of {fn} must be a number",
+  // N3 集成动作（P1 §A.3 / §A.4）
+  "集成动作「{name}」只能修改一个对象（op 写 update）": "Integration action \"{name}\" can only change one object (op must be update)",
+  "集成动作「{name}」至少要绑定一个标准写动作": "Integration action \"{name}\" must be bound to at least one standard write action",
+  "集成动作「{name}」绑定的「{standard}」不是标准写动作": "Integration action \"{name}\" is bound to \"{standard}\", which isn't a standard write action",
+  "动作「{name}」的反向动作「{inverse}」不在本体里": "The undo action \"{inverse}\" of action \"{name}\" isn't in the ontology",
 };
 export default dict;

@@ -6,6 +6,7 @@
 import { msg } from "../i18n/index.ts";
 import { checkRegex } from "./expr.ts";
 import { checkTemplate, isTemplateVar } from "./template.ts";
+import { standardWriteAction } from "./standard-actions.ts";
 import { issue, type Issue } from "./issues.ts";
 import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
@@ -319,7 +320,21 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     const t = a.on ? typeOf(a.on) : undefined;
     if (a.on && !t) unknownType(a.on, `${p0}.on`);
     if (!a.on && a.op !== "create") add("action_on", p0, msg("动作「{name}」要指定作用的类型"), { name: a.name });
-    if (t && t.origin !== "native") add("action_native", p0, msg("动作「{name}」只能改人工维护的类型"), { name: a.name });
+    // 内部动作只能改人工维护的类型；集成动作（P1 §A.3）经集成改平台，可以作用在来源类型上，只做 update
+    if (a.kind !== "integration" && t && t.origin !== "native") add("action_native", p0, msg("动作「{name}」只能改人工维护的类型"), { name: a.name });
+    if (a.kind === "integration") {
+      if (a.op !== "update") add("action_integration_op", `${p0}.op`, msg("集成动作「{name}」只能修改一个对象（op 写 update）"), { name: a.name });
+      if (!a.integration?.length) add("action_integration", `${p0}.integration`, msg("集成动作「{name}」至少要绑定一个标准写动作"), { name: a.name });
+      for (const [i, b] of (a.integration ?? []).entries()) {
+        const bp = `${p0}.integration.${i}`;
+        if (!standardWriteAction(b.standard)) add("action_standard", `${bp}.standard`, msg("集成动作「{name}」绑定的「{standard}」不是标准写动作"), { name: a.name, standard: b.standard });
+        for (const e of checkTemplate(b.input, (n) => isTemplateVar(n) && /^(object|params|setting)\./.test(n)))
+          out.push({ code: "template_var", severity: "error", path: `${bp}.input`, message: e.message, ...(e.params ? { params: stringParams(e.params) } : {}) });
+        if (t) checkExpr(b.when, `${bp}.when`, { props: propTypes(t), params: "any", object: propTypes(t) }, "boolean");
+      }
+    }
+    if (a.inverse !== undefined && !def.actions.some((x) => x.name === a.inverse && x.name !== a.name))
+      add("action_inverse", `${p0}.inverse`, msg("动作「{name}」的反向动作「{inverse}」不在本体里"), { name: a.name, inverse: a.inverse });
     if (a.op === "link" || a.op === "unlink") {
       const l = a.link ? def.links.find((x) => x.name === a.link || scopedName(layer, slug, x.name) === scopedName(layer, slug, a.link!)) : undefined;
       if (!l || l.basis !== "manual") add("action_link", `${p0}.link`, msg("动作「{name}」要指定一条人工关系"), { name: a.name });

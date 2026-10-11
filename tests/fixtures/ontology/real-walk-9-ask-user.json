@@ -1,0 +1,1212 @@
+{
+ "note": "真实模型走查 9（deepseek-flash）构建助手 ask_user 被退回的原始参数（A 门店、B B2B、C 社群、F 修旧）",
+ "calls": [
+  {
+   "session": "0a9683",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「这套本体主要回答什么」（scope）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 200 字\n2. 「门店活动的数据现在在哪」（data_source）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 200 ",
+   "title": "先定范围：这套本体主要回答什么？",
+   "form": {
+    "type": "object",
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么",
+      "oneOf": [
+       {
+        "const": "city_activity_roi",
+        "title": "各城市门店活动的花费与成交（活动花了多少、带来多少成交）",
+        "description": "按城市、门店、活动看投入产出，最贴你刚才说的",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "store_performance",
+        "title": "门店日常经营表现（销售额、客流、客单价）",
+        "description": "不看活动，只看门店本身"
+       },
+       {
+        "const": "both",
+        "title": "两个都要：活动效果 + 门店日常表现",
+        "description": "范围更大，要建的字段更多"
+       }
+      ],
+      "default": "city_activity_roi",
+      "x-kumi-widget": "choice"
+     },
+     "data_source": {
+      "type": "string",
+      "title": "门店活动的数据现在在哪",
+      "oneOf": [
+       {
+        "const": "our_sheets",
+        "title": "我们自己的表格（门店清单、活动表、销售流水）",
+        "description": "你上传 CSV / Excel，我直接读",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "internal_system",
+        "title": "公司内部系统（POS / CRM / 数据平台）",
+        "description": "需要在这里接一个集成，按接口取数"
+       },
+       {
+        "const": "both",
+        "title": "表格 + 内部系统都有",
+        "description": "先用手上的表格搭起来，之后再接系统"
+       }
+      ],
+      "default": "our_sheets",
+      "x-kumi-widget": "choice"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国时间（Asia/Shanghai）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "Asia/Hong_Kong",
+        "title": "香港时间（Asia/Hong_Kong）"
+       },
+       {
+        "const": "Asia/Singapore",
+        "title": "新加坡时间（Asia/Singapore）"
+       }
+      ],
+      "default": "Asia/Shanghai",
+      "x-kumi-widget": "choice"
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "HKD",
+        "title": "港币（HKD）"
+       },
+       {
+        "const": "SGD",
+        "title": "新加坡元（SGD）"
+       }
+      ],
+      "default": "CNY",
+      "x-kumi-widget": "choice"
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的 3 个问题",
+      "description": "选填。写原话就行，例如「上个月哪个城市活动最划算」",
+      "x-kumi-widget": "textarea"
+     }
+    },
+    "required": [
+     "scope",
+     "data_source",
+     "timezone",
+     "currency"
+    ]
+   }
+  },
+  {
+   "session": "0a9683",
+   "error": "form 是字符串且不是合法 JSON（第 1825 个字符附近），请直接传对象\n你传的内容在第 1825 个字符附近：…问的是「各城市门店活动」，城市和门店是必选项；活动名和日期加上后能回答「哪个活动成交最多」\"} }}⟪这里⟫, \"required\": [\"roi_…\n按原内容做了这些修补（去掉了多余的 }）后能解析，但表单还有问题：字段「roi_basis」的类型不支持。字段「roi_basis」的 type 只能是 string、number、integer、boolean、array；收到 （没写）。不支持嵌套 object：拆成几个平铺的字段。单选题写 \"type\": \"strin",
+   "title": "定口径：活动效果怎么算？",
+   "form": "{\"properties\": {\"roi_basis\": {\"default\": \"revenue_over_cost\", \"oneOf\": [{\"const\": \"revenue_over_cost\", \"description\": \"9 月：成交 273,635 元 ÷ 费用 68,000 元 = 4.02，也就是花 1 块钱带回 4 块钱成交\", \"title\": \"成交金额 ÷ 活动费用（投入产出比 4.02）\", \"x-kumi-recommended\": true}, {\"const\": \"profit_over_cost\", \"description\": \"9 月：(273,635 − 68,000) ÷ 68,000 = 3.02，把活动费用当成本扣掉再看回报\", \"title\": \"（成交金额 − 活动费用）÷ 活动费用（3.02）\"}, {\"const\": \"revenue_minus_cost\", \"description\": \"9 月：273,635 − 68,000 = 205,635 元，直接看赚了多少\", \"title\": \"成交金额 − 活动费用（净赚 205,635 元）\"}], \"title\": \"活动投入产出按哪种口径算\", \"x-kumi-reason\": \"你问的是「花了多少钱、带来多少成交」，成交÷费用最直接；而且成交金额是活动当场成交，没扣商品成本，用净赚会让人误以为是利润\", \"x-kumi-widget\": \"choice\"}, \"cost_per_visitor_basis\": {\"default\": \"per_visitor\", \"oneOf\": [{\"const\": \"per_visitor\", \"description\": \"9 月：68,000 元 ÷ 3,614 人 = 18.8 元/人，看拉人进店的成本\", \"title\": \"活动费用 ÷ 到店人数（18.8 元/人）\", \"x-kumi-recommended\": true}, {\"const\": \"per_order\", \"description\": \"9 月：68,000 元 ÷ 701 单 = 97.0 元/单，看每做成一单花多少活动费\", \"title\": \"活动费用 ÷ 成交单数（97.0 元/单）\"}, {\"const\": \"both\", \"description\": \"两个都建，问哪个用哪个\", \"title\": \"两个都要\"}], \"title\": \"单客成本按到店人数还是成交单数算\", \"x-kumi-reason\": \"你第一句问的就是「单客成本」，到店人数是活动直接拉来的人，最贴这个说法；按成交单数算更像获客成本\", \"x-kumi-widget\": \"choice\"}, \"conversion_basis\": {\"default\": \"orders_over_visitors\", \"oneOf\": [{\"const\": \"orders_over_visitors\", \"description\": \"9 月：701 单 ÷ 3,614 人 = 19.4%，看进店的人里多少当场买了\", \"title\": \"成交单数 ÷ 到店人数（19.4%）\", \"x-kumi-recommended\": true}, {\"const\": \"orders_over_cost\", \"description\": \"9 月：701 单 ÷ 68,000 元 = 每 97 元活动费出一单，看花钱效率\", \"title\": \"成交单数 ÷ 活动费用（每 97 元一单）\"}], \"title\": \"转化率按哪种口径算\", \"x-kumi-reason\": \"你问的「转化率」在门店场景就是到店转化，用成交单数÷到店人数；这也是门店日报里最常用的算法\", \"x-kumi-widget\": \"choice\"}, \"metric_dimensions\": {\"items\": {\"enum\": [\"城市\", \"门店\", \"活动名\", \"活动日期（按日/周/月）\"]}, \"title\": \"指标要能按什么拆开看\", \"type\": \"array\", \"x-kumi-reason\": \"你问的是「各城市门店活动」，城市和门店是必选项；活动名和日期加上后能回答「哪个活动成交最多」\"} }}, \"required\": [\"roi_basis\", \"cost_per_visitor_basis\", \"conversion_basis\", \"metric_dimensions\"], \"type\": \"object\"}"
+  },
+  {
+   "session": "0a9683",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「单客成本按到店人数还是成交单数算」（cost_per_visitor_basis）的选项「两个都要」没有数字依据。改法：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」\n2. 「指标要能按什么拆开看」（metric_dimensions）没有推荐项。改法：在推荐勾选的选项上写 \"x-kumi-recommended\": true，并把这题的 default 写成这些选项的 const",
+   "title": "定口径：活动效果怎么算？",
+   "form": {
+    "type": "object",
+    "properties": {
+     "roi_basis": {
+      "type": "string",
+      "title": "活动投入产出按哪种口径算",
+      "default": "revenue_over_cost",
+      "oneOf": [
+       {
+        "const": "revenue_over_cost",
+        "title": "成交金额 ÷ 活动费用（投入产出比 4.02）",
+        "description": "9 月：成交 273,635 元 ÷ 费用 68,000 元 = 4.02，也就是花 1 块钱带回 4 块钱成交",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "profit_over_cost",
+        "title": "（成交金额 − 活动费用）÷ 活动费用（3.02）",
+        "description": "9 月：(273,635 − 68,000) ÷ 68,000 = 3.02，把活动费用当成本扣掉再看回报"
+       },
+       {
+        "const": "revenue_minus_cost",
+        "title": "成交金额 − 活动费用（净赚 205,635 元）",
+        "description": "9 月：273,635 − 68,000 = 205,635 元，直接看赚了多少"
+       }
+      ],
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你问的是「花了多少钱、带来多少成交」，成交÷费用最直接；而且成交金额是活动当场成交、没扣商品成本，用净赚会让人误以为是利润"
+     },
+     "cost_per_visitor_basis": {
+      "type": "string",
+      "title": "单客成本按到店人数还是成交单数算",
+      "default": "per_visitor",
+      "oneOf": [
+       {
+        "const": "per_visitor",
+        "title": "活动费用 ÷ 到店人数（18.8 元/人）",
+        "description": "9 月：68,000 元 ÷ 3,614 人 = 18.8 元/人，看拉人进店的成本",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_order",
+        "title": "活动费用 ÷ 成交单数（97.0 元/单）",
+        "description": "9 月：68,000 元 ÷ 701 单 = 97.0 元/单，看每做成一单花多少活动费"
+       },
+       {
+        "const": "both",
+        "title": "两个都要",
+        "description": "两个都建，问哪个用哪个"
+       }
+      ],
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你第一句问的就是「单客成本」，到店人数是活动直接拉来的人，最贴这个说法；按成交单数算更像获客成本"
+     },
+     "conversion_basis": {
+      "type": "string",
+      "title": "转化率按哪种口径算",
+      "default": "orders_over_visitors",
+      "oneOf": [
+       {
+        "const": "orders_over_visitors",
+        "title": "成交单数 ÷ 到店人数（19.4%）",
+        "description": "9 月：701 单 ÷ 3,614 人 = 19.4%，看进店的人里多少当场买了",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "orders_over_cost",
+        "title": "成交单数 ÷ 活动费用（每 97 元一单）",
+        "description": "9 月：701 单 ÷ 68,000 元 = 每 97 元活动费出一单，看花钱效率"
+       }
+      ],
+      "x-kumi-widget": "choice",
+      "x-kumi-reason": "你问的「转化率」在门店场景就是到店转化，用成交单数÷到店人数；这也是门店日报里最常用的算法"
+     },
+     "metric_dimensions": {
+      "type": "array",
+      "title": "指标要能按什么拆开看",
+      "items": {
+       "enum": [
+        "城市",
+        "门店",
+        "活动名",
+        "活动日期（按日/周/月）"
+       ]
+      },
+      "x-kumi-reason": "你问的是「各城市门店活动」，城市和门店是必选项；活动名和日期加上后能回答「哪个活动成交最多」"
+     }
+    },
+    "required": [
+     "roi_basis",
+     "cost_per_visitor_basis",
+     "conversion_basis",
+     "metric_dimensions"
+    ]
+   }
+  },
+  {
+   "session": "0a9683",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「指标要能按什么拆开看」（metric_dimensions）没有推荐项。改法：在推荐勾选的选项上写 \"x-kumi-recommended\": true，并把这题的 default 写成这些选项的 const 数组，例如 [\"城市\",\"门店\"]\n2. 「指标要能按什么拆开看」（metric_dimensions）的选项「城市」没写依据。改法：在这个选项里加 \"description\": \"这个选项意味着什么、用他们自己的数据算出来是多少\"\n3. 「指标要能按什么拆开看」（metric_dimensions）的",
+   "title": "定口径：活动效果怎么算？",
+   "form": {
+    "properties": {
+     "conversion_basis": {
+      "default": "orders_over_visitors",
+      "oneOf": [
+       {
+        "const": "orders_over_visitors",
+        "description": "9 月：701 单 ÷ 3,614 人 = 19.4%，看进店的人里多少当场买了",
+        "title": "成交单数 ÷ 到店人数（19.4%）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "orders_over_cost",
+        "description": "9 月：701 单 ÷ 68,000 元 = 每 97 元活动费出一单，看花钱效率",
+        "title": "成交单数 ÷ 活动费用（每 97 元一单）"
+       }
+      ],
+      "title": "转化率按哪种口径算",
+      "type": "string",
+      "x-kumi-reason": "你问的「转化率」在门店场景就是到店转化，用成交单数÷到店人数；这也是门店日报里最常用的算法",
+      "x-kumi-widget": "choice"
+     },
+     "cost_per_visitor_basis": {
+      "default": "per_visitor",
+      "oneOf": [
+       {
+        "const": "per_visitor",
+        "description": "9 月：68,000 元 ÷ 3,614 人 = 18.8 元/人，看拉人进店的成本",
+        "title": "活动费用 ÷ 到店人数（18.8 元/人）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_order",
+        "description": "9 月：68,000 元 ÷ 701 单 = 97.0 元/单，看每做成一单花多少活动费",
+        "title": "活动费用 ÷ 成交单数（97.0 元/单）"
+       },
+       {
+        "const": "both",
+        "description": "9 月两个数：到店 18.8 元/人、成交 97.0 元/单，两个都建，问哪个用哪个",
+        "title": "两个都要"
+       }
+      ],
+      "title": "单客成本按到店人数还是成交单数算",
+      "type": "string",
+      "x-kumi-reason": "你第一句问的就是「单客成本」，到店人数是活动直接拉来的人，最贴这个说法；按成交单数算更像获客成本",
+      "x-kumi-widget": "choice"
+     },
+     "metric_dimensions": {
+      "default": [
+       "城市",
+       "门店",
+       "活动名",
+       "活动日期（按日/周/月）"
+      ],
+      "items": {
+       "enum": [
+        "城市",
+        "门店",
+        "活动名",
+        "活动日期（按日/周/月）"
+       ]
+      },
+      "title": "指标要能按什么拆开看",
+      "type": "array",
+      "x-kumi-reason": "你问的是「各城市门店活动」，城市和门店是必选项；活动名和日期加上后能回答「哪个活动成交最多」"
+     },
+     "roi_basis": {
+      "default": "revenue_over_cost",
+      "oneOf": [
+       {
+        "const": "revenue_over_cost",
+        "description": "9 月：成交 273,635 元 ÷ 费用 68,000 元 = 4.02，也就是花 1 块钱带回 4 块钱成交",
+        "title": "成交金额 ÷ 活动费用（投入产出比 4.02）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "profit_over_cost",
+        "description": "9 月：(273,635 − 68,000) ÷ 68,000 = 3.02，把活动费用当成本扣掉再看回报",
+        "title": "（成交金额 − 活动费用）÷ 活动费用（3.02）"
+       },
+       {
+        "const": "revenue_minus_cost",
+        "description": "9 月：273,635 − 68,000 = 205,635 元，直接看赚了多少",
+        "title": "成交金额 − 活动费用（净赚 205,635 元）"
+       }
+      ],
+      "title": "活动投入产出按哪种口径算",
+      "type": "string",
+      "x-kumi-reason": "你问的是「花了多少钱、带来多少成交」，成交÷费用最直接；而且成交金额是活动当场成交、没扣商品成本，用净赚会让人误以为是利润",
+      "x-kumi-widget": "choice"
+     }
+    },
+    "required": [
+     "roi_basis",
+     "cost_per_visitor_basis",
+     "conversion_basis",
+     "metric_dimensions"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "session": "0a9683",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「以后最想问的问题，保留哪些」（questions）没有推荐项。改法：在推荐勾选的选项上写 \"x-kumi-recommended\": true，并把这题的 default 写成这些选项的 const 数组，例如 [\"上个月各城市门店活动的单客成本是多少\",\"上个月各城市门店活动的到店转化率是多少\"]\n2. 「以后最想问的问题，保留哪些」（questions）的选项「上个月各城市门店活动的单客成本是多少」没写依据。改法：在这个选项里加 \"description\": \"这个选项意味着什么、用他们自己的数据算出来是",
+   "title": "基准问题：保留哪些？",
+   "form": {
+    "type": "object",
+    "properties": {
+     "questions": {
+      "default": [
+       "上个月各城市门店活动的单客成本是多少",
+       "上个月各城市门店活动的到店转化率是多少",
+       "哪家店的活动最划算（投入产出比最高）",
+       "哪个活动带来的成交最多",
+       "9 月门店活动一共花了多少钱、带来多少成交",
+       "各城市门店活动的投入产出比排名",
+       "哪种活动类型（新品试用 / 会员日 / 亲子工作坊 / 满减快闪 / 礼盒品鉴）效果最好",
+       "上个月哪家店的活动费用花得最多",
+       "各城市门店活动的客单价是多少",
+       "9 月哪场活动最不划算（投入产出比最低）",
+       "上海和北京的门店活动效果对比",
+       "上个月门店活动一共拉来多少人、做成多少单"
+      ],
+      "items": {
+       "enum": [
+        "上个月各城市门店活动的单客成本是多少",
+        "上个月各城市门店活动的到店转化率是多少",
+        "哪家店的活动最划算（投入产出比最高）",
+        "哪个活动带来的成交最多",
+        "9 月门店活动一共花了多少钱、带来多少成交",
+        "各城市门店活动的投入产出比排名",
+        "哪种活动类型（新品试用 / 会员日 / 亲子工作坊 / 满减快闪 / 礼盒品鉴）效果最好",
+        "上个月哪家店的活动费用花得最多",
+        "各城市门店活动的客单价是多少",
+        "9 月哪场活动最不划算（投入产出比最低）",
+        "上海和北京的门店活动效果对比",
+        "上个月门店活动一共拉来多少人、做成多少单"
+       ]
+      },
+      "title": "以后最想问的问题，保留哪些",
+      "type": "array",
+      "x-kumi-reason": "前 4 道直接来自你第 1 步说的三个问题；其余是门店活动复盘最常问的，都能用刚建好的指标回答"
+     }
+    },
+    "required": [
+     "questions"
+    ]
+   }
+  },
+  {
+   "session": "3f756d",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「报表时区」（timezone）的选项「北京（Asia/Shanghai）」没写依据。改法：在这个选项里加 \"description\": \"这个选项意味着什么、用他们自己的数据算出来是多少\"\n2. 「报表时区」（timezone）的选项「东京（Asia/Tokyo）」没写依据。改法：在这个选项里加 \"description\": \"这个选项意味着什么、用他们自己的数据算出来是多少\"\n3. 「报表时区」（timezone）的选项「洛杉矶（America/Los_Angeles）」没写依据。改法：在这个选项里加 \"d",
+   "title": "先定范围：这套本体主要回答什么？",
+   "form": {
+    "type": "object",
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么？",
+      "x-kumi-step": 1,
+      "x-kumi-reason": "和你说的「看各渠道线索转成商机的情况和销售跟进的效果」最贴",
+      "default": "channel_to_opportunity",
+      "oneOf": [
+       {
+        "const": "channel_to_opportunity",
+        "title": "各渠道线索转成商机的情况 + 销售跟进效果",
+        "description": "按渠道看线索量、转商机率，按销售看跟进后的转化",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "channel_only",
+        "title": "只看各渠道线索转商机的情况",
+        "description": "不拆到销售个人，只看渠道质量"
+       },
+       {
+        "const": "sales_only",
+        "title": "只看销售跟进效果",
+        "description": "不拆渠道，只看销售个人/团队的跟进转化"
+       },
+       {
+        "const": "full_funnel",
+        "title": "从线索到成交的完整漏斗",
+        "description": "还要看商机最终赢单金额和赢单率"
+       }
+      ]
+     },
+     "data_source": {
+      "type": "string",
+      "title": "线索和商机的数据在哪？",
+      "x-kumi-step": 1,
+      "x-kumi-reason": "你说都记在表格里",
+      "default": "our_sheets",
+      "oneOf": [
+       {
+        "const": "our_sheets",
+        "title": "我们自己的表格（线索表、商机表）",
+        "description": "上传 CSV / Excel，我直接读",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "crm_export",
+        "title": "从内部 CRM 导出的表格",
+        "description": "同样是表格，字段可能更多"
+       },
+       {
+        "const": "crm_api",
+        "title": "内部 CRM 有接口，想实时查",
+        "description": "我在这里帮你接上 CRM 的读接口"
+       }
+      ]
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "x-kumi-step": 1,
+      "x-kumi-reason": "和共享核心现有设置一致",
+      "default": "Asia/Shanghai",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "北京（Asia/Shanghai）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "Asia/Tokyo",
+        "title": "东京（Asia/Tokyo）"
+       },
+       {
+        "const": "America/Los_Angeles",
+        "title": "洛杉矶（America/Los_Angeles）"
+       }
+      ]
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "x-kumi-step": 1,
+      "x-kumi-reason": "和共享核心现有设置一致",
+      "default": "CNY",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）"
+       },
+       {
+        "const": "JPY",
+        "title": "日元（JPY）"
+       }
+      ]
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的 3 个问题",
+      "description": "选填。例如「哪个渠道的线索最容易转成商机」「哪个销售跟进得最好」",
+      "x-kumi-widget": "textarea"
+     }
+    },
+    "required": [
+     "scope",
+     "data_source",
+     "timezone",
+     "currency"
+    ]
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「这套本体主要回答什么？」（scope）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 200 字\n2. 「数据从哪来？」（data_source）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 200 字\n3.",
+   "title": "先弄清这套本体要回答什么",
+   "form": {
+    "type": "object",
+    "properties": {
+     "scope": {
+      "type": "string",
+      "title": "这套本体主要回答什么？",
+      "oneOf": [
+       {
+        "const": "group_conversion",
+        "title": "哪个群的下单转化最好",
+        "description": "按群比较下单转化（下单数 ÷ 成员数），找出最值得加码的群",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "owner_performance",
+        "title": "哪个群主带群带得好",
+        "description": "按群主汇总成员数、发言数、下单数，看谁运营的群产出高"
+       },
+       {
+        "const": "activity_effect",
+        "title": "群里的活跃和下单有没有关系",
+        "description": "看发言活跃度与下单的关系，判断要不要先做活跃"
+       },
+       {
+        "const": "all",
+        "title": "以上都要",
+        "description": "群、群主、活跃与下单的关系都建进来"
+       }
+      ],
+      "default": "group_conversion",
+      "x-kumi-widget": "choice"
+     },
+     "data_source": {
+      "type": "string",
+      "title": "数据从哪来？",
+      "oneOf": [
+       {
+        "const": "file_only",
+        "title": "目前只有这类表格",
+        "description": "每周从社群后台或人工整理成表格，上传给你",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "file_plus_platform",
+        "title": "表格 + 平台后台接口",
+        "description": "还有企微 / 有赞 / 小鹅通这类系统，可以在这里接上"
+       },
+       {
+        "const": "file_plus_manual",
+        "title": "表格 + 内部系统导出",
+        "description": "订单、会员数据在公司内部系统里，定期导出成表格"
+       }
+      ],
+      "default": "file_only",
+      "x-kumi-widget": "choice"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "报表时区",
+      "oneOf": [
+       {
+        "const": "Asia/Shanghai",
+        "title": "中国标准时间（Asia/Shanghai）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "Asia/Hong_Kong",
+        "title": "香港时间（Asia/Hong_Kong）"
+       },
+       {
+        "const": "UTC",
+        "title": "UTC"
+       }
+      ],
+      "default": "Asia/Shanghai",
+      "x-kumi-widget": "choice"
+     },
+     "currency": {
+      "type": "string",
+      "title": "报表币种",
+      "oneOf": [
+       {
+        "const": "CNY",
+        "title": "人民币（CNY）",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "HKD",
+        "title": "港币（HKD）"
+       },
+       {
+        "const": "USD",
+        "title": "美元（USD）"
+       }
+      ],
+      "default": "CNY",
+      "x-kumi-widget": "choice"
+     },
+     "top_questions": {
+      "type": "string",
+      "title": "你们最常问的 3 个问题",
+      "description": "选填。例如「哪个群这周下单最多」「群主小美带的群表现怎么样」",
+      "x-kumi-widget": "textarea"
+     }
+    },
+    "required": [
+     "scope",
+     "data_source",
+     "timezone",
+     "currency"
+    ]
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "表单不对：字段「conversion_basis」的类型不支持。字段「conversion_basis」的 type 只能是 string、number、integer、boolean、array；收到 （没写）。不支持嵌套 object：拆成几个平铺的字段。单选题写 \"type\": \"string\"。",
+   "title": "定两个口径：下单转化率怎么算",
+   "form": {
+    "properties": {
+     "conversion_basis": {
+      "default": "per_member",
+      "oneOf": [
+       {
+        "const": "per_member",
+        "description": "本周下单数 ÷ 群成员数。表里 8 个群的成员数都有值，每个群都算得出，最稳",
+        "title": "下单数 ÷ 成员数",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_message",
+        "description": "本周下单数 ÷ 本周发言数。衡量「聊多少句出一单」，但发言多的群会被拉低（健身打卡群 673 条发言只 4 单）",
+        "title": "下单数 ÷ 发言数"
+       },
+       {
+        "const": "both",
+        "description": "两个都建，回答时自己选一个看",
+        "title": "两个都要"
+       }
+      ],
+      "title": "下单转化率按哪个口径算？",
+      "x-kumi-reason": "你要的是「哪个群的下单转化最好」，成员数是群里的人头，用它当分母最贴「转化」两个字；发言数更像活跃度，不是转化",
+      "x-kumi-widget": "choice"
+     },
+     "activity_metric": {
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "description": "发言数 ÷ 成员数，看哪个群聊得热。以后想回答「活跃和下单有没有关系」时用得上",
+        "title": "要，建「人均发言数」",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "description": "只建下单转化率，本体更简单",
+        "title": "不用，先只建转化率"
+       }
+      ],
+      "title": "要不要同时建「人均发言数」看活跃？",
+      "x-kumi-reason": "表里已经有发言数和成员数，多建一个指标不额外花你时间，以后问「哪个群最活跃」直接能答",
+      "x-kumi-widget": "choice"
+     },
+     "owner_dim": {
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "description": "除了按群看，还能按群主汇总（团团 / 阿杰 / 小美），看谁带的群整体更好",
+        "title": "要，能按群主拆",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "description": "只看单个群，不看群主维度",
+        "title": "不用"
+       }
+      ],
+      "title": "指标要不要能按群主拆开看？",
+      "x-kumi-reason": "表里有群主列，加上这个维度以后问「哪个群主带得好」不用重新建",
+      "x-kumi-widget": "choice"
+     }
+    },
+    "required": [
+     "conversion_basis",
+     "activity_metric",
+     "owner_dim"
+    ],
+    "type": "object"
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「下单转化率按哪个口径算？」（conversion_basis）的选项「两个都要」没有数字依据。改法：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」\n2. 「要不要同时建「人均发言数」看活跃？」（activity_metric）的选项「要，建「人均发言数」」没有数字依据。改法：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果",
+   "title": "定两个口径：下单转化率怎么算",
+   "form": {
+    "type": "object",
+    "properties": {
+     "conversion_basis": {
+      "type": "string",
+      "title": "下单转化率按哪个口径算？",
+      "x-kumi-reason": "你要的是「哪个群的下单转化最好」，成员数是群里的人头，用它当分母最贴「转化」两个字；发言数更像活跃度，不是转化",
+      "x-kumi-widget": "choice",
+      "default": "per_member",
+      "oneOf": [
+       {
+        "const": "per_member",
+        "title": "下单数 ÷ 成员数",
+        "description": "本周下单数 ÷ 群成员数。表里 8 个群的成员数都有值，每个群都算得出，最稳",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_message",
+        "title": "下单数 ÷ 发言数",
+        "description": "本周下单数 ÷ 本周发言数。衡量「聊多少句出一单」，但发言多的群会被拉低（健身打卡群 673 条发言只 4 单）"
+       },
+       {
+        "const": "both",
+        "title": "两个都要",
+        "description": "两个都建，回答时自己选一个看"
+       }
+      ]
+     },
+     "activity_metric": {
+      "type": "string",
+      "title": "要不要同时建「人均发言数」看活跃？",
+      "x-kumi-reason": "表里已经有发言数和成员数，多建一个指标不额外花你时间，以后问「哪个群最活跃」直接能答",
+      "x-kumi-widget": "choice",
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "title": "要，建「人均发言数」",
+        "description": "发言数 ÷ 成员数，看哪个群聊得热。以后想回答「活跃和下单有没有关系」时用得上",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "title": "不用，先只建转化率",
+        "description": "只建下单转化率，本体更简单"
+       }
+      ]
+     },
+     "owner_dim": {
+      "type": "string",
+      "title": "指标要不要能按群主拆开看？",
+      "x-kumi-reason": "表里有群主列，加上这个维度以后问「哪个群主带得好」不用重新建",
+      "x-kumi-widget": "choice",
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "title": "要，能按群主拆",
+        "description": "除了按群看，还能按群主汇总（团团 / 阿杰 / 小美），看谁带的群整体更好",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "title": "不用",
+        "description": "只看单个群，不看群主维度"
+       }
+      ]
+     }
+    },
+    "required": [
+     "conversion_basis",
+     "activity_metric",
+     "owner_dim"
+    ]
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "表单不对：字段「activity_metric」的类型不支持。字段「activity_metric」的 type 只能是 string、number、integer、boolean、array；收到 （没写）。不支持嵌套 object：拆成几个平铺的字段。单选题写 \"type\": \"string\"。\n这一题已经被退回不止一次。下面是按你这次的内容改好的完整 form，原样作为 ask_user 的 form 再调一次就能通过：\n{\"type\":\"object\",\"properties\":{\"activity_metric\":{\"type\":\"string\",\"title\":\"要不要同时建「人均",
+   "title": "定两个口径：下单转化率怎么算",
+   "form": {
+    "properties": {
+     "activity_metric": {
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "description": "发言数 ÷ 成员数。表里 8 个群共 2260 人、3751 条发言，平均每人 1.7 条；健身打卡群最高（673 条 / 208 人 = 3.2 条）",
+        "title": "要，建「人均发言数」",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "description": "只建下单转化率（表里 8 个群共 2260 人、169 单，整体 7.5%），本体更简单",
+        "title": "不用，先只建转化率"
+       }
+      ],
+      "title": "要不要同时建「人均发言数」看活跃？",
+      "x-kumi-reason": "表里已经有发言数和成员数（共 3751 条发言），多建一个指标不额外花你时间，以后问「哪个群最活跃」直接能答",
+      "x-kumi-widget": "choice"
+     },
+     "conversion_basis": {
+      "default": "per_member",
+      "oneOf": [
+       {
+        "const": "per_member",
+        "description": "本周下单数 ÷ 群成员数。表里 8 个群的成员数都有值（共 2260 人、169 单，整体 7.5%），每个群都算得出，最稳",
+        "title": "下单数 ÷ 成员数",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_message",
+        "description": "本周下单数 ÷ 本周发言数。表里共 3751 条发言、169 单，整体 4.5%；发言多的群会被拉低（健身打卡群 673 条发言只 4 单）",
+        "title": "下单数 ÷ 发言数"
+       },
+       {
+        "const": "both",
+        "description": "两个都建：按成员数整体 7.5%（169 单 / 2260 人），按发言数整体 4.5%（169 单 / 3751 条），回答时自己选一个看",
+        "title": "两个都要"
+       }
+      ],
+      "title": "下单转化率按哪个口径算？",
+      "x-kumi-reason": "你要的是「哪个群的下单转化最好」，成员数是群里的人头（共 2260 人），用它当分母最贴「转化」两个字；发言数更像活跃度",
+      "x-kumi-widget": "choice"
+     },
+     "owner_dim": {
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "description": "除了按群看，还能按群主汇总：团团 616 人 / 48 单，阿杰 706 人 / 76 单，小美 938 人 / 45 单",
+        "title": "要，能按群主拆",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "description": "只看单个群（表里 8 个群），不看群主维度",
+        "title": "不用"
+       }
+      ],
+      "title": "指标要不要能按群主拆开看？",
+      "x-kumi-reason": "表里有群主列（小美 / 阿杰 / 团团 3 位），加上这个维度以后问「哪个群主带得好」不用重新建",
+      "x-kumi-widget": "choice"
+     }
+    },
+    "required": [
+     "conversion_basis",
+     "activity_metric",
+     "owner_dim"
+    ],
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "x-kumi-step": 5
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "表单不对：字段「activity_metric」的类型不支持。字段「activity_metric」的 type 只能是 string、number、integer、boolean、array；收到 （没写）。不支持嵌套 object：拆成几个平铺的字段。单选题写 \"type\": \"string\"。\n这一题已经被退回不止一次。下面是按你这次的内容改好的完整 form，原样作为 ask_user 的 form 再调一次就能通过：\n{\"type\":\"object\",\"properties\":{\"activity_metric\":{\"type\":\"string\",\"title\":\"要不要同时建「人均",
+   "title": "定两个口径：下单转化率怎么算",
+   "form": {
+    "properties": {
+     "activity_metric": {
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "description": "发言数 ÷ 成员数。表里 8 个群共 2260 人、3751 条发言，平均每人 1.7 条；健身打卡群最高（673 条 / 208 人 = 3.2 条）",
+        "title": "要，建「人均发言数」",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "description": "只建下单转化率（表里 8 个群共 2260 人、169 单，整体 7.5%），本体更简单",
+        "title": "不用，先只建转化率"
+       }
+      ],
+      "title": "要不要同时建「人均发言数」看活跃？",
+      "x-kumi-reason": "表里已经有发言数和成员数（共 3751 条发言），多建一个指标不额外花你时间，以后问「哪个群最活跃」直接能答",
+      "x-kumi-widget": "choice"
+     },
+     "conversion_basis": {
+      "default": "per_member",
+      "oneOf": [
+       {
+        "const": "per_member",
+        "description": "本周下单数 ÷ 群成员数。表里 8 个群的成员数都有值（共 2260 人、169 单，整体 7.5%），每个群都算得出，最稳",
+        "title": "下单数 ÷ 成员数",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "per_message",
+        "description": "本周下单数 ÷ 本周发言数。表里共 3751 条发言、169 单，整体 4.5%；发言多的群会被拉低（健身打卡群 673 条发言只 4 单）",
+        "title": "下单数 ÷ 发言数"
+       },
+       {
+        "const": "both",
+        "description": "两个都建：按成员数整体 7.5%（169 单 / 2260 人），按发言数整体 4.5%（169 单 / 3751 条），回答时自己选一个看",
+        "title": "两个都要"
+       }
+      ],
+      "title": "下单转化率按哪个口径算？",
+      "x-kumi-reason": "你要的是「哪个群的下单转化最好」，成员数是群里的人头（共 2260 人），用它当分母最贴「转化」两个字；发言数更像活跃度",
+      "x-kumi-widget": "choice"
+     },
+     "owner_dim": {
+      "default": "yes",
+      "oneOf": [
+       {
+        "const": "yes",
+        "description": "除了按群看，还能按群主汇总：团团 616 人 / 48 单，阿杰 706 人 / 76 单，小美 938 人 / 45 单",
+        "title": "要，能按群主拆",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "no",
+        "description": "只看单个群（表里 8 个群），不看群主维度",
+        "title": "不用"
+       }
+      ],
+      "title": "指标要不要能按群主拆开看？",
+      "x-kumi-reason": "表里有群主列（小美 / 阿杰 / 团团 3 位），加上这个维度以后问「哪个群主带得好」不用重新建",
+      "x-kumi-widget": "choice"
+     }
+    },
+    "required": [
+     "conversion_basis",
+     "activity_metric",
+     "owner_dim"
+    ],
+    "type": "object",
+    "x-kumi-accept-recommended": true,
+    "x-kumi-step": 5
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "form 是字符串且不是合法 JSON（第 576 个字符附近），请直接传对象\n你传的内容在第 576 个字符附近：…月第一周」\", \"title\": \"这些问题的默认时间范围\", \"type\": \"string\"}}⟪这里⟫, \"required\": [\"item…\n按原内容做了这些修补（去掉了多余的 }）后能解析，但表单还有问题：表单要是一个 object，字段写在 properties 里。form 要是 { \"type\": \"object\", \"properties\": { 字段名: 字段定义 } }；收到的对象 type 是 \"object\"、properties 是 （没写）。",
+   "title": "挑一下要保留的基准问题",
+   "form": "{\"items\": {\"enum\": [\"哪个群的下单转化最好\", \"本周各群的下单转化率排名\", \"新品尝鲜群这周下单转化多少\", \"哪个群主带的群整体转化最好\", \"团团带的群一共多少人、多少单\", \"哪个群最活跃（人均发言数最高）\", \"发言多的群是不是下单也多\", \"本周一共下了多少单\", \"本周一共发了多少条消息\", \"哪个群成员最多\", \"下单转化率最低的是哪个群\", \"上海同城群这周表现怎么样\"], \"title\": \"保留哪些基准问题？\", \"type\": \"array\", \"default\": [\"哪个群的下单转化最好\", \"本周各群的下单转化率排名\", \"新品尝鲜群这周下单转化多少\", \"哪个群主带的群整体转化最好\", \"团团带的群一共多少人、多少单\", \"哪个群最活跃（人均发言数最高）\", \"发言多的群是不是下单也多\", \"本周一共下了多少单\", \"本周一共发了多少条消息\", \"哪个群成员最多\", \"下单转化率最低的是哪个群\", \"上海同城群这周表现怎么样\"]}, \"period_label\": {\"default\": \"本周（表格里的本周）\", \"description\": \"选填。例如「本周」「上周」「10 月第一周」\", \"title\": \"这些问题的默认时间范围\", \"type\": \"string\"}}, \"required\": [\"items\"], \"type\": \"object\", \"x-kumi-step\": 6}"
+  },
+  {
+   "session": "8e491d",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「保留哪些基准问题？」（items）没有推荐项。改法：在推荐勾选的选项上写 \"x-kumi-recommended\": true，并把这题的 default 写成这些选项的 const 数组，例如 [\"哪个群的下单转化最好\",\"本周各群的下单转化率排名\"]\n2. 「保留哪些基准问题？」（items）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 200 字\n3.",
+   "title": "挑一下要保留的基准问题",
+   "form": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "title": "保留哪些基准问题？",
+      "items": {
+       "enum": [
+        "哪个群的下单转化最好",
+        "本周各群的下单转化率排名",
+        "新品尝鲜群这周下单转化多少",
+        "哪个群主带的群整体转化最好",
+        "团团带的群一共多少人、多少单",
+        "哪个群最活跃（人均发言数最高）",
+        "发言多的群是不是下单也多",
+        "本周一共下了多少单",
+        "本周一共发了多少条消息",
+        "哪个群成员最多",
+        "下单转化率最低的是哪个群",
+        "上海同城群这周表现怎么样"
+       ]
+      },
+      "default": [
+       "哪个群的下单转化最好",
+       "本周各群的下单转化率排名",
+       "新品尝鲜群这周下单转化多少",
+       "哪个群主带的群整体转化最好",
+       "团团带的群一共多少人、多少单",
+       "哪个群最活跃（人均发言数最高）",
+       "发言多的群是不是下单也多",
+       "本周一共下了多少单",
+       "本周一共发了多少条消息",
+       "哪个群成员最多",
+       "下单转化率最低的是哪个群",
+       "上海同城群这周表现怎么样"
+      ]
+     },
+     "period_label": {
+      "type": "string",
+      "title": "这些问题的默认时间范围",
+      "description": "选填。例如「本周」「上周」「10 月第一周」",
+      "default": "本周（表格里的本周）"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "x-kumi-step": 6
+   }
+  },
+  {
+   "session": "8e491d",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「这些问题的默认时间范围」（period_label）的选项「上周」没有数字依据。改法：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」\n2. 「这些问题的默认时间范围」（period_label）的选项「不设默认」没有数字依据。改法：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近",
+   "title": "挑一下要保留的基准问题",
+   "form": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "title": "保留哪些基准问题？",
+      "x-kumi-reason": "这 12 道都只用你表里已有的字段就能答（8 个群、2260 人、169 单），先全留着，以后不要的可以删",
+      "items": {
+       "oneOf": [
+        {
+         "const": "哪个群的下单转化最好",
+         "title": "哪个群的下单转化最好",
+         "description": "表里最高的是新品尝鲜群 25.2%（37 单 / 147 人）",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "本周各群的下单转化率排名",
+         "title": "本周各群的下单转化率排名",
+         "description": "8 个群从高到低：新品尝鲜群 25.2%、上海同城群 14.8%、学生党优惠群 14.1%、老客回馈群 19.7% 等",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "新品尝鲜群这周下单转化多少",
+         "title": "新品尝鲜群这周下单转化多少",
+         "description": "37 单 / 147 人 = 25.2%，是 8 个群里最高的",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "哪个群主带的群整体转化最好",
+         "title": "哪个群主带的群整体转化最好",
+         "description": "按群主汇总：阿杰 706 人 / 76 单 = 10.8%，团团 616 人 / 48 单 = 7.8%，小美 938 人 / 45 单 = 4.8%",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "团团带的群一共多少人、多少单",
+         "title": "团团带的群一共多少人、多少单",
+         "description": "团团带 2 个群（新品尝鲜群、会员福利群），共 616 人、48 单",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "哪个群最活跃（人均发言数最高）",
+         "title": "哪个群最活跃（人均发言数最高）",
+         "description": "健身打卡群 673 条 / 208 人 = 3.2 条，是 8 个群里最高的",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "发言多的群是不是下单也多",
+         "title": "发言多的群是不是下单也多",
+         "description": "看发言数与下单数的关系：发言最多的健身打卡群只 4 单，发言中等的上海同城群 38 单",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "本周一共下了多少单",
+         "title": "本周一共下了多少单",
+         "description": "8 个群合计 169 单",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "本周一共发了多少条消息",
+         "title": "本周一共发了多少条消息",
+         "description": "8 个群合计 3751 条发言",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "哪个群成员最多",
+         "title": "哪个群成员最多",
+         "description": "宝妈交流2群 478 人，是 8 个群里最多的",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "下单转化率最低的是哪个群",
+         "title": "下单转化率最低的是哪个群",
+         "description": "宝妈交流1群 2.2%（7 单 / 323 人），是 8 个群里最低的",
+         "x-kumi-recommended": true
+        },
+        {
+         "const": "上海同城群这周表现怎么样",
+         "title": "上海同城群这周表现怎么样",
+         "description": "257 人、804 条发言、38 单，转化 14.8%，下单数在 8 个群里排第二",
+         "x-kumi-recommended": true
+        }
+       ]
+      },
+      "default": [
+       "哪个群的下单转化最好",
+       "本周各群的下单转化率排名",
+       "新品尝鲜群这周下单转化多少",
+       "哪个群主带的群整体转化最好",
+       "团团带的群一共多少人、多少单",
+       "哪个群最活跃（人均发言数最高）",
+       "发言多的群是不是下单也多",
+       "本周一共下了多少单",
+       "本周一共发了多少条消息",
+       "哪个群成员最多",
+       "下单转化率最低的是哪个群",
+       "上海同城群这周表现怎么样"
+      ]
+     },
+     "period_label": {
+      "type": "string",
+      "title": "这些问题的默认时间范围",
+      "default": "this_week",
+      "x-kumi-reason": "你表里的列就叫「本周」，按本周算和你们现在的习惯一致",
+      "x-kumi-widget": "choice",
+      "oneOf": [
+       {
+        "const": "this_week",
+        "title": "本周",
+        "description": "和表格里的「本周」一致，8 个群合计 169 单、3751 条发言",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "last_week",
+        "title": "上周",
+        "description": "表里只有本周的数，选上周需要你以后每周上传新表才能对上"
+       },
+       {
+        "const": "no_default",
+        "title": "不设默认",
+        "description": "每次问的时候自己说时间范围"
+       }
+      ]
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "x-kumi-step": 6
+   }
+  },
+  {
+   "session": "4f51b9",
+   "error": "本体构建的提问要按选择题规则写（设计 §3.5），这张表单还不行，改好再问：\n1. 「「路人甲」「小白测试号」这类测试单，算不算进效果统计？」（test_rows）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 200 字\n2. 「对不上达人名单的合作（15 行里有 2 行），怎么处理？」（unmatched）没写推荐理由。改法：在这题上（和 title、oneOf 同一层）加 \"x-kumi-reason\": \"一句为什么推荐\"，例如「和你上",
+   "title": "发布前要你定的 4 件事",
+   "form": {
+    "type": "object",
+    "properties": {
+     "test_rows": {
+      "type": "string",
+      "title": "「路人甲」「小白测试号」这类测试单，算不算进效果统计？",
+      "oneOf": [
+       {
+        "const": "exclude",
+        "title": "不算进效果统计，但仍留在记录里",
+        "description": "单次互动成本 = ¥2.85（费用 ¥46,300 ÷ 互动 16,230）；测试单不参与，避免把成本算歪",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "include",
+        "title": "算进去，所有合作一视同仁",
+        "description": "单次互动成本 = ¥2.85（费用 ¥47,300 ÷ 互动 16,620）"
+       }
+      ],
+      "default": "exclude",
+      "x-kumi-widget": "choice"
+     },
+     "unmatched": {
+      "type": "string",
+      "title": "对不上达人名单的合作（15 行里有 2 行），怎么处理？",
+      "oneOf": [
+       {
+        "const": "keep",
+        "title": "保留在记录里，按达人分组时归到「未关联」",
+        "description": "按活动或整体汇总时仍算进去，只有按达人拆的时候不出现",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "drop",
+        "title": "直接丢掉，不进任何统计",
+        "description": "合作费用合计会少算这部分，按活动汇总也对不上"
+       }
+      ],
+      "default": "keep",
+      "x-kumi-widget": "choice"
+     },
+     "grains": {
+      "type": "array",
+      "title": "这几个指标要能按什么时间粒度看？",
+      "items": {
+       "enum": [
+        "日",
+        "周",
+        "月",
+        "季度"
+       ]
+      },
+      "default": [
+       "日",
+       "周",
+       "月"
+      ]
+     },
+     "format": {
+      "type": "string",
+      "title": "指标在报表里怎么显示？",
+      "oneOf": [
+       {
+        "const": "auto",
+        "title": "金额类显示成钱、数量类显示成数字（自动）",
+        "description": "单次互动成本 ¥2.85、千次曝光成本 ¥xx、合作费用合计 ¥47,300、互动数合计 16,620",
+        "x-kumi-recommended": true
+       },
+       {
+        "const": "number",
+        "title": "全部显示成纯数字",
+        "description": "不带 ¥ 符号，看的人要自己知道单位"
+       }
+      ],
+      "default": "auto",
+      "x-kumi-widget": "choice"
+     }
+    },
+    "required": [
+     "test_rows",
+     "unmatched",
+     "grains",
+     "format"
+    ]
+   }
+  }
+ ]
+}

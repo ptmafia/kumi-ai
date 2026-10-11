@@ -18,6 +18,7 @@ import { flattenRecord, kindWord, noteText, normalizeHeader, profileTable, type 
 import { checkMapping, suggestColumnMapping, type MappingProblem } from "./column-map.ts";
 import { scoreLinks, LOW_COVERAGE } from "./links-score.ts";
 import { isBlankCell, type Cell } from "./values.ts";
+import { pinyin } from "pinyin-pro";
 
 export type GrowColumn = { column: string; name?: string; title?: string; description?: string; skip?: boolean };
 
@@ -73,6 +74,11 @@ export type GrowResult = {
   mapped: Record<string, unknown>[];
   profile: TableProfile;
   notes: BuildNote[];
+  /**
+   * 列名带「本周 / 本月」这类周期词、却没有日期列（真实模型走查 9：「本周发言数」长成了长期存在的东西，下周上传会覆盖）：
+   * 要问用户加不加一个周期日期（每次上传填这周一 / 这个月 1 号），按周期一条一条存。
+   */
+  period?: { columns: string[]; grain: "day" | "week" | "month" };
 };
 
 // ---------------------------------------------------------------- 属性名
@@ -96,9 +102,58 @@ const WORDS: [string, string][] = [
   ["城市", "city"], ["地区", "region"], ["备注", "note"], ["状态", "status"], ["类型", "category"], ["分类", "category"], ["链接", "url"],
   ["负责人", "owner_name"], ["品牌", "brand"], ["产品", "product"], ["商品", "product"], ["客户", "customer"], ["会员", "member"],
   ["社群", "community"], ["群名", "group_name"], ["成员数", "members"], ["人数", "people"],
+  // 真实模型走查 9：门店、B2B 线索、私域社群的常见列（以前生成 field_1、field_6）
+  ["公司", "company"], ["企业", "company"], ["阶段", "stage"], ["店长", "store_manager"], ["群主", "group_owner"], ["负责销售", "sales_owner"], ["销售", "sales"],
+  ["开业", "opened"], ["预计", "expected"], ["成交", "deal"], ["创建", "created"], ["来源", "source"], ["到店人数", "visitors"], ["到店", "visit"],
+  ["发言数", "messages"], ["发言", "messages"], ["下单数", "orders"], ["下单", "orders"], ["单数", "orders"], ["线索", "lead"], ["商机", "opportunity"],
+  ["本周", "weekly"], ["本月", "monthly"], ["今日", "daily"], ["每周", "weekly"], ["每月", "monthly"], ["转化", "conversions"], ["客单价", "avg_order_value"],
+  ["名", "name"], ["数", "count"], ["额", "amount"], ["率", "rate"], ["量", "volume"],
 ];
 const WORD_MAP = new Map(WORDS.map(([k, v]) => [normalizeHeader(k), v]));
 const WORDS_BY_LEN = [...WORD_MAP.entries()].sort((a, b) => b[0].length - a[0].length);
+
+const HAN = /\p{Script=Han}/u;
+
+/**
+ * 不在词表里的中文列名：按词表从左到右切词（最长的先），每个词换成英文；词表里没有的汉字用拼音（真实模型走查 9：
+ * 「公司」「阶段」生成了 field_1、field_6）。例如「预计成交日期」→ expected_deal_date，「核销码」→ hexiaoma。单字词（名、数、额……）只在后面没有别的字时当后缀用。
+ */
+function segmentName(n: string): string | null {
+  const parts: string[] = [];
+  let pinyinRun = "";
+  const flush = () => {
+    if (!pinyinRun) return;
+    const py = (pinyin(pinyinRun, { toneType: "none", type: "array", v: true, nonZh: "removed" }) as string[]).join("");
+    if (py) parts.push(py);
+    pinyinRun = "";
+  };
+  let i = 0;
+  while (i < n.length) {
+    const rest = n.slice(i);
+    const hit = WORDS_BY_LEN.find(([k]) => rest.startsWith(k) && (k.length >= 2 || (k.length === 1 && i > 0 && rest.length === 1)));
+    if (hit) {
+      flush();
+      if (parts.at(-1) !== hit[1]) parts.push(hit[1]);
+      i += hit[0].length;
+      continue;
+    }
+    const ch = n[i];
+    if (HAN.test(ch)) pinyinRun += ch;
+    else {
+      flush();
+      const m = /^[a-z0-9]+/i.exec(rest);
+      if (m) {
+        parts.push(m[0].toLowerCase());
+        i += m[0].length;
+        continue;
+      }
+    }
+    i++;
+  }
+  flush();
+  const out = slug(parts.join("_"));
+  return out && /^[a-z]/.test(out) ? out : out ? `c_${out}` : null;
+}
 
 /** 一个列名（或 JSON Pointer 路径）→ 属性名初稿；拿不准时返回 null */
 function nameGuess(column: string): string | null {
@@ -111,6 +166,7 @@ function nameGuess(column: string): string | null {
   if (hit) return hit;
   const ascii = slug(column);
   if (ascii && /[a-z]/.test(ascii) && !/[^\x00-\x7f]/.test(column.normalize("NFKC"))) return ascii;
+  if (HAN.test(n)) return segmentName(n);
   for (const [k, v] of WORDS_BY_LEN) if (k.length >= 2 && n.includes(k)) return v;
   return ascii && /^[a-z]/.test(ascii) ? ascii : null;
 }
@@ -393,6 +449,22 @@ export function growType(input: GrowInput): GrowResult {
     ? { kind: "event", timeProperty: eventDate.name, why: { message: msg("有日期列「{column}」：每一条是一件发生过的事，按它算「上个月」这类时间"), params: { column: eventDate.col.column } } }
     : { kind: "entity", why: { message: dateProps.length ? msg("日期列只是起止时间：每一条是一个长期存在的东西") : msg("没有日期列：每一条是一个长期存在的东西") } };
 
+  // 6b. 列名带周期词、没有日期列：每次上传是一个周期的数，提示加一个周期日期（不静默长成长期存在的东西）
+  const PERIOD: [RegExp, "day" | "week" | "month"][] = [
+    [/(本周|这周|上周|当周|每周|週|this week|last week|weekly|今週|先週)/i, "week"],
+    [/(本月|这个月|上月|当月|每月|this month|last month|monthly|今月|先月)/i, "month"],
+    [/(今日|今天|昨日|昨天|当日|每日|today|yesterday|daily|本日)/i, "day"],
+  ];
+  let period: GrowResult["period"];
+  if (kind.kind === "entity" && !dateProps.length)
+    for (const [re, grain] of PERIOD) {
+      const cols = kept.filter((k) => re.test(k.col.column)).map((k) => k.col.column);
+      if (!cols.length) continue;
+      period = { columns: cols, grain };
+      notes.push({ message: msg("「{columns}」是某一个周期的数，表里没有日期：每次上传会覆盖上一次的数。要按周期存的话，加一个日期列（例如每次上传填这个周期第一天的日期）"), params: { columns: cols.join("」「") } });
+      break;
+    }
+
   // 7. 类型
   const rows = profile.rows;
   const typeDesc =
@@ -465,5 +537,6 @@ export function growType(input: GrowInput): GrowResult {
     mapped,
     profile,
     notes,
+    ...(period ? { period } : {}),
   };
 }

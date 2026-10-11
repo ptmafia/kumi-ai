@@ -89,28 +89,7 @@ export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
 ): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string> }> {
-  const results = new Map<string, ToolResultEntry>();
-  const knownUrls = new Set<string>();
-  const take = (entries: any[]) => {
-    for (const e of entries) {
-      const m = e?.message;
-      if (!m) continue;
-      if (m.role === "toolResult" && typeof m.toolCallId === "string") {
-        results.set(m.toolCallId, { toolCallId: m.toolCallId, toolName: m.toolName ?? "", isError: !!m.isError, content: Array.isArray(m.content) ? m.content : [] });
-        if (!m.isError) for (const u of resultText(m.content).match(URL_RE) ?? []) knownUrls.add(u);
-      } else if (m.role === "user") {
-        const text = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("\n") : "";
-        for (const u of text.match(URL_RE) ?? []) knownUrls.add(u);
-      }
-    }
-  };
-  take(await entriesOf(tc.lane, context));
-  const session = await openSessionStore(tc.ctx, tc.sessionId);
-  if (!tc.lane || tc.lane.name !== "main") take(await entriesOf(await session.branch("main", BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));
-  if (tc.runId) {
-    const lanes = (await descendantLanes(tc)).filter((l) => l !== tc.lane?.name);
-    for (const l of lanes) take(await entriesOf(await session.branch(l, BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));
-  }
+  const { results, knownUrls } = await gather(tc, context);
   // 子 Agent 的工具名只登记在它自己的工具集里
   const labelOf = (name: string) => tc.labels.get(name) ?? [...(tc.subToolsets?.values() ?? [])].map((s) => s.tc.labels.get(name)).find(Boolean) ?? name;
   const lookup = (stepId: string): StepSource | undefined => {
@@ -134,4 +113,39 @@ export async function stepSourcesFor(
     };
   };
   return { lookup, knownUrls };
+}
+
+/**
+ * 本会话里这些工具的成功结果（解析后的 JSON），按时间先后。本体构建助手核对选项、确认卡依据里的数字用（真实模型走查 9：数字要出自 preview_metric）。
+ * 确认卡预览时没有运行的 context，用后台 context 读。
+ */
+export async function sessionToolResults(tc: ToolContext, tools: string[], context?: ChordContext): Promise<{ toolCallId: string; tool: string; value: unknown }[]> {
+  const { results } = await gather(tc, context ?? BACKGROUND_CONTEXT);
+  return [...results.values()].filter((r) => !r.isError && tools.includes(r.toolName)).map((r) => ({ toolCallId: r.toolCallId, tool: r.toolName, value: parse(resultText(r.content)) }));
+}
+
+async function gather(tc: ToolContext, context: ChordContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string> }> {
+  const results = new Map<string, ToolResultEntry>();
+  const knownUrls = new Set<string>();
+  const take = (entries: any[]) => {
+    for (const e of entries) {
+      const m = e?.message;
+      if (!m) continue;
+      if (m.role === "toolResult" && typeof m.toolCallId === "string") {
+        results.set(m.toolCallId, { toolCallId: m.toolCallId, toolName: m.toolName ?? "", isError: !!m.isError, content: Array.isArray(m.content) ? m.content : [] });
+        if (!m.isError) for (const u of resultText(m.content).match(URL_RE) ?? []) knownUrls.add(u);
+      } else if (m.role === "user") {
+        const text = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("\n") : "";
+        for (const u of text.match(URL_RE) ?? []) knownUrls.add(u);
+      }
+    }
+  };
+  take(await entriesOf(tc.lane, context));
+  const session = await openSessionStore(tc.ctx, tc.sessionId);
+  if (!tc.lane || tc.lane.name !== "main") take(await entriesOf(await session.branch("main", BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));
+  if (tc.runId) {
+    const lanes = (await descendantLanes(tc)).filter((l) => l !== tc.lane?.name);
+    for (const l of lanes) take(await entriesOf(await session.branch(l, BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));
+  }
+  return { results, knownUrls };
 }

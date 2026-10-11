@@ -1,0 +1,121 @@
+/**
+ * 一个构建会话在搭的东西（真实模型走查 9）：
+ * - 这个会话建的场景（create_scenario 记在场景草稿的 build.createdInSession）：进度、基准问题、从文件长出的类型默认写进它，不写进共享核心；
+ * - 这个会话从文件长出、还没导入的类型：数据没导入时不能出带数字的口径题（先发布、导入）；
+ * - 本会话算出来的数（preview_metric、compute_metric、周报核对）：选项与确认卡依据里的数字要能在里面找到。
+ * 只读，按运行者本人的权限。
+ */
+import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
+import type { Context } from "../../store";
+import { listAssets } from "../../assets/repo";
+import { ontologyData } from "../defs.ts";
+import { sessionToolResults } from "../../engine/cards/sources.ts";
+import { collectNumbers, unbackedNumbers } from "../../../shared/ontology/build/number-provenance.ts";
+import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
+import type { ToolContext } from "../../engine/tools.ts";
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+
+type Row = { id: string; name: string; layer: "core" | "scenario"; slug: string; updatedAt: number; build: Record<string, unknown> };
+
+async function ontologies(ctx: Context): Promise<Row[]> {
+  const list = await listAssets(asUser(ctx), { kinds: ["ontology"], withData: true }).catch(() => []);
+  return list
+    .filter((a) => a.data)
+    .map((a) => {
+      const d = ontologyData(a as never);
+      return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, updatedAt: Number(a.updatedAt), build: ((d.draft?.build as Record<string, unknown> | undefined) ?? {}) };
+    });
+}
+
+/** 这个会话建的场景（最近的那个）；没有时 null */
+export async function sessionScenario(ctx: Context, sessionId: string): Promise<{ id: string; name: string; slug: string } | null> {
+  const hit = (await ontologies(ctx)).filter((o) => o.layer === "scenario" && o.build.createdInSession === sessionId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return hit ? { id: hit.id, name: hit.name, slug: hit.slug } : null;
+}
+
+/** 这个会话从文件长出、还没导入数据的类型（标题） */
+export async function sessionPendingImports(ctx: Context, sessionId: string): Promise<{ ontologyId: string; title: string }[]> {
+  const out: { ontologyId: string; title: string }[] = [];
+  for (const o of await ontologies(ctx)) {
+    const imports = ((o.build.scratch as { imports?: unknown } | undefined)?.imports ?? []) as { title?: string; sessionId?: string; importedAt?: number }[];
+    for (const x of Array.isArray(imports) ? imports : []) if (x && x.sessionId === sessionId && !x.importedAt && typeof x.title === "string") out.push({ ontologyId: o.id, title: x.title });
+  }
+  return out;
+}
+
+/** 数字的出处：这些工具算出来的数 */
+export const NUMBER_SOURCES = ["preview_metric", "compute_metric", "propose_mapping", "read_weekly_report"];
+
+/** 本会话算出来的数 */
+export async function sessionNumbers(tc: ToolContext, context?: ChordContext): Promise<number[]> {
+  const out: number[] = [];
+  for (const r of await sessionToolResults(tc, NUMBER_SOURCES, context).catch(() => [])) collectNumbers(r.value, out);
+  return out;
+}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 一张提问表单里选项说明的文字（单选、多选） */
+function optionTexts(form: Obj): string[] {
+  const out: string[] = [];
+  for (const f of Object.values(isObj(form.properties) ? form.properties : {})) {
+    if (!isObj(f)) continue;
+    const holder = f.type === "array" && isObj(f.items) ? f.items : f;
+    for (const o of Array.isArray(holder.oneOf) ? holder.oneOf : []) if (isObj(o) && typeof o.description === "string") out.push(o.description);
+  }
+  return out;
+}
+
+/**
+ * 构建助手的选择题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）：
+ * - 这个会话从文件长出的类型还没导入数据：不能出带数字的口径题，先请用户发布、导入；
+ * - 选项说明里的数字在本会话的试算结果里找不到：退回，写明是哪几个数、怎么改。
+ */
+export async function decisionNumberRefusal(tc: ToolContext, context: ChordContext | undefined, form: Obj): Promise<string | null> {
+  if (form["x-kumi-step"] === 1) return null;
+  const texts = optionTexts(form);
+  const values = await sessionNumbers(tc, context);
+  const bad = unbackedNumbers(texts, values);
+  const pending = await sessionPendingImports(tc.ctx, tc.sessionId);
+  // i18n-ignore：以下是给模型看的工具错误
+  if (pending.length && (bad.length || texts.some((t) => /\d/.test(t))))
+    return [
+      `「${[...new Set(pending.map((p) => p.title))].join("」「")}」的数据还没导入：现在还不能出带数字的口径题，选项里的数要等数据导入后用 preview_metric 算。`,
+      "先请用户发布（发布由用户在本体页点）、再按 get_ontology 的 pendingImports 导入数据（用原来的文件，不用重新上传），然后 preview_metric 算出每个选项的数，再出这道题。",
+      "不要自己读文件心算，也不要先出一道没有数字的口径题让用户凭感觉选。",
+    ].join("\n");
+  if (!bad.length) return null;
+  return [
+    `选项里这些数字在本会话的试算结果里找不到：${bad.slice(0, 10).join("、")}。选择题里的数字只能出自 preview_metric（用户靠它们做决定，算错了会选错口径）。`,
+    "改法：按每个选项的口径调一次 preview_metric（要按销售、门店拆就带 groupBy，要排除某些行就在度量里写 filter），把结果里的数原样写进选项说明（可以四舍五入，但不要自己加减）；",
+    "现在算不出来的选项就写明原因、不写数字。",
+  ].join("\n");
+}
+
+/**
+ * 确认卡依据里的预览数字（evidence.preview）核对：找不到出处的标「未核对」（评审人靠它判断），并告诉模型。
+ * 返回改好的 changes 与给模型的话。
+ */
+/** 确认卡上预览数字后面的标注（按界面语言） */
+export const UNVERIFIED_MARK = msg("（未核对）");
+
+export async function markUnverifiedPreviews(tc: ToolContext, changes: unknown[], o: { context?: ChordContext; locale?: Locale } = {}): Promise<{ changes: unknown[]; notes: string[] }> {
+  const withPreview = changes.some((c) => isObj(c) && isObj(c.evidence) && c.evidence.preview !== undefined);
+  if (!withPreview) return { changes, notes: [] };
+  const values = await sessionNumbers(tc, o.context);
+  const mark = translate(o.locale ?? "zh", UNVERIFIED_MARK);
+  const notes: string[] = [];
+  const out = changes.map((c) => {
+    if (!isObj(c) || !isObj(c.evidence) || c.evidence.preview === undefined) return c;
+    const text = typeof c.evidence.preview === "string" ? c.evidence.preview : JSON.stringify(c.evidence.preview);
+    if (text.includes(mark) || text.includes("（未核对）")) return c;
+    const bad = unbackedNumbers([text], values);
+    if (!bad.length) return c;
+    // i18n-ignore：给模型看的话；预览文字是模型写的内容，标注跟着它的语言（中文）
+    notes.push(`「${String(c.name ?? "")}」的预览数字 ${bad.join("、")} 在本会话的试算结果里找不到，确认卡上标了「未核对」：用 preview_metric 算出来再写进 evidence.preview`);
+    return { ...c, evidence: { ...c.evidence, preview: `${text}${mark}` } };
+  });
+  return { changes: out, notes };
+}

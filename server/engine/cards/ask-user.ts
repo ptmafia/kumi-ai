@@ -14,10 +14,11 @@ import { computeActionId } from "../approval";
 import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
 import { uiAvailability } from "../interactive";
-import { coerceFormValues, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
+import { coerceFormValues, fillMissingTypes, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
-import { decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
+import { DECISION_FALLBACK, decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, keepFieldOrder, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
 import { buildStepOf } from "../../ontology/build/session-step.ts";
+import { decisionNumberRefusal } from "../../ontology/build/session-build.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -99,7 +100,7 @@ function parseArgsString(raw: string): unknown {
  * form 写成了字符串（2026-10-11 真实使用，deepseek 3 天 8 次，都是 JSON 本身写坏了：结尾少 }、多写 }、字段名前多一个 {）：
  * 合法就解析；不合法时保守修复，修好且表单合规才用；修不好报错，写清第几个字符附近、附近原文，能按原内容修好的给出修好的 form。
  */
-function parseFormString(s: string): unknown {
+export function parseFormString(s: string): unknown {
   let cause: unknown;
   try {
     const v = JSON.parse(s.trim());
@@ -107,8 +108,15 @@ function parseFormString(s: string): unknown {
   } catch (e) {
     cause = e;
   }
-  const fixed = repairJson(s, formOk);
-  if (fixed) return fixed.value;
+  // 修好、补上漏写的 type 之后表单合规才用（真实模型走查 9：去掉多余的 } 后能解析，但单选漏写了 type）
+  const okLoose = (v: unknown) => formOk(fillMissingTypes(v));
+  const fixed = repairJson(s, okLoose);
+  if (fixed) return fillMissingTypes(fixed.value);
+  // 漏了最外层的 {"properties": …（走查 9：字符串从第一个字段开始，后面跟着 "required" / "type"）
+  if (!/"properties"\s*:/.test(s) && /^\s*\{\s*"[^"]+"\s*:\s*\{/.test(s)) {
+    const wrapped = repairJson(`{"properties": ${s.trim()}`, okLoose);
+    if (wrapped) return fillMissingTypes(wrapped.value);
+  }
   const lines = [jsonStringError("form", s, "object", cause).message];
   if (cause) {
     const spot = jsonErrorSpot(s, cause);
@@ -136,6 +144,8 @@ const problemText = (e: FormError) => `${translate("zh", e.message, e.params)}${
  * 连续第二次起附上按模型自己的内容改好的完整 form；问出去了就清掉。
  */
 const rejections = new WeakMap<object, { key: string; n: number }>();
+/** 构建助手上一次被退回的表单的题序（重交时按它排） */
+const lastOrders = new WeakMap<object, string[]>();
 function noteRejection(tc: object, key: string): number {
   const last = rejections.get(tc);
   const n = last?.key === key ? last.n + 1 : 1;
@@ -228,10 +238,15 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
       const builder = cfg.ontologyCreator === true;
       const step = builder ? buildStepOf(tc.sessionId) : undefined;
-      const form = builder ? repairDecisionForm(p.form, { step }).form : p.form;
+      // 同一题重交时按上一次的题序排（deepseek 重交时会把键按字母重排，见 keepFieldOrder）
+      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
+      const remember = () => {
+        if (builder && isPlainObject(form) && isPlainObject((form as { properties?: unknown }).properties)) lastOrders.set(tc, Object.keys((form as { properties: object }).properties));
+      };
       const decisionExample = () => exampleDecisionForm(p.form, { step });
       const norm = normalizeFormSchema(form);
       if (!norm.ok) {
+        remember();
         const n = noteRejection(tc, builder ? `question:${p.title}` : `form:${norm.error.message}`);
         throw new Error(
           formProblemText(norm.error, n, () => {
@@ -243,11 +258,20 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       if (builder) {
         const problems = decisionFormProblems(norm.schema);
         if (problems.length) {
+          remember();
           const ex = noteRejection(tc, `question:${p.title}`) >= 2 ? decisionExample() : null;
           throw new Error(decisionProblemsText(problems, ex ? { example: ex } : {}));
         }
+        // 选项里的数字要出自本会话的试算（数据没导入时先发布、导入）——真实模型走查 9
+        const refusal = await decisionNumberRefusal(tc, context, norm.schema as unknown as Record<string, unknown>);
+        if (refusal) {
+          remember();
+          noteRejection(tc, `question:${p.title}`);
+          throw new Error(`${refusal}\n${DECISION_FALLBACK}`);
+        }
       }
       rejections.delete(tc);
+      lastOrders.delete(tc);
       const q: QuestionArgs = { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);
       return resultOf(aid, q, await askHuman(tc, aid, toolCallId, q));

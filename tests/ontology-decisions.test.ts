@@ -11,16 +11,16 @@ import type { FormSchema } from "../shared/schema-form.ts";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 
-/** 口径的一题：收入基数三选一，带数字、推荐项和理由 */
+/** 口径的一题：收入基数三选一，带数字、推荐项和理由（数字用小整数：金额、百分比要出自本会话的试算，见 ontology-r9-decisions） */
 const revenueField = {
   type: "string" as const,
   title: "收入按哪种算？",
   default: "net",
   "x-kumi-reason": "和你上传的周报一致",
   oneOf: [
-    { const: "gross", title: "实付含税", description: "上个月 ¥1,284,000" },
-    { const: "net", title: "不含税、不含运费", description: "上个月 ¥1,102,000", "x-kumi-recommended": true as const },
-    { const: "refund", title: "再扣掉退款", description: "上个月 ¥1,051,000" },
+    { const: "gross", title: "实付含税", description: "上个月 412 笔" },
+    { const: "net", title: "不含税、不含运费", description: "上个月 398 笔", "x-kumi-recommended": true as const },
+    { const: "refund", title: "再扣掉退款", description: "上个月 376 笔" },
   ],
 };
 const good: FormSchema = { type: "object", "x-kumi-accept-recommended": true, "x-kumi-step": 6, properties: { revenue: revenueField }, required: ["revenue"] };

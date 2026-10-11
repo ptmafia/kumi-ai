@@ -2000,6 +2000,8 @@ const dict: Record<string, string> = {
   "有日期列「{column}」：每一条是一件发生过的事，按它算「上个月」这类时间": "There's a date column \"{column}\": each record is something that happened, and periods like \"last month\" are counted by it",
   "日期列只是起止时间：每一条是一个长期存在的东西": "The date columns are only start and end dates: each record is something that lasts",
   "没有日期列：每一条是一个长期存在的东西": "There's no date column: each record is something that lasts",
+  "「{columns}」是某一个周期的数，表里没有日期：每次上传会覆盖上一次的数。要按周期存的话，加一个日期列（例如每次上传填这个周期第一天的日期）": "\"{columns}\" are numbers for one period, but the sheet has no date: each upload will overwrite the previous one. To keep each period, add a date column (for example, the first day of the period on every upload)",
+  "（未核对）": " (unverified)",
   "{title}：实时取自「{source}」，不存副本。": "{title}: read live from \"{source}\"; no copy is stored.",
   "{title}：团队维护的数据，来自上传的「{file}」（{rows} 行）。": "{title}: data your team maintains, from the uploaded \"{file}\" ({rows} rows).",
   "每一条是一件发生过的事，按「{time}」算时间。": "Each record is something that happened, dated by \"{time}\".",
@@ -2110,5 +2112,8 @@ const dict: Record<string, string> = {
   "（未命名约束）": "(Unnamed rule)",
   "起个名字": "Name it",
   "例如：费用不能是负数": "e.g. Cost can't be negative",
+  "构建进度：{line}": "Build progress: {line}",
+  "绑定 / 新建": "Bind / create",
+  "还没有 Agent 绑定它。选一个 Agent 或新建一个，用这里的口径回答。": "No agent is bound to it yet. Pick an agent or create one to answer with these definitions.",
 };
 export default dict;

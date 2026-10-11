@@ -46,7 +46,7 @@ test("连线上的短句：包含多个 / 属于一个", () => {
 
 test("英文里不把中文的关系名拼进英文模板（M1-14）：关系名是中文时改用不带关系名的英文句子；英文关系名照用；中文界面不变", async () => {
   const { translate } = await import("../shared/i18n/index.ts");
-  const en = (p: { source: string; params: Record<string, string | number> }) => translate("en", p.source, p.params);
+  const en = (p: { source: string; params: Record<string, unknown> }) => translate("en", p.source, p.params as Record<string, string | number>);
   const ic = link("initiative_campaigns");
   const sc = link("spend_campaign");
   assert.equal(en(linkShort(ic, "en")), "has many");

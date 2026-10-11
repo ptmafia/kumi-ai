@@ -171,10 +171,15 @@ test("确认卡（本体变更清单）：新增分群写「现在命中谁」�
   const lonely = segs.find((x: any) => x.name === "lonely");
   assert.equal(lonely.count, 1);
   assert.deepEqual(lonely.sample, ["日常拉新"]);
-  assert.equal(lonely.sentence, "还没归到任何营销活动的广告活动");
+  // 句子、阈值标签是结构（{message, params}），按界面语言显示（N9a-2）：切到英文时框架文字跟着变，用户写的名字原样
+  const { msgSay } = await import("../shared/ontology/readable.ts");
+  assert.equal(typeof lonely.sentence, "object");
+  assert.equal(msgSay(lonely.sentence, "zh"), "还没归到任何营销活动的广告活动");
+  assert.equal(msgSay(lonely.sentence, "en"), "广告活动 where not yet in any 营销活动");
   assert.equal(lonely.knobs, undefined);
   const hot = segs.find((x: any) => x.name === "hot");
-  assert.deepEqual(hot.knobs.map((k: any) => [k.label, k.value]), [["ROAS（平台口径）", 3], ["花费", 10000]]);
+  assert.deepEqual(hot.knobs.map((k: any) => [msgSay(k.label, "zh"), k.value]), [["ROAS（平台口径）", 3], ["花费", 10000]]);
+  assert.match(msgSay(hot.sentence, "en"), / over last 7 days is above 3, and /);
   assert.equal(hot.window, "last_7_days");
   assert.ok(p.editable.includes(`/changes/${hot.arg}/value/where`) && p.editable.includes(`/changes/${hot.arg}/value/window`));
   const items = (p.data as any).groups.flatMap((g: any) => g.items);

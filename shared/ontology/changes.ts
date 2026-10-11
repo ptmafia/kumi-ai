@@ -9,6 +9,7 @@
  * 文案：标题、对象名是用户内容；字段名、分组名是源文案（msg），界面 t() 翻译。
  */
 import { msg } from "../i18n/index.ts";
+import type { TextMsg } from "./readable.ts";
 import { canonicalJson, sha256Hex } from "./hash.ts";
 import { classifyChange, mustReview, touchesPii, type ClassifyOptions } from "./classify.ts";
 import { diffDefs, parseOwner } from "./diff.ts";
@@ -500,7 +501,7 @@ export type OntologyChangesData = {
 };
 
 /**
- * 确认卡上一个类型的负责人变更（P1 N2）。文字都已按请求语言写好；名字是用户内容。
+ * 确认卡上一个类型的负责人变更（P1 N2）。句子是结构（TextMsg，N9a-2），界面按界面语言翻；名字是用户内容。
  * rules：新加的规则，「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」与前几个对象；kept：规则命中、但已经有更靠前的负责人（不变）。
  */
 export type OwnerPreview = {
@@ -509,15 +510,15 @@ export type OwnerPreview = {
   typeTitle: string;
   op: "add" | "update" | "remove";
   /** 改完以后负责人怎么定（按取值顺序的几句） */
-  lines: string[];
-  rules: { sentence: string; count: number; sample: string[] }[];
+  lines: TextMsg[];
+  rules: { sentence: TextMsg; count: number; sample: string[] }[];
   kept: number;
   /** 负责人会变的对象数与前几个「标题：原来 → 之后」 */
   changed: number;
-  changedSample: string[];
+  changedSample: TextMsg[];
   truncated?: boolean;
   /** 现在算不了（来源没连接……）：原因 */
-  error?: string;
+  error?: TextMsg;
 };
 
 /** 确认卡上一个分群：arg 是提交里的序号（阈值、期间改回参数用）；sample 是前几个对象的标题（用户内容） */
@@ -526,16 +527,16 @@ export type SegmentPreview = {
   name: string;
   title: string;
   op: "add" | "update" | "remove";
-  sentence: string;
+  sentence: TextMsg;
   count?: number;
   truncated?: boolean;
   sample?: string[];
-  /** 现在算不了（指标暂不可算、来源没连接……）：原因，已按请求语言写好 */
-  error?: string;
+  /** 现在算不了（指标暂不可算、来源没连接……）：原因（结构，界面按界面语言翻） */
+  error?: TextMsg;
   usage?: { rules: number; apps: number };
-  /** 新增：原条件、能改的阈值（标签已按请求语言写好）、期间（条件里有不写期间的指标时才给） */
+  /** 新增：原条件、能改的阈值（标签是结构）、期间（条件里有不写期间的指标时才给） */
   where?: string;
-  knobs?: { label: string; value: number; pos: number; len: number }[];
+  knobs?: { label: TextMsg; value: number; pos: number; len: number }[];
   window?: string;
 };
 

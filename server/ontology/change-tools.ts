@@ -15,7 +15,7 @@ import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
-import { inLocale, ownerRuleSentence, ownerSentences, say, segmentKnobs, segmentSentence, segmentUsesWindow } from "../../shared/ontology/readable.ts";
+import { NO_OWNER, ownerLeft, ownerRuleSentence, ownerSentences, P, segmentKnobsPhrase, segmentPhrase, segmentUsesWindow, toMsg, type PhraseArg, type TextMsg } from "../../shared/ontology/readable.ts";
 import { memberNames, previewOwnerChange } from "./owners.ts";
 import { loadRuntime, type OntologyRuntime } from "./runtime.ts";
 import { segmentMembers, segmentUsage } from "./segments.ts";
@@ -124,7 +124,6 @@ export async function changesPreview(tc: ToolContext, raw: unknown): Promise<Pre
 async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<SegmentPreview[]> {
   const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "segment");
   if (!items.length) return [];
-  const locale = localeOf(tc);
   const user = asUser(tc.ctx);
   const id = plan.target.a.id;
   let rt: OntologyRuntime | null = null;
@@ -138,9 +137,9 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
     const def = (i.op === "remove" ? plan.target.before : plan.target.after).segments?.find((x) => x.name === i.name);
     if (!def) continue;
     const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
-    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, sentence: segmentSentence(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core }, locale) };
+    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
     const cat = { def: plan.target.after, core };
-    const knobs = i.op === "add" ? segmentKnobs(def, cat, locale) : [];
+    const knobs = i.op === "add" ? segmentKnobsPhrase(def, cat).map((k) => ({ ...k, label: toMsg(k.label) })) : [];
     const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window ?? SEGMENT_DEFAULT_WINDOW } : {}) } : {};
     if (i.op !== "add") {
       const usage = await segmentUsage(tc.ctx, id, def.name);
@@ -152,7 +151,7 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
       const r = await segmentMembers(user, rt, def.name, { userId: tc.ctx.userId, signal: AbortSignal.timeout(20_000) });
       out.push({ ...base, ...edit, count: r.count, truncated: r.truncated, sample: r.sample.map((x) => x.title) });
     } catch (e) {
-      const text = e instanceof ApiError ? translate(locale, e.message, e.params) : e instanceof Error && e.name === "TimeoutError" ? translate(locale, msg("算得太久了，确认后可以在类型的「分群」里再看")) : null;
+      const text = errorMsg(e, msg("算得太久了，确认后可以在类型的「分群」里再看"));
       if (text === null) throw e;
       out.push({ ...base, ...edit, error: text });
     }
@@ -167,7 +166,6 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
 async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<OwnerPreview[]> {
   const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
   if (!items.length) return [];
-  const locale = localeOf(tc);
   const user = asUser(tc.ctx);
   const id = plan.target.a.id;
   let rt: OntologyRuntime | null = null;
@@ -185,32 +183,41 @@ async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok:
     if (!ty) continue;
     const ruleUsers = [...(after?.owner?.rules ?? []), ...(before?.owner?.rules ?? [])].map((r) => r.user);
     const names = await memberNames(user, ruleUsers);
-    const nameOf = (u: string | null) => (u ? `${names.get(u)?.name ?? u}${names.get(u)?.left ? translate(locale, msg("（已离开）")) : ""}` : translate(locale, msg("没有负责人")));
-    const lines = inLocale(locale, () => ownerSentences(after ?? ty, { def: plan.target.after, core }, (u) => nameOf(u)).map(say));
+    const nameOf = (u: string | null): PhraseArg => (u ? (names.get(u)?.left ? ownerLeft(names.get(u)!.name ?? u) : (names.get(u)?.name ?? u)) : NO_OWNER);
+    const lines = ownerSentences(after ?? ty, { def: plan.target.after, core }, (u) => nameOf(u)).map(toMsg);
     const base: OwnerPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), type: ty.name, typeTitle: ty.title || ty.name, op: i.op, lines, rules: [], kept: 0, changed: 0, changedSample: [] };
     try {
       if (!rt) throw new ApiError(400, msg("本体还没装好，稍后再试"));
       const full = rt.types.has(ty.name) ? ty.name : [...rt.types.keys()].find((k) => k.endsWith(`.${ty.name}`)) ?? ty.name;
       const p = await previewOwnerChange(user, rt, full, before?.owner, after?.owner, { signal: AbortSignal.timeout(20_000) });
       const changedNames = await memberNames(user, p.changed.flatMap((c) => [c.before, c.after]));
-      const nm = (u: string | null) => (u ? (changedNames.get(u)?.name ?? names.get(u)?.name ?? u) : translate(locale, msg("没有负责人")));
+      const nm = (u: string | null): PhraseArg => (u ? (changedNames.get(u)?.name ?? names.get(u)?.name ?? u) : NO_OWNER);
       base.rules = p.rules.map((r) => {
         const rule = after!.owner!.rules![r.index];
         const prop = ty.properties.find((x) => x.name === rule.match.property)?.title || rule.match.property;
-        return { sentence: inLocale(locale, () => say(ownerRuleSentence(rule, { type: ty.title || ty.name, prop, user: nameOf(rule.user), count: r.count }))), count: r.count, sample: r.sample };
+        return { sentence: toMsg(ownerRuleSentence(rule, { type: ty.title || ty.name, prop, user: nameOf(rule.user), count: r.count })), count: r.count, sample: r.sample };
       });
       base.kept = p.kept;
       base.changed = p.changedCount;
-      base.changedSample = p.changed.slice(0, 5).map((c) => translate(locale, msg("{title}：{before} → {after}"), { title: c.title, before: nm(c.before), after: nm(c.after) }));
+      base.changedSample = p.changed.slice(0, 5).map((c) => toMsg(P(msg("{title}：{before} → {after}"), { title: c.title, before: nm(c.before), after: nm(c.after) })));
       if (p.truncated) base.truncated = true;
     } catch (e) {
-      const text = e instanceof ApiError ? translate(locale, e.message, e.params) : e instanceof Error && e.name === "TimeoutError" ? translate(locale, msg("算得太久了，确认后在实例里按「只看我负责的」再看")) : null;
+      const text = errorMsg(e, msg("算得太久了，确认后在实例里按「只看我负责的」再看"));
       if (text === null) throw e;
       base.error = text;
     }
     out.push(base);
   }
   return out;
+}
+
+/** 算不了的原因（结构，界面按界面语言翻）：接口错误用它的源文案与参数；超时用 timeout；其余返回 null（照常抛） */
+function errorMsg(e: unknown, timeout: string): TextMsg | null {
+  if (e instanceof ApiError) {
+    const params = Object.fromEntries(Object.entries(e.params ?? {}).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined));
+    return Object.keys(params).length ? { message: e.source, params } : { message: e.source };
+  }
+  return e instanceof Error && e.name === "TimeoutError" ? { message: timeout } : null;
 }
 
 /** 结果里给模型看的话 */

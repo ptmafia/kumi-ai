@@ -253,7 +253,7 @@ test("分群（P1 N1）：确认卡「现在命中谁」与「谁在用它」的
   assert.equal(segmentHitLine({ count: 1, sample: ["A"] }), "现在有 1 个：A");
   assert.equal(segmentHitLine({ count: 0, sample: [] }), "现在没有符合的");
   assert.equal(segmentHitLine({ count: 500, truncated: true, sample: ["A"] }), "现在至少有 500 个（只看了花费最高的 500 个）：A……");
-  assert.equal(segmentHitLine({ error: "来源没连接" }), "现在算不了：来源没连接");
+  assert.equal(segmentHitLine({ error: { message: "来源没连接" } }), "现在算不了：来源没连接");
   assert.equal(segmentUsageLine({ op: "update", usage: { rules: 2, apps: 1 } }), "有 2 条自动规则、1 个应用在用它，改了会影响它们");
   assert.equal(segmentUsageLine({ op: "remove", usage: { rules: 1, apps: 0 } }), "有 1 条自动规则在用它，删了以后它们会停下");
   assert.equal(segmentUsageLine({ op: "update", usage: { rules: 0, apps: 0 } }), "", "没人用时不写");

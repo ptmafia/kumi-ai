@@ -8,6 +8,7 @@ import { formatNumber } from "../format";
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../../shared/i18n";
 import { gapEvidenceText } from "../../../../shared/ontology/gaps";
+import { msgSay } from "@/features/ontology/readable";
 
 export type Mark = "added" | "changed" | "removed";
 export const markOf = (op: ChangeItem["op"]): Mark => (op === "add" ? "added" : op === "remove" ? "removed" : "changed");
@@ -97,10 +98,10 @@ export const rowValue = (v: string | null) => v ?? t("（空）");
 
 /** 「现在有 4 个：春季拉新 A、春季拉新 B……」；没有命中、算不了、只看了前 500 个各一句 */
 export function segmentHitLine(p: Pick<SegmentPreview, "count" | "truncated" | "sample" | "error">): string {
-  if (p.error) return t("现在算不了：{reason}", { reason: p.error });
+  if (p.error) return t("现在算不了：{reason}", { reason: msgSay(p.error) });
   if (p.count === undefined) return "";
   if (!p.count) return t("现在没有符合的");
-  const names = (p.sample ?? []).join(t("list::、"));
+  const names = (p.sample ?? []).join(t("、"));
   const more = p.count > (p.sample?.length ?? 0);
   if (p.truncated) return t("现在至少有 {n} 个（只看了花费最高的 500 个）：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
   return p.count === 1 ? t("现在有 1 个：{names}", { names }) : t("现在有 {n} 个：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
@@ -110,7 +111,7 @@ export function segmentHitLine(p: Pick<SegmentPreview, "count" | "truncated" | "
 export function segmentUsageLine(p: Pick<SegmentPreview, "usage" | "op">): string {
   const u = p.usage;
   if (!u || (!u.rules && !u.apps)) return "";
-  const parts = [u.rules ? t("{n} 条自动规则", { n: u.rules }) : "", u.apps ? t("{n} 个应用", { n: u.apps }) : ""].filter(Boolean).join(t("list::、"));
+  const parts = [u.rules ? t("{n} 条自动规则", { n: u.rules }) : "", u.apps ? t("{n} 个应用", { n: u.apps }) : ""].filter(Boolean).join(t("、"));
   return p.op === "remove" ? t("有 {who}在用它，删了以后它们会停下", { who: parts }) : t("有 {who}在用它，改了会影响它们", { who: parts });
 }
 

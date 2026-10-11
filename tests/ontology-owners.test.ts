@@ -276,7 +276,12 @@ test("确认卡：负责人规则写成句子带数量与前几个；已有负�
   const p = view.data.owners[0];
   assert.equal(p.typeTitle, "广告活动");
   // Meta m1–m8 被前一条规则（双11 Meta m → u_mem2）先拿走了；Google 的跟着营销活动：都不变
-  assert.equal(p.rules[0].sentence, "名称以「双11」开头的 0 个广告活动 → 负责人 u_yuki");
+  // 句子是结构（N9a-2）：中文按源文案，英文里框架文字跟着界面语言
+  const { msgSay } = await import("../shared/ontology/readable.ts");
+  assert.equal(msgSay(p.rules[0].sentence, "zh"), "名称以「双11」开头的 0 个广告活动 → 负责人 u_yuki");
+  assert.equal(msgSay(p.rules[0].sentence, "en"), "0 广告活动 whose 名称 starts with “双11” → owner u_yuki");
+  assert.ok(p.lines.length > 0 && p.lines.every((l: any) => typeof l === "object" && typeof l.message === "string"));
+  assert.ok(p.changedSample.every((l: any) => typeof l === "object"));
   assert.ok(p.kept >= 14, String(p.kept));
   const items = view.data.groups.flatMap((g: any) => g.items);
   assert.equal(items.find((i: any) => i.kind === "owner").autoApply, true);

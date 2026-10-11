@@ -2645,5 +2645,6 @@ const dict: Record<string, string> = {
   "period-inline::本月": "this month",
   "period-inline::上月": "last month",
   "list::{a}、{b}": "{a}, {b}",
+  "{names}……": "{names}…",
 };
 export default dict;

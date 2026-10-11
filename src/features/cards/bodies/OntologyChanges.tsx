@@ -15,6 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PERIOD_OPTIONS } from "@/features/ontology/metricsModel";
 import type { CompareView } from "../../../../shared/ontology/compare";
 import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
+import { SayMsg } from "@/features/ontology/parts";
+import { msgSay } from "@/features/ontology/readable";
 import { useCardEnv } from "../CardImage";
 import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, skippedOf, toggleSkip } from "./ontologyChangesModel";
 
@@ -102,7 +104,7 @@ function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: 
       <p className="m-0 text-ui break-words text-ink">
         <span data-user-content className="font-semibold">{p.title}</span>
         {t("segment-card::：")}
-        <span data-user-content>{p.sentence}</span>
+        <SayMsg m={p.sentence} />
       </p>
       {hit && <p className={cn("m-0 text-caption break-words", p.error ? "text-warn-fg" : "text-ink-2")}>{changed ? t("{hit}（按改之前的条件）", { hit }) : hit}</p>}
       {editing && p.op === "add" && wherePtr && (
@@ -110,11 +112,11 @@ function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: 
           {values &&
             p.knobs!.map((k, i) => (
               <label key={k.pos} className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
-                <span data-user-content>{k.label}</span>
+                <SayMsg m={k.label} />
                 <Input
                   type="number"
                   className="w-28"
-                  aria-label={t("「{name}」的阈值", { name: k.label })}
+                  aria-label={t("「{name}」的阈值", { name: msgSay(k.label) })}
                   value={String(values[i])}
                   onChange={(e) => set(wherePtr, writeKnobs(p.where!, p.knobs!, values.map((v, j) => (j === i ? Number(e.target.value) : v))))}
                 />
@@ -155,12 +157,12 @@ function OwnerBlock({ p }: { p: OwnerPreview }) {
       </p>
       {p.rules.map((r, i) => (
         <div key={i} className="flex min-w-0 flex-col gap-0.5">
-          <p className="m-0 text-ui break-words text-ink" data-user-content>
-            {r.sentence}
+          <p className="m-0 text-ui break-words text-ink">
+            <SayMsg m={r.sentence} />
           </p>
           {r.sample.length > 0 && (
             <p className="m-0 text-caption break-words text-ink-2" data-user-content>
-              {r.count > r.sample.length ? t("{names}……", { names: r.sample.join(t("list::、")) }) : r.sample.join(t("list::、"))}
+              {r.count > r.sample.length ? t("{names}……", { names: r.sample.join(t("、")) }) : r.sample.join(t("、"))}
             </p>
           )}
         </div>
@@ -169,18 +171,24 @@ function OwnerBlock({ p }: { p: OwnerPreview }) {
       {!p.rules.length && p.lines.length > 0 && (
         <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-ui text-ink-2">
           {p.lines.map((l, i) => (
-            <li key={i} data-user-content className="break-words">
-              {l}
+            <li key={i} className="break-words">
+              <SayMsg m={l} />
             </li>
           ))}
         </ul>
       )}
       {p.error ? (
-        <p className="m-0 text-caption break-words text-warn-fg">{t("现在算不了：{reason}", { reason: p.error })}</p>
+        <p className="m-0 text-caption break-words text-warn-fg">{t("现在算不了：{reason}", { reason: msgSay(p.error) })}</p>
       ) : !p.rules.length && p.changed > 0 ? (
         <p className="m-0 text-caption break-words text-ink-2">
           {t("{n} 个对象的负责人会变：", { n: p.changed })}
-          <span data-user-content>{p.changed > p.changedSample.length ? t("{names}……", { names: p.changedSample.join(t("list::、")) }) : p.changedSample.join(t("list::、"))}</span>
+          {p.changedSample.map((m, i) => (
+            <span key={i}>
+              {i > 0 && t("、")}
+              <SayMsg m={m} />
+            </span>
+          ))}
+          {p.changed > p.changedSample.length && t("{names}……", { names: "" })}
         </p>
       ) : null}
       {p.truncated && <p className="m-0 text-caption text-ink-3">{t("只看了前 1,000 个")}</p>}

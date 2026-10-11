@@ -324,8 +324,8 @@ function pathLabel(path: string): string {
 }
 
 /** 给模型的拒绝：逐条写问题和改法 */
-export function structureRefusalText(problems: StructureProblem[], filled: string[] = []): string {
-  const head = "这批变更还不能保存（和发布检查同一套结构校验，没写进草稿，也没给用户出确认卡）。按下面逐条改好，再用 save_ontology 整批重新提交：";
+export function structureRefusalText(problems: StructureProblem[], filled: string[] = [], headText?: string): string {
+  const head = headText ?? "这批变更还不能保存（和发布检查同一套结构校验，没写进草稿，也没给用户出确认卡）。按下面逐条改好，再用 save_ontology 整批重新提交：";
   const lines = problems.slice(0, 20).map((p, i) => `${i + 1}. ${p.what}：${p.problem}。改法：${p.fix}`);
   const more = problems.length > 20 ? [`……还有 ${problems.length - 20} 条，先改上面这些`] : [];
   const note = filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [];

@@ -22,7 +22,7 @@ import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/
 import { ApiError, fail, resource, transaction, type Context } from "../store";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
-import type { MeasureDef, MetricDef, OntologyDef } from "../../shared/ontology/types.ts";
+import type { ChangeOp, MeasureDef, MetricDef, OntologyDef } from "../../shared/ontology/types.ts";
 import { STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { lintDef } from "../../shared/ontology/lint.ts";
@@ -43,12 +43,15 @@ import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformSources } from "./packs/sources.ts";
 import { sampleSource } from "./build/sample.ts";
-import { previewMetric } from "./build/preview-metric.ts";
+import { previewMetric, withOption } from "./build/preview-metric.ts";
 import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
 import { compileOntologyCheckTools } from "./checks.ts";
 import { compileOntologyChangeTools } from "./change-tools.ts";
-import { compileOntologyScratchTools, pendingImportsOf } from "./scratch-tools.ts";
+import { compileOntologyScratchTools, pendingImportsOf, scratchImportsOf } from "./scratch-tools.ts";
+import { completeChange, newStructureProblems, shapeProblems, structureRefusalText, type StructureProblem } from "../../shared/ontology/structure-check.ts";
+import { lintExpr } from "../../shared/ontology/expr.ts";
+import type { ExprCheck } from "../../shared/ontology/validate.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -349,6 +352,50 @@ const progressParams = Type.Object({
   ),
   ontology: ontologyParam,
 });
+
+// ---------------------------------------------------------------- 试算的临时定义
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * preview_metric 的临时定义（还没写进草稿的选项）：metric 可以是名字或定义；定义里的 measure / numerator / denominator 可以直接写度量定义（提出来、没名字的起名），
+ * 缺的默认值补上（时区、币种按本体设置，维度 []，粒度、口径、格式给默认），再跑和 save_ontology 同一套结构检查，问题带改法。
+ */
+export function tempDefinitions(o: Pick<Loaded, "draft" | "layer" | "timezone" | "currency">, metric: unknown, measures: unknown[]): { metric: string | MetricDef; measures: MeasureDef[]; problems: StructureProblem[] } {
+  const ms: Obj[] = measures.filter(isObj).map((x) => ({ ...x }));
+  if (typeof metric === "string") return { metric, measures: ms as unknown as MeasureDef[], problems: [] };
+  const m: Obj = isObj(metric) ? { ...metric } : {};
+  if (typeof m.name !== "string" || !m.name) m.name = "preview_option";
+  for (const f of ["measure", "numerator", "denominator"] as const)
+    if (isObj(m[f])) {
+      const inner = { ...(m[f] as Obj) };
+      if (typeof inner.name !== "string" || !inner.name) inner.name = `${String(m.name)}_${f}`;
+      ms.push(inner);
+      m[f] = inner.name;
+    }
+  if (m.type === undefined) m.type = m.numerator ? "ratio" : m.measure ? "simple" : "derived";
+  for (const [k, v] of Object.entries({ title: String(m.name), description: "", dimensions: [], perspective: "ours", format: "number" })) if (m[k] === undefined) m[k] = v;
+  const cctx = { draft: o.draft, timezone: o.timezone ?? "UTC", currency: o.currency };
+  const done = (kind: "metric" | "measure", v: Obj) => completeChange({ id: "", op: "add", kind, name: String(v.name), value: v } as ChangeOp, cctx).change.value as Obj;
+  const metricDef = done("metric", m) as unknown as MetricDef;
+  const measureDefs = ms.map((x) => done("measure", x)) as unknown as MeasureDef[];
+  const after = withOption(o.draft, metricDef, measureDefs);
+  const scope = { layer: o.layer, slug: o.layer === "core" ? "core" : "", core: null };
+  const problems = [...shapeProblems(o.draft, after), ...(o.layer === "core" ? newStructureProblems(o.draft, after, { ...scope, checkExpr: lintExpr as unknown as ExprCheck }) : [])];
+  return { metric: metricDef, measures: measureDefs, problems };
+}
+
+/** 试算用到的人工维护类型里，从文件长出、还没导入的（数据不在 Kumi 里，算出来的数不含它们） */
+function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDef, measures: MeasureDef[]): string[] {
+  const def = withOption(o.draft, metric, measures);
+  const m = def.metrics.find((x) => "name" in x && x.name === (typeof metric === "string" ? metric : metric.name)) as MetricDef | undefined;
+  if (!m) return [];
+  const ons = new Set([m.measure, m.numerator, m.denominator].map((n) => def.measures.find((x) => x.name === n)?.on).filter((x): x is string => !!x));
+  return scratchImportsOf(o.draft.build)
+    .filter((x) => !x.importedAt && ons.has(x.type))
+    .map((x) => x.title);
+}
 
 // ---------------------------------------------------------------- 编译
 
@@ -652,22 +699,29 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     ),
     tool(
       "preview_metric",
-      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量）实时算一个期间的数。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。暂不可算时返回原因，选项照样列出并写明原因。",
+      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量；numerator / denominator / measure 里也可以直接写度量定义 { on, agg, property, title }）实时算一个期间的数。选项里的数字一律用它算，不要自己读文件手算。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。暂不可算时返回原因，选项照样列出并写明原因。",
       previewParams,
       async (p: Static<typeof previewParams>, t, context) => {
         const locale = localeOf(t);
         const o = await loadOntology(t.ctx, p.ontology, "view");
+        // 还没写进草稿的临时定义：指标里直接写的度量提出来，缺的默认值补上，再跑和 save_ontology 同一套结构检查（真实模型走查 8）
+        const temp = tempDefinitions(o, p.metric, p.measures ?? []);
+        if (temp.problems.length) throw new Error(structureRefusalText(temp.problems, [], "试算用的临时定义不对，按下面改好再试算（metric 传指标定义，measures 传它要用的度量；也可以在 numerator / denominator / measure 里直接写度量定义）："));
+        const pending = pendingScratchTypes(o, temp.metric, temp.measures);
         const pv = await previewMetric(asUser(t.ctx), {
           ontology: o.id,
-          metric: typeof p.metric === "string" ? p.metric : (p.metric as unknown as MetricDef),
-          measures: (p.measures ?? []) as unknown as MeasureDef[],
+          metric: temp.metric,
+          measures: temp.measures,
           period: p.period as never,
           groupBy: p.groupBy,
           filters: p.filters,
           locale,
           signal: context.abortSignal,
         });
-        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
+        const notImported = pending.length
+          ? zh("「{types}」的数据还没导入（文件已上传，类型发布后才能导入）：现在算出来的数不含这些数据。先请用户发布、再用 get_ontology 的 pendingImports 导入，然后再试算；不要自己读文件手算，选项里的数字要出自试算。", { types: pending.join("」「") })
+          : undefined;
+        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), ...(notImported ? { notImported } : {}), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
         const m = pv.result!;
         return fit(
           {
@@ -680,6 +734,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             truncated: m.truncated,
             ...(m.warnings.length ? { warnings: m.warnings.map((w) => translate(locale, w.message, w.params as Params)) } : {}),
             ...(m.sourceErrors?.length ? { sourceErrors: m.sourceErrors.map((x) => ({ source: x.source, text: translate(locale, x.message, x.params as Params), ...(x.next ? { handoff: handoffText(x.next as StepNext) } : {}) })) } : {}),
+            ...(notImported ? { notImported } : {}),
             next: m.truncated ? zh("结果只算了前 1,000 条（已截断）：选项里写明「只含前 1,000 条」，或缩短期间再算。") : zh("把数字写进选项说明（带单位和币种），并在推荐理由里写和周报 / 平台后台哪个数一致。"),
           },
           "rows",

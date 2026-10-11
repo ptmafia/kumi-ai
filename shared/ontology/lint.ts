@@ -81,12 +81,14 @@ export function lintDef(def: OntologyDef): Issue[] {
     const t = base ? types.find((x) => x.name === base.on) : undefined;
     if (t)
       for (const d of m.dimensions ?? []) {
-        const head = d.split(".")[0];
+        // 和 validate / 运行时同一套拆法：类型、关系名可能带场景前缀（member_points.member），先整体比，再按最后一个点拆
+        // （真实模型走查 10 阻断 1：按第一个点拆，「member_points.member.dengji」永远对不上）
+        const dot = d.lastIndexOf(".");
+        const heads = dot > 0 ? [d, d.slice(0, dot)] : [d];
         const known =
           d === "date" ||
           (t.properties ?? []).some((p) => p.name === d) ||
-          types.some((x) => x.name === head || local(x.name) === head) ||
-          links.some((l) => l.name === head);
+          heads.some((head) => types.some((x) => x.name === head || local(x.name) === head) || links.some((l) => l.name === head || local(l.name) === head));
         if (!known) err("lint_unknown_dimension", `${p0}.dimensions`, msg("指标「{name}」的维度「{dim}」对不上属性或关系"), { name: m.name, dim: d });
       }
   }

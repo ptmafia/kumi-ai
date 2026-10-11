@@ -10,7 +10,8 @@ import { In } from "typeorm";
 import type { Context } from "../../store";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
-import { splitPending } from "../../../shared/schema-form.ts";
+import { splitPending, type FormSchema } from "../../../shared/schema-form.ts";
+import { decisionKindOf } from "../../../shared/ontology/decisions.ts";
 import { listAssets } from "../../assets/repo";
 import { ontologyData } from "../defs.ts";
 import { sessionToolResults } from "../../engine/cards/sources.ts";
@@ -61,11 +62,12 @@ export async function sessionNumbers(tc: ToolContext, context?: ChordContext): P
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** 一张提问表单里选项说明的文字（单选、多选） */
+/** 一张提问表单里口径题（决定指标怎么算）的选项说明文字；结构题、处理方式题、范围题、认不出种类的不核数字（真实模型走查 10 严重 2） */
 function optionTexts(form: Obj): string[] {
   const out: string[] = [];
-  for (const f of Object.values(isObj(form.properties) ? form.properties : {})) {
+  for (const [key, f] of Object.entries(isObj(form.properties) ? form.properties : {})) {
     if (!isObj(f)) continue;
+    if (decisionKindOf(form as unknown as FormSchema, key) !== "metric") continue;
     const holder = f.type === "array" && isObj(f.items) ? f.items : f;
     for (const o of Array.isArray(holder.oneOf) ? holder.oneOf : []) if (isObj(o) && typeof o.description === "string") out.push(o.description);
   }
@@ -73,7 +75,8 @@ function optionTexts(form: Obj): string[] {
 }
 
 /**
- * 构建助手的选择题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）：
+ * 构建助手的口径题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）。结构题、处理方式题、范围题不核：
+ * 两条规则（口径题要数字、数据没导入不能出带数字的题）只对口径题，不会互相把出路堵死。
  * - 这个会话从文件长出的类型还没导入数据：不能出带数字的口径题，先请用户发布、导入；
  * - 选项说明里的数字在本会话的试算结果里找不到：退回，写明是哪几个数、怎么改。
  */
@@ -162,4 +165,47 @@ export async function sessionExcludeChoices(ctx: Context, sessionId: string): Pr
     }
   }
   return out.sort((a, b) => a.at - b.at);
+}
+
+// ---------------------------------------------------------------- 用户在口径题里选了哪一项
+
+export type MetricChoice = {
+  question: string;
+  picked: { const: string; title: string; description: string };
+  others: { const: string; title: string; description: string }[];
+  at: number;
+};
+
+/**
+ * 这个会话里用户在构建助手的口径题（x-kumi-kind: metric，或按题目内容认出的）里选的项（真实模型走查 10 严重 3：
+ * 用户选了「按会员人数算」，保存的指标仍按笔数，理由栏写「用户选的口径：订单金额 ÷ 流水笔数」）。同一题答过多次只留最后一次。
+ */
+export async function sessionMetricChoices(ctx: Context, sessionId: string): Promise<MetricChoice[]> {
+  const runs = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true } });
+  if (!runs.length) return [];
+  const rows = await repo(Actions).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true, updatedAt: true } });
+  const byQuestion = new Map<string, MetricChoice>();
+  for (const r of rows) {
+    let form: Obj;
+    let values: Record<string, unknown>;
+    try {
+      form = (JSON.parse(r.args || "{}") as { form?: Obj }).form ?? {};
+      values = splitPending(JSON.parse(r.answer || "{}")).values;
+    } catch {
+      continue;
+    }
+    if (!isObj(form.properties)) continue;
+    for (const [key, f] of Object.entries(form.properties)) {
+      if (!isObj(f) || f.type === "array" || !Array.isArray(f.oneOf)) continue;
+      if (decisionKindOf(form as unknown as FormSchema, key) !== "metric") continue;
+      const opts = (f.oneOf as unknown[]).filter(isObj).map((o) => ({ const: String(o.const), title: String(o.title ?? o.const), description: typeof o.description === "string" ? o.description : "" }));
+      const picked = opts.find((o) => o.const === values[key]);
+      if (!picked) continue;
+      const question = String(f.title ?? key);
+      const at = Number(r.updatedAt);
+      const prev = byQuestion.get(question);
+      if (!prev || prev.at <= at) byQuestion.set(question, { question, picked, others: opts.filter((o) => o !== picked), at });
+    }
+  }
+  return [...byQuestion.values()].sort((a, b) => a.at - b.at);
 }

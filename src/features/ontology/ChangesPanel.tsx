@@ -72,7 +72,25 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   useEffect(() => onBlocking?.(blockingCount), [blockingCount]); // eslint-disable-line react-hooks/exhaustive-deps
   // 确认框放在清单外面也渲染：「全部通过」之后清单清空、整块不显示，确认框不能跟着被卸掉
   // （开着的确认框被直接卸掉会留下页面不响应点击的遮罩状态，下一次点击没反应——走查 8「全部通过第一次点没反应」）
-  if (!view || (!view.groups.length && !view.review && !view.findings.length)) return confirmEl;
+  // 场景里改共享核心的条目拆进了核心草稿：在场景这里也说一声，给入口（走查 10：助手叫用户去场景的待处理，那里是空的）
+  const corePending = detail.data.layer === "scenario" ? (detail.corePending ?? 0) : 0;
+  const coreNote =
+    corePending > 0 ? (
+      <div data-ontology-core-pending className="flex flex-wrap items-center gap-2 rounded-lg border border-warn-border bg-warn-surface px-4 py-3">
+        <span className="min-w-0 flex-1 text-ui text-ink">{t("有 {n} 项改动在共享核心里：要在共享核心的「待处理」里处理和发布。", { n: corePending })}</span>
+        <Button size="sm" variant="secondary" onClick={() => go({ name: "ontologyCore", open: "pending" })} data-ontology-core-pending-open>
+          <ExternalLink />
+          {t("去共享核心的待处理")}
+        </Button>
+      </div>
+    ) : null;
+  if (!view || (!view.groups.length && !view.review && !view.findings.length))
+    return (
+      <>
+        {confirmEl}
+        {coreNote}
+      </>
+    );
 
   const items = view.groups.flatMap((g) => g.items);
   const reviewable = items.filter((i) => i.mustReview && i.review?.verdict !== "approve" && i.classification !== "owner");
@@ -166,6 +184,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   return (
     <section data-ontology-changes-pending className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
       {confirmEl}
+      {coreNote}
       <SectionHead
         title={t("待处理 · {n} 项", { n: view.pending })}
         description={view.groups.length > 0 || view.review ? t("要人处理的本体变更：助手提出的指标口径、对象识别、分组和动作，评审通过才能发布；含个人信息的要工作空间所有者同意保存。") : undefined}

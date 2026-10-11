@@ -21,7 +21,7 @@ import { assertPiiQuery, storedQuery } from "./objects.ts";
 import { fetchLive, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
-import { MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
+import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
 import { measureOf, type OntologyRuntime, type RuntimeLink, type RuntimeMeasure, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
 
 /** stored 一次最多扫这么多条 */
@@ -108,7 +108,8 @@ export function findMetric(rt: OntologyRuntime, name: string): RuntimeMetric {
 }
 
 const UNAVAILABLE: Record<string, string> = {
-  [STORAGE_REASON]: msg("「{metric}」暂不可算：需要先同意存储数据（P1 提供）"),
+  [STORAGE_REASON]: msg("「{metric}」暂不可算：要先把数据同步存储下来，这项功能还没开放"),
+  [CROSS_TYPE_REASON]: msg("「{metric}」暂不可算：分子和分母在不同的业务对象上，暂时不能跨对象算"),
   [MISSING_MEASURE_REASON]: msg("「{metric}」暂不可算：引用的度量不存在"),
   [UNMAPPED_REASON]: msg("「{metric}」暂不可算：有来源没有映射需要的属性"),
 };
@@ -150,7 +151,7 @@ function assertAvailable(rt: OntologyRuntime, m: RuntimeMetric): void {
   if (m.def.availability && !m.def.availability.live) unavailable(rt, m, m.def.availability.reason ?? STORAGE_REASON);
   const ms = baseMeasures(rt, m);
   if (!ms.length || ms.some((x) => !x)) unavailable(rt, m, MISSING_MEASURE_REASON);
-  if (new Set(ms.map((x) => x!.onType)).size > 1) unavailable(rt, m, STORAGE_REASON);
+  if (new Set(ms.map((x) => x!.onType)).size > 1) unavailable(rt, m, CROSS_TYPE_REASON);
   for (const x of ms) if (!rt.types.has(x!.onType)) unavailable(rt, m, MISSING_MEASURE_REASON);
 }
 
@@ -561,7 +562,9 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     const num = result(acc?.get(measures[0]), measures[0]);
     if (m.def.type !== "ratio") return { value: num };
     const den = result(acc?.get(measures[1]), measures[1]);
-    return { value: ratio(num, den), numerator: num, denominator: den };
+    const r = ratio(num, den);
+    // 每千次这类乘数（multiplier）：分子、分母照原样给，值乘上去
+    return { value: r !== null && m.def.multiplier ? tidy(r * m.def.multiplier) : r, numerator: num, denominator: den };
   };
   const rows: MetricRow[] = [...groups.entries()]
     .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))

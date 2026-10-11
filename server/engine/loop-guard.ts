@@ -14,6 +14,11 @@
 //      - 提醒：同一批调用连续两轮完全相同，或这次运行累计重复达到 REPEAT_THRESHOLD 次，从下一次请求起在上下文
 //        最后追加一句提醒（transform_context，只改请求、不进会话记录）。
 //      - 提醒之后模型又重复了：进入收尾轮（下面 2），这一轮不给工具。
+//      - 提醒之后有了进展（一整轮没有重复、没有失败），或人做了决定（拒绝 / 批准确认、回答提问），回到正常、重复计数清零：
+//        之后偶尔一次重复不再直接进收尾轮（真实模型走查 10：提醒过一次后隔了好几轮的一次复用，把用户要求改名后的重建也拦了）。
+//      - 同一个工具反复出错（turn_end 看全部工具结果，含被拦下的、参数校验没过的）：同样的错误累计 FAIL_REPEAT_THRESHOLD 次，
+//        或同一个工具连续失败 FAIL_STREAK_THRESHOLD 次（中间没成功过、没有人做决定），提醒换做法；提醒后这个工具又失败 → 收尾轮。
+//        参数每次都改、键对不上「重复」的退回循环也拦得住（走查 10：一个校验错误退回 147 次）。人拒绝的不算失败。
 //   2. 收尾轮（turn_end 计数 / 运行时间计时器 → 这里的 enterFinal）
 //      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（before_payload 写 tool_choice none、
 //      transform_context 追加「已达到运行上限……」），这一轮有自己的时间上限（finalTurnTimeoutMs，按运行时间上限算）与输出上限
@@ -31,10 +36,14 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, FINAL_BLOCK_TEXT, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
+/** 同一个工具得到同样的错误累计几次就提醒换做法 */
+export const FAIL_REPEAT_THRESHOLD = 3;
+/** 同一个工具连续失败几次（错误文字不同也算）就提醒换做法 */
+export const FAIL_STREAK_THRESHOLD = 4;
 /**
  * 收尾轮自己的时间上限（毫秒）：按 Agent 的运行时间上限算——十分之一，夹在 15～45 秒之间（一轮不带工具的作答足够；
  * 上限很长的 Agent（几小时）也只给 45 秒，且始终小于运行看门狗的宽限 60 秒）。RUN_WRAPUP_TIMEOUT_MS 可整体覆盖（测试用）。
@@ -55,10 +64,10 @@ export const FINAL_TURN_MAX_TOKENS = 4096;
 export { MAX_TURNS_REASON, TIME_LIMIT_REASON, LOOP_STOP_REASON };
 
 // 界面上的提示（run_notice；前端 serverText 翻译）：shared/run-guard.ts
-export { NOTICE_REMIND, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED };
+export { NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_FINAL_LOOP, NOTICE_FINAL_TURNS, NOTICE_FINAL_TIME, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED };
 
 // 给模型看的提醒（三种语言）：shared/run-guard.ts（没有副作用，测试与走查的假模型直接引用它来剥掉提醒）
-export { LOOP_REMINDERS, ASK_REMINDERS, TOOL_REMINDERS };
+export { LOOP_REMINDERS, FAIL_REMINDERS, ASK_REMINDERS, TOOL_REMINDERS };
 // i18n-ignore：给模型看的工具结果说明
 const REUSED_NOTE: Record<ReplyLanguage, (step: number) => string> = {
   zh: (n) => `这次调用与第 ${n} 步完全相同，已直接返回之前的结果；请用已有结果继续，不要重复调用。`,
@@ -86,10 +95,22 @@ export type LoopGuardState = {
   lastBatch: string | null;
   turnRepeats: number;
   repeats: number;
+  /** 上次有进展之后的重复次数（判提醒用；repeats 是整次运行的累计，写进 runs.guard） */
+  recentRepeats: number;
   reused: number;
   phase: "normal" | "reminded" | "final";
   /** 因重复调用提醒过收尾（到上限直接进收尾轮的不算） */
   reminded: boolean;
+  /** 因反复出同样的错提醒过换做法 */
+  remindedFail: boolean;
+  /** 这次提醒 / 收尾是因为重复调用还是反复出错（决定给模型的提醒文字） */
+  remindKind: "repeat" | "fail";
+  /** 错误签名（工具名 + 错误文字）→ 累计次数 */
+  fails: Map<string, number>;
+  /** 工具名 → 连续失败次数（这个工具成功一次、或人做了决定就清零） */
+  toolFails: Map<string, number>;
+  /** 人做了决定的调用（拒绝的结果不算失败） */
+  human: Set<string>;
   /** 提醒已经进过一次模型请求（之后的重复才算「提醒后仍重复」） */
   remindSeen: boolean;
   wrapUp?: Wrap;
@@ -115,9 +136,15 @@ function newState(rec: RunRecord): LoopGuardState {
     lastBatch: null,
     turnRepeats: 0,
     repeats: 0,
+    recentRepeats: 0,
     reused: 0,
     phase: "normal",
     reminded: false,
+    remindedFail: false,
+    remindKind: "repeat",
+    fails: new Map(),
+    toolFails: new Map(),
+    human: new Set(),
     remindSeen: false,
     finalRequested: false,
     summarized: false,
@@ -158,13 +185,45 @@ function notice(rec: RunRecord, text: string): void {
   if (rec.parentRunId) emit(rec.ctx, rootRunOf(rec.runId), "run_notice", { text: `${rec.agent.name} · ${text}`, tone: "info" });
 }
 
-function remind(rec: RunRecord, st: LoopGuardState): void {
+function remind(rec: RunRecord, st: LoopGuardState, kind: "repeat" | "fail" = "repeat"): void {
   if (st.phase !== "normal") return;
   st.phase = "reminded";
-  st.reminded = true;
-  inc("run_guard_total", { action: "remind" });
-  notice(rec, NOTICE_REMIND);
+  st.remindKind = kind;
+  if (kind === "fail") st.remindedFail = true;
+  else st.reminded = true;
+  inc("run_guard_total", { action: kind === "fail" ? "remind_fail" : "remind" });
+  notice(rec, kind === "fail" ? NOTICE_REMIND_FAIL : NOTICE_REMIND);
 }
+
+/** 有了进展：提醒阶段回到正常，重复计数清零（收尾轮不回头） */
+function progressed(st: LoopGuardState, o: { clearFails?: boolean } = {}): void {
+  if (st.phase === "reminded") {
+    st.phase = "normal";
+    st.remindSeen = false;
+  }
+  st.recentRepeats = 0;
+  st.fails.clear();
+  if (o.clearFails) st.toolFails.clear();
+}
+
+/**
+ * 人对某个调用做了决定（确认卡的允许 / 拒绝，approval.ts 调）：算进展；拒绝的结果不算失败（拒绝后改了参数再调是正常的重试）。
+ */
+export function noteHumanDecision(runId: string, toolCallId: string): void {
+  const rec = runOf(runId);
+  if (!rec) return;
+  const st = guardOf(rec);
+  st.human.add(toolCallId);
+  progressed(st, { clearFails: true });
+}
+
+/** 错误签名用的文字：去掉 [step:…] 标记与多余空白，只取开头一段 */
+const errorText = (content: unknown): string =>
+  (Array.isArray(content) ? (content as { type?: string; text?: string }[]).filter((b) => b?.type === "text").map((b) => b.text ?? "").join("") : String(content ?? ""))
+    .replace(/\[step:[^\]]+\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
 
 /**
  * 进入收尾轮：之后的工具调用一律拦下，下一次请求不给工具、追加收尾提醒；收尾轮有自己的时间上限，到点按停止文案结束。
@@ -205,6 +264,7 @@ export function createLoopGuardBeforeTool(
     const prior = st.done.get(key);
     if (!prior) return undefined;
     st.repeats += 1;
+    st.recentRepeats += 1;
     st.turnRepeats += 1;
     inc("run_guard_total", { action: "repeat" });
     const kind = rec.tc.readOnly?.get(event.toolName);
@@ -214,7 +274,7 @@ export function createLoopGuardBeforeTool(
       st.reused += 1;
       inc("run_guard_total", { action: "reuse" });
     }
-    if (st.repeats >= REPEAT_THRESHOLD) remind(rec, st);
+    if (st.recentRepeats >= REPEAT_THRESHOLD) remind(rec, st);
     return undefined;
   };
 }
@@ -225,6 +285,8 @@ export function createLoopGuardAfterTool(): HookHandler<"after_tool"> {
     const rec = runOf(event.runId);
     const st = rec?.guard;
     if (!rec || !st || event.isError) return undefined;
+    // 用户回答了提问：人做了决定，算进展
+    if (event.toolName === "ask_user") progressed(st, { clearFails: true });
     const key = st.keyOf.get(event.toolCallId);
     if (!key) return undefined;
     const kind = rec.tc.readOnly?.get(event.toolName);
@@ -248,10 +310,10 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
     let note: string;
     if (st.phase === "final") {
       st.finalRequested = true;
-      note = (st.wrapUp === "loop" ? LOOP_REMINDERS.finalLoop : LOOP_REMINDERS.finalLimit)[st.lang];
+      note = (st.wrapUp === "loop" ? (st.remindKind === "fail" ? FAIL_REMINDERS.final : LOOP_REMINDERS.finalLoop) : LOOP_REMINDERS.finalLimit)[st.lang];
     } else {
       st.remindSeen = true;
-      note = LOOP_REMINDERS.remind[st.lang];
+      note = (st.remindKind === "fail" ? FAIL_REMINDERS.remind : LOOP_REMINDERS.remind)[st.lang];
     }
     return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], note) as typeof event.messages };
   };
@@ -322,6 +384,26 @@ export function loopGuardTurnEnd(
   st.lastBatch = batch || null;
   st.batch = [];
   st.turnRepeats = 0;
+  // 这一轮的失败（人拒绝的、收尾轮拦下的不算）：同样的错误累计、同一个工具连续失败
+  const failedTools = new Set<string>();
+  let failHit = false;
+  for (const r of event.toolResults as { toolCallId?: string; toolName?: string; isError?: boolean; content?: unknown }[]) {
+    const tool = r.toolName ?? "";
+    if (r.toolCallId && st.human.has(r.toolCallId)) continue;
+    if (!r.isError) {
+      st.toolFails.delete(tool);
+      continue;
+    }
+    const text = errorText(r.content);
+    if (isFinalBlockText(text)) continue;
+    failedTools.add(tool);
+    const sig = tool + "\0" + text;
+    const n = (st.fails.get(sig) ?? 0) + 1;
+    st.fails.set(sig, n);
+    const streak = (st.toolFails.get(tool) ?? 0) + 1;
+    st.toolFails.set(tool, streak);
+    if (n >= FAIL_REPEAT_THRESHOLD || streak >= FAIL_STREAK_THRESHOLD) failHit = true;
+  }
   const continues = event.toolResults.length > 0;
   if (!continues) {
     if (st.phase === "final" && assistantText(event.message as { content?: unknown })) st.summarized = true;
@@ -334,8 +416,12 @@ export function loopGuardTurnEnd(
   }
   // 评估运行（或已有取消原因）到上限照旧直接停
   if (limitReached && !canWrapUp(rec)) return { stop: MAX_TURNS_REASON };
-  if (st.phase === "reminded" && st.remindSeen && repeatedThisTurn) enterFinal(rec, "loop");
+  // 一整轮没有重复、没有失败：有进展，提醒阶段回到正常（反复出错的工具还没成功过时不回头）
+  const stuck = [...st.toolFails.values()].some((n) => n >= FAIL_STREAK_THRESHOLD);
+  if (!repeatedThisTurn && !failedTools.size && !(st.remindKind === "fail" && stuck)) progressed(st);
+  else if (st.phase === "reminded" && st.remindSeen && (repeatedThisTurn || failHit)) enterFinal(rec, "loop");
   else if (sameBatch) remind(rec, st);
+  else if (failHit) remind(rec, st, "fail");
   // 已因重复进了收尾轮时不重复进入（enterFinal 自己判）
   if (limitReached) enterFinal(rec, "max_turns");
   return {};
@@ -346,11 +432,12 @@ export function summarizeGuard(rec: RunRecord | undefined): RunGuard | null {
   const st = rec?.guard;
   if (!st) return null;
   if (st.finalTimer) clearTimeout(st.finalTimer);
-  if (!st.repeats && st.phase === "normal" && !st.askNudged && !st.toolNudged) return null;
+  if (!st.repeats && st.phase === "normal" && !st.reminded && !st.remindedFail && !st.askNudged && !st.toolNudged) return null;
   return {
     repeats: st.repeats,
     reused: st.reused,
     reminded: st.reminded,
+    ...(st.remindedFail ? { remindedFail: true } : {}),
     ...(st.wrapUp ? { wrapUp: st.wrapUp, summarized: st.summarized } : {}),
     ...(st.askNudged ? { askNudged: true } : {}),
     ...(st.toolNudged ? { toolNudged: st.toolNudged } : {}),

@@ -7,6 +7,7 @@ import { msg, type Params } from "../../shared/i18n/index.ts";
 import { canonicalJson, sha256Hex } from "../../shared/ontology/hash.ts";
 import { DATE_SLOTS, NUMBER_SLOTS, TEXT_SLOTS, UNIQUE_SLOTS, type ObjectTypeDef, type PropertyDef, type Slot } from "../../shared/ontology/types.ts";
 import { compositeKey, normalizeValue, SLOT_TEXT_MAX } from "../engine/tables/schema.ts";
+import { phoneValue } from "../../shared/ontology/import.ts";
 import type { ColumnType } from "../../shared/tables.ts";
 
 export const ALL_SLOTS: readonly Slot[] = [...TEXT_SLOTS, ...NUMBER_SLOTS, ...DATE_SLOTS, ...UNIQUE_SLOTS];
@@ -29,7 +30,8 @@ export function normalizeProp(p: PropertyDef, raw: unknown, env: { now?: number;
   let v: unknown;
   if (p.type === "phone") {
     if (typeof raw !== "string" && typeof raw !== "number") valueError(p, msg("「{column}」要是国际格式的电话号码，例如 +8613800138000"));
-    const s = String(raw).replace(/[\s\-().]/g, "");
+    // 中国大陆手机号没写国家码：补 +86（导入、动作、API 写入同一套）
+    const s = String(phoneValue(raw)).replace(/[\s\-().]/g, "");
     if (!E164.test(s)) valueError(p, msg("「{column}」要是国际格式的电话号码，例如 +8613800138000"));
     v = s;
   } else if (p.type === "identifier") {

@@ -234,6 +234,8 @@ export type MeasureDef = {
   filter?: string;
   time?: string;
   title: string;
+  /** 业务说明（可选） */
+  description?: string;
 };
 
 export type Grain = "day" | "week" | "month";
@@ -247,6 +249,8 @@ export type MetricDef = {
   measure?: string;
   numerator?: string;
   denominator?: string;
+  /** ratio 的结果再乘这个数（例如每千次阅读成本：成本 ÷ 阅读 × 1000） */
+  multiplier?: number;
   /** derived 只能引用指标名 */
   expr?: string;
   /** "platform" | "campaign" | "campaign.platform" | "marketing_initiative" | "date" */

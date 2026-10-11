@@ -168,16 +168,16 @@ test("混合币种：Google 账户是 JPY → 按币种分行、不出跨币种�
   }
 });
 
-test("我方口径 roas 暂不可算（P1 提供），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
+test("我方口径 roas 暂不可算（要先同步存储），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
   await assert.rejects(computeMetric(ctx, rt, { metric: "roas", period: NOV }), (e: any) => {
     assert.equal(e.status, 400);
     assert.equal(e.code, "metric_unavailable");
-    assert.equal(e.message, "「ROAS」暂不可算：需要先同意存储数据（P1 提供）");
-    assert.equal(e.details.reason, "需要先同意存储数据（P1 提供）");
+    assert.equal(e.message, "「ROAS」暂不可算：要先把数据同步存储下来，这项功能还没开放");
+    assert.equal(e.details.reason, "要先把数据同步存储下来才能算，这项功能还没开放");
     assert.deepEqual(e.details.counterpart, { name: "platform_roas", title: "ROAS（平台口径）", available: true });
     return true;
   });
-  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "需要先同意存储数据（P1 提供）" }, "发布时就标了暂不可算");
+  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "分子和分母在不同的业务对象上，暂时不能跨对象算；按人数算的话，在同一个对象上按人去重计数" }, "发布时就标了暂不可算");
   await assert.rejects(computeMetric(ctx, rt, { metric: "spend_per_order", period: NOV }), (e: any) => e.code === "metric_unavailable");
 });
 
@@ -217,7 +217,9 @@ test("场景绑定：复用的核心指标照常算，出处是核心口径；�
   near(r.total.value, 14190 / 5115);
   assert.equal(r.metric.scope, "core");
   assert.equal(r.provenance.scope, "core");
-  await assert.rejects(computeMetric(ctx, rtPromo, { metric: "orders", period: NOV }), (e: any) => e.code === "unknown_metric", "场景没复用的核心指标不在范围里");
+  // 场景引用了订单：核心的订单数也在范围里（度量落在引用的核心类型上，走查 10 阻断 2）
+  assert.ok(rtPromo.metrics.has("orders"), "度量落在场景引用的核心类型上的核心指标在范围里");
+  await assert.rejects(computeMetric(ctx, rtPromo, { metric: "no_such_metric", period: NOV }), (e: any) => e.code === "unknown_metric");
 
   const b = await computeMetric(ctx, rt, { metric: "initiative_budget", period: { from: "2026-11-01", to: "2026-11-30" } });
   assert.equal(b.mode, "stored");

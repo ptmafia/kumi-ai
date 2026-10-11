@@ -183,3 +183,16 @@ test("本体变更清单卡片展示过的运行里，show_card 不再接受「�
   const spec = { type: "checklist", title: "要采纳的变更", data: { items: [{ id: "a", text: "加时区" }] } };
   await assert.rejects(tool.execute("call_dup", spec as any, () => {}, tc, {} as any, BACKGROUND_CONTEXT as any), (e: Error) => e.message === DUPLICATE_CHANGES_CARD);
 });
+
+test("本体变更清单展示过之后，只读的检查结果清单照常展示（走查 10：检查结果被误拦）", async () => {
+  const { showCardTool, markChangesCardShown, looksLikeChangeList } = await import("../server/engine/cards/show-card.ts");
+  const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+  const tool = showCardTool();
+  const tc = { runId: "run_checks_after_changes", sessionId: "s", ctx: { workspaceId: app.workspace, userId: "u", role: "owner" } } as any;
+  markChangesCardShown("run_checks_after_changes");
+  const spec = { type: "checklist", title: "检查结果", data: { items: [{ id: "a", text: "结构与说明：都齐了" }, { id: "b", text: "基准问题：12 / 12 道能回答" }] } };
+  assert.equal(looksLikeChangeList(spec), false);
+  const r: any = await tool.execute("call_checks", spec as any, () => {}, tc, {} as any, BACKGROUND_CONTEXT as any);
+  assert.ok(r.details, "展示了");
+  assert.equal(looksLikeChangeList({ title: "这些要不要改", data: { items: [] }, actions: [{ kind: "reply", requires: "selection" }] }), true);
+});

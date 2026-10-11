@@ -22,6 +22,7 @@ import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetD
 import { validTimezone } from "../../shared/ontology/validate.ts";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
+import { pendingOverview } from "../../shared/ontology/changes.ts";
 
 export const CORE_REF = "core";
 export const CORE_SLUG = "core";
@@ -68,6 +69,8 @@ export type OntologyDetail = {
   boundAgents: { id: string; name: string }[];
   /** 场景：引用的共享核心（总是用它最新的已发布版本） */
   core: { id: string; v: number } | null;
+  /** 场景：共享核心「待处理」里有几项（场景里改核心的条目拆进了核心草稿，要在核心那边处理；走查 10） */
+  corePending?: number;
   /**
    * 正在用的集成动作（已发布定义里的名字）：被 Agent 选中，或被没过期的自动规则用到（P1 N6）。
    * 业务地图节点、类型状态的「能读，不能改」只看这些，和概览「数据接入」同一条判断。
@@ -192,10 +195,16 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
   const draft = data.draft ?? emptyDef();
   const objects = await repo(OntoObjects).count({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() } });
   let core: OntologyDetail["core"] = null;
+  let corePending: number | undefined;
   if (data.layer === "scenario") {
     const row = await coreRow(ctx);
-    const d = row && !row.deletedAt && row.locatorId ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true } }) : null;
-    if (row && d) core = { id: row.id, v: Number(d.v) || 0 };
+    const d = row && !row.deletedAt && row.locatorId ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true, draft: true, published: true, settings: true } }) : null;
+    if (row && d) {
+      core = { id: row.id, v: Number(d.v) || 0 };
+      const { consentCoverage } = await import("./consents.ts");
+      const cov = await consentCoverage(ctx.workspaceId);
+      corePending = pendingOverview({ published: d.published ? parseStoredDef(d.published, d.settings) : null, draft: parseStoredDef(d.draft, d.settings), layer: "core", piiConsented: (t, p) => cov.covers(row.id, t, p) }).count;
+    }
   }
   const { description: _d, ...rest } = data;
   return {
@@ -218,6 +227,7 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
     },
     boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
     core,
+    ...(corePending !== undefined ? { corePending } : {}),
     actionsInUse: await actionsInUseOf(ctx, data),
   };
 }
@@ -380,6 +390,12 @@ async function changeSettings(ctx: Context, a: LoadedAsset, next: OntologySettin
   const s = (r as { ok: true; value: OntologySettings }).value;
   if (!validTimezone(s.timezone)) fail(400, "时区「{tz}」不认识", { tz: s.timezone });
   if (!/^[A-Z]{3}$/.test(s.currency)) fail(400, "币种要是三位大写字母代码（例如 CNY）");
+  // 场景用共享核心的时区、币种（页面上也这么写）：场景自己改不了，要改就改共享核心的设置（真实模型走查 10 严重 7）
+  if (ontologyData(a).layer === "scenario") {
+    const core = await coreSettings(ctx);
+    if (core && (s.timezone !== core.timezone || s.currency !== core.currency))
+      fail(400, "场景用共享核心的时区、币种（{tz} · {currency}）：要改就改共享核心的设置", { tz: core.timezone, currency: core.currency }, { code: "scenario_settings_follow_core" });
+  }
   const before = ontologyData(a).settings?.piiAccess ?? [];
   const after = s.piiAccess ?? [];
   if (JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort())) {
@@ -387,6 +403,32 @@ async function changeSettings(ctx: Context, a: LoadedAsset, next: OntologySettin
     await audit(ctx, "ontology.pii_access", a.id, { name: a.name, count: after.length });
   }
   return s;
+}
+
+/** 共享核心的设置（没有核心时 null）。场景的时区、币种跟它 */
+export async function coreSettings(ctx: Pick<Context, "workspaceId">): Promise<OntologySettings | null> {
+  const d = await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true, settings: true } });
+  if (!d) return null;
+  try {
+    return { ...defaultSettings(), ...(JSON.parse(d.settings || "{}") as Partial<OntologySettings>) };
+  } catch {
+    return defaultSettings();
+  }
+}
+
+/** 共享核心改了时区、币种：各场景跟着改（场景用核心的设置） */
+async function syncScenarioSettings(ctx: Context, core: OntologySettings): Promise<void> {
+  const rows = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, coreMarker: IsNull() }, select: { id: true, settings: true } });
+  for (const r of rows) {
+    let cur: Partial<OntologySettings> = {};
+    try {
+      cur = JSON.parse(r.settings || "{}");
+    } catch {
+      cur = {};
+    }
+    if (cur.timezone === core.timezone && cur.currency === core.currency) continue;
+    await repo(AssetOntologies).update({ id: r.id }, { settings: JSON.stringify({ ...cur, timezone: core.timezone, currency: core.currency }) });
+  }
 }
 
 export type OntologyPatch = { name?: string; description?: string; settings?: Partial<OntologySettings>; ownerId?: string };
@@ -409,7 +451,9 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
       await lockOntology(ctx, id);
       const cur = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
       const settings = await changeSettings(ctx, cur, { ...(ontologyData(cur).settings ?? defaultSettings()), ...p.settings } as OntologySettings);
-      return writeOntology(ctx, cur, { settings });
+      const out = await writeOntology(ctx, cur, { settings });
+      if (!scenario) await syncScenarioSettings(ctx, settings);
+      return out;
     });
     await audit(ctx, "ontology.settings", id, { name: a.name });
   }
@@ -429,20 +473,28 @@ export async function createScenario(ctx: Context, input: ScenarioInput, locale:
   if (!name) fail(400, "名称不能为空");
   if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
   const uses = [...new Set(input.uses ?? [])];
+  const core = await ensureCore(ctx, locale);
+  const coreDraft = core ? (await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true, draft: true, settings: true } })) : null;
+  const published = core ? await publishedOf(core.id) : null;
+  // 场景标识和核心类型同名时「store_event.store_event」解析不了（走查 10 严重 4）：不许重名
+  const clash = [...(published?.types ?? []), ...(coreDraft ? parseStoredDef(coreDraft.draft, coreDraft.settings).types : [])].find((t) => t.name === input.slug);
+  if (clash) fail(400, "场景标识「{slug}」和共享核心的类型「{title}」同名，场景里的名字会解析不了：换一个标识（例如 {slug}_ops）", { slug: input.slug, title: clash.title || clash.name });
   if (uses.length) {
-    const core = await ensureCore(ctx, locale);
-    const published = core ? await publishedOf(core.id) : null;
     const known = new Set((published?.types ?? []).map((t) => t.name));
     const missing = uses.filter((u) => !known.has(u));
     if (missing.length) fail(400, "共享核心里还没有已发布的类型：{names}", { names: missing.join("、") });
   }
   const draft: OntologyDef = { ...emptyDef(), uses };
+  // 场景用共享核心的时区、币种（不是默认的 UTC / USD；走查 10 严重 7）
+  const cs = await coreSettings(ctx);
   let created: LoadedAsset;
   try {
     created = await transaction(async () => {
       await lockTree(ctx.workspaceId);
       if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
-      return createAsset(ctx, "ontology", name, { ...initialData("scenario", input.slug, draft), description: input.description ?? "" });
+      const init = initialData("scenario", input.slug, draft);
+      if (cs) init.settings = { ...init.settings, timezone: cs.timezone, currency: cs.currency };
+      return createAsset(ctx, "ontology", name, { ...init, description: input.description ?? "" });
     });
   } catch (e) {
     if (isUniqueViolation(e)) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });

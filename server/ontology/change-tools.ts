@@ -112,10 +112,10 @@ const showParams = Type.Object({ id: Type.Optional(Type.String({ description: "�
 // ── 确认卡 ──
 
 /** 确认卡（save_ontology / propose_ontology_changes）：本体变更清单；不能保存时直接拒绝，原因交给模型 */
-export async function changesPreview(tc: ToolContext, raw: unknown): Promise<PreviewView> {
+export async function changesPreview(tc: ToolContext, raw: unknown, via: "assistant" | "agent" = "assistant"): Promise<PreviewView> {
   const args = await withCheckedPreviews(tc, (raw ?? {}) as ChangeSetArgs);
   const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc), sessionId: tc.sessionId });
-  if (!plan.ok) throw new CallRefused(plan.refusal);
+  if (!plan.ok) throw new CallRefused(via === "agent" ? agentRefusal(plan.refusal) : plan.refusal);
   const items = [...plan.data.groups, ...(plan.data.split?.groups ?? [])].flatMap((g) => g.items);
   const segments = await segmentPreviews(tc, plan);
   const owners = await ownerPreviews(tc, plan);
@@ -228,6 +228,18 @@ function errorMsg(e: unknown, timeout: string): TextMsg | null {
   return e instanceof Error && e.name === "TimeoutError" ? { message: timeout } : null;
 }
 
+/**
+ * 绑定本体的普通 Agent 看到的退回：它没有 save_ontology / get_ontology，改法里的工具名换成它有的；
+ * 再写清改不动时该去哪（真实模型走查 10：Agent 按「用 save_ontology 重新提交」的改法连退 17 次）。
+ */
+export function agentRefusal(text: string): string {
+  // i18n-ignore：给模型看的工具错误
+  return (
+    text.replace(/save_ontology/g, "propose_ontology_changes").replace(/get_ontology/g, "describe_ontology") +
+    "\n（你是绑定了本体的 Agent：只能提议改动，生效要由能发布的人发布。同一个问题改了两次还退回，就别再试：告诉用户卡在哪，请他在本体页打开「本体构建助手」来改，或请有编辑权限的同事改。本体里已经有的指标直接用 compute_metric 算，不用新建。）"
+  );
+}
+
 /** 依据里的预览数字（evidence.preview）要能对上本会话的试算结果，对不上的标「未核对」（真实模型走查 9 严重 3） */
 async function withCheckedPreviews<T extends { changes?: unknown[]; target?: string }>(tc: ToolContext, raw: T, context?: ChordContext): Promise<T & { previewNotes?: string[] }> {
   let args = raw;
@@ -255,14 +267,24 @@ async function withCheckedPreviews<T extends { changes?: unknown[]; target?: str
 function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null }) {
   const all = [...d.groups, ...(d.split?.groups ?? [])].flatMap((g) => g.items);
   const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
-  const must = all.filter((i) => i.mustReview);
+  // 拆进共享核心的条目在核心的「待处理」里处理（下面单独写），这里只说本体自己的
+  const ownItems = d.groups.flatMap((g) => g.items);
+  const must = ownItems.filter((i) => i.mustReview);
   const owner = all.filter((i) => i.classification === "owner");
   const next: string[] = [];
   if (extra.autoApplied) next.push(`只新增的 ${extra.autoApplied.count} 条已自动应用（v${extra.autoApplied.v}），Agent 马上能用。`);
-  if (extra.sole) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
+  if (extra.sole && (must.length || !d.split)) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
   else if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：先问用户要不要请同事评审；要的话请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
   if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
-  if (d.split) next.push(`场景里改共享核心的条目已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿，需要核心维护者评审和发布。`);
+  if (d.split) {
+    const n = d.split.groups.reduce((k, g) => k + g.items.length, 0);
+    const core = ontologyLinks({ id: d.split.coreId, layer: "core" });
+    // 走查 10：拆进核心的改动，助手却叫用户去场景的「待处理」，那里是空的
+    next.push(
+      `场景里改共享核心的 ${n} 条已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿：要在共享核心「${d.split.coreName}」的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去共享核心的待处理](${core.pending})。` +
+        "能发布共享核心的是工作空间所有者和核心维护者；用户不能发布时，请他转给他们。",
+    );
+  }
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
@@ -285,9 +307,12 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
   const locale = localeOf(t);
   const checked = await withCheckedPreviews(t, p, context);
   const { previewNotes, ...args } = checked;
-  const r = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale });
+  const r = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale }).catch((e: unknown) => {
+    // i18n-ignore：给模型看的工具错误
+    throw via === "agent" && e instanceof Error && !(e instanceof ApiError) ? new Error(agentRefusal(e.message)) : e;
+  });
   // 能发布的只有用户自己：不给「发起评审」，请用户在「待处理」里直接通过（走查 9 严重 5）
-  const sole = await soleReviewerText(t.ctx, r.data.ontologyId, r.data.ontologyName, r.data.layer).catch(() => null);
+  const sole = await soleReviewerText(t.ctx, r.data.ontologyId, r.data.ontologyName, r.data.layer, r.data.groups.flatMap((g) => g.items)).catch(() => null);
   const reviewable = !sole && [...r.data.groups, ...(r.data.split?.groups ?? [])].some((g) => g.items.some((i) => i.mustReview));
   const card = changesCard(r.data, locale, { reviewable });
   markChangesCardShown(t.runId);
@@ -375,7 +400,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         const ov = pendingOverview({ published: d.published, draft: d.draft, layer: d.layer, piiConsented: (ty, pr) => cov.covers(a.id, ty, pr) });
         const data: OntologyChangesData = { ontologyId: a.id, ontologyName: a.name, layer: d.layer, target: d.layer === "core" ? "core" : d.slug, groups: groupItems(ov.items), counts: changeCounts(ov.items) };
         const findings = ov.drift.map((x) => noteText(x.text, "zh"));
-        const sole = await soleReviewerText(t.ctx, a.id, a.name, d.layer).catch(() => null);
+        const sole = await soleReviewerText(t.ctx, a.id, a.name, d.layer, ov.items).catch(() => null);
         const reviewable = !sole && ov.items.some((i) => i.mustReview && i.review?.verdict !== "approve");
         const out = {
           ontology: { id: a.id, name: a.name },
@@ -418,7 +443,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
     const now = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
     const target = await targetOf(tc, now, a.target);
     if (typeof target !== "string") throw new CallRefused(target.refusal);
-    return changesPreview(tc, { ...a, target });
+    return changesPreview(tc, { ...a, target }, "agent");
   });
   return [
     {
@@ -438,7 +463,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
         const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
         const target = await targetOf(t, now, p.target);
         // i18n-ignore：给模型看的工具错误
-        if (typeof target !== "string") throw new Error(target.refusal);
+        if (typeof target !== "string") throw new Error(agentRefusal(target.refusal));
         return execChangeSet(t, { ...p, target }, "agent", context);
       },
     } as unknown as AgentHarnessTool<ToolContext>,

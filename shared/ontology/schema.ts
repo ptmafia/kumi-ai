@@ -148,7 +148,7 @@ export const segmentSchema = z.object({
   window: z.enum(PERIOD_PRESETS).optional(),
   availability: z.object({ live: z.boolean(), reason: str.optional(), params: z.record(z.string(), z.union([z.string(), z.number()])).optional() }).optional(),
 });
-export const measureSchema = z.object({ name: nonEmpty, on: nonEmpty, agg: z.enum(AGGS), property: str.optional(), filter: str.optional(), time: str.optional(), title: nonEmpty });
+export const measureSchema = z.object({ name: nonEmpty, on: nonEmpty, agg: z.enum(AGGS), property: str.optional(), filter: str.optional(), time: str.optional(), title: nonEmpty, description: str.optional() });
 
 export const metricDefSchema = z.object({
   name: nonEmpty,
@@ -159,6 +159,8 @@ export const metricDefSchema = z.object({
   measure: str.optional(),
   numerator: str.optional(),
   denominator: str.optional(),
+  /** ratio 的结果再乘这个数（每千次阅读成本 × 1000；真实模型走查 10 严重 1） */
+  multiplier: z.number().positive().optional(),
   expr: str.optional(),
   dimensions: strList,
   grains: z.array(z.enum(["day", "week", "month"])),

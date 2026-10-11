@@ -47,6 +47,7 @@ import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformSources } from "./packs/sources.ts";
 import { sampleSource } from "./build/sample.ts";
 import { previewMetric, withOption } from "./build/preview-metric.ts";
+import { CROSS_TYPE_REASON } from "./publish.ts";
 import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
 import { compileOntologyCheckTools } from "./checks.ts";
@@ -813,7 +814,18 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const notImported = pending.length
           ? zh("「{types}」的数据还没导入（文件已上传，类型发布后才能导入）：现在算出来的数不含这些数据。先请用户发布、再用 get_ontology 的 pendingImports 导入，然后再试算；不要自己读文件手算，选项里的数字要出自试算。", { types: pending.join("」「") })
           : undefined;
-        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), ...(notImported ? { notImported } : {}), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
+        if (pv.unavailable) {
+          // 分子、分母在不同类型上（「按会员人数」写成 流水 ÷ 会员）：能改写成同一类型上的去重计数，就别把选项标成算不出来（真实模型走查 10 严重 3）
+          const crossType = pv.unavailable.details?.reason === CROSS_TYPE_REASON;
+          return {
+            metric: pv.metric,
+            unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params),
+            ...(notImported ? { notImported } : {}),
+            next: crossType
+              ? zh("分子和分母要在同一个类型上。按人数（会员数、客户数）算：分母不要用另一个类型的条数，在分子所在的类型上写一个按人去重计数的度量（agg: \"count_distinct\"，property 写那一列，例如会员号），再试算；只算某一类记录（例如只算「获得」）时，分子、分母的度量都写同样的 filter。")
+              : zh("这个选项现在算不出来：选择题里照样列出，写明原因。"),
+          };
+        }
         const m = pv.result!;
         return fit(
           {

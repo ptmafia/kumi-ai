@@ -219,7 +219,7 @@ export function OverviewTab({
 
       {core && detail.canEdit && <DataAccessSection items={access} def={detail.data.draft} onTemplate={onStart} onUpload={onImportData} />}
 
-      {unpublished && <UnpublishedChanges detail={detail} changes={changes} first={status.key === "draft"} />}
+      {unpublished && <UnpublishedChanges core={coreDef} detail={detail} changes={changes} first={status.key === "draft"} />}
 
       <section className="flex flex-col gap-2" aria-labelledby="ontology-manage">
         <h2 id="ontology-manage" className="m-0 text-ui font-semibold text-ink">
@@ -237,6 +237,7 @@ export function OverviewTab({
         <BindAgentDialog
           ontologyId={detail.id}
           ontologyName={detail.name}
+          scenario={detail.data.layer === "scenario"}
           def={detail.data.published ?? detail.data.draft}
           core={coreDef}
           questions={questions ?? []}
@@ -256,7 +257,7 @@ export function OverviewTab({
 }
 
 /** 未发布的修改：和已发布版本的差异。第一次起草（全是新增）时默认收起，只写一句摘要 */
-function UnpublishedChanges({ detail, changes, first }: { detail: OntologyDetail; changes: ChangeOp[]; first: boolean }) {
+function UnpublishedChanges({ detail, changes, first, core = null }: { detail: OntologyDetail; changes: ChangeOp[]; first: boolean; core?: OntologyDef | null }) {
   // 第一次起草全是新增、改动多的时候默认收起（待处理里已经逐条列了助手提的修改）；只改了几处时直接展开
   const [open, setOpen] = useState(!first && changes.length <= 6);
   return (
@@ -275,7 +276,7 @@ function UnpublishedChanges({ detail, changes, first }: { detail: OntologyDetail
         <ChevronRight aria-hidden className={cn("size-4 transition-transform duration-fast", open && "rotate-90")} />
         {changeSummary(changes) || t("查看改了什么")}
       </button>
-      {open && <DraftDiff changes={changes} def={detail.data.draft} before={detail.data.published} hideSummary />}
+      {open && <DraftDiff changes={changes} def={detail.data.draft} before={detail.data.published} core={core} hideSummary />}
     </section>
   );
 }

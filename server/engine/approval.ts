@@ -91,6 +91,7 @@ import { validateToolArguments } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { recordEditNote } from "./tool-hooks";
 import { openWait, takeWaiter, waitForHuman, type WaitHandle } from "./human-wait";
+import { noteHumanDecision } from "./loop-guard";
 
 /** human：这个决定来自人（decideApproval），而不是超时或运行终止时的强制拒绝。
  * 只有人的决定才算"确认过"一条中断记录（限制 A 的 A-2）。 */
@@ -523,6 +524,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         { acknowledgedAt: now() },
       );
 
+    // 人做了决定：运行保护算进展；拒绝后改了参数再调是正常的重试，不算重复或反复出错（真实模型走查 10）
+    if (verdict.human) noteHumanDecision(rid, event.toolCallId);
     if (!verdict.approved) {
       await repo(Actions).update(
         { id: aid },

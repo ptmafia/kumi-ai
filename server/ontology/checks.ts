@@ -238,9 +238,11 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const r = await ontologyChecks(asUser(t.ctx), ref, localeOf(t));
         const a = await getOntology(asUser(t.ctx), ref, { need: "view" });
         const o = { id: a.id, layer: ontologyData(a).layer };
+        const d = ontologyData(a);
+        const upToDate = d.v > 0 && d.draftHash === d.publishedHash;
         // i18n-ignore：给模型看的话
         const next = r.ok
-          ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o)}`
+          ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o, { upToDate })}`
           : `把 card 原样用 show_card 给用户看，按没过的条目回到对应步骤补；都过了再收尾（给本体页、待处理、发布、绑定到 Agent 的链接）。`;
         return kit.textResult({ ...r, ontology: { id: a.id, name: a.name }, links: ontologyLinks(o), next });
       },
@@ -287,7 +289,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
           removed: merged.removed.length,
           answerability: { rate: st.answerability.rate, answerable: st.answerability.answerable, total: st.answerability.total, excluded: st.answerability.excluded },
           // i18n-ignore：给模型看的话
-          next: `「${plan.name}」的基准问题：新增 ${merged.added} 道、改了 ${merged.updated} 道${merged.removed.length ? `、删掉 ${merged.removed.length} 道` : ""}，现在一共 ${saved.count} 道（已有的题默认保留；要删题用 remove，整套换用 replace，都会先请用户确认）。接着调 run_ontology_checks。`,
+          next: `「${plan.name}」的基准问题：新增 ${merged.added} 道、改了 ${merged.updated} 道${merged.removed.length ? `、删掉 ${merged.removed.length} 道` : ""}，现在一共 ${saved.count} 道（已有的题默认保留；要删题用 remove，整套换用 replace，都会先请用户确认）。接着调 run_ontology_checks。基准问题保存后就生效，不用发布。`,
         });
       },
     },

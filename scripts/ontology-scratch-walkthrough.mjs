@@ -696,7 +696,7 @@ try {
     for (const x of (await ok("GET", "/bootstrap")).sessions ?? []) if (x.title) named.push(x.title, x.title.slice(0, 8));
     const b = (await ok("GET", `/sessions/${buildSid}`)).messages ?? [];
     for (const m of b) for (const c of m.data?.content ?? []) if (c.type === "toolCall" && c.name === "ask_user") named.push(c.arguments?.title, ...Object.values(c.arguments?.form?.properties ?? {}).flatMap((f) => [f.title, f["x-kumi-reason"], ...(f.oneOf ?? []).flatMap((o) => [o.title, o.description])]));
-    named.push("先定范围", "第 9 步 · 校验 · 已决定 7 / 约 7", "达人", "合作", "所", "达", "笔", "这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题", "按推荐", "共享核心", "笔记分析", "小红书", "我们发过哪些小红书笔记？", "发布好了，合作记录也传上来了", "发布了，接着定指标", "连好了，也发布了", "我们还在小红书上发笔记，没有现成的映射包，也想放进本体", "上个月各平台达人的单次互动成本");
+    named.push("先定范围", "达人", "合作", "所", "达", "笔", "这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题", "按推荐", "共享核心", "笔记分析", "小红书", "我们发过哪些小红书笔记？", "发布好了，合作记录也传上来了", "发布了，接着定指标", "连好了，也发布了", "我们还在小红书上发笔记，没有现成的映射包，也想放进本体", "上个月各平台达人的单次互动成本");
   } catch (e) {
     errors.push("[en] 读名字失败：" + e.message);
   }
@@ -724,6 +724,10 @@ try {
       await page.goto(base + `/#/c/${buildSid}`);
       await page.reload();
       await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
+      // 页头进度跟随界面语言（M2-12）：不再显示中文「第 9 步 · 校验 · 已决定 7 / 约 7」
+      const progressText = (await page.locator("[data-build-progress]").first().innerText().catch(() => "")).trim();
+      const wantProgress = lang === "en" ? "Step 9 · Checks · 7 of about 7 decided" : "ステップ 9 · チェック · 決定済み 7 / 約 7";
+      if (progressText !== wantProgress) errors.push(`[${lang}] 构建会话页头进度：${JSON.stringify(progressText)}，应为 ${JSON.stringify(wantProgress)}`);
       await convoViewports("L04-构建会话", async () => page.locator("[data-approval], [data-question-done]").last().scrollIntoViewIfNeeded());
       await page.goto(base + `/#/c/${askSid}`);
       await page.reload();

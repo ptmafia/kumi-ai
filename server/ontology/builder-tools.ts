@@ -29,7 +29,7 @@ import { lintDef } from "../../shared/ontology/lint.ts";
 import { mergeFragment } from "../../shared/ontology/merge.ts";
 import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { scoreLinks } from "../../shared/ontology/build/links-score.ts";
-import { buildStateOf, buildSummary, mergeBuildState, pendingLine, progressLine, undescribed, LAST_BUILD_STEP, type BuildDecision } from "../../shared/ontology/build/progress.ts";
+import { buildProgressData, buildStateOf, buildSummary, mergeBuildState, pendingLine, pendingTitlesOf, progressLine, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
 import { reconcileLine, storedReconcileOf, type StoredReconcile } from "../../shared/ontology/build/reconcile-record.ts";
 import type { StepNext } from "../../shared/ontology/step-next.ts";
 import { getAsset } from "../assets/repo";
@@ -414,7 +414,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           errors: issues.filter((i) => i.severity === "error").map((i) => ({ code: i.code, path: i.path, text: zh(i.message, i.params) })),
           warnings: issues.filter((i) => i.severity === "warn").map((i) => ({ code: i.code, path: i.path, text: zh(i.message, i.params) })),
           needsDescription: missing.slice(0, 60),
-          ...(state ? { build: { line: progressLine(state, locale), ...buildSummary(state, locale), decisions: state.decisions, ...(pendingLine(state, locale) ? { pendingLine: pendingLine(state, locale) } : {}) } } : {}),
+          // progress 放最前面：页头按界面语言渲染它（结果太长被截断时也读得到开头）
+          ...(state ? { build: { progress: buildProgressData(state), line: progressLine(state, locale), ...buildSummary(state, locale), decisions: state.decisions, ...(pendingLine(state, locale) ? { pendingLine: pendingLine(state, locale) } : {}) } } : {}),
           ...(rec ? { reconcile: { line: reconcileLine(rec, locale), ...rec } } : {}),
           profiles: Object.entries(profiles ?? {}).map(([k, v]) => ({ source: k, rows: (v as { rows?: number }).rows, at: (v as { at?: number }).at })),
           ...(coreTypes ? { coreTypes } : {}),
@@ -712,15 +713,20 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         let line = "";
         let pending: string | null = null;
         let summary: ReturnType<typeof buildSummary> | null = null;
+        let progress: BuildProgressData | null = null;
+        let pendingTitles: string[] = [];
         await writeBuildMeta(t.ctx, p.ontology || "core", (d) => {
           const raw = (d.build as Record<string, unknown> | undefined) ?? {};
           const next = mergeBuildState(buildStateOf(raw), { step: p.step, decisions: p.decisions as BuildDecision[] | undefined }, { at: Date.now(), sessionId: t.sessionId });
           line = progressLine(next, locale);
           pending = pendingLine(next, locale);
           summary = buildSummary(next, locale);
+          progress = buildProgressData(next);
+          pendingTitles = pendingTitlesOf(next);
           return { build: { ...raw, ...next } };
         });
         return {
+          ...(progress ? { progress, pendingTitles } : {}),
           line,
           ...(summary ? summary : {}),
           ...(pending ? { pendingLine: pending } : {}),

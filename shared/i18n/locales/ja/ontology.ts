@@ -1637,6 +1637,7 @@ const dict: Record<string, string> = {
   "第 {step} 步 · {title} · 已决定 {decided} / 约 {total}": "ステップ {step} · {title} · 決定済み {decided} / 約 {total}",
   "第 {step} 步 · {title}": "ステップ {step} · {title}",
   "还有 {n} 项按推荐暂定，之后再看": "{n} 件は推奨で仮決定中です。あとで見直してください",
+  "{line}：{titles}": "{line}：{titles}",
   "和平台对账：{n} 项都在容差内（{items}）": "プラットフォームとの突き合わせ：{n} 件すべて許容範囲内（{items}）",
   "和平台对账：{items} 超出容差": "プラットフォームとの突き合わせ：{items} が許容範囲外",
   "和平台对账：没有能对的项": "プラットフォームとの突き合わせ：比較できる項目がありません",

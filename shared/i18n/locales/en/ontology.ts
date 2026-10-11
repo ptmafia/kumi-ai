@@ -1637,6 +1637,7 @@ const dict: Record<string, string> = {
   "第 {step} 步 · {title} · 已决定 {decided} / 约 {total}": "Step {step} · {title} · {decided} of about {total} decided",
   "第 {step} 步 · {title}": "Step {step} · {title}",
   "还有 {n} 项按推荐暂定，之后再看": "{n} items are provisionally set to the recommendation, to revisit later",
+  "{line}：{titles}": "{line}: {titles}",
   "和平台对账：{n} 项都在容差内（{items}）": "Reconciled with platforms: all {n} items within tolerance ({items})",
   "和平台对账：{items} 超出容差": "Reconciled with platforms: {items} outside tolerance",
   "和平台对账：没有能对的项": "Reconciled with platforms: nothing could be compared",

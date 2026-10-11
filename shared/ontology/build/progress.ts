@@ -1,6 +1,6 @@
 /**
  * 构建进度（计划 M2-4 §0.1「update_build_progress」；设计 §3.4 的第 0–10 步）：存在草稿的 build 字段里（不进定义哈希），
- * 构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」，检查卡写「还有 N 项按推荐暂定」。
+ * 构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」（工具结果带结构化进度，页头按界面语言渲染），检查卡写「还有 N 项按推荐暂定」。
  * 以及「人能看懂」的硬规则（计划 §F.1）：构建出来的类型、属性、关系、指标、约束都要有业务说明——undescribed 列出还缺的。
  * 前后端共用、纯函数。
  */
@@ -81,11 +81,34 @@ export function buildSummary(s: BuildState, locale: Locale = "zh"): BuildSummary
 export const PROGRESS_LINE = msg("第 {step} 步 · {title} · 已决定 {decided} / 约 {total}");
 export const PROGRESS_LINE_NO_DECISIONS = msg("第 {step} 步 · {title}");
 export const PENDING_LINE = msg("还有 {n} 项按推荐暂定，之后再看");
+export const PENDING_LINE_TITLES = msg("{line}：{titles}");
 
-/** 页头的一句话：「第 6 步 · 口径 · 已决定 12 / 约 22」 */
+/**
+ * 工具结果里的结构化进度（M2-12）：页头按界面语言渲染，不用运行时语言写好的句子。
+ * stepKey 是步骤名的源文案键（BUILD_STEPS），只含数字和键——结果被截断时页头也能从开头读出来。
+ */
+export type BuildProgressData = { step: number; stepKey: string; decided: number; total: number; pending: number };
+
+export function buildProgressData(s: BuildState): BuildProgressData {
+  return { step: s.step, stepKey: BUILD_STEPS[s.step], decided: s.decisions.filter((d) => d.choice).length, total: s.decisions.length, pending: s.decisions.filter((d) => d.pending).length };
+}
+
+/** 暂定项的题目（用户写的，原样显示） */
+export const pendingTitlesOf = (s: BuildState): string[] => s.decisions.filter((d) => d.pending).map((d) => d.title);
+
+/** 按语言渲染：line =「第 6 步 · 口径 · 已决定 12 / 约 22」；pending =「还有 N 项按推荐暂定，之后再看：题目、题目」（没有暂定项时没有） */
+export function buildProgressText(p: BuildProgressData & { pendingTitles?: string[] }, locale: Locale = "zh"): { line: string; pending?: string } {
+  const title = BUILD_STEPS.includes(p.stepKey) ? translate(locale, p.stepKey) : translate(locale, BUILD_STEPS[p.step] ?? "");
+  const line = p.total ? translate(locale, PROGRESS_LINE, { step: p.step, title, decided: p.decided, total: p.total }) : translate(locale, PROGRESS_LINE_NO_DECISIONS, { step: p.step, title });
+  if (!p.pending) return { line };
+  const head = translate(locale, PENDING_LINE, { n: p.pending });
+  const titles = (p.pendingTitles ?? []).filter(Boolean);
+  return { line, pending: titles.length ? translate(locale, PENDING_LINE_TITLES, { line: head, titles: titles.join(locale === "en" ? ", " : "、") }) : head };
+}
+
+/** 页头的一句话：「第 6 步 · 口径 · 已决定 12 / 约 22」（给模型看的结果与检查卡用） */
 export function progressLine(s: BuildState, locale: Locale = "zh"): string {
-  const m = buildSummary(s, locale);
-  return m.total ? translate(locale, PROGRESS_LINE, { step: m.step, title: m.stepTitle, decided: m.decided, total: m.total }) : translate(locale, PROGRESS_LINE_NO_DECISIONS, { step: m.step, title: m.stepTitle });
+  return buildProgressText(buildProgressData(s), locale).line;
 }
 
 /** 「还有 N 项按推荐暂定」；没有暂定项时 null */

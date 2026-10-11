@@ -12,7 +12,8 @@ import { go } from "@/app/useRoute";
 import { isImeComposing } from "@/lib/ime";
 import { sessionStatsText } from "./stats";
 import { latestBuildProgress } from "./buildProgress";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { buildProgressText } from "../../../shared/ontology/build/progress.ts";
 
 /** 会话页头（spec §7.1）：标题点击就地改名、会话的 Agent（「与 X」，点开小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
 export function ConversationHeader({
@@ -52,7 +53,9 @@ export function ConversationHeader({
   const settled = useRef(false);
   const statsText = sessionStatsText(runs, turns, otherBranchTurns);
   // 本体构建会话：页头显示进度「第 6 步 · 口径 · 已决定 12 / 约 22」（离开再回来也看得到做到哪了）
-  const progress = latestBuildProgress(turns);
+  // 工具结果里是结构化进度，按当前界面语言渲染（M2-12）
+  const progressData = latestBuildProgress(turns);
+  const progress = progressData ? buildProgressText(progressData, locale()) : null;
   const finish = async (save: boolean) => {
     if (settled.current) return;
     settled.current = true;

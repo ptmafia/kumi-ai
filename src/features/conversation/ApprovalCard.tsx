@@ -249,7 +249,7 @@ export function ApprovalCard({
               {busy === "deny" && <Spinner label={t("处理中…")} />}
               {t("拒绝")}
             </Button>
-            <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>
+            <Button size="sm" disabled={!!busy} onClick={() => void decide(true)} data-approval-allow>
               {busy === "allow" && <Spinner label={t("处理中…")} />}
               {retry ? t("确认再执行一次") : changed ? t("修改后执行") : (summary?.confirm ?? t("允许执行"))}
             </Button>

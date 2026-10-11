@@ -150,7 +150,8 @@ export function handoffText(next: StepNext | undefined): string {
         action: next.action,
       });
     case "connect":
-      return zh("请用户点这个链接连接账号：{url}（凭据只在集成页面填，不在对话里要）。连接后再调 list_sources 确认。", { url: next.connectUrl });
+      // 站内链接写成 Markdown 链接（会话里渲染成能点的链接；放进反引号就成了不能点的代码）
+      return zh("把这个 Markdown 链接原样写给用户，请用户点它连接账号：[去连接账号]({url})（不要放进反引号；凭据只在集成页面填，不在对话里要）。连接后再调 list_sources 确认。", { url: next.connectUrl });
     case "settings":
       return zh("缺本体设置「{setting}」：用 ask_user 问用户（能从平台列出候选时先 sample_source 取出来做成选择题），再用 save_ontology 的设置变更写进本体设置。", { setting: next.setting });
     case "retry":

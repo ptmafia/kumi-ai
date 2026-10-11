@@ -186,3 +186,14 @@ test("save_benchmark_questions 之前：引用的标题换成名字，解析不�
   assert.equal(r.problems.length, 1);
   assert.match(r.problems[0], /「博主有多少」的类型「博主」找不到：写类型名，现有 .*initiative（营销活动）/);
 });
+
+test("去连接账号的做法给 Markdown 链接（会话里能点），不是裸地址、不放反引号", async () => {
+  const { handoffText } = await import("../server/ontology/builder-tools.ts");
+  const { nextText } = await import("../server/ontology/tools.ts");
+  const url = "#/connections/integrations?id=integration_abc";
+  for (const text of [handoffText({ kind: "connect", integrationId: "integration_abc", connectUrl: url }), nextText({ kind: "connect", integrationId: "integration_abc", connectUrl: url })]) {
+    assert.ok(text.includes(`[去连接账号](${url})`), text);
+    assert.doesNotMatch(text, /`/);
+    assert.doesNotMatch(text.replace(`(${url})`, ""), /#\/connections/, "地址只出现在 Markdown 链接里");
+  }
+});

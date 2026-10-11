@@ -24,12 +24,12 @@ show_card({
 
 ```
 已展示卡片「近 7 天投放」（kpi）[step:call_x]；数字核对：3 个全部有出处
-已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处）
+已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张
 ```
 
 结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正；字符串不是合法 JSON 时报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`sources` / `actions` 是「……请直接传数组」）。所有工具都是同一种处理（`shared/tool-args.ts`）：`ask_user` 的 `form`、集成 / 应用 / MCP / 自定义工具里只接受对象或数组的参数、整份参数被写成字符串，都按 schema 解析回来，不合法就这样报错，不再交给 schema 报「must be object」。
 
-同一轮里一张卡片因为数字没核对上降级了、后面又展示了同标题或同类型且核对通过的卡片时，前一张在会话里收起成一行「「标题」已被下面的卡片取代」，点开能看原样（不删除，审计看得到模型最初展示了什么）。
+同一轮里一张卡片因为数字没核对上降级了、后面又展示了同标题的卡片（不论核对结果）或同类型且核对通过的卡片时，前一张在会话里收起成一行「「标题」已被下面的卡片取代」，点开能看原样（不删除，审计看得到模型最初展示了什么）。
 
 ## 2. 组件目录
 
@@ -38,7 +38,7 @@ show_card({
 | type | data | 界面 |
 |---|---|---|
 | `kpi` | `items[1..6]: { label, value: Value, unit?, compare?: { value: Value, label }, goodWhen?: "up" \| "down" }` | 指标块；有 `compare` 时算变化率，按 `goodWhen` 着色并带箭头 |
-| `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit? }`；`rows`（≤ 200 行，或整行 `$ref`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列按 `priority` 收进每行「更多」，最多显示 6 列；超过 20 行先显示 20 行 |
+| `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit? }`；`rows`（≤ 200 行，或整行 `$ref`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列收进每行「更多」，最多显示 6 列；挑列顺序：`priority`（用户问到的指标标 1）→ 第一列 → 数字列 → 其余；超过 20 行先显示 20 行 |
 | `chart` | `kind: line\|bar\|stacked_bar\|donut`；`x: { key, label, type: category\|time }`；`series[1..8]: { key, label }`；`rows`（≤ 366 个点，或整行 `$ref`）；`unit?` | 折线 / 柱状 / 堆叠柱 / 环形；悬停看数值；≥ 2 个系列时有图例，点击开关系列；随时可切到「表格」 |
 | `compare` | `items[2..12]: { id, title, body（Markdown ≤ 2000）, image?, meta?: [{ label, value }], tags? }`；`select?: single\|multi`；`score?: none\|stars` | 选稿：选中、打星、逐条批注；正文列宽 < 560 时单列 |
 | `checklist` | `items[1..50]: { id, text, detail?, severity?: high\|medium\|low }` | 逐条「采纳 / 忽略」 |
@@ -96,7 +96,7 @@ Value 有三种写法：
 
 表格解析（`server/engine/tabular.ts`）：第一行是表头（空的叫 `col_N`，重名的加 `_2`）；纯数字的格子转成数字，「1,234」「12%」这类原样保留（核对时也认得）；XLSX 读共享字符串、行内字符串、数值、布尔，默认第一个工作表，`sheet` 选别的。一次默认 200 行、最多 500 行，结果不超过 64 KB，最多 60 列；截断时 `truncated: true`，`note` 写明「只返回了第 1–200 行（共 600 行），用 offset=200 继续读」。附件清单块里表格类附件旁写着用 `read_attachment` 读。
 
-**任何一个没核对上，整张卡片降级为文字**：顶部写「这些数字没有找到出处，只按文字显示」，`kpi` / `diff` 变成「标签：值」列表，`chart` 不画图、改成表格。全部通过的卡片底部显示出处，点了滚到对应的步骤。
+**任何一个没核对上，整张卡片降级为文字**（表格除外：表格只在没找到出处的格子上标出，顶部写「有 N 个数字没有找到出处，已在格子上标出」，出处照常显示）：顶部写「这些数字没有找到出处，只按文字显示」，`kpi` / `diff` 变成「标签：值」列表，`chart` 不画图、改成表格。全部通过的卡片底部显示出处，点了滚到对应的步骤。
 
 ### 本体指标的口径出处
 

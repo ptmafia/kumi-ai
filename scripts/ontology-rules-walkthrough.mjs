@@ -300,6 +300,8 @@ try {
       await page.goto(base + "/#/ontology/core");
       await page.locator("[data-ontology-rules]").waitFor({ timeout: 15000 });
       await page.locator("[data-ontology-rules]").scrollIntoViewIfNeeded();
+      // 上一步在会话页头「暂停这条规则」的提示（右下角）几秒内自己收掉，收掉之前会盖住这一行的「查看」——等它收了再量（不该一直留着）
+      await page.locator("[data-sonner-toast]").first().waitFor({ state: "detached", timeout: 8000 }).catch(() => errors.push(`[${lang} 05] 提示 8 秒还没收`));
       await allViewports("07-概览-自动规则一行", "[data-ontology-rules-open]");
       await page.locator("[data-ontology-rules-open]").click();
       await page.locator("[data-rules-drawer]").waitFor();

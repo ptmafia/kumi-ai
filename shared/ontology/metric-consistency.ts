@@ -15,7 +15,18 @@ import type { SourceLookup } from "../cards/resolve.ts";
 import { getPointer, isCalc, isObject, isRef, matchesAny, splitRef } from "../cards/values.ts";
 
 /** 本体指标的叫法：全名、标题、同义词；口径与对照（counterpart / variantOf 用全名） */
-export type MetricVocab = { name: string; title: string; synonyms?: string[]; perspective: "ours" | "platform"; counterpart?: string; variantOf?: string };
+export type MetricVocab = {
+  name: string;
+  title: string;
+  synonyms?: string[];
+  perspective: "ours" | "platform";
+  counterpart?: string;
+  variantOf?: string;
+  /** 用到的度量（全名）：简单指标的 measure、比率指标的 numerator / denominator（核对比率结果里的分子分母用） */
+  measure?: string;
+  numerator?: string;
+  denominator?: string;
+};
 export type ConsistencyCount = { labeled: number; consistent: number };
 
 /** 比较用：小写、去掉空白与标点（全角转半角） */
@@ -57,6 +68,17 @@ export function familyOf(ms: MetricVocab[], vocab: MetricVocab[]): Set<string> {
 
 const VALUE_KEYS = new Set(["value", "previous"]);
 const lastToken = (pointer: string) => pointer.split("/").pop() ?? "";
+
+/**
+ * 引用的是结果里的哪个数，对不对得上标签的指标族：value / previous 要是族里的指标；
+ * numerator / denominator（比率指标结果里的分子分母）是那个度量算出来的数——标签是同一度量的简单指标（度量和指标同名，走查 9）也算对得上。
+ */
+function sameNumber(stepMetric: string, key: string, family: Set<string>, vocab: MetricVocab[]): boolean {
+  if (VALUE_KEYS.has(key)) return family.has(stepMetric);
+  if (key !== "numerator" && key !== "denominator") return false;
+  const measure = vocab.find((v) => v.name === stepMetric)?.[key];
+  return !!measure && vocab.some((v) => family.has(v.name) && v.measure === measure);
+}
 
 // ---------------------------------------------------------------- 卡片
 
@@ -123,7 +145,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
         refs.push(stepId);
         return false;
       }
-      return family.has(s.metric.name) && VALUE_KEYS.has(lastToken(pointer));
+      return sameNumber(s.metric.name, lastToken(pointer), family, vocab);
     }
     if (isCalc(v)) {
       const args = Array.isArray(v.$calc.args) ? v.$calc.args : [];
@@ -148,7 +170,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     const n = Array.isArray(list) ? list.length : 1;
     labeled += n;
     const inner = r.ref.map ? r.ref.map[r.key] : `/${r.key}`;
-    if (s?.ok && s.metric && familyOf(ms, vocab).has(s.metric.name) && typeof inner === "string" && VALUE_KEYS.has(lastToken(inner))) consistent += n;
+    if (s?.ok && s.metric && typeof inner === "string" && sameNumber(s.metric.name, lastToken(inner), familyOf(ms, vocab), vocab)) consistent += n;
   }
   return { labeled, consistent };
 }

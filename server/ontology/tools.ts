@@ -65,6 +65,7 @@ export async function loadAgentOntology(ctx: Context, cfg: Pick<AgentConfig, "on
 
 /** 指标的叫法（指标口径一致的核对用，shared/ontology/metric-consistency.ts）：全名、标题、同义词、口径；对照口径与变体换成全名 */
 export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
+  const measureFull = (m: { scope: string }, name: string) => (rt.measures.has(name) ? name : m.scope !== "core" && rt.measures.has(`${m.scope}.${name}`) ? `${m.scope}.${name}` : name);
   const full = (m: { scope: string }, name: string | undefined) => (!name ? undefined : rt.metrics.has(name) ? name : m.scope !== "core" && rt.metrics.has(`${m.scope}.${name}`) ? `${m.scope}.${name}` : name);
   return [...rt.metrics.values()].map((m) => ({
     name: m.name,
@@ -73,6 +74,10 @@ export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
     perspective: m.def.perspective,
     ...(m.def.counterpart ? { counterpart: full(m, m.def.counterpart) } : {}),
     ...(m.def.variantOf ? { variantOf: full(m, m.def.variantOf) } : {}),
+    // 用到的度量（全名）：比率结果里的分子分母和同一度量的简单指标对得上（度量和指标同名，走查 9）
+    ...(m.def.measure ? { measure: measureFull(m, m.def.measure) } : {}),
+    ...(m.def.numerator ? { numerator: measureFull(m, m.def.numerator) } : {}),
+    ...(m.def.denominator ? { denominator: measureFull(m, m.def.denominator) } : {}),
   }));
 }
 

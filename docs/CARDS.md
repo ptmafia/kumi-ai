@@ -53,6 +53,8 @@ show_card({
 
 `unit`：`currency:USD`（币种来自数据，不按界面语言换算）、`percent`（值是比例，0.025 显示 2.5%；绝对值大于 1.5 的按已经是百分数处理）、或任意文字（「次」「人」）。不知道单位（例如数据里没写币种）就不设 `unit`；`unit` 里不写说明文字（「（币种未标注）」），要说明写在 `subtitle` 或 `note`。
 
+表格的数字列没写 `unit` 时，核对阶段按引用的本体指标结果补（`shared/cards/resolve.ts` 的 `withMetricUnit`）：引用的是金额指标（`compute_metric` 结果 `metric.format: "currency"`）的 `value` / `previous` → 金额列，币种取那一行的 `currency`；`$calc` 的 `ratio` 金额 ÷ 非金额（单客成本）、`sum` / `avg` 等第一个参数是金额 → 金额列；百分比指标或 `pct_change` / `share` 写成 `number` 列 → 百分比列；计数和分子分母不补。显示时一列数字统一小数位（`src/features/cards/format.ts` 的 `columnDigits`：金额有小数就都 2 位、都是整数或都上千 0 位；百分比 1 位、有不到 1% 的 2 位、都是整百分数 0 位；数字按这列最多要的位数，最多 2 位）。「来源：」里显示文字相同的出处只写一次（同一指标算了几次）。
+
 ### 渠道规则（提示，不阻止）
 
 | 渠道 | 规则 |

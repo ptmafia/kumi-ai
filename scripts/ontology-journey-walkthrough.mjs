@@ -951,6 +951,9 @@ try {
     if ((await row.getAttribute("data-open")) !== "true") errors.push("[S2] 要所有者同意时「个人信息与同意」应默认展开");
     await row.scrollIntoViewIfNeeded();
     await allViewports("S03-管理-个人信息等同意", async () => row.scrollIntoViewIfNeeded());
+    // 所有者同意之前：含个人信息的类型发布被拦（个人信息不经所有者同意进不了 Kumi）
+    const blocked = await ok("GET", "/ontology/core/publish-check");
+    if (!(blocked.problems ?? []).some((p) => p.code === "native_pii")) errors.push("[S2] 所有者同意前，发布检查应拦含个人信息的类型");
     await row.locator("[data-ontology-pii-consent-grant]").first().click();
     await page.getByRole("button", { name: "同意", exact: true }).last().click();
     await page.waitForTimeout(800);
@@ -960,13 +963,24 @@ try {
     await page.goto(base + "/#/ontology/core?tab=objects&type=influencer");
     await page.getByRole("button", { name: "上传文件导入" }).first().click();
     await page.locator("[data-ontology-import-input]").setInputFiles(KOLS);
-    // 管理里已经同意过这一列：导入时不再问，只写明已同意过（ca7155a1）；还没同意的列才要勾同意书
-    await page.locator("[data-ontology-import-consent], [data-ontology-import-consent-covered]").first().waitFor({ timeout: 15000 });
-    if (await page.locator("[data-ontology-import-consent]").count()) {
-      if (!(await page.locator("[data-ontology-import-submit]").isDisabled())) errors.push("[S2] 没勾同意时导入按钮应不可用");
-      await allViewports("S04-上传达人-同意书");
-      await page.locator("[data-ontology-import-consent-check]").click();
-    } else await allViewports("S04-上传达人-已同意过");
+    // 管理里刚同意过这一列：导入时不再问，只写明已同意过（ca7155a1，走查 8：同一列不前后同意 3 次）
+    await page.locator("[data-ontology-import-consent-covered]").waitFor({ timeout: 15000 });
+    if (await page.locator("[data-ontology-import-consent]").count()) errors.push("[S2] 管理里已同意过邮箱，导入时不该再出同意书");
+    await allViewports("S04-上传达人-已同意过");
+    await page.locator("[data-ontology-import-submit]").click();
+    await page.locator('[data-ontology-import-result="done"]').waitFor({ timeout: 20000 });
+    await page.getByRole("button", { name: "完成" }).click();
+    // 没被同意覆盖的个人信息列，第一次导入一定要所有者先同意：撤回同意（邮箱随之清掉）后再导入，必须出同意书、不勾不能导入
+    const consents = (await ok("GET", "/ontology/consents")).consents.filter((c) => !c.revokedAt && c.scope.type === "influencer");
+    for (const c of consents) await ok("POST", `/ontology/consents/${c.id}/revoke`, {});
+    await page.reload();
+    await page.getByRole("button", { name: "上传文件导入" }).first().click();
+    await page.locator("[data-ontology-import-input]").setInputFiles(KOLS);
+    await page.locator("[data-ontology-import-consent]").waitFor({ timeout: 15000 });
+    if (await page.locator("[data-ontology-import-consent-covered]").count()) errors.push("[S2] 撤回后不该再写已同意过");
+    if (!(await page.locator("[data-ontology-import-submit]").isDisabled())) errors.push("[S2] 没勾同意时导入按钮应不可用");
+    await allViewports("S04b-上传达人-没同意过的列要同意书");
+    await page.locator("[data-ontology-import-consent-check]").click();
     await page.locator("[data-ontology-import-submit]").click();
     await page.locator('[data-ontology-import-result="done"]').waitFor({ timeout: 20000 });
     await page.getByRole("button", { name: "完成" }).click();

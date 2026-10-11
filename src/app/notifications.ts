@@ -14,7 +14,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean };
   createdAt: number;
   read: boolean;
 };
@@ -112,6 +112,12 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.event === "credits_80") return t("本月积分已用了 80%");
       if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
       if (n.data.event === "credits_out") return t("积分和透支额度都已用完，正在运行的会话已请 Agent 先写出总结");
+      // 订阅与支付（B5）：续费失败、下一期付款通知书、到期未付 / 通知书过期、已到账、降为免费版
+      if (n.data.event === "payment_failed") return t("续费扣款没有成功，请更新付款方式");
+      if (n.data.event === "renewal_due") return t("下一期的付款通知书已生成，请在到期前完成对公转账");
+      if (n.data.event === "invoice_overdue") return n.data.reverted ? t("付款通知书 14 天未到账，已回到原来的套餐") : t("套餐已到期但还没有收到付款，请尽快完成付款");
+      if (n.data.event === "payment_received") return t("已确认收到付款");
+      if (n.data.event === "downgraded") return t("工作空间已改为免费版，数据都还在");
       return t("套餐与账单有新的提醒");
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");

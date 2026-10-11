@@ -410,3 +410,15 @@ test("转让所有者给成员 = 多一位编辑者：免费版 402 plan_require
   await transferOwnership(w2.ctx, `${w2.ws}_ed`, name2);
   assert.equal((await findRow("memberships", { workspaceId: w2.ws, userId: `${w2.ws}_ed` })).role, "owner");
 });
+
+test("通知：订阅与支付的五种事件各一句话，点开去「套餐与账单」", async () => {
+  const { notificationText, notificationTarget } = await import("../src/app/notifications.ts");
+  const n = (event: string, extra: Record<string, unknown> = {}) => ({ kind: "billing" as const, actorName: "", data: { event, ...extra }, assetId: null, assetAvailable: false });
+  assert.equal(notificationText(n("payment_failed")), "续费扣款没有成功，请更新付款方式");
+  assert.equal(notificationText(n("renewal_due")), "下一期的付款通知书已生成，请在到期前完成对公转账");
+  assert.equal(notificationText(n("invoice_overdue")), "套餐已到期但还没有收到付款，请尽快完成付款");
+  assert.equal(notificationText(n("invoice_overdue", { reverted: true })), "付款通知书 14 天未到账，已回到原来的套餐");
+  assert.equal(notificationText(n("payment_received")), "已确认收到付款");
+  assert.equal(notificationText(n("downgraded")), "工作空间已改为免费版，数据都还在");
+  assert.deepEqual(notificationTarget(n("payment_failed")), { name: "settings", tab: "billing" });
+});

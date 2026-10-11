@@ -81,7 +81,7 @@ export function Pick({
       <SelectTrigger className="w-full" aria-label={label} {...triggerProps}>
         <SelectValue placeholder={placeholder ?? label} />
       </SelectTrigger>
-      <SelectContent position="popper">
+      <SelectContent position="popper" className={options.some((o) => o.hint) ? "max-w-[calc(100vw-1rem)]" : undefined}>
         {options.map((o) => (
           <SelectItem value={o.value || "__none"} key={o.value} disabled={o.disabled} hint={o.hint}>
             {o.label}

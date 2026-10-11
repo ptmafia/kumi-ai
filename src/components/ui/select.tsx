@@ -81,6 +81,8 @@ export function SelectItem({ className, children, hint, ...props }: React.Compon
       data-slot="select-item"
       className={cn(
         "relative flex w-full cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover",
+        // 有右侧补充时窄屏放不下就折到下一行（不把下拉撑出窗口）
+        hint != null && "flex-wrap gap-y-0",
         className,
       )}
       {...props}

@@ -9,17 +9,17 @@
 // - 暂不可算（发布时算好的 availability，或 derived 跨类型）→ 400 metric_unavailable，文案「{指标} 暂不可算：{原因}」。
 import { ApiError, type Context } from "../store";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
-import { ExprError, evalBool, evalExpr, parseExpr, type Expr } from "../../shared/ontology/expr.ts";
+import { ExprError, evalBool, evalExpr, exprRefs, lintExpr, parseExpr, type Expr, type ExprIssue } from "../../shared/ontology/expr.ts";
 import { identifiersIn } from "../../shared/ontology/version.ts";
 import { bucketOf, localDate, inRange, previousPeriod, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { whereConditions } from "../../shared/ontology/where.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../../shared/ontology/labels.ts";
-import type { Grain, MetricDef, PropertyDef } from "../../shared/ontology/types.ts";
+import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
 import { fetchLive, type LiveCoverage, type LiveSourceError } from "./live.ts";
-import { followIds, foreignKeyValues, objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
+import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
 import { measureOf, type OntologyRuntime, type RuntimeLink, type RuntimeMeasure, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
@@ -45,7 +45,8 @@ export type MetricInput = {
   groupsMax?: number;
 };
 
-export type GroupValue = string | null | { id?: string; title: string; unlinked?: true };
+/** unlinked：沿关系对不上的那一组（target 是关系那头的类型标题，「（未关联到会员）」） */
+export type GroupValue = string | null | { id?: string; title: string; unlinked?: true; target?: string };
 export type MetricRow = {
   group: Record<string, GroupValue>;
   value: number | null;
@@ -109,7 +110,7 @@ export function findMetric(rt: OntologyRuntime, name: string): RuntimeMetric {
 
 const UNAVAILABLE: Record<string, string> = {
   [STORAGE_REASON]: msg("「{metric}」暂不可算：要先把数据同步存储下来，这项功能还没开放"),
-  [CROSS_TYPE_REASON]: msg("「{metric}」暂不可算：分子和分母在不同的业务对象上，暂时不能跨对象算"),
+  [CROSS_TYPE_REASON]: msg("「{metric}」暂不可算：分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐"),
   [MISSING_MEASURE_REASON]: msg("「{metric}」暂不可算：引用的度量不存在"),
   [UNMAPPED_REASON]: msg("「{metric}」暂不可算：有来源没有映射需要的属性"),
 };
@@ -151,8 +152,21 @@ function assertAvailable(rt: OntologyRuntime, m: RuntimeMetric): void {
   if (m.def.availability && !m.def.availability.live) unavailable(rt, m, m.def.availability.reason ?? STORAGE_REASON);
   const ms = baseMeasures(rt, m);
   if (!ms.length || ms.some((x) => !x)) unavailable(rt, m, MISSING_MEASURE_REASON);
-  if (new Set(ms.map((x) => x!.onType)).size > 1) unavailable(rt, m, CROSS_TYPE_REASON);
+  if (new Set(ms.map((x) => x!.onType)).size > 1 && !crossRatio(rt, m)) unavailable(rt, m, CROSS_TYPE_REASON);
   for (const x of ms) if (!rt.types.has(x!.onType)) unavailable(rt, m, MISSING_MEASURE_REASON);
+}
+
+/**
+ * 分子、分母在不同类型上的比率（走查 11 严重 1：订单金额 ÷ 该等级在会员表里的全部人数）：两个类型之间有一条直接的关系才算得出，
+ * 按两边都有的维度对齐（「会员 · 等级」在流水上是沿关系取的，在会员上就是自己的属性）。返回 [分子度量, 分母度量]；不是这种指标返回 null。
+ */
+export function crossRatio(rt: OntologyRuntime, m: RuntimeMetric): [RuntimeMeasure, RuntimeMeasure] | null {
+  if (m.def.type !== "ratio" || !m.def.numerator || !m.def.denominator) return null;
+  const num = measureOf(rt, m, m.def.numerator);
+  const den = measureOf(rt, m, m.def.denominator);
+  if (!num || !den || num.onType === den.onType) return null;
+  const linked = [...rt.links.values()].some((l) => (l.fromType === num.onType && l.toType === den.onType) || (l.fromType === den.onType && l.toType === num.onType));
+  return linked ? [num, den] : null;
 }
 
 // ---------------------------------------------------------------- 维度
@@ -161,17 +175,30 @@ type Hop = { link: RuntimeLink; dir: "out" | "in" };
 type Dim =
   | { kind: "date"; name: string }
   | { kind: "prop"; name: string; prop: PropertyDef }
-  | { kind: "path"; name: string; hops: Hop[]; target: RuntimeType; prop: PropertyDef | null };
+  | { kind: "path"; name: string; hops: Hop[]; target: RuntimeType; prop: PropertyDef | null }
+  /** 跨对象比率的分母一侧：维度就是度量所在的类型本身（按每个会员拆） */
+  | { kind: "self"; name: string; target: RuntimeType };
 
 const local = (n: string) => n.slice(n.indexOf(".") + 1);
 
-/** 维度名 → 怎么取值。找不到返回 null */
-export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: string): Dim | null {
+/**
+ * 维度名 → 怎么取值。找不到返回 null。
+ * self：跨对象比率的分母一侧——维度写的是度量所在类型本身（「member_points.member」）或它的属性（「member_points.member.level」）时，
+ * 按自己算（分子一侧这两个是沿关系取的，两边按同一个维度名对齐）。
+ */
+export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: string, o: { self?: boolean } = {}): Dim | null {
   const t = rt.types.get(typeName);
   if (!t) return null;
   if (dim === "date") return { kind: "date", name: dim };
   const own = t.properties.find((p) => p.name === dim && !p.retired);
   if (own) return { kind: "prop", name: dim, prop: own };
+  if (o.self) {
+    const isSelf = (h: string) => h === typeName || local(typeName) === h;
+    if (isSelf(dim)) return { kind: "self", name: dim, target: t };
+    const cut = dim.lastIndexOf(".");
+    const p = cut > 0 && isSelf(dim.slice(0, cut)) ? t.properties.find((x) => x.name === dim.slice(cut + 1) && !x.retired) : undefined;
+    if (p) return { kind: "prop", name: dim, prop: p };
+  }
   // 「类型或关系[.属性]」：类型名本身可能带场景前缀（promo.target），先整体试，再按最后一个点拆属性
   const tries: [string, string | null][] = [[dim, null]];
   const dot = dim.lastIndexOf(".");
@@ -212,11 +239,20 @@ export function dimensionTitle(rt: OntologyRuntime, typeName: string, dim: strin
   if (!d) return dim;
   if (d.kind === "date") return translate("zh", msg("日期"));
   if (d.kind === "prop") return d.prop.title || dim;
+  if (d.kind === "self") return d.target.title;
   return d.prop ? `${d.target.title} · ${d.prop.title || d.prop.name}` : d.target.title;
 }
 
 type DimValue = { key: string; value: GroupValue };
-const UNLINKED: DimValue = { key: "\u0000unlinked", value: { title: msg("（未关联）"), unlinked: true } };
+const UNLINKED_TITLE = msg("（未关联到{target}）");
+/**
+ * 沿关系对不上的记录（外键指向的对象不在那个类型里、没有关联）：单独一组「（未关联到会员）」——不是「等级为空的会员」
+ * （走查 11 一般 5：Agent 把对不上会员名单的流水说成「等级为空的会员，补齐等级后重算」）。
+ */
+const unlinkedOf = (target: RuntimeType): DimValue => {
+  const name = target.title || target.name;
+  return { key: "\u0000unlinked", value: { title: translate("zh", UNLINKED_TITLE, { target: name }), unlinked: true, target: name } };
+};
 
 /**
  * 沿路径给每条记录找对端 id：Map<记录 _oid, 对端 _oid[]>。中间一跳是外键且要接着走时，按键取中间对象（live ≤ 50 个）。
@@ -265,8 +301,14 @@ async function targetValues(
   }
   const got = await objectsByIds(ctx, rt, t.name, ids, { keys: keys.length ? keys : undefined, signal, limit: t.origin === "native" ? ids.length : LIVE_STEP_MAX });
   const failed = !!got.errors?.length && got.objects.size === 0;
+  // 人工维护的类型取得全：取不到 = 外键指向的对象不存在，归到「未关联」
+  const sure = t.origin === "native" && !got.truncated && !got.errors?.length;
   for (const id of ids) {
     const obj = got.objects.get(id);
+    if (!obj && sure) {
+      values.set(id, unlinkedOf(t));
+      continue;
+    }
     if (dim.prop) {
       const v = obj?.[dim.prop.name];
       values.set(id, { key: `v:${v === undefined || v === null ? "" : String(v)}`, value: v === undefined || v === null ? null : String(v) });
@@ -381,11 +423,86 @@ function filterValues(v: unknown): string[] {
   return v === undefined || v === null ? [] : [String(v)];
 }
 
+/** 度量所在类型在筛选里能用的一跳关系：全名、去掉场景前缀的短名都认 → 关系、方向、对端类型 */
+function linksOf(rt: OntologyRuntime, t: RuntimeType): Map<string, { link: RuntimeLink; dir: "out" | "in"; peer: RuntimeType }> {
+  const out = new Map<string, { link: RuntimeLink; dir: "out" | "in"; peer: RuntimeType }>();
+  for (const l of rt.links.values()) {
+    const dir = l.fromType === t.name ? "out" : l.toType === t.name ? "in" : null;
+    const peer = dir ? rt.types.get(dir === "out" ? l.toType : l.fromType) : undefined;
+    if (!dir || !peer) continue;
+    for (const n of [l.name, local(l.name)]) if (!out.has(n)) out.set(n, { link: l, dir, peer });
+  }
+  return out;
+}
+
+const propTypes = (t: RuntimeType) => Object.fromEntries(t.properties.filter((p) => !p.retired).map((p) => [p.name, p.type]));
+
+/**
+ * 度量写得对不对（走查 11 严重 1：preview_metric 遇到不存在的属性、「关系 != null」这类筛选时悄悄返回 0）：
+ * 属性要在度量所在的类型上；筛选只能用这个类型的属性和一跳关系（exists(link.关系)）。不对就 400 bad_measure，写明能用的写法。
+ * 返回解析好的筛选（没有筛选时 null）。
+ */
+function checkMeasure(rt: OntologyRuntime, m: RuntimeMetric, x: RuntimeMeasure): Expr | null {
+  const t = rt.types.get(x.onType)!;
+  const props = t.properties.filter((p) => !p.retired);
+  const what = { metric: m.def.title || m.name, measure: x.title || x.name, type: t.title || t.name, props: props.map((p) => p.name).join(", ") };
+  if (x.property && !props.some((p) => p.name === x.property) && !(SYSTEM_PROPS as readonly string[]).includes(x.property))
+    throw new ApiError(400, msg("「{metric}」的度量「{measure}」用了「{type}」上没有的属性「{prop}」（「{type}」的属性：{props}）。别的类型上的数，在那个类型上单独写度量；两个类型之间有关系时，分子、分母可以分别在两边"), {
+      params: { ...what, prop: String(x.property).slice(0, 80) },
+      code: "bad_measure",
+    });
+  if (!x.filter) return null;
+  const links = linksOf(rt, t);
+  const scope = { props: propTypes(t), links: Object.fromEntries([...links].map(([n, v]) => [n, propTypes(v.peer)])) };
+  const issues: ExprIssue[] = lintExpr(x.filter, scope, "boolean");
+  if (!issues.length) return parseExpr(x.filter);
+  const reason = issues.map((i) => translate("zh", i.message, i.params)).join("；");
+  const short = [...new Map([...links.values()].map((v) => [v.link.name, v])).values()];
+  if (!short.length)
+    throw new ApiError(400, msg("「{metric}」的度量「{measure}」的筛选条件「{filter}」用不了：{reason}。筛选只能用「{type}」的属性：{props}"), { params: { ...what, filter: x.filter.slice(0, 200), reason }, code: "bad_measure" });
+  throw new ApiError(400, msg("「{metric}」的度量「{measure}」的筛选条件「{filter}」用不了：{reason}。筛选只能用「{type}」的属性（{props}）；要按「关联到了 / 没有关联到」另一类对象筛选，写 {links}"), {
+    params: { ...what, filter: x.filter.slice(0, 200), reason, links: short.map((v) => `exists(link.${local(v.link.name)})、!exists(link.${local(v.link.name)})（${v.peer.title || v.peer.name}）`).join("；") },
+    code: "bad_measure",
+  });
+}
+
+/** 度量筛选里用到的一跳关系：每条记录的对端对象（只算真的存在的） */
+async function filterLinkPeers(ctx: Context, rt: OntologyRuntime, t: RuntimeType, rows: Record<string, unknown>[], exprs: (Expr | null)[], signal?: AbortSignal): Promise<{ of: (oid: string, name: string) => Record<string, unknown>[]; truncated: boolean }> {
+  const names = new Set(exprs.flatMap((e) => (e ? exprRefs(e).links : [])));
+  const by = new Map<string, Map<string, Record<string, unknown>[]>>();
+  let truncated = false;
+  if (names.size && rows.length) {
+    const links = linksOf(rt, t);
+    for (const n of names) {
+      const l = links.get(n);
+      if (!l) continue;
+      const r = await peerRecords(ctx, rt, l.link, rows, l.dir, { signal });
+      truncated ||= r.truncated;
+      by.set(n, r.peers);
+    }
+  }
+  return { of: (oid, name) => by.get(name)?.get(oid) ?? [], truncated };
+}
+
+type BaseArgs = {
+  filters: Record<string, unknown>;
+  groupBy: string[];
+  grain?: Grain;
+  range: DateRange;
+  tz: string;
+  signal?: AbortSignal;
+  groupsMax?: number;
+  /** 跨对象比率的分母一侧：维度可以是这个类型本身；没写 time 的度量不按期间切（是「现有多少」，例如该等级的全部会员） */
+  crossSide?: boolean;
+};
+
 /** 一个 simple / ratio 指标在一个期间上的结果 */
-async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: { filters: Record<string, unknown>; groupBy: string[]; grain?: Grain; range: DateRange; tz: string; signal?: AbortSignal; groupsMax?: number }): Promise<Computed> {
+async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs): Promise<Computed> {
   const measures = [m.def.measure ?? m.def.numerator, m.def.type === "ratio" ? m.def.denominator : undefined].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n)!);
   const t = rt.types.get(measures[0].onType)!;
   const props = new Map(t.properties.filter((p) => !p.retired).map((p) => [p.name, p]));
+  // 度量写错（属性不存在、筛选写不对）要报错，不能悄悄算成 0（走查 11 严重 1）
+  const filters = new Map<RuntimeMeasure, Expr | null>(measures.map((x) => [x, checkMeasure(rt, m, x)]));
 
   // 筛选：度量类型的属性 → where（live 下推）；其余是维度筛选
   const where: Record<string, unknown> = {};
@@ -395,8 +512,12 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       where[k] = v;
       continue;
     }
-    const d = resolveDimension(rt, t.name, k);
-    if (!d || d.kind === "date") throw new ApiError(400, msg("「{metric}」不能按「{dim}」筛选"), { params: { metric: m.def.title, dim: k.slice(0, 60) }, code: "bad_filter" });
+    const d = resolveDimension(rt, t.name, k, { self: a.crossSide });
+    if (!d || d.kind === "date")
+      throw new ApiError(400, msg("「{metric}」不能按「{dim}」筛选（可以按：{dims}，或「{type}」自己的属性）"), {
+        params: { metric: m.def.title, dim: k.slice(0, 60), dims: (m.def.dimensions ?? []).filter((x) => x !== "date").join(", ") || "-", type: t.title || t.name },
+        code: "bad_filter",
+      });
     dimFilters.push({ dim: d as Extract<Dim, { kind: "path" }>, values: new Set(filterValues(v).map(lower)) });
   }
   try {
@@ -444,7 +565,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal);
 
   // 维度取值
-  const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g)!);
+  const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g, { self: a.crossSide })!);
   const pathDims = [...new Map([...dims, ...dimFilters.map((f) => f.dim)].filter((d): d is Extract<Dim, { kind: "path" }> => d.kind === "path").map((d) => [d.name, d])).values()];
   const pathVals = new Map<string, Map<string, DimValue[]>>();
   let dimTruncated = false;
@@ -466,12 +587,12 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     for (const [rowId, list] of targets) {
       const vals = list.map((id) => tv.values.get(id)!).filter(Boolean);
       // 按属性分组时，多个对端可能是同一个值：去重
-      perRow.set(rowId, vals.length ? [...new Map(vals.map((v) => [v.key, v])).values()] : [UNLINKED]);
+      perRow.set(rowId, vals.length ? [...new Map(vals.map((v) => [v.key, v])).values()] : [unlinkedOf(d.target)]);
     }
     pathVals.set(d.name, perRow);
   }
 
-  const timeOf = (x: RuntimeMeasure) => x.time ?? t.timeProperty ?? null;
+  const timeOf = (x: RuntimeMeasure) => x.time ?? (a.crossSide ? null : (t.timeProperty ?? null));
   const valuesOf = (d: Dim, row: Record<string, unknown>, x: RuntimeMeasure): DimValue[] => {
     if (d.kind === "date") {
       const tp = timeOf(x);
@@ -483,7 +604,8 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       const v = row[d.prop.name];
       return [{ key: `v:${v === null || v === undefined ? "" : String(v)}`, value: v === null || v === undefined ? null : String(v) }];
     }
-    return pathVals.get(d.name)?.get(String(row._oid)) ?? [UNLINKED];
+    if (d.kind === "self") return [{ key: `o:${String(row._oid)}`, value: { id: String(row._oid), title: String(row[d.target.titleProperty] ?? row._oid) } }];
+    return pathVals.get(d.name)?.get(String(row._oid)) ?? [unlinkedOf(d.target)];
   };
   const passesDimFilters = (row: Record<string, unknown>, x: RuntimeMeasure) =>
     dimFilters.every((f) =>
@@ -499,15 +621,9 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const fixedCurrency = measures.map((x) => (x.property ? props.get(x.property)?.currency : undefined)).find(Boolean) ?? m.def.currency;
   const currencyOf = (row: Record<string, unknown>) => (hasCurrencyProp && row.currency ? String(row.currency).toUpperCase() : (fixedCurrency ?? ""));
 
-  // 度量的过滤表达式与时间
-  const filters = new Map<RuntimeMeasure, Expr | null>();
-  for (const x of measures) {
-    try {
-      filters.set(x, x.filter ? parseExpr(x.filter) : null);
-    } catch {
-      filters.set(x, null);
-    }
-  }
+  // 度量的筛选里用到的一跳关系（exists(link.member) = 关联到了会员）：先把每条记录的对端对象取好
+  const linkPeers = await filterLinkPeers(ctx, rt, t, fetched.rows, [...filters.values()], a.signal);
+  if (linkPeers.truncated) fetched.truncated = true;
   const included = (x: RuntimeMeasure, row: Record<string, unknown>) => {
     const tp = timeOf(x);
     if (tp) {
@@ -515,7 +631,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       if (!day || !inRange(day, a.range)) return false;
     }
     const f = filters.get(x);
-    if (f && !evalBool(f, { this: row, timezone: a.tz })) return false;
+    if (f && !evalBool(f, { this: row, timezone: a.tz, link: (name) => linkPeers.of(String(row._oid), name) })) return false;
     return passesDimFilters(row, x);
   };
 
@@ -529,6 +645,8 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const groups = new Map<string, G>();
   const totals = new Map<string, Map<RuntimeMeasure, Acc>>();
   let groupsCut = false;
+  /** 按关系那头拆时对不上的记录（关系那头的类型 → 记录） */
+  const lost = new Map<RuntimeType, Set<string>>();
   for (const row of fetched.rows) {
     const cur = split ? currencyOf(row) : "";
     for (const x of measures) {
@@ -541,6 +659,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       let combos: { key: string; group: Record<string, GroupValue> }[] = [{ key: "", group: {} }];
       for (const d of dims) {
         const vs = valuesOf(d, row, x);
+        if (d.kind === "path" && vs.length === 1 && vs[0].key === "\u0000unlinked") lost.set(d.target, (lost.get(d.target) ?? new Set()).add(String(row._oid)));
         combos = combos.flatMap((c) => vs.map((v) => ({ key: `${c.key}\u0001${v.key}`, group: { ...c.group, [d.name]: v.value } })));
       }
       for (const c of combos) {
@@ -570,6 +689,11 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
     .map(([, g]) => ({ group: g.group, ...valueOf(g.acc), ...(g.currency !== undefined ? { currency: g.currency } : {}) }));
   const warnings: Note[] = [...fetched.warnings];
+  // 按关系那头拆、有对不上的记录：写明那一组是「未关联到会员」，不是会员的属性为空（走查 11 一般 5）
+  for (const [target, ids] of lost) {
+    const name = target.title || target.name;
+    warnings.push({ message: msg("有 {n} 条记录没有关联到「{target}」（对不上{target}名单），结果里单独列为「（未关联到{target}）」：它们不属于任何{target}，不是某个{target}的属性为空"), params: { n: ids.size, target: name } });
+  }
   if (groupsCut) warnings.push({ message: msg("分组超过 {n} 个，只列出前 {n} 个；合计仍按全部记录算"), params: { n: a.groupsMax ?? METRIC_GROUPS_MAX } });
   const out: Computed = {
     rows,
@@ -595,7 +719,48 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
 const groupKey = (g: Record<string, GroupValue>, currency?: string) =>
   JSON.stringify([currency ?? "", ...Object.keys(g).sort().map((k) => { const v = g[k]; return v && typeof v === "object" ? (v.id ?? v.title) : v; })]);
 
-async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: Parameters<typeof computeBase>[3], depth = 0): Promise<Computed> {
+/**
+ * 分子、分母在两个有关系相连的类型上的比率：两边各算一遍（分母一侧维度可以是类型本身、没写 time 的不按期间切），
+ * 按同一个维度名的分组值对齐（对象按 _oid，属性按值）。分母那边有、分子没有的组，分子按 0 / 空算。
+ */
+async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs): Promise<Computed> {
+  const one = (measure: string): RuntimeMetric => ({ ...m, def: { ...m.def, type: "simple", measure, numerator: undefined, denominator: undefined, multiplier: undefined } });
+  const num = await computeBase(ctx, rt, one(m.def.numerator!), a);
+  const den = await computeBase(ctx, rt, one(m.def.denominator!), { ...a, crossSide: true });
+  const numMeasure = measureOf(rt, m, m.def.numerator!)!;
+  const empty = numMeasure.agg === "sum" || numMeasure.agg === "count" || numMeasure.agg === "count_distinct" ? 0 : null;
+  const plain = (g: Record<string, GroupValue>) => groupKey(g);
+  const denBy = new Map(den.rows.map((r) => [plain(r.group), r.value]));
+  const value = (n: number | null, d: number | null): MetricTotal => {
+    const r = ratio(n, d);
+    return { value: r !== null && m.def.multiplier ? tidy(r * m.def.multiplier) : r, numerator: n, denominator: d };
+  };
+  const rows: MetricRow[] = num.rows.map((r) => ({ group: r.group, ...value(r.value, denBy.get(plain(r.group)) ?? null), ...(r.currency !== undefined ? { currency: r.currency } : {}) }));
+  const seen = new Set(num.rows.map((r) => plain(r.group)));
+  for (const r of den.rows) if (!seen.has(plain(r.group))) rows.push({ group: r.group, ...value(empty, r.value), ...(num.currency ? { currency: num.currency } : {}) });
+  rows.sort((x, y) => (plain(x.group) < plain(y.group) ? -1 : plain(x.group) > plain(y.group) ? 1 : 0));
+  const out: Computed = {
+    rows,
+    total: num.totals ? { value: null, numerator: null, denominator: den.total.value } : value(num.total.value, den.total.value),
+    ...(num.totals ? { totals: num.totals.map((x) => ({ ...value(x.value, den.total.value), ...(x.currency ? { currency: x.currency } : {}) })) } : {}),
+    ...(num.currency ? { currency: num.currency } : {}),
+    ...(num.currencyWarning ? { currencyWarning: num.currencyWarning } : {}),
+    fetched: {
+      mode: num.fetched.mode === "live" || den.fetched.mode === "live" ? "live" : "stored",
+      fetchedAt: Math.max(num.fetched.fetchedAt ?? 0, den.fetched.fetchedAt ?? 0) || undefined,
+      asOf: num.fetched.asOf ?? den.fetched.asOf,
+      truncated: num.fetched.truncated || den.fetched.truncated,
+      coverage: num.fetched.coverage ?? den.fetched.coverage,
+      platforms: [...new Set([...num.fetched.platforms, ...den.fetched.platforms])],
+      warnings: [...num.fetched.warnings, ...den.fetched.warnings],
+      errors: [...num.fetched.errors, ...den.fetched.errors],
+    },
+  };
+  return out;
+}
+
+async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs, depth = 0): Promise<Computed> {
+  if (m.def.type === "ratio" && crossRatio(rt, m)) return computeCross(ctx, rt, m, a);
   if (m.def.type !== "derived") return computeBase(ctx, rt, m, a);
   if (depth > 3) unavailable(rt, m, MISSING_MEASURE_REASON);
   let expr: Expr;
@@ -665,13 +830,20 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
   if (grain && def.grains?.length && !def.grains.includes(grain)) throw new ApiError(400, msg("「{metric}」不能按「{grain}」分桶（可以按：{grains}）"), { params: { metric: def.title, grain, grains: def.grains.join(", ") }, code: "bad_grain" });
   const base = baseMeasures(rt, m)[0]!;
+  const cross = crossRatio(rt, m);
+  // 跨对象比率：分组、筛选都要两边对得齐（分母一侧可以按类型本身）
+  const aligned = (g: string) => !cross || !!resolveDimension(rt, cross[1].onType, g, { self: true });
   for (const g of groupBy) {
     // 声明了「campaign」也就能按「campaign.属性」分
     const dimsOk = def.dimensions ?? [];
     const declared = dimsOk.includes(g) || (g.includes(".") && dimsOk.includes(g.slice(0, g.lastIndexOf("."))));
     if (!declared || !resolveDimension(rt, base.onType, g))
       throw new ApiError(400, msg("「{metric}」不能按「{dim}」分组（可以按：{dims}）"), { params: { metric: def.title, dim: g.slice(0, 60), dims: (def.dimensions ?? []).join(", ") }, code: "bad_group_by" });
+    if (!aligned(g)) throw crossDimError(rt, m, cross!, g, "group");
   }
+  if (cross)
+    for (const k of Object.keys(input.filters ?? {}))
+      if (k !== "segment" && (k === "_oid" || !resolveDimension(rt, base.onType, k) || !aligned(k))) throw crossDimError(rt, m, cross, k, "filter");
   const seg = input.filters && typeof input.filters.segment === "string" ? await segmentFilter(ctx, rt, m, input.filters.segment, input.signal) : null;
   const filters = seg ? seg.filters(input.filters!) : (input.filters ?? {});
   const args = { filters, groupBy, grain, range, tz, signal: input.signal, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
@@ -751,6 +923,17 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
 }
 
 export type { MetricProvenance };
+
+/** 跨对象比率按某个维度对不齐：写明分子、分母各在哪个类型上，能用哪些维度 */
+function crossDimError(rt: OntologyRuntime, m: RuntimeMetric, cross: [RuntimeMeasure, RuntimeMeasure], dim: string, how: "group" | "filter"): ApiError {
+  const [num, den] = cross;
+  const ok = (m.def.dimensions ?? []).filter((d) => d !== "date" && resolveDimension(rt, num.onType, d) && resolveDimension(rt, den.onType, d, { self: true }));
+  const title = (n: string) => rt.types.get(n)?.title || n;
+  return new ApiError(400, how === "group" ? msg("「{metric}」的分子在「{num}」上、分母在「{den}」上，按「{dim}」两边对不齐（可以按：{dims}）") : msg("「{metric}」的分子在「{num}」上、分母在「{den}」上，只能按两边都有的维度筛选，「{dim}」不行（可以按：{dims}）"), {
+    params: { metric: m.def.title, num: title(num.onType), den: title(den.onType), dim: dim.slice(0, 60), dims: ok.join(", ") || "-" },
+    code: how === "group" ? "bad_group_by" : "bad_filter",
+  });
+}
 
 /** filters.segment → 换成对分群类型的维度筛选（{ <类型>: { in: [_oid…] } }；类型就是度量所在的类型时筛 _oid） */
 async function segmentFilter(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, name: string, signal?: AbortSignal) {

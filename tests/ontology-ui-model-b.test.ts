@@ -99,6 +99,8 @@ test("数字格式：比值两位小数、百分比、金额带币种；null 是
 test("分组文字：对象用标题、未关联、空值；平台标识换成显示名", () => {
   assert.equal(groupText({ id: "o1", title: "双 11" }), "双 11");
   assert.equal(groupText({ title: "（未关联）", unlinked: true }), "（未关联）");
+  // 走查 11 一般 5：对不上的那组写明未关联到谁，不是「等级为空的会员」
+  assert.equal(groupText({ title: "（未关联到会员）", unlinked: true, target: "会员" }), "（未关联到会员）");
   assert.equal(groupText(null), "（空）");
   assert.equal(groupDisplay("platform", "google_ads"), "Google Ads");
   assert.equal(groupDisplay("date", "2026-11-01"), "2026-11-01");

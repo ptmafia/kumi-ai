@@ -1,10 +1,10 @@
 // 改前改后走查（本体 P1 E2）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts）+ 假模型（同时当被评估的 Agent 和评判模型），在真实界面上走一遍并截图：
 //   1. 发布一个小核心：营销活动 + 指标「总预算」+ 动作「清空预算」；三道基准题（一道口径题、一道动作题、一道不相干的）；
-//   2. 改口径与动作的前置条件（草稿）→ 发布对话框：「正在比较改前改后（约 N 分钟）」，发布按钮等着；
-//   3. 后台比完（定时任务 + 两个评估任务；动作题草稿准备错了对象 = 硬伤）→ 发布对话框：「改前改后：1 道变好 · 0 道退步 · 1 道硬伤」，拦下并写明哪道题；
-//      展开逐题列表；
-//   4. 概览「待处理」的评审卡（助手提出的口径变更）：口径分组标题下同样一行；
-//   5. en / ja：同样的一行，英文里除用户内容外没有汉字。
+//   2. 会话里 Agent 提出改口径与动作的前置条件（确认卡 → 写进草稿）→ 概览「待处理」的评审卡：口径分组标题下「改前改后：正在比较…」；
+//   3. 后台比完（60 秒防抖后定时任务 + 两个评估任务；动作题草稿准备错了对象 = 硬伤）→ 评审卡同一行变成「1 道变好 · 0 道退步 · 1 道硬伤」，点开逐题；
+//   4. 全部通过 → 发布对话框：同样一行，硬伤拦下并写明哪道题；
+//   5. 再改一次（草稿变了）→ 发布对话框：「正在比较改前改后（约 N 分钟）」，发布按钮等着；
+//   6. en / ja：同样的一行，英文里除用户内容外没有汉字。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，检查不横向溢出、对话框在视口里、按钮看得见。
 // 用法：npm run build && node --import tsx scripts/ontology-compare-walkthrough.mjs（环境变量：CHROME_PATH、COMPARE_WALK_OUT）
 import { spawn } from "node:child_process";
@@ -43,6 +43,14 @@ const core = {
   ],
 };
 core.measures.push({ name: "initiative_n", on: "initiative", agg: "count", title: "活动个数" });
+
+// 助手提出的修改：总预算不算预算为空的活动（度量加筛选、指标说明与粒度）、清空预算多一个前置条件
+const draftMetric = { ...core.metrics[0], description: "DRAFT_MARK 所有营销活动的预算合计（不含已清空的）", grains: ["day", "month"] };
+const PROPOSAL = [
+  { op: "update", kind: "measure", name: "budget_sum", value: { ...core.measures[0], filter: "budget != null" }, reason: "清空了预算的活动不该算进总预算" },
+  { op: "update", kind: "metric", name: "total_budget", value: draftMetric, reason: "同上" },
+  { op: "update", kind: "action", name: "clear_budget", value: { ...core.actions[0], preconditions: ["budget != null", "budget > 0"] }, reason: "预算是 0 的活动不用再清空" },
+];
 
 // ---- 假模型：被评估的 Agent（有工具）与评判模型（没有工具）----
 let D11 = "";
@@ -84,6 +92,11 @@ function decide(j) {
       }
     }
     return { text: "改前改后" };
+  }
+  if (user.includes("[提议]")) {
+    const after0 = msgs.slice(msgs.lastIndexOf(lastUser) + 1);
+    if (after0.filter((m) => m.role === "tool").length === 0) return { calls: [{ id: "call_propose", name: "propose_ontology_changes", args: { changes: PROPOSAL, summary: "总预算不算已清空的活动" } }] };
+    return { text: "已写进草稿，口径与动作的修改要评审通过后发布。" };
   }
   const system = msgs.filter((m) => m.role === "system" || m.role === "developer").map(textOf).join("\n");
   const draft = system.includes("DRAFT_MARK");
@@ -136,6 +149,7 @@ const prep = await new Promise((resolve) => {
   c.on("close", (status) => resolve({ status, o }));
 });
 if (prep.status !== 0) throw new Error("准备失败：" + prep.o.slice(-2000));
+const { analystId } = JSON.parse(prep.o.trim().split("\n").at(-1));
 
 const server = spawn(process.execPath, ["dist/server.js", "--production"], { env, stdio: ["ignore", "pipe", "pipe"] });
 let logs = "";
@@ -230,7 +244,8 @@ try {
   };
   const openPublish = async () => {
     await page.goto(base + "/#/ontology/core");
-    await page.waitForTimeout(800);
+    await page.reload();
+    await page.waitForTimeout(1200);
     await page.locator("[data-ontology-publish]").first().click();
     await page.locator('[role="dialog"]').waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
@@ -262,51 +277,80 @@ try {
     if (b.status >= 300) throw new Error("保存基准题失败 " + JSON.stringify(b.body));
   });
 
-  await step("02 改口径与前置条件 → 发布对话框：正在比较", async () => {
+  let sessionId = "";
+  await step("02 会话里 Agent 提出口径与动作的修改 → 确认 → 待处理的评审卡：正在比较", async () => {
+    const coreId = (await api("GET", "/ontology/core")).body.id;
+    const a = (await api("GET", `/resources/${analystId}`)).body;
+    const u = await api("PUT", `/resources/${analystId}`, { kind: "agent", name: a.name, data: { ...a.data, ontology: { ids: [coreId], actions: [] } } });
+    if (u.status >= 300) throw new Error("绑定本体失败 " + JSON.stringify(u.body));
+    const sess = await api("POST", "/sessions", { agentId: analystId });
+    sessionId = sess.body.id;
+    const run = await api("POST", `/sessions/${sessionId}/runs`, { input: "[提议] 总预算不该算已经清空预算的活动" });
+    if (run.status >= 300) throw new Error("运行失败 " + JSON.stringify(run.body));
+    await page.goto(base + `/#/c/${sessionId}`);
+    await page.locator("[data-approval]").waitFor({ timeout: 20000 });
+    await page.locator("[data-approval]").getByRole("button").last().click();
+    for (let i = 0; i < 60; i++) {
+      const d = (await api("GET", "/ontology/core")).body.data;
+      if (d.draft.metrics.find((m) => m.name === "total_budget")?.description?.includes("DRAFT_MARK")) break;
+      await page.waitForTimeout(500);
+    }
+    await page.goto(base + "/#/ontology/core");
+    await page.locator("[data-ontology-changes-pending] [data-ontology-compare]").waitFor({ timeout: 20000 });
+    const line = await page.locator("[data-ontology-changes-pending] [data-ontology-compare]").innerText();
+    if (!/改前改后：正在比较/.test(line)) errors.push(`[02] 评审卡一行不对：${line}`);
+    await page.locator("[data-ontology-changes-pending]").scrollIntoViewIfNeeded();
+    await allViewports("02-待处理-评审卡-正在比较");
+  });
+
+  await step("03 比完：评审卡同一行，点开逐题", async () => {
+    // 60 秒防抖后定时任务开始 → 两个评估任务 → 判定；待处理每 10 秒刷新
+    await page.locator('[data-ontology-changes-pending] [data-ontology-compare="done"]').waitFor({ timeout: 240_000 });
+    const line = await page.locator("[data-ontology-changes-pending] [data-ontology-compare]").innerText();
+    if (!/1 道变好 · 0 道退步 · 1 道硬伤/.test(line)) errors.push(`[03] 一行结果不对：${line}`);
+    await page.locator("[data-ontology-changes-pending] [data-ontology-compare] button").first().click();
+    await page.locator("[data-ontology-compare-cases]").waitFor();
+    const cases = await page.locator("[data-ontology-compare-cases]").innerText();
+    for (const want of ["硬伤", "变好", "把双 11 的预算清空", "改了以后准备的动作不对"]) if (!cases.includes(want)) errors.push(`[03] 逐题列表里没有「${want}」`);
+    await page.locator("[data-ontology-changes-pending] [data-ontology-compare]").scrollIntoViewIfNeeded();
+    await allViewports("03-待处理-评审卡-有硬伤-逐题");
+  });
+
+  await step("04 全部通过 → 发布对话框：硬伤拦下", async () => {
+    const ch = await api("GET", "/ontology/core/changes");
+    const ids = ch.body.groups.flatMap((g) => g.items).map((i) => i.id);
+    const d = await api("POST", "/ontology/core/changes/decide", { ids, verdict: "approve" });
+    if (d.status >= 300) throw new Error("通过失败 " + JSON.stringify(d.body));
+    await openPublish();
+    await page.locator('[data-ontology-compare="done"]').waitFor({ timeout: 20000 });
+    const line = await page.locator("[data-ontology-compare]").first().innerText();
+    if (!/1 道变好 · 0 道退步 · 1 道硬伤/.test(line)) errors.push(`[04] 一行结果不对：${line}`);
+    const issues = await page.locator('[data-ontology-issues="err"]').innerText().catch(() => "");
+    if (!/把双 11 的预算清空/.test(issues)) errors.push(`[04] 拦下的理由没写哪道题：${issues}`);
+    await allViewports("04-发布对话框-有硬伤");
+    await page.locator("[data-ontology-compare] button").first().click();
+    await page.locator("[data-ontology-compare-cases]").waitFor();
+    await allViewports("05-发布对话框-逐题");
+    await page.keyboard.press("Escape");
+  });
+
+  await step("05 再改一次 → 发布对话框：正在比较，发布按钮等着", async () => {
     const cur = await api("GET", "/ontology/core");
     const def = structuredClone(cur.body.data.draft);
-    const m = def.metrics.find((x) => x.name === "total_budget");
-    m.description = "DRAFT_MARK 所有营销活动的预算合计（不含已清空的）";
-    m.grains = ["day", "month"];
-    def.measures.find((x) => x.name === "budget_sum").filter = "budget != null";
-    def.actions[0].preconditions = ["budget != null", "budget > 0"];
+    def.actions[0].preconditions = ["budget != null", "budget > 1"];
     const r = await api("PUT", "/ontology/core/draft", { definition: def, expectedDraftHash: cur.body.data.draftHash });
     if (r.status >= 300) throw new Error("改草稿失败 " + JSON.stringify(r.body));
     await openPublish();
     const btn = await page.locator("[data-ontology-publish-confirm]").innerText();
-    if (!/正在比较改前改后/.test(btn)) errors.push(`[02] 发布按钮没写正在比较：${btn}`);
-    if (!(await page.locator("[data-ontology-publish-confirm]").isDisabled())) errors.push("[02] 还在比较时发布按钮能点");
-    await allViewports("02-发布对话框-正在比较", "[data-ontology-publish-confirm]");
-  });
-
-  await step("03 比完：硬伤拦下发布，展开逐题", async () => {
-    // 发布对话框每 10 秒刷新；后台：定时任务开始 → 两个评估任务 → 判定
-    await page.locator('[data-ontology-compare="done"]').waitFor({ timeout: 180_000 });
-    await page.waitForTimeout(1500);
-    const line = await page.locator("[data-ontology-compare]").first().innerText();
-    if (!/1 道变好 · 0 道退步 · 1 道硬伤/.test(line)) errors.push(`[03] 一行结果不对：${line}`);
-    const issues = await page.locator('[data-ontology-issues="err"]').innerText().catch(() => "");
-    if (!/把双 11 的预算清空/.test(issues)) errors.push(`[03] 拦下的理由没写哪道题：${issues}`);
-    await allViewports("03-发布对话框-有硬伤");
-    await page.locator("[data-ontology-compare] button").first().click();
-    await page.locator("[data-ontology-compare-cases]").waitFor();
-    const cases = await page.locator("[data-ontology-compare-cases]").innerText();
-    for (const want of ["硬伤", "变好", "把双 11 的预算清空", "改了以后准备的动作不对"]) if (!cases.includes(want)) errors.push(`[03] 逐题列表里没有「${want}」`);
-    await allViewports("04-发布对话框-逐题");
-  });
-
-  await step("05 待处理的评审卡：口径分组下同样一行", async () => {
-    // 助手提出的口径变更才进「待处理」：用 API 记一条「Agent 提出」（与会话里的 propose_ontology_changes 同一个结果）
+    if (!/正在比较改前改后/.test(btn)) errors.push(`[05] 发布按钮没写正在比较：${btn}`);
+    if (!(await page.locator("[data-ontology-publish-confirm]").isDisabled())) errors.push("[05] 还在比较时发布按钮能点");
+    await allViewports("06-发布对话框-正在比较", "[data-ontology-publish-confirm]");
     await page.keyboard.press("Escape");
-    const ch = await api("GET", "/ontology/core/changes");
-    if (ch.status !== 200) throw new Error("读变更清单失败");
-    if (!ch.body.compare?.line) errors.push("[05] 变更清单接口没有改前改后");
-    await page.goto(base + "/#/ontology/core");
-    await page.waitForTimeout(1200);
-    if (await page.locator("[data-ontology-changes-pending]").count()) {
-      await page.locator("[data-ontology-changes-pending]").scrollIntoViewIfNeeded();
-      if (!(await page.locator("[data-ontology-changes-pending] [data-ontology-compare]").count())) errors.push("[05] 评审卡里没有改前改后");
-      await allViewports("05-待处理-评审卡");
+    // 等这次也比完（en / ja 看结果行）
+    for (let i = 0; i < 120; i++) {
+      const v = await api("GET", "/ontology/core/compare");
+      if (v.body?.status === "done" && v.body.fresh) break;
+      await page.waitForTimeout(2000);
     }
   });
 

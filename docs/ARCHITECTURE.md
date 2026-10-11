@@ -307,13 +307,28 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 分群是本体定义的一部分（`OntologyDef.segments`，[P1 设计](superpowers/specs/2026-10-11-ontology-p1-design.md) §2.1）：按条件圈出一组对象，例如「高潜活动」。和指标同等对待：进草稿、发布、版本；新增分群归为 `auto`（确认即生效，走自动应用），改、删归为 `review`。
 
-- **条件**：P0 表达式加四个只在分群作用域里能用的写法（`shared/ontology/expr.ts`）：`metric('指标'[, '期间'])`（这个对象在这段时间的指标值，期间不写用分群的 `window`，默认最近 7 天）、`daysInRow('指标', '<', 1.5)`（到昨天为止连续满足的天数，只看最近 14 个已经结束的整天）、`me()`（查看的人 / 运行者）、虚拟属性 `owner`（类型配了负责人时，N2 接上取值）。参数必须是字面量（求值前预取，`exprCalls`）。SQL 里 `me()` 编成参数，`metric()` / `daysInRow()` 不能下推。
+- **条件**：P0 表达式加四个只在分群作用域里能用的写法（`shared/ontology/expr.ts`）：`metric('指标'[, '期间'])`（这个对象在这段时间的指标值，期间不写用分群的 `window`，默认最近 7 天）、`daysInRow('指标', '<', 1.5)`（到昨天为止连续满足的天数，只看最近 14 个已经结束的整天）、`me()`（查看的人 / 运行者）、虚拟属性 `owner`（类型配了负责人时，见下面「负责人」）。参数必须是字面量（求值前预取，`exprCalls`）。SQL 里 `me()` 编成参数，`metric()` / `daysInRow()` 不能下推。
 - **定义检查**（`validate.ts`）：条件按分群类型的属性、一跳关系、本体里的指标检查；用到的指标要能按分群的类型分组（维度里有这个类型，`segment_metric_dimension`）；不能引用别的分群（`segment_ref`）；名字不和类型、指标重名。发布时写回 `availability`（`publish.ts` 的 `segmentAvailability`）：用到的指标暂不可算，分群也暂不可算，原因沿用指标的。
 - **求值**（`server/ontology/segments.ts` 的 `segmentMembers(ctx, rt, name, { userId, signal?, at? })` → `{ segment, oids, count, truncated, values, sample }`）：纯属性条件在人工维护的类型上编成 SQL（计数 + 前 500 个 id），编不了或是来源类型时在内存里逐个求值（来源类型实时取，最多 1,000 条；一跳关系按关系批量取对端）。用到指标时同一指标、同一期间只算一次 `computeMetric({ groupBy: [分群的类型] })`，按对象取值；看哪些对象 = 有指标数据的对象，超过 500 个时取花费最高的 500 个（`truncated`）。`segmentMembersCached` 是界面用的版本（按查看的人缓存 5 分钟）。`segmentUsage(ctx, ontologyId, name)` 返回有几条自动规则、几个应用在用它（N7 / N8 接上之前恒为 0；规则数可以用 `rules.ts` 的 `rulesUsingSegment`）。
 - **到处能用**：运行时（`runtime.ts`）带 `segments`（全名、所在本体与版本、条件里的指标名与关系名对应到运行时的全名）。Agent：`query_objects { segment }`、`compute_metric { filters: { segment } }`（换成对分群类型的筛选，出处 `provenance.segment`，「来源：」多一段「分群：高潜活动 v2」）、`resolve_entity` 按标题和同义词命中分群（`matchedBy: "segment"`，`_oid` 是 `segment:<名>`）、`describe_ontology` 概览与系统提示词摘要各列每个分群一句话。界面：类型抽屉有分群时多一节「分群」（句子 + 现在 N 个 + 查看）、实例页签筛选栏有分群时多一个下拉（地址带 `segment`，导出也按它）、指标试算可以只算一个分群。
 - **人能看懂**：句子由 `shared/ontology/readable.ts` 的 `segmentSentence(seg, { def, core }, locale?)` 生成（「最近 7 天 ROAS（平台口径）高于 3，并且最近 7 天花费高于 10,000 的广告活动」），认不出的写法回退到说明，再回退到「按条件圈出的{类型}」。句子函数整体从 `src/features/ontology/readable.ts` 挪到了 shared（界面启动时 `setReadableLocale`，服务端用 `inLocale`），界面的引用不变。
 - **一句话 + 一张卡**：Agent / 构建助手用 `propose_ontology_changes` / `save_ontology` 加一条 `kind: "segment"`；确认卡（本体变更清单）上新增的分群写「现在有 4 个：……」（按草稿算，`changesPreview` 的 `segments`），阈值与期间可以改（`segmentKnobs` / `writeKnobs` 写回条件）；改 / 删已有分群写有几条自动规则、几个应用在用它（没人用时不写）。每一条都会直接生效时主按钮是「保存并生效」。
 - **起步模板**：接了广告平台时带「ROAS 连续走低」「本月预算快花完」「未归组的新活动」三个分群（给自动规则的推荐用），不带「高潜活动」。
+
+### 负责人（P1 N2）
+
+每个对象都有负责人：「这个对象归谁管，提醒发给他」（[P1 设计](superpowers/specs/2026-10-11-ontology-p1-design.md) §2.2）。代码：`server/ontology/owners.ts`（取值、改负责人、规则预览）、`owner-sql.ts`（查询里的 `owner` 条件，同步纯函数）、`scope.ts`（可见范围钩子）；定义与句子在 shared。
+
+- **定义**：`ObjectTypeDef.owner = { property?, from?, rules? }`。`property` 是本类型的成员（`user`）属性；`from` 写 `link.<关系>.owner`，只能跟着唯一的另一端（从这个类型看多对一 / 一对一），对端要配了负责人；`rules` 复用分组规则的匹配 `{ match: { property, prefix?, regex?, where? }, user }`。校验在 `validate.ts`（`owner_empty`、`owner_property_type`、`owner_from_direction`、`owner_from_peer`、`owner_rule_empty`）。变更是单独一条 `kind: "owner"`（`type`、`name` 都是类型名，归「结构」组，类型外壳里不含它）：第一次配负责人、只在规则末尾追加 → `auto`（确认即生效），改属性 / 继承、改删已有规则、去掉负责人 → `review`（`classify.ts` 的 `ownerOnlyAdds`）。
+- **取值**（`ownerOf(ctx, rt, type, rows)` → `Map<oid, 成员 id | null>`；`ownersWithSource` 另给出处 `via: manual / property / from / rule`）：单个对象的手动指定（表 `onto_owners`，按确定性 `_oid` 存，类型从实时改成落盘后照样对得上；一次 IN 查询）→ `property` → `from`（对端：人工关系按 `onto_links` 批量取，外键关系按外键值算出对端 `_oid`；对端是人工维护的读库，来自集成的实时取一页按 id 对上；对端的负责人只算它自己的手动指定、属性、规则——继承只走一跳）→ `rules`（第一个命中的）→ 没有。
+- **改负责人**（`setOwner(ctx, { type, objectId, userId | null })`，`PUT /api/ontology/objects/:oid/owner`）：能编辑本体的人随便改；成员只能改自己负责的，或者把没人负责的认领给自己；只能查看的不能改；新负责人要是工作空间成员。人工维护的类型负责人看属性时改的就是那个属性（编辑表单和抽屉看到同一个值；`insertObject` 没填时默认建它的人），其余写 `onto_owners`；`userId: null` 去掉手动指定，回到按属性 / 继承 / 规则算。审计 `ontology.owner.set`。
+- **查询**：`owner` 是虚拟属性（类型配了负责人、且没有另一个叫 `owner` 的属性时）。`where: { owner: "me" }`（也可以是成员 id、`null`、`{ in / ne / empty }`）与表达式 `owner == me()` 等价：人工维护的类型、负责人只看属性时编进 SQL（`owner` = `COALESCE(手动指定, 属性)`，`objectSqlTarget` 的 `owner` 选项；查询时内连自己一次），要继承或按规则算时先在内存里算出对象 id 再筛（`withOidFilter`）；来自集成的类型在 `fetchLive` 取回来后算负责人再筛。分群里的 `owner` 同样（编不进 SQL 时 `segments.ts` 在求值前 `attachOwners`）。界面接口的行带 `owner`、`_ownerVia`、`_ownerName`、`_ownerLeft`（`attachOwnersForUi`）；`query_objects` 的行带 `owner` 与 `ownerName`（离开的成员写「（已离开）」），`where.owner` 可以写成员名字或邮箱（`ownerWhereByName`）；`describe_ontology` 的类型带「负责人怎么定」一句话。
+- **一句话 + 一张卡**：「日本市场的活动都归 Yuki 管」→ 构建助手用 `save_ontology` / `propose_ontology_changes` 提一条 `kind: "owner"` 的变更（规则里的成员可以写名字或邮箱，`planChangeSet` 里 `resolveOwnerUsers` 换成 id，对不上时拒绝并列出成员）。确认卡（本体变更清单的 `owners`）写「名称以「JP_」开头的 12 个广告活动 → 负责人 Yuki」与前几个、已经有更靠前负责人所以不变的个数、负责人会变的对象（`previewOwnerChange`，按草稿算）。`previewOwnerRule` / `confirmOwnerRule` 是不经对话的同一条路（确认 = 写成同样的变更集）。
+- **句子**（`shared/ontology/readable.ts`）：`ownerRuleSentence`（规则）、`ownerSentences`（类型的负责人怎么定：「看「负责人」这一项」「跟着所属营销活动的负责人」「还没有负责人时：……」）、`ownerFromPeer`。
+- **界面**：实例页签筛选栏在类型有负责人时多一个「全部 / 只看我负责的」（写法同总览的场景列表），表格里没有负责人这一列时补一列（只读，不能排序）；实例抽屉「属性」最上面一行「负责人」（名字、从哪来，编辑者 / 负责人本人能「更改」，没人负责时成员能「认领」，手动指定过的可以「恢复默认」），负责人看的那个属性不再重复列出。没有负责人的类型这些都不出现。
+- **起步模板**：营销活动的「负责人」是成员属性（默认建它的人），`owner: { property: "owner" }`；接了广告平台时广告活动 `owner: { from: "link.initiative_campaigns.owner" }`。
+- **成员离开**：成员移除流程调 `onMemberRemoved(ctx, userId)`：负责人这一半什么都不删（手动指定与属性保留原值，显示「（已离开）」），别的模块用 `registerMemberRemoved` 登记要做的事（自动规则见下）。
+- **可见范围钩子**：`scopeFilter(ctx, type)`（`scope.ts`）在每个读实例的入口被调用——已存实例的查询 / 计数 / 聚合 / 导出 / 指标扫描（`objects.ts` 的 `storedQuery`）与实时查询（`fetchLive`）；返回的条件用 `scopedWhere` 合并进去。P1 恒返回 `null`，本体设置预留 `access: { mode: "all" }`（设置抽屉不显示）；P2 按 `access` 返回例如 `{ owner: "me" }` 就能「成员只看自己负责的」。
 
 ### 定时任务（P1 N5）
 

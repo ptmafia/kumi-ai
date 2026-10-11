@@ -30,7 +30,8 @@ export function groupSessionsByDate(sessions: Session[], now: number, limit = 30
   return groups.filter((g) => g.items.length > 0);
 }
 
-export type SessionBadges = { running: boolean; awaitingApproval: boolean; debug: boolean; unread: boolean };
+/** automation：自动规则建的会话（本体 P1 N7，「自动规则」标记；不是的时候不带这个键） */
+export type SessionBadges = { running: boolean; awaitingApproval: boolean; debug: boolean; unread: boolean; automation?: boolean };
 
 /**
  * 运行中 / 等人确认看列表接口给的运行状态（activeRunStatus），调试看类型；
@@ -43,6 +44,7 @@ export function sessionBadges(s: Session, currentSessionId: string | null = null
     awaitingApproval,
     debug: sessionKind(s) === "debug",
     unread: !!s.unread && s.id !== currentSessionId && !awaitingApproval,
+    ...(sessionKind(s) === "automation" ? { automation: true } : {}),
   };
 }
 

@@ -16,7 +16,7 @@ import { OntoObjects } from "../db/entities.ts";
 import { dialect, scanRaw, Sql } from "../engine/tables/query.ts";
 import { compileExprSql, objectSqlTarget, type TargetProperty } from "./expr-sql.ts";
 import { ownerIsVirtual, ownerPushable } from "./owner-sql.ts";
-import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
+import { computeMetric, findMetric, type GroupValue, type MetricResult } from "./metrics.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
 import { linkedIds } from "./links.ts";
 import { storedTarget } from "./objects.ts";
@@ -71,13 +71,19 @@ const titleOf = (titleProperty: string, r: Record<string, unknown>) => {
 /** 「今天」：o.at（YYYY-MM-DD，测试与回放用）或按时区的今天；返回 resolvePeriod 用的时刻 */
 const nowOf = (at: string | undefined) => (at ? Date.parse(`${at}T12:00:00Z`) : Date.now());
 
-type Ctx = { ctx: Context; rt: OntologyRuntime; seg: RuntimeSegment; expr: Expr; userId: string; signal?: AbortSignal; now: number; tz: string };
+/**
+ * 按天的指标（daysInRow 用）从哪里取：自动规则的试跑（P1 N7）一次取 30 多天，按天回放时从这里切出每天要的那 14 天，不再逐天查平台。
+ * 返回 null 时照常查。
+ */
+export type DailySource = (metric: string, groupBy: string, range: DateRange) => Promise<MetricResult | null>;
+
+type Ctx = { ctx: Context; rt: OntologyRuntime; seg: RuntimeSegment; expr: Expr; userId: string; signal?: AbortSignal; now: number; tz: string; daily?: DailySource };
 
 /**
  * 分群现在命中哪些对象。userId 是 me() 的取值（查看的人 / 规则的负责人）。
  * 分群不存在 400 unknown_segment；暂不可算 400 segment_unavailable；指标算不了照指标的错误抛出。
  */
-export async function segmentMembers(ctx: Context, rt: OntologyRuntime, name: string, o: { userId: string; signal?: AbortSignal; at?: string }): Promise<SegmentMembers> {
+export async function segmentMembers(ctx: Context, rt: OntologyRuntime, name: string, o: { userId: string; signal?: AbortSignal; at?: string; daily?: DailySource }): Promise<SegmentMembers> {
   const seg = findSegment(rt, name);
   assertAvailable(seg);
   let expr: Expr;
@@ -87,7 +93,7 @@ export async function segmentMembers(ctx: Context, rt: OntologyRuntime, name: st
     if (e instanceof ExprError) throw new ApiError(400, e.message, { params: e.params, code: "bad_segment" });
     throw e;
   }
-  const c: Ctx = { ctx, rt, seg, expr, userId: o.userId, signal: o.signal, now: nowOf(o.at), tz: rt.settings.timezone || "UTC" };
+  const c: Ctx = { ctx, rt, seg, expr, userId: o.userId, signal: o.signal, now: nowOf(o.at), tz: rt.settings.timezone || "UTC", ...(o.daily ? { daily: o.daily } : {}) };
   const calls = exprCalls(expr);
   const head = { name: seg.name, title: seg.def.title, v: seg.v, ontologyId: seg.ontologyId, on: seg.on };
   if (!calls.metrics.length && !calls.daysInRow.length) return { segment: head, ...(await byAttributes(c)) };
@@ -233,6 +239,11 @@ async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<O
   let truncated = false;
   const range = (p: string): DateRange => resolvePeriod(p as Period, c.tz, c.now);
   const byObject = async (metric: string, r: DateRange, grain?: "day") => {
+    const pre = grain === "day" && c.daily ? await c.daily(full(metric), c.seg.on, r) : null;
+    if (pre) {
+      truncated ||= pre.truncated;
+      return pre;
+    }
     const res = await computeMetric(c.ctx, c.rt, { metric: full(metric), period: r, groupBy: [c.seg.on], ...(grain ? { grain } : {}), groupsMax: METRIC_GROUPS_FOR_SEGMENT, signal: c.signal });
     truncated ||= res.truncated || res.warnings.some((w) => w.params?.n === METRIC_GROUPS_FOR_SEGMENT);
     return res;
@@ -370,11 +381,12 @@ export const segmentWhere = (r: SegmentMembers): Record<string, unknown> => ({ _
 // ---------------------------------------------------------------- 谁在用
 
 /**
- * 有几条自动规则、几个应用在用这个分群（改 / 删分群的确认卡上写明）。N7（自动规则）接上之前 rules 恒为 0。
+ * 有几条自动规则（条件是这个分群，或指标只看这个分群）、几个应用在用这个分群（改 / 删分群的确认卡上写明）。
  * 应用（P1 N8）：工作空间里已发布、没下线的应用中，kumi-app.json 的 ontology.use 有这个本体、ontology.segments 写了这个分群的（按清单里的静态引用粗算，「约」）。
  */
 export async function segmentUsage(ctx: Context, ontologyId: string, name: string): Promise<{ rules: number; apps: number }> {
-  return { rules: 0, apps: await appsUsingSegment(ctx, ontologyId, name).catch(() => 0) };
+  const { rulesUsingSegment } = await import("./rules.ts");
+  return { rules: await rulesUsingSegment(ctx.workspaceId, ontologyId, name).catch(() => 0), apps: await appsUsingSegment(ctx, ontologyId, name).catch(() => 0) };
 }
 
 /** 声明用到这个分群的已发布应用数（不判权限：确认卡上要让改分群的人知道影响面） */

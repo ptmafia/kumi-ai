@@ -414,6 +414,15 @@ const cardActionSchema = z
   })
   .strict();
 
+/** automation 会话里自动规则写的说明带着规则 id（运行记录被清掉后页头仍能找到规则） */
+function ruleNoteId(messages: any[]): string | undefined {
+  for (const m of messages) {
+    const d = typeof m.data === "string" ? (() => { try { return JSON.parse(m.data); } catch { return null; } })() : m.data;
+    if (d?.customType === "kumi.rule_note" && typeof d?.details?.ruleId === "string") return d.details.ruleId;
+  }
+  return undefined;
+}
+
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
   try {
     const url = new URL(
@@ -656,7 +665,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
       // 全部会话、⌘K 走 GET /sessions。可见性与 API Key 的 Agent 范围在 session-list 里统一处理
       const { listSessions, activeSessions, agentRunCounts, agentLastUsedAt, unreadSessionCount } = await import("./engine/session-list");
-      const recent = await listSessions(ctx, { kinds: ["conversation"], archived: false }, { limit: 30, withTotal: false });
+      // 侧栏「最近」：真实会话 + 自动规则建的会话（带「自动规则」标记，本体 P1 N7）
+      const recent = await listSessions(ctx, { kinds: ["conversation", "automation"], archived: false }, { limit: 30, withTotal: false });
       // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
@@ -1486,6 +1496,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id),
           // 自动规则准备好、等人确认的动作（本体 P1 N6：挂起的确认，24 小时内有效；确认卡复用动作确认卡）
           ...(s.kind === "automation" ? { prepared: hide(await (await import("./ontology/rule-respond.ts")).preparedFor(ctx, s.id)) } : {}),
+          // 自动规则建的会话：页头一行「由自动规则『…』建立 · 暂停这条规则」与这次为什么触发（本体 P1 N7）
+          ...(s.kind === "automation" ? { automation: await (await import("./ontology/rule-routes.ts")).automationInfo(ctx, s.id, ruleNoteId(detail.messages)).catch(() => null) } : {}),
           ...(history ? { history } : {}),
         };
         if (parts[2] === "export") {

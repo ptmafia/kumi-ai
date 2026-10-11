@@ -1,0 +1,276 @@
+// 自动规则的确认卡（本体 P1 设计 §4.2；计划 N7）：tc.previews 里的 ontology_rule，从上到下——
+//   1. 一句话（ruleSentence，按这次运行的语言）；
+//   2. 试跑：最近 30 天按天回放（与真实检查同一套求值 computeHits、同一套边沿与防抖 ruleEdges，所以次数一致）。
+//      daysInRow 用的按天指标一次取够 30 + 14 天、按天切（segments.ts 的 DailySource），不逐天查平台；
+//      其余（指标期间、整体指标）逐天算，总时长超过 40 秒就只报看过的天数。第一天只记基线（和新规则第一次检查一样）；
+//   3. 现在已经符合的：列出来，写明不补发通知（Q12）；确认时把它们记成基线（previewBaseline）；
+//   4. 能改的：阈值 / 天数（临时条件里的数字、整体指标的阈值）、检查时间、收件人、要不要请 Agent 分析；
+//   5. 花费与额度（请 Agent 分析每天最多几次、记在你名下）、自动执行的警示、数据来源（实时查询哪些平台 · 每次检查约几次调用）。
+import { createHash } from "node:crypto";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import type { Locale } from "../../shared/i18n/index.ts";
+import { msg } from "../../shared/i18n/index.ts";
+import type { BuildNote } from "../../shared/ontology/build/profile.ts";
+import { dateInZone, exprCalls, tryParseExpr } from "../../shared/ontology/expr.ts";
+import { metricTypes, segmentKnobs, typePlatforms } from "../../shared/ontology/readable.ts";
+import {
+  parseRuleCheck,
+  RULE_BACKTEST_DAYS,
+  RULE_DEFAULTS,
+  ruleKnobs,
+  ruleSentence,
+  type ReadableCatalog,
+  type RuleBacktest,
+  type RuleDraft,
+  type RuleNames,
+  type RulePreviewData,
+  type RuleThen,
+  type RuleWhen,
+} from "../../shared/ontology/rules.ts";
+import { addDays, type DateRange } from "../../shared/ontology/time.ts";
+import { DAYS_IN_ROW_LOOKBACK } from "../../shared/ontology/types.ts";
+import { ApiError, type Context } from "../store";
+import { repo } from "../db/data-source.ts";
+import { Users } from "../db/entities.ts";
+import { In } from "typeorm";
+import { log } from "../log";
+import { computeMetric, type MetricResult } from "./metrics.ts";
+import { unitOf, type OntologyRuntime } from "./runtime.ts";
+import { canNotifyOthers, computeHits, ruleEdges, ruleOwnersOf, stepStates, zonedTime, type EdgeState, type Hits } from "./rules.ts";
+import type { DailySource } from "./segments.ts";
+import { schedulerNow } from "../engine/scheduler.ts";
+
+/** 试跑最多花多长时间（逐天算的部分） */
+export const BACKTEST_BUDGET_MS = 40_000;
+/** 确认卡上最多列几次提醒、每次几个对象 */
+const FIRES_MAX = 10;
+const OBJECTS_PER_FIRE = 5;
+const CURRENT_MAX = 5;
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const BACKTEST_FAILED = msg("试跑没能完成：{reason}");
+
+// ---------------------------------------------------------------- 试跑
+
+/**
+ * 最近 days 天的回放：每天在规则的检查时间（本体时区）算一次命中，按边沿与防抖数提醒次数。
+ * 第一个点只记基线；返回每次提醒的对象（负责人在 owners 里，按 notify 是否含 owner 由调用方决定要不要取）。
+ */
+export async function backtestRule(
+  ctx: Context,
+  rt: OntologyRuntime,
+  rule: { when: RuleWhen; check?: string; ontologyId: string; createdBy: string },
+  tz: string,
+  now: number,
+  o: { days?: number; budgetMs?: number; signal?: AbortSignal; clock?: () => number } = {},
+): Promise<{ days: number; fires: { at: number; day: string; oids: string[] }[]; titles: Map<string, string>; type: string | null }> {
+  const days = o.days ?? RULE_BACKTEST_DAYS;
+  const c = parseRuleCheck(rule.check ?? RULE_DEFAULTS.check);
+  const [hour, minute] = c && !c.hourly ? [c.hour, c.minute] : [Number(RULE_DEFAULTS.check.slice(6, 8)), Number(RULE_DEFAULTS.check.slice(9, 11))];
+  const today = dateInZone(now, tz);
+  // 第一个点是基线：再往前一天
+  const points = Array.from({ length: days + 1 }, (_, i) => addDays(today, i - days))
+    .map((day) => ({ day, at: zonedTime(day, hour, minute, tz) }))
+    .filter((p) => p.at <= now);
+  if (!points.length) return { days: 0, fires: [], titles: new Map(), type: null };
+  const daily = dailySource(ctx, rt, { from: addDays(points[0].day, -DAYS_IN_ROW_LOOKBACK - 1), to: addDays(points.at(-1)!.day, -1) }, o.signal);
+  const clock = o.clock ?? Date.now;
+  const started = clock();
+  const states = new Map<string, EdgeState>();
+  const titles = new Map<string, string>();
+  const fires: { at: number; day: string; oids: string[] }[] = [];
+  const leave = "segment" in rule.when && rule.when.on === "leave";
+  let type: string | null = null;
+  let seen = 0;
+  for (const [i, p] of points.entries()) {
+    if (i > 0 && clock() - started > (o.budgetMs ?? BACKTEST_BUDGET_MS)) break;
+    const hits: Hits = await computeHits(ctx, rt, { when: rule.when, ontologyId: rule.ontologyId, createdBy: rule.createdBy, lastCheckAt: null }, tz, p.at, o.signal, { daily });
+    type ??= hits.type;
+    for (const [k, v] of hits.titles) titles.set(k, v);
+    const e = ruleEdges({ states, hits: hits.oids, truncated: hits.truncated, leave, baseline: i === 0, now: p.at });
+    stepStates(states, e, p.at);
+    if (e.fire.length) fires.push({ at: p.at, day: p.day, oids: e.fire });
+    seen = i;
+  }
+  return { days: seen, fires, titles, type };
+}
+
+/** daysInRow 用的按天指标：同一个指标、同一种分组一次取整段（30 + 14 天），按每天要的范围切 */
+function dailySource(ctx: Context, rt: OntologyRuntime, span: DateRange, signal?: AbortSignal): DailySource {
+  const cache = new Map<string, Promise<MetricResult>>();
+  return async (metric, groupBy, range) => {
+    if (range.from < span.from || range.to > span.to) return null;
+    const key = `${metric}|${groupBy}`;
+    if (!cache.has(key)) cache.set(key, computeMetric(ctx, rt, { metric, period: span, groupBy: [groupBy], grain: "day", groupsMax: 5_000, signal }));
+    const res = await cache.get(key)!;
+    return { ...res, rows: res.rows.filter((r) => typeof r.group.date === "string" && r.group.date >= range.from && r.group.date <= range.to) };
+  };
+}
+
+// ---------------------------------------------------------------- 确认卡
+
+/** 现在符合的对象，确认时记成基线（不补发通知）。键 = 会话 + 规则参数；30 分钟有效 */
+const baselines = new Map<string, { at: number; oids: string[] }>();
+const BASELINE_TTL_MS = 30 * 60_000;
+const baselineKey = (sessionId: string, ontologyId: string, when: RuleWhen) => `${sessionId}|${ontologyId}|${createHash("sha256").update(JSON.stringify(when)).digest("hex").slice(0, 16)}`;
+export function previewBaseline(sessionId: string, ontologyId: string, when: RuleWhen): string[] | undefined {
+  const k = baselineKey(sessionId, ontologyId, when);
+  const hit = baselines.get(k);
+  if (!hit || Date.now() - hit.at > BASELINE_TTL_MS) return undefined;
+  return hit.oids;
+}
+function rememberBaseline(sessionId: string, ontologyId: string, when: RuleWhen, oids: string[]): void {
+  if (baselines.size > 500) baselines.delete(baselines.keys().next().value!);
+  baselines.set(baselineKey(sessionId, ontologyId, when), { at: Date.now(), oids });
+}
+
+async function userNames(ids: string[]): Promise<Map<string, string>> {
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return new Map();
+  const rows = await repo(Users).find({ where: { id: In(list) }, select: { id: true, name: true, email: true } });
+  return new Map(rows.map((u) => [u.id, u.name || u.email || u.id]));
+}
+
+/** 规则用到的数据来自哪些平台、每次检查大约几次调用（每个指标查询 × 来源平台数；只用 Kumi 里的数据时 native） */
+function sourcesOf(rt: OntologyRuntime, cat: ReadableCatalog, when: RuleWhen): RulePreviewData["sources"] {
+  if ("gap" in when) return null;
+  const typeNames = new Set<string>();
+  let queries = 0;
+  const metricTypesOf = (name: string) => {
+    const m = rt.metrics.get(name) ?? [...rt.metrics.values()].find((x) => x.name.endsWith(`.${name}`) || x.def.name === name);
+    if (!m) return;
+    queries++;
+    for (const t of metricTypes(m.def, cat.def, cat.core)) typeNames.add(t);
+  };
+  if ("metric" in when) metricTypesOf(when.metric.name);
+  else {
+    const seg = "segment" in when ? rt.segments?.get(when.segment) : null;
+    const on = seg ? seg.on : "where" in when ? when.type : null;
+    const where = seg ? seg.def.where : "where" in when ? when.where : "";
+    const parsed = tryParseExpr(where);
+    const calls = "expr" in parsed ? exprCalls(parsed.expr) : { metrics: [], daysInRow: [] };
+    for (const m of [...new Set([...calls.metrics.map((x) => x.name), ...calls.daysInRow.map((x) => x.name)])]) metricTypesOf(seg?.metrics[m] ?? m);
+    if (on) typeNames.add(on);
+  }
+  const platforms = new Set<string>();
+  for (const n of typeNames) {
+    const t = rt.types.get(n) ?? [...rt.types.values()].find((x) => x.name === n || x.name.endsWith(`.${n}`));
+    if (t && t.origin === "source") for (const p of typePlatforms(t)) platforms.add(p);
+  }
+  if (!platforms.size) return { native: true };
+  return { platforms: [...platforms], calls: Math.max(1, queries) * platforms.size };
+}
+
+export type RulePreviewInput = {
+  op: RulePreviewData["op"];
+  ruleId?: string;
+  ontologyId: string;
+  ontologyName: string;
+  draft: RuleDraft & { title: string };
+  /** 改规则：改之前的样子（句子写「改之前」） */
+  before?: RuleDraft;
+  /** 运行规则的人（创建者）；看的人能不能通知别人 */
+  createdBy: string;
+  level: Parameters<typeof canNotifyOthers>[0];
+  tz: string;
+  rt: OntologyRuntime;
+  locale: Locale;
+  /** Agent 名字（then.agent 里的 id → 名字） */
+  agentName: (id: string) => string | undefined;
+  /** 「同时请 Agent 分析」的候选（没开的时候卡上可以打开） */
+  agentOption?: { id: string; name: string };
+  sessionId: string;
+  /** 只要一句话（暂停 / 恢复），不试跑 */
+  sentenceOnly?: boolean;
+  signal?: AbortSignal;
+  now?: number;
+};
+
+export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<PreviewView> {
+  const u = unitOf(p.rt, p.ontologyId);
+  const cat: ReadableCatalog = { def: u?.def ?? { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, core: u?.layer === "scenario" ? (p.rt.core?.def ?? null) : null };
+  const names = await userNames([p.createdBy, ...p.draft.then.flatMap((t) => ("notify" in t ? t.notify : []))]);
+  const nameOpts: RuleNames = { user: (id) => names.get(id), agent: p.agentName, ...(ctx.userId !== p.createdBy && names.get(p.createdBy) ? { creator: names.get(p.createdBy) } : {}) };
+  const sentence = ruleSentence(p.draft, cat, p.locale, nameOpts);
+  const now = p.now ?? schedulerNow();
+  const w = p.draft.when;
+  const notifies = p.draft.then.filter((t): t is { notify: string[] } => "notify" in t).flatMap((t) => t.notify);
+  const ruleType = "segment" in w ? (p.rt.segments?.get(w.segment)?.on ?? null) : "where" in w ? w.type : "metric" in w ? (w.metric.of ?? null) : null;
+  const hasOwner = !!ruleType && !!(p.rt.types.get(ruleType) ?? [...p.rt.types.values()].find((x) => x.name.endsWith(`.${ruleType}`)))?.owner;
+
+  let backtest: RulePreviewData["backtest"] = null;
+  let current: RulePreviewData["current"] = null;
+  if (!p.sentenceOnly && !("gap" in w)) {
+    const user = asUser(ctx);
+    try {
+      const hits = await computeHits(user, p.rt, { when: w, ontologyId: p.ontologyId, createdBy: p.createdBy, lastCheckAt: null }, p.tz, now, p.signal);
+      current = { count: hits.oids.size, titles: [...hits.oids].slice(0, CURRENT_MAX).map((oid) => hits.titles.get(oid) ?? oid), truncated: hits.truncated };
+      rememberBaseline(p.sessionId, p.ontologyId, w, [...hits.oids]);
+      const bt = await backtestRule(user, p.rt, { when: w, check: p.draft.check, ontologyId: p.ontologyId, createdBy: p.createdBy }, p.tz, now, { signal: p.signal });
+      const shown = bt.fires.slice(-FIRES_MAX).reverse();
+      const owners = notifies.includes("owner") && bt.type ? await ruleOwnersOf(user, p.rt, bt.type, [...new Set(shown.flatMap((f) => f.oids.slice(0, OBJECTS_PER_FIRE)))]).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+      const ownerNames = await userNames([...owners.values()].filter((x): x is string => !!x));
+      const result: RuleBacktest = {
+        days: bt.days,
+        count: bt.fires.reduce((n, f) => n + f.oids.length, 0),
+        fires: shown.map((f) => ({
+          day: f.day,
+          objects: f.oids.slice(0, OBJECTS_PER_FIRE).map((oid) => {
+            const owner = owners.get(oid);
+            return { title: bt.titles.get(oid) ?? oid, ...(owner ? { owner: ownerNames.get(owner) ?? "" } : {}) };
+          }),
+          more: Math.max(0, f.oids.length - OBJECTS_PER_FIRE),
+        })),
+      };
+      backtest = result;
+    } catch (e) {
+      log.warn("自动规则试跑失败", { err: e });
+      const note: BuildNote = e instanceof ApiError ? { message: BACKTEST_FAILED, params: { reason: e.message } } : { message: BACKTEST_FAILED, params: { reason: String(e instanceof Error ? e.message : e).slice(0, 200) } };
+      backtest = { failed: note };
+    }
+  }
+
+  const agentThen = p.draft.then.find((t): t is { agent: string; ask: string } => "agent" in t);
+  const limits = { ...RULE_DEFAULTS.limits, ...(p.draft.limits ?? {}) };
+  const agent = agentThen
+    ? { id: agentThen.agent, name: p.agentName(agentThen.agent) ?? "", on: true, perDay: limits.agentRunsPerDay, ask: agentThen.ask ?? "" }
+    : p.agentOption && canNotifyOthers(p.level)
+      ? { id: p.agentOption.id, name: p.agentOption.name, on: false, perDay: limits.agentRunsPerDay, ask: "" }
+      : undefined;
+  const autoActions = p.draft.then.filter((t): t is Extract<RuleThen, { action: string }> => "action" in t && t.mode === "auto");
+  const auto = autoActions.length
+    ? {
+        actions: autoActions.map((t) => p.rt.actions.get(t.action)?.title ?? [...p.rt.actions.values()].find((a) => a.name.endsWith(`.${t.action}`))?.title ?? t.action),
+        platforms: [...new Set(autoActions.flatMap((t) => {
+          const a = p.rt.actions.get(t.action) ?? [...p.rt.actions.values()].find((x) => x.name.endsWith(`.${t.action}`));
+          const ty = a?.on ? (p.rt.types.get(a.on) ?? [...p.rt.types.values()].find((x) => x.name.endsWith(`.${a.on}`))) : undefined;
+          return ty ? typePlatforms(ty) : [];
+        }))],
+      }
+    : undefined;
+  const whereText = "where" in w ? w.where : null;
+  const whereType = "where" in w ? w.type : null;
+  const data: RulePreviewData = {
+    op: p.op,
+    ...(p.ruleId ? { ruleId: p.ruleId } : {}),
+    ontology: { id: p.ontologyId, name: p.ontologyName },
+    title: p.draft.title,
+    sentence,
+    ...(p.before ? { before: ruleSentence(p.before, cat, p.locale, nameOpts) } : {}),
+    knobs: ruleKnobs(p.draft, cat, p.locale),
+    ...(whereText !== null && whereType ? { where: { text: whereText, knobs: segmentKnobs({ on: whereType, where: whereText }, cat, p.locale) } } : {}),
+    backtest,
+    current,
+    recipients: { canOthers: canNotifyOthers(p.level), owner: notifies.includes("owner"), hasOwner },
+    ...(agent ? { agent } : {}),
+    ...(auto ? { auto } : {}),
+    sources: sourcesOf(p.rt, cat, w),
+  };
+  // 能改的：阈值 / 天数 / 检查时间 → /when、/check；收件人与请 Agent 分析 → /then。暂停 / 恢复没有可改的
+  const editable = p.op === "pause" || p.op === "resume" ? [] : ["/when", "/check", "/then"];
+  return { component: "ontology_rule", data: data as unknown as Record<string, unknown>, impact: [], editable, schema: RULE_ARGS_SCHEMA, fields: {}, warnings: [] };
+}
+
+/** 修改后执行时校验参数用的 schema（宽松：形状由 createRule / updateRule 的校验把关） */
+export const RULE_ARGS_SCHEMA: Record<string, unknown> = { type: "object", properties: { when: { type: "object" }, check: { type: "string" }, then: { type: "array" } } };
+

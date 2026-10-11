@@ -334,3 +334,108 @@ export const isRuleActionEntry = (x: unknown): x is RuleActionEntry => !!x && ty
 /** 自动规则写进 automation 会话的说明（role: custom, display: true）；details 带撤回要用的信息 */
 export const RULE_NOTE_TYPE = "kumi.rule_note";
 export type RuleNoteDetails = { ruleId: string; runId: string; /** 自动执行了、可以撤回的对象 */ undo?: { oid: string; title: string; actionTitle: string }[] };
+
+// ---------------------------------------------------------------- N7：确认卡（tc.previews 的 ontology_rule）与抽屉
+
+/** 试跑：最近 30 天按天回放（与真实检查同一套求值、边沿与防抖），会提醒几次、每次是谁 */
+export type RuleBacktest = {
+  /** 实际回放了几天（超时只看了一部分时小于 30） */
+  days: number;
+  count: number;
+  /** 每次提醒（新的在前，最多 10 次；每次最多列 5 个对象） */
+  fires: { day: string; objects: { title: string; owner?: string }[]; more: number }[];
+};
+export type RulePreviewData = {
+  op: "create" | "update" | "pause" | "resume";
+  ruleId?: string;
+  ontology: { id: string; name: string };
+  title: string;
+  sentence: string;
+  /** 改规则：改之前的句子 */
+  before?: string;
+  /** 句子里能改的数字（确认卡「修改」） */
+  knobs: RuleKnob[];
+  /** 临时条件里每个数字的位置（改阈值时写回 /when/where，readable.ts writeKnobs） */
+  where?: { text: string; knobs: { label: string; value: number; pos: number; len: number }[] };
+  /** null：这类规则不试跑（缺口）；failed：试跑出错（说明按界面语言翻译） */
+  backtest: RuleBacktest | { failed: BuildNote } | null;
+  /** 现在已经符合的（不补发通知，Q12） */
+  current: { count: number; titles: string[]; truncated: boolean } | null;
+  /** 收件人：能不能通知别人（编辑者）；现在是不是通知负责人 */
+  recipients: { canOthers: boolean; owner: boolean; hasOwner: boolean };
+  /** 请 Agent 分析（确认卡上可以打开 / 关掉）：Agent 名、现在开没开、每天上限 */
+  agent?: { id: string; name: string; on: boolean; perDay: number; ask: string };
+  /** 勾了自动执行：会改哪些平台（卡片用警示色） */
+  auto?: { platforms: string[]; actions: string[] };
+  /** 数据从哪来：实时查询哪些平台、每次检查约几次调用；native = 只读 Kumi 里的数据 */
+  sources: { platforms: string[]; calls: number } | { native: true } | null;
+};
+
+/** 抽屉里的一条规则（GET /ontology/:id/rules）。分组：我建的 / 提醒我的 / 其他人的（只有编辑者看得到） */
+export type RuleListItem = {
+  id: string;
+  ontologyId: string;
+  title: string;
+  /** 按请求语言 */
+  sentence: string;
+  status: RuleStatus;
+  snoozedUntil: number | null;
+  expiresAt: number | null;
+  /** 暂停原因（句子按界面语言翻译）与一步就能完成的下一步 */
+  pausedReason: RulePausedReason | null;
+  createdBy: string;
+  createdByName: string;
+  group: "mine" | "forMe" | "others";
+  /** 能开关、静默整条、改数字、删除（创建者或本体编辑者） */
+  canManage: boolean;
+  /** 能接管（本体编辑者，规则不是自己的） */
+  canTakeover: boolean;
+  /** 「也提醒我」：别人的、只通知的规则 */
+  following: boolean;
+  /** 「不再提醒我」 */
+  muted: boolean;
+  /** 只静默了自己（到什么时候） */
+  mySnoozeUntil: number | null;
+  /** 只有通知（没有请 Agent 分析、没有动作）：别人可以「也提醒我」 */
+  notifyOnly: boolean;
+  hasAuto: boolean;
+  knobs: RuleKnob[];
+  month: { notified: number; agentRuns: number; agentCost: number; actions: number };
+  /** 今天提醒了几次（概览「管理」一行写「今天提醒 1 次」） */
+  todayFired: number;
+  lastRunAt: number | null;
+};
+export type RulesOverview = {
+  rules: RuleListItem[];
+  /** 「在会话里修改」打开哪个 Agent（绑定了这个本体、你能用的第一个） */
+  editAgent: { id: string; name: string } | null;
+};
+/** 运行记录里的一次检查（GET /ontology/rules/:id/runs） */
+export type RuleRunView = {
+  id: string;
+  at: number;
+  status: RuleRunStatus;
+  hits: number;
+  count: number;
+  objects: { oid: string; title: string }[];
+  more: number;
+  baseline: boolean;
+  notes: BuildNote[];
+  error: BuildNote | null;
+  recipients: number;
+  sessionId: string | null;
+  reviewIds: string[];
+  actions: { title: string; actionTitle: string; status: RuleActionEntry["status"] }[];
+  cost: number | null;
+};
+
+/** automation 会话的页头：哪条规则建的、这次为什么触发（GET /sessions/:id 的 automation） */
+export type AutomationInfo = { ruleId: string; ontologyId: string; title: string; status: RuleStatus | null; canManage: boolean; why: { count: number; titles: string[]; typeTitle?: string } | null };
+
+/** 概览「管理」里「自动规则」一行的现状：「3 条在运行 · 今天提醒 1 次」；有暂停 / 失败时提醒色写原因 */
+export function rulesRowSummary(rules: Pick<RuleListItem, "status" | "todayFired" | "pausedReason" | "group">[]): { running: number; firedToday: number; problem: RuleListItem["pausedReason"]; paused: number } {
+  const running = rules.filter((r) => r.status === "active" || r.status === "snoozed").length;
+  // 自己手动暂停的没有原因，不算问题；检查失败、用到的东西没了、创建者离开、到期才用提醒色写原因
+  const problems = rules.filter((r) => (r.status === "paused" || r.status === "expired") && !!r.pausedReason);
+  return { running, firedToday: rules.reduce((n, r) => n + r.todayFired, 0), problem: problems[0]?.pausedReason ?? null, paused: rules.filter((r) => r.status === "paused" || r.status === "expired").length };
+}

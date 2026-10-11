@@ -2478,5 +2478,9 @@ const dict: Record<string, string> = {
   "rule::检查时间": "Check time",
   "rule::每天 {time} 检查：{when}。": "Checked daily at {time}: {when}.",
   "rule::每小时检查：{when}。": "Checked hourly: {when}.",
+  "试跑没能完成：{reason}": "Couldn't finish the trial run: {reason}",
+  "这个本体还没发布，不能改自动规则": "This ontology isn't published yet, so its automated rules can't be changed",
+  "数字不对：阈值要写数字，检查时间写成 HH:mm（例如 09:00）": "Invalid number: thresholds must be numbers and the check time must be HH:mm (for example 09:00)",
+  "用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。": "When the user wants to be alerted or to keep an eye on a number, use create_rule. Check for an existing segment first (use when.segment if there is one); otherwise put the condition in when.where — don't require defining a segment first.",
 };
 export default dict;

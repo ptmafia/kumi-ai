@@ -293,8 +293,9 @@ export type OntologyActionPreviewData = {
 export type PreviewView = {
   /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts）；
    *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明）；
-   *  ontology_enable_action：给 Agent 打开本体动作（enable_ontology_action，data 是 OntologyEnableActionData，确认卡只有一句话，没有面板） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action";
+   *  ontology_enable_action：给 Agent 打开本体动作（enable_ontology_action，data 是 OntologyEnableActionData，确认卡只有一句话，没有面板）；
+   *  ontology_rule：自动规则（create_rule / update_rule / pause_rule，data 是 shared/ontology/rules.ts 的 RulePreviewData：一句话、试跑、现在符合的、费用与来源） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

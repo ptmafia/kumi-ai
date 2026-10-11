@@ -1676,6 +1676,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 本体提议工具编译失败，这次运行不带提议工具：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 自动规则（P1 N7，server/ontology/rule-tools.ts）：绑定了本体的 Agent 与本体构建助手；建 / 改要确认（确认卡 ontology_rule，带试跑），评估运行没有
+  try {
+    const { compileOntologyRuleTools } = await import("../ontology/rule-tools.ts");
+    tools.push(...(await compileOntologyRuleTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
+  }
 
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {

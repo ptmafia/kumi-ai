@@ -25,7 +25,7 @@ import { log } from "../log";
 import { consumeDailyQuota, ensureJob, registerJobKind, releaseDailyQuota, removeJob, schedulerNow } from "../engine/scheduler.ts";
 import { ontologyData, resolveOntologyId } from "./defs.ts";
 import { loadRuntime, type OntologyRuntime, type RuntimeSegment } from "./runtime.ts";
-import { findSegment, segmentMembers } from "./segments.ts";
+import { findSegment, segmentMembers, type DailySource } from "./segments.ts";
 import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { onPublished } from "./publish.ts";
 import { ownerOf, registerMemberRemoved } from "./owners.ts";
@@ -313,10 +313,12 @@ export type CreateRuleOptions = {
   now?: number;
 };
 
-/** 建规则。权限：只通知自己 → 查看者；通知别人 / 请 Agent / 动作 → 编辑者；自动执行 → 编辑者且动作标了 automatable */
-export async function createRule(ctx: Context, ontologyRef: string, draft: RuleDraft, o: CreateRuleOptions = { mode: "tool" }): Promise<RuleRecord> {
+/**
+ * 建规则之前的检查（确认卡与 createRule 共用）：本体在、看得到；权限（只通知自己 → 查看者；通知别人 / 请 Agent / 动作 → 编辑者；
+ * 自动执行 → 编辑者且动作标了 automatable）；条件的形状、检查频率、引用的分群 / 指标 / 类型。返回规范化后的条件与运行时。
+ */
+export async function checkRuleDraft(ctx: Context, ontologyRef: string, draft: RuleDraft): Promise<{ ontologyId: string; asset: LoadedAsset; level: Level; tz: string; when: RuleWhen; check: RuleCheck; then: RuleThen[]; rt: OntologyRuntime }> {
   if (ctx.apiKeyId) fail(403, "自动规则需要登录 Kumi");
-  const now = o.now ?? schedulerNow();
   const ontologyId = await resolveOntologyId(ctx, ontologyRef);
   const asset = await ontologyAsset(ctx.workspaceId, ontologyId);
   if (!asset) fail(404, "没有这个本体");
@@ -329,7 +331,28 @@ export async function createRule(ctx: Context, ontologyRef: string, draft: RuleD
       const a = [...v.rt.actions.values()].find((x) => x.name === t.action || x.name.endsWith(`.${t.action}`));
       if (!a?.automatable) fail(400, "动作「{action}」没有标「可在自动规则里自动执行」，只能准备好等人确认", { action: String(t.action).slice(0, 80) }, { code: "not_automatable" });
     }
-  const tz = tzOf(asset!);
+  return { ontologyId, asset: asset!, level, tz: tzOf(asset!), ...v };
+}
+
+/** 看的人对本体的权限（抽屉分组、能不能管）；看不到 404 */
+export async function ontologyAccess(ctx: Context, ontologyRef: string): Promise<{ ontologyId: string; asset: LoadedAsset; level: Level; tz: string }> {
+  const ontologyId = await resolveOntologyId(ctx, ontologyRef);
+  const asset = await ontologyAsset(ctx.workspaceId, ontologyId);
+  if (!asset) fail(404, "没有这个本体");
+  const level = ctx.system ? "manage" : await levelOf(ctx.workspaceId, ctx.userId, asset!);
+  if (!atLeast(level, "view")) fail(404, "没有这个本体");
+  return { ontologyId, asset: asset!, level, tz: tzOf(asset!) };
+}
+
+/** 能不能给别人发提醒（确认卡上「通知负责人」能不能选） */
+export const canNotifyOthers = (level: Level) => atLeast(level, "edit");
+
+/** 建规则。权限见 checkRuleDraft */
+export async function createRule(ctx: Context, ontologyRef: string, draft: RuleDraft, o: CreateRuleOptions = { mode: "tool" }): Promise<RuleRecord> {
+  const now = o.now ?? schedulerNow();
+  const v = await checkRuleDraft(ctx, ontologyRef, draft);
+  const { ontologyId, asset } = v;
+  const tz = v.tz;
   const id = `rule_${randomUUID().replaceAll("-", "")}`;
   const row: OntoRuleRow = {
     id,
@@ -515,7 +538,8 @@ export async function rulesOf(workspaceId: string, ontologyId: string): Promise<
 
 /** 用到某个分群的规则数（改 / 删分群的确认卡） */
 export async function rulesUsingSegment(workspaceId: string, ontologyId: string, segment: string): Promise<number> {
-  return (await rulesOf(workspaceId, ontologyId)).filter((r) => "segment" in r.when && (r.when.segment === segment || r.when.segment.endsWith(`.${segment}`))).length;
+  const same = (n: string | undefined) => !!n && (n === segment || n.endsWith(`.${segment}`) || segment.endsWith(`.${n}`));
+  return (await rulesOf(workspaceId, ontologyId)).filter((r) => ("segment" in r.when && same(r.when.segment)) || ("metric" in r.when && same(r.when.metric.segment))).length;
 }
 
 // ---------------------------------------------------------------- 暂停与通知
@@ -616,7 +640,7 @@ export function setGapSource(fn: GapSource | undefined): void {
 
 // ---------------------------------------------------------------- 检查
 
-type Hits = { oids: Set<string>; titles: Map<string, string>; values: Record<string, Record<string, number | null>>; truncated: boolean; typeTitle?: string; type: string | null; v?: number };
+export type Hits = { oids: Set<string>; titles: Map<string, string>; values: Record<string, Record<string, number | null>>; truncated: boolean; typeTitle?: string; type: string | null; v?: number };
 type Failure = { kind: "rate_limited" | "definition" | "failure"; note: BuildNote; next?: Record<string, unknown> };
 
 const GENERIC_FAILURE = msg("检查出错：{error}");
@@ -665,8 +689,8 @@ async function nativeTitles(ctx: Context, rt: OntologyRuntime, type: string, oid
   return out;
 }
 
-/** 算一个查询现在命中谁（用创建者的凭据；now 决定「今天」） */
-async function computeHits(ctx: Context, rt: OntologyRuntime, rule: RuleRecord, tz: string, now: number, signal?: AbortSignal): Promise<Hits> {
+/** 算一个查询现在命中谁（用创建者的凭据；now 决定「今天」）。试跑（N7）也用它：daily 给按天的指标（一次取够、按天切） */
+export async function computeHits(ctx: Context, rt: OntologyRuntime, rule: Pick<RuleRecord, "when" | "ontologyId" | "createdBy" | "lastCheckAt">, tz: string, now: number, signal?: AbortSignal, o: { daily?: DailySource } = {}): Promise<Hits> {
   const w = rule.when;
   const at = dateInZone(now, tz);
   if ("segment" in w || "where" in w) {
@@ -683,7 +707,7 @@ async function computeHits(ctx: Context, rt: OntologyRuntime, rule: RuleRecord, 
       name = seg.name;
       r = { rt: { ...rt, segments }, seg };
     }
-    const m = await segmentMembers(ctx, r.rt, name, { userId: rule.createdBy, at, signal });
+    const m = await segmentMembers(ctx, r.rt, name, { userId: rule.createdBy, at, signal, ...(o.daily ? { daily: o.daily } : {}) });
     const titles = new Map(m.sample.map((s) => [s.oid, s.title]));
     for (const [oid, title] of Object.entries((m as { titles?: Record<string, string> }).titles ?? {})) titles.set(oid, title);
     return { oids: new Set(m.oids), titles, values: m.values, truncated: m.truncated, typeTitle: rt.types.get(r.seg.on)?.title, type: r.seg.on, v: r.seg.v };
@@ -835,26 +859,46 @@ async function writeRun(rule: RuleRecord, at: number, status: RuleRunStatus, hit
   return id;
 }
 
+/** 一个对象在规则里的状态（onto_rule_states 的两列；试跑回放用内存里的同一份） */
+export type EdgeState = { inSince: number | null; lastFiredAt: number | null };
+
+/**
+ * 边沿 + 防抖（真实检查与试跑回放共用，两边的触发次数因此一致）：进入（不在 → 在）、离开（在 → 不在，结果被截断时不判断离开）；
+ * leave 规则看离开；同一对象 24 小时内只触发一次；baseline（第一次检查）只记、不触发。
+ */
+export function ruleEdges(o: { states: Map<string, Pick<EdgeState, "inSince" | "lastFiredAt"> | { inSince: unknown; lastFiredAt: unknown }>; hits: Set<string>; truncated: boolean; leave: boolean; baseline: boolean; now: number }): { entered: string[]; left: string[]; fire: string[]; debounced: number } {
+  const entered: string[] = [];
+  const left: string[] = [];
+  for (const oid of o.hits) if (!o.states.get(oid)?.inSince) entered.push(oid);
+  if (!o.truncated) for (const [oid, s] of o.states) if (s.inSince && !o.hits.has(oid)) left.push(oid);
+  const fire: string[] = [];
+  let debounced = 0;
+  if (!o.baseline)
+    for (const oid of o.leave ? left : entered) {
+      const last = o.states.get(oid)?.lastFiredAt;
+      if (last && o.now - Number(last) < RULE_DEBOUNCE_MS) debounced++;
+      else fire.push(oid);
+    }
+  return { entered, left, fire, debounced };
+}
+
+/** 把一次边沿写回内存里的状态（试跑回放用；真实检查写 onto_rule_states） */
+export function stepStates(states: Map<string, EdgeState>, e: { entered: string[]; left: string[]; fire: string[] }, now: number): void {
+  const fired = new Set(e.fire);
+  for (const oid of e.entered) states.set(oid, { inSince: now, lastFiredAt: fired.has(oid) ? now : (states.get(oid)?.lastFiredAt ?? null) });
+  for (const oid of e.left) states.set(oid, { inSince: null, lastFiredAt: fired.has(oid) ? now : (states.get(oid)?.lastFiredAt ?? null) });
+}
+
+/** 对象 → 负责人（试跑写「负责人 Yuki」用同一套取法） */
+export const ruleOwnersOf = (ctx: Context, rt: OntologyRuntime, type: string | null, oids: string[]) => ownerResolver(ctx, rt, type, oids);
+
 /** 边沿 + 防抖 + 通知 + 响应；返回这次触发了几个对象 */
 async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env: { ctx: Context; rt: OntologyRuntime }, now: number, tz: string): Promise<number> {
   const ws = rule.workspaceId;
   const states = new Map((await repo(OntoRuleStates).find({ where: { workspaceId: ws, ruleId: rule.id } })).map((s) => [s.objectId, s]));
   const leaveRule = "segment" in rule.when && rule.when.on === "leave";
   const baseline = rule.lastCheckAt === null;
-  const entered: string[] = [];
-  const left: string[] = [];
-  for (const oid of hits.oids) if (!states.get(oid)?.inSince) entered.push(oid);
-  // 结果被截断时不判断「离开」：没看全的对象不能当成离开了
-  if (!hits.truncated) for (const [oid, s] of states) if (s.inSince && !hits.oids.has(oid)) left.push(oid);
-  const edge = leaveRule ? left : entered;
-  const fire: string[] = [];
-  let debounced = 0;
-  if (!baseline)
-    for (const oid of edge) {
-      const last = states.get(oid)?.lastFiredAt;
-      if (last && now - Number(last) < RULE_DEBOUNCE_MS) debounced++;
-      else fire.push(oid);
-    }
+  const { entered, left, fire, debounced } = ruleEdges({ states, hits: hits.oids, truncated: hits.truncated, leave: leaveRule, baseline, now });
   // 状态落库
   const fireSet = new Set(fire);
   const inserts: OntoRuleStateRow[] = [];

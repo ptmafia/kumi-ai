@@ -62,6 +62,9 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
+  // ── P1 N7：自动规则的抽屉、开关、静默、改数字、删除、复制、接管、续期、运行记录（server/ontology/rule-routes.ts） ──
+  if ((parts[1] === "rules" || parts[2] === "rules") && (await (await import("./rule-routes.ts")).handleRulesApi(req, res, ctx, parts, method, locale, h))) return true;
+
   // ── M2-4：本体构建助手（没有就建一个；编辑者以上、要登录使用） ──
   if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
     requireInteractive(ctx);

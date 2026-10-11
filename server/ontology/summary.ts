@@ -32,7 +32,7 @@ function sep(lang: Locale) {
 }
 
 /** 摘要正文（不含外层标签）；rt 为空（没有任何已发布的本体）时返回 "" */
-export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Locale = "zh", o: { budget?: number; /** 有 report_ontology_gap 工具（P1 E1）：规则里加一句 */ reportGaps?: boolean } = {}): string {
+export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Locale = "zh", o: { budget?: number; /** 有 report_ontology_gap 工具（P1 E1）：规则里加一句 */ reportGaps?: boolean; /** 有 create_rule 工具（P1 N7）：规则里加一句（不列出现有规则） */ rules?: boolean } = {}): string {
   const budget = o.budget ?? SUMMARY_TOKEN_BUDGET;
   if (!rt || (!rt.core && !rt.scenarios.length) || !rt.types.size) return "";
   const tr = (s: string, p?: Record<string, string | number>) => translate(lang, s, p);
@@ -119,6 +119,8 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     // 负责人（P1 N2）：有类型配了负责人时才写
     ...([...rt.types.values()].some((t) => t.owner) ? [msg("用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。")] : []),
     // 使用缺口（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
+    // 自动规则（P1 N7）：有 create_rule 时才写；不列出现有规则（会变，破坏提示缓存）
+    ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。")] : []),
     ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
   ].map((r) => `- ${tr(r)}`);
 

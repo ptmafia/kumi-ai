@@ -51,6 +51,57 @@ export function benchmarkKey(input: string): string {
     .replace(TRAILING_PUNCT, "")
     .trim();
 }
+
+/** 来源的优先级（数小的优先）；没写来源的当作人写的（评估集界面里加的题不带来源） */
+const originRank = (c: BenchmarkCase): number => BENCHMARK_ORIGINS.indexOf(c.origin ?? "user");
+
+/**
+ * 去重（P1 E5，设计 §12.5）：benchmarkKey 相同的题只留一道——按来源 user > history > generated 留，同级留先写的。
+ * kept 保持原顺序；removed 是去掉的题。
+ */
+export function dedupeCases<T extends BenchmarkCase>(cases: T[]): { kept: T[]; removed: T[] } {
+  const best = new Map<string, number>();
+  cases.forEach((c, i) => {
+    const k = benchmarkKey(c.input);
+    const j = best.get(k);
+    if (j === undefined || originRank(c) < originRank(cases[j]!)) best.set(k, i);
+  });
+  const keep = new Set(best.values());
+  return { kept: cases.filter((_, i) => keep.has(i)), removed: cases.filter((_, i) => !keep.has(i)) };
+}
+
+/** 题的话题：排序后的 ontologyRefs.metrics + 「|」 + 排序后的 types */
+export function benchmarkTopic(c: BenchmarkCase): string {
+  return [...(c.ontologyRefs?.metrics ?? [])].sort().join(",") + "|" + [...(c.ontologyRefs?.types ?? [])].sort().join(",");
+}
+
+/**
+ * 多样性挑选（P1 E5，设计 §12.5）：超过 max 时按话题轮流挑——话题按题数降序（同数按先出现的），
+ * 每轮每个话题取一道，话题内按来源优先级、再按原顺序。返回的题保持原顺序。
+ */
+export function pickDiverse<T extends BenchmarkCase>(cases: T[], max: number): T[] {
+  if (cases.length <= max) return [...cases];
+  const topics = new Map<string, number[]>();
+  cases.forEach((c, i) => {
+    const t = benchmarkTopic(c);
+    topics.set(t, [...(topics.get(t) ?? []), i]);
+  });
+  const queues = [...topics.values()]
+    .sort((a, b) => b.length - a.length || a[0]! - b[0]!)
+    .map((q) => q.sort((a, b) => originRank(cases[a]!) - originRank(cases[b]!) || a - b));
+  const picked = new Set<number>();
+  for (let round = 0; picked.size < max; round++) {
+    let any = false;
+    for (const q of queues) {
+      if (round >= q.length) continue;
+      any = true;
+      picked.add(q[round]!);
+      if (picked.size >= max) break;
+    }
+    if (!any) break;
+  }
+  return cases.filter((_, i) => picked.has(i));
+}
 /** 指标能不能算（publish.ts metricAvailability 的结果）；needsStorage = 只差「先同意存储数据」 */
 export type MetricAvailabilityMap = Record<string, { live: boolean; reason?: string; needsStorage?: boolean }>;
 export type BenchmarkReason = { message: string; params: Record<string, string | number> };

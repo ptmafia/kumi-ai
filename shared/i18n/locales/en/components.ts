@@ -62,7 +62,6 @@ const dict: Record<string, string> = {
   "字段「{key}」的标题或说明太长": "The title or description of field \"{key}\" is too long",
   "字段「{key}」的选项不对": "The options of field \"{key}\" aren't valid",
   "字段「{key}」的格式不支持": "The format of field \"{key}\" isn't supported",
-  "字段「{key}」的控件不支持": "The widget of field \"{key}\" isn't supported",
   "字段「{key}」的格式规则不对": "The pattern of field \"{key}\" isn't valid",
   "字段「{key}」的默认值类型不对": "The default value of field \"{key}\" has the wrong type",
   "字段「{key}」的「{kw}」要是数字": "\"{kw}\" of field \"{key}\" must be a number",

@@ -106,6 +106,7 @@ const dict: Record<string, string> = {
   "{n} 个重复调用已复用结果": "{n} repeated calls reused earlier results",
   "Agent 一直在重复同样的调用，已停止": "The agent kept repeating the same calls and was stopped",
   "已提醒收尾：Agent 在重复同样的调用": "Asked to wrap up: the agent was repeating the same calls",
+  "已提醒换个做法：Agent 反复遇到同一个错误": "Asked to try another way: the agent kept hitting the same error",
   "已提醒提问：Agent 说要先问清信息，但没有发出问题": "Reminded to ask: the agent said it would ask for details first but sent no questions",
   "已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用": "Reminded to use the tool: the agent said it would show a card or call a tool, but made no call this turn",
   "已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字": "Asked the agent to resend its tool call: the call the model generated never arrived; the provider returned only text",

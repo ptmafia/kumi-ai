@@ -339,6 +339,8 @@ export type RunGuard = {
   repeats: number;
   reused: number;
   reminded: boolean;
+  /** 因同一个工具反复出同样的错提醒过换做法（真实模型走查 10） */
+  remindedFail?: boolean;
   wrapUp?: "max_turns" | "timeout" | "loop";
   summarized?: boolean;
   askNudged?: boolean;

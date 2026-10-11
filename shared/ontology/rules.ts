@@ -79,3 +79,63 @@ export type ReadableCatalog = { def: OntologyDef; core: OntologyDef | null };
 export function ruleSentence(_r: RuleDraft, _rt: ReadableCatalog, _locale: Locale): string {
   throw new Error("ruleSentence is not implemented yet (ontology P1 task N7)");
 }
+
+// ---------------------------------------------------------------- N5：检查、运行记录、通知的数据形状
+
+/** 暂停原因：句子（三语按 message 翻译）+ 一步就能完成的下一步（沿用 P0 数据状态的 next：去连接 / 去填写 / 重新授权 / 让集成构建助手补上） */
+export type RulePausedReason = BuildNote & {
+  /** failed：连续 3 次检查失败；unavailable：用到的分群 / 指标被删或暂不可算；member_left：创建者离开了工作空间；expired：到期 */
+  code: "failed" | "unavailable" | "member_left" | "expired";
+  next?: Record<string, unknown>;
+};
+
+/** 一次检查里触发的对象（通知、运行记录、N6 的响应都用它）。整体指标的「对象」是 `metric:<指标>` */
+export type RuleFired = { oid: string; title: string; /** 这次的数（分群里的 metric / daysInRow 值、整体指标的值） */ values?: Record<string, number | null> };
+
+/** onto_rule_runs.fired（JSON） */
+export type RuleRunDetail = {
+  /** 触发的对象（最多 RULE_NOTIFY_LIST_MAX × 5 个；总数看 hits / count） */
+  objects: RuleFired[];
+  count: number;
+  /** 24 小时内已经提醒过、这次没再提醒的对象数 */
+  debounced: number;
+  /** 第一次检查：已经符合的对象只记下来、不补发通知（Q12） */
+  baseline?: boolean;
+  /** 收件人 → 收到几个对象 */
+  recipients: Record<string, number>;
+  /** 给人看的说明（改发给创建者、静默跳过、口径从 vN 起、今天的检查次数用完了…） */
+  notes: BuildNote[];
+  /** 用到的分群 / 指标的版本（口径变了时运行记录写「从 vN 起用新口径」） */
+  v?: number;
+};
+
+/** ontology_rule 通知的 data（站内铃铛、每日汇总邮件都读它；同一规则同一收件人 1 小时内合并） */
+export type RuleNoticeData = {
+  /** 本体名（通知列表的 name） */
+  name: string;
+  assetKind: "ontology";
+  ruleId: string;
+  runId: string;
+  title: string;
+  /** 对象的类型标题（「广告活动」）；整体指标没有 */
+  typeTitle?: string;
+  event: "enter" | "leave";
+  count: number;
+  /** 最多 RULE_NOTIFY_LIST_MAX 个 */
+  items: { oid: string; title: string }[];
+  /** N6：有 Agent 分析 / 准备动作时的会话 */
+  sessionId?: string;
+};
+
+/** ontology_rule_paused 通知的 data（reason = "expiring" 是 N6 的到期提醒） */
+export type RulePausedNoticeData = { name: string; assetKind: "ontology"; ruleId: string; title: string; reason: RulePausedReason["code"] | "expiring"; note?: BuildNote; next?: Record<string, unknown> };
+
+/** daily@HH:mm 的时与分；不合法返回 null */
+export function parseRuleCheck(check: string): { hourly: true } | { hourly: false; hour: number; minute: number } | null {
+  if (check === "hourly") return { hourly: true };
+  const m = /^daily@([01]\d|2[0-3]):([0-5]\d)$/.exec(check);
+  return m ? { hourly: false, hour: Number(m[1]), minute: Number(m[2]) } : null;
+}
+
+/** 只有「今天」期间的整体指标可以每小时检查（Q4） */
+export const hourlyAllowed = (when: RuleWhen): boolean => "metric" in when && when.metric.period === "today" && !when.metric.of;

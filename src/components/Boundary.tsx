@@ -10,6 +10,7 @@ export const BOUNDARY_TEXT = {
   root: { title: t("Kumi 出错了"), description: t("页面遇到了意外错误，刷新后通常就能恢复。"), reload: t("刷新") },
   sidebar: { title: t("侧栏加载失败"), retry: t("重试") },
   message: t("这条消息无法显示"),
+  section: { title: t("这部分内容显示不出来"), retry: t("重试") },
 } as const;
 
 type Props = {
@@ -24,7 +25,7 @@ type State = { resetKey: string | undefined; error: Error | null };
 
 /**
  * 通用错误边界（F3）：子树渲染出错时换成 fallback，并交给 reportError。
- * 根（main.tsx）、侧栏（Shell）、会话里的每条消息（Transcript）各套一层，一处坏了不连累其他部分。
+ * 根（main.tsx）、侧栏（Shell）、会话里的每条消息（Transcript）、页面里的一块（SectionBoundary，例如本体详情页的每个页签）各套一层，一处坏了不连累其他部分。
  */
 export class Boundary extends Component<Props, State> {
   state: State = { resetKey: this.props.resetKey, error: null };
@@ -99,6 +100,31 @@ export function MessageFallback({ raw }: { raw: string }) {
 export function MessageBoundary({ raw, children }: { raw: string; children: ReactNode }) {
   return (
     <Boundary source="message" resetKey={raw} fallback={() => <MessageFallback raw={raw} />}>
+      {children}
+    </Boundary>
+  );
+}
+
+/** 页面里的一块渲染不出来（例如本体某个页签遇到不规范的定义）：只换掉这一块，页头、页签与侧栏照常可用 */
+export function SectionFallback({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  return (
+    <div role="alert" data-section-error className="flex flex-col items-start gap-2 rounded-lg border border-border-soft bg-surface-2 px-4 py-3 text-ui text-ink-3">
+      <span className="flex items-center gap-2 text-ink-2">
+        <CircleAlert className="size-4 shrink-0" aria-hidden />
+        {BOUNDARY_TEXT.section.title}
+      </span>
+      {error.message && <span className="text-caption break-all">{error.message}</span>}
+      <Button variant="secondary" size="sm" onClick={onRetry}>
+        {BOUNDARY_TEXT.section.retry}
+      </Button>
+    </div>
+  );
+}
+
+/** 一块内容的错误边界；resetKey 变了（例如数据刷新了）自动重新试着渲染 */
+export function SectionBoundary({ source, resetKey, children }: { source: string; resetKey?: string; children: ReactNode }) {
+  return (
+    <Boundary source={source} resetKey={resetKey} fallback={(e, reset) => <SectionFallback error={e} onRetry={reset} />}>
       {children}
     </Boundary>
   );

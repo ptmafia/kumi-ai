@@ -61,6 +61,16 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["onto_quarantine", "fragment"],
   ["onto_consents", "scope"],
   ["onto_consents", "text"],
+  ["billing_subscriptions", "price"],
+  ["billing_subscriptions", "overrides"],
+  ["billing_subscriptions", "scheduled"],
+  ["billing_subscriptions", "previous"],
+  ["billing_subscriptions", "paymentMethod"],
+  ["billing_subscriptions", "billingDetails"],
+  ["credit_balances", "notified"],
+  ["billing_invoices", "lines"],
+  ["billing_invoices", "applies"],
+  ["billing_invoices", "taxInvoice"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -282,7 +292,36 @@ export type OntoConsentRow = { id: string; workspaceId: string; version: number;
 export type OntoSuppressionRow = { id: string; workspaceId: string; namespace: string; value: string; createdAt: number; createdBy: string };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number };
+/**
+ * 计费（迁移 1758000050000-Billing，设计 docs/superpowers/specs/2026-10-11-billing-design.md 第 10 节）。
+ * 积分列（credit_* 的数值列、usage_events.credits、runs.credits）是毫积分；costMicros 是微美元；账单金额是最小货币单位。全是整数。
+ * JSON 列（price / overrides / scheduled / previous / paymentMethod / billingDetails / notified / lines / applies / taxInvoice）存字符串。
+ */
+export type BillingSubscriptionRow = {
+  id: string; workspaceId: string; plan: string; planVersion: string; status: string; interval: string; currency: string; region: string; seats: number;
+  price: string | null; overrides: string | null; periodStart: number; periodEnd: number | null; trialEndsAt: number | null; cancelAt: number | null;
+  scheduled: string | null; previous: string | null; channel: string; customerRef: string | null; subscriptionRef: string | null;
+  paymentMethod: string | null; billingDetails: string | null; pastDueSince: number | null; freeMailTrial: number; createdAt: number; updatedAt: number;
+};
+export type CreditBalanceRow = {
+  workspaceId: string; periodStart: number; periodEnd: number; monthly: number; included: number; purchased: number; overdraftLimit: number; usedThisPeriod: number;
+  notified: string; pausedAt: number | null; pausedReason: string | null; version: number; updatedAt: number;
+};
+export type CreditGrantRow = { id: string; workspaceId: string; kind: string; amount: number; remaining: number; expiresAt: number | null; invoiceId: string | null; reason: string | null; by: string | null; createdAt: number };
+export type CreditLedgerRow = { id: string; workspaceId: string; at: number; delta: number; bucket: string; reason: string; grantId: string | null; usageEventId: string | null; by: string | null; note: string | null; balanceAfter: number };
+export type UsageEventRow = {
+  id: string; workspaceId: string; at: number; userId: string; source: string; sourceRef: string | null; runId: string | null; agentId: string | null; kind: string;
+  providerId: string | null; model: string | null; managed: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
+  minutes: number; costMicros: number; credits: number;
+};
+export type ModelPriceRow = { id: string; model: string; tier: string; input: number; cacheRead: number; cacheWrite: number; output: number; effectiveFrom: number; createdAt: number };
+export type BillingInvoiceRow = {
+  id: string; workspaceId: string; number: string; kind: string; channel: string; status: string; currency: string; subtotal: number; tax: number; total: number;
+  lines: string; applies: string; reference: string | null; dueAt: number | null; paidAt: number | null; channelRef: string | null; hostedUrl: string | null;
+  taxInvoice: string | null; note: string | null; createdBy: string; createdAt: number; updatedAt: number;
+};
+export type TrialClaimRow = { key: string; workspaceId: string; userId: string; at: number };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 /** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
@@ -401,6 +440,14 @@ export let OntoSyncRuns: EntitySchema<OntoSyncRunRow>;
 export let OntoQuarantine: EntitySchema<OntoQuarantineRow>;
 export let OntoConsents: EntitySchema<OntoConsentRow>;
 export let OntoSuppressions: EntitySchema<OntoSuppressionRow>;
+export let BillingSubscriptions: EntitySchema<BillingSubscriptionRow>;
+export let CreditBalances: EntitySchema<CreditBalanceRow>;
+export let CreditGrants: EntitySchema<CreditGrantRow>;
+export let CreditLedger: EntitySchema<CreditLedgerRow>;
+export let UsageEvents: EntitySchema<UsageEventRow>;
+export let ModelPrices: EntitySchema<ModelPriceRow>;
+export let BillingInvoices: EntitySchema<BillingInvoiceRow>;
+export let TrialClaims: EntitySchema<TrialClaimRow>;
 export let Sessions: EntitySchema<SessionRow>;
 export let Runs: EntitySchema<RunRow>;
 export let Messages: EntitySchema<MessageRow>;
@@ -1186,6 +1233,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       waitedMs: int({ nullable: false, default: 0 }),
       // 运行保护摘要（server/engine/loop-guard.ts 的 summarizeGuard，JSON）：重复调用、复用结果、提醒收尾、收尾轮
       guard: text({ nullable: true }),
+      // 计费（迁移 1758000050000-Billing）：缓存读 / 写 tokens、这次运行扣的毫积分（只算 Kumi 模型与平台托管沙箱）
+      cacheReadTokens: int({ nullable: false, default: 0 }),
+      cacheWriteTokens: int({ nullable: false, default: 0 }),
+      credits: ms({ nullable: false, default: 0 }),
     },
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
@@ -1553,6 +1604,187 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_invites_workspace_email", columns: ["workspaceId", "email"] }],
   });
 
+  // 计费（迁移 1758000050000-Billing）。I64 = ms()（bigint + 转回 number 的 transformer）：毫积分、微美元、最小货币单位与毫秒时间戳都是整数
+  const vc = (length: number, nullable = false) => key({ nullable, length });
+  const i64 = (o: Partial<EntitySchemaColumnOptions> = {}) => ms({ nullable: false, ...o });
+  BillingSubscriptions = new EntitySchema<BillingSubscriptionRow>({
+    name: "billing_subscriptions",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: vc(64),
+      plan: vc(32),
+      planVersion: vc(16),
+      status: vc(16),
+      interval: vc(8),
+      currency: vc(3),
+      region: vc(8),
+      seats: int({ nullable: false, default: 0 }),
+      price: big({ nullable: true }),
+      overrides: big({ nullable: true }),
+      periodStart: ms({ nullable: false }),
+      periodEnd: ms({ nullable: true }),
+      trialEndsAt: ms({ nullable: true }),
+      cancelAt: ms({ nullable: true }),
+      scheduled: big({ nullable: true }),
+      previous: big({ nullable: true }),
+      channel: vc(16),
+      customerRef: vc(64, true),
+      subscriptionRef: vc(64, true),
+      paymentMethod: big({ nullable: true }),
+      billingDetails: big({ nullable: true }),
+      pastDueSince: ms({ nullable: true }),
+      freeMailTrial: int({ nullable: false, default: 0 }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_billing_subscriptions_ws", columns: ["workspaceId"], unique: true },
+      // 全局（例外）：billingTick 按状态与到期时间扫；webhook 按 Stripe 订阅 id 查
+      { name: "idx_billing_subscriptions_status", columns: ["status", "periodEnd"] },
+      { name: "idx_billing_subscriptions_ref", columns: ["subscriptionRef"] },
+    ],
+  });
+  CreditBalances = new EntitySchema<CreditBalanceRow>({
+    name: "credit_balances",
+    columns: {
+      workspaceId: key({ primary: true, length: 64 }),
+      periodStart: ms({ nullable: false }),
+      periodEnd: ms({ nullable: false }),
+      monthly: i64({ default: 0 }),
+      included: i64({ default: 0 }),
+      purchased: i64({ default: 0 }),
+      overdraftLimit: i64({ default: 0 }),
+      usedThisPeriod: i64({ default: 0 }),
+      notified: big({ nullable: false }),
+      pausedAt: ms({ nullable: true }),
+      pausedReason: vc(16, true),
+      version: int({ nullable: false, default: 0 }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
+  CreditGrants = new EntitySchema<CreditGrantRow>({
+    name: "credit_grants",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: vc(64),
+      kind: vc(16),
+      amount: i64(),
+      remaining: i64(),
+      expiresAt: ms({ nullable: true }),
+      invoiceId: vc(64, true),
+      reason: vc(200, true),
+      by: vc(64, true),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_credit_grants_kind", columns: ["workspaceId", "kind", "expiresAt"] }],
+  });
+  CreditLedger = new EntitySchema<CreditLedgerRow>({
+    name: "credit_ledger",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: vc(64),
+      at: ms({ nullable: false }),
+      delta: i64(),
+      bucket: vc(16),
+      reason: vc(24),
+      grantId: vc(64, true),
+      usageEventId: vc(64, true),
+      by: vc(64, true),
+      note: vc(200, true),
+      balanceAfter: i64(),
+    },
+    indices: [{ name: "idx_credit_ledger_at", columns: ["workspaceId", "at"] }],
+  });
+  UsageEvents = new EntitySchema<UsageEventRow>({
+    name: "usage_events",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: vc(64),
+      at: ms({ nullable: false }),
+      userId: vc(64),
+      source: vc(16),
+      sourceRef: vc(64, true),
+      runId: vc(64, true),
+      agentId: vc(64, true),
+      kind: vc(16),
+      providerId: vc(64, true),
+      model: vc(120, true),
+      managed: int({ nullable: false, default: 0 }),
+      inputTokens: int({ nullable: false, default: 0 }),
+      cacheReadTokens: int({ nullable: false, default: 0 }),
+      cacheWriteTokens: int({ nullable: false, default: 0 }),
+      outputTokens: int({ nullable: false, default: 0 }),
+      minutes: int({ nullable: false, default: 0 }),
+      costMicros: i64({ default: 0 }),
+      credits: i64({ default: 0 }),
+    },
+    indices: [
+      { name: "idx_usage_events_at", columns: ["workspaceId", "at"] },
+      { name: "idx_usage_events_user", columns: ["workspaceId", "userId", "at"] },
+      { name: "idx_usage_events_source", columns: ["workspaceId", "source", "at"] },
+      { name: "idx_usage_events_run", columns: ["workspaceId", "runId"] },
+    ],
+  });
+  ModelPrices = new EntitySchema<ModelPriceRow>({
+    name: "model_prices",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      model: vc(120),
+      tier: vc(16),
+      input: i64(),
+      cacheRead: i64(),
+      cacheWrite: i64(),
+      output: i64(),
+      effectiveFrom: ms({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    // 全局表（例外）
+    indices: [{ name: "uq_model_prices_effective", columns: ["model", "effectiveFrom"], unique: true }],
+  });
+  BillingInvoices = new EntitySchema<BillingInvoiceRow>({
+    name: "billing_invoices",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: vc(64),
+      number: vc(32),
+      kind: vc(16),
+      channel: vc(16),
+      status: vc(16),
+      currency: vc(3),
+      subtotal: i64(),
+      tax: i64({ default: 0 }),
+      total: i64(),
+      lines: big({ nullable: false }),
+      applies: big({ nullable: false }),
+      reference: vc(32, true),
+      dueAt: ms({ nullable: true }),
+      paidAt: ms({ nullable: true }),
+      channelRef: vc(120, true),
+      hostedUrl: text({ nullable: true }),
+      taxInvoice: big({ nullable: true }),
+      note: vc(200, true),
+      createdBy: vc(64),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      // 编号全局唯一（例外）；到期扫描、Stripe 回调按渠道 id 查也是全局
+      { name: "uq_billing_invoices_number", columns: ["number"], unique: true },
+      { name: "idx_billing_invoices_created", columns: ["workspaceId", "createdAt"] },
+      { name: "idx_billing_invoices_due", columns: ["status", "dueAt"] },
+      { name: "idx_billing_invoices_channel_ref", columns: ["channelRef"] },
+    ],
+  });
+  TrialClaims = new EntitySchema<TrialClaimRow>({
+    name: "trial_claims",
+    columns: {
+      key: key({ primary: true, length: 255 }),
+      workspaceId: vc(64),
+      userId: vc(64),
+      at: ms({ nullable: false }),
+    },
+  });
+
   SystemMeta = new EntitySchema<SystemMetaRow>({
     name: "system_meta",
     columns: {
@@ -1568,5 +1800,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
-    OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions];
+    OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
+    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims];
 }

@@ -16,7 +16,7 @@ test("三方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 71 张表", () => {
+test("共 79 张表", () => {
   // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）；Phase 10 新增 run_commands（17 → 18）、
   // session_meta / session_commits（18 → 20）；应用即扩展的 app_installs / app_data（20 → 22）；应用商店 store_listings（22 → 23）；应用令牌 app_tokens（23 → 24）；
   // 会话沙箱 session_sandboxes、发布锁 publish_locks（24 → 26）；成员邀请 invites（26 → 27）；系统键值 system_meta（27 → 28）；
@@ -32,7 +32,8 @@ test("共 71 张表", () => {
   // 运行状态（2026-10-09）：每人每个会话的已读点 session_reads（57 → 58）
   // 本体（2026-10-10）：asset_ontologies、onto_versions、onto_objects、onto_links、onto_extensions、onto_object_versions、onto_violations，
   // 与 P1 预留的 onto_identities、onto_sync_states、onto_sync_runs、onto_quarantine、onto_consents、onto_suppressions（58 → 71）
-  assert.equal(buildEntities("better-sqlite3").length, 71);
+  // 计费（2026-10-11）：billing_subscriptions、credit_balances、credit_grants、credit_ledger、usage_events、model_prices、billing_invoices、trial_claims（71 → 79）
+  assert.equal(buildEntities("better-sqlite3").length, 79);
 });
 
 test("大 JSON 列在 mysql 上是 longtext，其余方言是 text", () => {

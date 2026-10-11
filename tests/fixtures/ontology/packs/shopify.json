@@ -1,0 +1,67 @@
+{
+  "_note": "Shopify Admin GraphQL 2026-10 的录制样本（脱敏改写）：金额是字符串；UnsignedInt64（numberOfOrders）是字符串；游客订单 customer 为 null；没有访问记录时 customerJourneySummary 的 lastVisit 为 null。",
+  "shopify_shop": [
+    { "data": { "shop": { "id": "gid://shopify/Shop/1", "name": "Kumi Store", "myshopifyDomain": "kumi-store.myshopify.com", "ianaTimezone": "Asia/Tokyo", "currencyCode": "JPY" } } }
+  ],
+  "shopify_orders": [
+    {
+      "data": {
+        "orders": {
+          "nodes": [
+            {
+              "id": "gid://shopify/Order/5001", "legacyResourceId": "5001", "name": "#1001", "createdAt": "2026-11-01T15:30:00Z", "processedAt": "2026-11-01T15:30:00Z", "updatedAt": "2026-11-02T01:00:00Z",
+              "test": false, "cancelledAt": null, "currencyCode": "JPY", "presentmentCurrencyCode": "JPY", "sourceName": "web", "email": "hanako@example.com",
+              "totalPriceSet": { "shopMoney": { "amount": "12800.0", "currencyCode": "JPY" } },
+              "currentTotalPriceSet": { "shopMoney": { "amount": "12800.0", "currencyCode": "JPY" } },
+              "subtotalPriceSet": { "shopMoney": { "amount": "12000.0", "currencyCode": "JPY" } },
+              "totalTaxSet": { "shopMoney": { "amount": "1163.0", "currencyCode": "JPY" } },
+              "totalShippingPriceSet": { "shopMoney": { "amount": "1800.0", "currencyCode": "JPY" } },
+              "totalDiscountsSet": { "shopMoney": { "amount": "1000.0", "currencyCode": "JPY" } },
+              "totalRefundedSet": { "shopMoney": { "amount": "0.0", "currencyCode": "JPY" } },
+              "customer": { "id": "gid://shopify/Customer/701" },
+              "customerJourneySummary": { "ready": true, "customerOrderIndex": 1, "daysToConversion": 0, "firstVisit": null, "lastVisit": { "source": "facebook", "landingPage": "https://kumi-store.example/?utm_source=facebook", "occurredAt": "2026-11-01T15:00:00Z", "utmParameters": { "source": "facebook", "medium": "paid_social", "campaign": "双11 拉新", "content": null, "term": null } } }
+            }
+          ],
+          "pageInfo": { "hasNextPage": true, "endCursor": "eyJsYXN0X2lkIjo1MDAxfQ" }
+        }
+      }
+    },
+    {
+      "data": {
+        "orders": {
+          "nodes": [
+            {
+              "id": "gid://shopify/Order/5002", "legacyResourceId": "5002", "name": "#1002", "createdAt": "2026-11-02T03:10:00Z", "processedAt": "2026-11-02T03:10:00Z", "updatedAt": "2026-11-03T00:00:00Z",
+              "test": true, "cancelledAt": "2026-11-03T00:00:00Z", "currencyCode": "JPY", "presentmentCurrencyCode": "USD", "sourceName": "pos", "email": null,
+              "totalPriceSet": { "shopMoney": { "amount": "5400.0", "currencyCode": "JPY" } },
+              "currentTotalPriceSet": { "shopMoney": { "amount": "0.0", "currencyCode": "JPY" } },
+              "subtotalPriceSet": { "shopMoney": { "amount": "5000.0", "currencyCode": "JPY" } },
+              "totalTaxSet": { "shopMoney": { "amount": "400.0", "currencyCode": "JPY" } },
+              "totalShippingPriceSet": { "shopMoney": { "amount": "0.0", "currencyCode": "JPY" } },
+              "totalDiscountsSet": { "shopMoney": { "amount": "0.0", "currencyCode": "JPY" } },
+              "totalRefundedSet": { "shopMoney": { "amount": "5400.0", "currencyCode": "JPY" } },
+              "customer": null,
+              "customerJourneySummary": null
+            }
+          ],
+          "pageInfo": { "hasNextPage": false, "endCursor": "eyJsYXN0X2lkIjo1MDAyfQ" }
+        }
+      }
+    },
+    { "data": { "orders": { "nodes": [], "pageInfo": { "hasNextPage": false, "endCursor": null } } } }
+  ],
+  "shopify_customers": [
+    {
+      "data": {
+        "customers": {
+          "nodes": [
+            { "id": "gid://shopify/Customer/701", "legacyResourceId": "701", "createdAt": "2026-11-01T15:29:00Z", "updatedAt": "2026-11-20T00:00:00Z", "state": "ENABLED", "numberOfOrders": "3", "amountSpent": { "amount": "38400.0", "currencyCode": "JPY" }, "defaultEmailAddress": { "emailAddress": "hanako@example.com" } },
+            { "id": "gid://shopify/Customer/702", "legacyResourceId": "702", "createdAt": "2026-11-05T09:00:00Z", "updatedAt": "2026-11-05T09:00:00Z", "state": "DISABLED", "numberOfOrders": "0", "amountSpent": { "amount": "0.0", "currencyCode": "JPY" }, "defaultEmailAddress": null }
+          ],
+          "pageInfo": { "hasNextPage": false, "endCursor": "eyJsYXN0X2lkIjo3MDJ9" }
+        }
+      }
+    },
+    { "data": { "customers": { "nodes": [], "pageInfo": { "hasNextPage": false, "endCursor": null } } } }
+  ]
+}

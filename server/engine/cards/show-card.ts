@@ -5,13 +5,13 @@ import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
 import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
-import { CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
+import { SHOW_CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
 import { warningText } from "../../../shared/channel-rules.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
 import { isReviewableCard } from "../../../shared/reviews.ts";
 import { onRunFinished } from "../run-hooks";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
-import { cardMetricConsistency } from "../../../shared/ontology/metric-consistency.ts";
+import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 
@@ -22,7 +22,7 @@ const shown = new Map<string, number>();
 onRunFinished((e) => void shown.delete(e.runId));
 
 const params = Type.Object({
-  type: Type.Union(CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
+  type: Type.Union(SHOW_CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
   title: Type.String({ maxLength: 80, description: "卡片标题" }),
   subtitle: Type.Optional(Type.String({ maxLength: 160, description: "副标题，例如时间范围「10/1–10/7 · 对比上周」" })),
   data: Type.Record(Type.String(), Type.Unknown(), { description: "按 type 的结构，见工具说明" }),
@@ -98,7 +98,14 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
           if (toolContext.ontology) {
             const mc = cardMetricConsistency(spec, lookup, metricVocab(toolContext.ontology));
             if (mc.labeled) out.verification.metricConsistency = { labeled: mc.labeled, consistent: mc.consistent };
-            for (const s of out.card.sources) if (mc.platformSteps.includes(s.stepId) && !s.metric) s.platformReported = true;
+            // 「平台口径」按出处：数字来自平台自报的属性或集成动作的原始结果才标，不看标签里有没有指标名（M2-9 验收）
+            const rt = toolContext.ontology;
+            const isPlatform = platformFieldsOf(
+              [...rt.metrics.values()].map((m) => ({ ...m.def, name: m.name })),
+              [...rt.measures.values()].map((m) => ({ ...m, name: m.fullName })),
+            );
+            const platformSteps = platformReportedSteps(spec, lookup, isPlatform);
+            for (const s of out.card.sources) if (platformSteps.includes(s.stepId) && !s.metric) s.platformReported = true;
           }
           span.setAttributes({ status: out.verification.status, checked: out.verification.checked, unverified: out.verification.unverified.length, invalidSources: out.verification.invalidSources.length });
           return out;

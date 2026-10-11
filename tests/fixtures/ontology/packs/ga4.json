@@ -1,0 +1,36 @@
+{
+  "_note": "GA4 Data API v1beta runReport 的录制样本（脱敏改写）：值都是字符串、按请求里的维度 / 指标顺序；没有行时没有 rows 键；(not set) 是正常取值。",
+  "ga4_sessions": [
+    {
+      "dimensionHeaders": [{ "name": "date" }, { "name": "sessionSourceMedium" }, { "name": "sessionCampaignName" }],
+      "metricHeaders": [{ "name": "sessions", "type": "TYPE_INTEGER" }, { "name": "engagedSessions", "type": "TYPE_INTEGER" }, { "name": "keyEvents", "type": "TYPE_FLOAT" }],
+      "rows": [
+        { "dimensionValues": [{ "value": "20261101" }, { "value": "google / cpc" }, { "value": "双11 Search" }], "metricValues": [{ "value": "1200" }, { "value": "800" }, { "value": "36" }] },
+        { "dimensionValues": [{ "value": "20261101" }, { "value": "(direct) / (none)" }, { "value": "(not set)" }], "metricValues": [{ "value": "300" }, { "value": "120" }, { "value": "4.5" }] }
+      ],
+      "rowCount": 3,
+      "metadata": { "currencyCode": "JPY", "timeZone": "Asia/Tokyo", "subjectToThresholding": true }
+    },
+    {
+      "dimensionHeaders": [{ "name": "date" }, { "name": "sessionSourceMedium" }, { "name": "sessionCampaignName" }],
+      "metricHeaders": [{ "name": "sessions", "type": "TYPE_INTEGER" }, { "name": "engagedSessions", "type": "TYPE_INTEGER" }, { "name": "keyEvents", "type": "TYPE_FLOAT" }],
+      "rows": [{ "dimensionValues": [{ "value": "20261102" }, { "value": "facebook / paid_social" }, { "value": "双11 拉新" }], "metricValues": [{ "value": "450" }, { "value": "200" }, { "value": "9" }] }],
+      "rowCount": 3,
+      "metadata": { "currencyCode": "JPY", "timeZone": "Asia/Tokyo" }
+    },
+    { "dimensionHeaders": [{ "name": "date" }], "metricHeaders": [{ "name": "sessions", "type": "TYPE_INTEGER" }], "rowCount": 0, "metadata": { "currencyCode": "JPY", "timeZone": "Asia/Tokyo" } }
+  ],
+  "ga4_landing_pages": [
+    {
+      "dimensionHeaders": [{ "name": "date" }, { "name": "landingPage" }],
+      "metricHeaders": [{ "name": "sessions", "type": "TYPE_INTEGER" }, { "name": "engagedSessions", "type": "TYPE_INTEGER" }, { "name": "keyEvents", "type": "TYPE_FLOAT" }],
+      "rows": [
+        { "dimensionValues": [{ "value": "20261101" }, { "value": "/products/kumi-tee" }], "metricValues": [{ "value": "640" }, { "value": "400" }, { "value": "21" }] },
+        { "dimensionValues": [{ "value": "20261101" }, { "value": "(not set)" }], "metricValues": [{ "value": "12" }, { "value": "0" }, { "value": "0" }] }
+      ],
+      "rowCount": 2,
+      "metadata": { "currencyCode": "JPY", "timeZone": "Asia/Tokyo" }
+    },
+    { "dimensionHeaders": [{ "name": "date" }, { "name": "landingPage" }], "metricHeaders": [{ "name": "sessions", "type": "TYPE_INTEGER" }], "rowCount": 0 }
+  ]
+}

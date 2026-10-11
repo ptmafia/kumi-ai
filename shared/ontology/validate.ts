@@ -33,6 +33,8 @@ export type ValidateOptions = {
   core?: OntologyDef | null;
   /** 表达式检查（传 expr.ts 的 lintExpr） */
   checkExpr?: ExprCheck;
+  /** 所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）：有同意的不再拒绝 */
+  piiConsented?: (type: string, property: string) => boolean;
 };
 
 const DATE_TYPES = new Set(["date", "datetime"]);
@@ -127,8 +129,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     }
     if (t.origin === "native")
       for (const p of t.properties)
-        if (!p.retired && (p.pii === "contact" || p.pii === "personal"))
-          add("native_pii", `${p0}.properties.${p.name}`, msg("同步与存储同意还没开放，人工维护的类型「{type}」先不能有个人信息属性「{name}」"), { type: t.name, name: p.name });
+        if (!p.retired && (p.pii === "contact" || p.pii === "personal") && !opts.piiConsented?.(t.name, p.name))
+          add("native_pii", `${p0}.properties.${p.name}`, msg("人工维护的类型「{type}」有个人信息属性「{name}」：要工作空间所有者先同意保存"), { type: t.name, name: p.name });
     const ids = new Set<string>();
     for (const s of t.sources ?? []) {
       const sp = `${p0}.sources.${s.id}`;

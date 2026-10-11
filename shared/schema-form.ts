@@ -6,7 +6,11 @@
 // 错误文案用 msg() 写源文案，调用方按语言翻译（前端 t()，服务端 translate()）。
 import { msg } from "./i18n/index.ts";
 
-export type FormOption = { const: string; title?: string; "x-kumi-image"?: string };
+/**
+ * 选项。选择题扩展（计划 M2-6，设计 §3.5）：description 是选项下方的一行说明（放用他们自己的数据算出的数字，≤ 300 字）；
+ * x-kumi-recommended 标推荐项（单选最多一个，且必须同时是 default；多选的推荐项就是 default 那一组）。
+ */
+export type FormOption = { const: string; title?: string; description?: string; "x-kumi-image"?: string; "x-kumi-recommended"?: true };
 type Common = { title?: string; description?: string };
 export type StringField = Common & {
   type: "string";
@@ -18,6 +22,8 @@ export type StringField = Common & {
   enum?: string[];
   oneOf?: FormOption[];
   "x-kumi-widget"?: "textarea" | "choice";
+  /** 推荐理由（「和你上传的周报一致」），显示在推荐项旁边 */
+  "x-kumi-reason"?: string;
 };
 export type NumberField = Common & {
   type: "number" | "integer";
@@ -37,9 +43,21 @@ export type ArrayField = Common & {
   minItems?: number;
   maxItems?: number;
   uniqueItems?: boolean;
+  "x-kumi-reason"?: string;
 };
 export type FormField = StringField | NumberField | BooleanField | ArrayField;
-export type FormSchema = { type: "object"; title?: string; description?: string; properties: Record<string, FormField>; required?: string[]; "x-kumi-order"?: string[] };
+export type FormSchema = {
+  type: "object";
+  title?: string;
+  description?: string;
+  properties: Record<string, FormField>;
+  required?: string[];
+  "x-kumi-order"?: string[];
+  /** 表单底部给「全部按推荐」（填入全部推荐值并提交） */
+  "x-kumi-accept-recommended"?: true;
+  /** 本体构建的第几步（1–11，设计 §3.4）：第 1 步定范围的问题可以没有数字、可以有一个可选的开放题 */
+  "x-kumi-step"?: number;
+};
 
 /** 表单里的值：数字字段在输入过程中可以是文字（"1."），提交时由 coerceFormValues 转成数字 */
 export type FormValue = string | number | boolean | string[] | undefined;
@@ -49,16 +67,21 @@ export type FormError = { message: string; params?: Record<string, string | numb
 
 export const FORM_SCHEMA_MAX_BYTES = 8 * 1024;
 export const FORM_MAX_FIELDS = 12;
+export const OPTION_DESCRIPTION_MAX = 300;
+export const REASON_MAX = 200;
+/** 回答里记「先按推荐，之后再看」的题（字段名不能以 x-kumi- 开头，所以不会和字段冲突） */
+export const PENDING_KEY = "x-kumi-pending";
 
 const COMMON_KEYS = ["type", "title", "description", "default"];
 const KEYS: Record<FormField["type"], string[]> = {
-  string: [...COMMON_KEYS, "minLength", "maxLength", "pattern", "format", "enum", "oneOf", "x-kumi-widget"],
+  string: [...COMMON_KEYS, "minLength", "maxLength", "pattern", "format", "enum", "oneOf", "x-kumi-widget", "x-kumi-reason"],
   number: [...COMMON_KEYS, "minimum", "maximum", "multipleOf", "x-kumi-unit", "x-kumi-widget"],
   integer: [...COMMON_KEYS, "minimum", "maximum", "multipleOf", "x-kumi-unit", "x-kumi-widget"],
   boolean: COMMON_KEYS,
-  array: [...COMMON_KEYS, "items", "minItems", "maxItems", "uniqueItems"],
+  array: [...COMMON_KEYS, "items", "minItems", "maxItems", "uniqueItems", "x-kumi-reason"],
 };
-const TOP_KEYS = ["type", "title", "description", "properties", "required", "x-kumi-order", "$schema"];
+const TOP_KEYS = ["type", "title", "description", "properties", "required", "x-kumi-order", "x-kumi-accept-recommended", "x-kumi-step", "$schema"];
+const OPTION_KEYS = ["const", "title", "description", "x-kumi-image", "x-kumi-recommended"];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -66,7 +89,20 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 
 function badOptions(v: unknown): boolean {
   if (v === undefined) return false;
-  return !Array.isArray(v) || !v.length || v.length > 50 || v.some((o) => !isObj(o) || typeof o.const !== "string" || (o.title !== undefined && !str(o.title, 200)) || Object.keys(o).some((k) => !["const", "title", "x-kumi-image"].includes(k)));
+  return (
+    !Array.isArray(v) ||
+    !v.length ||
+    v.length > 50 ||
+    v.some(
+      (o) =>
+        !isObj(o) ||
+        typeof o.const !== "string" ||
+        (o.title !== undefined && !str(o.title, 200)) ||
+        (o.description !== undefined && !str(o.description, OPTION_DESCRIPTION_MAX)) ||
+        (o["x-kumi-recommended"] !== undefined && o["x-kumi-recommended"] !== true) ||
+        Object.keys(o).some((k) => !OPTION_KEYS.includes(k)),
+    )
+  );
 }
 const badEnum = (v: unknown) => v !== undefined && (!Array.isArray(v) || !v.length || v.length > 50 || v.some((x) => typeof x !== "string"));
 
@@ -95,13 +131,17 @@ export function normalizeFormSchema(raw: unknown): { ok: true; schema: FormSchem
   const entries = Object.entries(raw.properties);
   if (!entries.length) return fail(msg("表单至少要有一个字段"));
   if (entries.length > FORM_MAX_FIELDS) return fail(msg("表单最多 {n} 个字段"), { n: FORM_MAX_FIELDS });
+  const step = raw["x-kumi-step"];
+  if (step !== undefined && (typeof step !== "number" || !Number.isInteger(step) || step < 1 || step > 11)) return fail(msg("表单的步骤要是 1–11 的整数"));
+  if (raw["x-kumi-accept-recommended"] !== undefined && raw["x-kumi-accept-recommended"] !== true) return fail(msg("表单不支持「{key}」"), { key: "x-kumi-accept-recommended" });
   const properties: Record<string, FormField> = {};
   for (const [key, f] of entries) {
-    if (!/^[A-Za-z0-9_\-.\u0080-￿]{1,64}$/.test(key)) return fail(msg("字段名「{key}」不合法"), { key });
+    if (!/^[A-Za-z0-9_\-.\u0080-￿]{1,64}$/.test(key) || key.startsWith("x-kumi-")) return fail(msg("字段名「{key}」不合法"), { key });
     if (!isObj(f) || typeof f.type !== "string" || !(f.type in KEYS)) return fail(msg("字段「{key}」的类型不支持"), { key });
     const type = f.type as FormField["type"];
     for (const k of Object.keys(f)) if (!KEYS[type].includes(k)) return fail(msg("字段「{key}」不支持「{kw}」"), { key, kw: k });
     if ((f.title !== undefined && !str(f.title, 200)) || (f.description !== undefined && !str(f.description, 1000))) return fail(msg("字段「{key}」的标题或说明太长"), { key });
+    if (f["x-kumi-reason"] !== undefined && !str(f["x-kumi-reason"], REASON_MAX)) return fail(msg("字段「{key}」的推荐理由太长（最多 {n} 个字）"), { key, n: REASON_MAX });
     if (type === "string") {
       if (badEnum(f.enum) || badOptions(f.oneOf)) return fail(msg("字段「{key}」的选项不对"), { key });
       if (f.format !== undefined && !["date", "date-time", "email", "uri"].includes(String(f.format))) return fail(msg("字段「{key}」的格式不支持"), { key });
@@ -126,6 +166,8 @@ export function normalizeFormSchema(raw: unknown): { ok: true; schema: FormSchem
         return fail(msg("字段「{key}」的多选只支持一组文字选项"), { key });
       if (f.default !== undefined && (!Array.isArray(f.default) || f.default.some((x) => typeof x !== "string"))) return fail(msg("字段「{key}」的默认值类型不对"), { key });
     }
+    const rec = recommendedProblem(f as FormField);
+    if (rec) return fail(rec, { key });
     properties[key] = f as FormField;
   }
   const order = Array.isArray(raw["x-kumi-order"]) ? (raw["x-kumi-order"] as unknown[]).filter((k): k is string => typeof k === "string" && k in properties) : [];
@@ -140,8 +182,66 @@ export function normalizeFormSchema(raw: unknown): { ok: true; schema: FormSchem
       properties: Object.fromEntries(keys.map((k) => [k, properties[k]])),
       ...(required.length ? { required } : {}),
       ...(order.length ? { "x-kumi-order": order } : {}),
+      ...(raw["x-kumi-accept-recommended"] === true ? { "x-kumi-accept-recommended": true as const } : {}),
+      ...(typeof step === "number" ? { "x-kumi-step": step } : {}),
     },
   };
+}
+
+/** 推荐项不合规时的原因（源文案，参数 key）：单选最多一个且要同时是 default；多选的推荐项就是 default 那一组 */
+function recommendedProblem(f: FormField): string | null {
+  const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
+  const rec = (opts ?? []).filter((o) => o["x-kumi-recommended"] === true).map((o) => o.const);
+  if (!rec.length) return null;
+  if (f.type === "string") {
+    if (rec.length > 1) return msg("字段「{key}」最多一个推荐项");
+    if (f.default !== rec[0]) return msg("字段「{key}」的推荐项要同时是默认值（default）");
+    return null;
+  }
+  const def = f.type === "array" && Array.isArray(f.default) ? f.default : [];
+  if (def.length !== rec.length || rec.some((x) => !def.includes(x))) return msg("字段「{key}」的推荐项要同时是默认值（default）");
+  return null;
+}
+
+/** 一题的推荐值：单选是那一项，多选是推荐的那一组；没有推荐项时 undefined */
+export function recommendedOf(f: FormField): string | string[] | undefined {
+  const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
+  const rec = (opts ?? []).filter((o) => o["x-kumi-recommended"] === true).map((o) => o.const);
+  if (!rec.length) return undefined;
+  return f.type === "array" ? rec : rec[0];
+}
+
+/** 全部按推荐：每个有推荐项的题填推荐值（其余不动） */
+export function recommendedValues(schema: FormSchema): FormValues {
+  const out: FormValues = {};
+  for (const key of formFieldKeys(schema)) {
+    const r = recommendedOf(schema.properties[key]);
+    if (r !== undefined) out[key] = Array.isArray(r) ? [...r] : r;
+  }
+  return out;
+}
+
+/**
+ * 存回答：标了「先按推荐，之后再看」的题，值换成推荐值，题名记进 PENDING_KEY（只认有推荐项的题）。
+ * 没有待定的题时原样返回。
+ */
+export function withPending(schema: FormSchema, values: FormValues, pending: string[] | undefined): Record<string, FormValue | string[]> {
+  const keys = [...new Set(pending ?? [])].filter((k) => k in schema.properties && recommendedOf(schema.properties[k]) !== undefined);
+  if (!keys.length) return { ...values };
+  const out: Record<string, FormValue | string[]> = { ...values };
+  for (const k of keys) {
+    const r = recommendedOf(schema.properties[k])!;
+    out[k] = Array.isArray(r) ? [...r] : r;
+  }
+  out[PENDING_KEY] = keys;
+  return out;
+}
+
+/** 读回答：把待定的题名拆出来 */
+export function splitPending(stored: Record<string, unknown>): { values: FormValues; pending: string[] } {
+  const { [PENDING_KEY]: raw, ...values } = stored;
+  const pending = Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [];
+  return { values: values as FormValues, pending };
 }
 
 /**

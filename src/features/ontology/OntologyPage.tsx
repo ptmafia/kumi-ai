@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, Network, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { Bot, ChevronRight, Network, Plus, RotateCcw, Sparkles, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -14,12 +14,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
-import { loadOntology, loadOverview } from "./api";
+import { loadOntology, loadOverview, openOntologyAssistant, openScratchAssistant } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
+import { useBenchmarkQuestions } from "./benchmark";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
 import { LoadFailed, SectionHead, StatusLine } from "./parts";
 import { NewScenarioDialog } from "./NewScenarioDialog";
-import { StartDialog } from "./StartDialog";
+import { TemplateDialog } from "./TemplateDialog";
 import { ONTOLOGY_TAB_HELP } from "./tabs";
 import type { OntologyDetail, OntologyOverview, OntologySummary, Person } from "./types";
 
@@ -55,6 +56,8 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
     loadOntology("core").then(setCoreDetail, () => setCoreDetail(null));
   }, [!!overview?.core, coreV, coreUpdated]); // eslint-disable-line react-hooks/exhaustive-deps
   const core = overview?.core ?? null;
+  /** 能回答的基准问题：「可以问的问题」优先列它们（计划 M2-6） */
+  const benchmarks = useBenchmarkQuestions(coreDetail ? "core" : null, (coreDetail?.data.v ?? 0) > 0);
   const coreEmpty = !!core && summaryStatus(core).key === "empty";
   const scenarios = overview ? filterScenarios(overview.scenarios, { q, mine: scope === "mine", userId: data.user.id }) : [];
   const hasScenarios = !!overview?.scenarios.length;
@@ -92,23 +95,41 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
               <>
                 {t("本体描述业务里有哪些东西、怎么连、怎么算、能做什么，以及它们的实际数据。绑定到 Agent 后，Agent 用同一套口径回答。")}
                 {!editable && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
+                {editable && <span className="mt-2 block">{t("业务没有合适的模板（达人营销、私域社群、线下门店……）也可以：在模板对话框里选「没有合适的模板」，或者让本体构建助手从零搭建。")}</span>}
               </>
             }
             action={
               editable ? (
-                <Button onClick={() => setStarting(true)} data-ontology-start>
-                  <Sparkles />
-                  {t("用营销起步模板开始")}
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button onClick={() => setStarting(true)} data-ontology-start>
+                    <Sparkles />
+                    {t("用营销起步模板开始")}
+                  </Button>
+                  <Button variant="secondary" onClick={() => void openOntologyAssistant(load)} data-ontology-assistant>
+                    <Bot />
+                    {t("让本体构建助手搭建")}
+                  </Button>
+                </div>
               ) : undefined
             }
           />
         ) : (
           <>
-            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} />}
+            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} benchmarks={benchmarks} />}
             <CoreCard core={core} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
-              <SectionHead title={t("场景")} description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")} />
+              <SectionHead
+                title={t("场景")}
+                description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")}
+                actions={
+                  editable ? (
+                    <Button size="sm" variant="ghost" onClick={() => void openScratchAssistant(load)} data-ontology-scratch>
+                      <Wand2 />
+                      {t("没有合适的模板？从零搭建")}
+                    </Button>
+                  ) : undefined
+                }
+              />
               {hasScenarios && (
                 <div className="flex flex-wrap items-center gap-3">
                   <SearchInput value={q} onChange={setQ} placeholder={t("搜索场景")} className="w-56 max-w-full" />
@@ -168,7 +189,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
         )}
       </div>
       {creating && <NewScenarioDialog onClose={() => setCreating(false)} onCreated={(id) => go({ name: "ontologyScene", id })} />}
-      {starting && <StartDialog onClose={() => setStarting(false)} onImported={() => go({ name: "ontologyCore", tab: "types" })} />}
+      {starting && <TemplateDialog onClose={() => setStarting(false)} onStarted={(r) => go("questions" in r ? { name: "ontologyCore" } : { name: "ontologyCore", tab: "types" })} />}
     </div>
   );
 }
@@ -197,6 +218,11 @@ function CoreCard({ core }: { core: OntologySummary }) {
             {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), COUNT.agentsUsing(core.agents)].join(" · ")}
           </span>
           {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开共享核心，检查后发布")}</span> : null}
+          {(core.pending ?? 0) > 0 && (
+            <span data-ontology-core-pending className="text-caption font-medium text-warn-fg">
+              {t("待处理 {n} 项：要人确认的修改或发现，打开共享核心处理", { n: core.pending ?? 0 })}
+            </span>
+          )}
         </span>
         <ChevronRight aria-hidden className="mt-2 size-4 shrink-0 text-ink-3" />
       </button>

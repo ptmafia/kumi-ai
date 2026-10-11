@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
-import { CircleCheck, CircleHelp, CircleSlash } from "lucide-react";
+import { CircleCheck, CircleHelp, CircleSlash, ListChecks } from "lucide-react";
 import { SchemaForm, coerceFormValues, defaultsOf, focusFirstError, validateFormValues, type FormError, type FormSchema, type FormValues } from "@/components/SchemaForm";
-import { formFieldKeys, optionsOf } from "../../../shared/schema-form";
+import { formFieldKeys, optionsOf, recommendedValues } from "../../../shared/schema-form";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusPill } from "@/components/StatusPill";
@@ -12,11 +12,13 @@ import { cn } from "@/lib/utils";
 /** ask_user 的问题（来自 input_required 事件，或刷新后来自工具结果的 details） */
 export type Question = { actionId?: string; title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; source?: string; from?: { kind: "mcp"; name: string } };
 /** 回答之后的状态（工具结果 details） */
-export type QuestionResult = { status: "answered" | "skipped" | "expired" | "unavailable"; values?: FormValues };
+export type QuestionResult = { status: "answered" | "skipped" | "expired" | "unavailable"; values?: FormValues; /** 「先按推荐，之后再看」的题 */ pending?: string[] };
+/** 回答：values；选择题里「先按推荐，之后再看」的题放 pending（计划 M2-6） */
+export type AnswerBody = { values: FormValues; pending?: string[] } | { skipped: true };
 export type AnswerOutcome = { ok: true } | { ok: false; fields?: Record<string, string>; message?: string };
 
-/** 回答的一行文字：「目标：转化；预算：80,000」（选项用它的标题，开关写是 / 否） */
-export function answerText(form: FormSchema, values: FormValues): string {
+/** 回答的一行文字：「目标：转化；预算：80,000」（选项用它的标题，开关写是 / 否；待定的题后面标「先按推荐，之后再看」） */
+export function answerText(form: FormSchema, values: FormValues, pending: string[] = []): string {
   return formFieldKeys(form)
     .filter((k) => values[k] !== undefined && values[k] !== "")
     .map((k) => {
@@ -26,7 +28,8 @@ export function answerText(form: FormSchema, values: FormValues): string {
       const title = (x: string) => opts?.find((o) => o.const === x)?.title ?? x;
       const text =
         typeof v === "boolean" ? (v ? t("是") : t("否")) : Array.isArray(v) ? joinList(v.map(title)) : typeof v === "number" ? formatNumber(v, f.type === "number" || f.type === "integer" ? f["x-kumi-unit"] : undefined) : title(String(v));
-      return t("{label}：{value}", { label: f.title || k, value: text });
+      const line = t("{label}：{value}", { label: f.title || k, value: text });
+      return pending.includes(k) ? line + t("（先按推荐，之后再看）") : line;
     })
     .join(t("；"));
 }
@@ -35,14 +38,16 @@ export function answerText(form: FormSchema, values: FormValues): string {
  * 提问卡（spec §3.3.2）：Agent 用表单问你。等回答时显示表单与「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住
  * （卡片比视口高时仍可点）；查看者只读。回答后收起成一行「你的回答：……」。
  */
-export function QuestionCard({ question, result, canAnswer, onAnswer }: { question: Question; result?: QuestionResult; canAnswer: boolean; onAnswer?: (body: { values: FormValues } | { skipped: true }) => Promise<AnswerOutcome> }) {
+export function QuestionCard({ question, result, canAnswer, onAnswer }: { question: Question; result?: QuestionResult; canAnswer: boolean; onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome> }) {
   const [values, setValues] = useState<FormValues>(() => defaultsOf(question.form));
+  const [pendingKeys, setPendingKeys] = useState<string[]>([]);
+  const acceptRecommended = question.form["x-kumi-accept-recommended"] === true;
   const [errors, setErrors] = useState<Record<string, FormError | string>>({});
-  const [busy, setBusy] = useState<null | "submit" | "skip">(null);
+  const [busy, setBusy] = useState<null | "submit" | "skip" | "all">(null);
   const [failed, setFailed] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const pending = !result && !!question.actionId;
-  const summary = useMemo(() => (result?.status === "answered" && result.values ? answerText(question.form, result.values) : ""), [result, question.form]);
+  const summary = useMemo(() => (result?.status === "answered" && result.values ? answerText(question.form, result.values, result.pending) : ""), [result, question.form]);
 
   if (!pending) {
     const Icon = result?.status === "answered" ? CircleCheck : result ? CircleSlash : CircleHelp;
@@ -67,11 +72,14 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
     );
   }
 
-  const submit = async (skip: boolean) => {
+  const submit = async (skip: boolean, all = false) => {
     if (!onAnswer) return;
     setFailed(null);
+    // 全部按推荐：填入全部推荐值再提交（其余题保持已填的）
+    const current = all ? { ...values, ...recommendedValues(question.form) } : values;
+    if (all) setValues(current);
     if (!skip) {
-      const v = coerceFormValues(question.form, values);
+      const v = coerceFormValues(question.form, current);
       const errs = validateFormValues(question.form, v);
       if (Object.keys(errs).length) {
         setErrors(errs);
@@ -79,9 +87,9 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
         return;
       }
     }
-    setBusy(skip ? "skip" : "submit");
+    setBusy(skip ? "skip" : all ? "all" : "submit");
     try {
-      const out = await onAnswer(skip ? { skipped: true } : { values: coerceFormValues(question.form, values) });
+      const out = await onAnswer(skip ? { skipped: true } : { values: coerceFormValues(question.form, current), ...(pendingKeys.length ? { pending: pendingKeys } : {}) });
       if (!out.ok) {
         if (out.fields) {
           setErrors(out.fields);
@@ -125,6 +133,7 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
         readOnly={!canAnswer || !!busy}
         compact
         onSubmit={canAnswer ? () => void submit(false) : undefined}
+        {...(acceptRecommended ? { pending: pendingKeys, onPendingChange: setPendingKeys } : {})}
       />
       {failed && <p className="m-0 text-caption text-err-fg">{failed}</p>}
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 rounded-b-lg border-t border-divider bg-surface px-4 py-2.5">
@@ -134,6 +143,12 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
               <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void submit(true)}>
                 {busy === "skip" && <Spinner aria-hidden />}
                 {t("跳过，让 Agent 自己判断")}
+              </Button>
+            )}
+            {acceptRecommended && (
+              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void submit(false, true)} data-accept-recommended>
+                {busy === "all" ? <Spinner aria-hidden /> : <ListChecks />}
+                {t("全部按推荐")}
               </Button>
             )}
             <Button size="sm" disabled={!!busy} onClick={() => void submit(false)}>

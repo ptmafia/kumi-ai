@@ -1,0 +1,132 @@
+// Meta 广告映射包（设计 §2.5；计划 M2-2）：广告账户、广告活动、每日广告花费（insights level=campaign、time_increment=1）。
+// 官方文档：Marketing API Insights https://developers.facebook.com/docs/marketing-api/insights ，
+// 币种与最小单位 https://developers.facebook.com/docs/marketing-api/currencies ，变更日志 https://developers.facebook.com/docs/graph-api/changelog
+import { msg } from "../../../shared/i18n/index.ts";
+import { standardAction } from "../../../shared/ontology/standard-actions.ts";
+import type { MapExpr, SourceBinding } from "../../../shared/ontology/types.ts";
+import { adFragment } from "./ads.ts";
+import type { PlatformPack } from "./types.ts";
+
+export const META_PACK_VERSION = "1";
+const pack = { platform: "meta" as const, version: META_PACK_VERSION };
+const page = standardAction("meta", "list_campaigns")!.page;
+
+/** Meta 预算的最小单位换算：这些币种的 offset 是 1（没有小数），其余是 100（https://developers.facebook.com/docs/marketing-api/currencies） */
+export const META_ZERO_DECIMAL = new Set(["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"]);
+export const metaBudgetScale = (currency: string | undefined) => (currency && META_ZERO_DECIMAL.has(currency.trim().toUpperCase()) ? 1 : 0.01);
+
+const conversion = (pointer: string): MapExpr => ({ path: pointer, find: { where: { action_type: "{{setting.meta_conversion_action}}" }, path: "/value" }, scale: 1, default: 0 });
+
+export const metaPack: PlatformPack = {
+  platform: "meta",
+  version: META_PACK_VERSION,
+  apiVersion: "v26.0",
+  verifiedAt: "2026-10-10",
+  detect: () => 0, // index.ts 按地址与动作指纹填上
+  requiredActions: [],
+  scopes: ["ads_read"],
+  settings: [
+    {
+      key: "meta_account_id",
+      title: msg("Meta 广告账户"),
+      help: msg("Meta 广告账户编号（act_ 开头）。可以从连接的账号能看到的广告账户里选。"),
+      required: true,
+      from: { action: "list_ad_accounts", items: "/data", value: "/id", label: "/name" },
+    },
+    {
+      key: "meta_conversion_action",
+      title: msg("Meta 购买转化的统计口径"),
+      help: msg("按哪一种购买算转化：omni_purchase（全渠道购买，默认）、purchase 或 offsite_conversion.fb_pixel_purchase。只能选一种，几种不能相加。"),
+      required: true,
+      default: "omni_purchase",
+    },
+    {
+      key: "meta_account_currency",
+      title: msg("Meta 广告账户币种"),
+      help: msg("广告账户的币种（例如 CNY、JPY）。日元、韩元等没有小数的币种，活动预算不用除以 100；不填按有小数的币种算。"),
+      required: false,
+      from: { action: "list_ad_accounts", items: "/data", value: "/currency", label: "/name" },
+    },
+  ],
+  fragment(o) {
+    const s = (x: Omit<SourceBinding, "integration" | "pack">): SourceBinding => ({ ...x, integration: o.integration, pack });
+    return adFragment("meta", o, {
+      accounts: s({
+        id: "meta_accounts",
+        action: "list_ad_accounts",
+        input: { fields: "id,account_id,name,currency,timezone_name,account_status", limit: "{{page.size}}" },
+        items: "/data",
+        // 主键用不带 act_ 的 account_id：活动与 insights 里的 account_id 也不带，外键才对得上
+        map: { platform: { const: "meta" }, external_id: "/account_id", name: "/name", currency: "/currency", account_timezone: "/timezone_name" },
+        page,
+      }),
+      campaigns: s({
+        id: "meta_campaigns",
+        action: "list_campaigns",
+        input: { ad_account_id: "{{setting.meta_account_id}}", fields: "id,account_id,name,status,daily_budget", limit: "{{page.size}}" },
+        items: "/data",
+        map: {
+          platform: { const: "meta" },
+          external_id: "/id",
+          account_id: "/account_id",
+          name: "/name",
+          status: { path: "/status", lower: true },
+          daily_budget: { path: "/daily_budget", scale: metaBudgetScale(o.settings.meta_account_currency) },
+        },
+        page,
+        filters: [{ property: "external_id", ops: ["in"], param: "/filtering", template: '[{"field":"id","operator":"IN","value":{{value}}}]' }],
+      }),
+      spend: s({
+        id: "meta_insights",
+        action: "get_insights",
+        // 不传 action_attribution_windows：按每个广告组自己的归因设置；7d_view / 28d_view 自 2026-01-12 起只返回空
+        input: {
+          ad_account_id: "{{setting.meta_account_id}}",
+          fields: "account_id,account_currency,campaign_id,campaign_name,date_start,spend,impressions,clicks,actions,action_values",
+          level: "campaign",
+          time_range: '{"since":"{{range.from}}","until":"{{range.to}}"}',
+          time_increment: "1",
+          limit: "{{page.size}}",
+        },
+        items: "/data",
+        map: {
+          platform: { const: "meta" },
+          account_id: "/account_id",
+          campaign_id: "/campaign_id",
+          campaign_name: "/campaign_name",
+          spend_date: { path: "/date_start", parseDate: "ymd" },
+          spend: { path: "/spend", scale: 1 },
+          impressions: { path: "/impressions", scale: 1, default: 0 },
+          clicks: { path: "/clicks", scale: 1, default: 0 },
+          conversions: conversion("/actions"),
+          conversion_value: conversion("/action_values"),
+          currency: "/account_currency",
+        },
+        page,
+        filters: [{ property: "campaign_id", ops: ["in"], param: "/filtering", template: '[{"field":"campaign.id","operator":"IN","value":{{value}}}]' }],
+      }),
+    });
+  },
+  sampleChecks: [
+    { source: "meta_accounts", items: "/data", required: ["/account_id", "/name", "/currency"], types: { "/account_id": "string", "/currency": "string" } },
+    { source: "meta_campaigns", items: "/data", required: ["/id", "/name", "/status"], types: { "/id": "string" } },
+    { source: "meta_insights", items: "/data", required: ["/campaign_id", "/date_start", "/spend", "/account_currency"], types: { "/spend": "string", "/date_start": "string" } },
+  ],
+  reconcile: [
+    {
+      measure: "spend",
+      action: "get_insights",
+      input: { ad_account_id: "{{setting.meta_account_id}}", fields: "spend,account_currency", level: "account", time_range: '{"since":"{{range.from}}","until":"{{range.to}}"}' },
+      total: "/data/0/spend",
+      tolerance: 0.01,
+    },
+  ],
+  backfill: { days: 28, reason: msg("平台自报的转化按归因窗口回补，最近 28 天的转化数和转化价值还会变。") },
+  pitfalls: [
+    { id: "conversion_types", text: msg("purchase、omni_purchase、offsite_conversion.fb_pixel_purchase 是同一批购买的不同统计口径，不能相加；映射包只取一种（默认 omni_purchase，在本体设置「Meta 购买转化的统计口径」里改）。") },
+    { id: "view_windows", text: msg("自 2026-01-12 起 7d_view、28d_view 归因窗口不再返回数据（不报错、只是空），映射包不请求它们，按每个广告组自己的归因设置取数。") },
+    { id: "budget_minor_units", text: msg("活动的 daily_budget 是最小货币单位（分），映射包乘 0.01；日元、韩元等没有小数的币种不除，按本体设置「Meta 广告账户币种」判断。") },
+    { id: "history", text: msg("多数细分最多回看 13 个月，更早的数据查不到。") },
+  ],
+  decisions: ["meta_conversion_action", "attribution_window"],
+};

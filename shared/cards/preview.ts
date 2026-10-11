@@ -61,6 +61,8 @@ export function changedPaths(a: unknown, b: unknown, base = ""): string[] {
     const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
     return keys.flatMap((k) => changedPaths(a[k], b[k], `${base}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`)).sort();
   }
+  // 等长数组逐项比（例如本体变更清单只改第 3 条的名称：/changes/2/value/title）；长度变了算整个数组改了
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.flatMap((x, i) => changedPaths(x, b[i], `${base}/${i}`)).sort();
   return JSON.stringify(a) === JSON.stringify(b) ? [] : [base || "/"];
 }
 

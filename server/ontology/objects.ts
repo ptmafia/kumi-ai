@@ -10,6 +10,8 @@ import { ApiError, audit, id as newId, now, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { objectId, keyOf } from "../../shared/ontology/ids.ts";
 import { AUTO_KEY, type ObjectTypeDef, type PropertyDef } from "../../shared/ontology/types.ts";
+import { MASK, isPiiProperty, maskPii, piiQueryProblem, type PiiQuery } from "../../shared/ontology/pii.ts";
+import { whereConditions } from "../../shared/ontology/where.ts";
 import type { ExprRecord } from "../../shared/ontology/expr.ts";
 import { isSerializationFailure, isUniqueViolation, repo, tx } from "../db/data-source.ts";
 import { OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoViolations, type OntoExtensionRow, type OntoObjectRow } from "../db/entities.ts";
@@ -187,9 +189,36 @@ async function precheckUnique(workspaceId: string, t: ObjectTypeDef, slots: Slot
 
 /** 写入来自本体动作（Agent 的 onto_* 工具，server/ontology/actions.ts）：版本记录的 origin 记 action，diff 里带动作名与确认记录 id */
 export type ActionVia = { action: string; actionId: string };
+/** 写入来自上传导入（server/ontology/import.ts）：版本记录的 origin 记 import，diff 里带导入记录 id；不逐条审计（整次导入一条 ontology.data_import） */
+export type ImportVia = { import: string };
 
-async function writeVersion(workspaceId: string, oid: string, version: number, diff: Record<string, unknown>, by: string, t: number, via?: ActionVia) {
-  await repo(OntoObjectVersions).insert({ workspaceId, objectId: oid, version, diff: JSON.stringify(via ? { ...diff, via } : diff), origin: via ? "action" : "native", by, at: t } as never);
+async function writeVersion(workspaceId: string, oid: string, version: number, diff: Record<string, unknown>, by: string, t: number, via?: ActionVia | ImportVia) {
+  const origin = !via ? "native" : "import" in via ? "import" : "action";
+  await repo(OntoObjectVersions).insert({ workspaceId, objectId: oid, version, diff: JSON.stringify(via ? { ...diff, via } : diff), origin, by, at: t } as never);
+}
+
+/** 版本记录里不写个人信息原值（设计 §1.7.1「PII 只记已改」）：插入时的值、修改前后都换成 *** */
+function redactValue(props: PropertyDef[], value: Record<string, unknown>): Record<string, unknown> {
+  const pii = props.filter(isPiiProperty).map((p) => p.name);
+  if (!pii.some((k) => k in value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, pii.includes(k) && v !== null && v !== undefined ? MASK : v]));
+}
+function redactChanges(props: PropertyDef[], c: Record<string, [unknown, unknown]>): Record<string, [unknown, unknown]> {
+  const pii = new Set(props.filter(isPiiProperty).map((p) => p.name));
+  return Object.fromEntries(Object.entries(c).map(([k, [a, b]]) => [k, pii.has(k) ? [a === null || a === undefined ? null : MASK, b === null || b === undefined ? null : MASK] : [a, b]]));
+}
+/** 界面 / Agent 拿到的是打码后的值：原样交回来的（等于打码后的现值）当作没改 */
+function dropMaskedEcho(props: PropertyDef[], patch: Record<string, unknown>, existing: Record<string, unknown>): Record<string, unknown> {
+  let out: Record<string, unknown> | null = null;
+  for (const p of props) {
+    if (!isPiiProperty(p) || !(p.name in patch)) continue;
+    const v = patch[p.name];
+    if (typeof v === "string" && v.includes(MASK) && v === maskPii(p, existing[p.name] ?? null)) {
+      out ??= { ...patch };
+      delete out[p.name];
+    }
+  }
+  return out ?? patch;
 }
 
 async function upsertExtension(ctx: Context, scenario: { id: string }, oid: string, ext: PropertyDef[], value: Record<string, unknown>, before: OntoExtensionRow | null, t: number) {
@@ -207,7 +236,7 @@ const changes = (before: Record<string, unknown>, after: Record<string, unknown>
 };
 
 /** 新建一个实例（主键对上一个软删的实例时复用那一行）。value 里可以带当前场景的扩展属性 */
-export async function insertObject(ctx: Context, rt: InstanceRuntime, type: string, value: unknown, o: { scenario?: string | null; via?: ActionVia } = {}): Promise<WriteResult> {
+export async function insertObject(ctx: Context, rt: InstanceRuntime, type: string, value: unknown, o: { scenario?: string | null; via?: ActionVia | ImportVia } = {}): Promise<WriteResult> {
   const cat = catalogOf(rt);
   const ct = typeOrFail(cat, type);
   assertWritable(ct);
@@ -264,7 +293,7 @@ export async function insertObject(ctx: Context, rt: InstanceRuntime, type: stri
           revived = true;
           await repo(OntoObjects).update({ id: oid }, row);
         } else await repo(OntoObjects).insert({ id: oid, ...row });
-        await writeVersion(ctx.workspaceId, oid, version, { op: "insert", value: core, ...(Object.keys(extValue).length ? { scenario: scenario!.slug, extension: extValue } : {}) }, userId, t, o.via);
+        await writeVersion(ctx.workspaceId, oid, version, { op: "insert", value: redactValue(ct.def.properties, core), ...(Object.keys(extValue).length ? { scenario: scenario!.slug, extension: redactValue(ext, extValue) } : {}) }, userId, t, o.via);
         if (scenario && Object.keys(extValue).length) {
           const before = await repo(OntoExtensions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: scenario.id, objectId: oid } });
           await upsertExtension(ctx, scenario, oid, ext, extValue, before, t);
@@ -274,7 +303,7 @@ export async function insertObject(ctx: Context, rt: InstanceRuntime, type: stri
       }),
     (e) => uniqueError(ct.def, slotOfDbError(e)),
   );
-  await audit(ctx, "ontology.object.insert", oid, { type: ct.name, ontologyId: ct.ontologyId, ...(revived ? { revived: true } : {}) });
+  if (!(o.via && "import" in o.via)) await audit(ctx, "ontology.object.insert", oid, { type: ct.name, ontologyId: ct.ontologyId, ...(revived ? { revived: true } : {}) });
   return result!;
 }
 
@@ -288,7 +317,7 @@ const notFound = (): never => {
 };
 
 /** 改一个实例：patch 里的值为 null / 空串 = 清空；expectedVersion 不一致 → 409 conflict */
-export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: string, patch: unknown, o: { expectedVersion?: number; scenario?: string | null; via?: ActionVia } = {}): Promise<WriteResult> {
+export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: string, patch: unknown, o: { expectedVersion?: number; scenario?: string | null; via?: ActionVia | ImportVia } = {}): Promise<WriteResult> {
   const cat = catalogOf(rt);
   const scenario = scenarioOrFail(cat, o.scenario);
   const t = now();
@@ -308,7 +337,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
         const ext = extensionProps(cat, scenario, ct.name);
         const input = split(patch, ext);
         const oldCore = parse(row!.value);
-        const core = normalizeObject(ct.def, input.core, { mode: "patch", existing: oldCore, now: t, userId });
+        const core = normalizeObject(ct.def, dropMaskedEcho(ct.def.properties, input.core, oldCore), { mode: "patch", existing: oldCore, now: t, userId });
         const isAuto = ct.def.primaryKey.length === 1 && ct.def.primaryKey[0] === AUTO_KEY;
         if (!isAuto && keyOf(ct.def, core) !== row!.key)
           throw new ApiError(400, msg("主键「{properties}」不能修改"), { params: { properties: ct.def.primaryKey.join(", ") }, code: "primary_key_immutable", details: { properties: ct.def.primaryKey } });
@@ -331,8 +360,8 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
         await precheckUnique(ctx.workspaceId, ct.def, slots, oid);
         const r = await repo(OntoObjects).update({ workspaceId: ctx.workspaceId, id: oid, version: row!.version }, { value: text, valueHash: valueHash(core), version, updatedAt: t, updatedBy: userId, ...slots });
         if (!r.affected) throw new ApiError(409, msg("这个实例刚被别人改过，请刷新后再改"), { code: "conflict", details: { version: Number(row!.version) + 1 } });
-        const diff: Record<string, unknown> = { op: "update", changes: changes(oldCore, core) };
-        if (extChanged) Object.assign(diff, { scenario: scenario!.slug, extension: changes(oldExt, extValue) });
+        const diff: Record<string, unknown> = { op: "update", changes: redactChanges(ct.def.properties, changes(oldCore, core)) };
+        if (extChanged) Object.assign(diff, { scenario: scenario!.slug, extension: redactChanges(ext, changes(oldExt, extValue)) });
         await writeVersion(ctx.workspaceId, oid, version, diff, userId, t, o.via);
         if (extChanged) await upsertExtension(ctx, scenario!, oid, ext, extValue, extRow, t);
         await syncViolations(ctx.workspaceId, ct.ontologyId, oid, check.warnings, check.checked, t);
@@ -340,7 +369,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
       }),
     (e) => uniqueError(ct!.def, slotOfDbError(e)),
   );
-  if (changed) await audit(ctx, "ontology.object.update", oid, { type: ct!.name, ontologyId: ct!.ontologyId, ...(scenario ? { scenario: scenario.slug } : {}) });
+  if (changed && !(o.via && "import" in o.via)) await audit(ctx, "ontology.object.update", oid, { type: ct!.name, ontologyId: ct!.ontologyId, ...(scenario ? { scenario: scenario.slug } : {}) });
   return result!;
 }
 
@@ -394,18 +423,37 @@ export function storedTarget(ctx: Context, rt: InstanceRuntime, type: string, sc
   return objectTarget(ctx.workspaceId, ct.def, scenario && ext.length ? { id: scenario.id, properties: ext } : null);
 }
 
+/**
+ * 个人信息属性的查询限制（与 M1-6 实时查询同一条规则，计划 M2-10）：只能按完整值筛选（eq / in / empty），
+ * 不能按它排序、分组，只能计数。实例接口、导出、Agent 的 query_objects、聚合、指标的已存扫描都经这里；违反 400，原因是业务语言。
+ */
+export function assertPiiQuery(rt: InstanceRuntime, type: string, q: PiiQuery, scenarioRef?: string | null): void {
+  const cat = catalogOf(rt);
+  const ct = cat.types.get(type);
+  if (!ct) return;
+  const props = [...ct.def.properties, ...extensionProps(cat, scenarioOf(cat, scenarioRef ?? null), ct.name)].filter((p) => !p.retired);
+  const problem = piiQueryProblem(props, q, whereConditions);
+  if (problem) throw new ApiError(400, problem.message, { params: problem.params, code: problem.code });
+}
+
 /** 查询已存实例（where / sort / 游标同数据表）；给了场景时左连该场景的扩展 */
 export async function queryObjects(ctx: Context, rt: InstanceRuntime, type: string, q: QueryInput & { scenario?: string | null } = {}): Promise<{ rows: ObjectRecord[]; nextCursor: string | null }> {
   const { scenario, ...rest } = q;
-  return queryRaw(storedTarget(ctx, rt, type, scenario), rest);
+  const target = storedTarget(ctx, rt, type, scenario);
+  assertPiiQuery(rt, type, rest, scenario);
+  return queryRaw(target, rest);
 }
 
 export async function countObjects(ctx: Context, rt: InstanceRuntime, type: string, where?: unknown, o: { scenario?: string | null } = {}): Promise<number> {
-  return countRaw(storedTarget(ctx, rt, type, o.scenario), where);
+  const target = storedTarget(ctx, rt, type, o.scenario);
+  assertPiiQuery(rt, type, { where }, o.scenario);
+  return countRaw(target, where);
 }
 
 /** 聚合已存实例（M1-6 的 stored 度量用） */
 export async function aggregateObjects(ctx: Context, rt: InstanceRuntime, type: string, a: AggregateInput, o: { scenario?: string | null } = {}) {
-  return aggregateRaw(storedTarget(ctx, rt, type, o.scenario), a);
+  const target = storedTarget(ctx, rt, type, o.scenario);
+  assertPiiQuery(rt, type, a, o.scenario);
+  return aggregateRaw(target, a);
 }
 

@@ -11,6 +11,8 @@ import { joinList, t } from "@/lib/i18n";
 import { patchOntology } from "./api";
 import { Code, SectionHead } from "./parts";
 import { settingFields, settingHelp, settingTypes, type SettingField } from "./settingsModel";
+import { SettingPicker } from "./SettingPicker";
+import { PICKABLE_SETTINGS } from "./templateModel";
 import type { OntologyDetail } from "./types";
 
 const supported = (k: "timeZone" | "currency"): string[] => {
@@ -96,18 +98,32 @@ export function SettingsForm({
               error={missing && f.key === focus ? t("还没填：用到它的实时查询现在会失败。{help}", { help: settingHelp(f) }) : null}
             >
               {(a11y) => (
-                <Input
-                  {...a11y}
-                  data-ontology-setting={f.key}
-                  className="font-mono"
-                  value={value}
-                  maxLength={500}
-                  autoFocus={f.key === focus}
-                  disabled={!canEdit}
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(e) => onValue(f.key, e.target.value)}
-                />
+                <div className="flex flex-col gap-2">
+                  <Input
+                    {...a11y}
+                    data-ontology-setting={f.key}
+                    className="font-mono"
+                    value={value}
+                    maxLength={500}
+                    autoFocus={f.key === focus}
+                    disabled={!canEdit}
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(e) => onValue(f.key, e.target.value)}
+                  />
+                  {/* 能从连接的账号里选的（Meta 广告账户、Google Ads 客户账号）：点选，不用手填 ID（计划 M2-8） */}
+                  {canEdit && PICKABLE_SETTINGS.includes(f.key) && (
+                    <SettingPicker
+                      settingKey={f.key}
+                      value={value}
+                      label={f.key}
+                      onPick={(v, also) => {
+                        onValue(f.key, v);
+                        for (const [k, x] of Object.entries(also)) onValue(k, x);
+                      }}
+                    />
+                  )}
+                </div>
               )}
             </FormRow>
           );

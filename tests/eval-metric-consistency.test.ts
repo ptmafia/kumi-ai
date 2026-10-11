@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
-import { cardMetricConsistency, matchMetrics, textMetricConsistency, metricResultNumbers, type MetricVocab } from "../shared/ontology/metric-consistency.ts";
+import { cardMetricConsistency, platformFieldsOf, platformReportedSteps, matchMetrics, textMetricConsistency, metricResultNumbers, type MetricVocab } from "../shared/ontology/metric-consistency.ts";
 import { metricConsistency, observeUi, factsReason } from "../shared/eval-ui.ts";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import type { StepSource } from "../shared/cards/resolve.ts";
@@ -51,7 +51,7 @@ test("卡片：引用 compute_metric → 一致；对照口径也算；手写数
     lookup,
     VOCAB,
   );
-  assert.deepEqual(ok, { labeled: 2, consistent: 2, platformSteps: [] });
+  assert.deepEqual(ok, { labeled: 2, consistent: 2 });
   const bad = cardMetricConsistency(
     spec({
       type: "kpi",
@@ -67,20 +67,68 @@ test("卡片：引用 compute_metric → 一致；对照口径也算；手写数
     lookup,
     VOCAB,
   );
-  assert.deepEqual(bad, { labeled: 3, consistent: 1, platformSteps: [] });
+  assert.deepEqual(bad, { labeled: 3, consistent: 1 });
   const none = cardMetricConsistency(spec({ type: "kpi", title: "点击", data: { items: [{ label: "点击率", value: { $ref: "call_i#/roas" } }] } }), lookup, VOCAB);
   assert.equal(none.labeled, 0);
 });
 
-test("卡片：表格整行引用按行数计；标了我方口径指标名却引用平台自报字段 → 那一步标平台口径", () => {
+test("卡片：表格整行引用按行数计", () => {
   const rows = cardMetricConsistency(
     spec({ type: "table", title: "各渠道", data: { columns: [{ key: "p", label: "渠道", type: "text" }, { key: "v", label: "ROAS（平台口径）", type: "number" }], rows: { $ref: "call_m#/rows", map: { p: "/group/platform", v: "/value" } } } }),
     lookup,
     VOCAB,
   );
-  assert.deepEqual(rows, { labeled: 2, consistent: 2, platformSteps: [] });
+  assert.deepEqual(rows, { labeled: 2, consistent: 2 });
   const platform = cardMetricConsistency(spec({ type: "kpi", title: "ROAS", data: { items: [{ label: "ROAS", value: { $ref: "call_i#/roas" } }] } }), lookup, VOCAB);
-  assert.deepEqual(platform, { labeled: 1, consistent: 0, platformSteps: ["call_i"] });
+  assert.deepEqual(platform, { labeled: 1, consistent: 0 });
+});
+
+// 「平台口径」按出处判断，不按列名（M2-9 验收）：数字来自 compute_metric 的看那个指标（出处本身写口径），
+// 来自本体查询的看那个属性是不是平台口径指标用到的数（例如每日广告花费的转化价值），来自集成动作的原始结果都是平台自报
+const DEF = {
+  measures: [
+    { name: "spend", on: "ad_spend_daily", agg: "sum", property: "spend" },
+    { name: "conversion_value", on: "ad_spend_daily", agg: "sum", property: "conversion_value" },
+    { name: "returning_customers", on: "customer", agg: "count", filter: "orders_count >= 2" },
+    { name: "new_customers", on: "customer", agg: "count" },
+  ],
+  metrics: [
+    { name: "platform_roas", perspective: "platform", type: "ratio", numerator: "conversion_value", denominator: "spend" },
+    { name: "repeat_rate", perspective: "ours", type: "ratio", numerator: "returning_customers", denominator: "new_customers" },
+  ],
+};
+const isPlatform = platformFieldsOf(DEF.metrics as never, DEF.measures as never);
+const pSteps: Record<string, StepSource> = {
+  ...steps,
+  q_spend: { stepId: "q_spend", label: "查询对象", tool: "query_objects", ok: true, text: "", value: { type: "ad_spend_daily", rows: [{ spend: 10, conversion_value: 30 }] } },
+  q_cust: { stepId: "q_cust", label: "查询对象", tool: "query_objects", ok: true, text: "", value: { type: "customer", rows: [{ customer_id: "1", orders_count: 2 }] } },
+  i_meta: { stepId: "i_meta", label: "Meta · 广告洞察", tool: "int_abcd1234_get_insights", ok: true, text: "", value: { data: [{ spend: "10" }] } },
+};
+const pLookup = (id: string) => pSteps[id];
+
+test("平台口径按出处：平台口径指标用到的属性（转化价值）标；名字带指标名的别的属性（累计订单数）不标", () => {
+  assert.equal(isPlatform("ad_spend_daily", "conversion_value"), true);
+  assert.equal(isPlatform("ad_spend_daily", "spend"), true);
+  assert.equal(isPlatform("customer", "orders_count"), false);
+  const card = spec({
+    type: "table",
+    title: "新客",
+    data: { columns: [{ key: "id", label: "客户编号", type: "text" }, { key: "n", label: "累计订单数", type: "number" }], rows: { $ref: "q_cust#/rows", map: { id: "/customer_id", n: "/orders_count" } } },
+  });
+  assert.deepEqual(platformReportedSteps(card, pLookup, isPlatform), []);
+  const roas = spec({ type: "kpi", title: "ROAS", data: { items: [{ label: "ROAS", value: { $calc: { op: "ratio", args: [{ $ref: "q_spend#/rows/0/conversion_value" }, { $ref: "q_spend#/rows/0/spend" }] } } }] } });
+  assert.deepEqual(platformReportedSteps(roas, pLookup, isPlatform), ["q_spend"]);
+});
+
+test("平台口径按出处：列名带不带指标名都一样；compute_metric 的出处自己写口径不另标；集成动作的原始结果标", () => {
+  const plain = spec({ type: "kpi", title: "x", data: { items: [{ label: "随便叫", value: { $ref: "q_spend#/rows/0/conversion_value" } }] } });
+  assert.deepEqual(platformReportedSteps(plain, pLookup, isPlatform), ["q_spend"]);
+  const metric = spec({ type: "kpi", title: "x", data: { items: [{ label: "ROAS", value: { $ref: "call_m#/rows/0/value" } }] } });
+  assert.deepEqual(platformReportedSteps(metric, pLookup, isPlatform), []);
+  const raw = spec({ type: "kpi", title: "x", data: { items: [{ label: "花费", value: { $ref: "i_meta#/data/0/spend" } }] } });
+  assert.deepEqual(platformReportedSteps(raw, pLookup, isPlatform), ["i_meta"]);
+  const other = spec({ type: "kpi", title: "x", data: { items: [{ label: "ROAS", value: { $ref: "call_i#/roas" } }] } });
+  assert.deepEqual(platformReportedSteps(other, pLookup, isPlatform), [], "别的步骤（读报表）不知道口径，不标");
 });
 
 test("回答：指标名后面的数字在 compute_metric 结果里 → 一致；版本号、日期、计数不算；万按显示精度比", () => {

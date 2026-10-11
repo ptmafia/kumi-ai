@@ -90,7 +90,14 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.publish": msg("audit::发布本体"),
   "ontology.rollback": msg("audit::回滚本体"),
   "ontology.auto_apply": msg("audit::自动应用本体变更"),
+  "ontology.drift_check": msg("audit::检查本体来源的变化"),
+  "ontology.grouping.apply": msg("audit::按分组规则关联"),
+  "ontology.changes.save": msg("audit::保存本体变更"),
+  "ontology.changes.revert": msg("audit::撤回本体变更"),
+  "ontology.review.start": msg("audit::发起本体变更评审"),
+  "ontology.review": msg("audit::评审本体变更"),
   "ontology.import": msg("audit::导入本体定义"),
+  "ontology.template": msg("audit::从营销起步模板起步"),
   "ontology.update": msg("audit::修改共享核心"),
   "ontology.delete": msg("audit::删除共享核心"),
   "ontology.settings": msg("audit::修改本体设置"),
@@ -106,6 +113,13 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ontology.link.delete": msg("audit::解除本体关系"),
   "ontology.export": msg("audit::导出本体实例"),
   "ontology.action": msg("audit::执行本体动作"),
+  "ontology.data_import": msg("audit::上传文件导入本体实例"),
+  "ontology.data_import.request": msg("audit::请所有者同意导入含个人信息的文件"),
+  "ontology.data_import.reject": msg("audit::拒绝导入含个人信息的文件"),
+  "ontology.data_import.file_saved": msg("audit::转存等待同意的导入文件"),
+  "ontology.data_import.file_removed": msg("audit::清理导入的转存文件"),
+  "ontology.consent.grant": msg("audit::同意保存个人信息"),
+  "ontology.consent.revoke": msg("audit::撤回保存个人信息的同意"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

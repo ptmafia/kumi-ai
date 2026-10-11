@@ -4,7 +4,7 @@
  * 发布（一个事务内）：
  *   1. 结构校验 validateDef（表达式用 lintExpr）+ lint 的 error；
  *   2. 场景规则；核心发布时检查会不会弄坏引用它的场景（拿每个场景的已发布定义对新核心再校验，只算新出现的错误）；
- *   3. classifyChange 有 owner 时拒绝（P0：同步与存储同意还没开放）；
+ *   3. classifyChange 有 owner 时拒绝（P0：同步与存储同意还没开放；所有者已同意保存的个人信息属性除外，consents.ts）；
  *   4. registerPublishCheck 注册的检查（M1-5 的数据检查、M2-6 的门槛）；
  *   5. 分配槽位（去掉的属性改成停用）、指标版本、每个指标的 availability；
  *   6. 写 onto_versions、asset_ontologies.published / v；
@@ -30,6 +30,7 @@ import { assignSlots } from "../../shared/ontology/slots.ts";
 import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { bumpMetricVersions, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
+import { consentCoverage } from "./consents.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
 
 export type PublishKind = "publish" | "auto_apply" | "rollback";
@@ -179,12 +180,12 @@ const dedupe = (list: Issue[]) => {
 };
 
 /** 不依赖数据库的检查：结构、lint、场景规则、改主键、owner 类变更 */
-export function definitionProblems(o: { layer: Layer; slug: string; published: OntologyDef | null; draft: OntologyDef; core: OntologyDef | null; changes: ChangeOp[] }): { problems: Issue[]; warnings: Issue[]; classified: ClassifiedChange[] } {
+export function definitionProblems(o: { layer: Layer; slug: string; published: OntologyDef | null; draft: OntologyDef; core: OntologyDef | null; changes: ChangeOp[]; piiConsented?: (type: string, property: string) => boolean }): { problems: Issue[]; warnings: Issue[]; classified: ClassifiedChange[] } {
   const problems: Issue[] = [];
   const warnings: Issue[] = [];
   // lint 的引用检查只看本定义；场景引用核心的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
   const lint = lintDef(o.draft).filter((i) => o.layer === "core" || !SCOPE_BLIND_LINT.has(i.code));
-  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr }), ...lint]) (i.severity === "error" ? problems : warnings).push(i);
+  for (const i of [...validateDef(o.draft, { layer: o.layer, slug: o.slug, core: o.core, checkExpr, piiConsented: o.piiConsented }), ...lint]) (i.severity === "error" ? problems : warnings).push(i);
   // 改主键、改来源方式：拒绝（建一个新类型）
   for (const t of o.draft.types) {
     const prev = o.published?.types.find((p) => p.name === t.name);
@@ -198,8 +199,8 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
     const { core } = splitCoreChanges(o.changes, o.core);
     if (core.length) problems.push(issue("core_change", "", msg("这些变更改的是共享核心，要作为核心变更提交：{names}"), { names: [...new Set(core.map((c) => c.type ? `${c.type}.${c.name}` : c.name))].join("、") }));
   }
-  // owner：P0 一律不能发布（同步与存储同意还没开放）
-  const classified = o.changes.map((c) => ({ ...c, class: classifyChange(c, o.published, o.layer) }));
+  // owner：P0 一律不能发布（同步与存储同意还没开放）；所有者已同意保存的个人信息属性（上传导入的同意）除外
+  const classified = o.changes.map((c) => ({ ...c, class: classifyChange(c, o.published, o.layer, { piiConsented: o.piiConsented }) }));
   for (const c of classified) {
     if (c.class !== "owner") continue;
     const typeName = c.kind === "type" ? c.name : (c.type ?? c.name);
@@ -297,7 +298,8 @@ async function integrationProblems(ctx: Context, def: OntologyDef): Promise<Issu
 async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ check: PublishCheck; next: OntologyDef }> {
   const changes = diffDefs(l.published, l.draft);
   const coreDef = l.core?.def ?? null;
-  const base = definitionProblems({ layer: l.layer, slug: l.slug, published: l.published, draft: l.draft, core: coreDef, changes });
+  const consents = await consentCoverage(ctx.workspaceId);
+  const base = definitionProblems({ layer: l.layer, slug: l.slug, published: l.published, draft: l.draft, core: coreDef, changes, piiConsented: (type, prop) => consents.covers(l.a.id, type, prop) });
   const problems = [...base.problems];
   const warnings = [...base.warnings];
   const next = finalizeDefinition(l.published, l.draft, l.layer, l.slug, coreDef);
@@ -356,7 +358,7 @@ function assertCanPublish(l: Loaded) {
   if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有共享核心的管理者可以发布核心变更");
 }
 
-async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number }) {
+async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef }) {
   await lockOntology(ctx, id);
   const l = await loadFor(ctx, id, "edit", o.draft);
   assertCanPublish(l);
@@ -385,7 +387,9 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
     publishedAt: t,
   });
   // 草稿 = 发布的定义（带槽位、版本）+ 原草稿的构建元数据；草稿哈希与已发布哈希相同 → 没有未发布的改动
-  const draft: OntologyDef = { ...next, ...(data.draft?.build !== undefined ? { build: data.draft.build } : {}) };
+  // keepDraft（自动应用、撤销自动应用）：发布的不是草稿，草稿里别的未发布修改要留着；和发布的定义没差别时照常对齐
+  const draft: OntologyDef =
+    o.keepDraft && diffDefs(next, o.keepDraft).length ? o.keepDraft : { ...next, ...((o.keepDraft ?? data.draft)?.build !== undefined ? { build: (o.keepDraft ?? data.draft)!.build } : {}) };
   const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t }, "edit");
   const input: PublishCheckInput & { v: number } = { ctx, ontology: { id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next: publishedDef, changes: check.plan.changes, core: l.core?.def ?? null, kind: o.kind, v };
   for (const fn of afterPublish) await fn(input);
@@ -439,4 +443,19 @@ export async function versions(ctx: Context, ref: string): Promise<VersionEntry[
     changes: parse<unknown[]>(r.changes, []).length,
     metricVersions: parse<Record<string, number>>(r.metricVersions, {}),
   }));
+}
+
+/**
+ * 发布一份给定的定义（不是草稿），草稿换成 keepDraft（计划 M2-7 自动应用 / 撤销自动应用用）。
+ * 调用方负责事务外的准备；这里在事务里加锁、检查、写版本。kind = auto_apply 时发布门槛只提醒不拦（M2-6）。
+ */
+export async function publishDefinition(ctx: Context, ref: string, o: { definition: OntologyDef; keepDraft: (current: OntologyDef) => OntologyDef; kind: PublishKind; fromV?: number; expectV?: number }) {
+  const id = await resolveOntologyId(ctx, ref);
+  return transaction(async () => {
+    await lockOntology(ctx, id);
+    const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
+    const data = ontologyData(a);
+    if (o.expectV !== undefined && (data.v ?? 0) !== o.expectV) fail(409, "已发布的版本变了，请刷新后再试", undefined, { code: "conflict" });
+    return publishLocked(ctx, id, { kind: o.kind, draft: o.definition, fromV: o.fromV, keepDraft: o.keepDraft(data.draft ?? emptyDef()) });
+  });
 }

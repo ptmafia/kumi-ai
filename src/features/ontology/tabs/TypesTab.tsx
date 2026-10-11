@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Boxes, ChevronRight, Table2 } from "lucide-react";
+import { Boxes, ChevronRight, Table2, Upload } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
@@ -40,6 +40,7 @@ export function TypesTab({
   onStart,
   onImport,
   onViewObjects,
+  onImportData,
   typeTitle,
 }: {
   typeTitle: (name: string) => string;
@@ -56,6 +57,8 @@ export function TypesTab({
   onStart: () => void;
   onImport: () => void;
   onViewObjects: (type: string) => void;
+  /** 上传文件导入（全名）：人工维护、已发布、你能编辑的类型才有；不传就不显示 */
+  onImportData?: (type: string) => void;
 }) {
   const [opened, setOpened] = useState<Opened | null>(null);
   const groups = layer === "scenario" ? scenarioTypeGroups(draft, core) : null;
@@ -123,7 +126,7 @@ export function TypesTab({
       ) : (
         <TypeList types={draft.types} marks={marks} statusOf={(ty) => statusOf(ty, false)} onOpen={(ty) => setOpened({ type: ty, def: draft, core: false, extension: [] })} />
       )}
-      {opened && <TypeDrawer opened={opened} marks={opened.core ? null : marks} typeTitle={typeTitle} env={env} fullName={full(opened)} published={published} onClose={() => setOpened(null)} onViewObjects={onViewObjects} />}
+      {opened && <TypeDrawer opened={opened} marks={opened.core ? null : marks} typeTitle={typeTitle} env={env} fullName={full(opened)} published={published} onClose={() => setOpened(null)} onViewObjects={onViewObjects} onImportData={onImportData} />}
     </div>
   );
 }
@@ -173,6 +176,7 @@ export function TypeDrawer({
   published,
   onClose,
   onViewObjects,
+  onImportData,
 }: {
   opened: Opened;
   marks: DiffMarks | null;
@@ -183,8 +187,11 @@ export function TypeDrawer({
   published: boolean;
   onClose: () => void;
   onViewObjects: (type: string) => void;
+  /** 上传文件导入：人工维护、已发布、你能编辑的类型才给（场景页里引用的核心类型在共享核心里导入） */
+  onImportData?: (type: string) => void;
 }) {
   const { type: ty, def } = opened;
+  const canImport = !!onImportData && ty.origin === "native" && published && !opened.core;
   const rel = relatedOf(def, ty.name);
   const props = ty.properties.filter((p) => !p.retired);
   const status = typeDataStatus(ty, env, fullName);
@@ -197,10 +204,18 @@ export function TypeDrawer({
       title={<span data-user-content>{ty.title || ty.name}</span>}
       description={<Say p={typeSentence(ty)} />}
       footerStart={
-        <Button variant="ghost" onClick={() => onViewObjects(ty.name)}>
-          <Table2 />
-          {t("查看实例")}
-        </Button>
+        <span className="flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={() => onViewObjects(ty.name)}>
+            <Table2 />
+            {t("查看实例")}
+          </Button>
+          {canImport && (
+            <Button variant="ghost" onClick={() => onImportData!(fullName)} data-ontology-type-import={ty.name}>
+              <Upload />
+              {t("上传文件导入")}
+            </Button>
+          )}
+        </span>
       }
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -214,6 +229,12 @@ export function TypeDrawer({
             <StatusBadge s={status} />
             <span className="text-ink-2">{status.detail}</span>
             {status.next && <NextButton next={status.next} def={def} core={null} />}
+            {status.key === "empty" && canImport && (
+              <Button size="sm" variant="secondary" onClick={() => onImportData!(fullName)}>
+                <Upload />
+                {t("上传文件导入")}
+              </Button>
+            )}
           </div>
         )}
 
@@ -387,7 +408,7 @@ function Samples({ ty, fullName, published, def }: { ty: ObjectTypeDef; fullName
       ) : rows === null ? (
         <Skeleton className="h-24" />
       ) : !rows.length ? (
-        <p className="m-0 text-ui text-ink-3">{live ? t("这段时间来源里没有数据。") : t("还没有数据：在实例里新建，或者让 Agent 帮你录入。")}</p>
+        <p className="m-0 text-ui text-ink-3">{live ? t("这段时间来源里没有数据。") : t("还没有数据：上传文件导入，或者在实例里新建。")}</p>
       ) : (
         <div data-ontology-sample-table>
           <Table containerClassName="rounded-lg border border-border-soft">

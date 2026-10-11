@@ -1,0 +1,286 @@
+/**
+ * 变更集写入工具（计划 M2-5，设计 §3.3）：
+ * - save_ontology（本体构建助手）：把变更集写进草稿（定义变更与 kind: "setting" 的设置）。要确认、不幂等；
+ *   确认卡是「本体变更清单」（ontology_changes）：按组列出增 / 改 / 删，每条前后对比、依据、预览数字，标「必须评审」「会自动应用」「需要所有者同意」；
+ *   可以逐条取消勾选（参数 skip）、改名称和业务说明（修改后执行）。缺业务说明的直接拒绝，原因与改法交给模型。
+ *   结果是同一张清单卡片（工具结果的 details），卡片上能「发起评审」（或模型调 start_review，stepId 用这一步）。
+ * - create_scenario（本体构建助手）：新建场景，要确认；负责人 = 运行者。
+ * - show_ontology_changes（本体构建助手）：把草稿里待处理的变更（必须评审没通过、要所有者同意、检查变化放进来的）整理成清单卡片，免确认。
+ * - propose_ontology_changes（绑定了本体的普通 Agent）：与 save_ontology 同一种变更集与确认卡；运行者是编辑者以上才编译；评估运行里拒绝。
+ * 全部按运行者本人的权限（去掉 trusted）。
+ */
+import { Type, type Static } from "typebox";
+import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { repo } from "../db/data-source.ts";
+import { Sessions } from "../db/entities.ts";
+import { ApiError, fail, resource, type Context } from "../store";
+import { translate, type Locale } from "../../shared/i18n/index.ts";
+import { CHANGE_KINDS } from "../../shared/ontology/types.ts";
+import { changeCounts, groupItems, pendingOverview, type ChangeItem, type OntologyChangesData } from "../../shared/ontology/changes.ts";
+import { noteText } from "../../shared/ontology/build/profile.ts";
+import type { AgentConfig } from "../../shared/types.ts";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import { runOf } from "../engine/run-context";
+import { CallRefused } from "../engine/approval";
+import { createScenario, getOntology, ontologyData } from "./defs.ts";
+import { consentCoverage } from "./consents.ts";
+import { planChangeSet, saveChangeSet, type ChangeSetArgs } from "./change-set.ts";
+import { changesCard } from "./change-review.ts";
+import type { OntologyToolKit } from "./tools.ts";
+import type { ToolContext } from "../engine/tools.ts";
+
+export const ONTOLOGY_CHANGE_LABELS = {
+  save_ontology: "保存本体变更",
+  create_scenario: "新建场景",
+  show_ontology_changes: "整理本体变更清单",
+  propose_ontology_changes: "提议本体变更",
+} as const;
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
+const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
+
+async function isEvalSession(tc: ToolContext): Promise<boolean> {
+  const row = await repo(Sessions).findOne({ where: { id: tc.sessionId, workspaceId: tc.ctx.workspaceId }, select: { id: true, kind: true } });
+  return row?.kind === "eval";
+}
+
+// ── 参数 ──
+
+const changeParam = Type.Object(
+  {
+    // apply_platform_pack / propose_type_from_data 给的条目带 id 与 group：原样传进来就行，服务端按 kind / type / name / op 重算（group 不能由调用方指定，免得绕过评审）
+    id: Type.Optional(Type.String({ maxLength: 80, description: "不用填；照搬上一步给的条目时带着也行（服务端会重算）" })),
+    group: Type.Optional(Type.String({ maxLength: 40, description: "不用填；照搬时带着也行（服务端按 kind 重算，不用这里的值）" })),
+    op: Type.Union([Type.Literal("add"), Type.Literal("update"), Type.Literal("remove")]),
+    kind: Type.Union(CHANGE_KINDS.map((k) => Type.Literal(k)), { description: "type / property / link / constraint / guidance / measure / metric / action / groupingRule / identityRule / source / synonym / description / setting / extension / uses" }),
+    type: Type.Optional(Type.String({ description: "property / source / extension：所属的对象类型名" })),
+    name: Type.String({ description: "条目名。synonym / description：归属（def、type/<类型>、property/<类型>/<属性>、metric/<指标>）；setting：设置键（时区 timezone、币种 currency、来源参数写 values.<键>）" }),
+    value: Type.Optional(Type.Unknown({ description: "新值（add / update）：完整的类型、属性、关系、指标……定义，带业务说明 description" })),
+    before: Type.Optional(Type.Unknown()),
+    reason: Type.Optional(Type.String({ maxLength: 500, description: "为什么这么改（一句业务话）" })),
+    evidence: Type.Optional(
+      Type.Object({
+        profile: Type.Optional(Type.String({ description: "依据的画像（sample_source 的 profileSaved）" })),
+        coverage: Type.Optional(Type.Number({ description: "关联覆盖率 0–1（score_links）" })),
+        reportColumn: Type.Optional(Type.String({ description: "对上的周报列名" })),
+        preview: Type.Optional(Type.Unknown({ description: "预览数字（preview_metric 算出的数，带单位写成字符串更好，例如「¥1,102,000」）" })),
+        samples: Type.Optional(Type.Array(Type.Unknown(), { maxItems: 20, description: "样例值（已打码）" })),
+      }),
+    ),
+  },
+  { additionalProperties: false },
+);
+const changeSetParams = Type.Object({
+  target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心。场景里改核心的条目会自动拆成核心变更" })),
+  changes: Type.Array(changeParam, { minItems: 1, maxItems: 300 }),
+  summary: Type.Optional(Type.String({ maxLength: 300, description: "这批改了什么，一句业务话（卡片副标题）" })),
+  skip: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 300, description: "不用填：用户在确认卡上取消勾选的条目（changes 的序号）" })),
+});
+type ChangeSetParams = Static<typeof changeSetParams>;
+const scenarioParams = Type.Object({
+  name: Type.String({ minLength: 1, maxLength: 80, description: "场景名，例如「大促复盘」" }),
+  slug: Type.String({ maxLength: 24, description: "场景标识：小写字母开头，只含小写字母、数字和下划线，2–24 个字，例如 promo" }),
+  description: Type.String({ minLength: 1, maxLength: 2000, description: "这个场景用来回答什么问题（一两句业务话）" }),
+  uses: Type.Optional(Type.Array(Type.String(), { maxItems: 200, description: "引用的共享核心类型（已发布的）" })),
+});
+const showParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id；不传 = 共享核心" })) });
+
+// ── 确认卡 ──
+
+/** 确认卡（save_ontology / propose_ontology_changes）：本体变更清单；不能保存时直接拒绝，原因交给模型 */
+export async function changesPreview(tc: ToolContext, raw: unknown): Promise<PreviewView> {
+  const args = (raw ?? {}) as ChangeSetArgs;
+  const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc) });
+  if (!plan.ok) throw new CallRefused(plan.refusal);
+  const items = [...plan.data.groups, ...(plan.data.split?.groups ?? [])].flatMap((g) => g.items);
+  const editable = ["/skip", ...new Set(items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)))];
+  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [] } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+}
+
+/** 结果里给模型看的话 */
+function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[] }) {
+  const all = [...d.groups, ...(d.split?.groups ?? [])].flatMap((g) => g.items);
+  const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
+  const must = all.filter((i) => i.mustReview);
+  const owner = all.filter((i) => i.classification === "owner");
+  const next: string[] = [];
+  if (extra.autoApplied) next.push(`只新增的 ${extra.autoApplied.count} 条已自动应用（v${extra.autoApplied.v}），Agent 马上能用。`);
+  if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
+  if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
+  if (d.split) next.push(`场景里改共享核心的条目已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿，需要核心维护者评审和发布。`);
+  if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
+  next.push("用一两句业务话告诉用户改了什么。你不能发布：发布由用户在本体页点「发布」。");
+  return {
+    saved: true,
+    ontology: { id: d.ontologyId, name: d.ontologyName, layer: d.layer },
+    counts: d.counts,
+    items: all.map((i) => ({ id: i.id, op: i.op, kind: i.kind, title: line(i), classification: i.classification, ...(i.mustReview ? { mustReview: true } : {}) })),
+    ...(extra.autoApplied ? { autoApplied: extra.autoApplied } : {}),
+    ...(extra.autoApplyError ? { autoApplyError: `只新增的条目没能自动应用，留在草稿里：${extra.autoApplyError}` } : {}),
+    ...(d.split ? { split: { coreId: d.split.coreId, items: d.split.groups.reduce((n, g) => n + g.items.length, 0) } } : {}),
+    ...(extra.lintErrors.length ? { lintErrors: extra.lintErrors.slice(0, 20) } : {}),
+    next: next.join("\n"),
+  };
+}
+
+/** 执行：写进草稿，结果卡是同一张清单 */
+async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant" | "agent") {
+  const locale = localeOf(t);
+  const r = await saveChangeSet(asUser(t.ctx), p as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale });
+  const reviewable = [...r.data.groups, ...(r.data.split?.groups ?? [])].some((g) => g.items.some((i) => i.mustReview));
+  const card = changesCard(r.data, locale, { reviewable });
+  return { content: [{ type: "text" as const, text: JSON.stringify(resultForModel(r.data, r)) }], details: card };
+}
+
+// ── 编译 ──
+
+/** 构建助手的写入工具（save_ontology / create_scenario / show_ontology_changes）：compileOntologyBuilderTools 里接上 */
+export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit): AgentHarnessTool<ToolContext>[] {
+  for (const [k, v] of Object.entries(ONTOLOGY_CHANGE_LABELS)) if (k !== "propose_ontology_changes") tc.labels.set(k, v);
+  tc.approvalPolicy.set("save_ontology", () => true);
+  tc.approvalPolicy.set("create_scenario", () => true);
+  tc.approvalPolicy.set("show_ontology_changes", () => false);
+  kit.markIdempotent(tc, "save_ontology", false);
+  kit.markIdempotent(tc, "create_scenario", false);
+  kit.markIdempotent(tc, "show_ontology_changes", true);
+  kit.markReadOnly(tc, "show_ontology_changes", "local");
+  (tc.previews ??= new Map()).set("save_ontology", (args: unknown) => changesPreview(tc, args));
+  const still = async (t: ToolContext, context: ChordContext) => {
+    await kit.check(t, context);
+    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+  };
+  return [
+    {
+      name: "save_ontology",
+      label: ONTOLOGY_CHANGE_LABELS.save_ontology,
+      description:
+        "把变更集写进本体草稿（要用户确认，确认卡是「本体变更清单」：按组列增 / 改 / 删、前后对比、依据与预览数字，标必须评审 / 会自动应用 / 需要所有者同意；用户可以逐条取消、改名称和说明）。" +
+        "changes 用 apply_platform_pack 给的，或按 ChangeOp 自己写（type / property / link / metric / constraint …，value 是完整定义）；本体设置写 kind: \"setting\"（name 是 timezone、currency 或 values.<键>，value 是值）。" +
+        "每个类型、属性、关系、指标、约束都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
+        "target 是场景时，改共享核心的条目会自动拆成核心变更。不发布：发布由用户做。",
+      parameters: changeSetParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await still(t, context);
+        return execChangeSet(t, p, "assistant");
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+    {
+      name: "create_scenario",
+      label: ONTOLOGY_CHANGE_LABELS.create_scenario,
+      description: "新建一个场景（要用户确认）：引用共享核心已发布的类型，之后用 save_ontology（target = 返回的 id）往里加场景自己的对象、指标。负责人是当前用户。description 写这个场景用来回答什么问题。",
+      parameters: scenarioParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: Static<typeof scenarioParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await still(t, context);
+        const a = await createScenario(asUser(t.ctx), { name: p.name, slug: p.slug, description: p.description, uses: p.uses }, localeOf(t));
+        return kit.textResult({ id: a.id, name: a.name, slug: p.slug, uses: p.uses ?? [], next: "场景建好了（草稿）。先 update_build_progress 记第 0 步，再用 save_ontology（target 用这个 id）加场景自己的东西。" });
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+    {
+      name: "show_ontology_changes",
+      label: ONTOLOGY_CHANGE_LABELS.show_ontology_changes,
+      description:
+        "把本体草稿里待处理的变更（必须评审还没通过的、要所有者同意的、被退回的、检查变化放进草稿的）整理成「本体变更清单」卡片给用户看，另外列出检查变化里要人看的发现（来源报错、字段消失……）。" +
+        "用户从「检查变化 · 让助手处理」过来时先调它；要评审时请用户在卡片上点「发起评审」或调 start_review（stepId 用这一步）。被退回的按批注改好后用 save_ontology 重新提交。",
+      parameters: showParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: Static<typeof showParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await still(t, context);
+        const locale = localeOf(t);
+        const user = asUser(t.ctx);
+        const a = await getOntology(user, p.id || "core", { need: "view" });
+        const d = ontologyData(a);
+        const cov = await consentCoverage(t.ctx.workspaceId);
+        const ov = pendingOverview({ published: d.published, draft: d.draft, layer: d.layer, piiConsented: (ty, pr) => cov.covers(a.id, ty, pr) });
+        const data: OntologyChangesData = { ontologyId: a.id, ontologyName: a.name, layer: d.layer, target: d.layer === "core" ? "core" : d.slug, groups: groupItems(ov.items), counts: changeCounts(ov.items) };
+        const findings = ov.drift.map((x) => noteText(x.text, "zh"));
+        const reviewable = ov.items.some((i) => i.mustReview && i.review?.verdict !== "approve");
+        const out = {
+          ontology: { id: a.id, name: a.name },
+          counts: data.counts,
+          items: ov.items.map((i) => ({ id: i.id, title: `${i.owner ? `${i.owner} · ` : ""}${i.title}`, op: i.op, classification: i.classification, ...(i.mustReview ? { mustReview: true } : {}), ...(i.review ? { review: i.review } : {}) })),
+          findings,
+          next: !ov.items.length && !findings.length
+            ? "没有待处理的变更。"
+            : [
+                ov.items.length ? (reviewable ? "清单卡片已经给用户看了：必须评审的请用户点「发起评审」，或你调 start_review（stepId 用这一步）。" : "清单卡片已经给用户看了。") : "",
+                ov.items.some((i) => i.review?.verdict === "reject") ? "被退回的条目按批注（review.comment）改好，用 save_ontology 重新提交。" : "",
+                findings.length ? "findings 是检查变化里要人看的发现：来源报错 / 接口改了的，按 list_sources 的 handoff 交给集成构建修；字段消失的，改对应关系后用 save_ontology 提交。" : "",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+        };
+        return { content: [{ type: "text" as const, text: JSON.stringify(out) }], details: changesCard(data, locale, { reviewable }) };
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+  ];
+}
+
+/**
+ * 普通 Agent 的 propose_ontology_changes：绑定了本体、运行者是编辑者以上、不是构建助手（它有 save_ontology）、不是评估运行。
+ * 用户纠正口径时（「ROAS 不是这么算的」）起草变更 → 确认卡 → 写进草稿 → 评审 → 人发布。
+ */
+export async function compileOntologyProposeTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+  if (tc.ontologyEval || !tc.ontology) return [];
+  if (tc.ctx.role !== "owner" && tc.ctx.role !== "editor") return [];
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  if (isBuilder(cfg) || !cfg.ontology?.ids?.length) return [];
+  const name = "propose_ontology_changes";
+  tc.labels.set(name, ONTOLOGY_CHANGE_LABELS.propose_ontology_changes);
+  tc.approvalPolicy.set(name, () => true);
+  kit.markIdempotent(tc, name, false);
+  (tc.previews ??= new Map()).set(name, async (args: unknown) => {
+    const a = (args ?? {}) as ChangeSetArgs;
+    const now = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+    const target = await targetOf(tc, now, a.target);
+    if (typeof target !== "string") throw new CallRefused(target.refusal);
+    return changesPreview(tc, { ...a, target });
+  });
+  return [
+    {
+      name,
+      label: ONTOLOGY_CHANGE_LABELS.propose_ontology_changes,
+      description:
+        "用户纠正口径或定义时（「ROAS 不是这么算的」「这个渠道应该叫……」）用它起草本体变更，不要写进记忆。要用户确认（确认卡是本体变更清单），确认后写进本体草稿；" +
+        "口径、身份、划分、动作类的条目必须评审通过、由能发布的人发布后才生效，告诉用户这一点。target 是绑定的本体 id（不传 = 绑定的第一个）。" +
+        "每个类型、属性、关系、指标、约束都要有一句业务说明（value.description）。",
+      parameters: changeSetParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await kit.check(t, context);
+        if (await isEvalSession(t)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+        const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+        const target = await targetOf(t, now, p.target);
+        // i18n-ignore：给模型看的工具错误
+        if (typeof target !== "string") throw new Error(target.refusal);
+        return execChangeSet(t, { ...p, target }, "agent");
+      },
+    } as unknown as AgentHarnessTool<ToolContext>,
+  ];
+}
+
+/** propose 的目标：必须是这个 Agent 绑定的本体（不传 = 绑定的第一个），运行者能编辑 */
+async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefined): Promise<string | { refusal: string }> {
+  const ids = cfg.ontology?.ids ?? [];
+  if (!ids.length) return { refusal: "这个 Agent 已经不再绑定本体。" };
+  let id = raw || ids[0];
+  if (id === "core") {
+    try {
+      id = (await getOntology(asUser(t.ctx), "core")).id;
+    } catch {
+      return { refusal: "找不到共享核心。" };
+    }
+  }
+  if (!ids.includes(id)) return { refusal: `只能改这个 Agent 绑定的本体（${ids.join("、")}）。` };
+  try {
+    await getOntology(asUser(t.ctx), id, { need: "edit" });
+  } catch (e) {
+    if (e instanceof ApiError) return { refusal: `你不能编辑这个本体：${translate("zh", e.message, e.params)}。请有编辑权限的人来改。` };
+    throw e;
+  }
+  return id;
+}
+

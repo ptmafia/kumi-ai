@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Archive, FlaskConical, Pencil, Share2 } from "lucide-react";
+import { Archive, FlaskConical, ListChecks, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -11,7 +11,9 @@ import { agentCapabilities, agentModelLabel, agentOntologyLine, isDemoAgent } fr
 import { go } from "@/app/useRoute";
 import { isImeComposing } from "@/lib/ime";
 import { sessionStatsText } from "./stats";
-import { t } from "@/lib/i18n";
+import { latestBuildProgress } from "./buildProgress";
+import { locale, t } from "@/lib/i18n";
+import { buildProgressText } from "../../../shared/ontology/build/progress.ts";
 
 /** 会话页头（spec §7.1）：标题点击就地改名、会话的 Agent（「与 X」，点开小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
 export function ConversationHeader({
@@ -50,6 +52,10 @@ export function ConversationHeader({
   // Enter / Esc 之后输入框被卸载，浏览器可能还会补发一次 blur：同一次编辑只结束一次，Esc 不能被 blur 当成提交
   const settled = useRef(false);
   const statsText = sessionStatsText(runs, turns, otherBranchTurns);
+  // 本体构建会话：页头显示进度「第 6 步 · 口径 · 已决定 12 / 约 22」（离开再回来也看得到做到哪了）
+  // 工具结果里是结构化进度，按当前界面语言渲染（M2-12）
+  const progressData = latestBuildProgress(turns);
+  const progress = progressData ? buildProgressText(progressData, locale()) : null;
   const finish = async (save: boolean) => {
     if (settled.current) return;
     settled.current = true;
@@ -106,6 +112,13 @@ export function ConversationHeader({
         <StatusPill tone="neutral" icon={Archive}>
           {t("已归档")}
         </StatusPill>
+      )}
+      {progress && (
+        <span className="flex min-w-0 shrink items-center" data-build-progress title={[progress.line, progress.pending].filter(Boolean).join("\n")}>
+          <StatusPill tone={progress.pending ? "warn" : "info"} icon={ListChecks} className="min-w-0 max-w-full">
+            <span className="truncate">{progress.line}</span>
+          </StatusPill>
+        </span>
       )}
       {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没；窄屏收进 ⋯ 菜单（ConversationPage） */}
       {/* 含日文的文字不用等宽字体，数字用等宽数字（日文评审 #11） */}

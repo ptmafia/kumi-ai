@@ -61,6 +61,9 @@ const offsetOf = (c: unknown) => {
 function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
   if (typeof q !== "string" || !q.trim()) return true;
   for (const term of q.trim().split(/\s+/)) {
+    // 对账用的两个排除：test:false、-status:cancelled
+    if (term === "test:false" && node.test === true) return false;
+    if (term === "-status:cancelled" && node.cancelledAt) return false;
     const m = /^([a-z_]+):(>=|<=|>|<)?(.+)$/.exec(term);
     if (!m) continue;
     const [, key, op, value] = m;
@@ -146,6 +149,11 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       if (path === `/${FAKE_IDS.metaAccount}/insights`) {
         const tr = query.time_range ? (JSON.parse(query.time_range) as { since: string; until: string }) : null;
         const rows = state.meta.insights.filter((r) => (!tr || (r.date_start >= tr.since && r.date_start <= tr.until)) && passFilter(r.campaign_id));
+        // 账户级（对账用）：整段时间合成一行
+        if (query.level === "account") {
+          const spend = rows.reduce((a, r) => a + Number(r.spend), 0);
+          return page(rows.length ? [{ account_id: FAKE_IDS.metaAccount.slice(4), spend: spend.toFixed(2), account_currency: rows[0].account_currency, date_start: tr?.since, date_stop: tr?.until }] : []);
+        }
         return page(rows.map((r) => ({ account_id: FAKE_IDS.metaAccount.slice(4), date_stop: r.date_start, ...r })));
       }
       return json(400, { error: { message: "Unknown path", code: 100 } });
@@ -159,6 +167,11 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       const list: unknown[] = /segments\.date/i.test(q)
         ? state.google.rows.filter((r) => (!between || (r.segments.date >= between[1] && r.segments.date <= between[2])) && (!ids || ids.includes(r.campaign.id)))
         : state.google.campaigns.filter((c) => !ids || ids.includes(c.campaign.id));
+      // customer 级（对账用）：整段时间合成一行
+      if (/FROM\s+customer\b/i.test(q)) {
+        const micros = (list as GoogleRow[]).reduce((a, r) => a + Number(r.metrics.costMicros), 0);
+        return json(200, { results: list.length ? [{ customer: { id: FAKE_IDS.googleCustomer }, metrics: { costMicros: String(micros) } }] : [], fieldMask: "metrics.costMicros" });
+      }
       const start = offsetOf(body?.pageToken);
       const size = state.google.pageSize;
       const results = list.slice(start, start + size);
@@ -167,6 +180,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     if (platform === "shopify") {
       const q = String(body?.query ?? "");
       const vars = (body?.variables ?? {}) as { first?: number; after?: string; query?: string };
+      if (/\bordersCount\(/.test(q)) return json(200, { data: { ordersCount: { count: state.shopify.orders.filter((n) => shopifyMatch(n, vars.query)).length, precision: "EXACT" } } });
       const field = /\borders\(/.test(q) ? "orders" : /\bcustomers\(/.test(q) ? "customers" : /\bshop\s*\{/.test(q) ? "shop" : null;
       if (field === "shop") return json(200, { data: { shop: { id: "gid://shopify/Shop/1", name: "Fake Shop", myshopifyDomain: "fake.myshopify.com", ianaTimezone: "Asia/Shanghai", currencyCode: "CNY" } } });
       if (!field) return json(200, { errors: [{ message: "unsupported query" }] });

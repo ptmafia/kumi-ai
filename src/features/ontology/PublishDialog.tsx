@@ -13,7 +13,9 @@ import { DraftDiff } from "./DraftDiff";
 import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
 import { go } from "@/app/useRoute";
 import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { PiiConsentActions } from "./ConsentsPanel";
 import { LoadFailed } from "./parts";
+import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
 import type { OntologyDetail, PublishCheck } from "./types";
 
 /**
@@ -26,9 +28,12 @@ export function PublishDialog({
   onClose,
   onPublished,
   onDraftChanged,
+  isOwner = false,
 }: {
   detail: OntologyDetail;
   core?: OntologyDef | null;
+  /** 你是工作空间所有者：含个人信息的类型能就地同意保存（计划 M2-10） */
+  isOwner?: boolean;
   onClose: () => void;
   onPublished: (d: OntologyDetail) => void;
   /** 在这里补了说明（草稿变了）：页面换成新的详情，发布检查重新做 */
@@ -51,6 +56,12 @@ export function PublishDialog({
     loadPublishCheck(ref).then(setCheck, (e) => setLoadError((e as Error).message));
   };
   useEffect(load, [ref, current.data.draftHash]);
+  /** 基准问题的可答率（草稿）：确认框里写一行，没过的题在问题 / 提醒清单里（计划 M2-6） */
+  const [bench, setBench] = useState<BenchmarkStatus | null>(null);
+  useEffect(() => {
+    loadBenchmark(ref, true).then(setBench, () => setBench(null));
+  }, [ref, current.data.draftHash]);
+  const benchText = benchmarkLine(bench);
   const problems = blocked ?? check?.problems ?? [];
   const canGo = !!check && check.ok && !blocked;
   const publish = async () => {
@@ -96,18 +107,30 @@ export function PublishDialog({
             <Spinner label={t("正在检查…")} />
           ) : problems.length ? (
             <>
+              {benchText && (
+                <p data-ontology-benchmark-rate className="m-0 text-ui text-ink">
+                  {benchText.text}
+                </p>
+              )}
               {missingIntegrationsLine(ints.missing) && (
                 <p data-ontology-missing-integrations className="m-0 text-ui text-ink">
                   {missingIntegrationsLine(ints.missing)}
                 </p>
               )}
-              <IssueList issues={problems} tone="err" />
+              {/* 含个人信息属性、要所有者同意的：下面那一行用业务名写清楚并给按钮，这里不再列一遍技术名 */}
+              {problems.some((p) => p.code !== "native_pii") && <IssueList issues={problems.filter((p) => p.code !== "native_pii")} tone="err" />}
+              <PiiConsentActions problems={problems} ontologyRef={ref} ontologyTitle={detail.name} def={def} isOwner={isOwner} onGranted={load} />
             </>
           ) : (
             <>
               <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
                 {publishHeadline(check)}
               </p>
+              {benchText && (
+                <p data-ontology-benchmark-rate className={benchText.low ? "m-0 text-ui text-warn-fg" : "m-0 text-ui text-ink-2"}>
+                  {benchText.text}
+                </p>
+              )}
               <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} hideSummary />
               {bumps.length > 0 && (
                 <Block title={t("口径变化")}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Boxes, Download, Plus, RefreshCw, Table2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Boxes, Download, Plus, RefreshCw, Table2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { download } from "@/api";
 import { EmptyState } from "@/components/EmptyState";
@@ -12,7 +12,9 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Cell, FilterPopover, TYPE_ICON } from "@/features/assets/TableParts";
-import { OP_LABEL, alignRight, nextSort, sortParam, sortable, whereOf, type Condition, type SortState } from "@/features/assets/tableModel";
+import { OP_LABEL, alignRight, filterOpsOf, nextSort, sortParam, sortable, whereOf, type Condition, type SortState } from "@/features/assets/tableModel";
+import { isPiiProperty } from "../../../../shared/ontology/pii.ts";
+import { piiFilterOps } from "../objectsModel";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -24,6 +26,7 @@ import { ObjectDrawer } from "../ObjectDrawer";
 import { ObjectForm } from "../ObjectForm";
 import { browseTypes, columnsOf, liveScopeLabel, rangeOf, sortLocal, typeNeedsRange, type BrowseType, type RangePreset } from "../objectsModel";
 import { UserText } from "../parts";
+import { ONTOLOGY_DATA_EVENT } from "../importModel";
 import { ProblemNote } from "../ProblemNote";
 import { msg } from "../../../../shared/i18n/index.ts";
 import type { LiveResult, ObjectRow, OntologyDetail, Person } from "../types";
@@ -45,6 +48,7 @@ export function ObjectsTab({
   oid,
   onRoute,
   onGoTypes,
+  onImportData,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -53,6 +57,8 @@ export function ObjectsTab({
   oid?: string;
   onRoute: (o: { type?: string; oid?: string }) => void;
   onGoTypes: () => void;
+  /** 上传文件导入（全名）；不传就不显示 */
+  onImportData?: (type: string) => void;
 }) {
   const layer = detail.data.layer;
   const slug = detail.data.slug;
@@ -138,7 +144,7 @@ export function ObjectsTab({
           </SelectContent>
         </Select>
       </div>
-      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} onRoute={onRoute} />
+      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} onRoute={onRoute} onImportData={onImportData} />
     </div>
   );
 }
@@ -151,6 +157,7 @@ function TypeObjects({
   bt,
   oid,
   onRoute,
+  onImportData,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -158,10 +165,13 @@ function TypeObjects({
   bt: BrowseType;
   oid?: string;
   onRoute: (o: { type?: string; oid?: string }) => void;
+  onImportData?: (type: string) => void;
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
   const columns = useMemo(() => columnsOf(ty, bt.extension), [ty, bt.extension]);
+  // 个人信息属性：只能按完整值筛选（等于 / 为空），不能排序（服务端同样拦，见 server/ontology/objects.ts 的 assertPiiQuery）
+  const piiColumns = useMemo(() => new Set([...ty.properties, ...bt.extension].filter((p) => !p.retired && isPiiProperty(p)).map((p) => p.name)), [ty, bt.extension]);
   const scenario = bt.core && bt.extension.length ? detail.id : null;
   // 场景页里引用的核心类型：在共享核心里维护
   const canWrite = isNative && detail.canEdit && !bt.core;
@@ -214,6 +224,12 @@ function TypeObjects({
     // where / range 用 key 比较；实时数据排序在本地做，不重新查
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bt.name, bt.published, isNative, whereKey, rangeKey, isNative ? sort : null, scenario]);
+  // 上传导入、所有者同意后重新查（importModel 的 ONTOLOGY_DATA_EVENT）
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener(ONTOLOGY_DATA_EVENT, on);
+    return () => window.removeEventListener(ONTOLOGY_DATA_EVENT, on);
+  }, [load]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -290,7 +306,7 @@ function TypeObjects({
     <section className="flex min-w-0 flex-1 flex-col gap-3" data-ontology-objects={bt.name}>
       {header}
       <div className="flex flex-wrap items-center gap-2">
-        <FilterPopover columns={columns.filter((c) => c.type !== "json")} conds={conds} onChange={setConds} />
+        <FilterPopover columns={columns.filter((c) => c.type !== "json")} conds={conds} onChange={setConds} opsOf={(c) => (piiColumns.has(c.name) ? piiFilterOps(c) : filterOpsOf(c.type))} />
         {conds.map((c, i) => {
           const col = columns.find((x) => x.name === c.column);
           if (!col) return null;
@@ -355,6 +371,12 @@ function TypeObjects({
               {t("导出 CSV")}
             </Button>
           )}
+          {canWrite && bt.published && onImportData && (
+            <Button variant="secondary" size="sm" onClick={() => onImportData(bt.name)} data-ontology-object-import>
+              <Upload aria-hidden />
+              {t("上传文件导入")}
+            </Button>
+          )}
           {canWrite && (
             <Button size="sm" onClick={() => setCreating(true)} data-ontology-object-new>
               <Plus aria-hidden />
@@ -394,13 +416,21 @@ function TypeObjects({
             className="flex-none"
             icon={Table2}
             title={<UserText source={msg("还没有{type}")} params={{ type: bt.title }} />}
-            description={canWrite ? t("例如营销活动「双 11」，新建后在抽屉里把广告活动关联进来。") : t("编辑者新建后会出现在这里。")}
+            description={canWrite ? t("已有表格的话直接上传导入；也可以一条条新建，例如营销活动「双 11」，再在抽屉里把广告活动关联进来。") : t("编辑者新建后会出现在这里。")}
             action={
               canWrite ? (
-                <Button size="sm" onClick={() => setCreating(true)}>
-                  <Plus aria-hidden />
-                  <UserText source={msg("新建{type}")} params={{ type: bt.title }} />
-                </Button>
+                <span className="flex flex-wrap justify-center gap-2">
+                  {onImportData && (
+                    <Button size="sm" onClick={() => onImportData(bt.name)}>
+                      <Upload aria-hidden />
+                      {t("上传文件导入")}
+                    </Button>
+                  )}
+                  <Button size="sm" variant={onImportData ? "secondary" : "primary"} onClick={() => setCreating(true)}>
+                    <Plus aria-hidden />
+                    <UserText source={msg("新建{type}")} params={{ type: bt.title }} />
+                  </Button>
+                </span>
               ) : undefined
             }
           />
@@ -412,6 +442,7 @@ function TypeObjects({
           {live && <LiveNotes live={live} def={detail.data.draft} core={core} onRetry={() => void load()} />}
           <ObjectTable
             columns={columns}
+            noSort={piiColumns}
             rows={rows}
             sort={sort}
             title={bt.title}
@@ -531,7 +562,10 @@ function ObjectTable({
   onSort,
   onOpen,
   footer,
+  noSort,
 }: {
+  /** 不能按它排序的列（个人信息） */
+  noSort?: Set<string>;
   columns: TableColumn[];
   rows: ObjectRow[];
   sort: SortState;
@@ -567,7 +601,7 @@ function ObjectTable({
                     title={c.description ? `${c.title}\n${c.description}` : c.title}
                     className={cn("h-9 max-w-72 border-b border-divider px-3 text-left align-middle text-caption font-medium whitespace-nowrap text-ink-3", alignRight(c.type) && "text-right")}
                   >
-                    {sortable(c.type) ? (
+                    {sortable(c.type) && !noSort?.has(c.name) ? (
                       <button
                         type="button"
                         className={cn("flex w-full items-center rounded-xs hover:text-ink focus-visible:outline-2", alignRight(c.type) && "justify-end")}

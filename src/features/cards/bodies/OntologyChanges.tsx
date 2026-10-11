@@ -1,0 +1,185 @@
+import { useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
+import type { BodyProps } from "./props";
+import { StatusPill } from "@/components/StatusPill";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
+import { getPointer, setPointer } from "../../../../shared/cards/values";
+import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, rowValue, sectionTitle, skippedOf, toggleSkip } from "./ontologyChangesModel";
+
+const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
+const MARK_TEXT = { added: () => t("diff::新增"), changed: () => t("diff::修改"), removed: () => t("diff::删除") };
+/** 每组先显示这么多条，其余收起 */
+const FOLD = 6;
+
+/** 卡片正文（结果卡、评审页、本体页）：只读 */
+export function OntologyChangesBody({ card }: BodyProps<"ontology_changes">) {
+  return <OntologyChangesView data={card.data} />;
+}
+
+/**
+ * 本体变更清单（计划 M2-5，设计 §3.8）：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，
+ * 每条有前后对比、依据（画像 / 覆盖率 / 周报列 / 预览数字），标「必须评审」「会自动应用」「需要所有者同意」与评审结论。
+ * 确认卡上（args + onArgs）：每条可以取消勾选（参数 skip）；editing 时名称和业务说明可以改（修改后执行）。
+ */
+export function OntologyChangesView({ data, args, editing, onArgs, actions }: { data: OntologyChangesData; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; actions?: (i: ChangeItem) => ReactNode }) {
+  const saved = !!data.saved;
+  const autoApplied = !!data.saved?.autoApplied;
+  const skipped = skippedOf(args);
+  return (
+    <div data-ontology-changes className="flex min-w-0 flex-col gap-3">
+      <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
+      {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{t("只新增的已自动应用为 v{v}，Agent 马上能用；其余写进了草稿", { v: data.saved!.autoApplied!.v })}</p>}
+      {data.groups.map((g) => (
+        <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
+      ))}
+      {data.split && (
+        <section aria-label={t("拆出的核心变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
+          <p className="m-0 text-caption break-words text-ink-2">{t("这些改的是共享核心「{name}」，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布", { name: data.split.coreName })}</p>
+          {data.split.groups.map((g) => (
+            <Group key={g.section} g={g} saved={saved} autoApplied={false} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Group({ g, saved, autoApplied, args, editing, onArgs, skipped, actions }: { g: ChangeGroupView; saved: boolean; autoApplied: boolean; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; skipped: Set<number>; actions?: (i: ChangeItem) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? g.items : g.items.slice(0, FOLD);
+  return (
+    <section aria-label={sectionTitle(g.section)} data-change-group={g.section} className="flex min-w-0 flex-col gap-1.5">
+      <h4 className="m-0 flex flex-wrap items-baseline gap-x-2 text-ui font-semibold text-ink">
+        {sectionTitle(g.section)} <span className="text-caption font-normal tabular-nums text-ink-3">{g.items.length}</span>
+        <span className="text-caption font-normal break-words text-ink-3">{t(CHANGE_SECTION_HINT[g.section])}</span>
+      </h4>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {shown.map((i) => (
+          <Item key={i.id} i={i} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={i.arg !== undefined && skipped.has(i.arg)} actions={actions} />
+        ))}
+      </ul>
+      {g.items.length > FOLD && (
+        <Button variant="link" size="sm" className="self-start" onClick={() => setOpen(!open)}>
+          {open ? t("收起") : t("再显示 {n} 条", { n: g.items.length - FOLD })}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }: { i: ChangeItem; saved: boolean; autoApplied: boolean; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void; skipped: boolean; actions?: (i: ChangeItem) => ReactNode }) {
+  const [tech, setTech] = useState(false);
+  const mark = markOf(i.op);
+  const pills = itemPills(i, { saved, autoApplied });
+  const ev = evidenceParts(i.evidence);
+  const title = i.edit?.title && args ? (getPointer(args, i.edit.title) as string | undefined) : undefined;
+  const desc = i.edit?.description && args ? (getPointer(args, i.edit.description) as string | undefined) : undefined;
+  const set = (ptr: string, v: string) => {
+    if (!args || !onArgs) return;
+    const next = structuredClone(args);
+    setPointer(next, ptr, v);
+    onArgs(next);
+  };
+  // 名称、业务说明按参数里的当前值显示（确认卡上改过的）；正在改的时候由输入框代替
+  const live = (r: ChangeItem["rows"][number]) => (r.field === CHANGE_FIELD_LABEL.title && title !== undefined ? { ...r, after: title } : r.field === CHANGE_FIELD_LABEL.description && desc !== undefined ? { ...r, after: desc } : r);
+  const editingField = (r: ChangeItem["rows"][number]) => editing && !skipped && ((r.field === CHANGE_FIELD_LABEL.title && !!i.edit?.title) || (r.field === CHANGE_FIELD_LABEL.description && !!i.edit?.description));
+  const techRows = i.rows.filter((r) => r.tech);
+  const canSkip = !!onArgs && i.arg !== undefined;
+  const label = itemTitle(i, title);
+  // 新增的说明：标题就是说明的原文，下面不再把同一句话写一遍（M2-9 逐页阅读）
+  const business = i.rows
+    .filter((r) => !r.tech && !editingField(r))
+    .map(live)
+    .filter((r) => !(i.op === "add" && label.endsWith(rowValue(r.after))));
+  return (
+    <li data-change-item={i.id} data-skipped={skipped || undefined} className={cn("flex min-w-0 gap-2 border-b border-divider py-2 last:border-b-0", skipped && "opacity-60")}>
+      {canSkip && <Checkbox className="mt-0.5" checked={!skipped} aria-label={t("保存「{name}」", { name: label })} onCheckedChange={() => onArgs!(toggleSkip(args!, i.arg!))} />}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <StatusPill tone={MARK_TONE[mark]} icon={null} className="shrink-0">
+            {MARK_TEXT[mark]()}
+          </StatusPill>
+          <span data-user-content className={cn("min-w-0 break-words text-ui text-ink", skipped && "line-through")}>
+            {label}
+          </span>
+          {pills.map((p) => (
+            <StatusPill key={p.key} tone={p.tone} icon={null} className="shrink-0" title={p.hint}>
+              {p.text}
+            </StatusPill>
+          ))}
+          {actions?.(i)}
+        </div>
+        {i.review?.verdict === "reject" && i.review.comment && <p className="m-0 text-caption break-words whitespace-pre-wrap text-err-fg">{t("退回意见：{comment}", { comment: i.review.comment })}</p>}
+        {editing && !skipped && (i.edit?.title || i.edit?.description) && (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {i.edit?.title && <Input aria-label={t("「{name}」的名称", { name: i.title })} value={title ?? ""} onChange={(e) => set(i.edit!.title!, e.target.value)} />}
+            {i.edit?.description && <Textarea rows={2} aria-label={t("「{name}」的业务说明", { name: i.title })} value={desc ?? ""} onChange={(e) => set(i.edit!.description!, e.target.value)} />}
+          </div>
+        )}
+        {desc !== undefined && i.op === "add" ? (
+          !editing && 
+          <p className="m-0 text-caption break-words text-ink-2">{desc}</p>
+        ) : (
+          business.length > 0 && (
+            <dl className="m-0 flex min-w-0 flex-col gap-0.5">
+              {business.map((r) => (
+                <div key={r.field} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">
+                  <dt className="text-ink-3">{t(r.field)}</dt>
+                  <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-ink-2">
+                    {i.op === "update" ? (
+                      <>
+                        <span data-user-content className="text-ink-3 line-through">{rowValue(r.before)}</span>
+                        <ArrowRight aria-hidden className="size-3 shrink-0 self-center text-ink-4" />
+                        <span data-user-content>{rowValue(r.after)}</span>
+                      </>
+                    ) : (
+                      <span data-user-content>{rowValue(i.op === "remove" ? r.before : r.after)}</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )
+        )}
+        {(ev.length > 0 || i.reason) && (
+          <p data-change-evidence className="m-0 flex flex-wrap gap-x-2 text-caption break-words text-ink-3">
+            {i.reason && (
+              <span>
+                {t("理由")} <span data-user-content className="text-ink-2">{i.reason}</span>
+              </span>
+            )}
+            {ev.map((p) => (
+              <span key={p.label}>
+                {p.label} <span data-user-content className="text-ink-2">{p.value}</span>
+              </span>
+            ))}
+          </p>
+        )}
+        {techRows.length > 0 && (
+          <div className="flex min-w-0 flex-col">
+            <Button variant="ghost" size="sm" className="self-start" aria-expanded={tech} onClick={() => setTech(!tech)}>
+              {tech ? <ChevronDown /> : <ChevronRight />}
+              {t("技术细节（{n} 项）", { n: techRows.length })}
+            </Button>
+            {tech && (
+              <dl className="m-0 flex min-w-0 flex-col gap-0.5 rounded-md bg-surface-2 px-2 py-1.5 font-mono text-caption">
+                {techRows.map((r) => (
+                  <div key={r.field} className="flex min-w-0 flex-wrap gap-x-1.5 break-all">
+                    <dt className="text-ink-3">{r.field}</dt>
+                    <dd className="m-0 text-ink-2">{i.op === "update" ? `${rowValue(r.before)} → ${rowValue(r.after)}` : rowValue(i.op === "remove" ? r.before : r.after)}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}

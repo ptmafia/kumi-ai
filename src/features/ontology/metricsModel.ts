@@ -6,7 +6,9 @@
 import { joinList, localeTag, t } from "@/lib/i18n";
 import { isMetricReuse, metricKey, type Grain, type MeasureDef, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import type { PeriodPreset } from "../../../shared/ontology/time.ts";
+import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import type { VersionEntry } from "./types";
+import { integrationPrefill } from "./model";
 
 // ── 叫法 ──
 
@@ -242,17 +244,8 @@ export function metricHistory(versions: Pick<VersionEntry, "v" | "metricVersions
 
 // ── 出错时的原因与下一步 ──
 
-export type LiveNext =
-  | { kind: "build_integration"; integration: string; platform?: string }
-  | { kind: "connect"; integrationId: string; connectUrl: string }
-  | {
-      kind: "fix_integration";
-      integrationId: string;
-      integration: string;
-      action: string;
-    }
-  | { kind: "settings"; setting: string }
-  | { kind: "retry" };
+/** 与 shared/ontology/step-next.ts 的 StepNext 同一个形状（add_actions：给已有集成补标准读动作，M2-2） */
+export type LiveNext = StepNext;
 
 /** 界面上的一个问题：原因（已翻译）+ 下一步（按钮） */
 export type Problem = {
@@ -300,6 +293,8 @@ export function nextLabel(n: LiveNext): string {
   switch (n.kind) {
     case "build_integration":
       return t("用集成构建助手接入");
+    case "add_actions":
+      return t("让集成构建助手补上");
     case "connect":
       return t("去连接");
     case "fix_integration":
@@ -311,8 +306,9 @@ export function nextLabel(n: LiveNext): string {
   }
 }
 
-/** 缺集成时给集成构建助手的预填（平台标识 + 本体要用的标准读动作） */
+/** 缺集成时给集成构建助手的预填（平台标识 + 本体要用的标准读动作；下一步里带了 actions 时直接用） */
 export function buildPrefill(n: Extract<LiveNext, { kind: "build_integration" }>, def: OntologyDef | null, core: OntologyDef | null): string {
+  if (n.actions?.length) return integrationPrefill([{ slug: n.integration, actions: [...n.actions].sort() }]);
   const actions = [...new Set([...(def?.types ?? []), ...(core?.types ?? [])].flatMap((ty) => (ty.sources ?? []).filter((s) => s.integration === n.integration).map((s) => s.action)))].sort();
   return t("接入 {slug}，给本体用：按标准读动作 {actions} 建", {
     slug: n.integration,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
+import { ArrowLeft, Bot, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { ONTOLOGY_TABS, type OntologyTab } from "@/app/routes";
@@ -17,14 +17,17 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { deleteOntology, downloadDefinition, loadOntology } from "./api";
+import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt, openOntologyAssistant } from "./api";
 import { ImportDialog } from "./ImportDialog";
+import { ImportDataDialog } from "./ImportDataDialog";
+import { ConsentsSection } from "./ConsentsPanel";
+import { notifyDataChanged } from "./importModel";
 import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
 import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
 import { OntologySettingsDrawer } from "./OntologySettingsDrawer";
 import { PublishDialog } from "./PublishDialog";
-import { StartDialog } from "./StartDialog";
+import { TemplateDialog } from "./TemplateDialog";
 import { ONTOLOGY_TAB_HELP, ONTOLOGY_TAB_SOURCE } from "./tabs";
 import { ActionsTab } from "./tabs/ActionsTab";
 import { ConstraintsTab } from "./tabs/ConstraintsTab";
@@ -32,6 +35,9 @@ import { LinksTab } from "./tabs/LinksTab";
 import { MetricsTab } from "./tabs/MetricsTab";
 import { ObjectsTab } from "./tabs/ObjectsTab";
 import { OverviewTab } from "./tabs/OverviewTab";
+import { DriftSection } from "./DriftPanel";
+import { ChangesSection } from "./ChangesPanel";
+import { GroupingSection } from "./GroupingPanel";
 import { TypesTab } from "./tabs/TypesTab";
 import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
@@ -67,7 +73,13 @@ export function OntologyDetailPage({
   /** 场景页：共享核心的本体设置（来源参数在核心上） */
   const [coreSettings, setCoreSettings] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Person[]>([]);
+  /** 新建分组规则的对话框（检查变化里「看分组规则」也打开它，计划 M2-7） */
+  const [grouping, setGrouping] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  /** 待处理里拦着发布的条数（ChangesSection 读到后告诉概览的主行动区） */
+  const [blocking, setBlocking] = useState(0);
+  /** 上传文件导入：打开时预选的类型（全名） */
+  const [importing, setImporting] = useState<{ type?: string } | null>(null);
   const load = useCallback(() => {
     setError(null);
     loadOntology(ontologyRef).then(setDetail, (e) => setError({ status: (e as ApiError).status, message: (e as Error).message }));
@@ -157,6 +169,13 @@ export function OntologyDetailPage({
     objects: detail.counts.objects,
   };
   const onDetail = (d: OntologyDetail) => setDetail(d);
+  const isOwner = data.workspace.role === "owner";
+  /** 能上传导入的类型：这个本体里已发布的人工维护类型（你有编辑权限时） */
+  const importTypes = detail.canEdit
+    ? (detail.data.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => ({ name: fullTypeName(detail.data.layer, detail.data.slug, x.name), title: x.title || x.name }))
+    : [];
+  const onImportData = importTypes.length ? (type: string) => setImporting({ type }) : undefined;
+  const propTitle = (type: string, prop: string) => [...detail.data.draft.types, ...(core?.types ?? [])].find((x) => x.name === type || fullTypeName(detail.data.layer, detail.data.slug, x.name) === type)?.properties.find((p) => p.name === prop)?.title || prop;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -187,9 +206,17 @@ export function OntologyDetailPage({
           }
           titleActions={
             <>
+              {/* 概览在没发布时，主行动区已经有「交给构建助手继续」，页头不再重复 */}
+              {detail.canEdit && !(tab === "overview" && publishable) && (
+                <Button variant="secondary" onClick={() => void openOntologyAssistant(load, ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
+                  <Bot />
+                  {t("让助手完善")}
+                </Button>
+              )}
               {publishable && (
-                <span title={blocked ?? undefined} className="inline-flex">
-                  <Button onClick={() => setPending("publish")} disabled={!!blocked} data-ontology-publish>
+                <span title={blocked ?? (blocking ? t("还有 {n} 项助手提的修改要先通过", { n: blocking }) : undefined)} className="inline-flex">
+                  {/* 概览的主行动区已经有主按钮「检查并发布」：页头的「发布」退成次要，一屏只有一个主按钮 */}
+                  <Button variant={tab === "overview" ? "secondary" : "primary"} onClick={() => setPending("publish")} disabled={!!blocked || blocking > 0} data-ontology-publish>
                     <Rocket />
                     {t("发布")}
                   </Button>
@@ -261,11 +288,33 @@ export function OntologyDetailPage({
               detail={detail}
               core={core}
               changes={changes}
-              onTab={setTab}
               onStart={() => setPending("start")}
               onImport={() => setPending("import")}
               onVersions={() => setPending("versions")}
               onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
+              onPublish={publishable ? () => setPending("publish") : undefined}
+              onImportData={onImportData}
+              pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={setBlocking} />}
+              blocking={blocking}
+              defaultProviderId={data.settings.defaultProviderId}
+              onBound={load}
+              manage={
+                <>
+                  {isCore && detail.data.v > 0 && (
+                    <DriftSection
+                      detail={detail}
+                      onChanged={load}
+                      onSettings={() => settingsRoute(true)}
+                      onGrouping={() => {
+                        document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+                        if (detail.canEdit) setGrouping(true);
+                      }}
+                    />
+                  )}
+                  {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
+                  <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />
+                </>
+              }
             />
           )}
           {tab === "types" && (
@@ -281,6 +330,7 @@ export function OntologyDetailPage({
               onStart={() => setPending("start")}
               onImport={() => setPending("import")}
               onViewObjects={viewObjects}
+              onImportData={onImportData}
               typeTitle={typeTitle}
             />
           )}
@@ -293,6 +343,7 @@ export function OntologyDetailPage({
               env={env}
               typeTitle={typeTitle}
               onViewObjects={viewObjects}
+              onImportData={onImportData}
               dataType={type}
               dataOid={oid}
               onDataPick={(t, o) => replaceRoute(routeOf("links", { type: t, oid: o }))}
@@ -321,13 +372,15 @@ export function OntologyDetailPage({
               oid={oid}
               onRoute={(o) => objectsRoute(o, !!o.oid || (!!oid && o.type === type))}
               onGoTypes={() => setTab("types")}
+              onImportData={onImportData}
             />
           )}
         </TabsContent>
       </Tabs>
 
       {settings !== undefined && isCore && <OntologySettingsDrawer detail={detail} focus={settings || undefined} onClose={() => settingsRoute(false)} onSaved={onDetail} />}
-      {pending === "publish" && <PublishDialog detail={detail} core={core} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
+      {pending === "publish" && <PublishDialog detail={detail} core={core} isOwner={isOwner} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
+      {importing && importTypes.length > 0 && <ImportDataDialog types={importTypes} initialType={importing.type} onClose={() => setImporting(null)} onImported={() => (notifyDataChanged(), load())} />}
       {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
       {pending === "import" && (
         <ImportDialog
@@ -340,7 +393,15 @@ export function OntologyDetailPage({
           }}
         />
       )}
-      {pending === "start" && <StartDialog onClose={() => setPending(null)} onImported={load} />}
+      {pending === "start" && (
+        <TemplateDialog
+          onClose={() => setPending(null)}
+          onStarted={(r) => {
+            setDetail(r.detail);
+            if (tab !== "overview") setTab("overview");
+          }}
+        />
+      )}
       {pending === "transfer" && (
         <TransferDialog
           asset={{ id: detail.id, name: detail.name, kind: "ontology", ownerId: detail.ownerId }}

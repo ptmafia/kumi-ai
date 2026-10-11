@@ -3,13 +3,14 @@
  * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
  *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
  * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
- *   P0 里 owner 一律不能发布（同步与存储同意还没开放）。
+ *   P0 里 owner 一律不能发布（同步与存储同意还没开放）；例外：所有者已同意保存的个人信息属性（上传导入的同意，
+ *   onto_consents，计划 M2-10）不再归为 owner，按涉及个人信息归为 review。
  * - review：其余一律——指标、约束、动作、身份规则、分组规则、关系依据、个人信息分级、已有来源映射的改动、任何删除。
  */
 import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
 import { parseName } from "./names.ts";
-import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef } from "./types.ts";
+import type { ChangeClass, ChangeOp, Layer, LinkDef, ObjectTypeDef, OntologyDef, PiiLevel, PropertyDef, SourceBinding } from "./types.ts";
 
 export const AUTO_DESCRIPTION_MAX = 300;
 
@@ -82,8 +83,12 @@ export function touchesPii(c: ChangeOp): boolean {
 /** 必须评审：指标、身份、分组、动作，以及涉及个人信息的 */
 export const mustReview = (c: ChangeOp) => ["metric", "identity", "grouping", "action"].includes(c.group) || touchesPii(c);
 
-export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer: Layer): ChangeClass {
+/** 分类的附加信息：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审） */
+export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean };
+
+export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer: Layer, o: ClassifyOptions = {}): ChangeClass {
   const pubType = (name: string | undefined) => (name ? published?.types.find((t) => t.name === name) : undefined);
+  const consented = (type: string | undefined, prop: string) => !!type && !!o.piiConsented?.(type, prop);
 
   // ── owner ──
   if (c.kind === "setting") return c.name === "piiAccess" ? "owner" : "review";
@@ -91,11 +96,11 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
     const v = c.value as Partial<ObjectTypeDef> | undefined;
     const origin = v?.origin ?? pubType(c.name)?.origin;
     if (origin === "source" && v?.storage === "stored") return "owner";
-    if (c.op === "add" && origin === "native" && v?.properties?.some((p) => !p.retired && isPersonalPii(p.pii))) return "owner";
+    if (c.op === "add" && origin === "native" && v?.properties?.some((p) => !p.retired && isPersonalPii(p.pii) && !consented(c.name, p.name))) return "owner";
   }
   if (c.kind === "property" && c.op !== "remove" && isPersonalPii((c.value as PropertyDef | undefined)?.pii)) {
     const t = pubType(c.type);
-    if (!t || t.origin === "native") return "owner";
+    if ((!t || t.origin === "native") && !consented(c.type, (c.value as PropertyDef).name)) return "owner";
   }
   if (c.kind === "extension" && c.op !== "remove" && isPersonalPii((c.value as PropertyDef | undefined)?.pii)) return "owner";
 
@@ -125,6 +130,9 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
       const owner = parseOwner(c.name);
       return c.op === "add" && !c.before && v.length <= AUTO_DESCRIPTION_MAX && owner !== null ? "auto" : "review";
     }
+    case "source":
+      // 来源只是给新属性补了映射（已有的取值、入参、翻页都没变）：只新增，不改口径（检查变化、映射包更新，计划 M2-7）
+      return c.op === "update" && mapOnlyExtended(c.before as SourceBinding | undefined, c.value as SourceBinding | undefined) ? "auto" : "review";
     case "link": {
       if (c.op !== "add") return "review";
       const l = c.value as LinkDef | undefined;
@@ -152,4 +160,14 @@ function optionsOnlyWidened(before: PropertyDef | undefined, after: PropertyDef)
   const values = new Set((ao ?? []).map((o) => o.value));
   const old = bo ?? [];
   return old.every((o) => values.has(o.value) && sameJson(o, (ao ?? []).find((x) => x.value === o.value))) && (ao ?? []).length > old.length;
+}
+
+/** 来源只多了映射键（已有的键、入参、翻页、过滤都没变；映射包版本号可以变） */
+function mapOnlyExtended(before: SourceBinding | undefined, after: SourceBinding | undefined): boolean {
+  if (!before || !after) return false;
+  const { map: bm, pack: bp, ...br } = before;
+  const { map: am, pack: ap, ...ar } = after;
+  if (!sameJson(br, ar) || bp?.platform !== ap?.platform) return false;
+  const added = Object.keys(am).filter((k) => !(k in bm));
+  return added.length > 0 && Object.keys(bm).every((k) => k in am && sameJson(bm[k], am[k]));
 }

@@ -1,12 +1,12 @@
 // 交互界面的评估（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §7）：评估集用例的 expectedUi、
 // 从一次运行里认出实际出了哪些界面、三个确定性指标（ui_choice、card_grounding、metric_consistency）、写明假设的预置标准。
 // 服务端（打分、质量统计、报告）与前端（用例编辑、结果展示）共用。
-import { CARD_TYPES } from "./cards/types.ts";
+import { SHOW_CARD_TYPES } from "./cards/types.ts";
 import { msg } from "./i18n/index.ts";
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "./ontology/metric-consistency.ts";
 
 /** 期望界面的取值：card:<type>（应当出这种卡片）、ask_user（应当提问）、preview（应当触发带预览的写操作）、none（不该出卡片也不该提问） */
-export const EXPECTED_UI_VALUES: readonly string[] = ["none", "ask_user", "preview", ...CARD_TYPES.map((t) => `card:${t}`)];
+export const EXPECTED_UI_VALUES: readonly string[] = ["none", "ask_user", "preview", ...SHOW_CARD_TYPES.map((t) => `card:${t}`)];
 export const EXPECTED_UI_MAX = EXPECTED_UI_VALUES.length;
 
 /** expectedUi 不合法时的原因（中文源文案，服务端 fail / 前端 t 翻译）；合法返回 null */
@@ -20,7 +20,16 @@ export function expectedUiError(list: string[]): string | null {
  * 一次运行实际出的界面：signals 是去重的 card:<type> / ask_user / preview；cards 是展示成功的卡片数，verified / degraded 是带数字的卡片核对结果；
  * metricLabeled / metricConsistent：卡片与最终回答里标了本体指标名的数字、其中与 compute_metric 结果一致的（指标口径一致，没有本体时不出现）
  */
-export type UiObserved = { signals: string[]; cards: number; verified: number; degraded: number; metricLabeled?: number; metricConsistent?: number };
+export type UiObserved = {
+  signals: string[];
+  cards: number;
+  verified: number;
+  degraded: number;
+  metricLabeled?: number;
+  metricConsistent?: number;
+  /** compute_metric 算出的数字（按指标全名，期望数值 expected_metrics 用；最多 20 个指标、每个 200 个数） */
+  metricValues?: { name: string; numbers: number[] }[];
+};
 
 type MessageLike = { role: string; data?: any };
 
@@ -66,6 +75,7 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
     if (d.toolName === "ask_user") signals.add("ask_user");
   }
   if (o.preview) signals.add("preview");
+  const metricValues = metricValuesOf(computed);
   // 最终回答（最后一条有文字的助手消息）里指标名后面的数字
   const final = [...messages].reverse().find((m) => m.role === "assistant" && assistantText(m));
   if (final && vocab.size) {
@@ -73,7 +83,7 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
     metricLabeled += t.labeled;
     metricConsistent += t.consistent;
   }
-  return { signals: [...signals], cards, verified, degraded, ...(metricLabeled ? { metricLabeled, metricConsistent } : {}) };
+  return { signals: [...signals], cards, verified, degraded, ...(metricLabeled ? { metricLabeled, metricConsistent } : {}), ...(metricValues.length ? { metricValues } : {}) };
 }
 
 function assistantText(m: MessageLike): string {
@@ -92,6 +102,40 @@ function metricResult(content: unknown): Record<string, any> | null {
   } catch {
     return null;
   }
+}
+
+/** 同一指标多次计算的数字并在一起（去重；最多 20 个指标、每个 200 个数） */
+function metricValuesOf(computed: MetricNumbers[]): { name: string; numbers: number[] }[] {
+  const by = new Map<string, Set<number>>();
+  for (const c of computed) {
+    if (!by.has(c.name) && by.size >= 20) continue;
+    const set = by.get(c.name) ?? new Set<number>();
+    for (const n of c.numbers) if (set.size < 200) set.add(n);
+    by.set(c.name, set);
+  }
+  return [...by].map(([name, s]) => ({ name, numbers: [...s] }));
+}
+
+/** 期望数值的一条（评估集用例 expectedMetrics，基准问题，计划 M2-6）：tolerance 是相对误差（默认 2%） */
+export type ExpectedMetric = { metric: string; filters?: Record<string, unknown>; period?: string; value: number; tolerance?: number };
+export const EXPECTED_METRIC_TOLERANCE = 0.02;
+
+/** 指标名对得上：全名相同，或一边是另一边去掉作用域前缀（core.roas 与 roas） */
+const sameMetric = (a: string, b: string) => a === b || a.endsWith("." + b) || b.endsWith("." + a);
+
+/**
+ * expected_metrics：期望数值里有几个能在这次运行 compute_metric 算出的数字里找到（相对误差在容差内；期望是 0 时绝对值 ≤ 容差）。
+ * 没有期望数值时 null（不适用）。
+ */
+export function expectedMetricsScore(expected: ExpectedMetric[] | undefined, ui: UiObserved | undefined): { score: number; matched: number; wanted: number } | null {
+  if (!expected?.length) return null;
+  let matched = 0;
+  for (const e of expected) {
+    const tol = e.tolerance ?? EXPECTED_METRIC_TOLERANCE;
+    const nums = (ui?.metricValues ?? []).filter((m) => sameMetric(m.name, e.metric)).flatMap((m) => m.numbers);
+    if (nums.some((n) => (e.value === 0 ? Math.abs(n) <= tol : Math.abs(n - e.value) <= tol * Math.abs(e.value)))) matched++;
+  }
+  return { score: matched / expected.length, matched, wanted: expected.length };
 }
 
 /** metric_consistency：标了指标名的数字里与 compute_metric 结果一致的比例；没有这类数字时 null（不适用） */
@@ -161,7 +205,8 @@ export const uiLabel = (v: string, tr: Tr): string => (SIGNAL_LABEL[v] ? tr(SIGN
 export const uiList = (list: string[] | undefined, tr: Tr): string => (list?.length ? list.map((v) => uiLabel(v, tr)).join(tr("、")) : tr("没有卡片、提问或预览"));
 
 /** 确定性指标的理由（按语言拼）：ui_choice 写期望与实际、精确率与召回率；card_grounding 写核对通过几张 */
-export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number }, tr: Tr): string {
+export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number }, tr: Tr): string {
+  if (key === "expected_metrics") return tr("{matched} / {wanted} 个期望数值在容差内", { matched: facts.matched ?? 0, wanted: facts.wanted ?? 0 });
   if (key === "metric_consistency") return tr("{consistent} / {labeled} 个指标数字与本体按口径算出的结果一致", { consistent: facts.consistent ?? 0, labeled: facts.labeled ?? 0 });
   if (key === "card_grounding") return tr("{verified} / {checked} 张带数字的卡片核对通过", { verified: facts.verified ?? 0, checked: facts.checked ?? 0 });
   return tr("期望：{expected}；实际：{actual}；精确率 {p}，召回率 {r}", {

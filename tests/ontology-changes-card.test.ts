@@ -1,0 +1,247 @@
+// 本体变更清单的纯函数（计划 M2-5）：条目（分类、必须评审、自动应用、前后对比、依据、标题）、分组、
+// 缺业务说明的拦截、提议与评审记录（内容改了就作废）、评审项按分组、评审汇总 → 每组结论、拦发布的条目。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { applyChanges, diffDefs, normalizeChange } from "../shared/ontology/diff.ts";
+import {
+  blockingItems,
+  changeCounts,
+  changeHash,
+  changeItem,
+  changeReviewItems,
+  changeRows,
+  draftChangeItems,
+  groupItems,
+  groupVerdicts,
+  missingDescriptions,
+  missingDescriptionsText,
+  needsDecision,
+  pendingOverview,
+  proposalsOf,
+  pruneReviewed,
+  withProposals,
+} from "../shared/ontology/changes.ts";
+import { reviewItemsOf, isReviewableCard } from "../shared/reviews.ts";
+import type { ChangeOp, OntologyDef } from "../shared/ontology/types.ts";
+
+const base = (): OntologyDef => ({
+  types: [
+    {
+      name: "campaign", title: "广告活动", description: "在广告平台上投放的一个广告活动", kind: "entity", origin: "source", storage: "live", primaryKey: ["id"], titleProperty: "name",
+      properties: [
+        { name: "id", title: "活动编号", type: "identifier", description: "平台给的编号" },
+        { name: "name", title: "活动名称", type: "text", description: "在平台上起的名字" },
+      ],
+    },
+    {
+      name: "initiative", title: "营销活动", description: "团队策划的一次营销活动，例如双 11", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "name",
+      properties: [
+        { name: "code", title: "编号", type: "identifier", description: "团队给的编号" },
+        { name: "name", title: "名称", type: "text", description: "活动名称" },
+      ],
+    },
+  ],
+  links: [],
+  constraints: [],
+  guidance: [],
+  measures: [{ name: "spend", on: "campaign", agg: "sum", property: "id", title: "花费" }],
+  metrics: [
+    { name: "spend", title: "花费", description: "广告平台报告的花费合计", type: "simple", measure: "spend", dimensions: [], grains: ["day"], timezone: "Asia/Shanghai", perspective: "platform", format: "currency" },
+  ],
+  actions: [],
+});
+
+const metricUpdate = (): ChangeOp =>
+  normalizeChange({ op: "update", kind: "metric", name: "spend", value: { ...(base().metrics[0] as object), title: "广告花费", description: "各平台自报的花费合计（含税）" }, reason: "周报里叫广告花费", evidence: { reportColumn: "广告花费", preview: 1102000, coverage: 0.85, profile: "meta:get_insights" } });
+const propAdd = (): ChangeOp => normalizeChange({ op: "add", kind: "property", type: "campaign", name: "status", value: { name: "status", title: "投放状态", type: "text", description: "在投 / 暂停" } });
+
+test("条目：分类、必须评审、自动应用、前后对比、依据、标题；分组顺序先口径后结构", () => {
+  const pub = base();
+  const after = applyChanges(pub, [metricUpdate(), propAdd()]);
+  const changes = diffDefs(pub, after);
+  const items = changes.map((c) => changeItem(c, { published: pub, before: pub, after, layer: "core", autoApplyOn: true }));
+  const m = items.find((i) => i.kind === "metric")!;
+  assert.equal(m.classification, "review");
+  assert.equal(m.mustReview, true);
+  assert.equal(m.autoApply, undefined);
+  assert.equal(m.title, "广告花费");
+  assert.deepEqual(m.rows.map((r) => r.field), ["field::名称", "field::业务说明"]);
+  assert.equal(m.rows[0].before, "花费");
+  assert.equal(m.rows[0].after, "广告花费");
+  const p = items.find((i) => i.kind === "property")!;
+  assert.equal(p.classification, "auto");
+  assert.equal(p.mustReview, false);
+  assert.equal(p.autoApply, true, "已发布、自动应用开着：只新增的属性会自动应用");
+  assert.equal(p.owner, "广告活动");
+  assert.equal(p.title, "投放状态");
+  assert.deepEqual(p.rows, [{ field: "field::业务说明", before: null, after: "在投 / 暂停" }]);
+  // 依据（按提交的变更带过来）
+  const withEvidence = changeItem(metricUpdate(), { published: pub, before: pub, after, layer: "core" });
+  assert.deepEqual(withEvidence.evidence, { profile: "meta:get_insights", coverage: 0.85, reportColumn: "广告花费", preview: "1102000" });
+  assert.equal(withEvidence.reason, "周报里叫广告花费");
+  // 没发布过：不会自动应用
+  assert.equal(changeItem(propAdd(), { published: null, before: pub, after, layer: "core", autoApplyOn: false }).autoApply, undefined);
+  const groups = groupItems(items);
+  assert.deepEqual(groups.map((g) => g.section), ["metric", "structure"]);
+  assert.deepEqual(changeCounts(items), { total: 2, mustReview: 1, autoApply: 1, owner: 0, blocking: 0, reviewed: 0, rejected: 0 });
+});
+
+test("需要所有者同意：人工维护的类型加联系方式属性；所有者同意过的不再归 owner，但仍必须评审", () => {
+  const pub = base();
+  const c = normalizeChange({ op: "add", kind: "property", type: "initiative", name: "owner_email", value: { name: "owner_email", title: "负责人邮箱", type: "email", pii: "contact", description: "活动负责人的邮箱" } });
+  const after = applyChanges(pub, [c]);
+  const it = changeItem(c, { published: pub, before: pub, after, layer: "core" });
+  assert.equal(it.classification, "owner");
+  assert.equal(it.pii, true);
+  assert.equal(needsDecision(it), true);
+  const ok = changeItem(c, { published: pub, before: pub, after, layer: "core", piiConsented: (t, p) => t === "initiative" && p === "owner_email" });
+  assert.equal(ok.classification, "review");
+  assert.equal(ok.mustReview, true);
+});
+
+test("前后对比：只列变了的字段，业务字段在前，技术字段标 tech", () => {
+  const rows = changeRows({ op: "update", kind: "metric", before: { title: "A", expr: "x", zzz: 1 }, value: { title: "B", expr: "x", zzz: 2 } });
+  assert.deepEqual(rows, [
+    { field: "field::名称", before: "A", after: "B" },
+    { field: "zzz", tech: true, before: "1", after: "2" },
+  ]);
+  assert.deepEqual(changeRows({ op: "update", kind: "synonym", before: ["a"], value: ["a", "b"] }), [{ field: "field::同义词", before: '["a"]', after: '["a","b"]' }]);
+});
+
+test("缺业务说明：只拦这批带来的（新加的、改到的、说明被删的），原来就缺、这次没碰的不拦", () => {
+  const before = base();
+  (before.types[0].properties[1] as { description?: string }).description = undefined; // 原来就缺
+  const add = normalizeChange({ op: "add", kind: "link", name: "initiative_campaigns", value: { name: "initiative_campaigns", from: "initiative", to: "campaign", title: "包含", inverseTitle: "属于", cardinality: "one_to_many", basis: "manual" } });
+  const metric = normalizeChange({ op: "add", kind: "metric", name: "cpc", value: { name: "cpc", title: "单次点击成本", description: "", type: "simple", measure: "spend", dimensions: [], grains: ["day"], timezone: "UTC", perspective: "platform", format: "currency" } });
+  const removeDesc = normalizeChange({ op: "remove", kind: "description", name: "type/initiative", before: "团队策划的一次营销活动，例如双 11" });
+  const after = applyChanges(before, [add, metric, removeDesc]);
+  const missing = missingDescriptions(before, after, [add, metric, removeDesc]);
+  assert.deepEqual(missing.map((m) => `${m.kind}:${m.name}`).sort(), ["link:initiative_campaigns", "metric:cpc", "type:initiative"]);
+  const text = missingDescriptionsText(missing);
+  assert.match(text, /还没有业务说明/);
+  assert.match(text, /关系「包含」/);
+  assert.match(text, /value\.description/);
+  // 改到一个原来就缺说明的属性：也要补
+  const touch = normalizeChange({ op: "update", kind: "property", type: "campaign", name: "name", value: { name: "name", title: "活动名", type: "text" } });
+  const after2 = applyChanges(before, [touch]);
+  assert.deepEqual(missingDescriptions(before, after2, [touch]).map((m) => m.name), ["campaign.name"]);
+  // 补说明：通过
+  const fix = normalizeChange({ op: "add", kind: "description", name: "property/campaign/name", value: "在平台上起的名字" });
+  assert.deepEqual(missingDescriptions(before, applyChanges(before, [fix]), [fix]), []);
+});
+
+test("提议与评审记录：按内容哈希，改过之后作废；只有 Agent 提出、必须评审、没通过的拦发布", () => {
+  const pub = base();
+  const m = metricUpdate();
+  const draft = applyChanges(pub, [m]);
+  const open = new Set(diffDefs(pub, draft).map((c) => c.id));
+  const d = diffDefs(pub, draft)[0];
+  draft.build = withProposals({ step: 6 }, [d], { at: 1, by: "u1", via: "assistant", sessionId: "s1" }, open);
+  assert.equal((draft.build as { step: number }).step, 6, "构建进度保留");
+  assert.equal(proposalsOf(draft.build)[d.id].hash, changeHash(d));
+  let blocking = blockingItems({ published: pub, draft, layer: "core" });
+  assert.equal(blocking.length, 1);
+  assert.equal(blocking[0].title, "广告花费");
+  // 通过（哈希对得上）：不再拦
+  draft.reviewed = { [d.id]: { by: "u2", at: 2, verdict: "approve", hash: changeHash(d) } };
+  assert.equal(blockingItems({ published: pub, draft, layer: "core" }).length, 0);
+  const items = draftChangeItems({ published: pub, draft, layer: "core" });
+  assert.equal(items[0].review?.verdict, "approve");
+  assert.equal(needsDecision(items[0]), false);
+  // 内容又改了：提议记录和评审结论都作废——人改的不拦，但也不算评审过
+  const again = applyChanges(draft, [normalizeChange({ op: "update", kind: "metric", name: "spend", value: { ...(draft.metrics[0] as object), title: "花费（含税）" } })]);
+  const it2 = draftChangeItems({ published: pub, draft: again, layer: "core" })[0];
+  assert.equal(it2.review, undefined);
+  assert.equal(it2.proposed, undefined);
+  assert.equal(it2.blocking, undefined);
+  // 退回：要人处理
+  draft.reviewed = { [d.id]: { by: "u2", at: 2, verdict: "reject", hash: changeHash(d), comment: "含税不对" } };
+  const it3 = draftChangeItems({ published: pub, draft, layer: "core" })[0];
+  assert.equal(it3.review?.comment, "含税不对");
+  assert.equal(it3.blocking, true);
+  assert.equal(needsDecision(it3), true);
+  // 清理：不在差异里的记录去掉
+  assert.equal(pruneReviewed(draft.reviewed, new Set()), undefined);
+  assert.deepEqual(Object.keys(proposalsOf(withProposals(draft.build, [], { at: 3, by: "u1", via: "agent" }, new Set()))), []);
+});
+
+test("评审项按分组（含拆出去的核心变更）；评审汇总 → 每组结论（有人退回就退回，整体意见算进每组）", () => {
+  const pub = base();
+  const after = applyChanges(pub, [metricUpdate(), propAdd()]);
+  const items = diffDefs(pub, after).map((c) => changeItem(c, { published: pub, before: pub, after, layer: "core" }));
+  const data = { ontologyId: "o1", ontologyName: "共享核心", layer: "core" as const, target: "core", groups: groupItems(items), counts: changeCounts(items) };
+  assert.deepEqual(changeReviewItems(data), [
+    { id: "metric", title: "changes::口径" },
+    { id: "structure", title: "changes::结构" },
+  ]);
+  assert.equal(isReviewableCard("ontology_changes"), true);
+  assert.deepEqual(reviewItemsOf({ type: "ontology_changes", data } as never).map((x) => x.id), ["metric", "structure"]);
+  const v = groupVerdicts({
+    items: [
+      { id: "metric", approve: 2, reject: 0, comments: [] },
+      { id: "structure", approve: 1, reject: 1, comments: [{ reviewer: "老板", verdict: "reject", comment: "状态先别加" }] },
+      { id: "grouping", approve: 0, reject: 0, comments: [] },
+    ],
+    overall: [],
+  });
+  assert.deepEqual(v.get("metric"), { verdict: "approve" });
+  assert.deepEqual(v.get("structure"), { verdict: "reject", comment: "老板：状态先别加" });
+  assert.equal(v.has("grouping"), false, "没人表态的组不算");
+  const all = groupVerdicts({ items: [{ id: "metric", approve: 0, reject: 0, comments: [] }], overall: [{ reviewer: "老板", verdict: "approve" }] });
+  assert.deepEqual(all.get("metric"), { verdict: "approve" });
+});
+
+test("界面模型：标记（必须评审 / 会自动应用 / 已自动应用 / 需要所有者同意 / 评审结论）、依据一行、计数一行、取消勾选", async () => {
+  const { itemPills, evidenceText, countsLine, itemTitle, toggleSkip, reviewItemTitle } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  const pub = base();
+  const after = applyChanges(pub, [metricUpdate(), propAdd()]);
+  const items = diffDefs(pub, after).map((c) => changeItem(c, { published: pub, before: pub, after, layer: "core", autoApplyOn: true }));
+  const m = items.find((i) => i.kind === "metric")!;
+  const p = items.find((i) => i.kind === "property")!;
+  assert.deepEqual(itemPills(m).map((x) => x.text), ["必须评审"]);
+  assert.deepEqual(itemPills(p).map((x) => x.text), ["会自动应用"]);
+  assert.deepEqual(itemPills(p, { saved: true, autoApplied: true }).map((x) => x.text), ["已自动应用"]);
+  assert.deepEqual(itemPills(p, { saved: true, autoApplied: false }).map((x) => x.text), ["没能自动应用，留在草稿里"]);
+  assert.deepEqual(itemPills({ ...m, review: { verdict: "reject", by: "u", at: 1, comment: "不对" } }).map((x) => [x.text, x.hint]), [["评审退回", "不对"]]);
+  assert.deepEqual(itemPills({ ...p, classification: "owner", ownerNeed: "consent", autoApply: undefined }).map((x) => x.text), ["需要所有者同意存储"]);
+  assert.equal(evidenceText({ reportColumn: "预算", preview: "¥50,000", coverage: 0.85 }), "覆盖率 85% · 周报列 预算 · 预览 ¥50,000");
+  assert.equal(countsLine(changeCounts(items)), "2 条变更 · 1 条必须评审 · 1 条会自动应用");
+  assert.equal(itemTitle(p), "属性 · 广告活动 · 投放状态");
+  assert.deepEqual(toggleSkip({ changes: [] }, 2), { changes: [], skip: [2] });
+  assert.deepEqual(toggleSkip({ changes: [], skip: [2] }, 2), { changes: [] });
+  assert.equal(reviewItemTitle("core:metric", "changes::口径"), "共享核心 · 口径");
+});
+
+test("三语：分组名、标记、卡片标题、拒绝发布的原因都有英文和日文", async () => {
+  const { translate } = await import("../shared/i18n/index.ts");
+  await import("../shared/i18n/locales/index.ts");
+  for (const [k, en, ja] of [
+    ["changes::口径", "Definitions", "定義"],
+    ["必须评审", "Must review", "要レビュー"],
+    ["会自动应用", "Will apply automatically", "自動適用"],
+    ["需要所有者同意存储", "Needs owner's consent to store", "保存にオーナーの同意が必要"],
+  ] as const) {
+    if (k !== "必须评审") assert.equal(translate("en", k), en);
+    if (k !== "必须评审") assert.equal(translate("ja", k), ja);
+    assert.notEqual(translate("en", k), k, k);
+  }
+  assert.equal(translate("en", "本体变更 · {name}", { name: "Core" }), "Ontology changes · Core");
+  assert.equal(translate("ja", "本体变更 · {name}", { name: "コア" }), "オントロジーの変更 · コア");
+});
+
+test("待处理只算真要人处理的：人自己做的口径修改（套模板、导入定义、手改）不算，Agent 提出、还没通过的才算（与发布门槛一致）", () => {
+  const pub = base();
+  const m = metricUpdate();
+  const draft = applyChanges(pub, [m]);
+  // 人自己改的：必须评审，但不拦发布，也不进待处理
+  const mine = draftChangeItems({ published: pub, draft, layer: "core" })[0];
+  assert.equal(mine.mustReview, true);
+  assert.equal(needsDecision(mine), false);
+  assert.equal(pendingOverview({ published: pub, draft, layer: "core" }).count, 0);
+  // 同一条由 Agent 提出：进待处理
+  const d = diffDefs(pub, draft)[0];
+  draft.build = withProposals({ step: 6 }, [d], { at: 1, by: "u1", via: "assistant", sessionId: "s1" }, new Set([d.id]));
+  const proposed = draftChangeItems({ published: pub, draft, layer: "core" })[0];
+  assert.equal(needsDecision(proposed), true);
+  assert.equal(pendingOverview({ published: pub, draft, layer: "core" }).count, 1);
+});

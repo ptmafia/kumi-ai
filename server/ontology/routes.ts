@@ -4,12 +4,19 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { parse, type Context } from "../store";
+import { fail, parse, requireInteractive, type Context } from "../store";
 import { requestLocale } from "../locale";
 import { createScenario, deleteOntology, exportDefinition, getOntology, importDefinition, isOntologyRef, listOntologies, patchOntology, presentOntology, saveDraft } from "./defs.ts";
 import { publish, publishCheck, rollback, versions } from "./publish.ts";
 import { handleOntologyObjectsApi } from "./object-routes.ts";
+import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchmark.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
+import { handleOntologyImportApi } from "./import-routes.ts";
+import { ensureOntologyAssistant } from "./assistant.ts";
+import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./templates/apply.ts";
+import { isTemplateId } from "./templates/index.ts";
+import { handleDriftApi } from "./drift-routes.ts";
+import { handleChangesApi } from "./change-review.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -39,6 +46,37 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     const b = parse(z.object({ name: z.string().trim().min(1).max(80), slug: z.string().max(40), description: z.string().max(2000).optional(), uses: z.array(z.string().max(80)).max(200).optional() }), await h.json(req, 20_000));
     const a = await createScenario(ctx, b, locale);
     h.send(res, await presentOntology(ctx, a), 201);
+    return true;
+  }
+
+  // ── M2-4：本体构建助手（没有就建一个；编辑者以上、要登录使用） ──
+  if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
+    requireInteractive(ctx);
+    h.send(res, { agentId: await ensureOntologyAssistant(ctx, locale) });
+    return true;
+  }
+
+  // ── M2-8：营销起步模板与一键起步、从标准动作结果里选设置、数据接入清单（server/ontology/templates/apply.ts） ──
+  if (parts[1] === "templates" && parts.length === 2 && method === "GET") {
+    h.send(res, await templatesOverview(ctx, locale));
+    return true;
+  }
+  if (parts[1] === "templates" && parts[3] === "apply" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    if (!isTemplateId(parts[2])) fail(404, "没有这个模板");
+    const b = parse(
+      z.object({ timezone: z.string().max(64).optional(), currency: z.string().max(8).optional(), settings: z.record(z.string(), z.string().max(500)).optional(), expectedDraftHash: z.string().min(1).max(64).optional() }).strict(),
+      await h.json(req, 50_000),
+    );
+    h.send(res, await applyTemplate(ctx, parts[2], b, locale));
+    return true;
+  }
+  if (parts[1] === "setting-options" && parts.length === 3 && method === "GET") {
+    h.send(res, await settingOptions(ctx, parts[2]));
+    return true;
+  }
+  if (parts[1] === "data-access" && parts.length === 2 && method === "GET") {
+    h.send(res, await dataAccess(ctx, locale));
     return true;
   }
 
@@ -97,7 +135,29 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
       h.send(res, await versions(ctx, ref));
       return true;
     }
+    // ── M2-5：本体变更清单、评审、直接通过 / 退回、撤回（server/ontology/change-review.ts） ──
+    if (await handleChangesApi(req, res, ctx, parts, method, h)) return true;
+    // ── M2-7：检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
+    if (await handleDriftApi(req, res, ctx, parts, method, h)) return true;
+    // ── M2-6：基准问题（server/ontology/benchmark.ts） ──
+    if (parts[2] === "benchmark" && parts.length === 3 && method === "GET") {
+      h.send(res, await benchmarkStatus(ctx, ref, { draft: url.searchParams.get("draft") === "1" }));
+      return true;
+    }
+    if (parts[2] === "benchmark" && parts.length === 3 && method === "PUT") {
+      const b = parse(z.object({ cases: z.array(z.unknown()).max(500) }), await h.json(req, 1_000_000));
+      h.send(res, await saveBenchmarkQuestions(ctx, ref, b.cases, locale));
+      return true;
+    }
+    if (parts[2] === "benchmark" && parts[3] === "run" && parts.length === 4 && method === "POST") {
+      const b = parse(z.object({ draft: z.boolean().optional() }), await h.json(req, 2000));
+      h.send(res, await runBenchmark(ctx, ref, { draft: b.draft, locale }), 201);
+      return true;
+    }
   }
+
+  // ── M2-10：上传文件导入与个人信息同意（server/ontology/import-routes.ts） ──
+  if ((parts[1] === "imports" || parts[1] === "consents") && (await handleOntologyImportApi(req, res, ctx, parts, method, url, h))) return true;
 
   // ── M1-10：指标试算、实时查询、实例的关系与违反、约束的违反数（在 M1-5 之前：它们的路径更具体） ──
   if (["metrics", "live", "objects"].includes(parts[1]) || isOntologyRef(parts[1])) {

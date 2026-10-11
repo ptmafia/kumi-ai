@@ -214,6 +214,12 @@ function ObjectView({
             {period ? t("{from} ~ {to}，按这个对象的开始和结束日期", { from: period.from, to: period.to }) : t("最近 30 天")}
             {caption ? ` · ${caption.sourceLabel}` : ""}
           </p>
+          {related !== null && related.every((g) => !g.items.length) && metrics.length > 0 && (
+            // 例如营销活动「双 11」还没归进广告活动：数字按关联的对象算，全是 0，要说明为什么（M2-9 逐页阅读）
+            <p className="m-0 text-caption text-warn-fg" data-ontology-data-view-unlinked>
+              {t("它还没有关联任何对象，下面的数字按关联的对象算，所以是 0。先把相关的对象关联进来：实例抽屉里「添加关联」，或在概览「管理 → 分组规则」按名称自动归进来。")}
+            </p>
+          )}
           {!metrics.length ? (
             <p className="m-0 text-caption text-ink-3">{t("还没有能按它分组的指标。")}</p>
           ) : (

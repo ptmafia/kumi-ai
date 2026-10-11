@@ -8,8 +8,8 @@ import { PLATFORM_LABELS } from "../../../shared/ontology/labels.ts";
 import { scopedName } from "../../../shared/ontology/names.ts";
 import { templateVars } from "../../../shared/ontology/template.ts";
 import type { Layer, LinkDef, ObjectTypeDef, OntologyDef, Platform, PropertyDef } from "../../../shared/ontology/types.ts";
-import type { TableColumn } from "../../../shared/tables.ts";
-import type { SortState } from "@/features/assets/tableModel";
+import type { FilterOp, TableColumn } from "../../../shared/tables.ts";
+import { filterOpsOf, type SortState } from "@/features/assets/tableModel";
 import { countOf } from "./model";
 
 /** 实时查询一次最多取这么多条（与服务端 LIVE_MAX_ROWS 一致） */
@@ -269,3 +269,6 @@ export function rangeOf(preset: Exclude<RangePreset, "custom">, now = new Date()
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
   return { from: ymd(from), to: ymd(to) };
 }
+
+/** 个人信息属性在界面筛选里能用的条件：等于、为空（服务端还认 in；与实时查询同一条规则） */
+export const piiFilterOps = (c: Pick<TableColumn, "type">): FilterOp[] => filterOpsOf(c.type).filter((o) => o === "eq" || o === "empty");

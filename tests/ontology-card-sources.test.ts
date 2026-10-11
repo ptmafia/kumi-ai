@@ -88,3 +88,8 @@ test("点「来源：」里的指标出处：打开只读的指标抽屉（按�
   assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表" }), null);
   assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表", platformReported: true }), null);
 });
+
+test("工具步骤的出处名按界面语言写（「查询对象」→ Query objects），字典里没有的原样", () => {
+  assert.equal(sourceLabel({ stepId: "s", label: "查询对象" }, "en"), "Query objects");
+  assert.equal(sourceLabel({ stepId: "s", label: "我的工具" }, "en"), "我的工具");
+});

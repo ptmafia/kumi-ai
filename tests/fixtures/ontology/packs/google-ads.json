@@ -1,0 +1,37 @@
+{
+  "_note": "Google Ads API v25 REST 的录制样本（脱敏改写）：字段驼峰、64 位整数是字符串、金额 micros；为 0 的指标会被省略；空结果没有 results 键。",
+  "google_accounts": [
+    {
+      "results": [{ "customer": { "resourceName": "customers/1234567890", "id": "1234567890", "descriptiveName": "Kumi Google", "currencyCode": "USD", "timeZone": "America/Los_Angeles" } }],
+      "fieldMask": "customer.id,customer.descriptiveName,customer.currencyCode,customer.timeZone"
+    }
+  ],
+  "google_campaigns": [
+    {
+      "results": [
+        { "customer": { "resourceName": "customers/1234567890", "id": "1234567890" }, "campaign": { "resourceName": "customers/1234567890/campaigns/9001", "id": "9001", "name": "Brand Search", "status": "ENABLED" }, "campaignBudget": { "resourceName": "customers/1234567890/campaignBudgets/77", "amountMicros": "25000000" } }
+      ],
+      "nextPageToken": "CAE"
+    },
+    {
+      "results": [
+        { "customer": { "resourceName": "customers/1234567890", "id": "1234567890" }, "campaign": { "resourceName": "customers/1234567890/campaigns/9002", "id": "9002", "name": "双11 PMax", "status": "PAUSED" }, "campaignBudget": { "resourceName": "customers/1234567890/campaignBudgets/78", "amountMicros": "1500000" } }
+      ]
+    },
+    { "fieldMask": "customer.id,campaign.id,campaign.name,campaign.status,campaignBudget.amountMicros" }
+  ],
+  "google_spend": [
+    {
+      "results": [
+        { "customer": { "resourceName": "customers/1234567890", "id": "1234567890", "currencyCode": "USD" }, "campaign": { "resourceName": "customers/1234567890/campaigns/9001", "id": "9001", "name": "Brand Search" }, "segments": { "date": "2026-11-01" }, "metrics": { "costMicros": "1230000", "impressions": "2000", "clicks": "80", "conversions": 3.5, "conversionsValue": 210.25 } }
+      ],
+      "nextPageToken": "CAE"
+    },
+    {
+      "results": [
+        { "customer": { "resourceName": "customers/1234567890", "id": "1234567890", "currencyCode": "USD" }, "campaign": { "resourceName": "customers/1234567890/campaigns/9002", "id": "9002", "name": "双11 PMax" }, "segments": { "date": "2026-11-02" }, "metrics": { "costMicros": "990000", "impressions": "15" } }
+      ]
+    },
+    { "fieldMask": "customer.id,customer.currencyCode,campaign.id,campaign.name,segments.date,metrics.costMicros" }
+  ]
+}

@@ -114,6 +114,9 @@ import { listUploads } from "./uploads";
 import { summarizeGuard, withReusedResults } from "./loop-guard";
 import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 import { compileOntologyActionTools } from "../ontology/action-tools.ts";
+import { compileOntologyImportTools } from "../ontology/import-tools.ts";
+import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
+import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -273,6 +276,11 @@ export type ToolContext = {
    * 一次运行内版本固定；系统提示词的 <ontology> 摘要也读它。null = 没有绑定或都看不到 / 没发布；undefined = 还没装。
    */
   ontology?: import("../ontology/runtime.ts").OntologyRuntime | null;
+  /**
+   * 本体的基准问题评估（计划 M2-6，server/evals/service.ts 的 RunConfig.ontology）：这次运行只用这个本体（draft = 草稿）回答——
+   * 只编译本体读工具与 show_card / ask_user（记录模式），系统提示词只有 <ontology> 和一句规则，不带 Agent 自己的指令、技能、工具。
+   */
+  ontologyEval?: { id: string; draft: boolean };
   /**
    * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
@@ -1613,7 +1621,9 @@ export async function compileTools(
   // 装不出来不影响运行：没有工具、系统提示词里也没有 <ontology> 一节。
   if (tc.ontology === undefined) {
     try {
-      tc.ontology = await loadAgentOntology(tc.ctx, memoryCfg as AgentConfig);
+      tc.ontology = tc.ontologyEval
+        ? await (await import("../ontology/runtime.ts")).loadRuntime(tc.ctx, { ids: [tc.ontologyEval.id] }, { draft: tc.ontologyEval.draft })
+        : await loadAgentOntology(tc.ctx, memoryCfg as AgentConfig);
     } catch (e) {
       console.warn(`[tools] 本体加载失败，这次运行不带本体工具：` + (e instanceof Error ? e.message : String(e)));
       tc.ontology = null;
@@ -1625,6 +1635,25 @@ export async function compileTools(
     tools.push(...(await compileOntologyActionTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 本体动作编译失败，这次运行不带动作工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 上传文件导入（绑定了本体、或开了本体构建的 Agent；运行者能编辑的人工维护类型）：预览免确认，导入要确认（server/ontology/import-tools.ts）
+  try {
+    tools.push(...(await compileOntologyImportTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体导入工具编译失败，这次运行不带导入工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 本体构建（Agent 开了 ontologyCreator，计划 M2-4，server/ontology/builder-tools.ts）：盘点来源、取样画像、套映射包、读周报与对列、
+  // 覆盖率、试算、对账、构建进度，以及 M2-6 的 run_ontology_checks / save_benchmark_questions。全部免确认、只读（只写草稿的构建元数据）
+  try {
+    tools.push(...(await compileOntologyBuilderTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体构建工具编译失败，这次运行不带构建工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 提议本体变更（绑定了本体、运行者是编辑者以上的普通 Agent，计划 M2-5，server/ontology/change-tools.ts）：要确认，确认卡是本体变更清单
+  try {
+    tools.push(...(await compileOntologyProposeTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 本体提议工具编译失败，这次运行不带提议工具：` + (e instanceof Error ? e.message : String(e)));
   }
 
   const subAgents = await subAgentList(tc);

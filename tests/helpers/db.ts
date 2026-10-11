@@ -97,6 +97,9 @@ export async function teardownTestDb(): Promise<void> {
   if (total) console.warn(`[teardownTestDb] 文件结束时仍有 ${total} 个运行在途，已停止${settled ? "" : "（15 秒内未全部落定）"}`);
   // 再等所有已排队的事件写入落库，再关库：否则 pg/mysql 连接池关掉后队列里的
   // INSERT 会报 "Connection is not established" 之类的噪音（与 server/index.ts 停机顺序一致）
+  // 运行结束钩子（自动评估、补写评审结论等）也要在关库前跑完
+  const { runHooksSettled } = await import("../../server/engine/run-hooks.ts");
+  await runHooksSettled();
   const { allEventsFlushed } = await import("../../server/runtime.ts");
   await allEventsFlushed();
   const { closeDb } = await import("../../server/db/data-source.ts");

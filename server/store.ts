@@ -450,7 +450,7 @@ export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
 /** 评估指标配置（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）；评估任务与 Agent 的自动评估策略共用 */
 export const evalMetricSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "custom"]),
+  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "custom"]),
   threshold: z.number().min(0).max(1).default(0.5),
   name: z.string().trim().max(80).optional(),
   criteria: z.string().trim().max(4000).optional(),
@@ -497,6 +497,8 @@ export const agentSchema = z.object({
   appCreator: z.boolean().default(false),
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与 save / get / test_integration 工具（server/engine/tools.ts）。默认关。 */
   integrationCreator: z.boolean().default(false),
+  /** 本体构建（计划 M2-4 / M2-6）：带上内置 ontology-builder 技能、构建用的只读工具、基准问题与本体检查工具；提问按选择题规则检查。默认关。 */
+  ontologyCreator: z.boolean().default(false),
   /** 允许写数据表：会话里 @ 过的数据表可以用 table_insert / table_update 写（每次确认）。默认关。 */
   tableWrite: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */

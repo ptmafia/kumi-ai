@@ -79,10 +79,13 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       if (out.error) toast.error(out.error);
       return out.list;
     });
+  // 路由点名的 Agent 可能刚建好（第一次打开本体 / 集成构建助手）、还不在已加载的列表里：等列表刷新进来再选上，
+  // 不能先落到默认 Agent（M2-9 走查：「去接数据」的第一条消息发给了别的 Agent）
+  const routedAgentLoaded = !!agentId && agents.some((a) => a.id === agentId);
   useEffect(() => {
-    if (agentId && agents.some((a) => a.id === agentId)) setChosen(agentId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化
-  }, [agentId]);
+    if (routedAgentLoaded) setChosen(agentId!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化与它出现在列表里
+  }, [agentId, routedAgentLoaded]);
   const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws), ...defaults })) as Resource<AgentConfig> | undefined;
 
   const choose = (id: string) => {
@@ -201,11 +204,13 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval, sandbox: env.sandbox && agent.data.sandboxTools === true } : undefined}
         />
         </div>
-        {agent && caps && (
-          // 模型 ID（~deepseek/deepseek-flash-latest 这类）对业务用户没意义，放进悬停；演示模型、没配模型这种要知道的才写出来（设置清晰度走查 K-04）
+        {agent && caps && (isDemoAgent(agent) || !hasModel(agent) || caps.skills + caps.tools + caps.mcps + caps.integrations > 0) && (
+          // 模型 ID（~deepseek/deepseek-flash-latest 这类）对业务用户没意义，放进悬停；演示模型、没配模型这种要知道的才写出来（设置清晰度走查 K-04）。
+          // 一个技能、工具都没配时不写「可用 0 个技能、0 个工具」：内置的本体 / 集成构建助手的工具是开关带的，写 0 像是坏了（M2-9 走查）
           <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3" title={t("模型：{model}", { model: agentModelLabel(agent, data.resources) })}>
-            {(isDemoAgent(agent) || !hasModel(agent)) && `${agentModelLabel(agent, data.resources)} · `}
-            {t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
+            {(isDemoAgent(agent) || !hasModel(agent)) && agentModelLabel(agent, data.resources)}
+            {(isDemoAgent(agent) || !hasModel(agent)) && caps.skills + caps.tools + caps.mcps + caps.integrations > 0 && " · "}
+            {caps.skills + caps.tools + caps.mcps + caps.integrations > 0 && t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
           </p>
         )}
         {canEdit && starters.length > 0 && agent && (

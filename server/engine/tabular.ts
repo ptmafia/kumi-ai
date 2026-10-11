@@ -171,6 +171,17 @@ export type TableResult =
  * JSON 不是表格形状时返回 { type: "json", value }（超过 64 KB 截断成文字并注明）。
  */
 export function readTable(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string; offset?: number; limit?: number } = {}): TableResult {
+  const parsed = parseTableFile(file, o);
+  if (parsed.type === "json") return parsed.result;
+  const { table, rawColumns } = parsed;
+  return pageOf(table, rawColumns, o);
+}
+
+/**
+ * 整个表格解析出来（不分页、不按字节收紧）：上传导入（server/ontology/import.ts）要读全部行。
+ * JSON 不是表格形状时 type: "json"（readTable 原样给出）。
+ */
+export function parseTableFile(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string } = {}): { type: "table"; table: ParsedTable; rawColumns: number } | { type: "json"; result: TableResult } {
   const format = tableFormatOf(file);
   if (!format) throw new Error("不是表格类文件（CSV / TSV / XLSX / JSON）");
   if (file.bytes.length > TABLE_MAX_FILE_BYTES) throw new Error(`文件超过 ${TABLE_MAX_FILE_BYTES / 1024 / 1024} MB，没法直接解析`);
@@ -186,8 +197,8 @@ export function readTable(file: { name: string; mimeType: string; bytes: Uint8Ar
     const t = jsonTable(value);
     if (!t) {
       const text = JSON.stringify(value);
-      if (text.length <= TABLE_MAX_BYTES) return { type: "json", value, truncated: false };
-      return { type: "json", value: text.slice(0, TABLE_MAX_BYTES), truncated: true, note: `内容超过 ${TABLE_MAX_BYTES / 1024} KB，这里只有开头一段（文字形式）` };
+      if (text.length <= TABLE_MAX_BYTES) return { type: "json", result: { type: "json", value, truncated: false } };
+      return { type: "json", result: { type: "json", value: text.slice(0, TABLE_MAX_BYTES), truncated: true, note: `内容超过 ${TABLE_MAX_BYTES / 1024} KB，这里只有开头一段（文字形式）` } };
     }
     table = t;
   } else if (format === "xlsx") {
@@ -198,6 +209,10 @@ export function readTable(file: { name: string; mimeType: string; bytes: Uint8Ar
     rawColumns = m[0]?.length ?? 0;
     table = fromMatrix(m.map((r) => r.map(cellValue)));
   }
+  return { type: "table", table, rawColumns };
+}
+
+function pageOf(table: ParsedTable, rawColumns: number, o: { offset?: number; limit?: number }): TableResult {
   const total = table.rows.length;
   const offset = Math.min(Math.max(0, Math.floor(Number(o.offset) || 0)), total);
   const limit = Math.min(Math.max(1, Math.floor(Number(o.limit) || TABLE_DEFAULT_ROWS)), TABLE_MAX_ROWS);

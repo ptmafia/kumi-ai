@@ -1,7 +1,12 @@
 /**
  * 本体接口（/api/ontology，server/ontology/routes.ts）。ref 是本体资产 id 或别名 core。
  */
-import { api, del, patch, post } from "@/api";
+import { toast } from "sonner";
+import { api, del, patch, post, workspaceId } from "@/api";
+import { go } from "@/app/useRoute";
+import { saveDraft as saveInputDraft } from "@/features/conversation/drafts";
+import { assistantLanding, refreshAgentList } from "@/features/connections/integrations/assistantEntry";
+import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
 import type { ChangeOp } from "../../../shared/ontology/types.ts";
@@ -81,3 +86,32 @@ export const objectViolations = (type: string, oid: string) => api<{ violations:
 export const createLink = (link: string, fromId: string, toId: string) => post<{ id: string }>("/ontology/links", { link, fromId, toId });
 export const deleteLink = (id: string) => del(`/ontology/links/${enc(id)}`);
 export const loadViolations = (ref: string) => api<{ constraints: ConstraintViolations[] }>(`/ontology/${enc(ref)}/violations`);
+
+// ── 本体构建助手（计划 M2-4） ──
+
+/** 「让助手完善」的预填：接着完善本体「{name}」（{id}）： */
+export const ontologyRefinePrompt = (name: string, id: string) => t("接着完善本体「{name}」（{id}）：", { name, id });
+
+/**
+ * 没有合适的模板时（M2-11）：打开本体构建助手，预填「从零搭建」。助手第一句话会说明怎么一步步建起来。
+ * 新建场景时带上场景名：助手先建场景，再往里长出类型。
+ */
+export const scratchPrompt = (scenario?: string) => (scenario?.trim() ? t("新建场景「{name}」：我的场景没有合适的模板，带我从零搭建", { name: scenario.trim() }) : t("我的场景没有合适的模板，带我从零搭建本体"));
+export const openScratchAssistant = (refresh: () => Promise<void> | void = () => {}, scenario?: string) => openOntologyAssistant(refresh, scratchPrompt(scenario));
+
+/**
+ * 打开本体构建助手（照 openIntegrationAssistant）：POST /ontology/assistant 拿（必要时新建）助手，回首页选中它，
+ * 有 prefill 时放进首页输入框；第一条消息发出时才建会话。缺平台数据、缺上传的数据都在这个对话里接，不用再跳页面。
+ */
+export async function openOntologyAssistant(refresh: () => Promise<void> | void = () => {}, prefill?: string): Promise<void> {
+  try {
+    const { agentId } = await post<{ agentId: string }>("/ontology/assistant", {});
+    const landing = assistantLanding(workspaceId, agentId, prefill);
+    if (landing.draft) saveInputDraft(landing.draft.key, landing.draft.text);
+    refreshAgentList();
+    await Promise.resolve(refresh()).catch(() => {});
+    go(landing.route);
+  } catch (e) {
+    toast.error(t("没能打开本体构建助手：{error}", { error: (e as Error).message }));
+  }
+}

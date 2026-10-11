@@ -92,6 +92,8 @@ function short(v: unknown, max = 40): string {
 export function argsSummary(toolName: string, args: Record<string, unknown>): string {
   // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
   if (toolName === "read_reference" || toolName === "search_references" || toolName === "read_attachment" || toolName === "query_table") return "";
+  // 加载技能的步骤名已经是技能名；导入工具的参数只有附件 id 与类型的内部名，对人没用（M2-9 逐页阅读）
+  if (toolName === "load_skill" || toolName === "list_import_files" || toolName === "preview_import" || toolName === "import_objects") return "";
   // 本体工具的步骤名已经写明查了什么、算了什么（ontologyStepName）
   if (isOntologyStepTool(toolName) || isOntologyActionTool(toolName)) return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
@@ -487,6 +489,8 @@ export const SHOW_CARD = "show_card";
 export const ASK_USER = "ask_user";
 /** 不收进步骤列表、作为独立块出现在原位置的工具 */
 const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
+/** 结果里带卡片的工具（服务端生成的本体变更清单，计划 M2-5）：完成且有卡片时作为卡片显示，否则是普通步骤 */
+export const CARD_RESULT_TOOLS = new Set(["save_ontology", "propose_ontology_changes", "show_ontology_changes"]);
 
 /**
  * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
@@ -494,7 +498,7 @@ const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
  */
 function splitCardSteps(turns: Turn[]) {
   // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
-  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s);
+  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (CARD_RESULT_TOOLS.has(s.toolName) && !!cardOf(s));
   for (const t of turns) {
     if (!t.items.some((i) => i.type === "steps" && i.steps.some(standalone))) continue;
     const out: TurnItem[] = [];
@@ -514,7 +518,7 @@ function splitCardSteps(turns: Turn[]) {
         else {
           flush();
           if (appUiOf(s)) out.push({ type: "app", id: `app-${s.id}`, step: s, autoLoad: false });
-          else out.push(s.toolName === SHOW_CARD ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
+          else out.push(s.toolName === SHOW_CARD || CARD_RESULT_TOOLS.has(s.toolName) ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
         }
       }
       flush();

@@ -1,0 +1,622 @@
+// 上传文件导入成人工维护的实例（计划 §F.2「缺什么传什么」，M2-10）。
+// 管线：读文件（上传的 / 会话附件 / 资产库里的表格，CSV / TSV / XLSX / JSON）→ 列概况与映射建议 → 用户确认或改映射
+//   → 预览（前 N 行转换后的值、逐行校验、按主键统计新增 / 更新 / 不变 / 错误）→ 确认后分批写入（失败可续传，整次一条审计）。
+// - 只做一次性导入，不做定时同步；单次最多 IMPORT_MAX_ROWS 行。目标只能是人工维护（native）的已发布类型。
+// - 个人信息：要导入的列里有个人信息（映射到 contact / personal 属性，或值像个人信息）时，导入前要工作空间所有者同意（consents.ts）。
+//   所有者自己导入：确认即同意（写一条 onto_consents，带文件、列、行数）；别人导入：记一条等待同意的导入，站内通知所有者，
+//   所有者在通知 / 本体页上同意后按发起人的身份继续导入，拒绝则作废。
+// - 导入记录存在 onto_sync_runs（source = import:<类型>，counts 是 JSON：文件、映射、计数、错误样例、进度）。
+// - 预览与结果里个人信息一律打码；错误信息只写列名与原因，不写原值。
+import { In } from "typeorm";
+import { ApiError, audit, fail, id as newId, now, type Context } from "../store";
+import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
+import { repo } from "../db/data-source.ts";
+import { Memberships, OntoObjects, OntoSyncRuns, Users, type OntoSyncRunRow } from "../db/entities.ts";
+import { getAsset } from "../assets/repo";
+import { requestOwnerSetup } from "../assets/notifications.ts";
+import { readAssetFile, readStoredBytes, storeAssetBytes } from "../engine/assets";
+import { releaseBlob } from "../engine/retention";
+import { readHomeUpload, readUpload } from "../engine/uploads";
+import { parseTableFile, tableFormatOf, TABLE_MAX_FILE_BYTES } from "../engine/tabular";
+import { objectId, keyOf } from "../../shared/ontology/ids.ts";
+import { maskRecord } from "../../shared/ontology/pii.ts";
+import { AUTO_KEY, type ObjectTypeDef, type PropertyDef } from "../../shared/ontology/types.ts";
+import {
+  IMPORT_BATCH_ROWS,
+  IMPORT_ERROR_SAMPLES,
+  IMPORT_MAX_ROWS,
+  IMPORT_PREVIEW_ROWS,
+  activeMapping,
+  consentText,
+  convertRow,
+  isBlank,
+  isBlockingProblem,
+  piiColumnsOf,
+  sensitiveColumns,
+  type Cell,
+  type ConsentScope,
+  type ConsentText,
+  type ImportFileRef,
+  type ImportMapping,
+  type PiiColumn,
+} from "../../shared/ontology/import.ts";
+import { checkMapping, suggestColumnMapping, type ColumnSuggestion, type MappingProblem } from "../../shared/ontology/build/column-map.ts";
+import { profileTable, type BuildNote, type TableProfile } from "../../shared/ontology/build/profile.ts";
+import { getOntology } from "./defs.ts";
+import { catalogOf, loadInstanceRuntime, type Catalog, type CatType, type InstanceRuntime } from "./catalog.ts";
+import { checkObject, insertObject, typeOrFail, updateObject } from "./objects.ts";
+import { normalizeObject, valueHash } from "./normalize.ts";
+import { consentCoverage, grantConsent, isConsentOwner } from "./consents.ts";
+
+// ---------------------------------------------------------------- 读文件
+
+export type LoadedFile = { name: string; sheet?: string; sheets?: string[]; columns: string[]; rows: Record<string, Cell>[]; total: number };
+
+const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+
+/** 读要导入的文件（全部行，最多 IMPORT_MAX_ROWS + 1 行，超出由调用方拒绝）。sessionId：会话附件所在的会话（工具里是当前会话） */
+export async function readImportFile(ctx: Context, ref: ImportFileRef, o: { sheet?: string; sessionId?: string } = {}): Promise<LoadedFile> {
+  return parseImportBytes(await importFileBytes(ctx, ref, o), o);
+}
+
+/** 要导入的文件的原始字节（等所有者同意期间转存时用） */
+async function importFileBytes(ctx: Context, ref: ImportFileRef, o: { sessionId?: string } = {}): Promise<{ name: string; mimeType: string; bytes: Uint8Array }> {
+  let file: { name: string; mimeType: string; bytes: Uint8Array };
+  if (ref.kind === "stored") {
+    file = { name: ref.name, mimeType: ref.mimeType, bytes: await readStoredBytes(ctx, ref.sha, msg("等待同意的导入文件已经不在了，请发起人重新上传")) };
+  } else if (ref.kind === "upload") {
+    const { meta, bytes } = await readHomeUpload(ctx, ref.id);
+    file = { name: meta.name, mimeType: meta.mimeType, bytes };
+  } else if (ref.kind === "attachment") {
+    const sessionId = ref.sessionId ?? o.sessionId;
+    if (!sessionId) fail(400, "会话附件要指明会话");
+    const { meta, bytes } = await readUpload(ctx, sessionId!, ref.id);
+    file = { name: meta.name, mimeType: meta.mimeType, bytes };
+  } else {
+    const a = await getAsset(asUser(ctx), ref.id, { need: "view", withData: true });
+    if (a.kind !== "file") fail(400, "「{name}」不是文件，只能导入 CSV、Excel 表格", { name: a.name });
+    const name = String(a.data?.fileName || a.name || "file");
+    const mimeType = String(a.data?.mimeType || "application/octet-stream").toLowerCase();
+    if (!tableFormatOf({ name, mimeType })) fail(400, "「{name}」不是表格文件：只能导入 CSV、Excel（.xlsx）或 JSON 表格", { name });
+    if ((Number(a.data?.size) || 0) > TABLE_MAX_FILE_BYTES) fail(400, "文件超过 {mb} MB，请拆小一点再导入", { mb: TABLE_MAX_FILE_BYTES / 1024 / 1024 });
+    const { bytes } = await readAssetFile(asUser(ctx), a.id);
+    file = { name, mimeType, bytes };
+  }
+  return file;
+}
+
+function parseImportBytes(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string }): LoadedFile {
+  if (!tableFormatOf(file)) fail(400, "「{name}」不是表格文件：只能导入 CSV、Excel（.xlsx）或 JSON 表格", { name: file.name });
+  let parsed: ReturnType<typeof parseTableFile>;
+  try {
+    parsed = parseTableFile(file, { sheet: o.sheet });
+  } catch (e) {
+    throw new ApiError(400, msg("「{name}」读不出来：{reason}"), { params: { name: file.name, reason: (e as Error).message.slice(0, 200) }, code: "import_unreadable" });
+  }
+  if (parsed.type === "json") fail(400, "「{name}」不是表格：JSON 要是一组对象（每个对象一行）", { name: file.name });
+  const t = (parsed as { type: "table"; table: { columns: string[]; rows: Record<string, Cell>[]; sheet?: string; sheets?: string[] } }).table;
+  if (!t.columns.length || !t.rows.length) fail(400, "「{name}」里没有数据：第一行要是列名，下面每行一条", { name: file.name });
+  return { name: file.name, ...(t.sheet ? { sheet: t.sheet } : {}), ...(t.sheets ? { sheets: t.sheets } : {}), columns: t.columns, rows: t.rows.slice(0, IMPORT_MAX_ROWS + 1), total: t.rows.length };
+}
+
+// ---------------------------------------------------------------- 目标类型
+
+export type ImportTarget = { rt: InstanceRuntime; cat: Catalog; ct: CatType; ontologyTitle: string; timezone: string };
+
+/** 目标类型：已发布、人工维护；发起人对它所在的本体有编辑权限 */
+export async function importTarget(ctx: Context, type: string): Promise<ImportTarget> {
+  const rt = await loadInstanceRuntime(ctx.workspaceId);
+  const cat = catalogOf(rt);
+  const ct = typeOrFail(cat, type);
+  if (ct.def.origin !== "native") throw new ApiError(400, msg("「{type}」的数据来自集成，不能上传文件导入：在来源系统里维护"), { params: { type: ct.def.title || ct.name }, code: "source_readonly" });
+  const a = await getOntology(asUser(ctx), ct.ontologyId, { need: "edit" });
+  return { rt, cat, ct, ontologyTitle: a.name, timezone: cat.timezone };
+}
+
+const activeProps = (t: ObjectTypeDef) => t.properties.filter((p) => !p.retired);
+const isAuto = (t: ObjectTypeDef) => t.primaryKey.length === 1 && t.primaryKey[0] === AUTO_KEY;
+
+// ---------------------------------------------------------------- 画像与映射（M2-3 的 build/：profileTable / suggestColumnMapping / checkMapping）
+
+export type ImportProblem = MappingProblem & { blocking: boolean };
+type Analysis = { profile: TableProfile; columns: ColumnSuggestion[]; notes: BuildNote[]; mapping: ImportMapping; problems: ImportProblem[]; pii: PiiColumn[]; skip: Set<number> };
+
+/** 映射里空串当「不导入」；没写到的列也当不导入 */
+const cleanMapping = (columns: string[], m: ImportMapping): ImportMapping => ({ ...Object.fromEntries(columns.map((c) => [c, null])), ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === "string" && v.trim() ? v.trim() : null])) });
+
+/**
+ * 一份文件对一个类型：画像、映射建议（没给映射就用建议的）、映射检查、个人信息列。
+ * 画像认出的敏感信息列（健康、宗教……）不管映射成什么都不导入；合计行跳过。
+ */
+function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping): Analysis {
+  const table = { columns: f.columns, rows: f.rows.slice(0, IMPORT_MAX_ROWS) };
+  const profile = profileTable(table, { samples: 3, typeName: tg.ct.name });
+  const suggestion = suggestColumnMapping(table, tg.ct.def, { samples: 3, profile });
+  const mapping = cleanMapping(f.columns, given ?? suggestion.mapping);
+  for (const c of sensitiveColumns(profile)) mapping[c] = null;
+  const check = checkMapping(table, tg.ct.def, activeMapping(mapping), { profile });
+  const problems = check.problems.map((p) => ({ ...p, blocking: isBlockingProblem(p) }));
+  return { profile, columns: suggestion.columns, notes: suggestion.notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
+}
+
+// ---------------------------------------------------------------- 逐行评估（预览与执行共用）
+
+export type RowError = { row: number; message: string; params?: Params; column?: string };
+export type RowAction = "create" | "update" | "unchanged" | "skip" | "error";
+export type RowEval = { row: number; action: RowAction; key: string | null; oid: string | null; value: Record<string, unknown>; errors: RowError[]; warnings: RowError[] };
+export type ImportCounts = { create: number; update: number; unchanged: number; skip: number; error: number };
+
+/** 文件里的行号（第 1 行是列名，数据从第 2 行开始，和 Excel 里看到的一致） */
+const rowNo = (i: number) => i + 2;
+
+function errorOf(i: number, e: unknown, props: Map<string, PropertyDef>): RowError {
+  if (e instanceof ApiError) {
+    const prop = (e.details as { property?: string; properties?: string[] } | undefined)?.property ?? (e.details as { properties?: string[] } | undefined)?.properties?.[0];
+    return { row: rowNo(i), message: e.message, ...(e.params ? { params: e.params as Params } : {}), ...(prop ? { column: props.get(prop)?.title || prop } : {}) };
+  }
+  return { row: rowNo(i), message: msg("这一行写入失败：{reason}"), params: { reason: String((e as Error)?.message ?? e).slice(0, 200) } };
+}
+
+const emptyRow = (r: Record<string, Cell>) => Object.values(r).every((v) => isBlank(v));
+
+/**
+ * 评估一批行（不写库）：转换 → 规范化与字段校验 → 主键 → 已有实例（按主键）→ 约束。
+ * seenKeys：文件里已经出现过的主键（同一主键出现两次，后一行算错误）。
+ */
+async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, rows: Record<string, Cell>[], offset: number, seenKeys: Map<string, number>, skip: Set<number> = new Set()): Promise<RowEval[]> {
+  const def = tg.ct.def;
+  const props = new Map(activeProps(def).map((p) => [p.name, p]));
+  const out: RowEval[] = [];
+  const prepared: { i: number; value: Record<string, unknown>; key: string | null; oid: string | null }[] = [];
+  for (let j = 0; j < rows.length; j++) {
+    const i = offset + j;
+    if (emptyRow(rows[j]) || skip.has(i)) {
+      out[j] = { row: rowNo(i), action: "skip", key: null, oid: null, value: {}, errors: [], warnings: [] };
+      continue;
+    }
+    const value = convertRow(rows[j], mapping, props, tg.timezone);
+    let key: string | null = null;
+    if (!isAuto(def)) {
+      try {
+        key = keyOf(def, normalizeObject({ properties: activeProps(def).filter((p) => def.primaryKey.includes(p.name)) }, Object.fromEntries(def.primaryKey.map((k) => [k, value[k]])), { mode: "insert" }));
+      } catch (e) {
+        out[j] = { row: rowNo(i), action: "error", key: null, oid: null, value, errors: [errorOf(i, e, props)], warnings: [] };
+        continue;
+      }
+      if (key === null) {
+        out[j] = { row: rowNo(i), action: "error", key: null, oid: null, value, errors: [{ row: rowNo(i), message: msg("主键「{properties}」是空的：这一行没法判断是新增还是更新"), params: { properties: def.primaryKey.map((k) => props.get(k)?.title || k).join("、") } }], warnings: [] };
+        continue;
+      }
+      const first = seenKeys.get(key);
+      if (first !== undefined && first !== i) {
+        out[j] = { row: rowNo(i), action: "error", key, oid: null, value, errors: [{ row: rowNo(i), message: msg("和第 {first} 行的主键重复：同一条数据只能出现一次"), params: { first: rowNo(first) } }], warnings: [] };
+        continue;
+      }
+      seenKeys.set(key, i);
+    }
+    prepared.push({ i, value, key, oid: key === null ? null : objectId(ctx.workspaceId, tg.ct.name, key) });
+  }
+  // 已有实例（按主键）：一次查出来
+  const oids = prepared.map((p) => p.oid).filter((x): x is string => !!x);
+  const existing = new Map<string, { value: Record<string, unknown>; valueHash: string; deleted: boolean; version: number }>();
+  for (let k = 0; k < oids.length; k += 500)
+    for (const r of await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In(oids.slice(k, k + 500)) }, select: { id: true, value: true, valueHash: true, deletedAt: true, version: true } }))
+      existing.set(r.id, { value: JSON.parse(r.value || "{}"), valueHash: r.valueHash, deleted: r.deletedAt !== null && r.deletedAt !== undefined, version: Number(r.version) });
+  for (const p of prepared) {
+    const j = p.i - offset;
+    const old = p.oid ? existing.get(p.oid) : undefined;
+    const live = old && !old.deleted ? old : undefined;
+    try {
+      const core = live ? normalizeObject(def, p.value, { mode: "patch", existing: live.value, userId: ctx.userId }) : normalizeObject(def, p.value, { mode: "insert", userId: ctx.userId });
+      if (live && valueHash(core) === live.valueHash) {
+        out[j] = { row: rowNo(p.i), action: "unchanged", key: p.key, oid: p.oid, value: core, errors: [], warnings: [] };
+        continue;
+      }
+      const sys = { _oid: p.oid ?? "", _key: p.key ?? "", _type: tg.ct.name, _origin: "native" };
+      const check = await checkObject(tg.cat, ctx.workspaceId, tg.ct.name, { ...core, ...sys }, live ? { ...live.value, ...sys } : null, null);
+      if (check.errors.length) {
+        const h = check.errors[0];
+        out[j] = { row: rowNo(p.i), action: "error", key: p.key, oid: p.oid, value: core, errors: [{ row: rowNo(p.i), message: h.message, ...(h.params ? { params: h.params as Params } : {}) }], warnings: [] };
+        continue;
+      }
+      out[j] = { row: rowNo(p.i), action: live ? "update" : "create", key: p.key, oid: p.oid, value: core, errors: [], warnings: check.warnings.map((w) => ({ row: rowNo(p.i), message: w.message, ...(w.params ? { params: w.params as Params } : {}) })) };
+    } catch (e) {
+      out[j] = { row: rowNo(p.i), action: "error", key: p.key, oid: p.oid, value: p.value, errors: [errorOf(p.i, e, props)], warnings: [] };
+    }
+  }
+  return out;
+}
+
+const tally = (list: RowEval[], c: ImportCounts = { create: 0, update: 0, unchanged: 0, skip: 0, error: 0 }): ImportCounts => {
+  for (const r of list) c[r.action]++;
+  return c;
+};
+
+// ---------------------------------------------------------------- 预览
+
+export type ImportInput = { file: ImportFileRef; type: string; mapping?: ImportMapping; sheet?: string };
+
+export type PiiInfo = {
+  columns: PiiColumn[];
+  /** 要所有者同意（要导入的列里有个人信息；每次导入都要，同意书写明这次的文件与行数） */
+  needsConsent: boolean;
+  /** 发起人就是所有者（确认即同意） */
+  owner: boolean;
+  ownerName: string;
+  text: ConsentText;
+};
+
+export type ImportPreview = {
+  file: { name: string; sheet?: string; sheets?: string[]; rows: number; columns: string[] };
+  type: { name: string; title: string; ontologyId: string; ontologyTitle: string; primaryKey: string[]; titleProperty: string; properties: { name: string; title: string; type: string; required: boolean; pii: string; key: boolean }[] };
+  /** 每一列：画像出来的类型、候选属性（得分与理由）、建议、问题、像不像个人信息、样例（个人信息已打码）——M2-3 的 ColumnSuggestion */
+  columns: ColumnSuggestion[];
+  notes: BuildNote[];
+  mapping: ImportMapping;
+  /** 映射的问题（M2-3 的 checkMapping）；blocking 的挡住整次导入，其余只提醒 */
+  problems: ImportProblem[];
+  preview: { row: number; action: RowAction; value: Record<string, unknown>; errors: RowError[]; warnings: RowError[] }[];
+  counts: ImportCounts;
+  errors: RowError[];
+  pii: PiiInfo;
+  tooMany: boolean;
+  limits: { maxRows: number; previewRows: number };
+  /** 给 import_objects 的参数（映射确认后原样传） */
+  importArgs: ImportInput;
+};
+
+async function ownerName(workspaceId: string): Promise<string> {
+  const m = await repo(Memberships).findOne({ where: { workspaceId, role: "owner" }, select: { userId: true } });
+  if (!m) return "";
+  return (await repo(Users).findOne({ where: { id: m.userId }, select: { id: true, name: true } }))?.name ?? "";
+}
+
+async function piiInfo(ctx: Context, tg: ImportTarget, columns: PiiColumn[], file: string, rows: number): Promise<PiiInfo> {
+  const needsConsent = columns.length > 0;
+  const scope = consentScopeOf(tg, columns, { file, rows });
+  return { columns, needsConsent, owner: isConsentOwner(ctx), ownerName: needsConsent ? await ownerName(ctx.workspaceId) : "", text: needsConsent ? consentText(scope, columns, tg.ontologyTitle) : [] };
+}
+
+function consentScopeOf(tg: ImportTarget, columns: PiiColumn[], o: { file: string; rows: number; importId?: string }): ConsentScope {
+  return {
+    kind: "upload_import",
+    ontologyId: tg.ct.ontologyId,
+    type: tg.ct.name,
+    typeTitle: tg.ct.def.title || tg.ct.name,
+    properties: [...new Set(columns.map((c) => c.property))],
+    file: o.file,
+    columns: columns.map((c) => c.column),
+    rows: o.rows,
+    ...(o.importId ? { importId: o.importId } : {}),
+  };
+}
+
+/** 文件超过行数上限：拒绝，提示拆开 */
+function assertRowLimit(f: LoadedFile) {
+  if (f.total > IMPORT_MAX_ROWS) throw new ApiError(400, msg("「{name}」有 {rows} 行，一次最多导入 {max} 行：请拆成几个文件分别导入"), { params: { name: f.name, rows: f.total, max: IMPORT_MAX_ROWS }, code: "import_too_many_rows" });
+}
+
+/**
+ * 预览：读文件、列概况、映射（没给就用建议）、映射问题、前 N 行转换后的值（个人信息打码）与逐行校验，
+ * 全部行按主键统计新增 / 更新 / 不变 / 跳过 / 错误，以及要不要所有者同意。
+ */
+export async function previewImport(ctx: Context, input: ImportInput, o: { sessionId?: string; previewRows?: number } = {}): Promise<ImportPreview> {
+  const tg = await importTarget(ctx, input.type);
+  const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: o.sessionId });
+  const tooMany = f.total > IMPORT_MAX_ROWS;
+  const rows = f.rows.slice(0, IMPORT_MAX_ROWS);
+  const a = analyze(tg, f, input.mapping);
+  const mapping = a.mapping;
+  const blocking = a.problems.some((x) => x.blocking);
+  const evals = blocking ? [] : await evaluate(ctx, tg, mapping, rows, 0, new Map(), a.skip);
+  const def = tg.ct.def;
+  const props = activeProps(def);
+  const n = Math.min(Math.max(1, o.previewRows ?? IMPORT_PREVIEW_ROWS), 100);
+  return {
+    file: { name: f.name, ...(f.sheet ? { sheet: f.sheet } : {}), ...(f.sheets ? { sheets: f.sheets } : {}), rows: f.total, columns: f.columns },
+    type: {
+      name: tg.ct.name,
+      title: def.title || tg.ct.name,
+      ontologyId: tg.ct.ontologyId,
+      ontologyTitle: tg.ontologyTitle,
+      primaryKey: def.primaryKey,
+      titleProperty: def.titleProperty,
+      properties: props.map((p) => ({ name: p.name, title: p.title || p.name, type: p.type, required: !!p.required, pii: p.pii ?? "none", key: def.primaryKey.includes(p.name) })),
+    },
+    columns: a.columns,
+    notes: a.notes,
+    mapping,
+    problems: a.problems,
+    preview: evals.slice(0, n).map((r) => ({ row: r.row, action: r.action, value: maskRecord(props, r.value), errors: r.errors, warnings: r.warnings })),
+    counts: tally(evals),
+    errors: evals.flatMap((r) => r.errors).slice(0, IMPORT_ERROR_SAMPLES),
+    pii: await piiInfo(ctx, tg, a.pii, f.name, Math.min(f.total, IMPORT_MAX_ROWS)),
+    tooMany,
+    limits: { maxRows: IMPORT_MAX_ROWS, previewRows: n },
+    importArgs: { file: input.file, type: tg.ct.name, mapping, ...(input.sheet ? { sheet: input.sheet } : {}) },
+  };
+}
+
+// ---------------------------------------------------------------- 导入记录
+
+export type ImportStatus = "pending_consent" | "running" | "done" | "failed" | "rejected";
+
+export type ImportRun = {
+  id: string;
+  status: ImportStatus;
+  ontologyId: string;
+  type: string;
+  typeTitle: string;
+  file: { ref: ImportFileRef; name: string; sheet?: string };
+  mapping: ImportMapping;
+  rows: number;
+  /** 下一批从第几行（0 起）开始：续传用 */
+  cursor: number;
+  counts: ImportCounts;
+  errors: RowError[];
+  pii: PiiColumn[];
+  requestedBy: string;
+  requestedByName?: string;
+  approvedBy?: string;
+  consentId?: string;
+  sessionId?: string;
+  startedAt: number;
+  finishedAt: number | null;
+  heartbeatAt: number;
+  error?: string;
+};
+
+type Stored = Omit<ImportRun, "id" | "status" | "ontologyId" | "startedAt" | "finishedAt" | "cursor" | "error" | "requestedByName">;
+
+const runOf = (r: OntoSyncRunRow): ImportRun => {
+  const s = JSON.parse(r.counts || "{}") as Stored;
+  return {
+    ...s,
+    id: r.id,
+    status: r.status as ImportStatus,
+    ontologyId: r.ontologyId,
+    cursor: Number(r.cursorAfter ?? 0) || 0,
+    startedAt: Number(r.startedAt),
+    finishedAt: r.finishedAt === null || r.finishedAt === undefined ? null : Number(r.finishedAt),
+    ...(r.error ? { error: r.error } : {}),
+  };
+};
+
+async function saveRun(run: ImportRun, workspaceId: string, insert = false): Promise<void> {
+  const { id, status, ontologyId, startedAt, finishedAt, cursor, error, requestedByName: _n, ...rest } = run;
+  const row = { workspaceId, ontologyId, source: `import:${run.type}`.slice(0, 120), status, counts: JSON.stringify(rest), calls: cursor, cursorBefore: null, cursorAfter: String(cursor), error: error ?? null, startedAt, finishedAt };
+  if (insert) await repo(OntoSyncRuns).insert({ id, ...row });
+  else await repo(OntoSyncRuns).update({ id, workspaceId }, row);
+}
+
+export async function getImport(ctx: Context, id: string): Promise<ImportRun> {
+  const r = await repo(OntoSyncRuns).findOne({ where: { workspaceId: ctx.workspaceId, id } });
+  if (!r || !r.source.startsWith("import:")) fail(404, "找不到这次导入");
+  const run = runOf(r!);
+  // 只有发起人和所有者能看到这次导入（等待同意期间转存的文件只经它读）
+  if (run.requestedBy !== ctx.userId && ctx.role !== "owner") fail(404, "找不到这次导入");
+  return withNames([run]).then((x) => x[0]);
+}
+
+async function withNames(list: ImportRun[]): Promise<ImportRun[]> {
+  const ids = [...new Set(list.map((r) => r.requestedBy))];
+  if (!ids.length) return list;
+  const names = new Map((await repo(Users).find({ where: { id: In(ids) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  return list.map((r) => ({ ...r, requestedByName: names.get(r.requestedBy) ?? "" }));
+}
+
+/** 最近的导入（status 可选；所有者看全部，其余人看自己发起的） */
+export async function listImports(ctx: Context, o: { status?: ImportStatus; type?: string; limit?: number } = {}): Promise<ImportRun[]> {
+  const qb = repo(OntoSyncRuns).createQueryBuilder("r").where("r.workspaceId = :ws", { ws: ctx.workspaceId });
+  if (o.type) qb.andWhere("r.source = :src", { src: `import:${o.type}` });
+  else qb.andWhere("r.source LIKE :p", { p: "import:%" });
+  if (o.status) qb.andWhere("r.status = :st", { st: o.status });
+  const rows = await qb.orderBy("r.startedAt", "DESC").take(Math.min(Math.max(o.limit ?? 30, 1), 100)).getMany();
+  const runs = rows.map(runOf).filter((r) => ctx.role === "owner" || r.requestedBy === ctx.userId);
+  return withNames(runs);
+}
+
+// ---------------------------------------------------------------- 发起、同意、执行
+
+export type StartInput = ImportInput & { consent?: boolean; sessionId?: string };
+export type StartResult = { run: ImportRun; waiting: boolean; notified?: number };
+
+/**
+ * 发起导入：校验映射；有个人信息列时——所有者要 consent: true（确认即同意，写同意记录）；不是所有者 → 记成等待同意、通知所有者。
+ * 返回导入记录（还没执行；调用方接着 runImport，或等所有者同意）。
+ */
+export async function startImport(ctx: Context, input: StartInput): Promise<StartResult> {
+  const tg = await importTarget(ctx, input.type);
+  const f = await readImportFile(ctx, input.file, { sheet: input.sheet, sessionId: input.sessionId });
+  assertRowLimit(f);
+  const a = analyze(tg, f, input.mapping);
+  const mapping = a.mapping;
+  const issues = a.problems.filter((x) => x.blocking);
+  if (issues.length) throw new ApiError(400, issues[0].note.message, { params: issues[0].note.params, code: "import_mapping", details: { problems: issues } });
+  const pii = a.pii;
+  const t = now();
+  const run: ImportRun = {
+    id: newId("oi"),
+    status: "running",
+    ontologyId: tg.ct.ontologyId,
+    type: tg.ct.name,
+    typeTitle: tg.ct.def.title || tg.ct.name,
+    file: { ref: input.file.kind === "attachment" ? { ...input.file, sessionId: input.file.sessionId ?? input.sessionId } : input.file, name: f.name, ...(f.sheet ? { sheet: f.sheet } : {}) },
+    mapping,
+    rows: f.total,
+    cursor: 0,
+    counts: { create: 0, update: 0, unchanged: 0, skip: 0, error: 0 },
+    errors: [],
+    pii,
+    requestedBy: ctx.userId,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    startedAt: t,
+    finishedAt: null,
+    heartbeatAt: t,
+  };
+  if (pii.length) {
+    if (isConsentOwner(ctx)) {
+      if (input.consent !== true) throw new ApiError(400, msg("这次导入含个人信息：要你先同意保存（看清同意书后勾选同意）"), { code: "import_consent_required" });
+      const consent = await grantConsent(ctx, consentScopeOf(tg, pii, { file: f.name, rows: f.total, importId: run.id }), consentText(consentScopeOf(tg, pii, { file: f.name, rows: f.total }), pii, tg.ontologyTitle));
+      run.consentId = consent.id;
+      run.approvedBy = ctx.userId;
+    } else {
+      run.status = "pending_consent";
+      // 等所有者同意可能要好几天：文件转存进文件存储（与资产文件同一个内容寻址存储，不过期；只经这次导入读，发起人和所有者才能看到这次导入）
+      const raw = await importFileBytes(ctx, input.file, { sessionId: input.sessionId });
+      const sha = await storeAssetBytes(ctx, raw.bytes);
+      run.file = { ...run.file, ref: { kind: "stored", sha, name: raw.name, mimeType: raw.mimeType } };
+      await saveRun(run, ctx.workspaceId, true);
+      await audit(ctx, "ontology.data_import.file_saved", tg.ct.ontologyId, { importId: run.id, file: f.name, bytes: raw.bytes.byteLength, sha: sha.slice(0, 12) });
+      const notified = await requestOwnerSetup(ctx, { assetId: tg.ct.ontologyId, data: { topic: "ontology_consent", assetKind: "ontology", name: run.typeTitle, file: f.name, rows: f.total, importId: run.id } });
+      await audit(ctx, "ontology.data_import.request", tg.ct.ontologyId, { importId: run.id, type: run.type, rows: f.total, columns: pii.map((c) => c.column) });
+      return { run: (await withNames([run]))[0], waiting: true, notified };
+    }
+  }
+  await saveRun(run, ctx.workspaceId, true);
+  return { run, waiting: false };
+}
+
+/** 发起人的身份（所有者同意后按发起人继续导入）；已不是成员 → 403 */
+async function requesterCtx(workspaceId: string, userId: string): Promise<Context> {
+  const m = await repo(Memberships).findOne({ where: { workspaceId, userId }, select: { role: true } });
+  if (!m) throw new ApiError(403, msg("发起这次导入的人已经不在工作空间里了"), { code: "import_requester_gone" });
+  return { workspaceId, userId, role: m.role as Context["role"] };
+}
+
+/** 所有者同意一次等待中的导入：写同意记录，然后按发起人的身份执行 */
+export async function approveImport(ctx: Context, id: string, o: { wait?: boolean } = {}): Promise<ImportRun> {
+  if (!isConsentOwner(ctx)) throw new ApiError(403, msg("只有工作空间所有者可以同意保存个人信息"), { code: "owner_consent_required" });
+  const run = await getImport(ctx, id);
+  if (run.status !== "pending_consent") fail(409, "这次导入已经处理过了");
+  const who = await requesterCtx(ctx.workspaceId, run.requestedBy);
+  const tg = await importTarget(who, run.type);
+  const f = await readImportFile(who, run.file.ref, { sheet: run.file.sheet });
+  const pii = analyze(tg, f, run.mapping).pii;
+  const claimed = await repo(OntoSyncRuns).update({ workspaceId: ctx.workspaceId, id, status: "pending_consent" }, { status: "running" });
+  if (!claimed.affected) fail(409, "这次导入已经处理过了");
+  const consent = await grantConsent(ctx, consentScopeOf(tg, pii, { file: f.name, rows: f.total, importId: id }), consentText(consentScopeOf(tg, pii, { file: f.name, rows: f.total }), pii, tg.ontologyTitle));
+  const next: ImportRun = { ...run, status: "running", pii, consentId: consent.id, approvedBy: ctx.userId, heartbeatAt: now() };
+  await saveRun(next, ctx.workspaceId);
+  const job = runImport(who, id);
+  if (o.wait) return job;
+  job.catch(() => {});
+  return next;
+}
+
+/** 所有者拒绝一次等待中的导入 */
+export async function rejectImport(ctx: Context, id: string): Promise<ImportRun> {
+  if (!isConsentOwner(ctx)) throw new ApiError(403, msg("只有工作空间所有者可以同意保存个人信息"), { code: "owner_consent_required" });
+  const run = await getImport(ctx, id);
+  if (run.status !== "pending_consent") fail(409, "这次导入已经处理过了");
+  const next: ImportRun = { ...run, status: "rejected", finishedAt: now(), approvedBy: ctx.userId };
+  await saveRun(next, ctx.workspaceId);
+  await audit(ctx, "ontology.data_import.reject", run.ontologyId, { importId: id, type: run.type });
+  await dropStoredFile(ctx, next, "rejected");
+  return next;
+}
+
+/** 同意或拒绝之后清理转存的文件（还被资产或别的导入引用时保留），记审计 */
+async function dropStoredFile(ctx: Context, run: ImportRun, reason: "done" | "rejected"): Promise<void> {
+  const ref = run.file.ref;
+  if (ref.kind !== "stored") return;
+  const removed = await releaseBlob(ctx.workspaceId, ref.sha);
+  await audit(ctx, "ontology.data_import.file_removed", run.ontologyId, { importId: run.id, file: run.file.name, reason, removed });
+}
+
+/** 还在跑但这么久没动静的导入，算中断了（可以续传） */
+export const IMPORT_STALE_MS = 2 * 60_000;
+
+/**
+ * 执行（或续传）一次导入：从 cursor 起按批写入；每批之后记下进度。行的错误只记下、不中断；
+ * 数据库出错等整批失败 → 状态 failed，下次从这批续传（已写入的按主键更新，不会重复）。
+ */
+export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
+  const row = await repo(OntoSyncRuns).findOne({ where: { workspaceId: ctx.workspaceId, id } });
+  if (!row) fail(404, "找不到这次导入");
+  let run = runOf(row!);
+  if (run.status !== "running") fail(409, "这次导入现在不能执行");
+  const tg = await importTarget(ctx, run.type);
+  const f = await readImportFile(ctx, run.file.ref, { sheet: run.file.sheet });
+  assertRowLimit(f);
+  const def = tg.ct.def;
+  // 个人信息：执行时再核一次（映射或类型可能变了）——有没被同意覆盖的个人信息列就停下
+  const a = analyze(tg, f, run.mapping);
+  const pii = a.pii;
+  const cov = await consentCoverage(ctx.workspaceId);
+  const uncovered = pii.filter((c) => !cov.covers(tg.ct.ontologyId, def.name, c.property));
+  if (uncovered.length) {
+    run = { ...run, status: "failed", error: interpolate(msg("这次导入含个人信息「{columns}」，还没有所有者的同意"), { columns: uncovered.map((c) => c.column).join("、") }), finishedAt: now() };
+    await saveRun(run, ctx.workspaceId);
+    return run;
+  }
+  // 已写过的主键（续传时，前面批次的主键要算进「文件里重复」的判断）
+  const seen = new Map<string, number>();
+  if (run.cursor > 0) await evaluate(ctx, tg, a.mapping, f.rows.slice(0, run.cursor), 0, seen, a.skip).catch(() => []);
+  try {
+    for (let start = run.cursor; start < f.rows.length; start += IMPORT_BATCH_ROWS) {
+      const batch = f.rows.slice(start, start + IMPORT_BATCH_ROWS);
+      const evals = await evaluate(ctx, tg, a.mapping, batch, start, seen, a.skip);
+      for (const e of evals) {
+        if (e.action === "create" || e.action === "update") {
+          try {
+            if (e.action === "update" && e.oid) await updateObject(ctx, tg.rt, e.oid, convertRow(batch[e.row - 2 - start], a.mapping, new Map(activeProps(def).map((p) => [p.name, p])), tg.timezone), { via: { import: id } });
+            else await insertObject(ctx, tg.rt, tg.ct.name, e.value, { via: { import: id } });
+            run.counts[e.action]++;
+          } catch (err) {
+            if (!(err instanceof ApiError)) throw err;
+            run.counts.error++;
+            if (run.errors.length < IMPORT_ERROR_SAMPLES) run.errors.push(errorOf(e.row - 2, err, new Map(activeProps(def).map((p) => [p.name, p]))));
+          }
+        } else {
+          run.counts[e.action]++;
+          if (e.action === "error") for (const er of e.errors) if (run.errors.length < IMPORT_ERROR_SAMPLES) run.errors.push(er);
+        }
+      }
+      run.cursor = Math.min(start + IMPORT_BATCH_ROWS, f.rows.length);
+      run.heartbeatAt = now();
+      await saveRun(run, ctx.workspaceId);
+    }
+    run = { ...run, status: "done", finishedAt: now() };
+    await saveRun(run, ctx.workspaceId);
+  } catch (e) {
+    run = { ...run, status: "failed", error: String((e as Error)?.message ?? e).slice(0, 500), finishedAt: now() };
+    await saveRun(run, ctx.workspaceId);
+  }
+  await audit(ctx, "ontology.data_import", run.ontologyId, {
+    importId: id,
+    type: run.type,
+    file: run.file.name,
+    rows: run.rows,
+    status: run.status,
+    ...run.counts,
+    ...(run.consentId ? { consentId: run.consentId } : {}),
+    ...(run.pii.length ? { piiColumns: run.pii.map((c) => c.column) } : {}),
+  });
+  if (run.status === "done") await dropStoredFile(ctx, run, "done");
+  return (await withNames([run]))[0];
+}
+
+/** 续传：失败的、或中断了（运行中但很久没动静）的导入，从上次的进度接着写 */
+export async function resumeImport(ctx: Context, id: string, o: { wait?: boolean } = {}): Promise<ImportRun> {
+  const run = await getImport(ctx, id);
+  if (run.requestedBy !== ctx.userId && ctx.role !== "owner") fail(403, "只有发起人或所有者可以续传这次导入");
+  const stale = run.status === "running" && now() - run.heartbeatAt > IMPORT_STALE_MS;
+  if (run.status !== "failed" && !stale) fail(409, "这次导入现在不能续传");
+  const who = run.requestedBy === ctx.userId ? ctx : await requesterCtx(ctx.workspaceId, run.requestedBy);
+  const claimed = await repo(OntoSyncRuns).update({ workspaceId: ctx.workspaceId, id, status: run.status }, { status: "running", error: null, finishedAt: null });
+  if (!claimed.affected) fail(409, "这次导入现在不能续传");
+  const job = runImport(who, id);
+  if (o.wait) return job;
+  job.catch(() => {});
+  return { ...run, status: "running" };
+}
+
+/** 给模型的一句话结果（中文；工具结果用） */
+export function importSummary(run: ImportRun): string {
+  const c = run.counts;
+  if (run.status === "pending_consent") return interpolate("这次导入含个人信息，已通知工作空间所有者确认；所有者同意后自动导入「{type}」（{rows} 行）。", { type: run.typeTitle, rows: run.rows });
+  if (run.status === "rejected") return interpolate("所有者没有同意这次导入，没有写入任何数据。", {});
+  if (run.status === "failed") return interpolate("导入中断：{error}。已写入 {done} 行，可以续传。", { error: run.error ?? "", done: c.create + c.update });
+  return interpolate("已导入「{type}」：新增 {create}、更新 {update}、没变 {unchanged}、跳过空行 {skip}、出错 {error}。", { type: run.typeTitle, ...c });
+}

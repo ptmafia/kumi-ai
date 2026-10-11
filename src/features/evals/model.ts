@@ -16,6 +16,7 @@ export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; n
   ui_choice: { label: t("界面选择"), help: t("出的卡片、提问、预览是否和期望界面一致（不用评判模型）"), needs: t("需要期望界面") },
   card_grounding: { label: t("卡片数字有出处"), help: t("卡片里的数字核对通过的比例（不用评判模型，没有带数字的卡片时不适用）"), needs: "" },
   metric_consistency: { label: t("指标口径一致"), help: t("回答和卡片里标了指标名的数字，是不是本体按口径算出来的那个数（不用评判模型，没有这类数字时不适用）"), needs: t("需要绑定本体") },
+  expected_metrics: { label: t("期望数值"), help: t("这次回答里本体算出的数字，和用例写的期望数值是否在容差内（不用评判模型）"), needs: t("需要期望数值") },
   custom: { label: t("自定义指标"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
 };
 
@@ -63,7 +64,7 @@ export function scoreState(m: MetricResult): "pass" | "fail" | "skipped" | "erro
 
 /** 不适用的原因：缺哪些字段 */
 export function skippedReason(m: MetricResult): string {
-  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答"), expectedUi: t("期望界面"), numericCards: t("带数字的卡片"), metricNumbers: t("标了指标名的数字") };
+  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答"), expectedUi: t("期望界面"), numericCards: t("带数字的卡片"), metricNumbers: t("标了指标名的数字"), expectedMetrics: t("期望数值") };
   return t("不适用：缺少{fields}", { fields: (m.skipped ?? []).map((f) => names[f] ?? f).join("、") });
 }
 

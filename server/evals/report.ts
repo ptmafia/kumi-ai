@@ -28,6 +28,7 @@ const METRIC_LABEL: Record<string, string> = {
   ui_choice: msg("界面选择"),
   card_grounding: msg("卡片数字有出处"),
   metric_consistency: msg("指标口径一致"),
+  expected_metrics: msg("期望数值"),
 };
 const DETAIL_MAX = 100;
 

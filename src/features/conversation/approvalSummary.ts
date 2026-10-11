@@ -88,6 +88,19 @@ function findIntegration(resources: Resource[], idOrSlug: string): Integration |
 const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[], preview?: PreviewView) => ApprovalSummary> = {
   // 评审单的样子在预览里（ReviewPreview），原始参数收进「查看详情」
   start_review: () => ({ title: t("请同事评审这张卡片，确认后会通知评审人"), facts: [], code: [] }),
+  // 上传导入（server/ontology/import-tools.ts）：对应关系、计数、同意书在预览面板（ImportApprovalNotes）里
+  import_objects: (_a, _r, preview) => {
+    const d = isObj(preview?.data?.ontologyImport) ? (preview!.data.ontologyImport as { type?: string; file?: string }) : null;
+    return { title: d?.type ? t("导入数据到「{type}」", { type: d.type }) : t("导入数据"), facts: [], code: [] };
+  },
+  // 本体变更清单（server/ontology/change-tools.ts）：分组、前后对比、依据在预览面板（OntologyChangesView）里
+  save_ontology: (_a, _r, preview) => ontologyChangesSummary(preview, "save"),
+  propose_ontology_changes: (_a, _r, preview) => ontologyChangesSummary(preview, "propose"),
+  create_scenario: (a) => ({
+    title: t("新建场景「{name}」", { name: str(a.name) }),
+    facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用共享核心的 {n} 个类型", { n: a.uses.length }) : "", t("负责人是你，建好后是草稿")].filter(Boolean),
+    code: [],
+  }),
   bash: (a) => {
     const cmd = str(a.command);
     if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在执行环境里执行命令：{command}", { command: cmd }), facts: [], code: [] };
@@ -189,6 +202,13 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     return { title: appId ? t("发布应用新版本") : t("发布应用「{name}」", { name }), facts, code: [] };
   },
 };
+
+function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose"): ApprovalSummary {
+  const d = isObj(preview?.data) ? (preview!.data as { ontologyName?: string }) : null;
+  const name = str(d?.ontologyName);
+  if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
+  return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
+}
 
 /** tool：原始工具名（approval_required.tool）；resources 用来找系统集成动作的显示名与参数说明；preview：服务端给的预览（发布应用用它写明新建还是更新） */
 export function summarizeApproval(tool: string | undefined, args: unknown, resources: Resource[] = [], preview?: PreviewView): ApprovalSummary | null {

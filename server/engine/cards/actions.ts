@@ -6,10 +6,13 @@ import type { CardDetails } from "../../../shared/cards/types.ts";
 import type { Locale } from "../../../shared/i18n/index.ts";
 import { SHOW_CARD } from "./sources";
 
-/** 会话主分支上某个 show_card 结果的 details；不是卡片返回 null */
+/** 结果里带卡片的工具：show_card，以及服务端生成卡片的本体变更清单（计划 M2-5） */
+export const CARD_TOOLS = new Set([SHOW_CARD, "save_ontology", "propose_ontology_changes", "show_ontology_changes"]);
+
+/** 会话主分支上某个 show_card（或带卡片的工具）结果的 details；不是卡片返回 null */
 export function cardDetailsOf(message: { role: string; data: any } | undefined): CardDetails | null {
   const d = message?.role === "toolResult" ? message.data : null;
-  if (!d || d.toolName !== SHOW_CARD || d.isError || d.details?.kind !== "card") return null;
+  if (!d || !CARD_TOOLS.has(d.toolName) || d.isError || d.details?.kind !== "card") return null;
   return d.details as CardDetails;
 }
 

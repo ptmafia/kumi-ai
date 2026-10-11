@@ -130,7 +130,7 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 /** Agent 绑定的本体（AgentConfig.ontology） */
 export type AgentOntologyBinding = { ids: string[]; actions: string[] };
@@ -169,6 +169,9 @@ export type AgentConfig = {
   appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
+  /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套映射包、
+   * 对字段、覆盖率、试算、对账、读周报、构建进度）。本体构建助手默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
+  ontologyCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
    * 默认关；老数据按 `=== true` 判定。 */
   tableWrite?: boolean;
@@ -380,9 +383,12 @@ export type Bootstrap = {
     sharing?: { publicLinks?: boolean };
     /** 工作空间默认模型（所有者在「工作空间设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */
     defaultProviderId?: string | null;
-    /** 应用构建助手、集成构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们） */
+    /** 应用构建助手、集成构建助手、本体构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们，
+     * 名单见 shared/builder-agents.ts builderAgentIdsOf） */
     appBuilder?: { agentId?: string };
     integrationBuilder?: { agentId?: string };
+    /** starters：给过的内置开场问题（源文案）；新加的内置问题补进已有助手，用户删掉的不补回来（server/ontology/assistant.ts mergeStarters） */
+    ontologyBuilder?: { agentId?: string; starters?: string[] };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };
@@ -435,6 +441,7 @@ export const defaultAgent: AgentConfig = {
   skillCreator: false,
   appCreator: false,
   integrationCreator: false,
+  ontologyCreator: false,
   tableWrite: false,
   soloMode: false,
   ontology: { ids: [], actions: [] },

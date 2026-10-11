@@ -1,0 +1,59 @@
+{
+  "_note": "Meta Graph API v26.0 的录制样本（脱敏改写）：每个来源是按顺序的几页响应——第一页（有 paging.next）、最后一页（没有 paging.next）、空页。",
+  "meta_accounts": [
+    {
+      "data": [{ "id": "act_1001", "account_id": "1001", "name": "Kumi 旗舰店", "currency": "CNY", "timezone_name": "Asia/Shanghai", "account_status": 1 }],
+      "paging": { "cursors": { "before": "QVFI", "after": "QVFJ" } }
+    }
+  ],
+  "meta_campaigns": [
+    {
+      "data": [
+        { "id": "23850000001", "account_id": "1001", "name": "双11 拉新", "status": "ACTIVE", "daily_budget": "50000" },
+        { "id": "23850000002", "account_id": "1001", "name": "双11 再营销", "status": "PAUSED", "lifetime_budget": "1200000" }
+      ],
+      "paging": { "cursors": { "before": "MA", "after": "Mg" }, "next": "https://graph.facebook.com/v26.0/act_1001/campaigns?after=Mg" }
+    },
+    {
+      "data": [{ "id": "23850000003", "account_id": "1001", "name": "日常 品牌", "status": "ACTIVE", "daily_budget": "8888" }],
+      "paging": { "cursors": { "before": "Mg", "after": "Mw" } }
+    },
+    { "data": [], "paging": { "cursors": {} } }
+  ],
+  "meta_insights": [
+    {
+      "data": [
+        {
+          "account_id": "1001",
+          "account_currency": "CNY",
+          "campaign_id": "23850000001",
+          "campaign_name": "双11 拉新",
+          "date_start": "2026-11-01",
+          "date_stop": "2026-11-01",
+          "spend": "123.45",
+          "impressions": "10000",
+          "clicks": "250",
+          "actions": [
+            { "action_type": "link_click", "value": "250" },
+            { "action_type": "purchase", "value": "8" },
+            { "action_type": "omni_purchase", "value": "9" },
+            { "action_type": "offsite_conversion.fb_pixel_purchase", "value": "8" }
+          ],
+          "action_values": [
+            { "action_type": "purchase", "value": "400.5" },
+            { "action_type": "omni_purchase", "value": "450.75" },
+            { "action_type": "offsite_conversion.fb_pixel_purchase", "value": "400.5" }
+          ]
+        }
+      ],
+      "paging": { "cursors": { "before": "MA", "after": "MQ" }, "next": "https://graph.facebook.com/v26.0/act_1001/insights?after=MQ" }
+    },
+    {
+      "data": [
+        { "account_id": "1001", "account_currency": "CNY", "campaign_id": "23850000003", "campaign_name": "日常 品牌", "date_start": "2026-11-02", "date_stop": "2026-11-02", "spend": "0.5", "impressions": "40", "clicks": "0" }
+      ],
+      "paging": { "cursors": { "before": "MQ", "after": "Mg" } }
+    },
+    { "data": [], "paging": { "cursors": {} } }
+  ]
+}

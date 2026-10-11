@@ -6,11 +6,11 @@ import { ROLE_LABEL, type Role } from "./permissions";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string };
+  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number };
   createdAt: number;
   read: boolean;
 };
@@ -64,9 +64,16 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.reason === "cancelled") return actor ? t("{actor} 撤销了评审「{name}」", { actor, name }) : t("评审「{name}」已撤销", { name });
       if (n.data.reason === "expired") return t("评审「{name}」已到截止时间", { name });
       return t("评审「{name}」已结束", { name });
+    case "ontology_auto_apply":
+      // 本体自动应用了只新增的变更（计划 M2-7）：点开去本体概览，能看到改了什么、能撤销
+      return count === 1 ? t("「{name}」自动应用了 1 条只新增的变更（v{v}），可以在概览里撤销", { name, v: n.data.v ?? "" }) : t("「{name}」自动应用了 {n} 条只新增的变更（v{v}），可以在概览里撤销", { name, n: count, v: n.data.v ?? "" });
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
+      // 本体：成员要导入含个人信息的文件 / 要给类型加个人信息属性，等所有者同意（计划 M2-10）
+      if (n.data.topic === "ontology_consent" && n.data.file)
+        return actor ? t("{actor} 想把含个人信息的文件「{file}」导入「{name}」，等你同意", { actor, file: n.data.file, name }) : t("有成员想把含个人信息的文件「{file}」导入「{name}」，等你同意", { file: n.data.file, name });
+      if (n.data.topic === "ontology_consent") return actor ? t("{actor} 请你同意「{name}」保存个人信息", { actor, name }) : t("有成员请你同意「{name}」保存个人信息", { name });
       // 成员请所有者完成系统集成的设置（K-02）
       return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
     default:

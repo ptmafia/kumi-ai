@@ -14,7 +14,9 @@ const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : 
 
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
   if (s.metric) return metricSourceLabel(s.metric, loc);
-  return s.platformReported ? [s.label, translate(loc, PLATFORM_TAG)].join(" · ") : s.label;
+  // 工具步骤名是服务端存的中文（「查询对象」）：按界面语言翻，字典里没有的原样
+  const label = translate(loc, s.label);
+  return s.platformReported ? [label, translate(loc, PLATFORM_TAG)].join(" · ") : label;
 }
 
 /** 截断、多币种的提示（按指标去重） */

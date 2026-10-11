@@ -1,7 +1,13 @@
 // 交互卡片的共享类型（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4–§3.7）。
 // 服务端（show_card、来源核对、预览）与前端（卡片组件、确认卡）共用同一份。
 
-export const CARD_TYPES = ["kpi", "table", "chart", "compare", "checklist", "timeline", "diff", "meta_ad", "google_ad", "email", "channel_post"] as const;
+import type { OntologyChangesData } from "../ontology/changes.ts";
+
+/** show_card 能画的卡片类型（模型写的） */
+export const SHOW_CARD_TYPES = ["kpi", "table", "chart", "compare", "checklist", "timeline", "diff", "meta_ad", "google_ad", "email", "channel_post"] as const;
+/** 服务端生成的卡片：工具结果直接带上，模型不能用 show_card 画。ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，计划 M2-5） */
+export const SERVER_CARD_TYPES = ["ontology_changes"] as const;
+export const CARD_TYPES = [...SHOW_CARD_TYPES, ...SERVER_CARD_TYPES] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
 /** 能当「写操作预览」的组件（§3.7.1） */
@@ -129,6 +135,7 @@ export type CardData = {
   };
   email: { fromName: string; fromAddress: string; subject: string; preheader?: string; html?: string; text?: string; recipients?: number | null; sendAt?: string };
   channel_post: { platform: string; account: string; avatar?: ResolvedImage; text: string; media?: ResolvedImage[]; link?: string; scheduledAt?: string };
+  ontology_changes: OntologyChangesData;
 };
 
 export type ResolvedCard<T extends CardType = CardType> = {
@@ -241,8 +248,9 @@ export type OntologyActionPreviewData = {
 };
 
 export type PreviewView = {
-  /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts） */
-  component: PreviewComponent | "review" | "app_publish";
+  /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts）；
+   *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

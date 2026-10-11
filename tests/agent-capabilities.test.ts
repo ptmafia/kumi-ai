@@ -76,7 +76,7 @@ test("CapabilityChoices：Skill 显示版本和文件数；停用的工具标「
 test("CapabilityChoices（查看者）：勾选框只读不禁用", () => {
   const html = renderToStaticMarkup(h(CapabilityChoices, { form: form(), readOnly: true, data, agentId: "a" }));
   const boxes = html.match(/<button[^>]*role="checkbox"[^>]*>/g) ?? [];
-  assert.equal(boxes.length, 3 + 4, "3 个资源 + 内置技能 4 组（技能构建、应用构建、集成构建、交互卡片技能）");
+  assert.equal(boxes.length, 3 + 5, "3 个资源 + 内置技能 5 组（技能构建、应用构建、集成构建、本体构建、交互卡片技能）");
   for (const b of boxes) {
     assert.match(b, /aria-disabled="true"/);
     assert.doesNotMatch(b, /\sdisabled=""/);

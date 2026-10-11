@@ -18,7 +18,24 @@ import type { Person, ReviewView } from "./types";
  * 发起评审（卡片动作 review、卡片 ⋯ 菜单「发起评审」，交互卡片 §6.2）：评审人（可标「必须评审」）、截止时间（默认 2 天后）、
  * 说明、「评审结束后让 Agent 接着改」（默认开）。发出后评审人收到通知，卡片下方出现「评审中 · 0/n」。
  */
-export function StartReviewDialog({ sessionId, stepId, title, me, onClose, onStarted }: { sessionId: string; stepId: string; title: string; me: string; onClose: () => void; onStarted?: (r: ReviewView) => void }) {
+export function StartReviewDialog({
+  sessionId,
+  stepId,
+  ontology,
+  title,
+  me,
+  onClose,
+  onStarted,
+}: {
+  sessionId?: string;
+  stepId?: string;
+  /** 本体页「待处理」发起（计划 M2-5）：本体 ref；评审单不在会话里，通过的条目直接写回本体草稿 */
+  ontology?: string;
+  title: string;
+  me: string;
+  onClose: () => void;
+  onStarted?: (r: ReviewView) => void;
+}) {
   const [people, setPeople] = useState<Person[]>([]);
   const [reviewers, setReviewers] = useState<PickedReviewer[]>([]);
   const [due, setDue] = useState(() => toLocalInput(Date.now() + REVIEW_DEFAULT_DUE_MS));
@@ -34,7 +51,9 @@ export function StartReviewDialog({ sessionId, stepId, title, me, onClose, onSta
     if (reason || busy) return;
     setBusy(true);
     try {
-      const r = await post<ReviewView>("/reviews", { sessionId, stepId, reviewers, dueAt, instructions: instructions.trim(), continueOnClose });
+      const r = ontology
+        ? await post<ReviewView>(`/ontology/${encodeURIComponent(ontology)}/changes/review`, { reviewerIds: reviewers.map((x) => x.userId), dueAt, instructions: instructions.trim() })
+        : await post<ReviewView>("/reviews", { sessionId, stepId, reviewers, dueAt, instructions: instructions.trim(), continueOnClose });
       toast.success(t("评审已发出"), { action: { label: t("查看评审单"), onClick: () => go({ name: "review", reviewId: r.id }) } });
       onStarted?.(r);
       onClose();
@@ -49,7 +68,7 @@ export function StartReviewDialog({ sessionId, stepId, title, me, onClose, onSta
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>{t("发起评审")}</DialogTitle>
-          <DialogDescription>{t("请同事评审「{title}」。评审结束后，结论会写回这个会话。", { title })}</DialogDescription>
+          <DialogDescription>{ontology ? t("请同事评审「{title}」里必须评审的变更。评审人逐组通过后，这些条目在草稿里标为评审通过，就可以发布了。", { title }) : t("请同事评审「{title}」。评审结束后，结论会写回这个会话。", { title })}</DialogDescription>
         </DialogHeader>
         <form
           className="contents"
@@ -68,10 +87,12 @@ export function StartReviewDialog({ sessionId, stepId, title, me, onClose, onSta
             <Field label={t("说明（可选）")}>
               <Textarea rows={3} maxLength={REVIEW_INSTRUCTIONS_MAX} placeholder={t("要看什么、按什么标准")} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
             </Field>
-            <label className="flex items-center gap-2 text-ui text-ink-2">
-              <Checkbox checked={continueOnClose} onCheckedChange={(c) => setContinue(!!c)} />
-              {t("评审结束后让 Agent 接着改")}
-            </label>
+            {!ontology && (
+              <label className="flex items-center gap-2 text-ui text-ink-2">
+                <Checkbox checked={continueOnClose} onCheckedChange={(c) => setContinue(!!c)} />
+                {t("评审结束后让 Agent 接着改")}
+              </label>
+            )}
           </DialogBody>
         </form>
         <DialogFooter>

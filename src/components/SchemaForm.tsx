@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { isImeComposing } from "@/lib/ime";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formFieldKeys, hasOptionalMark, optionsOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
+import { formFieldKeys, hasOptionalMark, optionsOf, recommendedOf, type FormError, type FormField, type FormOption, type FormSchema, type FormValue, type FormValues } from "../../shared/schema-form.ts";
 
 export type { FormSchema, FormValues, FormError, FormField } from "../../shared/schema-form.ts";
 export { defaultsOf, validateFormValues, coerceFormValues, normalizeFormSchema } from "../../shared/schema-form.ts";
@@ -44,6 +44,12 @@ export type SchemaFormProps = {
   /** 打开时聚焦第一个字段 */
   autoFocus?: boolean;
   className?: string;
+  /**
+   * 选择题（计划 M2-6）：标了「先按推荐，之后再看」的题。给了 onPendingChange 时，有推荐项的题下面多一个「先按推荐，之后再看」：
+   * 勾上 = 填推荐值并记为待定；改选别的项自动取消待定。
+   */
+  pending?: string[];
+  onPendingChange?: (keys: string[]) => void;
 };
 
 /** 错误文字（源文案按当前语言翻译） */
@@ -61,7 +67,7 @@ const unitText = (u?: string) => (!u ? "" : u.startsWith("currency:") ? u.slice(
 /** 选项图片只认 https 地址（资产、会话工具结果里的图片由调用方换成地址后传进来） */
 const imageOf = (o: FormOption) => (o["x-kumi-image"] && /^https:\/\//.test(o["x-kumi-image"]) ? o["x-kumi-image"] : undefined);
 
-export function SchemaForm({ schema, value, onChange, errors = {}, readOnly, compact, idPrefix, onSubmit, autoFocus, className }: SchemaFormProps) {
+export function SchemaForm({ schema, value, onChange, errors = {}, readOnly, compact, idPrefix, onSubmit, autoFocus, className, pending = [], onPendingChange }: SchemaFormProps) {
   const auto = useId();
   const prefix = idPrefix ?? auto.replace(/:/g, "");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -83,8 +89,23 @@ export function SchemaForm({ schema, value, onChange, errors = {}, readOnly, com
           error={formErrorText(errors[key])}
           readOnly={readOnly}
           compact={compact}
-          onChange={(v) => onChange({ ...value, [key]: v })}
+          onChange={(v) => {
+            onChange({ ...value, [key]: v });
+            if (pending.includes(key)) onPendingChange?.(pending.filter((k) => k !== key));
+          }}
           onSubmit={onSubmit}
+          pending={pending.includes(key)}
+          onPending={
+            onPendingChange && recommendedOf(schema.properties[key]) !== undefined
+              ? (on) => {
+                  if (on) {
+                    const r = recommendedOf(schema.properties[key])!;
+                    onChange({ ...value, [key]: Array.isArray(r) ? [...r] : r });
+                    onPendingChange([...pending.filter((k) => k !== key), key]);
+                  } else onPendingChange(pending.filter((k) => k !== key));
+                }
+              : undefined
+          }
         />
       ))}
     </div>
@@ -102,6 +123,8 @@ function FieldRow({
   compact,
   onChange,
   onSubmit,
+  pending,
+  onPending,
 }: {
   id: string;
   name: string;
@@ -113,6 +136,8 @@ function FieldRow({
   compact?: boolean;
   onChange: (v: FormValue) => void;
   onSubmit?: () => void;
+  pending?: boolean;
+  onPending?: (on: boolean) => void;
 }) {
   const label = f.title?.trim() || name;
   const showHelp = !!f.description && !compact;
@@ -154,6 +179,25 @@ function FieldRow({
 
   // 选项组（单选、多选）：fieldset + legend 做标签
   const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
+  // 选择题（计划 M2-6）：推荐理由写在选项下面；「先按推荐，之后再看」
+  const reason = f.type === "string" || f.type === "array" ? f["x-kumi-reason"]?.trim() : undefined;
+  const recommended = opts?.find((o) => o["x-kumi-recommended"] === true);
+  const extras =
+    reason || onPending ? (
+      <div className="flex flex-col gap-1">
+        {reason && (
+          <p data-recommend-reason className="m-0 text-caption break-words text-ink-3">
+            {recommended && f.type === "string" ? t("推荐「{option}」：{reason}", { option: recommended.title ?? recommended.const, reason }) : t("推荐理由：{reason}", { reason })}
+          </p>
+        )}
+        {onPending && (
+          <label data-pending-option className="flex min-w-0 cursor-pointer items-center gap-2 text-caption text-ink-2">
+            <Checkbox checked={pending === true} disabled={readOnly} onCheckedChange={(v) => onPending(v === true)} />
+            <span className="min-w-0">{t("先按推荐，之后再看")}</span>
+          </label>
+        )}
+      </div>
+    ) : null;
   if (opts && f.type === "array") {
     const selected = Array.isArray(value) ? value : [];
     const toggle = (v: string, on: boolean) => onChange(on ? [...selected.filter((x) => x !== v), v] : selected.filter((x) => x !== v));
@@ -172,6 +216,7 @@ function FieldRow({
             ))}
           </div>
         )}
+        {extras}
         {help}
       </fieldset>
     );
@@ -195,6 +240,7 @@ function FieldRow({
             placeholder={t("请选择")}
             disabled={readOnly}
           />
+          {extras}
           {help}
         </div>
       );
@@ -202,6 +248,7 @@ function FieldRow({
       <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" data-field={name}>
         <legend className="mb-1.5 p-0">{labelEl}</legend>
         <RadioOptions id={id} label={label} options={opts} value={current} buttons={buttons} clearable={!required} readOnly={readOnly} a11y={a11y} onChange={onChange} />
+        {extras}
         {help}
       </fieldset>
     );
@@ -283,13 +330,25 @@ function FieldRow({
   );
 }
 
+/** 选项：图片、标题、「推荐」标记；说明（选择题的预览数字）另起一行，可以换行 */
 function OptionLabel({ o }: { o: FormOption }) {
   const img = imageOf(o);
+  const recommended = o["x-kumi-recommended"] === true;
   return (
     <span className="flex min-w-0 items-center gap-2">
       {img && <img src={img} alt="" className="size-8 shrink-0 rounded-md border border-border-soft object-cover" />}
-      <span className="min-w-0 truncate" title={o.title ?? o.const}>
-        {o.title ?? o.const}
+      <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate" title={o.title ?? o.const}>
+            {o.title ?? o.const}
+          </span>
+          {recommended && (
+            <span data-recommended className="shrink-0 rounded-xs bg-accent-soft px-1 text-caption font-medium text-accent-ink">
+              {t("推荐")}
+            </span>
+          )}
+        </span>
+        {o.description && <span className="text-caption break-words whitespace-normal text-ink-3">{o.description}</span>}
       </span>
     </span>
   );

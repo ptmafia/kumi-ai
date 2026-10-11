@@ -77,7 +77,7 @@ export function SheetFooter({ className, start, children, ...props }: React.Comp
   return (
     <div data-slot="sheet-footer" className={cn("mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-divider px-5 py-3", className)} {...props}>
       {start && (
-        <div data-slot="sheet-footer-start" className="mr-auto flex min-w-0 items-center gap-2">
+        <div data-slot="sheet-footer-start" className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
           {start}
         </div>
       )}

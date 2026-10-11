@@ -8,6 +8,7 @@
  * - 应用构建 app-creator ↔ 「能做应用」appCreator（打开时一并打开沙箱，shared/agent-sandbox.ts），且工作空间配好执行环境、
  *   平台与工作空间都开通了应用发布
  * - 集成构建 integration-creator ↔ 「能接入新系统」integrationCreator
+ * - 本体构建 ontology-builder ↔ 「本体构建」ontologyCreator（本体构建助手同时开着集成构建：缺平台数据在同一个对话里接）
  * - 交互卡片的五个技能 ↔ 「交互卡片」interactiveUi（默认开）。五个是一组，不单独勾选：它们教的是卡片工具，
  *   卡片开着就都该在；单独排除要新增字段，而单独关掉一个没有实际用处（裁定记在 docs/ui-patterns.md）。
  * 纯函数，不依赖 React / 数据库（tests/builtin-skills-shared.test.ts）。
@@ -18,21 +19,23 @@ import { setAppCreator } from "./agent-sandbox.ts";
 export const SKILL_CREATOR_NAME = "skill-creator";
 export const APP_CREATOR_NAME = "app-creator";
 export const INTEGRATION_CREATOR_NAME = "integration-creator";
+export const ONTOLOGY_BUILDER_NAME = "ontology-builder";
 /** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4） */
 export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
 
 /** 决定带哪些内置技能的 Agent 开关（缺省：交互卡片按开，其余按关） */
-export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; interactiveUi?: boolean };
+export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; interactiveUi?: boolean };
 /** 工作空间条件：sandbox = 配好了执行环境；publish = 平台配好且本工作空间开通了应用发布 */
 export type BuiltinEnv = { sandbox: boolean; publish: boolean };
 
 /** 内置技能组：一组对应一个开关（编辑页「内置技能」一行、`/` 里未开启时的提示都按组） */
-export type BuiltinGroupId = "skillCreator" | "appCreator" | "integrationCreator" | "interactiveUi";
+export type BuiltinGroupId = "skillCreator" | "appCreator" | "integrationCreator" | "ontologyCreator" | "interactiveUi";
 export type BuiltinGroup = { id: BuiltinGroupId; skills: readonly string[] };
 export const BUILTIN_GROUPS: readonly BuiltinGroup[] = [
   { id: "skillCreator", skills: [SKILL_CREATOR_NAME] },
   { id: "appCreator", skills: [APP_CREATOR_NAME] },
   { id: "integrationCreator", skills: [INTEGRATION_CREATOR_NAME] },
+  { id: "ontologyCreator", skills: [ONTOLOGY_BUILDER_NAME] },
   { id: "interactiveUi", skills: INTERACTIVE_SKILL_NAMES },
 ];
 export const BUILTIN_SKILL_NAMES: readonly string[] = BUILTIN_GROUPS.flatMap((g) => g.skills);
@@ -50,7 +53,7 @@ export const groupReady = (id: BuiltinGroupId, env: BuiltinEnv): boolean => id !
 /** 这一组现在提供给 Agent 没有 = 开关开着且条件满足（勾选框显示的就是它） */
 export const groupActive = (cfg: BuiltinFlags, id: BuiltinGroupId, env: BuiltinEnv): boolean => switchOn(cfg, id) && groupReady(id, env);
 
-/** 这个 Agent 现在带哪些内置技能（顺序固定：技能构建、应用构建、集成构建、交互卡片五个） */
+/** 这个 Agent 现在带哪些内置技能（顺序固定：技能构建、应用构建、集成构建、本体构建、交互卡片五个） */
 export function builtinNamesFor(cfg: BuiltinFlags, env: BuiltinEnv): string[] {
   return BUILTIN_GROUPS.filter((g) => groupActive(cfg, g.id, env)).flatMap((g) => g.skills);
 }
@@ -83,6 +86,7 @@ export const BUILTIN_LOCK_TEXT = {
   skillCreator: msg("在 Agent 设置里开启「技能构建」后可用"),
   appCreator: msg("在 Agent 设置里开启「应用构建」后可用"),
   integrationCreator: msg("在 Agent 设置里开启「集成构建」后可用"),
+  ontologyCreator: msg("在 Agent 设置里开启「本体构建」后可用"),
   interactiveUi: msg("在 Agent 设置里开启「交互卡片」后可用"),
   noSandbox: msg("工作空间还没配置执行环境"),
   noPublish: msg("工作空间还没开通应用发布"),
@@ -91,6 +95,7 @@ export const BUILTIN_CANNOT_TEXT: Record<BuiltinGroupId, string> = {
   skillCreator: msg("这个 Agent 还不能创建技能"),
   appCreator: msg("这个 Agent 还不能做应用"),
   integrationCreator: msg("这个 Agent 还不能接入新系统"),
+  ontologyCreator: msg("这个 Agent 还不能搭建本体"),
   interactiveUi: msg("这个 Agent 没有开启交互卡片"),
 };
 

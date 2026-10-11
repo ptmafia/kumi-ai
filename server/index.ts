@@ -39,6 +39,7 @@ const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await imp
 const { closeAllHarnesses } = await import("./engine/registry");
 const { closeAllE2bSandboxes } = await import("./engine/sandbox");
 const { allEventsFlushed } = await import("./runtime");
+const { runHooksSettled } = await import("./engine/run-hooks");
 const { startPublicTunnel } = await import("./engine/public-tunnel");
 
 // ---------- 进程锁：默认一个 DATA_DIR 一个进程；多实例按 INSTANCE_ID 分文件（server/process-lock.ts） ----------
@@ -255,6 +256,8 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   if (streams) log.info(`停机：通知 ${streams} 个事件流到其他实例续传`);
   await withTimeout(closeAllHarnesses(), 10_000, "关闭会话 harness");
   await withTimeout(closeAllE2bSandboxes(), 10_000, "释放沙箱");
+  // 运行结束钩子（自动评估、补写评审结论等）关库前跑完
+  await withTimeout(runHooksSettled(), 5_000, "运行结束钩子");
   // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
   await withTimeout(allEventsFlushed(), 5_000, "写完事件");
   await withTimeout(closeDb(), 5_000, "关闭数据库");

@@ -12,6 +12,10 @@ import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { joinList, t } from "@/lib/i18n";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ImportApprovalNotes, type ImportApprovalData } from "@/features/ontology/ImportApprovalNotes";
+import { OntologyChangesView } from "./bodies/OntologyChanges";
+import type { OntologyChangesData } from "../../../shared/ontology/changes";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
 function impactText(i: PreviewView["impact"][number]): string {
@@ -42,6 +46,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "review") return <ReviewPreview {...p} />;
   // 发布应用（publish_app）：预览只用来写确认卡上的摘要（新建 / 更新已有应用），没有单独的面板
   if (p.preview.component === "app_publish") return null;
+  // 本体变更清单（save_ontology / propose_ontology_changes）：逐条勾选，修改时名称与业务说明可改
+  if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 
@@ -93,6 +99,7 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
         </div>
       )}
       {isObj(preview.data.ontologyAction) && <OntologyActionNotes a={preview.data.ontologyAction as OntologyActionPreviewData} />}
+      {isObj(preview.data.ontologyImport) && <ImportApprovalNotes data={preview.data.ontologyImport as ImportApprovalData} args={args} />}
       {card.warnings.length > 0 && (
         <ul aria-label={t("渠道提示")} className="m-0 flex list-none flex-col gap-0.5 p-0">
           {card.warnings.map((w) => (
@@ -108,16 +115,31 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
           <legend className="mb-1 p-0 text-caption text-ink-3">{t("只能修改下面这些内容，其余按原样执行")}</legend>
           {editablePaths.map((ptr) => {
             const value = getPointer(args, ptr);
-            if (value !== undefined && typeof value === "object") return null;
+            if (value !== undefined && value !== null && typeof value === "object") return null;
             const kind = editorKind(ptr, value);
             const label = Object.entries(preview.fields).find(([, p]) => p === ptr)?.[0] ?? ptr.replace(/^\//, "");
             const id = `edit-${ptr.replace(/[^\w-]/g, "_")}`;
+            // 参数 schema 在这一项给了选项（oneOf 的 const + title，例如导入的「列 → 属性」）：用下拉
+            const choices = choicesAt(preview.schema, ptr);
             return (
               <div key={ptr} className="flex min-w-0 flex-col gap-1">
                 <label htmlFor={id} className="text-caption font-medium text-ink-2">
                   {fieldLabel(label)}
                 </label>
-                {kind === "long" ? (
+                {choices ? (
+                  <Select value={String(value ?? "") || NONE} onValueChange={(v) => set(ptr, v === NONE ? "" : v)}>
+                    <SelectTrigger id={id} size="sm" className="w-full max-w-72">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {choices.map((c) => (
+                        <SelectItem key={c.value || NONE} value={c.value || NONE}>
+                          <span data-user-content={c.value ? true : undefined}>{c.value ? c.title : t(c.title)}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : kind === "long" ? (
                   <Textarea id={id} rows={5} className="font-mono text-caption" value={String(value ?? "")} onChange={(e) => set(ptr, e.target.value)} />
                 ) : kind === "datetime" ? (
                   <DateTimeInput id={id} value={typeof value === "string" ? value : ""} onChange={(v) => set(ptr, v)} />
@@ -136,6 +158,23 @@ function ChannelPreview({ preview, args, editing, onArgs }: { preview: PreviewVi
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 下拉里「空」的值（Radix Select 不能用空串） */
+const NONE = "__none__";
+/** 参数 schema 里 JSON Pointer 指到的那一项的选项（oneOf: [{ const, title }]，可以包在 anyOf 里）；没有返回 null */
+export function choicesAt(schema: unknown, ptr: string): { value: string; title: string }[] | null {
+  let node: unknown = schema;
+  for (const raw of ptr.split("/").slice(1)) {
+    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    node = isObj(node) && isObj(node.properties) ? node.properties[key] : undefined;
+  }
+  if (!isObj(node)) return null;
+  const branches = [node, ...(Array.isArray(node.anyOf) ? node.anyOf : [])];
+  for (const b of branches)
+    if (isObj(b) && Array.isArray(b.oneOf) && b.oneOf.every((o) => isObj(o) && typeof o.const === "string"))
+      return (b.oneOf as { const: string; title?: string }[]).map((o) => ({ value: o.const, title: o.title || o.const }));
+  return null;
+}
 
 /** 本体动作的确认卡：要关联 / 解除的对象、违反的提醒类约束、必须确认的原因（动作名、对象在确认卡标题里） */
 function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {

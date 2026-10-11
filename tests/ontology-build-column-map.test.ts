@@ -137,3 +137,26 @@ test("周报的受限词表：指标 + 分组方式；按词表给周报列提�
   assert.ok(roas.conflicts.some((n) => n.message === "「{column}」可能是 {options}，拿不准，需要你选" && String(n.params?.options).includes("ROAS（平台口径）")));
   assert.equal(s.columns.find((c) => c.column === "自然流量收入")!.suggested, null, "收入已经给了「收入」列");
 });
+
+test("像个人信息的列对到没标个人信息的属性：说明如实写「按原样保存、Agent 能看到原值」，不再说只看打码值（走查 11 S5）", () => {
+  const table = { columns: ["门店名", "店长"], rows: [{ 门店名: "静安旗舰店", 店长: "王丽" }, { 门店名: "徐汇店", 店长: "李强" }] };
+  const store = { name: "store", primaryKey: ["store_name"], properties: [{ name: "store_name", title: "门店名", type: "text" as const }, { name: "store_manager", title: "店长", type: "text" as const }] };
+  const s = suggestColumnMapping(table, store);
+  assert.equal(s.mapping["店长"], "store_manager");
+  const note = s.piiColumns.find((p) => p.column === "店长")!.note;
+  assert.match(note.message, /Agent 都能看到原值/);
+  assert.doesNotMatch(note.message, /打码后的值/);
+  // 属性标了个人信息：照旧写只看打码值
+  const marked = suggestColumnMapping(table, { ...store, properties: [store.properties[0], { ...store.properties[1], pii: "personal" as const }] });
+  assert.match(marked.piiColumns.find((p) => p.column === "店长")!.note.message, /Agent 只能看到打码后的值/);
+  // 画像本身的说明不预设属性怎么标
+  assert.ok(!s.notes.some((n) => /看起来是个人信息.*Agent 只能看到打码后的值/.test(n.message) && !/标成个人信息后/.test(n.message)));
+});
+
+test("unmarkedPiiColumns：像个人信息、对到的属性没标个人信息的列（场景引用核心类型时提醒，走查 11 S5）", async () => {
+  const { unmarkedPiiColumns } = await import("../shared/ontology/build/column-map.ts");
+  const table = { columns: ["门店名", "店长"], rows: [{ 门店名: "静安旗舰店", 店长: "王丽" }, { 门店名: "徐汇店", 店长: "李强" }] };
+  const store = { name: "store", primaryKey: ["store_name"], properties: [{ name: "store_name", title: "门店名", type: "text" as const }, { name: "store_manager", title: "店长", type: "text" as const }] };
+  assert.deepEqual(unmarkedPiiColumns(table, store), [{ column: "店长", property: "store_manager", title: "店长" }]);
+  assert.deepEqual(unmarkedPiiColumns(table, { ...store, properties: [store.properties[0], { ...store.properties[1], pii: "personal" as const }] }), []);
+});

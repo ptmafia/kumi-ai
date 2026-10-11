@@ -265,7 +265,8 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
 export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): string {
   const typeTitle = (name: string | undefined) => {
     if (!name) return "";
-    const ty = def?.types.find((x) => x.name === name) ?? before?.types.find((x) => x.name === name);
+    // 场景里改的是引用的核心类型时从核心里找标题（走查 11 G6：「新增 store」）
+    const ty = def?.types.find((x) => x.name === name) ?? before?.types.find((x) => x.name === name) ?? core?.types.find((x) => x.name === name);
     return ty?.title || name;
   };
   const titled = (list: { name: string; title?: string }[] | undefined, name: string) => list?.find((x) => x.name === name)?.title || name;
@@ -307,6 +308,11 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
     }
     case "action":
       return titled([...(def?.actions ?? []), ...(before?.actions ?? [])], c.name);
+    // 负责人（name = 类型名）、分群：写业务名，不露标识（走查 11 G6）
+    case "owner":
+      return t("{type}的负责人", { type: typeTitle(c.type ?? c.name) });
+    case "segment":
+      return titled([...(def?.segments ?? []), ...(before?.segments ?? [])], c.name);
     case "synonym":
     case "description": {
       const o = parseOwner(c.name);

@@ -8,6 +8,7 @@ import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { perspectiveLabel } from "../../shared/ontology/labels.ts";
 import { segmentSentence } from "../../shared/ontology/readable.ts";
 import type { OntologyRuntime, RuntimeMetric, RuntimeType } from "./runtime.ts";
+import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 
 export const SUMMARY_TOKEN_BUDGET = 3000;
 
@@ -43,7 +44,8 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
 
   // 场景各一句话
   const head: string[] = [];
-  if (rt.coreBound && rt.core) head.push(`- ${tr(msg("共享核心「{name}」v{v}"), { name: rt.core.title, v: rt.core.v })}${rt.core.def.description ? colon + firstSentence(rt.core.def.description) : ""}`);
+  // 公共本体的名字就是默认名时不再拼在词后面（走查 11 G6）
+  if (rt.coreBound && rt.core) head.push(`- ${isDefaultCoreName(rt.core.title) ? tr(msg("共享核心 v{v}"), { v: rt.core.v }) : tr(msg("共享核心「{name}」v{v}"), { name: rt.core.title, v: rt.core.v })}${rt.core.def.description ? colon + firstSentence(rt.core.def.description) : ""}`);
   for (const s of rt.scenarios) head.push(`- ${tr(msg("场景「{name}」（{slug}）v{v}"), { name: s.title, slug: s.slug, v: s.v })}${s.def.description ? colon + firstSentence(s.def.description) : ""}`);
 
   // 对象类型

@@ -8,7 +8,7 @@ import { checkRegex } from "./expr.ts";
 import { checkTemplate, isTemplateVar } from "./template.ts";
 import { standardWriteAction } from "./standard-actions.ts";
 import { issue, type Issue } from "./issues.ts";
-import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName, type NameScope } from "./names.ts";
+import { findType, isValidName, isValidSlug, parseName, resolveName, resolveRef, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
 import { AUTO_KEY, REVIEWER_ROLES, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 import { identifiersIn } from "./version.ts";
@@ -80,6 +80,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   /** 引用的类型找不到；没写类型名时说清是哪一条缺（missing：「约束「x」没写作用于哪个类型」之类的源文案，参数 name 是那一条的名字） */
   const unknownType = (name: string | undefined, path: string, missing?: { message: string; name: string }) => {
     if (typeof name !== "string" || !name) return add("missing_type", path, missing?.message ?? msg("「{name}」没写作用于哪个类型"), { name: missing?.name ?? path });
+    const r = resolveRef(def, scope, name, "type");
+    if (!r.ok && r.reason === "ambiguous") return add("ambiguous_type", path, msg("「{name}」有歧义，可能是：{choices}。写全名区分"), { name, choices: r.candidates.join("、") });
     add("unknown_type", path, msg("找不到类型「{name}」（场景里用核心类型要先在 uses 里引用）"), { name });
   };
   /** 类型的全部属性（场景里引用核心类型时加上本场景对它的扩展） */
@@ -300,11 +302,18 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (!t.owner) continue;
     const p0 = `${typePath(t.name)}.owner`;
     const o = t.owner;
-    if (!o.property && !o.from && !o.rules?.length) add("owner_empty", p0, msg("类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则"), { type: t.title || t.name });
+    if (!o.property && !o.byName && !o.from && !o.rules?.length) add("owner_empty", p0, msg("类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则"), { type: t.title || t.name });
     if (o.property) {
       const p = propsOf(t).find((x) => x.name === o.property && !x.retired);
       if (!p) add("unknown_prop", `${p0}.property`, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: o.property });
+      else if (p.type === "text" || p.type === "email") add("owner_property_type", `${p0}.property`, msg("「{name}」是文字，不是成员：值是成员的姓名或邮箱时，改用按姓名对应成员（byName）"), { name: p.title || p.name });
       else if (p.type !== "user") add("owner_property_type", `${p0}.property`, msg("负责人看的「{name}」要是成员类型的属性"), { name: p.title || p.name });
+    }
+    // 按姓名对应成员（真实模型走查 11 严重 8：店长是文本列）：要是文字或邮箱属性
+    if (o.byName) {
+      const p = propsOf(t).find((x) => x.name === o.byName && !x.retired);
+      if (!p) add("unknown_prop", `${p0}.byName`, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: o.byName });
+      else if (p.type !== "text" && p.type !== "email") add("owner_by_name_type", `${p0}.byName`, msg("按姓名对应成员要看文字或邮箱属性，「{name}」不是"), { name: p.title || p.name });
     }
     if (o.from) ownerFrom(t, o.from, `${p0}.from`);
     (o.rules ?? []).forEach((r, i) => {

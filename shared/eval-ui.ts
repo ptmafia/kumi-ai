@@ -27,11 +27,14 @@ export type UiObserved = {
   degraded: number;
   metricLabeled?: number;
   metricConsistent?: number;
-  /** compute_metric 算出的数字（按指标全名，期望数值 expected_metrics 用；最多 20 个指标、每个 200 个数） */
-  metricValues?: { name: string; numbers: number[] }[];
+  /** compute_metric 算出的数字（按指标全名，期望数值 expected_metrics 用；最多 20 个指标、每个 200 个数）；
+   *  title / synonyms：期望值可能按标题写（「积分兑换率」）；percent：百分比指标，期望写成百分数（45.4）也认 */
+  metricValues?: MetricValues[];
   /** 评估运行里记录模式的本体动作（本体 P1 E2，expected_action 用；按调用顺序，最多 10 个） */
   actions?: ObservedAction[];
 };
+
+export type MetricValues = { name: string; numbers: number[]; title?: string; synonyms?: string[]; percent?: true };
 
 /** 记录模式的本体动作：动作全名、对象标题、参数、是否被前置条件 / 约束拦下 */
 export type ObservedAction = { name: string; object?: string; params?: Record<string, unknown>; refused: boolean };
@@ -52,6 +55,7 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
   let metricLabeled = 0;
   let metricConsistent = 0;
   const computed: MetricNumbers[] = [];
+  const metas = new Map<string, Omit<MetricValues, "name" | "numbers">>();
   const actions: ObservedAction[] = [];
   const vocab = new Map((o.metrics ?? []).map((m) => [m.name, m]));
   for (const m of messages) {
@@ -68,7 +72,13 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
       const nums = r ? metricResultNumbers(r) : null;
       if (nums) {
         computed.push(nums);
-        const meta = r!.metric as { name: string; title?: unknown; synonyms?: unknown; perspective?: unknown };
+        const meta = r!.metric as { name: string; title?: unknown; synonyms?: unknown; perspective?: unknown; format?: unknown };
+        if (!metas.has(nums.name))
+          metas.set(nums.name, {
+            ...(typeof meta.title === "string" ? { title: meta.title } : {}),
+            ...(Array.isArray(meta.synonyms) && meta.synonyms.length ? { synonyms: meta.synonyms.map(String) } : {}),
+            ...(meta.format === "percent" ? { percent: true as const } : {}),
+          });
         if (!vocab.has(nums.name) && typeof meta.title === "string")
           vocab.set(nums.name, { name: nums.name, title: meta.title, synonyms: Array.isArray(meta.synonyms) ? meta.synonyms.map(String) : [], perspective: meta.perspective === "platform" ? "platform" : "ours" });
       }
@@ -89,7 +99,7 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
     }
   }
   if (o.preview) signals.add("preview");
-  const metricValues = metricValuesOf(computed);
+  const metricValues = metricValuesOf(computed).map((v) => ({ ...v, ...metas.get(v.name) }));
   // 最终回答（最后一条有文字的助手消息）里指标名后面的数字
   const final = [...messages].reverse().find((m) => m.role === "assistant" && assistantText(m));
   if (final && vocab.size) {
@@ -136,6 +146,10 @@ export const EXPECTED_METRIC_TOLERANCE = 0.02;
 
 /** 指标名对得上：全名相同，或一边是另一边去掉作用域前缀（core.roas 与 roas） */
 const sameMetric = (a: string, b: string) => a === b || a.endsWith("." + b) || b.endsWith("." + a);
+/** 期望值里写的指标（名字、标题或同义词，走查 11 严重 6：基准题按标题写「积分兑换率」，只比名字就永远对不上） */
+const metricMatches = (m: MetricValues, want: string) => sameMetric(m.name, want) || (!!m.title && loose(m.title) === loose(want)) || (m.synonyms ?? []).some((x) => loose(x) === loose(want));
+/** 这次运行有没有算出这个指标（compute_metric 成功返回过） */
+export const computedMetric = (ui: UiObserved | undefined, want: string): boolean => (ui?.metricValues ?? []).some((m) => metricMatches(m, want));
 
 /**
  * expected_metrics：期望数值里有几个能在这次运行 compute_metric 算出的数字里找到（相对误差在容差内；期望是 0 时绝对值 ≤ 容差）。
@@ -146,7 +160,8 @@ export function expectedMetricsScore(expected: ExpectedMetric[] | undefined, ui:
   let matched = 0;
   for (const e of expected) {
     const tol = e.tolerance ?? EXPECTED_METRIC_TOLERANCE;
-    const nums = (ui?.metricValues ?? []).filter((m) => sameMetric(m.name, e.metric)).flatMap((m) => m.numbers);
+    // 百分比指标：算出来是小数（0.4545），期望可能写成百分数（45.4）
+    const nums = (ui?.metricValues ?? []).filter((m) => metricMatches(m, e.metric)).flatMap((m) => (m.percent ? [...m.numbers, ...m.numbers.map((n) => n * 100)] : m.numbers));
     if (nums.some((n) => (e.value === 0 ? Math.abs(n) <= tol : Math.abs(n - e.value) <= tol * Math.abs(e.value)))) matched++;
   }
   return { score: matched / expected.length, matched, wanted: expected.length };

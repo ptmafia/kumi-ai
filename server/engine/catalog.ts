@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-ai/providers/all";
 import type { Api, Model, Provider } from "@earendil-works/pi-ai";
 import { withMandatoryReasoningRetry } from "./model-retry";
+import { withSamplingGuard } from "./sampling";
 import { resourceSecret, type Context } from "../store";
 import { llmFetch, safeFetch } from "../network";
 import type { Resource } from "../../shared/types";
@@ -114,16 +115,17 @@ const withSafeFetch = (impl: StreamImpl): StreamImpl => (model, context, options
 /** 连接测试用：这个内置 provider 的 streamSimple（已注入 safeFetch 与强制推理重试）。 */
 export function builtinStreamSimple(providerId: string): StreamImpl {
   const base = baseProvider(providerId);
-  return withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o)));
+  return withSamplingGuard(withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o))));
 }
 
 /** 把 protocol=builtin 的 provider 资源包装成 pi-ai Provider，供 createKumiModels 注册。 */
 export function buildBuiltinProvider(ctx: Context, providerResource: Resource): Provider {
   const base = baseProvider(providerResource.data.builtinProvider);
   const resourceId = providerResource.id;
-  const stream = withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.stream.call(base, m, c, o)));
-  const streamSimple = withMandatoryReasoningRetry(
-    withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o)),
+  // 采样参数自愈层在最外面（server/engine/sampling.ts）：重试经过同一个带 safeFetch 的闭包
+  const stream = withSamplingGuard(withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.stream.call(base, m, c, o))));
+  const streamSimple = withSamplingGuard(
+    withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o))),
   );
   const wrapped: Provider = {
     ...base,

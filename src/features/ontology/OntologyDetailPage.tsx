@@ -93,6 +93,7 @@ export function OntologyDetailPage({
   const [pending, setPending] = useState<Pending>(null);
   /** 待处理里拦着发布的条数（ChangesSection 读到后告诉概览的主行动区） */
   const [blocking, setBlocking] = useState(0);
+  const [consentPending, setConsentPending] = useState(0);
   /** 上传文件导入：打开时预选的类型（全名） */
   const [importing, setImporting] = useState<{ type?: string } | null>(null);
   const load = useCallback(() => {
@@ -145,6 +146,7 @@ export function OntologyDetailPage({
     published: detail?.data.published ?? null,
     settings: (layer === "scenario" ? coreSettings : detail?.data.settings?.values) ?? {},
     actionsInUse: detail?.actionsInUse,
+    core: layer === "scenario" ? core : null,
   });
   const marks = useMemo(() => diffMarks(changes), [changes]);
   const routeOf = (next: OntologyTab, extra: { type?: string; oid?: string; segment?: string } = {}) => {
@@ -332,8 +334,9 @@ export function OntologyDetailPage({
                 onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
                 onPublish={publishable ? () => setPending("publish") : undefined}
                 onImportData={onImportData}
-                pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={setBlocking} />}
+                pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={(n, consent) => (setBlocking(n), setConsentPending(consent))} />}
                 blocking={blocking}
+                consentPending={consentPending}
                 defaultProviderId={data.settings.defaultProviderId}
                 onBound={load}
                 openBind={openBind}
@@ -353,7 +356,7 @@ export function OntologyDetailPage({
                     )}
                     {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
                     {detail.data.v > 0 && <RulesRow ontologyRef={ref} ontologyName={detail.name} focus={rules} onFocusDone={() => replaceRoute(routeOf("overview"))} />}
-                    <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />
+                    <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
                   </>
                 }
               />

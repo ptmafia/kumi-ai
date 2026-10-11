@@ -18,7 +18,7 @@ import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema,
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { lintDef } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
-import { findType, parseName, type NameScope } from "./names.ts";
+import { findType, parseName, refChoices, type NameScope } from "./names.ts";
 import { isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
 import type { Issue } from "./issues.ts";
 
@@ -346,6 +346,10 @@ export function dimensionsFor(def: OntologyDef, scope: NameScope, typeName: stri
   return [...new Set([...own, ...hop])];
 }
 
+/** expr.ts 里「没有指标」「没有关系」的源文案（按它认出是名字对不上） */
+const EXPR_UNKNOWN_METRIC = "第 {pos} 个字符：没有指标「{name}」";
+const EXPR_UNKNOWN_LINK = "第 {pos} 个字符：当前对象类型没有关系「{name}」";
+
 /** 没有具体改法时的占位（退回文案里不写出来） */
 const GENERIC_FIX = "按这句改";
 
@@ -357,15 +361,19 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     case "unknown_type":
     case "missing_type": {
       const byTitle = types.find((t) => t.title === p.name || (t.synonyms ?? []).includes(p.name));
-      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题）。现有类型：${typeList}${scope.layer === "scenario" ? "；用共享核心的类型要先写进 uses" : ""}`;
+      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题；全名、短名都行）。现有类型：${typeList}${scope.layer === "scenario" ? "；用共享核心的类型要先写进 uses" : ""}`;
     }
+    case "ambiguous_type":
+      return `写全名区分：${p.choices}`;
+    case "duplicate":
+      return `全名「${scope.layer === "scenario" ? `${scope.slug}.` : ""}x」和短名「x」是同一个条目：改已有的条目用 op: "update"（name 写全名或短名都行），新加的换一个名字`;
     case "unknown_measure":
     case "lint_unknown_measure":
       // 场景里也列出引用的核心类型上的度量（场景能直接用，不用再建；走查 10：只列场景自己的，模型以为「还没有」反复重写）
       return `写度量名（不是标题）；现有度量：${list([...(def.measures ?? []), ...(scope.layer === "scenario" ? (scope.core?.measures ?? []).filter((m) => (def.uses ?? []).includes(m.on)) : [])].map((m) => `${m.name}（${m.title}）`))}。还没有的度量放进同一批 changes 里一起提交（kind: "measure"）`;
     case "unknown_metric":
     case "lint_unknown_metric":
-      return `写指标名；现有指标：${list((def.metrics ?? []).filter((m) => !isMetricReuse(m)).map((m) => (m as MetricDef).name))}`;
+      return `写指标名（全名、短名都行）；现有指标：${list(refChoices(def, scope, "metric"), 30)}`;
     case "unknown_dimension": {
       const m = (def.metrics ?? []).find((x) => !isMetricReuse(x) && x.name === p.name) as MetricDef | undefined;
       const base = m ? (def.measures ?? []).find((x) => x.name === (m.measure ?? m.numerator)) : undefined;
@@ -395,8 +403,12 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       return "timezone 写 IANA 时区（本体设置的时区），例如 \"Asia/Shanghai\"";
     case "lint_no_currency":
       return "金额指标写 currency（本体设置的币种），例如 \"CNY\"";
-    case "expr":
+    case "expr": {
+      // 表达式里的指标名、关系名对不上：列出能写的名字（走查 11 X2：只给通用写法，模型猜不出正确的名字）
+      if (i.message === EXPR_UNKNOWN_METRIC) return `metric('指标名') 写指标名（全名、短名都行，不是标题）；能用的指标：${list(refChoices(def, scope, "metric"), 30)}`;
+      if (i.message === EXPR_UNKNOWN_LINK) return `link.关系名 写这个类型连着的关系（全名、短名都行）；现有关系：${list(refChoices(def, scope, "link"), 30)}`;
       return "表达式只能用属性名、比较（== != < > <= >=）、&& || !、in [...]、+ - * /；例如 \"cost >= 0\"";
+    }
     case "bad_name":
       return "名字用英文小写字母开头，只含小写字母、数字和下划线（例如 cost_per_engagement）；中文写在 title";
     case "fk_target":

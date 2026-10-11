@@ -23,6 +23,8 @@ export type CaseSide = {
   status: "done" | "error";
   answerable: boolean;
   expected?: "pass" | "fail";
+  /** 有期望值的题：这一边算出了那个指标没有（compute_metric 成功返回过）；没算出来的「错」不是口径的错 */
+  computed?: boolean;
   consistency?: number;
   action?: { name: string; object?: string; refused: boolean };
 };
@@ -133,6 +135,7 @@ export const CASE_REASON = {
   sameUnanswerable: msg("改前改后都答不了"),
   skippedErrored: msg("没比较：改前改后都出错了"),
   skippedNoJudge: msg("没比较：这道题没有期望值，也没有可用的评判模型"),
+  skippedNotComputed: msg("没比较：改前改后都没算出这个指标（工具出错或没有调用）"),
 } as const;
 
 const sameAction = (a: NonNullable<CaseSide["action"]>, b: NonNullable<CaseSide["action"]>) => tail(a.name) === tail(b.name) && (a.object ?? "") === (b.object ?? "");
@@ -153,6 +156,8 @@ export function judgeCase(c: { id: string; input: string; draft: CaseSide; publi
   if (p.status === "error") return out("better", CASE_REASON.betterErrored);
   if (d.answerable && !p.answerable) return out("better", CASE_REASON.betterAnswerable);
   if (!d.answerable && !p.answerable) return out("same", CASE_REASON.sameUnanswerable);
+  // 两边都「错」、但谁都没算出这个指标（走查 11 严重 6：评估里工具一直报错，判成「对错一样」，退步没抓到）
+  if (d.expected === "fail" && p.expected === "fail" && d.computed === false && p.computed === false) return out("skipped", CASE_REASON.skippedNotComputed);
   if (d.expected && p.expected) return d.expected === "pass" && p.expected === "fail" ? out("better", CASE_REASON.betterExpected) : out("same", CASE_REASON.sameExpected);
   if (c.pairwise === "draft") return out("better", CASE_REASON.betterJudge);
   if (c.pairwise === "published") return out("worse", CASE_REASON.worseJudge);

@@ -13,6 +13,7 @@ import { formatSkillDirectory, skillMetadata } from "./engine/skills-resources";
 import { mergeSkillLists } from "./engine/sandbox";
 import type { Skill } from "@earendil-works/pi-agent-core";
 import { builtinModel, builtinStreamSimple } from "./engine/catalog";
+import { rejectsSamplingParams, withSamplingGuard } from "./engine/sampling";
 import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import type {
@@ -196,11 +197,14 @@ export function modelFor(
       maxTokens,
       contextWindow: Number(d.contextWindow) > 0 ? Number(d.contextWindow) : base.contextWindow,
       cost,
+      // 能力表（server/engine/sampling.ts）：不接受自定义采样参数的模型标出来，目录没标的也补上
+      ...(rejectsSamplingParams(base.id) ? { compat: { ...((base as { compat?: object }).compat ?? {}), supportsTemperature: false } } : {}),
     } as Model<any>;
   }
+  const id = modelId || provider.data.model;
   return {
-    id: modelId || provider.data.model,
-    name: modelId || provider.data.model,
+    id,
+    name: id,
     api:
       provider.data.protocol === "anthropic"
         ? "anthropic-messages"
@@ -221,6 +225,8 @@ export function modelFor(
       supportsStore: false,
       supportsDeveloperRole: false,
       maxTokensField: "max_tokens",
+      // 能力表（server/engine/sampling.ts）：新一代 Claude 不接受自定义温度，标出来，请求里就不带
+      ...(rejectsSamplingParams(id) ? { supportsTemperature: false } : {}),
     },
   };
 }
@@ -351,8 +357,10 @@ const openrouterHeaders = {
 export const streamFor = (provider: Resource) =>
   provider.data.protocol === "builtin"
     ? builtinStreamSimple(provider.data.builtinProvider)
-    : withMandatoryReasoningRetry(
-        provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
+    : withSamplingGuard(
+        withMandatoryReasoningRetry(
+          provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
+        ),
       );
 /**
  * Per-request options derived from the provider and agent configuration.

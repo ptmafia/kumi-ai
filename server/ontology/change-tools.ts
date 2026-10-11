@@ -27,7 +27,7 @@ import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import { runOf } from "../engine/run-context";
 import { CallRefused } from "../engine/approval";
-import { createScenario, getOntology, ontologyData } from "./defs.ts";
+import { checkScenarioInput, createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
 import { changesCard } from "./change-review.ts";
@@ -38,6 +38,7 @@ import { writeBuildMeta } from "./builder-tools.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
+import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 
 export const ONTOLOGY_CHANGE_LABELS = {
   save_ontology: "保存本体变更",
@@ -65,7 +66,9 @@ const SEGMENT_HINT =
 /** 负责人怎么写（两个写入工具的说明里都带） */
 const OWNER_HINT =
   "用户说「日本市场的活动都归 Yuki 管」这类话时，给类型加一条负责人规则：{ op: \"update\", kind: \"owner\", type: 类型名, name: 类型名, value: 完整的负责人（原来的 property / from / rules 照抄，rules 末尾追加 { match: { property, prefix? | regex? | where? }, user: 成员名字或邮箱 }) }；类型还没有负责人时 op 用 add。" +
-  "负责人按顺序取：单个对象手动指定 → property（成员属性）→ from（\"link.<关系>.owner\"，跟着唯一的另一端）→ rules（第一个命中的）。只在末尾追加规则确认后直接生效；改、删要评审。确认卡会列出会归给谁、哪些因为已有负责人不变。";
+  "user 写成员的名字、邮箱或 id；「归我管」写 \"me\"（换成提的这个人）。" +
+  "用户说「门店的负责人就是店长」而店长是文字列（姓名或邮箱，不是成员属性）时，不要只记成使用缺口：给类型写 byName（{ op: \"add\" | \"update\", kind: \"owner\", type, name, value: { byName: \"店长那一列\" } }），值能对上工作空间成员姓名或邮箱的就归给他；确认卡会写每位成员负责几个、哪些店长对不上，对不上的告诉用户（问他们是谁、要不要先邀请进工作空间，或用规则 / 手动指定）。" +
+  "负责人按顺序取：单个对象手动指定 → property（成员属性）→ byName（文字列按姓名或邮箱对应成员）→ from（\"link.<关系>.owner\"，跟着唯一的另一端）→ rules（第一个命中的）。第一次配负责人、只在末尾追加规则确认后直接生效；改、删要评审。确认卡会列出会归给谁（每位成员几个、没有负责人的几个）、哪些因为已有负责人不变。";
 
 // ── 参数 ──
 
@@ -145,7 +148,7 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
     const def = (i.op === "remove" ? plan.target.before : plan.target.after).segments?.find((x) => x.name === i.name);
     if (!def) continue;
     const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
-    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
+    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, on: def.on, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
     const cat = { def: plan.target.after, core };
     const knobs = i.op === "add" ? segmentKnobsPhrase(def, cat).map((k) => ({ ...k, label: toMsg(k.label) })) : [];
     const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window ?? SEGMENT_DEFAULT_WINDOW } : {}) } : {};
@@ -169,37 +172,47 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
 
 /**
  * 确认卡上的负责人（P1 N2）：改完以后负责人怎么定（句子）、新规则会归给谁（「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」）、
- * 哪些对象的负责人会变（按草稿算，查看的人是运行者）。取不到对象时写原因，不拦确认。
+ * 改完以后每位成员负责几个、没有负责人的几个、按姓名对应成员时对不上的值，哪些对象的负责人会变（按草稿算，查看的人是运行者）。
+ * 场景里改核心类型的负责人会拆成核心变更：那一半按核心草稿算（真实模型走查 11 严重 8：拆进核心的负责人卡上没有预览）。
+ * 取不到对象时写原因，不拦确认。
  */
 async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<OwnerPreview[]> {
-  const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
-  if (!items.length) return [];
+  const own = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
+  const coreItems = (plan.data.split?.groups ?? []).flatMap((g) => g.items).filter((i) => i.kind === "owner");
+  const out: OwnerPreview[] = [];
+  if (own.length) out.push(...(await ownerPreviewsOf(tc, own, plan.target, plan.data.layer === "scenario")));
+  if (coreItems.length && plan.core) out.push(...(await ownerPreviewsOf(tc, coreItems, plan.core, false)));
+  return out;
+}
+
+async function ownerPreviewsOf(tc: ToolContext, items: ChangeItem[], side: { a: { id: string }; before: OntologyDef; after: OntologyDef }, withCore: boolean): Promise<OwnerPreview[]> {
   const user = asUser(tc.ctx);
-  const id = plan.target.a.id;
+  const id = side.a.id;
   let rt: OntologyRuntime | null = null;
   try {
-    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after } });
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: side.after } });
   } catch {
     rt = null;
   }
-  const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
+  const core = withCore ? (rt?.core?.def ?? null) : null;
   const out: OwnerPreview[] = [];
   for (const i of items) {
-    const after = plan.target.after.types.find((t) => t.name === i.name);
-    const before = plan.target.before.types.find((t) => t.name === i.name);
+    const after = side.after.types.find((t) => t.name === i.name);
+    const before = side.before.types.find((t) => t.name === i.name);
     const ty = after ?? before;
     if (!ty) continue;
     const ruleUsers = [...(after?.owner?.rules ?? []), ...(before?.owner?.rules ?? [])].map((r) => r.user);
     const names = await memberNames(user, ruleUsers);
     const nameOf = (u: string | null): PhraseArg => (u ? (names.get(u)?.left ? ownerLeft(names.get(u)!.name ?? u) : (names.get(u)?.name ?? u)) : NO_OWNER);
-    const lines = ownerSentences(after ?? ty, { def: plan.target.after, core }, (u) => nameOf(u)).map(toMsg);
+    const lines = ownerSentences(after ?? ty, { def: side.after, core }, (u) => nameOf(u)).map(toMsg);
     const base: OwnerPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), type: ty.name, typeTitle: ty.title || ty.name, op: i.op, lines, rules: [], kept: 0, changed: 0, changedSample: [] };
     try {
       if (!rt) throw new ApiError(400, msg("本体还没装好，稍后再试"));
       const full = rt.types.has(ty.name) ? ty.name : [...rt.types.keys()].find((k) => k.endsWith(`.${ty.name}`)) ?? ty.name;
       const p = await previewOwnerChange(user, rt, full, before?.owner, after?.owner, { signal: AbortSignal.timeout(20_000) });
-      const changedNames = await memberNames(user, p.changed.flatMap((c) => [c.before, c.after]));
-      const nm = (u: string | null): PhraseArg => (u ? (changedNames.get(u)?.name ?? names.get(u)?.name ?? u) : NO_OWNER);
+      const changedNames = await memberNames(user, [...p.changed.flatMap((c) => [c.before, c.after]), ...p.assign.map((x) => x.userId)]);
+      const plain = (u: string): string => changedNames.get(u)?.name ?? names.get(u)?.name ?? u;
+      const nm = (u: string | null): PhraseArg => (u ? plain(u) : NO_OWNER);
       base.rules = p.rules.map((r) => {
         const rule = after!.owner!.rules![r.index];
         const prop = ty.properties.find((x) => x.name === rule.match.property)?.title || rule.match.property;
@@ -208,6 +221,12 @@ async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok:
       base.kept = p.kept;
       base.changed = p.changedCount;
       base.changedSample = p.changed.slice(0, 5).map((c) => toMsg(P(msg("{title}：{before} → {after}"), { title: c.title, before: nm(c.before), after: nm(c.after) })));
+      if (after?.owner) {
+        base.assign = p.assign.slice(0, 10).map((x) => ({ name: plain(x.userId), count: x.count }));
+        base.none = p.none;
+        base.noneSample = p.noneSample;
+        if (p.unmatched) base.unmatched = p.unmatched.slice(0, 10);
+      }
       if (p.truncated) base.truncated = true;
     } catch (e) {
       const text = errorMsg(e, msg("算得太久了，确认后在实例里按「只看我负责的」再看"));
@@ -273,22 +292,27 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   const owner = all.filter((i) => i.classification === "owner");
   const next: string[] = [];
   if (extra.autoApplied) next.push(`只新增的 ${extra.autoApplied.count} 条已自动应用（v${extra.autoApplied.v}），Agent 马上能用。`);
-  if (extra.sole && (must.length || !d.split)) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
+  // 这批自己的条目全都自动应用了：已经生效，不用待处理也不用发布（走查 11 严重 4：先说「已自动生效（第 3 版）」又叫用户去待处理通过再发布）
+  const allApplied = !!extra.autoApplied && ownItems.length > 0 && ownItems.every((i) => i.autoApply);
+  if (allApplied) next.push(`这批已经全部生效（v${extra.autoApplied!.v}）：不用去「待处理」，也不用发布，不要叫用户去点通过或发布。`);
+  if (extra.sole && !allApplied && (must.length || !d.split)) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
   else if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：先问用户要不要请同事评审；要的话请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
   if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
   if (d.split) {
     const n = d.split.groups.reduce((k, g) => k + g.items.length, 0);
     const core = ontologyLinks({ id: d.split.coreId, layer: "core" });
+    // 公共本体的名字是默认名时不拼成「共享核心「共享核心」」（走查 11 G6）
+    const coreLabel = isDefaultCoreName(d.split.coreName) ? "共享核心" : `共享核心「${d.split.coreName}」`;
     // 走查 10：拆进核心的改动，助手却叫用户去场景的「待处理」，那里是空的
     next.push(
-      `场景里改共享核心的 ${n} 条已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿：要在共享核心「${d.split.coreName}」的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去共享核心的待处理](${core.pending})。` +
+      `场景里改共享核心的 ${n} 条已拆成核心变更，写进了${coreLabel}的草稿：要在${coreLabel}的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去共享核心的待处理](${core.pending})。` +
         "能发布共享核心的是工作空间所有者和核心维护者；用户不能发布时，请他转给他们。",
     );
   }
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
-  next.push("用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。你不能发布：发布由用户在本体页点「发布」。");
+  next.push(`用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。${allApplied ? "" : "你不能发布：发布由用户在本体页点「发布」。"}`);
   return {
     saved: true,
     ontology: { id: d.ontologyId, name: d.ontologyName, layer: d.layer },
@@ -334,6 +358,18 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
   kit.markIdempotent(tc, "show_ontology_changes", true);
   kit.markReadOnly(tc, "show_ontology_changes", "local");
   (tc.previews ??= new Map()).set("save_ontology", (args: unknown) => changesPreview(tc, args));
+  // 新建场景：标识冲突、不合法、和共享核心的类型同名……在出确认卡之前就退回，让助手先改好（走查 11 一般 2）；没问题时用默认的确认卡
+  tc.previews.set("create_scenario", async (args: unknown) => {
+    const p = (args ?? {}) as { name?: string; slug?: string; uses?: string[] };
+    try {
+      await checkScenarioInput(asUser(tc.ctx), { name: String(p.name ?? ""), slug: String(p.slug ?? ""), uses: Array.isArray(p.uses) ? p.uses : [] });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      // i18n-ignore：给模型看的工具错误
+      throw new CallRefused(`场景还没建、也没给用户出确认卡：${translate("zh", e.message, e.params)}。按这句改好（标识换一个没用过的，例如加上业务词或 _2），再调 create_scenario；不用再问用户。`);
+    }
+    return undefined;
+  });
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
     const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;

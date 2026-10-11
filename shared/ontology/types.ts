@@ -106,12 +106,14 @@ export type ObjectTypeDef = {
 /** 按规则指定负责人：复用分组规则的匹配；user 是成员 id */
 export type OwnerRuleDef = { match: GroupingRuleDef["match"]; user: string };
 /**
- * 取值顺序：onto_owners 手动指定 → property → from → rules（按顺序第一个命中）→ null。
+ * 取值顺序：onto_owners 手动指定 → property → byName → from → rules（按顺序第一个命中）→ null。
  * from 写 "link.<关系名>.owner"：只走一跳、many_to_one。
  */
 export type OwnerDef = {
   /** 本类型的 user 属性 */
   property?: string;
+  /** 本类型的文本属性（店长、对接人）：值是工作空间成员的姓名或邮箱时归给那位成员（不分大小写；对不上或重名就看下一种取法） */
+  byName?: string;
   from?: string;
   rules?: OwnerRuleDef[];
 };

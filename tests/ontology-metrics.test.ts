@@ -177,7 +177,7 @@ test("我方口径 roas 暂不可算（要先同步存储），附原因与平�
     assert.deepEqual(e.details.counterpart, { name: "platform_roas", title: "ROAS（平台口径）", available: true });
     return true;
   });
-  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "分子和分母在不同的业务对象上，暂时不能跨对象算；按人数算的话，在同一个对象上按人去重计数" }, "发布时就标了暂不可算");
+  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐；先建一条关系（例如积分流水 → 会员），或在同一个对象上按人去重计数" }, "发布时就标了暂不可算");
   await assert.rejects(computeMetric(ctx, rt, { metric: "spend_per_order", period: NOV }), (e: any) => e.code === "metric_unavailable");
 });
 

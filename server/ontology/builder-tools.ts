@@ -265,8 +265,8 @@ async function readReportFile(t: ToolContext, id: string): Promise<{ name: strin
 
 // ---------------------------------------------------------------- 参数
 
-const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
-const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心" }));
+const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 共享核心" }));
+const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 这个对话建的场景，没有场景就是共享核心" }));
 const platformParam = Type.Union(
   (Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]).map((p) => Type.Literal(p)),
   { description: "平台：meta / google_ads / shopify / ga4" },
@@ -784,7 +784,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     ),
     tool(
       "preview_metric",
-      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量；numerator / denominator / measure 里也可以直接写度量定义 { on, agg, property, title }）实时算一个期间的数。选项里的数字一律用它算，不要自己读文件手算。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。暂不可算时返回原因，选项照样列出并写明原因。",
+      "试算指标：用草稿口径（或还没写进草稿的选项：metric 传一个指标定义、measures 传它要用的度量；numerator / denominator / measure 里也可以直接写度量定义 { on, agg, property, title }）实时算一个期间的数。选项里的数字一律用它算，不要自己读文件手算。给第 6 步选择题的每个选项算出数字（「（b）不含税不含运费 = ¥1,102,000」）。比率的分母可以在另一个有关系相连的类型上（「订单金额 ÷ 该等级在会员表里的全部人数」：分子 { on: 积分流水, agg: sum }，分母 { on: 会员, agg: count }，groupBy 用两边都有的维度如 member.level）。度量的属性不存在、筛选写不对会报错并给写法；「关联到了 / 没有关联到」另一类对象写 exists(link.关系) / !exists(link.关系)。暂不可算时返回原因，选项照样列出并写明原因，不能标成推荐。",
       previewParams,
       async (p: Static<typeof previewParams>, t, context) => {
         const locale = localeOf(t);
@@ -822,7 +822,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params),
             ...(notImported ? { notImported } : {}),
             next: crossType
-              ? zh("分子和分母要在同一个类型上。按人数（会员数、客户数）算：分母不要用另一个类型的条数，在分子所在的类型上写一个按人去重计数的度量（agg: \"count_distinct\"，property 写那一列，例如会员号），再试算；只算某一类记录（例如只算「获得」）时，分子、分母的度量都写同样的 filter。")
+              ? zh("分子和分母在两个类型上，而这两个类型之间没有直接的关系，对不齐。要用另一个类型的数做分母（例如「该等级在会员表里的全部人数」），先在两个类型之间建一条关系（积分流水 → 会员），分组用两边都有的维度（例如 member.level）；只要算有记录的人数，就在分子所在的类型上写按人去重计数的度量（agg: \"count_distinct\"）。这个选项现在算不出来：不能标成推荐，选项里写明「暂时做不到」。")
               : zh("这个选项现在算不出来：选择题里照样列出，写明原因。"),
           };
         }

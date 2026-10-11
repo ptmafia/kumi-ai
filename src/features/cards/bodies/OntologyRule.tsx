@@ -9,7 +9,7 @@ import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
 import { SayMsg } from "@/features/ontology/parts";
 import { msgSay } from "@/features/ontology/readable";
 import type { RuleBacktest, RulePreviewData } from "../../../../shared/ontology/rules";
-import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, recipientsOf, setAgent, setRecipients, sourcesLine } from "./ontologyRuleModel";
+import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, quotaLine, recipientsOf, setAgent, setRecipients, sourcesLine } from "./ontologyRuleModel";
 
 /**
  * 自动规则的确认卡（本体 P1 N7，tc.previews 的 ontology_rule）：一句话 → 试跑「按过去 30 天会提醒 2 次」与每次是谁 →
@@ -25,6 +25,12 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
   const pauseOnly = data.op === "pause" || data.op === "resume";
   return (
     <div data-ontology-rule-preview={data.op} className={cn("flex min-w-0 flex-col gap-2.5 rounded-md border bg-surface p-3", data.auto ? "border-err-border" : "border-warn-border")}>
+      {data.previous && !data.before && (
+        <p data-rule-previous className="m-0 text-caption break-words text-ink-3">
+          {t("上一版：")}
+          <SayMsg m={data.previous} className="line-through decoration-ink-4" />
+        </p>
+      )}
       {data.before && JSON.stringify(data.before) !== JSON.stringify(data.sentence) && (
         <p className="m-0 text-caption break-words text-ink-3">
           {t("改之前：")}
@@ -57,7 +63,11 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
           {data.current && data.current.count > 0 && <span className="text-ink-3">{t("；要分析可以直接在这里问我")}</span>}
         </p>
       )}
-      {!pauseOnly && data.agent && agentNow && <p className="m-0 flex items-start gap-1.5 text-caption break-words text-ink-2"><Sparkles aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />{costLine(data.agent)}</p>}
+      {!pauseOnly && data.agent && agentNow ? (
+        <p data-rule-cost className="m-0 flex items-start gap-1.5 text-caption break-words text-ink-2"><Sparkles aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />{costLine(data.agent, data.quota)}</p>
+      ) : (
+        !pauseOnly && quotaLine(data.quota) && <p data-rule-cost className="m-0 flex items-start gap-1.5 text-caption break-words text-ink-3"><Sparkles aria-hidden className="mt-0.5 size-3.5 shrink-0" />{quotaLine(data.quota)}</p>
+      )}
       {data.auto && (
         <p role="alert" data-rule-auto className="m-0 flex items-start gap-1.5 text-caption font-medium break-words text-err-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />

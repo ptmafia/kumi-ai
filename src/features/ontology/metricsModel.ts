@@ -165,13 +165,13 @@ export function formatChange(v: number | null | undefined): string {
   return s.replace("-", "−");
 }
 
-export type GroupValue = string | null | { id?: string; title: string; unlinked?: true };
+export type GroupValue = string | null | { id?: string; title: string; unlinked?: true; target?: string };
 
-/** 分组的值：对象维度用标题；没关联的写「未关联」；空值写「（空）」 */
+/** 分组的值：对象维度用标题；没关联的写「未关联到会员」（不是会员的属性为空）；空值写「（空）」 */
 export function groupText(g: GroupValue | undefined): string {
   if (g === null || g === undefined || g === "") return t("（空）");
   if (typeof g === "string") return g;
-  if (g.unlinked) return t("（未关联）");
+  if (g.unlinked) return g.target ? t("（未关联到{target}）", { target: g.target }) : t("（未关联）");
   return g.title;
 }
 

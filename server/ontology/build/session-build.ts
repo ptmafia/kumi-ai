@@ -119,7 +119,9 @@ export async function markUnverifiedPreviews(tc: ToolContext, changes: unknown[]
     if (!isObj(c) || !isObj(c.evidence) || c.evidence.preview === undefined) return c;
     const text = typeof c.evidence.preview === "string" ? c.evidence.preview : JSON.stringify(c.evidence.preview);
     if (text.includes(mark) || text.includes("（未核对）")) return c;
-    const bad = unbackedNumbers([text], values);
+    // 这一条自己定义里写的数（分群的门槛 1000、筛选里的值）不是算出来的，不用核（走查 11 一般 4）
+    const own = [...JSON.stringify(c.value ?? {}).matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+    const bad = unbackedNumbers([text], [...values, ...own]);
     if (!bad.length) return c;
     // i18n-ignore：给模型看的话；预览文字是模型写的内容，标注跟着它的语言（中文）
     notes.push(`「${String(c.name ?? "")}」的预览数字 ${bad.join("、")} 在本会话的试算结果里找不到，确认卡上标了「未核对」：用 preview_metric 算出来再写进 evidence.preview`);

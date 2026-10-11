@@ -72,7 +72,7 @@ export function metricNotes(rt: OntologyRuntime, m: RuntimeMetric, p: { userText
     const d = types.length ? resolveDimension(rt, types[0], g) : null;
     if (!d || d.kind === "date") return [g];
     if (d.kind === "prop") return [g, d.prop.title];
-    return [g, d.target.title, d.prop?.title ?? ""];
+    return [g, d.target.title, d.kind === "path" ? (d.prop?.title ?? "") : ""];
   });
   return notesFor(rt, { metric: m.name, types, haystack: hayOf([p.userText, m.def.title, ...dims, ...valuesText(p.filters)]) });
 }

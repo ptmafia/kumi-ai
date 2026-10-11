@@ -7,6 +7,7 @@
 // - 能不能算：发布时写回 availability（publish.ts 的 segmentAvailability）；暂不可算 → 400 segment_unavailable，原因沿用指标的。
 import { In, IsNull } from "typeorm";
 import { ApiError, type Context } from "../store";
+import { pickName } from "./rt-names.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import { DAYS_IN_ROW_LOOKBACK, SEGMENT_DEFAULT_WINDOW, SEGMENT_OBJECTS_MAX, type PropertyDef } from "../../shared/ontology/types.ts";
 import { dateInZone, evalBool, ExprError, exprCalls, exprRefs, parseExpr, type Expr, type ExprRecord } from "../../shared/ontology/expr.ts";
@@ -19,6 +20,7 @@ import { ownerIsVirtual, ownerPushable } from "./owner-sql.ts";
 import { computeMetric, findMetric, type GroupValue, type MetricResult } from "./metrics.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
 import { linkedIds } from "./links.ts";
+import { peerRecords } from "./traverse.ts";
 import { storedTarget } from "./objects.ts";
 import { recordOf } from "./target.ts";
 import type { OntologyRuntime, RuntimeSegment } from "./runtime.ts";
@@ -44,15 +46,12 @@ export type SegmentMembers = {
   sample: { oid: string; title: string }[];
 };
 
-const lower = (s: string) => s.trim().toLowerCase();
-
 /** 按全名、场景短名、标题、同义词找分群 */
 export function findSegment(rt: OntologyRuntime, name: string): RuntimeSegment {
   const all = [...(rt.segments?.values() ?? [])];
-  const hit =
-    rt.segments?.get(name) ??
-    all.find((s) => s.def.name === name) ??
-    all.find((s) => lower(s.def.title) === lower(name) || (s.def.synonyms ?? []).some((x) => lower(x) === lower(name)));
+  // 全名、短名、标题、同义词都认；有歧义时报错并列出全名（走查 11 X2）
+  const key = rt.segments ? pickName(rt.segments, name, (s) => [s.def.title, ...(s.def.synonyms ?? [])]) : null;
+  const hit = key ? rt.segments!.get(key) : undefined;
   if (!hit) throw new ApiError(400, msg("没有分群「{name}」"), { params: { name: String(name).slice(0, 80) }, code: "unknown_segment", details: { available: all.map((s) => s.name) } });
   return hit;
 }
@@ -122,6 +121,8 @@ async function byAttributes(c: Ctx): Promise<Omit<SegmentMembers, "segment">> {
 /** 人工维护类型的纯属性条件 → 计数与前 500 个 id 的 SQL；编不了（例如用到还没接上的负责人）返回 null，改在内存里求值 */
 function attributeSql(c: Ctx): { count: { sql: string; params: unknown[] }; list: { sql: string; params: unknown[] } } | null {
   const t = c.rt.types.get(c.seg.on)!;
+  // SQL 的一跳聚合只查 onto_links（人工关系）；外键关系在内存里按键对（走查 11 严重 4：沿外键 sum 一直是 0，卡上写「现在没有符合的」）
+  if (exprRefs(c.expr).links.some((n) => c.rt.links.get(c.seg.links[n]?.link ?? "")?.basis === "foreign_key")) return null;
   const build = (count: boolean) => {
     const s = new Sql(dialect());
     const links: Record<string, { link: string; dir: "out" | "in"; properties: TargetProperty[] }> = {};
@@ -174,13 +175,20 @@ async function baseRecords(c: Ctx, ids: string[] | null): Promise<{ records: Rec
   return { records, truncated };
 }
 
-/** 一跳聚合用的对端：按关系批量取（人工维护的对端读库，来源对端只有 _oid） */
-async function peersOf(c: Ctx, oids: string[]): Promise<(oid: string, link: string) => ExprRecord[]> {
+/** 一跳聚合用的对端：按关系批量取（人工维护的对端读库，来源对端只有 _oid；外键关系按键对，对端不存在的不算） */
+async function peersOf(c: Ctx, records: Record<string, unknown>[]): Promise<(oid: string, link: string) => ExprRecord[]> {
+  const oids = records.map((r) => String(r._oid));
   const used = exprRefs(c.expr).links;
   const maps = new Map<string, Map<string, ExprRecord[]>>();
   for (const name of used) {
     const l = c.seg.links[name];
     if (!l) continue;
+    const rl = c.rt.links.get(l.link);
+    if (rl?.basis === "foreign_key") {
+      const r = await peerRecords(c.ctx, c.rt, rl, records, l.dir, { signal: c.signal });
+      maps.set(name, r.peers as Map<string, ExprRecord[]>);
+      continue;
+    }
     const ids = await linkedIds(c.ctx, l.link, oids, l.dir);
     const peerType = c.rt.types.get(l.peer);
     const all = [...new Set([...ids.values()].flat())];
@@ -207,10 +215,7 @@ async function evaluate(c: Ctx, records: Record<string, unknown>[], pre: Prefetc
     const { attachOwners } = await import("./owners.ts");
     await attachOwners(c.ctx, c.rt, t.name, records);
   }
-  const peers = await peersOf(
-    c,
-    records.map((r) => String(r._oid)),
-  );
+  const peers = await peersOf(c, records);
   return records.filter((r) => {
     const oid = String(r._oid);
     return evalBool(c.expr, {

@@ -3,7 +3,8 @@ import { ChevronRight, Sigma } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
 import { t } from "@/lib/i18n";
-import { isMetricReuse, metricKey, type MetricDef, type OntologyDef } from "../../../../shared/ontology/types.ts";
+import { isMetricReuse, metricKey, type MetricDef, type MetricReuse, type OntologyDef } from "../../../../shared/ontology/types.ts";
+import { coreMetricsInScope } from "../../../../shared/ontology/scope.ts";
 import { MetricDrawer, type OpenedMetric } from "../MetricDrawer";
 import { PERSPECTIVE_LABEL, type DiffMarks } from "../model";
 import { metricDefOf } from "../metricsModel";
@@ -22,7 +23,13 @@ export function MetricsTab({ detail, core, marks, people, env }: { detail: Ontol
   const published = detail.data.published;
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [opened, setOpened] = useState<OpenedMetric | null>(null);
+  // 场景引用的公共本体类型上的指标：不用复用也能用（和运行时同一套范围），列出来（走查 11 X3：页签写「还没有指标」）
+  const inherited = new Set(
+    detail.data.layer === "scenario" ? [...coreMetricsInScope(def, core)].filter((n) => !def.metrics.some((m) => metricKey(m) === n)) : [],
+  );
+  const items: (MetricDef | MetricReuse)[] = [...def.metrics, ...[...inherited].map((n) => ({ reuse: n }))];
   const pub = (name: string): MetricDef | null => {
+    if (inherited.has(name)) return (core?.metrics.find((m) => !isMetricReuse(m) && m.name === name) as MetricDef | undefined) ?? null;
     const p = published?.metrics.find((m) => metricKey(m) === name);
     if (!p) return null;
     return isMetricReuse(p) ? ((core?.metrics.find((m) => !isMetricReuse(m) && m.name === name) as MetricDef | undefined) ?? null) : p;
@@ -39,7 +46,7 @@ export function MetricsTab({ detail, core, marks, people, env }: { detail: Ontol
     });
   };
 
-  if (!def.metrics.length)
+  if (!items.length)
     return (
       <EmptyState
         className="flex-none"
@@ -55,7 +62,7 @@ export function MetricsTab({ detail, core, marks, people, env }: { detail: Ontol
   return (
     <>
       <ul aria-label={t("tab::指标")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
-        {def.metrics.map((raw) => {
+        {items.map((raw) => {
           const key = metricKey(raw);
           const reused = isMetricReuse(raw);
           const m = reused ? (core?.metrics.find((x) => !isMetricReuse(x) && x.name === key) as MetricDef | undefined) : raw;
@@ -81,11 +88,15 @@ export function MetricsTab({ detail, core, marks, people, env }: { detail: Ontol
                         {PERSPECTIVE_LABEL[m.perspective] ?? m.perspective}
                       </StatusPill>
                     )}
-                    {reused && (
+                    {reused && inherited.has(key) ? (
+                      <StatusPill tone="neutral" icon={null} title={t("引用的类型上的公共本体指标，口径和公共本体一致")}>
+                        {t("公共本体")}
+                      </StatusPill>
+                    ) : reused ? (
                       <StatusPill tone="neutral" icon={null} title={t("和共享核心同一个口径")}>
                         {t("复用核心")}
                       </StatusPill>
-                    )}
+                    ) : null}
                     {!reused && detail.data.layer === "scenario" && (
                       <StatusPill tone="info" icon={null} title={m?.reason}>
                         {t("场景口径")}

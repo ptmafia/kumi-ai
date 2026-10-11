@@ -20,7 +20,8 @@ import { runOf } from "./run-context";
 import { requestRunCancel } from "./concurrency";
 import { loopGuardTurnEnd, MAX_TURNS_REASON } from "./loop-guard";
 
-export type GenerationConfig = { temperature: number; maxTokens: number };
+/** temperature 为 null / undefined = 不设，请求里不带，模型用自己的默认值（新建 Agent 的默认，走查 11 X1） */
+export type GenerationConfig = { temperature: number | null | undefined; maxTokens: number };
 
 export { MAX_TURNS_REASON };
 
@@ -31,12 +32,15 @@ export function patchPayload(payload: unknown, model: Model<Api>, cfg: Generatio
   switch (model.api) {
     case "openai-completions": {
       const field = (compat.maxTokensField as string | undefined) ?? "max_tokens";
-      const out: Record<string, unknown> = { ...p, temperature: cfg.temperature };
+      const out: Record<string, unknown> = { ...p };
+      // 不设温度、或模型不接受自定义温度（server/engine/sampling.ts 的能力表 / 上游 400 学到的）时不写
+      if (typeof cfg.temperature === "number" && compat.supportsTemperature !== false) out.temperature = cfg.temperature;
       if (cfg.maxTokens > 0) out[field] = cfg.maxTokens;
       return out;
     }
     case "anthropic-messages": {
       const out = withToolHistoryGuard(p);
+      if (typeof cfg.temperature !== "number") return out;
       if (p.thinking !== undefined) return out;
       if (compat.supportsTemperature === false) return out;
       return { ...out, temperature: cfg.temperature };

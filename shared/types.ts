@@ -199,7 +199,8 @@ export type AgentConfig = {
     | "high"
     | "xhigh"
     | "max";
-  temperature: number;
+  /** 温度：null = 不设，请求里不带，模型用自己的默认值（默认；新一代 Claude 只接受默认值，走查 11 X1） */
+  temperature: number | null;
   /** 首页显示的开场问题（spec §15.1），最多 4 条，每条 ≤120 字。老数据没有这个键，读取时写 `starters ?? []`。 */
   starters: string[];
   /** 提示词模板（harness resources.promptTemplates）：在会话里用 `/name 参数…` 调用，content 支持 $1 … $ARGUMENTS。
@@ -457,7 +458,7 @@ export const defaultAgent: AgentConfig = {
   autoApprove: [],
   subAgentIds: [],
   reasoningLevel: "off" as const,
-  temperature: 0.3,
+  temperature: null,
   starters: [],
   promptTemplates: [],
   status: "draft",

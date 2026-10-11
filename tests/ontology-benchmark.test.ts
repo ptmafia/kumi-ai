@@ -145,7 +145,7 @@ test("期望数值：compute_metric 算出的数在容差内才算对（确定�
     { role: "toolResult", data: { toolName: "compute_metric", content: [{ type: "text", text: "[step:c1] " + JSON.stringify({ metric: { name: "spend", title: "花费" }, total: { value: 1000 }, rows: [{ value: 600 }, { value: 400 }] }) }] } },
   ];
   const ui = observeUi(msgs, { preview: false });
-  assert.deepEqual(ui.metricValues, [{ name: "spend", numbers: [600, 400, 1000] }]);
+  assert.deepEqual(ui.metricValues, [{ name: "spend", numbers: [600, 400, 1000], title: "花费" }]);
   assert.deepEqual(expectedMetricsScore([{ metric: "spend", value: 1010, period: "上周" }], ui), { score: 1, matched: 1, wanted: 1 });
   assert.deepEqual(expectedMetricsScore([{ metric: "core.spend", value: 1100 }, { metric: "spend", value: 600, tolerance: 0 }], ui), { score: 0.5, matched: 1, wanted: 2 });
   assert.equal(expectedMetricsScore(undefined, ui), null);

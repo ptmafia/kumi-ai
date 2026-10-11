@@ -40,6 +40,8 @@
 
 - 只有这几个字段：`name`、`on`、`check`（表达式）、`severity`（`error` 拒绝写入 / `warn` 只提醒）、`message`、`description`。
 - `type: "exclusion"`、`target`、`condition` 这类写法不支持，会被拒绝。要在指标里排除测试单，用度量的 `filter`（见上）。
+- `check` 要引用属性；`"true"`、`"1 == 1"` 这种永远成立的会被拒绝。只是想说明一件事（「对不上的会归到未关联」）写进关系或类型的说明。
+- 用户在选择题里选了「排除 X」之后，改口径的那一批变更里**必须**有带 `filter` 的度量，否则整批退回。描述效果前先 `preview_metric` 算包含 / 不包含（同一期间），把对比写进 `evidence.preview`。
 
 ## 基准问题（save_benchmark_questions）
 

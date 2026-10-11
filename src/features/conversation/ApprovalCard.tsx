@@ -86,7 +86,7 @@ export function ApprovalCard({
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
   const preview = approval.preview;
   // 有单独的预览面板（发出去的样子）时，摘要只留一句标题；发布应用的预览直接写进摘要，没有面板
-  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "integration_save";
+  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "integration_save" && preview.component !== "benchmark_save";
   const canModify = !!preview?.editable.length && !retry && canEdit;
   const [editing, setEditing] = useState(false);
   const original = isPlainObject(approval.args) ? approval.args : {};

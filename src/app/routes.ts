@@ -21,6 +21,10 @@ export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
+/** 本体页打开就做的事（?open=）：bind 打开「绑定到 Agent」选择框，publish 打开发布，pending 滚到「待处理」 */
+export const ONTOLOGY_OPEN = ["bind", "publish", "pending"] as const;
+export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
+
 export type Route =
   | { name: "home"; agentId?: string }
   | { name: "chat"; sessionId: string }
@@ -44,8 +48,8 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true }
-  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -218,7 +222,9 @@ function parse(raw: string): Route {
       const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
       // 本体设置只在共享核心上（场景用核心的设置）
       const settings = qs.get("settings");
-      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}), ...(qs.get("start") === "1" ? { start: true as const } : {}) } : { name: "ontologyScene", id: seg[1], ...t };
+      const open = qs.get("open") ?? undefined;
+      const o = inList(ONTOLOGY_OPEN, open) ? { open } : {};
+      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}), ...(qs.get("start") === "1" ? { start: true as const } : {}), ...o } : { name: "ontologyScene", id: seg[1], ...t, ...o };
     }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
@@ -250,7 +256,7 @@ export function backLabelKey(back: string): "chat" | "ontology" | "page" {
   return "page";
 }
 
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string; start?: true }): string {
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string; start?: true; open?: OntologyOpen }): string {
   const p = new URLSearchParams();
   if (r.tab && r.tab !== "overview") {
     p.set("tab", r.tab);
@@ -261,6 +267,7 @@ function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; sett
   }
   if (r.settings !== undefined) p.set("settings", r.settings);
   if (r.start) p.set("start", "1");
+  if (r.open) p.set("open", r.open);
   const qs = p.toString();
   return qs ? `?${qs}` : "";
 }

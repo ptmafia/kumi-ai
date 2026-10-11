@@ -6,7 +6,11 @@
  * 只读，按运行者本人的权限。
  */
 import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { In } from "typeorm";
 import type { Context } from "../../store";
+import { repo } from "../../db/data-source.ts";
+import { Actions, Runs } from "../../db/entities.ts";
+import { splitPending } from "../../../shared/schema-form.ts";
 import { listAssets } from "../../assets/repo";
 import { ontologyData } from "../defs.ts";
 import { sessionToolResults } from "../../engine/cards/sources.ts";
@@ -80,7 +84,8 @@ export async function decisionNumberRefusal(tc: ToolContext, context: ChordConte
   const bad = unbackedNumbers(texts, values);
   const pending = await sessionPendingImports(tc.ctx, tc.sessionId);
   // i18n-ignore：以下是给模型看的工具错误
-  if (pending.length && (bad.length || texts.some((t) => /\d/.test(t))))
+  // 有还没导入的数据：选项里的数对不上试算、或者这个会话还没试算过（数只能是心算的），就先发布、导入
+  if (pending.length && (bad.length || (!values.length && texts.some((t) => /\d/.test(t)))))
     return [
       `「${[...new Set(pending.map((p) => p.title))].join("」「")}」的数据还没导入：现在还不能出带数字的口径题，选项里的数要等数据导入后用 preview_metric 算。`,
       "先请用户发布（发布由用户在本体页点）、再按 get_ontology 的 pendingImports 导入数据（用原来的文件，不用重新上传），然后 preview_metric 算出每个选项的数，再出这道题。",
@@ -118,4 +123,43 @@ export async function markUnverifiedPreviews(tc: ToolContext, changes: unknown[]
     return { ...c, evidence: { ...c.evidence, preview: `${text}${mark}` } };
   });
   return { changes: out, notes };
+}
+
+// ---------------------------------------------------------------- 用户选了「排除 X」
+
+/** 选项像「排除 / 不算进统计」（不含「不排除」「都算」） */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const EXCLUDE = /(排除|剔除|去掉|不算进|不计入|不算在|不纳入|除外|exclude|leave out|除く|除外)/i;
+// i18n-ignore：用来匹配的词表
+const NOT_EXCLUDE = /(不排除|不剔除|不去掉|都算|全部算|都计入|include (them|all)|含める)/i;
+export const isExcludeChoice = (text: string): boolean => EXCLUDE.test(text) && !NOT_EXCLUDE.test(text);
+
+export type ExcludeChoice = { question: string; option: string; at: number };
+
+/**
+ * 这个会话里用户在构建助手的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的约束，
+ * 度量没加 filter，决定没生效）。按回答时间先后。
+ */
+export async function sessionExcludeChoices(ctx: Context, sessionId: string): Promise<ExcludeChoice[]> {
+  const runs = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true } });
+  if (!runs.length) return [];
+  const rows = await repo(Actions).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true, updatedAt: true } });
+  const out: ExcludeChoice[] = [];
+  for (const r of rows) {
+    let q: { form?: { properties?: Record<string, Record<string, unknown>> } };
+    let values: Record<string, unknown>;
+    try {
+      q = JSON.parse(r.args || "{}");
+      values = splitPending(JSON.parse(r.answer || "{}")).values;
+    } catch {
+      continue;
+    }
+    for (const [key, f] of Object.entries(q.form?.properties ?? {})) {
+      const holder = (f.type === "array" && f.items && typeof f.items === "object" ? f.items : f) as { oneOf?: { const: string; title?: string; description?: string }[] };
+      const picked = ([] as unknown[]).concat(values[key] ?? []);
+      for (const o of holder.oneOf ?? [])
+        if (picked.includes(o.const) && isExcludeChoice(`${o.title ?? ""} ${o.const}`)) out.push({ question: String(f.title ?? key), option: String(o.title ?? o.const), at: Number(r.updatedAt) });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
 }

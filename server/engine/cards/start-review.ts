@@ -33,6 +33,28 @@ const DESCRIPTION = [
 
 type Member = { id: string; name: string; email: string };
 
+/**
+ * 发起评审前的检查（按卡片类型登记）：返回一句话就不发起评审、不弹确认卡，把这句话作为工具错误交给模型。
+ * 本体变更清单：工作空间里只有运行者自己能发布这个本体时，评审没人可找——请用户在「待处理」里直接通过（真实模型走查 9 严重 5，server/ontology/change-review.ts）。
+ */
+type ReviewGuard = (tc: ToolContext, card: { type: string; title: string; data?: unknown }) => Promise<string | null>;
+const guards = new Map<string, ReviewGuard>();
+export function registerReviewGuard(cardType: string, fn: ReviewGuard): void {
+  guards.set(cardType, fn);
+}
+
+/** 这张卡片现在不该发起评审的原因（没有时 null）；卡片找不到也是 null（执行时照常报错） */
+export async function reviewBlocked(tc: ToolContext, raw: unknown): Promise<string | null> {
+  const args = (raw ?? {}) as Args;
+  try {
+    const card = (await findCard(tc.ctx, tc.sessionId, args.stepId)).details.card as { type: string; title: string; data?: unknown };
+    const g = guards.get(card.type);
+    return g ? await g(tc, card) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function membersOf(workspaceId: string): Promise<Member[]> {
   const ms = await repo(Memberships).find({ where: { workspaceId }, select: { userId: true } });
   const us = await repo(Users).find({ where: { id: In(ms.map((m) => m.userId).concat("-")) }, select: { id: true, name: true, email: true } });
@@ -90,6 +112,9 @@ export function startReviewTool(): AgentHarnessTool<ToolContext, typeof params> 
     executionMode: "sequential",
     async execute(_toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
+      const blocked = await reviewBlocked(tc, p);
+      // i18n-ignore：给模型看的工具错误
+      if (blocked) throw new Error(blocked);
       const { details } = await findCard(tc.ctx, tc.sessionId, p.stepId);
       if (!isReviewableCard(details.card.type)) throw new Error(`「${details.card.title}」是 ${details.card.type} 卡片，不能评审；只有 compare、checklist、渠道预览卡片与本体变更清单能评审`);
       const { found, unknown } = resolveReviewers(await membersOf(tc.ctx.workspaceId), p.reviewerIds ?? []);

@@ -104,6 +104,37 @@ export function mergeBuildState(prev: BuildState | null, next: { step: number; d
   return buildStateOf({ step: next.step, ...(path ? { path } : {}), decisions: list, updatedAt: meta.at, ...(meta.sessionId ? { sessionId: meta.sessionId } : {}) })!;
 }
 
+/** 每个会话各自的进度最多留几份（按更新时间留最新的） */
+const SESSIONS_MAX = 12;
+
+/**
+ * 按会话取进度（真实模型走查 9：几个业务在不同会话里搭，进度只有一份、互相覆盖）：这个会话自己的那份；
+ * 没有（新会话说「接着完善」）就用最近一次的。
+ */
+export function sessionBuildState(raw: unknown, sessionId?: string): BuildState | null {
+  const own = sessionId ? (raw as { sessions?: Record<string, unknown> } | undefined)?.sessions?.[sessionId] : undefined;
+  return buildStateOf(own) ?? buildStateOf(raw);
+}
+
+/**
+ * 记一次进度：只改这个会话自己的那份（sessions[会话]），顶层留最近一次的（检查卡、发布检查读它）。
+ * 这个会话还没有记录时：第 2 步以后是接着上一次（新会话里「接着完善」），第 0–1 步从头开始。
+ */
+export function mergeSessionBuild(raw: Record<string, unknown> | undefined, next: { step: number; decisions?: BuildDecision[]; path?: BuildPath }, meta: { at: number; sessionId?: string }): { build: Record<string, unknown>; state: BuildState } {
+  const base = raw ?? {};
+  const sessions = { ...((base.sessions as Record<string, unknown> | undefined) ?? {}) };
+  const own = meta.sessionId ? buildStateOf(sessions[meta.sessionId]) : null;
+  const latest = buildStateOf(base);
+  const prev = own ?? (latest && (next.step > 1 || latest.sessionId === meta.sessionId) ? latest : null);
+  const state = mergeBuildState(prev, next, meta);
+  if (meta.sessionId) sessions[meta.sessionId] = state;
+  const kept = Object.entries(sessions)
+    .sort((a, b) => Number((b[1] as { updatedAt?: number })?.updatedAt ?? 0) - Number((a[1] as { updatedAt?: number })?.updatedAt ?? 0))
+    .slice(0, SESSIONS_MAX);
+  const { step: _s, path: _p, decisions: _d, updatedAt: _u, sessionId: _i, ...rest } = base;
+  return { build: { ...rest, ...state, sessions: Object.fromEntries(kept) }, state };
+}
+
 export type BuildSummary = { step: number; stepTitle: string; decided: number; total: number; pending: number; pendingTitles: string[] };
 
 export function buildSummary(s: BuildState, locale: Locale = "zh"): BuildSummary {

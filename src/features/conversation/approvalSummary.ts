@@ -5,7 +5,7 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
+import type { AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, PreviewView } from "../../../shared/cards/types";
 import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
 import { msg } from "../../../shared/i18n/index.ts";
 import { joinList, t } from "@/lib/i18n";
@@ -215,6 +215,18 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
       facts: argFacts(a.input, action?.input),
       code: [],
     };
+  },
+  save_benchmark_questions: (_a, _resources, preview) => {
+    // 只有会删掉已有的题时才要确认（server/ontology/checks.ts）：写明会删掉几道、是哪几道
+    const p = preview?.component === "benchmark_save" ? (preview.data as BenchmarkSavePreviewData) : null;
+    if (!p) return { title: t("保存基准问题"), facts: [], code: [] };
+    const facts = [
+      p.added ? t("新增 {n} 道", { n: p.added }) : "",
+      p.updated ? t("改 {n} 道", { n: p.updated }) : "",
+      t("保存后一共 {n} 道", { n: p.total }),
+      ...p.removed.slice(0, 20).map((q) => t("删掉：{question}", { question: q })),
+    ].filter(Boolean);
+    return { title: t("保存「{name}」的基准问题", { name: p.ontologyName }), facts, code: [], ...(p.removed.length ? { warnings: [t("会删掉 {n} 道已有的基准问题", { n: p.removed.length })] } : {}) };
   },
   publish_app: (a, _resources, preview) => {
     const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });

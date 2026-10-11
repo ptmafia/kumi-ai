@@ -177,6 +177,15 @@ const CONSTRAINT_FIX =
   "约束只支持写入时必须成立的检查：{ name, title: 给人看的短名字（例如「费用不能是负数」）, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
   "要在指标里排除测试单、内部账号这类数据，不用约束：给度量写 filter（例如 \"filter\": \"!(influencer_name in ['路人甲', '小白测试号'])\"），而且排除哪些要先用选择题问用户";
 
+/** 约束的检查没有引用任何属性（去掉字符串之后只剩字面量和运算符）：结果永远一样 */
+export function constantCheck(check: string): boolean {
+  const bare = check.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, " ");
+  const ids = bare.match(/[A-Za-z_\u0080-\uffff][A-Za-z0-9_.\u0080-\uffff]*/g) ?? [];
+  return !ids.some((x) => !/^(true|false|null|undefined|and|or|not|in)$/i.test(x));
+}
+const CONSTANT_CHECK_FIX =
+  "约束要写一个会检查数据的条件，引用这个类型的属性，例如 \"cost >= 0\"、\"!(display_name in ['路人甲'])\"。只是想说明一件事（例如「对不上的会归到未关联」），写进关系或类型的说明，不要建约束；要在指标里排除某些行，给度量写 filter";
+
 const nameOf = (v: unknown, i: number) => (isObj(v) && typeof v.name === "string" && v.name ? v.name : isObj(v) && typeof v.reuse === "string" ? v.reuse : `第 ${i + 1} 个`);
 
 /** 动到的条目（这批之后和之前不一样的），按 schema 查形状：缺字段、类型不对、不支持的键 */
@@ -200,6 +209,11 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
       const extra = Object.keys(v).filter((k) => !known.has(k));
       if (e.list === "constraints" && extra.length) {
         out.push({ what, problem: `不支持「${extra.join("」「")}」`, fix: CONSTRAINT_FIX });
+        continue;
+      }
+      // 恒真 / 恒假的检查（「true」「1 == 1」）什么也不检查（真实模型走查 9：check: "true" 也通过了校验）
+      if (e.list === "constraints" && typeof v.check === "string" && constantCheck(v.check)) {
+        out.push({ what, problem: `check「${v.check}」不检查任何数据（结果永远一样）`, fix: CONSTANT_CHECK_FIX });
         continue;
       }
       if (e.list === "measures" && typeof v.property === "string" && v.property.includes(".")) {

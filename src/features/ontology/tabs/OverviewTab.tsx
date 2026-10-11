@@ -43,6 +43,8 @@ export function OverviewTab({
   pending,
   blocking = 0,
   manage,
+  openBind,
+  onBindClosed,
   defaultProviderId,
   onBound,
 }: {
@@ -69,6 +71,9 @@ export function OverviewTab({
   onBound?: () => void | Promise<void>;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
+  /** 打开就弹出「绑定到 Agent」（构建助手收尾给的链接 ?open=bind） */
+  openBind?: boolean;
+  onBindClosed?: () => void;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -86,6 +91,9 @@ export function OverviewTab({
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
   /** 「绑定到 Agent」的选择框（就地绑定，不跳 Agent 编辑页） */
   const [binding, setBinding] = useState(false);
+  useEffect(() => {
+    if (openBind) setBinding(true);
+  }, [openBind]);
 
   if (status.key === "empty")
     return (
@@ -232,7 +240,10 @@ export function OverviewTab({
           core={coreDef}
           questions={questions ?? []}
           defaultProviderId={defaultProviderId}
-          onClose={() => setBinding(false)}
+          onClose={() => {
+            setBinding(false);
+            onBindClosed?.();
+          }}
           onBound={async () => {
             await onBound?.();
           }}

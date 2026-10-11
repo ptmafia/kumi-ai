@@ -32,6 +32,7 @@ import { emptyDef, type ChangeOp, type MetricDef, type OntologyDef } from "../..
 import { getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
+import { sessionExcludeChoices } from "./build/session-build.ts";
 import { autoApply } from "./auto-apply.ts";
 import type { LoadedAsset } from "../assets/repo";
 
@@ -108,8 +109,34 @@ function applyOrRefuse(def: OntologyDef, cs: ChangeOp[], name: string): Ontology
   }
 }
 
+const hasFilter = (c: ChangeOp) => c.kind === "measure" && c.op !== "remove" && !!c.value && typeof (c.value as { filter?: unknown }).filter === "string" && !!(c.value as { filter: string }).filter.trim();
+
+/** 这个会话里用户选了「排除 X」之后，有没有保存过带 filter 的度量（草稿 build.filtersSaved，按会话记时间） */
+const filtersSavedAt = (build: unknown, sessionId: string): number => Number(((build as { filtersSaved?: Record<string, unknown> } | undefined)?.filtersSaved ?? {})[sessionId] ?? 0) || 0;
+
+/**
+ * 用户选了「排除 X」（「不算进效果统计」「排除测试单」）之后，改口径的这批变更（度量、指标、约束）里要有带 filter 的度量；
+ * 没有就退回并写明改法：约束只在写入时检查，不会把数据排除出统计。
+ */
+async function exclusionRefusal(ctx: Context, sessionId: string, draft: OntologyDef, changes: ChangeOp[]): Promise<string | null> {
+  if (!changes.some((c) => c.kind === "measure" || c.kind === "metric" || c.kind === "constraint")) return null;
+  if (changes.some(hasFilter)) return null;
+  const done = filtersSavedAt(draft.build, sessionId);
+  const pending = (await sessionExcludeChoices(ctx, sessionId)).filter((x) => x.at > done);
+  if (!pending.length) return null;
+  const measures = (draft.measures ?? []).map((m) => `${m.name}（${m.title}）`).slice(0, 12).join("、") || "（还没有）";
+  const picked = pending.map((x) => `在「${x.question}」里选了「${x.option}」`).join("；");
+  // i18n-ignore：给模型看的工具错误
+  return [
+    `这批变更还不能保存：用户${picked}，但这批里没有带 filter 的度量——数字里不会真的排除，告诉用户「已排除」就是错的。`,
+    "约束只在录入数据时检查（提醒或拒绝），不会把已有的数据排除出统计。要让这个决定生效：给要用到的度量写 filter，和指标放在同一批里提交，例如",
+    `{ "op": "update", "kind": "measure", "name": "collab_cost", "value": { …原来的定义, "filter": "!(display_name in ['路人甲', '小白测试号'])" } }（filter 用这个度量所在类型的属性；现有度量：${measures}）。`,
+    "提交前先用 preview_metric 对比包含 / 不包含时的数字（同一期间各算一次），把对比写进这条的 evidence.preview（例如「9 月含测试单 ¥41,000 → 不含 ¥40,500」），再向用户描述效果。",
+  ].join("\n");
+}
+
 /** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心 */
-export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale } = {}): Promise<ChangeSetPlan> {
+export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const user = asUser(ctx);
   const ref = args.target || "core";
   let a: LoadedAsset;
@@ -220,6 +247,12 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   ];
   if (structure.length) return { ok: false, refusal: structureRefusalText(structure, filled) };
 
+  // 用户在选择题里选了「排除 X」：这批改口径的变更里要有带 filter 的度量，决定才真的生效（真实模型走查 9 严重 2）
+  if (o.sessionId) {
+    const exclusion = await exclusionRefusal(ctx, o.sessionId, draft, submitted.map((x) => x.c));
+    if (exclusion) return { ok: false, refusal: exclusion };
+  }
+
   const consents = await consentCoverage(ctx.workspaceId);
   const autoApplyOn = !!data.published && data.settings?.autoApply !== false;
   const itemsOf = (side: { a: LoadedAsset; before: OntologyDef; after: OntologyDef }, part: { c: ChangeOp; i: number }[], auto: boolean) => {
@@ -288,7 +321,7 @@ export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（构建助手 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
   const user = asUser(ctx);
-  const plan = await planChangeSet(user, args, o);
+  const plan = await planChangeSet(user, args, { ...o, sessionId: meta.sessionId });
   // i18n-ignore：给模型看的工具错误
   if (!plan.ok) throw new Error(plan.refusal);
   const { target, core } = plan;
@@ -309,6 +342,11 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   if (core) {
     const c = await saveDraft(user, core.a.id, { changes: submitted(core.args) });
     await record(core.a.id, core.before, c.changes);
+  }
+  // 这个会话保存过带 filter 的度量：之前选的「排除 X」已经落到数字上
+  if (meta.sessionId && [...plan.byArg.values()].some(hasFilter)) {
+    const sid = meta.sessionId;
+    await writeBuildMeta(user, target.a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), filtersSaved: { ...(((d.build as { filtersSaved?: Record<string, number> }) ?? {}).filtersSaved ?? {}), [sid]: Date.now() } } as OntologyDef["build"] }));
   }
   await audit(user, "ontology.changes.save", target.a.id, { name: target.a.name, changes: saved.changes.length + target.settings.length, core: core?.changes.length ?? 0, via: meta.via });
 

@@ -92,3 +92,25 @@ export const billingApi = {
   saveDetails: (d: BillingDetails) => put<{ ok: true }>("/billing/details", d),
   invoice: (id: string) => api<OfflineInvoice>(`/billing/invoices/${encodeURIComponent(id)}`),
 };
+
+// ---------------------------------------------------------------- B8 用量
+
+export type UsageRange = "period" | "last_period" | "30d";
+export type UsageBy = "source" | "member" | "agent" | "model";
+/** 用量表的一行（shared/billing/types.ts UsageRow）：credits 是毫积分；inputTokens 含缓存写入、不含缓存命中 */
+export type UsageRowView = { key: string; label: string; credits: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; minutes: number; byok: boolean };
+/** GET /api/usage（server/billing/usage.ts UsageResponse）：积分都是毫积分 */
+export type UsageResponse = {
+  range: { from: number; to: number };
+  by: UsageBy;
+  total: number;
+  rows: UsageRowView[];
+  runOutAt: number | null;
+  scope: "workspace" | "self";
+  balance: { used: number; total: number; unlimited: boolean; periodStart: number; periodEnd: number };
+};
+
+export const usageApi = {
+  report: (range: UsageRange, by: UsageBy) => api<UsageResponse>(`/usage?range=${range}&by=${by}`),
+  csvPath: (range: UsageRange, tz: string) => `/usage/export.csv?range=${range}&tz=${encodeURIComponent(tz)}`,
+};

@@ -68,7 +68,7 @@ export type ConversationArtifacts = {
 
 /** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
 /** durationMs 不算等你的时间；waitedMs 是等你确认 / 回答的时间（「另等你 N」） */
-export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard };
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number };
 
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
 
@@ -274,6 +274,8 @@ type TurnViewProps = {
   durationMs?: number | null;
   /** 这一轮运行里等你确认 / 回答的时间：「用时」的悬停提示写「另等你 N」 */
   waitedMs?: number;
+  /** 这一轮运行用 Kumi 模型扣的毫积分：最后一段回复旁写「约 X 积分」（计费 B8） */
+  credits?: number;
   reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
@@ -395,6 +397,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               showTokens={canEdit}
               durationMs={i.id === lastTextId && !t.running && v.durationMs != null && !v.ended ? v.durationMs : undefined}
               waitedMs={v.waitedMs}
+              credits={i.id === lastTextId && !t.running ? v.credits : undefined}
               // 一条消息被工具调用分成几段时，文本项 id 是「条目 id-t序号」；存的是整条消息
               onSave={cb.saveMessage && !i.streaming ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
               saved={!!v.savedMessages?.has(i.id.replace(/-t\d+$/, ""))}
@@ -559,6 +562,7 @@ export function Transcript(p: TranscriptProps) {
           guardNotices={info && !live?.activity ? guardNotices(info.guard) : undefined}
           durationMs={info?.durationMs ?? null}
           waitedMs={info?.waitedMs ?? 0}
+          credits={info?.credits}
           agent={agent}
           bylineName={by?.name}
           bylineColor={by?.color}

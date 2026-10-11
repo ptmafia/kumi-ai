@@ -579,7 +579,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
     if (!r) return undefined;
     // 用时不算等你确认 / 回答的时间（runs.waitedMs，server/engine/human-wait.ts）
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}) };
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

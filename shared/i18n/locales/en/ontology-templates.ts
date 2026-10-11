@@ -208,5 +208,13 @@ const dict: Record<string, string> = {
   "给 {platform} 的集成补上动作后可以回答": "Add actions to the {platform} integration to answer",
   "接入 {platform} 后可以回答": "Connect {platform} to answer",
   "接着搭建本体：共享核心已经按营销起步模板起好草稿。帮我定口径、把广告活动归到营销活动、检查基准问题，然后告诉我能不能发布。": "Keep building the ontology: the shared core has a draft from the marketing starter template. Help me settle the definitions, group campaigns into marketing initiatives, review the benchmark questions, then tell me whether it's ready to publish.",
+  // P1 N1 起步分群
+  "ROAS 连续走低": "ROAS slump",
+  "ROAS 走低的活动": "Campaigns with falling ROAS",
+  "还在投放、但平台口径 ROAS 连续 3 天低于 1 的广告活动：花的钱没赚回来，值得看看要不要调。": "Live campaigns whose platform ROAS has been below 1 for 3 days in a row: the spend isn't paying back, so they're worth a look.",
+  "本月预算快花完": "Budget almost used up this month",
+  "本月花费已经到预算 80% 的营销活动。": "Marketing initiatives that have spent 80% of their budget this month.",
+  "未归组的新活动": "New ungrouped campaigns",
+  "最近 7 天有花费、但还没归到任何营销活动的广告活动：不归组就算不进营销活动的花费和 ROAS。": "Campaigns with spend in the last 7 days that aren't in any marketing initiative yet: until grouped, they don't count toward an initiative's spend and ROAS.",
 };
 export default dict;

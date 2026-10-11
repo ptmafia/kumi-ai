@@ -1,6 +1,6 @@
 // 两个营销起步模板共用的部分：营销活动（团队维护）、它和广告活动的关系与约束、改预算的动作、报表口径与回补窗口的说明。
 import { msg } from "../../../shared/i18n/index.ts";
-import type { ActionDef, ConstraintDef, GuidanceDef, LinkDef, ObjectTypeDef } from "../../../shared/ontology/types.ts";
+import type { ActionDef, ConstraintDef, GuidanceDef, LinkDef, ObjectTypeDef, SegmentDef } from "../../../shared/ontology/types.ts";
 import { prop, type Tx } from "../packs/build.ts";
 import type { PlatformRole, TemplateBuild } from "./types.ts";
 
@@ -106,4 +106,37 @@ export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>): G
       text: tx(msg("平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
     });
   return out;
+}
+
+/**
+ * 起步就带的分群（P1 N1）：给自动规则的推荐用（N7）。只在接了广告平台时有（要用花费、平台口径 ROAS、营销活动与广告活动的关系）。
+ * 不带「高潜活动」：那是每个团队自己的标准，留给用户说一句话定义。
+ */
+export function starterSegments(tx: Tx, has: Record<PlatformRole, boolean>): SegmentDef[] {
+  if (!has.ads) return [];
+  return [
+    {
+      name: "roas_slump",
+      title: tx(msg("ROAS 连续走低")),
+      synonyms: [tx(msg("ROAS 走低的活动"))],
+      on: "campaign",
+      description: tx(msg("还在投放、但平台口径 ROAS 连续 3 天低于 1 的广告活动：花的钱没赚回来，值得看看要不要调。")),
+      where: "status in ['active', 'enabled'] && daysInRow('platform_roas', '<', 1) >= 3",
+    },
+    {
+      name: "budget_80",
+      title: tx(msg("本月预算快花完")),
+      on: "marketing_initiative",
+      description: tx(msg("本月花费已经到预算 80% 的营销活动。")),
+      where: "budget > 0 && metric('spend', 'this_month') >= 0.8 * budget",
+    },
+    {
+      name: "ungrouped",
+      title: tx(msg("未归组的新活动")),
+      on: "campaign",
+      description: tx(msg("最近 7 天有花费、但还没归到任何营销活动的广告活动：不归组就算不进营销活动的花费和 ROAS。")),
+      where: "metric('spend') > 0 && !exists(link.initiative_campaigns)",
+      window: "last_7_days",
+    },
+  ];
 }

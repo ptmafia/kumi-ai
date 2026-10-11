@@ -3,7 +3,7 @@
 import { msg } from "../../../shared/i18n/index.ts";
 import { emptyDef, type MetricDef, type MetricReuse, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { metric, prop, txOf } from "../packs/build.ts";
-import { initiativeParts, initiativeType, reportingGuidance } from "./common.ts";
+import { initiativeParts, initiativeType, reportingGuidance, starterSegments } from "./common.ts";
 import type { MarketingTemplate } from "./types.ts";
 
 /** 有效订单：不含测试单、不含取消单（和 Shopify 映射包的订单数、订单金额、对账同一个口径） */
@@ -32,6 +32,7 @@ export const dtcTemplate: MarketingTemplate = {
       constraints: parts.constraints,
       guidance: reportingGuidance(tx, has),
       actions: parts.actions,
+      segments: starterSegments(tx, has),
     };
     if (has.shop) {
       def.measures.push({ name: "net_sales", on: "order", agg: "sum", property: "subtotal", filter: VALID_ORDER, title: tx(msg("净销售额")) });

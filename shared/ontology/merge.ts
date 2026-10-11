@@ -83,6 +83,8 @@ export function mergeDefs(core: OntologyDef, fragment: OntologyDef): OntologyDef
     const extra = f.integration.filter((b) => !have.has(b.standard));
     return extra.length ? { ...a, integration: [...(a.integration ?? []), ...clone(extra)] } : a;
   });
+  // 分群（P1 N1）：同名的不覆盖
+  if (fragment.segments?.length) out.segments = addMissing(out.segments ?? [], fragment.segments, byName);
   if (blank(out.description) && fragment.description) out.description = fragment.description;
   return out;
 }

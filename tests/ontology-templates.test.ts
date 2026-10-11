@@ -140,3 +140,15 @@ test("一道题要用哪些平台：按类型的映射包来源判断（数据�
   assert.deepEqual(questionPlatforms(t, ["marketing_initiative"], [], full), []);
   assert.deepEqual(questionPlatforms(t, [], ["platform_roas"], full).sort(), ["google_ads", "meta"]);
 });
+
+test("起步分群（P1 N1）：接了广告平台时带「ROAS 连续走低」「本月预算快花完」「未归组的新活动」，不带「高潜活动」；没接广告平台时不带", () => {
+  for (const id of ["dtc", "b2b"] as const) {
+    const d = build(id, id === "dtc" ? ["meta", "shopify"] : ["google_ads"]);
+    assert.deepEqual((d.segments ?? []).map((s) => s.name), ["roas_slump", "budget_80", "ungrouped"], id);
+    assert.ok(!(d.segments ?? []).some((s) => /高潜/.test(s.title)));
+    // 用到的指标能按分群的类型分组（营销活动维度由模板加上）
+    assert.deepEqual(errors(d).filter((i) => i.path.startsWith("segments.")), [], id);
+  }
+  assert.deepEqual(build("dtc", ["shopify"]).segments ?? [], []);
+  assert.equal(build("dtc", ["meta"], "en").segments?.[0].title, "ROAS slump");
+});

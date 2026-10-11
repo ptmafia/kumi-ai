@@ -40,6 +40,8 @@ export type RemoteSubscription = {
   base: { plan: PlanId; version: string; currency: Currency; interval: "month" | "year" } | null;
   extraSeats: number;
   paymentMethod: { brand: string; last4: string } | null;
+  /** 默认付款方式的卡指纹（Stripe card.fingerprint；B10 记「首次绑卡」与拒付黑名单用）。没有卡时 null */
+  cardFingerprint?: string | null;
 };
 
 /** Stripe 渠道（真实现 stripe.ts / 打桩 stripe-fake.ts）在 BillingChannel 之外的能力 */

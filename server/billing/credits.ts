@@ -17,17 +17,20 @@
 //
 // 提醒：扣减后跨过 80%（本周期已用 ÷（已用 + 剩余）≥ 0.8）、100%（available ≤ 0）、透支用光时，在同一次条件更新里写 notified，
 // 写成功的那一次（多实例下只有一个）在事务提交后发 billing 通知给所有者；100% 与透支用光另发邮件（没配邮件服务时跳过）。
+//
+// 时钟（B10 统一）：不传 now 时一律读 billingNow()（server/billing/clock.ts），与订阅、账单、billingTick 同一个时钟，测试注入一处生效。
 import { In, LessThanOrEqual, MoreThan } from "typeorm";
 import { msg, translate, LOCALES, type Locale } from "../../shared/i18n/index.ts";
 import { managedModel, TIER_LABEL } from "../../shared/billing/models.ts";
 import { PLAN_LABEL } from "../../shared/billing/plans.ts";
-import { CREDIT_MILLI, DEDUCT_MAX_RETRIES, OVERDRAFT_MIN_MILLI, OVERDRAFT_RATIO, PAST_DUE_PAUSE_DAYS, type BalanceView, type GrantKind, type LedgerReason, type ModelTier, type PlanId } from "../../shared/billing/types.ts";
+import { CREDIT_MILLI, DEDUCT_MAX_RETRIES, OVERDRAFT_MIN_MILLI, OVERDRAFT_RATIO, PAST_DUE_PAUSE_DAYS, TRIAL_FREEMAIL_DAILY_CREDITS, type BalanceView, type GrantKind, type LedgerReason, type ModelTier, type PlanId } from "../../shared/billing/types.ts";
 import type { BillingErrorCode, BillingErrorData } from "../../shared/billing/errors.ts";
 import { displayCredits } from "../../shared/billing/credits.ts";
 import type { Resource } from "../../shared/types.ts";
 import { afterTx, getDataSource, repo } from "../db/data-source.ts";
-import { CreditBalances, CreditGrants, CreditLedger, Memberships, Users, Workspaces, type CreditBalanceRow, type CreditGrantRow } from "../db/entities.ts";
-import { ApiError, id, now as wallNow, transaction, type Context } from "../store.ts";
+import { CreditBalances, CreditGrants, CreditLedger, Memberships, UsageEvents, Users, Workspaces, type CreditBalanceRow, type CreditGrantRow } from "../db/entities.ts";
+import { ApiError, id, transaction, type Context } from "../store.ts";
+import { billingNow } from "./clock.ts";
 import { log } from "../log.ts";
 import { notify, type BillingNotificationEvent } from "../assets/notifications.ts";
 import { mailConfigured, sendNoticeMail } from "../mail.ts";
@@ -71,6 +74,8 @@ async function planCredits(workspaceId: string): Promise<PlanCredits> {
   const anchor = Number(sub.periodStart) || 0;
   const ent = await entitlements(workspaceId);
   if (ent.monthlyCredits === null) return { monthly: 0, unlimited: true, anchor };
+  // 专业版试用（B10）：没有每月积分，只有试用积分（加购批次，试用结束时作废）
+  if (sub.status === "trialing") return { monthly: 0, unlimited: false, anchor };
   // 线下付款：新周期的积分等到账再发（B5 到账后 grantCredits kind = period）
   if (sub.channel === "offline" && (sub.status === "pending_payment" || sub.status === "past_due")) return { monthly: 0, unlimited: false, anchor };
   return { monthly: Math.max(0, Math.round(ent.monthlyCredits)) * CREDIT_MILLI, unlimited: false, anchor };
@@ -208,7 +213,7 @@ async function currentBalance(workspaceId: string, at: number, plan: PlanCredits
 }
 
 /** 读余额；周期过了就结转（月积分清零重发、加购到期作废），条件更新，多实例安全 */
-export async function ensurePeriod(workspaceId: string, at: number = wallNow()): Promise<BalanceRow> {
+export async function ensurePeriod(workspaceId: string, at: number = billingNow()): Promise<BalanceRow> {
   const plan = await planCredits(workspaceId);
   return transaction(() => currentBalance(workspaceId, at, plan));
 }
@@ -246,7 +251,7 @@ function thresholdEvents(n: Notified, available: number, used: number, overdraft
 
 /** 在 meterModelUsage / meterSandboxMinutes 的事务里扣毫积分：套餐包含 → 加购（先到期先扣）→ 透支；out = 透支用光 */
 export async function deduct(workspaceId: string, milli: number, o: { usageEventId: string; now?: number }): Promise<{ balanceAfter: number; out: boolean }> {
-  const at = o.now ?? wallNow();
+  const at = o.now ?? billingNow();
   const amount = Math.max(0, Math.round(milli));
   const plan = await planCredits(workspaceId);
   try {
@@ -354,6 +359,19 @@ const SANDBOX_EXHAUSTED = msg("本月积分已用完，执行服务暂停：购�
 const MODELS_PAUSED = msg("Kumi 模型已暂停使用：请联系我们恢复；自带 API Key 的模型照常可用");
 const PAYMENT_OVERDUE = msg("账单逾期已超过 {days} 天，Kumi 模型暂停使用：付款后恢复；自带 API Key 的模型照常可用");
 const TIER_NOT_IN_PLAN = msg("{plan}不含「{tier}」档的 Kumi 模型：换一个模型，或升级套餐");
+const FREEMAIL_TIER = msg("用个人邮箱注册的试用只含经济、标准档的 Kumi 模型，不含「{tier}」档：换一个模型，或升级套餐");
+const FREEMAIL_DAILY = msg("用个人邮箱注册的试用每天最多用 {n} 积分的 Kumi 模型，今天已用完：明天再继续，或升级套餐");
+const FREEMAIL_TRIAL_TIERS: readonly ModelTier[] = ["economy", "standard"];
+
+/** [from, to) 里 Kumi 模型（托管、模型调用，不含沙箱分钟）用了多少毫积分：免费邮箱试用的每天上限、速度熔断（B10）用 */
+export async function kumiModelMilli(workspaceId: string, from: number, to: number): Promise<number> {
+  const r = await repo(UsageEvents)
+    .createQueryBuilder("u")
+    .select("COALESCE(SUM(u.credits), 0)", "total")
+    .where("u.workspaceId = :ws AND u.kind = :kind AND u.managed = 1 AND u.at >= :from AND u.at < :to", { ws: workspaceId, kind: "model", from, to })
+    .getRawOne<{ total: string | number | null }>();
+  return Number(r?.total ?? 0) || 0;
+}
 
 function billingError(code: BillingErrorCode, message: string, params: Record<string, string | number>, data: Omit<BillingErrorData, "code">): ApiError {
   const e = new ApiError(402, message, { ...(Object.keys(params).length ? { params } : {}), code, details: { ...data } });
@@ -383,7 +401,7 @@ async function planWithTier(tier: ModelTier, current: PlanId): Promise<PlanId | 
  */
 export async function canStart(ctx: Context, o: { managed: boolean; tier?: ModelTier; sandbox?: boolean; now?: number }): Promise<void> {
   if (!o.managed && !o.sandbox) return;
-  const at = o.now ?? wallNow();
+  const at = o.now ?? billingNow();
   const ws = ctx.workspaceId;
   const sub = await subscriptionOf(ws);
   const current = planOfRow(sub);
@@ -398,6 +416,13 @@ export async function canStart(ctx: Context, o: { managed: boolean; tier?: Model
   if (b.pausedAt) throw billingError("models_paused", MODELS_PAUSED, {}, { current });
   if (o.managed && sub.status === "past_due" && sub.pastDueSince != null && at - Number(sub.pastDueSince) > PAST_DUE_PAUSE_DAYS * DAY_MS)
     throw billingError("payment_overdue", PAYMENT_OVERDUE, { days: PAST_DUE_PAUSE_DAYS }, { current });
+  // 免费邮箱注册的专业版试用（B10；设计 8.1）：只能用经济、标准档；Kumi 模型每天（UTC 自然日）最多 TRIAL_FREEMAIL_DAILY_CREDITS 积分
+  if (o.managed && sub.status === "trialing" && Number(sub.freeMailTrial)) {
+    if (o.tier && !FREEMAIL_TRIAL_TIERS.includes(o.tier)) throw billingError("plan_required", FREEMAIL_TIER, { tier: TIER_LABEL[o.tier] }, { feature: "model_tier", current, plan: "pro" });
+    const dayStart = Math.floor(at / DAY_MS) * DAY_MS;
+    if ((await kumiModelMilli(ws, dayStart, at + 1)) >= TRIAL_FREEMAIL_DAILY_CREDITS * CREDIT_MILLI)
+      throw billingError("credits_exhausted", FREEMAIL_DAILY, { n: TRIAL_FREEMAIL_DAILY_CREDITS }, { current, limit: TRIAL_FREEMAIL_DAILY_CREDITS });
+  }
   if (b.overdraftLimit >= UNLIMITED_MILLI || (await entitlements(ws)).monthlyCredits === null) return;
   if (b.included + b.purchased <= 0) throw billingError("credits_exhausted", o.managed ? CREDITS_EXHAUSTED : SANDBOX_EXHAUSTED, {}, { current });
 }
@@ -431,7 +456,7 @@ function relaxNotified(n: Notified, available: number, used: number, overdraft: 
 export async function grantCredits(workspaceId: string, g: { kind: GrantKind; credits: number; expiresAt: number | null; reason?: string; by?: string; invoiceId?: string; now?: number }): Promise<void> {
   const milli = Math.round(g.credits) * CREDIT_MILLI;
   if (!(milli > 0)) throw new Error("发放的积分要是正整数");
-  const at = g.now ?? wallNow();
+  const at = g.now ?? billingNow();
   const plan = await planCredits(workspaceId);
   await transaction(async () => {
     for (let attempt = 0; attempt < DEDUCT_MAX_RETRIES; attempt++) {
@@ -468,7 +493,7 @@ export async function grantCredits(workspaceId: string, g: { kind: GrantKind; cr
 export async function clawbackCredits(workspaceId: string, credits: number, o: { reason: string; by: string; now?: number }): Promise<void> {
   const milli = Math.round(credits) * CREDIT_MILLI;
   if (!(milli > 0)) throw new Error("扣回的积分要是正整数");
-  const at = o.now ?? wallNow();
+  const at = o.now ?? billingNow();
   const plan = await planCredits(workspaceId);
   await transaction(async () => {
     for (let attempt = 0; attempt < DEDUCT_MAX_RETRIES; attempt++) {
@@ -502,8 +527,8 @@ export async function clawbackCredits(workspaceId: string, credits: number, o: {
 }
 
 /** 余额（界面用，积分向上取整）。「内部」套餐：overdraftLimit 记 0，不设限以权益的 monthlyCredits === null 为准 */
-export async function balanceView(workspaceId: string): Promise<BalanceView> {
-  const b = await ensurePeriod(workspaceId);
+export async function balanceView(workspaceId: string, at: number = billingNow()): Promise<BalanceView> {
+  const b = await ensurePeriod(workspaceId, at);
   const unlimited = b.overdraftLimit >= UNLIMITED_MILLI;
   const reason = b.pausedReason === "dispute" || b.pausedReason === "overdue" ? b.pausedReason : "velocity";
   return {
@@ -558,6 +583,42 @@ export async function applyPlanChangeCredits(workspaceId: string, from: PlanId, 
       const notified = JSON.stringify(relaxNotified(parseNotified(b.notified), included + b.purchased, b.usedThisPeriod, overdraftLimit));
       if (!(await casUpdate(b, { included, monthly, overdraftLimit, notified }, at))) continue;
       if (delta) await ledger({ workspaceId, at, delta, bucket: "included", reason, note: `${from} → ${to}`, balanceAfter: included + b.purchased });
+      return;
+    }
+    throw new Conflict();
+  });
+}
+
+/**
+ * 重开积分周期（B10：试用结束转免费版、试用中付费转正式）：先作废 expireKinds 这几类还有剩余的加购批次（流水 expire，
+ * 例如试用积分），再从 at 所在的周期（以订阅的 periodStart 为起点按月切）重新起算：本周期套餐包含 = 新套餐的每月积分 ×
+ * 本周期剩余比例（流水 period_reset），已用、提醒、透支额度按新套餐重置。调用前先改好订阅并 invalidateEntitlements。
+ */
+export async function restartPeriod(workspaceId: string, at: number = billingNow(), o: { expireKinds?: GrantKind[] } = {}): Promise<void> {
+  const plan = await planCredits(workspaceId);
+  await transaction(async () => {
+    for (let attempt = 0; attempt < DEDUCT_MAX_RETRIES; attempt++) {
+      const b = await currentBalance(workspaceId, at, plan);
+      const kill: CreditGrantRow[] = o.expireKinds?.length
+        ? await repo(CreditGrants).find({ where: { workspaceId, kind: In(o.expireKinds), remaining: MoreThan(0) }, order: { createdAt: "ASC" } })
+        : [];
+      const killed = kill.reduce((s, g) => s + Number(g.remaining), 0);
+      const p = periodAt(plan.anchor && plan.anchor <= at ? plan.anchor : at, at);
+      const included = plan.unlimited ? 0 : prorate(plan.monthly, p.end - at, p.end - p.start);
+      const purchased = Math.max(0, b.purchased - killed);
+      const patch: Partial<CreditBalanceRow> = { periodStart: p.start, periodEnd: p.end, monthly: plan.monthly, included, purchased, overdraftLimit: overdraftFor(plan.monthly, plan.unlimited), usedThisPeriod: 0, notified: "{}" };
+      if (!(await casUpdate(b, patch, at))) continue;
+      let after = b.included + b.purchased;
+      for (const g of kill) {
+        const left = Number(g.remaining);
+        await setRemaining(g, 0);
+        after -= left;
+        await ledger({ workspaceId, at, delta: -left, bucket: "purchased", reason: "expire", grantId: g.id, note: g.kind, balanceAfter: after });
+      }
+      if (included !== b.included) {
+        after += included - b.included;
+        await ledger({ workspaceId, at, delta: included - b.included, bucket: "included", reason: "period_reset", balanceAfter: after });
+      }
       return;
     }
     throw new Conflict();

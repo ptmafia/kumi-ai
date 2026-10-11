@@ -20,6 +20,7 @@ import { ModelPrices, Sessions, UsageEvents, Workspaces } from "../db/entities.t
 import { id, now, resource, transaction, type Context } from "../store.ts";
 import { streamFor } from "../runtime.ts";
 import { log } from "../log.ts";
+import { billingNow } from "./clock.ts";
 
 export type MeterInput = {
   workspaceId: string;
@@ -145,7 +146,7 @@ export function setDeductor(fn: Deductor | null): void {
 /** 记一次模型用量；credits 是毫积分，out = 透支用光（B3 的扣减给出），costMicros 是这一行的成本（微美元） */
 export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string; credits: number; out: boolean; costMicros: number }> {
   await ensurePrices();
-  const at = m.at ?? now();
+  const at = m.at ?? billingNow();
   const usage = { input: tokens(m.usage.input), output: tokens(m.usage.output), cacheRead: tokens(m.usage.cacheRead), cacheWrite: tokens(m.usage.cacheWrite) };
   const cost = m.model ? costMicros(m.model, usage, at) : 0;
   const credits = m.managed ? creditsMilliFromCost(cost) : 0;
@@ -182,7 +183,7 @@ export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string;
 export async function meterSandboxMinutes(m: { workspaceId: string; userId: string; runId?: string | null; sessionId: string; minutes: number; at?: number }): Promise<{ eventId: string; out: boolean }> {
   const minutes = tokens(m.minutes);
   const credits = minutes * SANDBOX_MILLI_PER_MINUTE;
-  const at = m.at ?? now();
+  const at = m.at ?? billingNow();
   const eventId = id("ue");
   let out = false;
   await transaction(async () => {

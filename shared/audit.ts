@@ -145,6 +145,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "billing.catalog.status": msg("audit::上架或下架价目版本"),
   // B5：Stripe 收到拒付（B10 登记暂停与卡指纹之前只记审计）
   "billing.dispute": msg("audit::收到拒付"),
+  // B10：每小时对账发现积分或账单对不上（只告警，不自动改数）
+  "billing.reconcile": msg("audit::对账不一致"),
   // 本体 P1（计划 §A.10）；ontology.action 的 detail 追加 integration、via
   "ontology.owner.set": msg("audit::修改本体对象的负责人"),
   "ontology.rule.create": msg("audit::新建自动规则"),

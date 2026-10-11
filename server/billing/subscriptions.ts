@@ -75,10 +75,23 @@ export const planOfRow = (sub: Pick<SubscriptionRow, "plan">): PlanId => (isPlan
 /**
  * 新建工作空间时写订阅与余额（在 createWorkspace 的事务里调用；本仓库的事务经 AsyncLocalStorage 传递，tx 参数只为签名一致）。
  * 套餐：o.plan = "internal" 且建的人是平台管理员 → internal（不是平台管理员时忽略）；否则按 KUMI_BILLING_DEFAULT_PLAN：
- * internal → internal，free → free，trial → 专业版试用（B10 判定；B10 接上之前按 free）。
+ * internal → internal，free → free，trial → 专业版试用（B10，server/billing/trial.ts：这个人、这个企业域名都没试用过才给，否则免费版）。
  */
 export async function createInitialSubscription(_tx: unknown, ws: { id: string; createdAt: number }, user: { id: string; email: string }, locale: Locale, o: { plan?: "internal" } = {}): Promise<void> {
-  const plan: PlanId = (o.plan === "internal" && (await isPlatformAdmin(user.id))) || defaultPlanSetting() === "internal" ? "internal" : "free";
+  const setting = defaultPlanSetting();
+  const internal = (o.plan === "internal" && (await isPlatformAdmin(user.id))) || setting === "internal";
+  if (!internal && setting === "trial") {
+    const { startTrialIfEligible } = await import("./trial.ts");
+    if (await startTrialIfEligible(ws, user, locale)) return;
+  }
+  await insertInitialRows(ws, locale, internal ? "internal" : "free");
+}
+
+/**
+ * 写新工作空间的订阅行与余额行（createInitialSubscription 与 B10 的试用分支共用）。patch 覆盖订阅行的字段（试用：status、trialEndsAt、
+ * freeMailTrial）；monthlyMilli 覆盖本周期的每月积分（试用记 0，试用积分另发加购批次）。
+ */
+export async function insertInitialRows(ws: { id: string; createdAt: number }, locale: Locale, plan: PlanId, o: { patch?: Partial<SubscriptionRow>; monthlyMilli?: number } = {}): Promise<void> {
   const def = planFrom(await loadCatalog(), plan);
   const region = billingRegion();
   const at = ws.createdAt;
@@ -92,9 +105,10 @@ export async function createInitialSubscription(_tx: unknown, ws: { id: string; 
     periodStart: at,
     createdAt: at,
     updatedAt: at,
+    ...o.patch,
   });
   // 余额：积分周期按月，免费版按工作空间创建日（设计 2.3）；internal 月积分记 0（不设限，B3 的 canStart 不拦 internal）
-  const monthly = (def.entitlements.monthlyCredits ?? 0) * CREDIT_MILLI;
+  const monthly = o.monthlyMilli ?? (def.entitlements.monthlyCredits ?? 0) * CREDIT_MILLI;
   const end = new Date(at);
   end.setUTCMonth(end.getUTCMonth() + 1);
   await repo(CreditBalances).insert({
@@ -104,7 +118,8 @@ export async function createInitialSubscription(_tx: unknown, ws: { id: string; 
     monthly,
     included: monthly,
     purchased: 0,
-    overdraftLimit: monthly ? Math.max(OVERDRAFT_MIN_MILLI, Math.floor(monthly * OVERDRAFT_RATIO)) : 0,
+    // 试用（每月积分 0、只有试用积分）也有透支额度的下限：跑到一半用完时照常收尾
+    overdraftLimit: monthly || o.monthlyMilli === 0 ? Math.max(OVERDRAFT_MIN_MILLI, Math.floor(monthly * OVERDRAFT_RATIO)) : 0,
     usedThisPeriod: 0,
     notified: "{}",
     pausedAt: null,

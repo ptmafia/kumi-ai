@@ -19,7 +19,9 @@ export type NotificationKind = "share" | "transfer" | "handover" | "role" | "set
 /** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
 export type BillingNotificationEvent =
   | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"
-  | "invoice_overdue" | "payment_received" | "models_paused" | "upgrade_requested" | "downgraded";
+  | "invoice_overdue" | "payment_received" | "models_paused" | "upgrade_requested" | "downgraded"
+  // B10：对账不一致（只发给平台管理员）
+  | "reconcile_mismatch";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

@@ -40,9 +40,14 @@ type FakeSub = {
   /** 期末生效的改套餐（真 Stripe 用 Subscription Schedule） */
   schedule: Item[] | null;
   failNext: boolean;
+  /** 默认付款方式的卡指纹（B10：首次绑卡、拒付黑名单）；结账时取 nextFingerprint */
+  fingerprint: string;
 };
 
 const sessions = new Map<string, FakeSession>();
+/** 下一次结账「绑的卡」的指纹（测试用 _fakeStripe.setNextCardFingerprint 换卡） */
+const DEFAULT_FINGERPRINT = "fp_fake_4242";
+let nextFingerprint = DEFAULT_FINGERPRINT;
 const subs = new Map<string, FakeSub>();
 const rid = (p: string) => `${p}_fake_${randomBytes(9).toString("hex")}`;
 const amountOf = (items: Item[]) => items.reduce((s, i) => s + i.amount * i.quantity, 0);
@@ -68,7 +73,7 @@ function subObject(s: FakeSub) {
     current_period_end: Math.floor(s.periodEnd / 1000),
     cancel_at_period_end: s.cancelAtPeriodEnd,
     metadata: { workspaceId: s.workspaceId },
-    default_payment_method: { id: "pm_fake", card: { brand: "visa", last4: "4242" } },
+    default_payment_method: { id: "pm_fake", card: { brand: "visa", last4: "4242", fingerprint: s.fingerprint } },
     items: { object: "list", data: s.items.map((i) => ({ id: i.id, object: "subscription_item", quantity: i.quantity, price: priceObj(i) })) },
   };
 }
@@ -260,7 +265,7 @@ export async function completeFakeCheckout(id: string, result: "success" | "fail
   let fs: FakeSub | null = null;
   if (s.mode === "subscription") {
     const interval = s.items[0]!.interval ?? "month";
-    fs = { id: rid("sub"), customer, workspaceId: s.workspaceId, status: "active", periodStart: now, periodEnd: addInterval(now, interval), cancelAtPeriodEnd: false, items: s.items, schedule: null, failNext: false };
+    fs = { id: rid("sub"), customer, workspaceId: s.workspaceId, status: "active", periodStart: now, periodEnd: addInterval(now, interval), cancelAtPeriodEnd: false, items: s.items, schedule: null, failNext: false, fingerprint: nextFingerprint };
     subs.set(fs.id, fs);
     subscription = fs.id;
   }
@@ -346,7 +351,12 @@ export const _fakeStripe = {
   sign(raw: string): string {
     return signStripePayload(raw, webhookSecret(), billingNow());
   },
+  /** 下一次结账绑的卡换成这个指纹（不传恢复默认） */
+  setNextCardFingerprint(fp?: string): void {
+    nextFingerprint = fp || DEFAULT_FINGERPRINT;
+  },
   reset(): void {
+    nextFingerprint = DEFAULT_FINGERPRINT;
     sessions.clear();
     subs.clear();
     lastEvents.length = 0;

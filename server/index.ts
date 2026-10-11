@@ -180,6 +180,9 @@ const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 await import("./ontology/jobs.ts");
 // 计费的每小时检查（server/billing/tick.ts，B5）：登记成通用定时任务的一种（不另起定时器），确保平台级任务在
 (await import("./billing/tick")).startBillingTick();
+// 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）
+await import("./billing/trial");
+await import("./billing/risk");
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = startScheduler();
 lifecycle.markReady();

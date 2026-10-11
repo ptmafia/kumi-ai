@@ -31,6 +31,12 @@ export function setDisputeHandler(fn: ((workspaceId: string, dispute: any) => Pr
   disputeHandler = fn;
 }
 
+/** 绑卡（订阅落库时看到默认付款方式的卡指纹）：B10 登记「记录首次绑卡、黑名单里的卡暂停 Kumi 模型」；没登记时不做 */
+let cardBoundHandler: ((workspaceId: string, fingerprint: string) => Promise<void>) | null = null;
+export function setCardBoundHandler(fn: ((workspaceId: string, fingerprint: string) => Promise<void>) | null): void {
+  cardBoundHandler = fn;
+}
+
 type StripeEvent = { id: string; type: string; created?: number; data?: { object?: any } };
 
 /** 事件涉及的订阅 id（checkout 会话、订阅对象、账单） */
@@ -185,6 +191,8 @@ export async function handleStripeWebhook(rawBody: Buffer, signature: string): P
           // 没订阅的事件类型：只记下处理过（Stripe 后台建议只订阅需要的事件，见 docs/DEPLOY.md）
           break;
       }
+      // 卡指纹（B10）：结账完成、订阅更新时看到的默认付款方式
+      if (sync?.workspaceId && remote?.cardFingerprint && cardBoundHandler) await cardBoundHandler(sync.workspaceId, remote.cardFingerprint);
       // 进入逾期（续费扣款失败）：通知所有者 + 邮件。只在状态迁移的那一次发（订阅更新与账单失败两个事件谁先到都只发一条）
       if (sync?.status === "past_due" && sync.previousStatus !== "past_due") {
         const ws = sync.workspaceId;

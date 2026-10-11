@@ -48,6 +48,8 @@ export function requireBillingOwner(ctx: Context): void {
 const MAIL: Partial<Record<BillingNotificationEvent, { subject: string; text: string }>> = {
   payment_failed: { subject: msg("Kumi：续费扣款失败"), text: msg("「{workspace}」的续费扣款没有成功。请在 Kumi 的「套餐与账单」里更新付款方式；逾期 14 天后 Kumi 模型会暂停，30 天后降为免费版。") },
   renewal_due: { subject: msg("Kumi：下一期的付款通知书"), text: msg("「{workspace}」的套餐将于 {date} 到期，下一期的付款通知书已生成（识别码 {reference}）。请在到期前完成对公转账，付款时在附言里填写识别码。") },
+  // B10：试用到期前 3 天
+  trial_ending: { subject: msg("Kumi：专业版试用即将结束"), text: msg("「{workspace}」的专业版试用将于 {date} 结束，之后改为免费版，数据都会保留。想继续用专业版，请在 Kumi 的「套餐与账单」里升级。") },
 };
 
 /** 给工作空间的所有者发 billing 通知（data.event）；mail = 同时发邮件（没配邮件服务时跳过）。失败只记日志，不打断主流程 */

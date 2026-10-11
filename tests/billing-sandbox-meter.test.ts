@@ -302,3 +302,54 @@ test("运行里的平台托管沙箱：运行结束关闭时记上，记在会�
     assert.equal(x.runId, r.body.runId);
   }
 });
+
+test("真实余额用完（B10 收尾，不打桩积分检查）：免费版扣到透支用光 → 打开平台托管沙箱被 B3 canStart 拦下，执行类工具拿到「本月积分已用完，执行服务暂停」，运行照常 completed", async () => {
+  const C = await import("../server/billing/credits.ts");
+  const S = await import("../server/billing/subscriptions.ts");
+  const ws = app.workspace;
+  const subBefore = (await findRows<any>("billing_subscriptions", { workspaceId: ws }))[0];
+  const balBefore = (await findRows<any>("credit_balances", { workspaceId: ws }))[0];
+  try {
+    // 内部套餐 → 免费版（真实的换套餐积分：本周期按剩余比例给免费版的 500 积分、透支额度 200 积分）
+    const at = Date.now();
+    await updateRows("billing_subscriptions", { workspaceId: ws }, { plan: "free", interval: "none", periodStart: at, updatedAt: at });
+    S.invalidateEntitlements(ws);
+    await C.applyPlanChangeCredits(ws, "internal", "free", at);
+    const b = (await findRows<any>("credit_balances", { workspaceId: ws }))[0];
+    assert.equal(Number(b.overdraftLimit), 200_000);
+    // 真实扣减：把剩下的和透支额度都用光
+    const r = await C.deduct(ws, Number(b.included) + Number(b.purchased) + Number(b.overdraftLimit), { usageEventId: "ue_sbx_real_zero" });
+    assert.equal(r.out, true);
+    assert.ok((await C.balanceView(ws)).available <= 0);
+    const owner: Context = { workspaceId: ws, userId: (await app.request("/bootstrap")).body.user.id, role: "owner" };
+    await assert.rejects(C.canStart(owner, { managed: false, sandbox: true }), (e: any) => e.status === 402 && e.code === "credits_exhausted" && /执行服务暂停/.test(e.message));
+    // 预览：真实的 402
+    await assert.rejects(sandbox.openPreviewSandbox(owner, "preview/asset_real_zero"), (e: any) => e.status === 402 && e.code === "credits_exhausted");
+
+    // 整条运行（自带 Key 的模型 + 平台托管沙箱）：bash 拿到「执行服务暂停」，模型照常回答，运行 completed，不记沙箱分钟
+    const ag = await app.request("/resources", "POST", { kind: "agent", name: "沙箱 余额 0", data: { prompt: "你是助手", providerId, model: "sbx-model-zero", toolIds: [], memoryEnabled: false, status: "draft", sandboxTools: true } });
+    assert.equal(ag.status, 201, ag.text);
+    let toolResult = "";
+    model.setScript("sbx-model-zero", (i) => {
+      if (i.toolResults.length) {
+        toolResult = i.toolResults[0].content;
+        return { text: "执行服务暂停了，先到这里。" };
+      }
+      return { calls: [{ id: "bz", name: "bash", args: { command: "echo hi" } }] };
+    });
+    const sandboxRowsBefore = (await findRows<any>("usage_events", { workspaceId: ws, kind: "sandbox" })).length;
+    const s = await app.request("/sessions", "POST", { agentId: ag.body.id });
+    const run = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "跑一下 echo" });
+    assert.equal(run.status, 201, run.text);
+    const done = await app.waitRun(run.body.runId);
+    assert.equal(done.status, "completed", done.error);
+    assert.match(toolResult, /本月积分已用完，执行服务暂停/);
+    await sm.sandboxMeter.idle();
+    assert.equal((await findRows<any>("usage_events", { workspaceId: ws, kind: "sandbox" })).length, sandboxRowsBefore);
+  } finally {
+    // 还原：内部套餐与原来的余额
+    await updateRows("billing_subscriptions", { workspaceId: ws }, { plan: subBefore.plan, interval: subBefore.interval, periodStart: subBefore.periodStart, updatedAt: Date.now() });
+    await updateRows("credit_balances", { workspaceId: ws }, { included: balBefore.included, purchased: balBefore.purchased, monthly: balBefore.monthly, overdraftLimit: balBefore.overdraftLimit, usedThisPeriod: balBefore.usedThisPeriod, notified: balBefore.notified });
+    S.invalidateEntitlements(ws);
+  }
+});

@@ -95,6 +95,7 @@ export function normalizeStripeSubscription(o: any): RemoteSubscription | null {
     base,
     extraSeats,
     paymentMethod: pm ? { brand: String(pm.brand ?? ""), last4: String(pm.last4 ?? "") } : null,
+    cardFingerprint: pm && typeof pm.fingerprint === "string" && pm.fingerprint ? pm.fingerprint : null,
   };
 }
 

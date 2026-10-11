@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Check, ChevronsUpDown, Languages, LogOut, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, ChevronsUpDown, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { patch, post, setWorkspace, workspaceId } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
@@ -61,6 +61,25 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
   const user = data.user;
   const [account, setAccount] = useState(false);
   const [creating, setCreating] = useState(false);
+  // 邮件里的「在 Kumi 里关闭邮件」链到 #/?account=mail：打开账户菜单，开关就在里面（本体 P1 N5）
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (/[?&]account=mail\b/.test(location.hash)) setOpen(true);
+  }, []);
+  const [ruleMailBusy, setRuleMailBusy] = useState(false);
+  /** 自动规则的提醒同时发邮件（每天一封）：存在自己在这个工作空间的成员关系上 */
+  const toggleRuleMail = async () => {
+    if (ruleMailBusy || data.ruleMail === undefined) return;
+    setRuleMailBusy(true);
+    try {
+      await patch("/me/membership", { ruleMail: !data.ruleMail });
+      await refresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setRuleMailBusy(false);
+    }
+  };
 
   const signOut = async () => {
     try {
@@ -131,7 +150,7 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
         {compact ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -202,6 +221,23 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          {/* 只在配了邮件服务、且这个工作空间有通知别人的自动规则时出现（计划 §I.2） */}
+          {data.ruleMail !== undefined && (
+            <DropdownMenuItem
+              role="menuitemcheckbox"
+              aria-checked={data.ruleMail}
+              disabled={ruleMailBusy}
+              data-account-rule-mail
+              onSelect={(e) => {
+                e.preventDefault();
+                void toggleRuleMail();
+              }}
+            >
+              <Mail />
+              <span className="min-w-0 flex-1">{t("自动规则的提醒同时发邮件（每天一封）")}</span>
+              <Check aria-hidden className={cn("size-4 text-ink", data.ruleMail ? "visible" : "invisible")} />
+            </DropdownMenuItem>
+          )}
           {data.isPlatformAdmin && (
             <DropdownMenuItem onSelect={() => go({ name: "store" })}>
               <ShieldCheck />

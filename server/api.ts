@@ -681,7 +681,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         unreadNotifications: await unreadCount(ctx),
         // 未读会话数（最近一次运行在我上次打开之后才结束），侧栏「最近」的提示
         unreadSessions: await unreadSessionCount(ctx),
+        // 账户菜单「自动规则的提醒同时发邮件」：配了邮件服务、且有通知别人的规则时才有（本体 P1 N5）
+        ...(await (await import("./ontology/rules.ts")).ruleMailSetting(ctx).then((v) => (v === null ? {} : { ruleMail: v }))),
       });
+    }
+    // 自己在这个工作空间的偏好：自动规则的每日汇总邮件开关（本体 P1 N5）
+    if (parts[0] === "me" && parts[1] === "membership" && parts.length === 2 && method === "PATCH") {
+      const b = parse(z.object({ ruleMail: z.boolean() }), await json(req, 1000));
+      return send(res, await (await import("./ontology/rules.ts")).setRuleMail(ctx, b.ruleMail));
     }
     if (parts[0] === "members") {
       requireOwner(ctx);
@@ -733,6 +740,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "DELETE" && parts[1] && parts.length === 2) {
         const transferTo = url.searchParams.get("transferTo") || null;
         const r = await removeMember(ctx, parts[1], transferTo);
+        // 本体（P1 N2）：负责人保留原值、显示「（已离开）」；自动规则那一半由登记的钩子做
+        await (await import("./ontology/owners.ts")).onMemberRemoved(ctx, parts[1]);
         await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys, archivedConversations: r.archivedConversations });
         return send(res, { ok: true, ...r });
       }

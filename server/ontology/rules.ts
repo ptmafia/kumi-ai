@@ -1035,3 +1035,27 @@ async function ensureDigestJob(workspaceId: string, now: number): Promise<void> 
     log.warn("建每日汇总邮件任务失败", { err: e });
   }
 }
+
+// ---------------------------------------------------------------- 账户菜单的邮件开关
+
+/**
+ * 账户菜单「自动规则的提醒同时发邮件（每天一封）」：部署配了邮件服务、且这个工作空间至少有一条通知别人的规则时才出现。
+ * 出现时返回这个人现在的开关（memberships.ruleMail），不出现返回 null。
+ */
+export async function ruleMailSetting(ctx: Context): Promise<boolean | null> {
+  if (ctx.apiKeyId || !ctx.userId) return null;
+  const { mailConfigured } = await import("../mail.ts");
+  if (!mailConfigured()) return null;
+  const rows = await repo(OntoRules).find({ where: { workspaceId: ctx.workspaceId, status: In(["active", "snoozed", "paused"]) }, select: { id: true, then: true, createdBy: true }, take: 500 });
+  const othersNotified = rows.some((r) => j<RuleThen[]>(r.then, []).some((t) => "notify" in t && t.notify.some((x) => x !== "creator" && x !== r.createdBy)));
+  if (!othersNotified) return null;
+  const m = await repo(Memberships).findOne({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId } });
+  return (m?.ruleMail ?? 1) !== 0;
+}
+
+/** PATCH /api/me/membership { ruleMail }：自己在这个工作空间收不收每日汇总邮件 */
+export async function setRuleMail(ctx: Context, on: boolean): Promise<{ ruleMail: boolean }> {
+  if (ctx.apiKeyId) fail(403, "这个接口只对登录用户开放");
+  await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId: ctx.userId }, { ruleMail: on ? 1 : 0 });
+  return { ruleMail: on };
+}

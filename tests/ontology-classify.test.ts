@@ -55,7 +55,11 @@ test("auto：说明 / 约束只改了触发词（P1 E3）；连带改了别的�
   assert.equal(classifyChange(g, pub, "core"), "auto", "加触发词");
   const withT = mut(pub, (d) => (d.guidance[0].triggers = ["日元"]));
   assert.equal(classifyChange(only(withT, mut(withT, (d) => (d.guidance[0].triggers = ["日元", "円"]))), withT, "core"), "auto", "改触发词");
-  assert.equal(classifyChange(only(withT, mut(withT, (d) => delete d.guidance[0].triggers)), withT, "core"), "auto", "去掉触发词");
+  // 收窄（Semantica 建议 4）：触发词去掉、换成少的 → review（问到原来的词不再提醒）
+  assert.equal(classifyChange(only(withT, mut(withT, (d) => delete d.guidance[0].triggers)), withT, "core"), "review", "去掉触发词");
+  const two = mut(pub, (d) => (d.guidance[0].triggers = ["日元", "円"]));
+  assert.equal(classifyChange(only(two, mut(two, (d) => (d.guidance[0].triggers = ["日元"]))), two, "core"), "review", "触发词收窄成真子集");
+  assert.equal(classifyChange(only(two, mut(two, (d) => (d.guidance[0].triggers = ["日元", "JPY"]))), two, "core"), "review", "换掉一个触发词");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => ((d.guidance[0].triggers = ["日元"]), (d.guidance[0].text = "改了")))), pub, "core"), "review", "连带改了正文");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.guidance[0].metric = "platform_roas"))), pub, "core"), "review", "改挂在哪里");
   const c = only(pub, mut(pub, (d) => (d.constraints[0].triggers = ["日期"])));
@@ -70,6 +74,25 @@ test("auto：单选属性加选项（只放宽）；去选项、改别的 review
   assert.equal(classifyChange(only(pub, mut(pub, (d) => d.types[0].properties[3].options!.pop())), pub, "core"), "review");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.types[0].properties[3].options!.push({ value: "x" }), (d.types[0].properties[3].required = true)))), pub, "core"), "review");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.types[0].properties[2].maxLength = 10))), pub, "core"), "review", "收紧");
+});
+
+test("收窄一律 review（Semantica 建议 4）：选项、关系端点、基数、同义词、触发词收成真子集，字段从有值改成空", () => {
+  const review = (label: string, b: OntologyDef, a: OntologyDef = pub) => {
+    const cs = diffDefs(a, b);
+    assert.ok(cs.length > 0, label);
+    for (const c of cs) assert.equal(classifyChange(c, a, "core"), "review", `${label}：${c.kind}/${c.op}`);
+  };
+  review("单选选项收窄", mut(pub, (d) => (d.types[0].properties[3].options = d.types[0].properties[3].options!.slice(0, 1))));
+  review("关系端点收窄（换成另一个类型）", mut(pub, (d) => (d.links[1].to = "ad_spend_daily")));
+  review("基数收窄（一对多 → 一对一）", mut(pub, (d) => (d.links[1].cardinality = "one_to_one")));
+  review("外键关系基数收窄", mut(pub, (d) => (d.links[0].cardinality = "one_to_one")));
+  review("同义词收窄", mut(pub, (d) => (d.types[0].synonyms = d.types[0].synonyms!.slice(0, 1))), mut(pub, (d) => d.types[0].synonyms!.push("广告计划")));
+  review("指标维度收窄", mut(pub, (d) => ((d.metrics[1] as MetricDef).dimensions = ["platform"])));
+  review("指标说明从有值改成空", mut(pub, (d) => ((d.metrics[0] as MetricDef).description = "")));
+  review("本体说明从有值改成空", mut(pub, (d) => (d.description = "")));
+  review("属性说明从有值改成空", mut(pub, (d) => (d.types[0].properties[2].description = "")), mut(pub, (d) => (d.types[0].properties[2].description = "活动名称")));
+  review("来源映射少了一个键", mut(pub, (d) => delete (d.types[0].sources![0].map as Record<string, unknown>).status));
+  review("约束只剩部分触发词", mut(pub, (d) => (d.constraints[0].triggers = ["日期"])), mut(pub, (d) => (d.constraints[0].triggers = ["日期", "结束"])));
 });
 
 test("auto：加外键关系且两端都已发布；人工关系、端点未发布 review", () => {

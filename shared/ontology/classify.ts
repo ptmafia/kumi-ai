@@ -1,8 +1,10 @@
 /**
  * 变更分类（计划 §A.7「classifyChange 规则」，设计 §3.7 / §3.8）：
  * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
- *   说明 / 约束只改了触发词（P1 E3）；
+ *   说明 / 约束只加了触发词（P1 E3）；
  *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
+ * - 收窄一律 review（Semantica 建议 4）：选项、关系端点、基数、同义词、触发词、来源映射收成旧集合的真子集，
+ *   以及字段从有值改成空——上面的 auto 规则都只认「旧的全在、只多不少」，其余改动落到 review。
  * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
  *   P0 里 owner 一律不能发布（同步与存储同意还没开放）；例外：所有者已同意保存的个人信息属性（上传导入的同意，
  *   onto_consents，计划 M2-10）不再归为 owner，按涉及个人信息归为 review。
@@ -175,12 +177,13 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
   }
 }
 
-/** 说明 / 约束只是触发词变了（其余字段都没变） */
+/** 说明 / 约束只是加了触发词（其余字段都没变；原有的触发词都还在——去掉、换掉、收窄要评审，Semantica 建议 4） */
 function onlyTriggersChanged(before: unknown, after: unknown): boolean {
   if (!before || !after || typeof before !== "object" || typeof after !== "object") return false;
   const { triggers: bt, ...br } = before as { triggers?: string[] };
   const { triggers: at, ...ar } = after as { triggers?: string[] };
-  return sameJson(br, ar) && !sameJson(bt ?? [], at ?? []);
+  const next = new Set(at ?? []);
+  return sameJson(br, ar) && !sameJson(bt ?? [], at ?? []) && (bt ?? []).every((x) => next.has(x));
 }
 
 /** 单选属性只是加了选项（其余都没变） */

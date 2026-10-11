@@ -93,6 +93,19 @@ export function _setCompleterForTests(f: typeof completerOverride): void {
 }
 const completerFor = (ctx: Context, j: JudgeConfig) => (completerOverride ? completerOverride(ctx, j) : providerCompleter(ctx, j.providerId, j.model));
 
+/**
+ * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：使用缺口的提议、改前改后的 A/B 裁判共用）。
+ * 工作空间没有可用的模型连接、或取补全失败时返回 null（调用方降级）。
+ */
+export async function judgeCompleter(ctx: Context): Promise<Completer | null> {
+  try {
+    const j = await resolveJudge({ ...ctx, trusted: true });
+    return await completerFor(ctx, j);
+  } catch {
+    return null;
+  }
+}
+
 // ---------------- 评估集 ----------------
 
 export const evalCaseSchema = z.object({

@@ -366,16 +366,23 @@ export const canNotifyOthers = (level: Level) => atLeast(level, "edit");
  * 建规则前的套餐检查（计费 B12）：条数到了套餐上限、或要请 Agent 分析而套餐不含 → 402 plan_required（前端弹统一的升级对话框）。
  * 确认卡点「允许执行」时（server/engine/approval.ts 的确认前检查）与 createRule 都调。
  */
-export async function requireRulePlan(ctx: Context, then: RuleThen[]): Promise<void> {
+export async function requireRulePlan(ctx: Context, then: RuleThen[], rt?: OntologyRuntime): Promise<void> {
   await requireEntitlement(ctx, "rules", () => ruleCount(ctx.workspaceId));
   if (hasAgent(then)) await requireEntitlement(ctx, "ruleAgent");
+  // 自动执行写回广告平台的动作（计费走查 B11）：套餐不含 writeActions 时建规则就拦——不让人以为建好了会自动改平台、
+  // 结果每次都只是准备动作。「准备动作」（要人点允许执行）照常能建，点的时候再弹升级对话框
+  if (rt && autoWritesPlatform(rt, then)) await requireEntitlement(ctx, "writeActions");
 }
+
+/** then 里有没有「自动执行」的集成动作（写回广告平台） */
+const autoWritesPlatform = (rt: OntologyRuntime, then: RuleThen[]): boolean =>
+  then.some((t) => "action" in t && t.mode === "auto" && [...rt.actions.values()].find((x) => x.name === t.action || x.name.endsWith(`.${t.action}`))?.kind === "integration");
 
 /** 建规则。权限见 checkRuleDraft；套餐见 requireRulePlan */
 export async function createRule(ctx: Context, ontologyRef: string, draft: RuleDraft, o: CreateRuleOptions = { mode: "tool" }): Promise<RuleRecord> {
   const now = o.now ?? schedulerNow();
   const v = await checkRuleDraft(ctx, ontologyRef, draft);
-  await requireRulePlan(ctx, v.then);
+  await requireRulePlan(ctx, v.then, v.rt);
   const { ontologyId, asset } = v;
   const tz = v.tz;
   const id = `rule_${randomUUID().replaceAll("-", "")}`;
@@ -427,6 +434,7 @@ export async function updateRule(ctx: Context, id: string, patch: RulePatch, o: 
   const v = await validateDraft(creatorCtx, rule.ontologyId, draft);
   // 套餐（计费 B12）：只拦新加的「请 Agent 分析」；降级前就有的照常能改别的
   if (hasAgent(v.then) && !hasAgent(rule.then)) await requireEntitlement(ctx, "ruleAgent");
+  if (autoWritesPlatform(v.rt, v.then) && !autoWritesPlatform(v.rt, rule.then)) await requireEntitlement(ctx, "writeActions");
   const whenChanged = JSON.stringify(v.when) !== JSON.stringify(rule.when);
   const set: Partial<OntoRuleRow> = {
     title: (patch.title?.trim() || rule.title).slice(0, 200),

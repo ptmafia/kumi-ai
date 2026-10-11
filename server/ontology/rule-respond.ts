@@ -766,6 +766,10 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
 
 setPreparedDecider(decidePrepared);
 
+/** 工具参数里的 then 中「自动执行」的动作名 */
+const autoActions = (then: unknown): string[] =>
+  Array.isArray(then) ? then.filter((x) => !!x && typeof x === "object" && "action" in x && (x as { mode?: string }).mode === "auto").map((x) => String((x as { action: unknown }).action)) : [];
+
 /** 工具参数里的 then 有没有「请 Agent 分析」（规范化之前：agent 或 ask 键） */
 const asksAgent = (then: unknown): boolean => Array.isArray(then) && then.some((x) => !!x && typeof x === "object" && ("agent" in x || "ask" in x));
 
@@ -779,6 +783,14 @@ export async function planGuard(ctx: Context, row: ActionRow, args: Record<strin
   const preview = json<{ data?: { ontologyAction?: { integration?: unknown } } } | null>(row.preview, null);
   if (preview?.data?.ontologyAction?.integration) await requireEntitlement(ctx, "writeActions");
   if (row.name === "create_rule") await requireRulePlan(ctx, asksAgent(args.then) ? [{ agent: "", ask: "" }] : []);
+  // 新建 / 改成「自动执行」写回广告平台的规则（B11）：套餐不含 writeActions 时点「允许执行」就弹升级对话框，不建一条只会准备动作的规则
+  if ((row.name === "create_rule" || row.name === "update_rule") && autoActions(args.then).length && !(await entitlements(ctx.workspaceId)).writeActions) {
+    const old = row.name === "update_rule" ? await repo(OntoRules).findOne({ where: { id: String(args.id ?? ""), workspaceId: ctx.workspaceId }, select: { id: true, then: true, ontologyId: true } }) : null;
+    const ontologyId = old?.ontologyId ?? /"ontologyId":"([^"]+)"/.exec(String(row.preview ?? ""))?.[1];
+    const rt = ontologyId ? await loadRuntime(asUser(ctx), { ids: [ontologyId] }).catch(() => null) : null;
+    const writes = (then: unknown) => autoActions(then).some((n) => [...(rt?.actions.values() ?? [])].find((x) => x.name === n || x.name.endsWith(`.${n}`))?.kind === "integration");
+    if (rt && writes(args.then) && !(old && writes(json(old.then, [])))) await requireEntitlement(ctx, "writeActions");
+  }
   if (row.name === "update_rule" && asksAgent(args.then)) {
     const old = await repo(OntoRules).findOne({ where: { id: String(args.id ?? ""), workspaceId: ctx.workspaceId }, select: { id: true, then: true } });
     if (!old || !asksAgent(json(old.then, []))) await requireEntitlement(ctx, "ruleAgent");

@@ -156,8 +156,13 @@ test("请 Agent 分析按套餐：免费版建规则 402；确认卡「允许执
   // 写回平台的确认卡（预览里有 integration）：writeActions
   const integrationRow = { ...row("onto_pause_campaign"), preview: JSON.stringify({ component: "diff", data: { ontologyAction: { name: "pause_campaign", integration: { platform: "meta" } } } }) };
   await assert.rejects(RR.planGuard(ctx, integrationRow, {}), is402("writeActions"));
+  // 建「自动执行」写回平台的规则（B11）：确认卡点「允许执行」就 402；准备动作照常
+  const ruleRow = { ...row("create_rule"), preview: JSON.stringify({ data: { ontologyId: coreId } }) };
+  await assert.rejects(RR.planGuard(ctx, ruleRow, { when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] }), is402("writeActions"));
+  await RR.planGuard(ctx, ruleRow, { when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
   await setPlan("internal");
   await RR.planGuard(ctx, integrationRow, {});
+  await RR.planGuard(ctx, ruleRow, { when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] });
   await clearRules();
 });
 
@@ -198,11 +203,19 @@ test("每天请 Agent 分析、检查几次按套餐；「内部」套餐与不�
   await setPlan("internal");
 });
 
-test("写回广告平台按套餐：免费版自动执行降级为准备动作并写原因；点「允许执行」402、确认还在、没调平台；升级后再点就执行", async () => {
+test("写回广告平台按套餐：免费版建自动执行规则即拦；降级前建好的自动执行降级为准备动作并写原因；点「允许执行」402、确认还在、没调平台；升级后再点就执行", async () => {
   await clearRules();
   reseed();
+  // 免费版建「自动执行写回平台」的规则：建的时候就拦（B11），准备动作照常能建
   await setPlan("free");
+  await assert.rejects(makeRule({ title: "自动暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] }), is402("writeActions"));
+  const prep = await makeRule({ title: "准备暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
+  await assert.rejects(R.updateRule(ctx, prep.id, { then: [{ action: "pause_campaign", mode: "auto" }] }), is402("writeActions"), "改成自动执行也拦");
+  await clearRules();
+  // 降级前建好的自动执行规则：照常检查，降级为准备动作并写原因
+  await setPlan("internal");
   const rule = await makeRule({ title: "自动暂停", when: WHERE, then: [{ action: "pause_campaign", mode: "auto" }] });
+  await setPlan("free");
   const r = await fire(rule.id, ["m1"]);
   assert.equal(posts().length, 0);
   assert.deepEqual(r.entries.map((e) => e.status), ["prepared"]);

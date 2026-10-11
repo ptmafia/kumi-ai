@@ -113,7 +113,7 @@ test("免费版已有 2 个应用：描述 / 从模板新做应用开工时就 4
 // ---------------------------------------------------------------- 1. 积分用完：只留提示条
 test("发送被积分拦下（sendBlocked）：撤掉乐观显示的提问，不出错误卡片、不再「正在思考」", async () => {
   const { initialLive, liveReducer } = await import("../src/features/conversation/runState.ts");
-  let s = liveReducer(initialLive, { type: "sending", input: "再看看小红书" });
+  let s = liveReducer(initialLive([], null), { type: "sending", input: "再看看小红书" });
   assert.equal(s.pendingUser, "再看看小红书");
   s = liveReducer(s, { type: "sendBlocked" });
   assert.equal(s.pendingUser, null);
@@ -122,7 +122,7 @@ test("发送被积分拦下（sendBlocked）：撤掉乐观显示的提问，不
   assert.equal(s.running, false);
   assert.equal(s.runStartedAt, null);
   // 别的发送失败照旧有错误卡片
-  const f = liveReducer(liveReducer(initialLive, { type: "sending", input: "x" }), { type: "sendFailed", input: "x", message: "网络不通" });
+  const f = liveReducer(liveReducer(initialLive([], null), { type: "sending", input: "x" }), { type: "sendFailed", input: "x", message: "网络不通" });
   assert.equal(f.error, "网络不通");
 });
 

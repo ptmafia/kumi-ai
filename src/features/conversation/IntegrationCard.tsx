@@ -47,8 +47,14 @@ function useLiveConnection(id: string): Connection | null {
   return live;
 }
 
+/** 打开集成详情：带上当前会话的地址，抽屉里能「回到对话」（走查 8） */
 const openIntegration = (id: string) =>
-  go({ name: "connections", tab: "integrations", id });
+  go({
+    name: "connections",
+    tab: "integrations",
+    id,
+    ...(location.hash.startsWith("#/") && !location.hash.startsWith("#/connections") ? { back: location.hash } : {}),
+  });
 
 export function IntegrationCard({
   integration,
@@ -131,7 +137,8 @@ export function IntegrationCard({
             {t("去连接")}
           </Button>
         )}
-        {canBind && !published && (
+        {/* 还没连接时不给「发布…」：先连接、试调用通过再发布（走查 8：未连接也能点发布） */}
+        {canBind && !published && status === "connected" && (
           <Button variant="ghost" size="sm" onClick={() => setPublishing(true)}>
             {t("发布…")}
           </Button>

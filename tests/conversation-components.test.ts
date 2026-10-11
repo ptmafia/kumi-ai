@@ -539,3 +539,9 @@ test("StepGroup（运行保护）：复用之前结果的步骤标「重复调�
   const open = renderToStaticMarkup(h(StepGroup, { steps: [step({ id: "b", reused: 1 })] as any, settled: false }));
   assert.match(open, /data-step-reused="1"[^>]*>重复调用，已复用结果/);
 });
+
+test("AssistantText：行内代码里的站内地址渲染成能点的链接（走查 8：助手把 #/connections/… 写成代码）", () => {
+  const html = renderToStaticMarkup(h(AssistantText, { markdown: "Meta：`#/connections/integrations?id=integration_1`，权限 `ads_read`", streaming: false, createdAt: 0, showTokens: false }));
+  assert.match(html, /<a href="#\/connections\/integrations\?id=integration_1"[^>]*data-in-app-link/);
+  assert.match(html, /<code>ads_read<\/code>/);
+});

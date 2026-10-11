@@ -47,3 +47,9 @@ test("会话里的集成卡片：草稿显示「草稿」并有「发布…」�
   assert.match(ready, /已发布/);
   assert.doesNotMatch(ready, /发布…/);
 });
+
+test("会话里的集成卡片：还没连接时不给「发布…」，主按钮是「去连接」（走查 8）", () => {
+  const html = renderToStaticMarkup(h(IntegrationCard, { integration: { id: "integration_1", name: "走查 8 · Meta", status: "draft", connected: false }, canBind: true }));
+  assert.match(html, /去连接/);
+  assert.doesNotMatch(html, /发布…/);
+});

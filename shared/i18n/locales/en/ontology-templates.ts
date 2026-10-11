@@ -189,13 +189,11 @@ const dict: Record<string, string> = {
   "报表时区与币种": "Reporting time zone and currency",
   "指标按这个时区切日期、按这个币种理解金额；之后在本体设置里能改。": "Metrics split days by this time zone and read amounts in this currency. You can change both later in ontology settings.",
   "起步时放进本体：{platforms}": "Will be added: {platforms}",
-  "先接入至少一个平台才能起步": "Connect at least one platform to start",
   "正在起步…": "Starting…",
   "用这个模板起步": "Start with this template",
   "template-status::已接通": "Connected",
   "template-status::没有集成": "No integration",
   "template-status::集成是草稿": "Integration is a draft",
-  "template-status::缺动作": "Actions missing",
   "template-status::未连接": "Not connected",
   "template-status::缺设置": "Settings missing",
   "template-status::已接通，还没放进本体": "Connected, not in the ontology yet",
@@ -206,6 +204,7 @@ const dict: Record<string, string> = {
   "把 {platform} 放进本体后可以回答": "Add {platform} to the ontology to answer",
   "发布 {platform} 的集成后可以回答": "Publish the {platform} integration to answer",
   "给 {platform} 的集成补上动作后可以回答": "Add actions to the {platform} integration to answer",
-  "接入 {platform} 后可以回答": "Connect {platform} to answer"
+  "接入 {platform} 后可以回答": "Connect {platform} to answer",
+  "template-status::接入不完整": "Setup incomplete"
 };
 export default dict;

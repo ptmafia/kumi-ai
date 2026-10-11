@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, FileJson, Rocket, ShoppingBag, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Building2, FileJson, MessagesSquare, Rocket, ShoppingBag, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Pick } from "@/components/Field";
 import { StatusPill } from "@/components/StatusPill";
@@ -9,11 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { joinList, locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { openScratchAssistant } from "./api";
+import { openOntologyAssistant, openScratchAssistant } from "./api";
 import { ImportDialog } from "./ImportDialog";
 import { NextButton } from "./ProblemNote";
 import { SettingPicker } from "./SettingPicker";
-import { applyTemplate, browserTimezone, canStart, guessCurrency, loadTemplates, platformRow, type ApplyResult, type SourceView, type TemplateId, type TemplatesOverview } from "./templateModel";
+import { applyTemplate, browserTimezone, canStart, connectFirstPrefill, guessCurrency, loadTemplates, platformRow, type ApplyResult, type SourceView, type TemplateId, type TemplatesOverview } from "./templateModel";
 import type { OntologyDetail } from "./types";
 
 const supported = (k: "timeZone" | "currency"): string[] => {
@@ -29,12 +29,15 @@ const ICON = { dtc: ShoppingBag, b2b: Building2 } as const;
 /**
  * 「用营销起步模板开始」（计划 M2-8，设计 §3.1）：一个对话框里完成起步。
  * 1. 选模板（DTC 电商 / B2B）；
- * 2. 逐个平台看接入情况（已接通 / 缺动作 / 没有集成 / 未连接 / 缺设置），旁边一步就能完成的按钮——用集成构建助手接入或补动作（带预填）、去连接；
+ * 2. 逐个平台看接入情况（已接通 / 接入不完整 / 没有集成 / 未连接 / 缺设置），旁边一步就能完成的按钮——用集成构建助手接入或补动作（带预填）、去连接；
  *    不另做集成流程。已接通平台要填的设置就地填：能从账号里选的（Meta 广告账户、Google Ads 客户账号）点选；
  * 3. 报表时区与币种（预填浏览器时区、按语言猜的币种）；
  * 4. 「用这个模板起步」：已就绪平台的映射包 + 模板进共享核心草稿（不发布），没接全也能起步，缺的部分之后在概览「数据接入」里补。
  * 从别的页面（集成构建助手、连接页）回来时，窗口回到前台就重新读接入情况。次要路径：导入定义（JSON）。
+ * 一个平台都没接时主按钮换成「交给构建助手帮我接数据」（不只是灰着）；「去连接 / 去检查集成」带上回来的地址，
+ * 集成详情顶上「回到本体」直接回到这个对话框（地址 #/ontology/core?start=1）。打开时焦点落在主按钮上（走查 8）。
  */
+const BACK_HERE = "#/ontology/core?start=1";
 export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; onStarted: (r: ApplyResult | { detail: OntologyDetail }) => void }) {
   const [data, setData] = useState<TemplatesOverview | null>(null);
   const [error, setError] = useState("");
@@ -73,6 +76,23 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
   const currencies = useMemo(() => optionsOf(supported("currency"), currency), [currency]);
   const startable = !!tpl && !!data && canStart(data.sources, tpl.platforms.map((p) => p.platform));
   const usable = rows.filter((r) => r.s.usable).map((r) => r.s.label);
+  /** 主按钮：读到接入情况后焦点落在它上面（不落在「导入定义」） */
+  const primary = useRef<HTMLButtonElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!data || focused.current) return;
+    focused.current = true;
+    requestAnimationFrame(() => primary.current?.focus());
+  }, [data]);
+  const leaves = rows.some(({ s }) => {
+    const n = platformRow(s, values).next;
+    return n?.kind === "connect" || n?.kind === "fix_integration";
+  });
+  const connectFirst = () => {
+    if (!tpl) return;
+    onClose();
+    void openOntologyAssistant(() => {}, connectFirstPrefill(tpl.title, rows.map((r) => r.s.label)));
+  };
 
   if (importing) return <ImportDialog ontologyRef="core" onClose={onClose} onImported={(d) => onStarted({ detail: d })} />;
 
@@ -94,7 +114,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent size="lg" data-ontology-template-dialog>
+      <DialogContent size="lg" data-ontology-template-dialog onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{t("用营销起步模板开始")}</DialogTitle>
           <DialogDescription>
@@ -155,6 +175,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
                     <PlatformRow key={p.platform} source={s} brings={p.brings} values={values} onValue={(k, v) => setValues((cur) => ({ ...cur, [k]: v }))} />
                   ))}
                 </ul>
+                {leaves && <p className="m-0 text-caption text-ink-3" data-ontology-template-back-hint>{t("去连接或检查集成后，在集成详情顶上点「回到本体」，就会回到这里接着起步。")}</p>}
               </section>
 
               <section className="flex flex-col gap-2">
@@ -176,7 +197,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
                 {t("导入定义")}
               </Button>
               <span className="min-w-0 text-caption text-ink-3" data-ontology-template-summary>
-                {!data ? null : startable ? t("起步时放进本体：{platforms}", { platforms: joinList(usable) }) : t("先接入至少一个平台才能起步")}
+                {!data ? null : startable ? t("起步时放进本体：{platforms}", { platforms: joinList(usable) }) : t("还没有接入平台：构建助手在对话里带你接上，再按模板起步")}
               </span>
             </>
           }
@@ -184,10 +205,17 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             {t("取消")}
           </Button>
-          <Button onClick={() => void start()} disabled={!startable || busy} data-ontology-template-start>
-            <Rocket />
-            {busy ? t("正在起步…") : t("用这个模板起步")}
-          </Button>
+          {!data || startable ? (
+            <Button ref={primary} onClick={() => void start()} disabled={!startable || busy} data-ontology-template-start>
+              <Rocket />
+              {busy ? t("正在起步…") : t("用这个模板起步")}
+            </Button>
+          ) : (
+            <Button ref={primary} onClick={connectFirst} data-ontology-template-connect-first>
+              <MessagesSquare />
+              {t("交给构建助手帮我接数据")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -208,7 +236,7 @@ function PlatformRow({ source: s, brings, values, onValue }: { source: SourceVie
         <StatusPill tone={row.tone} icon={null}>
           {row.label}
         </StatusPill>
-        {row.next && <NextButton next={row.next} def={null} core={null} />}
+        {row.next && <NextButton next={row.next} def={null} core={null} back={BACK_HERE} />}
       </div>
       {fields.map((f) => (
         <div key={f.key} className="flex flex-col gap-1 rounded-md bg-surface-2 p-2">

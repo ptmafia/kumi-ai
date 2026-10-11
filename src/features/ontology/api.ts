@@ -97,6 +97,8 @@ export const ontologyRefinePrompt = (name: string, id: string) => (id === "core"
  * 新建场景时带上场景名：助手先建场景，再往里长出类型。
  */
 export const scratchPrompt = (scenario?: string) => (scenario?.trim() ? t("新建场景「{name}」：我的场景没有合适的模板，带我从零搭建", { name: scenario.trim() }) : t("我的场景没有合适的模板，带我从零搭建本体"));
+/** 已经建好、还是空的场景：交给构建助手搭建它（没有合适的模板就从零搭建） */
+export const scenarioBuildPrompt = (name: string) => t("场景「{name}」还是空的，带我把它搭起来：有合适的模板就用模板，没有就从零搭建", { name });
 export const openScratchAssistant = (refresh: () => Promise<void> | void = () => {}, scenario?: string) => openOntologyAssistant(refresh, scratchPrompt(scenario));
 
 /**

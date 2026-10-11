@@ -11,7 +11,7 @@ import { askAgent, BusinessSummary } from "../BusinessSummary";
 import { BindAgentDialog } from "../BindAgentDialog";
 import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
-import { loadVersions, ontologyRefinePrompt, openOntologyAssistant } from "../api";
+import { loadVersions, ontologyRefinePrompt, openOntologyAssistant, scenarioBuildPrompt } from "../api";
 import { DraftDiff } from "../DraftDiff";
 import { DataAccessSection, useDataAccess } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
@@ -97,7 +97,7 @@ export function OverviewTab({
           <>
             {core
               ? t("共享核心放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。")
-              : t("导入一份场景定义：引用共享核心的类型，加上这个场景自己的对象、指标和动作。")}
+              : t("场景引用共享核心的类型，再加上自己的对象、指标和动作。可以让构建助手带你搭建，也可以用营销起步模板，或者导入一份定义。")}
             {!detail.canEdit && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
           </>
         }
@@ -109,10 +109,20 @@ export function OverviewTab({
                 {t("用营销起步模板开始")}
               </Button>
             ) : (
-              <Button onClick={onImport}>
-                <FileJson />
-                {t("导入定义")}
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2" data-ontology-scenario-empty-actions>
+                <Button onClick={() => void openOntologyAssistant(() => {}, scenarioBuildPrompt(detail.name))} data-ontology-scenario-build>
+                  <MessagesSquare />
+                  {t("让构建助手搭建")}
+                </Button>
+                <Button variant="secondary" onClick={onStart} data-ontology-scenario-template>
+                  <Sparkles />
+                  {t("用模板起步")}
+                </Button>
+                <Button variant="ghost" onClick={onImport}>
+                  <FileJson />
+                  {t("导入定义")}
+                </Button>
+              </div>
             )
           ) : undefined
         }

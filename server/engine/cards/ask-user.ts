@@ -338,9 +338,11 @@ export async function askHuman(tc: ToolContext, aid: string, toolCallId: string,
         if (!run || !stillWaiting()) return;
         const { notify } = await import("../../assets/notifications");
         if (!stillWaiting()) return;
-        await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation" } });
+        await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation", ref: aid } });
       },
     });
+    // 等回答的提醒处理过了（回答、跳过、超时）：标已读（走查 11 G7）
+    await import("../../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "question_pending", ref: aid }));
     if (outcome.kind === "timeout" || outcome.kind === "cancelled") {
       // 超时不是拒绝：落 expired，模型按假设继续
       const changed = await repo(Actions).update({ id: aid, status: "awaiting_input" }, { status: "expired", updatedAt: now() });

@@ -498,7 +498,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       if (!run || !stillWaiting()) return;
       const { notify } = await import("../assets/notifications");
       if (!stillWaiting()) return;
-      await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), tool: name, assetKind: "conversation" } });
+      await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), tool: name, assetKind: "conversation", ref: aid } });
     };
     // 跨实例落定：另一实例写库后本进程没人唤醒，轮询自己的 actions 行兜住（本进程 decideApproval 先改行再唤醒，
     // 轮询可能先一步看到 approved——settle 幂等，无害）
@@ -515,6 +515,9 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         return undefined;
       },
     });
+
+    // 等确认的提醒处理过了（确认、拒绝、超时、运行终止）：标已读（走查 11 G7）
+    await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid }));
 
     // 人做过决定（批准或拒绝）才算确认过这条中断记录；超时、运行终止的强制拒绝
     // 不算，下次同样的重调仍要问。

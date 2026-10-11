@@ -1,7 +1,7 @@
 // 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：有人分享给你、把资产转给你、离职交接给你、改了你的角色（K-15）。
 // 发通知永远不打断主操作（失败只记日志）。按工作空间隔离，游标分页，保留期清理见 server/engine/retention.ts。
 import { randomUUID } from "node:crypto";
-import { In, IsNull, LessThan } from "typeorm";
+import { In, IsNull, LessThan, Like } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, Memberships, Notifications, Users } from "../db/entities.ts";
 import { fail, now, type Context } from "../store";
@@ -22,6 +22,19 @@ export async function notify(n: { workspaceId: string; userId: string; actorId: 
     await repo(Notifications).insert({ id: `ntf_${randomUUID().replaceAll("-", "")}`, workspaceId: n.workspaceId, userId: n.userId, kind: n.kind, actorId: n.actorId, assetId: n.assetId, data: JSON.stringify(n.data ?? {}), createdAt: now(), readAt: null });
   } catch (e) {
     log.warn("通知写入失败", { kind: n.kind, err: e });
+  }
+}
+
+/**
+ * 等人处理的提醒（approval_pending / question_pending）处理过了就标已读（真实模型走查 11 G7：铃铛里已经确认 / 回答过的还是未读）。
+ * 提醒的 data.ref 是那次确认 / 提问的 action id；只标这一条，同一会话里别的还在等的不动。失败只记日志。
+ */
+export async function settlePendingNotice(n: { workspaceId: string; userId: string; kind: "approval_pending" | "question_pending"; ref: string }): Promise<void> {
+  if (!n.userId || !n.ref) return;
+  try {
+    await repo(Notifications).update({ workspaceId: n.workspaceId, userId: n.userId, kind: n.kind, readAt: IsNull(), data: Like(`%"ref":${JSON.stringify(n.ref)}%`) }, { readAt: now() });
+  } catch (e) {
+    log.warn("提醒标已读失败", { kind: n.kind, err: e });
   }
 }
 

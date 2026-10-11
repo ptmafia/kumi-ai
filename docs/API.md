@@ -320,7 +320,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
-| POST | /runs/:id/steer | `{ input, mode? }` 运行中插话；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`）；`{ input, source }` 应用工具界面发来的消息（固定排进 `nextRun`） |
+| POST | /runs/:id/steer | `{ input, mode?, attachments? }` 运行中插话（`attachments` 是输入框里传好的附件 id，随插话发出：附件块拼在插话正文后、插话成功后附件不再是待发送；只有附件时可以不带 `input`）；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`）；`{ input, source }` 应用工具界面发来的消息（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |
 | POST | /actions/:id/answer | `{ values, pending? }` 或 `{ skipped: true }` 回答 Agent 的提问（ask_user）。要能编辑这次运行所在的会话、只接受登录（API Key 不行）；按存下的表单校验，有错返回 400 `{ error, fields: { 字段: 说明 } }`；`pending` 是选了「先按推荐，之后再看」的字段（只认有推荐项的，值换成推荐值，模型拿到 `pending`，见 CARDS.md「选择题扩展」）；已经回答过或已过期 409；本进程有等待方就唤醒（`resumed: true`），否则驱动实例在轮询里拿到；审计 `question.answer`（值已脱敏） |
 | POST | /actions/:id/decision | `{ approved, reason?, args? }` 确认或拒绝一次工具调用；`args` 是修改后执行的参数（只在 `approved` 时有效，见下文「先预览后确认」）。要能编辑这次运行所在的会话。自动规则准备好的挂起确认（`detached`，P1 N6）没有运行在等：允许时由服务端以你的身份重新检查并执行一次（要能编辑这个本体，否则 403），返回 `{ ok, resumed: false, executed, status }`（`status`：done / unknown / failed / skipped / review / rejected）；过期 409「已过期，没有执行」 |
@@ -389,7 +389,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 - `reasoning_started`（`{}`）：模型开始推理（推理块开始）。`reasoning_finished`（`{ ms, totalMs }`）：推理结束——推理块结束或正文 / 工具调用开始，取先到的（OpenAI 兼容流要等整条消息流完才报推理块结束）；`ms` 是这一段的毫秒数，`totalMs` 是这次运行到目前的累计，运行收尾写进 `runs[].reasoningMs`。子 Agent 的推理只记在子运行上，不转发到顶层运行。
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限（`timeoutSeconds`：15 秒到 6 小时，默认 6 小时；`maxTurns`：1–200，默认 200）；`run_wait`（`{ waitedMs, waitingSince }`）在等待开始与结束时发给顶层运行：`waitingSince` 是正在等时开始等的时刻（没在等是 null），`waitedMs` 是已经结束的等待累计——前端「运行中 · N」等你时停住；等了 1 分钟还没处理，给发起人发站内通知。
 - `review_updated`（会话有运行在跑时推到那次运行）：`{ reviewId, stepId, responded, total, status }`，卡片下方的评审状态条据此重拉；会话空闲时前端每 30 秒拉一次 `GET /sessions/:id/reviews`。
-- `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）。
+- `input_required` 带 `actionId`、`toolCallId`、`name`、`agentId`、`title`、`description`、`form`、`submitLabel`、`allowSkip`（子 Agent 转发到顶层时 `name` 加子 Agent 前缀并带 `source`）；`input_answered` 带 `actionId`、`skipped`（超时时还有 `expired: true`）。等了 1 分钟没人回答，给发起人发站内通知（`question_pending`）；回答、跳过、超时后这条通知标为已读（等确认的 `approval_pending` 同样，确认、拒绝、超时后标已读；通知 `data.ref` 是那次的 action id，只标那一条）。
 - `context_compacted` 表示早前对话被压成摘要，带 `droppedMessages` 与 `summaryChars`；摘要生成不可用（演示模式或模型报错）时退回 `context_trimmed`，即真正丢弃。
 - `run_phase` 的 `phase` 为 `sandbox` 时表示正在等沙箱就绪，为 null 时结束等待；`run_notice` 是给用户看的一句提示（例如沙箱暂时不可用）。
 

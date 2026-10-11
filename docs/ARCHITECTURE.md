@@ -277,7 +277,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - 查询限制：`objects.ts` 的 `assertPiiQuery`（规则在 `shared/ontology/pii.ts` 的 `piiQueryProblem`，与实时查询同一条）——个人信息属性只能 `eq` / `in` / `empty` 筛选，不能排序、分组、求 sum / avg / min / max；实例接口、导出、`query_objects`、聚合、指标的已存扫描都经它。
 - 读出打码：`target.ts` 的 `recordOf`（实例接口、导出、Agent 工具都经它）把 `contact` / `personal` 属性打码，原值只在库里；版本记录不留原值；界面交回打码值当作没改。原值按明文存在 `value` 里（P0），加密 / 哈希见 LAUNCH-CHECKLIST。
 - Agent 工具 `server/ontology/import-tools.ts`（`compileOntologyImportTools`，绑定了本体或开了 `ontologyCreator` 的 Agent）：`list_import_files` / `preview_import` 只读，`import_objects` 要确认（确认卡可改对应关系；含个人信息时 `tc.forced` 必须人确认）。请用户上传用输入框的附件，选资产库里的表格用 `ask_user`。
-- 界面：实例页签与类型抽屉的「上传文件导入」（`ImportDataDialog.tsx`：选文件 / 资产库 → 对字段 + 预览 → 同意 → 结果；「让 Agent 帮我对字段」打开本体构建助手，文件留在首页附件里一起带过去）；概览「个人信息与同意」（`ConsentsPanel.tsx`：草稿里还没同意的个人信息类型、等你同意的导入、已同意的项与撤回）；发布检查里就地同意；导入后数据状态从「空」变成「有数据」（`ONTOLOGY_DATA_EVENT`）。
+- 界面：实例页签与类型抽屉的「上传文件导入」（`ImportDataDialog.tsx`：选文件 / 资产库 → 对字段 + 预览 → 同意 → 结果；「让 Agent 帮我对字段」打开本体构建助手，文件留在首页附件里一起带过去）；概览「个人信息与同意」（`ConsentsPanel.tsx`：草稿里还没同意的个人信息类型、等你同意的导入、已同意的项与撤回；只列当前本体的，场景另列它引用的核心类型的）；只有标成个人信息的属性才打码——看起来像个人信息、但对到的属性没标的列按原样保存、Agent 能看到原值，同意书与映射说明如实这么写（不写「只显示打码后的值」），场景引用核心类型时 `propose_type_from_data` 给出 `personalUnmarked` 与标个人信息的变更，构建助手先问用户（走查 11 S5）；发布检查里就地同意；导入后数据状态从「空」变成「有数据」（`ONTOLOGY_DATA_EVENT`）。
 
 **Agent 消费**（设计 §4；`server/ontology/tools.ts`、`summary.ts`）——「资产只通过 @ 给 Agent」原则的**唯一例外：本体可以直接绑定**：
 

@@ -37,7 +37,7 @@ import { keepScrollAfterPrepend } from "./history";
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
   const c = useConversation({ sessionId, data, refresh });
   // 积分用完（计费 B3，设计 3.5）：Agent 用 Kumi 模型时输入框上方一行提示
-  const creditsOut = useCreditsOut(data, c.agent, c.creditsRejected);
+  const creditsOut = useCreditsOut(data, c.agent, c.creditsRejected, c.live.running);
   useComposerPrefill(c.setDraft);
   // 评估这次回答 / 加入评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）
   const [evalTarget, setEvalTarget] = useState<{ runId: string; answer: string; mode: "evaluate" | "addToSet" } | null>(null);

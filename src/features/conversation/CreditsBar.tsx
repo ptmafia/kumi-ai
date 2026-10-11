@@ -11,9 +11,9 @@ export const CREDITS_OUT_TEXT = () => t("本月积分已用完，新的问题暂
 
 /**
  * 这个会话要不要显示「积分已用完」：Agent 用的是 Kumi 模型，并且 GET /api/billing/status 的 available ≤ 0（内部套餐是 null，不显示），
- * 或者刚才发送被 402 credits_exhausted 拒绝。自带 Key 的 Agent 不受积分影响，不显示。
+ * 或者刚才发送被 402 credits_exhausted 拒绝。自带 Key 的 Agent 不受积分影响，不显示。running 变了（运行结束）就重新查一次。
  */
-export function useCreditsOut(data: Bootstrap, agent: Resource<AgentConfig> | undefined, rejected: boolean): boolean {
+export function useCreditsOut(data: Bootstrap, agent: Resource<AgentConfig> | undefined, rejected: boolean, running = false): boolean {
   const provider = agent ? data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId) : undefined;
   const managed = isKumiProvider(provider);
   const [out, setOut] = useState(false);
@@ -26,7 +26,7 @@ export function useCreditsOut(data: Bootstrap, agent: Resource<AgentConfig> | un
     return () => {
       live = false;
     };
-  }, [managed, rejected]);
+  }, [managed, rejected, running]);
   return managed && (out || rejected);
 }
 

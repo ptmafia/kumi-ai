@@ -173,7 +173,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 4. **滚动更新**：一次替换一个实例。每个旧实例收到 `SIGTERM` 后：
    1. `/api/readyz` 立即 503，负载均衡摘掉它；新运行回 503 + `Retry-After`（前端 / 负载均衡换实例重试）；
    2. 等 `PRESTOP_DELAY_MS` 后停止接收新连接；已有连接上的请求照常处理，响应带 `Connection: close`；
-   3. **在途运行自然跑完**（最多 `DRAIN_TIMEOUT_MS`）：心跳照常，别的实例不会回收它们；审批可以在任何实例上做出；
+   3. **在途运行自然跑完**（最多 `DRAIN_TIMEOUT_MS`）：心跳照常，别的实例不会回收它们；审批可以在任何实例上做出。只在等人确认 / 回答的运行不等（人什么时候点没法预期）：剩下的全在等人时立即进入下一步，它们以「服务升级」原因中止、落成 `interrupted`，用户可点「继续」；
    4. 还没跑完的，以「服务升级」原因中止并落成 `interrupted`，用户在会话里点「继续」即可接着做；
    5. 通知打开着的事件流去别的实例续传，释放沙箱句柄（沙箱本身保留，下一次运行在任意实例上重连），刷完事件、关库、退出。
    - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。

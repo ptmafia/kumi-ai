@@ -347,9 +347,16 @@ try {
   }
 } finally {
   await browser?.close();
+  // 正常停机（SIGTERM）：会话里有等确认的运行也要在宽限期内退出（排空不等「只在等人」的运行），不强杀
+  const t0 = Date.now();
+  const exited = server.exitCode !== null ? Promise.resolve() : new Promise((r) => server.once("exit", r));
   server.kill();
-  // 会话里还有等确认的运行时服务会等排空：过一会儿强制结束
-  setTimeout(() => server.kill("SIGKILL"), 3000).unref();
+  const late = await Promise.race([exited.then(() => false), new Promise((r) => setTimeout(() => r(true), 30_000))]);
+  if (late) {
+    errors.push("服务收到 SIGTERM 后 30 秒还没退出（停机排空卡住）");
+    server.kill("SIGKILL"); // 只在已经判定失败时收尾，免得脚本挂住
+  }
+  else console.log(`服务已停机（${Date.now() - t0}ms）`);
   model.close();
 }
 writeFileSync(join(out, "result.json"), JSON.stringify({ shots, errors }, null, 2));
@@ -359,4 +366,3 @@ if (errors.length) {
   process.exit(1);
 }
 console.log("走查通过");
-process.exit(0);

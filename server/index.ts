@@ -224,6 +224,7 @@ const forced = new Promise<void>((r) => (forceNow = r));
  *   1. 标记 draining：readyz 503，负载均衡摘除本实例；新运行回 503（换实例重试）；
  *   2. 等 PRESTOP_DELAY_MS 让摘除生效，然后停止接收新连接（已有连接上的请求照常，响应带 Connection: close）；
  *   3. 第一阶段：在途运行自然跑完，最多 DRAIN_TIMEOUT_MS（心跳照常，别的实例不会回收；审批可在任何实例做出）；
+ *      只在等人确认 / 回答的运行不等，剩下的全在等人时立即进入第二阶段（finishHarnessRuns）；
  *   4. 第二阶段：剩下的以「服务升级」原因中止（落成 interrupted，前端可「继续」），最多等 SHUTDOWN_GRACE_MS；
  *   5. 通知打开着的事件流去别的实例续传；关 harness / 释放沙箱（各自限时）；刷完事件再关库；退出。
  * 整体有硬截止：超过就直接退出，不让编排系统 SIGKILL 时留下更糟的状态。再收到一次信号 = 跳过第一阶段。

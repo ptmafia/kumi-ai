@@ -7,7 +7,7 @@ import { appHistory, createReadiness, saveAsTemplate, startAppBuild } from "./cr
 import { dismissBuild, listBuilds } from "./builds";
 import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
-import { invokeCapability, isStreamingCapability } from "./capabilities";
+import { invokeCapability, isConfirmationRequired, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { sseHeartbeatMs } from "../run-follow";
@@ -200,9 +200,18 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     }
   }
   if (parts[2] === "invoke" && method === "POST") {
-    const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
+    // confirmed：Kumi 页面在使用者点了确认卡上的「允许执行」后才带（应用在另一个源的 iframe 里，经宿主转发时带不上它）
+    const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional(), confirmed: z.boolean().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
+    const token = limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined;
+    const opts = { confirmed: b.confirmed === true };
     if (!isStreamingCapability(b.capability)) {
-      h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined) });
+      try {
+        h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, token, opts) });
+      } catch (e) {
+        // 需要使用者确认：不是错误，返回 { confirm }（与界面 tools/call 的 status: "confirm" 同一流程），宿主弹确认卡后带 confirmed 再发
+        if (!isConfirmationRequired(e)) throw e;
+        h.send(res, { confirm: e.details.confirm });
+      }
       return true;
     }
     // 流式能力：第一次有片段（或结束）时才切成 SSE；在那之前的错误（未安装、缺权限……）照常以 JSON 错误返回
@@ -225,11 +234,14 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       if (!res.writableEnded && !res.destroyed) res.write(": ping\n\n");
     }, sseHeartbeatMs());
     try {
-      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined);
+      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, token, opts);
       write({ done: true, value });
       res.end();
     } catch (e) {
-      if (!res.headersSent) throw e;
+      if (!res.headersSent) {
+        if (isConfirmationRequired(e)) return (h.send(res, { confirm: e.details.confirm }), true);
+        throw e;
+      }
       const err = e as { status?: number; message?: string; code?: string };
       write({ error: { status: err.status ?? 500, message: err.message ?? String(e), ...(err.code ? { code: err.code } : {}) } });
       res.end();

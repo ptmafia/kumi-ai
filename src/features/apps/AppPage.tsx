@@ -110,6 +110,8 @@ export function AppPage({
               onChunk(chunk);
             },
             signal,
+            // 系统集成的写动作：与 tools/call 同一张确认卡，使用者允许后才执行
+            confirmTool,
           ),
         callTool: (name, args) => uiToolCall({ appRef }, name, args, confirmTool),
         openLink: async (link) => {

@@ -68,7 +68,8 @@ export const AppView = forwardRef<
         h.sendToolResult(L().details.result);
       },
     };
-    if (source.app) handlers.invoke = (capability, a, onChunk, signal) => invokeApp(source.app!.appRef, capability, a, onChunk, signal);
+    // 系统集成的写动作：与 tools/call 同一张确认卡，使用者允许后才执行
+    if (source.app) handlers.invoke = (capability, a, onChunk, signal) => invokeApp(source.app!.appRef, capability, a, onChunk, signal, L().confirmTool);
     const text = (p: { content: { type: string; text?: unknown }[] }) =>
       p.content
         .filter((c) => c.type === "text" && typeof c.text === "string")

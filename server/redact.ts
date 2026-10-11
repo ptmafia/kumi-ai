@@ -16,7 +16,7 @@
 // 与 server/runtime.ts 的 redactSecrets 的区别：那个用于错误文案，会截断到 1200
 // 字符；这里不截断、保持 JSON 形状、只替换字符串叶子、不原地修改输入（输入常常是
 // 模型那一侧正在用的内存消息对象）。
-import { repo, outsideTx } from "./db/data-source.ts";
+import { repo, outsideTx, afterTx } from "./db/data-source.ts";
 import { Workspaces } from "./db/entities.ts";
 
 export const REDACTED = "[已隐藏]";
@@ -388,8 +388,8 @@ export async function workspaceRedactor(workspaceId: string): Promise<Redactor> 
 
 /**
  * 密钥可能已变更：标记失效并在事务上下文之外后台重载。可以在事务体里调用（只做
- * fire-and-forget，不 await 任何数据库调用），但更推荐在事务提交之后调用——否则
- * 后台重载可能读到提交前的旧值（TTL 兜底会在 60 秒内纠正）。省略 workspaceId
+ * fire-and-forget，不 await 任何数据库调用）：这时重载推迟到事务落定之后（afterTx），
+ * 不会读到提交前的旧值。省略 workspaceId
  * 表示所有已缓存的工作区。
  */
 export function invalidateWorkspaceSecrets(workspaceId?: string): void {
@@ -398,13 +398,20 @@ export function invalidateWorkspaceSecrets(workspaceId?: string): void {
     const e = cache.get(id);
     if (!e) continue;
     e.stale = true;
-    outsideTx(() => {
-      reload(id).catch((err) =>
-        console.warn(
-          "[redact] 重载工作区密钥失败：" + (err instanceof Error ? err.message : String(err)),
-        ),
-      );
-    });
+    // 在事务体里失效时等事务落定再重载：否则 pg/mysql 的后台重载读到提交前的旧值，又把 stale 清掉，
+    // 新密钥要等 TTL（60 秒）才会被遮住
+    afterTx(() =>
+      outsideTx(() => {
+        // 事务进行中别处触发的重载可能已把 stale 清掉（读到的是旧值）：落定后再标一次，下一次 workspaceRedactor() 一定重读
+        const cur = cache.get(id);
+        if (cur) cur.stale = true;
+        reload(id).catch((err) =>
+          console.warn(
+            "[redact] 重载工作区密钥失败：" + (err instanceof Error ? err.message : String(err)),
+          ),
+        );
+      }),
+    );
   }
 }
 

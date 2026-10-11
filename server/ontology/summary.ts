@@ -116,6 +116,8 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
     msg("类型的属性、指标的完整口径、约束用 describe_ontology 查。"),
     ...(rt.segments?.size ? [msg("用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。")] : []),
+    // 负责人（P1 N2）：有类型配了负责人时才写
+    ...([...rt.types.values()].some((t) => t.owner) ? [msg("用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。")] : []),
   ].map((r) => `- ${tr(r)}`);
 
   const attrs = [rt.core ? `core="v${rt.core.v}"` : "", rt.scenarios.length ? `scenarios="${rt.scenarios.map((s) => `${s.slug}@${s.v}`).join(",")}"` : ""].filter(Boolean).join(" ");

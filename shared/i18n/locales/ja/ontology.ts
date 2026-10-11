@@ -2302,5 +2302,6 @@ const dict: Record<string, string> = {
   "这个人不是工作空间的成员": "この人はワークスペースのメンバーではありません",
   "找不到成员「{user}」": "メンバー「{user}」が見つかりません",
   "跟着所属的对象": "所属先に従う",
+  "用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。": "ユーザーが「自分の担当」と言ったら、query_objects の where に { \"owner\": \"me\" } と書きます。ほかの人の担当はその人の名前を書きます。結果の ownerName が担当者です。",
 };
 export default dict;

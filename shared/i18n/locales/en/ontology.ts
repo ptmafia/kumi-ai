@@ -2302,5 +2302,6 @@ const dict: Record<string, string> = {
   "这个人不是工作空间的成员": "This person isn't a member of the workspace",
   "找不到成员「{user}」": "Can't find the member \"{user}\"",
   "跟着所属的对象": "follows what it belongs to",
+  "用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。": "When the user says \"mine\" or \"ones I own\", set query_objects' where to { \"owner\": \"me\" }; for someone else's, use their name. ownerName in the results is the owner.",
 };
 export default dict;

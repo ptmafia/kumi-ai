@@ -32,9 +32,23 @@ export function titleIndex(...defs: (OntologyDef | null | undefined)[]): Map<str
 const LISTS = new Set(["types", "links", "measures", "metrics", "constraints", "actions", "guidance", "groupingRules"]);
 const KEYS = ["name", "type", "a", "b", "base", "dim", "measure", "metric", "from", "to"];
 
+/**
+ * 拆问题路径：「types.<类型>.properties.<属性>」。场景里的名字本身带点（member_points.member），不能按点切
+ * （走查 10：个人信息同意按钮拿到「member_points」，同意接口 400、界面露标识名）。
+ */
+export function splitIssuePath(path: string): { head: string; entity: string; sub?: string; prop?: string } {
+  const dot = path.indexOf(".");
+  if (dot < 0) return { head: path, entity: "" };
+  const head = path.slice(0, dot);
+  const rest = path.slice(dot + 1);
+  const m = /^(.+?)\.(properties|sources|dimensions|parameters|numerator|denominator|measure|check|on|from|to|expr|filter|keys)(?:\.([^.]+))?(?:\..*)?$/.exec(rest);
+  if (m) return { head, entity: m[1], sub: m[2], ...(m[3] !== undefined ? { prop: m[3] } : {}) };
+  return { head, entity: rest };
+}
+
 /** 一条问题的参数换成标题 */
 export function titledIssue(i: Issue, idx: Map<string, string>): Issue {
-  const [head, entity, sub, prop] = i.path.split(".");
+  const { head, entity, sub, prop } = splitIssuePath(i.path);
   if (!LISTS.has(head) || !i.params) return i;
   const params = { ...i.params };
   let changed = false;

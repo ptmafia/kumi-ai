@@ -23,7 +23,8 @@ import type { ImportFileRef } from "../../shared/ontology/import.ts";
 import { repo } from "../db/data-source.ts";
 import { OntoObjects } from "../db/entities.ts";
 import { runOf } from "../engine/run-context";
-import { getOntology, ontologyData, publishedOf } from "./defs.ts";
+import { coreRow, getOntology, ontologyData, publishedOf } from "./defs.ts";
+import { coreTwinOf } from "../../shared/ontology/scope.ts";
 import { readImportFile } from "./import.ts";
 import { sampleSource } from "./build/sample.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
@@ -158,6 +159,7 @@ const proposeParams = Type.Object({
   allowFewRows: Type.Optional(Type.Boolean({ description: "表格不到 3 行时默认不单独建类型；用户确认要单独建时传 true" })),
   ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心。来自集成的类型只能放进共享核心" })),
   intoCore: Type.Optional(Type.Boolean({ description: "共享核心里已经有别的业务时，用户明确说要放进共享核心才传 true；新业务应该先 create_scenario" })),
+  separate: Type.Optional(Type.Boolean({ description: "场景里：共享核心已有同一类数据时默认改为引用核心类型；用户明确要在场景里另建一份、和核心分开时才传 true" })),
 });
 
 // ---------------------------------------------------------------- 编译
@@ -228,6 +230,33 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
         );
     }
     const sheet = p.sheet ?? f.sheet;
+    // 场景里：共享核心已经有这一类数据（同名、同标题，或主键和属性大半相同）→ 不再建一份，改为引用核心类型、数据直接导进核心类型（走查 10 严重 4）
+    if (data.layer === "scenario" && !p.separate) {
+      const core = await coreRow(t.ctx);
+      const coreDef = core && !core.deletedAt ? await publishedOf(core.id) : null;
+      const twin = coreTwinOf(coreDef, g.type);
+      if (twin) {
+        const used = (draft.uses ?? []).includes(twin.name);
+        return {
+          useCore: {
+            type: twin.name,
+            title: twin.title || twin.name,
+            primaryKey: twin.primaryKey,
+            properties: twin.properties.filter((x) => !x.retired).map((x) => `${x.name}（${x.title || x.name}）`),
+            alreadyUsed: used,
+            importArgs: { file: p.file, type: twin.name, ...(sheet ? { sheet } : {}) },
+          },
+          file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
+          ontology: { id: a.id, name: a.name, layer: "scenario" },
+          changes: used ? [] : [{ op: "add", kind: "uses", name: twin.name }],
+          next: zh(
+            "共享核心里已经有「{title}」（{name}）：场景里不要再建一份（数据会分成两份、指标对不上）。{uses}这份表的数据直接导进核心类型：preview_import（参数用 useCore.importArgs，会给出列和属性的对应）→ import_objects。" +
+              "指标的度量 on 写 \"{name}\"；核心里已经有的指标场景能直接用。告诉用户：用的是共享核心的「{title}」。用户明确要另建一份时，再带 separate: true 调一次。",
+            { title: twin.title || twin.name, name: twin.name, uses: used ? "这个场景已经引用了它。" : zh("先把 changes（引用核心类型 {name}）交给 save_ontology（target: \"{id}\"）。", { name: twin.name, id: a.id }) },
+          ),
+        };
+      }
+    }
     if (g.tooFew)
       return resultOf(g, say, {
         file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
@@ -249,7 +278,9 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
           "{period}{pii}发布后（发布由用户在本体页点）get_ontology 的 pendingImports 会给出导入参数：用原来的文件 preview_import → import_objects，不用让用户重新上传。",
         {
           target: data.layer === "scenario" ? `（target: "${a.id}"）` : "",
-          period: g.period
+          period: g.period?.dated
+            ? zh("「{columns}」是某一个周期的数，每行的日期是「{date}」：这一列是哪个周期的数（「{date}」所在的那一{grain}，还是上传时的那一{grain}）要先用选择题问用户（题上写 \"x-kumi-kind\": \"structure\"，不要求数字），不要直接改名去掉「本周」；问完把周期写进标题或说明。", { columns: g.period.columns.join("」「"), date: g.period.dated, grain: g.period.grain === "week" ? "周" : g.period.grain === "month" ? "月" : "天" })
+            : g.period
             ? zh("「{columns}」是某一个周期的数，表里没有日期：不要直接长成长期存在的东西（下次上传会覆盖）。先用选择题问用户要不要加一个「{grain}」日期（每次上传填这个周期第一天），要的话请用户在表里加上这一列再上传、重新长出。", { columns: g.period.columns.join("」「"), grain: g.period.grain === "week" ? "周" : g.period.grain === "month" ? "月" : "日" })
             : "",
           pii: g.properties.some((x) => x.pii) ? "这个类型有个人信息：保存后要工作空间所有者在本体页「待处理」里同意保存，才能发布。" : "",

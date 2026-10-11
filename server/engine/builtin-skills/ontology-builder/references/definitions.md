@@ -13,7 +13,9 @@
 - `property`：只写属性名（`"cost"`），不写成 `"collaboration.cost"`。`agg` 是 `count` 时可以不写。
 - `agg`：`sum` / `count` / `count_distinct` / `avg` / `min` / `max`。
 - `time`：按哪个日期属性切「上个月」；不写时用类型的时间属性。
-- `filter`（可选）：只算一部分，例如排除测试单 `"!(influencer_name in ['路人甲', '小白测试号'])"`。**排除哪些是业务决定，先用选择题问用户**，不要自己定。
+- `filter`（可选）：只算一部分，例如排除测试单 `"!(influencer_name in ['路人甲', '小白测试号'])"`、只算获得记录 `"kind == '获得'"`。**排除哪些、分母算哪些记录是业务决定，先用选择题问用户**，不要自己定。
+- 按人数算用 `count_distinct`（同一类型上按人去重）：`{ "on": "member_points.points_record", "agg": "count_distinct", "property": "member_no", "title": "会员人数" }`。分子、分母要在同一个类型上，跨类型（流水 ÷ 会员名单）暂时算不了。
+- 只能写上面这些字段（外加 `description`）；不认识的字段会被退回。
 
 ## 指标（kind: "metric"）
 
@@ -27,6 +29,16 @@
 
 - `type`：`simple`（写 `measure`）/ `ratio`（写 `numerator`、`denominator`）/ `derived`（写 `expr`，只引用指标名）。分子分母的度量要么草稿里已有，要么放进**同一批** changes。
 - `dimensions`：能按什么拆。本类型的属性名（`campaign`），或一跳关系那头的类型（`influencer`，按单个达人拆）和「类型.属性」（`influencer.platform`）。**有关系时把对方类型本身也加上**，否则答不了「哪个达人最贵」（漏了的话服务端会自动补上，确认卡上写「已自动加上按『达人』拆」，用户可以取消）。不拆写 `[]`。
+- 场景里的类型名带场景前缀（`member_points.member`），维度写全名、全名.属性（`member_points.member.level`）、短名（`member.level`）都认；退回时列出的「这个指标能用」原样写就能过。
+- `multiplier`（只用于 `ratio`）：结果再乘一个数。每千次阅读成本：
+
+```json
+{ "name": "cost_per_mille", "title": "每千次阅读成本", "description": "成本 ÷ 阅读数 × 1000，回答「每一千次阅读花多少钱」。",
+  "type": "ratio", "numerator": "cost_total", "denominator": "reads_total", "multiplier": 1000,
+  "dimensions": ["channel"], "perspective": "ours", "format": "currency" }
+```
+
+  不要写 `scale`、`factor` 这类字段（会被退回）；度量本身不能乘。
 - `timezone` / `currency` 不写时按本体设置补上。
 
 ## 约束（kind: "constraint"）

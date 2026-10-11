@@ -29,6 +29,17 @@ onRunFinished((e) => {
 export const markChangesCardShown = (runId: string) => {
   if (runId) changesShown.add(runId);
 };
+/**
+ * 只拦「把变更再做成采纳 / 忽略清单」的卡片：带要勾选 / 回复的按钮，或标题、条目在说变更。
+ * 检查结果（run_ontology_checks 的 card）这类只读的清单照常放行（真实模型走查 10：检查结果被误拦）。
+ */
+export function looksLikeChangeList(spec: { title?: string; actions?: { kind?: string; requires?: string }[]; data?: unknown }): boolean {
+  if ((spec.actions ?? []).some((a) => a.requires === "selection" || a.kind === "reply" || a.kind === "save")) return true;
+  const items = ((spec.data as { items?: { text?: string }[] } | undefined)?.items ?? []).map((i) => i.text ?? "");
+  // i18n-ignore：按模型写的标题认卡片用途
+  const CHANGE = /变更|改动|采纳|忽略|要不要改|change|adopt|ignore|変更|採用/i;
+  return CHANGE.test(spec.title ?? "") || (items.length > 0 && items.filter((x) => CHANGE.test(x)).length * 2 >= items.length);
+}
 export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户看过了（可以逐条看、发起评审）：不要再用 show_card 把这些变更做成「采纳 / 忽略」清单，用一两句话说明就行。";
 
 const params = Type.Object({
@@ -93,7 +104,7 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       const parsed = parseCardSpec(raw);
       if (!parsed.ok) throw new Error(`卡片参数不对：${parsed.error}`);
       // i18n-ignore：给模型看的工具错误
-      if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId)) throw new Error(DUPLICATE_CHANGES_CARD);
+      if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId) && looksLikeChangeList(parsed.spec)) throw new Error(DUPLICATE_CHANGES_CARD);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);

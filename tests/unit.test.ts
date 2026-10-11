@@ -4,7 +4,16 @@ import { setupTestDb, teardownTestDb, findRow } from "./helpers/db.ts";
 
 await setupTestDb("unit");
 after(async () => { await teardownTestDb(); });
+// 全部模块在登记第一个用例之前导入：用例登记之间夹着 await 时，前面登记的同步用例跑完、根上的 after（关库）
+// 会先执行，后面才登记的 OAuth 用例就碰到「数据库尚未初始化」（合并本体 P1 后 import 变慢暴露出来）
+const { rememberPendingAuth, takePendingAuth, pendingAuthCount } = await import("../server/oauth");
 const { packMemories } = await import("../server/runtime");
+const { modelFor } = await import("../server/runtime");
+const { checkRateLimit, resetRateLimits, RATE_LIMIT_PER_MINUTE } = await import("../server/auth");
+const { checkLineage, MAX_AGENT_DEPTH } = await import("../server/runtime");
+const { streamOptionsFor } = await import("../server/runtime");
+const { findCompactionCut, compactionSettingsFor } = await import("../server/runtime");
+const { searchMemories } = await import("../server/runtime");
 
 const memory = (name: string, size: number) => ({
   name,
@@ -45,7 +54,6 @@ test("packMemories 单条就超预算时仍保留它，避免记忆段整体消�
   assert.equal(packed.omitted, 0);
 });
 
-const { modelFor } = await import("../server/runtime");
 const providerResource = (data: any) =>
   ({ id: "prov_1", kind: "provider", name: "p", data }) as any;
 
@@ -83,9 +91,6 @@ test("modelFor 在未配置单价时回落为 0，不会产生 NaN", () => {
   assert.equal(m.cost.output, 0);
 });
 
-const { checkRateLimit, resetRateLimits, RATE_LIMIT_PER_MINUTE } = await import(
-  "../server/auth"
-);
 
 test("checkRateLimit 在配额内放行，超出后拒绝", () => {
   resetRateLimits();
@@ -101,7 +106,6 @@ test("checkRateLimit 的配额按 key 独立计算", () => {
   assert.equal(checkRateLimit("key_b"), true, "另一个 key 不受影响");
 });
 
-const { checkLineage, MAX_AGENT_DEPTH } = await import("../server/runtime");
 
 test("checkLineage 放行首次调用的新 Agent", () => {
   assert.equal(checkLineage(["agent_a"], "agent_b"), "");
@@ -122,7 +126,6 @@ test("checkLineage 在超过最大深度时拦截", () => {
   );
 });
 
-const { streamOptionsFor } = await import("../server/runtime");
 
 test("streamOptionsFor 默认开启短期 prompt cache 并允许重试", () => {
   const o = streamOptionsFor(
@@ -170,9 +173,6 @@ test("streamOptionsFor 对缺省配置给出安全默认值", () => {
   assert.equal(o.maxRetries, 2);
 });
 
-const { findCompactionCut, compactionSettingsFor } = await import(
-  "../server/runtime"
-);
 const msg = (role: string, text: string) =>
   ({ role, content: text, timestamp: Date.now() }) as any;
 
@@ -209,7 +209,6 @@ test("compactionSettingsFor 依据模型输出预算调整保留窗口", () => {
   assert.equal(small.enabled, true);
 });
 
-const { searchMemories } = await import("../server/runtime");
 const mem = (name: string, content: string) => ({ name, data: { content } });
 const LPO = mem(
   "用户分析偏好：聚焦LPO",
@@ -252,9 +251,6 @@ test("searchMemories 忽略大小写并裁剪到上限", () => {
   assert.equal(searchMemories(many, "PREDICT 预算", 12).length, 12);
 });
 
-const { rememberPendingAuth, takePendingAuth, pendingAuthCount } = await import(
-  "../server/oauth"
-);
 
 test("OAuth state 落库，进程重启后回调仍能兑换", async () => {
   const state = "state-" + Math.random().toString(36).slice(2);

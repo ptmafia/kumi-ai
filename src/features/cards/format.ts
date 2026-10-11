@@ -46,7 +46,12 @@ export function columnDigits(values: unknown[], type: string, unit?: string): nu
     if (pct.every((p) => Math.abs(p - Math.round(p)) < 1e-9)) return 0;
     return pct.some((p) => p !== 0 && Math.abs(p) < 1) ? 2 : 1;
   }
-  if (type === "currency" || currencyOf(unit)) return nums.every((v) => Number.isInteger(v) || Math.abs(v) >= 1000) ? 0 : 2;
+  if (type === "currency" || currencyOf(unit)) {
+    if (nums.every((v) => Number.isInteger(v) || Math.abs(v) >= 1000)) return 0;
+    // 不到 1 元的单价（每千次阅读成本 ¥0.104）：两位会丢掉和正文对不上的那一位，按需要最多 3 位（走查 10）
+    if (nums.some((v) => v !== 0 && Math.abs(v) < 1)) return Math.max(2, ...nums.map((v) => Math.min(3, (String(Math.round(v * 1000) / 1000).split(".")[1] ?? "").length)));
+    return 2;
+  }
   return Math.max(...nums.map(decimalsOf));
 }
 

@@ -20,8 +20,15 @@ export function ontologyLinks(o: { id: string; layer: "core" | "scenario" }): On
 }
 
 /** 收尾时给模型的话：把链接原样给用户，引导绑定 Agent（就地选择或新建），不要说「不能替你创建 Agent」 */
-export function wrapUpText(o: { id: string; layer: "core" | "scenario" }): string {
+export function wrapUpText(o: { id: string; layer: "core" | "scenario" }, s: { upToDate?: boolean } = {}): string {
   const l = ontologyLinks(o);
+  // 草稿和已发布的一样（只存了基准问题、导入了数据）：不叫用户去发布（走查 10：点发布报「没有要发布的改动」）
+  if (s.upToDate)
+    // i18n-ignore：给模型看的话
+    return zh(
+      "草稿和已发布的版本一样，没有要发布的改动：不要叫用户去发布（基准问题、导入的数据保存后就生效）。收尾时把这一行 Markdown 链接原样给用户（不要放进反引号）：[打开本体]({ontology}) · [绑定到 Agent]({bind})。请用户点「绑定到 Agent」——会就地弹出选择框，可以选已有的 Agent，也可以直接新建一个用这套本体回答的 Agent。不要说「我不能替你创建 Agent」，也不要只列手动步骤。",
+      l,
+    );
   // i18n-ignore：给模型看的话
   return zh(
     "收尾时把这一行 Markdown 链接原样给用户（不要放进反引号）：{markdown}。发布、通过待处理由用户点；发布后请用户点「绑定到 Agent」——会就地弹出选择框，可以选已有的 Agent，也可以直接新建一个用这套本体回答的 Agent。不要说「我不能替你创建 Agent」，也不要只列手动步骤。",

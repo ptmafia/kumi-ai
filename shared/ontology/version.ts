@@ -26,6 +26,8 @@ export function metricSignature(def: OntologyDef, name: string, seen: Set<string
     measure: measure(m.measure),
     numerator: measure(m.numerator),
     denominator: measure(m.denominator),
+    // 乘数变了口径就变了（没写时不进签名，旧指标的版本不动）
+    ...(m.multiplier ? { multiplier: m.multiplier } : {}),
     expr: m.expr,
     deps,
     attribution: m.attribution,

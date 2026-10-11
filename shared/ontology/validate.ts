@@ -12,6 +12,7 @@ import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName,
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
 import { AUTO_KEY, REVIEWER_ROLES, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 import { identifiersIn } from "./version.ts";
+import { coreMetricsInScope } from "./scope.ts";
 
 export const EXPR_MAX = 1000;
 export const GUIDANCE_MAX = 1000;
@@ -276,7 +277,9 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
    */
   function segmentWhere(g: NonNullable<OntologyDef["segments"]>[number], t: ObjectTypeDef, p0: string) {
     const ownMetrics = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
-    const coreMetricDefs = ((opts.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => layer === "scenario" && def.metrics.some((x) => isMetricReuse(x) && x.reuse === m.name));
+    // 场景里能用的核心指标：和运行时、可答性同一套范围（shared/ontology/scope.ts：显式复用的 + 度量全落在 uses 引用的核心类型上的）
+    const inScope = layer === "scenario" ? coreMetricsInScope(def, opts.core) : new Set<string>();
+    const coreMetricDefs = ((opts.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => inScope.has(m.name));
     const usable = [...ownMetrics, ...coreMetricDefs];
     const segNames = new Set((def.segments ?? []).map((x) => x.name));
     const refs = [...g.where.matchAll(/(?:metric|daysInRow)\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
@@ -371,6 +374,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (!validTimezone(m.timezone)) add("bad_timezone", `${p0}.timezone`, msg("指标「{name}」的时区「{tz}」不认识"), { name: m.name, tz: m.timezone });
     const need = m.type === "simple" ? (["measure"] as const) : m.type === "ratio" ? (["numerator", "denominator"] as const) : (["expr"] as const);
     for (const f of need) if (!m[f]) add("metric_field", p0, msg("指标「{name}」缺「{field}」"), { name: m.name, field: f });
+    if (m.multiplier !== undefined && (m.type !== "ratio" || !(typeof m.multiplier === "number" && Number.isFinite(m.multiplier) && m.multiplier > 0)))
+      add("multiplier", `${p0}.multiplier`, msg("指标「{name}」的乘数只能写在比例指标上，而且要是正数"), { name: m.name });
     for (const f of ["measure", "numerator", "denominator"] as const)
       if (m[f] && !resolveName(def, scope, m[f]!, "measure")) add("unknown_measure", `${p0}.${f}`, msg("找不到度量「{name}」"), { name: m[f]! });
     if (m.type !== "derived") {
@@ -443,16 +448,21 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     }
     return out;
   }
-  /** 维度：date、本类型的属性、两跳内的类型或关系名（可以再接「.属性」） */
+  /**
+   * 维度：date、本类型的属性、两跳内的类型或关系名（可以再接「.属性」）。
+   * 拆法和运行时 resolveDimension 一致：类型 / 关系名本身可能带场景前缀（member_points.member），先整体比，再按最后一个点拆出属性
+   * （真实模型走查 10 阻断 1：按第一个点拆，服务端自己补上的「member_points.member」永远对不上，助手退回 147 次）。
+   */
   function dimensionOk(t: ObjectTypeDef, dim: string): boolean {
     if (dim === "date" || hasProp(t, dim)) return true;
-    const dot = dim.indexOf(".");
-    const head = dot < 0 ? dim : dim.slice(0, dot);
-    const prop = dot < 0 ? null : dim.slice(dot + 1);
     const hop1 = neighbours(t);
     const reach = [...hop1, ...hop1.flatMap(([, n]) => neighbours(n))];
-    const hit = reach.find(([ln, n]) => ln === head || n.name === head || parseName(n.name).local === head);
-    return !!hit && (prop === null || hasProp(hit[1], prop));
+    const tries: [string, string | null][] = [[dim, null]];
+    const dot = dim.lastIndexOf(".");
+    if (dot > 0) tries.push([dim.slice(0, dot), dim.slice(dot + 1)]);
+    return tries.some(([head, prop]) =>
+      reach.some(([ln, n]) => (ln === head || parseName(ln).local === head || n.name === head || parseName(n.name).local === head) && (prop === null || hasProp(n, prop))),
+    );
   }
 
   function validateProperties(props: PropertyDef[], path: string) {

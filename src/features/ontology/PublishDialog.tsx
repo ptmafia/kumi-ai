@@ -88,7 +88,9 @@ export function PublishDialog({
   /** 只差改前改后还在比较：照常显示发布确认，发布按钮写「正在比较改前改后（约 N 分钟）」 */
   const pendingOnly = (check?.problems ?? []).length > 0 && (check?.problems ?? []).every((p) => p.code === "compare_pending") && !blocked;
   const problems = blocked ?? (pendingOnly ? [] : (check?.problems ?? []));
-  const canGo = !!check && check.ok && !blocked;
+  // 已发布、草稿和发布的一样：没有要发布的（基准问题、导入的数据保存后就生效，不用发布；走查 10：点了发布才报「没有要发布的改动」）
+  const upToDate = current.data.v > 0 && current.data.draftHash === current.data.publishedHash;
+  const canGo = !!check && check.ok && !blocked && !upToDate;
   const publish = async () => {
     if (!check || busy) return;
     setBusy(true);
@@ -116,9 +118,11 @@ export function PublishDialog({
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>{check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
+          <DialogTitle>{upToDate ? t("已经是最新版本") : check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
           <DialogDescription>
-            {problems.length
+            {upToDate
+              ? t("草稿和已发布的 v{v} 一样，没有要发布的改动。基准问题、导入的数据保存后就生效，不用发布。", { v: current.data.v })
+              : problems.length
               ? t("有 {n} 个问题要先解决。改好草稿后再发布。", { n: problems.length })
               : detail.data.layer === "core"
                 ? t("发布后，绑定了共享核心或引用它的场景的 Agent 立即用新的定义回答。")
@@ -158,7 +162,7 @@ export function PublishDialog({
                 </p>
               )}
               <CompareLine view={compare} />
-              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} hideSummary />
+              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} core={core} hideSummary />
               {bumps.length > 0 && (
                 <Block title={t("口径变化")}>
                   {bumps.map((b) => (
@@ -232,7 +236,7 @@ export function PublishDialog({
               {t("交给构建助手处理")}
             </Button>
           )}
-          {!problems.length && (
+          {!problems.length && !upToDate && (
             <Button disabled={!canGo || busy || pendingOnly} onClick={() => void publish()} data-ontology-publish-confirm>
               {pendingOnly ? <Spinner aria-hidden /> : <Rocket />}
               {busy ? t("发布中…") : pendingOnly ? t("正在比较改前改后（约 {n} 分钟）", { n: compare?.etaMinutes ?? 1 }) : t("发布")}

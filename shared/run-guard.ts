@@ -25,6 +25,8 @@ export const LOOP_STOP_REASON = "Agent 一直在重复同样的调用，已停�
 
 // 运行级提示（run_notice 的原文，简体中文落库，前端 serverText 翻译）
 export const NOTICE_REMIND = "已提醒收尾：Agent 在重复同样的调用";
+/** 同一个工具反复得到同样的错误（真实模型走查 10：一个校验错误退回 147 次） */
+export const NOTICE_REMIND_FAIL = "已提醒换个做法：Agent 反复遇到同一个错误";
 export const NOTICE_FINAL_LOOP = "已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具";
 export const NOTICE_FINAL_TURNS = "已达到最大轮数，最后一轮请 Agent 写出总结";
 export const NOTICE_FINAL_TIME = "已达到运行时间上限，最后一轮请 Agent 写出总结";
@@ -33,13 +35,14 @@ export const NOTICE_TOOL = "已提醒调用工具：Agent 说要出卡片或调�
 export const NOTICE_SWALLOWED = "已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字";
 
 /** runs.guard → 这次运行该有的提示（按发生顺序）；重新打开会话时据此补上（运行中的提示是事件流里来的） */
-export function guardNotices(guard: { reminded?: boolean; wrapUp?: string; askNudged?: boolean; toolNudged?: string } | null | undefined): string[] {
+export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean; wrapUp?: string; askNudged?: boolean; toolNudged?: string } | null | undefined): string[] {
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
   if (guard.toolNudged === "intent") out.push(NOTICE_TOOL);
   else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
+  if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
   else if (guard.wrapUp === "max_turns") out.push(NOTICE_FINAL_TURNS);
   else if (guard.wrapUp === "timeout") out.push(NOTICE_FINAL_TIME);
@@ -67,6 +70,20 @@ export const LOOP_REMINDERS: { remind: Texts; finalLimit: Texts; finalLoop: Text
     zh: "（提醒：你仍在重复同样的调用，这一轮不再提供工具。根据已有结果直接给出最终回答；如果缺信息，说明缺什么。如实说明实际执行了几次、复用了几次，不要把复用的结果算成新的执行。）",
     en: "(Reminder: you are still repeating the same calls, so no tools are available in this turn. Give your final answer from the results you already have; if information is missing, say what is missing. State honestly how many calls actually ran and how many reused an earlier result; do not count reused results as new runs.)",
     ja: "（リマインダー：まだ同じ呼び出しを繰り返しているため、このターンではツールを使えません。今ある結果をもとに最終回答をしてください。情報が足りない場合は、何が足りないかを書いてください。実際に実行したのが何回で、前の結果を再利用したのが何回かを正直に書き、再利用を新しい実行として数えないでください。）",
+  },
+};
+
+/** 同一个工具反复得到同样的错误时的提醒（提醒换做法 / 收尾轮），外形与上面相同 */
+export const FAIL_REMINDERS: { remind: Texts; final: Texts } = {
+  remind: {
+    zh: "（提醒：同一个工具已经连续几次得到同样的错误。不要再用同样的办法重试：照错误里的改法彻底换一种写法；改不了就停下，告诉用户卡在哪、需要用户做什么。）",
+    en: "(Reminder: the same tool has returned the same error several times in a row. Do not retry the same way: change your approach as the error describes; if you cannot, stop and tell the user where you are stuck and what you need from them.)",
+    ja: "（リマインダー：同じツールが同じエラーを何度も続けて返しています。同じやり方で再試行しないでください。エラーの直し方に従ってやり方を変えてください。直せない場合は止めて、どこで詰まっているか、ユーザーに何をしてほしいかを伝えてください。）",
+  },
+  final: {
+    zh: "（提醒：同一个错误还在重复，这一轮不再提供工具。告诉用户卡在哪（引用错误原因）、已经做成了什么、需要用户做什么；不要说已经完成。）",
+    en: "(Reminder: the same error keeps coming back, so no tools are available in this turn. Tell the user where you are stuck (quote the error), what you have done so far, and what you need from them; do not claim it is done.)",
+    ja: "（リマインダー：同じエラーが続いているため、このターンではツールを使えません。どこで詰まっているか（エラーの理由を引用）、ここまでにできたこと、ユーザーにしてほしいことを伝えてください。完了したとは書かないでください。）",
   },
 };
 

@@ -262,7 +262,7 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
 };
 
 /** 一条变更在列表里怎么写：对象用标题（定义里找得到时），属性写「类型 · 属性」 */
-export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null): string {
+export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): string {
   const typeTitle = (name: string | undefined) => {
     if (!name) return "";
     const ty = def?.types.find((x) => x.name === name) ?? before?.types.find((x) => x.name === name);
@@ -287,7 +287,8 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
     case "extension":
       return t("{type} 的扩展属性 {name}", { type: typeTitle(c.type), name: c.name });
     case "uses":
-      return t("引用核心类型 {name}", { name: c.name });
+      // 写核心类型的标题，不露标识名（走查 10：发布对话框写「引用核心类型 store / store_event」）
+      return t("引用核心类型 {name}", { name: core?.types.find((x) => x.name === c.name)?.title || typeTitle(c.name) });
     case "link": {
       const l = def?.links.find((x) => x.name === c.name) ?? before?.links.find((x) => x.name === c.name);
       return l ? `${typeTitle(l.from)} ${l.title} → ${typeTitle(l.to)}` : c.name;
@@ -320,13 +321,13 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
   }
 }
 
-export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null): { section: DiffSection; label: string; items: { id: string; mark: Mark; label: string }[] }[] {
+export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): { section: DiffSection; label: string; items: { id: string; mark: Mark; label: string }[] }[] {
   const order: DiffSection[] = ["types", "links", "metrics", "constraints", "actions", "other"];
   const by = new Map<DiffSection, { id: string; mark: Mark; label: string }[]>();
   for (const c of changes) {
     const s = SECTION_OF[c.kind] ?? "other";
     const list = by.get(s) ?? [];
-    list.push({ id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before) });
+    list.push({ id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before, core) });
     by.set(s, list);
   }
   return order.filter((s) => by.get(s)?.length).map((s) => ({ section: s, label: DIFF_SECTION_LABEL[s], items: by.get(s)! }));

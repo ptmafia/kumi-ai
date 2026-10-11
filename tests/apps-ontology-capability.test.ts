@@ -113,7 +113,9 @@ test("describe：只看声明并授权的本体（场景只带它用到的核心
   const promoApp = await appWith("onto-promo", { use: ["promo"] });
   await apps.install(owner, promoApp, {});
   const p: any = await call(owner, promoApp, "ontology.describe");
-  assert.deepEqual(p.metrics.map((m: any) => m.name).sort(), ["platform_roas", "spend"], "场景只复用了这两个核心指标");
+  // 场景看得到的核心指标和绑场景的 Agent 同一套范围（shared/ontology/scope.ts）：显式复用的 platform_roas、spend，
+  // 加上度量全落在场景引用的核心类型上的（走查 10 阻断 2）
+  assert.deepEqual(p.metrics.map((m: any) => m.name).sort(), ["net_sales", "orders", "platform_conversion_value", "platform_roas", "roas", "spend"], "场景复用的 + 引用的核心类型上的核心指标");
   assert.ok(!p.types.some((t: any) => t.name === "customer"), "场景没用到的核心类型看不到");
   assert.deepEqual(p.actions, []);
   // 带 type 看细节（与 Agent 的 describe_ontology 同一函数）

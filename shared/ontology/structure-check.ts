@@ -18,7 +18,7 @@ import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema,
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { lintDef } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
-import { findType, type NameScope } from "./names.ts";
+import { findType, parseName, type NameScope } from "./names.ts";
 import { isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
 import type { Issue } from "./issues.ts";
 
@@ -113,10 +113,24 @@ export function entityDimensions(def: OntologyDef, scope: NameScope, metric: Met
     const other = l.from === base.name && l.cardinality === "many_to_one" ? l.to : l.to === base.name && l.cardinality === "one_to_many" ? l.from : null;
     if (!other || other === base.name) continue;
     const t = findType(def, scope, other) ?? scope.core?.types.find((x) => x.name === other);
-    if (!t || t.kind !== "entity" || dims.has(t.name) || out.some((x) => x.name === t.name)) continue;
+    if (!t || t.kind !== "entity" || dims.has(t.name) || dims.has(parseName(t.name).local) || out.some((x) => x.name === t.name)) continue;
     out.push({ name: t.name, title: t.title || t.name });
   }
-  return out;
+  // 服务端自动补上的东西，绝不能被自己的校验退回（真实模型走查 10 阻断 1）：校验不认的不补
+  return out.filter((d) => dimensionAccepted(def, scope, metric, d.name));
+}
+
+/** 这个维度写进指标后，结构校验认不认（和发布检查同一套 validateDef） */
+export function dimensionAccepted(def: OntologyDef, scope: NameScope, metric: MetricDef, dim: string): boolean {
+  const probe: MetricDef = { ...metric, dimensions: [dim] };
+  const own = (def.metrics ?? []).some((m) => !isMetricReuse(m) && m.name === metric.name);
+  const metrics = own ? def.metrics.map((m) => (!isMetricReuse(m) && m.name === metric.name ? probe : m)) : [...(def.metrics ?? []), probe];
+  try {
+    const probeDef = { ...def, metrics };
+    return ![...validateDef(probeDef, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }), ...lintDef(probeDef)].some((i) => (i.code === "unknown_dimension" || i.code === "lint_unknown_dimension") && i.path === `metrics.${metric.name}.dimensions`);
+  } catch {
+    return false;
+  }
 }
 
 // ── 形状 ──
@@ -166,6 +180,7 @@ const HINT: Record<string, string> = {
   "metrics.timezone": "时区，用本体设置的时区，例如 \"Asia/Shanghai\"",
   "metrics.perspective": "\"ours\"（按我们自己的数据算）或 \"platform\"（平台自报的口径）",
   "metrics.format": "\"number\" / \"currency\"（再写 currency）/ \"percent\" / \"ratio\"",
+  "metrics.multiplier": "比例指标的结果再乘的数，正数，例如每千次阅读成本写 1000",
   "groupingRules.link": "用哪条人工关系：关系名",
   "groupingRules.target": "{ type: 归到哪个类型, key: 那条对象的主键值 }",
   "groupingRules.match": "{ property: 按哪个属性匹配, prefix / regex / where 之一 }",
@@ -178,6 +193,19 @@ const HINT: Record<string, string> = {
   "actions.op": "\"create\" / \"update\" / \"delete\" / \"link\" / \"unlink\"",
   "actions.parameters": "参数的 JSON Schema：{ \"type\": \"object\", \"properties\": { … } }",
 };
+
+/** 乘数类的字段名（模型常写的） */
+const SCALE_LIKE = /^(scale|factor|multiply|multiplier|times|per|unit_scale|scale_factor|coefficient)$/i;
+/** 指标 / 度量里不认识的字段：列出能写的字段；像乘数的给 multiplier 的写法 */
+function unknownFieldFix(list: "metrics" | "measures", extra: string[], known: Set<string>): string {
+  const allowed = [...known].filter((k) => !["version", "availability", "attribution"].includes(k)).join("、");
+  const scale = extra.some((k) => SCALE_LIKE.test(k) && k !== "multiplier") || (list === "measures" && extra.includes("multiplier"));
+  return (
+    (scale
+      ? "要把结果乘一个数（例如每千次阅读成本 = 成本 ÷ 阅读 × 1000），写在比例指标上：{ type: \"ratio\", numerator: 成本度量, denominator: 阅读度量, multiplier: 1000 }；度量本身不能乘。"
+      : "") + `去掉「${extra.join("」「")}」；${list === "metrics" ? "指标" : "度量"}能写的字段：${allowed}`
+  );
+}
 
 /** 约束只支持「写入时必须成立的条件」：拿它来排除数据的写法（type / condition / target / exclude…）直接拒绝 */
 const CONSTRAINT_FIX =
@@ -216,6 +244,11 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
       const extra = Object.keys(v).filter((k) => !known.has(k));
       if (e.list === "constraints" && extra.length) {
         out.push({ what, problem: `不支持「${extra.join("」「")}」`, fix: CONSTRAINT_FIX });
+        continue;
+      }
+      // 指标、度量里不认识的字段一律退回，不悄悄丢掉（真实模型走查 10 严重 1：scale: 1000 被丢掉，每千次成本差 1000 倍）
+      if ((e.list === "metrics" || e.list === "measures") && extra.length) {
+        out.push({ what, problem: `不支持「${extra.join("」「")}」（不认识的字段不会生效）`, fix: unknownFieldFix(e.list, extra, known) });
         continue;
       }
       // 恒真 / 恒假的检查（「true」「1 == 1」）什么也不检查（真实模型走查 9：check: "true" 也通过了校验）
@@ -313,6 +346,9 @@ export function dimensionsFor(def: OntologyDef, scope: NameScope, typeName: stri
   return [...new Set([...own, ...hop])];
 }
 
+/** 没有具体改法时的占位（退回文案里不写出来） */
+const GENERIC_FIX = "按这句改";
+
 function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
   const p = (i.params ?? {}) as Record<string, string>;
   const types = [...(def.types ?? []), ...(scope.layer === "scenario" ? (scope.core?.types ?? []).filter((t) => (def.uses ?? []).includes(t.name)) : [])];
@@ -325,7 +361,8 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     }
     case "unknown_measure":
     case "lint_unknown_measure":
-      return `写度量名（不是标题）；现有度量：${list((def.measures ?? []).map((m) => `${m.name}（${m.title}）`))}。还没有的度量放进同一批 changes 里一起提交（kind: "measure"）`;
+      // 场景里也列出引用的核心类型上的度量（场景能直接用，不用再建；走查 10：只列场景自己的，模型以为「还没有」反复重写）
+      return `写度量名（不是标题）；现有度量：${list([...(def.measures ?? []), ...(scope.layer === "scenario" ? (scope.core?.measures ?? []).filter((m) => (def.uses ?? []).includes(m.on)) : [])].map((m) => `${m.name}（${m.title}）`))}。还没有的度量放进同一批 changes 里一起提交（kind: "measure"）`;
     case "unknown_metric":
     case "lint_unknown_metric":
       return `写指标名；现有指标：${list((def.metrics ?? []).filter((m) => !isMetricReuse(m)).map((m) => (m as MetricDef).name))}`;
@@ -339,6 +376,8 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       const t = findType(def, scope, p.type);
       return t ? `「${p.type}」的属性有：${list((t.properties ?? []).map((x) => x.name), 30)}` : "写这个类型已有的属性名";
     }
+    case "multiplier":
+      return "multiplier 只写在 ratio 指标上，写正数（例如每千次写 1000）；simple / derived 指标不写它";
     case "metric_field":
       return p.field === "measure" ? "simple 指标写 measure: 度量名" : p.field === "expr" ? "derived 指标写 expr（只能引用指标名）" : "ratio 指标写 numerator 和 denominator（都是度量名）";
     case "title_missing":
@@ -364,7 +403,7 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     case "fk_required":
       return "foreignKey: { from: [本类型里存对方主键的属性], to: [对方的主键] }";
     default:
-      return "按这句改";
+      return GENERIC_FIX;
   }
 }
 
@@ -404,8 +443,21 @@ function pathLabel(path: string): string {
 /** 给模型的拒绝：逐条写问题和改法 */
 export function structureRefusalText(problems: StructureProblem[], filled: string[] = [], headText?: string): string {
   const head = headText ?? "这批变更还不能保存（和发布检查同一套结构校验，没写进草稿，也没给用户出确认卡）。按下面逐条改好，再用 save_ontology 整批重新提交：";
-  const lines = problems.slice(0, 20).map((p, i) => `${i + 1}. ${p.what}：${p.problem}。改法：${p.fix}`);
-  const more = problems.length > 20 ? [`……还有 ${problems.length - 20} 条，先改上面这些`] : [];
+  // 完全相同的一条只列一次；同样的改法只写一次（后面写「同第 N 条」）；没有具体改法的不写「改法」（真实模型走查 10：4 条「改法：按这句改」）
+  const seen = new Set<string>();
+  const uniq = problems.filter((p) => {
+    const k = `${p.what}\n${p.problem}\n${p.fix}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const firstFix = new Map<string, number>();
+  const lines = uniq.slice(0, 20).map((p, i) => {
+    const fix = !p.fix || p.fix === GENERIC_FIX ? "" : firstFix.has(p.fix) ? `。改法：同第 ${firstFix.get(p.fix)} 条` : `。改法：${p.fix}`;
+    if (p.fix && !firstFix.has(p.fix)) firstFix.set(p.fix, i + 1);
+    return `${i + 1}. ${p.what}：${p.problem}${fix}`;
+  });
+  const more = uniq.length > 20 ? [`……还有 ${uniq.length - 20} 条，先改上面这些`] : [];
   const note = filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [];
   return [head, ...lines, ...more, ...note].join("\n");
 }

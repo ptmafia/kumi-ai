@@ -11,11 +11,11 @@ import { msg } from "../../shared/i18n/index.ts";
 import { objectId, keyOf } from "../../shared/ontology/ids.ts";
 import { AUTO_KEY, type ObjectTypeDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { MASK, isPiiProperty, maskPii, piiQueryProblem, type PiiQuery } from "../../shared/ontology/pii.ts";
-import { whereConditions } from "../../shared/ontology/where.ts";
+import { WHERE_MAX_IN, whereConditions } from "../../shared/ontology/where.ts";
 import type { ExprRecord } from "../../shared/ontology/expr.ts";
 import { isSerializationFailure, isUniqueViolation, repo, tx } from "../db/data-source.ts";
 import { OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoViolations, type OntoExtensionRow, type OntoObjectRow } from "../db/entities.ts";
-import { aggregateRaw, countRaw, dialect, queryRaw, type AggregateInput, type QueryInput } from "../engine/tables/query.ts";
+import { aggregateRaw, countRaw, dialect, MAX_IN, queryRaw, type AggregateInput, type QueryInput } from "../engine/tables/query.ts";
 import { catalogOf, rulesFor, scenarioOf, type Catalog, type CatType, type InstanceRuntime } from "./catalog.ts";
 import { checkWrite, linksUsed, type CheckResult, type RuleHit } from "./constraints.ts";
 import { normalizeObject, objectSlots, valueHash, type SlotRow } from "./normalize.ts";
@@ -447,14 +447,29 @@ export function assertPiiQuery(rt: InstanceRuntime, type: string, q: PiiQuery, s
  * 负责人只看属性时编成 SQL（内连），要继承或按规则算时先在内存里算出对象 id 再筛。
  */
 export async function storedQuery<W>(ctx: Context, rt: InstanceRuntime, type: string, where: W, o: { scenario?: string | null; via?: string } = {}) {
-  const target = storedTarget(ctx, rt, type, o.scenario);
   const def = typeOrFail(catalogOf(rt), type).def;
   const scoped = scopedWhere(ctx, type, where, o.via ?? "stored");
-  const { where: rest, conds } = takeOwnerWhere(def, scoped, ctx.userId ?? "");
+  // _oid 的 in 列表超过查询引擎的上限（分群命中、外面按 id 筛）→ 改成内连 id 列表
+  const { where: w1, oids } = takeLongOidIn(scoped);
+  const base = storedTarget(ctx, rt, type, o.scenario);
+  const target = oids ? withOidFilter(base, oids, "oi") : base;
+  const { where: rest, conds } = takeOwnerWhere(def, w1, ctx.userId ?? "");
   if (!conds.length) return { target, where: rest as W };
   if (ownerPushable(def)) return { target: withOwnerFilter(target, def, conds), where: rest as W };
   const { ownedOids } = await import("./owners.ts");
   return { target: withOidFilter(target, await ownedOids(ctx, rt, type, conds)), where: rest as W };
+}
+
+/** where 顶层的 _oid: { in: [...] } 多于 MAX_IN 个时拆出来（分群最多 500 个），其余条件原样返回 */
+function takeLongOidIn(where: unknown): { where: unknown; oids: string[] | null } {
+  if (!where || typeof where !== "object" || Array.isArray(where)) return { where, oids: null };
+  const w = where as Record<string, unknown>;
+  const c = w._oid;
+  if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).length !== 1) return { where, oids: null };
+  const list = (c as Record<string, unknown>).in;
+  if (!Array.isArray(list) || list.length <= MAX_IN || list.length > WHERE_MAX_IN || !list.every((x) => typeof x === "string")) return { where, oids: null };
+  const { _oid: _x, ...rest } = w;
+  return { where: Object.keys(rest).length ? rest : undefined, oids: list as string[] };
 }
 
 /** 查询已存实例（where / sort / 游标同数据表）；给了场景时左连该场景的扩展 */

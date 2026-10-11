@@ -89,14 +89,14 @@ export function withOwnerFilter<R>(target: QueryTarget<R>, t: ObjectTypeDef, con
   };
 }
 
-/** 只留这些对象（负责人在内存里算出来的）；id 多于 MAX_IN 时也能用 */
-export function withOidFilter<R>(target: QueryTarget<R>, oids: string[]): QueryTarget<R> {
+/** 只留这些对象（负责人在内存里算出来的、分群命中的）；id 多于 MAX_IN 时也能用。同一查询叠两次时换 alias */
+export function withOidFilter<R>(target: QueryTarget<R>, oids: string[], alias = "ok"): QueryTarget<R> {
   return {
     ...target,
     joins: (s: Sql) => {
       const before = target.joins ? target.joins(s) + " " : "";
       const list = oids.length ? oids.map((x) => s.p(x)).join(", ") : s.p("\u0000none");
-      return `${before}INNER JOIN ${s.q("onto_objects")} ok ON ok.${s.q("id")} = r.${s.q("id")} AND ok.${s.q("workspaceId")} = r.${s.q("workspaceId")} AND ok.${s.q("id")} IN (${list})`;
+      return `${before}INNER JOIN ${s.q("onto_objects")} ${alias} ON ${alias}.${s.q("id")} = r.${s.q("id")} AND ${alias}.${s.q("workspaceId")} = r.${s.q("workspaceId")} AND ${alias}.${s.q("id")} IN (${list})`;
     },
   };
 }

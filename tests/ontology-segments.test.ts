@@ -44,6 +44,7 @@ const SEGMENTS: SegmentDef[] = [
   { name: "big_budget", title: "大预算营销活动", on: "marketing_initiative", where: "budget >= 4000" },
   { name: "empty_initiative", title: "还没有广告活动的营销活动", on: "marketing_initiative", where: "!exists(link.initiative_campaigns)" },
   { name: "attributed_high", title: "归因 ROAS 高的活动", on: "campaign", where: "metric('attributed_roas') > 1" },
+  { name: "mid_budget", title: "中等预算营销活动", on: "marketing_initiative", where: "budget >= 7000 && budget < 8500" },
 ];
 const coreId = await publishDtcCore(ctx, (d) => {
   // 带归因的指标暂不可算（P0：需要先同意存储数据），维度里有广告活动
@@ -180,11 +181,39 @@ test("确认卡（本体变更清单）：新增分群写「现在命中谁」�
   assert.ok(items.every((i: any) => i.kind === "segment" && i.classification === "auto" && i.autoApply && !i.mustReview), JSON.stringify(items));
 });
 
+test("人工维护类型的分群命中超过 100 个（查询引擎 in 上限）：实例列表、导出、query_objects、计数都能用", async () => {
+  const many = await loadRuntime(ctx, { ids: [coreId] });
+  for (let i = 0; i < 150; i++) await insertObject(ctx, many, "marketing_initiative", { code: `mid${i}`, name: `中批 ${i}`, budget: 8000 });
+  const r = await members("mid_budget");
+  assert.equal(r.count, 150);
+  assert.equal(r.oids.length, 150);
+  const { sha } = await import("../server/store.ts");
+  await insertRow("auth_sessions", { token: sha("tok_seg150"), userId, expiresAt: Date.now() + 3600_000 });
+  const call = async (path: string) => {
+    const res = await fetch(base + "/api" + path, { headers: { cookie: "kumi_session=tok_seg150", "x-workspace-id": ws, origin: base } });
+    return { status: res.status, text: await res.text() };
+  };
+  const list = await call(`/ontology/objects/marketing_initiative?segment=mid_budget&limit=200`);
+  assert.equal(list.status, 200, list.text);
+  assert.equal(JSON.parse(list.text).rows.length, 150);
+  // 分群和别的条件一起用
+  const narrowed = await call(`/ontology/objects/marketing_initiative?segment=mid_budget&limit=200&where=${encodeURIComponent(JSON.stringify({ code: { ne: "mid0" } }))}`);
+  assert.equal(narrowed.status, 200, narrowed.text);
+  assert.equal(JSON.parse(narrowed.text).rows.length, 149);
+  const csv = await call(`/ontology/objects/marketing_initiative/export.csv?segment=mid_budget`);
+  assert.equal(csv.status, 200, csv.text);
+  assert.equal(csv.text.trim().split("\n").length, 151);
+  const { queryObjectsTool } = await import("../server/ontology/tools.ts");
+  const out: any = await queryObjectsTool(ctx, many, { type: "marketing_initiative", segment: "mid_budget", select: ["code"], limit: 200 } as never);
+  assert.equal(out.total, 150, JSON.stringify(out).slice(0, 400));
+  assert.equal(out.rows.length, 150);
+});
+
 test("500 上限：命中超过 500 个时只返回 500 个，truncated", async () => {
   const many = await loadRuntime(ctx, { ids: [coreId] });
   for (let i = 0; i < 501; i++) await insertObject(ctx, many, "marketing_initiative", { code: `bulk${i}`, name: `批量 ${i}`, budget: 9000 });
   const r = await members("big_budget");
-  assert.equal(r.count, 502);
+  assert.equal(r.count, 652);
   assert.equal(r.oids.length, 500);
   assert.equal(r.truncated, true);
 });

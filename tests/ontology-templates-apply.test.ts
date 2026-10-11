@@ -112,15 +112,37 @@ test("数据接入清单：按接通后能多回答的题排序——接入 GA4�
   assert.deepEqual(g.questions, []);
   assert.ok(g.brings);
   assert.ok(keys.indexOf("platform:google_ads") > keys.indexOf("upload:marketing_initiative"));
-  // 已接通的 Shopify 不在清单里；Meta 读数通了，但集成里还没有本体动作要的写动作：「能读，不能改」，一步让集成构建助手补上（P1 N3）
+  // 已接通的 Shopify 不在清单里；Meta 读数通了、集成里也没有写动作，但还没有哪个 Agent 打开集成动作：不列「能读，不能改」（不给首次使用加噪音）
   assert.ok(!keys.includes("platform:shopify"));
+  assert.ok(!keys.includes("platform:meta"));
+});
+
+test("能读，不能改：只在有 Agent 打开了（或自动规则用到）要写权限的集成动作时才列，写明补上后哪些打开的动作能改；Agent 删掉后不再列", async () => {
+  const { addResource } = await import("../server/store.ts");
+  const { trashAsset } = await import("../server/assets/repo.ts");
+  const core = (await listOntologies(ctx, "zh")).core!;
+  const agent = await addResource(ctx, "agent", "投放助手", { prompt: "x", providerId: "", model: "", memoryEnabled: false, status: "draft", ontology: { ids: [core.id], actions: ["pause_campaign"] } });
+  const d = await dataAccess(ctx, "zh");
   const meta = d.items.find((x) => x.key === "platform:meta")!;
   assert.equal(meta.status, "read_only");
   assert.deepEqual(meta.questions, []);
   assert.equal(meta.next?.kind, "add_actions");
-  assert.deepEqual((meta.next as { actions: string[]; write?: boolean }).actions, ["update_campaign_status", "update_campaign_budget"]);
+  assert.deepEqual((meta.next as { actions: string[]; write?: boolean }).actions, ["update_campaign_status"]);
   assert.equal((meta.next as { write?: boolean }).write, true);
-  assert.equal(meta.brings, "补上后，本体动作「暂停广告活动、恢复广告活动、调整日预算」就能改 Meta 里的设置");
+  assert.equal(meta.brings, "补上后，本体动作「暂停广告活动」就能改 Meta 里的设置");
+  // 只打开了内部动作 / 没打开任何动作的 Agent 不算
+  await trashAsset(ctx, agent.id);
+  await addResource(ctx, "agent", "只读助手", { prompt: "x", providerId: "", model: "", memoryEnabled: false, status: "draft", ontology: { ids: [core.id], actions: [] } });
+  assert.ok(!(await dataAccess(ctx, "zh")).items.some((x) => x.key === "platform:meta"));
+  // 自动规则要准备「恢复广告活动」：同样算在用；规则过期后不算
+  const { repo } = await import("../server/db/data-source.ts");
+  const { OntoRules } = await import("../server/db/entities.ts");
+  const t0 = Date.now();
+  await repo(OntoRules).insert({ id: "r_ro", workspaceId: ctx.workspaceId, ontologyId: core.id, createdBy: ctx.userId, title: "ROAS 低就恢复", when: "{}", check: "daily@09:00", then: JSON.stringify([{ action: "resume_campaign", mode: "prepare" }]), limits: "{}", status: "active", snoozedUntil: null, expiresAt: null, pausedReason: null, failures: 0, followers: "[]", muted: "[]", snoozes: "{}", nextCheckAt: t0, lastCheckAt: null, createdAt: t0, updatedAt: t0 });
+  const viaRule = (await dataAccess(ctx, "zh")).items.find((x) => x.key === "platform:meta")!;
+  assert.equal(viaRule.brings, "补上后，本体动作「恢复广告活动」就能改 Meta 里的设置");
+  await repo(OntoRules).update({ id: "r_ro" }, { status: "expired" });
+  assert.ok(!(await dataAccess(ctx, "zh")).items.some((x) => x.key === "platform:meta"));
 });
 
 test("GA4 接通后清单写「再套一次模板」；再套一次：只补 GA4 的部分，已有的题和场景不重复建", async () => {

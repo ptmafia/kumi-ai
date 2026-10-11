@@ -215,10 +215,10 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
 }
 
 /**
- * 绑定了这些本体的 Agent（AgentConfig.ontology.ids，M1-7 加的字段）：只列调用者看得到的。
+ * 绑定了这些本体的 Agent（AgentConfig.ontology.ids，M1-7 加的字段）：只列调用者看得到的。actions = 这个 Agent 打开的本体动作（全名）。
  * 先用 LIKE 在 Agent 配置里粗筛（id 只含字母数字下划线），再解析确认。
  */
-export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<{ id: string; name: string; ontologyIds: string[] }[]> {
+export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<{ id: string; name: string; ontologyIds: string[]; actions: string[] }[]> {
   const ids = ontologyIds.filter((x) => /^[A-Za-z0-9_]+$/.test(x));
   if (!ids.length) return [];
   const agents = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "agent", deletedAt: IsNull() } });
@@ -226,22 +226,24 @@ export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<
   if (!byLocator.size) return [];
   const qb = repo(AssetAgents).createQueryBuilder("d").select(["d.id", "d.config"]).where("d.id IN (:...ids)", { ids: [...byLocator.keys()] });
   qb.andWhere(`(${ids.map((_, i) => `d.config LIKE :o${i}`).join(" OR ")})`, Object.fromEntries(ids.map((id, i) => [`o${i}`, `%"${id}"%`])));
-  const hits: { row: (typeof agents)[number]; bound: string[] }[] = [];
+  const hits: { row: (typeof agents)[number]; bound: string[]; actions: string[] }[] = [];
   for (const d of await qb.getMany()) {
     let bound: string[] = [];
+    let actions: string[] = [];
     try {
       const cfg = JSON.parse(d.config || "{}");
       bound = Array.isArray(cfg?.ontology?.ids) ? cfg.ontology.ids.filter((x: unknown) => typeof x === "string" && ids.includes(x)) : [];
+      actions = Array.isArray(cfg?.ontology?.actions) ? cfg.ontology.actions.filter((x: unknown) => typeof x === "string") : [];
     } catch {
       bound = [];
     }
     const row = byLocator.get(d.id);
-    if (row && bound.length) hits.push({ row, bound });
+    if (row && bound.length) hits.push({ row, bound, actions });
   }
   const perms = ctx.system ? null : await permissionsOf(ctx, hits.map((h) => h.row));
   return hits
     .filter((h) => !perms || atLeast(perms.get(h.row.id) ?? "none", "view"))
-    .map((h) => ({ id: h.row.id, name: h.row.name, ontologyIds: h.bound }))
+    .map((h) => ({ id: h.row.id, name: h.row.name, ontologyIds: h.bound, actions: h.actions }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

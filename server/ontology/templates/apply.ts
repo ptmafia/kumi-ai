@@ -10,7 +10,7 @@
  */
 import { IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { OntoObjects } from "../../db/entities.ts";
+import { Assets, OntoObjects, OntoRules } from "../../db/entities.ts";
 import { ApiError, audit, fail, type Context } from "../../store";
 import { getAsset } from "../../assets/repo";
 import { callIntegration } from "../../integrations/engine.ts";
@@ -23,7 +23,7 @@ import { renderInput } from "../../../shared/ontology/template.ts";
 import { STANDARD_PLATFORMS, standardAction, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import { emptyDef, type OntologyDef } from "../../../shared/ontology/types.ts";
-import { createScenario, getOntology, listOntologies, ontologyData, patchOntology, presentOntology, saveDraft, type OntologyDetail } from "../defs.ts";
+import { boundAgents, createScenario, getOntology, listOntologies, ontologyData, patchOntology, presentOntology, saveDraft, type OntologyDetail } from "../defs.ts";
 import { availabilityOf, saveBenchmarkQuestions } from "../benchmark.ts";
 import { connectUrlOf } from "../live.ts";
 import { PACKS, packOf, packSettingDefaults, type PackProblemCode } from "../packs/index.ts";
@@ -252,13 +252,32 @@ export function templateOfDef(def: OntologyDef): MarketingTemplate | null {
 const typesFrom = (def: OntologyDef, p: StandardPlatform) => def.types.filter((x) => (x.sources ?? []).some((s) => s.pack?.platform === p)).map((x) => x.name);
 
 /**
- * 能读，不能改（P1 N3）：本体里绑在这个平台上的集成动作要的标准写动作，选中的集成里没按约定建（→ 让集成构建助手补上），
+ * 已经打开在用的本体动作（全名）：工作空间里绑定了本体的 Agent 选中的动作（AgentConfig.ontology.actions），
+ * 加上没过期的自动规则里要执行的动作。「能读，不能改」只看这些——模板默认带的集成动作没人打开时不提（不给首次使用加噪音）。
+ */
+export async function enabledOntologyActions(ctx: Context): Promise<Set<string>> {
+  const ids = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ontology", deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id);
+  const out = new Set((await boundAgents({ ...ctx, system: true }, ids)).flatMap((a) => a.actions));
+  for (const r of await repo(OntoRules).find({ where: { workspaceId: ctx.workspaceId }, select: { id: true, then: true, status: true } })) {
+    if (r.status === "expired") continue;
+    try {
+      for (const x of JSON.parse(r.then || "[]") as { action?: unknown }[]) if (typeof x?.action === "string") out.add(x.action);
+    } catch {
+      /* 坏数据：跳过 */
+    }
+  }
+  return out;
+}
+
+/**
+ * 能读，不能改（P1 N3）：本体里绑在这个平台上、已经打开在用的集成动作要的标准写动作，选中的集成里没按约定建（→ 让集成构建助手补上），
  * 或建了但授权范围不够（→ 去连接重新授权）。没有集成动作、或都齐了：null。
  */
-function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource): { next: StepNext; titles: string[] } | null {
+function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource, enabled: Set<string>): { next: StepNext; titles: string[] } | null {
   const cand = s.integration;
   if (!cand) return null;
-  const used = (def.actions ?? []).filter((a) => a.kind === "integration" && (a.integration ?? []).some((b) => b.standard.startsWith(`${p}.`)));
+  // 只看已经打开在用的集成动作（Agent 选中、自动规则用到）；核心动作的全名就是短名
+  const used = (def.actions ?? []).filter((a) => a.kind === "integration" && enabled.has(a.name) && (a.integration ?? []).some((b) => b.standard.startsWith(`${p}.`)));
   const lacking = [...new Set(used.flatMap((a) => (a.integration ?? []).map((b) => b.standard)).filter((w) => w.startsWith(`${p}.`) && !cand.writes.includes(w)))];
   if (!lacking.length) return null;
   const names = lacking.map((w) => w.slice(p.length + 1));
@@ -281,6 +300,7 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
   const now = verdicts(def);
   const inCore = (p: StandardPlatform) => typesFrom(def, p).length > 0;
   const items: DataAccessItem[] = [];
+  let enabled: Set<string> | undefined;
   for (const s of sources) {
     const p = s.platform;
     if (t && !t.platforms.some((x) => x.platform === p) && !inCore(p)) continue;
@@ -293,7 +313,7 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
     if (inCore(p)) {
       if (!problem) {
         // 读数都通了：看本体动作要的写动作（P1 N3）——缺了是「能读，不能改」，一步补上
-        const ro = readOnlyOf(core.published ?? def, p, s);
+        const ro = readOnlyOf(core.published ?? def, p, s, (enabled ??= await enabledOntologyActions(ctx)));
         if (ro) items.push({ key: `platform:${p}`, kind: "platform", platform: p, label: s.label, status: "read_only", next: ro.next, questions: [], later: [], brings: translate(locale, msg("补上后，本体动作「{actions}」就能改 {platform} 里的设置"), { actions: ro.titles.join(locale === "en" ? ", " : "、"), platform: s.label }) });
         continue;
       }

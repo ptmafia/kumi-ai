@@ -147,6 +147,11 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 - `grantType`：`authorization_code`（默认，用户在平台授权页同意，PKCE）或 `client_credentials`（客户端凭据：用 Client ID 与工作空间凭据里的 `clientSecret` 直接向 `tokenUrl` 换访问令牌，服务端对服务端，例如 Shopify 开发者后台的应用）。客户端凭据不需要 `authorizeUrl`，只能 `credentialScope: "workspace"`；`scopes` 不为空时换令牌带 `scope` 参数。引擎在没有令牌或令牌 60 秒内过期时换新的（并发调用只换一次，多实例靠凭据行锁串行），平台返回 401 时重换一次再试一次；令牌地址 4xx（429 除外）标记 `needsReauth`、调用 409，5xx / 429 / 连不上 502、不标记。连接状态只看 Client Secret 填了没有、令牌地址拒绝过没有，不给 `expiresAt`。
 - `tokenHeader` / `tokenPrefix`：访问令牌放进哪个请求头、带什么前缀（两种 `grantType` 都适用）。都不填是 `Authorization: Bearer <令牌>`；只填 `tokenHeader` 时不带前缀；`tokenPrefix: ""` 表示不带前缀。例如 Shopify：`tokenHeader: "X-Shopify-Access-Token", tokenPrefix: ""`。`tokenHeader` 不能是 `Authorization` 以外的保留头，不能和 `headers`、`secretHeaders` 重名；`tokenPrefix` 是一个词（字母、数字、`_`、`-`，最多 40 个字符）。
 
+确认与审计（三条调用路径一致）：
+
+- **确认**：Agent 工具按 `approval ?? effect === "write"`；应用的 `kumi.integrations.call` 对写动作按 `approval ?? true`（读动作在应用里不确认）——第一次 `POST /apps/:ref/invoke` 返回 `{ confirm }`，Kumi 页面弹确认卡（与 Agent 同一套预览），使用者允许后带 `confirmed: true` 再发才执行；工具后端（可写应用令牌）的调用不再确认（那次工具调用已经确认过）；试调用的写操作要带 `confirm: true`。
+- **审计 `integration.call`**：Agent 工具（含集成构建助手的 `test_integration`）与应用调**写动作**时，成功、平台非 2xx、抛错都记一条：操作人、集成（target）、`action`、`status`（抛错时 `null`）、`ok`、失败时的 `code` / `error`、`input`（经工作空间脱敏器，与操作记录同一套；JSON 超过 4000 字时存截断后的文本并带 `inputTruncated: true`）、来源 `via: "agent"`（`agentId`、`sessionId`、`runId`）或 `via: "app"`（`app`）。读动作在这两条路上都不记，免得淹没审计表；集成页的试调用每次都记（`{ action, status }`），预览查数记 `preview: true`。
+
 固定参数：动作参数 schema 里写了 `const` 的参数（含嵌套对象里的），每次调用一律按 `const` 发出——不论调用方是 Agent 工具、应用、试调用还是预览查数，传了别的值或没传都会被覆盖（`server/integrations/schema.ts` 的 `applyConstInputs`）。Shopify 的读动作靠它把 GraphQL 查询固定住，不能借读动作发 mutation。
 
 标准读动作（给本体用）：Meta 广告、Google Ads、Shopify、GA4 的集成由集成构建助手按固定的动作名、路径和参数建（`list_ad_accounts` / `list_campaigns` / `get_insights`；`list_accessible_customers` / `search`；`get_shop` / `list_orders` / `list_customers` / `list_products` / `count_orders`；`run_report`），本体的映射包（`server/ontology/packs/`，[ARCHITECTURE.md](ARCHITECTURE.md)「平台映射包」）只引用这些名字，按地址与动作指纹认出集成属于哪个平台（不看集成名）。约定的唯一出处是 `shared/ontology/standard-actions.ts`，写法见内置技能 integration-creator 的 `references/`（meta.md、google.md、shopify.md、ga4.md）。
@@ -463,7 +468,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /apps/:ref/rollback | `{ version }` 回滚 |
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
-| POST | /apps/:ref/invoke | `{ capability, args }` 调用 Kumi 能力（也接受应用令牌）；能力清单含数据表 `tables.*`，失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
+| POST | /apps/:ref/invoke | `{ capability, args, confirmed? }` 调用 Kumi 能力（也接受应用令牌）；需要使用者确认的调用（系统集成的写动作，见「系统集成 · 确认与审计」）没带 `confirmed: true` 时返回 200 `{ confirm: { label, args, preview?, field } }`、不执行，Kumi 页面弹确认卡、允许后把参数放回 `args[field]` 再发；能力清单含数据表 `tables.*`，失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
 | GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
 | PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
 | POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef | mcpId, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；Kumi 应用只能调本应用的工具，外部 MCP 必须带会话、只能调这个资源已启用的工具（没有 `readOnlyHint` 或资源要求确认时先确认）（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |

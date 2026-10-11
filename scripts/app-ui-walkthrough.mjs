@@ -5,6 +5,7 @@
 //   1. Agent 调用带界面的应用工具 → 会话里在步骤位置出现应用界面（握手、参数、结果、按内容调高度）；中英日 × 1280×800 / 1280×640 / 窄屏几何检查与截图；
 //   2. 界面里选一行 → update-model-context → 下一次运行模型看到界面状态；点「用这个方案」→ ui/message 以用户身份发到会话，标「来自「预算」」；
 //   3. 界面调写工具 → Kumi 弹确认（带预览：现在 / 新的日预算）→ 允许后执行，界面拿到结果；拒绝时界面收到 rejected；只给界面的工具能调；
+//      界面调系统集成的写动作（kumi.integrations.call）→ 同一张确认卡，拒绝时平台收不到请求、界面收到 rejected，允许后才发出并记审计；
 //   4. 展开到右侧分栏 → 卡片里显示「已在右侧打开」，分栏里新建实例重推结果；收回；
 //   5. 同一工具再调一次：之前的结果只显示一行摘要和「在这里打开」，新的自动加载；
 //   6. 外部 MCP 界面（§5.7）：真实的 MCP 服务（官方 SDK）带 ui:// 界面，开了「在会话里显示它的界面」；沙箱代理在 http://<h>.sandbox.localhost
@@ -78,6 +79,18 @@ const CF = { token: "cf-walk-token", accountId: "0123456789abcdef0123456789abcde
 const fake = await startFakeCloudflare(CF);
 const edge = await startFakeEdge(fake, SECRET);
 const mcpServer = await startMcpUiServer();
+// 假 CRM（系统集成「演示 CRM」的平台）：记下收到的写请求
+const crmCalls = [];
+const crm = createHttp((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    crmCalls.push({ method: req.method, path: req.url, body: raw });
+    res.writeHead(201, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  });
+});
+await new Promise((r) => crm.listen(0, "127.0.0.1", r));
 const probe = createServer();
 await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
@@ -109,7 +122,7 @@ const env = walkthroughEnv({
 // 准备（同一个数据目录，服务启动前）：所有者、模型连接、Agent、发布并安装应用
 // 异步起子进程：假 Cloudflare 在本进程里，同步等待会把它卡住
 const prep = await new Promise((resolve) => {
-  const c = spawn(process.execPath, ["--import", "tsx", "scripts/app-ui-walk-setup.ts"], { env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: modelBase } });
+  const c = spawn(process.execPath, ["--import", "tsx", "scripts/app-ui-walk-setup.ts"], { env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: modelBase, WALK_INT_BASE: `http://127.0.0.1:${crm.address().port}/api` } });
   let stdout = "";
   let stderr = "";
   c.stdout.on("data", (d) => (stdout += d));
@@ -285,6 +298,34 @@ try {
     await frame.getByText("已把 Meta 的日预算改成 80000").waitFor({ timeout: 15000 });
   });
 
+  // ---- 3b. 界面调系统集成的写动作：同一张确认卡，拒绝不发、允许后才发出，审计里有记录
+  await step("界面调系统集成写动作 → 确认对话框 → 拒绝不发出；允许后发出、记审计", async () => {
+    const frame = appFrame(`[data-app-view="${firstStep}"]`);
+    const before = crmCalls.length;
+    await frame.getByRole("button", { name: "在 CRM 记一笔" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("演示 CRM · 记一笔改动", { exact: false }).waitFor({ timeout: 15000 });
+    await dialog.getByText("Meta 日预算改成 80000", { exact: false }).waitFor();
+    await page.waitForTimeout(400); // 等入场动画播完
+    const bad = await page.evaluate(geometry);
+    checks++;
+    for (const b of bad) errors.push(`[集成写动作确认] ${b}`);
+    await shot("界面集成写动作-确认");
+    if (crmCalls.length !== before) throw new Error("确认前就发出了请求");
+    await dialog.getByRole("button", { name: "拒绝" }).click();
+    await frame.getByText("CRM 没记：", { exact: false }).waitFor({ timeout: 10000 });
+    if (!(await frame.getByText("rejected", { exact: false }).count())) throw new Error("拒绝时界面没拿到 rejected");
+    if (crmCalls.length !== before) throw new Error("拒绝后仍发出了请求");
+    await frame.getByRole("button", { name: "在 CRM 记一笔" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "允许执行" }).click();
+    await frame.getByText("CRM 已记录：HTTP 201").waitFor({ timeout: 15000 });
+    if (crmCalls.length !== before + 1 || JSON.parse(crmCalls.at(-1).body).note !== "Meta 日预算改成 80000") throw new Error("允许后平台收到的不对：" + JSON.stringify(crmCalls.slice(before)));
+    const audit = await api("GET", "/audit?limit=50");
+    const row = (audit.body?.entries ?? []).find((e) => e.action === "integration.call");
+    if (!row || row.detail?.via !== "app" || row.detail?.action !== "log_change") throw new Error("审计里没有这次写动作：" + JSON.stringify(audit.body).slice(0, 300));
+    await shot("界面集成写动作-已执行");
+  });
+
   // ---- 4. 展开到侧边、收回
   await step("展开到右侧分栏 → 卡片显示「已在右侧打开」，分栏里新建实例；收回", async () => {
     const view = page.locator(`[data-app-view="${firstStep}"]`);
@@ -444,6 +485,7 @@ try {
   await browser?.close();
   server.kill();
   model.close();
+  crm.close();
   await edge.close();
   await mcpServer.close();
   await fake.close?.();

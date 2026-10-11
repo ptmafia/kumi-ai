@@ -49,7 +49,7 @@ metadata:
    - 参数去向：路径参数替换进路径（会编码）；其余参数 GET / DELETE 放进查询串，POST / PUT / PATCH 作为 JSON 请求体。
    - 写接口还要查询参数（例如 Google Sheets 追加行要 `?valueInputOption=USER_ENTERED`）：把这些参数名写进动作的 `query`，例如 `"query": ["valueInputOption"]`。列在 `query` 里的参数不论什么方法都进查询串，其余照旧进请求体。`query` 里的名字必须在 `input.properties` 里声明，不能是路径参数，也不能和 API Key 的查询参数同名。
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
-   - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里默认要用户确认）。读操作也想确认时设 `approval: true`。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
+   - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里和应用里默认都要用户确认，`approval: false` 两处都免确认）。读操作也想在 Agent 里确认时设 `approval: true`（应用里的读操作不弹确认）。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
    - `headers` 只放固定的非敏感头（API 版本之类）。
    - `secretHeaders`：值是密钥、每次调用都要带的请求头，最多 10 个，每个写 `name`、`description`（给填写的人看：这是什么、去平台哪里拿）、`required`（默认必填：没填时集成算没连接好）。`credentialScope: "user"` 时，属于集成本身、大家共用一个值的头（例如 Google Ads 的 developer token）加 `shared: true`，由所有者填一份；不加的每个人填自己的。名字不能是 `Authorization`、`Host`、`Cookie`、`Content-Type`、`X-Amz-*` 这类由认证或网络层设置的头，也不能和 `headers` 里的固定头或 API Key 的头重名。例如：`"secretHeaders": [{ "name": "developer-token", "description": "在 Google Ads 经理账号的「API 中心」里复制 developer token" }]`。
    - `aws_sigv4`：请求会按 AWS 签名规则签名（方法、路径、查询串、请求头、请求体都签进去），不要自己在 `headers` 里写 `Authorization` 或 `X-Amz-*`。

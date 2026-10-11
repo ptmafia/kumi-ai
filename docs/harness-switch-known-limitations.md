@@ -277,7 +277,8 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
   session/signature）。`Accept: application/json`、日期之类的值不收集，否则正常输出会被
   遮得面目全非。
 - 缓存：按工作区缓存，显式失效（`addResource` / `updateResource`、沙箱密钥写入、
-  `oauth.ts` 的 `patchAuth`，失效后在事务上下文之外后台重载）+ 60 秒 TTL 兜底（多实例
+  `oauth.ts` 的 `patchAuth`，失效后在事务上下文之外后台重载；在事务体里失效时重载推迟到
+  事务落定之后（`data-source.ts` 的 `afterTx`），pg/mysql 不会读到提交前的旧值）+ 60 秒 TTL 兜底（多实例
   部署时别的进程改了密钥收不到通知）。重载时不在新清单里的旧值（轮换掉的 OAuth token、
   删掉的资源的密钥）再保留 10 分钟。资源删除本身不触发重载——多遮不会漏遮。事件回调是
   同步的，拿到的是"活"函数，每次调用都读缓存里的最新条目。

@@ -13,9 +13,10 @@ import { translate } from "../shared/i18n/index.ts";
 
 const recorded = JSON.parse(readFileSync(new URL("./fixtures/ontology/real-walk-8-ask-user.json", import.meta.url), "utf8")).calls as { title: string; form: unknown }[];
 
+/** 表单定义的错误：源文案 + 给模型看的改法（hint），与 ask_user 退回时写的一样 */
 const err = (raw: unknown) => {
   const r = normalizeFormSchema(raw);
-  return r.ok ? null : translate("zh", r.error.message, r.error.params);
+  return r.ok ? null : `${translate("zh", r.error.message, r.error.params)}。${r.error.hint ?? ""}`;
 };
 /** 构建助手那条路：修补 → 规范化 → 选择题规则；返回 null = 能问出去 */
 const builderCheck = (raw: unknown, step?: number): string | null => {
@@ -40,14 +41,14 @@ test("x-kumi-recommended: false 当作没写，规范化后去掉", () => {
 });
 
 test("选项的错误写清哪一题、哪个选项、哪个键、怎么改", () => {
-  assert.match(err(field([{ const: "a", title: "合作花得值不值", "x-kumi-recommended": "yes" }]))!, /字段「scope」的选项「合作花得值不值」的 x-kumi-recommended 只能写 true/);
-  assert.match(err(field([{ const: "a", title: "A", recommended: true }]))!, /字段「scope」的选项「A」不支持「recommended」.*去掉「recommended」/);
-  assert.match(err(field([{ title: "A" }]))!, /字段「scope」的第 1 个选项缺 const/);
-  assert.match(err(field(["a", "b"]))!, /字段「scope」的第 1 个选项要写成 \{"const"/);
-  assert.match(err(field([{ const: "a", title: "A", description: "说".repeat(301) }]))!, /选项「A」的 description 要是文字，最多 300 字/);
-  assert.match(err(field([]))!, /字段「scope」的 oneOf 要是 1–50 个选项的数组/);
-  assert.match(err(field([{ const: "a", title: "A", "x-kumi-recommended": true }, { const: "b", title: "B" }], { default: "b" }))!, /推荐项「A」要同时是默认值：把这题的 default 写成 "a"/);
-  assert.match(err(field([{ const: "a", title: "A", "x-kumi-recommended": true }, { const: "b", title: "B", "x-kumi-recommended": true }], { default: "a" }))!, /最多一个推荐项（现在 A、B 都标了）/);
+  assert.match(err(field([{ const: "a", title: "合作花得值不值", "x-kumi-recommended": "yes" }]))!, /字段「scope」的 oneOf 第 1 个选项的「x-kumi-recommended」只能写 true/);
+  assert.match(err(field([{ const: "a", title: "A", recommended: true }]))!, /字段「scope」的 oneOf 第 1 个选项有不认识的键「recommended」/);
+  assert.match(err(field([{ title: "A" }]))!, /字段「scope」的 oneOf 第 1 个选项的「const」要是文字/);
+  assert.match(err(field(["a", "b"]))!, /字段「scope」的 oneOf 第 1 个选项要是对象 \{ "const"/);
+  assert.match(err(field([{ const: "a", title: "A", description: "说".repeat(301) }]))!, /第 1 个选项的「description」要是不超过 300 字的文字/);
+  assert.match(err(field([]))!, /字段「scope」的 oneOf 是空数组/);
+  assert.match(err(field([{ const: "a", title: "A", "x-kumi-recommended": true }, { const: "b", title: "B" }], { default: "b" }))!, /推荐项是 "a"，把 "default" 也写成 "a"/);
+  assert.match(err(field([{ const: "a", title: "A", "x-kumi-recommended": true }, { const: "b", title: "B", "x-kumi-recommended": true }], { default: "a" }))!, /现在有 2 个（a、b）/);
 });
 
 test("构建助手的修补：default 就是推荐项、只有推荐标记时补 default、补「全部按推荐」、没写步骤时用构建进度的步骤", () => {

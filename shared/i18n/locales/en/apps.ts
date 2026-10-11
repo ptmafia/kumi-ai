@@ -262,6 +262,7 @@ const dict: Record<string, string> = {
   "你没有打开这个链接": "You didn't open this link",
   "打开外部链接？": "Open external link?",
   "应用想在新窗口打开这个地址：": "The app wants to open this address in a new window:",
+  "这个操作需要你确认后才会执行": "This action runs only after you approve it",
   "你拒绝了这次操作": "You denied this action",
   "来自「{app}」": "From \"{app}\"",
   "发送失败": "Couldn't send",

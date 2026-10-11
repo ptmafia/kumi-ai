@@ -11,13 +11,14 @@
  * - 用业务话：标题、说明、选项里不出现建模术语（对象类型、外键、主键……）。
  *
  * 真实模型走查 8：模型在「x-kumi-recommended: false」和「没有推荐项」之间来回 40 次。所以：
- * - repairDecisionForm 先做机械修补（false 当没写、default 就是推荐项、补「全部按推荐」、没写步骤时用构建进度的步骤），能确定的不退回；
+ * - normalizeFormSchema 把 false 当没写；repairDecisionForm 再做机械修补（default 就是推荐项、补「全部按推荐」、没写步骤时用构建进度的步骤），能确定的不退回；
  * - 退回时写清是哪一题（标题 + 字段名）、哪个选项、怎么改（照他们自己的内容写出改法）；
- * - 同一题被退回第 2 次起，exampleDecisionForm 按模型当前的内容给一份改好的完整表单，照抄就能通过（还要人补的写清楚）。
+ * - 同一题被退回第 2 次起，exampleDecisionForm 按模型当前的内容给一份改好的完整表单，照抄就能通过（还要人补的写清楚）：
+ *   格式问题交给通用的 fixFormSchema（与普通 ask_user 同一套），这里只叠加选择题规则。
  *
  * 文案是给模型看的（中文，模型按用户语言重写给用户），不进界面。纯函数，前后端共用。
  */
-import { formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type FormField, type FormSchema } from "../schema-form.ts";
+import { fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type FormField, type FormSchema } from "../schema-form.ts";
 import { translate } from "../i18n/index.ts";
 
 export const DECISION_MAX_FIELDS = 10;
@@ -158,7 +159,7 @@ const rawOptions = (f: Obj): Obj[] | null => {
 
 /**
  * 构建助手的提问表单先做机械修补（对原始参数、在 normalizeFormSchema 之前；不改传入的对象）：
- * - 选项上的 "x-kumi-recommended": false 去掉（当作没写）；
+ * （选项上的 "x-kumi-recommended": false 由 normalizeFormSchema 统一当作没写，这里不另做；推荐标记只认 true。）
  * - 没开「全部按推荐」→ 打开；
  * - 单选：有 default 且是某个选项、没有推荐标记 → 那个选项就是推荐项；只有一个推荐标记、没写 default → default 设成它；
  * - 多选：default 那一组 ↔ 推荐标记那一组，同理；
@@ -178,7 +179,6 @@ export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { f
     if (!isObj(f)) continue;
     const opts = rawOptions(f);
     if (!opts) continue;
-    for (const op of opts) if (op["x-kumi-recommended"] === false) delete op["x-kumi-recommended"];
     const flagged = opts.filter((op) => op["x-kumi-recommended"] === true);
     const consts = opts.map((op) => op.const);
     if (f.type === "array") {
@@ -213,16 +213,18 @@ const firstSentence = (s: unknown, max: number) => {
 };
 
 /**
- * 按模型当前的内容改出一份能通过的完整表单（同一题第 2 次被退回起附在错误后面）：先 repairDecisionForm，再
- * - 去掉不支持的键、超出的选项（单选留推荐项和前几个，最多 6 个；多选最多 20 个）、不是选择题的题（第 1 步的可选开放题保留）；
- * - 还没有推荐项的题：标第一个选项（并写明「换成你真正推荐的那个」）；没写推荐理由的：用推荐项的说明写一句；
+ * 按模型当前的内容改出一份能通过的完整表单（同一题第 2 次被退回起附在错误后面）。格式问题（选项写法、多余的键、说明长度、
+ * 推荐项与 default 对齐……）交给通用的 fixFormSchema（普通 ask_user 连续出错时给的也是它），这里先 repairDecisionForm，再叠加选择题规则：
+ * - 超出的题（最多 10 题）、超出的选项（单选留推荐项和前几个，最多 6 个；多选最多 20 个）、不是选择题的题（第 1 步的可选开放题保留）去掉；
+ * - enum 换成 oneOf（才能写说明和推荐项）；还没有推荐项的题：标第一个选项（并写明「换成你真正推荐的那个」）；没写推荐理由的：用推荐项的说明写一句；
  * - 选项没写说明的：第 1 步与多选用选项标题，其余要模型补数字（remaining）。
  * remaining 是还要模型补内容的地方（数字依据、建模术语）；为空时照抄就能通过。
  */
 export function exampleDecisionForm(raw: unknown, o: { step?: number } = {}): DecisionExample | null {
   const r = repairDecisionForm(raw, o);
   if (!isObj(r.form) || !isObj(r.form.properties)) return null;
-  const form = r.form;
+  // 先按通用规则改对格式；改不对（例如题太多、有嵌套题）就从修补后的原样开始，叠加完选择题规则后再改一次
+  const form = clone(((fixFormSchema(r.form) as Obj | null) ?? r.form) as Obj);
   const changes = [...r.changes];
   const step = form["x-kumi-step"];
   const props = form.properties as Obj;
@@ -259,35 +261,22 @@ export function exampleDecisionForm(raw: unknown, o: { step?: number } = {}): De
       continue;
     }
     const multi = f.type === "array";
-    const holder = (multi ? f.items : f) as Obj;
-    // 选项只留支持的键
-    let list = opts.map((op) => Object.fromEntries(Object.entries(op).filter(([k]) => ["const", "title", "description", "x-kumi-image", "x-kumi-recommended"].includes(k))));
-    for (const op of list) {
-      if (typeof op.const !== "string") op.const = String(op.const ?? op.title ?? "");
-      if (typeof op.description === "string" && op.description.length > 300) op.description = op.description.slice(0, 299) + "…";
-    }
-    list = list.filter((op) => op.const);
+    let list = opts;
     const max = multi ? DECISION_MAX_CHECKLIST : DECISION_MAX_OPTIONS;
     if (list.length > max) {
       const rec = list.filter((op) => op["x-kumi-recommended"] === true);
       list = [...rec, ...list.filter((op) => op["x-kumi-recommended"] !== true)].slice(0, max);
       changes.push(`「${title}」只留 ${max} 个选项`);
     }
-    // 单选最多一个推荐项
     let flagged = list.filter((op) => op["x-kumi-recommended"] === true);
-    if (!multi && flagged.length > 1) {
-      const keep = flagged.find((op) => op.const === f.default) ?? flagged[0];
-      for (const op of flagged) if (op !== keep) delete op["x-kumi-recommended"];
-      flagged = [keep];
-    }
     if (!flagged.length && list.length) {
       list[0]["x-kumi-recommended"] = true;
       flagged = [list[0]];
       changes.push(`「${title}」先把第一个选项「${String(list[0].title ?? list[0].const)}」标成推荐项（换成你真正推荐的那个）`);
     }
     f.default = multi ? flagged.map((op) => op.const) : flagged[0]?.const;
-    holder.oneOf = list;
     if (multi) f.items = { oneOf: list };
+    else f.oneOf = list;
     for (const op of list)
       if (typeof op.description !== "string" || !op.description.trim()) {
         if (step === 1 || multi) op.description = String(op.title ?? op.const);
@@ -298,16 +287,15 @@ export function exampleDecisionForm(raw: unknown, o: { step?: number } = {}): De
       f["x-kumi-reason"] = `推荐「${String(rec?.title ?? rec?.const)}」${why ? `：${why}` : ""}`.slice(0, REASON_MAX);
       changes.push(`「${title}」用推荐项的说明写了推荐理由`);
     }
-    // 不支持的题级键去掉
-    const allowed = multi ? ["type", "title", "description", "default", "items", "minItems", "maxItems", "uniqueItems", "x-kumi-reason"] : ["type", "title", "description", "default", "oneOf", "x-kumi-widget", "x-kumi-reason"];
-    for (const k of Object.keys(f)) if (!allowed.includes(k)) delete f[k];
-    if (!multi && f["x-kumi-widget"] !== undefined && f["x-kumi-widget"] !== "choice") delete f["x-kumi-widget"];
   }
   if (Array.isArray(form.required)) form.required = [...required].filter((k) => typeof k === "string" && k in props);
-  for (const k of Object.keys(form)) if (!["type", "title", "description", "properties", "required", "x-kumi-order", "x-kumi-accept-recommended", "x-kumi-step"].includes(k)) delete form[k];
-  form.type = "object";
+  // 再按通用规则改一次格式（推荐项与 default 对齐、去掉不支持的键……）；还改不对时把通用的错误与改法列进 remaining
+  const fixed = fixFormSchema(form) as Obj | null;
+  if (fixed) return { form: fixed, changes, remaining: decisionFormProblems(fixed as FormSchema) };
   const norm = normalizeFormSchema(form);
-  const remaining: DecisionProblem[] = norm.ok ? decisionFormProblems(norm.schema) : [{ problem: `表单还不对：${translate("zh", norm.error.message, norm.error.params)}`, fix: "按这句改" }];
+  const remaining: DecisionProblem[] = norm.ok
+    ? decisionFormProblems(norm.schema)
+    : [{ problem: `表单还不对：${translate("zh", norm.error.message, norm.error.params)}`, fix: norm.error.hint ?? "按这句改" }];
   return { form, changes, remaining };
 }
 

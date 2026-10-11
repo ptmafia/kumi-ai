@@ -24,7 +24,7 @@ const PLAN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee7dc;padding:6px 8px;text-align:left}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #d9d2c5;background:#2b2722;color:#fff}button.secondary{background:#fff;color:#2b2722}.muted{color:#7a7368}</style></head>
 <body><main><p id="status" class="muted">正在连接 Kumi…</p><table id="t" hidden><thead><tr><th></th><th>渠道</th><th>预算</th></tr></thead><tbody id="rows"></tbody></table>
-<div class="row"><button id="use" disabled>用这个方案</button><button id="set" class="secondary">把 Meta 日预算改成 80000</button><button id="recalc" class="secondary">重新计算</button><span id="note" class="muted"></span></div></main>
+<div class="row"><button id="use" disabled>用这个方案</button><button id="set" class="secondary">把 Meta 日预算改成 80000</button><button id="recalc" class="secondary">重新计算</button><button id="crm" class="secondary">在 CRM 记一笔</button><span id="note" class="muted"></span></div></main>
 <script type="module">
 import { createKumi } from "../kumi-sdk.js";
 const kumi = createKumi();
@@ -54,6 +54,11 @@ try {
     catch (e) { note("没执行：" + e.message + (e.code ? "（" + e.code + "）" : "")); }
   });
   $("recalc").addEventListener("click", async () => { const r = await kumi.callTool("recalc", { total: 1 }); note(r.structuredContent.note); });
+  // 系统集成的写动作：Kumi 先弹确认卡，允许后才发出
+  $("crm").addEventListener("click", async () => {
+    try { const r = await kumi.integrations.call("walk-crm", "log_change", { note: "Meta 日预算改成 80000" }); note("CRM 已记录：HTTP " + r.status); }
+    catch (e) { note("CRM 没记：" + e.message + (e.code ? "（" + e.code + "）" : "")); }
+  });
   kumi.onTeardown(async () => { window.__view.teardown = true; });
 } catch (e) { $("status").textContent = e.message; }
 </script></body></html>`;
@@ -82,6 +87,22 @@ const userId = boot.user.id as string;
 const provider = await request("/resources", "POST", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: env.WALK_MODEL_BASE, model: "fake-appui" }, secret: "sk-walk" });
 const agent = await request("/resources", "POST", { kind: "agent", name: "预算助手", data: { prompt: "你是预算助手", providerId: provider.id, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, toolIds: [] } });
 
+// 系统集成（无认证的假 CRM，地址由走查传入）：应用经 kumi.integrations.call 调它的写动作
+await request("/resources", "POST", {
+  kind: "integration",
+  name: "演示 CRM",
+  data: {
+    slug: "walk-crm",
+    description: "走查用的假 CRM",
+    baseUrl: env.WALK_INT_BASE,
+    auth: { type: "none" },
+    credentialScope: "workspace",
+    headers: {},
+    actions: [{ name: "log_change", title: "记一笔改动", description: "", method: "POST", path: "/log", input: { type: "object", properties: { note: { type: "string" } } }, effect: "write" }],
+    status: "ready",
+  },
+});
+
 const ctx = { workspaceId: workspace, userId, role: "owner" as const };
 const { parseManifest } = await import("../server/engine/apps/manifest");
 const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish");
@@ -91,6 +112,7 @@ const manifest = parseManifest({
   manifestVersion: 2,
   name: "预算",
   description: "按渠道分预算",
+  permissions: ["integrations.call:walk-crm"],
   tools: [
     { name: "plan", description: "按渠道分配预算", parameters: { type: "object", properties: { total: { type: "number" } }, required: ["total"] }, effect: "read", ui: { entry: "/ui/plan.html", height: 320 } },
     { name: "get_budget", description: "查一个渠道的日预算", parameters: { type: "object", properties: { channel: { type: "string" } } }, effect: "read" },

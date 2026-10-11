@@ -158,7 +158,9 @@ try {
   // r = { ok, status, data, truncated }：status 是平台返回的 HTTP 状态，data 是响应（JSON 已解析）
   if (!r.ok) showError(`平台返回 ${r.status}`);
 } catch (e) {
-  if (e instanceof KumiError && e.code === "integration_not_connected") {
+  if (e instanceof KumiError && e.code === "rejected") {
+    // 使用者在确认卡上点了「拒绝」：不是错误，什么都不用做
+  } else if (e instanceof KumiError && e.code === "integration_not_connected") {
     showHint("请先到 Kumi 的「连接与能力 → 系统集成」里连接 Google Sheets，再回来重试");
   } else showError((e as Error).message);
 }
@@ -170,7 +172,10 @@ try {
 - 其他错误：404 集成不存在或使用者看不到（被删、改了标识、放进了别人的私有目录）；409 且没有 code 是集成还在草稿状态；403 缺权限。
 - 响应超过 256 KB 会被截断（`truncated: true`，`data` 是截断后的文本），读接口尽量带上平台的筛选、分页参数。
 - 写操作（动作是 `write`）要求使用者对工作空间有编辑权限：查看者调写操作会收到 403，读操作照常。
-- `tools.js` 里同样可以用 `kumi.integrations.call`；声明为 `read` 的工具只能调集成的读操作，调写操作会被拒绝（403）。
+- **写操作每次都要使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；集成作者给动作设了 `approval: false` 的除外）：调用后 Kumi 弹出确认卡，使用者点「允许执行」才真正发出，`await` 会一直等到那时；使用者可能在卡上改了可编辑的字段，以返回结果为准。使用者拒绝时抛 `KumiError`，`code` 为 `"rejected"`——这不是故障，界面恢复按钮状态、不要自动重试、不要弹错误。读操作不弹确认。
+  - 所以不要在页面加载、定时器、循环里自动调写动作；只在使用者点按钮之后调，一次操作对应一次确认（要批量写，用一个能一次提交多条的动作）。
+- 写操作会记进工作空间的审计日志（谁、哪个集成、哪个动作、结果、来源应用，参数已脱敏）。
+- `tools.js` 里同样可以用 `kumi.integrations.call`；声明为 `read` 的工具只能调集成的读操作，调写操作会被拒绝（403）。`write` 工具里的写操作不再单独弹确认——这次工具调用本身已经确认过。
 
 ## 应用工具（让 Agent 也能用你的应用）
 

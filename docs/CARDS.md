@@ -27,7 +27,7 @@ show_card({
 已展示卡片「…」（kpi）[step:call_x]；数字核对：1 个数字没有找到出处，已改用文字显示：data/items/1/value。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张
 ```
 
-结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正；字符串不是合法 JSON 时报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`sources` / `actions` 是「……请直接传数组」）。所有工具都是同一种处理（`shared/tool-args.ts`）：`ask_user` 的 `form`、集成 / 应用 / MCP / 自定义工具里只接受对象或数组的参数、整份参数被写成字符串，都按 schema 解析回来，不合法就这样报错，不再交给 schema 报「must be object」。
+结构不对时是工具错误，原因写清字段路径（`data.items：至少 1 项`），模型改了再调。字符串化的 JSON、多包一层 `{ "card": … }` 会被自动纠正；字符串不是合法 JSON 时报「data 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」（`sources` / `actions` 是「……请直接传数组」）。所有工具都是同一种处理（`shared/tool-args.ts`）：`ask_user` 的 `form`、集成 / 应用 / MCP / 自定义工具里只接受对象或数组的参数、整份参数被写成字符串，都按 schema 解析回来，不合法就这样报错，不再交给 schema 报「must be object」。`ask_user` 的 `form` 另外先做保守修复（见 §4b「表单容错」）。
 
 同一轮里一张卡片因为数字没核对上降级了、后面又展示了同标题的卡片（不论核对结果）或同类型且核对通过的卡片时，前一张在会话里收起成一行「「标题」已被下面的卡片取代」，点开能看原样（不删除，审计看得到模型最初展示了什么）。
 
@@ -179,7 +179,14 @@ ask_user({
 | `boolean` | `default` | 开关 |
 | `array` + `items.enum` / `items.oneOf` | `minItems` `maxItems` `uniqueItems` | 多选 |
 
-嵌套 object、`$ref`、`anyOf`、`if/then` 一律拒绝（工具错误，模型改了再调）。
+嵌套 object、`$ref`、`anyOf`、`if/then` 一律拒绝（工具错误，模型改了再调）。不影响含义、模型又常写错的扩展键直接忽略（存下的表单里也去掉）：不认识的 `x-kumi-*` 键、这种字段用不上或值不认识的 `x-kumi-widget`（例如多选上写 `"choice"`）、值为 `false` 的 `x-kumi-recommended` / `x-kumi-accept-recommended`。
+
+**表单容错**（2026-10-11 真实使用：普通 Agent 用 deepseek 时 `ask_user` 常要失败一两次才成功，回归样本在 `tests/fixtures/ask-user-forms.json`，测试 `tests/ask-user-form-robust.test.ts`）：
+
+- `form` 写成 JSON 字符串而且字符串本身坏了（结尾少 `}`、多写 `}` 提前关上最外层、在字段名前多写一个 `{`、尾随逗号、多转义一层 `{\"type\"…}`、编码了两次、套了 ```` ```json ```` 代码块）：`prepareArguments` 先保守修复（`shared/tool-args.ts` 的 `repairJson`，不碰字符串里的内容、字符串被截断的不猜），修好后**还要通过表单结构校验**才用；修不好时报「form 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」，下一行附「你传的内容在第 N 个字符附近：…⟪这里⟫…」；能按原内容解析出来、只是表单还有问题的，写明问题并给出按原内容改好的 form。交给 harness 校验时 `form` 一定是对象，不会再出现「form: must be object」（之前的漏洞：编码了两次的字符串解析出来还是字符串、数组 / null 原样交给 schema）。
+- 表单不合规时，错误写清哪个字段、第几个选项、哪个键、期望什么、怎么改，并附最小正确示例（`normalizeFormSchema` 返回的 `error.hint`，只给模型看，界面不显示）。例如「表单不对：字段「cost_basis」的选项不对。字段「cost_basis」的 oneOf 第 2 个选项的「x-kumi-recommended」只能写 true（标推荐项）或者不写；收到 "yes"。正确的单选题示例：{…}」。
+- 同一次运行里同一类表单错误连续第二次：结果里再附上按模型自己的内容改好的完整 form（`fixFormSchema`：选项写成字符串的转成 `{ const }`、`value` / `label` 改成 `const` / `title`、多余的键去掉、过长的说明截短、推荐项与 `default` 对齐），照抄就能过。本体构建助手的选择题共用这一套退回记录，只是按题目标题计数、附的是在 `fixFormSchema` 之上叠加了选择题规则的 `exampleDecisionForm`（见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「提问」）。
+- 工具说明与 kumi-cards §6 写明：`form` 直接传对象、选项只能有 `const` / `title` / `description` / `x-kumi-recommended`、推荐项只在那一项上写 `true`，并给出完整示例（示例本身由测试校验合规）。
 
 - 返回：回答了 `{"answered": true, "values": {…}}`；跳过 / 超时 / 评估运行 / 这次运行没人能回答 `{"answered": false, "reason": "skipped" | "timeout" | "eval" | "unavailable", "note": "没人回答：按最合理的假设继续…"}`——不是工具错误，模型照常往下走。
 - 等待复用工具确认的机制（`server/engine/human-wait.ts`）：问题写成操作记录（`kind: question`，`awaiting_input`），运行状态是 `awaiting_approval`（「等人处理」）；默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`），等待时间不算进运行时限，等了 1 分钟没人回答给发起人发站内通知；超时落 `expired`，模型按假设继续；停止运行时解除等待。崩溃重放时已回答的直接返回答案，不重复问。子 Agent 的提问转发到顶层运行，在同一处回答。

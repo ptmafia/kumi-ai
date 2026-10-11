@@ -1,6 +1,6 @@
 // 本体 P1 一体化走查（计划 N9 / §M；补齐只有服务端测试的四段）：生产构建 + 假广告平台（tests/helpers/fake-ad-platforms.ts）+ 脚本化的假模型，
 // 中英日三种语言各走一遍（同一个工作空间，每种语言用自己的分群、广告活动和叫法），每一步在 1280×800 / 1280×640 / 420 宽截图并做几何检查：
-//   A. 对话里建分群：说一句话 → 本体变更确认卡上「现在有 N 个：…」→「修改」改阈值 →「修改后执行」→ 自动发布；
+//   A. 对话里建分群：说一句话 → 本体变更确认卡上「现在有 N 个：…」→「修改」改阈值 →「按修改保存并生效」→ 自动发布；
 //      类型抽屉「分群」一节写「现在 N 个」，实例页签「分群」下拉筛出同样那几个；
 //   B. 写广告平台：Agent 还没打开「暂停广告活动」→ 一张「给「投放分析」打开「暂停广告活动」」的确认 → 动作确认卡（状态 active → paused、
 //      经集成「Meta Ads」）→ 允许 → 假 Meta 收到一次写请求、广告活动已暂停；审计里有「执行本体动作」「调用系统集成」；
@@ -388,13 +388,13 @@ try {
         if (han.length) errors.push(`[en A1] 确认卡里有汉字：${han.join(" | ")}`);
       }
       await allViewports(page, "A1-分群确认卡", { convo: true, visible: "[data-approval] [data-approval-allow]" });
-      await card.getByRole("button", { name: T("修改"), exact: true }).click();
+      await card.getByRole("button", { name: T("approval::修改"), exact: true }).click();
       const knob = card.locator(`[data-segment-preview="${P.seg}"] input[type=number]`).first();
       await knob.waitFor({ timeout: 5000 });
       await knob.fill("650");
       await page.waitForTimeout(300);
       await allViewports(page, "A2-分群确认卡-改阈值", { convo: true });
-      await card.getByRole("button", { name: T("修改后执行"), exact: true }).click();
+      await card.getByRole("button", { name: T("按修改保存并生效"), exact: true }).click();
       await card.waitFor({ state: "detached", timeout: 30000 });
       await page.locator('[data-card="ontology_changes"]').last().waitFor({ timeout: 20000 });
       await allViewports(page, "A3-分群已生效", { convo: true });
@@ -415,6 +415,10 @@ try {
     if (PARTS.has("A")) await step("A4 类型抽屉「分群」一节、实例页签「分群」下拉", async () => {
       await page.goto(base + "/#/ontology/core?tab=types");
       await page.reload();
+      // Meta、Google Ads 的写动作都按约定建好了：广告活动不该标「能读，不能改」
+      await page.locator('[data-ontology-type="campaign"] [data-ontology-data-status]').first().waitFor({ timeout: 15000 });
+      const st = await page.locator('[data-ontology-type="campaign"] [data-ontology-data-status]').first().getAttribute("data-ontology-data-status");
+      if (st !== "live") errors.push(`[${lang} A4] 广告活动的数据状态是 ${st}（写动作都建好了，应该是已接通）`);
       await page.locator('[data-ontology-type="campaign"]').first().click();
       const row = page.locator(`[data-ontology-type-drawer="campaign"] [data-ontology-segment="${P.seg}"]`);
       await row.waitFor({ timeout: 15000 });
@@ -440,7 +444,7 @@ try {
     if (PARTS.has("B")) await step("B1 打开动作的确认 → 暂停广告活动的确认卡（前后对比）→ 允许 → 平台已暂停、审计有记录", async () => {
       fake.reset();
       const sid = await newSession(page);
-      const r = await say(page, sid, `[暂停:${lang}] 把双11 Meta ${P.pause} 暂停`);
+      const r = await say(page, sid, `[暂停:${lang}] 把${metaCampaign(P.pause).name}暂停`);
       if (r.status !== "awaiting_approval") throw new Error("没有出「打开动作」的确认：" + r.status);
       await openSession(page, sid);
       const enable = page.locator("[data-approval]").last();
@@ -448,7 +452,7 @@ try {
       const et = await enable.innerText();
       if (!et.includes("投放分析") || !et.includes("暂停广告活动")) errors.push(`[${lang} B1] 打开动作的确认卡没写清楚：${et.slice(0, 200)}`);
       await allViewports(page, "B1-打开动作的确认", { convo: true });
-      await enable.getByRole("button", { name: T("允许执行"), exact: true }).click();
+      await enable.getByRole("button", { name: T("允许使用"), exact: true }).click();
       await enable.waitFor({ state: "detached", timeout: 20000 });
       const card = page.locator("[data-approval]").last();
       await card.locator('[data-ontology-action-integration="meta"]').waitFor({ timeout: 30000 });
@@ -456,7 +460,7 @@ try {
       const rt = (await row.innerText()).replace(/\s+/g, " ");
       if (!/active/.test(rt) || !/paused/.test(rt)) errors.push(`[${lang} B1] 确认卡上没有状态的前后对比：${rt}`);
       const ct = await card.innerText();
-      if (!ct.includes(`双11 Meta ${P.pause}`)) errors.push(`[${lang} B1] 确认卡没写是哪个广告活动`);
+      if (!ct.includes(metaCampaign(P.pause).name)) errors.push(`[${lang} B1] 确认卡没写是哪个广告活动`);
       if (fake.callsOf("meta").some((c) => c.method === "POST")) errors.push(`[${lang} B1] 确认前就调了写动作`);
       if (lang === "en") {
         const han = await hanOutsideUser(page, "[data-approval]");
@@ -489,7 +493,7 @@ try {
     if (PARTS.has("C")) await step("C1 调日预算超过评审线：交给主管评审 → 王主管通过 → 服务端执行 → 结论写回会话", async () => {
       fake.reset();
       const sid = await newSession(page);
-      const r = await say(page, sid, `[预算:${lang}] 把双11 Meta ${P.budget} 的日预算调到 1500`);
+      const r = await say(page, sid, `[预算:${lang}] 把${metaCampaign(P.budget).name}的日预算调到 1500`);
       if (r.status === "awaiting_approval") errors.push(`[${lang} C1] 出了本人确认卡（应该直接交给主管评审）`);
       await openSession(page, sid);
       const card = page.locator('[data-card="ontology_action"]').last();

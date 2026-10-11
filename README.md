@@ -220,7 +220,7 @@ npm start
 
 ### 设置
 
-「工作空间设置」按角色显示：模型连接、成员、用量、API Key、执行服务、应用发布、分享、操作审计（可筛选、导出 CSV）、数据与存储。成员与查看者只看到模型连接、用量（只有自己的）和数据与存储；平台管理员另有「平台管理」分区。入口是账号菜单的「工作空间设置」，所有角色都有。账号设置（显示名、密码、用户 ID）也在账号菜单里。
+「工作空间设置」按角色显示：模型连接、成员、用量、API Key、执行服务、应用发布、分享、操作审计（可筛选、导出 CSV）、数据与存储。成员与查看者只看到模型连接、用量（只有自己的）和数据与存储；平台管理员另有「平台管理」分区：商店管理、订阅（各工作空间的套餐与积分、确认到账、价目）。入口是账号菜单的「工作空间设置」，所有角色都有。账号设置（显示名、密码、用户 ID）也在账号菜单里。
 
 「用量」：顶部是本周期积分「已用 / 总额」进度条，按近 7 天的速度估一句「约 X 月 X 日用完」（够用时写周期哪天结束）；下面选时间范围（本周期 / 上周期 / 近 30 天）和分组（按来源 / 按成员 / 按 Agent / 按模型），一张表列名称、积分、tokens、占比，按积分从高到低，Agent 再多也是一张表往下滚（表头吸顶）；自带 API Key 的调用单独一行「自带 API Key（不扣积分）」，平台托管的执行服务一行写分钟数；「导出 CSV」导出每一次调用的明细（最多 10 万行）。所有者、编辑者看整个工作空间，成员与查看者只看自己的、没有「按成员」。会话里用 Kumi 模型的回复旁边写「约 X 积分」。存储用量仍在「数据与存储」。
 
@@ -312,8 +312,8 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
 | `KUMI_PUBLIC_TUNNEL` | — | 本地开发设 `cloudflared`，没配 `KUMI_PUBLIC_URL` 时自动开临时隧道 |
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 平台托管的执行环境；配了以后工作空间默认用它 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
-| `PLATFORM_ADMIN_USER_IDS` | — | 平台管理员的用户 ID（「账号菜单 → 账号设置」里能看到） |
-| `PLATFORM_ADMIN_EMAILS` | — | 平台管理员的邮箱（与上一项取并集，只对已验证邮箱的账号生效，见 [docs/DEPLOY.md](docs/DEPLOY.md)） |
+| `PLATFORM_ADMIN_USER_IDS` | — | 平台管理员（超级管理员）的用户 ID（「账号菜单 → 账号设置」里能看到），逗号分隔。设好重启后，在「账号菜单 → 平台管理 → 订阅」里把工作空间改成内部套餐、发放积分、配置积分包与套餐价格，步骤见 [docs/DEPLOY.md](docs/DEPLOY.md)「超级管理员：指定、开内部套餐、配积分包」 |
+| `PLATFORM_ADMIN_EMAILS` | — | 平台管理员的邮箱（与上一项取并集，只对已验证邮箱的账号生效）。**Kumi 现在还没有邮箱验证流程，这一项暂时不会让任何人成为平台管理员，请用上一项** |
 | `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial`，其他 `internal` | 新建工作空间默认进哪一档（`internal` / `trial` / `free`） |
 | `KUMI_REGION` | `global` | `cn` = 中国区单独部署：只收人民币，Kumi 模型只放国产模型 |
 | `KUMI_MODEL_KEY_DEEPSEEK` / `_DASHSCOPE` / `_MOONSHOT` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | — | Kumi 模型（平台托管）的上游 Key：配了哪家，那家的模型才出现在「Kumi 模型」里；一个都不配时没有 Kumi 模型（演示模型）。租户看不到，改了要重启（见 [docs/DEPLOY.md](docs/DEPLOY.md)） |

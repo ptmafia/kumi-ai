@@ -68,6 +68,17 @@
 | POST | /admin/billing/invoices/:id/paid | `{ paidAt?, channelRef?（银行流水号）, note? }` 确认到账：账单 `open → paid`（已处理过 409），按账单生效——套餐转为正常并发本期积分、积分包发放加购积分；审计 `billing.invoice.paid` 记在客户工作空间，所有者收到通知 |
 | POST | /admin/billing/workspaces/:id/invoices | 登记线下账单（日本請求書 / 合同账单）：`{ currency, subtotal, tax, externalNumber?, description?, dueAt?, applies: { type: "subscription", plan, interval, seats? } \| { type: "credits", pack } \| { type: "none" }, reason }` → 201。不立即改订阅，「确认到账」时按 `applies` 生效 |
 | POST | /admin/billing/stripe/catalog | 按 lookup_key 给当前上架的套餐与积分包建 Stripe 产品与价格（幂等；打桩直接返回）→ `{ lookupKeys, mode }` |
+| GET | /admin/billing/workspaces?q=&filter= | 平台管理「订阅」的列表（最近新建的 50 个）：`q` 搜工作空间名称（包含、不区分大小写）、ID 或所有者邮箱；`filter` = `all` \| `awaiting`（有未确认到账的线下账单）\| `past_due` \| `paused`（Kumi 模型被暂停）。每行 `{ id, name, ownerEmail, plan, status, used（本周期已用积分）, total（本周期套餐积分；null = 不限）, awaiting, pastDue, paused, createdAt }`。实现 `server/billing/admin.ts` |
+| GET | /admin/billing/workspaces/:id | 抽屉：`{ workspace, owners, subscription（SubscriptionView）, planEntitlements（套餐本身）, overrides（权益覆盖）, balance（BalanceView）, grantedThisPeriod, ledger（最近 20 条积分变动，不含每次使用）, invoices }` |
+| PUT | /admin/billing/workspaces/:id | 改订阅 `{ plan, interval?（none \| month \| year）, seats?, periodEnd?（毫秒或 null）, overrides?（Entitlements 的部分键；null / {} 清空）, reason }`：原因必填（400「请填写原因」）；`overrides` 用 `validateCatalogData` 检查，有问题 400 并在 `details.problems` 列出。套餐变了：状态 `active`、清掉试用 / 等待到账 / 逾期 / 预约，由平台管理员管理（不自动续费）；本周期积分按 `applyPlanChangeCredits` 调整（改成「内部」= 不限，立即生效）。正在用银行卡按期自动付款的工作空间只能改 `overrides`，改套餐 / 周期 / 席位 / 到期日 409。审计 `billing.subscription.admin_update` 记在该工作空间。返回同 GET |
+| POST | /admin/billing/workspaces/:id/grant | 发放积分 `{ credits, validDays?（默认 365）, reason }`：进「加购」批次，到期作废；审计 `billing.credits.grant`。返回 BalanceView |
+| POST | /admin/billing/workspaces/:id/clawback | 扣回积分 `{ credits, reason }`：先扣加购（后到期的先扣），不够再扣本周期套餐包含（可以为负）；审计 `billing.credits.clawback`。返回 BalanceView |
+| POST | /admin/billing/workspaces/:id/resume-models | 恢复被暂停的 Kumi 模型与平台托管沙箱（速度熔断、拒付）`{ reason }`：没有被暂停 409；审计 `billing.models.resume`。返回 BalanceView |
+| POST | /admin/billing/invoices/:id/void | 作废未付的账单 `{ reason }`（已付 / 已作废 409）；付款通知书开通、仍在等待到账的套餐回到开通前。审计 `billing.invoice.void` |
+| PUT | /admin/billing/invoices/:id/tax | 登记发票号码 `{ number（空 = 取消登记）, issuedAt?, reason }`，存在账单的 `taxInvoice.number / issuedAt`；审计 `billing.invoice.tax` |
+| GET | /admin/billing/catalog | 价目：`{ plans: CatalogGroup[], packs: CatalogGroup[] }`，每组 `{ kind, key, current（当前上架的版本；积分包全部下架时 null）, versions: [CatalogEntry & { isDefault, current, resolved（合成后的完整套餐 / 积分包定义）}] }`。代码默认的版本用合成 id `default:<plan\|pack>:<key>` 表示 |
+| POST | /admin/billing/catalog | 新建版本（草稿）`{ kind: "plan" \| "pack", key, version, data, note? }` → 201。版本号不合规 400；与已有版本或代码默认版本号重复 409；`data` 用 `validateCatalogData` 检查（负价格、缺币种、未知权益键……），有问题 400 + `details.problems`。审计 `billing.catalog.save` 记在操作人当前的工作空间 |
+| PUT | /admin/billing/catalog/:id/status | 上架 / 下架 `{ status: "active" \| "retired", reason }`（原因必填）。上架：先按这一版建 Stripe 价格（打桩直接返回、中国区不建），再把同一套餐 / 积分包原来上架的版本改为下架——同一键始终只有一个上架版本，同一个草稿并发上架只成功一次（另一个 409）。`:id` 可以是 `default:…`（下架代码自带的积分包、或重新上架代码默认版本）。内部、免费版的权益随上架立即生效；付费套餐的新版本只影响新购买。审计 `billing.catalog.status` |
 
 ## 用量（所有角色）
 

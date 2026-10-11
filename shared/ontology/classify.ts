@@ -81,8 +81,8 @@ export function touchesPii(c: ChangeOp): boolean {
   return false;
 }
 
-/** 必须评审：指标、身份、分组、动作，以及涉及个人信息的 */
-export const mustReview = (c: ChangeOp) => ["metric", "identity", "grouping", "action"].includes(c.group) || touchesPii(c);
+/** 必须评审：指标、身份、分组、动作，以及涉及个人信息的；分群只有改、删要评审（新增确认即生效，P1 N1） */
+export const mustReview = (c: ChangeOp) => (c.kind === "segment" ? c.op !== "add" : ["metric", "identity", "grouping", "action"].includes(c.group)) || touchesPii(c);
 
 /** 分类的附加信息：所有者已同意保存的个人信息属性（onto_consents，计划 M2-10）——有同意的不再归为 owner（仍然必须评审） */
 export type ClassifyOptions = { piiConsented?: (type: string, property: string) => boolean };

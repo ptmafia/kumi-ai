@@ -174,10 +174,12 @@ test("分群（N1）：新增 auto（确认即生效）；改、删 review；dif
   assert.equal(add.op, "add");
   assert.equal(add.group, "metric");
   assert.equal(classifyChange(add, a, "core"), "auto");
+  assert.equal(mustReview(add), false, "新增分群不标「必须评审」");
   const c = mut(b, (d) => (d.segments![0].where = "metric('platform_roas') > 2"));
   const upd = only(b, c);
   assert.equal(upd.op, "update");
   assert.equal(classifyChange(upd, b, "core"), "review");
+  assert.equal(mustReview(upd), true);
   const rm = only(b, a);
   assert.equal(rm.op, "remove");
   assert.equal(classifyChange(rm, b, "core"), "review");

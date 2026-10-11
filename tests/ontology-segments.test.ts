@@ -177,7 +177,7 @@ test("确认卡（本体变更清单）：新增分群写「现在命中谁」�
   assert.equal(hot.window, "last_7_days");
   assert.ok(p.editable.includes(`/changes/${hot.arg}/value/where`) && p.editable.includes(`/changes/${hot.arg}/value/window`));
   const items = (p.data as any).groups.flatMap((g: any) => g.items);
-  assert.ok(items.every((i: any) => i.kind === "segment" && i.classification === "auto" && i.autoApply), JSON.stringify(items));
+  assert.ok(items.every((i: any) => i.kind === "segment" && i.classification === "auto" && i.autoApply && !i.mustReview), JSON.stringify(items));
 });
 
 test("500 上限：命中超过 500 个时只返回 500 个，truncated", async () => {

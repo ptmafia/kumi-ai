@@ -141,6 +141,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "billing.models.resume": msg("audit::恢复 Kumi 模型"),
   "billing.past_due": msg("audit::付款逾期"),
   "billing.downgrade": msg("audit::降为免费版"),
+  "billing.catalog.save": msg("audit::新建价目版本"),
+  "billing.catalog.status": msg("audit::上架或下架价目版本"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

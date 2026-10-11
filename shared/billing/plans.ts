@@ -1,7 +1,8 @@
 // 套餐目录（计划 §A.2；设计第 1 节价格表、5.1、5.2 权益表）。价格只写在这一处：确认后改数字即可。
-// 订阅上存价格快照（PriceSnapshot），调价 = 加一个新版本（PLANS 里多一组 `${id}@${新版本}`），老订阅按快照收费到续约。
+// 订阅上存价格快照（PriceSnapshot），调价 = 加一个新版本，老订阅按快照收费到续约。这里是代码默认（版本 PLAN_VERSION）；
+// 平台管理员建的版本在数据库 billing_catalog 里，服务端按 shared/billing/catalog.ts 的 resolveCatalog 合起来用（server/billing/catalog.ts）。
 import { msg } from "../i18n/index.ts";
-import type { Currency, Entitlements, Interval, ModelTier, PlanId, PriceSnapshot, Region } from "./types.ts";
+import type { CreditPackDef, Currency, Entitlements, Interval, ModelTier, PlanId, PriceSnapshot, Region } from "./types.ts";
 
 export const PLAN_VERSION = "2026-10";
 
@@ -36,25 +37,19 @@ const ALL_TIERS: ModelTier[] = ["economy", "standard", "premium", "flagship"];
 const MB = 1024 * 1024;
 
 // ── 价格（最小货币单位：分 / 円 / cent）──
-// 每个币种：月付价、年付全年总价、额外编辑者每月价、两个积分包（1 万 / 10 万）。年付的额外编辑者按 12 个月计。
-// 美元价、日本 10 万积分包、客户工作空间美元价按设计第 12 节 Q1 的推荐值。
-type PriceRow = { month: number; year: number; seat: number; packs: [number, number] };
-const PACK_CREDITS = [10_000, 100_000] as const;
-const snapshot = (currency: Currency, base: number, seat: number | null, packs: readonly number[]): PriceSnapshot => ({
-  currency,
-  base,
-  extraSeat: seat,
-  packs: packs.map((amount, i) => ({ credits: PACK_CREDITS[i], amount })),
-});
+// 每个币种：月付价、年付全年总价、额外编辑者每月价（年付按 12 个月计）。美元价、客户工作空间美元价按设计第 12 节 Q1 的推荐值。
+// 这是代码里的默认目录；平台管理员在「订阅 → 价目」建的版本存在 billing_catalog，覆盖这里（shared/billing/catalog.ts）。
+type PriceRow = { month: number; year: number; seat: number };
+const snapshot = (currency: Currency, base: number, seat: number | null): PriceSnapshot => ({ currency, base, extraSeat: seat });
 const priced = (rows: Record<Currency, PriceRow>): PlanDef["prices"] =>
-  Object.fromEntries(
-    (Object.entries(rows) as [Currency, PriceRow][]).map(([c, r]) => [c, { month: snapshot(c, r.month, r.seat, r.packs), year: snapshot(c, r.year, r.seat * 12, r.packs) }]),
-  );
-const SEAT_AND_PACKS = {
-  CNY: { seat: 19_900, packs: [45_000, 400_000] as [number, number] },
-  JPY: { seat: 4_980, packs: [9_800, 88_000] as [number, number] },
-  USD: { seat: 3_500, packs: [6_500, 58_000] as [number, number] },
-};
+  Object.fromEntries((Object.entries(rows) as [Currency, PriceRow][]).map(([c, r]) => [c, { month: snapshot(c, r.month, r.seat), year: snapshot(c, r.year, r.seat * 12) }]));
+const SEAT: Record<Currency, { seat: number }> = { CNY: { seat: 19_900 }, JPY: { seat: 4_980 }, USD: { seat: 3_500 } };
+
+/** 默认积分包（设计第 1 节；日本 10 万包、美元价按 Q1 推荐值）：12 个月有效。免费版不能买（B5 判断） */
+export const CREDIT_PACKS: CreditPackDef[] = [
+  { id: "pack_10k", version: PLAN_VERSION, credits: 10_000, prices: { CNY: 45_000, JPY: 9_800, USD: 6_500 }, validDays: 365 },
+  { id: "pack_100k", version: PLAN_VERSION, credits: 100_000, prices: { CNY: 400_000, JPY: 88_000, USD: 58_000 }, validDays: 365 },
+];
 
 const STARTER: Entitlements = {
   editorSeatsIncluded: 2,
@@ -122,9 +117,9 @@ const defs: Omit<PlanDef, "version">[] = [
     id: "starter",
     public: true,
     prices: priced({
-      CNY: { month: 79_900, year: 799_000, ...SEAT_AND_PACKS.CNY },
-      JPY: { month: 24_800, year: 237_600, ...SEAT_AND_PACKS.JPY },
-      USD: { month: 15_900, year: 154_800, ...SEAT_AND_PACKS.USD },
+      CNY: { month: 79_900, year: 799_000, ...SEAT.CNY },
+      JPY: { month: 24_800, year: 237_600, ...SEAT.JPY },
+      USD: { month: 15_900, year: 154_800, ...SEAT.USD },
     }),
     entitlements: STARTER,
   },
@@ -132,9 +127,9 @@ const defs: Omit<PlanDef, "version">[] = [
     id: "pro",
     public: true,
     prices: priced({
-      CNY: { month: 299_900, year: 2_999_000, ...SEAT_AND_PACKS.CNY },
-      JPY: { month: 79_800, year: 777_600, ...SEAT_AND_PACKS.JPY },
-      USD: { month: 49_900, year: 502_800, ...SEAT_AND_PACKS.USD },
+      CNY: { month: 299_900, year: 2_999_000, ...SEAT.CNY },
+      JPY: { month: 79_800, year: 777_600, ...SEAT.JPY },
+      USD: { month: 49_900, year: 502_800, ...SEAT.USD },
     }),
     entitlements: PRO,
     trialCredits: 2000,
@@ -154,7 +149,7 @@ const defs: Omit<PlanDef, "version">[] = [
     prices: Object.fromEntries(
       (["CNY", "JPY", "USD"] as Currency[]).map((c) => {
         const base = { CNY: 69_900, JPY: 19_800, USD: 12_900 }[c];
-        return [c, { month: snapshot(c, base, SEAT_AND_PACKS[c].seat, SEAT_AND_PACKS[c].packs) }];
+        return [c, { month: snapshot(c, base, SEAT[c].seat) }];
       }),
     ),
     entitlements: { ...STARTER, monthlyCredits: 8_000 },

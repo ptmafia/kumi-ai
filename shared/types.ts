@@ -392,7 +392,7 @@ export type Bootstrap = {
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };
-  /** 平台管理员（.env 的 PLATFORM_ADMIN_EMAILS）：可以管理应用商店 */
+  /** 平台管理员（.env 的 PLATFORM_ADMIN_USER_IDS 与已验证的 PLATFORM_ADMIN_EMAILS，server/platform-admin.ts）：可以管理应用商店、订阅与价目 */
   isPlatformAdmin: boolean;
   /** 未读的站内通知数 */
   unreadNotifications?: number;

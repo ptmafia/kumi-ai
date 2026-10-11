@@ -18,10 +18,10 @@ const BILLING_AUDIT = [
   "billing.plan.change", "billing.plan.schedule", "billing.subscription.cancel", "billing.subscription.renew", "billing.subscription.admin_update",
   "billing.seats.change", "billing.credits.purchase", "billing.credits.grant", "billing.credits.clawback", "billing.invoice.create", "billing.invoice.paid",
   "billing.invoice.void", "billing.invoice.tax", "billing.details.update", "billing.trial.start", "billing.trial.end", "billing.models.pause",
-  "billing.models.resume", "billing.past_due", "billing.downgrade",
+  "billing.models.resume", "billing.past_due", "billing.downgrade", "billing.catalog.save", "billing.catalog.status",
 ];
 
-test("审计键：计费的 20 个动作都有标签", () => {
+test("审计键：计费的 22 个动作都有标签", () => {
   for (const k of BILLING_AUDIT) assert.ok(AUDIT_ACTIONS[k], `缺审计标签 ${k}`);
 });
 
@@ -121,4 +121,11 @@ test("服务端桩：entitlements 返回 internal 权益、canStart 放行（批
   const { canStart } = await import("../server/billing/credits.ts");
   assert.deepEqual(await entitlements("ws_any"), planDef("internal").entitlements);
   await canStart({ workspaceId: "ws_any", userId: "u", role: "member" }, { managed: true, tier: "flagship", sandbox: true });
+});
+
+test("价目桩：读侧返回代码默认（当前版本、默认积分包按币种过滤）", async () => {
+  const { loadCatalog, planAt, creditPacks } = await import("../server/billing/catalog.ts");
+  assert.equal((await loadCatalog()).currentPlan.pro, "2026-10");
+  assert.deepEqual(await planAt("internal"), planDef("internal"));
+  assert.deepEqual((await creditPacks("JPY")).map((p) => p.prices.JPY), [9_800, 88_000]);
 });

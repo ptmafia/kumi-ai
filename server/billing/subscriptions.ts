@@ -13,8 +13,11 @@ export async function subscriptionOf(_workspaceId: string): Promise<Subscription
   return notImplemented("subscriptionOf", "B4");
 }
 
-/** 建工作空间的事务里写订阅与余额：internal / free（B4），trial 判定（B10） */
-export async function createInitialSubscription(_tx: unknown, _ws: { id: string; createdAt: number }, _user: { id: string; email: string }, _locale: Locale): Promise<void> {
+/**
+ * 建工作空间的事务里写订阅与余额：internal / free（B4），trial 判定（B10）。
+ * o.plan = "internal"：平台管理员自己建工作空间时可以直接进内部套餐；调用方不是平台管理员时忽略（B4 用 isPlatformAdmin 判断）。
+ */
+export async function createInitialSubscription(_tx: unknown, _ws: { id: string; createdAt: number }, _user: { id: string; email: string }, _locale: Locale, _o?: { plan?: "internal" }): Promise<void> {
   return notImplemented("createInitialSubscription", "B4 / B10");
 }
 

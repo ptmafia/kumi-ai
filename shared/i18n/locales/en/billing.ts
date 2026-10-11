@@ -77,5 +77,20 @@ const dict: Record<string, string> = {
   "audit::恢复 Kumi 模型": "Resumed Kumi models",
   "audit::付款逾期": "Payment overdue",
   "audit::降为免费版": "Downgraded to Free",
+  // 价目（shared/billing/catalog.ts、shared/audit.ts）
+  "audit::新建价目版本": "Created a price version",
+  "audit::上架或下架价目版本": "Activated or retired a price version",
+  "没有这个套餐：{key}": "No such plan: {key}",
+  "不支持的币种：{currency}": "Unsupported currency: {currency}",
+  "付款周期只能是按月或按年：{interval}": "Billing period must be monthly or yearly: {interval}",
+  "{currency} {interval} 的价格要写成非负整数（最小货币单位），币种与所在位置一致": "The {currency} {interval} price must be a non-negative integer in the smallest currency unit, with a matching currency",
+  "没有这项权益：{key}": "No such entitlement: {key}",
+  "权益「{key}」的值不对": "Invalid value for entitlement \"{key}\"",
+  "试用积分要写成非负整数": "Trial credits must be a non-negative integer",
+  "积分包标识以 pack_ 开头，只能用小写字母、数字和下划线，最多 40 个字符": "Credit pack IDs start with pack_ and can use lowercase letters, digits, and underscores, up to 40 characters",
+  "积分数要写成正整数": "Credits must be a positive integer",
+  "有效期（天）要写成正整数": "Validity (days) must be a positive integer",
+  "至少给一个币种的价格": "Give a price in at least one currency",
+  "{currency} 的价格要写成正整数（最小货币单位）": "The {currency} price must be a positive integer in the smallest currency unit",
 };
 export default dict;

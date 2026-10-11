@@ -100,8 +100,10 @@ export type Entitlements = {
   ruleAgentRunsPerDay: number | null;
   writeActions: boolean;
 };
-/** 价格快照（最小货币单位）：订阅签约时存一份，调价不影响老客户（决定 14） */
-export type PriceSnapshot = { currency: Currency; base: number; extraSeat: number | null; packs: { credits: number; amount: number }[] };
+/** 价格快照（最小货币单位）：订阅签约时存一份，调价不影响老客户（决定 14）。积分包不在快照里 */
+export type PriceSnapshot = { currency: Currency; base: number; extraSeat: number | null };
+/** 积分包（不进订阅快照；买的时候按上架版本的价格）。prices 是最小货币单位；validDays 是有效期（默认 12 个月） */
+export type CreditPackDef = { id: string; version: string; credits: number; prices: Partial<Record<Currency, number>>; validDays: number };
 export type BillingDetails = { name: string; taxId?: string; address?: string; phone?: string; bank?: string; account?: string; email?: string; jpRegistrationNo?: string };
 /** 余额视图：都是积分（已向上取整） */
 export type BalanceView = {

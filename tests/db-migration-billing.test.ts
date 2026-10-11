@@ -50,12 +50,13 @@ const sub = (o: Record<string, unknown>) => ({
   createdAt: t0, updatedAt: t0, ...o,
 });
 
-test("8 张表都建好了；runs 有三列新列", async () => {
-  assert.deepEqual([...BILLING_TABLES].sort(), ["billing_invoices", "billing_subscriptions", "credit_balances", "credit_grants", "credit_ledger", "model_prices", "trial_claims", "usage_events"]);
+test("9 张表都建好了；runs 有三列新列，users 有 emailVerifiedAt", async () => {
+  assert.deepEqual([...BILLING_TABLES].sort(), ["billing_catalog", "billing_invoices", "billing_subscriptions", "credit_balances", "credit_grants", "credit_ledger", "model_prices", "trial_claims", "usage_events"]);
   await withRunner(async (q) => {
     for (const t of BILLING_TABLES) assert.ok(await q.hasTable(t), `缺表 ${t}`);
   });
   for (const c of ["cacheReadTokens", "cacheWriteTokens", "credits"]) assert.ok(await hasColumn("runs", c), `runs 缺列 ${c}`);
+  assert.ok(await hasColumn("users", "emailVerifiedAt"));
 });
 
 test("已有工作空间：迁移给每个补一行 internal 订阅与一行余额；新列默认 0；重复执行不重复插", async () => {
@@ -108,7 +109,7 @@ test("billing_subscriptions：每个工作空间一行（唯一）；保留字�
   await r.insert(sub({ id: "bs_1", workspaceId: "ws_bm_c", interval: "year", subscriptionRef: "sub_123" }));
   await rejectsUnique(r.insert(sub({ id: "bs_2", workspaceId: "ws_bm_c" })), "同一工作空间第二行订阅");
   const big = JSON.stringify({ pad: "x".repeat(70_000) });
-  await r.update({ id: "bs_1" }, { billingDetails: big, price: JSON.stringify({ currency: "CNY", base: 299_900, extraSeat: 19_900, packs: [] }) });
+  await r.update({ id: "bs_1" }, { billingDetails: big, price: JSON.stringify({ currency: "CNY", base: 299_900, extraSeat: 19_900 }) });
   const row = await r.findOneByOrFail({ subscriptionRef: "sub_123" });
   assert.equal(row.interval, "year");
   assert.equal(row.billingDetails?.length, big.length);
@@ -177,12 +178,28 @@ test("trial_claims：key 是主键（保留字列名），同一个键只能占�
   assert.equal((await repo(E.TrialClaims).findOneByOrFail({ key: "domain:acme.com" })).workspaceId, "ws_bm_a");
 });
 
-test("down 删掉 8 张表与 runs 的三列，再 up 能重建", async () => {
+test("billing_catalog（全局）：同一 kind + key + version 唯一；保留字列 key；data 能存超过 64 KB；users.emailVerifiedAt 读回 number", async () => {
+  const row = (o: Record<string, unknown>) => ({ kind: "plan", key: "pro", version: "2026-12", status: "draft", data: "{}", note: null, createdBy: "u_admin", createdAt: t0, updatedAt: t0, activatedAt: null, ...o });
+  await repo(E.BillingCatalog).insert(row({ id: "bc_1" }));
+  await repo(E.BillingCatalog).insert(row({ id: "bc_2", kind: "pack", key: "pro" }));
+  await rejectsUnique(repo(E.BillingCatalog).insert(row({ id: "bc_3" })), "同一版本两行");
+  const big = JSON.stringify({ pad: "x".repeat(70_000) });
+  const res = await repo(E.BillingCatalog).update({ id: "bc_1", status: "draft" }, { status: "active", activatedAt: t0 + 1, data: big });
+  assert.equal(Number(res.affected), 1);
+  const got = await repo(E.BillingCatalog).findOneByOrFail({ kind: "plan", key: "pro", status: "active" });
+  assert.equal(got.data.length, big.length);
+  assert.equal(got.activatedAt, t0 + 1);
+  await repo(E.Users).update({ id: "u_bm_a" }, { emailVerifiedAt: t0 });
+  assert.equal((await repo(E.Users).findOneByOrFail({ id: "u_bm_a" })).emailVerifiedAt, t0);
+});
+
+test("down 删掉 9 张表与 runs / users 的新列，再 up 能重建", async () => {
   await withRunner(async (q) => {
     await new Billing1758000050000().down(q);
     for (const t of BILLING_TABLES) assert.ok(!(await q.hasTable(t)), `down 后还在：${t}`);
   });
   for (const c of ["cacheReadTokens", "cacheWriteTokens", "credits"]) assert.ok(!(await hasColumn("runs", c)), `down 后 runs 还有 ${c}`);
+  assert.ok(!(await hasColumn("users", "emailVerifiedAt")), "down 后 users 还有 emailVerifiedAt");
   await withRunner(async (q) => {
     await new Billing1758000050000().up(q);
     for (const t of BILLING_TABLES) assert.ok(await q.hasTable(t), `重建后缺：${t}`);

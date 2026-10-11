@@ -45,8 +45,8 @@ test("自助购买的套餐（入门 / 专业）在三种币种都有月付价�
       assert.ok(y && y.base > 0, `${id} ${c} 年付价`);
       assert.equal(m.currency, c);
       assert.ok(y.base < 12 * m.base, `${id} ${c} 年付比按月付便宜`);
-      for (const n of [m.base, y.base, m.extraSeat ?? 0, ...m.packs.map((x) => x.amount)]) assert.ok(Number.isInteger(n), `${id} ${c} ${n} 是整数`);
-      assert.deepEqual(m.packs.map((x) => x.credits), [10_000, 100_000]);
+      for (const n of [m.base, y.base, m.extraSeat ?? 0, y.extraSeat ?? 0]) assert.ok(Number.isInteger(n), `${id} ${c} ${n} 是整数`);
+      assert.equal(y.extraSeat, (m.extraSeat ?? 0) * 12, "年付的额外编辑者按 12 个月计");
     }
   }
   // 方案 A 的数字（设计第 1 节；美元价按第 12 节 Q1 推荐值）
@@ -55,7 +55,6 @@ test("自助购买的套餐（入门 / 专业）在三种币种都有月付价�
   assert.equal(planDef("pro").prices.JPY?.month?.base, 79_800);
   assert.equal(planDef("pro").prices.JPY?.year?.base, 777_600);
   assert.equal(planDef("starter").prices.USD?.year?.base, 154_800);
-  assert.equal(planDef("starter").prices.JPY?.month?.packs[1].amount, 88_000);
 });
 
 test("publicPlans：升级对话框的三列是入门、专业、企业；企业版联系销售、没有自助价", () => {

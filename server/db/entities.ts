@@ -71,6 +71,7 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["billing_invoices", "lines"],
   ["billing_invoices", "applies"],
   ["billing_invoices", "taxInvoice"],
+  ["billing_catalog", "data"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -83,7 +84,7 @@ const bigintToNumber = {
     v === null || v === undefined ? null : Number(v),
 };
 
-export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null };
+export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing）：PLATFORM_ADMIN_EMAILS 只认已验证的；验证流程另做 */ emailVerifiedAt?: number | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
 export type MembershipRow = { workspaceId: string; userId: string; role: string };
@@ -322,6 +323,8 @@ export type BillingInvoiceRow = {
   taxInvoice: string | null; note: string | null; createdBy: string; createdAt: number; updatedAt: number;
 };
 export type TrialClaimRow = { key: string; workspaceId: string; userId: string; at: number };
+/** 价目表（2026-10-11 追加）：kind = plan / pack，key = 套餐 id / 积分包 id，status = draft / active / retired，data 是版本数据 JSON */
+export type BillingCatalogRow = { id: string; kind: string; key: string; version: string; status: string; data: string; note: string | null; createdBy: string; createdAt: number; updatedAt: number; activatedAt: number | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 /** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
@@ -448,6 +451,7 @@ export let UsageEvents: EntitySchema<UsageEventRow>;
 export let ModelPrices: EntitySchema<ModelPriceRow>;
 export let BillingInvoices: EntitySchema<BillingInvoiceRow>;
 export let TrialClaims: EntitySchema<TrialClaimRow>;
+export let BillingCatalog: EntitySchema<BillingCatalogRow>;
 export let Sessions: EntitySchema<SessionRow>;
 export let Runs: EntitySchema<RunRow>;
 export let Messages: EntitySchema<MessageRow>;
@@ -522,6 +526,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
       // 界面语言（zh / en / ja），空 = 跟随浏览器
       locale: key({ nullable: true, length: 16 }),
+      // 邮箱验证时间（迁移 1758000050000-Billing）：平台管理员按邮箱识别时只认已验证的
+      emailVerifiedAt: ms({ nullable: true }),
     },
   });
 
@@ -1784,6 +1790,27 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       at: ms({ nullable: false }),
     },
   });
+  BillingCatalog = new EntitySchema<BillingCatalogRow>({
+    name: "billing_catalog",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      kind: vc(8),
+      key: vc(40),
+      version: vc(32),
+      status: vc(16),
+      data: big({ nullable: false }),
+      note: vc(200, true),
+      createdBy: vc(64),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      activatedAt: ms({ nullable: true }),
+    },
+    // 全局表（例外）
+    indices: [
+      { name: "uq_billing_catalog_version", columns: ["kind", "key", "version"], unique: true },
+      { name: "idx_billing_catalog_status", columns: ["kind", "status"] },
+    ],
+  });
 
   SystemMeta = new EntitySchema<SystemMetaRow>({
     name: "system_meta",
@@ -1801,5 +1828,5 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
-    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims];
+    BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

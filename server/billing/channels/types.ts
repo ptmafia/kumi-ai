@@ -8,8 +8,8 @@ export type CheckoutRequest = {
   plan?: PlanId;
   interval?: Interval;
   seats?: number;
-  /** 积分包（积分数：10000 / 100000） */
-  pack?: number;
+  /** 积分包标识（CREDIT_PACKS / billing_catalog 的 key，如 pack_10k）；价格按当前上架版本（server/billing/catalog.ts 的 creditPacks） */
+  pack?: string;
   currency: Currency;
   returnUrl: string;
 };

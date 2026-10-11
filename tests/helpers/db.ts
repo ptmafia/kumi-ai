@@ -221,6 +221,7 @@ const TABLE_ENTITY = {
   model_prices: "ModelPrices",
   billing_invoices: "BillingInvoices",
   trial_claims: "TrialClaims",
+  billing_catalog: "BillingCatalog",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

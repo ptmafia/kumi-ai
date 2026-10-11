@@ -12,6 +12,9 @@ import { interpolate, translate, type Locale } from "../../shared/i18n/index.ts"
 import { changeOpSchema } from "../../shared/ontology/schema.ts";
 import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, splitCoreChanges } from "../../shared/ontology/diff.ts";
 import { lintDef } from "../../shared/ontology/lint.ts";
+import { lintExpr } from "../../shared/ontology/expr.ts";
+import type { ExprCheck } from "../../shared/ontology/validate.ts";
+import { completeChange, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -45,6 +48,10 @@ export type ChangeSetPlan =
       data: OntologyChangesData;
       /** lint 的 error（草稿可以暂时不合法，发布时拦；告诉模型） */
       lintErrors: string[];
+      /** 提交的第 i 条补全后的样子（completeChange；保存时用它，不再重新解析原始参数） */
+      byArg: Map<number, ChangeOp>;
+      /** 自动补上的（给模型的话） */
+      filled: string[];
     };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -125,6 +132,14 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   const data = ontologyData(a!);
   const layer = data.layer;
   const draft = data.draft ?? emptyDef();
+  // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
+  const filled: string[] = [];
+  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: data.settings?.timezone, currency: data.settings?.currency };
+  for (const x of submitted) {
+    const r = completeChange(x.c, cctx);
+    x.c = r.change;
+    filled.push(...r.filled);
+  }
   const settings = submitted.filter((x) => x.c.kind === "setting");
   if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
     return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
@@ -134,6 +149,7 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   let corePart: { c: ChangeOp; i: number }[] = [];
   let ownPart = defs;
   let core: Side | null = null;
+  let corePublished: OntologyDef | null = null;
   if (layer === "scenario") {
     let coreAsset: LoadedAsset | null = null;
     try {
@@ -142,6 +158,7 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
       coreAsset = null;
     }
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
+    corePublished = coreAsset ? ontologyData(coreAsset).published : null;
     const split = splitCoreChanges(
       defs.map((x) => x.c),
       coreDraft,
@@ -171,6 +188,15 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   // 本体也要给人看：这批带来的类型、属性、关系、指标、约束都要有业务说明
   const missing = [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
   if (missing.length) return { ok: false, refusal: missingDescriptionsText(missing) };
+
+  // 写入前跑和发布检查同一套结构校验：这批新带来的问题带改法退回，不出确认卡、不写草稿（真实模型走查 8）
+  const checkExpr = lintExpr as unknown as ExprCheck;
+  const structure = [
+    ...shapeProblems(draft, after),
+    ...newStructureProblems(draft, after, { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished, checkExpr }),
+    ...(core ? [...shapeProblems(core.before, core.after), ...newStructureProblems(core.before, core.after, { layer: "core", slug: "core", checkExpr })] : []),
+  ];
+  if (structure.length) return { ok: false, refusal: structureRefusalText(structure, filled) };
 
   const consents = await consentCoverage(ctx.workspaceId);
   const autoApplyOn = !!data.published && data.settings?.autoApply !== false;
@@ -218,6 +244,8 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     target: { a: a!, before: draft, after, changes: own.changes, args: ownPart.map((x) => x.i), settings: settings.map((x) => x.c), settingArgs: settings.map((x) => x.i) },
     core,
     lintErrors,
+    byArg: new Map(submitted.map((x) => [x.i, x.c])),
+    filled,
     data: {
       ontologyId: a!.id,
       ontologyName: a!.name,
@@ -241,7 +269,7 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   // i18n-ignore：给模型看的工具错误
   if (!plan.ok) throw new Error(plan.refusal);
   const { target, core } = plan;
-  const submitted = (idx: number[]) => idx.map((i) => normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
+  const submitted = (idx: number[]) => idx.map((i) => plan.byArg.get(i) ?? normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
   // 记下 Agent 提出的：按保存后「草稿 vs 已发布」差异里这次动到的条目记哈希（和待处理、发布门槛同一个口径）；
   // 动到的条目旧的评审结论哈希对不上，自然作废，回到待处理
   const record = async (id: string, before: OntologyDef, changes: ChangeOp[]) => {

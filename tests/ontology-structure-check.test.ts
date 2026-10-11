@@ -1,0 +1,188 @@
+// 写入前的结构检查（真实模型走查 8，阻断 2 / 严重 4、5）：save_ontology 出确认卡之前跑和发布检查同一套校验，不合格带改法退回；
+// 能确定的先补上（propose_type_from_data 提议过的类型、指标时区）；约束只支持写入时的检查，「排除测试单」写法直接拒绝；
+// validateDef 不再露出「{name}」占位符；发布检查列出形状问题而不是崩掉。三库都跑（DB 部分）。
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+import { baseDef } from "./helpers/ontology-changes.ts";
+import { interpolate } from "../shared/i18n/index.ts";
+import { validateDef } from "../shared/ontology/validate.ts";
+import { completeChange, newStructureProblems, shapeIssues, shapeProblems } from "../shared/ontology/structure-check.ts";
+import type { ChangeOp, OntologyDef } from "../shared/ontology/types.ts";
+
+/** 达人 + 合作（走查 8 的从零搭建） */
+const kolDef = (): OntologyDef =>
+  ({
+    types: [
+      { name: "influencer", title: "达人", description: "合作的达人", kind: "entity", origin: "native", storage: "live", primaryKey: ["nickname"], titleProperty: "nickname", properties: [
+        { name: "nickname", title: "昵称", type: "text", description: "达人昵称" },
+        { name: "platform", title: "平台", type: "text", description: "所在平台" },
+      ] },
+      { name: "collaboration", title: "合作", description: "一次合作", kind: "event", origin: "native", storage: "live", primaryKey: ["influencer_name", "campaign"], titleProperty: "campaign", timeProperty: "publish_date", properties: [
+        { name: "influencer_name", title: "达人", type: "text", description: "合作的达人昵称" },
+        { name: "campaign", title: "活动", type: "text", description: "活动名" },
+        { name: "publish_date", title: "发布日期", type: "date", description: "发布日期" },
+        { name: "cost", title: "费用", type: "number", description: "合作费用" },
+        { name: "engagements", title: "互动", type: "number", description: "互动数" },
+      ] },
+    ],
+    links: [{ name: "collaboration_influencer", from: "collaboration", to: "influencer", title: "合作的达人", inverseTitle: "达人的合作", cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["influencer_name"], to: ["nickname"] }, description: "按昵称对上" }],
+    constraints: [],
+    guidance: [],
+    measures: [],
+    metrics: [],
+    actions: [],
+  }) as unknown as OntologyDef;
+
+const with_ = (d: OntologyDef, patch: Partial<OntologyDef>) => ({ ...d, ...patch }) as OntologyDef;
+const core = { layer: "core" as const, slug: "core" };
+
+test("validateDef：没写类型名时不露出「{name}」，说清是哪一条缺什么", () => {
+  const raw = with_(kolDef(), {
+    constraints: [{ name: "test_rows_excluded", check: "true", severity: "error", message: "x" } as never],
+    measures: [{ name: "cost", agg: "sum", property: "cost", title: "费用" } as never],
+    links: [{ name: "l", title: "a", inverseTitle: "b", cardinality: "many_to_one", basis: "manual" } as never],
+  });
+  const texts = validateDef(raw, core).map((i) => interpolate(i.message, i.params as never));
+  for (const t of texts) assert.doesNotMatch(t, /\{\w+\}/, t);
+  assert.ok(texts.includes("约束「test_rows_excluded」没写作用于哪个类型（on）"), texts.join("\n"));
+  assert.ok(texts.includes("度量「cost」没写作用于哪个类型（on）"));
+  assert.ok(texts.some((t) => /关系「l」没写从哪个类型连出/.test(t)));
+});
+
+test("validateDef 扫一遍：缺各种字段的草稿，所有文案都没有没替换的占位符", () => {
+  const raw = with_(kolDef(), {
+    types: [...kolDef().types, { name: "x", title: "X", kind: "event", origin: "native", storage: "live", primaryKey: [], properties: [] } as never],
+    metrics: [{ name: "m", title: "M", description: "d", type: "ratio", dimensions: ["nope"], grains: [], timezone: "", perspective: "ours", format: "number" } as never],
+    groupingRules: [{ name: "g", link: "missing", target: {}, match: {} } as never],
+    guidance: [{ name: "gd", text: "t", on: "missing" } as never],
+  });
+  const all = validateDef(raw, core).map((i) => interpolate(i.message, i.params as never));
+  assert.ok(all.length > 3);
+  for (const t of all) assert.doesNotMatch(t, /\{\w+\}/, t);
+});
+
+test("形状：度量缺 on / property 写成「类型.属性」、指标缺 dimensions、约束写成排除规则，各自写清改法", () => {
+  const before = kolDef();
+  const after = with_(before, {
+    measures: [{ name: "cost_sum", agg: "sum", property: "collaboration.cost", title: "合作费用" } as never],
+    metrics: [{ name: "cpe", title: "单次互动成本", description: "费用 ÷ 互动", type: "ratio", numerator: "cost_sum", denominator: "eng", grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "currency" } as never],
+    constraints: [{ name: "test_rows_excluded", description: "测试单不计", type: "exclusion", target: "collaboration", condition: "influencer_name in ['路人甲']" } as never],
+  });
+  const p = shapeProblems(before, after);
+  const text = p.map((x) => `${x.what}：${x.problem}。${x.fix}`).join("\n");
+  assert.match(text, /度量「cost_sum」：property 写成了「collaboration.cost」.*"on": "collaboration", "property": "cost"/);
+  assert.match(text, /指标「cpe」：缺 dimensions.*\["influencer", "influencer.platform"\]/);
+  assert.match(text, /约束「test_rows_excluded」：不支持「type」「target」「condition」.*给度量写 filter.*先用选择题问用户/);
+  // 没动的条目不查
+  assert.deepEqual(shapeProblems(after, after), []);
+});
+
+test("语义：引用写了标题、维度对不上，改法列出类型名和能用的维度", () => {
+  const before = kolDef();
+  const after = with_(before, {
+    measures: [
+      { name: "cost_sum", on: "合作", agg: "sum", property: "cost", title: "合作费用" },
+      { name: "eng_sum", on: "collaboration", agg: "sum", property: "engagements", title: "互动数" },
+    ] as never,
+    metrics: [{ name: "cpe", title: "单次互动成本", description: "费用 ÷ 互动", type: "ratio", numerator: "eng_sum", denominator: "eng_sum", dimensions: ["platform"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "number" }] as never,
+  });
+  const p = newStructureProblems(before, after, core);
+  const text = p.map((x) => `${x.what}：${x.problem}。改法：${x.fix}`).join("\n");
+  assert.match(text, /「合作」是标题，引用要写类型名 "collaboration"/);
+  assert.match(text, /维度「platform」对不上.*influencer\.platform/);
+  // 草稿原有的问题不拦
+  assert.deepEqual(newStructureProblems(after, after, core), []);
+});
+
+test("补全：propose_type_from_data 提议过的类型按记录补 titleProperty 等；指标补时区、币种；「类型.属性」的度量拆开", () => {
+  const proposed = kolDef().types[1];
+  const { titleProperty: _t, primaryKey: _p, kind: _k, ...rewritten } = proposed as unknown as Record<string, unknown>;
+  const c: ChangeOp = { id: "", op: "add", kind: "type", name: "collaboration", value: { ...rewritten, properties: (proposed.properties as unknown as Record<string, unknown>[]).map(({ type: _x, ...p }) => p) } } as ChangeOp;
+  const r = completeChange(c, { draft: kolDef(), proposed: { collaboration: proposed } });
+  const v = r.change.value as Record<string, any>;
+  assert.equal(v.titleProperty, "campaign");
+  assert.deepEqual(v.primaryKey, ["influencer_name", "campaign"]);
+  assert.equal(v.properties[3].type, "number");
+  assert.ok(r.filled.some((x) => /titleProperty/.test(x)));
+  const m = completeChange({ id: "", op: "add", kind: "metric", name: "cpe", value: { name: "cpe", format: "currency" } } as ChangeOp, { draft: kolDef(), timezone: "Asia/Shanghai", currency: "CNY" });
+  assert.equal((m.change.value as any).timezone, "Asia/Shanghai");
+  assert.equal((m.change.value as any).currency, "CNY");
+  const ms = completeChange({ id: "", op: "add", kind: "measure", name: "cost_sum", value: { name: "cost_sum", agg: "sum", property: "collaboration.cost", title: "费用" } } as ChangeOp, { draft: kolDef() });
+  assert.deepEqual([(ms.change.value as any).on, (ms.change.value as any).property], ["collaboration", "cost"]);
+});
+
+test("发布检查的形状问题：给人看的源文案带名字和字段", () => {
+  const raw = with_(kolDef(), { constraints: [{ name: "test_rows_excluded", type: "exclusion" } as never] });
+  const t = shapeIssues(raw).map((i) => interpolate(i.message, i.params as never));
+  assert.ok(t.includes("「test_rows_excluded」缺「on」"), t.join("\n"));
+});
+
+// ── DB：save_ontology 的计划（确认卡之前）──
+
+await setupTestDb("ontology-structure-check");
+after(teardownTestDb);
+const { saveDraft, getOntology, ontologyData } = await import("../server/ontology/defs.ts");
+const { planChangeSet, saveChangeSet } = await import("../server/ontology/change-set.ts");
+const { writeBuildMeta } = await import("../server/ontology/builder-tools.ts");
+const { ctx: owner } = await seedWorkspace({ workspaceId: "ws_struct", userId: "u_struct_owner", name: "S" });
+const core0 = await getOntology(owner, "core");
+await saveDraft(owner, "core", { definition: baseDef(), expectedDraftHash: core0.data.draftHash });
+
+test("save_ontology：结构问题在确认卡之前退回（不写草稿），改法写清；提议过的类型丢了 titleProperty 自动补上", async () => {
+  const bad = await planChangeSet(owner, {
+    changes: [
+      { op: "add", kind: "measure", name: "budget_x", value: { name: "budget_x", agg: "sum", property: "budget", title: "预算" } },
+      { op: "add", kind: "constraint", name: "test_rows_excluded", value: { name: "test_rows_excluded", description: "测试单不算", type: "exclusion", condition: "code == 'T'" } },
+    ],
+  });
+  assert.equal(bad.ok, false);
+  const refusal = (bad as { refusal: string }).refusal;
+  assert.match(refusal, /还不能保存/);
+  assert.match(refusal, /度量「budget_x」：缺 on/);
+  assert.match(refusal, /约束「test_rows_excluded」：不支持「type」「condition」/);
+  const draft = ontologyData(await getOntology(owner, "core")).draft;
+  assert.ok(!draft.measures.some((m) => m.name === "budget_x"), "没写进草稿");
+
+  // 提议过的类型：模型只传了 name / title / description / properties
+  const proposed = { name: "promo_code", title: "优惠码", description: "发出去的优惠码", kind: "entity", origin: "native", storage: "live", primaryKey: ["code"], titleProperty: "code", properties: [{ name: "code", title: "优惠码", type: "text", description: "码" }] };
+  await writeBuildMeta(owner, "core", (d) => ({ build: { ...((d.build as object) ?? {}), scratch: { proposed: { promo_code: proposed } } } }));
+  const args = { changes: [{ op: "add", kind: "type", name: "promo_code", value: { name: "promo_code", title: "优惠码", description: "发出去的优惠码", properties: [{ name: "code", title: "优惠码", description: "码" }] } }] };
+  const ok = await planChangeSet(owner, args);
+  assert.equal(ok.ok, true, (ok as { refusal?: string }).refusal);
+  await saveChangeSet(owner, args, { by: owner.userId, via: "assistant" });
+  const t = ontologyData(await getOntology(owner, "core")).draft.types.find((x) => x.name === "promo_code")!;
+  assert.equal(t.titleProperty, "code");
+  assert.equal(t.properties[0].type, "text");
+});
+
+// ── 基准问题的引用（走查 8：引用写了「达人」报「还没有『达人』这类数据」，其实数据已导入） ──
+
+test("可答性：引用写标题、同义词也认；解析不了时报「引用不对」，不报「没有数据」", async () => {
+  const { answerability, REASON_BAD_TYPE_REF } = await import("../shared/ontology/answerability.ts");
+  const def = with_(kolDef(), {
+    measures: [{ name: "cost_sum", on: "collaboration", agg: "sum", property: "cost", title: "合作费用" }] as never,
+    metrics: [{ name: "cost_total", title: "合作费用", synonyms: ["花费"], description: "d", type: "simple", measure: "cost_sum", dimensions: [], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "number" }] as never,
+  });
+  const scope = { layer: "core" as const, slug: "core", core: null };
+  const avail = { cost_total: { live: true } };
+  const hints = { labelFor: () => null, platformFor: () => null };
+  const r = answerability(def, scope, [{ id: "a", input: "哪个达人最贵", ontologyRefs: { types: ["达人", "合作"], metrics: ["花费"] } }], avail, undefined, hints);
+  assert.equal(r.cases[0].status, "answerable", JSON.stringify(r.cases[0]));
+  const bad = answerability(def, scope, [{ id: "b", input: "达人粉丝", ontologyRefs: { types: ["博主"], metrics: [] } }], avail, undefined, hints);
+  assert.equal(bad.cases[0].reasons[0].message, REASON_BAD_TYPE_REF);
+  const text = interpolate(bad.cases[0].reasons[0].message, bad.cases[0].reasons[0].params);
+  assert.match(text, /引用不对：本体里没有叫「博主」的类型.*达人（influencer）/);
+  assert.doesNotMatch(text, /还没有/);
+});
+
+test("save_benchmark_questions 之前：引用的标题换成名字，解析不了的列出改法", async () => {
+  const { normalizeBenchmarkRefs } = await import("../server/ontology/benchmark.ts");
+  const r = await normalizeBenchmarkRefs(owner, "core", [
+    { input: "活动预算合计", ontologyRefs: { types: ["营销活动"], metrics: ["预算合计"] } },
+    { input: "博主有多少", ontologyRefs: { types: ["博主"], metrics: [] } },
+  ]);
+  assert.deepEqual(r.cases[0].ontologyRefs, { types: ["initiative"], metrics: ["budget_total"] });
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /「博主有多少」的类型「博主」找不到：写类型名，现有 .*initiative（营销活动）/);
+});

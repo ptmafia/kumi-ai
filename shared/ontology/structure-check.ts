@@ -1,0 +1,333 @@
+/**
+ * 写入前的结构检查（真实模型走查 8，阻断 2 / 严重 4、5）：save_ontology / propose_ontology_changes 出确认卡之前、preview_metric 试算临时定义之前，
+ * 跑和发布检查同一套结构校验（形状 + validateDef + lintDef 的 error），不合格就带改法退回给模型——不再「先写后检查」：
+ * 以前度量缺 on、指标没 dimensions、约束写成 type: exclusion、基准问题引用中文标题都能写进草稿，发布时才冒出 40 条问题，模型修不动。
+ *
+ * - completeChange：能确定的先补上，不退回——propose_type_from_data 给过的类型（模型改写时丢了 titleProperty 等）按记下的提议补全；
+ *   指标缺时区 / 币种 / 粒度按本体设置补；度量把「collaboration.cost」写进 property 且没写 on 时拆开。
+ * - shapeProblems：这批动到的条目逐个按 schema 查形状（缺字段、多出不支持的键），每条写清缺什么、怎么写；约束只支持「写入时必须成立的条件」，
+ *   用约束「排除测试单」这类写法直接拒绝，并指向度量的 filter。
+ * - newStructureProblems：validateDef + lintDef 里这批新带来的 error（草稿原有的不拦），按问题种类给改法（列出现有的类型名、度量名、可用的维度……）。
+ *   存储同意、个人信息同意这类「要人点」的门槛不在这里拦（保存后在「待处理」里处理）。
+ * 文案是给模型看的中文（工具错误），不进界面。纯函数。
+ */
+import type { z } from "zod";
+import { interpolate, msg } from "../i18n/index.ts";
+import { issue } from "./issues.ts";
+import { actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, typeSchema } from "./schema.ts";
+import { validateDef, type ValidateOptions } from "./validate.ts";
+import { lintDef } from "./lint.ts";
+import { findType, type NameScope } from "./names.ts";
+import { isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
+import type { Issue } from "./issues.ts";
+
+export type StructureProblem = { what: string; problem: string; fix: string };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+// ── 补全 ──
+
+/** propose_type_from_data 给过的类型（草稿 build.scratch.proposed，按类型名） */
+export function proposedTypesOf(build: unknown): Record<string, ObjectTypeDef> {
+  const p = (build as { scratch?: { proposed?: unknown } } | undefined)?.scratch?.proposed;
+  return isObj(p) ? (Object.fromEntries(Object.entries(p).filter(([, v]) => isObj(v))) as Record<string, ObjectTypeDef>) : {};
+}
+
+/** 补全时用到的：草稿（找类型）、提议过的类型、本体设置的时区与币种 */
+export type CompleteContext = { draft: OntologyDef; proposed?: Record<string, ObjectTypeDef>; timezone?: string; currency?: string };
+
+/** 能确定的先补上（不改传入的对象）。返回补好的变更与补了什么（给模型的话） */
+export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: ChangeOp; filled: string[] } {
+  if (c.op === "remove" || !isObj(c.value)) return { change: c, filled: [] };
+  const v: Obj = structuredClone(c.value);
+  const filled: string[] = [];
+  if (c.kind === "type" && c.op === "add") {
+    const prop = ctx.proposed?.[c.name] as unknown as Obj | undefined;
+    if (prop) {
+      for (const k of ["kind", "origin", "primaryKey", "titleProperty", "timeProperty", "storage", "sources", "properties", "title"])
+        if (v[k] === undefined && prop[k] !== undefined) {
+          v[k] = structuredClone(prop[k]);
+          filled.push(`类型「${c.name}」的 ${k}（按 propose_type_from_data 给的补上）`);
+        }
+      // 属性：模型改写时丢了 type / pii 等，按提议里同名的属性补
+      if (Array.isArray(v.properties) && Array.isArray(prop.properties)) {
+        v.properties = (v.properties as unknown[]).map((p) => {
+          if (!isObj(p)) return p;
+          const q = (prop.properties as Obj[]).find((x) => isObj(x) && x.name === p.name);
+          if (!q) return p;
+          const out = { ...p };
+          for (const k of ["type", "title", "pii", "options", "currency"]) if (out[k] === undefined && q[k] !== undefined) out[k] = structuredClone(q[k]);
+          return out;
+        });
+      }
+    }
+  }
+  if (c.kind === "metric" && !("reuse" in v)) {
+    if (v.timezone === undefined && ctx.timezone) {
+      v.timezone = ctx.timezone;
+      filled.push(`指标「${c.name}」的时区（本体设置的 ${ctx.timezone}）`);
+    }
+    if (v.format === "currency" && v.currency === undefined && ctx.currency) {
+      v.currency = ctx.currency;
+      filled.push(`指标「${c.name}」的币种（本体设置的 ${ctx.currency}）`);
+    }
+    if (v.grains === undefined) v.grains = ["day", "week", "month"];
+  }
+  if (c.kind === "measure" && typeof v.property === "string" && v.property.includes(".") && v.on === undefined) {
+    const [on, property] = [v.property.slice(0, v.property.indexOf(".")), v.property.slice(v.property.indexOf(".") + 1)];
+    const t = ctx.draft.types?.find((x) => x.name === on);
+    if (t && (t.properties ?? []).some((p) => p.name === property)) {
+      v.on = on;
+      v.property = property;
+      filled.push(`度量「${c.name}」的 on（「${on}.${property}」拆成 on: "${on}"、property: "${property}"）`);
+    }
+  }
+  return { change: { ...c, value: v }, filled };
+}
+
+// ── 形状 ──
+
+type Entity = { list: keyof OntologyDef; label: string; schema: z.ZodObject<z.ZodRawShape> };
+const ENTITIES: Entity[] = [
+  { list: "types", label: "类型", schema: typeSchema },
+  { list: "links", label: "关系", schema: linkSchema },
+  { list: "constraints", label: "约束", schema: constraintSchema },
+  { list: "guidance", label: "说明", schema: guidanceSchema },
+  { list: "measures", label: "度量", schema: measureSchema },
+  { list: "metrics", label: "指标", schema: metricDefSchema },
+  { list: "actions", label: "动作", schema: actionSchema },
+  { list: "groupingRules", label: "分组规则", schema: groupingRuleSchema },
+];
+
+/** 每个字段怎么写（给模型的改法） */
+const HINT: Record<string, string> = {
+  "types.kind": "\"entity\"（长期存在的东西，例如达人）或 \"event\"（发生过的事，例如一次合作，要再写 timeProperty）",
+  "types.origin": "\"native\"（人工维护 / 上传导入）或 \"source\"（来自集成，实时查询）",
+  "types.primaryKey": "用哪几个属性区分每一条，例如 [\"nickname\"]；propose_type_from_data 给的 changes 原样传就有",
+  "types.titleProperty": "显示名用哪个属性，例如 \"nickname\"；propose_type_from_data 给的 changes 原样传就有",
+  "types.storage": "\"live\"（实时）；人工维护的类型也写 \"live\"",
+  "types.properties": "属性数组，每个 { name, title, type, description }",
+  "types.title": "给人看的名字，例如「达人」",
+  "links.from": "从哪个类型连出：类型名，例如 \"collaboration\"",
+  "links.to": "连到哪个类型：类型名，例如 \"influencer\"",
+  "links.title": "关系的名字（从 from 看），例如「合作的达人」",
+  "links.inverseTitle": "反过来看的名字，例如「达人的合作」",
+  "links.cardinality": "\"many_to_one\" / \"one_to_many\" / \"one_to_one\" / \"many_to_many\"",
+  "links.basis": "\"foreign_key\"（再写 foreignKey: { from: [...], to: [...] }）、\"id_rule\" 或 \"manual\"",
+  "constraints.on": "作用于哪个类型：类型名（不是标题），例如 \"collaboration\"",
+  "constraints.check": "写入时必须成立的条件（表达式），例如 \"cost >= 0\"",
+  "constraints.severity": "\"error\"（不成立就拒绝写入）或 \"warn\"（只提醒）",
+  "constraints.message": "不成立时给人看的一句话，例如「费用不能是负数」",
+  "measures.on": "作用于哪个类型：类型名（不是标题），例如 \"collaboration\"",
+  "measures.agg": "怎么汇总：\"sum\" / \"count\" / \"count_distinct\" / \"avg\" / \"min\" / \"max\"",
+  "measures.title": "给人看的名字，例如「合作费用」",
+  "measures.property": "汇总哪个属性：只写属性名（例如 \"cost\"），类型写在 on",
+  "metrics.title": "给人看的名字，例如「单次互动成本」",
+  "metrics.description": "一句营销人员看得懂的话：怎么算、回答什么问题",
+  "metrics.type": "\"simple\"（measure 一个度量）/ \"ratio\"（numerator ÷ denominator）/ \"derived\"（expr 组合别的指标）",
+  "metrics.dimensions": "能按什么拆：数组，元素是本类型的属性名，或「关系那头的类型」「关系那头的类型.属性」，例如 [\"influencer\", \"influencer.platform\"]；不拆写 []",
+  "metrics.grains": "[\"day\", \"week\", \"month\"]",
+  "metrics.timezone": "时区，用本体设置的时区，例如 \"Asia/Shanghai\"",
+  "metrics.perspective": "\"ours\"（按我们自己的数据算）或 \"platform\"（平台自报的口径）",
+  "metrics.format": "\"number\" / \"currency\"（再写 currency）/ \"percent\" / \"ratio\"",
+  "groupingRules.link": "用哪条人工关系：关系名",
+  "groupingRules.target": "{ type: 归到哪个类型, key: 那条对象的主键值 }",
+  "groupingRules.match": "{ property: 按哪个属性匹配, prefix / regex / where 之一 }",
+  "actions.kind": "\"internal\"",
+  "actions.op": "\"create\" / \"update\" / \"delete\" / \"link\" / \"unlink\"",
+  "actions.parameters": "参数的 JSON Schema：{ \"type\": \"object\", \"properties\": { … } }",
+};
+
+/** 约束只支持「写入时必须成立的条件」：拿它来排除数据的写法（type / condition / target / exclude…）直接拒绝 */
+const CONSTRAINT_FIX =
+  "约束只支持写入时必须成立的检查：{ name, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
+  "要在指标里排除测试单、内部账号这类数据，不用约束：给度量写 filter（例如 \"filter\": \"!(influencer_name in ['路人甲', '小白测试号'])\"），而且排除哪些要先用选择题问用户";
+
+const nameOf = (v: unknown, i: number) => (isObj(v) && typeof v.name === "string" && v.name ? v.name : isObj(v) && typeof v.reuse === "string" ? v.reuse : `第 ${i + 1} 个`);
+
+/** 动到的条目（这批之后和之前不一样的），按 schema 查形状：缺字段、类型不对、不支持的键 */
+export function shapeProblems(before: OntologyDef, after: OntologyDef): StructureProblem[] {
+  const out: StructureProblem[] = [];
+  for (const e of ENTITIES) {
+    const prev = new Map(((before[e.list] as unknown[]) ?? []).map((x, i) => [nameOf(x, i), JSON.stringify(x)]));
+    for (const [i, v] of (((after[e.list] as unknown[]) ?? []) as unknown[]).entries()) {
+      const name = nameOf(v, i);
+      if (prev.get(name) === JSON.stringify(v)) continue;
+      const what = `${e.label}「${name}」`;
+      if (!isObj(v)) {
+        out.push({ what, problem: "要是一个对象", fix: `写成 { name, … } 的完整定义` });
+        continue;
+      }
+      if (e.list === "metrics" && "reuse" in v) {
+        if (!metricReuseSchema.safeParse(v).success) out.push({ what, problem: "复用核心指标要写成 { reuse: 核心指标名 }", fix: "只写 reuse" });
+        continue;
+      }
+      const known = new Set(Object.keys(e.schema.shape));
+      const extra = Object.keys(v).filter((k) => !known.has(k));
+      if (e.list === "constraints" && extra.length) {
+        out.push({ what, problem: `不支持「${extra.join("」「")}」`, fix: CONSTRAINT_FIX });
+        continue;
+      }
+      if (e.list === "measures" && typeof v.property === "string" && v.property.includes(".")) {
+        const [on, prop] = [v.property.slice(0, v.property.indexOf(".")), v.property.slice(v.property.indexOf(".") + 1)];
+        out.push({ what, problem: `property 写成了「${v.property}」`, fix: `property 只写属性名，类型写在 on：\"on\": \"${on}\", \"property\": \"${prop}\"` });
+        continue;
+      }
+      const r = e.schema.safeParse(v);
+      const fields = new Set<string>();
+      if (!r.success)
+        for (const iss of r.error.issues) {
+          const field = String(iss.path[0] ?? "");
+          if (!field || fields.has(field)) continue;
+          fields.add(field);
+          const missing = v[field] === undefined;
+          const hint = HINT[`${String(e.list)}.${field}`];
+          out.push({ what, problem: missing ? `缺 ${field}${hint ? `（${hint.split("：")[0].split("，")[0]}）` : ""}` : `的 ${field} 写法不对`, fix: hint ? `${field}：${hint}` : `按 ${field} 的格式写（${iss.message}）` });
+        }
+    }
+  }
+  return out;
+}
+
+/** 发布检查用的形状问题（给人看，源文案）：「度量「cost」缺「on」」「指标「cpe」的「dimensions」格式不对」 */
+export function shapeIssues(def: OntologyDef): Issue[] {
+  const out: Issue[] = [];
+  for (const e of ENTITIES)
+    for (const [i, v] of (((def[e.list] as unknown[]) ?? []) as unknown[]).entries()) {
+      if (e.list === "metrics" && isObj(v) && "reuse" in v) continue;
+      const r = e.schema.safeParse(v);
+      if (r.success) continue;
+      const name = nameOf(v, i);
+      const seen = new Set<string>();
+      for (const iss of r.error.issues) {
+        const field = String(iss.path[0] ?? "");
+        if (seen.has(field)) continue;
+        seen.add(field);
+        const missing = isObj(v) && field && v[field] === undefined;
+        out.push(issue("shape", `${String(e.list)}.${name}${field ? `.${field}` : ""}`, missing ? msg("「{name}」缺「{field}」") : msg("「{name}」的「{field}」格式不对"), { name, field: field || "—" }));
+      }
+    }
+  return out;
+}
+
+// ── 语义（与发布检查同一套） ──
+
+/** 要人点的门槛：不在写入前拦（保存后在「待处理」里同意） */
+const GATE_CODES = new Set(["native_pii", "stored_unavailable", "needs_owner", "lint_sensitive"]);
+const issueKey = (i: Issue) => `${i.code}\n${i.path}\n${i.message}\n${JSON.stringify(i.params ?? {})}`;
+
+const list = (xs: string[], max = 12) => (xs.length ? xs.slice(0, max).join("、") + (xs.length > max ? " …" : "") : "（还没有）");
+
+/** 一个类型能用的维度：自己的属性、一跳关系那头的类型和「类型.属性」 */
+export function dimensionsFor(def: OntologyDef, scope: NameScope, typeName: string): string[] {
+  const t = findType(def, scope, typeName);
+  if (!t) return [];
+  const own = ["date", ...(t.properties ?? []).filter((p) => !p.retired).map((p) => p.name)];
+  const hop: string[] = [];
+  for (const l of [...(def.links ?? []), ...(scope.layer === "scenario" ? (scope.core?.links ?? []) : [])]) {
+    const other = l.from === t.name ? l.to : l.to === t.name ? l.from : null;
+    if (!other) continue;
+    const o = findType(def, scope, other) ?? scope.core?.types.find((x) => x.name === other);
+    if (!o) continue;
+    hop.push(o.name, ...(o.properties ?? []).filter((p) => !p.retired).map((p) => `${o.name}.${p.name}`));
+  }
+  return [...new Set([...own, ...hop])];
+}
+
+function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
+  const p = (i.params ?? {}) as Record<string, string>;
+  const types = [...(def.types ?? []), ...(scope.layer === "scenario" ? (scope.core?.types ?? []).filter((t) => (def.uses ?? []).includes(t.name)) : [])];
+  const typeList = list(types.map((t) => `${t.name}（${t.title}）`));
+  switch (i.code) {
+    case "unknown_type":
+    case "missing_type": {
+      const byTitle = types.find((t) => t.title === p.name || (t.synonyms ?? []).includes(p.name));
+      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题）。现有类型：${typeList}${scope.layer === "scenario" ? "；用共享核心的类型要先写进 uses" : ""}`;
+    }
+    case "unknown_measure":
+    case "lint_unknown_measure":
+      return `写度量名（不是标题）；现有度量：${list((def.measures ?? []).map((m) => `${m.name}（${m.title}）`))}。还没有的度量放进同一批 changes 里一起提交（kind: "measure"）`;
+    case "unknown_metric":
+    case "lint_unknown_metric":
+      return `写指标名；现有指标：${list((def.metrics ?? []).filter((m) => !isMetricReuse(m)).map((m) => (m as MetricDef).name))}`;
+    case "unknown_dimension": {
+      const m = (def.metrics ?? []).find((x) => !isMetricReuse(x) && x.name === p.name) as MetricDef | undefined;
+      const base = m ? (def.measures ?? []).find((x) => x.name === (m.measure ?? m.numerator)) : undefined;
+      const dims = base ? dimensionsFor(def, scope, base.on) : [];
+      return dims.length ? `维度只能是度量所在类型的属性，或一跳关系那头的类型 / 「类型.属性」。这个指标能用：${list(dims, 30)}` : "维度只能是度量所在类型的属性，或一跳关系那头的类型 / 「类型.属性」";
+    }
+    case "unknown_prop": {
+      const t = findType(def, scope, p.type);
+      return t ? `「${p.type}」的属性有：${list((t.properties ?? []).map((x) => x.name), 30)}` : "写这个类型已有的属性名";
+    }
+    case "metric_field":
+      return p.field === "measure" ? "simple 指标写 measure: 度量名" : p.field === "expr" ? "derived 指标写 expr（只能引用指标名）" : "ratio 指标写 numerator 和 denominator（都是度量名）";
+    case "title_missing":
+    case "lint_no_title":
+      return "titleProperty 写这个类型的一个属性名（显示用）；propose_type_from_data 给的 changes 原样传就有";
+    case "pk_missing":
+    case "lint_no_pk":
+    case "pk_count":
+      return "primaryKey 写 1–3 个属性名；propose_type_from_data 给的 changes 原样传就有";
+    case "time_required":
+    case "time_type":
+      return "timeProperty / time 写一个日期或日期时间属性的名字";
+    case "lint_no_timezone":
+    case "bad_timezone":
+      return "timezone 写 IANA 时区（本体设置的时区），例如 \"Asia/Shanghai\"";
+    case "lint_no_currency":
+      return "金额指标写 currency（本体设置的币种），例如 \"CNY\"";
+    case "expr":
+      return "表达式只能用属性名、比较（== != < > <= >=）、&& || !、in [...]、+ - * /；例如 \"cost >= 0\"";
+    case "bad_name":
+      return "名字用英文小写字母开头，只含小写字母、数字和下划线（例如 cost_per_engagement）；中文写在 title";
+    case "fk_target":
+    case "fk_required":
+      return "foreignKey: { from: [本类型里存对方主键的属性], to: [对方的主键] }";
+    default:
+      return "按这句改";
+  }
+}
+
+/** 这批新带来的结构错误（validateDef + lintDef 的 error；草稿原有的、要人点的门槛不算），每条带改法 */
+export function newStructureProblems(before: OntologyDef, after: OntologyDef, opts: Omit<ValidateOptions, "piiConsented" | "checkExpr"> & Pick<ValidateOptions, "checkExpr">): StructureProblem[] {
+  const scope: NameScope = { layer: opts.layer, slug: opts.slug, core: opts.core ?? null };
+  const run = (d: OntologyDef): Issue[] => {
+    try {
+      return [...validateDef(d, { ...opts, piiConsented: () => true }), ...lintDef(d)].filter((i) => i.severity === "error" && !GATE_CODES.has(i.code));
+    } catch {
+      return [];
+    }
+  };
+  const old = new Set(run(before).map(issueKey));
+  const seen = new Set<string>();
+  const out: StructureProblem[] = [];
+  for (const i of run(after)) {
+    const k = issueKey(i);
+    if (old.has(k) || seen.has(`${i.code}\n${i.path}`)) continue;
+    seen.add(`${i.code}\n${i.path}`);
+    out.push({ what: pathLabel(i.path), problem: interpolate(i.message, i.params as never), fix: fixFor(i, after, scope) });
+  }
+  return out;
+}
+
+const LIST_LABEL: Record<string, string> = Object.fromEntries(ENTITIES.map((e) => [e.list, e.label]));
+/** 「constraints.test_rows_excluded.check」→「约束「test_rows_excluded」（check）」 */
+function pathLabel(path: string): string {
+  const [head, ...rest] = path.split(".");
+  const label = LIST_LABEL[head];
+  if (!label || !rest.length) return path || "定义";
+  const field = rest.length > 1 && /^[a-zA-Z]+$/.test(rest.at(-1)!) ? rest.at(-1)! : "";
+  const name = field ? rest.slice(0, -1).join(".") : rest.join(".");
+  return `${label}「${name}」${field ? `（${field}）` : ""}`;
+}
+
+/** 给模型的拒绝：逐条写问题和改法 */
+export function structureRefusalText(problems: StructureProblem[], filled: string[] = []): string {
+  const head = "这批变更还不能保存（和发布检查同一套结构校验，没写进草稿，也没给用户出确认卡）。按下面逐条改好，再用 save_ontology 整批重新提交：";
+  const lines = problems.slice(0, 20).map((p, i) => `${i + 1}. ${p.what}：${p.problem}。改法：${p.fix}`);
+  const more = problems.length > 20 ? [`……还有 ${problems.length - 20} 条，先改上面这些`] : [];
+  const note = filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [];
+  return [head, ...lines, ...more, ...note].join("\n");
+}

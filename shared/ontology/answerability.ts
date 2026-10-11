@@ -53,6 +53,9 @@ export type AnswerabilityOptions = {
 export const REASON_NO_REFS = msg("「{question}」还没写清要用哪些数据和指标");
 export const REASON_NO_TYPE = msg("「{question}」答不了：还没有「{name}」这类数据");
 export const REASON_NO_METRIC = msg("「{question}」答不了：还没有「{name}」这个指标");
+/** 引用解析不了、模板里也没有这个名字：是引用写错了（例如写了标题以外的叫法），不是「没有数据」（真实模型走查 8） */
+export const REASON_BAD_TYPE_REF = msg("「{question}」的引用不对：本体里没有叫「{name}」的类型（引用写类型名或标题，现有：{list}）");
+export const REASON_BAD_METRIC_REF = msg("「{question}」的引用不对：本体里没有叫「{name}」的指标（引用写指标名或标题，现有：{list}）");
 /** 带一句业务说明的版本（labelFor 给了说明时用） */
 export const REASON_NO_TYPE_DESC = msg("「{question}」答不了：还没有「{name}」这类数据（{description}）");
 export const REASON_NO_METRIC_DESC = msg("「{question}」答不了：还没有「{name}」这个指标（{description}）");
@@ -71,6 +74,33 @@ export const REASON_UNAVAILABLE = {
   other: msg("「{question}」答不了：「{title}」的口径还不完整"),
 } as const;
 export type UnavailableKind = keyof typeof REASON_UNAVAILABLE;
+
+/**
+ * 解析基准问题里的引用：先按名字（resolveName），再按标题、同义词（模型常写「达人」而不是 influencer）。返回解析到的名字，解析不了 null。
+ */
+export function resolveRef(def: OntologyDef, scope: NameScope, ref: string, kind: "type" | "metric"): string | null {
+  const r = resolveName(def, scope, ref, kind);
+  if (r) return ref;
+  const key = ref.trim().toLowerCase();
+  if (!key) return null;
+  const hit = (title: string | undefined, syn: string[] | undefined) => (title ?? "").trim().toLowerCase() === key || (syn ?? []).some((x) => x.trim().toLowerCase() === key);
+  if (kind === "type") {
+    const own = (def.types ?? []).find((t) => hit(t.title, t.synonyms));
+    if (own) return own.name;
+    const core = scope.layer === "scenario" ? (scope.core?.types ?? []).find((t) => (def.uses ?? []).includes(t.name) && hit(t.title, t.synonyms)) : undefined;
+    return core?.name ?? null;
+  }
+  const mine = (def.metrics ?? []).find((m) => !isMetricReuse(m) && hit(m.title, m.synonyms)) as MetricDef | undefined;
+  if (mine) return mine.name;
+  const core = scope.layer === "scenario" ? ((scope.core?.metrics ?? []).find((m) => !isMetricReuse(m) && hit(m.title, m.synonyms)) as MetricDef | undefined) : undefined;
+  return core && resolveName(def, scope, core.name, "metric") ? core.name : null;
+}
+
+/** 本体里现有的类型 / 指标（给「引用不对」列出来，最多 8 个） */
+const existing = (def: OntologyDef, kind: "type" | "metric"): string => {
+  const xs = kind === "type" ? (def.types ?? []).map((t) => `${t.title || t.name}（${t.name}）`) : ((def.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]).map((m) => `${m.title || m.name}（${m.name}）`);
+  return xs.length ? xs.slice(0, 8).join("、") : "—";
+};
 
 const metricTitle = (def: OntologyDef, scope: NameScope, layer: string, name: string): string => {
   const list = (layer === scope.layer ? def : scope.core)?.metrics ?? [];
@@ -92,6 +122,8 @@ export function answerability(
 ): Answerability {
   const missing = (kind: "type" | "metric", name: string, question: string): BenchmarkReason => {
     const l = o.labelFor?.(kind, name);
+    // 模板里也没有这个名字：是引用写错了，不是「还没有这类数据」
+    if (!l && o.labelFor) return { message: kind === "type" ? REASON_BAD_TYPE_REF : REASON_BAD_METRIC_REF, params: { question, name, list: existing(def, kind) } };
     const description = firstSentence(l?.description);
     const params = { question, name: l?.title || name, ...(description ? { description } : {}) };
     return { message: kind === "type" ? (description ? REASON_NO_TYPE_DESC : REASON_NO_TYPE) : description ? REASON_NO_METRIC_DESC : REASON_NO_METRIC, params };
@@ -114,7 +146,7 @@ export function answerability(
     let storage = false;
     const platforms = new Set<string>();
     for (const t of types) {
-      if (resolveName(def, scope, t, "type")) continue;
+      if (resolveRef(def, scope, t, "type")) continue;
       const p = o.platformFor?.("type", t);
       if (p) {
         platforms.add(p);
@@ -123,7 +155,8 @@ export function answerability(
       reasons.push(missing("type", t, question));
       step ??= 4;
     }
-    for (const m of metrics) {
+    for (const m0 of metrics) {
+      const m = resolveRef(def, scope, m0, "metric") ?? m0;
       const r = resolveName(def, scope, m, "metric");
       if (!r) {
         const p = o.platformFor?.("metric", m);

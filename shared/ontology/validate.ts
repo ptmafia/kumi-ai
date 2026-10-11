@@ -49,7 +49,9 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   const out: Issue[] = [];
   const { layer, slug } = opts;
   const scope: NameScope = { layer, slug, core: opts.core ?? null };
-  const add = (code: string, path: string, message: string, params?: Issue["params"]) => out.push(issue(code, path, message, params));
+  // 参数缺值时（草稿里字段没写）不让「{name}」这类占位符露出来（真实模型走查 8）
+  const add = (code: string, path: string, message: string, params?: Issue["params"]) =>
+    out.push(issue(code, path, message, params ? (Object.fromEntries(Object.entries(params).map(([k, v]) => [k, v === undefined || v === null || v === "" ? "—" : v])) as Issue["params"]) : params));
   const checkExpr = (src: string | undefined, path: string, s: ExprCheckScope, expect?: "boolean" | "number") => {
     if (src === undefined) return;
     if (!src.trim()) return add("expr", path, msg("表达式是空的"));
@@ -69,7 +71,11 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   };
   const typeOf = (name: string) => findType(def, scope, name);
   const typePath = (t: string) => `types.${t}`;
-  const unknownType = (name: string, path: string) => add("unknown_type", path, msg("找不到类型「{name}」（场景里用核心类型要先在 uses 里引用）"), { name });
+  /** 引用的类型找不到；没写类型名时说清是哪一条缺（missing：「约束「x」没写作用于哪个类型」之类的源文案，参数 name 是那一条的名字） */
+  const unknownType = (name: string | undefined, path: string, missing?: { message: string; name: string }) => {
+    if (typeof name !== "string" || !name) return add("missing_type", path, missing?.message ?? msg("「{name}」没写作用于哪个类型"), { name: missing?.name ?? path });
+    add("unknown_type", path, msg("找不到类型「{name}」（场景里用核心类型要先在 uses 里引用）"), { name });
+  };
   /** 类型的全部属性（场景里引用核心类型时加上本场景对它的扩展） */
   const propsOf = (t: ObjectTypeDef): PropertyDef[] => {
     const ext = layer === "scenario" ? (def.extends?.[t.name]?.properties ?? []) : [];
@@ -182,8 +188,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     checkName(l.name, p0);
     const from = typeOf(l.from);
     const to = typeOf(l.to);
-    if (!from) unknownType(l.from, `${p0}.from`);
-    if (!to) unknownType(l.to, `${p0}.to`);
+    if (!from) unknownType(l.from, `${p0}.from`, { message: msg("关系「{name}」没写从哪个类型连出（from）"), name: l.name });
+    if (!to) unknownType(l.to, `${p0}.to`, { message: msg("关系「{name}」没写连到哪个类型（to）"), name: l.name });
     if (l.basis === "foreign_key") {
       if (!l.foreignKey) add("fk_required", p0, msg("关系「{name}」按外键建立，要写 foreignKey"), { name: l.name });
       else if (from && to) {
@@ -201,7 +207,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     checkName(c.name, p0);
     const t = typeOf(c.on);
     if (!t) {
-      unknownType(c.on, `${p0}.on`);
+      unknownType(c.on, `${p0}.on`, { message: msg("约束「{name}」没写作用于哪个类型（on）"), name: c.name });
       continue;
     }
     if (layer === "scenario" && resolveName(def, scope, c.on)?.layer === "core") {
@@ -236,7 +242,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     }
     if (l.basis !== "manual") add("grouping_manual", `${p0}.link`, msg("分组规则「{name}」要用一条人工关系"), { name: g.name });
     const target = typeOf(g.target.type);
-    if (!target) unknownType(g.target.type, `${p0}.target`);
+    if (!target) unknownType(g.target?.type, `${p0}.target`, { message: msg("分组规则「{name}」没写归到哪个类型（target.type）"), name: g.name });
     const ends = [typeOf(l.from), typeOf(l.to)];
     const other = ends.find((t) => t && t.name !== target?.name);
     if (other && !hasProp(other, g.match.property)) add("unknown_prop", `${p0}.match`, msg("类型「{type}」没有属性「{name}」"), { type: other.name, name: g.match.property });
@@ -251,7 +257,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     checkName(m.name, p0);
     const t = typeOf(m.on);
     if (!t) {
-      unknownType(m.on, `${p0}.on`);
+      unknownType(m.on, `${p0}.on`, { message: msg("度量「{name}」没写作用于哪个类型（on）"), name: m.name });
       continue;
     }
     if (m.agg !== "count" && !m.property) add("measure_property", p0, msg("度量「{name}」要指定聚合哪个属性"), { name: m.name });

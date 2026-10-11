@@ -16,7 +16,7 @@ import type { AgentConfig } from "../../shared/types.ts";
 import { BENCHMARK_GATE, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
-import { GATE_PLATFORM, benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
+import { GATE_PLATFORM, benchmarkStatus, normalizeBenchmarkRefs, saveBenchmarkQuestions } from "./benchmark.ts";
 import { getOntology, ontologyData } from "./defs.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { buildStateOf, pendingLine } from "../../shared/ontology/build/progress.ts";
@@ -119,8 +119,8 @@ const idParam = Type.Optional(Type.String({ description: "本体 id（ontology_�
 const checksParams = Type.Object({ id: idParam });
 const questionParams = Type.Object({
   input: Type.String({ minLength: 1, maxLength: 500, description: "营销人员会问的原话，例如「双 11 各渠道 ROAS（平台口径）」；用业务话，不写字段名" }),
-  types: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的对象类型（名字）" })),
-  metrics: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的指标（名字）" })),
+  types: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的对象类型：写类型名（例如 influencer），写标题也认" })),
+  metrics: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的指标：写指标名（例如 cost_per_engagement），写标题也认" })),
   expectedMetrics: Type.Optional(
     Type.Array(
       Type.Object({
@@ -184,13 +184,18 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const bad = p.questions.map((q) => ({ q: q.input, j: questionJargon(q.input) })).filter((x) => x.j);
         // i18n-ignore：给模型看的工具错误
         if (bad.length) throw new Error(`基准问题要写营销人员会问的原话，不写字段名和建模术语：${bad.map((x) => `「${x.q}」里的「${x.j}」`).join("、")}。改成业务话（例如「双 11 各渠道 ROAS（平台口径）」），要用的类型和指标写进 types / metrics`);
-        const cases = p.questions.map((q) => ({
+        const raw = p.questions.map((q) => ({
           ...(q.id ? { id: q.id } : {}),
           input: q.input,
           ontologyRefs: { types: q.types ?? [], metrics: q.metrics ?? [] },
           ...(q.expectedMetrics?.length ? { expectedMetrics: q.expectedMetrics } : {}),
           ...(q.needsStored ? { needsStored: true } : {}),
         }));
+        // 引用写了标题、同义词的换成名字；解析不了的当场退回（不再保存后报「还没有这类数据」，真实模型走查 8）
+        const norm = await normalizeBenchmarkRefs(asUser(t.ctx), p.id || "core", raw);
+        // i18n-ignore：给模型看的工具错误
+        if (norm.problems.length) throw new Error(`基准问题的引用对不上本体，没有保存：\n${norm.problems.slice(0, 15).join("\n")}\n改好 types / metrics 后整份重新提交。`);
+        const cases = norm.cases;
         const saved = await saveBenchmarkQuestions(asUser(t.ctx), p.id || "core", cases, localeOf(t));
         const st = await benchmarkStatus(asUser(t.ctx), p.id || "core", { draft: true });
         return kit.textResult({ ...saved, answerability: { rate: st.answerability.rate, answerable: st.answerability.answerable, total: st.answerability.total, excluded: st.answerability.excluded } });

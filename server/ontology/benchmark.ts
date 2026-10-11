@@ -17,7 +17,7 @@ import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from ".
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
-import { answerability, BENCHMARK_GATE, ratePct, type Answerability, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { answerability, resolveRef, BENCHMARK_GATE, ratePct, type Answerability, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
 import { mergeDefs } from "../../shared/ontology/merge.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
@@ -244,6 +244,32 @@ export async function ensureBenchmarkSet(ctx: Context, ref: string, locale: Loca
   const set = await createEvalSet(ctx, { name: translate(locale, BENCHMARK_SET_NAME, { name: a.name }), description: translate(locale, BENCHMARK_SET_DESCRIPTION) });
   await patchOntology(ctx, a.id, { settings: { benchmarkSetId: set.id } });
   return set.id;
+}
+
+/**
+ * 保存前把题目里的引用换成名字（写了标题、同义词的按草稿解析）；解析不了、模板里也没有的列出来（给模型的改法）。
+ * 接入平台后才有的类型 / 指标（platformFor 认得）照样保存。
+ */
+export async function normalizeBenchmarkRefs<T extends { input: string; ontologyRefs?: { types: string[]; metrics: string[] } }>(ctx: Context, ref: string, cases: T[]): Promise<{ cases: T[]; problems: string[] }> {
+  const l = await load(ctx, ref, true, "edit");
+  const scope: NameScope = { layer: l.layer, slug: l.slug, core: l.core };
+  const hints = refHints(l.def, scope);
+  const problems: string[] = [];
+  const types = l.def.types.map((t) => `${t.name}（${t.title}）`).join("、") || "还没有";
+  const metrics = (l.def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).map((m) => `${m.name}（${m.title}）`).join("、") || "还没有";
+  const out = cases.map((c) => {
+    if (!c.ontologyRefs) return c;
+    const fix = (kind: "type" | "metric", xs: string[]) =>
+      xs.map((x) => {
+        const r = resolveRef(l.def, scope, x, kind);
+        if (r) return r;
+        if (!hints.platformFor?.(kind, x) && !hints.labelFor?.(kind, x))
+          problems.push(`「${c.input}」的${kind === "type" ? "类型" : "指标"}「${x}」找不到：写${kind === "type" ? `类型名，现有 ${types}` : `指标名，现有 ${metrics}；还没定义的指标先用 save_ontology 加上`}`);
+        return x;
+      });
+    return { ...c, ontologyRefs: { types: fix("type", c.ontologyRefs.types), metrics: fix("metric", c.ontologyRefs.metrics) } };
+  });
+  return { cases: out, problems };
 }
 
 /** 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话 */

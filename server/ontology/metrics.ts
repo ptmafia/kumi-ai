@@ -134,7 +134,7 @@ function findCoreMetric(rt: OntologyRuntime, name: string): RuntimeMetric | unde
 }
 
 /** 指标最终落在哪些度量上（derived 展开） */
-function baseMeasures(rt: OntologyRuntime, m: RuntimeMetric, depth = 0): (RuntimeMeasure | null)[] {
+export function baseMeasures(rt: OntologyRuntime, m: RuntimeMetric, depth = 0): (RuntimeMeasure | null)[] {
   if (depth > 4) return [null];
   if (m.def.type === "derived") return depsOf(rt, m).flatMap((d) => baseMeasures(rt, d, depth + 1));
   return [m.def.measure, m.def.numerator, m.def.denominator].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n));

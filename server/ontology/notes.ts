@@ -6,7 +6,8 @@
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import { NOTES_MAX } from "../../shared/ontology/types.ts";
-import type { OntologyRuntime, RuntimeUnit } from "./runtime.ts";
+import type { OntologyRuntime, RuntimeMetric, RuntimeUnit } from "./runtime.ts";
+import { baseMeasures, resolveDimension } from "./metrics.ts";
 
 export type OntologyNote = { name: string; text: string };
 
@@ -15,13 +16,6 @@ function fullName(u: RuntimeUnit, n: string, has: (full: string) => boolean): st
   if (u.layer === "core") return n;
   const scoped = scopedName("scenario", u.slug, n);
   return has(scoped) ? scoped : n;
-}
-
-/** 本体里挂在类型 / 指标上的说明有几条（摘要里写「说明 N 条：取数时随结果给出」） */
-export function attachedGuidanceCount(rt: OntologyRuntime): number {
-  let n = 0;
-  for (const u of units(rt)) for (const g of u.def.guidance ?? []) if (g.on || g.metric) n++;
-  return n;
 }
 
 const units = (rt: OntologyRuntime): RuntimeUnit[] => [...(rt.core ? [rt.core] : []), ...rt.scenarios];
@@ -64,4 +58,26 @@ export function valuesText(v: unknown, depth = 0): string[] {
   if (Array.isArray(v)) return v.flatMap((x) => valuesText(x, depth + 1));
   if (typeof v === "object") return Object.values(v as Record<string, unknown>).flatMap((x) => valuesText(x, depth + 1));
   return [];
+}
+
+/** 这次运行的用户输入最多取多少字（ToolContext.userText） */
+export const USER_TEXT_MAX = 2000;
+
+const hayOf = (parts: (string | undefined)[]) => parts.filter(Boolean).join("\n");
+
+/** compute_metric 的相关提醒：指标本身 + 度量所在的类型；haystack = 用户输入 + 指标标题 + 分组的标题 + 筛选值 */
+export function metricNotes(rt: OntologyRuntime, m: RuntimeMetric, p: { userText?: string; groupBy?: string[]; filters?: Record<string, unknown> }): OntologyNote[] {
+  const types = [...new Set(baseMeasures(rt, m).flatMap((x) => (x ? [x.onType] : [])))];
+  const dims = (p.groupBy ?? []).flatMap((g) => {
+    const d = types.length ? resolveDimension(rt, types[0], g) : null;
+    if (!d || d.kind === "date") return [g];
+    if (d.kind === "prop") return [g, d.prop.title];
+    return [g, d.target.title, d.prop?.title ?? ""];
+  });
+  return notesFor(rt, { metric: m.name, types, haystack: hayOf([p.userText, m.def.title, ...dims, ...valuesText(p.filters)]) });
+}
+
+/** query_objects 的相关提醒：查询的类型；haystack = 用户输入 + 类型标题 + 筛选值 */
+export function queryNotes(rt: OntologyRuntime, type: string, p: { userText?: string; where?: Record<string, unknown> }): OntologyNote[] {
+  return notesFor(rt, { types: [type], haystack: hayOf([p.userText, rt.types.get(type)?.title, ...valuesText(p.where)]) });
 }

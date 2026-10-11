@@ -80,6 +80,7 @@ import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, nextRunQueuers, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { ONTOLOGY_READ_TOOLS } from "../ontology/tools.ts";
+import { USER_TEXT_MAX } from "../ontology/notes.ts";
 /** 本体的基准问题评估里留下的工具（计划 M2-6） */
 const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card", "ask_user"]);
 import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
@@ -794,6 +795,8 @@ async function driveKumiRun(
     chain: [agent.id],
     mcpServers: [],
     mcpConnections: [],
+    // 本体工具匹配触发词用（P1 E3）：这次运行的用户输入，去掉 @ 点名块，截到 2,000 字
+    userText: runRequestSummary(request).slice(0, USER_TEXT_MAX),
   };
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();

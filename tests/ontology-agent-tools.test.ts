@@ -272,6 +272,38 @@ test("运行者看不到绑定的场景：不编进工具、不写进摘要（�
   }
 });
 
+test("相关提醒（P1 E3）：compute_metric / query_objects 结果按用到的指标、类型与触发词带 notes；没有就不带", async () => {
+  const def = dtcCore();
+  def.guidance = [
+    ...def.guidance,
+    { name: "refund_note", metric: "platform_roas", text: "平台 ROAS 不扣退款，问到退款时说明", triggers: ["退款", "refund"] },
+    { name: "jp_note", on: "campaign", text: "日本账户的花费是 JPY", triggers: ["日本"] },
+  ];
+  def.constraints = [...def.constraints, { name: "meta_naming", on: "campaign", check: "name != null", severity: "warn", message: "Meta 的广告活动名带日期前缀", description: "按名字分组前先去掉前缀", triggers: ["Meta"] }];
+  const cur = await getOntology(ctx, "core");
+  await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
+  await publish(ctx, "core");
+  const agent = await agentOf("提醒助手", { ids: [coreId], actions: [] });
+  script = (i) => {
+    if (!i.toolResults.length) return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "platform_roas", period: NOV } }] };
+    if (i.toolResults.length === 1) return { calls: [{ id: "call_q", name: "query_objects", args: { type: "campaign", where: { platform: "meta" }, select: ["name"] } }] };
+    if (i.toolResults.length === 2) return { calls: [{ id: "call_i", name: "query_objects", args: { type: "marketing_initiative" } }] };
+    return { text: "好" };
+  };
+  const { messages, run: done } = await run(agent.id, "双 11 的 ROAS 扣了退款吗");
+  assert.equal(done.status, "completed", done.error);
+  const m = jsonOf(textOf(resultOf(messages, "call_m")));
+  assert.deepEqual(m.notes, [
+    { name: "refund_note", text: "平台 ROAS 不扣退款，问到退款时说明" },
+    { name: "platform_roas_note", text: "平台口径的 ROAS 是各平台自报的转化价值除以花费，不同平台的归因窗口不同，只做参考。" },
+  ]);
+  // 筛选值「meta」命中约束的触发词；用户没提「日本」，jp_note 不给
+  const q = jsonOf(textOf(resultOf(messages, "call_q")));
+  assert.deepEqual(q.notes, [{ name: "meta_naming", text: "Meta 的广告活动名带日期前缀（按名字分组前先去掉前缀）" }]);
+  const qi = jsonOf(textOf(resultOf(messages, "call_i")));
+  assert.equal(qi.notes, undefined, "没有相关提醒时不带 notes");
+});
+
 test("集成缺失：结果写明如实告诉用户，下一步用集成构建接入", async () => {
   const agent = await agentOf("订单助手", { ids: [coreId], actions: [] });
   // 删掉 Shopify 集成（彻底删除），订单类型的来源就没了

@@ -152,3 +152,15 @@ test("起步分群（P1 N1）：接了广告平台时带「ROAS 连续走低」�
   assert.deepEqual(build("dtc", ["shopify"]).segments ?? [], []);
   assert.equal(build("dtc", ["meta"], "en").segments?.[0].title, "ROAS slump");
 });
+
+test("负责人（P1 N2）：营销活动看「负责人」这一项（成员，默认建它的人）；广告活动跟着所属营销活动；没接广告平台时广告活动不存在", () => {
+  for (const id of ["dtc", "b2b"]) {
+    const def = build(id, ["meta", "google_ads", "shopify", "ga4", "hubspot"].filter((p) => templateOf(id).platforms.some((x) => x.platform === p)) as StandardPlatform[]);
+    const ini = def.types.find((t) => t.name === "marketing_initiative")!;
+    assert.deepEqual(ini.owner, { property: "owner" }, id);
+    assert.equal(ini.properties.find((p) => p.name === "owner")?.type, "user");
+    assert.deepEqual(def.types.find((t) => t.name === "campaign")?.owner, { from: "link.initiative_campaigns.owner" }, id);
+    assert.deepEqual(validateDef(def, { layer: "core", slug: "core", checkExpr: lintExpr }).filter((i) => i.path.includes("owner")), [], id);
+  }
+  assert.equal(build("dtc", ["shopify"]).types.find((t) => t.name === "campaign"), undefined);
+});

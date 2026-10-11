@@ -24,8 +24,10 @@ export function initiativeType(tx: Tx, b: TemplateBuild): ObjectTypeDef {
       prop(tx, "start_date", "date", msg("开始日期"), msg("营销活动从哪一天开始。")),
       prop(tx, "end_date", "date", msg("结束日期"), msg("营销活动到哪一天结束；还没定可以先空着。")),
       prop(tx, "budget", "currency", msg("预算"), msg("这次营销活动计划花多少钱，按本体设置的币种。"), { currency: b.currency }),
-      prop(tx, "owner", "text", msg("负责人"), msg("这次营销活动由谁负责，写名字或团队。")),
+      prop(tx, "owner", "user", msg("负责人"), msg("这次营销活动由谁负责；默认是建它的人，归到它下面的广告活动也归这个人管。")),
     ],
+    // 负责人（P1 N2）：看「负责人」这一项；提醒发给他，「只看我负责的」按它筛
+    owner: { property: "owner" },
   };
 }
 

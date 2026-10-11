@@ -31,7 +31,7 @@ const dict: Record<string, string> = {
   "营销活动到哪一天结束；还没定可以先空着。": "The day the initiative ends; leave it empty if it isn't set yet.",
   "这次营销活动计划花多少钱，按本体设置的币种。": "How much the initiative plans to spend, in the ontology's currency.",
   "负责人": "Owner",
-  "这次营销活动由谁负责，写名字或团队。": "Who runs the initiative: a name or a team.",
+  "这次营销活动由谁负责；默认是建它的人，归到它下面的广告活动也归这个人管。": "Who runs this initiative. Defaults to whoever created it; campaigns grouped under it belong to the same person.",
   "团队把各平台的广告活动归到营销活动下面（手动关联，或按活动名称前缀自动归）；没归进去的广告活动不算进这次营销活动。":
     "Your team puts campaigns from every platform under an initiative (linked by hand, or automatically by name prefix); campaigns left out don't count toward it.",
   "结束日期不能早于开始日期": "The end date can't be before the start date",

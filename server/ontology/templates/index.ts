@@ -57,7 +57,14 @@ export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDe
   const base = t.base(b, rolesOf(t, platforms));
   def = mergeDefs(def, base);
   def.description = base.description;
-  return withInitiativeDimension(def);
+  return withCampaignOwner(withInitiativeDimension(def));
+}
+
+/** 负责人（P1 N2）：广告活动默认跟着所属营销活动的负责人（营销活动的负责人默认是建它的人），用户什么都不用做 */
+function withCampaignOwner(def: OntologyDef): OntologyDef {
+  const campaign = def.types.find((t) => t.name === "campaign");
+  if (campaign && !campaign.owner && def.links.some((l) => l.name === "initiative_campaigns")) campaign.owner = { from: "link.initiative_campaigns.owner" };
+  return def;
 }
 
 /** 默认基准问题（题目按语言写；要用的类型 / 指标原样）；evalCaseSchema 的形状 */

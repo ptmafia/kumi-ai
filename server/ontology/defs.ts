@@ -72,7 +72,8 @@ export type OntologyDetail = {
 export const defaultSettings = (): OntologySettings => {
   const r = parseSettings({});
   if (!r.ok) throw new Error("默认设置解析失败");
-  return r.value;
+  // 可见范围（P1 N2 预留，设置抽屉不显示）：P1 只有「全部可见」，P2 才有按负责人 / 属性限定
+  return { ...r.value, access: { mode: "all" } };
 };
 
 const initialData = (layer: Layer, slug: string, draft: OntologyDef = emptyDef()): OntologyAssetData => ({

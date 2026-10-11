@@ -4,7 +4,7 @@ import { appBuildTitle } from "../../../shared/session-title.ts";
 import { repo } from "../../db/data-source.ts";
 import { In } from "typeorm";
 import { Users, Workspaces } from "../../db/entities.ts";
-import { addResource, agentSchema, fail, ownSession, parse, requireEdit, resource, resources, toResource, transaction, updateResource, type Context } from "../../store";
+import { addResource, agentSchema, fail, ownSession, parse, requireAppSlot, requireEdit, resource, resources, toResource, transaction, updateResource, type Context } from "../../store";
 import { createAsset, purgeAsset } from "../../assets/repo";
 import type { Resource } from "../../../shared/types.ts";
 import { lockTree } from "../../assets/paths";
@@ -148,7 +148,12 @@ export async function startAppBuild(
   locale: Locale,
 ): Promise<{ sessionId: string; runId: string; agentId: string; continued: boolean }> {
   const ready = await createReadiness(ctx);
-  if (ready.missing.length) fail(ready.missing[0] === "viewer" || ready.missing[0] === "member" ? 403 : 400, READINESS_MESSAGE[ready.missing[0]]);
+  const roleMissing = ready.missing.find((m) => m === "viewer" || m === "member");
+  if (roleMissing) fail(403, READINESS_MESSAGE[roleMissing]);
+  // 新应用（描述 / 从模板）开工前就查套餐的应用数（计费走查 B11）：到了上限 402 plan_required、弹升级对话框；
+  // 不等 Agent 做完、发布时才拦（那时积分已经花了、做好的应用发不出去）。改已有应用不占新名额
+  if (b.mode !== "iterate") await requireAppSlot(ctx);
+  if (ready.missing.length) fail(400, READINESS_MESSAGE[ready.missing[0]]);
   // 选了 Agent 先校验；没选时等确定要开新会话再建 / 取构建助手（回到原会话接着改用的是原会话的 Agent）
   if (b.agentId) {
     const a = await resource(ctx, b.agentId, "agent");

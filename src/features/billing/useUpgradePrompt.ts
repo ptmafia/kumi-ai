@@ -50,6 +50,11 @@ export function promptUpgrade(e: unknown, o: { retry?: () => Promise<void> } = {
   return true;
 }
 
+/** 调用方自己就地说明了这次 402（例如会话页积分用完的提示条）：认领下来，src/api.ts 的兜底不再弹升级对话框 */
+export function markBillingHandled(e: unknown): void {
+  if (e && typeof e === "object") claimed.add(e);
+}
+
 /** src/api.ts 的兜底：写操作的计费 402 没被调用方认领时（下一个宏任务里检查），交给外壳 */
 export function promptUnclaimed(e: unknown): void {
   if (!billingErrorOf(e) || !e || typeof e !== "object") return;

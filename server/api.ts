@@ -1,5 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
-import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs } from "./store";
+import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
@@ -344,7 +344,7 @@ async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
   const { summarizeResource } = await import("./resource-summary");
-  return (await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource))).map(summarizeResource);
+  return (await withKumiAccess(ctx, await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource)))).map(summarizeResource);
 }
 
 /** bootstrap 的 settings（导出给测试：前端的内置技能条件按它算，tests/engine-app-creator.test.ts 校验与服务端一致） */

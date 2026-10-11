@@ -435,6 +435,25 @@ export async function canStartWithProvider(ctx: Context, provider: Pick<Resource
   await canStart(ctx, { managed, ...(m ? { tier: m.tier } : {}), ...(o.sandbox ? { sandbox: true } : {}) });
 }
 
+/**
+ * 这个工作空间现在能用哪些 Kumi 模型档位（模型选择框的 allowed，与 canStart 的档位判断同一规则）：套餐的 modelTiers；
+ * 免费邮箱注册的试用再收窄到经济、标准档。requires：不能用的档位升级到哪个套餐就能用（选项上写「{套餐}可用」）。
+ */
+export async function modelTierAccess(workspaceId: string): Promise<{ allowed: ModelTier[]; requires: Partial<Record<ModelTier, PlanId>> }> {
+  const sub = await subscriptionOf(workspaceId);
+  const current = planOfRow(sub);
+  let allowed = [...(await entitlements(workspaceId)).modelTiers];
+  const freeMail = sub.status === "trialing" && Number(sub.freeMailTrial) > 0;
+  if (freeMail) allowed = allowed.filter((t) => FREEMAIL_TRIAL_TIERS.includes(t));
+  const requires: Partial<Record<ModelTier, PlanId>> = {};
+  for (const t of ["economy", "standard", "premium", "flagship"] as ModelTier[]) {
+    if (allowed.includes(t)) continue;
+    const p = freeMail ? "pro" : await planWithTier(t, current);
+    if (p) requires[t] = p;
+  }
+  return { allowed, requires };
+}
+
 /** 是不是「积分已用完」的 402 */
 export const isCreditsExhausted = (e: unknown): boolean => e instanceof ApiError && e.status === 402 && e.code === "credits_exhausted";
 

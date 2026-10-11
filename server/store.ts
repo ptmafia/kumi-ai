@@ -229,7 +229,27 @@ export function toResource(a: LoadedAsset | (AssetMeta & { permission: string; d
 export async function resource(ctx: Context, rid: string, kind?: Kind, o: { includeHidden?: boolean } = {}): Promise<Resource> {
   const a = await getAsset(o.includeHidden ? { ...ctx, system: true } : ctx, rid, kind ? { kinds: assetKindsOf(kind) } : {});
   if (!kind && !DEFAULT_LIST_KINDS.includes(a.kind) && a.kind !== "folder") return toResource(a);
-  return toResource(a);
+  return (await withKumiAccess(ctx, [toResource(a)]))[0]!;
+}
+/**
+ * 「Kumi 模型」连接的可选模型按这个工作空间的套餐标 allowed / requires（计费 B4 / B11：免费版只有经济档，免费邮箱试用到标准档）。
+ * toResource 是同步的、不知道套餐，列出与读取资源的地方（resources()、resource()、bootstrap）都过一遍这里；没有 Kumi 连接时不查库。
+ */
+export async function withKumiAccess(ctx: Context, list: Resource[]): Promise<Resource[]> {
+  const isKumi = (r: Resource) => r.kind === "provider" && (r.data as { protocol?: string } | undefined)?.protocol === "kumi" && Array.isArray((r.data as { models?: unknown }).models);
+  if (!list.some(isKumi)) return list;
+  const { modelTierAccess } = await import("./billing/credits.ts");
+  const access = await modelTierAccess(ctx.workspaceId);
+  return list.map((r) => {
+    if (!isKumi(r)) return r;
+    const models = (r.data as { models: { tier: string; allowed: boolean; requires?: string }[] }).models.map((m) => {
+      const allowed = access.allowed.includes(m.tier as never);
+      const requires = allowed ? undefined : access.requires[m.tier as keyof typeof access.requires];
+      const { requires: _old, ...rest } = m;
+      return { ...rest, allowed, ...(requires ? { requires } : {}) };
+    });
+    return { ...r, data: { ...r.data, models } };
+  });
 }
 /**
  * Agent 绑定了、还存在、但当前用户看不到的配置（例如技能被移进了别人的私有目录）：标在 Agent 的 hiddenRefs 上，
@@ -272,7 +292,7 @@ export async function sessionArtifacts(ctx: Context, sessionId: string): Promise
 
 export async function resources(ctx: Context, kind?: Kind, o: { includeHidden?: boolean; pageContent?: boolean } = {}): Promise<Resource[]> {
   const list = await listAssets(o.includeHidden ? { ...ctx, system: true } : ctx, { kinds: kind ? assetKindsOf(kind) : DEFAULT_LIST_KINDS, withData: true, pageContent: o.pageContent });
-  return list.map(toResource);
+  return withKumiAccess(ctx, list.map(toResource));
 }
 export async function resourceSecret(ctx: Context, rid: string): Promise<string> {
   return assetSecret(ctx, rid);

@@ -196,6 +196,19 @@ export function packName(credits: number): string {
 // ---------------------------------------------------------------- 席位确认框
 
 /** 「本期按剩余天数收 ¥X；之后每月共付 ¥Y（套餐加全部席位）」：amountNext 是下一期整张账单（Stripe 预览） */
+/**
+ * 把成员升为编辑者 / 所有者之前：是不是已经没有空的编辑者席位、而且能自助加席位（银行卡自动付款、订阅正常）——是就直接弹席位确认框
+ * （一步里说清改角色与加席位），不再先弹「改角色」确认框、再被 402 拦下弹第二个框（计费走查 B11，§M.2 第 6 段 2 步）。
+ * 与服务端 limits.ts 的 seat_required / previewable 同一判断；不能自助加席位时返回 null，照旧走改角色确认框（服务端 402 → 升级处理）。
+ */
+export function seatNeed(sub: Pick<SubscriptionView, "entitlements" | "seats" | "editors" | "channel" | "status">): { seats: number; current: number } | null {
+  const included = sub.entitlements.editorSeatsIncluded;
+  if (included === null || !sub.entitlements.extraEditors) return null;
+  if (sub.channel !== "stripe" || sub.status !== "active") return null;
+  const limit = Math.max(included, sub.seats);
+  return sub.editors >= limit ? { seats: limit + 1, current: limit } : null;
+}
+
 export function seatCopy(p: SeatPreview, current: number): { title: string; description: string } {
   const l = locale();
   const added = Math.max(1, p.seats - current);

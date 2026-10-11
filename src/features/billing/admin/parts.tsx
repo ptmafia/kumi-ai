@@ -7,8 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../../shared/i18n/index.ts";
-import type { Currency, SubscriptionStatus } from "../../../../shared/billing/types";
+import { PLAN_IDS, type Currency, type PlanId, type SubscriptionStatus } from "../../../../shared/billing/types";
+import { PLAN_LABEL } from "../../../../shared/billing/plans";
+import { packName } from "../billingCopy";
 import { formatMoney } from "../format";
+
+const isPlanId = (v: string): boolean => (PLAN_IDS as readonly string[]).includes(v);
 
 export const STATUS_LABEL: Record<SubscriptionStatus, string> = {
   trialing: msg("试用中"),
@@ -28,6 +32,25 @@ export const LEDGER_REASON_LABEL: Record<string, string> = {
   adjust: msg("更改套餐时调整"),
   usage: msg("使用"),
 };
+
+/** 系统自己写进流水备注的标识（不是平台管理员填的原因）→ 显示名：界面上不出现 offline_paid、trial、pack_10k 这类实现词（计费走查 B11） */
+const LEDGER_NOTE_LABEL: Record<string, string> = {
+  trial: msg("专业版试用"),
+  offline_paid: msg("对公转账到账"),
+  period: msg("每月积分"),
+  purchase: msg("购买积分"),
+  grant: msg("发放积分"),
+};
+export function ledgerNoteText(note: string | null | undefined): string {
+  if (!note || note === "open") return "";
+  if (LEDGER_NOTE_LABEL[note]) return t(LEDGER_NOTE_LABEL[note]);
+  const pack = /^pack_(\d+)k$/.exec(note);
+  if (pack) return packName(Number(pack[1]) * 1000);
+  // 换套餐时的调整：「pro → starter」写成套餐名
+  const change = /^([a-z_]+) → ([a-z_]+)$/.exec(note);
+  if (change && isPlanId(change[1]!) && isPlanId(change[2]!)) return `${t(PLAN_LABEL[change[1] as PlanId])} → ${t(PLAN_LABEL[change[2] as PlanId])}`;
+  return note;
+}
 
 export const INVOICE_STATUS_LABEL: Record<string, string> = {
   open: msg("未付"),

@@ -5,6 +5,9 @@ import { api, del, patch, post } from "@/api";
 import { REFRESH_EVENT } from "@/app/AccountDialog";
 import { go } from "@/app/useRoute";
 import { promptUpgrade } from "@/features/billing/useUpgradePrompt";
+import { billingApi } from "@/features/billing/api";
+import { seatNeed } from "@/features/billing/billingCopy";
+import { SeatDialog } from "@/features/billing/SeatDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -110,6 +113,19 @@ export function MembersPage({ data }: { data: Bootstrap }) {
 
   const [removing, setRemoving] = useState<Member | null>(null);
   const [changing, setChanging] = useState<{ member: Member; role: Member["role"] } | null>(null);
+  /** 升为编辑者 / 所有者但席位已满、能自助加席位：直接弹席位确认框（改角色 + 加席位一步确认，计费 B11） */
+  const [seatFor, setSeatFor] = useState<{ member: Member; role: Member["role"]; seats: number; current: number } | null>(null);
+  const pickRole = async (m: Member, role: Member["role"]) => {
+    const promotes = (role === "editor" || role === "owner") && (m.role === "member" || m.role === "viewer");
+    if (promotes) {
+      const need = await billingApi
+        .overview()
+        .then((o) => seatNeed(o.subscription))
+        .catch(() => null);
+      if (need) return setSeatFor({ member: m, role, ...need });
+    }
+    setChanging({ member: m, role });
+  };
   const [transferring, setTransferring] = useState<Member | null>(null);
   const [reissuing, setReissuing] = useState<PendingInvite | null>(null);
   // 移除确认框关闭动画期间 removing 已经是 null，标题要继续显示刚才那一项
@@ -180,7 +196,7 @@ export function MembersPage({ data }: { data: Bootstrap }) {
                     {m.email}
                   </p>
                 </div>
-                <MemberRoleControl member={m} selfId={data.user.id} onPick={(role) => setChanging({ member: m, role })} />
+                <MemberRoleControl member={m} selfId={data.user.id} onPick={(role) => void pickRole(m, role)} />
                 {canTransferTo(m, data.user.id) ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -277,6 +293,20 @@ export function MembersPage({ data }: { data: Bootstrap }) {
       {mounted && <MemberDrawer open={adding} onClose={closeAdd} onAdded={reload} />}
       {reissuing && <ReissueDialog invite={reissuing} onClose={() => setReissuing(null)} onDone={reload} />}
       {changing && <RoleChangeDialog member={changing.member} role={changing.role} onClose={() => setChanging(null)} onDone={reload} />}
+      {seatFor && (
+        <SeatDialog
+          seats={seatFor.seats}
+          current={seatFor.current}
+          title={t("把「{name}」改为{role}，并增加 1 个编辑者席位？", { name: seatFor.member.name, role: ROLE_LABEL[seatFor.role] })}
+          lead={roleChangeCopy(seatFor.member, seatFor.role).description}
+          doneMessage={t("已增加编辑者席位，并把「{name}」改为{role}", { name: seatFor.member.name, role: ROLE_LABEL[seatFor.role] })}
+          retry={async () => {
+            await patch(`/members/${encodeURIComponent(seatFor.member.id)}`, { role: seatFor.role });
+            await reload();
+          }}
+          onClose={() => setSeatFor(null)}
+        />
+      )}
       {transferring && <TransferOwnerDialog member={transferring} workspaceName={data.workspace.name} onClose={() => setTransferring(null)} />}
       <RemoveMemberDialog open={!!removing} member={target} members={load.status === "ready" ? load.members : []} onClose={() => setRemoving(null)} onRemoved={reload} />
     </>

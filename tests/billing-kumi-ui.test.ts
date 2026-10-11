@@ -1,5 +1,5 @@
 // Kumi 模型（计划 B1）在模型选择框里的样子：一条连接里每个托管模型一项，右侧标档位与「一次分析约 X 积分」，
-// 套餐不含的档位置灰、写「专业版可用」；选中后 providerId 与 model 一起改，换到自带 Key 的连接时模型清空。
+// 套餐不含的档位置灰、写升级到哪个套餐能用（「入门版可用」，B11 起按服务端给的 requires）；选中后 providerId 与 model 一起改，换到自带 Key 的连接时模型清空。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyModelChoice, kumiModelHint, modelChoiceValue, providerOptions } from "../src/features/agents/runtime.ts";
@@ -16,7 +16,7 @@ const kumi = {
     model: "deepseek-flash",
     models: [
       { id: "deepseek-flash", label: "DeepSeek Flash", tier: "economy", estimate: 6, allowed: true, images: false },
-      { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", tier: "standard", estimate: 21, allowed: false, images: false },
+      { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", tier: "standard", estimate: 21, allowed: false, images: false, requires: "starter" },
     ],
   },
 } as unknown as Resource;
@@ -33,9 +33,12 @@ test("选项：演示模型、Kumi 模型每个模型一项（默认那一项标
   assert.match(flash.label, /Kumi 模型 · DeepSeek Flash · 工作空间默认/);
   assert.equal(flash.hint, "经济 · 一次分析约 6 积分");
   assert.equal(flash.disabled, false);
-  assert.equal(opts[2].hint, "专业版可用");
+  assert.equal(opts[2].hint, "入门版可用");
   assert.equal(opts[2].disabled, true);
   assert.equal(kumiModelHint({ id: "x", label: "X", tier: "premium", estimate: 60, allowed: true, images: true }), "高级 · 一次分析约 60 积分");
+  // 免费邮箱的试用：高级档要付费的专业版；服务端没给 requires 时（没有更高的公开套餐含这一档）写「当前套餐不可用」
+  assert.equal(kumiModelHint({ id: "x", label: "X", tier: "premium", estimate: 60, allowed: false, images: true, requires: "pro" }), "专业版可用");
+  assert.equal(kumiModelHint({ id: "x", label: "X", tier: "flagship", estimate: 110, allowed: false, images: true }), "当前套餐不可用");
 });
 
 test("当前值：Kumi 连接 + 空模型 = 连接的默认模型；选了不在列表里的模型留占位", () => {

@@ -20,6 +20,7 @@ import {
   Facts,
   INVOICE_STATUS_LABEL,
   LEDGER_REASON_LABEL,
+  ledgerNoteText,
   PAUSE_REASON_LABEL,
   Row,
   STATUS_LABEL,
@@ -313,7 +314,7 @@ function CreditsSection({ d, open, setOpen, done }: SectionProps) {
                   {l.credits > 0 ? "+" : ""}
                   {num(l.credits)}
                 </span>
-                <span className="min-w-0 truncate text-ink-3">{l.note ?? ""}</span>
+                <span className="min-w-0 truncate text-ink-3">{ledgerNoteText(l.note)}</span>
               </li>
             ))}
           </ul>

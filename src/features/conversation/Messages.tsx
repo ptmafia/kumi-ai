@@ -438,11 +438,14 @@ export const AssistantText = memo(function AssistantText({
                 · {t("用时 {time}", { time: formatDuration(durationMs) })}
               </span>
             )}
-            {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span> : null}
+            {/* 用 Kumi 模型的回答写「约 X 积分」代替 tokens 数（tokens 仍在时间的悬停提示里）：两样都放时英文、日文界面在 1280 宽也把
+                「重新生成」「评估…」挤到淡出的边缘（计费走查 B11） */}
             {showTokens && runCreditsText(credits) ? (
               <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden" data-run-credits>
                 · {runCreditsText(credits)}
               </span>
+            ) : showTokens && tokens ? (
+              <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span>
             ) : null}
             <CopyButton text={markdown} labelClassName={narrowLabel} />
             {onSave &&

@@ -4,6 +4,7 @@ import { t } from "@/lib/i18n";
 import { NUMBER_FIELDS, type NumberField } from "./model";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
 import { TIER_LABEL, type KumiModelOption } from "../../../shared/billing/models.ts";
+import { PLAN_LABEL } from "../../../shared/billing/plans.ts";
 
 /** 协议显示名，与设置页一致（基线 §6） */
 export const PROTOCOL_LABEL: Record<string, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter" };
@@ -35,14 +36,18 @@ export function applyModelChoice(value: string, current: { providerId: string; m
   return { providerId: value, model: value === current.providerId ? current.model : "" };
 }
 
-/** Kumi 模型选项右侧的补充：档位 +「一次分析约 X 积分」；套餐不含这一档时写「专业版可用」（评判模型的选择框共用） */
+/** Kumi 模型选项右侧的补充：档位 +「一次分析约 X 积分」；套餐不含这一档时写升级到哪个套餐能用（「入门版可用」；评判模型的选择框共用） */
 export const kumiModelHint = (m: KumiModelOption): string =>
-  m.allowed ? t("{tier} · 一次分析约 {n} 积分", { tier: t(TIER_LABEL[m.tier]), n: m.estimate }) : t("专业版可用");
+  m.allowed
+    ? t("{tier} · 一次分析约 {n} 积分", { tier: t(TIER_LABEL[m.tier]), n: m.estimate })
+    : m.requires
+      ? t("{plan}可用", { plan: t(PLAN_LABEL[m.requires]) })
+      : t("当前套餐不可用");
 
 export type ModelOption = { value: string; label: string; hint?: string; disabled?: boolean };
 
 /**
- * 演示模型排第一；Kumi 模型每个模型一项（右侧标档位与「一次分析约 X 积分」，套餐不含的档位置灰、写「专业版可用」），
+ * 演示模型排第一；Kumi 模型每个模型一项（右侧标档位与「一次分析约 X 积分」，套餐不含的档位置灰、写升级到哪个套餐可用），
  * 然后是自带 Key 的连接。所选连接已被删除时留一个占位选项，否则下拉框显示成空白（校验会提示重新选择）。
  */
 export function providerOptions(resources: Resource[], currentId: string, defaultId?: string | null, currentModel = ""): ModelOption[] {

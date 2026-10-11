@@ -4,7 +4,7 @@
 // 没有单独「缓存写」计价的上游，缓存写按输入价记（保守，不少收）。上线前逐个按官网复核（docs/LAUNCH-CHECKLIST.md）。
 // 中国区（cn）只放已备案的国产模型（决定 3），不能用 anthropic / openai / openrouter 上游。
 import { msg } from "../i18n/index.ts";
-import type { ModelTier, Region } from "./types.ts";
+import type { ModelTier, PlanId, Region } from "./types.ts";
 
 export type Upstream = "deepseek" | "dashscope" | "moonshot" | "openrouter" | "anthropic" | "openai";
 export type ManagedModel = {
@@ -85,6 +85,7 @@ export const managedModel = (id: string): ManagedModel | undefined => MANAGED_MO
 export const KUMI_PROTOCOL = "kumi";
 /**
  * 「Kumi 模型」连接在资源列表里带的可选模型（resources(ctx, "provider") 返回的 data.models；B1）。
- * allowed：套餐档位是否允许（B4 之前恒 true）；estimate：「一次分析约 X 积分」。
+ * allowed：套餐档位是否允许（resources() 按工作空间的套餐算，credits.ts 的 modelTierAccess）；requires：不允许时升级到哪个套餐能用；
+ * estimate：「一次分析约 X 积分」。
  */
-export type KumiModelOption = { id: string; label: string; tier: ModelTier; estimate: number; allowed: boolean; images: boolean };
+export type KumiModelOption = { id: string; label: string; tier: ModelTier; estimate: number; allowed: boolean; images: boolean; requires?: PlanId };

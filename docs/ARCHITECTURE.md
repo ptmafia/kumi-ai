@@ -357,8 +357,26 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **发布后**（`onPublished`，在发布事务里）：用到的分群被删 / 暂不可算、指标被删的规则暂停并写原因；确保这个本体的每日任务在。
 - **成员离开**：`onMemberRemoved(ctx, userId)` 暂停他建的规则、通知本体负责人（可以「接管」），并把他从各规则的关注 / 静音 / 静默里去掉（成员移除流程调 `owners.onMemberRemoved`，规则这一半由 `rules.ts` 用 `registerMemberRemoved` 登记）。
 - **Agent 额度**（N6 用）：`takeAgentRun(rule)` 每条规则每天 `limits.agentRunsPerDay`（≤ 3）、每个工作空间每天 `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY`（20），拿不到返回「今天的自动分析次数用完了」；`returnAgentRun` 退回。
-- **每日任务**（`ontology_daily`，每个已发布本体每天 08:30 本体时区；发布时建，本体没了自己删掉）：`registerDailyStep(name, fn(ctx, ontologyId, now))` 按登记顺序跑，一步出错不影响下一步。已登记 `drift`（共享核心以所有者身份跑检查变化）；E1 登记 `gaps`、`benchmark`。
+- **每日任务**（`ontology_daily`，每个已发布本体每天 08:30 本体时区；发布时建，本体没了自己删掉）：`registerDailyStep(name, fn(ctx, ontologyId, now))` 按登记顺序跑，一步出错不影响下一步。已登记 `drift`（共享核心以所有者身份跑检查变化）、`gaps`（使用缺口处理）、`benchmark`（从真实提问补基准题，E1 在 `server/ontology/gap-jobs.ts` 登记；同一个本体一天里重复跑不会重复处理）。
 - **每日汇总邮件**（`ontology_mail_digest`，每个工作空间一个，每天 18:00 核心时区；只在部署配了邮件服务时由建规则顺手建）：当天给每人的 `ontology_rule` 通知合成一封（`memberships.ruleMail = 1` 的人），按收件人的界面语言写，底部「在 Kumi 里关闭邮件」链到 `#/?account=mail`（打开账户菜单，里面有开关；开关只在配了邮件服务、且有通知别人的规则时出现，`bootstrap.ruleMail`，`PATCH /api/me/membership`）。
+
+### 使用缺口
+
+本体 P1 E1、设计 §12.1。代码：`shared/ontology/gaps.ts`（类型、门槛常量、`gapKey`、依据句子 `gapEvidenceText`、结果条目的句子 `GAP_TEXT`、评判模型回答的解析 `parseGapProposal`），`server/ontology/gaps.ts`（记、处理、别名），`gap-jobs.ts`（登记每日步骤与自动规则的事件来源）；界面不加入口，只在已有位置多一行。
+
+- **记什么**（`recordGap(tc, e)`，失败只记日志，不影响工具结果）：`resolve_entity` 的 `none` / 分不清的 `partial`（`resolve_none` / `resolve_partial`）；`compute_metric` / `describe_ontology` 报「没有这个指标」（`metric_missing`，叫法是 Agent 请求的指标名）；Agent 调新工具 `report_ontology_gap`（`{ kind: "correction" | "missing_concept", term, expected? }`，免确认、不幂等、不登记只读；用户纠正 Agent 对本体数据的理解时记 `correction`，问到本体里没有的概念记 `resolve_none`）。`<ontology>` 规则在有这个工具时加一句「用户纠正你……时调 report_ontology_gap 记一笔，然后照常回答」。**成功的提问**：`compute_metric` 成功时 `noteMetricComputed` 在内存里记下这次运行算过的指标（规范名），运行结束钩子 `recordAsked` 写 `asked` 行（`key = gapKey("asked", 用户原话)`，`term` 为空，`detail = { runIds（最近 3 个）, metrics }`）给 E5 补基准题；`automation` 会话不算提问。
+- **隐私边界**：每条只存叫法（截到 80 字）、次数、去重的提问人（最多 20 个）、首次 / 最近出现；`expected`（用户期望的意思）最多 200 字，是 Agent 概括的一句话；`asked` 只存问题哈希，原话只在补成基准题那一刻用 `recordOfRun` 取一次。会话内容不出会话。**不记**：评估会话（`eval`）、调试会话（`debug`）、构建助手的运行（工作空间设置里的构建助手 id）、基准问题评估（`tc.ontologyEval`，这时也不编译 `report_ontology_gap`）；每次运行最多 10 条。`dismissed` 且 30 天内的再被问到只累计次数，不重新打开；过了 30 天从头算。
+- **处理**（`processGaps(ctx, ontologyId, now)`；每日任务的 `gaps` 步骤，核心「检查变化」末尾也跑——`runUsageSteps` 依次处理缺口与补基准题，出错不影响检查变化）：
+  1. 对一遍上次的结果：待评审的变更不在草稿里了 → 发布了算 `applied`、撤回了算 `dismissed`；缺的指标补上了（名字 / 标题 / 同义词对上）→ `applied`，挂了 30 天没人处理 → `dismissed`；自动加的同义词被撤销（撤销自动应用 / 回滚）→ `dismissed`（30 天冷却）；
+  2. 取 `open`、最近 30 天出现过、次数 ≥ 3（`correction` ≥ 2）的，按次数排，最多 10 条；
+  3. 评判模型（评估设置里的，`server/evals/service.ts` 的 `judgeCompleter`）对每条**只选一种假设**并写一句理由：给它这条缺口和本体的精简目录（类型、属性、指标、分群的名字 / 标题 / 同义词；实体类型最多 50 个对象标题与 `_oid`），JSON schema 是扁平的（`GAP_PROPOSAL_SCHEMA`）；提示词要求只用目录里有的名字、不要为了让基准题通过而改；
+  4. 确定性校验：目标必须存在（场景只能给自己定义里的类型 / 属性 / 指标 / 分群加同义词）；叫法规范化后不能已是别的类型 / 属性 / 指标 / 分群的名字、标题或同义词，不能等于别的对象的标题，`resolveEntity` 试解析不能精确命中别的对象；同一个叫法 30 天内被撤销过的不会走到这一步（见上）。没配评判模型、回答不合格、校验不过的一律**降级为待处理**交给构建助手；
+  5. 分流（检查变化的三档）：同义词 → 变更（`reason` 是理由，`evidence.usage = { gapId, kind, term, count, users, lastSeenAt }`）交给 `autoApply`：只新增 → 自动发布新版本、通知编辑者（`ontology_auto_apply`），出现在「最近一次自动应用」，可撤销；自动应用关着或分群的同义词 → 草稿待处理。别名 → 写 `onto_aliases`（`source: gap`，不是定义、不出版本），`resolve_entity` 随即按别名精确命中；撤销 = 删别名，缺口标 `dismissed`，30 天内不再自动加。说明 → 变更进草稿（`usage_<哈希>`，带触发词）待评审。缺指标 → 「待处理」提醒，按钮是现有的「让助手处理」，预填「补指标「复购率」：……；口径写好后提交评审」（口径由构建助手照常 `save_ontology`、走评审）。不是本体的问题 → `dismissed`，记一条提醒。
+  审计 `ontology.gap.process`（这次处理的计数）、`ontology.gap.dismiss`、`ontology.alias.add` / `ontology.alias.remove`。
+- **结果放哪**：草稿 `build.gaps = { report: { at, items: DriftItem[] }, evidence: { [变更 id]: { hash, usage } } }`（构建元数据，不进定义哈希）。条目复用检查变化的 `DriftItem`：`usage_gap`（`applied` / `pending` / `info`）、`usage_alias`（`applied`，带 `alias` 别名 id）、`benchmark_added`（`info`，「从最近的对话补了 2 道基准题：…」）。下一次处理只把这次的条目和还没处理掉的待处理写回（变更还在草稿里、缺口还在待处理）；什么都没有、待处理也没变时不写，同一天重复跑不会冲掉上次的结果。`pendingDriftItems` 把 `build.gaps.report` 的待处理并进来，所以它们出现在核心与场景的「待处理」（`pendingOverview`）、总览核心卡的「待处理 N 项」；核心的 `GET /drift` 与「检查变化」的结果把缺口条目并进同一份报告。`draftChangeItems` 按 `build.gaps.evidence` 给来自缺口的变更带 `evidence.usage`（内容哈希对得上才带）。
+- **界面**（`src/features/ontology/DriftPanel.tsx`、`ChangesPanel.tsx`、`ObjectDrawer.tsx`、`cards/bodies/ontologyChangesModel.ts`）：核心「检查变化」的三组里出现这些条目，自动加的别名带「撤销」；场景没有「检查变化」，「待处理」直接列出不带变更的条目，整批「让助手处理」；评审卡条目多一行「依据：最近 30 天有 4 次问到「复购」没找到 · 3 个人」；对象抽屉有别名时多一行「也叫」（能编辑那个本体的人可以删）。界面不出现「缺口」这个词，会话里的步骤名是「记下本体要改进的地方」。
+- **自动规则的事件来源**：`setGapSource(newProposedGaps)`——`since` 之后新进「待处理」（`proposed`）的缺口。
+- **保留期**（`retention.ts` 的 `pruneGaps`）：`open` / `dismissed` 且 90 天没再出现的删掉；`asked` 的 `open` 行 30 天没再出现的删掉，补成题的 `asked` 行补题 30 天后删掉（每周上限按它的 `processedAt` 数）。
 
 ### 本体变更清单与评审
 

@@ -271,11 +271,11 @@ pg/mysql。
 | `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status (workspaceId, ontologyId, status)`、`idx_onto_rules_creator (workspaceId, createdBy)`、`idx_onto_rules_next (workspaceId, nextCheckAt)` |
 | `onto_rule_states` | 规则 × 对象的进出状态（进入时间、离开时间、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |
 | `onto_rule_runs` | 规则每次检查一行：`status`（ok / skipped / failed / paused / queued）、命中数、触发的对象与动作（JSON）、Agent 会话、评审单、错误、花费（`DOUBLE`）；每条规则保留最近 30 条 | — | `idx_onto_rule_runs_rule (workspaceId, ruleId, at)` |
-| `onto_gaps` | 使用缺口：`kind`（resolve_none / resolve_partial / metric_missing / correction / asked）、`key`（`asked` 是整句提问的 sha256，其余是规范化后的词）、原词、次数、提问人（JSON）、`status`（open / proposed / applied / dismissed）、首次 / 最近出现、处理结果与生成的变更 | `uq_onto_gaps_key (workspaceId, ontologyId, kind, key)` | `idx_onto_gaps_status (workspaceId, ontologyId, status, lastSeenAt)` |
+| `onto_gaps` | 使用缺口：`kind`（resolve_none / resolve_partial / metric_missing / correction / asked）、`key`（`asked` 是整句提问的 sha256，其余是规范化后的词）、叫法 `term`（≤ 80 字；`asked` 为空，不存原话）、次数、提问人（JSON 数组，最多 20 个）、`detail`（JSON：`expected` ≤ 200 字 / `metric` / `candidates`；`asked` 是 `{ runIds（最近 3 个）, metrics（规范名） }`）、`status`（open / proposed / applied / dismissed）、首次 / 最近出现、`processedAt`（处理 / 撤销时间；dismissed 后 30 天冷却按它算）、`proposal`（评判模型的提议 JSON）与 `changeIds`（生成的变更 id） | `uq_onto_gaps_key (workspaceId, ontologyId, kind, key)` | `idx_onto_gaps_status (workspaceId, ontologyId, status, lastSeenAt)` |
 | `onto_aliases` | 对象别名：原文 `alias`、规范化后的 `aliasNorm`、`source`（gap / user） | `uq_onto_aliases_norm (workspaceId, ontologyId, aliasNorm)` | `idx_onto_aliases_object (workspaceId, objectId)` |
 
 - mysql 最长的索引 `onto_gaps (workspaceId 64, ontologyId 64, kind 24, key 255)` 按 utf8mb4 4 字节算约 1.6 KB，在 3,072 字节上限内。
-- 保留期（`runRetention` 的 `pruneOntology`，由各任务补上）：`onto_rule_runs` 每条规则只留最近 30 条；`onto_gaps` 中 `open` 且 90 天没再出现的删掉，`asked` 行 30 天没再出现的删掉；`actions` 中 `detached` 且过期的标 `expired`。
+- 保留期（`runRetention` 的 `pruneOntology`，由各任务补上）：`onto_rule_runs` 每条规则只留最近 30 条；`onto_gaps` 中 `open` / `dismissed` 且 90 天没再出现的删掉，`asked` 的 `open` 行 30 天没再出现的删掉、补成题的（`applied`）补题 30 天后删掉（`pruneGaps`，已实现）；`actions` 中 `detached` 且过期的标 `expired`。
 
 方言说明：
 

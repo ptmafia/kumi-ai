@@ -18,7 +18,7 @@ import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
 import { SayMsg } from "@/features/ontology/parts";
 import { msgSay } from "@/features/ontology/readable";
 import { useCardEnv } from "../CardImage";
-import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
+import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, ownerAssignLine, ownerUnmatchedLine, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
@@ -169,6 +169,16 @@ function OwnerBlock({ p }: { p: OwnerPreview }) {
         </div>
       ))}
       {p.kept > 0 && <p className="m-0 text-caption break-words text-ink-3">{t("另有 {n} 个已经有负责人（手动指定或跟着所属的对象），不变", { n: p.kept })}</p>}
+      {!p.error && ownerAssignLine(p) && (
+        <p data-owner-assign className="m-0 text-caption break-words text-ink-2">
+          {ownerAssignLine(p)}
+        </p>
+      )}
+      {!p.error && ownerUnmatchedLine(p) && (
+        <p data-owner-unmatched className="m-0 text-caption break-words text-warn-fg">
+          {ownerUnmatchedLine(p)}
+        </p>
+      )}
       {!p.rules.length && p.lines.length > 0 && (
         <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-ui text-ink-2">
           {p.lines.map((l, i) => (

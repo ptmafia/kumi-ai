@@ -652,6 +652,12 @@ export type OwnerPreview = {
   /** 负责人会变的对象数与前几个「标题：原来 → 之后」 */
   changed: number;
   changedSample: TextMsg[];
+  /** 改完以后会归给谁（真实模型走查 11 严重 8）：每位成员负责几个（名字是用户内容）、没有负责人的几个与前几个标题 */
+  assign?: { name: string; count: number }[];
+  none?: number;
+  noneSample?: string[];
+  /** 按姓名对应成员时对不上成员的值（店长「张伟」2 个门店） */
+  unmatched?: { value: string; count: number }[];
   truncated?: boolean;
   /** 现在算不了（来源没连接……）：原因 */
   error?: TextMsg;

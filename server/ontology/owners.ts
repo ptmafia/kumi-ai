@@ -31,8 +31,8 @@ export { scopeFilter, scopedWhere } from "./scope.ts";
 type AnyRuntime = InstanceRuntime | OntologyRuntime;
 type Row = Record<string, unknown>;
 
-/** 负责人从哪来：手动指定、属性、跟着关系那一端、规则（rule 是规则序号） */
-export type OwnerVia = "manual" | "property" | "from" | "rule";
+/** 负责人从哪来：手动指定、属性、按姓名对应成员、跟着关系那一端、规则（rule 是规则序号） */
+export type OwnerVia = "manual" | "property" | "name" | "from" | "rule";
 export type OwnerInfo = { userId: string | null; via: OwnerVia | null; rule?: number };
 
 const NONE: OwnerInfo = { userId: null, via: null };
@@ -56,6 +56,26 @@ async function manualOf(workspaceId: string, oids: string[]): Promise<Map<string
 
 const userOf = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
+const normName = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** 工作空间成员的姓名、邮箱 → 成员 id（重名的不收：对不上比对错强）。按姓名对应成员（owner.byName）用 */
+export type MemberDirectory = { find: (value: unknown) => string | null };
+export async function memberDirectory(workspaceId: string): Promise<MemberDirectory> {
+  const ms = await repo(Memberships).find({ where: { workspaceId }, select: { userId: true } });
+  const users = ms.length ? await repo(Users).find({ where: { id: In(ms.map((m) => m.userId)) }, select: { id: true, name: true, email: true } }) : [];
+  const by = new Map<string, string | null>();
+  const put = (k: string | null | undefined, id: string) => {
+    if (!k?.trim()) return;
+    const n = normName(k);
+    by.set(n, by.has(n) && by.get(n) !== id ? null : id);
+  };
+  for (const u of users) {
+    put(u.name, u.id);
+    put(u.email, u.id);
+  }
+  return { find: (v) => (typeof v === "string" && v.trim() ? (by.get(normName(v)) ?? null) : null) };
+}
+
 /**
  * 一批对象的负责人与出处。rows 要带 _oid 和属性（规则、外键继承要用）。def 给了时按它算（确认卡预览改之前 / 改之后），
  * hop = false 时不沿关系继承（继承来的对端只算一跳）。类型没配负责人时全部是 null。
@@ -71,13 +91,16 @@ export async function ownersWithSource(ctx: Context, rt: AnyRuntime, type: strin
     return out;
   }
   const manual = await manualOf(ctx.workspaceId, oids);
+  const dir = owner.byName ? await memberDirectory(ctx.workspaceId) : null;
   const pending: Row[] = [];
   for (const r of rows) {
     const id = String(r._oid);
     const m = manual.get(id);
     const p = owner.property ? userOf(r[owner.property]) : null;
+    const n = dir ? dir.find(r[owner.byName!]) : null;
     if (m) out.set(id, { userId: m, via: "manual" });
     else if (p) out.set(id, { userId: p, via: "property" });
+    else if (n) out.set(id, { userId: n, via: "name" });
     else pending.push(r);
   }
   const inherited = owner.from && o.hop !== false && pending.length ? await inheritFrom(ctx, rt, ct, owner.from, pending) : new Map<string, string>();
@@ -247,6 +270,11 @@ export async function resolveOwnerUsers(ctx: Context, changes: Pick<ChangeOp, "k
   const missing: string[] = [];
   for (const r of rules) {
     const want = String(r?.user ?? "");
+    // 「归我管」：me / me() / $me / 当前用户 → 提的这个人（真实模型走查 11 严重 8：写 me() 被当成名字退回）
+    if (ctx.userId && isMeWord(want)) {
+      r.user = ctx.userId;
+      continue;
+    }
     if (users.some((u) => u.id === want)) continue;
     const hits = users.filter((u) => norm(u.email) === norm(want) || norm(u.name) === norm(want));
     if (hits.length === 1) r.user = hits[0].id;
@@ -254,8 +282,12 @@ export async function resolveOwnerUsers(ctx: Context, changes: Pick<ChangeOp, "k
   }
   if (!missing.length) return null;
   const list = users.slice(0, 50).map((u) => `${u.name || u.email}（${u.email}）`).join("、");
-  return `负责人规则里的「${[...new Set(missing)].join("」「")}」对不上工作空间里的成员（找不到或重名）。user 写成员的名字、邮箱或 id。现在的成员：${list}。`;
+  return `负责人规则里的「${[...new Set(missing)].join("」「")}」对不上工作空间里的成员（找不到或重名）。user 写成员的名字、邮箱或 id；归用户自己写 "me"。现在的成员：${list}。`;
 }
+
+/** 规则里指「我 / 当前用户」的写法 */
+const ME_WORDS = new Set(["me", "me()", "$me", "self", "@me", "当前用户", "我", "我自己", "自己"]);
+export const isMeWord = (v: string): boolean => ME_WORDS.has(v.trim().toLowerCase());
 
 /**
  * Agent 写的负责人条件里可以用成员名字或邮箱（{ owner: "Yuki" }）：换成成员 id；"me" 与 null 原样。
@@ -266,6 +298,7 @@ export async function ownerWhereByName<W>(ctx: Context, where: W): Promise<W> {
   const w = { ...(where as Record<string, unknown>) };
   const fix = async (v: unknown): Promise<unknown> => {
     if (typeof v !== "string" || v === "me" || v === "$me") return v;
+    if (isMeWord(v)) return "me";
     // 成员 id（包括已经离开的人：他负责的对象还在）原样用
     if (await repo(Users).findOne({ where: { id: v }, select: { id: true } })) return v;
     const rule = { match: { property: "x" }, user: v };
@@ -365,6 +398,12 @@ export type OwnerChangePreview = {
   rules: { index: number; count: number; sample: string[] }[];
   /** 规则命中、但已经有更靠前的负责人（手动指定、属性、跟着关系）的对象数 */
   kept: number;
+  /** 改完以后会归给谁：每位成员负责几个（多的在前），没有负责人的几个与前几个标题（真实模型走查 11 严重 8） */
+  assign: { userId: string; count: number }[];
+  none: number;
+  noneSample: string[];
+  /** 按姓名对应成员（owner.byName）时对不上成员的值（重名也算）与各有几个对象 */
+  unmatched?: { value: string; count: number }[];
 };
 
 const titleOf = (t: ObjectTypeDef, r: Row) => {
@@ -404,6 +443,24 @@ export async function previewOwnerChange(ctx: Context, rt: OntologyRuntime, type
     rules.push({ index, count: got.length, sample: got.slice(0, 5).map((r) => titleOf(ct.def, r)) });
   });
   const kept = (after?.rules ?? []).slice(firstNew).length ? rows.filter((r) => (after!.rules ?? []).slice(firstNew).some((rule) => ruleMatches(rule, r)) && now_.get(String(r._oid))?.via !== "rule").length : 0;
+  const per = new Map<string, number>();
+  const nobody: Row[] = [];
+  for (const r of rows) {
+    const u = now_.get(String(r._oid))?.userId ?? null;
+    if (u) per.set(u, (per.get(u) ?? 0) + 1);
+    else nobody.push(r);
+  }
+  let unmatched: OwnerChangePreview["unmatched"];
+  if (after?.byName) {
+    const dir = await memberDirectory(ctx.workspaceId);
+    const miss = new Map<string, number>();
+    for (const r of rows) {
+      const v = r[after.byName];
+      if (typeof v !== "string" || !v.trim() || dir.find(v)) continue;
+      miss.set(v.trim(), (miss.get(v.trim()) ?? 0) + 1);
+    }
+    unmatched = [...miss].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+  }
   return {
     total: rows.length,
     truncated,
@@ -411,6 +468,10 @@ export async function previewOwnerChange(ctx: Context, rt: OntologyRuntime, type
     changedCount: changed.length,
     rules,
     kept,
+    assign: [...per].map(([userId, count]) => ({ userId, count })).sort((a, b) => b.count - a.count),
+    none: nobody.length,
+    noneSample: nobody.slice(0, 5).map((r) => titleOf(ct.def, r)),
+    ...(unmatched ? { unmatched } : {}),
   };
 }
 

@@ -65,7 +65,9 @@ const SEGMENT_HINT =
 /** 负责人怎么写（两个写入工具的说明里都带） */
 const OWNER_HINT =
   "用户说「日本市场的活动都归 Yuki 管」这类话时，给类型加一条负责人规则：{ op: \"update\", kind: \"owner\", type: 类型名, name: 类型名, value: 完整的负责人（原来的 property / from / rules 照抄，rules 末尾追加 { match: { property, prefix? | regex? | where? }, user: 成员名字或邮箱 }) }；类型还没有负责人时 op 用 add。" +
-  "负责人按顺序取：单个对象手动指定 → property（成员属性）→ from（\"link.<关系>.owner\"，跟着唯一的另一端）→ rules（第一个命中的）。只在末尾追加规则确认后直接生效；改、删要评审。确认卡会列出会归给谁、哪些因为已有负责人不变。";
+  "user 写成员的名字、邮箱或 id；「归我管」写 \"me\"（换成提的这个人）。" +
+  "用户说「门店的负责人就是店长」而店长是文字列（姓名或邮箱，不是成员属性）时，不要只记成使用缺口：给类型写 byName（{ op: \"add\" | \"update\", kind: \"owner\", type, name, value: { byName: \"店长那一列\" } }），值能对上工作空间成员姓名或邮箱的就归给他；确认卡会写每位成员负责几个、哪些店长对不上，对不上的告诉用户（问他们是谁、要不要先邀请进工作空间，或用规则 / 手动指定）。" +
+  "负责人按顺序取：单个对象手动指定 → property（成员属性）→ byName（文字列按姓名或邮箱对应成员）→ from（\"link.<关系>.owner\"，跟着唯一的另一端）→ rules（第一个命中的）。第一次配负责人、只在末尾追加规则确认后直接生效；改、删要评审。确认卡会列出会归给谁（每位成员几个、没有负责人的几个）、哪些因为已有负责人不变。";
 
 // ── 参数 ──
 
@@ -169,37 +171,47 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
 
 /**
  * 确认卡上的负责人（P1 N2）：改完以后负责人怎么定（句子）、新规则会归给谁（「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」）、
- * 哪些对象的负责人会变（按草稿算，查看的人是运行者）。取不到对象时写原因，不拦确认。
+ * 改完以后每位成员负责几个、没有负责人的几个、按姓名对应成员时对不上的值，哪些对象的负责人会变（按草稿算，查看的人是运行者）。
+ * 场景里改核心类型的负责人会拆成核心变更：那一半按核心草稿算（真实模型走查 11 严重 8：拆进核心的负责人卡上没有预览）。
+ * 取不到对象时写原因，不拦确认。
  */
 async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<OwnerPreview[]> {
-  const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
-  if (!items.length) return [];
+  const own = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
+  const coreItems = (plan.data.split?.groups ?? []).flatMap((g) => g.items).filter((i) => i.kind === "owner");
+  const out: OwnerPreview[] = [];
+  if (own.length) out.push(...(await ownerPreviewsOf(tc, own, plan.target, plan.data.layer === "scenario")));
+  if (coreItems.length && plan.core) out.push(...(await ownerPreviewsOf(tc, coreItems, plan.core, false)));
+  return out;
+}
+
+async function ownerPreviewsOf(tc: ToolContext, items: ChangeItem[], side: { a: { id: string }; before: OntologyDef; after: OntologyDef }, withCore: boolean): Promise<OwnerPreview[]> {
   const user = asUser(tc.ctx);
-  const id = plan.target.a.id;
+  const id = side.a.id;
   let rt: OntologyRuntime | null = null;
   try {
-    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after } });
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: side.after } });
   } catch {
     rt = null;
   }
-  const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
+  const core = withCore ? (rt?.core?.def ?? null) : null;
   const out: OwnerPreview[] = [];
   for (const i of items) {
-    const after = plan.target.after.types.find((t) => t.name === i.name);
-    const before = plan.target.before.types.find((t) => t.name === i.name);
+    const after = side.after.types.find((t) => t.name === i.name);
+    const before = side.before.types.find((t) => t.name === i.name);
     const ty = after ?? before;
     if (!ty) continue;
     const ruleUsers = [...(after?.owner?.rules ?? []), ...(before?.owner?.rules ?? [])].map((r) => r.user);
     const names = await memberNames(user, ruleUsers);
     const nameOf = (u: string | null): PhraseArg => (u ? (names.get(u)?.left ? ownerLeft(names.get(u)!.name ?? u) : (names.get(u)?.name ?? u)) : NO_OWNER);
-    const lines = ownerSentences(after ?? ty, { def: plan.target.after, core }, (u) => nameOf(u)).map(toMsg);
+    const lines = ownerSentences(after ?? ty, { def: side.after, core }, (u) => nameOf(u)).map(toMsg);
     const base: OwnerPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), type: ty.name, typeTitle: ty.title || ty.name, op: i.op, lines, rules: [], kept: 0, changed: 0, changedSample: [] };
     try {
       if (!rt) throw new ApiError(400, msg("本体还没装好，稍后再试"));
       const full = rt.types.has(ty.name) ? ty.name : [...rt.types.keys()].find((k) => k.endsWith(`.${ty.name}`)) ?? ty.name;
       const p = await previewOwnerChange(user, rt, full, before?.owner, after?.owner, { signal: AbortSignal.timeout(20_000) });
-      const changedNames = await memberNames(user, p.changed.flatMap((c) => [c.before, c.after]));
-      const nm = (u: string | null): PhraseArg => (u ? (changedNames.get(u)?.name ?? names.get(u)?.name ?? u) : NO_OWNER);
+      const changedNames = await memberNames(user, [...p.changed.flatMap((c) => [c.before, c.after]), ...p.assign.map((x) => x.userId)]);
+      const plain = (u: string): string => changedNames.get(u)?.name ?? names.get(u)?.name ?? u;
+      const nm = (u: string | null): PhraseArg => (u ? plain(u) : NO_OWNER);
       base.rules = p.rules.map((r) => {
         const rule = after!.owner!.rules![r.index];
         const prop = ty.properties.find((x) => x.name === rule.match.property)?.title || rule.match.property;
@@ -208,6 +220,12 @@ async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok:
       base.kept = p.kept;
       base.changed = p.changedCount;
       base.changedSample = p.changed.slice(0, 5).map((c) => toMsg(P(msg("{title}：{before} → {after}"), { title: c.title, before: nm(c.before), after: nm(c.after) })));
+      if (after?.owner) {
+        base.assign = p.assign.slice(0, 10).map((x) => ({ name: plain(x.userId), count: x.count }));
+        base.none = p.none;
+        base.noneSample = p.noneSample;
+        if (p.unmatched) base.unmatched = p.unmatched.slice(0, 10);
+      }
       if (p.truncated) base.truncated = true;
     } catch (e) {
       const text = errorMsg(e, msg("算得太久了，确认后在实例里按「只看我负责的」再看"));

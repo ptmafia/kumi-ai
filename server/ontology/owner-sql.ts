@@ -11,8 +11,8 @@ import { compileExprSql, objectSqlTarget, type TargetProperty } from "./expr-sql
 
 /** where 里的 owner 指的是负责人（虚拟属性）：类型配了负责人，且类型自己没有另一个叫 owner 的属性 */
 export const ownerIsVirtual = (t: Pick<ObjectTypeDef, "owner" | "properties">) => !!t.owner && (!t.properties.some((p) => p.name === "owner" && !p.retired) || t.owner.property === "owner");
-/** 负责人能直接编成 SQL：人工维护的类型、不沿关系继承、没有规则 */
-export const ownerPushable = (t: Pick<ObjectTypeDef, "owner" | "origin">) => t.origin === "native" && !!t.owner && !t.owner.from && !t.owner.rules?.length;
+/** 负责人能直接编成 SQL：人工维护的类型、不按姓名对应成员、不沿关系继承、没有规则 */
+export const ownerPushable = (t: Pick<ObjectTypeDef, "owner" | "origin">) => t.origin === "native" && !!t.owner && !t.owner.byName && !t.owner.from && !t.owner.rules?.length;
 
 export type OwnerCond = { op: "eq" | "ne" | "in" | "empty"; value: unknown };
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;

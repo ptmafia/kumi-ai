@@ -1069,6 +1069,10 @@ export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName
   if (!o) return [];
   const out: Phrase[] = [];
   if (o.property) out.push(P(msg("owner::看「{prop}」这一项"), { prop: ty.properties.find((p) => p.name === o.property)?.title || o.property }));
+  if (o.byName) {
+    const prop = ty.properties.find((p) => p.name === o.byName)?.title || o.byName;
+    out.push(P(out.length ? msg("owner::没填时按「{prop}」的姓名或邮箱对应成员") : msg("owner::按「{prop}」的姓名或邮箱对应成员"), { prop }));
+  }
   if (o.from) {
     const r = ownerFromPeer(ty, cat);
     const peer = r?.peer?.title || r?.peer?.name || o.from;

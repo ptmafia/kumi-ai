@@ -88,6 +88,8 @@ const groupingMatchSchema = z.object({ property: nonEmpty, prefix: str.optional(
 /** 负责人（P1 §A.2） */
 export const ownerSchema = z.object({
   property: nonEmpty.optional(),
+  /** 文字列按姓名或邮箱对应成员（走查 11） */
+  byName: nonEmpty.optional(),
   from: z.string().regex(OWNER_FROM).optional(),
   rules: z.array(z.object({ match: groupingMatchSchema, user: nonEmpty })).optional(),
 });

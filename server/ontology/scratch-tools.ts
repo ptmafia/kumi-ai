@@ -18,6 +18,7 @@ import { ONTO_NAME, type ObjectTypeDef, type OntologyDef } from "../../shared/on
 import { proposedTypesOf } from "../../shared/ontology/structure-check.ts";
 import { growType, linkTargetFromTable, suggestPaging, type LinkTarget } from "../../shared/ontology/build/grow-type.ts";
 import { noteText, profileTable, storedProfile, type BuildNote } from "../../shared/ontology/build/profile.ts";
+import { unmarkedPiiColumns } from "../../shared/ontology/build/column-map.ts";
 import type { Cell } from "../../shared/ontology/build/values.ts";
 import type { ImportFileRef } from "../../shared/ontology/import.ts";
 import { repo } from "../db/data-source.ts";
@@ -237,7 +238,25 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       const twin = coreTwinOf(coreDef, g.type);
       if (twin) {
         const used = (draft.uses ?? []).includes(twin.name);
+        // 像个人信息、但核心类型里对应属性没标的列：导入后按原样保存、Agent 能看到原值——先问用户要不要标，不能说「只看打码值」（走查 11 S5）
+        const unmarked = unmarkedPiiColumns({ columns: f.columns, rows: f.rows }, twin);
+        const shell = (name: string) => {
+          const { synonyms: _s, description: _d, ...rest } = twin.properties.find((x) => x.name === name)!;
+          return rest;
+        };
         return {
+          ...(unmarked.length
+            ? {
+                personalUnmarked: {
+                  columns: unmarked.map((u) => `「${u.column}」→「${u.title}」`),
+                  markChanges: unmarked.map((u) => ({ op: "update", kind: "property", type: twin.name, name: u.property, before: shell(u.property), value: { ...shell(u.property), pii: "personal" } })),
+                  note: zh(
+                    "{cols} 看起来是个人信息，但共享核心「{title}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值。导入前用选择题问用户：要打码就先把 personalUnmarked.markChanges 交给 save_ontology（会拆进共享核心的待处理，通过并发布后再导入）；不打码就如实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
+                    { cols: unmarked.map((u) => `「${u.column}」`).join(""), title: twin.title || twin.name },
+                  ),
+                },
+              }
+            : {}),
           useCore: {
             type: twin.name,
             title: twin.title || twin.name,

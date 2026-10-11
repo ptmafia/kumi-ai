@@ -1423,7 +1423,6 @@ const dict: Record<string, string> = {
   "每行的值都不一样，可以当编号": "Every row has a different value, so this can serve as an ID",
   "日期分不清月和日在前，按「月/日/年」读；不对的话告诉我": "It's unclear whether dates are month-first or day-first, so they were read as month/day/year. Tell me if that's wrong",
   "看起来是{what}：本体不能存这类信息": "Looks like {what}: the ontology can't store this kind of information",
-  "看起来是个人信息（{what}）：导入前要由工作空间所有者确认，Agent 只能看到打码后的值": "Looks like personal information ({what}): the workspace owner must approve before import, and agents only see masked values",
   "build::空": "empty",
   "build::日期区间": "date range",
   "build::网址": "URL",
@@ -1496,7 +1495,6 @@ const dict: Record<string, string> = {
   "没能保存同意：": "Couldn't save consent: ",
   "已同意，可以发布了": "Consent saved. You can publish now.",
   "个人信息与同意": "Personal information and consent",
-  "含个人信息的数据要工作空间所有者同意才能保存。界面、导出和 Agent 都只看到打码后的值。": "Data with personal information can only be stored with the workspace owner's consent. The UI, exports, and agents only see masked values.",
   "等你同意的导入": "Imports awaiting your consent",
   "等所有者同意": "Awaiting owner consent",
   "不同意": "Decline",
@@ -2773,5 +2771,10 @@ const dict: Record<string, string> = {
   "场景标识「{slug}」和共享核心的类型「{title}」同名，场景里的名字会解析不了：换一个标识（例如 {slug}_ops）": "The scenario ID \"{slug}\" is the same as the shared core type \"{title}\", so names in the scenario couldn't be resolved. Pick another ID (for example {slug}_ops).",
   "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）": "Already up to date: the draft is the same as what's published, so there's nothing to publish (benchmark questions and imported data take effect as soon as they're saved).",
   "「{question}」答不了：「{title}」是共享核心的指标，这个场景还没引用它用到的类型（{types}）": "Can't answer \"{question}\": \"{title}\" is a shared core metric, and this scenario doesn't reference the types it uses yet ({types}).",
+  // R11-E 走查 11 S5：个人信息说法与实际一致
+  "谁能看：能查看这个本体的工作空间成员": "Who can see it: workspace members who can view this ontology.",
+  "「{column}」看起来是个人信息（{what}），但对应的「{title}」没标成个人信息：导入后按原样保存，界面和 Agent 都能看到原值；要打码，先把「{title}」标成个人信息": "\"{column}\" looks like personal information ({what}), but \"{title}\" isn't marked as personal information: values are stored as is, and both the UI and agents can see them. To mask them, mark \"{title}\" as personal information first.",
+  "看起来是个人信息（{what}）：标成个人信息后，导入前要由工作空间所有者确认，Agent 只能看到打码后的值": "Looks like personal information ({what}). Once it's marked as personal information, the workspace owner must approve before import, and agents only see masked values.",
+  "含个人信息的数据要工作空间所有者同意才能保存。标成个人信息的属性在界面、导出和 Agent 里都只显示打码后的值。": "Data with personal information can only be saved with the workspace owner's consent. Properties marked as personal information are masked in the UI, exports, and agents.",
 };
 export default dict;

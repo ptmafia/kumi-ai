@@ -356,6 +356,24 @@ export function reportVocabulary(def: Pick<OntologyDef, "metrics" | "types" | "l
  * target 可以是对象类型（取它的属性）或者现成的候选列表。
  * o.samples：每列附前 N 个值（打码），只在会话里用；o.profile：已经算好的画像（不传就现算）。
  */
+/** 像个人信息的列：对到没标个人信息的属性时如实写「按原样保存、Agent 能看到原值」（走查 11 S5：助手说只看打码值，实际明文） */
+function piiNote(column: string, what: string, cand: MappingCandidate | undefined): BuildNote {
+  if (cand && cand.kind === "property" && (!cand.pii || cand.pii === "none"))
+    return { message: msg("「{column}」看起来是个人信息（{what}），但对应的「{title}」没标成个人信息：导入后按原样保存，界面和 Agent 都能看到原值；要打码，先把「{title}」标成个人信息"), params: { column, what, title: cand.title } };
+  return { message: msg("「{column}」看起来是个人信息（{what}）：导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { column, what } };
+}
+
+/** 像个人信息、但建议对到的属性没标个人信息的列：导入后按原样保存、Agent 能看到原值（场景引用核心类型时先问用户要不要标，走查 11 S5） */
+export function unmarkedPiiColumns(table: Table, target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey">): { column: string; property: string; title: string }[] {
+  const s = suggestColumnMapping(table, target);
+  return s.piiColumns.flatMap((c) => {
+    const col = c.column;
+    if (c.level === "sensitive" || !col) return [];
+    const p = target.properties.find((x) => !x.retired && x.name === s.mapping[col]);
+    return p && (!p.pii || p.pii === "none") ? [{ column: col, property: p.name, title: p.title || p.name }] : [];
+  });
+}
+
 export function suggestColumnMapping(
   table: Table,
   target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey"> | { name: string; candidates: MappingCandidate[] },
@@ -423,7 +441,7 @@ export function suggestColumnMapping(
       note:
         c.pii!.level === "sensitive"
           ? { message: msg("「{column}」看起来是{what}，本体不能存这类信息，导入时会跳过"), params: { column: c.column, what: c.pii!.what } }
-          : { message: msg("「{column}」看起来是个人信息（{what}）：导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { column: c.column, what: c.pii!.what } },
+          : piiNote(c.column, c.pii!.what, cands.find((x) => x.id === mapping[c.column])),
     }));
   const notes = [...profile.notes];
   const mapped = Object.keys(mapping).length;

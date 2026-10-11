@@ -24,20 +24,26 @@ import { msg } from "../../../shared/i18n/index.ts";
 export function BindAgentDialog({
   ontologyId,
   ontologyName,
+  scenario = false,
   def,
   core = null,
   questions,
+  ruleStarters = [],
   defaultProviderId,
   onClose,
   onBound,
 }: {
   ontologyId: string;
   ontologyName: string;
+  /** 是场景（新建 Agent 的默认名用场景名） */
+  scenario?: boolean;
   /** 本体定义（新建 Agent 的说明、指令按它的类型和指标写） */
   def: OntologyDef;
   core?: OntologyDef | null;
   /** 能回答的基准问题：新建的 Agent 拿前 4 道当开场问题 */
   questions: string[];
+  /** 推荐规则（P1 N7，已翻译）：绑定时补进开场问题 */
+  ruleStarters?: string[];
   defaultProviderId?: string | null;
   onClose: () => void;
   onBound: () => void | Promise<void>;
@@ -48,7 +54,7 @@ export function BindAgentDialog({
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [createNew, setCreateNew] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** 新建 Agent 的名字：默认「营销数据助手」，可以改 */
+  /** 新建 Agent 的名字：场景默认「<场景名>助手」，共享核心默认「营销数据助手」，可以改 */
   const [name, setName] = useState<string | null>(null);
   useEffect(() => {
     api<Resource[]>("/resources").then(
@@ -63,7 +69,7 @@ export function BindAgentDialog({
   }, [ontologyId]);
   const options: OntologyBindOption[] = resources ? ontologyBindOptions(resources, ontologyId, builders) : [];
   const taken = (resources ?? []).filter((r) => r.kind === "agent").map((r) => r.name);
-  const newName = name ?? (resources ? defaultAgentName(taken) : "");
+  const newName = name ?? (resources ? defaultAgentName(taken, scenario ? ontologyName : undefined) : "");
   const nameMissing = createNew && !newName.trim();
   const count = picked.size + (createNew ? 1 : 0);
 
@@ -73,13 +79,13 @@ export function BindAgentDialog({
     const done: string[] = [];
     try {
       if (createNew) {
-        const p = newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, def, core, questions, taken, name: newName });
+        const p = newOntologyAgentPayload({ resources, defaultProviderId, ontologyId, def, core, questions, ruleStarters, taken, name: newName });
         const created = await post<Resource<AgentConfig>>("/resources", { kind: "agent", ...p });
         done.push(created.name);
       }
       for (const id of picked) {
         const latest = await api<Resource<AgentConfig>>(`/resources/${id}`);
-        const body = ontologyBindPayload(latest, ontologyId);
+        const body = ontologyBindPayload(latest, ontologyId, ruleStarters);
         if (body) await put(`/resources/${id}`, body);
         done.push(latest.name);
       }

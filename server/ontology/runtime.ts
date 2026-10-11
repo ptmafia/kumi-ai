@@ -2,7 +2,7 @@
 // 摊平成全名索引，带上核心的设置（setting.* 取值、时区、币种）。是实例层 InstanceRuntime 的超集（catalogOf 照样能用）。
 // - 权限：绑定的每个本体按运行者的查看权限读（看不到的跳过，记进 skipped）；只绑了场景时，核心按「场景依赖」读已发布版本（不判权限）。
 // - 裁剪：绑定了核心 → 核心的全部类型；只绑场景 → 场景 uses 的核心类型 + 场景自己的类型。关系两端都在范围里才留。
-// - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标（scope = core）。
+// - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标、度量全落在场景 uses 类型上的核心指标（scope = core）。
 // - draft: true 给评估与试算用：用草稿（按发布规则补上槽位、指标版本与可算性），v 仍是已发布的版本号。
 //   drafts 可以按本体 id 换掉库里的草稿（试算还没保存的口径选项；M2-3 previewMetric）。
 import { getOntology, ontologyData, coreRow } from "./defs.ts";
@@ -15,7 +15,8 @@ import type { Context } from "../store";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { resolveName, scopedName, type NameScope } from "../../shared/ontology/names.ts";
-import { isMetricReuse, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
+import { coreMetricsInScope } from "../../shared/ontology/scope.ts";
+import { isMetricReuse, type SegmentDef, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 
 export type RuntimeUnit = { id: string; layer: Layer; slug: string; title: string; v: number; def: OntologyDef; definitionHash: string };
 export type RuntimeType = ObjectTypeDef & { ontologyId: string };
@@ -35,6 +36,18 @@ export type RuntimeMetric = {
   reusedBy?: string[];
 };
 
+/** 分群（P1 N1）：全名「slug.name」（核心原样）；on 是类型全名；metrics 是条件里写的指标名 → 运行时里的全名；links 是条件里写的关系名 → 存储名、方向、对端类型 */
+export type RuntimeSegment = {
+  def: SegmentDef;
+  name: string;
+  ontologyId: string;
+  v: number;
+  scope: "core" | string;
+  on: string;
+  metrics: Record<string, string>;
+  links: Record<string, { link: string; dir: "out" | "in"; peer: string }>;
+};
+
 export type OntologyRuntime = {
   core: (RuntimeUnit & { layer: "core" }) | null;
   scenarios: (RuntimeUnit & { layer: "scenario" })[];
@@ -43,6 +56,8 @@ export type OntologyRuntime = {
   measures: Map<string, RuntimeMeasure>;
   metrics: Map<string, RuntimeMetric>;
   actions: Map<string, ActionDef & { ontologyId: string }>;
+  /** 分群（P1 N1）：绑定单元里、作用的类型在范围里的 */
+  segments?: Map<string, RuntimeSegment>;
   settings: OntologySettings;
   /** 绑定里看不到 / 没发布的本体 */
   skipped: { id: string; reason: "not_found" | "unpublished" }[];
@@ -137,6 +152,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
     measures: new Map(),
     metrics: new Map(),
     actions: new Map(),
+    segments: new Map(),
     settings: core?.settings ?? loaded[0]?.settings ?? { ...DEFAULT_SETTINGS },
     skipped,
     draft,
@@ -181,7 +197,12 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
     }
     rt.metrics.set(name, { def, name, ontologyId: rt.core.id, v: rt.core.v, definitionHash: rt.core.definitionHash, scope: "core", ...(reusedBy ? { reusedBy: [reusedBy] } : {}) });
   };
-  if (coreBound) for (const m of coreDef?.metrics ?? []) if (!isMetricReuse(m)) addCore(m.name);
+  if (coreBound) {
+    for (const m of coreDef?.metrics ?? []) if (!isMetricReuse(m)) addCore(m.name);
+  } else {
+    // 只绑场景：度量全落在场景引用的核心类型上的核心指标也看得到（与可答性检查同一套判断，shared/ontology/scope.ts；走查 10 阻断 2）
+    for (const s of rt.scenarios) for (const name of coreMetricsInScope(s.def, coreDef)) addCore(name);
+  }
   for (const s of rt.scenarios)
     for (const m of s.def.metrics ?? []) {
       if (isMetricReuse(m)) addCore(m.reuse, s.slug);
@@ -199,6 +220,33 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
       const name = scopedName(u.layer, u.slug, a.name);
       if (allowed && !allowed.has(name)) continue;
       rt.actions.set(name, { ...a, name, ontologyId: u.id });
+    }
+  }
+  // 分群：绑定单元里的（核心只按依赖装进来时不带核心的分群）
+  for (const u of units) {
+    if (u.layer === "core" && !coreBound) continue;
+    const scope: NameScope = { layer: u.layer, slug: u.slug, core: coreDef };
+    for (const g of u.def.segments ?? []) {
+      const on = resolveName(u.def, scope, g.on, "type");
+      const onName = on ? (on.layer === "core" ? on.name : scopedName("scenario", u.slug, on.name)) : null;
+      if (!onName || !rt.types.has(onName)) continue;
+      const metrics: Record<string, string> = {};
+      for (const m of u.def.metrics ?? []) {
+        const local = isMetricReuse(m) ? m.reuse : m.name;
+        const full = isMetricReuse(m) || u.layer === "core" ? local : scopedName("scenario", u.slug, local);
+        if (rt.metrics.has(full)) metrics[local] = full;
+      }
+      // 场景看得到的核心指标（和指标装载同一套范围，scope.ts）：条件里写核心指标名
+      if (u.layer === "scenario") for (const name of coreMetricsInScope(u.def, coreDef)) if (rt.metrics.has(name)) metrics[name] ??= name;
+      const links: RuntimeSegment["links"] = {};
+      for (const l of rt.links.values()) {
+        if (l.ontologyId !== u.id) continue;
+        const local = u.layer === "core" ? l.name : l.name.slice(u.slug.length + 1);
+        if (l.fromType === onName) links[local] = { link: l.name, dir: "out", peer: l.toType };
+        else if (l.toType === onName) links[local] = { link: l.name, dir: "in", peer: l.fromType };
+      }
+      const name = scopedName(u.layer, u.slug, g.name);
+      rt.segments!.set(name, { def: g, name, ontologyId: u.id, v: u.v, scope: u.layer === "core" ? "core" : u.slug, on: onName, metrics, links });
     }
   }
   return rt;

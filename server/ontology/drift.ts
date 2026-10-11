@@ -31,6 +31,8 @@ import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { PACKS } from "./packs/index.ts";
 import { autoApply, updateDraft } from "./auto-apply.ts";
 import { applyGroupingRules, GROUPING_TEXT } from "./grouping.ts";
+import { runUsageSteps, type ProcessOptions } from "./gaps.ts";
+import { gapReportOf } from "../../shared/ontology/gaps.ts";
 
 const RANK: Record<ChangeClass, number> = { auto: 0, review: 1, owner: 2 };
 const note = (message: string, params?: Params): BuildNote => (params ? { message, params } : { message });
@@ -93,7 +95,7 @@ const pctText = (r: number) => `${Math.round(r * 1000) / 10}%`;
 export type DriftCheckResult = DriftReport & { pending: number };
 
 /** 检查变化（编辑者以上）。locale：新属性的标题、说明用哪种语言写 */
-export async function checkDrift(ctx: Context, o: { locale?: Locale } = {}): Promise<DriftCheckResult> {
+export async function checkDrift(ctx: Context, o: { locale?: Locale; usage?: ProcessOptions } = {}): Promise<DriftCheckResult> {
   const locale = o.locale ?? "zh";
   const tx = (s: string) => translate(locale, s);
   const a = await getOntology(ctx, "core", { need: "edit" });
@@ -237,19 +239,31 @@ export async function checkDrift(ctx: Context, o: { locale?: Locale } = {}): Pro
   const carried = (state.report?.items ?? []).filter((i) => i.status === "pending" && i.changes?.length && !items.some((x) => x.id === i.id));
 
   const report: DriftReport = { at: Date.now(), by: ctx.userId || "system", v: autoApplied?.v ?? data.v, items: [...items, ...carried], autoApplied, sources, ...(!on ? { autoApplyOff: true } : {}) };
-  const draft = await updateDraft(ctx, a.id, (d) => {
+  await updateDraft(ctx, a.id, (d) => {
     const next = pendingEdits.length ? applyEdits(d, pendingEdits) : d;
     const build = { ...((d.build as Record<string, unknown>) ?? {}), drift: { report, baselines, ...(snapshot ? { reconcile: snapshot } : {}) } };
     return { ...next, build };
   });
   await audit(ctx, "ontology.drift_check", a.id, { sources, items: report.items.length, autoApplied: autoApplied?.v ?? null, pending: report.items.filter((i) => i.status === "pending").length });
+  // 使用缺口与从真实提问补基准题（P1 E1）：结果写在 build.gaps，和这次检查合成同一份报告；出错不影响检查变化
+  await runUsageSteps(ctx, a.id, Date.now(), o.usage);
   const fresh = ontologyData(await getOntology(ctx, "core"));
-  return { ...report, pending: pendingDriftItems({ draft, published: fresh.published }).length };
+  const merged = withGapItems(report, fresh.draft?.build) ?? report;
+  return { ...merged, pending: pendingDriftItems({ draft: fresh.draft, published: fresh.published }).length };
+}
+
+/** 检查变化的报告并上使用缺口的处理结果（P1 E1）：概览「检查变化」的三组一起显示 */
+function withGapItems(report: DriftReport | null, build: unknown): DriftReport | null {
+  const gaps = gapReportOf(build);
+  if (!gaps?.items.length) return report;
+  if (!report) return { at: gaps.at, by: "system", v: 0, items: gaps.items, autoApplied: null, sources: 0 };
+  return { ...report, items: [...report.items, ...gaps.items.filter((i) => !report.items.some((x) => x.id === i.id))] };
 }
 
 /** 最近一次检查的结果与待处理（概览读） */
 export async function driftStatus(ctx: Context): Promise<{ report: DriftReport | null; pending: DriftItem[]; autoApply: ReturnType<typeof autoApplyRecordOf> }> {
   const a = await getOntology(ctx, "core");
   const data = ontologyData(a);
-  return { report: driftStateOf(data.draft?.build).report ?? null, pending: pendingDriftItems({ draft: data.draft, published: data.published }), autoApply: autoApplyRecordOf(data.draft?.build) };
+  const report = driftStateOf(data.draft?.build).report ?? null;
+  return { report: withGapItems(report, data.draft?.build), pending: pendingDriftItems({ draft: data.draft, published: data.published }), autoApply: autoApplyRecordOf(data.draft?.build) };
 }

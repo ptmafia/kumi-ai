@@ -58,7 +58,9 @@ test("运行时：绑定核心 → 全部类型与指标；只绑场景 → 场�
   assert.equal(rtPromo.coreBound, false);
   assert.deepEqual([...rtPromo.types.keys()].sort(), ["ad_spend_daily", "campaign", "marketing_initiative", "order"]);
   assert.deepEqual([...rtPromo.links.keys()].sort(), ["initiative_campaigns", "spend_campaign"], "两端都在范围里的关系才留");
-  assert.deepEqual([...rtPromo.metrics.keys()].sort(), ["platform_roas", "spend"]);
+  // 只绑场景：复用的核心指标，加上度量落在场景引用的核心类型上的核心指标（走查 10 阻断 2，shared/ontology/scope.ts）
+  assert.deepEqual([...rtPromo.metrics.keys()].sort(), ["net_sales", "orders", "platform_conversion_value", "platform_roas", "roas", "spend"]);
+  assert.deepEqual(rtPromo.metrics.get("spend")!.reusedBy, ["promo"], "显式复用的仍记着是哪个场景复用的");
   assert.deepEqual(rtPromo.metrics.get("platform_roas")!.reusedBy, ["promo"]);
   assert.equal(rtPromo.scenarios[0].title, "大促复盘");
   assert.equal(rtPromo.settings.timezone, "Asia/Shanghai", "只绑场景时设置仍取核心的");

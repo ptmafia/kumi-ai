@@ -17,6 +17,8 @@ import { openIntegrationAssistant } from "@/features/connections/integrations/ap
 import { PiiConsentActions } from "./ConsentsPanel";
 import { LoadFailed } from "./parts";
 import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
+import { CompareLine, useCompare } from "./CompareLine";
+import { startCompare } from "./api";
 import type { OntologyDetail, PublishCheck } from "./types";
 
 /**
@@ -63,8 +65,32 @@ export function PublishDialog({
     loadBenchmark(ref, true).then(setBench, () => setBench(null));
   }, [ref, current.data.draftHash]);
   const benchText = benchmarkLine(bench);
-  const problems = blocked ?? check?.problems ?? [];
-  const canGo = !!check && check.ok && !blocked;
+  /**
+   * 改前改后（P1 E2）：一行结果；还在比较时每 10 秒刷新，比较完重新做发布检查。
+   * 结果对不上当前草稿、或还在改完后的 60 秒防抖里：现在就开始（打开发布就是改完了，不用再等防抖）。
+   */
+  const [compare, reloadCompare] = useCompare(ref, [current.data.draftHash], 10_000);
+  const [kicked, setKicked] = useState("");
+  useEffect(() => {
+    if (!compare?.needed || !(compare.status === null || compare.status === "waiting") || !current.canEdit || kicked === current.data.draftHash) return;
+    setKicked(current.data.draftHash);
+    startCompare(ref).then(reloadCompare, () => undefined);
+  }, [compare, current.canEdit, current.data.draftHash, kicked, ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  const compareStatus = compare?.status ?? null;
+  const [lastCompareStatus, setLastCompareStatus] = useState(compareStatus);
+  useEffect(() => {
+    // 比较刚结束：发布检查跟着换成结果（拦或不拦）
+    if (lastCompareStatus !== compareStatus) {
+      if (lastCompareStatus === "waiting" || lastCompareStatus === "running") load();
+      setLastCompareStatus(compareStatus);
+    }
+  }, [compareStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** 只差改前改后还在比较：照常显示发布确认，发布按钮写「正在比较改前改后（约 N 分钟）」 */
+  const pendingOnly = (check?.problems ?? []).length > 0 && (check?.problems ?? []).every((p) => p.code === "compare_pending") && !blocked;
+  const problems = blocked ?? (pendingOnly ? [] : (check?.problems ?? []));
+  // 已发布、草稿和发布的一样：没有要发布的（基准问题、导入的数据保存后就生效，不用发布；走查 10：点了发布才报「没有要发布的改动」）
+  const upToDate = current.data.v > 0 && current.data.draftHash === current.data.publishedHash;
+  const canGo = !!check && check.ok && !blocked && !upToDate;
   const publish = async () => {
     if (!check || busy) return;
     setBusy(true);
@@ -92,9 +118,11 @@ export function PublishDialog({
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>{check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
+          <DialogTitle>{upToDate ? t("已经是最新版本") : check && !problems.length ? t("发布 v{v}？", { v: check.v }) : problems.length ? t("还不能发布") : t("发布")}</DialogTitle>
           <DialogDescription>
-            {problems.length
+            {upToDate
+              ? t("草稿和已发布的 v{v} 一样，没有要发布的改动。基准问题、导入的数据保存后就生效，不用发布。", { v: current.data.v })
+              : problems.length
               ? t("有 {n} 个问题要先解决。改好草稿后再发布。", { n: problems.length })
               : detail.data.layer === "core"
                 ? t("发布后，绑定了共享核心或引用它的场景的 Agent 立即用新的定义回答。")
@@ -113,6 +141,7 @@ export function PublishDialog({
                   {benchText.text}
                 </p>
               )}
+              <CompareLine view={compare} />
               {missingIntegrationsLine(ints.missing) && (
                 <p data-ontology-missing-integrations className="m-0 text-ui text-ink">
                   {missingIntegrationsLine(ints.missing)}
@@ -132,7 +161,8 @@ export function PublishDialog({
                   {benchText.text}
                 </p>
               )}
-              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} hideSummary />
+              <CompareLine view={compare} />
+              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} core={core} hideSummary />
               {bumps.length > 0 && (
                 <Block title={t("口径变化")}>
                   {bumps.map((b) => (
@@ -206,10 +236,10 @@ export function PublishDialog({
               {t("交给构建助手处理")}
             </Button>
           )}
-          {!problems.length && (
-            <Button disabled={!canGo || busy} onClick={() => void publish()} data-ontology-publish-confirm>
-              <Rocket />
-              {busy ? t("发布中…") : t("发布")}
+          {!problems.length && !upToDate && (
+            <Button disabled={!canGo || busy || pendingOnly} onClick={() => void publish()} data-ontology-publish-confirm>
+              {pendingOnly ? <Spinner aria-hidden /> : <Rocket />}
+              {busy ? t("发布中…") : pendingOnly ? t("正在比较改前改后（约 {n} 分钟）", { n: compare?.etaMinutes ?? 1 }) : t("发布")}
             </Button>
           )}
         </DialogFooter>

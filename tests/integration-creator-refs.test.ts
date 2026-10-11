@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { STANDARD_ACTIONS, STANDARD_PLATFORMS, SHOPIFY_QUERIES, checkStandardActions, type StandardPlatform } from "../shared/ontology/standard-actions.ts";
+import { STANDARD_ACTIONS, STANDARD_PLATFORMS, STANDARD_WRITE_ACTIONS, SHOPIFY_QUERIES, checkStandardActions, hasStandardWriteAction, type StandardPlatform } from "../shared/ontology/standard-actions.ts";
 import { integrationSchema, assertIntegrationRules, applyConstInputs } from "../server/integrations/schema.ts";
 import { parse } from "../server/store";
 
@@ -44,10 +44,10 @@ const declared = (schema: any, pointer: string) =>
     .slice(1)
     .reduce((s: any, key) => (s && s.properties && s.properties[key] ? s.properties[key] : null), schema) !== null;
 
-test("每个标准读动作都写进了对应平台的参考文件与 SKILL.md，SKILL.md 版本至少 1.6（1.6：在本体构建对话里接通后直接回到本体构建；之后的改动只递增，不写死）", () => {
+test("每个标准读动作都写进了对应平台的参考文件与 SKILL.md，SKILL.md 版本至少 1.7（1.6：在本体构建对话里接通后直接回到本体构建；1.7：本体标准写动作；之后的改动只递增，不写死）", () => {
   const skill = read("SKILL.md");
   const version = /version: "(\d+)\.(\d+)"/.exec(skill);
-  assert.ok(version && (Number(version[1]) > 1 || Number(version[2]) >= 6), `SKILL.md 版本至少 1.6：${version?.[0]}`);
+  assert.ok(version && (Number(version[1]) > 1 || Number(version[2]) >= 7), `SKILL.md 版本至少 1.7：${version?.[0]}`);
   for (const a of STANDARD_ACTIONS) {
     assert.ok(read(REF[a.platform]).includes("`" + a.name + "`"), `${REF[a.platform]} 缺 ${a.name}`);
     assert.ok(skill.includes("`" + a.name + "`"), `SKILL.md 缺 ${a.name}`);
@@ -144,4 +144,35 @@ test("checkStandardActions：参考定义全部符合；缺动作、方法 / 路
   assert.deepEqual(checkStandardActions("shopify", shop).mismatched, [{ name: "list_orders", reason: "query" }]);
   assert.deepEqual(checkStandardActions("ga4", [{ ...standardExample("ga4").actions[0], effect: "write" }]).mismatched, [{ name: "run_report", reason: "effect" }]);
   assert.equal(Object.keys(SHOPIFY_QUERIES).length, 5);
+});
+
+test("本体标准写动作（P1 N3）：Meta / Google Ads 的参考文件与 SKILL.md 写齐；示例与 STANDARD_WRITE_ACTIONS 一致（方法、路径、参数、写操作、带预览），并入标准定义后能过结构校验与规则", () => {
+  const skill = read("SKILL.md");
+  for (const p of ["meta", "google_ads"] as const) {
+    const md = read(REF[p]);
+    const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => {
+      try {
+        return JSON.parse(m[1]);
+      } catch {
+        return null;
+      }
+    });
+    const writes = blocks.find((b) => Array.isArray(b) && b.every((a: any) => a?.effect === "write")) as any[];
+    assert.ok(writes, `${REF[p]} 缺本体标准写动作的示例`);
+    const specs = STANDARD_WRITE_ACTIONS.filter((w) => w.platform === p);
+    assert.deepEqual(writes.map((a) => a.name), specs.map((w) => w.name));
+    for (const spec of specs) {
+      const a = writes.find((x) => x.name === spec.name);
+      assert.ok(skill.includes("`" + spec.name + "`"), `SKILL.md 缺 ${spec.name}`);
+      assert.equal(a.method, spec.method, spec.name);
+      assert.equal(a.path, spec.path, spec.name);
+      assert.deepEqual(noDesc(a.input), spec.input, `${spec.name} 的参数 schema 与 STANDARD_WRITE_ACTIONS 不一致`);
+      assert.ok(a.preview, `${spec.name} 要带预览`);
+      assert.equal(a.approval, undefined, `${spec.name} 不能关掉确认`);
+      assert.ok(hasStandardWriteAction(spec, [a]));
+    }
+    const base = standardExample(p);
+    const cfg = parse(integrationSchema, { ...base, actions: [...base.actions, ...writes] }) as any;
+    assert.doesNotThrow(() => assertIntegrationRules(cfg), REF[p]);
+  }
 });

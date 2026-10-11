@@ -5,8 +5,9 @@ import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { t } from "@/lib/i18n";
+import { joinList, t } from "@/lib/i18n";
 import { isMetricReuse, metricKey, type LinkDef, type MetricDef, type OntologyDef } from "../../../../shared/ontology/types.ts";
+import { openOntologyAssistant } from "../api";
 import { BusinessMap } from "../BusinessMap";
 import { DataView } from "../DataView";
 import { metricDataStatus, typeDataStatus, type StatusEnv } from "../dataStatus";
@@ -26,7 +27,8 @@ const defaultView = (data: boolean): View => (data ? "data" : typeof window !== 
 
 /**
  * 关系页签（计划 §F.1）：「业务地图 / 数据视图 / 表」。
- * - 业务地图：对象类型按数据来源分组、跨来源指标单独一区、指向 / 点选指标才画它用到的类型、关系线上写短句、每个节点写数据状态（BusinessMap）；
+ * - 业务地图：按关系排（连通块分层，「一」在上、「多」在下），指标收进类型卡片、点类型在右侧栏看指标与公式，跨类型指标是胶囊；
+ *   来源只作色条与图例；搜索、大图的连通块概览（BusinessMap）；
  * - 数据视图：从一个具体对象出发看关联的对象与关键指标（DataView）；
  * - 表：每条关系一句话 + 怎么连上的，给读屏和窄屏用。
  * 点类型打开类型抽屉，点指标打开指标抽屉，点关系打开关系抽屉。
@@ -133,7 +135,7 @@ export function LinksTab({
         />
         <span className="text-caption text-ink-3">
           {view === "map"
-            ? t("颜色表示数据从哪来，胶囊形的是指标。指向或点选一个指标，看它用到哪些数据；点开看详情。")
+            ? t("按关系排：箭头从「一」指向「多」。点一个类型，看它的指标和公式。")
             : view === "data"
               ? t("从一个具体对象出发，看它连着哪些对象、关键数字是多少。")
               : layer === "scenario"
@@ -144,14 +146,17 @@ export function LinksTab({
       {view === "map" ? (
         <BusinessMap
           label={t("业务地图")}
-          nodes={data.nodes}
-          edges={data.edges}
+          data={data}
           onNode={(id, kind) => {
             if (kind === "metric") return openMetricByName(id.slice("metric:".length));
             const o = nodeType(id);
             if (o) setOpenType(o);
           }}
+          onMetric={openMetricByName}
           onEdge={openLinkById}
+          {...(detail.canEdit
+            ? { onAskLinks: (types: string[]) => void openOntologyAssistant(undefined, t("本体「{name}」（{id}）里的{types}还没有关系，帮我看看它们和谁有关", { name: detail.name, id: layer === "core" ? "core" : detail.id, types: joinList(types) })) }
+            : {})}
         />
       ) : view === "data" ? (
         <DataView detail={detail} core={core} type={dataType} oid={dataOid} onPick={onDataPick} onOpenObject={onOpenObject} />

@@ -34,12 +34,14 @@ import {
   REVIEWERS_MAX,
   buildReviewResultText,
   isReviewableCard,
+  isServerReviewCard,
   reviewHasStars,
   reviewItemsOf,
   reviewResponsesError,
   summarizeReview,
   type ReviewCloseReason,
   type ReviewItem,
+  type ReviewOutcome,
   type ReviewResponseInput,
   type ReviewStatus,
   type ReviewSummary,
@@ -118,8 +120,10 @@ async function emitUpdate(workspaceId: string, reviewId: string): Promise<void> 
  * 钩子出错只记日志，不影响关闭与写回。
  */
 export type ReviewClosedInfo = { id: string; workspaceId: string; sessionId: string; stepId: string; createdBy: string; card: CardDetails; summary: ReviewSummary };
-const closeHooks = new Map<string, (info: ReviewClosedInfo) => Promise<void>>();
-export function registerReviewCloseHook(cardType: string, fn: (info: ReviewClosedInfo) => Promise<void>): void {
+/** 钩子可以返回评审后服务端做了什么（outcome）：写进汇总（写回会话时多一行）、带进 review_closed 通知（data.outcome = 状态） */
+export type ReviewCloseHookResult = { outcome?: ReviewOutcome } | void;
+const closeHooks = new Map<string, (info: ReviewClosedInfo) => Promise<ReviewCloseHookResult>>();
+export function registerReviewCloseHook(cardType: string, fn: (info: ReviewClosedInfo) => Promise<ReviewCloseHookResult>): void {
   closeHooks.set(cardType, fn);
 }
 
@@ -133,19 +137,29 @@ export async function startReview(ctx: Context, input: StartReviewInput, via: "u
 }
 
 /**
- * 不在会话里的卡片发起评审（例如本体页「待处理」清单的本体变更，计划 M2-5）：卡片由服务端生成，stepId 是来源自己的标识
- * （同一个标识同时只有一张进行中的评审单）。没有来源会话：结论不写回会话，只走关闭钩子与通知。
+ * 服务端生成的卡片发起评审：
+ * - 不在会话里（例如本体页「待处理」清单的本体变更，计划 M2-5）：stepId 是来源自己的标识（同一个标识同时只有一张进行中的评审单），
+ *   结论不写回会话，只走关闭钩子与通知；
+ * - 在会话里（session，本体动作的主管评审，计划 P1 N4，via = "server"）：卡片是这次工具调用的结果（stepId = toolCallId），
+ *   结论（含关闭钩子的 outcome）写回这个会话，不接着运行（continueOnClose = false）。
  */
-export async function startCardReview(ctx: Context, input: Omit<StartReviewInput, "sessionId" | "continueOnClose"> & { details: CardDetails }): Promise<ReviewView> {
+export async function startCardReview(
+  ctx: Context,
+  input: Omit<StartReviewInput, "sessionId" | "continueOnClose"> & { details: CardDetails; session?: { id: string; agentId: string } },
+  via: "user" | "server" = "user",
+): Promise<ReviewView> {
   if (ctx.apiKeyId) fail(403, "评审单需要登录 Kumi");
   requireRun(ctx);
-  return createReview(ctx, { ...input, sessionId: "", agentId: "", continueOnClose: false }, "user");
+  const { session, ...rest } = input;
+  return createReview(ctx, { ...rest, sessionId: session?.id ?? "", agentId: session?.agentId ?? "", continueOnClose: false }, via);
 }
 
-async function createReview(ctx: Context, input: StartReviewInput & { agentId: string; details: CardDetails }, via: "user" | "tool"): Promise<ReviewView> {
+async function createReview(ctx: Context, input: StartReviewInput & { agentId: string; details: CardDetails }, via: "user" | "tool" | "server"): Promise<ReviewView> {
   const s = { id: input.sessionId, agentId: input.agentId };
   const details = input.details;
   if (!isReviewableCard(details.card.type)) fail(400, "这类卡片不能发起评审");
+  // 本体动作的评审只能由服务端发起（通过会执行动作）：不能在卡片上、或让模型再发起一次
+  if (isServerReviewCard(details.card.type) && via !== "server") fail(400, "这类卡片不能发起评审");
   const reviewers = input.reviewers ?? [];
   if (!reviewers.length) fail(400, "至少选一位评审人");
   if (reviewers.length > REVIEWERS_MAX) fail(400, "评审人最多 {n} 位", { n: REVIEWERS_MAX });
@@ -249,7 +263,8 @@ export async function submitReviewResponses(ctx: Context, id: string, responses:
   if (!me) fail(403, "你不是这张评审单的评审人");
   if (r.status !== "open") fail(409, "评审已经结束，不能再提交");
   const card = JSON.parse(r.snapshot) as CardDetails;
-  const err = reviewResponsesError(JSON.parse(r.items), responses, { stars: reviewHasStars(card.card) });
+  const decisive = isServerReviewCard(card.card.type);
+  const err = reviewResponsesError(JSON.parse(r.items), responses, { stars: reviewHasStars(card.card), decisive });
   if (err) fail(400, err.key, err.params);
   const t = now();
   await transaction(async () => {
@@ -264,7 +279,8 @@ export async function submitReviewResponses(ctx: Context, id: string, responses:
   await emitUpdate(ctx.workspaceId, id);
   const reviewers = await repo(ReviewReviewers).findBy({ reviewId: id });
   const required = reviewers.filter((x) => x.required);
-  if ((required.length ? required : reviewers).every((x) => x.respondedAt)) await closeReview(systemCtx(ctx.workspaceId), id, "all_responded").catch((e) => {
+  // 要做决定的评审（本体动作）：第一位评审人给出结论就结束；其余：必须评审的人都提交了
+  if (decisive || (required.length ? required : reviewers).every((x) => x.respondedAt)) await closeReview(systemCtx(ctx.workspaceId), id, "all_responded").catch((e) => {
     if (!(e instanceof ApiError && e.status === 409)) throw e;
   });
   return getReview(ctx, id);
@@ -317,12 +333,22 @@ export async function closeReview(ctx: Context, id: string, reason: ReviewCloseR
   const changed = await repo(AssetReviews).update({ id, status: "open" }, { status: "closed", closedAt: t, closedBy: ctx.system ? "system" : ctx.userId, summary: JSON.stringify(summary), updatedAt: t });
   if (!changed.affected) fail(409, "评审已经结束");
   const hook = closeHooks.get(String(r.snapshot ? (JSON.parse(r.snapshot) as CardDetails).card.type : ""));
+  let outcome: ReviewOutcome | undefined;
   if (hook)
-    await hook({ id, workspaceId: r.workspaceId, sessionId: r.sessionId, stepId: r.stepId, createdBy: r.createdBy, card: JSON.parse(r.snapshot) as CardDetails, summary }).catch((e) => log.warn("评审关闭钩子失败", { reviewId: id, err: e }));
+    try {
+      outcome = (await hook({ id, workspaceId: r.workspaceId, sessionId: r.sessionId, stepId: r.stepId, createdBy: r.createdBy, card: JSON.parse(r.snapshot) as CardDetails, summary }))?.outcome;
+    } catch (e) {
+      log.warn("评审关闭钩子失败", { reviewId: id, err: e });
+    }
+  // 钩子说了做了什么：写进汇总（写回会话、评审单、评审结论卡都看得到）
+  if (outcome) {
+    summary.outcome = outcome;
+    await repo(AssetReviews).update({ id }, { summary: JSON.stringify(summary) });
+  }
   const name = (await getAsset(systemCtx(r.workspaceId), id, { withData: false })).name;
   const actor = ctx.system ? "" : ctx.userId;
   for (const u of new Set([r.createdBy, ...reviewers.map((x) => x.userId)]))
-    await notify({ workspaceId: r.workspaceId, userId: u, actorId: actor, kind: "review_closed", assetId: id, data: { name, assetKind: "review", reason } });
+    await notify({ workspaceId: r.workspaceId, userId: u, actorId: actor, kind: "review_closed", assetId: id, data: { name, assetKind: "review", reason, ...(outcome ? { outcome: outcome.status } : {}) } });
   await audit(ctx.system ? { ...ctx, userId: "system" } : ctx, "review.close", id, { reviewId: id, sessionId: r.sessionId, reason, responded: summary.responded, total: summary.total });
   await deliverReviewResult(r.workspaceId, id);
   await emitUpdate(r.workspaceId, id);

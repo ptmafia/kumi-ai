@@ -2,7 +2,7 @@
  * 本体接口（/api/ontology，server/ontology/routes.ts）。ref 是本体资产 id 或别名 core。
  */
 import { toast } from "sonner";
-import { api, del, patch, post, workspaceId } from "@/api";
+import { api, del, patch, post, put, workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { saveDraft as saveInputDraft } from "@/features/conversation/drafts";
 import { assistantLanding, refreshAgentList } from "@/features/connections/integrations/assistantEntry";
@@ -10,6 +10,8 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
 import type { ChangeOp } from "../../../shared/ontology/types.ts";
+import type { CompareView } from "../../../shared/ontology/compare.ts";
+import type { RuleRunView, RulesOverview } from "../../../shared/ontology/rules.ts";
 import type { ConstraintViolations, LiveResult, MetricResult, ObjectRow, ObjectViolation, OntologyDetail, OntologyOverview, PublishCheck, RelatedGroup, VersionEntry } from "./types";
 
 const enc = encodeURIComponent;
@@ -48,8 +50,9 @@ export const errorCode = (e: unknown) => (e as ApiError | undefined)?.code;
 export type TryInput = { ontology?: string; period: string | { from: string; to: string }; groupBy?: string[]; grain?: string; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; draft?: boolean };
 export const tryMetric = (name: string, b: TryInput) => post<MetricResult>(`/ontology/metrics/${enc(name)}/try`, b, { timeoutMs: 70_000 });
 
-export const liveQuery = (type: string, o: { where?: Record<string, unknown>; from?: string; to?: string; q?: string; limit?: number } = {}) => {
+export const liveQuery = (type: string, o: { where?: Record<string, unknown>; from?: string; to?: string; q?: string; limit?: number; segment?: string } = {}) => {
   const p = new URLSearchParams();
+  if (o.segment) p.set("segment", o.segment);
   if (o.where && Object.keys(o.where).length) p.set("where", JSON.stringify(o.where));
   if (o.from && o.to) {
     p.set("from", o.from);
@@ -61,8 +64,9 @@ export const liveQuery = (type: string, o: { where?: Record<string, unknown>; fr
   return api<LiveResult>(`/ontology/live/${enc(type)}${qs ? `?${qs}` : ""}`, { timeoutMs: 70_000 });
 };
 
-const objectQuery = (o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null }) => {
+const objectQuery = (o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null; segment?: string }) => {
   const p = new URLSearchParams();
+  if (o.segment) p.set("segment", o.segment);
   if (o.where && Object.keys(o.where).length) p.set("where", JSON.stringify(o.where));
   if (o.sort) p.set("sort", o.sort);
   if (o.cursor) p.set("cursor", o.cursor);
@@ -71,15 +75,21 @@ const objectQuery = (o: { where?: Record<string, unknown>; sort?: string; cursor
   const qs = p.toString();
   return qs ? `?${qs}` : "";
 };
-export const queryObjects = (type: string, o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null }) =>
+export const queryObjects = (type: string, o: { where?: Record<string, unknown>; sort?: string; cursor?: string | null; limit?: number; scenario?: string | null; segment?: string }) =>
   api<{ rows: ObjectRow[]; nextCursor: string | null }>(`/ontology/objects/${enc(type)}${objectQuery(o)}`);
-export const objectsCsvPath = (type: string, o: { where?: Record<string, unknown>; sort?: string; scenario?: string | null }) => `/ontology/objects/${enc(type)}/export.csv${objectQuery(o)}`;
+export const objectsCsvPath = (type: string, o: { where?: Record<string, unknown>; sort?: string; scenario?: string | null; segment?: string }) => `/ontology/objects/${enc(type)}/export.csv${objectQuery(o)}`;
 export const getObject = (type: string, oid: string, scenario?: string | null) => api<ObjectRow>(`/ontology/objects/${enc(type)}/${enc(oid)}${scenario ? `?scenario=${enc(scenario)}` : ""}`);
 export const createObject = (type: string, value: Record<string, unknown>, scenario?: string | null) =>
   post<{ object: ObjectRow; warnings: { message: string; params?: Record<string, string | number> }[] }>(`/ontology/objects/${enc(type)}`, { value, ...(scenario ? { scenario } : {}) });
 export const patchObject = (type: string, oid: string, value: Record<string, unknown>, expectedVersion?: number, scenario?: string | null) =>
   patch<{ object: ObjectRow; warnings: { message: string; params?: Record<string, string | number> }[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}`, { value, ...(expectedVersion ? { expectedVersion } : {}), ...(scenario ? { scenario } : {}) });
 export const deleteObject = (type: string, oid: string) => del(`/ontology/objects/${enc(type)}/${enc(oid)}`);
+/** 分群现在命中几个（P1 N1；按查看的人缓存 5 分钟）。ontology 是本体 id 或 core */
+export const segmentCount = (ontology: string, name: string) =>
+  post<{ segment: { name: string; title: string; v: number }; count: number; truncated: boolean; sample: { oid: string; title: string }[] }>(`/ontology/${enc(ontology)}/segments/${enc(name)}/count`, {}, { timeoutMs: 70_000 });
+/** 改负责人（P1 N2）：userId = null 去掉手动指定，回到按规则 / 跟着所属对象算 */
+export const setObjectOwner = (type: string, oid: string, userId: string | null) =>
+  put<{ userId: string | null; via: "manual" | "property" | "from" | "rule" | null; name: string | null; left: boolean }>(`/ontology/objects/${enc(oid)}/owner`, { type, userId }, { timeoutMs: 70_000 });
 export const objectVersions = (type: string, oid: string) => api<{ versions: { version: number; diff: unknown; by: string; at: number }[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/versions`);
 export const objectRelated = (type: string, oid: string) => api<{ groups: RelatedGroup[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/related`, { timeoutMs: 70_000 });
 export const objectViolations = (type: string, oid: string) => api<{ violations: ObjectViolation[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}/violations`);
@@ -116,4 +126,26 @@ export async function openOntologyAssistant(refresh: () => Promise<void> | void 
   } catch (e) {
     toast.error(t("没能打开本体构建助手：{error}", { error: (e as Error).message }));
   }
+}
+
+// ── 改前改后（P1 E2，server/ontology/compare.ts） ──
+/** 当前的比较（评审卡、发布对话框） */
+export const loadCompare = (ref: string) => api<CompareView>(`/ontology/${enc(ref)}/compare`);
+/** 现在开始比较（发布对话框发现结果过期时） */
+export const startCompare = (ref: string) => post<CompareView>(`/ontology/${enc(ref)}/compare`, {});
+
+// ── 自动规则（P1 N7，server/ontology/rule-routes.ts）：抽屉、开关、静默、改数字、关注 / 不再提醒我、删除、复制、接管、续期、运行记录 ──
+// 建规则只从对话来（create_rule 确认卡），这里没有「新建」。
+export const loadRules = (ref: string) => api<RulesOverview>(`/ontology/${enc(ref)}/rules`);
+export const loadRuleRuns = (ruleId: string) => api<{ runs: RuleRunView[] }>(`/ontology/rules/${enc(ruleId)}/runs`);
+export type RulePatch = { status?: "active" | "paused"; snooze?: { days: number; self?: boolean }; numbers?: Record<string, number | string>; follow?: boolean; mute?: boolean };
+export const patchRule = (ruleId: string, b: RulePatch) => patch<{ id: string; status: string; snoozedUntil: number | null }>(`/ontology/rules/${enc(ruleId)}`, b);
+export const deleteRule = (ruleId: string) => del(`/ontology/rules/${enc(ruleId)}`);
+export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew") => post<{ id: string; status: string }>(`/ontology/rules/${enc(ruleId)}/${cmd}`, {});
+/** 「在会话里修改」：打开绑定的 Agent，输入框预填「修改自动规则『…』：」 */
+export const ruleEditPrompt = (title: string) => t("修改自动规则「{title}」：", { title });
+export function openRuleEditor(agentId: string, title: string): void {
+  const landing = assistantLanding(workspaceId, agentId, ruleEditPrompt(title));
+  if (landing.draft) saveInputDraft(landing.draft.key, landing.draft.text);
+  go(landing.route);
 }

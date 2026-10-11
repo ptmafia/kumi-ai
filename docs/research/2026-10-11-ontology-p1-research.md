@@ -135,3 +135,17 @@
 - 不做 Amplitude 式的「零配置自动告警」：营销团队的指标太多，没人订阅的告警等于噪音，营销起步模板里只给 3 条推荐规则，由人一句话打开。
 - 不做 Madgicx 式的 24 种动作 × 300 个指标的大表单：Kumi 的动作来自本体定义，指标来自本体口径，表单留给 Agent 去填。
 - 不做 Meta 那种「连续每 30 分钟检查」：实时查询会调平台接口、受限额约束，默认每天检查一次，只有预算消耗类可以每小时检查。
+
+## 3. 核实记录（2026-10-11，N3 标准写动作）
+
+本体集成动作用到的四个标准写动作按官方文档核对，结论写进 integration-creator 的 references（`server/engine/builtin-skills/integration-creator/references/meta.md`、`google.md`「本体标准写动作」一节）与 `shared/ontology/standard-actions.ts` 的 `STANDARD_WRITE_ACTIONS`：
+
+| 项 | 结论 | 出处 |
+|---|---|---|
+| Meta 改广告系列 | `POST /{campaign_id}`；`status` 取值 `ACTIVE` / `PAUSED` / `DELETED` / `ARCHIVED`（标准动作只用前两个）；`daily_budget` 是 int64、账户币种的最小单位，系列下的广告组共用；返回 `{ success: bool }`；改广告要 `ads_management` | https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/ ；https://developers.facebook.com/docs/permissions |
+| Meta 最小货币单位 | 多数币种 ×100，日元、韩元等无小数币种 ×1（与 P0 映射包同一张表，代码里是 `ZERO_DECIMAL_CURRENCIES`） | https://developers.facebook.com/docs/marketing-api/currencies |
+| Google Ads mutate | 改一个资源：`POST /v{N}/customers/{customer_id}/<资源复数>:mutate`，请求体 `operations[]`，每项 `update`（带 `resourceName`）+ `updateMask`（逗号分隔的字段名）；可选 `partialFailure`、`validateOnly`、`responseContentType` | https://developers.google.com/google-ads/api/rest/common/mutate |
+| Google Ads 预算 | 预算是独立资源 `customers/{id}/campaignBudgets/{budget_id}`，金额字段 `amountMicros`（int64，JSON 里是字符串）；改金额走 `campaignBudgets:mutate`；平均日预算默认可共享（`explicitly_shared`），改共享预算会影响用它的所有系列 | https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets ；https://developers.google.com/google-ads/api/reference/rpc/v21/MutateCampaignBudgetsRequest |
+| Google Ads 授权 | 读写同一个 scope `https://www.googleapis.com/auth/adwords` | 同上一节 M2-1 核实记录 |
+
+**未逐字核对**：Google Ads 的 `updateMask` 用驼峰（`amountMicros`）还是蛇形（`amount_micros`）——REST 参考页本次抓取只拿到导航；按 Google API 的 JSON 约定（FieldMask 在 JSON 里写驼峰）用 `amountMicros`，官方示例 `name,status` 两种写法相同。Meta 预算修改的频率上限（同一对象每小时可改的次数）只在第三方文章里见到，未写进约定；本体从不自动重试，命中限制时按平台错误如实告诉用户。

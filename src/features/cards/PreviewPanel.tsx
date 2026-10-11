@@ -1,7 +1,7 @@
 import { useMemo, useState, type ComponentType } from "react";
-import { AlertTriangle, CircleSlash, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CircleSlash, Plug, ShieldAlert } from "lucide-react";
 import type { CardActionState } from "../../../shared/card-action";
-import type { OntologyActionPreviewData, PreviewComponent, PreviewView } from "../../../shared/cards/types";
+import type { OntologyActionPreviewData, OntologyActionWarning, PreviewComponent, PreviewView } from "../../../shared/cards/types";
 import { ReviewPreview } from "../reviews/ReviewPreview";
 import { previewCard } from "../../../shared/cards/preview";
 import { getPointer, setPointer } from "../../../shared/cards/values";
@@ -11,10 +11,14 @@ import { formatDateText, formatNumber } from "./format";
 import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
+import { interpolate } from "../../../shared/i18n/index.ts";
+import { integrationActionSentence, preconditionSentence, type PropLite } from "../../../shared/ontology/action-readable.ts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ImportApprovalNotes, type ImportApprovalData } from "@/features/ontology/ImportApprovalNotes";
 import { OntologyChangesView } from "./bodies/OntologyChanges";
+import { OntologyRuleView } from "./bodies/OntologyRule";
+import type { RulePreviewData } from "../../../shared/ontology/rules";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -46,7 +50,11 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   if (p.preview.component === "review") return <ReviewPreview {...p} />;
   // 发布应用（publish_app）：预览只用来写确认卡上的摘要（新建 / 更新已有应用），没有单独的面板
   if (p.preview.component === "app_publish" || p.preview.component === "integration_save") return null;
+  // 给 Agent 打开本体动作（enable_ontology_action）：确认卡只有一句话（approvalSummary），没有面板
+  if (p.preview.component === "ontology_enable_action") return null;
   // 本体变更清单（save_ontology / propose_ontology_changes）：逐条勾选，修改时名称与业务说明可改
+  // 自动规则（create_rule / update_rule / pause_rule，P1 N7）：一句话、试跑、现在符合的；修改时阈值、检查时间、收件人、请 Agent 分析可改
+  if (p.preview.component === "ontology_rule") return <OntologyRuleView data={p.preview.data as unknown as RulePreviewData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
@@ -177,11 +185,40 @@ export function choicesAt(schema: unknown, ptr: string): { value: string; title:
 }
 
 /** 本体动作的确认卡：要关联 / 解除的对象、违反的提醒类约束、必须确认的原因（动作名、对象在确认卡标题里） */
+/** 确认卡上的一条提醒：约束的说明是本体作者写的，原样插值；Kumi 自己的提醒按界面语言翻译（旧数据是拼好的文字） */
+export function actionWarningText(w: OntologyActionWarning | string): string {
+  if (typeof w === "string") return w;
+  return w.author ? interpolate(w.message, w.params) : t(w.message, w.params);
+}
+
 function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
   const names = (list: { oid: string; title: string }[]) => joinList(list.map((x) => `「${x.title}」`));
   const link = a.link?.title ?? "";
+  const lang = locale();
+  const conditions = (a.preconditions ?? []).map((c) => preconditionSentence(c, (a.props ?? []) as PropLite[], lang)).filter((x): x is string => !!x);
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
+      {/* 集成动作（P1 N3）：会改哪个平台，经哪个集成；前置条件写成句子 */}
+      {a.integration && (
+        <p className="m-0 flex items-start gap-1.5 text-ui break-words text-ink-2" data-ontology-action-integration={a.integration.platform}>
+          <Plug aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+          <span>
+            {integrationActionSentence([a.integration.standard], lang)}
+            {t("（经集成「{name}」）", { name: a.integration.name })}
+          </span>
+        </p>
+      )}
+      {conditions.map((c) => (
+        <p key={c} className="m-0 text-caption break-words text-ink-3" data-ontology-action-precondition>
+          {c}
+        </p>
+      ))}
+      {a.selfReview && (
+        <p className="m-0 flex items-start gap-1.5 text-caption break-words text-warn-fg" data-ontology-action-self-review>
+          <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {t("没有别的评审人，改为请你确认：{note}", { note: a.selfReview })}
+        </p>
+      )}
       {a.forcedNote && (
         <p className="m-0 flex items-start gap-1.5 text-caption break-words text-warn-fg">
           <ShieldAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -201,10 +238,10 @@ function OntologyActionNotes({ a }: { a: OntologyActionPreviewData }) {
       {a.op === "delete" && a.object && <p className="m-0 text-ui break-words text-ink-2">{t("删除{type}「{title}」，它的关系一起解除", { type: a.typeTitle, title: a.object.title })}</p>}
       {a.warnings.length > 0 && (
         <ul aria-label={t("违反的提醒类约束")} className="m-0 flex list-none flex-col gap-0.5 p-0">
-          {a.warnings.map((w) => (
-            <li key={w} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
+          {a.warnings.map((w, i) => (
+            <li key={i} className="flex items-start gap-1.5 text-caption break-words text-warn-fg">
               <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              {t("提醒：{message}", { message: w })}
+              {t("提醒：{message}", { message: actionWarningText(w) })}
             </li>
           ))}
         </ul>

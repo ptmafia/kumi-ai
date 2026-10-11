@@ -309,7 +309,7 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
   const g2 = seen.c_grow2;
   assert.equal(g2.type.kind, "event");
   assert.equal(g2.type.timeProperty, "publish_date");
-  assert.deepEqual(g2.type.primaryKey, ["influencer", "campaign"]);
+  assert.deepEqual(g2.type.primaryKey, ["influencer", "campaign", "publish_date"]);
   assert.equal(g2.links.length, 1);
   assert.equal(g2.links[0].to, "influencer");
   assert.equal(g2.links[0].proposed, true);

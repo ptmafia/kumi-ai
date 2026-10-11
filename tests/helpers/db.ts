@@ -222,6 +222,13 @@ const TABLE_ENTITY = {
   billing_invoices: "BillingInvoices",
   trial_claims: "TrialClaims",
   billing_catalog: "BillingCatalog",
+  scheduled_jobs: "ScheduledJobs",
+  onto_owners: "OntoOwners",
+  onto_rules: "OntoRules",
+  onto_rule_states: "OntoRuleStates",
+  onto_rule_runs: "OntoRuleRuns",
+  onto_gaps: "OntoGaps",
+  onto_aliases: "OntoAliases",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

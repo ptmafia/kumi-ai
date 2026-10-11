@@ -11,7 +11,19 @@ import { msg } from "./i18n/index.ts";
  * 选项。选择题扩展（计划 M2-6，设计 §3.5）：description 是选项下方的一行说明（放用他们自己的数据算出的数字，≤ 300 字）；
  * x-kumi-recommended 标推荐项（单选最多一个，且必须同时是 default；多选的推荐项就是 default 那一组）。
  */
-export type FormOption = { const: string; title?: string; description?: string; "x-kumi-image"?: string; "x-kumi-recommended"?: true };
+export type FormOption = {
+  const: string;
+  title?: string;
+  description?: string;
+  "x-kumi-image"?: string;
+  "x-kumi-recommended"?: true;
+  /** 「自己填」：选中后出一个输入框，回答的值是用户填的文字（真实模型走查 10：场景名只能从给的几个里选） */
+  "x-kumi-other"?: true;
+};
+/** 「自己填」的文字最多几个字 */
+export const OTHER_MAX = 100;
+/** 单选里「自己填」的那个选项 */
+export const otherOptionOf = (opts: FormOption[] | null | undefined): FormOption | undefined => opts?.find((o) => o["x-kumi-other"] === true);
 type Common = { title?: string; description?: string };
 export type StringField = Common & {
   type: "string";
@@ -25,6 +37,8 @@ export type StringField = Common & {
   "x-kumi-widget"?: "textarea" | "choice";
   /** 推荐理由（「和你上传的周报一致」），显示在推荐项旁边 */
   "x-kumi-reason"?: string;
+  /** 本体构建的题目种类（见 DECISION_KINDS）：只有口径题要求选项带数字 */
+  "x-kumi-kind"?: DecisionKind;
 };
 export type NumberField = Common & {
   type: "number" | "integer";
@@ -45,6 +59,7 @@ export type ArrayField = Common & {
   maxItems?: number;
   uniqueItems?: boolean;
   "x-kumi-reason"?: string;
+  "x-kumi-kind"?: DecisionKind;
 };
 export type FormField = StringField | NumberField | BooleanField | ArrayField;
 export type FormSchema = {
@@ -58,7 +73,17 @@ export type FormSchema = {
   "x-kumi-accept-recommended"?: true;
   /** 本体构建的第几步（1–11，设计 §3.4）：第 1 步定范围的问题可以没有数字、可以有一个可选的开放题 */
   "x-kumi-step"?: number;
+  /** 整张表单的题目种类（每题可以自己再写 x-kumi-kind 覆盖） */
+  "x-kumi-kind"?: DecisionKind;
 };
+
+/**
+ * 本体构建提问的题目种类（真实模型走查 10 严重 2：结构题、处理方式题被「没有数字依据」「数据还没导入」两条规则来回退回）：
+ * metric 口径题（决定指标怎么算，选项要带用他们自己数据算出的数字）；structure 结构题（金额怎么存、用什么区分每一条）；
+ * handling 处理方式题（手机号导不进去怎么办）；scope 范围题（放进哪个场景、先做哪块业务）。
+ */
+export const DECISION_KINDS = ["metric", "structure", "handling", "scope"] as const;
+export type DecisionKind = (typeof DECISION_KINDS)[number];
 
 /** 表单里的值：数字字段在输入过程中可以是文字（"1."），提交时由 coerceFormValues 转成数字 */
 export type FormValue = string | number | boolean | string[] | undefined;
@@ -78,14 +103,17 @@ export const PENDING_KEY = "x-kumi-pending";
 
 const COMMON_KEYS = ["type", "title", "description", "default"];
 const KEYS: Record<FormField["type"], string[]> = {
-  string: [...COMMON_KEYS, "minLength", "maxLength", "pattern", "format", "enum", "oneOf", "x-kumi-widget", "x-kumi-reason"],
+  string: [...COMMON_KEYS, "minLength", "maxLength", "pattern", "format", "enum", "oneOf", "x-kumi-widget", "x-kumi-reason", "x-kumi-kind"],
   number: [...COMMON_KEYS, "minimum", "maximum", "multipleOf", "x-kumi-unit", "x-kumi-widget"],
   integer: [...COMMON_KEYS, "minimum", "maximum", "multipleOf", "x-kumi-unit", "x-kumi-widget"],
   boolean: COMMON_KEYS,
-  array: [...COMMON_KEYS, "items", "minItems", "maxItems", "uniqueItems", "x-kumi-reason"],
+  array: [...COMMON_KEYS, "items", "minItems", "maxItems", "uniqueItems", "x-kumi-reason", "x-kumi-kind"],
 };
-const TOP_KEYS = ["type", "title", "description", "properties", "required", "x-kumi-order", "x-kumi-accept-recommended", "x-kumi-step", "$schema"];
-const OPTION_KEYS = ["const", "title", "description", "x-kumi-image", "x-kumi-recommended"];
+const TOP_KEYS = ["type", "title", "description", "properties", "required", "x-kumi-order", "x-kumi-accept-recommended", "x-kumi-step", "x-kumi-kind", "$schema"];
+const kindProblem = (v: unknown, at: string) =>
+  // i18n-ignore：给模型看的修改说明
+  v !== undefined && !DECISION_KINDS.includes(v as DecisionKind) ? `${at}的「x-kumi-kind」只能是 ${DECISION_KINDS.map((k) => JSON.stringify(k)).join("、")}（口径题 / 结构题 / 处理方式题 / 范围题）；收到 ${shown(v)}` : null;
+const OPTION_KEYS = ["const", "title", "description", "x-kumi-image", "x-kumi-recommended", "x-kumi-other"];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -128,6 +156,7 @@ function optionsProblem(v: unknown, where: string): string | null {
     if (o.description !== undefined && !str(o.description, OPTION_DESCRIPTION_MAX))
       return `${at}的「description」要是不超过 ${OPTION_DESCRIPTION_MAX} 字的文字${typeof o.description === "string" ? `（现在 ${o.description.length} 字）` : `；收到 ${shown(o.description)}`}`;
     if (o["x-kumi-recommended"] !== undefined && o["x-kumi-recommended"] !== true) return `${at}的「x-kumi-recommended」只能写 true（标推荐项）或者不写；收到 ${shown(o["x-kumi-recommended"])}`;
+    if (o["x-kumi-other"] !== undefined && o["x-kumi-other"] !== true) return `${at}的「x-kumi-other」只能写 true（「自己填」，选中后让用户填文字）或者不写；收到 ${shown(o["x-kumi-other"])}`;
     const extra = Object.keys(o).filter((k) => !OPTION_KEYS.includes(k));
     if (extra.length) return `${at}有不认识的键「${extra.join("」「")}」：选项只能有 ${OPTION_KEYS.join("、")}（选项的值写在 const，显示名写在 title）`;
   }
@@ -244,6 +273,8 @@ export function normalizeFormSchema(input: unknown): { ok: true; schema: FormSch
   if (entries.length > FORM_MAX_FIELDS) return fail(msg("表单最多 {n} 个字段"), { n: FORM_MAX_FIELDS }, `现在 ${entries.length} 个字段：只留会明显改变结果的，最多 ${FORM_MAX_FIELDS} 个。`);
   const step = raw["x-kumi-step"];
   if (step !== undefined && (typeof step !== "number" || !Number.isInteger(step) || step < 1 || step > 11)) return fail(msg("表单的步骤要是 1–11 的整数"), undefined, `「x-kumi-step」要是 1–11 的整数；收到 ${shown(step)}。`);
+  const topKind = kindProblem(raw["x-kumi-kind"], "表单");
+  if (topKind) return fail(msg("表单不支持「{key}」"), { key: "x-kumi-kind" }, `${topKind}。`);
   if (raw["x-kumi-accept-recommended"] !== undefined && raw["x-kumi-accept-recommended"] !== true) return fail(msg("表单不支持「{key}」"), { key: "x-kumi-accept-recommended" }, `「x-kumi-accept-recommended」只能写 true 或者不写；收到 ${shown(raw["x-kumi-accept-recommended"])}。`);
   const properties: Record<string, FormField> = {};
   for (const [key, f] of entries) {
@@ -256,6 +287,8 @@ export function normalizeFormSchema(input: unknown): { ok: true; schema: FormSch
     if (f.title !== undefined && !str(f.title, 200)) return fail(msg("字段「{key}」的标题或说明太长"), { key }, `${at}的 title 要是不超过 200 字的文字。`);
     if (f.description !== undefined && !str(f.description, 1000)) return fail(msg("字段「{key}」的标题或说明太长"), { key }, `${at}的 description 要是不超过 1000 字的文字。`);
     if (f["x-kumi-reason"] !== undefined && !str(f["x-kumi-reason"], REASON_MAX)) return fail(msg("字段「{key}」的推荐理由太长（最多 {n} 个字）"), { key, n: REASON_MAX }, `${at}的「x-kumi-reason」要是不超过 ${REASON_MAX} 字的文字。`);
+    const fieldKind = kindProblem(f["x-kumi-kind"], at);
+    if (fieldKind) return fail(msg("字段「{key}」不支持「{kw}」"), { key, kw: "x-kumi-kind" }, `${fieldKind}。`);
     if (type === "string") {
       const p = enumProblem(f.enum, `${at}的 enum`) ?? optionsProblem(f.oneOf, `${at}的 oneOf`);
       if (p) return fail(msg("字段「{key}」的选项不对"), { key }, `${p}。正确的单选题示例：${FORM_EXAMPLE_CHOICE}`);
@@ -306,6 +339,7 @@ export function normalizeFormSchema(input: unknown): { ok: true; schema: FormSch
       ...(order.length ? { "x-kumi-order": order } : {}),
       ...(raw["x-kumi-accept-recommended"] === true ? { "x-kumi-accept-recommended": true as const } : {}),
       ...(typeof step === "number" ? { "x-kumi-step": step } : {}),
+      ...(raw["x-kumi-kind"] !== undefined ? { "x-kumi-kind": raw["x-kumi-kind"] as DecisionKind } : {}),
     },
   };
 }
@@ -329,6 +363,7 @@ export function fixFormSchema(input: unknown): FormSchema | null {
     if (o.description !== undefined) out.description = cut(String(o.description), OPTION_DESCRIPTION_MAX);
     if (typeof o["x-kumi-image"] === "string") out["x-kumi-image"] = o["x-kumi-image"];
     if (o["x-kumi-recommended"] === true || o["x-kumi-recommended"] === "true") out["x-kumi-recommended"] = true;
+    if (o["x-kumi-other"] === true || o["x-kumi-other"] === "true") out["x-kumi-other"] = true;
     return out;
   };
   const fixOptions = (v: unknown) => {
@@ -352,6 +387,7 @@ export function fixFormSchema(input: unknown): FormSchema | null {
     if (f.title !== undefined) f.title = cut(String(f.title), 200);
     if (f.description !== undefined) f.description = cut(String(f.description), 1000);
     if (f["x-kumi-reason"] !== undefined) f["x-kumi-reason"] = cut(String(f["x-kumi-reason"]), REASON_MAX);
+    if (f["x-kumi-kind"] !== undefined && !DECISION_KINDS.includes(f["x-kumi-kind"] as DecisionKind)) delete f["x-kumi-kind"];
     if (type === "string") {
       if (f.enum !== undefined) f.enum = fixEnum(f.enum);
       if (f.oneOf !== undefined) f.oneOf = fixOptions(f.oneOf);
@@ -396,6 +432,7 @@ export function fixFormSchema(input: unknown): FormSchema | null {
   }
   const out: Record<string, unknown> = { type: "object", properties };
   for (const k of ["title", "description", "required", "x-kumi-order", "x-kumi-step"]) if (input[k] !== undefined) out[k] = input[k];
+  if (DECISION_KINDS.includes(input["x-kumi-kind"] as DecisionKind)) out["x-kumi-kind"] = input["x-kumi-kind"];
   if (input["x-kumi-accept-recommended"] === true) out["x-kumi-accept-recommended"] = true;
   const r = normalizeFormSchema(out);
   return r.ok ? r.schema : null;
@@ -533,7 +570,10 @@ export function validateFormValues(schema: FormSchema, values: FormValues): Reco
     const text = typeof v === "string" ? v : String(v);
     const opts = optionsOf(sf);
     if (opts) {
-      if (!opts.some((o) => o.const === text)) set(msg("请从选项里选"));
+      const other = otherOptionOf(opts);
+      // 「自己填」：选了它却没填文字要提示；填了的文字就是回答
+      if (other && text === other.const) set(msg("请填写{label}"), { label: other.title || other.const });
+      else if (!opts.some((o) => o.const === text) && !(other && text.trim() && Array.from(text.trim()).length <= OTHER_MAX)) set(msg("请从选项里选"));
       continue;
     }
     const len = Array.from(text.trim()).length;

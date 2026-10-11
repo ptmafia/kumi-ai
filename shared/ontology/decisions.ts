@@ -18,7 +18,7 @@
  *
  * 文案是给模型看的（中文，模型按用户语言重写给用户），不进界面。纯函数，前后端共用。
  */
-import { fillMissingTypes, fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type FormField, type FormSchema } from "../schema-form.ts";
+import { DECISION_KINDS, fillMissingTypes, fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type DecisionKind, type FormField, type FormSchema } from "../schema-form.ts";
 import { translate } from "../i18n/index.ts";
 
 export const DECISION_MAX_FIELDS = 10;
@@ -51,7 +51,7 @@ export function isTimezoneOrCurrencyField(key: string, f: { title?: unknown }, c
  */
 // i18n-ignore：用来匹配的词表，不是界面文案
 const COMBO_OPTION = /(两个都|兩個都|都要|都不要|都不用|都不算|以上都|全都|全部都要|其他|其它|暂不|暫不|先不|不需要|不设|不設|^\s*(不用|不要|否)|both|neither|all of the above|none of|\bother\b|どちらも|両方|すべて|その他)/i;
-export const isComboOption = (o: { title?: string; const?: string }): boolean => COMBO_OPTION.test(String(o.title ?? "")) || COMBO_OPTION.test(String(o.const ?? ""));
+export const isComboOption = (o: { title?: string; const?: string; "x-kumi-other"?: true }): boolean => o["x-kumi-other"] === true || COMBO_OPTION.test(String(o.title ?? "")) || COMBO_OPTION.test(String(o.const ?? ""));
 /** 第一个出现的建模术语（没有时 null）；基准问题的题目也用它检查 */
 export const jargonIn = (texts: (string | undefined)[]): string | null => {
   for (const t of texts) {
@@ -62,6 +62,31 @@ export const jargonIn = (texts: (string | undefined)[]): string | null => {
     }
   }
   return null;
+};
+
+/**
+ * 口径题的字眼（按题目、说明认）：决定指标怎么算——「按哪种口径算」「分母用什么」「算不算进」。
+ * 认不出时不归类，按最宽松的规则处理（真实模型走查 10 严重 2：结构题、处理方式题被要求数字，补上数字又因「数据还没导入」被退回）。
+ */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const METRIC_WORDS = /(口径|(按|怎么|如何|怎样|用)[^，。？?\n]{0,16}算|分母|分子|算不算|算进|计入|不计|统计方式|计算方式|(how|which way)[^?]{0,30}(calculat|count|measur)|denominator|numerator|計算方法|どう計算|分母)/i;
+
+/** 一题的种类：题上写的 x-kumi-kind → 表单上的 → 第 1 步是范围题 → 按题目内容认口径题；都认不出返回 undefined（按最宽松的规则） */
+export function decisionKindOf(form: FormSchema, key: string): DecisionKind | undefined {
+  const f = form.properties[key] as FormField & { "x-kumi-kind"?: DecisionKind };
+  const own = f?.["x-kumi-kind"];
+  if (own && DECISION_KINDS.includes(own)) return own;
+  const top = form["x-kumi-kind"];
+  if (top && DECISION_KINDS.includes(top)) return top;
+  if (form["x-kumi-step"] === 1) return "scope";
+  if (!f) return undefined;
+  return METRIC_WORDS.test(`${f.title ?? ""} ${f.description ?? ""}`) ? "metric" : undefined;
+}
+
+/** 只有标识、没有给人看的文字的选项（q1、cost_total）：用户看不懂（真实模型走查 10 严重 6、一般） */
+const bareIdentifier = (o: { const: string; title?: string }) => {
+  const shown = (o.title ?? o.const).trim();
+  return shown === String(o.const).trim() && /^[a-z][a-z0-9]*([_-][a-z0-9]+)+$|^[a-z]+\d+$/.test(shown);
 };
 
 const optionsOfField = (f: FormField) => (f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null);
@@ -123,17 +148,28 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
     // 多选是勾选清单（保留哪些基准问题、在用哪些平台）：每项是事实，推荐理由、选项说明都可以不写（真实模型走查 9）
     if (!reason && !multi) out.push({ field: key, problem: `${label}没写推荐理由`, fix: `在这题上（和 title、oneOf 同一层）加 "x-kumi-reason": "一句为什么推荐"，例如「和你上传的周报一致」「和 Shopify 后台的净销售额一致」；最多 ${REASON_MAX} 字` });
     const selfExplained = multi || (scope && isTimezoneOrCurrencyField(key, f, opts.map((o) => o.const)));
+    // 只有口径题要求选项带数字；结构题、处理方式题、范围题、认不出种类的都不要求（严重 2）
+    const kind = decisionKindOf(form, key);
+    const needsNumber = kind === "metric" && !scope && !multi;
+    const bare = opts.filter(bareIdentifier);
+    if (bare.length)
+      out.push({
+        field: key,
+        problem: `${label}的选项「${bare.slice(0, 3).map((o) => o.const).join("」「")}」只有标识，用户看不懂`,
+        fix: `每个选项写成 { "const": 标识, "title": 给人看的话 }：基准问题的 title 写题目原话（例如「上个月各渠道的每千次阅读成本」），指标写指标的中文名（例如「转化成本」）`,
+      });
     for (const o of opts) {
       const name = o.title ?? o.const;
       if (!o.description?.trim()) {
         if (!selfExplained && !isComboOption(o)) out.push({ field: key, problem: `${label}的选项「${name}」没写依据`, fix: `在这个选项里加 "description": "这个选项意味着什么、用他们自己的数据算出来是多少"` });
-      } else if (!scope && !multi && !isComboOption(o) && !hasDigit(o.description))
+      } else if (needsNumber && !isComboOption(o) && !hasDigit(o.description))
         out.push({
           field: key,
           problem: `${label}的选项「${name}」没有数字依据`,
           fix:
-            `在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」` +
-            (step === undefined ? `；如果这是第 1 步定范围，在表单顶层加 "x-kumi-step": 1，定范围的题不要求数字` : ""),
+            `这是口径题（决定指标怎么算）：在这个选项的 description 里写上用他们自己的数据算出的数字（preview_metric 的结果），例如「上个月 ¥1,102,000」「近 30 天 412 单」。` +
+            `如果这题不是口径题——是结构题（金额怎么存、用什么区分每一条）、处理方式题（某列导不进去怎么办）或范围题——在这题上写 "x-kumi-kind": "structure" / "handling" / "scope"，就不要求数字` +
+            (step === undefined ? `；第 1 步定范围的题在表单顶层加 "x-kumi-step": 1` : ""),
         });
     }
     const j = jargonIn([f.title, f.description, reason, ...opts.flatMap((o) => [o.title, o.description])]);
@@ -177,6 +213,30 @@ const rawOptions = (f: Obj): Obj[] | null => {
   if (Array.isArray(holder.oneOf)) return holder.oneOf.filter(isObj);
   return null;
 };
+
+/** 自动补的推荐理由：推荐项说明的第一句（没有说明时用它的标题） */
+const reasonFrom = (rec: Obj | undefined) => (firstSentence(rec?.description, 150) || String(rec?.title ?? rec?.const ?? "")).slice(0, REASON_MAX);
+
+/**
+ * 模型给了选项的显示名（enumNames / x-enumNames / enumTitles，或者在题目说明里逐行写「q1：题目」）：enum 换成 oneOf 时带上，
+ * 不然勾选清单只显示 q1…q12（真实模型走查 10 严重 6）
+ */
+function enumTitles(values: unknown[], ...holders: Obj[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const h of holders)
+    for (const k of ["enumNames", "x-enumNames", "enumTitles", "x-enum-titles", "x-kumi-titles"]) {
+      const names = h[k];
+      if (Array.isArray(names)) names.forEach((n, i) => i < values.length && typeof n === "string" && n.trim() && !out.has(String(values[i])) && out.set(String(values[i]), n.trim()));
+    }
+  for (const h of holders) {
+    if (typeof h.description !== "string") continue;
+    for (const line of h.description.split(/\n|；|;/)) {
+      const m = /^\s*[-*•]?\s*([A-Za-z0-9_-]+)\s*[：:.、)）]\s*(.+?)\s*$/.exec(line);
+      if (m && values.map(String).includes(m[1]) && !out.has(m[1])) out.set(m[1], m[2]);
+    }
+  }
+  return out;
+}
 
 const firstSentence = (s: unknown, max: number) => {
   const t = typeof s === "string" ? s.trim() : "";
@@ -228,13 +288,25 @@ export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { f
     }
     // enum 换成 oneOf（才能写说明、标推荐项）
     if (f.type === "string" && Array.isArray(f.enum) && !Array.isArray(f.oneOf)) {
-      f.oneOf = (f.enum as unknown[]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => ({ const: String(v), title: String(v) }));
+      const names = enumTitles(f.enum as unknown[], f);
+      f.oneOf = (f.enum as unknown[]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => ({ const: String(v), title: names.get(String(v)) ?? String(v) }));
       delete f.enum;
+      for (const k of ["enumNames", "x-enumNames", "enumTitles", "x-enum-titles", "x-kumi-titles"]) delete f[k];
       changes.push(`「${title}」的 enum 换成了 oneOf`);
     }
     if (f.type === "array" && isObj(f.items) && Array.isArray(f.items.enum) && !Array.isArray(f.items.oneOf)) {
-      f.items = { oneOf: (f.items.enum as unknown[]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => ({ const: String(v), title: String(v) })) };
-      changes.push(`「${title}」的 items.enum 换成了 items.oneOf`);
+      const names = enumTitles(f.items.enum as unknown[], f.items, f);
+      f.items = { oneOf: (f.items.enum as unknown[]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => ({ const: String(v), title: names.get(String(v)) ?? String(v) })) };
+      for (const k of ["enumNames", "x-enumNames", "enumTitles", "x-enum-titles", "x-kumi-titles"]) delete f[k];
+      changes.push(`「${title}」的 items.enum 换成了 items.oneOf${names.size ? "（带上了每项的文字）" : ""}`);
+    }
+    // oneOf 的选项只有 const：说明里逐行写了「标识：文字」就当标题
+    for (const holder of [f, isObj(f.items) ? f.items : null]) {
+      if (!holder || !Array.isArray(holder.oneOf)) continue;
+      const list = (holder.oneOf as unknown[]).filter(isObj);
+      if (!list.some((o) => o.title === undefined)) continue;
+      const names = enumTitles(list.map((o) => o.const), holder, f);
+      for (const o of list) if (o.title === undefined && names.has(String(o.const))) o.title = names.get(String(o.const));
     }
     const opts = rawOptions(f);
     if (!opts) continue;
@@ -266,8 +338,8 @@ export function repairDecisionForm(raw: unknown, o: { step?: number } = {}): { f
       changes.push(`「${title}」的 default 写成了推荐项「${String(flagged[0].title ?? flagged[0].const)}」`);
     }
     if (rec && (typeof f["x-kumi-reason"] !== "string" || !String(f["x-kumi-reason"]).trim())) {
-      const why = firstSentence(rec.description, 150);
-      f["x-kumi-reason"] = `推荐「${String(rec.title ?? rec.const)}」${why ? `：${why}` : ""}`.slice(0, REASON_MAX);
+      // 界面上会写「推荐「X」：理由」，理由里不再带「推荐「X」」（真实模型走查 10：「推荐「X」：推荐「X」：…」每题都有）
+      f["x-kumi-reason"] = reasonFrom(rec);
       changes.push(`「${title}」用推荐项的说明写了推荐理由`);
     }
   }
@@ -368,9 +440,7 @@ export function exampleDecisionForm(raw: unknown, o: { step?: number } = {}): De
         if (step === 1 || multi) op.description = String(op.title ?? op.const);
       }
     if (typeof f["x-kumi-reason"] !== "string" || !String(f["x-kumi-reason"]).trim()) {
-      const rec = flagged[0];
-      const why = firstSentence(rec?.description, 150);
-      f["x-kumi-reason"] = `推荐「${String(rec?.title ?? rec?.const)}」${why ? `：${why}` : ""}`.slice(0, REASON_MAX);
+      f["x-kumi-reason"] = reasonFrom(flagged[0]);
       changes.push(`「${title}」用推荐项的说明写了推荐理由`);
     }
   }

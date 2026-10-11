@@ -44,7 +44,9 @@ test("字段级约束：必填、长度、范围、正则、选项、未知属�
   bad({ code: "1", name: "x", budget: 1001 }, "invalid_value", "budget");
   bad({ code: "1", name: "x", sku: "ab-1" }, "invalid_value", "sku");
   bad({ code: "1", name: "x", status: "nope" }, "invalid_value", "status");
-  bad({ code: "1", name: "x", phone: "13800138000" }, "invalid_value", "phone");
+  // 中国大陆手机号没写国家码会自动补 +86（R10-1）；其他没写国家码的号码照样拒绝
+  assert.equal(normalizeObject(INIT, { code: "1", name: "x", phone: "13800138000" }, { mode: "insert" }).phone, "+8613800138000");
+  bad({ code: "1", name: "x", phone: "0571-88888888" }, "invalid_value", "phone");
   bad({ code: "1", name: "x", nope: 1 }, "unknown_property", "nope");
   bad({ code: "1", name: "x", old: "y" }, "unknown_property", "old");
   assert.deepEqual(normalizeObject(INIT, { code: "1", name: "x", _oid: "zzz", _version: 9 }, { mode: "insert" }), { code: "1", name: "x" });

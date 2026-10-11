@@ -10,25 +10,27 @@
  */
 import { IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { OntoObjects } from "../../db/entities.ts";
+import { Assets, OntoObjects, OntoRules } from "../../db/entities.ts";
 import { ApiError, audit, fail, type Context } from "../../store";
 import { getAsset } from "../../assets/repo";
 import { callIntegration } from "../../integrations/engine.ts";
-import { translate, type Locale } from "../../../shared/i18n/index.ts";
+import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
-import { applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
+import { applyMap, applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
+import { log } from "../../log";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { renderInput } from "../../../shared/ontology/template.ts";
 import { STANDARD_PLATFORMS, standardAction, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import { emptyDef, type OntologyDef } from "../../../shared/ontology/types.ts";
-import { createScenario, getOntology, listOntologies, ontologyData, patchOntology, presentOntology, saveDraft, type OntologyDetail } from "../defs.ts";
+import { boundAgents, createScenario, getOntology, listOntologies, ontologyData, patchOntology, presentOntology, saveDraft, type OntologyDetail } from "../defs.ts";
 import { availabilityOf, saveBenchmarkQuestions } from "../benchmark.ts";
 import { connectUrlOf } from "../live.ts";
 import { PACKS, packOf, packSettingDefaults, type PackProblemCode } from "../packs/index.ts";
 import { platformCandidates, platformSources, type PlatformSource } from "../packs/sources.ts";
 import { questionPlatforms, templateCore, templateOf, templateQuestions, TEMPLATES, type MarketingTemplate, type TemplateBuild } from "./index.ts";
+import type { TemplateObject } from "./types.ts";
 
 /** 这些问题没解决前，平台不放进核心（集成不存在 / 没发布 / 缺动作时发布检查会拦住） */
 const BLOCKING: PackProblemCode[] = ["integration_missing", "integration_draft", "actions_missing", "actions_mismatch"];
@@ -121,9 +123,11 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   // 基准问题：已有的保留，模板的题按 id / 题目去重后补上
   const existing = await benchmarkCases(ctx, ontologyData(asset).settings?.benchmarkSetId ?? null);
   const seen = new Set(existing.flatMap((c) => [c.id, c.input.trim()]));
-  const fresh = templateQuestions(t, locale).filter((q) => !seen.has(q.id) && !seen.has(q.input.trim()));
+  // 动作题按工作空间里真实的广告活动生成（取不到就不放动作题）
+  const objects = t.questions.some((q) => q.action?.pick) ? await campaignSamples(ctx, fragment, build, values) : [];
+  const fresh = templateQuestions(t, locale, objects).filter((q) => !seen.has(q.id) && !seen.has(q.input.trim()));
   let total = existing.length;
-  if (fresh.length) total = (await saveBenchmarkQuestions(ctx, "core", [...existing, ...fresh], locale)).count;
+  if (fresh.length) total = (await saveBenchmarkQuestions(ctx, "core", [...existing, ...fresh], locale, { origin: "generated" })).count;
 
   // 场景（还没有这个标识的场景时才建；核心里没有要用的类型时不建）
   let scenario: ApplyTemplateResult["scenario"] = null;
@@ -150,6 +154,35 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
     questions: { added: fresh.length, total },
     scenario,
   };
+}
+
+/** 动作题用的真实对象：按刚套上的映射包，用调用者自己的凭据取一页广告活动（名字与状态）；取不到（没连接、出错）是空的，不影响起步 */
+async function campaignSamples(ctx: Context, fragment: OntologyDef, build: TemplateBuild, values: Record<string, string>): Promise<TemplateObject[]> {
+  const campaign = fragment.types.find((x) => x.name === "campaign");
+  if (!campaign?.sources?.length) return [];
+  const { integrations } = await platformCandidates(ctx);
+  const bySlug = new Map([...integrations.values()].map((i) => [i.data?.slug, i]));
+  const out: TemplateObject[] = [];
+  for (const src of campaign.sources) {
+    if (!Object.values(build.platforms).includes(src.integration)) continue;
+    const integ = bySlug.get(src.integration);
+    if (!integ) continue;
+    try {
+      const input = renderInput(structuredClone(src.input), { setting: values, page: { size: 50 } });
+      const res = await callIntegration(ctx, integ, src.action, input as Record<string, unknown>);
+      if (!res.ok) continue;
+      const raw = getPointer(res.data, src.items);
+      for (const item of Array.isArray(raw) ? raw.slice(0, 50) : []) {
+        const v = applyMap(item, src.map).value;
+        const title = v[campaign.titleProperty];
+        if (title === null || title === undefined || title === "") continue;
+        out.push({ title: String(title).slice(0, 120), status: v.status === null || v.status === undefined ? null : String(v.status) });
+      }
+    } catch (e) {
+      log.warn("起步时取广告活动样本失败（动作题先不放）", { integration: src.integration, err: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- 从标准动作结果里选设置
@@ -221,8 +254,8 @@ export type DataAccessItem = {
   platform?: StandardPlatform;
   /** 平台名或类型标题 */
   label: string;
-  /** 缺什么：没有集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通但还没放进本体 / 还没有数据 */
-  status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty";
+  /** 缺什么：没有集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通但还没放进本体 / 还没有数据 / 能读不能改（P1 N3：本体动作要的写动作或授权缺了） */
+  status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty" | "read_only";
   /** 一步就能完成的下一步：集成构建助手 / 去连接 / 去填写 / 再套一次模板 / 上传文件 */
   next: StepNext | { kind: "template"; template: string } | { kind: "upload"; type: string } | null;
   /** 接通后能多回答的基准问题；later = 还要先同意存储数据（之后提供） */
@@ -251,6 +284,44 @@ export function templateOfDef(def: OntologyDef): MarketingTemplate | null {
 /** 一份定义里来自某个平台的类型 */
 const typesFrom = (def: OntologyDef, p: StandardPlatform) => def.types.filter((x) => (x.sources ?? []).some((s) => s.pack?.platform === p)).map((x) => x.name);
 
+/**
+ * 已经打开在用的本体动作（全名）：工作空间里绑定了本体的 Agent 选中的动作（AgentConfig.ontology.actions），
+ * 加上没过期的自动规则里要执行的动作。「能读，不能改」只看这些——模板默认带的集成动作没人打开时不提（不给首次使用加噪音）。
+ */
+export async function enabledOntologyActions(ctx: Context): Promise<Set<string>> {
+  const ids = (await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "ontology", deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id);
+  const out = new Set((await boundAgents({ ...ctx, system: true }, ids)).flatMap((a) => a.actions));
+  for (const r of await repo(OntoRules).find({ where: { workspaceId: ctx.workspaceId }, select: { id: true, then: true, status: true } })) {
+    if (r.status === "expired") continue;
+    try {
+      for (const x of JSON.parse(r.then || "[]") as { action?: unknown }[]) if (typeof x?.action === "string") out.add(x.action);
+    } catch {
+      /* 坏数据：跳过 */
+    }
+  }
+  return out;
+}
+
+/**
+ * 能读，不能改（P1 N3）：本体里绑在这个平台上、已经打开在用的集成动作要的标准写动作，选中的集成里没按约定建（→ 让集成构建助手补上），
+ * 或建了但授权范围不够（→ 去连接重新授权）。没有集成动作、或都齐了：null。
+ */
+function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource, enabled: Set<string>): { next: StepNext; titles: string[] } | null {
+  const cand = s.integration;
+  if (!cand) return null;
+  // 只看已经打开在用的集成动作（Agent 选中、自动规则用到）；核心动作的全名就是短名
+  const used = (def.actions ?? []).filter((a) => a.kind === "integration" && enabled.has(a.name) && (a.integration ?? []).some((b) => b.standard.startsWith(`${p}.`)));
+  const lacking = [...new Set(used.flatMap((a) => (a.integration ?? []).map((b) => b.standard)).filter((w) => w.startsWith(`${p}.`) && !cand.writes.includes(w)))];
+  if (!lacking.length) return null;
+  const names = lacking.map((w) => w.slice(p.length + 1));
+  const titles = used.filter((a) => (a.integration ?? []).some((b) => lacking.includes(b.standard))).map((a) => a.title);
+  const built = names.every((n) => cand.writeActions.includes(n));
+  return {
+    next: built ? { kind: "connect", integrationId: cand.id, connectUrl: connectUrlOf(cand.id) } : { kind: "add_actions", integrationId: cand.id, integration: cand.slug, name: cand.name, platform: p, actions: names, write: true },
+    titles,
+  };
+}
+
 export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items: DataAccessItem[]; questions: number }> {
   const core = await coreState(ctx, locale);
   const def = core.draft;
@@ -262,6 +333,7 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
   const now = verdicts(def);
   const inCore = (p: StandardPlatform) => typesFrom(def, p).length > 0;
   const items: DataAccessItem[] = [];
+  let enabled: Set<string> | undefined;
   for (const s of sources) {
     const p = s.platform;
     // 只列这套本体用到的、或者按它的模板可能要接的平台；从零搭建的本体（不像任何模板）只列已经在用的平台（走查 8：处处是 DTC 的平台）
@@ -273,7 +345,12 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
     let questions: string[] = [];
     let later: string[] = [];
     if (inCore(p)) {
-      if (!problem) continue;
+      if (!problem) {
+        // 读数都通了：看本体动作要的写动作（P1 N3）——缺了是「能读，不能改」，一步补上
+        const ro = readOnlyOf(core.published ?? def, p, s, (enabled ??= await enabledOntologyActions(ctx)));
+        if (ro) items.push({ key: `platform:${p}`, kind: "platform", platform: p, label: s.label, status: "read_only", next: ro.next, questions: [], later: [], brings: translate(locale, msg("补上后，本体动作「{actions}」就能改 {platform} 里的设置"), { actions: ro.titles.join(locale === "en" ? ", " : "、"), platform: s.label }) });
+        continue;
+      }
       status = STATUS_OF[problem.code];
       next = s.problems.find((x) => x.next)?.next ?? null;
       // 已经在本体里、但数据接不通：用到这个平台类型的题现在拿不到数

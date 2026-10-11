@@ -5,7 +5,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { MARK_LABEL, MARK_TONE, statusOf, versionLabel, type Mark } from "./model";
-import { phraseParts, type Phrase } from "./readable";
+import { fromMsg, phraseParts, type Phrase, type TextMsg } from "./readable";
 
 /** 加载失败：原因 + 重试 */
 export function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -199,4 +199,9 @@ export function TechDetails({ rows, children, className }: { rows?: { label: str
       )}
     </section>
   );
+}
+
+/** 落库的结构化句子（TextMsg，N9a-2）：按当前界面语言显示，切换语言后跟着变 */
+export function SayMsg({ m, className }: { m: TextMsg; className?: string }) {
+  return <Say p={fromMsg(m)} className={className} />;
 }

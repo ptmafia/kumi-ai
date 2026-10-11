@@ -9,6 +9,7 @@ import type { Layer, OntologyDef } from "../../../shared/ontology/types.ts";
 import { api } from "@/api";
 import { queryObjects } from "./api";
 import type { IntegrationLite, StatusEnv } from "./dataStatus";
+import { STANDARD_WRITE_ACTIONS, hasStandardWriteAction, writeScopeGranted } from "../../../shared/ontology/standard-actions.ts";
 import { fullTypeName } from "./objectsModel";
 import { ONTOLOGY_DATA_EVENT } from "./importModel";
 
@@ -17,12 +18,14 @@ export function integrationsOf(resources: Resource[]): IntegrationLite[] {
     .filter((r) => r.kind === "integration")
     .map((r) => {
       const c = (r.data ?? {}) as Partial<IntegrationConfig>;
-      return { id: r.id, slug: c.slug ?? "", ready: c.status === "ready", actions: (c.actions ?? []).map((a) => a.name) };
+      // 按约定建好、授权范围也够的标准写动作（P1 N3「能读，不能改」）
+      const writes = STANDARD_WRITE_ACTIONS.filter((w) => hasStandardWriteAction(w, c.actions ?? []) && writeScopeGranted(w, c.auth ?? { type: "none" })).map((w) => `${w.platform}.${w.name}`);
+      return { id: r.id, slug: c.slug ?? "", ready: c.status === "ready", actions: (c.actions ?? []).map((a) => a.name), writes };
     })
     .filter((x) => x.slug);
 }
 
-export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: string; published: OntologyDef | null; settings: Record<string, string> }): StatusEnv {
+export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: string; published: OntologyDef | null; settings: Record<string, string>; /** 正在用的集成动作（GET /ontology/:id 的 actionsInUse） */ actionsInUse?: string[] }): StatusEnv {
   // 页面数据里的集成可能是旧的（刚在集成构建助手里建好）：打开时和窗口回到前台时重新取一次
   const [fresh, setFresh] = useState<Resource[] | null>(null);
   useEffect(() => {
@@ -72,9 +75,11 @@ export function useDataStatus(o: { resources: Resource[]; layer: Layer; slug: st
       integrations: fresh && (conns.loaded || !integrations.length) ? integrations : null,
       connections: conns.map,
       settings: o.settings,
+      actions: o.published?.actions ?? [],
+      inUse: o.actionsInUse ?? [],
       // 没发布过的类型还没有实例
       hasData: (type) => (natives.includes(type) ? has[type] : false),
     }),
-    [integrations, conns.loaded, conns.map, o.settings, has, natives],
+    [integrations, conns.loaded, conns.map, o.settings, has, natives, o.published, o.actionsInUse],
   );
 }

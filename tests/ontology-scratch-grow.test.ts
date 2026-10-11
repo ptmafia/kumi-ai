@@ -74,7 +74,8 @@ test("合作记录 → 合作：事件类型、组合主键、按覆盖率识别
   assert.equal(t.properties.find((p) => p.name === "publish_date")!.type, "date");
   assert.equal(t.properties.find((p) => p.name === "cost")!.type, "currency");
   assert.equal(t.properties.find((p) => p.name === "engagements")!.type, "number");
-  assert.deepEqual(t.primaryKey, ["influencer", "campaign"]);
+  // 事件类数据的组合主键带上日期：同一个达人同一个活动换个日子再合作不会覆盖（走查 10）
+  assert.deepEqual(t.primaryKey, ["influencer", "campaign", "publish_date"]);
   assert.match(g.primaryKey.why.message, /合起来/);
   // 关系：「达人」列 5/6 对上达人的昵称
   assert.equal(g.links.length, 1);
@@ -110,6 +111,7 @@ test("覆盖率低不建关系；敏感列跳过；按你的要求改名、跳�
 
 test("没有能区分每一条的列：自动编号；英文说明", () => {
   const t = csv(`城市,金额
+上海,1
 上海,1
 上海,1`);
   const g = growType({ table: t, name: "sale", title: "Sale", sourceLabel: "s.csv", locale: "en" });
@@ -149,4 +151,47 @@ test("平台样本（JSON Pointer 路径）→ 来源类型：map、分页建议
   const pageNo = suggestPaging({ "/page": "number", "/total_pages": "number" }, ["page", "per_page"], {});
   assert.equal(pageNo.page.style, "page");
   assert.equal(suggestPaging({}, ["q"], {}).page.style, "none");
+});
+
+test("按出现频次与非空率定结构（Semantica 建议 5）：行太少不单独建类型；非空率 100% 设必填、≥95% 建议必填；<50% 设可选并写明", () => {
+  // 20 行：编号、名称全满；城市 19/20（95%）；备注 6/20（30%）
+  const lines = Array.from({ length: 20 }, (_, i) => `S${i + 1},门店${i + 1},${i === 0 ? "" : "上海"},${i < 6 ? "旗舰" : ""}`);
+  const stores = csv(["编号,名称,城市,备注", ...lines].join("\n"));
+  const g = growType({ table: stores, name: "store", title: "门店", sourceLabel: "门店.csv", locale: "zh" });
+  const grown = (c: string) => g.properties.find((p) => p.column === c)!;
+  const prop = (c: string) => g.type.properties.find((p) => p.name === grown(c).property)!;
+  assert.equal(prop("编号").required, true, "编号全满：必填");
+  assert.equal(prop("名称").required, true, "名称全满：必填");
+  assert.equal(prop("城市").required, undefined, "95%：只建议必填（导入时空着的 1 行不会被拒）");
+  assert.equal(grown("城市").fill, 0.95);
+  assert.ok(grown("城市").why.some((w) => w.message === "「{column}」有 {pct} 的行有值：建议设为必填，先把空着的 {empty} 行补上"), JSON.stringify(grown("城市").why));
+  assert.equal(prop("备注").required, undefined);
+  assert.equal(grown("备注").sparse, true);
+  assert.equal(grown("备注").fill, 0.3);
+  assert.ok(grown("备注").why.some((w) => w.message === "「{column}」只有 {pct} 的行有值：设为可选，不当名字、时间或关系用"));
+  assert.match(prop("备注").description!, /只有 30% 的行有值/);
+  assert.equal(g.tooFew, undefined);
+  assert.equal(g.changes.length, 1);
+
+  // 稀疏的列不当名字、时间
+  const sparseTitle = csv(["编号,名称,发布日期", ...Array.from({ length: 10 }, (_, i) => `N${i},${i < 3 ? `笔记${i}` : ""},${i < 2 ? "2026-09-0" + (i + 1) : ""}`)].join("\n"));
+  const g2 = growType({ table: sparseTitle, name: "note", title: "笔记", sourceLabel: "n.csv", locale: "zh" });
+  assert.equal(g2.type.titleProperty, g2.properties.find((p) => p.column === "编号")!.property, "名称只有 30% 有值，不当名字");
+  assert.equal(g2.type.kind, "entity", "发布日期只有 20% 有值，不按它算时间");
+
+  // 行太少：不单独建类型（不给变更），建议并进已有类型或忽略；用户确认要建时 allowFewRows
+  const two = csv(`编号,名称
+A,甲
+B,乙`);
+  const few = growType({ table: two, name: "region", title: "大区", sourceLabel: "r.csv", locale: "zh" });
+  assert.deepEqual(few.tooFew, { rows: 2, min: 3 });
+  assert.deepEqual(few.changes, []);
+  assert.ok(few.notes.some((n) => n.message === "「{file}」只有 {rows} 行，太少，先不单独建类型：可以并进已有类型当属性，或者先不放"));
+  const forced = growType({ table: two, name: "region", title: "大区", sourceLabel: "r.csv", locale: "zh", allowFewRows: true });
+  assert.equal(forced.tooFew, undefined);
+  assert.equal(forced.changes.length, 1);
+  // 平台样本是一页，不是全部：不按行数拦
+  const one = growType({ records: [{ id: "a1", name: "账户" }], name: "ad_account", title: "广告账户", sourceLabel: "x · list", locale: "zh", origin: "source", source: { integration: "x", action: "list", items: "/data" } });
+  assert.equal(one.tooFew, undefined);
+  assert.equal(one.changes.length, 1);
 });

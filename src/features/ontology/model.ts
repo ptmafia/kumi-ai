@@ -6,6 +6,7 @@ import { joinList, locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
 import { searchItems } from "../../../shared/match.ts";
 import { diffDefs, parseOwner } from "../../../shared/ontology/diff.ts";
+import { triggersPhrase } from "../../../shared/ontology/guidance-sentence.ts";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import { parseDef } from "../../../shared/ontology/schema.ts";
 import { SCENARIO_SLUG, isMetricReuse, metricKey, type ChangeKind, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
@@ -203,9 +204,11 @@ const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
   setting: (n) => countOf(n, msg("1 项设置"), msg("{n} 项设置")),
   extension: (n) => countOf(n, msg("1 个扩展属性"), msg("{n} 个扩展属性")),
   uses: (n) => countOf(n, msg("1 个引用的核心类型"), msg("{n} 个引用的核心类型")),
+  segment: (n) => countOf(n, msg("1 个分群"), msg("{n} 个分群")),
+  owner: (n) => countOf(n, msg("1 处负责人设置"), msg("{n} 处负责人设置")),
 };
 /** 摘要里的顺序：先结构、再口径、再其余 */
-const KIND_ORDER: ChangeKind[] = ["type", "property", "source", "link", "measure", "metric", "constraint", "guidance", "action", "groupingRule", "identityRule", "uses", "extension", "synonym", "description", "setting"];
+const KIND_ORDER: ChangeKind[] = ["type", "property", "owner", "source", "link", "measure", "metric", "segment", "constraint", "guidance", "action", "groupingRule", "identityRule", "uses", "extension", "synonym", "description", "setting"];
 
 /**
  * 一句话的变更摘要：「新增 7 个对象类型、9 个指标；修改 1 个属性；删除 1 条关系」。
@@ -243,7 +246,9 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
   source: "types",
   extension: "types",
   uses: "types",
+  owner: "types",
   link: "links",
+  segment: "metrics",
   measure: "metrics",
   metric: "metrics",
   constraint: "constraints",
@@ -257,7 +262,7 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
 };
 
 /** 一条变更在列表里怎么写：对象用标题（定义里找得到时），属性写「类型 · 属性」 */
-export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null): string {
+export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): string {
   const typeTitle = (name: string | undefined) => {
     if (!name) return "";
     const ty = def?.types.find((x) => x.name === name) ?? before?.types.find((x) => x.name === name);
@@ -282,7 +287,8 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
     case "extension":
       return t("{type} 的扩展属性 {name}", { type: typeTitle(c.type), name: c.name });
     case "uses":
-      return t("引用核心类型 {name}", { name: c.name });
+      // 写核心类型的标题，不露标识名（走查 10：发布对话框写「引用核心类型 store / store_event」）
+      return t("引用核心类型 {name}", { name: core?.types.find((x) => x.name === c.name)?.title || typeTitle(c.name) });
     case "link": {
       const l = def?.links.find((x) => x.name === c.name) ?? before?.links.find((x) => x.name === c.name);
       return l ? `${typeTitle(l.from)} ${l.title} → ${typeTitle(l.to)}` : c.name;
@@ -293,8 +299,12 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
       return t("度量：{title}", { title: titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name) });
     case "constraint":
       return (def?.constraints.find((x) => x.name === c.name) ?? before?.constraints.find((x) => x.name === c.name))?.message || c.name;
-    case "guidance":
-      return (def?.guidance.find((x) => x.name === c.name) ?? before?.guidance.find((x) => x.name === c.name))?.text || c.name;
+    case "guidance": {
+      // 评审卡的说明行：正文 + 有触发词时半句「问到『退款』『净额』时提醒 Agent」（P1 E3）
+      const g = def?.guidance.find((x) => x.name === c.name) ?? before?.guidance.find((x) => x.name === c.name);
+      const tp = triggersPhrase(g?.triggers, locale());
+      return (g?.text || c.name) + (tp ? " · " + t(tp.source, tp.params) : "");
+    }
     case "action":
       return titled([...(def?.actions ?? []), ...(before?.actions ?? [])], c.name);
     case "synonym":
@@ -311,13 +321,13 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
   }
 }
 
-export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null): { section: DiffSection; label: string; items: { id: string; mark: Mark; label: string }[] }[] {
+export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): { section: DiffSection; label: string; items: { id: string; mark: Mark; label: string }[] }[] {
   const order: DiffSection[] = ["types", "links", "metrics", "constraints", "actions", "other"];
   const by = new Map<DiffSection, { id: string; mark: Mark; label: string }[]>();
   for (const c of changes) {
     const s = SECTION_OF[c.kind] ?? "other";
     const list = by.get(s) ?? [];
-    list.push({ id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before) });
+    list.push({ id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before, core) });
     by.set(s, list);
   }
   return order.filter((s) => by.get(s)?.length).map((s) => ({ section: s, label: DIFF_SECTION_LABEL[s], items: by.get(s)! }));
@@ -484,5 +494,7 @@ export const integrationPrefill = (missing: { slug: string; actions: string[] }[
  * 集成已有、只是少了标准读动作时给集成构建助手的预填（M2-2）：在这个集成上补，不另建。
  * 开头和「让 AI 接着完善」一样（集成名 + id），助手据此找到要改的集成。
  */
-export const addActionsPrefill = (n: { integrationId: string; integration: string; name?: string; actions: string[] }) =>
-  t("接着完善集成「{name}」（{id}）：补上本体要用的标准读动作 {actions}，按标准读动作的约定建，不另建集成", { name: n.name || n.integration, id: n.integrationId, actions: joinList(n.actions) });
+export const addActionsPrefill = (n: { integrationId: string; integration: string; name?: string; actions: string[]; write?: boolean }) =>
+  n.write
+    ? t("接着完善集成「{name}」（{id}）：补上本体动作要用的标准写动作 {actions}，按标准写动作的约定建（标成写操作），不另建集成", { name: n.name || n.integration, id: n.integrationId, actions: joinList(n.actions) })
+    : t("接着完善集成「{name}」（{id}）：补上本体要用的标准读动作 {actions}，按标准读动作的约定建，不另建集成", { name: n.name || n.integration, id: n.integrationId, actions: joinList(n.actions) });

@@ -56,6 +56,7 @@ export function adFragment(p: AdPlatform, o: PackFragmentInput, src: { accounts:
           prop(tx, "name", "text", msg("活动名称"), msg("在广告平台后台看到的活动名称。")),
           prop(tx, "status", "text", msg("状态"), msg("活动现在是否在投放：active / enabled 是投放中，paused 是已暂停。")),
           prop(tx, "daily_budget", "currency", msg("日预算"), msg("活动每天最多花多少钱，按账户币种；按总预算投放的活动这里是空的。")),
+          prop(tx, "budget_id", "identifier", msg("预算编号"), msg("Google Ads 里这个活动用的预算的编号，调整日预算时改的就是它；Meta 的活动没有单独的预算编号。")),
         ],
         sources: [src.campaigns],
       },
@@ -136,6 +137,78 @@ export function adFragment(p: AdPlatform, o: PackFragmentInput, src: { accounts:
       metric(tx, o, { name: "ctr", title: msg("点击率"), synonyms: ["CTR", "クリック率"], description: msg("看到广告的次数里有多少次点了进来：点击 ÷ 曝光。"), type: "ratio", numerator: "clicks", denominator: "impressions", dimensions: dims, perspective: "platform", format: "percent" }),
       metric(tx, o, { name: "platform_cpa", title: msg("单次转化成本（平台口径）"), synonyms: ["CPA", "获客成本（平台）", "顧客獲得単価"], description: msg("平均每次转化花多少钱：花费 ÷ 平台自报的转化数。"), type: "ratio", numerator: "spend", denominator: "platform_conversions", dimensions: dims, perspective: "platform", format: "currency" }),
     ],
-    actions: [],
+    actions: adActions(tx, p),
   };
+}
+
+/**
+ * 广告活动的三个集成动作（P1 设计 §3.1；计划 N3）：暂停、恢复、调整日预算。集成本身由集成构建助手按标准写动作建，
+ * 这里只绑定标准写动作名（shared/ontology/standard-actions.ts）；两个包各绑自己的平台，合并时绑定取并集。
+ * 默认不能在自动规则里自动执行（automatable: false）；调整日预算超过 20% 时一定先请人确认。
+ */
+export function adActions(tx: Tx, p: AdPlatform): OntologyDef["actions"] {
+  const when = `platform == '${p}'`;
+  const status = (to: "pause" | "resume") =>
+    p === "meta"
+      ? { when, standard: "meta.update_campaign_status", input: { campaign_id: "{{object.external_id}}", status: to === "pause" ? "PAUSED" : "ACTIVE" } }
+      : {
+          when,
+          standard: "google_ads.mutate_campaign_status",
+          input: { customer_id: "{{object.account_id}}", operations: [{ update: { resourceName: "customers/{{object.account_id}}/campaigns/{{object.external_id}}", status: to === "pause" ? "PAUSED" : "ENABLED" }, updateMask: "status" }] },
+        };
+  const budget =
+    p === "meta"
+      ? { when, standard: "meta.update_campaign_budget", input: { campaign_id: "{{object.external_id}}", daily_budget: "{{params.daily_budget}}" } }
+      : {
+          when,
+          standard: "google_ads.mutate_campaign_budget",
+          input: { customer_id: "{{object.account_id}}", operations: [{ update: { resourceName: "customers/{{object.account_id}}/campaignBudgets/{{object.budget_id}}", amountMicros: "{{params.daily_budget}}" }, updateMask: "amountMicros" }] },
+        };
+  return [
+    {
+      name: "pause_campaign",
+      title: tx(msg("暂停广告活动")),
+      description: tx(msg("在广告平台上暂停这个活动，暂停后不再花钱；可以再恢复。")),
+      on: "campaign",
+      kind: "integration",
+      op: "update",
+      parameters: { type: "object", properties: {} },
+      preconditions: ["status != 'paused'"],
+      effects: [{ set: { status: "'paused'" } }],
+      integration: [status("pause")],
+      inverse: "resume_campaign",
+      automatable: false,
+    },
+    {
+      name: "resume_campaign",
+      title: tx(msg("恢复广告活动")),
+      description: tx(msg("在广告平台上恢复投放一个已暂停的活动。")),
+      on: "campaign",
+      kind: "integration",
+      op: "update",
+      parameters: { type: "object", properties: {} },
+      preconditions: ["status == 'paused'"],
+      integration: [status("resume")],
+      inverse: "pause_campaign",
+      automatable: false,
+    },
+    {
+      name: "adjust_campaign_budget",
+      title: tx(msg("调整日预算")),
+      description: tx(msg("改广告活动每天最多花多少钱（按账户币种）。")),
+      on: "campaign",
+      kind: "integration",
+      op: "update",
+      parameters: {
+        type: "object",
+        properties: { daily_budget: { type: "number", title: tx(msg("新的日预算")), minimum: 1, maximum: 10000000 } },
+        required: ["daily_budget"],
+      },
+      preconditions: ["daily_budget != null"],
+      approval: { when: "abs(params.daily_budget - object.daily_budget) > 0.2 * object.daily_budget", note: tx(msg("调整超过 20% 时先请你确认")) },
+      integration: [budget],
+      inverse: "adjust_campaign_budget",
+      automatable: false,
+    },
+  ];
 }

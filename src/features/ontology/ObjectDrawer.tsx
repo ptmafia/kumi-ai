@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link2, Network, Pencil, Plus, ShieldAlert, Trash2, Unlink } from "lucide-react";
+import { Link2, Network, Pencil, Plus, ShieldAlert, Trash2, Unlink, X } from "lucide-react";
 import { parseHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { toast } from "sonner";
@@ -13,8 +13,12 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { PLATFORM_LABELS } from "../../../shared/ontology/labels.ts";
 import type { OntologyDef, Platform } from "../../../shared/ontology/types.ts";
-import { deleteLink, deleteObject, getObject, liveQuery, objectRelated, objectVersions, objectViolations } from "./api";
+import { deleteLink, deleteObject, getObject, liveQuery, objectRelated, objectVersions, objectViolations, setObjectOwner } from "./api";
+import { Combobox } from "@/components/Combobox";
+import { memberOptions } from "@/components/MemberPicker";
+import { ownerFromPeer } from "../../../shared/ontology/readable.ts";
 import { LinkPicker } from "./LinkPicker";
+import { loadAliases, removeAlias, type AliasView } from "./driftApi";
 import { SEVERITY_LABEL } from "./model";
 import { problemOf, type Problem } from "./metricsModel";
 import { ObjectForm } from "./ObjectForm";
@@ -41,6 +45,7 @@ export function ObjectDrawer({
   onClose,
   onOpen,
   onChanged,
+  me = "",
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
@@ -55,6 +60,8 @@ export function ObjectDrawer({
   onClose: () => void;
   onOpen: (type: string, oid: string) => void;
   onChanged: () => void;
+  /** 当前用户（负责人：成员能认领没人负责的、改自己负责的） */
+  me?: string;
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
@@ -73,6 +80,13 @@ export function ObjectDrawer({
     title: string;
   } | null>(null);
   const [picking, setPicking] = useState<ManualLink | null>(null);
+  const users = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p.name || p.email])), [people]);
+  /** 负责人跟着谁（「跟着所属营销活动」里的类型名） */
+  const ownerPeer = useMemo(() => {
+    const def = detail.data.published ?? detail.data.draft;
+    const r = ownerFromPeer({ name: bt.name.includes(".") ? bt.name.slice(bt.name.indexOf(".") + 1) : bt.name, owner: ty.owner }, { def, core: detail.data.layer === "core" ? null : core });
+    return r?.peer?.title || "";
+  }, [detail.data, core, bt.name, ty.owner]);
   const nameOf = (id: string) => (id === "system" ? t("系统") : (people.find((p) => p.id === id)?.name ?? ""));
   const typeTitle = useCallback(
     (name: string) => detail.data.draft.types.find((x) => x.name === name || `${detail.data.slug}.${x.name}` === name)?.title || core?.types.find((x) => x.name === name)?.title || name,
@@ -203,13 +217,15 @@ export function ObjectDrawer({
               <section className="flex flex-col gap-2">
                 <h3 className="m-0 text-ui font-semibold text-ink">{t("属性")}</h3>
                 <dl className="m-0 grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-ui">
-                  {columns.map((c) => (
+                  {ty.owner && <OwnerRow bt={bt} row={row} people={people} me={me} canEdit={detail.canEdit} peerTitle={ownerPeer} onChanged={(r) => { setRow(r); onChanged(); }} />}
+                  <AliasRow oid={oid} />
+                  {columns.filter((c) => !(ty.owner?.property && c.name === ty.owner.property)).map((c) => (
                     <div key={c.name} className="contents">
                       <dt data-user-content className="text-ink-3">
                         {c.title}
                       </dt>
                       <dd data-user-content className="m-0 min-w-0 break-words text-ink">
-                        <Cell col={c} value={row[c.name]} users={{}} />
+                        <Cell col={c} value={row[c.name]} users={users} />
                       </dd>
                     </div>
                   ))}
@@ -465,5 +481,119 @@ export function ObjectDrawer({
         }}
       />
     </>
+  );
+}
+
+/**
+ * 负责人一行（P1 N2）：名字（离开的成员标「（已离开）」）+ 从哪来（跟着所属营销活动 / 按规则 / 手动指定）；
+ * 编辑者、负责人本人、没人负责时的任何成员（认领给自己）能点「更改」选成员；手动指定过的可以「恢复默认」。服务端按同样的规则再判一次。
+ */
+function OwnerRow({ bt, row, people, me, canEdit, peerTitle, onChanged }: { bt: BrowseType; row: ObjectRow; people: Person[]; me: string; canEdit: boolean; peerTitle: string; onChanged: (r: ObjectRow) => void }) {
+  const owner = typeof row.owner === "string" ? row.owner : null;
+  const via = row._ownerVia ?? null;
+  const [busy, setBusy] = useState(false);
+  const person = owner ? people.find((p) => p.id === owner) : undefined;
+  const name = owner ? (person ? person.name || person.email : t("{name}（已离开）", { name: row._ownerName || owner })) : null;
+  const mayChange = canEdit || owner === me || (owner === null && !!me);
+  /** 成员（非编辑者）认领时只能选自己 */
+  const choices = canEdit || owner === me ? people : people.filter((p) => p.id === me);
+  const viaText =
+    via === "from" ? (peerTitle ? t("跟着所属{peer}", { peer: peerTitle }) : t("跟着所属的对象")) : via === "rule" ? t("按负责人规则") : via === "manual" ? t("手动指定") : null;
+  const change = async (userId: string | null) => {
+    setBusy(true);
+    try {
+      const r = await setObjectOwner(bt.name, row._oid, userId);
+      onChanged({ ...row, owner: r.userId, _ownerVia: r.via, _ownerName: r.name ?? undefined, _ownerLeft: r.left || undefined, ...(bt.type.owner?.property && bt.type.origin === "native" ? { [bt.type.owner.property]: r.userId } : {}) });
+      toast.success(userId ? t("负责人改成了 {name}", { name: r.name ?? userId }) : t("已恢复默认的负责人"));
+    } catch (e) {
+      toast.error(t("没改成：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="contents" data-ontology-owner-row>
+      <dt className="text-ink-3">{t("负责人")}</dt>
+      <dd className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ink">
+        {name ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-selected text-micro font-medium text-ink-2">
+              {name.slice(0, 1)}
+            </span>
+            <span data-user-content className="min-w-0 break-words">
+              {name}
+            </span>
+          </span>
+        ) : (
+          <span className="text-ink-3">{t("还没有负责人")}</span>
+        )}
+        {viaText && <span className="text-caption text-ink-3">· {viaText}</span>}
+        {mayChange && (
+          <Combobox
+            options={memberOptions(choices)}
+            value={owner ?? ""}
+            onChange={(v) => void change(v)}
+            label={t("选择负责人")}
+            disabled={busy}
+            footer={
+              via === "manual" && (canEdit || owner === me) ? (
+                <Button variant="ghost" size="sm" onClick={() => void change(null)}>
+                  {t("恢复默认（不再手动指定）")}
+                </Button>
+              ) : undefined
+            }
+            trigger={
+              <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} data-ontology-owner-change>
+                {owner === null && !canEdit ? t("认领") : t("更改")}
+              </Button>
+            }
+          />
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * 也叫（P1 E1）：对象的别名（使用缺口自动加的、或以后人加的）。没有别名时整行不出现；能编辑那个本体的人点 × 删掉
+ * （自动加的删掉后 30 天内不再自动加）。
+ */
+function AliasRow({ oid }: { oid: string }) {
+  const [aliases, setAliases] = useState<AliasView[]>([]);
+  const load = useCallback(() => {
+    loadAliases(oid).then(
+      (r) => setAliases(r.aliases),
+      () => setAliases([]),
+    );
+  }, [oid]);
+  useEffect(load, [load]);
+  if (!aliases.length) return null;
+  const remove = async (a: AliasView) => {
+    try {
+      await removeAlias(a.id);
+      toast.success(t("已删掉别名「{alias}」", { alias: a.alias }));
+      load();
+    } catch (e) {
+      toast.error(t("没能删掉：{error}", { error: (e as Error).message }));
+    }
+  };
+  return (
+    <div className="contents" data-ontology-object-aliases>
+      <dt className="text-ink-3">{t("也叫")}</dt>
+      <dd className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 text-ink">
+        {aliases.map((a) => (
+          <span key={a.id} className="inline-flex items-center gap-0.5 rounded-md bg-surface-2 px-1.5 py-0.5">
+            <span data-user-content className="break-words">
+              {a.alias}
+            </span>
+            {a.canRemove && (
+              <button type="button" className="rounded-xs p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉别名「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
+                <X aria-hidden className="size-3.5" />
+              </button>
+            )}
+          </span>
+        ))}
+      </dd>
+    </div>
   );
 }

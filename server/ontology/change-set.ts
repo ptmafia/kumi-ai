@@ -28,12 +28,15 @@ import {
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { emptyDef, type ChangeOp, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
-import { getOntology, ontologyData, saveDraft } from "./defs.ts";
+import { emptyDef, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { coreTwinOf } from "../../shared/ontology/scope.ts";
+import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
-import { sessionExcludeChoices } from "./build/session-build.ts";
+import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
+import { choiceMismatchText, choiceMismatches, periodRenameText } from "../../shared/ontology/build/choice-check.ts";
 import { autoApply } from "./auto-apply.ts";
+import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
 
 export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[]; noAutoDimensions?: number[] };
@@ -135,8 +138,50 @@ async function exclusionRefusal(ctx: Context, sessionId: string, draft: Ontology
   ].join("\n");
 }
 
-/** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心 */
+/** 这批动到的指标（直接改的，和用到这批改过的度量的）里，和用户在口径题里选的对不上的：退回说明；对得上返回 null */
+async function choiceRefusal(ctx: Context, sessionId: string, after: OntologyDef, changes: ChangeOp[]): Promise<string | null> {
+  const measures = new Set(changes.filter((c) => c.kind === "measure").map((c) => c.name));
+  const names = new Set(changes.filter((c) => c.kind === "metric" && c.op !== "remove").map((c) => c.name));
+  for (const m of after.metrics) if (!("reuse" in m) && [m.measure, m.numerator, m.denominator].some((n) => n && measures.has(n))) names.add(m.name);
+  if (!names.size) return null;
+  const choices = await sessionMetricChoices(ctx, sessionId);
+  if (!choices.length) return null;
+  const bad = choiceMismatches(choices, after, [...names]);
+  return bad.length ? choiceMismatchText(bad) : null;
+}
+
+/** 同一个退回连续出现几次，就告诉模型这是系统问题、停下来（真实模型走查 10 阻断 1：同样的两条退回交替出现 147 次） */
+export const SAME_REFUSAL_LIMIT = 3;
+const refusalCounts = new Map<string, { at: number; counts: Map<string, number> }>();
+/** 退回文案里每次都会变的部分（序号、数字）不算区别 */
+const refusalKey = (text: string) => text.replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+/** 记下这个会话的一次退回；同样的退回到了 SAME_REFUSAL_LIMIT 次，在后面写明「这是系统问题，停止重试并告诉用户」 */
+export function noteRefusal(sessionId: string | undefined, text: string): string {
+  if (!sessionId) return text;
+  const now = Date.now();
+  for (const [k, v] of refusalCounts) if (now - v.at > 3_600_000) refusalCounts.delete(k);
+  const entry = refusalCounts.get(sessionId) ?? { at: now, counts: new Map<string, number>() };
+  entry.at = now;
+  const key = refusalKey(text);
+  const n = (entry.counts.get(key) ?? 0) + 1;
+  entry.counts.set(key, n);
+  refusalCounts.set(sessionId, entry);
+  if (n < SAME_REFUSAL_LIMIT) return text;
+  // i18n-ignore：给模型看的工具错误
+  return `${text}\n\n【这是系统问题，停止重试】同样的退回已经出现 ${n} 次：照着改法改了还被退回，说明是系统这边的问题，不是你的写法。不要再调 save_ontology 重试，把卡住的地方（上面这段原文）用业务话告诉用户，请用户反馈给管理员；其他不受影响的步骤可以继续。`;
+}
+/** 这批保存成功了：清掉这个会话记下的退回 */
+export function clearRefusals(sessionId: string | undefined): void {
+  if (sessionId) refusalCounts.delete(sessionId);
+}
+
+/** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心。同样的退回反复出现时，文案里写明这是系统问题 */
 export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
+  const plan = await planChangeSetOnce(ctx, args, o);
+  return plan.ok ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
+}
+
+async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const user = asUser(ctx);
   const ref = args.target || "core";
   let a: LoadedAsset;
@@ -156,13 +201,18 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     submitted.push({ c, i });
   }
   if (!submitted.length) return { ok: false, refusal: "所有变更都被取消勾选了，没有要保存的。" };
+  // 负责人规则里的成员可以写名字或邮箱（P1 N2）：换成成员 id；对不上时拒绝并列出成员
+  const ownerRefusal = await resolveOwnerUsers(ctx, submitted.map((x) => x.c));
+  if (ownerRefusal) return { ok: false, refusal: ownerRefusal };
 
   const data = ontologyData(a!);
   const layer = data.layer;
   const draft = data.draft ?? emptyDef();
   // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
   const filled: string[] = [];
-  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: data.settings?.timezone, currency: data.settings?.currency };
+  // 场景的时区、币种跟共享核心（场景建的时候抄过来，核心改了会同步）
+  const cs = layer === "scenario" ? await coreSettings(ctx) : null;
+  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency };
   for (const x of submitted) {
     const r = completeChange(x.c, cctx);
     x.c = r.change;
@@ -171,6 +221,9 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   const settings = submitted.filter((x) => x.c.kind === "setting");
   if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
     return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
+  // 场景用共享核心的时区、币种（真实模型走查 10 严重 7）：场景里改不了
+  if (layer === "scenario" && settings.some((x) => x.c.name === "timezone" || x.c.name === "currency"))
+    return { ok: false, refusal: "场景用共享核心的时区、币种，场景里改不了：这批变更里去掉 timezone / currency。确实要改，就改共享核心的设置（target 不传，kind: \"setting\"），所有场景跟着变。" };
   const defs = submitted.filter((x) => x.c.kind !== "setting");
 
   // 场景里夹带的核心变更拆出来，另存进核心草稿（运行者要能编辑共享核心）
@@ -187,6 +240,22 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     }
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
     corePublished = coreAsset ? ontologyData(coreAsset).published : null;
+    // 核心里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了核心的门店活动，又从同一份表建了 store_event.store_event 并导入）
+    for (const x of defs) {
+      if (x.c.kind !== "type" || x.c.op !== "add" || !x.c.value || typeof x.c.value !== "object") continue;
+      const v = x.c.value as ObjectTypeDef;
+      const twin = coreTwinOf(corePublished, { name: x.c.name, title: v.title, primaryKey: v.primaryKey ?? [], properties: v.properties ?? [] });
+      if (!twin) continue;
+      const used = (draft.uses ?? []).includes(twin.name);
+      return {
+        ok: false,
+        refusal:
+          `共享核心里已经有「${twin.title || twin.name}」（${twin.name}，主键 ${twin.primaryKey.join(" + ")}）：场景里不要再建一份「${v.title || x.c.name}」，数据会分成两份、指标也会对不上。` +
+          (used ? `这个场景已经引用了它，` : `改为引用核心类型：这批里换成 { "op": "add", "kind": "uses", "name": "${twin.name}" }，`) +
+          `数据直接导入核心类型（preview_import / import_objects 的 type 写 "${twin.name}"，preview_import 会给出列和属性的对应）；指标的度量 on 写 "${twin.name}"。` +
+          `要给它加场景专用的列，用 kind: "extension"。用户明确要在场景里另建一份、和核心分开时，换一个名字和标题再提交。`,
+      };
+    }
     const split = splitCoreChanges(
       defs.map((x) => x.c),
       coreDraft,
@@ -251,7 +320,13 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
   if (o.sessionId) {
     const exclusion = await exclusionRefusal(ctx, o.sessionId, draft, submitted.map((x) => x.c));
     if (exclusion) return { ok: false, refusal: exclusion };
+    // 用户在口径题里选的项要和这批的指标定义对得上（真实模型走查 10 严重 3）
+    const mismatch = await choiceRefusal(ctx, o.sessionId, after, ownPart.map((x) => x.c));
+    if (mismatch) return { ok: false, refusal: mismatch };
   }
+  // 「本周新增关注」这类列不能静默改名去掉周期（真实模型走查 10）
+  const renamed = periodRenameText(proposedTypesOf(draft.build), ownPart.map((x) => x.c));
+  if (renamed) return { ok: false, refusal: renamed };
 
   const consents = await consentCoverage(ctx.workspaceId);
   const autoApplyOn = !!data.published && data.settings?.autoApply !== false;
@@ -321,9 +396,10 @@ export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（构建助手 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
   const user = asUser(ctx);
-  const plan = await planChangeSet(user, args, { ...o, sessionId: meta.sessionId });
+  const plan = await planChangeSetOnce(user, args, { ...o, sessionId: meta.sessionId });
   // i18n-ignore：给模型看的工具错误
   if (!plan.ok) throw new Error(plan.refusal);
+  clearRefusals(meta.sessionId);
   const { target, core } = plan;
   const submitted = (idx: number[]) => idx.map((i) => plan.byArg.get(i) ?? normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
   // 记下 Agent 提出的：按保存后「草稿 vs 已发布」差异里这次动到的条目记哈希（和待处理、发布门槛同一个口径）；
@@ -348,6 +424,10 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
     const sid = meta.sessionId;
     await writeBuildMeta(user, target.a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), filtersSaved: { ...(((d.build as { filtersSaved?: Record<string, number> }) ?? {}).filtersSaved ?? {}), [sid]: Date.now() } } as OntologyDef["build"] }));
   }
+  // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2）
+  const { scheduleCompareQuietly } = await import("./compare.ts");
+  await scheduleCompareQuietly(user, target.a.id);
+  if (core) await scheduleCompareQuietly(user, core.a.id);
   await audit(user, "ontology.changes.save", target.a.id, { name: target.a.name, changes: saved.changes.length + target.settings.length, core: core?.changes.length ?? 0, via: meta.via });
 
   // 只新增的：随即自动应用（本体已发布、自动应用开着；发布检查不过就留在草稿里）

@@ -11,6 +11,9 @@
 //   6. 外部 MCP 界面（§5.7）：真实的 MCP 服务（官方 SDK）带 ui:// 界面，开了「在会话里显示它的界面」；沙箱代理在 http://<h>.sandbox.localhost
 //      （双层 iframe，内层注入 CSP）；界面拿到结果、调同一服务的工具（没有 readOnlyHint 的先确认）、ui/message 只填进输入框、CSP 挡住外部请求；
 //      elicitation 走提问卡（标明来自 MCP 服务），回答后工具拿到值；中英日三种视口几何检查。
+//   7. 应用读本体（P1 N8）：授权说明里有「读取本体「…」（指标、对象）」「执行本体动作「改名」（每次会先请你确认）」；应用页里的看板用
+//      kumi.ontology.metric 取「预算合计」并显示 kumi.ontology.sourceLabel——数字与出处和 Agent 一侧（compute_metric 的同一个函数）逐字相同；
+//      英文界面出处按英文写；点「改名」弹出动作确认卡，拒绝时应用收到 rejected，允许后执行并记审计 ontology.action（via app:<ref>）；三种视口几何检查。
 // 用法：npm run build && node scripts/app-ui-walkthrough.mjs
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -146,7 +149,7 @@ const VIEWPORTS = [
 ].filter((v) => !process.env.CARDS_WALK_VIEWPORTS || process.env.CARDS_WALK_VIEWPORTS.split(",").includes(v.name));
 const LOCALES = (process.env.CARDS_WALK_LOCALES || "zh,en,ja").split(",");
 /** 只跑部分（调试用）：CARDS_WALK_SECTIONS=app,mcp */
-const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "app,mcp").split(","));
+const SECTIONS = new Set((process.env.CARDS_WALK_SECTIONS || "app,mcp,onto").split(","));
 const errors = [];
 let shots = 0;
 let checks = 0;
@@ -362,6 +365,86 @@ try {
     await shot("应用界面-之前的结果");
   });
 
+  }
+  if (SECTIONS.has("onto")) {
+  // ---- 7. 应用读本体：指标与出处、动作确认卡
+  const ontoRef = setup.onto.appRef;
+  const ontoFrame = () => page.frameLocator("iframe").first();
+  /** 应用页（不是会话）的几何：页面不横向滚动；应用框、弹出的确认框都在窗口里，确认框里的内容不横向溢出 */
+  const pageGeometry = () =>
+    page.evaluate(() => {
+      const bad = [];
+      const se = document.scrollingElement;
+      if (se.scrollWidth > se.clientWidth + 1) bad.push(`页面横向滚动 ${se.scrollWidth}>${se.clientWidth}`);
+      for (const [label, el] of [["应用框", document.querySelector("iframe")], ["确认框", document.querySelector('[role="dialog"]')]]) {
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.left < -1 || r.right > innerWidth + 1) bad.push(`${label}出了窗口（${Math.round(r.left)}–${Math.round(r.right)}，宽 ${innerWidth}）`);
+        if (r.width < 200) bad.push(`${label}太窄（${Math.round(r.width)}）`);
+        if (label === "确认框" && el.scrollWidth > el.clientWidth + 1) bad.push(`确认框横向溢出 ${el.scrollWidth}>${el.clientWidth}`);
+      }
+      return bad;
+    });
+  await step("应用读本体：授权说明多一行；看板的数字与出处和 Agent 一侧逐字相同", async () => {
+    const d = await api("GET", `/apps/${encodeURIComponent(ontoRef)}`);
+    const labels = (d.body?.permissions ?? []).map((p) => p.label);
+    if (!labels.some((l) => /^读取本体「.+」（指标、对象）$/.test(l))) throw new Error("授权说明里没有读取本体：" + labels.join(" | "));
+    if (!labels.includes("执行本体动作「改名」（每次会先请你确认）")) throw new Error("授权说明里没有执行本体动作：" + labels.join(" | "));
+    await page.goto(base + `/#/apps/${ontoRef}`);
+    await page.reload();
+    await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
+    const source = await ontoFrame().locator("#source").innerText();
+    if (source !== setup.onto.source) throw new Error(`出处和 Agent 一侧不一样：应用「${source}」，Agent「${setup.onto.source}」`);
+    if (!/人工维护/.test(source)) throw new Error("出处里没写人工维护：" + source);
+  });
+  for (const vp of VIEWPORTS) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await step(`应用读本体-几何-${vp.name}`, async () => {
+      await page.goto(base + `/#/apps/${ontoRef}`);
+      await page.reload();
+      await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
+      await page.waitForTimeout(300);
+      const bad = await pageGeometry();
+      checks++;
+      for (const b of bad) errors.push(`[应用读本体-几何-${vp.name}] ${b}`);
+      await shot(`应用读本体-${vp.name}`);
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await step("应用读本体：英文界面的出处按英文写", async () => {
+    await setLocale("en");
+    await page.goto(base + `/#/apps/${ontoRef}`);
+    await page.reload();
+    await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
+    const source = await ontoFrame().locator("#source").innerText();
+    if (!/Maintained in Kumi/.test(source) || /人工维护/.test(source)) throw new Error("英文界面的出处不对：" + source);
+    await shot("应用读本体-英文出处");
+    await setLocale("zh");
+  });
+  await step("应用执行本体动作：弹出动作确认卡；拒绝时应用收到 rejected；允许后执行并记审计", async () => {
+    await page.goto(base + `/#/apps/${ontoRef}`);
+    await page.reload();
+    const frame = ontoFrame();
+    await frame.getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
+    await frame.getByRole("button", { name: "把「双 11」改名" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("预算看板 · 本体动作 · 改名", { exact: false }).waitFor({ timeout: 15000 });
+    await page.waitForTimeout(400); // 等入场动画播完
+    const bad = await pageGeometry();
+    checks++;
+    for (const b of bad) errors.push(`[本体动作确认] ${b}`);
+    await shot("应用读本体-动作确认");
+    await dialog.getByRole("button", { name: "拒绝" }).click();
+    await frame.getByText("没执行：", { exact: false }).waitFor({ timeout: 10000 });
+    if (!(await frame.getByText("rejected", { exact: false }).count())) throw new Error("拒绝时应用没拿到 rejected");
+    await frame.getByRole("button", { name: "把「双 11」改名" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "允许执行" }).click();
+    await frame.getByText("已执行：双 11 大促").waitFor({ timeout: 15000 });
+    const audit = await api("GET", "/audit?limit=50");
+    const row = (audit.body?.entries ?? []).find((e) => e.action === "ontology.action");
+    if (!row || row.detail?.via !== `app:${ontoRef}`) throw new Error("审计里没有这次本体动作：" + JSON.stringify(audit.body).slice(0, 300));
+    await shot("应用读本体-动作已执行");
+  });
   }
   if (SECTIONS.has("mcp")) {
 

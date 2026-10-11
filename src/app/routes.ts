@@ -49,8 +49,8 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例 */ type?: string; oid?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
-  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; open?: OntologyOpen }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
@@ -219,13 +219,17 @@ function parse(raw: string): Route {
       const tab = qs.get("tab") ?? undefined;
       const type = qs.get("type");
       const oid = qs.get("oid");
-      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义
-      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}) } : {}) } : {};
+      const segment = qs.get("segment");
+      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义；分群只在实例页签
+      const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}) } : {}) } : {};
       // 本体设置只在共享核心上（场景用核心的设置）
       const settings = qs.get("settings");
+      // 自动规则抽屉只在概览上（通知点开带 ?rules=<规则 id>）
+      const rules = !("tab" in t) ? qs.get("rules") : null;
+      const r = rules ? { rules } : {};
       const open = qs.get("open") ?? undefined;
       const o = inList(ONTOLOGY_OPEN, open) ? { open } : {};
-      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...(settings !== null ? { settings } : {}), ...(qs.get("start") === "1" ? { start: true as const } : {}), ...o } : { name: "ontologyScene", id: seg[1], ...t, ...o };
+      return seg[1] === "core" ? { name: "ontologyCore", ...t, ...r, ...(settings !== null ? { settings } : {}), ...(qs.get("start") === "1" ? { start: true as const } : {}), ...o } : { name: "ontologyScene", id: seg[1], ...t, ...r, ...o };
     }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
@@ -257,13 +261,15 @@ export function backLabelKey(back: string): "chat" | "ontology" | "page" {
   return "page";
 }
 
-function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; settings?: string; start?: true; open?: OntologyOpen }): string {
+function ontologyQuery(r: { tab?: OntologyTab; type?: string; oid?: string; segment?: string; settings?: string; rules?: string; start?: true; open?: OntologyOpen }): string {
   const p = new URLSearchParams();
+  if ((!r.tab || r.tab === "overview") && r.rules) p.set("rules", r.rules);
   if (r.tab && r.tab !== "overview") {
     p.set("tab", r.tab);
     if ((r.tab === "objects" || r.tab === "links") && r.type) {
       p.set("type", r.type);
       if (r.oid) p.set("oid", r.oid);
+      if (r.tab === "objects" && r.segment) p.set("segment", r.segment);
     }
   }
   if (r.settings !== undefined) p.set("settings", r.settings);

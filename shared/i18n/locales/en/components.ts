@@ -86,6 +86,7 @@ const dict: Record<string, string> = {
   "再点一次取消选择": "Click again to clear",
   "预览没有加载出来：服务可能已停止（执行环境空闲后会被回收），或拒绝了预览域名的访问。可以{link}查看具体原因，或让 Agent 重新启动服务后再预览。": "The preview didn't load. The service may have stopped (idle execution environments are reclaimed), or it refused access from the preview domain. {link} to see why, or ask the agent to restart the service and preview again.",
   "推荐「{option}」：{reason}": "Recommended: {option} · {reason}",
+  "填写你自己的": "Enter your own",
   "推荐理由：{reason}": "Why we recommend it: {reason}",
   "先按推荐，之后再看": "Use the recommendation for now, review later",
   "表单的步骤要是 1–11 的整数": "The form step must be a whole number from 1 to 11",

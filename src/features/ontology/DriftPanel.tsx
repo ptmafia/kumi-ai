@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { openOntologyAssistant } from "./api";
-import { loadDrift, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
+import { loadDrift, removeAlias, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
 import { assistantPrefill, driftSections, notePhrase, type DriftLine } from "./driftModel";
 import { ManageRow, Say } from "./parts";
 import type { OntologyDetail } from "./types";
@@ -49,6 +49,16 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
     }
   };
 
+  /** 撤销自动加的别名（P1 E1）：删掉别名，30 天内不再自动加 */
+  const undoAlias = async (aliasId: string) => {
+    try {
+      await removeAlias(aliasId);
+      toast.success(t("已撤销，30 天内不会再自动加这个叫法"));
+      await reload();
+    } catch (e) {
+      toast.error(t("没能撤销：{error}", { error: (e as Error).message }));
+    }
+  };
   const s = driftSections(view?.report ?? null, view?.pending ?? []);
   const rec = view?.autoApply ?? null;
   const canUndo = !!rec && !rec.undone && rec.v === detail.data.v && detail.canEdit;
@@ -98,7 +108,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
               )}
             </DriftGroup>
           )}
-          {s.applied.length > 0 && <DriftGroup tone="ok" title={t("这次自动应用了 {n} 条", { n: s.applied.length })} lines={s.applied} data="applied" onSettings={onSettings} onGrouping={onGrouping} />}
+          {s.applied.length > 0 && <DriftGroup tone="ok" title={t("这次自动应用了 {n} 条", { n: s.applied.length })} lines={s.applied} data="applied" onSettings={onSettings} onGrouping={onGrouping} onUndoAlias={detail.canEdit ? undoAlias : undefined} />}
           {s.info.length > 0 && <DriftGroup tone="info" title={t("提醒 {n} 条", { n: s.info.length })} lines={s.info} data="info" onSettings={onSettings} onGrouping={onGrouping} />}
         </>
       )}
@@ -158,7 +168,7 @@ const TONE = {
   info: { icon: Info, cls: "text-ink-3", border: "border-border-soft" },
 } as const;
 
-function DriftGroup({ tone, title, lines, data, onSettings, onGrouping, children }: { tone: keyof typeof TONE; title: string; lines: DriftLine[]; data: string; onSettings: () => void; onGrouping: () => void; children?: React.ReactNode }) {
+function DriftGroup({ tone, title, lines, data, onSettings, onGrouping, onUndoAlias, children }: { tone: keyof typeof TONE; title: string; lines: DriftLine[]; data: string; onSettings: () => void; onGrouping: () => void; onUndoAlias?: (aliasId: string) => void; children?: React.ReactNode }) {
   const T = TONE[tone];
   return (
     <div className={`flex flex-col gap-2 rounded-lg border ${T.border} bg-surface p-3`} data-ontology-drift-group={data}>
@@ -178,6 +188,11 @@ function DriftGroup({ tone, title, lines, data, onSettings, onGrouping, children
             {l.item.next?.kind === "settings" && (
               <Button variant="link" size="sm" onClick={onSettings}>
                 {t("去填写")}
+              </Button>
+            )}
+            {l.item.alias && onUndoAlias && (
+              <Button variant="link" size="sm" onClick={() => onUndoAlias(l.item.alias!)} data-ontology-alias-undo>
+                {t("撤销")}
               </Button>
             )}
             {l.item.next?.kind === "grouping" && (

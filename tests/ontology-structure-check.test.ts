@@ -243,3 +243,20 @@ test("save_ontology：指标自动带上按「达人」拆，确认卡条目上�
   const saved = ontologyData(await getOntology(owner, "core")).draft.metrics.find((x) => "name" in x && x.name === "cost_total") as { dimensions: string[] };
   assert.deepEqual(saved.dimensions, ["influencer.platform", "influencer"]);
 });
+
+test("形状：分群（P1 N1）也在写入前查——缺条件、期间写错，各自写清改法；发布检查同样给人看的话", () => {
+  const before = kolDef();
+  const after = with_(before, {
+    segments: [
+      { name: "hot", title: "高潜合作", on: "collaboration" } as never,
+      { name: "warm", title: "近期合作", on: "collaboration", where: "cost > 0", window: "7d" } as never,
+    ],
+  });
+  const p = shapeProblems(before, after);
+  const text = p.map((x) => `${x.what}：${x.problem}。${x.fix}`).join("\n");
+  assert.match(text, /分群「hot」：缺 where.*metric\('platform_roas'\)/);
+  assert.match(text, /分群「warm」：的 window 写法不对.*last_7_days/);
+  assert.deepEqual(shapeProblems(after, after), [], "没动的不查");
+  const issues = shapeIssues(after);
+  assert.ok(issues.some((i) => i.path === "segments.hot.where" && /还没写条件/.test(i.message)));
+});

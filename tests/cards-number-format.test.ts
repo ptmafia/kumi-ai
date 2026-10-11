@@ -72,3 +72,28 @@ test("来源行同一个指标只写一次", () => {
   const out = uniqueSources([s("1", "a"), s("2", "b"), s("3", "a")], "zh");
   assert.deepEqual(out.map((x) => x.stepId), ["1", "2"]);
 });
+
+test("走查 10：每千次阅读成本这类金额比率——分子列（内容成本）补 ¥；不到 1 元的单价按需要到 3 位，和正文 ¥0.104 一致", () => {
+  const cpm = { metric: { name: "cost_per_k_reads", format: "currency" }, rows: [{ group: { channel: "小红书" }, value: 0.104, numerator: 12800, denominator: 122898, currency: "CNY" }, { group: { channel: "公众号" }, value: 0.118, numerator: 12300, denominator: 104631, currency: "CNY" }] };
+  const look: SourceLookup = (id) => (id === "k" ? { stepId: id, label: "计算指标", ok: true, value: cpm, text: JSON.stringify(cpm), tool: "compute_metric", metric: metric(id, id) } : undefined);
+  const spec = {
+    type: "table",
+    title: "各渠道",
+    data: {
+      columns: [
+        { key: "ch", label: "渠道", type: "text" },
+        { key: "cpm", label: "每千次阅读成本", type: "number" },
+        { key: "cost", label: "内容成本", type: "number" },
+        { key: "reads", label: "阅读数", type: "number" },
+      ],
+      rows: [0, 1].map((i) => ({ ch: String(i), cpm: { $ref: `k#/rows/${i}/value` }, cost: { $ref: `k#/rows/${i}/numerator` }, reads: { $ref: `k#/rows/${i}/denominator` } })),
+    },
+  } as unknown as CardSpec;
+  const cols = (resolveCard(spec, look).card.data as { columns: TableColumn[] }).columns;
+  const by = (k: string) => cols.find((c) => c.key === k)!;
+  assert.equal(by("cost").unit, "currency:CNY");
+  assert.equal(by("reads").unit, undefined);
+  const d = columnDigits([0.104, 0.118, 0.131], "currency", "currency:CNY");
+  assert.equal(d, 3);
+  assert.match(formatCell(0.104, "currency", "currency:CNY", d), /0\.104/);
+});

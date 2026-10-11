@@ -64,11 +64,34 @@ test("人工维护的类型：有数据 / 空；还没查到时不下结论", ()
 });
 
 test("指标：暂不可算优先；否则取用到的类型里最差的；都好时写「可以计算」", () => {
-  assert.equal(metricDataStatus(metric("roas"), dtc, null, env(), { live: false, reason: "需要先同意存储数据（P1 提供）" })!.key, "unavailable");
+  assert.equal(metricDataStatus(metric("roas"), dtc, null, env(), { live: false, reason: "要先把数据同步存储下来才能算，这项功能还没开放" })!.key, "unavailable");
   const ok = metricDataStatus(metric("platform_roas"), dtc, null, env(), { live: true })!;
   assert.equal(ok.key, "live");
   assert.equal(ok.detail, "可以计算");
   const bad = metricDataStatus(metric("orders"), dtc, null, env({ integrations: ALL.filter((x) => x.slug !== "shopify") }))!;
   assert.equal(bad.key, "missing_integration");
   assert.equal(bad.detail, "还没有接入 Shopify");
+});
+
+test("能读，不能改（P1 N3）：类型上有集成动作、集成里没有对应写动作 → 让集成构建助手补写动作；建了但授权不够 → 去连接；指标照常可算", () => {
+  const actions = [
+    { name: "pause_campaign", title: "暂停广告活动", on: "campaign", kind: "integration", op: "update", parameters: { type: "object", properties: {} }, integration: [{ when: "platform == 'meta'", standard: "meta.update_campaign_status", input: {} }] },
+  ] as OntologyDef["actions"];
+  const withWrites = (writes: string[], actionsOf: string[] = []) => ALL.map((x) => (x.slug === "meta-ads" ? { ...x, actions: [...x.actions, ...actionsOf], writes } : { ...x, writes: [] }));
+  // 没有集成动作：不判断写
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]) }))!.key, "live");
+  // 有集成动作、但没人用（没有 Agent 选中、没有未过期的自动规则用到）：不提（和概览「数据接入」同一条判断）
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions }))!.key, "live");
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, inUse: ["resume_campaign"] }))!.key, "live");
+  const ro = typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, inUse: ["pause_campaign"] }))!;
+  assert.equal(ro.key, "read_only");
+  assert.equal(ro.label, "能读，不能改");
+  assert.match(ro.detail, /Meta 能读，不能改：集成里还没有写动作/);
+  assert.deepEqual(ro.next, { kind: "add_actions", integrationId: "i-meta", integration: "meta-ads", platform: "meta", actions: ["update_campaign_status"], write: true });
+  const scope = typeDataStatus(type("campaign"), env({ integrations: withWrites([], ["update_campaign_status"]), actions, inUse: ["pause_campaign"] }))!;
+  assert.equal(scope.key, "read_only");
+  assert.equal(scope.next?.kind, "connect");
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites(["meta.update_campaign_status"], ["update_campaign_status"]), actions, inUse: ["pause_campaign"] }))!.key, "live");
+  // 更差的状态（缺设置）优先
+  assert.equal(typeDataStatus(type("campaign"), env({ integrations: withWrites([]), actions, inUse: ["pause_campaign"], settings: { ...SETTINGS, meta_account_id: "" } }))!.key, "missing_settings");
 });

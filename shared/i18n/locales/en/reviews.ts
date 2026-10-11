@@ -101,5 +101,14 @@ const dict: Record<string, string> = {
   "audit::发起评审": "Requested review",
   "audit::结束评审": "Closed review",
   "请同事评审这张卡片，确认后会通知评审人": "Ask teammates to review this card. Reviewers are notified once you confirm",
+  "评审「{name}」已通过，已执行": "Review \"{name}\" was approved and the action ran",
+  "评审「{name}」已通过，执行结果不明：请到平台核对": "Review \"{name}\" was approved, but the result is unknown: check on the platform",
+  "评审「{name}」已通过，但执行失败": "Review \"{name}\" was approved, but the action failed",
+  "评审「{name}」已通过，但情况变了，没有执行": "Review \"{name}\" was approved, but things changed, so it didn't run",
+  "评审「{name}」没有通过，没有执行": "Review \"{name}\" wasn't approved, so it didn't run",
+  "请选择通过或退回": "Choose Approve or Reject",
+  "这张评审单只能通过或退回": "This review can only be approved or rejected",
+  "你的结论": "Your decision",
+  "退回时写明原因（发起人会看到）": "If you reject, say why (the requester will see it)",
 };
 export default dict;

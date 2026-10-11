@@ -54,12 +54,20 @@ test("接通 Meta + Shopify：两个平台可用、另两个仍缺集成；Meta 
   assert.equal(await code(settingOptions(ctx, "google_customer_id")), "integration_missing");
 });
 
-test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；12 道基准问题；场景「大促复盘」草稿；不发布", async () => {
+test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；15 道基准问题（12 道问答题 + 3 道动作题，按 Meta 里真实的广告活动生成）；场景「大促复盘」草稿；不发布", async () => {
+  fake.meta.campaigns.splice(0, Infinity, { id: "238500000101", name: "秋季拉新", status: "ACTIVE" }, { id: "238500000102", name: "品牌词", status: "ACTIVE" }, { id: "238500000103", name: "清仓", status: "PAUSED" });
   const r = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
   assert.deepEqual(r.included.sort(), ["meta", "shopify"]);
   assert.deepEqual(r.missing.map((m) => [m.platform, m.next?.kind]), [["google_ads", "build_integration"], ["ga4", "build_integration"]]);
   assert.ok(r.changes > 20);
-  assert.deepEqual(r.questions, { added: 12, total: 12 });
+  assert.deepEqual(r.questions, { added: 15, total: 15 }, "12 道问答题 + 3 道动作题（P1 E2）");
+  {
+    const { getAsset } = await import("../server/assets/repo");
+    const setId = (r.detail.data.settings as { benchmarkSetId?: string }).benchmarkSetId!;
+    const acts = ((await getAsset(ctx, setId, { kinds: ["evalset"] })).data as { cases: { input: string; expectedAction?: unknown }[] }).cases.filter((c) => c.expectedAction);
+    assert.deepEqual(acts.map((c) => c.input), ["把「秋季拉新」暂停", "把「品牌词」的日预算调到 1.5 万", "把已经暂停的「清仓」再暂停一次"]);
+  }
+  fake.meta.campaigns.splice(0, Infinity);
   assert.equal(r.scenario?.created, true);
   assert.equal(r.detail.data.v, 0);
   const types = r.detail.data.draft.types.map((t) => t.name);
@@ -82,11 +90,11 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
   assert.deepEqual(chk.problems.map((p) => p.code), []);
   const bs = await benchmarkStatus(ctx, "core", { draft: true });
   // GA4 还没接入：它的 2 道题「接入 GA4 后可答」，和「同意存储后可答」的 1 道一样不计入分母（主会话裁定 2026-10-11）
-  assert.equal(bs.answerability.total, 9);
+  assert.equal(bs.answerability.total, 12, "含 3 道动作题（广告活动在）");
   assert.equal(bs.answerability.excluded, 1);
   assert.equal(bs.answerability.awaitingPlatform, 2);
   assert.deepEqual(bs.answerability.byPlatform, [{ platform: "GA4", n: 2 }]);
-  assert.equal(bs.answerability.answerable, 9);
+  assert.equal(bs.answerability.answerable, 12);
   assert.ok(chk.warnings.some((w) => w.code === "benchmark_platform" && w.params?.platform === "GA4" && w.params?.n === 2));
   const r = await publish(ctx, "core");
   assert.equal(r.v, 1);
@@ -97,7 +105,7 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
 
 test("数据接入清单：按接通后能多回答的题排序——接入 GA4（2 道，用集成构建助手接入）在前；营销活动还没有数据（上传文件）；Google Ads 多不了题排在后面", async () => {
   const d = await dataAccess(ctx, "zh");
-  assert.equal(d.questions, 12);
+  assert.equal(d.questions, 15);
   const keys = d.items.map((x) => x.key);
   assert.equal(keys[0], "platform:ga4");
   const ga4 = d.items[0];
@@ -112,8 +120,37 @@ test("数据接入清单：按接通后能多回答的题排序——接入 GA4�
   assert.deepEqual(g.questions, []);
   assert.ok(g.brings);
   assert.ok(keys.indexOf("platform:google_ads") > keys.indexOf("upload:marketing_initiative"));
-  // 已接通的 Meta / Shopify 不在清单里
-  assert.ok(!keys.includes("platform:meta") && !keys.includes("platform:shopify"));
+  // 已接通的 Shopify 不在清单里；Meta 读数通了、集成里也没有写动作，但还没有哪个 Agent 打开集成动作：不列「能读，不能改」（不给首次使用加噪音）
+  assert.ok(!keys.includes("platform:shopify"));
+  assert.ok(!keys.includes("platform:meta"));
+});
+
+test("能读，不能改：只在有 Agent 打开了（或自动规则用到）要写权限的集成动作时才列，写明补上后哪些打开的动作能改；Agent 删掉后不再列", async () => {
+  const { addResource } = await import("../server/store.ts");
+  const { trashAsset } = await import("../server/assets/repo.ts");
+  const core = (await listOntologies(ctx, "zh")).core!;
+  const agent = await addResource(ctx, "agent", "投放助手", { prompt: "x", providerId: "", model: "", memoryEnabled: false, status: "draft", ontology: { ids: [core.id], actions: ["pause_campaign"] } });
+  const d = await dataAccess(ctx, "zh");
+  const meta = d.items.find((x) => x.key === "platform:meta")!;
+  assert.equal(meta.status, "read_only");
+  assert.deepEqual(meta.questions, []);
+  assert.equal(meta.next?.kind, "add_actions");
+  assert.deepEqual((meta.next as { actions: string[]; write?: boolean }).actions, ["update_campaign_status"]);
+  assert.equal((meta.next as { write?: boolean }).write, true);
+  assert.equal(meta.brings, "补上后，本体动作「暂停广告活动」就能改 Meta 里的设置");
+  // 只打开了内部动作 / 没打开任何动作的 Agent 不算
+  await trashAsset(ctx, agent.id);
+  await addResource(ctx, "agent", "只读助手", { prompt: "x", providerId: "", model: "", memoryEnabled: false, status: "draft", ontology: { ids: [core.id], actions: [] } });
+  assert.ok(!(await dataAccess(ctx, "zh")).items.some((x) => x.key === "platform:meta"));
+  // 自动规则要准备「恢复广告活动」：同样算在用；规则过期后不算
+  const { repo } = await import("../server/db/data-source.ts");
+  const { OntoRules } = await import("../server/db/entities.ts");
+  const t0 = Date.now();
+  await repo(OntoRules).insert({ id: "r_ro", workspaceId: ctx.workspaceId, ontologyId: core.id, createdBy: ctx.userId, title: "ROAS 低就恢复", when: "{}", check: "daily@09:00", then: JSON.stringify([{ action: "resume_campaign", mode: "prepare" }]), limits: "{}", status: "active", snoozedUntil: null, expiresAt: null, pausedReason: null, failures: 0, followers: "[]", muted: "[]", snoozes: "{}", nextCheckAt: t0, lastCheckAt: null, createdAt: t0, updatedAt: t0 });
+  const viaRule = (await dataAccess(ctx, "zh")).items.find((x) => x.key === "platform:meta")!;
+  assert.equal(viaRule.brings, "补上后，本体动作「恢复广告活动」就能改 Meta 里的设置");
+  await repo(OntoRules).update({ id: "r_ro" }, { status: "expired" });
+  assert.ok(!(await dataAccess(ctx, "zh")).items.some((x) => x.key === "platform:meta"));
 });
 
 test("GA4 接通后清单写「再套一次模板」；再套一次：只补 GA4 的部分，已有的题和场景不重复建", async () => {

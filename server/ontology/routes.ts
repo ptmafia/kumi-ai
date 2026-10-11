@@ -17,6 +17,10 @@ import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./
 import { isTemplateId } from "./templates/index.ts";
 import { handleDriftApi } from "./drift-routes.ts";
 import { handleChangesApi } from "./change-review.ts";
+import { handleCompareApi, scheduleCompareQuietly } from "./compare.ts";
+import { aliasesOf, removeAlias, usageStatus } from "./gaps.ts";
+// 本体动作的主管评审：注册评审单关闭钩子（P1 N4）
+import "./action-review.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -49,6 +53,18 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
+  // ── P1 N6：撤回一次自动执行（为反向动作准备一张确认卡，返回会话；不直接执行） ──
+  if (parts[1] === "rules" && parts[3] === "undo" && parts.length === 4 && method === "POST") {
+    requireInteractive(ctx);
+    const b = parse(z.object({ runId: z.string().min(1).max(64), objectId: z.string().min(1).max(64) }).strict(), await h.json(req, 2000));
+    const { undoRuleAction } = await import("./rule-respond.ts");
+    h.send(res, await undoRuleAction(ctx, parts[2], b));
+    return true;
+  }
+
+  // ── P1 N7：自动规则的抽屉、开关、静默、改数字、删除、复制、接管、续期、运行记录（server/ontology/rule-routes.ts） ──
+  if ((parts[1] === "rules" || parts[2] === "rules") && (await (await import("./rule-routes.ts")).handleRulesApi(req, res, ctx, parts, method, locale, h))) return true;
+
   // ── M2-4：本体构建助手（没有就建一个；编辑者以上、要登录使用） ──
   if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
     requireInteractive(ctx);
@@ -80,6 +96,19 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
+  // ── P1 E1：对象别名（对象抽屉「也叫」；删 = 撤销自动加的别名，30 天内不再自动加） ──
+  if (parts[1] === "aliases" && parts.length === 2 && method === "GET") {
+    const oid = url.searchParams.get("object") ?? "";
+    if (!oid || oid.length > 64) fail(400, "要给出对象（object）");
+    h.send(res, { aliases: await aliasesOf(ctx, oid) });
+    return true;
+  }
+  if (parts[1] === "aliases" && parts.length === 3 && method === "DELETE") {
+    requireInteractive(ctx);
+    h.send(res, await removeAlias(ctx, parts[2]));
+    return true;
+  }
+
   // ── M1-4：一个本体的定义 ──
   if (isOntologyRef(parts[1])) {
     const ref = parts[1];
@@ -100,6 +129,8 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     if (parts[2] === "draft" && parts.length === 3 && method === "PUT") {
       const b = parse(z.object({ changes: z.array(z.unknown()).max(2000).optional(), definition: z.unknown().optional(), expectedDraftHash: z.string().min(1).max(64) }), await h.json(req, DEF_BODY_MAX));
       const { asset, changes } = await saveDraft(ctx, ref, b);
+      // 口径 / 动作改动：后台排一次改前改后（P1 E2）
+      await scheduleCompareQuietly(ctx, asset.id);
       h.send(res, { ...(await presentOntology(ctx, asset)), changes });
       return true;
     }
@@ -137,6 +168,13 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     }
     // ── M2-5：本体变更清单、评审、直接通过 / 退回、撤回（server/ontology/change-review.ts） ──
     if (await handleChangesApi(req, res, ctx, parts, method, h)) return true;
+    // ── P1 E2：改前改后（server/ontology/compare.ts） ──
+    if (await handleCompareApi(req, res, ctx, parts, method, h)) return true;
+    // ── P1 E1：最近一次使用缺口处理的结果（核心、场景都有；核心的同时并进 /drift） ──
+    if (parts[2] === "usage" && parts.length === 3 && method === "GET") {
+      h.send(res, await usageStatus(ctx, ref));
+      return true;
+    }
     // ── M2-7：检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
     if (await handleDriftApi(req, res, ctx, parts, method, h)) return true;
     // ── M2-6：基准问题（server/ontology/benchmark.ts） ──

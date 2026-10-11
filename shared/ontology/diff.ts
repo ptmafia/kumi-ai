@@ -29,6 +29,7 @@ export function groupOf(kind: ChangeKind): ChangeGroup {
   switch (kind) {
     case "metric":
     case "measure":
+    case "segment":
       return "metric";
     case "identityRule":
       return "identity";
@@ -80,7 +81,7 @@ const omit = <T extends object, K extends keyof T>(o: T, keys: K[]): Omit<T, K> 
 const propValue = (p: PropertyDef) => omit(p, ["slot"]);
 const propShell = (p: PropertyDef) => omit(p, ["slot", "synonyms", "description"]);
 const typeValue = (t: ObjectTypeDef): ObjectTypeDef => ({ ...omit(t, ["uniqueSlots"]), properties: t.properties.map(propValue) });
-const typeShell = (t: ObjectTypeDef) => omit(t, ["properties", "sources", "synonyms", "description", "uniqueSlots"]);
+const typeShell = (t: ObjectTypeDef) => omit(t, ["properties", "sources", "synonyms", "description", "uniqueSlots", "owner"]);
 const metricValue = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability"]));
 const metricShell = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m : omit(m, ["version", "availability", "synonyms"]));
 const identityKey = (r: Record<string, unknown>, i: number) => (typeof r.name === "string" && r.name ? r.name : `#${i}`);
@@ -128,6 +129,8 @@ export function diffDefs(from: OntologyDef | null, to: OntologyDef): ChangeOp[] 
       continue;
     }
     if (!sameJson(typeShell(prev), typeShell(t))) out.push(make("update", "type", t.name, { value: typeShell(t), before: typeShell(prev) }));
+    // 负责人（P1 N2）：类型上的 owner 单独一条（type、name 都是类型名）
+    if (!sameJson(prev.owner ?? null, t.owner ?? null)) out.push(make(!prev.owner ? "add" : !t.owner ? "remove" : "update", "owner", t.name, { type: t.name, value: t.owner, before: prev.owner }));
     const fromProps = new Map(prev.properties.map((p) => [p.name, p]));
     const toProps = new Set(t.properties.map((p) => p.name));
     for (const p of t.properties) {
@@ -171,6 +174,8 @@ export function diffDefs(from: OntologyDef | null, to: OntologyDef): ChangeOp[] 
   }
   named("action", f.actions, to.actions, (x) => x.name, (x) => x);
   named("groupingRule", f.groupingRules ?? [], to.groupingRules ?? [], (x) => x.name, (x) => x);
+  // 分群：整条一起比（同义词、说明也在里面）；服务端写回的 availability 不进差异
+  named("segment", f.segments ?? [], to.segments ?? [], (x) => x.name, (x) => omit(x, ["availability"]));
   named("identityRule", f.identityRules ?? [], to.identityRules ?? [], identityKey, (x) => x);
 
   // 场景：uses、extends
@@ -222,7 +227,7 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
         else if (c.op === "add") upsert(d.types, (t) => t.name, c.name, v as ObjectTypeDef);
         else {
           const t = needType(c, c.name);
-          const keep = { properties: t.properties, sources: t.sources, synonyms: t.synonyms, description: t.description, uniqueSlots: t.uniqueSlots };
+          const keep = { properties: t.properties, sources: t.sources, synonyms: t.synonyms, description: t.description, uniqueSlots: t.uniqueSlots, owner: v && typeof v === "object" && Object.hasOwn(v, "owner") ? (v as ObjectTypeDef).owner : t.owner };
           const next = { ...(v as ObjectTypeDef), ...keep } as ObjectTypeDef;
           for (const k of Object.keys(keep) as (keyof typeof keep)[]) if (next[k] === undefined) delete next[k];
           upsert(d.types, (x) => x.name, c.name, next);
@@ -303,6 +308,18 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
         upsert(d.metrics, metricKey, c.name, next);
         break;
       }
+      case "segment": {
+        const list = d.segments ?? [];
+        if (c.op === "remove") setOpt(d, "segments", removeKey(list, (x) => x.name, c.name), (x) => !x?.length);
+        else {
+          const old = list.find((x) => x.name === c.name);
+          const next = { ...(v as NonNullable<OntologyDef["segments"]>[number]) };
+          if (old?.availability) next.availability = old.availability;
+          upsert(list, (x) => x.name, c.name, next);
+          d.segments = list;
+        }
+        break;
+      }
       case "groupingRule": {
         const list = d.groupingRules ?? [];
         if (c.op === "remove") setOpt(d, "groupingRules", removeKey(list, (x) => x.name, c.name), (x) => !x?.length);
@@ -337,6 +354,11 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
           ext[ct] = { properties: props };
         }
         if (!Object.keys(ext).length) delete d.extends;
+        break;
+      }
+      case "owner": {
+        const t = needType(c, c.type ?? c.name);
+        setOpt(t, "owner", c.op === "remove" ? undefined : (v as ObjectTypeDef["owner"]), (x) => !x);
         break;
       }
       case "setting":
@@ -388,6 +410,8 @@ export function splitCoreChanges(cs: ChangeOp[], coreDef: OntologyDef | null): {
         return has(coreDef?.guidance, c.name);
       case "groupingRule":
         return has(coreDef?.groupingRules, c.name);
+      case "segment":
+        return has(coreDef?.segments, c.name);
       case "metric": {
         const v = c.value as Partial<MetricDef & MetricReuse> | undefined;
         if (v && (v.reuse || v.overrides)) return false;
@@ -401,7 +425,7 @@ export function splitCoreChanges(cs: ChangeOp[], coreDef: OntologyDef | null): {
     let isCore = false;
     if (c.kind === "source" || c.kind === "identityRule") isCore = true;
     else if (c.kind === "type") isCore = coreTypes.has(c.name) || (c.op === "add" && (c.value as ObjectTypeDef | undefined)?.origin === "source");
-    else if (c.kind === "property") isCore = coreTypes.has(c.type ?? "");
+    else if (c.kind === "property" || c.kind === "owner") isCore = coreTypes.has(c.type ?? c.name);
     else if (c.kind === "synonym" || c.kind === "description") {
       const o = parseOwner(c.name);
       isCore = !!o && ((o.kind !== "def" && o.kind !== "metric" && coreTypes.has(o.type)) || (o.kind === "metric" && (coreDef?.metrics ?? []).some((m) => !isMetricReuse(m) && m.name === o.metric)));

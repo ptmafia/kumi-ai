@@ -40,6 +40,8 @@ export type SqlTarget = {
   now?: number;
   /** today() 的时区，默认 UTC */
   timezone?: string;
+  /** me() 编成这个参数（分群：当前查看的人）；不给时 me() 不能编 */
+  userId?: string;
   /** 默认 onto_objects / onto_links */
   tables?: { objects: string; links: string };
 };
@@ -156,7 +158,8 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
   };
 
   const call = (n: Extract<Expr, { k: "call" }>, cur: SqlTarget, inAgg: boolean): C => {
-    const args = n.args.map((x) => comp(x, cur, inAgg));
+    // metric() / daysInRow() 的参数是名字字面量，不编（否则会登记用不上的参数）
+    const args = n.fn === "metric" || n.fn === "daysInRow" ? [] : n.args.map((x) => comp(x, cur, inAgg));
     const a0 = args[0];
     switch (n.fn) {
       case "len":
@@ -203,6 +206,12 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
         const t = vs.find((c) => c.t !== "null")?.t ?? "null";
         return { sql: `COALESCE(${vs.map((c) => c.sql).join(", ")})`, t };
       }
+      case "me":
+        if (target.userId === undefined) return bad(n, msg("第 {pos} 个字符：不知道当前用户，me() 不能在这里用"));
+        return { sql: param(target.userId), t: "text" };
+      case "metric":
+      case "daysInRow":
+        return bad(n, msg("第 {pos} 个字符：{fn}() 要先算指标，不能下推到数据库"), { fn: n.fn });
     }
   };
 
@@ -298,15 +307,31 @@ export function objectSqlTarget(
     now?: number;
     timezone?: string;
     tables?: { objects: string; links: string };
+    /** me() 的取值（分群） */
+    userId?: string;
+    /**
+     * 虚拟属性 owner（P1 N2，类型配了负责人时给）：手动指定（onto_owners）优先，其次 property。
+     * pushable = false（负责人还要沿关系继承或按规则算）时 owner 编不了，抛 ExprError，调用方改在内存里求值。
+     */
+    owner?: { property: string | null; pushable: boolean };
   },
 ): SqlTarget {
   const byName = new Map(o.properties.map((p) => [p.name, p]));
+  const virtualOwner = !!o.owner && (!byName.has("owner") || o.owner.property === "owner");
   return {
     alias: o.alias,
     now: o.now,
     timezone: o.timezone,
     tables: o.tables,
+    ...(o.userId !== undefined ? { userId: o.userId } : {}),
     prop(name) {
+      if (name === "owner" && virtualOwner) {
+        if (!o.owner!.pushable) return null;
+        const p = o.owner!.property ? byName.get(o.owner!.property) : undefined;
+        const fallback = p ? ownerPropSql(s, o.alias, p) : "NULL";
+        const manual = `(SELECT oo.${s.q("userId")} FROM ${s.q("onto_owners")} oo WHERE oo.${s.q("workspaceId")} = ${o.alias}.${s.q("workspaceId")} AND oo.${s.q("objectId")} = ${o.alias}.${s.q("id")})`;
+        return { sql: s.d === "mysql" ? `(COALESCE(${manual}, ${fallback}) COLLATE utf8mb4_bin)` : s.d === "postgres" ? `(COALESCE(${manual}, ${fallback}) COLLATE "C")` : `COALESCE(${manual}, ${fallback})`, kind: "text" };
+      }
       const sys = Object.hasOwn(SYSTEM_COLUMNS, name) ? SYSTEM_COLUMNS[name] : undefined;
       if (sys) return { sql: `${o.alias}.${s.q(sys.column)}`, kind: sys.kind };
       const p = byName.get(name);
@@ -321,4 +346,10 @@ export function objectSqlTarget(
       return { link: l.link, dir: l.dir, target: (alias) => objectSqlTarget(s, { alias, properties: l.properties, now: o.now, timezone: o.timezone, tables: o.tables }) };
     },
   };
+}
+
+/** 负责人属性（成员 id）的文本取值：有 t / u 槽位走槽位列，否则读 value JSON */
+function ownerPropSql(s: Pick<SqlBuilder, "d" | "q">, alias: string, p: TargetProperty): string {
+  if (p.slot && /^[tu]\d$/.test(p.slot)) return `${alias}.${s.q(p.slot)}`;
+  return jsonProp(s, alias, p.name, "text");
 }

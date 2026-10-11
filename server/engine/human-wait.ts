@@ -43,6 +43,8 @@ export function runWaitState(runId: string): { waitedMs: number; waitingSince: n
   const c = waitClocks.get(runId);
   return { waitedMs: c?.total ?? 0, waitingSince: c && c.active > 0 ? c.since : null };
 }
+/** 这次运行（或它名下的子运行）现在正卡在等人处理上（停机排空用：这样的运行不值得等，见 concurrency.ts 的 finishHarnessRuns） */
+export const waitingOnHuman = (runId: string): boolean => (waitClocks.get(runId)?.active ?? 0) > 0;
 /** 每个运行的落库与事件串行（先开始后结束，不会乱序覆盖） */
 const publishChains = new Map<string, Promise<void>>();
 function publishWait(runId: string, root: boolean): void {

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="560" viewBox="0 0 1320 560" font-family="PingFang SC, Noto Sans SC, Hiragino Sans GB, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#736b60"/></marker></defs>
+<rect width="1320" height="560" fill="#faf8f4"/>
+<text x="24" y="30" font-size="14" fill="#5f5a52" font-weight="600" text-anchor="start" >示意 1 · 从零搭建的本体（7 个类型 · 3 条关系 · 21 个指标 · 数据都来自上传文件）· 选中「合作」</text>
+<rect x="24" y="48" width="230" height="30" rx="8" fill="#ffffff" stroke="#e2dccf"/>
+<circle cx="42" cy="62" r="5" fill="none" stroke="#857c70" stroke-width="1.5"/><line x1="46" y1="66" x2="50" y2="70" stroke="#857c70" stroke-width="1.5"/>
+<text x="58" y="68" font-size="13" fill="#857c70" font-weight="normal" text-anchor="start" >搜索类型或指标</text>
+<text x="270" y="68" font-size="13" fill="#736b60" font-weight="normal" text-anchor="start" >数据都由团队维护（来自上传的文件）——只有一种来源，不画来源分组和图例</text>
+<rect x="24" y="92" width="876" height="420" rx="12" fill="#ffffff" stroke="#e2dccf"/>
+<g>
+<rect x="48" y="132" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<text x="62" y="162" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >达人</text>
+<circle cx="66" cy="179" r="3.5" fill="#2f6b3f"/>
+<text x="75" y="183" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="60" y1="194" x2="220" y2="194" stroke="#f3efe7"/>
+<rect x="60" y="200" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="86" y="213" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 3</text>
+<text x="118" y="213" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >达人数、平均粉丝…</text>
+</g>
+<g><line x1="140.0" y1="224" x2="140.0" y2="298" stroke="#3b5bdb" stroke-width="1.5" marker-end="url(#arr)"/><rect x="115.0" y="251.0" width="50" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="140.0" y="266.0" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >有多个</text></g>
+<g>
+<rect x="48" y="300" width="184" height="92" rx="10" fill="#ffffff" stroke="#3b5bdb" stroke-width="2"/>
+<text x="62" y="330" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >合作</text>
+<circle cx="66" cy="347" r="3.5" fill="#2f6b3f"/>
+<text x="75" y="351" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="60" y1="362" x2="220" y2="362" stroke="#f3efe7"/>
+<rect x="60" y="368" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="86" y="381" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 5</text>
+<text x="118" y="381" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >合作费用合计、单…</text>
+</g>
+<g opacity="0.35">
+<rect x="260" y="132" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<text x="274" y="162" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >线索</text>
+<circle cx="278" cy="179" r="3.5" fill="#2f6b3f"/>
+<text x="287" y="183" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="272" y1="194" x2="432" y2="194" stroke="#f3efe7"/>
+<rect x="272" y="200" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="298" y="213" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 2</text>
+<text x="330" y="213" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >线索数、线索转化率</text>
+</g>
+<g opacity="0.35"><line x1="352.0" y1="224" x2="352.0" y2="298" stroke="#736b60" stroke-width="1.5" marker-end="url(#arr)"/><rect x="333.0" y="251.0" width="38" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="352.0" y="266.0" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >转成</text></g>
+<g opacity="0.35">
+<rect x="260" y="300" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<text x="274" y="330" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >商机</text>
+<circle cx="278" cy="347" r="3.5" fill="#2f6b3f"/>
+<text x="287" y="351" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="272" y1="362" x2="432" y2="362" stroke="#f3efe7"/>
+<rect x="272" y="368" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="298" y="381" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 3</text>
+<text x="330" y="381" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >商机数、下单转化…</text>
+</g>
+<g opacity="0.35">
+<rect x="472" y="132" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<text x="486" y="162" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >门店</text>
+<circle cx="490" cy="179" r="3.5" fill="#2f6b3f"/>
+<text x="499" y="183" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="484" y1="194" x2="644" y2="194" stroke="#f3efe7"/>
+<rect x="484" y="200" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="510" y="213" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 1</text>
+<text x="542" y="213" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >门店数</text>
+</g>
+<g opacity="0.35"><line x1="564.0" y1="224" x2="564.0" y2="298" stroke="#736b60" stroke-width="1.5" marker-end="url(#arr)"/><rect x="539.0" y="251.0" width="50" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="564.0" y="266.0" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >有多个</text></g>
+<g opacity="0.35">
+<rect x="472" y="300" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<text x="486" y="330" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >门店活动</text>
+<circle cx="490" cy="347" r="3.5" fill="#2f6b3f"/>
+<text x="499" y="351" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="484" y1="362" x2="644" y2="362" stroke="#f3efe7"/>
+<rect x="484" y="368" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="510" y="381" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 3</text>
+<text x="542" y="381" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >活动场次、到店…</text>
+</g>
+<text x="684" y="120" font-size="12" fill="#857c70" font-weight="normal" text-anchor="start" >还没有关系</text>
+<g opacity="0.35">
+<rect x="684" y="132" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<text x="698" y="162" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >社群</text>
+<circle cx="702" cy="179" r="3.5" fill="#2f6b3f"/>
+<text x="711" y="183" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<line x1="696" y1="194" x2="856" y2="194" stroke="#f3efe7"/>
+<rect x="696" y="200" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="722" y="213" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 4</text>
+<text x="754" y="213" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >人均发言数、活…</text>
+</g>
+<rect x="684" y="300" width="184" height="92" rx="10" fill="none" stroke="#e2dccf" stroke-dasharray="4 4"/>
+<text x="776.0" y="342" font-size="13" fill="#736b60" font-weight="normal" text-anchor="middle" >+ 让助手补关系</text>
+<text x="776.0" y="362" font-size="12" fill="#857c70" font-weight="normal" text-anchor="middle" >（社群和谁有关？）</text>
+<rect x="40" y="420" width="844" height="34" rx="8" fill="#f3efe7"/>
+<text x="54" y="442" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >合作 · 每个合作属于一个达人 · 5 个指标在右侧；其余变淡。点空白处取消</text>
+<text x="40" y="488" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >按关系自动排列：上面是「一」，下面是「多」 · 拖动平移 · ⌘ 滚动缩放</text>
+<rect x="780" y="472" width="28" height="24" rx="6" fill="#ffffff" stroke="#e2dccf"/><text x="794" y="489" font-size="13" fill="#5f5a52" font-weight="normal" text-anchor="middle" >−</text>
+<rect x="816" y="472" width="28" height="24" rx="6" fill="#ffffff" stroke="#e2dccf"/><text x="830" y="489" font-size="13" fill="#5f5a52" font-weight="normal" text-anchor="middle" >+</text>
+<rect x="852" y="472" width="28" height="24" rx="6" fill="#ffffff" stroke="#e2dccf"/><text x="866" y="489" font-size="13" fill="#5f5a52" font-weight="normal" text-anchor="middle" >⤢</text>
+<rect x="916" y="92" width="380" height="420" rx="12" fill="#ffffff" stroke="#e2dccf"/>
+<text x="936" y="126" font-size="18" fill="#2b2926" font-weight="600" text-anchor="start" >合作</text>
+<text x="1276" y="126" font-size="13" fill="#3b5bdb" font-weight="normal" text-anchor="end" >查看详情 ›</text>
+<text x="936" y="150" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >合作由团队在 Kumi 里维护 · 来自上传文件 · 有数据</text>
+<text x="936" y="182" font-size="13" fill="#5f5a52" font-weight="600" text-anchor="start" >关系</text>
+<text x="936" y="204" font-size="13" fill="#2b2926" font-weight="normal" text-anchor="start" >每个合作属于一个达人</text>
+<text x="936" y="238" font-size="13" fill="#5f5a52" font-weight="600" text-anchor="start" >指标 5</text>
+<rect x="928" y="252" width="356" height="38" rx="8" fill="#e0e7ff"/>
+<text x="940" y="268" font-size="13" fill="#3b5bdb" font-weight="500" text-anchor="start" >合作费用合计</text>
+<text x="940" y="284" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >合作费用相加</text>
+<text x="1272" y="276" font-size="14" fill="#857c70" font-weight="normal" text-anchor="end" >›</text>
+<rect x="928" y="296" width="356" height="38" rx="8" fill="#faf8f4"/>
+<text x="940" y="312" font-size="13" fill="#2b2926" font-weight="500" text-anchor="start" >单次互动成本</text>
+<text x="940" y="328" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >合作费用 ÷ 互动数</text>
+<text x="1272" y="320" font-size="14" fill="#857c70" font-weight="normal" text-anchor="end" >›</text>
+<rect x="928" y="340" width="356" height="38" rx="8" fill="#faf8f4"/>
+<text x="940" y="356" font-size="13" fill="#2b2926" font-weight="500" text-anchor="start" >千次曝光成本</text>
+<text x="940" y="372" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >合作费用 ÷ 曝光数 × 1000</text>
+<text x="1272" y="364" font-size="14" fill="#857c70" font-weight="normal" text-anchor="end" >›</text>
+<rect x="928" y="384" width="356" height="38" rx="8" fill="#faf8f4"/>
+<text x="940" y="400" font-size="13" fill="#2b2926" font-weight="500" text-anchor="start" >互动数合计</text>
+<text x="940" y="416" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >互动数相加</text>
+<text x="1272" y="408" font-size="14" fill="#857c70" font-weight="normal" text-anchor="end" >›</text>
+<rect x="928" y="428" width="356" height="38" rx="8" fill="#faf8f4"/>
+<text x="940" y="444" font-size="13" fill="#2b2926" font-weight="500" text-anchor="start" >曝光数合计</text>
+<text x="940" y="460" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >曝光数相加</text>
+<text x="1272" y="452" font-size="14" fill="#857c70" font-weight="normal" text-anchor="end" >›</text>
+<text x="936" y="494" font-size="12" fill="#857c70" font-weight="normal" text-anchor="start" >指向一个指标：图上亮它用到的类型；点开打开指标抽屉</text>
+</svg>

@@ -34,7 +34,7 @@
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
 import { ontologySummary } from "../ontology/summary.ts";
 // i18n-ignore：给模型看的固定指令（基准问题评估，计划 M2-6）
-const ONTOLOGY_EVAL_PROMPT = "你在回答本体的基准问题。只用本体工具（describe_ontology、resolve_entity、query_objects、compute_metric）回答；数字要来自工具结果。答不了时直接说缺什么（哪个指标、哪类数据、哪个集成），不要编。";
+const ONTOLOGY_EVAL_PROMPT = "你在回答本体的基准问题。只用本体工具（describe_ontology、resolve_entity、query_objects、compute_metric）回答；数字要来自工具结果。答不了时直接说缺什么（哪个指标、哪类数据、哪个集成），不要编。问题要你改东西（暂停、调预算等）时，先找到对象，再调对应的本体动作工具（onto_…）：评估只记录计划、不执行；被拦下就说明原因。";
 import { createLanguageReminderHook } from "./language-reminder";
 import {
   AgentHarness,
@@ -496,7 +496,7 @@ export async function createHarness(
         // 绑定的本体摘要（运行开始时固定的版本，内容确定）：任何一步失败都不加这一节，不影响运行
         let ontologySection = "";
         try {
-          if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh");
+          if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh", { reportGaps: rec.tc.labels.has("report_ontology_gap"), rules: rec.tc.labels.has("create_rule") });
         } catch (e) {
           console.warn("[harness] 本体摘要生成失败，本轮不加：" + (e instanceof Error ? e.message : String(e)));
         }

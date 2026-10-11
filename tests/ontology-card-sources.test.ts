@@ -93,3 +93,9 @@ test("工具步骤的出处名按界面语言写（「查询对象」→ Query o
   assert.equal(sourceLabel({ stepId: "s", label: "查询对象" }, "en"), "Query objects");
   assert.equal(sourceLabel({ stepId: "s", label: "我的工具" }, "en"), "我的工具");
 });
+
+test("出处里的本体动作（服务端存「本体动作 · 动作名」）：框架文字按界面语言，动作名原样（N9a-2）", () => {
+  assert.equal(sourceLabel({ stepId: "s1", label: "本体动作 · 改预算" }, "zh"), "本体动作 · 改预算");
+  assert.doesNotMatch(sourceLabel({ stepId: "s1", label: "本体动作 · 改预算" }, "en"), /本体动作/);
+  assert.match(sourceLabel({ stepId: "s1", label: "本体动作 · 改预算" }, "en"), /改预算/);
+});

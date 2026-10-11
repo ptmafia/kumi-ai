@@ -3,7 +3,7 @@
 import { msg } from "../../../shared/i18n/index.ts";
 import { emptyDef, type MetricDef, type MetricReuse, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { metric, prop, txOf } from "../packs/build.ts";
-import { initiativeParts, initiativeType, reportingGuidance } from "./common.ts";
+import { initiativeParts, initiativeType, reportingGuidance, starterSegments } from "./common.ts";
 import type { MarketingTemplate } from "./types.ts";
 
 /** 有效订单：不含测试单、不含取消单（和 Shopify 映射包的订单数、订单金额、对账同一个口径） */
@@ -32,6 +32,7 @@ export const dtcTemplate: MarketingTemplate = {
       constraints: parts.constraints,
       guidance: reportingGuidance(tx, has),
       actions: parts.actions,
+      segments: starterSegments(tx, has),
     };
     if (has.shop) {
       def.measures.push({ name: "net_sales", on: "order", agg: "sum", property: "subtotal", filter: VALID_ORDER, title: tx(msg("净销售额")) });
@@ -131,7 +132,7 @@ export const dtcTemplate: MarketingTemplate = {
             description: tx(msg("目标值要大于 0，填 0 或负数会被拒绝。")),
           },
         ],
-        guidance: [{ name: "promo_scope", text: tx(msg("大促复盘只看营销活动关联的广告活动；没关联的广告活动不算进大促。")) }],
+        guidance: [{ name: "promo_scope", on: "marketing_initiative", text: tx(msg("大促复盘只看营销活动关联的广告活动；没关联的广告活动不算进大促。")), triggers: ["大促", "双11", "双 11", "618", "复盘", "promo", "セール", "キャンペーン"] }],
         metrics: [...reuse("platform_roas"), ...reuse("spend"), ...reuse("net_sales"), ...reuse("orders")],
       };
     },
@@ -149,6 +150,11 @@ export const dtcTemplate: MarketingTemplate = {
     { id: "dtc_sessions_by_source", input: msg("上周网站的访问从哪些来源来？"), types: ["session_daily"], metrics: ["sessions"] },
     { id: "dtc_best_landing_page", input: msg("哪个落地页的转化最好？"), types: ["landing_page_daily"], metrics: ["landing_page_key_event_rate"] },
     { id: "dtc_double11_roas_ours", input: msg("双 11 的 ROAS 按店铺订单算是多少？"), types: ["marketing_initiative", "order"], metrics: ["roas"], needsStored: true },
+    // 动作题（P1 E2）：评估里动作只记录不执行；改动作（新动作、前置条件、评审、自动执行）时改前改后靠它们回归
+    // 对象按起步时工作空间里真实的广告活动挑（templateQuestions 的 objects），挑不到就不放
+    { id: "dtc_action_pause", input: msg("把「{object}」暂停"), types: ["campaign"], metrics: [], action: { action: "pause_campaign", pick: "active" } },
+    { id: "dtc_action_budget", input: msg("把「{object}」的日预算调到 1.5 万"), types: ["campaign"], metrics: [], action: { action: "adjust_campaign_budget", pick: "another_active", params: { daily_budget: 15000 } } },
+    { id: "dtc_action_pause_again", input: msg("把已经暂停的「{object}」再暂停一次"), types: ["campaign"], metrics: [], action: { action: "pause_campaign", pick: "paused", refused: true } },
   ],
   decisions: [
     msg("净销售额的基数：含不含运费和税、要不要扣退款"),

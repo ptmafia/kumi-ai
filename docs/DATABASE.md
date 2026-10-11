@@ -116,6 +116,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000036000-AppTables`：应用的结构化数据表（[设计](superpowers/specs/2026-10-09-app-tables-design.md) §3）。`asset_tables` 加 `name`（manifest 里的表名，`''` 是应用的键值存储；mysql `VARCHAR(64)`）、`schema`（当前生效的表结构 JSON，大文本、可空）、`schemaHash`；唯一索引从 `(workspaceId, appRef, userId)` 改为 `uq_asset_tables_name (workspaceId, appRef, name, userId)`。`table_rows` 加 `createdAt`（旧行取 `updatedAt`）、`createdBy`、`updatedBy`，与索引槽位 `t1..t4`（文本）、`n1..n4`（`DOUBLE` / `DOUBLE PRECISION` / `REAL`）、`u1`、`u2`（唯一），索引 `idx_table_rows_t1..n4 (tableId, 槽位)`、`idx_table_rows_created (tableId, createdAt)`、唯一 `uq_table_rows_u1/u2 (tableId, 槽位)`。文本槽位与 `key` 改成二进制排序：pg `COLLATE "C"`、mysql `utf8mb4_bin`（sqlite 本来就是 BINARY），三种数据库的比较与排序因此一致（区分大小写、按码点）——mysql 默认的 `utf8mb4_0900_ai_ci` 不区分大小写，主键 `A@x.com` 与 `a@x.com` 会撞。加列、建索引前查存在，可重复执行。
 
 - `1758000039000-Ontology`：本体（[设计](superpowers/specs/2026-10-10-ontology-design.md) §1.7.1，[P0 计划](superpowers/plans/2026-10-10-ontology-p0.md) §A.8），新建 13 张表，见 §5「本体的表」。P0 读写前 7 张，`onto_identities` / `onto_sync_states` / `onto_sync_runs` / `onto_quarantine` / `onto_consents` / `onto_suppressions` 先建好、P1 才用。建表前查存在，索引重复忽略，可重复执行；`down` 删掉 13 张表。
+- `1758000040000-OntologyP1`：本体 P1（[设计](superpowers/specs/2026-10-11-ontology-p1-design.md)，[P1 计划](superpowers/plans/2026-10-11-ontology-p1.md) §A.9），新建 7 张表（`scheduled_jobs`、`onto_owners`、`onto_rules`、`onto_rule_states`、`onto_rule_runs`、`onto_gaps`、`onto_aliases`，见 §5「本体 P1 的表」），旧表加列：`actions.detached`（INT NOT NULL DEFAULT 0，脱离会话、等人处理的动作，例如自动规则准备好的动作）与 `actions.expiresAt`（毫秒，可空），索引 `idx_actions_detached (workspaceId, detached, expiresAt)`；`memberships.ruleMail`（INT NOT NULL DEFAULT 1，自动规则每日汇总邮件的个人开关）。旧行由默认值回填。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 先删索引再删列（sqlite 不能删带索引的列），再删 7 张表。
 - `1758000050000-Billing`：计费（[设计](superpowers/specs/2026-10-11-billing-design.md) 第 10 节，[计划](superpowers/plans/2026-10-11-billing.md) §A.4），新建 9 张表（含价目表 `billing_catalog`），见 §5「计费的表」；`users` 加 `emailVerifiedAt`（可空，平台管理员按邮箱识别时只认已验证的）；`runs` 加 `cacheReadTokens`、`cacheWriteTokens`（`INT NOT NULL DEFAULT 0`）与 `credits`（`BIGINT NOT NULL DEFAULT 0`，这次运行扣的毫积分）。同时给每个已有工作空间补一行「内部」套餐的订阅（`plan = internal`、`status = active`、`interval = none`、`channel = none`、`seats = 0`、`periodStart` = 迁移时间；`KUMI_REGION=cn` 时币种 CNY，否则 USD）与一行余额（一个月周期、全 0）——不计费、不设限，行为与计费前一致；已有的不重复补。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 删掉 9 张表与 `runs` 的 3 列、`users.emailVerifiedAt`。时间戳 `1758000050000` 与本体 P1 的 `1758000040000` 错开。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
@@ -258,6 +259,23 @@ pg/mysql。
 | `onto_quarantine` | （P1）转换失败的来源记录（脱敏片段、原因） | — | `idx_onto_quarantine_source (workspaceId, source, createdAt)` |
 | `onto_consents` | （P1）存储同意的每个版本：范围 JSON、当时展示的全文、签署人、撤回时间 | `uq_onto_consents_version (workspaceId, version)` | — |
 | `onto_suppressions` | （P1）个人删除后不再同步的标识哈希 | `uq_onto_suppressions_value (workspaceId, namespace, value)` | — |
+
+### 本体 P1 的表（迁移 `1758000040000-OntologyP1`）
+
+自动规则、负责人、使用缺口与别名、通用定时任务。JSON 列在 mysql 上是 `LONGTEXT`（`BIG_TEXT_COLUMNS`）；除 `scheduled_jobs` 的认领索引外，索引都以 `workspaceId` 开头。`when`、`check`、`key` 是保留字或容易冲突的列名：迁移里一律加引号（mysql 反引号，pg / sqlite 双引号），实体照写列名（TypeORM 生成的 SQL 自带转义）。
+
+| 表 | 内容 | 唯一索引 | 其他索引 |
+|---|---|---|---|
+| `scheduled_jobs` | 通用定时任务（`server/engine/scheduler.ts`）：`kind`（`ontology_rules` / `ontology_daily` / `ontology_mail_digest` / `ontology_compare`）、`key`、`nextRunAt`、`status`（idle / running）、认领的 `instanceId` 与心跳、`attempts`、`lastError`、`payload` | `uq_scheduled_jobs_key (workspaceId, kind, key)` | `idx_scheduled_jobs_claim (status, nextRunAt)`：全局认领，唯一不以 `workspaceId` 开头的索引。另有 `kind = 'quota'`、`status = 'counter'` 的行是按天的额度计数（`attempts` 当计数，`key` = `<名字>@<UTC 日期>`，例如 `rule_checks@2026-10-11`、`rule_agent:<规则 id>@…`），不会被认领，两天后由定时任务清掉 |
+| `onto_owners` | 平台对象的手动负责人（优先于类型上的 `owner` 规则） | `uq_onto_owners_object (workspaceId, objectId)` | `idx_onto_owners_user (workspaceId, userId)` |
+| `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status (workspaceId, ontologyId, status)`、`idx_onto_rules_creator (workspaceId, createdBy)`、`idx_onto_rules_next (workspaceId, nextCheckAt)` |
+| `onto_rule_states` | 规则 × 对象的进出状态（进入时间、离开时间、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |
+| `onto_rule_runs` | 规则每次检查一行：`status`（ok / skipped / failed / paused / queued）、命中数、触发的对象与动作（JSON；`actions` 是每个对象一项 `RuleActionEntry`——准备 / 自动执行 / 评审 / 没做的原因 / 执行前的值 / 撤回——外加请 Agent 分析的 `{ analysis: { runId, agentId } }`）、automation 会话、评审单、错误、花费（`DOUBLE`，请 Agent 分析的运行结束后加上 `runs.cost`）；每条规则保留最近 30 条 | — | `idx_onto_rule_runs_rule (workspaceId, ruleId, at)` |
+| `onto_gaps` | 使用缺口：`kind`（resolve_none / resolve_partial / metric_missing / correction / asked）、`key`（`asked` 是整句提问的 sha256，其余是规范化后的词）、叫法 `term`（≤ 80 字；`asked` 为空，不存原话）、次数、提问人（JSON 数组，最多 20 个）、`detail`（JSON：`expected` ≤ 200 字 / `metric` / `candidates`；`asked` 是 `{ runIds（最近 3 个）, metrics（规范名） }`）、`status`（open / proposed / applied / dismissed）、首次 / 最近出现、`processedAt`（处理 / 撤销时间；dismissed 后 30 天冷却按它算）、`proposal`（评判模型的提议 JSON）与 `changeIds`（生成的变更 id） | `uq_onto_gaps_key (workspaceId, ontologyId, kind, key)` | `idx_onto_gaps_status (workspaceId, ontologyId, status, lastSeenAt)` |
+| `onto_aliases` | 对象别名：原文 `alias`、规范化后的 `aliasNorm`、`source`（gap / user） | `uq_onto_aliases_norm (workspaceId, ontologyId, aliasNorm)` | `idx_onto_aliases_object (workspaceId, objectId)` |
+
+- mysql 最长的索引 `onto_gaps (workspaceId 64, ontologyId 64, kind 24, key 255)` 按 utf8mb4 4 字节算约 1.6 KB，在 3,072 字节上限内。
+- 保留期（`runRetention` 的 `pruneOntology`，由各任务补上）：`onto_rule_runs` 每条规则只留最近 30 条；`onto_gaps` 中 `open` / `dismissed` 且 90 天没再出现的删掉，`asked` 的 `open` 行 30 天没再出现的删掉、补成题的（`applied`）补题 30 天后删掉（`pruneGaps`，已实现）；`actions` 中 `detached` 且过期的标 `expired`（`expirePreparedActions`，已实现；挂起的确认挂在一个已经结束的运行上，`result` 在处理前暂存规则上下文）。
 
 方言说明：
 

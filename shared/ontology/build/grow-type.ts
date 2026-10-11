@@ -6,6 +6,8 @@
  * - 关系用 M2-3 的 scoreLinks 算覆盖率（这一列的值能对上对方主键的比例），够 50% 才提关系；
  * - 来源样本按 JSON Pointer 路径摊平（profile.ts 的 flattenRecord），map 就是路径；分页按响应里的字段名和动作参数名给建议。
  * 名字（属性名）只按一张常用词表和英文列名给初稿，构建助手可以用 columns 改名、改标题、跳过；说明是初稿，助手按业务改写。
+ * 按出现频次与非空率定结构（Semantica 调研建议 5）：上传的表格少于 GROW_MIN_ROWS 行不单独建类型（不给变更，除非 allowFewRows）；
+ * 人工维护类型的列全有值设必填、≥ 95% 只建议必填（设了必填，空着的那几行导入会被拒）；< 50% 设可选、说明里写明，不当名字、时间、关系用。
  * 说明文字按 locale 写进定义（定义里的说明是给人看的内容）。
  */
 import { interpolate, msg, stripContext, translate, type Locale, type Params } from "../../i18n/index.ts";
@@ -51,9 +53,18 @@ export type GrowInput = {
   linkTargets?: LinkTarget[];
   /** 生成变更集时对照的草稿（不传 = 空） */
   base?: OntologyDef;
+  /** 表格行数少于 GROW_MIN_ROWS 时也照样建（用户确认要单独建） */
+  allowFewRows?: boolean;
 };
 
-export type GrownProperty = { column: string; property: string; title: string; type: PropertyType; pii?: "contact" | "personal"; key?: boolean; linkTo?: string; why: BuildNote[] };
+/** 上传的表格少于几行不单独建类型 */
+export const GROW_MIN_ROWS = 3;
+/** 非空率到这个比例建议必填 */
+export const GROW_REQUIRED_FILL = 0.95;
+/** 非空率低于这个比例的列设为可选、不当名字 / 时间 / 关系用 */
+export const GROW_SPARSE_FILL = 0.5;
+
+export type GrownProperty = { column: string; property: string; title: string; type: PropertyType; pii?: "contact" | "personal"; key?: boolean; linkTo?: string; /** 非空率（0–1） */ fill: number; /** 非空率 < 50% */ sparse?: true; why: BuildNote[] };
 export type GrownLink = { column: string; property: string; to: string; toTitle: string; coverage: number; matched: number; rows: number; why: BuildNote; link?: LinkDef };
 
 export type GrowResult = {
@@ -68,6 +79,8 @@ export type GrowResult = {
   kind: { kind: "entity" | "event"; timeProperty?: string; why: BuildNote };
   titleProperty: { property: string; why: BuildNote };
   links: GrownLink[];
+  /** 表格行数太少，没给变更（Semantica 建议 5） */
+  tooFew?: { rows: number; min: number };
   /** 变更集草案（对照 base；类型 + 关系），可以原样交给 save_ontology */
   changes: ChangeOp[];
   /** 来源样本按新映射取出的值（个人信息已打码；验证映射用，只在会话里） */
@@ -78,7 +91,15 @@ export type GrowResult = {
    * 列名带「本周 / 本月」这类周期词、却没有日期列（真实模型走查 9：「本周发言数」长成了长期存在的东西，下周上传会覆盖）：
    * 要问用户加不加一个周期日期（每次上传填这周一 / 这个月 1 号），按周期一条一条存。
    */
-  period?: { columns: string[]; grain: "day" | "week" | "month" };
+  period?: {
+    columns: string[];
+    grain: "day" | "week" | "month";
+    /**
+     * 表里有日期列（每行是一件事，例如一篇内容的发布日期），列名却带「本周 / 本月」（真实模型走查 10：「本周新增关注」被模型直接改名成「新增关注」）：
+     * 这一列是哪个周期的数（发布那一周、还是上传时的这一周）要问用户，不能静默改名。值是那个日期列的列名。
+     */
+    dated?: string;
+  };
 };
 
 // ---------------------------------------------------------------- 属性名
@@ -305,6 +326,8 @@ export function growType(input: GrowInput): GrowResult {
   });
   const byColumn = new Map(kept.map((k) => [k.col.column, k]));
   const present = (k: { col: ColumnProfile }) => k.col.nulls === 0 && k.col.count > 0;
+  const fillOf = (c: ColumnProfile) => (c.count > 0 ? Math.round(((c.count - c.nulls) / c.count) * 1e4) / 1e4 : 0);
+  const sparse = (k: { col: ColumnProfile }) => fillOf(k.col) < GROW_SPARSE_FILL;
 
   // 2. 关系：每个对方类型找能对上它主键的列（覆盖率 ≥ 50% 才建）
   const links: GrownLink[] = [];
@@ -312,7 +335,7 @@ export function growType(input: GrowInput): GrowResult {
   for (const target of input.linkTargets ?? []) {
     let best: { k: (typeof kept)[number]; s: ReturnType<typeof scoreLinks> } | null = null;
     for (const k of kept) {
-      if (k.col.pii || ["date", "datetime", "currency", "percent", "boolean"].includes(k.col.kind) || linkCols.has(k.col.column)) continue;
+      if (k.col.pii || sparse(k) || ["date", "datetime", "currency", "percent", "boolean"].includes(k.col.kind) || linkCols.has(k.col.column)) continue;
       const s = scoreLinks(table.rows.map((r) => ({ v: r[k.col.column] ?? null })), "v", target.values.map((v) => ({ v })), "v", { normalize: { lower: true }, titles: { a: input.title, b: target.title, field: k.title } });
       if (s.matched > 0 && (!best || s.overall > best.s.overall)) best = { k, s };
     }
@@ -393,14 +416,26 @@ export function growType(input: GrowInput): GrowResult {
     pkCols = kept.filter((k) => present(k) && !k.col.pii).slice(0, 1);
     pkWhy = { message: msg("样本里没有每行都不一样的字段，先用「{columns}」区分；取到更多数据后再核一次"), params: { columns: pkCols.map((k) => k.col.column).join(" + ") || "—" } };
   }
+  // 事件类数据（有「发布日期」「日期」这类发生时间）：区分每一条要带上日期，不然下个月同名的活动会覆盖这一条（真实模型走查 10：
+  // 门店活动的主键是「门店 + 活动名」）。用户指定的不改，只提醒；单独一列编号（活动编号、订单号）本身就能区分，不加
+  const happened = kept.find((k) => DATE_TYPES.has(k.col.propertyType as PropertyType) && !k.col.pii && EVENT_DATE.test(k.col.column) && !NOT_EVENT_DATE.test(k.col.column));
+  const idOnly = pkCols.length === 1 && ID_LIKE.test(pkCols[0].col.column);
+  if (happened && pkCols.length && !idOnly && !pkCols.includes(happened)) {
+    // 单独一列就能区分的（线索的公司名）只提醒：别的类型要按这一列对上它，加了日期就对不上了
+    if (asked.length || pkCols.length === 1) notes.push({ message: msg("「{columns}」里没有日期：同一个{title}换个日子再发生会覆盖上一条，建议把「{date}」也加进来区分每一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title, date: happened.col.column } });
+    else if (pkCols.length < 3) {
+      pkCols = [...pkCols, happened];
+      pkWhy = { message: msg("「{columns}」合起来区分每一条：带上日期，同一个{title}换个日子再发生不会覆盖上一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title } };
+    } else notes.push({ message: msg("「{columns}」里没有日期：同一个{title}换个日子再发生会覆盖上一条，建议把「{date}」也加进来区分每一条"), params: { columns: pkCols.map((k) => k.col.column).join(" + "), title: input.title, date: happened.col.column } });
+  }
   const pkSet = new Set(pkCols.map((k) => k.name));
   const primaryKey = pkCols.length ? pkCols.map((k) => k.name) : [AUTO_KEY];
 
   // 4. 标题属性
   const titleCol =
-    kept.find((k) => TITLE_LIKE.test(k.col.column) && !k.col.pii && !linkCols.has(k.col.column) && ["text", "url"].includes(k.col.kind)) ??
+    kept.find((k) => TITLE_LIKE.test(k.col.column) && !k.col.pii && !sparse(k) && !linkCols.has(k.col.column) && ["text", "url"].includes(k.col.kind)) ??
     pkCols.find((k) => k.col.kind === "text") ??
-    kept.find((k) => k.col.kind === "text" && !k.col.pii) ??
+    kept.find((k) => k.col.kind === "text" && !k.col.pii && !sparse(k)) ??
     kept[0];
   const titleWhy: BuildNote = { message: msg("用「{column}」当每一条的名字"), params: { column: titleCol?.col.column ?? "—" } };
 
@@ -425,7 +460,11 @@ export function growType(input: GrowInput): GrowResult {
     }
     const pii = c.pii && c.pii.level !== "sensitive" ? c.pii.level : undefined;
     if (pii) p.pii = pii;
-    if ((pkSet.has(k.name) || k === titleCol) && c.nulls === 0) p.required = true;
+    // 非空率（Semantica 建议 5）：人工维护的类型全有值的设必填；≥ 95% 只建议；< 50% 可选
+    const fill = fillOf(c);
+    if ((pkSet.has(k.name) || k === titleCol || (origin === "native" && fill === 1)) && c.nulls === 0) p.required = true;
+    else if (fill >= GROW_REQUIRED_FILL && fill < 1) why.push({ message: msg("「{column}」有 {pct} 的行有值：建议设为必填，先把空着的 {empty} 行补上"), params: { column: c.column, pct: pct(fill), empty: c.nulls } });
+    if (fill < GROW_SPARSE_FILL) why.push({ message: msg("「{column}」只有 {pct} 的行有值：设为可选，不当名字、时间或关系用"), params: { column: c.column, pct: pct(fill) } });
     const kindText = type === "single_select" ? tr(msg("只有这几种取值：{options}"), { options: (p.options ?? []).map((o) => o.value).join(" / ") }) : (locale === "zh" ? stripContext(kindWord(c.kind)) : translate(locale, kindWord(c.kind))) + (type === "currency" && p.currency ? ` (${p.currency})` : "");
     const ov = overrides.get(c.column);
     p.description =
@@ -435,15 +474,16 @@ export function growType(input: GrowInput): GrowResult {
         pkSet.has(k.name) ? tr(msg("用它区分每一条。")) : "",
         target ? tr(msg("按它自动对应到「{to}」。"), { to: target.title }) : "",
         pii ? tr(msg("这是个人信息：要工作空间所有者同意后才能保存，Agent 只能看到打码后的值。")) : "",
+        fill < GROW_SPARSE_FILL ? tr(msg("只有 {pct} 的行有值。"), { pct: pct(fill) }) : "",
       ]);
     if (pkSet.has(k.name)) why.push(pkWhy);
     if (target) why.push(links.find((l) => l.to === target.type)!.why);
-    properties.push({ column: c.column, property: k.name, title: k.title, type, ...(pii ? { pii } : {}), ...(pkSet.has(k.name) ? { key: true } : {}), ...(target ? { linkTo: target.type } : {}), why });
+    properties.push({ column: c.column, property: k.name, title: k.title, type, ...(pii ? { pii } : {}), ...(pkSet.has(k.name) ? { key: true } : {}), ...(target ? { linkTo: target.type } : {}), fill, ...(fill < GROW_SPARSE_FILL ? { sparse: true as const } : {}), why });
     return p;
   });
 
   // 6. 事件还是实体
-  const dateProps = kept.filter((k) => DATE_TYPES.has(props.find((p) => p.name === k.name)!.type) && !k.col.pii);
+  const dateProps = kept.filter((k) => DATE_TYPES.has(props.find((p) => p.name === k.name)!.type) && !k.col.pii && !sparse(k));
   const eventDate = dateProps.find((k) => EVENT_DATE.test(k.col.column) && !NOT_EVENT_DATE.test(k.col.column)) ?? (pkCols.length !== 1 ? dateProps.find((k) => !NOT_EVENT_DATE.test(k.col.column)) : undefined);
   const kind: GrowResult["kind"] = eventDate
     ? { kind: "event", timeProperty: eventDate.name, why: { message: msg("有日期列「{column}」：每一条是一件发生过的事，按它算「上个月」这类时间"), params: { column: eventDate.col.column } } }
@@ -462,6 +502,16 @@ export function growType(input: GrowInput): GrowResult {
       if (!cols.length) continue;
       period = { columns: cols, grain };
       notes.push({ message: msg("「{columns}」是某一个周期的数，表里没有日期：每次上传会覆盖上一次的数。要按周期存的话，加一个日期列（例如每次上传填这个周期第一天的日期）"), params: { columns: cols.join("」「") } });
+      break;
+    }
+  // 有日期列、列名却带周期词：是哪个周期的数要问用户（不静默改名）
+  if (!period && dateProps.length)
+    for (const [re, grain] of PERIOD) {
+      const cols = kept.filter((k) => re.test(k.col.column) && !DATE_TYPES.has(props.find((p) => p.name === k.name)!.type)).map((k) => k.col.column);
+      if (!cols.length) continue;
+      const dated = (eventDate ?? dateProps[0]).col.column;
+      period = { columns: cols, grain, dated };
+      notes.push({ message: msg("「{columns}」是某一个周期的数，每行的日期是「{date}」：这个周期是哪一周 / 哪个月（跟着「{date}」，还是上传时的那一段）要先问清楚"), params: { columns: cols.join("」「"), date: dated } });
       break;
     }
 
@@ -516,7 +566,12 @@ export function growType(input: GrowInput): GrowResult {
   const base = input.base ?? emptyDef();
   const next: OntologyDef = { ...base, types: [...base.types.filter((t) => t.name !== type.name), type], links: [...base.links.filter((l) => !links.some((x) => x.link?.name === l.name)), ...links.flatMap((l) => (l.link ? [l.link] : []))] };
   const reason = origin === "source" ? tr(msg("从「{source}」的样本长出「{title}」"), { source: input.sourceLabel, title: input.title }) : tr(msg("从「{file}」长出「{title}」"), { file: input.sourceLabel, title: input.title });
-  const changes = diffDefs(base, next)
+  // 行太少（上传的表格；平台样本只是一页，不按行数拦）：不单独建类型
+  const tooFew = origin === "native" && !input.allowFewRows && profile.rows < GROW_MIN_ROWS ? { rows: profile.rows, min: GROW_MIN_ROWS } : undefined;
+  if (tooFew) notes.push({ message: msg("「{file}」只有 {rows} 行，太少，先不单独建类型：可以并进已有类型当属性，或者先不放"), params: { file: input.sourceLabel, rows: profile.rows } });
+  const changes = tooFew
+    ? []
+    : diffDefs(base, next)
     .filter((c) => (c.kind === "type" && c.name === type.name) || (c.kind === "link" && links.some((l) => l.link?.name === c.name)) || ((c.kind === "property" || c.kind === "source") && c.type === type.name))
     .map((c) => {
       const l = c.kind === "link" ? links.find((x) => x.link?.name === c.name) : undefined;
@@ -533,6 +588,7 @@ export function growType(input: GrowInput): GrowResult {
     kind,
     titleProperty: { property: type.titleProperty, why: titleWhy },
     links,
+    ...(tooFew ? { tooFew } : {}),
     changes,
     mapped,
     profile,

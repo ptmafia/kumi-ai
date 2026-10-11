@@ -47,6 +47,7 @@ import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformSources } from "./packs/sources.ts";
 import { sampleSource } from "./build/sample.ts";
 import { previewMetric, withOption } from "./build/preview-metric.ts";
+import { CROSS_TYPE_REASON } from "./publish.ts";
 import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
 import { compileOntologyCheckTools } from "./checks.ts";
@@ -298,7 +299,7 @@ const mappingParams = Type.Object({
       column: Type.String({ description: "周报的列名（原样）" }),
       candidate: Type.String({ description: "对到的指标名或分组方式（只能从 read_weekly_report 给的 vocabulary 里选）" }),
       reason: Type.Optional(Type.String({ maxLength: 300 })),
-      confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+      confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1, description: "你对这一列的真实把握（0–1）；不给、或给 0 / 0.5 / 1 这类缺省值时按没把握处理，要用户确认" })),
     }),
     { minItems: 1, maxItems: 60 },
   ),
@@ -722,15 +723,23 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
               previews.push({ candidate: c.candidate, value: null });
             }
           }
-        const chk = checkColumnMapping(r, p.columns, { vocabulary, previews });
+        const chk = checkColumnMapping(r, p.columns, { vocabulary, previews, ...(r.suggestion?.mapping ? { suggested: r.suggestion.mapping } : {}) });
+        const toConfirm = chk.checks.filter((c) => c.status === "needs_review").map((c) => c.column);
         return {
-          line: zh("周报 {columns} 列中 {matched} 列对上，{verified} 列数字核对一致", { columns: chk.columns, matched: chk.matched, verified: chk.verified }),
+          line: toConfirm.length
+            ? zh("周报 {columns} 列中 {matched} 列对上，{verified} 列数字核对一致，{review} 列要你确认", { columns: chk.columns, matched: chk.matched, verified: chk.verified, review: toConfirm.length })
+            : zh("周报 {columns} 列中 {matched} 列对上，{verified} 列数字核对一致", { columns: chk.columns, matched: chk.matched, verified: chk.verified }),
           matched: chk.matched,
           verified: chk.verified,
           columns: chk.columns,
           checks: chk.checks.map((c) => ({ column: c.column, candidate: c.candidate, status: c.status, ...(c.consistency ? { consistency: c.consistency } : {}), notes: notes(c.notes, locale) })),
           notes: notes(chk.notes, locale),
-          next: zh("把结果用一句话告诉用户（line）。status 是 mismatch 的列：差异多半来自口径（含税、退款、时区），在第 6 步出选择题，选项用 preview_metric 算出各口径的数，周报的数和哪个一致就推荐哪个。"),
+          ...(toConfirm.length ? { toConfirm } : {}),
+          next: zh(
+            "把结果用一句话告诉用户（line）。status 是 mismatch 的列：差异多半来自口径（含税、退款、时区），在第 6 步出选择题，选项用 preview_metric 算出各口径的数，周报的数和哪个一致就推荐哪个。" +
+              "status 是 needs_review 的列（toConfirm）：你的判断没有佐证（没给置信度或是缺省值，没有数字核对，列名也对不上词表），不要当作已对上、不要拿它当口径题的推荐依据；" +
+              "单独出一题请用户确认这一列对的是什么（选项里带「都不是」），能试算的先用 preview_metric 算出数字再问。置信度要按真实把握给（0–1），不要统一填 1 或 0.5。",
+          ),
         };
       },
     ),
@@ -805,7 +814,18 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const notImported = pending.length
           ? zh("「{types}」的数据还没导入（文件已上传，类型发布后才能导入）：现在算出来的数不含这些数据。先请用户发布、再用 get_ontology 的 pendingImports 导入，然后再试算；不要自己读文件手算，选项里的数字要出自试算。", { types: pending.join("」「") })
           : undefined;
-        if (pv.unavailable) return { metric: pv.metric, unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params), ...(notImported ? { notImported } : {}), next: zh("这个选项现在算不出来：选择题里照样列出，写明原因。") };
+        if (pv.unavailable) {
+          // 分子、分母在不同类型上（「按会员人数」写成 流水 ÷ 会员）：能改写成同一类型上的去重计数，就别把选项标成算不出来（真实模型走查 10 严重 3）
+          const crossType = pv.unavailable.details?.reason === CROSS_TYPE_REASON;
+          return {
+            metric: pv.metric,
+            unavailable: translate(locale, pv.unavailable.message, pv.unavailable.params as Params),
+            ...(notImported ? { notImported } : {}),
+            next: crossType
+              ? zh("分子和分母要在同一个类型上。按人数（会员数、客户数）算：分母不要用另一个类型的条数，在分子所在的类型上写一个按人去重计数的度量（agg: \"count_distinct\"，property 写那一列，例如会员号），再试算；只算某一类记录（例如只算「获得」）时，分子、分母的度量都写同样的 filter。")
+              : zh("这个选项现在算不出来：选择题里照样列出，写明原因。"),
+          };
+        }
         const m = pv.result!;
         return fit(
           {

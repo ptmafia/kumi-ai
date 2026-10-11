@@ -35,6 +35,7 @@
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
   - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
   - 数据表：`tables.<表名>`（或 `tables.table(名字)`）的 `insert / insertMany / get / update / delete / query / count / aggregate`，`tables.list()`；`tools.js` 里的 `kumi` 同样有。见下文「数据表」。
+  - 本体（P1 N8）：`ontology.describe(q?)`、`ontology.query(type, q)`、`ontology.metric(name, q)`、`ontology.resolve(text, q?)`、`ontology.action(name, { object?, toIds?, params? })`、`ontology.sourceLabel(result)`；`tools.js` 里的 `kumi` 同样有。见下文「读本体」。
   - v2 新增（工具界面与会话用）：`host`（`displayMode` 协议模式、`view`：`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页、`theme`、`locale`）与 `onHostContextChanged`；`toolInput()`、`onToolResult(cb)`、`onToolCancelled(cb)`；`callTool(name, args)`（本应用的工具，写工具由用户在 Kumi 里确认后才执行，拒绝时 `KumiError.code === "rejected"`）；`sendMessage(text)`（只在会话里）；`updateModelContext(文字或对象)`；`requestDisplayMode("inline" | "side")`；`openLink(url)`（Kumi 先确认）；`onTeardown(cb)`（被收起 / 卸载前最多等 0.5 秒，用来把草稿存进 `kumi.data.user`）。
   - `PROTOCOL = "2026-01-26"`；连上协议不同的宿主时 `ready()` 抛「Kumi 的应用协议是 …，这个应用的 SDK 是 …，请更新 kumi-sdk.js」。
 - 协议：MCP Apps（规范 2026-01-26，JSON-RPC 2.0 over postMessage），宿主在 `src/features/ui-host/`（`createUiHost`，应用页、会话里的工具界面、外部 MCP 界面共用）。
@@ -56,11 +57,28 @@
 | `assets.list/read/save` | `assets.read` / `assets.write` |
 | `agents.chat`（流式，SSE） | `agents.chat:<插槽>` |
 | `integrations.call` | `integrations.call:<集成标识>` |
+| `ontology.describe/query/metric/resolve` | 已授权的 `ontology.read:<本体标识>`（在处理函数里按授权检查，至少一个） |
+| `ontology.action` | `ontology.action:<动作全名>`（写操作，必经确认） |
 
 每次调用：应用可用 → 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率（`APP_INVOKE_PER_MINUTE`，默认 120/分钟/应用/用户）→ 以当前用户身份执行 → 审计 `app.invoke`。缺权限时 `KumiError.code` 为 `permission_denied`。
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调；**写操作必经使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；规则 `approval ?? true`，集成作者设了 `approval: false` 的写动作与 Agent 里一样免确认，读操作不确认）：`POST /api/apps/:ref/invoke` 没带 `confirmed` 时返回 `{ confirm: { label, args, preview?, field: "input" } }`、不执行，宿主（`src/features/apps/api.ts` 的 `invokeApp`，应用页与会话里的界面共用）用 `useUiPrompts` 的 `confirmTool` 弹确认卡，允许后把改过的参数放回 `input`、带 `confirmed: true` 再发；拒绝时应用收到 `KumiError`（`code: "rejected"`）。`confirmed` 只由 Kumi 页面带，应用的 iframe 经 `kumi/invoke` 只能给 `capability` 与 `args`；工具后端（可写令牌）的调用不再确认——那次工具调用本身已在 Agent 或界面的确认卡上确认过。写操作（成功、平台非 2xx、抛错）记审计 `integration.call`（动作、状态、成败、脱敏后的参数、`via: "app"`、`app`），与 Agent 调写动作同一份格式；读操作不记。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
+
+## 读本体（P1 N8）
+
+[设计 §5](superpowers/specs/2026-10-11-ontology-p1-design.md)。应用用 `kumi.ontology` 取工作空间本体里的数，和 Agent 是**同一套口径、同一组函数**：`server/engine/apps/ontology-capability.ts` 注册 `ontology.*` 能力，后端直接调 `server/ontology/tools.ts` 的 `ontologyReadApi(ctx, rt)`（describe / query / metric / resolve；Agent 的 `describe_ontology` / `query_objects` / `compute_metric` / `resolve_entity` 也调它们），所以同参数的数字与出处文字（`metricResult` 的 `source` = `metricSourceLabel(provenance, 界面语言)`）和 Agent 卡片上的「来源：」逐字相同。
+
+- **声明**：`kumi-app.json` 的 `"ontology": { "use": ["core", "promo"], "actions": ["pause_campaign"], "segments": ["high_potential"] }`。`use` 是本体标识（核心 `core`、场景标识），`actions` 是动作全名（场景动作「标识.动作」），`segments` 是用到的分群（改 / 删分群的确认卡上数「约 N 个应用在用」，`segmentUsage`）。`parseManifest` 把它们换成权限 `ontology.read:<标识>`、`ontology.action:<动作>` 并入 `permissions`（手写的本体权限要与声明一致）。授权页沿用逐人授权页，多一行「读取本体「大促复盘」（指标、对象）」，有动作再多一行「执行本体动作「暂停广告活动」（每次会先请你确认）」（`scopeLabel`，名字由 `appDetail` 查本体名与已发布定义里的动作标题；三语），不多一个步骤。
+- **运行身份**：使用者本人。运行时按「已授权的 `ontology.read:*`」装（`loadRuntime`，去掉 `trusted`，按使用者的查看权限）；实时查询用使用者自己的凭据；个人信息照 P0 打码（同一组函数里做）。只声明场景时核心按场景依赖装进来（只有场景用到的核心类型与复用的指标）。
+- **describe**：概览或某一项的细节，外加 `available`（概览有体积上限：名字 + 一句话，本体大时只有名字与每类数量，`q` 筛、`page` 翻页；见 API.md 的 `describe_ontology`）。应用只在取数报 `ontology_unavailable` 时调它拿原因，不在每次打开时调——名字在构建时用 `describe_ontology` 定好；本体没发布、被删或改了标识 → `{ available: false, reason, unavailable: [{ ontology, reason, message }], types: [] … }`。其余读能力此时 409 `ontology_unavailable`。
+- **没有查看权限**：403 `ontology_forbidden`「你还不能查看本体「大促复盘」，请找它的负责人」。没有任何已授权的读权限：403 `permission_denied`。
+- **query**：`{ type, where?, segment?, mine?, period?, sort?, limit? (1–200), cursor?, include?, select? }`。`where` 是 `kumi.tables` 的写法（与 Agent 的 `query_objects` 一致）；`mine: true` = `where.owner = "me"`（负责人是使用者本人）。结果与 `query_objects` 相同，去掉给模型的 `answerNotes` / `notes` / `next`，加 `provenance`（类型、模式、本体版本、来源、分群）与 `source`（「广告活动 · 实时 · 含 Meta」「营销活动 · 分群：高潜活动 v1 · 人工维护」）。
+- **metric**：`{ metric, period, groupBy?, grain?, filters?, segment?, mine?, compare? }`。`segment` → `filters.segment`；`mine` → 指标能分组的维度里第一个配了负责人的类型（分组的维度优先），筛使用者负责的对象（人工维护的 `ownedOids`，实时的 `fetchLive where owner = me`）；都没有负责人时 400 `bad_filter`。结果就是 `compute_metric` 的结果（`metricResult`），去掉 `answerNotes` / `notes`，加 `v`（本体版本）；`warnings` 等按界面语言写。
+- **resolve**：`{ text, type?, limit? }` → 候选数组（与 `resolve_entity` 同一解析，应用里不记使用缺口）。
+- **action**：`{ name, object?, toIds?, params? }`，`write: true`，权限 `ontology.action:<name>`，要成员以上，且与 Agent 一样要求使用者对动作所在本体有编辑权限。按最新已发布定义计划（`planAction`），违反检查 400 `action_check`。**必经确认**：没带 `confirmed` 时抛 `confirmation_required`（HTTP 层换成 `{ confirm: { label: "<应用> · 本体动作 · <动作>", args, preview } }`），`preview` 是与 Agent 同一张动作确认卡（`actionPreview` / `integrationActionPreview`，只有 `/params/*` 可改）；宿主弹卡、允许后带 `confirmed: true` 再发。`approval.when` 照样写进卡里；`review.when` 为真且有别的评审人时，卡上多一条「确认后会先交给「王主管」评审，通过后才执行」，确认后 `submitActionReview`（`via: app:<ref>`，没有会话），返回 `{ ok, submitted: true, reviewId, reviewers, message }`、不执行；没有别的评审人时卡上写「改为本人确认」。执行审计 `ontology.action`（`via: app:<ref>`）。集成动作结果不明时返回 `{ ok: false, unknown: true, message }`（不重试）。工具后端（可写令牌）的调用算已确认。
+- **应用构建助手**：Agent 开了「能做应用」、没有绑定本体、工作空间有使用者看得到的已发布本体时，多一个只读工具 `describe_ontology`（`compileAppBuilderOntologyTool`：同一个 describe，绑定全部可见的已发布本体，一次运行内版本固定；概览带 `appNote`：kumi-app.json 该写的本体标识）。`app-creator` 技能的「用本体取数」一节与 `references/ontology.md` 写明：数字一律用 `kumi.ontology.metric` 算、必须显示 `sourceLabel`、「我负责的」与分群的写法、动作必经确认、空状态与错误码。
+- 限流沿用 `APP_INVOKE_PER_MINUTE`（每个应用每人每分钟 120 次），实时查询另外受 P0 的 live 上限约束。
 
 ## 数据表
 

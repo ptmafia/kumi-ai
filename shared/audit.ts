@@ -143,6 +143,25 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "billing.downgrade": msg("audit::降为免费版"),
   "billing.catalog.save": msg("audit::新建价目版本"),
   "billing.catalog.status": msg("audit::上架或下架价目版本"),
+  // 本体 P1（计划 §A.10）；ontology.action 的 detail 追加 integration、via
+  "ontology.owner.set": msg("audit::修改本体对象的负责人"),
+  "ontology.rule.create": msg("audit::新建自动规则"),
+  "ontology.rule.update": msg("audit::修改自动规则"),
+  "ontology.rule.pause": msg("audit::暂停自动规则"),
+  "ontology.rule.resume": msg("audit::恢复自动规则"),
+  "ontology.rule.snooze": msg("audit::静默自动规则"),
+  "ontology.rule.delete": msg("audit::删除自动规则"),
+  "ontology.rule.fire": msg("audit::自动规则触发"),
+  "ontology.rule.takeover": msg("audit::接管自动规则"),
+  "ontology.rule.renew": msg("audit::续期自动规则"),
+  "ontology.action.review": msg("audit::评审本体动作"),
+  "ontology.action.undo": msg("audit::撤回自动执行的动作"),
+  "ontology.agent_action.enable": msg("audit::允许 Agent 执行本体动作"),
+  "ontology.gap.process": msg("audit::处理本体使用缺口"),
+  "ontology.gap.dismiss": msg("audit::忽略本体使用缺口"),
+  "ontology.alias.add": msg("audit::添加对象别名"),
+  "ontology.alias.remove": msg("audit::删除对象别名"),
+  "ontology.compare": msg("audit::改前改后对比"),
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */

@@ -1,5 +1,5 @@
 /**
- * 图的通用小工具（业务地图 mapModel.ts、数据视图用；纯函数，node 测试直接加载）：估算文字宽度、连线标签的底框、矩形重叠、
+ * 图的通用小工具（业务地图 mapModel.ts、数据视图用；纯函数，node 测试直接加载）：估算文字宽度、按宽度截断、连线标签的底框、矩形重叠、
  * 缩放到容器（有下限）、以指针为中心缩放。
  */
 
@@ -46,23 +46,18 @@ export function fitWidth(layout: { width: number; height: number }, boxWidth: nu
   return { scale, x: layout.width * scale > boxWidth ? 0 : Math.round((boxWidth - layout.width * scale) / 2) };
 }
 
-/** 视口左右两边没整个露出来的组（按组的顺序）：用来提示「右边还有…」；露出一部分的也算 */
-export function offscreenGroups<G extends string>(groups: { group: G; x: number; w: number }[], view: { scale: number; x: number }, boxWidth: number): { left: G[]; right: G[] } {
-  const left: G[] = [];
-  const right: G[] = [];
-  for (const g of groups) {
-    const a = view.x + g.x * view.scale;
-    const b = view.x + (g.x + g.w) * view.scale;
-    if (a < -1) left.push(g.group);
-    else if (b > boxWidth + 1) right.push(g.group);
+/**
+ * SVG 文字没有省略号：按估算宽度截断（size 是字号，按 13px 的估算等比换算），全文放进 <title>。
+ */
+export function clipText(s: string, width: number, size = 13): string {
+  const w = (x: string) => (textWidth(x) * size) / 13;
+  if (w(s) <= width) return s;
+  let out = "";
+  for (const ch of s) {
+    if (w(out + ch + "…") > width) break;
+    out += ch;
   }
-  return { left, right };
-}
-
-/** 选中后的说明条浮在画布顶上还是底下（M1-14）：选中的节点（缩放平移后）在下半边就放顶上，免得压住它 */
-export function selectionBarAt(node: { y: number; h: number } | null, view: { scale: number; y: number }, boxHeight: number): "top" | "bottom" {
-  if (!node) return "bottom";
-  return view.y + (node.y + node.h / 2) * view.scale > boxHeight / 2 ? "top" : "bottom";
+  return out + "…";
 }
 
 /** 缩小的下限：再小字就读不清了 */

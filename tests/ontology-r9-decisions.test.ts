@@ -38,12 +38,17 @@ test("有 oneOf / enum 没写 type 自动补 string；多选把选项写在题�
 });
 
 test("多选的 items.enum 转成 oneOf：default 当推荐项，没有 default 默认全部勾上；推荐理由、选项说明可以不写", () => {
-  const withDefault = { type: "object", "x-kumi-step": 6, properties: { questions: { type: "array", title: "以后最想问的问题，保留哪些", default: ["q1", "q3"], items: { enum: ["q1", "q2", "q3"] } } } };
+  // 走查 10 严重 6：只有 q1…q3 用户看不懂——enumNames（或说明里逐行写的题目）带成选项标题
+  const withDefault = { type: "object", "x-kumi-step": 6, properties: { questions: { type: "array", title: "以后最想问的问题，保留哪些", default: ["q1", "q3"], items: { enum: ["q1", "q2", "q3"], enumNames: ["上个月哪家店成交最多", "各城市活动费用", "单客成本最高的店"] } } } };
   const r = repairDecisionForm(withDefault).form as any;
   const opts = r.properties.questions.items.oneOf;
   assert.deepEqual(opts.map((o: any) => o.const), ["q1", "q2", "q3"]);
   assert.deepEqual(opts.filter((o: any) => o["x-kumi-recommended"]).map((o: any) => o.const), ["q1", "q3"]);
   assert.deepEqual(problemsOf(withDefault), []);
+  assert.deepEqual(opts.map((o: any) => o.title), ["上个月哪家店成交最多", "各城市活动费用", "单客成本最高的店"]);
+  const ids = structuredClone(withDefault);
+  delete (ids.properties.questions.items as any).enumNames;
+  assert.ok(problemsOf(ids).some((p) => /只有标识/.test(p)), "只有 q1…q3：退回");
   const bare = { type: "object", "x-kumi-step": 5, properties: { dims: { type: "array", title: "指标要能按什么拆开看", items: { enum: ["城市", "门店"] } } } };
   assert.deepEqual((repairDecisionForm(bare).form as any).properties.dims.default, ["城市", "门店"]);
   assert.deepEqual(problemsOf(bare), []);
@@ -52,7 +57,8 @@ test("多选的 items.enum 转成 oneOf：default 当推荐项，没有 default 
 test("单选没写推荐理由：用推荐项的说明补一句", () => {
   const raw = { type: "object", "x-kumi-step": 5, properties: { b: { type: "string", title: "单客成本按什么算", default: "v", oneOf: [{ const: "v", title: "按到店人数", description: "9 月 ¥12.50 / 人。和门店日报一致" }, { const: "o", title: "按成交单数", description: "9 月 ¥43.20 / 单" }] } } };
   const f = (repairDecisionForm(raw).form as any).properties.b;
-  assert.equal(f["x-kumi-reason"], "推荐「按到店人数」：9 月 ¥12.50 / 人");
+  // 界面写「推荐「按到店人数」：理由」，理由里不再重复「推荐「X」」（走查 10）
+  assert.equal(f["x-kumi-reason"], "9 月 ¥12.50 / 人");
   assert.deepEqual(problemsOf(raw), []);
 });
 

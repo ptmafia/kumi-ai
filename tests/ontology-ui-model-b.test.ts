@@ -152,7 +152,7 @@ test("指标的版本历史：口径版本变了的那次发布算一条，新�
 
 test("出错的原因与下一步：暂不可算带对照指标；缺集成给集成构建（预填平台与标准读动作）；没连接给去连接", () => {
   const u = problemOf({
-    message: "「ROAS」暂不可算：需要先同意存储数据（P1 提供）",
+    message: "「ROAS」暂不可算：要先把数据同步存储下来，这项功能还没开放",
     code: "metric_unavailable",
     details: {
       counterpart: {
@@ -424,10 +424,11 @@ test("业务地图的数据：核心页节点是全部类型（加指标）；�
   assert.ok(ids.includes("promo.target"));
   assert.ok(s.nodes.filter((n) => n.id !== "promo.target" && n.kind === "type").every((n) => n.dashed));
   const own = s.edges.find((e) => e.id === "promo.target_initiative")!;
-  assert.equal(own.from, "promo.target");
-  assert.equal(own.to, "marketing_initiative");
+  // 业务地图的线从「一」指向「多」：多对一反过来画，短句用反向的说法
+  assert.equal(own.from, "marketing_initiative");
+  assert.equal(own.to, "promo.target");
   assert.ok(!own.dashed);
-  assert.equal(own.label, "属于一个");
+  assert.equal(own.label, "目标多个");
   assert.equal(own.title, "每个目标属于一个营销活动");
   const coreEdge = s.edges.find((e) => e.id === "initiative_campaigns")!;
   assert.equal(coreEdge.dashed, true);
@@ -493,4 +494,16 @@ test("实例抽屉能建的关系：人工关系两个方向都算；外键关�
     from: "2025-12-04",
     to: "2026-01-02",
   });
+});
+
+test("实例页签的分群下拉（P1 N1）：只列定义这个类型的本体里、圈这个类型的分群；引用的核心类型用核心的分群", async () => {
+  const { typeSegments } = await import("../src/features/ontology/objectsModel.ts");
+  const seg = (name: string, on: string) => ({ name, title: name, on, where: "status == 'x'" });
+  const pub = { segments: [seg("a", "campaign"), seg("b", "marketing_initiative")] } as any;
+  const core = { segments: [seg("c", "campaign")] } as any;
+  const ty = { name: "campaign" } as any;
+  assert.deepEqual(typeSegments({ type: ty, core: false }, pub, core).map((s) => s.name), ["a"]);
+  assert.deepEqual(typeSegments({ type: ty, core: true }, pub, core).map((s) => s.name), ["c"]);
+  assert.deepEqual(typeSegments({ type: { name: "promo.target" } as any, core: false }, { segments: [seg("t", "target")] } as any, null).map((s) => s.name), ["t"]);
+  assert.deepEqual(typeSegments({ type: ty, core: false }, null, core), []);
 });

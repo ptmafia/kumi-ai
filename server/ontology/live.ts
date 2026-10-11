@@ -1,11 +1,11 @@
-// live 模式（设计 §1.8、§2.4；计划 M1-6）：来源类型的实例在查询时调集成的标准读动作，用完即丢，不落盘。
+// live 模式（设计 §1.8、§2.4；计划 M1-6）：来源类型的对象在查询时调集成的标准读动作，用完即丢，不落盘。
 // 流程（每个来源绑定一条线，多个来源并行、合并）：
 //   1. 能下推的筛选写进调用参数（PushDown：param 是 input 的 JSON Pointer，template 里用 {{value}}）；
 //   2. 渲染 input（{{setting.x}} {{range.from}} {{range.to}} {{page.size}} {{object.x}} {{params.x}}）；
 //   3. 按 page / rangeChunkDays 循环调用 callIntegration（引擎不翻页；单次 256 KB / 30 秒）；
 //   4. applyMap 取属性、按属性类型把数字串转成数字；
 //   5. 内存里补齐全部筛选（下推只是少取，结果以内存过滤为准）与日期范围（按时区）；
-//   6. 用主键算确定性 _oid（shared/ontology/ids.ts，与 stored / 人工关系同一算法）；
+//   6. 用主键算确定性 _oid（shared/ontology/ids.ts，与 stored / 手动关联同一算法）；
 //   7. 个人信息打码（contact / personal，shared/ontology/pii.ts）。
 // 上限（主会话裁定）：每次查询最多 1,000 条、20 秒；每个来源的调用次数 = ceil(分到的条数 / 页大小)（最多 25 次），
 // 日期切块的每一块算一次；超出返回 truncated 与覆盖率。
@@ -112,11 +112,11 @@ export const connectUrlOf = (id: string) => `#/connections/integrations?id=${enc
 
 export const platformOf = (s: SourceBinding): Platform => sourcePlatform(s);
 
-/** 来源类型或 400（人工维护的类型走 stored） */
+/** 来源类型或 400（团队维护的类型走 stored） */
 export function liveTypeOrFail(rt: OntologyRuntime, type: string): ObjectTypeDef {
   const t = rt.types.get(type);
   if (!t) throw new ApiError(400, msg("没有对象类型「{type}」"), { params: { type: String(type).slice(0, 80) }, code: "unknown_type" });
-  if (t.origin !== "source") throw new ApiError(400, msg("「{type}」是人工维护的类型，不按实时查询"), { params: { type: t.title || t.name }, code: "not_live" });
+  if (t.origin !== "source") throw new ApiError(400, msg("「{type}」是团队维护的类型，不按实时查询"), { params: { type: t.title || t.name }, code: "not_live" });
   return t;
 }
 
@@ -318,7 +318,7 @@ async function runSource(
         break outer;
       }
       if (res.truncated) {
-        report.error = { code: "too_large", message: msg("「{name}」单次返回超过 256 KB，这一页读不了：缩小日期范围，或在映射包里减少字段、调小页大小"), params: { name: integ.name }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
+        report.error = { code: "too_large", message: msg("「{name}」单次返回超过 256 KB，这一页读不了：缩小日期范围，或在数据包里减少字段、调小页大小"), params: { name: integ.name }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
         break outer;
       }
       const data = res.data;
@@ -330,7 +330,7 @@ async function runSource(
       const raw = data && typeof data === "object" ? getPointer(data, s.items ?? "") : undefined;
       const items: unknown[] | null = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : raw === undefined || raw === null ? [] : null;
       if (!data || typeof data !== "object" || items === null) {
-        report.error = { code: "bad_response", message: msg("「{name}」的返回里找不到记录（{pointer}）：检查映射包的 items"), params: { name: integ.name, pointer: s.items }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
+        report.error = { code: "bad_response", message: msg("「{name}」的返回里找不到记录（{pointer}）：检查数据包的 items"), params: { name: integ.name, pointer: s.items }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
         break outer;
       }
       for (const [i, rec] of items.entries()) {

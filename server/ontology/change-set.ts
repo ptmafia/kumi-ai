@@ -2,9 +2,9 @@
  * 变更集写入（计划 M2-5，设计 §3.3 / §3.8）：save_ontology（本体构建助手）与 propose_ontology_changes（绑定了本体的 Agent）共用。
  *
  * planChangeSet：在不写库的前提下算出这批变更会怎样——形状、能不能套到草稿上、缺不缺业务说明（本体也要给人看，缺了直接拒绝）、
- *   场景里夹带的核心变更拆出来（运行者要能编辑共享核心）、每条的分类（自动应用 / 必须评审 / 需要所有者同意）、前后对比与依据。
+ *   场景里夹带的公共本体变更拆出来（运行者要能编辑公共本体）、每条的分类（自动应用 / 必须评审 / 需要所有者同意）、前后对比与依据。
  *   不能保存时 refusal 写清原因与改法（给模型看的中文）。确认卡与执行用同一个函数。
- * saveChangeSet：写进草稿（场景部分、拆出的核心部分、设置），记下「Agent 提出的」（草稿 build.proposed，发布检查据此要求必须评审的条目通过），
+ * saveChangeSet：写进草稿（场景部分、拆出的公共本体部分、设置），记下「Agent 提出的」（草稿 build.proposed，发布检查据此要求必须评审的条目通过），
  *   只新增的（本体已发布、自动应用开着）随即自动应用成一个新版本（auto-apply.ts）。返回结果卡（本体变更清单）的数据。
  */
 import { ApiError, audit, type Context } from "../store";
@@ -97,7 +97,7 @@ function editOf(c: ChangeOp, i: number): ChangeItem["edit"] | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
   const out: NonNullable<ChangeItem["edit"]> = {};
-  // 约束的名字可以没写：确认卡上照样给改名入口（写进 value.title）
+  // 验证规则的名字可以没写：确认卡上照样给改名入口（写进 value.title）
   if (typeof o.title === "string" || c.kind === "constraint") out.title = `/changes/${i}/value/title`;
   if (typeof o.description === "string") out.description = `/changes/${i}/value/description`;
   return out.title || out.description ? out : undefined;
@@ -118,8 +118,8 @@ const hasFilter = (c: ChangeOp) => c.kind === "measure" && c.op !== "remove" && 
 const filtersSavedAt = (build: unknown, sessionId: string): number => Number(((build as { filtersSaved?: Record<string, unknown> } | undefined)?.filtersSaved ?? {})[sessionId] ?? 0) || 0;
 
 /**
- * 用户选了「排除 X」（「不算进效果统计」「排除测试单」）之后，改口径的这批变更（度量、指标、约束）里要有带 filter 的度量；
- * 没有就退回并写明改法：约束只在写入时检查，不会把数据排除出统计。
+ * 用户选了「排除 X」（「不算进效果统计」「排除测试单」）之后，改口径的这批变更（度量、指标、验证规则）里要有带 filter 的度量；
+ * 没有就退回并写明改法：验证规则只在写入时检查，不会把数据排除出统计。
  */
 async function exclusionRefusal(ctx: Context, sessionId: string, draft: OntologyDef, changes: ChangeOp[]): Promise<string | null> {
   if (!changes.some((c) => c.kind === "measure" || c.kind === "metric" || c.kind === "constraint")) return null;
@@ -132,7 +132,7 @@ async function exclusionRefusal(ctx: Context, sessionId: string, draft: Ontology
   // i18n-ignore：给模型看的工具错误
   return [
     `这批变更还不能保存：用户${picked}，但这批里没有带 filter 的度量——数字里不会真的排除，告诉用户「已排除」就是错的。`,
-    "约束只在录入数据时检查（提醒或拒绝），不会把已有的数据排除出统计。要让这个决定生效：给要用到的度量写 filter，和指标放在同一批里提交，例如",
+    "验证规则只在录入数据时检查（提醒或拒绝），不会把已有的数据排除出统计。要让这个决定生效：给要用到的度量写 filter，和指标放在同一批里提交，例如",
     `{ "op": "update", "kind": "measure", "name": "collab_cost", "value": { …原来的定义, "filter": "!(display_name in ['路人甲', '小白测试号'])" } }（filter 用这个度量所在类型的属性；现有度量：${measures}）。`,
     "提交前先用 preview_metric 对比包含 / 不包含时的数字（同一期间各算一次），把对比写进这条的 evidence.preview（例如「9 月含测试单 ¥41,000 → 不含 ¥40,500」），再向用户描述效果。",
   ].join("\n");
@@ -175,7 +175,7 @@ export function clearRefusals(sessionId: string | undefined): void {
   if (sessionId) refusalCounts.delete(sessionId);
 }
 
-/** 算一批变更会怎样（不写库）。args.target 不传 = 共享核心。同样的退回反复出现时，文案里写明这是系统问题 */
+/** 算一批变更会怎样（不写库）。args.target 不传 = 公共本体。同样的退回反复出现时，文案里写明这是系统问题 */
 export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const plan = await planChangeSetOnce(ctx, args, o);
   return plan.ok ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
@@ -210,7 +210,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const draft = data.draft ?? emptyDef();
   // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
   const filled: string[] = [];
-  // 场景的时区、币种跟共享核心（场景建的时候抄过来，核心改了会同步）
+  // 场景的时区、币种跟公共本体（场景建的时候抄过来，公共本体改了会同步）
   const cs = layer === "scenario" ? await coreSettings(ctx) : null;
   const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency };
   for (const x of submitted) {
@@ -221,12 +221,12 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const settings = submitted.filter((x) => x.c.kind === "setting");
   if (settings.some((x) => x.c.name === "piiAccess") && (ctx.role !== "owner" || ctx.apiKeyId))
     return { ok: false, refusal: "能查看个人信息的人（piiAccess）只有工作空间所有者能改：请用户让所有者在本体设置里改，这批变更里去掉这一条。" };
-  // 场景用共享核心的时区、币种（真实模型走查 10 严重 7）：场景里改不了
+  // 场景用公共本体的时区、币种（真实模型走查 10 严重 7）：场景里改不了
   if (layer === "scenario" && settings.some((x) => x.c.name === "timezone" || x.c.name === "currency"))
-    return { ok: false, refusal: "场景用共享核心的时区、币种，场景里改不了：这批变更里去掉 timezone / currency。确实要改，就改共享核心的设置（target 不传，kind: \"setting\"），所有场景跟着变。" };
+    return { ok: false, refusal: "场景用公共本体的时区、币种，场景里改不了：这批变更里去掉 timezone / currency。确实要改，就改公共本体的设置（target 不传，kind: \"setting\"），所有场景跟着变。" };
   const defs = submitted.filter((x) => x.c.kind !== "setting");
 
-  // 场景里夹带的核心变更拆出来，另存进核心草稿（运行者要能编辑共享核心）
+  // 场景里夹带的公共本体变更拆出来，另存进公共本体草稿（运行者要能编辑公共本体）
   let corePart: { c: ChangeOp; i: number }[] = [];
   let ownPart = defs;
   let core: Side | null = null;
@@ -240,7 +240,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     }
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
     corePublished = coreAsset ? ontologyData(coreAsset).published : null;
-    // 核心里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了核心的门店活动，又从同一份表建了 store_event.store_event 并导入）
+    // 公共本体里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了公共本体的门店活动，又从同一份表建了 store_event.store_event 并导入）
     for (const x of defs) {
       if (x.c.kind !== "type" || x.c.op !== "add" || !x.c.value || typeof x.c.value !== "object") continue;
       const v = x.c.value as ObjectTypeDef;
@@ -250,10 +250,10 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       return {
         ok: false,
         refusal:
-          `共享核心里已经有「${twin.title || twin.name}」（${twin.name}，主键 ${twin.primaryKey.join(" + ")}）：场景里不要再建一份「${v.title || x.c.name}」，数据会分成两份、指标也会对不上。` +
-          (used ? `这个场景已经引用了它，` : `改为引用核心类型：这批里换成 { "op": "add", "kind": "uses", "name": "${twin.name}" }，`) +
-          `数据直接导入核心类型（preview_import / import_objects 的 type 写 "${twin.name}"，preview_import 会给出列和属性的对应）；指标的度量 on 写 "${twin.name}"。` +
-          `要给它加场景专用的列，用 kind: "extension"。用户明确要在场景里另建一份、和核心分开时，换一个名字和标题再提交。`,
+          `公共本体里已经有「${twin.title || twin.name}」（${twin.name}，主键 ${twin.primaryKey.join(" + ")}）：场景里不要再建一份「${v.title || x.c.name}」，数据会分成两份、指标也会对不上。` +
+          (used ? `这个场景已经引用了它，` : `改为引用公共类型：这批里换成 { "op": "add", "kind": "uses", "name": "${twin.name}" }，`) +
+          `数据直接导入公共类型（preview_import / import_objects 的 type 写 "${twin.name}"，preview_import 会给出列和属性的对应）；指标的度量 on 写 "${twin.name}"。` +
+          `要给它加场景专用的列，用 kind: "extension"。用户明确要在场景里另建一份、和公共本体分开时，换一个名字和标题再提交。`,
       };
     }
     const split = splitCoreChanges(
@@ -271,7 +271,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
         editable = null;
       }
       const names = corePart.map((x) => (x.c.type ? `${x.c.type}.${x.c.name}` : x.c.name)).join("、");
-      if (!editable) return { ok: false, refusal: `这些变更改的是共享核心（${names}），要作为核心变更提交，但运行者不能编辑共享核心：从这批里去掉它们，告诉用户请共享核心的维护者来加。` };
+      if (!editable) return { ok: false, refusal: `这些变更改的是公共本体（${names}），要作为公共本体变更提交，但运行者不能编辑公共本体：从这批里去掉它们，告诉用户请公共本体的管理者来加。` };
       const before = ontologyData(editable).draft ?? emptyDef();
       const after = applyOrRefuse(before, corePart.map((x) => x.c), editable.name);
       if (typeof after === "string") return { ok: false, refusal: after };
@@ -303,7 +303,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const after = autoDims.size ? applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name) : first;
   if (typeof after === "string") return { ok: false, refusal: after };
 
-  // 本体也要给人看：这批带来的类型、属性、关系、指标、约束都要有业务说明
+  // 本体也要给人看：这批带来的类型、属性、关系、指标、验证规则都要有业务说明
   const missing = [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
   if (missing.length) return { ok: false, refusal: missingDescriptionsText(missing) };
 
@@ -412,7 +412,7 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
       return { build: withProposals(d.build, touchedOpenChanges(pub, before, d), { ...meta, at: Date.now() }, open) as OntologyDef["build"] };
     });
   };
-  // 场景（或核心）自己的部分 + 设置
+  // 场景（或公共本体）自己的部分 + 设置
   const saved = await saveDraft(user, target.a.id, { changes: submitted([...target.args, ...target.settingArgs]) });
   await record(target.a.id, target.before, saved.changes);
   if (core) {
@@ -424,7 +424,7 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
     const sid = meta.sessionId;
     await writeBuildMeta(user, target.a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), filtersSaved: { ...(((d.build as { filtersSaved?: Record<string, number> }) ?? {}).filtersSaved ?? {}), [sid]: Date.now() } } as OntologyDef["build"] }));
   }
-  // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2）
+  // 口径 / 动作改动进了草稿：后台排一次变更前后（P1 E2）
   const { scheduleCompareQuietly } = await import("./compare.ts");
   await scheduleCompareQuietly(user, target.a.id);
   if (core) await scheduleCompareQuietly(user, core.a.id);

@@ -1,7 +1,7 @@
 // 数据表的查询（docs/superpowers/specs/2026-10-09-app-tables-design.md §3.2、§3.3、§4.1）：where / sort / 游标 / count / 聚合 → 三种数据库的 SQL。
-// 索引列走槽位（t / n / u；本体实例还有存毫秒的 d），其余列用各数据库的 JSON 函数在本表范围内取值；文本按二进制排序，空值永远排最后，同值按 key 兜底。
+// 索引列走槽位（t / n / u；本体对象还有存毫秒的 d），其余列用各数据库的 JSON 函数在本表范围内取值；文本按二进制排序，空值永远排最后，同值按 key 兜底。
 // 列名都过了 NAME_RE（小写字母、数字、_），可以安全地拼进 JSON 路径；值一律走参数。
-// 查哪张表、按哪些列限定范围、系统字段与槽位对应哪一列由 QueryTarget 给出（数据表：tableTarget；本体实例：server/ontology/target.ts）。
+// 查哪张表、按哪些列限定范围、系统字段与槽位对应哪一列由 QueryTarget 给出（数据表：tableTarget；本体对象：server/ontology/target.ts）。
 import { ApiError } from "../../store";
 import { msg, type Params } from "../../../shared/i18n/index.ts";
 import { getDataSource, repo } from "../../db/data-source.ts";

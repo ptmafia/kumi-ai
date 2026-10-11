@@ -1,7 +1,7 @@
 /**
  * 构建助手收尾时给用户的站内链接（真实模型走查 9 严重 6 与建议）：本体页、待处理、发布、绑定到 Agent（就地选择框，可以新建）。
  * 写成 Markdown 链接给用户点（会话里能点；不要放进反引号）。地址见 src/app/routes.ts 的 ?open=。
- * 以及「共享核心里已经有别的业务」的判断（走查 9 阻断 2：新业务都写进了共享核心）。
+ * 以及「公共本体里已经有别的业务」的判断（走查 9 阻断 2：新业务都写进了公共本体）。
  */
 import { interpolate } from "../../../shared/i18n/index.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
@@ -39,8 +39,8 @@ export function wrapUpText(o: { id: string; layer: "core" | "scenario" }, s: { u
 type BuildRecord = { scratch?: { imports?: { type?: string; sessionId?: string }[]; proposed?: Record<string, unknown> } };
 
 /**
- * 共享核心草稿里「别的业务」：人工维护的类型（团队维护 / 上传导入的），不是这个会话长出来的。
- * 有的话，新业务要先建场景，不写进共享核心（来自集成的类型不算，只能放共享核心）。
+ * 公共本体草稿里「别的业务」：团队维护的类型（团队维护 / 上传导入的），不是这个会话长出来的。
+ * 有的话，新业务要先建场景，不写进公共本体（来自集成的类型不算，只能放公共本体）。
  */
 export function otherBusinessTypes(draft: OntologyDef, sessionId: string): { name: string; title: string }[] {
   const build = (draft.build ?? {}) as BuildRecord;

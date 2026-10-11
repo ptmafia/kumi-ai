@@ -116,6 +116,6 @@ onPurge("integration", async (ctx, a) => {
   await repo(IntegrationCredentials).delete({ integrationId: a.id, workspaceId: ctx.workspaceId });
 });
 
-/** 本体：进回收站前核心要先没有场景，实例与关系进入删除；彻底删除时清掉发布版本与残余实例（server/ontology/defs.ts） */
+/** 本体：进回收站前公共本体要先没有场景，对象与关系进入删除；彻底删除时清掉发布版本与残余对象（server/ontology/defs.ts） */
 onTrash("ontology", onTrashOntology);
 onPurge("ontology", onPurgeOntology);

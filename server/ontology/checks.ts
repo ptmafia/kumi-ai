@@ -39,12 +39,12 @@ const SCRATCH_STEP_NAME: Record<number, string> = { 4: msg("长出类型"), 6: m
 export const CHECKS_TITLE = msg("本体检查结果");
 export const ITEM_STRUCTURE_OK = msg("结构检查通过，没有要先解决的问题");
 export const ITEM_BENCHMARK = msg("基准问题 {answerable} / {total} 道能回答（{rate}）");
-export const ITEM_BENCHMARK_GATE = msg("共享核心要至少 {gate} 才能发布");
+export const ITEM_BENCHMARK_GATE = msg("公共本体要至少 {gate} 才能发布");
 export const ITEM_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
 export const ITEM_NO_BENCHMARK = msg("还没有基准问题");
 export const ITEM_BACK_TO = msg("回到第 {n} 步：{step}");
 export const ITEM_RECONCILE_NONE = msg("还没和平台对账");
-export const ITEM_RECONCILE_GATE = msg("共享核心对账超出容差不能发布：先找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
+export const ITEM_RECONCILE_GATE = msg("公共本体对账超出容差不能发布：先找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
 export const ITEM_RECONCILE_STALE = msg("对账之后定义又改过，发布前再对一次");
 export const ITEM_PENDING = msg("暂定的是：{items}");
 /** save_benchmark_questions 的结果句子（P1 E5）：去重与超过上限时挑掉的题 */
@@ -85,7 +85,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
     const detail = [below && layer === "core" ? tr(ITEM_BENCHMARK_GATE, { gate: ratePct(BENCHMARK_GATE) }) : "", r.excluded ? tr(ITEM_EXCLUDED, { n: r.excluded }) : "", ...r.byPlatform.map((x) => tr(GATE_PLATFORM, { n: x.n, platform: x.platform }))].filter(Boolean).join(tr("；"));
     items.push({ id: "benchmark", text: tr(ITEM_BENCHMARK, { answerable: r.answerable, total: r.total, rate: ratePct(r.rate) }), ...(detail ? { detail } : {}), severity: below ? (layer === "core" ? "high" : "medium") : "low" });
   }
-  // 对账（M2-4 reconcile_totals 记在草稿 build.reconcile）：只看共享核心；超出容差时核心拦发布
+  // 对账（M2-4 reconcile_totals 记在草稿 build.reconcile）：只看公共本体；超出容差时公共本体拦发布
   const build = ontologyData(a).draft?.build;
   if (layer === "core") {
     const rec = storedReconcileOf(build);
@@ -101,7 +101,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
       items.push({ id: "reconcile", text: reconcileLine(rec, locale), ...(detail ? { detail } : {}), severity: out.length ? "high" : stale ? "medium" : "low" });
     }
   }
-  // 改前改后（P1 E2）：草稿里有口径 / 动作改动时一行，和评审卡、发布对话框同一个句子
+  // 变更前后（P1 E2）：草稿里有口径 / 动作改动时一行，和评审卡、发布对话框同一个句子
   const cmp = await compareStatus(ctx, a.id, locale).catch(() => null);
   if (cmp?.needed && cmp.line) {
     const g = check.problems.find((p) => p.code.startsWith("compare_")) ?? check.warnings.find((w) => w.code.startsWith("compare_"));
@@ -132,8 +132,8 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
-const idParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心" }));
-const checksParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心" })) });
+const idParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体" }));
+const checksParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是公共本体" })) });
 const questionParams = Type.Object({
   input: Type.String({ minLength: 1, maxLength: 500, description: "营销人员会问的原话，例如「双 11 各渠道 ROAS（平台口径）」；用业务话，不写字段名" }),
   types: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的对象类型：写类型名（例如 influencer），写标题也认" })),
@@ -150,7 +150,7 @@ const questionParams = Type.Object({
       { maxItems: 10 },
     ),
   ),
-  needsStored: Type.Optional(Type.Boolean({ description: "要先同意存储数据才能回答（跨来源、我方口径、多跳关系）：不算进可答率" })),
+  needsStored: Type.Optional(Type.Boolean({ description: "要先同意存储数据才能回答（跨来源、自有口径、多跳关系）：不算进可答率" })),
   expectedAction: Type.Optional(
     Type.Object(
       {
@@ -159,20 +159,20 @@ const questionParams = Type.Object({
         params: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "期望的参数，例如 { daily_budget: 15000 }" })),
         refused: Type.Optional(Type.Boolean({ description: "期望被前置条件拦下（例如暂停一个已经暂停的活动）" })),
       },
-      { description: "动作题（改前改后用来回归动作）：期望 Agent 准备哪个动作；评估里动作只记录不执行" },
+      { description: "动作题（变更前后用来回归动作）：期望 Agent 准备哪个动作；评估里动作只记录不执行" },
     ),
   ),
   id: Type.Optional(Type.String({ maxLength: 64, description: "改已有的题时带上它的 id" })),
 });
 const saveParams = Type.Object({
-  id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心。每个场景有自己的一套基准问题" })),
+  id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是公共本体。每个场景有自己的一套基准问题" })),
   questions: Type.Array(questionParams, { maxItems: 50, description: "要加的题（同一句话或带 id 的是改那一道）；只删题时可以是空数组" }),
   replace: Type.Optional(Type.Boolean({ description: "整套替换：不在这次里的题都删掉（要用户确认，确认卡写明会删掉几道）。默认 false = 追加，已有的题不动" })),
   remove: Type.Optional(Type.Array(Type.String({ maxLength: 500 }), { maxItems: 50, description: "要删掉的题：题的 id 或原话（要用户确认）" })),
 });
 type SaveArgs = Static<typeof saveParams>;
 
-/** 基准问题要写进哪个本体：不传 = 这个对话建的场景，没有场景就是共享核心 */
+/** 基准问题要写进哪个本体：不传 = 这个对话建的场景，没有场景就是公共本体 */
 async function benchmarkTarget(t: ToolContext, id: string | undefined): Promise<string> {
   return id || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
 }
@@ -227,13 +227,13 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
       name: "run_ontology_checks",
       label: ONTOLOGY_CHECK_LABELS.run_ontology_checks,
       description:
-        "第 9 步：检查本体草稿——结构与说明（发布前检查）、基准问题有多少道能回答（共享核心至少 80% 才能发布，场景只提醒；「同意存储后可答」的不算）。" +
+        "第 9 步：检查本体草稿——结构与说明（发布前检查）、基准问题有多少道能回答（公共本体至少 80% 才能发布，场景只提醒；「同意存储后可答」的不算）。" +
         "返回 items（每条没过的写了缺什么和回到第几步）与 card。把 card 原样用 show_card 展示给用户，再按没过的条目回到对应步骤补。",
       parameters: checksParams,
       executionMode: "sequential",
       async execute(_id, p: Static<typeof checksParams>, _u, t, _inv, context) {
         await still(t, context);
-        // 不传 id：这个对话建的场景，没有就是共享核心
+        // 不传 id：这个对话建的场景，没有就是公共本体
         const ref = p.id || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
         const r = await ontologyChecks(asUser(t.ctx), ref, localeOf(t));
         const a = await getOntology(asUser(t.ctx), ref, { need: "view" });
@@ -254,7 +254,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         "第 8 步：保存这个本体的基准问题（存进「{本体名} · 基准问题」评估集，没有就建；每个场景有自己的一套）。默认追加：已有的题不动，同一句话或带 id 的题是改那一道；" +
         "要删题写 remove（题的 id 或原话），整套换掉写 replace: true——都会先请用户确认，确认卡上写明会删掉几道。先让用户整批勾选（ask_user 多选），再保存。" +
         "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored；" +
-        "本体有动作时加 1–3 道动作题（「把春季拉新 A 暂停」），写 expectedAction（期望被前置条件拦下的标 refused），改动作时改前改后靠它回归。" +
+        "本体有动作时加 1–3 道动作题（「把春季拉新 A 暂停」），写 expectedAction（期望被前置条件拦下的标 refused），改动作时变更前后靠它回归。" +
         "只差大小写、全角半角、空白或句末标点的题算同一道，只留一道（用户写过、改过的优先）；最多 30 道，超过时按话题挑。结果的 note 用一句话告诉用户。保存后调 run_ontology_checks。",
       parameters: saveParams,
       executionMode: "sequential",

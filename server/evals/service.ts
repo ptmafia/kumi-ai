@@ -94,7 +94,7 @@ export function _setCompleterForTests(f: typeof completerOverride): void {
 const completerFor = (ctx: Context, j: JudgeConfig) => (completerOverride ? completerOverride(ctx, j) : providerCompleter(ctx, j.providerId, j.model));
 
 /**
- * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：使用缺口的提议、改前改后的 A/B 裁判共用）。
+ * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：改进建议的提议、变更前后的 A/B 裁判共用）。
  * 工作空间没有可用的模型连接、或取补全失败时返回 null（调用方降级）。
  */
 export async function judgeCompleter(ctx: Context): Promise<Completer | null> {
@@ -418,7 +418,7 @@ export async function createEvalRun(
     if (!b.setId) fail(400, "请选择评估集");
     const set = await getEvalSet(ctx, b.setId!);
     // 本体的基准问题：「同意存储后可答」的题现在答不了，不跑、不算进通过率
-    // caseIds（本体 P1 E2 改前改后）：只跑这些题
+    // caseIds（本体 P1 E2 变更前后）：只跑这些题
     const only = b.caseIds ? new Set(b.caseIds) : null;
     const cases: EvalSetCase[] = (set.data.cases ?? []).filter((c: EvalSetCase) => !(b.ontology && c.needsStored) && (!only || only.has(c.id)));
     if (!cases.length) fail(400, "评估集里还没有用例");

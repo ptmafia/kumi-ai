@@ -3,7 +3,7 @@
  *
  * 发布（一个事务内）：
  *   1. 结构校验 validateDef（表达式用 lintExpr）+ lint 的 error；
- *   2. 场景规则；核心发布时检查会不会弄坏引用它的场景（拿每个场景的已发布定义对新核心再校验，只算新出现的错误）；
+ *   2. 场景规则；公共本体发布时检查会不会弄坏引用它的场景（拿每个场景的已发布定义对新公共本体再校验，只算新出现的错误）；
  *   3. classifyChange 有 owner 时拒绝（P0：同步与存储同意还没开放；所有者已同意保存的个人信息属性除外，consents.ts）；
  *   4. registerPublishCheck 注册的检查（M1-5 的数据检查、M2-6 的门槛）；
  *   5. 分配槽位（去掉的属性改成停用）、指标版本、每个指标的 availability；
@@ -46,7 +46,7 @@ export type PublishCheckInput = {
   /** 要发布的定义（已分配槽位、指标版本与 availability） */
   next: OntologyDef;
   changes: ChangeOp[];
-  /** 场景发布时：核心的最新已发布定义；核心发布时是 null */
+  /** 场景发布时：公共本体的最新已发布定义；公共本体发布时是 null */
   core: OntologyDef | null;
   kind: PublishKind;
 };
@@ -61,7 +61,7 @@ const afterPublish: PublishedHook[] = [];
 export function registerPublishCheck(fn: PublishCheckFn): void {
   if (!registered.includes(fn)) registered.push(fn);
 }
-/** 注册发布后的处理（在发布事务里，例如去掉的类型把实例软删）。同一个函数只登记一次 */
+/** 注册发布后的处理（在发布事务里，例如去掉的类型把对象软删）。同一个函数只登记一次 */
 export function onPublished(fn: PublishedHook): void {
   if (!afterPublish.includes(fn)) afterPublish.push(fn);
 }
@@ -76,7 +76,7 @@ export const CROSS_TYPE_REASON = msg("分子和分母在不同的业务对象上
 export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
 export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
-export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当说明保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布");
+export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当 AI 指令保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布");
 
 const checkExpr = lintExpr as unknown as ExprCheck;
 const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
@@ -123,7 +123,7 @@ export const segmentMetricRefs = (where: string): string[] => [...new Set([...wh
 
 /**
  * 分群能不能算（P1 N1，同指标的 availability）：用到的指标有一个暂不可算 → 分群也暂不可算，原因沿用指标的（params.metric 是指标标题）。
- * 场景复用的核心指标看核心已发布定义里写好的 availability。
+ * 场景复用的公共指标看公共本体已发布定义里写好的 availability。
  */
 export function segmentAvailability(def: OntologyDef, scope: NameScope, metricAvail: Record<string, { live: boolean; reason?: string }> = metricAvailability(def, scope)): Record<string, { live: boolean; reason?: string; params?: { metric: string } }> {
   const out: Record<string, { live: boolean; reason?: string; params?: { metric: string } }> = {};
@@ -145,7 +145,7 @@ export function segmentAvailability(def: OntologyDef, scope: NameScope, metricAv
 }
 
 /**
- * 每个指标能不能算（P0 只有实时与人工维护的实例）：全部度量在同一个类型上，且是人工维护的类型、
+ * 每个指标能不能算（P0 只有实时与团队维护的对象）：全部度量在同一个类型上，且是团队维护的类型、
  * 或者这个类型的每个来源都映射了需要的属性 → live: true。带归因、跨类型、落盘的 → 需要先同意存储数据；
  * 引用的度量不存在 → 写明。derived 看它引用的指标。
  */
@@ -223,7 +223,7 @@ const dedupe = (list: Issue[]) => {
 export function definitionProblems(o: { layer: Layer; slug: string; published: OntologyDef | null; draft: OntologyDef; core: OntologyDef | null; changes: ChangeOp[]; piiConsented?: (type: string, property: string) => boolean }): { problems: Issue[]; warnings: Issue[]; classified: ClassifiedChange[] } {
   const problems: Issue[] = [];
   const warnings: Issue[] = [];
-  // lint 的引用检查只看本定义；场景引用核心的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
+  // lint 的引用检查只看本定义；场景引用公共本体的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
   const lint = lintDef(o.draft).filter((i) => o.layer === "core" || !SCOPE_BLIND_LINT.has(i.code));
   // 形状不对的条目（缺字段）先列出来；语义检查在形状不对时可能跑不完，不让它把整个检查弄崩（真实模型走查 8）
   let semantic: Issue[] = [];
@@ -233,7 +233,7 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
     semantic = [];
   }
   for (const i of [...shapeIssues(o.draft), ...semantic, ...lint]) (i.severity === "error" ? problems : warnings).push(i);
-  // 读取时转不了的旧写法约束（已先当说明保留）：提醒待处理，不挡发布（真实模型走查 9 阻断 1）
+  // 读取时转不了的旧写法验证规则（已先当 AI 指令保留）：提醒待处理，不挡发布（真实模型走查 9 阻断 1）
   for (const g of legacyGuidance(o.draft))
     warnings.push(issue("legacy_constraint", `guidance.${g.name}`, LEGACY_MESSAGE, { text: g.text.length > 40 ? `${g.text.slice(0, 40)}…` : g.text }, "warn"));
   // 改主键、改来源方式：拒绝（建一个新类型）
@@ -241,13 +241,13 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
     const prev = o.published?.types.find((p) => p.name === t.name);
     if (!prev) continue;
     if (prev.primaryKey.join("|") !== t.primaryKey.join("|")) problems.push(issue("pk_changed", `types.${t.name}.primaryKey`, msg("类型「{type}」的主键不能改：要换主键，请建一个新类型"), { type: t.name }));
-    if (prev.origin !== t.origin) problems.push(issue("origin_changed", `types.${t.name}.origin`, msg("类型「{type}」的来源（集成 / 人工维护）不能改：请建一个新类型"), { type: t.name }));
+    if (prev.origin !== t.origin) problems.push(issue("origin_changed", `types.${t.name}.origin`, msg("类型「{type}」的来源（集成 / 团队维护）不能改：请建一个新类型"), { type: t.name }));
   }
-  // 去掉类型的实例数提醒、加必填 / 唯一的数据检查由实例存储注册（server/ontology/constraints.ts）
-  // 场景里不能混进改核心定义的变更
+  // 去掉类型的对象数提醒、加必填 / 唯一的数据检查由对象存储注册（server/ontology/constraints.ts）
+  // 场景里不能混进改公共本体定义的变更
   if (o.layer === "scenario") {
     const { core } = splitCoreChanges(o.changes, o.core);
-    if (core.length) problems.push(issue("core_change", "", msg("这些变更改的是共享核心，要作为核心变更提交：{names}"), { names: [...new Set(core.map((c) => c.type ? `${c.type}.${c.name}` : c.name))].join("、") }));
+    if (core.length) problems.push(issue("core_change", "", msg("这些变更改的是公共本体，要作为公共本体变更提交：{names}"), { names: [...new Set(core.map((c) => c.type ? `${c.type}.${c.name}` : c.name))].join("、") }));
   }
   // owner：P0 一律不能发布（同步与存储同意还没开放）；所有者已同意保存的个人信息属性（上传导入的同意）除外
   const classified = o.changes.map((c) => ({ ...c, class: classifyChange(c, o.published, o.layer, { piiConsented: o.piiConsented }) }));
@@ -285,7 +285,7 @@ async function loadFor(ctx: Context, id: string, need: Level, draftOverride?: On
   return { a, layer: data.layer, slug: data.slug, published: data.published, draft: draftOverride ?? data.draft ?? emptyDef(), core };
 }
 
-/** 核心发布：每个场景的已发布定义对新核心再校验，新出现的错误就是被弄坏的引用处 */
+/** 公共本体发布：每个场景的已发布定义对新公共本体再校验，新出现的错误就是被弄坏的引用处 */
 async function scenarioImpact(ctx: Context, published: OntologyDef | null, next: OntologyDef): Promise<{ id: string; name: string; issues: Issue[] }[]> {
   const ds = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, layer: "scenario" }, select: { id: true, slug: true, published: true, settings: true } });
   const live = ds.filter((d) => d.published);
@@ -359,7 +359,7 @@ async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ 
     affectedScenarios = await scenarioImpact(ctx, l.published, next);
     for (const s of affectedScenarios)
       for (const i of s.issues) problems.push(issue("breaks_scenario", i.path, msg("场景「{scenario}」用到的「{path}」会失效：先改场景，或和场景一起改"), { scenario: s.name, path: i.path }));
-  } else if (!l.core?.id) problems.push(issue("no_core", "", msg("共享核心不在了：先恢复共享核心")));
+  } else if (!l.core?.id) problems.push(issue("no_core", "", msg("公共本体不在了：先恢复公共本体")));
   const input: PublishCheckInput = { ctx, ontology: { id: l.a.id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next, changes, core: coreDef, kind };
   for (const fn of registered) {
     const r = await fn(input);
@@ -406,7 +406,7 @@ export async function publishCheck(ctx: Context, ref: string): Promise<PublishCh
 }
 
 function assertCanPublish(l: Loaded) {
-  if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有共享核心的管理者可以发布核心变更");
+  if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有公共本体的管理者可以发布公共本体变更");
 }
 
 async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef }) {

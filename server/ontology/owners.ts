@@ -1,7 +1,7 @@
 // 负责人（P1 设计 §2.2；计划 N2、§A.2）：每个对象都有负责人——「这个对象归谁管，提醒发给他」。
 // 取值顺序（ownerOf）：单个对象的手动指定（onto_owners）→ 类型自己的成员属性（owner.property）→ 沿关系继承（owner.from，
 //   只走一跳、只走多对一；对端的负责人只看它的手动指定、属性、规则，不再往下继承）→ 按规则（第一个命中的）→ 没有负责人。
-// - 手动指定按 _oid 存：_oid 是确定性的，类型从实时改成落盘后照样对得上；人工维护的类型负责人看属性时，改负责人直接改那个属性
+// - 手动指定按 _oid 存：_oid 是确定性的，类型从实时改成落盘后照样对得上；团队维护的类型负责人看属性时，改负责人直接改那个属性
 //   （只有一个事实源，编辑表单和抽屉看到的一样）。
 // - 改负责人（setOwner）：能编辑本体的人随便改；成员只能改自己负责的，或者把没人负责的认领给自己。记审计 ontology.owner.set。
 // - 负责人规则：「日本市场的活动都归 Yuki 管」→ 构建助手提一条 kind: owner 的变更（只追加规则 = 确认即生效），
@@ -100,7 +100,7 @@ export async function ownerOf(ctx: Context, rt: AnyRuntime, type: string, rows: 
   return new Map([...m].map(([k, v]) => [k, v.userId]));
 }
 
-/** 实时取数要完整的运行时（只有实例目录时按对端所在的本体装一个；看不到就算了） */
+/** 实时取数要完整的运行时（只有对象目录时按对端所在的本体装一个；看不到就算了） */
 async function liveRuntime(ctx: Context, rt: AnyRuntime, ontologyId: string): Promise<OntologyRuntime | null> {
   if (isOntologyRuntime(rt)) return rt;
   try {
@@ -199,7 +199,7 @@ export async function filterByOwner<R extends Row>(ctx: Context, rt: AnyRuntime,
   return rows.filter((r) => ownerCondMatch(info.get(String(r._oid))?.userId ?? null, conds));
 }
 
-/** 人工维护的类型里负责人符合条件的对象 id（负责人编不成 SQL 时用；最多看 50,000 个） */
+/** 团队维护的类型里负责人符合条件的对象 id（负责人编不成 SQL 时用；最多看 50,000 个） */
 export async function ownedOids(ctx: Context, rt: AnyRuntime, type: string, conds: OwnerCond[]): Promise<string[]> {
   const rows: Row[] = [];
   for await (const r of scanRaw(storedTarget(ctx, rt, type), {}, 50_000)) rows.push(r as Row);
@@ -287,11 +287,11 @@ export async function ownerWhereByName<W>(ctx: Context, where: W): Promise<W> {
 
 export type SetOwnerInput = { type: string; objectId: string; userId: string | null; ontologyId?: string };
 
-/** 一个对象（人工维护的读库；来自集成的实时取，取不到为 null） */
+/** 一个对象（团队维护的读库；来自集成的实时取，取不到为 null） */
 async function loadRow(ctx: Context, irt: InstanceRuntime, ct: CatType, oid: string): Promise<Row | null> {
   if (ct.def.origin === "native") {
     const r = await getObject(ctx, irt, oid);
-    if (!r || r._type !== ct.name) fail(404, "找不到这个实例", undefined, { code: "object_not_found" });
+    if (!r || r._type !== ct.name) fail(404, "找不到这个对象，可能已被删除", undefined, { code: "object_not_found" });
     return r;
   }
   const ort = await liveRuntime(ctx, irt, ct.ontologyId);
@@ -307,7 +307,7 @@ async function loadRow(ctx: Context, irt: InstanceRuntime, ct: CatType, oid: str
 /**
  * 改一个对象的负责人（userId = null：去掉手动指定，回到按属性 / 继承 / 规则算）。
  * 权限：能编辑这个本体的人随便改；成员只能改自己负责的，或者把没人负责的认领给自己；只能查看的人不能改。
- * 人工维护的类型负责人看属性时改的是那个属性。返回改完的负责人。
+ * 团队维护的类型负责人看属性时改的是那个属性。返回改完的负责人。
  */
 export async function setOwner(ctx: Context, input: SetOwnerInput): Promise<OwnerInfo & { name: string | null; left: boolean }> {
   const irt = await loadInstanceRuntime(ctx.workspaceId);
@@ -339,7 +339,7 @@ export async function setOwner(ctx: Context, input: SetOwnerInput): Promise<Owne
   const prop = ct.def.origin === "native" ? ct.def.owner.property : undefined;
   const t = now();
   if (prop) {
-    // 人工维护的类型看属性：直接改属性（编辑表单看到的就是它）；手动指定不再用
+    // 团队维护的类型看属性：直接改属性（编辑表单看到的就是它）；手动指定不再用
     await updateObject({ ...ctx, trusted: false }, irt, oid, { [prop]: target });
     if (manual) await repo(OntoOwners).delete({ workspaceId: ctx.workspaceId, objectId: oid });
   } else if (target === null) {
@@ -355,7 +355,7 @@ export async function setOwner(ctx: Context, input: SetOwnerInput): Promise<Owne
 // ---------------------------------------------------------------- 负责人规则：预览与确认
 
 export type OwnerChangePreview = {
-  /** 看了多少个对象（来自集成的最多 1,000 个，人工维护的最多 1,000 个） */
+  /** 看了多少个对象（来自集成的最多 1,000 个，团队维护的最多 1,000 个） */
   total: number;
   truncated: boolean;
   /** 负责人会变的对象（前 20 个）与总数 */
@@ -446,7 +446,7 @@ export async function confirmOwnerRule(ctx: Context, input: OwnerRuleInput, meta
 type MemberRemovedHook = (ctx: Context, userId: string) => Promise<void>;
 const removedHooks: MemberRemovedHook[] = [];
 
-/** 成员离开时要做的事（N5：暂停他建的自动规则并通知本体负责人）在这里登记 */
+/** 成员离开时要做的事（N5：暂停他建的自动规则并通知本体所有者）在这里登记 */
 export function registerMemberRemoved(fn: MemberRemovedHook): void {
   removedHooks.push(fn);
 }

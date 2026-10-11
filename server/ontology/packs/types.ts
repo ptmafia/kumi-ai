@@ -1,8 +1,8 @@
 /**
- * 平台映射包（设计 §2.5；计划 M2-2）：Kumi 预置并长期维护的确定性规格——平台对象 → 共享核心的对象类型。
- * 映射包只引用标准读动作名（shared/ontology/standard-actions.ts），用 JSON Pointer + map（含 find）把平台原始响应映射到核心属性；
+ * 平台数据包（设计 §2.5；计划 M2-2）：Kumi 预置并长期维护的确定性规格——平台对象 → 公共本体的对象类型。
+ * 数据包只引用标准读动作名（shared/ontology/standard-actions.ts），用 JSON Pointer + map（含 find）把平台原始响应映射到公共属性；
  * 不建集成、不碰凭据（集成一律由集成构建助手建）。不调用 LLM。
- * 维护：每个包标 apiVersion 与 verifiedAt，至少每季度按官方文档核一次（docs/ARCHITECTURE.md「平台映射包」）。
+ * 维护：每个包标 apiVersion 与 verifiedAt，至少每季度按官方文档核一次（docs/ARCHITECTURE.md「平台数据包」）。
  */
 import type { Locale } from "../../../shared/i18n/index.ts";
 import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
@@ -42,7 +42,7 @@ export type ReconcileSpec = { measure: string; action: string; input: Record<str
 
 export type PlatformPack = {
   platform: StandardPlatform;
-  /** 映射包自己的版本（写进来源绑定的 pack.version） */
+  /** 数据包自己的版本（写进来源绑定的 pack.version） */
   version: string;
   /** 适用的平台 API 版本 */
   apiVersion: string;
@@ -55,7 +55,7 @@ export type PlatformPack = {
   /** 集成要有的权限（OAuth scope 或平台权限名） */
   scopes?: string[];
   settings: PackSetting[];
-  /** 核心草稿片段 */
+  /** 公共本体草稿片段 */
   fragment: (o: PackFragmentInput) => OntologyDef;
   sampleChecks: SampleCheck[];
   reconcile?: ReconcileSpec[];

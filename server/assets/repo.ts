@@ -598,7 +598,7 @@ function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): 
  * （见 trashAsset），不会被连带删掉、绕过各自的引用检查与清理（资产终审 I2）。
  */
 export const FOLDERABLE = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "app", "template", "evalset", "agent", "skill", "tool", "mcp", "integration"]);
-/** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、共享核心）删除后定义进回收站 30 天（设计 §6.4） */
+/** 能进回收站的类型（与 server/assets/api.ts 的 TRASHABLE 一致）；本体（场景、公共本体）删除后定义进回收站 30 天（设计 §6.4） */
 const TRASHABLE_KINDS = new Set<AssetKind>(["folder", "page", "file", "message", "conversation", "ontology"]);
 
 const trashHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();

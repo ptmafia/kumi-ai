@@ -1,7 +1,7 @@
 /**
  * 一键起步（计划 M2-8）与它的配套接口：
- * - templatesOverview：两个模板 + 每个平台的接入情况（platformSources：已接通 / 缺动作 / 没有集成 / 未连接 / 缺设置，带下一步）+ 共享核心的设置；
- * - applyTemplate：把模板（已就绪平台的映射包 + 模板自己的部分）合并进共享核心草稿（只增不删、不发布），写设置（平台默认值、
+ * - templatesOverview：两个模板 + 每个平台的接入情况（platformSources：已接通 / 缺动作 / 没有集成 / 未连接 / 缺设置，带下一步）+ 公共本体的设置；
+ * - applyTemplate：把模板（已就绪平台的数据包 + 模板自己的部分）合并进公共本体草稿（只增不删、不发布），写设置（平台默认值、
  *   用户在对话框里点选的账户等）、默认基准问题（已有的题保留）、场景「大促复盘」草稿（还没有时）；
  * - settingOptions：「从标准动作结果里选设置」——用调用者自己的凭据调一次集成的标准读动作（例如 Meta 的 list_ad_accounts），
  *   列出可选的账户，不用手填 ID（模板对话框与本体设置抽屉共用）；
@@ -32,7 +32,7 @@ import { platformCandidates, platformSources, type PlatformSource } from "../pac
 import { questionPlatforms, templateCore, templateOf, templateQuestions, TEMPLATES, type MarketingTemplate, type TemplateBuild } from "./index.ts";
 import type { TemplateObject } from "./types.ts";
 
-/** 这些问题没解决前，平台不放进核心（集成不存在 / 没发布 / 缺动作时发布检查会拦住） */
+/** 这些问题没解决前，平台不放进公共本体（集成不存在 / 没发布 / 缺动作时发布检查会拦住） */
 const BLOCKING: PackProblemCode[] = ["integration_missing", "integration_draft", "actions_missing", "actions_mismatch"];
 export const platformUsable = (s: Pick<PlatformSource, "problems">) => !s.problems.some((p) => BLOCKING.includes(p.code));
 
@@ -85,11 +85,11 @@ export async function templatesOverview(ctx: Context, locale: Locale): Promise<T
 export type ApplyTemplateInput = { timezone?: string; currency?: string; settings?: Record<string, string>; expectedDraftHash?: string };
 export type ApplyTemplateResult = {
   detail: OntologyDetail;
-  /** 合并进核心草稿的变更条数 */
+  /** 合并进公共本体草稿的变更条数 */
   changes: number;
-  /** 放进核心的平台 */
+  /** 放进公共本体的平台 */
   included: StandardPlatform[];
-  /** 还没接通、没放进核心的平台，与接通它们的下一步 */
+  /** 还没接通、没放进公共本体的平台，与接通它们的下一步 */
   missing: { platform: StandardPlatform; label: string; next: StepNext | null }[];
   /** 新加的基准问题条数、基准问题总数 */
   questions: { added: number; total: number };
@@ -98,7 +98,7 @@ export type ApplyTemplateResult = {
 
 const clean = (v: Record<string, string> | undefined) => Object.fromEntries(Object.entries(v ?? {}).map(([k, x]) => [k, String(x ?? "").trim()]).filter(([, x]) => x));
 
-/** 套用模板：写核心草稿、设置、基准问题、场景草稿；不发布 */
+/** 套用模板：写公共本体草稿、设置、基准问题、场景草稿；不发布 */
 export async function applyTemplate(ctx: Context, id: string, input: ApplyTemplateInput, locale: Locale): Promise<ApplyTemplateResult> {
   const t = templateOf(id);
   const core = await coreState(ctx, locale, "edit");
@@ -129,7 +129,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   let total = existing.length;
   if (fresh.length) total = (await saveBenchmarkQuestions(ctx, "core", [...existing, ...fresh], locale, { origin: "generated" })).count;
 
-  // 场景（还没有这个标识的场景时才建；核心里没有要用的类型时不建）
+  // 场景（还没有这个标识的场景时才建；公共本体里没有要用的类型时不建）
   let scenario: ApplyTemplateResult["scenario"] = null;
   if (t.scenario) {
     const list = await listOntologies(ctx, locale);
@@ -156,7 +156,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   };
 }
 
-/** 动作题用的真实对象：按刚套上的映射包，用调用者自己的凭据取一页广告活动（名字与状态）；取不到（没连接、出错）是空的，不影响起步 */
+/** 动作题用的真实对象：按刚套上的数据包，用调用者自己的凭据取一页广告活动（名字与状态）；取不到（没连接、出错）是空的，不影响起步 */
 async function campaignSamples(ctx: Context, fragment: OntologyDef, build: TemplateBuild, values: Record<string, string>): Promise<TemplateObject[]> {
   const campaign = fragment.types.find((x) => x.name === "campaign");
   if (!campaign?.sources?.length) return [];
@@ -214,7 +214,7 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
     });
   if (!cand!.connected) notConnected(cand!.id, cand!.name);
   const integ = integrations.get(cand!.id)!;
-  // 入参：映射包里用同一个动作的来源（例如 Meta 账户列表要 fields）；页大小按标准动作约定
+  // 入参：数据包里用同一个动作的来源（例如 Meta 账户列表要 fields）；页大小按标准动作约定
   const frag = pack!.fragment({ integration: integ.data.slug, settings: {} });
   const src = frag.types.flatMap((x) => x.sources ?? []).find((s) => s.action === from.action);
   const size = standardAction(pack!.platform, from.action)?.page.size?.value ?? 100;
@@ -309,7 +309,7 @@ export async function enabledOntologyActions(ctx: Context): Promise<Set<string>>
 function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource, enabled: Set<string>): { next: StepNext; titles: string[] } | null {
   const cand = s.integration;
   if (!cand) return null;
-  // 只看已经打开在用的集成动作（Agent 选中、自动规则用到）；核心动作的全名就是短名
+  // 只看已经打开在用的集成动作（Agent 选中、自动规则用到）；公共本体动作的全名就是短名
   const used = (def.actions ?? []).filter((a) => a.kind === "integration" && enabled.has(a.name) && (a.integration ?? []).some((b) => b.standard.startsWith(`${p}.`)));
   const lacking = [...new Set(used.flatMap((a) => (a.integration ?? []).map((b) => b.standard)).filter((w) => w.startsWith(`${p}.`) && !cand.writes.includes(w)))];
   if (!lacking.length) return null;
@@ -363,7 +363,7 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
         else if (now.get(c.id) === "needs_stored") later.push(c.input);
       }
     } else {
-      // 还不在本体里：假设接通后按模板（或只按映射包）补上，看能多回答哪些题
+      // 还不在本体里：假设接通后按模板（或只按数据包）补上，看能多回答哪些题
       const usable = platformUsable(s);
       status = usable ? "not_in_core" : STATUS_OF[problem!.code];
       next = usable ? { kind: "template", template: t?.id ?? "dtc" } : (s.problems.find((x) => x.next)?.next ?? null);

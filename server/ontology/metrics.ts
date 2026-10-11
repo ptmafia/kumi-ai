@@ -1,9 +1,9 @@
 // 指标计算（设计 §1.5、§1.8；计划 M1-6）：服务端按定义算，模型不自己加减乘除。
 // - 单来源：指标的全部度量在同一个对象类型上，每条记录自带分子和分母；同一类型的多个来源（Meta、Google Ads）把记录并起来算，
 //   不跨来源连接。结果标「实时 · 含 Meta、Google Ads」/「只含 Meta」。derived 引用的指标落在不同类型上 = 跨来源，暂不可算。
-// - 来源类型 → live（fetchLive）；人工维护类型 → stored（扫描已存实例，最多 50,000 条）。两种模式同一套聚合。
+// - 来源类型 → live（fetchLive）；团队维护类型 → stored（扫描已存对象，最多 50,000 条）。两种模式同一套聚合。
 // - 维度：度量类型的属性；date（按指标时区与 grain 分桶）；类型名 / 关系名（可带 .属性），最多两跳：外键出方向直接从键算 _oid，
-//   人工关系查 onto_links（例如 每日花费 →外键→ 广告活动 ←人工← 营销活动）。一条记录对上多个分组时计入每个分组（合计不重复算）。
+//   手动关联查 onto_links（例如 每日花费 →外键→ 广告活动 ←人工← 营销活动）。一条记录对上多个分组时计入每个分组（合计不重复算）。
 // - 维度筛选（{ marketing_initiative: "<_oid>" }）在内存里按路径过滤；live 时尽量换成对度量类型的主键下推（先查关系、取活动的键）。
 // - 口径：比率分母为 0 → null；不跨币种合计（多个币种按币种分行并警告）；compare: previous_period / counterpart。
 // - 暂不可算（发布时算好的 availability，或 derived 跨类型）→ 400 metric_unavailable，文案「{指标} 暂不可算：{原因}」。
@@ -74,7 +74,7 @@ export type MetricResult = {
   groupBy: string[];
   /** 取到了数据的来源（显示名）；stored 是 [] */
   sources: string[];
-  /** 「实时 · 含 Meta、Google Ads」/「人工维护」（按 locale） */
+  /** 「实时 · 含 Meta、Google Ads」/「团队维护」（按 locale） */
   sourceLabel: string;
   /** 卡片「来源：」用（M1-8）：metricSourceLabel(provenance) = 「ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads」 */
   provenance: MetricProvenance;
@@ -133,7 +133,7 @@ function depsOf(rt: OntologyRuntime, m: RuntimeMetric): RuntimeMetric[] {
   return out;
 }
 
-/** 核心里有、但不在绑定范围里的指标（derived 引用到时也能算） */
+/** 公共本体里有、但不在绑定范围里的指标（derived 引用到时也能算） */
 function findCoreMetric(rt: OntologyRuntime, name: string): RuntimeMetric | undefined {
   const def = (rt.core?.def.metrics ?? []).find((x) => "name" in x && x.name === name) as MetricDef | undefined;
   return def && rt.core ? { def, name, ontologyId: rt.core.id, v: rt.core.v, definitionHash: rt.core.definitionHash, scope: "core" } : undefined;
@@ -177,7 +177,7 @@ export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: str
   const dot = dim.lastIndexOf(".");
   if (dot > 0) tries.push([dim.slice(0, dot), dim.slice(dot + 1)]);
   for (const [head, propName] of tries) {
-    // 广度优先，最多两跳；外键只走出方向（live 不能反查），人工关系两个方向都行
+    // 广度优先，最多两跳；外键只走出方向（live 不能反查），手动关联两个方向都行
     let frontier: { type: string; hops: Hop[] }[] = [{ type: typeName, hops: [] }];
     for (let depth = 0; depth < 2; depth++) {
       const next: { type: string; hops: Hop[] }[] = [];
@@ -406,7 +406,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     throw e;
   }
 
-  // live：维度筛选是「外键 → 人工关系」时，先查关系、取中间对象的键，换成对度量类型的下推（少取很多行）
+  // live：维度筛选是「外键 → 手动关联」时，先查关系、取中间对象的键，换成对度量类型的下推（少取很多行）
   const pushNotes: Note[] = [];
   let emptyByFilter = false;
   if (t.origin === "source")

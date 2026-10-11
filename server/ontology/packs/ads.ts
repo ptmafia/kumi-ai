@@ -1,4 +1,4 @@
-// 广告平台（Meta 广告、Google Ads）共用的核心形状：广告账户、广告活动、每日广告花费（活动 × 日），以及平台口径的指标。
+// 广告平台（Meta 广告、Google Ads）共用的公共本体形状：广告账户、广告活动、每日广告花费（活动 × 日），以及平台口径的指标。
 // 两个包产出同名同形的类型，合并时（shared/ontology/merge.ts）同一个类型挂两个来源；平台选项取并集。
 import { msg } from "../../../shared/i18n/index.ts";
 import type { OntologyDef, PropertyDef, SourceBinding } from "../../../shared/ontology/types.ts";

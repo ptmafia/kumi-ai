@@ -95,12 +95,12 @@ export type ChangeListView = {
   counts: ReturnType<typeof changeCounts>;
   /** 检查变化里不带变更的待处理发现（来源报错、字段消失……；句子已按请求语言翻好） */
   findings: { id: string; text: string; next?: unknown }[];
-  /** 和总览核心卡「待处理 N 项」同一个数 */
+  /** 和总览公共本体卡「待处理 N 项」同一个数 */
   pending: number;
   /** 本页发起的、进行中的评审单 */
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
-  /** 改前改后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
+  /** 变更前后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
   compare: CompareView | null;
 };
 
@@ -130,7 +130,7 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
   };
 }
 
-/** 改前改后的一行（读不出来时不显示，不影响清单） */
+/** 变更前后的一行（读不出来时不显示，不影响清单） */
 async function compareOf(ctx: Context, id: string, locale: Locale): Promise<CompareView | null> {
   try {
     const { compareStatus } = await import("./compare.ts");

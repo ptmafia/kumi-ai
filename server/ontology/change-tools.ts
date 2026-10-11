@@ -41,7 +41,7 @@ import type { ToolContext } from "../engine/tools.ts";
 
 export const ONTOLOGY_CHANGE_LABELS = {
   save_ontology: "保存本体变更",
-  create_scenario: "新建场景",
+  create_scenario: "新建场景本体",
   show_ontology_changes: "整理本体变更清单",
   propose_ontology_changes: "提议本体变更",
 } as const;
@@ -94,7 +94,7 @@ const changeParam = Type.Object(
   { additionalProperties: false },
 );
 const changeSetParams = Type.Object({
-  target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 共享核心。场景里改核心的条目会自动拆成核心变更" })),
+  target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体。场景里改公共本体的条目会自动拆成公共本体变更" })),
   changes: Type.Array(changeParam, { minItems: 1, maxItems: 300 }),
   summary: Type.Optional(Type.String({ maxLength: 300, description: "这批改了什么，一句业务话（卡片副标题）" })),
   skip: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 300, description: "不用填：用户在确认卡上取消勾选的条目（changes 的序号）" })),
@@ -105,9 +105,9 @@ const scenarioParams = Type.Object({
   name: Type.String({ minLength: 1, maxLength: 80, description: "场景名，例如「大促复盘」" }),
   slug: Type.String({ maxLength: 24, description: "场景标识：小写字母开头，只含小写字母、数字和下划线，2–24 个字，例如 promo" }),
   description: Type.String({ minLength: 1, maxLength: 2000, description: "这个场景用来回答什么问题（一两句业务话）" }),
-  uses: Type.Optional(Type.Array(Type.String(), { maxItems: 200, description: "引用的共享核心类型（已发布的）" })),
+  uses: Type.Optional(Type.Array(Type.String(), { maxItems: 200, description: "引用的公共本体类型（已发布的）" })),
 });
-const showParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id；不传 = 共享核心" })) });
+const showParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id；不传 = 公共本体" })) });
 
 // ── 确认卡 ──
 
@@ -210,7 +210,7 @@ async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok:
       base.changedSample = p.changed.slice(0, 5).map((c) => toMsg(P(msg("{title}：{before} → {after}"), { title: c.title, before: nm(c.before), after: nm(c.after) })));
       if (p.truncated) base.truncated = true;
     } catch (e) {
-      const text = errorMsg(e, msg("算得太久了，确认后在实例里按「只看我负责的」再看"));
+      const text = errorMsg(e, msg("算得太久了，确认后在「对象」页签里按「只看我负责的」再看"));
       if (text === null) throw e;
       base.error = text;
     }
@@ -243,7 +243,7 @@ export function agentRefusal(text: string): string {
 /** 依据里的预览数字（evidence.preview）要能对上本会话的试算结果，对不上的标「未核对」（真实模型走查 9 严重 3） */
 async function withCheckedPreviews<T extends { changes?: unknown[]; target?: string }>(tc: ToolContext, raw: T, context?: ChordContext): Promise<T & { previewNotes?: string[] }> {
   let args = raw;
-  // 没写 target、这个对话建了场景、而且改的是场景里的东西（类型名带场景前缀）：写进场景，不写进共享核心（走查 9）
+  // 没写 target、这个对话建了场景、而且改的是场景里的东西（类型名带场景前缀）：写进场景，不写进公共本体（走查 9）
   if (!args.target && Array.isArray(args.changes)) {
     const sc = await sessionScenario(tc.ctx, tc.sessionId);
     if (sc) {
@@ -267,7 +267,7 @@ async function withCheckedPreviews<T extends { changes?: unknown[]; target?: str
 function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null }) {
   const all = [...d.groups, ...(d.split?.groups ?? [])].flatMap((g) => g.items);
   const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
-  // 拆进共享核心的条目在核心的「待处理」里处理（下面单独写），这里只说本体自己的
+  // 拆进公共本体的条目在公共本体的「待处理」里处理（下面单独写），这里只说本体自己的
   const ownItems = d.groups.flatMap((g) => g.items);
   const must = ownItems.filter((i) => i.mustReview);
   const owner = all.filter((i) => i.classification === "owner");
@@ -279,10 +279,10 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   if (d.split) {
     const n = d.split.groups.reduce((k, g) => k + g.items.length, 0);
     const core = ontologyLinks({ id: d.split.coreId, layer: "core" });
-    // 走查 10：拆进核心的改动，助手却叫用户去场景的「待处理」，那里是空的
+    // 走查 10：拆进公共本体的改动，助手却叫用户去场景的「待处理」，那里是空的
     next.push(
-      `场景里改共享核心的 ${n} 条已拆成核心变更，写进了共享核心「${d.split.coreName}」的草稿：要在共享核心「${d.split.coreName}」的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去共享核心的待处理](${core.pending})。` +
-        "能发布共享核心的是工作空间所有者和核心维护者；用户不能发布时，请他转给他们。",
+      `场景里改公共本体的 ${n} 条已拆成公共本体变更，写进了公共本体「${d.split.coreName}」的草稿：要在公共本体「${d.split.coreName}」的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去公共本体的待处理](${core.pending})。` +
+        "能发布公共本体的是工作空间所有者和公共本体的管理者；用户不能发布时，请他转给他们。",
     );
   }
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
@@ -346,8 +346,8 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
       description:
         "把变更集写进本体草稿（要用户确认，确认卡是「本体变更清单」：按组列增 / 改 / 删、前后对比、依据与预览数字，标必须评审 / 会自动应用 / 需要所有者同意；用户可以逐条取消、改名称和说明）。" +
         "changes 用 apply_platform_pack 给的，或按 ChangeOp 自己写（type / property / link / metric / constraint …，value 是完整定义）；本体设置写 kind: \"setting\"（name 是 timezone、currency 或 values.<键>，value 是值）。" +
-        "每个类型、属性、关系、指标、约束都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
-        "target 是场景时，改共享核心的条目会自动拆成核心变更。不发布：发布由用户做。" +
+        "每个类型、属性、关系、指标、验证规则都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
+        "target 是场景时，改公共本体的条目会自动拆成公共本体变更。不发布：发布由用户做。" +
         SEGMENT_HINT +
         OWNER_HINT,
       parameters: changeSetParams,
@@ -361,8 +361,8 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
       name: "create_scenario",
       label: ONTOLOGY_CHANGE_LABELS.create_scenario,
       description:
-        "新建一个场景（要用户确认）：引用共享核心已发布的类型，之后用 save_ontology（target = 返回的 id）往里加场景自己的对象、指标。负责人是当前用户。description 写这个场景用来回答什么问题。" +
-        "共享核心里已经有别的业务时，新业务第 1 步就先建场景（名字先用选择题请用户确认）：人工维护的类型、指标、基准问题、构建进度都放进场景，不写进共享核心。",
+        "新建一个场景（要用户确认）：引用公共本体已发布的类型，之后用 save_ontology（target = 返回的 id）往里加场景自己的对象、指标。负责人是当前用户。description 写这个场景用来回答什么问题。" +
+        "公共本体里已经有别的业务时，新业务第 1 步就先建场景（名字先用选择题请用户确认）：团队维护的类型、指标、基准问题、构建进度都放进场景，不写进公共本体。",
       parameters: scenarioParams,
       executionMode: "sequential",
       async execute(_id: string, p: Static<typeof scenarioParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
@@ -378,7 +378,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
           links: ontologyLinks({ id: a.id, layer: "scenario" }),
           next:
             "场景建好了（草稿）。这个会话之后的东西都放进它：update_build_progress、save_benchmark_questions、propose_type_from_data 不传 ontology 时默认写进这个场景；save_ontology 的 target 写这个 id。" +
-            "从文件长出的类型名会自动带上场景前缀。要用共享核心已发布的类型就写进 uses（save_ontology 的 kind: \"uses\"）。",
+            "从文件长出的类型名会自动带上场景前缀。要用公共本体已发布的类型就写进 uses（save_ontology 的 kind: \"uses\"）。",
         });
       },
     } as unknown as AgentHarnessTool<ToolContext>,
@@ -454,7 +454,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
         SEGMENT_HINT +
         OWNER_HINT +
         "口径、身份、划分、动作类的条目必须评审通过、由能发布的人发布后才生效，告诉用户这一点。target 是绑定的本体 id（不传 = 绑定的第一个）。" +
-        "每个类型、属性、关系、指标、约束都要有一句业务说明（value.description）。",
+        "每个类型、属性、关系、指标、验证规则都要有一句业务说明（value.description）。",
       parameters: changeSetParams,
       executionMode: "sequential",
       async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
@@ -479,7 +479,7 @@ async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefine
     try {
       id = (await getOntology(asUser(t.ctx), "core")).id;
     } catch {
-      return { refusal: "找不到共享核心。" };
+      return { refusal: "找不到公共本体。" };
     }
   }
   if (!ids.includes(id)) return { refusal: `只能改这个 Agent 绑定的本体（${ids.join("、")}）。` };

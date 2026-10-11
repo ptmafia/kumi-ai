@@ -1,5 +1,5 @@
 /**
- * 平台映射包入口（计划 M2-2）：PACKS、平台识别（detectPlatform：地址 + 动作指纹，不看集成名）、套用（applyPack：片段 + 问题与结构化的下一步）、
+ * 平台数据包入口（计划 M2-2）：PACKS、平台识别（detectPlatform：地址 + 动作指纹，不看集成名）、套用（applyPack：片段 + 问题与结构化的下一步）、
  * 样本取值（mapResponse）与样本校验（runSampleChecks）。纯函数：集成、连接状态由调用方给（服务端汇总见 ./sources.ts）。
  *
  * 下一步（shared/ontology/step-next.ts，界面按 kind 出按钮，Agent 按 kind 引导）：
@@ -120,7 +120,7 @@ export type PackProblem = { code: PackProblemCode; message: string; params?: Par
 
 export type ApplyPackResult = {
   platform: StandardPlatform;
-  /** 核心草稿片段（合并用 shared/ontology/merge.ts） */
+  /** 公共本体草稿片段（合并用 shared/ontology/merge.ts） */
   fragment: OntologyDef;
   /** 设置：调用方给的 + 有默认值的（要写回本体设置） */
   settings: Record<string, string>;
@@ -139,7 +139,7 @@ export type ApplyPackOptions = {
 };
 
 /**
- * 套用映射包：给出核心片段（集成没有时按建议标识引用，接入后照样能用），以及接通前还缺什么、下一步点哪里。
+ * 套用数据包：给出公共本体片段（集成没有时按建议标识引用，接入后照样能用），以及接通前还缺什么、下一步点哪里。
  * 问题按处理顺序：接入 / 发布 / 补动作 / 连接 / 填设置。
  */
 export function applyPack(platform: StandardPlatform, integration: PackIntegration | null, settings: Record<string, string>, opts: ApplyPackOptions = {}): ApplyPackResult {
@@ -178,7 +178,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
     if (missing.length)
       problems.push({
         code: "actions_missing",
-        message: msg("集成「{name}」还少 {platform} 映射包要用的标准读动作：{actions}。让集成构建助手给这个集成补上，不用另建"),
+        message: msg("集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让集成构建助手给这个集成补上，不用另建"),
         params: { name, platform: label, actions: actionsText(missing) },
         next: fixActions(missing),
       });
@@ -186,7 +186,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
       const names = mismatched.map((m) => m.name);
       problems.push({
         code: "actions_mismatch",
-        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），映射包取不到数。让集成构建助手按标准改好"),
+        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让集成构建助手按标准改好"),
         params: { name, actions: actionsText(names) },
         next: fixActions(names),
       });

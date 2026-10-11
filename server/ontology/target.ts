@@ -1,12 +1,12 @@
 // onto_objects 的查询目标（计划 M1-5）：把一个对象类型（含当前场景的扩展）交给数据表的查询引擎（server/engine/tables/query.ts）。
 // 范围 = (workspaceId, type)，软删的看不到；有槽位的属性走槽位列（时间槽是毫秒），其余走 value JSON；
-// 给了场景时左连 onto_extensions（该场景、该对象），扩展属性与核心属性一起出现（validateDef 保证不重名）。
+// 给了场景时左连 onto_extensions（该场景、该对象），扩展属性与公共属性一起出现（validateDef 保证不重名）。
 import type { QueryColumn, QueryTarget, SystemField } from "../engine/tables/query.ts";
 import type { ColumnType } from "../../shared/tables.ts";
 import type { ObjectTypeDef, PropertyDef } from "../../shared/ontology/types.ts";
 import { MASK, isPiiProperty, maskPii } from "../../shared/ontology/pii.ts";
 
-/** 返回给调用方的实例：属性 + 系统字段 */
+/** 返回给调用方的对象：属性 + 系统字段 */
 export type ObjectRecord = Record<string, unknown> & {
   _oid: string;
   _key: string;
@@ -48,7 +48,7 @@ const parse = (s: unknown): Record<string, unknown> => {
 };
 
 /**
- * 一行 onto_objects（+ 扩展值）→ 实例。个人信息属性（contact / personal，所有者同意后上传导入的）一律打码：
+ * 一行 onto_objects（+ 扩展值）→ 对象。个人信息属性（contact / personal，所有者同意后上传导入的）一律打码：
  * 界面、导出、Agent 工具都经这里，原值不出服务端（计划 M2-10，设计 §6.2）；主键里有个人信息时 _key 也打码。
  */
 export function recordOf(t: Pick<ObjectTypeDef, "properties"> & Partial<Pick<ObjectTypeDef, "primaryKey">>, ext: PropertyDef[], x: Record<string, unknown>): ObjectRecord {

@@ -1,7 +1,7 @@
-// 关系遍历（设计 §1.8「关系遍历」；计划 M1-6）：live 一跳、stored（P0 只有人工维护的类型）SQL。
+// 关系遍历（设计 §1.8「关系遍历」；计划 M1-6）：live 一跳、stored（P0 只有团队维护的类型）SQL。
 // - 外键关系（foreign_key）出方向：目标主键 = foreignKey.to，值取自本条记录的 foreignKey.from → 直接算出目标 _oid，不用取目标对象；
 //   需要目标的属性时再按键批量取（live：主键下推 + 内存按 _oid 匹配；每步 ≤ 50 个）。
-// - 人工关系（manual）：先查 onto_links（两个方向都行，端点可以是 live 对象的确定性 _oid），再按 id 取对端。
+// - 手动关联（manual）：先查 onto_links（两个方向都行，端点可以是 live 对象的确定性 _oid），再按 id 取对端。
 // - 外键的反方向（从活动找每日花费）live 不支持：要按目标键反查来源，P0 不做。
 import { ApiError, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
@@ -41,7 +41,7 @@ export function foreignKeyValues(l: RuntimeLink, row: Record<string, unknown>): 
 export type FetchedObjects = { objects: Map<string, Record<string, unknown>>; truncated: boolean; mode: "live" | "stored"; fetchedAt?: number; errors?: LiveSourceError[]; platforms?: string[] };
 
 /**
- * 按 _oid 取一批对象。stored（人工维护）：SQL；live：有主键值（keys）时按主键下推，没有就取一页在内存里按 _oid 匹配。
+ * 按 _oid 取一批对象。stored（团队维护）：SQL；live：有主键值（keys）时按主键下推，没有就取一页在内存里按 _oid 匹配。
  * 取不到的 id 不出现在结果里。
  */
 export async function objectsByIds(

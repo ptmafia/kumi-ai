@@ -1,5 +1,5 @@
 /**
- * 检查变化、自动应用、分组规则的接口（计划 M2-7）。挂在 /api/ontology/:id 下，只对共享核心（:id = core 或核心的资产 id）：
+ * 检查变化、自动应用、分组规则的接口（计划 M2-7）。挂在 /api/ontology/:id 下，只对公共本体（:id = core 或公共本体的资产 id）：
  *   POST /ontology/core/drift-check                 检查变化（编辑者以上），返回这次的结果
  *   GET  /ontology/core/drift                       最近一次检查的结果、待处理、最近一次自动应用
  *   POST /ontology/core/auto-apply/undo { v }       撤销一次自动应用（v 必须是当前版本）
@@ -28,7 +28,7 @@ export async function handleDriftApi(req: IncomingMessage, res: ServerResponse, 
   const sub = parts[2];
   if (!["drift-check", "drift", "auto-apply", "grouping"].includes(sub ?? "")) return false;
   const a = await getOntology(ctx, parts[1]);
-  if (ontologyData(a).layer !== "core") fail(400, "检查变化与分组规则只对共享核心", undefined, { code: "core_only" });
+  if (ontologyData(a).layer !== "core") fail(400, "检查变化与分组规则只对公共本体", undefined, { code: "core_only" });
   if (sub === "drift-check" && parts.length === 3 && method === "POST") {
     requireInteractive(ctx);
     h.send(res, await checkDrift(ctx, { locale: requestLocale(req) }));

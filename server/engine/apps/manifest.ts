@@ -16,7 +16,7 @@ const AGENT_SCOPE = /^agents\.chat:([a-z][a-z0-9_-]{0,31})$/;
 const INTEGRATION_PREFIX = "integrations.call:";
 const INTEGRATION_SCOPE = new RegExp(`^integrations\\.call:(${INTEGRATION_SLUG.source.replace(/^\^|\$$/g, "")})$`);
 const SLOT = /^[a-z][a-z0-9_-]{0,31}$/;
-/** 本体（P1 N8）：ontology.read:<本体标识>（core 或场景标识）、ontology.action:<动作全名>（核心原样，场景「标识.动作」） */
+/** 本体（P1 N8）：ontology.read:<本体标识>（core 或场景标识）、ontology.action:<动作全名>（公共本体原样，场景「标识.动作」） */
 const ONTOLOGY_PREFIX = "ontology.";
 const isOntologyRef = (s: string) => s === "core" || SCENARIO_SLUG.test(s);
 const isActionName = (s: string) => {
@@ -88,8 +88,8 @@ const schema = z
     ontology: z
       .object({
         use: z.array(z.string().max(40).refine(isOntologyRef, "本体标识只能是 core 或场景标识（小写字母开头，小写字母、数字和 _）")).min(1, "ontology.use 至少写一个本体标识（core 或场景标识）").max(10),
-        actions: z.array(z.string().max(80).refine(isActionName, "动作名写本体里的动作全名（核心动作原样，场景动作写「场景标识.动作名」）")).max(20).optional(),
-        segments: z.array(z.string().max(80).refine(isActionName, "分群名写本体里的分群全名（核心原样，场景写「场景标识.分群名」）")).max(50).optional(),
+        actions: z.array(z.string().max(80).refine(isActionName, "动作名写本体里的动作全名（公共本体动作原样，场景动作写「场景标识.动作名」）")).max(20).optional(),
+        segments: z.array(z.string().max(80).refine(isActionName, "分群名写本体里的分群全名（公共本体原样，场景写「场景标识.分群名」）")).max(50).optional(),
       })
       .strict()
       .optional(),

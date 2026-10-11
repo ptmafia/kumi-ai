@@ -472,7 +472,7 @@ const ONTOLOGY_INTENT = /本体|口径|ontology|オントロジー|定義どお�
 export function ontologyRelevant(option: Pick<CapabilityOption, "name" | "terms">, request: string): boolean {
   const text = request.toLowerCase();
   if (ONTOLOGY_INTENT.test(request)) return true;
-  if (findable(option.name) && text.includes(option.name.trim().toLowerCase()) && option.name.trim() !== "共享核心") return true;
+  if (findable(option.name) && text.includes(option.name.trim().toLowerCase()) && option.name.trim() !== "公共本体") return true;
   return (option.terms ?? []).some((x) => findable(x) && text.includes(x.trim().toLowerCase()));
 }
 // i18n-ignore：给用户看的理由按起草语言写（卡片上「可以再加」的提示）
@@ -616,7 +616,7 @@ export function normalizeSubmission(
     }
     const key = capabilityKey(option);
     if (seen.has(key)) continue;
-    // 本体：只在用途相关时推荐，而且放进「可以再加」、不默认勾（走查 9：和本体无关的「活动策划」也被绑上共享核心）
+    // 本体：只在用途相关时推荐，而且放进「可以再加」、不默认勾（走查 9：和本体无关的「活动策划」也被绑上公共本体）
     if (option.kind === "ontology") {
       if (!ontologyRelevant(option, request)) continue;
       seen.add(key);

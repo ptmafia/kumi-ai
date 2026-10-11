@@ -117,7 +117,7 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
           const isCard = (id: string) => id === toolCallId || !!lookup(id)?.card;
           const out = resolveCard(spec.sources?.some((x) => isCard(x.stepId)) ? { ...spec, sources: spec.sources.filter((x) => !isCard(x.stepId)) } : spec, lookup, { knownUrls });
           // 绑了本体：标了指标名的数字有没有引用同一指标的 compute_metric 结果（评估指标 metric_consistency）；
-          // 标了我方口径指标名、引用的却是平台自报字段的出处，底部加「平台口径」
+          // 标了自有口径指标名、引用的却是平台自报字段的出处，底部加「平台口径」
           if (toolContext.ontology) {
             const mc = cardMetricConsistency(spec, lookup, metricVocab(toolContext.ontology));
             if (mc.labeled) out.verification.metricConsistency = { labeled: mc.labeled, consistent: mc.consistent };

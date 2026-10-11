@@ -1,6 +1,6 @@
 /**
  * 自动应用（计划 M2-7；设计 §3.7、§9 Q10）：只新增、不改口径的变更直接发布新版本（kind = auto_apply），不经评审；
- * 每次通知能编辑共享核心的人，可以一键撤销。其余（review / owner）一律写进草稿，待评审——交给本体变更清单（M2-5）。
+ * 每次通知能编辑公共本体的人，可以一键撤销。其余（review / owner）一律写进草稿，待评审——交给本体变更清单（M2-5）。
  *
  * - autoApply(ctx, ref, changes, o)：全部是 auto 且本体设置 autoApply 开着 → 发布（草稿里同样的改动并进去，别的未发布修改留着）；
  *   否则把这批变更写进草稿（status = "pending"）。审计 ontology.auto_apply 由发布写；通知 ontology_auto_apply。
@@ -85,7 +85,7 @@ export async function autoApply(ctx: Context, ref: string, changes: ChangeOp[], 
       const todo = changes.filter((c) => !open.has(c.id));
       return todo.length ? applyChanges(draft, todo) : draft;
     });
-    // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2；缺口处理也走这里）
+    // 口径 / 动作改动进了草稿：后台排一次变更前后（P1 E2；缺口处理也走这里）
     await (await import("./compare.ts")).scheduleCompareQuietly(ctx, id);
     return { status: "pending", reason: allAuto && !on ? "off" : "review", changes: classified };
   }

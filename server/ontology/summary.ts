@@ -1,5 +1,5 @@
 // 系统提示词里的本体摘要（设计 §4.2；计划 M1-7、§0 第 16 条）：放在「## 运行约束」之后、技能目录之前。
-// - 内容确定：按名字排序，不带时间、实例数、「数据截至」（这些会变，会打破提示缓存；describe_ontology 给）。
+// - 内容确定：按名字排序，不带时间、对象数、「数据截至」（这些会变，会打破提示缓存；describe_ontology 给）。
 // - 预算 ≤ 3,000 tokens（按字符估算：汉字 / 假名每个约 1 个，其他约 4 个字符 1 个）；超了按「指标 → 类型 → 关系 → 说明」的顺序降级成只列名字；
 //   只列名字还超（大本体，例如 100 个类型、300 个指标）就按「关系 → 指标 → 分群 → 类型」截短名单，写明「另有 N 个」，用 describe_ontology 的 q 查。
 //   属性从不进摘要（按需加载：describe_ontology 带 type 才看）。
@@ -43,19 +43,19 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
 
   // 场景各一句话
   const head: string[] = [];
-  if (rt.coreBound && rt.core) head.push(`- ${tr(msg("共享核心「{name}」v{v}"), { name: rt.core.title, v: rt.core.v })}${rt.core.def.description ? colon + firstSentence(rt.core.def.description) : ""}`);
+  if (rt.coreBound && rt.core) head.push(`- ${tr(msg("公共本体「{name}」v{v}"), { name: rt.core.title, v: rt.core.v })}${rt.core.def.description ? colon + firstSentence(rt.core.def.description) : ""}`);
   for (const s of rt.scenarios) head.push(`- ${tr(msg("场景「{name}」（{slug}）v{v}"), { name: s.title, slug: s.slug, v: s.v })}${s.def.description ? colon + firstSentence(s.def.description) : ""}`);
 
   // 对象类型
   const types: Section = { full: [], names: [] };
-  // 同一个标题的类型（场景另建了一份和核心同名的）：标题后面写是哪一份，免得 Agent 看到两个「门店」（走查 10）
+  // 同一个标题的类型（场景另建了一份和公共本体同名的）：标题后面写是哪一份，免得 Agent 看到两个「门店」（走查 10）
   const titleCount = new Map<string, number>();
   for (const t of rt.types.values()) titleCount.set(t.title, (titleCount.get(t.title) ?? 0) + 1);
   const titleOf = (t: RuntimeType) =>
-    (titleCount.get(t.title) ?? 0) > 1 ? `${t.title}（${rt.core?.id === t.ontologyId ? tr(msg("共享核心")) : rt.scenarios.find((s) => s.id === t.ontologyId)?.title ?? ""}）` : t.title;
+    (titleCount.get(t.title) ?? 0) > 1 ? `${t.title}（${rt.core?.id === t.ontologyId ? tr(msg("公共本体")) : rt.scenarios.find((s) => s.id === t.ontologyId)?.title ?? ""}）` : t.title;
   for (const [name, t] of byName([...rt.types])) {
-    const mode = t.origin === "source" ? tr(msg("实时")) : tr(msg("人工维护"));
-    const syn = t.synonyms?.length ? tr(msg("（也叫：{list}）"), { list: list([...t.synonyms].sort()) }) : "";
+    const mode = t.origin === "source" ? tr(msg("实时")) : tr(msg("团队维护"));
+    const syn = t.synonyms?.length ? tr(msg("（同义词：{list}）"), { list: list([...t.synonyms].sort()) }) : "";
     const desc = firstSentence(t.description);
     types.full.push(`- ${titleOf(t)} \`${name}\`${syn} · ${mode}${desc ? colon + desc : ""}`);
     types.names.push(`${titleOf(t)} \`${name}\``);
@@ -102,9 +102,9 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
       guidance.names.push(`\`${prefix}${g.name}\``);
     }
   }
-  // 只绑了场景：核心的说明里挂在场景引用的类型 / 指标上的，取数时也会给
+  // 只绑了场景：公共本体的说明里挂在场景引用的类型 / 指标上的，取数时也会给
   if (!rt.coreBound && rt.core) for (const g of rt.core.def.guidance ?? []) if ((g.on && rt.types.has(g.on)) || (g.metric && rt.metrics.has(g.metric))) attached++;
-  const attachedLine = attached ? `- ${tr(msg("说明 {n} 条：取数时随结果给出"), { n: attached })}` : "";
+  const attachedLine = attached ? `- ${tr(msg("AI 指令 {n} 条：取数时随结果给出"), { n: attached })}` : "";
 
   // 绑定的动作
   const actions: string[] = [];
@@ -119,14 +119,14 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
   const rules = [
     msg("数字一律用 compute_metric 算，不要自己加减乘除，也不要用平台自报的字段代替本体里的指标；卡片里的数字用 $ref 引用 compute_metric 的结果。"),
     msg("用户提到具体的营销活动、广告活动、客户、订单时，先用 resolve_entity 找到对象（context 传用户的原话）；coverage 为 full 时直接用第一个候选，并在回答里说明选的是哪个；partial 时用 ask_user 让用户选，不要猜；none 时照实说没找到。"),
-    msg("平台口径和我方口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
+    msg("平台口径和自有口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
     msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
-    msg("类型的属性、指标的完整口径、约束用 describe_ontology 查。"),
+    msg("类型的属性、指标的完整口径、验证规则用 describe_ontology 查。"),
     msg("回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。"),
     ...(rt.segments?.size ? [msg("用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。")] : []),
     // 负责人（P1 N2）：有类型配了负责人时才写
     ...([...rt.types.values()].some((t) => t.owner) ? [msg("用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。")] : []),
-    // 使用缺口（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
+    // 改进建议（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
     // 自动规则（P1 N7）：有 create_rule 时才写；不列出现有规则（会变，破坏提示缓存）
     ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。")] : []),
     ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
@@ -150,7 +150,7 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     sec(msg("ontology-summary::指标"), metrics, deg.metrics, cap.metrics);
     sec(msg("ontology-summary::分群"), segments, deg.metrics, cap.segments);
     if (guidance.full.length || attachedLine) {
-      out.push(title(msg("ontology-summary::说明")));
+      out.push(title(msg("ontology-summary::AI 指令")));
       if (guidance.full.length) out.push(...(deg.guidance ? [list(guidance.names)] : guidance.full));
       if (attachedLine) out.push(attachedLine);
     }
@@ -184,7 +184,7 @@ function metricLine(rt: OntologyRuntime, name: string, m: RuntimeMetric, lang: L
   const desc = firstSentence(d.description);
   if (desc) parts[0] += colon + desc;
   parts.push(perspectiveLabel({ perspective: d.perspective, scope: m.scope, scenarioTitle: m.scenarioTitle, variantLabel: d.variantLabel }, lang));
-  if (d.synonyms?.length) parts.push(tr(msg("也叫：{list}"), { list: [...d.synonyms].sort().join(sep(lang)) }));
+  if (d.synonyms?.length) parts.push(tr(msg("同义词：{list}"), { list: [...d.synonyms].sort().join(sep(lang)) }));
   if (d.dimensions?.length) parts.push(tr(msg("可按：{list}"), { list: [...d.dimensions].join(", ") }));
   if (d.availability && d.availability.live === false) {
     parts.push(tr(msg("暂不可算：{reason}"), { reason: d.availability.reason ? tr(d.availability.reason) : tr(msg("原因见 describe_ontology")) }));

@@ -387,7 +387,8 @@ export type Bootstrap = {
      * 名单见 shared/builder-agents.ts builderAgentIdsOf） */
     appBuilder?: { agentId?: string };
     integrationBuilder?: { agentId?: string };
-    ontologyBuilder?: { agentId?: string };
+    /** starters：给过的内置开场问题（源文案）；新加的内置问题补进已有助手，用户删掉的不补回来（server/ontology/assistant.ts mergeStarters） */
+    ontologyBuilder?: { agentId?: string; starters?: string[] };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };

@@ -11,7 +11,7 @@ import { Workspaces } from "../db/entities.ts";
 import { addResource, agentSchema, parse, requireEdit, resource, transaction, updateResource, type Context } from "../store";
 import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
-import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { LOCALES, msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 
 /** 助手的名称、说明、提示词、开场问题（中文是键，按发起人的语言写入） */
@@ -24,20 +24,53 @@ const ASSISTANT_PROMPT = msg(
 );
 const ASSISTANT_STARTERS = [msg("用营销起步模板（DTC 电商）搭建本体"), msg("我们投 Meta 和 Google 广告，店铺在 Shopify，帮我搭本体"), SCRATCH_STARTER, msg("检查本体还缺什么，能不能发布")];
 
-const assistantIdOf = (settings: string | null | undefined): string | null => {
+const settingsOf = (settings: string | null | undefined): Record<string, unknown> => {
   try {
-    return JSON.parse(settings || "{}").ontologyBuilder?.agentId || null;
+    const v = JSON.parse(settings || "{}");
+    return v && typeof v === "object" ? v : {};
   } catch {
-    return null;
+    return {};
   }
 };
+const builderOf = (settings: string | null | undefined): { agentId?: string; starters?: string[] } => {
+  const b = settingsOf(settings).ontologyBuilder;
+  return b && typeof b === "object" ? (b as { agentId?: string; starters?: string[] }) : {};
+};
+const assistantIdOf = (settings: string | null | undefined): string | null => builderOf(settings).agentId || null;
+
+/** Agent 开场问题最多 4 条（agentSchema） */
+const MAX_STARTERS = 4;
+
+/**
+ * 已有助手的开场问题补上新的内置开场问题（M2-12：M2-11 加的「从零搭建」）。
+ * 只补「还没给过」的内置问题（offered 是给过的源文案；没有记录的老助手当作都没给过），任何语言的译文已经在列表里就算有；
+ * 补在内置顺序里的位置（前一条内置问题后面）；已满 4 条不补。用户改过、加过、删过的都不动——删掉的已经给过，不会补回来。
+ */
+export function mergeStarters(current: string[], offered: readonly string[] | undefined, locale: Locale): { starters: string[]; offered: string[] } {
+  const has = (src: string) => LOCALES.some((l) => current.includes(translate(l, src)));
+  const out = [...current];
+  for (const [i, src] of ASSISTANT_STARTERS.entries()) {
+    if (offered?.includes(src) || has(src) || out.length >= MAX_STARTERS) continue;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const k = LOCALES.map((l) => out.indexOf(translate(l, ASSISTANT_STARTERS[j]))).find((x) => x >= 0);
+      if (k !== undefined) {
+        at = k + 1;
+        break;
+      }
+    }
+    out.splice(at, 0, translate(locale, src));
+  }
+  return { starters: out, offered: [...ASSISTANT_STARTERS] };
+}
 
 /** 助手必须开着的开关（用户在编辑页关掉也补回来：没有它们助手做不了事） */
 const REQUIRED: Partial<AgentConfig> = { ontologyCreator: true, integrationCreator: true };
 
 /**
  * 返回本体构建助手的 Agent id，没有（或已被删、调用者看不到）就新建一个。要编辑者以上（建 Agent 的权限）。
- * 已有的助手：还用着演示模型、而工作空间已经有模型连接时换上默认模型；本体构建、集成构建两个开关被关了时补回来；其余配置不动。
+ * 已有的助手：还用着演示模型、而工作空间已经有模型连接时换上默认模型；本体构建、集成构建两个开关被关了时补回来；
+ * 新加的内置开场问题补进去（mergeStarters，用户改过、加过、删过的不动）；其余配置不动。
  */
 export async function ensureOntologyAssistant(ctx: Context, locale: Locale): Promise<string> {
   requireEdit(ctx);
@@ -51,11 +84,17 @@ export async function ensureOntologyAssistant(ctx: Context, locale: Locale): Pro
       const a = await resource(ctx, existingId, "agent").catch(() => null);
       if (a) {
         const cfg = a.data as AgentConfig;
+        const builder = builderOf(settings);
+        const merged = mergeStarters(cfg.starters ?? [], builder.starters, locale);
         const fix: Partial<AgentConfig> = {
           ...(cfg.providerId === "demo" && first ? { providerId: first.id, model: (first.data as { model?: string }).model ?? "" } : {}),
           ...(cfg.ontologyCreator === true && cfg.integrationCreator === true ? {} : REQUIRED),
+          ...(merged.starters.length !== (cfg.starters ?? []).length ? { starters: merged.starters } : {}),
         };
         if (Object.keys(fix).length) await updateResource(ctx, a.id, a.name, { ...cfg, ...fix }).catch(() => undefined);
+        // 记下给过哪些内置开场问题：用户删掉的不再补回来
+        if (merged.offered.some((x) => !builder.starters?.includes(x)))
+          await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(settings), ontologyBuilder: { ...builder, agentId: a.id, starters: merged.offered } }) });
         return a.id;
       }
     }
@@ -81,13 +120,7 @@ export async function ensureOntologyAssistant(ctx: Context, locale: Locale): Pro
       status: "ready",
     });
     const a = await addResource(ctx, "agent", translate(locale, ONTOLOGY_ASSISTANT_NAME), data);
-    let parsed: Record<string, unknown> = {};
-    try {
-      parsed = JSON.parse(settings || "{}");
-    } catch {
-      parsed = {};
-    }
-    await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...parsed, ontologyBuilder: { agentId: a.id } }) });
+    await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(settings), ontologyBuilder: { agentId: a.id, starters: [...ASSISTANT_STARTERS] } }) });
     return a.id;
   });
 }

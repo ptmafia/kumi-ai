@@ -142,6 +142,9 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   for (const t of ["publish_ontology", "grant_consent"]) assert.ok(!tools.includes(t), `没有 ${t}`);
   // 进度：第 2 步 · 盘点 · 已决定 1 / 约 2
   assert.equal(seen.progress.line, "第 2 步 · 盘点 · 已决定 1 / 约 2");
+  // 页头按界面语言渲染：工具结果带结构化进度（步骤号、步骤键、已决定、预计、暂定）
+  assert.deepEqual(seen.progress.progress, { step: 2, stepKey: "build-step::盘点", decided: 1, total: 2, pending: 0 });
+  assert.deepEqual(seen.progress.pendingTitles, []);
   // 盘点：Meta 缺集成，交接做法是 load_skill integration-creator、按标准读动作建
   const meta1 = seen.list1.platforms.find((p: any) => p.platform === "meta");
   assert.equal(meta1.ready, false);
@@ -189,6 +192,8 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   // 读草稿：进度与对账都在
   assert.equal(seen.get.build.step, 2);
   assert.equal(seen.get.build.line, "第 2 步 · 盘点 · 已决定 1 / 约 2");
+  assert.deepEqual(Object.keys(seen.get.build)[0], "progress", "结构化进度放在 build 最前面（结果太长被截断时页头也读得到）");
+  assert.deepEqual(seen.get.build.progress, { step: 2, stepKey: "build-step::盘点", decided: 1, total: 2, pending: 0 });
   assert.ok(seen.get.reconcile);
   assert.ok(Array.isArray(seen.get.needsDescription));
   assert.ok(seen.get.definition.types.length > 0);
@@ -275,4 +280,46 @@ test("纯函数：进度一句话、合并决定、暂定项；缺业务说明�
   assert.ok(items.some((x) => x.kind === "property"), "属性也要有说明");
   const described = undescribed({ types: [{ name: "x", title: "X", description: "一个东西", properties: [{ name: "a", title: "A", type: "text", description: "说明" }] } as any], links: [], metrics: [], constraints: [] });
   assert.deepEqual(described, []);
+});
+
+test("已有的构建助手补上新的内置开场问题：只补缺的内置那几条，用户改过、加过、删过的不动（M2-12）", async () => {
+  const { Workspaces } = await import("../server/db/entities.ts");
+  const { SCRATCH_STARTER } = await import("../server/ontology/assistant.ts");
+  const { translate } = await import("../shared/i18n/index.ts");
+  const starters = async () => (await app.request(`/resources/${agentId}`)).body.data.starters as string[];
+  const setStarters = async (list: string[]) => {
+    const cur = (await app.request(`/resources/${agentId}`)).body;
+    assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: cur.name, data: { ...cur.data, starters: list } })).status, 200);
+  };
+  // 模拟 M2-11 之前建的助手：只有三条开场问题，工作空间设置里也没有「给过哪些内置开场问题」的记录
+  const wsRow = await repo(Workspaces).findOneBy({ id: ws });
+  const settings = JSON.parse(wsRow!.settings || "{}");
+  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...settings, ontologyBuilder: { agentId } }) });
+  const old = ["用营销起步模板（DTC 电商）搭建本体", "我们投 Meta 和 Google 广告，店铺在 Shopify，帮我搭本体", "检查本体还缺什么，能不能发布"];
+  await setStarters(old);
+  assert.equal((await app.request("/ontology/assistant", "POST", {})).body.agentId, agentId);
+  assert.deepEqual(await starters(), [old[0], old[1], SCRATCH_STARTER, old[2]], "补在内置顺序里该在的位置");
+  // 再调一次不重复
+  await app.request("/ontology/assistant", "POST", {});
+  assert.deepEqual(await starters(), [old[0], old[1], SCRATCH_STARTER, old[2]]);
+
+  // 用户删掉一条内置的、改了一条、加了一条自己的：都不动，删掉的不补回来
+  const mine = ["用营销起步模板搭本体（我们是 DTC）", SCRATCH_STARTER, "帮我看看达人数据"];
+  await setStarters(mine);
+  await app.request("/ontology/assistant", "POST", {});
+  assert.deepEqual(await starters(), mine);
+
+  // 英文界面建的助手：已有英文的那条就算有，不再补中文的
+  const en = [translate("en", old[0]), translate("en", old[1]), translate("en", SCRATCH_STARTER)];
+  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...settings, ontologyBuilder: { agentId } }) });
+  await setStarters(en);
+  await app.request("/ontology/assistant", "POST", {});
+  assert.deepEqual(await starters(), [...en, "检查本体还缺什么，能不能发布"], "缺的按调用者的语言补（测试请求是中文）");
+
+  // 已满 4 条（用户自己的）：不挤掉用户的
+  const full = ["a 问题", "b 问题", "c 问题", "d 问题"];
+  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...settings, ontologyBuilder: { agentId } }) });
+  await setStarters(full);
+  await app.request("/ontology/assistant", "POST", {});
+  assert.deepEqual(await starters(), full);
 });

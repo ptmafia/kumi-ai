@@ -92,5 +92,7 @@ const dict: Record<string, string> = {
   "字段「{key}」的推荐理由太长（最多 {n} 个字）": "The reason for the recommendation in \"{key}\" is too long (up to {n} characters)",
   "字段「{key}」最多一个推荐项": "Field \"{key}\" can have only one recommended option",
   "字段「{key}」的推荐项要同时是默认值（default）": "The recommended option in \"{key}\" must also be its default",
+  // 页面里一块渲染不出来（SectionBoundary）
+  "这部分内容显示不出来": "This section can't be displayed",
 };
 export default dict;

@@ -27,7 +27,7 @@ import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import { runOf } from "../engine/run-context";
 import { CallRefused } from "../engine/approval";
-import { createScenario, getOntology, ontologyData } from "./defs.ts";
+import { checkScenarioInput, createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
 import { changesCard } from "./change-review.ts";
@@ -358,6 +358,18 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
   kit.markIdempotent(tc, "show_ontology_changes", true);
   kit.markReadOnly(tc, "show_ontology_changes", "local");
   (tc.previews ??= new Map()).set("save_ontology", (args: unknown) => changesPreview(tc, args));
+  // 新建场景：标识冲突、不合法、和共享核心的类型同名……在出确认卡之前就退回，让助手先改好（走查 11 一般 2）；没问题时用默认的确认卡
+  tc.previews.set("create_scenario", async (args: unknown) => {
+    const p = (args ?? {}) as { name?: string; slug?: string; uses?: string[] };
+    try {
+      await checkScenarioInput(asUser(tc.ctx), { name: String(p.name ?? ""), slug: String(p.slug ?? ""), uses: Array.isArray(p.uses) ? p.uses : [] });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      // i18n-ignore：给模型看的工具错误
+      throw new CallRefused(`场景还没建、也没给用户出确认卡：${translate("zh", e.message, e.params)}。按这句改好（标识换一个没用过的，例如加上业务词或 _2），再调 create_scenario；不用再问用户。`);
+    }
+    return undefined;
+  });
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
     const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;

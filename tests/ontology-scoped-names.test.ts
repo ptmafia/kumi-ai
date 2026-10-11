@@ -214,3 +214,15 @@ test("按名字、场景标识读本体（构建助手 get_ontology 同一个入
   assert.equal((await getOntology(owner, "mp_two")).id, twin.id);
   await assert.rejects(getOntology(owner, "没有这个"), (e: any) => e.status === 404 && /会员积分/.test(e.params?.list));
 });
+
+test("create_scenario：标识冲突、和公共本体类型同名在出确认卡之前就退回（不等用户同意后才报错）", async () => {
+  const { compileOntologyChangeTools } = await import("../server/ontology/change-tools.ts");
+  const { CallRefused } = await import("../server/engine/approval.ts");
+  const kit = { check: async () => {}, markReadOnly: () => {}, markIdempotent: () => {}, textResult: (v: unknown) => ({ content: [{ type: "text", text: JSON.stringify(v) }], details: {} }) } as never;
+  const tc = { ctx: owner, agentId: "a", sessionId: "s", labels: new Map(), approvalPolicy: new Map() } as any;
+  compileOntologyChangeTools(tc, kit);
+  const preview = tc.previews.get("create_scenario");
+  await assert.rejects(preview({ name: "会员积分 2", slug: "mp" }), (e: any) => e instanceof CallRefused && /已有标识为「mp」/.test(e.message) && /再调 create_scenario/.test(e.message));
+  await assert.rejects(preview({ name: "活动", slug: "initiative" }), (e: any) => e instanceof CallRefused && /和共享核心的类型/.test(e.message));
+  assert.equal(await preview({ name: "新场景", slug: "fresh_one", uses: ["initiative"] }), undefined);
+});

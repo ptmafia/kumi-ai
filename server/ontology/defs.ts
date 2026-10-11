@@ -495,23 +495,34 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
 export type ScenarioInput = { name: string; slug: string; description?: string; uses?: string[] };
 
 /** 新建场景：标识工作空间内唯一（唯一索引兜底）；uses 只能引用核心已发布的类型 */
-export async function createScenario(ctx: Context, input: ScenarioInput, locale: Locale = "zh"): Promise<LoadedAsset> {
-  if (ctx.role === "viewer" || ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
-  const name = input.name.trim();
-  if (!name) fail(400, "名称不能为空");
+/**
+ * 新建场景之前的检查（名字、标识合法、标识没被用过、不和共享核心的类型同名、uses 引用的类型已发布）：不对就 400 / 409。
+ * create_scenario 在出确认卡之前就跑它（走查 11 一般 2：标识冲突在用户同意后才报错），新建时再跑一遍。不会顺手建共享核心。
+ */
+export async function checkScenarioInput(ctx: Context, input: ScenarioInput): Promise<void> {
+  if (!input.name?.trim()) fail(400, "名称不能为空");
   if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
-  const uses = [...new Set(input.uses ?? [])];
-  const core = await ensureCore(ctx, locale);
-  const coreDraft = core ? (await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true, draft: true, settings: true } })) : null;
-  const published = core ? await publishedOf(core.id) : null;
+  if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+  const row = await coreRow(ctx);
+  const coreDraft = row?.locatorId && !row.deletedAt ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, draft: true, settings: true } }) : null;
+  const published = row && !row.deletedAt ? await publishedOf(row.id) : null;
   // 场景标识和核心类型同名时「store_event.store_event」解析不了（走查 10 严重 4）：不许重名
   const clash = [...(published?.types ?? []), ...(coreDraft ? parseStoredDef(coreDraft.draft, coreDraft.settings).types : [])].find((t) => t.name === input.slug);
   if (clash) fail(400, "场景标识「{slug}」和共享核心的类型「{title}」同名，场景里的名字会解析不了：换一个标识（例如 {slug}_ops）", { slug: input.slug, title: clash.title || clash.name });
+  const uses = [...new Set(input.uses ?? [])];
   if (uses.length) {
     const known = new Set((published?.types ?? []).map((t) => t.name));
     const missing = uses.filter((u) => !known.has(u));
     if (missing.length) fail(400, "共享核心里还没有已发布的类型：{names}", { names: missing.join("、") });
   }
+}
+
+export async function createScenario(ctx: Context, input: ScenarioInput, locale: Locale = "zh"): Promise<LoadedAsset> {
+  if (ctx.role === "viewer" || ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
+  const name = input.name.trim();
+  const uses = [...new Set(input.uses ?? [])];
+  await ensureCore(ctx, locale);
+  await checkScenarioInput(ctx, input);
   const draft: OntologyDef = { ...emptyDef(), uses };
   // 场景用共享核心的时区、币种（不是默认的 UTC / USD；走查 10 严重 7）
   const cs = await coreSettings(ctx);

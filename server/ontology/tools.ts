@@ -15,12 +15,14 @@ import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, type OntologyRuntime } from "./runtime.ts";
+import { loadRuntime, type OntologyRuntime, type RuntimeSegment } from "./runtime.ts";
+import { segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
 import { computeMetric, findMetric, type MetricResult } from "./metrics.ts";
+import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { recordGap } from "./gaps.ts";
-import { fetchLive, type LiveNext, type LiveSourceReport } from "./live.ts";
+import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport } from "./live.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, queryNotes } from "./notes.ts";
@@ -264,6 +266,7 @@ const queryParams = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: QUERY_MAX_LIMIT, description: `一页几行，默认 ${QUERY_DEFAULT_LIMIT}` })),
   cursor: Type.Optional(Type.String({ description: "上一页结果里的 nextCursor（只有人工维护的类型能翻页）" })),
   select: Type.Optional(Type.Array(Type.String(), { maxItems: 40, description: "只返回这些属性（_oid 总会带上）" })),
+  segment: Type.Optional(Type.String({ description: "只查这个分群里的对象（分群名；resolve_entity 命中分群时给的 _oid 去掉「segment:」前缀就是它）" })),
   include: Type.Optional(
     Type.Array(Type.Object({ link: Type.String({ description: "关系名" }), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })) }), { maxItems: 3, description: "沿关系带出相连的对象（一跳）" }),
   ),
@@ -274,7 +277,7 @@ const metricParams = Type.Object({
   groupBy: Type.Optional(Type.Array(Type.String(), { maxItems: 3, description: "按哪些维度分组（指标的「可按」里列出的，例如 platform、campaign、marketing_initiative、date）" })),
   grain: Type.Optional(Type.Union([Type.Literal("day"), Type.Literal("week"), Type.Literal("month")], { description: "按 date 分组时的粒度" })),
   filters: Type.Optional(
-    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，或对度量类型属性的条件' }),
+    Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件' }),
   ),
   compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
 });
@@ -399,12 +402,19 @@ async function overview(ctx: Context, rt: OntologyRuntime) {
       ...(m.def.availability?.reason ? { reason: zh(m.def.availability.reason) } : {}),
     })),
     actions: [...rt.actions.values()].map((a) => ({ name: a.name, title: a.title })),
+    ...(rt.segments?.size ? { segments: [...rt.segments.values()].map((g) => ({ name: g.name, title: g.def.title, on: g.on, description: segmentText(rt, g), ...(g.def.availability?.live === false ? { available: false } : {}) })) } : {}),
   };
+}
+
+/** 分群的一句话（中文，给模型看） */
+function segmentText(rt: OntologyRuntime, g: RuntimeSegment): string {
+  const u = g.ontologyId === rt.core?.id ? rt.core : rt.scenarios.find((x) => x.id === g.ontologyId);
+  return segmentSentence(g.def, { def: u?.def ?? { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null }, "zh");
 }
 
 // ---------------------------------------------------------------- query_objects
 
-type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[] };
+type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Period; sort?: string; limit?: number; cursor?: string; select?: string[]; include?: { link: string; limit?: number }[]; segment?: string };
 
 async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
   const t = typeOrFail(rt, p.type);
@@ -415,8 +425,18 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   const liveNexts: unknown[] = [];
   let rows: Record<string, unknown>[];
   let out: Record<string, unknown>;
+  // 分群（P1 N1）：先算出命中的对象，人工维护的按 _oid 筛，实时的取回来后再筛
+  let seg: { name: string; title: string; v: number; count: number; truncated: boolean; ids: Set<string> } | null = null;
+  if (p.segment) {
+    const def = findSegment(rt, p.segment);
+    if (def.on !== t.name) fail(400, "分群「{segment}」圈的是{on}，不能用来查{type}", { segment: def.def.title, on: rt.types.get(def.on)?.title ?? def.on, type: t.title }, { code: "bad_segment" });
+    const r = await segmentMembers(user, rt, def.name, { userId: ctx.userId, signal });
+    seg = { name: def.name, title: def.def.title, v: def.v, count: r.count, truncated: r.truncated, ids: new Set(r.oids) };
+    notes.push(zh("只列出分群「{segment}」里的{type}（现在 {count} 个）；回答里说明是按这个分群筛的", { segment: def.def.title, type: t.title, count: r.count }));
+    if (r.truncated) notes.push(zh("分群只看了花费最高的 500 个对象，可能有漏掉的"));
+  }
   if (t.origin === "native") {
-    const where = { ...(p.where ?? {}) };
+    const where: Record<string, unknown> = { ...(p.where ?? {}), ...(seg ? { _oid: { in: seg.ids.size ? [...seg.ids] : ["\u0000none"] } } : {}) };
     if (p.period && t.timeProperty) {
       const r = resolvePeriod(p.period, rt.settings.timezone || "UTC");
       where[t.timeProperty] = { gte: r.from, lte: r.to };
@@ -428,8 +448,8 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     if (page.nextCursor) notes.push(zh("还有更多，用 nextCursor 继续读"));
   } else {
     const range = p.period ? resolvePeriod(p.period, rt.settings.timezone || "UTC") : undefined;
-    const live = await fetchLive(user, rt, t.name, { where: p.where, range, limit, signal });
-    rows = live.rows;
+    const live = await fetchLive(user, rt, t.name, { where: p.where, range, limit: seg ? LIVE_MAX_ROWS : limit, signal });
+    rows = seg ? live.rows.filter((r) => seg!.ids.has(String(r._oid))) : live.rows;
     if (p.sort) {
       const desc = p.sort.startsWith("-");
       const key = desc ? p.sort.slice(1) : p.sort;
@@ -484,7 +504,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   const nexts = uniqueNexts(liveNexts);
   // answerNotes：这次查询本身的情况（翻页、截断、来源失败）；notes：本体里这个类型的注意事项（P1 E3，按触发词挑）
   const related = queryNotes(rt, t.name, { userText, where: p.where });
-  const result = { ...out, rows: shaped, ...(notes.length ? { answerNotes: notes } : {}), ...(related.length ? { notes: related } : {}), ...(nexts.length ? { next: nexts } : {}) };
+  const result = { ...out, ...(seg ? { segment: { name: seg.name, title: seg.title, v: seg.v, count: seg.count, truncated: seg.truncated } } : {}), rows: shaped, ...(notes.length ? { answerNotes: notes } : {}), ...(related.length ? { notes: related } : {}), ...(nexts.length ? { next: nexts } : {}) };
   return fitRows(result as typeof result & { rows: unknown[] }, zh("结果超过 64 KB 已截断：用 select 只取需要的属性，或缩小范围 / 翻页"));
 }
 
@@ -525,7 +545,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       "把用户说的叫法（「双 11」、活动名、订单号、外部 ID、对象的别名）解析成本体里的对象，返回 { candidates: [{ _oid, type, title, score, matchedBy, exact, mode }], coverage, ambiguous, confident, note }。" +
       "context 传用户的原话，用来分辨同名对象（「Meta 上的品牌词」「2026 年双 11」）。用户提到具体对象时先调它，不限定 type 也可以。" +
       "coverage 为 full 时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
-      "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。",
+      "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
+      "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
     parameters: resolveParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {

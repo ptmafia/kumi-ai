@@ -305,6 +305,40 @@ test("相关提醒（P1 E3）：compute_metric / query_objects 结果按用到�
   assert.equal(qi.notes, undefined, "没有相关提醒时不带 notes");
 });
 
+test("分群（P1 N1）：resolve_entity 命中分群 → query_objects { segment } 只列分群里的对象 → compute_metric { filters: { segment } } 出处带分群版本；提示词里有「分群」一节", async () => {
+  const def = dtcCore();
+  def.segments = [{ name: "ungrouped", title: "未归组的活动", synonyms: ["散兵活动"], on: "campaign", where: "!exists(link.initiative_campaigns)" }];
+  const cur = await getOntology(ctx, "core");
+  await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
+  await publish(ctx, "core");
+  const v = (await getOntology(ctx, "core")).data.v;
+  const agent = await agentOf("分群助手", { ids: [coreId], actions: [] });
+  let system = "";
+  script = (i) => {
+    if (!i.toolResults.length) {
+      system = i.system;
+      return { calls: [{ id: "call_r", name: "resolve_entity", args: { text: "未归组的活动" } }] };
+    }
+    if (i.toolResults.length === 1) return { calls: [{ id: "call_q", name: "query_objects", args: { type: "campaign", segment: "ungrouped", select: ["name"] } }] };
+    if (i.toolResults.length === 2) return { calls: [{ id: "call_m", name: "compute_metric", args: { metric: "spend", period: NOV, filters: { segment: "ungrouped" } } }] };
+    return { text: "好" };
+  };
+  const { messages, run: done } = await run(agent.id, "未归组的活动花了多少");
+  assert.equal(done.status, "completed", done.error);
+  assert.match(system, /## 分群\n- 未归组的活动 `ungrouped`：还没归到任何营销活动的广告活动/);
+  const r = jsonOf(textOf(resultOf(messages, "call_r")));
+  assert.equal(r.candidates[0]._oid, "segment:ungrouped");
+  assert.equal(r.candidates[0].matchedBy, "segment");
+  const q = jsonOf(textOf(resultOf(messages, "call_q")));
+  assert.deepEqual(q.rows.map((x: any) => x.name), ["日常拉新"]);
+  assert.deepEqual(q.segment, { name: "ungrouped", title: "未归组的活动", v, count: 1, truncated: false });
+  const m = jsonOf(textOf(resultOf(messages, "call_m")));
+  assert.equal(m.total.value, 11000, "m9 每天 1000、11 天");
+  assert.deepEqual(m.provenance.segment, { name: "ungrouped", title: "未归组的活动", v });
+  assert.match(m.source, new RegExp(`分群：未归组的活动 v${v}`));
+});
+
+
 test("集成缺失：结果写明如实告诉用户，下一步用集成构建接入", async () => {
   const agent = await agentOf("订单助手", { ids: [coreId], actions: [] });
   // 删掉 Shopify 集成（彻底删除），订单类型的来源就没了

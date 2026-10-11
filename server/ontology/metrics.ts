@@ -31,6 +31,7 @@ export const METRIC_GROUPS_MAX = 500;
 
 export type MetricInput = {
   metric: string;
+  /** filters.segment：只算这个分群里的对象（P1 N1；分群的类型要在指标的维度里，或者就是度量所在的类型） */
   /** 维度值（{ marketing_initiative: "<_oid>" | ["…"] | { in: […] } }）或对度量类型属性的条件（where 写法） */
   filters?: Record<string, unknown>;
   groupBy?: string[];
@@ -657,7 +658,9 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     if (!declared || !resolveDimension(rt, base.onType, g))
       throw new ApiError(400, msg("「{metric}」不能按「{dim}」分组（可以按：{dims}）"), { params: { metric: def.title, dim: g.slice(0, 60), dims: (def.dimensions ?? []).join(", ") }, code: "bad_group_by" });
   }
-  const args = { filters: input.filters ?? {}, groupBy, grain, range, tz, signal: input.signal, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
+  const seg = input.filters && typeof input.filters.segment === "string" ? await segmentFilter(ctx, rt, m, input.filters.segment, input.signal) : null;
+  const filters = seg ? seg.filters(input.filters!) : (input.filters ?? {});
+  const args = { filters, groupBy, grain, range, tz, signal: input.signal, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
   const now = await computeAny(ctx, rt, m, args);
   const f = now.fetched;
   const locale = input.locale ?? "zh";
@@ -671,8 +674,10 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     mode: f.mode,
     ...(f.mode === "stored" ? { asOf: f.asOf } : { fetchedAt: f.fetchedAt }),
     platforms: f.platforms,
+    ...(seg ? { segment: seg.provenance } : {}),
   };
   const warnings = [...f.warnings];
+  if (seg?.truncated) warnings.push({ message: msg("分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小"), params: { segment: seg.provenance.title } });
   if (f.truncated)
     warnings.unshift({
       message: f.coverage?.through ? msg("结果被截断：实时查询最多取 1,000 条、20 秒，数据只覆盖到 {through}，数字偏小；缩小日期范围或加筛选后再算") : msg("结果被截断：实时查询最多取 1,000 条、20 秒，只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"),
@@ -731,3 +736,25 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
 }
 
 export type { MetricProvenance };
+
+/** filters.segment → 换成对分群类型的维度筛选（{ <类型>: { in: [_oid…] } }；类型就是度量所在的类型时筛 _oid） */
+async function segmentFilter(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, name: string, signal?: AbortSignal) {
+  const { findSegment, segmentMembers } = await import("./segments.ts");
+  const seg = findSegment(rt, name);
+  const base = baseMeasures(rt, m)[0];
+  const own = base?.onType === seg.on;
+  if (!own && !(m.def.dimensions ?? []).includes(seg.on) && !(m.def.dimensions ?? []).some((d) => rt.types.get(seg.on)?.name.endsWith(`.${d}`)))
+    throw new ApiError(400, msg("「{metric}」不能按分群「{segment}」筛选：指标不能按「{type}」分组"), { params: { metric: m.def.title, segment: seg.def.title, type: rt.types.get(seg.on)?.title ?? seg.on }, code: "bad_filter" });
+  const r = await segmentMembers(ctx, rt, seg.name, { userId: ctx.userId, signal });
+  // 没有命中：给一个不会命中的值（空列表会被当成「不筛」）
+  const ids = r.oids.length ? r.oids : ["\u0000none"];
+  return {
+    provenance: { name: seg.name, title: seg.def.title, v: seg.v },
+    truncated: r.truncated,
+    count: r.count,
+    filters: (f: Record<string, unknown>) => {
+      const { segment: _s, ...rest } = f;
+      return { ...rest, [own ? "_oid" : seg.on]: { in: ids } };
+    },
+  };
+}

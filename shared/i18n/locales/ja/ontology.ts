@@ -2106,6 +2106,12 @@ const dict: Record<string, string> = {
   "分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它": "セグメント「{name}」が使う指標「{metric}」は「{type}」でグループ化できません。指標のディメンションに追加してください",
   "没有分群「{name}」": "セグメント「{name}」がありません",
   "分群「{segment}」暂不可算：用到的指标「{metric}」暂不可算（{reason}）": "セグメント「{segment}」はまだ計算できません：使用している指標「{metric}」が計算できません（{reason}）",
+  "分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小": "セグメント「{segment}」は費用の多い 500 件だけを対象にしたため、結果が少なめの可能性があります",
+  "「{metric}」不能按分群「{segment}」筛选：指标不能按「{type}」分组": "「{metric}」はセグメント「{segment}」で絞り込めません：指標を「{type}」でグループ化できません",
+  "用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。": "ユーザーがセグメント（例：「高ポテンシャルのキャンペーン」）に触れたら、条件で自分で絞り込まず、query_objects の segment か compute_metric の filters.segment を使ってください。",
+  "ontology-summary::分群": "セグメント",
+  "分群「{segment}」圈的是{on}，不能用来查{type}": "セグメント「{segment}」の対象は{on}なので、{type}の検索には使えません",
+  "分群：{title} v{v}": "セグメント：{title} v{v}",
   // N3 集成动作（P1 §A.3 / §A.4）
   "集成动作「{name}」只能修改一个对象（op 写 update）": "連携アクション「{name}」は 1 つのオブジェクトの変更にしか使えません（op は update にしてください）",
   "集成动作「{name}」至少要绑定一个标准写动作": "連携アクション「{name}」には標準の書き込みアクションを 1 つ以上設定してください",

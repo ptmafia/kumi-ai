@@ -179,6 +179,17 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     }
   }
 
+  // 分群（P1 N1）：标题、同义词命中 → _oid 写「segment:<分群名>」，Agent 拿它作 query_objects / compute_metric 的 segment
+  const rawNorm = normalizeText(raw);
+  for (const seg of rt.segments?.values() ?? []) {
+    if (q.type && seg.on !== q.type) continue;
+    const t = rt.types.get(seg.on);
+    if (!t) continue;
+    const hits = [seg.def.title, ...(seg.def.synonyms ?? [])].map((w) => score(w, raw, rawNorm)).filter((x): x is NonNullable<typeof x> => !!x);
+    const best = hits.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score)[0];
+    if (best) put({ _oid: `segment:${seg.name}`, type: t.name, typeTitle: t.title, title: seg.def.title, score: best.score, matchedBy: "segment", mode: t.origin === "native" ? "stored" : "live", exact: best.exact });
+  }
+
   for (const t of types) {
     const titleOf = (r: Record<string, unknown>) => String(r[t.titleProperty] ?? r._key ?? "");
     const idProps = [...new Set([...t.primaryKey.filter((k) => k !== "_auto"), ...t.properties.filter((p) => p.type === "identifier" && !p.retired).map((p) => p.name)])];

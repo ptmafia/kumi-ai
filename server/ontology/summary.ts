@@ -4,6 +4,7 @@
 // - 框架文字按运行者的界面语言写（msg 源文案 + 词典），本体里的名字、说明是用户写的原文。
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { perspectiveLabel } from "../../shared/ontology/labels.ts";
+import { segmentSentence } from "../../shared/ontology/readable.ts";
 import type { OntologyRuntime, RuntimeMetric } from "./runtime.ts";
 
 export const SUMMARY_TOKEN_BUDGET = 3000;
@@ -69,6 +70,16 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     metrics.names.push(`${m.def.title} \`${name}\`@${m.def.version ?? m.v}`);
   }
 
+  // 分群（P1 N1）：每个一句话（确定性，不带数量）
+  const segments: Section = { full: [], names: [] };
+  for (const [name, g] of byName([...(rt.segments ?? new Map())])) {
+    const u = g.ontologyId === rt.core?.id ? rt.core : rt.scenarios.find((x) => x.id === g.ontologyId);
+    const sentence = u ? segmentSentence(g.def, { def: u.def, core: u.layer === "scenario" ? (rt.core?.def ?? null) : null }, lang) : "";
+    const off = g.def.availability?.live === false ? " · " + tr(msg("暂不可算")) : "";
+    segments.full.push(`- ${g.def.title} \`${name}\`${sentence ? colon + sentence : ""}${off}`);
+    segments.names.push(`${g.def.title} \`${name}\``);
+  }
+
   // 说明（全文）：只列全局说明（没有 on、没有 metric）；挂在类型 / 指标上的取数时随结果给出（P1 E3，server/ontology/notes.ts），这里只写条数
   const guidance: Section = { full: [], names: [] };
   let attached = 0;
@@ -104,6 +115,7 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     msg("平台口径和我方口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
     msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
     msg("类型的属性、指标的完整口径、约束用 describe_ontology 查。"),
+    ...(rt.segments?.size ? [msg("用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。")] : []),
   ].map((r) => `- ${tr(r)}`);
 
   const attrs = [rt.core ? `core="v${rt.core.v}"` : "", rt.scenarios.length ? `scenarios="${rt.scenarios.map((s) => `${s.slug}@${s.v}`).join(",")}"` : ""].filter(Boolean).join(" ");
@@ -119,6 +131,7 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     sec(msg("ontology-summary::对象类型"), types, deg.types);
     sec(msg("ontology-summary::关系"), links, deg.links);
     sec(msg("ontology-summary::指标"), metrics, deg.metrics);
+    sec(msg("ontology-summary::分群"), segments, deg.metrics);
     if (guidance.full.length || attachedLine) {
       out.push(title(msg("ontology-summary::说明")));
       if (guidance.full.length) out.push(...(deg.guidance ? [list(guidance.names)] : guidance.full));

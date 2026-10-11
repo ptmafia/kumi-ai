@@ -2106,6 +2106,12 @@ const dict: Record<string, string> = {
   "分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它": "The segment \"{name}\" uses the metric \"{metric}\", which can't be grouped by \"{type}\". Add it to the metric's dimensions",
   "没有分群「{name}」": "There is no segment \"{name}\"",
   "分群「{segment}」暂不可算：用到的指标「{metric}」暂不可算（{reason}）": "The segment \"{segment}\" can't be computed yet: the metric \"{metric}\" it uses can't be computed ({reason})",
+  "分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小": "The segment \"{segment}\" only looked at the 500 objects with the highest spend, so the result may be low",
+  "「{metric}」不能按分群「{segment}」筛选：指标不能按「{type}」分组": "\"{metric}\" can't be filtered by the segment \"{segment}\": the metric can't be grouped by \"{type}\"",
+  "用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。": "When the user mentions a segment (for example \"high-potential campaigns\"), use query_objects' segment or compute_metric's filters.segment instead of filtering by the condition yourself.",
+  "ontology-summary::分群": "Segments",
+  "分群「{segment}」圈的是{on}，不能用来查{type}": "The segment \"{segment}\" contains {on}, so it can't be used to query {type}",
+  "分群：{title} v{v}": "Segment: {title} v{v}",
   // N3 集成动作（P1 §A.3 / §A.4）
   "集成动作「{name}」只能修改一个对象（op 写 update）": "Integration action \"{name}\" can only change one object (op must be update)",
   "集成动作「{name}」至少要绑定一个标准写动作": "Integration action \"{name}\" must be bound to at least one standard write action",

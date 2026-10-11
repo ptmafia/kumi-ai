@@ -48,7 +48,6 @@ const dict: Record<string, string> = {
   "套餐与账单": "Plans & billing",
   "用量": "Usage",
   "订阅": "Subscriptions",
-  "即将上线": "Coming soon",
   "当前套餐、积分、编辑者席位、付款方式与账单": "Your current plan, credits, editor seats, payment method, and invoices",
   "本周期的积分用量，按来源、成员、Agent 或模型查看": "Credits used this period, by source, member, agent, or model",
   "search::套餐 升级 付款 发票 账单 积分 席位": "plan upgrade payment invoice billing credits seats",

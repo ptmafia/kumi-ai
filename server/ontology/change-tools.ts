@@ -49,6 +49,9 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
 
 const changeParam = Type.Object(
   {
+    // apply_platform_pack / propose_type_from_data 给的条目带 id 与 group：原样传进来就行，服务端按 kind / type / name / op 重算（group 不能由调用方指定，免得绕过评审）
+    id: Type.Optional(Type.String({ maxLength: 80, description: "不用填；照搬上一步给的条目时带着也行（服务端会重算）" })),
+    group: Type.Optional(Type.String({ maxLength: 40, description: "不用填；照搬时带着也行（服务端按 kind 重算，不用这里的值）" })),
     op: Type.Union([Type.Literal("add"), Type.Literal("update"), Type.Literal("remove")]),
     kind: Type.Union(CHANGE_KINDS.map((k) => Type.Literal(k)), { description: "type / property / link / constraint / guidance / measure / metric / action / groupingRule / identityRule / source / synonym / description / setting / extension / uses" }),
     type: Type.Optional(Type.String({ description: "property / source / extension：所属的对象类型名" })),
@@ -62,6 +65,7 @@ const changeParam = Type.Object(
         coverage: Type.Optional(Type.Number({ description: "关联覆盖率 0–1（score_links）" })),
         reportColumn: Type.Optional(Type.String({ description: "对上的周报列名" })),
         preview: Type.Optional(Type.Unknown({ description: "预览数字（preview_metric 算出的数，带单位写成字符串更好，例如「¥1,102,000」）" })),
+        samples: Type.Optional(Type.Array(Type.Unknown(), { maxItems: 20, description: "样例值（已打码）" })),
       }),
     ),
   },

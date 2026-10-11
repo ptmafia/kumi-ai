@@ -56,7 +56,9 @@ function parseArg(raw: unknown, i: number): ChangeOp | string {
     const issue = r.error.issues[0];
     return `第 ${i + 1} 条变更的格式不对（${issue.path.join(".") || "/"}：${issue.message}）`;
   }
-  return normalizeChange(r.data as ChangeOp);
+  // id、group 一律由服务端按 kind / type / name / op 重算：调用方照搬上一步的条目时带着也行，但不能靠它改分组绕过评审
+  const { id: _id, group: _group, ...rest } = r.data as ChangeOp;
+  return normalizeChange(rest);
 }
 
 /** diff 出来的一条（保存后的实际变化）对应提交的哪一条：同 id → 同 kind/type/name → 说明 / 同义词挂在提交的那个条目上 */

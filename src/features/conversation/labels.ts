@@ -110,6 +110,21 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
 
+/**
+ * 确认卡标题（N9a-2）：服务端存下的工具标签（approval.name）是运行时写的中文；认得的工具（内置、本体、自动规则、本体动作）
+ * 换成界面上的步骤名，跟着界面语言走。认不出的（系统集成、MCP、自定义工具）照用服务端的（那是用户起的名字）。
+ */
+export function localApprovalLabel<O extends { source: string | null; label: string }>(o: O, tool: string | undefined, args: Record<string, unknown>, label: Labeler): O {
+  if (!tool) return o;
+  // 本体动作：服务端写「本体动作 · 改预算」（动作名是用户写的），框架文字按界面语言
+  if (isOntologyActionTool(tool)) {
+    const prefix = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀（server/ontology/action-tools.ts）
+    return o.label.startsWith(prefix) ? { ...o, label: t("本体动作 · {name}", { name: o.label.slice(prefix.length) }) } : o;
+  }
+  if (!(tool in BUILTIN)) return o;
+  return { ...o, label: label(tool, args ?? {}).name };
+}
+
 export function createLabeler(resources: Resource[], mcpNames: Map<string, string> = new Map()): Labeler {
   const tools = new Map(
     resources.filter((r) => r.kind === "tool").map((r) => ["tool_" + r.id.slice(-12), r.name] as const),

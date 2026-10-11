@@ -497,7 +497,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       if (!run || !stillWaiting()) return;
       const { notify } = await import("../assets/notifications");
       if (!stillWaiting()) return;
-      await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), assetKind: "conversation" } });
+      await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "approval_pending", assetId: run.sessionId, data: { name: labelFor(name), tool: name, assetKind: "conversation" } });
     };
     // 跨实例落定：另一实例写库后本进程没人唤醒，轮询自己的 actions 行兜住（本进程 decideApproval 先改行再唤醒，
     // 轮询可能先一步看到 approved——settle 幂等，无害）

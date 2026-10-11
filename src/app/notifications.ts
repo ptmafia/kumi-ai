@@ -1,5 +1,9 @@
 /** 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：类型、文案与去处，全部是纯函数。 */
 import { t } from "@/lib/i18n";
+import { createLabeler, localApprovalLabel, type Labeler } from "@/features/conversation/labels";
+
+let labeler: Labeler | null = null;
+const toolLabeler = () => (labeler ??= createLabeler([]));
 import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
 import { ROLE_LABEL, type Role } from "./permissions";
@@ -10,7 +14,7 @@ export type NotificationItem = {
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean } };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean } };
   createdAt: number;
   read: boolean;
 };
@@ -49,7 +53,8 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     }
     case "approval_pending":
       // 有操作等你确认了一段时间（K-31）：点开回到那个会话
-      return t("有一个操作在等你确认：{name}", { name });
+      // 服务端存的标签是运行时写的中文：带了工具名、又是认得的工具时按界面语言写（N9a-2）
+      return t("有一个操作在等你确认：{name}", { name: n.data.tool ? localApprovalLabel({ source: null, label: name }, n.data.tool, {}, toolLabeler()).label : name });
     case "question_pending":
       // Agent 用表单问你、等了一段时间（交互卡片 ask_user）：点开回到那个会话
       return t("有一个问题在等你回答：{name}", { name });

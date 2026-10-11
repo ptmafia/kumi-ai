@@ -2133,6 +2133,7 @@ const dict: Record<string, string> = {
   "分群": "Segments",
   "不限": "Any",
   "所有{type}": "All {type}",
+  "只看分群「{name}」：{sentence}": "Only the segment \"{name}\": {sentence}",
   "发布后能看到现在有几个": "Publish to see how many match now",
   "现在至少 {n} 个": "At least {n} now",
   "现在 {n} 个": "{n} now",

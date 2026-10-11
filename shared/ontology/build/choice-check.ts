@@ -102,3 +102,38 @@ export function choiceMismatchText(xs: ChoiceMismatch[]): string {
     "确认卡的理由（reason）写用户选的那一项，不要写成没选的那一项。用户后来在对话里改了主意，就先用选择题再确认一次。",
   ].join("\n");
 }
+
+// ---------------------------------------------------------------- 「本周」这类列不能静默改名
+
+/** 周期词（和 grow-type 的 PERIOD 同一套） */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const PERIOD_WORD = /(本周|这周|上周|当周|每周|本月|这个月|上月|当月|每月|今日|今天|昨日|昨天|当日|每日|this week|last week|weekly|this month|last month|monthly|today|yesterday|daily|今週|先週|今月|先月|本日)/i;
+// i18n-ignore：用来匹配的词表
+const PERIOD_ANY = /(周|週|月|日|天|week|month|day)/i;
+
+type PropLike = { name: string; title?: string; description?: string };
+type TypeLike = { name: string; properties?: PropLike[] };
+
+/**
+ * 从表格长出的类型（propose_type_from_data 给过的），列名带「本周 / 本月」的属性被改了标题、周期词没了、说明里也没写是哪个周期
+ * （真实模型走查 10：「本周新增关注」被直接改名成「新增关注」）：要先问用户这个数是哪个周期的。返回给模型的退回说明；没问题时 null。
+ */
+export function periodRenameText(proposed: Record<string, TypeLike>, changes: { kind: string; op: string; name: string; type?: string; value?: unknown }[]): string | null {
+  const bad: string[] = [];
+  for (const c of changes) {
+    if (c.op === "remove" || !c.value || typeof c.value !== "object") continue;
+    const typeName = c.kind === "type" ? c.name : c.kind === "property" ? c.type : undefined;
+    const p0 = typeName ? proposed[typeName] : undefined;
+    if (!p0) continue;
+    const props: PropLike[] = c.kind === "type" ? ((c.value as TypeLike).properties ?? []) : [c.value as PropLike];
+    for (const p of props) {
+      const was = (p0.properties ?? []).find((x) => x.name === p.name);
+      if (!was?.title || !PERIOD_WORD.test(was.title) || !p.title || PERIOD_WORD.test(p.title)) continue;
+      if (PERIOD_ANY.test(p.title) || PERIOD_ANY.test(p.description ?? "")) continue;
+      bad.push(`「${was.title}」改成了「${p.title}」`);
+    }
+  }
+  if (!bad.length) return null;
+  // i18n-ignore：给模型看的工具错误
+  return `这批变更还不能保存：${bad.join("、")}，周期没了——这一列是某一个周期的数（例如发布那一周的新增关注，还是上传时那一周的）。先用选择题问用户是哪个周期，再把周期写进标题或说明（例如标题「发布当周新增关注」，或在说明里写「按发布日期所在的周统计」）；用户说就叫原名，就保留原来的标题。`;
+}

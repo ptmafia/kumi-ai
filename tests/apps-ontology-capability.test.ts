@@ -261,6 +261,37 @@ test("segmentUsage：声明了 ontology.use 且用到这个分群的已发布应
   assert.equal((await segmentUsage(owner, coreId, "other")).apps, 0);
 });
 
+test("应用构建助手：工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按使用者权限裁剪）；Agent 已绑定本体时不另加", async () => {
+  const { compileAppBuilderOntologyTool } = await import("../server/engine/apps/ontology-capability");
+  const kit = { check: async () => {}, markReadOnly: (tc: any, n: string, k: string) => tc.readOnly.set(n, k), markIdempotent: () => {}, textResult: (v: unknown) => ({ content: [{ type: "text", text: JSON.stringify(v) }], details: {} }) } as any;
+  const tcOf = (ctx: any, ontology: any = null) => ({ ctx, ontology, labels: new Map(), approvalPolicy: new Map(), readOnly: new Map() }) as any;
+  const tc = tcOf(owner);
+  const tool: any = await compileAppBuilderOntologyTool(tc, kit);
+  assert.equal(tool.name, "describe_ontology");
+  assert.equal(tc.approvalPolicy.get("describe_ontology")(), false);
+  assert.equal(tc.readOnly.get("describe_ontology"), "local");
+  assert.match(tool.description, /kumi\.ontology\.metric/);
+  const out = JSON.parse((await tool.execute("c1", {}, undefined, tc, undefined, {})).content[0].text);
+  assert.ok(out.types.some((t: any) => t.name === "marketing_initiative"));
+  assert.ok(out.ontology.scenarios.some((x: any) => x.slug === "promo"));
+  assert.match(out.appNote, /ontology\.use/);
+  // 成员看不到私有场景：裁掉
+  await repo(Assets).update({ id: promoId }, { visibility: "private" });
+  try {
+    const mt = tcOf(member);
+    const m: any = await compileAppBuilderOntologyTool(mt, kit);
+    const o = JSON.parse((await m.execute("c2", {}, undefined, mt, undefined, {})).content[0].text);
+    assert.ok(!o.ontology.scenarios.some((x: any) => x.slug === "promo"));
+  } finally {
+    await repo(Assets).update({ id: promoId }, { visibility: "workspace" });
+  }
+  // 已绑定本体（已有 describe_ontology）：不另加
+  assert.equal(await compileAppBuilderOntologyTool(tcOf(owner, rt), kit), null);
+  // 没有已发布本体的工作空间：没有这个工具
+  const { ctx: empty } = await seedWorkspace({ workspaceId: "ws_apps_onto_empty", userId: "u_ao_empty", name: "Empty" });
+  assert.equal(await compileAppBuilderOntologyTool(tcOf(empty), kit), null);
+});
+
 test("限流沿用每个应用每人每分钟 120 次", async () => {
   _resetInvokeRateForTests();
   for (let i = 0; i < 120; i++) await call(owner, coreApp, "ontology.describe", { action: "rename" });

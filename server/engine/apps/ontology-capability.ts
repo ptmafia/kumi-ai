@@ -20,7 +20,10 @@ import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { scopedName } from "../../../shared/ontology/names.ts";
 import { coreRow, getOntology, publishedOf } from "../../ontology/defs.ts";
 import { loadRuntime, type OntologyRuntime } from "../../ontology/runtime.ts";
-import { ontologyReadApi, QUERY_MAX_LIMIT } from "../../ontology/tools.ts";
+import { ontologyReadApi, QUERY_MAX_LIMIT, ONTOLOGY_TOOL_LABELS, type OntologyToolKit } from "../../ontology/tools.ts";
+import { Type } from "typebox";
+import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
+import type { ToolContext } from "../tools.ts";
 import { findMetric } from "../../ontology/metrics.ts";
 import { ownedOids } from "../../ontology/owners.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "../../ontology/live.ts";
@@ -28,6 +31,7 @@ import { actionType, executeAction, planAction, type ActionArgs, type RuntimeAct
 import { actionPreview, integrationActionPreview } from "../../ontology/action-preview.ts";
 import { reviewRoute, submitActionReview } from "../../ontology/action-review.ts";
 import { platformName } from "../../ontology/action-integration.ts";
+import { listAssets } from "../../assets/repo";
 import { effectiveScopes } from "./installs";
 import { ontologyScopeOf, scopeLabel, type AppManifest, type ScopeNames } from "./manifest";
 // 只引用类型：capabilities.ts 在末尾注册这里的能力（运行时的 confirmationRequired 在处理函数里按需取，避免循环引用时取到未初始化的值）
@@ -334,3 +338,48 @@ const actionCap: Cap<z.infer<typeof actionArgs>> = {
 };
 
 export const ontologyCapabilities: Cap<any>[] = [describeCap, queryCap, metricCap, resolveCap, actionCap];
+
+// ---------------------------------------------------------------- 应用构建助手的 describe_ontology
+
+const builderDescribeParams = Type.Object({
+  type: Type.Optional(Type.String({ description: "对象类型名（看属性、关系、负责人、说明）" })),
+  metric: Type.Optional(Type.String({ description: "指标名（看口径、可按的维度、能不能算）" })),
+  link: Type.Optional(Type.String({ description: "关系名" })),
+  action: Type.Optional(Type.String({ description: "动作名（看参数）" })),
+});
+
+/**
+ * 应用构建（P1 N8，设计 §5.4）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology——
+ * 就是 Agent 用的那个（同一个 describe），绑定工作空间里使用者看得到的全部已发布本体（按使用者本人的权限裁剪）。
+ * 一次运行内版本固定；没有可用的本体时 null（不产生工具）。Agent 已经绑定了本体（已有 describe_ontology）时也是 null。
+ */
+export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext> | null> {
+  if (tc.ontology) return null;
+  const user = asUser(tc.ctx);
+  const ids = (await listAssets(user, { kinds: ["ontology"] })).map((a) => a.id);
+  if (!ids.length) return null;
+  const rt = await loadRuntime(user, { ids });
+  if (!rt.types.size) return null;
+  const name = "describe_ontology";
+  tc.labels.set(name, ONTOLOGY_TOOL_LABELS.describe_ontology);
+  tc.approvalPolicy.set(name, () => false);
+  kit.markIdempotent(tc, name, true);
+  kit.markReadOnly(tc, name, "local");
+  const slugs = [...(rt.core ? ["core"] : []), ...rt.scenarios.map((x) => x.slug)];
+  return {
+    name,
+    label: ONTOLOGY_TOOL_LABELS.describe_ontology,
+    description:
+      "读工作空间里已发布的本体（做应用用）：不带参数是概览（本体标识、类型、关系、指标、分群、动作）；带 type / metric / link / action 之一看那一项的细节。" +
+      "应用里用 kumi.ontology 取数（见 app-creator 的 references/ontology.md）：kumi-app.json 的 ontology.use 写本体标识（核心是 core），" +
+      "数字一律用 kumi.ontology.metric 算、不要在前端自己加减乘除，显示数字的地方必须显示 kumi.ontology.sourceLabel(result)。",
+    parameters: builderDescribeParams,
+    executionMode: "sequential",
+    async execute(_id: string, params: { type?: string; metric?: string; link?: string; action?: string }, _u: unknown, toolContext: ToolContext, _inv: unknown, context: never) {
+      await kit.check(toolContext, context);
+      const out = (await ontologyReadApi(toolContext.ctx, rt).describe(params)) as Record<string, unknown>;
+      const overview = !params.type && !params.metric && !params.link && !params.action;
+      return kit.textResult(overview ? { ...out, appNote: `kumi-app.json 的 ontology.use 写本体标识：${slugs.join("、")}（核心是 core）；动作写进 ontology.actions，用到的分群写进 ontology.segments` } : out);
+    },
+  } as unknown as AgentHarnessTool<ToolContext>;
+}

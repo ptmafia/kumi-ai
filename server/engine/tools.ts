@@ -1641,6 +1641,16 @@ export async function compileTools(
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
+  if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
+    try {
+      const { compileAppBuilderOntologyTool } = await import("./apps/ontology-capability.ts");
+      const t = await compileAppBuilderOntologyTool(tc, { check, markReadOnly, markIdempotent, textResult });
+      if (t) tools.push(t);
+    } catch (e) {
+      console.warn(`[tools] 应用构建的本体查看工具编译失败：` + (e instanceof Error ? e.message : String(e)));
+    }
+  }
   // 绑定的本体动作（Agent 配置里逐个选上的）：一律要确认、不幂等；运行者能编辑的才编译（server/ontology/action-tools.ts）
   try {
     tools.push(...(await compileOntologyActionTools(tc, { check, markReadOnly, markIdempotent, textResult })));

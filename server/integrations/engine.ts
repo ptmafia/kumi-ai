@@ -13,7 +13,7 @@
 // - 出站一律 safeFetch（私网保护、DNS 固定、不跟随重定向）；30 秒超时与外部 signal 合并；响应最多读 256 KB（超出 truncated）。
 // - 非 2xx：ok:false + 状态 + 截断后的平台错误，经工作空间脱敏器处理（平台可能把收到的凭据回显在错误里）。
 import type { Resource } from "../../shared/types";
-import { ApiError, fail, type Context } from "../store";
+import { ApiError, audit, fail, type Context } from "../store";
 import { safeFetch, safeHeaders } from "../network";
 import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
@@ -439,4 +439,64 @@ export async function callIntegration(
   const raw = cut ? read.text.slice(0, MAX_ERROR_CHARS) : read.text;
   const redact = await workspaceRedactor(ctx.workspaceId);
   return { status: res.status, ok: false, data: redact(cut || read.truncated ? raw : parse(raw)), truncated: cut || read.truncated };
+}
+
+/** 审计里的参数最多保留这么多字符（脱敏后的 JSON；超出时存截断后的文本并标 inputTruncated） */
+const AUDIT_INPUT_CHARS = 4000;
+
+/** 是谁发起的这次调用：应用（kumi.integrations.call）或 Agent 的集成动作工具 */
+export type IntegrationCallSource = { via: "app"; app: string } | { via: "agent"; agentId: string; sessionId: string; runId?: string };
+
+/**
+ * 写动作调用的审计 integration.call（应用与 Agent 两条路共用；读动作不记，免得淹没审计表）：
+ * 谁（审计行的 userId）、哪个集成（target）、哪个动作、结果（status / ok，失败时 status 为 null、带 code 与原因）、来源，以及参数。
+ * 参数经工作空间脱敏器（与操作记录、确认卡同一套：已知凭据的各种编码形式 + 密钥模式），过长时截断成文本。不要在事务里调用。
+ */
+export async function auditIntegrationCall(
+  ctx: Context,
+  integration: Resource<IntegrationConfig>,
+  actionName: string,
+  input: Record<string, unknown>,
+  outcome: { result: IntegrationCallResult } | { error: unknown },
+  source: IntegrationCallSource,
+): Promise<void> {
+  const redact = await workspaceRedactor(ctx.workspaceId);
+  const safe = redact(input ?? {});
+  const text = JSON.stringify(safe) ?? "{}";
+  const inputPart = text.length > AUDIT_INPUT_CHARS ? { input: text.slice(0, AUDIT_INPUT_CHARS), inputTruncated: true } : { input: safe };
+  const result =
+    "result" in outcome
+      ? { status: outcome.result.status, ok: outcome.result.ok }
+      : {
+          status: null,
+          ok: false,
+          ...(outcome.error instanceof ApiError && outcome.error.code ? { code: outcome.error.code } : {}),
+          error: redact(String((outcome.error as Error)?.message ?? outcome.error)).slice(0, 200),
+        };
+  await audit(ctx, "integration.call", integration.id, { action: actionName, ...result, ...inputPart, ...source });
+}
+
+/**
+ * callIntegration + 写动作审计（应用能力与 Agent 工具共用）：动作是写操作（effect: write）时，成功、平台非 2xx、抛错都记一条 integration.call；
+ * 读操作不记。是不是写操作按这次传进来的定义判断（调用方刚读过最新的）。
+ */
+export async function callIntegrationAudited(
+  ctx: Context,
+  integration: Resource<IntegrationConfig>,
+  actionName: string,
+  input: Record<string, unknown>,
+  source: IntegrationCallSource,
+  o: { signal?: AbortSignal } = {},
+): Promise<IntegrationCallResult> {
+  const write = integration.data.actions?.find((a) => a.name === actionName)?.effect === "write";
+  if (!write) return callIntegration(ctx, integration, actionName, input, o);
+  let out: IntegrationCallResult;
+  try {
+    out = await callIntegration(ctx, integration, actionName, input, o);
+  } catch (e) {
+    await auditIntegrationCall(ctx, integration, actionName, input, { error: e }, source);
+    throw e;
+  }
+  await auditIntegrationCall(ctx, integration, actionName, input, { result: out }, source);
+  return out;
 }

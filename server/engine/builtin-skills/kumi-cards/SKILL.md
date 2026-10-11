@@ -72,7 +72,12 @@ metadata:
 - **日期按今天推算**：系统提示词开头写了今天的日期，日期字段的默认值从它推（「11 月上旬」= 今年或明年的 11 月，不是更早的年份）。
 - **预填**你最有把握的值（`default`），用户只改不对的地方。**预算、目标值这类关键数字不要猜着预填**，留空让用户自己填——预填的数字用户很容易不看就提交。
 - **用户已经说过的信息，作为字段默认值预填，并在说明里标「来自你的消息」**：消息里写了「预算 5 万元」，总预算字段就 `"default": 50000`、`"description": "来自你的消息"`（用用户的语言写）。关键数字也一样——这是用户给的，不是你猜的。不要让用户把说过的话再填一遍。
-- 字段 ≤ 7 个；选项 ≤ 6 个时加 `"x-kumi-widget": "choice"`（按钮组）；金额加 `"x-kumi-unit": "currency:CNY"`；多选用 `array` + `items.enum`。
+- 字段 ≤ 7 个；选项 ≤ 6 个时加 `"x-kumi-widget": "choice"`（按钮组，只用在单选上）；金额加 `"x-kumi-unit": "currency:CNY"`；多选用 `array` + `items.enum`，不加 `x-kumi-widget`。
+- **`form` 直接传对象，不要写成 JSON 字符串**：字符串里少一个 `}`、多一个 `{` 都会让这次提问失败。
+- **选项的写法**：只有值时用 `"enum": ["Meta", "Google Ads"]`；要显示名或一行说明时用 `"oneOf": [{ "const": "net", "title": "不含税", "description": "上个月 ¥1,102,000" }]`。值写在 `const`（文字），显示名写在 `title`，不要写 `value`、`label`。
+- **推荐项**：只在推荐的那一项上写 `"x-kumi-recommended": true`，其余选项不写这个键（不要写 `false`）；单选的推荐项同时写成字段的 `default`，多选的 `default` 就是推荐的那几项。
+- 一个能直接用的单选字段：`{ "type": "string", "title": "这次活动更看重什么？", "oneOf": [{ "const": "acquire", "title": "拉新", "x-kumi-recommended": true }, { "const": "convert", "title": "转化" }], "default": "acquire", "x-kumi-widget": "choice" }`。
+- 工具返回「表单不对」时，结果里写了哪个字段、第几个选项、哪个键、怎么改：照着改一次再调；同一类问题再错，结果里会直接给出按你的内容改好的 form，照抄即可。
 - `title` 写问题本身（「这次活动更看重什么？」），`description` 写为什么问（「决定预算怎么在渠道间分」）。
 - 用户跳过或没人回答时，结果里 `answered: false`：按最合理的假设继续，在最终回复末尾用「我做的假设」列出每条假设和依据。
 - 用户填的数字（预算、目标）可以当卡片出处：`{ "$ref": "<ask_user 那次的 id>#/values/budget" }`。

@@ -60,7 +60,7 @@
 每次调用：应用可用 → 已安装 → 权限已授权（授权 ∩ 当前 manifest）→ 速率（`APP_INVOKE_PER_MINUTE`，默认 120/分钟/应用/用户）→ 以当前用户身份执行 → 审计 `app.invoke`。缺权限时 `KumiError.code` 为 `permission_denied`。
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
 
-`integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调，记审计 `integration.call`。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
+`integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调；**写操作必经使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；规则 `approval ?? true`，集成作者设了 `approval: false` 的写动作与 Agent 里一样免确认，读操作不确认）：`POST /api/apps/:ref/invoke` 没带 `confirmed` 时返回 `{ confirm: { label, args, preview?, field: "input" } }`、不执行，宿主（`src/features/apps/api.ts` 的 `invokeApp`，应用页与会话里的界面共用）用 `useUiPrompts` 的 `confirmTool` 弹确认卡，允许后把改过的参数放回 `input`、带 `confirmed: true` 再发；拒绝时应用收到 `KumiError`（`code: "rejected"`）。`confirmed` 只由 Kumi 页面带，应用的 iframe 经 `kumi/invoke` 只能给 `capability` 与 `args`；工具后端（可写令牌）的调用不再确认——那次工具调用本身已在 Agent 或界面的确认卡上确认过。写操作（成功、平台非 2xx、抛错）记审计 `integration.call`（动作、状态、成败、脱敏后的参数、`via: "app"`、`app`），与 Agent 调写动作同一份格式；读操作不记。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
 
 ## 数据表
 

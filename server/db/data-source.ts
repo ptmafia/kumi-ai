@@ -64,7 +64,7 @@ let initializing: Promise<DataSource> | null = null;
  * active 在事务落定后置 false：事务体里漏出去的 fire-and-forget 回调仍会继承
  * 这个 ctx，不能让它在事务结束后还被当成"事务内"（绕过锁、用已结束的 manager）。
  */
-type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean };
+type TxCtx = { manager: EntityManager | null; holdsSqliteLock: boolean; active: boolean; isTx: boolean; after?: (() => void)[] };
 const txContext = new AsyncLocalStorage<TxCtx>();
 
 /**
@@ -391,7 +391,12 @@ export function tx<T>(
     const body = (m: EntityManager) => { ctx.manager = m; return fn(m); };
     return txContext
       .run(ctx, () => (level ? source.transaction(level, body) : source.transaction(body)))
-      .finally(() => { ctx.active = false; });
+      .finally(() => {
+        ctx.active = false;
+        for (const f of ctx.after ?? []) {
+          try { f(); } catch { /* 落定后的回调出错不影响事务结果 */ }
+        }
+      });
   };
   return needLock ? withSqliteLock(run, { label: "tx()", origin: new Error("tx() 入口调用栈") }) : run();
 }
@@ -405,6 +410,16 @@ export function tx<T>(
  */
 export function outsideTx<T>(fn: () => T): T {
   return txContext.exit(fn);
+}
+
+/**
+ * 当前事务落定（提交或回滚）之后再执行 fn；不在事务里时立即执行。用于必须读到提交后数据的后台动作
+ * （例如重载工作区密钥的脱敏清单：在事务体里就开始重载，pg/mysql 会读到提交前的旧值）。fn 同步调用、不 await。
+ */
+export function afterTx(fn: () => void): void {
+  const c = liveCtx();
+  if (c?.isTx) (c.after ??= []).push(fn);
+  else fn();
 }
 
 // 三方言的驱动错误形状不同，且 TypeORM 的 QueryFailedError 会把原始驱动错误包在

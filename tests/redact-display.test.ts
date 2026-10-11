@@ -531,6 +531,23 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
   }
 });
 
+test("在事务体里失效：重载等事务落定之后才读，提交的新密钥立即被遮（pg/mysql 不读到提交前的旧值）", async () => {
+  const { workspaceRedactor, invalidateWorkspaceSecrets } = await import("../server/redact.ts");
+  const { encrypt } = await import("../server/store.ts");
+  const { setAssetSecret } = await import("./helpers/db.ts");
+  const { tx } = await import("../server/db/data-source.ts");
+  const mcp = await resource("mcp", "Redact Tx MCP", { url: remote + "/mcp", transport: "streamable-http", description: "tx", headers: {}, tools: [], enabledTools: [], approval: false, status: "unverified" });
+  const hide = await workspaceRedactor(workspace);
+  assert.equal(hide("tx-committed-secret-GGGG"), "tx-committed-secret-GGGG");
+  await tx(async () => {
+    await setAssetSecret(mcp.id, encrypt("tx-committed-secret-GGGG"));
+    invalidateWorkspaceSecrets(workspace);
+    // 事务还没提交时给后台重载足够时间：修之前它会在这里读到旧清单并清掉 stale
+    await new Promise((r) => setTimeout(r, 100));
+  });
+  assert.equal((await workspaceRedactor(workspace))("tx-committed-secret-GGGG"), REDACTED);
+});
+
 test("流式输出到密钥中间时插话（queue_update）：缓冲不被冲掉，text_delta 不拼出密钥", async () => {
   const { provider } = await setupAgents();
   const tool = await resource(

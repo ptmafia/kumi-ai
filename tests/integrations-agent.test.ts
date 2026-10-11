@@ -9,7 +9,7 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, findRows } from "./helpers/db.ts";
 
 await setupTestDb("integrations-agent");
 await import("../server/assets/hooks");
@@ -400,4 +400,47 @@ test("被 Agent 绑定的集成不能删；解除绑定后能删", async () => {
   const r = await call(OWNER, `/resources/${agent.id}`, "PUT", { kind: "agent", name: cur.body.name, data: { ...cur.body.data, integrationIds: [] } });
   assert.equal(r.status, 200);
   assert.equal((await call(OWNER, `/resources/${integ.id}`, "DELETE")).status, 200);
+});
+
+test("审计：Agent 调写动作记 integration.call（谁、哪个集成、哪个动作、结果、来源 Agent / 会话，参数经工作空间脱敏器）；读动作不记，与应用一致", async () => {
+  const integ = await makeIntegration({ credentialScope: "workspace" }, "审计平台", { token: "ws-audit-secret-token-abc" });
+  const agent = await makeAgent(ALICE, [integ.id]);
+  const tc = await runTc(alice, agent.id);
+  const tools = await compileTools(tc);
+  const audits = async () => (await findRows("audit", { workspaceId: ws, target: integ.id })).filter((a: any) => a.action === "integration.call");
+
+  await run(tools.find((t) => t.name === nameOf(integ.id, "get_item"))!, tc, { id: "1" });
+  assert.equal((await audits()).length, 0, "读动作不记");
+
+  await run(tools.find((t) => t.name === nameOf(integ.id, "create_item"))!, tc, { title: "带上 ws-audit-secret-token-abc 与 Bearer abcdefghij0123456789xyz" });
+  const rows = await audits();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].userId, "u_ia_alice");
+  const d = JSON.parse(rows[0].detail);
+  assert.equal(d.action, "create_item");
+  assert.equal(d.status, 200);
+  assert.equal(d.ok, true);
+  assert.equal(d.via, "agent");
+  assert.equal(d.agentId, agent.id);
+  assert.equal(d.sessionId, tc.sessionId);
+  assert.match(d.input.title, /^带上 \[已隐藏\] 与 Bearer \[已隐藏\]$/);
+  assert.doesNotMatch(rows[0].detail, /ws-audit-secret-token-abc|abcdefghij0123456789xyz/);
+
+  // 免确认的写动作（approval:false）同样记
+  await run(tools.find((t) => t.name === nameOf(integ.id, "archive_item"))!, tc, {});
+  assert.equal((await audits()).length, 2);
+});
+
+test("审计：Agent 调写动作失败（没连接）也记一条 ok:false", async () => {
+  const integ = await makeIntegration({}, "没连的平台");
+  const agent = await makeAgent(BOB, [integ.id]);
+  const tc = await runTc(bob, agent.id);
+  const tool = (await compileTools(tc)).find((t) => t.name === nameOf(integ.id, "create_item"))!;
+  await assert.rejects(run(tool, tc, { title: "x" }), (e: any) => e.code === "integration_not_connected");
+  const rows = (await findRows("audit", { workspaceId: ws, target: integ.id })).filter((a: any) => a.action === "integration.call");
+  assert.equal(rows.length, 1);
+  const d = JSON.parse(rows[0].detail);
+  assert.equal(d.ok, false);
+  assert.equal(d.code, "integration_not_connected");
+  assert.equal(d.via, "agent");
 });

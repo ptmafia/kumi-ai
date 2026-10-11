@@ -7,12 +7,14 @@
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Users, Workspaces } from "../../db/entities.ts";
-import { addResource, audit, fail, requireRun, resource, resources, validateResource, type Context } from "../../store";
+import { addResource, ApiError, audit, fail, requireRun, resource, resources, validateResource, type Context } from "../../store";
 import { readAssetFile, storeAssetBytes } from "../assets";
 import { dataDelete, dataGet, dataList, dataSet, APP_DATA_KEY_MAX } from "./app-data";
 import { effectiveScopes, getInstall, loadApp, type AppInstallState, type AppRef, type LoadedApp } from "./installs";
 import { scopeLabel } from "./manifest";
-import { callIntegration } from "../../integrations/engine";
+import { callIntegrationAudited } from "../../integrations/engine";
+import { integrationPreview } from "../cards/preview";
+import type { PreviewView } from "../../../shared/cards/types.ts";
 import { ACTION_NAME, INTEGRATION_SLUG } from "../../integrations/schema";
 import type { ArtifactConfig, IntegrationConfig, Resource } from "../../../shared/types";
 import { interpolate, msg, type Params } from "../../../shared/i18n/index.ts";
@@ -24,6 +26,12 @@ export type InvokeContext = {
   signal?: AbortSignal;
   /** 经只读令牌（只读工具）调用：处理函数里按最新数据再判断一次是不是写操作时用 */
   readOnly?: boolean;
+  /**
+   * 这次调用已经由使用者确认过：应用页 / 会话里的宿主在 Kumi 的确认卡上点了「允许执行」后带 confirmed 再发；
+   * 工具后端（可写令牌）的调用算已确认——那次工具调用本身已在 Agent 的确认卡或界面的确认卡上确认过。
+   * 需要确认的能力（integrations.call 的写动作）没确认时抛 confirmation_required，不执行。
+   */
+  confirmed?: boolean;
 };
 export type Capability<A = any> = {
   name: string;
@@ -79,6 +87,8 @@ export async function invokeCapability(
   signal?: AbortSignal,
   /** 经应用令牌调用时：令牌签发时的权限与是否只读 */
   token?: { scopes: string[]; readOnly: boolean },
+  /** confirmed：使用者已在 Kumi 的确认卡上允许（只由 Kumi 页面在用户点了「允许执行」后带上；应用的 iframe 碰不到这个接口） */
+  opts: { confirmed?: boolean } = {},
 ): Promise<unknown> {
   const cap = registry.get(name);
   if (!cap) fail(400, "未知能力 {name}", { name });
@@ -104,15 +114,25 @@ export async function invokeCapability(
   if (scope && (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))))
     await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) }, "permission_denied");
   try {
-    const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly }, parsed.data, emit);
+    const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly, confirmed: !!token || opts.confirmed === true }, parsed.data, emit);
     // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记
     if (await isWrite()) await audit(ctx, "app.invoke", ref, { capability: name, ok: true });
     return value;
   } catch (e) {
-    await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
+    // 要使用者确认不是失败：不记审计，由宿主弹确认卡
+    if (!isConfirmationRequired(e)) await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: String((e as Error)?.message ?? e).slice(0, 200) });
     throw e;
   }
 }
+
+/** 需要使用者确认时宿主拿到的请求：确认卡的标题、展示（可改）的参数、预览；field 是确认后的参数放回 args 的哪个字段（没有就整体替换） */
+export type CapabilityConfirm = { label: string; args: Record<string, unknown>; preview?: PreviewView; field?: string };
+/** 需要确认：409 + code confirmation_required + details.confirm；HTTP 层把它换成 200 { confirm }（不是错误，与界面 tools/call 的 status: "confirm" 同一流程） */
+export function confirmationRequired(confirm: CapabilityConfirm): never {
+  fail(409, "这个操作需要你确认后才会执行", undefined, { code: "confirmation_required", details: { confirm } });
+}
+export const isConfirmationRequired = (e: unknown): e is ApiError & { details: { confirm: CapabilityConfirm } } =>
+  e instanceof ApiError && e.code === "confirmation_required" && !!(e.details as { confirm?: unknown } | undefined)?.confirm;
 
 export type { LoadedApp };
 
@@ -250,6 +270,10 @@ registerCapability({
 // ---- 系统集成（docs/superpowers/specs/2026-10-07-integrations-design.md §5）----
 // 权限 integrations.call:<集成标识>；集成按标识在本空间找、使用者要看得到；以使用者的 Context 调用引擎，
 // 所以用的是使用者自己的凭据（credentialScope=user 时没连接就 409 + code integration_not_connected，应用据此提示去连接）。
+// 写动作的确认与 Agent 调集成动作同一规则（approval ?? true：集成作者显式 approval: false 的写动作两边都免确认）；
+// 读动作在应用里一律不确认，保持原样（Agent 里读动作设了 approval: true 才确认）。
+// 没确认时抛 confirmation_required（带确认卡标题、动作参数、与 Agent 确认卡同一套预览），宿主弹 Kumi 的确认卡，
+// 使用者允许（可改预览里可编辑的字段）后带 confirmed 再发才执行。写动作记审计 integration.call（脱敏后的参数、来源应用），读动作不记。
 
 /** 按标识找使用者看得到的集成（标识在工作空间内唯一）；找不到 / 看不到 404 */
 async function integrationBySlug(ctx: Context, slug: string): Promise<Resource<IntegrationConfig>> {
@@ -282,10 +306,13 @@ registerCapability({
     if (c.readOnly && write) fail(403, "只读工具不能调用有副作用的能力（在 kumi-app.json 里把这个工具的 effect 改成 write）");
     // 写操作要求使用者不是查看者（与其他写类能力一致）：查看者不能借应用改外部数据；成员可以使用应用
     if (write) requireRun(c.ctx);
-    const out = await callIntegration(c.ctx, integration, a.action, a.input ?? {}, { signal: c.signal });
-    // 写操作记一条 integration.call（只有动作、状态与应用，不含输入输出正文）；读操作不记，免得淹没审计表
-    if (write) await audit(c.ctx, "integration.call", integration.id, { action: a.action, status: out.status, app: c.app.ref });
-    return out;
+    const action = integration.data.actions?.find((x) => x.name === a.action);
+    if (write && action && (action.approval ?? true) && !c.confirmed) {
+      const input = a.input ?? {};
+      const preview = await integrationPreview(c.ctx, integration.id, a.action, input).catch(() => undefined);
+      confirmationRequired({ label: `${c.app.name} · ${integration.name} · ${action.title || action.name}`, args: input, ...(preview ? { preview } : {}), field: "input" });
+    }
+    return callIntegrationAudited(c.ctx, integration, a.action, a.input ?? {}, { via: "app", app: c.app.ref }, { signal: c.signal });
   },
 });
 

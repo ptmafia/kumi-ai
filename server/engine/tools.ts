@@ -103,7 +103,7 @@ import {
 import { registerRun, runContext, runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
 import { msg } from "../../shared/i18n/index.ts";
-import { callIntegration } from "../integrations/engine";
+import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
@@ -1591,9 +1591,15 @@ export async function compileTools(
 
           let out: Awaited<ReturnType<typeof callIntegration>>;
           try {
-            out = await callIntegration(toolContext.ctx, latest, action.name, params && typeof params === "object" ? (params as Record<string, unknown>) : {}, {
-              signal: context.abortSignal,
-            });
+            // 写动作记审计 integration.call（运行者、集成、动作、结果、Agent 与会话、脱敏后的参数），与应用里的调用同一份格式；读动作不记
+            out = await callIntegrationAudited(
+              toolContext.ctx,
+              latest,
+              action.name,
+              params && typeof params === "object" ? (params as Record<string, unknown>) : {},
+              { via: "agent", agentId: toolContext.agentId, sessionId: toolContext.sessionId, ...(toolContext.runId ? { runId: toolContext.runId } : {}) },
+              { signal: context.abortSignal },
+            );
           } catch (e) {
             // 没连接 / 授权失效：换成告诉模型下一步怎么做的说明（code 不变，仍是 integration_not_connected）
             if (e instanceof ApiError && e.code === "integration_not_connected") {
@@ -2344,9 +2350,15 @@ export async function compileTools(
           fail(404, "系统集成「{name}」没有动作「{action}」，现有动作：{list}", { name: r.name, action: params.action, list: r.data.actions.map((a) => a.name).join(", ") || "—" });
         let out: Awaited<ReturnType<typeof callIntegration>>;
         try {
-          out = await callIntegration(ctx, r, params.action, params.input && typeof params.input === "object" ? (params.input as Record<string, unknown>) : {}, {
-            signal: context.abortSignal,
-          });
+          // 试调用写动作同样记审计 integration.call（与集成动作工具同一份格式）；读动作不记
+          out = await callIntegrationAudited(
+            ctx,
+            r,
+            params.action,
+            params.input && typeof params.input === "object" ? (params.input as Record<string, unknown>) : {},
+            { via: "agent", agentId: toolContext.agentId, sessionId: toolContext.sessionId, ...(toolContext.runId ? { runId: toolContext.runId } : {}) },
+            { signal: context.abortSignal },
+          );
         } catch (e) {
           // 没连接 / 授权失效不是错误：告诉模型请用户去连接
           if (e instanceof ApiError && e.code === "integration_not_connected") {

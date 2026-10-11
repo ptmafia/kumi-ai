@@ -222,6 +222,8 @@ Agent（或构建助手）调 `propose_ontology_changes` / `save_ontology`，加
 > - 应用里的 `kumi.integrations.call` 调写动作**不经确认、不出预览**，直接执行（`server/engine/apps/capabilities.ts:277–288`）。
 >
 > 本期的本体动作不受影响：Agent、应用、自动规则三条路都必经确认、都写审计。建议另开一个小任务补上这两处（见待决问题 Q11）。
+>
+> **已补上**（分支 `fix/integration-write-guard`）：应用调写动作走与 `tools/call` 同一张确认卡（`/apps/:ref/invoke` 先返回 `{ confirm }`）；Agent 与应用调写动作都记 `integration.call`（参数已脱敏），见 [APPS.md](../../APPS.md)、[API.md](../../API.md)「系统集成 · 确认与审计」。
 
 ### 3.2 前置规则（句子）
 

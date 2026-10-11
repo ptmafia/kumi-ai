@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import type { TableColumn, TableRow } from "../../../../shared/cards/types";
 import { cardItems } from "../../../../shared/card-action";
 import { emptyColumnKeys } from "../../../../shared/cards/resolve";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
-const MIN_COL = 112;
+const MIN_COL = 100;
 const MAX_COLS = 6;
 const PAGE = 20;
 const NUMERIC = new Set(["number", "currency", "percent"]);
@@ -24,12 +24,26 @@ export function shownColumns(columns: TableColumn[], rows: TableRow[]): TableCol
   return empty.size && empty.size < columns.length ? columns.filter((c) => !empty.has(c.key)) : columns;
 }
 
-/** 放得下几列：按宽度、最多 6 列；按 priority（默认列顺序）挑，其余收进每行的「更多」 */
+/**
+ * 放得下几列：按宽度、最多 6 列，其余收进每行的「更多」。挑列的顺序：priority（模型给用户问到的指标标 1）→ 第一列（行的名字）→
+ * 数字列（数字是卡片要回答的东西，真实模型走查 8：单次互动成本、粉丝数、报价被文字列挤进「更多」）→ 其余按列顺序。显示时仍按原来的列顺序。
+ */
 export function visibleColumns(columns: TableColumn[], width: number, selectable: boolean): { shown: TableColumn[]; hidden: TableColumn[] } {
   const room = Math.max(1, Math.min(MAX_COLS, Math.floor((width - (selectable ? 36 : 0) - 32) / MIN_COL)));
-  const ranked = columns.map((c, i) => ({ c, i })).sort((a, b) => (a.c.priority ?? 2) - (b.c.priority ?? 2) || a.i - b.i);
+  const bucket = (c: TableColumn, i: number) => (i === 0 ? 0 : NUMERIC.has(c.type) ? 1 : 2);
+  const ranked = columns.map((c, i) => ({ c, i })).sort((a, b) => (a.c.priority ?? 2) - (b.c.priority ?? 2) || bucket(a.c, a.i) - bucket(b.c, b.i) || a.i - b.i);
   const keep = new Set(ranked.slice(0, room).map((x) => x.c.key));
   return { shown: columns.filter((c) => keep.has(c.key)), hidden: columns.filter((c) => !keep.has(c.key)) };
+}
+
+/** 没找到出处的格子：数字照常显示，旁边标一个提示（只标这几个格子，整张卡片照常显示来源） */
+function Unverified() {
+  return (
+    <span data-unverified title={t("这个数字没有找到出处")} className="mr-1 inline-flex align-middle text-warn-fg">
+      <AlertTriangle aria-hidden className="size-3" />
+      <span className="sr-only">{t("这个数字没有找到出处")}</span>
+    </span>
+  );
 }
 
 function Cell({ v, col }: { v: TableRow[string]; col: TableColumn }) {
@@ -44,7 +58,8 @@ function Cell({ v, col }: { v: TableRow[string]; col: TableColumn }) {
 }
 
 /** 表格：排序、文字筛选、行选择（none / single / multi）；列放不下时低优先级的收进「更多」；超过 20 行先显示 20 行。 */
-export function TableBody({ card, state, setState, readOnly, columnsOverride }: BodyProps<"table"> & { columnsOverride?: TableColumn[] }) {
+export function TableBody({ card, state, setState, readOnly, columnsOverride, unverified }: BodyProps<"table"> & { columnsOverride?: TableColumn[] }) {
+  const bad = (i: number, key: string) => !!unverified?.has(`data/rows/${i}/${key}`);
   const rows = card.data.rows;
   const columns = useMemo(() => shownColumns(columnsOverride ?? card.data.columns, rows), [columnsOverride, card.data.columns, rows]);
   const select = readOnly ? "none" : (card.data.select ?? "none");
@@ -128,6 +143,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride }: 
                   )}
                   {shown.map((c) => (
                     <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right tabular-nums")}>
+                      {bad(i, c.key) && <Unverified />}
                       <Cell v={rows[i][c.key]} col={c} />
                     </td>
                   ))}
@@ -148,6 +164,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride }: 
                           <div key={c.key} className="contents">
                             <dt className="break-words text-ink-3">{c.label}</dt>
                             <dd className="m-0 break-words text-ink">
+                              {bad(i, c.key) && <Unverified />}
                               <Cell v={rows[i][c.key]} col={c} />
                             </dd>
                           </div>

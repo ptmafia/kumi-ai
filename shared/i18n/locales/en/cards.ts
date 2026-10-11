@@ -173,5 +173,8 @@ const dict: Record<string, string> = {
   "{metric} 含多个币种（{currencies}），按币种分别计算，没有合计": "{metric} includes several currencies ({currencies}); each is computed separately with no combined total",
   "（先按推荐，之后再看）": " (recommendation for now, review later)",
   "全部按推荐": "Use all recommendations",
+  // 表格只标没找到出处的格子（走查 8）
+  "有 {n} 个数字没有找到出处，已在格子上标出": "{n} numbers have no source and are marked in the table",
+  "这个数字没有找到出处": "This number has no source",
 };
 export default dict;

@@ -98,6 +98,34 @@ test("表格：放不下的列按 priority 收进「更多」，1280 宽下最�
   assert.equal(visibleColumns(cols, 320, true).shown.length, 2);
 });
 
+test("表格：1280 宽时数字列不被文字列挤进「更多」（真实模型走查 8：单次互动成本、粉丝数、报价被收起来）", () => {
+  const cols = [
+    { key: "name", label: "达人", type: "text" as const },
+    { key: "platform", label: "平台", type: "text" as const },
+    { key: "tier", label: "级别", type: "text" as const },
+    { key: "note", label: "备注", type: "text" as const },
+    { key: "date", label: "合作日期", type: "date" as const },
+    { key: "cpe", label: "单次互动成本", type: "currency" as const },
+    { key: "fans", label: "粉丝数", type: "number" as const },
+    { key: "price", label: "报价", type: "currency" as const },
+  ];
+  // 1280 宽视口下卡片正文约 650px
+  const v = visibleColumns(cols, 650, false);
+  for (const k of ["name", "cpe", "fans", "price"]) assert.ok(v.shown.some((c) => c.key === k), `${k} 应该显示：${v.shown.map((c) => c.key)}`);
+  assert.ok(v.hidden.every((c) => c.type === "text" || c.type === "date"));
+  // 显示顺序仍按原来的列顺序
+  assert.deepEqual(v.shown.map((c) => c.key), cols.filter((c) => v.shown.includes(c)).map((c) => c.key));
+});
+
+test("表格：只有几个格子没找到出处时只标那几个格子，来源照常显示", () => {
+  const d = details({ type: "table", title: "按平台", data: { columns: [{ key: "p", label: "平台", type: "text" }, { key: "cost", label: "费用", type: "currency" }], rows: [{ p: "小红书", cost: 100 }, { p: "抖音", cost: 200 }] } });
+  const html = render({ ...d, card: { ...d.card, sources: [{ stepId: "s1", label: "合作费用" }] }, verification: { status: "degraded", checked: 2, unverified: ["data/rows/1/cost"], invalidSources: [] } });
+  assert.ok(!html.includes("这些数字没有找到出处，只按文字显示"), "表格不再整张标降级");
+  assert.match(html, /有 1 个数字没有找到出处/);
+  assert.equal((html.match(/data-unverified/g) ?? []).length, 1, "只标出没找到出处的那个格子");
+  assert.match(html, /合作费用/, "来源照常显示");
+});
+
 test("图表刻度与柱子路径", () => {
   assert.deepEqual(niceTicks(0, 12000, 4), [0, 5000, 10000, 15000]);
   assert.deepEqual(niceTicks(-5, 5, 4), [-5, -2.5, 0, 2.5, 5]);

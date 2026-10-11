@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "../store.ts";
 import { billingStatus } from "./limits.ts";
 import { handlePaymentApi } from "./payment-routes.ts";
+import { handleAdminBillingApi } from "./admin.ts";
+import { handleUsageApi } from "./usage.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -17,6 +19,10 @@ export async function handleBillingApi(req: IncomingMessage, res: ServerResponse
   }
   // B5：订阅与支付（结账、改套餐、席位、付款通知书、确认到账……），见 payment-routes.ts
   if (await handlePaymentApi(req, res, ctx, parts, method, url, h)) return true;
+  // B9：平台管理「订阅」（工作空间列表与详情、改订阅、发放 / 扣回积分、恢复 Kumi 模型、作废账单、发票、价目），见 admin.ts
+  if (await handleAdminBillingApi(req, res, ctx, parts, method, url, h)) return true;
+  // B8：用量（GET /api/usage、/api/usage/export.csv），见 usage.ts
+  if (await handleUsageApi(req, res, ctx, parts, method, url, h)) return true;
   return false;
 }
 

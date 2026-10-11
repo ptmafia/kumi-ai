@@ -1,0 +1,331 @@
+// 「用量」（计划 B8；设计 7.2）：按来源 / 成员 / Agent / 模型汇总 usage_events，导出明细 CSV。
+//
+// 谁看什么：所有者、编辑者看整个工作空间；成员、查看者只看自己（强制 userId = 自己），也不能按成员分组。
+// 时间范围：本周期（积分周期，与余额一致）/ 上周期 / 近 30 天；按 (workspaceId, at) 索引查，[from, to) 左闭右开。
+// 积分一律毫积分整数（行与合计都是精确值，四种分组的合计相等）；界面显示时向上取整到 1 积分。
+// 特殊行：自带 API Key 的调用合成一行「自带 API Key（不扣积分）」（byok），平台托管沙箱合成一行「执行服务（分钟）」——四种分组都一样。
+// 分组很多时（40+ 个 Agent、很多成员）：按积分从高到低排、tokens 次之，界面里表格内部滚动、表头吸顶；超过 MAX_ROWS 行时尾部合成
+// 「其余 N 项」一行（保护，正常用不到）。
+// 预计用完（runOutAt）：工作空间的积分池按近 7 天的日均速度（工作空间不满 7 天按实际天数，至少 1 天）估算；
+// 不限额、没在用、或够用到周期结束时为 null；已经用完时等于 now。
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { managedModel } from "../../shared/billing/models.ts";
+import { CREDIT_MILLI, type UsageReport, type UsageRow, type UsageSource } from "../../shared/billing/types.ts";
+import { repo } from "../db/data-source.ts";
+import { Assets, Memberships, UsageEvents, Users, Workspaces } from "../db/entities.ts";
+import { fail, type Context } from "../store.ts";
+import { csvCell, auditTimeFormatter } from "../audit-view.ts";
+import { billingNow } from "./clock.ts";
+import { addMonths, ensurePeriod, periodAt, UNLIMITED_MILLI } from "./credits.ts";
+import { subscriptionOf } from "./subscriptions.ts";
+import { In } from "typeorm";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { requestLocale } from "../locale.ts";
+
+export type UsageRange = "period" | "last_period" | "30d";
+export type UsageBy = UsageReport["by"];
+export const USAGE_RANGES: readonly UsageRange[] = ["period", "last_period", "30d"];
+export const USAGE_BY: readonly UsageBy[] = ["source", "member", "agent", "model"];
+
+/** GET /api/usage 的返回：UsageReport + 看的范围 + 工作空间本周期的积分池（毫积分；用于进度条） */
+export type UsageResponse = UsageReport & {
+  /** workspace = 整个工作空间（所有者、编辑者）；self = 只有自己（成员、查看者） */
+  scope: "workspace" | "self";
+  balance: { used: number; total: number; unlimited: boolean; periodStart: number; periodEnd: number };
+};
+
+/** 导出明细的上限（行）：超出时最后一行写明已截断 */
+export const USAGE_EXPORT_MAX = 100_000;
+/** 分组行上限：超出的尾部合成「其余 N 项」 */
+export const MAX_ROWS = 200;
+const DAY_MS = 86_400_000;
+const CSV_BATCH = 2000;
+
+export const BYOK_KEY = "byok";
+export const SANDBOX_KEY = "sandbox";
+export const REST_KEY = "rest";
+
+const SOURCE_LABEL: Record<UsageSource | "rule", string> = {
+  conversation: msg("usage::会话"),
+  app: msg("usage::应用"),
+  api: msg("usage::API Key"),
+  eval: msg("usage::评估"),
+  builder: msg("usage::构建助手"),
+  draft: msg("usage::Agent 起草"),
+  title: msg("usage::会话标题"),
+  sandbox: msg("执行服务（分钟）"),
+  rule: msg("usage::自动规则"),
+};
+const BYOK_LABEL = msg("自带 API Key（不扣积分）");
+const SANDBOX_LABEL = msg("执行服务（分钟）");
+const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");
+const GONE_MEMBER_LABEL = msg("usage::已移出的成员");
+const GONE_MEMBER_NAMED = msg("usage::{name}（已移出）");
+const GONE_AGENT_LABEL = msg("usage::已删除的 Agent");
+const REST_LABEL = msg("usage::其余 {n} 项");
+
+/** 成员、查看者只看自己 */
+export const usageSelfOnly = (ctx: Context): boolean => ctx.role === "member" || ctx.role === "viewer";
+
+/** 时间范围 → [from, to)。本周期 / 上周期按积分周期（ensurePeriod 与余额同一个周期）切 */
+export async function usageRange(workspaceId: string, range: UsageRange, at: number = billingNow()): Promise<{ from: number; to: number }> {
+  if (range === "30d") return { from: at - 30 * DAY_MS, to: at };
+  const b = await ensurePeriod(workspaceId, at);
+  const start = Number(b.periodStart);
+  const end = Number(b.periodEnd);
+  if (range === "period") return { from: start, to: end };
+  const anchor = Number((await subscriptionOf(workspaceId)).periodStart) || 0;
+  // 周期按订阅开始日每月同日切（31 日在小月取月末）：能按 anchor 算就按 anchor 算，否则往前推一个月
+  const prev = anchor && start - 1 >= anchor ? periodAt(anchor, start - 1) : { start: addMonths(start, -1), end: start };
+  return { from: prev.start, to: start };
+}
+
+type Agg = { credits: number; input: number; output: number; cacheRead: number; minutes: number };
+const zero = (): Agg => ({ credits: 0, input: 0, output: 0, cacheRead: 0, minutes: 0 });
+const n = (v: unknown) => Number(v) || 0;
+
+const GROUP_COL: Record<UsageBy, string> = { source: "e.source", member: "e.userId", agent: "e.agentId", model: "e.model" };
+
+/** 名字：成员（工作空间里的 + 已移出但用过的）、Agent（含已删除）、模型（Kumi 模型用目录里的名字） */
+async function labelsFor(workspaceId: string, by: UsageBy, keys: string[], locale: Locale): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!keys.length) return out;
+  if (by === "source") for (const k of keys) out.set(k, translate(locale, SOURCE_LABEL[k as UsageSource] ?? k));
+  if (by === "model") for (const k of keys) out.set(k, managedModel(k)?.label ?? k);
+  if (by === "member") {
+    const ids = keys.filter(Boolean);
+    const users = ids.length ? await repo(Users).find({ where: { id: In(ids) }, select: { id: true, name: true, email: true } }) : [];
+    const inWs = new Set((ids.length ? await repo(Memberships).find({ where: { workspaceId, userId: In(ids) }, select: { userId: true } }) : []).map((m) => m.userId));
+    for (const u of users) out.set(u.id, inWs.has(u.id) ? u.name || u.email : translate(locale, GONE_MEMBER_NAMED, { name: u.name || u.email }));
+    for (const k of keys) if (!out.has(k)) out.set(k, translate(locale, GONE_MEMBER_LABEL));
+  }
+  if (by === "agent") {
+    const ids = keys.filter(Boolean);
+    const agents = ids.length ? await repo(Assets).find({ where: { workspaceId, id: In(ids) }, select: { id: true, name: true } }) : [];
+    for (const a of agents) out.set(a.id, a.name);
+    for (const k of keys) if (!out.has(k)) out.set(k, translate(locale, k ? GONE_AGENT_LABEL : NO_AGENT_LABEL));
+  }
+  return out;
+}
+
+/** 近 7 天的速度估算积分池什么时候用完（见文件头） */
+export async function estimateRunOut(workspaceId: string, at: number = billingNow()): Promise<number | null> {
+  const b = await ensurePeriod(workspaceId, at);
+  if (Number(b.overdraftLimit) >= UNLIMITED_MILLI) return null;
+  const left = Number(b.included) + Number(b.purchased);
+  if (left <= 0) return at;
+  const ws = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, createdAt: true } });
+  const age = ws ? at - Number(ws.createdAt) : 7 * DAY_MS;
+  const window = Math.max(DAY_MS, Math.min(7 * DAY_MS, age));
+  const raw = await repo(UsageEvents)
+    .createQueryBuilder("e")
+    .select("COALESCE(SUM(e.credits), 0)", "used")
+    .where("e.workspaceId = :ws AND e.at >= :from AND e.at < :to", { ws: workspaceId, from: at - window, to: at })
+    .getRawOne<{ used: string | number }>();
+  const used = n(raw?.used);
+  if (used <= 0) return null;
+  // 整数运算：剩余 ÷ 速度 = 剩余 × 窗口 ÷ 用量
+  const t = at + Number((BigInt(Math.round(left)) * BigInt(window)) / BigInt(Math.round(used)));
+  return t >= Number(b.periodEnd) ? null : t;
+}
+
+/** GET /api/usage */
+export async function usageReport(ctx: Context, o: { range: UsageRange; by: UsageBy; locale: Locale; now?: number }): Promise<UsageResponse> {
+  const self = usageSelfOnly(ctx);
+  if (self && o.by === "member") fail(403, "成员和查看者只能看自己的用量，不能按成员查看");
+  const at = o.now ?? billingNow();
+  const range = await usageRange(ctx.workspaceId, o.range, at);
+  const col = GROUP_COL[o.by];
+  const qb = repo(UsageEvents)
+    .createQueryBuilder("e")
+    .select("e.kind", "kind")
+    .addSelect("e.managed", "managed")
+    .addSelect(col, "k")
+    .addSelect("COALESCE(SUM(e.credits), 0)", "credits")
+    .addSelect("COALESCE(SUM(e.inputTokens), 0)", "input")
+    .addSelect("COALESCE(SUM(e.cacheWriteTokens), 0)", "cachewrite")
+    .addSelect("COALESCE(SUM(e.cacheReadTokens), 0)", "cacheread")
+    .addSelect("COALESCE(SUM(e.outputTokens), 0)", "output")
+    .addSelect("COALESCE(SUM(e.minutes), 0)", "minutes")
+    .where("e.workspaceId = :ws AND e.at >= :from AND e.at < :to", { ws: ctx.workspaceId, from: range.from, to: range.to });
+  if (self) qb.andWhere("e.userId = :uid", { uid: ctx.userId });
+  const raws = await qb.groupBy("e.kind").addGroupBy("e.managed").addGroupBy(col).getRawMany<Record<string, unknown>>();
+
+  const groups = new Map<string, Agg>();
+  for (const r of raws) {
+    const key = r.kind === "sandbox" ? SANDBOX_KEY : n(r.managed) ? `k:${r.k ?? ""}` : BYOK_KEY;
+    const g = groups.get(key) ?? zero();
+    g.credits += n(r.credits);
+    // inputTokens 不含缓存命中；缓存写入按输入算进来（都是这次新送进模型的输入）
+    g.input += n(r.input) + n(r.cachewrite);
+    g.cacheRead += n(r.cacheread);
+    g.output += n(r.output);
+    g.minutes += n(r.minutes);
+    groups.set(key, g);
+  }
+  const keys = [...groups.keys()].filter((k) => k.startsWith("k:")).map((k) => k.slice(2));
+  const labels = await labelsFor(ctx.workspaceId, o.by, keys, o.locale);
+  const row = (key: string, label: string, g: Agg, byok = false): UsageRow => ({ key, label, credits: g.credits, inputTokens: g.input, outputTokens: g.output, cacheReadTokens: g.cacheRead, minutes: g.minutes, byok });
+  const tokensOf = (r: UsageRow) => r.inputTokens + r.cacheReadTokens + r.outputTokens;
+  let rows: UsageRow[] = [];
+  for (const [key, g] of groups) {
+    if (key === BYOK_KEY) continue;
+    if (key === SANDBOX_KEY) rows.push(row(SANDBOX_KEY, translate(o.locale, SANDBOX_LABEL), g));
+    else rows.push(row(key.slice(2), labels.get(key.slice(2)) ?? key.slice(2), g));
+  }
+  rows.sort((a, b) => b.credits - a.credits || tokensOf(b) - tokensOf(a) || b.minutes - a.minutes || a.label.localeCompare(b.label));
+  if (rows.length > MAX_ROWS) {
+    const rest = rows.slice(MAX_ROWS - 1);
+    const sum = rest.reduce((s, r) => ({ credits: s.credits + r.credits, input: s.input + r.inputTokens, output: s.output + r.outputTokens, cacheRead: s.cacheRead + r.cacheReadTokens, minutes: s.minutes + r.minutes }), zero());
+    rows = [...rows.slice(0, MAX_ROWS - 1), row(REST_KEY, translate(o.locale, REST_LABEL, { n: rest.length }), sum)];
+  }
+  // 自带 Key 一行放最后（不扣积分）
+  const byok = groups.get(BYOK_KEY);
+  if (byok) rows.push(row(BYOK_KEY, translate(o.locale, BYOK_LABEL), byok, true));
+
+  const b = await ensurePeriod(ctx.workspaceId, at);
+  const used = Number(b.usedThisPeriod);
+  return {
+    range,
+    by: o.by,
+    total: rows.reduce((s, r) => s + r.credits, 0),
+    rows,
+    runOutAt: await estimateRunOut(ctx.workspaceId, at),
+    scope: self ? "self" : "workspace",
+    balance: {
+      used,
+      total: used + Number(b.included) + Number(b.purchased),
+      unlimited: Number(b.overdraftLimit) >= UNLIMITED_MILLI,
+      periodStart: Number(b.periodStart),
+      periodEnd: Number(b.periodEnd),
+    },
+  };
+}
+
+/** 毫积分 → 「12.345」（整数运算，不经浮点） */
+export function milliText(milli: number): string {
+  const m = Math.round(milli);
+  const sign = m < 0 ? "-" : "";
+  const a = Math.abs(m);
+  return `${sign}${Math.floor(a / CREDIT_MILLI)}.${String(a % CREDIT_MILLI).padStart(3, "0")}`;
+}
+
+/**
+ * GET /api/usage/export.csv：明细（一行一次模型请求 / 一段沙箱分钟），按时间从新到旧，UTF-8 带 BOM，逐批写出。
+ * 最多 USAGE_EXPORT_MAX 行，超出时最后一行写明「已达到导出上限，请缩小时间范围」。成员、查看者只导出自己的。
+ */
+export async function* usageCsv(ctx: Context, o: { range: UsageRange; locale: Locale; tz: string | null; now?: number; max?: number }): AsyncGenerator<string> {
+  const self = usageSelfOnly(ctx);
+  const max = o.max ?? USAGE_EXPORT_MAX;
+  const at = o.now ?? billingNow();
+  const range = await usageRange(ctx.workspaceId, o.range, at);
+  const time = auditTimeFormatter(o.tz);
+  const header = [
+    translate(o.locale, "时间"),
+    translate(o.locale, "usage::成员"),
+    translate(o.locale, "usage::来源"),
+    translate(o.locale, "Agent"),
+    translate(o.locale, "usage::模型"),
+    translate(o.locale, "自带 API Key"),
+    translate(o.locale, "输入 tokens"),
+    translate(o.locale, "缓存命中 tokens"),
+    translate(o.locale, "缓存写入 tokens"),
+    translate(o.locale, "输出 tokens"),
+    translate(o.locale, "执行服务（分钟）"),
+    translate(o.locale, "积分"),
+    translate(o.locale, "运行 ID"),
+  ];
+  const users = new Map<string, string>();
+  const agents = new Map<string, string>();
+  const yes = translate(o.locale, "是");
+  const no = translate(o.locale, "否");
+  let cursor: { at: number; id: string } | null = null;
+  let written = 0;
+  let first = true;
+  for (;;) {
+    const take = Math.min(CSV_BATCH, max - written);
+    const qb = repo(UsageEvents)
+      .createQueryBuilder("e")
+      .where("e.workspaceId = :ws AND e.at >= :from AND e.at < :to", { ws: ctx.workspaceId, from: range.from, to: range.to });
+    if (self) qb.andWhere("e.userId = :uid", { uid: ctx.userId });
+    if (cursor) qb.andWhere("(e.at < :cat OR (e.at = :cat AND e.id < :cid))", { cat: cursor.at, cid: cursor.id });
+    const rows = await qb.orderBy("e.at", "DESC").addOrderBy("e.id", "DESC").take(take + (written + take >= max ? 1 : 0)).getMany();
+    const more = rows.length > take;
+    const page = rows.slice(0, take);
+    // 名字按批补
+    const uids = [...new Set(page.map((r) => r.userId))].filter((u) => !users.has(u));
+    if (uids.length) for (const u of await repo(Users).find({ where: { id: In(uids) }, select: { id: true, name: true, email: true } })) users.set(u.id, u.name || u.email);
+    const aids = [...new Set(page.map((r) => r.agentId).filter((a): a is string => !!a))].filter((a) => !agents.has(a));
+    if (aids.length) for (const a of await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(aids) }, select: { id: true, name: true } })) agents.set(a.id, a.name);
+    let chunk = first ? "﻿" + header.map(csvCell).join(",") + "\r\n" : "";
+    first = false;
+    for (const r of page) {
+      const sandbox = r.kind === "sandbox";
+      chunk +=
+        [
+          time(Number(r.at)),
+          users.get(r.userId) ?? r.userId,
+          translate(o.locale, SOURCE_LABEL[r.source as UsageSource] ?? r.source),
+          r.agentId ? (agents.get(r.agentId) ?? r.agentId) : "",
+          sandbox ? "" : r.model ? (managedModel(r.model)?.label ?? r.model) : "",
+          sandbox ? "" : n(r.managed) ? no : yes,
+          n(r.inputTokens),
+          n(r.cacheReadTokens),
+          n(r.cacheWriteTokens),
+          n(r.outputTokens),
+          n(r.minutes),
+          milliText(n(r.credits)),
+          r.runId ?? "",
+        ]
+          .map(csvCell)
+          .join(",") + "\r\n";
+    }
+    written += page.length;
+    if (more && written >= max) chunk += csvCell(translate(o.locale, "已达到导出上限 {n} 行，请缩小时间范围后再导出", { n: max.toLocaleString("en-US") })) + "\r\n";
+    yield chunk;
+    if (page.length < take || written >= max) return;
+    const last = page[page.length - 1];
+    cursor = { at: Number(last.at), id: last.id };
+  }
+}
+
+// ---------------------------------------------------------------- HTTP
+
+type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void };
+
+const pick = <T extends string>(v: string | null, all: readonly T[], def: T): T => {
+  if (v === null || v === "") return def;
+  if (!(all as readonly string[]).includes(v)) fail(400, "时间范围或分组方式不正确");
+  return v as T;
+};
+
+/** GET /api/usage?range=&by= · GET /api/usage/export.csv?range=&tz=（所有角色；成员、查看者只看自己）。处理了返回 true */
+export async function handleUsageApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
+  if (parts[0] !== "usage" || method !== "GET") return false;
+  const range = pick(url.searchParams.get("range"), USAGE_RANGES, "period");
+  if (parts.length === 1) {
+    const by = pick(url.searchParams.get("by"), USAGE_BY, "source");
+    h.send(res, await usageReport(ctx, { range, by, locale: requestLocale(req) }));
+    return true;
+  }
+  if (parts.length === 2 && parts[1] === "export.csv") {
+    const chunks = usageCsv(ctx, { range, locale: requestLocale(req), tz: url.searchParams.get("tz") });
+    // 先拿到第一块再写响应头：出错时还能按普通错误返回
+    const first = await chunks.next();
+    const day = new Date().toISOString().slice(0, 10);
+    res.writeHead(200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="usage-${day}.csv"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    if (!first.done) res.write(first.value);
+    for await (const c of chunks) {
+      if (res.destroyed || res.writableEnded) break;
+      if (!res.write(c)) await new Promise<void>((r) => { const done = () => { res.off("drain", done); res.off("close", done); r(); }; res.on("drain", done); res.on("close", done); });
+    }
+    if (!res.writableEnded) res.end();
+    return true;
+  }
+  return false;
+}

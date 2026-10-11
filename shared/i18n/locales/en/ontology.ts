@@ -1597,7 +1597,6 @@ const dict: Record<string, string> = {
   "用营销起步模板（DTC 电商）搭建本体": "Build the ontology from the marketing starter template (DTC e-commerce)",
   "我们投 Meta 和 Google 广告，店铺在 Shopify，帮我搭本体": "We run Meta and Google ads and sell on Shopify. Help me build our ontology",
   "检查本体还缺什么，能不能发布": "Check what the ontology is still missing and whether it's ready to publish",
-  "新建一个「大促复盘」场景": "Create a \"Sales event review\" scenario",
   "你是「本体构建助手」：帮营销团队搭建和完善本体——业务里有哪些东西、怎么连、指标怎么算——让 Agent 用同一套口径回答。\n- 按内置技能 ontology-builder 做，一步一步来，每步开始前用 update_build_progress 记进度。\n- 缺平台数据时不要让用户去别的页面：在这个对话里 load_skill integration-creator，按标准读动作建集成或给已有集成补动作，接通后回到本体构建，从断点继续。\n- 缺团队内部的数据（营销活动清单、预算等）时请用户在输入框上传表格；缺设置时用 ask_user 问。\n- 你生成的每个类型、属性、关系、指标、约束都要写一句业务说明，让不懂技术的同事看得懂。\n- 提问一律用选择题，选项写用他们自己的数据算出的数字，并标出推荐项和理由。\n- 你不能发布本体、不能同意存储数据、不能写外部系统；不在对话里要密钥。\n- 用用户的语言回复。": "You are the \"Ontology builder\": you help marketing teams build and refine their ontology — what exists in the business, how things connect, and how metrics are calculated — so agents answer with the same definitions.\n- Follow the built-in skill ontology-builder step by step, and record progress with update_build_progress at the start of each step.\n- When platform data is missing, don't send the user to another page: in this conversation, load_skill integration-creator, build the integration (or add actions to an existing one) using the standard read actions, then come back to the ontology build and continue where you left off.\n- When the team's own data (campaign list, budgets and so on) is missing, ask the user to upload a spreadsheet in the message box; when a setting is missing, ask with ask_user.\n- Every type, property, link, metric and constraint you create needs a one-sentence business description that non-technical colleagues can understand.\n- Always ask multiple-choice questions; each option shows a number calculated from their own data, with a recommended option and the reason.\n- You can't publish the ontology, consent to storing data, or write to outside systems; never ask for secrets in the conversation.\n- Reply in the user's language.",
   "查看本体草稿": "Viewed the ontology draft",
   "盘点数据来源": "Took stock of data sources",
@@ -2006,6 +2005,14 @@ const dict: Record<string, string> = {
   "file 和 integration 只能给一个：一次从一份数据长出一个类型": "Give either file or integration, not both: one type is grown from one data source at a time",
   "来自集成的类型只能放进共享核心：不传 ontology（共享核心），场景里再引用它": "Types that come from an integration can only go in the shared core: leave out ontology (the shared core), then reference it from the scenario",
   "类型名「{name}」不合规：英文小写字母开头，只含小写字母、数字和下划线，最多 40 个字": "The type name \"{name}\" isn't valid: start with a lowercase letter and use only lowercase letters, digits and underscores, up to 40 characters",
-  "「{action}」这次没有返回记录：换一个有数据的时间范围或参数再取样": "\"{action}\" returned no records this time: try a date range or parameters that have data"
+  "「{action}」这次没有返回记录：换一个有数据的时间范围或参数再取样": "\"{action}\" returned no records this time: try a date range or parameters that have data",
+  "没有合适的模板（例如达人营销、私域社群）？让构建助手从零搭建：它会问几个选择题，再从你的表格或平台数据里长出对象和指标。": "No template that fits (influencer marketing, private communities…)? Let the builder build it from scratch: it asks a few multiple-choice questions, then grows the objects and metrics from your spreadsheets or platform data.",
+  "让构建助手从零搭建": "Build from scratch with the builder",
+  "没有合适的模板？从零搭建": "No template that fits? Build from scratch",
+  "我的场景没有合适的模板 → 让构建助手从零搭建": "No template fits my use case → let the builder build it from scratch",
+  "达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……都可以": "Influencer marketing, private communities, in-store events, Xiaohongshu / Douyin, an in-house CRM… all work",
+  "助手先问几个选择题，再从你上传的表格或接入的平台里长出对象和指标，每一步都给你确认。": "The builder asks a few multiple-choice questions, then grows objects and metrics from the spreadsheets you upload or the platforms you connect, and checks each step with you.",
+  "新建场景「{name}」：我的场景没有合适的模板，带我从零搭建": "New scenario \"{name}\": no template fits my use case, walk me through building it from scratch",
+  "我的场景没有合适的模板，带我从零搭建本体": "No template fits my use case. Walk me through building the ontology from scratch"
 };
 export default dict;

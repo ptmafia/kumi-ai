@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useDialogGuard } from "@/components/useDialogGuard";
 import { t } from "@/lib/i18n";
-import { createScenario } from "./api";
+import { createScenario, openScratchAssistant } from "./api";
 import { slugProblem, suggestSlug } from "./model";
 
 /**
@@ -48,7 +49,10 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
         <form className="contents" onSubmit={(e) => void submit(e)}>
           <DialogHeader>
             <DialogTitle>{t("新建场景")}</DialogTitle>
-            <DialogDescription>{t("场景引用共享核心，加上自己的对象类型、指标和动作，单独发布、绑定到 Agent。")}</DialogDescription>
+            <DialogDescription>
+              {t("场景引用共享核心，加上自己的对象类型、指标和动作，单独发布、绑定到 Agent。")}
+              <span className="mt-1 block">{t("没有合适的模板（例如达人营销、私域社群）？让构建助手从零搭建：它会问几个选择题，再从你的表格或平台数据里长出对象和指标。")}</span>
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
             <Field label={t("名称")}>
@@ -76,7 +80,23 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
               </p>
             )}
           </DialogBody>
-          <DialogFooter>
+          <DialogFooter
+            start={
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                data-ontology-scratch
+                onClick={() => {
+                  onClose();
+                  void openScratchAssistant(undefined, name);
+                }}
+              >
+                <Wand2 />
+                {t("让构建助手从零搭建")}
+              </Button>
+            }
+          >
             <Button type="button" variant="secondary" disabled={busy} onClick={guard.requestClose}>
               {t("取消")}
             </Button>

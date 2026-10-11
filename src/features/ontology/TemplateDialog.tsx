@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, FileJson, Rocket, ShoppingBag } from "lucide-react";
+import { Building2, FileJson, Rocket, ShoppingBag, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Pick } from "@/components/Field";
 import { StatusPill } from "@/components/StatusPill";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { joinList, locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { openScratchAssistant } from "./api";
 import { ImportDialog } from "./ImportDialog";
 import { NextButton } from "./ProblemNote";
 import { SettingPicker } from "./SettingPicker";
@@ -142,6 +143,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
                   );
                 })}
               </div>
+              <ScratchOption onPick={onClose} />
 
               <section className="flex flex-col gap-2" aria-labelledby="ontology-template-platforms">
                 <h3 id="ontology-template-platforms" className="m-0 text-ui font-semibold text-ink">
@@ -223,5 +225,29 @@ function PlatformRow({ source: s, brings, values, onValue }: { source: SourceVie
         </div>
       ))}
     </li>
+  );
+}
+
+/** 没有合适的模板（M2-11）：和模板卡一样显眼的入口，交给本体构建助手从零搭建 */
+function ScratchOption({ onPick }: { onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-ontology-scratch
+      onClick={() => {
+        onPick();
+        void openScratchAssistant();
+      }}
+      className="flex items-start gap-3 rounded-lg border border-dashed border-border-soft bg-surface p-3 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+    >
+      <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-2 text-neutral-fg">
+        <Wand2 className="size-4" />
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-ui font-medium text-ink">{t("我的场景没有合适的模板 → 让构建助手从零搭建")}</span>
+        <span className="text-caption text-ink-2">{t("达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……都可以")}</span>
+        <span className="text-caption text-ink-3">{t("助手先问几个选择题，再从你上传的表格或接入的平台里长出对象和指标，每一步都给你确认。")}</span>
+      </span>
+    </button>
   );
 }

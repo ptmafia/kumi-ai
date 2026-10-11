@@ -293,7 +293,7 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
     () => call("c_files2", "list_import_files", {}),
     (r) => call("c_grow2", "propose_type_from_data", { file: r.c_files2.attachments.find((a: any) => /合作/.test(a.name)).id, name: "collaboration", title: "合作" }),
     (r) => call("c_save2", "save_ontology", { summary: "从合作记录长出「合作」，并按达人昵称对应到达人", changes: r.c_grow2.changes }),
-    () => ({ text: "达人名单导好了（6 位）。合作记录长出了「合作」：每一条是一次发布，按达人 + 活动区分；「达人」这一列 6 行里有 5 行能对上达人的昵称。请在「待处理」里通过并发布。" }),
+    () => ({ text: "达人名单导好了（6 位）。合作记录长出了「合作」：每一条是一次发布，按达人 + 活动区分；「达人」这一列 7 行里有 6 行能对上达人的昵称（路人甲对不上，归到「未关联」）。请在「待处理」里通过并发布。" }),
   ];
   runId = await send(sessionId, "发布好了，合作记录也传上来了", [collabs]);
   d = await drive(runId);

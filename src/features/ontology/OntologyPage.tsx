@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bot, ChevronRight, Network, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { Bot, ChevronRight, Network, Plus, RotateCcw, Sparkles, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
-import { loadOntology, loadOverview, openOntologyAssistant } from "./api";
+import { loadOntology, loadOverview, openOntologyAssistant, openScratchAssistant } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
 import { useBenchmarkQuestions } from "./benchmark";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
@@ -108,6 +108,10 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
                     <Bot />
                     {t("让本体构建助手搭建")}
                   </Button>
+                  <Button variant="ghost" onClick={() => void openScratchAssistant(load)} data-ontology-scratch>
+                    <Wand2 />
+                    {t("没有合适的模板？从零搭建")}
+                  </Button>
                 </div>
               ) : undefined
             }
@@ -117,7 +121,18 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} benchmarks={benchmarks} />}
             <CoreCard core={core} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
-              <SectionHead title={t("场景")} description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")} />
+              <SectionHead
+                title={t("场景")}
+                description={t("场景引用共享核心，加上自己的对象和口径，例如「大促复盘」。每个场景单独发布，可以绑定到不同的 Agent。")}
+                actions={
+                  editable ? (
+                    <Button size="sm" variant="ghost" onClick={() => void openScratchAssistant(load)} data-ontology-scratch>
+                      <Wand2 />
+                      {t("没有合适的模板？从零搭建")}
+                    </Button>
+                  ) : undefined
+                }
+              />
               {hasScenarios && (
                 <div className="flex flex-wrap items-center gap-3">
                   <SearchInput value={q} onChange={setQ} placeholder={t("搜索场景")} className="w-56 max-w-full" />

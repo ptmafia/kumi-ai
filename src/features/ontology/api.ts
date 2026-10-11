@@ -93,6 +93,13 @@ export const loadViolations = (ref: string) => api<{ constraints: ConstraintViol
 export const ontologyRefinePrompt = (name: string, id: string) => t("接着完善本体「{name}」（{id}）：", { name, id });
 
 /**
+ * 没有合适的模板时（M2-11）：打开本体构建助手，预填「从零搭建」。助手第一句话会说明怎么一步步建起来。
+ * 新建场景时带上场景名：助手先建场景，再往里长出类型。
+ */
+export const scratchPrompt = (scenario?: string) => (scenario?.trim() ? t("新建场景「{name}」：我的场景没有合适的模板，带我从零搭建", { name: scenario.trim() }) : t("我的场景没有合适的模板，带我从零搭建本体"));
+export const openScratchAssistant = (refresh: () => Promise<void> | void = () => {}, scenario?: string) => openOntologyAssistant(refresh, scratchPrompt(scenario));
+
+/**
  * 打开本体构建助手（照 openIntegrationAssistant）：POST /ontology/assistant 拿（必要时新建）助手，回首页选中它，
  * 有 prefill 时放进首页输入框；第一条消息发出时才建会话。缺平台数据、缺上传的数据都在这个对话里接，不用再跳页面。
  */

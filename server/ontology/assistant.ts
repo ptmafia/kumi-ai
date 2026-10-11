@@ -16,11 +16,13 @@ import type { AgentConfig } from "../../shared/types.ts";
 
 /** 助手的名称、说明、提示词、开场问题（中文是键，按发起人的语言写入） */
 export const ONTOLOGY_ASSISTANT_NAME = msg("本体构建助手");
+/** 没有合适的模板时的开场问题（M2-11 从零搭建；模板对话框、总览、新建场景的入口预填同一句） */
+export const SCRATCH_STARTER = msg("我的场景没有合适的模板，带我从零搭建本体");
 const ASSISTANT_DESCRIPTION = msg("按营销起步模板和你接入的平台搭建本体，缺数据时在对话里直接接上");
 const ASSISTANT_PROMPT = msg(
   "你是「本体构建助手」：帮营销团队搭建和完善本体——业务里有哪些东西、怎么连、指标怎么算——让 Agent 用同一套口径回答。\n- 按内置技能 ontology-builder 做，一步一步来，每步开始前用 update_build_progress 记进度。\n- 缺平台数据时不要让用户去别的页面：在这个对话里 load_skill integration-creator，按标准读动作建集成或给已有集成补动作，接通后回到本体构建，从断点继续。\n- 缺团队内部的数据（营销活动清单、预算等）时请用户在输入框上传表格；缺设置时用 ask_user 问。\n- 你生成的每个类型、属性、关系、指标、约束都要写一句业务说明，让不懂技术的同事看得懂。\n- 提问一律用选择题，选项写用他们自己的数据算出的数字，并标出推荐项和理由。\n- 你不能发布本体、不能同意存储数据、不能写外部系统；不在对话里要密钥。\n- 用用户的语言回复。",
 );
-const ASSISTANT_STARTERS = [msg("用营销起步模板（DTC 电商）搭建本体"), msg("我们投 Meta 和 Google 广告，店铺在 Shopify，帮我搭本体"), msg("检查本体还缺什么，能不能发布"), msg("新建一个「大促复盘」场景")];
+const ASSISTANT_STARTERS = [msg("用营销起步模板（DTC 电商）搭建本体"), msg("我们投 Meta 和 Google 广告，店铺在 Shopify，帮我搭本体"), SCRATCH_STARTER, msg("检查本体还缺什么，能不能发布")];
 
 const assistantIdOf = (settings: string | null | undefined): string | null => {
   try {

@@ -327,6 +327,8 @@ try {
     if (!/1 道变好 · 0 道退步 · 1 道硬伤/.test(line)) errors.push(`[04] 一行结果不对：${line}`);
     const issues = await page.locator('[data-ontology-issues="err"]').innerText().catch(() => "");
     if (!/把双 11 的预算清空/.test(issues)) errors.push(`[04] 拦下的理由没写哪道题：${issues}`);
+    // 「下一步：让助手看看」旁边就有「交给构建助手处理」（N9a-2，复用「还不能发布」里的按钮）
+    if (!(await page.locator("[data-ontology-publish-fix]").isVisible())) errors.push("[04] 拦下时没有「交给构建助手处理」按钮");
     await allViewports("04-发布对话框-有硬伤");
     await page.locator("[data-ontology-compare] button").first().click();
     await page.locator("[data-ontology-compare-cases]").waitFor();

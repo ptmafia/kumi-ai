@@ -2776,5 +2776,7 @@ const dict: Record<string, string> = {
   "「{column}」看起来是个人信息（{what}），但对应的「{title}」没标成个人信息：导入后按原样保存，界面和 Agent 都能看到原值；要打码，先把「{title}」标成个人信息": "\"{column}\" looks like personal information ({what}), but \"{title}\" isn't marked as personal information: values are stored as is, and both the UI and agents can see them. To mask them, mark \"{title}\" as personal information first.",
   "看起来是个人信息（{what}）：标成个人信息后，导入前要由工作空间所有者确认，Agent 只能看到打码后的值": "Looks like personal information ({what}). Once it's marked as personal information, the workspace owner must approve before import, and agents only see masked values.",
   "含个人信息的数据要工作空间所有者同意才能保存。标成个人信息的属性在界面、导出和 Agent 里都只显示打码后的值。": "Data with personal information can only be saved with the workspace owner's consent. Properties marked as personal information are masked in the UI, exports, and agents.",
+  // ── 走查 11 R11-B：场景前缀名字读写一致 ──
+  "「{name}」有歧义，可能是：{choices}。写全名区分": "\"{name}\" is ambiguous. It could be: {choices}. Use the full name to tell them apart.",
 };
 export default dict;

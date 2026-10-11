@@ -7,6 +7,7 @@
 // - 能不能算：发布时写回 availability（publish.ts 的 segmentAvailability）；暂不可算 → 400 segment_unavailable，原因沿用指标的。
 import { In, IsNull } from "typeorm";
 import { ApiError, type Context } from "../store";
+import { pickName } from "./rt-names.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import { DAYS_IN_ROW_LOOKBACK, SEGMENT_DEFAULT_WINDOW, SEGMENT_OBJECTS_MAX, type PropertyDef } from "../../shared/ontology/types.ts";
 import { dateInZone, evalBool, ExprError, exprCalls, exprRefs, parseExpr, type Expr, type ExprRecord } from "../../shared/ontology/expr.ts";
@@ -44,15 +45,12 @@ export type SegmentMembers = {
   sample: { oid: string; title: string }[];
 };
 
-const lower = (s: string) => s.trim().toLowerCase();
-
 /** 按全名、场景短名、标题、同义词找分群 */
 export function findSegment(rt: OntologyRuntime, name: string): RuntimeSegment {
   const all = [...(rt.segments?.values() ?? [])];
-  const hit =
-    rt.segments?.get(name) ??
-    all.find((s) => s.def.name === name) ??
-    all.find((s) => lower(s.def.title) === lower(name) || (s.def.synonyms ?? []).some((x) => lower(x) === lower(name)));
+  // 全名、短名、标题、同义词都认；有歧义时报错并列出全名（走查 11 X2）
+  const key = rt.segments ? pickName(rt.segments, name, (s) => [s.def.title, ...(s.def.synonyms ?? [])]) : null;
+  const hit = key ? rt.segments!.get(key) : undefined;
   if (!hit) throw new ApiError(400, msg("没有分群「{name}」"), { params: { name: String(name).slice(0, 80) }, code: "unknown_segment", details: { available: all.map((s) => s.name) } });
   return hit;
 }

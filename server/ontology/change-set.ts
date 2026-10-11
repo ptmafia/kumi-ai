@@ -30,6 +30,7 @@ import {
 } from "../../shared/ontology/changes.ts";
 import { emptyDef, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { coreTwinOf } from "../../shared/ontology/scope.ts";
+import { canonicalizeChanges } from "../../shared/ontology/change-names.ts";
 import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
@@ -210,6 +211,27 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const draft = data.draft ?? emptyDef();
   // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
   const filled: string[] = [];
+  // 场景读公共本体（已发布版本）：名字解析、核心类型拆分都用它
+  let coreAsset: LoadedAsset | null = null;
+  if (layer === "scenario") {
+    try {
+      coreAsset = await getOntology(user, "core", { need: "view" });
+    } catch {
+      coreAsset = null;
+    }
+  }
+  const corePublished: OntologyDef | null = coreAsset ? ontologyData(coreAsset).published : null;
+  // 名字统一换成草稿里存的写法（走查 11 X2：describe_ontology 给的全名、短名、引用的公共本体类型名都认；对不上的列出能写的名字）
+  {
+    const named = canonicalizeChanges(
+      submitted.map((x) => x.c),
+      draft,
+      { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished },
+    );
+    // i18n-ignore：给模型看的工具错误
+    if (named.problems.length) return { ok: false, refusal: ["这批变更里有名字对不上草稿（没写进草稿，也没给用户出确认卡）。按下面改好再整批重新提交：", ...named.problems.map((p, i) => `${i + 1}. ${p}`)].join("\n") };
+    submitted.forEach((x, i) => (x.c = named.changes[i]));
+  }
   // 场景的时区、币种跟共享核心（场景建的时候抄过来，核心改了会同步）
   const cs = layer === "scenario" ? await coreSettings(ctx) : null;
   const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency };
@@ -230,16 +252,8 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   let corePart: { c: ChangeOp; i: number }[] = [];
   let ownPart = defs;
   let core: Side | null = null;
-  let corePublished: OntologyDef | null = null;
   if (layer === "scenario") {
-    let coreAsset: LoadedAsset | null = null;
-    try {
-      coreAsset = await getOntology(user, "core", { need: "view" });
-    } catch {
-      coreAsset = null;
-    }
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
-    corePublished = coreAsset ? ontologyData(coreAsset).published : null;
     // 核心里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了核心的门店活动，又从同一份表建了 store_event.store_event 并导入）
     for (const x of defs) {
       if (x.c.kind !== "type" || x.c.op !== "add" || !x.c.value || typeof x.c.value !== "object") continue;

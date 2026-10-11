@@ -120,6 +120,7 @@ import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { handleOntologyApi } from "./ontology/routes";
 import { handleBillingApi, isBillingPath } from "./billing/routes";
+import { handleStripeWebhookRequest } from "./billing/payment-routes";
 import { registerGauge } from "./metrics";
 import { changeMemberRole, transferOwnership } from "./members";
 import { sendInviteMail } from "./mail";
@@ -441,6 +442,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes, readOnly: t!.readOnly });
       return;
     }
+    // Stripe webhook（计费 B5）：不登录、读原始请求体验签，必须在鉴权与 CSRF 检查之前（server/billing/payment-routes.ts）
+    if (parts[0] === "billing" && parts[1] === "stripe" && (await handleStripeWebhookRequest(req, res, parts, method, send))) return;
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);

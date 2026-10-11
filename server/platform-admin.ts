@@ -23,3 +23,9 @@ export async function isPlatformAdmin(userId: string): Promise<boolean> {
   const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, email: true, emailVerifiedAt: true } });
   return !!u && u.emailVerifiedAt != null && emails.has(String(u.email).trim().toLowerCase());
 }
+
+/** 计费的平台管理接口（订阅、价目、确认到账、登记线下账单）统一用这个：API Key 一律 403（计划 §C 第 5 条；商店的原文案不动） */
+export async function requirePlatformAdminFor(ctx: { userId: string; apiKeyId?: string }): Promise<void> {
+  const { fail } = await import("./store.ts");
+  if (ctx.apiKeyId || !(await isPlatformAdmin(ctx.userId))) fail(403, "只有平台管理员可以操作");
+}

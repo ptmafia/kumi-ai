@@ -36,7 +36,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -235,7 +235,7 @@ export function enterFinal(rec: RunRecord, cause: Wrap): void {
   st.phase = "final";
   st.wrapUp = cause;
   inc("run_guard_total", { action: "final", cause });
-  notice(rec, cause === "loop" ? NOTICE_FINAL_LOOP : cause === "timeout" ? NOTICE_FINAL_TIME : NOTICE_FINAL_TURNS);
+  notice(rec, cause === "loop" ? NOTICE_FINAL_LOOP : cause === "timeout" ? NOTICE_FINAL_TIME : cause === "credits" ? NOTICE_FINAL_CREDITS : NOTICE_FINAL_TURNS);
   const timer = setTimeout(() => {
     if (runOf(rec.runId) === rec) requestRunCancel(rec.runId, stopReason(st));
   }, finalTurnTimeoutMs(rec.agent.data.timeoutSeconds));
@@ -245,7 +245,48 @@ export function enterFinal(rec: RunRecord, cause: Wrap): void {
 
 /** 收尾失败时的停止文案：沿用原来的上限文案；因重复调用进入收尾的用自己的 */
 export function stopReason(st: LoopGuardState): string {
-  return st.wrapUp === "timeout" ? TIME_LIMIT_REASON : st.wrapUp === "loop" ? LOOP_STOP_REASON : MAX_TURNS_REASON;
+  return st.wrapUp === "timeout" ? TIME_LIMIT_REASON : st.wrapUp === "loop" ? LOOP_STOP_REASON : st.wrapUp === "credits" ? CREDITS_STOP_REASON : MAX_TURNS_REASON;
+}
+
+/** 最多等上一次回复的扣减多久（毫秒）：事件送达、写库通常是几毫秒；超时就按当时的余额判，下一轮再接上 */
+const USAGE_WAIT_MS = 5000;
+
+/**
+ * 等这次运行里已经有的回复都处理完 usage（计费 B3）：上下文里的回复条数减去第一次请求前已有的条数 = 应该收到的 usage 数。
+ * 第一次请求前只记下基数。压缩后条数变少、或个别回复没有 usage 事件时最多等 USAGE_WAIT_MS。
+ */
+async function usageSettled(rec: RunRecord, messages: { role?: string }[]): Promise<void> {
+  const replies = messages.filter((m) => m?.role === "assistant").length;
+  if (rec.assistantBase === undefined) {
+    rec.assistantBase = replies;
+    return;
+  }
+  const want = replies - rec.assistantBase;
+  const deadline = Date.now() + USAGE_WAIT_MS;
+  while ((rec.usageDone ?? 0) < want || (rec.usageDone ?? 0) < (rec.usageSeen ?? 0)) {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, left);
+      (rec.usageWaiters ??= []).push(() => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+  }
+}
+
+/**
+ * 积分用完（计费 B3，设计 3.4）：计量的扣减报告透支用光（rec.creditsOut，server/engine/events.ts）后，下一次模型请求前进收尾轮
+ * （原因 credits，提示 NOTICE_FINAL_CREDITS，收尾轮照常记账）。进不了收尾轮的（评估运行、已有取消原因）直接按 CREDITS_STOP_REASON 停。
+ * 已经在收尾轮的不再进入。
+ */
+export function creditsOutReached(rec: RunRecord): void {
+  if (!rec.creditsOut) return;
+  const st = guardOf(rec);
+  if (st.phase === "final") return;
+  if (canWrapUp(rec)) enterFinal(rec, "credits");
+  else if (!harnessCancelReasons.has(rec.runId)) requestRunCancel(rec.runId, CREDITS_STOP_REASON);
 }
 
 export function createLoopGuardBeforeTool(
@@ -301,16 +342,20 @@ export function createLoopGuardAfterTool(): HookHandler<"after_tool"> {
 
 /** transform_context：提醒 / 收尾阶段在上下文最后追加一句（只改这次请求）。排在回复语言提醒之后注册 */
 export function createLoopGuardTransform(): HookHandler<"transform_context"> {
-  return (event) => {
+  return async (event) => {
     const rec = runOf(event.runId);
     if (!rec) return undefined;
     const st = guardOf(rec);
+    // Kumi 模型：先等上一次回复的扣减落库（usage 事件经 lane.watch 异步送达 events.ts），再判积分是否用完，
+    // 这样「第 N 轮扣到透支用光 → 第 N + 1 轮就是收尾轮」是确定的，不看事件送达与写库快慢
+    if (rec.meter?.managed && !rec.creditsOut && st.phase !== "final") await usageSettled(rec, event.messages as { role?: string }[]);
+    creditsOutReached(rec);
     st.lang = messagesLanguage(event.messages as { role?: string; content?: unknown }[], rec.locale ?? null) ?? st.lang;
     if (st.phase === "normal") return undefined;
     let note: string;
     if (st.phase === "final") {
       st.finalRequested = true;
-      note = (st.wrapUp === "loop" ? (st.remindKind === "fail" ? FAIL_REMINDERS.final : LOOP_REMINDERS.finalLoop) : LOOP_REMINDERS.finalLimit)[st.lang];
+      note = (st.wrapUp === "loop" ? (st.remindKind === "fail" ? FAIL_REMINDERS.final : LOOP_REMINDERS.finalLoop) : st.wrapUp === "credits" ? CREDITS_REMINDERS : LOOP_REMINDERS.finalLimit)[st.lang];
     } else {
       st.remindSeen = true;
       note = (st.remindKind === "fail" ? FAIL_REMINDERS.remind : LOOP_REMINDERS.remind)[st.lang];
@@ -416,6 +461,12 @@ export function loopGuardTurnEnd(
   }
   // 评估运行（或已有取消原因）到上限照旧直接停
   if (limitReached && !canWrapUp(rec)) return { stop: MAX_TURNS_REASON };
+  // 积分用完（扣减已落库的情况；没落库的由下一次请求前的 transform_context 接上）
+  if (rec.creditsOut) {
+    if (!canWrapUp(rec)) return { stop: CREDITS_STOP_REASON };
+    enterFinal(rec, "credits");
+    return {};
+  }
   // 一整轮没有重复、没有失败：有进展，提醒阶段回到正常（反复出错的工具还没成功过时不回头）
   const stuck = [...st.toolFails.values()].some((n) => n >= FAIL_STREAK_THRESHOLD);
   if (!repeatedThisTurn && !failedTools.size && !(st.remindKind === "fail" && stuck)) progressed(st);

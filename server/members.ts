@@ -52,6 +52,8 @@ export async function transferOwnership(ctx: Context, userId: string, confirmNam
     const previous = await memberRole(ctx.workspaceId, userId);
     if (previous === "owner") fail(400, "对方已经是所有者");
     if ((confirmName ?? "").trim() !== (w?.name ?? "").trim()) fail(400, "输入的工作空间名称不一致");
+    // 套餐（计费 B5，设计 6.4）：转给成员 / 查看者 = 多一位编辑者（自己从所有者改为编辑者，席位不变），先查席位
+    if (previous !== "editor") await checkEditorSeat(ctx.workspaceId);
     await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId }, { role: "owner" });
     await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId: ctx.userId }, { role: "editor" });
     return previous;

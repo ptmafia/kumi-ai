@@ -24,10 +24,13 @@ test("审计键：计费的 22 个动作都有标签", () => {
   for (const k of BILLING_AUDIT) assert.ok(AUDIT_ACTIONS[k], `缺审计标签 ${k}`);
 });
 
-test("通知：billing 种类先给通用句子，点开去「套餐与账单」", () => {
-  const n = { kind: "billing" as const, actorName: "", data: { event: "credits_80" }, assetId: null, assetAvailable: false };
-  assert.equal(notificationText(n), "套餐与账单有新的提醒");
-  assert.deepEqual(notificationTarget(n), { name: "settings", tab: "billing" });
+test("通知：billing 种类按事件写句子（积分的三档由 B3 补），认不出的事件给通用句子；点开去「套餐与账单」", () => {
+  const n = (event: string) => ({ kind: "billing" as const, actorName: "", data: { event }, assetId: null, assetAvailable: false });
+  assert.equal(notificationText(n("credits_80")), "本月积分已用了 80%");
+  assert.equal(notificationText(n("credits_100")), "本月积分已用完，新的问题暂时不能发送");
+  assert.equal(notificationText(n("credits_out")), "积分和透支额度都已用完，正在运行的会话已请 Agent 先写出总结");
+  assert.equal(notificationText(n("something_new")), "套餐与账单有新的提醒");
+  assert.deepEqual(notificationTarget(n("credits_80")), { name: "settings", tab: "billing" });
 });
 
 test("运行保护：积分用完的收尾轮有自己的提示", () => {
@@ -116,7 +119,7 @@ test("默认套餐：KUMI_BILLING_DEFAULT_PLAN 优先；未设置时生产 → t
 });
 
 // entitlements 与价目读侧已由 B4 实现（读库）：没有订阅行时默认 internal、价目按库里的版本，见 tests/billing-entitlements.test.ts
-test("服务端桩：canStart 放行（批 1 之前不影响任何现有行为）", async () => {
+test("canStart：自带 Key、不用平台托管沙箱时直接放行（不读余额；B3 起 Kumi 模型按余额判，见 billing-credits）", async () => {
   const { canStart } = await import("../server/billing/credits.ts");
-  await canStart({ workspaceId: "ws_any", userId: "u", role: "member" }, { managed: true, tier: "flagship", sandbox: true });
+  await canStart({ workspaceId: "ws_any", userId: "u", role: "member" }, { managed: false });
 });

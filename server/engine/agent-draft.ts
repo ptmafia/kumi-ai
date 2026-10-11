@@ -29,6 +29,7 @@ import { requireEntitlement } from "../billing/subscriptions.ts";
 import { audit, fail, id, now, resources, resourceSecret, type Context } from "../store";
 import { modelFor, streamOptionsFor } from "../runtime";
 import { meteredStream } from "../billing/meter.ts";
+import { canStartWithProvider } from "../billing/credits.ts";
 import { safeFetch } from "../network";
 import { workspaceDefaultProvider } from "../default-model";
 import { inc } from "../metrics";
@@ -880,6 +881,8 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   if (!take(`w:${ctx.workspaceId}`, limits.perDay, 24 * 3600_000)) fail(429, "这个工作空间今天的起草次数已用完，明天再试，或手动填写");
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider!.id);
   if (!apiKey && provider!.data.protocol !== "builtin" && provider!.data.protocol !== "kumi") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
+  // 积分（计费 B3）：Kumi 模型积分用完 → 402 credits_exhausted（起草接口原样返回）
+  await canStartWithProvider(ctx, provider, provider!.data.model);
 
   const lang = draftLanguage(req.description, uiLocale, req.refine);
   // 能做应用要工作空间配好执行环境并开通应用发布：没准备好时起草不推荐（摘要卡上的开关也是灰的）

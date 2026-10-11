@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { dataDir, fail, now, resource, resourceSecret, type Context } from "../store";
 import { modelFor, streamOptionsFor } from "../runtime";
 import { meteredStream, type MeterInput } from "../billing/meter.ts";
+import { canStartWithProvider } from "../billing/credits.ts";
 import { llmFetch } from "../network";
 import { msg, translate } from "../../shared/i18n/index.ts";
 import type { Resource } from "../../shared/types";
@@ -122,6 +123,8 @@ export async function providerCompleter(ctx: Context, providerId: string, modelI
   const provider = (await resource({ ...ctx, trusted: true }, providerId, "provider")) as Resource;
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider.id);
   if (!apiKey && provider.data.protocol !== "builtin" && provider.data.protocol !== "kumi") fail(400, "评判用的模型连接没有 API Key");
+  // 积分（计费 B3）：评判用 Kumi 模型且积分用完 → 402 credits_exhausted（评估任务记「积分已用完」并跳过剩下的用例，evals/service.ts）
+  await canStartWithProvider(ctx, provider, modelId);
   const model = modelFor(provider, modelId || "", JUDGE_MAX_TOKENS);
   const once = async (text: string) => {
     const timeoutMs = judgeTimeoutMs();

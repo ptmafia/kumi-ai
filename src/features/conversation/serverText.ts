@@ -33,6 +33,8 @@ const EXACT = new Set<string>([
   msg("已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字"),
   // 计费：积分用完进收尾轮（shared/run-guard.ts 的 NOTICE_FINAL_CREDITS）
   msg("积分已用完，这一轮请 Agent 先写出总结"),
+  // 计费：积分用完、收尾轮也没写出总结（或评估运行）时的停止原因（shared/run-guard.ts 的 CREDITS_STOP_REASON）
+  msg("积分已用完，运行已停止"),
 ]);
 
 /** 带变量的句式：正则的命名分组就是占位符；句式之间可能直接首尾相连（recovery.ts 把几句拼成一段） */

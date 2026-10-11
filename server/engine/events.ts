@@ -36,7 +36,7 @@
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
 import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { emit, enqueueRunWrite } from "../runtime";
-import { runOf } from "./run-context";
+import { markUsageDone, runOf } from "./run-context";
 import { now, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions } from "../db/entities.ts";
@@ -298,17 +298,25 @@ export async function subscribeLaneEvents(
         // 写库排进本运行的事件链（不阻塞事件回调）；收尾前 await eventsFlushed 之后 rec 上的积分与估算成本都已累计完。
         rec.cacheReadTokens = (rec.cacheReadTokens ?? 0) + (u.cacheRead || 0);
         rec.cacheWriteTokens = (rec.cacheWriteTokens ?? 0) + (u.cacheWrite || 0);
+        // 计费 B3：记下收到一次 usage，处理完（扣减落库或不用记）再 markUsageDone，下一次请求前据此等扣减落库
+        rec.usageSeen = (rec.usageSeen ?? 0) + 1;
         const m = rec.meter;
-        if (!m) break;
         const usage = { input: u.input || 0, output: u.output || 0, cacheRead: u.cacheRead || 0, cacheWrite: u.cacheWrite || 0 };
-        if (!(usage.input || usage.output || usage.cacheRead || usage.cacheWrite)) break;
+        if (!m || !(usage.input || usage.output || usage.cacheRead || usage.cacheWrite)) {
+          markUsageDone(rec);
+          break;
+        }
         const at = now();
         enqueueRunWrite(runId, "usage_events", async () => {
-          const r = await meterModelUsage({ ...m, runId, usage, at });
-          rec.credits = (rec.credits ?? 0) + r.credits;
-          if (r.out) rec.creditsOut = true;
-          // 连接上没填单价（pi-ai 算出 0）：runs.cost 按价目表的参考成本记，不再一直是 0
-          if (!priced) rec.cost = (rec.cost ?? 0) + r.costMicros / 1_000_000;
+          try {
+            const r = await meterModelUsage({ ...m, runId, usage, at });
+            rec.credits = (rec.credits ?? 0) + r.credits;
+            if (r.out) rec.creditsOut = true;
+            // 连接上没填单价（pi-ai 算出 0）：runs.cost 按价目表的参考成本记，不再一直是 0
+            if (!priced) rec.cost = (rec.cost ?? 0) + r.costMicros / 1_000_000;
+          } finally {
+            markUsageDone(rec);
+          }
         });
         break;
       }

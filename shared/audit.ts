@@ -143,6 +143,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "billing.downgrade": msg("audit::降为免费版"),
   "billing.catalog.save": msg("audit::新建价目版本"),
   "billing.catalog.status": msg("audit::上架或下架价目版本"),
+  // B5：Stripe 收到拒付（B10 登记暂停与卡指纹之前只记审计）
+  "billing.dispute": msg("audit::收到拒付"),
   // 本体 P1（计划 §A.10）；ontology.action 的 detail 追加 integration、via
   "ontology.owner.set": msg("audit::修改本体对象的负责人"),
   "ontology.rule.create": msg("audit::新建自动规则"),

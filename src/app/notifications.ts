@@ -107,7 +107,11 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 成员请所有者完成系统集成的设置（K-02）
       return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
     case "billing":
-      // 计费（计划 §A.6）：各事件的句子由 B3 / B5 / B10 补，先给通用句
+      // 计费（计划 §A.6）：各事件的句子由 B3 / B5 / B10 补，其余先给通用句
+      // 积分（B3）：用到 80%、用完、透支也用完
+      if (n.data.event === "credits_80") return t("本月积分已用了 80%");
+      if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
+      if (n.data.event === "credits_out") return t("积分和透支额度都已用完，正在运行的会话已请 Agent 先写出总结");
       return t("套餐与账单有新的提醒");
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");

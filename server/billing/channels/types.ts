@@ -24,3 +24,33 @@ export interface BillingChannel {
   cancel(sub: SubscriptionRow, atPeriodEnd: true): Promise<void>;
   renew(sub: SubscriptionRow): Promise<void>;
 }
+
+/**
+ * Stripe 订阅对象的归一化形状（B5）：webhook 收到事件后回读一次订阅（计划 §E「以 Stripe 订阅对象的最新状态为准」），按它改 Kumi 的订阅行。
+ * 时间是毫秒；base 是基础价格的 lookup_key 解析出的套餐 / 版本 / 币种 / 周期（认不出时 null，不动套餐）；extraSeats 是额外编辑者席位数。
+ */
+export type RemoteSubscription = {
+  id: string;
+  customer: string | null;
+  status: "active" | "trialing" | "past_due" | "unpaid" | "canceled" | "incomplete" | "incomplete_expired" | "paused";
+  periodStart: number;
+  periodEnd: number;
+  cancelAtPeriodEnd: boolean;
+  workspaceId: string | null;
+  base: { plan: PlanId; version: string; currency: Currency; interval: "month" | "year" } | null;
+  extraSeats: number;
+  paymentMethod: { brand: string; last4: string } | null;
+};
+
+/** Stripe 渠道（真实现 stripe.ts / 打桩 stripe-fake.ts）在 BillingChannel 之外的能力 */
+export interface StripeChannel extends BillingChannel {
+  readonly mode: "fake" | "test" | "live";
+  retrieveSubscription(ref: string): Promise<RemoteSubscription | null>;
+  /** 立即取消（逾期 30 天降为免费版时；不退款） */
+  cancelNow(sub: SubscriptionRow): Promise<void>;
+  /** 按 lookup_key 建产品与价格（幂等）；返回涉及的 lookup_key */
+  ensurePrices(keys: StripePriceSpec[]): Promise<string[]>;
+}
+
+/** 要在 Stripe 建的一个价格：lookup_key、币种、金额（最小货币单位）、周期（积分包没有）、显示名 */
+export type StripePriceSpec = { lookupKey: string; currency: Currency; amount: number; interval: "month" | "year" | null; product: string; name: string };

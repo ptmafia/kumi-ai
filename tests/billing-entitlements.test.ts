@@ -351,7 +351,8 @@ test("新建工作空间：默认套餐建订阅与余额；o.plan = internal �
 
 test("状态（账号菜单那一行）：套餐、状态、试用到期、可用积分；internal 不限额度为 null", async () => {
   const free = await ws("free");
-  await insertRow("credit_balances", { workspaceId: free.workspaceId, periodStart: T0, periodEnd: T0 + 1, monthly: 500_000, included: 120_400, purchased: 1_000, overdraftLimit: 200_000, usedThisPeriod: 0, notified: "{}", pausedAt: null, pausedReason: null, version: 0, updatedAt: T0 });
+  // 周期还没过（B3 起读余额会顺带结转：过了期的周期会按套餐重发）
+  await insertRow("credit_balances", { workspaceId: free.workspaceId, periodStart: T0, periodEnd: Date.now() + 20 * 86_400_000, monthly: 500_000, included: 120_400, purchased: 1_000, overdraftLimit: 200_000, usedThisPeriod: 0, notified: "{}", pausedAt: null, pausedReason: null, version: 0, updatedAt: T0 });
   assert.deepEqual(await L.billingStatus(free), { plan: "free", status: "active", trialEndsAt: null, available: 122 });
   const inner = await ws("internal");
   assert.deepEqual(await L.billingStatus({ ...inner, role: "viewer" }), { plan: "internal", status: "active", trialEndsAt: null, available: null });
@@ -385,7 +386,8 @@ test("HTTP：GET /api/billing/status 所有角色可读；402 带 code 与 detai
     };
     const st = await call(viewer, "/billing/status");
     assert.equal(st.status, 200);
-    assert.deepEqual(st.body, { plan: "free", status: "active", trialEndsAt: null, available: 0 });
+    // 没有余额行的工作空间：B3 读余额时按套餐建一行（免费版 500 积分）
+    assert.deepEqual(st.body, { plan: "free", status: "active", trialEndsAt: null, available: 500 });
     const k = await call(ctx.userId, "/api-keys", "POST", { name: "k", role: "member", agentIds: [] }, "en");
     assert.equal(k.status, 402);
     assert.equal(k.body.code, "plan_required");

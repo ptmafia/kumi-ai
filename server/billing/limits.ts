@@ -11,13 +11,14 @@ import { In, IsNull } from "typeorm";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { planFrom } from "../../shared/billing/catalog.ts";
 import { PLAN_LABEL } from "../../shared/billing/plans.ts";
-import { CREDIT_MILLI, type Entitlements, type PlanId, type SubscriptionStatus } from "../../shared/billing/types.ts";
+import { type Entitlements, type PlanId, type SubscriptionStatus } from "../../shared/billing/types.ts";
 import type { BillingErrorCode, BillingErrorData } from "../../shared/billing/errors.ts";
 import { repo } from "../db/data-source.ts";
-import { AssetOntologies, Assets, CreditBalances } from "../db/entities.ts";
+import { AssetOntologies, Assets } from "../db/entities.ts";
 import { ApiError, type Context } from "../store.ts";
 import { loadCatalog } from "./catalog.ts";
 import { editorCount, entitlements, memberCount, planOfRow, subscriptionOf } from "./subscriptions.ts";
+import { balanceView } from "./credits.ts";
 
 /** 每项权益到了上限时的提示（{plan} 套餐名、{limit} 上限、{mb} 兆字节） */
 const LIMIT_MESSAGE: Partial<Record<keyof Entitlements, string>> = {
@@ -144,16 +145,13 @@ export async function overQuota(workspaceId: string): Promise<OverQuotaItem[]> {
 export type BillingStatus = { plan: PlanId; status: SubscriptionStatus; trialEndsAt: number | null; available: number | null };
 /**
  * 账号菜单那一行（GET /api/billing/status，所有角色）：套餐、状态、试用到期、可用积分（积分，向上取整；不限额度的 internal 为 null）。
- * 可用积分 = 余额行的 included + purchased（设计 3.1）；B3 的 ensurePeriod / balanceView 接上后改为 balanceView(ws).available。
+ * 可用积分 = balanceView(ws).available（B3：顺带结转周期、清掉过期的加购）。
  */
 export async function billingStatus(ctx: Context): Promise<BillingStatus> {
   const sub = await subscriptionOf(ctx.workspaceId);
   const ent = await entitlements(ctx.workspaceId);
   let available: number | null = null;
-  if (ent.monthlyCredits !== null) {
-    const b = await repo(CreditBalances).findOne({ where: { workspaceId: ctx.workspaceId }, select: { workspaceId: true, included: true, purchased: true } });
-    available = b ? Math.ceil((Number(b.included) + Number(b.purchased)) / CREDIT_MILLI) : 0;
-  }
+  if (ent.monthlyCredits !== null) available = (await balanceView(ctx.workspaceId)).available;
   return {
     plan: planOfRow(sub),
     status: sub.status as SubscriptionStatus,

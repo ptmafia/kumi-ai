@@ -4,16 +4,19 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "../store.ts";
 import { billingStatus } from "./limits.ts";
+import { handlePaymentApi } from "./payment-routes.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
 /** parts 是去掉 /api 之后的路径段；处理了返回 true */
-export async function handleBillingApi(_req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, _url: URL, h: Helpers): Promise<boolean> {
+export async function handleBillingApi(req: IncomingMessage, res: ServerResponse, ctx: Context, parts: string[], method: string, url: URL, h: Helpers): Promise<boolean> {
   // GET /api/billing/status（B4）：账号菜单那一行，所有角色可读 { plan, status, trialEndsAt, available }
   if (method === "GET" && parts[0] === "billing" && parts[1] === "status" && parts.length === 2) {
     h.send(res, await billingStatus(ctx));
     return true;
   }
+  // B5：订阅与支付（结账、改套餐、席位、付款通知书、确认到账……），见 payment-routes.ts
+  if (await handlePaymentApi(req, res, ctx, parts, method, url, h)) return true;
   return false;
 }
 

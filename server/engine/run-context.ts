@@ -56,7 +56,23 @@ export type RunRecord = {
   credits?: number;
   /** 计量时扣减给出「透支用光」（计费 B3 接收尾轮） */
   creditsOut?: boolean;
+  /**
+   * 计费 B3：这次运行收到的 usage 事件数 / 已处理完（扣减落库或不用记）的个数、第一次模型请求前上下文里已有的回复条数。
+   * 下一次请求前（loop-guard 的 transform_context）等上一次回复的扣减落库，再判积分是否用完（usage 事件经 lane.watch 异步送达）
+   */
+  usageSeen?: number;
+  usageDone?: number;
+  usageWaiters?: (() => void)[];
+  assistantBase?: number;
 };
+
+/** 一次 usage 事件处理完了（扣减落库，或不用记）：叫醒在等的下一次请求（计费 B3） */
+export function markUsageDone(rec: RunRecord): void {
+  rec.usageDone = (rec.usageDone ?? 0) + 1;
+  const waiters = rec.usageWaiters ?? [];
+  rec.usageWaiters = [];
+  for (const w of waiters) w();
+}
 
 const runs = new Map<string, RunRecord>();
 

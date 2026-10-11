@@ -178,6 +178,8 @@ await (await import("./billing/kumi-provider")).ensureKumiConnections().catch((e
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 // 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领
 await import("./ontology/jobs.ts");
+// 计费的每小时检查（server/billing/tick.ts，B5）：登记成通用定时任务的一种（不另起定时器），确保平台级任务在
+(await import("./billing/tick")).startBillingTick();
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = startScheduler();
 lifecycle.markReady();

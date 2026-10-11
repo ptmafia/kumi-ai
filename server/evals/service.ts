@@ -15,7 +15,7 @@ import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
 import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
-import { TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
+import { CREDITS_STOP_REASON, TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
 import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../engine/run-hooks";
 import { makeJudge, providerCompleter, type Completer } from "./deepeval";
@@ -28,6 +28,7 @@ import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiE
 import { GOLDEN_SETS, goldenSet } from "./golden";
 import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
 import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
+import { isCreditsExhausted } from "../billing/credits.ts";
 
 /** 用例的 Agent 运行超过每条用例时限：这一条记为出错（不进通过率），汇总里单独算「超时」，不让整个任务失败（shared/eval-ui.ts） */
 export { CASE_TIMEOUT_ERROR };
@@ -1209,6 +1210,10 @@ async function heartbeat(id: string): Promise<void> {
 
 /** 运行限流 / 排空：放回队列，延后一段时间再认领，不算一次尝试 */
 class RetryLater extends Error {}
+/** 积分用完（计费 B3）：Agent 运行在透支用光时被停下（评估运行不进收尾轮） */
+class CreditsOut extends Error {}
+const CREDITS_OUT_ERROR = msg("积分已用完");
+const CREDITS_SKIPPED_ERROR = msg("积分已用完，剩下的用例没有评估");
 
 async function processRow(id: string): Promise<void> {
   const row = await repo(EvalResults).findOne({ where: { id } });
@@ -1277,6 +1282,10 @@ async function processRow(id: string): Promise<void> {
           .where("id = :id AND status = :st", { id, st: "running" })
           .execute(),
       ).catch(() => undefined);
+    } else if (e instanceof CreditsOut || isCreditsExhausted(e)) {
+      // 积分用完（Agent 运行开始前 / 运行中透支用光 / 评判前）：这一条记「积分已用完」，这次评估任务剩下的用例跳过（设计 3.4）
+      await retryConflict(() => repo(EvalResults).update({ id, status: "running" }, { status: "error", passed: null, error: CREDITS_OUT_ERROR, finishedAt: now() })).catch(() => undefined);
+      await retryConflict(() => repo(EvalResults).update({ evalRunId: row.evalRunId, status: "pending" }, { status: "error", passed: null, error: CREDITS_SKIPPED_ERROR, finishedAt: now() })).catch(() => undefined);
     } else if (e instanceof RetryLater) {
       await repo(EvalResults)
         .createQueryBuilder()
@@ -1367,6 +1376,7 @@ async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, run
       const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true, error: true } });
       if (r && !RUNNING_STATUSES.includes(r.status)) {
         if (r.status === "cancelled" && r.error === TIME_LIMIT_REASON) throw new Error(CASE_TIMEOUT_ERROR);
+        if (r.status === "cancelled" && r.error === CREDITS_STOP_REASON) throw new CreditsOut(CREDITS_OUT_ERROR);
         if (r.status !== "completed") throw new Error(msg("Agent 运行没有完成"));
         return runId;
       }

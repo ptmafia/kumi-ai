@@ -46,6 +46,7 @@ import { consumeDailyQuota, schedulerNow } from "../engine/scheduler.ts";
 import { setPreparedDecider } from "../engine/approval.ts";
 import { onRunFinished } from "../engine/run-hooks.ts";
 import { boundAgents, getOntology } from "./defs.ts";
+import { canStartWithProvider, isCreditsExhausted } from "../billing/credits.ts";
 import { loadRuntime, unitOf, type OntologyRuntime } from "./runtime.ts";
 import { actionType, executeAction, planAction, type ActionArgs, type ActionPlan, type RuntimeAction } from "./actions.ts";
 import { actionPreview, integrationActionPreview } from "./action-preview.ts";
@@ -78,6 +79,8 @@ const T = {
   agentUnbound: msg("不能请「{agent}」分析：它没有绑定这个本体"),
   agentViewer: msg("不能请 Agent 分析：规则的创建者现在只能查看"),
   agentFailed: msg("没能请 Agent 分析：{reason}"),
+  /** 计费 B3：Agent 用 Kumi 模型、工作空间积分用完——规则照常检查与通知，只跳过这次分析 */
+  credits: msg("积分不足，这次没有请 Agent 分析"),
   actionGone: msg("动作「{action}」已经不在本体的已发布版本里"),
   noObjects: msg("这条规则命中的是整体指标，没有可以执行动作的对象"),
   overRun: msg("超出每次最多 {n} 个对象，还有 {more} 个这次没处理"),
@@ -448,6 +451,20 @@ async function analysisAgent(ctx: Ctx, rule: RuleRecord, agentId: string): Promi
   return { ok: true, agent: { id: a.id, name: a.name } };
 }
 
+/** 这个 Agent 用的是 Kumi 模型、并且工作空间的积分用完了（其他计费限制照旧由运行开始时报错、写进「没能请 Agent 分析」） */
+export async function creditsExhaustedFor(ctx: Context, agentId: string): Promise<boolean> {
+  try {
+    const a = await resource({ ...ctx, trusted: true }, agentId, "agent");
+    const cfg = a.data as AgentConfig;
+    if (!cfg.providerId || cfg.providerId === "demo") return false;
+    const provider = await resource({ ...ctx, trusted: true }, cfg.providerId, "provider");
+    await canStartWithProvider(ctx, provider, cfg.model);
+    return false;
+  } catch (e) {
+    return isCreditsExhausted(e);
+  }
+}
+
 /** 首条消息：触发条件、命中的对象与数字（引用块）、用户写的要求 */
 function analysisPrompt(st: State, rt: OntologyRuntime | null, fired: RuleFired[], ask: string): string {
   const { rule, locale: l } = st;
@@ -483,6 +500,11 @@ async function analyse(st: State, t: Extract<RuleThen, { agent: string }>, fired
   const ok = await analysisAgent(ctx, rule, t.agent);
   if (!ok.ok) {
     st.notes.push(ok.note);
+    return;
+  }
+  // 积分（计费 B3，设计 3.4）：Agent 用 Kumi 模型且积分用完时不占额度、不建会话，通知里写一句原因
+  if (await creditsExhaustedFor(ctx, ok.agent.id)) {
+    st.notes.push({ message: T.credits });
     return;
   }
   const quota = await takeAgentRun(rule, st.run.at);

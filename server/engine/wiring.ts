@@ -113,6 +113,7 @@ import {
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
 import { runMeterFor } from "../billing/meter.ts";
+import { canStartWithProvider } from "../billing/credits.ts";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
@@ -637,6 +638,9 @@ export async function runWithHarness(
   // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
   // Kumi 模型（计费 B1）的 Key 在平台，不在连接上
   if (provider && provider.data?.protocol !== "kumi" && !(await resourceSecret(ctx, provider.id))) fail(400, "这个模型连接还没有设置 API Key");
+  // 积分（计费 B3，设计 3.4）：Kumi 模型在写 runs 行之前检查档位、暂停、逾期与余额，不允许时 402 原样抛给调用方
+  // （会话发送接口、API Key、应用调 Agent 都带着 code 返回）。自带 Key 不拦
+  await canStartWithProvider(ctx, provider, cfg.model);
   // 这次运行实际生效的推理深度（消息里指定的只覆盖这一次；driveKumiRun 据此对齐 lane 的设置）
   request.reasoningLevel = effectiveReasoningLevel(provider, cfg, request.reasoningLevel);
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是

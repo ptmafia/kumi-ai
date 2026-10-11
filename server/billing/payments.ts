@@ -1,0 +1,227 @@
+// 所有者的付款操作（计划 B5；设计 6.1、6.3–6.5）：Stripe 结账（订阅 / 积分包）、改套餐、取消 / 恢复、加席位（先预览按比例金额）、
+// Customer Portal、「套餐与账单」的总览。中国区（KUMI_REGION=cn）只走对公转账（offline.ts）。
+import type { Locale } from "../../shared/i18n/index.ts";
+import { publicPlans } from "../../shared/billing/plans.ts";
+import { planFrom } from "../../shared/billing/catalog.ts";
+import type { BalanceView, Currency, Interval, PlanId, SubscriptionView } from "../../shared/billing/types.ts";
+import { log } from "../log.ts";
+import { audit, fail, type Context } from "../store.ts";
+import { creditPacks, loadCatalog, planAt } from "./catalog.ts";
+import { stripeChannel } from "./channels/index.ts";
+import { billingNow } from "./clock.ts";
+import { balanceView } from "./credits.ts";
+import { recentInvoices, type InvoiceView } from "./invoices.ts";
+import { changeTiming, requireBillingOwner, subscriptionView, syncStripeSubscription, updateSubscription } from "./lifecycle.ts";
+import { billingRegion, defaultCurrency } from "./region.ts";
+import { stripeMode } from "./stripe-config.ts";
+import { editorCount, planOfRow, subscriptionOf, type SubscriptionRow } from "./subscriptions.ts";
+import { ApiError } from "../store.ts";
+
+const STRIPE_CURRENCIES: Currency[] = ["USD", "JPY"];
+const SELF_SERVE: PlanId[] = ["starter", "pro"];
+
+function requireGlobal(): void {
+  if (billingRegion() === "cn") fail(400, "中国区请选择对公转账：生成付款通知书后按通知书付款");
+}
+
+/** 这次结账用的币种：付过款（有 Stripe 客户）后固定；否则用请求里的、或按界面语言默认（日文 → 日元，其他 → 美元） */
+function checkoutCurrency(sub: SubscriptionRow, requested: Currency | undefined, locale: Locale): Currency {
+  if (sub.customerRef) {
+    if (requested && requested !== sub.currency) fail(400, "付过款后币种不能更改（当前为 {currency}）", { currency: sub.currency });
+    return sub.currency as Currency;
+  }
+  const c = requested ?? (STRIPE_CURRENCIES.includes(sub.currency as Currency) ? (sub.currency as Currency) : defaultCurrency("global", locale));
+  if (!STRIPE_CURRENCIES.includes(c)) fail(400, "银行卡付款只支持美元或日元");
+  return c;
+}
+
+/** 已经有在用的 Stripe 订阅（要改套餐走 /billing/change） */
+const hasLiveStripe = (sub: SubscriptionRow) => sub.channel === "stripe" && !!sub.subscriptionRef && ["active", "past_due", "canceled"].includes(sub.status);
+
+/** POST /api/billing/checkout：Stripe Checkout（打桩时是 Kumi 的假结账页）。席位 = max(套餐包含, 当前编辑者人数) */
+export async function checkoutSubscription(ctx: Context, b: { plan: PlanId; interval: Interval; currency?: Currency }, o: { locale: Locale; returnUrl: string }): Promise<{ url: string }> {
+  requireBillingOwner(ctx);
+  requireGlobal();
+  if (!SELF_SERVE.includes(b.plan)) fail(400, "这个套餐不能自助购买：企业版请联系我们");
+  if (b.interval !== "month" && b.interval !== "year") fail(400, "付款周期只能是按月或按年");
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (hasLiveStripe(sub)) fail(409, "已经有付费订阅：请用「更改套餐」");
+  if (sub.channel === "offline" && ["active", "pending_payment", "past_due"].includes(sub.status)) fail(409, "当前订阅通过线下付款，要更改请联系我们");
+  const currency = checkoutCurrency(sub, b.currency, o.locale);
+  const def = await planAt(b.plan);
+  if (!def.prices[currency]?.[b.interval]) fail(400, "这个套餐没有 {currency} 的价格", { currency });
+  const included = def.entitlements.editorSeatsIncluded ?? 0;
+  const seats = Math.max(included, await editorCount(ctx.workspaceId));
+  return stripeChannel().checkout({ workspaceId: ctx.workspaceId, kind: "subscription", plan: b.plan, interval: b.interval, seats, currency, returnUrl: o.returnUrl });
+}
+
+/** POST /api/billing/credits/checkout：积分包一次性付款（免费版不能买，先升级） */
+export async function checkoutCredits(ctx: Context, b: { pack: string }, o: { locale: Locale; returnUrl: string }): Promise<{ url: string }> {
+  requireBillingOwner(ctx);
+  requireGlobal();
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (planOfRow(sub) === "free") fail(402, "免费版不能购买积分：请先升级套餐", undefined, { code: "plan_required", details: { current: "free", plan: "starter" } });
+  const currency = checkoutCurrency(sub, undefined, o.locale);
+  const pack = (await creditPacks(currency)).find((p) => p.id === b.pack);
+  if (!pack) fail(400, "没有这个积分包，请刷新后重试");
+  return stripeChannel().checkout({ workspaceId: ctx.workspaceId, kind: "credits", pack: pack!.id, currency, returnUrl: o.returnUrl });
+}
+
+async function requireStripeSub(ctx: Context): Promise<SubscriptionRow> {
+  requireBillingOwner(ctx);
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (!hasLiveStripe(sub)) {
+    if (sub.channel === "offline") fail(400, "线下付款的订阅请联系我们更改");
+    fail(400, "还没有银行卡付款的订阅：请先选择套餐付款");
+  }
+  return sub;
+}
+
+/** 改完 Stripe 后回读订阅对象落库（与 webhook 同一个函数；打桩时 webhook 已经同步落过，这里什么都不变） */
+async function resync(sub: SubscriptionRow, by: string): Promise<void> {
+  const remote = await stripeChannel().retrieveSubscription(sub.subscriptionRef!);
+  if (remote) await syncStripeSubscription(remote, billingNow(), { by });
+}
+
+/** POST /api/billing/change：升级立即（按比例补差价、补积分），降级期末（写 scheduled） */
+export async function changeSubscriptionPlan(ctx: Context, b: { plan: PlanId; interval: Interval }): Promise<{ when: "now" | "period_end"; at: number }> {
+  const sub = await requireStripeSub(ctx);
+  if (sub.status === "canceled") fail(409, "订阅已取消：先恢复订阅再更改套餐");
+  if (sub.status !== "active") fail(409, "付款逾期中：请先更新付款方式");
+  if (!SELF_SERVE.includes(b.plan)) fail(400, "这个套餐不能自助购买：企业版请联系我们");
+  if (b.interval !== "month" && b.interval !== "year") fail(400, "付款周期只能是按月或按年");
+  const def = await planAt(b.plan);
+  if (!def.prices[sub.currency as Currency]?.[b.interval]) fail(400, "这个套餐没有 {currency} 的价格", { currency: sub.currency });
+  const when = changeTiming({ plan: planOfRow(sub), interval: sub.interval as Interval }, b);
+  if (when === "same") fail(400, "已经是这个套餐");
+  const now = billingNow();
+  if (when === "now") {
+    await stripeChannel().changePlan(sub, b, "now");
+    await resync(sub, ctx.userId);
+    return { when, at: now };
+  }
+  const at = Number(sub.periodEnd) || now;
+  await stripeChannel().changePlan(sub, b, "period_end");
+  const fresh = await subscriptionOf(ctx.workspaceId);
+  if (!(await updateSubscription(fresh, { scheduled: JSON.stringify({ plan: b.plan, interval: b.interval, at }) }, now))) fail(409, "订阅刚刚有变化，请刷新后重试");
+  await audit(ctx, "billing.plan.schedule", ctx.workspaceId, { from: sub.plan, to: b.plan, interval: b.interval, at });
+  return { when, at };
+}
+
+/** POST /api/billing/cancel：期末取消（到期前可以恢复）。线下付款的订阅只在 Kumi 里记，不再生成下一期付款通知书 */
+export async function cancelSubscription(ctx: Context): Promise<void> {
+  requireBillingOwner(ctx);
+  const sub = await subscriptionOf(ctx.workspaceId);
+  const now = billingNow();
+  if (hasLiveStripe(sub)) {
+    if (sub.status === "canceled") fail(409, "订阅已经取消了");
+    await stripeChannel().cancel(sub, true);
+    await resync(sub, ctx.userId);
+  } else if (sub.channel === "offline" && sub.status === "active" && sub.periodEnd) {
+    if (!(await updateSubscription(sub, { status: "canceled", cancelAt: Number(sub.periodEnd), scheduled: null }, now))) fail(409, "订阅刚刚有变化，请刷新后重试");
+  } else fail(400, "当前套餐没有可取消的订阅");
+  await audit(ctx, "billing.subscription.cancel", ctx.workspaceId, { plan: sub.plan, at: Number(sub.periodEnd) || null });
+}
+
+/** POST /api/billing/renew：到期前恢复已取消的订阅 */
+export async function renewSubscription(ctx: Context): Promise<void> {
+  requireBillingOwner(ctx);
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (sub.status !== "canceled") fail(409, "订阅没有取消，不需要恢复");
+  if (hasLiveStripe(sub)) {
+    await stripeChannel().renew(sub);
+    await resync(sub, ctx.userId);
+  } else if (!(await updateSubscription(sub, { status: "active", cancelAt: null }, billingNow()))) fail(409, "订阅刚刚有变化，请刷新后重试");
+  await audit(ctx, "billing.subscription.renew", ctx.workspaceId, { plan: sub.plan });
+}
+
+async function seatTarget(ctx: Context, seats: number): Promise<SubscriptionRow> {
+  if (!Number.isInteger(seats) || seats < 1 || seats > 1000) fail(400, "席位数要是 1 到 1000 的整数");
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (!hasLiveStripe(sub)) fail(400, "线下付款的订阅请联系我们增加席位");
+  if (sub.status !== "active") fail(409, "订阅不是正常状态，暂时不能增加席位");
+  const def = planFrom(await loadCatalog(), planOfRow(sub));
+  if (!def.entitlements.extraEditors) fail(400, "当前套餐不能增加编辑者席位：请升级套餐");
+  if (seats <= (Number(sub.seats) || 0)) fail(400, "编辑者席位只能在这里增加：要减少请联系我们");
+  return sub;
+}
+
+/** GET /api/billing/seats/preview?seats=：加到 seats 个席位，现在按比例收多少、下一期每期多少（最小货币单位） */
+export async function previewSeatChange(ctx: Context, seats: number): Promise<{ seats: number; amountNow: number; amountNext: number; currency: Currency }> {
+  requireBillingOwner(ctx);
+  const sub = await seatTarget(ctx, seats);
+  return { seats, ...(await stripeChannel().previewSeats(sub, seats)) };
+}
+
+/** POST /api/billing/seats：确认后立即生效（Stripe 按剩余天数收钱）；成员页随后重试原来的改角色 / 邀请 */
+export async function setSubscriptionSeats(ctx: Context, seats: number): Promise<{ seats: number }> {
+  requireBillingOwner(ctx);
+  const sub = await seatTarget(ctx, seats);
+  await stripeChannel().setSeats(sub, seats);
+  await resync(sub, ctx.userId);
+  const now = await subscriptionOf(ctx.workspaceId);
+  return { seats: Number(now.seats) || seats };
+}
+
+/** POST /api/billing/portal：Stripe Customer Portal（换卡、看 Stripe 发票） */
+export async function openPortal(ctx: Context, returnUrl: string): Promise<{ url: string }> {
+  requireBillingOwner(ctx);
+  requireGlobal();
+  const sub = await subscriptionOf(ctx.workspaceId);
+  if (!sub.customerRef) fail(400, "还没有绑定银行卡：先选择套餐付款");
+  return stripeChannel().portal(ctx.workspaceId, returnUrl);
+}
+
+export type BillingOverview = {
+  subscription: SubscriptionView;
+  balance: BalanceView | null;
+  invoices: InvoiceView[];
+  plans: { id: PlanId; version: string; prices: Partial<Record<Interval, { base: number; extraSeat: number | null }>>; contactSales: boolean; priceFrom: number | null; entitlements: unknown }[];
+  packs: { id: string; credits: number; price: number; validDays: number }[];
+  currency: Currency;
+  /** 可选的币种（还没付过款的 global 工作空间可切换；付过款后只有一个） */
+  currencies: Currency[];
+  /** 付款方式：card = Stripe（打桩时也是），bank_transfer = 中国区对公转账 */
+  payment: "card" | "bank_transfer";
+  /** 打桩模式（开发 / 测试）：界面可以提示「测试付款」 */
+  testMode: boolean;
+};
+
+/** GET /api/billing（所有者）：当前套餐、积分、最近账单、可升级的套餐与积分包（按当前币种的价格） */
+export async function billingOverview(ctx: Context, locale: Locale): Promise<BillingOverview> {
+  requireBillingOwner(ctx);
+  const region = billingRegion();
+  const sub = await subscriptionOf(ctx.workspaceId);
+  const currencies: Currency[] = region === "cn" ? ["CNY"] : sub.customerRef ? [sub.currency as Currency] : STRIPE_CURRENCIES;
+  const currency = currencies.includes(sub.currency as Currency) ? (sub.currency as Currency) : currencies.includes(defaultCurrency(region, locale)) ? defaultCurrency(region, locale) : currencies[0]!;
+  const catalog = await loadCatalog();
+  let balance: BalanceView | null = null;
+  try {
+    balance = await balanceView(ctx.workspaceId);
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    log.warn("读积分余额失败", { workspaceId: ctx.workspaceId, err: e });
+  }
+  return {
+    subscription: await subscriptionView(ctx.workspaceId),
+    balance,
+    invoices: await recentInvoices(ctx.workspaceId),
+    plans: publicPlans(region, currency).map((p) => {
+      const cur = planFrom(catalog, p.id);
+      const pr = cur.prices[currency];
+      return {
+        id: cur.id,
+        version: cur.version,
+        prices: Object.fromEntries((["month", "year"] as const).filter((i) => pr?.[i]).map((i) => [i, { base: pr![i]!.base, extraSeat: pr![i]!.extraSeat }])),
+        contactSales: !!cur.contactSales,
+        priceFrom: cur.priceFrom?.[currency] ?? null,
+        entitlements: cur.entitlements,
+      };
+    }),
+    packs: (await creditPacks(currency)).map((p) => ({ id: p.id, credits: p.credits, price: p.prices[currency]!, validDays: p.validDays })),
+    currency,
+    currencies,
+    payment: region === "cn" ? "bank_transfer" : "card",
+    testMode: region !== "cn" && stripeMode() !== "live",
+  };
+}

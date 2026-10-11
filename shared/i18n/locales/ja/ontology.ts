@@ -2593,5 +2593,8 @@ const dict: Record<string, string> = {
   "自动分析 {n} 次（约 ${cost}）": "自動分析 {n} 回（約 ${cost}）",
   "自动执行 {n} 次": "自動実行 {n} 回",
   "{head} · {why}": "{head} · {why}",
+  "rule-starter::ROAS 连续 3 天低于 1.5 时提醒负责人": "ROAS が 3 日連続で 1.5 を下回ったら担当者に通知",
+  "rule-starter::营销活动预算花掉 80% 时提醒负责人": "施策の予算を 80% 使ったら担当者に通知",
+  "rule-starter::出现没归组的新广告活动时提醒我": "どの施策にも属さない新しいキャンペーンが出たら自分に通知",
 };
 export default dict;

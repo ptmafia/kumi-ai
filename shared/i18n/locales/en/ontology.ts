@@ -2593,5 +2593,8 @@ const dict: Record<string, string> = {
   "自动分析 {n} 次（约 ${cost}）": "{n} analyses (about ${cost})",
   "自动执行 {n} 次": "{n} automatic runs",
   "{head} · {why}": "{head} · {why}",
+  "rule-starter::ROAS 连续 3 天低于 1.5 时提醒负责人": "Alert the owner when ROAS stays below 1.5 for 3 days in a row",
+  "rule-starter::营销活动预算花掉 80% 时提醒负责人": "Alert the owner when a marketing initiative has spent 80% of its budget",
+  "rule-starter::出现没归组的新广告活动时提醒我": "Alert me when a new campaign isn't assigned to any initiative",
 };
 export default dict;

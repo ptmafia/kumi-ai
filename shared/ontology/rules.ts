@@ -439,3 +439,24 @@ export function rulesRowSummary(rules: Pick<RuleListItem, "status" | "todayFired
   const problems = rules.filter((r) => (r.status === "paused" || r.status === "expired") && !!r.pausedReason);
   return { running, firedToday: rules.reduce((n, r) => n + r.todayFired, 0), problem: problems[0]?.pausedReason ?? null, paused: rules.filter((r) => r.status === "paused" || r.status === "expired").length };
 }
+
+// ---------------------------------------------------------------- 推荐规则（模板的开场问题，第一次给 Agent 绑定本体后出现）
+
+/** 三条推荐规则（设计 §4.1）：默认不打开，作为 Agent 的开场问题——用户点一下就是「说一句话」，Agent 调 create_rule 出确认卡 */
+export const RULE_STARTERS = {
+  roas: msg("rule-starter::ROAS 连续 3 天低于 1.5 时提醒负责人"),
+  budget: msg("rule-starter::营销活动预算花掉 80% 时提醒负责人"),
+  ungrouped: msg("rule-starter::出现没归组的新广告活动时提醒我"),
+} as const;
+
+/** 这套本体用得上的推荐规则（源文案）：要的指标、类型、关系、属性都在才给（营销模板都有；别的本体没有就不给） */
+export function ruleStartersFor(def: Pick<OntologyDef, "types" | "metrics" | "links"> | null | undefined): string[] {
+  if (!def) return [];
+  const type = (n: string) => def.types.find((t) => t.name === n);
+  const metric = (n: string) => def.metrics.some((m) => (isMetricReuse(m) ? m.reuse : m.name) === n);
+  const out: string[] = [];
+  if (type("campaign") && metric("platform_roas")) out.push(RULE_STARTERS.roas);
+  if (type("marketing_initiative")?.properties.some((p) => p.name === "budget") && metric("spend")) out.push(RULE_STARTERS.budget);
+  if (type("campaign") && def.links.some((l) => l.name === "initiative_campaigns")) out.push(RULE_STARTERS.ungrouped);
+  return out;
+}

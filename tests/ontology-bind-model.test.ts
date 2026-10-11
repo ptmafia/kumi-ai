@@ -54,3 +54,20 @@ test("新建一个用这套本体回答的 Agent：默认名称、指令、图�
   // 名字被占用时加序号
   assert.equal(newOntologyAgentPayload({ resources: [provider], defaultProviderId: "p1", ontologyId: "onto_1", questions: [], taken: ["营销数据助手"] }).name, "营销数据助手 2");
 });
+
+test("推荐规则（P1 N7）：第一次绑定时补进开场问题（有空位、没有重复）；新建的 Agent 前 3 道问题 + 第一条推荐规则；用得上才给", async () => {
+  const { ruleStartersFor, RULE_STARTERS } = await import("../shared/ontology/rules.ts");
+  const { withRuleStarters } = await import("../src/features/ontology/bindModel.ts");
+  const { readFileSync } = await import("node:fs");
+  const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8"));
+  assert.deepEqual(ruleStartersFor(dtc), [RULE_STARTERS.roas, RULE_STARTERS.budget, RULE_STARTERS.ungrouped]);
+  assert.deepEqual(ruleStartersFor({ types: [], metrics: [], links: [] }), []);
+  const rules = ["ROAS 连续 3 天低于 1.5 时提醒负责人", "营销活动预算花掉 80% 时提醒负责人", "出现没归组的新广告活动时提醒我"];
+  assert.deepEqual(withRuleStarters(["q1", "q2"], rules), ["q1", "q2", rules[0], rules[1]]);
+  assert.deepEqual(withRuleStarters(["q1", "q2", "q3", "q4"], rules), ["q1", "q2", "q3", "q4"], "满 4 条不补");
+  assert.deepEqual(withRuleStarters([rules[0]], rules), [rules[0], rules[1], rules[2]], "已经有的不重复");
+  const latest = agent("a", { starters: ["问 1"] }) as Resource<AgentConfig>;
+  assert.deepEqual(ontologyBindPayload(latest, "onto_1", rules)?.data.starters, ["问 1", ...rules]);
+  const p = newOntologyAgentPayload({ resources: [provider], defaultProviderId: "p1", ontologyId: "onto_1", questions: ["a", "b", "c", "d"], ruleStarters: rules, taken: [] });
+  assert.deepEqual(p.data.starters, ["a", "b", "c", rules[0]]);
+});

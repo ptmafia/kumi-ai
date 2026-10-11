@@ -17,6 +17,7 @@ import { DataAccessSection, useDataAccess } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
 import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, type HeroAction } from "../overviewModel";
 import { ManageRow, SectionHead, UserText } from "../parts";
+import { ruleStartersFor } from "../../../../shared/ontology/rules";
 import { settingFields } from "../settingsModel";
 import { continuePrefill } from "../templateModel";
 import type { OntologyDetail, VersionEntry } from "../types";
@@ -217,6 +218,7 @@ export function OverviewTab({
           ontologyId={detail.id}
           ontologyName={detail.name}
           questions={questions ?? []}
+          ruleStarters={ruleStartersFor(detail.data.published).map((x) => t(x))}
           defaultProviderId={defaultProviderId}
           onClose={() => setBinding(false)}
           onBound={async () => {

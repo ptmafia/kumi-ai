@@ -10,12 +10,15 @@ import { locale } from "@/lib/i18n";
 
 /** 出处标「平台口径」 */
 const PLATFORM_TAG = msg("平台口径");
+const ACTION_PREFIX = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀
 const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
 
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
   if (s.metric) return metricSourceLabel(s.metric, loc);
   // 工具步骤名是服务端存的中文（「查询对象」）：按界面语言翻，字典里没有的原样
-  const label = translate(loc, s.label);
+  // 本体动作的标签是「本体动作 · 动作名」（server/ontology/action-tools.ts）：框架文字按界面语言，动作名原样
+  const action = s.label.startsWith(ACTION_PREFIX) ? s.label.slice(ACTION_PREFIX.length) : null;
+  const label = action !== null ? translate(loc, msg("本体动作 · {name}"), { name: action }) : translate(loc, s.label);
   return s.platformReported ? [label, translate(loc, PLATFORM_TAG)].join(" · ") : label;
 }
 

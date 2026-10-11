@@ -131,7 +131,11 @@ export async function handlePaymentApi(req: IncomingMessage, res: ServerResponse
   if (parts[0] === "billing") {
     const [, a, b] = parts;
     const n = parts.length;
-    if (method === "GET" && n === 1) return void h.send(res, await billingOverview(ctx, locale)), true;
+    if (method === "GET" && n === 1) {
+      // ?currency=：升级对话框切换币种（B7）
+      const c = url.searchParams.get("currency");
+      return void h.send(res, await billingOverview(ctx, locale, c === "USD" || c === "JPY" || c === "CNY" ? c : undefined)), true;
+    }
     if (method === "POST" && a === "checkout" && n === 2) {
       const body = parse(z.object({ plan: planSchema, interval: intervalSchema, currency: currencySchema.optional() }), await h.json(req, 2000));
       h.send(res, await checkoutSubscription(ctx, body as { plan: PlanId; interval: Interval; currency?: Currency }, { locale, returnUrl: billingPageUrl(req) }));

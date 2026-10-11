@@ -147,10 +147,11 @@ async function seatTarget(ctx: Context, seats: number): Promise<SubscriptionRow>
 }
 
 /** GET /api/billing/seats/preview?seats=：加到 seats 个席位，现在按比例收多少、下一期每期多少（最小货币单位） */
-export async function previewSeatChange(ctx: Context, seats: number): Promise<{ seats: number; amountNow: number; amountNext: number; currency: Currency }> {
+export async function previewSeatChange(ctx: Context, seats: number): Promise<{ seats: number; amountNow: number; amountNext: number; currency: Currency; interval: Interval }> {
   requireBillingOwner(ctx);
   const sub = await seatTarget(ctx, seats);
-  return { seats, ...(await stripeChannel().previewSeats(sub, seats)) };
+  // interval：席位确认框写「之后每月 / 每年」（B7）
+  return { seats, ...(await stripeChannel().previewSeats(sub, seats)), interval: sub.interval as Interval };
 }
 
 /** POST /api/billing/seats：确认后立即生效（Stripe 按剩余天数收钱）；成员页随后重试原来的改角色 / 邀请 */
@@ -185,15 +186,25 @@ export type BillingOverview = {
   payment: "card" | "bank_transfer";
   /** 打桩模式（开发 / 测试）：界面可以提示「测试付款」 */
   testMode: boolean;
+  /** 企业版「联系我们」的邮箱（BILLING_SALES_EMAIL；没配时 null，界面不给邮件链接）（B7） */
+  salesEmail: string | null;
 };
 
 /** GET /api/billing（所有者）：当前套餐、积分、最近账单、可升级的套餐与积分包（按当前币种的价格） */
-export async function billingOverview(ctx: Context, locale: Locale): Promise<BillingOverview> {
+export async function billingOverview(ctx: Context, locale: Locale, requested?: Currency): Promise<BillingOverview> {
   requireBillingOwner(ctx);
   const region = billingRegion();
   const sub = await subscriptionOf(ctx.workspaceId);
   const currencies: Currency[] = region === "cn" ? ["CNY"] : sub.customerRef ? [sub.currency as Currency] : STRIPE_CURRENCIES;
-  const currency = currencies.includes(sub.currency as Currency) ? (sub.currency as Currency) : currencies.includes(defaultCurrency(region, locale)) ? defaultCurrency(region, locale) : currencies[0]!;
+  // requested：升级对话框切换币种（还没付过款时，B7）；不在可选范围里的忽略
+  const currency =
+    requested && currencies.includes(requested)
+      ? requested
+      : currencies.includes(sub.currency as Currency)
+        ? (sub.currency as Currency)
+        : currencies.includes(defaultCurrency(region, locale))
+          ? defaultCurrency(region, locale)
+          : currencies[0]!;
   const catalog = await loadCatalog();
   let balance: BalanceView | null = null;
   try {
@@ -223,5 +234,6 @@ export async function billingOverview(ctx: Context, locale: Locale): Promise<Bil
     currencies,
     payment: region === "cn" ? "bank_transfer" : "card",
     testMode: region !== "cn" && stripeMode() !== "live",
+    salesEmail: String(process.env.BILLING_SALES_EMAIL ?? "").trim() || null,
   };
 }

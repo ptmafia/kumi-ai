@@ -120,6 +120,7 @@ import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { handleOntologyApi } from "./ontology/routes";
 import { handleBillingApi, isBillingPath } from "./billing/routes";
+import { noteBillingDenied, rememberRequestContext } from "./billing/upgrade-requests";
 import { handleStripeWebhookRequest } from "./billing/payment-routes";
 import { registerGauge } from "./metrics";
 import { changeMemberRole, transferOwnership } from "./members";
@@ -625,6 +626,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, body.plan ? { plan: body.plan } : {})), 201);
     }
     const ctx = await requestContext(req);
+    // 计费 402 时通知所有者要知道是谁发的请求（计费 B7，server/billing/upgrade-requests.ts）
+    rememberRequestContext(req, ctx);
     if (parts[0] === "apps" || parts[0] === "store") {
       // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批
       if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
@@ -1991,6 +1994,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     fail(404, "接口不存在");
   } catch (e) {
+    // 非所有者被计费 402 拦下：通知所有者（同一原因 24 小时一次；失败只记日志）
+    await noteBillingDenied(req, e);
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
       const lang = requestLocale(req);

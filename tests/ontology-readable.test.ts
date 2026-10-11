@@ -280,7 +280,7 @@ test("自动规则的一句话：英文、日文", async () => {
   assert.match(en, /1\.5/);
   // 类型、指标的标题是定义里写的（这份夹具是中文），框架文字不能漏翻
   assert.doesNotMatch(en, /检查|通知|当|分析/);
-  assert.equal(en, "Checked daily at 09:00: when a 广告活动 has ROAS（平台口径） below 1.5 for 3 days in a row, notify the owner, and ask “Ads analyst” to analyze: look into it (up to 3 times a day).");
+  assert.equal(en, "Checked daily at 09:00: when a 广告活动 matches: ROAS（平台口径） below 1.5 for 3 days in a row, notify the owner, and ask “Ads analyst” to analyze: look into it (up to 3 times a day).");
   assert.match(ja, /^毎日 09:00 にチェック：/);
   assert.match(ja, /広告分析/);
 });

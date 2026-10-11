@@ -17,6 +17,9 @@ import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
+
+/** 确认卡标题按界面语言写的工具（服务端标签是中文；自动规则，本体 P1 N7） */
+const RULE_APPROVAL_TOOLS = new Set(["create_rule", "update_rule", "pause_rule"]);
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
 import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
@@ -523,8 +526,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       reloadDetail();
     }
   };
+  // 自动规则的工具（P1 N7）：服务端的工具标签是中文，确认卡标题按界面语言用步骤名（labels.ts）
+  const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) =>
+    !o.source && a.tool && RULE_APPROVAL_TOOLS.has(a.tool) ? { ...o, label: label(a.tool, (a.args ?? {}) as Record<string, unknown>).name } : o;
   const approvalView = (a: PendingApproval): ApprovalView => ({
-    ...approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name),
+    ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
     summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
   });

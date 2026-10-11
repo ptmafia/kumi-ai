@@ -224,7 +224,8 @@ export function ApprovalCard({
               </Button>
             )}
             {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
-            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && (
+            {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
+            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && preview?.component !== "ontology_rule" && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动允许「{name}」", { name })}

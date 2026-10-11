@@ -29,7 +29,7 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
           <span data-user-content className="line-through decoration-ink-4">{data.before}</span>
         </p>
       )}
-      <p data-rule-sentence className="m-0 text-ui font-medium break-words text-ink">
+      <p data-rule-sentence data-user-content className="m-0 text-ui font-medium break-words text-ink">
         {data.sentence}
       </p>
       {!pauseOnly && bt && (
@@ -51,7 +51,7 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
       )}
       {!pauseOnly && current && (
         <p data-rule-current className="m-0 text-caption break-words text-ink-2">
-          {current}
+          <span data-user-content>{current}</span>
           {data.current && data.current.count > 0 && <span className="text-ink-3">{t("；要分析可以直接在这里问我")}</span>}
         </p>
       )}

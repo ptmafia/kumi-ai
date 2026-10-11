@@ -97,6 +97,8 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   if (toolName === "load_skill" || toolName === "list_import_files" || toolName === "preview_import" || toolName === "import_objects") return "";
   // 本体工具的步骤名已经写明查了什么、算了什么（ontologyStepName）
   if (isOntologyStepTool(toolName) || isOntologyActionTool(toolName)) return "";
+  // 自动规则（P1 N7）：步骤名已经写了规则名，参数里是条件表达式，主视图不出现
+  if (toolName === "create_rule" || toolName === "update_rule" || toolName === "pause_rule" || toolName === "list_rules") return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))

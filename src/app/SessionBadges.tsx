@@ -43,9 +43,11 @@ export function SessionBadges({ badges, dense = false, children }: { badges: Bad
         </StatusPill>
       )}
       {badges.automation && (
-        <StatusPill tone="neutral" icon={null} className={cls} data-session-automation>
-          {t("session::自动规则")}
-        </StatusPill>
+        <span data-session-automation className="contents">
+          <StatusPill tone="neutral" icon={null} className={cls}>
+            {t("session::自动规则")}
+          </StatusPill>
+        </span>
       )}
     </>
   );

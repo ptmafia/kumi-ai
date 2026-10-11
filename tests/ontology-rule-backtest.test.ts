@@ -48,23 +48,23 @@ fake.google.rows.splice(0, Infinity);
 
 const tz = "Asia/Shanghai";
 const H = 3_600_000;
-// 「现在」：11-05 08:00 上海；回放 10-06..11-04 共 30 个检查点（第一个只记基线）
+// 「现在」：11-05 08:00 上海（今天的 9:00 还没到）；回放 10-06..11-04 共 30 次检查，10-05 是基线
 const NOW = Date.parse("2026-11-05T00:00:00Z");
 const sys = { workspaceId: ws, userId: "system", role: "owner" as const, system: true };
 
 async function realChecks(when: Parameters<typeof R.createRule>[2]["when"]): Promise<{ day: string; oids: string[] }[]> {
   for (const r of await repo(OntoRules).find({ where: { workspaceId: ws } })) await R.deleteRule(ctx, r.id);
-  let clock = Date.parse("2026-10-05T02:00:00Z");
+  let clock = Date.parse("2026-10-04T02:00:00Z");
   sched._setSchedulerClock(() => clock);
   const rule = await R.createRule(ctx, coreId, { when, then: [{ notify: ["creator"] }] }, { mode: "api", now: clock });
   const out: { day: string; oids: string[] }[] = [];
-  for (let i = 0; i < 30; i++) {
-    clock = Date.parse(`${day("2026-10-06", i)}T01:00:00Z`); // 9:00 上海
+  for (let i = 0; i < 31; i++) {
+    clock = Date.parse(`${day("2026-10-05", i)}T01:00:00Z`); // 9:00 上海；第一次只记基线
     await repo(OntoRules).update({ id: rule.id }, { nextCheckAt: clock });
     await R.checkDueRules(sys, coreId, clock);
     const run = await repo(OntoRuleRuns).findOne({ where: { workspaceId: ws, ruleId: rule.id }, order: { at: "DESC" } });
     const d = JSON.parse(run!.fired);
-    if (d.count) out.push({ day: day("2026-10-06", i), oids: d.objects.map((o: { oid: string }) => o.oid).sort() });
+    if (d.count) out.push({ day: day("2026-10-05", i), oids: d.objects.map((o: { oid: string }) => o.oid).sort() });
   }
   return out;
 }
@@ -79,7 +79,7 @@ for (const [name, when] of [
     const before = fake.calls.length;
     const bt = await backtestRule(ctx, rt, { when: when as never, ontologyId: coreId, createdBy: ctx.userId }, tz, NOW);
     const replayCalls = fake.calls.length - before;
-    assert.equal(bt.days, 29, "30 个检查点，第一个是基线");
+    assert.equal(bt.days, 30, "最近 30 次检查，再往前一次是基线");
     const replay = bt.fires.map((f) => ({ day: f.day, oids: [...f.oids].sort() }));
     const real = await realChecks(when as never);
     assert.ok(real.length > 2, `数据里要有几次提醒：${real.length}`);

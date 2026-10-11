@@ -69,9 +69,11 @@ export async function backtestRule(
   const [hour, minute] = c && !c.hourly ? [c.hour, c.minute] : [Number(RULE_DEFAULTS.check.slice(6, 8)), Number(RULE_DEFAULTS.check.slice(9, 11))];
   const today = dateInZone(now, tz);
   // 第一个点是基线：再往前一天
-  const points = Array.from({ length: days + 1 }, (_, i) => addDays(today, i - days))
+  // 最近 days 次已经过去的检查（今天的检查时间还没到就从昨天往回数），再往前一次当基线
+  const points = Array.from({ length: days + 2 }, (_, i) => addDays(today, i - days - 1))
     .map((day) => ({ day, at: zonedTime(day, hour, minute, tz) }))
-    .filter((p) => p.at <= now);
+    .filter((p) => p.at <= now)
+    .slice(-(days + 1));
   if (!points.length) return { days: 0, fires: [], titles: new Map(), type: null };
   const daily = dailySource(ctx, rt, { from: addDays(points[0].day, -DAYS_IN_ROW_LOOKBACK - 1), to: addDays(points.at(-1)!.day, -1) }, o.signal);
   const clock = o.clock ?? Date.now;

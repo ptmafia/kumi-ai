@@ -44,9 +44,10 @@ export function ruleStatus(r: Pick<RuleListItem, "status" | "snoozedUntil" | "ex
 
 /** 本月计数：「本月：提醒 14 次 · 自动分析 6 次（约 $1.80）· 自动执行 2 次」（没有的项不写） */
 export function monthText(m: RuleListItem["month"]): string {
-  const parts = [t("提醒 {n} 次", { n: m.notified })];
-  if (m.agentRuns) parts.push(m.agentCost ? t("自动分析 {n} 次（约 ${cost}）", { n: m.agentRuns, cost: m.agentCost.toFixed(2) }) : t("自动分析 {n} 次", { n: m.agentRuns }));
-  if (m.actions) parts.push(t("自动执行 {n} 次", { n: m.actions }));
+  const parts = [m.notified === 1 ? t("提醒 1 次") : t("提醒 {n} 次", { n: m.notified })];
+  const runs = m.agentRuns === 1 ? t("自动分析 1 次") : t("自动分析 {n} 次", { n: m.agentRuns });
+  if (m.agentRuns) parts.push(m.agentCost ? t("{runs}（约 ${cost}）", { runs, cost: m.agentCost.toFixed(2) }) : runs);
+  if (m.actions) parts.push(m.actions === 1 ? t("自动执行 1 次") : t("自动执行 {n} 次", { n: m.actions }));
   return t("本月：{list}", { list: parts.join(" · ") });
 }
 

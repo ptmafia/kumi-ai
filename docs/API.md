@@ -474,13 +474,27 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /apps/:ref/rollback | `{ version }` 回滚 |
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
-| POST | /apps/:ref/invoke | `{ capability, args, confirmed? }` 调用 Kumi 能力（也接受应用令牌）；需要使用者确认的调用（系统集成的写动作，见「系统集成 · 确认与审计」）没带 `confirmed: true` 时返回 200 `{ confirm: { label, args, preview?, field } }`、不执行，Kumi 页面弹确认卡、允许后把参数放回 `args[field]` 再发；能力清单含数据表 `tables.*`，失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
+| POST | /apps/:ref/invoke | `{ capability, args, confirmed? }` 调用 Kumi 能力（也接受应用令牌）；需要使用者确认的调用（系统集成的写动作，见「系统集成 · 确认与审计」）没带 `confirmed: true` 时返回 200 `{ confirm: { label, args, preview?, field } }`、不执行，Kumi 页面弹确认卡、允许后把参数放回 `args[field]` 再发；能力清单含数据表 `tables.*` 与本体 `ontology.describe / query / metric / resolve / action`（P1 N8，见下）；本体动作 `ontology.action` 同样第一次返回 `{ confirm }`（`preview` 是与 Agent 同一张动作确认卡，没有 `field`：允许后整份参数再发），失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
 | GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
 | PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
 | POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef | mcpId, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；Kumi 应用只能调本应用的工具，外部 MCP 必须带会话、只能调这个资源已启用的工具（没有 `readOnlyHint` 或资源要求确认时先确认）（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |
 | GET | /store/listings | 商店上架列表（普通用户只看上架中的） |
 | POST | /store/listings | `{ ref }` 上架（平台管理员） |
 | POST | /store/listings/:id/update\|delist\|relist | 更新上架版本 / 下架 / 重新上架（平台管理员） |
+
+### 应用读本体（`kumi.ontology`，P1 N8）
+
+经 `POST /apps/:ref/invoke` 调用，权限来自 `kumi-app.json` 的 `ontology { use, actions, segments? }`（换成 `ontology.read:<本体标识>`、`ontology.action:<动作全名>`，授权页各一行）。以使用者本人的权限与凭据执行；结果与 Agent 的同名工具同一组函数（`ontologyReadApi`）。
+
+| 能力 | args | 返回 |
+|---|---|---|
+| `ontology.describe` | `{ type? \| metric? \| link? \| action? }` | `describe_ontology` 的结果 + `available: true`（部分本体不可用时另有 `unavailable`）；全部不可用时 `{ available: false, reason, unavailable: [{ ontology, reason: "not_found" \| "unpublished", message }], types: [], links: [], metrics: [], actions: [], segments: [] }` |
+| `ontology.query` | `{ type, where?, segment?, mine?, period?, sort?, limit? (1–200), cursor?, include?, select? }` | `query_objects` 的结果（不含 `answerNotes` / `notes` / `next`）+ `provenance { type, typeTitle, mode, ontology, sources?, asOf?, fetchedAt?, segment? }` + `source` |
+| `ontology.metric` | `{ metric, period, groupBy?, grain?, filters?, segment?, mine?, compare? }` | `compute_metric` 的结果（不含 `answerNotes` / `notes`）+ `v`；`source` = `metricSourceLabel(provenance, 请求语言)`，与 Agent 卡片「来源：」逐字相同 |
+| `ontology.resolve` | `{ text, type?, limit? (1–20) }` | 候选数组 `[{ _oid, type, typeTitle, title, score, matchedBy, exact, mode }]` |
+| `ontology.action` | `{ name, object?, toIds?, params? }` | 未确认：200 `{ confirm: { label, args, preview } }`；确认后：`{ ok: true, object: { _oid, title } \| null, changes, warnings? }`，要评审时 `{ ok: true, submitted: true, reviewId, reviewers, message }`（不执行），集成结果不明时 `{ ok: false, unknown: true, object, message }`。审计 `ontology.action` / `ontology.action.review`，`via: "app:<ref>"` |
+
+错误码：403 `permission_denied`（没有已授权的 `ontology.read:*` 或动作权限）、403 `ontology_forbidden`（使用者看不到声明的本体：「你还不能查看本体「…」，请找它的负责人」）、409 `ontology_unavailable`（声明的本体都没发布或不在了）、400 `unknown_type` / `unknown_metric` / `metric_unavailable` / `bad_query` / `bad_filter`（`mine` 时指标能分组的对象都没有负责人）/ `action_check`、404 `action_not_found`、409 `integration_missing` / `integration_not_connected`、429（每个应用每人每分钟 120 次）。`GET /apps/:ref` 的 `permissions[].label` 对本体权限写本体名与动作标题。
 
 能力清单与调用链见 [APPS.md](APPS.md)。
 

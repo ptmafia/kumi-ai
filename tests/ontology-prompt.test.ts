@@ -40,9 +40,11 @@ test("位置：在「## 运行约束」之后、技能目录之前；两次构�
   assert.match(a, /ROAS（平台口径） `platform_roas`@1/);
   // 我方口径 ROAS 暂不可算，附原因与对照指标
   assert.match(a, /ROAS `roas`@1.*暂不可算：需要先同意存储数据（P1 提供） · 可以改用「ROAS（平台口径）」`platform_roas`/);
-  assert.match(a, /平台口径的 ROAS 是各平台自报的转化价值除以花费/);
+  // 挂在类型上的说明不进摘要（P1 E3：取数时随结果给出），只写条数
+  assert.doesNotMatch(a, /平台口径的 ROAS 是各平台自报的转化价值除以花费/);
+  assert.match(a, /## 说明\n- 说明 1 条：取数时随结果给出\n/);
   assert.match(a, /数字一律用 compute_metric 算/);
-  assert.match(a, /结果标了 confident 时直接用第一个候选，并在回答里说明选的是哪个；没有 confident 而候选不止一个时用 ask_user/);
+  assert.match(a, /context 传用户的原话）；coverage 为 full 时直接用第一个候选，并在回答里说明选的是哪个；partial 时用 ask_user/);
   assert.doesNotMatch(a, /\d{4}-\d{2}-\d{2}|实例数|数据截至/);
   assert.doesNotMatch(a, /## 可以执行的动作/, "没选动作时不列");
 
@@ -96,4 +98,24 @@ test("没有绑定 / 都没发布：空串；加载抛错时 harness 照常生�
   assert.equal(ontologySummary(await loadRuntime(ctx, { ids: [], actions: [] }), "zh"), "");
   // 坏掉的运行时（types 不是 Map）：ontologySummary 抛错，harness 的 try/catch 兜住
   assert.throws(() => ontologySummary({ core: { v: 1 }, scenarios: [], types: { size: 1 } } as any, "zh"));
+});
+
+test("说明（P1 E3）：摘要只列全局说明；挂在类型 / 指标上的写一行「说明 N 条：取数时随结果给出」；输出确定", async () => {
+  const base = await loadRuntime(ctx, { ids: [coreId], actions: [] });
+  const def = base!.core!.def;
+  const extra = [
+    { name: "z_refund", on: "campaign", text: "退款按回写日期算，不是下单日期", triggers: ["退款"] },
+    { name: "a_roas", metric: "platform_roas", text: "平台 ROAS 不含退款" },
+    { name: "m_global", text: "金额不换算币种。" },
+  ];
+  const rt = { ...base!, core: { ...base!.core!, def: { ...def, guidance: [...def.guidance, ...extra] } } } as typeof base;
+  const s = ontologySummary(rt, "zh");
+  assert.doesNotMatch(s, /退款按回写日期算|平台 ROAS 不含退款|平台口径的 ROAS 是各平台自报/, "挂着的说明不进摘要");
+  assert.match(s, /## 说明\n- 金额不换算币种。\n- 说明 3 条：取数时随结果给出\n## 规则/, "全局说明照列，最后一行写条数");
+  const reversed = { ...rt!, core: { ...rt!.core!, def: { ...rt!.core!.def, guidance: [...rt!.core!.def.guidance].reverse() } } } as typeof rt;
+  assert.equal(s, ontologySummary(reversed, "zh"), "说明的顺序不影响输出");
+  assert.match(ontologySummary(rt, "en"), /\n- Notes on types and metrics: 3, given along with query results\n/);
+  // 没有挂着的说明时不写这一行
+  const none = { ...base!, core: { ...base!.core!, def: { ...def, guidance: [extra[2]] } } } as typeof base;
+  assert.doesNotMatch(ontologySummary(none, "zh"), /取数时随结果给出/);
 });

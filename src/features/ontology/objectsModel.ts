@@ -7,7 +7,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 import { PLATFORM_LABELS } from "../../../shared/ontology/labels.ts";
 import { scopedName } from "../../../shared/ontology/names.ts";
 import { templateVars } from "../../../shared/ontology/template.ts";
-import type { Layer, LinkDef, ObjectTypeDef, OntologyDef, Platform, PropertyDef } from "../../../shared/ontology/types.ts";
+import type { Layer, LinkDef, ObjectTypeDef, OntologyDef, Platform, PropertyDef, SegmentDef } from "../../../shared/ontology/types.ts";
 import type { FilterOp, TableColumn } from "../../../shared/tables.ts";
 import { filterOpsOf, type SortState } from "@/features/assets/tableModel";
 import { countOf } from "./model";
@@ -272,3 +272,13 @@ export function rangeOf(preset: Exclude<RangePreset, "custom">, now = new Date()
 
 /** 个人信息属性在界面筛选里能用的条件：等于、为空（服务端还认 in；与实时查询同一条规则） */
 export const piiFilterOps = (c: Pick<TableColumn, "type">): FilterOp[] => filterOpsOf(c.type).filter((o) => o === "eq" || o === "empty");
+
+/**
+ * 实例页签「分群」下拉（P1 N1）：定义这个类型的本体里、已发布的、圈这个类型的分群（场景页里引用的核心类型用核心的分群）。
+ * 没有分群时返回空，下拉不出现。
+ */
+export function typeSegments(bt: Pick<BrowseType, "type" | "core">, published: OntologyDef | null, core: OntologyDef | null): SegmentDef[] {
+  const def = bt.core ? core : published;
+  const local = bt.type.name.includes(".") ? bt.type.name.slice(bt.type.name.lastIndexOf(".") + 1) : bt.type.name;
+  return (def?.segments ?? []).filter((s) => s.on === bt.type.name || s.on === local);
+}

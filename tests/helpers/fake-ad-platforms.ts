@@ -12,9 +12,9 @@ import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../
 export type FakePlatform = StandardPlatform;
 export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any };
 
-export type MetaCampaign = { id: string; name: string; status?: string };
+export type MetaCampaign = { id: string; name: string; status?: string; account_id?: string; daily_budget?: string };
 export type MetaInsight = { campaign_id: string; campaign_name?: string; date_start: string; date_stop?: string; spend: string; account_currency?: string; action_values?: { action_type: string; value: string }[] };
-export type GoogleCampaign = { campaign: { id: string; name: string; status?: string; resourceName?: string } };
+export type GoogleCampaign = { campaign: { id: string; name: string; status?: string; resourceName?: string }; customer?: { id: string }; campaignBudget?: { id: string; amountMicros: string } };
 export type GoogleRow = { campaign: { id: string; name?: string }; segments: { date: string }; metrics: { costMicros: string; conversionsValue: number }; customer?: { currencyCode: string } };
 export type ShopifyOrder = Record<string, unknown> & { id: string; name: string; createdAt: string };
 export type ShopifyCustomer = Record<string, unknown> & { id: string; createdAt: string };
@@ -144,6 +144,14 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       };
       const filtering = query.filtering ? (JSON.parse(query.filtering) as { field: string; operator: string; value: unknown }[]) : [];
       const passFilter = (id: string) => filtering.every((x) => !/\bid$/.test(x.field) || x.operator !== "IN" || (x.value as string[]).includes(id));
+      // 标准写动作（P1 N3）：POST /{campaign_id}，请求体 { status } 或 { daily_budget }
+      if (req.method === "POST" && /^\/[0-9]+$/.test(path)) {
+        const c = state.meta.campaigns.find((x) => x.id === path.slice(1));
+        if (!c) return json(400, { error: { message: "Unsupported post request. Object does not exist", code: 100 } });
+        if (body?.status !== undefined) c.status = String(body.status);
+        if (body?.daily_budget !== undefined) c.daily_budget = String(body.daily_budget);
+        return json(200, { success: true });
+      }
       if (path === "/me/adaccounts") return page([{ id: FAKE_IDS.metaAccount, account_id: FAKE_IDS.metaAccount.slice(4), name: "Fake Meta", currency: "CNY", timezone_name: "Asia/Shanghai", account_status: 1 }]);
       if (path === `/${FAKE_IDS.metaAccount}/campaigns`) return page(state.meta.campaigns.filter((c) => passFilter(c.id)));
       if (path === `/${FAKE_IDS.metaAccount}/insights`) {
@@ -159,6 +167,26 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       return json(400, { error: { message: "Unknown path", code: 100 } });
     }
     if (platform === "google_ads") {
+      // 标准写动作（P1 N3）：campaigns:mutate 改状态、campaignBudgets:mutate 改预算
+      const mutate = /\/customers\/([0-9]+)\/(campaigns|campaignBudgets):mutate$/.exec(u.pathname);
+      if (mutate && req.method === "POST") {
+        const results: { resourceName: string }[] = [];
+        for (const op of body?.operations ?? []) {
+          const rn = String(op?.update?.resourceName ?? "");
+          const id = rn.split("/").pop();
+          if (mutate[2] === "campaigns") {
+            const c = state.google.campaigns.find((x) => x.campaign.id === id);
+            if (!c || op.updateMask !== "status") return json(400, { error: { code: 400, message: "INVALID_ARGUMENT" } });
+            c.campaign.status = op.update.status;
+          } else {
+            const c = state.google.campaigns.find((x) => x.campaignBudget?.id === id);
+            if (!c || op.updateMask !== "amountMicros" || !/^[0-9]+$/.test(String(op.update.amountMicros))) return json(400, { error: { code: 400, message: "INVALID_ARGUMENT" } });
+            c.campaignBudget!.amountMicros = String(op.update.amountMicros);
+          }
+          results.push({ resourceName: rn });
+        }
+        return json(200, { results });
+      }
       if (!u.pathname.endsWith(`/customers/${FAKE_IDS.googleCustomer}/googleAds:search`)) return json(404, { error: { code: 404, message: "not found" } });
       const q = String(body?.query ?? "");
       const between = /segments\.date\s+BETWEEN\s+'(\d{4}-\d{2}-\d{2})'\s+AND\s+'(\d{4}-\d{2}-\d{2})'/i.exec(q);

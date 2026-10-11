@@ -16,7 +16,7 @@ import { splitUserContent, type ReferenceRef } from "../../../shared/references"
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
-import { splitForwardedName } from "./labels";
+import { splitForwardedName, stepNameSaysAll } from "./labels";
 import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
@@ -25,6 +25,7 @@ import { joinList, locale, t } from "@/lib/i18n";
 import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
+import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
@@ -96,6 +97,10 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   if (toolName === "load_skill" || toolName === "list_import_files" || toolName === "preview_import" || toolName === "import_objects") return "";
   // 本体工具的步骤名已经写明查了什么、算了什么（ontologyStepName）
   if (isOntologyStepTool(toolName) || isOntologyActionTool(toolName)) return "";
+  // 自动规则（P1 N7）：步骤名已经写了规则名，参数里是条件表达式，主视图不出现
+  if (toolName === "create_rule" || toolName === "update_rule" || toolName === "pause_rule" || toolName === "list_rules") return "";
+  // 本体构建、变更清单、检查等：步骤名已经是人话（「保存本体变更（3 条）」），不跟原始参数（「changes: [{"op":…」）
+  if (stepNameSaysAll(toolName)) return "";
   if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
@@ -248,6 +253,12 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (m.role === "custom") {
       const r = m.data?.customType === REVIEW_RESULT_TYPE ? stripReviewResultBlock(m.content || textOf(m)).result : undefined;
       if (r) current().items.push({ type: "review_result", id: m.id, result: r });
+      // 自动规则写进会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象可以撤回
+      if (m.data?.customType === RULE_NOTE_TYPE) {
+        const d = (m.data?.details ?? {}) as Partial<RuleNoteDetails>;
+        const text = (m.content || textOf(m)).trim();
+        if (text) current().items.push({ type: "rule_note", id: m.id, text, ...(d.text && typeof d.text.message === "string" ? { msg: d.text } : {}), ruleId: String(d.ruleId ?? ""), runId: String(d.runId ?? ""), ...(Array.isArray(d.undo) && d.undo.length ? { undo: d.undo } : {}) });
+      }
       continue;
     }
     const t = current();
@@ -389,7 +400,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       name: childName,
       toolName: childName,
       args,
-      argsSummary: argsSummary("", args),
+      argsSummary: argsSummary(childName, args),
       status: tool.status,
       durationMs: tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined,
       result: liveResultText(tool.result),
@@ -491,6 +502,8 @@ export const ASK_USER = "ask_user";
 const STANDALONE = new Set([SHOW_CARD, ASK_USER]);
 /** 结果里带卡片的工具（服务端生成的本体变更清单，计划 M2-5）：完成且有卡片时作为卡片显示，否则是普通步骤 */
 export const CARD_RESULT_TOOLS = new Set(["save_ontology", "propose_ontology_changes", "show_ontology_changes"]);
+/** 结果里可能带卡片的工具：上面这些，加上本体动作（onto_*：提交主管评审时结果是 ontology_action 卡片，计划 P1 N4） */
+export const isCardResultTool = (name: string) => CARD_RESULT_TOOLS.has(name) || name.startsWith("onto_");
 
 /**
  * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
@@ -498,7 +511,7 @@ export const CARD_RESULT_TOOLS = new Set(["save_ontology", "propose_ontology_cha
  */
 function splitCardSteps(turns: Turn[]) {
   // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
-  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (CARD_RESULT_TOOLS.has(s.toolName) && !!cardOf(s));
+  const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (isCardResultTool(s.toolName) && !!cardOf(s));
   for (const t of turns) {
     if (!t.items.some((i) => i.type === "steps" && i.steps.some(standalone))) continue;
     const out: TurnItem[] = [];
@@ -518,7 +531,7 @@ function splitCardSteps(turns: Turn[]) {
         else {
           flush();
           if (appUiOf(s)) out.push({ type: "app", id: `app-${s.id}`, step: s, autoLoad: false });
-          else out.push(s.toolName === SHOW_CARD || CARD_RESULT_TOOLS.has(s.toolName) ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
+          else out.push(s.toolName === SHOW_CARD || isCardResultTool(s.toolName) ? { type: "card", id: `card-${s.id}`, step: s } : { type: "question", id: `question-${s.id}`, step: s });
         }
       }
       flush();

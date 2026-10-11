@@ -1,5 +1,6 @@
 import type { MentionRef } from "../../../shared/mention";
 import type { ReferenceRef } from "../../../shared/references";
+import type { TextMsg } from "../../../shared/ontology/readable";
 
 export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference" | "ontology";
 /** running 进行中 · done 完成 · error 失败 · awaiting 等待人工确认 · stopped 运行已结束但这一步没有结果（被停止或中断） */
@@ -60,6 +61,8 @@ export type PendingApproval = {
   interruptedAt?: number;
   /** 写操作的预览（交互卡片 §3.7）：发出去的样子、影响面、允许修改的参数 */
   preview?: import("../../../shared/cards/types").PreviewView;
+  /** 挂起的确认（自动规则准备好的动作，本体 P1 N6）：过期时间；没有运行在等，处理后重新读会话 */
+  expiresAt?: number;
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */
@@ -112,7 +115,9 @@ export type TurnItem =
   /** 提问（ask_user）：等你回答的表单，或回答后收起的「你的回答」。转发来的子 Agent 提问没有 step */
   | { type: "question"; id: string; step?: Step; pending?: PendingQuestion }
   /** 写回会话的评审结论（评审单 §6.4）：不接着运行时是一条可见的 custom 消息 */
-  | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock };
+  | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock }
+  /** 自动规则写进 automation 会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象各有「撤回」 */
+  | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] };
 
 export type ErrorKind = "send" | "run" | "stream";
 

@@ -18,6 +18,7 @@ writeFileSync(
     async remember(args, { kumi }) { await kumi.data.user.set("last", args.text); return { saved: await kumi.data.user.get("last"), me: (await kumi.user.get()).user.name }; },
     async no_kumi(_a, { kumi }) { return { hasKumi: kumi !== null }; },
     async sheet(_a, { kumi }) { try { return await kumi.integrations.call("sheets", "read_range", { range: "A1" }); } catch (e) { return { status: e.status, code: e.code }; } },
+    async roas(_a, { kumi }) { const r = await kumi.ontology.metric("platform_roas", { period: "last_7_days", mine: true }); return { value: r.total.value, source: kumi.ontology.sourceLabel(r) }; },
     notAFunction: 1,
     helper(x) { return x * 2; },
     async uses_this(args) { return this.helper(args.n); },
@@ -38,6 +39,7 @@ const kumi = http.createServer(async (req, res) => {
   if (body.capability === "data.set") store.set(body.args.key, body.args.value), res.end(JSON.stringify({ value: null }));
   else if (body.capability === "data.get") res.end(JSON.stringify({ value: store.get(body.args.key) ?? null }));
   else if (body.capability === "user.get") res.end(JSON.stringify({ value: { user: { id: "u", name: "小王" } } }));
+  else if (body.capability === "ontology.metric") res.end(JSON.stringify({ value: { total: { value: 2.5 }, source: "ROAS · 平台口径 v1 · 实时 · 只含 Meta" } }));
   else if (body.capability === "integrations.call") res.writeHead(409).end(JSON.stringify({ error: "需要先连接「Sheets」", code: "integration_not_connected" }));
   else res.writeHead(403).end(JSON.stringify({ error: "应用没有获得权限" }));
 });
@@ -72,6 +74,12 @@ test("工具里的 kumi.integrations.call：映射到 integrations.call，错误
   const r = await (await call("sheet", { args: {}, kumi: { url: kumiUrl, token: "app_tok", ref: "res:artifact_1" } })).json();
   assert.deepEqual(r, { ok: true, result: { status: 409, code: "integration_not_connected" } });
   assert.deepEqual(seen.at(-1).body, { capability: "integrations.call", args: { integration: "sheets", action: "read_range", input: { range: "A1" } } });
+});
+
+test("工具里的 kumi.ontology（P1 N8）：metric 映射到 ontology.metric，sourceLabel 取出处", async () => {
+  const r = await (await call("roas", { args: {}, kumi: { url: kumiUrl, token: "app_tok", ref: "res:artifact_1" } })).json();
+  assert.deepEqual(r, { ok: true, result: { value: 2.5, source: "ROAS · 平台口径 v1 · 实时 · 只含 Meta" } });
+  assert.deepEqual(seen.at(-1).body, { capability: "ontology.metric", args: { metric: "platform_roas", period: "last_7_days", mine: true } });
 });
 
 test("审查 M15：工具函数以 tools 对象为 this 调用（对象方法里可以用 this.helper）", async () => {

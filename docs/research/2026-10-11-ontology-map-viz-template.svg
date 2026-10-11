@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="660" viewBox="0 0 1320 660" font-family="PingFang SC, Noto Sans SC, Hiragino Sans GB, sans-serif">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#736b60"/></marker></defs>
+<rect width="1320" height="660" fill="#faf8f4"/>
+<text x="24" y="30" font-size="14" fill="#5f5a52" font-weight="600" text-anchor="start" >示意 2 · 营销模板本体（8 个类型 · 4 条关系 · 9 个指标 · 4 种来源）· 默认状态</text>
+<rect x="24" y="48" width="230" height="30" rx="8" fill="#ffffff" stroke="#e2dccf"/>
+<circle cx="42" cy="62" r="5" fill="none" stroke="#857c70" stroke-width="1.5"/><line x1="46" y1="66" x2="50" y2="70" stroke="#857c70" stroke-width="1.5"/>
+<text x="58" y="68" font-size="13" fill="#857c70" font-weight="normal" text-anchor="start" >搜索类型或指标</text>
+<rect x="280" y="56" width="12" height="12" rx="3" fill="#5f5a52" opacity="0.85"/><text x="298" y="67" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >团队维护</text>
+<rect x="368" y="56" width="12" height="12" rx="3" fill="#3d4f8c" opacity="0.85"/><text x="386" y="67" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >广告平台 · Meta · Google Ads</text>
+<rect x="595.2" y="56" width="12" height="12" rx="3" fill="#2d6b62" opacity="0.85"/><text x="613.2" y="67" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >店铺 · Shopify</text>
+<rect x="728.8000000000001" y="56" width="12" height="12" rx="3" fill="#6a4c93" opacity="0.85"/><text x="746.8000000000001" y="67" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >分析工具 · GA4</text>
+<text x="866.5600000000001" y="67" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="start" >◯ 胶囊 = 跨来源指标</text>
+<rect x="24" y="92" width="1272" height="530" rx="12" fill="#ffffff" stroke="#e2dccf"/>
+<g>
+<rect x="56" y="128" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 66 128 H 230 A 10 10 0 0 1 240 138 V 134 H 56 V 138 A 10 10 0 0 1 66 128" fill="#5f5a52" opacity="0.85"/>
+<text x="70" y="158" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >营销活动</text>
+<circle cx="74" cy="175" r="3.5" fill="#2f6b3f"/>
+<text x="83" y="179" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >有数据</text>
+<text x="127" y="179" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >· 团队</text>
+<line x1="68" y1="190" x2="228" y2="190" stroke="#f3efe7"/>
+<text x="70" y="209" font-size="12" fill="#857c70" font-weight="normal" text-anchor="start" >还没有指标</text>
+</g>
+<g>
+<rect x="300" y="128" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 310 128 H 474 A 10 10 0 0 1 484 138 V 134 H 300 V 138 A 10 10 0 0 1 310 128" fill="#3d4f8c" opacity="0.85"/>
+<text x="314" y="158" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >广告账户</text>
+<circle cx="318" cy="175" r="3.5" fill="#2f6b3f"/>
+<text x="327" y="179" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="371" y="179" font-size="12" fill="#3d4f8c" font-weight="normal" text-anchor="start" >· Meta</text>
+<line x1="312" y1="190" x2="472" y2="190" stroke="#f3efe7"/>
+<text x="314" y="209" font-size="12" fill="#857c70" font-weight="normal" text-anchor="start" >还没有指标</text>
+</g>
+<g>
+<rect x="178" y="284" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 188 284 H 352 A 10 10 0 0 1 362 294 V 290 H 178 V 294 A 10 10 0 0 1 188 284" fill="#3d4f8c" opacity="0.85"/>
+<text x="192" y="314" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >广告活动</text>
+<circle cx="196" cy="331" r="3.5" fill="#2f6b3f"/>
+<text x="205" y="335" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="249" y="335" font-size="12" fill="#3d4f8c" font-weight="normal" text-anchor="start" >· Meta · Google</text>
+<line x1="190" y1="346" x2="350" y2="346" stroke="#f3efe7"/>
+<text x="192" y="365" font-size="12" fill="#857c70" font-weight="normal" text-anchor="start" >还没有指标</text>
+</g>
+<g>
+<rect x="178" y="440" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 188 440 H 352 A 10 10 0 0 1 362 450 V 446 H 178 V 450 A 10 10 0 0 1 188 440" fill="#3d4f8c" opacity="0.85"/>
+<text x="192" y="470" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >每日广告花费</text>
+<circle cx="196" cy="487" r="3.5" fill="#2f6b3f"/>
+<text x="205" y="491" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="249" y="491" font-size="12" fill="#3d4f8c" font-weight="normal" text-anchor="start" >· Meta · Google</text>
+<line x1="190" y1="502" x2="350" y2="502" stroke="#f3efe7"/>
+<rect x="190" y="508" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="216" y="521" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 3</text>
+<text x="248" y="521" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >花费、点击、ROA…</text>
+</g>
+<path d="M 148.0 220 C 148.0 252.0 240.0 252.0 240.0 282" fill="none" stroke="#736b60" stroke-width="1.5" marker-end="url(#arr)"/><rect x="123.0" y="239" width="62" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="154.0" y="254" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >包含多个</text>
+<path d="M 392.0 220 C 392.0 252.0 300.0 252.0 300.0 282" fill="none" stroke="#736b60" stroke-width="1.5" marker-end="url(#arr)"/><rect x="361.0" y="239" width="50" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="386.0" y="254" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >有多个</text>
+<g><line x1="270.0" y1="376" x2="270.0" y2="438" stroke="#736b60" stroke-width="1.5" marker-end="url(#arr)"/><rect x="239.0" y="397.0" width="62" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="270.0" y="412.0" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >每天一行</text></g>
+<g>
+<rect x="640" y="128" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 650 128 H 814 A 10 10 0 0 1 824 138 V 134 H 640 V 138 A 10 10 0 0 1 650 128" fill="#2d6b62" opacity="0.85"/>
+<text x="654" y="158" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >客户</text>
+<circle cx="658" cy="175" r="3.5" fill="#2f6b3f"/>
+<text x="667" y="179" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="711" y="179" font-size="12" fill="#2d6b62" font-weight="normal" text-anchor="start" >· Shopify</text>
+<line x1="652" y1="190" x2="812" y2="190" stroke="#f3efe7"/>
+<rect x="652" y="196" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="678" y="209" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 1</text>
+<text x="710" y="209" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >新客复购率</text>
+</g>
+<g><line x1="732.0" y1="220" x2="732.0" y2="282" stroke="#736b60" stroke-width="1.5" marker-end="url(#arr)"/><rect x="707.0" y="241.0" width="50" height="22" rx="6" fill="#faf8f4" stroke="#e2dccf"/><text x="732.0" y="256.0" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="middle" >有多个</text></g>
+<g>
+<rect x="640" y="284" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 650 284 H 814 A 10 10 0 0 1 824 294 V 290 H 640 V 294 A 10 10 0 0 1 650 284" fill="#2d6b62" opacity="0.85"/>
+<text x="654" y="314" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >订单</text>
+<circle cx="658" cy="331" r="3.5" fill="#2f6b3f"/>
+<text x="667" y="335" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="711" y="335" font-size="12" fill="#2d6b62" font-weight="normal" text-anchor="start" >· Shopify</text>
+<line x1="652" y1="346" x2="812" y2="346" stroke="#f3efe7"/>
+<rect x="652" y="352" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="678" y="365" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 2</text>
+<text x="710" y="365" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >订单数、订单金额</text>
+</g>
+<path d="M 448 486 H 366" stroke="#3b5bdb" stroke-width="1.5" stroke-dasharray="4 4" fill="none"/>
+<path d="M 616 486 H 732.0 V 380" stroke="#3b5bdb" stroke-width="1.5" stroke-dasharray="4 4" fill="none"/>
+<rect x="448" y="468" width="168" height="36" rx="18" fill="#e0e7ff" stroke="#3b5bdb"/>
+<text x="532.0" y="491" font-size="13" fill="#3b5bdb" font-weight="600" text-anchor="middle" >ROAS（我方口径）</text>
+
+<text x="532.0" y="524" font-size="12" fill="#736b60" font-weight="normal" text-anchor="middle" >跨来源指标 · 暂不可算</text>
+<text x="900" y="116" font-size="12" fill="#857c70" font-weight="normal" text-anchor="start" >还没有关系</text>
+<g>
+<rect x="900" y="128" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 910 128 H 1074 A 10 10 0 0 1 1084 138 V 134 H 900 V 138 A 10 10 0 0 1 910 128" fill="#6a4c93" opacity="0.85"/>
+<text x="914" y="158" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >每日访问</text>
+<circle cx="918" cy="175" r="3.5" fill="#2f6b3f"/>
+<text x="927" y="179" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="971" y="179" font-size="12" fill="#6a4c93" font-weight="normal" text-anchor="start" >· GA4</text>
+<line x1="912" y1="190" x2="1072" y2="190" stroke="#f3efe7"/>
+<rect x="912" y="196" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="938" y="209" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 1</text>
+<text x="970" y="209" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >访问次数</text>
+</g>
+<g>
+<rect x="1108" y="128" width="184" height="92" rx="10" fill="#ffffff" stroke="#e2dccf" stroke-width="1"/>
+<path d="M 1118 128 H 1282 A 10 10 0 0 1 1292 138 V 134 H 1108 V 138 A 10 10 0 0 1 1118 128" fill="#6a4c93" opacity="0.85"/>
+<text x="1122" y="158" font-size="15" fill="#2b2926" font-weight="600" text-anchor="start" >落地页每日</text>
+<circle cx="1126" cy="175" r="3.5" fill="#2f6b3f"/>
+<text x="1135" y="179" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >已接通</text>
+<text x="1179" y="179" font-size="12" fill="#6a4c93" font-weight="normal" text-anchor="start" >· GA4</text>
+<line x1="1120" y1="190" x2="1280" y2="190" stroke="#f3efe7"/>
+<rect x="1120" y="196" width="52" height="18" rx="9" fill="#e0e7ff"/>
+<text x="1146" y="209" font-size="12" fill="#3b5bdb" font-weight="normal" text-anchor="middle" >指标 1</text>
+<text x="1178" y="209" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >关键事件率</text>
+</g>
+<rect x="900" y="284" width="392" height="132" rx="10" fill="#faf8f4" stroke="#e2dccf" stroke-dasharray="4 4"/>
+<text x="914" y="308" font-size="12" fill="#2b2926" font-weight="600" text-anchor="start" >布局按关系，不按来源分栏：</text>
+<text x="914" y="328" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >· 颜色条 + 标签 = 数据从哪来（上面的图例）</text>
+<text x="914" y="348" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >· 只用到一个类型的指标收进卡片「指标 N」</text>
+<text x="914" y="368" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >· 跨来源指标才画成胶囊，并默认连上它用到的类型</text>
+<text x="914" y="388" font-size="12" fill="#5f5a52" font-weight="normal" text-anchor="start" >· 没有关系的类型排在最右，不散落</text>
+<text x="40" y="604" font-size="12" fill="#736b60" font-weight="normal" text-anchor="start" >上面是「一」，下面是「多」 · 指向类型：亮相连的类型和它的指标 · 点开右侧出详情</text>
+<rect x="1176" y="588" width="28" height="24" rx="6" fill="#ffffff" stroke="#e2dccf"/><text x="1190" y="605" font-size="13" fill="#5f5a52" font-weight="normal" text-anchor="middle" >−</text>
+<rect x="1212" y="588" width="28" height="24" rx="6" fill="#ffffff" stroke="#e2dccf"/><text x="1226" y="605" font-size="13" fill="#5f5a52" font-weight="normal" text-anchor="middle" >+</text>
+<rect x="1248" y="588" width="28" height="24" rx="6" fill="#ffffff" stroke="#e2dccf"/><text x="1262" y="605" font-size="13" fill="#5f5a52" font-weight="normal" text-anchor="middle" >⤢</text>
+</svg>

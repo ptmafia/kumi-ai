@@ -1102,6 +1102,8 @@ test("K-31：等了一会儿还没人确认，给发起人发一条站内通知�
     const ntf = await notified(runId);
     assert.equal(ntf.length, 1);
     assert.equal(JSON.parse(ntf[0].data).name, "risky_tool");
+    // 工具名一起存（N9a-2）：认得的工具，通知按界面语言写名字
+    assert.equal(JSON.parse(ntf[0].data).tool, "risky_tool");
     await decideApproval(ctx, row.id, true, "");
     await p;
 

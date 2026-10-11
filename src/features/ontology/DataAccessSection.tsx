@@ -65,7 +65,13 @@ export function DataAccessSection({ items, def, onTemplate, onUpload }: { items:
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {/* 上传那一项的标题带类型标题（本体作者写的，算用户内容） */}
               <span className="min-w-0 flex-[1_1_14rem] text-ui font-medium text-ink" {...(x.kind === "upload" ? { "data-user-content": true } : {})}>
-                {x.questions.length ? accessHeadline(x) : x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label })}
+                {x.questions.length
+                  ? accessHeadline(x)
+                  : x.kind === "upload"
+                    ? t("上传「{type}」", { type: x.label })
+                    : x.status === "read_only"
+                      ? t("让本体动作能改 {platform} 里的设置", { platform: x.label })
+                      : t("接入 {platform}", { platform: x.label })}
               </span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <StatusPill tone={x.status === "not_in_core" ? "info" : x.status === "empty" ? "neutral" : "warn"} icon={null} className="shrink-0">

@@ -9,11 +9,13 @@
  * 文案：标题、对象名是用户内容；字段名、分组名是源文案（msg），界面 t() 翻译。
  */
 import { msg } from "../i18n/index.ts";
+import type { TextMsg } from "./readable.ts";
 import { canonicalJson, sha256Hex } from "./hash.ts";
 import { classifyChange, mustReview, touchesPii, type ClassifyOptions } from "./classify.ts";
 import { diffDefs, parseOwner } from "./diff.ts";
 import { undescribed, type Undescribed } from "./build/progress.ts";
 import { pendingDriftItems, type DriftItem } from "./drift.ts";
+import { gapEvidenceOf, type GapUsage } from "./gaps.ts";
 import { isMetricReuse, metricKey, type LinkDef, type MeasureDef, type ObjectTypeDef, type ChangeClass, type ChangeGroup, type ChangeKind, type ChangeOp, type Layer, type OntologyDef, type OntologySettings } from "./types.ts";
 
 // ── 哈希、提议记录、评审记录 ──
@@ -162,6 +164,8 @@ export const CHANGE_KIND_NOUN: Record<ChangeKind, string> = {
   setting: msg("changes::设置"),
   extension: msg("changes::扩展属性"),
   uses: msg("changes::引用的核心类型"),
+  segment: msg("changes::分群"),
+  owner: msg("changes::负责人"),
 };
 
 /** 前后对比的字段名（源文案）；没列的字段算技术细节，界面原样显示键名 */
@@ -293,7 +297,7 @@ function label(r: ChangeRow): ChangeRow {
   return l ? { ...r, field: l } : { ...r, tech: true };
 }
 
-export type ChangeEvidence = { profile?: string; coverage?: number; reportColumn?: string; preview?: string };
+export type ChangeEvidence = { profile?: string; coverage?: number; reportColumn?: string; preview?: string; /** 使用缺口（P1 E1）：评审卡「依据」行写成 gapEvidenceText */ usage?: GapUsage };
 const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined => {
   const e = c.evidence;
   if (!e) return undefined;
@@ -303,6 +307,8 @@ const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined =
   if (e.reportColumn) out.reportColumn = e.reportColumn;
   const p = valueText(e.preview, 120);
   if (p) out.preview = p;
+  const u = e.usage;
+  if (u && typeof u.term === "string") out.usage = { gapId: u.gapId, kind: u.kind, term: u.term, count: u.count, users: u.users, lastSeenAt: u.lastSeenAt };
   return Object.keys(out).length ? out : undefined;
 };
 
@@ -391,6 +397,11 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
     }
     case "uses":
       return { title: typeTitle(c.name) };
+    // P1：分群用自己的标题；负责人（类型上的 owner）挂在类型下面（name = 类型名，N2 定细节）
+    case "segment":
+      return { title: own || find((d) => d.segments) || c.name };
+    case "owner":
+      return { title: typeTitle(c.type ?? c.name) };
     case "setting":
       return { title: c.name.startsWith("values.") ? c.name.slice("values.".length) : c.name };
   }
@@ -587,7 +598,13 @@ export function settingChangeWithBefore(c: ChangeOp, s: OntologySettings): Chang
 export function draftChangeItems(o: { published: OntologyDef | null; draft: OntologyDef; layer: Layer; piiConsented?: ClassifyOptions["piiConsented"]; autoApplyOn?: boolean }): ChangeItem[] {
   const changes = diffDefs(o.published, o.draft);
   const proposals = proposalsOf(o.draft.build);
-  return changes.map((c) => changeItem(c, { published: o.published, before: o.published, after: o.draft, layer: o.layer, piiConsented: o.piiConsented, autoApplyOn: false, proposals, reviewed: o.draft.reviewed }));
+  // 来自使用缺口的变更（P1 E1）：草稿里只有定义，依据记在 build.gaps.evidence，内容没改过才带上
+  const usage = gapEvidenceOf(o.draft.build);
+  return changes.map((c) => {
+    const item = changeItem(c, { published: o.published, before: o.published, after: o.draft, layer: o.layer, piiConsented: o.piiConsented, autoApplyOn: false, proposals, reviewed: o.draft.reviewed });
+    const u = usage[c.id];
+    return u && u.hash === item.hash ? { ...item, evidence: { ...item.evidence, usage: u.usage } } : item;
+  });
 }
 
 /**
@@ -613,6 +630,50 @@ export type OntologyChangesData = {
   skipped?: number[];
   /** 结果卡：已经写进草稿 / 已经自动应用（版本号） */
   saved?: { autoApplied?: { v: number; count: number } };
+  /** 确认卡：变更里的分群（P1 N1）——新增的「现在命中谁」，改 / 删的「有几条自动规则、几个应用在用它」 */
+  segments?: SegmentPreview[];
+  /** 确认卡：变更里的负责人（P1 N2）——负责人怎么定、新规则会归给谁、哪些对象的负责人会变 */
+  owners?: OwnerPreview[];
+};
+
+/**
+ * 确认卡上一个类型的负责人变更（P1 N2）。句子是结构（TextMsg，N9a-2），界面按界面语言翻；名字是用户内容。
+ * rules：新加的规则，「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」与前几个对象；kept：规则命中、但已经有更靠前的负责人（不变）。
+ */
+export type OwnerPreview = {
+  arg?: number;
+  type: string;
+  typeTitle: string;
+  op: "add" | "update" | "remove";
+  /** 改完以后负责人怎么定（按取值顺序的几句） */
+  lines: TextMsg[];
+  rules: { sentence: TextMsg; count: number; sample: string[] }[];
+  kept: number;
+  /** 负责人会变的对象数与前几个「标题：原来 → 之后」 */
+  changed: number;
+  changedSample: TextMsg[];
+  truncated?: boolean;
+  /** 现在算不了（来源没连接……）：原因 */
+  error?: TextMsg;
+};
+
+/** 确认卡上一个分群：arg 是提交里的序号（阈值、期间改回参数用）；sample 是前几个对象的标题（用户内容） */
+export type SegmentPreview = {
+  arg?: number;
+  name: string;
+  title: string;
+  op: "add" | "update" | "remove";
+  sentence: TextMsg;
+  count?: number;
+  truncated?: boolean;
+  sample?: string[];
+  /** 现在算不了（指标暂不可算、来源没连接……）：原因（结构，界面按界面语言翻） */
+  error?: TextMsg;
+  usage?: { rules: number; apps: number };
+  /** 新增：原条件、能改的阈值（标签是结构）、期间（条件里有不写期间的指标时才给） */
+  where?: string;
+  knobs?: { label: TextMsg; value: number; pos: number; len: number }[];
+  window?: string;
 };
 
 /** 评审项：每个分组一项（可以整组通过）；标题是源文案，评审页翻译 */

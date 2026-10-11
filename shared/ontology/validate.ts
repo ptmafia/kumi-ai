@@ -6,10 +6,11 @@
 import { msg } from "../i18n/index.ts";
 import { checkRegex } from "./expr.ts";
 import { checkTemplate, isTemplateVar } from "./template.ts";
+import { standardWriteAction } from "./standard-actions.ts";
 import { issue, type Issue } from "./issues.ts";
 import { findType, isValidName, isValidSlug, parseName, resolveName, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
-import { AUTO_KEY, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
+import { AUTO_KEY, REVIEWER_ROLES, SYSTEM_PROPS, isMetricReuse, metricKey, type Layer, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 import { identifiersIn } from "./version.ts";
 
 export const EXPR_MAX = 1000;
@@ -22,6 +23,10 @@ export type ExprCheckScope = {
   params?: Record<string, string> | "any";
   object?: Record<string, string>;
   links?: Record<string, Record<string, string>>;
+  /** 分群：metric() / daysInRow() 能用的指标名 */
+  metrics?: string[];
+  me?: boolean;
+  owner?: boolean;
 };
 export type ExprCheck = (src: string, scope: ExprCheckScope, expect?: "boolean" | "number") => { message: string; params?: Record<string, unknown> }[];
 
@@ -250,6 +255,78 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (other) checkExpr(g.match.where, `${p0}.match.where`, { props: propTypes(other) }, "boolean");
   }
 
+  // ── 分群（P1 §A.1）：名字在本体里唯一，不和类型、指标重名；where 的检查（metric() / daysInRow() / me() / owner）由 N1 接上 ──
+  checkDuplicates((def.segments ?? []).map((g) => g.name), "segments");
+  const taken = new Set([...def.types.map((t) => t.name), ...def.metrics.map(metricKey)].map((n) => scopedName(layer, slug, n)));
+  for (const g of def.segments ?? []) {
+    const p0 = `segments.${g.name}`;
+    checkName(g.name, p0);
+    if (taken.has(scopedName(layer, slug, g.name))) add("segment_clash", p0, msg("分群「{name}」和对象类型或指标重名了，换一个名字"), { name: g.name });
+    const t = typeOf(g.on);
+    if (!t) {
+      unknownType(g.on, `${p0}.on`);
+      continue;
+    }
+    segmentWhere(g, t, p0);
+  }
+
+  /**
+   * 分群的条件（N1）：属性、一跳关系、本体里的指标（metric() / daysInRow()）、me()、owner（类型配了负责人时）。
+   * 用到的指标要能按分群的类型分组（维度里有这个类型）；不能引用别的分群（要复用就把条件写成指标）。
+   */
+  function segmentWhere(g: NonNullable<OntologyDef["segments"]>[number], t: ObjectTypeDef, p0: string) {
+    const ownMetrics = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
+    const coreMetricDefs = ((opts.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => layer === "scenario" && def.metrics.some((x) => isMetricReuse(x) && x.reuse === m.name));
+    const usable = [...ownMetrics, ...coreMetricDefs];
+    const segNames = new Set((def.segments ?? []).map((x) => x.name));
+    const refs = [...g.where.matchAll(/(?:metric|daysInRow)\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    const segRef = refs.find((n) => segNames.has(n)) ?? identifiersIn(g.where).find((n) => segNames.has(n) && !hasProp(t, n));
+    if (segRef) {
+      add("segment_ref", `${p0}.where`, msg("分群「{name}」不能引用别的分群「{other}」：要复用就把条件写成指标"), { name: g.name, other: segRef });
+      return;
+    }
+    checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner }, "boolean");
+    for (const n of new Set(refs)) {
+      const m = usable.find((x) => x.name === n);
+      if (m && !(m.dimensions ?? []).includes(g.on)) add("segment_metric_dimension", `${p0}.where`, msg("分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它"), { name: g.name, metric: m.title || m.name, type: t.title || t.name });
+    }
+  }
+
+  // ── 负责人（P1 §A.2，N2）：属性要是成员类型；继承只走一跳、只走 many_to_one，对端要有负责人；规则同分组规则的写法 ──
+  for (const t of def.types) {
+    if (!t.owner) continue;
+    const p0 = `${typePath(t.name)}.owner`;
+    const o = t.owner;
+    if (!o.property && !o.from && !o.rules?.length) add("owner_empty", p0, msg("类型「{type}」的负责人至少要写一种取法：看哪一项、跟着谁，或者按规则"), { type: t.title || t.name });
+    if (o.property) {
+      const p = propsOf(t).find((x) => x.name === o.property && !x.retired);
+      if (!p) add("unknown_prop", `${p0}.property`, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: o.property });
+      else if (p.type !== "user") add("owner_property_type", `${p0}.property`, msg("负责人看的「{name}」要是成员类型的属性"), { name: p.title || p.name });
+    }
+    if (o.from) ownerFrom(t, o.from, `${p0}.from`);
+    (o.rules ?? []).forEach((r, i) => {
+      const pr = `${p0}.rules.${i}`;
+      if (!hasProp(t, r.match.property)) add("unknown_prop", pr, msg("类型「{type}」没有属性「{name}」"), { type: t.name, name: r.match.property });
+      if (!r.match.prefix?.trim() && !r.match.regex?.trim() && !r.match.where?.trim()) add("owner_rule_empty", pr, msg("负责人规则至少要写一个条件：开头是什么，或者符合什么写法"));
+      if (r.match.regex && regexProblem(r.match.regex)) add("pattern_bad", pr, msg("「{name}」的正则不合法、超过 200 个字，或用了不支持的写法（反向引用、前后查找、嵌套量词）"), { name: r.match.regex.slice(0, 60) });
+      checkExpr(r.match.where, `${pr}.where`, { props: propTypes(t) }, "boolean");
+    });
+  }
+
+  /** owner.from = "link.<关系>.owner"：关系存在、从这个类型看是多对一（或一对一），对端类型配了负责人 */
+  function ownerFrom(t: ObjectTypeDef, from: string, path: string) {
+    const name = /^link\.(.+)\.owner$/.exec(from)?.[1] ?? "";
+    const l = def.links.find((x) => scopedName(layer, slug, x.name) === scopedName(layer, slug, name)) ?? opts.core?.links.find((x) => x.name === name);
+    if (!l) return add("unknown_link", path, msg("找不到关系「{name}」"), { name });
+    const fromType = typeOf(l.from)?.name;
+    const toType = typeOf(l.to)?.name;
+    const out = fromType === t.name && (l.cardinality === "many_to_one" || l.cardinality === "one_to_one");
+    const inn = toType === t.name && (l.cardinality === "one_to_many" || l.cardinality === "one_to_one");
+    if (!out && !inn) return add("owner_from_direction", path, msg("负责人只能跟着唯一的另一端走：从「{type}」看，关系「{name}」对过去不止一个"), { type: t.title || t.name, name: l.title || l.name });
+    const peer = typeOf(out ? l.to : l.from);
+    if (peer && !peer.owner) add("owner_from_peer", path, msg("「{peer}」还没有负责人，「{type}」不能跟着它"), { peer: peer.title || peer.name, type: t.title || t.name });
+  }
+
   // ── 度量与指标 ──
   checkDuplicates(def.measures.map((m) => m.name), "measures");
   for (const m of def.measures) {
@@ -315,7 +392,21 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     const t = a.on ? typeOf(a.on) : undefined;
     if (a.on && !t) unknownType(a.on, `${p0}.on`);
     if (!a.on && a.op !== "create") add("action_on", p0, msg("动作「{name}」要指定作用的类型"), { name: a.name });
-    if (t && t.origin !== "native") add("action_native", p0, msg("动作「{name}」只能改人工维护的类型"), { name: a.name });
+    // 内部动作只能改人工维护的类型；集成动作（P1 §A.3）经集成改平台，可以作用在来源类型上，只做 update
+    if (a.kind !== "integration" && t && t.origin !== "native") add("action_native", p0, msg("动作「{name}」只能改人工维护的类型"), { name: a.name });
+    if (a.kind === "integration") {
+      if (a.op !== "update") add("action_integration_op", `${p0}.op`, msg("集成动作「{name}」只能修改一个对象（op 写 update）"), { name: a.name });
+      if (!a.integration?.length) add("action_integration", `${p0}.integration`, msg("集成动作「{name}」至少要绑定一个标准写动作"), { name: a.name });
+      for (const [i, b] of (a.integration ?? []).entries()) {
+        const bp = `${p0}.integration.${i}`;
+        if (!standardWriteAction(b.standard)) add("action_standard", `${bp}.standard`, msg("集成动作「{name}」绑定的「{standard}」不是标准写动作"), { name: a.name, standard: b.standard });
+        for (const e of checkTemplate(b.input, (n) => isTemplateVar(n) && /^(object|params|setting)\./.test(n)))
+          out.push({ code: "template_var", severity: "error", path: `${bp}.input`, message: e.message, ...(e.params ? { params: stringParams(e.params) } : {}) });
+        if (t) checkExpr(b.when, `${bp}.when`, { props: propTypes(t), params: "any", object: propTypes(t) }, "boolean");
+      }
+    }
+    if (a.inverse !== undefined && !def.actions.some((x) => x.name === a.inverse))
+      add("action_inverse", `${p0}.inverse`, msg("动作「{name}」的反向动作「{inverse}」不在本体里"), { name: a.name, inverse: a.inverse });
     if (a.op === "link" || a.op === "unlink") {
       const l = a.link ? def.links.find((x) => x.name === a.link || scopedName(layer, slug, x.name) === scopedName(layer, slug, a.link!)) : undefined;
       if (!l || l.basis !== "manual") add("action_link", `${p0}.link`, msg("动作「{name}」要指定一条人工关系"), { name: a.name });
@@ -326,6 +417,11 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       const s: ExprCheckScope = { props: propTypes(t), links: linksScope(t), params: "any", object: propTypes(t) };
       for (const [i, pc] of (a.preconditions ?? []).entries()) checkExpr(pc, `${p0}.preconditions.${i}`, s, "boolean");
       checkExpr(a.approval?.when, `${p0}.approval.when`, s, "boolean");
+      // 先请别人评审（P1 N4）：条件同强制确认；评审人是成员（id / 邮箱 / 名字）或三种角色
+      checkExpr(a.review?.when, `${p0}.review.when`, s, "boolean");
+      for (const r of a.review?.reviewers ?? [])
+        if (r.startsWith("role:") && !(REVIEWER_ROLES as readonly string[]).includes(r))
+          add("action_reviewer", `${p0}.review.reviewers`, msg("动作「{name}」的评审人「{reviewer}」不认识：写成员的邮箱，或 role:owner / role:core_maintainer / role:scenario_owner"), { name: a.name, reviewer: r });
     }
   }
   return out;

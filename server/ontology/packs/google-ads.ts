@@ -14,7 +14,7 @@ const CHUNK_DAYS = standardAction("google_ads", "search")!.rangeChunkDays ?? 7;
 
 export const GAQL = {
   accounts: "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer",
-  campaigns: "SELECT customer.id, campaign.id, campaign.name, campaign.status, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED'",
+  campaigns: "SELECT customer.id, campaign.id, campaign.name, campaign.status, campaign_budget.id, campaign_budget.amount_micros FROM campaign WHERE campaign.status != 'REMOVED'",
   spend:
     "SELECT customer.id, customer.currency_code, campaign.id, campaign.name, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '{{range.from}}' AND '{{range.to}}'",
   total: "SELECT metrics.cost_micros FROM customer WHERE segments.date BETWEEN '{{range.from}}' AND '{{range.to}}'",
@@ -61,6 +61,7 @@ export const googleAdsPack: PlatformPack = {
           name: "/campaign/name",
           status: { path: "/campaign/status", lower: true },
           daily_budget: { path: "/campaignBudget/amountMicros", scale: 1e-6 },
+          budget_id: "/campaignBudget/id",
         },
         page,
       }),

@@ -63,6 +63,33 @@ try {
 } catch (e) { $("status").textContent = e.message; }
 </script></body></html>`;
 
+// 应用读本体（P1 N8）：看板读本体指标并显示出处；「改名」按钮执行本体动作（先弹动作确认卡）
+const ONTO_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#fffdf9;color:#1f1d1a}main{padding:16px;display:flex;flex-direction:column;gap:8px}.muted{color:#7a7368;font-size:12px}
+button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #d9d2c5;background:#2b2722;color:#fff;align-self:flex-start}</style></head>
+<body><main><h1 style="font-size:18px;margin:0">预算看板</h1><p id="total">正在读取本体…</p><p id="source" class="muted"></p>
+<button id="rename" disabled>把「双 11」改名</button><span id="note" class="muted"></span></main>
+<script type="module">
+import { createKumi } from "./kumi-sdk.js";
+const kumi = createKumi();
+const $ = (id) => document.getElementById(id);
+window.__onto = {};
+try {
+  await kumi.ready();
+  const r = await kumi.ontology.metric("total_budget", { period: "last_30_days" });
+  window.__onto.metric = { total: r.total.value, source: kumi.ontology.sourceLabel(r) };
+  $("total").textContent = "预算合计 " + r.total.value;
+  $("source").textContent = kumi.ontology.sourceLabel(r);
+  const q = await kumi.ontology.query("marketing_initiative", { where: { code: "d11" } });
+  const oid = q.rows[0]._oid;
+  $("rename").disabled = false;
+  $("rename").addEventListener("click", async () => {
+    try { const x = await kumi.ontology.action("rename", { object: oid, params: { name: "双 11 大促 · 第二波" } }); $("note").textContent = "已执行：" + x.object.title; }
+    catch (e) { $("note").textContent = "没执行：" + e.message + (e.code ? "（" + e.code + "）" : ""); }
+  });
+} catch (e) { $("total").textContent = e.message; }
+</script></body></html>`;
+
 const env = process.env;
 const { initDb, closeDb } = await import("../server/db/data-source.ts");
 await initDb();
@@ -145,7 +172,60 @@ const published = await publishFilesAsApp(ctx, platformPublishConfig()!, "budget
 const ref = apps.refOf(published.id);
 await apps.autoInstallForCreator(ctx, ref, {});
 await apps.updateInstall(ctx, ref, { toolAgents: [agent.id] });
+
+// 本体：只有人工维护的「营销活动」与「预算合计」指标、「改名」动作，发布；两个营销活动
+const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
+const { publish } = await import("../server/ontology/publish.ts");
+const { loadRuntime } = await import("../server/ontology/runtime.ts");
+const { insertObject } = await import("../server/ontology/objects.ts");
+const { metricResult } = await import("../server/ontology/tools.ts");
+const core = await getOntology(ctx, "core");
+await saveDraft(ctx, "core", {
+  expectedDraftHash: (core.data as { draftHash: string }).draftHash,
+  definition: {
+    description: "走查用的本体",
+    types: [
+      {
+        name: "marketing_initiative",
+        title: "营销活动",
+        kind: "entity",
+        origin: "native",
+        storage: "stored",
+        primaryKey: ["code"],
+        titleProperty: "name",
+        description: "一次营销活动",
+        properties: [
+          { name: "code", title: "编号", type: "identifier" },
+          { name: "name", title: "名称", type: "text", required: true },
+          { name: "budget", title: "预算", type: "currency", currency: "CNY" },
+        ],
+      },
+    ],
+    links: [],
+    constraints: [],
+    guidance: [],
+    measures: [{ name: "budget", on: "marketing_initiative", agg: "sum", property: "budget", title: "预算" }],
+    metrics: [{ name: "total_budget", title: "预算合计", description: "营销活动预算的合计", type: "simple", measure: "budget", dimensions: ["name"], grains: [], timezone: "Asia/Shanghai", currency: "CNY", perspective: "ours", format: "currency" }],
+    actions: [{ name: "rename", title: "改名", description: "改营销活动的名称", on: "marketing_initiative", kind: "internal", op: "update", parameters: { type: "object", properties: { name: { type: "string", title: "名称" } }, required: ["name"] }, effects: [{ set: { name: "{{params.name}}" } }] }],
+  } as never,
+});
+await publish(ctx, "core");
+const coreId = (await getOntology(ctx, "core")).id;
+const rt = await loadRuntime(ctx, { ids: [coreId] });
+await insertObject(ctx, rt, "marketing_initiative", { code: "d11", name: "双 11 大促", budget: 5000 });
+await insertObject(ctx, rt, "marketing_initiative", { code: "x12", name: "双 12", budget: 3000 });
+// Agent 一侧（compute_metric 用的同一个函数）算出的数与出处：走查对比应用页上显示的
+const agentSide = await metricResult(ctx, rt, { metric: "total_budget", period: "last_30_days" });
+const ontoApp = await publishFilesAsApp(
+  ctx,
+  platformPublishConfig()!,
+  "budget-board",
+  { "/index.html": Buffer.from(ONTO_HTML), "/kumi-sdk.js": Buffer.from(SDK) },
+  { manifest: parseManifest({ manifestVersion: 2, name: "预算看板", description: "读本体的预算合计", ontology: { use: ["core"], actions: ["rename"] } }), title: "预算看板" },
+);
+const ontoRef = apps.refOf(ontoApp.id);
+await apps.autoInstallForCreator(ctx, ontoRef, {});
 app.close();
 await closeDb();
-process.stdout.write(JSON.stringify({ agentId: agent.id, appRef: ref, appUrl: published.data.url, appName: published.name }) + "\n");
+process.stdout.write(JSON.stringify({ agentId: agent.id, appRef: ref, appUrl: published.data.url, appName: published.name, onto: { appRef: ontoRef, total: agentSide.total.value, source: agentSide.source } }) + "\n");
 process.exit(0);

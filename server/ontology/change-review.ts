@@ -39,6 +39,7 @@ import { consentCoverage, isConsentOwner } from "./consents.ts";
 import { updateDraft } from "./auto-apply.ts";
 import { getAsset } from "../assets/repo";
 import { registerPublishCheck } from "./publish.ts";
+import type { CompareView } from "./compare.ts";
 import { registerReviewCloseHook, startCardReview, type ReviewClosedInfo } from "../engine/reviews.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
@@ -99,6 +100,8 @@ export type ChangeListView = {
   /** 本页发起的、进行中的评审单 */
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
+  /** 改前改后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
+  compare: CompareView | null;
 };
 
 export async function changeList(ctx: Context, ref: string, locale: Locale): Promise<ChangeListView> {
@@ -123,7 +126,19 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
     pending: p.count,
     review,
     can: { review: canEdit && !ctx.apiKeyId, decide: canPublishOf(d.layer, a.permission), revert: canEdit, consent: isConsentOwner(ctx) },
+    compare: await compareOf(ctx, a.id, locale),
   };
+}
+
+/** 改前改后的一行（读不出来时不显示，不影响清单） */
+async function compareOf(ctx: Context, id: string, locale: Locale): Promise<CompareView | null> {
+  try {
+    const { compareStatus } = await import("./compare.ts");
+    const v = await compareStatus(ctx, id, locale);
+    return v.needed ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 本页发起评审：必须评审、还没通过的条目整理成本体变更清单 */

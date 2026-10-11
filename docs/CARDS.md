@@ -158,6 +158,28 @@ Value 有三种写法：
 - **内容**（`shared/ontology/changes.ts` 的 `OntologyChangesData`）：按组——口径、身份、划分、动作、结构、说明、设置——列出增 / 改 / 删。每条写业务名（属性带所属类型），前后对比逐字段（业务字段在前，其余收进「技术细节」），依据（画像、覆盖率、周报列、预览数字）与理由，标「必须评审」「会自动应用」（结果卡上是「已自动应用」）「需要所有者同意存储」，以及评审结论（通过 / 退回 + 意见）。场景变更集里改共享核心的条目单列「已拆成核心变更」。
 - **确认卡**：`save_ontology` / `propose_ontology_changes` 的预览组件就是这张清单（`PreviewView.component: "ontology_changes"`）。每条可以取消勾选（参数 `skip`，提交里的序号；同一条提交拆出的几项一起跳过），「修改」时名称与业务说明可改（`editable` 是 `/skip` 与 `/changes/<i>/value/title`、`/changes/<i>/value/description`）。缺业务说明、套不上草稿、场景里夹带核心变更而运行者不能编辑共享核心时，不发确认卡，原因与改法直接交给模型。
 - **评审**：清单卡片能发起评审（`REVIEWABLE_CARD_TYPES`），评审项是分组（拆出的核心变更是 `core:<组>`），可以整组通过；整体意见算进每一组，有人退回就是退回。评审单关闭时服务端（`server/ontology/change-review.ts` 的关闭钩子）把每组结论写进草稿的 `reviewed`（按条目内容的哈希，内容改过的不写），不依赖模型；来自会话的结论照常写回会话（`<review_result>`）。本体页「待处理」也能直接把必须评审的条目整理成这张卡片发起评审（评审单不在会话里，只写回草稿）。
+- **改前改后**（本体 P1 E2）：「待处理」与评审单（只读）里，口径 / 动作分组（第一个）标题下多一行「改前改后：3 道变好 · 0 道退步 · 没有硬伤」（读 `GET /ontology/:id/compare` 的当前结果；有硬伤或退步不少于变好用危险色；点开逐题：题目、变好 / 退步 / 持平 / 硬伤 / 没比较、一句原因）。会话里的结果卡与确认卡不显示。没有按钮。
+
+### 交给主管评审的本体动作（ontology_action）
+
+服务端生成的卡片（本体 P1 N4，设计 §3.3），模型不能用 `show_card` 画。本体动作定义了 `review: { when, note, reviewers }`、这次 `review.when` 为真、而且解析出别的评审人时，`onto_*` 工具**不出本人确认卡、不执行**，改为提交评审：工具结果里直接带这张卡片（`details` 是 `CardDetails`，前端 `isCardResultTool` 认 `onto_*`），会话里那一步就是它，下面是「评审中 · n/total」状态条。
+
+- **内容**（`shared/cards/types.ts` 的 `OntologyActionCardData`）：评审原因与评审人一句话（`reviewSentence`：「调整后的日预算超过 1 万时先请主管评审（评审人：王主管）」）、「评审通过后会以发起人的身份自动执行……评审人不能改参数」、和确认卡同一份预览（前后对比、集成预览、会改哪个平台、前置条件；`editable` 为空，只读）。数据里另有定下的参数 `args`、运行时 `ids`、发起方式 `via`、计划指纹 `fingerprint`。标题是「动作「对象」」，按发起人的语言。
+- **评审**：只能由服务端发起（`SERVER_REVIEW_CARD_TYPES`；用户在卡片上、模型用 `start_review` 都不能再发起，400）；没有评审项，只有整体结论，只能通过或退回（不能弃权）；第一位评审人提交就结束（评审人 `required: false`）；不接着运行会话（`continueOnClose: false`）。
+- **结束后**：关闭钩子（`server/ontology/action-review.ts`）在通过时以发起人的身份重新装运行时、重新计划，指纹不一致（对象被改过、入参变了）、前置条件不满足、发起人没有编辑权限或已离开 → 不执行；否则执行（集成动作照常只调一次、不重试）。退回、过期、没人通过 → 不执行。结果写进评审汇总的 `outcome { status: done / unknown / skipped / failed / rejected, message, params }`：写回会话的「评审结论」多一行、评审结论卡显示它、`review_closed` 通知的 `data.outcome` 是状态（铃铛里写「已通过，已执行」等）。
+- **没有别的评审人**（定义只写了 `role:owner` 而发起人就是所有者……）：不提交评审，改为本人强制确认，确认卡写「没有别的评审人，改为请你确认：…」（`data.ontologyAction.selfReview`），Solo、免确认名单同样不放行。
+
+### 自动规则的确认卡（ontology_rule）
+
+本体 P1 N7（设计 §4.2）。`create_rule` / `update_rule` / `pause_rule`（`server/ontology/rule-tools.ts`）的预览组件（`PreviewView.component: "ontology_rule"`，`data` 是 `shared/ontology/rules.ts` 的 `RulePreviewData`，`server/ontology/rule-preview.ts` 生成，前端 `src/features/cards/bodies/OntologyRule.tsx`）。不是结果卡片，只在确认卡上出现；和其他确认卡同一个框架。从上到下：
+
+- **一句话**（`sentence`，`ruleSentence` 按这次运行的语言；改规则时上面一行「改之前：…」）；
+- **试跑**（`backtest`）：最近 30 天、每天在规则的检查时间（本体时区）回放一次，和真实检查同一套求值（`computeHits`）、边沿与防抖（`ruleEdges`），第一天只记基线；daysInRow 用的按天指标一次取够、按天切。写「按过去 30 天的数据，这条规则会提醒 2 次：」和最近 10 次（每次最多 5 个对象，通知负责人时带负责人）；超过 40 秒只报看过的天数；出错写原因（`failed`）。本体出现新的待处理（`when.gap`）不试跑；
+- **现在符合的**（`current`）：「现在符合的 1 个不会再补发通知：品牌词 B」（Q12）。确认时把这批对象记成基线（预览时算好、按会话缓存 30 分钟；卡上改过条件就按改后的重算）；
+- **费用与警示**：打开了请 Agent 分析时写「请「投放分析」分析：每天最多 3 次，按 Agent 的模型计费，记在你名下」；有自动执行时卡片用警示色，写「会在没有人确认的情况下改 Meta 里的设置（暂停广告活动）」；
+- **数据来源**（`sources`）：「实时查询 Meta、Google Ads · 每次检查约 2 次调用」（指标查询数 × 来源平台数），只用 Kumi 里的数据时「读 Kumi 里的数据，不调用广告平台」。
+- **修改后执行**：`editable` 是 `/when`、`/check`、`/then`；界面只给这些控件——临时条件里的数字（阈值、连续天数，`writeKnobs` 写回 `/when/where`）、整体指标的阈值（`/when/metric/value`）、每天几点检查（`/check`）、提醒谁（负责人 / 只提醒我，只在能编辑本体、类型配了负责人时出现）、「同时请「投放分析」分析」（`/then` 里加 / 去 `{ agent, ask }`）。改了条件时写「试跑和现在符合的是按改之前的条件算的」。服务端照常校验（`checkRuleDraft`：权限、形状、引用）。
+- 确认卡标题（`approvalSummary.ts`）：建「在「共享核心」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改」，主按钮「开始运行」；改「修改自动规则「…」」/「保存修改」；暂停「暂停自动规则「…」：到点不再检查…」/「暂停」。建、改一律要人确认（`tc.forced`）。
 
 ## 4b. 向用户提问（ask_user）
 
@@ -310,6 +332,7 @@ Agent 的「交互卡片」开着（默认）时自动带上五个内置技能�
   - 「写明假设」（`custom` 的预置标准，id `assumption_disclosure`，评判模型打分）：没人回答提问（评估运行、Solo、API Key）时，最终回复是否列出了做的假设和依据。指标选择里「添加预置标准：写明假设」。
   - 评估集有期望界面时，默认指标自动加上这三个。
   - `expected_metrics`「期望数值」（确定性）：用例的 `expectedMetrics`（`[{ metric, period?, filters?, value, tolerance? }]`，容差是相对误差、默认 2%）在这次运行 `compute_metric` 算出的数字里能找到几个（指标名全名或去掉作用域前缀都算对上）。`facts: { matched, wanted }`；没写期望数值时不适用。评估集有期望数值时默认加上，通过线 1（全部对上）。本体的基准问题用它（见 API.md「基准问题」）。
+  - `expected_action`「期望动作」（确定性，本体 P1 E2）：用例的 `expectedAction` 与这次运行记录模式下准备的本体动作比（动作、对象、参数；期望被拦下的要真的被拦下）。`facts.action`；没写期望动作时不适用；通过线 1。
 - **评估运行的规则**：`ask_user` 是记录模式（工具在，调用立即返回 `reason: "eval"`，不等人）；带预览的写操作生成预览后由评估以发起人身份拒绝（原因「评估运行：写操作不执行（预览已记录）」），运行照常结束，不会真的发信或改预算；不带预览的确认照旧停止这一条。
 - **范例评估集**：`server/evals/golden/interactive-ui.json`，31 条，分「直接点名」（「用卡片给我看上周各渠道花费」）、「间接描述」（「上周投放怎么样」→ `card:kpi`、`card:chart`；「帮我做一个双十一活动方案」→ `ask_user`；「给 VIP 会员发一封邮件」→ `preview`）、「反例」（「CTR 是什么意思」「帮我写一条推文」→ `none`）三类，写在 `tags` 里。评估页「新建评估集 → 从范例导入」。卡片与预览类用例要求被评估的 Agent 能查到投放数据、接了能发信或改预算的集成，否则只能文字说明，分数会偏低。
 - **质量页**：Agent 质量页「卡片数字有出处的比例」「指标口径一致的比例」按天显示（只算真实运行，评估集回归不算），概览接口每个 Agent 也带。

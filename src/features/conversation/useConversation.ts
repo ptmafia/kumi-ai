@@ -17,6 +17,7 @@ import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
 import { approvalOrigin } from "./ApprovalCard";
+import { localApprovalLabel } from "./labels";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
 import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
@@ -359,6 +360,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, [sessionId]);
 
   const lastRun = useMemo(() => lastSettledRun(detail?.runs ?? [], live.runId), [detail, live.runId]);
+  // 自动规则准备好、等你确认的动作（本体 P1 N6）：没有运行在等，和运行里的确认卡排在一起
+  const approvals = useMemo(() => {
+    const prepared = (detail?.prepared ?? []).filter((p) => !live.approvals.some((x) => x.actionId === p.actionId));
+    return prepared.length ? [...live.approvals, ...prepared] : live.approvals;
+  }, [detail?.prepared, live.approvals]);
   // F6：内容没变的轮次 / 条目沿用上一次的对象（stabilizeTurns），流式输出时只有最后一轮重新渲染
   const prevTurns = useRef<Turn[] | undefined>(undefined);
   const turns = useMemo(
@@ -368,7 +374,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         running: live.running,
         partial: live.partial,
         tools: live.tools,
-        approvals: live.approvals,
+        approvals,
         questions: live.questions,
         notices: live.notices,
         error: live.error,
@@ -382,7 +388,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         label,
         subRuns: detail?.subRuns,
       }))),
-    [live, label, lastRun, detail?.subRuns],
+    [live, label, lastRun, detail?.subRuns, approvals],
   );
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
   // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时
@@ -503,10 +509,25 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       ? (name: string) => void doSend(t("我已经连接「{name}」，请重新执行刚才没能完成的那一步。", { name }))
       : undefined;
 
+  // 挂起的确认（自动规则准备好的动作）处理完重新读会话：结果是写回会话的一条说明
+  const reloadDetail = () => void stream.reload().then(setDetail).catch(() => {});
   const decide = (a: PendingApproval, d: ApprovalDecision) =>
-    decideApproval({ post, dismiss: dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, d);
+    decideApproval({ post, dismiss: a.expiresAt ? reloadDetail : dismissApproval, refreshQuietly: quietRefresh, toastError: (m) => toast.error(m) }, a, a.expiresAt ? { ...d, alwaysAllow: false } : d);
+  /** 撤回一次自动执行（本体 P1 N6）：为反向动作准备一张确认卡；在这个会话就重新读，在别的会话就打开它 */
+  const undoRule = async (ruleId: string, runId: string, objectId: string) => {
+    try {
+      const r = await post<{ sessionId: string; actionId: string }>(`/ontology/rules/${encodeURIComponent(ruleId)}/undo`, { runId, objectId });
+      if (r.sessionId === sessionId) reloadDetail();
+      else go({ name: "chat", sessionId: r.sessionId });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+      reloadDetail();
+    }
+  };
+  // 服务端的工具标签是运行时写的中文：认得的工具确认卡标题按界面语言用步骤名（labels.ts，N9a-2）
+  const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label);
   const approvalView = (a: PendingApproval): ApprovalView => ({
-    ...approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name),
+    ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
     summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
   });
@@ -581,6 +602,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     liveStepIds,
     approvalView,
     onDecide: decide,
+    onUndoRule: canEdit && !session?.archived ? undoRule : undefined,
     onRetry: retry,
     onReconnect: reconnect,
     reconnecting: live.reconnecting,

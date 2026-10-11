@@ -13,7 +13,7 @@ import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../..
 import { packOf } from "../packs/index.ts";
 import { b2bTemplate } from "./b2b.ts";
 import { dtcTemplate } from "./dtc.ts";
-import type { MarketingTemplate, PlatformRole, TemplateBuild, TemplateId } from "./types.ts";
+import type { ActionPick, MarketingTemplate, PlatformRole, TemplateBuild, TemplateId, TemplateObject, TemplateQuestion } from "./types.ts";
 
 export type { MarketingTemplate, TemplateBuild, TemplateId, TemplateQuestion, PlatformRole, TemplatePlatform } from "./types.ts";
 
@@ -57,17 +57,46 @@ export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDe
   const base = t.base(b, rolesOf(t, platforms));
   def = mergeDefs(def, base);
   def.description = base.description;
-  return withInitiativeDimension(def);
+  return withCampaignOwner(withInitiativeDimension(def));
 }
 
-/** 默认基准问题（题目按语言写；要用的类型 / 指标原样）；evalCaseSchema 的形状 */
-export function templateQuestions(t: MarketingTemplate, locale: Locale) {
-  return t.questions.map((q) => ({
-    id: q.id,
-    input: translate(locale, q.input),
-    ontologyRefs: { types: [...q.types], metrics: [...q.metrics] },
-    ...(q.needsStored ? { needsStored: true } : {}),
-  }));
+/** 负责人（P1 N2）：广告活动默认跟着所属营销活动的负责人（营销活动的负责人默认是建它的人），用户什么都不用做 */
+function withCampaignOwner(def: OntologyDef): OntologyDef {
+  const campaign = def.types.find((t) => t.name === "campaign");
+  if (campaign && !campaign.owner && def.links.some((l) => l.name === "initiative_campaigns")) campaign.owner = { from: "link.initiative_campaigns.owner" };
+  return def;
+}
+
+const ACTIVE = /^(active|enabled|live|running)$/i;
+const PAUSED = /^(paused|inactive|disabled|campaign_paused)$/i;
+
+/** 动作题挑哪个对象：在投的第一个 / 在投的第二个 / 已暂停的第一个；挑不到 null */
+function pickObject(objects: TemplateObject[], pick: ActionPick): TemplateObject | null {
+  const active = objects.filter((o) => o.title && ACTIVE.test(o.status ?? ""));
+  if (pick === "active") return active[0] ?? null;
+  if (pick === "another_active") return active[1] ?? null;
+  return objects.find((o) => o.title && PAUSED.test(o.status ?? "")) ?? null;
+}
+
+/**
+ * 默认基准问题（题目按语言写；要用的类型 / 指标原样）；evalCaseSchema 的形状。
+ * 动作题按 objects（起步时工作空间里真实的广告活动）生成，题目里写真实的名字；没给 objects 或挑不到对应的对象时不放。
+ */
+export function templateQuestions(t: MarketingTemplate, locale: Locale, objects: TemplateObject[] = []) {
+  return t.questions.flatMap((q) => {
+    const obj = q.action?.pick ? pickObject(objects, q.action.pick) : null;
+    if (q.action?.pick && !obj) return [];
+    const { pick: _p, ...action } = q.action ?? ({} as NonNullable<TemplateQuestion["action"]>);
+    return [
+      {
+        id: q.id,
+        input: translate(locale, q.input, obj ? { object: obj.title } : undefined),
+        ontologyRefs: { types: [...q.types], metrics: [...q.metrics] },
+        ...(q.needsStored ? { needsStored: true } : {}),
+        ...(q.action ? { expectedAction: { ...action, ...(obj ? { object: obj.title } : {}) } } : {}),
+      },
+    ];
+  });
 }
 
 /** 一道题要用到哪些平台的数据（看它要用的类型来自哪个平台的映射包）；只用团队维护的类型时是空的 */

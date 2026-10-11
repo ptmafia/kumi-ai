@@ -49,11 +49,50 @@ test("auto：补空着的说明（≤ 300 字）；改已有说明、超长、�
   assert.equal(classifyChange(only(pub, mut(pub, (d) => delete d.description)), pub, "core"), "review");
 });
 
+test("auto：说明 / 约束只改了触发词（P1 E3）；连带改了别的、新增、删除仍 review", () => {
+  const g = only(pub, mut(pub, (d) => (d.guidance[0].triggers = ["日元", "JPY"])));
+  assert.equal(g.kind, "guidance");
+  assert.equal(classifyChange(g, pub, "core"), "auto", "加触发词");
+  const withT = mut(pub, (d) => (d.guidance[0].triggers = ["日元"]));
+  assert.equal(classifyChange(only(withT, mut(withT, (d) => (d.guidance[0].triggers = ["日元", "円"]))), withT, "core"), "auto", "改触发词");
+  // 收窄（Semantica 建议 4）：触发词去掉、换成少的 → review（问到原来的词不再提醒）
+  assert.equal(classifyChange(only(withT, mut(withT, (d) => delete d.guidance[0].triggers)), withT, "core"), "review", "去掉触发词");
+  const two = mut(pub, (d) => (d.guidance[0].triggers = ["日元", "円"]));
+  assert.equal(classifyChange(only(two, mut(two, (d) => (d.guidance[0].triggers = ["日元"]))), two, "core"), "review", "触发词收窄成真子集");
+  assert.equal(classifyChange(only(two, mut(two, (d) => (d.guidance[0].triggers = ["日元", "JPY"]))), two, "core"), "review", "换掉一个触发词");
+  assert.equal(classifyChange(only(pub, mut(pub, (d) => ((d.guidance[0].triggers = ["日元"]), (d.guidance[0].text = "改了")))), pub, "core"), "review", "连带改了正文");
+  assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.guidance[0].metric = "platform_roas"))), pub, "core"), "review", "改挂在哪里");
+  const c = only(pub, mut(pub, (d) => (d.constraints[0].triggers = ["日期"])));
+  assert.equal(c.kind, "constraint");
+  assert.equal(classifyChange(c, pub, "core"), "auto", "约束只加触发词");
+  assert.equal(classifyChange(only(pub, mut(pub, (d) => ((d.constraints[0].triggers = ["日期"]), (d.constraints[0].severity = "warn")))), pub, "core"), "review");
+  assert.equal(cls({ op: "add", kind: "guidance", name: "new_note", value: { name: "new_note", text: "x", triggers: ["a"] } }), "review", "新增说明");
+});
+
 test("auto：单选属性加选项（只放宽）；去选项、改别的 review", () => {
   assert.equal(classifyChange(only(pub, mut(pub, (d) => d.types[0].properties[3].options!.push({ value: "deleted" }))), pub, "core"), "auto");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => d.types[0].properties[3].options!.pop())), pub, "core"), "review");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.types[0].properties[3].options!.push({ value: "x" }), (d.types[0].properties[3].required = true)))), pub, "core"), "review");
   assert.equal(classifyChange(only(pub, mut(pub, (d) => (d.types[0].properties[2].maxLength = 10))), pub, "core"), "review", "收紧");
+});
+
+test("收窄一律 review（Semantica 建议 4）：选项、关系端点、基数、同义词、触发词收成真子集，字段从有值改成空", () => {
+  const review = (label: string, b: OntologyDef, a: OntologyDef = pub) => {
+    const cs = diffDefs(a, b);
+    assert.ok(cs.length > 0, label);
+    for (const c of cs) assert.equal(classifyChange(c, a, "core"), "review", `${label}：${c.kind}/${c.op}`);
+  };
+  review("单选选项收窄", mut(pub, (d) => (d.types[0].properties[3].options = d.types[0].properties[3].options!.slice(0, 1))));
+  review("关系端点收窄（换成另一个类型）", mut(pub, (d) => (d.links[1].to = "ad_spend_daily")));
+  review("基数收窄（一对多 → 一对一）", mut(pub, (d) => (d.links[1].cardinality = "one_to_one")));
+  review("外键关系基数收窄", mut(pub, (d) => (d.links[0].cardinality = "one_to_one")));
+  review("同义词收窄", mut(pub, (d) => (d.types[0].synonyms = d.types[0].synonyms!.slice(0, 1))), mut(pub, (d) => d.types[0].synonyms!.push("广告计划")));
+  review("指标维度收窄", mut(pub, (d) => ((d.metrics[1] as MetricDef).dimensions = ["platform"])));
+  review("指标说明从有值改成空", mut(pub, (d) => ((d.metrics[0] as MetricDef).description = "")));
+  review("本体说明从有值改成空", mut(pub, (d) => (d.description = "")));
+  review("属性说明从有值改成空", mut(pub, (d) => (d.types[0].properties[2].description = "")), mut(pub, (d) => (d.types[0].properties[2].description = "活动名称")));
+  review("来源映射少了一个键", mut(pub, (d) => delete (d.types[0].sources![0].map as Record<string, unknown>).status));
+  review("约束只剩部分触发词", mut(pub, (d) => (d.constraints[0].triggers = ["日期"])), mut(pub, (d) => (d.constraints[0].triggers = ["日期", "结束"])));
 });
 
 test("auto：加外键关系且两端都已发布；人工关系、端点未发布 review", () => {
@@ -146,4 +185,33 @@ test("definitionHash：键顺序无关、16 位；构建元数据不算", () => 
   assert.equal(definitionHash({ ...reordered, ...coreDef() }), h);
   assert.equal(definitionHash({ ...coreDef(), build: { step: 6 }, profiles: { a: {} }, reviewed: { x: { by: "u", at: 1, verdict: "approve" } } }), h);
   assert.notEqual(definitionHash(mut(coreDef(), (d) => (d.guidance[0].text = "x"))), h);
+});
+
+test("分群（N1）：新增 auto（确认即生效）；改、删 review；diff / apply 往返，availability 不进差异", async () => {
+  const { applyChanges } = await import("../shared/ontology/diff.ts");
+  const seg = { name: "high_potential", title: "高潜活动", on: "campaign", where: "metric('platform_roas') > 3" };
+  const a = pub;
+  const b = mut(pub, (d) => (d.segments = [seg]));
+  const add = only(a, b);
+  assert.equal(add.kind, "segment");
+  assert.equal(add.op, "add");
+  assert.equal(add.group, "metric");
+  assert.equal(classifyChange(add, a, "core"), "auto");
+  assert.equal(mustReview(add), false, "新增分群不标「必须评审」");
+  const c = mut(b, (d) => (d.segments![0].where = "metric('platform_roas') > 2"));
+  const upd = only(b, c);
+  assert.equal(upd.op, "update");
+  assert.equal(classifyChange(upd, b, "core"), "review");
+  assert.equal(mustReview(upd), true);
+  const rm = only(b, a);
+  assert.equal(rm.op, "remove");
+  assert.equal(classifyChange(rm, b, "core"), "review");
+  // 服务端写回的 availability 不算变化，应用变更时保留
+  const withAvail = mut(b, (d) => (d.segments![0].availability = { live: false, reason: "x" }));
+  assert.deepEqual(diffDefs(b, withAvail), []);
+  const applied = applyChanges(withAvail, [upd]);
+  assert.equal(applied.segments![0].where, "metric('platform_roas') > 2");
+  assert.deepEqual(applied.segments![0].availability, { live: false, reason: "x" });
+  assert.deepEqual(applyChanges(b, [rm]).segments ?? [], []);
+  assert.deepEqual(applyChanges(a, [add]).segments, [seg]);
 });

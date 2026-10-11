@@ -7,6 +7,7 @@ import { INTEGRATION_SLUG, assertPreviewRules, previewDeclSchema } from "../../i
 import type { AppManifest as SharedAppManifest, AppToolSpec } from "../../../shared/types";
 import type { TableSpec } from "../../../shared/tables.ts";
 import { checkTableSpecs, tableSpecsSchema } from "../tables/schema";
+import { ONTO_NAME, SCENARIO_SLUG } from "../../../shared/ontology/types.ts";
 
 /** 能力清单里不带参数的权限（agents.chat 带插槽参数、integrations.call 带集成标识，单独处理）。 */
 export const KNOWN_SCOPES = ["user.read", "data.user", "data.shared", "assets.read", "assets.write"] as const;
@@ -15,6 +16,13 @@ const AGENT_SCOPE = /^agents\.chat:([a-z][a-z0-9_-]{0,31})$/;
 const INTEGRATION_PREFIX = "integrations.call:";
 const INTEGRATION_SCOPE = new RegExp(`^integrations\\.call:(${INTEGRATION_SLUG.source.replace(/^\^|\$$/g, "")})$`);
 const SLOT = /^[a-z][a-z0-9_-]{0,31}$/;
+/** 本体（P1 N8）：ontology.read:<本体标识>（core 或场景标识）、ontology.action:<动作全名>（核心原样，场景「标识.动作」） */
+const ONTOLOGY_PREFIX = "ontology.";
+const isOntologyRef = (s: string) => s === "core" || SCENARIO_SLUG.test(s);
+const isActionName = (s: string) => {
+  const i = s.indexOf(".");
+  return i < 0 ? ONTO_NAME.test(s) : SCENARIO_SLUG.test(s.slice(0, i)) && ONTO_NAME.test(s.slice(i + 1));
+};
 
 export type AppManifest = Omit<SharedAppManifest, "tools" | "tables"> & { tools: AppToolSpec[]; tables: TableSpec[] };
 export type { AppToolSpec };
@@ -76,6 +84,15 @@ const schema = z
       .default([]),
     backend: z.null({ message: "暂不支持应用后端，backend 先填 null" }).default(null),
     tables: tableSpecsSchema,
+    // 用本体取数（P1 N8）：use 是本体标识（core 或场景标识），actions 是要执行的本体动作，segments 是用到的分群名（改分群时据此提醒）
+    ontology: z
+      .object({
+        use: z.array(z.string().max(40).refine(isOntologyRef, "本体标识只能是 core 或场景标识（小写字母开头，小写字母、数字和 _）")).min(1, "ontology.use 至少写一个本体标识（core 或场景标识）").max(10),
+        actions: z.array(z.string().max(80).refine(isActionName, "动作名写本体里的动作全名（核心动作原样，场景动作写「场景标识.动作名」）")).max(20).optional(),
+        segments: z.array(z.string().max(80).refine(isActionName, "分群名写本体里的分群全名（核心原样，场景写「场景标识.分群名」）")).max(50).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -98,7 +115,15 @@ export function parseManifest(raw: unknown): AppManifest {
     seen.add(t.name);
   }
   for (const t of m.tools) if (t.preview) assertPreviewRules({ name: t.name, effect: t.effect, input: t.parameters, preview: t.preview }, m.tools, "app");
-  const permissions = [...new Set(m.permissions)];
+  // 本体：声明换成权限（授权页多一行，不多一个步骤）；permissions 里手写的本体权限要与声明一致
+  if (m.ontology) {
+    const uniq = <T>(a: T[] | undefined) => (a ? [...new Set(a)] : undefined);
+    m.ontology = { use: uniq(m.ontology.use)!, ...(m.ontology.actions ? { actions: uniq(m.ontology.actions) } : {}), ...(m.ontology.segments ? { segments: uniq(m.ontology.segments) } : {}) };
+  }
+  const declared = ontologyScopes(m);
+  for (const p of m.permissions)
+    if (p.startsWith(ONTOLOGY_PREFIX) && !declared.includes(p)) fail(400, "kumi-app.json 不合法：权限 {permission} 要在 ontology.use / ontology.actions 里声明", { permission: p });
+  const permissions = [...new Set([...m.permissions, ...declared])];
   for (const p of permissions) {
     const slot = agentSlotOf(p);
     if (slot !== undefined) {
@@ -106,6 +131,8 @@ export function parseManifest(raw: unknown): AppManifest {
     } else if (p.startsWith(INTEGRATION_PREFIX)) {
       if (integrationSlugOf(p) === undefined)
         fail(400, "kumi-app.json 不合法：权限 {permission} 里的集成标识只能用小写字母、数字和 -，以字母开头，2–40 个字符", { permission: p });
+    } else if (ontologyScopeOf(p)) {
+      // 本体权限：上面已核对过与声明一致
     } else if (!(KNOWN_SCOPES as readonly string[]).includes(p)) fail(400, "kumi-app.json 不合法：未知权限 {permission}", { permission: p });
   }
   const tables = checkTableSpecs((r.data as { tables: Parameters<typeof checkTableSpecs>[0] }).tables, permissions);
@@ -122,6 +149,24 @@ export function agentSlotOf(scope: string): string | undefined {
   return AGENT_SCOPE.exec(scope)?.[1];
 }
 
+/** kumi-app.json 的 ontology 声明对应的权限（读本体在前，动作在后） */
+export function ontologyScopes(m: Pick<AppManifest, "ontology">): string[] {
+  return [...(m.ontology?.use ?? []).map((s) => `${ONTOLOGY_PREFIX}read:${s}`), ...(m.ontology?.actions ?? []).map((a) => `${ONTOLOGY_PREFIX}action:${a}`)];
+}
+
+/** ontology.read:<标识> / ontology.action:<动作> → { kind, name }；别的权限 → undefined */
+export function ontologyScopeOf(scope: string): { kind: "read" | "action"; name: string } | undefined {
+  if (scope.startsWith("ontology.read:")) {
+    const name = scope.slice("ontology.read:".length);
+    return isOntologyRef(name) ? { kind: "read", name } : undefined;
+  }
+  if (scope.startsWith("ontology.action:")) {
+    const name = scope.slice("ontology.action:".length);
+    return isActionName(name) ? { kind: "action", name } : undefined;
+  }
+  return undefined;
+}
+
 /** integrations.call:<集成标识> → 集成标识；别的权限 → undefined。 */
 export function integrationSlugOf(scope: string): string | undefined {
   return INTEGRATION_SCOPE.exec(scope)?.[1];
@@ -135,12 +180,18 @@ const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
   "assets.write": msg("把结果保存成新资产"),
 };
 
+/** 本体权限标签里的名字：本体标识 → 本体名、动作全名 → 动作标题（授权页查好传进来；没有时用标识） */
+export type ScopeNames = { ontologies?: Record<string, string>; actions?: Record<string, string> };
+
 /** 授权页与审计里用的说明（默认中文；授权页按请求语言）。 */
-export function scopeLabel(scope: string, m: Pick<AppManifest, "agents"> & { tables?: TableSpec[] }, locale: Locale = "zh"): string {
+export function scopeLabel(scope: string, m: Pick<AppManifest, "agents"> & { tables?: TableSpec[] }, locale: Locale = "zh", names: ScopeNames = {}): string {
   const slot = agentSlotOf(scope);
   if (slot !== undefined) return translate(locale, "以你的身份调用 Agent（{agent}）", { agent: m.agents[slot]?.description || slot });
   const slug = integrationSlugOf(scope);
   if (slug !== undefined) return translate(locale, "以你的身份调用系统集成（{slug}）", { slug });
+  const onto = ontologyScopeOf(scope);
+  if (onto?.kind === "read") return translate(locale, msg("读取本体「{name}」（指标、对象）"), { name: names.ontologies?.[onto.name] || onto.name });
+  if (onto?.kind === "action") return translate(locale, msg("执行本体动作「{name}」（每次会先请你确认）"), { name: names.actions?.[onto.name] || onto.name });
   const label = LABELS[scope as keyof typeof LABELS];
   if (!label) return scope;
   // 数据表并入 data.user / data.shared（spec 2026-10-09 §1 D2）：授权页在这一项后面列出表

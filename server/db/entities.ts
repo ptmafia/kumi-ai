@@ -61,6 +61,23 @@ export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["onto_quarantine", "fragment"],
   ["onto_consents", "scope"],
   ["onto_consents", "text"],
+  ["scheduled_jobs", "lastError"],
+  ["scheduled_jobs", "payload"],
+  ["onto_rules", "when"],
+  ["onto_rules", "then"],
+  ["onto_rules", "limits"],
+  ["onto_rules", "pausedReason"],
+  ["onto_rules", "followers"],
+  ["onto_rules", "muted"],
+  ["onto_rules", "snoozes"],
+  ["onto_rule_runs", "fired"],
+  ["onto_rule_runs", "actions"],
+  ["onto_rule_runs", "reviewIds"],
+  ["onto_rule_runs", "error"],
+  ["onto_gaps", "users"],
+  ["onto_gaps", "detail"],
+  ["onto_gaps", "proposal"],
+  ["onto_gaps", "changeIds"],
 ];
 
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
@@ -76,7 +93,8 @@ const bigintToNumber = {
 export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
-export type MembershipRow = { workspaceId: string; userId: string; role: string };
+/** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1 */
+export type MembershipRow = { workspaceId: string; userId: string; role: string; ruleMail?: number };
 /** 资产主表（docs/superpowers/specs/2026-10-07-asset-model-design.md §2.1）：所有类型共用，权限只看这一张 */
 export type AssetRow = {
   id: string;
@@ -280,13 +298,51 @@ export type OntoSyncRunRow = { id: string; workspaceId: string; ontologyId: stri
 export type OntoQuarantineRow = { id: string; workspaceId: string; ontologyId: string; source: string; externalId: string | null; fragment: string; reason: string; createdAt: number };
 export type OntoConsentRow = { id: string; workspaceId: string; version: number; scope: string; text: string; signedBy: string; signedAt: number; revokedAt: number | null };
 export type OntoSuppressionRow = { id: string; workspaceId: string; namespace: string; value: string; createdAt: number; createdBy: string };
+/**
+ * 本体 P1（迁移 1758000040000-OntologyP1，计划 docs/superpowers/plans/2026-10-11-ontology-p1.md §A.9）。JSON 列都是文本。
+ * scheduled_jobs 是通用定时任务（server/engine/scheduler.ts），status：idle / running。
+ */
+export type ScheduledJobRow = { id: string; workspaceId: string; kind: string; key: string; nextRunAt: number; status: string; instanceId: string | null; heartbeatAt: number | null; attempts: number; lastRunAt: number | null; lastError: string | null; payload: string };
+export type OntoOwnerRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; userId: string; by: string; at: number };
+/** when / then / limits / pausedReason / followers / muted / snoozes 是 JSON（shared/ontology/rules.ts）；status：active / paused / snoozed / expired */
+export type OntoRuleRow = {
+  id: string;
+  workspaceId: string;
+  ontologyId: string;
+  createdBy: string;
+  title: string;
+  when: string;
+  check: string;
+  then: string;
+  limits: string;
+  status: string;
+  snoozedUntil: number | null;
+  expiresAt: number | null;
+  pausedReason: string | null;
+  failures: number;
+  followers: string;
+  muted: string;
+  snoozes: string;
+  nextCheckAt: number;
+  lastCheckAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+export type OntoRuleStateRow = { id: string; workspaceId: string; ruleId: string; objectId: string; inSince: number | null; leftAt: number | null; lastFiredAt: number | null };
+/** status：ok / skipped / failed / paused / queued */
+export type OntoRuleRunRow = { id: string; workspaceId: string; ruleId: string; at: number; status: string; hits: number; fired: string; actions: string; sessionId: string | null; reviewIds: string | null; error: string | null; cost: number | null };
+/** kind：shared/ontology/gaps.ts GapKind；status：open / proposed / applied / dismissed */
+export type OntoGapRow = { id: string; workspaceId: string; ontologyId: string; kind: string; key: string; term: string; count: number; users: string; detail: string; status: string; firstSeenAt: number; lastSeenAt: number; processedAt: number | null; proposal: string | null; changeIds: string | null };
+/** source：gap / user */
+export type OntoAliasRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; type: string; alias: string; aliasNorm: string; source: string; gapId: string | null; by: string; at: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null };
 export type MessageRow = { seq: number; id: string; workspaceId: string; sessionId: string; runId: string; role: string; content: string; data: string; createdAt: number };
 export type EventRow = { id: number; workspaceId: string; runId: string; type: string; data: string; createdAt: number };
 /** kind：approval（工具确认）/ question（ask_user）；preview / editedArgs / answer 见迁移 1758000029000-InteractiveUi */
-export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null; kind?: string; preview?: string | null; editedArgs?: string | null; answer?: string | null };
+/** detached / expiresAt：脱离会话、等人处理的动作（例如自动规则准备好的动作；1 = 脱离），迁移 1758000040000-OntologyP1 */
+export type ActionRow = { id: string; workspaceId: string; runId: string; toolCallId: string; name: string; args: string; status: string; result: string | null; createdAt: number; updatedAt: number; decidedBy: string | null; reason: string | null; kind?: string; preview?: string | null; editedArgs?: string | null; answer?: string | null; detached?: number; expiresAt?: number | null };
 export type ApiKeyRow = { id: string; workspaceId: string; userId: string; name: string; hash: string; role: string; agentIds: string; createdAt: number; lastUsedAt: number | null; expiresAt: number | null; revokedAt: number | null };
 /** data：发起方自己的附加数据（JSON 文本，可空），例如系统集成的 OAuth 存 PKCE verifier 与授权范围 */
 export type OAuthStateRow = { state: string; workspaceId: string; resourceId: string; userId: string; expiresAt: number; data?: string | null };
@@ -401,6 +457,13 @@ export let OntoSyncRuns: EntitySchema<OntoSyncRunRow>;
 export let OntoQuarantine: EntitySchema<OntoQuarantineRow>;
 export let OntoConsents: EntitySchema<OntoConsentRow>;
 export let OntoSuppressions: EntitySchema<OntoSuppressionRow>;
+export let ScheduledJobs: EntitySchema<ScheduledJobRow>;
+export let OntoOwners: EntitySchema<OntoOwnerRow>;
+export let OntoRules: EntitySchema<OntoRuleRow>;
+export let OntoRuleStates: EntitySchema<OntoRuleStateRow>;
+export let OntoRuleRuns: EntitySchema<OntoRuleRunRow>;
+export let OntoGaps: EntitySchema<OntoGapRow>;
+export let OntoAliases: EntitySchema<OntoAliasRow>;
 export let Sessions: EntitySchema<SessionRow>;
 export let Runs: EntitySchema<RunRow>;
 export let Messages: EntitySchema<MessageRow>;
@@ -508,6 +571,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ primary: true }),
       userId: key({ primary: true }),
       role: key({ nullable: false }),
+      ruleMail: int({ nullable: false, default: 1 }),
     },
   });
 
@@ -1116,6 +1180,151 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "uq_onto_suppressions_value", columns: ["workspaceId", "namespace", "value"], unique: true }],
   });
 
+  // 本体 P1（迁移 1758000040000-OntologyP1）。when / check / key 是保留字：实体照写列名，TypeORM 生成的 SQL 自带转义
+  ScheduledJobs = new EntitySchema<ScheduledJobRow>({
+    name: "scheduled_jobs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 32 }),
+      key: key({ nullable: false, length: 120 }),
+      nextRunAt: ms({ nullable: false }),
+      status: key({ nullable: false, length: 16 }),
+      instanceId: key({ nullable: true, length: 64 }),
+      heartbeatAt: ms({ nullable: true }),
+      attempts: int({ nullable: false, default: 0 }),
+      lastRunAt: ms({ nullable: true }),
+      lastError: big({ nullable: true }),
+      payload: big({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_scheduled_jobs_key", columns: ["workspaceId", "kind", "key"], unique: true },
+      { name: "idx_scheduled_jobs_claim", columns: ["status", "nextRunAt"] },
+    ],
+  });
+  OntoOwners = new EntitySchema<OntoOwnerRow>({
+    name: "onto_owners",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      objectId: key({ nullable: false, length: 24 }),
+      userId: key({ nullable: false, length: 64 }),
+      by: key({ nullable: false, length: 64 }),
+      at: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_onto_owners_object", columns: ["workspaceId", "objectId"], unique: true },
+      { name: "idx_onto_owners_user", columns: ["workspaceId", "userId"] },
+    ],
+  });
+  OntoRules = new EntitySchema<OntoRuleRow>({
+    name: "onto_rules",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      createdBy: key({ nullable: false, length: 64 }),
+      title: key({ nullable: false, length: 200 }),
+      when: big({ nullable: false }),
+      check: key({ nullable: false, length: 32 }),
+      then: big({ nullable: false }),
+      limits: big({ nullable: false }),
+      status: key({ nullable: false, length: 16 }),
+      snoozedUntil: ms({ nullable: true }),
+      expiresAt: ms({ nullable: true }),
+      pausedReason: big({ nullable: true }),
+      failures: int({ nullable: false, default: 0 }),
+      followers: big({ nullable: false }),
+      muted: big({ nullable: false }),
+      snoozes: big({ nullable: false }),
+      nextCheckAt: ms({ nullable: false }),
+      lastCheckAt: ms({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "idx_onto_rules_status", columns: ["workspaceId", "ontologyId", "status"] },
+      { name: "idx_onto_rules_creator", columns: ["workspaceId", "createdBy"] },
+      { name: "idx_onto_rules_next", columns: ["workspaceId", "nextCheckAt"] },
+    ],
+  });
+  OntoRuleStates = new EntitySchema<OntoRuleStateRow>({
+    name: "onto_rule_states",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ruleId: key({ nullable: false, length: 64 }),
+      objectId: key({ nullable: false, length: 64 }),
+      inSince: ms({ nullable: true }),
+      leftAt: ms({ nullable: true }),
+      lastFiredAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "uq_onto_rule_states_object", columns: ["workspaceId", "ruleId", "objectId"], unique: true }],
+  });
+  OntoRuleRuns = new EntitySchema<OntoRuleRunRow>({
+    name: "onto_rule_runs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ruleId: key({ nullable: false, length: 64 }),
+      at: ms({ nullable: false }),
+      status: key({ nullable: false, length: 16 }),
+      hits: int({ nullable: false, default: 0 }),
+      fired: big({ nullable: false }),
+      actions: big({ nullable: false }),
+      sessionId: key({ nullable: true, length: 64 }),
+      reviewIds: big({ nullable: true }),
+      error: big({ nullable: true }),
+      cost: money({ nullable: true, default: undefined }),
+    },
+    indices: [{ name: "idx_onto_rule_runs_rule", columns: ["workspaceId", "ruleId", "at"] }],
+  });
+  OntoGaps = new EntitySchema<OntoGapRow>({
+    name: "onto_gaps",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 24 }),
+      key: key({ nullable: false, length: 255 }),
+      term: key({ nullable: false, length: 255 }),
+      count: int({ nullable: false, default: 0 }),
+      users: big({ nullable: false }),
+      detail: big({ nullable: false }),
+      status: key({ nullable: false, length: 16 }),
+      firstSeenAt: ms({ nullable: false }),
+      lastSeenAt: ms({ nullable: false }),
+      processedAt: ms({ nullable: true }),
+      proposal: big({ nullable: true }),
+      changeIds: big({ nullable: true }),
+    },
+    indices: [
+      { name: "uq_onto_gaps_key", columns: ["workspaceId", "ontologyId", "kind", "key"], unique: true },
+      { name: "idx_onto_gaps_status", columns: ["workspaceId", "ontologyId", "status", "lastSeenAt"] },
+    ],
+  });
+  OntoAliases = new EntitySchema<OntoAliasRow>({
+    name: "onto_aliases",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      ontologyId: key({ nullable: false, length: 64 }),
+      objectId: key({ nullable: false, length: 24 }),
+      type: key({ nullable: false, length: 80 }),
+      alias: key({ nullable: false, length: 120 }),
+      aliasNorm: key({ nullable: false, length: 120 }),
+      source: key({ nullable: false, length: 16 }),
+      gapId: key({ nullable: true, length: 64 }),
+      by: key({ nullable: false, length: 64 }),
+      at: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_onto_aliases_norm", columns: ["workspaceId", "ontologyId", "aliasNorm"], unique: true },
+      { name: "idx_onto_aliases_object", columns: ["workspaceId", "objectId"] },
+    ],
+  });
+
   Sessions = new EntitySchema<SessionRow>({
     name: "sessions",
     columns: {
@@ -1248,8 +1457,13 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       preview: big({ nullable: true }),
       editedArgs: big({ nullable: true }),
       answer: big({ nullable: true }),
+      detached: int({ nullable: false, default: 0 }),
+      expiresAt: ms({ nullable: true }),
     },
-    indices: [{ name: "idx_actions_run", columns: ["runId"] }],
+    indices: [
+      { name: "idx_actions_run", columns: ["runId"] },
+      { name: "idx_actions_detached", columns: ["workspaceId", "detached", "expiresAt"] },
+    ],
   });
 
   ApiKeys = new EntitySchema<ApiKeyRow>({
@@ -1568,5 +1782,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
-    OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions];
+    OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
+    ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases];
 }

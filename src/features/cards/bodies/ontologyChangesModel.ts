@@ -2,11 +2,13 @@
  * 本体变更清单卡片（ontology_changes，计划 M2-5）的纯函数：每条的标记（必须评审 / 会自动应用 / 需要所有者同意 / 评审结论）、
  * 依据一行、计数一行、取消勾选（参数 skip）。确认卡、结果卡、评审页、本体页「待处理」共用。
  */
-import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeRow, type ChangeSection, type MeasureText } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeRow, type ChangeSection, type MeasureText, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../../shared/i18n";
+import { gapEvidenceText } from "../../../../shared/ontology/gaps";
+import { msgSay } from "@/features/ontology/readable";
 
 export type Mark = "added" | "changed" | "removed";
 export const markOf = (op: ChangeItem["op"]): Mark => (op === "add" ? "added" : op === "remove" ? "removed" : "changed");
@@ -31,10 +33,11 @@ export function itemPills(i: ChangeItem, o: { saved?: boolean; autoApplied?: boo
   return out;
 }
 
-/** 依据：画像 · 覆盖率 · 周报列 · 预览数字（label 是界面文字，value 是用户内容） */
+/** 依据：使用情况（P1 E1：「最近 30 天有 4 次问到「复购」没找到 · 3 个人」）· 画像 · 覆盖率 · 周报列 · 预览数字（label 是界面文字，value 是用户内容） */
 export function evidenceParts(e: ChangeEvidence | undefined): { label: string; value: string }[] {
   if (!e) return [];
   return [
+    e.usage ? { label: t("依据"), value: gapEvidenceText(e.usage, locale()) } : null,
     // 画像来自上传的文件时写成「来自你上传的「xxx.csv」」（走查 8：「画像 xxx.csv」看不懂）
     e.profile ? (/\.(csv|tsv|xlsx?|json)$/i.test(e.profile.trim()) ? { label: "", value: t("来自你上传的「{file}」", { file: e.profile.trim() }) } : { label: t("画像"), value: e.profile }) : null,
     typeof e.coverage === "number" ? { label: t("覆盖率"), value: formatNumber(e.coverage, "percent") } : null,
@@ -131,3 +134,32 @@ export function rowSide(r: Pick<ChangeRow, "before" | "after" | "words">, side: 
 /** 约束还没有名字（确认卡上提示改名） */
 export const untitledConstraint = (i: Pick<ChangeItem, "kind" | "title">, title?: string) => i.kind === "constraint" && !(title?.trim() || i.title);
 
+
+// ── 分群（P1 N1）：确认卡上的「现在命中谁」与「谁在用它」 ──
+
+/** 「现在有 4 个：春季拉新 A、春季拉新 B……」；没有命中、算不了、只看了前 500 个各一句 */
+export function segmentHitLine(p: Pick<SegmentPreview, "count" | "truncated" | "sample" | "error">): string {
+  if (p.error) return t("现在算不了：{reason}", { reason: msgSay(p.error) });
+  if (p.count === undefined) return "";
+  if (!p.count) return t("现在没有符合的");
+  const names = (p.sample ?? []).join(t("、"));
+  const more = p.count > (p.sample?.length ?? 0);
+  if (p.truncated) return t("现在至少有 {n} 个（只看了花费最高的 500 个）：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
+  return p.count === 1 ? t("现在有 1 个：{names}", { names }) : t("现在有 {n} 个：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
+}
+
+/** 改 / 删已有分群：「有 2 条自动规则、1 个应用在用它，改了会影响它们」；没人用时不写 */
+export function segmentUsageLine(p: Pick<SegmentPreview, "usage" | "op">): string {
+  const u = p.usage;
+  if (!u || (!u.rules && !u.apps)) return "";
+  const parts = [u.rules ? t("{n} 条自动规则", { n: u.rules }) : "", u.apps ? t("{n} 个应用", { n: u.apps }) : ""].filter(Boolean).join(t("、"));
+  return p.op === "remove" ? t("有 {who}在用它，删了以后它们会停下", { who: parts }) : t("有 {who}在用它，改了会影响它们", { who: parts });
+}
+
+/** 这次确认后全部直接生效（每一条没取消勾选的都会自动应用）：主按钮写「保存并生效」 */
+export function appliesOnConfirm(d: Pick<OntologyChangesData, "groups" | "split">, args?: Record<string, unknown>): boolean {
+  if (d.split?.groups.some((g) => g.items.length)) return false;
+  const skipped = skippedOf(args);
+  const items = d.groups.flatMap((g) => g.items).filter((i) => i.arg === undefined || !skipped.has(i.arg));
+  return items.length > 0 && items.every((i) => i.autoApply);
+}

@@ -16,7 +16,7 @@ import { lockTree } from "../assets/paths";
 import { transferAsset } from "../assets/ownership";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { ChangeApplyError, applyChanges, applySettingChanges, diffDefs, normalizeChange } from "../../shared/ontology/diff.ts";
-import { isValidSlug } from "../../shared/ontology/names.ts";
+import { isValidSlug, scopedName } from "../../shared/ontology/names.ts";
 import { changeOpSchema, parseDef, parseSettings } from "../../shared/ontology/schema.ts";
 import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetData, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 import { validTimezone } from "../../shared/ontology/validate.ts";
@@ -68,12 +68,18 @@ export type OntologyDetail = {
   boundAgents: { id: string; name: string }[];
   /** 场景：引用的共享核心（总是用它最新的已发布版本） */
   core: { id: string; v: number } | null;
+  /**
+   * 正在用的集成动作（已发布定义里的名字）：被 Agent 选中，或被没过期的自动规则用到（P1 N6）。
+   * 业务地图节点、类型状态的「能读，不能改」只看这些，和概览「数据接入」同一条判断。
+   */
+  actionsInUse: string[];
 };
 
 export const defaultSettings = (): OntologySettings => {
   const r = parseSettings({});
   if (!r.ok) throw new Error("默认设置解析失败");
-  return r.value;
+  // 可见范围（P1 N2 预留，设置抽屉不显示）：P1 只有「全部可见」，P2 才有按负责人 / 属性限定
+  return { ...r.value, access: { mode: "all" } };
 };
 
 const initialData = (layer: Layer, slug: string, draft: OntologyDef = emptyDef()): OntologyAssetData => ({
@@ -212,14 +218,28 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
     },
     boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
     core,
+    actionsInUse: await actionsInUseOf(ctx, data),
   };
 }
 
+/** 已发布定义里正在用的集成动作（Agent 选中的全名、自动规则里写的名字都认）；没有集成动作时不查 */
+async function actionsInUseOf(ctx: Context, data: OntologyAssetData): Promise<string[]> {
+  const actions = (data.published?.actions ?? []).filter((x) => x.kind === "integration");
+  if (!actions.length) return [];
+  try {
+    const { enabledOntologyActions } = await import("./templates/apply.ts");
+    const on = await enabledOntologyActions(ctx);
+    return actions.filter((x) => on.has(x.name) || on.has(scopedName(data.layer, data.slug, x.name))).map((x) => x.name);
+  } catch {
+    return [];
+  }
+}
+
 /**
- * 绑定了这些本体的 Agent（AgentConfig.ontology.ids，M1-7 加的字段）：只列调用者看得到的。
+ * 绑定了这些本体的 Agent（AgentConfig.ontology.ids，M1-7 加的字段）：只列调用者看得到的。actions = 这个 Agent 打开的本体动作（全名）。
  * 先用 LIKE 在 Agent 配置里粗筛（id 只含字母数字下划线），再解析确认。
  */
-export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<{ id: string; name: string; ontologyIds: string[] }[]> {
+export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<{ id: string; name: string; ontologyIds: string[]; actions: string[] }[]> {
   const ids = ontologyIds.filter((x) => /^[A-Za-z0-9_]+$/.test(x));
   if (!ids.length) return [];
   const agents = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "agent", deletedAt: IsNull() } });
@@ -227,22 +247,24 @@ export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<
   if (!byLocator.size) return [];
   const qb = repo(AssetAgents).createQueryBuilder("d").select(["d.id", "d.config"]).where("d.id IN (:...ids)", { ids: [...byLocator.keys()] });
   qb.andWhere(`(${ids.map((_, i) => `d.config LIKE :o${i}`).join(" OR ")})`, Object.fromEntries(ids.map((id, i) => [`o${i}`, `%"${id}"%`])));
-  const hits: { row: (typeof agents)[number]; bound: string[] }[] = [];
+  const hits: { row: (typeof agents)[number]; bound: string[]; actions: string[] }[] = [];
   for (const d of await qb.getMany()) {
     let bound: string[] = [];
+    let actions: string[] = [];
     try {
       const cfg = JSON.parse(d.config || "{}");
       bound = Array.isArray(cfg?.ontology?.ids) ? cfg.ontology.ids.filter((x: unknown) => typeof x === "string" && ids.includes(x)) : [];
+      actions = Array.isArray(cfg?.ontology?.actions) ? cfg.ontology.actions.filter((x: unknown) => typeof x === "string") : [];
     } catch {
       bound = [];
     }
     const row = byLocator.get(d.id);
-    if (row && bound.length) hits.push({ row, bound });
+    if (row && bound.length) hits.push({ row, bound, actions });
   }
   const perms = ctx.system ? null : await permissionsOf(ctx, hits.map((h) => h.row));
   return hits
     .filter((h) => !perms || atLeast(perms.get(h.row.id) ?? "none", "view"))
-    .map((h) => ({ id: h.row.id, name: h.row.name, ontologyIds: h.bound }))
+    .map((h) => ({ id: h.row.id, name: h.row.name, ontologyIds: h.bound, actions: h.actions }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

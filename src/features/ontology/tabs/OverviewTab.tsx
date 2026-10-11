@@ -18,6 +18,7 @@ import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedR
 import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, withData, type HeroAction } from "../overviewModel";
 import { draftPrefill, publishWhy, reviewWhy } from "../contentModel";
 import { ManageRow, SectionHead, UserText } from "../parts";
+import { ruleStartersFor } from "../../../../shared/ontology/rules";
 import { settingFields } from "../settingsModel";
 import type { OntologyDetail, VersionEntry } from "../types";
 import { msg } from "../../../../shared/i18n/index.ts";
@@ -239,6 +240,7 @@ export function OverviewTab({
           def={detail.data.published ?? detail.data.draft}
           core={coreDef}
           questions={questions ?? []}
+          ruleStarters={ruleStartersFor(detail.data.published).map((x) => t(x))}
           defaultProviderId={defaultProviderId}
           onClose={() => {
             setBinding(false);

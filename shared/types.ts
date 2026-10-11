@@ -130,7 +130,7 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "expected_action" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 /** Agent 绑定的本体（AgentConfig.ontology） */
 export type AgentOntologyBinding = { ids: string[]; actions: string[] };
@@ -398,6 +398,8 @@ export type Bootstrap = {
   unreadNotifications?: number;
   /** 有新结果的会话数（真实会话、未归档、你看得到的）：浏览器标签标题「（M 个新结果）」 */
   unreadSessions?: number;
+  /** 自动规则的提醒同时发邮件（每天一封）：只在部署配了邮件服务、且这个工作空间有通知别人的规则时有，值是自己的开关（本体 P1 N5） */
+  ruleMail?: boolean;
   /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
   recommendedAgentId?: string | null;
   /** 首页 Agent 选择器「团队常用」：最近 30 天用的人最多的已发布 Agent（≤5） */
@@ -490,6 +492,8 @@ export type AppManifest = {
   backend: null;
   /** 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §2）；老的应用没有这个键 */
   tables?: import("./tables.ts").TableSpec[];
+  /** 用本体取数（P1 N8）：use 本体标识（core / 场景标识）→ 权限 ontology.read:<标识>；actions 动作全名 → ontology.action:<动作>；segments 用到的分群名 */
+  ontology?: { use: string[]; actions?: string[]; segments?: string[] };
 };
 
 /** 应用工具的界面（manifest v2，交互卡片 §5.3）：构建产物里的页面；会话里调用这个工具后在原位置显示 */

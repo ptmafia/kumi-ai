@@ -10,6 +10,7 @@ import { createListing, delistListing, isPlatformAdmin, listStore, relistListing
 import { invokeCapability, isConfirmationRequired, isStreamingCapability } from "./capabilities";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
+import { ontologyScopeNames } from "./ontology-capability";
 import { sseHeartbeatMs } from "../run-follow";
 import { requestLocale } from "../../locale";
 import { msg, type Locale } from "../../../shared/i18n/index.ts";
@@ -23,10 +24,12 @@ export async function appDetail(ctx: Context, refRaw: string, locale: Locale = "
   const ref = parseAppRef(refRaw);
   const app = await loadApp(ctx, ref);
   const summary = await summaryOf(ctx, app);
+  // 本体权限的标签写本体名与动作标题（P1 N8）
+  const names = app.manifest.ontology ? await ontologyScopeNames(ctx.workspaceId, app.manifest) : {};
   return {
     ...summary,
     manifest: app.manifest,
-    permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest, locale) })),
+    permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest, locale, names) })),
     install: await getInstall(ctx, ref),
     agents: (await resources(ctx, "agent")).map((a) => ({ id: a.id, name: a.name })),
   };
@@ -203,7 +206,7 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     // confirmed：Kumi 页面在使用者点了确认卡上的「允许执行」后才带（应用在另一个源的 iframe 里，经宿主转发时带不上它）
     const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional(), confirmed: z.boolean().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
     const token = limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined;
-    const opts = { confirmed: b.confirmed === true };
+    const opts = { confirmed: b.confirmed === true, locale: requestLocale(req) };
     if (!isStreamingCapability(b.capability)) {
       try {
         h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, token, opts) });

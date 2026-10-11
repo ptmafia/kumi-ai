@@ -105,7 +105,37 @@ export function finalizeDefinition(published: OntologyDef | null, draft: Ontolog
   const versions = bumpMetricVersions(published, next);
   const avail = metricAvailability(next, { layer, slug, core });
   next.metrics = next.metrics.map((m) => (isMetricReuse(m) ? m : { ...m, version: versions[m.name] ?? 1, availability: avail[m.name] ?? { live: false, reason: MISSING_MEASURE_REASON } }));
+  if (next.segments?.length) {
+    const seg = segmentAvailability(next, { layer, slug, core }, avail);
+    next.segments = next.segments.map((g) => ({ ...g, availability: seg[g.name] ?? { live: true } }));
+  }
   return next;
+}
+
+/** 分群里 metric() / daysInRow() 用到的指标名 */
+export const segmentMetricRefs = (where: string): string[] => [...new Set([...where.matchAll(/(?:metric|daysInRow)\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]))];
+
+/**
+ * 分群能不能算（P1 N1，同指标的 availability）：用到的指标有一个暂不可算 → 分群也暂不可算，原因沿用指标的（params.metric 是指标标题）。
+ * 场景复用的核心指标看核心已发布定义里写好的 availability。
+ */
+export function segmentAvailability(def: OntologyDef, scope: NameScope, metricAvail: Record<string, { live: boolean; reason?: string }> = metricAvailability(def, scope)): Record<string, { live: boolean; reason?: string; params?: { metric: string } }> {
+  const out: Record<string, { live: boolean; reason?: string; params?: { metric: string } }> = {};
+  const own = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
+  const coreMetrics = (scope.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[];
+  for (const g of def.segments ?? []) {
+    out[g.name] = { live: true };
+    for (const n of segmentMetricRefs(g.where)) {
+      const m = own.find((x) => x.name === n);
+      const a = m ? metricAvail[n] : coreMetrics.find((x) => x.name === n)?.availability;
+      const title = (m ?? coreMetrics.find((x) => x.name === n))?.title || n;
+      if (a && !a.live) {
+        out[g.name] = { live: false, reason: a.reason ?? STORAGE_REASON, params: { metric: title } };
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /**

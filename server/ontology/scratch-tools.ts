@@ -155,6 +155,7 @@ const proposeParams = Type.Object({
   columns: Type.Optional(Type.Array(columnParam, { maxItems: 120, description: "改属性名、标题、说明，或跳过某列；不传按初稿" })),
   primaryKey: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: 3, description: "用哪几列区分每一条（列名）；不传按画像选" })),
   linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些类型找关系：类型名、标题，或这个对话里刚 propose 过的文件（附件 id / 文件名，还没保存进草稿也行）；不传 = 本体里全部人工维护的类型和这个对话刚长出的类型" })),
+  allowFewRows: Type.Optional(Type.Boolean({ description: "表格不到 3 行时默认不单独建类型；用户确认要单独建时传 true" })),
   ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心。来自集成的类型只能放进共享核心" })),
   intoCore: Type.Optional(Type.Boolean({ description: "共享核心里已经有别的业务时，用户明确说要放进共享核心才传 true；新业务应该先 create_scenario" })),
 });
@@ -173,6 +174,7 @@ export function compileOntologyScratchTools(tc: ToolContext, kit: OntologyToolKi
     description:
       "没有模板时从数据长出一个新类型：给一份表格（file：用户上传的附件或资产库表格），或一个集成读动作（integration + action，可以是 integration-creator 刚建的非标准动作）。" +
       "返回新类型的变更集草案 changes（属性、属性类型、主键、个人信息标记、业务说明初稿、和已有类型的关系），以及每个判断的依据（properties[].why、primaryKey、kind、links[].coverage）。" +
+      "结构按出现频次和非空率定：表格不到 3 行不给 changes（tooFew）；列全有值设必填，≥ 95% 在 why 里建议必填，< 50%（sparse）设可选、不当名字或时间。" +
       "不写入：先用一两句业务话把结果告诉用户（拿不准的用 ask_user 选择题问），需要时带 columns / primaryKey 再调一次，然后把 changes 原样交给 save_ontology。" +
       "文件长出的类型会记下文件：发布后 get_ontology 的 pendingImports 给出导入参数，用原来的文件直接导入，不用让用户重新上传。",
     parameters: proposeParams,
@@ -202,7 +204,7 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
   if (!ONTO_NAME.test(local)) fail(400, "类型名「{name}」不合规：英文小写字母开头，只含小写字母、数字和下划线，最多 40 个字", { name: p.name });
   const typeName = data.layer === "scenario" ? `${data.slug}.${local}` : local;
   const targets = await linkTargets(t, draft, typeName, draft.build, p.linkTo);
-  const common = { name: typeName, title: p.title.trim(), description: p.description, synonyms: p.synonyms, columns: p.columns, primaryKey: p.primaryKey, linkTargets: targets, currency: data.settings?.currency, locale, base: draft };
+  const common = { name: typeName, title: p.title.trim(), description: p.description, synonyms: p.synonyms, columns: p.columns, primaryKey: p.primaryKey, linkTargets: targets, currency: data.settings?.currency, locale, base: draft, ...(p.allowFewRows ? { allowFewRows: true } : {}) };
   const say = (n: BuildNote) => noteText(n, locale);
 
   if (p.file) {
@@ -226,6 +228,11 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
         );
     }
     const sheet = p.sheet ?? f.sheet;
+    if (g.tooFew)
+      return resultOf(g, say, {
+        file: { id: p.file, name: f.name, rows: f.total, ...(sheet ? { sheet } : {}) },
+        next: zh("这份表只有 {rows} 行，先不单独建类型（没有 changes）：问用户这些信息要不要并进已有类型当属性，或者先不放；用户确认要单独建时带 allowFewRows: true 再调一次。", { rows: g.tooFew.rows }),
+      });
     // 记下：画像（只有统计）、文件与列 → 属性的对应（发布后接着导入）
     await writeBuildMeta(t.ctx, a.id, (d) => {
       const raw = (d.build as Record<string, unknown> | undefined) ?? {};
@@ -308,6 +315,9 @@ function resultOf(g: ReturnType<typeof growType>, say: (n: BuildNote) => string,
       ...(x.pii ? { personal: x.pii } : {}),
       ...(x.key ? { key: true } : {}),
       ...(x.linkTo ? { linkTo: x.linkTo } : {}),
+      ...(t.properties.find((p) => p.name === x.property)?.required ? { required: true } : {}),
+      fill: x.fill,
+      ...(x.sparse ? { sparse: true } : {}),
       description: t.properties.find((p) => p.name === x.property)?.description,
       why: x.why.map(say),
     })),
@@ -316,6 +326,7 @@ function resultOf(g: ReturnType<typeof growType>, say: (n: BuildNote) => string,
     ...(g.mappingProblems.length ? { mappingProblems: g.mappingProblems.map((x) => say(x.note)) } : {}),
     notes: g.notes.map(say),
     personalInfo: g.properties.filter((x) => x.pii).map((x) => ({ column: x.column, property: x.property, level: x.pii })),
+    ...(g.tooFew ? { tooFew: g.tooFew } : {}),
     changes: g.changes,
     ...(g.links.some((l) => l.link)
       ? {

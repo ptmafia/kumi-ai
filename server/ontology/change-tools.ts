@@ -15,9 +15,13 @@ import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
-import { translate, type Locale } from "../../shared/i18n/index.ts";
-import { CHANGE_KINDS } from "../../shared/ontology/types.ts";
-import { changeCounts, groupItems, pendingOverview, type ChangeItem, type OntologyChangesData } from "../../shared/ontology/changes.ts";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { NO_OWNER, ownerLeft, ownerRuleSentence, ownerSentences, P, segmentKnobsPhrase, segmentPhrase, segmentUsesWindow, toMsg, type PhraseArg, type TextMsg } from "../../shared/ontology/readable.ts";
+import { memberNames, previewOwnerChange } from "./owners.ts";
+import { loadRuntime, type OntologyRuntime } from "./runtime.ts";
+import { segmentMembers, segmentUsage } from "./segments.ts";
+import { CHANGE_KINDS, SEGMENT_DEFAULT_WINDOW } from "../../shared/ontology/types.ts";
+import { changeCounts, groupItems, pendingOverview, type ChangeItem, type OntologyChangesData, type OwnerPreview, type SegmentPreview } from "../../shared/ontology/changes.ts";
 import { noteText } from "../../shared/ontology/build/profile.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
@@ -25,7 +29,7 @@ import { runOf } from "../engine/run-context";
 import { CallRefused } from "../engine/approval";
 import { createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
-import { planChangeSet, saveChangeSet, type ChangeSetArgs } from "./change-set.ts";
+import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
 import { changesCard } from "./change-review.ts";
 import { markUnverifiedPreviews, sessionScenario } from "./build/session-build.ts";
 import { ontologyLinks } from "./build/links.ts";
@@ -52,6 +56,17 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
   return row?.kind === "eval";
 }
 
+/** 分群怎么写（两个写入工具的说明里都带） */
+const SEGMENT_HINT =
+  "用户定义一组对象（「把高潜活动定义为最近 7 天 ROAS 大于 3、花费超过 1 万的广告活动」）时加一条分群：{ op: \"add\", kind: \"segment\", name, value: { name, title, synonyms?, on: 类型名, description, where, window? } }。" +
+  "where 用本体表达式，可以写属性、一跳关系（exists(link.关系)）、metric('指标名'[, '期间'])、daysInRow('指标名', '<', 1.5)（连续几天）、me()；用到的指标要能按 on 这个类型分组。window 是 metric() 不写期间时用的期间（默认 last_7_days）。" +
+  "新增分群确认后直接生效（确认卡写现在命中哪些对象，阈值可以在卡上改）；改、删已有分群要评审。";
+
+/** 负责人怎么写（两个写入工具的说明里都带） */
+const OWNER_HINT =
+  "用户说「日本市场的活动都归 Yuki 管」这类话时，给类型加一条负责人规则：{ op: \"update\", kind: \"owner\", type: 类型名, name: 类型名, value: 完整的负责人（原来的 property / from / rules 照抄，rules 末尾追加 { match: { property, prefix? | regex? | where? }, user: 成员名字或邮箱 }) }；类型还没有负责人时 op 用 add。" +
+  "负责人按顺序取：单个对象手动指定 → property（成员属性）→ from（\"link.<关系>.owner\"，跟着唯一的另一端）→ rules（第一个命中的）。只在末尾追加规则确认后直接生效；改、删要评审。确认卡会列出会归给谁、哪些因为已有负责人不变。";
+
 // ── 参数 ──
 
 const changeParam = Type.Object(
@@ -60,7 +75,7 @@ const changeParam = Type.Object(
     id: Type.Optional(Type.String({ maxLength: 80, description: "不用填；照搬上一步给的条目时带着也行（服务端会重算）" })),
     group: Type.Optional(Type.String({ maxLength: 40, description: "不用填；照搬时带着也行（服务端按 kind 重算，不用这里的值）" })),
     op: Type.Union([Type.Literal("add"), Type.Literal("update"), Type.Literal("remove")]),
-    kind: Type.Union(CHANGE_KINDS.map((k) => Type.Literal(k)), { description: "type / property / link / constraint / guidance / measure / metric / action / groupingRule / identityRule / source / synonym / description / setting / extension / uses" }),
+    kind: Type.Union(CHANGE_KINDS.map((k) => Type.Literal(k)), { description: "type / property / link / constraint / guidance / measure / metric / action / groupingRule / identityRule / source / synonym / description / setting / extension / uses / segment（分群）/ owner（类型的负责人）" }),
     type: Type.Optional(Type.String({ description: "property / source / extension：所属的对象类型名" })),
     name: Type.String({ description: "条目名。synonym / description：归属（def、type/<类型>、property/<类型>/<属性>、metric/<指标>）；setting：设置键（时区 timezone、币种 currency、来源参数写 values.<键>）" }),
     value: Type.Optional(Type.Unknown({ description: "新值（add / update）：完整的类型、属性、关系、指标……定义，带业务说明 description" })),
@@ -102,8 +117,115 @@ export async function changesPreview(tc: ToolContext, raw: unknown): Promise<Pre
   const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc), sessionId: tc.sessionId });
   if (!plan.ok) throw new CallRefused(plan.refusal);
   const items = [...plan.data.groups, ...(plan.data.split?.groups ?? [])].flatMap((g) => g.items);
-  const editable = ["/skip", "/noAutoDimensions", ...new Set(items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)))];
-  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [] } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+  const segments = await segmentPreviews(tc, plan);
+  const owners = await ownerPreviews(tc, plan);
+  // 新增分群的阈值、期间可以在卡上改（修改后执行）
+  const segEdit = segments.filter((x) => x.op === "add" && x.arg !== undefined).flatMap((x) => [`/changes/${x.arg}/value/where`, `/changes/${x.arg}/value/window`]);
+  const editable = ["/skip", "/noAutoDimensions", ...new Set([...items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)), ...segEdit])];
+  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [], ...(segments.length ? { segments } : {}), ...(owners.length ? { owners } : {}) } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+}
+
+/**
+ * 确认卡上的分群（P1 N1）：新增的按草稿算「现在命中谁」（总数 + 前 5 个，查看的人是运行者）；改 / 删的写有几条自动规则、几个应用在用它。
+ * 算不了（指标暂不可算、来源没连接、超时）时写原因，不拦确认。
+ */
+async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<SegmentPreview[]> {
+  const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "segment");
+  if (!items.length) return [];
+  const user = asUser(tc.ctx);
+  const id = plan.target.a.id;
+  let rt: OntologyRuntime | null = null;
+  try {
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after } });
+  } catch {
+    rt = null;
+  }
+  const out: SegmentPreview[] = [];
+  for (const i of items) {
+    const def = (i.op === "remove" ? plan.target.before : plan.target.after).segments?.find((x) => x.name === i.name);
+    if (!def) continue;
+    const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
+    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
+    const cat = { def: plan.target.after, core };
+    const knobs = i.op === "add" ? segmentKnobsPhrase(def, cat).map((k) => ({ ...k, label: toMsg(k.label) })) : [];
+    const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window ?? SEGMENT_DEFAULT_WINDOW } : {}) } : {};
+    if (i.op !== "add") {
+      const usage = await segmentUsage(tc.ctx, id, def.name);
+      out.push({ ...base, ...(usage.rules || usage.apps ? { usage } : {}) });
+      continue;
+    }
+    try {
+      if (!rt) throw new ApiError(400, msg("本体还没装好，稍后再试"));
+      const r = await segmentMembers(user, rt, def.name, { userId: tc.ctx.userId, signal: AbortSignal.timeout(20_000) });
+      out.push({ ...base, ...edit, count: r.count, truncated: r.truncated, sample: r.sample.map((x) => x.title) });
+    } catch (e) {
+      const text = errorMsg(e, msg("算得太久了，确认后可以在类型的「分群」里再看"));
+      if (text === null) throw e;
+      out.push({ ...base, ...edit, error: text });
+    }
+  }
+  return out;
+}
+
+/**
+ * 确认卡上的负责人（P1 N2）：改完以后负责人怎么定（句子）、新规则会归给谁（「名称以 JP_ 开头的 12 个广告活动 → 负责人 Yuki」）、
+ * 哪些对象的负责人会变（按草稿算，查看的人是运行者）。取不到对象时写原因，不拦确认。
+ */
+async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok: true }>): Promise<OwnerPreview[]> {
+  const items = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
+  if (!items.length) return [];
+  const user = asUser(tc.ctx);
+  const id = plan.target.a.id;
+  let rt: OntologyRuntime | null = null;
+  try {
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after } });
+  } catch {
+    rt = null;
+  }
+  const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
+  const out: OwnerPreview[] = [];
+  for (const i of items) {
+    const after = plan.target.after.types.find((t) => t.name === i.name);
+    const before = plan.target.before.types.find((t) => t.name === i.name);
+    const ty = after ?? before;
+    if (!ty) continue;
+    const ruleUsers = [...(after?.owner?.rules ?? []), ...(before?.owner?.rules ?? [])].map((r) => r.user);
+    const names = await memberNames(user, ruleUsers);
+    const nameOf = (u: string | null): PhraseArg => (u ? (names.get(u)?.left ? ownerLeft(names.get(u)!.name ?? u) : (names.get(u)?.name ?? u)) : NO_OWNER);
+    const lines = ownerSentences(after ?? ty, { def: plan.target.after, core }, (u) => nameOf(u)).map(toMsg);
+    const base: OwnerPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), type: ty.name, typeTitle: ty.title || ty.name, op: i.op, lines, rules: [], kept: 0, changed: 0, changedSample: [] };
+    try {
+      if (!rt) throw new ApiError(400, msg("本体还没装好，稍后再试"));
+      const full = rt.types.has(ty.name) ? ty.name : [...rt.types.keys()].find((k) => k.endsWith(`.${ty.name}`)) ?? ty.name;
+      const p = await previewOwnerChange(user, rt, full, before?.owner, after?.owner, { signal: AbortSignal.timeout(20_000) });
+      const changedNames = await memberNames(user, p.changed.flatMap((c) => [c.before, c.after]));
+      const nm = (u: string | null): PhraseArg => (u ? (changedNames.get(u)?.name ?? names.get(u)?.name ?? u) : NO_OWNER);
+      base.rules = p.rules.map((r) => {
+        const rule = after!.owner!.rules![r.index];
+        const prop = ty.properties.find((x) => x.name === rule.match.property)?.title || rule.match.property;
+        return { sentence: toMsg(ownerRuleSentence(rule, { type: ty.title || ty.name, prop, user: nameOf(rule.user), count: r.count })), count: r.count, sample: r.sample };
+      });
+      base.kept = p.kept;
+      base.changed = p.changedCount;
+      base.changedSample = p.changed.slice(0, 5).map((c) => toMsg(P(msg("{title}：{before} → {after}"), { title: c.title, before: nm(c.before), after: nm(c.after) })));
+      if (p.truncated) base.truncated = true;
+    } catch (e) {
+      const text = errorMsg(e, msg("算得太久了，确认后在实例里按「只看我负责的」再看"));
+      if (text === null) throw e;
+      base.error = text;
+    }
+    out.push(base);
+  }
+  return out;
+}
+
+/** 算不了的原因（结构，界面按界面语言翻）：接口错误用它的源文案与参数；超时用 timeout；其余返回 null（照常抛） */
+function errorMsg(e: unknown, timeout: string): TextMsg | null {
+  if (e instanceof ApiError) {
+    const params = Object.fromEntries(Object.entries(e.params ?? {}).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined));
+    return Object.keys(params).length ? { message: e.source, params } : { message: e.source };
+  }
+  return e instanceof Error && e.name === "TimeoutError" ? { message: timeout } : null;
 }
 
 /** 依据里的预览数字（evidence.preview）要能对上本会话的试算结果，对不上的标「未核对」（真实模型走查 9 严重 3） */
@@ -200,7 +322,9 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         "把变更集写进本体草稿（要用户确认，确认卡是「本体变更清单」：按组列增 / 改 / 删、前后对比、依据与预览数字，标必须评审 / 会自动应用 / 需要所有者同意；用户可以逐条取消、改名称和说明）。" +
         "changes 用 apply_platform_pack 给的，或按 ChangeOp 自己写（type / property / link / metric / constraint …，value 是完整定义）；本体设置写 kind: \"setting\"（name 是 timezone、currency 或 values.<键>，value 是值）。" +
         "每个类型、属性、关系、指标、约束都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
-        "target 是场景时，改共享核心的条目会自动拆成核心变更。不发布：发布由用户做。",
+        "target 是场景时，改共享核心的条目会自动拆成核心变更。不发布：发布由用户做。" +
+        SEGMENT_HINT +
+        OWNER_HINT,
       parameters: changeSetParams,
       executionMode: "sequential",
       async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
@@ -302,6 +426,8 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
       label: ONTOLOGY_CHANGE_LABELS.propose_ontology_changes,
       description:
         "用户纠正口径或定义时（「ROAS 不是这么算的」「这个渠道应该叫……」）用它起草本体变更，不要写进记忆。要用户确认（确认卡是本体变更清单），确认后写进本体草稿；" +
+        SEGMENT_HINT +
+        OWNER_HINT +
         "口径、身份、划分、动作类的条目必须评审通过、由能发布的人发布后才生效，告诉用户这一点。target 是绑定的本体 id（不传 = 绑定的第一个）。" +
         "每个类型、属性、关系、指标、约束都要有一句业务说明（value.description）。",
       parameters: changeSetParams,

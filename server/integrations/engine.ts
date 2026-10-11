@@ -445,7 +445,11 @@ export async function callIntegration(
 const AUDIT_INPUT_CHARS = 4000;
 
 /** 是谁发起的这次调用：应用（kumi.integrations.call）或 Agent 的集成动作工具 */
-export type IntegrationCallSource = { via: "app"; app: string } | { via: "agent"; agentId: string; sessionId: string; runId?: string };
+/** 写动作调用的来源：应用、Agent 工具、本体动作（ontologyAction = 本体动作全名，origin = 谁发起的：agent / automation:<id> / app:<ref> / review:<id>） */
+export type IntegrationCallSource =
+  | { via: "app"; app: string }
+  | { via: "agent"; agentId: string; sessionId: string; runId?: string }
+  | { via: "ontology"; ontologyAction: string; origin: string };
 
 /**
  * 写动作调用的审计 integration.call（应用与 Agent 两条路共用；读动作不记，免得淹没审计表）：

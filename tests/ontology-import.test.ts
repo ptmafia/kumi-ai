@@ -456,3 +456,40 @@ test("撤回同意：这些属性的值从全部实例里清掉；之后发布�
   assert.equal(p.body.pii.needsConsent, true);
   assert.equal((await doImport(p.body.importArgs)).body.code, "import_consent_required");
 });
+
+test("成员列（负责人）：表格里写名字或邮箱换成成员 id；对不上的这一格留空、整行照常导入并提醒", async () => {
+  const { Users } = await import("../server/db/entities.ts");
+  const me = await repo(Users).findOneByOrFail({ id: owner.userId });
+  const plan = {
+    name: "plan", title: "投放计划", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "name",
+    properties: [
+      { name: "code", title: "编号", type: "identifier" },
+      { name: "name", title: "名称", type: "text", required: true },
+      { name: "owner", title: "负责人", type: "user" },
+    ],
+  };
+  const base = baseDef();
+  await saveAndPublish({ ...base, types: [...base.types, plan] } as never);
+  const file = await csv("计划.csv", `编号,名称,负责人\np1,春季计划,${me.email.toUpperCase()}\np2,夏季计划,小王\np3,秋季计划,\n`);
+  const p = await preview({ file, type: "plan" });
+  assert.equal(p.status, 200, p.text);
+  assert.equal(p.body.mapping["负责人"], "owner");
+  assert.deepEqual(p.body.counts, { create: 3, update: 0, unchanged: 0, skip: 0, error: 0 }, "名字对不上不让整行出错");
+  assert.equal(p.body.preview[0].value.owner, me.id, "邮箱（不分大小写）换成成员 id");
+  assert.equal(p.body.preview[1].value.owner, undefined);
+  assert.match(p.body.preview[1].warnings[0].message, /对不上工作空间成员/);
+  assert.deepEqual(p.body.preview[1].warnings[0].params, { column: "负责人", value: "小王" });
+  // 写邮箱的格子像个人信息：所有者导入时勾同意（值换成了成员 id，不会存邮箱）
+  const r = await doImport({ ...p.body.importArgs, consent: true });
+  assert.equal(r.status, 201, r.text);
+  assert.deepEqual(r.body.run.counts, { create: 3, update: 0, unchanged: 0, skip: 0, error: 0 });
+  const rows = await objects("plan");
+  assert.equal(rows.find((x) => x.code === "p1").owner, me.id);
+  assert.equal(rows.find((x) => x.code === "p2").owner ?? null, null);
+  // 再导一次：p2 的名字还是对不上 → 不动原值；p1 改成名字写法（同一个人）→ 没变
+  const again = await csv("计划2.csv", `编号,名称,负责人\np1,春季计划,${me.name || me.email}\np2,夏季计划 v2,小王\n`);
+  const r2 = await doImport({ file: again, type: "plan", consent: true });
+  assert.equal(r2.status, 201, r2.text);
+  assert.deepEqual(r2.body.run.counts, { create: 0, update: 1, unchanged: 1, skip: 0, error: 0 });
+  assert.equal((await objects("plan")).find((x) => x.code === "p1").owner, me.id);
+});

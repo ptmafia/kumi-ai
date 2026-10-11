@@ -3,11 +3,12 @@
 // - debug：Agent 编辑页的调试面板建的；
 // - eval：评估任务为每条用例建的（server/evals/service.ts），跑完就归档，从评估页进入；
 // - app：应用经 agents.chat 发起的（带 appRef）；
-// - api：外部调用（POST /agents/:id/runs 不带 sessionId）新建的。
+// - api：外部调用（POST /agents/:id/runs 不带 sessionId）新建的；
+// - automation：自动规则请 Agent 分析时建的（本体 P1，server/ontology 的规则响应）。
 // 名称前缀不再作为依据：用户把调试会话改了名，它还是调试会话。存量数据由迁移 1758000028500 按旧规则回填。
 import { msg } from "./i18n/index.ts";
 
-export const SESSION_KINDS = ["conversation", "debug", "eval", "app", "api"] as const;
+export const SESSION_KINDS = ["conversation", "debug", "eval", "app", "api", "automation"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
 export const isSessionKind = (v: unknown): v is SessionKind => (SESSION_KINDS as readonly unknown[]).includes(v);
 

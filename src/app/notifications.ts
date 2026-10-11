@@ -1,16 +1,20 @@
 /** 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：类型、文案与去处，全部是纯函数。 */
 import { t } from "@/lib/i18n";
+import { createLabeler, localApprovalLabel, type Labeler } from "@/features/conversation/labels";
+
+let labeler: Labeler | null = null;
+const toolLabeler = () => (labeler ??= createLabeler([]));
 import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
 import { ROLE_LABEL, type Role } from "./permissions";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean } };
   createdAt: number;
   read: boolean;
 };
@@ -49,7 +53,8 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     }
     case "approval_pending":
       // 有操作等你确认了一段时间（K-31）：点开回到那个会话
-      return t("有一个操作在等你确认：{name}", { name });
+      // 服务端存的标签是运行时写的中文：带了工具名、又是认得的工具时按界面语言写（N9a-2）
+      return t("有一个操作在等你确认：{name}", { name: n.data.tool ? localApprovalLabel({ source: null, label: name }, n.data.tool, {}, toolLabeler()).label : name });
     case "question_pending":
       // Agent 用表单问你、等了一段时间（交互卡片 ask_user）：点开回到那个会话
       return t("有一个问题在等你回答：{name}", { name });
@@ -62,11 +67,36 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       return actor ? t("{actor} 评审了「{name}」", { actor, name }) : t("有人评审了「{name}」", { name });
     case "review_closed":
       if (n.data.reason === "cancelled") return actor ? t("{actor} 撤销了评审「{name}」", { actor, name }) : t("评审「{name}」已撤销", { name });
+      // 本体动作的主管评审（P1 N4）：通过后执行的结果
+      if (n.data.outcome === "done") return t("评审「{name}」已通过，已执行", { name });
+      if (n.data.outcome === "unknown") return t("评审「{name}」已通过，执行结果不明：请到平台核对", { name });
+      if (n.data.outcome === "failed") return t("评审「{name}」已通过，但执行失败", { name });
+      if (n.data.outcome === "skipped") return t("评审「{name}」已通过，但情况变了，没有执行", { name });
+      if (n.data.outcome === "rejected" && n.data.reason !== "expired") return t("评审「{name}」没有通过，没有执行", { name });
       if (n.data.reason === "expired") return t("评审「{name}」已到截止时间", { name });
       return t("评审「{name}」已结束", { name });
     case "ontology_auto_apply":
       // 本体自动应用了只新增的变更（计划 M2-7）：点开去本体概览，能看到改了什么、能撤销
       return count === 1 ? t("「{name}」自动应用了 1 条只新增的变更（v{v}），可以在概览里撤销", { name, v: n.data.v ?? "" }) : t("「{name}」自动应用了 {n} 条只新增的变更（v{v}），可以在概览里撤销", { name, n: count, v: n.data.v ?? "" });
+    case "ontology_rule": {
+      // 自动规则的提醒（本体 P1 N5）：「ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B」；最多列 3 个名字，其余写「等」
+      const title = n.data.title || name;
+      const items = (n.data.items ?? []).map((x) => x.title).filter(Boolean);
+      const did = ruleResponseText(n.data.response);
+      if (!items.length) return [t("自动规则「{title}」有新的提醒", { title }), ...did].join(" · ");
+      const shown = items.slice(0, 3).join(t("、"));
+      const names = count > 3 ? t("{names} 等", { names: shown }) : shown;
+      const head = n.data.typeTitle ? t("{title} · {n} 个{type}：{names}", { title, n: count || items.length, type: n.data.typeTitle, names }) : t("{title}：{names}", { title, names });
+      return [head, ...did].join(" · ");
+    }
+    case "ontology_rule_paused": {
+      // 自动规则暂停了（P1 N5）：note 是原因的句子；到期提醒 reason = "expiring"（N6）
+      const title = n.data.title || name;
+      if (n.data.reason === "expiring") return t("自动规则「{title}」7 天后到期，续期后接着运行", { title });
+      if (n.data.reason === "expired") return t("自动规则「{title}」已到期，续期后接着运行", { title });
+      const reason = n.data.note ? t(n.data.note.message, n.data.note.params) : "";
+      return reason ? t("自动规则「{title}」已暂停：{reason}", { title, reason }) : t("自动规则「{title}」已暂停", { title });
+    }
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
@@ -81,12 +111,29 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
   }
 }
 
+/** 自动规则这次除了通知还做了什么（P1 N6）：「建议暂停 2 个 · 去确认」「已自动暂停 2 个」「已请 Agent 分析」；准备的过期了写「已过期，没有执行」 */
+function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
+  if (!r) return [];
+  const out: string[] = [];
+  const action = r.action ?? "";
+  if (r.done) out.push(t("已自动执行 {n} 个「{action}」", { n: r.done, action }));
+  if (r.prepared) out.push(r.expired ? t("准备的动作已过期，没有执行") : t("准备了 {n} 个「{action}」，去确认", { n: r.prepared, action }));
+  if (r.review) out.push(t("已提交 {n} 个评审", { n: r.review }));
+  if (r.analysis) out.push(t("已请 Agent 分析"));
+  return out;
+}
+
 /** 点开去哪：有资产且还在的去资产；离职交接没有单个资产，去资产库「我的」；成为所有者去成员页，其余角色变化没有去处 */
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
   if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "sandbox" ? "sandbox" : "publish" };
   if (n.kind === "handover") return { name: "assets" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
+  // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）
+  if ((n.kind === "ontology_rule" || n.kind === "ontology_rule_paused") && n.data.ruleId) {
+    if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
+    return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
+  }
   return assetRoute(n.data.assetKind, n.assetId);
 }
 
@@ -94,3 +141,12 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
 export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 /** 通知铃铛上的红点：没有未读不显示；1–9 显示数字，更多显示 9+（红点只有 16px 宽） */
 export const bellBadge = (n: number): string | null => (n <= 0 ? null : n > 9 ? "9+" : String(n));
+
+/** 自动规则通知上的按钮（P1 N7）：提醒 →「看看」「静默 7 天」「不再提醒我」；到期提醒 →「看看」「续期」；规则暂停的通知只有点开 */
+export type RuleNoticeAction = "open" | "snooze" | "mute" | "renew";
+export function ruleNoticeActions(n: Pick<NotificationItem, "kind" | "data" | "assetAvailable">): RuleNoticeAction[] {
+  if (!n.data.ruleId || n.assetAvailable === false) return [];
+  if (n.kind === "ontology_rule") return ["open", "snooze", "mute"];
+  if (n.kind === "ontology_rule_paused" && n.data.reason === "expiring") return ["open", "renew"];
+  return [];
+}

@@ -5,11 +5,13 @@
  *   来源要用的本体设置填了没有（settingsModel）；多个来源时取最差的那个，并写明是哪个平台；
  * - 人工维护的类型：有没有实例（查一条）。
  * 状态：已接通 / 缺集成 / 未连接 / 缺设置 / 有数据 / 空；指标取它用到的类型里最差的，另有「暂不可算」。
+ * P1 N3：来源类型上有正在用的集成动作（暂停、调预算…，被 Agent 选中或被没过期的自动规则用到）、集成里却没有对应的标准写动作
+ * 或授权不够时是「能读，不能改」——读数照常（指标不受影响），按钮是「让集成构建助手补上」（预填标准写动作）或「去连接」重新授权。
  */
 import { joinList, t } from "@/lib/i18n";
 import type { Tone } from "@/components/StatusPill";
 import { sourcePlatform } from "../../../shared/ontology/standard-actions.ts";
-import type { MetricDef, ObjectTypeDef, OntologyDef } from "../../../shared/ontology/types.ts";
+import type { ActionDef, MetricDef, ObjectTypeDef, OntologyDef } from "../../../shared/ontology/types.ts";
 import type { LiveNext } from "./metricsModel";
 import { metricTypes, sourceName } from "./readable";
 import { settingKeysOfSource } from "./settingsModel";
@@ -17,9 +19,10 @@ import { settingKeysOfSource } from "./settingsModel";
 /** 集成的「去连接」地址（与服务端 live.ts 的 connectUrlOf 同一个形状） */
 const connectUrlOf = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
 
-export type IntegrationLite = { id: string; slug: string; ready: boolean; actions: string[] };
+/** writes：按约定建好、授权也够的标准写动作（"<platform>.<name>"）；不给 = 不判断能不能改 */
+export type IntegrationLite = { id: string; slug: string; ready: boolean; actions: string[]; writes?: string[] };
 
-export type DataStatusKey = "live" | "missing_integration" | "not_connected" | "missing_settings" | "has_data" | "empty" | "unavailable";
+export type DataStatusKey = "live" | "read_only" | "missing_integration" | "not_connected" | "missing_settings" | "has_data" | "empty" | "unavailable";
 
 export type DataStatus = {
   key: DataStatusKey;
@@ -38,12 +41,20 @@ export type StatusEnv = {
   connections: Record<string, { connected: boolean } | undefined>;
   /** 本体设置（共享核心上的 values） */
   settings: Record<string, string>;
+  /** 已发布的动作（看来源类型上的集成动作能不能执行）；不给 = 不判断 */
+  actions?: ActionDef[];
+  /**
+   * 正在用的集成动作（定义里的名字）：被绑定的 Agent 选中，或被没过期的自动规则用到。「能读，不能改」只看这些——
+   * 和概览「数据接入」同一条判断（server/ontology/templates/apply.ts enabledOntologyActions）；不给 = 都没在用。
+   */
+  inUse?: string[];
   /** 人工维护的类型有没有实例（还没查到为 undefined） */
   hasData?: (type: string) => boolean | undefined;
 };
 
 export const STATUS_LABEL: Record<DataStatusKey, string> = {
   live: t("data-status::已接通"),
+  read_only: t("data-status::能读，不能改"),
   missing_integration: t("data-status::缺集成"),
   not_connected: t("data-status::未连接"),
   missing_settings: t("data-status::缺设置"),
@@ -51,14 +62,14 @@ export const STATUS_LABEL: Record<DataStatusKey, string> = {
   empty: t("data-status::空"),
   unavailable: t("data-status::暂不可算"),
 };
-const TONE: Record<DataStatusKey, Tone> = { live: "ok", missing_integration: "warn", not_connected: "warn", missing_settings: "warn", has_data: "ok", empty: "neutral", unavailable: "warn" };
+const TONE: Record<DataStatusKey, Tone> = { live: "ok", read_only: "warn", missing_integration: "warn", not_connected: "warn", missing_settings: "warn", has_data: "ok", empty: "neutral", unavailable: "warn" };
 /** 越大越差（同一个类型多个来源、指标多个类型时取最差的） */
-const RANK: Record<DataStatusKey, number> = { live: 0, has_data: 0, empty: 1, missing_settings: 2, not_connected: 3, missing_integration: 4, unavailable: 5 };
+const RANK: Record<DataStatusKey, number> = { live: 0, has_data: 0, read_only: 1, empty: 1, missing_settings: 2, not_connected: 3, missing_integration: 4, unavailable: 5 };
 
 const status = (key: DataStatusKey, detail: string, next?: LiveNext): DataStatus => ({ key, label: STATUS_LABEL[key], tone: TONE[key], detail, ...(next ? { next } : {}) });
 
-/** 一个来源绑定的状态 */
-function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: StatusEnv): DataStatus {
+/** 一个来源绑定的状态；writes = 这个类型上的集成动作要用的标准写动作 */
+function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: StatusEnv, writes: string[] = []): DataStatus {
   const name = sourceName(s);
   const integ = env.integrations!.find((x) => x.slug === s.integration);
   if (!integ) return status("missing_integration", t("还没有接入 {platform}", { platform: name }), { kind: "build_integration", integration: s.integration, platform: sourcePlatform(s) });
@@ -68,6 +79,17 @@ function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: Sta
   if (env.connections[integ.id]?.connected === false) return status("not_connected", t("你还没有连接 {platform} 的账号", { platform: name }), { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) });
   const missing = settingKeysOfSource(s).filter((k) => !env.settings[k]?.trim());
   if (missing.length) return status("missing_settings", t("{platform} 要用的本体设置还没填：{keys}", { platform: name, keys: joinList(missing) }), { kind: "settings", setting: missing[0] });
+  // 能读，不能改：这个平台的集成动作要的写动作没建（让集成构建助手补上），或建了但授权范围不够（重新授权）
+  const platform = sourcePlatform(s);
+  const need = writes.filter((w) => w.startsWith(`${platform}.`));
+  const lacking = integ.writes ? need.filter((w) => !integ.writes!.includes(w)) : [];
+  if (lacking.length) {
+    const names = lacking.map((w) => w.slice(platform.length + 1));
+    const built = names.filter((n) => integ.actions.includes(n));
+    return built.length === names.length
+      ? status("read_only", t("{platform} 能读，不能改：授权范围里没有改广告的权限，重新授权后本体动作才能改那里的设置", { platform: name }), { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) })
+      : status("read_only", t("{platform} 能读，不能改：集成里还没有写动作，补上后本体动作才能改那里的设置", { platform: name }), { kind: "add_actions", integrationId: integ.id, integration: s.integration, platform, actions: names, write: true });
+  }
   return status("live", t("实时 · 来自 {platform}", { platform: name }));
 }
 
@@ -88,8 +110,12 @@ export function typeDataStatus(ty: Pick<ObjectTypeDef, "name" | "origin" | "sour
   if (!env.integrations) return null;
   const sources = ty.sources ?? [];
   if (!sources.length) return status("missing_integration", t("还没有配置来源"));
+  // 这个类型上的集成动作要用的标准写动作
+  // 只看正在用的（Agent 选中、没过期的自动规则用到）：模板默认带的集成动作没人打开时不提，不给首次使用加噪音
+  const inUse = new Set(env.inUse ?? []);
+  const writes = [...new Set((env.actions ?? []).filter((a) => a.kind === "integration" && inUse.has(a.name) && (a.on === ty.name || (a.on && fullName.endsWith(`.${a.on}`)))).flatMap((a) => (a.integration ?? []).map((b) => b.standard)))];
   return worst(
-    sources.map((s) => sourceStatus(s, env)),
+    sources.map((s) => sourceStatus(s, env, writes)),
     [...new Set(sources.map(sourceName))],
   );
 }
@@ -102,7 +128,8 @@ export function metricDataStatus(m: MetricDef, def: OntologyDef, core: OntologyD
     .filter((x): x is ObjectTypeDef => !!x);
   const list = types.map((ty) => typeDataStatus(ty, env));
   if (list.some((x) => x === null)) return null;
-  const all = list as DataStatus[];
+  // 能读不能改不影响指标：按已接通算
+  const all = (list as DataStatus[]).map((x) => (x.key === "read_only" ? status("live", x.detail) : x));
   const bad = [...all].sort((a, b) => RANK[b.key] - RANK[a.key])[0];
   if (!bad) return null;
   if (RANK[bad.key] > 0) return bad;

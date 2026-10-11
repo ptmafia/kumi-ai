@@ -283,6 +283,11 @@ export type ToolContext = {
    */
   ontologyEval?: { id: string; draft: boolean };
   /**
+   * 这次运行的用户输入（P1 E3，server/engine/wiring.ts 在运行开始时写入：去掉 @ 点名块，截到 2,000 字）。
+   * 只给本体工具匹配说明 / 约束的触发词、记使用缺口时用（计划 §0.2 第 7 条），别的用途一律不读。
+   */
+  userText?: string;
+  /**
    * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
    */
@@ -1638,6 +1643,16 @@ export async function compileTools(
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 应用构建（P1 N8）：能做应用、没绑定本体的 Agent，工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按运行者的权限裁剪）
+  if (!tc.ontology && !tc.ontologyEval && switchOn(memoryCfg as AgentConfig, "appCreator")) {
+    try {
+      const { compileAppBuilderOntologyTool } = await import("./apps/ontology-capability.ts");
+      const t = await compileAppBuilderOntologyTool(tc, { check, markReadOnly, markIdempotent, textResult });
+      if (t) tools.push(t);
+    } catch (e) {
+      console.warn(`[tools] 应用构建的本体查看工具编译失败：` + (e instanceof Error ? e.message : String(e)));
+    }
+  }
   // 绑定的本体动作（Agent 配置里逐个选上的）：一律要确认、不幂等；运行者能编辑的才编译（server/ontology/action-tools.ts）
   try {
     tools.push(...(await compileOntologyActionTools(tc, { check, markReadOnly, markIdempotent, textResult })));
@@ -1662,6 +1677,13 @@ export async function compileTools(
     tools.push(...(await compileOntologyProposeTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 本体提议工具编译失败，这次运行不带提议工具：` + (e instanceof Error ? e.message : String(e)));
+  }
+  // 自动规则（P1 N7，server/ontology/rule-tools.ts）：绑定了本体的 Agent 与本体构建助手；建 / 改要确认（确认卡 ontology_rule，带试跑），评估运行没有
+  try {
+    const { compileOntologyRuleTools } = await import("../ontology/rule-tools.ts");
+    tools.push(...(await compileOntologyRuleTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
   }
 
   const subAgents = await subAgentList(tc);

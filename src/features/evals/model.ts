@@ -17,6 +17,7 @@ export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; n
   card_grounding: { label: t("卡片数字有出处"), help: t("卡片里的数字核对通过的比例（不用评判模型，没有带数字的卡片时不适用）"), needs: "" },
   metric_consistency: { label: t("指标口径一致"), help: t("回答和卡片里标了指标名的数字，是不是本体按口径算出来的那个数（不用评判模型，没有这类数字时不适用）"), needs: t("需要绑定本体") },
   expected_metrics: { label: t("期望数值"), help: t("这次回答里本体算出的数字，和用例写的期望数值是否在容差内（不用评判模型）"), needs: t("需要期望数值") },
+  expected_action: { label: t("期望动作"), help: t("评估里本体动作只记录不执行：准备的动作、对象和参数是否和用例写的一致；期望被拦下的要真的被拦下（不用评判模型）"), needs: t("需要期望动作") },
   custom: { label: t("自定义指标"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
 };
 

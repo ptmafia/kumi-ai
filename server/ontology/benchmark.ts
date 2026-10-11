@@ -17,7 +17,7 @@ import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from ".
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
-import { answerability, resolveRef, BENCHMARK_GATE, ratePct, type Answerability, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { answerability, benchmarkKey, resolveRef, BENCHMARK_GATE, BENCHMARK_MAX, dedupeCases, pickDiverse, ratePct, type Answerability, type BenchmarkOrigin, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
 import { mergeDefs } from "../../shared/ontology/merge.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
@@ -72,11 +72,19 @@ async function load(ctx: Context, ref: string, draft: boolean, need: "view" | "e
 }
 
 /** 评估集里的题（集不存在、在回收站或看不到时是 null） */
-async function casesOf(ctx: Context, setId: string | null): Promise<BenchmarkCase[] | null> {
+export async function casesOf(ctx: Context, setId: string | null): Promise<BenchmarkCase[] | null> {
   if (!setId) return null;
   try {
     const set = await getAsset(ctx, setId, { kinds: ["evalset"] });
-    return ((set.data as { cases?: BenchmarkCase[] }).cases ?? []).map((c) => ({ id: c.id, input: c.input, ontologyRefs: c.ontologyRefs, expectedMetrics: c.expectedMetrics, needsStored: c.needsStored }));
+    return ((set.data as { cases?: BenchmarkCase[] }).cases ?? []).map((c) => ({
+      id: c.id,
+      input: c.input,
+      ontologyRefs: c.ontologyRefs,
+      expectedMetrics: c.expectedMetrics,
+      needsStored: c.needsStored,
+      ...(c.origin ? { origin: c.origin } : {}),
+      ...(c.expectedAction ? { expectedAction: c.expectedAction } : {}),
+    }));
   } catch {
     return null;
   }
@@ -273,16 +281,43 @@ export async function normalizeBenchmarkRefs<T extends { input: string; ontology
   return { cases: out, problems };
 }
 
-/** 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话 */
-export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: unknown[], locale: Locale = "zh"): Promise<{ setId: string; count: number }> {
+/** 保存基准问题的结果：removedDuplicates = 去掉的重复题数；dropped = 超过 BENCHMARK_MAX 时没进的题（题目原文） */
+export type SaveBenchmarkResult = { setId: string; count: number; removedDuplicates: number; dropped: string[] };
+
+/**
+ * 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话。
+ * P1 E5（设计 §12.5）：没写来源的题，同 id 的旧题有来源就沿用，否则记 o.origin（构建助手、模板传 generated，从真实提问补的传 history；
+ * 都没有时不写，当作人写的）；写入前 dedupeCases 去重（user > history > generated），超过 BENCHMARK_MAX 时 pickDiverse 按话题挑。
+ */
+export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: unknown[], locale: Locale = "zh", o: { origin?: BenchmarkOrigin } = {}): Promise<SaveBenchmarkResult> {
   const setId = await ensureBenchmarkSet(ctx, ref, locale);
-  const { saveEvalSetCases } = await import("../evals/service.ts");
-  const saved = await saveEvalSetCases(ctx, setId, cases);
-  return { setId, count: ((saved.data as { cases?: unknown[] }).cases ?? []).length };
+  const { getEvalSet, saveEvalSetCases } = await import("../evals/service.ts");
+  const current: BenchmarkCase[] = (await getEvalSet(ctx, setId)).data.cases ?? [];
+  const before = new Map(current.map((c) => [c.id, c]));
+  const withOrigin = cases.map((c) => {
+    if (!c || typeof c !== "object") return c as BenchmarkCase;
+    const x = c as BenchmarkCase;
+    const prev = typeof x.id === "string" ? before.get(x.id) : undefined;
+    const origin = x.origin ?? prev?.origin ?? o.origin;
+    // 动作题（P1 E2）：同 id 的题重写时没带期望动作就沿用原来的（构建助手整份重写不会把它丢掉）
+    const expectedAction = x.expectedAction ?? prev?.expectedAction;
+    return { ...x, ...(origin ? { origin } : {}), ...(expectedAction ? { expectedAction } : {}) } as BenchmarkCase;
+  });
+  const { kept, removed } = dedupeCases(withOrigin);
+  const picked = pickDiverse(kept, BENCHMARK_MAX);
+  const chosen = new Set(picked);
+  const saved = await saveEvalSetCases(ctx, setId, picked);
+  return {
+    setId,
+    count: ((saved.data as { cases?: unknown[] }).cases ?? []).length,
+    removedDuplicates: removed.length,
+    dropped: kept.filter((c) => !chosen.has(c)).map((c) => String(c.input ?? "")),
+  };
 }
 
 type StoredCase = { id?: string; input: string } & Record<string, unknown>;
-const sameQuestion = (a: string, b: string) => a.replace(/[\s\p{P}]+/gu, "").toLowerCase() === b.replace(/[\s\p{P}]+/gu, "").toLowerCase();
+/** 同一句话：和写入时去重同一个键（benchmarkKey：NFKC、大小写、空白、句末标点） */
+const sameQuestion = (a: string, b: string) => benchmarkKey(a) === benchmarkKey(b);
 
 /**
  * 这次保存会怎样（真实模型走查 9：同一套题被整套替换了三次，达人 15 → 门店 12 → B2B 10 → 社群 12）：
@@ -325,8 +360,11 @@ export async function storedBenchmarkCases(ctx: Context, ref: string): Promise<{
   }
 }
 
-/** 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答。返回评估任务 id 与当前的可答性 */
-export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
+/**
+ * 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答；caseIds（P1 E2 改前改后）= 只跑这些题。返回评估任务 id 与当前的可答性。
+ * 动作题（expectedAction）在评估里是记录模式（只计划、不执行），用确定性指标 expected_action 判分。
+ */
+export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale; caseIds?: string[] } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
   const draft = o.draft !== false;
   const l = await load(ctx, ref, draft);
   const cases = await casesOf(ctx, l.setId);
@@ -334,15 +372,17 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
   const agentId = o.agentId ?? (await benchmarkAgent(ctx, o.locale ?? "zh"));
   const { createEvalRun } = await import("../evals/service.ts");
   const full = await getAsset(ctx, l.setId!, { kinds: ["evalset"] });
-  const all = ((full.data as { cases?: { expectedMetrics?: unknown[]; expectedOutput?: string; needsStored?: boolean }[] }).cases ?? []).filter((c) => !c.needsStored);
+  const only = o.caseIds ? new Set(o.caseIds) : null;
+  const all = ((full.data as { cases?: { id: string; expectedMetrics?: unknown[]; expectedOutput?: string; needsStored?: boolean; expectedAction?: unknown }[] }).cases ?? []).filter((c) => !c.needsStored && (!only || only.has(c.id)));
   if (!all.length) fail(400, "基准问题都要先同意存储数据才能回答，现在没有能跑的题");
   const metrics = [
     { id: "answer_relevancy", key: "answer_relevancy", threshold: 0.5 },
     { id: "metric_consistency", key: "metric_consistency", threshold: 0.9 },
     ...(all.some((c) => c.expectedMetrics?.length) ? [{ id: "expected_metrics", key: "expected_metrics", threshold: 1 }] : []),
     ...(all.some((c) => c.expectedOutput) ? [{ id: "correctness", key: "correctness", threshold: 0.5 }] : []),
+    ...(all.some((c) => c.expectedAction) ? [{ id: "expected_action", key: "expected_action", threshold: 1 }] : []),
   ];
-  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft } });
+  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft }, ...(only ? { caseIds: [...only] } : {}) });
   return { evalRunId: run.id, answerability: checkAnswerability(l.def, { layer: l.layer, slug: l.slug, core: l.core }, cases!) };
 }
 

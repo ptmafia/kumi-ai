@@ -235,3 +235,10 @@ test("真实模型走查 #6：存卡片先起名（默认卡片标题，可改�
   // 同一个对话框（资产库列表的重命名 / 新建目录也用它），不写第二份
   assert.match(readFileSync("src/features/assets/AssetsPage.tsx", "utf8"), /import \{ NameDialog \} from "@\/components\/NameDialog"/);
 });
+
+test("服务端生成的卡片按界面语言重写标题（N9a-2）：本体动作的评审卡「动作「对象」」由动作标题与对象名重拼；没有对象时就是动作标题", async () => {
+  const { localizeServerCard } = await import("../src/features/cards/CardView.tsx");
+  const card = (data: Record<string, unknown>) => ({ type: "ontology_action", title: "SERVER", data: { title: "调整日预算", ...data }, sources: [], actions: [], warnings: [] }) as any;
+  assert.equal(localizeServerCard(card({ objectTitle: "品牌词 B" })).title, "调整日预算「品牌词 B」");
+  assert.equal(localizeServerCard(card({})).title, "调整日预算");
+});

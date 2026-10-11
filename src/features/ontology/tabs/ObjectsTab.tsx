@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Boxes, Download, Plus, RefreshCw, Table2, Upload, X
 import { toast } from "sonner";
 import { download } from "@/api";
 import { EmptyState } from "@/components/EmptyState";
+import { FilterChips } from "@/components/FilterChips";
 import { StatusPill } from "@/components/StatusPill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +25,8 @@ import { liveQuery, objectsCsvPath, queryObjects } from "../api";
 import { problemOf, coverageNote, type Problem } from "../metricsModel";
 import { ObjectDrawer } from "../ObjectDrawer";
 import { ObjectForm } from "../ObjectForm";
-import { browseTypes, columnsOf, liveScopeLabel, rangeOf, sortLocal, typeNeedsRange, type BrowseType, type RangePreset } from "../objectsModel";
+import { browseTypes, columnsOf, liveScopeLabel, rangeOf, sortLocal, typeNeedsRange, typeSegments, type BrowseType, type RangePreset } from "../objectsModel";
+import { segmentSentence } from "../readable";
 import { UserText } from "../parts";
 import { ONTOLOGY_DATA_EVENT } from "../importModel";
 import { ProblemNote } from "../ProblemNote";
@@ -34,6 +36,8 @@ import type { LiveResult, ObjectRow, OntologyDetail, Person } from "../types";
 const PAGE = 50;
 /** 实时数据一次显示这么多行，「显示更多」再加 */
 const LIVE_PAGE = 200;
+/** 「分群」下拉里「不按分群」的值 */
+const ALL_SEGMENTS = "__all__";
 
 /**
  * 实例页签（设计 §5.1 第 7 条，计划 M1-10）：左侧选类型（窄屏是下拉），右侧表格——列头排序、筛选、翻页、导出 CSV（人工维护的）；
@@ -46,19 +50,25 @@ export function ObjectsTab({
   people,
   type,
   oid,
+  segment,
   onRoute,
   onGoTypes,
   onImportData,
+  me,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
   people: Person[];
   type?: string;
   oid?: string;
-  onRoute: (o: { type?: string; oid?: string }) => void;
+  /** 只看这个分群（分群名，P1 N1） */
+  segment?: string;
+  onRoute: (o: { type?: string; oid?: string; segment?: string }) => void;
   onGoTypes: () => void;
   /** 上传文件导入（全名）；不传就不显示 */
   onImportData?: (type: string) => void;
+  /** 当前用户（「只看我负责的」） */
+  me?: string;
 }) {
   const layer = detail.data.layer;
   const slug = detail.data.slug;
@@ -144,7 +154,7 @@ export function ObjectsTab({
           </SelectContent>
         </Select>
       </div>
-      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} onRoute={onRoute} onImportData={onImportData} />
+      <TypeObjects key={selected.name} detail={detail} core={core} people={people} bt={selected} oid={oid} segment={segment} onRoute={onRoute} onImportData={onImportData} me={me} />
     </div>
   );
 }
@@ -156,19 +166,28 @@ function TypeObjects({
   people,
   bt,
   oid,
-  onRoute,
+  segment: segmentRaw,
+  onRoute: onRouteRaw,
   onImportData,
+  me,
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
   people: Person[];
   bt: BrowseType;
   oid?: string;
-  onRoute: (o: { type?: string; oid?: string }) => void;
+  segment?: string;
+  onRoute: (o: { type?: string; oid?: string; segment?: string }) => void;
   onImportData?: (type: string) => void;
+  me?: string;
 }) {
   const ty = bt.type;
   const isNative = ty.origin === "native";
+  // 分群（P1 N1）：这个类型有分群时筛选栏多一个下拉；选中的分群跟着地址走（打开、关上实例时保留）
+  const segments = useMemo(() => typeSegments(bt, detail.data.published, core), [bt, detail.data.published, core]);
+  const seg = segments.find((s) => s.name === segmentRaw) ?? null;
+  const segment = seg?.name;
+  const onRoute = (o: { type?: string; oid?: string; segment?: string }) => onRouteRaw({ ...o, ...(o.segment === undefined && segment && o.type === bt.name ? { segment } : {}) });
   const columns = useMemo(() => columnsOf(ty, bt.extension), [ty, bt.extension]);
   // 个人信息属性：只能按完整值筛选（等于 / 为空），不能排序（服务端同样拦，见 server/ontology/objects.ts 的 assertPiiQuery）
   const piiColumns = useMemo(() => new Set([...ty.properties, ...bt.extension].filter((p) => !p.retired && isPiiProperty(p)).map((p) => p.name)), [ty, bt.extension]);
@@ -177,7 +196,11 @@ function TypeObjects({
   const canWrite = isNative && detail.canEdit && !bt.core;
   const [conds, setConds] = useState<Condition[]>([]);
   const [sort, setSort] = useState<SortState>(null);
-  const where = useMemo(() => whereOf(conds, columns), [conds, columns]);
+  // 负责人（P1 N2）：类型有负责人时筛选栏多一个「只看我负责的」；表格里没有负责人这一列时补一列（只读）
+  const hasOwner = !!ty.owner && !!me;
+  const [scope, setScope] = useState<"all" | "mine">("all");
+  const tableColumns = useMemo(() => (ty.owner && !columns.some((c) => c.name === "owner") ? [...columns, { name: "owner", title: t("负责人"), type: "user" } as TableColumn] : columns), [ty.owner, columns]);
+  const where = useMemo(() => ({ ...whereOf(conds, columns), ...(hasOwner && scope === "mine" ? { owner: "me" } : {}) }), [conds, columns, hasOwner, scope]);
   const whereKey = JSON.stringify(where);
   const needsRange = !isNative && typeNeedsRange(ty);
   const [preset, setPreset] = useState<RangePreset>("last_7_days");
@@ -208,10 +231,11 @@ function TypeObjects({
             sort: sortParam(sort),
             limit: PAGE,
             scenario,
+            ...(segment ? { segment } : {}),
           }),
         );
       else {
-        setLive(await liveQuery(bt.name, { where, ...(range ?? {}), limit: 1000 }));
+        setLive(await liveQuery(bt.name, { where, ...(range ?? {}), limit: 1000, ...(segment ? { segment } : {}) }));
         setShown(LIVE_PAGE);
       }
     } catch (e) {
@@ -223,7 +247,7 @@ function TypeObjects({
     }
     // where / range 用 key 比较；实时数据排序在本地做，不重新查
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bt.name, bt.published, isNative, whereKey, rangeKey, isNative ? sort : null, scenario]);
+  }, [bt.name, bt.published, isNative, whereKey, rangeKey, isNative ? sort : null, scenario, segment]);
   // 上传导入、所有者同意后重新查（importModel 的 ONTOLOGY_DATA_EVENT）
   useEffect(() => {
     const on = () => void load();
@@ -244,6 +268,7 @@ function TypeObjects({
         limit: PAGE,
         cursor: page.nextCursor,
         scenario,
+        ...(segment ? { segment } : {}),
       });
       setPage({
         rows: [...page.rows, ...more.rows],
@@ -258,7 +283,12 @@ function TypeObjects({
 
   const liveRows = useMemo(() => (live ? sortLocal(live.rows, sort) : []), [live, sort]);
   const rows: ObjectRow[] = isNative ? (page?.rows ?? []) : liveRows.slice(0, shown);
-  const filtering = conds.length > 0;
+  const filtering = conds.length > 0 || scope === "mine";
+  const users = useMemo(() => {
+    const out: Record<string, string> = Object.fromEntries(people.map((p) => [p.id, p.name || p.email]));
+    for (const r of rows) if (typeof r.owner === "string" && r._ownerName) out[r.owner] = r._ownerLeft ? t("{name}（已离开）", { name: r._ownerName }) : r._ownerName;
+    return out;
+  }, [people, rows]);
   const openRow = oid ? (rows.find((r) => r._oid === oid) ?? null) : null;
 
   const header = (
@@ -307,6 +337,32 @@ function TypeObjects({
       {header}
       <div className="flex flex-wrap items-center gap-2">
         <FilterPopover columns={columns.filter((c) => c.type !== "json")} conds={conds} onChange={setConds} opsOf={(c) => (piiColumns.has(c.name) ? piiFilterOps(c) : filterOpsOf(c.type))} />
+        {segments.length > 0 && (
+          <Select value={segment ?? ALL_SEGMENTS} onValueChange={(v) => onRouteRaw({ type: bt.name, ...(v !== ALL_SEGMENTS ? { segment: v } : {}) })}>
+            <SelectTrigger size="sm" className="w-auto max-w-56" aria-label={t("分群")} data-ontology-segment-filter>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_SEGMENTS}>{t("所有{type}", { type: bt.title })}</SelectItem>
+              {segments.map((s) => (
+                <SelectItem key={s.name} value={s.name}>
+                  <span data-user-content>{s.title}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {hasOwner && (
+          <FilterChips
+            aria-label={t("负责人")}
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "all", label: t("全部") },
+              { value: "mine", label: t("只看我负责的") },
+            ]}
+          />
+        )}
         {conds.map((c, i) => {
           const col = columns.find((x) => x.name === c.column);
           if (!col) return null;
@@ -362,6 +418,7 @@ function TypeObjects({
                     where,
                     sort: sortParam(sort),
                     scenario,
+                    ...(segment ? { segment } : {}),
                   }),
                   `${bt.title}.csv`,
                 ).catch((e) => toast.error(t("导出失败：{error}", { error: (e as Error).message })))
@@ -385,6 +442,11 @@ function TypeObjects({
           )}
         </span>
       </div>
+      {seg && (
+        <p data-ontology-segment-sentence className="m-0 text-caption break-words text-ink-3">
+          {t("只看分群「{name}」：{sentence}", { name: seg.title, sentence: segmentSentence(seg, { def: (bt.core ? core : detail.data.published)!, core: bt.core || detail.data.layer === "core" ? null : core }) })}
+        </p>
+      )}
 
       {problem ? (
         <ProblemNote tone="error" problems={[problem]} def={detail.data.draft} core={core} onRetry={() => void load()} />
@@ -405,7 +467,14 @@ function TypeObjects({
             className="flex-none"
             title={t("没有符合条件的实例")}
             action={
-              <Button variant="secondary" size="sm" onClick={() => setConds([])}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setConds([]);
+                  setScope("all");
+                }}
+              >
                 {t("清空筛选")}
               </Button>
             }
@@ -441,8 +510,9 @@ function TypeObjects({
         <>
           {live && <LiveNotes live={live} def={detail.data.draft} core={core} onRetry={() => void load()} />}
           <ObjectTable
-            columns={columns}
-            noSort={piiColumns}
+            columns={tableColumns}
+            users={users}
+            noSort={tableColumns !== columns ? new Set([...piiColumns, "owner"]) : piiColumns}
             rows={rows}
             sort={sort}
             title={bt.title}
@@ -497,6 +567,7 @@ function TypeObjects({
           fetchedAt={live?.fetchedAt}
           canWrite={canWrite}
           scenario={scenario}
+          me={me}
           onClose={() => onRoute({ type: bt.name })}
           onOpen={(type, id) => onRoute({ type, oid: id })}
           onChanged={() => void load()}
@@ -563,9 +634,12 @@ function ObjectTable({
   onOpen,
   footer,
   noSort,
+  users,
 }: {
   /** 不能按它排序的列（个人信息） */
   noSort?: Set<string>;
+  /** 成员 id → 名字（负责人、成员类型的属性） */
+  users: Record<string, string>;
   columns: TableColumn[];
   rows: ObjectRow[];
   sort: SortState;
@@ -635,7 +709,7 @@ function ObjectTable({
               >
                 {columns.map((c) => (
                   <td key={c.name} data-user-content className={cn("max-w-72 px-3 py-2 align-top", alignRight(c.type) && "text-right tabular-nums")}>
-                    <Cell col={c} value={r[c.name]} users={{}} />
+                    <Cell col={c} value={r[c.name]} users={users} />
                   </td>
                 ))}
               </tr>

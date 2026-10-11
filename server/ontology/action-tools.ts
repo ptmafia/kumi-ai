@@ -2,24 +2,38 @@
 // - 一律要确认（approvalPolicy → true）、不幂等；确认卡是 tc.previews 里的 diff 预览（action-preview.ts），params 下的简单属性可以改。
 // - 预览时就违反 error 约束 / 前置条件：抛 CallRefused，不发确认卡，原因交给模型（改了再调）。
 // - approval.when 为真：tc.forced 返回 note——自动运行、免确认名单都不跳过（server/engine/approval.ts）。
+// - 集成动作（P1 N3，改广告平台的设置）：每次都要人确认（tc.forced 一律非空，Solo、免确认名单都不放行）；确认卡是集成动作自己的预览
+//   加本体动作的说明（action-preview.ts integrationActionPreview）；执行只调一次集成、不重试，结果不明时如实告诉用户去平台核对。
+//   缺写动作 / 缺授权：不发确认卡，原因末尾带结构化的下一步（会话步骤出「让集成构建助手补上」「去连接」）。
 // - 执行：check → 绑定还在、运行者还看得到（guard）→ 重读 Agent 配置，动作还在 ontology.actions → 按最新已发布定义重装运行时、
 //   动作还在 → 运行者对类型所在本体有编辑权限 → 评估运行一律拒绝 → 重跑 planAction（修改后执行也会重新检查）→ executeAction。
 //   权限撤销 403。
 // - 只为运行者能编辑的动作编译工具（看得到但不能改的本体，动作不出现）。
 import { Type } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
-import { fail, resource, type Context } from "../store";
-import { interpolate } from "../../shared/i18n/index.ts";
+import { ApiError, audit, fail, resource, updateResource, type Context } from "../store";
+import { getAsset } from "../assets/repo";
+import { peekHarness } from "../engine/registry";
+import { loadRuntime } from "./runtime.ts";
+import { scopedName } from "../../shared/ontology/names.ts";
+import type { PreviewView } from "../../shared/cards/types.ts";
+import { interpolate, msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { CallRefused, computeActionId } from "../engine/approval.ts";
 import { getOntology } from "./defs.ts";
 import { ACTION_LINK_MAX, actionType, executeAction, planAction, type ActionArgs, type ActionIssue, type ActionPlan, type RuntimeAction } from "./actions.ts";
-import { actionPreview } from "./action-preview.ts";
+import { actionPreview, integrationActionPreview } from "./action-preview.ts";
+import { platformName } from "./action-integration.ts";
+import { reviewRoute, submitActionReview } from "./action-review.ts";
+import { Actions } from "../db/entities.ts";
+import { runOf } from "../engine/run-context.ts";
+import { nextTrailer } from "../../shared/ontology/step-next.ts";
 import { guard, loadAgentOntology, type OntologyToolKit } from "./tools.ts";
 import type { OntologyRuntime } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
+import { EVAL_ACTION_KEY } from "../../shared/eval-ui.ts";
 
 /** 动作全名 → 工具名：onto_ 加全名，点换成下划线（promo.tag → onto_promo_tag） */
 export const actionToolName = (name: string) => `onto_${name.replace(/\./g, "_")}`;
@@ -64,58 +78,103 @@ async function canEdit(ctx: Context, rt: OntologyRuntime, a: RuntimeAction): Pro
 /** 给模型的拒绝原因：逐条写违反了什么，改了再调 */
 export function refusalText(a: Pick<RuntimeAction, "title">, plan: ActionPlan): string {
   const list = plan.errors.map((e, i) => `${i + 1}. ${issueText(e)}`).join("\n");
-  return interpolate("动作「{title}」不能执行：\n{list}\n按上面的原因改参数（或换一个对象）后再调用；改不了就如实告诉用户原因。", { title: a.title, list });
+  const text = interpolate("动作「{title}」不能执行：\n{list}\n按上面的原因改参数（或换一个对象）后再调用；改不了就如实告诉用户原因。", { title: a.title, list });
+  // 结构化的下一步（缺写动作、缺授权、没集成）：会话步骤据此出按钮，不匹配句子
+  return text + nextTrailer(plan.errors.map((e) => e.next));
 }
+
+/** 集成动作每次都要人确认：给确认钩子的（非空即强制）说明，界面上显示的是确认卡里的句子 */
+const PLATFORM_WRITE = "集成动作会改广告平台里的设置，每次都要人确认";
+/** 定义要求评审、但没有别的评审人时给确认钩子的说明（非空即强制） */
+const NO_REVIEWER = "没有别的评审人，改为请你确认";
+/** 结果不明时怎么跟用户说：到哪里核对 */
+const CONSOLE: Record<string, string> = { meta: "Meta 广告管理工具", google_ads: "Google Ads 后台" };
 
 async function isEvalSession(tc: ToolContext): Promise<boolean> {
   const row = await repo(Sessions).findOne({ where: { id: tc.sessionId, workspaceId: tc.ctx.workspaceId }, select: { id: true, kind: true } });
   return row?.kind === "eval";
 }
 
-/** 编译绑定的动作工具（tc.ontology.actions 已按 Agent 配置里选的动作过滤） */
+/** 编译绑定的动作工具（tc.ontology.actions 已按 Agent 配置里选的动作过滤）；运行者是 Agent 的编辑者时另有 enable_ontology_action */
 export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   const rt = tc.ontology;
-  if (!rt || !rt.actions.size) return [];
+  if (!rt) return [];
+  // 基准问题评估（P1 E2 改前改后）：本体里的全部动作都是记录模式——只计划、不执行，不要确认
+  if (tc.ontologyEval) return compileRecordTools(tc, kit, rt);
   const tools: AgentHarnessTool<ToolContext>[] = [];
   for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
+    const t = await compileActionTool(tc, kit, rt, name, a);
+    if (t) tools.push(t);
+  }
+  const enable = await compileEnableTool(tc, kit, rt);
+  if (enable) tools.push(enable);
+  return tools;
+}
+
+/** 一个动作的工具；类型不在了、运行者不能编辑时 null */
+async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime, name: string, a: RuntimeAction): Promise<AgentHarnessTool<ToolContext> | null> {
+  {
     let typeTitle: string;
     try {
       typeTitle = actionType(rt, a).def.title;
     } catch {
-      continue;
+      return null;
     }
-    if (!(await canEdit(tc.ctx, rt, a))) continue;
+    if (!(await canEdit(tc.ctx, rt, a))) return null;
     const tool = actionToolName(name);
     const schema = paramsSchema(a, typeTitle);
     tc.labels.set(tool, `本体动作 · ${a.title}`);
-    tc.approvalPolicy.set(tool, () => true);
+    // 要先请别人评审（review.when 为真、有别的评审人）：不出本人确认卡，执行时提交评审（P1 N4）；其余一律要确认
+    tc.approvalPolicy.set(tool, async (args?: unknown) => {
+      try {
+        const { rt: fresh, action } = await freshAction(tc, name);
+        if (!action.review?.when) return true;
+        const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
+        const route = await reviewRoute(asUser(tc.ctx), action, plan);
+        return !(route && "reviewers" in route);
+      } catch {
+        return true;
+      }
+    });
     kit.markIdempotent(tc, tool, false);
     // 确认卡：按最新定义计划一次；有 error 不发确认卡，原因交给模型
     (tc.previews ??= new Map()).set(tool, async (args: unknown) => {
       const { rt: fresh, action } = await freshAction(tc, name);
       const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
       if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
-      return actionPreview(action, plan, schema as unknown as Record<string, unknown>);
+      const view =
+        action.kind === "integration" && plan.integrationRef ? await integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>) : actionPreview(action, plan, schema as unknown as Record<string, unknown>);
+      // 定义要求评审、但没有别的评审人：改为本人确认，卡上写明
+      const route = await reviewRoute(asUser(tc.ctx), action, plan);
+      if (route && "self" in route) view.data = { ...view.data, ontologyAction: { ...(view.data.ontologyAction as object), selfReview: route.self } };
+      return view;
     });
     // approval.when 为真：这次必须由人确认
     (tc.forced ??= new Map()).set(tool, async (args: unknown) => {
       try {
         const { rt: fresh, action } = await freshAction(tc, name);
-        if (!action.approval?.when) return null;
-        return (await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs)).forcedNote ?? null;
+        if (action.kind === "integration") return PLATFORM_WRITE;
+        if (!action.approval?.when && !action.review?.when) return null;
+        const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
+        // 要评审却没有别的评审人：改为本人确认，同样不许自动通过
+        if (plan.review) return plan.forcedNote ?? NO_REVIEWER;
+        return plan.forcedNote ?? null;
       } catch {
-        return null;
+        // 读不到最新定义：集成动作仍然强制确认（编译时的定义），内部动作照常
+        return a.kind === "integration" ? PLATFORM_WRITE : null;
       }
     });
     const description = [
       `本体动作「${a.title}」：${a.description ?? ""}`.trim(),
       a.op === "create" ? `新建一个「${typeTitle}」。` : a.op === "update" ? `修改一个「${typeTitle}」。` : a.op === "delete" ? `删除一个「${typeTitle}」。` : a.op === "link" ? `把一个「${typeTitle}」与别的对象关联起来。` : `解除一个「${typeTitle}」与别的对象的关联。`,
       a.preconditions?.length ? `前置条件：${a.preconditions.join("；")}。` : "",
-      "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反约束会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
+      a.kind === "integration"
+        ? "会经集成改广告平台里的设置：每次都要用户确认；只调用一次、不会自动重试。结果不明时不要再调，请用户到平台核对。"
+        : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反约束会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
     ]
       .filter(Boolean)
       .join("");
-    tools.push({
+    return {
       name: tool,
       label: `本体动作 · ${a.title}`,
       description,
@@ -130,7 +189,57 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
         const plan = await planAction(asUser(toolContext.ctx), fresh, action, args, { signal: context.abortSignal });
         if (plan.errors.length) fail(400, "这次没有执行：{reason}", { reason: refusalText(action, plan) }, { code: "action_check" });
         const actionId = computeActionId(toolContext.runId, toolCallId, tool, params);
-        const out = await executeAction(asUser(toolContext.ctx), fresh, action, plan, args, { actionId });
+        // 先请别人评审（P1 N4）：不执行，提交评审；通过后服务端以发起人身份重新检查再执行，结果写回这个会话
+        const route = await reviewRoute(asUser(toolContext.ctx), action, plan);
+        if (route && "reviewers" in route) {
+          const { review, card } = await submitActionReview(asUser(toolContext.ctx), fresh, action, plan, args, {
+            sessionId: toolContext.sessionId,
+            stepId: toolCallId,
+            agentId: toolContext.agentId,
+            via: "agent",
+            reviewers: route.reviewers,
+            locale: runOf(toolContext.runId)?.locale ?? "zh",
+          });
+          const names = route.reviewers.map((r) => r.name).join("、");
+          const text = JSON.stringify({
+            ok: true,
+            submitted: true,
+            reviewId: review.id,
+            reviewers: route.reviewers.map((r) => r.name),
+            note: interpolate("还没有执行：已提交「{names}」评审（{reason}）。通过后会以用户的身份自动执行，结果写回这个会话。不要再调用这个动作；告诉用户已提交给谁评审，然后结束这一轮。", { names, reason: plan.review!.note }),
+          });
+          return { content: [{ type: "text" as const, text }], details: card } as never;
+        }
+        // 其余情况一律要人确认过（评审条件在确认之后才变成不成立、或确认卡被绕过时拦下）
+        // 按运行与这次调用找确认记录（修改后执行时参数变了，记录 id 是按原参数算的）
+        const row = await repo(Actions).findOne({ where: { workspaceId: toolContext.ctx.workspaceId, runId: toolContext.runId, toolCallId, status: "approved" }, select: { id: true } });
+        if (!row) fail(409, "这次调用没有经过确认，没有执行：请重新调用（会先请用户确认）", undefined, { code: "not_approved" });
+        let out;
+        try {
+          out = await executeAction(asUser(toolContext.ctx), fresh, action, plan, args, { actionId, via: "agent", signal: context.abortSignal });
+        } catch (e) {
+          // 集成动作明确失败（没连接、缺权限、平台拒绝）：原因 + 结构化的下一步
+          if (e instanceof ApiError && action.kind === "integration") {
+            const x = new ApiError(e.status, msg("这次没有改成：{reason}。没有重试；按原因处理后再执行"), { params: { reason: e.message }, code: e.code ?? "action_failed", ...(e.details ? { details: e.details } : {}) });
+            x.message += nextTrailer([(e.details as { next?: unknown } | undefined)?.next]);
+            throw x;
+          }
+          throw e;
+        }
+        if (out.unknown) {
+          const platform = out.integration?.platform ?? "";
+          return kit.textResult({
+            ok: false,
+            unknown: true,
+            title: action.title,
+            objectTitle: plan.object?.title ?? "",
+            integration: out.integration,
+            note: interpolate("结果不明：没有收到 {platform} 的确认（超时或连接中断），不知道改没改成。不要再调用这个动作；请用户到 {console} 核对，确认没改过再执行。", {
+              platform: platformName(platform),
+              console: CONSOLE[platform] ?? platformName(platform),
+            }),
+          });
+        }
         return kit.textResult({
           ...out,
           title: action.title,
@@ -139,7 +248,164 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
           note: plan.forcedNote ? interpolate("已按用户确认执行（这次必须确认：{note}）。在回答里说明改了什么", { note: plan.forcedNote }) : "已执行。在回答里说明改了什么",
         });
       },
+    } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never;
+  }
+}
+
+// ---------------------------------------------------------------- 评估里的记录模式（P1 E2）
+
+/** 评估运行里记录模式的动作工具名（server/engine/wiring.ts 的评估工具白名单用） */
+export const evalActionToolNames = (tc: Pick<ToolContext, "ontology" | "ontologyEval">): Set<string> =>
+  new Set(tc.ontologyEval && tc.ontology ? [...tc.ontology.actions.keys()].map(actionToolName) : []);
+
+// i18n-ignore：给模型看的工具结果
+const RECORDED_NOTE = "评估：已记录计划，没有执行。直接说明你准备了什么，不要重试。";
+
+/**
+ * 基准问题评估（tc.ontologyEval，改前改后的动作题）：评估装的本体（草稿或已发布）里每个动作一个工具，名字与平时一样。
+ * 不要确认；执行 = 按这份定义 planAction（前置条件、约束照常检查），通过就以记录模式「执行」（不写实例、不调集成），
+ * 结果带 evalAction（动作、对象标题、参数、是否被拦下）给 expected_action 判分；被拦下时结果写原因并标 refused。
+ */
+async function compileRecordTools(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext>[]> {
+  const out: AgentHarnessTool<ToolContext>[] = [];
+  for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
+    let typeTitle: string;
+    try {
+      typeTitle = actionType(rt, a).def.title;
+    } catch {
+      continue;
+    }
+    if (!(await canEdit(tc.ctx, rt, a))) continue;
+    const tool = actionToolName(name);
+    const schema = paramsSchema(a, typeTitle);
+    tc.labels.set(tool, `本体动作 · ${a.title}`);
+    tc.approvalPolicy.set(tool, () => false);
+    kit.markIdempotent(tc, tool, false);
+    out.push({
+      name: tool,
+      label: `本体动作 · ${a.title}`,
+      description: [`本体动作「${a.title}」：${a.description ?? ""}`.trim(), a.preconditions?.length ? `前置条件：${a.preconditions.join("；")}。` : "", "评估运行：只记录计划，不执行。"].filter(Boolean).join(""),
+      parameters: schema,
+      executionMode: "sequential",
+      async execute(toolCallId, params, _u, toolContext, _inv, context: ChordContext) {
+        const args = params as ActionArgs;
+        const plan = await planAction(asUser(toolContext.ctx), rt, a, args, { signal: context.abortSignal });
+        const evalAction = { name, ...(plan.object?.title ? { object: plan.object.title } : {}), params: isRecord(args.params) ? args.params : {}, refused: plan.errors.length > 0 };
+        if (plan.errors.length) return kit.textResult({ [EVAL_ACTION_KEY]: evalAction, note: refusalText(a, plan) });
+        const actionId = computeActionId(toolContext.runId, toolCallId, tool, params);
+        await executeAction(asUser(toolContext.ctx), rt, a, plan, args, { actionId, via: "eval", record: true, signal: context.abortSignal });
+        return kit.textResult({ [EVAL_ACTION_KEY]: evalAction, note: RECORDED_NOTE });
+      },
     } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never);
   }
-  return tools;
+  return out;
+}
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+// ---------------------------------------------------------------- 给 Agent 打开一个动作（P1 N3）
+
+export const ENABLE_TOOL = "enable_ontology_action";
+/** Agent 最多选这么多个本体动作（与 Agent 编辑页一致，src/features/agents/model.ts LIMITS.ontologyActions） */
+const AGENT_ACTIONS_MAX = 30;
+
+/** 绑定的本体里、Agent 还没选、运行者能编辑的动作 */
+async function enableCandidates(ctx: Context, rt: OntologyRuntime, bound: string[]): Promise<{ name: string; action: RuntimeAction }[]> {
+  const out: { name: string; action: RuntimeAction }[] = [];
+  for (const u of [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios]) {
+    for (const a of u.def.actions ?? []) {
+      const name = scopedName(u.layer, u.slug, a.name);
+      if (bound.includes(name)) continue;
+      const action = { ...a, name, ontologyId: u.id } as RuntimeAction;
+      if (await canEdit(ctx, rt, action)) out.push({ name, action });
+    }
+  }
+  return out.sort((x, y) => x.name.localeCompare(y.name));
+}
+
+/** 运行者能不能编辑这个 Agent */
+async function canEditAgent(ctx: Context, agentId: string): Promise<boolean> {
+  try {
+    await getAsset(asUser(ctx), agentId, { need: "edit", withData: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * enable_ontology_action：Agent 想用的动作还没打开时，运行者是 Agent 的编辑者 → 会话里一张确认卡「给『投放分析』打开『暂停广告活动』」，
+ * 确认后写进 Agent 配置的 ontology.actions，并在**这次运行里**马上编译出动作工具（不用去 Agent 编辑页）。审计 ontology.agent_action.enable。
+ * 只在运行者能编辑 Agent、还有没打开的动作时编译；评估运行拒绝。
+ */
+async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext> | null> {
+  if (!tc.agentId || !(await canEditAgent(tc.ctx, tc.agentId))) return null;
+  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const bound = cfg.ontology?.actions ?? [];
+  const candidates = await enableCandidates(tc.ctx, rt, bound);
+  if (!candidates.length) return null;
+  const agentName = (await resource(tc.ctx, tc.agentId, "agent")).name;
+  tc.labels.set(ENABLE_TOOL, "打开本体动作");
+  tc.approvalPolicy.set(ENABLE_TOOL, () => true);
+  kit.markIdempotent(tc, ENABLE_TOOL, true);
+  // 确认卡：一句话「给『投放分析』打开『暂停广告活动』」（没有预览面板）
+  (tc.previews ??= new Map()).set(ENABLE_TOOL, async (args: unknown) => {
+    const want = String((args as { action?: unknown } | null)?.action ?? "");
+    const hit = candidates.find((c) => c.name === want);
+    if (!hit) throw new CallRefused(interpolate("没有可以打开的动作「{name}」：可以打开的有 {list}", { name: want, list: candidates.map((c) => c.name).join(", ") }));
+    return { component: "ontology_enable_action", data: { agentName, actionTitle: hit.action.title, action: hit.name }, impact: [], editable: [], schema: {}, fields: {}, warnings: [] } as PreviewView;
+  });
+  const parameters = Type.Object({ action: Type.String({ enum: candidates.map((c) => c.name), description: "要打开的动作（全名）" }) });
+  return {
+    name: ENABLE_TOOL,
+    label: "打开本体动作",
+    description: [
+      `给这个 Agent 打开一个本体动作（写进 Agent 配置，确认后这次运行里就能用）。用户想做的事要用下面某个还没打开的动作时调用；要用户确认。`,
+      `还没打开的动作：${candidates.map((c) => `${c.name}（${c.action.title}）`).join("；")}。`,
+    ].join(""),
+    parameters,
+    executionMode: "sequential",
+    async execute(_id, params, _u, toolContext, _inv, context: ChordContext) {
+      await kit.check(toolContext, context);
+      if (await isEvalSession(toolContext)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+      const want = String((params as { action?: unknown }).action ?? "");
+      const agent = await resource(toolContext.ctx, toolContext.agentId, "agent");
+      const now = agent.data as AgentConfig;
+      const ids = now.ontology?.ids ?? [];
+      const actions = now.ontology?.actions ?? [];
+      const fresh = await loadRuntime(asUser(toolContext.ctx), { ids, actions: [want] });
+      const action = fresh.actions.get(want);
+      if (!action) fail(404, "动作「{name}」已经不在 Agent 绑定的本体里", { name: want });
+      if (!(await canEdit(toolContext.ctx, fresh, action!))) fail(403, "你没有编辑本体的权限，不能执行动作「{name}」", { name: action!.title });
+      if (!actions.includes(want)) {
+        if (actions.length >= AGENT_ACTIONS_MAX) fail(400, "这个 Agent 已经选了 {n} 个本体动作，到上限了：先在 Agent 编辑页去掉不用的", { n: AGENT_ACTIONS_MAX });
+        // 以运行者身份改 Agent（没有编辑权限会 403）
+        await updateResource(asUser(toolContext.ctx), toolContext.agentId, agent.name, { ...now, ontology: { ids, actions: [...actions, want] } });
+        await audit(toolContext.ctx, "ontology.agent_action.enable", toolContext.agentId, { action: want, ontologyId: action!.ontologyId, sessionId: toolContext.sessionId });
+      }
+      // 这次运行里马上能用：编译动作工具，登记到 harness 的工具表并激活
+      let live = false;
+      try {
+        const rtNow = toolContext.ontology;
+        if (rtNow) rtNow.actions.set(want, action!);
+        const tool = rtNow ? await compileActionTool(toolContext, kit, rtNow, want, action!) : null;
+        const entry = peekHarness(toolContext.ctx.workspaceId, toolContext.sessionId);
+        if (tool && entry && toolContext.lane) {
+          const existing = await entry.harness.getTools(context);
+          if (!existing.some((t) => t.name === tool.name)) await entry.harness.setTools([...existing, tool], context);
+          const active = await toolContext.lane.getActiveTools(context);
+          if (!active.includes(tool.name)) await toolContext.lane.setActiveTools([...active, tool.name], context);
+          live = true;
+        }
+      } catch (e) {
+        console.warn("[ontology] 打开动作后没能在这次运行里编译出工具：" + (e instanceof Error ? e.message : String(e)));
+      }
+      return kit.textResult({
+        ok: true,
+        action: want,
+        title: action!.title,
+        tool: actionToolName(want),
+        note: live ? `已打开「${action!.title}」：现在就可以调用 ${actionToolName(want)}。` : `已打开「${action!.title}」：从下一条消息起可以用。请告诉用户再说一次要做的事。`,
+      });
+    },
+  } as AgentHarnessTool<ToolContext, typeof parameters, Record<string, never>> as never;
 }

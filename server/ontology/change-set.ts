@@ -34,6 +34,7 @@ import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { sessionExcludeChoices } from "./build/session-build.ts";
 import { autoApply } from "./auto-apply.ts";
+import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
 
 export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[]; noAutoDimensions?: number[] };
@@ -156,6 +157,9 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     submitted.push({ c, i });
   }
   if (!submitted.length) return { ok: false, refusal: "所有变更都被取消勾选了，没有要保存的。" };
+  // 负责人规则里的成员可以写名字或邮箱（P1 N2）：换成成员 id；对不上时拒绝并列出成员
+  const ownerRefusal = await resolveOwnerUsers(ctx, submitted.map((x) => x.c));
+  if (ownerRefusal) return { ok: false, refusal: ownerRefusal };
 
   const data = ontologyData(a!);
   const layer = data.layer;
@@ -348,6 +352,10 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
     const sid = meta.sessionId;
     await writeBuildMeta(user, target.a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), filtersSaved: { ...(((d.build as { filtersSaved?: Record<string, number> }) ?? {}).filtersSaved ?? {}), [sid]: Date.now() } } as OntologyDef["build"] }));
   }
+  // 口径 / 动作改动进了草稿：后台排一次改前改后（P1 E2）
+  const { scheduleCompareQuietly } = await import("./compare.ts");
+  await scheduleCompareQuietly(user, target.a.id);
+  if (core) await scheduleCompareQuietly(user, core.a.id);
   await audit(user, "ontology.changes.save", target.a.id, { name: target.a.name, changes: saved.changes.length + target.settings.length, core: core?.changes.length ?? 0, via: meta.via });
 
   // 只新增的：随即自动应用（本体已发布、自动应用开着；发布检查不过就留在草稿里）

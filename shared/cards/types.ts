@@ -5,8 +5,11 @@ import type { OntologyChangesData } from "../ontology/changes.ts";
 
 /** show_card 能画的卡片类型（模型写的） */
 export const SHOW_CARD_TYPES = ["kpi", "table", "chart", "compare", "checklist", "timeline", "diff", "meta_ad", "google_ad", "email", "channel_post"] as const;
-/** 服务端生成的卡片：工具结果直接带上，模型不能用 show_card 画。ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，计划 M2-5） */
-export const SERVER_CARD_TYPES = ["ontology_changes"] as const;
+/**
+ * 服务端生成的卡片：工具结果直接带上，模型不能用 show_card 画。ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，计划 M2-5）；
+ * ontology_action：交给主管评审的本体动作（计划 P1 N4，只读：前后对比、集成预览、参数）
+ */
+export const SERVER_CARD_TYPES = ["ontology_changes", "ontology_action"] as const;
 export const CARD_TYPES = [...SHOW_CARD_TYPES, ...SERVER_CARD_TYPES] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
@@ -102,7 +105,7 @@ export type ChartKind = "line" | "bar" | "stacked_bar" | "donut";
 export type CompareItem = { id: string; title: string; body: string; image?: ResolvedImage; meta?: { label: string; value: string }[]; tags?: string[] };
 export type ChecklistItem = { id: string; text: string; detail?: string; severity?: "high" | "medium" | "low" };
 export type TimelineItem = { id: string; start: string; end?: string; title: string; channel?: string; status?: string };
-export type DiffRow = { label: string; before: number | string | null; after: number | string | null; unit?: string };
+export type DiffRow = { label: string; before: number | string | null; after: number | string | null; unit?: string; /** 单选 / 多选属性的选项（显示选项名，不显示原始值；只在确认卡的预览里有） */ options?: { value: string; label: string }[] };
 
 export type CardData = {
   kpi: { items: KpiItem[] };
@@ -136,6 +139,32 @@ export type CardData = {
   email: { fromName: string; fromAddress: string; subject: string; preheader?: string; html?: string; text?: string; recipients?: number | null; sendAt?: string };
   channel_post: { platform: string; account: string; avatar?: ResolvedImage; text: string; media?: ResolvedImage[]; link?: string; scheduledAt?: string };
   ontology_changes: OntologyChangesData;
+  ontology_action: OntologyActionCardData;
+};
+
+/**
+ * 交给评审的本体动作（server/ontology/action-review.ts 生成；评审单与会话里只读显示）。
+ * 评审人只能通过或退回：args 是评审时定下的参数，通过后服务端以发起人的身份按它重新检查、再执行。
+ */
+export type OntologyActionCardData = {
+  /** 动作所在的本体；ids = 计划时用的运行时（Agent 绑定的本体） */
+  ontologyId: string;
+  ids: string[];
+  /** 动作全名与标题 */
+  action: string;
+  title: string;
+  /** 作用的对象名（用户内容）：卡片标题「动作「对象」」在界面上按界面语言重拼（N9a-2） */
+  objectTitle?: string;
+  args: { object?: string; toIds?: string[]; params?: Record<string, unknown> };
+  /** 和确认卡同一份预览（前后对比、集成预览、data.ontologyAction），只读 */
+  preview: PreviewView;
+  /** 本体作者写的评审原因（review.note）与解析出的评审人 */
+  review: { note: string; reviewers: { id: string; name: string }[] };
+  /** 谁发起的：agent / automation:<id> / app:<ref> */
+  via: string;
+  agentId?: string;
+  /** 评审时的计划指纹：通过后重新计划，不一致就不执行 */
+  fingerprint: string;
 };
 
 export type ResolvedCard<T extends CardType = CardType> = {
@@ -231,6 +260,12 @@ export type AppPublishPreviewData = {
   visibility: "private" | "workspace" | "folder";
 };
 
+/** 给 Agent 打开本体动作（enable_ontology_action）确认卡的数据：「给『投放分析』打开『暂停广告活动』」 */
+export type OntologyEnableActionData = { agentName: string; actionTitle: string; action: string };
+
+/** 本体动作确认卡上的一条提醒（见 OntologyActionPreviewData.warnings） */
+export type OntologyActionWarning = { message: string; params?: Record<string, string | number>; author?: boolean };
+
 /** 本体动作（onto_*）确认卡的 data.ontologyAction（server/ontology/action-preview.ts 生成，src/features/cards/PreviewPanel.tsx 渲染） */
 export type OntologyActionPreviewData = {
   name: string;
@@ -241,10 +276,20 @@ export type OntologyActionPreviewData = {
   link?: { name: string; title: string };
   linksAdded: { oid: string; title: string }[];
   linksRemoved: { oid: string; title: string }[];
-  /** 违反的 warn 约束（已插值的说明，本体作者写的） */
-  warnings: string[];
+  /**
+   * 提醒：author = 违反的 warn 约束（本体作者写的说明，界面原样插值显示）；
+   * 其余是 Kumi 自己的提醒（10 分钟内结果不明、上次被拒……）：message 是源文案、params 插值，前端按界面语言翻译
+   */
+  warnings: OntologyActionWarning[];
   /** approval.when 为真：必须由人确认的原因（本体作者写的） */
   forcedNote?: string;
+  /** 集成动作（P1 N3）：经哪个集成改哪个平台；确认卡写「会改 Meta 里的设置」，每次都要人确认 */
+  integration?: { platform: string; name: string; standard: string };
+  /** 前置条件（表达式，界面用 shared/ontology/action-readable.ts 写成句子，不直接显示）与句子要用的属性标题 */
+  preconditions?: string[];
+  props?: { name: string; title: string; type: string; options?: { value: string; label?: string }[] }[];
+  /** 定义要求先请别人评审（P1 N4），但没有别的评审人：改为本人确认；值是本体作者写的评审原因 */
+  selfReview?: string;
 };
 
 /** save_benchmark_questions 的确认卡（只有会删掉已有的题时才要确认）：加几道、改几道、会删掉哪些、保存后一共几道 */
@@ -252,10 +297,12 @@ export type BenchmarkSavePreviewData = { ontologyName: string; added: number; up
 
 export type PreviewView = {
   /** review：发起评审（start_review）；app_publish：发布应用（publish_app，确认卡写成一段摘要，src/features/conversation/approvalSummary.ts）；
+   *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明）；
+   *  ontology_enable_action：给 Agent 打开本体动作（enable_ontology_action，data 是 OntologyEnableActionData，确认卡只有一句话，没有面板）；
+   *  ontology_rule：自动规则（create_rule / update_rule / pause_rule，data 是 shared/ontology/rules.ts 的 RulePreviewData：一句话、试跑、现在符合的、费用与来源）；
    *  integration_save：保存系统集成（save_integration，data 是 IntegrationSavePreviewData：新建 / 更新、动作的增删改名与被删动作的使用方，确认卡写成摘要）；
-   *  benchmark_save：保存基准问题时要删掉已有的题（save_benchmark_questions，data 是 BenchmarkSavePreviewData，确认卡写「会删掉 N 道」）；
-   *  ontology_changes：本体变更清单（save_ontology / propose_ontology_changes，data 是 OntologyChangesData，可以逐条取消勾选、改名称和说明） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "integration_save" | "benchmark_save";
+   *  benchmark_save：保存基准问题时要删掉已有的题（save_benchmark_questions，data 是 BenchmarkSavePreviewData，确认卡写「会删掉 N 道」） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

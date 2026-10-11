@@ -3,7 +3,7 @@ name: ontology-builder
 description: 搭建或完善 Kumi 的本体（团队业务里有哪些东西、怎么连、指标怎么算），给营销团队用。当用户要求"搭建本体 / 用营销起步模板开始 / 我的场景没有合适的模板、从零搭建 / 完善共享核心或场景 / 新建场景 / 定口径 / 写基准问题 / 检查本体能不能发布"时使用。有匹配的模板按第 0–10 步走（盘点来源、取样画像、套映射包、对周报、算覆盖率、出选择题定口径、写基准问题、检查与对账、提交评审）；没有模板（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……）走「从零搭建」：访谈定范围、从上传的表格或集成样本长出类型、按覆盖率连关系、从问题推指标。缺平台数据时在同一个对话里用 integration-creator 接通。
 metadata:
   builtin: "true"
-  version: "1.3"
+  version: "1.4"
 ---
 
 # 本体构建
@@ -22,6 +22,7 @@ metadata:
    - 约束：「一个营销活动最多包含 200 个广告活动，超过会被拒绝，防止分错组。」
    - 不写「外键」「主键」「JSON Pointer」「槽位」「live / stored」这些词；写「按广告活动编号自动对应」「实时」「已同步」。
    - `get_ontology` 返回的 `needsDescription` 不为空时，先补说明（`save_ontology`）再往下走。发布检查也会因为缺说明提醒用户。
+   - 写给 Agent 的说明（`guidance`）和只提醒的约束（`severity: "warn"`）同时写 `triggers`：3–6 个营销人员问到这件事时会说的词，中英日常见写法都带上（例如 `["退款", "净额", "refund", "返金"]`），每个不超过 20 字、最多 8 个。说明能挂在指标上的写 `metric`，否则挂在类型上（`on`）；两个都不写的是全局说明，只留真正处处适用的。**触发词由你写，不出题、不让用户填**；Agent 取数时只在问到这些词时收到这条提醒，系统提示词里只放全局说明。只加触发词的变更会自动应用；去掉、换掉触发词算收窄，要评审。
 2. **提问一律是选择题，带数字和推荐项。** 用 `ask_user`，每批 ≤ 10 题，开「全部按推荐」；单选每题 2–6 个选项，整批勾选（保留哪些基准问题、在用哪些平台）用多选，2–20 项。单选每个选项的说明里写**用他们自己的数据算出的数字**（`preview_metric` 的结果，不要自己读文件手算），在推荐的那个选项上写 `"x-kumi-recommended": true` 并把它设成 `default`，写推荐理由（「和你上传的周报一致」「和 Shopify 后台『净销售额』一致」）。不合规的表单会被退回并写明改法；同一题第 2 次被退回会附改好的完整表单，照抄再问。写法见 `references/questions.md`。
    - 用营销人员的话问：「这笔订单算哪个活动」，不说「订单的外键」。
    - 第 1 步「定范围」的题可以没有数字（表单写 `"x-kumi-step": 1`），可以有一个可选的开放题（「你们最常问的 3 个问题」）；报表时区、币种的选项不用写说明（题会排在这一批最后）。
@@ -77,6 +78,10 @@ metadata:
 - 列名带「本周」「本月」、表里却没有日期列（结果里有 `period`）：不要直接长成长期存在的东西（下次上传会覆盖），先用选择题问用户要不要加一个周期日期（每次上传填这个周期第一天）。
 - 人名列（店长、联系人）会标成个人信息、类型是文本；负责销售、群主这类团队成员不标（要按他们拆）。
 - 不要一次长出很多类型：先长出回答第 1 步问题必需的 2–4 个，答得上了再加。
+- **按出现频次和非空率定结构**（`propose_type_from_data` 已按这个出草案，你照着向用户解释）：
+  - 表格不到 3 行（`tooFew`，没有 `changes`）：不单独建类型。问用户这些信息要不要并进已有类型当属性（例如「大区」放到门店上），或者先不放；用户坚持单独建时带 `allowFewRows: true` 再调一次。
+  - 每行都有值的列已设必填；有值的行 ≥ 95% 的列在 `why` 里写了「建议必填」——告诉用户空着的那几行，补上后再改成必填（现在设必填，空着的行导入会被拒）。
+  - 有值的行 < 50% 的列（`sparse`）设为可选，说明里写明「只有 N% 的行有值」，不拿它当名字、时间或关系；不要在类型说明里强调它，回答问题时也不要当成每条都有的信息。
 
 ## 每一步开始前
 
@@ -143,19 +148,34 @@ metadata:
 - `list_sources`：第 2 步，以及每次接通一个平台之后。
 - `sample_source { integration, action, input?, type? }`：样本行已打码，只在对话里看，**不要整段贴给用户**；告诉用户结论（「最近 30 天 412 笔订单，72% 带 UTM」）。
 - `apply_platform_pack { platform, integration?, settings? }`：返回变更集 `changes`（不写入）、`problems`、`pitfalls`（向用户解释时用业务话转述）、`decisions`（第 6 步要问的决定项）。用 `save_ontology` 提交。
-- `read_weekly_report { file }` → `propose_mapping { file, columns }`：「周报 8 列中 7 列对上」；数字对不上的列是第 6 步口径题的依据。
+- `read_weekly_report { file }` → `propose_mapping { file, columns }`：「周报 8 列中 7 列对上」；数字对不上的列是第 6 步口径题的依据。每列的 `confidence` 按你真实的把握给（0–1），不要统一填 1 或 0.5：没给、或是 0 / 0.5 / 1 这类缺省值，又没有数字核对、列名也对不上词表建议的列，结果是 `needs_review`（`toConfirm`）——不算对上，不能当口径题的推荐依据，单独出一题请用户确认这一列对的是什么。
 - `score_links { a, b, field, platform }`：覆盖率与修复写法；是一页样本的估计，告诉用户。
 - `preview_metric { metric, period, measures?, groupBy? }`：给选择题的每个选项算数；`metric` 可以传还没写进草稿的指标定义，度量放进 `measures` 或直接写在 `numerator` / `denominator` / `measure` 里（ratio 要**同时**写 `numerator` 和 `denominator`）。按每一个对象拆写它的名字属性或关系那头的类型（`groupBy: ["store"]`），不要写度量所在类型自己的名字。选项里的数字只能来自它，不要用 bash 读文件手算。
 - `reconcile_totals { period? }`：第 9 步；超出容差时共享核心不能发布，按 `notes` 找原因（时区、币种、测试单、退款），回到第 6 步。
 - `run_ontology_checks`：第 9 步；把返回的 `card` 原样 `show_card` 给用户，没过的条目写了回到第几步。
 - `save_benchmark_questions`：第 8 步（从零搭建第 6 步）；题目写营销人员的原话，`types` / `metrics` 写名字（写了标题也认，对不上会当场退回），写法见 `references/capability-questions.md`、`references/definitions.md`。默认**追加**（同一句话或带 `id` 的是改那一道，已有的题不动）；要删题写 `remove`、整套换写 `replace: true`，都会先请用户确认（确认卡写明会删掉几道）。
 - `update_build_progress { step, path?, decisions }`：见上；从零搭建写 `path: "scratch"`，换了路进度会清零。
-- `propose_type_from_data { file | integration + action, name, title, columns?, primaryKey?, linkTo?, ontology? }`：没有模板时从数据长出类型（见「从零搭建」）。只读、不用确认；结果里的 `changes` 原样交给 `save_ontology`，样本值只在对话里看。
+- `propose_type_from_data { file | integration + action, name, title, columns?, primaryKey?, linkTo?, ontology?, intoCore?, allowFewRows? }`：没有模板时从数据长出类型（见「从零搭建」；`properties[].fill` 是有值的行占比，`sparse` 是不到一半）。只读、不用确认；结果里的 `changes` 原样交给 `save_ontology`，样本值只在对话里看。
 - `save_ontology { target?, changes, summary? }`：把变更集写进草稿（要用户确认）。确认卡就是「本体变更清单」：按组（口径、身份、划分、动作、结构、说明、设置）列出增 / 改 / 删，标「必须评审」「会自动应用」「需要所有者同意」；用户可以逐条取消、改名称和说明。每条带上 `reason`（一句业务话）和 `evidence`（`profile` 画像、`coverage` 覆盖率、`reportColumn` 周报列、`preview` 预览数字），评审人靠它们判断。**缺业务说明会被拒绝**，按拒绝原因补好再提交。`target` 是场景时，改共享核心的条目会自动拆成核心变更。只新增、不改口径的条目在本体已发布时会自动应用。
 - `create_scenario { name, slug, description, uses }`：新建场景（要确认；名字先用选择题请用户确认），之后 `save_ontology` 的 `target` 用返回的 id；这个对话的进度、基准问题、从表格长出的类型默认都写进它。
 - 修旧定义（发布检查里的旧写法）时不问技术题：时间粒度默认日 / 周 / 月，口径默认「我方口径」，显示格式按单位推断（金额、百分比、数字），能推断的直接补上；只问口径、身份、划分、存储同意这类要人定的事。
 - `show_ontology_changes { id? }`：把草稿里待处理的变更（必须评审没通过的、要所有者同意的、被退回的、检查变化放进草稿的）整理成清单卡片。用户从「检查变化 · 让助手处理」或本体页「待处理」过来时先调它。
 - 评审：`save_ontology` / `show_ontology_changes` 的结果是一张清单卡片，有「发起评审」（这张卡片就是给用户看的，不要再用 `show_card` 把同一批变更做成「采纳 / 忽略」清单）；先问用户要不要请同事评审，要的话再调 `start_review`（`stepId` 用那一步的 `[step:…]` id，评审人不知道就留空让用户在确认卡里选）。工作空间里只有用户自己能发布时没有「发起评审」，`start_review` 也会被拒：请用户在「待处理」里直接通过。评审人按组通过 / 退回；通过的条目自动写进草稿，被退回的结论带批注写回这个会话——按批注改好再用 `save_ontology` 提交。含个人信息的条目要工作空间所有者在本体页「待处理」里同意保存，你不能代替。
+- 动作的「先确认」与「主管评审」（用户说「预算调整超过 20% 要先问我」「日预算调整后超过 1 万要请王主管评审」）：用 `save_ontology` 改这个动作（`kind: "action"`, `op: "update"`）。
+  - 先请本人确认：`approval: { when, note }`，例如 `{ "when": "abs(params.daily_budget - object.daily_budget) > 0.2 * object.daily_budget", "note": "调整超过 20% 时先请你确认" }`。
+  - 先请别人评审：`review: { when, note, reviewers }`，例如 `{ "when": "params.daily_budget > 10000", "note": "调整后的日预算超过 1 万时先请主管评审", "reviewers": ["wang@example.com"] }`。`reviewers` 写成员的邮箱（或名字），也可以写 `role:core_maintainer`（共享核心的维护者，不知道找谁时用它）、`role:owner`（工作空间所有者）、`role:scenario_owner`（这个本体的所有者）。金额按本体的主单位写（元，不是分）。
+  - `note` 是一句给营销人员看的话（会出现在动作页签和评审卡上），写成「…时先请主管评审」。之后 Agent 做这个动作时会自动提交评审，通过后服务端执行，不用你再管；评审人不能改参数。改动作属于必须评审的变更，能发布的人可以直接「通过并发布」。
+
+## 自动规则：用户想被提醒、想盯一个数时
+
+用户说「ROAS 连续 3 天低于 1.5 时提醒我」「预算花掉 80% 时告诉负责人」「出现没归组的新活动时提醒我」「本体有新的待处理时提醒我」时，用 `create_rule` 建一条自动规则，**不要只回答、也不要让用户去找设置页**——规则只从对话建，界面上没有表单。
+
+- 先看有没有现成的分群（`get_ontology` 的 `segments`）：有就写 `when: { segment, on: "enter" }`；没有就把条件直接写进 `when: { type, where }`（和分群同一种表达式，例如 `daysInRow('platform_roas', '<', 1.5) >= 3`），**不要先去定义分群**（少一步）。一个数越过阈值写 `when: { metric: { name, period, op, value, of? } }`；本体出现新的待处理写 `when: { gap: { min: 1 } }`。
+- `ontology` 写规则挂在哪个本体（不写 = 共享核心）。`title` 写一个短名（「ROAS 连续走低」）。
+- `then` 默认只通知：能编辑本体的人默认通知每个对象的负责人，其余只提醒自己。只有用户要求时才加 `{ agent, ask }`（请绑定了这个本体的 Agent 分析，每天最多 3 次，按 Agent 的模型计费）或 `{ action, mode: "prepare" }`；`mode: "auto"`（自动执行）只在用户明确要求、动作标了可自动执行时写。
+- 要用户确认：确认卡写成一句话，用最近 30 天的数据试跑（「过去 30 天会提醒 2 次」），列出现在已经符合的（不补发通知），阈值、检查时间、提醒谁、要不要请 Agent 分析都能在卡上改。建不了时（权限不够、条件写错）不会出卡，按原因改了再调。
+- 建好后告诉用户：规则在本体概览「管理 → 自动规则」里，能停、能静默、能改数字；通知里也能直接「静默 7 天」「不再提醒我」。
+- 改规则用 `update_rule { id, … }`（先 `list_rules` 查 id），停掉用 `pause_rule { id }`。
 
 ## 参考文件
 

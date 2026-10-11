@@ -233,6 +233,9 @@ test("本体构建助手的工具：save_benchmark_questions 写基准问题、r
   const strip = (x: string) => JSON.parse(x.replace(/^\s*\[step:[^\]]+\]\s*/, ""));
   const saved = strip(results[0]);
   assert.equal(saved.count, 3);
+  assert.equal(saved.removedDuplicates, 0);
+  assert.equal(saved.note, "保存了 3 道基准问题");
+  assert.ok(((await evals.getEvalSet(ctx, saved.setId)).data.cases as { origin?: string }[]).every((c) => c.origin === "generated"), "构建助手写的题记 generated");
   assert.deepEqual([saved.answerability.answerable, saved.answerability.total, saved.answerability.excluded], [1, 2, 1]);
   const checks = strip(results[1]);
   assert.equal(checks.card.type, "checklist");
@@ -272,4 +275,50 @@ test("答不了的原因写业务名称（类型标题 + 一句说明），不�
   // 纯函数：不给提示时退回名字
   const plain = answerability(def, { layer: "core", slug: "core" }, [cases[0]], {});
   assert.deepEqual(plain.cases[0].reasons[0].params, { question: "上周的访问从哪来", name: "session_daily" });
+});
+
+test("保存基准问题（P1 E5）：同键去重并报「去掉了几道重复的」；没写来源的按调用方记（构建助手 generated），同 id 的题保留原来源；评估集里改了题目或期望值记 user", async () => {
+  const saved = await bench.saveBenchmarkQuestions(ctx, "core", [q("上周花了多少钱", ["spend"]), q("上周花了多少钱？", ["spend"]), q("这个月订单数", ["orders"])], "zh", { origin: "generated" });
+  assert.equal(saved.count, 2);
+  assert.equal(saved.removedDuplicates, 1);
+  assert.deepEqual(saved.dropped, []);
+  const set = async () => (await evals.getEvalSet(ctx, saved.setId)).data.cases as { id: string; input: string; origin?: string; expectedOutput?: string }[];
+  let cases = await set();
+  assert.deepEqual(cases.map((c) => [c.input, c.origin]), [["上周花了多少钱", "generated"], ["这个月订单数", "generated"]]);
+  // 评估集界面按条改：题目变了 → user；只改标签不算
+  const [spend, orders] = cases;
+  await app.request(`/evals/sets/${saved.setId}/cases/${orders.id}`, "PATCH", { tags: ["常用"] });
+  await app.request(`/evals/sets/${saved.setId}/cases/${spend.id}`, "PATCH", { input: "上周各平台一共花了多少钱" });
+  cases = await set();
+  assert.equal(cases.find((c) => c.id === orders.id)!.origin, "generated");
+  assert.equal(cases.find((c) => c.id === spend.id)!.origin, "user");
+  await app.request(`/evals/sets/${saved.setId}/cases/${orders.id}`, "PATCH", { expectedOutput: "120 单" });
+  assert.equal((await set()).find((c) => c.id === orders.id)!.origin, "user");
+  // 构建助手整份重写：带回原 id 的题保留 user；和人写的题重复的生成题被去掉（人写的赢，哪怕写在后面）
+  const again = await bench.saveBenchmarkQuestions(
+    ctx,
+    "core",
+    [q("上周各平台一共花了多少钱。", ["spend"]), { id: spend.id, ...q("上周各平台一共花了多少钱", ["spend"]) }, { id: orders.id, ...q("这个月订单数", ["orders"]) }],
+    "zh",
+    { origin: "generated" },
+  );
+  assert.equal(again.count, 2);
+  assert.equal(again.removedDuplicates, 1);
+  cases = await set();
+  assert.deepEqual(cases.map((c) => [c.id, c.origin]), [[spend.id, "user"], [orders.id, "user"]]);
+});
+
+test("保存基准问题（P1 E5）：超过 30 道时按话题轮流挑 30 道，没进的题写进 dropped", async () => {
+  const many = [
+    ...Array.from({ length: 20 }, (_, i) => q(`第 ${i + 1} 周花了多少钱`, ["spend"])),
+    ...Array.from({ length: 10 }, (_, i) => q(`第 ${i + 1} 周的订单数`, ["orders"])),
+    ...Array.from({ length: 5 }, (_, i) => q(`第 ${i + 1} 周的 ROAS`, ["platform_roas"])),
+  ];
+  const saved = await bench.saveBenchmarkQuestions(ctx, "core", many, "zh", { origin: "generated" });
+  assert.equal(saved.count, 30);
+  assert.equal(saved.dropped.length, 5);
+  assert.ok(saved.dropped.every((x) => /花了多少钱/.test(x)), JSON.stringify(saved.dropped));
+  const cases = (await evals.getEvalSet(ctx, saved.setId)).data.cases as { ontologyRefs?: { metrics: string[] } }[];
+  const per = (m: string) => cases.filter((c) => c.ontologyRefs?.metrics.includes(m)).length;
+  assert.deepEqual([per("spend"), per("orders"), per("platform_roas")], [15, 10, 5]);
 });

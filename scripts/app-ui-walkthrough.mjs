@@ -477,7 +477,7 @@ try {
     await page.reload();
     const frame = ontoFrame();
     await frame.getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
-    await frame.getByRole("button", { name: "把「双 11」改名" }).click();
+    await frame.getByRole("button", { name: "把「双 11 大促」改名" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("预算看板 · 本体动作 · 改名", { exact: false }).waitFor({ timeout: 15000 });
     await page.waitForTimeout(400); // 等入场动画播完
@@ -488,9 +488,9 @@ try {
     await dialog.getByRole("button", { name: "拒绝" }).click();
     await frame.getByText("没执行：", { exact: false }).waitFor({ timeout: 10000 });
     if (!(await frame.getByText("rejected", { exact: false }).count())) throw new Error("拒绝时应用没拿到 rejected");
-    await frame.getByRole("button", { name: "把「双 11」改名" }).click();
+    await frame.getByRole("button", { name: "把「双 11 大促」改名" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "允许执行" }).click();
-    await frame.getByText("已执行：双 11 大促").waitFor({ timeout: 15000 });
+    await frame.getByText("已执行：双 11 大促 · 第二波", { exact: true }).waitFor({ timeout: 15000 });
     const audit = await api("GET", "/audit?limit=50");
     const row = (audit.body?.entries ?? []).find((e) => e.action === "ontology.action");
     if (!row || row.detail?.via !== `app:${ontoRef}`) throw new Error("审计里没有这次本体动作：" + JSON.stringify(audit.body).slice(0, 300));

@@ -68,7 +68,7 @@ const ONTO_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"
 <style>body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#fffdf9;color:#1f1d1a}main{padding:16px;display:flex;flex-direction:column;gap:8px}.muted{color:#7a7368;font-size:12px}
 button{font:inherit;padding:5px 12px;border-radius:8px;border:1px solid #d9d2c5;background:#2b2722;color:#fff;align-self:flex-start}</style></head>
 <body><main><h1 style="font-size:18px;margin:0">预算看板</h1><p id="total">正在读取本体…</p><p id="source" class="muted"></p>
-<button id="rename" disabled>把「双 11」改名</button><span id="note" class="muted"></span></main>
+<button id="rename" disabled>把「双 11 大促」改名</button><span id="note" class="muted"></span></main>
 <script type="module">
 import { createKumi } from "./kumi-sdk.js";
 const kumi = createKumi();

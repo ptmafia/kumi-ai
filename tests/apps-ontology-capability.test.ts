@@ -224,7 +224,7 @@ test("action：不带 confirmed 只返回确认卡（同一张动作确认卡）
   assert.equal((await getObject(owner, rt, d11._oid))!.name, "双 11 大促", "没确认不执行");
   const done: any = await call(owner, coreApp, "ontology.action", { ...args, params: { name: "双 11 大促（改过）" } }, { confirmed: true });
   assert.equal(done.ok, true);
-  assert.deepEqual(done.object, { _oid: d11._oid, title: "双 11 大促" });
+  assert.deepEqual(done.object, { _oid: d11._oid, title: "双 11 大促（改过）" }, "结果里是改完之后的名字（P1 走查：改名后应用显示的还是旧名字）");
   assert.equal((await getObject(owner, rt, d11._oid))!.name, "双 11 大促（改过）");
   const row = (await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.action" } })).map((r) => JSON.parse(r.detail)).pop();
   assert.equal(row.via, `app:${coreApp}`);

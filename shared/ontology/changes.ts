@@ -669,6 +669,8 @@ export type SegmentPreview = {
   name: string;
   title: string;
   op: "add" | "update" | "remove";
+  /** 圈的是哪个类型（确认卡上改了门槛时按新条件试算用） */
+  on?: string;
   sentence: TextMsg;
   count?: number;
   truncated?: boolean;

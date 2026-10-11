@@ -312,6 +312,12 @@ const metricParams = Type.Object({
     Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件' }),
   ),
   compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
+  having: Type.Optional(
+    Type.Object(
+      { op: Type.Union([Type.Literal(">"), Type.Literal(">="), Type.Literal("<"), Type.Literal("<=")]), value: Type.Number() },
+      { description: "只留下值满足条件的分组（「上个月买超过 1000 的会员」写 groupBy 会员 + { op: \">\", value: 1000 }），按值从高到低排；列名单用它，不要自己从 rows 里挑" },
+    ),
+  ),
 });
 
 // ---------------------------------------------------------------- describe_ontology
@@ -626,7 +632,9 @@ export const queryObjectsTool = query;
 
 // ---------------------------------------------------------------- 同一组读函数（P1 N8：Agent 工具与应用 kumi.ontology 共用）
 
-export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart" };
+export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; having?: { op: ">" | ">=" | "<" | "<="; value: number } };
+
+const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b };
 
 /**
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
@@ -643,6 +651,13 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     signal: o.signal,
     locale: "zh",
   });
+  // 列名单（谁超过 1000）：服务端按值筛、从高到低排，模型照着列（走查 11 严重 4：从 20 行里自己挑，漏了 M1014 ¥1,009）
+  const having = params.having && HAVING[params.having.op] && Number.isFinite(params.having.value) && params.groupBy?.length ? params.having : null;
+  if (having) {
+    const all = res.rows.length;
+    res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+    (res as MetricResult & { having?: unknown }).having = { op: having.op, value: having.value, matched: res.rows.length, of: all };
+  }
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
@@ -654,7 +669,12 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...rest,
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
-    answerNotes: metricAnswerNotes(res),
+    answerNotes: [
+      ...metricAnswerNotes(res),
+      ...(having
+        ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
+        : []),
+    ],
     ...(notes.length ? { notes } : {}),
     ...(warnings.length ? { warnings: warnings.map((w) => inLang(w.message, w.params)) } : {}),
     ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
@@ -805,7 +825,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +
-      '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。',
+      '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
+      "列「谁超过 X」这类名单：groupBy 按对象拆，再写 having（{ op: \">\", value: 1000 }），服务端筛好、从高到低排，照 rows 列全并用 show_card 表格带来源，不要自己从 rows 里挑。",
     parameters: metricParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {

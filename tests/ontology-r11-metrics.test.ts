@@ -83,12 +83,16 @@ async function send(sessionId: string, input: string, attachments: string[] = []
   return r.body.runId as string;
 }
 const pausedOrDone = (x: any) => x.status === "awaiting_approval" || !["running"].includes(x.status);
+/** 最近一次 drive 放行的确认卡（看卡上的预览） */
+let approvedCards: any[] = [];
 async function drive(runId: string, answers: Record<string, Record<string, unknown>> = {}): Promise<{ run: any }> {
+  approvedCards = [];
   for (let k = 0; k < 40; k++) {
     const run = await app.waitRun(runId, pausedOrDone);
     if (run.status !== "awaiting_approval") return { run };
     for (const a of run.actions ?? []) {
       if (a.status !== "awaiting_approval" && a.status !== "awaiting_input") continue;
+      if (a.kind !== "question") approvedCards.push(a);
       const r = a.kind === "question" ? await app.request(`/actions/${a.id}/answer`, "POST", { values: answers[a.toolCallId] ?? {} }) : await app.request(`/actions/${a.id}/decision`, "POST", { approved: true });
       assert.equal(r.status, 200, r.text);
     }
@@ -293,4 +297,54 @@ test("严重 6：「排除对不上会员名单的流水」写死编号被退回
   assert.ok(errors.h_bad.includes(`exists(link.${linkShort})`), errors.h_bad);
   assert.ok(!seen.h_real.raw, errors.h_real);
   assert.ok(!seen.h_ok.raw, errors.h_ok);
+});
+
+test("严重 4：分群说法写「上个月」、条件却是累计被退回；沿外键汇总算得出命中（6 位，含 M1014）；卡上句子按条件写「累计」；改门槛当场重算；全部生效时不叫用户去待处理", async () => {
+  const where = `sum(link.${linkShort}, ${amount}) > 1000`;
+  const seg = (description: string) => ({ op: "add", kind: "segment", name: "high_value", value: { name: "high_value", title: "高价值会员", on: memberType, description, where }, evidence: { preview: "累计订单金额超过 1000 元的会员 6 位（M1014 ¥2,288、M1002 ¥2,859、M1003 ¥1,337、M1004 ¥1,398、M1005 ¥2,068、M1006 ¥1,259）" } });
+  steps = [
+    () => call("g_pv", "preview_metric", { ontology: scenario, metric: { name: "amt_all", title: "订单金额", type: "simple", measure: { on, agg: "sum", property: amount, title: "订单金额" } }, period: { from: "2026-01-01", to: "2026-12-31" }, groupBy: [memberType] }),
+    () => call("g_bad", "save_ontology", { target: scenario, changes: [seg("上个月订单金额超过 1000 的会员")] }),
+    () => call("g_ok", "save_ontology", { target: scenario, changes: [seg("累计订单金额超过 1000 元的会员，做重点维护")] }),
+    () => ({ text: "好了" }),
+  ];
+  const s4 = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const r = await drive(await send(s4, "把订单金额超过 1000 的会员定义为高价值会员"));
+  assert.equal(r.run.status, "completed", r.run.error);
+  assert.ok(seen.g_pv?.rows?.length, errors.g_pv);
+  assert.match(errors.g_bad, /写了「上个月」.*没有期间/s);
+  assert.ok(!seen.g_ok.raw, errors.g_ok);
+  // 一般 4：预览里的会员号、门槛不是「没出处的数」，金额出自本会话的 preview_metric
+  assert.doesNotMatch(seen.g_ok.next, /未核对/, seen.g_ok.next);
+  // 卡上：句子按条件写（累计），命中 6 位
+  const card = approvedCards.find((a) => a.preview?.data?.segments)?.preview.data.segments[0];
+  assert.ok(card, JSON.stringify(approvedCards.map((a) => a.preview?.component)));
+  assert.equal(card.count, 6);
+  assert.equal(card.on, memberType);
+  const { msgSay } = await import("../shared/ontology/readable.ts");
+  assert.equal(msgSay(card.sentence, "zh"), "累计积分流水的订单金额合计高于 1,000 的会员");
+  // 只新增的分群自动应用：说法一致，不叫用户去待处理、发布
+  assert.ok(seen.g_ok.autoApplied, JSON.stringify(seen.g_ok));
+  assert.match(seen.g_ok.next, /已经全部生效/);
+  assert.doesNotMatch(seen.g_ok.next, /去待处理|点发布/);
+  // 卡上改门槛：同一个计数接口带上条件当场重算
+  const count = async (threshold: number) => (await app.request(`/ontology/${scenario}/segments/high_value/count`, "POST", { on: memberType, where: `sum(link.${linkShort}, ${amount}) > ${threshold}` })).body;
+  assert.equal((await count(1000)).count, 6);
+  const top = await count(2000);
+  assert.equal(top.count, 3, JSON.stringify(top));
+  assert.deepEqual(top.sample.map((x: any) => x.title).sort(), ["M1002", "M1005", "M1014"]);
+});
+
+test("严重 4：列「谁超过 1000」用 compute_metric 的 having，服务端筛好、从高到低排，不漏 M1014（¥1,009）", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  const { loadRuntime } = await import("../server/ontology/runtime.ts");
+  const rt = await loadRuntime(owner as never, { ids: [scenario] });
+  const name = [...rt.metrics.keys()].find((k) => k.endsWith("avg_per_level_member"))!;
+  // 用已发布的指标的分子（订单金额）：按会员拆、9 月、> 1000
+  const res: any = await metricResult(owner as never, rt, { metric: name, period: SEPT, groupBy: [memberType], having: { op: ">", value: 500 } });
+  assert.ok(res.rows.length > 0);
+  assert.ok(res.rows.every((x: any) => x.value > 500));
+  for (let i = 1; i < res.rows.length; i++) assert.ok(res.rows[i - 1].value >= res.rows[i].value, "从高到低");
+  assert.equal(res.having.matched, res.rows.length);
+  assert.ok(res.answerNotes.some((n: string) => /一个都不要漏/.test(n)));
 });

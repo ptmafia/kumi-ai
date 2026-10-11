@@ -33,6 +33,9 @@ type Helpers = {
 /** 约束页签每条约束最多列这么多个违反的实例 */
 export const VIOLATORS_SHOWN = 20;
 /** 选择器默认取这么多条 */
+/** 分群试算的条件（确认卡上改门槛、期间时）：不给 where 就按已发布的分群算 */
+const segmentTrySchema = z.object({ on: z.string().max(200).optional(), where: z.string().max(1000).optional(), window: z.enum(PERIOD_PRESETS as unknown as [string, ...string[]]).optional(), title: z.string().max(200).optional() });
+
 const PICKER_LIMIT = 200;
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -98,10 +101,27 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
-  // POST /ontology/:id/segments/:name/count：分群现在命中几个（类型抽屉、确认卡）；查看权限；按查看的人缓存 5 分钟
+  // POST /ontology/:id/segments/:name/count：分群现在命中几个（类型抽屉、确认卡）；查看权限；按查看的人缓存 5 分钟。
+  // body 带 { on, where, window? }：按还没保存的条件试算（确认卡上改了门槛、期间，当场重算命中人数，走查 11 严重 4），按草稿算、不缓存
   if (parts.length === 5 && parts[2] === "segments" && parts[4] === "count" && method === "POST") {
     const asset = await getOntology(ctx, parts[1], { need: "view" });
-    const r = await segmentMembersCached(ctx, asset.id, decodeURIComponent(parts[3]).slice(0, 120), { signal: AbortSignal.timeout(60_000) });
+    const name = decodeURIComponent(parts[3]).slice(0, 120);
+    const b = parse(segmentTrySchema, await h.json(req, 20_000).catch(() => ({})));
+    if (b.where) {
+      const { ontologyData } = await import("./defs.ts");
+      const { segmentMembers } = await import("./segments.ts");
+      const def = structuredClone(ontologyData(asset).draft);
+      const prev = (def.segments ?? []).find((g) => g.name === name);
+      const on = b.on ?? prev?.on;
+      if (!on) fail(400, "试算分群要写它圈的是哪个类型（on）");
+      const seg = { ...prev, name, title: b.title ?? prev?.title ?? name, on: on!, where: b.where, ...(b.window ? { window: b.window } : {}) };
+      def.segments = [...(def.segments ?? []).filter((g) => g.name !== name), seg as never];
+      const rt = await loadRuntime(ctx, { ids: [asset.id] }, { draft: true, drafts: { [asset.id]: def } });
+      const r = await segmentMembers(ctx, rt, name, { userId: ctx.userId, signal: AbortSignal.timeout(60_000) });
+      h.send(res, { segment: r.segment, count: r.count, truncated: r.truncated, sample: r.sample });
+      return true;
+    }
+    const r = await segmentMembersCached(ctx, asset.id, name, { signal: AbortSignal.timeout(60_000) });
     h.send(res, { segment: r.segment, count: r.count, truncated: r.truncated, sample: r.sample });
     return true;
   }

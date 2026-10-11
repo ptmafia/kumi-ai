@@ -38,6 +38,7 @@ import { writeBuildMeta } from "./builder-tools.ts";
 import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
 import { choiceMismatchText, choiceMismatches, periodRenameText } from "../../shared/ontology/build/choice-check.ts";
 import { hardcodedUnmatchedRefusal } from "./build/unmatched-filter.ts";
+import { segmentPeriodRefusal } from "./build/segment-period.ts";
 import { autoApply } from "./auto-apply.ts";
 import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
@@ -346,6 +347,9 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   // 「排除对不上的」不能把当前对不上的编号写死（真实模型走查 11 严重 6）：要写成「没有关联到 X」的筛选
   const hardcoded = await hardcodedUnmatchedRefusal(ctx, after, dimScope, ownPart.map((x) => x.c));
   if (hardcoded) return { ok: false, refusal: hardcoded };
+  // 分群的说法写了期间、条件却是全部时间（真实模型走查 11 严重 4）
+  const periodless = segmentPeriodRefusal(after, ownPart.map((x) => x.c));
+  if (periodless) return { ok: false, refusal: periodless };
 
   const consents = await consentCoverage(ctx.workspaceId);
   const autoApplyOn = !!data.published && data.settings?.autoApply !== false;

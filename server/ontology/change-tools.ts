@@ -148,7 +148,7 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
     const def = (i.op === "remove" ? plan.target.before : plan.target.after).segments?.find((x) => x.name === i.name);
     if (!def) continue;
     const core = plan.data.layer === "scenario" ? (rt?.core?.def ?? null) : null;
-    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
+    const base: SegmentPreview = { ...(i.arg !== undefined ? { arg: i.arg } : {}), name: def.name, title: def.title, op: i.op, on: def.on, sentence: toMsg(segmentPhrase(def, { def: i.op === "remove" ? plan.target.before : plan.target.after, core })) };
     const cat = { def: plan.target.after, core };
     const knobs = i.op === "add" ? segmentKnobsPhrase(def, cat).map((k) => ({ ...k, label: toMsg(k.label) })) : [];
     const edit = i.op === "add" ? { where: def.where, ...(knobs.length ? { knobs } : {}), ...(segmentUsesWindow(def.where) ? { window: def.window ?? SEGMENT_DEFAULT_WINDOW } : {}) } : {};
@@ -292,7 +292,10 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   const owner = all.filter((i) => i.classification === "owner");
   const next: string[] = [];
   if (extra.autoApplied) next.push(`只新增的 ${extra.autoApplied.count} 条已自动应用（v${extra.autoApplied.v}），Agent 马上能用。`);
-  if (extra.sole && (must.length || !d.split)) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
+  // 这批自己的条目全都自动应用了：已经生效，不用待处理也不用发布（走查 11 严重 4：先说「已自动生效（第 3 版）」又叫用户去待处理通过再发布）
+  const allApplied = !!extra.autoApplied && ownItems.length > 0 && ownItems.every((i) => i.autoApply);
+  if (allApplied) next.push(`这批已经全部生效（v${extra.autoApplied!.v}）：不用去「待处理」，也不用发布，不要叫用户去点通过或发布。`);
+  if (extra.sole && !allApplied && (must.length || !d.split)) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
   else if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：先问用户要不要请同事评审；要的话请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
   if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
   if (d.split) {
@@ -309,7 +312,7 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
-  next.push("用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。你不能发布：发布由用户在本体页点「发布」。");
+  next.push(`用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。${allApplied ? "" : "你不能发布：发布由用户在本体页点「发布」。"}`);
   return {
     saved: true,
     ontology: { id: d.ontologyId, name: d.ontologyName, layer: d.layer },

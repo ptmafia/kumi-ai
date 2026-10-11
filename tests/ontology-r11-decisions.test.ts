@@ -36,3 +36,11 @@ test("算不出来的选项不推荐、照样列出并写明原因：通过；�
   assert.deepEqual(decisionFormProblems(form("active_members", "暂时做不到：分子和分母在不同的业务对象上，两者之间没有关系")).filter((x) => /算不出来/.test(x.problem)), []);
   assert.deepEqual(decisionFormProblems(form("all_level_members", "9 月：普通 ¥515.38、银卡 ¥690.71、金卡 ¥505")), []);
 });
+
+test("一般 4：预览里的会员号（M1014）不当成要核对的数，金额照核", async () => {
+  const { shownNumbers } = await import("../shared/ontology/build/number-provenance.ts");
+  assert.deepEqual(
+    shownNumbers("9 月累计订单金额超过 1000 元的会员 6 位（M1014 ¥1,009、M1005 ¥2,068）；CNY1200").map((n) => n.text),
+    ["1000", "¥1,009", "¥2,068", "CNY1200"],
+  );
+});

@@ -86,6 +86,30 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
   return { change: { ...c, value: v }, filled };
 }
 
+// ── 按单个对象拆的维度（服务端兜底） ──
+
+/**
+ * 指标的度量所在类型，有多对一关系指向实体类型（合作 → 达人），而维度里没有这个实体本身：返回要补上的实体（只加类型，不展开属性）。
+ * 这样「哪个达人最贵」才答得了（真实模型走查 8：指标只有 influencer.platform 一个维度）。
+ */
+export function entityDimensions(def: OntologyDef, scope: NameScope, metric: MetricDef): { name: string; title: string }[] {
+  if (!metric || metric.type === "derived") return [];
+  const dims = new Set(metric.dimensions ?? []);
+  const measure = (def.measures ?? []).find((m) => m.name === (metric.measure ?? metric.numerator));
+  if (!measure) return [];
+  const base = findType(def, scope, measure.on);
+  if (!base) return [];
+  const out: { name: string; title: string }[] = [];
+  for (const l of [...(def.links ?? []), ...(scope.layer === "scenario" ? (scope.core?.links ?? []) : [])]) {
+    const other = l.from === base.name && l.cardinality === "many_to_one" ? l.to : l.to === base.name && l.cardinality === "one_to_many" ? l.from : null;
+    if (!other || other === base.name) continue;
+    const t = findType(def, scope, other) ?? scope.core?.types.find((x) => x.name === other);
+    if (!t || t.kind !== "entity" || dims.has(t.name) || out.some((x) => x.name === t.name)) continue;
+    out.push({ name: t.name, title: t.title || t.name });
+  }
+  return out;
+}
+
 // ── 形状 ──
 
 type Entity = { list: keyof OntologyDef; label: string; schema: z.ZodObject<z.ZodRawShape> };

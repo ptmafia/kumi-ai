@@ -97,6 +97,16 @@ export function reviewItemTitle(id: string, title: string): string {
 }
 
 /** 取消 / 恢复勾选一条提交（参数 skip） */
+/** 确认卡上取消 / 恢复自动加上的「按单个对象拆」维度（参数 noAutoDimensions，按提交的序号） */
+export function toggleAutoDimensions(args: Record<string, unknown>, arg: number): Record<string, unknown> {
+  const cur = Array.isArray(args.noAutoDimensions) ? (args.noAutoDimensions as number[]) : [];
+  const next = cur.includes(arg) ? cur.filter((x) => x !== arg) : [...cur, arg].sort((a, b) => a - b);
+  const out = { ...args };
+  if (next.length) out.noAutoDimensions = next;
+  else delete out.noAutoDimensions;
+  return out;
+}
+
 export function toggleSkip(args: Record<string, unknown>, arg: number): Record<string, unknown> {
   const cur = Array.isArray(args.skip) ? (args.skip as number[]) : [];
   const next = cur.includes(arg) ? cur.filter((x) => x !== arg) : [...cur, arg].sort((a, b) => a - b);

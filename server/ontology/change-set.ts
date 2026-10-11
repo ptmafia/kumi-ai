@@ -14,7 +14,7 @@ import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, 
 import { lintDef } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
 import type { ExprCheck } from "../../shared/ontology/validate.ts";
-import { completeChange, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText } from "../../shared/ontology/structure-check.ts";
+import { completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -28,14 +28,14 @@ import {
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { emptyDef, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
+import { emptyDef, type ChangeOp, type MetricDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { autoApply } from "./auto-apply.ts";
 import type { LoadedAsset } from "../assets/repo";
 
-export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[] };
+export type ChangeSetArgs = { target?: string; changes: unknown[]; summary?: string; skip?: number[]; noAutoDimensions?: number[] };
 
 type Side = { a: LoadedAsset; before: OntologyDef; after: OntologyDef; changes: ChangeOp[]; args: number[] };
 
@@ -182,7 +182,28 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
     }
   }
 
-  const after = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+  const first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
+  if (typeof first === "string") return { ok: false, refusal: first };
+  // 按单个对象拆的维度由服务端兜底：指标的度量所在类型多对一指向实体类型（合作 → 达人），维度里没有它就加上，
+  // 确认卡上写明，用户可以取消（参数 noAutoDimensions，按提交的序号）
+  const offDims = new Set(args.noAutoDimensions ?? []);
+  const autoDims = new Map<number, { name: string; title: string; off?: true }[]>();
+  const dimScope = { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished };
+  for (const x of ownPart) {
+    if (x.c.kind !== "metric" || x.c.op === "remove" || !x.c.value || typeof x.c.value !== "object" || "reuse" in (x.c.value as object)) continue;
+    const m = first.metrics.find((y) => "name" in y && y.name === x.c.name) as MetricDef | undefined;
+    const add = m ? entityDimensions(first, dimScope, m) : [];
+    if (!add.length) continue;
+    if (offDims.has(x.i)) {
+      autoDims.set(x.i, add.map((d) => ({ ...d, off: true as const })));
+      continue;
+    }
+    autoDims.set(x.i, add);
+    const v = x.c.value as { dimensions?: string[] };
+    x.c = { ...x.c, value: { ...v, dimensions: [...(Array.isArray(v.dimensions) ? v.dimensions : []), ...add.map((d) => d.name)] } };
+    filled.push(`指标「${x.c.name}」的维度加上了 ${add.map((d) => `「${d.name}」（按单个${d.title}拆）`).join("、")}`);
+  }
+  const after = autoDims.size ? applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name) : first;
   if (typeof after === "string") return { ok: false, refusal: after };
 
   // 本体也要给人看：这批带来的类型、属性、关系、指标、约束都要有业务说明
@@ -209,7 +230,8 @@ export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { loca
       const enriched: ChangeOp = src && src.id === c.id ? { ...c, ...(src.reason ? { reason: src.reason } : {}), ...(src.evidence ? { evidence: src.evidence } : {}) } : src ? { ...c, ...(src.reason ? { reason: src.reason } : {}), ...(src.evidence ? { evidence: src.evidence } : {}) } : c;
       const it = changeItem(enriched, { published: sd.published, before: side.before, after: side.after, layer: sd.layer, piiConsented: (t, p) => consents.covers(side.a.id, t, p), autoApplyOn: auto });
       const edit = i !== undefined && src ? editOf(src, i) : undefined;
-      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}) };
+      const dims = i !== undefined && c.kind === "metric" ? autoDims.get(i) : undefined;
+      return { ...it, ...(i !== undefined ? { arg: i } : {}), ...(edit && (src!.id === c.id || src!.kind === c.kind) ? { edit } : {}), ...(dims ? { autoDimensions: dims } : {}) };
     });
     return { changes, items };
   };

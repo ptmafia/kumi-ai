@@ -379,6 +379,8 @@ export type ChangeItem = {
   arg?: number;
   /** 确认卡：可以改的文字在参数里的位置（JSON Pointer） */
   edit?: { title?: string; description?: string };
+  /** 指标：服务端自动加上的「按单个对象拆」维度（off = 用户在确认卡上取消了，参数 noAutoDimensions） */
+  autoDimensions?: { name: string; title: string; off?: true }[];
 };
 
 /** 度量写成业务话：「合作」的「费用」求和（类型、属性取业务名） */

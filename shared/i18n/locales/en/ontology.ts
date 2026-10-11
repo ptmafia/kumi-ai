@@ -1849,6 +1849,8 @@ const dict: Record<string, string> = {
   "同步并保存平台数据还没开放，这个类型先按实时查询": "Syncing and storing platform data isn't available yet; this type is queried live for now",
   "同意保存": "Consent to store",
   "退回意见：{comment}": "Feedback: {comment}",
+  "已自动加上按「{name}」拆": "Also broken down by {name} (added automatically)",
+  "不自动加按「{name}」拆": "Not broken down by {name}",
   "新建场景「{name}」": "Create scenario “{name}”",
   "需要所有者同意存储": "Needs owner's consent to store",
   "需要所有者修改": "Owner must change this",

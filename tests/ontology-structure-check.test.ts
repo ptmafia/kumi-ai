@@ -197,3 +197,46 @@ test("去连接账号的做法给 Markdown 链接（会话里能点），不是�
     assert.doesNotMatch(text.replace(`(${url})`, ""), /#\/connections/, "地址只出现在 Markdown 链接里");
   }
 });
+
+// ── 按单个对象拆的维度由服务端兜底（合作 → 达人：指标自动带上「influencer」） ──
+
+test("entityDimensions：度量所在类型多对一指向实体类型，维度里没有这个实体本身就补上（只加类型，不展开属性）", async () => {
+  const { entityDimensions } = await import("../shared/ontology/structure-check.ts");
+  const def = with_(kolDef(), {
+    measures: [{ name: "cost_sum", on: "collaboration", agg: "sum", property: "cost", title: "合作费用" }] as never,
+  });
+  const m = { name: "cpe", type: "simple", measure: "cost_sum", dimensions: ["influencer.platform"] } as never;
+  assert.deepEqual(entityDimensions(def, core, m), [{ name: "influencer", title: "达人" }]);
+  assert.deepEqual(entityDimensions(def, core, { ...(m as object), dimensions: ["influencer"] } as never), [], "已经有了不再加");
+  // 度量在「一」的那边（达人）：没有多对一指向别的实体，不加
+  const d2 = with_(def, { measures: [{ name: "fans", on: "influencer", agg: "count", title: "达人数" }] as never });
+  assert.deepEqual(entityDimensions(d2, core, { name: "n", type: "simple", measure: "fans", dimensions: [] } as never), []);
+});
+
+test("save_ontology：指标自动带上按「达人」拆，确认卡条目上写明；取消（noAutoDimensions）就不加", async () => {
+  const d0 = ontologyData(await getOntology(owner, "core"));
+  await saveDraft(owner, "core", { definition: { ...kolDef(), build: d0.draft.build } as never, expectedDraftHash: d0.draftHash });
+  const args = {
+    changes: [
+      { op: "add", kind: "measure", name: "cost_sum", value: { name: "cost_sum", on: "collaboration", agg: "sum", property: "cost", title: "合作费用" } },
+      { op: "add", kind: "metric", name: "cost_total", value: { name: "cost_total", title: "合作费用", description: "合作费用加起来", type: "simple", measure: "cost_sum", dimensions: ["influencer.platform"], grains: ["month"], timezone: "Asia/Shanghai", perspective: "ours", format: "number" } },
+    ],
+  };
+  const p = await planChangeSet(owner, args);
+  assert.equal(p.ok, true, (p as { refusal?: string }).refusal);
+  if (!p.ok) return;
+  const metric = p.target.after.metrics.find((x) => "name" in x && x.name === "cost_total") as { dimensions: string[] };
+  assert.deepEqual(metric.dimensions, ["influencer.platform", "influencer"]);
+  const item = p.data.groups.flatMap((g) => g.items).find((i) => i.kind === "metric")!;
+  assert.deepEqual(item.autoDimensions, [{ name: "influencer", title: "达人" }]);
+  const off = await planChangeSet(owner, { ...args, noAutoDimensions: [1] });
+  assert.equal(off.ok, true);
+  if (!off.ok) return;
+  assert.deepEqual((off.target.after.metrics.find((x) => "name" in x && x.name === "cost_total") as { dimensions: string[] }).dimensions, ["influencer.platform"]);
+  const offItem = off.data.groups.flatMap((g) => g.items).find((i) => i.kind === "metric")!;
+  assert.deepEqual(offItem.autoDimensions, [{ name: "influencer", title: "达人", off: true }], "取消后卡上仍能看到并恢复");
+  // 保存后写进草稿的也带上
+  await saveChangeSet(owner, args, { by: owner.userId, via: "assistant" });
+  const saved = ontologyData(await getOntology(owner, "core")).draft.metrics.find((x) => "name" in x && x.name === "cost_total") as { dimensions: string[] };
+  assert.deepEqual(saved.dimensions, ["influencer.platform", "influencer"]);
+});

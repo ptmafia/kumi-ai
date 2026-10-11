@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
 import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
-import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowValue, sectionTitle, skippedOf, toggleSkip } from "./ontologyChangesModel";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowValue, sectionTitle, skippedOf, toggleAutoDimensions, toggleSkip } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
@@ -116,6 +116,22 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
           ))}
           {actions?.(i)}
         </div>
+        {i.autoDimensions?.length ? (() => {
+          // 取消与否以确认卡上的参数为准（点了之后马上反映，不用等服务端重算）
+          const offNow = args && i.arg !== undefined ? (Array.isArray(args.noAutoDimensions) ? (args.noAutoDimensions as number[]).includes(i.arg) : false) : i.autoDimensions.some((d) => d.off);
+          return (
+          <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption text-ink-2">
+            <span className="break-words">
+              {i.autoDimensions.map((d) => (offNow ? t("不自动加按「{name}」拆", { name: d.title }) : t("已自动加上按「{name}」拆", { name: d.title }))).join(t("；"))}
+            </span>
+            {onArgs && args && i.arg !== undefined && !skipped && (
+              <button type="button" className="text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => onArgs(toggleAutoDimensions(args, i.arg!))}>
+                {offNow ? t("恢复") : t("取消")}
+              </button>
+            )}
+          </p>
+          );
+        })() : null}
         {i.review?.verdict === "reject" && i.review.comment && <p className="m-0 text-caption break-words whitespace-pre-wrap text-err-fg">{t("退回意见：{comment}", { comment: i.review.comment })}</p>}
         {editing && !skipped && (i.edit?.title || i.edit?.description) && (
           <div className="flex min-w-0 flex-col gap-1.5">

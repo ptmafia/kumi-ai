@@ -7,6 +7,7 @@ import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { ONTOLOGY_DATA_EVENT } from "./importModel";
 import { SectionHead } from "./parts";
 import { NextButton } from "./ProblemNote";
+import { dataOriginLine } from "./contentModel";
 import { ACCESS_STATUS, accessHeadline, loadDataAccess, type DataAccessItem } from "./templateModel";
 
 /** 数据接入清单（主行动区与「数据接入」一节共用一份）：窗口回到前台、上传导入完成后重新读；读不到时是空清单 */
@@ -38,13 +39,26 @@ export function useDataAccess(enabled: boolean, refreshKey?: unknown): DataAcces
 /**
  * 概览「数据接入」（计划 §F.2）：要回答基准问题还缺什么，按「接上后能多回答几道题」排序；每项一个一步就能完成的按钮——
  * 用集成构建助手接入 / 补动作（带预填）、去连接、去填写、再套一次模板（平台已接通、还没放进本体）、上传文件（团队维护的类型还没有数据）。
- * 标题在窄屏占一整行，状态与按钮换到下一行（不和标题挤在一起）。全都接通时不显示。
+ * 标题在窄屏占一整行，状态与按钮换到下一行（不和标题挤在一起）。
+ * 只列这套本体用到的平台（服务端按定义筛）；没有平台来源、数据全是上传的（从零搭建）时写「这套本体的数据来自你上传的文件」，
+ * 再给一个上传入口（走查 8：从零搭建的本体也列 Meta、Google Ads）。有平台、全都接通时不显示。
  */
 export function DataAccessSection({ items, def, onTemplate, onUpload }: { items: DataAccessItem[] | null; def: OntologyDef; onTemplate: () => void; onUpload?: (type: string) => void }) {
-  if (!items?.length) return null;
+  const origin = dataOriginLine(def);
+  const firstNative = def.types.find((x) => x.origin === "native" && !x.retired);
+  if (!items) return null;
+  if (!items.length && !origin) return null;
+  const upload =
+    origin && onUpload && firstNative ? (
+      <Button size="sm" variant="secondary" onClick={() => onUpload(firstNative.name)} data-ontology-next="upload" data-ontology-upload-any>
+        <Upload />
+        {t("上传文件导入")}
+      </Button>
+    ) : undefined;
   return (
     <section aria-labelledby="ontology-data-access" data-ontology-data-access className="flex flex-col gap-3">
-      <SectionHead title={t("数据接入")} description={t("要回答这些问题还缺什么。按接上后能多回答的问题排序，每项点一下就能开始。")} />
+      <SectionHead title={t("数据接入")} description={items.length ? t("要回答这些问题还缺什么。按接上后能多回答的问题排序，每项点一下就能开始。") : origin!} actions={items.length ? undefined : upload} />
+      {items.length > 0 && (
       <ul id="ontology-data-access" className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
         {items.map((x) => (
           <li key={x.key} data-ontology-access={x.key} className="flex flex-col gap-2 border-b border-divider px-4 py-3 last:border-b-0">
@@ -74,6 +88,7 @@ export function DataAccessSection({ items, def, onTemplate, onUpload }: { items:
           </li>
         ))}
       </ul>
+      )}
     </section>
   );
 }

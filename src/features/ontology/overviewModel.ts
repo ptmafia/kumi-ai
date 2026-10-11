@@ -63,3 +63,15 @@ export function readinessLine(o: { status: StatusKey; v: number; agents: number;
   const more = o.status === "dirty" && o.after && o.after.a !== o.now.a;
   return head + (more ? t("{total} 道基准问题里，现在能回答 {a} 道，发布后能回答 {b} 道。", { ...o.now, b: o.after!.a }) : t("{total} 道基准问题里，现在能回答 {a} 道。", o.now));
 }
+
+/**
+ * 能回答几道，和「数据接入」「还缺…：接上后还能多回答 n 道」用同一个口径：定义上能答、但还要先接数据 / 上传文件的题，
+ * 不算现在能回答（走查 8：概览同时写「15 道能回答」和「还缺「合作」：接上后还能多回答 11 道」）。
+ * answerable 是定义上能回答的题；读不到时不改。
+ */
+export function withData(count: { a: number; total: number } | null, answerable: string[] | undefined, items: DataAccessItem[] | null | undefined): { a: number; total: number } | null {
+  if (!count || !answerable) return count;
+  const waiting = new Set((items ?? []).flatMap((x) => x.questions));
+  const n = answerable.filter((q) => waiting.has(q)).length;
+  return { ...count, a: Math.max(0, count.a - n) };
+}

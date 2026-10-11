@@ -78,7 +78,11 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const build = ontologyData(a).draft?.build;
   if (layer === "core") {
     const rec = storedReconcileOf(build);
-    if (!rec) items.push({ id: "reconcile", text: tr(ITEM_RECONCILE_NONE), detail: back(9), severity: "medium" });
+    // 没有平台来源（从零搭建、全是上传的数据）时没有可对的，不提醒（走查 8）
+    const hasPlatform = (ontologyData(a).draft?.types ?? []).some((x) => (x.sources ?? []).some((s) => s.pack));
+    if (!rec) {
+      if (hasPlatform) items.push({ id: "reconcile", text: tr(ITEM_RECONCILE_NONE), detail: back(9), severity: "medium" });
+    }
     else {
       const out = reconcileOutOfTolerance(rec);
       const stale = rec.draftHash !== ontologyData(a).draftHash;

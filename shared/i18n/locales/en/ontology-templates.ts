@@ -206,7 +206,6 @@ const dict: Record<string, string> = {
   "把 {platform} 放进本体后可以回答": "Add {platform} to the ontology to answer",
   "发布 {platform} 的集成后可以回答": "Publish the {platform} integration to answer",
   "给 {platform} 的集成补上动作后可以回答": "Add actions to the {platform} integration to answer",
-  "接入 {platform} 后可以回答": "Connect {platform} to answer",
-  "接着搭建本体：共享核心已经按营销起步模板起好草稿。帮我定口径、把广告活动归到营销活动、检查基准问题，然后告诉我能不能发布。": "Keep building the ontology: the shared core has a draft from the marketing starter template. Help me settle the definitions, group campaigns into marketing initiatives, review the benchmark questions, then tell me whether it's ready to publish.",
+  "接入 {platform} 后可以回答": "Connect {platform} to answer"
 };
 export default dict;

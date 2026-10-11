@@ -126,6 +126,3 @@ export function accessHeadline(x: DataAccessItem): string {
       return t("接入 {platform} 后可以回答", { platform: x.label });
   }
 }
-
-/** 本体构建助手接着搭的预填 */
-export const continuePrefill = () => t("接着搭建本体：共享核心已经按营销起步模板起好草稿。帮我定口径、把广告活动归到营销活动、检查基准问题，然后告诉我能不能发布。");

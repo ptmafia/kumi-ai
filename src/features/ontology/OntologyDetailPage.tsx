@@ -25,6 +25,7 @@ import { notifyDataChanged } from "./importModel";
 import { detailStatus, diffMarks, draftChanges, publishBlockedReason } from "./model";
 import { fullTypeName } from "./objectsModel";
 import { LoadFailed, StatusLine } from "./parts";
+import { dataModeOf } from "./contentModel";
 import { OntologySettingsDrawer } from "./OntologySettingsDrawer";
 import { PublishDialog } from "./PublishDialog";
 import { TemplateDialog } from "./TemplateDialog";
@@ -191,6 +192,7 @@ export function OntologyDetailPage({
                 {t("本体总览")}
               </Button>
               <StatusLine
+                mode={dataModeOf(detail.data.draft, core)}
                 v={detail.data.v}
                 dirty={status.dirty}
                 empty={status.empty}

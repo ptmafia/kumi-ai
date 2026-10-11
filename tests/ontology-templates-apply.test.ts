@@ -171,3 +171,21 @@ test("数据接入：之后用构建助手只放进了 Shopify 的映射包—�
     assert.ok(!it || !it.questions.includes("上个月净销售额是多少？"), `${p}：${JSON.stringify(it?.questions)}`);
   }
 });
+
+test("从零搭建的本体（只有团队维护的类型）：数据接入不列 Meta、Google Ads 这些没用到的平台，即使工作空间里接了 Meta（走查 8）", async () => {
+  const { ctx: c4 } = await seedWorkspace({ workspaceId: "ws_onto_tpl_scratch", userId: "u_tpl_scratch", name: "Scratch" });
+  await addFakeIntegrations(c4, fake, ["meta"]);
+  const { mergeFragment } = await import("../shared/ontology/merge.ts");
+  const { saveDraft } = await import("../server/ontology/defs.ts");
+  const { emptyDef } = await import("../shared/ontology/types.ts");
+  const core = await getOntology(c4, "core", { need: "edit" });
+  const draft = (core.data as any).draft ?? emptyDef();
+  const influencer = { name: "influencer", title: "达人", kind: "entity", origin: "native", primaryKey: ["_auto"], titleProperty: "name", properties: [{ name: "name", title: "达人名", type: "text" }], storage: "native" };
+  await saveDraft(c4, "core", { changes: mergeFragment(draft, { ...emptyDef(), types: [influencer] } as any), expectedDraftHash: (core.data as any).draftHash });
+  const d = await dataAccess(c4, "zh");
+  assert.deepEqual(d.items.filter((x) => x.kind === "platform").map((x) => x.key), []);
+  // 没有平台来源：检查卡里不提醒「还没和平台对账」（没有可对的）
+  const { ontologyChecks } = await import("../server/ontology/checks.ts");
+  const chk = await ontologyChecks(c4, "core");
+  assert.equal(chk.items.find((x) => x.id === "reconcile"), undefined);
+});

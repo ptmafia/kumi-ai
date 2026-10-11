@@ -1045,7 +1045,6 @@ const dict: Record<string, string> = {
   "severity::会拦下": "Blocks saving",
   "severity::只提醒": "Warns only",
   "column-type::编号": "ID",
-  "有些情况下会先请你确认：": "Asks you first when:",
   "先确认的条件": "Confirm-first condition",
   "保存数据时要满足的规定。": "Rules data must meet when it's saved.",
   "表达式": "Expression",

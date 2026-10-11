@@ -242,7 +242,9 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
           "{period}{pii}发布后（发布由用户在本体页点）get_ontology 的 pendingImports 会给出导入参数：用原来的文件 preview_import → import_objects，不用让用户重新上传。",
         {
           target: data.layer === "scenario" ? `（target: "${a.id}"）` : "",
-          period: g.period
+          period: g.period?.dated
+            ? zh("「{columns}」是某一个周期的数，每行的日期是「{date}」：这一列是哪个周期的数（「{date}」所在的那一{grain}，还是上传时的那一{grain}）要先用选择题问用户（题上写 \"x-kumi-kind\": \"structure\"，不要求数字），不要直接改名去掉「本周」；问完把周期写进标题或说明。", { columns: g.period.columns.join("」「"), date: g.period.dated, grain: g.period.grain === "week" ? "周" : g.period.grain === "month" ? "月" : "天" })
+            : g.period
             ? zh("「{columns}」是某一个周期的数，表里没有日期：不要直接长成长期存在的东西（下次上传会覆盖）。先用选择题问用户要不要加一个「{grain}」日期（每次上传填这个周期第一天），要的话请用户在表里加上这一列再上传、重新长出。", { columns: g.period.columns.join("」「"), grain: g.period.grain === "week" ? "周" : g.period.grain === "month" ? "月" : "日" })
             : "",
           pii: g.properties.some((x) => x.pii) ? "这个类型有个人信息：保存后要工作空间所有者在本体页「待处理」里同意保存，才能发布。" : "",

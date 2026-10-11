@@ -32,7 +32,8 @@ import { emptyDef, type ChangeOp, type MetricDef, type OntologyDef } from "../..
 import { getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
-import { sessionExcludeChoices } from "./build/session-build.ts";
+import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
+import { choiceMismatchText, choiceMismatches, periodRenameText } from "../../shared/ontology/build/choice-check.ts";
 import { autoApply } from "./auto-apply.ts";
 import type { LoadedAsset } from "../assets/repo";
 
@@ -133,6 +134,18 @@ async function exclusionRefusal(ctx: Context, sessionId: string, draft: Ontology
     `{ "op": "update", "kind": "measure", "name": "collab_cost", "value": { …原来的定义, "filter": "!(display_name in ['路人甲', '小白测试号'])" } }（filter 用这个度量所在类型的属性；现有度量：${measures}）。`,
     "提交前先用 preview_metric 对比包含 / 不包含时的数字（同一期间各算一次），把对比写进这条的 evidence.preview（例如「9 月含测试单 ¥41,000 → 不含 ¥40,500」），再向用户描述效果。",
   ].join("\n");
+}
+
+/** 这批动到的指标（直接改的，和用到这批改过的度量的）里，和用户在口径题里选的对不上的：退回说明；对得上返回 null */
+async function choiceRefusal(ctx: Context, sessionId: string, after: OntologyDef, changes: ChangeOp[]): Promise<string | null> {
+  const measures = new Set(changes.filter((c) => c.kind === "measure").map((c) => c.name));
+  const names = new Set(changes.filter((c) => c.kind === "metric" && c.op !== "remove").map((c) => c.name));
+  for (const m of after.metrics) if (!("reuse" in m) && [m.measure, m.numerator, m.denominator].some((n) => n && measures.has(n))) names.add(m.name);
+  if (!names.size) return null;
+  const choices = await sessionMetricChoices(ctx, sessionId);
+  if (!choices.length) return null;
+  const bad = choiceMismatches(choices, after, [...names]);
+  return bad.length ? choiceMismatchText(bad) : null;
 }
 
 /** 同一个退回连续出现几次，就告诉模型这是系统问题、停下来（真实模型走查 10 阻断 1：同样的两条退回交替出现 147 次） */
@@ -281,7 +294,13 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   if (o.sessionId) {
     const exclusion = await exclusionRefusal(ctx, o.sessionId, draft, submitted.map((x) => x.c));
     if (exclusion) return { ok: false, refusal: exclusion };
+    // 用户在口径题里选的项要和这批的指标定义对得上（真实模型走查 10 严重 3）
+    const mismatch = await choiceRefusal(ctx, o.sessionId, after, ownPart.map((x) => x.c));
+    if (mismatch) return { ok: false, refusal: mismatch };
   }
+  // 「本周新增关注」这类列不能静默改名去掉周期（真实模型走查 10）
+  const renamed = periodRenameText(proposedTypesOf(draft.build), ownPart.map((x) => x.c));
+  if (renamed) return { ok: false, refusal: renamed };
 
   const consents = await consentCoverage(ctx.workspaceId);
   const autoApplyOn = !!data.published && data.settings?.autoApply !== false;

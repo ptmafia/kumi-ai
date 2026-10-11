@@ -49,6 +49,16 @@ export function withProposals(build: unknown, changes: ChangeOp[], meta: Omit<Pr
   return { ...base, proposed: next };
 }
 
+/**
+ * 这次保存在「草稿 vs 已发布」差异里动到的条目（新出现的、内容哈希变了的），按差异条目本身算（不是提交的那条 update）：
+ * 待处理与发布门槛按「草稿 vs 已发布」的差异算哈希，提议记录要和它对得上（真实模型走查 8：补时区提交的是 update，
+ * 差异里还是 add，哈希对不上，条目从待处理消失、绕过评审发布）。
+ */
+export function touchedOpenChanges(published: OntologyDef | null, before: OntologyDef, after: OntologyDef): ChangeOp[] {
+  const old = new Map(diffDefs(published, before).map((c) => [c.id, changeHash(c)]));
+  return diffDefs(published, after).filter((c) => old.get(c.id) !== changeHash(c));
+}
+
 /** 草稿 reviewed 里去掉已经不在差异里的旧结论 */
 export function pruneReviewed(reviewed: OntologyDef["reviewed"], open: Set<string>): OntologyDef["reviewed"] {
   if (!reviewed) return reviewed;

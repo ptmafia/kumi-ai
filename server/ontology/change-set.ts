@@ -19,6 +19,7 @@ import {
   missingDescriptions,
   missingDescriptionsText,
   settingChangeWithBefore,
+  touchedOpenChanges,
   withProposals,
   type ChangeItem,
   type OntologyChangesData,
@@ -241,20 +242,22 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   if (!plan.ok) throw new Error(plan.refusal);
   const { target, core } = plan;
   const submitted = (idx: number[]) => idx.map((i) => normalizeChange(changeOpSchema.parse(args.changes[i]) as ChangeOp));
-  const record = async (id: string, changes: ChangeOp[]) => {
+  // 记下 Agent 提出的：按保存后「草稿 vs 已发布」差异里这次动到的条目记哈希（和待处理、发布门槛同一个口径）；
+  // 动到的条目旧的评审结论哈希对不上，自然作废，回到待处理
+  const record = async (id: string, before: OntologyDef, changes: ChangeOp[]) => {
     if (!changes.length) return;
     await writeBuildMeta(user, id, (d) => {
       const pub = ontologyData(id === target.a.id ? target.a : core!.a).published;
       const open = new Set(diffDefs(pub, d).map((c) => c.id));
-      return { build: withProposals(d.build, changes, { ...meta, at: Date.now() }, open) as OntologyDef["build"] };
+      return { build: withProposals(d.build, touchedOpenChanges(pub, before, d), { ...meta, at: Date.now() }, open) as OntologyDef["build"] };
     });
   };
   // 场景（或核心）自己的部分 + 设置
   const saved = await saveDraft(user, target.a.id, { changes: submitted([...target.args, ...target.settingArgs]) });
-  await record(target.a.id, saved.changes);
+  await record(target.a.id, target.before, saved.changes);
   if (core) {
     const c = await saveDraft(user, core.a.id, { changes: submitted(core.args) });
-    await record(core.a.id, c.changes);
+    await record(core.a.id, core.before, c.changes);
   }
   await audit(user, "ontology.changes.save", target.a.id, { name: target.a.name, changes: saved.changes.length + target.settings.length, core: core?.changes.length ?? 0, via: meta.via });
 

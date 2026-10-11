@@ -33,6 +33,7 @@ import { recordOf } from "./target.ts";
 import { dateInZone, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
 import { resolvePeriod } from "../../shared/ontology/time.ts";
 import { resolveName, scopedName } from "../../shared/ontology/names.ts";
+import { segmentCondition } from "../../shared/ontology/readable.ts";
 import { isMetricReuse, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import {
@@ -47,7 +48,6 @@ import {
   RULE_NOTIFY_LIST_MAX,
   RULE_NOTIFY_MERGE_MS,
   RULE_RUNS_KEEP,
-  ruleSentence,
   type RuleCheck,
   type RuleDraft,
   type RuleFired,
@@ -289,13 +289,12 @@ function adHocSegment(rt: OntologyRuntime, ontologyId: string, where: string, ty
   return { def: { name, title: rt.types.get(onName)!.title, on: onName, where }, name, ontologyId, v: unit!.v, scope: unit!.layer === "core" ? "core" : unit!.slug, on: onName, metrics, links };
 }
 
-/** 标题：用户写的，或句子（N7 实现 ruleSentence 前退回到分群 / 指标 / 类型的标题） */
+/** 标题：用户写的；不写时用条件那一小句（「ROAS（平台口径）连续 3 天低于 1.5」），认不出退回到分群 / 指标 / 类型的标题 */
 function defaultTitle(when: RuleWhen, rt: OntologyRuntime, ontologyId: string): string {
-  try {
+  if ("where" in when) {
     const unit = rt.core?.id === ontologyId ? rt.core : rt.scenarios.find((s) => s.id === ontologyId);
-    if (unit) return ruleSentence({ when, then: [] }, { def: unit.def, core: rt.core?.def ?? null }, "zh").slice(0, 200);
-  } catch {
-    // N7 之前没有句子函数
+    const cond = unit ? segmentCondition({ on: when.type, where: when.where }, { def: unit.def, core: rt.core?.def ?? null }, "zh") : null;
+    if (cond) return cond.slice(0, 200);
   }
   if ("segment" in when) return rt.segments?.get(when.segment)?.def.title ?? when.segment;
   if ("metric" in when) return rt.metrics.get(when.metric.name)?.def.title ?? when.metric.name;

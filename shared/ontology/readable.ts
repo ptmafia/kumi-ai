@@ -947,3 +947,23 @@ export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName
   }
   return out;
 }
+
+// ── 自动规则（P1 N7）用到的分群小句：条件本身（不带类型）、整体指标的比较、数字格式 ──
+
+/** 分群条件那一段（「ROAS（平台口径）连续 3 天低于 1.5」）；认不出返回 null。lang 不给时用当前语言 */
+export function segmentCondition(seg: Pick<SegmentDef, "on" | "where" | "window">, cat: ReadableCatalog, lang?: Locale): string | null {
+  const run = () => {
+    const parsed = tryParseExpr(seg.where);
+    return "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
+  };
+  return lang ? inLocale(lang, run) : run();
+}
+
+/** 指标和一个数比较（「今天花费高于 1,000」）；period 是预设名或已经写好的期间文字 */
+export function metricCondition(o: { metric: string; period: string; op: string; value: number }, lang?: Locale): string {
+  const run = () => say(P(METRIC_CMP[o.op] ?? METRIC_CMP[">"], { period: PERIOD_LABEL[o.period] ? periodText(o.period) : o.period, metric: o.metric, value: fmtNum(o.value) }));
+  return lang ? inLocale(lang, run) : run();
+}
+
+/** 句子里的数字（按语言加千分位） */
+export const readableNumber = (n: number, lang?: Locale): string => (lang ? inLocale(lang, () => fmtNum(n)) : fmtNum(n));

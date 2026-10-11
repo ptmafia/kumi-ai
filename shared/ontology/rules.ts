@@ -3,10 +3,11 @@
  * 「当……时（when），做……（then）」；按 check 定时检查（默认每天 9:00，本体时区）。
  * P1-0 只放类型与常量；ruleSentence 由 N7 实现（N5 先用）。
  */
-import type { Locale } from "../i18n/index.ts";
+import { msg, type Locale } from "../i18n/index.ts";
 import type { BuildNote } from "./build/profile.ts";
 import type { Period } from "./time.ts";
-import type { OntologyDef } from "./types.ts";
+import { isMetricReuse, type OntologyDef } from "./types.ts";
+import { inLocale, metricCondition, metricDefOf, readableNumber, say, segmentCondition, segmentKnobs, setSegmentNumber } from "./readable.ts";
 
 export type RuleOp = ">" | ">=" | "<" | "<=";
 export type RuleWhen =
@@ -75,10 +76,164 @@ export const RULE_ENV_DEFAULTS = { agentRunsPerDay: 20, checksPerDay: 200 } as c
 /** 句子函数要用的定义（本体自己的定义 + 场景时的核心定义）；N1 把句子函数挪到 shared/ontology/readable.ts 后可以换成那边的目录类型 */
 export type ReadableCatalog = { def: OntologyDef; core: OntologyDef | null };
 
-/** 规则的一句话：「当『ROAS（平台口径）』连续 3 天低于 1.5 时，通知活动负责人」。N7 实现。 */
-export function ruleSentence(_r: RuleDraft, _rt: ReadableCatalog, _locale: Locale): string {
-  throw new Error("ruleSentence is not implemented yet (ontology P1 task N7)");
+/** 句子里的人名、Agent 名（定义里没有，调用方给；不给时用「我」「成员」「Agent」） */
+export type RuleNames = { creator?: string; user?: (id: string) => string | undefined; agent?: (id: string) => string | undefined };
+
+const RS = {
+  daily: msg("rule::每天 {time} 检查：{when}，{then}。"),
+  hourly: msg("rule::每小时检查：{when}，{then}。"),
+  dailyOnly: msg("rule::每天 {time} 检查：{when}。"),
+  hourlyOnly: msg("rule::每小时检查：{when}。"),
+  segEnter: msg("rule::当{type}进入「{segment}」时"),
+  segLeave: msg("rule::当{type}离开「{segment}」时"),
+  whereCond: msg("rule::当出现{cond}的{type}时"),
+  whereAny: msg("rule::当出现符合条件的{type}时"),
+  metricAll: msg("rule::当{cond}时"),
+  metricOf: msg("rule::当出现{cond}的{type}时"),
+  onlySegment: msg("rule::（只看「{segment}」）"),
+  gap: msg("rule::当本体出现新的待处理时"),
+  gapMin: msg("rule::当本体攒够 {n} 条新的待处理时"),
+  notify: msg("rule::通知{who}"),
+  owner: msg("rule::负责人"),
+  ontologyOwner: msg("rule::本体负责人"),
+  me: msg("rule::我"),
+  member: msg("rule::成员"),
+  agent: msg("rule::请「{agent}」分析：{ask}"),
+  agentPlain: msg("rule::请「{agent}」分析"),
+  agentLimit: msg("rule::（每天最多 {n} 次）"),
+  agentFallback: msg("rule::Agent"),
+  prepare: msg("rule::准备好「{action}」等你确认"),
+  auto: msg("rule::自动执行「{action}」"),
+  autoLimit: msg("rule::（每次最多 {run} 个，每天最多 {day} 次）"),
+  and: msg("rule::，并"),
+  sep: msg("rule::，"),
+  whoSep: msg("rule::、"),
+};
+
+/** 本体里的名字：全名（场景的「slug.name」）或本地名都认 */
+const byName = <T extends { name: string }>(list: T[] | undefined, n: string): T | undefined => list?.find((x) => x.name === n) ?? list?.find((x) => n.endsWith(`.${x.name}`));
+const typeTitle = (cat: ReadableCatalog, n: string) => (byName(cat.def.types, n) ?? byName(cat.core?.types, n))?.title || n;
+const lowerFirst = (s: string, l: Locale) => (l === "en" ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const sayIn = (source: string, params: Record<string, string | number> = {}) => say({ source, params });
+
+function whenText(w: RuleWhen, cat: ReadableCatalog, l: Locale): string {
+  if ("segment" in w) {
+    const seg = byName(cat.def.segments, w.segment) ?? byName(cat.core?.segments, w.segment);
+    return sayIn(w.on === "leave" ? RS.segLeave : RS.segEnter, { type: lowerFirst(seg ? typeTitle(cat, seg.on) : "", l), segment: seg?.title || w.segment });
+  }
+  if ("where" in w) {
+    const type = lowerFirst(typeTitle(cat, w.type), l);
+    const cond = segmentCondition({ on: byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type, where: w.where }, cat);
+    return cond ? sayIn(RS.whereCond, { cond, type }) : sayIn(RS.whereAny, { type });
+  }
+  if ("metric" in w) {
+    const m = w.metric;
+    const local = m.name.includes(".") && !metricDefOf(cat.def, cat.core, m.name) ? m.name.slice(m.name.indexOf(".") + 1) : m.name;
+    const title = metricDefOf(cat.def, cat.core, local)?.def.title || local;
+    const cond = metricCondition({ metric: title, period: typeof m.period === "string" ? m.period : `${m.period.from}~${m.period.to}`, op: m.op, value: m.value });
+    let out = m.of ? sayIn(RS.metricOf, { cond, type: lowerFirst(typeTitle(cat, m.of), l) }) : sayIn(RS.metricAll, { cond });
+    if (m.segment) {
+      const seg = byName(cat.def.segments, m.segment) ?? byName(cat.core?.segments, m.segment);
+      out += sayIn(RS.onlySegment, { segment: seg?.title || m.segment });
+    }
+    return out;
+  }
+  return w.gap.min > 1 ? sayIn(RS.gapMin, { n: w.gap.min }) : sayIn(RS.gap);
 }
+
+function thenTexts(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): string[] {
+  const out: string[] = [];
+  const limits = { ...RULE_DEFAULTS.limits, ...(r.limits ?? {}) };
+  const notifies = r.then.filter((t): t is { notify: string[] } => "notify" in t).flatMap((t) => t.notify);
+  if (notifies.length) {
+    const who = [...new Set(notifies)].map((x) =>
+      x === "owner" ? sayIn(RS.owner) : x === "ontology_owner" ? sayIn(RS.ontologyOwner) : x === "creator" ? names.creator || sayIn(RS.me) : names.user?.(x) || sayIn(RS.member),
+    );
+    out.push(sayIn(RS.notify, { who: who.join(sayIn(RS.whoSep)) }));
+  }
+  for (const t of r.then) {
+    if ("agent" in t) {
+      const agent = names.agent?.(t.agent) || sayIn(RS.agentFallback);
+      const ask = t.ask?.trim().replace(/\s+/g, " ").slice(0, 120);
+      out.push((ask ? sayIn(RS.agent, { agent, ask }) : sayIn(RS.agentPlain, { agent })) + sayIn(RS.agentLimit, { n: limits.agentRunsPerDay }));
+    } else if ("action" in t) {
+      const action = (byName(cat.def.actions, t.action) ?? byName(cat.core?.actions, t.action))?.title || t.action;
+      out.push(t.mode === "auto" ? sayIn(RS.auto, { action }) + sayIn(RS.autoLimit, { run: limits.actionsPerRun, day: limits.actionsPerDay }) : sayIn(RS.prepare, { action }));
+    }
+  }
+  return out;
+}
+
+/**
+ * 规则的一句话（确认卡、抽屉、通知、会话页头共用；确定性，不调模型）：
+ * 「每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知负责人，并请「投放分析」分析：看看原因（每天最多 3 次）。」
+ * 名字（成员、Agent）定义里没有，由 names 给；不给时写「我」「成员」「Agent」。
+ */
+export function ruleSentence(r: RuleDraft, rt: ReadableCatalog, locale: Locale, names: RuleNames = {}): string {
+  return inLocale(locale, () => {
+    const when = whenText(r.when, rt, locale);
+    const parts = thenTexts(r, rt, names);
+    const then = parts.length > 1 ? parts.slice(0, -1).join(sayIn(RS.sep)) + sayIn(RS.and) + parts.at(-1) : (parts[0] ?? "");
+    const c = parseRuleCheck(r.check ?? RULE_DEFAULTS.check);
+    if (c && c.hourly) return then ? sayIn(RS.hourly, { when, then }) : sayIn(RS.hourlyOnly, { when });
+    const time = c ? `${String(c.hour).padStart(2, "0")}:${String(c.minute).padStart(2, "0")}` : "09:00";
+    return then ? sayIn(RS.daily, { time, when, then }) : sayIn(RS.dailyOnly, { time, when });
+  });
+}
+
+// ---------------------------------------------------------------- 句子里能直接改的数字（抽屉「即改即存」、确认卡「修改」）
+
+/** key：value（整体 / 逐个指标的阈值）、where:<i>（临时条件里第 i 个数字：阈值、连续天数）、time（每天几点检查） */
+export type RuleKnob = { key: string; label: string; value: number | string; kind: "number" | "time" };
+const KNOB = { value: msg("rule::阈值"), time: msg("rule::检查时间") };
+
+export function ruleKnobs(r: Pick<RuleDraft, "when" | "check">, cat: ReadableCatalog, locale: Locale): RuleKnob[] {
+  return inLocale(locale, () => {
+    const out: RuleKnob[] = [];
+    const w = r.when;
+    if ("metric" in w) {
+      const title = metricDefOf(cat.def, cat.core, w.metric.name)?.def.title;
+      out.push({ key: "value", label: title ? `${title} · ${sayIn(KNOB.value)}` : sayIn(KNOB.value), value: w.metric.value, kind: "number" });
+    } else if ("where" in w) {
+      const on = byName(cat.def.types, w.type)?.name ?? byName(cat.core?.types, w.type)?.name ?? w.type;
+      segmentKnobs({ on, where: w.where }, cat).forEach((k, i) => out.push({ key: `where:${i}`, label: k.label, value: k.value, kind: "number" }));
+    }
+    const c = parseRuleCheck(r.check ?? RULE_DEFAULTS.check);
+    if (c && !c.hourly) out.push({ key: "time", label: sayIn(KNOB.time), value: `${String(c.hour).padStart(2, "0")}:${String(c.minute).padStart(2, "0")}`, kind: "time" });
+    return out;
+  });
+}
+
+/** 按 key 改句子里的数字，返回新的条件与检查时间；不认识的 key、不合法的值抛 Error（调用方转 400） */
+export function applyRuleNumbers(r: Pick<RuleDraft, "when" | "check">, cat: ReadableCatalog, numbers: Record<string, number | string>): { when: RuleWhen; check: RuleCheck } {
+  let when = r.when;
+  let check = (r.check ?? RULE_DEFAULTS.check) as RuleCheck;
+  const knobs = "where" in when ? segmentKnobs({ on: byName(cat.def.types, when.type)?.name ?? byName(cat.core?.types, when.type)?.name ?? when.type, where: when.where }, cat) : [];
+  const whereEdits: { i: number; v: number }[] = [];
+  for (const [key, raw] of Object.entries(numbers)) {
+    if (key === "time") {
+      const next = `daily@${String(raw)}`;
+      if (!parseRuleCheck(next) || check === "hourly") throw new Error("bad_time");
+      check = next as RuleCheck;
+      continue;
+    }
+    const v = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isFinite(v)) throw new Error("bad_number");
+    if (key === "value" && "metric" in when) when = { metric: { ...when.metric, value: v } };
+    else if (key.startsWith("where:") && "where" in when && knobs[Number(key.slice(6))]) whereEdits.push({ i: Number(key.slice(6)), v });
+    else throw new Error("unknown_knob");
+  }
+  if (whereEdits.length && "where" in when) {
+    let where = when.where;
+    for (const e of whereEdits.sort((a, b) => knobs[b.i].pos - knobs[a.i].pos)) where = setSegmentNumber(where, knobs[e.i], e.v);
+    when = { where, type: when.type };
+  }
+  return { when, check };
+}
+
+/** 本体里能当规则对象的指标（句子、确认卡用）；reuse 的到核心里找 */
+export const ruleMetricTitle = (cat: ReadableCatalog, name: string): string => metricDefOf(cat.def, cat.core, name)?.def.title || (cat.def.metrics.find((m) => !isMetricReuse(m) && name.endsWith(`.${m.name}`)) as { title?: string } | undefined)?.title || name;
+export { readableNumber };
 
 // ---------------------------------------------------------------- N5：检查、运行记录、通知的数据形状
 

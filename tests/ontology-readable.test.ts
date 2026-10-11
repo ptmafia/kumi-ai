@@ -242,3 +242,45 @@ test("确认卡改阈值：writeKnobs 按原位置写回，readKnobs 读回现�
   assert.deepEqual(readKnobs(where, k, where), [3, 10000]);
   assert.equal(readKnobs(where, k, "status == 'x'"), null);
 });
+
+// ── 自动规则（P1 N7）：ruleSentence 四种条件、三种响应、检查时间、额度；三语；句子里能改的数字 ──
+test("自动规则的一句话：四种条件 × 三种响应 × 检查时间（中文）", async () => {
+  const { ruleSentence, ruleKnobs, applyRuleNumbers } = await import("../shared/ontology/rules.ts");
+  const cat = { def: { ...dtc, segments: [{ name: "roas_slump", title: "ROAS 连续走低", on: "campaign", where: "daysInRow('platform_roas', '<', 1.5) >= 3" }], actions: [{ name: "pause_campaign", title: "暂停广告活动", kind: "integration", op: "update", on: "campaign", parameters: { type: "object" } }] } as unknown as OntologyDef, core: null };
+  const where = { where: "daysInRow('platform_roas', '<', 1.5) >= 3", type: "campaign" };
+  assert.equal(
+    ruleSentence({ when: where, then: [{ notify: ["owner"] }, { agent: "a1", ask: "看看原因" }] }, cat, "zh", { agent: () => "投放分析" }),
+    "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知负责人，并请「投放分析」分析：看看原因（每天最多 3 次）。",
+  );
+  assert.equal(ruleSentence({ when: { segment: "roas_slump", on: "enter" }, check: "daily@08:30", then: [{ notify: ["creator"] }] }, cat, "zh"), "每天 08:30 检查：当广告活动进入「ROAS 连续走低」时，通知我。");
+  assert.equal(ruleSentence({ when: { segment: "roas_slump", on: "leave" }, then: [{ notify: ["creator"] }] }, cat, "zh", { creator: "Yuki" }), "每天 09:00 检查：当广告活动离开「ROAS 连续走低」时，通知 Yuki。");
+  assert.equal(ruleSentence({ when: { metric: { name: "spend", period: "today", op: ">=", value: 8000 } }, check: "hourly", then: [{ notify: ["creator"] }] }, cat, "zh"), "每小时检查：当今天花费不低于 8,000 时，通知我。");
+  assert.equal(ruleSentence({ when: { gap: { min: 1 } }, then: [{ notify: ["ontology_owner"] }] }, cat, "zh"), "每天 09:00 检查：当本体出现新的待处理时，通知本体负责人。");
+  assert.equal(
+    ruleSentence({ when: where, then: [{ notify: ["owner"] }, { action: "pause_campaign", mode: "prepare" }, { action: "pause_campaign", mode: "auto" }] }, cat, "zh"),
+    "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知负责人，准备好「暂停广告活动」等你确认，并自动执行「暂停广告活动」（每次最多 5 个，每天最多 10 次）。",
+  );
+  // 句子里能改的数字：阈值、连续天数、检查时间
+  const knobs = ruleKnobs({ when: where }, cat, "zh");
+  assert.deepEqual(knobs.map((k) => [k.key, k.value]), [["where:0", 1.5], ["where:1", 3], ["time", "09:00"]]);
+  const next = applyRuleNumbers({ when: where }, cat, { "where:0": 1.2, "where:1": 4, time: "10:00" });
+  assert.deepEqual(next, { when: { where: "daysInRow('platform_roas', '<', 1.2) >= 4", type: "campaign" }, check: "daily@10:00" });
+  assert.deepEqual(applyRuleNumbers({ when: { metric: { name: "spend", period: "today", op: ">", value: 1 } } }, cat, { value: 9 }).when, { metric: { name: "spend", period: "today", op: ">", value: 9 } });
+  assert.throws(() => applyRuleNumbers({ when: where }, cat, { nope: 1 }));
+  assert.throws(() => applyRuleNumbers({ when: where }, cat, { time: "25:00" }));
+});
+
+test("自动规则的一句话：英文、日文", async () => {
+  const { ruleSentence } = await import("../shared/ontology/rules.ts");
+  const cat = { def: dtc, core: null };
+  const r = { when: { where: "daysInRow('platform_roas', '<', 1.5) >= 3", type: "campaign" }, then: [{ notify: ["owner"] }, { agent: "a1", ask: "look into it" }] };
+  const en = ruleSentence(r, cat, "en", { agent: () => "Ads analyst" });
+  const ja = ruleSentence(r, cat, "ja", { agent: () => "広告分析" });
+  assert.match(en, /^Checked daily at 09:00: /);
+  assert.match(en, /1\.5/);
+  // 类型、指标的标题是定义里写的（这份夹具是中文），框架文字不能漏翻
+  assert.doesNotMatch(en, /检查|通知|当|分析/);
+  assert.equal(en, "Checked daily at 09:00: when a 广告活动 has ROAS（平台口径） below 1.5 for 3 days in a row, notify the owner, and ask “Ads analyst” to analyze: look into it (up to 3 times a day).");
+  assert.match(ja, /^毎日 09:00 にチェック：/);
+  assert.match(ja, /広告分析/);
+});

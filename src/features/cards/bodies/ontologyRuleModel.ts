@@ -43,8 +43,15 @@ export function sourcesLine(s: RulePreviewData["sources"]): string | null {
   return t("实时查询 {platforms} · 每次检查约 {n} 次调用", { platforms: joinList(s.platforms), n: s.calls });
 }
 
-/** 请 Agent 分析的费用（只在打开时写） */
-export const costLine = (a: NonNullable<RulePreviewData["agent"]>): string => t("请「{agent}」分析：每天最多 {n} 次，按 Agent 的模型计费，记在你名下", { agent: a.name, n: a.perDay });
+/** 请 Agent 分析的费用（只在打开时写）；quota 给了时带上整个工作空间每天的上限 */
+export const costLine = (a: NonNullable<RulePreviewData["agent"]>, quota?: RulePreviewData["quota"]): string =>
+  quota
+    ? t("请「{agent}」分析：这条规则每天最多 {n} 次（整个工作空间每天合计最多 {ws} 次），按 Agent 的模型计费，记在你名下", { agent: a.name, n: a.perDay, ws: quota.workspace })
+    : t("请「{agent}」分析：每天最多 {n} 次，按 Agent 的模型计费，记在你名下", { agent: a.name, n: a.perDay });
+
+/** 费用上限（没打开请 Agent 分析时也写一句，真实模型走查 11 一般 10）：不花模型费用；打开后每天最多几次 */
+export const quotaLine = (quota: RulePreviewData["quota"]): string | null =>
+  quota ? t("没有请 Agent 分析，不花模型费用；要是打开，这条规则每天最多分析 {n} 次（整个工作空间每天合计最多 {ws} 次）", { n: quota.perRule, ws: quota.workspace }) : null;
 
 /** 自动执行的警示 */
 export const autoWarning = (a: NonNullable<RulePreviewData["auto"]>): string =>

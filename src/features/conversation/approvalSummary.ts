@@ -18,7 +18,17 @@ export type ApprovalCode = { label: string; toggle: string; text: string; lines:
 /** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」；
  *  warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
 /** confirm：主按钮文案（默认「允许执行」）；confirmEdited：改过参数后的主按钮（默认「修改后执行」） */
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string; confirmEdited?: string; warnings?: string[] };
+export type ApprovalSummary = {
+  title: string;
+  facts: string[];
+  code: ApprovalCode[];
+  subject?: string;
+  confirm?: string;
+  confirmEdited?: string;
+  warnings?: string[];
+  /** 不能确认的原因（例如自动规则试跑没能完成）：确认按钮禁用，旁边写原因；只能拒绝 */
+  blocked?: string;
+};
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -272,9 +282,11 @@ function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown
   const title = str(d?.title) || str(a.title);
   if (op === "pause") return { title: title ? t("暂停自动规则「{title}」：到点不再检查，之后可以在本体概览里恢复", { title }) : t("暂停自动规则"), facts: [], code: [], confirm: t("暂停") };
   if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("恢复") };
-  if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改") };
+  // 试跑没能完成：不能开始运行（真实模型走查 11 严重 3）
+  const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让助手先改好条件") } : {};
+  if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改"), ...blocked };
   const name = str(d?.ontology?.name);
-  return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行") };
+  return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行"), ...blocked };
 }
 
 function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {

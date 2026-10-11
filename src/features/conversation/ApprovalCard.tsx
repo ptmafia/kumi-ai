@@ -244,12 +244,18 @@ export function ApprovalCard({
                 {t("以后自动允许「{name}」", { name })}
               </label>
             )}
-            <span className="ml-auto text-caption text-ink-3">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
+            {summary?.blocked ? (
+              <span data-approval-blocked className="ml-auto text-caption break-words text-warn-fg">
+                {summary.blocked}
+              </span>
+            ) : (
+              <span className="ml-auto text-caption text-ink-3">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
+            )}
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
               {busy === "deny" && <Spinner label={t("处理中…")} />}
               {t("拒绝")}
             </Button>
-            <Button size="sm" disabled={!!busy} onClick={() => void decide(true)} data-approval-allow>
+            <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
               {busy === "allow" && <Spinner label={t("处理中…")} />}
               {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
             </Button>

@@ -19,6 +19,17 @@ export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
   return s.platformReported ? [label, translate(loc, PLATFORM_TAG)].join(" · ") : label;
 }
 
+/** 「来源：」里同一个出处只写一次（同一指标算了几次，按显示的文字去重，留第一个；走查 9） */
+export function uniqueSources(sources: CardSourceInfo[], loc: Locale = locale()): CardSourceInfo[] {
+  const seen = new Set<string>();
+  return sources.filter((s) => {
+    const k = sourceLabel(s, loc);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 /** 截断、多币种的提示（按指标去重） */
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];

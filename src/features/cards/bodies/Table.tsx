@@ -5,7 +5,7 @@ import { cardItems } from "../../../../shared/card-action";
 import { emptyColumnKeys } from "../../../../shared/cards/resolve";
 import type { BodyProps } from "./props";
 import { toggleSelected } from "./props";
-import { formatCell } from "../format";
+import { columnDigits, formatCell } from "../format";
 import { useWidth } from "../useWidth";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/SearchInput";
@@ -46,7 +46,7 @@ function Unverified() {
   );
 }
 
-function Cell({ v, col }: { v: TableRow[string]; col: TableColumn }) {
+function Cell({ v, col, digits }: { v: TableRow[string]; col: TableColumn; digits?: number }) {
   if (col.type === "link" && typeof v === "string" && /^https?:\/\//.test(v))
     return (
       <a href={v} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 break-all text-accent-ink underline-offset-2 hover:underline">
@@ -54,7 +54,7 @@ function Cell({ v, col }: { v: TableRow[string]; col: TableColumn }) {
         <ExternalLink aria-hidden className="size-3 shrink-0" />
       </a>
     );
-  return <>{formatCell(v, col.type, col.unit)}</>;
+  return <>{formatCell(v, col.type, col.unit, digits)}</>;
 }
 
 /** 表格：排序、文字筛选、行选择（none / single / multi）；列放不下时低优先级的收进「更多」；超过 20 行先显示 20 行。 */
@@ -62,6 +62,8 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
   const bad = (i: number, key: string) => !!unverified?.has(`data/rows/${i}/${key}`);
   const rows = card.data.rows;
   const columns = useMemo(() => shownColumns(columnsOverride ?? card.data.columns, rows), [columnsOverride, card.data.columns, rows]);
+  // 一列数字统一小数位（12.50 / 51.65，18.9% / 16.0%）
+  const digits = useMemo(() => new Map(columns.filter((c) => NUMERIC.has(c.type)).map((c) => [c.key, columnDigits(rows.map((r) => r[c.key]), c.type, c.unit)])), [columns, rows]);
   const select = readOnly ? "none" : (card.data.select ?? "none");
   const ids = useMemo(() => cardItems({ ...card, type: "table" } as typeof card).map((i) => i.id), [card]);
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -144,7 +146,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                   {shown.map((c) => (
                     <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right tabular-nums")}>
                       {bad(i, c.key) && <Unverified />}
-                      <Cell v={rows[i][c.key]} col={c} />
+                      <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} />
                     </td>
                   ))}
                   {hidden.length > 0 && (
@@ -165,7 +167,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                             <dt className="break-words text-ink-3">{c.label}</dt>
                             <dd className="m-0 break-words text-ink">
                               {bad(i, c.key) && <Unverified />}
-                              <Cell v={rows[i][c.key]} col={c} />
+                              <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} />
                             </dd>
                           </div>
                         ))}

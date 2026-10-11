@@ -5,24 +5,49 @@ import { localeTag } from "@/lib/i18n";
 
 const currencyOf = (unit?: string) => (unit?.startsWith("currency:") ? unit.slice(9).toUpperCase() : null);
 
-export function formatNumber(v: number | null | undefined, unit?: string, o: { compact?: boolean } = {}): string {
+/** digits：固定的小数位（一列数字统一用，见 columnDigits）；不给时按大小定 */
+export function formatNumber(v: number | null | undefined, unit?: string, o: { compact?: boolean; digits?: number } = {}): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   const tag = localeTag();
+  const fixed = o.digits !== undefined && !o.compact ? { minimumFractionDigits: o.digits, maximumFractionDigits: o.digits } : null;
   if (unit === "percent") {
     const ratio = Math.abs(v) > 1.5 ? v / 100 : v;
-    return new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: Math.abs(ratio) < 0.1 ? 2 : 1 }).format(ratio);
+    return new Intl.NumberFormat(tag, { style: "percent", ...(fixed ?? { maximumFractionDigits: Math.abs(ratio) < 0.1 ? 2 : 1 }) }).format(ratio);
   }
   const cur = currencyOf(unit);
   if (cur) {
     try {
-      return new Intl.NumberFormat(tag, { style: "currency", currency: cur, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2, ...(o.compact ? { notation: "compact" } : {}) }).format(v);
+      return new Intl.NumberFormat(tag, { style: "currency", currency: cur, ...(fixed ?? { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }), ...(o.compact ? { notation: "compact" } : {}) }).format(v);
     } catch {
       /* 认不出的币种：退回数字 + 代码 */
-      return `${new Intl.NumberFormat(tag, { maximumFractionDigits: 2 }).format(v)} ${cur}`;
+      return `${new Intl.NumberFormat(tag, fixed ?? { maximumFractionDigits: 2 }).format(v)} ${cur}`;
     }
   }
-  const n = new Intl.NumberFormat(tag, { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2, ...(o.compact ? { notation: "compact" } : {}) }).format(v);
+  const n = new Intl.NumberFormat(tag, { ...(fixed ?? { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }), ...(o.compact ? { notation: "compact" } : {}) }).format(v);
   return unit ? `${n} ${unit}` : n;
+}
+
+/** 小数点后要几位才不丢精度（最多 2 位） */
+const decimalsOf = (x: number) => {
+  const s = String(Math.round(x * 100) / 100);
+  return s.includes(".") ? Math.min(2, s.length - s.indexOf(".") - 1) : 0;
+};
+
+/**
+ * 一列数字统一的小数位（真实模型走查 9：12.5 / 51.65、2.35% / 25.2% 混在一列里）：
+ * 百分比——都是整数百分比 0 位，有不到 1% 的 2 位，其余 1 位；金额——都是整数或都上千 0 位，否则 2 位；数字——按这列最多要的位数（最多 2 位）。
+ * 没有数字时 undefined（按单个数字的规则）。
+ */
+export function columnDigits(values: unknown[], type: string, unit?: string): number | undefined {
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!nums.length) return undefined;
+  if (type === "percent" || unit === "percent") {
+    const pct = nums.map((v) => (Math.abs(v) > 1.5 ? v : v * 100));
+    if (pct.every((p) => Math.abs(p - Math.round(p)) < 1e-9)) return 0;
+    return pct.some((p) => p !== 0 && Math.abs(p) < 1) ? 2 : 1;
+  }
+  if (type === "currency" || currencyOf(unit)) return nums.every((v) => Number.isInteger(v) || Math.abs(v) >= 1000) ? 0 : 2;
+  return Math.max(...nums.map(decimalsOf));
 }
 
 /** 变化率（(a − b) / b）的显示：+12.3% / −4.0% */
@@ -42,10 +67,10 @@ export function formatDateText(s: string | undefined | null, withTime = false): 
 }
 
 /** 表格单元格按列类型显示 */
-export function formatCell(v: unknown, type: string, unit?: string): string {
+export function formatCell(v: unknown, type: string, unit?: string, digits?: number): string {
   if (v === null || v === undefined || v === "") return "—";
   if (type === "number" || type === "currency" || type === "percent")
-    return typeof v === "number" ? formatNumber(v, type === "percent" ? "percent" : unit) : String(v);
+    return typeof v === "number" ? formatNumber(v, type === "percent" ? "percent" : unit, { digits }) : String(v);
   if (type === "date") return formatDateText(String(v));
   return String(v);
 }

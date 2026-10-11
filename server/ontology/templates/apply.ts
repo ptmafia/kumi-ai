@@ -123,7 +123,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   const seen = new Set(existing.flatMap((c) => [c.id, c.input.trim()]));
   const fresh = templateQuestions(t, locale).filter((q) => !seen.has(q.id) && !seen.has(q.input.trim()));
   let total = existing.length;
-  if (fresh.length) total = (await saveBenchmarkQuestions(ctx, "core", [...existing, ...fresh], locale)).count;
+  if (fresh.length) total = (await saveBenchmarkQuestions(ctx, "core", [...existing, ...fresh], locale, { origin: "generated" })).count;
 
   // 场景（还没有这个标识的场景时才建；核心里没有要用的类型时不建）
   let scenario: ApplyTemplateResult["scenario"] = null;

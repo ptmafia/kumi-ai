@@ -219,6 +219,10 @@ export async function updateEvalSetCase(ctx: Context, id: string, caseId: string
     if (i < 0) fail(404, CASE_GONE);
     const next = [...cases];
     next[i] = { ...cases[i], ...patch, id: caseId };
+    // 基准题（本体 P1 E5）：生成的 / 从真实提问补的题，人改了题目或期望值就算人写的（去重时优先保留）
+    const prev = cases[i]!;
+    const edited = (["input", "expectedOutput", "expectedMetrics", "expectedAction"] as const).some((k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(prev[k]));
+    if (prev.origin && prev.origin !== "user" && !patch.origin && edited) next[i]!.origin = "user";
     const saved = (await saveEvalSetCases(ctx, id, next)).data.cases as EvalSetCase[];
     return saved.find((c) => c.id === caseId)!;
   });

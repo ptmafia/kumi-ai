@@ -17,7 +17,7 @@ import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from ".
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
-import { answerability, BENCHMARK_GATE, ratePct, type Answerability, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
+import { answerability, BENCHMARK_GATE, BENCHMARK_MAX, dedupeCases, pickDiverse, ratePct, type Answerability, type BenchmarkOrigin, type AnswerabilityOptions, type BenchmarkCase, type MetricAvailabilityMap, type RefLabel, type UnavailableKind } from "../../shared/ontology/answerability.ts";
 import { mergeDefs } from "../../shared/ontology/merge.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
@@ -246,12 +246,35 @@ export async function ensureBenchmarkSet(ctx: Context, ref: string, locale: Loca
   return set.id;
 }
 
-/** 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话 */
-export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: unknown[], locale: Locale = "zh"): Promise<{ setId: string; count: number }> {
+/** 保存基准问题的结果：removedDuplicates = 去掉的重复题数；dropped = 超过 BENCHMARK_MAX 时没进的题（题目原文） */
+export type SaveBenchmarkResult = { setId: string; count: number; removedDuplicates: number; dropped: string[] };
+
+/**
+ * 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话。
+ * P1 E5（设计 §12.5）：没写来源的题，同 id 的旧题有来源就沿用，否则记 o.origin（构建助手、模板传 generated，从真实提问补的传 history；
+ * 都没有时不写，当作人写的）；写入前 dedupeCases 去重（user > history > generated），超过 BENCHMARK_MAX 时 pickDiverse 按话题挑。
+ */
+export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: unknown[], locale: Locale = "zh", o: { origin?: BenchmarkOrigin } = {}): Promise<SaveBenchmarkResult> {
   const setId = await ensureBenchmarkSet(ctx, ref, locale);
-  const { saveEvalSetCases } = await import("../evals/service.ts");
-  const saved = await saveEvalSetCases(ctx, setId, cases);
-  return { setId, count: ((saved.data as { cases?: unknown[] }).cases ?? []).length };
+  const { getEvalSet, saveEvalSetCases } = await import("../evals/service.ts");
+  const current: BenchmarkCase[] = (await getEvalSet(ctx, setId)).data.cases ?? [];
+  const before = new Map(current.map((c) => [c.id, c.origin]));
+  const withOrigin = cases.map((c) => {
+    if (!c || typeof c !== "object") return c as BenchmarkCase;
+    const x = c as BenchmarkCase;
+    const origin = x.origin ?? (typeof x.id === "string" ? before.get(x.id) : undefined) ?? o.origin;
+    return (origin ? { ...x, origin } : x) as BenchmarkCase;
+  });
+  const { kept, removed } = dedupeCases(withOrigin);
+  const picked = pickDiverse(kept, BENCHMARK_MAX);
+  const chosen = new Set(picked);
+  const saved = await saveEvalSetCases(ctx, setId, picked);
+  return {
+    setId,
+    count: ((saved.data as { cases?: unknown[] }).cases ?? []).length,
+    removedDuplicates: removed.length,
+    dropped: kept.filter((c) => !chosen.has(c)).map((c) => String(c.input ?? "")),
+  };
 }
 
 /** 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答。返回评估任务 id 与当前的可答性 */

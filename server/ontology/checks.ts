@@ -13,7 +13,7 @@ import { fail, resource, type Context } from "../store";
 import { translate, msg, type Locale } from "../../shared/i18n/index.ts";
 import type { ChecklistItem } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
-import { BENCHMARK_GATE, ratePct } from "../../shared/ontology/answerability.ts";
+import { BENCHMARK_GATE, BENCHMARK_MAX, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
 import { GATE_PLATFORM, benchmarkStatus, saveBenchmarkQuestions } from "./benchmark.ts";
@@ -42,6 +42,10 @@ export const ITEM_RECONCILE_NONE = msg("还没和平台对账");
 export const ITEM_RECONCILE_GATE = msg("共享核心对账超出容差不能发布：先找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
 export const ITEM_RECONCILE_STALE = msg("对账之后定义又改过，发布前再对一次");
 export const ITEM_PENDING = msg("暂定的是：{items}");
+/** save_benchmark_questions 的结果句子（P1 E5）：去重与超过上限时挑掉的题 */
+export const SAVED_NOTE = msg("保存了 {count} 道基准问题");
+export const SAVED_NOTE_DUPLICATES = msg("保存了 {count} 道，去掉了 {removed} 道重复的");
+export const SAVED_NOTE_DROPPED = msg("基准问题最多 {max} 道，按话题挑了 {max} 道，没保存的：{questions}");
 
 export type OntologyChecks = {
   ok: boolean;
@@ -171,7 +175,8 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
       label: ONTOLOGY_CHECK_LABELS.save_benchmark_questions,
       description:
         "第 8 步：保存这个本体的基准问题（整份替换；存进「{本体名} · 基准问题」评估集，没有就建）。先让用户整批勾选删改（ask_user 多选），再保存。" +
-        "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored。保存后调 run_ontology_checks。",
+        "10–20 道；题目写营销人员会问的原话；每道写清要用的 types / metrics；有周报或平台后台的数时写 expectedMetrics；要先同意存储数据才能回答的标 needsStored。" +
+        "只差大小写、全角半角、空白或句末标点的题算同一道，只留一道（用户写过、改过的优先）；最多 30 道，超过时按话题挑。结果的 note 用一句话告诉用户。保存后调 run_ontology_checks。",
       parameters: saveParams,
       executionMode: "sequential",
       async execute(_id, p: SaveArgs, _u, t, _inv, context) {
@@ -187,9 +192,14 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
           ...(q.expectedMetrics?.length ? { expectedMetrics: q.expectedMetrics } : {}),
           ...(q.needsStored ? { needsStored: true } : {}),
         }));
-        const saved = await saveBenchmarkQuestions(asUser(t.ctx), p.id || "core", cases, localeOf(t));
+        const locale = localeOf(t);
+        const saved = await saveBenchmarkQuestions(asUser(t.ctx), p.id || "core", cases, locale, { origin: "generated" });
         const st = await benchmarkStatus(asUser(t.ctx), p.id || "core", { draft: true });
-        return kit.textResult({ ...saved, answerability: { rate: st.answerability.rate, answerable: st.answerability.answerable, total: st.answerability.total, excluded: st.answerability.excluded } });
+        const note = [
+          translate(locale, saved.removedDuplicates ? SAVED_NOTE_DUPLICATES : SAVED_NOTE, { count: saved.count, removed: saved.removedDuplicates }),
+          ...(saved.dropped.length ? [translate(locale, SAVED_NOTE_DROPPED, { max: BENCHMARK_MAX, questions: saved.dropped.map((x) => `「${x}」`).join("、") })] : []),
+        ].join(locale === "en" ? ". " : "。");
+        return kit.textResult({ ...saved, note, answerability: { rate: st.answerability.rate, answerable: st.answerability.answerable, total: st.answerability.total, excluded: st.answerability.excluded } });
       },
     },
   ];

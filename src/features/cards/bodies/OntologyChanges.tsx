@@ -20,6 +20,7 @@ import { msgSay } from "@/features/ontology/readable";
 import { useCardEnv } from "../CardImage";
 import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, ownerAssignLine, ownerUnmatchedLine, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
+import { isDefaultCoreName } from "../../../../shared/ontology/core-titles.ts";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
 const MARK_TEXT = { added: () => t("diff::新增"), changed: () => t("diff::修改"), removed: () => t("diff::删除") };
@@ -71,7 +72,12 @@ export function OntologyChangesView({
       ))}
       {data.split && (
         <section aria-label={t("拆出的核心变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
-          <p className="m-0 text-caption break-words text-ink-2">{t("这些改的是共享核心「{name}」，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布", { name: data.split.coreName })}</p>
+          <p className="m-0 text-caption break-words text-ink-2">
+            {/* 公共本体的名字就是默认名时不再拼在词后面（走查 11 G6：「共享核心「共享核心」」） */}
+            {isDefaultCoreName(data.split.coreName)
+              ? t("这些改的是共享核心，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布")
+              : t("这些改的是共享核心「{name}」，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布", { name: data.split.coreName })}
+          </p>
           {data.split.groups.map((g) => (
             <Group key={g.section} g={g} saved={saved} autoApplied={false} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
           ))}

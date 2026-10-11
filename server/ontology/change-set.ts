@@ -31,6 +31,7 @@ import {
 import { emptyDef, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { coreTwinOf } from "../../shared/ontology/scope.ts";
 import { canonicalizeChanges } from "../../shared/ontology/change-names.ts";
+import { withCoreTitles } from "../../shared/ontology/core-titles.ts";
 import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
@@ -380,7 +381,8 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const coreItems = core ? itemsOf(core, corePart, false) : null;
   if (core) core.changes = coreItems!.changes;
   if (!own.items.length && !settingItems.length && !coreItems?.items.length) return { ok: false, refusal: "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
-  const items = [...own.items, ...settingItems];
+  // 场景里引用的核心类型、核心类型的负责人：用公共本体里的标题（走查 11 G6）
+  const items = [...withCoreTitles(own.items, layer === "scenario" ? corePublished : null), ...settingItems];
   const lintErrors = lintDef(after)
     .filter((i) => i.severity === "error")
     .map((i) => zh(i.message, i.params));

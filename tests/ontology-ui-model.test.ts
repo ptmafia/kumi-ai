@@ -209,3 +209,16 @@ test("发布检查缺集成：问题清单前先用一句话说缺哪几个集�
     "还没有接入 4 个系统集成：meta-ads、google-ads、shopify、ga4。点左下角「用集成构建助手接入」建好后再发布。",
   );
 });
+
+test("变更列表里负责人、分群、引用的核心类型写业务名，不露 store 这类标识（走查 11 G6）", () => {
+  const core: OntologyDef = { ...emptyDef(), types: [{ name: "store", title: "门店", kind: "entity", origin: "native", storage: "stored", primaryKey: ["store_name"], properties: [{ name: "store_name", title: "门店名", type: "text" }] }] } as never;
+  const withOwner: OntologyDef = { ...core, types: [{ ...core.types[0], owner: { kind: "fixed", users: ["u1"] } }] } as never;
+  const labels = groupChanges(diffDefs(core, withOwner), withOwner, core).flatMap((g) => g.items.map((i) => i.label));
+  assert.ok(labels.length > 0);
+  assert.ok(labels.every((l) => !/\bstore\b/.test(l)), labels.join(" / "));
+  assert.ok(labels.some((l) => l.includes("门店")), labels.join(" / "));
+  // 场景里引用的核心类型：从核心里找标题
+  const scene: OntologyDef = { ...emptyDef(), uses: ["store"] } as never;
+  const sceneLabels = groupChanges(diffDefs(null, scene), scene, null, core).flatMap((g) => g.items.map((i) => i.label));
+  assert.ok(sceneLabels.every((l) => !/\bstore\b/.test(l)), sceneLabels.join(" / "));
+});

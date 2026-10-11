@@ -2811,5 +2811,8 @@ const dict: Record<string, string> = {
   "已同意保存，这条也标为评审通过": "Consent saved. This change is also marked as approved.",
   "要先处理才能发布：在下面「待处理」里点「同意保存」，工作空间所有者同意后就算通过。": "Handle this before publishing: click \"Consent to store\" under \"To do\" below. Once the workspace owner agrees, it counts as approved.",
   "要先处理才能发布：在下面「待处理」里，个人信息的条目点「同意保存」，其余的「全部通过」，或「发起评审」请同事看。": "Handle these before publishing: under \"To do\" below, click \"Consent to store\" for personal information items and \"Approve all\" for the rest, or \"Request review\" to ask a colleague.",
+  "{type}的负责人": "{type} owner",
+  "这些改的是共享核心，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布": "These change the shared core, so they were split out as core changes: written to the shared core's draft, to be reviewed and published by the core maintainers",
+  "共享核心 v{v}": "Shared core v{v}",
 };
 export default dict;

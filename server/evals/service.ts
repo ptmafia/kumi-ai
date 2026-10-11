@@ -22,6 +22,7 @@ import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpe
 import { recordOfRun } from "./records";
 import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
 import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
+import { BENCHMARK_ORIGINS } from "../../shared/ontology/answerability.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
 import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
@@ -120,6 +121,13 @@ export const evalCaseSchema = z.object({
   ontologyRefs: z.object({ types: z.array(z.string().trim().min(1).max(200)).max(20), metrics: z.array(z.string().trim().min(1).max(200)).max(20) }).strict().optional(),
   /** 「同意存储后可答」：依赖落盘的数据，现在不算进可答率的分母 */
   needsStored: z.boolean().optional(),
+  /** 基准题的来源（本体 P1 E5）：user / history / generated，去重时 user 优先 */
+  origin: z.enum(BENCHMARK_ORIGINS).optional(),
+  /** 动作题（本体 P1 E2）：期望准备哪个动作；refused = 期望拒绝 */
+  expectedAction: z
+    .object({ action: z.string().trim().min(1).max(200), object: z.string().max(200).optional(), params: z.record(z.unknown()).optional(), refused: z.boolean().optional() })
+    .strict()
+    .optional(),
   sourceRunId: z.string().max(64).optional(),
   /** 加入评估集时那次评估的分数（K-18：回归与它逐条对比） */
   baseline: z

@@ -3,6 +3,9 @@
  * 不引用 server/。校验在 schema.ts（zod）与 validate.ts，差异在 diff.ts，分类在 classify.ts。
  */
 import type { ColumnType, SelectOption, FilterOp } from "../tables.ts";
+import type { Params } from "../i18n/index.ts";
+import type { PeriodPreset } from "./time.ts";
+import type { GapKind } from "./gaps.ts";
 
 export type { SelectOption, FilterOp };
 
@@ -94,7 +97,26 @@ export type ObjectTypeDef = {
   erasure?: "delete" | "detach";
   renamedFrom?: string;
   retired?: boolean;
+  /** 负责人怎么定（P1 计划 §A.2；server/ontology/owners.ts 的 ownerOf） */
+  owner?: OwnerDef;
 };
+
+// ── P1 §A.2 负责人 ──
+
+/** 按规则指定负责人：复用分组规则的匹配；user 是成员 id */
+export type OwnerRuleDef = { match: GroupingRuleDef["match"]; user: string };
+/**
+ * 取值顺序：onto_owners 手动指定 → property → from → rules（按顺序第一个命中）→ null。
+ * from 写 "link.<关系名>.owner"：只走一跳、many_to_one。
+ */
+export type OwnerDef = {
+  /** 本类型的 user 属性 */
+  property?: string;
+  from?: string;
+  rules?: OwnerRuleDef[];
+};
+/** OwnerDef.from 的写法 */
+export const OWNER_FROM = /^link\.([a-z][a-z0-9_.]{0,80})\.owner$/;
 
 // ── A.3 来源绑定 ──
 
@@ -179,9 +201,14 @@ export type LinkDef = {
   description?: string;
 };
 
-export type ConstraintDef = { name: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string };
-/** text ≤ 1000 */
-export type GuidanceDef = { name: string; text: string; on?: string };
+/** triggers：用户的话里出现这些词时，工具结果带上这条约束（P1 §A.7） */
+export type ConstraintDef = { name: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string; triggers?: string[] };
+/** text ≤ 1000；metric：挂在指标上；triggers：用户的话里出现这些词时，工具结果带上这条说明（P1 §A.7） */
+export type GuidanceDef = { name: string; text: string; on?: string; metric?: string; triggers?: string[] };
+/** 触发词：每条说明 / 约束最多几个、每个最多几个字；一次工具结果最多带几条 notes */
+export const TRIGGERS_MAX = 8;
+export const TRIGGER_LEN_MAX = 20;
+export const NOTES_MAX = 5;
 
 /** 分组规则：营销活动 ← 广告活动 */
 export type GroupingRuleDef = {
@@ -247,14 +274,32 @@ export const isMetricReuse = (m: MetricDef | MetricReuse): m is MetricReuse => t
 /** 指标在列表里的键：定义取 name，复用取 reuse */
 export const metricKey = (m: MetricDef | MetricReuse) => (isMetricReuse(m) ? m.reuse : m.name);
 
-/** P0 只有 internal */
+// ── P1 §A.3 集成动作与评审 ──
+
+/** 成员 id | "role:owner" | "role:core_maintainer" | "role:scenario_owner" */
+export type ReviewerRef = string;
+export const REVIEWER_ROLES = ["role:owner", "role:core_maintainer", "role:scenario_owner"] as const;
+export type IntegrationBinding = {
+  /** 表达式，按对象选平台，例如 "platform == 'meta'" */
+  when?: string;
+  /** 标准写动作 "<platform>.<action>"（standard-actions.ts 的 STANDARD_WRITE_ACTIONS） */
+  standard: string;
+  /** 绑定的集成资产 id（映射包套用时写；空 = 按平台找已发布的集成） */
+  integration?: string;
+  /** 模板：{{object.x}} / {{params.x}} / {{setting.x}} */
+  input: Record<string, unknown>;
+};
+export const ACTION_KINDS = ["internal", "integration"] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
+
+/** internal：改本体里人工维护的数据；integration：经集成改平台（P1） */
 export type ActionDef = {
   name: string;
   title: string;
   description?: string;
   /** create 动作可以没有 */
   on?: string;
-  kind: "internal";
+  kind: ActionKind;
   op: "create" | "update" | "delete" | "link" | "unlink";
   link?: string;
   /** JSON Schema，根节点是 object */
@@ -262,7 +307,40 @@ export type ActionDef = {
   effects?: { set: Record<string, string> }[];
   preconditions?: string[];
   approval?: { when: string; note: string };
+  /** kind = integration 时必填，≥ 1 */
+  integration?: IntegrationBinding[];
+  /** 撤回用的反向动作名 */
+  inverse?: string;
+  /** 主管评审：when 成立时要评审单通过才执行 */
+  review?: { when: string; note: string; reviewers: ReviewerRef[] };
+  /** 自动规则能不能自动执行；默认 false；改它 = 动作类变更，必须评审 */
+  automatable?: boolean;
 };
+
+// ── P1 §A.1 分群 ──
+
+/** 按条件圈出的一组对象（「高潜活动」） */
+export type SegmentDef = {
+  /** snake_case，本体内唯一（与指标、类型名不冲突） */
+  name: string;
+  title: string;
+  synonyms?: string[];
+  /** 对象类型名 */
+  on: string;
+  /** ≤ SEGMENT_DESCRIPTION_MAX */
+  description?: string;
+  /** 表达式（P0 expr + metric() / daysInRow() / me() / owner） */
+  where: string;
+  /** metric() 不写期间时用它；默认 "last_7_days" */
+  window?: PeriodPreset;
+  /** 发布时由服务端算（同指标 availability） */
+  availability?: { live: boolean; reason?: string; params?: Params };
+};
+export const SEGMENT_DESCRIPTION_MAX = 300;
+export const SEGMENT_DEFAULT_WINDOW: PeriodPreset = "last_7_days";
+/** 基于指标的分群最多看几个对象（= P0 METRIC_GROUPS_MAX） */
+export const SEGMENT_OBJECTS_MAX = 500;
+export const DAYS_IN_ROW_LOOKBACK = 14;
 
 // ── A.7 本体资产、变更集与分类 ──
 
@@ -280,6 +358,8 @@ export type OntologyDef = {
   measures: MeasureDef[];
   metrics: (MetricDef | MetricReuse)[];
   actions: ActionDef[];
+  /** 分群（P1） */
+  segments?: SegmentDef[];
   groupingRules?: GroupingRuleDef[];
   /** 只在核心 */
   identityRules?: IdentityRuleDef[];
@@ -305,6 +385,8 @@ export type OntologySettings = {
   currency: string;
   benchmarkSetId?: string;
   piiAccess?: string[];
+  /** 可见范围：P1 只有 all（不按负责人限定，只留钩子），P2 才有别的值 */
+  access?: { mode: "all" };
 };
 
 /** 资产库里看到的 data（decodeDetail 产出） */
@@ -325,6 +407,8 @@ export type OntologyAssetData = {
 export const CHANGE_KINDS = [
   "type", "property", "link", "constraint", "guidance", "measure", "metric", "action",
   "groupingRule", "identityRule", "source", "synonym", "description", "setting", "extension", "uses",
+  // P1：分群归 metric 组，负责人（类型上的 owner）归 structure 组
+  "segment", "owner",
 ] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 export type ChangeGroup = "metric" | "identity" | "grouping" | "structure" | "action" | "guidance";
@@ -348,7 +432,15 @@ export type ChangeOp = {
   value?: unknown;
   before?: unknown;
   reason?: string;
-  evidence?: { profile?: string; coverage?: number; reportColumn?: string; preview?: unknown; samples?: unknown[] };
+  evidence?: {
+    profile?: string;
+    coverage?: number;
+    reportColumn?: string;
+    preview?: unknown;
+    samples?: unknown[];
+    /** 使用缺口（P1 E1）：这条变更由哪个缺口提出 */
+    usage?: { gapId: string; kind: GapKind; count: number; users: number; lastSeenAt: number };
+  };
   group: ChangeGroup;
 };
 export type ChangeSet = { target: "core" | string; changes: ChangeOp[]; summary?: string };

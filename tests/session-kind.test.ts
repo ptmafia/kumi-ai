@@ -107,7 +107,7 @@ test("POST /agents/:id/runs 不带 sessionId：新建的会话类型是 api（�
 });
 
 test("sessionKind 只读字段：改了名的调试会话仍是调试；叫「调试 · 」的真实会话仍是会话", () => {
-  assert.deepEqual([...SESSION_KINDS], ["conversation", "debug", "eval", "app", "api"]);
+  assert.deepEqual([...SESSION_KINDS], ["conversation", "debug", "eval", "app", "api", "automation"]); // automation：自动规则请 Agent 分析（本体 P1）
   assert.equal(sessionKind({ kind: "debug" }), "debug");
   assert.equal(sessionKind({ kind: "conversation" }), "conversation");
   assert.equal(sessionKind({ kind: "eval" }), "eval");

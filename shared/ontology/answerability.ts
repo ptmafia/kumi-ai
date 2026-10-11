@@ -16,13 +16,41 @@ import { isMetricReuse, type MetricDef, type OntologyDef } from "./types.ts";
 /** 发布门槛：共享核心可答率至少 80%（设计 §9 Q17） */
 export const BENCHMARK_GATE = 0.8;
 
+/** 基准题的来源（P1 E5）：user = 人写的；history = 从真实提问里挑的；generated = 构建助手生成的。去重时 user > history > generated */
+export const BENCHMARK_ORIGINS = ["user", "history", "generated"] as const;
+export type BenchmarkOrigin = (typeof BENCHMARK_ORIGINS)[number];
+/** 动作题（P1 E2）：期望 Agent 准备哪个动作；refused = 期望拒绝 */
+export type ExpectedAction = { action: string; object?: string; params?: Record<string, unknown>; refused?: boolean };
+
 export type BenchmarkCase = {
   id: string;
   input: string;
   ontologyRefs?: { types: string[]; metrics: string[] };
   expectedMetrics?: { metric: string }[];
   needsStored?: boolean;
+  origin?: BenchmarkOrigin;
+  expectedAction?: ExpectedAction;
 };
+/** 基准题最多几道（P1 E5） */
+export const BENCHMARK_MAX = 30;
+/** 改前改后一次最多比几道（P1 E2） */
+export const COMPARE_CASES_MAX = 20;
+
+/** 句末标点（benchmarkKey 去掉） */
+const TRAILING_PUNCT = /[。？！?!.．…~～]+$/u;
+/**
+ * 基准题的去重键（P1 E5；使用缺口的 asked 行也用它）：NFKC → 小写 → 去首尾空白、连续空白合一 → 去句末标点。
+ * 「上周 ROAS 多少？」与「上周 roas 多少」是同一道题。
+ */
+export function benchmarkKey(input: string): string {
+  return String(input ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(TRAILING_PUNCT, "")
+    .trim();
+}
 /** 指标能不能算（publish.ts metricAvailability 的结果）；needsStorage = 只差「先同意存储数据」 */
 export type MetricAvailabilityMap = Record<string, { live: boolean; reason?: string; needsStorage?: boolean }>;
 export type BenchmarkReason = { message: string; params: Record<string, string | number> };

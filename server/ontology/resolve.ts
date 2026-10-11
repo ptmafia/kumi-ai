@@ -13,6 +13,7 @@ import { scanRaw } from "../engine/tables/query.ts";
 import { storedTarget } from "./objects.ts";
 import { fetchLive } from "./live.ts";
 import type { OntologyRuntime, RuntimeType } from "./runtime.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 
 export type Candidate = {
   _oid: string;
@@ -20,52 +21,25 @@ export type Candidate = {
   typeTitle: string;
   title: string;
   score: number;
-  matchedBy: "name" | "synonym" | "identifier";
+  /** alias：onto_aliases 的别名命中（P1 E1）；segment：分群名命中（P1 N1） */
+  matchedBy: "name" | "synonym" | "identifier" | "alias" | "segment";
   mode: "live" | "stored";
   /** 精确命中：标题等于原文、规范化后相等，或标识相等（不是只包含） */
   exact: boolean;
 };
-/** confident：只有一个精确命中（它排第一）——直接用它，不用问 */
-export type ResolveResult = { candidates: Candidate[]; confident: boolean; warnings: { message: string; params?: Params }[] };
+/** 解析三档（P1 E4）：full = 整句都对上了；partial = 只对上一部分；none = 一个也没对上 */
+export type Coverage = "full" | "partial" | "none";
+/**
+ * confident：只有一个精确命中（它排第一）——直接用它，不用问。
+ * coverage / ambiguous：P1 E4 填写（P1-0 先占位为可选，E4 实现后改成必填）。
+ */
+export type ResolveResult = { candidates: Candidate[]; confident: boolean; coverage?: Coverage; ambiguous?: boolean; warnings: { message: string; params?: Params }[] };
 
 export const RESOLVE_SCAN_MAX = 2000;
 const LIVE_PAGE = 200;
 
-const DIGIT: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-
-/** 一段中文数字（< 1000）→ 数字 */
-function cnNumber(s: string): number | null {
-  let total = 0;
-  let cur = 0;
-  let seen = false;
-  for (const ch of s) {
-    if (ch in DIGIT) {
-      cur = cur * 10 + DIGIT[ch];
-      seen = true;
-    } else if (ch === "十") {
-      total += (cur || 1) * 10;
-      cur = 0;
-      seen = true;
-    } else if (ch === "百") {
-      total += (cur || 1) * 100;
-      cur = 0;
-      seen = true;
-    } else return null;
-  }
-  return seen ? total + cur : null;
-}
-
-/** 比较用的规范化文本 */
-export function normalizeText(s: string): string {
-  return String(s ?? "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[零〇一二两三四五六七八九十百]+/g, (m) => {
-      const n = cnNumber(m);
-      return n === null ? m : String(n);
-    })
-    .replace(/[\s\p{P}\p{S}]+/gu, (m) => (m.includes("#") ? "#" : ""));
-}
+// normalizeText / cnNumber 挪到了 shared/ontology/normalize-text.ts（P1：缺口、别名、前端共用），这里再导出
+export { normalizeText };
 
 const looksLikeId = (s: string) => /^#?[A-Za-z0-9_\-:/.]{2,80}$/.test(s.trim()) && /\d/.test(s);
 

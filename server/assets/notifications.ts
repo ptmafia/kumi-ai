@@ -13,7 +13,8 @@ import { log } from "../log";
 /** question_pending：有问题等你回答了一段时间（交互卡片 ask_user） */
 /** review_requested / review_responded（10 分钟内合并）/ review_closed：评审单（交互卡片 §6.3） */
 /** ontology_auto_apply：本体自动应用了只新增的变更（计划 M2-7），通知能编辑的人，点了去本体概览（可以撤销） */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply";
+/** ontology_rule：自动规则的提醒；ontology_rule_paused：自动规则暂停了（data.reason = "expiring" 是快到期的提醒）（本体 P1） */
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

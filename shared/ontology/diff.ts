@@ -29,6 +29,7 @@ export function groupOf(kind: ChangeKind): ChangeGroup {
   switch (kind) {
     case "metric":
     case "measure":
+    case "segment":
       return "metric";
     case "identityRule":
       return "identity";

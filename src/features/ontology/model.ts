@@ -205,9 +205,11 @@ const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
   setting: (n) => countOf(n, msg("1 项设置"), msg("{n} 项设置")),
   extension: (n) => countOf(n, msg("1 个扩展属性"), msg("{n} 个扩展属性")),
   uses: (n) => countOf(n, msg("1 个引用的核心类型"), msg("{n} 个引用的核心类型")),
+  segment: (n) => countOf(n, msg("1 个分群"), msg("{n} 个分群")),
+  owner: (n) => countOf(n, msg("1 处负责人设置"), msg("{n} 处负责人设置")),
 };
 /** 摘要里的顺序：先结构、再口径、再其余 */
-const KIND_ORDER: ChangeKind[] = ["type", "property", "source", "link", "measure", "metric", "constraint", "guidance", "action", "groupingRule", "identityRule", "uses", "extension", "synonym", "description", "setting"];
+const KIND_ORDER: ChangeKind[] = ["type", "property", "owner", "source", "link", "measure", "metric", "segment", "constraint", "guidance", "action", "groupingRule", "identityRule", "uses", "extension", "synonym", "description", "setting"];
 
 /**
  * 一句话的变更摘要：「新增 7 个对象类型、9 个指标；修改 1 个属性；删除 1 条关系」。
@@ -245,7 +247,9 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
   source: "types",
   extension: "types",
   uses: "types",
+  owner: "types",
   link: "links",
+  segment: "metrics",
   measure: "metrics",
   metric: "metrics",
   constraint: "constraints",

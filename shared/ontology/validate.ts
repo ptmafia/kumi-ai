@@ -244,6 +244,16 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     if (other) checkExpr(g.match.where, `${p0}.match.where`, { props: propTypes(other) }, "boolean");
   }
 
+  // ── 分群（P1 §A.1）：名字在本体里唯一，不和类型、指标重名；where 的检查（metric() / daysInRow() / me() / owner）由 N1 接上 ──
+  checkDuplicates((def.segments ?? []).map((g) => g.name), "segments");
+  const taken = new Set([...def.types.map((t) => t.name), ...def.metrics.map(metricKey)].map((n) => scopedName(layer, slug, n)));
+  for (const g of def.segments ?? []) {
+    const p0 = `segments.${g.name}`;
+    checkName(g.name, p0);
+    if (taken.has(scopedName(layer, slug, g.name))) add("segment_clash", p0, msg("分群「{name}」和对象类型或指标重名了，换一个名字"), { name: g.name });
+    if (!typeOf(g.on)) unknownType(g.on, `${p0}.on`);
+  }
+
   // ── 度量与指标 ──
   checkDuplicates(def.measures.map((m) => m.name), "measures");
   for (const m of def.measures) {

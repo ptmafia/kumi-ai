@@ -33,7 +33,11 @@ export type DriftKind =
   | "utm_variants"
   | "grouped"
   | "grouping_conflict"
-  | "ungrouped";
+  | "ungrouped"
+  // P1 使用缺口（E1）：按缺口提议的修改、自动加的别名、从真实提问里挑的基准题
+  | "usage_gap"
+  | "usage_alias"
+  | "benchmark_added";
 
 /** applied = 已自动应用；pending = 待处理（待评审的修改已放进草稿，或要人来看）；info = 提醒 */
 export type DriftStatus = "applied" | "pending" | "info";

@@ -152,6 +152,8 @@ export const CHANGE_KIND_NOUN: Record<ChangeKind, string> = {
   setting: msg("changes::设置"),
   extension: msg("changes::扩展属性"),
   uses: msg("changes::引用的核心类型"),
+  segment: msg("changes::分群"),
+  owner: msg("changes::负责人"),
 };
 
 /** 前后对比的字段名（源文案）；没列的字段算技术细节，界面原样显示键名 */
@@ -327,6 +329,11 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
     }
     case "uses":
       return { title: typeTitle(c.name) };
+    // P1：分群用自己的标题；负责人（类型上的 owner）挂在类型下面（name = 类型名，N2 定细节）
+    case "segment":
+      return { title: own || find((d) => d.segments) || c.name };
+    case "owner":
+      return { title: typeTitle(c.type ?? c.name) };
     case "setting":
       return { title: c.name.startsWith("values.") ? c.name.slice("values.".length) : c.name };
   }

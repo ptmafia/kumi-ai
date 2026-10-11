@@ -26,7 +26,7 @@
 ```
 
 - `type`：`simple`（写 `measure`）/ `ratio`（写 `numerator`、`denominator`）/ `derived`（写 `expr`，只引用指标名）。分子分母的度量要么草稿里已有，要么放进**同一批** changes。
-- `dimensions`：能按什么拆。本类型的属性名（`campaign`），或一跳关系那头的类型（`influencer`，按单个达人拆）和「类型.属性」（`influencer.platform`）。**有关系时把对方类型本身也加上**，否则答不了「哪个达人最贵」。不拆写 `[]`。
+- `dimensions`：能按什么拆。本类型的属性名（`campaign`），或一跳关系那头的类型（`influencer`，按单个达人拆）和「类型.属性」（`influencer.platform`）。**有关系时把对方类型本身也加上**，否则答不了「哪个达人最贵」（漏了的话服务端会自动补上，确认卡上写「已自动加上按『达人』拆」，用户可以取消）。不拆写 `[]`。
 - `timezone` / `currency` 不写时按本体设置补上。
 
 ## 约束（kind: "constraint"）

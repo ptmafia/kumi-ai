@@ -272,3 +272,17 @@ test("对上次的结果：说明被撤回 → dismissed；缺的指标补上了
   assert.equal((await gapRow("resolve_none", "净额"))!.status, "dismissed");
   assert.deepEqual(dailyStepNames().filter((n) => n === "gaps" || n === "benchmark"), ["gaps", "benchmark"]);
 });
+
+test("保留期：open 90 天没再出现的删掉；asked 30 天没再出现的删掉；最近的留着", async () => {
+  const { pruneGaps } = await import("../server/ontology/retention.ts");
+  const now = Date.now();
+  await seed("resolve_none", "很久以前", ABC);
+  await repo(OntoGaps).update({ workspaceId: ws, key: gapKey("resolve_none", "很久以前") }, { lastSeenAt: now - 91 * DAY });
+  await repo(OntoGaps).insert({ id: "gap_old_asked", workspaceId: ws, ontologyId: coreId, kind: "asked", key: "k_old", term: "", count: 1, users: "[]", detail: "{}", status: "open", firstSeenAt: now - 40 * DAY, lastSeenAt: now - 31 * DAY, processedAt: null, proposal: null, changeIds: null });
+  await repo(OntoGaps).insert({ id: "gap_new_asked", workspaceId: ws, ontologyId: coreId, kind: "asked", key: "k_new", term: "", count: 1, users: "[]", detail: "{}", status: "open", firstSeenAt: now, lastSeenAt: now, processedAt: null, proposal: null, changeIds: null });
+  assert.ok((await pruneGaps(now)) >= 2);
+  assert.equal(await gapRow("resolve_none", "很久以前"), null);
+  assert.equal(await repo(OntoGaps).count({ where: { workspaceId: ws, id: "gap_old_asked" } }), 0);
+  assert.equal(await repo(OntoGaps).count({ where: { workspaceId: ws, id: "gap_new_asked" } }), 1);
+  assert.ok(await gapRow("resolve_none", "笔记本"), "最近的留着");
+});

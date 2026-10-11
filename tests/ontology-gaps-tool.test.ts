@@ -98,6 +98,19 @@ test("report_ontology_gap 免确认、记纠正；没有这个指标记 metric_m
   // 免确认：运行没停下来等确认就跑完了（run() 里断言了 completed）
 });
 
+test("两个人问过同一个问题：补成基准题（原话只在这时读一次），「待处理」那份结果里多一条提醒", async () => {
+  const { supplementAndReport, usageStatus } = await import("../server/ontology/gaps.ts");
+  const { noteText } = await import("../shared/ontology/build/profile.ts");
+  const asked = (await rows()).find((r) => r.kind === "asked")!;
+  await repo(OntoGaps).update({ workspaceId: ws, id: asked.id }, { users: JSON.stringify([ctx.userId, "u_other"]) });
+  const r = await supplementAndReport({ ...ctx, system: true }, coreId);
+  assert.equal(r.added.length, 1);
+  const u = await usageStatus(ctx, coreId);
+  const item = u.report!.items.find((i) => i.kind === "benchmark_added")!;
+  assert.equal(item.status, "info");
+  assert.match(noteText(item.text, "zh"), /^从最近的对话补了 1 道基准题：「不对，双 11 还要算上预热期/);
+});
+
 test("调试会话：同样的调用一条都不记", async () => {
   await repo(OntoGaps).delete({ workspaceId: ws });
   await run("调试：算一下 11 月平台 ROAS", [

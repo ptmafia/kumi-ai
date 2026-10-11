@@ -8,6 +8,7 @@
 //   W4 所有者同意保存个人信息、全部通过、发布（界面路径由首次使用旅程走查覆盖，这里用接口）；
 //   W5 上传「合作记录.xlsx」→ 用原来的文件导入达人（不用重新上传）→ 长出「合作」与「合作属于达人」→ 确认 → 发布；
 //   W6 「接着定指标」→ 导入合作记录 → 指标选择题（选项带上个月的数）→ 保存指标 → 基准问题 → 检查 → 发布；
+//   W6b 业务地图：按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片；
 //   W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」：卡片带来源；
 //   W8 新建场景对话框、总览的场景区也有「从零搭建」入口；
 //   W9 没有映射包的平台：假「小红书」在同一个对话里建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → Agent 实时查询。
@@ -610,6 +611,35 @@ try {
     await convoViewports("W13-构建会话-指标定好", async () => page.getByText("合作记录导好了", { exact: false }).first().scrollIntoViewIfNeeded());
     const r = await ownerPublish();
     if (r.v !== 3) errors.push(`[W6] 应发布 v3：${r.v}`);
+  });
+
+  await step("W6b 业务地图：从零搭建的本体按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片", null, async () => {
+    await page.goto(base + "/#/ontology/core?tab=links");
+    await page.reload();
+    await page.locator("[data-ontology-graph]").waitFor({ timeout: 15000 });
+    await page.waitForTimeout(500);
+    const r = await page.evaluate(() => {
+      const card = (name) => [...document.querySelectorAll('[data-ontology-node-kind="type"]')].find((x) => (x.getAttribute("aria-label") ?? "").startsWith(`${name} · `));
+      const [kol, collab] = [card("达人"), card("合作")];
+      return {
+        note: document.querySelector("[data-ontology-map-source-note]")?.textContent ?? "",
+        bars: document.querySelectorAll("[data-ontology-node-bar]").length,
+        capsules: document.querySelectorAll('[data-ontology-node-kind="metric"]').length,
+        above: !!kol && !!collab && kol.querySelector("rect").getBoundingClientRect().bottom < collab.querySelector("rect").getBoundingClientRect().top,
+        metrics: collab?.getAttribute("data-ontology-node-metrics") ?? "",
+      };
+    });
+    if (!/数据都由团队维护/.test(r.note) || r.bars) errors.push(`[W6b] 只有一种来源时该只写一句话、不画色条：${r.note} / ${r.bars}`);
+    if (r.capsules) errors.push(`[W6b] 只用到一个类型的指标该收进卡片，不画胶囊：${r.capsules}`);
+    if (!r.above) errors.push("[W6b] 达人（一）应在合作（多）上面");
+    if (!(Number(r.metrics) >= 1)) errors.push(`[W6b] 合作卡片该写指标数：${r.metrics}`);
+    await allViewports("W13b-业务地图", async (v) => {
+      if (v.width < 768) {
+        const radio = page.getByRole("radio").first();
+        if ((await radio.getAttribute("aria-checked")) !== "true") await radio.click();
+        await page.waitForTimeout(200);
+      }
+    });
   });
 
   let askSid = "";

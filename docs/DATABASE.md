@@ -290,12 +290,12 @@ pg/mysql。
 | `credit_balances` | 每个工作空间一行余额（毫积分）：本周期起止、`monthly` / `included` / `purchased` / `overdraftLimit` / `usedThisPeriod`、已发的阈值通知 `notified`、暂停 `pausedAt` / `pausedReason`、乐观锁 `version` | 主键 `workspaceId` | — |
 | `credit_grants` | 每次发放一批积分（`kind`：period / purchase / trial / grant），`amount` / `remaining`、`expiresAt`、来源账单、原因、操作人 `by` | — | `idx_credit_grants_kind (workspaceId, kind, expiresAt)` |
 | `credit_ledger` | 余额的每一次变化（只追加）：`delta`、`bucket`（included / purchased）、`reason`、关联的发放 / 用量、`balanceAfter` | — | `idx_credit_ledger_at (workspaceId, at)` |
-| `usage_events` | 每次模型请求 / 每段沙箱分钟（只追加）：谁、来源（`source`）、运行、Agent、连接与模型、是否 Kumi 模型（`managed`）、四类 tokens、分钟、成本（微美元）、毫积分 | — | `(workspaceId, at)`、`(workspaceId, userId, at)`、`(workspaceId, source, at)`、`(workspaceId, runId)` |
-| `model_prices` | 计费用的模型目录价（全局表，微美元 / 百万 tokens，带生效时间） | `uq_model_prices_effective (model, effectiveFrom)`（全局，例外） | — |
+| `usage_events` | 每次模型请求 / 每段沙箱分钟（只追加）：谁（`userId`，记在谁名下见 ARCHITECTURE「计费 · 计量」）、来源（`source`：conversation / app / api / eval / builder / draft / title / sandbox）与 `sourceRef`（应用引用 / API Key id / 评估任务 id / 会话 id / 一次起草）、运行、Agent、连接与模型、是否 Kumi 模型（`managed`）、四类 tokens（`inputTokens` 是未命中缓存的输入）、分钟、成本（微美元，自带 Key 也算作参考）、毫积分（自带 Key 为 0） | — | `(workspaceId, at)`、`(workspaceId, userId, at)`、`(workspaceId, source, at)`、`(workspaceId, runId)` |
+| `model_prices` | 计费用的模型目录价（全局表，微美元 / 百万 tokens，带生效时间）：启动时从 `shared/billing/models.ts` 同步，目录 id 与上游模型名各一行，单价变了插新行、不改旧行；用量按发生时的生效价算 | `uq_model_prices_effective (model, effectiveFrom)`（全局，例外） | — |
 | `billing_invoices` | Kumi 侧的每一笔应收（Stripe 账单的镜像 + 线下付款通知书）：编号 `number`（`KM-<yyMM>-<4 位>`）、种类、渠道、状态、金额、明细 `lines`、到账后生效的内容 `applies`、线下识别码 `reference`、到期 / 到账时间、渠道 id、托管页 `hostedUrl`（`TEXT`）、发票登记 `taxInvoice` | `uq_billing_invoices_number (number)`（全局，例外） | `idx_billing_invoices_created (workspaceId, createdAt)`；全局（例外）：`idx_billing_invoices_due (status, dueAt)`、`idx_billing_invoices_channel_ref (channelRef)` |
 | `trial_claims` | 试用一次的判定键（`email:…`、`domain:…`、`card:…`），插入撞主键 = 已经试用过 | 主键 `key`（`VARCHAR(255)`，utf8mb4 约 1 KB，在 3,072 字节内） | — |
 | `billing_catalog` | 价目表（全局）：平台管理员建的套餐 / 积分包版本（`kind` plan / pack、`key` 套餐 id / 积分包 id、`version`、`status` draft / active / retired、版本数据 `data`），覆盖代码默认目录；每个键同一时间只有一个上架版本（上架时条件更新把旧的改成 retired） | `uq_billing_catalog_version (kind, key, version)`（全局，例外） | `idx_billing_catalog_status (kind, status)` |
-| `runs`（加列） | `cacheReadTokens`、`cacheWriteTokens`、`credits`（毫积分），默认 0 | — | — |
+| `runs`（加列） | `cacheReadTokens` / `cacheWriteTokens`：这次运行（不含子运行，子运行在自己那一行）缓存命中 / 缓存写入的输入 tokens，`inputTokens` 不含这两项；`credits`：这次运行扣的毫积分（自带 Key、演示模型为 0）。三列等于这次运行 `usage_events` 之和，运行收尾时写；默认 0，旧运行不回填 | — | — |
 | `users`（加列） | `emailVerifiedAt`（毫秒，可空）：`PLATFORM_ADMIN_EMAILS` 只认已验证邮箱的账号 | — | — |
 
 ### 其他差异

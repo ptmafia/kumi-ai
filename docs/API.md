@@ -36,7 +36,8 @@
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
 | GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
-| POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
+| POST | /workspaces | `{ name, plan?: "internal" }` 创建工作空间（仅登录）。同时建订阅与积分余额：套餐按 `KUMI_BILLING_DEFAULT_PLAN`（非生产默认「内部」）；`plan: "internal"` 只对平台管理员生效（别人传了忽略） |
+| GET | /billing/status | 账号菜单那一行（所有角色）：`{ plan, status, trialEndsAt, available }`——`plan` 为 `free / starter / pro / enterprise / agency_client / internal`，`available` 是可用积分（向上取整，可为负 = 透支中；「内部」套餐不限额度为 `null`） |
 
 ## 成员与邀请（所有者）
 
@@ -280,7 +281,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications, unreadSessions }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions/:id/read | 标记已读：把自己在这个会话的已读点推到现在（不早于最近一次运行结束），返回 `{ ok: true }`；能查看就能调（查看者也可以），看不到的会话 403 / 404 |
 | POST | /sessions | `{ agentId, name?, kind?, approvalMode?, attachments? }` 创建会话（成员以上）；`attachments` 是首页附件的 id（`POST /uploads` 返回，最多 8 个），先校验（是自己的、没过期、合计不超过 40 MB）再建会话，认领进新会话后仍是待发送、id 不变，随第一条 `POST /sessions/:id/runs` 的 `attachments` 发出；校验或认领失败返回 400，不留下空会话；`kind` 只能是 `conversation`（默认）或 `debug`（编辑页的试用栏；界面上叫「试用」）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
-| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0；`waitedMs` 是等你确认 / 回答的累计时长，毫秒，重叠的等待只算一次，用时 = `finishedAt − createdAt − waitedMs`）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0；`waitedMs` 是等你确认 / 回答的累计时长，毫秒，重叠的等待只算一次，用时 = `finishedAt − createdAt − waitedMs`；`cacheReadTokens` / `cacheWriteTokens` 是缓存命中 / 写入的输入 tokens，`inputTokens` 不含这两项；`credits` 是这次运行扣的毫积分，自带 Key 为 0；`cost` 是美元，连接没填单价时按平台价目表估）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /uploads?name= | 首页附件（还没有会话时上传）：请求体同下面的会话附件，单个不超过 20 MB；返回 `{ id, name, mimeType, size, expiresAt }`。只属于上传人（别人不能认领、移除、预览），24 小时内没认领的由保留期任务删除；查看者 403 |
@@ -297,7 +298,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET | /sessions/:id/entries/:entryId/images/:index | 取消息里的原图 |
 | GET | /sessions/:id/card-image?url= | 卡片与确认卡里的外链图片：服务端代取（只取这个会话里出现过的 https 地址，只收位图、≤ 5 MB），没出现过 404 |
-| GET | /runs/:id | 运行状态（含 `agentId`：实际回答的 Agent）、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
+| GET | /runs/:id | 运行状态（含 `agentId`：实际回答的 Agent；`inputTokens` / `outputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `credits`〔毫积分〕/ `cost`，含义同上）、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
@@ -492,6 +493,14 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 前端每个请求还带 `x-time-zone`（浏览器的 IANA 时区名）：`POST /sessions/:id/runs` 据此在系统提示词里写今天的日期（不认识或没有时用服务器时区）。
 
 错误返回 `{ "error": "说明", "code"?: "…", "details"?: {…} }`（`details` 给程序用：校验失败的字段、下一步；带 `code` 的 5xx 业务错误也带，例如本体实时查询全部来源失败的 502 `live_failed` 带每个来源的报告与 `next`），说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，实例或工作空间的运行数满了 429（带 `Retry-After`）。工具返回的业务错误作为模型可见的工具结果保存。
+
+**402：套餐与积分**（`shared/billing/errors.ts`；前端统一交给 `useUpgradePrompt()`：所有者弹升级对话框，其他角色提示已通知所有者）。`code` 是下面五种之一，`details` 是 `{ feature?, limit?, used?, plan?, current?, previewable? }`：`feature` 是哪项权益（`apps`、`ontologyScenarios`、`evals`、`apiKeys`、`draftsPerDay`、`membersMax`、`editorSeatsIncluded`、`ontologyMaxObjects`、`ontologyMaxLinks`、`appTableRows`、`appDataBytes`；模型档位为 `model_tier`），`limit` / `used` 是上限与已用，`plan` 是建议升级到的套餐（第一个满足的入门 / 专业 / 企业版），`current` 是当前套餐。提示里写套餐名与上限（「免费版最多 2 个应用：现有的照常使用，要新建请升级套餐」）。
+
+| code | 何时 |
+|---|---|
+| `plan_required` | 到了套餐上限或套餐不含这项：新建应用（发布新应用、确认卡预览也会提前返回）、新建场景本体、发起评估 / 打开自动评估、新建 API Key、当天起草次数（最近 24 小时）、邀请 / 改角色 / 接受邀请时成员与查看者超出 `membersMax`、免费版加第 2 位编辑者、本体实例 / 关系与应用数据（行数、总量）超出套餐值。**只拦新建**：降级后超出的已有资源照常读写。环境变量（`ONTOLOGY_MAX_*`、`APP_TABLE_MAX_ROWS`、`APP_DATA_MAX_BYTES`）是「内部」套餐的值与全局上限，到了它照旧 413 |
+| `seat_required` | 付费套餐加编辑者（邀请编辑者、改为编辑者 / 所有者、接受编辑者邀请）超出已购席位；`details.previewable = true`（Stripe 订阅，可自助加席位）或 `false`（线下付款，联系我们） |
+| `credits_exhausted` · `payment_overdue` · `models_paused` | 积分用完、逾期暂停、风控暂停（积分池、订阅任务接上） |
 
 ## 外部调用
 

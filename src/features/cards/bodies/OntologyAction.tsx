@@ -3,6 +3,7 @@ import type { BodyProps } from "./props";
 import { locale, t } from "@/lib/i18n";
 import { reviewSentence } from "../../../../shared/ontology/action-readable.ts";
 import { PreviewPanel } from "../PreviewPanel";
+import { reviewPreview } from "./ontologyActionModel";
 
 const NOOP = () => undefined;
 
@@ -19,7 +20,7 @@ export function OntologyActionBody({ card }: BodyProps<"ontology_action">) {
         <span data-user-content>{reviewSentence(d.review.note, d.review.reviewers.map((r) => r.name), locale())}</span>
       </p>
       <p className="m-0 text-caption break-words text-ink-3">{t("评审通过后会以发起人的身份自动执行，执行前再检查一次；评审人不能改参数，要改请退回并写明原因。")}</p>
-      <PreviewPanel preview={d.preview} args={d.args as Record<string, unknown>} editing={false} onArgs={NOOP} />
+      <PreviewPanel preview={reviewPreview(d.preview)} args={d.args as Record<string, unknown>} editing={false} onArgs={NOOP} />
     </div>
   );
 }

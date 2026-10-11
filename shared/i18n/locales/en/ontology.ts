@@ -2269,5 +2269,6 @@ const dict: Record<string, string> = {
   "用到的分群「{name}」已经删除": "The segment \"{name}\" it uses was deleted",
   "用到的分群「{name}」暂不可算：{reason}": "The segment \"{name}\" it uses can't be computed right now: {reason}",
   "用到的指标「{name}」已经删除": "The metric \"{name}\" it uses was deleted",
+  "先评审的条件": "Review-first condition",
 };
 export default dict;

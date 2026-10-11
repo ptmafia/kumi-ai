@@ -2269,5 +2269,6 @@ const dict: Record<string, string> = {
   "用到的分群「{name}」已经删除": "使用しているセグメント「{name}」が削除されました",
   "用到的分群「{name}」暂不可算：{reason}": "使用しているセグメント「{name}」は現在計算できません：{reason}",
   "用到的指标「{name}」已经删除": "使用している指標「{name}」が削除されました",
+  "先评审的条件": "レビューする条件",
 };
 export default dict;

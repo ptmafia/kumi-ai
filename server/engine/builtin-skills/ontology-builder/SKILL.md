@@ -144,6 +144,10 @@ metadata:
 - `create_scenario { name, slug, description, uses }`：新建场景（要确认），之后 `save_ontology` 的 `target` 用返回的 id。
 - `show_ontology_changes { id? }`：把草稿里待处理的变更（必须评审没通过的、要所有者同意的、被退回的、检查变化放进草稿的）整理成清单卡片。用户从「检查变化 · 让助手处理」或本体页「待处理」过来时先调它。
 - 评审：`save_ontology` / `show_ontology_changes` 的结果是一张清单卡片，有「发起评审」；也可以调 `start_review`（`stepId` 用那一步的 `[step:…]` id，评审人不知道就留空让用户在确认卡里选）。评审人按组通过 / 退回；通过的条目自动写进草稿，被退回的结论带批注写回这个会话——按批注改好再用 `save_ontology` 提交。含个人信息的条目要工作空间所有者在本体页「待处理」里同意保存，你不能代替。
+- 动作的「先确认」与「主管评审」（用户说「预算调整超过 20% 要先问我」「日预算调整后超过 1 万要请王主管评审」）：用 `save_ontology` 改这个动作（`kind: "action"`, `op: "update"`）。
+  - 先请本人确认：`approval: { when, note }`，例如 `{ "when": "abs(params.daily_budget - object.daily_budget) > 0.2 * object.daily_budget", "note": "调整超过 20% 时先请你确认" }`。
+  - 先请别人评审：`review: { when, note, reviewers }`，例如 `{ "when": "params.daily_budget > 10000", "note": "调整后的日预算超过 1 万时先请主管评审", "reviewers": ["wang@example.com"] }`。`reviewers` 写成员的邮箱（或名字），也可以写 `role:core_maintainer`（共享核心的维护者，不知道找谁时用它）、`role:owner`（工作空间所有者）、`role:scenario_owner`（这个本体的所有者）。金额按本体的主单位写（元，不是分）。
+  - `note` 是一句给营销人员看的话（会出现在动作页签和评审卡上），写成「…时先请主管评审」。之后 Agent 做这个动作时会自动提交评审，通过后服务端执行，不用你再管；评审人不能改参数。改动作属于必须评审的变更，能发布的人可以直接「通过并发布」。
 
 ## 参考文件
 

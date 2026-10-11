@@ -33,6 +33,7 @@
 | POST | /auth/signup | 仅 `ALLOW_SIGNUP=true` 时开放 |
 | POST | /auth/logout | 退出 |
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
+| PATCH | /me/membership | `{ ruleMail: boolean }` 自己在当前工作空间收不收自动规则的每日汇总邮件（`memberships.ruleMail`）；API Key 403。返回 `{ ruleMail }` |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
 | GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind = conversation`、未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
@@ -96,6 +97,7 @@
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
 - Agent 的 `data.memoryWrite`（允许保存记忆）要有 `data.memoryEnabled`（记忆，默认开）：两个同时给、`memoryEnabled: false` 时 `memoryWrite` 存成 `false`（`shared/agent-memory.ts`，与编辑页同一条规则）。
 - Agent 的 `data.appCreator`（能做应用，默认关）要有 `data.sandboxTools`（能运行代码、处理文件）：`sandboxTools` 不是 `true` 时 `appCreator` 存成 `false`（`shared/agent-sandbox.ts`，与编辑页同一条规则）。能做应用决定内置技能 `app-creator` 与 `publish_app` 工具（还要工作空间配好执行环境、开通应用发布）；只开沙箱不再带它们。
+- bootstrap 的 `ruleMail`（可选）：账户菜单「自动规则的提醒同时发邮件（每天一封）」的开关值；只在部署配了邮件服务（`KUMI_MAIL_PROVIDER` 不是 none）、且工作空间里至少有一条通知别人（负责人、本体负责人或指定成员）的自动规则时才有，没有这个字段就不显示开关。邮件底部的关闭链接是 `#/?account=mail`，打开账户菜单。
 - bootstrap 的 `settings.sandboxReady`：工作空间的执行环境配好没有（与服务端 `sandboxSettingsFor` 同一判断）；和 `settings.publish.available / enabled` 一起是前端算内置技能条件的依据（`shared/builtin-skills.ts` `builtinEnvOf`）。
 - Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
 - Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（共享核心或场景，最多 5 个；写 `"core"` 时换成共享核心的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（核心原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
@@ -246,6 +248,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 - 执行前复核：Agent 配置里还选着这个动作、还绑定着本体，运行者还看得到、还能编辑，否则 403；评估运行里一律不执行。
 - 结果：`{ ok: true, action, op, title, objectTitle, object（写入后的实例；删除是 { _oid, deleted: true }）, changes: [{ property, title, before, after }], linksAdded, linksRemoved, warnings, note }`。实例版本记录 `origin: "action"`、diff 带 `via: { action, actionId }`；操作审计 `ontology.action`（detail：`action, op, ontologyId, type, actionId, params`（值截到 200 字）`, result: { changes, linksAdded, linksRemoved }, via`（`agent` / `automation:<id>` / `app:<ref>` / `review:<id>`））。
 - 集成动作（`kind: "integration"`，P1 N3）：参数是 `{ object: _oid, params? }`（只有 `update`，可以作用在来源类型上）。每次都要确认（Solo、免确认名单都不放行）；确认卡沿用集成动作自己的预览（`preview.component` 是集成声明的组件，没有声明时是 `diff`），`data.ontologyAction` 另带 `integration: { platform, name, standard }`、`preconditions`（表达式，界面写成句子）与 `props`（句子要用的属性标题），`editable` 只有 `/params/<名字>`。缺写动作、缺授权、没有集成时不发确认卡，工具错误末尾带 `[next] [...]`（`add_actions`（`write: true`）/ `connect` / `build_integration`）。只调一次集成、不重试：成功结果另带 `integration: { id, name, platform, action, status }`；结果不明（超时、连不上、平台 5xx）时结果是 `{ ok: false, unknown: true, title, objectTitle, integration, note }`（note 请用户到平台核对、不要重复操作），10 分钟内再对同一对象执行同一动作，确认卡的提醒里写明；平台拒绝时工具错误「这次没有改成：…。没有重试」（401 / 403 的 code 是 `write_scope_missing`，带去连接）。审计 `ontology.action` 另加 `ok` 与 `integration: { id, action, standard, status, ms, unknown? }`。
+- 主管评审（`review: { when, note, reviewers }`，P1 N4）：`review.when` 为真、解析出别的评审人时不出确认卡、不执行，结果是 `{ ok: true, submitted: true, reviewId, reviewers: [名字], note }`，`details` 是卡片 `ontology_action`（[CARDS.md](CARDS.md)）；评审通过后服务端以发起人身份重新检查再执行（审计 `ontology.action` 的 `via: "review:<评审单 id>"`、`reviewId`、`reviewers`），结果写回会话。审计 `ontology.action.review`：提交时 `{ phase: "submit", action, ontologyId, reviewId, reviewers, via, params（键名） }`，结束时 `{ phase: "closed", action, reviewId, verdict: approve / reject / expired / none, reason, approvers, executed?, why? }`。`reviewers` 写成员 id / 邮箱 / 名字，或 `role:owner`、`role:core_maintainer`、`role:scenario_owner`（其他 `role:` 校验报 `action_reviewer`）；解析后只剩发起人自己时改为本人强制确认（`data.ontologyAction.selfReview` 是评审原因）。确认卡上的提醒 `data.ontologyAction.warnings` 是 `[{ message, params?, author? }]`：`author` 是约束的说明（本体作者写的，原样显示），其余是源文案 + 参数（界面翻译）。
 - 打开动作（`enable_ontology_action { action }`，P1 N3）：只在运行者能编辑这个 Agent、绑定的本体里还有没选上且运行者能编辑的动作时出现；要确认（`preview.component: "ontology_enable_action"`，`data: { agentName, actionTitle, action }`，没有面板）。确认后写进 Agent 的 `ontology.actions`（上限 30，满了 400）、审计 `ontology.agent_action.enable`（detail：`action, ontologyId, sessionId`），这次运行里马上能调用 `onto_<名字>`；结果 `{ ok, action, title, tool, note }`。评估运行里拒绝。
 
 ### 上传文件导入与个人信息同意
@@ -310,7 +313,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 ## 评审单（仅登录）
 
-把会话里的一张卡片（`compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post`）交给同事评审，结论写回会话（[CARDS.md](CARDS.md) 第 4c 节）。评审单是资产（类型 `review`，名称 = 卡片标题，所有者 = 发起人，默认私有），每个评审人有查看授权；API Key 一律 403「评审单需要登录 Kumi」。
+把会话里的一张卡片（`compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post`、`ontology_changes`）交给同事评审，结论写回会话（[CARDS.md](CARDS.md) 第 4c 节）。评审单是资产（类型 `review`，名称 = 卡片标题，所有者 = 发起人，默认私有），每个评审人有查看授权；API Key 一律 403「评审单需要登录 Kumi」。本体动作的主管评审（卡片 `ontology_action`，P1 N4）只由服务端在 `onto_*` 工具里发起（这里 `POST /reviews` 400）：只有整体结论、只能 `approve` / `reject`（`abstain` 400「这张评审单只能通过或退回」，没给整体结论 400「请选择通过或退回」），第一位评审人提交就关闭；`summary.outcome { status, message, params }` 写明通过后执行的结果（`done` / `unknown` / `skipped` / `failed` / `rejected`），`review_closed` 通知的 `data.outcome` 是状态；`review.create` 审计的 `via` 为 `"server"`。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|

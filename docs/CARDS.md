@@ -157,6 +157,15 @@ Value 有三种写法：
 - **确认卡**：`save_ontology` / `propose_ontology_changes` 的预览组件就是这张清单（`PreviewView.component: "ontology_changes"`）。每条可以取消勾选（参数 `skip`，提交里的序号；同一条提交拆出的几项一起跳过），「修改」时名称与业务说明可改（`editable` 是 `/skip` 与 `/changes/<i>/value/title`、`/changes/<i>/value/description`）。缺业务说明、套不上草稿、场景里夹带核心变更而运行者不能编辑共享核心时，不发确认卡，原因与改法直接交给模型。
 - **评审**：清单卡片能发起评审（`REVIEWABLE_CARD_TYPES`），评审项是分组（拆出的核心变更是 `core:<组>`），可以整组通过；整体意见算进每一组，有人退回就是退回。评审单关闭时服务端（`server/ontology/change-review.ts` 的关闭钩子）把每组结论写进草稿的 `reviewed`（按条目内容的哈希，内容改过的不写），不依赖模型；来自会话的结论照常写回会话（`<review_result>`）。本体页「待处理」也能直接把必须评审的条目整理成这张卡片发起评审（评审单不在会话里，只写回草稿）。
 
+### 交给主管评审的本体动作（ontology_action）
+
+服务端生成的卡片（本体 P1 N4，设计 §3.3），模型不能用 `show_card` 画。本体动作定义了 `review: { when, note, reviewers }`、这次 `review.when` 为真、而且解析出别的评审人时，`onto_*` 工具**不出本人确认卡、不执行**，改为提交评审：工具结果里直接带这张卡片（`details` 是 `CardDetails`，前端 `isCardResultTool` 认 `onto_*`），会话里那一步就是它，下面是「评审中 · n/total」状态条。
+
+- **内容**（`shared/cards/types.ts` 的 `OntologyActionCardData`）：评审原因与评审人一句话（`reviewSentence`：「调整后的日预算超过 1 万时先请主管评审（评审人：王主管）」）、「评审通过后会以发起人的身份自动执行……评审人不能改参数」、和确认卡同一份预览（前后对比、集成预览、会改哪个平台、前置条件；`editable` 为空，只读）。数据里另有定下的参数 `args`、运行时 `ids`、发起方式 `via`、计划指纹 `fingerprint`。标题是「动作「对象」」，按发起人的语言。
+- **评审**：只能由服务端发起（`SERVER_REVIEW_CARD_TYPES`；用户在卡片上、模型用 `start_review` 都不能再发起，400）；没有评审项，只有整体结论，只能通过或退回（不能弃权）；第一位评审人提交就结束（评审人 `required: false`）；不接着运行会话（`continueOnClose: false`）。
+- **结束后**：关闭钩子（`server/ontology/action-review.ts`）在通过时以发起人的身份重新装运行时、重新计划，指纹不一致（对象被改过、入参变了）、前置条件不满足、发起人没有编辑权限或已离开 → 不执行；否则执行（集成动作照常只调一次、不重试）。退回、过期、没人通过 → 不执行。结果写进评审汇总的 `outcome { status: done / unknown / skipped / failed / rejected, message, params }`：写回会话的「评审结论」多一行、评审结论卡显示它、`review_closed` 通知的 `data.outcome` 是状态（铃铛里写「已通过，已执行」等）。
+- **没有别的评审人**（定义只写了 `role:owner` 而发起人就是所有者……）：不提交评审，改为本人强制确认，确认卡写「没有别的评审人，改为请你确认：…」（`data.ontologyAction.selfReview`），Solo、免确认名单同样不放行。
+
 ## 4b. 向用户提问（ask_user）
 
 ```jsonc

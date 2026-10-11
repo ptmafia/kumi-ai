@@ -205,8 +205,6 @@ const dict: Record<string, string> = {
   "约束「{name}」没写作用于哪个类型（on）": "Rule \"{name}\" doesn't say which type it applies to (on)",
   "分组规则「{name}」没写归到哪个类型（target.type）": "Grouping rule \"{name}\" doesn't say which type it groups into (target.type)",
   "度量「{name}」没写作用于哪个类型（on）": "Measure \"{name}\" doesn't say which type it applies to (on)",
-  "「{name}」缺「{field}」": "\"{name}\" is missing \"{field}\"",
-  "「{name}」的「{field}」格式不对": "\"{field}\" of \"{name}\" isn't in the right format",
   "「{question}」的引用不对：本体里没有叫「{name}」的类型（引用写类型名或标题，现有：{list}）": "\"{question}\" has a wrong reference: the ontology has no type called \"{name}\" (use a type name or title; existing: {list})",
   "「{question}」的引用不对：本体里没有叫「{name}」的指标（引用写指标名或标题，现有：{list}）": "\"{question}\" has a wrong reference: the ontology has no metric called \"{name}\" (use a metric name or title; existing: {list})",
   "有来源没有映射需要的属性": "A source doesn't map a required property",
@@ -2089,5 +2087,23 @@ const dict: Record<string, string> = {
   "回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。": "When answering, refer to types, properties, dimensions and metrics by their titles (e.g. \"Publish date\", \"Influencer · Platform\"), not internal or field names (publish_date, influencer.platform); title, propertyTitle, timeTitle, dimensionTitles and groupByTitles in tool results are the titles.",
   // 已经同意过的个人信息列导入时不再问（走查 8）
   "「{columns}」已经同意过保存，这次不用再同意；界面和 Agent 只看到打码后的值。": "\"{columns}\" already have consent to be saved, so no consent is needed this time; the UI and Agents only see masked values.",
+  // R9-2 旧定义规范化与发布检查文案
+  "「{name}」还缺一项必填设置": "\"{name}\" is missing a required setting",
+  "「{name}」有一项设置的写法不对": "One of the settings of \"{name}\" isn't written correctly",
+  "约束「{name}」还没写要检查的条件": "Rule \"{name}\" doesn't say what to check yet",
+  "约束「{name}」还没定不满足时是拒绝写入还是只提醒": "Rule \"{name}\" doesn't say whether to reject the record or just warn when it fails",
+  "约束「{name}」还没写不满足时给人看的提示": "Rule \"{name}\" has no message to show when it fails",
+  "约束「{name}」还没定作用于哪类东西": "Rule \"{name}\" doesn't say which object type it applies to",
+  "指标「{name}」还没定能按日、周还是月看": "Metric \"{name}\" doesn't say whether it can be viewed by day, week, or month",
+  "指标「{name}」还没定按我们自己的数据还是平台报的数算": "Metric \"{name}\" doesn't say whether it uses our own data or the platform-reported numbers",
+  "指标「{name}」还没定显示成数字、金额还是百分比": "Metric \"{name}\" doesn't say whether to show a number, an amount, or a percentage",
+  "指标「{name}」还没定能按什么拆开看": "Metric \"{name}\" doesn't say what it can be broken down by",
+  "指标「{name}」还没定按哪个时区算日期": "Metric \"{name}\" doesn't say which time zone to use for dates",
+  "指标「{name}」还缺业务说明": "Metric \"{name}\" needs a business description",
+  "指标「{name}」还缺给人看的名字": "Metric \"{name}\" needs a display name",
+  "度量「{name}」还没定作用于哪类东西": "Measure \"{name}\" doesn't say which object type it applies to",
+  "度量「{name}」还没定怎么汇总（求和、计数……）": "Measure \"{name}\" doesn't say how to aggregate (sum, count, …)",
+  "度量「{name}」还缺给人看的名字": "Measure \"{name}\" needs a display name",
+  "旧写法的规则「{text}」已先当说明保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布": "The old-style rule \"{text}\" is kept as a note for now and needs attention: to exclude data from the numbers, have the builder assistant turn it into a measure filter; otherwise delete it. It doesn't block publishing",
 };
 export default dict;

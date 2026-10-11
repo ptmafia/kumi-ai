@@ -112,10 +112,13 @@ test("补全：propose_type_from_data 提议过的类型按记录补 titleProper
   assert.deepEqual([(ms.change.value as any).on, (ms.change.value as any).property], ["collaboration", "cost"]);
 });
 
-test("发布检查的形状问题：给人看的源文案带名字和字段", () => {
-  const raw = with_(kolDef(), { constraints: [{ name: "test_rows_excluded", type: "exclusion" } as never] });
-  const t = shapeIssues(raw).map((i) => interpolate(i.message, i.params as never));
-  assert.ok(t.includes("「test_rows_excluded」缺「on」"), t.join("\n"));
+test("发布检查的形状问题：给人看的源文案用标题和业务话，字段名只在路径里（走查 9）", () => {
+  const raw = with_(kolDef(), { constraints: [{ name: "test_rows_excluded", type: "exclusion", description: "测试单不算" } as never] });
+  const list = shapeIssues(raw);
+  const t = list.map((i) => interpolate(i.message, i.params as never));
+  assert.ok(t.includes("约束「测试单不算」还没定作用于哪类东西"), t.join("\n"));
+  assert.ok(list.some((i) => i.path === "constraints.test_rows_excluded.on"));
+  assert.ok(t.every((s) => !/\b(on|check|severity|message)\b/.test(s)), t.join("\n"));
 });
 
 // ── DB：save_ontology 的计划（确认卡之前）──

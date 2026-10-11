@@ -21,6 +21,7 @@ import { changeOpSchema, parseDef, parseSettings } from "../../shared/ontology/s
 import { emptyDef, isMetricReuse, type ChangeOp, type Layer, type OntologyAssetData, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 import { validTimezone } from "../../shared/ontology/validate.ts";
 import { definitionHash } from "../../shared/ontology/version.ts";
+import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 
 export const CORE_REF = "core";
 export const CORE_SLUG = "core";
@@ -344,7 +345,7 @@ export async function exportDefinition(ctx: Context, ref: string, v?: number): P
   else {
     const row = await repo(OntoVersions).findOne({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, v } });
     if (!row) fail(404, "找不到这个版本");
-    def = JSON.parse(row!.definition) as OntologyDef;
+    def = parseStoredDef(row!.definition);
   }
   const { build: _b, profiles: _p, reviewed: _r, ...definition } = def;
   return { format: "kumi.ontology/1", name: a.name, layer: data.layer, slug: data.slug, v: v ?? null, definitionHash: definitionHash(definition), definition };
@@ -433,8 +434,8 @@ export async function createScenario(ctx: Context, input: ScenarioInput, locale:
 export async function publishedOf(ontologyId: string): Promise<OntologyDef | null> {
   const a = await repo(Assets).findOne({ where: { id: ontologyId }, select: { locatorId: true } });
   if (!a?.locatorId) return null;
-  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, published: true } });
-  return d?.published ? (JSON.parse(d.published) as OntologyDef) : null;
+  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, published: true, settings: true } });
+  return d?.published ? parseStoredDef(d.published, d.settings) : null;
 }
 
 /** 删除（进回收站，30 天）：要能管理；核心要先删掉全部场景（onTrash 钩子检查） */

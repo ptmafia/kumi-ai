@@ -180,8 +180,8 @@ export type LinkDef = {
 };
 
 export type ConstraintDef = { name: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string };
-/** text ≤ 1000 */
-export type GuidanceDef = { name: string; text: string; on?: string };
+/** text ≤ 1000；legacy = 读取时从旧写法的约束转来、还没处理（发布检查提示，不挡发布；shared/ontology/upgrade.ts） */
+export type GuidanceDef = { name: string; text: string; on?: string; legacy?: boolean };
 
 /** 分组规则：营销活动 ← 广告活动 */
 export type GroupingRuleDef = {

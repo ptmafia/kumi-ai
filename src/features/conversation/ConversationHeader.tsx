@@ -114,11 +114,26 @@ export function ConversationHeader({
         </StatusPill>
       )}
       {progress && (
-        <span className="flex min-w-0 shrink items-center" data-build-progress title={[progress.line, progress.pending].filter(Boolean).join("\n")}>
-          <StatusPill tone={progress.pending ? "warn" : "info"} icon={ListChecks} className="min-w-0 max-w-full">
-            <span className="truncate">{progress.line}</span>
-          </StatusPill>
-        </span>
+        // 窄的时候截断：悬停看全文，点开（触屏也行）弹出完整的进度（走查 9：1280 宽下「第 1 步 · 定范围 · 已决定 0 / …」读不全）
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              data-build-progress
+              title={[progress.line, progress.pending].filter(Boolean).join("\n")}
+              aria-label={t("构建进度：{line}", { line: progress.line })}
+              className="flex min-w-0 shrink items-center rounded-full outline-none focus-visible:shadow-focus"
+            >
+              <StatusPill tone={progress.pending ? "warn" : "info"} icon={ListChecks} className="min-w-0 max-w-full">
+                <span className="truncate">{progress.line}</span>
+              </StatusPill>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" data-build-progress-full className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-1">
+            <p className="m-0 text-ui break-words text-ink">{progress.line}</p>
+            {progress.pending && <p className="m-0 text-caption break-words text-warn-fg">{progress.pending}</p>}
+          </PopoverContent>
+        </Popover>
       )}
       {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没；窄屏收进 ⋯ 菜单（ConversationPage） */}
       {/* 含日文的文字不用等宽字体，数字用等宽数字（日文评审 #11） */}

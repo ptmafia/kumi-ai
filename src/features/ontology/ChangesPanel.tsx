@@ -156,14 +156,14 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
         actions={
           reviewable.length > 0 && !view.review && (view.can.review || view.can.decide) ? (
             <>
-              {view.can.decide && reviewable.length > 1 && (
+              {view.can.decide && (
                 <Button size="sm" disabled={!!busy} onClick={approveAll} data-ontology-approve-all>
                   <CheckCheck />
                   {t("全部通过（{n} 条）", { n: reviewable.length })}
                 </Button>
               )}
               {view.can.review && (
-                <Button size="sm" variant={view.can.decide && reviewable.length > 1 ? "secondary" : "primary"} onClick={() => setReviewing(true)} data-ontology-start-review>
+                <Button size="sm" variant={view.can.decide ? "secondary" : "primary"} onClick={() => setReviewing(true)} data-ontology-start-review>
                   <ClipboardCheck />
                   {t("发起评审（{n} 条）", { n: reviewable.length })}
                 </Button>

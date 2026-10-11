@@ -473,6 +473,7 @@ const ACCENT_FILL_ALLOWED: Record<string, string> = {
   "src/app/SidebarRail.tsx": "收起的图标栏上「新结果」按钮的未读点",
   "src/features/connections/integrations/IntegrationOAuthSetup.tsx": "当前步骤的序号圆点",
   "src/features/conversation/Composer.tsx": "上传进度条",
+  "src/features/billing/UsagePage.tsx": "「用量」本周期积分进度条",
 };
 test("规则 13：按钮没有 accent（墨靛）一档，主按钮都是墨色", () => {
   const button = readFileSync(join(SRC, "components/ui/button.tsx"), "utf8");

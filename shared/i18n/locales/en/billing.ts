@@ -44,7 +44,7 @@ const dict: Record<string, string> = {
   "自带 API Key": "Your own API key",
   "执行服务（分钟）": "Execution service (minutes)",
   "本月积分已用完": "You've used all credits for this month",
-  // Settings panes (src/features/settings/nav.ts, ComingSoon.tsx)
+  // Settings panes (src/features/settings/nav.ts)
   "套餐与账单": "Plans & billing",
   "用量": "Usage",
   "订阅": "Subscriptions",

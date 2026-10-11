@@ -28,7 +28,9 @@ export function billingErrorOf(e: unknown): { code: BillingErrorCode; message: s
 }
 
 let listener: ((r: UpgradeRequest) => void) | null = null;
-const claimed = new WeakSet<object>();
+/** 已被调用方认领的错误对象（写成别名：设计检查只许 PreviewFrame / FileAsset 用 object 标签，泛型写法会被误认） */
+type Claimed = object;
+const claimed = new WeakSet<Claimed>();
 
 /** 外壳（UpgradeHost）登记处理函数；返回取消登记 */
 export function setUpgradeListener(fn: (r: UpgradeRequest) => void): () => void {

@@ -44,7 +44,7 @@ const dict: Record<string, string> = {
   "自带 API Key": "独自の API キー",
   "执行服务（分钟）": "実行サービス（分）",
   "本月积分已用完": "今月のクレジットを使い切りました",
-  // 設定の区分（src/features/settings/nav.ts、ComingSoon.tsx）
+  // 設定の区分（src/features/settings/nav.ts）
   "套餐与账单": "プランと請求",
   "用量": "使用量",
   "订阅": "サブスクリプション",

@@ -67,6 +67,12 @@ export const DEDUCT_MAX_RETRIES = 5;
 export const ENTITLEMENT_CACHE_MS = 30_000;
 /** 平台托管沙箱每 5 分钟记一次分钟数 */
 export const SANDBOX_METER_INTERVAL_MS = 5 * 60_000;
+/**
+ * 平台托管沙箱的成本（微美元 / 分钟，只用于毛利分析，不影响扣多少积分）：设计第 1 节「约 $0.0012 / 分钟」——
+ * Cloudflare Containers standard-1（1/2 vCPU、4 GiB、8 GB 盘，sandbox/cloudflare-executor/wrangler.jsonc）按目录价满载估。
+ * 实例规格或 Cloudflare 调价时改这一处（docs/LAUNCH-CHECKLIST.md 计费一节有核对项）。
+ */
+export const SANDBOX_COST_MICROS_PER_MINUTE = 1200;
 
 /** 免费邮箱域名：这些域名不按「企业域名」占试用名额，试用降档（设计 8.1）。全部小写。上线前复核（docs/LAUNCH-CHECKLIST.md） */
 export const FREE_MAIL_DOMAINS: readonly string[] = [

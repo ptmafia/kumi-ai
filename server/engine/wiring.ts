@@ -990,8 +990,10 @@ async function driveKumiRun(
         sandboxPlanned = true;
         let loadedSkills: Skill[] | undefined;
         const ready = (async () => {
-          const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal);
+          // 平台托管沙箱的分钟记在运行的发起者名下（与模型用量同一个人；运行登记晚于这里，记账时再取）
+          const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal, { runId, userId: () => runOf(runId)?.meter?.userId });
           if (!("env" in setup)) {
+            if (setup.creditsOut) tc.sandboxError = setup.error;
             console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
             if (!runEnded) emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
             return;

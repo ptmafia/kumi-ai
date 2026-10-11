@@ -10,7 +10,7 @@
 // 不改旧行）；costMicros 按用量发生时的生效价算。自带 Key 的模型按同名找参考价，找不到成本 0。
 // Kumi 模型（managed）按 creditsMilliFromCost 记毫积分；自带 Key、演示模型 0。扣减由 B3 经 setDeductor 挂进同一事务。
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { SANDBOX_MILLI_PER_MINUTE, type UsageSource } from "../../shared/billing/types.ts";
+import { SANDBOX_COST_MICROS_PER_MINUTE, SANDBOX_MILLI_PER_MINUTE, type UsageSource } from "../../shared/billing/types.ts";
 import { MANAGED_MODELS, type ManagedModel } from "../../shared/billing/models.ts";
 import { creditsMilliFromCost } from "../../shared/billing/credits.ts";
 import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
@@ -178,7 +178,7 @@ export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string;
   return { eventId, credits, out, costMicros: cost };
 }
 
-/** 记平台托管沙箱的分钟数（B6 调用）：1 积分 / 分钟；sourceRef = 会话 id */
+/** 记平台托管沙箱的分钟数（B6：server/billing/sandbox-meter.ts 调用）：1 积分 / 分钟，成本按 SANDBOX_COST_MICROS_PER_MINUTE；sourceRef = 会话 id（预览是 preview-<资产 id>） */
 export async function meterSandboxMinutes(m: { workspaceId: string; userId: string; runId?: string | null; sessionId: string; minutes: number; at?: number }): Promise<{ eventId: string; out: boolean }> {
   const minutes = tokens(m.minutes);
   const credits = minutes * SANDBOX_MILLI_PER_MINUTE;
@@ -204,7 +204,7 @@ export async function meterSandboxMinutes(m: { workspaceId: string; userId: stri
       cacheWriteTokens: 0,
       outputTokens: 0,
       minutes,
-      costMicros: 0,
+      costMicros: minutes * SANDBOX_COST_MICROS_PER_MINUTE,
       credits,
     });
     if (deductor && credits > 0) out = (await deductor(m.workspaceId, credits, { usageEventId: eventId, now: at })).out;

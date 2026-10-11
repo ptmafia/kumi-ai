@@ -256,6 +256,8 @@ export type ToolContext = {
    * 用到 env 的工具先 await 它（sandboxEnvOf）。
    */
   sandboxReady?: Promise<void>;
+  /** 沙箱没打开的原因要原样告诉模型时（平台托管沙箱积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
+  sandboxError?: string;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
   sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
   /**
@@ -370,9 +372,14 @@ export function childToolContextFor(
     activated: new Map(),
     subToolsets: parent.subToolsets,
     env: parent.env,
+    ...(parent.sandboxError ? { sandboxError: parent.sandboxError } : {}),
   };
   // 父运行的沙箱还在后台打开：就绪后子 Agent 也拿到同一个
-  if (parent.sandboxReady) child.sandboxReady = parent.sandboxReady.then(() => void (child.env = parent.env));
+  if (parent.sandboxReady)
+    child.sandboxReady = parent.sandboxReady.then(() => {
+      child.env = parent.env;
+      if (parent.sandboxError) child.sandboxError = parent.sandboxError;
+    });
   return child;
 }
 

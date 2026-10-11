@@ -1936,7 +1936,6 @@ const dict: Record<string, string> = {
   "去接数据": "Connect data",
   "去问问题": "Ask a question",
   "绑定到 Agent": "Bind to an Agent",
-    "Once published, Agents bound to it answer with these definitions. You can also hand it to the builder first to settle definitions and group campaigns into marketing initiatives.",
   "发布后，绑定它的 Agent 立即用新的定义回答。": "Once published, Agents bound to it answer with the new definitions right away.",
   "还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。":
     "Still missing: {names}. Connecting them answers {n} more questions. The builder sets it all up in one conversation: it connects missing platforms and asks you to upload any spreadsheet.",
@@ -1959,7 +1958,6 @@ const dict: Record<string, string> = {
     "Checks whether the data from your ad platforms and store gained or changed anything. Pure additions (new data fields, new values, newly grouped campaigns) are added automatically; everything else goes to To do for you to confirm.",
   "还有 {n} 项助手提的修改要先通过": "{n} changes from the builder need approval first",
   "帮我把本体还缺的数据接上：{list}。缺平台就在这个对话里接，缺表格就请我上传。": "Help me connect the data the ontology is still missing: {list}. Connect missing platforms right here in this conversation, and ask me to upload any spreadsheet you need.",
-    "Metric formulas, customer matching, campaign grouping and actions added by the builder must be approved before publishing: use Approve all under To do below, or Request review to ask teammates.",
   "账户设置 {n} 项已填": "{n} account settings filled in",
   "响应里有下一页的游标「{next}」，动作参数里有「{param}」：按游标翻页": "The response has a next-page cursor \"{next}\" and the action takes \"{param}\": page by cursor",
   "动作参数里有页码「{param}」：按页码翻页，取到不满一页为止": "The action takes a page number \"{param}\": page by number until a page comes back short",
@@ -2000,12 +1998,10 @@ const dict: Record<string, string> = {
   "绑定后，Agent 按这套本体的口径回答，回答里的数字都写明出处。可以新建一个，也可以绑定已有的（只能选你能编辑的）。":
     "Once bound, the Agent answers with this ontology's definitions and shows where every number comes from. Create a new one or bind existing ones (only Agents you can edit).",
   "新建一个用这套本体回答的 Agent": "Create an Agent that answers with this ontology",
-    "Named \"{name}\", with instructions, avatar and starter questions ready; you can change them on the Agent's edit page. It starts as a draft: you can use it right away, and publish it when your team should use it too.",
   "已有的 Agent": "Existing Agents",
   "或者绑定已有的 Agent": "Or bind existing Agents",
   "已绑定 {n} 个本体，达到上限": "Already bound to {n} ontologies (the limit)",
   "营销数据助手": "Marketing data assistant",
-    "You answer the marketing team's data questions (spend, ROAS, orders, new customers, repeat purchases, and so on).\n- Always calculate numbers with the bound ontology: find the object first (for example the marketing initiative \"Singles' Day\"), then compute with the ontology's metrics. Don't estimate or calculate by hand.\n- State the definition, the period and which platforms the data comes from; show numbers in cards.\n- If data is incomplete, truncated or can't be answered, say so plainly and tell the user what to do next.\n- Reply in the user's language.",
   "选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。": "Pick an Agent (or create one) to answer with this ontology. Once bound, click a question below to ask it.",
   "从数据长出「{title}」": "Grow \"{title}\" from data",
   "从数据长出类型": "Grow a type from data",
@@ -2060,6 +2056,10 @@ const dict: Record<string, string> = {
   "回答写清口径、期间和数据来源（{origin}）；用卡片展示数字。": "State the definition, period and data source ({origin}) in answers; show numbers in cards.",
   "提到类型、属性、指标时用标题，不写英文名或字段名。": "When mentioning types, properties or metrics, use their titles, not internal names or field names.",
   "数据不全、被截断、或答不了时照实说，并告诉用户下一步怎么做。": "If data is incomplete, truncated or the question can't be answered, say so plainly and tell the user what to do next.",
-  "用用户的语言回答。": "Answer in the user's language."
+  "用用户的语言回答。": "Answer in the user's language.",
+  "还有 {n} 条": "{n} more",
+  "{name}还不能发布，发布检查列出了这些问题。帮我逐条处理，要我定的用选择题问我，处理完告诉我能不能发布：": "{name} can't be published yet. The publish check listed these problems. Help me fix them one by one, ask me with multiple-choice questions where I need to decide, and tell me whether it can be published when done:",
+  "场景「{name}」": "The scenario \"{name}\"",
+  "交给构建助手处理": "Hand off to the builder"
 };
 export default dict;

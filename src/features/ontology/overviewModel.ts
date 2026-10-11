@@ -75,3 +75,11 @@ export function withData(count: { a: number; total: number } | null, answerable:
   const n = answerable.filter((q) => waiting.has(q)).length;
   return { ...count, a: Math.max(0, count.a - n) };
 }
+
+/** 「还不能发布」对话框里「交给构建助手处理」的预填：哪套本体、发布检查列出的问题（去重，最多 12 条） */
+export function fixPrefill(name: string, problems: string[]): string {
+  const list = [...new Set(problems.map((x) => x.trim()).filter(Boolean))];
+  const shown = list.slice(0, 12).map((x, i) => `${i + 1}. ${x}`);
+  const more = list.length > shown.length ? "\n" + t("还有 {n} 条", { n: list.length - shown.length }) : "";
+  return t("{name}还不能发布，发布检查列出了这些问题。帮我逐条处理，要我定的用选择题问我，处理完告诉我能不能发布：", { name }) + "\n" + shown.join("\n") + more;
+}

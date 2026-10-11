@@ -311,11 +311,13 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 计费（[设计](superpowers/specs/2026-10-11-billing-design.md)、[计划](superpowers/plans/2026-10-11-billing.md)）：工作空间套餐 + 编辑者席位 + 每月积分池 + 加购积分；Kumi 模型（平台托管）的调用与平台托管沙箱的分钟扣积分，自带 Key 的模型调用只记用量不扣。
 
-- **共享契约**（`shared/billing/`，前后端共用、不引用 `server/`）：`types.ts`（类型与常量：`CREDIT_MILLI`、透支比例、试用天数、免费邮箱域名……）、`plans.ts`（套餐目录 `PLANS`，键 `id@版本`，当前版本 `2026-10`；价格只写在这里，最小货币单位；权益 `Entitlements`，`internal` 的配额为 null = 用环境变量现值）、`models.ts`（Kumi 模型目录：区域、档位、上游、四类单价〔微美元 / 百万 tokens〕；上游 Key 的环境变量名）、`credits.ts`（成本 → 毫积分的整数折算、显示取整、透支上限）、`errors.ts`（402 错误码）、`terms.ts`（三语术语）。
+- **共享契约**（`shared/billing/`，前后端共用、不引用 `server/`）：`types.ts`（类型与常量：`CREDIT_MILLI`、透支比例、试用天数、免费邮箱域名……）、`plans.ts`（默认套餐目录 `PLANS`，键 `id@版本`，代码默认版本 `2026-10`，与默认积分包 `CREDIT_PACKS`；价格是最小货币单位；权益 `Entitlements`，`internal` 的配额为 null = 用环境变量现值）、`models.ts`（Kumi 模型目录：区域、档位、上游、四类单价〔微美元 / 百万 tokens〕；上游 Key 的环境变量名）、`credits.ts`（成本 → 毫积分的整数折算、显示取整、透支上限）、`errors.ts`（402 错误码）、`terms.ts`（三语术语）。
 - **单位**：积分在库里与计算里一律是毫积分整数，界面向上取整到 1 积分；成本是微美元；金额是分 / 円 / cent。显示只走 `src/features/billing/format.ts`。
 - **服务端**（`server/billing/`）：`region.ts`（`KUMI_REGION`、默认币种、`KUMI_BILLING_DEFAULT_PLAN`：未设置时生产 `trial`、其他 `internal`）、`subscriptions.ts`（订阅与权益）、`meter.ts`（计量）、`credits.ts`（积分池）、`tick.ts`（每小时一次的状态检查，步骤用 `registerBillingStep` 登记）、`channels/`（收款渠道）、`routes.ts`（`/api/billing*`、`/api/usage*`、`/api/admin/billing*` 的入口，挂在 `server/api.ts`）。批 0 只有导出桩：`entitlements()` 返回「内部」套餐的权益、`canStart()` 放行，现有行为不变。
 - **402**：`fail(402, "<中文>", params, { code })`，`code` 是 `plan_required / credits_exhausted / seat_required / payment_overdue / models_paused` 之一；前端交给 `useUpgradePrompt()`（`src/features/billing/`）统一处理，不在各功能页单独放升级入口。
 - **界面入口**：工作空间设置多「套餐与账单」（仅所有者）与「用量」（所有角色，非所有者只看自己），平台管理多「订阅」；通知种类 `billing`（点开去「套餐与账单」）；运行保护的收尾原因多 `credits`（「积分已用完，这一轮请 Agent 先写出总结」）。
+- **价目**（`shared/billing/catalog.ts` + `server/billing/catalog.ts`）：代码里的 `PLANS` / `CREDIT_PACKS` 是默认目录，平台管理员在「订阅 → 价目」建的版本存在 `billing_catalog`，`resolveCatalog` 合起来（价格按币种 × 周期、权益按键覆盖默认）。每个套餐 / 积分包同一时间一个上架版本；新购买用上架版本，老订阅按 `planVersion` + 价格快照锁价到续约；`internal` / `free` 不锁版本（改配额立即生效）。Stripe 价格按 `stripeLookupKey` 对应版本。
+- **平台管理员**（`server/platform-admin.ts`）：`PLATFORM_ADMIN_USER_IDS` 与 `PLATFORM_ADMIN_EMAILS` 取并集，邮箱只认 `users.emailVerifiedAt` 有值的账号（目前没有验证流程，实际只有用户 ID 生效）。内部套餐由平台管理员在「订阅」里给工作空间设置，或自己新建工作空间时直接选；新建工作空间的默认档由 `KUMI_BILLING_DEFAULT_PLAN` 决定。
 - **已有工作空间**：迁移 `1758000050000-Billing` 给每个补一行「内部」套餐的订阅与余额（不计费、不设限）。
 
 ## 国际化
@@ -338,7 +340,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_pages / asset_files / asset_apps / asset_messages | 页面正文、文件元数据、已发布应用、存下来的消息 |
 | asset_tables / table_rows | 应用的数据表（按应用 × 表名 × 用户 / 共享；表名为空是键值存储；`schema` 是当前生效的表结构）与行（`value` 是行的 JSON，索引列另写槽位 t / n / u，见 [DATABASE.md](DATABASE.md) §5） |
 | asset_ontologies / onto_* | 本体：定义（草稿 / 已发布）与发布快照 `onto_versions`；实例 `onto_objects`（槽位 t / n / d / u）、关系 `onto_links`、场景扩展值 `onto_extensions`、实例历史、约束违反；ID 映射、同步、同意等 6 张表 P1 才用，见 [DATABASE.md](DATABASE.md) §5「本体的表」 |
-| billing_subscriptions / credit_balances / credit_grants / credit_ledger / usage_events / model_prices / billing_invoices / trial_claims | 计费：每个工作空间一行订阅与余额、积分发放与流水、用量明细、模型目录价、账单、试用判定键；单位全是整数（毫积分 / 微美元 / 最小货币单位），见「计费」与 [DATABASE.md](DATABASE.md) §5「计费的表」 |
+| billing_subscriptions / credit_balances / credit_grants / credit_ledger / usage_events / model_prices / billing_invoices / trial_claims / billing_catalog | 计费：每个工作空间一行订阅与余额、积分发放与流水、用量明细、模型目录价、账单、试用判定键、平台管理员配置的价目版本；单位全是整数（毫积分 / 微美元 / 最小货币单位），见「计费」与 [DATABASE.md](DATABASE.md) §5「计费的表」 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |

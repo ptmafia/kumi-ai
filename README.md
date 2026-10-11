@@ -266,6 +266,8 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 平台托管的执行环境；配了以后工作空间默认用它 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `PLATFORM_ADMIN_USER_IDS` | — | 平台管理员的用户 ID（「账号菜单 → 账号设置」里能看到） |
+| `PLATFORM_ADMIN_EMAILS` | — | 平台管理员的邮箱（与上一项取并集，只对已验证邮箱的账号生效，见 [docs/DEPLOY.md](docs/DEPLOY.md)） |
+| `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial`，其他 `internal` | 新建工作空间默认进哪一档（`internal` / `trial` / `free`） |
 | `KUMI_MAIL_PROVIDER` | `none` | 邀请邮件。默认不发信，邀请时给出链接由所有者转发；`ses` 目前是占位，读配置但不真正发出 |
 
 默认只允许连接公网服务。连本地模型或本地 MCP 时：

@@ -107,8 +107,17 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 平台托管的执行环境（部署 `sandbox/cloudflare-executor` 后填）。配了以后，没设置过执行服务的工作空间默认就用它，见 [SANDBOX.md](SANDBOX.md) |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签，见 [APPS.md](APPS.md) |
-| `PLATFORM_ADMIN_USER_IDS` | 平台管理员的用户 ID（逗号分隔），能进「账号菜单 → 平台管理」 |
+| `PLATFORM_ADMIN_USER_IDS` | 平台管理员（超级管理员）的用户 ID，逗号分隔（用户 ID 在「账号菜单 → 账号设置」里能看到） |
+| `PLATFORM_ADMIN_EMAILS` | 平台管理员的邮箱，逗号分隔、不区分大小写；与上一项取并集。**只对邮箱已验证的账号生效**——Kumi 目前还没有邮箱验证流程，上线前请用 `PLATFORM_ADMIN_USER_IDS`（按未验证邮箱认人会被抢注冒充） |
+| `KUMI_BILLING_DEFAULT_PLAN` | 新建工作空间默认进哪一档：`internal`（内部：不计费、不设限）/ `trial`（专业版试用，不满足试用条件时免费版）/ `free`。不设时生产环境 `trial`，其他环境 `internal` |
 | `APP_INVOKE_PER_MINUTE` / `APP_DATA_MAX_BYTES` / `APP_TOOL_TIMEOUT_MS` | 应用调用 Kumi 的速率、每个应用的数据总量、应用工具超时 |
+
+平台管理员与计费：
+
+- 改了 `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` / `KUMI_BILLING_DEFAULT_PLAN` 要**重启服务**才生效（启动时读环境变量，多实例每个实例都要重启）。
+- 只有平台管理员看得到「账号菜单 → 平台管理」（也在设置左侧导航的「平台管理」一组）：「商店管理」与「订阅」（「订阅」里有「价目」）；不管他在当前工作空间里是什么角色。API Key 永远不是平台管理员。
+- **内部套餐怎么开**：平台管理员在「订阅」里找到工作空间 →「更改」→ 选「内部」，原因必填，写操作审计；平台管理员自己新建工作空间时可以直接选「内部」。已有工作空间升级到计费版本时一律进「内部」（迁移 `1758000050000-Billing`）。
+- **套餐与积分包的价格**：代码里有默认价目（`shared/billing/plans.ts`）；平台管理员在「订阅 → 价目」新建版本（价格、含席位、月积分、权益；积分包的积分数、价格、有效期）并上架后，新购买按新版本，已订阅的按原价到续约。内部套餐的配额也在这里改，上架即生效。
 
 ### 其他调优项
 

@@ -146,7 +146,7 @@ const { groups } = await signups.aggregate({ groupBy: "session", metrics: [{ op:
 
 工作空间有已发布的本体时（你有 `describe_ontology` 工具就说明有），营销数字（花费、ROAS、订单数……）、业务对象（营销活动、广告活动）、分群（「高潜活动」）、「我负责的」、业务动作（暂停广告活动）**一律用 `kumi.ontology`**，不要用系统集成拉原始数据自己算——那样口径会和 Agent、和团队对不上。
 
-1. **构建时**用 `describe_ontology` 看有哪些类型、指标、分群、动作（不带参数是名字和一句话；本体大时只列名字，用 `q` 按关键词筛），要用的再带 `type` / `metric` 看细节（属性、能按哪些维度分组）；记下本体标识（核心是 `core`）和名字，名字只用里面出现过的，写进代码。**应用运行时不读本体定义**：不要每次打开都调 `kumi.ontology.describe()`。
+1. **构建时**用 `describe_ontology` 看有哪些类型、指标、分群、动作（不带参数是名字和一句话；本体大时只列名字，用 `q` 按关键词筛），要用的再带 `type` / `metric` 看细节（属性、能按哪些维度分组）；记下本体标识（公共本体是 `core`）和名字，名字只用里面出现过的，写进代码。**应用运行时不读本体定义**：不要每次打开都调 `kumi.ontology.describe()`。
 2. `kumi-app.json` 声明：`"ontology": { "use": ["core"], "actions": ["pause_campaign"], "segments": ["high_potential"] }`。权限会自动加上，授权页多一行「读取本体「…」」（有动作再多一行「执行本体动作「…」（每次会先请你确认）」）。
 3. 调用：
 
@@ -158,7 +158,7 @@ await kumi!.ontology.action("pause_campaign", { object: row._oid });   // 每次
 ```
 
 - **数字一律用 `kumi.ontology.metric` 算**（合计、比率、分组、按周），不要在前端自己加减乘除；一次调用带 `groupBy` 算出所有分组，不要按对象循环调。
-- **显示数字的地方必须显示 `kumi.ontology.sourceLabel(result)`**（口径、版本、实时 / 人工维护、含哪些平台），原样显示。
+- **显示数字的地方必须显示 `kumi.ontology.sourceLabel(result)`**（口径、版本、实时 / 团队维护、含哪些平台），原样显示。
 - 「我负责的」写 `mine: true`；分群写 `segment: "<分群名>"`。不要自己用条件重新筛。
 - 动作每次都要使用者在确认卡上允许；拒绝时抛 `KumiError` code `"rejected"`（不是错误）；要评审时返回 `submitted: true`（这次没执行）。只在使用者点按钮后调。
 - 本体没发布 / 被删时取数报 409 `ontology_unavailable`，这时才调 `describe()` 拿 `available: false` 的原因做空状态（`describe()` 只用于这种可用性检查）；使用者看不到本体时 403 `ontology_forbidden`：都要有空状态。

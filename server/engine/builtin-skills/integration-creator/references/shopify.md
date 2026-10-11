@@ -74,7 +74,7 @@ Kumi 会用存好的 Client ID 与 Client Secret 自动换令牌、过期前续�
 
 ## 本体标准读动作
 
-要给本体（Kumi 的业务模型）用的 Shopify 集成，按下面的**动作名和查询原文**建，不要改名、不要改查询：本体的 Shopify 映射包只认这些名字和字段（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。
+要给本体（Kumi 的业务模型）用的 Shopify 集成，按下面的**动作名和查询原文**建，不要改名、不要改查询：本体的 Shopify 数据包只认这些名字和字段（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。
 
 | 动作 | 用途 | 分页 |
 |---|---|---|

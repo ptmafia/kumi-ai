@@ -146,7 +146,7 @@ Google 的用户数据接口要用 OAuth 2.0（API Key 只能访问公开数据�
 
 ## 本体标准读动作（Google Ads）
 
-要给本体（Kumi 的业务模型）用的 Google Ads 集成，按下面的**动作名、路径、参数名**建，不要改名：本体的 Google Ads 映射包只认这些名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。可以在这两个之外再加别的动作。
+要给本体（Kumi 的业务模型）用的 Google Ads 集成，按下面的**动作名、路径、参数名**建，不要改名：本体的 Google Ads 数据包只认这些名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。可以在这两个之外再加别的动作。
 
 - 建议 `slug`：`google-ads`；`baseUrl`：`https://googleads.googleapis.com/v{版本}`；认证与 `developer-token` / `login-customer-id` 同上一节。
 - `customer_id`：10 位数字，**不带 `-`**。

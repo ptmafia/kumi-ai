@@ -2105,5 +2105,10 @@ const dict: Record<string, string> = {
   "度量「{name}」还没定怎么汇总（求和、计数……）": "Measure \"{name}\" doesn't say how to aggregate (sum, count, …)",
   "度量「{name}」还缺给人看的名字": "Measure \"{name}\" needs a display name",
   "旧写法的规则「{text}」已先当说明保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布": "The old-style rule \"{text}\" is kept as a note for now and needs attention: to exclude data from the numbers, have the builder assistant turn it into a measure filter; otherwise delete it. It doesn't block publishing",
+  "不拆": "Not broken down",
+  "field::日期": "Date",
+  "（未命名约束）": "(Unnamed rule)",
+  "起个名字": "Name it",
+  "例如：费用不能是负数": "e.g. Cost can't be negative",
 };
 export default dict;

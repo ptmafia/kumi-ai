@@ -24,7 +24,7 @@ export function titleIndex(...defs: (OntologyDef | null | undefined)[]): Map<str
     for (const x of (d.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]) put(x.name, x.title);
     for (const x of (d.measures ?? []) as Named[]) put(x.name, x.title);
     for (const x of (d.actions ?? []) as Named[]) put(x.name, x.title);
-    for (const x of (d.constraints ?? []) as Named[]) put(x.name, x.message);
+    for (const x of (d.constraints ?? []) as Named[]) put(x.name, x.title || x.message);
   }
   return out;
 }

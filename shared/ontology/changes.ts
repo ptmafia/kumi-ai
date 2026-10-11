@@ -222,10 +222,49 @@ export function valueText(v: unknown, max = 160): string | null {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
-export type ChangeRow = { field: string; tech?: true; before: string | null; after: string | null };
+/**
+ * words：值写成业务话（源文案或用户写的标题，界面逐个 t() 后用顿号连起来）；有 words 时界面不显示 before / after 原值
+ * （走查 9：确认卡上直接出现 ["influencer","influencer.platform"]、currency、ours、number）
+ */
+export type ChangeRow = { field: string; tech?: true; before: string | null; after: string | null; words?: { before?: string[]; after?: string[] } };
+
+/** 枚举值的业务话（源文案） */
+const VALUE_WORDS: Record<string, Record<string, string>> = {
+  grains: { day: msg("grain::按日"), week: msg("grain::按周"), month: msg("grain::按月") },
+  perspective: { ours: msg("我方口径"), platform: msg("平台口径") },
+  format: { number: msg("format::数字"), currency: msg("format::金额"), percent: msg("format::百分比"), ratio: msg("format::比值") },
+  severity: { error: msg("保存时会被拦下"), warn: msg("会提醒，但允许保存") },
+  cardinality: { one_to_one: msg("cardinality::一对一"), one_to_many: msg("cardinality::一对多"), many_to_one: msg("cardinality::多对一"), many_to_many: msg("cardinality::多对多") },
+  type: { simple: msg("metric-type::简单"), ratio: msg("metric-type::比率"), derived: msg("metric-type::派生") },
+  required: { true: msg("是"), false: msg("否") },
+  unique: { true: msg("是"), false: msg("否") },
+};
+
+/** 名字 → 标题（类型、「类型.属性」、指标、度量）；维度写成「达人 · 平台」 */
+export type TitleOf = (name: string) => string | undefined;
+
+/** 一个字段的值写成业务话；认不出的返回 undefined（界面显示原值） */
+export function valueWords(field: string, v: unknown, titleOf?: TitleOf): string[] | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  if (field === "dimensions" && Array.isArray(v)) {
+    if (!v.length) return [msg("不拆")];
+    return v.map((d) => {
+      const name = String(d);
+      if (name === "date") return msg("field::日期");
+      if (!name.includes(".")) return titleOf?.(name) ?? name;
+      const [ty, ...rest] = name.split(".");
+      return [titleOf?.(ty) ?? ty, titleOf?.(name) ?? rest.join(".")].join(" · ");
+    });
+  }
+  const table = VALUE_WORDS[field];
+  if (!table) return undefined;
+  const list = Array.isArray(v) ? v : [v];
+  const out = list.map((x) => table[String(x)]);
+  return out.every(Boolean) ? (out as string[]) : undefined;
+}
 
 /** 前后对比：逐个顶层字段，只列变了的（类型 / 属性的新增、删除只给说明这一行） */
-export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">): ChangeRow[] {
+export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">, titleOf?: TitleOf): ChangeRow[] {
   if (c.kind === "description" || c.kind === "synonym" || c.kind === "uses" || c.kind === "setting")
     return [{ field: c.kind === "synonym" ? "synonyms" : c.kind === "description" ? "description" : "value", before: valueText(c.before, 300), after: valueText(c.value, 300) }].map(label);
   const a = isObj(c.before) ? c.before : {};
@@ -240,7 +279,14 @@ export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">
   keys.sort((x, y) => Number(!(x in CHANGE_FIELD_LABEL)) - Number(!(y in CHANGE_FIELD_LABEL)));
   // 度量的算法（汇总方式、作用于、属性、筛选）写成一句业务话（ChangeItem.detail.measure），原始字段放进技术细节
   const MEASURE_TECH = new Set(["agg", "on", "property", "filter", "time"]);
-  return keys.map((k) => (c.kind === "measure" && MEASURE_TECH.has(k) ? { field: k, tech: true as const, before: valueText(a[k]), after: valueText(b[k]) } : label({ field: k, before: valueText(a[k]), after: valueText(b[k]) })));
+  return keys.map((k) => {
+    if (c.kind === "measure" && MEASURE_TECH.has(k)) return { field: k, tech: true as const, before: valueText(a[k]), after: valueText(b[k]) };
+    const row = label({ field: k, before: valueText(a[k]), after: valueText(b[k]) });
+    if (row.tech) return row;
+    // 指标的 type 才是简单 / 比率 / 派生；别的条目的 type 原样
+    const words = k === "type" && c.kind !== "metric" ? {} : { before: valueWords(k, a[k], titleOf), after: valueWords(k, b[k], titleOf) };
+    return words.before || words.after ? { ...row, words: { ...(words.before ? { before: words.before } : {}), ...(words.after ? { after: words.after } : {}) } } : row;
+  });
 }
 function label(r: ChangeRow): ChangeRow {
   const l = CHANGE_FIELD_LABEL[r.field];
@@ -259,6 +305,9 @@ const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined =
   if (p) out.preview = p;
   return Object.keys(out).length ? out : undefined;
 };
+
+/** 提示语能直接当约束名的最长字数 */
+export const CONSTRAINT_TITLE_MAX = 24;
 
 /** 标题：对象类型、关系、指标……的业务名；属性等挂在类型下面的写 owner（类型的业务名） */
 export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value" | "before">, after: OntologyDef | null, before: OntologyDef | null): { title: string; owner?: string } {
@@ -310,8 +359,11 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
       }
       return { title: c.name };
     }
-    case "constraint":
-      return { title: (typeof v.message === "string" && v.message) || c.name };
+    case "constraint": {
+      // 约束的名字：写了标题用标题；提示语短（一句话）时用提示语；都没有时留空，界面显示「（未命名约束）」并给改名入口（走查 9：标题变成整段提示语）
+      const msgText = typeof v.message === "string" ? v.message.trim() : "";
+      return { title: own || (msgText && msgText.length <= CONSTRAINT_TITLE_MAX && !/[。；;\n]/.test(msgText) ? msgText : "") };
+    }
     case "guidance":
       return { title: (typeof v.text === "string" && v.text.slice(0, 80)) || c.name };
     case "action":
@@ -433,6 +485,23 @@ function changeDetail(c: Pick<ChangeOp, "kind" | "op" | "value" | "before">, def
   return undefined;
 }
 
+/** 名字 → 标题（类型、「类型.属性」、指标、度量），按定义依次找 */
+function titleResolver(defs: OntologyDef[]): TitleOf {
+  return (name) => {
+    for (const d of defs) {
+      if (name.includes(".")) {
+        const [ty, p] = [name.slice(0, name.indexOf(".")), name.slice(name.indexOf(".") + 1)];
+        const hit = d.types.find((x) => x.name === ty)?.properties.find((x) => x.name === p)?.title;
+        if (hit) return hit;
+        continue;
+      }
+      const hit = d.types.find((x) => x.name === name)?.title ?? (d.metrics.find((x) => !isMetricReuse(x) && x.name === name) as { title?: string } | undefined)?.title ?? d.measures.find((x) => x.name === name)?.title;
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+}
+
 export type ItemContext = {
   published: OntologyDef | null;
   /** 改前 / 改后的定义（取标题用） */
@@ -480,7 +549,7 @@ export function changeItem(c: ChangeOp, o: ItemContext): ChangeItem {
     ...(proposed ? { proposed: true as const } : {}),
     ...(review ? { review } : {}),
     ...(proposed && must && review?.verdict !== "approve" ? { blocking: true as const } : {}),
-    rows: changeRows(c),
+    rows: changeRows(c, titleResolver([o.after, o.before, o.published].filter(Boolean) as OntologyDef[])),
     ...((d) => (d ? { detail: d } : {}))(changeDetail(c, [o.after, o.before, o.published].filter(Boolean) as OntologyDef[])),
     ...(c.reason ? { reason: c.reason } : {}),
     ...(ev ? { evidence: ev } : {}),

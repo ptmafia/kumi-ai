@@ -174,7 +174,7 @@ const HINT: Record<string, string> = {
 
 /** 约束只支持「写入时必须成立的条件」：拿它来排除数据的写法（type / condition / target / exclude…）直接拒绝 */
 const CONSTRAINT_FIX =
-  "约束只支持写入时必须成立的检查：{ name, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
+  "约束只支持写入时必须成立的检查：{ name, title: 给人看的短名字（例如「费用不能是负数」）, on: 类型名, check: 表达式（例如 \"cost >= 0\"）, severity: \"error\" | \"warn\", message, description }。" +
   "要在指标里排除测试单、内部账号这类数据，不用约束：给度量写 filter（例如 \"filter\": \"!(influencer_name in ['路人甲', '小白测试号'])\"），而且排除哪些要先用选择题问用户";
 
 const nameOf = (v: unknown, i: number) => (isObj(v) && typeof v.name === "string" && v.name ? v.name : isObj(v) && typeof v.reuse === "string" ? v.reuse : `第 ${i + 1} 个`);

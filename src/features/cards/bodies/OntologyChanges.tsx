@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
 import { CHANGE_FIELD_LABEL, CHANGE_SECTION_HINT, type ChangeGroupView, type ChangeItem, type OntologyChangesData } from "../../../../shared/ontology/changes";
-import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowValue, sectionTitle, skippedOf, toggleAutoDimensions, toggleSkip } from "./ontologyChangesModel";
+import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
@@ -98,6 +98,9 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
     .filter((r) => !r.tech && !editingField(r))
     .map(live)
     .filter((r) => !(i.op === "add" && label.endsWith(rowValue(r.after))));
+  // 约束没有名字：给一个就地起名的入口（不用先点底部的「修改」）
+  const [naming, setNaming] = useState(false);
+  const untitled = untitledConstraint(i, title) && !!i.edit?.title && !!onArgs && !editing && !skipped;
   return (
     <li data-change-item={i.id} data-skipped={skipped || undefined} className={cn("flex min-w-0 gap-2 border-b border-divider py-2 last:border-b-0", skipped && "opacity-60")}>
       {canSkip && <Checkbox className="mt-0.5" checked={!skipped} aria-label={t("保存「{name}」", { name: label })} onCheckedChange={() => onArgs!(toggleSkip(args!, i.arg!))} />}
@@ -115,7 +118,15 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
             </StatusPill>
           ))}
           {actions?.(i)}
+          {untitled && !naming && (
+            <button type="button" data-name-constraint className="text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => setNaming(true)}>
+              {t("起个名字")}
+            </button>
+          )}
         </div>
+        {naming && !editing && !skipped && i.edit?.title && (
+          <Input autoFocus={naming} aria-label={t("「{name}」的名称", { name: label })} placeholder={t("例如：费用不能是负数")} value={title ?? ""} onChange={(e) => set(i.edit!.title!, e.target.value)} />
+        )}
         {i.autoDimensions?.length ? (() => {
           // 取消与否以确认卡上的参数为准（点了之后马上反映，不用等服务端重算）
           const offNow = args && i.arg !== undefined ? (Array.isArray(args.noAutoDimensions) ? (args.noAutoDimensions as number[]).includes(i.arg) : false) : i.autoDimensions.some((d) => d.off);
@@ -151,12 +162,12 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
                   <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-ink-2">
                     {i.op === "update" ? (
                       <>
-                        <span data-user-content className="text-ink-3 line-through">{rowValue(r.before)}</span>
+                        <span data-user-content className="text-ink-3 line-through">{rowSide(r, "before")}</span>
                         <ArrowRight aria-hidden className="size-3 shrink-0 self-center text-ink-4" />
-                        <span data-user-content>{rowValue(r.after)}</span>
+                        <span data-user-content>{rowSide(r, "after")}</span>
                       </>
                     ) : (
-                      <span data-user-content>{rowValue(i.op === "remove" ? r.before : r.after)}</span>
+                      <span data-user-content>{rowSide(r, i.op === "remove" ? "before" : "after")}</span>
                     )}
                   </dd>
                 </div>

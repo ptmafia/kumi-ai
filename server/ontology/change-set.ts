@@ -93,7 +93,8 @@ function editOf(c: ChangeOp, i: number): ChangeItem["edit"] | undefined {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const o = v as Record<string, unknown>;
   const out: NonNullable<ChangeItem["edit"]> = {};
-  if (typeof o.title === "string") out.title = `/changes/${i}/value/title`;
+  // 约束的名字可以没写：确认卡上照样给改名入口（写进 value.title）
+  if (typeof o.title === "string" || c.kind === "constraint") out.title = `/changes/${i}/value/title`;
   if (typeof o.description === "string") out.description = `/changes/${i}/value/description`;
   return out.title || out.description ? out : undefined;
 }

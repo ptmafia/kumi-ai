@@ -179,7 +179,8 @@ export type LinkDef = {
   description?: string;
 };
 
-export type ConstraintDef = { name: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string };
+/** title：给人看的名字（可选；没有时界面显示「（未命名约束）」） */
+export type ConstraintDef = { name: string; title?: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string };
 /** text ≤ 1000；legacy = 读取时从旧写法的约束转来、还没处理（发布检查提示，不挡发布；shared/ontology/upgrade.ts） */
 export type GuidanceDef = { name: string; text: string; on?: string; legacy?: boolean };
 

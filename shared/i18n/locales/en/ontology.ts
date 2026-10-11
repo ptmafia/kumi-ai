@@ -2303,6 +2303,10 @@ const dict: Record<string, string> = {
   "找不到成员「{user}」": "Can't find the member \"{user}\"",
   "跟着所属的对象": "follows what it belongs to",
   "用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。": "When the user says \"mine\" or \"ones I own\", set query_objects' where to { \"owner\": \"me\" }; for someone else's, use their name. ownerName in the results is the owner.",
+  // ── P1 N8：应用读本体 ──
+  "读取本体「{name}」（指标、对象）": "Read the ontology \"{name}\" (metrics, objects)",
+  "执行本体动作「{name}」（每次会先请你确认）": "Run the ontology action \"{name}\" (asks you to confirm every time)",
+  "kumi-app.json 不合法：权限 {permission} 要在 ontology.use / ontology.actions 里声明": "kumi-app.json is invalid: the permission {permission} must be declared in ontology.use / ontology.actions",
   // ── 改前改后（P1 E2） ──
   "改了以后答不了了": "Can't be answered after the change",
   "改了以后算出的数和期望值对不上了": "After the change, the computed number no longer matches the expected value",
@@ -2335,5 +2339,17 @@ const dict: Record<string, string> = {
   "改前改后：{better} 道变好 · {worse} 道退步 · 没有硬伤": "Before / after: {better} better · {worse} worse · no regressions",
   "改前改后：{better} 道变好 · {worse} 道退步 · {hard} 道硬伤": "Before / after: {better} better · {worse} worse · {hard} regressions",
   "{line} · {n} 道没比较": "{line} · {n} not compared",
+  "应用没有在 kumi-app.json 里声明 ontology.use，不能读取本体": "The app doesn't declare ontology.use in kumi-app.json, so it can't read an ontology",
+  "本体「{name}」已经不在了（可能被删除或改了标识）": "The ontology \"{name}\" is no longer available (it may have been deleted or its ID changed)",
+  "你还不能查看本体「{name}」，请找它的负责人": "You can't view the ontology \"{name}\" yet. Ask its owner for access",
+  "本体「{name}」还没有发布": "The ontology \"{name}\" hasn't been published yet",
+  "应用声明的本体现在都不能用": "None of the ontologies this app uses are available right now",
+  "「{metric}」不能按负责人筛：它能分组的对象都没有负责人": "\"{metric}\" can't be filtered by owner: none of the objects it can be grouped by have an owner",
+  "动作「{name}」不在本体的已发布版本里": "The action \"{name}\" isn't in the published version of the ontology",
+  "动作「{title}」这次不能执行：{reasons}": "The action \"{title}\" can't run this time: {reasons}",
+  "确认后会先交给「{names}」评审，通过后才执行": "After you confirm, it goes to {names} for review and runs only once approved",
+  "{app} · 本体动作 · {action}": "{app} · Ontology action · {action}",
+  "还没有执行：已提交「{names}」评审，通过后会自动执行": "Not run yet: sent to {names} for review. It runs automatically once approved",
+  "结果不明：没有收到 {platform} 的确认，不知道改没改成。请到 {console} 核对，不要重复操作": "Result unknown: {platform} didn't confirm, so it's unclear whether the change went through. Check in {console} and don't repeat it",
 };
 export default dict;

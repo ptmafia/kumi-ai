@@ -492,6 +492,8 @@ export type AppManifest = {
   backend: null;
   /** 结构化数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §2）；老的应用没有这个键 */
   tables?: import("./tables.ts").TableSpec[];
+  /** 用本体取数（P1 N8）：use 本体标识（core / 场景标识）→ 权限 ontology.read:<标识>；actions 动作全名 → ontology.action:<动作>；segments 用到的分群名 */
+  ontology?: { use: string[]; actions?: string[]; segments?: string[] };
 };
 
 /** 应用工具的界面（manifest v2，交互卡片 §5.3）：构建产物里的页面；会话里调用这个工具后在原位置显示 */

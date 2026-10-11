@@ -370,8 +370,31 @@ export const segmentWhere = (r: SegmentMembers): Record<string, unknown> => ({ _
 // ---------------------------------------------------------------- 谁在用
 
 /**
- * 有几条自动规则、几个应用在用这个分群（改 / 删分群的确认卡上写明）。N7（自动规则）、N8（应用）接上之前恒为 0。
+ * 有几条自动规则、几个应用在用这个分群（改 / 删分群的确认卡上写明）。N7（自动规则）接上之前 rules 恒为 0。
+ * 应用（P1 N8）：工作空间里已发布、没下线的应用中，kumi-app.json 的 ontology.use 有这个本体、ontology.segments 写了这个分群的（按清单里的静态引用粗算，「约」）。
  */
-export async function segmentUsage(_ctx: Context, _ontologyId: string, _name: string): Promise<{ rules: number; apps: number }> {
-  return { rules: 0, apps: 0 };
+export async function segmentUsage(ctx: Context, ontologyId: string, name: string): Promise<{ rules: number; apps: number }> {
+  return { rules: 0, apps: await appsUsingSegment(ctx, ontologyId, name).catch(() => 0) };
+}
+
+/** 声明用到这个分群的已发布应用数（不判权限：确认卡上要让改分群的人知道影响面） */
+async function appsUsingSegment(ctx: Context, ontologyId: string, name: string): Promise<number> {
+  const { AssetOntologies, Assets } = await import("../db/entities.ts");
+  const { repo } = await import("../db/data-source.ts");
+  const { listAssets } = await import("../assets/repo.ts");
+  const a = await repo(Assets).findOne({ where: { id: ontologyId, workspaceId: ctx.workspaceId }, select: { id: true, locatorId: true } });
+  const d = a?.locatorId ? await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, slug: true, coreMarker: true } }) : null;
+  if (!d) return 0;
+  const slug = d.coreMarker ? "core" : String(d.slug);
+  const local = name.startsWith(`${slug}.`) ? name.slice(slug.length + 1) : name;
+  const names = new Set([local, `${slug}.${local}`]);
+  const all = await listAssets({ ...ctx, system: true }, { kinds: ["app"], withData: true });
+  let n = 0;
+  for (const x of all) {
+    const data = x.data as { unpublishedAt?: number; manifest?: { ontology?: { use?: string[]; segments?: string[] } } } | undefined;
+    const o = data?.manifest?.ontology;
+    if (data?.unpublishedAt || !o?.use?.includes(slug)) continue;
+    if ((o.segments ?? []).some((g) => names.has(g))) n++;
+  }
+  return n;
 }

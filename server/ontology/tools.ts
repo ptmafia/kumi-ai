@@ -8,7 +8,7 @@
 import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
-import { interpolate, type Params } from "../../shared/i18n/index.ts";
+import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
 import { resolvePeriod, type Period } from "../../shared/ontology/time.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
@@ -533,6 +533,77 @@ async function ownerText(ctx: Context, rt: OntologyRuntime, t: RuntimeType): Pro
 /** 测试用：直接调 query_objects 的实现 */
 export const queryObjectsTool = query;
 
+// ---------------------------------------------------------------- 同一组读函数（P1 N8：Agent 工具与应用 kumi.ontology 共用）
+
+export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart" };
+
+/**
+ * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
+ * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
+ */
+export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) {
+  const res = await computeMetric(asUser(ctx), rt, {
+    metric: params.metric,
+    period: params.period,
+    ...(params.groupBy ? { groupBy: params.groupBy } : {}),
+    ...(params.grain ? { grain: params.grain } : {}),
+    ...(params.filters ? { filters: params.filters } : {}),
+    ...(params.compare ? { compare: params.compare } : {}),
+    signal: o.signal,
+    locale: "zh",
+  });
+  const { warnings, currencyWarning, sourceErrors, ...rest } = res;
+  // 同义词：评估「指标口径一致」认回答里的叫法用
+  const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
+  const used = rt.metrics.get(res.metric.name);
+  const notes = used ? metricNotes(rt, used, { userText: o.userText, groupBy: params.groupBy, filters: params.filters }) : [];
+  // 提醒按调用方的语言写（应用按界面语言；Agent 不传，给模型的中文）
+  const inLang = (m: string, p?: Params) => (o.locale ? translate(o.locale, m, p) : zh(m, p));
+  return {
+    ...rest,
+    metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
+    source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
+    answerNotes: metricAnswerNotes(res),
+    ...(notes.length ? { notes } : {}),
+    ...(warnings.length ? { warnings: warnings.map((w) => inLang(w.message, w.params)) } : {}),
+    ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
+    ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: inLang(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
+  };
+}
+
+export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string };
+
+/** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
+export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
+  const res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
+  return {
+    res,
+    out: {
+      text: params.text,
+      candidates: res.candidates,
+      coverage: res.coverage,
+      ambiguous: res.ambiguous,
+      confident: res.confident,
+      note: resolveNote(res),
+      ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
+    },
+  };
+}
+
+/**
+ * Agent 的读工具与应用的 kumi.ontology 共用的一组函数（P1 N8，设计 §5.1「同一套口径」）：describe / query / metric / resolve。
+ * rt 由调用方按身份装好（Agent：绑定；应用：kumi-app.json 的 ontology.use ∩ 授权）；ctx 按使用者本人（去掉 trusted）读，实时查询用使用者的凭据。
+ * 错误原样抛 ApiError（给人看的说明）；Agent 工具另外换成给模型的说明。
+ */
+export function ontologyReadApi(ctx: Context, rt: OntologyRuntime) {
+  return {
+    describe: (p: { type?: string; metric?: string; link?: string; action?: string } = {}) => describe(ctx, rt, p),
+    query: (p: QueryArgs, o: { signal?: AbortSignal; userText?: string } = {}) => query(ctx, rt, { ...p, type: typeOrFail(rt, p.type).name }, o.signal, o.userText),
+    metric: (p: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) => metricResult(ctx, rt, p, o),
+    resolve: async (p: ResolveArgs, o: { signal?: AbortSignal } = {}) => (await resolveResult(ctx, rt, p, o)).out,
+  };
+}
+
 // ---------------------------------------------------------------- 编译
 
 /** 编译本体读工具（tc.ontology 已装好时）。登记步骤名、免确认、幂等、只读 */
@@ -577,9 +648,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     async execute(_id, params, _u, toolContext, _inv, context) {
       const r = await guard(kit, toolContext, context, params.type ? toolContext.ontology?.types.get(params.type)?.ontologyId : undefined);
       return span(context, { tool: "resolve_entity", ...(params.type ? { type: params.type } : {}) }, async (s) => {
-        let res;
+        let res: ResolveResult;
+        let out: Awaited<ReturnType<typeof resolveResult>>["out"];
         try {
-          res = await resolveEntity(asUser(toolContext.ctx), r, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: context.abortSignal });
+          ({ res, out } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
         } catch (e) {
           explain(e);
         }
@@ -598,15 +670,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
               })
               .catch((e) => console.warn("[ontology] recordGap failed", e));
         }
-        return kit.textResult({
-          text: params.text,
-          candidates: res!.candidates,
-          coverage: res!.coverage,
-          ambiguous: res!.ambiguous,
-          confident: res!.confident,
-          note: resolveNote(res!),
-          ...(res!.warnings.length ? { warnings: res!.warnings.map((w) => zh(w.message, w.params)) } : {}),
-        });
+        return kit.textResult(out!);
       });
     },
   } as AgentHarnessTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
@@ -658,37 +722,14 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       const r = await guard(kit, toolContext, context, ontologyId);
       return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
-        let res: MetricResult;
+        let out: Awaited<ReturnType<typeof metricResult>>;
         try {
-          res = await computeMetric(asUser(toolContext.ctx), r, {
-            metric: params.metric,
-            period: params.period,
-            ...(params.groupBy ? { groupBy: params.groupBy } : {}),
-            ...(params.grain ? { grain: params.grain } : {}),
-            ...(params.filters ? { filters: params.filters } : {}),
-            ...(params.compare ? { compare: params.compare } : {}),
-            signal: context.abortSignal,
-            locale: "zh",
-          });
+          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText });
         } catch (e) {
           explain(e);
         }
-        s.setAttributes({ type: res!.metric.name, mode: res!.mode, rows: res!.rows.length, ms: Date.now() - started });
-        const { warnings, currencyWarning, sourceErrors, ...rest } = res!;
-        // 同义词：评估「指标口径一致」认回答里的叫法用
-        const synonyms = r.metrics.get(res!.metric.name)?.def.synonyms ?? [];
-        const used = r.metrics.get(res!.metric.name);
-        const notes = used ? metricNotes(r, used, { userText: toolContext.userText, groupBy: params.groupBy, filters: params.filters }) : [];
-        return kit.textResult({
-          ...rest,
-          metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
-          source: metricSourceLabel(res!.provenance),
-          answerNotes: metricAnswerNotes(res!),
-          ...(notes.length ? { notes } : {}),
-          ...(warnings.length ? { warnings: warnings.map((w) => zh(w.message, w.params)) } : {}),
-          ...(currencyWarning ? { currencyWarning: zh(currencyWarning.message, currencyWarning.params) } : {}),
-          ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: zh(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
-        });
+        s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
+        return kit.textResult(out!);
       });
     },
   } as AgentHarnessTool<ToolContext, typeof metricParams, Record<string, never>> as never);

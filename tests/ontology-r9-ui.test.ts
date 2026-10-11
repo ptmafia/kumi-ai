@@ -1,7 +1,7 @@
 // 真实模型走查 9 的界面修正（静态渲染）：
 // - 页头构建进度：截断时能读全（按钮带悬停全文，点开弹出完整进度）；
 // - 提问卡选项标题能换行，不截断；
-// - 输入框底栏：运行状态可以收缩，停止键不收缩（420 宽下不被挤出去）；窄时有失败 / 待处理就先省掉「运行中 · 用时」。
+// - 输入框底栏：运行状态可以收缩，停止键不收缩（420 宽下不被挤出去）；放不下时先截「运行中 · 用时」。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -36,15 +36,15 @@ test("提问卡选项标题可以换行，不截断", async () => {
   assert.match(title![1], /break-words/);
 });
 
-test("输入框底栏：运行状态可以收缩，有失败 / 待处理时窄处先省掉用时", async () => {
+test("输入框底栏：运行状态可以收缩，放不下时先截用时", async () => {
   const { RunStatusBar } = await import("../src/features/conversation/RunStatus.tsx");
   const html = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 1, failed: 1, awaiting: 1 }, startedAt: Date.now() - 13_000, scrollRoot: null }));
   const bar = html.match(/<span data-run-status="true"[^>]*class="([^"]*)"/);
   assert.ok(bar, html);
   assert.match(bar![1], /\bshrink\b/);
   assert.doesNotMatch(bar![1], /shrink-0/);
-  assert.match(html, /data-run-status-part="running" class="[^"]*hidden @min-\[400px\]:inline-flex/);
-  // 只有「运行中」时照常显示
-  const only = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 1, failed: 0, awaiting: 0 }, startedAt: Date.now(), scrollRoot: null }));
-  assert.doesNotMatch(only, /data-run-status-part="running" class="[^"]*hidden/);
+  // 放不下时先截「运行中 · 用时」，失败、待处理不收缩
+  assert.match(html, /data-run-status-part="running" class="[^"]*min-w-0 shrink overflow-hidden/);
+  assert.match(html, /data-run-status-part="failed" class="[^"]*shrink-0/);
+  assert.match(html, /data-run-status-part="awaiting" class="[^"]*shrink-0/);
 });

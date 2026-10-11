@@ -14,7 +14,7 @@ import { AssetOntologies } from "../db/entities.ts";
 import type { Context } from "../store";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { resolveName, scopedName, type NameScope } from "../../shared/ontology/names.ts";
-import { isMetricReuse, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
+import { isMetricReuse, type SegmentDef, type ActionDef, type Layer, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OntologySettings } from "../../shared/ontology/types.ts";
 
 export type RuntimeUnit = { id: string; layer: Layer; slug: string; title: string; v: number; def: OntologyDef; definitionHash: string };
 export type RuntimeType = ObjectTypeDef & { ontologyId: string };
@@ -34,6 +34,18 @@ export type RuntimeMetric = {
   reusedBy?: string[];
 };
 
+/** 分群（P1 N1）：全名「slug.name」（核心原样）；on 是类型全名；metrics 是条件里写的指标名 → 运行时里的全名；links 是条件里写的关系名 → 存储名、方向、对端类型 */
+export type RuntimeSegment = {
+  def: SegmentDef;
+  name: string;
+  ontologyId: string;
+  v: number;
+  scope: "core" | string;
+  on: string;
+  metrics: Record<string, string>;
+  links: Record<string, { link: string; dir: "out" | "in"; peer: string }>;
+};
+
 export type OntologyRuntime = {
   core: (RuntimeUnit & { layer: "core" }) | null;
   scenarios: (RuntimeUnit & { layer: "scenario" })[];
@@ -42,6 +54,8 @@ export type OntologyRuntime = {
   measures: Map<string, RuntimeMeasure>;
   metrics: Map<string, RuntimeMetric>;
   actions: Map<string, ActionDef & { ontologyId: string }>;
+  /** 分群（P1 N1）：绑定单元里、作用的类型在范围里的 */
+  segments?: Map<string, RuntimeSegment>;
   settings: OntologySettings;
   /** 绑定里看不到 / 没发布的本体 */
   skipped: { id: string; reason: "not_found" | "unpublished" }[];
@@ -136,6 +150,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
     measures: new Map(),
     metrics: new Map(),
     actions: new Map(),
+    segments: new Map(),
     settings: core?.settings ?? loaded[0]?.settings ?? { ...DEFAULT_SETTINGS },
     skipped,
     draft,
@@ -198,6 +213,31 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
       const name = scopedName(u.layer, u.slug, a.name);
       if (allowed && !allowed.has(name)) continue;
       rt.actions.set(name, { ...a, name, ontologyId: u.id });
+    }
+  }
+  // 分群：绑定单元里的（核心只按依赖装进来时不带核心的分群）
+  for (const u of units) {
+    if (u.layer === "core" && !coreBound) continue;
+    const scope: NameScope = { layer: u.layer, slug: u.slug, core: coreDef };
+    for (const g of u.def.segments ?? []) {
+      const on = resolveName(u.def, scope, g.on, "type");
+      const onName = on ? (on.layer === "core" ? on.name : scopedName("scenario", u.slug, on.name)) : null;
+      if (!onName || !rt.types.has(onName)) continue;
+      const metrics: Record<string, string> = {};
+      for (const m of u.def.metrics ?? []) {
+        const local = isMetricReuse(m) ? m.reuse : m.name;
+        const full = isMetricReuse(m) || u.layer === "core" ? local : scopedName("scenario", u.slug, local);
+        if (rt.metrics.has(full)) metrics[local] = full;
+      }
+      const links: RuntimeSegment["links"] = {};
+      for (const l of rt.links.values()) {
+        if (l.ontologyId !== u.id) continue;
+        const local = u.layer === "core" ? l.name : l.name.slice(u.slug.length + 1);
+        if (l.fromType === onName) links[local] = { link: l.name, dir: "out", peer: l.toType };
+        else if (l.toType === onName) links[local] = { link: l.name, dir: "in", peer: l.fromType };
+      }
+      const name = scopedName(u.layer, u.slug, g.name);
+      rt.segments!.set(name, { def: g, name, ontologyId: u.id, v: u.v, scope: u.layer === "core" ? "core" : u.slug, on: onName, metrics, links });
     }
   }
   return rt;

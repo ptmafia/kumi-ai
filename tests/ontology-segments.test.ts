@@ -1,0 +1,136 @@
+// 分群（P1 计划 N1，设计 §2.1）：纯属性分群在人工维护类型上编成 SQL；来源类型（假平台）按 ROAS / 花费算出 4 个命中；
+// daysInRow 只算已经结束的整天；500 上限与 truncated；用到的指标暂不可算 → 分群暂不可算；发布检查拒绝引用分群、
+// 指标维度里没有分群的类型。三库都跑。
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.INTEGRATION_TIMEOUT_MS = "5000";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+import { startFakePlatforms, seedDouble11, metaCampaignId, googleCampaignId, META_PROMO, GOOGLE_PROMO } from "./helpers/fake-ad-platforms.ts";
+import { addFakeIntegrations, publishDtcCore } from "./helpers/ontology-live.ts";
+import type { SegmentDef } from "../shared/ontology/types.ts";
+
+await setupTestDb("ontology-segments");
+await import("../server/assets/hooks");
+await import("../server/ontology/instance-hooks.ts");
+const fake = await startFakePlatforms();
+after(async () => {
+  await fake.close();
+  await teardownTestDb();
+});
+const { loadRuntime } = await import("../server/ontology/runtime.ts");
+const { segmentMembers, findSegment } = await import("../server/ontology/segments.ts");
+const { insertObject } = await import("../server/ontology/objects.ts");
+const { link } = await import("../server/ontology/links.ts");
+const { objectId } = await import("../shared/ontology/ids.ts");
+const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
+const { publishCheck } = await import("../server/ontology/publish.ts");
+const { ApiError } = await import("../server/store.ts");
+
+const ws = "ws_onto_segments";
+const { ctx, userId } = await seedWorkspace({ workspaceId: ws, userId: "u_seg", name: "Segments" });
+await addFakeIntegrations(ctx, fake);
+const SEGMENTS: SegmentDef[] = [
+  { name: "high_potential", title: "高潜活动", synonyms: ["潜力活动"], on: "campaign", where: "metric('platform_roas') >= 2.5 && metric('spend') > 300", window: "last_7_days" },
+  { name: "roas_slump", title: "ROAS 连续走低", on: "campaign", where: "daysInRow('platform_roas', '<', 2.5) >= 3" },
+  { name: "ungrouped", title: "未归组的活动", on: "campaign", where: "!exists(link.initiative_campaigns)" },
+  { name: "big_budget", title: "大预算营销活动", on: "marketing_initiative", where: "budget >= 4000" },
+  { name: "empty_initiative", title: "还没有广告活动的营销活动", on: "marketing_initiative", where: "!exists(link.initiative_campaigns)" },
+  { name: "attributed_high", title: "归因 ROAS 高的活动", on: "campaign", where: "metric('attributed_roas') > 1" },
+];
+const coreId = await publishDtcCore(ctx, (d) => {
+  // 带归因的指标暂不可算（P0：需要先同意存储数据），维度里有广告活动
+  d.metrics.push({ name: "attributed_roas", title: "归因 ROAS", description: "按归因算的 ROAS", type: "ratio", numerator: "conversion_value", denominator: "spend", dimensions: ["campaign"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "ratio", attribution: { model: "last_click" } });
+  d.segments = SEGMENTS;
+});
+seedDouble11(fake);
+const rt = await loadRuntime(ctx, { ids: [coreId] });
+const { object: d11 } = await insertObject(ctx, rt, "marketing_initiative", { code: "d11", name: "双 11 大促", start_date: "2026-11-01", end_date: "2026-11-11", budget: 5000 });
+const { object: x12 } = await insertObject(ctx, rt, "marketing_initiative", { code: "x12", name: "双 12", start_date: "2026-12-01", budget: 3000 });
+const campaignOid = (platform: string, id: string) => objectId(ws, "campaign", `${platform}|${id}`);
+for (const m of META_PROMO) await link(ctx, rt, "initiative_campaigns", d11._oid, campaignOid("meta", metaCampaignId(m)));
+for (const g of GOOGLE_PROMO) await link(ctx, rt, "initiative_campaigns", d11._oid, campaignOid("google_ads", googleCampaignId(g)));
+const meta = (m: string) => campaignOid("meta", metaCampaignId(m));
+const google = (g: string) => campaignOid("google_ads", googleCampaignId(g));
+const AT = "2026-11-12";
+const members = (name: string, at = AT) => segmentMembers(ctx, rt, name, { userId, at });
+
+test("发布写回分群的 availability；运行时按全名、标题、同义词找得到分群", async () => {
+  assert.equal(rt.segments?.size, SEGMENTS.length);
+  assert.deepEqual(rt.segments?.get("high_potential")?.def.availability, { live: true });
+  const a = rt.segments?.get("attributed_high")?.def.availability;
+  assert.equal(a?.live, false);
+  assert.equal(a?.params?.metric, "归因 ROAS");
+  assert.equal(findSegment(rt, "高潜活动").name, "high_potential");
+  assert.equal(findSegment(rt, "潜力活动").name, "high_potential");
+  assert.throws(() => findSegment(rt, "不存在"), (e: unknown) => e instanceof ApiError && e.code === "unknown_segment");
+});
+
+test("纯属性分群：人工维护类型编成 SQL（按属性、按一跳关系）", async () => {
+  const big = await members("big_budget");
+  assert.deepEqual(big.oids, [d11._oid]);
+  assert.equal(big.count, 1);
+  assert.deepEqual(big.sample, [{ oid: d11._oid, title: "双 11 大促" }]);
+  const empty = await members("empty_initiative");
+  assert.deepEqual(empty.oids, [x12._oid]);
+  assert.equal(empty.truncated, false);
+});
+
+test("来源类型的纯属性分群：实时取对象，在内存里按关系求值（只有 m9 没归组）", async () => {
+  const r = await members("ungrouped");
+  assert.deepEqual(r.oids, [meta("m9")]);
+  assert.equal(r.sample[0].title, "日常拉新");
+});
+
+test("基于指标的分群：最近 7 天 ROAS ≥ 2.5 且花费 > 300 → Meta m5–m8 共 4 个，按花费从高到低；值可以核对", async () => {
+  const r = await members("high_potential");
+  assert.equal(r.count, 4);
+  assert.deepEqual(r.oids, ["m8", "m7", "m6", "m5"].map(meta));
+  assert.equal(r.truncated, false);
+  // m8：每天花费 80、价值 240 → 7 天花费 560、ROAS 3
+  assert.deepEqual(r.values[meta("m8")], { "metric:platform_roas@last_7_days": 3, "metric:spend@last_7_days": 560 });
+  assert.equal(r.sample[0].title, "双11 Meta m8");
+});
+
+test("daysInRow：只算已经结束的整天（今天不算）", async () => {
+  // 11-12：昨天 11-11 往回 11 天 ROAS 都是 2（Google）或 0（m9）
+  const r = await members("roas_slump");
+  assert.deepEqual(new Set(r.oids), new Set([...GOOGLE_PROMO.map(google), meta("m9")]));
+  assert.equal(r.values[google("g1")]["daysInRow:platform_roas<2.5"], 11);
+  // 11-03：只有 11-01、11-02 两个整天 → 不够 3 天；11-03 当天的数据不算
+  const early = await members("roas_slump", "2026-11-03");
+  assert.equal(early.count, 0);
+  const four = await members("roas_slump", "2026-11-05");
+  assert.equal(four.values[google("g1")]["daysInRow:platform_roas<2.5"], 4);
+});
+
+test("用到的指标暂不可算 → 分群暂不可算（400 segment_unavailable，原因沿用指标的）", async () => {
+  await assert.rejects(members("attributed_high"), (e: unknown) => e instanceof ApiError && e.code === "segment_unavailable" && String(e.params?.metric) === "归因 ROAS");
+});
+
+test("发布检查：分群引用别的分群、用到的指标不能按分群的类型分组 → 拒绝", async () => {
+  const cur = await getOntology(ctx, "core");
+  const draft = structuredClone(cur.data.published ?? cur.data.draft);
+  draft.segments = [
+    ...SEGMENTS,
+    { name: "chained", title: "套娃", on: "campaign", where: "metric('high_potential') > 1" },
+    { name: "by_date", title: "按日期的指标", on: "campaign", where: "metric('orders') > 1" },
+  ];
+  await saveDraft(ctx, "core", { definition: draft, expectedDraftHash: cur.data.draftHash });
+  const check = await publishCheck(ctx, "core");
+  assert.equal(check.ok, false);
+  const codes = check.problems.map((p) => `${p.code}@${p.path}`);
+  assert.ok(codes.includes("segment_ref@segments.chained.where"), codes.join("\n"));
+  assert.ok(codes.includes("segment_metric_dimension@segments.by_date.where"), codes.join("\n"));
+  const plan = check.plan.changes.filter((c) => c.kind === "segment");
+  assert.deepEqual(plan.map((c) => `${c.op}:${c.name}:${c.class}`).sort(), ["add:by_date:auto", "add:chained:auto"]);
+});
+
+test("500 上限：命中超过 500 个时只返回 500 个，truncated", async () => {
+  const many = await loadRuntime(ctx, { ids: [coreId] });
+  for (let i = 0; i < 501; i++) await insertObject(ctx, many, "marketing_initiative", { code: `bulk${i}`, name: `批量 ${i}`, budget: 9000 });
+  const r = await members("big_budget");
+  assert.equal(r.count, 502);
+  assert.equal(r.oids.length, 500);
+  assert.equal(r.truncated, true);
+});

@@ -40,6 +40,8 @@ export type MetricInput = {
   signal?: AbortSignal;
   /** sourceLabel 用的语言 */
   locale?: Locale;
+  /** 分组最多几行（默认 METRIC_GROUPS_MAX；分群按对象取值时放宽，自己再挑花费最高的 500 个） */
+  groupsMax?: number;
 };
 
 export type GroupValue = string | null | { id?: string; title: string; unlinked?: true };
@@ -367,7 +369,7 @@ function filterValues(v: unknown): string[] {
 }
 
 /** 一个 simple / ratio 指标在一个期间上的结果 */
-async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: { filters: Record<string, unknown>; groupBy: string[]; grain?: Grain; range: DateRange; tz: string; signal?: AbortSignal }): Promise<Computed> {
+async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: { filters: Record<string, unknown>; groupBy: string[]; grain?: Grain; range: DateRange; tz: string; signal?: AbortSignal; groupsMax?: number }): Promise<Computed> {
   const measures = [m.def.measure ?? m.def.numerator, m.def.type === "ratio" ? m.def.denominator : undefined].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n)!);
   const t = rt.types.get(measures[0].onType)!;
   const props = new Map(t.properties.filter((p) => !p.retired).map((p) => [p.name, p]));
@@ -532,7 +534,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
         const key = `${cur}\u0002${c.key}`;
         let g = groups.get(key);
         if (!g) {
-          if (groups.size >= METRIC_GROUPS_MAX) {
+          if (groups.size >= (a.groupsMax ?? METRIC_GROUPS_MAX)) {
             groupsCut = true;
             continue;
           }
@@ -553,7 +555,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
     .map(([, g]) => ({ group: g.group, ...valueOf(g.acc), ...(g.currency !== undefined ? { currency: g.currency } : {}) }));
   const warnings: Note[] = [...fetched.warnings];
-  if (groupsCut) warnings.push({ message: msg("分组超过 {n} 个，只列出前 {n} 个；合计仍按全部记录算"), params: { n: METRIC_GROUPS_MAX } });
+  if (groupsCut) warnings.push({ message: msg("分组超过 {n} 个，只列出前 {n} 个；合计仍按全部记录算"), params: { n: a.groupsMax ?? METRIC_GROUPS_MAX } });
   const out: Computed = {
     rows,
     total: { value: null },
@@ -655,7 +657,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     if (!declared || !resolveDimension(rt, base.onType, g))
       throw new ApiError(400, msg("「{metric}」不能按「{dim}」分组（可以按：{dims}）"), { params: { metric: def.title, dim: g.slice(0, 60), dims: (def.dimensions ?? []).join(", ") }, code: "bad_group_by" });
   }
-  const args = { filters: input.filters ?? {}, groupBy, grain, range, tz, signal: input.signal };
+  const args = { filters: input.filters ?? {}, groupBy, grain, range, tz, signal: input.signal, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
   const now = await computeAny(ctx, rt, m, args);
   const f = now.fetched;
   const locale = input.locale ?? "zh";

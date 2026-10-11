@@ -2104,6 +2104,8 @@ const dict: Record<string, string> = {
   "segment::按条件圈出的{type}": "{type} matching a condition",
   "分群「{name}」不能引用别的分群「{other}」：要复用就把条件写成指标": "The segment \"{name}\" can't refer to another segment \"{other}\". To reuse it, write the condition as a metric",
   "分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它": "The segment \"{name}\" uses the metric \"{metric}\", which can't be grouped by \"{type}\". Add it to the metric's dimensions",
+  "没有分群「{name}」": "There is no segment \"{name}\"",
+  "分群「{segment}」暂不可算：用到的指标「{metric}」暂不可算（{reason}）": "The segment \"{segment}\" can't be computed yet: the metric \"{metric}\" it uses can't be computed ({reason})",
   // N3 集成动作（P1 §A.3 / §A.4）
   "集成动作「{name}」只能修改一个对象（op 写 update）": "Integration action \"{name}\" can only change one object (op must be update)",
   "集成动作「{name}」至少要绑定一个标准写动作": "Integration action \"{name}\" must be bound to at least one standard write action",

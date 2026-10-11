@@ -18,6 +18,7 @@ import { isTemplateId } from "./templates/index.ts";
 import { handleDriftApi } from "./drift-routes.ts";
 import { handleChangesApi } from "./change-review.ts";
 import { handleCompareApi, scheduleCompareQuietly } from "./compare.ts";
+import { aliasesOf, removeAlias, usageStatus } from "./gaps.ts";
 // 本体动作的主管评审：注册评审单关闭钩子（P1 N4）
 import "./action-review.ts";
 
@@ -92,6 +93,19 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
 
+  // ── P1 E1：对象别名（对象抽屉「也叫」；删 = 撤销自动加的别名，30 天内不再自动加） ──
+  if (parts[1] === "aliases" && parts.length === 2 && method === "GET") {
+    const oid = url.searchParams.get("object") ?? "";
+    if (!oid || oid.length > 64) fail(400, "要给出对象（object）");
+    h.send(res, { aliases: await aliasesOf(ctx, oid) });
+    return true;
+  }
+  if (parts[1] === "aliases" && parts.length === 3 && method === "DELETE") {
+    requireInteractive(ctx);
+    h.send(res, await removeAlias(ctx, parts[2]));
+    return true;
+  }
+
   // ── M1-4：一个本体的定义 ──
   if (isOntologyRef(parts[1])) {
     const ref = parts[1];
@@ -153,6 +167,11 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     if (await handleChangesApi(req, res, ctx, parts, method, h)) return true;
     // ── P1 E2：改前改后（server/ontology/compare.ts） ──
     if (await handleCompareApi(req, res, ctx, parts, method, h)) return true;
+    // ── P1 E1：最近一次使用缺口处理的结果（核心、场景都有；核心的同时并进 /drift） ──
+    if (parts[2] === "usage" && parts.length === 3 && method === "GET") {
+      h.send(res, await usageStatus(ctx, ref));
+      return true;
+    }
     // ── M2-7：检查变化、自动应用撤销、分组规则（server/ontology/drift-routes.ts） ──
     if (await handleDriftApi(req, res, ctx, parts, method, h)) return true;
     // ── M2-6：基准问题（server/ontology/benchmark.ts） ──

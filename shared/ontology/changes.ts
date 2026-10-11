@@ -14,6 +14,7 @@ import { classifyChange, mustReview, touchesPii, type ClassifyOptions } from "./
 import { diffDefs, parseOwner } from "./diff.ts";
 import { undescribed, type Undescribed } from "./build/progress.ts";
 import { pendingDriftItems, type DriftItem } from "./drift.ts";
+import { gapEvidenceOf, type GapUsage } from "./gaps.ts";
 import { isMetricReuse, metricKey, type ChangeClass, type ChangeGroup, type ChangeKind, type ChangeOp, type Layer, type OntologyDef, type OntologySettings } from "./types.ts";
 
 // ── 哈希、提议记录、评审记录 ──
@@ -237,7 +238,7 @@ function label(r: ChangeRow): ChangeRow {
   return l ? { ...r, field: l } : { ...r, tech: true };
 }
 
-export type ChangeEvidence = { profile?: string; coverage?: number; reportColumn?: string; preview?: string };
+export type ChangeEvidence = { profile?: string; coverage?: number; reportColumn?: string; preview?: string; /** 使用缺口（P1 E1）：评审卡「依据」行写成 gapEvidenceText */ usage?: GapUsage };
 const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined => {
   const e = c.evidence;
   if (!e) return undefined;
@@ -247,6 +248,8 @@ const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined =
   if (e.reportColumn) out.reportColumn = e.reportColumn;
   const p = valueText(e.preview, 120);
   if (p) out.preview = p;
+  const u = e.usage;
+  if (u && typeof u.term === "string") out.usage = { gapId: u.gapId, kind: u.kind, term: u.term, count: u.count, users: u.users, lastSeenAt: u.lastSeenAt };
   return Object.keys(out).length ? out : undefined;
 };
 
@@ -458,7 +461,13 @@ export function settingChangeWithBefore(c: ChangeOp, s: OntologySettings): Chang
 export function draftChangeItems(o: { published: OntologyDef | null; draft: OntologyDef; layer: Layer; piiConsented?: ClassifyOptions["piiConsented"]; autoApplyOn?: boolean }): ChangeItem[] {
   const changes = diffDefs(o.published, o.draft);
   const proposals = proposalsOf(o.draft.build);
-  return changes.map((c) => changeItem(c, { published: o.published, before: o.published, after: o.draft, layer: o.layer, piiConsented: o.piiConsented, autoApplyOn: false, proposals, reviewed: o.draft.reviewed }));
+  // 来自使用缺口的变更（P1 E1）：草稿里只有定义，依据记在 build.gaps.evidence，内容没改过才带上
+  const usage = gapEvidenceOf(o.draft.build);
+  return changes.map((c) => {
+    const item = changeItem(c, { published: o.published, before: o.published, after: o.draft, layer: o.layer, piiConsented: o.piiConsented, autoApplyOn: false, proposals, reviewed: o.draft.reviewed });
+    const u = usage[c.id];
+    return u && u.hash === item.hash ? { ...item, evidence: { ...item.evidence, usage: u.usage } } : item;
+  });
 }
 
 /**

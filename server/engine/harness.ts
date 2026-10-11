@@ -496,7 +496,7 @@ export async function createHarness(
         // 绑定的本体摘要（运行开始时固定的版本，内容确定）：任何一步失败都不加这一节，不影响运行
         let ontologySection = "";
         try {
-          if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh");
+          if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh", { reportGaps: rec.tc.labels.has("report_ontology_gap") });
         } catch (e) {
           console.warn("[harness] 本体摘要生成失败，本轮不加：" + (e instanceof Error ? e.message : String(e)));
         }

@@ -439,7 +439,7 @@ export type ChangeOp = {
     preview?: unknown;
     samples?: unknown[];
     /** 使用缺口（P1 E1）：这条变更由哪个缺口提出 */
-    usage?: { gapId: string; kind: GapKind; count: number; users: number; lastSeenAt: number };
+    usage?: { gapId: string; kind: GapKind; count: number; users: number; lastSeenAt: number; term?: string };
   };
   group: ChangeGroup;
 };

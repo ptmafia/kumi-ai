@@ -13,6 +13,7 @@ import { sameJson } from "./hash.ts";
 import { getPointer, applyMapExpr } from "./map-expr.ts";
 import { diffDefs } from "./diff.ts";
 import { kindWord, profileSample, type BuildNote, type ValueKind } from "./build/profile.ts";
+import { gapReportOf } from "./gaps.ts";
 import { emptyDef, type ChangeClass, type ChangeOp, type MapExpr, type ObjectTypeDef, type OntologyDef, type PropertyDef, type PropertyType, type SourceBinding } from "./types.ts";
 
 /** 对账突变的阈值：同一段时间的合计和上次检查相比变了超过 5% 就提醒 */
@@ -43,7 +44,7 @@ export type DriftKind =
 export type DriftStatus = "applied" | "pending" | "info";
 
 /** 下一步：让助手处理 / 去连接 / 去本体设置 / 建分组规则 */
-export type DriftNext = { kind: "assistant" } | { kind: "connect"; connectUrl: string } | { kind: "settings"; setting?: string } | { kind: "grouping" };
+export type DriftNext = { kind: "assistant"; /** 交给助手时的预填（使用缺口的缺指标，P1 E1） */ prefill?: BuildNote } | { kind: "connect"; connectUrl: string } | { kind: "settings"; setting?: string } | { kind: "grouping" };
 
 /** 对定义的修改（发现给出的；applyEdits 落到定义上） */
 export type DriftEdit =
@@ -63,6 +64,9 @@ export type DriftItem = {
   /** 这条发现对应的变更 id（diffDefs 的稳定 id）：待处理的条目在草稿里还有这些变更就算没处理完 */
   changes?: string[];
   next?: DriftNext;
+  /** 使用缺口（P1 E1）：来自哪个缺口；自动加的别名（usage_alias）带别名 id，「撤销」删它 */
+  gap?: string;
+  alias?: string;
 };
 
 export type SourceBaseline = {
@@ -119,8 +123,10 @@ export function autoApplyRecordOf(build: unknown): AutoApplyRecord | null {
  */
 export function pendingDriftItems(data: { draft: OntologyDef | null; published: OntologyDef | null }): DriftItem[] {
   const report = driftStateOf(data.draft?.build).report;
-  if (!report) return [];
-  const pending = report.items.filter((i) => i.status === "pending");
+  // 使用缺口的处理结果（P1 E1，build.gaps.report）：核心、场景都有，和检查变化的发现一起算待处理
+  const gaps = gapReportOf(data.draft?.build);
+  if (!report && !gaps) return [];
+  const pending = [...(report?.items ?? []), ...(gaps?.items ?? [])].filter((i) => i.status === "pending");
   if (!pending.some((i) => i.changes?.length)) return pending;
   const open = new Set(diffDefs(data.published, data.draft ?? data.published ?? emptyDef()).map((c) => c.id));
   return pending.filter((i) => !i.changes?.length || i.changes.some((id) => open.has(id)));

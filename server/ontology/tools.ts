@@ -21,7 +21,7 @@ import { catalogOf } from "./catalog.ts";
 import { computeMetric, findMetric, type MetricResult } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
-import { recordGap } from "./gaps.ts";
+import { noteMetricComputed, recordGap } from "./gaps.ts";
 import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport } from "./live.ts";
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
@@ -50,8 +50,26 @@ export const ONTOLOGY_TOOL_LABELS: Record<(typeof ONTOLOGY_READ_TOOLS)[number], 
 /** query_objects 一页默认 / 最多几行 */
 export const QUERY_DEFAULT_LIMIT = 50;
 export const QUERY_MAX_LIMIT = 200;
-/** resolve_entity 记缺口的出口（P1 E4 → E1）：默认是 gaps.ts 的 recordGap；测试可以换掉 */
+/** 记使用缺口的出口（P1 E4 → E1：resolve_entity、没有这个指标、report_ontology_gap）：默认是 gaps.ts 的 recordGap；测试可以换掉 */
 export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
+/** 缺口记在哪个本体：给了的就用它，否则绑定的核心，再否则第一个场景 */
+const gapUnit = (rt: OntologyRuntime, ontologyId?: string) => ontologyId ?? (rt.core && rt.coreBound ? rt.core.id : (rt.scenarios[0]?.id ?? rt.core?.id));
+/** 「没有这个指标」记缺口（compute_metric / describe_ontology） */
+async function recordMissingMetric(tc: ToolContext, rt: OntologyRuntime, e: unknown, metric: string | undefined): Promise<void> {
+  if (!(e instanceof ApiError) || e.code !== "unknown_metric" || !metric) return;
+  const ontologyId = gapUnit(rt);
+  if (ontologyId) await resolveGaps.record(tc, { ontologyId, kind: "metric_missing", term: metric, detail: { metric: metric.slice(0, 120) } }).catch((x) => console.warn("[ontology] recordGap failed", x));
+}
+
+/** 使用缺口的工具（P1 E1）：Agent 记用户的纠正、问到本体里没有的概念。免确认、不只读（写缺口表）、不幂等 */
+export const REPORT_GAP_TOOL = "report_ontology_gap";
+/** 步骤名（界面不出现「缺口」这个词） */
+export const REPORT_GAP_LABEL = "记下本体要改进的地方";
+const reportGapParams = Type.Object({
+  kind: Type.Union([Type.Literal("correction"), Type.Literal("missing_concept")], { description: "correction：用户纠正了你对本体数据的理解（叫法、口径、范围）；missing_concept：用户问到本体里没有的概念" }),
+  term: Type.String({ minLength: 1, maxLength: 200, description: "用户说的叫法（概括成一个词或短语，不要整句话），例如「双 11」「复购率」" }),
+  expected: Type.Optional(Type.String({ maxLength: 400, description: "correction 时写用户期望的意思（一句话），例如「还要算上预热期」" })),
+});
 /** partial 时最多给几个候选让用户选（ask_user） */
 const ASK_CHOICES_MAX = 4;
 
@@ -630,7 +648,12 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     async execute(_id, params, _u, toolContext, _inv, context) {
       const ontologyId = params.type ? toolContext.ontology?.types.get(params.type)?.ontologyId : undefined;
       const r = await guard(kit, toolContext, context, ontologyId);
-      return kit.textResult(await describe(toolContext.ctx, r, params));
+      try {
+        return kit.textResult(await describe(toolContext.ctx, r, params));
+      } catch (e) {
+        await recordMissingMetric(toolContext, r, e, params.metric);
+        throw e;
+      }
     },
   } as AgentHarnessTool<ToolContext, typeof describeParams, Record<string, never>> as never);
 
@@ -726,13 +749,42 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         try {
           out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText });
         } catch (e) {
+          await recordMissingMetric(toolContext, r, e, params.metric);
           explain(e);
         }
         s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
+        // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标
+        const unit = gapUnit(r, r.metrics.get(out!.metric.name)?.ontologyId);
+        if (unit) await noteMetricComputed(toolContext, unit, out!.metric.name);
         return kit.textResult(out!);
       });
     },
   } as AgentHarnessTool<ToolContext, typeof metricParams, Record<string, never>> as never);
+
+  // 使用缺口（P1 E1）：基准问题评估里不编译（评估运行不记缺口）
+  if (!tc.ontologyEval) {
+    tc.labels.set(REPORT_GAP_TOOL, REPORT_GAP_LABEL);
+    tc.approvalPolicy.set(REPORT_GAP_TOOL, () => false);
+    kit.markIdempotent(tc, REPORT_GAP_TOOL, false);
+    tools.push({
+      name: REPORT_GAP_TOOL,
+      label: REPORT_GAP_LABEL,
+      description:
+        "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
+        "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。",
+      parameters: reportGapParams,
+      executionMode: "sequential",
+      async execute(_id, params, _u, toolContext, _inv, context) {
+        const r = await guard(kit, toolContext, context);
+        const ontologyId = gapUnit(r);
+        if (ontologyId)
+          await resolveGaps
+            .record(toolContext, { ontologyId, kind: params.kind === "correction" ? "correction" : "resolve_none", term: params.term, ...(params.expected ? { detail: { expected: params.expected } } : {}) })
+            .catch((e) => console.warn("[ontology] recordGap failed", e));
+        return kit.textResult({ recorded: true, note: zh("已记下。照常回答用户，不用特意提这件事") });
+      },
+    } as AgentHarnessTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
+  }
 
   return tools;
 }

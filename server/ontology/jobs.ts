@@ -9,3 +9,5 @@ import "./rule-mail.ts";
 import "./rule-respond.ts";
 // - ontology_compare：改前改后对比（P1 E2，server/ontology/compare.ts）
 import "./compare.ts";
+// 使用缺口的每日步骤与自动规则 when.gap 的来源（P1 E1，server/ontology/gap-jobs.ts）
+import "./gap-jobs.ts";

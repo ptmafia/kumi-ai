@@ -2109,5 +2109,9 @@ const dict: Record<string, string> = {
   "集成动作「{name}」至少要绑定一个标准写动作": "Integration action \"{name}\" must be bound to at least one standard write action",
   "集成动作「{name}」绑定的「{standard}」不是标准写动作": "Integration action \"{name}\" is bound to \"{standard}\", which isn't a standard write action",
   "动作「{name}」的反向动作「{inverse}」不在本体里": "The undo action \"{inverse}\" of action \"{name}\" isn't in the ontology",
+  "只在{condition}时才能执行": "Only when {condition}",
+  "{note}（自动运行也不跳过）": "{note} (also applies to automatic runs)",
+  "会改 {platforms} 里的设置": "Changes settings in {platforms}",
+  "可在自动规则里自动执行": "Can run automatically in automated rules",
 };
 export default dict;

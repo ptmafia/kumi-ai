@@ -91,11 +91,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   propose_type_from_data: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("从数据长出「{title}」", { title: a.title }) : t("从数据长出类型") }),
   propose_mapping: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.columns) ? t("核对周报的 {n} 列", { n: a.columns.length }) : t("核对周报的列") }),
   score_links: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("算关联覆盖率") }),
-  // 指标名（cost_per_engagement）是技术标识：只在传了临时定义、带标题时写标题（走查 8）
-  preview_metric: (a) => {
-    const title = a.metric && typeof a.metric === "object" ? str((a.metric as Record<string, unknown>).title) : "";
-    return { kind: "ontology", kindLabel: t("本体"), name: title ? t("试算「{metric}」", { metric: title }) : t("试算指标") };
-  },
+  // 指标名（cost_per_engagement）是技术标识，临时定义的标题是模型写的内容（不一定是界面语言）：一律写「试算指标」（走查 8）
+  preview_metric: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("试算指标") }),
   reconcile_totals: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("和平台对账") }),
   update_build_progress: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.step === "number" ? t("记录进度：第 {step} 步", { step: a.step }) : t("记录构建进度") }),
   // 本体变更清单（计划 M2-5，server/ontology/change-tools.ts）

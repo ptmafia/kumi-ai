@@ -1617,7 +1617,6 @@ const dict: Record<string, string> = {
   "核对周报的 {n} 列": "Checked {n} report columns",
   "核对周报的列": "Checked the report columns",
   "算关联覆盖率": "Measured link coverage",
-  "试算「{metric}」": "Tried \"{metric}\"",
   "试算指标": "Tried a metric",
   "和平台对账": "Reconciled with platforms",
   "记录进度：第 {step} 步": "Recorded progress: step {step}",

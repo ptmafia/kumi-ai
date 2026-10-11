@@ -310,26 +310,6 @@ async function relatedGroups(ctx: Context, cat: Catalog, type: string, oid: stri
   }
   // 补标题：人工维护的直接读库；来源类型按 _oid 实时取（每组最多 LIVE_STEP_MAX 个）
   const runtimes = new Map<string, Awaited<ReturnType<typeof loadRuntime>>>();
-  for (const g of groups.values()) {
-    const peer = cat.types.get(g.peerType);
-    if (!peer) continue;
-    const ids = g.items.map((x) => x.oid);
-    if (peer.def.origin === "native") {
-      const rows = await repo(OntoObjects).find({
-        where: {
-          workspaceId: ctx.workspaceId,
-          id: In(ids),
-          deletedAt: IsNull(),
-        },
-      });
-      const byId = new Map(rows.map((r) => [r.id, recordOf(peer.def, [], r as never)]));
-      for (const it of g.items) {
-        const rec = byId.get(it.oid);
-        if (rec)
-          Object.assign(it, {
-            title: titleOf(peer.def.titleProperty, rec),
-            found: true,
-          });
   // 外键关系不写进 onto_links（按键算出来）：人工维护的类型按键找对端（走查 11 X3：门店抽屉写「这个类型没有关系」）
   if (cat.types.get(type)?.def.origin === "native") {
     for (const cl of cat.links.values()) {
@@ -365,6 +345,26 @@ async function relatedGroups(ctx: Context, cat: Catalog, type: string, oid: stri
       }
     }
   }
+  for (const g of groups.values()) {
+    const peer = cat.types.get(g.peerType);
+    if (!peer) continue;
+    const ids = g.items.map((x) => x.oid);
+    if (peer.def.origin === "native") {
+      const rows = await repo(OntoObjects).find({
+        where: {
+          workspaceId: ctx.workspaceId,
+          id: In(ids),
+          deletedAt: IsNull(),
+        },
+      });
+      const byId = new Map(rows.map((r) => [r.id, recordOf(peer.def, [], r as never)]));
+      for (const it of g.items) {
+        const rec = byId.get(it.oid);
+        if (rec)
+          Object.assign(it, {
+            title: titleOf(peer.def.titleProperty, rec),
+            found: true,
+          });
       }
       continue;
     }

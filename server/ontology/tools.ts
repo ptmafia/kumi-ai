@@ -517,8 +517,8 @@ type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Perio
 
 async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
   const t = typeOrFail(rt, p.type);
-  const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
   p = { ...p, type: t.name };
+  const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
   const user = asUser(ctx);
   // 负责人（P1 N2）：where 里的 owner 可以写成员名字或邮箱
   if (p.where) p = { ...p, where: await ownerWhereByName(user, p.where) };
@@ -865,7 +865,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       label: REPORT_GAP_LABEL,
       description:
         "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
-        "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。",
+        "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。" +
+        "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人在构建助手里配。",
       parameters: reportGapParams,
       executionMode: "sequential",
       async execute(_id, params, _u, toolContext, _inv, context) {

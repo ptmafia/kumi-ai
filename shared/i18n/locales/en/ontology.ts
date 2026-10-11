@@ -2820,10 +2820,10 @@ const dict: Record<string, string> = {
   "{type}的负责人": "{type} owner",
   "这些改的是共享核心，已拆成核心变更：写进共享核心的草稿，需要核心维护者评审和发布": "These change the shared core, so they were split out as core changes: written to the shared core's draft, to be reviewed and published by the core maintainers",
   "共享核心 v{v}": "Shared core v{v}",
-  "「{ref}」对上了不止一个本体：{list}。用 id 指定": "\"{ref}\" matches more than one ontology: {list}. Use the id instead.",
-  "找不到本体「{ref}」。现有本体：{list}（可以写 id、名字或标识）": "Couldn't find the ontology \"{ref}\". Existing ontologies: {list} (use the id, name, or identifier).",
   // ── 走查 11 R11-B：场景页算上引用的公共本体类型 ──
   "公共本体": "Shared core",
   "引用的类型上的公共本体指标，口径和公共本体一致": "A shared core metric on a referenced type. It uses the shared core's definition.",
+  "「{ref}」对上了不止一个本体：{list}。用 id 指定": "\"{ref}\" matches more than one ontology: {list}. Use the id instead.",
+  "找不到本体「{ref}」。现有本体：{list}（可以写 id、名字或标识）": "Couldn't find the ontology \"{ref}\". Existing ontologies: {list} (use the id, name, or identifier).",
 };
 export default dict;

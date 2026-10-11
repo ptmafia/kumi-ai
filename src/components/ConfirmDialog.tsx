@@ -65,7 +65,8 @@ export function ConfirmDialogBody({
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription asChild>
           <div className="flex flex-col gap-2">
-            <p className="m-0 text-ui text-ink-2">{description}</p>
+            {/* 文字描述放 <p>；列表等块级内容（同意书）放 <div>：<p> 里不能套 <ul>（走查 8 的 React 嵌套警告） */}
+            {typeof description === "string" || typeof description === "number" ? <p className="m-0 text-ui text-ink-2">{description}</p> : <div className="m-0 text-ui text-ink-2">{description}</div>}
             {blockedReason && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{blockedReason}</p>}
           </div>
         </AlertDialogDescription>

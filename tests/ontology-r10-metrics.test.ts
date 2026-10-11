@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { interpolate } from "../shared/i18n/index.ts";
 import { validateDef } from "../shared/ontology/validate.ts";
+import { lintDef } from "../shared/ontology/lint.ts";
 import { dimensionsFor, entityDimensions, newStructureProblems, shapeProblems, structureRefusalText } from "../shared/ontology/structure-check.ts";
 import type { MetricDef, OntologyDef } from "../shared/ontology/types.ts";
 
@@ -38,7 +39,8 @@ const scn = { layer: "scenario" as const, slug: "member_points", core: null };
 const metric = (dims: string[], extra: Record<string, unknown> = {}): MetricDef =>
   ({ name: "member_points.avg_order", title: "平均订单金额", description: "订单金额 ÷ 获得笔数", type: "ratio", numerator: "member_points.order_amount_earn", denominator: "member_points.earn_count", dimensions: dims, grains: ["month"], timezone: "Asia/Shanghai", perspective: "ours", format: "currency", currency: "CNY", ...extra }) as MetricDef;
 const withMetric = (m: MetricDef) => ({ ...memberDef(), metrics: [m] }) as OntologyDef;
-const dimIssues = (d: OntologyDef) => validateDef(d, scn).filter((i) => i.code === "unknown_dimension").map((i) => interpolate(i.message, i.params as never));
+// 发布检查的两套（validateDef、lintDef）都要认
+const dimIssues = (d: OntologyDef) => [...validateDef(d, scn), ...lintDef(d)].filter((i) => i.code === "unknown_dimension" || i.code === "lint_unknown_dimension").map((i) => interpolate(i.message, i.params as never));
 
 test("阻断 1：服务端自动补上的「按单个会员拆」维度（带场景前缀的全名），自己的校验不退回", () => {
   const add = entityDimensions(memberDef(), scn, metric([]));
@@ -50,8 +52,8 @@ test("阻断 1：服务端自动补上的「按单个会员拆」维度（带场
 test("阻断 1：维度的全名、全名.属性、短名、短名.属性都认（和运行时 resolveDimension 同一套拆法）", () => {
   for (const d of ["member_points.member", "member_points.member.level", "member", "member.level", "member_points.points_record_member", "member_points.points_record_member.level", "kind", "date"])
     assert.deepEqual(dimIssues(withMetric(metric([d]))), [], d);
-  assert.equal(dimIssues(withMetric(metric(["member_points.member.nope"]))).length, 1, "属性不存在照样退回");
-  assert.equal(dimIssues(withMetric(metric(["nope"]))).length, 1);
+  assert.ok(dimIssues(withMetric(metric(["member_points.member.nope"]))).length >= 1, "属性不存在照样退回");
+  assert.ok(dimIssues(withMetric(metric(["nope"]))).length >= 1);
 });
 
 test("阻断 1：退回时给的「可用写法」每一个都能原样通过校验", () => {

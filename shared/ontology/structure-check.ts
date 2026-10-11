@@ -126,7 +126,8 @@ export function dimensionAccepted(def: OntologyDef, scope: NameScope, metric: Me
   const own = (def.metrics ?? []).some((m) => !isMetricReuse(m) && m.name === metric.name);
   const metrics = own ? def.metrics.map((m) => (!isMetricReuse(m) && m.name === metric.name ? probe : m)) : [...(def.metrics ?? []), probe];
   try {
-    return !validateDef({ ...def, metrics }, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }).some((i) => i.code === "unknown_dimension" && i.path === `metrics.${metric.name}.dimensions`);
+    const probeDef = { ...def, metrics };
+    return ![...validateDef(probeDef, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }), ...lintDef(probeDef)].some((i) => (i.code === "unknown_dimension" || i.code === "lint_unknown_dimension") && i.path === `metrics.${metric.name}.dimensions`);
   } catch {
     return false;
   }

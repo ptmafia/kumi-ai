@@ -180,7 +180,8 @@ export async function patchRule(ctx: Context, ruleId: string, b: z.infer<typeof 
     r = await updateRule(asUser(ctx), ruleId, { when: next!.when, check: next!.check });
   }
   if (b.status) r = await setRuleStatus(asUser(ctx), ruleId, b.status);
-  if (b.snooze) r = await snoozeRule(asUser(ctx), ruleId, b.snooze.days, { self: !!b.snooze.self });
+  // 不写 self（通知上的「静默 7 天」）：创建者静默整条，其他收件人只静默自己
+  if (b.snooze) r = await snoozeRule(asUser(ctx), ruleId, b.snooze.days, { self: b.snooze.self ?? (await getRule(asUser(ctx), ruleId)).createdBy !== ctx.userId });
   if (b.follow !== undefined || b.mute !== undefined) r = await setRuleFollow(asUser(ctx), ruleId, { follow: b.follow, mute: b.mute });
   return r ?? (await getRule(asUser(ctx), ruleId));
 }

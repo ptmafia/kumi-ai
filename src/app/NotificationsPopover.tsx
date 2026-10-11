@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
-import { api, post } from "@/api";
+import { api, patch, post } from "@/api";
 import type { AssetKind } from "../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ASSET_KIND_LABEL } from "./assetRoute";
-import { bellBadge, notificationTarget, notificationText, type NotificationItem, type NotificationPage } from "./notifications";
+import { bellBadge, notificationTarget, notificationText, ruleNoticeActions, type NotificationItem, type NotificationPage, type RuleNoticeAction } from "./notifications";
 import { go } from "./useRoute";
 
 const PAGE = 30;
@@ -170,6 +170,7 @@ export function NotificationsPopover({
               {load.items.map((n) => (
                 <li key={n.id}>
                   <NotificationRow item={n} onOpen={() => openItem(n)} />
+                  {ruleNoticeActions(n).length > 0 && <RuleNoticeActions item={n} onOpen={() => openItem(n)} onDone={() => !n.read && (markLocal([n.id]), setCount((c) => Math.max(0, c - 1)), void markRead([n.id]))} />}
                 </li>
               ))}
             </ul>
@@ -187,6 +188,40 @@ export function NotificationsPopover({
     </Popover>
   );
 }
+
+/**
+ * 自动规则通知上的按钮（本体 P1 N7）：「看看」「静默 7 天」「不再提醒我」——不用找到抽屉也能关掉；到期提醒上是「续期」。
+ * 静默：创建者静默整条，其他收件人只静默自己（服务端按人判断）。
+ */
+function RuleNoticeActions({ item, onOpen, onDone }: { item: NotificationItem; onOpen: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const ruleId = String(item.data.ruleId ?? "");
+  const act = async (a: RuleNoticeAction) => {
+    if (a === "open") return onOpen();
+    setBusy(true);
+    try {
+      if (a === "snooze") await patch(`/ontology/rules/${encodeURIComponent(ruleId)}`, { snooze: { days: 7 } });
+      else if (a === "mute") await patch(`/ontology/rules/${encodeURIComponent(ruleId)}`, { mute: true });
+      else await post(`/ontology/rules/${encodeURIComponent(ruleId)}/renew`, {});
+      toast.success(a === "snooze" ? t("静默 7 天：这 7 天不会再提醒") : a === "mute" ? t("这条规则不会再提醒你") : t("已续期 90 天"));
+      onDone();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div data-rule-notice-actions className="flex flex-wrap gap-1.5 pr-2.5 pb-2 pl-7">
+      {ruleNoticeActions(item).map((a) => (
+        <Button key={a} variant={a === "open" ? "secondary" : "ghost"} size="sm" disabled={busy} data-rule-notice-action={a} onClick={() => void act(a)}>
+          {RULE_ACTION_LABEL[a]()}
+        </Button>
+      ))}
+    </div>
+  );
+}
+const RULE_ACTION_LABEL: Record<RuleNoticeAction, () => string> = { open: () => t("看看"), snooze: () => t("静默 7 天"), mute: () => t("不再提醒我"), renew: () => t("续期") };
 
 /** 一条通知（纯展示，可静态渲染测试） */
 export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOpen: () => void }) {

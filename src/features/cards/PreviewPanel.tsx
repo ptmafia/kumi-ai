@@ -17,6 +17,8 @@ import { integrationActionSentence, preconditionSentence, type PropLite } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ImportApprovalNotes, type ImportApprovalData } from "@/features/ontology/ImportApprovalNotes";
 import { OntologyChangesView } from "./bodies/OntologyChanges";
+import { OntologyRuleView } from "./bodies/OntologyRule";
+import type { RulePreviewData } from "../../../shared/ontology/rules";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 
 /** 影响面的一项：数量、金额、比例、时间按界面语言格式化；查数失败写「没能取到」 */
@@ -51,6 +53,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 给 Agent 打开本体动作（enable_ontology_action）：确认卡只有一句话（approvalSummary），没有面板
   if (p.preview.component === "ontology_enable_action") return null;
   // 本体变更清单（save_ontology / propose_ontology_changes）：逐条勾选，修改时名称与业务说明可改
+  // 自动规则（create_rule / update_rule / pause_rule，P1 N7）：一句话、试跑、现在符合的；修改时阈值、检查时间、收件人、请 Agent 分析可改
+  if (p.preview.component === "ontology_rule") return <OntologyRuleView data={p.preview.data as unknown as RulePreviewData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }

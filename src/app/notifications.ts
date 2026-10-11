@@ -136,3 +136,12 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
 export const badgeText = (n: number) => (n > 99 ? "99+" : String(n));
 /** 通知铃铛上的红点：没有未读不显示；1–9 显示数字，更多显示 9+（红点只有 16px 宽） */
 export const bellBadge = (n: number): string | null => (n <= 0 ? null : n > 9 ? "9+" : String(n));
+
+/** 自动规则通知上的按钮（P1 N7）：提醒 →「看看」「静默 7 天」「不再提醒我」；到期提醒 →「看看」「续期」；规则暂停的通知只有点开 */
+export type RuleNoticeAction = "open" | "snooze" | "mute" | "renew";
+export function ruleNoticeActions(n: Pick<NotificationItem, "kind" | "data" | "assetAvailable">): RuleNoticeAction[] {
+  if (!n.data.ruleId || n.assetAvailable === false) return [];
+  if (n.kind === "ontology_rule") return ["open", "snooze", "mute"];
+  if (n.kind === "ontology_rule_paused" && n.data.reason === "expiring") return ["open", "renew"];
+  return [];
+}

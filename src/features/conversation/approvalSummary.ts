@@ -187,6 +187,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const action = str(p?.actionTitle) || str(a.action);
     return { title: p?.agentName ? t("给「{agent}」打开「{action}」", { agent: str(p.agentName), action }) : t("打开本体动作「{action}」", { action }), facts: [t("确认后这个 Agent 就能用它")], code: [] };
   },
+  // 自动规则（server/ontology/rule-tools.ts，P1 N7）：句子、试跑、现在符合的在预览面板（OntologyRuleView）里
+  create_rule: (a, _r, preview) => ruleSummary(preview, a, "create"),
+  update_rule: (a, _r, preview) => ruleSummary(preview, a, "update"),
+  pause_rule: (a, _r, preview) => ruleSummary(preview, a, a.resume === true ? "resume" : "pause"),
   publish_app: (a, _resources, preview) => {
     const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });
     // 服务端的预览（server/engine/apps/publish-preview.ts）说清这次是新建还是更新哪个已有应用
@@ -211,6 +215,16 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     return { title: appId ? t("发布应用新版本") : t("发布应用「{name}」", { name }), facts, code: [] };
   },
 };
+
+function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown>, op: "create" | "update" | "pause" | "resume"): ApprovalSummary {
+  const d = preview?.component === "ontology_rule" && isObj(preview.data) ? (preview.data as { title?: string; ontology?: { name?: string } }) : null;
+  const title = str(d?.title) || str(a.title);
+  if (op === "pause") return { title: title ? t("暂停自动规则「{title}」：到点不再检查，之后可以在本体概览里恢复", { title }) : t("暂停自动规则"), facts: [], code: [], confirm: t("暂停") };
+  if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("恢复") };
+  if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改") };
+  const name = str(d?.ontology?.name);
+  return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行") };
+}
 
 function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {
   const d = isObj(preview?.data) ? (preview!.data as { ontologyName?: string }) : null;

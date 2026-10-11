@@ -1,0 +1,72 @@
+/**
+ * 自动规则确认卡（ontology_rule，本体 P1 N7）的纯函数：试跑一行、现在符合的一行、费用、自动执行的警示、数据来源；
+ * 卡上「修改」时收件人（通知负责人 / 只提醒我）与「同时请 Agent 分析」怎么写回参数 then。
+ */
+import { joinList, localeTag, t } from "@/lib/i18n";
+import type { BuildNote } from "../../../../shared/ontology/build/profile";
+import type { RuleBacktest, RulePreviewData, RuleThen } from "../../../../shared/ontology/rules";
+
+/** 「10-31」这种短日期（按界面语言） */
+export const shortDay = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(localeTag(), { month: "numeric", day: "numeric", timeZone: "UTC" });
+
+const isFailed = (b: RulePreviewData["backtest"]): b is { failed: BuildNote } => !!b && "failed" in b;
+
+/** 试跑的头一句：「按过去 30 天，这条规则会提醒 2 次：」/「一次也不会提醒」/ 出错的原因 */
+export function backtestLine(b: RulePreviewData["backtest"]): { text: string; failed: boolean } | null {
+  if (!b) return null;
+  if (isFailed(b)) return { text: t(b.failed.message, b.failed.params as never), failed: true };
+  const r = b as RuleBacktest;
+  if (!r.days) return { text: t("规则建好后从下一次检查开始算，现在还没有可以试跑的数据"), failed: false };
+  if (!r.count) return { text: t("按过去 {days} 天的数据，这条规则一次也不会提醒", { days: r.days }), failed: false };
+  return { text: r.count === 1 ? t("按过去 {days} 天的数据，这条规则会提醒 1 次：", { days: r.days }) : t("按过去 {days} 天的数据，这条规则会提醒 {n} 次：", { days: r.days, n: r.count }), failed: false };
+}
+
+/** 试跑里的一次：「10-31 春季拉新 A（负责人 Yuki）、品牌词 B 等 3 个」 */
+export function fireLine(f: RuleBacktest["fires"][number]): string {
+  const items = f.objects.map((o) => (o.owner ? t("{title}（负责人 {owner}）", { title: o.title, owner: o.owner }) : o.title));
+  const list = joinList(items) + (f.more ? t("等 {n} 个", { n: f.objects.length + f.more }) : "");
+  return t("{day} {list}", { day: shortDay(f.day), list });
+}
+
+/** 现在符合的：「现在符合的 1 个不会再补发通知：品牌词 B」 */
+export function currentLine(c: RulePreviewData["current"]): string | null {
+  if (!c) return null;
+  if (!c.count) return t("现在没有符合的");
+  const list = joinList(c.titles) + (c.count > c.titles.length ? t("等") : "");
+  return c.count === 1 ? t("现在符合的 1 个不会再补发通知：{list}", { list }) : t("现在符合的 {n} 个不会再补发通知：{list}", { n: c.count, list });
+}
+
+/** 数据从哪来 */
+export function sourcesLine(s: RulePreviewData["sources"]): string | null {
+  if (!s) return null;
+  if ("native" in s) return t("读 Kumi 里的数据，不调用广告平台");
+  return t("实时查询 {platforms} · 每次检查约 {n} 次调用", { platforms: joinList(s.platforms), n: s.calls });
+}
+
+/** 请 Agent 分析的费用（只在打开时写） */
+export const costLine = (a: NonNullable<RulePreviewData["agent"]>): string => t("请「{agent}」分析：每天最多 {n} 次，按 Agent 的模型计费，记在你名下", { agent: a.name, n: a.perDay });
+
+/** 自动执行的警示 */
+export const autoWarning = (a: NonNullable<RulePreviewData["auto"]>): string =>
+  a.platforms.length ? t("会在没有人确认的情况下改 {platforms} 里的设置（{actions}）", { platforms: joinList(a.platforms), actions: joinList(a.actions) }) : t("会在没有人确认的情况下执行「{actions}」", { actions: joinList(a.actions) });
+
+// ── 修改：收件人与请 Agent 分析（写回参数 then） ──
+
+const thenOf = (args: Record<string, unknown>): RuleThen[] => (Array.isArray(args.then) ? (args.then as RuleThen[]) : []);
+
+/** 现在通知谁：owner（负责人）/ creator（只提醒我）/ other（别的写法，卡上不改） */
+export function recipientsOf(args: Record<string, unknown>): "owner" | "creator" | "other" {
+  const n = thenOf(args).filter((x): x is { notify: string[] } => "notify" in x).flatMap((x) => x.notify);
+  if (n.length === 1 && n[0] === "owner") return "owner";
+  if (!n.length || (n.length === 1 && n[0] === "creator")) return "creator";
+  return "other";
+}
+export function setRecipients(args: Record<string, unknown>, to: "owner" | "creator"): Record<string, unknown> {
+  const rest = thenOf(args).filter((x) => !("notify" in x));
+  return { ...args, then: [{ notify: [to] }, ...rest] };
+}
+export const agentOn = (args: Record<string, unknown>, agentId: string): boolean => thenOf(args).some((x) => "agent" in x && x.agent === agentId);
+export function setAgent(args: Record<string, unknown>, a: { id: string; ask: string }, on: boolean): Record<string, unknown> {
+  const rest = thenOf(args).filter((x) => !("agent" in x));
+  return { ...args, then: on ? [...rest, { agent: a.id, ask: a.ask || t("看看原因，给出建议") }] : rest };
+}

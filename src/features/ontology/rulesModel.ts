@@ -1,0 +1,75 @@
+/**
+ * 自动规则抽屉与概览「管理」一行（本体 P1 N7）的纯函数：分组、现状一句话、状态、本月计数、运行记录一行。
+ * 没有规则时「自动规则」一行不出现（计划 §I.2）；建规则只从对话来，这里没有「新建」。
+ */
+import { joinList, localeTag, t } from "@/lib/i18n";
+import { formatTime } from "@/lib/format";
+import { msg } from "../../../shared/i18n";
+import type { BuildNote } from "../../../shared/ontology/build/profile";
+import { rulesRowSummary, type RuleListItem, type RuleRunView } from "../../../shared/ontology/rules";
+
+export const RULE_GROUPS = ["mine", "forMe", "others"] as const;
+const GROUP_TITLE = { mine: () => t("rules::我建的"), forMe: () => t("rules::提醒我的"), others: () => t("rules::其他人的") };
+
+/** 抽屉里的分组（空组不出现）；其他人的只有编辑者看得到（服务端已按权限给） */
+export function groupRules(rules: RuleListItem[]): { group: (typeof RULE_GROUPS)[number]; title: string; items: RuleListItem[] }[] {
+  return RULE_GROUPS.map((g) => ({ group: g, title: GROUP_TITLE[g](), items: rules.filter((r) => r.group === g) })).filter((g) => g.items.length > 0);
+}
+
+const noteText = (n: BuildNote | null | undefined) => (n ? t(n.message, n.params as never) : "");
+
+/** 概览「管理 → 自动规则」的现状；没有规则返回 null（这一行不出现） */
+export function rulesRowStatus(rules: RuleListItem[] | null): { text: string; warn: boolean } | null {
+  if (!rules?.length) return null;
+  const s = rulesRowSummary(rules);
+  const parts = [s.running === 1 ? t("1 条在运行") : t("{n} 条在运行", { n: s.running })];
+  if (s.firedToday) parts.push(s.firedToday === 1 ? t("今天提醒 1 次") : t("今天提醒 {n} 次", { n: s.firedToday }));
+  if (s.problem) parts.push(t("有规则停了：{reason}", { reason: noteText(s.problem) }));
+  else if (s.paused) parts.push(s.paused === 1 ? t("1 条已暂停") : t("{n} 条已暂停", { n: s.paused }));
+  return { text: parts.join(" · "), warn: !!s.problem };
+}
+
+const day = (ms: number) => new Date(ms).toLocaleDateString(localeTag(), { month: "numeric", day: "numeric" });
+
+/** 一条规则的状态：在运行 / 已暂停 / 静默到 10-19 / 已到期；只对自己静默、不再提醒我也写出来 */
+export function ruleStatus(r: Pick<RuleListItem, "status" | "snoozedUntil" | "expiresAt" | "mySnoozeUntil" | "muted" | "pausedReason">, now = Date.now()): { text: string; tone: "ok" | "neutral" | "warn" } {
+  if (r.status === "expired") return { text: t("已到期"), tone: "warn" };
+  if (r.status === "paused") return { text: r.pausedReason ? t("已暂停：{reason}", { reason: noteText(r.pausedReason) }) : t("已暂停"), tone: r.pausedReason ? "warn" : "neutral" };
+  if (r.status === "snoozed" && r.snoozedUntil) return { text: t("静默到 {day}", { day: day(r.snoozedUntil) }), tone: "neutral" };
+  if (r.muted) return { text: t("在运行 · 不再提醒你"), tone: "neutral" };
+  if (r.mySnoozeUntil && r.mySnoozeUntil > now) return { text: t("在运行 · 对你静默到 {day}", { day: day(r.mySnoozeUntil) }), tone: "neutral" };
+  if (r.expiresAt) return { text: t("在运行 · {day} 到期", { day: day(r.expiresAt) }), tone: "ok" };
+  return { text: t("在运行"), tone: "ok" };
+}
+
+/** 本月计数：「本月：提醒 14 次 · 自动分析 6 次（约 $1.80）· 自动执行 2 次」（没有的项不写） */
+export function monthText(m: RuleListItem["month"]): string {
+  const parts = [t("提醒 {n} 次", { n: m.notified })];
+  if (m.agentRuns) parts.push(m.agentCost ? t("自动分析 {n} 次（约 ${cost}）", { n: m.agentRuns, cost: m.agentCost.toFixed(2) }) : t("自动分析 {n} 次", { n: m.agentRuns }));
+  if (m.actions) parts.push(t("自动执行 {n} 次", { n: m.actions }));
+  return t("本月：{list}", { list: parts.join(" · ") });
+}
+
+/** 运行记录的一行：「11-13 09:00 · 提醒了 1 个：新品测试 C」/「第一次检查，只记下现在符合的 1 个」/ 跳过、失败的原因 */
+export function runLine(r: RuleRunView): string {
+  const when = formatTime(r.at);
+  if (r.error) return t("{when} · {reason}", { when, reason: noteText(r.error) });
+  if (r.status !== "ok") return t("{when} · {reason}", { when, reason: r.notes.map(noteText).join(t("rules::；")) || t("没有检查") });
+  if (r.baseline) return t("{when} · 第一次检查，只记下现在符合的 {n} 个，不补发通知", { when, n: r.hits });
+  if (!r.count) return t("{when} · 符合 {n} 个，没有新的", { when, n: r.hits });
+  const list = joinList(r.objects.map((o) => o.title)) + (r.more ? t("等 {n} 个", { n: r.count }) : "");
+  return t("{when} · 提醒了 {n} 个：{list}", { when, n: r.count, list });
+}
+
+/** 运行记录里这次做了什么（准备了 / 已执行 / 提交评审 …） */
+const ACTION_STATUS: Record<RuleRunView["actions"][number]["status"], string> = {
+  prepared: msg("rules::准备好等确认"),
+  done: msg("rules::已执行"),
+  unknown: msg("rules::结果不明"),
+  failed: msg("rules::执行失败"),
+  review: msg("rules::已提交评审"),
+  skipped: msg("rules::没做"),
+  rejected: msg("rules::被拒绝"),
+  expired: msg("rules::已过期"),
+};
+export const runActionText = (a: RuleRunView["actions"][number]) => t("{action}「{object}」· {status}", { action: a.actionTitle, object: a.title, status: t(ACTION_STATUS[a.status]) });

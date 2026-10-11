@@ -11,6 +11,7 @@ import type { ApiError } from "@/lib/apiClient";
 import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
 import type { ChangeOp } from "../../../shared/ontology/types.ts";
 import type { CompareView } from "../../../shared/ontology/compare.ts";
+import type { RuleRunView, RulesOverview } from "../../../shared/ontology/rules.ts";
 import type { ConstraintViolations, LiveResult, MetricResult, ObjectRow, ObjectViolation, OntologyDetail, OntologyOverview, PublishCheck, RelatedGroup, VersionEntry } from "./types";
 
 const enc = encodeURIComponent;
@@ -130,3 +131,19 @@ export async function openOntologyAssistant(refresh: () => Promise<void> | void 
 export const loadCompare = (ref: string) => api<CompareView>(`/ontology/${enc(ref)}/compare`);
 /** 现在开始比较（发布对话框发现结果过期时） */
 export const startCompare = (ref: string) => post<CompareView>(`/ontology/${enc(ref)}/compare`, {});
+
+// ── 自动规则（P1 N7，server/ontology/rule-routes.ts）：抽屉、开关、静默、改数字、关注 / 不再提醒我、删除、复制、接管、续期、运行记录 ──
+// 建规则只从对话来（create_rule 确认卡），这里没有「新建」。
+export const loadRules = (ref: string) => api<RulesOverview>(`/ontology/${enc(ref)}/rules`);
+export const loadRuleRuns = (ruleId: string) => api<{ runs: RuleRunView[] }>(`/ontology/rules/${enc(ruleId)}/runs`);
+export type RulePatch = { status?: "active" | "paused"; snooze?: { days: number; self?: boolean }; numbers?: Record<string, number | string>; follow?: boolean; mute?: boolean };
+export const patchRule = (ruleId: string, b: RulePatch) => patch<{ id: string; status: string; snoozedUntil: number | null }>(`/ontology/rules/${enc(ruleId)}`, b);
+export const deleteRule = (ruleId: string) => del(`/ontology/rules/${enc(ruleId)}`);
+export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew") => post<{ id: string; status: string }>(`/ontology/rules/${enc(ruleId)}/${cmd}`, {});
+/** 「在会话里修改」：打开绑定的 Agent，输入框预填「修改自动规则『…』：」 */
+export const ruleEditPrompt = (title: string) => t("修改自动规则「{title}」：", { title });
+export function openRuleEditor(agentId: string, title: string): void {
+  const landing = assistantLanding(workspaceId, agentId, ruleEditPrompt(title));
+  if (landing.draft) saveInputDraft(landing.draft.key, landing.draft.text);
+  go(landing.route);
+}

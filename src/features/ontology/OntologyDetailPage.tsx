@@ -41,6 +41,7 @@ import { GroupingSection } from "./GroupingPanel";
 import { TypesTab } from "./tabs/TypesTab";
 import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
+import { RulesRow } from "./RulesDrawer";
 import { useDataStatus } from "./useDataStatus";
 
 type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delete" | null;
@@ -58,6 +59,7 @@ export function OntologyDetailPage({
   oid,
   segment,
   settings,
+  rules,
   data,
 }: {
   ontologyRef: string;
@@ -68,6 +70,8 @@ export function OntologyDetailPage({
   segment?: string;
   /** 打开本体设置（共享核心；值是要定位的设置项） */
   settings?: string;
+  /** 通知点开：打开「自动规则」抽屉并展开这一条（P1 N7） */
+  rules?: string;
   data: Bootstrap;
 }) {
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
@@ -94,8 +98,8 @@ export function OntologyDetailPage({
   const layer = detail?.data.layer;
   // 资产库、通知按 id 打开的是核心：换成 #/ontology/core
   useEffect(() => {
-    if (layer === "core" && ontologyRef !== "core") replaceRoute({ name: "ontologyCore", ...(tab !== "overview" ? { tab } : {}) });
-  }, [layer, ontologyRef, tab]);
+    if (layer === "core" && ontologyRef !== "core") replaceRoute({ name: "ontologyCore", ...(tab !== "overview" ? { tab } : rules ? { rules } : {}) });
+  }, [layer, ontologyRef, tab, rules]);
   // 场景页要共享核心的已发布定义（引用类型的标题与属性）
   useEffect(() => {
     if (layer !== "scenario") return;
@@ -316,6 +320,7 @@ export function OntologyDetailPage({
                     />
                   )}
                   {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
+                  {detail.data.v > 0 && <RulesRow ontologyRef={ref} ontologyName={detail.name} focus={rules} onFocusDone={() => replaceRoute(routeOf("overview"))} />}
                   <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} onChanged={load} />
                 </>
               }

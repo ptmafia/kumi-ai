@@ -36,6 +36,8 @@ export type SessionDetail = {
   history?: { hasMore: boolean; first: string | null; earlier: number };
   /** 自动规则会话里准备好、等你确认的动作（本体 P1 N6：挂起的确认，没有运行在等） */
   prepared?: import("./types").PendingApproval[];
+  /** 自动规则建的会话：哪条规则、这次为什么触发（本体 P1 N7，页头下一行） */
+  automation?: import("../../../shared/ontology/rules").AutomationInfo | null;
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string; /** 服务端的错误代码（agent_unavailable 等） */ code?: string };
 const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");

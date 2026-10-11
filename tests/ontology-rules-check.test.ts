@@ -44,6 +44,10 @@ const SEGMENTS: SegmentDef[] = [
 ];
 const coreId = await publishDtcCore(ctx, (d) => {
   d.segments = SEGMENTS;
+  // 营销活动配负责人（N2）：看「负责人」这一项，手动指定优先
+  const ini = d.types.find((t) => t.name === "marketing_initiative")!;
+  ini.properties.push({ name: "owner", title: "负责人", type: "user" });
+  ini.owner = { property: "owner" };
 });
 seedDouble11(fake);
 const rt = await loadRuntime(ctx, { ids: [coreId] });
@@ -164,24 +168,26 @@ test("收件人按负责人拆开；没负责人的给创建者；看不到本�
   await clearNotices();
   await repo(OntoOwners).insert({ id: "oo_1", workspaceId: ws, ontologyId: coreId, objectId: d11._oid, userId: editor.userId, by: me, at: T });
   const { object: n1 } = await insertObject(ctx, rt, "marketing_initiative", { code: "n1", name: "新品 1", start_date: "2026-12-01", budget: 9000 });
+  // 按属性取负责人：n0 的负责人是编辑者
+  const { object: n0 } = await insertObject(ctx, rt, "marketing_initiative", { code: "n0", name: "新品 0", start_date: "2026-12-01", budget: 9000, owner: editor.userId });
   const r = await checkNow(T, [rule.id]);
-  assert.equal(r.fired, 2);
+  assert.equal(r.fired, 3);
   const mineN = await notesOf(me);
   const edN = await notesOf(editor.userId);
   assert.equal(edN.length, 1);
-  assert.deepEqual(edN[0].data.items.map((x: { oid: string }) => x.oid), [d11._oid]);
+  assert.deepEqual(new Set(edN[0].data.items.map((x: { oid: string }) => x.oid)), new Set([d11._oid, n0._oid]));
   // 创建者：没负责人的 n1 + 看不到本体的 u_ghost 改发来的全部（去重）
   assert.equal(mineN.length, 1);
-  assert.deepEqual(new Set(mineN[0].data.items.map((x: { oid: string }) => x.oid)), new Set([d11._oid, n1._oid]));
+  assert.deepEqual(new Set(mineN[0].data.items.map((x: { oid: string }) => x.oid)), new Set([d11._oid, n0._oid, n1._oid]));
   const run = (await runsOf(rule.id)).at(-1)!;
   assert.ok(run.fired.notes.some((x: { message: string }) => x.message.includes("改发给了创建者")));
-  assert.equal(run.fired.recipients[editor.userId], 1);
+  assert.equal(run.fired.recipients[editor.userId], 2);
   // 1 小时内同一规则同一收件人：合并
   const { object: n2 } = await insertObject(ctx, rt, "marketing_initiative", { code: "n2", name: "新品 2", start_date: "2026-12-01", budget: 9000 });
   await checkNow(T + 30 * 60_000, [rule.id]);
   const merged = await notesOf(me);
   assert.equal(merged.length, 1);
-  assert.equal(merged[0].data.count, 3);
+  assert.equal(merged[0].data.count, 4);
   assert.ok(merged[0].data.items.some((x: { oid: string }) => x.oid === n2._oid));
   // 编辑者「不再提醒我」、创建者静默自己 7 天：都不收
   await R.setRuleFollow(editor, rule.id, { mute: true });
@@ -358,7 +364,8 @@ test("成员离开：他建的规则暂停、通知本体负责人可以接管�
   const rule = await R.createRule(leaver, coreId, { when: { segment: "big_budget", on: "enter" }, then: [{ notify: ["creator"] }] });
   await clearNotices();
   await repo(Memberships).delete({ workspaceId: ws, userId: leaver.userId });
-  assert.equal(await R.onMemberRemoved(ctx, leaver.userId), 1);
+  // 成员移除流程调 owners.onMemberRemoved，规则这一半由 rules.ts 登记的钩子做
+  await (await import("../server/ontology/owners.ts")).onMemberRemoved(ctx, leaver.userId);
   const row = (await repo(OntoRules).findOne({ where: { id: rule.id } }))!;
   assert.equal(row.status, "paused");
   const n = await notesOf(me, "ontology_rule_paused");

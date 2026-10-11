@@ -28,6 +28,7 @@ import { loadRuntime, type OntologyRuntime, type RuntimeSegment } from "./runtim
 import { findSegment, segmentMembers } from "./segments.ts";
 import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { onPublished } from "./publish.ts";
+import { ownerOf, registerMemberRemoved } from "./owners.ts";
 import { recordOf } from "./target.ts";
 import { dateInZone, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
 import { resolvePeriod } from "../../shared/ontology/time.ts";
@@ -552,6 +553,11 @@ export async function onMemberRemoved(ctx: Context, userId: string): Promise<num
   return n;
 }
 
+// 成员移除流程（server/api.ts → owners.onMemberRemoved）跑登记的钩子：这里登记规则那一半
+registerMemberRemoved(async (ctx, userId) => {
+  await onMemberRemoved({ ...ctx, system: true }, userId);
+});
+
 // ---------------------------------------------------------------- 可替换的部分（N2 负责人、N6 响应、E1 缺口）
 
 /** 对象 → 负责人（成员 id）。默认读 onto_owners（手动指定的）；N2 的 ownerOf 接上后用 setRuleOwnerResolver 换掉 */
@@ -564,9 +570,33 @@ const tableOwners: RuleOwnerResolver = async (ctx, _rt, _type, oids) => {
   }
   return out;
 };
-let ownerResolver: RuleOwnerResolver = tableOwners;
+/**
+ * 默认：N2 的 ownerOf（手动指定 → 属性 → 跟着关系那一端 → 规则；类型没配负责人时为 null）。人工维护的类型读库拿到属性；
+ * 来源类型只给 _oid（手动指定与跟着关系的继承照常，按属性 / 规则的取不到——这时回退到创建者）。出错时退回只读手动指定。
+ */
+const ownersOfObjects: RuleOwnerResolver = async (ctx, rt, type, oids) => {
+  if (!type || !rt.types.has(type)) return tableOwners(ctx, rt, type, oids);
+  const t = rt.types.get(type)!;
+  let rows: Record<string, unknown>[] = oids.map((oid) => ({ _oid: oid }));
+  if (t.origin !== "source") {
+    const byId = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < oids.length; i += 500) {
+      const found = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In(oids.slice(i, i + 500)), deletedAt: IsNull() } });
+      for (const r of found) byId.set(r.id, { ...(recordOf(t, [], r as never) as Record<string, unknown>), _oid: r.id });
+    }
+    rows = oids.map((oid) => byId.get(oid) ?? { _oid: oid });
+  }
+  try {
+    return await ownerOf(ctx, rt, type, rows);
+  } catch (e) {
+    log.warn("自动规则取负责人失败，改读手动指定", { err: e });
+    return tableOwners(ctx, rt, type, oids);
+  }
+};
+let ownerResolver: RuleOwnerResolver = ownersOfObjects;
+/** 测试 / 以后换取法用（不传恢复默认） */
 export function setRuleOwnerResolver(fn: RuleOwnerResolver | undefined): void {
-  ownerResolver = fn ?? tableOwners;
+  ownerResolver = fn ?? ownersOfObjects;
 }
 
 /** N6：通知之外的响应（请 Agent 分析、准备 / 自动执行动作）。返回值写进运行记录 */

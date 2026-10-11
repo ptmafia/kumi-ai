@@ -139,3 +139,13 @@ test("「待处理」里同意保存先看同意书：哪些列、存在哪、�
   assert.ok(lines.some((l) => l.includes("谁能看")));
   assert.ok(lines.some((l) => l.includes("Agent 只能看到打码后的值")));
 });
+
+test("「个人信息与同意」只列当前本体的条目：本体自己的，加上场景引用的公共类型；别的本体的不列（走查 11 S5）", async () => {
+  const { consentInScope } = await import("../src/features/ontology/importModel.ts");
+  const scope = { ontologyId: "scene_c", core: { id: "core_1", types: ["store"] } };
+  assert.equal(consentInScope({ ontologyId: "scene_c", type: "scene_c.member" }, scope), true);
+  assert.equal(consentInScope({ ontologyId: "core_1", type: "store" }, scope), true, "场景引用的公共类型");
+  assert.equal(consentInScope({ ontologyId: "core_1", type: "influencer" }, scope), false, "公共本体里场景没引用的类型");
+  assert.equal(consentInScope({ ontologyId: "scene_a", type: "member_points.member" }, scope), false, "别的场景");
+  assert.equal(consentInScope({ ontologyId: "core_1", type: "influencer" }, { ontologyId: "core_1" }), true, "公共本体页看公共本体自己的");
+});

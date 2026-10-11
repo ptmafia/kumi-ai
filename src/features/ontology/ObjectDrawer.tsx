@@ -498,7 +498,7 @@ function OwnerRow({ bt, row, people, me, canEdit, peerTitle, onChanged }: { bt: 
   /** 成员（非编辑者）认领时只能选自己 */
   const choices = canEdit || owner === me ? people : people.filter((p) => p.id === me);
   const viaText =
-    via === "from" ? (peerTitle ? t("跟着所属{peer}", { peer: peerTitle }) : t("跟着所属的对象")) : via === "rule" ? t("按负责人规则") : via === "manual" ? t("手动指定") : null;
+    via === "from" ? (peerTitle ? t("跟着所属{peer}", { peer: peerTitle }) : t("跟着所属的对象")) : via === "rule" ? t("按负责人规则") : via === "manual" ? t("手动指定") : via === "name" ? t("按「{prop}」对应成员", { prop: bt.type.properties.find((p) => p.name === bt.type.owner?.byName)?.title || bt.type.owner?.byName || "" }) : null;
   const change = async (userId: string | null) => {
     setBusy(true);
     try {

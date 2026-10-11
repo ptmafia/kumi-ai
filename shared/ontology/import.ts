@@ -221,8 +221,11 @@ export function consentText(s: ConsentScope, columns: PiiColumn[], ontologyTitle
   if (masked.length) out.push({ key: msg("含个人信息的列：{list}"), params: { list: masked.join("、") } });
   if (looks.length) out.push({ key: msg("看起来像个人信息、但对应的属性没标成个人信息的列：{list}。这些值会按原样保存，Agent 能看到原值；要打码，请先在类型里把属性标成个人信息"), params: { list: looks.join("、") } });
   out.push({ key: msg("存在哪里：Kumi 的数据库，本体「{ontology}」里的「{type}」"), params: { ontology: ontologyTitle, type: s.typeTitle } });
-  out.push({ key: msg("谁能看：能查看这个本体的工作空间成员；个人信息在界面、导出和 Agent 里都只显示打码后的值") });
-  out.push({ key: msg("Agent 只能看到打码后的值（例如 a***@example.com、手机只留后 4 位）") });
+  // 只有「看起来像、但属性没标」的列时这些值按原样保存、Agent 能看到原值：不能再写「只显示打码后的值」（走查 11 S5）
+  if (masked.length) {
+    out.push({ key: msg("谁能看：能查看这个本体的工作空间成员；个人信息在界面、导出和 Agent 里都只显示打码后的值") });
+    out.push({ key: msg("Agent 只能看到打码后的值（例如 a***@example.com、手机只留后 4 位）") });
+  } else out.push({ key: msg("谁能看：能查看这个本体的工作空间成员") });
   out.push({ key: msg("撤回同意后：这些属性的值立即从全部对象里清掉，Agent 再也看不到；其余业务数据保留") });
   return out;
 }

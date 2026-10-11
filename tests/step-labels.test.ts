@@ -49,3 +49,13 @@ test("构建步骤名不露出技术标识（走查 8）：试算一律写「试
   assert.equal(withInt("sample_source", { integration: "meta-ads", action: "get_insights" }).name, "取样「Meta 广告」");
   assert.equal(label("sample_source", { action: "get_insights" }).name, "取样与画像");
 });
+
+test("确认卡标题的条数用确认卡清单里的条数（走查 11 G3：标题 14 条、正文 13 条——同一类型的新增与加属性合成一条、和草稿一样的去掉）", async () => {
+  const { localApprovalLabel } = await import("../src/features/conversation/labels.ts");
+  const o = { source: null, label: "保存本体变更" };
+  const args = { changes: Array.from({ length: 14 }, () => ({})) };
+  const preview = { component: "ontology_changes", data: { counts: { total: 13 } } };
+  assert.equal(localApprovalLabel(o, "save_ontology", args, label, preview).label, "保存本体变更（13 条）");
+  // 没有清单（预览失败）时照参数数
+  assert.equal(localApprovalLabel(o, "save_ontology", args, label).label, "保存本体变更（14 条）");
+});

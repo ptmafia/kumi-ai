@@ -15,6 +15,7 @@ import { mapData } from "../mapModel";
 import { MetricDrawer, type OpenedMetric } from "../MetricDrawer";
 import { BASIS_LABEL, CARDINALITY_LABEL, type DiffMarks } from "../model";
 import { metricDefOf } from "../metricsModel";
+import { fullTypeName } from "../objectsModel";
 import { MarkPill, Say, TechDetails } from "../parts";
 import { linkBasisSentence, linkEnds, linkSentence } from "../readable";
 import type { OntologyDetail, Person } from "../types";
@@ -213,7 +214,7 @@ export function LinksTab({
           marks={openType.core ? null : marks}
           typeTitle={typeTitle}
           env={env}
-          fullName={layer === "core" || openType.core ? openType.type.name : `${slug}.${openType.type.name}`}
+          fullName={openType.core ? openType.type.name : fullTypeName(layer, slug, openType.type.name)}
           published={!!published}
           onClose={() => setOpenType(null)}
           {...(onImportData ? { onImportData: (name: string) => (setOpenType(null), onImportData(name)) } : {})}

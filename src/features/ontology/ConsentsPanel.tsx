@@ -10,7 +10,7 @@ import type { Issue } from "../../../shared/ontology/issues.ts";
 import { splitIssuePath } from "../../../shared/ontology/issue-titles.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { approveImport, grantTypeConsent, listConsents, listImports, rejectImport, requestTypeConsent, revokeConsent } from "./importApi";
-import { consentLine, consentLineText, countsLine, notifyConsentChanged, notifyDataChanged, ONTOLOGY_CONSENT_EVENT, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
+import { consentInScope, consentLine, consentLineText, countsLine, notifyConsentChanged, notifyDataChanged, ONTOLOGY_CONSENT_EVENT, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
 import { ManageRow } from "./parts";
 
 /** 同意书里给人看的几句（等待同意的导入：按导入记录写） */
@@ -110,6 +110,7 @@ export function ConsentsSection({
   ontologyTitle,
   def,
   propTitle,
+  core,
   onChanged,
 }: {
   isOwner: boolean;
@@ -120,15 +121,21 @@ export function ConsentsSection({
   /** 草稿：里面含个人信息属性、还没同意的团队维护类型，在这里就地同意 */
   def: OntologyDef;
   propTitle: (type: string, prop: string) => string;
+  /** 场景：引用的公共本体（id 与引用的类型）——数据导进公共类型，那几条同意也在这里列 */
+  core?: { id: string; types: string[] } | null;
   onChanged: () => void;
 }) {
+  const coreId = core?.id ?? "";
+  const coreTypes = core?.types.join("\n") ?? "";
   const [pending, setPending] = useState<ImportRun[] | null>(null);
   const [consents, setConsents] = useState<ConsentRecord[] | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "approve" | "reject"; run: ImportRun } | { kind: "revoke"; consent: ConsentRecord } | null>(null);
   const load = useCallback(() => {
-    listImports({ status: "pending_consent" }).then((r) => setPending(r.imports), () => setPending([]));
-    listConsents().then((r) => setConsents(r.consents.filter((c) => !c.revokedAt)), () => setConsents([]));
-  }, []);
+    // 只列当前本体的条目（走查 11 S5：场景页列出了别的本体的同意）
+    const scope = { ontologyId, core: coreId ? { id: coreId, types: coreTypes.split("\n") } : null };
+    listImports({ status: "pending_consent" }).then((r) => setPending(r.imports.filter((x) => consentInScope(x, scope))), () => setPending([]));
+    listConsents().then((r) => setConsents(r.consents.filter((c) => !c.revokedAt && consentInScope(c.scope, scope))), () => setConsents([]));
+  }, [ontologyId, coreId, coreTypes]);
   useEffect(load, [load]);
   // 别处（「待处理」的同意保存、发布对话框）同意或撤回后立即重新查
   useEffect(() => {
@@ -157,7 +164,7 @@ export function ConsentsSection({
       defaultOpen={waiting > 0}
       data-ontology-consents
     >
-      <p className="m-0 text-caption text-ink-3">{t("含个人信息的数据要工作空间所有者同意才能保存。界面、导出和 Agent 都只看到打码后的值。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("含个人信息的数据要工作空间所有者同意才能保存。标成个人信息的属性在界面、导出和 Agent 里都只显示打码后的值。")}</p>
       {uncovered.length > 0 && <PiiConsentActions problems={uncovered} ontologyRef={ontologyRef} ontologyTitle={ontologyTitle} def={def} isOwner={isOwner} onGranted={load} />}
       {pending.length > 0 && (
         <ul aria-label={t("等你同意的导入")} className="m-0 flex list-none flex-col gap-2 p-0">

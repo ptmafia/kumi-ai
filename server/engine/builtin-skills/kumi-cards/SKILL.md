@@ -75,7 +75,7 @@ metadata:
 - 字段 ≤ 7 个；选项 ≤ 6 个时加 `"x-kumi-widget": "choice"`（按钮组，只用在单选上）；金额加 `"x-kumi-unit": "currency:CNY"`；多选用 `array` + `items.enum`，不加 `x-kumi-widget`。
 - **`form` 直接传对象，不要写成 JSON 字符串**：字符串里少一个 `}`、多一个 `{` 都会让这次提问失败。
 - **选项的写法**：只有值时用 `"enum": ["Meta", "Google Ads"]`；要显示名或一行说明时用 `"oneOf": [{ "const": "net", "title": "不含税", "description": "上个月 ¥1,102,000" }]`。值写在 `const`（文字），显示名写在 `title`，不要写 `value`、`label`。
-- **推荐项**：只在推荐的那一项上写 `"x-kumi-recommended": true`，其余选项不写这个键（不要写 `false`）；单选的推荐项同时写成字段的 `default`，多选的 `default` 就是推荐的那几项。
+- **推荐项**：只在推荐的那一项上写 `"x-kumi-recommended": true`，其余选项不写这个键（不要写 `false`）；单选的推荐项同时写成字段的 `default`，多选的 `default` 就是推荐的那几项。问用户手里有什么、做过什么（上传了哪几份、表里有没有某一列）是事实题，没有推荐：不写推荐项、不设 `default`，让用户自己勾。
 - 一个能直接用的单选字段：`{ "type": "string", "title": "这次活动更看重什么？", "oneOf": [{ "const": "acquire", "title": "拉新", "x-kumi-recommended": true }, { "const": "convert", "title": "转化" }], "default": "acquire", "x-kumi-widget": "choice" }`。
 - 工具返回「表单不对」时，结果里写了哪个字段、第几个选项、哪个键、怎么改：照着改一次再调；同一类问题再错，结果里会直接给出按你的内容改好的 form，照抄即可。
 - `title` 写问题本身（「这次活动更看重什么？」），`description` 写为什么问（「决定预算怎么在渠道间分」）。

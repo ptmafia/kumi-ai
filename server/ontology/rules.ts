@@ -30,10 +30,10 @@ import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { onPublished } from "./publish.ts";
 import { ownerOf, registerMemberRemoved } from "./owners.ts";
 import { recordOf } from "./target.ts";
-import { dateInZone, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
+import { dateInZone, exprCalls, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
 import { resolvePeriod } from "../../shared/ontology/time.ts";
 import { resolveName, scopedName } from "../../shared/ontology/names.ts";
-import { segmentCondition } from "../../shared/ontology/readable.ts";
+import { dimensionLabel, segmentCondition } from "../../shared/ontology/readable.ts";
 import { isMetricReuse, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import {
@@ -251,12 +251,49 @@ async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft)
       throw e;
     }
     if (m.segment) findSegment(rt, m.segment);
-    if (m.of && !(metric.def.dimensions ?? []).includes(m.of)) fail(400, "「{metric}」不能按「{dim}」逐个看", { metric: metric.def.title, dim: String(m.of).slice(0, 60) }, { code: "bad_rule" });
+    if (m.of && !(metric.def.dimensions ?? []).includes(m.of)) {
+      const ty = rt.types.get(m.of) ?? [...rt.types.values()].find((t) => t.name.endsWith(`.${m.of}`));
+      fail(400, "「{metric}」不能按「{dim}」逐个看", { metric: metric.def.title, dim: (ty?.title || String(m.of)).slice(0, 60) }, { code: "bad_rule" });
+    }
     when = { metric: { ...m, name: metric.name } };
   } else if ("where" in when) {
-    adHocSegment(rt, ontologyId, when.where, when.type);
+    const seg = adHocSegment(rt, ontologyId, when.where, when.type);
+    perObjectCheck(rt, ontologyId, seg);
   }
   return { when, check, then: draft.then, rt };
+}
+
+/**
+ * 临时条件里用到的指标要能按规则挂的类型逐个算（和分群同一条规矩，validate.ts 的 segment_metric_dimension）：
+ * 挂错了类型（用户说「按门店逐个看」，规则挂在「门店活动」上）在出卡前退回，写明这个指标能按哪些类型逐个看（真实模型走查 11 严重 3）。
+ * 文案只写显示名；details.types 给模型看类型名。
+ */
+function perObjectCheck(rt: OntologyRuntime, ontologyId: string, seg: RuntimeSegment): void {
+  let calls: ReturnType<typeof exprCalls>;
+  try {
+    calls = exprCalls(parseExpr(seg.def.where));
+  } catch {
+    return;
+  }
+  const unit = rt.core?.id === ontologyId ? rt.core : rt.scenarios.find((s) => s.id === ontologyId);
+  const core = unit?.layer === "scenario" ? (rt.core?.def ?? null) : null;
+  const on = rt.types.get(seg.on);
+  const localOn = unit?.layer === "scenario" && seg.on.startsWith(`${unit.slug}.`) ? seg.on.slice(unit.slug.length + 1) : seg.on;
+  for (const n of new Set([...calls.metrics.map((x) => x.name), ...calls.daysInRow.map((x) => x.name)])) {
+    const full = seg.metrics[n] ?? n;
+    const m = rt.metrics.get(full) ?? [...rt.metrics.values()].find((x) => x.name.endsWith(`.${n}`) || x.def.name === n);
+    if (!m) continue;
+    const dims = m.def.dimensions ?? [];
+    if (dims.includes(localOn) || dims.includes(seg.on)) continue;
+    const typeOfDim = (d: string) => (d.includes(".") ? undefined : (rt.types.get(d) ?? [...rt.types.values()].find((t) => t.name.endsWith(`.${d}`))));
+    const types = dims.map((d) => ({ d, t: typeOfDim(d) })).filter((x) => !!x.t).map((x) => ({ name: x.d, title: x.t!.title || x.d }));
+    const label = (d: string) => (unit ? dimensionLabel(unit.def, core, m.def, d) : d);
+    throw new ApiError(400, msg("「{metric}」不能按「{type}」逐个看（它能按 {dims} 拆）：规则挂在哪个类型上，就按那个类型逐个看"), {
+      params: { metric: m.def.title || n, type: on?.title || localOn, dims: dims.filter((d) => d !== "date").map(label).join("、") || "—" },
+      code: "rule_type_mismatch",
+      details: { types },
+    });
+  }
 }
 
 /** 临时条件（where + type）当成一个不进本体的分群求值（同一套求值） */

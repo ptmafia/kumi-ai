@@ -529,7 +529,13 @@ try {
     await p.keyboard.type("@");
     await p.waitForTimeout(300);
     check(!(await p.locator("[data-reference-picker]").count()), "运行中打 @ 还会打开选择器");
-    check(await p.locator("[data-composer-root] button[aria-haspopup=menu]").first().isDisabled(), "运行中「+」菜单还能点");
+    // 运行中「+」菜单能打开（走查 11 S7：附件随插话发出），但「请其他 Agent 回答」不能点
+    await p.locator("[data-composer-root] button[aria-haspopup=menu]").first().click();
+    const askOther = p.getByRole("menuitem", { name: /请其他 Agent 回答/ });
+    await askOther.waitFor({ timeout: 5000 });
+    check((await askOther.getAttribute("aria-disabled")) === "true", "运行中「+」菜单里「请其他 Agent 回答」还能点");
+    check((await p.getByRole("menuitem", { name: /上传附件/ }).getAttribute("aria-disabled")) !== "true", "运行中「+」菜单里「上传附件」不能点");
+    await p.keyboard.press("Escape");
     await box().fill("");
     await geometry("会话 运行中 1280×800");
     await p.getByRole("button", { name: "拒绝" }).first().click();

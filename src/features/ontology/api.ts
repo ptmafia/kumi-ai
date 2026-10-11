@@ -84,9 +84,12 @@ export const createObject = (type: string, value: Record<string, unknown>, scena
 export const patchObject = (type: string, oid: string, value: Record<string, unknown>, expectedVersion?: number, scenario?: string | null) =>
   patch<{ object: ObjectRow; warnings: { message: string; params?: Record<string, string | number> }[] }>(`/ontology/objects/${enc(type)}/${enc(oid)}`, { value, ...(expectedVersion ? { expectedVersion } : {}), ...(scenario ? { scenario } : {}) });
 export const deleteObject = (type: string, oid: string) => del(`/ontology/objects/${enc(type)}/${enc(oid)}`);
-/** 分群现在命中几个（P1 N1；按查看的人缓存 5 分钟）。ontology 是本体 id 或 core */
-export const segmentCount = (ontology: string, name: string) =>
-  post<{ segment: { name: string; title: string; v: number }; count: number; truncated: boolean; sample: { oid: string; title: string }[] }>(`/ontology/${enc(ontology)}/segments/${enc(name)}/count`, {}, { timeoutMs: 70_000 });
+/**
+ * 分群现在命中几个（P1 N1；按查看的人缓存 5 分钟）。ontology 是本体 id 或 core。
+ * draft 给了 { on, where, window? }：按还没保存的条件试算（确认卡上改了门槛、期间时当场重算）
+ */
+export const segmentCount = (ontology: string, name: string, draft?: { on: string; where: string; window?: string; title?: string }) =>
+  post<{ segment: { name: string; title: string; v: number }; count: number; truncated: boolean; sample: { oid: string; title: string }[] }>(`/ontology/${enc(ontology)}/segments/${enc(name)}/count`, draft ?? {}, { timeoutMs: 70_000 });
 /** 改负责人（P1 N2）：userId = null 去掉手动指定，回到按规则 / 跟着所属对象算 */
 export const setObjectOwner = (type: string, oid: string, userId: string | null) =>
   put<{ userId: string | null; via: "manual" | "property" | "from" | "rule" | null; name: string | null; left: boolean }>(`/ontology/objects/${enc(oid)}/owner`, { type, userId }, { timeoutMs: 70_000 });

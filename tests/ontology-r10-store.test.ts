@@ -244,7 +244,7 @@ test("场景里改公共指标：拆进公共本体草稿，结果写清去公�
   const d = await drive(await send(session, "单客成本的说明改一下"));
   assert.equal(d.run.status, "completed", d.run.error);
   assert.ok(seen.sp.split, errors.sp);
-  assert.match(seen.sp.next, /公共本体「公共本体」的「待处理」/);
+  assert.match(seen.sp.next, /写进了公共本体的草稿：要在公共本体的「待处理」/, "默认名不重复拼（走查 11 G6）");
   assert.match(seen.sp.next, /\(#\/ontology\/core\?open=pending\)/);
   assert.doesNotMatch(seen.sp.next, new RegExp(`#/ontology/${scenarioId}\\?open=pending`), "不叫用户去场景的待处理");
   const detail = (await app.request(`/ontology/${scenarioId}`)).body;

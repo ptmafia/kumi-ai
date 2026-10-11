@@ -72,7 +72,7 @@ export const STORAGE_REASON = msg("要先把数据同步存储下来才能算，
  * 分子、分母（或 derived 引用的指标）落在不同的类型上：暂时不能跨类型算（真实模型走查 10 严重 3：「按会员人数」写成「积分流水」÷「会员」，
  * 显示「需要先同意存储数据（P1 提供）」——露内部代号，用户也已经同意过个人信息）。按人数算要在同一类型上去重计数。
  */
-export const CROSS_TYPE_REASON = msg("分子和分母在不同的业务对象上，暂时不能跨对象算；按人数算的话，在同一个对象上按人去重计数");
+export const CROSS_TYPE_REASON = msg("分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐；先建一条关系（例如积分流水 → 会员），或在同一个对象上按人去重计数");
 export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
 export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
@@ -176,23 +176,31 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
     const names = [m.measure, m.numerator, m.denominator].filter((x): x is string => !!x);
     const measures = names.map(measureOf);
     if (!names.length || measures.some((x) => !x)) return { live: false, reason: MISSING_MEASURE_REASON };
-    const types = [...new Set(measures.map((x) => x!.on))].map((on) => findType(def, scope, on));
-    if (types.some((t) => !t)) return { live: false, reason: MISSING_MEASURE_REASON };
-    if (new Set(types.map((t) => t!.name)).size > 1) return { live: false, reason: CROSS_TYPE_REASON };
-    const t = types[0]!;
-    if (t.origin === "native") return { live: true };
-    if (t.storage === "stored") return { live: false, reason: STORAGE_REASON };
-    const props = propsOf(def, scope, t);
-    const need = new Set<string>();
+    const byType = new Map<string, { t: ObjectTypeDef; ms: MeasureDef[] }>();
     for (const x of measures) {
-      if (x!.property) need.add(x!.property);
-      if (x!.time) need.add(x!.time);
+      const t = findType(def, scope, x!.on);
+      if (!t) return { live: false, reason: MISSING_MEASURE_REASON };
+      const e = byType.get(t.name) ?? { t, ms: [] };
+      e.ms.push(x!);
+      byType.set(t.name, e);
     }
-    if (t.timeProperty) need.add(t.timeProperty);
-    for (const d of m.dimensions) if (props.has(d)) need.add(d);
-    const sources = t.sources ?? [];
-    if (!sources.length) return { live: false, reason: UNMAPPED_REASON };
-    for (const s of sources) for (const p of need) if (!(p in s.map)) return { live: false, reason: UNMAPPED_REASON };
+    // 分子、分母在不同类型上：只有比率、而且两个类型之间有直接的关系时算得出（按共同维度对齐，走查 11 严重 1）
+    if (byType.size > 1 && !(m.type === "ratio" && byType.size === 2 && linkedTypes(def, scope, [...byType.keys()] as [string, string]))) return { live: false, reason: CROSS_TYPE_REASON };
+    for (const { t, ms } of byType.values()) {
+      if (t.origin === "native") continue;
+      if (t.storage === "stored") return { live: false, reason: STORAGE_REASON };
+      const props = propsOf(def, scope, t);
+      const need = new Set<string>();
+      for (const x of ms) {
+        if (x.property) need.add(x.property);
+        if (x.time) need.add(x.time);
+      }
+      if (t.timeProperty) need.add(t.timeProperty);
+      for (const d of m.dimensions) if (props.has(d)) need.add(d);
+      const sources = t.sources ?? [];
+      if (!sources.length) return { live: false, reason: UNMAPPED_REASON };
+      for (const s of sources) for (const p of need) if (!(p in s.map)) return { live: false, reason: UNMAPPED_REASON };
+    }
     return { live: true };
   };
   /** 指标最终落在哪些类型上（derived 展开引用的指标） */
@@ -208,6 +216,16 @@ export function metricAvailability(def: OntologyDef, scope: NameScope): Record<s
   }
   for (const m of own) out[m.name] = of(m, new Set([m.name]));
   return out;
+}
+
+/** 两个类型（全名）之间有没有直接的关系（本体自己的、场景里引用的公共本体的关系都算） */
+function linkedTypes(def: OntologyDef, scope: NameScope, [a, b]: [string, string]): boolean {
+  const links = [...def.links, ...(scope.layer === "scenario" ? (scope.core?.links ?? []) : [])];
+  return links.some((l) => {
+    const from = findType(def, scope, l.from)?.name;
+    const to = findType(def, scope, l.to)?.name;
+    return (from === a && to === b) || (from === b && to === a);
+  });
 }
 
 const propsOf = (def: OntologyDef, scope: NameScope, t: ObjectTypeDef) =>

@@ -1104,8 +1104,11 @@ test("K-31：等了一会儿还没人确认，给发起人发一条站内通知�
     assert.equal(JSON.parse(ntf[0].data).name, "risky_tool");
     // 工具名一起存（N9a-2）：认得的工具，通知按界面语言写名字
     assert.equal(JSON.parse(ntf[0].data).tool, "risky_tool");
+    assert.equal(ntf[0].readAt, null);
     await decideApproval(ctx, row.id, true, "");
     await p;
+    // 处理过了：这条提醒标为已读（真实模型走查 11 G7：铃铛里已经确认过的还是未读）
+    assert.notEqual((await notified(runId))[0].readAt, null, "确认后提醒标已读");
 
     // 确认得快：决策在提醒计时器启动之前就已发出（actions 行一可见就决策），
     // 并把决策的落库卡在提醒到点之后——这正是 pg / mysql 上决策落库要几次往返时的

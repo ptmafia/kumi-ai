@@ -120,3 +120,53 @@ export async function traverse(
   for (const [from, list] of ids) peers.set(from, list.map((id) => got.objects.get(id)).filter((x): x is Record<string, unknown> => !!x));
   return { peers, peerType, truncated: got.truncated, mode: got.mode, ...(got.errors?.length ? { errors: got.errors } : {}) };
 }
+
+/** 一跳关系两头都是团队维护类型时，最多扫这么多条（与指标的已存扫描同一上限） */
+const PEER_SCAN_MAX = 50_000;
+
+/**
+ * 一跳关系的「对端对象」（只算真的存在的：外键指向的对象不在对端类型里 = 没关联上）。度量的筛选（exists(link.r)）、分群的一跳聚合共用。
+ * - 外键出方向：按键算出对端 _oid，再取对象确认存在；
+ * - 外键反方向：对端（外键所在的类型）要是团队维护的，扫它的已存对象按键分组（最多 50,000 条）；来源类型不支持，报错；
+ * - 手动关联：查 onto_links，再取对象（软删的不算）。
+ */
+export async function peerRecords(
+  ctx: Context,
+  rt: OntologyRuntime,
+  l: RuntimeLink,
+  rows: Record<string, unknown>[],
+  dir: "out" | "in",
+  o: { signal?: AbortSignal } = {},
+): Promise<{ peers: Map<string, Record<string, unknown>[]>; truncated: boolean }> {
+  const peers = new Map<string, Record<string, unknown>[]>();
+  if (!rows.length) return { peers, truncated: false };
+  if (l.basis === "foreign_key" && dir === "in") {
+    const from = rt.types.get(l.fromType);
+    if (!from || from.origin !== "native")
+      throw new ApiError(400, msg("实时查询不能沿外键「{name}」反向查（从{title}找回来）"), { params: { name: l.title || l.name, title: l.inverseTitle || l.name }, code: "fk_reverse" });
+    const want = new Set(rows.map((r) => String(r._oid)));
+    const { scanRaw } = await import("../engine/tables/query.ts");
+    const { storedTarget } = await import("./objects.ts");
+    let n = 0;
+    let truncated = false;
+    for await (const r of scanRaw(storedTarget(ctx, rt, from.name), {}, PEER_SCAN_MAX + 1)) {
+      if (++n > PEER_SCAN_MAX) {
+        truncated = true;
+        break;
+      }
+      const target = foreignKeyTarget(ctx.workspaceId, rt, l, r as Record<string, unknown>);
+      if (!target || !want.has(target)) continue;
+      const list = peers.get(target) ?? [];
+      list.push(r as Record<string, unknown>);
+      peers.set(target, list);
+    }
+    return { peers, truncated };
+  }
+  const ids = await followIds(ctx, rt, l, rows, dir);
+  const peerType = dir === "out" ? l.toType : l.fromType;
+  const all = [...new Set([...ids.values()].flat())];
+  const keys = l.basis === "foreign_key" ? rows.map((r) => foreignKeyValues(l, r)) : undefined;
+  const got = await objectsByIds(ctx, rt, peerType, all, { keys, signal: o.signal, limit: rt.types.get(peerType)?.origin === "native" ? all.length : LIVE_STEP_MAX });
+  for (const [from, list] of ids) peers.set(from, list.map((id) => got.objects.get(id)).filter((x): x is Record<string, unknown> => !!x));
+  return { peers, truncated: got.truncated };
+}

@@ -43,6 +43,7 @@ export function OverviewTab({
   onImportData,
   pending,
   blocking = 0,
+  consentPending = 0,
   manage,
   openBind,
   onBindClosed,
@@ -66,6 +67,8 @@ export function OverviewTab({
   pending?: ReactNode;
   /** 待处理里拦着发布的条数（Agent 提出、还没通过）：主按钮先去处理它们 */
   blocking?: number;
+  /** 其中要工作空间所有者「同意保存」的条数：说明照按钮写（走查 11 G1） */
+  consentPending?: number;
   /** 工作空间的默认模型连接（「绑定到 Agent」里新建 Agent 用） */
   defaultProviderId?: string | null;
   /** 绑定到 Agent 之后：重新读详情（在用的 Agent 变了，主按钮换成「去问问题」） */
@@ -187,7 +190,7 @@ export function OverviewTab({
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
     bind: t("选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
-    review: reviewWhy(changes, detail.data.draft),
+    review: reviewWhy(changes, detail.data.draft, { consent: consentPending, blocking }),
     ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
   };
   const actions = plan.primary ? (

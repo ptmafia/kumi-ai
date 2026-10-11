@@ -104,3 +104,11 @@ test("个人信息列：映射到 contact / personal 属性的；映射了、画
   assert.ok(text.some((x) => /Agent 只能看到打码后的值/.test(x.key)));
   assert.ok(text.some((x) => /Agent 能看到原值/.test(x.key)), "looks 列如实写明");
 });
+
+test("同意书：只有「看起来像个人信息、但属性没标」的列时，不写「Agent 只能看到打码后的值」（走查 11 S5：导入卡前后矛盾）", () => {
+  const looksOnly = [{ column: "店长", property: "store_manager", propertyTitle: "店长", level: "looks" as const }];
+  const text = consentText({ kind: "upload_import", ontologyId: "o", type: "store", typeTitle: "门店", properties: ["store_manager"], file: "门店.csv", rows: 8 }, looksOnly, "公共本体");
+  assert.ok(text.some((x) => /Agent 能看到原值/.test(x.key)), "如实写明会按原样保存");
+  assert.ok(!text.some((x) => /打码后的值/.test(x.key)), "没有标成个人信息的列：不能再说 Agent 只看打码值");
+  assert.ok(text.some((x) => /^谁能看/.test(x.key)), "仍写谁能看");
+});

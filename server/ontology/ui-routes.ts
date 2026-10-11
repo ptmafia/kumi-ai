@@ -14,14 +14,14 @@ import { repo } from "../db/data-source.ts";
 import { OntoObjects, OntoViolations } from "../db/entities.ts";
 import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type InstanceRuntime } from "./catalog.ts";
-import { typeOrFail } from "./objects.ts";
+import { queryObjects, typeOrFail } from "./objects.ts";
 import { linksOf } from "./links.ts";
 import { violators } from "./constraints.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
 import { attachOwnersForUi } from "./owners.ts";
 import { computeMetric } from "./metrics.ts";
 import { loadRuntime } from "./runtime.ts";
-import { objectsByIds, LIVE_STEP_MAX } from "./traverse.ts";
+import { objectsByIds, peerRecords, LIVE_STEP_MAX } from "./traverse.ts";
 import { recordOf } from "./target.ts";
 import { segmentMembersCached, segmentWhere } from "./segments.ts";
 
@@ -33,6 +33,9 @@ type Helpers = {
 /** 验证规则页签每条验证规则最多列这么多个违反的对象 */
 export const VIOLATORS_SHOWN = 20;
 /** 选择器默认取这么多条 */
+/** 分群试算的条件（确认卡上改门槛、期间时）：不给 where 就按已发布的分群算 */
+const segmentTrySchema = z.object({ on: z.string().max(200).optional(), where: z.string().max(1000).optional(), window: z.enum(PERIOD_PRESETS as unknown as [string, ...string[]]).optional(), title: z.string().max(200).optional() });
+
 const PICKER_LIMIT = 200;
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -98,10 +101,27 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
-  // POST /ontology/:id/segments/:name/count：分群现在命中几个（类型抽屉、确认卡）；查看权限；按查看的人缓存 5 分钟
+  // POST /ontology/:id/segments/:name/count：分群现在命中几个（类型抽屉、确认卡）；查看权限；按查看的人缓存 5 分钟。
+  // body 带 { on, where, window? }：按还没保存的条件试算（确认卡上改了门槛、期间，当场重算命中人数，走查 11 严重 4），按草稿算、不缓存
   if (parts.length === 5 && parts[2] === "segments" && parts[4] === "count" && method === "POST") {
     const asset = await getOntology(ctx, parts[1], { need: "view" });
-    const r = await segmentMembersCached(ctx, asset.id, decodeURIComponent(parts[3]).slice(0, 120), { signal: AbortSignal.timeout(60_000) });
+    const name = decodeURIComponent(parts[3]).slice(0, 120);
+    const b = parse(segmentTrySchema, await h.json(req, 20_000).catch(() => ({})));
+    if (b.where) {
+      const { ontologyData } = await import("./defs.ts");
+      const { segmentMembers } = await import("./segments.ts");
+      const def = structuredClone(ontologyData(asset).draft);
+      const prev = (def.segments ?? []).find((g) => g.name === name);
+      const on = b.on ?? prev?.on;
+      if (!on) fail(400, "试算分群要写它圈的是哪个类型（on）");
+      const seg = { ...prev, name, title: b.title ?? prev?.title ?? name, on: on!, where: b.where, ...(b.window ? { window: b.window } : {}) };
+      def.segments = [...(def.segments ?? []).filter((g) => g.name !== name), seg as never];
+      const rt = await loadRuntime(ctx, { ids: [asset.id] }, { draft: true, drafts: { [asset.id]: def } });
+      const r = await segmentMembers(ctx, rt, name, { userId: ctx.userId, signal: AbortSignal.timeout(60_000) });
+      h.send(res, { segment: r.segment, count: r.count, truncated: r.truncated, sample: r.sample });
+      return true;
+    }
+    const r = await segmentMembersCached(ctx, asset.id, name, { signal: AbortSignal.timeout(60_000) });
     h.send(res, { segment: r.segment, count: r.count, truncated: r.truncated, sample: r.sample });
     return true;
   }
@@ -290,6 +310,41 @@ async function relatedGroups(ctx: Context, cat: Catalog, type: string, oid: stri
   }
   // 补标题：团队维护的直接读库；来源类型按 _oid 实时取（每组最多 LIVE_STEP_MAX 个）
   const runtimes = new Map<string, Awaited<ReturnType<typeof loadRuntime>>>();
+  // 外键关系不写进 onto_links（按键算出来）：团队维护的类型按键找对端（走查 11 X3：门店抽屉写「这个类型没有关系」）
+  if (cat.types.get(type)?.def.origin === "native") {
+    for (const cl of cat.links.values()) {
+      if (cl.def.basis !== "foreign_key" || (cl.from !== type && cl.to !== type)) continue;
+      try {
+        let rt = runtimes.get(cl.ontologyId);
+        if (!rt) runtimes.set(cl.ontologyId, (rt = await loadRuntime(ctx, { ids: [cl.ontologyId] })));
+        const l = rt.links.get(cl.name);
+        if (!l || !rt.types.has(type)) continue;
+        const { rows } = await queryObjects(ctx, rt, type, { where: { _oid: oid }, limit: 1 });
+        if (!rows[0]) continue;
+        for (const dir of [...(cl.from === type ? ["out" as const] : []), ...(cl.to === type ? ["in" as const] : [])]) {
+          const peerType = dir === "out" ? cl.to : cl.from;
+          const peer = cat.types.get(peerType);
+          const { peers } = await peerRecords(ctx, rt, l, rows, dir, { signal: AbortSignal.timeout(30_000) });
+          const list = peers.get(oid) ?? [];
+          if (!list.length) continue;
+          groups.set(`${cl.name}\n${dir}`, {
+            link: cl.name,
+            title: dir === "out" ? cl.def.title : cl.def.inverseTitle || cl.def.title,
+            dir,
+            basis: cl.def.basis,
+            peerType,
+            peerTitle: peer?.def.title || peerType,
+            peerOrigin: peer?.def.origin === "native" ? "native" : "source",
+            manual: false,
+            items: list.slice(0, LIVE_STEP_MAX).map((r) => ({ linkId: "", oid: String(r._oid), title: peer ? titleOf(peer.def.titleProperty, r as never) : String(r._oid), found: true })),
+            ...(list.length > LIVE_STEP_MAX ? { partial: true } : {}),
+          });
+        }
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+      }
+    }
+  }
   for (const g of groups.values()) {
     const peer = cat.types.get(g.peerType);
     if (!peer) continue;

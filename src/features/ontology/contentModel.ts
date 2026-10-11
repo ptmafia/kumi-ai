@@ -69,7 +69,7 @@ export function draftPrefill(def: OntologyDef): string {
 }
 
 /** 待处理拦着发布时主按钮下面那一句：这次修改里真有的、要评审的那几类 */
-export function reviewWhy(changes: ChangeOp[], def: OntologyDef): string {
+export function reviewWhy(changes: ChangeOp[], def: OntologyDef, pending: { consent: number; blocking: number } = { consent: 0, blocking: 0 }): string {
   const kinds: string[] = [];
   const add = (s: string) => !kinds.includes(s) && kinds.push(s);
   for (const c of changes.filter(mustReview)) {
@@ -81,7 +81,13 @@ export function reviewWhy(changes: ChangeOp[], def: OntologyDef): string {
     } else if (c.group === "action") add(t("动作"));
     else if (touchesPii(c)) add(t("个人信息字段"));
   }
-  const tail = t("要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。");
+  // 待处理里要所有者同意保存的条目，按钮是「同意保存」（所有者同意后这条也算通过）：说明照按钮写（走查 11 G1）
+  const tail =
+    pending.consent > 0 && pending.consent >= pending.blocking
+      ? t("要先处理才能发布：在下面「待处理」里点「同意保存」，工作空间所有者同意后就算通过。")
+      : pending.consent > 0
+        ? t("要先处理才能发布：在下面「待处理」里，个人信息的条目点「同意保存」，其余的「全部通过」，或「发起评审」请同事看。")
+        : t("要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。");
   return kinds.length ? t("助手提的{kinds}", { kinds: joinList(kinds) }) + tail : t("助手提的修改") + tail;
 }
 

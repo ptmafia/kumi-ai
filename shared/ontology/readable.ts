@@ -842,6 +842,12 @@ const METRIC_CMP: Record<string, string> = {
   "==": msg("segment::{period}{metric}等于 {value}"),
   "!=": msg("segment::{period}{metric}不等于 {value}"),
 };
+/** 沿关系汇总的叫法（「积分流水的订单金额合计」） */
+const AGG_OF: Record<string, string> = {
+  sum: msg("segment::{peer}的{prop}合计"),
+  min: msg("segment::{peer}的{prop}最小值"),
+  max: msg("segment::{peer}的{prop}最大值"),
+};
 const IN_ROW: Record<string, string> = {
   "<": msg("segment::{metric}连续 {n} 天低于 {value}"),
   "<=": msg("segment::{metric}连续 {n} 天不高于{value}"),
@@ -881,6 +887,25 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     let l = e.l;
     let r = e.r;
     let op = e.op as string;
+    // sum / count / min / max(link.r, 属性) 比较 值：沿关系汇总，不限时间（走查 11 严重 4：卡上写「上个月」，条件其实是全部时间）
+    if (r.k === "agg" && l.k !== "agg") {
+      [l, r] = [r, l];
+      op = FLIP[op];
+    }
+    if (l.k === "agg" && l.fn !== "exists" && !l.cond) {
+      const agg = l;
+      const lk = def.links.find((x) => x.name === agg.link || x.name.endsWith(`.${agg.link}`)) ?? core?.links.find((x) => x.name === agg.link);
+      if (!lk) return null;
+      const out = lk.from === seg.on || lk.from.endsWith(`.${seg.on}`);
+      const peerDef = typeDefOf(def, core, out ? lk.to : lk.from);
+      const peer = peerDef?.title || (out ? lk.to : lk.from);
+      const prop = agg.prop ? peerDef?.properties.find((p) => p.name === agg.prop) : undefined;
+      if (agg.prop && !prop) return null;
+      const metric = agg.fn === "count" ? P(msg("segment::{peer}数量"), { peer }) : P(AGG_OF[agg.fn], { peer, prop: prop!.title || prop!.name });
+      const value = litArg(r, null);
+      if (value === null) return null;
+      return P(METRIC_CMP[op], { period: P(msg("segment::累计")), metric, value });
+    }
     const special = (x: Expr) => x.k === "call" && (x.fn === "metric" || x.fn === "daysInRow" || x.fn === "daysBetween");
     if (!special(l) && special(r)) {
       [l, r] = [r, l];
@@ -927,7 +952,8 @@ function valueArg(e: Expr, ty: ObjectTypeDef | null): PhraseArg | null {
 
 /**
  * 分群的一句话：「最近 7 天 ROAS（平台口径）高于 3，并且最近 7 天花费高于 10,000 的广告活动」。
- * 认不出的写法回退到说明（description），再回退到「按条件圈出的{type}」。lang 不给时用当前语言。
+ * 一律从实际条件生成：认不出的写法写成「按条件「…」圈出的{type}」，不用说明（description）代替——
+ * 走查 11 严重 4：说明写「上个月」，实际条件是全部时间，卡上照着说明写了「上个月」。lang 不给时用当前语言。
  */
 export function segmentSentence(seg: Pick<SegmentDef, "on" | "where" | "window" | "description">, cat: ReadableCatalog, lang?: Locale): string {
   const run = () => say(segmentPhrase(seg, cat));
@@ -940,8 +966,8 @@ export function segmentPhrase(seg: Pick<SegmentDef, "on" | "where" | "window" | 
   const parsed = tryParseExpr(seg.where);
   const cond = "expr" in parsed ? segmentCond(parsed.expr, seg, cat) : null;
   if (cond) return P(msg("segment::{cond}的{type}"), { cond, type });
-  const d = seg.description?.trim();
-  return d ? P("{text}", { text: d }) : P(msg("segment::按条件圈出的{type}"), { type });
+  const where = seg.where?.trim();
+  return where ? P(msg("segment::按条件「{where}」圈出的{type}"), { where: where.slice(0, 200), type }) : P(msg("segment::按条件圈出的{type}"), { type });
 }
 
 /** 确认卡上能改的阈值：和数字比较的 metric() / 属性 / daysInRow 的值与天数（pos、len 是条件里那段数字的位置） */
@@ -1069,6 +1095,10 @@ export function ownerSentences(ty: ObjectTypeDef, cat: ReadableCatalog, userName
   if (!o) return [];
   const out: Phrase[] = [];
   if (o.property) out.push(P(msg("owner::看「{prop}」这一项"), { prop: ty.properties.find((p) => p.name === o.property)?.title || o.property }));
+  if (o.byName) {
+    const prop = ty.properties.find((p) => p.name === o.byName)?.title || o.byName;
+    out.push(P(out.length ? msg("owner::没填时按「{prop}」的姓名或邮箱对应成员") : msg("owner::按「{prop}」的姓名或邮箱对应成员"), { prop }));
+  }
   if (o.from) {
     const r = ownerFromPeer(ty, cat);
     const peer = r?.peer?.title || r?.peer?.name || o.from;

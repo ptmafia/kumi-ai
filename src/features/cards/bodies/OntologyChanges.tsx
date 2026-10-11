@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, ArrowRight } from "lucide-react";
 import type { BodyProps } from "./props";
 import { StatusPill } from "@/components/StatusPill";
@@ -18,8 +18,10 @@ import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
 import { SayMsg } from "@/features/ontology/parts";
 import { msgSay } from "@/features/ontology/readable";
 import { useCardEnv } from "../CardImage";
-import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
+import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, ownerAssignLine, ownerUnmatchedLine, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
+import { isDefaultCoreName } from "../../../../shared/ontology/core-titles.ts";
+import { segmentCount } from "@/features/ontology/api";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
 const MARK_TEXT = { added: () => t("diff::新增"), changed: () => t("diff::修改"), removed: () => t("diff::删除") };
@@ -64,14 +66,19 @@ export function OntologyChangesView({
     <div data-ontology-changes className="flex min-w-0 flex-col gap-3">
       <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
       {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{autoAppliedLine(data.saved!.autoApplied!.v, data.counts)}</p>}
-      {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} args={args} editing={editing} onArgs={onArgs} />)}
+      {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} ontologyId={data.ontologyId} args={args} editing={editing} onArgs={onArgs} />)}
       {data.owners?.map((p) => <OwnerBlock key={p.type} p={p} />)}
       {data.groups.map((g) => (
         <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} compare={g.section === compareAt ? compare : null} />
       ))}
       {data.split && (
         <section aria-label={t("拆出的公共本体变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
-          <p className="m-0 text-caption break-words text-ink-2">{t("这些改的是公共本体「{name}」，已拆成公共本体变更：写进公共本体的草稿，需要公共本体的管理者评审和发布", { name: data.split.coreName })}</p>
+          <p className="m-0 text-caption break-words text-ink-2">
+            {/* 公共本体的名字就是默认名时不再拼在词后面（走查 11 G6：「公共本体「公共本体」」） */}
+            {isDefaultCoreName(data.split.coreName)
+              ? t("这些改的是公共本体，已拆成公共本体变更：写进公共本体的草稿，需要公共本体的管理者评审和发布")
+              : t("这些改的是公共本体「{name}」，已拆成公共本体变更：写进公共本体的草稿，需要公共本体的管理者评审和发布", { name: data.split.coreName })}
+          </p>
           {data.split.groups.map((g) => (
             <Group key={g.section} g={g} saved={saved} autoApplied={false} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} />
           ))}
@@ -82,18 +89,45 @@ export function OntologyChangesView({
 }
 
 /**
- * 分群（P1 N1）：新增的写「现在命中谁」（总数与前几个）；改 / 删的写有几条自动规则、几个应用在用它（没人用时不出现）。
- * 修改时阈值、期间可以改（写回参数里的条件与 window）；改过之后命中数是按改之前的条件算的，标出来。
+ * 卡上改了分群的门槛、期间：停手半秒后按新条件试算命中人数（同一个计数接口带上条件，走查 11 严重 4）。
+ * 没改过返回 null；算着返回 pending；算不出来返回 failed（照旧显示改之前的数并标出来）。
  */
-function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void }) {
+function useSegmentRecount(ontologyId: string | undefined, p: SegmentPreview, where: string | undefined, window: string | undefined, changed: boolean) {
+  const key = changed && ontologyId && p.on && where ? JSON.stringify([where, window ?? null]) : "";
+  const [state, setState] = useState<{ key: string; hit?: Pick<SegmentPreview, "count" | "truncated" | "sample">; failed?: true } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      segmentCount(ontologyId!, p.name, { on: p.on!, where: where!, ...(window ? { window } : {}), title: p.title })
+        .then((r) => live && setState({ key, hit: { count: r.count, truncated: r.truncated, sample: r.sample.map((x) => x.title) } }))
+        .catch(() => live && setState({ key, failed: true }));
+    }, 500);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key 就是条件本身
+  }, [key]);
+  if (!key) return null;
+  return state?.key === key ? state : { key, pending: true as const };
+}
+
+/**
+ * 分群（P1 N1）：新增的写「现在命中谁」（总数与前几个）；改 / 删的写有几条自动规则、几个应用在用它（没人用时不出现）。
+ * 修改时阈值、期间可以改（写回参数里的条件与 window）；改过之后按新条件当场重算命中数，算不出来时才标「按改之前的条件」。
+ */
+function SegmentBlock({ p, ontologyId, args, editing, onArgs }: { p: SegmentPreview; ontologyId?: string; args?: Record<string, unknown>; editing?: boolean; onArgs?: (next: Record<string, unknown>) => void }) {
   const hit = p.op === "add" ? segmentHitLine(p) : segmentUsageLine(p);
-  if (!hit && p.op !== "add") return null;
   const wherePtr = p.arg !== undefined ? `/changes/${p.arg}/value/where` : null;
   const windowPtr = p.arg !== undefined ? `/changes/${p.arg}/value/window` : null;
   const curWhere = wherePtr && args ? (getPointer(args, wherePtr) as string | undefined) : undefined;
   const curWindow = (windowPtr && args ? (getPointer(args, windowPtr) as string | undefined) : undefined) ?? p.window;
   const values = p.where && p.knobs?.length && curWhere !== undefined ? readKnobs(p.where, p.knobs, curWhere) : null;
   const changed = (curWhere !== undefined && curWhere !== p.where) || (p.window !== undefined && curWindow !== p.window);
+  const recount = useSegmentRecount(ontologyId, p, curWhere ?? p.where, curWindow, p.op === "add" && changed);
+  const hitText = !changed || !recount ? hit : "pending" in recount ? t("正在按改后的条件重算命中数……") : recount.hit ? segmentHitLine(recount.hit) : t("{hit}（按改之前的条件）", { hit });
+  if (!hit && p.op !== "add") return null;
   const set = (ptr: string, v: string) => {
     if (!args || !onArgs) return;
     const next = structuredClone(args);
@@ -107,7 +141,11 @@ function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: 
         {t("segment-card::：")}
         <SayMsg m={values && p.knobs ? sentenceWithKnobs(p.sentence, p.knobs.map((k) => k.value), values) : p.sentence} />
       </p>
-      {hit && <p className={cn("m-0 text-caption break-words", p.error ? "text-warn-fg" : "text-ink-2")}>{changed ? t("{hit}（按改之前的条件）", { hit }) : hit}</p>}
+      {hit && (
+        <p data-segment-hit className={cn("m-0 text-caption break-words", p.error && !(recount && "hit" in recount && recount.hit) ? "text-warn-fg" : "text-ink-2")} aria-live="polite">
+          {hitText}
+        </p>
+      )}
       {editing && p.op === "add" && wherePtr && (
         <div className="flex min-w-0 flex-wrap items-end gap-2">
           {values &&
@@ -169,6 +207,16 @@ function OwnerBlock({ p }: { p: OwnerPreview }) {
         </div>
       ))}
       {p.kept > 0 && <p className="m-0 text-caption break-words text-ink-3">{t("另有 {n} 个已经有负责人（手动指定或跟着所属的对象），不变", { n: p.kept })}</p>}
+      {!p.error && ownerAssignLine(p) && (
+        <p data-owner-assign className="m-0 text-caption break-words text-ink-2">
+          {ownerAssignLine(p)}
+        </p>
+      )}
+      {!p.error && ownerUnmatchedLine(p) && (
+        <p data-owner-unmatched className="m-0 text-caption break-words text-warn-fg">
+          {ownerUnmatchedLine(p)}
+        </p>
+      )}
       {!p.rules.length && p.lines.length > 0 && (
         <ul className="m-0 flex list-disc flex-col gap-0.5 pl-5 text-ui text-ink-2">
           {p.lines.map((l, i) => (

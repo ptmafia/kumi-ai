@@ -95,7 +95,7 @@ export function ownerOnlyAdds(c: Pick<ChangeOp, "kind" | "op" | "value" | "befor
   if (c.op === "add" || !c.before) return true;
   const a = c.before as OwnerDef;
   const b = (c.value ?? {}) as OwnerDef;
-  if ((a.property ?? null) !== (b.property ?? null) || (a.from ?? null) !== (b.from ?? null)) return false;
+  if ((a.property ?? null) !== (b.property ?? null) || (a.byName ?? null) !== (b.byName ?? null) || (a.from ?? null) !== (b.from ?? null)) return false;
   const ar = a.rules ?? [];
   const br = b.rules ?? [];
   return br.length > ar.length && ar.every((r, i) => JSON.stringify(r) === JSON.stringify(br[i]));

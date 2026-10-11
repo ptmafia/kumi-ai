@@ -129,8 +129,11 @@ export function stepNameSaysAll(toolName: string): boolean {
  * 确认卡标题（N9a-2）：服务端存下的工具标签（approval.name）是运行时写的中文；认得的工具（内置、本体、自动规则、本体动作）
  * 换成界面上的步骤名，跟着界面语言走。认不出的（系统集成、MCP、自定义工具）照用服务端的（那是用户起的名字）。
  */
-export function localApprovalLabel<O extends { source: string | null; label: string }>(o: O, tool: string | undefined, args: Record<string, unknown>, label: Labeler): O {
+export function localApprovalLabel<O extends { source: string | null; label: string }>(o: O, tool: string | undefined, args: Record<string, unknown>, label: Labeler, preview?: { component?: string; data?: unknown } | null): O {
   if (!tool) return o;
+  // 保存本体变更：条数用确认卡清单里的（服务端合并同一类型的新增与加属性、去掉和草稿一样的），和正文「N 条变更」一致（走查 11 G3）
+  const total = preview?.component === "ontology_changes" ? (preview.data as { counts?: { total?: unknown } } | undefined)?.counts?.total : undefined;
+  if (tool === "save_ontology" && typeof total === "number") return { ...o, label: t("保存本体变更（{n} 条）", { n: total }) };
   // 本体动作：服务端写「本体动作 · 改预算」（动作名是用户写的），框架文字按界面语言
   if (isOntologyActionTool(tool)) {
     const prefix = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀（server/ontology/action-tools.ts）

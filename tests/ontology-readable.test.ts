@@ -195,7 +195,7 @@ test("补说明：列出缺业务说明的条目（带自动生成的参考句�
 
 // ── 分群的一句话（P1 N1）：shared/ontology/readable.ts，三语 ──
 
-test("分群写成一句话：指标、连续天数、关系、负责人、属性；认不出时回退到说明", async () => {
+test("分群写成一句话：指标、连续天数、关系、负责人、属性、沿关系汇总；认不出时写出条件", async () => {
   const { segmentSentence } = await import("../shared/ontology/readable.ts");
   const cat = { def: dtc, core: null };
   const S = (where: string, extra: Record<string, unknown> = {}) => ({ name: "s", title: "分群", on: "campaign", where, ...extra });
@@ -205,8 +205,11 @@ test("分群写成一句话：指标、连续天数、关系、负责人、属�
   assert.equal(segmentSentence({ ...S("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget"), on: "marketing_initiative" }, cat), "预算大于 0，并且本月花费不低于预算的 80%的营销活动");
   assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat), "还没归到任何营销活动的广告活动");
   assert.equal(segmentSentence(S("owner == me()"), cat), "由我负责的广告活动");
-  assert.equal(segmentSentence(S("len(name) > 3", { description: "名字长的活动" }), cat), "名字长的活动");
-  assert.equal(segmentSentence(S("len(name) > 3"), cat), "按条件圈出的广告活动");
+  // 走查 11 严重 4：一律从实际条件生成，认不出时写出条件本身，不拿说明（可能写着「上个月」）代替
+  assert.equal(segmentSentence(S("len(name) > 3", { description: "上个月名字长的活动" }), cat), "按条件「len(name) > 3」圈出的广告活动");
+  assert.equal(segmentSentence(S(""), cat), "按条件圈出的广告活动");
+  // 沿关系汇总：写明「累计」（不限时间）
+  assert.equal(segmentSentence({ ...S("count(link.initiative_campaigns) > 3", { description: "上个月投放多的" }), on: "marketing_initiative" }, cat), "累计广告活动数量高于 3 的营销活动");
   // 英文、日文
   assert.equal(segmentSentence(hp, cat, "en"), "广告活动 where ROAS（平台口径） over last 7 days is above 3, and 花费 over last 7 days is above 10,000");
   assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat, "en"), "广告活动 where not yet in any 营销活动");

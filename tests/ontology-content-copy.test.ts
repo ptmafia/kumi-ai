@@ -82,3 +82,13 @@ test("新建 Agent 的默认说明、指令按本体的类型和指标生成；�
   // 没有基准问题时开场问题按定义举例
   assert.ok(agentDefaults(scratch, null, []).starters.length > 0);
 });
+
+test("待处理里有要所有者同意保存的条目：说明写按钮上的「同意保存」，不写「全部通过」（走查 11 G1）", () => {
+  const pii: ChangeOp = { id: "p", op: "add", kind: "type", name: "member", group: "structure", value: { name: "member", title: "会员", properties: [{ name: "phone", title: "手机", type: "phone", pii: "contact" }] } } as never;
+  const only = reviewWhy([pii], scratch, { consent: 1, blocking: 1 });
+  assert.match(only, /「同意保存」/);
+  assert.doesNotMatch(only, /全部通过/);
+  const mixed = reviewWhy([pii, { id: "m", op: "add", kind: "metric", name: "x", group: "metric" }], scratch, { consent: 1, blocking: 2 });
+  assert.match(mixed, /「同意保存」/);
+  assert.match(mixed, /「全部通过」/);
+});

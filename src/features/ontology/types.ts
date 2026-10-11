@@ -117,7 +117,7 @@ export type MetricResult = {
 };
 
 /** 对象（已存的带版本；实时的带来源） */
-export type ObjectRow = Record<string, unknown> & { _oid: string; _key: string; _type: string; _origin: string; _version?: number; _createdAt?: number; _updatedAt?: number; _createdBy?: string; _updatedBy?: string; _source?: string; _platform?: string; /** 负责人从哪来（P1 N2）：手动指定、属性、跟着所属的对象、规则 */ _ownerVia?: "manual" | "property" | "from" | "rule" | null; _ownerName?: string; _ownerLeft?: boolean };
+export type ObjectRow = Record<string, unknown> & { _oid: string; _key: string; _type: string; _origin: string; _version?: number; _createdAt?: number; _updatedAt?: number; _createdBy?: string; _updatedBy?: string; _source?: string; _platform?: string; /** 负责人从哪来（P1 N2）：手动指定、属性、跟着所属的对象、规则 */ _ownerVia?: "manual" | "property" | "name" | "from" | "rule" | null; _ownerName?: string; _ownerLeft?: boolean };
 
 export type LiveSourceReport = { id: string; integration: string; integrationId?: string; platform: string; label: string; calls: number; rows: number; truncated: boolean; error?: SourceError };
 

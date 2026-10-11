@@ -5,11 +5,12 @@ export type ComposerMode = "readonly" | "archived" | "idle" | "sending" | "stop"
 export const MAX_SEND = 30000;
 export const MAX_STEER = 4000;
 
-export function composerMode(s: { draft: string; running: boolean; sending: boolean; archived: boolean; canEdit: boolean }): ComposerMode {
+/** attachments：输入框里的附件个数——运行中只加了附件、没写字也能插话（走查 11 S7） */
+export function composerMode(s: { draft: string; running: boolean; sending: boolean; archived: boolean; canEdit: boolean; attachments?: number }): ComposerMode {
   if (!s.canEdit) return "readonly";
   if (s.archived) return "archived";
   if (s.sending) return "sending";
-  if (s.running) return s.draft.trim() ? "steer" : "stop";
+  if (s.running) return s.draft.trim() || (s.attachments ?? 0) > 0 ? "steer" : "stop";
   return "idle";
 }
 

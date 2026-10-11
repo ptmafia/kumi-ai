@@ -11,7 +11,8 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
-import { ruleSentence, type RuleDraft, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
+import { ruleSentence, type RuleDraft, type RulePreviewData, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
+import type { TextMsg } from "../../shared/ontology/readable.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { runOf } from "../engine/run-context";
@@ -37,6 +38,15 @@ const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.message, e.params) : e instanceof Error ? e.message : String(e));
+/** 给模型的改法：挂错了类型时写出能挂的类型名（文案本身只有显示名） */
+function fixHint(e: unknown): string {
+  if (!(e instanceof ApiError) || e.code !== "rule_type_mismatch") return "";
+  const types = (e.details?.types ?? []) as { name: string; title: string }[];
+  // i18n-ignore：给模型看的工具错误
+  return types.length
+    ? `能逐个看的类型：${types.map((x) => `${x.title}（type 写 "${x.name}"）`).join("、")}。用户说「按 X 逐个看」，type 就写 X 对应的类型；都不是用户要的，就如实告诉用户这个指标没法按他说的逐个看。`
+    : "这个指标不能按单个对象逐个看：改成整体指标的条件（when.metric 不写 of），或如实告诉用户。";
+}
 /** 自动规则会一直在后台跑：建、改都必须由人确认（Solo、免确认名单都不放行） */
 const ALWAYS_CONFIRM = "自动规则会在后台一直运行，建和改都要人确认";
 const DEFAULT_ASK = "看看原因，给出建议";
@@ -53,7 +63,7 @@ const whenSchema = Type.Unsafe<RuleWhen>({
   description:
     "触发条件，四种写一种：" +
     "① 进入 / 离开一个已有分群 { segment: \"分群名\", on: \"enter\" | \"leave\" }；" +
-    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }；" +
+    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }（type 就是「按什么逐个看」：用户说按门店看就写门店的类型，用到的指标要能按它拆）；" +
     "③ 一个数越过阈值 { metric: { name: \"指标名\", period: \"today\" | \"yesterday\" | \"last_7_days\" | \"this_month\" …, op: \">\" | \">=\" | \"<\" | \"<=\", value: 数字, of?: \"按哪个类型逐个看（不写 = 整体）\", segment?: \"只看这个分群\" } }；" +
     "④ 本体出现新的待处理（Agent 答不上的叫法、缺的指标）{ gap: { min: 1 } }。",
   properties: {
@@ -155,7 +165,7 @@ async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen
   try {
     probe = await checkRuleDraft(user, ontologyId, { when: args.when, check: args.check as RuleDraft["check"], then: [{ notify: ["creator"] }] });
   } catch (e) {
-    throw new CallRefused(`这条规则建不了：${zh(e)}。按原因改了再调；改不了就如实告诉用户。`);
+    throw new CallRefused(`这条规则建不了：${zh(e)}。${fixHint(e)}按原因改了再调；改不了就如实告诉用户。`);
   }
   const canOthers = canNotifyOthers(probe.level);
   const ruleType = "segment" in probe.when ? (probe.rt.segments?.get(probe.when.segment)?.on ?? null) : "where" in probe.when ? probe.when.type : "metric" in probe.when ? (probe.when.metric.of ?? null) : null;
@@ -169,13 +179,38 @@ async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen
     throw new CallRefused(`这条规则建不了：${zh(e)}。按原因改了再调（例如成员只能建只提醒自己的规则：notify 写 creator）；改不了就如实告诉用户。`);
   }
   const normalized: RuleDraft & { title: string } = { ...draft, when: checked.when, check: checked.check, then: checked.then };
-  if (!normalized.title) {
-    const u = unitOf(checked.rt, ontologyId);
-    normalized.title = u ? ruleSentence({ when: checked.when, then: [] }, { def: u.def, core: u.layer === "scenario" ? (checked.rt.core?.def ?? null) : null }, "zh").replace(/^[^：:]*[：:]\s*/, "").replace(/[。.]$/, "").slice(0, 80) : "";
-  }
+  const u = unitOf(checked.rt, ontologyId);
+  const generated = u ? ruleSentence({ when: checked.when, then: [] }, { def: u.def, core: u.layer === "scenario" ? (checked.rt.core?.def ?? null) : null }, "zh").replace(/^[^：:]*[：:]\s*/, "").replace(/[。.]$/, "").slice(0, 80) : "";
+  // 标题跟着条件：没写、或标题里的数字条件里没有（「连续 3 天」改成「最近 7 天」标题没跟着改，真实模型走查 11 严重 3）就用条件生成
+  if (!normalized.title || (generated && staleTitle(normalized.title, generated))) normalized.title = generated || normalized.title;
   const names = await agentNameOf(t)([...then.filter((x): x is { agent: string; ask: string } => "agent" in x).map((x) => x.agent)]);
   return { ontologyId, ontologyName: (await getOntology(user, ontologyId).catch(() => null))?.name ?? "", draft: normalized, checked, agent, agentName: (id: string) => names(id) ?? (agent?.id === id ? agent.name : undefined) };
 }
+
+/** 标题里的数字条件里没有：标题是旧条件的 */
+export function staleTitle(title: string, condition: string): boolean {
+  const nums = (x: string) => (x.replace(/[,，](?=\d{3})/g, "").match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const have = new Set(nums(condition));
+  return nums(title).some((n) => !have.has(n));
+}
+
+/** 同一个对话里上一张建规则卡的句子（键 = 会话 + 本体；卡上写「上一版」，30 分钟内有效） */
+const lastCards = new Map<string, { at: number; sentence: TextMsg; when: string }>();
+const LAST_CARD_TTL_MS = 30 * 60_000;
+function previousCard(sessionId: string, ontologyId: string, when: RuleWhen): TextMsg | undefined {
+  const hit = lastCards.get(`${sessionId}|${ontologyId}`);
+  if (!hit || Date.now() - hit.at > LAST_CARD_TTL_MS || hit.when === JSON.stringify(when)) return undefined;
+  return hit.sentence;
+}
+function rememberCard(sessionId: string, ontologyId: string, when: RuleWhen, sentence: TextMsg): void {
+  if (lastCards.size > 500) lastCards.delete(lastCards.keys().next().value!);
+  lastCards.set(`${sessionId}|${ontologyId}`, { at: Date.now(), sentence, when: JSON.stringify(when) });
+}
+
+/** 试跑报改得了的错：不出卡，交给模型先改好 */
+const refuseFixable = (e: ApiError, readable: string): never => {
+  throw new CallRefused(`这条规则试跑没通过：${readable}。${fixHint(e)}先按原因改好再调 create_rule，不要让用户确认一张跑不通的规则；改不了就如实告诉用户。`);
+};
 
 // ---------------------------------------------------------------- 工具
 
@@ -203,7 +238,10 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
   previews.set("create_rule", async (raw: unknown, context?: ChordContext): Promise<PreviewView> => {
     const a = (raw ?? {}) as CreateArgs;
     const p = await prepare(tc, a);
-    return rulePreview(tc.ctx, { op: "create", ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, createdBy: tc.ctx.userId, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal });
+    const previous = previousCard(tc.sessionId, p.ontologyId, p.draft.when);
+    const view = await rulePreview(tc.ctx, { op: "create", ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, createdBy: tc.ctx.userId, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal, ...(previous ? { previous } : {}), onFixable: refuseFixable });
+    rememberCard(tc.sessionId, p.ontologyId, p.draft.when, (view.data as unknown as RulePreviewData).sentence);
+    return view;
   });
   previews.set("update_rule", async (raw: unknown, context?: ChordContext): Promise<PreviewView> => {
     const a = (raw ?? {}) as UpdateArgs;
@@ -211,7 +249,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
       throw new CallRefused(`找不到这条规则：${zh(e)}。先用 list_rules 查 id。`);
     });
     const p = await prepare(tc, { ...a, when: a.when ?? rule.when }, { existing: rule });
-    return rulePreview(tc.ctx, { op: "update", ruleId: rule.id, ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, before: rule, createdBy: rule.createdBy, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal });
+    return rulePreview(tc.ctx, { op: "update", ruleId: rule.id, ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, before: rule, createdBy: rule.createdBy, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal, onFixable: refuseFixable });
   });
   previews.set("pause_rule", async (raw: unknown): Promise<PreviewView> => {
     const a = (raw ?? {}) as Static<typeof pauseParams>;
@@ -235,6 +273,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         "建一条自动规则（用户说「…时提醒我 / 负责人」「盯着…」「每天看看…」时用它，不要只回答）。要用户确认：确认卡写成一句话，" +
         "用最近 30 天的数据试跑（「过去 30 天会提醒 2 次」），列出现在已经符合的（不补发通知），阈值、检查时间、收件人、要不要请 Agent 分析都能在卡上改。" +
         "先看本体里有没有现成的分群（describe_ontology），有就用 when.segment；没有就把条件写进 when.where（同分群的表达式），不要先去定义分群。" +
+        "试跑报错不会出卡：按原因改好再调。用户纠正条件时照用户说的改，不要换成别的条件。" +
         "默认每天 9:00 检查、只通知；只有用户要求时才加请 Agent 分析或动作。建好后告诉用户：规则在本体概览「管理 → 自动规则」里，通知里也能直接静默或停掉。",
       parameters: createParams,
       executionMode: "sequential",

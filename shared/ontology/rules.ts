@@ -375,6 +375,12 @@ export type RulePreviewData = {
   auto?: { platforms: string[]; actions: string[] };
   /** 数据从哪来：实时查询哪些平台、每次检查约几次调用；native = 只读 Kumi 里的数据 */
   sources: { platforms: string[]; calls: number } | { native: true } | null;
+  /** 同一个对话里上一版（被拒绝或改过的）卡上的句子：条件不一样时写出来，用户看得出改了什么（真实模型走查 11 严重 3） */
+  previous?: TextMsg;
+  /** 不能开始运行的原因（试跑没能完成）：确认按钮禁用 */
+  blocked?: TextMsg;
+  /** 费用上限（一句话）：这条规则每天最多请 Agent 分析几次、整个工作空间每天最多几次 */
+  quota?: { perRule: number; workspace: number };
 };
 
 /** 抽屉里的一条规则（GET /ontology/:id/rules）。分组：我建的 / 提醒我的 / 其他人的（只有编辑者看得到） */

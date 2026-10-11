@@ -519,6 +519,9 @@ export async function executeAction(ctx: Context, rt: OntologyRuntime, a: Runtim
         }
         await audit(ctx, "ontology.action", plan.object?._oid ?? String((object as Record<string, unknown> | null)?._oid ?? a.name), {
           action: a.name,
+          // 动作与对象的标题：审计页「对象」一栏写「暂停广告活动「双11 Meta m4」」
+          title: a.title,
+          ...(plan.object?.title ? { object: plan.object.title } : {}),
           op: a.op,
           ontologyId: a.ontologyId,
           type: plan.action.type,
@@ -551,6 +554,8 @@ async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeA
   const oid = plan.object?._oid ?? a.name;
   const auditDetail = {
     action: a.name,
+    title: a.title,
+    ...(plan.object?.title ? { object: plan.object.title } : {}),
     op: a.op,
     ontologyId: a.ontologyId,
     type: plan.action.type,

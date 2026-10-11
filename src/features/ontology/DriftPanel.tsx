@@ -91,7 +91,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
         ) : undefined
       }
     >
-      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动。只是新增的（新的数据项、新的取值、新活动归类）自动加上，其余放进待处理由你确认。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动，也汇总大家问 Agent 时没对上的叫法和指标。只是新增的（新的数据项、新的取值、新活动归类、新的叫法）自动加上，其余放进待处理由你确认。")}</p>
       {view?.report && (
         <>
           {s.clear && (
@@ -124,7 +124,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
               {" · "}
               <span title={formatFullTime(rec.at)}>{formatListTime(rec.at)}</span>
               {" · "}
-              {t("{n} 条变更", { n: rec.items.length })}
+              {rec.items.length === 1 ? t("1 条变更") : t("{n} 条变更", { n: rec.items.length })}
               {rec.undone ? <> · {t("已撤销")}</> : null}
             </span>
           </summary>
@@ -195,7 +195,7 @@ function DriftGroup({ tone, title, lines, data, onSettings, onGrouping, onUndoAl
             )}
             {l.item.alias && onUndoAlias && (
               <Button variant="link" size="sm" onClick={() => onUndoAlias(l.item.alias!)} data-ontology-alias-undo>
-                {t("撤销")}
+                {t("alias::撤销")}
               </Button>
             )}
             {l.item.next?.kind === "grouping" && (

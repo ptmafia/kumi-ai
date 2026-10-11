@@ -305,7 +305,7 @@ export function AppPage({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("「{name}」的权限", { name: detail.name })}</DialogTitle>
-            <DialogDescription>{t("撤销立即生效：应用里用到这项权限的功能会出错或不能用。确认新版本时不会被重新授予；撤销过的可以在这里恢复。")}</DialogDescription>
+            <DialogDescription>{t("撤销后马上生效：应用里用到这项权限的数字或按钮会不能用。应用以后更新也不会自动再拿回这项权限；撤销过的可以在这里恢复。")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <AppPermissionsView detail={detail} busy={busy} onRevoke={(s) => void changeScope(s, false)} onGrant={(s) => void changeScope(s, true)} />

@@ -138,7 +138,7 @@ export const CHANGE_SECTION_TITLE: Record<ChangeSection, string> = {
   setting: msg("changes::设置"),
 };
 export const CHANGE_SECTION_HINT: Record<ChangeSection, string> = {
-  metric: msg("指标怎么算：改了会影响所有用它回答的数字"),
+  metric: msg("指标怎么算、分群圈哪些对象：改了会影响所有用到它们的数字和名单"),
   identity: msg("不同来源的同一个人或同一个东西怎么认成一个"),
   grouping: msg("哪些广告活动归进哪个营销活动"),
   action: msg("Agent 能对本体做的修改"),

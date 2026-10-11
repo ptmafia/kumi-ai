@@ -16,3 +16,19 @@ test("本体的发布、回滚：带上发布后的版本号", () => {
   assert.deepEqual(auditTarget(e({ action: "ontology.publish", targetName: "共享核心", targetKind: "ontology", detail: { v: 3 } }), l), { text: "本体「共享核心」 → v3", mono: false });
   assert.deepEqual(auditTarget(e({ action: "ontology.scenario.create", targetName: "大促", targetKind: "ontology", detail: {} }), l), { text: "本体「大促」", mono: false });
 });
+
+test("本体动作的审计：对象写成「动作「对象」」，不露对象编号（P1 营销人员通读：对象一栏是一串 ID）", async () => {
+  const { auditTarget } = await import("../src/features/settings/audit/audit.ts");
+  const l = { members: [], resources: [], keys: [] } as never;
+  const row = { id: "1", seq: 1, at: 1, userId: "u", action: "ontology.action", target: "oo4tl5ayac6mjpqlm7yq3", detail: { action: "pause_campaign", title: "暂停广告活动", object: "双11 Meta m4" } } as never;
+  assert.deepEqual(auditTarget(row, l), { text: "暂停广告活动「双11 Meta m4」", mono: false });
+  const old = { id: "2", seq: 2, at: 1, userId: "u", action: "ontology.action", target: "oo4", detail: { action: "pause_campaign" } } as never;
+  assert.deepEqual(auditTarget(old, l), { text: "oo4", mono: true }, "旧记录没有标题时照旧");
+});
+
+test("给 Agent 打开本体动作的审计：对象写 Agent 名字，不露 Agent 编号", async () => {
+  const { auditTarget } = await import("../src/features/settings/audit/audit.ts");
+  const l = { members: [], keys: [], resources: [{ id: "agent_1", kind: "agent", name: "投放分析" }] } as never;
+  const row = { id: "3", seq: 3, at: 1, userId: "u", action: "ontology.agent_action.enable", target: "agent_1", detail: { action: "pause_campaign" } } as never;
+  assert.deepEqual(auditTarget(row, l), { text: "Agent「投放分析」", mono: false });
+});

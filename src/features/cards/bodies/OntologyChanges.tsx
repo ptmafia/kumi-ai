@@ -18,7 +18,7 @@ import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
 import { SayMsg } from "@/features/ontology/parts";
 import { msgSay } from "@/features/ontology/readable";
 import { useCardEnv } from "../CardImage";
-import { countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
+import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 
 const MARK_TONE = { added: "ok", changed: "info", removed: "err" } as const;
@@ -63,7 +63,7 @@ export function OntologyChangesView({
   return (
     <div data-ontology-changes className="flex min-w-0 flex-col gap-3">
       <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
-      {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{t("只新增的已自动应用为 v{v}，Agent 马上能用；其余写进了草稿", { v: data.saved!.autoApplied!.v })}</p>}
+      {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{autoAppliedLine(data.saved!.autoApplied!.v, data.counts)}</p>}
       {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} args={args} editing={editing} onArgs={onArgs} />)}
       {data.owners?.map((p) => <OwnerBlock key={p.type} p={p} />)}
       {data.groups.map((g) => (
@@ -105,7 +105,7 @@ function SegmentBlock({ p, args, editing, onArgs }: { p: SegmentPreview; args?: 
       <p className="m-0 text-ui break-words text-ink">
         <span data-user-content className="font-semibold">{p.title}</span>
         {t("segment-card::：")}
-        <SayMsg m={p.sentence} />
+        <SayMsg m={values && p.knobs ? sentenceWithKnobs(p.sentence, p.knobs.map((k) => k.value), values) : p.sentence} />
       </p>
       {hit && <p className={cn("m-0 text-caption break-words", p.error ? "text-warn-fg" : "text-ink-2")}>{changed ? t("{hit}（按改之前的条件）", { hit }) : hit}</p>}
       {editing && p.op === "add" && wherePtr && (
@@ -293,8 +293,19 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
         {i.review?.verdict === "reject" && i.review.comment && <p className="m-0 text-caption break-words whitespace-pre-wrap text-err-fg">{t("退回意见：{comment}", { comment: i.review.comment })}</p>}
         {editing && !skipped && (i.edit?.title || i.edit?.description) && (
           <div className="flex min-w-0 flex-col gap-1.5">
-            {i.edit?.title && <Input aria-label={t("「{name}」的名称", { name: i.title })} value={title ?? ""} onChange={(e) => set(i.edit!.title!, e.target.value)} />}
-            {i.edit?.description && <Textarea rows={2} aria-label={t("「{name}」的业务说明", { name: i.title })} value={desc ?? ""} onChange={(e) => set(i.edit!.description!, e.target.value)} />}
+            {/* 两个框都写上看得见的标签（P1 营销人员通读：两个框填着同样的字，分不清哪个是名称） */}
+            {i.edit?.title && (
+              <label className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+                {t("名称")}
+                <Input aria-label={t("「{name}」的名称", { name: i.title })} value={title ?? ""} onChange={(e) => set(i.edit!.title!, e.target.value)} />
+              </label>
+            )}
+            {i.edit?.description && (
+              <label className="flex min-w-0 flex-col gap-0.5 text-caption text-ink-3">
+                {t("业务说明")}
+                <Textarea rows={2} aria-label={t("「{name}」的业务说明", { name: i.title })} value={desc ?? ""} onChange={(e) => set(i.edit!.description!, e.target.value)} />
+              </label>
+            )}
           </div>
         )}
         {desc !== undefined && i.op === "add" ? (

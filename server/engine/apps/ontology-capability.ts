@@ -313,7 +313,9 @@ const actionCap: Cap<z.infer<typeof actionArgs>> = {
       if (route && "reviewers" in route)
         view.data = { ...view.data, ontologyAction: { ...oa, warnings: [...(oa.warnings ?? []), { message: msg("确认后会先交给「{names}」评审，通过后才执行"), params: { names: route.reviewers.map((r) => r.name).join("、") } }] } };
       const { confirmationRequired } = await import("./capabilities");
-      confirmationRequired({ label: tr(c, msg("{app} · 本体动作 · {action}"), { app: c.app.name, action: action!.title }), args: { name: a.name, ...args }, preview: view });
+      // 标题带上对象名（P1 营销人员通读：只写「改名」看不出改的是哪个营销活动）
+      const label = plan.object ? tr(c, msg("{app} · 本体动作 · {action}「{object}」"), { app: c.app.name, action: action!.title, object: plan.object.title }) : tr(c, msg("{app} · 本体动作 · {action}"), { app: c.app.name, action: action!.title });
+      confirmationRequired({ label, args: { name: a.name, ...args }, preview: view });
     }
     const via = `app:${c.app.ref}`;
     // 先请别人评审（P1 N4）：使用者确认后提交评审，通过后服务端以使用者的身份重新检查再执行

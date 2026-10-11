@@ -15,6 +15,10 @@ import type { DriftItem, DriftReport } from "../../../shared/ontology/drift.ts";
 export const ONTOLOGY_PENDING_EVENT = "kumi:ontology-pending-changed";
 export const notifyPendingChanged = () => window.dispatchEvent(new Event(ONTOLOGY_PENDING_EVENT));
 
+/** 概览「待处理」里检查变化的发现一行（核心）：上面列了变更时说「另有」，只有发现时直接说有几项、去哪处理 */
+export const pendingFindingsLine = (n: number, hasChanges: boolean): string =>
+  hasChanges ? t("另有 {n} 项是检查变化的发现，见下方「检查变化」", { n }) : t("{n} 项是检查变化的发现，到下方「检查变化」里处理", { n });
+
 export type DriftLine = { id: string; text: string; phrase: Phrase; item: DriftItem };
 export type DriftSections = { applied: DriftLine[]; pending: DriftLine[]; info: DriftLine[]; clear: boolean };
 

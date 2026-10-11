@@ -63,8 +63,8 @@ const dict: Record<string, string> = {
   "键值视图": "Key-value view",
   "原始 JSON": "Raw JSON",
   "审批理由": "Reason for decision",
-  "说明允许或拒绝的理由，模型会看到": "Explain why you're allowing or denying this. The model will see it.",
-  "附上理由（模型会看到）": "Add a reason (visible to the model)",
+  "说明允许或拒绝的理由，Agent 会看到": "Explain why you're allowing or denying this. The agent will see it.",
+  "附上理由（Agent 会看到）": "Add a reason (the agent will see it)",
   "以后自动允许「{name}」": "Always allow \"{name}\"",
   "拒绝": "Deny",
   "确认再执行一次": "Run again",
@@ -494,5 +494,7 @@ const dict: Record<string, string> = {
   "给 {name} 发消息，@ 提及其他 Agent 或引用资产，/ 使用技能或模板": "Message {name}, @ to mention another agent or reference an asset, / to use a skill or template",
   // 系统集成：OAuth2 客户端凭据（M2-1b）
   "工作空间共用一组 Client ID 与 Client Secret（所有者填写），访问令牌自动获取": "The workspace shares one Client ID and Client Secret (entered by the owner); access tokens are fetched automatically",
+  "允许使用": "Allow",
+  "按修改保存并生效": "Save edits and apply",
 };
 export default dict;

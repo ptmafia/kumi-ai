@@ -49,7 +49,7 @@ test("步骤名：参数阶段与结果阶段", () => {
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, undefined), "查找「双 11」");
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, JSON.stringify({ candidates: [{ _oid: "o1", typeTitle: "营销活动" }] })), "查找了「双 11」· 1 个营销活动");
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, JSON.stringify({ candidates: [{ typeTitle: "营销活动" }, { typeTitle: "广告活动" }] })), "查找了「双 11」· 2 个候选");
-  assert.equal(ontologyStepName("resolve_entity", { text: "x" }, JSON.stringify({ candidates: [] })), "查找了「x」· 没有找到");
+  assert.equal(ontologyStepName("resolve_entity", { text: "x" }, JSON.stringify({ candidates: [] })), "查找了「x」 · 没有找到");
   // confident（唯一精确命中）：写选了哪个，不写候选数（M1-11 走查：「5 个候选」让人以为还要选）
   const confident = JSON.stringify({ confident: true, candidates: [{ _oid: "o1", typeTitle: "营销活动", title: "双 11" }, { typeTitle: "广告活动", title: "双11 Meta m1" }] });
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, confident), "查找了「双 11」· 营销活动「双 11」");

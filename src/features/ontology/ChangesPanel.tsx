@@ -16,7 +16,7 @@ import { openOntologyAssistant } from "./api";
 import { SectionHead } from "./parts";
 import { typeConsentLines } from "./ConsentsPanel";
 import { notifyConsentChanged, ONTOLOGY_CONSENT_EVENT } from "./importModel";
-import { ONTOLOGY_PENDING_EVENT } from "./driftModel";
+import { ONTOLOGY_PENDING_EVENT, pendingFindingsLine } from "./driftModel";
 import type { OntologyDetail } from "./types";
 import type { CompareView } from "../../../shared/ontology/compare";
 
@@ -168,7 +168,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
       {confirmEl}
       <SectionHead
         title={t("待处理 · {n} 项", { n: view.pending })}
-        description={t("要人处理的本体变更：助手提出的口径、身份、划分、动作必须评审通过才能发布；含个人信息的要工作空间所有者同意保存。")}
+        description={view.groups.length > 0 || view.review ? t("要人处理的本体变更：助手提出的指标口径、对象识别、分组和动作，评审通过才能发布；含个人信息的要工作空间所有者同意保存。") : undefined}
         actions={
           reviewable.length > 0 && !view.review && (view.can.review || view.can.decide) ? (
             <>
@@ -197,7 +197,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
           </Button>
         </p>
       )}
-      {view.findings.length > 0 && view.layer === "core" && <p className="m-0 text-caption text-ink-3">{t("另有 {n} 项是检查变化的发现（来源报错、字段消失等），见下方「检查变化」", { n: view.findings.length })}</p>}
+      {view.findings.length > 0 && view.layer === "core" && <p className="m-0 text-caption text-ink-3">{pendingFindingsLine(view.findings.length, view.groups.length > 0)}</p>}
       {view.findings.length > 0 && view.layer !== "core" && (
         // 场景没有「检查变化」：使用缺口（P1 E1）要人看的条目直接列在这里，整批「让助手处理」
         <div className="flex flex-col gap-2" data-ontology-findings>

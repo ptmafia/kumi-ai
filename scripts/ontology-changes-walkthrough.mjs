@@ -219,7 +219,7 @@ try {
     await page.goto(base + `/#/c/${sessionId}`);
     await page.locator("[data-approval] [data-ontology-changes]").waitFor({ timeout: 20000 });
     const text = await page.locator("[data-approval]").innerText();
-    for (const want of ["必须评审", "会自动应用", "预算合计（按周报）", "理由", "周报列", "口径", "结构", "设置"]) if (!text.includes(want)) errors.push(`[02] 确认卡里没有「${want}」`);
+    for (const want of ["必须评审", "确认后直接生效", "预算合计（按周报）", "理由", "周报列", "口径", "结构", "设置"]) if (!text.includes(want)) errors.push(`[02] 确认卡里没有「${want}」`);
     await allViewports("02-确认卡-本体变更清单", "[data-approval] .sticky button:last-child");
     await page.locator("[data-approval]").getByRole("button", { name: "修改", exact: true }).click();
     await page.locator("[data-approval] [data-ontology-changes] input").first().waitFor();

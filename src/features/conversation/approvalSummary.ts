@@ -17,7 +17,8 @@ export type ApprovalCode = { label: string; toggle: string; text: string; lines:
 /** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
 /** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」；
  *  warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
-export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string; warnings?: string[] };
+/** confirm：主按钮文案（默认「允许执行」）；confirmEdited：改过参数后的主按钮（默认「修改后执行」） */
+export type ApprovalSummary = { title: string; facts: string[]; code: ApprovalCode[]; subject?: string; confirm?: string; confirmEdited?: string; warnings?: string[] };
 
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
@@ -223,7 +224,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   enable_ontology_action: (a, _resources, preview) => {
     const p = preview?.component === "ontology_enable_action" ? (preview.data as Partial<OntologyEnableActionData>) : null;
     const action = str(p?.actionTitle) || str(a.action);
-    return { title: p?.agentName ? t("给「{agent}」打开「{action}」", { agent: str(p.agentName), action }) : t("打开本体动作「{action}」", { action }), facts: [t("确认后这个 Agent 就能用它")], code: [] };
+    return { title: p?.agentName ? t("给「{agent}」打开「{action}」", { agent: str(p.agentName), action }) : t("打开本体动作「{action}」", { action }), facts: [t("确认后这个 Agent 就能用它")], code: [], confirm: t("允许使用") };
   },
   // 自动规则（server/ontology/rule-tools.ts，P1 N7）：句子、试跑、现在符合的在预览面板（OntologyRuleView）里
   create_rule: (a, _r, preview) => ruleSummary(preview, a, "create"),
@@ -281,7 +282,7 @@ function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" |
   const name = str(d?.ontologyName);
   // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」
   if (d && Array.isArray((d as OntologyChangesData).groups) && appliesOnConfirm(d as OntologyChangesData, args))
-    return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效") };
+    return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效"), confirmEdited: t("按修改保存并生效") };
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
 }

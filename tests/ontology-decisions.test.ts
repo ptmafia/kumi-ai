@@ -169,3 +169,28 @@ test("基准问题的题目：建模术语和字段名被认出来", async () =>
   assert.equal(questionJargon("查 ad_spend_daily 的花费"), "ad_spend_daily");
   assert.equal(questionJargon("订单的主键是什么"), "主键");
 });
+
+test("同一题第 2 次被退回：错误里附按当前内容改好的完整表单；推荐写 false、只写 default 的不再退回（走查 8）", async () => {
+  const seen: string[] = [];
+  const bad = { title: "收入口径", form: { type: "object", properties: { revenue: { type: "string", title: "收入按哪种算？", oneOf: [{ const: "gross", title: "含税" }, { const: "net", title: "不含税" }] } } } };
+  script = (i) => {
+    if (i.toolResults.length) seen.push(i.toolResults.at(-1)!.content);
+    return seen.length < 2 ? { calls: [{ id: `call_bad_${seen.length}`, name: "ask_user", args: bad }] } : { text: "改好再问" };
+  };
+  const done = await app.waitRun(await start(builder.id));
+  assert.equal(done.status, "completed");
+  assert.doesNotMatch(seen[0], /被退回不止一次/);
+  assert.match(seen[1], /被退回不止一次/);
+  assert.match(seen[1], /"x-kumi-accept-recommended":true/);
+  assert.match(seen[1], /不要因为提问被退回就自己替用户定口径/);
+
+  // x-kumi-recommended: false + 只写 default：修补后直接问出去
+  const loose = { title: "收入口径 2", form: { type: "object", "x-kumi-step": 6, properties: { revenue: { ...revenueField, oneOf: revenueField.oneOf.map((o) => ({ ...o, "x-kumi-recommended": false })) } } } };
+  script = (i) => (i.toolResults.length ? { text: "好" } : { calls: [{ id: "call_loose", name: "ask_user", args: loose }] });
+  const runId = await start(builder.id);
+  const run = await app.waitRun(runId, (r) => r.status === "awaiting_approval");
+  const act = run.actions.find((a: any) => a.kind === "question");
+  assert.ok(act, "问出去了");
+  await app.request(`/actions/${act.id}/answer`, "POST", { skipped: true });
+  await app.waitRun(runId);
+});

@@ -172,6 +172,8 @@ export function diffDefs(from: OntologyDef | null, to: OntologyDef): ChangeOp[] 
   }
   named("action", f.actions, to.actions, (x) => x.name, (x) => x);
   named("groupingRule", f.groupingRules ?? [], to.groupingRules ?? [], (x) => x.name, (x) => x);
+  // 分群：整条一起比（同义词、说明也在里面）；服务端写回的 availability 不进差异
+  named("segment", f.segments ?? [], to.segments ?? [], (x) => x.name, (x) => omit(x, ["availability"]));
   named("identityRule", f.identityRules ?? [], to.identityRules ?? [], identityKey, (x) => x);
 
   // 场景：uses、extends
@@ -304,6 +306,18 @@ export function applyChanges(def: OntologyDef, cs: ChangeOp[]): OntologyDef {
         upsert(d.metrics, metricKey, c.name, next);
         break;
       }
+      case "segment": {
+        const list = d.segments ?? [];
+        if (c.op === "remove") setOpt(d, "segments", removeKey(list, (x) => x.name, c.name), (x) => !x?.length);
+        else {
+          const old = list.find((x) => x.name === c.name);
+          const next = { ...(v as NonNullable<OntologyDef["segments"]>[number]) };
+          if (old?.availability) next.availability = old.availability;
+          upsert(list, (x) => x.name, c.name, next);
+          d.segments = list;
+        }
+        break;
+      }
       case "groupingRule": {
         const list = d.groupingRules ?? [];
         if (c.op === "remove") setOpt(d, "groupingRules", removeKey(list, (x) => x.name, c.name), (x) => !x?.length);
@@ -389,6 +403,8 @@ export function splitCoreChanges(cs: ChangeOp[], coreDef: OntologyDef | null): {
         return has(coreDef?.guidance, c.name);
       case "groupingRule":
         return has(coreDef?.groupingRules, c.name);
+      case "segment":
+        return has(coreDef?.segments, c.name);
       case "metric": {
         const v = c.value as Partial<MetricDef & MetricReuse> | undefined;
         if (v && (v.reuse || v.overrides)) return false;

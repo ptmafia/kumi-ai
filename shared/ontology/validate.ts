@@ -23,6 +23,10 @@ export type ExprCheckScope = {
   params?: Record<string, string> | "any";
   object?: Record<string, string>;
   links?: Record<string, Record<string, string>>;
+  /** 分群：metric() / daysInRow() 能用的指标名 */
+  metrics?: string[];
+  me?: boolean;
+  owner?: boolean;
 };
 export type ExprCheck = (src: string, scope: ExprCheckScope, expect?: "boolean" | "number") => { message: string; params?: Record<string, unknown> }[];
 
@@ -252,7 +256,34 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
     const p0 = `segments.${g.name}`;
     checkName(g.name, p0);
     if (taken.has(scopedName(layer, slug, g.name))) add("segment_clash", p0, msg("分群「{name}」和对象类型或指标重名了，换一个名字"), { name: g.name });
-    if (!typeOf(g.on)) unknownType(g.on, `${p0}.on`);
+    const t = typeOf(g.on);
+    if (!t) {
+      unknownType(g.on, `${p0}.on`);
+      continue;
+    }
+    segmentWhere(g, t, p0);
+  }
+
+  /**
+   * 分群的条件（N1）：属性、一跳关系、本体里的指标（metric() / daysInRow()）、me()、owner（类型配了负责人时）。
+   * 用到的指标要能按分群的类型分组（维度里有这个类型）；不能引用别的分群（要复用就把条件写成指标）。
+   */
+  function segmentWhere(g: NonNullable<OntologyDef["segments"]>[number], t: ObjectTypeDef, p0: string) {
+    const ownMetrics = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
+    const coreMetricDefs = ((opts.core?.metrics ?? []).filter((m) => !isMetricReuse(m)) as MetricDef[]).filter((m) => layer === "scenario" && def.metrics.some((x) => isMetricReuse(x) && x.reuse === m.name));
+    const usable = [...ownMetrics, ...coreMetricDefs];
+    const segNames = new Set((def.segments ?? []).map((x) => x.name));
+    const refs = [...g.where.matchAll(/(?:metric|daysInRow)\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    const segRef = refs.find((n) => segNames.has(n)) ?? identifiersIn(g.where).find((n) => segNames.has(n) && !hasProp(t, n));
+    if (segRef) {
+      add("segment_ref", `${p0}.where`, msg("分群「{name}」不能引用别的分群「{other}」：要复用就把条件写成指标"), { name: g.name, other: segRef });
+      return;
+    }
+    checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner }, "boolean");
+    for (const n of new Set(refs)) {
+      const m = usable.find((x) => x.name === n);
+      if (m && !(m.dimensions ?? []).includes(g.on)) add("segment_metric_dimension", `${p0}.where`, msg("分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它"), { name: g.name, metric: m.title || m.name, type: t.title || t.name });
+    }
   }
 
   // ── 度量与指标 ──

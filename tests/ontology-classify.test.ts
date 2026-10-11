@@ -163,3 +163,30 @@ test("definitionHash：键顺序无关、16 位；构建元数据不算", () => 
   assert.equal(definitionHash({ ...coreDef(), build: { step: 6 }, profiles: { a: {} }, reviewed: { x: { by: "u", at: 1, verdict: "approve" } } }), h);
   assert.notEqual(definitionHash(mut(coreDef(), (d) => (d.guidance[0].text = "x"))), h);
 });
+
+test("分群（N1）：新增 auto（确认即生效）；改、删 review；diff / apply 往返，availability 不进差异", async () => {
+  const { applyChanges } = await import("../shared/ontology/diff.ts");
+  const seg = { name: "high_potential", title: "高潜活动", on: "campaign", where: "metric('platform_roas') > 3" };
+  const a = pub;
+  const b = mut(pub, (d) => (d.segments = [seg]));
+  const add = only(a, b);
+  assert.equal(add.kind, "segment");
+  assert.equal(add.op, "add");
+  assert.equal(add.group, "metric");
+  assert.equal(classifyChange(add, a, "core"), "auto");
+  const c = mut(b, (d) => (d.segments![0].where = "metric('platform_roas') > 2"));
+  const upd = only(b, c);
+  assert.equal(upd.op, "update");
+  assert.equal(classifyChange(upd, b, "core"), "review");
+  const rm = only(b, a);
+  assert.equal(rm.op, "remove");
+  assert.equal(classifyChange(rm, b, "core"), "review");
+  // 服务端写回的 availability 不算变化，应用变更时保留
+  const withAvail = mut(b, (d) => (d.segments![0].availability = { live: false, reason: "x" }));
+  assert.deepEqual(diffDefs(b, withAvail), []);
+  const applied = applyChanges(withAvail, [upd]);
+  assert.equal(applied.segments![0].where, "metric('platform_roas') > 2");
+  assert.deepEqual(applied.segments![0].availability, { live: false, reason: "x" });
+  assert.deepEqual(applyChanges(b, [rm]).segments ?? [], []);
+  assert.deepEqual(applyChanges(a, [add]).segments, [seg]);
+});

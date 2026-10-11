@@ -159,3 +159,21 @@ test("审计键一次加齐；会话类型有 automation；规则通知有通用
   assert.match(paused, /高潜活动提醒/);
   assert.match(paused, /连续 3 次失败/);
 });
+
+test("分群（N1）：where 的检查——用到的指标存在且能按分群的类型分组、不能引用分群、期间与写法", async () => {
+  const { lintExpr } = await import("../shared/ontology/expr.ts");
+  const check = (segs: unknown[]) =>
+    validateDef(ok({ ...coreDef(), segments: segs }), { layer: "core", slug: "core", checkExpr: lintExpr as never }).map((i) => `${i.code}@${i.path}`);
+  assert.deepEqual(check([{ ...segment, where: "metric('platform_roas', 'last_7_days') > 3 && status == 'active'" }]), []);
+  assert.deepEqual(check([{ ...segment, where: "daysInRow('platform_roas', '<', 1.5) >= 3 && !exists(link.initiative_campaigns)" }]), []);
+  // 指标不存在 / 期间不认识 / 属性不存在
+  assert.ok(check([{ ...segment, where: "metric('nope') > 1" }]).includes("expr@segments.high_potential.where"));
+  assert.ok(check([{ ...segment, where: "metric('platform_roas', 'last_3_days') > 1" }]).includes("expr@segments.high_potential.where"));
+  // 指标的维度里没有分群的类型：spend_total 只能按 platform、date 分
+  assert.ok(check([{ ...segment, where: "metric('spend_total') > 1" }]).includes("segment_metric_dimension@segments.high_potential.where"));
+  // 引用别的分群
+  const other = { ...segment, name: "other", where: "metric('high_potential') > 1" };
+  assert.ok(check([segment, other]).includes("segment_ref@segments.other.where"));
+  // 结果要是真假
+  assert.ok(check([{ ...segment, where: "metric('platform_roas')" }]).includes("expr@segments.high_potential.where"));
+});

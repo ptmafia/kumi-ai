@@ -107,6 +107,8 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
 
   // ── review：删除、必须评审的 ──
   if (c.op === "remove") return "review";
+  // 分群（P1 N1）：新增只加不改口径，确认即生效；改、删会影响用到它的自动规则和应用，要评审
+  if (c.kind === "segment") return c.op === "add" ? "auto" : "review";
   if (mustReview(c)) return "review";
 
   // ── auto ──

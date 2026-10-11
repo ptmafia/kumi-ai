@@ -129,6 +129,8 @@ test("提交 → 王主管通过 → 服务端以发起人身份执行（只调�
   assert.equal(result.details.kind, "card");
   assert.equal(result.details.card.type, "ontology_action");
   assert.equal(result.details.card.title, "调整日预算「双11 Meta m1」");
+  // 对象名单独存（N9a-2）：卡片标题在界面上按界面语言重拼
+  assert.equal(result.details.card.data.objectTitle, "双11 Meta m1");
   const data = result.details.card.data;
   assert.deepEqual(data.args, { object: metaOid("m1"), params: { daily_budget: 1500 } });
   assert.deepEqual(data.review.reviewers, [{ id: "u_boss", name: "王主管" }]);

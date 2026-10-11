@@ -148,6 +148,7 @@ export async function submitActionReview(ctx: Context, rt: OntologyRuntime, a: R
     ids: runtimeIds(rt),
     action: a.name,
     title: a.title,
+    ...(plan.object ? { objectTitle: plan.object.title } : {}),
     args: { ...(args.object ? { object: args.object } : {}), ...(args.toIds ? { toIds: args.toIds } : {}), ...(args.params ? { params: args.params } : {}) },
     preview,
     review: { note: plan.review.note, reviewers },

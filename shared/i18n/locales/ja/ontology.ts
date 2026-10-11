@@ -2647,6 +2647,7 @@ const dict: Record<string, string> = {
   "list::{a}、{b}": "{a}、{b}",
   "{names}……": "{names}…",
   "{action}「{object}」": "{action}「{object}」",
+  "{action}「{object}」": "{action}「{object}」",
   "「{column}」对到「{title}」没有把握（没给置信度或是缺省值，也没有数字核对）：出题请用户确认，不要当作已对上": "「{column}」を「{title}」に対応させる根拠が弱い（確信度がないか既定値で、数値の照合もない）：ユーザーに確認し、対応済みとして扱わない",
   "要你确认的列：{columns}": "確認が必要な列：{columns}",
   "「{column}」有 {pct} 的行有值：建议设为必填，先把空着的 {empty} 行补上": "「{column}」は {pct} の行に値があります：空の {empty} 行を埋めてから必須にすることをおすすめします",

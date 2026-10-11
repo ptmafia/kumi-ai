@@ -153,6 +153,8 @@ export type OntologyActionCardData = {
   /** 动作全名与标题 */
   action: string;
   title: string;
+  /** 作用的对象名（用户内容）：卡片标题「动作「对象」」在界面上按界面语言重拼（N9a-2） */
+  objectTitle?: string;
   args: { object?: string; toIds?: string[]; params?: Record<string, unknown> };
   /** 和确认卡同一份预览（前后对比、集成预览、data.ontologyAction），只读 */
   preview: PreviewView;

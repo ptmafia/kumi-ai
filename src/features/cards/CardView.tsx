@@ -49,7 +49,12 @@ export const CARD_BODIES: { [K in CardType]: ComponentType<BodyProps<K>> } = {
 };
 
 /** 服务端生成的卡片：标题、按钮文字按当前界面语言 */
-function localizeServerCard(card: CardDetails["card"]): CardDetails["card"] {
+export function localizeServerCard(card: CardDetails["card"]): CardDetails["card"] {
+  if (card.type === "ontology_action") {
+    const d = card.data as { title?: string; objectTitle?: string };
+    if (!d.title) return card;
+    return { ...card, title: d.objectTitle ? t("{action}「{object}」", { action: d.title, object: d.objectTitle }) : d.title };
+  }
   if (card.type !== "ontology_changes") return card;
   const d = card.data as { ontologyName?: string };
   return { ...card, title: t("本体变更 · {name}", { name: d.ontologyName ?? "" }), actions: card.actions.map((a) => (a.kind === "review" ? { ...a, label: t("发起评审") } : a)) };

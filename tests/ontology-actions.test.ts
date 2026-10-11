@@ -326,8 +326,9 @@ test("打开动作（P1 N3）：Agent 没选的动作，运行者是 Agent 的�
   assert.equal(card.preview.component, "ontology_enable_action");
   assert.deepEqual(card.preview.data, { agentName: "只能改日期", actionTitle: "改预算", action: "set_budget" });
   await app.request(`/actions/${card.id}/decision`, "POST", { approved: true });
-  // 打开后同一次运行里出现动作工具，调用它照常要确认
-  const w2 = await waiting(runId);
+  // 打开后同一次运行里出现动作工具，调用它照常要确认。等的是下一张确认卡：决定之后运行恢复是异步的，
+  // 只等 awaiting_approval 会在恢复前就拿到还停在第一张卡的状态（mysql 上偶发）
+  const w2 = await app.waitRun(runId, (r) => (r.status === "awaiting_approval" && (r.actions ?? []).some((a: { id: string }) => a.id !== card.id)) || !["running", "awaiting_approval"].includes(r.status));
   assert.equal(w2.status, "awaiting_approval", w2.error);
   assert.ok(laterTools.includes("onto_set_budget"), laterTools.join(","));
   const enabled = jsonOf(textOf(resultOf(await messagesOf(sessionId), "c_en")));

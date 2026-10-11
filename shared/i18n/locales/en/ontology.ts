@@ -2028,6 +2028,7 @@ const dict: Record<string, string> = {
   "达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……都可以": "Influencer marketing, private communities, in-store events, Xiaohongshu / Douyin, an in-house CRM… all work",
   "助手先问几个选择题，再从你上传的表格或接入的平台里长出对象和指标，每一步都给你确认。": "The builder asks a few multiple-choice questions, then grows objects and metrics from the spreadsheets you upload or the platforms you connect, and checks each step with you.",
   "新建场景「{name}」：我的场景没有合适的模板，带我从零搭建": "New scenario \"{name}\": no template fits my use case, walk me through building it from scratch",
-  "我的场景没有合适的模板，带我从零搭建本体": "No template fits my use case. Walk me through building the ontology from scratch"
+  "我的场景没有合适的模板，带我从零搭建本体": "No template fits my use case. Walk me through building the ontology from scratch",
+  "业务没有合适的模板（达人营销、私域社群、线下门店……）也可以：在模板对话框里选「没有合适的模板」，或者让本体构建助手从零搭建。": "No template for your business (influencer marketing, private communities, in-store events…)? That works too: choose \"No template fits\" in the template dialog, or let the ontology builder build it from scratch."
 };
 export default dict;

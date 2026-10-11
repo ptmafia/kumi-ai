@@ -40,7 +40,7 @@ export type Route =
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
   /** add：模型连接页打开时直接打开「添加模型」表单（首页「去添加模型」） */
-  | { name: "settings"; tab: SettingsTab; add?: true }
+  | { name: "settings"; tab: SettingsTab; add?: true; /** 「套餐与账单」：从付款页（Stripe Checkout / 测试付款页）跳回来的结果（计费 B7） */ checkout?: "success" | "cancel" }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
@@ -102,7 +102,7 @@ export function toHash(r: Route): string {
     case "asset":
       return `#/assets/${e(r.assetId)}`;
     case "settings":
-      return `#/settings/${r.tab}${r.add ? "?add=1" : ""}`;
+      return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : ""}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
@@ -207,7 +207,13 @@ function parse(raw: string): Route {
       return new URLSearchParams(query).get("folder") ? { name: "assets", folderId: new URLSearchParams(query).get("folder")! } : { name: "assets" };
     case "settings": {
       const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";
-      return { name: "settings", tab, ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}) };
+      const checkout = new URLSearchParams(query).get("checkout");
+      return {
+        name: "settings",
+        tab,
+        ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}),
+        ...(tab === "billing" && (checkout === "success" || checkout === "cancel") ? { checkout } : {}),
+      };
     }
     case "store":
       return { name: "store" };

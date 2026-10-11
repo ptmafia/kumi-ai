@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import { go } from "@/app/useRoute";
+import { go, replaceRoute } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { StatusPill } from "@/components/StatusPill";
@@ -283,6 +283,16 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
 type CheckoutNote = { tone: "info" | "ok" | "warn"; text: string } | null;
 const POLL_MS = 2000;
 const POLL_MAX_MS = 30_000;
+/** 付款页跳回来的结果（#/settings/billing?checkout=success|cancel，路由保留这个参数）：读到就换回不带参数的地址，结果留到轮询结束 */
+let pendingCheckout: { result: "success" | "cancel"; at: number } | null = null;
+function takeCheckoutResult(): typeof pendingCheckout {
+  const result = checkoutResultFrom(window.location.hash);
+  if (result) {
+    pendingCheckout = { result, at: Date.now() };
+    replaceRoute({ name: "settings", tab: "billing" });
+  }
+  return pendingCheckout;
+}
 /** 付款成功的那张账单：最近 15 分钟内付的 */
 const recentPaid = (o: BillingOverview, now: number) => o.invoices.find((i) => i.status === "paid" && (i.paidAt ?? i.createdAt) >= now - 15 * 60_000);
 
@@ -301,12 +311,13 @@ export function BillingPage() {
   const [note, setNote] = useState<CheckoutNote>(null);
   const [confirmEl, ask] = useConfirm();
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // 开发模式的 StrictMode 会先卸载再挂载一次：挂载时要重新置 true
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -323,20 +334,26 @@ export function BillingPage() {
   }, []);
   useEffect(() => onBillingChanged(() => void load()), [load]);
 
-  // 首次进来：看是不是从付款页回来的
+  // 从付款页回来：结果记在模块里直到轮询结束（页面在启动过程中可能被重新挂载，地址里的 ?checkout= 只读一次就清掉）
   useEffect(() => {
-    const result = checkoutResultFrom(window.location.hash);
-    if (result) window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/settings/billing");
-    if (result === "cancel") setNote({ tone: "warn", text: t("已取消付款，没有扣款") });
+    const pending = takeCheckoutResult();
+    if (pending?.result === "cancel") {
+      setNote({ tone: "warn", text: t("已取消付款，没有扣款") });
+      pendingCheckout = null;
+    }
     void (async () => {
-      const first = await load();
-      if (result !== "success") return;
-      const started = Date.now();
-      let o = first;
-      while (alive.current) {
-        const done = o && recentPaid(o, started);
-        if (done) return setNote({ tone: "ok", text: checkoutDoneText(done) });
-        if (Date.now() - started >= POLL_MAX_MS) return setNote({ tone: "warn", text: t("付款已提交，开通可能还要几分钟：稍后刷新本页查看") });
+      let o = await load();
+      if (pending?.result !== "success") return;
+      while (alive.current && pendingCheckout === pending) {
+        const done = o && recentPaid(o, pending.at);
+        if (done) {
+          pendingCheckout = null;
+          return setNote({ tone: "ok", text: checkoutDoneText(done) });
+        }
+        if (Date.now() - pending.at >= POLL_MAX_MS) {
+          pendingCheckout = null;
+          return setNote({ tone: "warn", text: t("付款已提交，开通可能还要几分钟：稍后刷新本页查看") });
+        }
         setNote({ tone: "info", text: t("付款处理中…") });
         await new Promise((r) => setTimeout(r, POLL_MS));
         o = await load();

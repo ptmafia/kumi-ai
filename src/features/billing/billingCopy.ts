@@ -195,7 +195,7 @@ export function packName(credits: number): string {
 
 // ---------------------------------------------------------------- 席位确认框
 
-/** 「将增加 1 个编辑者席位：本期按剩余天数收 ¥X，之后每月 ¥Y」 */
+/** 「本期按剩余天数收 ¥X；之后每月共付 ¥Y（套餐加全部席位）」：amountNext 是下一期整张账单（Stripe 预览） */
 export function seatCopy(p: SeatPreview, current: number): { title: string; description: string } {
   const l = locale();
   const added = Math.max(1, p.seats - current);
@@ -205,8 +205,8 @@ export function seatCopy(p: SeatPreview, current: number): { title: string; desc
     title: t("增加 {n} 个编辑者席位？", { n: added }),
     description:
       p.interval === "year"
-        ? t("编辑者席位从 {from} 个增加到 {to} 个，立即生效：本期按剩余天数收 {now}，之后每年 {next}（用当前的付款方式扣款）。", { from: current, to: p.seats, now, next })
-        : t("编辑者席位从 {from} 个增加到 {to} 个，立即生效：本期按剩余天数收 {now}，之后每月 {next}（用当前的付款方式扣款）。", { from: current, to: p.seats, now, next }),
+        ? t("编辑者席位从 {from} 个增加到 {to} 个，立即生效：本期按剩余天数收 {now}；之后每年共付 {next}（套餐加全部席位，用当前的付款方式扣款）。", { from: current, to: p.seats, now, next })
+        : t("编辑者席位从 {from} 个增加到 {to} 个，立即生效：本期按剩余天数收 {now}；之后每月共付 {next}（套餐加全部席位，用当前的付款方式扣款）。", { from: current, to: p.seats, now, next }),
   };
 }
 

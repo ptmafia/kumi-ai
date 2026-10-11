@@ -148,10 +148,10 @@ test("席位确认框：本期按比例金额与之后每月 / 每年金额", ()
   const m = seatCopy({ seats: 6, amountNow: 9_950, amountNext: 19_900, currency: "CNY", interval: "month" }, 5);
   assert.equal(m.title, "增加 1 个编辑者席位？");
   assert.match(m.description, /从 5 个增加到 6 个/);
-  assert.match(m.description, /本期按剩余天数收 ¥99.50，之后每月 ¥199/);
+  assert.match(m.description, /本期按剩余天数收 ¥99.50；之后每月共付 ¥199（套餐加全部席位/);
   const y = seatCopy({ seats: 7, amountNow: 3_500, amountNext: 42_000, currency: "USD", interval: "year" }, 5);
   assert.equal(y.title, "增加 2 个编辑者席位？");
-  assert.match(y.description, /之后每年 \$420/);
+  assert.match(y.description, /之后每年共付 \$420/);
 });
 
 test("402 分流：所有者弹升级对话框（积分用完停在「购买积分」、建议的套餐高亮）/ 席位确认框 / 去「套餐与账单」；其他角色「已通知工作空间所有者」", () => {
@@ -196,4 +196,12 @@ test("改套餐什么时候生效与降级确认句；付款回来的提示", ()
   assert.equal(checkoutResultFrom("#/settings/billing"), null);
   assert.equal(checkoutDoneText(invoice({ applies: { type: "subscription", plan: "pro", interval: "month", seats: 5, periodStart: NOW, periodEnd: NOV11, renewal: false } })), "已升级到专业版");
   assert.equal(checkoutDoneText(invoice({ applies: { type: "credits", pack: "pack_10k", credits: 10_000, validDays: 365 } })), "已购买 1 万积分");
+});
+
+test("路由保留「套餐与账单」付款回来的 ?checkout=（别的分区不保留）", async () => {
+  const { parseHash, toHash } = await import("../src/app/routes.ts");
+  assert.deepEqual(parseHash("#/settings/billing?checkout=success"), { name: "settings", tab: "billing", checkout: "success" });
+  assert.equal(toHash(parseHash("#/settings/billing?checkout=cancel")), "#/settings/billing?checkout=cancel");
+  assert.deepEqual(parseHash("#/settings/billing?checkout=weird"), { name: "settings", tab: "billing" });
+  assert.deepEqual(parseHash("#/settings/members?checkout=success"), { name: "settings", tab: "members" });
 });

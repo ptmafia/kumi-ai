@@ -176,5 +176,17 @@ const dict: Record<string, string> = {
   // 表格只标没找到出处的格子（走查 8）
   "有 {n} 个数字没有找到出处，已在格子上标出": "{n} numbers have no source and are marked in the table",
   "这个数字没有找到出处": "This number has no source",
+  // 本体变更清单：度量、关系、新类型的属性写成业务话（走查 8）
+  "算法": "Calculation",
+  "属性（{n} 个）": "Properties ({n})",
+  "来自你上传的「{file}」": "From your upload \"{file}\"",
+  "「{on}」的「{property}」{agg}": "{agg} of \"{property}\" on \"{on}\"",
+  "「{on}」{agg}": "{agg} of \"{on}\"",
+  "（没写类型）": "(no type)",
+  "{text}（带筛选）": "{text} (filtered)",
+  "{from} 和 {to} 对应起来": "Matches {from} with {to}",
+  "每个{from}{title}多个{to}": "Each {from} {title} several {to}",
+  "{from}和{to}多对多：{title}": "{from} and {to}, many to many: {title}",
+  "每个{from}{title}一个{to}": "Each {from} {title} one {to}",
 };
 export default dict;

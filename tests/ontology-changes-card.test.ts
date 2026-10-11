@@ -245,3 +245,37 @@ test("待处理只算真要人处理的：人自己做的口径修改（套模�
   assert.equal(needsDecision(proposed), true);
   assert.equal(pendingOverview({ published: pub, draft, layer: "core" }).count, 1);
 });
+
+test("确认卡对营销人员友好（走查 8）：新类型列属性（名称、类型、主键、个人信息）；度量写成业务话；关系是完整的句子；上传文件的依据写「来自你上传的」", async () => {
+  const { itemTitle, measureText, evidenceText } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  const pub = base();
+  const talent = { name: "talent", title: "达人", description: "合作的博主", kind: "entity", origin: "native", storage: "stored", primaryKey: ["handle"], titleProperty: "nick",
+    properties: [
+      { name: "handle", title: "账号", type: "identifier", description: "平台账号" },
+      { name: "nick", title: "昵称", type: "text", description: "显示名" },
+      { name: "phone", title: "手机号", type: "phone", pii: "contact", description: "联系电话" },
+    ] };
+  const collab = { name: "collaboration", title: "合作", description: "一次达人合作", kind: "entity", origin: "native", storage: "stored", primaryKey: ["id"], titleProperty: "id",
+    properties: [{ name: "id", title: "编号", type: "identifier", description: "合作编号" }, { name: "cost", title: "费用", type: "currency", description: "合作费用" }] };
+  const link = { name: "collab_talent", from: "collaboration", to: "talent", title: "属于", inverseTitle: "有", cardinality: "many_to_one", basis: "manual", description: "合作对应达人" };
+  const measure = { name: "cost_sum", on: "", agg: "sum", property: "collaboration.cost", title: "费用合计" };
+  const mid = applyChanges(pub, [
+    normalizeChange({ op: "add", kind: "type", name: "talent", value: talent }),
+    normalizeChange({ op: "add", kind: "type", name: "collaboration", value: collab }),
+    normalizeChange({ op: "add", kind: "link", name: "collab_talent", value: link }),
+    normalizeChange({ op: "add", kind: "measure", name: "cost_sum", value: measure }),
+  ] as ChangeOp[]);
+  const items = diffDefs(pub, mid).map((c) => changeItem(c, { published: pub, before: pub, after: mid, layer: "core" }));
+  const ty = items.find((i) => i.kind === "type" && i.name === "talent")!;
+  assert.deepEqual(ty.detail?.properties, [{ title: "账号", type: "identifier", key: true }, { title: "昵称", type: "text" }, { title: "手机号", type: "phone", pii: true }]);
+  const ln = items.find((i) => i.kind === "link")!;
+  assert.equal(itemTitle(ln), "关系 · 每个合作属于一个达人");
+  // 度量改写法：作用于补上、属性去掉类型前缀——写成业务话，原始字段进技术细节
+  const after = applyChanges(mid, [normalizeChange({ op: "update", kind: "measure", name: "cost_sum", value: { ...measure, on: "collaboration", property: "cost" }, before: measure })] as ChangeOp[]);
+  const upd = diffDefs(mid, after).map((c) => changeItem(c, { published: mid, before: mid, after, layer: "core" })).find((i) => i.kind === "measure")!;
+  assert.equal(measureText(upd.detail?.measure?.before), "「合作」的「费用」求和");
+  assert.equal(measureText(upd.detail?.measure?.after), "「合作」的「费用」求和");
+  assert.ok(upd.rows.every((r) => r.tech), JSON.stringify(upd.rows));
+  assert.ok(!upd.rows.some((r) => r.field === "作用于"));
+  assert.equal(evidenceText({ profile: "达人名单.csv", coverage: 1 }), "来自你上传的「达人名单.csv」 · 覆盖率 100%");
+});

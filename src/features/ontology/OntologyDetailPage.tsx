@@ -296,6 +296,8 @@ export function OntologyDetailPage({
               onImportData={onImportData}
               pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={setBlocking} />}
               blocking={blocking}
+              defaultProviderId={data.settings.defaultProviderId}
+              onBound={load}
               manage={
                 <>
                   {isCore && detail.data.v > 0 && (

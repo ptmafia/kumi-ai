@@ -1942,8 +1942,6 @@ const dict: Record<string, string> = {
   "发布后，绑定它的 Agent 立即用新的定义回答。": "Once published, Agents bound to it answer with the new definitions right away.",
   "还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。":
     "Still missing: {names}. Connecting them answers {n} more questions. The builder sets it all up in one conversation: it connects missing platforms and asks you to upload any spreadsheet.",
-  "在 Agent 编辑页的「能力 → 本体」里选上它，Agent 就按这套口径回答，点下面的问题就能直接问。":
-    "Pick it under Capabilities → Ontology on an Agent's edit page. That Agent then answers with these definitions, and you can ask the questions below with one click.",
   "用「{agent}」开新会话问；也可以点下面任何一个问题。": "Opens a new conversation with \"{agent}\". You can also click any question below.",
   "查看改了什么": "See what changed",
   "当前 v{v} · {time}发布": "Current v{v} · published {time}",
@@ -1998,6 +1996,23 @@ const dict: Record<string, string> = {
   "「{column}」和别的属性也很像，导入时再核一下对应关系": "\"{column}\" also looks like another property; double-check the matching when importing",
   "从「{source}」的样本长出「{title}」": "\"{title}\" grown from a sample of \"{source}\"",
   "从「{file}」长出「{title}」": "\"{title}\" grown from \"{file}\"",
+  // 概览「绑定到 Agent」就地完成（M2-9 验收）
+  "已绑定到 {names}，可以去问问题了": "Bound to {names}. You can ask questions now.",
+  "已绑定到 {names}": "Bound to {names}",
+  "用 Agent 回答「{name}」的问题": "Answer \"{name}\" questions with an Agent",
+  "绑定后，Agent 按这套本体的口径回答，回答里的数字都写明出处。可以新建一个，也可以绑定已有的（只能选你能编辑的）。":
+    "Once bound, the Agent answers with this ontology's definitions and shows where every number comes from. Create a new one or bind existing ones (only Agents you can edit).",
+  "新建一个用这套本体回答的 Agent": "Create an Agent that answers with this ontology",
+  "名为「{name}」，指令、头像和开场问题都已写好，之后可以在 Agent 编辑页改。新建的是草稿：你马上就能用，要给团队用再发布。":
+    "Named \"{name}\", with instructions, avatar and starter questions ready; you can change them on the Agent's edit page. It starts as a draft: you can use it right away, and publish it when your team should use it too.",
+  "已有的 Agent": "Existing Agents",
+  "或者绑定已有的 Agent": "Or bind existing Agents",
+  "已绑定 {n} 个本体，达到上限": "Already bound to {n} ontologies (the limit)",
+  "营销数据助手": "Marketing data assistant",
+  "按本体的口径回答营销数据问题：花费、ROAS、订单、新客": "Answers marketing data questions with the ontology's definitions: spend, ROAS, orders, new customers",
+  "你帮营销团队回答数据问题（花费、ROAS、订单、新客、复购等）。\n- 数字一律用绑定的本体算：先找对象（例如营销活动「双 11」），再用本体里的指标计算，不自己估算或手算。\n- 回答写清口径、期间和数据来自哪些平台；用卡片展示数字。\n- 数据不全、被截断、或答不了时照实说，并告诉用户下一步怎么做。\n- 用用户的语言回答。":
+    "You answer the marketing team's data questions (spend, ROAS, orders, new customers, repeat purchases, and so on).\n- Always calculate numbers with the bound ontology: find the object first (for example the marketing initiative \"Singles' Day\"), then compute with the ontology's metrics. Don't estimate or calculate by hand.\n- State the definition, the period and which platforms the data comes from; show numbers in cards.\n- If data is incomplete, truncated or can't be answered, say so plainly and tell the user what to do next.\n- Reply in the user's language.",
+  "选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。": "Pick an Agent (or create one) to answer with this ontology. Once bound, click a question below to ask it.",
   "从数据长出「{title}」": "Grow \"{title}\" from data",
   "从数据长出类型": "Grow a type from data",
   "「{type}」还在草稿里，没发布，现在不能导入：请用户在本体页处理「待处理」（含个人信息的要所有者同意）后点「检查并发布」。发布后再调 get_ontology，用 pendingImports 的参数导入{file}": "\"{type}\" is still a draft and hasn't been published, so it can't be imported yet: ask the user to handle To do on the ontology page (personal information needs the owner's consent), then click Check and publish. After publishing, call get_ontology and import with the pendingImports arguments{file}",

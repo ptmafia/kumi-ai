@@ -8,6 +8,7 @@ import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ChangeOp, OntologyDef } from "../../../../shared/ontology/types.ts";
 import { askAgent, BusinessSummary } from "../BusinessSummary";
+import { BindAgentDialog } from "../BindAgentDialog";
 import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
 import { loadVersions, ontologyRefinePrompt, openOntologyAssistant } from "../api";
@@ -42,6 +43,8 @@ export function OverviewTab({
   pending,
   blocking = 0,
   manage,
+  defaultProviderId,
+  onBound,
 }: {
   detail: OntologyDetail;
   /** 场景页：共享核心的已发布定义（摘要里引用的核心类型） */
@@ -60,6 +63,10 @@ export function OverviewTab({
   pending?: ReactNode;
   /** 待处理里拦着发布的条数（Agent 提出、还没通过）：主按钮先去处理它们 */
   blocking?: number;
+  /** 工作空间的默认模型连接（「绑定到 Agent」里新建 Agent 用） */
+  defaultProviderId?: string | null;
+  /** 绑定到 Agent 之后：重新读详情（在用的 Agent 变了，主按钮换成「去问问题」） */
+  onBound?: () => void | Promise<void>;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
 }) {
@@ -77,6 +84,8 @@ export function OverviewTab({
   const benchDraft = useBenchmarkStatus(status.key !== "empty" && unpublished ? ref : null, true, refreshKey);
   /** 数据接入清单：主行动区的「还缺」和下面的清单共用（共享核心、编辑者） */
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
+  /** 「绑定到 Agent」的选择框（就地绑定，不跳 Agent 编辑页） */
+  const [binding, setBinding] = useState(false);
 
   if (status.key === "empty")
     return (
@@ -128,7 +137,7 @@ export function OverviewTab({
     publish: () => onPublish?.(),
     connect: () => void openOntologyAssistant(() => {}, connectPrefill(gaps)),
     ask: () => agents[0] && askAgent(agents[0].id, questions?.[0] ?? ""),
-    bind: () => go({ name: "agents" }),
+    bind: () => setBinding(true),
     review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
     assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? continuePrefill() : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
   };
@@ -155,7 +164,7 @@ export function OverviewTab({
   const why: Partial<Record<HeroAction, ReactNode>> = {
     publish: status.key === "draft" ? t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、把广告活动归到营销活动。") : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
-    bind: t("在 Agent 编辑页的「能力 → 本体」里选上它，Agent 就按这套口径回答，点下面的问题就能直接问。"),
+    bind: t("选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
     review: t("助手新加的指标算法、客户识别、广告活动归类和动作，要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。"),
     ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
@@ -203,6 +212,18 @@ export function OverviewTab({
           <VersionsRow versions={versions} onVersions={onVersions} />
         </div>
       </section>
+      {binding && (
+        <BindAgentDialog
+          ontologyId={detail.id}
+          ontologyName={detail.name}
+          questions={questions ?? []}
+          defaultProviderId={defaultProviderId}
+          onClose={() => setBinding(false)}
+          onBound={async () => {
+            await onBound?.();
+          }}
+        />
+      )}
     </div>
   );
 }

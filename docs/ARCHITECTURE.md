@@ -335,12 +335,12 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
   2. 到点的 active 规则按「同一查询 + 同一创建者」归并，每组用**创建者的凭据**算一次（创建者不同就分开算——不放大权限），每组占一次 `ONTOLOGY_RULE_CHECKS_PER_DAY` 额度（用完了这组往后排 1 小时，运行记录写明）；**全部算完再处理**（冻结命中集合：同一次检查里响应写回的对象不会触发别的规则，下一次照常）；
   3. 命中：分群用 `segmentMembers(…, { userId: 创建者, at: 本体时区的今天 })`；临时条件（`where` + `type`）拼成不进本体的分群同一套求值；指标的期间按测试时钟解析成日期，`of` 给了就按那个类型逐个比、否则比整体合计（「对象」是 `metric:<指标>`）；有来源报错不当成命中（避免一边失败导致的误报）；`gap` 由 E1 经 `setGapSource` 接上（之前恒为空）；
   4. 与 `onto_rule_states` 比：进入（不在 → 在）触发，`leave` 规则反之；同一对象 24 小时内只触发一次（`debounced` 计数）；一直在里面不重复；结果被截断时不判「离开」；
-  5. 通知：一次检查的新命中合成一条 `ontology_rule`，按收件人拆开——`owner` 每个对象的负责人各收自己的（`setRuleOwnerResolver`，默认读 `onto_owners`，N2 的 `ownerOf` 接上后换掉；没有负责人 → 创建者），`creator`、`ontology_owner`（本体资产的所有者）、成员 id、`followers`；收件人看不到这个本体（或已不是成员）→ 改给创建者并在运行记录写明；`muted`、`snoozes` 未到期的跳过；同一规则同一收件人 1 小时内还没读的通知合并（照评审回复的写法）。通知数据 `RuleNoticeData`（标题、类型标题、最多 20 个对象），铃铛里写「ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B」，点开去会话（有 Agent 分析 / 准备动作时）或本体概览 `?rules=<规则>`；
+  5. 通知：一次检查的新命中合成一条 `ontology_rule`，按收件人拆开——`owner` 每个对象的负责人各收自己的（N2 的 `ownerOf`：人工维护类型读库拿属性，来源类型只给 `_oid`——手动指定与跟着关系的继承照常；`setRuleOwnerResolver` 可换；没有负责人 → 创建者），`creator`、`ontology_owner`（本体资产的所有者）、成员 id、`followers`；收件人看不到这个本体（或已不是成员）→ 改给创建者并在运行记录写明；`muted`、`snoozes` 未到期的跳过；同一规则同一收件人 1 小时内还没读的通知合并（照评审回复的写法）。通知数据 `RuleNoticeData`（标题、类型标题、最多 20 个对象），铃铛里写「ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B」，点开去会话（有 Agent 分析 / 准备动作时）或本体概览 `?rules=<规则>`；
   6. 运行记录 `onto_rule_runs`（每条规则留最近 30 次）：`fired` 是 `RuleRunDetail`（触发的对象与数、防抖数、收件人、说明句子：第一次只记基线、改发给创建者、口径从 vN 起、限流跳过）；审计 `ontology.rule.fire`；
   7. 响应：`then` 里有 Agent / 动作时交给 `setRuleResponder` 登记的函数（N6），返回的会话、评审单、动作、费用写回运行记录；
   8. 失败：用到的分群 / 指标没了或暂不可算、创建者已离开 → 立即暂停（`pausedReason.code` = `unavailable` / `member_left`）；平台限流（429）只跳过、不重试、不计失败；其余（缺集成、没授权、缺设置…）记 `failed`，连续 3 次 → `paused`，`pausedReason` 带句子与 P0 数据状态的 `next`（去连接 / 去填写 / 重新授权），通知创建者 `ontology_rule_paused`。
 - **发布后**（`onPublished`，在发布事务里）：用到的分群被删 / 暂不可算、指标被删的规则暂停并写原因；确保这个本体的每日任务在。
-- **成员离开**：`onMemberRemoved(ctx, userId)` 暂停他建的规则、通知本体负责人（可以「接管」），并把他从各规则的关注 / 静音 / 静默里去掉（由成员移除流程经 N2 的 `registerMemberRemoved` 钩子调用）。
+- **成员离开**：`onMemberRemoved(ctx, userId)` 暂停他建的规则、通知本体负责人（可以「接管」），并把他从各规则的关注 / 静音 / 静默里去掉（成员移除流程调 `owners.onMemberRemoved`，规则这一半由 `rules.ts` 用 `registerMemberRemoved` 登记）。
 - **Agent 额度**（N6 用）：`takeAgentRun(rule)` 每条规则每天 `limits.agentRunsPerDay`（≤ 3）、每个工作空间每天 `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY`（20），拿不到返回「今天的自动分析次数用完了」；`returnAgentRun` 退回。
 - **每日任务**（`ontology_daily`，每个已发布本体每天 08:30 本体时区；发布时建，本体没了自己删掉）：`registerDailyStep(name, fn(ctx, ontologyId, now))` 按登记顺序跑，一步出错不影响下一步。已登记 `drift`（共享核心以所有者身份跑检查变化）；E1 登记 `gaps`、`benchmark`。
 - **每日汇总邮件**（`ontology_mail_digest`，每个工作空间一个，每天 18:00 核心时区；只在部署配了邮件服务时由建规则顺手建）：当天给每人的 `ontology_rule` 通知合成一封（`memberships.ruleMail = 1` 的人），按收件人的界面语言写，底部「在 Kumi 里关闭邮件」链到 `#/?account=mail`（打开账户菜单，里面有开关；开关只在配了邮件服务、且有通知别人的规则时出现，`bootstrap.ruleMail`，`PATCH /api/me/membership`）。

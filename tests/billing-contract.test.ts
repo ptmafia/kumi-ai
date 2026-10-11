@@ -49,12 +49,12 @@ test("设置分区：所有者 10 个（套餐与账单、用量排在成员后�
   assert.equal(paneLabel("subscriptions"), "订阅");
 });
 
-test("设置页：两个新分区先显示「即将上线」占位", async () => {
+test("设置页：两个新分区是真正的页面（B7 / B8 换掉了 B0 的「即将上线」占位）", async () => {
   const { SettingsPage } = await import("../src/features/settings/SettingsPage.tsx");
   const data = { workspace: { id: "w", name: "W", role: "owner" }, user: { id: "u" }, resources: [], isPlatformAdmin: false } as any;
   for (const tab of ["billing", "usage"] as const) {
     const html = renderToStaticMarkup(h(SettingsPage, { tab, data, refresh: async () => {} }));
-    assert.match(html, /即将上线/, tab);
+    assert.doesNotMatch(html, /即将上线/, tab);
     assert.match(html, new RegExp(`aria-current="page"[^>]*>${tab === "billing" ? "套餐与账单" : "用量"}<`));
   }
 });
@@ -71,7 +71,9 @@ test("金额按币种显示（最小货币单位 → 元 / 円 / 美元）；积
 });
 
 test("402 识别：带计费错误码的才算", () => {
-  assert.deepEqual(billingErrorOf(Object.assign(new Error("积分已用完"), { status: 402, code: "credits_exhausted" })), { code: "credits_exhausted", message: "积分已用完" });
+  // B7 起带上 details（feature、limit、previewable…），没有时是空对象
+  assert.deepEqual(billingErrorOf(Object.assign(new Error("积分已用完"), { status: 402, code: "credits_exhausted" })), { code: "credits_exhausted", message: "积分已用完", details: {} });
+  assert.deepEqual(billingErrorOf(Object.assign(new Error("x"), { status: 402, code: "seat_required", details: { limit: 5, previewable: true } }))?.details, { limit: 5, previewable: true });
   assert.equal(billingErrorOf(Object.assign(new Error("x"), { status: 402, code: "other" })), null);
   assert.equal(billingErrorOf(Object.assign(new Error("x"), { status: 400, code: "plan_required" })), null);
   assert.equal(billingErrorOf(null), null);

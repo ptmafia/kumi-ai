@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
 import { REFRESH_EVENT } from "@/app/AccountDialog";
 import { go } from "@/app/useRoute";
+import { promptUpgrade } from "@/features/billing/useUpgradePrompt";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -318,10 +319,18 @@ function RoleChangeDialog({ member, role, onClose, onDone }: { member: Member; r
       confirmLabel={copy.confirmLabel}
       tone={copy.tone}
       errorPrefix={t("修改角色失败：")}
-      successMessage={t("已把 {name} 改为{role}", { name: member.name, role: ROLE_LABEL[role] })}
       onConfirm={async () => {
-        await patch(`/members/${encodeURIComponent(member.id)}`, { role });
-        await onDone();
+        const apply = async () => {
+          await patch(`/members/${encodeURIComponent(member.id)}`, { role });
+          await onDone();
+          toast.success(t("已把 {name} 改为{role}", { name: member.name, role: ROLE_LABEL[role] }));
+        };
+        try {
+          await apply();
+        } catch (e) {
+          // 编辑者席位用完 / 套餐不够（计费 B7）：交给统一的升级处理（席位确认框确认后重试这次改角色）
+          if (!promptUpgrade(e, { retry: apply })) throw e;
+        }
       }}
     />
   );
@@ -347,11 +356,19 @@ function TransferOwnerDialog({ member, workspaceName, onClose }: { member: Membe
       confirmLabel={t("转让")}
       confirmDisabled={!transferConfirmed(typed, workspaceName)}
       errorPrefix={t("转让失败：")}
-      successMessage={t("已把所有者身份转让给 {name}", { name: member.name })}
       onConfirm={async () => {
-        await post(`/members/${encodeURIComponent(member.id)}/transfer-owner`, { confirmName: typed });
-        window.dispatchEvent(new Event(REFRESH_EVENT));
-        go({ name: "settings", tab: "models" });
+        const apply = async () => {
+          await post(`/members/${encodeURIComponent(member.id)}/transfer-owner`, { confirmName: typed });
+          toast.success(t("已把所有者身份转让给 {name}", { name: member.name }));
+          window.dispatchEvent(new Event(REFRESH_EVENT));
+          go({ name: "settings", tab: "models" });
+        };
+        try {
+          await apply();
+        } catch (e) {
+          // 转给成员 / 查看者要多一个编辑者席位（计费 B7）
+          if (!promptUpgrade(e, { retry: apply })) throw e;
+        }
       }}
     />
   );
@@ -384,11 +401,16 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
         return;
       }
       setSaving(true);
-      try {
+      const invite = async () => {
         const r = await post<{ inviteUrl: string }>("/members", { email: draft.email.trim(), role: draft.role });
         setLink(r.inviteUrl);
         await onAdded();
+      };
+      try {
+        await invite();
       } catch (e) {
+        // 编辑者席位用完 / 免费版成员满了（计费 B7）：交给统一的升级处理，加了席位后重试这次邀请
+        if (promptUpgrade(e, { retry: invite })) return;
         toast.error(t("邀请失败：{message}", { message: (e as Error).message }));
       } finally {
         setSaving(false);

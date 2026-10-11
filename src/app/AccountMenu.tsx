@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronsUpDown, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
+import { Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { patch, post, setWorkspace, workspaceId } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
@@ -24,6 +24,9 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SETTINGS_ENTRY, PLATFORM_SECTION } from "@/features/settings/nav";
+import { billingApi, type BillingStatus } from "@/features/billing/api";
+import { accountPlanLine } from "@/features/billing/billingCopy";
+import { onBillingChanged } from "@/features/billing/billingEvents";
 import { AccountDialog } from "./AccountDialog";
 import { requestLeave } from "./leaveGuard";
 import { ROLE_LABEL } from "./permissions";
@@ -67,6 +70,22 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
   useEffect(() => {
     if (/[?&]account=mail\b/.test(location.hash)) setOpen(true);
   }, []);
+  // 套餐状态那一行：菜单打开时查一次（GET /billing/status，所有角色）；套餐变了（升级对话框里改过）清掉重查
+  const [planStatus, setPlanStatus] = useState<BillingStatus | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    billingApi
+      .status()
+      .then((s) => live && setPlanStatus(s))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open, data.workspace.id]);
+  useEffect(() => onBillingChanged(() => setPlanStatus(null)), []);
+  useEffect(() => setPlanStatus(null), [data.workspace.id]);
+  const planLine = accountPlanLine(planStatus);
   const [ruleMailBusy, setRuleMailBusy] = useState(false);
   /** 自动规则的提醒同时发邮件（每天一封）：存在自己在这个工作空间的成员关系上 */
   const toggleRuleMail = async () => {
@@ -196,6 +215,13 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          {/* 工作空间名下一行套餐状态（计费 B7；设计 7.3）：所有者点了去「套餐与账单」，其他人去「用量」；不计费的工作空间不显示 */}
+          {planLine && (
+            <DropdownMenuItem data-account-plan onSelect={() => go({ name: "settings", tab: data.workspace.role === "owner" ? "billing" : "usage" })}>
+              <CreditCard />
+              <span className="min-w-0 flex-1 truncate">{planLine}</span>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           {/* 所有角色都能进：成员、查看者只看到能看的分区（模型连接、数据与存储） */}
           <DropdownMenuItem onSelect={() => go({ name: "settings", tab: "models" })}>

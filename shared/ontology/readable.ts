@@ -712,7 +712,9 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
     const ps = [...new Set(types.filter((x) => dataGroupOf(x) === g).flatMap(typePlatforms))];
     if (ps.length) sources.push(say(P(GROUP_SOURCE[g], { platforms: joinList(ps) })));
   }
-  if (sources.length) out.push(P(msg("{sources}，都是实时查询，不保存副本。"), { sources: sources.join(locale() === "en" ? "; " : "；") })); // i18n-ignore
+  // 英文里这半句在句首（「Ad data comes from …」），首字母大写（P1 营销人员通读）
+  const joined = sources.join(locale() === "en" ? "; " : "；"); // i18n-ignore
+  if (sources.length) out.push(P(msg("{sources}，都是实时查询，不保存副本。"), { sources: locale() === "en" ? joined.charAt(0).toUpperCase() + joined.slice(1) : joined }));
   const team = types.filter((x) => x.origin === "native").map((x) => x.title || x.name);
   if (team.length) out.push(P(msg("{types}由团队在 Kumi 里维护。"), { types: joinList(team) }));
   const metrics = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];

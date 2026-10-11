@@ -313,7 +313,9 @@ const actionCap: Cap<z.infer<typeof actionArgs>> = {
       if (route && "reviewers" in route)
         view.data = { ...view.data, ontologyAction: { ...oa, warnings: [...(oa.warnings ?? []), { message: msg("确认后会先交给「{names}」评审，通过后才执行"), params: { names: route.reviewers.map((r) => r.name).join("、") } }] } };
       const { confirmationRequired } = await import("./capabilities");
-      confirmationRequired({ label: tr(c, msg("{app} · 本体动作 · {action}"), { app: c.app.name, action: action!.title }), args: { name: a.name, ...args }, preview: view });
+      // 标题带上对象名（P1 营销人员通读：只写「改名」看不出改的是哪个营销活动）
+      const label = plan.object ? tr(c, msg("{app} · 本体动作 · {action}「{object}」"), { app: c.app.name, action: action!.title, object: plan.object.title }) : tr(c, msg("{app} · 本体动作 · {action}"), { app: c.app.name, action: action!.title });
+      confirmationRequired({ label, args: { name: a.name, ...args }, preview: view });
     }
     const via = `app:${c.app.ref}`;
     // 先请别人评审（P1 N4）：使用者确认后提交评审，通过后服务端以使用者的身份重新检查再执行
@@ -323,7 +325,10 @@ const actionCap: Cap<z.infer<typeof actionArgs>> = {
       return { ok: true, submitted: true, reviewId: review.id, reviewers: names, message: tr(c, msg("还没有执行：已提交「{names}」评审，通过后会自动执行"), { names: names.join("、") }) };
     }
     const out = await executeAction(user, o.rt, action!, plan, args, { actionId: `app_${randomUUID().replaceAll("-", "")}`, via, signal: c.signal });
-    const objectRef = plan.object ? { _oid: plan.object._oid, title: plan.object.title } : out.object && typeof out.object._oid === "string" ? { _oid: out.object._oid, title: String(out.object[actionType(o.rt, action!).def.titleProperty] ?? "") } : null;
+    // 标题取执行之后的（改名动作改的就是标题）；执行结果里没有对象时（集成动作写平台）才用计划时的
+    const titleProp = actionType(o.rt, action!).def.titleProperty;
+    const after = out.object && typeof out.object._oid === "string" && titleProp && out.object[titleProp] != null ? { _oid: out.object._oid, title: String(out.object[titleProp]) } : null;
+    const objectRef = after ?? (plan.object ? { _oid: plan.object._oid, title: plan.object.title } : null);
     if (out.unknown) {
       const p = out.integration?.platform ?? "";
       return { ok: false, unknown: true, object: objectRef, message: tr(c, msg("结果不明：没有收到 {platform} 的确认，不知道改没改成。请到 {console} 核对，不要重复操作"), { platform: platformName(p), console: CONSOLE[p] ?? platformName(p) }) };

@@ -120,7 +120,7 @@ const dict: Record<string, string> = {
   "动作「{name}」的预览字段「{field}」写成了「{value}」：引用参数要写 JSON Pointer，例如 /{value}": "アクション「{name}」のプレビュー項目「{field}」が「{value}」になっています。パラメーターを参照するには /{value} のように JSON Pointer で書いてください",
   "动作「{name}」的影响面「{label}」只能取参数或查数结果": "アクション「{name}」の影響範囲「{label}」には、パラメーターか照会結果のみ使えます",
   "动作「{name}」的可修改字段「{path}」不在参数里": "アクション「{name}」の修正可能な項目「{path}」はパラメーターにありません",
-  "audit::修改后执行": "修正して実行",
+  "audit::改了参数后允许执行": "内容を修正して承認",
   "有一个问题在等你回答：{name}": "回答待ちの質問があります：{name}",
   "audit::回答 Agent 的提问": "エージェントの質問に回答",
   "回答问题需要登录 Kumi": "質問に回答するには Kumi にログインしてください",
@@ -188,5 +188,9 @@ const dict: Record<string, string> = {
   "每个{from}{title}多个{to}": "各{from}は複数の{to}に「{title}」",
   "{from}和{to}多对多：{title}": "{from}と{to}は多対多：{title}",
   "每个{from}{title}一个{to}": "各{from}は 1 つの{to}に「{title}」",
+  "业务说明": "説明",
+  "已生效，发布成了 v{v}，Agent 马上能用": "反映済み（v{v} として公開）。エージェントがすぐに使えます",
+  "approval::修改": "修正",
+  "alias::撤销": "取り消す",
 };
 export default dict;

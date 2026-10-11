@@ -75,7 +75,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   query_objects: (a) => ontologyStep("query_objects", a),
   compute_metric: (a) => ontologyStep("compute_metric", a),
   // 使用缺口（P1 E1）：Agent 记下用户的纠正、问到本体里没有的概念（界面不出现「缺口」这个词）
-  report_ontology_gap: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.term) ? t("记下「{term}」，本体之后改进", { term: str(a.term) }) : t("记下本体要改进的地方") }),
+  report_ontology_gap: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.term) ? t("记下了「{term}」，之后用来改进本体", { term: str(a.term) }) : t("记下本体要改进的地方") }),
   // 上传文件导入（server/ontology/import-tools.ts）
   list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),
   preview_import: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("预览导入") }),
@@ -99,7 +99,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   update_build_progress: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.step === "number" ? t("记录进度：第 {step} 步", { step: a.step }) : t("记录构建进度") }),
   // 本体变更清单（计划 M2-5，server/ontology/change-tools.ts）
   save_ontology: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("保存本体变更（{n} 条）", { n: a.changes.length }) : t("保存本体变更") }),
-  propose_ontology_changes: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) ? t("提议本体变更（{n} 条）", { n: a.changes.length }) : t("提议本体变更") }),
+  // 不带条数：名字也用在「以后自动允许「…」」里，带着「（1 条）」读起来像只允许这一条（P1 营销人员通读）；条数在卡片的计数行里
+  propose_ontology_changes: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("提议本体变更") }),
   show_ontology_changes: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("整理本体变更清单") }),
   // 自动规则（P1 N7）
   create_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("建自动规则「{title}」", { title: a.title }) : t("建自动规则") }),

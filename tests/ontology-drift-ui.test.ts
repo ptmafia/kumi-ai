@@ -45,3 +45,23 @@ test("检查变化与分组规则面板：带名字的句子不经 t() 拼进模
     assert.ok(!/noteText\(/.test(src), `${f} 里直接 noteText 成纯文字（名字没标用户内容）`);
   }
 });
+
+test("「检查变化」之后概览「待处理」跟着刷新：检查结果写在草稿的构建元数据里、不改 draftHash，待处理不能只靠 draftHash 变化才重读（P1 走查：检查出缺的指标后，上面的「待处理」直到刷新页面才出现）", async () => {
+  const { readFileSync } = await import("node:fs");
+  const drift = readFileSync("src/features/ontology/DriftPanel.tsx", "utf8");
+  const changes = readFileSync("src/features/ontology/ChangesPanel.tsx", "utf8");
+  const { ONTOLOGY_PENDING_EVENT } = await import("../src/features/ontology/driftModel.ts");
+  assert.equal(typeof ONTOLOGY_PENDING_EVENT, "string");
+  const notifies = drift.match(/notifyPendingChanged\(\)/g)?.length ?? 0;
+  assert.ok(notifies >= 3, `DriftPanel 在检查、撤销别名、撤销自动应用之后都要通知（现在 ${notifies} 处）`);
+  assert.match(changes, /addEventListener\(ONTOLOGY_PENDING_EVENT/, "ChangesPanel 要听这个事件重读待处理");
+});
+
+test("概览「待处理」只有检查变化的发现时：不写变更的说明，不说「另有」（P1 营销人员通读：标题 1 项、框里却说「另有 1 项」，像总共 2 项）", async () => {
+  const { pendingFindingsLine } = await import("../src/features/ontology/driftModel.ts");
+  assert.equal(pendingFindingsLine(1, false), "1 项是检查变化的发现，到下方「检查变化」里处理");
+  assert.equal(pendingFindingsLine(2, true), "另有 2 项是检查变化的发现，见下方「检查变化」");
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync("src/features/ontology/ChangesPanel.tsx", "utf8");
+  assert.match(src, /description=\{view\.groups\.length > 0 \|\| view\.review \?/, "没有变更时不写变更的说明");
+});

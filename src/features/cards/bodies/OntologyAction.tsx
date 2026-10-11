@@ -3,6 +3,7 @@ import type { BodyProps } from "./props";
 import { locale, t } from "@/lib/i18n";
 import { reviewSentence } from "../../../../shared/ontology/action-readable.ts";
 import { PreviewPanel } from "../PreviewPanel";
+import { reviewPreview } from "./ontologyActionModel";
 
 const NOOP = () => undefined;
 
@@ -18,8 +19,8 @@ export function OntologyActionBody({ card }: BodyProps<"ontology_action">) {
         <ShieldCheck aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
         <span data-user-content>{reviewSentence(d.review.note, d.review.reviewers.map((r) => r.name), locale())}</span>
       </p>
-      <p className="m-0 text-caption break-words text-ink-3">{t("评审通过后会以发起人的身份自动执行，执行前再检查一次；评审人不能改参数，要改请退回并写明原因。")}</p>
-      <PreviewPanel preview={d.preview} args={d.args as Record<string, unknown>} editing={false} onArgs={NOOP} />
+      <p className="m-0 text-caption break-words text-ink-3">{t("通过后会用发起人的账号和授权自动执行，执行前再检查一次；评审人不能改数值，要改请退回并写明原因。")}</p>
+      <PreviewPanel preview={reviewPreview(d.preview)} args={d.args as Record<string, unknown>} editing={false} onArgs={NOOP} />
     </div>
   );
 }

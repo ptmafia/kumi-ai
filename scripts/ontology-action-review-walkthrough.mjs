@@ -236,7 +236,7 @@ try {
     await page.locator('[data-card="ontology_action"]').waitFor({ timeout: 20000 });
     if (await page.locator("[data-approval]").count()) errors.push("[02] 出了本人确认卡");
     const text = await page.locator('[data-card="ontology_action"]').innerText();
-    for (const want of ["预算调到 1 万以上时先请主管评审", "王主管", "发起人的身份", "20000"]) if (!text.replace(/[,，]/g, "").includes(want)) errors.push(`[02] 卡片里没有「${want}」`);
+    for (const want of ["预算调到 1 万以上时先请主管评审", "王主管", "发起人的账号和授权", "20000"]) if (!text.replace(/[,，]/g, "").includes(want)) errors.push(`[02] 卡片里没有「${want}」`);
     await page.waitForTimeout(1500);
     await allViewports(page, "02-会话-交给主管评审");
     reviewId = (await api(page, "GET", `/sessions/${sessionId}/reviews`)).body.reviews[0]?.id;

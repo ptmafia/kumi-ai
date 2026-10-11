@@ -2655,5 +2655,6 @@ const dict: Record<string, string> = {
   "只有 {pct} 的行有值。": "Only {pct} of rows have a value.",
   "「{file}」只有 {rows} 行，太少，先不单独建类型：可以并进已有类型当属性，或者先不放": "\"{file}\" has only {rows} rows — too few for its own type: add it to an existing type as properties, or leave it out for now",
   "……另有 {n} 个，用 describe_ontology 带 q 按关键词查": "… and {n} more — use describe_ontology with q to search by keyword",
+  "规则已暂停，这次没有检查": "The rule is paused — not checked this time",
 };
 export default dict;

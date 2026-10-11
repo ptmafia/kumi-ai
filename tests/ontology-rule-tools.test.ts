@@ -163,7 +163,7 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   assert.equal(runs.body.runs[0].count, 1);
   assert.deepEqual(runs.body.runs[0].objects, [{ oid: oid("C"), title: NAME.C }]);
 
-  // 停掉（抽屉开关 / 会话页头同一个接口）：到点不检查
+  // 停掉（抽屉开关 / 会话页头同一个接口）：到点不检查，运行记录写一条「已暂停」（计划 M.2 第 7 段）
   const p = await app.request(`/ontology/rules/${rule.id}`, "PATCH", { status: "paused" });
   assert.equal(p.status, 200, p.text);
   assert.equal(p.body.status, "paused");
@@ -172,7 +172,9 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   const before = await repo(OntoRuleRuns).count({ where: { workspaceId: ws, ruleId: rule.id } });
   const res2 = await R.checkDueRules({ workspaceId: ws, userId: "system", role: "owner", system: true }, coreId, clock);
   assert.equal(res2.checked, 0);
-  assert.equal(await repo(OntoRuleRuns).count({ where: { workspaceId: ws, ruleId: rule.id } }), before);
+  assert.equal(await repo(OntoRuleRuns).count({ where: { workspaceId: ws, ruleId: rule.id } }), before + 1);
+  const pausedRuns = await app.request(`/ontology/rules/${rule.id}/runs`, "GET");
+  assert.equal(pausedRuns.body.runs[0].status, "paused");
   void sessionId;
 });
 

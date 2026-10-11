@@ -645,6 +645,7 @@ type Failure = { kind: "rate_limited" | "definition" | "failure"; note: BuildNot
 
 const GENERIC_FAILURE = msg("检查出错：{error}");
 const CHECKS_USED = msg("今天的检查次数用完了，1 小时后再查");
+const PAUSED_SKIP = msg("规则已暂停，这次没有检查");
 const RATE_LIMITED = msg("平台限流了，这次跳过，下次照常检查");
 const REDIRECTED = msg("{n} 个收件人看不到这个本体，改发给了创建者");
 const NEW_VERSION = msg("从 v{v} 起用新口径");
@@ -772,6 +773,16 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
       r.status = "expired";
     }
   }
+  // 暂停的规则到点不检查，运行记录写一条「已暂停」，下一次排到下一个检查时间（计划 M.2 第 7 段：停了以后到点不检查，运行记录写「已暂停」）
+  for (const r of rules) {
+    if (r.status !== "paused" || r.nextCheckAt > now) continue;
+    const next = nextCheckAt(r.check, tz, now);
+    // 先挪下一次（条件更新）：并发的两次检查只有一次写记录
+    const moved = await repo(OntoRules).update({ id: r.id, status: "paused", nextCheckAt: r.nextCheckAt }, { nextCheckAt: next });
+    r.nextCheckAt = next;
+    if (!moved.affected) continue;
+    await writeRun(r, now, "paused", 0, { objects: [], count: 0, debounced: 0, recipients: {}, notes: [{ message: PAUSED_SKIP }] }).catch((e) => log.warn("自动规则暂停记录写入失败", { ruleId: r.id, err: e }));
+  }
   const due = rules.filter((r) => r.status === "active" && r.nextCheckAt <= now);
 
   // 2. 按查询 + 创建者归并，先全部算完（冻结命中集合）
@@ -825,7 +836,7 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
   // 4. 下一次醒来：最早的 nextCheckAt / 静默到期 / 到期
   rules = (await repo(OntoRules).find({ where: { workspaceId: ws, ontologyId } })).map(ruleRecordOf);
   if (!rules.length) return { checked: due.length, fired, nextAt: null };
-  const times = rules.flatMap((r) => [r.status === "active" ? r.nextCheckAt : null, r.status === "snoozed" ? r.snoozedUntil : null, r.status !== "expired" ? r.expiresAt : null]).filter((t): t is number => t !== null);
+  const times = rules.flatMap((r) => [r.status === "active" || r.status === "paused" ? r.nextCheckAt : null, r.status === "snoozed" ? r.snoozedUntil : null, r.status !== "expired" ? r.expiresAt : null]).filter((t): t is number => t !== null);
   const earliest = times.length ? Math.min(...times) : now + DAY_MS;
   return { checked: due.length, fired, nextAt: Math.max(now + 60_000, Math.min(earliest, now + DAY_MS)) };
 }

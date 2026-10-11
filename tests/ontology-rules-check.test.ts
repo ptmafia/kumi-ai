@@ -294,6 +294,35 @@ test("每个工作空间每天的检查次数用完：往后排 1 小时，运�
   await R.deleteRule(ctx, rule.id);
 });
 
+test("暂停期间到点不检查，运行记录写一条「已暂停」；下一次排到下一个检查时间；恢复后照常检查（计划 M.2 第 7 段）", async () => {
+  clock = T - H;
+  const rule = await R.createRule(ctx, coreId, { title: "暂停中", when: { segment: "big_budget", on: "enter" }, then: [{ notify: ["creator"] }] });
+  await pauseOthers([rule.id]);
+  await R.setRuleStatus(ctx, rule.id, "paused", { now: T - H });
+  const at = T + 20 * DAY;
+  const before = (await runsOf(rule.id)).length;
+  const r = await checkNow(at, [rule.id]);
+  assert.equal(r.checked, 0, "不检查");
+  const runs = await runsOf(rule.id);
+  assert.equal(runs.length, before + 1);
+  const run = runs.at(-1)!;
+  assert.equal(run.status, "paused");
+  assert.equal(run.hits, 0);
+  assert.equal(run.fired.notes[0].message, "规则已暂停，这次没有检查");
+  const row = (await repo(OntoRules).findOne({ where: { id: rule.id } }))!;
+  assert.equal(Number(row.nextCheckAt), at + DAY, "下一次是明天同一时间");
+  assert.ok(r.nextAt !== null && r.nextAt <= at + DAY, "到点会醒来写记录");
+  // 同一时间再跑一次（例如重启）：不重复写
+  await R.checkDueRules({ workspaceId: ws, userId: "system", role: "owner", system: true }, coreId, at);
+  assert.equal((await runsOf(rule.id)).length, before + 1);
+  // 恢复后照常检查
+  await R.setRuleStatus(ctx, rule.id, "active", { now: at + DAY });
+  const resumed = await checkNow(at + DAY, [rule.id]);
+  assert.equal(resumed.checked, 1);
+  assert.notEqual((await runsOf(rule.id)).at(-1)!.status, "paused");
+  await R.deleteRule(ctx, rule.id);
+});
+
 test("同一次检查不连锁：响应写回的对象不触发别的规则，下一次检查照常", async () => {
   clock = T - H;
   const b = await R.createRule(ctx, coreId, { title: "B", when: { segment: "big_budget", on: "enter" }, then: [{ notify: ["creator"] }] });

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronRight, Radio } from "lucide-react";
+import { ChevronRight, Database, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/StatusPill";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,7 @@ export function LoadFailed({ message, onRetry }: { message: string; onRetry: () 
 }
 
 /** 状态一行：发布状态 · 版本 · 数据怎么存（按实际内容：只实时查询 / 数据存在 Kumi / 两种都有，contentModel.dataModeOf；不知道时不写） */
-export function StatusLine({ v, dirty, empty, mode, extra, className }: { v: number; dirty: boolean; empty: boolean; mode?: { label: string; hint: string } | null; extra?: ReactNode; className?: string }) {
+export function StatusLine({ v, dirty, empty, mode, extra, className }: { v: number; dirty: boolean; empty: boolean; mode?: { key: string | null; label: string; hint: string } | null; extra?: ReactNode; className?: string }) {
   const s = statusOf({ v, dirty, empty });
   return (
     <div data-ontology-status={s.key} className={cn("flex flex-wrap items-center gap-1.5", className)}>
@@ -31,9 +31,11 @@ export function StatusLine({ v, dirty, empty, mode, extra, className }: { v: num
         </StatusPill>
       )}
       {mode?.label && (
-        <StatusPill tone="info" icon={Radio} title={mode.hint} data-ontology-data-mode>
-          {mode.label}
-        </StatusPill>
+        <span className="inline-flex" data-ontology-data-mode={mode.key}>
+          <StatusPill tone="info" icon={mode.key === "stored" ? Database : Radio} title={mode.hint}>
+            {mode.label}
+          </StatusPill>
+        </span>
       )}
       {extra}
     </div>

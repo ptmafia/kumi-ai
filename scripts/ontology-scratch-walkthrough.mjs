@@ -612,6 +612,38 @@ try {
     if (r.v !== 3) errors.push(`[W6] 应发布 v3：${r.v}`);
   });
 
+  await step("W6b 共享核心概览按本体内容写：数据存在 Kumi、数据来自上传的文件、没有 DTC 的平台和说法；新建 Agent 能改名（走查 8）", null, async () => {
+    await page.goto(base + "/#/ontology/core");
+    await page.reload();
+    const hero = page.locator("[data-ontology-hero]");
+    await hero.waitFor({ timeout: 15000 });
+    const mode = await page.locator("[data-ontology-data-mode]").first().innerText().catch(() => "");
+    if (mode !== "数据存在 Kumi") errors.push(`[W6b] 数据状态应是「数据存在 Kumi」：${mode}`);
+    const access = page.locator("[data-ontology-data-access]");
+    await access.waitFor({ timeout: 15000 });
+    const at = await access.innerText();
+    if (!/这套本体的数据来自你上传的文件/.test(at)) errors.push(`[W6b] 数据接入没写数据来自上传的文件：${at.slice(0, 200)}`);
+    if (/Meta|Google Ads|Shopify|GA4/.test(at)) errors.push(`[W6b] 从零搭建的本体不该列 Meta 等平台：${at.slice(0, 200)}`);
+    if (!(await access.locator("[data-ontology-upload-any]").count())) errors.push("[W6b] 数据接入没有上传入口");
+    const all = await page.locator("[data-ontology-overview]").innerText();
+    for (const w of ["广告活动", "ROAS", "双 11", "和平台对账", "指标算法"]) if (all.includes(w)) errors.push(`[W6b] 概览里出现了 DTC 文案「${w}」`);
+    await allViewports("W14a-核心概览-从零搭建", async () => access.scrollIntoViewIfNeeded());
+    const bind = page.locator("[data-ontology-next-bind]");
+    if (await bind.count()) {
+      await bind.click();
+      const dlg = page.locator("[data-ontology-bind-dialog]");
+      await dlg.waitFor({ timeout: 10000 });
+      const name = dlg.locator("[data-ontology-bind-name]");
+      await dlg.locator("[data-ontology-bind-new] [role=checkbox]").waitFor({ timeout: 10000 });
+      if (!(await name.count())) await dlg.locator("[data-ontology-bind-new] [role=checkbox]").click();
+      await name.waitFor({ timeout: 10000 });
+      if (!(await name.inputValue())) errors.push("[W6b] 新建 Agent 的名称没有默认值");
+      await name.fill("达人投放助手");
+      await allViewports("W14b-绑定到Agent-改名");
+      await page.keyboard.press("Escape");
+    } else errors.push("[W6b] 已发布、还没有 Agent 时主按钮应是「绑定到 Agent」");
+  });
+
   let askSid = "";
   await step("W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」，卡片带来源", { clicks: 3, decisions: 0 }, async () => {
     const core = await ok("GET", "/ontology/core");

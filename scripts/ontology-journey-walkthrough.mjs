@@ -826,9 +826,12 @@ try {
     await dlg.waitFor({ timeout: 10000 });
     await dlg.getByText("投放分析", { exact: true }).waitFor({ timeout: 10000 });
     if (await dlg.getByText("本体构建助手", { exact: true }).count()) errors.push("[J11] 内置构建助手不该出现在绑定列表里");
-    if (!/营销数据助手/.test(await dlg.locator("[data-ontology-bind-new]").innerText())) errors.push("[J11] 新建一项没写默认名称");
     await dlg.getByText("投放分析", { exact: true }).click();
-    await dlg.locator("[data-ontology-bind-new]").click();
+    await dlg.locator("[data-ontology-bind-new] [role=checkbox]").click();
+    // 勾上新建后能改名字，默认「营销数据助手」（走查 8）
+    const nameBox = dlg.locator("[data-ontology-bind-name]");
+    await nameBox.waitFor({ timeout: 10000 });
+    if ((await nameBox.inputValue()) !== "营销数据助手") errors.push(`[J11] 新建的默认名称应是营销数据助手：${await nameBox.inputValue()}`);
     await allViewports("J11a-绑定到Agent-选择框");
     if (!/绑定到 2 个 Agent/.test(await dlg.locator("[data-ontology-bind-confirm]").innerText())) errors.push("[J11] 确认按钮没写绑定到 2 个 Agent");
     await dlg.locator("[data-ontology-bind-confirm]").click();
@@ -957,10 +960,13 @@ try {
     await page.goto(base + "/#/ontology/core?tab=objects&type=influencer");
     await page.getByRole("button", { name: "上传文件导入" }).first().click();
     await page.locator("[data-ontology-import-input]").setInputFiles(KOLS);
-    await page.locator("[data-ontology-import-consent]").waitFor({ timeout: 15000 });
-    if (!(await page.locator("[data-ontology-import-submit]").isDisabled())) errors.push("[S2] 没勾同意时导入按钮应不可用");
-    await allViewports("S04-上传达人-同意书");
-    await page.locator("[data-ontology-import-consent-check]").click();
+    // 管理里已经同意过这一列：导入时不再问，只写明已同意过（ca7155a1）；还没同意的列才要勾同意书
+    await page.locator("[data-ontology-import-consent], [data-ontology-import-consent-covered]").first().waitFor({ timeout: 15000 });
+    if (await page.locator("[data-ontology-import-consent]").count()) {
+      if (!(await page.locator("[data-ontology-import-submit]").isDisabled())) errors.push("[S2] 没勾同意时导入按钮应不可用");
+      await allViewports("S04-上传达人-同意书");
+      await page.locator("[data-ontology-import-consent-check]").click();
+    } else await allViewports("S04-上传达人-已同意过");
     await page.locator("[data-ontology-import-submit]").click();
     await page.locator('[data-ontology-import-result="done"]').waitFor({ timeout: 20000 });
     await page.getByRole("button", { name: "完成" }).click();

@@ -404,9 +404,14 @@ try {
       if (st !== "missing_integration") errors.push(`[T2] ${p} 应是没有集成，实际 ${st}`);
       if (!(await platformRow(p).locator('[data-ontology-next="build_integration"]').count())) errors.push(`[T2] ${p} 没有「用集成构建助手接入」`);
     }
-    if (!(await templateDialog.locator("[data-ontology-template-start]").isDisabled())) errors.push("[T2] 一个平台都没接时「用这个模板起步」应不可用");
+    // 一个平台都没接：主按钮不是灰着的「用这个模板起步」，而是能点的「交给构建助手帮我接数据」，焦点落在它上面（走查 8）
+    const connectFirst = templateDialog.locator("[data-ontology-template-connect-first]");
+    if (!(await connectFirst.isVisible().catch(() => false)) || (await connectFirst.isDisabled())) errors.push("[T2] 一个平台都没接时主按钮应是能点的「交给构建助手帮我接数据」");
+    if (await templateDialog.locator("[data-ontology-template-start]").count()) errors.push("[T2] 一个平台都没接时不该再显示灰着的「用这个模板起步」");
+    await page.waitForTimeout(300);
+    if (!(await connectFirst.evaluate((el) => el === document.activeElement).catch(() => false))) errors.push("[T2] 打开对话框时焦点应落在主按钮上");
     const summary = await templateDialog.locator("[data-ontology-template-summary]").innerText();
-    if (!/先接入至少一个平台才能起步/.test(summary)) errors.push(`[T2] 没写为什么不能起步：${summary}`);
+    if (!/还没有接入平台/.test(summary)) errors.push(`[T2] 没写为什么不能直接起步：${summary}`);
     await allViewports("T02-模板对话框-都没接");
     await platformRow("meta").locator('[data-ontology-next="build_integration"]').click();
     const box = page.locator("textarea[data-composer]");

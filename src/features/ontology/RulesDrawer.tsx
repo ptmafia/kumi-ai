@@ -15,7 +15,7 @@ import { t } from "@/lib/i18n";
 import type { RuleListItem, RuleRunView, RulesOverview } from "../../../shared/ontology/rules";
 import { deleteRule, loadRuleRuns, loadRules, openRuleEditor, patchRule, ruleCommand, type RulePatch } from "./api";
 import { LoadFailed, ManageRow } from "./parts";
-import { groupRules, monthText, ruleStatus, rulesRowStatus, runActionText, runLine } from "./rulesModel";
+import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine } from "./rulesModel";
 
 const SNOOZE_DAYS = 7;
 
@@ -41,7 +41,7 @@ export function RulesDrawer({ ontologyRef, ontologyName, focus, onClose, onChang
   }, [ontologyRef]);
   const groups = data ? groupRules(data.rules) : [];
   return (
-    <Drawer open onClose={onClose} eyebrow={ontologyName} title={t("自动规则")} description={t("条件满足时提醒你或负责人。要新建或改条件，在对话里跟绑定的 Agent 说一句。")} width={560}>
+    <Drawer open onClose={onClose} eyebrow={ontologyName} title={t(RULES_TITLE)} description={t("条件满足时提醒你或负责人。要新建或改条件，在对话里跟绑定的 Agent 说一句。")} width={560}>
       <div data-rules-drawer className="flex flex-col gap-5">
         {error && <LoadFailed message={error} onRetry={() => (setError(""), void load())} />}
         {!data && !error && <Skeleton className="h-24 w-full" />}
@@ -268,7 +268,7 @@ export function RulesRow({ ontologyRef, ontologyName, focus, onFocusDone }: { on
     <>
       {status && (
         <ManageRow
-          title={t("自动规则")}
+          title={t(RULES_TITLE)}
           status={status.text}
           tone={status.warn ? "warn" : "neutral"}
           data-ontology-rules

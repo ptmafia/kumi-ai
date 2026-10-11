@@ -8,6 +8,9 @@ import { msg } from "../../../shared/i18n";
 import type { BuildNote } from "../../../shared/ontology/build/profile";
 import { rulesRowSummary, type RuleListItem, type RuleRunView } from "../../../shared/ontology/rules";
 
+/** 抽屉与概览「管理」一行的标题：一组规则（英文复数），和单条的「自动规则」分开 */
+export const RULES_TITLE = msg("rules-title::自动规则");
+
 export const RULE_GROUPS = ["mine", "forMe", "others"] as const;
 const GROUP_TITLE = { mine: () => t("rules::我建的"), forMe: () => t("rules::提醒我的"), others: () => t("rules::其他人的") };
 

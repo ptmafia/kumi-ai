@@ -2628,5 +2628,11 @@ const dict: Record<string, string> = {
   "自动分析 1 次": "1 analysis",
   "自动执行 1 次": "1 automatic run",
   "{runs}（约 ${cost}）": "{runs} (about ${cost})",
+  // N9a-2：还不能发布 → 交给构建助手处理；规则抽屉标题（复数）
+  "还有 {n} 条": "{n} more",
+  "{name}还不能发布，发布检查列出了这些问题。帮我逐条处理，要我定的用选择题问我，处理完告诉我能不能发布：": "{name} can't be published yet. The publish check listed these problems. Help me fix them one by one, ask me with multiple-choice questions where I need to decide, and tell me whether it can be published when done:",
+  "场景「{name}」": "The scenario \"{name}\"",
+  "交给构建助手处理": "Hand off to the builder",
+  "rules-title::自动规则": "Automated rules",
 };
 export default dict;

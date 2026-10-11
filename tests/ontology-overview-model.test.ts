@@ -2,7 +2,7 @@
 // 按状态给出唯一的主按钮（检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），其余是次要按钮。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askableQuestions, connectPrefill, gapItems, heroPlan, readinessLine } from "../src/features/ontology/overviewModel.ts";
+import { askableQuestions, connectPrefill, fixPrefill, gapItems, heroPlan, readinessLine } from "../src/features/ontology/overviewModel.ts";
 import type { DataAccessItem } from "../src/features/ontology/templateModel.ts";
 
 const item = (o: Partial<DataAccessItem>): DataAccessItem => ({ key: "platform:shopify", kind: "platform", platform: "shopify", label: "Shopify", status: "missing_integration", next: null, questions: [], later: [], ...o });
@@ -63,4 +63,15 @@ test("现在能不能用：一句话写版本、在用的 Agent、基准问题�
 test("有 Agent 提出、还没通过的修改拦着发布：主按钮先去处理「待处理」，不让人点进发布再被拦", () => {
   assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 0, blocking: 14 }), { primary: "review", secondary: [] });
   assert.deepEqual(heroPlan({ status: "dirty", canEdit: true, canPublish: true, gaps: 0, agents: 0, blocking: 0 }), { primary: "publish", secondary: ["assistant"] });
+});
+
+test("「还不能发布」交给构建助手处理：预填写清是哪套本体、问题清单（去重，最多 12 条，其余写还有几条）", () => {
+  const text = fixPrefill("共享核心", ["还没有「达人」这类数据", "还没有「达人」这类数据", "指标「单次互动成本」没写时区"]);
+  assert.match(text, /^共享核心还不能发布/);
+  assert.match(text, /1\. 还没有「达人」这类数据\n2\. 指标「单次互动成本」没写时区/);
+  assert.doesNotMatch(text, /3\./);
+  const many = fixPrefill("共享核心", Array.from({ length: 15 }, (_, i) => `问题 ${i + 1}`));
+  assert.match(many, /12\. 问题 12/);
+  assert.doesNotMatch(many, /13\. /);
+  assert.match(many, /还有 3 条/);
 });

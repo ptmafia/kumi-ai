@@ -4,7 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { groupRules, monthText, ruleStatus, rulesRowStatus, runLine } from "../src/features/ontology/rulesModel.ts";
+import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runLine } from "../src/features/ontology/rulesModel.ts";
+import { translate } from "../shared/i18n/index.ts";
 import { agentOn, backtestLine, currentLine, fireLine, recipientsOf, setAgent, setRecipients, sourcesLine } from "../src/features/cards/bodies/ontologyRuleModel.ts";
 import { OntologyRuleView } from "../src/features/cards/bodies/OntologyRule.tsx";
 import { ruleNoticeActions } from "../src/app/notifications.ts";
@@ -118,4 +119,11 @@ test("通知上的按钮：提醒有「看看」「静默 7 天」「不再提�
   const s = { id: "s", agentId: "a", name: "n", archived: false, activeRun: null, createdAt: 0, updatedAt: 0, kind: "automation" } as never;
   assert.equal(sessionBadges(s).automation, true);
   assert.equal("automation" in sessionBadges({ ...(s as object), kind: "conversation" } as never), false);
+});
+
+test("抽屉与「管理」一行的标题是一组规则：英文用复数 Automated rules，日文「自動ルール」，不和单条的「自动规则」共用一个键", () => {
+  assert.equal(translate("en", RULES_TITLE), "Automated rules");
+  assert.equal(translate("ja", RULES_TITLE), "自動ルール");
+  assert.equal(translate("zh", RULES_TITLE), "自动规则");
+  assert.notEqual(RULES_TITLE, "自动规则");
 });

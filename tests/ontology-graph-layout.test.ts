@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import type { OntologyDef } from "../shared/ontology/types.ts";
 import { edgeLabelBox, fitView, overlaps, zoomAt } from "../src/features/ontology/graphLayout.ts";
 import {
+  placeLabels,
+  ROW_MAX,
+  WRAP_W,
   BIG_MAP_TYPES,
   CROSS_FOLD,
   fitPack,
@@ -37,7 +40,10 @@ const center = (n: { x: number; w: number }) => n.x + n.w / 2;
 /** 节点之间、节点与关系标签之间都不重叠；节点在自己的块里 */
 function assertClean(l: MapLayout, what: string) {
   for (let i = 0; i < l.nodes.length; i++) for (let j = i + 1; j < l.nodes.length; j++) assert.ok(!overlaps(l.nodes[i], l.nodes[j]), `${what}：${l.nodes[i].id} 与 ${l.nodes[j].id} 重叠`);
-  for (const e of l.edges.filter((x) => x.label)) for (const n of l.nodes) assert.ok(!overlaps(e.labelBox!, n), `${what}：关系「${e.label}」(${e.id}) 的标签压住了 ${n.id}`);
+  // 短句：放得下才画（放不下的不画，线还在）；画了的不压卡片、不互相压
+  const labeled = l.edges.filter((x) => x.labelBox);
+  for (const e of labeled) for (const n of l.nodes) assert.ok(!overlaps(e.labelBox!, n), `${what}：关系「${e.label}」(${e.id}) 的标签压住了 ${n.id}`);
+  for (let i = 0; i < labeled.length; i++) for (let j = i + 1; j < labeled.length; j++) assert.ok(!overlaps(labeled[i].labelBox!, labeled[j].labelBox!), `${what}：「${labeled[i].id}」与「${labeled[j].id}」的标签重叠`);
   for (const b of l.blocks) for (const c of l.blocks) if (b !== c) assert.ok(!overlaps(b, c), `${what}：块 ${b.id} 与 ${c.id} 重叠`);
   for (const n of l.nodes) {
     const b = l.blocks.find((x) => x.id === n.block)!;
@@ -315,4 +321,31 @@ test("数据视图：对象自己的时间范围（开始、结束日期）；�
   const keys = keyMetricsFor(dtc, null, "marketing_initiative", (n) => n !== "roas").map((m) => m.name);
   assert.deepEqual(keys, ["spend", "platform_conversion_value", "platform_roas"]);
   assert.deepEqual(keyMetricsFor(dtc, null, "shop", () => true), []);
+});
+
+test("大图：一层太宽时折行（每行最多 ROW_MAX 个）；短句贴着自己的线，不横着推开，放不下的不画", () => {
+  const d = of(largeDef());
+  const v = visibleMap(d, { cross: false });
+  const l = packBlocks(mapBlocks(v.nodes, v.edges, { ask: true }), 1000);
+  for (const b of l.blocks.filter((x) => x.kind === "graph")) {
+    const rows = new Map<number, number>();
+    for (const n of l.nodes.filter((x) => x.block === b.id)) rows.set(n.y, (rows.get(n.y) ?? 0) + 1);
+    for (const [y, k] of rows) assert.ok(k <= ROW_MAX, `块 ${b.id} 在 y=${y} 一行排了 ${k} 个`);
+    assert.ok(b.w <= WRAP_W + 60, `块 ${b.id} 折行后还有 ${b.w} 宽`);
+  }
+  const m = of(mediumDef());
+  for (const b of mapBlocks(m.nodes, m.edges).filter((x) => x.kind === "graph")) assert.ok(b.w <= WRAP_W + 60, `中型块 ${b.id} 有 ${b.w} 宽`);
+  // 短句的中心在自己的线上（第一段曲线上某一点）：横坐标落在线的起止之间
+  for (const e of l.edges.filter((x) => x.labelBox)) {
+    const n = e.path.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    const [x0, x1] = /^M\s*\S+\s+\S+\s*C/.test(e.path) ? [n[0], n[6]] : [n[0], n[2]];
+    assert.ok(e.labelX >= Math.min(x0, x1) - 0.5 && e.labelX <= Math.max(x0, x1) + 0.5, `${e.id} 的短句离开了自己的线`);
+  }
+  const shown = l.edges.filter((x) => x.labelBox).length;
+  const all = l.edges.filter((x) => x.shown).length;
+  assert.ok(shown >= all * 0.6, `大部分短句画得下：${shown} / ${all}`);
+  // 同一处挤着几条「有多个」：只对显示的那几条再放一次，全都放得下
+  const one = l.edges.filter((x) => x.kind === "link" && x.from === l.edges.find((y) => y.kind === "link")!.from);
+  const again = placeLabels(one, l.nodes);
+  assert.equal(again.filter((x) => x.labelBox).length, one.filter((x) => x.shown).length, "聚焦时只放显示的那几条：都画得下");
 });

@@ -21,7 +21,7 @@ import { scopedName } from "../../../shared/ontology/names.ts";
 import type { DataStatus } from "./dataStatus";
 import { PERSPECTIVE_LABEL } from "./model";
 import { dataGroupOf, linkEnds, linkSentence, linkShort, metricFormula, metricTypes, say, typePlatforms, typeSentence, type DataGroup } from "./readable";
-import { clipText, textWidth } from "./graphLayout";
+import { clipText, overlaps, textWidth } from "./graphLayout";
 import { endName } from "./objectsModel";
 
 /** 类型数到这么多就是「大图」：打开时先看连通块概览，选中类型时只画它两跳以内的 */
@@ -305,6 +305,13 @@ export const EDGE_LABEL_SIZE = 12;
 const EDGE_LABEL_MAX = 128;
 const EDGE_LABEL_H = 18;
 const ARC_H = 44;
+/**
+ * 一层最多排几个，多了折行。先按 ROW_MAX 排；一块还比 WRAP_W 宽（1280 宽的页面缩到 0.75 时画布约 960，即图上 1280）
+ * 就按每行 5、4、3 个再排，取第一个不超宽的（都超就用最后一个）——小图不受影响。
+ */
+export const ROW_MAX = 6;
+export const WRAP_W = 1280;
+const ROW_TRIES = [ROW_MAX, 5, 4, 3];
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const r1 = (n: number) => Math.round(n * 2) / 2;
@@ -323,7 +330,7 @@ type LNode = { id: string; w: number; h: number; dummy: boolean; layer: number; 
 type Chain = { edge: MapEdge; pts: string[]; reversed: boolean; same: boolean };
 
 /** 一个连通块的分层布局（相对坐标，左上角 0,0） */
-function layoutComponent(ids: string[], edges: MapEdge[], size: (id: string) => { w: number; h: number }): { nodes: Map<string, LNode>; chains: Chain[] } {
+function layoutComponent(ids: string[], edges: MapEdge[], size: (id: string) => { w: number; h: number }, rowMax = ROW_MAX): { nodes: Map<string, LNode>; chains: Chain[] } {
   // 1. 有方向的边（多对多不参与分层）；按名字 DFS，指回栈里的边断开（反过来算）
   const directed = edges.filter((e) => !e.twoWay);
   const out = new Map<string, MapEdge[]>(ids.map((id) => [id, []]));
@@ -367,6 +374,23 @@ function layoutComponent(ids: string[], edges: MapEdge[], size: (id: string) => 
   for (const id of [...topo].reverse()) if (!ins.get(id)!.length && outs.get(id)!.length) rank.set(id, Math.min(...outs.get(id)!.map((v) => rank.get(v)!)) - 1);
   const min = Math.min(...ids.map((id) => rank.get(id)!));
   for (const id of ids) rank.set(id, rank.get(id)! - min);
+  // 2b. 太宽的层折成几行（大图里一层十几个类型时，一行排开要横着拖很远）：每行最多 rowMax 个（见 ROW_TRIES），
+  // 有往下连的放在最后一行（离它连到的那层近），其余按名字；后面的层整体往下挪
+  const byRank = new Map<number, string[]>();
+  for (const id of ids) byRank.set(rank.get(id)!, [...(byRank.get(rank.get(id)!) ?? []), id]);
+  let shift = 0;
+  for (const r of [...byRank.keys()].sort((a, b) => a - b)) {
+    const list = byRank.get(r)!;
+    const rows = Math.ceil(list.length / rowMax);
+    if (rows <= 1) {
+      for (const id of list) rank.set(id, r + shift);
+      continue;
+    }
+    const per = Math.ceil(list.length / rows);
+    const deeper = (id: string) => (outs.get(id)!.length ? 1 : 0);
+    [...list].sort((a, b) => deeper(a) - deeper(b) || byName(a, b)).forEach((id, i) => rank.set(id, r + shift + Math.floor(i / per)));
+    shift += rows - 1;
+  }
   // 3. 虚拟节点：跨层的线在中间每层占一个位置
   const nodes = new Map<string, LNode>();
   for (const id of ids) nodes.set(id, { id, ...size(id), dummy: false, layer: rank.get(id)!, x: 0, y: 0 });
@@ -554,21 +578,54 @@ function routeChains(nodes: Map<string, LNode>, chains: Chain[]): (PlacedMapEdge
   });
 }
 
-/** 同一道层间空隙里的短句：按横坐标排开，互相不压 */
-function spreadLabels(edges: (PlacedMapEdge & { gap: number })[]) {
-  const byGap = new Map<number, (PlacedMapEdge & { gap: number })[]>();
-  for (const e of edges) if (e.shown) byGap.set(e.gap, [...(byGap.get(e.gap) ?? []), e]);
-  for (const list of byGap.values()) {
-    list.sort((a, b) => a.labelX - b.labelX || byName(a.id, b.id));
-    let right = -Infinity;
-    for (const e of list) {
-      const w = labelBoxW(e.shown!);
-      const x = Math.max(e.labelX - w / 2, right + 6);
-      e.labelX = r1(x + w / 2);
-      e.labelBox = { x: r1(x), y: r1(e.labelY - EDGE_LABEL_H / 2), w, h: EDGE_LABEL_H };
-      right = x + w;
+/** 一条线第一段（M 之后的 L 或 C）上 t 处的点：短句贴着自己的线放 */
+function pointOnFirst(path: string, t: number): [number, number] | null {
+  const n = path.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  if (n.length < 4) return null;
+  const cubic = /^M\s*\S+\s+\S+\s*C/.test(path);
+  if (!cubic) return [n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t];
+  if (n.length < 8) return null;
+  const u = 1 - t;
+  const b = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+  return [b[0] * n[0] + b[1] * n[2] + b[2] * n[4] + b[3] * n[6], b[0] * n[1] + b[1] * n[3] + b[2] * n[5] + b[3] * n[7]];
+}
+
+/** 短句沿自己的线试的位置：正中，再往两头挪 */
+const LABEL_TS = [0.5, 0.36, 0.64, 0.24, 0.76];
+const LABEL_MARGIN = 4;
+
+/**
+ * 关系短句的位置（布局时对全部短句做一次；大图只显示聚焦的那几条时界面对显示的那几条再做一次）：
+ * 每条短句只沿自己的线挪（正中 → 两头），不和已经放下的短句、卡片相压；哪儿都放不下就不画这条短句
+ * （线还在，指向线看全句；侧栏「关系」里也有）——不再把短句横着推离自己的线，挤成「有多个 = 有多个」。
+ * 先放短的线（离得近的两张卡片之间空间小），顺序固定。返回新的边（不改传进来的）。
+ */
+export function placeLabels<E extends PlacedMapEdge>(edges: E[], obstacles: Box[]): E[] {
+  const placed: Box[] = [];
+  const hit = (b: Box) => placed.some((p) => overlaps(b, p)) || obstacles.some((o) => overlaps(b, o));
+  const pad = (b: Box): Box => ({ x: b.x - LABEL_MARGIN, y: b.y - LABEL_MARGIN / 2, w: b.w + LABEL_MARGIN * 2, h: b.h + LABEL_MARGIN });
+  const order = edges
+    .map((e, i) => ({ e, i }))
+    .filter(({ e }) => e.shown)
+    .sort((a, b) => a.e.labelX - b.e.labelX || byName(a.e.id, b.e.id));
+  const out = edges.map((e) => {
+    if (!e.shown) return e;
+    const { labelBox: _b, ...rest } = e;
+    return rest as E;
+  });
+  for (const { e, i } of order) {
+    const w = labelBoxW(e.shown!);
+    for (const t of LABEL_TS) {
+      const p = pointOnFirst(e.path, t);
+      if (!p) continue;
+      const box = { x: r1(p[0] - w / 2), y: r1(p[1] - EDGE_LABEL_H / 2), w, h: EDGE_LABEL_H };
+      if (hit(pad(box))) continue;
+      placed.push(box);
+      out[i] = { ...out[i], labelX: r1(p[0]), labelY: r1(p[1]), labelBox: box };
+      break;
     }
   }
+  return out;
 }
 
 /** 路径里的坐标整体平移（只有绝对坐标的 M / L / C，数字成对是 x y） */
@@ -618,13 +675,18 @@ export function mapBlocks(nodesIn: MapNode[], edgesIn: MapEdge[], opts: { ask?: 
   const blocks: MapBlock[] = graphs.map((ids) => {
     const set = new Set(ids);
     const own = edges.filter((e) => set.has(e.from));
-    const { nodes: ln, chains } = layoutComponent(ids, own, size);
+    let res = layoutComponent(ids, own, size);
+    for (const k of ROW_TRIES.slice(1)) {
+      const xs = [...res.nodes.values()].filter((n) => !n.dummy);
+      if (Math.max(...xs.map((n) => n.x + n.w)) - Math.min(...xs.map((n) => n.x)) <= WRAP_W) break;
+      res = layoutComponent(ids, own, size, k);
+    }
+    const { nodes: ln, chains } = res;
     const placed = ids.map((id) => {
       const l = ln.get(id)!;
       return { ...byId.get(id)!, x: l.x, y: l.y, w: l.w, h: l.h, layer: l.layer, block: "" } as PlacedMapNode;
     });
-    const routed = routeChains(ln, chains);
-    spreadLabels(routed);
+    const routed = placeLabels(routeChains(ln, chains), placed);
     // 外框：节点 + 短句底框 + 同层弧
     const xs = [...placed.flatMap((n) => [n.x, n.x + n.w]), ...routed.flatMap((e) => (e.labelBox ? [e.labelBox.x, e.labelBox.x + e.labelBox.w] : []))];
     const ys = [...placed.flatMap((n) => [n.y, n.y + n.h]), ...routed.flatMap((e) => (e.labelBox ? [e.labelBox.y, e.labelBox.y + e.labelBox.h] : []))];

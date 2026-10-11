@@ -5,7 +5,7 @@ import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Tone } from "@/components/StatusPill";
 import { clipText, MIN_ZOOM, textWidth, zoomAt } from "./graphLayout";
-import { capsuleStatus, statusLine, CROSS_FOLD, EDGE_LABEL_SIZE, fitPack, isBigMap, mapBlocks, mapFocus, neighborhood, ORPHAN_HEAD, visibleMap, type MapData, type MapHit, type MapLayout, type MapMetric, type MapNode, type PlacedMapNode } from "./mapModel";
+import { capsuleStatus, statusLine, CROSS_FOLD, EDGE_LABEL_SIZE, fitPack, isBigMap, mapBlocks, mapFocus, neighborhood, ORPHAN_HEAD, placeLabels, visibleMap, type MapData, type MapHit, type MapLayout, type MapMetric, type MapNode, type PlacedMapNode } from "./mapModel";
 import { MapSearch } from "./MapSearch";
 import { MapSidebar } from "./MapSidebar";
 import { DATA_GROUP_LABEL, DATA_GROUPS, type DataGroup } from "./readable";
@@ -426,6 +426,12 @@ export function BusinessMap({
   const visibleNodes = near && !showAll ? layout.nodes.filter((n) => near.has(n.id)) : layout.nodes;
   const dense = layout.edges.filter((e) => e.kind === "link").length > DENSE_LABELS;
   const visibleEdges = near && !showAll ? layout.edges.filter((e) => !hidden(e.from) && !hidden(e.to)) : layout.edges;
+  // 关系短句：线多（大图）时只写聚焦的那几条——只对这几条重新沿各自的线摆一次（布局时是按全部短句摆的，会给不显示的让位）
+  const labelEdges = dense
+    ? focus
+      ? placeLabels(visibleEdges.filter((e) => e.kind === "link" && focus.edges.has(e.id)), visibleNodes).filter((e) => e.labelBox)
+      : []
+    : visibleEdges.filter((e) => e.kind === "link" && e.labelBox);
   return (
     <div className="flex flex-col gap-2">
       {toolbar}
@@ -513,9 +519,7 @@ export function BusinessMap({
                 </path>
               ),
             )}
-            {visibleEdges
-              .filter((e) => e.kind === "link" && e.labelBox && (!dense || !!focus?.edges.has(e.id)))
-              .map((e) => (
+            {labelEdges.map((e) => (
                 <g
                   key={e.id}
                   data-graph-hit

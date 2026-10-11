@@ -13,7 +13,7 @@ import type { Context } from "../store";
 import { canPublishOf, ontologyData } from "./defs.ts";
 import { ontologyLinks } from "./build/links.ts";
 
-/** 工作空间里能发布这个本体的成员（核心要能管理，场景要能编辑） */
+/** 工作空间里能发布这个本体的成员（公共本体要能管理，场景要能编辑） */
 export async function ontologyPublishers(ctx: Pick<Context, "workspaceId">, ontologyId: string): Promise<string[]> {
   const members = await repo(Memberships).find({ where: { workspaceId: ctx.workspaceId }, select: { userId: true, role: true } });
   const out: string[] = [];

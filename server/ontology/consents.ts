@@ -3,8 +3,8 @@
 //   scope 是 ConsentScope（哪个本体、哪个类型、哪些属性；上传导入还有文件、列、行数），text 是当时给所有者看的同意书快照。
 // - 覆盖：没撤回的同意里，(本体, 类型, 属性) 出现过就算覆盖。覆盖的个人信息属性：发布不再拒绝（classify / validate 的 piiConsented），
 //   导入时不用再问（新的导入仍会写一条同意，带上这次的文件与行数）。
-// - 撤回（设计 §6.4「撤回同意 → 删除同意范围内的数据」）：这些属性不再被任何同意覆盖时，立即从这个类型的全部实例里清掉
-//   （值、槽位、版本记录里只写「已清除」）；属性是主键的一部分时，实例整条彻底删除（连带关系与版本记录）。其余业务数据保留。
+// - 撤回（设计 §6.4「撤回同意 → 删除同意范围内的数据」）：这些属性不再被任何同意覆盖时，立即从这个类型的全部对象里清掉
+//   （值、槽位、版本记录里只写「已清除」）；属性是主键的一部分时，对象整条彻底删除（连带关系与版本记录）。其余业务数据保留。
 //   清掉之后 Agent 与界面都拿不到原值；再导入要重新同意。
 import { In, IsNull } from "typeorm";
 import { ApiError, audit, fail, id as newId, now, type Context } from "../store";
@@ -86,8 +86,8 @@ async function publishedDef(ontologyId: string): Promise<OntologyDef | null> {
 export type RevokeResult = { consent: ConsentRecord; cleared: { type: string; properties: string[]; objects: number; deleted: number } | null };
 
 /**
- * 撤回同意（所有者）：标记 revokedAt；这条同意里的属性不再被别的同意覆盖时，从这个类型的全部实例里清掉它们的值
- * （属性是主键的一部分 → 整条彻底删除）。返回清了多少个实例。
+ * 撤回同意（所有者）：标记 revokedAt；这条同意里的属性不再被别的同意覆盖时，从这个类型的全部对象里清掉它们的值
+ * （属性是主键的一部分 → 整条彻底删除）。返回清了多少个对象。
  */
 export async function revokeConsent(ctx: Context, consentId: string): Promise<RevokeResult> {
   assertConsentOwner(ctx);
@@ -110,7 +110,7 @@ export async function revokeConsent(ctx: Context, consentId: string): Promise<Re
   return { consent, cleared };
 }
 
-/** 从一个类型的全部实例里清掉这些属性（主键里有它 → 整条彻底删除）；按 500 条一批 */
+/** 从一个类型的全部对象里清掉这些属性（主键里有它 → 整条彻底删除）；按 500 条一批 */
 async function clearProperties(ctx: Context, ty: ObjectTypeDef | null, type: string, props: string[]): Promise<{ objects: number; deleted: number }> {
   const ws = ctx.workspaceId;
   const inKey = !!ty && ty.primaryKey.some((k) => props.includes(k));

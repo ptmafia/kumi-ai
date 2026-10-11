@@ -43,7 +43,7 @@ test("状态：空的、草稿、有未发布的修改、已发布", () => {
   assert.deepEqual(statusOf({ v: 3, dirty: true, empty: false }), { key: "dirty", label: "有未发布的修改", tone: "warn" });
   assert.deepEqual(statusOf({ v: 3, dirty: false, empty: false }), { key: "published", label: "已发布", tone: "ok" });
   assert.ok(isEmptyDef(emptyDef()));
-  assert.ok(!isEmptyDef({ ...emptyDef(), uses: ["campaign"] }), "只引用了核心类型的场景不算空");
+  assert.ok(!isEmptyDef({ ...emptyDef(), uses: ["campaign"] }), "只引用了公共类型的场景不算空");
   const def = coreDef();
   assert.equal(detailStatus(detail(def, null, 0)).key, "draft");
   assert.equal(detailStatus(detail(def, def, 2)).key, "published");
@@ -52,11 +52,11 @@ test("状态：空的、草稿、有未发布的修改、已发布", () => {
   assert.equal(summaryStatus(summary({ v: 0, uses: 2 })).key, "draft");
 });
 
-test("发布按钮：空的、没有修改、没有权限时写明原因；核心只有所有者能发布", () => {
+test("发布按钮：空的、没有修改、没有权限时写明原因；公共本体只有所有者能发布", () => {
   const def = coreDef();
   assert.equal(publishBlockedReason(detail(emptyDef(), null, 0)), "草稿还是空的");
   assert.equal(publishBlockedReason(detail(def, def, 1)), "没有未发布的修改");
-  assert.equal(publishBlockedReason(detail(def, null, 0, { canPublish: false })), "共享核心由工作空间所有者发布");
+  assert.equal(publishBlockedReason(detail(def, null, 0, { canPublish: false })), "公共本体由工作空间所有者发布");
   assert.equal(publishBlockedReason(detail(def, null, 0)), null);
 });
 
@@ -66,7 +66,7 @@ test("场景列表：按名称 / 标识搜索，「只看我负责的」", () =>
   assert.deepEqual(filterScenarios(list, { q: "", mine: true, userId: "u1" }).map((s) => s.id), ["o1"]);
   assert.deepEqual(filterScenarios(list, { q: "ads_opt", mine: false, userId: "u1" }).map((s) => s.id), ["o2"]);
   assert.deepEqual(filterScenarios(list, { q: "投放", mine: true, userId: "u1" }), []);
-  assert.deepEqual(scenarioCounts(summary({ uses: 4, types: 1, metrics: 2, actions: 0, agents: 3 })), ["引用 4 个核心类型", "1 个对象类型", "2 个指标", "0 个动作", "3 个 Agent 在用"]);
+  assert.deepEqual(scenarioCounts(summary({ uses: 4, types: 1, metrics: 2, actions: 0, agents: 3 })), ["引用 4 个公共类型", "1 个对象类型", "2 个指标", "0 个动作", "3 个 Agent 在用"]);
 });
 
 test("场景标识：英文名给建议，中文名留空；不合法时说明怎么改", () => {
@@ -75,7 +75,7 @@ test("场景标识：英文名给建议，中文名留空；不合法时说明�
   assert.equal(suggestSlug("2026 Promo"), "promo");
   assert.equal(suggestSlug("a".repeat(40)).length, 24);
   assert.equal(slugProblem(""), "请填写标识");
-  assert.equal(slugProblem("core"), "「core」留给共享核心，请换一个");
+  assert.equal(slugProblem("core"), "「core」留给公共本体，请换一个");
   assert.match(slugProblem("Big-Promo")!, /小写字母开头/);
   assert.equal(slugProblem("big_promo"), null);
 });
@@ -123,7 +123,7 @@ test("差异分组：按页签分组，条目用标题（属性写「类型 · �
   const label = (sec: string) => firstGroups.find((g) => g.section === sec)!.items.map((i) => i.label);
   assert.deepEqual(label("links"), ["每日花费 属于 → 广告活动", "营销活动 包含 → 广告活动"], "关系写两端");
   assert.ok(label("metrics").includes("度量：花费"), "度量和指标分得开");
-  assert.deepEqual(label("constraints"), ["结束日期不能早于开始日期", "日本市场的金额单位是 JPY，不要换算"], "约束写给人看的那句话");
+  assert.deepEqual(label("constraints"), ["结束日期不能早于开始日期", "日本市场的金额单位是 JPY，不要换算"], "验证规则写给人看的那句话");
   assert.ok(label("other").includes("本体的说明"));
   const all = firstGroups.map((g) => g.section);
   assert.deepEqual(all, ["types", "links", "metrics", "constraints", "actions", "other"]);
@@ -156,10 +156,10 @@ test("回滚确认：有未发布的修改时写明会被替换", () => {
 
 test("导入：导出的文件与直接的定义都认；不是 JSON、形状不对时说明", () => {
   const def = coreDef();
-  const exported = parseImport(JSON.stringify({ format: "kumi.ontology/1", name: "共享核心", layer: "core", definition: def }));
+  const exported = parseImport(JSON.stringify({ format: "kumi.ontology/1", name: "公共本体", layer: "core", definition: def }));
   assert.ok(exported.ok);
   assert.equal(exported.ok && exported.def.types.length, 3);
-  assert.equal(exported.ok && exported.name, "共享核心");
+  assert.equal(exported.ok && exported.name, "公共本体");
   const raw = parseImport(JSON.stringify(def));
   assert.ok(raw.ok);
   const bad = parseImport("{nope");
@@ -174,7 +174,7 @@ test("导入：导出的文件与直接的定义都认；不是 JSON、形状不
 test("对象类型：来源写法、相关指标与动作、场景页的两组", () => {
   const def = coreDef();
   assert.equal(typeOrigin(def.types[0]), "实时 · 来自 meta-ads");
-  assert.equal(typeOrigin(def.types[2]), "人工维护");
+  assert.equal(typeOrigin(def.types[2]), "团队维护");
   const rel = relatedOf(def, "ad_spend_daily");
   assert.deepEqual(rel.metrics.map((m) => m.name).sort(), ["platform_roas", "spend_total"]);
   assert.deepEqual(relatedOf(def, "marketing_initiative").actions.map((a) => a.name), ["create_initiative"]);
@@ -210,14 +210,14 @@ test("发布检查缺集成：问题清单前先用一句话说缺哪几个集�
   );
 });
 
-test("变更列表里负责人、分群、引用的核心类型写业务名，不露 store 这类标识（走查 11 G6）", () => {
+test("变更列表里负责人、分群、引用的公共类型写业务名，不露 store 这类标识（走查 11 G6）", () => {
   const core: OntologyDef = { ...emptyDef(), types: [{ name: "store", title: "门店", kind: "entity", origin: "native", storage: "stored", primaryKey: ["store_name"], properties: [{ name: "store_name", title: "门店名", type: "text" }] }] } as never;
   const withOwner: OntologyDef = { ...core, types: [{ ...core.types[0], owner: { kind: "fixed", users: ["u1"] } }] } as never;
   const labels = groupChanges(diffDefs(core, withOwner), withOwner, core).flatMap((g) => g.items.map((i) => i.label));
   assert.ok(labels.length > 0);
   assert.ok(labels.every((l) => !/\bstore\b/.test(l)), labels.join(" / "));
   assert.ok(labels.some((l) => l.includes("门店")), labels.join(" / "));
-  // 场景里引用的核心类型：从核心里找标题
+  // 场景里引用的公共类型：从公共本体里找标题
   const scene: OntologyDef = { ...emptyDef(), uses: ["store"] } as never;
   const sceneLabels = groupChanges(diffDefs(null, scene), scene, null, core).flatMap((g) => g.items.map((i) => i.label));
   assert.ok(sceneLabels.every((l) => !/\bstore\b/.test(l)), sceneLabels.join(" / "));

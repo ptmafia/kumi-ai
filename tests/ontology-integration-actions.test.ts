@@ -68,7 +68,7 @@ const coreId = await publishDtcCore(ctx, (def) => {
   Object.assign(meta.map, { account_id: "/account_id", daily_budget: { path: "/daily_budget", scale: 0.01 } });
   google.input.query = "SELECT customer.id, campaign.id, campaign.name, campaign.status, campaign_budget.id, campaign_budget.amount_micros FROM campaign";
   Object.assign(google.map, { account_id: "/customer/id", daily_budget: { path: "/campaignBudget/amountMicros", scale: 1e-6 }, budget_id: "/campaignBudget/id" });
-  // 映射包的三个动作：两个平台的绑定合在一起
+  // 数据包的三个动作：两个平台的绑定合在一起
   const tx = txOf("zh");
   const m = adActions(tx, "meta");
   const g = adActions(tx, "google_ads");

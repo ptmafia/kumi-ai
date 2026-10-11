@@ -123,7 +123,7 @@ test("试跑报错：卡上的原因写显示名（不露标识名），并标�
   const c = await R.checkRuleDraft(ctx, coreId, { when: { type: "campaign", where: WHERE(3) }, then: [{ notify: ["creator"] }] });
   // 绕过建规则的检查，直接让试跑按「每日花费」逐个算：指标不能按它分组
   const draft = { title: "x", when: { type: "ad_spend_daily", where: WHERE(3) }, then: [{ notify: ["creator"] }] } as any;
-  const base = { op: "create" as const, ontologyId: coreId, ontologyName: "共享核心", draft, createdBy: me, level: c.level, tz: c.tz, rt: c.rt, locale: "zh" as const, agentName: () => undefined, sessionId: "s_x" };
+  const base = { op: "create" as const, ontologyId: coreId, ontologyName: "公共本体", draft, createdBy: me, level: c.level, tz: c.tz, rt: c.rt, locale: "zh" as const, agentName: () => undefined, sessionId: "s_x" };
   const view: any = await rulePreview(ctx, base);
   const d = view.data;
   assert.ok(d.blocked, "不能开始运行");

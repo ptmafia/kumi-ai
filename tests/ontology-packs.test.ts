@@ -1,4 +1,4 @@
-// 平台映射包与平台识别（计划 M2-2）：四个包（Meta 广告、Google Ads、Shopify、GA4）的片段在三种语言下都能过 validateDef 与 lint
+// 平台数据包与平台识别（计划 M2-2）：四个包（Meta 广告、Google Ads、Shopify、GA4）的片段在三种语言下都能过 validateDef 与 lint
 // （0 error、没有缺业务说明），只引用标准读动作；录制样本按映射取值后的类型与数值和手算一致（含空页、最后一页、(not set)）；
 // 平台识别不看集成名；缺集成 / 缺动作 / 草稿 / 没连接 / 缺设置给结构化的下一步；两个广告包合并后 campaign 只有一个类型、两个来源。
 import test from "node:test";
@@ -68,7 +68,7 @@ for (const p of PLATFORMS)
       const lint = lintDef(d);
       assert.deepEqual(lint.filter((i) => i.severity === "error"), [], `${p}/${locale} lint error`);
       assert.deepEqual(lint.filter((i) => i.code === "lint_no_description"), [], `${p}/${locale} 缺业务说明`);
-      // 每个属性也有说明（lint 只查类型、关系、指标、约束）
+      // 每个属性也有说明（lint 只查类型、关系、指标、验证规则）
       for (const t of d.types) for (const pr of t.properties) assert.ok(pr.description?.trim(), `${p}/${locale} ${t.name}.${pr.name} 没有说明`);
       if (locale === "en") for (const s of texts(d)) assert.doesNotMatch(s, CJK, `${p}/en 没翻译：${s}`);
       if (locale === "ja") {
@@ -335,7 +335,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "customer", "landing_page_daily", "order", "session_daily", "shop"]);
 });
 
-test("合并进已有核心：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {
+test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {
   const core = mergeDefs(emptyDef(), frag("meta"));
   const camp = core.types.find((t) => t.name === "campaign")!;
   camp.title = "我们的广告活动";

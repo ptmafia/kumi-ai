@@ -67,7 +67,7 @@ test("本体读工具：describe_ontology local（直接复用）；其余三个
   h.tc.ontology = { core: null, scenarios: [], types: new Map(), links: new Map(), measures: new Map(), metrics: new Map(), actions: new Map() } as never;
   const tools = compileOntologyTools(h.tc, kit as never);
   try {
-    // 读工具之外还有免确认的 report_ontology_gap（P1 E1，记使用缺口，不是读工具）
+    // 读工具之外还有免确认的 report_ontology_gap（P1 E1，记改进建议，不是读工具）
     assert.deepEqual(tools.map((t) => t.name), [...ONTOLOGY_READ_TOOLS, "report_ontology_gap"]);
     assert.deepEqual(Object.fromEntries(ONTOLOGY_READ_TOOLS.map((n) => [n, h.tc.readOnly!.get(n)])), { describe_ontology: "local", resolve_entity: "remote", query_objects: "remote", compute_metric: "remote" });
     for (const n of ONTOLOGY_READ_TOOLS) {

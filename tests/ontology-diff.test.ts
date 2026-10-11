@@ -1,5 +1,5 @@
 /**
- * 定义差异（计划 M1-1）：applyChanges(a, diffDefs(a, b)) 等于 b；change id 稳定；服务端字段不进差异；场景变更拆出核心部分。
+ * 定义差异（计划 M1-1）：applyChanges(a, diffDefs(a, b)) 等于 b；change id 稳定；服务端字段不进差异；场景变更拆出公共本体部分。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ test("从空到完整：全是 add，应用后深等（追加时连顺序都一�
   roundTrip(emptyDef(), scenarioDef());
 });
 
-test("各类改动的往返：类型外壳、属性、来源、同义词、说明、关系、约束、度量、指标、动作、分组、身份规则、uses、extends", () => {
+test("各类改动的往返：类型外壳、属性、来源、同义词、说明、关系、验证规则、度量、指标、动作、分组、身份规则、uses、extends", () => {
   const a = coreDef();
   const b = mut(a, (d) => {
     d.description = "DTC 营销（含日本）";
@@ -165,7 +165,7 @@ test("设置变更：applySettingChanges；定义上的 applyChanges 忽略设�
   assert.deepEqual(applyChanges(coreDef(), cs), coreDef());
 });
 
-test("splitCoreChanges：场景变更集里改核心定义的拆出来", () => {
+test("splitCoreChanges：场景变更集里改公共本体定义的拆出来", () => {
   const c = coreDef();
   const cs = [
     normalizeChange({ op: "add", kind: "property", type: "campaign", name: "objective", value: prop("objective", "text") }),

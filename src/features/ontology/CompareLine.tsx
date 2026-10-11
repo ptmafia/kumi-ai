@@ -1,6 +1,6 @@
 /**
- * 改前改后（P1 E2，设计 §12.2）：评审卡（本体变更清单的口径 / 动作分组）、发布对话框里的一行
- * 「改前改后：3 道变好 · 0 道退步 · 没有硬伤」。有硬伤或退步时用危险色；点这一行展开逐题列表（题目 + 结论 + 一句原因）。
+ * 变更前后（P1 E2，设计 §12.2）：评审卡（本体变更清单的口径 / 动作分组）、发布对话框里的一行
+ * 「前后对比：3 道变好 · 0 道退步 · 没有严重退步」。有严重退步或退步时用危险色；点这一行展开逐题列表（题目 + 结论 + 一句原因）。
  * 后台自动比较，用户什么都不用做；这里不加按钮。
  */
 import { useEffect, useState } from "react";
@@ -15,7 +15,7 @@ const OUTCOME: Record<CompareView["cases"][number]["outcome"], { label: () => st
   better: { label: () => t("变好"), tone: "ok" },
   worse: { label: () => t("退步"), tone: "warn" },
   same: { label: () => t("持平"), tone: "neutral" },
-  hard: { label: () => t("硬伤"), tone: "err" },
+  hard: { label: () => t("严重退步"), tone: "err" },
   skipped: { label: () => t("没比较"), tone: "neutral" },
 };
 

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { searchMap, type MapData, type MapHit } from "./mapModel";
 
 /**
- * 业务地图的搜索框（画布左上的工具栏里）：输入就列出命中的类型和指标（最多 8 条），↑ ↓ 选、Enter 定位、Esc 收起；
+ * 关系图的搜索框（画布左上的工具栏里）：输入就列出命中的类型和指标（最多 8 条），↑ ↓ 选、Enter 定位、Esc 收起；
  * 点一条或回车后清空输入，交给地图居中并高亮（命中指标时选中它所在的类型，侧栏滚到这个指标）。
  */
 export function MapSearch({ data, onPick, className }: { data: Pick<MapData, "nodes" | "metrics">; onPick: (hit: MapHit) => void; className?: string }) {

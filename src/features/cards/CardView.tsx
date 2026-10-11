@@ -237,7 +237,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
 
 /**
  * 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤；本体指标的出处点开只读的指标抽屉看口径（抽屉里「查看步骤」再滚到步骤）。本体指标的出处按界面语言写口径「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，
- * 悬停看口径一句话；标了我方口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时下面另起一行提示。
+ * 悬停看口径一句话；标了自有口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时下面另起一行提示。
  */
 function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void }) {
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");

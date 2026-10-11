@@ -69,7 +69,7 @@ test("状态、本月计数、运行记录一行", () => {
 
 const preview: RulePreviewData = {
   op: "create",
-  ontology: { id: "o1", name: "共享核心" },
+  ontology: { id: "o1", name: "公共本体" },
   title: "ROAS 连续走低",
   sentence: { message: "rule::每天 {time} 检查：{when}，{then}。", params: { time: "09:00", when: { message: "rule::当出现{cond}的{type}时", params: { cond: "ROAS（平台口径）连续 3 天低于 1.5", type: { message: "{text}\u0001lower", params: { text: "广告活动" } } } }, then: { message: "rule::通知{who}", params: { who: { message: "rule::我" } } } } },
   knobs: [{ key: "where:0", label: { message: "{text}", params: { text: "ROAS（平台口径）" } }, value: 1.5, kind: "number" }],

@@ -1,4 +1,4 @@
-// Meta 广告映射包（设计 §2.5；计划 M2-2）：广告账户、广告活动、每日广告花费（insights level=campaign、time_increment=1）。
+// Meta 广告数据包（设计 §2.5；计划 M2-2）：广告账户、广告活动、每日广告花费（insights level=campaign、time_increment=1）。
 // 官方文档：Marketing API Insights https://developers.facebook.com/docs/marketing-api/insights ，
 // 币种与最小单位 https://developers.facebook.com/docs/marketing-api/currencies ，变更日志 https://developers.facebook.com/docs/graph-api/changelog
 import { msg } from "../../../shared/i18n/index.ts";
@@ -123,9 +123,9 @@ export const metaPack: PlatformPack = {
   ],
   backfill: { days: 28, reason: msg("平台自报的转化按归因窗口回补，最近 28 天的转化数和转化价值还会变。") },
   pitfalls: [
-    { id: "conversion_types", text: msg("purchase、omni_purchase、offsite_conversion.fb_pixel_purchase 是同一批购买的不同统计口径，不能相加；映射包只取一种（默认 omni_purchase，在本体设置「Meta 购买转化的统计口径」里改）。") },
-    { id: "view_windows", text: msg("自 2026-01-12 起 7d_view、28d_view 归因窗口不再返回数据（不报错、只是空），映射包不请求它们，按每个广告组自己的归因设置取数。") },
-    { id: "budget_minor_units", text: msg("活动的 daily_budget 是最小货币单位（分），映射包乘 0.01；日元、韩元等没有小数的币种不除，按本体设置「Meta 广告账户币种」判断。") },
+    { id: "conversion_types", text: msg("purchase、omni_purchase、offsite_conversion.fb_pixel_purchase 是同一批购买的不同统计口径，不能相加；数据包只取一种（默认 omni_purchase，在本体设置「Meta 购买转化的统计口径」里改）。") },
+    { id: "view_windows", text: msg("自 2026-01-12 起 7d_view、28d_view 归因窗口不再返回数据（不报错、只是空），数据包不请求它们，按每个广告组自己的归因设置取数。") },
+    { id: "budget_minor_units", text: msg("活动的 daily_budget 是最小货币单位（分），数据包乘 0.01；日元、韩元等没有小数的币种不除，按本体设置「Meta 广告账户币种」判断。") },
     { id: "history", text: msg("多数细分最多回看 13 个月，更早的数据查不到。") },
   ],
   decisions: ["meta_conversion_action", "attribution_window"],

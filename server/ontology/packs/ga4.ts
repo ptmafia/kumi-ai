@@ -1,4 +1,4 @@
-// GA4 映射包（设计 §2.5；计划 M2-2）：每日访问（日期 × 来源 / 媒介 × 活动名称）、每日落地页访问（日期 × 落地页）。
+// GA4 数据包（设计 §2.5；计划 M2-2）：每日访问（日期 × 来源 / 媒介 × 活动名称）、每日落地页访问（日期 × 落地页）。
 // 官方文档：runReport https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport ，
 // 维度与指标 https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema
 import { msg } from "../../../shared/i18n/index.ts";

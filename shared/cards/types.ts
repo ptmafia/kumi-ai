@@ -208,7 +208,7 @@ export type CardSourceMetric = {
   /** 结果里有多个币种（按币种分行，没有跨币种合计） */
   currencies?: string[];
 };
-/** 卡片的一个出处。platformReported：卡片上标了我方口径指标名的数字，引用的却是平台自报的字段（不是 compute_metric）——底部加「平台口径」 */
+/** 卡片的一个出处。platformReported：卡片上标了自有口径指标名的数字，引用的却是平台自报的字段（不是 compute_metric）——底部加「平台口径」 */
 export type CardSourceInfo = { stepId: string; label: string; metric?: CardSourceMetric; platformReported?: true };
 
 export type CardVerification = {
@@ -277,7 +277,7 @@ export type OntologyActionPreviewData = {
   linksAdded: { oid: string; title: string }[];
   linksRemoved: { oid: string; title: string }[];
   /**
-   * 提醒：author = 违反的 warn 约束（本体作者写的说明，界面原样插值显示）；
+   * 提醒：author = 违反的 warn 验证规则（本体作者写的说明，界面原样插值显示）；
    * 其余是 Kumi 自己的提醒（10 分钟内结果不明、上次被拒……）：message 是源文案、params 插值，前端按界面语言翻译
    */
   warnings: OntologyActionWarning[];

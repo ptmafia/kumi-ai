@@ -1,4 +1,4 @@
-// 真实模型走查 10 阻断 2（R10-2）：只绑场景时，场景引用的核心类型上的核心指标也看得到；可答性检查与运行时同一套范围。
+// 真实模型走查 10 阻断 2（R10-2）：只绑场景时，场景引用的公共类型上的公共指标也看得到；可答性检查与运行时同一套范围。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { coreMetricsInScope, missingUsesFor } from "../shared/ontology/scope.ts";
@@ -8,7 +8,7 @@ import type { OntologyDef } from "../shared/ontology/types.ts";
 
 const scenario = (uses: string[], metrics: OntologyDef["metrics"] = []): OntologyDef => ({ types: [], links: [], constraints: [], guidance: [], measures: [], metrics, actions: [], uses });
 
-test("度量全落在 uses 引用的核心类型上的核心指标看得到；没引用的看不到；显式复用的照样看得到", () => {
+test("度量全落在 uses 引用的公共类型上的公共指标看得到；没引用的看不到；显式复用的照样看得到", () => {
   const core = coreDef();
   assert.deepEqual([...coreMetricsInScope(scenario(["ad_spend_daily"]), core)].sort(), ["platform_roas", "spend_total"]);
   assert.deepEqual([...coreMetricsInScope(scenario(["campaign"]), core)], []);
@@ -23,7 +23,7 @@ test("derived 指标按引用的指标展开", () => {
   assert.ok(!coreMetricsInScope(scenario([]), core).has("roas_x2"));
 });
 
-test("可答性：场景没引用指标用到的核心类型时答不了，原因写要先引用哪个类型；引用了就能答", () => {
+test("可答性：场景没引用指标用到的公共类型时答不了，原因写要先引用哪个类型；引用了就能答", () => {
   const core = coreDef();
   const cases = [{ id: "q1", input: "上周花了多少", ontologyRefs: { types: [], metrics: ["spend_total"] } }];
   const scope = (def: OntologyDef) => ({ layer: "scenario" as const, slug: "promo", core });
@@ -36,7 +36,7 @@ test("可答性：场景没引用指标用到的核心类型时答不了，原�
   assert.equal(answerability(on, scope(on), cases, {}).cases[0].status, "answerable");
 });
 
-test("概览一句话：场景引用的核心类型和场景自己的类型同名时只写一次", async () => {
+test("概览一句话：场景引用的公共类型和场景自己的类型同名时只写一次", async () => {
   const { ontologySummary } = await import("../src/features/ontology/readable.ts");
   const core = coreDef();
   const sc = scenario(["campaign"]);
@@ -46,7 +46,7 @@ test("概览一句话：场景引用的核心类型和场景自己的类型同�
   assert.equal(first.params.types, "广告活动");
 });
 
-test("同名、同标题、主键和属性大半相同的类型认得出是核心的那一份", async () => {
+test("同名、同标题、主键和属性大半相同的类型认得出是公共本体的那一份", async () => {
   const { coreTwinOf } = await import("../shared/ontology/scope.ts");
   const core = coreDef();
   assert.equal(coreTwinOf(core, { name: "promo.campaign", title: "x", primaryKey: ["a"], properties: [] })?.name, "campaign");
@@ -56,7 +56,7 @@ test("同名、同标题、主键和属性大半相同的类型认得出是核�
   assert.equal(coreTwinOf(core, { name: "promo.budget", title: "预算", primaryKey: ["key"], properties: [{ name: "key", title: "k", type: "text" }, { name: "amount", title: "a", type: "number" }] }), null);
 });
 
-test("分群条件里能写的核心指标和运行时同一套范围：场景引用了度量所在的核心类型，没写 reuse 也能用（合并 P1 分群）", async () => {
+test("分群条件里能写的公共指标和运行时同一套范围：场景引用了度量所在的公共类型，没写 reuse 也能用（合并 P1 分群）", async () => {
   const { validateDef } = await import("../shared/ontology/validate.ts");
   const { lintExpr } = await import("../shared/ontology/expr.ts");
   const core = coreDef();

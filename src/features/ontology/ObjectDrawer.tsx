@@ -29,8 +29,8 @@ import { ProblemNote } from "./ProblemNote";
 import type { ObjectRow, ObjectViolation, OntologyDetail, Person, RelatedGroup } from "./types";
 
 /**
- * 实例抽屉（设计 §5.1 第 7 条，计划 M1-10）：属性（个人信息已打码）、出处（人工维护：谁、什么时候、第几版；实时：来源、外部 ID、取到的时间）、
- * 关系（按关系分组，点了打开那个实例；人工关系能添加、解除）、版本历史、违反。人工维护的能编辑（带版本号）和删除（先确认）。
+ * 对象抽屉（设计 §5.1 第 7 条，计划 M1-10）：属性（个人信息已打码）、出处（团队维护：谁、什么时候、第几版；实时：来源、外部 ID、取到的时间）、
+ * 关系（按关系分组，点了打开那个对象；手动关联能添加、解除）、版本历史、违反。团队维护的能编辑（带版本号）和删除（先确认）。
  */
 export function ObjectDrawer({
   detail,
@@ -52,7 +52,7 @@ export function ObjectDrawer({
   people: Person[];
   bt: BrowseType;
   oid: string;
-  /** 表格里已经有的这一行（实时数据只能从表格里拿；人工维护的总是重新读一次） */
+  /** 表格里已经有的这一行（实时数据只能从表格里拿；团队维护的总是重新读一次） */
   row: ObjectRow | null;
   fetchedAt?: number;
   canWrite: boolean;
@@ -164,11 +164,11 @@ export function ObjectDrawer({
         onClose={onClose}
         width={560}
         eyebrow={<span data-user-content>{bt.title}</span>}
-        title={row ? <span data-user-content>{title || "—"}</span> : problem ? t("打不开这个实例") : t("正在加载…")}
+        title={row ? <span data-user-content>{title || "—"}</span> : problem ? t("打不开这个对象") : t("正在加载…")}
         description={
           row
             ? isNative
-              ? t("人工维护 · v{version} · {user} 更新于 {time}", {
+              ? t("团队维护 · v{version} · {user} 更新于 {time}", {
                   version: row._version ?? 1,
                   user: nameOf(row._updatedBy ?? "") || t("系统"),
                   time: formatFullTime(row._updatedAt ?? 0),
@@ -356,7 +356,7 @@ export function ObjectDrawer({
               <section className="flex flex-col gap-2">
                 <h3 className="m-0 text-ui font-semibold text-ink">{t("违反")}</h3>
                 {violations === null ? null : !violations.length ? (
-                  <p className="m-0 text-ui text-ink-3">{t("没有违反约束。")}</p>
+                  <p className="m-0 text-ui text-ink-3">{t("没有违反验证规则。")}</p>
                 ) : (
                   <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                     {violations.map((v) => (
@@ -470,7 +470,7 @@ export function ObjectDrawer({
         open={!!unlinking}
         onClose={() => setUnlinking(null)}
         title={t("解除和「{name}」的关联？", { name: unlinking?.title ?? "" })}
-        description={t("只解除这条关系，两边的实例都还在。")}
+        description={t("只解除这条关系，两边的对象都还在。")}
         confirmLabel={t("解除关联")}
         errorPrefix={t("解除失败：")}
         onConfirm={async () => {
@@ -555,7 +555,7 @@ function OwnerRow({ bt, row, people, me, canEdit, peerTitle, onChanged }: { bt: 
 }
 
 /**
- * 也叫（P1 E1）：对象的别名（使用缺口自动加的、或以后人加的）。没有别名时整行不出现；能编辑那个本体的人点 × 删掉
+ * 同义词（P1 E1）：对象的别名（改进建议自动加的、或以后人加的）。没有别名时整行不出现；能编辑那个本体的人点 × 删掉
  * （自动加的删掉后 30 天内不再自动加）。
  */
 function AliasRow({ oid }: { oid: string }) {
@@ -571,7 +571,7 @@ function AliasRow({ oid }: { oid: string }) {
   const remove = async (a: AliasView) => {
     try {
       await removeAlias(a.id);
-      toast.success(t("已从「也叫」里删掉「{alias}」", { alias: a.alias }));
+      toast.success(t("已从「同义词」里删掉「{alias}」", { alias: a.alias }));
       load();
     } catch (e) {
       toast.error(t("没能删掉：{error}", { error: (e as Error).message }));
@@ -579,7 +579,7 @@ function AliasRow({ oid }: { oid: string }) {
   };
   return (
     <div className="contents" data-ontology-object-aliases>
-      <dt className="text-ink-3">{t("也叫")}</dt>
+      <dt className="text-ink-3">{t("同义词")}</dt>
       <dd className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 text-ink">
         {aliases.map((a) => (
           <span key={a.id} className="inline-flex items-center gap-0.5 rounded-md bg-surface-2 px-1.5 py-0.5">
@@ -587,7 +587,7 @@ function AliasRow({ oid }: { oid: string }) {
               {a.alias}
             </span>
             {a.canRemove && (
-              <button type="button" className="rounded-xs p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉别名「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
+              <button type="button" className="rounded-xs p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉同义词「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
                 <X aria-hidden className="size-3.5" />
               </button>
             )}

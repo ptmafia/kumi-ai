@@ -49,10 +49,10 @@ import { useDataStatus } from "./useDataStatus";
 type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delete" | null;
 
 /**
- * 共享核心页 #/ontology/core 与场景页 #/ontology/:id（设计 §5.1，计划 M1-9）：同一套页签，差别写在每个页签里。
- * 页头：名称 + 状态 + 版本 + 只实时查询（场景另有「引用核心 vN」）；右侧「发布」（有未发布的修改时）和 ⋯
+ * 公共本体页 #/ontology/core 与场景页 #/ontology/:id（设计 §5.1，计划 M1-9）：同一套页签，差别写在每个页签里。
+ * 页头：名称 + 状态 + 版本 + 只实时查询（场景另有「引用公共本体 vN」）；右侧「发布」（有未发布的修改时）和 ⋯
  * （版本历史、导入定义、导出定义、转移所有权（场景）、删除）。本体设置（时区、币种、来源参数）从概览页签的「设置」一节打开，
- * 各处「去填写」也打开它（地址 ?settings=<设置项>，只在共享核心上）。
+ * 各处「去填写」也打开它（地址 ?settings=<设置项>，只在公共本体上）。
  */
 export function OntologyDetailPage({
   ontologyRef,
@@ -70,9 +70,9 @@ export function OntologyDetailPage({
   tab?: OntologyTab;
   type?: string;
   oid?: string;
-  /** 实例页签：只看这个分群（分群名，P1 N1） */
+  /** 对象页签：只看这个分群（分群名，P1 N1） */
   segment?: string;
-  /** 打开本体设置（共享核心；值是要定位的设置项） */
+  /** 打开本体设置（公共本体；值是要定位的设置项） */
   settings?: string;
   /** 通知点开：打开「自动规则」抽屉并展开这一条（P1 N7） */
   rules?: string;
@@ -85,7 +85,7 @@ export function OntologyDetailPage({
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [core, setCore] = useState<OntologyDef | null>(null);
-  /** 场景页：共享核心的本体设置（来源参数在核心上） */
+  /** 场景页：公共本体的本体设置（来源参数在公共本体上） */
   const [coreSettings, setCoreSettings] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Person[]>([]);
   /** 新建分组规则的对话框（检查变化里「看分组规则」也打开它，计划 M2-7） */
@@ -123,11 +123,11 @@ export function OntologyDetailPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 详情第一次读到时做一次
   }, [open, loaded, ontologyRef]);
   const layer = detail?.data.layer;
-  // 资产库、通知按 id 打开的是核心：换成 #/ontology/core
+  // 资产库、通知按 id 打开的是公共本体：换成 #/ontology/core
   useEffect(() => {
     if (layer === "core" && ontologyRef !== "core") replaceRoute({ name: "ontologyCore", ...(tab !== "overview" ? { tab } : rules ? { rules } : {}) });
   }, [layer, ontologyRef, tab, rules]);
-  // 场景页要共享核心的已发布定义（引用类型的标题与属性）
+  // 场景页要公共本体的已发布定义（引用类型的标题与属性）
   useEffect(() => {
     if (layer !== "scenario") return;
     loadOntology("core").then(
@@ -154,9 +154,9 @@ export function OntologyDetailPage({
     return layer === "core" || ontologyRef === "core" ? { name: "ontologyCore" as const, ...q } : { name: "ontologyScene" as const, id: ontologyRef, ...q };
   };
   const setTab = (next: OntologyTab) => go(routeOf(next));
-  /** 本体设置：就地打开 / 关闭（地址带 ?settings=，替换当前地址；保留页签与实例） */
+  /** 本体设置：就地打开 / 关闭（地址带 ?settings=，替换当前地址；保留页签与对象） */
   const settingsRoute = (open: boolean) => replaceRoute({ ...routeOf(tab, { type, oid, segment }), ...(open ? { settings: "" } : {}) });
-  /** 实例页签：选类型、开关实例抽屉（换类型是新的一步，开关抽屉替换当前地址，不堆历史） */
+  /** 对象页签：选类型、开关对象抽屉（换类型是新的一步，开关抽屉替换当前地址，不堆历史） */
   const objectsRoute = (o: { type?: string; oid?: string; segment?: string }, replace = false) => (replace ? replaceRoute(routeOf("objects", o)) : go(routeOf("objects", o)));
 
   if (error)
@@ -193,7 +193,7 @@ export function OntologyDetailPage({
   const blocked = publishBlockedReason(detail);
   const manage = detail.permission === "manage";
   const typeTitle = (name: string) => detail.data.draft.types.find((x) => x.name === name || `${detail.data.slug}.${x.name}` === name)?.title || core?.types.find((x) => x.name === name)?.title || name;
-  /** 类型抽屉 / 关系图里的「查看实例」：场景自己的类型换成带前缀的全名 */
+  /** 类型抽屉 / 关系图里的「查看对象」：场景自己的类型换成带前缀的全名 */
   const viewObjects = (name: string, seg?: string) => go(routeOf("objects", { type: detail.data.draft.types.some((x) => x.name === name) ? fullTypeName(detail.data.layer, detail.data.slug, name) : name, ...(seg ? { segment: seg } : {}) }));
   const counts: Record<OntologyTab, number | null> = {
     overview: null,
@@ -208,7 +208,7 @@ export function OntologyDetailPage({
   /** 每个页签套一层错误边界：一块渲染不出来只换掉这一块；定义变了（助手改好、回滚）自动重新试 */
   const sectionKey = `${tab}:${detail.data.draftHash}:${detail.data.v}`;
   const isOwner = data.workspace.role === "owner";
-  /** 能上传导入的类型：这个本体里已发布的人工维护类型（你有编辑权限时） */
+  /** 能上传导入的类型：这个本体里已发布的团队维护类型（你有编辑权限时） */
   const importTypes = detail.canEdit
     ? (detail.data.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => ({ name: fullTypeName(detail.data.layer, detail.data.slug, x.name), title: x.title || x.name }))
     : [];
@@ -217,11 +217,11 @@ export function OntologyDetailPage({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* 手动激活：抽屉关闭把焦点还给页签时不会跳页签（实例抽屉「在图上查看」后焦点落到上次点过的页签） */}
+      {/* 手动激活：抽屉关闭把焦点还给页签时不会跳页签（对象抽屉「在图上查看」后焦点落到上次点过的页签） */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as OntologyTab)} activationMode="manual">
         <PageHeader
           title={<span data-user-content>{detail.name}</span>}
-          description={detail.description || (isCore ? t("跨场景共用的对象类型、指标和来源，所有来自集成的类型都在这里。") : t("场景引用共享核心，加上自己的对象和口径。"))}
+          description={detail.description || (isCore ? t("全团队共用的一份。所有来自集成的对象类型、指标和来源都在这里，各场景本体直接引用。") : t("在公共本体之上，加这个业务场景自己的对象、口径和动作。"))}
           notice={
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Button variant="link" size="sm" onClick={() => go({ name: "ontology" })} className="text-ink-3">
@@ -235,8 +235,8 @@ export function OntologyDetailPage({
                 empty={status.empty}
                 extra={
                   !isCore ? (
-                    <StatusPill tone="neutral" icon={null} title={t("场景总是用共享核心最新的已发布版本")}>
-                      {detail.core && detail.core.v > 0 ? t("引用核心 v{v}", { v: detail.core.v }) : t("共享核心还没发布")}
+                    <StatusPill tone="neutral" icon={null} title={t("场景总是用公共本体最新的已发布版本")}>
+                      {detail.core && detail.core.v > 0 ? t("引用公共本体 v{v}", { v: detail.core.v }) : t("公共本体还没发布")}
                     </StatusPill>
                   ) : undefined
                 }
@@ -301,7 +301,7 @@ export function OntologyDetailPage({
                       <DropdownMenuSeparator />
                       <DropdownMenuItem variant="destructive" onSelect={() => setPending("delete")}>
                         <Trash2 />
-                        {isCore ? t("删除共享核心…") : t("删除场景…")}
+                        {isCore ? t("删除公共本体…") : t("删除场景…")}
                       </DropdownMenuItem>
                     </>
                   )}
@@ -463,7 +463,7 @@ export function OntologyDetailPage({
         <TemplateDialog
           onClose={() => setPending(null)}
           onStarted={(r) => {
-            // 模板放进的是共享核心（场景里打开时起步后去共享核心看结果）
+            // 模板放进的是公共本体（场景里打开时起步后去公共本体看结果）
             if (!isCore) return go({ name: "ontologyCore" });
             setDetail(r.detail);
             if (tab !== "overview") setTab("overview");
@@ -483,11 +483,11 @@ export function OntologyDetailPage({
         <ConfirmDialog
           open
           onClose={() => setPending(null)}
-          title={isCore ? t("删除共享核心？") : t("删除场景？")}
+          title={isCore ? t("删除公共本体？") : t("删除场景？")}
           description={
             isCore
-              ? t("共享核心和它的实例、关系一起移到回收站，绑定它的 Agent 不再能用它。要先删掉全部场景。30 天内可以在回收站恢复。")
-              : t("「{name}」和它的实例、关系一起移到回收站，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复。", { name: detail.name })
+              ? t("公共本体和它的对象、关系一起移到回收站，绑定它的 Agent 不再能用它。要先删掉全部场景。30 天内可以在回收站恢复。")
+              : t("「{name}」和它的对象、关系一起移到回收站，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复。", { name: detail.name })
           }
           confirmLabel={t("删除")}
           errorPrefix={t("删除失败：")}

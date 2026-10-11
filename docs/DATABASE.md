@@ -181,7 +181,7 @@ sqlite 仍然只能一个进程（单连接）。pg / mysql 下可以多个应�
   运行、它们占的会话锁与待批审批一律不动。滚动发布可行。
 - **跨实例协调靠表**：审批决策写 `actions` 行由驱动实例轮询；插话 / 停止写 `run_commands`；
   会话正文在 `session_meta` / `session_commits`（每次 commit 一行，`(sessionId, seq)` 主键——两个
-  实例若违反会话锁同时写同一会话，第二个写入会撞主键失败，不会破坏日志）。
+  对象若违反会话锁同时写同一会话，第二个写入会撞主键失败，不会破坏日志）。
 - **仍按实例计的**：并发上限 `harnessRuns`、按 API Key 限流与登录失败计数（`server/auth.ts`）。
 - **进程锁**：不设 `INSTANCE_ID` 时仍是 `DATA_DIR/.server-lock`，一个目录一个进程；设了则为
   `.server-lock-<INSTANCE_ID>`，允许多个实例共享同一个 `DATA_DIR` 卷。
@@ -242,18 +242,18 @@ pg/mysql。
 
 ### 本体的表（迁移 `1758000039000-Ontology`）
 
-和应用数据表同一个原则：一份迁移建好，运行时不做 DDL。所有类型的实例共用 `onto_objects`，靠以 `workspaceId` 开头的复合索引隔开；每个索引都以 `workspaceId` 开头，查询一律带它。
+和应用数据表同一个原则：一份迁移建好，运行时不做 DDL。所有类型的对象共用 `onto_objects`，靠以 `workspaceId` 开头的复合索引隔开；每个索引都以 `workspaceId` 开头，查询一律带它。
 
 | 表 | 用途 | 唯一索引 | 普通索引 |
 |---|---|---|---|
-| `asset_ontologies` | 本体资产明细（id = 资产 locator）：`layer`（core / scenario）、`slug`、`draft` / `published`（定义 JSON）、`v`（0 = 没发布过）、`draftHash` / `publishedHash`、`settings`、`publishedAt` | `uq_asset_ontologies_slug (workspaceId, slug)`；`uq_asset_ontologies_core (workspaceId, coreMarker)`——核心行 `coreMarker = 1`、场景为 NULL，每个工作空间只有一个核心 | — |
+| `asset_ontologies` | 本体资产明细（id = 资产 locator）：`layer`（core / scenario）、`slug`、`draft` / `published`（定义 JSON）、`v`（0 = 没发布过）、`draftHash` / `publishedHash`、`settings`、`publishedAt` | `uq_asset_ontologies_slug (workspaceId, slug)`；`uq_asset_ontologies_core (workspaceId, coreMarker)`——公共本体行 `coreMarker = 1`、场景为 NULL，每个工作空间只有一个公共本体 | — |
 | `onto_versions` | 每次发布 / 自动应用 / 回滚（`kind`）的不可变快照：定义、哈希、变更清单、各指标口径版本 | `uq_onto_versions_v (workspaceId, ontologyId, v)` | — |
-| `onto_objects` | 实例。`id` 是确定性的 `_oid`（`VARCHAR(24)`）；`value` 非个人信息属性 JSON、`sealed` 加密原值（mysql `MEDIUMTEXT`）、`sources` 出处；槽位 `t1..t6`（文本）、`n1..n4`（DOUBLE）、`d1` / `d2`（毫秒）、`u1` / `u2`（唯一） | `uq_onto_objects_key (workspaceId, type, key)`、`uq_onto_objects_u1` / `u2 (workspaceId, type, u1 / u2)` | `idx_onto_objects_t1..d2 (workspaceId, type, 槽位)` 共 12 个、`idx_onto_objects_updated (workspaceId, type, updatedAt)`、`idx_onto_objects_expires (workspaceId, expiresAt)`、`idx_onto_objects_ontology (workspaceId, ontologyId)` |
-| `onto_links` | 关系实例：`link`、`fromId`、`toId`、`basis`、`evidence`、软删 `deletedAt` | `uq_onto_links_pair (workspaceId, link, fromId, toId)` | `idx_onto_links_to (workspaceId, link, toId)` |
-| `onto_extensions` | 场景对核心对象的扩展值，槽位 `t1..t3`、`n1..n2` | `uq_onto_extensions_object (workspaceId, ontologyId, objectId)` | `idx_onto_extensions_t1..n2 (workspaceId, ontologyId, 槽位)` |
-| `onto_object_versions` | 实例的变更历史，自增主键（同 `messages.seq`） | — | `idx_onto_object_versions_object (workspaceId, objectId, version)` |
-| `onto_violations` | 约束违反；`constraint` 是保留字，列名 `constraintName` | — | `idx_onto_violations_constraint (workspaceId, constraintName, resolvedAt)`、`idx_onto_violations_object (workspaceId, objectId)` |
-| `onto_identities` | （P1）ID 映射：类型 + namespace + 规范化或哈希后的值 → 实例 | `uq_onto_identities_value (workspaceId, type, namespace, value)` | `idx_onto_identities_object (workspaceId, objectId)` |
+| `onto_objects` | 对象。`id` 是确定性的 `_oid`（`VARCHAR(24)`）；`value` 非个人信息属性 JSON、`sealed` 加密原值（mysql `MEDIUMTEXT`）、`sources` 出处；槽位 `t1..t6`（文本）、`n1..n4`（DOUBLE）、`d1` / `d2`（毫秒）、`u1` / `u2`（唯一） | `uq_onto_objects_key (workspaceId, type, key)`、`uq_onto_objects_u1` / `u2 (workspaceId, type, u1 / u2)` | `idx_onto_objects_t1..d2 (workspaceId, type, 槽位)` 共 12 个、`idx_onto_objects_updated (workspaceId, type, updatedAt)`、`idx_onto_objects_expires (workspaceId, expiresAt)`、`idx_onto_objects_ontology (workspaceId, ontologyId)` |
+| `onto_links` | 关系对象：`link`、`fromId`、`toId`、`basis`、`evidence`、软删 `deletedAt` | `uq_onto_links_pair (workspaceId, link, fromId, toId)` | `idx_onto_links_to (workspaceId, link, toId)` |
+| `onto_extensions` | 场景对公共本体对象的扩展值，槽位 `t1..t3`、`n1..n2` | `uq_onto_extensions_object (workspaceId, ontologyId, objectId)` | `idx_onto_extensions_t1..n2 (workspaceId, ontologyId, 槽位)` |
+| `onto_object_versions` | 对象的变更历史，自增主键（同 `messages.seq`） | — | `idx_onto_object_versions_object (workspaceId, objectId, version)` |
+| `onto_violations` | 验证规则违反；`constraint` 是保留字，列名 `constraintName` | — | `idx_onto_violations_constraint (workspaceId, constraintName, resolvedAt)`、`idx_onto_violations_object (workspaceId, objectId)` |
+| `onto_identities` | （P1）ID 映射：类型 + namespace + 规范化或哈希后的值 → 对象 | `uq_onto_identities_value (workspaceId, type, namespace, value)` | `idx_onto_identities_object (workspaceId, objectId)` |
 | `onto_sync_states` | （P1）每个来源一行：游标、状态、同步账号、失败次数、上次 / 下次时间 | `uq_onto_sync_states_source (workspaceId, ontologyId, source)` | — |
 | `onto_sync_runs` | （P1）每次同步一行：计数 JSON、调用次数、游标前后、错误 | — | `idx_onto_sync_runs_source (workspaceId, source, startedAt)` |
 | `onto_quarantine` | （P1）转换失败的来源记录（脱敏片段、原因） | — | `idx_onto_quarantine_source (workspaceId, source, createdAt)` |
@@ -262,7 +262,7 @@ pg/mysql。
 
 ### 本体 P1 的表（迁移 `1758000040000-OntologyP1`）
 
-自动规则、负责人、使用缺口与别名、通用定时任务。JSON 列在 mysql 上是 `LONGTEXT`（`BIG_TEXT_COLUMNS`）；除 `scheduled_jobs` 的认领索引外，索引都以 `workspaceId` 开头。`when`、`check`、`key` 是保留字或容易冲突的列名：迁移里一律加引号（mysql 反引号，pg / sqlite 双引号），实体照写列名（TypeORM 生成的 SQL 自带转义）。
+自动规则、负责人、改进建议与别名、通用定时任务。JSON 列在 mysql 上是 `LONGTEXT`（`BIG_TEXT_COLUMNS`）；除 `scheduled_jobs` 的认领索引外，索引都以 `workspaceId` 开头。`when`、`check`、`key` 是保留字或容易冲突的列名：迁移里一律加引号（mysql 反引号，pg / sqlite 双引号），实体照写列名（TypeORM 生成的 SQL 自带转义）。
 
 | 表 | 内容 | 唯一索引 | 其他索引 |
 |---|---|---|---|
@@ -271,7 +271,7 @@ pg/mysql。
 | `onto_rules` | 自动规则：`title`、`when` / `then` / `limits`（JSON）、`check`（`daily@HH:mm` / `hourly`）、`status`（active / paused / snoozed / expired）、静默到期、自动执行到期 `expiresAt`、暂停原因、连续失败次数、`followers` / `muted` / `snoozes`（JSON）、`nextCheckAt` / `lastCheckAt` | — | `idx_onto_rules_status (workspaceId, ontologyId, status)`、`idx_onto_rules_creator (workspaceId, createdBy)`、`idx_onto_rules_next (workspaceId, nextCheckAt)` |
 | `onto_rule_states` | 规则 × 对象的进出状态（进入时间、离开时间、上次触发，用来防抖和判断进入 / 离开） | `uq_onto_rule_states_object (workspaceId, ruleId, objectId)` | — |
 | `onto_rule_runs` | 规则每次检查一行：`status`（ok / skipped / failed / paused / queued）、命中数、触发的对象与动作（JSON；`actions` 是每个对象一项 `RuleActionEntry`——准备 / 自动执行 / 评审 / 没做的原因 / 执行前的值 / 撤回——外加请 Agent 分析的 `{ analysis: { runId, agentId } }`）、automation 会话、评审单、错误、花费（`DOUBLE`，请 Agent 分析的运行结束后加上 `runs.cost`）；每条规则保留最近 30 条 | — | `idx_onto_rule_runs_rule (workspaceId, ruleId, at)` |
-| `onto_gaps` | 使用缺口：`kind`（resolve_none / resolve_partial / metric_missing / correction / asked）、`key`（`asked` 是整句提问的 sha256，其余是规范化后的词）、叫法 `term`（≤ 80 字；`asked` 为空，不存原话）、次数、提问人（JSON 数组，最多 20 个）、`detail`（JSON：`expected` ≤ 200 字 / `metric` / `candidates`；`asked` 是 `{ runIds（最近 3 个）, metrics（规范名） }`）、`status`（open / proposed / applied / dismissed）、首次 / 最近出现、`processedAt`（处理 / 撤销时间；dismissed 后 30 天冷却按它算）、`proposal`（评判模型的提议 JSON）与 `changeIds`（生成的变更 id） | `uq_onto_gaps_key (workspaceId, ontologyId, kind, key)` | `idx_onto_gaps_status (workspaceId, ontologyId, status, lastSeenAt)` |
+| `onto_gaps` | 改进建议：`kind`（resolve_none / resolve_partial / metric_missing / correction / asked）、`key`（`asked` 是整句提问的 sha256，其余是规范化后的词）、叫法 `term`（≤ 80 字；`asked` 为空，不存原话）、次数、提问人（JSON 数组，最多 20 个）、`detail`（JSON：`expected` ≤ 200 字 / `metric` / `candidates`；`asked` 是 `{ runIds（最近 3 个）, metrics（规范名） }`）、`status`（open / proposed / applied / dismissed）、首次 / 最近出现、`processedAt`（处理 / 撤销时间；dismissed 后 30 天冷却按它算）、`proposal`（评判模型的提议 JSON）与 `changeIds`（生成的变更 id） | `uq_onto_gaps_key (workspaceId, ontologyId, kind, key)` | `idx_onto_gaps_status (workspaceId, ontologyId, status, lastSeenAt)` |
 | `onto_aliases` | 对象别名：原文 `alias`、规范化后的 `aliasNorm`、`source`（gap / user） | `uq_onto_aliases_norm (workspaceId, ontologyId, aliasNorm)` | `idx_onto_aliases_object (workspaceId, objectId)` |
 
 - mysql 最长的索引 `onto_gaps (workspaceId 64, ontologyId 64, kind 24, key 255)` 按 utf8mb4 4 字节算约 1.6 KB，在 3,072 字节上限内。
@@ -281,21 +281,21 @@ pg/mysql。
 
 - `onto_objects.key`、文本槽 `t*`、唯一槽 `u*`、`onto_extensions.t*`、`onto_identities.value`、`onto_suppressions.value` 是二进制排序（pg `COLLATE "C"`、mysql `VARCHAR(255) COLLATE utf8mb4_bin`、sqlite 本来就是 BINARY）：三种数据库都区分大小写、按码点排序，`A@x.com` 与 `a@x.com` 是两个键。
 - 数值槽 sqlite `REAL` / pg `DOUBLE PRECISION` / mysql `DOUBLE`；时间槽与所有时间列是 BIGINT 毫秒（sqlite `INTEGER`），按天 / 周 / 月分桶用整数运算，不用各库的日期函数。
-- 定义、快照、实例值等 JSON 列在 mysql 上是 `LONGTEXT`（见 `BIG_TEXT_COLUMNS`）；`sealed` 是 `MEDIUMTEXT`。
+- 定义、快照、对象值等 JSON 列在 mysql 上是 `LONGTEXT`（见 `BIG_TEXT_COLUMNS`）；`sealed` 是 `MEDIUMTEXT`。
 - mysql 最长的索引 `(workspaceId 64, type 80, key 255)` 按 utf8mb4 4 字节算约 1.6 KB，在 InnoDB 3,072 字节上限内。
 - 三种数据库的唯一索引都允许多个 NULL，所以 `u1` / `u2` 为空、场景的 `coreMarker` 为空的行互不冲突。
 - 唯一冲突用 `isUniqueViolation`（`server/db/data-source.ts`）识别。软删的关系再建时撤销软删、不插新行（唯一索引不看 `deletedAt`）。
 
-**查询引擎参数化（计划 M1-5）**：数据表与本体实例共用 `server/engine/tables/query.ts` 的 where / sort / 游标 / count / 聚合。查哪张表由 `QueryTarget` 给出——主表（别名 `r`）、范围列（数据表 `tableId`；本体 `workspaceId` + `type`）、软删列（本体 `deletedAt IS NULL`）、系统字段到列的映射（数据表 `_id → key`；本体 `_oid → id`、`_key`、`_type`、`_version`、`_createdAt` 等）、属性到槽位列的映射、兜底排序与游标用的唯一列（数据表 `key`、本体 `id`），以及可选的左连（本体按场景左连 `onto_extensions`，扩展属性的 JSON 取自 `x.value`）。数据表经 `tableTarget(tableId, schema)`，本体经 `objectTarget(workspaceId, type, scenario?)`（`server/ontology/target.ts`），SQL 与原来一致。
+**查询引擎参数化（计划 M1-5）**：数据表与本体对象共用 `server/engine/tables/query.ts` 的 where / sort / 游标 / count / 聚合。查哪张表由 `QueryTarget` 给出——主表（别名 `r`）、范围列（数据表 `tableId`；本体 `workspaceId` + `type`）、软删列（本体 `deletedAt IS NULL`）、系统字段到列的映射（数据表 `_id → key`；本体 `_oid → id`、`_key`、`_type`、`_version`、`_createdAt` 等）、属性到槽位列的映射、兜底排序与游标用的唯一列（数据表 `key`、本体 `id`），以及可选的左连（本体按场景左连 `onto_extensions`，扩展属性的 JSON 取自 `x.value`）。数据表经 `tableTarget(tableId, schema)`，本体经 `objectTarget(workspaceId, type, scenario?)`（`server/ontology/target.ts`），SQL 与原来一致。
 
-**本体实例的槽位与写入**：
+**本体对象的槽位与写入**：
 
 - 槽位在发布时按 `assignSlots`（`shared/ontology/slots.ts`）分配、已分配的不变：唯一属性与组合唯一占 `u1` / `u2`，index、主键分量、标题属性依次占 `t*`（文本、phone、identifier）、`n*`（数字、布尔存 1 / 0）、`d*`（日期按 UTC 零点、时间按时刻，存毫秒；event 的时间属性固定 `d1`）。组合唯一与数据表一样存「各列规范化后的值按列名排序」的 sha256，任一列为空存 NULL。
 - 查询时时间槽的比较与排序走毫秒列（条件值 `YYYY-MM-DD` / ISO 时间先换成毫秒），聚合、按天 / 月分桶仍取 JSON 里的 ISO 文本；没有槽位的属性同数据表走 JSON 函数。
 - 写入（`server/ontology/objects.ts`）在事务里：`valueHash`（规范化 JSON 的 sha256）没变就不写；每次真实变更 `version + 1` 并写一条 `onto_object_versions`（`diff` 记 `{ op, changes: { 属性: [旧, 新] } }`）。唯一先查一次给友好错误，并发时由 `uq_onto_objects_u1/u2`、主键冲突由 `uq_onto_objects_key` / 主键兜底，错误按索引名对回属性（409 `unique_violation`，`details.properties`）；pg 串行化失败、mysql 死锁自动重试。
 - 软删写 `deletedAt` / `deletedReason`，同时清掉 `u1` / `u2`（不挡后来的同值），关系一并软删；同一主键再建时撤销软删、复用这一行，版本接着加。
 - 关系（`server/ontology/links.ts`）的基数检查与建关系在 SERIALIZABLE 事务里（pg / mysql；sqlite 本来串行），并发冲突重试。
-- 配额按工作空间：`ONTOLOGY_MAX_OBJECTS`（默认 2,000,000）、`ONTOLOGY_MAX_LINKS`（默认 4,000,000），软删的行在彻底删除前仍占配额；单个实例 `value` ≤ 16 KB（`server/ontology/quota.ts`）。
+- 配额按工作空间：`ONTOLOGY_MAX_OBJECTS`（默认 2,000,000）、`ONTOLOGY_MAX_LINKS`（默认 4,000,000），软删的行在彻底删除前仍占配额；单个对象 `value` ≤ 16 KB（`server/ontology/quota.ts`）。
 - 保留期（`server/ontology/retention.ts`，`runRetention` 调用）：软删 30 天或 `expiresAt` 到期的对象连同关系、扩展值、历史、违反记录彻底删除；软删 30 天的关系、关闭 30 天的违反记录、7 天的隔离区记录删除；每批 500 个。
 
 ### 其他差异

@@ -1,9 +1,9 @@
-// 本体的动作（设计 §1.6；计划 M1-8、P1 N3）：Agent 通过 onto_<动作名> 工具执行。内部动作只能改人工维护（native）的类型；
+// 本体的动作（设计 §1.6；计划 M1-8、P1 N3）：Agent 通过 onto_<动作名> 工具执行。内部动作只能改团队维护（native）的类型；
 // 集成动作（kind = integration）经集成改平台设置，可以作用在来源类型上，计划与调用在 action-integration.ts。
-// - planAction：读对象最新值 → 参数套进 effects → 前置条件 → 规范化 → 约束（error 拦下、warn 标出）→ 关系的基数与两端约束 → 强制确认条件
+// - planAction：读对象最新值 → 参数套进 effects → 前置条件 → 规范化 → 验证规则（error 拦下、warn 标出）→ 关系的基数与两端验证规则 → 强制确认条件
 //   → 先请别人评审的条件（review.when，P1 N4：工具改为提交评审，见 action-review.ts）。
 //   预览（action-preview.ts）和执行都用它；执行前重跑一遍（修改后执行改了参数也会重新检查）。
-// - executeAction：在一个事务里写实例、关系、版本记录（版本 origin = action，diff 带动作名与确认记录 id），审计 ontology.action。
+// - executeAction：在一个事务里写对象、关系、版本记录（版本 origin = action，diff 带动作名与确认记录 id），审计 ontology.action。
 //   失败整体回滚；update 带 expectedVersion（计划时读到的版本），被别人改过就 409。
 // 值的来源：params 里与类型属性同名的键 + effects.set（值是 {{params.x}} / {{object.x}} 模板，或表达式，解析不了按文字）。
 import { In, IsNull } from "typeorm";
@@ -74,7 +74,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const SYSTEM = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith("_")));
 const titleOf = (t: CatType, r: Record<string, unknown> | null | undefined) => (r ? String(r[t.def.titleProperty] ?? r._key ?? r._oid ?? "") : "");
 
-/** 动作作用的类型（全名）；场景动作的 on 可以写核心类型的短名 */
+/** 动作作用的类型（全名）；场景动作的 on 可以写公共类型的短名 */
 export function actionType(rt: OntologyRuntime, a: RuntimeAction): CatType {
   const cat = catalogOf(rt);
   const u = unitOf(rt, a.ontologyId);
@@ -82,7 +82,7 @@ export function actionType(rt: OntologyRuntime, a: RuntimeAction): CatType {
   const full = r ? (r.layer === "core" ? r.name : r.name.includes(".") ? r.name : `${u!.slug}.${r.name}`) : null;
   const t = full ? cat.types.get(full) : undefined;
   if (!t) throw new ApiError(400, msg("动作「{name}」作用的类型不在本体里"), { params: { name: a.title || a.name }, code: "action_type" });
-  if (t.def.origin !== "native" && a.kind !== "integration") throw new ApiError(400, msg("动作「{name}」只能改人工维护的类型"), { params: { name: a.title || a.name }, code: "action_native" });
+  if (t.def.origin !== "native" && a.kind !== "integration") throw new ApiError(400, msg("动作「{name}」只能改团队维护的类型"), { params: { name: a.title || a.name }, code: "action_native" });
   return t;
 }
 
@@ -92,7 +92,7 @@ function actionLink(rt: OntologyRuntime, a: RuntimeAction): CatLink {
   const r = a.link && u ? resolveName(u.def, { layer: u.layer, slug: u.slug, core: rt.core?.def ?? null }, a.link, "link") : null;
   const full = r ? (r.layer === "core" ? r.name : r.name.includes(".") ? r.name : `${u!.slug}.${r.name}`) : null;
   const l = full ? cat.links.get(full) : undefined;
-  if (!l || l.def.basis !== "manual") throw new ApiError(400, msg("动作「{name}」要指定一条人工关系"), { params: { name: a.title || a.name }, code: "action_link" });
+  if (!l || l.def.basis !== "manual") throw new ApiError(400, msg("动作「{name}」要指定一条手动关联"), { params: { name: a.title || a.name }, code: "action_link" });
   return l;
 }
 
@@ -145,7 +145,7 @@ function valuesOf(a: RuntimeAction, props: PropertyDef[], params: Record<string,
   return { value, fromParam };
 }
 
-/** 计划一次动作：读最新值、套参数、查前置条件与约束。问题记进 errors / warnings，不抛（参数形状不对、动作定义有问题除外） */
+/** 计划一次动作：读最新值、套参数、查前置条件与验证规则。问题记进 errors / warnings，不抛（参数形状不对、动作定义有问题除外） */
 export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, args: ActionArgs, o: { signal?: AbortSignal } = {}): Promise<ActionPlan> {
   const cat = catalogOf(rt);
   const t = actionType(rt, a);
@@ -179,7 +179,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
     const oid = typeof args.object === "string" ? args.object : "";
     const rec = oid ? await getObject(ctx, rt, oid, { scenario }) : null;
     if (!rec || rec._type !== t.name) {
-      errors.push({ message: msg("找不到要改的「{type}」：object 要是这个类型的实例的 _oid（先用 resolve_entity 或 query_objects 找到）"), params: { type: t.def.title || t.name } });
+      errors.push({ message: msg("找不到要改的「{type}」：object 要是这个类型的对象的 _oid（先用 resolve_entity 或 query_objects 找到）"), params: { type: t.def.title || t.name } });
       return plan;
     }
     before = rec as Record<string, unknown>;
@@ -191,7 +191,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
   const env = { self: before ?? params, params, object: before, timezone };
   for (const pc of a.preconditions ?? []) if (!holds(pc, env)) errors.push({ message: msg("不满足前置条件：{condition}"), params: { condition: pc } });
 
-  // 3. 值与约束
+  // 3. 值与验证规则
   if (a.op === "create" || a.op === "update") {
     let vals: ReturnType<typeof valuesOf>;
     try {
@@ -221,7 +221,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
         else if (!isAuto) {
           const oid = objectId(ctx.workspaceId, t.name, key);
           const existing = await repo(OntoObjects).findOne({ where: { workspaceId: ctx.workspaceId, id: oid }, select: { id: true, deletedAt: true } });
-          if (existing && (existing.deletedAt === null || existing.deletedAt === undefined)) errors.push({ message: msg("「{properties}」和已有的实例重复了"), params: { properties: t.def.primaryKey.join(", ") } });
+          if (existing && (existing.deletedAt === null || existing.deletedAt === undefined)) errors.push({ message: msg("「{properties}」和已有的对象重复了"), params: { properties: t.def.primaryKey.join(", ") } });
         }
         const check = checkWrite(cat, t.name, { ...next, _type: t.name, _origin: "native", _version: 1 }, null, { scenarioId: scenario ? u!.id : null, timezone });
         errors.push(...check.errors.map((h) => ({ message: h.message, params: h.params, constraint: h.name, property: h.property })));
@@ -272,7 +272,7 @@ export async function planAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAc
 }
 
 /**
- * 集成动作的计划：读对象最新值（来源类型实时取）→ 前置条件 → 前后对比（参数与 effects，只给人看；人工维护的类型执行成功后写回）
+ * 集成动作的计划：读对象最新值（来源类型实时取）→ 前置条件 → 前后对比（参数与 effects，只给人看；团队维护的类型执行成功后写回）
  * → 选绑定、找集成、渲染入参（action-integration.ts）→ 10 分钟内结果不明的提醒 → 强制确认。
  */
 async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, t: CatType, args: ActionArgs, o: { signal?: AbortSignal }): Promise<ActionPlan> {
@@ -308,7 +308,7 @@ async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: Runti
     }
   }
   if (!before || (before._type !== undefined && before._type !== t.name)) {
-    errors.push({ message: msg("找不到要改的「{type}」：object 要是这个类型的实例的 _oid（先用 resolve_entity 或 query_objects 找到）"), params: { type: t.def.title || t.name } });
+    errors.push({ message: msg("找不到要改的「{type}」：object 要是这个类型的对象的 _oid（先用 resolve_entity 或 query_objects 找到）"), params: { type: t.def.title || t.name } });
     return plan;
   }
   plan.before = before;
@@ -342,7 +342,7 @@ async function planIntegrationAction(ctx: Context, rt: OntologyRuntime, a: Runti
   return plan;
 }
 
-/** link / unlink：对端、基数、两端约束 */
+/** link / unlink：对端、基数、两端验证规则 */
 async function planLinks(ctx: Context, rt: OntologyRuntime, cat: Catalog, t: CatType, l: CatLink, op: "link" | "unlink", plan: ActionPlan, args: ActionArgs, signal?: AbortSignal) {
   const ids = [...new Set(Array.isArray(args.toIds) ? args.toIds.filter((x): x is string => typeof x === "string" && !!x) : [])];
   if (!ids.length) {
@@ -356,7 +356,7 @@ async function planLinks(ctx: Context, rt: OntologyRuntime, cat: Catalog, t: Cat
   // 作用的对象在关系的哪一端
   const objectIsFrom = l.from === t.name;
   if (!objectIsFrom && l.to !== t.name) {
-    plan.errors.push({ message: msg("动作「{name}」要指定一条人工关系"), params: { name: plan.action.title } });
+    plan.errors.push({ message: msg("动作「{name}」要指定一条手动关联"), params: { name: plan.action.title } });
     return;
   }
   const self = plan.object!._oid;
@@ -374,7 +374,7 @@ async function planLinks(ctx: Context, rt: OntologyRuntime, cat: Catalog, t: Cat
   const native = pt?.def.origin === "native";
   for (const id of ids) {
     const bad = native ? !found.has(id) : !/^o[a-z2-7]{20}$/.test(id);
-    if (bad) plan.errors.push({ message: msg("「{id}」不是「{type}」的实例"), params: { id, type: pt?.def.title || peerType } });
+    if (bad) plan.errors.push({ message: msg("「{id}」不是「{type}」的对象"), params: { id, type: pt?.def.title || peerType } });
   }
   if (plan.errors.length) return;
 
@@ -422,7 +422,7 @@ async function planLinks(ctx: Context, rt: OntologyRuntime, cat: Catalog, t: Cat
   plan.linksRemoved = [...removed].map(peerOf);
   if (plan.errors.length || (!added.size && !removed.size)) return;
 
-  // 两端（人工维护的）用到这条关系的约束：按改后的对端重算
+  // 两端（团队维护的）用到这条关系的验证规则：按改后的对端重算
   const changedPeers = op === "link" ? added : removed;
   const ends: { oid: string; type: string; dir: "out" | "in"; delta: string[] }[] = [
     { oid: self, type: t.name, dir: objectIsFrom ? "out" : "in", delta: [...changedPeers] },
@@ -465,7 +465,7 @@ export type ActionOutcome = {
   unknown?: boolean;
   /** 集成动作：调了哪个集成、平台回的状态 */
   integration?: { id: string; name: string; platform: string; action: string; status: number | null };
-  /** 记录模式（E2 改前改后）：只计划、不执行 */
+  /** 记录模式（E2 变更前后）：只计划、不执行 */
   recorded?: boolean;
   plan?: ActionPlan;
 };
@@ -479,7 +479,7 @@ const shortValue = (v: unknown) => {
 };
 
 /**
- * 执行一次计划好的动作（调用方先 planAction，errors 为空才调）。一个事务里写实例、关系与版本；
+ * 执行一次计划好的动作（调用方先 planAction，errors 为空才调）。一个事务里写对象、关系与版本；
  * 并发冲突（pg 串行化失败、mysql 死锁）整体重试。审计 ontology.action。
  */
 export async function executeAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
@@ -501,7 +501,7 @@ export async function executeAction(ctx: Context, rt: OntologyRuntime, a: Runtim
           object = r.object as Record<string, unknown>;
         } else if (a.op === "delete") {
           const done = await deleteObject(ctx, rt, plan.object!._oid, "action", { via });
-          if (!done) throw new ApiError(404, msg("找不到这个实例"), { code: "object_not_found" });
+          if (!done) throw new ApiError(404, msg("找不到这个对象，可能已被删除"), { code: "object_not_found" });
           object = { _oid: plan.object!._oid, deleted: true };
         } else {
           const l = plan.action.link!.name;
@@ -542,7 +542,7 @@ const auditParams = (args: ActionArgs) => Object.fromEntries(Object.entries(isOb
 
 /**
  * 集成动作的执行：调一次集成写动作（不重试），审计 ontology.action（integration：集成、写动作、状态码、耗时、结果不明）。
- * 成功：人工维护的类型按 effects 写回；来源类型没有实例可写，下次实时读取以平台为准。
+ * 成功：团队维护的类型按 effects 写回；来源类型没有对象可写，下次实时读取以平台为准。
  * 结果不明：返回 ok=false、unknown=true（不抛错：让 Agent 如实告诉用户去平台核对）。明确失败：抛给人看的说明。
  */
 async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
@@ -568,7 +568,7 @@ async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeA
   };
   let object: Record<string, unknown> | null = plan.after;
   if (r.ok && plan.action && catalogOf(rt).types.get(plan.action.type)?.def.origin === "native" && Object.keys(plan.value).length && plan.object) {
-    // 人工维护的类型：平台改好了再写回（写回失败不影响平台上的结果，照常审计，提醒一句）
+    // 团队维护的类型：平台改好了再写回（写回失败不影响平台上的结果，照常审计，提醒一句）
     try {
       const via: ActionVia = { action: a.name, actionId: o.actionId };
       const w = await withRetry(() => tx(() => updateObject(ctx, rt, plan.object!._oid, plan.value, { expectedVersion: plan.object!.version, via })));

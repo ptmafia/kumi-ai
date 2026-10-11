@@ -3,10 +3,10 @@
  *
  * describe_ontology / compute_metric 给出的是全名（member_points_11.order_amount_total_metric），场景草稿里有的条目存短名、
  * 有的存全名。写入时按 names.ts 的 resolveRef 统一换成草稿里存的写法，再交给 applyChanges 和结构校验：
- * - update / remove 的 name（以及 property / source / extension / owner 的 type、同义词 / 说明挂的对象）：解析不了就退回，
+ * - update / remove 的 name（以及 property / source / extension / owner 的 type、同义词 / AI 指令挂的对象）：解析不了就退回，
  *   列出能写的名字；有歧义也退回（不猜）；
  * - add 的 name 对上已有的条目时同样换成存的写法（不会因为全名 / 短名不同变成两条「重名」）；
- * - 表达式（度量 filter、分群 where、约束 check、分组 / 负责人规则的 where、负责人 from）里的 metric('…') / daysInRow('…')
+ * - 表达式（度量 filter、分群 where、验证规则 check、分组 / 负责人规则的 where、负责人 from）里的 metric('…') / daysInRow('…')
  *   与 link.关系名 换成存的写法。
  * 退回文案是给模型看的中文。
  */
@@ -26,7 +26,7 @@ const KIND_OF: Partial<Record<ChangeOp["kind"], NameKind>> = {
   groupingRule: "groupingRule",
 };
 // i18n-ignore：给模型看的工具错误
-const KIND_LABEL: Record<NameKind, string> = { type: "对象类型", link: "关系", measure: "度量", metric: "指标", action: "动作", constraint: "约束", segment: "分群", guidance: "说明", groupingRule: "分组规则" };
+const KIND_LABEL: Record<NameKind, string> = { type: "对象类型", link: "关系", measure: "度量", metric: "指标", action: "动作", constraint: "验证规则", segment: "分群", guidance: "AI 指令", groupingRule: "分组规则" };
 
 /** 字符串字面量之外的部分才改（'link.x' 写在引号里是普通文字） */
 function outsideLiterals(src: string, f: (code: string) => string): string {
@@ -112,7 +112,7 @@ export function canonicalizeChanges(changes: ChangeOp[], def: OntologyDef, scope
     if (kind) {
       const r = resolveRef(def, scope, c.name, kind);
       if (r.ok) {
-        // 场景里改公共本体的条目：名字写核心名（splitCoreChanges 按它拆）；场景自己的：写草稿里存的写法
+        // 场景里改公共本体的条目：名字写公共本体里的名字（splitCoreChanges 按它拆）；场景自己的：写草稿里存的写法
         c.name = r.name;
         const v = c.value as Record<string, unknown> | undefined;
         if (v && typeof v === "object" && !Array.isArray(v) && typeof v.name === "string" && v.name !== r.name) {

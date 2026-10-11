@@ -1,4 +1,4 @@
-// 运行时 / 实例层按名字找条目（走查 11 X2）：读工具（describe_ontology、query_objects、compute_metric、分群、关系）
+// 运行时 / 对象层按名字找条目（走查 11 X2）：读工具（describe_ontology、query_objects、compute_metric、分群、关系）
 // 和写工具（propose_ontology_changes / save_ontology，shared/ontology/change-names.ts）用同一套规则——
 // 全名、短名、误加了场景前缀的公共本体名都认；对上不止一个时报歧义并列出能写的全名（shared/ontology/names.ts 的 lookupKey）。
 import { fail } from "../store";

@@ -1,6 +1,6 @@
 /**
- * 名字与作用域（设计 §1.1.1）：核心类型用短名（campaign），场景里的类型、关系、指标……自动带「场景标识.」前缀（big_promo.initiative）。
- * 场景定义里既可以写全名，也可以写短名；引用核心的东西只写短名，并且核心类型要先列进 uses。
+ * 名字与作用域（设计 §1.1.1）：公共类型用短名（campaign），场景里的类型、关系、指标……自动带「场景标识.」前缀（big_promo.initiative）。
+ * 场景定义里既可以写全名，也可以写短名；引用公共本体的东西只写短名，并且公共类型要先列进 uses。
  */
 import { ONTO_NAME, SCENARIO_SLUG, isMetricReuse, metricKey, type Layer, type OntologyDef } from "./types.ts";
 
@@ -12,13 +12,13 @@ export function parseName(full: string): { scope: string | null; local: string }
   return i < 0 ? { scope: null, local: full } : { scope: full.slice(0, i), local: full.slice(i + 1) };
 }
 
-/** 本体里一个名字的全名：核心原样；场景加「slug.」前缀（已经带了就不再加） */
+/** 本体里一个名字的全名：公共本体原样；场景加「slug.」前缀（已经带了就不再加） */
 export function scopedName(layer: Layer, slug: string, name: string): string {
   if (layer === "core") return name;
   return name.startsWith(slug + SCOPE_SEP) ? name : slug + SCOPE_SEP + name;
 }
 
-/** 名字是否合法：核心是短名；场景可以是短名或带自己前缀的全名 */
+/** 名字是否合法：公共本体是短名；场景可以是短名或带自己前缀的全名 */
 export function isValidName(layer: Layer, slug: string, name: string): boolean {
   if (typeof name !== "string") return false;
   if (layer === "core") return ONTO_NAME.test(name);
@@ -64,14 +64,14 @@ function itemsOf(def: OntologyDef | null | undefined, kind: NameKind): Named[] {
 }
 const namesOf = (def: OntologyDef | null | undefined, kind: NameKind) => itemsOf(def, kind).map((x) => x.name);
 
-/** 场景能用的核心条目：类型要列进 uses；指标可以是 reuse 的或核心里有的；其余看核心里有没有 */
+/** 场景能用的公共本体的条目：类型要列进 uses；指标可以是 reuse 的或公共本体里有的；其余看公共本体里有没有 */
 function coreItem(def: OntologyDef, scope: NameScope, kind: NameKind, name: string): boolean {
   if (kind === "type" && !(def.uses ?? []).includes(name)) return false;
   if (kind === "metric" && (def.metrics ?? []).some((m) => isMetricReuse(m) && m.reuse === name)) return true;
   return namesOf(scope.core, kind).includes(name);
 }
 
-/** 能写的名字（全名 + 标题）：自己的写全名，场景能用的核心条目写核心名。退回文案「可以写：…」用 */
+/** 能写的名字（全名 + 标题）：自己的写全名，场景能用的公共本体的条目写公共本体里的名字。退回文案「可以写：…」用 */
 export function refChoices(def: OntologyDef, scope: NameScope, kind: NameKind): string[] {
   const label = (n: string, title?: string) => (title && title !== n ? `${n}（${title}）` : n);
   const own = itemsOf(def, kind).map((x) => label(scopedName(scope.layer, scope.slug, x.name), x.title));
@@ -84,11 +84,11 @@ export function refChoices(def: OntologyDef, scope: NameScope, kind: NameKind): 
 
 /**
  * 在一个本体里解析引用（统一规则；读工具、写工具、结构校验、structure-check 都走它）：
- * - 核心：只在自己里找；
+ * - 公共本体：只在自己里找；
  * - 场景：全名「slug.x」和短名「x」指同一个自己的条目（定义里存哪种写法都行）；
- *   短名、或者写成「slug.x」的公共本体条目，解析到场景能用的核心条目（类型要已列进 uses，指标可以是 reuse 的）；
+ *   短名、或者写成「slug.x」的公共本体条目，解析到场景能用的公共本体的条目（类型要已列进 uses，指标可以是 reuse 的）；
  * - 歧义：短名同时对上场景自己的类型和引用的公共本体类型时，不猜，返回 ambiguous 并列出两种写法。
- *   （度量 / 指标等场景自己的同名条目是有意覆盖核心的，自己的优先。）
+ *   （度量 / 指标等场景自己的同名条目是有意覆盖公共本体的，自己的优先。）
  */
 export function resolveRef(def: OntologyDef, scope: NameScope, name: string, kind: NameKind = "type"): RefResult {
   const miss = (reason: "not_found" | "ambiguous", candidates = refChoices(def, scope, kind)): RefResult => ({ ok: false, reason, name: String(name ?? ""), candidates });
@@ -116,7 +116,7 @@ export function resolveName(def: OntologyDef, scope: NameScope, name: string, ki
   return r.ok ? { name: r.name, layer: r.layer } : null;
 }
 
-/** 找到类型定义（场景里引用核心类型时返回核心的定义） */
+/** 找到类型定义（场景里引用公共类型时返回公共本体的定义） */
 export function findType(def: OntologyDef, scope: NameScope, name: string) {
   const r = resolveName(def, scope, name, "type");
   if (!r) return undefined;
@@ -131,8 +131,8 @@ export function refProblemText(r: Extract<RefResult, { ok: false }>, what: strin
 }
 
 /**
- * 在一组全名（运行时 / 实例层的索引：核心原样，场景「slug.x」）里按统一规则找一个（走查 11 X2：读工具和写工具同一套）：
- * 1. 全名原样命中就是它（核心条目的全名就是短名）；
+ * 在一组全名（运行时 / 对象层的索引：公共本体原样，场景「slug.x」）里按统一规则找一个（走查 11 X2：读工具和写工具同一套）：
+ * 1. 全名原样命中就是它（公共本体条目的全名就是短名）；
  * 2. 短名「x」→ 各场景的「slug.x」；误加了场景前缀的公共本体名「slug.store」→「store」；
  * 3. 都没有时按标题、同义词（titles 给了才比）。
  * 第 2、3 步对上不止一个时是歧义：不猜，返回候选（全名，带标题）。

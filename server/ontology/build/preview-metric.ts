@@ -3,7 +3,7 @@
  * 用草稿口径（可以是还没保存的选项：换一个指标定义、加几个度量）调 computeMetric，同一套实时读取与计算，结果不落盘。
  * - 草稿：不给 def 用库里的草稿；给了就用给的（构建助手手里正在改的版本）。
  * - 选项：metric 可以是名字，也可以是一个完整的指标定义（同名覆盖、没有就加上）；measures 同理。
- * - 暂不可算（例如我方口径要先同意存储）不抛错，返回 unavailable 和原因，选择题照样能把这个选项列出来并写明原因。
+ * - 暂不可算（例如自有口径要先同意存储）不抛错，返回 unavailable 和原因，选择题照样能把这个选项列出来并写明原因。
  */
 import { ApiError, type Context } from "../../store";
 import type { Locale } from "../../../shared/i18n/index.ts";

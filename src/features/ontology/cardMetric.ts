@@ -14,7 +14,7 @@ import type { OntologyDetail, VersionEntry } from "./types";
 export type CardMetricTarget = { ontology: string; name: string; version: number; ontologyV?: number };
 export type CardMetricDeps = {
   loadDetail: (ref: string) => Promise<OntologyDetail>;
-  /** 场景页要共享核心的已发布定义（复用的核心指标、类型标题） */
+  /** 场景页要公共本体的已发布定义（复用的公共指标、类型标题） */
   loadCore?: () => Promise<OntologyDef | null>;
   loadVersions: (ref: string) => Promise<VersionEntry[]>;
   /** 取某个已发布版本的整份定义 */

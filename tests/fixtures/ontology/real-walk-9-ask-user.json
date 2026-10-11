@@ -437,7 +437,7 @@
       "type": "string",
       "title": "报表时区",
       "x-kumi-step": 1,
-      "x-kumi-reason": "和共享核心现有设置一致",
+      "x-kumi-reason": "和公共本体现有设置一致",
       "default": "Asia/Shanghai",
       "oneOf": [
        {
@@ -459,7 +459,7 @@
       "type": "string",
       "title": "报表币种",
       "x-kumi-step": 1,
-      "x-kumi-reason": "和共享核心现有设置一致",
+      "x-kumi-reason": "和公共本体现有设置一致",
       "default": "CNY",
       "oneOf": [
        {

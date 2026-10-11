@@ -10,10 +10,10 @@ import { errorCode, importDefinition } from "./api";
 import { applyDescriptions, missingDescriptions, type DescribeKind } from "./readable";
 import type { OntologyDetail } from "./types";
 
-const KIND_TITLE: Record<DescribeKind, string> = { types: t("tab::对象类型"), links: t("tab::关系"), metrics: t("tab::指标"), constraints: t("tab::约束") };
+const KIND_TITLE: Record<DescribeKind, string> = { types: t("tab::对象类型"), links: t("tab::关系"), metrics: t("tab::指标"), constraints: t("验证规则") };
 
 /**
- * 补业务说明（发布检查里「去补说明」，计划 §F.1）：列出还没有说明的类型、关系、指标、约束，每项一句话；
+ * 补业务说明（发布检查里「去补说明」，计划 §F.1）：列出还没有说明的类型、关系、指标、验证规则，每项一句话；
  * 灰字是自动生成的参考句，照着改成自己团队的说法即可。保存写进草稿（和导入一样带草稿哈希，别人改过会提示），发布后生效；
  * 保存成功不弹提示，发布确认里写「已补上 N 条说明」。
  */

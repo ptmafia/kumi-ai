@@ -1,5 +1,5 @@
-// 实例层看到的定义目录（计划 M1-5）：把核心与场景的已发布定义摊平成「全名 → 类型 / 关系 / 约束 / 扩展」。
-// 名字规则见 shared/ontology/names.ts：场景里的类型、关系、约束带「slug.」前缀；约束表达式里的 link.<名字> 按定义里写的名字解析。
+// 对象层看到的定义目录（计划 M1-5）：把公共本体与场景的已发布定义摊平成「全名 → 类型 / 关系 / 验证规则 / 扩展」。
+// 名字规则见 shared/ontology/names.ts：场景里的类型、关系、验证规则带「slug.」前缀；验证规则表达式里的 link.<名字> 按定义里写的名字解析。
 // InstanceRuntime 是 M1-6 OntologyRuntime 的子集（core / scenarios / settings），两者可以互传。
 import { repo } from "../db/data-source.ts";
 import { IsNull } from "typeorm";
@@ -37,7 +37,7 @@ export type Catalog = {
   types: Map<string, CatType>;
   links: Map<string, CatLink>;
   rules: CatRule[];
-  /** 场景 id → 核心类型 → 扩展属性 */
+  /** 场景 id → 公共类型 → 扩展属性 */
   extensions: Map<string, Map<string, PropertyDef[]>>;
   scenarios: Map<string, { id: string; slug: string }>;
   timezone: string;
@@ -130,15 +130,15 @@ export function scenarioOf(cat: Catalog, idOrSlug: string | undefined | null): {
   return cat.scenarios.get(idOrSlug) ?? [...cat.scenarios.values()].find((s) => s.slug === idOrSlug) ?? null;
 }
 
-/** 规则是否适用于「在场景 scenarioId 里写类型 type」：核心的规则总是适用；场景的规则只在该场景里适用（场景自己的类型总是适用） */
+/** 规则是否适用于「在场景 scenarioId 里写类型 type」：公共本体的规则总是适用；场景的规则只在该场景里适用（场景自己的类型总是适用） */
 export function rulesFor(cat: Catalog, type: string, scenarioId?: string | null): CatRule[] {
   const t = cat.types.get(type);
   return cat.rules.filter((r) => r.on === type && (r.ontologyId === t?.ontologyId || (!!scenarioId && r.ontologyId === scenarioId)));
 }
 
 /**
- * 实例层用的运行时：工作空间里核心与全部场景（不在回收站里的）的已发布定义。M1-6 的 loadRuntime 按 Agent 绑定裁剪，
- * 这里是不裁剪的版本（实例接口、资产库用）。本体 id 是资产 id（ontology_…），与 onto_versions / onto_objects.ontologyId 一致。
+ * 对象层用的运行时：工作空间里公共本体与全部场景（不在回收站里的）的已发布定义。M1-6 的 loadRuntime 按 Agent 绑定裁剪，
+ * 这里是不裁剪的版本（对象接口、资产库用）。本体 id 是资产 id（ontology_…），与 onto_versions / onto_objects.ontologyId 一致。
  */
 export async function loadInstanceRuntime(workspaceId: string): Promise<InstanceRuntime> {
   const assets = await repo(Assets).find({ where: { workspaceId, kind: "ontology", deletedAt: IsNull() }, select: { id: true, name: true, locatorId: true } });

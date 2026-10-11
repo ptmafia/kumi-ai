@@ -1,6 +1,6 @@
 /**
- * 标准读动作约定（计划 §A.9）——唯一出处。integration-creator 的 references、平台映射包、list_sources 的平台识别、
- * M1 的测试夹具都引用这里。映射包只引用这里的动作名，用 JSON Pointer 把平台原始响应映射到核心属性。
+ * 标准读动作约定（计划 §A.9）——唯一出处。integration-creator 的 references、平台数据包、list_sources 的平台识别、
+ * M1 的测试夹具都引用这里。数据包只引用这里的动作名，用 JSON Pointer 把平台原始响应映射到公共属性。
  * Shopify 不提供通用的 graphql 读动作：mutation 会借一个 read 动作绕过确认。
  */
 import type { PageSpec, Platform } from "./types.ts";
@@ -107,7 +107,7 @@ export const SHOPIFY_QUERIES = {
 
 /**
  * 每个标准动作的参数 JSON Schema 片段（`<platform>.<name>`）：与 integration-creator 参考文件里示例定义的 input 一致（去掉 description）。
- * 给 list_sources 的平台识别、映射包「缺少 / 不符合标准动作」的检查与 lint 用。
+ * 给 list_sources 的平台识别、数据包「缺少 / 不符合标准动作」的检查与 lint 用。
  */
 export const STANDARD_INPUTS: Record<string, JsonSchemaFragment> = {
   "meta.list_ad_accounts": {
@@ -218,7 +218,7 @@ export type StandardMismatch = { name: string; reason: "method" | "path" | "effe
 
 /**
  * 按标准读动作检查一个集成的动作：缺哪些（missing），哪些同名但不符合约定（mismatched：方法、路径、不是读操作、少了标准参数、
- * Shopify 的 query 不是同一个固定查询）。给映射包「缺少标准动作」的问题、list_sources 的平台识别与 lint 用；reason 是机器码，文案由调用方给。
+ * Shopify 的 query 不是同一个固定查询）。给数据包「缺少标准动作」的问题、list_sources 的平台识别与 lint 用；reason 是机器码，文案由调用方给。
  */
 export function checkStandardActions(platform: Platform, actions: ActionLike[]): { missing: string[]; mismatched: StandardMismatch[] } {
   const missing: string[] = [];
@@ -418,7 +418,7 @@ export function writeScopeGranted(spec: StandardWriteSpec, auth: { type: string;
   return spec.scopes.some((s) => have.has(s));
 }
 
-/** 来源绑定的平台：映射包里写了平台的用它，否则按集成标识对上标准平台（meta-ads → meta），都对不上是 unknown（前后端共用） */
+/** 来源绑定的平台：数据包里写了平台的用它，否则按集成标识对上标准平台（meta-ads → meta），都对不上是 unknown（前后端共用） */
 export function sourcePlatform(s: { integration: string; pack?: { platform: Platform } }): Platform {
   if (s.pack?.platform) return s.pack.platform;
   const hit = (Object.entries(STANDARD_PLATFORMS) as [Platform, { slug: string }][]).find(([, v]) => v.slug === s.integration);

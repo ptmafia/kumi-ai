@@ -1,6 +1,6 @@
 /**
- * 从真实提问补基准题（P1 E5，设计 §12.5）。每天随使用缺口处理跑（E1 注册：registerDailyStep("benchmark", supplementBenchmark)，
- * 核心「检查变化」末尾也调），结果给 E1 写成「从最近的对话补了 2 道基准题：『…』」的提醒条目（benchmark_added）。
+ * 从真实提问补基准题（P1 E5，设计 §12.5）。每天随改进建议处理跑（E1 注册：registerDailyStep("benchmark", supplementBenchmark)，
+ * 公共本体「检查变化」末尾也调），结果给 E1 写成「从最近的对话补了 2 道基准题：『…』」的提醒条目（benchmark_added）。
  *
  * - 数据来源：onto_gaps 里 kind = asked 的行（E1 的 recordAsked 在 compute_metric 成功的顶层运行结束时写，只存问题哈希，
  *   detail 见 shared/ontology/gaps.ts 的 AskedDetail）；

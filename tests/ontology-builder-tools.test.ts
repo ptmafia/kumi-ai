@@ -37,7 +37,7 @@ const ws = app.workspace;
 const ownerRow = await repo(Memberships).findOneBy({ workspaceId: ws, role: "owner" });
 const owner = { workspaceId: ws, userId: ownerRow!.userId, role: "owner" as const };
 
-// 共享核心的草稿：DTC 核心（还没发布）+ 设置
+// 公共本体的草稿：DTC 公共本体（还没发布）+ 设置
 const core = await getOntology(owner, "core");
 await saveDraft(owner, "core", { definition: dtcCore(), expectedDraftHash: core.data.draftHash });
 await patchOntology(owner, "core", { settings: { values: DTC_SETTINGS, timezone: "Asia/Shanghai", currency: "CNY" } as never });
@@ -199,7 +199,7 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   assert.ok(seen.get.definition.types.length > 0);
 });
 
-test("暂定项与对账进检查卡；对账超出容差时共享核心发布被拦", async () => {
+test("暂定项与对账进检查卡；对账超出容差时公共本体发布被拦", async () => {
   const { ontologyChecks } = await import("../server/ontology/checks.ts");
   const { writeBuildMeta } = await import("../server/ontology/builder-tools.ts");
   const { publishCheck } = await import("../server/ontology/publish.ts");

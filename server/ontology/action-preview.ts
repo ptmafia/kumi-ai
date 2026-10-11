@@ -1,7 +1,7 @@
 // 本体动作的确认卡（设计 §1.6 第 3 步；计划 M1-8）：复用 diff 组件写前后对比（改了哪些属性、前后值），
-// data.ontologyAction 写清是哪个动作、哪个对象、加 / 去哪些关系、违反了哪些 warn 约束、为什么必须确认（approval.note）。
+// data.ontologyAction 写清是哪个动作、哪个对象、加 / 去哪些关系、违反了哪些 warn 验证规则、为什么必须确认（approval.note）。
 // 可以改的只有 params 下的简单属性（JSON Pointer /params/<名字>）；改了以后执行时重新检查（actions.ts planAction）。
-// 文案：属性名、约束说明、动作名是本体作者写的内容，原样给；界面上的框架文字由前端翻译（src/features/cards/PreviewPanel.tsx）。
+// 文案：属性名、验证规则说明、动作名是本体作者写的内容，原样给；界面上的框架文字由前端翻译（src/features/cards/PreviewPanel.tsx）。
 import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import type { Context } from "../store";
 import { integrationPreview } from "../engine/cards/preview";
@@ -13,7 +13,7 @@ import type { CatType } from "./catalog.ts";
 export type OntologyActionPreview = OntologyActionPreviewData;
 
 const SCALAR = new Set(["string", "number", "integer", "boolean"]);
-/** 确认卡上的提醒：约束的说明是本体作者写的（author，原样显示）；Kumi 自己的提醒给源文案 + 参数，前端按界面语言翻译 */
+/** 确认卡上的提醒：验证规则的说明是本体作者写的（author，原样显示）；Kumi 自己的提醒给源文案 + 参数，前端按界面语言翻译 */
 const warningOf = (i: ActionIssue): OntologyActionWarning => {
   const params = i.params ? Object.fromEntries(Object.entries(i.params).filter(([, v]) => typeof v === "string" || typeof v === "number")) as Record<string, string | number> : undefined;
   return { message: i.message, ...(params && Object.keys(params).length ? { params } : {}), ...(i.constraint ? { author: true } : {}) };

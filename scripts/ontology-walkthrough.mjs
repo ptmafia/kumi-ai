@@ -4,16 +4,16 @@
 //   2. 导入 dtc-core 定义：看到差异（8 个对象类型、9 个指标全部「新增」）；发布检查发现缺集成 → 「用集成构建助手接入」带预填；
 //   3. 建好 4 个集成（POST /resources，代替集成构建助手的 save_integration），发布 v1；试算缺设置 →「去填写」打开本体设置抽屉、定位到缺的那一项，
 //      在界面上填好来源参数、时区、币种（计划 M1-12）；
-//   4. 业务地图（按关系排：「一」在上、「多」在下，块按宽度换行；来源是色条与图例；指标收进卡片，只有跨类型的 ROAS 是胶囊、细虚线默认就画；
-//      指向 ROAS 只亮它用到的订单与每日广告花费；点一下在右侧栏列出公式与用到的类型，「查看详情」打开抽屉；进地图前保存设置的提示已自己收掉）；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 我方口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
-//   5. 新建营销活动「双 11」（约束拦下结束早于开始）、关联 14 个广告活动；另一个营销活动关联到第 51 个时被约束拒绝；
-//   6. Agent 编辑页「能力 → 本体」绑定共享核心、勾选动作「改预算」，保存并发布；
+//   4. 关系图（按关系排：「一」在上、「多」在下，块按宽度换行；来源是色条与图例；指标收进卡片，只有跨类型的 ROAS 是胶囊、细虚线默认就画；
+//      指向 ROAS 只亮它用到的订单与每日广告花费；点一下在右侧栏列出公式与用到的类型，「查看详情」打开抽屉；进地图前保存设置的提示已自己收掉）；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 自有口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
+//   5. 新建营销活动「双 11」（验证规则拦下结束早于开始）、关联 14 个广告活动；另一个营销活动关联到第 51 个时被验证规则拒绝；
+//   6. Agent 编辑页「能力 → 本体」绑定公共本体、勾选动作「改预算」，保存并发布；
 //   7. 会话里问「双 11 各渠道 ROAS」：resolve_entity（confident）→ compute_metric → show_card；卡片「来源：」写口径、核对通过，点开是只读的指标抽屉；
 //   8. 调动作 onto_set_budget：先出确认卡，确认后写入；
 //   9. 评估页「指标口径一致的比例」100%。
 // 几何：1280×800 / 1280×640 / 420 宽；会话页用 walkthrough-geometry.mjs，其他页面内联检查（不横向溢出、按钮与抽屉在视口内、关系图高度、表头吸顶；
 // 有对话框 / 抽屉时提示不压住里面的按钮——导入成功的提示还在时打开发布检查专门查一次）。
-// 三语：zh 全流程；en / ja 再走总览、核心页、指标抽屉、会话卡片（en 里不能有汉字，[data-user-content] 除外；ja 说明文字按词组断行）。
+// 三语：zh 全流程；en / ja 再走总览、公共本体页、指标抽屉、会话卡片（en 里不能有汉字，[data-user-content] 除外；ja 说明文字按词组断行）。
 // 最后断言服务器日志里没有未打码的邮箱。
 // 用法：npm run build && node scripts/ontology-walkthrough.mjs（环境变量：CHROME_PATH、ONTOLOGY_WALK_OUT）
 import { spawn } from "node:child_process";
@@ -280,7 +280,7 @@ try {
     await langCheck(label);
   };
   // 用户自己的内容（名字、会话标题、提问、本体作者写的标题）：不算界面漏翻；有些出现在界面句子里（「Looked for "双 11"」），检查前先去掉
-  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "模板起步", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "共享核心", "营销活动", "属于", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
+  const userText = () => [...modelTexts, ...core.metrics.map((m) => m.description).filter(Boolean), "所有者的工作空间", "模板起步", "双 11 各渠道 ROAS（平台口径）", "把双 11 的预算改成 6000", "双 11 各渠道 ROAS", "改双 11 预算", "ROAS（平台口径）", "投放分析", "所有者", "公共本体", "营销活动", "属于", "双 11", "包含", "投", "所"].sort((a, b) => b.length - a.length);
   const langCheck = async (label) => {
     if (LANG === "en") {
       const han = await page.evaluate((USER_TEXT) => {
@@ -327,7 +327,7 @@ try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(150);
   };
-  /** 表头吸顶：实例表格自己滚 300px 后，thead 仍在表格可视区顶部 */
+  /** 表头吸顶：对象表格自己滚 300px 后，thead 仍在表格可视区顶部 */
   const stickyHead = async (label) => {
     const r = await page.evaluate(() => {
       const box = document.querySelector("[data-ontology-object-table] .overflow-auto");
@@ -463,7 +463,7 @@ try {
     if (!/接入 GA4 后可以回答/.test(ft) || !/落地页/.test(ft)) errors.push(`[T4] GA4 一项没写能多回答哪些问题：${ft.replace(/\s+/g, " ").slice(0, 160)}`);
     if (!(await first.locator('[data-ontology-next="build_integration"]').count())) errors.push("[T4] GA4 一项没有「用集成构建助手接入」");
     if (!(await page.locator("[data-ontology-next-publish]").count()) || !(await page.locator("[data-ontology-next-assistant]").count())) errors.push("[T4] 下一步没有「检查并发布」和「交给构建助手继续」");
-    await allViewports("T05-核心-起步后-概览");
+    await allViewports("T05-公共本体-起步后-概览");
   });
 
   await journey("T5 检查并发布：基准问题过门槛，发布 v1；之后主按钮换成「去接数据」，清单多一项上传营销活动", async () => {
@@ -485,7 +485,7 @@ try {
     if (await page.locator("[data-ontology-next-publish]").count()) errors.push("[T5] 发布后主行动区不该还是「检查并发布」");
     if (!(await page.locator('[data-ontology-hero-action="connect"]').count())) errors.push("[T5] 发布后、还缺数据时主按钮应是「去接数据」");
     await page.locator('[data-ontology-access="upload:marketing_initiative"]').waitFor({ timeout: 15000 });
-    await allViewports("T07-核心-已发布-数据接入");
+    await allViewports("T07-公共本体-已发布-数据接入");
   });
   await useWorkspace(setup.workspaceId);
 
@@ -536,7 +536,7 @@ try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.keyboard.press("Escape");
     await page.locator("[data-ontology-issues]").first().waitFor({ state: "detached", timeout: 5000 });
-    await allViewports("03-核心-草稿");
+    await allViewports("03-公共本体-草稿");
   });
 
   await journey("03 发布检查：缺集成，给集成构建助手入口并带预填", async () => {
@@ -568,7 +568,7 @@ try {
     notes.push(`发布确认：${h}`);
     if (!/v1/.test(h)) errors.push(`[04] 发布确认没写 v1：${h}`);
     const unavailable = await page.getByRole("region", { name: "暂不可算的指标" }).innerText().catch(() => "");
-    if (!/ROAS/.test(unavailable)) errors.push(`[04] 发布确认里没列出暂不可算的 ROAS（我方口径）：${unavailable}`);
+    if (!/ROAS/.test(unavailable)) errors.push(`[04] 发布确认里没列出暂不可算的 ROAS（自有口径）：${unavailable}`);
     // 缺业务说明：提醒（不阻止发布）+「去补说明」→ 补一条 → 重新检查，类型少一个
     const hint = page.locator("[data-ontology-describe-hint]");
     await hint.waitFor({ timeout: 5000 });
@@ -600,7 +600,7 @@ try {
     if (qs.length < 3 || qs.length > 5) errors.push(`[04] 可以问的问题应 3–5 个，实际 ${qs.length}`);
     // 没有 Agent 绑定：主行动区给「绑定到 Agent」（缺数据时是次要按钮）
     if (!(await page.locator("[data-ontology-next-bind]").count())) errors.push("[04] 没有 Agent 绑定时没给「绑定到 Agent」");
-    await allViewports("07-核心-已发布v1");
+    await allViewports("07-公共本体-已发布v1");
   });
 
   await journey("04b 本体设置：试算缺设置 →「去填写」打开设置并定位到缺的那一项，在界面上填好", async () => {
@@ -657,10 +657,10 @@ try {
     await page.locator('[data-ontology-tab="overview"]').click();
     const after = await page.locator("[data-ontology-settings-summary]").innerText();
     if (/没填/.test(after) || !/Asia\/Shanghai/.test(after)) errors.push(`[04b] 填好后概览还写着没填：${after.replace(/\s+/g, " ").slice(0, 160)}`);
-    await allViewports("07e-核心-设置已填");
+    await allViewports("07e-公共本体-设置已填");
   });
 
-  await journey("05 业务地图：按关系排、来源色条与图例、指标收进卡片、跨类型指标胶囊、侧栏、数据状态", async () => {
+  await journey("05 关系图：按关系排、来源色条与图例、指标收进卡片、跨类型指标胶囊、侧栏、数据状态", async () => {
     // M1-14：前面保存设置的提示不该一直留着压住地图——不操作时几秒内自己消失
     const t0 = Date.now();
     await page.locator('[data-sonner-toast]').first().waitFor({ state: "detached", timeout: 8000 }).catch(() => errors.push("[05] 提示 8 秒还没消失"));
@@ -668,12 +668,12 @@ try {
     await page.locator('[data-ontology-tab="links"]').click();
     await page.locator("[data-ontology-graph]").waitFor();
     await page.waitForTimeout(800);
-    // 地图改版（docs/research/2026-10-11-ontology-map-viz.md）：来源只作色条与图例；只有跨类型的我方口径 ROAS 是胶囊，其余指标收进卡片
+    // 地图改版（docs/research/2026-10-11-ontology-map-viz.md）：来源只作色条与图例；只有跨类型的自有口径 ROAS 是胶囊，其余指标收进卡片
     const sources = await page.locator("[data-ontology-map-source]").evaluateAll((els) => els.map((e) => e.getAttribute("data-ontology-map-source")));
     if (sources.join(",") !== "team,ads,store,analytics") errors.push(`[05] 来源图例不对：${sources.join(",")}`);
     if ((await page.locator("[data-ontology-node-bar]").count()) !== 8) errors.push("[05] 8 张类型卡片都该有来源色条");
     const capsules = await page.locator('[data-ontology-node-kind="metric"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-ontology-node")));
-    if (capsules.join(",") !== "metric:roas") errors.push(`[05] 只有我方口径 ROAS 该是胶囊：${capsules.join(",")}`);
+    if (capsules.join(",") !== "metric:roas") errors.push(`[05] 只有自有口径 ROAS 该是胶囊：${capsules.join(",")}`);
     if ((await page.locator('[data-ontology-node="ad_spend_daily"]').getAttribute("data-ontology-node-metrics")) !== "3") errors.push("[05] 每日广告花费卡片该写 3 个指标");
     if (!(await page.locator('[data-ontology-node="ad_account"]').count()) || !(await page.locator("[data-ontology-map-orphans]").count())) errors.push("[05] 孤立的广告账户应在「还没有关系」区");
     const st = async (id) => page.locator(`[data-ontology-node="${id}"]`).getAttribute("data-ontology-node-status");
@@ -810,12 +810,12 @@ try {
     const table = await page.locator('[aria-label="关系"]').innerText();
     if (!/每条每日广告花费属于一个广告活动/.test(table) || !/按广告活动的平台、活动 ID 自动对应/.test(table)) errors.push(`[05] 关系表没写成句子：${table.slice(0, 200)}`);
     await allViewports("09c-关系表");
-    // 约束：句子 + 违反会怎样；表达式收在技术细节里
+    // 验证规则：句子 + 违反会怎样；表达式收在技术细节里
     await page.locator('[data-ontology-tab="constraints"]').click();
-    const cons = await page.locator('[aria-label="约束"]').innerText();
-    for (const want of ["一个营销活动最多包含 50 个广告活动", "营销活动的结束日期如果填了，不能早于开始日期", "违反时：保存时会被拦下"]) if (!cons.includes(want)) errors.push(`[05] 约束没写成「${want}」：${cons.slice(0, 200)}`);
-    if (/count\(link|end_date >=/.test(cons)) errors.push("[05] 约束主视图露出了表达式");
-    await allViewports("09d-约束");
+    const cons = await page.locator('[aria-label="验证规则"]').innerText();
+    for (const want of ["一个营销活动最多包含 50 个广告活动", "营销活动的结束日期如果填了，不能早于开始日期", "违反时：保存时会被拦下"]) if (!cons.includes(want)) errors.push(`[05] 验证规则没写成「${want}」：${cons.slice(0, 200)}`);
+    if (/count\(link|end_date >=/.test(cons)) errors.push("[05] 验证规则主视图露出了表达式");
+    await allViewports("09d-验证规则");
   });
 
   await journey("06 试算 ROAS（平台口径）11-01~11-11 按平台", async () => {
@@ -845,7 +845,7 @@ try {
     await page.waitForTimeout(300);
   });
 
-  await journey("07 暂不可算（ROAS 我方口径）→ 改用对照指标", async () => {
+  await journey("07 暂不可算（ROAS 自有口径）→ 改用对照指标", async () => {
     await page.locator('[data-ontology-metric="roas"]').click();
     await page.locator("[data-ontology-metric-drawer]").waitFor();
     await page.getByText("暂不可算：", { exact: false }).first().waitFor();
@@ -872,10 +872,10 @@ try {
   });
 
   let d11 = "";
-  await journey("09 新建营销活动「双 11」：约束拦下结束早于开始，改对后保存", async () => {
+  await journey("09 新建营销活动「双 11」：验证规则拦下结束早于开始，改对后保存", async () => {
     await page.goto(base + "/#/ontology/core?tab=objects&type=marketing_initiative");
     await page.locator("[data-ontology-objects]").waitFor();
-    await allViewports("14-实例-营销活动-空");
+    await allViewports("14-对象-营销活动-空");
     await page.locator("[data-ontology-object-new]").click();
     const dlg = page.locator('[role="dialog"]');
     await dlg.locator("input").first().waitFor();
@@ -887,14 +887,14 @@ try {
     await page.locator("[data-ontology-object-save]").click();
     const err = page.locator("[data-ontology-object-error]");
     await err.waitFor({ timeout: 10000 });
-    if (!/结束日期不能早于开始日期/.test(await err.innerText())) errors.push(`[09] 约束提示不对：${await err.innerText()}`);
-    await allViewports("15-实例-约束拦下");
+    if (!/结束日期不能早于开始日期/.test(await err.innerText())) errors.push(`[09] 验证规则提示不对：${await err.innerText()}`);
+    await allViewports("15-对象-验证规则拦下");
     await dlg.locator('input[type="date"]').nth(0).fill("2026-11-01");
     await dlg.locator('input[type="date"]').nth(1).fill("2026-11-11");
     await page.locator("[data-ontology-object-save]").click();
     await page.locator("[data-ontology-object-drawer]").waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
-    await allViewports("16-实例抽屉-双11");
+    await allViewports("16-对象抽屉-双11");
   });
 
   await journey("10 关联广告活动：搜「双11」全选 14 个", async () => {
@@ -910,7 +910,7 @@ try {
     await page.waitForTimeout(1500);
     const txt = await page.locator('[data-ontology-relation="initiative_campaigns"]').first().innerText();
     if (!/14/.test(txt)) errors.push(`[10] 关联后没显示 14 个：${txt.slice(0, 80)}`);
-    await allViewports("18-实例抽屉-已关联14个", async () => page.locator("[data-ontology-object-related]").scrollIntoViewIfNeeded());
+    await allViewports("18-对象抽屉-已关联14个", async () => page.locator("[data-ontology-object-related]").scrollIntoViewIfNeeded());
     // 在图上查看：数据视图从「双 11」出发——14 个广告活动、按它的期间算的关键指标
     await page.locator("[data-ontology-view-on-map]").click();
     await page.waitForURL(/tab=links.*oid=/, { timeout: 5000 });
@@ -934,7 +934,7 @@ try {
     if (!d11) throw new Error("没找到「双 11」：" + JSON.stringify(rows).slice(0, 200));
   });
 
-  await step("10b 约束：一个营销活动关联到第 51 个广告活动被拒绝", async () => {
+  await step("10b 验证规则：一个营销活动关联到第 51 个广告活动被拒绝", async () => {
     const d12 = await ok("POST", "/ontology/objects/marketing_initiative", { value: { code: "d12", name: "双 12", start_date: "2026-12-01", end_date: "2026-12-12" } });
     const oid = d12._oid ?? d12.object?._oid;
     const ws = await page.evaluate(() => localStorage.getItem("kumi-workspace"));
@@ -944,7 +944,7 @@ try {
     else notes.push(`第 51 个被拒绝：${r.status} ${r.body.error ?? r.body.message}`);
   });
 
-  await step("10c 实例：每日花费按日期（表头吸顶）", async () => {
+  await step("10c 对象：每日花费按日期（表头吸顶）", async () => {
     await page.goto(base + "/#/ontology/core?tab=objects&type=ad_spend_daily");
     await page.locator("[data-ontology-objects]").waitFor();
     await page.getByRole("combobox", { name: "日期范围" }).click();
@@ -958,10 +958,10 @@ try {
       await page.waitForTimeout(300);
       await stickyHead(`每日花费 ${v.name}`);
     }
-    await allViewports("19-实例-每日花费");
+    await allViewports("19-对象-每日花费");
   });
 
-  await journey("11 Agent 编辑页：能力 → 本体，绑定共享核心、勾选「改预算」，保存并发布", async () => {
+  await journey("11 Agent 编辑页：能力 → 本体，绑定公共本体、勾选「改预算」，保存并发布", async () => {
     await page.goto(base + `/#/agents/${setup.analystId}?tab=capabilities`);
     await page.reload();
     const btn = page.getByRole("button", { name: "选择本体" });
@@ -970,7 +970,7 @@ try {
     await btn.click();
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("checkbox").first().click();
-    if ((await dlg.getByRole("checkbox").first().getAttribute("aria-checked")) !== "true" && !(await dlg.getByRole("checkbox").first().isChecked())) throw new Error("没选上共享核心");
+    if ((await dlg.getByRole("checkbox").first().getAttribute("aria-checked")) !== "true" && !(await dlg.getByRole("checkbox").first().isChecked())) throw new Error("没选上公共本体");
     await allViewports("20-Agent-选择本体");
     await dlg.getByRole("button", { name: "完成" }).click();
     await page.locator("[data-ontology-list]").waitFor();
@@ -1044,7 +1044,7 @@ try {
     await line.waitFor({ timeout: 5000 });
     const t = await line.innerText();
     notes.push(`页头：${t}`);
-    if (!/共享核心 v1/.test(t)) errors.push(`[14] 页头没写「共享核心 v1」：${t}`);
+    if (!/公共本体 v1/.test(t)) errors.push(`[14] 页头没写「公共本体 v1」：${t}`);
     await shot("24-会话-页头本体");
     await page.keyboard.press("Escape");
   });
@@ -1093,7 +1093,7 @@ try {
     await allViewports("27-评估-指标口径一致", async () => region.scrollIntoViewIfNeeded());
   });
 
-  // =========================== en / ja：总览、核心页、指标抽屉、会话卡片 ===========================
+  // =========================== en / ja：总览、公共本体页、指标抽屉、会话卡片 ===========================
   for (const lang of ["en", "ja"]) {
     LANG = lang;
     await page.evaluate(async (l) => {
@@ -1107,10 +1107,10 @@ try {
       await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
       await allViewports("L1-总览");
     });
-    await step("核心页（概览、关系图）", async () => {
+    await step("公共本体页（概览、关系图）", async () => {
       await page.goto(base + "/#/ontology/core");
       await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
-      await allViewports("L2-核心-概览");
+      await allViewports("L2-公共本体-概览");
       // 本体设置抽屉（计划 M1-12）：概览「设置」一节打开
       await page.locator("[data-ontology-settings-open]").click();
       await page.locator("[data-ontology-settings]").waitFor({ timeout: 5000 });
@@ -1119,7 +1119,7 @@ try {
       await page.locator("[data-ontology-settings]").waitFor({ state: "detached", timeout: 5000 });
       await page.locator('[data-ontology-tab="links"]').click();
       await page.locator("[data-ontology-graph]").waitFor();
-      await allViewports("L3-核心-关系图", async (v) => {
+      await allViewports("L3-公共本体-关系图", async (v) => {
         if (v.width < 768) {
           const radio = page.getByRole("radio").first();
           if (await radio.count()) await radio.click();
@@ -1177,6 +1177,95 @@ try {
       await allViewports("L8-模板对话框");
       await page.keyboard.press("Escape");
       await useWorkspace(setup.workspaceId);
+    });
+  }
+
+  // =========================== 三语术语页（docs/research/2026-10-11-ontology-terminology.md）===========================
+  // 本体总览、新建场景本体、类型页签与抽屉、关系表、规则与指令：新词在、旧词不在
+  let termScenarioId = "";
+  const OLD = { zh: /共享核心|核心类型|复用核心|人工维护|业务地图|也叫|约束|实例/, en: /Shared core|shared core|Link types|Constraints|Guidance|Also called/, ja: /共有コア|コアのタイプ|制約|ガイダンス|別名/ };
+  const noOld = async (where) => {
+    const text = await page.locator("main").innerText().catch(() => "");
+    const dlg = await page.locator('[role="dialog"]').allInnerTexts().catch(() => []);
+    const m = (text + "\n" + dlg.join("\n")).match(OLD[LANG]);
+    if (m) errors.push(`[${LANG} 术语 ${where}] 还有旧词「${m[0]}」`);
+  };
+  for (const lang of ["zh", "en", "ja"]) {
+    LANG = lang;
+    await page.evaluate(async (l) => {
+      await fetch("/api/auth/locale", { method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ locale: l }) });
+      localStorage.setItem("kumi-locale", l);
+    }, lang);
+    await step("术语：本体总览与新建场景本体", async () => {
+      await page.goto(base + "/#/ontology");
+      await page.reload();
+      await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
+      await noOld("总览");
+      await allViewports("TERM1-本体总览");
+      await page.getByRole("button", { name: T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成") }).first().click();
+      await page.locator('[role="dialog"]').waitFor({ timeout: 5000 });
+      await noOld("新建场景本体");
+      await allViewports("TERM2-新建场景本体");
+      await page.keyboard.press("Escape");
+    });
+    await step("术语：类型、关系、规则与指令", async () => {
+      await page.goto(base + "/#/ontology/core");
+      await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
+      await page.locator('[data-ontology-tab="types"]').click();
+      await page.locator("[data-ontology-type]").first().waitFor({ timeout: 10000 });
+      await noOld("类型页签");
+      await allViewports("TERM3-类型页签");
+      await page.locator("[data-ontology-type]").first().click();
+      await page.locator("[data-ontology-type-drawer]").waitFor({ timeout: 10000 });
+      await noOld("类型抽屉");
+      await allViewports("TERM4-类型抽屉");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      await page.locator('[data-ontology-tab="links"]').click();
+      await page.getByRole("radio", { name: T("表", "Table", "表") }).click();
+      await noOld("关系");
+      await allViewports("TERM5-关系");
+      const tab = await page.locator('[data-ontology-tab="constraints"]').innerText();
+      if (!tab.trim().startsWith(T("规则与指令", "Rules & instructions", "ルールと指示"))) errors.push(`[${LANG} 术语] 页签名不对：${tab}`);
+      await page.locator('[data-ontology-tab="constraints"]').click();
+      await page.locator('[aria-label="' + T("验证规则", "Validation rules", "入力規則") + '"]').first().waitFor({ timeout: 10000 });
+      await noOld("规则与指令");
+      await allViewports("TERM6-验证规则");
+      await allViewports("TERM7-AI指令", async () => page.getByRole("heading", { name: T("AI 指令", "AI instructions", "AI 指示") }).first().scrollIntoViewIfNeeded().catch(() => {}));
+    });
+    // 走查 11 X3：只引用公共类型的场景本体，页头计数、指标页签（「公共本体」标记）都算上引用的类型
+    await step("术语：场景本体页（引用公共类型）", async () => {
+      if (!termScenarioId) {
+        const pub = (await ok("GET", "/ontology/core")).data.published;
+        const uses = (pub?.types ?? []).map((x) => x.name);
+        if (!uses.length) throw new Error("公共本体还没有已发布的类型");
+        termScenarioId = (await ok("POST", "/ontology/scenarios", { name: "大促复盘", slug: "term_review", uses })).id;
+      }
+      await page.goto(base + `/#/ontology/${termScenarioId}`);
+      await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
+      await noOld("场景本体概览");
+      await allViewports("TERM9-场景本体-概览");
+      await page.locator('[data-ontology-tab="metrics"]').click();
+      await page.waitForTimeout(500);
+      const metrics = await page.locator("main").innerText();
+      if (!metrics.includes(T("公共本体", "Shared ontology", "共通オントロジー"))) errors.push(`[${LANG} 术语 场景指标] 引用类型上的公共本体指标没有「公共本体」标记`);
+      await noOld("场景本体指标");
+      await allViewports("TERM10-场景本体-指标");
+    });
+    await step("术语：发布对话框（?open=publish）", async () => {
+      await page.goto(base + "/#/ontology");
+      await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
+      await page.goto(base + "/#/ontology/core?open=publish");
+      await page.locator("[data-ontology-publish-headline]").waitFor({ timeout: 30000 });
+      await noOld("发布对话框");
+      // 发布检查的问题句里插着用户写的类型名（中文），英文的汉字检查不适用：只截图
+      for (const v of VIEWPORTS) {
+        await page.setViewportSize({ width: v.width, height: v.height });
+        await page.waitForTimeout(300);
+        await shot(`TERM8-发布对话框-${v.name}`);
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.keyboard.press("Escape");
     });
   }
 } finally {

@@ -19,7 +19,7 @@ export function LoadFailed({ message, onRetry }: { message: string; onRetry: () 
   );
 }
 
-/** 状态一行：发布状态 · 版本 · 数据怎么存（按实际内容：只实时查询 / 数据存在 Kumi / 两种都有，contentModel.dataModeOf；不知道时不写） */
+/** 状态一行：发布状态 · 版本 · 数据怎么存（按实际内容：只实时查询 / 导入到 Kumi / 两种都有，contentModel.dataModeOf；不知道时不写） */
 export function StatusLine({ v, dirty, empty, mode, extra, className }: { v: number; dirty: boolean; empty: boolean; mode?: { key: string | null; label: string; hint: string } | null; extra?: ReactNode; className?: string }) {
   const s = statusOf({ v, dirty, empty });
   return (

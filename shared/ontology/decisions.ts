@@ -294,7 +294,7 @@ const firstSentence = (s: unknown, max: number) => {
  * - 第 1 步：报表时区、币种这类题挪到最后（走查 9：题序被打乱，币种排第一）。
  * 返回修补后的表单与改了什么（给模型的话）。
  */
-export function repairDecisionForm(raw: unknown, o: { step?: number; /** 这个对话在搭场景（场景跟共享核心的时区、币种，不问） */ scenario?: boolean } = {}): { form: unknown; changes: string[] } {
+export function repairDecisionForm(raw: unknown, o: { step?: number; /** 这个对话在搭场景（场景跟公共本体的时区、币种，不问） */ scenario?: boolean } = {}): { form: unknown; changes: string[] } {
   if (!isObj(raw) || !isObj(raw.properties)) return { form: raw, changes: [] };
   const form = clone(fillMissingTypes(raw) as Obj);
   const changes: string[] = [];
@@ -395,14 +395,14 @@ export function repairDecisionForm(raw: unknown, o: { step?: number; /** 这个�
       changes.push(`「${title}」用推荐项的说明写了推荐理由`);
     }
   }
-  // 搭场景时不问时区、币种：场景跟共享核心的设置走，场景里改不了（真实模型走查 11 一般 8）。在搭场景 = 这个对话建了场景，或这张表单在问场景名
+  // 搭场景时不问时区、币种：场景跟公共本体的设置走，场景里改不了（真实模型走查 11 一般 8）。在搭场景 = 这个对话建了场景，或这张表单在问场景名
   const tzKeys = (p: Obj) => Object.keys(p).filter((k) => isObj(p[k]) && isTimezoneOrCurrencyField(k, p[k] as Obj, (rawOptions(p[k] as Obj) ?? []).map((op) => op.const)));
   if (o.scenario || Object.entries(props).some(([k, f]) => isObj(f) && isNameField(k, f))) {
     const drop = tzKeys(props);
     if (drop.length && drop.length < Object.keys(props).length) {
       for (const k of drop) delete props[k];
       if (Array.isArray(form.required)) form.required = (form.required as unknown[]).filter((k) => !drop.includes(String(k)));
-      changes.push(`搭场景不问时区、币种（场景跟共享核心的设置）：去掉了「${drop.join("」「")}」`);
+      changes.push(`搭场景不问时区、币种（场景跟公共本体的设置）：去掉了「${drop.join("」「")}」`);
     }
   }
   // 第 1 步：时区、币种这类题放到最后（其余按模型给的顺序）

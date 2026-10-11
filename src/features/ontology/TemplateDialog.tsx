@@ -32,7 +32,7 @@ const ICON = { dtc: ShoppingBag, b2b: Building2 } as const;
  * 2. 逐个平台看接入情况（已接通 / 接入不完整 / 没有集成 / 未连接 / 缺设置），旁边一步就能完成的按钮——用集成构建助手接入或补动作（带预填）、去连接；
  *    不另做集成流程。已接通平台要填的设置就地填：能从账号里选的（Meta 广告账户、Google Ads 客户账号）点选；
  * 3. 报表时区与币种（预填浏览器时区、按语言猜的币种）；
- * 4. 「用这个模板起步」：已就绪平台的映射包 + 模板进共享核心草稿（不发布），没接全也能起步，缺的部分之后在概览「数据接入」里补。
+ * 4. 「用这个模板起步」：已就绪平台的数据包 + 模板进公共本体草稿（不发布），没接全也能起步，缺的部分之后在概览「数据接入」里补。
  * 从别的页面（集成构建助手、连接页）回来时，窗口回到前台就重新读接入情况。次要路径：导入定义（JSON）。
  * 一个平台都没接时主按钮换成「交给构建助手帮我接数据」（不只是灰着）；「去连接 / 去检查集成」带上回来的地址，
  * 集成详情顶上「回到本体」直接回到这个对话框（地址 #/ontology/core?start=1）。打开时焦点落在主按钮上（走查 8）。
@@ -53,7 +53,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
         setError("");
         setData(d);
         setValues((cur) => ({ ...d.core.values, ...cur }));
-        // 还是空的核心：时区、币种按浏览器与界面语言预填；已有设置的照用
+        // 还是空的公共本体：时区、币种按浏览器与界面语言预填；已有设置的照用
         setTimezone((cur) => cur || (d.core.empty && d.core.timezone === "UTC" ? browserTimezone() : d.core.timezone));
         setCurrency((cur) => cur || (d.core.empty && d.core.currency === "USD" ? guessCurrency(locale()) : d.core.currency));
       },
@@ -119,7 +119,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
           <DialogTitle>{t("用营销起步模板开始")}</DialogTitle>
           <DialogDescription>
             {t("模板按营销团队常用的口径，预先放好对象类型、关系、指标和基准问题，再按你接入的平台补齐数据来源。起步后是草稿，检查后再发布。")}
-            {data && !data.core.empty && <span className="mt-1 block">{t("共享核心里已有的内容不会被改动，只补上缺的。")}</span>}
+            {data && !data.core.empty && <span className="mt-1 block">{t("公共本体里已有的内容不会被改动，只补上缺的。")}</span>}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-5">

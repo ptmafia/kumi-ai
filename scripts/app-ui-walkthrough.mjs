@@ -404,7 +404,7 @@ try {
     await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
     const source = await ontoFrame().locator("#source").innerText();
     if (source !== setup.onto.source) throw new Error(`出处和 Agent 一侧不一样：应用「${source}」，Agent「${setup.onto.source}」`);
-    if (!/人工维护/.test(source)) throw new Error("出处里没写人工维护：" + source);
+    if (!/团队维护/.test(source)) throw new Error("出处里没写团队维护：" + source);
   });
   for (const vp of VIEWPORTS) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -426,7 +426,7 @@ try {
     await page.reload();
     await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
     const source = await ontoFrame().locator("#source").innerText();
-    if (!/Maintained in Kumi/.test(source) || /人工维护/.test(source)) throw new Error("英文界面的出处不对：" + source);
+    if (!/Maintained in Kumi/.test(source) || /团队维护/.test(source)) throw new Error("英文界面的出处不对：" + source);
     await shot("应用读本体-英文出处");
     await setLocale("zh");
   });

@@ -70,14 +70,14 @@ export async function handleOntologyImportApi(req: IncomingMessage, res: ServerR
       h.send(res, { consents: await listConsents(ctx) });
       return true;
     }
-    // 所有者同意一个类型保存个人信息（发布含个人信息属性的人工维护类型之前）
+    // 所有者同意一个类型保存个人信息（发布含个人信息属性的团队维护类型之前）
     if (parts.length === 2 && method === "POST") {
       assertConsentOwner(ctx);
       const b = parse(typeBody, await h.json(req, 5000));
       const a = await getOntology(ctx, b.ontology, { need: "view" });
       const data = ontologyData(a);
       const t = draftType(data.draft, b.type) ?? draftType(data.published, b.type);
-      if (!t || t.origin !== "native") fail(400, "没有人工维护的类型「{type}」", { type: b.type });
+      if (!t || t.origin !== "native") fail(400, "没有团队维护的类型「{type}」", { type: b.type });
       const props = uncoveredPii(await consentCoverage(ctx.workspaceId), a.id, t!);
       if (!props.length) fail(400, "「{type}」没有需要同意的个人信息属性", { type: t!.title || t!.name });
       const scope: ConsentScope = { kind: "type", ontologyId: a.id, type: t!.name, typeTitle: t!.title || t!.name, properties: props };
@@ -94,7 +94,7 @@ export async function handleOntologyImportApi(req: IncomingMessage, res: ServerR
       const b = parse(typeBody, await h.json(req, 5000));
       const a = await getOntology(ctx, b.ontology, { need: "edit" });
       const t = draftType(ontologyData(a).draft, b.type);
-      if (!t) fail(400, "没有人工维护的类型「{type}」", { type: b.type });
+      if (!t) fail(400, "没有团队维护的类型「{type}」", { type: b.type });
       const sent = await requestOwnerSetup(ctx, { assetId: a.id, data: { topic: "ontology_consent", assetKind: "ontology", name: t!.title || t!.name, type: t!.name } });
       h.send(res, { sent });
       return true;

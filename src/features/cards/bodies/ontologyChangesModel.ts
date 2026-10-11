@@ -88,16 +88,16 @@ const SETTING_LABEL: Record<string, string> = { timezone: CHANGE_FIELD_LABEL.tim
 export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name" | "detail">, title?: string): string {
   // 关系写成完整的句子（「关系 · 每个合作属于一个达人」），不只写「属于」
   const link = i.kind === "link" && i.detail?.link ? linkSentence({ ...i.detail.link, title: title ?? i.detail.link.title }) : null;
-  // 约束没写名字：显示「（未命名约束）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
-  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名约束）")) : (title ?? (i.title || i.name)));
+  // 验证规则没写名字：显示「（未命名验证规则）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
+  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名验证规则）")) : (title ?? (i.title || i.name)));
   return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, own].filter(Boolean).join(" · ");
 }
 
 export const sectionTitle = (s: ChangeSection) => t(CHANGE_SECTION_TITLE[s]);
 
-/** 评审项（分组）的标题：拆出去的核心变更写「共享核心 · 口径」 */
+/** 评审项（分组）的标题：拆出去的公共本体变更写「公共本体 · 口径」 */
 export function reviewItemTitle(id: string, title: string): string {
-  return id.startsWith("core:") ? t("共享核心 · {group}", { group: t(title) }) : t(title);
+  return id.startsWith("core:") ? t("公共本体 · {group}", { group: t(title) }) : t(title);
 }
 
 /** 取消 / 恢复勾选一条提交（参数 skip） */
@@ -125,13 +125,13 @@ export const skippedOf = (args: Record<string, unknown> | undefined): Set<number
 /** 前后对比的值：空写「（空）」 */
 export const rowValue = (v: string | null) => v ?? t("（空）");
 
-/** 前后对比的值：有业务话（维度标题、按日 / 按周、金额、我方口径……）用业务话，否则原值 */
+/** 前后对比的值：有业务话（维度标题、按日 / 按周、金额、自有口径……）用业务话，否则原值 */
 export function rowSide(r: Pick<ChangeRow, "before" | "after" | "words">, side: "before" | "after"): string {
   const w = r.words?.[side];
   return w?.length ? w.map((x) => t(x)).join(t("、")) : rowValue(r[side]);
 }
 
-/** 约束还没有名字（确认卡上提示改名） */
+/** 验证规则还没有名字（确认卡上提示改名） */
 export const untitledConstraint = (i: Pick<ChangeItem, "kind" | "title">, title?: string) => i.kind === "constraint" && !(title?.trim() || i.title);
 
 

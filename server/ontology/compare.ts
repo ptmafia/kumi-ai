@@ -1,5 +1,5 @@
 /**
- * 改前改后对比（本体 P1 E2，设计 §12.2；计划 E2）：口径、分群或动作改动进草稿后，后台自动比较草稿与已发布版回答受影响基准题的差别。
+ * 变更前后对比（本体 P1 E2，设计 §12.2；计划 E2）：口径、分群或动作改动进草稿后，后台自动比较草稿与已发布版回答受影响基准题的差别。
  *
  * - scheduleCompare(ctx, ref, { now? })：草稿相对已发布有要比较的变更（shared/ontology/compare.ts compareChanges）时，
  *   在草稿 build.compare 记一条 waiting（startAt = 现在 + 60 秒，期间再改就重新计时），并把定时任务 ontology_compare（键 = 本体 id）挪到 startAt；
@@ -133,7 +133,7 @@ export async function scheduleCompareQuietly(ctx: Context, ref: string): Promise
   try {
     await scheduleCompare(ctx, ref);
   } catch (e) {
-    log.warn("改前改后排期失败", { err: e });
+    log.warn("变更前后排期失败", { err: e });
   }
 }
 
@@ -209,7 +209,7 @@ async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ out
         const v = await pairwiseJudge(complete, { input: c.input, a: aIsDraft ? d : p, b: aIsDraft ? p : d });
         pairwise = v === "tie" ? "tie" : (v === "a") === aIsDraft ? "draft" : "published";
       } catch (e) {
-        log.warn("改前改后裁判出错", { err: e });
+        log.warn("变更前后裁判出错", { err: e });
       }
     }
     outcomes.push(judgeCase({ id: c.id, input: c.input, draft: d, published: p, pairwise }));

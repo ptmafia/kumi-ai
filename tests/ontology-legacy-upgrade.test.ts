@@ -1,7 +1,7 @@
 /**
- * 旧定义读取时规范化（真实模型走查 9 阻断 1）：走查 8 发布的共享核心里，约束是旧写法（type: exclusion / note，缺 check / severity / message），
- * 5 个指标缺 grains / perspective / format——新的发布检查一共报 21 个问题，共享核心任何新改动都发不出去。
- * 读取时能确定的补上、旧约束能转的转（排除 → 度量 filter，note → 说明），转不了的当说明保留并提示「待处理」，不挡发布；
+ * 旧定义读取时规范化（真实模型走查 9 阻断 1）：走查 8 发布的公共本体里，验证规则是旧写法（type: exclusion / note，缺 check / severity / message），
+ * 5 个指标缺 grains / perspective / format——新的发布检查一共报 21 个问题，公共本体任何新改动都发不出去。
+ * 读取时能确定的补上、旧验证规则能转的转（排除 → 度量 filter，note → 说明），转不了的当说明保留并提示「待处理」，不挡发布；
  * 发布检查的问题文案用标题和业务话（不出现字段名、英文名）。三库都跑。
  */
 import test, { after } from "node:test";
@@ -16,7 +16,7 @@ import { definitionHash } from "../shared/ontology/version.ts";
 
 const prop = (name: string, title: string, type: PropertyDef["type"], extra: Partial<PropertyDef> = {}): PropertyDef => ({ name, title, type, ...extra });
 
-/** 走查 8 的达人核心：合作（事件）→ 达人；度量、指标、约束都是合规的新写法 */
+/** 走查 8 的达人公共本体：合作（事件）→ 达人；度量、指标、验证规则都是合规的新写法 */
 function influencerCore(): OntologyDef {
   return {
     types: [
@@ -54,7 +54,7 @@ function influencerCore(): OntologyDef {
   };
 }
 
-/** 走查 8 留下的 v2 形状：指标去掉 grains / perspective / format，约束是 exclusion / note 旧写法 */
+/** 走查 8 留下的 v2 形状：指标去掉 grains / perspective / format，验证规则是 exclusion / note 旧写法 */
 function legacyShape(def: OntologyDef): OntologyDef {
   const d = structuredClone(def) as any;
   for (const m of d.metrics) {
@@ -91,7 +91,7 @@ test("upgradeDef：走查 9 的 21 个形状问题全部补上；新写法原样
   assert.equal(upgradeDef(fresh), fresh, "合规的定义原样返回（同一个对象）");
 });
 
-test("upgradeDef：比率无币种 → 百分比；有 check 的约束补 severity / message；转不了的旧约束当说明并标 legacy", () => {
+test("upgradeDef：比率无币种 → 百分比；有 check 的验证规则补 severity / message；转不了的旧验证规则当说明并标 legacy", () => {
   const d = influencerCore() as any;
   d.metrics.push({ name: "engagement_rate", title: "互动率", description: "互动 ÷ 曝光", type: "ratio", numerator: "collab_engagements", denominator: "collab_impressions", dimensions: [], timezone: "Asia/Shanghai" });
   d.constraints = [
@@ -130,7 +130,7 @@ const ws = "ws_onto_legacy";
 const { ctx: owner } = await seedWorkspace({ workspaceId: ws, userId: "u_ol_owner", name: "OL" });
 const data = async (): Promise<OntologyAssetData> => (await getOntology(owner, "core")).data;
 
-test("走查 8 的已发布内容不再挡发布：读出来就补好，加一个新类型能发布，旧约束的提醒不挡", async () => {
+test("走查 8 的已发布内容不再挡发布：读出来就补好，加一个新类型能发布，旧验证规则的提醒不挡", async () => {
   await saveDraft(owner, "core", { definition: influencerCore(), expectedDraftHash: (await data()).draftHash });
   const first = await publishCheck(owner, "core");
   assert.deepEqual(first.problems, [], JSON.stringify(first.problems));

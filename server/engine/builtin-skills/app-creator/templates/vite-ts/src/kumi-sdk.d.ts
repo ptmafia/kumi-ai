@@ -74,7 +74,7 @@ export type AssetContent =
 // ---- 本体（kumi-app.json 的 ontology）----
 /** 期间：预设或 { from, to }（含两端，按本体时区） */
 export type OntologyPeriod = "today" | "yesterday" | "last_7_days" | "last_14_days" | "last_30_days" | "last_90_days" | "this_week" | "last_week" | "this_month" | "last_month" | { from: string; to: string };
-/** 出处：指标名、口径版本、模式（live 实时 / stored 人工维护）、数据截至、只算的分群 */
+/** 出处：指标名、口径版本、模式（live 实时 / stored 团队维护）、数据截至、只算的分群 */
 export type OntologyProvenance = { title?: string; perspective?: "ours" | "platform"; version?: number; scope?: string; mode: "live" | "stored"; asOf?: number; fetchedAt?: number; platforms?: string[]; segment?: { name?: string; title: string; v: number }; [k: string]: unknown };
 /**
  * describe() 不带参数的概览：只用来检查本体能不能用（available / reason），不要每次打开应用都调。

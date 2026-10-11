@@ -1,8 +1,8 @@
 /**
  * 卡片口径出处（计划 M1-8，设计 §4.5）：
- *   - 来源标签的各种组合：实时只含 Meta、实时含多个来源、场景口径、平台口径、人工维护；
+ *   - 来源标签的各种组合：实时只含 Meta、实时含多个来源、场景口径、平台口径、团队维护；
  *   - compute_metric 的结果 → 卡片出处带结构化口径（metric），卡片底部「来源：」按界面语言渲染，悬停看口径一句话；
- *   - 结果被截断、含多个币种时卡片上有提示；标了我方口径指标名却引用别的步骤的出处加「平台口径」。
+ *   - 结果被截断、含多个币种时卡片上有提示；标了自有口径指标名却引用别的步骤的出处加「平台口径」。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -19,14 +19,14 @@ import { metricSourceOf } from "../server/engine/cards/sources.ts";
 
 const base: CardSourceMetric = { name: "platform_roas", title: "ROAS（平台口径）", perspective: "platform", version: 1, scope: "core", mode: "live", platforms: ["Meta", "Google Ads"] };
 
-test("来源标签：实时只含 Meta / 含多个来源、场景口径、我方口径、人工维护；三种语言", () => {
+test("来源标签：实时只含 Meta / 含多个来源、场景口径、自有口径、团队维护；三种语言", () => {
   assert.equal(metricSourceLabel(base), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
   assert.equal(metricSourceLabel({ ...base, title: "花费", platforms: ["Meta"] }), "花费 · 平台口径 v1 · 实时 · 只含 Meta");
   assert.equal(metricSourceLabel({ ...base, title: "ROAS", perspective: "ours", scope: "promo", scenarioTitle: "大促复盘", version: 3 }), "ROAS · 大促复盘口径 v3 · 实时 · 含 Meta、Google Ads");
-  assert.equal(metricSourceLabel({ ...base, title: "ROAS", perspective: "ours", version: 2 }), "ROAS · 我方口径 v2 · 实时 · 含 Meta、Google Ads");
-  assert.equal(metricSourceLabel({ ...base, title: "预算", perspective: "ours", mode: "stored", platforms: [] }), "预算 · 我方口径 v1 · 人工维护");
+  assert.equal(metricSourceLabel({ ...base, title: "ROAS", perspective: "ours", version: 2 }), "ROAS · 自有口径 v2 · 实时 · 含 Meta、Google Ads");
+  assert.equal(metricSourceLabel({ ...base, title: "预算", perspective: "ours", mode: "stored", platforms: [] }), "预算 · 自有口径 v1 · 团队维护");
   assert.equal(metricSourceLabel({ ...base, title: "Spend", platforms: ["Meta"] }, "en"), "Spend · Platform-reported v1 · Live · Meta only");
-  assert.match(metricSourceLabel(base, "ja"), /プラットフォーム基準 v1/);
+  assert.match(metricSourceLabel(base, "ja"), /媒体報告値 v1/);
 });
 
 test("compute_metric 的结果 → 出处的口径（字段对应 provenance）；截断、多币种带上", () => {
@@ -59,7 +59,7 @@ test("卡片底部「来源：」按界面语言写口径，悬停看口径一�
   assert.match(html, /title="平台自报的转化价值 ÷ 花费"/);
   // 英文、日文：同一个出处按界面语言渲染
   assert.equal(sourceLabel(d.card.sources[0], "en"), "ROAS（平台口径） · Platform-reported v1 · Live · includes Meta, Google Ads");
-  assert.match(sourceLabel(d.card.sources[0], "ja"), /^ROAS（平台口径） · プラットフォーム基準 v1 · /);
+  assert.match(sourceLabel(d.card.sources[0], "ja"), /^ROAS（平台口径） · 媒体報告値 v1 · /);
   const warn = render(details({ ...base, truncated: true, currencies: ["CNY", "USD"] }));
   assert.match(warn, /ROAS（平台口径） 的数据被截断（实时查询有上限），数字偏小/);
   assert.match(warn, /ROAS（平台口径） 含多个币种（CNY、USD），按币种分别计算，没有合计/);
@@ -70,7 +70,7 @@ test("卡片底部「来源：」按界面语言写口径，悬停看口径一�
   assert.deepEqual(sourceNotes(details(base).card.sources), []);
 });
 
-test("标了我方口径指标名却引用平台自报字段：出处加「平台口径」；不是指标的出处照旧", () => {
+test("标了自有口径指标名却引用平台自报字段：出处加「平台口径」；不是指标的出处照旧", () => {
   const d = details(undefined, true);
   assert.equal(sourceLabel(d.card.sources[0]), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads · 平台口径");
   assert.equal(sourceLabel({ stepId: "x", label: "读取报表" }), "读取报表");
@@ -82,7 +82,7 @@ test("点「来源：」里的指标出处：打开只读的指标抽屉（按�
   assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, ontologyId: "ontology_core1", ontologyV: 3 } }), { ontology: "ontology_core1", name: "platform_roas", version: 1, ontologyV: 3 });
   // 场景口径：运行时的指标名带场景前缀，抽屉里用场景里的名字
   assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo", ontologyId: "ontology_sc1" } }), { ontology: "ontology_sc1", name: "roas", version: 1 });
-  // 旧卡片没有本体 id：核心的指标按 core 打开；场景的没法定位，退回跳到步骤
+  // 旧卡片没有本体 id：公共本体的指标按 core 打开；场景的没法定位，退回跳到步骤
   assert.deepEqual(metricDrawerTarget({ stepId: "c", label: "x", metric: base }), { ontology: "core", name: "platform_roas", version: 1 });
   assert.equal(metricDrawerTarget({ stepId: "c", label: "x", metric: { ...base, name: "promo.roas", scope: "promo" } }), null);
   assert.equal(metricDrawerTarget({ stepId: "c", label: "读取报表" }), null);

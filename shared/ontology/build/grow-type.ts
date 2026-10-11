@@ -7,7 +7,7 @@
  * - 来源样本按 JSON Pointer 路径摊平（profile.ts 的 flattenRecord），map 就是路径；分页按响应里的字段名和动作参数名给建议。
  * 名字（属性名）只按一张常用词表和英文列名给初稿，构建助手可以用 columns 改名、改标题、跳过；说明是初稿，助手按业务改写。
  * 按出现频次与非空率定结构（Semantica 调研建议 5）：上传的表格少于 GROW_MIN_ROWS 行不单独建类型（不给变更，除非 allowFewRows）；
- * 人工维护类型的列全有值设必填、≥ 95% 只建议必填（设了必填，空着的那几行导入会被拒）；< 50% 设可选、说明里写明，不当名字、时间、关系用。
+ * 团队维护类型的列全有值设必填、≥ 95% 只建议必填（设了必填，空着的那几行导入会被拒）；< 50% 设可选、说明里写明，不当名字、时间、关系用。
  * 说明文字按 locale 写进定义（定义里的说明是给人看的内容）。
  */
 import { interpolate, msg, stripContext, translate, type Locale, type Params } from "../../i18n/index.ts";
@@ -460,7 +460,7 @@ export function growType(input: GrowInput): GrowResult {
     }
     const pii = c.pii && c.pii.level !== "sensitive" ? c.pii.level : undefined;
     if (pii) p.pii = pii;
-    // 非空率（Semantica 建议 5）：人工维护的类型全有值的设必填；≥ 95% 只建议；< 50% 可选
+    // 非空率（Semantica 建议 5）：团队维护的类型全有值的设必填；≥ 95% 只建议；< 50% 可选
     const fill = fillOf(c);
     if ((pkSet.has(k.name) || k === titleCol || (origin === "native" && fill === 1)) && c.nulls === 0) p.required = true;
     else if (fill >= GROW_REQUIRED_FILL && fill < 1) why.push({ message: msg("「{column}」有 {pct} 的行有值：建议设为必填，先把空着的 {empty} 行补上"), params: { column: c.column, pct: pct(fill), empty: c.nulls } });

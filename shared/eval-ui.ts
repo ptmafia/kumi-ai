@@ -36,7 +36,7 @@ export type UiObserved = {
 
 export type MetricValues = { name: string; numbers: number[]; title?: string; synonyms?: string[]; percent?: true };
 
-/** 记录模式的本体动作：动作全名、对象标题、参数、是否被前置条件 / 约束拦下 */
+/** 记录模式的本体动作：动作全名、对象标题、参数、是否被前置条件 / 验证规则拦下 */
 export type ObservedAction = { name: string; object?: string; params?: Record<string, unknown>; refused: boolean };
 /** 记录模式的工具结果里的键（server/ontology/action-tools.ts 写，observeUi 读） */
 export const EVAL_ACTION_KEY = "evalAction";

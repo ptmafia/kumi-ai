@@ -1,14 +1,14 @@
 /**
  * 变更分类（计划 §A.7「classifyChange 规则」，设计 §3.7 / §3.8）：
  * - auto：加可选的非个人信息属性（名字与样本都不像个人信息）；加同义词；补空着的说明（≤ 300 字）；
- *   说明 / 约束只加了触发词（P1 E3）；
+ *   说明 / 验证规则只加了触发词（P1 E3）；
  *   单选属性加选项（只放宽）；加外键关系且两端类型都已发布。
  * - 收窄一律 review（Semantica 建议 4）：选项、关系端点、基数、同义词、触发词、来源映射收成旧集合的真子集，
  *   以及字段从有值改成空——上面的 auto 规则都只认「旧的全在、只多不少」，其余改动落到 review。
- * - owner：任何来源类型改成落盘（storage: stored）；人工维护的类型新增 contact / personal 属性；改 piiAccess。
+ * - owner：任何来源类型改成落盘（storage: stored）；团队维护的类型新增 contact / personal 属性；改 piiAccess。
  *   P0 里 owner 一律不能发布（同步与存储同意还没开放）；例外：所有者已同意保存的个人信息属性（上传导入的同意，
  *   onto_consents，计划 M2-10）不再归为 owner，按涉及个人信息归为 review。
- * - review：其余一律——指标、约束、动作、身份规则、分组规则、关系依据、个人信息分级、已有来源映射的改动、任何删除。
+ * - review：其余一律——指标、验证规则、动作、身份规则、分组规则、关系依据、个人信息分级、已有来源映射的改动、任何删除。
  */
 import { sameJson } from "./hash.ts";
 import { parseOwner } from "./diff.ts";
@@ -153,7 +153,7 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
       return c.op === "add" && !c.before && v.length <= AUTO_DESCRIPTION_MAX && owner !== null ? "auto" : "review";
     }
     case "source":
-      // 来源只是给新属性补了映射（已有的取值、入参、翻页都没变）：只新增，不改口径（检查变化、映射包更新，计划 M2-7）
+      // 来源只是给新属性补了映射（已有的取值、入参、翻页都没变）：只新增，不改口径（检查变化、数据包更新，计划 M2-7）
       return c.op === "update" && mapOnlyExtended(c.before as SourceBinding | undefined, c.value as SourceBinding | undefined) ? "auto" : "review";
     case "guidance":
     case "constraint":
@@ -172,12 +172,12 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
   function endpointPublished(name: string): boolean {
     if (!published) return false;
     if (published.types.some((t) => t.name === name || (layer === "scenario" && parseName(t.name).local === name))) return true;
-    // 场景里引用的核心类型：核心总是用最新已发布版本，已引用（uses）即视为已发布
+    // 场景里引用的公共类型：公共本体总是用最新已发布版本，已引用（uses）即视为已发布
     return layer === "scenario" && (published.uses ?? []).includes(name);
   }
 }
 
-/** 说明 / 约束只是加了触发词（其余字段都没变；原有的触发词都还在——去掉、换掉、收窄要评审，Semantica 建议 4） */
+/** 说明 / 验证规则只是加了触发词（其余字段都没变；原有的触发词都还在——去掉、换掉、收窄要评审，Semantica 建议 4） */
 function onlyTriggersChanged(before: unknown, after: unknown): boolean {
   if (!before || !after || typeof before !== "object" || typeof after !== "object") return false;
   const { triggers: bt, ...br } = before as { triggers?: string[] };
@@ -197,7 +197,7 @@ function optionsOnlyWidened(before: PropertyDef | undefined, after: PropertyDef)
   return old.every((o) => values.has(o.value) && sameJson(o, (ao ?? []).find((x) => x.value === o.value))) && (ao ?? []).length > old.length;
 }
 
-/** 来源只多了映射键（已有的键、入参、翻页、过滤都没变；映射包版本号可以变） */
+/** 来源只多了映射键（已有的键、入参、翻页、过滤都没变；数据包版本号可以变） */
 function mapOnlyExtended(before: SourceBinding | undefined, after: SourceBinding | undefined): boolean {
   if (!before || !after) return false;
   const { map: bm, pack: bp, ...br } = before;

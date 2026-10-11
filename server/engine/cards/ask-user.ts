@@ -238,7 +238,7 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
       const builder = cfg.ontologyCreator === true;
       const step = builder ? buildStepOf(tc.sessionId) : undefined;
-      // 这个对话在搭场景：不问时区、币种（场景跟共享核心；真实模型走查 11 一般 8）
+      // 这个对话在搭场景：不问时区、币种（场景跟公共本体；真实模型走查 11 一般 8）
       const scenario = builder ? !!(await sessionScenario(tc.ctx, tc.sessionId).catch(() => null)) : false;
       // 同一题重交时按上一次的题序排（deepseek 重交时会把键按字母重排，见 keepFieldOrder）
       const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step, scenario }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);

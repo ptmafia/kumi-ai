@@ -28,7 +28,7 @@ export const COUNT = {
   actions: (n: number) => countOf(n, msg("1 个动作"), msg("{n} 个动作")),
   properties: (n: number) => countOf(n, msg("1 个属性"), msg("{n} 个属性")),
   agentsUsing: (n: number) => countOf(n, msg("1 个 Agent 在用"), msg("{n} 个 Agent 在用")),
-  usesCore: (n: number) => countOf(n, msg("引用 1 个核心类型"), msg("引用 {n} 个核心类型")),
+  usesCore: (n: number) => countOf(n, msg("引用 1 个公共类型"), msg("引用 {n} 个公共类型")),
   changes: (n: number) => countOf(n, msg("1 处变更"), msg("{n} 处变更")),
   moreIssues: (n: number) => countOf(n, msg("还有 1 个问题"), msg("还有 {n} 个问题")),
   extensionsAdded: (n: number) => countOf(n, msg("本场景加了 1 个扩展属性"), msg("本场景加了 {n} 个扩展属性")),
@@ -77,7 +77,7 @@ export function filterScenarios(list: OntologySummary[], o: { q: string; mine: b
   return searchItems(own, o.q, (s) => ({ name: s.name, description: s.description, keywords: [s.slug] }));
 }
 
-/** 场景一行的计数：引用核心 N 个类型 · 类型 / 指标 / 动作 · 绑定 Agent */
+/** 场景一行的计数：引用公共本体 N 个类型 · 类型 / 指标 / 动作 · 绑定 Agent */
 export function scenarioCounts(s: Pick<OntologySummary, "uses" | "types" | "metrics" | "actions" | "agents">): string[] {
   return [
     COUNT.usesCore(s.uses),
@@ -103,13 +103,13 @@ export function suggestSlug(name: string): string {
 }
 
 export const slugProblem = (slug: string): string | null =>
-  !slug ? t("请填写标识") : slug === "core" ? t("「core」留给共享核心，请换一个") : SCENARIO_SLUG.test(slug) ? null : t("用小写字母开头，只含小写字母、数字和下划线，2–24 个字");
+  !slug ? t("请填写标识") : slug === "core" ? t("「core」留给公共本体，请换一个") : SCENARIO_SLUG.test(slug) ? null : t("用小写字母开头，只含小写字母、数字和下划线，2–24 个字");
 
 // ── 草稿差异 ──
 
 export type Mark = "added" | "changed" | "removed";
 
-/** 一组变更里每个条目的标记：类型（含属性、来源、同义词、说明的改动）、关系、约束、说明、指标、动作 */
+/** 一组变更里每个条目的标记：类型（含属性、来源、同义词、说明的改动）、关系、验证规则、说明、指标、动作 */
 export type DiffMarks = {
   types: Map<string, Mark>;
   links: Map<string, Mark>;
@@ -191,8 +191,8 @@ const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
   type: (n) => countOf(n, msg("1 个对象类型"), msg("{n} 个对象类型")),
   property: (n) => countOf(n, msg("1 个属性"), msg("{n} 个属性")),
   link: (n) => countOf(n, msg("1 条关系"), msg("{n} 条关系")),
-  constraint: (n) => countOf(n, msg("1 条约束"), msg("{n} 条约束")),
-  guidance: (n) => countOf(n, msg("1 条说明"), msg("{n} 条说明")),
+  constraint: (n) => countOf(n, msg("1 条验证规则"), msg("{n} 条验证规则")),
+  guidance: (n) => countOf(n, msg("1 条 AI 指令"), msg("{n} 条 AI 指令")),
   measure: (n) => countOf(n, msg("1 个度量"), msg("{n} 个度量")),
   metric: (n) => countOf(n, msg("1 个指标"), msg("{n} 个指标")),
   action: (n) => countOf(n, msg("1 个动作"), msg("{n} 个动作")),
@@ -203,7 +203,7 @@ const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
   description: (n) => countOf(n, msg("1 处描述"), msg("{n} 处描述")),
   setting: (n) => countOf(n, msg("1 项设置"), msg("{n} 项设置")),
   extension: (n) => countOf(n, msg("1 个扩展属性"), msg("{n} 个扩展属性")),
-  uses: (n) => countOf(n, msg("1 个引用的核心类型"), msg("{n} 个引用的核心类型")),
+  uses: (n) => countOf(n, msg("1 个引用的公共类型"), msg("{n} 个引用的公共类型")),
   segment: (n) => countOf(n, msg("1 个分群"), msg("{n} 个分群")),
   owner: (n) => countOf(n, msg("1 处负责人设置"), msg("{n} 处负责人设置")),
 };
@@ -236,7 +236,7 @@ export const DIFF_SECTION_LABEL: Record<DiffSection, string> = {
   types: t("tab::对象类型"),
   links: t("tab::关系"),
   metrics: t("tab::指标"),
-  constraints: t("约束与说明"),
+  constraints: t("验证规则与 AI 指令"),
   actions: t("tab::动作"),
   other: t("其他"),
 };
@@ -265,7 +265,7 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
 export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): string {
   const typeTitle = (name: string | undefined) => {
     if (!name) return "";
-    // 场景里改的是引用的核心类型时从核心里找标题（走查 11 G6：「新增 store」）
+    // 场景里改的是引用的公共类型时从公共本体里找标题（走查 11 G6：「新增 store」）
     const ty = def?.types.find((x) => x.name === name) ?? before?.types.find((x) => x.name === name) ?? core?.types.find((x) => x.name === name);
     return ty?.title || name;
   };
@@ -288,8 +288,8 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
     case "extension":
       return t("{type} 的扩展属性 {name}", { type: typeTitle(c.type), name: c.name });
     case "uses":
-      // 写核心类型的标题，不露标识名（走查 10：发布对话框写「引用核心类型 store / store_event」）
-      return t("引用核心类型 {name}", { name: core?.types.find((x) => x.name === c.name)?.title || typeTitle(c.name) });
+      // 写公共类型的标题，不露标识名（走查 10：发布对话框写「引用公共类型 store / store_event」）
+      return t("引用公共类型 {name}", { name: core?.types.find((x) => x.name === c.name)?.title || typeTitle(c.name) });
     case "link": {
       const l = def?.links.find((x) => x.name === c.name) ?? before?.links.find((x) => x.name === c.name);
       return l ? `${typeTitle(l.from)} ${l.title} → ${typeTitle(l.to)}` : c.name;
@@ -381,7 +381,7 @@ export function publishBlockedReason(d: Pick<OntologyDetail, "data" | "canPublis
   const s = detailStatus(d);
   if (s.key === "empty") return t("草稿还是空的");
   if (s.key === "published") return t("没有未发布的修改");
-  if (!d.canPublish) return d.data.layer === "core" ? t("共享核心由工作空间所有者发布") : t("需要编辑权限");
+  if (!d.canPublish) return d.data.layer === "core" ? t("公共本体由工作空间所有者发布") : t("需要编辑权限");
   return null;
 }
 
@@ -416,16 +416,16 @@ export function parseImport(text: string): { ok: true; def: OntologyDef; name?: 
 
 // ── 对象类型 ──
 
-/** 类型的来源：人工维护 / 来自哪些集成（集成标识） */
+/** 类型的来源：团队维护 / 来自哪些集成（集成标识） */
 export function typeOrigin(ty: Pick<ObjectTypeDef, "origin" | "sources">): string {
-  if (ty.origin === "native") return t("人工维护");
+  if (ty.origin === "native") return t("团队维护");
   const ints = [...new Set((ty.sources ?? []).map((s) => s.integration))];
   return ints.length ? t("实时 · 来自 {sources}", { sources: joinList(ints) }) : t("实时 · 还没有来源");
 }
 
 export const KIND_LABEL: Record<ObjectTypeDef["kind"], string> = { entity: t("实体"), event: t("事件") };
 
-/** 场景页的两组：本场景的类型、引用的核心类型（core：核心已发布定义，取标题与属性） */
+/** 场景页的两组：本场景的类型、引用的公共类型（core：公共本体已发布定义，取标题与属性） */
 export function scenarioTypeGroups(draft: OntologyDef, core: OntologyDef | null): { own: ObjectTypeDef[]; referenced: { name: string; type: ObjectTypeDef | null; extension: number }[] } {
   return {
     own: draft.types,
@@ -459,7 +459,7 @@ export const VERSION_KIND_LABEL: Record<"publish" | "auto_apply" | "rollback", s
 
 export const CARDINALITY_LABEL: Record<string, string> = { one_to_one: t("cardinality::一对一"), one_to_many: t("cardinality::一对多"), many_to_one: t("cardinality::多对一"), many_to_many: t("cardinality::多对多") };
 export const BASIS_LABEL: Record<string, string> = { foreign_key: t("按外键"), id_rule: t("按 ID 映射"), manual: t("人工关联") };
-export const PERSPECTIVE_LABEL: Record<string, string> = { platform: t("平台口径"), ours: t("我方口径") };
+export const PERSPECTIVE_LABEL: Record<string, string> = { platform: t("平台口径"), ours: t("自有口径") };
 
 /** 属性的来源字段：每个来源绑定里映射到它的取值（JSON Pointer 或常量） */
 export function sourceFieldsOf(ty: Pick<ObjectTypeDef, "sources">, prop: string): string[] {

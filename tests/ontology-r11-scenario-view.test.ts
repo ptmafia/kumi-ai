@@ -1,8 +1,8 @@
 // 走查 11 X3：场景页把引用的公共本体类型当成「空」。
 // - 类型页签：场景自己的类型存成全名（mp.member）时，不再拼成「mp.mp.member」去查数据（抽屉报没有对象类型、控制台 400）；
-// - 业务地图：引用的公共本体类型上能用的指标画出来，不写「还没有指标」；
-// - 页头计数：引用的类型带来的关系、指标、实例也算上；
-// - 实例抽屉：外键关系（不写 onto_links）也列出关联的对象，不写「这个类型没有关系」。三库都跑（接口部分）。
+// - 关系图：引用的公共本体类型上能用的指标画出来，不写「还没有指标」；
+// - 页头计数：引用的类型带来的关系、指标、对象也算上；
+// - 对象抽屉：外键关系（不写 onto_links）也列出关联的对象，不写「这个类型没有关系」。三库都跑（接口部分）。
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -59,7 +59,7 @@ test("类型页签：场景自己的类型存成全名时按「mp.member」查�
   assert.doesNotMatch(html, /data-ontology-data-status="empty"/);
 });
 
-test("业务地图：引用的公共本体类型上能用的指标画在它身上，不再写「还没有指标」", async () => {
+test("关系图：引用的公共本体类型上能用的指标画在它身上，不再写「还没有指标」", async () => {
   const { mapData } = await import("../src/features/ontology/mapModel.ts");
   const d = mapData({ layer: "scenario", slug: "c", def: scenarioOnlyUses(), core: coreDef(), typeTitle: (n) => n });
   const ev = d.nodes.find((n) => n.id === "store_event")!;
@@ -70,7 +70,7 @@ test("业务地图：引用的公共本体类型上能用的指标画在它身�
   assert.ok(d.edges.some((e) => e.kind === "link"), "引用的类型之间的关系也画");
 });
 
-// ── 接口：页头计数、实例抽屉的外键关系 ──
+// ── 接口：页头计数、对象抽屉的外键关系 ──
 
 await setupTestDb("ontology-r11-scenario-view");
 await import("../server/assets/hooks");
@@ -108,7 +108,7 @@ await insertObject(ctx, coreRt, "store", { store_id: "S2", store_name: "北京�
 await insertObject(ctx, coreRt, "store_event", { event_id: "E1", event_name: "开业", store_id: "S1", event_date: "2026-09-01", cost: 100 });
 await insertObject(ctx, coreRt, "store_event", { event_id: "E2", event_name: "周年庆", store_id: "S1", event_date: "2026-09-08", cost: 200 });
 
-test("页头计数：只引用公共本体类型的场景，关系、指标、实例按引用的类型算", async () => {
+test("页头计数：只引用公共本体类型的场景，关系、指标、对象按引用的类型算", async () => {
   const r = await call(`/ontology/${sc.id}`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.counts.links, 1);
@@ -116,7 +116,7 @@ test("页头计数：只引用公共本体类型的场景，关系、指标、�
   assert.equal(r.body.counts.objects, 4);
 });
 
-test("实例抽屉：外键关系也列出关联的对象（两个方向）", async () => {
+test("对象抽屉：外键关系也列出关联的对象（两个方向）", async () => {
   const r = await call(`/ontology/objects/store/${sh._oid}/related`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const g = r.body.groups.find((x: any) => x.link === "store_event_store");

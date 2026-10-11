@@ -1,4 +1,4 @@
-// 分群（P1 计划 N1，设计 §2.1）：纯属性分群在人工维护类型上编成 SQL；来源类型（假平台）按 ROAS / 花费算出 4 个命中；
+// 分群（P1 计划 N1，设计 §2.1）：纯属性分群在团队维护类型上编成 SQL；来源类型（假平台）按 ROAS / 花费算出 4 个命中；
 // daysInRow 只算已经结束的整天；500 上限与 truncated；用到的指标暂不可算 → 分群暂不可算；发布检查拒绝引用分群、
 // 指标维度里没有分群的类型。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -74,7 +74,7 @@ test("发布写回分群的 availability；运行时按全名、标题、同义�
   assert.throws(() => findSegment(rt, "不存在"), (e: unknown) => e instanceof ApiError && e.code === "unknown_segment");
 });
 
-test("纯属性分群：人工维护类型编成 SQL（按属性、按一跳关系）", async () => {
+test("纯属性分群：团队维护类型编成 SQL（按属性、按一跳关系）", async () => {
   const big = await members("big_budget");
   assert.deepEqual(big.oids, [d11._oid]);
   assert.equal(big.count, 1);
@@ -134,7 +134,7 @@ test("发布检查：分群引用别的分群、用到的指标不能按分群�
   assert.deepEqual(plan.map((c) => `${c.op}:${c.name}:${c.class}`).sort(), ["add:by_date:auto", "add:chained:auto"]);
 });
 
-test("接口：POST /ontology/:id/segments/:name/count「现在 N 个」；实例列表与实时查询带 ?segment= 只列分群里的对象", async () => {
+test("接口：POST /ontology/:id/segments/:name/count「现在 N 个」；对象列表与实时查询带 ?segment= 只列分群里的对象", async () => {
   const { sha } = await import("../server/store.ts");
   await insertRow("auth_sessions", { token: sha("tok_seg"), userId, expiresAt: Date.now() + 3600_000 });
   const call = async (path: string, method = "GET") => {
@@ -186,7 +186,7 @@ test("确认卡（本体变更清单）：新增分群写「现在命中谁」�
   assert.ok(items.every((i: any) => i.kind === "segment" && i.classification === "auto" && i.autoApply && !i.mustReview), JSON.stringify(items));
 });
 
-test("人工维护类型的分群命中超过 100 个（查询引擎 in 上限）：实例列表、导出、query_objects、计数都能用", async () => {
+test("团队维护类型的分群命中超过 100 个（查询引擎 in 上限）：对象列表、导出、query_objects、计数都能用", async () => {
   const many = await loadRuntime(ctx, { ids: [coreId] });
   for (let i = 0; i < 150; i++) await insertObject(ctx, many, "marketing_initiative", { code: `mid${i}`, name: `中批 ${i}`, budget: 8000 });
   const r = await members("mid_budget");

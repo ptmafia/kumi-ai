@@ -32,14 +32,14 @@ export type ChangeListView = {
   pending: number;
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
-  /** 改前改后（P1 E2）：口径 / 动作分组下的一行；没有要比较的变更时 null */
+  /** 变更前后（P1 E2）：口径 / 动作分组下的一行；没有要比较的变更时 null */
   compare?: CompareView | null;
 };
 
 /**
  * 概览「待处理」（计划 M2-5，设计 §3.8）：要人处理的本体变更——助手提出的口径等必须评审通过才能发布；含个人信息的要工作空间所有者同意保存；
  * 被退回的带着意见。每条用业务语言写、带依据。可以整批「发起评审」（复用评审单），能发布的人可以直接「通过」，编辑者可以「撤回修改」；
- * 所有者就地「同意保存」，其他人「请所有者同意」（复用个人信息同意，M2-10）。和总览核心卡「待处理 N 项」是同一个数。
+ * 所有者就地「同意保存」，其他人「请所有者同意」（复用个人信息同意，M2-10）。和总览公共本体卡「待处理 N 项」是同一个数。
  */
 export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: OntologyDetail; me: string; onChanged: () => void; onBlocking?: (n: number, consent: number) => void }) {
   const ref = detail.data.layer === "core" ? "core" : detail.id;
@@ -51,7 +51,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   useEffect(() => {
     void reload();
   }, [ref, detail.data.draftHash, detail.data.v]);
-  // 改前改后还在比较：每 10 秒刷新一次（后台比较完不会改草稿）
+  // 变更前后还在比较：每 10 秒刷新一次（后台比较完不会改草稿）
   const comparing = !!view?.compare?.needed && (view.compare.status === null || view.compare.status === "waiting" || view.compare.status === "running");
   useEffect(() => {
     if (!comparing) return;
@@ -74,15 +74,15 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   useEffect(() => onBlocking?.(blockingCount, consentCount), [blockingCount, consentCount]); // eslint-disable-line react-hooks/exhaustive-deps
   // 确认框放在清单外面也渲染：「全部通过」之后清单清空、整块不显示，确认框不能跟着被卸掉
   // （开着的确认框被直接卸掉会留下页面不响应点击的遮罩状态，下一次点击没反应——走查 8「全部通过第一次点没反应」）
-  // 场景里改共享核心的条目拆进了核心草稿：在场景这里也说一声，给入口（走查 10：助手叫用户去场景的待处理，那里是空的）
+  // 场景里改公共本体的条目拆进了公共本体草稿：在场景这里也说一声，给入口（走查 10：助手叫用户去场景的待处理，那里是空的）
   const corePending = detail.data.layer === "scenario" ? (detail.corePending ?? 0) : 0;
   const coreNote =
     corePending > 0 ? (
       <div data-ontology-core-pending className="flex flex-wrap items-center gap-2 rounded-lg border border-warn-border bg-warn-surface px-4 py-3">
-        <span className="min-w-0 flex-1 text-ui text-ink">{t("有 {n} 项改动在共享核心里：要在共享核心的「待处理」里处理和发布。", { n: corePending })}</span>
+        <span className="min-w-0 flex-1 text-ui text-ink">{t("有 {n} 项改动在公共本体里：要在公共本体的「待处理」里处理和发布。", { n: corePending })}</span>
         <Button size="sm" variant="secondary" onClick={() => go({ name: "ontologyCore", open: "pending" })} data-ontology-core-pending-open>
           <ExternalLink />
-          {t("去共享核心的待处理")}
+          {t("去公共本体的待处理")}
         </Button>
       </div>
     ) : null;
@@ -226,7 +226,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
       )}
       {view.findings.length > 0 && view.layer === "core" && <p className="m-0 text-caption text-ink-3">{pendingFindingsLine(view.findings.length, view.groups.length > 0)}</p>}
       {view.findings.length > 0 && view.layer !== "core" && (
-        // 场景没有「检查变化」：使用缺口（P1 E1）要人看的条目直接列在这里，整批「让助手处理」
+        // 场景没有「检查变化」：改进建议（P1 E1）要人看的条目直接列在这里，整批「让助手处理」
         <div className="flex flex-col gap-2" data-ontology-findings>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {view.findings.map((f) => (

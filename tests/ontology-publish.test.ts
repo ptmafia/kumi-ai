@@ -1,6 +1,6 @@
 /**
  * 本体发布（计划 M1-4「发布流程」，设计 §1.9 每一行）：加可选属性通过、改主键拒绝、去掉属性 = 停用、
- * 核心删掉被场景引用的属性被拒并列出场景、同名指标没声明被拒、stored / 含个人信息的人工维护类型被拒、
+ * 公共本体删掉被场景引用的属性被拒并列出场景、同名指标没声明被拒、stored / 含个人信息的团队维护类型被拒、
  * 指标版本 2 → 3、回滚后 v 递增、来源集成要存在且已发布、注册的检查、权限与乐观锁、已发布定义缓存。三库都跑。
  */
 import test, { after } from "node:test";
@@ -34,13 +34,13 @@ const blocked = async (fn: () => Promise<unknown>, pred: (p: any) => boolean, la
   });
 };
 const metric = (d: OntologyDef | null, name: string) => d?.metrics.find((m) => "name" in m && m.name === name) as MetricDef;
-/** 核心：DTC 示例 + 一个我方口径的 ROAS（带归因 → 暂不可算） */
+/** 公共本体：DTC 示例 + 一个自有口径的 ROAS（带归因 → 暂不可算） */
 const core1 = (): OntologyDef =>
   mut(coreDef(), (d) => {
-    d.metrics.push({ name: "roas", title: "ROAS", description: "我方口径", type: "ratio", numerator: "conversion_value", denominator: "spend", dimensions: ["platform"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "ratio", attribution: { window: "7d_click" } });
+    d.metrics.push({ name: "roas", title: "ROAS", description: "自有口径", type: "ratio", numerator: "conversion_value", denominator: "spend", dimensions: ["platform"], grains: ["day"], timezone: "Asia/Shanghai", perspective: "ours", format: "ratio", attribution: { window: "7d_click" } });
   });
 
-test("核心 v1：通过发布检查；槽位、指标版本 1、可算性（带归因的暂不可算）", async () => {
+test("公共本体 v1：通过发布检查；槽位、指标版本 1、可算性（带归因的暂不可算）", async () => {
   await put("core", core1());
   const check = await publishCheck(owner, "core");
   assert.deepEqual(check.problems, []);
@@ -88,7 +88,7 @@ test("去掉属性 = 停用：数据保留、槽位不变", async () => {
   assert.equal(after1.slot, before.slot);
 });
 
-test("场景：引用核心发布；同名指标没声明被拒，复用或声明场景口径就好", async () => {
+test("场景：引用公共本体发布；同名指标没声明被拒，复用或声明场景口径就好", async () => {
   const s = await createScenario(editor, { name: "大促", slug: "big_promo", uses: ["campaign"] });
   const def = mut(scenarioDef(), (d) => {
     d.measures.push({ name: "objective_count", on: "campaign", agg: "count_distinct", property: "objective", title: "有目标的活动" });
@@ -96,8 +96,8 @@ test("场景：引用核心发布；同名指标没声明被拒，复用或声�
   });
   await saveDraft(editor, s.id, { definition: def, expectedDraftHash: (await getOntology(editor, s.id)).data.draftHash });
   const r = await publish(editor, s.id);
-  assert.equal(r.v, 1, "场景负责人能发布场景");
-  // 和核心指标同名、没声明
+  assert.equal(r.v, 1, "场景所有者能发布场景");
+  // 和公共指标同名、没声明
   const clash = mut(def, (d) => d.metrics.push({ ...metric(coreDef(), "spend_total"), name: "spend_total" }));
   await saveDraft(editor, s.id, { definition: clash, expectedDraftHash: (await getOntology(editor, s.id)).data.draftHash });
   await blocked(() => publish(editor, s.id), (p) => p.code === "metric_clash", "同名指标");
@@ -107,18 +107,18 @@ test("场景：引用核心发布；同名指标没声明被拒，复用或声�
   await saveDraft(editor, s.id, { definition: def, expectedDraftHash: (await getOntology(editor, s.id)).data.draftHash });
 });
 
-test("核心删掉被场景引用的属性：拒绝，列出场景与引用处", async () => {
+test("公共本体删掉被场景引用的属性：拒绝，列出场景与引用处", async () => {
   await put("core", mut((await data("core")).draft, (d) => (d.types[0].properties = d.types[0].properties.filter((p) => p.name !== "objective"))));
   const check = await publishCheck(owner, "core");
   assert.equal(check.ok, false);
   assert.equal(check.plan.affectedScenarios.length, 1);
   assert.equal(check.plan.affectedScenarios[0].name, "大促");
   assert.ok(check.plan.affectedScenarios[0].issues.some((i) => i.path.startsWith("measures.")));
-  await blocked(() => publish(owner, "core"), (p) => p.code === "breaks_scenario" && p.params.scenario === "大促", "核心删属性");
+  await blocked(() => publish(owner, "core"), (p) => p.code === "breaks_scenario" && p.params.scenario === "大促", "公共本体删属性");
   await put("core", (await data("core")).published!);
 });
 
-test("stored 来源类型、含个人信息的人工维护类型：拒绝（同步与存储同意还没开放）", async () => {
+test("stored 来源类型、含个人信息的团队维护类型：拒绝（同步与存储同意还没开放）", async () => {
   const base = (await data("core")).draft;
   await put("core", mut(base, (d) => (d.types[0].storage = "stored")));
   let check = await publishCheck(owner, "core");
@@ -196,7 +196,7 @@ test("注册的检查：problem 拒绝发布、warning 进检查结果", async (
   await publish(owner, "core");
 });
 
-test("权限与乐观锁：编辑者能检查不能发布核心；草稿哈希对不上 409", async () => {
+test("权限与乐观锁：编辑者能检查不能发布公共本体；草稿哈希对不上 409", async () => {
   await put("core", mut((await data("core")).draft, (d) => (d.description = "再改一次")));
   assert.ok((await publishCheck(editor, "core")).ok);
   await assert.rejects(() => publish(editor, "core"), (e: any) => e.status === 403);

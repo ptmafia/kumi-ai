@@ -47,15 +47,15 @@ test("13 张表都建好了", async () => {
   }
 });
 
-test("asset_ontologies：slug 在工作空间内唯一；核心每个工作空间只能一行（coreMarker），场景 coreMarker 为空可多行", async () => {
+test("asset_ontologies：slug 在工作空间内唯一；公共本体每个工作空间只能一行（coreMarker），场景 coreMarker 为空可多行", async () => {
   const r = repo(E.AssetOntologies);
   const base = { workspaceId: ws, draft: "{}", published: null, v: 0, draftHash: "d", publishedHash: null, settings: "{}", publishedAt: null };
   await r.insert({ ...base, id: "ontology_core", layer: "core", slug: "core", coreMarker: 1 });
   await r.insert({ ...base, id: "ontology_s1", layer: "scenario", slug: "marketing", coreMarker: null });
   await r.insert({ ...base, id: "ontology_s2", layer: "scenario", slug: "sales", coreMarker: null });
-  await rejectsUnique(r.insert({ ...base, id: "ontology_core2", layer: "core", slug: "core2", coreMarker: 1 }), "第二个核心");
+  await rejectsUnique(r.insert({ ...base, id: "ontology_core2", layer: "core", slug: "core2", coreMarker: 1 }), "第二个公共本体");
   await rejectsUnique(r.insert({ ...base, id: "ontology_s3", layer: "scenario", slug: "marketing", coreMarker: null }), "重复 slug");
-  // 另一个工作空间可以有自己的核心与同名 slug
+  // 另一个工作空间可以有自己的公共本体与同名 slug
   await r.insert({ ...base, workspaceId: "ws_other", id: "ontology_core_o", layer: "core", slug: "core", coreMarker: 1 });
   const big = "x".repeat(70_000);
   await r.update({ id: "ontology_core" }, { draft: JSON.stringify({ pad: big }), published: JSON.stringify({ pad: big }) });

@@ -1,9 +1,9 @@
 /**
  * 分组规则（计划 M2-7；设计 §3.7）：例如「名称以 2611_ 开头的广告活动 → 归入营销活动『双 11』」。
- * - applyGroupingRules(ctx)：对共享核心已发布的规则，实时取成员（广告活动），能明确判定的建人工关系
+ * - applyGroupingRules(ctx)：对公共本体已发布的规则，实时取成员（广告活动），能明确判定的建手动关联
  *   （basis manual，evidence { rule, value }）；命中多个目标的不建，进待处理；已经人工归到别处的不动。
  * - previewGroupingRule(ctx, rule)：还没保存的规则先预览命中哪些（句子 + 命中列表 + 冲突 / 已归到别处）。
- * - confirmGroupingRule(ctx, rule, oids)：确认后才生效——把勾选的命中项关联上，规则写进共享核心草稿（发布后新活动自动归进来）。
+ * - confirmGroupingRule(ctx, rule, oids)：确认后才生效——把勾选的命中项关联上，规则写进公共本体草稿（发布后新活动自动归进来）。
  * 实时取数用运行者的凭据。
  */
 import { In, IsNull } from "typeorm";
@@ -33,7 +33,7 @@ type Loaded = { coreId: string; def: OntologyDef; rt: OntologyRuntime };
 async function loadCore(ctx: Context): Promise<Loaded> {
   const a = await getOntology(ctx, "core", { need: "edit" });
   const data = ontologyData(a);
-  if (!data.published) fail(400, "共享核心还没发布：发布后才能按分组规则归类", undefined, { code: "unpublished" });
+  if (!data.published) fail(400, "公共本体还没发布：发布后才能按分组规则归类", undefined, { code: "unpublished" });
   const rt = await loadRuntime(ctx, { ids: [a.id] });
   return { coreId: a.id, def: data.published!, rt };
 }
@@ -43,7 +43,7 @@ const titleOf = (value: Record<string, unknown>, prop: string, fallback: string)
   return typeof v === "string" && v.trim() ? v : typeof v === "number" ? String(v) : fallback;
 };
 
-/** 成员（实时取，或人工维护的实例） */
+/** 成员（实时取，或团队维护的对象） */
 async function membersOf(ctx: Context, l: Loaded, ends: RuleEnds): Promise<{ members: GroupingMember[]; truncated: boolean; errors: LiveSourceReport[] }> {
   const m = ends.member;
   if (m.origin === "source") {
@@ -58,7 +58,7 @@ async function membersOf(ctx: Context, l: Loaded, ends: RuleEnds): Promise<{ mem
   return { members: rows.map((r) => ({ oid: r.id, title: titleOf(JSON.parse(r.value || "{}"), m.titleProperty, r.key), record: JSON.parse(r.value || "{}") })), truncated: rows.length >= 1000, errors: [] };
 }
 
-/** 规则里的目标（人工维护的实例）：key → oid / 标题 */
+/** 规则里的目标（团队维护的对象）：key → oid / 标题 */
 async function targetsOf(ctx: Context, ends: RuleEnds, keys: string[]): Promise<Map<string, GroupingTarget>> {
   const ids = new Map(keys.map((k) => [objectId(ctx.workspaceId, ends.target.name, k), k]));
   const rows = ids.size ? await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In([...ids.keys()]), deletedAt: IsNull() }, select: { id: true, key: true, value: true } }) : [];
@@ -155,7 +155,7 @@ export type GroupingPreview = {
   errors: LiveSourceReport[];
 };
 
-/** 补全规则（关系、目标类型默认取能分组的那条人工关系）并检查 */
+/** 补全规则（关系、目标类型默认取能分组的那条手动关联）并检查 */
 function resolveRule(def: OntologyDef, input: RuleInput): { rule: GroupingRuleDef; ends: RuleEnds } {
   const links = def.links.filter((x) => x.basis === "manual");
   const linkName = input.link ?? links.find((x) => def.types.find((t) => t.name === (input.target.type ?? "") && (x.from === t.name || x.to === t.name)))?.name ?? links[0]?.name;
@@ -167,7 +167,7 @@ function resolveRule(def: OntologyDef, input: RuleInput): { rule: GroupingRuleDe
   if (!parsed.success) fail(400, "分组规则的格式不对", undefined, { code: "invalid_rule" });
   const rule = parsed.data as GroupingRuleDef;
   const ends = ruleEnds(def, rule);
-  if (!ends) fail(400, "找不到能用来分组的人工关系：先在共享核心里建好「营销活动 包含 广告活动」这类关系并发布", undefined, { code: "no_grouping_link" });
+  if (!ends) fail(400, "找不到能用来分组的手动关联：先在公共本体里建好「营销活动 包含 广告活动」这类关系并发布", undefined, { code: "no_grouping_link" });
   if (!ends!.member.properties.some((p) => p.name === rule.match.property && !p.retired)) fail(400, "「{type}」没有属性「{name}」", { type: ends!.member.title, name: rule.match.property }, { code: "unknown_prop" });
   const problem = ruleMatchProblem(rule.match);
   if (problem) throw new ApiError(400, problem.message, { params: problem.params, code: "invalid_rule" });
@@ -197,7 +197,7 @@ export async function previewGroupingRule(ctx: Context, input: RuleInput): Promi
   };
 }
 
-/** 确认：关联勾选的命中项（不给 oids = 全部命中项），规则写进共享核心草稿 */
+/** 确认：关联勾选的命中项（不给 oids = 全部命中项），规则写进公共本体草稿 */
 export async function confirmGroupingRule(ctx: Context, input: RuleInput, oids?: string[]): Promise<{ rule: GroupingRuleDef; linked: number; failed: { title: string; reason: string }[]; ruleSaved: boolean }> {
   const l = await loadCore(ctx);
   const { rule, ends } = resolveRule(l.def, input);

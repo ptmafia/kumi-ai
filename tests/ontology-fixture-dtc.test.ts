@@ -1,5 +1,5 @@
-// 夹具 dtc-core（计划 M1-11）：走查与测试共用的 DTC 共享核心。8 个对象类型、9 个指标；
-// 约束「营销活动最多包含 50 个广告活动」：第 51 个关联被拒绝。三库都跑。
+// 夹具 dtc-core（计划 M1-11）：走查与测试共用的 DTC 公共本体。8 个对象类型、9 个指标；
+// 验证规则「营销活动最多包含 50 个广告活动」：第 51 个关联被拒绝。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -22,18 +22,18 @@ const { objectId } = await import("../shared/ontology/ids.ts");
 
 const { ctx } = await seedWorkspace({ workspaceId: "ws_onto_fixture", userId: "u_fixture", name: "Fixture" });
 
-test("夹具的规模：8 个对象类型、9 个指标，营销活动带「最多包含 50 个广告活动」约束", () => {
+test("夹具的规模：8 个对象类型、9 个指标，营销活动带「最多包含 50 个广告活动」验证规则", () => {
   const def = dtcCore();
   assert.equal(def.types.length, 8);
   assert.equal(def.metrics.length, 9);
   const c = def.constraints.find((x) => x.name === "max_campaigns");
-  assert.ok(c, "缺少 max_campaigns 约束");
+  assert.ok(c, "缺少 max_campaigns 验证规则");
   assert.equal(c.on, "marketing_initiative");
   assert.equal(c.severity, "error");
   assert.equal(c.check, "count(link.initiative_campaigns) <= 50");
 });
 
-test("一个营销活动关联到第 51 个广告活动时被约束拒绝，前 50 个照常", async () => {
+test("一个营销活动关联到第 51 个广告活动时被验证规则拒绝，前 50 个照常", async () => {
   await addFakeIntegrations(ctx, fake);
   const coreId = await publishDtcCore(ctx);
   const rt = await loadRuntime(ctx, { ids: [coreId] });

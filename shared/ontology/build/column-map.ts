@@ -363,7 +363,7 @@ function piiNote(column: string, what: string, cand: MappingCandidate | undefine
   return { message: msg("「{column}」看起来是个人信息（{what}）：导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { column, what } };
 }
 
-/** 像个人信息、但建议对到的属性没标个人信息的列：导入后按原样保存、Agent 能看到原值（场景引用核心类型时先问用户要不要标，走查 11 S5） */
+/** 像个人信息、但建议对到的属性没标个人信息的列：导入后按原样保存、Agent 能看到原值（场景引用公共类型时先问用户要不要标，走查 11 S5） */
 export function unmarkedPiiColumns(table: Table, target: Pick<ObjectTypeDef, "name" | "properties" | "primaryKey">): { column: string; property: string; title: string }[] {
   const s = suggestColumnMapping(table, target);
   return s.piiColumns.flatMap((c) => {

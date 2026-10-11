@@ -1,7 +1,7 @@
 // 上传导入走查（计划 §F.2，M2-10）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts），在真实界面上走一遍并截图：
-//   1. 发布一个只有人工维护类型的核心（营销活动、达人；达人有邮箱这个个人信息属性）——发布被拦，发布检查里「查看并同意」就地同意后发布；
-//   2. 实例页签空状态有「上传文件导入」；上传 CSV（带脏数据）→ 对字段（建议 + 可改）+ 预览（计数、有问题的行）→ 导入 → 结果；数据状态变成「有数据」；
-//   3. 达人：上传含邮箱的 CSV → 同意书 → 勾选同意后导入；实例里邮箱打码；
+//   1. 发布一个只有团队维护类型的公共本体（营销活动、达人；达人有邮箱这个个人信息属性）——发布被拦，发布检查里「查看并同意」就地同意后发布；
+//   2. 对象页签空状态有「上传文件导入」；上传 CSV（带脏数据）→ 对字段（建议 + 可改）+ 预览（计数、有问题的行）→ 导入 → 结果；数据状态变成「有数据」；
+//   3. 达人：上传含邮箱的 CSV → 同意书 → 勾选同意后导入；对象里邮箱打码；
 //   4. 概览「个人信息与同意」列出已同意的项，能撤回（确认框）。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，并检查不横向溢出、对话框按钮在视口内。zh 全流程，en / ja 再看导入对话框。
 // 用法：npm run build && node --import tsx scripts/ontology-import-walkthrough.mjs（环境变量：CHROME_PATH、IMPORT_WALK_OUT）
@@ -176,7 +176,7 @@ try {
   await step("02 营销活动：空状态 → 上传 CSV → 对字段与预览 → 导入", async () => {
     await page.goto(base + "/#/ontology/core?tab=objects&type=marketing_initiative");
     await page.getByRole("button", { name: "上传文件导入" }).first().waitFor({ timeout: 10000 });
-    await allViewports("03-实例空状态-上传文件导入");
+    await allViewports("03-对象空状态-上传文件导入");
     await page.getByRole("button", { name: "上传文件导入" }).first().click();
     await page.locator("[data-ontology-import-data]").waitFor();
     await allViewports("04-导入对话框-选文件");
@@ -190,7 +190,7 @@ try {
     await allViewports("06-导入结果");
     await page.getByRole("button", { name: "完成" }).click();
     await page.waitForTimeout(800);
-    await allViewports("07-导入后的实例");
+    await allViewports("07-导入后的对象");
   });
 
   await step("03 类型页签：数据状态变成「有数据」", async () => {
@@ -212,8 +212,8 @@ try {
     await page.getByRole("button", { name: "完成" }).click();
     await page.goto(base + "/#/ontology/core?tab=objects&type=influencer");
     await page.getByText("m***@example.com").first().waitFor({ timeout: 10000 });
-    if (await page.getByText("mei@example.com").count()) errors.push("[04] 实例里出现了邮箱原值");
-    await allViewports("10-达人实例-邮箱打码");
+    if (await page.getByText("mei@example.com").count()) errors.push("[04] 对象里出现了邮箱原值");
+    await allViewports("10-达人对象-邮箱打码");
   });
 
   await step("05 概览：个人信息与同意，撤回确认框", async () => {
@@ -247,7 +247,7 @@ try {
           const dlg = document.querySelector("[data-ontology-import-data]");
           const walker = document.createTreeWalker(dlg, NodeFilter.SHOW_TEXT);
           const bad = [];
-          // 句子里插进来的用户内容（类型名、列名放在引号里；约束说明是本体作者写的中文）不算漏翻
+          // 句子里插进来的用户内容（类型名、列名放在引号里；验证规则说明是本体作者写的中文）不算漏翻
           const own = (t) => t.replace(/"[^"]*"/g, "").replace(/结束日期不能早于开始日期/g, "");
           for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/[一-鿿]/.test(own(n.textContent)) && !n.parentElement.closest("[data-user-content]")) bad.push(n.textContent.trim());
           return bad.slice(0, 5);

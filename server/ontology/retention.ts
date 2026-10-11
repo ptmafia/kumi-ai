@@ -1,8 +1,8 @@
-// 本体实例的保留期（设计 §1.7.3；计划 M1-5）：由 server/engine/retention.ts 的 runRetention 调用。
+// 本体对象的保留期（设计 §1.7.3；计划 M1-5）：由 server/engine/retention.ts 的 runRetention 调用。
 // - 软删 30 天的对象、expiresAt 到期的对象：连同它的关系（两个方向）、场景扩展值、版本历史、违反记录一起彻底删除；
 // - 软删 30 天的关系、关掉 30 天的违反记录；
 // - 隔离区（P1 同步用）7 天；
-// - 使用缺口（P1 E1）：open 且 90 天没再出现的、判过 / 撤销过且 90 天没再出现的删掉；asked（问题哈希）30 天没再出现的删掉
+// - 改进建议（P1 E1）：open 且 90 天没再出现的、判过 / 撤销过且 90 天没再出现的删掉；asked（问题哈希）30 天没再出现的删掉
 //   （补成题的 asked 行补题后再留 30 天：每周上限按它的 processedAt 数）。
 // 每批 500 个；多实例同时跑也安全（删除幂等）。
 import { In, LessThan, Not } from "typeorm";
@@ -51,7 +51,7 @@ export async function pruneOntology(o: { now?: number; batch?: number } = {}): P
   return n;
 }
 
-/** 使用缺口的保留期（P1 E1，计划 §A.9） */
+/** 改进建议的保留期（P1 E1，计划 §A.9） */
 export async function pruneGaps(t: number): Promise<number> {
   const gaps = repo(OntoGaps);
   let n = 0;

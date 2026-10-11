@@ -57,7 +57,7 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Lab
     case "reasoningLevel":
       return optionLabel(REASONING_OPTIONS, v as string);
     case "ontology": {
-      // 「大促复盘、共享核心 · 2 个动作」
+      // 「大促复盘、公共本体 · 2 个动作」
       const o = (v ?? { ids: [], actions: [] }) as NonNullable<AgentConfig["ontology"]>;
       if (!o.ids.length && !o.actions.length) return t("（无）");
       const names = joinList(o.ids.map((id) => resources.find((r) => r.id === id)?.name ?? t("已删除的本体")));

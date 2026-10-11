@@ -1,5 +1,5 @@
 // 自动规则的响应走查（本体 P1 N6）：生产构建 + 本体走查的准备脚本 + 假模型，在真实界面上走一遍并截图：
-//   1. 发布一个小核心：营销活动（预算、状态）+ 动作「调整预算」「暂停营销活动」（可在自动规则里自动执行，反向动作是「恢复营销活动」）；两个营销活动；
+//   1. 发布一个小公共本体：营销活动（预算、状态）+ 动作「调整预算」「暂停营销活动」（可在自动规则里自动执行，反向动作是「恢复营销活动」）；两个营销活动；
 //   2. 建两条规则（ontology-rule-respond-walk-rules.ts，直接调服务层；对话入口是 N7）：大预算的「先加预算」（准备动作）、「自动暂停」（自动执行）；
 //      走查服务里的定时任务真实检查、响应；
 //   3. 铃铛：通知写这次做了什么，点开去自动规则的会话；
@@ -173,7 +173,7 @@ try {
   await page.waitForTimeout(800);
 
   let notes = [];
-  await step("01 准备：发布核心、两个营销活动、两条规则；等定时任务检查", async () => {
+  await step("01 准备：发布公共本体、两个营销活动、两条规则；等定时任务检查", async () => {
     const cur = await api("GET", "/ontology/core");
     const r = await api("PUT", "/ontology/core/draft", { definition: core, expectedDraftHash: cur.body.data.draftHash });
     if (r.status >= 300) throw new Error("保存草稿失败 " + JSON.stringify(r.body));
@@ -181,7 +181,7 @@ try {
     if (p.status >= 300) throw new Error("发布失败 " + JSON.stringify(p.body));
     for (const v of [{ code: "d11", name: "双 11 大促", budget: 5000, status: "active" }, { code: "d12", name: "双 12 年终", budget: 4500, status: "active" }]) {
       const o = await api("POST", "/ontology/objects/initiative", { value: v });
-      if (o.status >= 300) throw new Error("建实例失败 " + JSON.stringify(o.body));
+      if (o.status >= 300) throw new Error("建对象失败 " + JSON.stringify(o.body));
     }
     const rules = await runScript("scripts/ontology-rule-respond-walk-rules.ts", { WALK_WORKSPACE: workspaceId, WALK_USER: userId });
     if (rules.status !== 0) throw new Error("建规则失败：" + rules.o.slice(-1500));

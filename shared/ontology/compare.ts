@@ -1,13 +1,13 @@
 /**
- * 改前改后对比（P1 E2，设计 §12.2；计划 §A.8）：草稿和已发布版本各跑一遍受影响的基准题，逐题判「变好 / 退步 / 持平 / 硬伤」。
+ * 变更前后对比（P1 E2，设计 §12.2；计划 §A.8）：草稿和已发布版本各跑一遍受影响的基准题，逐题判「变好 / 退步 / 持平 / 严重退步」。
  * 结果记在草稿的 build.compare（构建元数据，不进 definitionHash）。「全部持平」不拦发布；比较出错只提醒。
  *
  * 纯函数（服务端与界面共用）：
  * - compareChanges：草稿相对已发布的变更里，要比较的那些（必须评审的口径 / 分群 / 动作变更）；没发布过时没有。
  * - affectedCases：受影响的基准题（ontologyRefs 或 expectedAction.action 与改到的名字有交集），最多 COMPARE_CASES_MAX 道（pickDiverse）。
  * - judgeCase / summarize：逐题结论与计数。
- * - compareGate：发布门槛（共享核心：硬伤为 0 且 变好 > 退步；全部持平不拦；没有受影响的题、出错、都没比较成只提醒；还在比较时拦）。
- * - compareLine：「改前改后：3 道变好 · 0 道退步 · 没有硬伤」（三语）。
+ * - compareGate：发布门槛（公共本体：严重退步为 0 且 变好 > 退步；全部持平不拦；没有受影响的题、出错、都没比较成只提醒；还在比较时拦）。
+ * - compareLine：「前后对比：3 道变好 · 0 道退步 · 没有严重退步」（三语）。
  */
 import { msg, translate, type Locale } from "../i18n/index.ts";
 import type { BuildNote } from "./build/profile.ts";
@@ -57,7 +57,7 @@ export const CONSISTENCY_GATE = 0.9;
 // ── 要比较的变更与受影响的题 ──
 
 /**
- * 草稿相对已发布的变更里，要比较改前改后的（必须评审的口径 / 分群 / 动作变更）。没发布过时没有改前，返回空。
+ * 草稿相对已发布的变更里，要比较变更前后的（必须评审的口径 / 分群 / 动作变更）。没发布过时没有改前，返回空。
  * 指标只改了标题、说明、同义词、格式（口径签名没变）不算：答案不会因此变。
  */
 export function compareChanges(published: OntologyDef | null, draft: OntologyDef | null): ChangeOp[] {
@@ -130,17 +130,17 @@ export const CASE_REASON = {
   betterErrored: msg("改前回答出错，改后答出来了"),
   betterJudge: msg("评判认为改后的回答更好"),
   worseJudge: msg("评判认为改前的回答更好"),
-  sameExpected: msg("改前改后对错一样"),
-  sameJudge: msg("改前改后的回答差不多"),
-  sameUnanswerable: msg("改前改后都答不了"),
-  skippedErrored: msg("没比较：改前改后都出错了"),
+  sameExpected: msg("变更前后对错一样"),
+  sameJudge: msg("变更前后的回答差不多"),
+  sameUnanswerable: msg("变更前后都答不了"),
+  skippedErrored: msg("没比较：变更前后都出错了"),
   skippedNoJudge: msg("没比较：这道题没有期望值，也没有可用的评判模型"),
-  skippedNotComputed: msg("没比较：改前改后都没算出这个指标（工具出错或没有调用）"),
+  skippedNotComputed: msg("没比较：变更前后都没算出这个指标（工具出错或没有调用）"),
 } as const;
 
 const sameAction = (a: NonNullable<CaseSide["action"]>, b: NonNullable<CaseSide["action"]>) => tail(a.name) === tail(b.name) && (a.object ?? "") === (b.object ?? "");
 
-/** 一道题的结论（硬伤优先；有期望值的按对错比，没有的按匿名 A/B 裁判） */
+/** 一道题的结论（严重退步优先；有期望值的按对错比，没有的按匿名 A/B 裁判） */
 export function judgeCase(c: { id: string; input: string; draft: CaseSide; published: CaseSide; pairwise?: "draft" | "published" | "tie" | null }): CaseOutcome {
   const base = { caseId: c.id, input: c.input };
   const { draft: d, published: p } = c;
@@ -172,22 +172,22 @@ export function summarize(cases: CaseOutcome[]): CompareResult {
 
 // ── 发布门槛 ──
 
-export const GATE_PENDING_BLOCK = msg("正在比较改前改后，比较完才能发布（通常几分钟）");
-export const GATE_PENDING_WARN = msg("正在比较改前改后，可以照样发布");
+export const GATE_PENDING_BLOCK = msg("正在做前后对比，比较完才能发布（通常几分钟）");
+export const GATE_PENDING_WARN = msg("正在做前后对比，可以照样发布");
 export const GATE_HARD_BLOCK = msg("改了以后有 {n} 道题答错了：「{questions}」。下一步：让助手看看");
 export const GATE_HARD_WARN = msg("改了以后有 {n} 道题答错了：「{questions}」。可以照样发布，但建议让助手看看");
-export const GATE_WORSE_BLOCK = msg("改前改后：{better} 道变好、{worse} 道退步，变好的要比退步的多才能发布。下一步：让助手看看退步的题：「{questions}」");
-export const GATE_WORSE_WARN = msg("改前改后：{better} 道变好、{worse} 道退步。可以照样发布，但建议让助手看看退步的题：「{questions}」");
+export const GATE_WORSE_BLOCK = msg("前后对比：{better} 道变好、{worse} 道退步，变好的要比退步的多才能发布。下一步：让助手看看退步的题：「{questions}」");
+export const GATE_WORSE_WARN = msg("前后对比：{better} 道变好、{worse} 道退步。可以照样发布，但建议让助手看看退步的题：「{questions}」");
 export const GATE_NONE = msg("没有基准题用到这次改动的指标或动作，建议让助手补一道");
-export const GATE_ERROR = msg("改前改后这次没比较成，可以照样发布");
-export const GATE_SKIPPED = msg("改前改后没有能比较的题：没有期望值的题要有可用的评判模型才能比较");
+export const GATE_ERROR = msg("变更前后这次没比较成，可以照样发布");
+export const GATE_SKIPPED = msg("变更前后没有能比较的题：没有期望值的题要有可用的评判模型才能比较");
 
 /** 题目（用户内容）用「 / 」连起来，引号写在文案里（跟着语言走） */
 const quoteList = (xs: string[], max = 3) => xs.slice(0, max).join(" / ") + (xs.length > max ? " …" : "");
 
 /**
  * 发布门槛（只读记录，不调网络）：needed = 草稿里有要比较的变更。r 为 null 或还在等 / 在跑 = 还在比较。
- * 共享核心拦（block）：还在比较；有硬伤；有比较的题但变好 ≤ 退步且不是全部持平。其余只提醒；场景一律只提醒。
+ * 公共本体拦（block）：还在比较；有严重退步；有比较的题但变好 ≤ 退步且不是全部持平。其余只提醒；场景一律只提醒。
  */
 export function compareGate(r: CompareRecord | null, o: { layer: Layer; needed: boolean }): { block: boolean; issue: Issue | null } {
   if (!o.needed) return { block: false, issue: null };
@@ -214,12 +214,12 @@ export function compareGate(r: CompareRecord | null, o: { layer: Layer; needed: 
 // ── 一行结果 ──
 
 export const LINE = {
-  pending: msg("改前改后：正在比较…"),
-  none: msg("改前改后：没有基准题用到这次改动"),
-  error: msg("改前改后：这次没比较成"),
-  unchanged: msg("改前改后：答案没变化"),
-  clean: msg("改前改后：{better} 道变好 · {worse} 道退步 · 没有硬伤"),
-  hard: msg("改前改后：{better} 道变好 · {worse} 道退步 · {hard} 道硬伤"),
+  pending: msg("前后对比：正在比较…"),
+  none: msg("前后对比：没有基准题用到这次改动"),
+  error: msg("前后对比：这次没比较成"),
+  unchanged: msg("前后对比：答案没变化"),
+  clean: msg("前后对比：{better} 道变好 · {worse} 道退步 · 没有严重退步"),
+  hard: msg("前后对比：{better} 道变好 · {worse} 道退步 · {hard} 道严重退步"),
   skipped: msg("{line} · {n} 道没比较"),
 } as const;
 
@@ -241,9 +241,9 @@ export type CompareView = {
   /** 记录对得上当前草稿 */
   fresh: boolean;
   status: CompareStatus | null;
-  /** 「改前改后：3 道变好 · 0 道退步 · 没有硬伤」（按请求语言；不需要比较时空） */
+  /** 「前后对比：3 道变好 · 0 道退步 · 没有严重退步」（按请求语言；不需要比较时空） */
   line: string;
-  /** 有硬伤或退步不少于变好（界面用危险色） */
+  /** 有严重退步或退步不少于变好（界面用危险色） */
   bad: boolean;
   /** 还要大约几分钟（等待或在跑时） */
   etaMinutes: number | null;

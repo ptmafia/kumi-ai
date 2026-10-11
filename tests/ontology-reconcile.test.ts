@@ -115,7 +115,7 @@ test("算不了的写明原因：度量不存在、没接平台、集成缺动�
   assert.equal(r.allWithin, false);
 });
 
-test("映射包的对账规格端到端：Meta 账户级花费、Google Ads customer 级花费、Shopify 订单数（不含测试单与取消单，±2%）", async () => {
+test("数据包的对账规格端到端：Meta 账户级花费、Google Ads customer 级花费、Shopify 订单数（不含测试单与取消单，±2%）", async () => {
   fake.reset();
   // 100 笔订单：1 笔测试单（两边都不算）、1 笔取消单（平台的 ordersCount 不算、本体算）→ 本体 99、平台 98，差 1.02%
   const order = (i: number, extra: Record<string, unknown> = {}) => ({ id: `gid://shopify/Order/${i}`, legacyResourceId: String(i), name: `#${i}`, createdAt: `2026-11-0${(i % 9) + 1}T06:00:00Z`, test: false, currencyCode: "CNY", totalPriceSet: { shopMoney: { amount: "10.00", currencyCode: "CNY" } }, customer: { id: "gid://shopify/Customer/1" }, ...extra });

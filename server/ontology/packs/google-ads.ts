@@ -1,4 +1,4 @@
-// Google Ads 映射包（设计 §2.5；计划 M2-2）：客户账号 → 广告账户、广告活动、每日广告花费（GAQL：活动 × segments.date）。
+// Google Ads 数据包（设计 §2.5；计划 M2-2）：客户账号 → 广告账户、广告活动、每日广告花费（GAQL：活动 × segments.date）。
 // 官方文档：REST https://developers.google.com/google-ads/api/rest/overview ，GAQL https://developers.google.com/google-ads/api/docs/query/overview ，
 // 版本 https://developers.google.com/google-ads/api/docs/sunset-dates
 import { msg } from "../../../shared/i18n/index.ts";
@@ -98,10 +98,10 @@ export const googleAdsPack: PlatformPack = {
   backfill: { days: 30, reason: msg("转化按点击日计，之后几周还会回补，最近 30 天的转化数和转化价值还会变。") },
   pitfalls: [
     { id: "micros", text: msg("金额单位是 micros，cost_micros ÷ 1,000,000 才是花费。") },
-    { id: "page_size", text: msg("search 每页固定最多 10,000 行，不能改页大小；映射包按 7 天一段分别查，避免单次响应超过 256 KB。") },
-    { id: "omitted_zero", text: msg("为 0 的指标在响应里会被省略，映射包按 0 处理。") },
+    { id: "page_size", text: msg("search 每页固定最多 10,000 行，不能改页大小；数据包按 7 天一段分别查，避免单次响应超过 256 KB。") },
+    { id: "omitted_zero", text: msg("为 0 的指标在响应里会被省略，数据包按 0 处理。") },
     { id: "conversion_lag", text: msg("conversions 与 conversions_value 按点击日计，之后几周还会回补。") },
-    { id: "version", text: msg("API 每月发版、每个大版本约一年下线，映射包要跟着升级。") },
+    { id: "version", text: msg("API 每月发版、每个大版本约一年下线，数据包要跟着升级。") },
   ],
   decisions: ["conversion_value_source"],
 };

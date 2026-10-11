@@ -1,6 +1,6 @@
-// 本体实例的值（设计 §1.2.1、§1.4 字段级约束、§1.7.2 槽位；计划 M1-5）：
+// 本体对象的值（设计 §1.2.1、§1.4 字段级验证规则、§1.7.2 槽位；计划 M1-5）：
 // - 每个属性的值复用数据表的 normalizeValue（server/engine/tables/schema.ts），另加 phone（E.164）与 identifier（原样文本，保留前导零）；
-// - 字段级约束：required、maxLength、min / max、pattern、options、类型；未知属性、停用属性拒绝，系统字段（_ 开头）忽略；
+// - 字段级验证规则：required、maxLength、min / max、pattern、options、类型；未知属性、停用属性拒绝，系统字段（_ 开头）忽略；
 // - 槽位值：按发布时分配的槽位（slots.ts）产出 t / n / d / u 列，时间槽存毫秒（日期按 UTC 零点）。
 import { ApiError } from "../store";
 import { msg, type Params } from "../../shared/i18n/index.ts";
@@ -24,7 +24,7 @@ export function valueError(p: Pick<PropertyDef, "name" | "title">, message: stri
 
 const isEmpty = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
 
-/** 一个属性的值：规范化 + 字段级约束；空值返回 undefined */
+/** 一个属性的值：规范化 + 字段级验证规则；空值返回 undefined */
 export function normalizeProp(p: PropertyDef, raw: unknown, env: { now?: number; userId?: string } = {}): unknown {
   if (isEmpty(raw)) return undefined;
   let v: unknown;
@@ -68,7 +68,7 @@ export function normalizeProp(p: PropertyDef, raw: unknown, env: { now?: number;
 export const activeProps = (props: PropertyDef[]) => props.filter((p) => !p.retired);
 
 /**
- * 一个实例的值：insert 从空开始，patch 在 existing 上改（值为 null / 空串 = 清空）。
+ * 一个对象的值：insert 从空开始，patch 在 existing 上改（值为 null / 空串 = 清空）。
  * 返回只含有值的属性（键按属性定义顺序）。
  */
 export function normalizeObject(

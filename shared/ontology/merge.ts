@@ -1,9 +1,9 @@
 /**
- * 把映射包 / 模板的片段合并进核心草稿（计划 M2-2「合并函数放在 diff.ts 旁边」）。只增不删、不改用户写的东西：
+ * 把数据包 / 模板的片段合并进公共本体草稿（计划 M2-2「合并函数放在 diff.ts 旁边」）。只增不删、不改用户写的东西：
  * - 类型：没有的整个加上；已有的只补缺的属性、来源、同义词，空着的说明补上；单选属性的选项取并集（只放宽）。
  *   以 campaign 为公共类型：Meta 与 Google Ads 是同一个类型的两个来源。
- * - 来源：同 id 的来源如果是映射包管的（带 pack 标记、同一平台），换成新片段里的（映射包升级）；用户自己写的来源不动。
- * - 关系、度量、指标、约束、说明、动作：按名字，没有的才加；已有的一律不覆盖（口径由人定）。
+ * - 来源：同 id 的来源如果是数据包管的（带 pack 标记、同一平台），换成新片段里的（数据包升级）；用户自己写的来源不动。
+ * - 关系、度量、指标、验证规则、说明、动作：按名字，没有的才加；已有的一律不覆盖（口径由人定）。
  *   例外：同名的集成动作（P1 N3）补上还没有的平台绑定（按标准写动作名）——Meta 与 Google Ads 的包各带自己平台的绑定。
  * mergeFragment 产出 ChangeOp[]（diffDefs 算），给变更清单 / 自动应用分类用。纯函数、前后端共用。
  */
@@ -89,7 +89,7 @@ export function mergeDefs(core: OntologyDef, fragment: OntologyDef): OntologyDef
   return out;
 }
 
-/** 片段合并进核心草稿要做的变更（只有 add / update，没有 remove） */
+/** 片段合并进公共本体草稿要做的变更（只有 add / update，没有 remove） */
 export function mergeFragment(core: OntologyDef, fragment: OntologyDef): ChangeOp[] {
   return diffDefs(core, mergeDefs(core, fragment));
 }

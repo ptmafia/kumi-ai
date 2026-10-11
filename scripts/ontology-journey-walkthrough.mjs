@@ -4,12 +4,12 @@
 // 主路径（营销经理第一次用；工作空间里只接了 Meta）：
 //   J1 侧栏「本体」：空状态，主按钮「用营销起步模板开始」、次要「让本体构建助手搭建」；
 //   J2 模板对话框选 DTC：Meta 已接通（从账号里选广告账户），Google Ads / Shopify / GA4 没有集成；
-//   J3 起步 → 核心页概览：主行动区只有一个主按钮「检查并发布」；
+//   J3 起步 → 公共本体页概览：主行动区只有一个主按钮「检查并发布」；
 //   J4 检查并发布：能发布（GA4 / Shopify 标「接入后可答」），发布 v1；
 //   J5 概览：主按钮变成「去接数据」，写清还缺 Shopify、「营销活动」；数据接入清单列出接 Shopify 能多回答的题；
 //   J6 「去接数据」→ 本体构建助手的新对话（预填缺什么）：盘点来源 → 同一个对话里加载 integration-creator → 建 Shopify 集成的确认卡；
 //   J7 会话里的集成卡「去连接」→ 集成详情填 Client ID / Secret → 回到会话，卡片上「发布…」；
-//   J8 「连好了」→ 盘点、试调、套 Shopify 映射包 → 「本体变更」确认卡 → 写进草稿；助手接着请你上传营销活动清单；
+//   J8 「连好了」→ 盘点、试调、套 Shopify 数据包 → 「本体变更」确认卡 → 写进草稿；助手接着请你上传营销活动清单；
 //   J9 概览「待处理」全部通过 → 检查并发布 v2；
 //   J10 会话里上传营销活动清单 CSV → 预览 → 导入确认卡（对应关系、计数）→ 导入；数据状态变成「有数据」；
 //   J10d 概览「管理 → 分组规则」：名称以「双11」开头的广告活动归进「双 11」（预览命中 8 个）→ 确认 → 发布 v3；
@@ -17,8 +17,8 @@
 //   J12 概览主按钮「去问问题」→ 预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片；
 //   J13 同一个会话问「这批新客的复购怎么样？」→ 用 Shopify 实时数据，卡片里邮箱打码。
 // 补充路径：
-//   S1 业务地图与数据视图（从「双 11」出发）；
-//   S2 含个人信息的上传要所有者同意（概览「管理 → 个人信息与同意」就地同意后发布，上传达人名单时勾选同意，实例里邮箱打码）；
+//   S1 关系图与数据视图（从「双 11」出发）；
+//   S2 含个人信息的上传要所有者同意（概览「管理 → 个人信息与同意」就地同意后发布，上传达人名单时勾选同意，对象里邮箱打码）；
 //   S3 检查变化自动应用一条（Meta 新增「营销目标」字段）。
 // 三语：zh 全流程；en / ja 再看概览（主行动区、管理）、模板对话框、构建会话、问答卡片（en 里不能有汉字，用户内容除外；ja 说明文字按词组断行）。
 // 最后断言服务器日志里没有未打码的客户邮箱。
@@ -69,7 +69,7 @@ const INFLUENCER = {
 // ---- 假平台：「双 11」数据 + Shopify 新客（6 个，2 个复购） ----
 const fake = await startFakePlatforms();
 seedDouble11(fake);
-// Meta 报表里同一批购买有几种统计口径；映射包默认取 omni_purchase（全渠道购买）
+// Meta 报表里同一批购买有几种统计口径；数据包默认取 omni_purchase（全渠道购买）
 for (const i of fake.meta.insights) for (const v of [...(i.action_values ?? [])]) if (v.action_type === "purchase") i.action_values.push({ action_type: "omni_purchase", value: v.value });
 const CUSTOMERS = Array.from({ length: 6 }, (_, i) => ({
   id: `gid://shopify/Customer/${900 + i}`,
@@ -161,7 +161,7 @@ function decide(j) {
       if (!has("apply_platform_pack")) return call("apply_platform_pack", { platform: "shopify" });
       if (!has("save_ontology")) {
         const pack = resultOf("apply_platform_pack");
-        if (!pack?.changes?.length) return say("Shopify 的映射包没给出变更：" + JSON.stringify(pack).slice(0, 300));
+        if (!pack?.changes?.length) return say("Shopify 的数据包没给出变更：" + JSON.stringify(pack).slice(0, 300));
         return call("save_ontology", { summary: "接入 Shopify：订单、客户、店铺，以及订单数、客单价、新客复购率等指标", changes: pack.changes.map(bare) });
       }
       if (!has("list_import_files")) return call("list_import_files", {});
@@ -169,7 +169,7 @@ function decide(j) {
       if (saved?.error || saved?.raw) return say("没能写进草稿：" + JSON.stringify(saved).slice(0, 300));
       return say(
         "Shopify 接通了，试调了一次，能取到店铺信息。\n\n" +
-          "我把 Shopify 的订单、客户、店铺放进了共享核心的草稿，加了订单数、客单价、新客复购率这些指标。新加的指标算法要你过目：回到本体概览，点「先处理待处理」，没问题就「全部通过」，再「检查并发布」——审核和发布要你来点，我不能替你做。\n\n" +
+          "我把 Shopify 的订单、客户、店铺放进了公共本体的草稿，加了订单数、客单价、新客复购率这些指标。新加的指标算法要你过目：回到本体概览，点「先处理待处理」，没问题就「全部通过」，再「检查并发布」——审核和发布要你来点，我不能替你做。\n\n" +
           "还缺一样：团队自己维护的「营销活动」还没有数据，所以「双 11 各渠道 ROAS」现在答不了。请把营销活动清单（CSV 或 Excel，每行一个活动：编号、名称、起止日期、预算）拖进下面的输入框发给我，我来把每一列对应到营销活动的信息上。",
       );
     }
@@ -482,7 +482,7 @@ try {
     named.push("营销数据助手", "本体构建助手", "接上 Shopify…", "接上 Shopify", "连好了，也发布了", "营销活动清单在这里");
   };
   const userText = () =>
-    [...modelTexts, ...named.filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "这批新客的复购怎么样？", "双 11 各渠道 ROAS", "接上 Shopify 和营销活动清单", "营销活动清单.csv", "达人名单.csv", "投放分析", "所有者", "共享核心", "营销活动", "双 11", "达人", "投", "所"].sort((a, b) => b.length - a.length);
+    [...modelTexts, ...named.filter(Boolean), "所有者的工作空间", "双 11 各渠道 ROAS（平台口径）", "这批新客的复购怎么样？", "双 11 各渠道 ROAS", "接上 Shopify 和营销活动清单", "营销活动清单.csv", "达人名单.csv", "投放分析", "所有者", "公共本体", "营销活动", "双 11", "达人", "投", "所"].sort((a, b) => b.length - a.length);
   const langCheck = async (label) => {
     if (LANG === "en") {
       const han = await page.evaluate((USER_TEXT) => {
@@ -614,7 +614,7 @@ try {
     await allViewports("J02-模板对话框-只接了Meta");
   });
 
-  await journey("J3 起步：跳到核心页，概览的主行动区只有一个主按钮「检查并发布」", { clicks: 1, decisions: 0 }, async () => {
+  await journey("J3 起步：跳到公共本体页，概览的主行动区只有一个主按钮「检查并发布」", { clicks: 1, decisions: 0 }, async () => {
     await templateDialog.locator("[data-ontology-template-start]").click();
     await page.waitForURL(/#\/ontology\/core/, { timeout: 20000 });
     const h = await hero();
@@ -632,9 +632,9 @@ try {
       return b ? b.bottom <= window.innerHeight : false;
     });
     if (!above) errors.push("[J3] 1280×800 第一屏看不到主按钮");
-    await allViewports("J03-核心-起步后-概览");
-    await tall("J03-核心-起步后-概览");
-    await tall("J03-核心-起步后-概览", 420);
+    await allViewports("J03-公共本体-起步后-概览");
+    await tall("J03-公共本体-起步后-概览");
+    await tall("J03-公共本体-起步后-概览", 420);
   });
 
   await journey("J4 检查并发布：基准问题能回答（另有几道接入 Shopify / GA4 后可答），发布 v1", { clicks: 2, decisions: 1 }, async () => {
@@ -662,8 +662,8 @@ try {
     const st = await shop.innerText();
     if (!/接入 Shopify 后可以回答/.test(st) || !/复购/.test(st)) errors.push(`[J5] 清单里接 Shopify 一项不对：${st.replace(/\s+/g, " ")}`);
     if (!(await page.locator('[data-ontology-access="upload:marketing_initiative"]').count())) errors.push("[J5] 清单里没有上传营销活动");
-    await allViewports("J05-核心-已发布-去接数据");
-    await tall("J05-核心-已发布-去接数据");
+    await allViewports("J05-公共本体-已发布-去接数据");
+    await tall("J05-公共本体-已发布-去接数据");
   });
 
   let buildSid = "";
@@ -718,7 +718,7 @@ try {
     if (shopify?.data?.status !== "ready") errors.push(`[J7] Shopify 集成没发布：${shopify?.data?.status}`);
   });
 
-  await journey("J8 「连好了」→ 试调、套 Shopify 映射包 →「本体变更」确认卡 → 写进草稿；助手请你上传营销活动清单", { clicks: 2, decisions: 1 }, async () => {
+  await journey("J8 「连好了」→ 试调、套 Shopify 数据包 →「本体变更」确认卡 → 写进草稿；助手请你上传营销活动清单", { clicks: 2, decisions: 1 }, async () => {
     await send("连好了，也发布了");
     const approval = lastApproval();
     await page.locator("[data-approval] [data-ontology-changes]").last().waitFor({ timeout: 60000 });
@@ -752,17 +752,17 @@ try {
     if ((await hero()).action !== "publish") errors.push("[J9] 全部通过后主按钮应变回检查并发布");
     await page.locator("[data-ontology-next-publish]").click();
     await page.locator("[data-ontology-publish-headline]").waitFor({ timeout: 15000 });
-    // 新加的指标进了评审（P1 E2）：后台比较改前改后，比完前发布按钮写「正在比较改前改后（约 N 分钟）」并等着；
+    // 新加的指标进了评审（P1 E2）：后台比较变更前后，比完前发布按钮写「正在做前后对比（约 N 分钟）」并等着；
     // 打开发布对话框就跳过 60 秒防抖立即开始，比完自动刷新——用户什么都不用点（不加步数、不加点击）
     const confirm = page.locator("[data-ontology-publish-confirm]");
     const waiting = await confirm.innerText();
     const t0 = Date.now();
     if (await confirm.isDisabled()) {
-      if (!/正在比较改前改后/.test(waiting)) errors.push(`[J9] 发布按钮不可点却没写正在比较：${waiting}`);
+      if (!/正在做前后对比/.test(waiting)) errors.push(`[J9] 发布按钮不可点却没写正在比较：${waiting}`);
       await page.locator("[data-ontology-publish-confirm]:not([disabled])").waitFor({ timeout: 300_000 });
     }
-    notes.push(`发布 v2 前等改前改后：${Math.round((Date.now() - t0) / 1000)} 秒（按钮：${waiting}）`);
-    notes.push(`发布 v2 的改前改后：${await page.locator("[data-ontology-compare]").first().innerText().catch(() => "")}`);
+    notes.push(`发布 v2 前等前后对比：${Math.round((Date.now() - t0) / 1000)} 秒（按钮：${waiting}）`);
+    notes.push(`发布 v2 的前后对比：${await page.locator("[data-ontology-compare]").first().innerText().catch(() => "")}`);
     await allViewports("J09b-发布确认-v2");
     await confirm.click();
     await page.getByText("已发布 v2").first().waitFor({ timeout: 15000 });
@@ -910,7 +910,7 @@ try {
   });
 
   // =========================== 补充路径 ===========================
-  await step("S0 总览与场景「大促复盘」：总览有业务摘要、核心卡与场景；场景页概览同样只有一个主按钮", async () => {
+  await step("S0 总览与场景「大促复盘」：总览有业务摘要、公共本体卡与场景；场景页概览同样只有一个主按钮", async () => {
     await page.getByRole("button", { name: "本体", exact: true }).first().click();
     await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
     await page.locator("[data-ontology-summary]").waitFor({ timeout: 10000 });
@@ -926,7 +926,7 @@ try {
     await tall("S00b-场景-大促复盘-概览");
   });
 
-  await step("S1 业务地图与数据视图：从「双 11」出发", async () => {
+  await step("S1 关系图与数据视图：从「双 11」出发", async () => {
     await page.goto(base + "/#/ontology/core?tab=links");
     await page.locator("[data-ontology-graph]").waitFor({ timeout: 15000 });
     await page.waitForTimeout(800);
@@ -934,7 +934,7 @@ try {
     if (st !== "has_data") errors.push(`[S1] 地图上营销活动应是有数据，实际 ${st}`);
     const shop = await page.locator('[data-ontology-node="order"]').getAttribute("data-ontology-node-status");
     if (shop !== "live") errors.push(`[S1] 地图上订单应是已接通，实际 ${shop}`);
-    await allViewports("S01-业务地图");
+    await allViewports("S01-关系图");
     await page.getByLabel("关系的显示方式").getByText("数据视图", { exact: true }).click();
     await page.locator("[data-ontology-data-view]").waitFor({ timeout: 15000 });
     const pick = page.locator("[data-ontology-data-view-object]");
@@ -950,7 +950,7 @@ try {
     await allViewports("S02-数据视图-双11");
   });
 
-  await step("S2 含个人信息的上传要所有者同意：管理里就地同意后发布，上传达人名单时勾选同意，实例里邮箱打码", async () => {
+  await step("S2 含个人信息的上传要所有者同意：管理里就地同意后发布，上传达人名单时勾选同意，对象里邮箱打码", async () => {
     const cur = (await ok("GET", "/ontology/core")).data;
     await ok("PUT", "/ontology/core/draft", { definition: { ...cur.draft, types: [...cur.draft.types, INFLUENCER] }, expectedDraftHash: cur.draftHash });
     await page.goto(base + "/#/ontology/core");
@@ -996,8 +996,8 @@ try {
     await page.locator('[data-ontology-import-result="done"]').waitFor({ timeout: 20000 });
     await page.getByRole("button", { name: "完成" }).click();
     await page.getByText("m***@example.com").first().waitFor({ timeout: 10000 });
-    if (await page.getByText("mei@example.com").count()) errors.push("[S2] 实例里出现了邮箱原值");
-    await allViewports("S05-达人实例-邮箱打码");
+    if (await page.getByText("mei@example.com").count()) errors.push("[S2] 对象里出现了邮箱原值");
+    await allViewports("S05-达人对象-邮箱打码");
   });
 
   await step("S3 检查变化：第一次只记基线；Meta 新增「营销目标」字段后再查，自动应用一条", async () => {

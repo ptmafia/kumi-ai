@@ -7,7 +7,7 @@
  *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用本体构建助手（它本来就排除在 Agent 列表、推荐、质量统计之外），
  *   用户不用选 Agent，评估集也不绑 Agent。读工作空间设置 ontologyBuilder.agentId，还没有时用 M2-4 的 ensureOntologyAssistant 建一个；
  *   测试可以用 setBenchmarkAgentResolver 换成别的 Agent。
- * - 发布门槛（registerPublishCheck）：共享核心可答率 < 80% 拦住发布，场景只提醒；理由写成业务话并给下一步。
+ * - 发布门槛（registerPublishCheck）：公共本体可答率 < 80% 拦住发布，场景只提醒；理由写成业务话并给下一步。
  */
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -92,7 +92,7 @@ export async function casesOf(ctx: Context, setId: string | null): Promise<Bench
 
 const kindOf = (reason: string | undefined): UnavailableKind => (reason === MISSING_MEASURE_REASON ? "measure" : reason === UNMAPPED_REASON ? "unmapped" : "other");
 
-/** 指标能不能算：自己的按定义现算；场景复用的核心指标用核心发布时算好的 */
+/** 指标能不能算：自己的按定义现算；场景复用的公共指标用公共本体发布时算好的 */
 export function availabilityOf(def: OntologyDef, scope: NameScope): MetricAvailabilityMap {
   const out: MetricAvailabilityMap = {};
   for (const m of (scope.core?.metrics ?? []).filter((x) => !isMetricReuse(x)) as MetricDef[]) if (m.availability) out[m.name] = { ...m.availability, needsStorage: m.availability.reason === STORAGE_REASON };
@@ -118,7 +118,7 @@ function templateFor(def: OntologyDef): MarketingTemplate | null {
 }
 
 const fullCache = new Map<string, OntologyDef>();
-/** 「全部平台都接上」时的完整定义：模板（四个平台都就绪）或四个映射包合起来。只用来认平台与取标题 */
+/** 「全部平台都接上」时的完整定义：模板（四个平台都就绪）或四个数据包合起来。只用来认平台与取标题 */
 function fullDef(t: MarketingTemplate | null, locale: Locale): OntologyDef {
   const key = `${t?.id ?? "packs"}:${locale}`;
   const hit = fullCache.get(key);
@@ -137,7 +137,7 @@ function fullDef(t: MarketingTemplate | null, locale: Locale): OntologyDef {
   return def;
 }
 
-/** 一个类型来自哪些平台（映射包的来源） */
+/** 一个类型来自哪些平台（数据包的来源） */
 const platformsOfType = (def: OntologyDef, name: string): string[] => [
   ...new Set((def.types.find((x) => x.name === name)?.sources ?? []).map((s) => s.pack?.platform as string | undefined).filter((p): p is string => !!p && p !== "unknown")),
 ];
@@ -145,7 +145,7 @@ const platformsOfType = (def: OntologyDef, name: string): string[] => [
 /**
  * 可答性的两个提示（主会话裁定 2026-10-11）：
  * - platformFor：缺的类型 / 指标在「全部平台都接上」的定义里有、而且只来自现在定义里还没有的平台 → 「接入 X 后可答」，不计入分母；
- *   模板自己的部分（营销活动等团队维护的类型、我方口径的指标）缺了仍是定义的缺口。
+ *   模板自己的部分（营销活动等团队维护的类型、自有口径的指标）缺了仍是定义的缺口。
  * - labelFor：缺的类型 / 指标的标题与说明（业务名称，不写技术名）。
  */
 export function refHints(def: OntologyDef, scope: NameScope): AnswerabilityOptions {
@@ -361,7 +361,7 @@ export async function storedBenchmarkCases(ctx: Context, ref: string): Promise<{
 }
 
 /**
- * 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答；caseIds（P1 E2 改前改后）= 只跑这些题。返回评估任务 id 与当前的可答性。
+ * 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答；caseIds（P1 E2 变更前后）= 只跑这些题。返回评估任务 id 与当前的可答性。
  * 动作题（expectedAction）在评估里是记录模式（只计划、不执行），用确定性指标 expected_action 判分。
  */
 export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale; caseIds?: string[] } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
@@ -388,7 +388,7 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
 
 // ── 发布门槛 ──
 
-export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），共享核心要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
+export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），公共本体要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
 export const GATE_WARN = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），低于 {gate}。可以照样发布，但这些题 Agent 还答不了");
 export const GATE_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
 export const GATE_PLATFORM = msg("另有 {n} 道接入 {platform} 后可答，不算在内");
@@ -399,7 +399,7 @@ export const RECONCILE_WARN = msg("和平台对账超出容差：{items}。可�
 
 /**
  * 对账（M2-4 reconcile_totals 记在草稿 build.reconcile 的最近一次结果；发布事务里不能调平台）：
- * 超出容差时共享核心拦发布（problem），其余只提醒。没对过账不拦。
+ * 超出容差时公共本体拦发布（problem），其余只提醒。没对过账不拦。
  */
 function reconcileGate(input: PublishCheckInput, build: unknown): Issue[] {
   const rec = storedReconcileOf(build);
@@ -411,7 +411,7 @@ function reconcileGate(input: PublishCheckInput, build: unknown): Issue[] {
   return [issue("reconcile_out", "reconcile", block ? RECONCILE_BLOCK : RECONCILE_WARN, { items }, block ? "error" : "warn")];
 }
 
-/** 发布检查：核心可答率 < 80% 或对账超出容差拦住（problem），场景、自动应用与回滚只提醒（warning）。只读数据库 */
+/** 发布检查：公共本体可答率 < 80% 或对账超出容差拦住（problem），场景、自动应用与回滚只提醒（warning）。只读数据库 */
 export async function benchmarkPublishCheck(input: PublishCheckInput): Promise<{ problems?: Issue[]; warnings?: Issue[] } | void> {
   const sys: Context = { ...input.ctx, system: true };
   const a = await getAsset(sys, input.ontology.id, { kinds: ["ontology"] }).catch(() => null);

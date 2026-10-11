@@ -1,5 +1,5 @@
 // B2B 模板（计划 M2-8；构建调研 §5）：花费 → 线索 → 交易。
-// 平台：Meta 广告 / Google Ads、GA4；公司与交易先由团队维护（上传表格或在 Kumi 里新建），HubSpot 映射包随后提供。
+// 平台：Meta 广告 / Google Ads、GA4；公司与交易先由团队维护（上传表格或在 Kumi 里新建），HubSpot 数据包随后提供。
 import { msg } from "../../../shared/i18n/index.ts";
 import { emptyDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { metric, prop, txOf } from "../packs/build.ts";
@@ -12,7 +12,7 @@ export const b2bTemplate: MarketingTemplate = {
   id: "b2b",
   title: msg("B2B"),
   line: msg("花费 → 线索 → 交易"),
-  description: msg("做企业客户生意的营销团队用：广告花了多少、网站来了多少线索、管道里有多少交易、赢了多少。公司和交易先由团队维护，HubSpot 映射包随后提供。"),
+  description: msg("做企业客户生意的营销团队用：广告花了多少、网站来了多少线索、管道里有多少交易、赢了多少。公司和交易先由团队维护，HubSpot 数据包随后提供。"),
   platforms: [
     { platform: "meta", role: "ads", brings: msg("广告花费、点击、平台自报的转化和 ROAS") },
     { platform: "google_ads", role: "ads", brings: msg("广告花费、点击、平台自报的转化和 ROAS") },
@@ -32,7 +32,7 @@ export const b2bTemplate: MarketingTemplate = {
     const dealDims = ["date", "stage", "source", "company"];
     const def: OntologyDef = {
       ...emptyDef(),
-      description: tx(msg("B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 GA4 来；公司、交易和营销活动由团队维护（HubSpot 映射包随后提供）。")),
+      description: tx(msg("B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 GA4 来；公司、交易和营销活动由团队维护（HubSpot 数据包随后提供）。")),
       types: [
         initiativeType(tx, b),
         {
@@ -110,7 +110,7 @@ export const b2bTemplate: MarketingTemplate = {
       ],
       guidance: [
         ...reportingGuidance(tx, has, "deal"),
-        { name: "hubspot_later", on: "deal", text: tx(msg("公司和交易现在由团队维护；HubSpot 映射包随后提供，接入后交易阶段按 HubSpot 的管道读取。")) },
+        { name: "hubspot_later", on: "deal", text: tx(msg("公司和交易现在由团队维护；HubSpot 数据包随后提供，接入后交易阶段按 HubSpot 的管道读取。")) },
       ],
       measures: [
         { name: "deals", on: "deal", agg: "count", title: tx(msg("交易数")) },

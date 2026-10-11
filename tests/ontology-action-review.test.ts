@@ -211,7 +211,7 @@ test("评审人解析：成员（邮箱 / 名字）、三种角色，去掉发�
   assert.deepEqual(await resolveActionReviewers(ctx, a, ["王主管"]), [{ id: "u_boss", name: "王主管" }]);
   // 发起人是所有者：role:owner、role:core_maintainer、role:scenario_owner 都只解析出自己 → 去掉后为空
   assert.deepEqual(await resolveActionReviewers(ctx, a, ["role:owner", "role:core_maintainer", "role:scenario_owner"]), []);
-  // 王主管发起：所有者（核心的维护者、核心的所有者）是评审人
+  // 王主管发起：所有者（公共本体的管理者、公共本体的所有者）是评审人
   const bossCtx = { workspaceId: ws, userId: "u_boss", role: "editor" as const };
   assert.deepEqual((await resolveActionReviewers(bossCtx, a, ["role:owner"])).map((x) => x.id), [me]);
   assert.deepEqual((await resolveActionReviewers(bossCtx, a, ["role:core_maintainer"])).map((x) => x.id), [me]);
@@ -267,6 +267,6 @@ test("定义：动作加 review 归「必须评审」；review.when 按表达式
   assert.ok(codes({ when: "nope >", note: "x", reviewers: ["role:owner"] }).some((c) => c.startsWith("expr@actions.create_initiative.review.when")));
   assert.ok(codes({ when: "true", note: "x", reviewers: ["role:boss"] }).includes("action_reviewer@actions.create_initiative.review.reviewers"));
   assert.equal(reviewSentence("超过 1 万先请主管评审", ["王主管", reviewerLabel("role:owner", "zh")], "zh"), "超过 1 万先请主管评审（评审人：王主管、工作空间所有者）");
-  assert.equal(reviewSentence("Over 10k needs review", [reviewerLabel("role:core_maintainer", "en")], "en"), "Over 10k needs review (reviewers: shared core maintainers)");
+  assert.equal(reviewSentence("Over 10k needs review", [reviewerLabel("role:core_maintainer", "en")], "en"), "Over 10k needs review (reviewers: shared ontology managers)");
   assert.equal(reviewSentence("x", [reviewerLabel("role:scenario_owner", "ja")], "ja"), "x（レビュアー：シナリオのオーナー）");
 });

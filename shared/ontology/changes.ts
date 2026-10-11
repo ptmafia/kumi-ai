@@ -5,7 +5,7 @@
  * - 每条变更（diffDefs 的稳定 id）带：分类（auto / review / owner）、必须评审、前后对比（逐字段）、依据（画像 / 覆盖率 / 周报列 / 预览数字）、
  *   是不是 Agent 提出的（草稿 build.proposed）、评审结论（草稿 reviewed，按变更内容的哈希：改过之后旧结论作废）。
  * - 只有 Agent 提出的、必须评审的条目没通过时拦发布（设计 §1.9「构建助手提出的、标了必须评审的条目没有通过」）；人自己改的照旧。
- * - 分组：口径、身份、划分、动作、结构、说明、设置；评审单按组评（整组通过）。
+ * - 分组：口径、身份、划分、动作、结构、AI 指令、设置；评审单按组评（整组通过）。
  * 文案：标题、对象名是用户内容；字段名、分组名是源文案（msg），界面 t() 翻译。
  */
 import { msg } from "../i18n/index.ts";
@@ -72,7 +72,7 @@ export function pruneReviewed(reviewed: OntologyDef["reviewed"], open: Set<strin
 
 const undescribedKey = (u: Pick<Undescribed, "kind" | "name">) => `${u.kind}\n${u.name}`;
 
-/** 这批变更碰到的条目（类型、属性、关系、指标、约束）的 undescribed 键 */
+/** 这批变更碰到的条目（类型、属性、关系、指标、验证规则）的 undescribed 键 */
 function touchedKeys(cs: ChangeOp[]): Set<string> {
   const out = new Set<string>();
   for (const c of cs) {
@@ -112,13 +112,13 @@ export function missingDescriptions(before: OntologyDef, after: OntologyDef, cha
 
 /** 缺说明时给模型的拒绝原因与改法（中文，给模型看） */
 export function missingDescriptionsText(list: Undescribed[], max = 30): string {
-  const KIND: Record<Undescribed["kind"], string> = { type: "对象类型", property: "属性", link: "关系", metric: "指标", constraint: "约束" };
+  const KIND: Record<Undescribed["kind"], string> = { type: "对象类型", property: "属性", link: "关系", metric: "指标", constraint: "验证规则" };
   const names = list.slice(0, max).map((u) => `${KIND[u.kind]}「${u.title}」（${u.name}）`);
   const more = list.length > max ? `，还有 ${list.length - max} 条` : "";
   return (
     `这些条目还没有业务说明，本体也要给人看，不能保存：${names.join("、")}${more}。` +
     "改法：每条写一句营销人员看得懂的话，不写字段名和建模术语——对象类型写「它是什么、数据从哪来」，属性写「这个值是什么意思」，" +
-    "关系写「谁和谁怎么对上」，指标写「怎么算、口径是什么」，约束写「什么情况不允许、违反了会怎样」。" +
+    "关系写「谁和谁怎么对上」，指标写「怎么算、口径是什么」，验证规则写「什么情况不允许、违反了会怎样」。" +
     "写在 value.description 里（单改说明用 kind: description 的变更），补好后再调用一次。"
   );
 }
@@ -126,7 +126,7 @@ export function missingDescriptionsText(list: Undescribed[], max = 30): string {
 // ── 分组与显示 ──
 
 export type ChangeSection = ChangeGroup | "setting";
-/** 清单里的分组顺序：先要人定的（口径、身份、划分、动作），再结构、说明、设置 */
+/** 清单里的分组顺序：先要人定的（口径、身份、划分、动作），再结构、AI 指令、设置 */
 export const CHANGE_SECTIONS: ChangeSection[] = ["metric", "identity", "grouping", "action", "structure", "guidance", "setting"];
 export const CHANGE_SECTION_TITLE: Record<ChangeSection, string> = {
   metric: msg("changes::口径"),
@@ -134,7 +134,7 @@ export const CHANGE_SECTION_TITLE: Record<ChangeSection, string> = {
   grouping: msg("changes::划分"),
   action: msg("changes::动作"),
   structure: msg("changes::结构"),
-  guidance: msg("changes::说明"),
+  guidance: msg("changes::AI 指令"),
   setting: msg("changes::设置"),
 };
 export const CHANGE_SECTION_HINT: Record<ChangeSection, string> = {
@@ -143,7 +143,7 @@ export const CHANGE_SECTION_HINT: Record<ChangeSection, string> = {
   grouping: msg("哪些广告活动归进哪个营销活动"),
   action: msg("Agent 能对本体做的修改"),
   structure: msg("有哪些对象、属性、关系和数据来源"),
-  guidance: msg("给 Agent 的说明"),
+  guidance: msg("写给 Agent 的提醒，问到相关的词时才用上"),
   setting: msg("时区、币种、账户等本体设置"),
 };
 /** 每种变更的名词（源文案） */
@@ -151,8 +151,8 @@ export const CHANGE_KIND_NOUN: Record<ChangeKind, string> = {
   type: msg("changes::对象类型"),
   property: msg("changes::属性"),
   link: msg("changes::关系"),
-  constraint: msg("changes::约束"),
-  guidance: msg("changes::说明"),
+  constraint: msg("changes::验证规则"),
+  guidance: msg("changes::AI 指令"),
   measure: msg("changes::度量"),
   metric: msg("changes::指标"),
   action: msg("changes::动作"),
@@ -163,7 +163,7 @@ export const CHANGE_KIND_NOUN: Record<ChangeKind, string> = {
   description: msg("changes::业务说明"),
   setting: msg("changes::设置"),
   extension: msg("changes::扩展属性"),
-  uses: msg("changes::引用的核心类型"),
+  uses: msg("changes::引用的公共类型"),
   segment: msg("changes::分群"),
   owner: msg("changes::负责人"),
 };
@@ -235,7 +235,7 @@ export type ChangeRow = { field: string; tech?: true; before: string | null; aft
 /** 枚举值的业务话（源文案） */
 const VALUE_WORDS: Record<string, Record<string, string>> = {
   grains: { day: msg("grain::按日"), week: msg("grain::按周"), month: msg("grain::按月") },
-  perspective: { ours: msg("我方口径"), platform: msg("平台口径") },
+  perspective: { ours: msg("自有口径"), platform: msg("平台口径") },
   format: { number: msg("format::数字"), currency: msg("format::金额"), percent: msg("format::百分比"), ratio: msg("format::比值") },
   severity: { error: msg("保存时会被拦下"), warn: msg("会提醒，但允许保存") },
   cardinality: { one_to_one: msg("cardinality::一对一"), one_to_many: msg("cardinality::一对多"), many_to_one: msg("cardinality::多对一"), many_to_many: msg("cardinality::多对多") },
@@ -297,7 +297,7 @@ function label(r: ChangeRow): ChangeRow {
   return l ? { ...r, field: l } : { ...r, tech: true };
 }
 
-export type ChangeEvidence = { profile?: string; coverage?: number; reportColumn?: string; preview?: string; /** 使用缺口（P1 E1）：评审卡「依据」行写成 gapEvidenceText */ usage?: GapUsage };
+export type ChangeEvidence = { profile?: string; coverage?: number; reportColumn?: string; preview?: string; /** 改进建议（P1 E1）：评审卡「依据」行写成 gapEvidenceText */ usage?: GapUsage };
 const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined => {
   const e = c.evidence;
   if (!e) return undefined;
@@ -312,7 +312,7 @@ const evidenceOf = (c: Pick<ChangeOp, "evidence">): ChangeEvidence | undefined =
   return Object.keys(out).length ? out : undefined;
 };
 
-/** 提示语能直接当约束名的最长字数 */
+/** 提示语能直接当验证规则名的最长字数 */
 export const CONSTRAINT_TITLE_MAX = 24;
 
 /** 标题：对象类型、关系、指标……的业务名；属性等挂在类型下面的写 owner（类型的业务名） */
@@ -366,7 +366,7 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
       return { title: c.name };
     }
     case "constraint": {
-      // 约束的名字：写了标题用标题；提示语短（一句话）时用提示语；都没有时留空，界面显示「（未命名约束）」并给改名入口（走查 9：标题变成整段提示语）
+      // 验证规则的名字：写了标题用标题；提示语短（一句话）时用提示语；都没有时留空，界面显示「（未命名验证规则）」并给改名入口（走查 9：标题变成整段提示语）
       const msgText = typeof v.message === "string" ? v.message.trim() : "";
       return { title: own || (msgText && msgText.length <= CONSTRAINT_TITLE_MAX && !/[。；;\n]/.test(msgText) ? msgText : "") };
     }
@@ -598,7 +598,7 @@ export function settingChangeWithBefore(c: ChangeOp, s: OntologySettings): Chang
 export function draftChangeItems(o: { published: OntologyDef | null; draft: OntologyDef; layer: Layer; piiConsented?: ClassifyOptions["piiConsented"]; autoApplyOn?: boolean }): ChangeItem[] {
   const changes = diffDefs(o.published, o.draft);
   const proposals = proposalsOf(o.draft.build);
-  // 来自使用缺口的变更（P1 E1）：草稿里只有定义，依据记在 build.gaps.evidence，内容没改过才带上
+  // 来自改进建议的变更（P1 E1）：草稿里只有定义，依据记在 build.gaps.evidence，内容没改过才带上
   const usage = gapEvidenceOf(o.draft.build);
   return changes.map((c) => {
     const item = changeItem(c, { published: o.published, before: o.published, after: o.draft, layer: o.layer, piiConsented: o.piiConsented, autoApplyOn: false, proposals, reviewed: o.draft.reviewed });
@@ -624,7 +624,7 @@ export type OntologyChangesData = {
   summary?: string;
   groups: ChangeGroupView[];
   counts: ChangeCounts;
-  /** 场景变更集里拆出去的核心变更 */
+  /** 场景变更集里拆出去的公共本体变更 */
   split?: { coreId: string; coreName: string; groups: ChangeGroupView[] };
   /** 确认卡：被跳过的提交（参数 skip，提交里的序号） */
   skipped?: number[];
@@ -713,7 +713,7 @@ export function blockingItems(o: { published: OntologyDef | null; draft: Ontolog
 }
 
 /**
- * 「待处理」（本体页清单与总览核心卡「待处理 N 项」同一个数据源）：草稿里要人处理的变更（必须评审没通过、要所有者同意、被退回的，
+ * 「待处理」（本体页清单与总览公共本体卡「待处理 N 项」同一个数据源）：草稿里要人处理的变更（必须评审没通过、要所有者同意、被退回的，
  * 以及检查变化放进草稿待处理的），加上检查变化里不带变更的待处理发现（来源报错、字段消失、对账突变……）。
  */
 export function pendingOverview(o: { published: OntologyDef | null; draft: OntologyDef | null; layer: Layer; piiConsented?: ClassifyOptions["piiConsented"] }): { items: ChangeItem[]; drift: DriftItem[]; count: number } {

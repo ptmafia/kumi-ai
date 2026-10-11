@@ -73,7 +73,7 @@ async function loaded(ctx: Context, ref: string) {
   const a = await getOntology(ctx, ref, { need: "view" });
   const d = ontologyData(a);
   const cov = await consentCoverage(ctx.workspaceId);
-  // 场景：引用的核心类型只在公共本体里有标题（走查 11 G6：「引用的核心类型 · store」）
+  // 场景：引用的公共类型只在公共本体里有标题（走查 11 G6：「引用的公共类型 · store」）
   const core = d.layer === "scenario" ? await getOntology(ctx, "core", { need: "view" }).then((c) => ontologyData(c).published, () => null) : null;
   return { a, d, draft: d.draft ?? emptyDef(), core, piiConsented: (t: string, p: string) => cov.covers(a.id, t, p) };
 }
@@ -98,12 +98,12 @@ export type ChangeListView = {
   counts: ReturnType<typeof changeCounts>;
   /** 检查变化里不带变更的待处理发现（来源报错、字段消失……；句子已按请求语言翻好） */
   findings: { id: string; text: string; next?: unknown }[];
-  /** 和总览核心卡「待处理 N 项」同一个数 */
+  /** 和总览公共本体卡「待处理 N 项」同一个数 */
   pending: number;
   /** 本页发起的、进行中的评审单 */
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
-  /** 改前改后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
+  /** 变更前后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
   compare: CompareView | null;
 };
 
@@ -133,7 +133,7 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
   };
 }
 
-/** 改前改后的一行（读不出来时不显示，不影响清单） */
+/** 变更前后的一行（读不出来时不显示，不影响清单） */
 async function compareOf(ctx: Context, id: string, locale: Locale): Promise<CompareView | null> {
   try {
     const { compareStatus } = await import("./compare.ts");

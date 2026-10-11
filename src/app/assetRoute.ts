@@ -3,7 +3,7 @@ import type { Route } from "./routes";
 /**
  * 只知道资产的类型和 id 时去哪打开（通知、空间内分享链接）：
  * 目录进目录；会话、Agent、应用去各自的页面；技能、工具、MCP、记忆去「连接与能力」对应的页签，系统集成去它的页签并打开这一个；
- * 本体（核心、场景）去本体页；页面、文件、消息、数据表进资产详情。模型连接只在设置里。
+ * 本体（公共本体、场景）去本体页；页面、文件、消息、数据表进资产详情。模型连接只在设置里。
  */
 export function assetRoute(kind: string | undefined, id: string): Route {
   switch (kind) {
@@ -32,7 +32,7 @@ export function assetRoute(kind: string | undefined, id: string): Route {
     case "review":
       return { name: "review", reviewId: id };
     case "ontology":
-      // 核心与场景都是本体资产：场景页按 id 打开；核心的 id 也能打开（页面按 id 取详情，发现是核心时照常显示）
+      // 公共本体与场景都是本体资产：场景页按 id 打开；公共本体的 id 也能打开（页面按 id 取详情，发现是公共本体时照常显示）
       return { name: "ontologyScene", id };
     default:
       return { name: "asset", assetId: id };

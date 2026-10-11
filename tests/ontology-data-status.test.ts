@@ -1,5 +1,5 @@
 /**
- * 数据状态（计划 §F.1 业务地图的节点状态）：缺集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通；人工维护的有数据 / 空；
+ * 数据状态（计划 §F.1 关系图的节点状态）：缺集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通；团队维护的有数据 / 空；
  * 指标取用到的类型里最差的，暂不可算优先；还判断不了时返回 null。
  */
 import test from "node:test";
@@ -54,7 +54,7 @@ test("未连接 → 去连接；缺设置 → 去填写（定位到第一项）�
   assert.equal(both.key, "missing_integration", "缺集成比缺设置更要紧");
 });
 
-test("人工维护的类型：有数据 / 空；还没查到时不下结论", () => {
+test("团队维护的类型：有数据 / 空；还没查到时不下结论", () => {
   assert.equal(typeDataStatus(type("marketing_initiative"), env())!.key, "has_data");
   const empty = typeDataStatus(type("marketing_initiative"), env({ hasData: () => false }))!;
   assert.equal(empty.key, "empty");

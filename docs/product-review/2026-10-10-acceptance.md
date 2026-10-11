@@ -205,3 +205,37 @@ P1 让本体「用起来以后」更省事：圈出一组对象（分群）、�
 - 本体术语（共享核心、场景、本体动作、对象类型、实例、口径、分组规则与分群的区分）：交给术语统一改名的任务。
 - 日文截图里有一张主按钮在 1280 宽掉到第二行（「30 分以内に対応しないと…」一句较长），不遮挡、可点，暂不改。
 - 「所有者的工作空间」「日常拉新」等是走查自己造的数据。
+
+### 本体术语改名（2026-10-12）
+按 [docs/research/2026-10-11-ontology-terminology.md](../research/2026-10-11-ontology-terminology.md) 第 2 节 P0–P2 全做，规范写进 [copy-style.md](../copy-style.md) 第 4 节（命名原则第 6 条与本体各行）。数据字段名、接口、数据库与内部标识（`core`、`uses`、`extends`、`guidance`、`perspective` 等）不变，没有迁移。
+
+| 旧 | 新（中 / 英 / 日） |
+|---|---|
+| 共享核心 / Shared core / 共有コア | 公共本体 / Shared ontology / 共通オントロジー；徽标短写「公共 / Shared / 共通」 |
+| 场景 | 场景本体 / Scenario ontology / シナリオ別オントロジー（标题、新建、说明行用全称，列表短写「场景」） |
+| 核心类型、引用核心 vN | 公共类型、引用公共本体 vN / Shared types / 共通のタイプ |
+| 实例（页签、抽屉、句子） | 对象 / Objects / オブジェクト（「运行实例」「多实例部署」不动） |
+| 关系 Link types / link / リンク | 关系 / Relationships / リレーションシップ；人工关系 → 手动关联 / Manual relationship |
+| 约束 / Constraints / 制約 | 验证规则 / Validation rules / 入力規則；类型的「唯一约束」→「唯一键」 |
+| 说明（guidance）/ Guidance / ガイダンス | AI 指令 / AI instructions / AI 指示；description 仍叫「说明」；页签「规则与指令 / Rules & instructions / ルールと指示」 |
+| 也叫、别名 / Also called / 別名 | 同义词 / Synonyms / シノニム |
+| 平台口径 日文、我方口径 / Our definition / 自社定義 | 平台口径 媒体報告値；自有口径 / First-party / 自社計測値 |
+| 使用缺口 / usage gaps | 改进建议 / Suggestions / 改善提案；规则条件「当本体出现新的改进建议时」 |
+| 映射包 / mapping pack | 平台数据包 / Platform package / プラットフォームパッケージ |
+| 数据存在 Kumi、人工维护 | 导入到 Kumi / Imported to Kumi / Kumi にインポート；团队维护 / Maintained in Kumi / Kumi で管理 |
+| 改前改后、硬伤 | 变更前后对比（行内「前后对比」）/ 変更前後の比較；严重退步 / Regression / 重大な劣化 |
+| 业务地图 / Business map | 关系图 / Graph / グラフ |
+| 场景负责人、「负责人是你」 | 场景所有者、「所有者是你」（对象的负责人不变） |
+| 英文 To do / to review / needs attention，日文 要対応 | Pending / 対応待ち |
+| 日文 照合、取得元、リアルタイムクエリ、ベンチマーク質問、構築アシスタント | 突き合わせ、データソース、リアルタイム照会、ベンチマークの質問、作成アシスタント |
+
+另加：本体页头固定说明行「团队业务的统一定义：有哪些对象、怎么关联、指标怎么算、能做哪些动作。Agent 按它取数、回答和操作。」，中文空状态加一句「本体（Ontology）和指标体系、语义层类似……」；公共本体、场景本体、关系、验证规则、AI 指令的说明行按调研第 5 节写。
+
+验证结果：
+- `npm run check` 0 错误；`npm run gen:skills -- --check` 通过；`node --import tsx scripts/i18n-report.ts src server shared` 全 0；`tests/i18n*.test.ts` 通过。
+- sqlite 全量 `npm test`：3761 个，0 失败。pg、mysql（kumi_on7）各跑全部 `tests/ontology-*.test.ts`、i18n 测试与改过断言的测试文件共 133 个文件：各 949 个，0 失败。
+- `npm run build` 成功；`scripts/*-walkthrough.mjs` 28 个全部退出码 0（`ontology-compare` 的日文断言跟上「変更前後の比較」后重跑通过）。
+- `ontology-walkthrough.mjs` 加了三语术语页一节（本体总览、新建场景本体、类型页签与抽屉、关系表、规则与指令、发布对话框）：断言页签名、旧词不出现，截图在 1280×800 / 1280×640 / 420 宽逐张看过，没有残留旧词、截断或遮挡。
+- 残留扫描（src、server、shared、技能、现行文档、README）：旧词只剩在 copy-style 的「不再使用」说明、调研文档与历史计划 / 走查记录里；「约束」只剩数据库的唯一约束、外键约束与提示词的「运行约束」一节。
+
+合并走查 11 修复（main e861cbb6）之后：R11 新增文案、提示词、SKILL、文档与测试断言里的旧词一并换成新词（含 `isDefaultCoreName` 的默认名改成「公共本体」，英日的 Shared core / 共有コア 改成 Shared ontology / 共通オントロジー）；术语走查加了「场景本体页（引用公共类型）」一节（概览与指标页签，指标标「公共本体」）。重新验证：`npm run check`、`gen:skills -- --check`、`build`、i18n 报告与测试通过；sqlite 全量 3841 个 0 失败；pg、mysql（kumi_on）全部 501 个测试文件各 0 失败；28 个走查全部退出码 0。

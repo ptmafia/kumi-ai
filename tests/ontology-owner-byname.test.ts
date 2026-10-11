@@ -112,7 +112,7 @@ test("规则里写 me / me() / $me / 当前用户：认成提的这个人；对�
   assert.match(bad ?? "", /"me"/);
 });
 
-test("确认卡：场景里改核心类型的负责人（拆成核心变更）也有「会归给谁」的预览", async () => {
+test("确认卡：场景里改公共类型的负责人（拆成公共本体变更）也有「会归给谁」的预览", async () => {
   const { publishPromo } = await import("./helpers/ontology-live.ts");
   const { changesPreview } = await import("../server/ontology/change-tools.ts");
   const promoId = await publishPromo(ctx);
@@ -120,7 +120,7 @@ test("确认卡：场景里改核心类型的负责人（拆成核心变更）�
     target: promoId,
     changes: [{ op: "update", kind: "owner", type: "marketing_initiative", name: "marketing_initiative", value: { byName: "lead", rules: [{ match: { property: "name", prefix: "兜底" }, user: "me" }, { match: { property: "name", prefix: "海淀" }, user: "Chen Qiang" }] } }],
   });
-  assert.ok(view.data.split, "拆成了核心变更");
+  assert.ok(view.data.split, "拆成了公共本体变更");
   const p = view.data.owners?.[0];
   assert.ok(p, JSON.stringify(view.data.owners));
   const ownName = (await repo(Users).findOneBy({ id: OWN }))!.name;

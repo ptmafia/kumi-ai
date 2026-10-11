@@ -233,7 +233,7 @@ export type TableRowRow = {
 };
 /**
  * 本体（迁移 1758000039000-Ontology，docs/superpowers/specs/2026-10-10-ontology-design.md §1.7.1）。
- * 定义：asset_ontologies（id = 资产 locator）与不可变的发布快照 onto_versions；实例：onto_objects（槽位 t1..t6 / n1..n4 / d1、d2 / u1、u2）、
+ * 定义：asset_ontologies（id = 资产 locator）与不可变的发布快照 onto_versions；对象：onto_objects（槽位 t1..t6 / n1..n4 / d1、d2 / u1、u2）、
  * onto_links、onto_extensions、onto_object_versions、onto_violations；其余是 P1 的 ID 映射、同步与同意（P0 只建表）。JSON 列都是文本。
  */
 export type OntologyDetailRow = {
@@ -241,7 +241,7 @@ export type OntologyDetailRow = {
   workspaceId: string;
   layer: string;
   slug: string;
-  /** 核心 = 1，场景 = null；唯一索引保证每个工作空间一个核心 */
+  /** 公共本体 = 1，场景 = null；唯一索引保证每个工作空间一个公共本体 */
   coreMarker: number | null;
   draft: string;
   published: string | null;

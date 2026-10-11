@@ -1,6 +1,6 @@
 /**
  * 卡片底部「来源：」的文字（纯函数，便于测试）：本体指标的出处按界面语言写口径（shared/ontology/labels.ts metricSourceLabel），
- * 标了我方口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时给一句提示（设计 §4.5，计划 M1-8）。
+ * 标了自有口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时给一句提示（设计 §4.5，计划 M1-8）。
  * loc 默认是界面语言（测试里可以指定）。
  */
 import type { CardSourceInfo } from "../../../shared/cards/types";
@@ -46,7 +46,7 @@ export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): 
 export type MetricDrawerTarget = { ontology: string; name: string; /** 卡片上标的口径版本 */ version: number; /** 算的时候本体的版本 */ ontologyV?: number };
 
 /**
- * 点「来源：」里的本体指标出处打开只读的指标抽屉（计划 M1-11）：本体按 id 找（旧卡片没有 id 时核心按 core），
+ * 点「来源：」里的本体指标出处打开只读的指标抽屉（计划 M1-11）：本体按 id 找（旧卡片没有 id 时公共本体按 core），
  * 指标名去掉运行时加的场景前缀；带上卡片标的口径版本，抽屉按它取当时的定义。场景指标又没有本体 id 时定位不了，返回 null，照旧跳到步骤。
  */
 export function metricDrawerTarget(s: CardSourceInfo): MetricDrawerTarget | null {

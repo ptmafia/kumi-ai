@@ -47,7 +47,7 @@ test("确认卡：摘要标题和卡片标题不同时照常显示（系统集�
 
 const metric = (version: number, summary: string) => ({ name: "platform_roas", title: "ROAS（平台口径）", type: "ratio", perspective: "platform", numerator: "spend", denominator: "spend", dimensions: [], grains: [], timezone: "UTC", format: "ratio", version, description: summary });
 const defWith = (version: number, summary: string) => ({ types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [metric(version, summary)], actions: [] });
-const detailWith = (v: number, version: number) => ({ id: "ont_core", name: "共享核心", data: { layer: "core", slug: "core", v, published: defWith(version, `现在 v${version}`), draft: defWith(version, `现在 v${version}`) } });
+const detailWith = (v: number, version: number) => ({ id: "ont_core", name: "公共本体", data: { layer: "core", slug: "core", v, published: defWith(version, `现在 v${version}`), draft: defWith(version, `现在 v${version}`) } });
 const versions = [
   { v: 3, kind: "publish", metricVersions: { platform_roas: 2 } },
   { v: 2, kind: "publish", metricVersions: { platform_roas: 1 } },
@@ -143,7 +143,7 @@ test("会话步骤里的「去填写」：读工具结果里结构化的 next.ki
   assert.equal(nextTrailer([]), "");
 });
 
-test("「去填写」按钮：下一步是缺设置时打开共享核心的本体设置并定位到缺的那一项", async () => {
+test("「去填写」按钮：下一步是缺设置时打开公共本体的本体设置并定位到缺的那一项", async () => {
   const { nextLabel } = await import("../src/features/ontology/metricsModel.ts");
   assert.equal(nextLabel({ kind: "settings", setting: "meta_account_id" }), "去填写");
   const { settingsRoute } = await import("../src/features/ontology/settingsModel.ts");

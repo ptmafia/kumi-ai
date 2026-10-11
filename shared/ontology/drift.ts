@@ -35,7 +35,7 @@ export type DriftKind =
   | "grouped"
   | "grouping_conflict"
   | "ungrouped"
-  // P1 使用缺口（E1）：按缺口提议的修改、自动加的别名、从真实提问里挑的基准题
+  // P1 改进建议（E1）：按缺口提议的修改、自动加的别名、从真实提问里挑的基准题
   | "usage_gap"
   | "usage_alias"
   | "benchmark_added";
@@ -44,7 +44,7 @@ export type DriftKind =
 export type DriftStatus = "applied" | "pending" | "info";
 
 /** 下一步：让助手处理 / 去连接 / 去本体设置 / 建分组规则 */
-export type DriftNext = { kind: "assistant"; /** 交给助手时的预填（使用缺口的缺指标，P1 E1） */ prefill?: BuildNote } | { kind: "connect"; connectUrl: string } | { kind: "settings"; setting?: string } | { kind: "grouping" };
+export type DriftNext = { kind: "assistant"; /** 交给助手时的预填（改进建议的缺指标，P1 E1） */ prefill?: BuildNote } | { kind: "connect"; connectUrl: string } | { kind: "settings"; setting?: string } | { kind: "grouping" };
 
 /** 对定义的修改（发现给出的；applyEdits 落到定义上） */
 export type DriftEdit =
@@ -64,7 +64,7 @@ export type DriftItem = {
   /** 这条发现对应的变更 id（diffDefs 的稳定 id）：待处理的条目在草稿里还有这些变更就算没处理完 */
   changes?: string[];
   next?: DriftNext;
-  /** 使用缺口（P1 E1）：来自哪个缺口；自动加的别名（usage_alias）带别名 id，「撤销」删它 */
+  /** 改进建议（P1 E1）：来自哪个缺口；自动加的别名（usage_alias）带别名 id，「撤销」删它 */
   gap?: string;
   alias?: string;
 };
@@ -123,7 +123,7 @@ export function autoApplyRecordOf(build: unknown): AutoApplyRecord | null {
  */
 export function pendingDriftItems(data: { draft: OntologyDef | null; published: OntologyDef | null }): DriftItem[] {
   const report = driftStateOf(data.draft?.build).report;
-  // 使用缺口的处理结果（P1 E1，build.gaps.report）：核心、场景都有，和检查变化的发现一起算待处理
+  // 改进建议的处理结果（P1 E1，build.gaps.report）：公共本体、场景都有，和检查变化的发现一起算待处理
   const gaps = gapReportOf(data.draft?.build);
   if (!report && !gaps) return [];
   const pending = [...(report?.items ?? []), ...(gaps?.items ?? [])].filter((i) => i.status === "pending");
@@ -571,7 +571,7 @@ function synonymOwner(def: OntologyDef, ref: string): { synonyms?: string[]; des
 
 // ---------------------------------------------------------------- 一般变更的句子（自动应用记录用）
 
-/** 自动应用的一条变更写成一句话（没有发现句子时用，例如映射包更新） */
+/** 自动应用的一条变更写成一句话（没有发现句子时用，例如数据包更新） */
 export function changeNote(c: ChangeOp, def: OntologyDef | null): BuildNote {
   const typeTitle = (name?: string) => (name ? (def?.types.find((t) => t.name === name)?.title ?? name) : "");
   switch (c.kind) {

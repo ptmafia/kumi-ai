@@ -1,5 +1,5 @@
-// 本体实例的值规范化与槽位值（计划 M1-5 normalize.ts）：复用数据表的 normalizeValue，加 phone（E.164）与 identifier；
-// 字段级约束（必填、范围、正则、长度、选项）；按已分配的槽位产出 t / n / d / u 列的值。
+// 本体对象的值规范化与槽位值（计划 M1-5 normalize.ts）：复用数据表的 normalizeValue，加 phone（E.164）与 identifier；
+// 字段级验证规则（必填、范围、正则、长度、选项）；按已分配的槽位产出 t / n / d / u 列的值。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeObject, objectSlots, valueHash } from "../server/ontology/normalize.ts";
@@ -35,7 +35,7 @@ test("规范化：类型转换、identifier 保留前导零、phone 转 E.164、
   assert.equal(normalizeObject(INIT, { code: 7, name: "x" }, { mode: "insert" }).code, "7");
 });
 
-test("字段级约束：必填、长度、范围、正则、选项、未知属性、停用属性、系统字段忽略", () => {
+test("字段级验证规则：必填、长度、范围、正则、选项、未知属性、停用属性、系统字段忽略", () => {
   const bad = (input: Record<string, unknown>, code: string, prop?: string) =>
     assert.throws(() => normalizeObject(INIT, input, { mode: "insert" }), (e: any) => e.status === 400 && e.code === code && (!prop || e.details?.property === prop));
   bad({ code: "1" }, "invalid_value", "name");

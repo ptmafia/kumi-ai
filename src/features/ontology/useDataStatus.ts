@@ -1,6 +1,6 @@
 /**
  * 页面上用的数据状态（dataStatus.ts 的判断 + 取数）：集成列表来自页面数据（bootstrap 的 resources），连接状态按 id 批量取
- * （窗口回到前台、授权完成时自动刷新），人工维护的类型各查一条看有没有实例。
+ * （窗口回到前台、授权完成时自动刷新），团队维护的类型各查一条看有没有对象。
  */
 import { useEffect, useMemo, useState } from "react";
 import { useIntegrationConnections } from "@/features/connections/integrations/api";
@@ -36,7 +36,7 @@ export function useDataStatus(o: {
   settings: Record<string, string>;
   /** 正在用的集成动作（GET /ontology/:id 的 actionsInUse） */
   actionsInUse?: string[];
-  /** 场景页：公共本体的已发布定义（引用的人工维护类型也查有没有数据；走查 11 X3：引用的类型显示「空」） */
+  /** 场景页：公共本体的已发布定义（引用的团队维护类型也查有没有数据；走查 11 X3：引用的类型显示「空」） */
   core?: OntologyDef | null;
 }): StatusEnv {
   // 页面数据里的集成可能是旧的（刚在集成构建助手里建好）：打开时和窗口回到前台时重新取一次
@@ -70,7 +70,7 @@ export function useDataStatus(o: {
   }, [o.published, o.layer, o.slug, o.core]);
   const [has, setHas] = useState<Record<string, boolean>>({});
   const key = natives.join(",");
-  // 上传导入、所有者同意后（ConsentsPanel 的 ONTOLOGY_DATA_EVENT）重新查一次有没有实例
+  // 上传导入、所有者同意后（ConsentsPanel 的 ONTOLOGY_DATA_EVENT）重新查一次有没有对象
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const on = () => setTick((n) => n + 1);
@@ -95,7 +95,7 @@ export function useDataStatus(o: {
       settings: o.settings,
       actions: o.published?.actions ?? [],
       inUse: o.actionsInUse ?? [],
-      // 没发布过的类型还没有实例
+      // 没发布过的类型还没有对象
       hasData: (type) => (natives.includes(type) ? has[type] : false),
     }),
     [integrations, conns.loaded, conns.map, o.settings, has, natives, o.published, o.actionsInUse],

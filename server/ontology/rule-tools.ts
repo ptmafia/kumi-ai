@@ -91,7 +91,7 @@ const ruleFields = {
   limits: Type.Optional(Type.Object({ agentRunsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 3 })), actionsPerRun: Type.Optional(Type.Integer({ minimum: 0, maximum: 5 })), actionsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })) })),
 };
 const createParams = Type.Object({
-  ontology: Type.Optional(Type.String({ description: "规则挂在哪个本体：本体 id、core 或场景标识。不写 = 绑定的第一个（构建助手默认共享核心）" })),
+  ontology: Type.Optional(Type.String({ description: "规则挂在哪个本体：本体 id、core 或场景标识。不写 = 绑定的第一个（构建助手默认公共本体）" })),
   when: whenSchema,
   then: Type.Optional(thenSchema),
   ...ruleFields,
@@ -110,7 +110,7 @@ type UpdateArgs = Static<typeof updateParams>;
 
 // ---------------------------------------------------------------- 目标与默认值
 
-/** 规则挂的本体：绑定的 Agent 只能是它绑定的；构建助手任意看得到的（默认核心） */
+/** 规则挂的本体：绑定的 Agent 只能是它绑定的；构建助手任意看得到的（默认公共本体） */
 async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefined): Promise<string> {
   const ids = cfg.ontology?.ids ?? [];
   if (isBuilder(cfg)) return resolveOntologyId(asUser(t.ctx), raw || "core");

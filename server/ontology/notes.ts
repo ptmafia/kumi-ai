@@ -1,5 +1,5 @@
 // 取数时附带的「相关提醒」（P1 E3，设计 §12.3）：compute_metric / query_objects 的结果里多一个 notes。
-// - 候选：挂在这次用到的指标上的说明；挂在这次用到的类型上的说明；挂在这些类型上、severity 为 warn 且有触发词的约束；
+// - 候选：挂在这次用到的指标上的说明；挂在这次用到的类型上的说明；挂在这些类型上、severity 为 warn 且有触发词的验证规则；
 // - 有触发词的：规范化后（normalizeText）任一触发词出现在规范化后的 haystack 里才给；没有触发词的说明用到就给；
 // - 全局说明（没有 on、没有 metric）不在这里给：系统提示词的 <ontology> 摘要里已经有；
 // - 排序：挂在指标上 > 挂在类型上；同级按名字；最多 NOTES_MAX 条。确定性：同样的输入永远同样的输出。
@@ -11,7 +11,7 @@ import { baseMeasures, resolveDimension } from "./metrics.ts";
 
 export type OntologyNote = { name: string; text: string };
 
-/** 单元里写的名字 → 运行时的全名：场景里先找「slug.名字」，找不到就是核心的名字 */
+/** 单元里写的名字 → 运行时的全名：场景里先找「slug.名字」，找不到就是公共本体的名字 */
 function fullName(u: RuntimeUnit, n: string, has: (full: string) => boolean): string {
   if (u.layer === "core") return n;
   const scoped = scopedName("scenario", u.slug, n);

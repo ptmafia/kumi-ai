@@ -1,5 +1,5 @@
 /**
- * 实例页签、实例抽屉、关系页签的纯逻辑（计划 M1-10；node 测试直接加载）：能浏览的类型、属性 → 表格列（复用数据表的列模型）、
+ * 对象页签、对象抽屉、关系页签的纯逻辑（计划 M1-10；node 测试直接加载）：能浏览的类型、属性 → 表格列（复用数据表的列模型）、
  * 实时数据的范围说明、版本历史的文字、写入失败落到哪个字段、关系图的节点与边。
  */
 import { joinList, localeTag, t } from "@/lib/i18n";
@@ -25,25 +25,25 @@ export const COUNT_OBJ = {
 
 // ── 类型 ──
 
-/** 类型在实例接口里的名字：场景自己的类型带「slug.」前缀，核心类型原样 */
+/** 类型在对象接口里的名字：场景自己的类型带「slug.」前缀，公共类型原样 */
 export const fullTypeName = (layer: Layer, slug: string, name: string) => (layer === "core" ? name : scopedName("scenario", slug, name));
 
 export type BrowseType = {
-  /** 实例接口用的全名 */
+  /** 对象接口用的全名 */
   name: string;
   title: string;
   type: ObjectTypeDef;
-  /** 引用的核心类型（场景页） */
+  /** 引用的公共类型（场景页） */
   core: boolean;
   /** 场景给它加的扩展属性（已发布的） */
   extension: PropertyDef[];
-  /** 已经发布了（实例按已发布定义读写；只在草稿里的类型还看不了实例） */
+  /** 已经发布了（对象按已发布定义读写；只在草稿里的类型还看不了对象） */
   published: boolean;
 };
 
 /**
- * 实例页签左侧的类型列表：核心页是核心的类型；场景页是本场景的类型 + 引用的核心类型。
- * 定义取已发布的（实例按它读写），只在草稿里的类型也列出来、标「发布后可用」。人工维护的排前面（可以新建）。
+ * 对象页签左侧的类型列表：公共本体页是公共本体的类型；场景页是本场景的类型 + 引用的公共类型。
+ * 定义取已发布的（对象按它读写），只在草稿里的类型也列出来、标「发布后可用」。团队维护的排前面（可以新建）。
  */
 export function browseTypes(o: { layer: Layer; slug: string; draft: OntologyDef; published: OntologyDef | null; core: OntologyDef | null }): BrowseType[] {
   const out: BrowseType[] = [];
@@ -100,7 +100,7 @@ export function editableColumns(ty: Pick<ObjectTypeDef, "properties" | "primaryK
   return mode === "edit" ? cols.filter((c) => !ty.primaryKey.includes(c.name)) : cols.map((c) => (ty.primaryKey.includes(c.name) ? { ...c, required: true } : c));
 }
 
-/** 来源的平台名：映射包里写了平台的用平台名，否则用集成标识 */
+/** 来源的平台名：数据包里写了平台的用平台名，否则用集成标识 */
 export const sourceLabelOf = (s: { integration: string; pack?: { platform: Platform } }) => (s.pack?.platform && PLATFORM_LABELS[s.pack.platform]) || s.integration;
 
 /** 实时类型的范围说明：「实时 · 来自 Meta、Google Ads · 最多 1,000 条」 */
@@ -115,10 +115,10 @@ export function liveScopeLabel(ty: Pick<ObjectTypeDef, "sources">): string {
     : t("实时 · 还没有来源");
 }
 
-/** 来源调用要日期范围（用了 {{range.from}}）：实例页签给日期范围选择 */
+/** 来源调用要日期范围（用了 {{range.from}}）：对象页签给日期范围选择 */
 export const typeNeedsRange = (ty: Pick<ObjectTypeDef, "sources">) => (ty.sources ?? []).some((s) => templateVars(s.input ?? {}).some((v) => v.startsWith("range.")));
 
-/** 一个实例的标题：标题属性，没有时用键 */
+/** 一个对象的标题：标题属性，没有时用键 */
 export function objectTitle(ty: Pick<ObjectTypeDef, "titleProperty">, row: Record<string, unknown>): string {
   const v = row[ty.titleProperty];
   return v === null || v === undefined || v === "" ? String(row._key ?? row._oid ?? "") : String(v);
@@ -149,7 +149,7 @@ export type VersionLine = {
   reason?: string;
 };
 
-/** 实例的一条版本记录 → 界面上的一行：新建 / 修改了哪些属性（前 → 后） / 删除 */
+/** 对象的一条版本记录 → 界面上的一行：新建 / 修改了哪些属性（前 → 后） / 删除 */
 export function versionLine(v: { version: number; diff: unknown; by: string; at: number }, columns: Pick<TableColumn, "name" | "title">[]): VersionLine {
   const d = (v.diff && typeof v.diff === "object" ? v.diff : {}) as Record<string, unknown>;
   const title = (n: string) => columns.find((c) => c.name === n)?.title || n;
@@ -185,7 +185,7 @@ export const VERSION_OP_LABEL: Record<VersionLine["op"], string> = {
 
 /**
  * 写入失败落到哪个字段（显示在表单的那一格下面）：字段不合法、未知属性 → details.property；唯一重复 → details.properties[0]；
- * 违反约束、状态流转 → 写在表单上方（整条记录的问题），带约束名。
+ * 违反验证规则、状态流转 → 写在表单上方（整条记录的问题），带验证规则名。
  */
 export function writeErrorOf(e: { message?: string; code?: string; details?: Record<string, unknown> } | null | undefined): { field?: string; message: string; form: boolean } {
   const message = e?.message || t("保存失败");
@@ -196,14 +196,14 @@ export function writeErrorOf(e: { message?: string; code?: string; details?: Rec
   return { message, form: true };
 }
 
-/** 关系两端在本体里的全名（场景自己的类型带前缀；引用的核心类型原样） */
+/** 关系两端在本体里的全名（场景自己的类型带前缀；引用的公共类型原样） */
 export function endName(def: OntologyDef, layer: Layer, slug: string, name: string): string {
   if (layer === "core") return name;
   const own = def.types.find((x) => x.name === name || x.name === scopedName("scenario", slug, name));
   return own ? scopedName("scenario", slug, own.name) : name;
 }
 
-// ── 实例抽屉：能人工关联的关系 ──
+// ── 对象抽屉：能人工关联的关系 ──
 
 export type ManualLink = {
   /** 关系的全名（POST /ontology/links 用） */
@@ -218,7 +218,7 @@ export type ManualLink = {
 };
 
 /**
- * 一个类型能在界面上建的关系（只有人工关系能建）：本体自己的关系 + 场景页上共享核心里两端都被引用的关系。
+ * 一个类型能在界面上建的关系（只有手动关联能建）：本体自己的关系 + 场景页上公共本体里两端都被引用的关系。
  * 两个方向都算（广告活动的抽屉里也能把它加进营销活动）。
  */
 export function manualLinksFor(o: { layer: Layer; slug: string; def: OntologyDef; core: OntologyDef | null; type: string; typeTitle: (name: string) => string }): ManualLink[] {
@@ -274,7 +274,7 @@ export function rangeOf(preset: Exclude<RangePreset, "custom">, now = new Date()
 export const piiFilterOps = (c: Pick<TableColumn, "type">): FilterOp[] => filterOpsOf(c.type).filter((o) => o === "eq" || o === "empty");
 
 /**
- * 实例页签「分群」下拉（P1 N1）：定义这个类型的本体里、已发布的、圈这个类型的分群（场景页里引用的核心类型用核心的分群）。
+ * 对象页签「分群」下拉（P1 N1）：定义这个类型的本体里、已发布的、圈这个类型的分群（场景页里引用的公共类型用公共本体的分群）。
  * 没有分群时返回空，下拉不出现。
  */
 export function typeSegments(bt: Pick<BrowseType, "type" | "core">, published: OntologyDef | null, core: OntologyDef | null): SegmentDef[] {

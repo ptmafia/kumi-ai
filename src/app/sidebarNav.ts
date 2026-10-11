@@ -16,7 +16,7 @@ export type TeamNavItem = { key: "agents" | "connections" | "ontology" | "assets
 /**
  * 团队分组里的入口，按角色裁剪：「连接与能力」只给能改配置的人（编辑者以上）——成员、查看者在那里只能看
  * （成员连接自己的账号走会话里的「需要连接」卡片和 ⌘K 搜索，页面本身照样能进）。
- * 「本体」所有角色都有：成员和查看者在那里查定义与实例，改定义的按钮按角色显示（本体设计 §5）。
+ * 「本体」所有角色都有：成员和查看者在那里查定义与对象，改定义的按钮按角色显示（本体设计 §5）。
  */
 export function teamNav(role: Role): TeamNavItem[] {
   const items: TeamNavItem[] = [

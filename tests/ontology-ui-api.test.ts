@@ -1,6 +1,6 @@
 /**
- * 本体界面 B 的接口（计划 M1-10）：指标试算 POST /ontology/metrics/:name/try、实时查询 GET /ontology/live/:type（实例页签与关联选择器）、
- * 实例的关系 / 违反、约束的违反数 GET /ontology/:id/violations；权限（成员能读能试算、不能写）。三库都跑。
+ * 本体界面 B 的接口（计划 M1-10）：指标试算 POST /ontology/metrics/:name/try、实时查询 GET /ontology/live/:type（对象页签与关联选择器）、
+ * 对象的关系 / 违反、验证规则的违反数 GET /ontology/:id/violations；权限（成员能读能试算、不能写）。三库都跑。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
@@ -72,7 +72,7 @@ const ok = (r: { status: number; body: any }, status = 200) => {
 };
 
 await addFakeIntegrations(ctx, fake);
-// 夹具之外加一条提醒级约束：预算超过 4000 记违反（不拦写入）
+// 夹具之外加一条提醒级验证规则：预算超过 4000 记违反（不拦写入）
 await publishDtcCore(ctx, (d) => {
   d.constraints.push({
     name: "budget_cap",
@@ -158,7 +158,7 @@ test("试算：暂不可算 400 metric_unavailable（带原因与对照指标）
   );
 });
 
-test("试算：场景复用的核心指标按场景试算；没缺集成时整次失败给出下一步", async () => {
+test("试算：场景复用的公共指标按场景试算；没缺集成时整次失败给出下一步", async () => {
   const r = ok(
     await call(OWNER, "/ontology/metrics/spend/try", "POST", {
       ontology: promoId,
@@ -196,7 +196,7 @@ test("试算：本体设置里缺来源参数时整次失败（502 live_failed�
   }
 });
 
-test("实时查询：广告活动按名称搜索（选择器），带出处与 _oid；人工维护类型 400 not_live；成员能查", async () => {
+test("实时查询：广告活动按名称搜索（选择器），带出处与 _oid；团队维护类型 400 not_live；成员能查", async () => {
   const r = ok(await call(MEM, "/ontology/live/campaign?q=" + encodeURIComponent("双11") + "&limit=50"));
   assert.equal(r.rows.length, 14);
   assert.ok(r.rows.every((x: any) => /^o/.test(x._oid) && x._origin === "source"));
@@ -214,7 +214,7 @@ test("实时查询：广告活动按名称搜索（选择器），带出处与 _
   assert.deepEqual(spend.range, { from: "2026-11-01", to: "2026-11-01" });
 });
 
-test("实例的关系：营销活动关联广告活动后，按关系分组并带上实时取到的标题；成员不能建关系", async () => {
+test("对象的关系：营销活动关联广告活动后，按关系分组并带上实时取到的标题；成员不能建关系", async () => {
   const created = ok(
     await call(OWNER, "/ontology/objects/marketing_initiative", "POST", {
       value: {
@@ -271,7 +271,7 @@ test("实例的关系：营销活动关联广告活动后，按关系分组并�
   assert.equal(back.groups[0].items[0].title, "双 11");
 });
 
-test("违反：提醒级约束违反的实例记进违反清单；约束页签的违反数与实例列表；实例自己的违反", async () => {
+test("违反：提醒级验证规则违反的对象记进违反清单；验证规则页签的违反数与对象列表；对象自己的违反", async () => {
   const big = ok(
     await call(OWNER, "/ontology/objects/marketing_initiative", "POST", {
       value: {
@@ -299,6 +299,6 @@ test("违反：提醒级约束违反的实例记进违反清单；约束页签�
   ok(await call(OWNER, `/ontology/objects/marketing_initiative/${big.object._oid}`, "PATCH", { value: { budget: 3000 } }));
   assert.equal((await call(OWNER, `/ontology/objects/marketing_initiative/${big.object._oid}/violations`)).body.violations.length, 0);
   assert.equal((await call(OWNER, "/ontology/core/violations")).body.constraints.find((c: any) => c.name === "budget_cap").count, 0);
-  // 场景没有约束：空列表
+  // 场景没有验证规则：空列表
   assert.deepEqual(ok(await call(OWNER, `/ontology/${promoId}/violations`)).constraints, []);
 });

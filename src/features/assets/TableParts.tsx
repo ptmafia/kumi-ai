@@ -1,5 +1,5 @@
 /**
- * 数据表视图的零件（从 TableGrid 拆出，本体的实例表格也用，计划 M1-10）：列类型图标、单元格显示、筛选弹层。
+ * 数据表视图的零件（从 TableGrid 拆出，本体的对象表格也用，计划 M1-10）：列类型图标、单元格显示、筛选弹层。
  * 只依赖列定义（TableColumn）与 tableModel 的纯函数，不依赖数据表接口。
  */
 import { useEffect, useState } from "react";

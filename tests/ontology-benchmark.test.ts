@@ -1,7 +1,7 @@
 // 基准问题评估集与发布门槛（计划 M2-6，设计 §3.2 / §9 Q11、Q17）：
 // - 可答性：类型 / 指标在不在、能不能算；「同意存储后可答」（标了 needsStored，或指标只差存储同意）不计入分母；
 // - ensureBenchmarkSet：建「{本体名} · 基准问题」评估集，settings.benchmarkSetId 指向它，幂等；
-// - 发布门槛：核心 75% 时发布被拦并列出没过的题（业务话 + 下一步）；场景 75% 时只提醒；没有基准问题时提醒下一步；
+// - 发布门槛：公共本体 75% 时发布被拦并列出没过的题（业务话 + 下一步）；场景 75% 时只提醒；没有基准问题时提醒下一步；
 // - 跑一遍（脚本化模型）：评估任务带 ontology 配置，跑在草稿上——系统提示词只有规则和 <ontology>（含草稿才有的指标），
 //   工具只有本体读工具与 show_card / ask_user；「同意存储后可答」的题不跑；期望数值确定性判分。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -47,17 +47,17 @@ const ctx = { workspaceId: ws, userId: ownerRow!.userId, role: "owner" as const 
 await addFakeIntegrations(ctx, fake);
 
 const q = (input: string, metrics: string[], o: Record<string, unknown> = {}) => ({ input, ontologyRefs: { types: [], metrics }, ...o });
-/** 3 道能答 + 1 道缺指标 + 1 道只差存储同意（roas 是我方口径）+ 1 道标了同意存储后可答 → 3 / 4 = 75% */
+/** 3 道能答 + 1 道缺指标 + 1 道只差存储同意（roas 是自有口径）+ 1 道标了同意存储后可答 → 3 / 4 = 75% */
 const SEVENTY_FIVE = [
   q("双 11 各渠道 ROAS（平台口径）", ["platform_roas"]),
   q("上周各平台花了多少钱", ["spend"]),
   q("这个月订单数", ["orders"]),
   q("上个月的获客成本", ["cac"]),
-  q("各渠道 ROAS（我方口径）", ["roas"]),
+  q("各渠道 ROAS（自有口径）", ["roas"]),
   q("新客 90 天的生命周期价值", [], { needsStored: true }),
 ];
 
-test("可答性：缺的指标写成业务话、给回到第几步；我方口径 ROAS 与标了 needsStored 的不计入分母", async () => {
+test("可答性：缺的指标写成业务话、给回到第几步；自有口径 ROAS 与标了 needsStored 的不计入分母", async () => {
   const { checkAnswerability } = bench;
   const cases = SEVENTY_FIVE.map((c, i) => ({ id: `c${i}`, ...c }));
   const r = checkAnswerability(dtcCore(), { layer: "core", slug: "core", core: null }, cases);
@@ -77,7 +77,7 @@ test("可答性：缺的指标写成业务话、给回到第几步；我方口�
   assert.equal(answerability(dtcCore(), { layer: "core", slug: "core" }, [{ id: "y", input: "LTV", needsStored: true }], {}).rate, null);
 });
 
-test("ensureBenchmarkSet：建「共享核心 · 基准问题」评估集并记进设置；再调一次还是它", async () => {
+test("ensureBenchmarkSet：建「公共本体 · 基准问题」评估集并记进设置；再调一次还是它", async () => {
   const cur = await getOntology(ctx, "core");
   await saveDraft(ctx, "core", { definition: dtcCore(), expectedDraftHash: cur.data.draftHash });
   const setId = await bench.ensureBenchmarkSet(ctx, "core");
@@ -87,10 +87,10 @@ test("ensureBenchmarkSet：建「共享核心 · 基准问题」评估集并记�
   assert.equal(o.data.settings.benchmarkSetId, setId);
   const set = await app.request(`/evals/sets/${setId}`);
   assert.equal(set.status, 200);
-  assert.equal(set.body.name, "共享核心 · 基准问题");
+  assert.equal(set.body.name, "公共本体 · 基准问题");
 });
 
-test("发布门槛：没有基准问题时提醒下一步；核心 75% 时拦住并列出没过的题；补上后可以发布", async () => {
+test("发布门槛：没有基准问题时提醒下一步；公共本体 75% 时拦住并列出没过的题；补上后可以发布", async () => {
   const empty = await publishCheck(ctx, "core");
   assert.ok(empty.warnings.some((w) => w.code === "benchmark_none" && /让本体构建助手写 10–20 道/.test(w.message)));
   const put = await app.request("/ontology/core/benchmark", "PUT", { cases: SEVENTY_FIVE });

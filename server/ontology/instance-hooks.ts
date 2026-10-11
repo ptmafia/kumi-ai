@@ -1,6 +1,6 @@
-// 实例层挂到发布流程上的检查与钩子（计划 M1-4 registerPublishCheck / onPublished，M1-5）：
-// - 发布检查：ontologyDataCheck（加必填 / 收紧取值 / 加唯一且已有数据不合法 → 拒绝；新 error 约束有违反、去掉有实例的类型 → 警告）；
-// - 发布后（同一个事务里）：去掉的 native 类型把实例连同关系软删（30 天后由保留期彻底删除）；新的 error 约束的违反者记进违反清单。
+// 对象层挂到发布流程上的检查与钩子（计划 M1-4 registerPublishCheck / onPublished，M1-5）：
+// - 发布检查：ontologyDataCheck（加必填 / 收紧取值 / 加唯一且已有数据不合法 → 拒绝；新 error 验证规则有违反、去掉有对象的类型 → 警告）；
+// - 发布后（同一个事务里）：去掉的 native 类型把对象连同关系软删（30 天后由保留期彻底删除）；新的 error 验证规则的违反者记进违反清单。
 // 由 server/ontology/object-routes.ts 引入（随 /api/ontology 一起加载）；单独调用 publish() 的地方要先 import 本文件。
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -33,7 +33,7 @@ export async function afterPublishInstances(input: PublishCheckInput & { v: numb
   const t = now();
   const full = (n: string) => scopedName(layer, slug, n);
   const kept = new Set(input.next.types.filter((x) => !x.retired).map((x) => full(x.name)));
-  // 去掉的 native 类型：实例与关系软删
+  // 去掉的 native 类型：对象与关系软删
   for (const old of input.published?.types ?? []) {
     const name = full(old.name);
     if (old.origin !== "native" || kept.has(name)) continue;
@@ -47,7 +47,7 @@ export async function afterPublishInstances(input: PublishCheckInput & { v: numb
       if (rows.length < 500) break;
     }
   }
-  // 新的或改过的 error 约束：违反者进违反清单（已经开着的不重复记）
+  // 新的或改过的 error 验证规则：违反者进违反清单（已经开着的不重复记）
   const rt: InstanceRuntime =
     layer === "core" ? { core: { id: ontologyId, v: input.v, def: input.next }, scenarios: [] } : { core: input.core ? { id: CORE_PLACEHOLDER, v: 0, def: input.core } : null, scenarios: [{ id: ontologyId, slug, v: input.v, def: input.next }] };
   const cat = catalogOf(rt);

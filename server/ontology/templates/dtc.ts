@@ -6,7 +6,7 @@ import { metric, prop, txOf } from "../packs/build.ts";
 import { initiativeParts, initiativeType, reportingGuidance, starterSegments } from "./common.ts";
 import type { MarketingTemplate } from "./types.ts";
 
-/** 有效订单：不含测试单、不含取消单（和 Shopify 映射包的订单数、订单金额、对账同一个口径） */
+/** 有效订单：不含测试单、不含取消单（和 Shopify 数据包的订单数、订单金额、对账同一个口径） */
 export const VALID_ORDER = "is_test == false && cancelled_at == null";
 
 export const dtcTemplate: MarketingTemplate = {
@@ -57,7 +57,7 @@ export const dtcTemplate: MarketingTemplate = {
       def.metrics.push(
         metric(tx, o, {
           name: "roas",
-          title: msg("ROAS（我方口径）"),
+          title: msg("ROAS（自有口径）"),
           synonyms: ["我方 ROAS", "真实 ROAS", "our ROAS", "自社 ROAS"],
           description: msg("店铺订单按顾客最后一次访问带的活动参数（UTM）归到广告活动后，净销售额 ÷ 花费。要先同意存储数据才能算（之后提供），现在先看平台口径。"),
           type: "ratio",
@@ -150,7 +150,7 @@ export const dtcTemplate: MarketingTemplate = {
     { id: "dtc_sessions_by_source", input: msg("上周网站的访问从哪些来源来？"), types: ["session_daily"], metrics: ["sessions"] },
     { id: "dtc_best_landing_page", input: msg("哪个落地页的转化最好？"), types: ["landing_page_daily"], metrics: ["landing_page_key_event_rate"] },
     { id: "dtc_double11_roas_ours", input: msg("双 11 的 ROAS 按店铺订单算是多少？"), types: ["marketing_initiative", "order"], metrics: ["roas"], needsStored: true },
-    // 动作题（P1 E2）：评估里动作只记录不执行；改动作（新动作、前置条件、评审、自动执行）时改前改后靠它们回归
+    // 动作题（P1 E2）：评估里动作只记录不执行；改动作（新动作、前置条件、评审、自动执行）时变更前后靠它们回归
     // 对象按起步时工作空间里真实的广告活动挑（templateQuestions 的 objects），挑不到就不放
     { id: "dtc_action_pause", input: msg("把「{object}」暂停"), types: ["campaign"], metrics: [], action: { action: "pause_campaign", pick: "active" } },
     { id: "dtc_action_budget", input: msg("把「{object}」的日预算调到 1.5 万"), types: ["campaign"], metrics: [], action: { action: "adjust_campaign_budget", pick: "another_active", params: { daily_budget: 15000 } } },

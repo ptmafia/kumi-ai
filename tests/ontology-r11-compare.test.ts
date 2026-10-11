@@ -1,4 +1,4 @@
-// 真实模型走查 11 严重 6（R11-C）：改前改后没抓到退步（兑换率 45.4% → 40.1%，期望 0.454，判「持平，对错一样」）。
+// 真实模型走查 11 严重 6（R11-C）：前后对比没抓到退步（兑换率 45.4% → 40.1%，期望 0.454，判「持平，对错一样」）。
 // 根因三处：基准题的期望值按指标标题写（「积分兑换率」），只按指标名比就永远对不上；百分比写成 45.4 也要认；
 // 两边都没算出这个指标（工具出错）时不能判「对错一样」，要写没比较成。
 import test from "node:test";
@@ -33,7 +33,7 @@ test("百分比指标：期望写成 45.4（百分数）也认；不是百分比
   assert.equal(expectedMetricsScore([{ metric: "积分兑换率", value: 45.4 }], plain)!.score, 0);
 });
 
-test("两边都没算出这个指标（工具出错）：没比较成，不判「对错一样」；改后才没算出来照旧是硬伤", () => {
+test("两边都没算出这个指标（工具出错）：没比较成，不判「对错一样」；改后才没算出来照旧是严重退步", () => {
   const side = (expected: "pass" | "fail", computed: boolean): CaseSide => ({ status: "done", answerable: true, expected, computed });
   const c = (d: CaseSide, p: CaseSide) => judgeCase({ id: "q1", input: "上个月积分兑换率是多少", draft: d, published: p });
   const none = c(side("fail", false), side("fail", false));

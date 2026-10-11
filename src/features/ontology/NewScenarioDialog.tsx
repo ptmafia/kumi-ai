@@ -33,7 +33,7 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
     setError("");
     try {
       const created = await createScenario({ name: name.trim(), slug: effectiveSlug, ...(description.trim() ? { description: description.trim() } : {}) });
-      toast.success(t("已新建场景「{name}」", { name: created.name }));
+      toast.success(t("已新建场景本体「{name}」", { name: created.name }));
       onClose();
       onCreated(created.id);
     } catch (err) {
@@ -48,9 +48,9 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
       <DialogContent size="sm">
         <form className="contents" onSubmit={(e) => void submit(e)}>
           <DialogHeader>
-            <DialogTitle>{t("新建场景")}</DialogTitle>
+            <DialogTitle>{t("新建场景本体")}</DialogTitle>
             <DialogDescription>
-              {t("场景引用共享核心，加上自己的对象类型、指标和动作，单独发布、绑定到 Agent。")}
+              {t("场景本体在公共本体之上，加某个业务场景自己的对象、口径和动作。单独发布，可以绑定到不同的 Agent。")}
               <span className="mt-1 block">{t("没有合适的模板（例如达人营销、私域社群）？让构建助手从零搭建：它会问几个选择题，再从你的表格或平台数据里长出对象和指标。")}</span>
             </DialogDescription>
           </DialogHeader>

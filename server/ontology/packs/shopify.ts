@@ -1,4 +1,4 @@
-// Shopify 映射包（设计 §2.5；计划 M2-2）：店铺、订单、客户（Admin GraphQL 的五个固定查询，见 standard-actions.ts SHOPIFY_QUERIES）。
+// Shopify 数据包（设计 §2.5；计划 M2-2）：店铺、订单、客户（Admin GraphQL 的五个固定查询，见 standard-actions.ts SHOPIFY_QUERIES）。
 // 官方文档：Order https://shopify.dev/docs/api/admin-graphql/latest/objects/Order ，
 // CustomerJourneySummary https://shopify.dev/docs/api/admin-graphql/latest/objects/CustomerJourneySummary ，
 // 查询成本 https://shopify.dev/docs/api/usage/limits ，read_all_orders https://shopify.dev/docs/api/usage/access-scopes
@@ -207,7 +207,7 @@ export const shopifyPack: PlatformPack = {
   pitfalls: [
     { id: "read_all_orders", text: msg("默认只能读最近 60 天的订单；要看更早的，应用要申请 read_all_orders 权限。") },
     { id: "query_cost", text: msg("单次查询成本不能超过 1,000 点，订单每页最多 40 条；一次实时查询最多取 1,000 条订单。") },
-    { id: "test_cancelled", text: msg("测试订单和已取消的订单也在列表里，算销售额时要排除（映射包的度量已经排除）。") },
+    { id: "test_cancelled", text: msg("测试订单和已取消的订单也在列表里，算销售额时要排除（数据包的度量已经排除）。") },
     { id: "pii", text: msg("邮箱等客户信息是个人信息，实时查询时打码，不落盘。") },
   ],
   decisions: ["order_revenue_basis", "exclude_test_and_cancelled"],

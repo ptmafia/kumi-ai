@@ -223,6 +223,6 @@ test("create_scenario：标识冲突、和公共本体类型同名在出确认�
   compileOntologyChangeTools(tc, kit);
   const preview = tc.previews.get("create_scenario");
   await assert.rejects(preview({ name: "会员积分 2", slug: "mp" }), (e: any) => e instanceof CallRefused && /已有标识为「mp」/.test(e.message) && /再调 create_scenario/.test(e.message));
-  await assert.rejects(preview({ name: "活动", slug: "initiative" }), (e: any) => e instanceof CallRefused && /和共享核心的类型/.test(e.message));
+  await assert.rejects(preview({ name: "活动", slug: "initiative" }), (e: any) => e instanceof CallRefused && /和公共本体的类型/.test(e.message));
   assert.equal(await preview({ name: "新场景", slug: "fresh_one", uses: ["initiative"] }), undefined);
 });

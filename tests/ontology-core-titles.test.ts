@@ -1,16 +1,16 @@
-// 场景里提到公共本体时的显示名（真实模型走查 11 G6）：默认名不重复拼；引用的核心类型、核心类型的负责人用核心类型的标题
+// 场景里提到公共本体时的显示名（真实模型走查 11 G6）：默认名不重复拼；引用的公共类型、公共类型的负责人用公共类型的标题
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isDefaultCoreName, withCoreTitles } from "../shared/ontology/core-titles.ts";
 
 test("默认名（任一语言）不再拼在词后面；改过名的照拼", () => {
-  assert.equal(isDefaultCoreName("共享核心"), true);
-  assert.equal(isDefaultCoreName("Shared core"), true);
+  assert.equal(isDefaultCoreName("公共本体"), true);
+  assert.equal(isDefaultCoreName("Shared ontology"), true);
   assert.equal(isDefaultCoreName(""), true);
-  assert.equal(isDefaultCoreName("门店运营核心"), false);
+  assert.equal(isDefaultCoreName("门店运营本体"), false);
 });
 
-test("引用的核心类型、核心类型的负责人：标题换成核心类型的标题", () => {
+test("引用的公共类型、公共类型的负责人：标题换成公共类型的标题", () => {
   const core = { types: [{ name: "store", title: "门店" }] } as never;
   const items = [
     { kind: "uses", name: "store", title: "store" },

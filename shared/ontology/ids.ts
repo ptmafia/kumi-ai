@@ -1,7 +1,7 @@
 /**
- * 实例的确定性 id 与主键串（设计 §1.7.1）：
+ * 对象的确定性 id 与主键串（设计 §1.7.1）：
  * - key：主键各属性的值 encodeURIComponent 后用 "|" 连接；超过 255 个字符存 "h:" + sha256。
- * - _oid：「o」+ base32(sha256(workspaceId \n type \n key)) 前 20 位。live 实例用同一算法，人工关系可以指向 live 对象，
+ * - _oid：「o」+ base32(sha256(workspaceId \n type \n key)) 前 20 位。live 对象用同一算法，手动关联可以指向 live 对象，
  *   类型从 live 改成 stored 后 id 不变。
  */
 import { base32, sha256, sha256Hex } from "./hash.ts";
@@ -19,7 +19,7 @@ function part(v: unknown): string {
 }
 
 /**
- * 实例的 key。主键有分量缺值（undefined / null / 空串）时返回 null，调用方报「主键缺值」。
+ * 对象的 key。主键有分量缺值（undefined / null / 空串）时返回 null，调用方报「主键缺值」。
  * 主键是 ["_auto"] 时取 value._key（服务端生成的 uuid）。
  */
 export function keyOf(t: Pick<ObjectTypeDef, "primaryKey">, value: Record<string, unknown>): string | null {

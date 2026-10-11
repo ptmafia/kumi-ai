@@ -1,5 +1,5 @@
 /**
- * 本体定义接口（计划 M1-4，设计 §1.1 / §6.1 / §6.4）：核心自动建且唯一、场景建 / 改名 / 转移 / 删除进回收站、
+ * 本体定义接口（计划 M1-4，设计 §1.1 / §6.1 / §6.4）：公共本体自动建且唯一、场景建 / 改名 / 转移 / 删除进回收站、
  * 成员只读、草稿乐观锁 409、导入导出往返、通用 /resources 接口拒绝本体。三库都跑（TEST_DB=pg|mysql）。
  */
 import test, { after } from "node:test";
@@ -46,13 +46,13 @@ const call = async (cookie: string, path: string, method = "GET", body?: unknown
   }
   return { status: r.status, body: parsed };
 };
-/** 只用人工维护的类型（不需要集成）：营销活动 */
+/** 只用团队维护的类型（不需要集成）：营销活动 */
 const nativeDef = () => {
   const d = coreDef();
   return { ...d, types: d.types.filter((t) => t.origin === "native"), links: [], measures: [], metrics: [], groupingRules: [], actions: d.actions };
 };
 
-test("核心：第一次打开自动建，两个请求并发也只有一个", async () => {
+test("公共本体：第一次打开自动建，两个请求并发也只有一个", async () => {
   const [a, b] = await Promise.all([call(OWNER, "/ontology"), call(ALICE, "/ontology")]);
   assert.equal(a.status, 200, JSON.stringify(a.body));
   assert.equal(b.status, 200, JSON.stringify(b.body));
@@ -62,7 +62,7 @@ test("核心：第一次打开自动建，两个请求并发也只有一个", as
   assert.deepEqual(a.body.scenarios, []);
   assert.equal(await countRows("asset_ontologies", { workspaceId: ws }), 1);
   assert.equal(await countRows("assets", { workspaceId: ws, kind: "ontology" }), 1);
-  // 核心归工作空间所有者
+  // 公共本体归工作空间所有者
   const detail = await call(ALICE, "/ontology/core");
   assert.equal(detail.status, 200, JSON.stringify(detail.body));
   assert.equal(detail.body.id, a.body.core.id);
@@ -70,7 +70,7 @@ test("核心：第一次打开自动建，两个请求并发也只有一个", as
   assert.equal(detail.body.data.layer, "core");
   assert.equal(detail.body.data.v, 0);
   assert.deepEqual(detail.body.data.draft.types, []);
-  // 编辑者能改草稿、不能发布核心；所有者都能
+  // 编辑者能改草稿、不能发布公共本体；所有者都能
   assert.equal(detail.body.canEdit, true);
   assert.equal(detail.body.canPublish, false);
   const mine = await call(OWNER, `/ontology/${a.body.core.id}`);
@@ -144,7 +144,7 @@ test("导入导出：导入整份定义成为草稿；导出草稿与已发布�
   assert.deepEqual(versions.body.map((x: any) => x.v), [1]);
 });
 
-test("场景：建、改名、转移负责人、删除进回收站；核心有场景时不能删", async () => {
+test("场景：建、改名、转移负责人、删除进回收站；公共本体有场景时不能删", async () => {
   const created = await call(ALICE, "/ontology/scenarios", "POST", { name: "大促复盘", slug: "big_promo", description: "双 11", uses: ["marketing_initiative"] });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const id = created.body.id;
@@ -152,11 +152,11 @@ test("场景：建、改名、转移负责人、删除进回收站；核心有�
   assert.equal(created.body.data.layer, "scenario");
   assert.equal(created.body.data.slug, "big_promo");
   assert.deepEqual(created.body.data.draft.uses, ["marketing_initiative"]);
-  assert.equal(created.body.canPublish, true, "场景负责人能发布");
+  assert.equal(created.body.canPublish, true, "场景所有者能发布");
   // 标识重复、不合法、用了 core
   assert.equal((await call(BOB, "/ontology/scenarios", "POST", { name: "另一个", slug: "big_promo" })).status, 409);
   assert.equal((await call(BOB, "/ontology/scenarios", "POST", { name: "坏标识", slug: "Bad-Slug" })).status, 400);
-  assert.equal((await call(BOB, "/ontology/scenarios", "POST", { name: "核心", slug: "core" })).status, 400);
+  assert.equal((await call(BOB, "/ontology/scenarios", "POST", { name: "公共", slug: "core" })).status, 400);
   assert.equal((await call(BOB, "/ontology/scenarios", "POST", { name: "引用不存在的", slug: "ghosts", uses: ["ghost"] })).status, 400);
   // 编辑者能改场景（场景对成员可查看、编辑者可编辑）
   const renamed = await call(BOB, `/ontology/${id}`, "PATCH", { name: "双 11 复盘", description: "2026" });
@@ -167,11 +167,11 @@ test("场景：建、改名、转移负责人、删除进回收站；核心有�
   const moved = await call(ALICE, `/ontology/${id}`, "PATCH", { ownerId: "u_oa_bob" });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   assert.equal(moved.body.ownerId, "u_oa_bob");
-  // 核心不能转移
+  // 公共本体不能转移
   assert.equal((await call(OWNER, "/ontology/core", "PATCH", { ownerId: "u_oa_alice" })).status, 400);
   const list = await call(MIA, "/ontology");
   assert.deepEqual(list.body.scenarios.map((s: any) => s.slug), ["big_promo"]);
-  // 核心有场景：不能删
+  // 公共本体有场景：不能删
   const coreDel = await call(OWNER, "/ontology/core", "DELETE");
   assert.equal(coreDel.status, 409);
   // 删场景：进回收站，总览里不再出现，标识释放之前不能再用
@@ -256,21 +256,21 @@ test("总览：每个本体带绑定它的 Agent 数（列表里显示，不用�
   assert.equal(list.core.agents, 0);
 });
 
-test("核心删除：先删场景；进回收站时实例立即进入删除，总览不再自动重建", async () => {
+test("公共本体删除：先删场景；进回收站时对象立即进入删除，总览不再自动重建", async () => {
   const sc = (await call(OWNER, "/ontology")).body.scenarios;
   for (const s of sc) {
     assert.equal((await call(OWNER, `/ontology/${s.id}`, "DELETE")).status, 200);
     assert.equal((await call(OWNER, `/assets/${s.id}?purge=1`, "DELETE")).status, 200);
   }
   const coreId = (await call(OWNER, "/ontology")).body.core.id;
-  // 编辑者不能删核心（要能管理）
+  // 编辑者不能删公共本体（要能管理）
   assert.equal((await call(ALICE, "/ontology/core", "DELETE")).status, 403);
   const del = await call(OWNER, "/ontology/core", "DELETE");
   assert.equal(del.status, 200, JSON.stringify(del.body));
   const after1 = await call(OWNER, "/ontology");
   assert.equal(after1.body.core, null);
   assert.equal(after1.body.coreTrashed.id, coreId);
-  // 彻底删除后重新打开：建新的空核心
+  // 彻底删除后重新打开：建新的空公共本体
   assert.equal((await call(OWNER, `/assets/${coreId}?purge=1`, "DELETE")).status, 200);
   assert.equal(await countRows("onto_versions", { workspaceId: ws }), 0);
   const fresh = await call(OWNER, "/ontology");

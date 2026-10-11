@@ -98,9 +98,9 @@ test("collapseRoom：页面能滚、但滚不到大标题完全滚走（Agent �
 });
 
 test("详情页（titleActions）：发布、⋯ 和大标题在同一行右侧，随内容滚走；工具条里只有页签，不再空出一行小标题", () => {
-  const html = renderToStaticMarkup(h(PageHeaderView, { title: "共享核心", description: "说明", titleActions: h("button", null, "⋯"), stuck: false }, h("div", null, "页签")));
+  const html = renderToStaticMarkup(h(PageHeaderView, { title: "公共本体", description: "说明", titleActions: h("button", null, "⋯"), stuck: false }, h("div", null, "页签")));
   const titleArea = html.slice(0, html.indexOf("<header"));
-  assert.match(titleArea, /<h1[^>]*>共享核心<\/h1>[\s\S]*<button>⋯<\/button>/);
+  assert.match(titleArea, /<h1[^>]*>公共本体<\/h1>[\s\S]*<button>⋯<\/button>/);
   const bar = html.slice(html.indexOf("<header"));
   assert.doesNotMatch(bar, /page-mini-title/);
   assert.match(bar, /页签/);

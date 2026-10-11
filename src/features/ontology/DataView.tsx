@@ -22,8 +22,8 @@ type Tile = { m: MetricDef; result?: MetricResult; problem?: Problem };
 
 /**
  * 数据视图（计划 §F.1）：从一个具体对象出发（例如营销活动「双 11」），看它关联了哪些对象、关键指标是多少。
- * 入口：实例抽屉的「在图上查看」、关系页签切到「数据视图」。上面选对象（人工维护的类型），左边是这个对象和它的关键指标
- * （按这个对象筛选试算；对象有开始、结束日期时按它的期间，否则最近 30 天），右边是按关系分组的关联对象，点了打开那个实例。
+ * 入口：对象抽屉的「在图上查看」、关系页签切到「数据视图」。上面选对象（团队维护的类型），左边是这个对象和它的关键指标
+ * （按这个对象筛选试算；对象有开始、结束日期时按它的期间，否则最近 30 天），右边是按关系分组的关联对象，点了打开那个对象。
  */
 export function DataView({
   detail,
@@ -35,7 +35,7 @@ export function DataView({
 }: {
   detail: OntologyDetail;
   core: OntologyDef | null;
-  /** 出发的对象（实例接口用的全名） */
+  /** 出发的对象（对象接口用的全名） */
   type?: string;
   oid?: string;
   onPick: (type: string, oid?: string) => void;
@@ -62,9 +62,9 @@ export function DataView({
   const chosen = oid ?? options?.[0]?._oid;
 
   if (!pub)
-    return <EmptyState className="flex-none" title={t("发布后才能看数据")} description={t("数据视图按已发布的定义读实例和算指标。")} />;
+    return <EmptyState className="flex-none" title={t("发布后才能看数据")} description={t("数据视图按已发布的定义读对象和算指标。")} />;
   if (!natives.length && !oid)
-    return <EmptyState className="flex-none" title={t("还没有可以出发的对象")} description={t("数据视图从一个团队维护的对象出发，例如营销活动「双 11」。先在定义里加一个人工维护的类型。")} />;
+    return <EmptyState className="flex-none" title={t("还没有可以出发的对象")} description={t("数据视图从一个团队维护的对象出发，例如营销活动「双 11」。先在定义里加一个团队维护的类型。")} />;
 
   return (
     <div className="flex flex-col gap-4" data-ontology-data-view>
@@ -111,12 +111,12 @@ export function DataView({
           compact
           className="flex-none rounded-lg border border-border-soft"
           title={<Say p={{ source: msg("还没有{type}"), params: { type: ty?.title || current || "" } }} />}
-          description={t("先在实例里新建一个，再回来看它关联了什么、数字是多少。")}
+          description={t("先在「对象」页签里新建一个，再回来看它关联了什么、数字是多少。")}
           action={
             current ? (
               <Button variant="secondary" onClick={() => onOpenObject(current, "")}>
                 <ArrowRight />
-                {t("去实例里新建")}
+                {t("去「对象」页签新建")}
               </Button>
             ) : undefined
           }
@@ -217,7 +217,7 @@ function ObjectView({
           {related !== null && related.every((g) => !g.items.length) && metrics.length > 0 && (
             // 例如营销活动「双 11」还没归进广告活动：数字按关联的对象算，全是 0，要说明为什么（M2-9 逐页阅读）
             <p className="m-0 text-caption text-warn-fg" data-ontology-data-view-unlinked>
-              {t("它还没有关联任何对象，下面的数字按关联的对象算，所以是 0。先把相关的对象关联进来：实例抽屉里「添加关联」，或在概览「管理 → 分组规则」按名称自动归进来。")}
+              {t("它还没有关联任何对象，下面的数字按关联的对象算，所以是 0。先把相关的对象关联进来：对象抽屉里「添加关联」，或在概览「管理 → 分组规则」按名称自动归进来。")}
             </p>
           )}
           {!metrics.length ? (
@@ -252,7 +252,7 @@ function ObjectView({
         {related === null ? (
           <Skeleton className="h-32" />
         ) : !related.length ? (
-          <p className="m-0 text-ui text-ink-3">{t("还没有关联的对象。在实例抽屉里用「添加关联」连起来。")}</p>
+          <p className="m-0 text-ui text-ink-3">{t("还没有关联的对象。在对象抽屉里用「添加关联」连起来。")}</p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-3 border-l-2 border-border-strong p-0 pl-4">
             {related.map((g) => (

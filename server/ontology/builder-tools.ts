@@ -3,10 +3,10 @@
  * 全部免确认、幂等、markReadOnly（取样、试算、对账要调平台，记 remote），有步骤名；全部按运行者本人的权限（去掉 trusted），
  * 每次执行再查一遍开关。结果里写明下一步该做什么（next）。
  *
- * - get_ontology：草稿与已发布、计数、结构检查（含缺业务说明）、构建进度、画像、场景引用的核心类型；
+ * - get_ontology：草稿与已发布、计数、结构检查（含缺业务说明）、构建进度、画像、场景引用的公共类型；
  * - list_sources：四个平台的接入情况（M2-2 的平台识别与 checkStandardActions），缺什么写成「交给集成构建」的做法，加上本会话的表格附件；
  * - sample_source：取一页样本 + 画像（画像只有聚合统计，写进草稿 profiles；样本行打码，只在会话里）；
- * - apply_platform_pack：映射包片段 → 变更集（不写入）+ 接通前还缺什么 + 已知陷阱与要问的决定；
+ * - apply_platform_pack：数据包片段 → 变更集（不写入）+ 接通前还缺什么 + 已知陷阱与要问的决定；
  * - read_weekly_report / propose_mapping：读周报（列画像、期间、按受限词表的建议）/ 校验「周报列 → 指标或分组」并核对数字；
  * - score_links：两边各取一页样本，算关联字段的覆盖率与修复写法；
  * - preview_metric：用草稿口径（或还没写进草稿的选项）实时试算；
@@ -77,7 +77,7 @@ export const ONTOLOGY_BUILDER_LABELS: Record<BuilderTool, string> = {
   get_ontology: "查看本体草稿",
   list_sources: "盘点数据来源",
   sample_source: "取样与画像",
-  apply_platform_pack: "套用平台映射包",
+  apply_platform_pack: "套用平台数据包",
   read_weekly_report: "读周报",
   propose_mapping: "核对周报的列",
   score_links: "算关联覆盖率",
@@ -211,7 +211,7 @@ export async function writeBuildMeta(ctx: Context, ref: string, patch: (draft: O
 
 // ---------------------------------------------------------------- 对账（工具与检查共用）
 
-/** 映射包的对账项 → reconcile 的写法（Google 的 cost_micros 带 scale） */
+/** 数据包的对账项 → reconcile 的写法（Google 的 cost_micros 带 scale） */
 function packSpecs(platforms?: StandardPlatform[]): ReconcileSpec[] {
   return PACKS.filter((p) => !platforms || platforms.includes(p.platform)).flatMap((p) =>
     (p.reconcile ?? []).map((r) => ({ measure: r.measure, action: r.action, input: r.input, total: r.scale ? { path: r.total, scale: r.scale } : r.total, tolerance: r.tolerance, platform: p.platform })),
@@ -219,7 +219,7 @@ function packSpecs(platforms?: StandardPlatform[]): ReconcileSpec[] {
 }
 
 /**
- * 共享核心的草稿和平台对账（映射包里写的对账项），结果记进草稿 build.reconcile（发布门槛与检查卡读它）。
+ * 公共本体的草稿和平台对账（数据包里写的对账项），结果记进草稿 build.reconcile（发布门槛与检查卡读它）。
  * 调平台：不能在发布事务里调，所以发布时只读记下来的结果。
  */
 export async function reconcileOntology(ctx: Context, o: { period?: Period; platforms?: StandardPlatform[]; signal?: AbortSignal } = {}): Promise<StoredReconcile & { notes: string[] }> {
@@ -265,8 +265,8 @@ async function readReportFile(t: ToolContext, id: string): Promise<{ name: strin
 
 // ---------------------------------------------------------------- 参数
 
-const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 共享核心" }));
-const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 这个对话建的场景，没有场景就是共享核心" }));
+const ontologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 公共本体" }));
+const sessionOntologyParam = Type.Optional(Type.String({ description: "本体 id（ontology_…），也可以写本体名字或场景标识；不传 = 这个对话建的场景，没有场景就是公共本体" }));
 const platformParam = Type.Union(
   (Object.keys(STANDARD_PLATFORMS) as StandardPlatform[]).map((p) => Type.Literal(p)),
   { description: "平台：meta / google_ads / shopify / ga4" },
@@ -343,7 +343,7 @@ const reconcileParams = Type.Object({
   platforms: Type.Optional(Type.Array(platformParam, { maxItems: 4 })),
 });
 const progressParams = Type.Object({
-  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步。按模板：0 复用核心 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审；从零搭建（path: scratch）：1 定范围 · 2 数据从哪来 · 3 长出类型 · 4 找关系 · 5 定指标 · 6 基准问题 · 7 检查与发布" }),
+  step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步。按模板：0 复用公共本体 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审；从零搭建（path: scratch）：1 定范围 · 2 数据从哪来 · 3 长出类型 · 4 找关系 · 5 定指标 · 6 基准问题 · 7 检查与发布" }),
   path: Type.Optional(Type.Union([Type.Literal("template"), Type.Literal("scratch")], { description: "哪条路：template 按模板（默认）/ scratch 从零搭建。第 1 步时一定写上；换路时进度清零，不沿用上一条路的决定" })),
   decisions: Type.Optional(
     Type.Array(
@@ -444,7 +444,7 @@ function groupByHelp(o: Pick<Loaded, "draft" | "layer">, metric: string | Metric
     .join("");
 }
 
-/** 试算用到的人工维护类型里，从文件长出、还没导入的（数据不在 Kumi 里，算出来的数不含它们） */
+/** 试算用到的团队维护类型里，从文件长出、还没导入的（数据不在 Kumi 里，算出来的数不含它们） */
 function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDef, measures: MeasureDef[]): string[] {
   const def = withOption(o.draft, metric, measures);
   const m = def.metrics.find((x) => "name" in x && x.name === (typeof metric === "string" ? metric : metric.name)) as MetricDef | undefined;
@@ -489,7 +489,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
   const tools: AgentHarnessTool<ToolContext>[] = [
     tool(
       "get_ontology",
-      "读本体草稿（不传 id = 共享核心）：定义、计数、结构检查（errors / warnings，含「缺业务说明」）、构建进度、已有的画像；场景另带引用得到的核心类型。" +
+      "读本体草稿（不传 id = 公共本体）：定义、计数、结构检查（errors / warnings，含「缺业务说明」）、构建进度、已有的画像；场景另带引用得到的公共类型。" +
         "每一步开始前、改完定义后都先读一遍。needsDescription 不为空时，先给这些条目写好业务说明（save_ontology），再往下走。",
       getParams,
       async (p: Static<typeof getParams>, t) => {
@@ -500,7 +500,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const missing = undescribed(o.draft);
         // 进度按会话存：读这个会话自己的那份（没有就用最近一次的）
         const state = sessionBuildState(build, t.sessionId);
-        // 这个会话建的场景；共享核心里已经有别的业务（人工维护的类型不是这个会话长出来的）时，新业务要先建场景（走查 9 阻断 2）
+        // 这个会话建的场景；公共本体里已经有别的业务（团队维护的类型不是这个会话长出来的）时，新业务要先建场景（走查 9 阻断 2）
         const scenario = await sessionScenario(t.ctx, t.sessionId);
         const others = o.layer === "core" && !scenario ? otherBusinessTypes(o.draft, t.sessionId) : [];
         const rec = storedReconcileOf(build);
@@ -535,11 +535,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           definition,
           next: others.length
             ? zh(
-                "共享核心里已经有别的业务（{types}）。新业务不要写进共享核心：第 1 步先用选择题请用户确认场景名（例如「门店活动」），再 create_scenario；之后人工维护的类型（propose_type_from_data 的 ontology）、指标（save_ontology 的 target）、基准问题、构建进度都写进这个场景。来自集成的类型才放共享核心。",
+                "公共本体里已经有别的业务（{types}）。新业务不要写进公共本体：第 1 步先用选择题请用户确认场景名（例如「门店活动」），再 create_scenario；之后团队维护的类型（propose_type_from_data 的 ontology）、指标（save_ontology 的 target）、基准问题、构建进度都写进这个场景。来自集成的类型才放公共本体。",
                 { types: others.slice(0, 8).map((x) => `「${x.title}」`).join("、") },
               )
             : scenario && scenario.id !== o.id
-              ? zh("这个会话在搭场景「{name}」（id {id}）：读它用 get_ontology { id }，人工维护的类型、指标、基准问题、进度都写进它。", { name: scenario.name, id: scenario.id })
+              ? zh("这个会话在搭场景「{name}」（id {id}）：读它用 get_ontology { id }，团队维护的类型、指标、基准问题、进度都写进它。", { name: scenario.name, id: scenario.id })
               : pendingImports.length
             ? zh("{types} 已经发布、还没导入数据：用 pendingImports 的 importArgs 调 preview_import，再 import_objects（文件就是用户之前上传的那份，不用重新上传）。", { types: pendingImports.map((x) => `「${x.title}」`).join("、") })
             : missing.length
@@ -635,7 +635,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             profileSaved: profile.source,
             fields,
             rows: r!.rows.slice(0, 10),
-            next: zh("画像已存进草稿。看 fields 里的空值率和格式：和映射包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。"),
+            next: zh("画像已存进草稿。看 fields 里的空值率和格式：和数据包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。"),
           },
           "rows",
           "样本太长已截断",
@@ -644,7 +644,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     ),
     tool(
       "apply_platform_pack",
-      "第 4 步套模板：按平台映射包给出要加进共享核心草稿的类型、属性、关系、指标（变更集，不写入），以及接通前还缺什么（problems + handoff）、这个平台的已知陷阱（pitfalls，向用户解释时用）和第 6 步要问的决定项（decisions）。" +
+      "第 4 步套模板：按平台数据包给出要加进公共本体草稿的类型、属性、关系、指标（变更集，不写入），以及接通前还缺什么（problems + handoff）、这个平台的已知陷阱（pitfalls，向用户解释时用）和第 6 步要问的决定项（decisions）。" +
         "确认无误后用 save_ontology 提交 changes（要用户确认）。",
       packParams,
       async (p: Static<typeof packParams>, t) => {
@@ -848,7 +848,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     ),
     tool(
       "reconcile_totals",
-      "第 9 步对账：共享核心草稿算出的合计 vs 平台后台的原生合计（花费 ±1%、订单数 ±2%，按映射包），返回每项的差异、是否在容差内、差异来源提示。结果记进草稿，发布检查与 run_ontology_checks 会用。",
+      "第 9 步对账：公共本体草稿算出的合计 vs 平台后台的原生合计（花费 ±1%、订单数 ±2%，按数据包），返回每项的差异、是否在容差内、差异来源提示。结果记进草稿，发布检查与 run_ontology_checks 会用。",
       reconcileParams,
       async (p: Static<typeof reconcileParams>, t, context) => {
         const locale = localeOf(t);
@@ -858,7 +858,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           ...r,
           next: r.allWithin
             ? zh("都在容差内：告诉用户对账结果（差多少），继续第 9 步的其他检查（run_ontology_checks）。")
-            : zh("有超出容差的项：按 notes 找原因（时区、币种、测试单、退款），回到第 6 步出口径题改正，改完再对一次。共享核心对账没过不能发布。"),
+            : zh("有超出容差的项：按 notes 找原因（时区、币种、测试单、退款），回到第 6 步出口径题改正，改完再对一次。公共本体对账没过不能发布。"),
         };
       },
     ),

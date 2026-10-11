@@ -106,8 +106,8 @@ export function integrationActionSentence(standards: string[], lang: Locale): st
 /** 评审人的称呼：三种角色写成人话，成员按调用方给的名字（没有名字时原样，通常是邮箱） */
 export function reviewerLabel(ref: string, lang: Locale, names?: ReadonlyMap<string, string>): string {
   if (ref === "role:owner") return translate(lang, msg("工作空间所有者"));
-  if (ref === "role:core_maintainer") return translate(lang, msg("共享核心的维护者"));
-  if (ref === "role:scenario_owner") return translate(lang, msg("场景负责人"));
+  if (ref === "role:core_maintainer") return translate(lang, msg("公共本体的管理者"));
+  if (ref === "role:scenario_owner") return translate(lang, msg("场景所有者"));
   return names?.get(ref) ?? ref;
 }
 

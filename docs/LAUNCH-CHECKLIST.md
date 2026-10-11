@@ -141,3 +141,9 @@
 
 - **邮箱验证流程**：`PLATFORM_ADMIN_EMAILS` 只认 `users.emailVerifiedAt` 有值的账号，而 Kumi 现在没有验证邮箱的流程——上线时先用 `PLATFORM_ADMIN_USER_IDS` 指定平台管理员；做了邮箱验证（注册确认信 / 登录验证码）后邮箱配置才真正生效。
 - **价目复核**：`shared/billing/plans.ts` 的默认价格（美元价、日本 10 万积分包按设计 Q1 推荐值）与 `shared/billing/models.ts` 里标 `TODO(上线前核对)` 的模型单价，上线前逐个确认；要改价时在「订阅 → 价目」建新版本上架，不改代码默认（改代码默认会改到老订阅读到的 `2026-10` 版本的权益）。
+- **Kumi 模型（平台托管模型）**：
+  - 上游 Key：生产配齐要开的 `KUMI_MODEL_KEY_*`（只放在部署平台的密钥管理里，不进仓库、不进 `.env` 文件）；配了哪家，那家的模型才出现在「Kumi 模型」里。上线前用真 Key 在预发环境各跑一次会话（开发与测试一律用假上游，没有调过真实模型）。
+  - 上游模型名：`shared/billing/models.ts` 里标 `TODO(上线前核对)` 的——Claude Sonnet 5.5 / Opus 5.5 的 API 模型名（目前写 `claude-sonnet-5-5` / `claude-opus-5-5`；pi-ai 目录里只有 `claude-sonnet-5` / `claude-opus-5`）、Qwen Flash / Qwen Max（DashScope 的 `qwen-flash` / `qwen3-max`）——按上游官网逐个确认能调通。
+  - 上游地址：Moonshot 用中国站 `api.moonshot.cn`、DashScope 用北京地域；境外部署要换国际站时改 `UPSTREAM_BASE_URL`。
+  - 中国区（`KUMI_REGION=cn`）只放运营主体实际拿到备案 / 接入的国产模型：没拿到的那家不要配它的 Key（不配就不出现）。
+  - 已有工作空间：服务启动时自动补建「Kumi 模型」连接；只有原来没有可用默认模型的工作空间会把它设成默认。

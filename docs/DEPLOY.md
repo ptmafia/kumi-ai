@@ -109,10 +109,14 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签，见 [APPS.md](APPS.md) |
 | `PLATFORM_ADMIN_USER_IDS` | 平台管理员（超级管理员）的用户 ID，逗号分隔（用户 ID 在「账号菜单 → 账号设置」里能看到） |
 | `PLATFORM_ADMIN_EMAILS` | 平台管理员的邮箱，逗号分隔、不区分大小写；与上一项取并集。**只对邮箱已验证的账号生效**——Kumi 目前还没有邮箱验证流程，上线前请用 `PLATFORM_ADMIN_USER_IDS`（按未验证邮箱认人会被抢注冒充） |
+| `KUMI_REGION` | `global`（默认）或 `cn`：中国区单独部署，只收人民币，「Kumi 模型」只放国产模型（DeepSeek、Qwen、Kimi） |
+| `KUMI_MODEL_KEY_DEEPSEEK` / `_DASHSCOPE` / `_MOONSHOT` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | 「Kumi 模型」（平台托管模型）的上游 Key：配了哪家，那家的模型才出现在每个工作空间的「Kumi 模型」连接里（再按 `KUMI_REGION` 筛）；一个都不配时不建这条连接（与以前一样，新工作空间用演示模型）。各家对应的模型见 `.env.example` |
 | `KUMI_BILLING_DEFAULT_PLAN` | 新建工作空间默认进哪一档：`internal`（内部：不计费、不设限）/ `trial`（专业版试用，不满足试用条件时免费版）/ `free`。不设时生产环境 `trial`，其他环境 `internal` |
 | `APP_INVOKE_PER_MINUTE` / `APP_DATA_MAX_BYTES` / `APP_TOOL_TIMEOUT_MS` | 应用调用 Kumi 的速率、每个应用的数据总量、应用工具超时 |
 
 平台管理员与计费：
+
+- **Kumi 模型的上游 Key**：只放在部署平台的密钥管理里（与 `CF_API_TOKEN` 一样是平台凭据），不进仓库；租户看不到、改不了、删不掉「Kumi 模型」连接，日志与展示路径都会遮掉这些值。出站仍走受控网络出口（`llmFetch`）。改了要重启；启动时给还没有「Kumi 模型」连接的工作空间补建（幂等），原来没有可用默认模型的工作空间会把它设成默认。某一家的 Key 撤掉后，选了那家模型的 Agent 运行时提示「暂时不可用，请换一个模型」。
 
 - 改了 `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` / `KUMI_BILLING_DEFAULT_PLAN` 要**重启服务**才生效（启动时读环境变量，多实例每个实例都要重启）。
 - 只有平台管理员看得到「账号菜单 → 平台管理」（也在设置左侧导航的「平台管理」一组）：「商店管理」与「订阅」（「订阅」里有「价目」）；不管他在当前工作空间里是什么角色。API Key 永远不是平台管理员。

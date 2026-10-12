@@ -32,7 +32,10 @@ import type { ModelThinkingLevel, ToolCall } from "@earendil-works/pi-ai";
 import type { Context as ChordContext } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createProvider, type Api, type Model, type MutableModels, type ProviderStreams } from "@earendil-works/pi-ai";
-import { UsageDoc, type Conversation, type UsageState } from "@earendil-works/pi-durable";
+import { ROOT_CONVERSATION_ID, UsageDoc, type Conversation, type EntryId, type UsageState } from "@earendil-works/pi-durable";
+
+/** 是不是 pi-durable 的根 conversation（主分支不是根时，运行要另登记在主分支上，收尾批 E1） */
+const isRootConversation = (id: unknown) => String(id) === String(ROOT_CONVERSATION_ID);
 import type { GenerationParamsRegistry } from "./generation-params.ts";
 import type { ReplayMarks } from "./tools.ts";
 import { In, IsNull } from "typeorm";
@@ -87,7 +90,7 @@ import {
   type TurnPrelude,
 } from "./extensions.ts";
 import type { KumiRunEvent } from "./events-map.ts";
-import { activeRunId, awaitRun, currentRun, isNudgeText, setActiveRun, signalOf } from "./run-state.ts";
+import { activeRunId, awaitRun, currentRun, isNudgeText, setActiveRun, setConversationRun, signalOf } from "./run-state.ts";
 export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
@@ -538,6 +541,11 @@ export type DurableRunInput = {
   /** call_agent 的子运行：父运行号（运行保护的提示、审批卡、工具事件转发到顶层运行） */
   parentRunId?: string;
   /**
+   * 收尾批 E1（编辑重发 / 重新生成）：提交之前先从主分支的这个条目 fork 出新分支并切过去，这次的消息提交到新分支上；
+   * null = 新建一条空分支（改的是第一条消息）。在会话锁之内、预检都过了之后才 fork：预检失败时分支不变。
+   */
+  forkAt?: string | null;
+  /**
    * 恢复批 V1：不提交新消息，接着跑这次运行上次没跑完的部分（重启 / 接管失联实例）。会话先以 resume: false 打开（所有权已拿到），
    * 登记好运行（钩子要用）后再 resume；按 requestId（缺省 run:<runId>）找到这次运行的那条提交，等它落定。content 不用。
    */
@@ -726,6 +734,9 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   ensureDemoProvider(wm.models);
   const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
 
+  // 收尾批 E1：编辑重发 / 重新生成——先 fork 出新分支当主分支，下面的模型配置、出处、提交都落在它上面
+  if (o.forkAt !== undefined && !o.resume) await s.forkMain(o.forkAt === null ? null : (Number(o.forkAt) as unknown as EntryId));
+
   // R1：这次编译出的工具整体替换 kumi-tools；R7：首轮可用的工具（按需加载的不在内），运行结束复位到它
   const toolsExt = installKumiTools(s, o.allTools, tc);
   const want = new Set(initialActiveTools(o.tools, tc));
@@ -776,11 +787,14 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   setRunParams(wm.params, providerSid, rec, o.meter, o.locale);
   const unregister = registerRun(rec);
   const unsetActive = setActiveRun(sessionId, runId);
+  // 主分支是 fork 出来的 conversation（不是根）时，钩子 / section / 工具按 api.conversationId 取运行登记，也要登记在它上面
+  const unsetMain = isRootConversation(s.root.id) ? () => {} : setConversationRun(sessionId, s.root.id, runId);
   const extra: HostedSubmission[] = [];
   o.onLane(laneShim(s, runId, ctx.workspaceId, ctx.userId, extra));
   const cleanup = () => {
     unregister();
     unsetActive();
+    unsetMain();
     wm.params.delete(providerSid);
     demoConfigs.delete(providerSid);
   };

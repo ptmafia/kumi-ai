@@ -238,7 +238,7 @@ export type RunAttachments = {
 export type ReasoningLevel = AgentConfig["reasoningLevel"];
 
 export type RunRequest = (
-  /** navigateTo（可选）：发起前先把主 lane 的 tip 移到这个条目（null = 起点）——编辑重发 /
+  /** navigateTo（可选）：发起前先从主分支的这个条目 fork 出新分支（null = 新建空分支，收尾批 E1）——编辑重发 /
    *  重新生成用。放在运行请求里而不是单独的接口，是为了让导航发生在会话锁之内、accept 之前：
    *  预检（归档 / API Key / 并发）失败时树不会被动过（第二部分评审 I1 / I2）。 */
   | ({

@@ -1513,10 +1513,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
         const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
-        // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
-        // 只在 messages 表里的老会话（storagePath 为空）没有树可读；读树会顺手建出 JSONL 并写 storagePath，
-        // 一次 GET 不该有写副作用（评审 M7）
-        const tree: SessionTree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
+        // 分支信息（收尾批 E1：分支 = fork 出的 conversation）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
+        // 只读（不抢所有权、不写任何东西）；还没有 durable 正文的会话是空树
+        const tree: SessionTree = await sessionTree(ctx, s.id);
         const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
         const annotate = (ms: any[]) =>
           ms.map((m: any) => ({

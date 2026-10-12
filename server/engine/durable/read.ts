@@ -18,6 +18,7 @@ import { repo } from "../../db/data-source.ts";
 import { Messages, SessionMeta, Sessions } from "../../db/entities.ts";
 import { KumiNoteEntry } from "./write.ts";
 import { DURABLE_STORAGE_VERSION, DurableDbStorage, type DurableStoreAddress } from "./storage.ts";
+import { mainConversationId } from "./branch-doc.ts";
 import { DEFAULT_VISIBLE_KINDS } from "./events-map.ts";
 import { durableRuntime } from "./run-state.ts";
 
@@ -79,16 +80,22 @@ export async function durableConversationEntries(address: DurableStoreAddress, c
   return out;
 }
 
-/** 根 conversation 的全部条目；存储不存在时为空 */
+/**
+ * 主分支（kumi.branch 记的当前 conversation，没有记录时是根 conversation，收尾批 E1）的全部条目（含 fork 继承的历史）；
+ * 存储不存在时为空。会话详情、卡片出处都读它。
+ */
 export async function durableRootEntries(address: DurableStoreAddress): Promise<EntryRecord[]> {
-  return withDurableReader(address, async (s) => (s ? conversationEntries(s) : []));
+  return withDurableReader(address, async (s) => (s ? conversationEntries(s, await mainConversationId(s)) : []));
 }
 
-/** 根 conversation 上的一个条目（entryId 是 durable 条目号的十进制字符串） */
+/** 一个条目（entryId 是 durable 条目号的十进制字符串）：先按主分支找，不在主分支上时按条目号全局找（别的分支上的消息） */
 export async function durableEntry(address: DurableStoreAddress, entryId: string): Promise<EntryRecord | undefined> {
   const n = Number(entryId);
   if (!Number.isSafeInteger(n) || n <= 0) return undefined;
-  return withDurableReader(address, async (s) => (s ? (await s.entry(ROOT_CONVERSATION_ID as ConversationId, n as EntryId, cc))?.entry : undefined));
+  return withDurableReader(address, async (s) => {
+    if (!s) return undefined;
+    return (await s.entry(await mainConversationId(s), n as EntryId, cc))?.entry ?? (await s.entry(n as EntryId, cc))?.entry;
+  });
 }
 
 /** 条目里给模型的第一条消息（pi-ai Message） */

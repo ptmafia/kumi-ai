@@ -13,13 +13,15 @@
 //   - 事件：每个会话一条 watchEvents 流，经 B5 的映射器转成 Kumi 运行事件交给 onEvents（带运行号）；运行号按 run_start
 //     的 inputs 找 submit 时登记的。出处文档 kumi.sources 不在这条流里（B5 D-3），另 watchDoc，变化时发 sources_used。
 //     插话正文（B5 D-5）在 submit 时登记；映射一批事件前先等在途的 submit 落定，正文与运行号一定先于事件到位。
-import { Harness, createRegistry, watchEvents, type Registry } from "@earendil-works/pi-durable";
+import { Harness, ROOT_CONVERSATION_ID, createRegistry, watchEvents, type Registry } from "@earendil-works/pi-durable";
 import type {
   AgentChange,
   AgentEvent,
   AgentEventStream,
   Conversation,
+  ConversationId,
   DocumentWatch,
+  EntryId,
   Extension,
   SettledSubmissionRecord,
   Submission,
@@ -38,6 +40,7 @@ import { DurableDbStorage, SessionFencedError, type DurableStoreAddress } from "
 import { createDurableEventMapper, sourcesUsedEvent, type DurableEventMapper, type KumiRunEvent } from "./events-map.ts";
 import { KumiSourcesDoc, submitKumiTurn, type TurnInput, type TurnPrelude } from "./extensions.ts";
 import { SessionSettings, type KumiSettingsState } from "./settings.ts";
+import { KumiBranchDoc } from "./branch-doc.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-host] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -166,7 +169,7 @@ export class HostedSession {
     readonly address: DurableStoreAddress,
     readonly lease: SessionLease,
     readonly harness: Harness,
-    readonly root: Conversation,
+    main: Conversation,
     readonly storage: DurableDbStorage,
     private readonly setup: SessionSetup,
     /** 这个会话的扩展注册表：配置变化时 install 同名扩展就地替换（计划 §3「扩展注册表热替换」） */
@@ -174,6 +177,7 @@ export class HostedSession {
     settings: SessionSettings,
   ) {
     this.sessionId = address.sessionId;
+    this.main = main;
     this.settings = settings;
     this.lastUsedAt = host.now();
     this.initialTools = setup.initialTools;
@@ -181,6 +185,67 @@ export class HostedSession {
 
   get closed(): HostCloseReason | null {
     return this.closedReason;
+  }
+
+  private main: Conversation;
+  /**
+   * 主分支：当前显示、新消息提交到的 conversation（收尾批 E1）。没有分过支时是 pi-durable 的根 conversation；编辑重发 /
+   * 重新生成 / 切换分支之后是 kumi.branch 记的那条（branch-doc.ts）。事件流、出处文档、提交、中止都跟着它。
+   */
+  get root(): Conversation {
+    return this.main;
+  }
+
+  /**
+   * 从主分支的某个条目 fork 出新分支并切过去（编辑重发 / 重新生成 / 切到某条消息处）；at = null 时新建一条空的分支
+   * （改的是第一条消息，前面没有可继承的历史）。fork 与 kumi.branch 的登记在同一次提交里。会话有输入在跑 / 排队时拒绝。
+   */
+  async forkMain(at: EntryId | null, context: Context = cc): Promise<Conversation> {
+    this.assertOpen();
+    if (await this.busy(false)) throw new Error("会话正在运行，请先停止或等待它结束");
+    const from = this.main.id;
+    const rec = await this.harness.commit(async (tx) => {
+      const conv = at === null ? await tx.createConversation({ ownership: { kind: "ownerless" } }) : await tx.forkConversation(from, at, { ownership: { kind: "ownerless" } });
+      const doc = await tx.doc(KumiBranchDoc);
+      doc.forks.push(Number(conv.id));
+      doc.current = Number(conv.id);
+      return conv;
+    }, context);
+    const conv = await this.harness.conversation(rec.id, context);
+    if (!conv) throw new Error("新分支没有建出来");
+    await this.setMain(conv);
+    return conv;
+  }
+
+  /** 切到一条已有的分支（conversation）当主分支，登记进 kumi.branch。会话有输入在跑 / 排队时拒绝。 */
+  async switchMain(conversationId: ConversationId, context: Context = cc): Promise<Conversation> {
+    this.assertOpen();
+    if (String(conversationId) === String(this.main.id)) return this.main;
+    if (await this.busy(false)) throw new Error("会话正在运行，请先停止或等待它结束");
+    const conv = await this.harness.conversation(conversationId, context);
+    if (!conv) throw new Error("分支不存在");
+    await this.harness.commit(async (tx) => {
+      const doc = await tx.doc(KumiBranchDoc);
+      doc.current = String(conversationId) === String(ROOT_CONVERSATION_ID) ? 0 : Number(conversationId);
+    }, context);
+    await this.setMain(conv);
+    return conv;
+  }
+
+  /** 换主分支：停掉旧主分支的事件流与出处文档的跟随，在新的上面重接 */
+  private async setMain(conv: Conversation): Promise<void> {
+    try {
+      await this.stream?.stop();
+      await this.sourcesWatch?.stop();
+    } catch (e) {
+      warn("停事件流失败", e);
+    }
+    this.stream = null;
+    this.sourcesWatch = null;
+    this.main = conv;
+    this.currentRunId = "";
+    await this.attach();
+    void this.resetTools();
   }
 
   /** @internal 接上事件流与出处文档 */
@@ -579,7 +644,10 @@ export class DurableHost {
       const root = await harness.root(cc, {
         agent: { ...(setup.agent ?? {}), ...(setup.initialTools ? { tools: [...setup.initialTools] } : {}) },
       });
-      session = new HostedSession(this, address, lease, harness, root, storage, setup, registry, settings);
+      // 主分支（收尾批 E1）：kumi.branch 记着的 conversation，没有记录（没分过支）或已不在时是根
+      const current = Number((await harness.snapshot(KumiBranchDoc, cc))?.current) || 0;
+      const main = (current && String(current) !== String(root.id) ? await harness.conversation(current as unknown as ConversationId, cc) : undefined) ?? root;
+      session = new HostedSession(this, address, lease, harness, main, storage, setup, registry, settings);
       await session.attach();
       if (options.resume !== false) harness.resume();
       this.sessions.set(sessionId, session);

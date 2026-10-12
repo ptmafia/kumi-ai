@@ -336,13 +336,15 @@ try {
   const X = await mk("分析助手", "fake-main", { toolIds: [fast?.id, slowT?.id, confirmT?.id, calcT?.id].filter(Boolean), subAgentIds: [SUB.id] });
   const Z = await mk("限额助手", "fake-main", { toolIds: [calcT?.id].filter(Boolean), maxTurns: 3, color: "teal" });
 
-  // 首页开始会话
-  await p.goto(base + `/#/?agent=${X.id}`);
+  // 分析助手自己的会话（单一主助手 S1-3：首页 ?agent= 只是给第一条 @ 它，会话属于 Kumi、后面的轮次由 Kumi 回答；
+  // 这里要每一轮都由分析助手回答（子 Agent、工具都在它身上），所以直接建在它名下）
+  const created = await api("POST", "/sessions", { agentId: X.id });
+  check(created.status === 201, "建分析助手的会话失败：" + JSON.stringify(created.body));
+  const sid = created.body.id;
+  await p.goto(base + `/#/c/${sid}`);
   await p.reload();
   await box().waitFor();
   await send("你好");
-  await p.waitForURL(/#\/c\//, { timeout: 15000 });
-  const sid = p.url().split("#/c/")[1].split(/[/?]/)[0];
   sidRef.id = sid;
   // 地址先变、运行后建：等回复出来再等空闲，免得下一条变成插话
   await p.getByText("已经处理完了").first().waitFor({ timeout: 20000 });

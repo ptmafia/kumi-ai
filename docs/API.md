@@ -47,7 +47,8 @@
 | POST | /auth/email | 改邮箱：`{ email, password }`（当前密码）。改后变回未验证、给新邮箱发验证邮件，返回 `{ email, emailed }`（`emailed=false`：没配发信，链接写在服务端日志里）。当前密码不对 400、邮箱已被任何账号占用 409 |
 | POST | /auth/verify-email | 点开验证邮件里的链接（`#/verify-email/<token>`）后由前端提交 `{ token }`，**不需要登录**（令牌即凭据，按 IP 限流）。成功返回 `{ email }` 并记审计 `user.email.verified`；令牌无效 404，用过 / 过期（24 小时）/ 邮箱已改过 410 |
 | POST | /auth/verify-email/resend | 重新发送验证邮件（账号设置「未验证 · 重新发送」）：返回 `{ email, emailed }`；已验证 409；1 分钟内发过、24 小时内已发 5 次 429 |
-| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind` 是 `conversation` 或 `automation`——自动规则建的会话也进「最近」、界面带「自动规则」标记，未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手与 Kumi；主助手 `assistant: { agentId, canEdit, version }`（`canEdit` = 编辑者及以上，能改「工作空间设置 → Kumi 助手」；没有 Kumi 时先补建。团队说明在 `settings.assistant.teamNote`，所有角色都读得到——会话页头 Kumi 的小卡片只读显示它）。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
+| GET | /home/suggestions | 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：`{ suggestions, scope, hasPublishedOntology }`。用现有数据就地拼、不调模型：有已发布本体（调用者看得到的）时，`suggestions` 依次是本体的基准问题（`{ kind: "ontology", text, ontologyId, ontologyName }`，各本体轮流取、前半段至多 2 条，按发布时间新的在前，最多读前 6 个本体）→ 调用者自己最近 7 天发起的真实会话（`{ kind: "session", sessionId, name }`，未归档、改过名的最近一个）→ 调用者自己建的、生效中的自动规则（`{ kind: "rule", ruleId, title, ontologyId }`）→ 不够 4 条再用基准问题补；没有已发布本体时是 `{ kind: "starter", starter }`（`ontology` / `upload` / `connect` / `about`，有最近的会话时排第二），最多 4 条。`scope` = `{ ontologies: [{ id, name }], integrations, skills, tools }`：Kumi 这次按哪些本体回答、能用多少系统集成 / 技能 / 工具（MCP 算进工具），与运行时同一份 `resolveKumiConfig`（按调用者权限）。文案（「本体 · X」「接着最近的会话」「你建的自动规则」…）由前端按语言给 |
+| GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind` 是 `conversation` 或 `automation`——自动规则建的会话也进「最近」、界面带「自动规则」标记，未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；`@` 选择器「交给 Agent 回答」组的 `popularAgentIds`（团队常用：最近 30 天里 @ 它回答——按顶层运行实际回答的 Agent `runs.agentId`——的人数最多的已发布 Agent，≤5；只数 `kind = conversation` 的会话，不含构建助手与 Kumi。首页不再选 Agent，没有 `recommendedAgentId` / `recentAgentIds`）；主助手 `assistant: { agentId, canEdit, version }`（`canEdit` = 编辑者及以上，能改「工作空间设置 → Kumi 助手」；没有 Kumi 时先补建。团队说明在 `settings.assistant.teamNote`，所有角色都读得到——会话页头 Kumi 的小卡片只读显示它）。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
 | POST | /workspaces | `{ name, plan?: "internal" }` 创建工作空间（仅登录）。同时建订阅与积分余额：套餐按 `KUMI_BILLING_DEFAULT_PLAN`（非生产默认「内部」）；`plan: "internal"` 只对平台管理员生效（别人传了忽略） |
 | GET | /billing/status | 账号菜单那一行（所有角色）：`{ plan, status, trialEndsAt, available }`——`plan` 为 `free / starter / pro / enterprise / agency_client / internal`，`available` 是可用积分（向上取整，可为负 = 透支中；「内部」套餐不限额度为 `null`） |
 
@@ -536,7 +537,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 ## 搜索与匹配
 
-界面里的客户端搜索（首页 Agent 选择器、各处单选下拉与多选列表、Agent 列表、成员页、移动对话框、评估集用例）共用 `shared/match.ts`，规则一致：
+界面里的客户端搜索（`@` 选择器的 Agent 组、各处单选下拉与多选列表、Agent 列表、成员页、移动对话框、评估集用例）共用 `shared/match.ts`，规则一致：
 
 - 归一化：NFKC（全角半角、兼容字符）、小写、平假名转片假名（「えいぎょう」找得到「エイギョウ」）、去掉空白与常见标点。
 - 拼音：只匹配**名称**的全拼与首字母（「客服助手」→ `kefuzhushou` / `kfzs`），描述与其他字段不走拼音。拼音库（`pinyin-pro`）按需加载：第一次输入英文字母时才下载（单独的分包，约 140KB gzip），加载完成前退回普通匹配。

@@ -27,6 +27,7 @@ import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
+import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -225,6 +226,8 @@ export function buildTurns(input: BuildInput): Turn[] {
   };
 
   for (const m of messages) {
+    // 只给模型看的条目（kumi.hidden、display:false 的说明）不渲染（服务端读详情时已过滤，这里兜底）
+    if (isHiddenMessage(m)) continue;
     if (m.role === "user") {
       const parts = splitUserContent(m.content || textOf(m));
       turns.push({
@@ -270,6 +273,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       let lastTextIdx = -1;
       for (let i = 0; i < msgBlocks.length; i++) if (msgBlocks[i].type === "text") lastTextIdx = i;
       const tokens = m.data?.usage?.totalTokens;
+      // 模型这次回答用了多久（durable 才有）：挂在它发起的第一个调用上
+      let modelMs = messageDurationMs(m);
       let text = "";
       let lastTextBlockSeen = -1;
       for (let i = 0; i < msgBlocks.length; i++) {
@@ -292,6 +297,10 @@ export function buildTurns(input: BuildInput): Turn[] {
             text = "";
           }
           const step = makeStep(b.id, b.name, b.arguments ?? {}, label);
+          if (modelMs !== undefined) {
+            step.modelMs = modelMs;
+            modelMs = undefined;
+          }
           const index = (callIdsByMsg.get(m.id) ?? []).length;
           stepById.set(b.id, { step, msgId: m.id, index, startedAt: ts });
           const arr = callIdsByMsg.get(m.id) ?? [];
@@ -317,7 +326,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       const siblingIds = callIdsByMsg.get(meta.msgId) ?? [];
       const prevId = meta.index > 0 ? siblingIds[meta.index - 1] : undefined;
       const start = prevId !== undefined ? (resultTsByStep.get(prevId) ?? meta.startedAt) : meta.startedAt;
-      meta.step.durationMs = Math.max(0, ts - start);
+      // durable 运行时给出了工具耗时就直接用；旧数据才按时间戳相减
+      meta.step.durationMs = messageDurationMs(m) ?? Math.max(0, ts - start);
       if (m.data?.details !== undefined) meta.step.details = m.data.details;
       const reused = reusedStepOf(m.data?.details);
       if (reused !== undefined) meta.step.reused = reused;
@@ -377,7 +387,8 @@ export function buildTurns(input: BuildInput): Turn[] {
           const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result) ?? ontologyStepName(meta.step.toolName, meta.step.args, meta.step.result, locale());
           if (refName) meta.step.name = refName;
         }
-        if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
+        if (tool.durationMs !== undefined) meta.step.durationMs = tool.durationMs;
+        else if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
       }
       continue;
     }
@@ -402,7 +413,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       args,
       argsSummary: argsSummary(childName, args),
       status: tool.status,
-      durationMs: tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined,
+      durationMs: tool.durationMs ?? (tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined),
       result: liveResultText(tool.result),
       children: [],
     });

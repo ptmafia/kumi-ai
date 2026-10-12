@@ -17,6 +17,8 @@ export type Step = {
   result?: string;
   status: StepStatus;
   durationMs?: number;
+  /** 发起这一步的那次模型回答用了多久（毫秒，durable 运行时的 message_saved.durationMs）：只挂在那次回答的第一个调用上，步骤列表里在它前面显示一行「模型回答」 */
+  modelMs?: number;
   /** 子 Agent 内部的步骤（来自转发事件，只在运行中可见） */
   children: Step[];
   /** create_artifact / save_asset / publish_app 成功时，结果 JSON 里的资源 id */
@@ -90,6 +92,8 @@ export type LiveTool = {
   result?: unknown;
   startedAt: number;
   finishedAt?: number;
+  /** 工具执行耗时（毫秒，tool_finished.durationMs）：有就用它，不再用事件时间相减 */
+  durationMs?: number;
 };
 
 export type LiveNotice = { id: string; tone: "info" | "warn"; text: string };

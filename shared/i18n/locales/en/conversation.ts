@@ -509,5 +509,7 @@ const dict: Record<string, string> = {
   // 单一主助手 S1-4：去掉绑定（发布后 Kumi 就能用）
   "本次临时使用：只用于这一条消息": "One-time use: only for this message",
   "其他技能 · 本次临时使用": "Other skills · one-time use",
+  // pi-durable R4：步骤列表里模型回答这一步的耗时
+  "模型回答": "Model response",
 };
 export default dict;

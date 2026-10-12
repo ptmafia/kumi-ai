@@ -59,6 +59,8 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
   // 读了哪一项、搜到了哪些：能点开的资产链接（读取资产、搜索资产、查询数据表）
   const assets = step.status === "done" ? stepAssets(step.toolName, step.result) : [];
   return (
+    <>
+    {step.modelMs !== undefined && <ModelRow ms={step.modelMs} />}
     <li className="flex flex-col" data-step-status={step.status}>
       <button
         type="button"
@@ -130,6 +132,26 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
           ))}
         </ul>
       )}
+    </li>
+    </>
+  );
+}
+
+/**
+ * 模型回答这一步（pi-durable R4）：发起下面这些调用之前，模型想了多久。与工具步骤同一列显示耗时、同样的缩进，
+ * 没有可展开的内容；只有运行时给出了耗时（durationMs）才出现，旧运行没有这一行。
+ */
+function ModelRow({ ms }: { ms: number }) {
+  return (
+    <li className="flex flex-col" data-step-model>
+      <div className="-ml-2 flex w-full min-w-0 items-center gap-2 px-2 py-1 text-ui text-ink-3">
+        <span className={DOT} aria-hidden>
+          <span className="size-1.5 rounded-full bg-border-strong" />
+        </span>
+        <span className="min-w-0 truncate text-caption">{t("模型回答")}</span>
+        <span className="ml-auto shrink-0 font-sans text-micro tabular-nums">{formatDuration(ms)}</span>
+        <span className="size-3.5 shrink-0" aria-hidden />
+      </div>
     </li>
   );
 }

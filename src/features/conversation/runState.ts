@@ -12,6 +12,7 @@ import type { ChatMessage } from "../../../shared/types";
 import { parseSources, type SourceRef } from "../../../shared/sources";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
+import { isHiddenMessage } from "./messageMeta";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -208,6 +209,8 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case "text_delta":
       return { ...s, partial: s.partial + (d.delta ?? "") };
     case "message_saved": {
+      // 只给模型看的条目（kumi.hidden、display:false）不进消息列表（服务端也会过滤，这里兜底）
+      if (isHiddenMessage(d)) return s;
       const exists = s.messages.some((m) => m.id === d.id);
       return {
         ...s,
@@ -238,6 +241,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
             status: d.isError ? "error" : "done",
             result: d.result,
             finishedAt: e.createdAt || Date.now(),
+            ...(typeof d.durationMs === "number" ? { durationMs: d.durationMs } : {}),
           },
         },
       };

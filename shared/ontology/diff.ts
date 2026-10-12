@@ -385,9 +385,9 @@ export function applySettingChanges(s: OntologySettings, cs: ChangeOp[]): Ontolo
 }
 
 /**
- * 场景变更集里改核心定义的条目拆出来（设计 §1.1.2 第 1 条：场景不能改核心，只能提「核心变更」）。
- * 判断：目标是核心里的类型（及其属性、来源、同义词、说明）、任何来源绑定、来自集成的新类型、ID 映射规则，
- * 或者对核心里已有的关系 / 度量 / 指标 / 约束 / 动作 / 说明 / 分组规则的修改与删除（不带场景前缀的名字）。
+ * 场景变更集里改公共本体定义的条目拆出来（设计 §1.1.2 第 1 条：场景不能改公共本体，只能提「公共本体变更」）。
+ * 判断：目标是公共本体里的类型（及其属性、来源、同义词、说明）、任何来源绑定、来自集成的新类型、ID 映射规则，
+ * 或者对公共本体里已有的关系 / 度量 / 指标 / 验证规则 / 动作 / 说明 / 分组规则的修改与删除（不带场景前缀的名字）。
  * 场景自己的扩展、uses、带 overrides 的同名指标留在场景。
  */
 export function splitCoreChanges(cs: ChangeOp[], coreDef: OntologyDef | null): { core: ChangeOp[]; scenario: ChangeOp[] } {

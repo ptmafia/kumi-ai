@@ -1,10 +1,10 @@
 /**
- * 营销起步模板入口（计划 M2-8）：TEMPLATES、按已就绪的平台拼出核心草稿片段（纯函数）、默认基准问题、场景定义。
+ * 营销起步模板入口（计划 M2-8）：TEMPLATES、按已就绪的平台拼出公共本体草稿片段（纯函数）、默认基准问题、场景定义。
  * 服务端的「一键起步」（读平台接入情况、写草稿 / 设置 / 基准问题 / 场景）在 ./apply.ts。
  *
- * 拼法：先合并已就绪平台的映射包片段（以 campaign 为公共类型，Meta 与 Google Ads 是同一个类型的两个来源），
- * 再合并模板自己的部分（营销活动、关系、约束、说明、动作、我方口径的指标）；广告平台的指标加上「按营销活动」分组。
- * 没就绪的平台不放进核心：它们的集成还不存在，放进去发布检查会拦住；界面在「数据接入」里写接通后能多回答哪些问题。
+ * 拼法：先合并已就绪平台的数据包片段（以 campaign 为公共类型，Meta 与 Google Ads 是同一个类型的两个来源），
+ * 再合并模板自己的部分（营销活动、关系、验证规则、说明、动作、自有口径的指标）；广告平台的指标加上「按营销活动」分组。
+ * 没就绪的平台不放进公共本体：它们的集成还不存在，放进去发布检查会拦住；界面在「数据接入」里写接通后能多回答哪些问题。
  */
 import { translate, type Locale } from "../../../shared/i18n/index.ts";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
@@ -49,7 +49,7 @@ function withInitiativeDimension(def: OntologyDef): OntologyDef {
   return def;
 }
 
-/** 模板的核心片段：已就绪平台的映射包 + 模板自己的部分（纯函数） */
+/** 模板的公共本体片段：已就绪平台的数据包 + 模板自己的部分（纯函数） */
 export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDef {
   const platforms = t.platforms.map((p) => p.platform).filter((p) => b.platforms[p]);
   let def = emptyDef();
@@ -99,7 +99,7 @@ export function templateQuestions(t: MarketingTemplate, locale: Locale, objects:
   });
 }
 
-/** 一道题要用到哪些平台的数据（看它要用的类型来自哪个平台的映射包）；只用团队维护的类型时是空的 */
+/** 一道题要用到哪些平台的数据（看它要用的类型来自哪个平台的数据包）；只用团队维护的类型时是空的 */
 export function questionPlatforms(t: MarketingTemplate, types: string[], metrics: string[], full: OntologyDef): StandardPlatform[] {
   const out = new Set<StandardPlatform>();
   const typesOfMetric = (name: string): string[] => {

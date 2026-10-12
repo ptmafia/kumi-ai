@@ -74,7 +74,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   resolve_entity: (a) => ontologyStep("resolve_entity", a),
   query_objects: (a) => ontologyStep("query_objects", a),
   compute_metric: (a) => ontologyStep("compute_metric", a),
-  // 使用缺口（P1 E1）：Agent 记下用户的纠正、问到本体里没有的概念（界面不出现「缺口」这个词）
+  // 改进建议（P1 E1）：Agent 记下用户的纠正、问到本体里没有的概念（界面不出现「缺口」这个词）
   report_ontology_gap: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.term) ? t("记下了「{term}」，之后用来改进本体", { term: str(a.term) }) : t("记下本体要改进的地方") }),
   // 上传文件导入（server/ontology/import-tools.ts）
   list_import_files: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看可导入的文件") }),
@@ -88,7 +88,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   list_sources: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("盘点数据来源") }),
   // 动作名（list_orders）是技术标识：createLabeler 按资源换成集成名
   sample_source: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("取样与画像") }),
-  apply_platform_pack: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.platform) ? t("套用 {platform} 映射包", { platform: platformLabel(str(a.platform), str(a.platform)) }) : t("套用平台映射包") }),
+  apply_platform_pack: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.platform) ? t("套用 {platform} 数据包", { platform: platformLabel(str(a.platform), str(a.platform)) }) : t("套用平台数据包") }),
   read_weekly_report: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("读周报") }),
   propose_type_from_data: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("从数据长出「{title}」", { title: a.title }) : t("从数据长出类型") }),
   propose_mapping: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.columns) ? t("核对周报的 {n} 列", { n: a.columns.length }) : t("核对周报的列") }),
@@ -108,7 +108,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   pause_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: a.resume === true ? t("恢复自动规则") : t("暂停自动规则") }),
   list_rules: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看自动规则") }),
   enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
-  create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景「{name}」", { name: str(a.name) }) : t("新建场景") }),
+  create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景本体「{name}」", { name: str(a.name) }) : t("新建场景本体") }),
   // 评审单（交互卡片 §6.2）
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
@@ -129,8 +129,11 @@ export function stepNameSaysAll(toolName: string): boolean {
  * 确认卡标题（N9a-2）：服务端存下的工具标签（approval.name）是运行时写的中文；认得的工具（内置、本体、自动规则、本体动作）
  * 换成界面上的步骤名，跟着界面语言走。认不出的（系统集成、MCP、自定义工具）照用服务端的（那是用户起的名字）。
  */
-export function localApprovalLabel<O extends { source: string | null; label: string }>(o: O, tool: string | undefined, args: Record<string, unknown>, label: Labeler): O {
+export function localApprovalLabel<O extends { source: string | null; label: string }>(o: O, tool: string | undefined, args: Record<string, unknown>, label: Labeler, preview?: { component?: string; data?: unknown } | null): O {
   if (!tool) return o;
+  // 保存本体变更：条数用确认卡清单里的（服务端合并同一类型的新增与加属性、去掉和草稿一样的），和正文「N 条变更」一致（走查 11 G3）
+  const total = preview?.component === "ontology_changes" ? (preview.data as { counts?: { total?: unknown } } | undefined)?.counts?.total : undefined;
+  if (tool === "save_ontology" && typeof total === "number") return { ...o, label: t("保存本体变更（{n} 条）", { n: total }) };
   // 本体动作：服务端写「本体动作 · 改预算」（动作名是用户写的），框架文字按界面语言
   if (isOntologyActionTool(tool)) {
     const prefix = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀（server/ontology/action-tools.ts）

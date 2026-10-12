@@ -7,7 +7,7 @@ import "./rules.ts";
 import "./rule-mail.ts";
 // 自动规则的响应（N6）：登记 setRuleResponder、挂起确认的处理、每日的到期提醒
 import "./rule-respond.ts";
-// - ontology_compare：改前改后对比（P1 E2，server/ontology/compare.ts）
+// - ontology_compare：变更前后对比（P1 E2，server/ontology/compare.ts）
 import "./compare.ts";
-// 使用缺口的每日步骤与自动规则 when.gap 的来源（P1 E1，server/ontology/gap-jobs.ts）
+// 改进建议的每日步骤与自动规则 when.gap 的来源（P1 E1，server/ontology/gap-jobs.ts）
 import "./gap-jobs.ts";

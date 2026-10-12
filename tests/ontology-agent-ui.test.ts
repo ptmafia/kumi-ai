@@ -12,14 +12,14 @@ import { argsSummary } from "../src/features/conversation/model.ts";
 
 const resources = [
   { id: "ontology_s", kind: "ontology", name: "大促复盘", data: { layer: "scenario", slug: "promo", v: 3, description: "双 11、618 复盘" } },
-  { id: "ontology_c", kind: "ontology", name: "共享核心", data: { layer: "core", slug: "core", v: 7 } },
+  { id: "ontology_c", kind: "ontology", name: "公共本体", data: { layer: "core", slug: "core", v: 7 } },
   { id: "ontology_d", kind: "ontology", name: "草稿场景", data: { layer: "scenario", slug: "draft", v: 0 } },
   { id: "tool_1", kind: "tool", name: "x", data: {} },
 ] as any[];
 
-test("可选本体：共享核心在前，其余按名字；版本标签；没发布的写「未发布」", () => {
+test("可选本体：公共本体在前，其余按名字；版本标签；没发布的写「未发布」", () => {
   const o = ontologyOptions(resources);
-  assert.deepEqual(o[0], { id: "ontology_c", name: "共享核心", description: "", layer: "core", slug: "core", v: 7 });
+  assert.deepEqual(o[0], { id: "ontology_c", name: "公共本体", description: "", layer: "core", slug: "core", v: 7 });
   assert.deepEqual(o.slice(1).map((x) => x.id).sort(), ["ontology_d", "ontology_s"]);
   assert.equal(versionLabel(o[0]), "v7");
   assert.equal(versionLabel(o.find((x) => x.id === "ontology_d")!), "未发布");
@@ -56,7 +56,7 @@ test("步骤名：参数阶段与结果阶段", () => {
   assert.equal(ontologyStepName("resolve_entity", { text: "双 11" }, confident, "en"), 'Looked for "双 11" · marketing initiative "双 11"'.replace("marketing initiative", "营销活动"));
   const rows = Array.from({ length: 14 }, (_, i) => ({ _oid: `c${i}` }));
   assert.equal(ontologyStepName("query_objects", { type: "campaign" }, "[step:call_1]\n" + JSON.stringify({ typeTitle: "广告活动", mode: "live", rows })), "查询了 广告活动 · 14 条 · 实时");
-  assert.equal(ontologyStepName("query_objects", { type: "marketing_initiative" }, JSON.stringify({ typeTitle: "营销活动", mode: "stored", rows: rows.slice(0, 1), truncated: true })), "查询了 营销活动 · 1 条 · 人工维护 · 已截断");
+  assert.equal(ontologyStepName("query_objects", { type: "marketing_initiative" }, JSON.stringify({ typeTitle: "营销活动", mode: "stored", rows: rows.slice(0, 1), truncated: true })), "查询了 营销活动 · 1 条 · 团队维护 · 已截断");
   assert.equal(ontologyStepName("compute_metric", { metric: "platform_roas" }, undefined), "计算 platform_roas");
   const metric = { title: "ROAS（平台口径）", version: 1, perspective: "platform", scope: "core" };
   assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric, groupBy: ["platform"] })), "计算了 ROAS（平台口径） v1 · 按渠道");
@@ -74,11 +74,11 @@ test("会话里的步骤：类型「本体」、参数不重复显示、展开�
   assert.equal(stepSummary({ name: "计算了 花费（平台口径 v1） · 按渠道", status: "done", result: "{}", toolName: "compute_metric" }), "计算了 花费（平台口径 v1） · 按渠道");
 });
 
-test("会话页头：本体一行（场景在前、只绑场景时补上共享核心、未发布写明）；能力计数带本体", () => {
+test("会话页头：本体一行（场景在前、只绑场景时补上公共本体、未发布写明）；能力计数带本体", () => {
   const agent = (ontology: any) => ({ id: "a", kind: "agent", name: "A", data: { ontology } }) as any;
-  assert.equal(agentOntologyLine(agent({ ids: ["ontology_s"], actions: [] }), resources), "本体：大促复盘 v3 · 共享核心 v7 · 实时查询");
-  assert.equal(agentOntologyLine(agent({ ids: ["ontology_c", "ontology_s"], actions: [] }), resources), "本体：大促复盘 v3 · 共享核心 v7 · 实时查询");
-  assert.equal(agentOntologyLine(agent({ ids: ["ontology_d"], actions: [] }), resources), "本体：草稿场景（未发布） · 共享核心 v7 · 实时查询");
+  assert.equal(agentOntologyLine(agent({ ids: ["ontology_s"], actions: [] }), resources), "本体：大促复盘 v3 · 公共本体 v7 · 实时查询");
+  assert.equal(agentOntologyLine(agent({ ids: ["ontology_c", "ontology_s"], actions: [] }), resources), "本体：大促复盘 v3 · 公共本体 v7 · 实时查询");
+  assert.equal(agentOntologyLine(agent({ ids: ["ontology_d"], actions: [] }), resources), "本体：草稿场景（未发布） · 公共本体 v7 · 实时查询");
   assert.equal(agentOntologyLine(agent({ ids: [], actions: [] }), resources), null);
   assert.equal(agentOntologyLine(agent(undefined), resources), null);
   assert.equal(agentCapabilities(agent({ ids: ["ontology_s", "ontology_c"], actions: [] })).ontologies, 2);

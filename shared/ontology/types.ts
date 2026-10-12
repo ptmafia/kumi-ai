@@ -22,7 +22,7 @@ export const PII_LEVELS = ["none", "contact", "personal", "sensitive"] as const;
 /** sensitive 发布拒绝 */
 export type PiiLevel = (typeof PII_LEVELS)[number];
 export type ObjectKind = "entity" | "event";
-/** source 只能在核心 */
+/** source 只能在公共本体 */
 export type Origin = "source" | "native";
 /** P0：source 只能 live */
 export type Storage = "live" | "stored";
@@ -106,12 +106,14 @@ export type ObjectTypeDef = {
 /** 按规则指定负责人：复用分组规则的匹配；user 是成员 id */
 export type OwnerRuleDef = { match: GroupingRuleDef["match"]; user: string };
 /**
- * 取值顺序：onto_owners 手动指定 → property → from → rules（按顺序第一个命中）→ null。
+ * 取值顺序：onto_owners 手动指定 → property → byName → from → rules（按顺序第一个命中）→ null。
  * from 写 "link.<关系名>.owner"：只走一跳、many_to_one。
  */
 export type OwnerDef = {
   /** 本类型的 user 属性 */
   property?: string;
+  /** 本类型的文本属性（店长、对接人）：值是工作空间成员的姓名或邮箱时归给那位成员（不分大小写；对不上或重名就看下一种取法） */
+  byName?: string;
   from?: string;
   rules?: OwnerRuleDef[];
 };
@@ -180,7 +182,7 @@ export type SourceBinding = {
   deletes?: "full_scan" | "flag" | "none";
 };
 
-// ── A.4 关系、约束、说明、分组规则 ──
+// ── A.4 关系、验证规则、AI 指令（guidance）、分组规则 ──
 
 export type Cardinality = "one_to_one" | "one_to_many" | "many_to_one" | "many_to_many";
 export type LinkBasis = "foreign_key" | "id_rule" | "manual";
@@ -201,12 +203,12 @@ export type LinkDef = {
   description?: string;
 };
 
-/** title：给人看的名字（可选；没有时界面显示「（未命名约束）」）；triggers：用户的话里出现这些词时，工具结果带上这条约束（P1 §A.7） */
+/** title：给人看的名字（可选；没有时界面显示「（未命名验证规则）」）；triggers：用户的话里出现这些词时，工具结果带上这条验证规则（P1 §A.7） */
 export type ConstraintDef = { name: string; title?: string; on: string; check: string; severity: "error" | "warn"; message: string; description?: string; triggers?: string[] };
 /** text ≤ 1000；metric：挂在指标上；triggers：用户的话里出现这些词时，工具结果带上这条说明（P1 §A.7）；
- *  legacy = 读取时从旧写法的约束转来、还没处理（发布检查提示，不挡发布；shared/ontology/upgrade.ts） */
+ *  legacy = 读取时从旧写法的验证规则转来、还没处理（发布检查提示，不挡发布；shared/ontology/upgrade.ts） */
 export type GuidanceDef = { name: string; text: string; on?: string; metric?: string; triggers?: string[]; legacy?: boolean };
-/** 触发词：每条说明 / 约束最多几个、每个最多几个字；一次工具结果最多带几条 notes */
+/** 触发词：每条说明 / 验证规则最多几个、每个最多几个字；一次工具结果最多带几条 notes */
 export const TRIGGERS_MAX = 8;
 export const TRIGGER_LEN_MAX = 20;
 export const NOTES_MAX = 5;
@@ -266,14 +268,14 @@ export type MetricDef = {
   variantOf?: string;
   variantLabel?: string;
   reason?: string;
-  /** 场景口径覆盖核心指标，必须写 reason */
+  /** 场景口径覆盖公共指标，必须写 reason */
   overrides?: string;
   /** 发布时由服务端维护（version.ts） */
   version?: number;
   /** 发布时由服务端算 */
   availability?: { live: boolean; reason?: string };
 };
-/** 场景复用核心指标 */
+/** 场景复用公共指标 */
 export type MetricReuse = { reuse: string };
 export const isMetricReuse = (m: MetricDef | MetricReuse): m is MetricReuse => typeof (m as MetricReuse).reuse === "string";
 /** 指标在列表里的键：定义取 name，复用取 reuse */
@@ -289,7 +291,7 @@ export type IntegrationBinding = {
   when?: string;
   /** 标准写动作 "<platform>.<action>"（standard-actions.ts 的 STANDARD_WRITE_ACTIONS） */
   standard: string;
-  /** 绑定的集成资产 id（映射包套用时写；空 = 按平台找已发布的集成） */
+  /** 绑定的集成资产 id（数据包套用时写；空 = 按平台找已发布的集成） */
   integration?: string;
   /** 模板：{{object.x}} / {{params.x}} / {{setting.x}} */
   input: Record<string, unknown>;
@@ -297,7 +299,7 @@ export type IntegrationBinding = {
 export const ACTION_KINDS = ["internal", "integration"] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
-/** internal：改本体里人工维护的数据；integration：经集成改平台（P1） */
+/** internal：改本体里团队维护的数据；integration：经集成改平台（P1） */
 export type ActionDef = {
   name: string;
   title: string;
@@ -366,11 +368,11 @@ export type OntologyDef = {
   /** 分群（P1） */
   segments?: SegmentDef[];
   groupingRules?: GroupingRuleDef[];
-  /** 只在核心 */
+  /** 只在公共本体 */
   identityRules?: IdentityRuleDef[];
-  /** 场景：引用的核心类型 */
+  /** 场景：引用的公共类型 */
   uses?: string[];
-  /** 场景对核心类型的扩展 */
+  /** 场景对公共类型的扩展 */
   extends?: Record<string, { properties: PropertyDef[] }>;
   profiles?: Record<string, SourceProfile>;
   /** 键是 changeId */
@@ -396,7 +398,7 @@ export type OntologySettings = {
 
 /** 资产库里看到的 data（decodeDetail 产出） */
 export type OntologyAssetData = {
-  /** 核心固定为 "core" */
+  /** 公共本体固定为 "core" */
   layer: Layer;
   slug: string;
   draft: OntologyDef;
@@ -424,7 +426,7 @@ export type ChangeGroup = "metric" | "identity" | "grouping" | "structure" | "ac
  * - property / source：type = 类型名，name = 属性名 / 来源 id；property 的 update 不含 synonyms、description。
  * - synonym：name = 归属（见 ownerRef），op 恒为 update，value / before 是整组同义词。
  * - description：name = 归属，value 是新说明（remove 时没有）。
- * - extension：type = 被扩展的核心类型，name = 扩展属性名。uses：name = 核心类型。setting：name = 设置键。
+ * - extension：type = 被扩展的公共类型，name = 扩展属性名。uses：name = 公共类型。setting：name = 设置键。
  * - 其余（link、constraint、guidance、measure、metric、action、groupingRule、identityRule）：name = 条目名。
  */
 export type ChangeOp = {
@@ -443,7 +445,7 @@ export type ChangeOp = {
     reportColumn?: string;
     preview?: unknown;
     samples?: unknown[];
-    /** 使用缺口（P1 E1）：这条变更由哪个缺口提出 */
+    /** 改进建议（P1 E1）：这条变更由哪个缺口提出 */
     usage?: { gapId: string; kind: GapKind; count: number; users: number; lastSeenAt: number; term?: string };
   };
   group: ChangeGroup;

@@ -42,7 +42,7 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   integration: "asset_integrations",
   // 评审单的明细（asset_reviews 等三张表）由 server/engine/reviews.ts 自己读写
   review: null,
-  // 本体：定义（草稿 / 已发布）在明细行；发布快照在 onto_versions、实例在 onto_objects 等（server/ontology）
+  // 本体：定义（草稿 / 已发布）在明细行；发布快照在 onto_versions、对象在 onto_objects 等（server/ontology）
   ontology: "asset_ontologies",
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
@@ -64,7 +64,7 @@ export function defaultVisibility(kind: AssetKind, data: any): Visibility {
   switch (kind) {
     case "agent":
     case "skill":
-    // 本体（共享核心与场景）：工作空间成员可查看、编辑者可编辑（设计 §6.1）；成员按角色封顶为查看
+    // 本体（公共本体与场景）：工作空间成员可查看、编辑者可编辑（设计 §6.1）；成员按角色封顶为查看
     case "ontology":
       return "edit";
     case "memory":
@@ -216,7 +216,7 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
       return { cases, description: asset.description };
     }
     case "ontology": {
-      // 读取时规范化：早先发布的条目缺后来加的必填字段（指标粒度、口径、格式，约束旧写法）时能确定的补上（shared/ontology/upgrade.ts）
+      // 读取时规范化：早先发布的条目缺后来加的必填字段（指标粒度、口径、格式，验证规则旧写法）时能确定的补上（shared/ontology/upgrade.ts）
       const settings = parse(row?.settings, {});
       return {
         layer: row?.layer === "core" ? "core" : "scenario",
@@ -338,7 +338,7 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
         metrics: count("metrics"),
         actions: count("actions"),
         uses: Array.isArray(draft?.uses) ? draft.uses.length : 0,
-        // 待处理（检查变化发现的、要人处理的变更，计划 M2-7 / M2-5 的 pendingOverview）：总览核心卡「待处理 N 项」
+        // 待处理（检查变化发现的、要人处理的变更，计划 M2-7 / M2-5 的 pendingOverview）：总览公共本体卡「待处理 N 项」
         pending: safePending(data),
         publishedAt: typeof data?.publishedAt === "number" ? data.publishedAt : null,
       };
@@ -358,7 +358,7 @@ export function sizeOf(kind: AssetKind, data: any): number {
   return 0;
 }
 
-/** 共享核心的待处理数（坏数据算 0，不让列表出错） */
+/** 公共本体的待处理数（坏数据算 0，不让列表出错） */
 function safePending(data: any): number {
   try {
     return pendingOverview({ draft: data?.draft ?? null, published: data?.published ?? null, layer: data?.layer === "scenario" ? "scenario" : "core" }).count;

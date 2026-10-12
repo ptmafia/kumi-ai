@@ -169,7 +169,7 @@ export type AgentConfig = {
   appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
-  /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套映射包、
+  /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套数据包、
    * 对字段、覆盖率、试算、对账、读周报、构建进度）。本体构建助手默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
   ontologyCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
@@ -178,7 +178,7 @@ export type AgentConfig = {
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
   /** 绑定的本体（docs/superpowers/specs/2026-10-10-ontology-design.md §4.1；「资产只通过 @ 给 Agent」的唯一例外）：
-   * ids 是本体资产 id（共享核心或场景，最多 5 个）；actions 是允许执行的动作全名（默认空，要逐个选）。
+   * ids 是本体资产 id（公共本体或场景，最多 5 个）；actions 是允许执行的动作全名（默认空，要逐个选）。
    * 系统提示词里有一节 <ontology> 摘要，工具有 describe_ontology / resolve_entity / query_objects / compute_metric。
    * 老数据没有这个键，读取时写 `ontology ?? { ids: [], actions: [] }`。 */
   ontology?: AgentOntologyBinding;
@@ -199,7 +199,8 @@ export type AgentConfig = {
     | "high"
     | "xhigh"
     | "max";
-  temperature: number;
+  /** 温度：null = 不设，请求里不带，模型用自己的默认值（默认；新一代 Claude 只接受默认值，走查 11 X1） */
+  temperature: number | null;
   /** 首页显示的开场问题（spec §15.1），最多 4 条，每条 ≤120 字。老数据没有这个键，读取时写 `starters ?? []`。 */
   starters: string[];
   /** 提示词模板（harness resources.promptTemplates）：在会话里用 `/name 参数…` 调用，content 支持 $1 … $ARGUMENTS。
@@ -461,7 +462,7 @@ export const defaultAgent: AgentConfig = {
   autoApprove: [],
   subAgentIds: [],
   reasoningLevel: "off" as const,
-  temperature: 0.3,
+  temperature: null,
   starters: [],
   promptTemplates: [],
   status: "draft",

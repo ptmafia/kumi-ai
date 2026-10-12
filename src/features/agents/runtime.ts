@@ -121,7 +121,7 @@ export function rangeHelp(field: NumberField): string {
     case "approvalTimeoutSeconds":
       return t("Agent 请你确认或回答后最多等多久，按分钟填，范围 {min}–{max}。超时后这个操作按不同意处理、提问按没人回答处理，运行接着往下做。", { min: readableSeconds(min), max: readableSeconds(max) });
     case "temperature":
-      return t("越低回答越稳定、每次越一致；越高越多变。范围 {min}–{max}，一般不用改。", { min, max });
+      return t("越低回答越稳定、每次越一致；越高越多变。留空 = 用模型默认值（推荐；Claude Sonnet 5 及更新的模型只接受默认值，填了也不会发送）。范围 {min}–{max}。", { min, max });
     case "maxTokens":
       return t("模型每一步最多写多长（按 token 计，1 个 token 约 1 个汉字）。长报告被截断时调大。范围 {min}–{max}。", { min, max });
     default:

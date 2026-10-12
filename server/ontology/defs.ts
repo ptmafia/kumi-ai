@@ -1,6 +1,6 @@
 /**
  * 本体定义服务（计划 M1-4，设计 §1.1 / §6.1 / §6.4）：本体是配置类资产（kind = ontology，明细 asset_ontologies）。
- * - 共享核心：每个工作空间正好一个，第一次打开自动建（应用层锁工作空间行 + 唯一索引 coreMarker 兜底）；归工作空间所有者。
+ * - 公共本体：每个工作空间正好一个，第一次打开自动建（应用层锁工作空间行 + 唯一索引 coreMarker 兜底）；归工作空间所有者。
  * - 场景：任意多个；建它的人是负责人（可转移）；P0 对成员可查看、编辑者可编辑（defaultVisibility = edit，成员按角色封顶为查看）。
  * - 草稿：整份定义或变更（ChangeOp）保存，expectedDraftHash 对不上 409 conflict（details.draftHash 是当前值）。
  * - 发布、回滚、版本列表在 publish.ts；本体资产不进通用版本历史（VERSIONED_KINDS），版本就是 onto_versions。
@@ -24,6 +24,7 @@ import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { requireEntitlement } from "../billing/subscriptions.ts";
+import { coreMetricsInScope } from "../../shared/ontology/scope.ts";
 
 export const CORE_REF = "core";
 export const CORE_SLUG = "core";
@@ -45,11 +46,11 @@ export type OntologySummary = {
   types: number;
   metrics: number;
   actions: number;
-  /** 场景：引用的核心类型数 */
+  /** 场景：引用的公共类型数 */
   uses: number;
   /** 绑定了它的 Agent 数（只数调用者看得到的；总览列表用） */
   agents: number;
-  /** 共享核心：检查变化发现、还没处理掉的条目数（计划 M2-7） */
+  /** 公共本体：检查变化发现、还没处理掉的条目数（计划 M2-7） */
   pending: number;
   publishedAt: number | null;
   updatedAt: number;
@@ -68,13 +69,13 @@ export type OntologyDetail = {
   canPublish: boolean;
   counts: { types: number; links: number; constraints: number; metrics: number; actions: number; objects: number };
   boundAgents: { id: string; name: string }[];
-  /** 场景：引用的共享核心（总是用它最新的已发布版本） */
+  /** 场景：引用的公共本体（总是用它最新的已发布版本） */
   core: { id: string; v: number } | null;
-  /** 场景：共享核心「待处理」里有几项（场景里改核心的条目拆进了核心草稿，要在核心那边处理；走查 10） */
+  /** 场景：公共本体「待处理」里有几项（场景里改公共本体的条目拆进了公共本体草稿，要在公共本体那边处理；走查 10） */
   corePending?: number;
   /**
    * 正在用的集成动作（已发布定义里的名字）：被 Agent 选中，或被没过期的自动规则用到（P1 N6）。
-   * 业务地图节点、类型状态的「能读，不能改」只看这些，和概览「数据接入」同一条判断。
+   * 关系图节点、类型状态的「能读，不能改」只看这些，和概览「数据接入」同一条判断。
    */
   actionsInUse: string[];
 };
@@ -103,7 +104,7 @@ export const ontologyData = (a: Pick<LoadedAsset, "data">): OntologyAssetData & 
 
 // ── 读 ──
 
-/** 核心的资产行（不检查权限；含回收站里的） */
+/** 公共本体的资产行（不检查权限；含回收站里的） */
 export async function coreRow(ctx: Pick<Context, "workspaceId">) {
   const d = await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true } });
   if (!d) return null;
@@ -111,7 +112,7 @@ export async function coreRow(ctx: Pick<Context, "workspaceId">) {
 }
 
 /**
- * 确保有共享核心：没有就建一个空的（归工作空间所有者）。核心在回收站里时不另建（恢复或彻底删除后再说），返回 null。
+ * 确保有公共本体：没有就建一个空的（归工作空间所有者）。公共本体在回收站里时不另建（恢复或彻底删除后再说），返回 null。
  * 并发：锁工作空间行后再查一次；唯一索引 (workspaceId, coreMarker) 兜底，撞了就读已有的。
  */
 export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<AssetMeta | null> {
@@ -123,21 +124,39 @@ export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<A
     await transaction(async () => {
       await lockTree(ctx.workspaceId);
       if (await coreRow(ctx)) return;
-      await createAsset(sys, "ontology", translate(locale, msg("共享核心")), initialData("core", CORE_SLUG), { ownerId });
+      await createAsset(sys, "ontology", translate(locale, msg("公共本体")), initialData("core", CORE_SLUG), { ownerId });
     });
   } catch (e) {
     if (!isUniqueViolation(e)) throw e;
   }
   const row = await coreRow(ctx);
-  if (!row) fail(500, "共享核心没建成，请重试");
+  if (!row) fail(500, "公共本体没建成，请重试");
   return row!.deletedAt ? null : metaOf(row!);
 }
 
-/** :id → 资产 id（core 别名按需自动建核心） */
+/** 本体资产 id 的样子（ontology_ 开头）；别的写法按名字、标识找 */
+const ONTOLOGY_ID = /^ontology_[A-Za-z0-9]+$/;
+
+/**
+ * 按名字或场景标识找本体（看得到的里面找；走查 11 严重 2：构建助手用名字、标识读场景都报「找不到资产」）。
+ * 对上不止一个时 400 列出候选（名字 + 标识 + id），一个也没有时 404 列出现有的本体。
+ */
+async function ontologyIdByName(ctx: Context, ref: string, locale: Locale): Promise<string> {
+  const want = ref.trim().toLowerCase();
+  const l = await listOntologies(ctx, locale);
+  const all = [...(l.core ? [l.core] : []), ...l.scenarios];
+  const hits = all.filter((x) => x.slug.toLowerCase() === want || x.name.trim().toLowerCase() === want);
+  const line = (xs: typeof all) => xs.map((x) => `${x.name}（${x.layer === "core" ? CORE_REF : x.slug}，${x.id}）`).join("、");
+  if (hits.length === 1) return hits[0].id;
+  if (hits.length > 1) fail(400, "「{ref}」对上了不止一个本体：{list}。用 id 指定", { ref: ref.slice(0, 80), list: line(hits) }, { code: "ambiguous_ontology" });
+  fail(404, "找不到本体「{ref}」。现有本体：{list}（可以写 id、名字或标识）", { ref: ref.slice(0, 80), list: line(all) || "—" }, { code: "not_found" });
+}
+
+/** :id → 资产 id（core 别名按需自动建公共本体；名字、场景标识也认） */
 export async function resolveOntologyId(ctx: Context, ref: string, locale: Locale = "zh"): Promise<string> {
-  if (ref !== CORE_REF) return ref;
+  if (ref !== CORE_REF) return ONTOLOGY_ID.test(ref) ? ref : ontologyIdByName(ctx, ref, locale);
   const core = await ensureCore(ctx, locale);
-  if (!core) fail(404, "共享核心在回收站里：先恢复，或彻底删除后再重新开始");
+  if (!core) fail(404, "公共本体在回收站里：先恢复，或彻底删除后再重新开始");
   return core!.id;
 }
 
@@ -173,7 +192,7 @@ export function summaryOf(a: AssetMeta & { permission: Level }): OntologySummary
   };
 }
 
-/** 总览：核心（第一次访问时自动建）与看得到的场景（按更新时间倒序） */
+/** 总览：公共本体（第一次访问时自动建）与看得到的场景（按更新时间倒序） */
 export async function listOntologies(ctx: Context, locale: Locale = "zh"): Promise<{ core: OntologySummary | null; coreTrashed: { id: string; name: string; deletedAt: number } | null; scenarios: OntologySummary[] }> {
   const core = await ensureCore(ctx, locale);
   const trashed = core ? null : await coreRow(ctx);
@@ -187,16 +206,18 @@ export async function listOntologies(ctx: Context, locale: Locale = "zh"): Promi
   };
 }
 
-/** 能发布：核心要能管理（所有者或被授予管理的成员），场景要能编辑 */
+/** 能发布：公共本体要能管理（所有者或被授予管理的成员），场景要能编辑 */
 export const canPublishOf = (layer: Layer, permission: Level) => atLeast(permission, layer === "core" ? "manage" : "edit");
 
-/** 详情：定义、权限、计数、绑定的 Agent、场景引用的核心版本 */
+/** 详情：定义、权限、计数、绑定的 Agent、场景引用的公共本体版本 */
 export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<OntologyDetail> {
   const data = ontologyData(a);
   const draft = data.draft ?? emptyDef();
   const objects = await repo(OntoObjects).count({ where: { workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() } });
   let core: OntologyDetail["core"] = null;
   let corePending: number | undefined;
+  // 场景页头的计数也算上引用的公共本体类型带来的（走查 11 X3：只引用公共类型的场景显示关系 0、指标 0、对象 0）
+  const shared = { links: 0, metrics: 0, objects: 0 };
   if (data.layer === "scenario") {
     const row = await coreRow(ctx);
     const d = row && !row.deletedAt && row.locatorId ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, v: true, draft: true, published: true, settings: true } }) : null;
@@ -204,7 +225,14 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
       core = { id: row.id, v: Number(d.v) || 0 };
       const { consentCoverage } = await import("./consents.ts");
       const cov = await consentCoverage(ctx.workspaceId);
-      corePending = pendingOverview({ published: d.published ? parseStoredDef(d.published, d.settings) : null, draft: parseStoredDef(d.draft, d.settings), layer: "core", piiConsented: (t, p) => cov.covers(row.id, t, p) }).count;
+      const corePub = d.published ? parseStoredDef(d.published, d.settings) : null;
+      corePending = pendingOverview({ published: corePub, draft: parseStoredDef(d.draft, d.settings), layer: "core", piiConsented: (t, p) => cov.covers(row.id, t, p) }).count;
+      const uses = new Set((draft.uses ?? []).filter((u) => corePub?.types.some((t) => t.name === u)));
+      if (corePub && uses.size) {
+        shared.links = corePub.links.filter((l) => uses.has(l.from) && uses.has(l.to)).length;
+        shared.metrics = coreMetricsInScope(draft, corePub).size;
+        shared.objects = await repo(OntoObjects).count({ where: { workspaceId: ctx.workspaceId, ontologyId: row.id, type: In([...uses]), deletedAt: IsNull() } });
+      }
     }
   }
   const { description: _d, ...rest } = data;
@@ -220,11 +248,11 @@ export async function presentOntology(ctx: Context, a: LoadedAsset): Promise<Ont
     canPublish: canPublishOf(data.layer, a.permission),
     counts: {
       types: draft.types.length,
-      links: draft.links.length,
+      links: draft.links.length + shared.links,
       constraints: draft.constraints.length,
-      metrics: draft.metrics.filter((m) => !isMetricReuse(m)).length,
+      metrics: draft.metrics.filter((m) => !isMetricReuse(m)).length + shared.metrics,
       actions: draft.actions.length,
-      objects,
+      objects: objects + shared.objects,
     },
     boundAgents: (await boundAgents(ctx, [a.id])).map(({ id, name }) => ({ id, name })),
     core,
@@ -391,11 +419,11 @@ async function changeSettings(ctx: Context, a: LoadedAsset, next: OntologySettin
   const s = (r as { ok: true; value: OntologySettings }).value;
   if (!validTimezone(s.timezone)) fail(400, "时区「{tz}」不认识", { tz: s.timezone });
   if (!/^[A-Z]{3}$/.test(s.currency)) fail(400, "币种要是三位大写字母代码（例如 CNY）");
-  // 场景用共享核心的时区、币种（页面上也这么写）：场景自己改不了，要改就改共享核心的设置（真实模型走查 10 严重 7）
+  // 场景用公共本体的时区、币种（页面上也这么写）：场景自己改不了，要改就改公共本体的设置（真实模型走查 10 严重 7）
   if (ontologyData(a).layer === "scenario") {
     const core = await coreSettings(ctx);
     if (core && (s.timezone !== core.timezone || s.currency !== core.currency))
-      fail(400, "场景用共享核心的时区、币种（{tz} · {currency}）：要改就改共享核心的设置", { tz: core.timezone, currency: core.currency }, { code: "scenario_settings_follow_core" });
+      fail(400, "场景用公共本体的时区、币种（{tz} · {currency}）：要改就改公共本体的设置", { tz: core.timezone, currency: core.currency }, { code: "scenario_settings_follow_core" });
   }
   const before = ontologyData(a).settings?.piiAccess ?? [];
   const after = s.piiAccess ?? [];
@@ -406,7 +434,7 @@ async function changeSettings(ctx: Context, a: LoadedAsset, next: OntologySettin
   return s;
 }
 
-/** 共享核心的设置（没有核心时 null）。场景的时区、币种跟它 */
+/** 公共本体的设置（没有公共本体时 null）。场景的时区、币种跟它 */
 export async function coreSettings(ctx: Pick<Context, "workspaceId">): Promise<OntologySettings | null> {
   const d = await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true, settings: true } });
   if (!d) return null;
@@ -417,7 +445,7 @@ export async function coreSettings(ctx: Pick<Context, "workspaceId">): Promise<O
   }
 }
 
-/** 共享核心改了时区、币种：各场景跟着改（场景用核心的设置） */
+/** 公共本体改了时区、币种：各场景跟着改（场景用公共本体的设置） */
 async function syncScenarioSettings(ctx: Context, core: OntologySettings): Promise<void> {
   const rows = await repo(AssetOntologies).find({ where: { workspaceId: ctx.workspaceId, coreMarker: IsNull() }, select: { id: true, settings: true } });
   for (const r of rows) {
@@ -440,7 +468,7 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
   let a = await getAsset(ctx, id, { kinds: ["ontology"] });
   const layer = ontologyData(a).layer;
   const scenario = layer === "scenario";
-  if (p.ownerId !== undefined && !scenario) fail(400, "共享核心归工作空间所有者，不能转移");
+  if (p.ownerId !== undefined && !scenario) fail(400, "公共本体归工作空间所有者，不能转移");
   if (p.name !== undefined || p.description !== undefined) {
     const name = p.name?.trim();
     if (p.name !== undefined && !name) fail(400, "名称不能为空");
@@ -467,28 +495,39 @@ export async function patchOntology(ctx: Context, ref: string, p: OntologyPatch)
 
 export type ScenarioInput = { name: string; slug: string; description?: string; uses?: string[] };
 
-/** 新建场景：标识工作空间内唯一（唯一索引兜底）；uses 只能引用核心已发布的类型 */
-export async function createScenario(ctx: Context, input: ScenarioInput, locale: Locale = "zh"): Promise<LoadedAsset> {
-  if (ctx.role === "viewer" || ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
-  const name = input.name.trim();
-  if (!name) fail(400, "名称不能为空");
+/** 新建场景：标识工作空间内唯一（唯一索引兜底）；uses 只能引用公共本体已发布的类型 */
+/**
+ * 新建场景之前的检查（名字、标识合法、标识没被用过、不和公共本体的类型同名、uses 引用的类型已发布）：不对就 400 / 409。
+ * create_scenario 在出确认卡之前就跑它（走查 11 一般 2：标识冲突在用户同意后才报错），新建时再跑一遍。不会顺手建公共本体。
+ */
+export async function checkScenarioInput(ctx: Context, input: ScenarioInput): Promise<void> {
+  if (!input.name?.trim()) fail(400, "名称不能为空");
   if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
-  // 场景数按套餐（计费 B4）：到了上限 402 plan_required；回收站里的不算，已有的照常使用
+  // 场景数按套餐（计费 B4）：到了上限 402 plan_required；回收站里的不算，已有的照常使用。出确认卡之前也检查
   await requireEntitlement(ctx, "ontologyScenarios", () => liveScenarios(ctx.workspaceId));
-  const uses = [...new Set(input.uses ?? [])];
-  const core = await ensureCore(ctx, locale);
-  const coreDraft = core ? (await repo(AssetOntologies).findOne({ where: { workspaceId: ctx.workspaceId, coreMarker: 1 }, select: { id: true, draft: true, settings: true } })) : null;
-  const published = core ? await publishedOf(core.id) : null;
-  // 场景标识和核心类型同名时「store_event.store_event」解析不了（走查 10 严重 4）：不许重名
+  if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+  const row = await coreRow(ctx);
+  const coreDraft = row?.locatorId && !row.deletedAt ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, draft: true, settings: true } }) : null;
+  const published = row && !row.deletedAt ? await publishedOf(row.id) : null;
+  // 场景标识和公共类型同名时「store_event.store_event」解析不了（走查 10 严重 4）：不许重名
   const clash = [...(published?.types ?? []), ...(coreDraft ? parseStoredDef(coreDraft.draft, coreDraft.settings).types : [])].find((t) => t.name === input.slug);
-  if (clash) fail(400, "场景标识「{slug}」和共享核心的类型「{title}」同名，场景里的名字会解析不了：换一个标识（例如 {slug}_ops）", { slug: input.slug, title: clash.title || clash.name });
+  if (clash) fail(400, "场景标识「{slug}」和公共本体的类型「{title}」同名，场景里的名字会解析不了：换一个标识（例如 {slug}_ops）", { slug: input.slug, title: clash.title || clash.name });
+  const uses = [...new Set(input.uses ?? [])];
   if (uses.length) {
     const known = new Set((published?.types ?? []).map((t) => t.name));
     const missing = uses.filter((u) => !known.has(u));
-    if (missing.length) fail(400, "共享核心里还没有已发布的类型：{names}", { names: missing.join("、") });
+    if (missing.length) fail(400, "公共本体里还没有已发布的类型：{names}", { names: missing.join("、") });
   }
+}
+
+export async function createScenario(ctx: Context, input: ScenarioInput, locale: Locale = "zh"): Promise<LoadedAsset> {
+  if (ctx.role === "viewer" || ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
+  const name = input.name.trim();
+  const uses = [...new Set(input.uses ?? [])];
+  await ensureCore(ctx, locale);
+  await checkScenarioInput(ctx, input);
   const draft: OntologyDef = { ...emptyDef(), uses };
-  // 场景用共享核心的时区、币种（不是默认的 UTC / USD；走查 10 严重 7）
+  // 场景用公共本体的时区、币种（不是默认的 UTC / USD；走查 10 严重 7）
   const cs = await coreSettings(ctx);
   let created: LoadedAsset;
   try {
@@ -515,7 +554,7 @@ export async function publishedOf(ontologyId: string): Promise<OntologyDef | nul
   return d?.published ? parseStoredDef(d.published, d.settings) : null;
 }
 
-/** 删除（进回收站，30 天）：要能管理；核心要先删掉全部场景（onTrash 钩子检查） */
+/** 删除（进回收站，30 天）：要能管理；公共本体要先删掉全部场景（onTrash 钩子检查） */
 export async function deleteOntology(ctx: Context, ref: string): Promise<void> {
   const id = await resolveOntologyId(ctx, ref);
   const a = await getAsset(ctx, id, { need: "manage", kinds: ["ontology"] });
@@ -540,18 +579,18 @@ async function liveScenarios(workspaceId: string): Promise<number> {
   return repo(Assets).count({ where: { workspaceId, kind: "ontology", locatorId: In(ds.map((d) => d.id)), deletedAt: IsNull() } });
 }
 
-/** 进回收站：核心要求先没有场景；实例、关系立即进入删除（软删，保留期任务 30 天后彻底删除），扩展值直接删除 */
+/** 进回收站：公共本体要求先没有场景；对象、关系立即进入删除（软删，保留期任务 30 天后彻底删除），扩展值直接删除 */
 export async function onTrashOntology(ctx: Context, a: AssetMeta): Promise<void> {
-  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除共享核心");
+  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除公共本体");
   const t = now();
   await repo(OntoObjects).update({ workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() }, { deletedAt: t, deletedReason: "ontology_deleted" });
   await repo(OntoLinks).update({ workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() }, { deletedAt: t });
   await repo(OntoExtensions).delete({ workspaceId: ctx.workspaceId, ontologyId: a.id });
 }
 
-/** 彻底删除：发布版本、实例、关系、扩展值、违反记录、实例版本 */
+/** 彻底删除：发布版本、对象、关系、扩展值、违反记录、对象版本 */
 export async function onPurgeOntology(ctx: Context, a: AssetMeta): Promise<void> {
-  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除共享核心");
+  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除公共本体");
   await transaction(async () => {
     const ws = ctx.workspaceId;
     const objects = await repo(OntoObjects).find({ where: { workspaceId: ws, ontologyId: a.id }, select: { id: true } });

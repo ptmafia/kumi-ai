@@ -45,7 +45,7 @@ const order = (i: number, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-test("运行时：绑定核心 → 全部类型与指标；只绑场景 → 场景 uses 的核心类型、reuse 的核心指标；设置来自核心", async () => {
+test("运行时：绑定公共本体 → 全部类型与指标；只绑场景 → 场景 uses 的公共类型、reuse 的公共指标；设置来自公共本体", async () => {
   assert.equal(rtCore.core?.id, coreId);
   assert.equal(rtCore.coreBound, true);
   assert.ok(rtCore.types.has("session_daily") && rtCore.types.has("shop"));
@@ -58,12 +58,12 @@ test("运行时：绑定核心 → 全部类型与指标；只绑场景 → 场�
   assert.equal(rtPromo.coreBound, false);
   assert.deepEqual([...rtPromo.types.keys()].sort(), ["ad_spend_daily", "campaign", "marketing_initiative", "order"]);
   assert.deepEqual([...rtPromo.links.keys()].sort(), ["initiative_campaigns", "spend_campaign"], "两端都在范围里的关系才留");
-  // 只绑场景：复用的核心指标，加上度量落在场景引用的核心类型上的核心指标（走查 10 阻断 2，shared/ontology/scope.ts）
+  // 只绑场景：复用的公共指标，加上度量落在场景引用的公共类型上的公共指标（走查 10 阻断 2，shared/ontology/scope.ts）
   assert.deepEqual([...rtPromo.metrics.keys()].sort(), ["net_sales", "orders", "platform_conversion_value", "platform_roas", "roas", "spend"]);
   assert.deepEqual(rtPromo.metrics.get("spend")!.reusedBy, ["promo"], "显式复用的仍记着是哪个场景复用的");
   assert.deepEqual(rtPromo.metrics.get("platform_roas")!.reusedBy, ["promo"]);
   assert.equal(rtPromo.scenarios[0].title, "大促复盘");
-  assert.equal(rtPromo.settings.timezone, "Asia/Shanghai", "只绑场景时设置仍取核心的");
+  assert.equal(rtPromo.settings.timezone, "Asia/Shanghai", "只绑场景时设置仍取公共本体的");
 
   // 看不到 / 不存在的跳过
   const rtNone = await loadRuntime(ctx, { ids: ["ontology_nope"] });
@@ -205,7 +205,7 @@ test("一个来源失败其余照常：Meta 401 → 引导重新连接；Google 
   assert.deepEqual(r2.platforms, ["Meta"]);
 });
 
-test("超过 256 KB 的响应：这个来源报「单次返回超过 256 KB」，引导缩小范围或改映射包", async () => {
+test("超过 256 KB 的响应：这个来源报「单次返回超过 256 KB」，引导缩小范围或改数据包", async () => {
   fake.reset();
   fake.big.meta = true;
   const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE });
@@ -244,7 +244,7 @@ test("没给日期范围：调用要日期时按最近 30 天查并提醒；按�
   assert.equal(fake.callsOf("shopify")[0].body.variables.query, "name:#1003");
 });
 
-test("缺集成 → 引导到「集成构建」；没连接 → 引导去连接；缺设置 → 引导去填；人工维护的类型不按实时查", async () => {
+test("缺集成 → 引导到「集成构建」；没连接 → 引导去连接；缺设置 → 引导去填；团队维护的类型不按实时查", async () => {
   const ws2 = "ws_onto_live2";
   const { ctx: c2 } = await seedWorkspace({ workspaceId: ws2, userId: "u_live2", name: "Live2" });
   // 只有 Meta 与没填凭据的 Shopify
@@ -287,7 +287,7 @@ test("缺集成 → 引导到「集成构建」；没连接 → 引导去连接�
   await assert.rejects(fetchLive(c2, rt2, "marketing_initiative", {}), (e: any) => e.status === 400 && e.code === "not_live");
 });
 
-test("同一个来源类型的人工关系可以指向 live 对象：_oid 与 stored 同一算法（META_PROMO / GOOGLE_PROMO 夹具）", async () => {
+test("同一个来源类型的手动关联可以指向 live 对象：_oid 与 stored 同一算法（META_PROMO / GOOGLE_PROMO 夹具）", async () => {
   fake.reset();
   const r = await fetchLive(ctx, rtCore, "campaign", {});
   assert.equal(r.rows.length, META_PROMO.length + 1 + GOOGLE_PROMO.length);

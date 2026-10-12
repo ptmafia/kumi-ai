@@ -287,7 +287,7 @@ export type ToolContext = {
   ontologyEval?: { id: string; draft: boolean };
   /**
    * 这次运行的用户输入（P1 E3，server/engine/wiring.ts 在运行开始时写入：去掉 @ 点名块，截到 2,000 字）。
-   * 只给本体工具匹配说明 / 约束的触发词、记使用缺口时用（计划 §0.2 第 7 条），别的用途一律不读。
+   * 只给本体工具匹配说明 / 验证规则的触发词、记改进建议时用（计划 §0.2 第 7 条），别的用途一律不读。
    */
   userText?: string;
   /**
@@ -1667,13 +1667,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 本体动作编译失败，这次运行不带动作工具：` + (e instanceof Error ? e.message : String(e)));
   }
-  // 上传文件导入（绑定了本体、或开了本体构建的 Agent；运行者能编辑的人工维护类型）：预览免确认，导入要确认（server/ontology/import-tools.ts）
+  // 上传文件导入（绑定了本体、或开了本体构建的 Agent；运行者能编辑的团队维护类型）：预览免确认，导入要确认（server/ontology/import-tools.ts）
   try {
     tools.push(...(await compileOntologyImportTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 本体导入工具编译失败，这次运行不带导入工具：` + (e instanceof Error ? e.message : String(e)));
   }
-  // 本体构建（Agent 开了 ontologyCreator，计划 M2-4，server/ontology/builder-tools.ts）：盘点来源、取样画像、套映射包、读周报与对列、
+  // 本体构建（Agent 开了 ontologyCreator，计划 M2-4，server/ontology/builder-tools.ts）：盘点来源、取样画像、套数据包、读周报与对列、
   // 覆盖率、试算、对账、构建进度，以及 M2-6 的 run_ontology_checks / save_benchmark_questions。全部免确认、只读（只写草稿的构建元数据）
   try {
     tools.push(...(await compileOntologyBuilderTools(tc, { check, markReadOnly, markIdempotent, textResult })));

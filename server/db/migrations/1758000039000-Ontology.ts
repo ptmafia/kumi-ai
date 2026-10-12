@@ -3,14 +3,14 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
 /**
  * 本体（docs/superpowers/specs/2026-10-10-ontology-design.md §1.7.1；计划 docs/superpowers/plans/2026-10-10-ontology-p0.md §A.8）：13 张表。
  *   asset_ontologies      本体资产明细（id = locator）：layer、slug、草稿 / 已发布定义（大文本）、v、哈希、设置；
- *                         唯一 (workspaceId, slug)、(workspaceId, coreMarker)——核心行 coreMarker = 1、场景为 NULL，每个工作空间只有一个核心。
+ *                         唯一 (workspaceId, slug)、(workspaceId, coreMarker)——公共本体行 coreMarker = 1、场景为 NULL，每个工作空间只有一个公共本体。
  *   onto_versions         每次发布 / 自动应用 / 回滚的不可变快照；唯一 (workspaceId, ontologyId, v)。
- *   onto_objects          实例：id 是确定性 _oid；key 与文本槽 t1..t6、唯一槽 u1 / u2 二进制排序；数值槽 n1..n4、时间槽 d1 / d2（毫秒）；
+ *   onto_objects          对象：id 是确定性 _oid；key 与文本槽 t1..t6、唯一槽 u1 / u2 二进制排序；数值槽 n1..n4、时间槽 d1 / d2（毫秒）；
  *                         唯一 (ws, type, key)、(ws, type, u1)、(ws, type, u2)；每个槽位一个 (ws, type, 槽位) 索引。
- *   onto_links            关系实例；唯一 (ws, link, fromId, toId)，反查 (ws, link, toId)。
- *   onto_extensions       场景对核心对象的扩展值；唯一 (ws, ontologyId, objectId)。
- *   onto_object_versions  实例的变更历史（自增主键）。
- *   onto_violations       约束违反（constraint 是保留字，列名 constraintName）。
+ *   onto_links            关系对象；唯一 (ws, link, fromId, toId)，反查 (ws, link, toId)。
+ *   onto_extensions       场景对公共本体对象的扩展值；唯一 (ws, ontologyId, objectId)。
+ *   onto_object_versions  对象的变更历史（自增主键）。
+ *   onto_violations       验证规则违反（constraint 是保留字，列名 constraintName）。
  *   onto_identities / onto_sync_states / onto_sync_runs / onto_quarantine / onto_consents / onto_suppressions：P1 用，P0 只建表。
  * 每个索引都以 workspaceId 开头。三方言写法同 1758000030000-Reviews / 1758000036000-AppTables：建表前查存在，索引重复（mysql 1061）忽略，可重复执行。
  * mysql 最长的索引 (workspaceId 64 + type 80 + key 255) × 4 字节 ≈ 1.6 KB，在 3,072 字节上限内。
@@ -87,7 +87,7 @@ export class Ontology1758000039000 implements MigrationInterface {
     ]);
     await index("uq_onto_versions_v", "onto_versions", ["workspaceId", "ontologyId", "v"], true);
 
-    // ---- 实例 ----
+    // ---- 对象 ----
     const TS = ["t1", "t2", "t3", "t4", "t5", "t6"];
     const NS = ["n1", "n2", "n3", "n4"];
     const DS = ["d1", "d2"];

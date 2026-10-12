@@ -1,5 +1,5 @@
 /**
- * 本体的「人话」（计划 §F.1，M1-13）：关系句、指标公式句、约束句（常见形态 + 回退）、类型句与数据分组、业务摘要、可以问的问题。
+ * 本体的「人话」（计划 §F.1，M1-13）：关系句、指标公式句、验证规则句（常见形态 + 回退）、类型句与数据分组、业务摘要、可以问的问题。
  * 全部确定：同一份定义得到同一句话。node 里 t() 返回中文源文案。
  */
 import test from "node:test";
@@ -92,7 +92,7 @@ test("指标的数据来源与分组：来自哪些平台、可以按什么分�
   assert.equal(say(metricGroupBy({ ...metric("orders"), dimensions: [] }, dtc, null)), "不能分组，只看合计");
 });
 
-test("约束句：常见形态翻成规则，并写明违反会怎样", () => {
+test("验证规则句：常见形态翻成规则，并写明违反会怎样", () => {
   const c = (x: ConstraintDef) => constraintText(x, dtc, null);
   const max = c(dtc.constraints.find((x) => x.name === "max_campaigns")!);
   assert.equal(max.sentence, "一个营销活动最多包含 50 个广告活动");
@@ -113,7 +113,7 @@ test("约束句：常见形态翻成规则，并写明违反会怎样", () => {
   assert.equal(c(C("0 <= budget")).sentence, "营销活动的预算不能小于 0");
 });
 
-test("约束句：认不出来的形态回退到说明，再回退到提示语", () => {
+test("验证规则句：认不出来的形态回退到说明，再回退到提示语", () => {
   const c = (x: ConstraintDef) => constraintText(x, dtc, null);
   const odd = c(C("daysBetween(start_date, end_date) <= 30", "error", { description: "大促不能超过 30 天" }));
   assert.equal(odd.sentence, "大促不能超过 30 天");
@@ -127,7 +127,7 @@ test("违反时的说明：提示语和规则一样只写后果，不一样时�
   assert.equal(say(constraintConsequence({ severity: "warn", message: "预算太高了" }, "营销活动的预算不能超过 100,000")), "违反时：会提醒，但允许保存，提示「预算太高了」");
 });
 
-test("类型句与数据分组：说明优先；来源类型写来自哪些平台；人工维护写团队维护", () => {
+test("类型句与数据分组：说明优先；来源类型写来自哪些平台；团队维护写团队维护", () => {
   assert.equal(say(typeSentence(type("ad_spend_daily"))), "每日广告花费来自 Meta、Google Ads，每次实时查询");
   assert.equal(say(typeSentence(type("marketing_initiative"))), "营销活动由团队在 Kumi 里维护");
   assert.equal(say(typeSentence({ ...type("order"), description: "Shopify 里的每一笔订单" })), "Shopify 里的每一笔订单");
@@ -162,7 +162,7 @@ test("可以问的问题：基准问题优先；没有就按指标与维度生�
   assert.deepEqual(sampleQuestions(dtc, { benchmarks: ["双 11 各渠道 ROAS", " ", "a", "b", "c", "d", "e"] }), ["双 11 各渠道 ROAS", "a", "b", "c", "d"]);
   const q = sampleQuestions(dtc);
   assert.deepEqual(q, ["最近 7 天各平台的 ROAS（平台口径）是多少？", "各营销活动的花费分别是多少？", "上个月的新客复购率是多少？", "最近 4 周每周的订单数怎么变化？"]);
-  assert.ok(!q.some((x) => /^ROAS是|的ROAS是/.test(x)), "暂不可算的 ROAS（我方口径）不出现");
+  assert.ok(!q.some((x) => /^ROAS是|的ROAS是/.test(x)), "暂不可算的 ROAS（自有口径）不出现");
   // 只有一个指标：一个问题
   assert.deepEqual(sampleQuestions({ ...dtc, metrics: [metric("orders")] }), ["最近 4 周每周的订单数怎么变化？"]);
 });
@@ -195,7 +195,7 @@ test("补说明：列出缺业务说明的条目（带自动生成的参考句�
 
 // ── 分群的一句话（P1 N1）：shared/ontology/readable.ts，三语 ──
 
-test("分群写成一句话：指标、连续天数、关系、负责人、属性；认不出时回退到说明", async () => {
+test("分群写成一句话：指标、连续天数、关系、负责人、属性、沿关系汇总；认不出时写出条件", async () => {
   const { segmentSentence } = await import("../shared/ontology/readable.ts");
   const cat = { def: dtc, core: null };
   const S = (where: string, extra: Record<string, unknown> = {}) => ({ name: "s", title: "分群", on: "campaign", where, ...extra });
@@ -205,8 +205,11 @@ test("分群写成一句话：指标、连续天数、关系、负责人、属�
   assert.equal(segmentSentence({ ...S("budget > 0 && metric('spend', 'this_month') >= 0.8 * budget"), on: "marketing_initiative" }, cat), "预算大于 0，并且本月花费不低于预算的 80%的营销活动");
   assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat), "还没归到任何营销活动的广告活动");
   assert.equal(segmentSentence(S("owner == me()"), cat), "由我负责的广告活动");
-  assert.equal(segmentSentence(S("len(name) > 3", { description: "名字长的活动" }), cat), "名字长的活动");
-  assert.equal(segmentSentence(S("len(name) > 3"), cat), "按条件圈出的广告活动");
+  // 走查 11 严重 4：一律从实际条件生成，认不出时写出条件本身，不拿说明（可能写着「上个月」）代替
+  assert.equal(segmentSentence(S("len(name) > 3", { description: "上个月名字长的活动" }), cat), "按条件「len(name) > 3」圈出的广告活动");
+  assert.equal(segmentSentence(S(""), cat), "按条件圈出的广告活动");
+  // 沿关系汇总：写明「累计」（不限时间）
+  assert.equal(segmentSentence({ ...S("count(link.initiative_campaigns) > 3", { description: "上个月投放多的" }), on: "marketing_initiative" }, cat), "累计广告活动数量高于 3 的营销活动");
   // 英文、日文
   assert.equal(segmentSentence(hp, cat, "en"), "广告活动 where ROAS（平台口径） over last 7 days is above 3, and 花费 over last 7 days is above 10,000");
   assert.equal(segmentSentence(S("!exists(link.initiative_campaigns)"), cat, "en"), "广告活动 where not yet in any 营销活动");
@@ -255,7 +258,7 @@ test("自动规则的一句话：四种条件 × 三种响应 × 检查时间（
   assert.equal(ruleSentence({ when: { segment: "roas_slump", on: "enter" }, check: "daily@08:30", then: [{ notify: ["creator"] }] }, cat, "zh"), "每天 08:30 检查：当广告活动进入「ROAS 连续走低」时，通知我。");
   assert.equal(ruleSentence({ when: { segment: "roas_slump", on: "leave" }, then: [{ notify: ["creator"] }] }, cat, "zh", { creator: "Yuki" }), "每天 09:00 检查：当广告活动离开「ROAS 连续走低」时，通知 Yuki。");
   assert.equal(ruleSentence({ when: { metric: { name: "spend", period: "today", op: ">=", value: 8000 } }, check: "hourly", then: [{ notify: ["creator"] }] }, cat, "zh"), "每小时检查：当今天花费不低于 8,000 时，通知我。");
-  assert.equal(ruleSentence({ when: { gap: { min: 1 } }, then: [{ notify: ["ontology_owner"] }] }, cat, "zh"), "每天 09:00 检查：当本体出现新的待处理时，通知本体负责人。");
+  assert.equal(ruleSentence({ when: { gap: { min: 1 } }, then: [{ notify: ["ontology_owner"] }] }, cat, "zh"), "每天 09:00 检查：当本体出现新的改进建议时，通知本体所有者。");
   assert.equal(
     ruleSentence({ when: where, then: [{ notify: ["owner"] }, { action: "pause_campaign", mode: "prepare" }, { action: "pause_campaign", mode: "auto" }] }, cat, "zh"),
     "每天 09:00 检查：当出现 ROAS（平台口径）连续 3 天低于 1.5 的广告活动时，通知负责人，准备好「暂停广告活动」等你确认，并自动执行「暂停广告活动」（每次最多 5 个，每天最多 10 次）。",

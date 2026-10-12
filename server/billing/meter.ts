@@ -218,7 +218,7 @@ export async function meterSandboxMinutes(m: { workspaceId: string; userId: stri
 /**
  * 会话类型 → 用量来源：conversation / debug → conversation，app → app，api → api，eval → eval；构建助手 → builder；
  * automation（本体 P1 自动规则请 Agent 分析，计费 B12）→ rule（会话以规则创建者身份运行，记在创建者名下）。
- * 改前改后对比跑的评估会话由 runMeterFor 按评估任务改成 compare。
+ * 变更前后对比跑的评估会话由 runMeterFor 按评估任务改成 compare。
  */
 export function sourceOfRun(kind: string | null | undefined, agentId: string, builderIds: string[]): UsageSource {
   if (kind === "automation") return "rule";
@@ -248,7 +248,7 @@ export async function runMeterFor(ctx: Context, agent: Resource<AgentConfig>, se
   const ws = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
   let source = sourceOfRun(session?.kind, agent.id, builderAgentIdsOf(ws?.settings));
   let sourceRef = source === "app" ? (session?.appRef ?? null) : source === "api" ? (ctx.apiKeyId ?? null) : null;
-  // 评估会话：记评估任务 id；改前改后对比发起的评估任务（config.meterSource = compare）记成 compare（计费 B12）
+  // 评估会话：记评估任务 id；变更前后对比发起的评估任务（config.meterSource = compare）记成 compare（计费 B12）
   if (session?.kind === "eval") {
     const evalRunId = (await repo(EvalResults).findOne({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true, evalRunId: true } }))?.evalRunId ?? null;
     if (evalRunId) {
@@ -260,7 +260,7 @@ export async function runMeterFor(ctx: Context, agent: Resource<AgentConfig>, se
   return { workspaceId: ctx.workspaceId, userId, source, sourceRef, agentId: agent.id, providerId: provider.id, model, managed };
 }
 
-/** 评估任务 config 里的 meterSource（改前改后对比发起的 = compare）；别的都是普通评估 */
+/** 评估任务 config 里的 meterSource（变更前后对比发起的 = compare）；别的都是普通评估 */
 export function meterSourceOfEvalRun(config: string | null | undefined): "compare" | null {
   try {
     return (JSON.parse(config || "{}") as { meterSource?: unknown }).meterSource === "compare" ? "compare" : null;

@@ -191,7 +191,7 @@ try {
   await page.waitForURL(/#\//, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(800);
 
-  await step("00 准备：发布核心、两个营销活动、给「投放分析」绑定本体", async () => {
+  await step("00 准备：发布公共本体、两个营销活动、给「投放分析」绑定本体", async () => {
     const cur = await api("GET", "/ontology/core");
     const r = await api("PUT", "/ontology/core/draft", { definition: core, expectedDraftHash: cur.body.data.draftHash });
     if (r.status >= 300) throw new Error("保存草稿失败 " + JSON.stringify(r.body));
@@ -199,7 +199,7 @@ try {
     if (p.status >= 300) throw new Error("发布失败 " + JSON.stringify(p.body));
     for (const v of [{ code: "d11", name: "双 11 大促", budget: 5000 }, { code: "d12", name: "双 12 年终", budget: 3000 }]) {
       const o = await api("POST", "/ontology/objects/initiative", { value: v });
-      if (o.status >= 300) throw new Error("建实例失败 " + JSON.stringify(o.body));
+      if (o.status >= 300) throw new Error("建对象失败 " + JSON.stringify(o.body));
     }
     const coreId = (await api("GET", "/ontology/core")).body.id;
     const a = (await api("GET", `/resources/${analystId}`)).body;
@@ -251,7 +251,7 @@ try {
 
     await step("03 到点检查 → 铃铛里的通知与按钮", async () => {
       const o = await api("POST", "/ontology/objects/initiative", { value: { code: `n_${lang}`, name: { zh: "新品首发", en: "New launch", ja: "新商品ローンチ" }[lang], budget: 5000 } });
-      if (o.status >= 300) throw new Error("建实例失败 " + JSON.stringify(o.body));
+      if (o.status >= 300) throw new Error("建对象失败 " + JSON.stringify(o.body));
       const due = await runScript("scripts/ontology-rules-walk-due.ts", { WALK_WORKSPACE: workspaceId, WALK_RULE: ruleId });
       if (due.status !== 0) throw new Error("让规则到点失败：" + due.o.slice(-1000));
       for (let i = 0; i < 90 && !notice?.data?.sessionId; i++) {

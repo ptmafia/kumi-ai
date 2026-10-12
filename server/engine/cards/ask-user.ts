@@ -18,7 +18,7 @@ import { coerceFormValues, fillMissingTypes, fixFormSchema, FORM_EXAMPLE, normal
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
 import { DECISION_FALLBACK, decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, keepFieldOrder, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
 import { buildStepOf } from "../../ontology/build/session-step.ts";
-import { decisionNumberRefusal } from "../../ontology/build/session-build.ts";
+import { decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -67,7 +67,7 @@ const DESCRIPTION = [
   "string + enum 或 oneOf（单选；x-kumi-widget: choice 按钮组）；number / integer（minimum / maximum / multipleOf；x-kumi-unit: currency:CNY|percent|文字；x-kumi-widget: slider 要有 minimum / maximum）；",
   "boolean（开关）；array + items.enum / items.oneOf（多选，minItems / maxItems；多选不用 x-kumi-widget）。不支持嵌套 object、$ref、anyOf。",
   "选项两种写法：enum: [\"Meta\", \"Google Ads\"]（值就是显示名）；或 oneOf: [{ \"const\": \"值\", \"title\": \"显示名\", \"description\": \"一行说明（可选）\" }]——每个选项只能有 const / title / description / x-kumi-recommended，值写在 const（文字），不要写 value、label。",
-  "推荐项：只在推荐的那个选项上写 \"x-kumi-recommended\": true（其余选项不写这个键），单选的推荐项同时写成字段的 default，多选的 default 就是推荐的那几项。",
+  "推荐项：只在推荐的那个选项上写 \"x-kumi-recommended\": true（其余选项不写这个键），单选的推荐项同时写成字段的 default，多选的 default 就是推荐的那几项。问用户手里有什么、做过什么（上传了哪几份）是事实题，不写推荐项、不设 default。",
   "完整示例：{ \"type\": \"object\", \"properties\": { \"goal\": { \"type\": \"string\", \"title\": \"这次活动更看重什么？\", \"oneOf\": [{ \"const\": \"acquire\", \"title\": \"拉新\", \"x-kumi-recommended\": true }, { \"const\": \"convert\", \"title\": \"转化\" }], \"default\": \"acquire\", \"x-kumi-widget\": \"choice\" }, \"channels\": { \"type\": \"array\", \"title\": \"投放渠道\", \"items\": { \"enum\": [\"Meta\", \"Google Ads\", \"TikTok\"] } }, \"budget\": { \"type\": \"number\", \"title\": \"总预算\", \"minimum\": 0, \"x-kumi-unit\": \"currency:CNY\" } }, \"required\": [\"goal\", \"budget\"] }",
   "表单不合规时工具会返回哪个字段、第几个选项、哪个键要怎么改；照着改一次就能过，同一类问题再错会直接给出改好的 form。",
   "字段的 title 只写字段名，title 里不要写「可选」「选填」「(optional)」：没放进 required 的字段，界面会自己标出可选。",
@@ -238,12 +238,14 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
       const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
       const builder = cfg.ontologyCreator === true;
       const step = builder ? buildStepOf(tc.sessionId) : undefined;
+      // 这个对话在搭场景：不问时区、币种（场景跟公共本体；真实模型走查 11 一般 8）
+      const scenario = builder ? !!(await sessionScenario(tc.ctx, tc.sessionId).catch(() => null)) : false;
       // 同一题重交时按上一次的题序排（deepseek 重交时会把键按字母重排，见 keepFieldOrder）
-      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
+      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step, scenario }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
       const remember = () => {
         if (builder && isPlainObject(form) && isPlainObject((form as { properties?: unknown }).properties)) lastOrders.set(tc, Object.keys((form as { properties: object }).properties));
       };
-      const decisionExample = () => exampleDecisionForm(p.form, { step });
+      const decisionExample = () => exampleDecisionForm(p.form, { step, scenario });
       const norm = normalizeFormSchema(form);
       if (!norm.ok) {
         remember();
@@ -338,9 +340,11 @@ export async function askHuman(tc: ToolContext, aid: string, toolCallId: string,
         if (!run || !stillWaiting()) return;
         const { notify } = await import("../../assets/notifications");
         if (!stillWaiting()) return;
-        await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation" } });
+        await notify({ workspaceId: ctx.workspaceId, userId: ctx.userId, actorId: "", kind: "question_pending", assetId: run.sessionId, data: { name: q.title, assetKind: "conversation", ref: aid } });
       },
     });
+    // 等回答的提醒处理过了（回答、跳过、超时）：标已读（走查 11 G7）
+    await import("../../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "question_pending", ref: aid }));
     if (outcome.kind === "timeout" || outcome.kind === "cancelled") {
       // 超时不是拒绝：落 expired，模型按假设继续
       const changed = await repo(Actions).update({ id: aid, status: "awaiting_input" }, { status: "expired", updatedAt: now() });

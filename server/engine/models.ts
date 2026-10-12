@@ -28,6 +28,7 @@ import {
 } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { modelFor } from "../runtime";
 import { withMandatoryReasoningRetry } from "./model-retry";
+import { withSamplingGuard } from "./sampling";
 import { buildBuiltinProvider } from "./catalog";
 import { buildKumiProvider } from "../billing/kumi-provider";
 import { resources, resourceSecret, type Context } from "../store";
@@ -80,33 +81,26 @@ function buildProvider(ctx: Context, providerResource: Resource): Provider {
     // 能用同样的 options 重新走一遍这个带 safeFetch 的闭包，否则重试就绕过了受控
     // 网络出口。旧运行时在 server/runtime.ts 的 streamFor() 里接同一层，两条路径
     // 对强制推理端点的行为因此保持一致。
+    // 采样参数自愈层（server/engine/sampling.ts）再包在最外面：新一代模型不接受自定义温度，
+    // 能力表里的直接不带，其他模型回 400 后去掉重试一次——重试同样经过带 safeFetch 的闭包。
     api: isAnthropic
       ? {
           "anthropic-messages": {
-            stream: withMandatoryReasoningRetry((m, c, opts) =>
-              anthropicStream(m as any, c, {
-                ...opts,
-                fetch: safeFetch as any,
-              }),
+            stream: withSamplingGuard(
+              withMandatoryReasoningRetry((m, c, opts) => anthropicStream(m as any, c, { ...opts, fetch: safeFetch as any })),
             ),
-            streamSimple: withMandatoryReasoningRetry((m, c, opts) =>
-              anthropicStreamSimple(m as any, c, {
-                ...opts,
-                fetch: safeFetch as any,
-              }),
+            streamSimple: withSamplingGuard(
+              withMandatoryReasoningRetry((m, c, opts) => anthropicStreamSimple(m as any, c, { ...opts, fetch: safeFetch as any })),
             ),
           },
         }
       : {
           "openai-completions": {
-            stream: withMandatoryReasoningRetry((m, c, opts) =>
-              openaiStream(m as any, c, { ...opts, fetch: safeFetch as any }),
+            stream: withSamplingGuard(
+              withMandatoryReasoningRetry((m, c, opts) => openaiStream(m as any, c, { ...opts, fetch: safeFetch as any })),
             ),
-            streamSimple: withMandatoryReasoningRetry((m, c, opts) =>
-              openaiStreamSimple(m as any, c, {
-                ...opts,
-                fetch: safeFetch as any,
-              }),
+            streamSimple: withSamplingGuard(
+              withMandatoryReasoningRetry((m, c, opts) => openaiStreamSimple(m as any, c, { ...opts, fetch: safeFetch as any })),
             ),
           },
         },

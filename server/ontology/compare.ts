@@ -1,5 +1,5 @@
 /**
- * 改前改后对比（本体 P1 E2，设计 §12.2；计划 E2）：口径、分群或动作改动进草稿后，后台自动比较草稿与已发布版回答受影响基准题的差别。
+ * 变更前后对比（本体 P1 E2，设计 §12.2；计划 E2）：口径、分群或动作改动进草稿后，后台自动比较草稿与已发布版回答受影响基准题的差别。
  *
  * - scheduleCompare(ctx, ref, { now? })：草稿相对已发布有要比较的变更（shared/ontology/compare.ts compareChanges）时，
  *   在草稿 build.compare 记一条 waiting（startAt = 现在 + 60 秒，期间再改就重新计时），并把定时任务 ontology_compare（键 = 本体 id）挪到 startAt；
@@ -41,7 +41,7 @@ import {
 } from "../../shared/ontology/compare.ts";
 export type { CompareView };
 import type { BenchmarkCase } from "../../shared/ontology/answerability.ts";
-import type { ObservedAction } from "../../shared/eval-ui.ts";
+import { computedMetric, type UiObserved } from "../../shared/eval-ui.ts";
 import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { NameScope } from "../../shared/ontology/names.ts";
 import { ensureJob, registerJobKind, removeJob, schedulerNow } from "../engine/scheduler.ts";
@@ -133,7 +133,7 @@ export async function scheduleCompareQuietly(ctx: Context, ref: string): Promise
   try {
     await scheduleCompare(ctx, ref);
   } catch (e) {
-    log.warn("改前改后排期失败", { err: e });
+    log.warn("变更前后排期失败", { err: e });
   }
 }
 
@@ -157,7 +157,7 @@ function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: bo
   const score = (key: string) => scores.find((m) => m.key === key && !m.skipped && !m.error);
   const exp = c.expectedAction ? score("expected_action") : c.expectedMetrics?.length ? score("expected_metrics") : undefined;
   const mc = score("metric_consistency");
-  const ui = parse<{ actions?: ObservedAction[] } | null>(row.uiStats, null);
+  const ui = parse<UiObserved | null>(row.uiStats, null);
   const want = c.expectedAction ? c.expectedAction.action.slice(c.expectedAction.action.lastIndexOf(".") + 1) : null;
   const act = (ui?.actions ?? []).find((a) => !want || a.name.slice(a.name.lastIndexOf(".") + 1) === want) ?? ui?.actions?.[0];
   const data = parse<{ retrievalContext?: string[] }>(row.data, {});
@@ -165,6 +165,7 @@ function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: bo
     status: done ? "done" : "error",
     answerable,
     ...(exp && typeof exp.success === "boolean" ? { expected: exp.success ? "pass" : "fail" } : {}),
+    ...(exp && !c.expectedAction && c.expectedMetrics?.length ? { computed: c.expectedMetrics.some((m) => computedMetric(ui ?? undefined, m.metric)) } : {}),
     ...(mc && typeof mc.score === "number" ? { consistency: mc.score } : {}),
     ...(act ? { action: { name: act.name, ...(act.object ? { object: act.object } : {}), refused: act.refused } } : {}),
     answer: row.actualOutput ?? "",
@@ -208,7 +209,7 @@ async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ out
         const v = await pairwiseJudge(complete, { input: c.input, a: aIsDraft ? d : p, b: aIsDraft ? p : d });
         pairwise = v === "tie" ? "tie" : (v === "a") === aIsDraft ? "draft" : "published";
       } catch (e) {
-        log.warn("改前改后裁判出错", { err: e });
+        log.warn("变更前后裁判出错", { err: e });
       }
     }
     outcomes.push(judgeCase({ id: c.id, input: c.input, draft: d, published: p, pairwise }));
@@ -248,7 +249,7 @@ async function handle(sys: Context, id: string, now: number): Promise<void> {
     if (!user) return void (await fail(errorNote(ERR_ACTOR)));
     let runs: { draft: string; published: string };
     try {
-      // 用量记成「改前改后对比」（计费 B12），不混进用户自己发起的评估
+      // 用量记成「变更前后对比」（计费 B12），不混进用户自己发起的评估
       const draft = await runBenchmark(user, id, { draft: true, caseIds: rec.caseIds, meterSource: "compare" });
       const published = await runBenchmark(user, id, { draft: false, caseIds: rec.caseIds, meterSource: "compare" });
       runs = { draft: draft.evalRunId, published: published.evalRunId };

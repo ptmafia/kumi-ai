@@ -1,6 +1,6 @@
 // 本体动作的主管评审（设计 §3.3；计划 P1 N4）：动作定义的 review.when 为真时，不挂起正在运行的流程，改成「提交评审 → 通过后服务端执行」。
 // - 提交（submitActionReview）：用这次的计划生成可评审卡片 ontology_action（前后对比、集成预览、参数，只读）→ 解析评审人
-//   （成员 id / 邮箱 / 名字、role:owner = 工作空间所有者、role:core_maintainer = 能发布共享核心的人、role:scenario_owner = 动作所在本体的所有者；
+//   （成员 id / 邮箱 / 名字、role:owner = 工作空间所有者、role:core_maintainer = 能发布公共本体的人、role:scenario_owner = 动作所在本体的所有者；
 //   去掉发起人自己）→ startCardReview（via = server，会话里那一步就是这张卡片）→ 审计 ontology.action.review。
 //   解析后没有别的评审人：不提交，改为本人强制确认（确认卡写「没有别的评审人，改为请你确认」，见 reviewRoute）。
 // - 评审人只能通过或退回（不能弃权、不能改参数：参数是卡片里定下的）；第一位评审人给出结论评审就结束（server/engine/reviews.ts）。

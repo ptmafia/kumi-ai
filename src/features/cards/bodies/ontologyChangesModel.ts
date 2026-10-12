@@ -2,7 +2,7 @@
  * 本体变更清单卡片（ontology_changes，计划 M2-5）的纯函数：每条的标记（必须评审 / 会自动应用 / 需要所有者同意 / 评审结论）、
  * 依据一行、计数一行、取消勾选（参数 skip）。确认卡、结果卡、评审页、本体页「待处理」共用。
  */
-import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeRow, type ChangeSection, type MeasureText, type OntologyChangesData, type SegmentPreview } from "../../../../shared/ontology/changes";
+import { CHANGE_FIELD_LABEL, CHANGE_KIND_NOUN, CHANGE_SECTION_TITLE, type ChangeCounts, type ChangeDetail, type ChangeEvidence, type ChangeItem, type ChangeRow, type ChangeSection, type MeasureText, type OntologyChangesData, type OwnerPreview, type SegmentPreview } from "../../../../shared/ontology/changes";
 import type { Tone } from "@/components/StatusPill";
 import { formatNumber } from "../format";
 import { locale, t } from "@/lib/i18n";
@@ -88,16 +88,16 @@ const SETTING_LABEL: Record<string, string> = { timezone: CHANGE_FIELD_LABEL.tim
 export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name" | "detail">, title?: string): string {
   // 关系写成完整的句子（「关系 · 每个合作属于一个达人」），不只写「属于」
   const link = i.kind === "link" && i.detail?.link ? linkSentence({ ...i.detail.link, title: title ?? i.detail.link.title }) : null;
-  // 约束没写名字：显示「（未命名约束）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
-  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名约束）")) : (title ?? (i.title || i.name)));
+  // 验证规则没写名字：显示「（未命名验证规则）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
+  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名验证规则）")) : (title ?? (i.title || i.name)));
   return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, own].filter(Boolean).join(" · ");
 }
 
 export const sectionTitle = (s: ChangeSection) => t(CHANGE_SECTION_TITLE[s]);
 
-/** 评审项（分组）的标题：拆出去的核心变更写「共享核心 · 口径」 */
+/** 评审项（分组）的标题：拆出去的公共本体变更写「公共本体 · 口径」 */
 export function reviewItemTitle(id: string, title: string): string {
-  return id.startsWith("core:") ? t("共享核心 · {group}", { group: t(title) }) : t(title);
+  return id.startsWith("core:") ? t("公共本体 · {group}", { group: t(title) }) : t(title);
 }
 
 /** 取消 / 恢复勾选一条提交（参数 skip） */
@@ -125,13 +125,13 @@ export const skippedOf = (args: Record<string, unknown> | undefined): Set<number
 /** 前后对比的值：空写「（空）」 */
 export const rowValue = (v: string | null) => v ?? t("（空）");
 
-/** 前后对比的值：有业务话（维度标题、按日 / 按周、金额、我方口径……）用业务话，否则原值 */
+/** 前后对比的值：有业务话（维度标题、按日 / 按周、金额、自有口径……）用业务话，否则原值 */
 export function rowSide(r: Pick<ChangeRow, "before" | "after" | "words">, side: "before" | "after"): string {
   const w = r.words?.[side];
   return w?.length ? w.map((x) => t(x)).join(t("、")) : rowValue(r[side]);
 }
 
-/** 约束还没有名字（确认卡上提示改名） */
+/** 验证规则还没有名字（确认卡上提示改名） */
 export const untitledConstraint = (i: Pick<ChangeItem, "kind" | "title">, title?: string) => i.kind === "constraint" && !(title?.trim() || i.title);
 
 
@@ -167,6 +167,23 @@ export function segmentHitLine(p: Pick<SegmentPreview, "count" | "truncated" | "
   const more = p.count > (p.sample?.length ?? 0);
   if (p.truncated) return t("现在至少有 {n} 个（只看了花费最高的 500 个）：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
   return p.count === 1 ? t("现在有 1 个：{names}", { names }) : t("现在有 {n} 个：{names}", { n: p.count, names: more ? t("{names}……", { names }) : names });
+}
+
+/** 负责人改完以后会归给谁（真实模型走查 11 严重 8）：「改完以后：王丽 3 个、陈强 2 个；没有负责人的 1 个：徐汇店」；没算出来时为空 */
+export function ownerAssignLine(p: Pick<OwnerPreview, "assign" | "none" | "noneSample">): string {
+  if (!p.assign) return "";
+  const who = p.assign.map((a) => t("{name} {n} 个", { name: a.name, n: formatNumber(a.count) })).join(t("、"));
+  const sample = (p.noneSample ?? []).join(t("、"));
+  const none = p.none ? (sample ? t("没有负责人的 {n} 个：{names}", { n: formatNumber(p.none), names: p.none > (p.noneSample?.length ?? 0) ? t("{names}……", { names: sample }) : sample }) : t("没有负责人的 {n} 个", { n: formatNumber(p.none) })) : "";
+  if (!who) return none ? t("改完以后：{none}", { none }) : "";
+  return none ? t("改完以后：{who}；{none}", { who, none }) : t("改完以后：{who}", { who });
+}
+
+/** 按姓名对应成员时对不上的值：「这些对不上工作空间成员（没有这个人或重名）：张伟（2 个）、李娜」 */
+export function ownerUnmatchedLine(p: Pick<OwnerPreview, "unmatched">): string {
+  if (!p.unmatched?.length) return "";
+  const list = p.unmatched.map((u) => (u.count > 1 ? t("{value}（{n} 个）", { value: u.value, n: formatNumber(u.count) }) : u.value)).join(t("、"));
+  return t("这些对不上工作空间里的成员（没有这个人或重名），确认后先没有负责人，可以逐个手动指定：{list}", { list });
 }
 
 /** 改 / 删已有分群：「有 2 条自动规则、1 个应用在用它，改了会影响它们」；没人用时不写 */

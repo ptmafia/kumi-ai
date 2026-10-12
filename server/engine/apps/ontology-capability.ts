@@ -54,7 +54,7 @@ export async function ontologyBySlug(workspaceId: string, slug: string): Promise
   return a ? { id: a.id, name: a.name } : null;
 }
 
-/** 动作全名所在的本体标识：核心动作原样（core），场景动作「标识.动作」 */
+/** 动作全名所在的本体标识：公共本体动作原样（core），场景动作「标识.动作」 */
 const actionSlug = (name: string) => (name.includes(".") ? name.slice(0, name.indexOf(".")) : "core");
 
 /** 授权页的名字：本体标识 → 本体名，动作全名 → 动作标题（按已发布定义；查不到时不给，标签里用标识） */
@@ -206,9 +206,9 @@ async function mineFilter(ctx: Context, rt: OntologyRuntime, metric: string, gro
 
 // ---------------------------------------------------------------- 出处
 
-/** 对象查询的出处：「广告活动 · 实时 · 含 Meta」「营销活动 · 人工维护」；只查某个分群时加「分群：高潜活动 v1」 */
+/** 对象查询的出处：「广告活动 · 实时 · 含 Meta」「营销活动 · 团队维护」；只查某个分群时加「分群：高潜活动 v1」 */
 function querySource(r: { typeTitle: string; mode: string; sources?: string[]; segment?: { title: string; v: number } }, locale: Locale): string {
-  const mode = r.mode === "live" ? liveSourceLabel(r.sources ?? [], locale) : translate(locale, msg("人工维护"));
+  const mode = r.mode === "live" ? liveSourceLabel(r.sources ?? [], locale) : translate(locale, msg("团队维护"));
   const segment = r.segment ? [translate(locale, msg("分群：{title} v{v}"), { title: r.segment.title, v: r.segment.v })] : [];
   return [r.typeTitle, ...segment, mode].join(" · ");
 }
@@ -379,7 +379,7 @@ export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: Ontolo
     description:
       "读工作空间里已发布的本体（做应用用）：不带参数是概览（本体标识，类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的细节。" +
       "构建时在这里把要用的名字定好写进代码；应用运行时不要每次打开都调 kumi.ontology.describe()，直接取数，取数报 ontology_unavailable 时再用 describe() 拿原因做空状态。" +
-      "应用里用 kumi.ontology 取数（见 app-creator 的 references/ontology.md）：kumi-app.json 的 ontology.use 写本体标识（核心是 core），" +
+      "应用里用 kumi.ontology 取数（见 app-creator 的 references/ontology.md）：kumi-app.json 的 ontology.use 写本体标识（公共本体是 core），" +
       "数字一律用 kumi.ontology.metric 算、不要在前端自己加减乘除，显示数字的地方必须显示 kumi.ontology.sourceLabel(result)。",
     parameters: builderDescribeParams,
     executionMode: "sequential",
@@ -387,7 +387,7 @@ export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: Ontolo
       await kit.check(toolContext, context);
       const out = (await ontologyReadApi(toolContext.ctx, rt).describe(params)) as Record<string, unknown>;
       const overview = !params.type && !params.metric && !params.link && !params.action;
-      return kit.textResult(overview ? { ...out, appNote: `kumi-app.json 的 ontology.use 写本体标识：${slugs.join("、")}（核心是 core）；动作写进 ontology.actions，用到的分群写进 ontology.segments` } : out);
+      return kit.textResult(overview ? { ...out, appNote: `kumi-app.json 的 ontology.use 写本体标识：${slugs.join("、")}（公共本体是 core）；动作写进 ontology.actions，用到的分群写进 ontology.segments` } : out);
     },
   } as unknown as AgentHarnessTool<ToolContext>;
 }

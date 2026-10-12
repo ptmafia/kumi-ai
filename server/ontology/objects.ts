@@ -1,6 +1,6 @@
-// 本体实例（native）的读写（设计 §1.7.3；计划 M1-5）：
-// - 只有人工维护（origin: native）的类型能写；来源类型 400「这个类型来自 {source}，在来源系统里修改」。
-// - 写入在事务里：规范化（normalize.ts）→ 主键 → 唯一（先查给友好错误，并发由唯一索引兜底 → 409 unique_violation）→ 约束（constraints.ts）→ 写行。
+// 本体对象（native）的读写（设计 §1.7.3；计划 M1-5）：
+// - 只有团队维护（origin: native）的类型能写；来源类型 400「这个类型来自 {source}，在来源系统里修改」。
+// - 写入在事务里：规范化（normalize.ts）→ 主键 → 唯一（先查给友好错误，并发由唯一索引兜底 → 409 unique_violation）→ 验证规则（constraints.ts）→ 写行。
 // - valueHash 没变就跳过（不加版本、不改 updatedAt）；每次真实变更 version + 1，写一条 onto_object_versions（native 全量记录）。
 // - 软删：写 deletedAt / 原因，清掉唯一槽（不挡后来的同值），连带软删关系；同一主键再建 = 撤销软删、版本接着加。
 // - 场景扩展：给了 scenario 时，扩展属性的值写 onto_extensions（每个场景一行），读与查询时左连。
@@ -91,7 +91,7 @@ function uniqueProps(t: ObjectTypeDef, slot: string | null): string[] {
 function uniqueError(t: ObjectTypeDef, slot: string | null): never {
   const props = uniqueProps(t, slot);
   const titles = props.map((n) => t.properties.find((p) => p.name === n)?.title || n).join(", ");
-  throw new ApiError(409, msg("「{properties}」和已有的实例重复了"), { params: { properties: titles }, code: "unique_violation", details: { properties: props } });
+  throw new ApiError(409, msg("「{properties}」和已有的对象重复了"), { params: { properties: titles }, code: "unique_violation", details: { properties: props } });
 }
 /** 数据库唯一索引的错误 → 哪个槽位（null = 主键） */
 function slotOfDbError(e: unknown): string | null {
@@ -117,7 +117,7 @@ export async function withRetry<T>(fn: () => Promise<T>, onUnique?: (e: unknown)
   }
 }
 
-// ---------------------------------------------------------------- 约束用的记录与对端
+// ---------------------------------------------------------------- 验证规则用的记录与对端
 
 const systemOf = (r: Pick<OntoObjectRow, "id" | "key" | "type" | "origin" | "version" | "createdAt" | "updatedAt">): ExprRecord => ({
   _oid: r.id,
@@ -129,7 +129,7 @@ const systemOf = (r: Pick<OntoObjectRow, "id" | "key" | "type" | "origin" | "ver
   _updatedAt: Number(r.updatedAt),
 });
 
-/** 一个对象的关系对端（约束的一跳聚合用）：活着的关系；对端有存储行的取值，没有存储行（live 对象）的只有 _oid；对端已软删的不算 */
+/** 一个对象的关系对端（验证规则的一跳聚合用）：活着的关系；对端有存储行的取值，没有存储行（live 对象）的只有 _oid；对端已软删的不算 */
 export async function loadPeers(workspaceId: string, oid: string, links: { link: string; dir: "out" | "in" }[]): Promise<(link: string, dir: "out" | "in") => ExprRecord[]> {
   const map = new Map<string, ExprRecord[]>();
   if (!links.length) return () => [];
@@ -155,7 +155,7 @@ export async function loadPeers(workspaceId: string, oid: string, links: { link:
   return (link, dir) => map.get(`${link}\n${dir}`) ?? [];
 }
 
-/** 对一个对象跑约束：预取要用到的关系对端 */
+/** 对一个对象跑验证规则：预取要用到的关系对端 */
 export async function checkObject(cat: Catalog, workspaceId: string, type: string, next: ExprRecord, old: ExprRecord | null, scenarioId: string | null): Promise<CheckResult & { checked: string[] }> {
   const rules = rulesFor(cat, type, scenarioId);
   const oid = String(next._oid ?? "");
@@ -237,7 +237,7 @@ const changes = (before: Record<string, unknown>, after: Record<string, unknown>
   return out;
 };
 
-/** 新建一个实例（主键对上一个软删的实例时复用那一行）。value 里可以带当前场景的扩展属性 */
+/** 新建一个对象（主键对上一个软删的对象时复用那一行）。value 里可以带当前场景的扩展属性 */
 export async function insertObject(ctx: Context, rt: InstanceRuntime, type: string, value: unknown, o: { scenario?: string | null; via?: ActionVia | ImportVia } = {}): Promise<WriteResult> {
   const cat = catalogOf(rt);
   const ct = typeOrFail(cat, type);
@@ -318,10 +318,10 @@ async function lockRow(workspaceId: string, oid: string): Promise<OntoObjectRow 
   return qb.getOne();
 }
 const notFound = (): never => {
-  throw new ApiError(404, msg("找不到这个实例"), { code: "object_not_found" });
+  throw new ApiError(404, msg("找不到这个对象，可能已被删除"), { code: "object_not_found" });
 };
 
-/** 改一个实例：patch 里的值为 null / 空串 = 清空；expectedVersion 不一致 → 409 conflict */
+/** 改一个对象：patch 里的值为 null / 空串 = 清空；expectedVersion 不一致 → 409 conflict */
 export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: string, patch: unknown, o: { expectedVersion?: number; scenario?: string | null; via?: ActionVia | ImportVia } = {}): Promise<WriteResult> {
   const cat = catalogOf(rt);
   const scenario = scenarioOrFail(cat, o.scenario);
@@ -338,7 +338,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
         ct = typeOrFail(cat, row!.type);
         assertWritable(ct);
         if (o.expectedVersion !== undefined && Number(row!.version) !== Number(o.expectedVersion))
-          throw new ApiError(409, msg("这个实例刚被别人改过，请刷新后再改"), { code: "conflict", details: { version: Number(row!.version) } });
+          throw new ApiError(409, msg("这个对象刚被别人改过，请刷新后再改"), { code: "conflict", details: { version: Number(row!.version) } });
         const ext = extensionProps(cat, scenario, ct.name);
         const input = split(patch, ext);
         const oldCore = parse(row!.value);
@@ -364,7 +364,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
         if (check.errors.length) constraintError(check.errors[0]);
         await precheckUnique(ctx.workspaceId, ct.def, slots, oid);
         const r = await repo(OntoObjects).update({ workspaceId: ctx.workspaceId, id: oid, version: row!.version }, { value: text, valueHash: valueHash(core), version, updatedAt: t, updatedBy: userId, ...slots });
-        if (!r.affected) throw new ApiError(409, msg("这个实例刚被别人改过，请刷新后再改"), { code: "conflict", details: { version: Number(row!.version) + 1 } });
+        if (!r.affected) throw new ApiError(409, msg("这个对象刚被别人改过，请刷新后再改"), { code: "conflict", details: { version: Number(row!.version) + 1 } });
         const diff: Record<string, unknown> = { op: "update", changes: redactChanges(ct.def.properties, changes(oldCore, core)) };
         if (extChanged) Object.assign(diff, { scenario: scenario!.slug, extension: redactChanges(ext, changes(oldExt, extValue)) });
         await writeVersion(ctx.workspaceId, oid, version, diff, userId, t, o.via);
@@ -378,7 +378,7 @@ export async function updateObject(ctx: Context, rt: InstanceRuntime, oid: strin
   return result!;
 }
 
-/** 软删一个实例（连带软删它的关系）；已经删了或不存在返回 false */
+/** 软删一个对象（连带软删它的关系）；已经删了或不存在返回 false */
 export async function deleteObject(ctx: Context, rt: InstanceRuntime, oid: string, reason = "user", o: { via?: ActionVia } = {}): Promise<boolean> {
   const cat = catalogOf(rt);
   const t = now();
@@ -405,7 +405,7 @@ export async function deleteObject(ctx: Context, rt: InstanceRuntime, oid: strin
 
 // ---------------------------------------------------------------- 读
 
-/** 一个实例（软删的、类型已不在定义里的返回 null）；给了场景时带上扩展属性 */
+/** 一个对象（软删的、类型已不在定义里的返回 null）；给了场景时带上扩展属性 */
 export async function getObject(ctx: Context, rt: InstanceRuntime, oid: string, o: { scenario?: string | null } = {}): Promise<ObjectRecord | null> {
   const cat = catalogOf(rt);
   const scenario = scenarioOrFail(cat, o.scenario);
@@ -422,7 +422,7 @@ export async function getObject(ctx: Context, rt: InstanceRuntime, oid: string, 
 export function storedTarget(ctx: Context, rt: InstanceRuntime, type: string, scenarioRef?: string | null) {
   const cat = catalogOf(rt);
   const ct = typeOrFail(cat, type);
-  if (ct.def.origin !== "native") throw new ApiError(400, msg("「{type}」的实例来自集成，按实时查询"), { params: { type: ct.def.title || ct.name }, code: "live_type" });
+  if (ct.def.origin !== "native") throw new ApiError(400, msg("「{type}」的对象来自集成，按实时查询"), { params: { type: ct.def.title || ct.name }, code: "live_type" });
   const scenario = scenarioOrFail(cat, scenarioRef);
   const ext = extensionProps(cat, scenario, ct.name);
   return objectTarget(ctx.workspaceId, ct.def, scenario && ext.length ? { id: scenario.id, properties: ext } : null);
@@ -430,7 +430,7 @@ export function storedTarget(ctx: Context, rt: InstanceRuntime, type: string, sc
 
 /**
  * 个人信息属性的查询限制（与 M1-6 实时查询同一条规则，计划 M2-10）：只能按完整值筛选（eq / in / empty），
- * 不能按它排序、分组，只能计数。实例接口、导出、Agent 的 query_objects、聚合、指标的已存扫描都经这里；违反 400，原因是业务语言。
+ * 不能按它排序、分组，只能计数。对象接口、导出、Agent 的 query_objects、聚合、指标的已存扫描都经这里；违反 400，原因是业务语言。
  */
 export function assertPiiQuery(rt: InstanceRuntime, type: string, q: PiiQuery, scenarioRef?: string | null): void {
   const cat = catalogOf(rt);
@@ -442,7 +442,7 @@ export function assertPiiQuery(rt: InstanceRuntime, type: string, q: PiiQuery, s
 }
 
 /**
- * 已存实例的查询目标与条件（查询、计数、聚合、导出、指标的已存扫描都经这里）：
+ * 已存对象的查询目标与条件（查询、计数、聚合、导出、指标的已存扫描都经这里）：
  * 合并可见范围（scope.ts 的 scopeFilter，P1 恒为空）；where 里的负责人（虚拟属性 owner，P1 N2）拆出来——
  * 负责人只看属性时编成 SQL（内连），要继承或按规则算时先在内存里算出对象 id 再筛。
  */
@@ -472,7 +472,7 @@ function takeLongOidIn(where: unknown): { where: unknown; oids: string[] | null 
   return { where: Object.keys(rest).length ? rest : undefined, oids: list as string[] };
 }
 
-/** 查询已存实例（where / sort / 游标同数据表）；给了场景时左连该场景的扩展 */
+/** 查询已存对象（where / sort / 游标同数据表）；给了场景时左连该场景的扩展 */
 export async function queryObjects(ctx: Context, rt: InstanceRuntime, type: string, q: QueryInput & { scenario?: string | null } = {}): Promise<{ rows: ObjectRecord[]; nextCursor: string | null }> {
   const { scenario, ...rest } = q;
   const { target, where } = await storedQuery(ctx, rt, type, rest.where, { scenario, via: "query" });
@@ -486,7 +486,7 @@ export async function countObjects(ctx: Context, rt: InstanceRuntime, type: stri
   return countRaw(q.target, q.where);
 }
 
-/** 聚合已存实例（M1-6 的 stored 度量用） */
+/** 聚合已存对象（M1-6 的 stored 度量用） */
 export async function aggregateObjects(ctx: Context, rt: InstanceRuntime, type: string, a: AggregateInput, o: { scenario?: string | null } = {}) {
   const q = await storedQuery(ctx, rt, type, a.where, { scenario: o.scenario, via: "aggregate" });
   assertPiiQuery(rt, type, { ...a, where: q.where }, o.scenario);

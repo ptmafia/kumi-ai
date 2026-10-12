@@ -72,7 +72,7 @@ test("新字段 + 新取值 → 自动应用（一个新版本），句子写人
   assert.ok(st.autoApply!.items.length >= 2);
 });
 
-test("字段改名 → 改映射的提议写进草稿、待处理；字段类型变化 → 待处理；总览核心卡「待处理 N 项」", async () => {
+test("字段改名 → 改映射的提议写进草稿、待处理；字段类型变化 → 待处理；总览公共本体卡「待处理 N 项」", async () => {
   const before = (await data()).v;
   for (const c of campaigns()) {
     c.campaign_name = c.name;
@@ -122,7 +122,7 @@ test("成员不能检查变化", async () => {
   await assert.rejects(checkDrift({ workspaceId: ws, userId: "u_drift_mia", role: "member" }), (e: any) => e.status === 403);
 });
 
-test("检查变化也处理使用缺口（P1 E1）：结果并进同一份报告与待处理；没配评判模型时交给助手", async () => {
+test("检查变化也处理改进建议（P1 E1）：结果并进同一份报告与待处理；没配评判模型时交给助手", async () => {
   const { upsertGap } = await import("../server/ontology/gaps.ts");
   const coreId = (await getOntology(ctx, "core")).id;
   for (const u of ["u_drift", "u_drift_mia", "u_drift_x"]) await upsertGap(ws, { ontologyId: coreId, kind: "resolve_none", term: "复购金额", userId: u, runId: "r" });

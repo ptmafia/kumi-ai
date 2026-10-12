@@ -18,7 +18,7 @@ import type { SectionProps } from "./useAgentForm";
 const OntologyIcon = KIND_ICON.ontology;
 
 /**
- * 能力页签的「本体」一节（设计 2026-10-10-ontology §4.1、计划 D.2）：绑定共享核心或场景（「资产只通过 @ 给 Agent」的唯一例外），
+ * 能力页签的「本体」一节（设计 2026-10-10-ontology §4.1、计划 D.2）：绑定公共本体或场景（「资产只通过 @ 给 Agent」的唯一例外），
  * 再勾 Agent 可以执行的动作（默认一个都不选）。没有已发布的本体时说明并给「去本体」。
  */
 export function OntologySection({ form, readOnly, data }: SectionProps) {
@@ -57,7 +57,7 @@ export function OntologySection({ form, readOnly, data }: SectionProps) {
     <Group
       id="ontology"
       title={FIELD_LABEL.ontology}
-      description={t("Agent 用本体里的对象、关系和指标口径回答问题。绑定场景时，它引用的共享核心类型一起带上。")}
+      description={t("Agent 用本体里的对象、关系和指标口径回答问题。绑定场景时，它引用的公共本体类型一起带上。")}
       aside={
         !readOnly &&
         options.length > 0 && (
@@ -148,7 +148,7 @@ export function OntologySection({ form, readOnly, data }: SectionProps) {
         <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>{t("选择本体")}</DialogTitle>
-            <DialogDescription>{t("绑定共享核心可以看到全部核心类型；绑定场景只看到场景和它引用的核心类型。")}</DialogDescription>
+            <DialogDescription>{t("绑定公共本体可以看到全部公共类型；绑定场景只看到场景和它引用的公共类型。")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <ChoiceList

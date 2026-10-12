@@ -48,10 +48,10 @@ const NONE = "__none";
 const CUSTOM = "custom";
 
 export type OpenedMetric = {
-  /** 定义里的名字（场景里复用的是核心指标名） */
+  /** 定义里的名字（场景里复用的是公共指标名） */
   name: string;
   def: MetricDef;
-  /** 场景复用的核心指标 */
+  /** 场景复用的公共指标 */
   reused: boolean;
   /** 已发布版本里的定义（没发布过为 null） */
   published: MetricDef | null;
@@ -82,7 +82,7 @@ export function MetricDrawer({
   ontologyName: string;
   /** 本体的草稿定义（找度量、类型的标题） */
   def: OntologyDef;
-  /** 场景页：共享核心的已发布定义 */
+  /** 场景页：公共本体的已发布定义 */
   core: OntologyDef | null;
   people: Person[];
   onClose: () => void;
@@ -155,7 +155,7 @@ export function MetricDrawer({
       open
       onClose={onClose}
       width={720}
-      eyebrow={opened.reused ? <UserText source={msg("{name} · 复用共享核心的指标")} params={{ name: ontologyName }} /> : t("指标")}
+      eyebrow={opened.reused ? <UserText source={msg("{name} · 复用公共本体的指标")} params={{ name: ontologyName }} /> : t("指标")}
       title={
         <span className="flex flex-wrap items-baseline gap-x-2">
           <span data-user-content>{m.title || opened.name}</span>
@@ -178,7 +178,7 @@ export function MetricDrawer({
           </StatusPill>
           {opened.reused && (
             <StatusPill tone="neutral" icon={null}>
-              {t("复用核心")}
+              {t("复用公共本体")}
             </StatusPill>
           )}
           {m.overrides && (
@@ -196,7 +196,7 @@ export function MetricDrawer({
 
         {m.overrides && m.reason && (
           <p data-user-content className="m-0 text-caption text-ink-3">
-            {t("覆盖核心指标 {name}：{reason}", {
+            {t("覆盖公共指标 {name}：{reason}", {
               name: m.overrides,
               reason: m.reason,
             })}
@@ -237,7 +237,7 @@ export function MetricDrawer({
               </>
             )}
             <dt className="text-ink-3">{t("口径")}</dt>
-            <dd className="m-0">{m.perspective === "platform" ? t("平台口径：用各平台自己报的数，不同平台的归因方式不同，只做参考") : t("我方口径：按我们自己的数据算")}</dd>
+            <dd className="m-0">{m.perspective === "platform" ? t("平台口径：用各平台自己报的数，不同平台的归因方式不同，只做参考") : t("自有口径：按我们自己的数据算")}</dd>
             {m.currency && (
               <>
                 <dt className="text-ink-3">{t("币种")}</dt>
@@ -267,7 +267,7 @@ export function MetricDrawer({
             {/* 挂在这个指标上的说明（P1 E3）：取数时随结果给 Agent；有触发词的写明问到什么时提醒 */}
             {guidance.length > 0 && (
               <>
-                <dt className="text-ink-3">{t("说明")}</dt>
+                <dt className="text-ink-3">{t("AI 指令")}</dt>
                 <dd className="m-0 flex min-w-0 flex-col gap-0.5" data-ontology-metric-guidance>
                   {guidance.map((g) => {
                     const tp = triggersPhrase(g.triggers, locale());
@@ -417,7 +417,7 @@ export function MetricDrawer({
         {/* 版本历史 */}
         <section className="flex flex-col gap-2">
           <h3 className="m-0 text-ui font-semibold text-ink">{t("版本历史")}</h3>
-          <p className="m-0 text-caption text-ink-3">{t("怎么算变了（用的数据、过滤条件、分组、时区、币种），发布时版本号加 1；只改名字、说明、别名不加。")}</p>
+          <p className="m-0 text-caption text-ink-3">{t("怎么算变了（用的数据、过滤条件、分组、时区、币种），发布时版本号加 1；只改名字、说明、同义词不加。")}</p>
           {history === null ? null : !history.length ? (
             <p className="m-0 text-ui text-ink-3">{t("还没发布过。")}</p>
           ) : (

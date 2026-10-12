@@ -267,7 +267,7 @@ export function profileColumn(column: string, index: number, values: Parsed[], o
   if (out.mismatched) notes.push({ message: msg("{n} 个值和这一列的其他值不一样，没法按{kind}读（第 {rows} 行）"), params: { n: out.mismatched, kind: KIND_WORD[kind], rows: out.mismatchedRows.join("、") } });
   if (unique && kind !== "date" && kind !== "datetime") notes.push({ message: msg("每行的值都不一样，可以当编号") });
   if (out.dates?.ambiguous) notes.push({ message: msg("日期分不清月和日在前，按「月/日/年」读；不对的话告诉我") });
-  if (out.pii) notes.push({ message: out.pii.level === "sensitive" ? msg("看起来是{what}：本体不能存这类信息") : msg("看起来是个人信息（{what}）：导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { what: out.pii.what } });
+  if (out.pii) notes.push({ message: out.pii.level === "sensitive" ? msg("看起来是{what}：本体不能存这类信息") : msg("看起来是个人信息（{what}）：标成个人信息后，导入前要由工作空间所有者确认，Agent 只能看到打码后的值"), params: { what: out.pii.what } });
   if (o.samples) out.samples = present.slice(0, o.samples).map((v) => sampleText(v.raw, out));
   return out;
 }

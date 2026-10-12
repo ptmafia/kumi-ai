@@ -254,7 +254,8 @@ export function Composer(p: Props) {
   const canReference = !!p.onAddReference && (p.mode === "idle" || p.mode === "sending");
   // 技能与模板只能在空闲时发（运行中的输入是插话）
   const canCommand = commands.length > 0 && p.mode === "idle";
-  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending");
+  // 运行中也能加附件（Agent 正等用户上传时，附件随插话发出；走查 11 S7）
+  const canAttach = !!p.onAttach && (p.mode === "idle" || p.mode === "sending" || p.mode === "stop" || p.mode === "steer");
   const closePopup = () => {
     setPopup(null);
     focusText();
@@ -312,7 +313,7 @@ export function Composer(p: Props) {
   };
   // M10：不设 maxLength（浏览器会静默截断粘贴的内容），超限时禁用发送 / 插话并提示
   const limitHint = composerLimitHint(p.mode, p.value);
-  const blocker = p.mode === "idle" ? attachmentsBlocker(attachments) : null;
+  const blocker = p.mode === "idle" || p.mode === "steer" ? attachmentsBlocker(attachments) : null;
   // 直接输入「/没开启的内置技能 …」：与在菜单里看到的一样说明原因，不发出去，也不当普通消息发
   const locked = p.mode === "idle" ? lockedCommandOf(p.value, commands) : null;
   const enable = locked ? p.enableCommand?.(locked) : undefined;
@@ -543,11 +544,14 @@ export function Composer(p: Props) {
           )}
         </div>
       )}
-      <div className="mt-2 flex min-w-0 items-center gap-1">
+      {/* 底栏三列：左边的按钮 | 状态或提示（可截断）| 回到最新与发送 / 停止键。输入框窄时运行状态单独占下面一行，
+          不再被「回到最新」挤得只剩「2 个失败 · 2 个已自…」、把「N 项待处理」截没（走查 11 G9） */}
+      <div data-composer-bar className="mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1 gap-y-1">
+        <div className="flex min-w-0 items-center gap-1">
         {plusMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly || p.mode === "stop" || p.mode === "steer"}>
+              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly}>
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
@@ -614,10 +618,14 @@ export function Composer(p: Props) {
         )}
         {p.reasoning && <ReasoningControl {...p.reasoning} disabled={readonly} />}
         {p.approval && <ApprovalControl {...p.approval} disabled={readonly} />}
-        <span className="min-w-2 flex-1" />
+        </div>
         {status ? (
-          status
-        ) : hint &&
+          <div data-composer-status className="flex min-w-0 justify-end pl-2 @max-[519px]:col-span-full @max-[519px]:row-start-2 @max-[519px]:justify-start @max-[519px]:pl-0">
+            {status}
+          </div>
+        ) : (
+          <div className="flex min-w-0 justify-end pl-2">
+        {hint &&
           (sendKeyHint ? (
             <button
               type="button"
@@ -632,8 +640,10 @@ export function Composer(p: Props) {
               {hint}
             </span>
           ))}
+          </div>
+        )}
         {/* 回到最新、发送 / 停止键不收缩：状态再长也不能把它们挤出输入框 */}
-        <span className="flex shrink-0 items-center gap-1">
+        <span className="col-start-3 row-start-1 flex shrink-0 items-center gap-1">
           {p.trailing}
           <PrimaryAction {...p} tooLong={tooLong} onSend={send} />
         </span>

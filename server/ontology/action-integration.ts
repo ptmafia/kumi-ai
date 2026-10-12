@@ -6,7 +6,7 @@
 //   同一对象同一动作 10 分钟内有过「结果不明」：warnings 里提醒先核对。
 // - 执行：callIntegrationAudited（运行者的凭据、OAuth 刷新、safeFetch、脱敏都不变），**从不重试**；
 //   超时、连不上、平台 5xx、运行被停 → 结果不明（outcome.unknown），文案「请到平台核对，不要重复操作」；
-//   成功后按 effects 写回人工维护的实例（来源类型没有实例，只记审计）。每次执行都审计 ontology.action（带 integration、via），
+//   成功后按 effects 写回团队维护的对象（来源类型没有对象，只记审计）。每次执行都审计 ontology.action（带 integration、via），
 //   写动作另记 integration.call（来源 via = ontology、ontologyAction、origin，参数脱敏）。
 import { MoreThan } from "typeorm";
 import { ApiError, audit, resource, resources, type Context } from "../store";

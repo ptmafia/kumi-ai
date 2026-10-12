@@ -1,9 +1,9 @@
 /**
- * 读取时的定义规范化（真实模型走查 9 阻断 1）：发布检查后来加了必填字段，早先发布的条目缺这些字段就把整个共享核心挡住发不出去。
+ * 读取时的定义规范化（真实模型走查 9 阻断 1）：发布检查后来加了必填字段，早先发布的条目缺这些字段就把整个公共本体挡住发不出去。
  * 这里把能确定的补上——不是兼容层，读出来就是新形状，下次保存、发布时按新形状写回：
  * - 指标：grains 缺 → 日 / 周 / 月；perspective 缺 → ours；format 缺 → 按单位推断（有币种或金额属性 → currency，比率 → percent，其余 → number）；
  *   dimensions 缺 → []；timezone 缺 → 本体设置的时区；currency 金额指标缺 → 本体设置的币种；description 缺 → 空串。
- * - 约束：有 check 的补 severity（warn，只提醒，不会突然拒绝原来能写进去的数据）和 message（用说明 / 标题）；
+ * - 验证规则：有 check 的补 severity（warn，只提醒，不会突然拒绝原来能写进去的数据）和 message（用说明 / 标题）；
  *   旧写法 type: "note" → 说明（guidance）；type: "exclusion" 带能解析的条件 → 给作用类型上的度量加 filter（排除这些行），
  *   并把说明留成一条说明；转不了的 → 说明并标 legacy（发布检查提示「旧写法，待处理」，不挡发布）。
  * 已经合规的条目原样返回（同一个对象引用），所以对新数据是恒等的；结果再跑一遍不变（幂等）。纯函数，不改传入的对象。
@@ -68,7 +68,7 @@ function upgradeMetric(m: unknown, def: OntologyDef, s: UpgradeSettings): unknow
   return changed ? out : m;
 }
 
-/** 旧约束里写「排除哪些行」的条件 */
+/** 旧验证规则里写「排除哪些行」的条件 */
 const conditionOf = (c: Obj) => str(c.condition) || str(c.exclude) || str(c.where) || str(c.filter) || str(c.rule);
 const textOf = (c: Obj) => str(c.description) || str(c.message) || str(c.text) || str(c.note) || str(c.title);
 
@@ -115,7 +115,7 @@ function upgradeConstraint(c: unknown, def: OntologyDef): ConstraintOutcome | "s
   return legacy(c, name, on);
 }
 
-/** 转不了的旧约束：先当说明保留，标 legacy（发布检查提示待处理，不挡发布） */
+/** 转不了的旧验证规则：先当 AI 指令保留，标 legacy（发布检查提示待处理，不挡发布） */
 function legacy(c: Obj, name: string, on: string): ConstraintOutcome {
   const text = [textOf(c), conditionOf(c) || str(c.check)].filter(Boolean).join("：") || name || "—";
   return { guidance: { name: name || "legacy_constraint", text: text.slice(0, 1000), ...(on ? { on } : {}), legacy: true } };
@@ -174,7 +174,7 @@ export function upgradeDef<T extends OntologyDef | null | undefined>(def: T, set
   return { ...d, metrics, constraints, guidance, measures } as T;
 }
 
-/** 标了 legacy 的说明（旧写法的约束，待处理） */
+/** 标了 legacy 的说明（旧写法的验证规则，待处理） */
 export const legacyGuidance = (def: OntologyDef | null | undefined): GuidanceDef[] => (def?.guidance ?? []).filter((g) => !!g?.legacy);
 
 /** 库里存的定义 JSON → 规范化后的定义（settings 是本体设置的 JSON，补时区 / 币种用；读不出时按 UTC、不补币种） */

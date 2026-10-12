@@ -189,3 +189,30 @@ test("@ 选择器的位置：上方放得下就往上；首页输入框靠近窗
   assert.equal(tiny.side, "below");
   assert.equal(tiny.maxHeight, 160);
 });
+
+test("运行中带附件（走查 11 S7）：有传好的附件就能插话（不写字也行）；加号菜单可用、能上传附件；附件没传好时插话不可用", () => {
+  assert.equal(composerMode({ ...base, running: true, attachments: 1 }), "steer");
+  assert.equal(composerMode({ ...base, running: true, attachments: 0 }), "stop");
+  const done = [{ id: "a1", name: "走查11-会员.csv", mimeType: "text/csv", size: 985, status: "done", uploadId: "up_0123456789abcdef0123" }];
+  const html = render({ mode: "steer", attachments: done, onAttach: noop });
+  assert.match(html, /插话/);
+  assert.doesNotMatch(html, /aria-label="添加附件、引用资产、使用技能或模板"[^>]*disabled/, "运行中也能加附件");
+  const stop = render({ mode: "stop", onAttach: noop });
+  assert.doesNotMatch(stop, /aria-label="添加附件、引用资产、使用技能或模板"[^>]*disabled/, "运行中没写字时也能加附件");
+  const uploading = render({ mode: "steer", attachments: [{ ...done[0], status: "uploading" }], onAttach: noop });
+  assert.match(uploading, /附件上传中，传完才能发送/);
+});
+
+test("排队中的插话带附件：剥掉附件块，写文件名", async () => {
+  const { queueText } = await import("../src/features/conversation/QueuePanel.tsx");
+  const block = '\n\n<attachments>\n<file id="up_0123456789abcdef0123" name="走查11-会员.csv" type="text/csv" size="985">\n会员号\n</file>\n</attachments>';
+  assert.equal(queueText("两份都传了" + block), "两份都传了 · 附件：走查11-会员.csv");
+  assert.equal(queueText(block), "附件：走查11-会员.csv");
+  assert.equal(queueText("补充一句"), "补充一句");
+});
+
+test("底栏：运行状态单独一格，输入框窄时换到下面一行，不和「回到最新」、停止键挤在一起（走查 11 G9）", () => {
+  const html = render({ mode: "stop", status: h("span", { "data-run-status": "" }, "2 个失败 · 2 个已自行处理 · 1 项待处理"), trailing: h("button", { "data-slot": "jump-to-latest" }, "回到最新") });
+  assert.match(html, /data-composer-status[^>]*@max-\[519px\]:col-span-full[^>]*@max-\[519px\]:row-start-2|class="[^"]*@max-\[519px\]:col-span-full[^"]*@max-\[519px\]:row-start-2[^"]*"[^>]*data-composer-status/);
+  assert.match(html, /col-start-3 row-start-1/, "回到最新与停止键固定在第一行最右");
+});

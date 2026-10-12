@@ -60,11 +60,20 @@ test("normalizeAgent：缺省字段补成与服务端 agentSchema 相同的默�
     autoApprove: [],
     subAgentIds: [],
     reasoningLevel: "off",
-    temperature: 0.3,
+    temperature: null,
     starters: [],
     promptTemplates: [],
     status: "draft",
   });
+});
+
+test("温度默认不设（走查 11 X1）：草稿里是空串，留空通过校验、保存为 null；填了照存；老数据的数值原样读出", () => {
+  const blank = draftFromResource(res({ prompt: "p" }));
+  assert.equal(blank.temperature, "");
+  assert.equal(validateAgent({ ...blank, name: "A" }).temperature, undefined);
+  assert.equal(draftToPayload({ ...blank, name: "A" }).data.temperature, null);
+  assert.equal(draftToPayload({ ...blank, name: "A", temperature: "0.7" }).data.temperature, 0.7);
+  assert.equal(normalizeAgent({ temperature: 0.3 } as any).temperature, 0.3);
 });
 
 test("normalizeAgent：artifactEnabled 用 !== false 读取——显式 false 保留，缺省视为开启（基线 §0）", () => {

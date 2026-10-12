@@ -1,7 +1,7 @@
 /**
  * 分组规则的纯逻辑（计划 §A.4 GroupingRuleDef、M2-7；设计 §3.7「按已发布的分组规则能明确判定的新活动归入营销活动」）。
  * 例：名称以「2611_」开头的广告活动 → 归入营销活动「双 11」。
- * - ruleEnds：规则用的人工关系哪一端是被归类的（成员，例如广告活动），哪一端是目标（例如营销活动）；
+ * - ruleEnds：规则用的手动关联哪一端是被归类的（成员，例如广告活动），哪一端是目标（例如营销活动）；
  * - ruleMatches：一个成员记录符不符合规则（前缀、正则、条件表达式同时满足）；
  * - planGrouping：一批成员 × 一组规则 → 要建的关系、已经归好的、命中多个目标的（冲突，不建）、没归进任何目标的；
  * - groupingRuleSentence：规则写成一句话（界面和 Agent 都用）；
@@ -16,7 +16,7 @@ import type { GroupingRuleDef, LinkDef, ObjectTypeDef, OntologyDef } from "./typ
 
 export type RuleEnds = { link: LinkDef; member: ObjectTypeDef; target: ObjectTypeDef; /** 成员在关系的 from 一端 */ memberIsFrom: boolean };
 
-/** 规则的两端；关系、类型找不到或者不是人工关系时返回 null */
+/** 规则的两端；关系、类型找不到或者不是手动关联时返回 null */
 export function ruleEnds(def: Pick<OntologyDef, "links" | "types">, rule: Pick<GroupingRuleDef, "link" | "target">): RuleEnds | null {
   const link = def.links.find((l) => l.name === rule.link);
   if (!link || link.basis !== "manual") return null;
@@ -28,7 +28,7 @@ export function ruleEnds(def: Pick<OntologyDef, "links" | "types">, rule: Pick<G
   return { link, member, target, memberIsFrom: link.from === member.name };
 }
 
-/** 能用来建分组规则的人工关系：一端是团队维护的类型（目标），另一端是别的类型（成员） */
+/** 能用来建分组规则的手动关联：一端是团队维护的类型（目标），另一端是别的类型（成员） */
 export function groupableLinks(def: Pick<OntologyDef, "links" | "types">): { link: LinkDef; member: ObjectTypeDef; target: ObjectTypeDef }[] {
   const out: { link: LinkDef; member: ObjectTypeDef; target: ObjectTypeDef }[] = [];
   for (const l of def.links) {
@@ -36,7 +36,7 @@ export function groupableLinks(def: Pick<OntologyDef, "links" | "types">): { lin
     const from = def.types.find((t) => t.name === l.from);
     const to = def.types.find((t) => t.name === l.to);
     if (!from || !to || from.name === to.name) continue;
-    // 目标是人工维护的那一端（营销活动）；两端都是时取 from
+    // 目标是团队维护的那一端（营销活动）；两端都是时取 from
     if (from.origin === "native") out.push({ link: l, member: to, target: from });
     else if (to.origin === "native") out.push({ link: l, member: from, target: to });
   }
@@ -94,7 +94,7 @@ export function ruleMatches(rule: Pick<GroupingRuleDef, "match">, record: Record
 }
 
 export type GroupingMember = { oid: string; title: string; record: Record<string, unknown> };
-/** 目标的实例：规则里的 key → 实例（不存在为 null） */
+/** 目标的对象：规则里的 key → 对象（不存在为 null） */
 export type GroupingTarget = { key: string; oid: string | null; title: string };
 
 export type GroupingPlan = {
@@ -108,7 +108,7 @@ export type GroupingPlan = {
   conflicts: { member: GroupingMember; targets: GroupingTarget[] }[];
   /** 没命中任何规则、也没归到任何目标 */
   unmatched: GroupingMember[];
-  /** 目标实例不存在的规则 */
+  /** 目标对象不存在的规则 */
   missingTargets: { rule: string; key: string }[];
 };
 

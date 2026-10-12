@@ -12,7 +12,7 @@ export const ENTITLEMENT_FIELDS: readonly { key: keyof Entitlements; label: stri
   { key: "editorSeatsIncluded", label: msg("包含的编辑者席位"), kind: "count" },
   { key: "extraEditors", label: msg("可以加购编辑者席位"), kind: "bool" },
   { key: "membersMax", label: msg("成员与查看者人数上限"), kind: "count" },
-  { key: "ontologyScenarios", label: msg("本体场景数"), kind: "count" },
+  { key: "ontologyScenarios", label: msg("场景本体数"), kind: "count" },
   { key: "ontologyMaxObjects", label: msg("本体对象数上限"), kind: "count" },
   { key: "ontologyMaxLinks", label: msg("本体关系数上限"), kind: "count" },
   { key: "apps", label: msg("应用数"), kind: "count" },

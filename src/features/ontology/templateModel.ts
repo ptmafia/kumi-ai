@@ -45,7 +45,7 @@ export const applyTemplate = (id: TemplateId, b: { timezone?: string; currency?:
 export const loadSettingOptions = (key: string) => api<SettingOptions>(`/ontology/setting-options/${enc(key)}`, { timeoutMs: 40_000 });
 export const loadDataAccess = () => api<{ items: DataAccessItem[]; questions: number }>("/ontology/data-access");
 
-/** 能从连接的账号里点选的本体设置（与服务端映射包设置的 from 一致，tests/ontology-template-ui.test.ts 核对） */
+/** 能从连接的账号里点选的本体设置（与服务端数据包设置的 from 一致，tests/ontology-template-ui.test.ts 核对） */
 export const PICKABLE_SETTINGS = ["meta_account_id", "meta_account_currency", "google_customer_id"];
 
 // ---------------------------------------------------------------- 平台一行的状态

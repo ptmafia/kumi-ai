@@ -1,7 +1,7 @@
-// 上传文件导入成人工维护的实例（计划 §F.2「缺什么传什么」，M2-10）。
+// 上传文件导入成团队维护的对象（计划 §F.2「缺什么传什么」，M2-10）。
 // 管线：读文件（上传的 / 会话附件 / 资产库里的表格，CSV / TSV / XLSX / JSON）→ 列概况与映射建议 → 用户确认或改映射
 //   → 预览（前 N 行转换后的值、逐行校验、按主键统计新增 / 更新 / 不变 / 错误）→ 确认后分批写入（失败可续传，整次一条审计）。
-// - 只做一次性导入，不做定时同步；单次最多 IMPORT_MAX_ROWS 行。目标只能是人工维护（native）的已发布类型。
+// - 只做一次性导入，不做定时同步；单次最多 IMPORT_MAX_ROWS 行。目标只能是团队维护（native）的已发布类型。
 // - 个人信息：要导入的列里有个人信息（映射到 contact / personal 属性，或值像个人信息）时，导入前要工作空间所有者同意（consents.ts）。
 //   所有者自己导入：确认即同意（写一条 onto_consents，带文件、列、行数）；别人导入：记一条等待同意的导入，站内通知所有者，
 //   所有者在通知 / 本体页上同意后按发起人的身份继续导入，拒绝则作废。
@@ -104,7 +104,7 @@ function parseImportBytes(file: { name: string; mimeType: string; bytes: Uint8Ar
 
 export type ImportTarget = { rt: InstanceRuntime; cat: Catalog; ct: CatType; ontologyTitle: string; timezone: string };
 
-/** 目标类型：已发布、人工维护；发起人对它所在的本体有编辑权限 */
+/** 目标类型：已发布、团队维护；发起人对它所在的本体有编辑权限 */
 export async function importTarget(ctx: Context, type: string): Promise<ImportTarget> {
   const rt = await loadInstanceRuntime(ctx.workspaceId);
   const cat = catalogOf(rt);
@@ -188,7 +188,7 @@ async function memberIndex(workspaceId: string): Promise<MemberIndex> {
 
 /**
  * 「成员」类属性（例如营销活动的负责人）：表格里写的是名字或邮箱，换成成员 id。
- * 对不上的（找不到或重名）这一格留空、整行照常导入，记一条提醒——负责人可以导入后在实例里指定（不因为一列名字让整行出错）。
+ * 对不上的（找不到或重名）这一格留空、整行照常导入，记一条提醒——负责人可以导入后在「对象」页签里指定（不因为一列名字让整行出错）。
  */
 function resolveMemberCells(value: Record<string, unknown>, props: Map<string, PropertyDef>, members: MemberIndex | null, row: number): RowError[] {
   if (!members) return [];
@@ -201,14 +201,14 @@ function resolveMemberCells(value: Record<string, unknown>, props: Map<string, P
     if (id) value[p.name] = id;
     else {
       delete value[p.name];
-      out.push({ row, message: msg("「{column}」里的「{value}」对不上工作空间成员（找不到或重名），这一行先不填，导入后可以在实例里指定"), params: { column: p.title || p.name, value: v.trim().slice(0, 60) }, column: p.title || p.name });
+      out.push({ row, message: msg("「{column}」里的「{value}」对不上工作空间成员（找不到或重名），这一行先不填，导入后可以在「对象」页签里指定"), params: { column: p.title || p.name, value: v.trim().slice(0, 60) }, column: p.title || p.name });
     }
   }
   return out;
 }
 
 /**
- * 评估一批行（不写库）：转换 → 规范化与字段校验 → 主键 → 已有实例（按主键）→ 约束。
+ * 评估一批行（不写库）：转换 → 规范化与字段校验 → 主键 → 已有对象（按主键）→ 验证规则。
  * seenKeys：文件里已经出现过的主键（同一主键出现两次，后一行算错误）。
  */
 async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, rows: Record<string, Cell>[], offset: number, seenKeys: Map<string, number>, skip: Set<number> = new Set()): Promise<RowEval[]> {
@@ -248,7 +248,7 @@ async function evaluate(ctx: Context, tg: ImportTarget, mapping: ImportMapping, 
     }
     prepared.push({ i, value, key, oid: key === null ? null : objectId(ctx.workspaceId, tg.ct.name, key) });
   }
-  // 已有实例（按主键）：一次查出来
+  // 已有对象（按主键）：一次查出来
   const oids = prepared.map((p) => p.oid).filter((x): x is string => !!x);
   const existing = new Map<string, { value: Record<string, unknown>; valueHash: string; deleted: boolean; version: number }>();
   for (let k = 0; k < oids.length; k += 500)

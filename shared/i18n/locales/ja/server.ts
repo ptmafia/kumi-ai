@@ -556,7 +556,7 @@ const dict: Record<string, string> = {
   "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。": "評価の実行：書き込み操作は実行しません。再試行せず、本来行う予定だった内容を説明してください。",
   "这次没有执行：{reason}": "実行しませんでした：{reason}",
   "动作「{name}」作用的类型不在本体里": "アクション「{name}」の対象タイプがオントロジーにありません。",
-  "找不到要改的「{type}」：object 要是这个类型的实例的 _oid（先用 resolve_entity 或 query_objects 找到）": "変更する「{type}」が見つかりません：object にはこのタイプのインスタンスの _oid を指定してください（先に resolve_entity か query_objects で探してください）。",
+  "找不到要改的「{type}」：object 要是这个类型的对象的 _oid（先用 resolve_entity 或 query_objects 找到）": "変更する「{type}」が見つかりません：object にはこのタイプのインスタンスの _oid を指定してください（先に resolve_entity か query_objects で探してください）。",
   "不满足前置条件：{condition}": "前提条件を満たしていません：{condition}",
   "这次没有改动任何属性": "どのプロパティも変更されません。",
   "toIds 不能为空：写要关联（或解除）的对象的 _oid": "toIds は空にできません：関連付ける（または解除する）オブジェクトの _oid を指定してください。",

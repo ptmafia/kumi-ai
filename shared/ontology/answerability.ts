@@ -14,7 +14,7 @@ import { resolveName, type NameScope } from "./names.ts";
 import { coreMetricsInScope, missingUsesFor } from "./scope.ts";
 import { isMetricReuse, ONTO_NAME, type MetricDef, type OntologyDef } from "./types.ts";
 
-/** 发布门槛：共享核心可答率至少 80%（设计 §9 Q17） */
+/** 发布门槛：公共本体可答率至少 80%（设计 §9 Q17） */
 export const BENCHMARK_GATE = 0.8;
 
 /** 基准题的来源（P1 E5）：user = 人写的；history = 从真实提问里挑的；generated = 构建助手生成的。去重时 user > history > generated */
@@ -34,13 +34,13 @@ export type BenchmarkCase = {
 };
 /** 基准题最多几道（P1 E5） */
 export const BENCHMARK_MAX = 30;
-/** 改前改后一次最多比几道（P1 E2） */
+/** 变更前后一次最多比几道（P1 E2） */
 export const COMPARE_CASES_MAX = 20;
 
 /** 句末标点（benchmarkKey 去掉） */
 const TRAILING_PUNCT = /[。？！?!.．…~～]+$/u;
 /**
- * 基准题的去重键（P1 E5；使用缺口的 asked 行也用它）：NFKC → 小写 → 去首尾空白、连续空白合一 → 去句末标点。
+ * 基准题的去重键（P1 E5；改进建议的 asked 行也用它）：NFKC → 小写 → 去首尾空白、连续空白合一 → 去句末标点。
  * 「上周 ROAS 多少？」与「上周 roas 多少」是同一道题。
  */
 export function benchmarkKey(input: string): string {
@@ -126,7 +126,7 @@ export type RefLabel = { title: string; description?: string };
 export type AnswerabilityOptions = {
   /** 缺的类型 / 指标是不是某个还没接入的平台带来的：返回平台名（例如「GA4」），不是时 null */
   platformFor?: (kind: "type" | "metric", name: string) => string | null;
-  /** 缺的类型 / 指标的业务名称（模板或映射包里的标题与说明）；找不到时 null（退回名字） */
+  /** 缺的类型 / 指标的业务名称（模板或数据包里的标题与说明）；找不到时 null（退回名字） */
   labelFor?: (kind: "type" | "metric", name: string) => RefLabel | null;
 };
 
@@ -140,8 +140,8 @@ export const REASON_BAD_METRIC_REF = msg("「{question}」的引用不对：本�
 export const REASON_NO_TYPE_DESC = msg("「{question}」答不了：还没有「{name}」这类数据（{description}）");
 export const REASON_NO_METRIC_DESC = msg("「{question}」答不了：还没有「{name}」这个指标（{description}）");
 
-/** 共享核心的指标，场景没引用它用到的核心类型：绑这个场景的 Agent 看不到它 */
-export const REASON_CORE_OUT_OF_SCOPE = msg("「{question}」答不了：「{title}」是共享核心的指标，这个场景还没引用它用到的类型（{types}）");
+/** 公共本体的指标，场景没引用它用到的公共类型：绑这个场景的 Agent 看不到它 */
+export const REASON_CORE_OUT_OF_SCOPE = msg("「{question}」答不了：「{title}」是公共本体的指标，这个场景还没引用它用到的类型（{types}）");
 
 /** 说明只取第一句（。.！!？? 之前），最多 60 字 */
 const firstSentence = (s: string | undefined): string => {
@@ -192,7 +192,7 @@ const metricTitle = (def: OntologyDef, scope: NameScope, layer: string, name: st
 };
 
 /**
- * 逐题检查。availability 按指标全名（本体自己的；场景复用核心的指标用核心的 availability，调用方合并进来）；
+ * 逐题检查。availability 按指标全名（本体自己的；场景复用公共本体的指标用公共本体的 availability，调用方合并进来）；
  * kindOf 把不可算的原因（服务端的源文案）对到 REASON_UNAVAILABLE 的三句之一。
  */
 export function answerability(
@@ -254,7 +254,7 @@ export function answerability(
         step ??= 6;
         continue;
       }
-      // 场景用核心的指标：要和运行时同一套范围（度量落在 uses 引用的核心类型上，或显式复用），否则绑场景的 Agent 调不到（走查 10 阻断 2）
+      // 场景用公共本体的指标：要和运行时同一套范围（度量落在 uses 引用的公共类型上，或显式复用），否则绑场景的 Agent 调不到（走查 10 阻断 2）
       if (r.layer === "core" && scope.layer === "scenario" && !inScope().has(r.name)) {
         const need = missingUsesFor(def, scope.core, r.name).map((t) => scope.core?.types.find((x) => x.name === t)?.title || t);
         reasons.push({ message: REASON_CORE_OUT_OF_SCOPE, params: { question, title: metricTitle(def, scope, "core", r.name), types: need.join("、") || "—" } });

@@ -7,7 +7,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   onto_rules        自动规则（挂在本体下的运行时记录，不进定义）：when / then / limits / pausedReason / followers / muted / snoozes 是 JSON 文本。
  *   onto_rule_states  规则 × 对象的进出状态（防抖、进入 / 离开判断）：唯一 (ws, ruleId, objectId)。
  *   onto_rule_runs    规则每次检查的记录（每条规则保留最近 30 条）。
- *   onto_gaps         使用缺口：唯一 (ws, ontologyId, kind, key)；按 (ws, ontologyId, status, lastSeenAt) 取待处理。
+ *   onto_gaps         改进建议：唯一 (ws, ontologyId, kind, key)；按 (ws, ontologyId, status, lastSeenAt) 取待处理。
  *   onto_aliases      对象别名：同一本体里规范化后的别名唯一。
  *   actions           加 detached（INT，默认 0：脱离会话等人处理的动作，例如规则准备好的动作）与 expiresAt（毫秒，可空）；索引 (ws, detached, expiresAt)。
  *   memberships       加 ruleMail（INT，默认 1：每日汇总邮件开关）。
@@ -139,7 +139,7 @@ export class OntologyP11758000040000 implements MigrationInterface {
     ]);
     await index("idx_onto_rule_runs_rule", "onto_rule_runs", ["workspaceId", "ruleId", "at"]);
 
-    // ---- 使用缺口与别名 ----
+    // ---- 改进建议与别名 ----
     await create("onto_gaps", [
       ID,
       WS,

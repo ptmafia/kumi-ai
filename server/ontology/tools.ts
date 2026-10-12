@@ -8,6 +8,7 @@
 import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
+import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
 import { resolvePeriod, type Period } from "../../shared/ontology/time.ts";
@@ -52,9 +53,9 @@ export const ONTOLOGY_TOOL_LABELS: Record<(typeof ONTOLOGY_READ_TOOLS)[number], 
 /** query_objects 一页默认 / 最多几行 */
 export const QUERY_DEFAULT_LIMIT = 50;
 export const QUERY_MAX_LIMIT = 200;
-/** 记使用缺口的出口（P1 E4 → E1：resolve_entity、没有这个指标、report_ontology_gap）：默认是 gaps.ts 的 recordGap；测试可以换掉 */
+/** 记改进建议的出口（P1 E4 → E1：resolve_entity、没有这个指标、report_ontology_gap）：默认是 gaps.ts 的 recordGap；测试可以换掉 */
 export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
-/** 缺口记在哪个本体：给了的就用它，否则绑定的核心，再否则第一个场景 */
+/** 缺口记在哪个本体：给了的就用它，否则绑定的公共本体，再否则第一个场景 */
 const gapUnit = (rt: OntologyRuntime, ontologyId?: string) => ontologyId ?? (rt.core && rt.coreBound ? rt.core.id : (rt.scenarios[0]?.id ?? rt.core?.id));
 /** 「没有这个指标」记缺口（compute_metric / describe_ontology） */
 async function recordMissingMetric(tc: ToolContext, rt: OntologyRuntime, e: unknown, metric: string | undefined): Promise<void> {
@@ -63,7 +64,7 @@ async function recordMissingMetric(tc: ToolContext, rt: OntologyRuntime, e: unkn
   if (ontologyId) await resolveGaps.record(tc, { ontologyId, kind: "metric_missing", term: metric, detail: { metric: metric.slice(0, 120) } }).catch((x) => console.warn("[ontology] recordGap failed", x));
 }
 
-/** 使用缺口的工具（P1 E1）：Agent 记用户的纠正、问到本体里没有的概念。免确认、不只读（写缺口表）、不幂等 */
+/** 改进建议的工具（P1 E1）：Agent 记用户的纠正、问到本体里没有的概念。免确认、不只读（写缺口表）、不幂等 */
 export const REPORT_GAP_TOOL = "report_ontology_gap";
 /** 步骤名（界面不出现「缺口」这个词） */
 export const REPORT_GAP_LABEL = "记下本体要改进的地方";
@@ -122,7 +123,7 @@ export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
   }));
 }
 
-/** 给出访问权的单元：核心只按场景依赖装进来时，是绑定的场景；否则就是它自己 */
+/** 给出访问权的单元：公共本体只按场景依赖装进来时，是绑定的场景；否则就是它自己 */
 function grantingUnits(rt: OntologyRuntime, ontologyId?: string): { id: string; title: string }[] {
   const bound = [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios];
   if (!ontologyId) return bound;
@@ -136,7 +137,8 @@ export async function guard(kit: OntologyToolKit, tc: ToolContext, context: Chor
   const rt = tc.ontology;
   if (!rt) fail(403, "这个 Agent 没有绑定本体");
   const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
-  const bound = new Set(cfg.ontology?.ids ?? []);
+  // 基准题评估（变更前后对比）用构建助手跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
+  const bound = new Set([...(cfg.ontology?.ids ?? []), ...(tc.ontologyEval ? [tc.ontologyEval.id] : [])]);
   const units = grantingUnits(rt!, ontologyId);
   const stillBound = units.filter((u) => bound.has(u.id));
   if (!stillBound.length) fail(403, "这个 Agent 已经不再绑定本体「{name}」，请重新运行", { name: units[0]?.title ?? "" });
@@ -152,7 +154,9 @@ export async function guard(kit: OntologyToolKit, tc: ToolContext, context: Chor
 }
 
 function typeOrFail(rt: OntologyRuntime, name: string) {
-  const t = rt.types.get(name) ?? [...rt.types.values()].find((x) => x.title === name || (x.synonyms ?? []).includes(name));
+  // 全名、短名、标题、同义词都认；有歧义时报错并列出全名（走查 11 X2）
+  const k = pickName(rt.types, name, (x) => [x.title, ...(x.synonyms ?? [])]);
+  const t = k ? rt.types.get(k) : undefined;
   if (!t) fail(400, "没有对象类型「{type}」（可以用：{types}）", { type: String(name).slice(0, 80), types: [...rt.types.keys()].join(", ") }, { code: "unknown_type" });
   return t!;
 }
@@ -273,7 +277,7 @@ const whereSchema = Type.Unsafe<Record<string, unknown>>({
   additionalProperties: true,
 });
 const describeParams = Type.Object({
-  type: Type.Optional(Type.String({ description: "对象类型名（看属性、关系、约束、说明、来源）" })),
+  type: Type.Optional(Type.String({ description: "对象类型名（看属性、关系、验证规则、业务说明与 AI 指令、来源）" })),
   metric: Type.Optional(Type.String({ description: "指标名（看完整口径、度量、可按的维度、版本、能不能算）" })),
   link: Type.Optional(Type.String({ description: "关系名" })),
   action: Type.Optional(Type.String({ description: "动作名" })),
@@ -292,7 +296,7 @@ const queryParams = Type.Object({
   period: Type.Optional(periodSchema),
   sort: Type.Optional(Type.String({ description: "排序属性，降序在前面加 -" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: QUERY_MAX_LIMIT, description: `一页几行，默认 ${QUERY_DEFAULT_LIMIT}` })),
-  cursor: Type.Optional(Type.String({ description: "上一页结果里的 nextCursor（只有人工维护的类型能翻页）" })),
+  cursor: Type.Optional(Type.String({ description: "上一页结果里的 nextCursor（只有团队维护的类型能翻页）" })),
   select: Type.Optional(Type.Array(Type.String(), { maxItems: 40, description: "只返回这些属性（_oid 总会带上）" })),
   segment: Type.Optional(Type.String({ description: "只查这个分群里的对象（分群名；resolve_entity 命中分群时给的 _oid 去掉「segment:」前缀就是它）" })),
   include: Type.Optional(
@@ -308,6 +312,12 @@ const metricParams = Type.Object({
     Type.Unsafe<Record<string, unknown>>({ type: "object", additionalProperties: true, description: '筛选：{ "platform": "meta" }，{ "marketing_initiative": "<resolve_entity 给的 _oid>" }，{ "segment": "<分群名>" }（只算这个分群里的对象），或对度量类型属性的条件' }),
   ),
   compare: Type.Optional(Type.Union([Type.Literal("previous_period"), Type.Literal("counterpart")], { description: "和上一期比，或和对照口径（counterpart）比" })),
+  having: Type.Optional(
+    Type.Object(
+      { op: Type.Union([Type.Literal(">"), Type.Literal(">="), Type.Literal("<"), Type.Literal("<=")]), value: Type.Number() },
+      { description: "只留下值满足条件的分组（「上个月买超过 1000 的会员」写 groupBy 会员 + { op: \">\", value: 1000 }），按值从高到低排；列名单用它，不要自己从 rows 里挑" },
+    ),
+  ),
 });
 
 // ---------------------------------------------------------------- describe_ontology
@@ -396,7 +406,8 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
     };
   }
   if (p.link) {
-    const l = rt.links.get(p.link);
+    const lk = pickName(rt.links, p.link, (x) => [x.title]);
+    const l = lk ? rt.links.get(lk) : undefined;
     if (!l) fail(400, "没有关系「{name}」", { name: p.link.slice(0, 80) }, { code: "unknown_link" });
     return { ontology: ontologyOf(l!.ontologyId), link: { ...l, ontologyId: undefined } };
   }
@@ -419,7 +430,7 @@ function guidanceOn(rt: OntologyRuntime, type: string) {
   return out;
 }
 
-/** 概览里条目合计不超过这个数时，每条带一句话（类型带实例数）；超过时只列名字与每类数量、翻页 */
+/** 概览里条目合计不超过这个数时，每条带一句话（类型带对象数）；超过时只列名字与每类数量、翻页 */
 export const OVERVIEW_FULL_MAX = 60;
 /** 只列名字时每页最多几条（各类合计） */
 export const OVERVIEW_PAGE_SIZE = 150;
@@ -431,7 +442,7 @@ type OverviewItem = { kind: "types" | "links" | "metrics" | "segments" | "action
 /**
  * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用构建助手、kumi.ontology.describe() 共用）。
  * 按需加载（用户 2026-10-11）：像 skill 一样目录常驻、细节按需——
- * - 条目合计 ≤ OVERVIEW_FULL_MAX：每条是名字、标题 + 一句话（说明的第一句；类型带方式与实例数，指标带版本、能不能算）；
+ * - 条目合计 ≤ OVERVIEW_FULL_MAX：每条是名字、标题 + 一句话（说明的第一句；类型带方式与对象数，指标带版本、能不能算）；
  * - 更多：只列名字与标题，counts 是每类数量，按 OVERVIEW_PAGE_SIZE 翻页（page），note 写明怎么筛、怎么看细节；
  * - q：按名字、标题、同义词、说明（规范化后包含）筛，筛完再按上面两档。可按的维度、属性、口径都在带参数的 describe 里。
  */
@@ -506,6 +517,7 @@ type QueryArgs = { type: string; where?: Record<string, unknown>; period?: Perio
 
 async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: AbortSignal, userText?: string) {
   const t = typeOrFail(rt, p.type);
+  p = { ...p, type: t.name };
   const limit = Math.max(1, Math.min(QUERY_MAX_LIMIT, Math.floor(p.limit ?? QUERY_DEFAULT_LIMIT)));
   const user = asUser(ctx);
   // 负责人（P1 N2）：where 里的 owner 可以写成员名字或邮箱
@@ -515,7 +527,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   const liveNexts: unknown[] = [];
   let rows: Record<string, unknown>[];
   let out: Record<string, unknown>;
-  // 分群（P1 N1）：先算出命中的对象，人工维护的按 _oid 筛，实时的取回来后再筛
+  // 分群（P1 N1）：先算出命中的对象，团队维护的按 _oid 筛，实时的取回来后再筛
   let seg: { name: string; title: string; v: number; count: number; truncated: boolean; ids: Set<string> } | null = null;
   if (p.segment) {
     const def = findSegment(rt, p.segment);
@@ -620,7 +632,9 @@ export const queryObjectsTool = query;
 
 // ---------------------------------------------------------------- 同一组读函数（P1 N8：Agent 工具与应用 kumi.ontology 共用）
 
-export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart" };
+export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; having?: { op: ">" | ">=" | "<" | "<="; value: number } };
+
+const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b };
 
 /**
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
@@ -637,6 +651,13 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     signal: o.signal,
     locale: "zh",
   });
+  // 列名单（谁超过 1000）：服务端按值筛、从高到低排，模型照着列（走查 11 严重 4：从 20 行里自己挑，漏了 M1014 ¥1,009）
+  const having = params.having && HAVING[params.having.op] && Number.isFinite(params.having.value) && params.groupBy?.length ? params.having : null;
+  if (having) {
+    const all = res.rows.length;
+    res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+    (res as MetricResult & { having?: unknown }).having = { op: having.op, value: having.value, matched: res.rows.length, of: all };
+  }
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
@@ -648,7 +669,12 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...rest,
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
-    answerNotes: metricAnswerNotes(res),
+    answerNotes: [
+      ...metricAnswerNotes(res),
+      ...(having
+        ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
+        : []),
+    ],
     ...(notes.length ? { notes } : {}),
     ...(warnings.length ? { warnings: warnings.map((w) => inLang(w.message, w.params)) } : {}),
     ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
@@ -709,7 +735,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     name: "describe_ontology",
     label: ONTOLOGY_TOOL_LABELS.describe_ontology,
     description:
-      "读绑定的本体：不带参数是概览（类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，可以 q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的全部细节（属性、约束、说明、口径、可按的维度、版本、能不能算）。",
+      "读绑定的本体：不带参数是概览（类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，可以 q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的全部细节（属性、验证规则、AI 指令、口径、可按的维度、版本、能不能算）。",
     parameters: describeParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
@@ -770,7 +796,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     label: ONTOLOGY_TOOL_LABELS.query_objects,
     description:
       "按类型查本体里的对象（明细）：where 筛选、period 限定时间、sort 排序、select 只取部分属性、include 沿关系带出相连对象。" +
-      `一页默认 ${QUERY_DEFAULT_LIMIT} 行、最多 ${QUERY_MAX_LIMIT} 行；实时类型直接查来源（每次最多 1,000 条、不翻页），人工维护的类型用 nextCursor 翻页。` +
+      `一页默认 ${QUERY_DEFAULT_LIMIT} 行、最多 ${QUERY_MAX_LIMIT} 行；实时类型直接查来源（每次最多 1,000 条、不翻页），团队维护的类型用 nextCursor 翻页。` +
       "要合计、比率、分组的数字用 compute_metric，不要自己把行加起来。结果里 truncated 为 true 时回答要说明数据不全；answerNotes 是这次查询的情况，回答时照做；" +
       "notes 是这个口径的注意事项，回答时照做。",
     parameters: queryParams,
@@ -799,7 +825,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +
-      '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。',
+      '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
+      "列「谁超过 X」这类名单：groupBy 按对象拆，再写 having（{ op: \">\", value: 1000 }），服务端筛好、从高到低排，照 rows 列全并用 show_card 表格带来源，不要自己从 rows 里挑。",
     parameters: metricParams,
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
@@ -828,7 +855,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     },
   } as AgentHarnessTool<ToolContext, typeof metricParams, Record<string, never>> as never);
 
-  // 使用缺口（P1 E1）：基准问题评估里不编译（评估运行不记缺口）
+  // 改进建议（P1 E1）：基准问题评估里不编译（评估运行不记缺口）
   if (!tc.ontologyEval) {
     tc.labels.set(REPORT_GAP_TOOL, REPORT_GAP_LABEL);
     tc.approvalPolicy.set(REPORT_GAP_TOOL, () => false);
@@ -838,7 +865,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       label: REPORT_GAP_LABEL,
       description:
         "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
-        "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。",
+        "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。" +
+        "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人在构建助手里配。",
       parameters: reportGapParams,
       executionMode: "sequential",
       async execute(_id, params, _u, toolContext, _inv, context) {

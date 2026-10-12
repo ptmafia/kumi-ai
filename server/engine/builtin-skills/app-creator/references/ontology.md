@@ -23,10 +23,10 @@
 
 **构建时**用 `describe_ontology` 工具（你在构建应用时就有）看工作空间里已发布的本体，把要用的名字定下来写进代码；**应用运行时不再读本体定义**——像技能一样，目录常驻、细节按需。
 
-- 不带参数是概览：本体**标识**（核心是 `core`，场景是自己的标识，例如 `promo`），类型、关系、指标、分群、动作的名字和一句话。本体大时概览只列名字和每类数量：用 `q` 按关键词筛（「ROAS」「营销活动」），`page` 翻页。
+- 不带参数是概览：本体**标识**（公共本体是 `core`，场景是自己的标识，例如 `promo`），类型、关系、指标、分群、动作的名字和一句话。本体大时概览只列名字和每类数量：用 `q` 按关键词筛（「ROAS」「营销活动」），`page` 翻页。
 - 带 `type` / `metric` / `action` 看那一项的细节（属性、口径、可按的维度、动作的参数）。只看要用的那几项。
 - 记下要用的：本体标识、类型名、指标名、分群名、动作名。名字只用 describe 里出现过的，不要猜。
-- 场景里的指标、分群、动作名带前缀（`promo.roas`）；场景复用的核心指标不带。
+- 场景里的指标、分群、动作名带前缀（`promo.roas`）；场景复用的公共指标不带。
 - 需要的指标或动作本体里没有：告诉用户「本体里还没有『复购率』」，请他在本体助手里加上，不要在应用里自己算一个替代。
 
 ## 3. 在 kumi-app.json 里声明
@@ -45,7 +45,7 @@
 ```
 
 - `use`：要读的本体标识（`core` 或场景标识），至少一个。每一个对应权限 `ontology.read:<标识>`，授权页显示「读取本体「…」（指标、对象）」。
-- `actions`：要执行的本体动作全名（核心动作原样，场景动作「标识.动作名」）。每一个对应权限 `ontology.action:<动作>`，授权页显示「执行本体动作「…」（每次会先请你确认）」。动作所在的本体也要写进 `use`。
+- `actions`：要执行的本体动作全名（公共本体动作原样，场景动作「标识.动作名」）。每一个对应权限 `ontology.action:<动作>`，授权页显示「执行本体动作「…」（每次会先请你确认）」。动作所在的本体也要写进 `use`。
 - `segments`：用到的分群名。不影响能不能用，但有人改、删这个分群时，Kumi 会在确认卡上提醒「有 1 个应用在用它」。用到就写上。
 - 这些权限 Kumi 会自动加进 `permissions`，不用手写。使用者打开应用时和其他权限在同一页一起确认，不多一步。
 
@@ -74,7 +74,7 @@ const hits = await kumi!.ontology.resolve("双 11", { type: "marketing_initiativ
 caption.textContent = kumi!.ontology.sourceLabel(roas);              // 出处：「ROAS · 平台口径 v1 · 实时 · 含 Meta、Google Ads」
 ```
 
-- `query(type, q)`：`where` 和 `kumi.tables` 的写法一样（直接写值 = 等于；`gt / gte / lt / lte / ne / contains / in / empty`；多个条件是「且」）；`period` 按类型的时间属性筛；`sort` 降序加 `-`；`limit` 1–200（默认 50）；人工维护的类型用 `nextCursor` 翻页，实时类型不翻页（每次最多 1,000 条，`truncated: true` 时说明数据不全）；`include: [{ link }]` 沿关系带出相连的对象；`select` 只取部分属性。
+- `query(type, q)`：`where` 和 `kumi.tables` 的写法一样（直接写值 = 等于；`gt / gte / lt / lte / ne / contains / in / empty`；多个条件是「且」）；`period` 按类型的时间属性筛；`sort` 降序加 `-`；`limit` 1–200（默认 50）；团队维护的类型用 `nextCursor` 翻页，实时类型不翻页（每次最多 1,000 条，`truncated: true` 时说明数据不全）；`include: [{ link }]` 沿关系带出相连的对象；`select` 只取部分属性。
 - `metric(name, q)`：`period` 必填（`today`、`yesterday`、`last_7_days`、`last_14_days`、`last_30_days`、`last_90_days`、`this_week`、`last_week`、`this_month`、`last_month` 或 `{ from, to }`）；`groupBy` 只能用指标「可按」里的维度（describe 里的 `dimensions`）；按时间分组写 `groupBy: ["date"]` + `grain: "day" | "week" | "month"`；`filters` 按维度筛（`{ marketing_initiative: "<_oid>" }`）；`compare: "previous_period"` 每行带 `previous` 与 `change`。
 - 结果里的对象（`group` 里的维度）是 `{ id, title }`：显示 `title`，要跳转或再查用 `id`（就是 `_oid`）。
 - 个人信息（邮箱、电话、地址）在结果里已经打码，应用拿不到原值，也不能按它们的部分值筛选。
@@ -99,7 +99,7 @@ caption.textContent = kumi!.ontology.sourceLabel(roas);              // 出处�
 </div>
 ```
 
-- 出处写明了这个数是哪个口径、哪个版本、实时还是人工维护、含哪些平台、是不是只算了某个分群——和 Agent 卡片上的「来源：」逐字相同，使用者能对得上。
+- 出处写明了这个数是哪个口径、哪个版本、实时还是团队维护、含哪些平台、是不是只算了某个分群——和 Agent 卡片上的「来源：」逐字相同，使用者能对得上。
 - 出处已经按使用者的界面语言写好，原样显示，不要改写、翻译或截短。
 - `truncated: true` 时在出处旁边加一句「数据不全（实时查询有上限），数字偏小」；有 `totals`（多个币种）时按币种分别显示，不要相加。
 
@@ -136,7 +136,7 @@ try {
 | 指标暂不可算（缺设置、需要先同意存数据） | 400 `metric_unavailable`，message 写了原因 | 在这张卡片上显示原因，别的卡片照常 |
 | 实时数据的来源没接入 / 使用者没连接账号 | 409 `integration_missing` / `integration_not_connected` | 提示「请先在 Kumi 的「连接与能力 → 系统集成」里连接」 |
 | 条件或分组不对 | 400 `bad_query` / `bad_filter` / `bad_group_by` | 代码 bug |
-| 动作这次不能执行（违反约束、前置条件不满足） | 400 `action_check`，message 写了原因 | 显示 message |
+| 动作这次不能执行（违反验证规则、前置条件不满足） | 400 `action_check`，message 写了原因 | 显示 message |
 | 使用者在确认卡上拒绝 | `KumiError` code `rejected` | 什么都不用做，按钮恢复 |
 | 调用太频繁 | 429 | 合并请求：一次 metric 带 groupBy，不要按对象循环调 |
 

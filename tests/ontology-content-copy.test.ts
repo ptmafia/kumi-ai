@@ -22,17 +22,17 @@ const scratch: OntologyDef = {
 const mixed: OntologyDef = { ...dtc, types: [...dtc.types, native("influencer", "达人")], metrics: [...dtc.metrics, metric("cost_per_engagement", "单次互动成本")] };
 const DTC_WORDS = /ROAS|双 11|广告活动|营销活动|订单|新客|平台对账/;
 
-test("数据状态标签：只有平台来源是只实时查询，只有上传的数据是存在 Kumi，两者都有写清两种", () => {
+test("数据状态标签：只有平台来源是只实时查询，只有上传的数据是导入到 Kumi，两者都有写清两种", () => {
   assert.equal(dataModeOf({ ...dtc, types: dtc.types.filter((x) => x.origin === "source") }).key, "live");
   assert.equal(dataModeOf(scratch).key, "stored");
-  assert.equal(dataModeOf(scratch).label, "数据存在 Kumi");
+  assert.equal(dataModeOf(scratch).label, "导入到 Kumi");
   assert.equal(dataModeOf(mixed).key, "mixed");
   assert.equal(dataModeOf({ ...scratch, types: [] }).key, null);
-  // 场景用的核心类型也算
+  // 场景用的公共类型也算
   assert.equal(dataModeOf({ ...scratch, types: [], uses: ["influencer"] }, scratch).key, "stored");
 });
 
-test("分组规则的说法只在定义里有「团队维护的类型 ← 别的类型」的人工关系时出现", () => {
+test("分组规则的说法只在定义里有「团队维护的类型 ← 别的类型」的手动关联时出现", () => {
   assert.equal(groupingPhrase(dtc), "把广告活动归到营销活动");
   assert.equal(groupingPhrase(scratch), null);
   assert.equal(groupingPhrase(mixed), "把广告活动归到营销活动");
@@ -81,4 +81,14 @@ test("新建 Agent 的默认说明、指令按本体的类型和指标生成；�
   assert.match(m.prompt, /团队/);
   // 没有基准问题时开场问题按定义举例
   assert.ok(agentDefaults(scratch, null, []).starters.length > 0);
+});
+
+test("待处理里有要所有者同意保存的条目：说明写按钮上的「同意保存」，不写「全部通过」（走查 11 G1）", () => {
+  const pii: ChangeOp = { id: "p", op: "add", kind: "type", name: "member", group: "structure", value: { name: "member", title: "会员", properties: [{ name: "phone", title: "手机", type: "phone", pii: "contact" }] } } as never;
+  const only = reviewWhy([pii], scratch, { consent: 1, blocking: 1 });
+  assert.match(only, /「同意保存」/);
+  assert.doesNotMatch(only, /全部通过/);
+  const mixed = reviewWhy([pii, { id: "m", op: "add", kind: "metric", name: "x", group: "metric" }], scratch, { consent: 1, blocking: 2 });
+  assert.match(mixed, /「同意保存」/);
+  assert.match(mixed, /「全部通过」/);
 });

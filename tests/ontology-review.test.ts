@@ -137,7 +137,7 @@ test("待处理清单：从本页发起评审（不在会话里）、能发布�
   list = (await app.request("/ontology/core/changes")).body;
   assert.equal(list.pending, 0, "整体通过算进每一组");
   assert.equal(list.review, null);
-  // 直接通过：编辑者（不能发布核心）不行，所有者可以
+  // 直接通过：编辑者（不能发布公共本体）不行，所有者可以
   const ch2 = { ...metricChange(), value: { ...(metricChange().value as object), title: "预算合计（v3）" } };
   await run("又改", [{ id: "c3", name: "save_ontology", args: { changes: [ch2] } }]);
   list = (await app.request("/ontology/core/changes")).body;

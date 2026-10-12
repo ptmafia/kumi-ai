@@ -1,5 +1,5 @@
 /**
- * 本体实例接口（计划 M1-5）：/api/ontology/objects、/api/ontology/links 端到端，经真实发布（M1-4）：
+ * 本体对象接口（计划 M1-5）：/api/ontology/objects、/api/ontology/links 端到端，经真实发布（M1-4）：
  * 增改删与乐观锁、权限（成员只读）、来源类型只读、关系与 required、场景扩展、导出 CSV 与审计、发布时的数据检查与去类型软删。三库都跑。
  */
 import test, { after } from "node:test";
@@ -49,7 +49,7 @@ const ok = (r: { status: number; body: any }, status = 200) => {
   return r.body;
 };
 
-/** 核心：营销活动（去掉 guard：它引用的广告活动关系要集成）+ 预算行 */
+/** 公共本体：营销活动（去掉 guard：它引用的广告活动关系要集成）+ 预算行 */
 const strip = (t: typeof INITIATIVE) => {
   const { slot: _s, ...rest } = { ...t } as any;
   void _s;
@@ -82,7 +82,7 @@ async function publishDraft(cookie: string, ref: string, def: OntologyDef) {
 const T = "/ontology/objects/marketing_initiative";
 let a: any;
 
-test("发布核心后：编辑者能增改删，成员只读；乐观锁 409；错误约束拒绝、warn 返回警告", async () => {
+test("发布公共本体后：编辑者能增改删，成员只读；乐观锁 409；错误验证规则拒绝、warn 返回警告", async () => {
   ok(await publishDraft(OWNER, "core", coreDef()));
   a = ok(await call(ED, T, "POST", { value: { code: "11", name: "双11", status: "draft", start_date: "2026-11-01" } }), 201).object;
   assert.equal(a._version, 1);
@@ -150,7 +150,7 @@ test("场景扩展：经场景发布后按场景读写；导出 CSV 带扩展列
   for (const act of ["ontology.object.insert", "ontology.object.update", "ontology.link.insert", "ontology.export"]) assert.ok(actions.includes(act), `缺审计 ${act}`);
 });
 
-test("发布时的数据检查：加必填且已有空值拒绝；新 error 约束有违反只警告；去掉类型后实例软删", async () => {
+test("发布时的数据检查：加必填且已有空值拒绝；新 error 验证规则有违反只警告；去掉类型后对象软删", async () => {
   const required = coreDef({ types: [{ ...strip(INITIATIVE), properties: strip(INITIATIVE).properties.map((p: any) => (p.name === "end_date" ? { ...p, required: true } : p)) }, strip(BUDGET_LINE)] });
   const blocked = await publishDraft(OWNER, "core", required);
   assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
@@ -162,7 +162,7 @@ test("发布时的数据检查：加必填且已有空值拒绝；新 error 约�
   assert.ok(pub.body.warnings.some((w: any) => w.code === "constraint_violations" && w.params.n === 1));
   const v = await findRows("onto_violations", { workspaceId: ws, constraintName: "budget_small" });
   assert.equal(v.length, 1);
-  // 去掉预算行类型：实例软删
+  // 去掉预算行类型：对象软删
   const noLines = coreDef({ types: [strip(INITIATIVE)], links: [], constraints: stricter.constraints });
   const pub2 = await publishDraft(OWNER, "core", noLines);
   assert.equal(pub2.status, 200, JSON.stringify(pub2.body));

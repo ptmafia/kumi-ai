@@ -1,5 +1,5 @@
 // 自动规则的每日汇总邮件（本体 P1 设计 §4.3「邮件」、计划 N5）：每个工作空间一个定时任务 ontology_mail_digest，
-// 每天 18:00（工作空间时区 = 核心本体的时区，没有核心用 UTC）把当天发给每个人的 ontology_rule 通知汇总成一封邮件。
+// 每天 18:00（工作空间时区 = 公共本体的时区，没有公共本体用 UTC）把当天发给每个人的 ontology_rule 通知汇总成一封邮件。
 // 每人可以关（memberships.ruleMail = 0，账户菜单里的开关）；部署没配邮件服务时不建这个任务（已有的任务下一次运行时自己删掉）。
 import { In, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";

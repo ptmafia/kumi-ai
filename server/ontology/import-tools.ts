@@ -5,7 +5,7 @@
 // - import_objects：一律要确认、不幂等；确认卡（action-preview 同一套 diff 组件 + data.ontologyImport）列出对应关系、计数、
 //   个人信息的同意书；对应关系可以在卡片上改（修改后执行，执行时重新校验）。含个人信息时必须由人确认（tc.forced）。
 //   运行者是工作空间所有者：确认即同意保存（写同意记录）；不是所有者：挂起、通知所有者，所有者同意后自动导入。
-// - 评估运行里拒绝写入。只能导入运行者能编辑、且（绑定本体的 Agent）在绑定范围里的人工维护类型。
+// - 评估运行里拒绝写入。只能导入运行者能编辑、且（绑定本体的 Agent）在绑定范围里的团队维护类型。
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
@@ -44,7 +44,7 @@ const errText = (e: RowError) => `第 ${e.row} 行：${zh(e.message, e.params)}`
 /** 构建助手（Agent 配置 ontologyCreator）或绑定了本体的 Agent 才有 */
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 
-/** 这次运行能导入的类型（全名）：构建助手 = 运行者能编辑的全部人工维护类型；绑定本体的 Agent = 绑定范围里的 */
+/** 这次运行能导入的类型（全名）：构建助手 = 运行者能编辑的全部团队维护类型；绑定本体的 Agent = 绑定范围里的 */
 async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ name: string; title: string; ontologyId: string; def: import("../../shared/ontology/types.ts").ObjectTypeDef }[]> {
   const bound = tc.ontology ? new Set([...tc.ontology.types.keys()]) : null;
   if (!bound && !isBuilder(cfg)) return [];
@@ -221,7 +221,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     if (!(now.ontology?.ids?.length) && !isBuilder(now)) fail(403, "这个 Agent 已经不再绑定本体，请重新运行");
     const list = await importableTypes(t, now);
     if (type && !list.some((x) => x.name === type) && isBuilder(now)) await explainUnpublished(t, type);
-    if (type && !list.some((x) => x.name === type)) fail(403, "不能导入到「{type}」：只能导入你能编辑的、人工维护的类型（{types}）", { type, types: list.map((x) => x.name).join(", ") || "—" });
+    if (type && !list.some((x) => x.name === type)) fail(403, "不能导入到「{type}」：只能导入你能编辑的、团队维护的类型（{types}）", { type, types: list.map((x) => x.name).join(", ") || "—" });
     return list;
   };
 
@@ -230,7 +230,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     name: "list_import_files",
     label: ONTOLOGY_IMPORT_LABELS.list_import_files,
     description:
-      "缺内部数据（营销活动清单、预算、线下销售、达人名单……）时先调它：列出本会话里用户上传的表格附件、资产库里看得到的表格文件，以及能导入的对象类型（人工维护的，带属性）。" +
+      "缺内部数据（营销活动清单、预算、线下销售、达人名单……）时先调它：列出本会话里用户上传的表格附件、资产库里看得到的表格文件，以及能导入的对象类型（团队维护的，带属性）。" +
       "没有合适的文件时请用户上传：在输入框点附件按钮上传 CSV / Excel；资产库里有的，用 ask_user 列出表格名让用户选。拿到文件后调 preview_import。",
     parameters: listParams,
     executionMode: "sequential",
@@ -259,7 +259,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     name: "preview_import",
     label: ONTOLOGY_IMPORT_LABELS.preview_import,
     description:
-      "读一个表格文件，提出「列 → 属性」的映射（suggestions：每列的候选属性、得分与理由、问题），预览前几行转换后的值和逐行校验（约束、必填、格式），按主键统计新增 / 更新 / 没变 / 出错的行数，并写明含不含个人信息。" +
+      "读一个表格文件，提出「列 → 属性」的映射（suggestions：每列的候选属性、得分与理由、问题），预览前几行转换后的值和逐行校验（验证规则、必填、格式），按主键统计新增 / 更新 / 没变 / 出错的行数，并写明含不含个人信息。" +
       "不写入。映射不对就带 mapping 再调一次。结果里的 importArgs 就是 import_objects 的参数。",
     parameters: previewParams,
     executionMode: "sequential",
@@ -301,7 +301,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     name: "import_objects",
     label: ONTOLOGY_IMPORT_LABELS.import_objects,
     description:
-      "把表格文件导入成对象类型的实例（按主键：已有的更新、没有的新增；空行跳过；出错的行跳过并列出原因）。要用户确认：确认卡上有对应关系（用户可以改）、计数和个人信息的同意书。" +
+      "把表格文件导入成对象类型的对象（按主键：已有的更新、没有的新增；空行跳过；出错的行跳过并列出原因）。要用户确认：确认卡上有对应关系（用户可以改）、计数和个人信息的同意书。" +
       "先用 preview_import 预览、把映射和计数告诉用户，再调它（参数用 preview_import 的 importArgs）。" +
       "含个人信息时：用户是工作空间所有者，确认即同意保存；不是所有者，会通知所有者同意，同意后自动导入——照实告诉用户。导入后数据状态变成「有数据」，可以接着回答用户的问题。",
     parameters: importParams,

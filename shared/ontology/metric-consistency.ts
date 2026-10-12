@@ -2,7 +2,7 @@
  * 指标口径一致（评估指标 metric_consistency；设计 §4.5、§4.6，计划 M1-8）：回答和卡片里标了本体指标名的数字，
  * 是否就是同一次运行里 compute_metric 算出来的那个数。纯函数，服务端（show_card、评估）与前端共用。
  *
- * - 「标了指标名」：卡片上数字的标签（kpi 的 label、表格数字列的列名、图表系列名、改前改后的行名），或回答里指标名后面紧跟的数字，
+ * - 「标了指标名」：卡片上数字的标签（kpi 的 label、表格数字列的列名、图表系列名、变更前后的行名），或回答里指标名后面紧跟的数字，
  *   对上本体指标的标题、同义词或名字（不分大小写、去掉空白与标点比；多个都对上时取最长的那个，所以「ROAS（平台口径）」不会算成「ROAS」）。
  * - 「一致」：卡片——数字用 $ref 引用了这个指标（或它的对照口径、变体）的 compute_metric 结果里的 value / previous（$calc 的每个参数都是这样的引用也算）；
  *   直接写的数字、引用平台自报字段的都不算。回答——数字在显示精度内等于这个指标的 compute_metric 结果里的某个数（百分比互认）。
@@ -128,7 +128,7 @@ function labeledValues(spec: CardSpec): { cells: Labeled[]; rowRefs: { label: st
 
 /**
  * 卡片的指标口径一致：标了指标名的数字几个、引用了同一指标 compute_metric 结果的几个；
- * platformSteps：标了我方口径指标名、引用的却是别的步骤（平台自报字段）的那些步骤。
+ * platformSteps：标了自有口径指标名、引用的却是别的步骤（平台自报字段）的那些步骤。
  */
 export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, vocab: MetricVocab[]): ConsistencyCount {
   let labeled = 0;
@@ -224,7 +224,7 @@ function refsIn(v: unknown, out: { stepId: string; prop: string }[], depth = 0):
 
 /**
  * 要标「平台口径」的步骤（按出处，不按标签）：集成动作的原始结果；本体查询（query_objects）结果里被平台口径指标用到的属性。
- * compute_metric 的出处自己写口径（平台口径 / 我方口径），不另标；别的步骤（读报表、查找对象）不知道口径，不标。
+ * compute_metric 的出处自己写口径（平台口径 / 自有口径），不另标；别的步骤（读报表、查找对象）不知道口径，不标。
  */
 export function platformReportedSteps(spec: CardSpec, lookup: SourceLookup, isPlatformField: PlatformField): string[] {
   const refs: { stepId: string; prop: string }[] = [];

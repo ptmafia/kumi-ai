@@ -1,9 +1,9 @@
 /**
- * 业务地图（计划 §F.1；改版见 docs/research/2026-10-11-ontology-map-viz.md；node 测试直接加载）。
+ * 关系图（计划 §F.1；改版见 docs/research/2026-10-11-ontology-map-viz.md；node 测试直接加载）。
  *
  * 数据（mapData）：
  * - 节点是对象类型（ERD 式小卡片：名字、数据状态、来源平台、「指标 N · 前两个名字」）；只用到一个类型的指标**收进那张卡片**，
- *   用到两个及以上类型的（例如我方口径 ROAS = 店铺订单 ÷ 广告花费）才是胶囊节点，连到它用到的类型（细虚线）；
+ *   用到两个及以上类型的（例如自有口径 ROAS = 店铺订单 ÷ 广告花费）才是胶囊节点，连到它用到的类型（细虚线）；
  * - 关系线**从「一」指向「多」**：多对一的关系反过来画，线上的短句用反向的说法（「有多个」），顺着箭头读得通；
  *   完整的句子仍按定义的方向写，放进提示与抽屉；多对多没有方向，两头都画箭头。
  *
@@ -23,6 +23,7 @@ import { PERSPECTIVE_LABEL } from "./model";
 import { dataGroupOf, linkEnds, linkSentence, linkShort, metricFormula, metricTypes, say, typePlatforms, typeSentence, type DataGroup } from "./readable";
 import { clipText, overlaps, textWidth } from "./graphLayout";
 import { endName } from "./objectsModel";
+import { coreMetricsInScope } from "../../../shared/ontology/scope.ts";
 
 /** 类型数到这么多就是「大图」：打开时先看连通块概览，选中类型时只画它两跳以内的 */
 export const BIG_MAP_TYPES = 40;
@@ -37,7 +38,7 @@ export type MapMetric = {
   label: string;
   /** 一句话公式：「单次互动成本 = 合作费用 ÷ 互动数」 */
   formula: string;
-  /** 口径（平台口径 / 我方口径） */
+  /** 口径（平台口径 / 自有口径） */
   perspective: string;
   status: DataStatus | null;
   /** 用到的类型（地图上的 id） */
@@ -54,7 +55,7 @@ export type MapNode = {
   group: DataGroup;
   /** 类型的来源平台（状态行后面「· Meta · Google」） */
   platforms?: string[];
-  /** 场景页里引用的共享核心类型 */
+  /** 场景页里引用的公共本体类型 */
   dashed?: boolean;
   status?: DataStatus | null;
   /** 类型：只用到它的指标（收进卡片） */
@@ -90,8 +91,8 @@ export const metricNodeId = (name: string) => `metric:${name}`;
 export type MapData = { nodes: MapNode[]; edges: MapEdge[]; links: Map<string, LinkDef>; metrics: MapMetric[] };
 
 /**
- * 地图的节点与边。核心页：全部类型 + 跨类型指标；场景页：本场景的类型、引用的核心类型（虚线框）、本场景的指标（含复用的核心指标）；
- * 核心里两端都被引用的关系也画（虚线）。status / metricStatus 不给时节点只写「实时」「团队维护」。
+ * 地图的节点与边。公共本体页：全部类型 + 跨类型指标；场景页：本场景的类型、引用的公共类型（虚线框）、本场景的指标（含复用的公共指标）；
+ * 公共本体里两端都被引用的关系也画（虚线）。status / metricStatus 不给时节点只写「实时」「团队维护」。
  */
 export function mapData(o: {
   layer: Layer;
@@ -146,6 +147,12 @@ export function mapData(o: {
   const metrics: MapMetric[] = [];
   if (o.metrics !== false) {
     const own = o.def.metrics.map((m) => (isMetricReuse(m) ? (o.core?.metrics.find((x) => !isMetricReuse(x) && x.name === m.reuse) as MetricDef | undefined) : m)).filter((m): m is MetricDef => !!m);
+    // 场景引用的公共本体类型上的指标（不用复用也能用，和运行时同一套范围）：引用的类型上不再写「还没有指标」（走查 11 X3）
+    if (o.layer === "scenario" && o.core)
+      for (const n of coreMetricsInScope(o.def, o.core)) {
+        const m = o.core.metrics.find((x) => !isMetricReuse(x) && x.name === n) as MetricDef | undefined;
+        if (m && !own.some((x) => x.name === n)) own.push(m);
+      }
     const formulaDef = o.layer === "scenario" && o.core ? { ...o.def, measures: [...o.def.measures, ...o.core.measures] } : o.def;
     for (const m of own) {
       const types = [
@@ -274,7 +281,7 @@ export type PlacedMapEdge = MapEdge & {
 export type MapBlock = Box & {
   id: string;
   kind: "graph" | "orphans";
-  /** 块名：最核心的类型（关系最多） */
+  /** 块名：最关键的类型（关系最多） */
   title: string;
   core: string;
   typeCount: number;

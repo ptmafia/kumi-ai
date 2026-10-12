@@ -1,8 +1,8 @@
-// 本体运行时（计划 M1-6）：按 Agent 绑定（本体 id 列表）装出一次运行用的定义——核心 + 绑定的场景，类型 / 关系 / 度量 / 指标 / 动作
-// 摊平成全名索引，带上核心的设置（setting.* 取值、时区、币种）。是实例层 InstanceRuntime 的超集（catalogOf 照样能用）。
-// - 权限：绑定的每个本体按运行者的查看权限读（看不到的跳过，记进 skipped）；只绑了场景时，核心按「场景依赖」读已发布版本（不判权限）。
-// - 裁剪：绑定了核心 → 核心的全部类型；只绑场景 → 场景 uses 的核心类型 + 场景自己的类型。关系两端都在范围里才留。
-// - 指标：核心的（绑了核心时）、场景的（全名「slug.name」）、场景 reuse 的核心指标、度量全落在场景 uses 类型上的核心指标（scope = core）。
+// 本体运行时（计划 M1-6）：按 Agent 绑定（本体 id 列表）装出一次运行用的定义——公共本体 + 绑定的场景，类型 / 关系 / 度量 / 指标 / 动作
+// 摊平成全名索引，带上公共本体的设置（setting.* 取值、时区、币种）。是对象层 InstanceRuntime 的超集（catalogOf 照样能用）。
+// - 权限：绑定的每个本体按运行者的查看权限读（看不到的跳过，记进 skipped）；只绑了场景时，公共本体按「场景依赖」读已发布版本（不判权限）。
+// - 裁剪：绑定了公共本体 → 公共本体的全部类型；只绑场景 → 场景 uses 的公共类型 + 场景自己的类型。关系两端都在范围里才留。
+// - 指标：公共本体的（绑了公共本体时）、场景的（全名「slug.name」）、场景 reuse 的公共指标、度量全落在场景 uses 类型上的公共指标（scope = core）。
 // - draft: true 给评估与试算用：用草稿（按发布规则补上槽位、指标版本与可算性），v 仍是已发布的版本号。
 //   drafts 可以按本体 id 换掉库里的草稿（试算还没保存的口径选项；M2-3 previewMetric）。
 import { getOntology, ontologyData, coreRow } from "./defs.ts";
@@ -24,7 +24,7 @@ export type RuntimeLink = LinkDef & { ontologyId: string; /** 全名 */ fromType
 export type RuntimeMeasure = MeasureDef & { ontologyId: string; /** 全名 */ fullName: string; onType: string };
 export type RuntimeMetric = {
   def: MetricDef;
-  /** 全名：核心原样，场景「slug.name」 */
+  /** 全名：公共本体原样，场景「slug.name」 */
   name: string;
   ontologyId: string;
   v: number;
@@ -32,11 +32,11 @@ export type RuntimeMetric = {
   /** "core" 或场景标识 */
   scope: "core" | string;
   scenarioTitle?: string;
-  /** 场景里 reuse 的核心指标：从哪个场景来 */
+  /** 场景里 reuse 的公共指标：从哪个场景来 */
   reusedBy?: string[];
 };
 
-/** 分群（P1 N1）：全名「slug.name」（核心原样）；on 是类型全名；metrics 是条件里写的指标名 → 运行时里的全名；links 是条件里写的关系名 → 存储名、方向、对端类型 */
+/** 分群（P1 N1）：全名「slug.name」（公共本体原样）；on 是类型全名；metrics 是条件里写的指标名 → 运行时里的全名；links 是条件里写的关系名 → 存储名、方向、对端类型 */
 export type RuntimeSegment = {
   def: SegmentDef;
   name: string;
@@ -62,7 +62,7 @@ export type OntologyRuntime = {
   /** 绑定里看不到 / 没发布的本体 */
   skipped: { id: string; reason: "not_found" | "unpublished" }[];
   draft: boolean;
-  /** 核心是否在绑定里（只绑场景时核心只按依赖装进来） */
+  /** 公共本体是否在绑定里（只绑场景时公共本体只按依赖装进来） */
   coreBound: boolean;
 };
 
@@ -70,7 +70,7 @@ const DEFAULT_SETTINGS: OntologySettings = { autoApply: true, values: {}, timezo
 
 type Loaded = { id: string; name: string; layer: Layer; slug: string; v: number; def: OntologyDef; hash: string; settings: OntologySettings };
 
-/** 试算用：按本体 id（核心也可以用 "core"）替换库里的草稿（计划 M2-3 previewMetric） */
+/** 试算用：按本体 id（公共本体也可以用 "core"）替换库里的草稿（计划 M2-3 previewMetric） */
 type DraftOverrides = Record<string, OntologyDef>;
 const overrideOf = (drafts: DraftOverrides | undefined, id: string, layer: Layer) => drafts?.[id] ?? (layer === "core" ? drafts?.core : undefined);
 
@@ -93,7 +93,7 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
   return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def: pub.def, hash: pub.definitionHash, settings };
 }
 
-/** 核心按场景依赖读（不判权限）：已发布版本；draft 时用草稿 */
+/** 公共本体按场景依赖读（不判权限）：已发布版本；draft 时用草稿 */
 async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOverrides): Promise<Loaded | null> {
   const row = await coreRow(ctx);
   if (!row?.locatorId || row.deletedAt) return null;
@@ -112,7 +112,7 @@ async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOver
 }
 
 /**
- * 按绑定装运行时。binding.ids 是本体资产 id（ontology_…；"core" 指共享核心）；binding.actions 是允许的动作全名（不给 = 全部）。
+ * 按绑定装运行时。binding.ids 是本体资产 id（ontology_…；"core" 指公共本体）；binding.actions 是允许的动作全名（不给 = 全部）。
  * 绑定为空或全部看不到时返回空运行时（core 为 null、没有类型）。
  */
 export async function loadRuntime(ctx: Context, binding: { ids: string[]; actions?: string[] }, o: { draft?: boolean; drafts?: DraftOverrides } = {}): Promise<OntologyRuntime> {
@@ -122,11 +122,11 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   const ids = [...new Set(binding.ids ?? [])];
   let core: Loaded | null = null;
   let coreBound = false;
-  // 先装核心（场景的名字解析要用到）
+  // 先装公共本体（场景的名字解析要用到）
   const coreRef = await coreRow(ctx);
   for (const id of ids) {
     if (id !== "core" && id !== coreRef?.id) continue;
-    // 没有核心时不顺手建一个（getOntology("core") 会建）
+    // 没有公共本体时不顺手建一个（getOntology("core") 会建）
     const r = coreRef && !coreRef.deletedAt ? await loadUnit(ctx, coreRef.id, draft, null, o.drafts) : "not_found";
     if (typeof r === "string") skipped.push({ id, reason: r });
     else {
@@ -160,7 +160,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   };
   if (!rt.core && !rt.scenarios.length) return rt;
 
-  // 类型与关系：用实例层的目录（全名），再按绑定裁剪
+  // 类型与关系：用对象层的目录（全名），再按绑定裁剪
   const cat = catalogOf(rt);
   const inScope = new Set<string>();
   for (const [name, t] of cat.types) {
@@ -200,7 +200,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   if (coreBound) {
     for (const m of coreDef?.metrics ?? []) if (!isMetricReuse(m)) addCore(m.name);
   } else {
-    // 只绑场景：度量全落在场景引用的核心类型上的核心指标也看得到（与可答性检查同一套判断，shared/ontology/scope.ts；走查 10 阻断 2）
+    // 只绑场景：度量全落在场景引用的公共类型上的公共指标也看得到（与可答性检查同一套判断，shared/ontology/scope.ts；走查 10 阻断 2）
     for (const s of rt.scenarios) for (const name of coreMetricsInScope(s.def, coreDef)) addCore(name);
   }
   for (const s of rt.scenarios)
@@ -222,7 +222,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
       rt.actions.set(name, { ...a, name, ontologyId: u.id });
     }
   }
-  // 分群：绑定单元里的（核心只按依赖装进来时不带核心的分群）
+  // 分群：绑定单元里的（公共本体只按依赖装进来时不带公共本体的分群）
   for (const u of units) {
     if (u.layer === "core" && !coreBound) continue;
     const scope: NameScope = { layer: u.layer, slug: u.slug, core: coreDef };
@@ -236,7 +236,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
         const full = isMetricReuse(m) || u.layer === "core" ? local : scopedName("scenario", u.slug, local);
         if (rt.metrics.has(full)) metrics[local] = full;
       }
-      // 场景看得到的核心指标（和指标装载同一套范围，scope.ts）：条件里写核心指标名
+      // 场景看得到的公共指标（和指标装载同一套范围，scope.ts）：条件里写公共指标名
       if (u.layer === "scenario") for (const name of coreMetricsInScope(u.def, coreDef)) if (rt.metrics.has(name)) metrics[name] ??= name;
       const links: RuntimeSegment["links"] = {};
       for (const l of rt.links.values()) {

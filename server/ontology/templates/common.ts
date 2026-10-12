@@ -1,4 +1,4 @@
-// 两个营销起步模板共用的部分：营销活动（团队维护）、它和广告活动的关系与约束、改预算的动作、报表口径与回补窗口的说明。
+// 两个营销起步模板共用的部分：营销活动（团队维护）、它和广告活动的关系与验证规则、改预算的动作、报表口径与回补窗口的说明。
 import { msg } from "../../../shared/i18n/index.ts";
 import type { ActionDef, ConstraintDef, GuidanceDef, LinkDef, ObjectTypeDef, SegmentDef } from "../../../shared/ontology/types.ts";
 import { prop, type Tx } from "../packs/build.ts";
@@ -112,7 +112,7 @@ export function reportingGuidance(tx: Tx, has: Record<PlatformRole, boolean>, fa
     out.push(
       at({
         name: "platform_vs_ours",
-        text: tx(msg("平台口径和我方口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
+        text: tx(msg("平台口径和自有口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。")),
         triggers: ["ROAS", "口径", "转化", "订单", "回报", "attribution", "conversion", "コンバージョン"],
       }),
     );

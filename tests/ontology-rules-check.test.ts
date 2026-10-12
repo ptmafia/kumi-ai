@@ -387,7 +387,7 @@ test("额度：每条规则每天 3 次 Agent 分析、每个工作空间每天 
   }
 });
 
-test("成员离开：他建的规则暂停、通知本体负责人可以接管；接管后恢复", async () => {
+test("成员离开：他建的规则暂停、通知本体所有者可以接管；接管后恢复", async () => {
   clock = T - H;
   const leaver = await addMember("u_rc_leave", "editor");
   const rule = await R.createRule(leaver, coreId, { when: { segment: "big_budget", on: "enter" }, then: [{ notify: ["creator"] }] });

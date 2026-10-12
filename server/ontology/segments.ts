@@ -1,5 +1,5 @@
-// 分群（P1 设计 §2.1；计划 N1）：按条件圈出一组对象（「高潜活动」），Agent、实例筛选、试算、自动规则、应用共用。
-// - 纯属性条件：人工维护的类型编成 SQL（compileExprSql，me() 是参数；负责人只看属性时 owner 也编进去）；编不了（负责人要继承或按规则算）或来源类型时在内存里逐个求值
+// 分群（P1 设计 §2.1；计划 N1）：按条件圈出一组对象（「高潜活动」），Agent、对象筛选、试算、自动规则、应用共用。
+// - 纯属性条件：团队维护的类型编成 SQL（compileExprSql，me() 是参数；负责人只看属性时 owner 也编进去）；编不了（负责人要继承或按规则算）或来源类型时在内存里逐个求值
 //   （来源类型实时取，最多 1,000 条）。
 // - 用到 metric()：同一个指标、同一段期间只算一次 computeMetric({ groupBy: [分群的类型] })，按对象取值；daysInRow() 按天分桶，
 //   只看最近 14 个已经结束的整天（今天不算，平台会回补）。没有数据的对象指标值是 null（比较为假）。
@@ -7,6 +7,7 @@
 // - 能不能算：发布时写回 availability（publish.ts 的 segmentAvailability）；暂不可算 → 400 segment_unavailable，原因沿用指标的。
 import { In, IsNull } from "typeorm";
 import { ApiError, type Context } from "../store";
+import { pickName } from "./rt-names.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import { DAYS_IN_ROW_LOOKBACK, SEGMENT_DEFAULT_WINDOW, SEGMENT_OBJECTS_MAX, type PropertyDef } from "../../shared/ontology/types.ts";
 import { dateInZone, evalBool, ExprError, exprCalls, exprRefs, parseExpr, type Expr, type ExprRecord } from "../../shared/ontology/expr.ts";
@@ -19,6 +20,7 @@ import { ownerIsVirtual, ownerPushable } from "./owner-sql.ts";
 import { computeMetric, findMetric, type GroupValue, type MetricResult } from "./metrics.ts";
 import { fetchLive, LIVE_MAX_ROWS } from "./live.ts";
 import { linkedIds } from "./links.ts";
+import { peerRecords } from "./traverse.ts";
 import { storedTarget } from "./objects.ts";
 import { recordOf } from "./target.ts";
 import type { OntologyRuntime, RuntimeSegment } from "./runtime.ts";
@@ -32,7 +34,7 @@ const METRIC_GROUPS_FOR_SEGMENT = 5_000;
 
 export type SegmentMembers = {
   segment: { name: string; title: string; v: number; ontologyId: string; on: string };
-  /** 命中的对象（最多 500 个；纯属性的人工维护类型按 id 排序，指标分群按花费从高到低） */
+  /** 命中的对象（最多 500 个；纯属性的团队维护类型按 id 排序，指标分群按花费从高到低） */
   oids: string[];
   /** 命中总数（截断时是看过的对象里命中的个数） */
   count: number;
@@ -44,15 +46,12 @@ export type SegmentMembers = {
   sample: { oid: string; title: string }[];
 };
 
-const lower = (s: string) => s.trim().toLowerCase();
-
 /** 按全名、场景短名、标题、同义词找分群 */
 export function findSegment(rt: OntologyRuntime, name: string): RuntimeSegment {
   const all = [...(rt.segments?.values() ?? [])];
-  const hit =
-    rt.segments?.get(name) ??
-    all.find((s) => s.def.name === name) ??
-    all.find((s) => lower(s.def.title) === lower(name) || (s.def.synonyms ?? []).some((x) => lower(x) === lower(name)));
+  // 全名、短名、标题、同义词都认；有歧义时报错并列出全名（走查 11 X2）
+  const key = rt.segments ? pickName(rt.segments, name, (s) => [s.def.title, ...(s.def.synonyms ?? [])]) : null;
+  const hit = key ? rt.segments!.get(key) : undefined;
   if (!hit) throw new ApiError(400, msg("没有分群「{name}」"), { params: { name: String(name).slice(0, 80) }, code: "unknown_segment", details: { available: all.map((s) => s.name) } });
   return hit;
 }
@@ -119,9 +118,11 @@ async function byAttributes(c: Ctx): Promise<Omit<SegmentMembers, "segment">> {
   return { oids: hits.slice(0, SEGMENT_OBJECTS_MAX).map((r) => String(r._oid)), count: hits.length, truncated: truncated || hits.length > SEGMENT_OBJECTS_MAX, values: {}, sample: hits.slice(0, SEGMENT_SAMPLE).map((r) => ({ oid: String(r._oid), title: titleOf(t.titleProperty, r) })) };
 }
 
-/** 人工维护类型的纯属性条件 → 计数与前 500 个 id 的 SQL；编不了（例如用到还没接上的负责人）返回 null，改在内存里求值 */
+/** 团队维护类型的纯属性条件 → 计数与前 500 个 id 的 SQL；编不了（例如用到还没接上的负责人）返回 null，改在内存里求值 */
 function attributeSql(c: Ctx): { count: { sql: string; params: unknown[] }; list: { sql: string; params: unknown[] } } | null {
   const t = c.rt.types.get(c.seg.on)!;
+  // SQL 的一跳聚合只查 onto_links（手动关联）；外键关系在内存里按键对（走查 11 严重 4：沿外键 sum 一直是 0，卡上写「现在没有符合的」）
+  if (exprRefs(c.expr).links.some((n) => c.rt.links.get(c.seg.links[n]?.link ?? "")?.basis === "foreign_key")) return null;
   const build = (count: boolean) => {
     const s = new Sql(dialect());
     const links: Record<string, { link: string; dir: "out" | "in"; properties: TargetProperty[] }> = {};
@@ -150,7 +151,7 @@ async function nativeTitles(c: Ctx, oids: string[]): Promise<{ oid: string; titl
 
 // ---------------------------------------------------------------- 对象与求值
 
-/** 分群类型的对象：来源类型实时取（最多 1,000 条）；人工维护的读库（ids 给了只读这些） */
+/** 分群类型的对象：来源类型实时取（最多 1,000 条）；团队维护的读库（ids 给了只读这些） */
 async function baseRecords(c: Ctx, ids: string[] | null): Promise<{ records: Record<string, unknown>[]; truncated: boolean }> {
   const t = c.rt.types.get(c.seg.on)!;
   if (t.origin === "source") {
@@ -174,13 +175,20 @@ async function baseRecords(c: Ctx, ids: string[] | null): Promise<{ records: Rec
   return { records, truncated };
 }
 
-/** 一跳聚合用的对端：按关系批量取（人工维护的对端读库，来源对端只有 _oid） */
-async function peersOf(c: Ctx, oids: string[]): Promise<(oid: string, link: string) => ExprRecord[]> {
+/** 一跳聚合用的对端：按关系批量取（团队维护的对端读库，来源对端只有 _oid；外键关系按键对，对端不存在的不算） */
+async function peersOf(c: Ctx, records: Record<string, unknown>[]): Promise<(oid: string, link: string) => ExprRecord[]> {
+  const oids = records.map((r) => String(r._oid));
   const used = exprRefs(c.expr).links;
   const maps = new Map<string, Map<string, ExprRecord[]>>();
   for (const name of used) {
     const l = c.seg.links[name];
     if (!l) continue;
+    const rl = c.rt.links.get(l.link);
+    if (rl?.basis === "foreign_key") {
+      const r = await peerRecords(c.ctx, c.rt, rl, records, l.dir, { signal: c.signal });
+      maps.set(name, r.peers as Map<string, ExprRecord[]>);
+      continue;
+    }
     const ids = await linkedIds(c.ctx, l.link, oids, l.dir);
     const peerType = c.rt.types.get(l.peer);
     const all = [...new Set([...ids.values()].flat())];
@@ -207,10 +215,7 @@ async function evaluate(c: Ctx, records: Record<string, unknown>[], pre: Prefetc
     const { attachOwners } = await import("./owners.ts");
     await attachOwners(c.ctx, c.rt, t.name, records);
   }
-  const peers = await peersOf(
-    c,
-    records.map((r) => String(r._oid)),
-  );
+  const peers = await peersOf(c, records);
   return records.filter((r) => {
     const oid = String(r._oid);
     return evalBool(c.expr, {
@@ -354,7 +359,7 @@ async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<O
 
 // ---------------------------------------------------------------- 界面用（带缓存）
 
-/** 界面「现在 N 个」、实例筛选的结果缓存 5 分钟（键含本体版本与查看的人：me() 因人而异） */
+/** 界面「现在 N 个」、对象筛选的结果缓存 5 分钟（键含本体版本与查看的人：me() 因人而异） */
 export const SEGMENT_CACHE_MS = 5 * 60_000;
 const SEGMENT_CACHE_MAX = 200;
 const cache = new Map<string, { at: number; value: SegmentMembers }>();
@@ -375,7 +380,7 @@ export async function segmentMembersCached(ctx: Context, ontologyId: string, nam
   return value;
 }
 
-/** 分群命中的对象 → 实例查询的 where（没有命中时给一个不会命中的值） */
+/** 分群命中的对象 → 对象查询的 where（没有命中时给一个不会命中的值） */
 export const segmentWhere = (r: SegmentMembers): Record<string, unknown> => ({ _oid: { in: r.oids.length ? r.oids : ["\u0000none"] } });
 
 // ---------------------------------------------------------------- 谁在用

@@ -1,9 +1,9 @@
 // Agent 绑定本体（计划 M1-7，设计 §4）：脚本化模型端到端。
 // - 绑定「大促复盘」场景的 Agent 回答「双 11 各渠道 ROAS」：resolve_entity → compute_metric → show_card，卡片数字核对通过，来源写口径；
-// - 系统提示词里有 <ontology> 一节（只有场景引用的核心类型）；运行中发布新版本，本次运行仍用开始时的版本；
+// - 系统提示词里有 <ontology> 一节（只有场景引用的公共类型）；运行中发布新版本，本次运行仍用开始时的版本；
 // - 暂不可算 / 集成缺失时，工具结果写明怎么如实告诉用户、下一步；
 // - 没绑定、绑定的本体没发布、运行者看不到绑定的本体：没有本体工具，提示词里也没有摘要；
-// - 保存 Agent：ontology 字段校验（看不到的不能新绑，"core" 换成核心 id）。三库都跑。
+// - 保存 Agent：ontology 字段校验（看不到的不能新绑，"core" 换成公共本体 id）。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
@@ -86,8 +86,8 @@ const textOf = (data: any) => (data?.content ?? []).filter((b: any) => b.type ==
 const jsonOf = (content: string) => JSON.parse(content.replace(/^\[step:[^\]]+\]\s*/, ""));
 const ONTO_TOOLS = ["compute_metric", "describe_ontology", "query_objects", "resolve_entity"];
 
-test("保存 Agent：「core」换成核心 id；不存在的本体 404；最多 5 个", async () => {
-  const a = await agentOf("核心分析", { ids: ["core"], actions: [] });
+test("保存 Agent：「core」换成公共本体 id；不存在的本体 404；最多 5 个", async () => {
+  const a = await agentOf("公共本体分析", { ids: ["core"], actions: [] });
   assert.deepEqual(a.data.ontology, { ids: [coreId], actions: [] });
   const bad = await app.request("/resources", "POST", { kind: "agent", name: "x", data: { prompt: "x", ontology: { ids: ["ontology_nope"], actions: [] } } });
   assert.equal(bad.status, 404, bad.text);
@@ -113,7 +113,7 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
     if (i.toolResults.length === 1) {
       const r = jsonOf(i.toolResults[0].content);
       d11Oid = r.candidates[0]._oid;
-      // 运行中改核心并发布 v2：这次运行仍用 v1
+      // 运行中改公共本体并发布 v2：这次运行仍用 v1
       republished ??= (async () => {
         const def = dtcCore();
         def.metrics = def.metrics.map((m: any) => (m.name === "platform_roas" ? { ...m, description: "改过的口径说明" } : m));
@@ -150,7 +150,7 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   await republished;
   for (const n of ONTO_TOOLS) assert.ok(seenTools.includes(n), `有 ${n}`);
   assert.ok(!seenTools.some((n) => n.startsWith("onto_")), "没选动作就没有动作工具");
-  // 摘要：场景与它引用的核心类型；放在运行约束之后、技能目录之前
+  // 摘要：场景与它引用的公共类型；放在运行约束之后、技能目录之前
   assert.match(system, /<ontology core="v1" scenarios="promo@1">/);
   assert.ok(system.indexOf("## 运行约束") < system.indexOf("<ontology"));
   assert.match(system, /`marketing_initiative`/);
@@ -169,7 +169,7 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   assert.equal(m.source, "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
   assert.deepEqual(m.rows.map((r: any) => [r.group.platform, r.value]), [["google_ads", 2], ["meta", 3]]);
   assert.ok(m.answerNotes.some((x: string) => /回答里写明口径：ROAS（平台口径） · 平台口径 v1/.test(x)));
-  assert.equal((await getOntology(ctx, "core")).data.v, 2, "核心已经是 v2");
+  assert.equal((await getOntology(ctx, "core")).data.v, 2, "公共本体已经是 v2");
 
   const card = resultOf(messages, "call_c");
   assert.equal(card.isError, false, textOf(card));
@@ -179,13 +179,13 @@ test("双 11 各渠道 ROAS：resolve_entity → compute_metric → show_card，
   assert.equal(card.details.card.sources[0].metric.name, "platform_roas", "出处带结构化口径（M1-8）");
 });
 
-test("暂不可算：我方口径 ROAS 返回原因与可改用的平台口径；describe_ontology 给完整口径", async () => {
-  const agent = await agentOf("核心助手", { ids: [coreId], actions: [] });
+test("暂不可算：自有口径 ROAS 返回原因与可改用的平台口径；describe_ontology 给完整口径", async () => {
+  const agent = await agentOf("公共本体助手", { ids: [coreId], actions: [] });
   script = (i) => {
     if (!i.toolResults.length) return { calls: [{ id: "call_u", name: "compute_metric", args: { metric: "roas", period: NOV } }] };
     if (i.toolResults.length === 1) return { calls: [{ id: "call_d", name: "describe_ontology", args: { metric: "roas" } }] };
     if (i.toolResults.length === 2) return { calls: [{ id: "call_t", name: "describe_ontology", args: { type: "campaign" } }] };
-    return { text: "我方口径 ROAS 现在算不了。" };
+    return { text: "自有口径 ROAS 现在算不了。" };
   };
   const { messages } = await run(agent.id, "双 11 ROAS 多少");
   const u = resultOf(messages, "call_u");
@@ -194,7 +194,7 @@ test("暂不可算：我方口径 ROAS 返回原因与可改用的平台口径�
   const d = jsonOf(textOf(resultOf(messages, "call_d")));
   assert.equal(d.metric.name, "roas");
   assert.equal(d.metric.available, false);
-  assert.equal(d.metric.perspectiveLabel, "我方口径");
+  assert.equal(d.metric.perspectiveLabel, "自有口径");
   // 工具结果带标题（走查 8：Agent 回答里出现 publish_date）：度量作用于的类型、属性、按哪个时间归属都有标题
   const spend = d.measures.find((m: any) => m.name === "spend");
   assert.equal(spend.onTitle, "每日广告花费");
@@ -208,7 +208,7 @@ test("暂不可算：我方口径 ROAS 返回原因与可改用的平台口径�
   assert.deepEqual(t.type.sources, ["Meta", "Google Ads"]);
 });
 
-test("query_objects：人工维护的类型带出相连的广告活动；实时类型查来源；select 只留需要的属性", async () => {
+test("query_objects：团队维护的类型带出相连的广告活动；实时类型查来源；select 只留需要的属性", async () => {
   const agent = await agentOf("查询助手", { ids: [coreId], actions: [] });
   script = (i) => {
     if (!i.toolResults.length) return { calls: [{ id: "call_q1", name: "query_objects", args: { type: "marketing_initiative", include: [{ link: "initiative_campaigns", limit: 3 }] } }] };
@@ -304,7 +304,7 @@ test("相关提醒（P1 E3）：compute_metric / query_objects 结果按用到�
     { name: "refund_note", text: "平台 ROAS 不扣退款，问到退款时说明" },
     { name: "platform_roas_note", text: "平台口径的 ROAS 是各平台自报的转化价值除以花费，不同平台的归因窗口不同，只做参考。" },
   ]);
-  // 筛选值「meta」命中约束的触发词；用户没提「日本」，jp_note 不给
+  // 筛选值「meta」命中验证规则的触发词；用户没提「日本」，jp_note 不给
   const q = jsonOf(textOf(resultOf(messages, "call_q")));
   assert.deepEqual(q.notes, [{ name: "meta_naming", text: "Meta 的广告活动名带日期前缀（按名字分组前先去掉前缀）" }]);
   const qi = jsonOf(textOf(resultOf(messages, "call_i")));

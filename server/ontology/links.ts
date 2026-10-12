@@ -1,8 +1,8 @@
-// 关系实例（设计 §1.3、§1.4、§1.7；计划 M1-5）：onto_links 不分外键还是人工，遍历只有一种写法。
-// - P0 只能手动建 manual 关系（外键关系在 live 模式按键算出，见 M1-6）；端点：已存类型要是活着的实例，live 类型给确定性 _oid。
-// - 基数（从 from 看）：many_to_one / one_to_one 的 from 一侧最多一条，one_to_many / one_to_one 的 to 一侧最多一条；人工关系违反就拒绝。
+// 关系对象（设计 §1.3、§1.4、§1.7；计划 M1-5）：onto_links 不分外键还是人工，遍历只有一种写法。
+// - P0 只能手动建 manual 关系（外键关系在 live 模式按键算出，见 M1-6）；端点：已存类型要是活着的对象，live 类型给确定性 _oid。
+// - 基数（从 from 看）：many_to_one / one_to_one 的 from 一侧最多一条，one_to_many / one_to_one 的 to 一侧最多一条；手动关联违反就拒绝。
 // - 同一对再关联：活着的直接返回（幂等）；软删过的撤销软删（唯一索引不允许再插一行）。
-// - 写关系后对两端的已存实例重跑用到这条关系的约束（例如 count(link.x) <= 50）；error 拒绝（整个事务回滚），warn 记违反。
+// - 写关系后对两端的已存对象重跑用到这条关系的验证规则（例如 count(link.x) <= 50）；error 拒绝（整个事务回滚），warn 记违反。
 // - 关系上的 required：from 一侧不能解除最后一条。
 import { In, IsNull } from "typeorm";
 import { ApiError, audit, id as newId, now, type Context } from "../store";
@@ -40,11 +40,11 @@ const CARDINALITY_LABEL: Record<string, string> = {
   many_to_many: msg("多对多"),
 };
 
-/** 端点：已存（native）类型 → 活着的、类型对的实例；live 类型 → 确定性 _oid 的形状 */
+/** 端点：已存（native）类型 → 活着的、类型对的对象；live 类型 → 确定性 _oid 的形状 */
 async function checkEndpoint(cat: Catalog, workspaceId: string, type: string, oid: string): Promise<void> {
   const t = cat.types.get(type);
   const bad = (): never => {
-    throw new ApiError(400, msg("「{id}」不是「{type}」的实例"), { params: { id: String(oid).slice(0, 40), type: t?.def.title || type }, code: "link_endpoint" });
+    throw new ApiError(400, msg("「{id}」不是「{type}」的对象"), { params: { id: String(oid).slice(0, 40), type: t?.def.title || type }, code: "link_endpoint" });
   };
   if (typeof oid !== "string" || !OID.test(oid)) bad();
   if (t?.def.origin !== "native") return;
@@ -52,7 +52,7 @@ async function checkEndpoint(cat: Catalog, workspaceId: string, type: string, oi
   if (!row || row.type !== type || (row.deletedAt !== null && row.deletedAt !== undefined)) bad();
 }
 
-/** 关系变了以后，对两端的已存实例重跑用到这条关系的约束 */
+/** 关系变了以后，对两端的已存对象重跑用到这条关系的验证规则 */
 async function recheckEnds(ctx: Context, cat: Catalog, l: CatLink, ends: { oid: string; type: string; dir: "out" | "in" }[], t: number): Promise<void> {
   for (const e of ends) {
     const ct = cat.types.get(e.type);

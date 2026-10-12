@@ -57,13 +57,16 @@ function display(key: DraftKey, d: AgentDraft, resources: Resource[], label: Lab
     case "reasoningLevel":
       return optionLabel(REASONING_OPTIONS, v as string);
     case "ontology": {
-      // 「大促复盘、共享核心 · 2 个动作」
+      // 「大促复盘、公共本体 · 2 个动作」
       const o = (v ?? { ids: [], actions: [] }) as NonNullable<AgentConfig["ontology"]>;
       if (!o.ids.length && !o.actions.length) return t("（无）");
       const names = joinList(o.ids.map((id) => resources.find((r) => r.id === id)?.name ?? t("已删除的本体")));
       const actions = o.actions.length === 1 ? t("1 个动作") : t("{n} 个动作", { n: o.actions.length });
       return o.actions.length ? [names || t("（无）"), actions].join(" · ") : names;
     }
+    case "temperature":
+      // 留空 = 不设，用模型默认值（走查 11 X1）
+      return String(v).trim() || t("默认");
     case "providerId":
       return v === "demo" ? t("演示模型") : (resources.find((r) => r.id === v)?.name ?? t("已删除的模型连接"));
     case "autoApprove":

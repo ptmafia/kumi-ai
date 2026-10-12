@@ -159,6 +159,15 @@ export function pendingLine(r: ImportRun): string {
   });
 }
 
+/**
+ * 「个人信息与同意」只列当前本体的条目（走查 11 S5：场景页列出别的本体的同意，还露属性标识）：
+ * 本体自己的；场景页另加它引用的公共类型（数据导进的是公共类型）。
+ */
+export function consentInScope(rec: { ontologyId: string; type: string }, scope: { ontologyId: string; core?: { id: string; types: string[] } | null }): boolean {
+  if (rec.ontologyId === scope.ontologyId) return true;
+  return !!scope.core && rec.ontologyId === scope.core.id && scope.core.types.includes(rec.type);
+}
+
 /** 同意记录的一句话：「达人」· 邮箱、真实姓名 · 来自「达人.csv」2 行 */
 export function consentLine(c: ConsentRecord, propTitle: (type: string, prop: string) => string): string {
   const props = joinList(c.scope.properties.map((p) => propTitle(c.scope.type, p)));
@@ -168,7 +177,7 @@ export function consentLine(c: ConsentRecord, propTitle: (type: string, prop: st
 
 /** 撤回确认框的说明 */
 export const revokeText = (c: ConsentRecord, propTitle: (type: string, prop: string) => string) =>
-  t("撤回后，「{type}」里所有实例的{props}会立即清掉（同一类型还有别的同意覆盖这些属性时保留），Agent 和界面都再也看不到；其余数据保留。要再保存这些信息，得重新同意。", {
+  t("撤回后，「{type}」里所有对象的{props}会立即清掉（同一类型还有别的同意覆盖这些属性时保留），Agent 和界面都再也看不到；其余数据保留。要再保存这些信息，得重新同意。", {
     type: c.scope.typeTitle,
     props: joinList(c.scope.properties.map((p) => propTitle(c.scope.type, p))),
   });

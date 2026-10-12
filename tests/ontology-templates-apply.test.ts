@@ -1,5 +1,5 @@
 // 一键起步（计划 M2-8）端到端：空工作空间 → 选 DTC → 部分平台已接通（Meta + Shopify）→ 从 Meta 账号里点选广告账户 → 起步
-// （核心草稿 = 模板 + 已就绪平台的映射包、设置预填、12 道基准问题、场景「大促复盘」草稿）→ 发布检查通过 → 发布 → 数据接入清单
+// （公共本体草稿 = 模板 + 已就绪平台的数据包、设置预填、12 道基准问题、场景「大促复盘」草稿）→ 发布检查通过 → 发布 → 数据接入清单
 // 按「接通后能多回答哪些问题」排序、每项带下一步。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
@@ -54,7 +54,7 @@ test("接通 Meta + Shopify：两个平台可用、另两个仍缺集成；Meta 
   assert.equal(await code(settingOptions(ctx, "google_customer_id")), "integration_missing");
 });
 
-test("起步：核心草稿 = 模板 + 已就绪平台的映射包；设置预填；15 道基准问题（12 道问答题 + 3 道动作题，按 Meta 里真实的广告活动生成）；场景「大促复盘」草稿；不发布", async () => {
+test("起步：公共本体草稿 = 模板 + 已就绪平台的数据包；设置预填；15 道基准问题（12 道问答题 + 3 道动作题，按 Meta 里真实的广告活动生成）；场景「大促复盘」草稿；不发布", async () => {
   fake.meta.campaigns.splice(0, Infinity, { id: "238500000101", name: "秋季拉新", status: "ACTIVE" }, { id: "238500000102", name: "品牌词", status: "ACTIVE" }, { id: "238500000103", name: "清仓", status: "PAUSED" });
   const r = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
   assert.deepEqual(r.included.sort(), ["meta", "shopify"]);
@@ -189,7 +189,7 @@ test("DTC 只接 Meta 也能发布：Shopify / GA4 的题「接入后可答」�
   assert.equal(pub.v, 1);
 });
 
-test("数据接入：之后用构建助手只放进了 Shopify 的映射包——GA4 / Google Ads 一项不把「上个月净销售额」这类和它们无关的题算在自己头上", async () => {
+test("数据接入：之后用构建助手只放进了 Shopify 的数据包——GA4 / Google Ads 一项不把「上个月净销售额」这类和它们无关的题算在自己头上", async () => {
   const { ctx: c3 } = await seedWorkspace({ workspaceId: "ws_onto_tpl_meta2", userId: "u_tpl_meta2", name: "Meta then Shopify" });
   await addFakeIntegrations(c3, fake, ["meta"]);
   await applyTemplate(c3, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");

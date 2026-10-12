@@ -14,7 +14,7 @@ export type Channel = "none" | "stripe" | "offline";
 export type ModelTier = "economy" | "standard" | "premium" | "flagship";
 /**
  * 用量来源。本体 P1 的三处无人值守用量（计划 B12）：rule = 自动规则请 Agent 分析的会话（记在规则创建者名下），
- * compare = 改前改后对比（草稿与已发布各跑一遍受影响的基准题 + A/B 裁判），gap = 整理 Agent 答不上的叫法（评判模型提改进建议）
+ * compare = 变更前后对比（草稿与已发布各跑一遍受影响的基准题 + A/B 裁判），gap = 整理 Agent 答不上的叫法（评判模型提改进建议）
  */
 export type UsageSource = "conversation" | "app" | "api" | "eval" | "builder" | "draft" | "title" | "sandbox" | "rule" | "compare" | "gap";
 export type UsageKind = "model" | "sandbox";

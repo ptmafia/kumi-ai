@@ -1,10 +1,10 @@
 // 上传文件导入与个人信息同意（计划 §F.2，M2-10）：经 HTTP 接口走一遍。三库都跑。
 // - 格式与脏数据：CSV（BOM、分号分隔）、TSV、XLSX（Excel 日期序号）、JSON；千分位、货币、百分号、日期写法、空行、主键重复；
 // - 映射：建议、修改（跳过列、换属性）、映射问题拦截（缺主键、两列对一个属性）；
-// - 约束拦截（结束日期早于开始日期的行算错误，其余照常导入）；按主键更新、没变的不动；自动主键的类型只新增；
+// - 验证规则拦截（结束日期早于开始日期的行算错误，其余照常导入）；按主键更新、没变的不动；自动主键的类型只新增；
 // - 行数上限；续传；资产库里的表格；
 // - 个人信息：所有者（不勾同意被拦、勾了写同意记录、读出打码、版本记录不留原值）；非所有者（等待同意 + 通知所有者 → 同意后按发起人导入 / 拒绝）；
-//   撤回（值从实例里清掉）；类型含个人信息属性：没同意拒绝发布，所有者同意后能发布。
+//   撤回（值从对象里清掉）；类型含个人信息属性：没同意拒绝发布，所有者同意后能发布。
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { strToU8, zipSync } from "fflate";
@@ -113,7 +113,7 @@ function xlsx(rows: (string | number | null)[][]) {
   });
 }
 
-test("CSV（带 BOM、脏数据）：建议的映射、预览转换后的值、逐行校验与约束拦截、计数；导入后数据在，审计一条", async () => {
+test("CSV（带 BOM、脏数据）：建议的映射、预览转换后的值、逐行校验与验证规则拦截、计数；导入后数据在，审计一条", async () => {
   const file = await csv(
     "营销活动.csv",
     "﻿编号,活动名称,渠道,开始日期,结束日期,预算,目标转化率,负责人\n" +
@@ -154,7 +154,7 @@ test("CSV（带 BOM、脏数据）：建议的映射、预览转换后的值、�
   assert.equal(r.body.run.errors[0].row, 5);
   const rows = await objects("marketing_initiative");
   assert.deepEqual(rows.map((x) => x.code).sort(), ["618", "d11"]);
-  assert.equal((await app.request("/ontology/core")).body.counts.objects, 2, "本体页的实例数跟着变");
+  assert.equal((await app.request("/ontology/core")).body.counts.objects, 2, "本体页的对象数跟着变");
   const audits = await repo(Audit).find({ where: { workspaceId: ws, action: "ontology.data_import" } });
   assert.equal(audits.length, 1);
   assert.equal(JSON.parse(audits[0].detail).create, 2);
@@ -337,7 +337,7 @@ test("个人信息：所有者导入要勾同意；同意记录写明列与行�
   assert.equal(JSON.parse((await repo(OntoObjects).findOneByOrFail({ id: mei._oid })).value).email, "mei@example.com");
 });
 
-test("个人信息属性的查询限制：只能按完整值筛选，不能模糊匹配、排序、分组、求最大最小（实例接口、导出、聚合同一条规则）", async () => {
+test("个人信息属性的查询限制：只能按完整值筛选，不能模糊匹配、排序、分组、求最大最小（对象接口、导出、聚合同一条规则）", async () => {
   const q = (where: unknown, extra = "") => app.request(`/ontology/objects/influencer?where=${encodeURIComponent(JSON.stringify(where))}${extra}`);
   const eq = await q({ email: "mei@example.com" });
   assert.equal(eq.status, 200, eq.text);
@@ -426,7 +426,7 @@ test("个人信息：成员发起 → 等待同意、通知所有者；所有者
   assert.ok(removed2.some((d) => d.importId === r2.body.run.id && d.reason === "rejected"));
 });
 
-test("撤回同意：这些属性的值从全部实例里清掉；之后发布再被拦，重新导入要再同意", async () => {
+test("撤回同意：这些属性的值从全部对象里清掉；之后发布再被拦，重新导入要再同意", async () => {
   const list = await app.request("/ontology/consents");
   const active = list.body.consents.filter((c: any) => !c.revokedAt && c.scope.type === "influencer");
   assert.ok(active.length >= 2);

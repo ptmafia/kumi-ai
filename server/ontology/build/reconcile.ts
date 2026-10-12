@@ -1,8 +1,8 @@
 /**
  * 对账（计划 M2-3 reconcile；设计 §3.2、§3.4 第 9 步）：同一段时间，本体路径算出的合计 vs 平台原生合计
- * （Meta 账户级 insights、Google Ads customer 级、Shopify ordersCount）。花费 ±1%，订单数 ±2%（映射包的 reconcile 里写容差）。
+ * （Meta 账户级 insights、Google Ads customer 级、Shopify ordersCount）。花费 ±1%，订单数 ±2%（数据包的 reconcile 里写容差）。
  * - 本体这边：对度量建一个临时的简单指标，用 computeMetric 算（同一套实时读取、时区、过滤、币种），只取这个来源的记录；
- * - 平台这边：用运行者的凭据调映射包指定的读动作（按标准动作的分页约定翻页），按 total 取值求和；
+ * - 平台这边：用运行者的凭据调数据包指定的读动作（按标准动作的分页约定翻页），按 total 取值求和；
  * - 结果带差异百分比、是否在容差内、差异来源提示（币种、时区、截断）。不落盘。
  */
 import { ApiError, resources, type Context } from "../../store";
@@ -20,9 +20,9 @@ import { computeMetric, type Note } from "../metrics.ts";
 import { LIVE_MAX_CALLS } from "../live.ts";
 import type { OntologyRuntime, RuntimeMetric } from "../runtime.ts";
 
-/** 映射包里的对账项（M2-2 PlatformPack.reconcile；total 可以带 scale，例如 Google 的 cost_micros） */
+/** 数据包里的对账项（M2-2 PlatformPack.reconcile；total 可以带 scale，例如 Google 的 cost_micros） */
 export type ReconcileSpec = {
-  /** 度量名（核心） */
+  /** 度量名（公共本体） */
   measure: string;
   /** 平台原生合计用的读动作（标准读动作名） */
   action: string;
@@ -32,7 +32,7 @@ export type ReconcileSpec = {
   total: MapExpr;
   /** 记录数组的位置（Meta 的 /data、Google 的 /results） */
   items?: string;
-  /** 取到的值再乘这个数（映射包写法：total 是指针、scale 单独写；Google 的 cost_micros × 1e-6） */
+  /** 取到的值再乘这个数（数据包写法：total 是指针、scale 单独写；Google 的 cost_micros × 1e-6） */
   scale?: number;
   /** 容差（0.01 = ±1%） */
   tolerance: number;
@@ -113,7 +113,7 @@ function isolateBy(sources: SourceBinding[], s: SourceBinding): Record<string, u
 }
 
 /**
- * 按映射包的对账项逐个对账。rt 用 loadRuntime（发布版或 draft: true）；period 默认最近 7 天（平台回补窗口外的数更稳）。
+ * 按数据包的对账项逐个对账。rt 用 loadRuntime（发布版或 draft: true）；period 默认最近 7 天（平台回补窗口外的数更稳）。
  */
 export async function reconcile(ctx: Context, rt: OntologyRuntime, specs: ReconcileSpec[], o: { period?: Period; signal?: AbortSignal } = {}): Promise<ReconcileReport> {
   const tz = rt.settings.timezone || "UTC";

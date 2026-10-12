@@ -18,6 +18,7 @@ import { ONTO_NAME, type ObjectTypeDef, type OntologyDef } from "../../shared/on
 import { proposedTypesOf } from "../../shared/ontology/structure-check.ts";
 import { growType, linkTargetFromTable, suggestPaging, type LinkTarget } from "../../shared/ontology/build/grow-type.ts";
 import { noteText, profileTable, storedProfile, type BuildNote } from "../../shared/ontology/build/profile.ts";
+import { unmarkedPiiColumns } from "../../shared/ontology/build/column-map.ts";
 import type { Cell } from "../../shared/ontology/build/values.ts";
 import type { ImportFileRef } from "../../shared/ontology/import.ts";
 import { repo } from "../db/data-source.ts";
@@ -84,7 +85,7 @@ export function draftOnlyScratchType(build: unknown, type: string): ScratchImpor
   return scratchImportsOf(build).find((x) => x.type === type);
 }
 
-// ---------------------------------------------------------------- 关系的对方：已有的人工维护类型
+// ---------------------------------------------------------------- 关系的对方：已有的团队维护类型
 
 /**
  * linkTo 里写的可以是类型名、类型标题，也可以是本会话刚 propose 过的文件（附件 id 或文件名）：都换成类型名。
@@ -107,7 +108,7 @@ async function linkTargets(t: ToolContext, def: OntologyDef, self: string, build
     const key = ty.primaryKey[0];
     const prop = ty.properties.find((p) => p.name === key);
     const base = { type: ty.name, title: ty.title || ty.name, key, keyTitle: prop?.title || key, primaryKey: ty.primaryKey };
-    // 1) 已经导入的实例：主键的值
+    // 1) 已经导入的对象：主键的值
     const rows = await repo(OntoObjects).find({ where: { workspaceId: t.ctx.workspaceId, type: ty.name, deletedAt: IsNull() }, select: { id: true, key: true }, take: 5000 });
     const values: Cell[] = rows.map((r) => {
       try {
@@ -155,11 +156,11 @@ const proposeParams = Type.Object({
   synonyms: Type.Optional(Type.Array(Type.String({ maxLength: 40 }), { maxItems: 10 })),
   columns: Type.Optional(Type.Array(columnParam, { maxItems: 120, description: "改属性名、标题、说明，或跳过某列；不传按初稿" })),
   primaryKey: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: 3, description: "用哪几列区分每一条（列名）；不传按画像选" })),
-  linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些类型找关系：类型名、标题，或这个对话里刚 propose 过的文件（附件 id / 文件名，还没保存进草稿也行）；不传 = 本体里全部人工维护的类型和这个对话刚长出的类型" })),
+  linkTo: Type.Optional(Type.Array(Type.String(), { maxItems: 20, description: "只和这些类型找关系：类型名、标题，或这个对话里刚 propose 过的文件（附件 id / 文件名，还没保存进草稿也行）；不传 = 本体里全部团队维护的类型和这个对话刚长出的类型" })),
   allowFewRows: Type.Optional(Type.Boolean({ description: "表格不到 3 行时默认不单独建类型；用户确认要单独建时传 true" })),
-  ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是共享核心。来自集成的类型只能放进共享核心" })),
-  intoCore: Type.Optional(Type.Boolean({ description: "共享核心里已经有别的业务时，用户明确说要放进共享核心才传 true；新业务应该先 create_scenario" })),
-  separate: Type.Optional(Type.Boolean({ description: "场景里：共享核心已有同一类数据时默认改为引用核心类型；用户明确要在场景里另建一份、和核心分开时才传 true" })),
+  ontology: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是公共本体。来自集成的类型只能放进公共本体" })),
+  intoCore: Type.Optional(Type.Boolean({ description: "公共本体里已经有别的业务时，用户明确说要放进公共本体才传 true；新业务应该先 create_scenario" })),
+  separate: Type.Optional(Type.Boolean({ description: "场景里：公共本体已有同一类数据时默认改为引用公共类型；用户明确要在场景里另建一份、和公共本体分开时才传 true" })),
 });
 
 // ---------------------------------------------------------------- 编译
@@ -196,12 +197,12 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
   const user = asUser(t.ctx);
   if (!p.file && !(p.integration && p.action)) fail(400, "要给一份表格（file），或者一个集成读动作（integration + action）");
   if (p.file && p.integration) fail(400, "file 和 integration 只能给一个：一次从一份数据长出一个类型");
-  // 不传 ontology：表格长出的类型放进这个对话建的场景（集成的只能放共享核心）
+  // 不传 ontology：表格长出的类型放进这个对话建的场景（集成的只能放公共本体）
   const scenario = !p.ontology && p.file ? await sessionScenario(t.ctx, t.sessionId) : null;
   const a = await getOntology(user, p.ontology || scenario?.id || "core", { need: "edit" });
   const data = ontologyData(a);
   const draft = data.draft;
-  if (data.layer === "scenario" && p.integration) fail(400, "来自集成的类型只能放进共享核心：不传 ontology（共享核心），场景里再引用它");
+  if (data.layer === "scenario" && p.integration) fail(400, "来自集成的类型只能放进公共本体：不传 ontology（公共本体），场景里再引用它");
   const local = p.name.includes(".") ? p.name.slice(p.name.indexOf(".") + 1) : p.name;
   if (!ONTO_NAME.test(local)) fail(400, "类型名「{name}」不合规：英文小写字母开头，只含小写字母、数字和下划线，最多 40 个字", { name: p.name });
   const typeName = data.layer === "scenario" ? `${data.slug}.${local}` : local;
@@ -218,7 +219,7 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
       throw e;
     }
     const g = growType({ ...common, table: { columns: f.columns, rows: f.rows }, sourceLabel: f.name, origin: "native" });
-    // 共享核心里已经有别的业务、这份数据又和它们对不上：新业务先建场景（走查 9 阻断 2）
+    // 公共本体里已经有别的业务、这份数据又和它们对不上：新业务先建场景（走查 9 阻断 2）
     if (data.layer === "core" && !p.intoCore) {
       const others = otherBusinessTypes(draft, t.sessionId);
       const linked = new Set(g.links.filter((l) => l.link).map((l) => l.to));
@@ -226,18 +227,36 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
         // i18n-ignore：给模型看的工具错误
         throw new ApiError(
           400,
-          zh("共享核心里已经有别的业务（{types}），「{title}」和它们对不上：新业务先建场景——用选择题请用户确认场景名，create_scenario，再 propose_type_from_data（不传 ontology 就会放进这个对话建的场景）。用户明确要放进共享核心时再传 intoCore: true", { types: others.slice(0, 6).map((x) => `「${x.title}」`).join(""), title: p.title.trim() }),
+          zh("公共本体里已经有别的业务（{types}），「{title}」和它们对不上：新业务先建场景——用选择题请用户确认场景名，create_scenario，再 propose_type_from_data（不传 ontology 就会放进这个对话建的场景）。用户明确要放进公共本体时再传 intoCore: true", { types: others.slice(0, 6).map((x) => `「${x.title}」`).join(""), title: p.title.trim() }),
         );
     }
     const sheet = p.sheet ?? f.sheet;
-    // 场景里：共享核心已经有这一类数据（同名、同标题，或主键和属性大半相同）→ 不再建一份，改为引用核心类型、数据直接导进核心类型（走查 10 严重 4）
+    // 场景里：公共本体已经有这一类数据（同名、同标题，或主键和属性大半相同）→ 不再建一份，改为引用公共类型、数据直接导进公共类型（走查 10 严重 4）
     if (data.layer === "scenario" && !p.separate) {
       const core = await coreRow(t.ctx);
       const coreDef = core && !core.deletedAt ? await publishedOf(core.id) : null;
       const twin = coreTwinOf(coreDef, g.type);
       if (twin) {
         const used = (draft.uses ?? []).includes(twin.name);
+        // 像个人信息、但公共类型里对应属性没标的列：导入后按原样保存、Agent 能看到原值——先问用户要不要标，不能说「只看打码值」（走查 11 S5）
+        const unmarked = unmarkedPiiColumns({ columns: f.columns, rows: f.rows }, twin);
+        const shell = (name: string) => {
+          const { synonyms: _s, description: _d, ...rest } = twin.properties.find((x) => x.name === name)!;
+          return rest;
+        };
         return {
+          ...(unmarked.length
+            ? {
+                personalUnmarked: {
+                  columns: unmarked.map((u) => `「${u.column}」→「${u.title}」`),
+                  markChanges: unmarked.map((u) => ({ op: "update", kind: "property", type: twin.name, name: u.property, before: shell(u.property), value: { ...shell(u.property), pii: "personal" } })),
+                  note: zh(
+                    "{cols} 看起来是个人信息，但公共本体「{title}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值。导入前用选择题问用户：要打码就先把 personalUnmarked.markChanges 交给 save_ontology（会拆进公共本体的待处理，通过并发布后再导入）；不打码就如实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
+                    { cols: unmarked.map((u) => `「${u.column}」`).join(""), title: twin.title || twin.name },
+                  ),
+                },
+              }
+            : {}),
           useCore: {
             type: twin.name,
             title: twin.title || twin.name,
@@ -250,9 +269,9 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
           ontology: { id: a.id, name: a.name, layer: "scenario" },
           changes: used ? [] : [{ op: "add", kind: "uses", name: twin.name }],
           next: zh(
-            "共享核心里已经有「{title}」（{name}）：场景里不要再建一份（数据会分成两份、指标对不上）。{uses}这份表的数据直接导进核心类型：preview_import（参数用 useCore.importArgs，会给出列和属性的对应）→ import_objects。" +
-              "指标的度量 on 写 \"{name}\"；核心里已经有的指标场景能直接用。告诉用户：用的是共享核心的「{title}」。用户明确要另建一份时，再带 separate: true 调一次。",
-            { title: twin.title || twin.name, name: twin.name, uses: used ? "这个场景已经引用了它。" : zh("先把 changes（引用核心类型 {name}）交给 save_ontology（target: \"{id}\"）。", { name: twin.name, id: a.id }) },
+            "公共本体里已经有「{title}」（{name}）：场景里不要再建一份（数据会分成两份、指标对不上）。{uses}这份表的数据直接导进公共类型：preview_import（参数用 useCore.importArgs，会给出列和属性的对应）→ import_objects。" +
+              "指标的度量 on 写 \"{name}\"；公共本体里已经有的指标场景能直接用。告诉用户：用的是公共本体的「{title}」。用户明确要另建一份时，再带 separate: true 调一次。",
+            { title: twin.title || twin.name, name: twin.name, uses: used ? "这个场景已经引用了它。" : zh("先把 changes（引用公共类型 {name}）交给 save_ontology（target: \"{id}\"）。", { name: twin.name, id: a.id }) },
           ),
         };
       }

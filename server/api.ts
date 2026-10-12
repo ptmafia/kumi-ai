@@ -1696,8 +1696,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               cardAction: cardActionSchema.optional(),
               // 应用工具界面发来的消息：运行中排进 nextRun
               source: appMessageSourceSchema.optional(),
+              // 运行中加的附件（POST /sessions/:id/uploads 返回的 id）：随插话一起发出（走查 11 S7：附件留在输入框没发出去）
+              attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
             })
-            .refine((v) => v.input !== undefined || v.cardAction !== undefined, { message: msg("需要 input 或 cardAction") }),
+            .refine((v) => v.input !== undefined || v.cardAction !== undefined || !!v.attachments?.length, { message: msg("需要 input 或 cardAction") })
+            .refine((v) => !v.attachments?.length || (!v.cardAction && !v.source), { message: msg("卡片动作只能单独发送，或带一句补充说明") }),
           await json(req, 20000),
         );
         if (b.source) return send(res, await steerKumiRun(ctx, r.id, await appMessageInput(ctx, r.sessionId, b.source, b.input), "nextRun"));
@@ -1707,7 +1710,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         return send(
           res,
-          await steerKumiRun(ctx, r.id, b.input!, b.mode ?? "steer"),
+          await steerKumiRun(ctx, r.id, b.input ?? "", b.mode ?? "steer", b.attachments),
         );
       }
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });

@@ -1,6 +1,6 @@
 // 指标计算（计划 M1-6，设计 §1.5、§1.8）：「双 11」14 个活动人工关联到营销活动，平台口径 ROAS 按渠道 / 营销活动 / 活动 / 日期分组，
 // 数值与手算一致；营销活动筛选换成 Meta 的下推；分母为 0 → null；时区分桶跨 DST；混合币种按币种分行并警告；
-// 我方口径 roas 与跨类型的 derived 暂不可算（附原因与对照指标）；只含 Meta 的来源标签；上一期对比；人工维护类型走 stored；
+// 自有口径 roas 与跨类型的 derived 暂不可算（附原因与对照指标）；只含 Meta 的来源标签；上一期对比；团队维护类型走 stored；
 // 新客复购（Shopify 客户）；截断要在警告里说明。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
@@ -28,11 +28,11 @@ const { metricSourceLabel } = await import("../shared/ontology/labels.ts");
 const ws = "ws_onto_metrics";
 const { ctx } = await seedWorkspace({ workspaceId: ws, userId: "u_metrics", name: "Metrics" });
 await addFakeIntegrations(ctx, fake);
-// 夹具之外再加两个指标：人工维护类型上的预算（走 stored）、跨类型的 derived（花费 ÷ 订单数，暂不可算）
+// 夹具之外再加两个指标：团队维护类型上的预算（走 stored）、跨类型的 derived（花费 ÷ 订单数，暂不可算）
 const coreId = await publishDtcCore(ctx, (d) => {
   d.measures.push({ name: "initiative_budget", on: "marketing_initiative", agg: "sum", property: "budget", time: "start_date", title: "营销活动预算" });
   d.metrics.push(
-    { name: "initiative_budget", title: "营销活动预算", description: "人工维护的营销活动预算合计（按开始日期）", type: "simple", measure: "initiative_budget", dimensions: ["date"], grains: ["day", "month"], timezone: "Asia/Shanghai", currency: "CNY", perspective: "ours", format: "currency" },
+    { name: "initiative_budget", title: "营销活动预算", description: "团队维护的营销活动预算合计（按开始日期）", type: "simple", measure: "initiative_budget", dimensions: ["date"], grains: ["day", "month"], timezone: "Asia/Shanghai", currency: "CNY", perspective: "ours", format: "currency" },
     { name: "spend_per_order", title: "单均花费", description: "花费 ÷ 订单数", type: "derived", expr: "spend / orders", dimensions: ["date"], grains: ["day"], timezone: "Asia/Shanghai", currency: "CNY", perspective: "ours", format: "currency" },
   );
 });
@@ -168,7 +168,7 @@ test("混合币种：Google 账户是 JPY → 按币种分行、不出跨币种�
   }
 });
 
-test("我方口径 roas 暂不可算（要先同步存储），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
+test("自有口径 roas 暂不可算（要先同步存储），附原因与平台口径对照；跨类型的 derived 也暂不可算", async () => {
   await assert.rejects(computeMetric(ctx, rt, { metric: "roas", period: NOV }), (e: any) => {
     assert.equal(e.status, 400);
     assert.equal(e.code, "metric_unavailable");
@@ -177,7 +177,7 @@ test("我方口径 roas 暂不可算（要先同步存储），附原因与平�
     assert.deepEqual(e.details.counterpart, { name: "platform_roas", title: "ROAS（平台口径）", available: true });
     return true;
   });
-  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "分子和分母在不同的业务对象上，暂时不能跨对象算；按人数算的话，在同一个对象上按人去重计数" }, "发布时就标了暂不可算");
+  assert.deepEqual(rt.metrics.get("spend_per_order")!.def.availability, { live: false, reason: "分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐；先建一条关系（例如积分流水 → 会员），或在同一个对象上按人去重计数" }, "发布时就标了暂不可算");
   await assert.rejects(computeMetric(ctx, rt, { metric: "spend_per_order", period: NOV }), (e: any) => e.code === "metric_unavailable");
 });
 
@@ -210,24 +210,24 @@ test("上一期对比：10-21–10-31 只有 m1 一天的数据", async () => {
   }
 });
 
-test("场景绑定：复用的核心指标照常算，出处是核心口径；人工维护的类型走 stored（营销活动预算，按开始日期）", async () => {
+test("场景绑定：复用的公共指标照常算，出处是公共本体口径；团队维护的类型走 stored（营销活动预算，按开始日期）", async () => {
   fake.reset();
   const rtPromo = await loadRuntime(ctx, { ids: [promoId] });
   const r = await computeMetric(ctx, rtPromo, { metric: "platform_roas", filters: { marketing_initiative: d11._oid }, period: NOV });
   near(r.total.value, 14190 / 5115);
   assert.equal(r.metric.scope, "core");
   assert.equal(r.provenance.scope, "core");
-  // 场景引用了订单：核心的订单数也在范围里（度量落在引用的核心类型上，走查 10 阻断 2）
-  assert.ok(rtPromo.metrics.has("orders"), "度量落在场景引用的核心类型上的核心指标在范围里");
+  // 场景引用了订单：公共本体的订单数也在范围里（度量落在引用的公共类型上，走查 10 阻断 2）
+  assert.ok(rtPromo.metrics.has("orders"), "度量落在场景引用的公共类型上的公共指标在范围里");
   await assert.rejects(computeMetric(ctx, rtPromo, { metric: "no_such_metric", period: NOV }), (e: any) => e.code === "unknown_metric");
 
   const b = await computeMetric(ctx, rt, { metric: "initiative_budget", period: { from: "2026-11-01", to: "2026-11-30" } });
   assert.equal(b.mode, "stored");
   assert.equal(b.total.value, 5000);
   assert.ok(b.asOf);
-  assert.equal(b.sourceLabel, "人工维护");
+  assert.equal(b.sourceLabel, "团队维护");
   assert.deepEqual(b.sources, []);
-  assert.equal(metricSourceLabel(b.provenance), "营销活动预算 · 我方口径 v1 · 人工维护");
+  assert.equal(metricSourceLabel(b.provenance), "营销活动预算 · 自有口径 v1 · 团队维护");
   const all = await computeMetric(ctx, rt, { metric: "initiative_budget", grain: "month", period: { from: "2026-11-01", to: "2026-12-31" } });
   assert.deepEqual(all.rows.map((x) => [x.group.date, x.value]), [["2026-11", 5000], ["2026-12", 3000]]);
 });

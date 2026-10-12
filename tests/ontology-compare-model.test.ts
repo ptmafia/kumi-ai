@@ -1,6 +1,6 @@
-// 改前改后对比的纯函数（本体 P1 E2，设计 §12.2；计划 §A.8）：
-// - judgeCase：五种硬伤、变好 / 退步 / 持平 / 没比较；
-// - compareGate：硬伤拦、变好 ≤ 退步拦、全部持平不拦、没有受影响的题只提醒、出错只提醒、场景只提醒、还在比较时核心拦；
+// 变更前后对比的纯函数（本体 P1 E2，设计 §12.2；计划 §A.8）：
+// - judgeCase：五种严重退步、变好 / 退步 / 持平 / 没比较；
+// - compareGate：严重退步拦、变好 ≤ 退步拦、全部持平不拦、没有受影响的题只提醒、出错只提醒、场景只提醒、还在比较时公共本体拦；
 // - compareLine：三语句子；
 // - affectedCases / compareChanges：按改到的指标、度量、分群、类型、动作找受影响的题，最多 20 道。
 import test from "node:test";
@@ -12,7 +12,7 @@ import { emptyDef, type ChangeOp, type OntologyDef } from "../shared/ontology/ty
 const ok: CaseSide = { status: "done", answerable: true };
 const c = (draft: CaseSide, published: CaseSide, pairwise?: "draft" | "published" | "tie" | null) => judgeCase({ id: "q1", input: "上周 ROAS", draft, published, pairwise });
 
-test("judgeCase：五种硬伤", () => {
+test("judgeCase：五种严重退步", () => {
   assert.deepEqual([c({ ...ok, answerable: false }, ok).outcome, c({ ...ok, answerable: false }, ok).hard], ["hard", "unanswerable"]);
   assert.equal(c({ ...ok, expected: "fail" }, { ...ok, expected: "pass" }).hard, "wrong_number");
   assert.equal(c({ status: "error", answerable: true }, ok).hard, "errored");
@@ -24,7 +24,7 @@ test("judgeCase：五种硬伤", () => {
   assert.equal(c({ ...ok, action: act("set_budget") }, { ...ok, action: act("pause_campaign") }).hard, "wrong_action");
   assert.equal(c({ ...ok, action: act("pause_campaign", false, "品牌词 B") }, { ...ok, action: act("pause_campaign") }).hard, "wrong_action");
   assert.equal(c({ ...ok, action: act("pause_campaign", false) }, { ...ok, action: act("pause_campaign", true) }).hard, "wrong_action");
-  // 硬伤的原因是一句话（不带题目，列表里题目单独显示）
+  // 严重退步的原因是一句话（不带题目，列表里题目单独显示）
   const h = c({ ...ok, answerable: false }, ok);
   assert.equal(h.caseId, "q1");
   assert.equal(h.input, "上周 ROAS");
@@ -47,9 +47,9 @@ test("judgeCase：变好 / 退步 / 持平 / 没比较", () => {
   assert.equal(c({ status: "error", answerable: true }, { status: "error", answerable: true }).outcome, "skipped");
   // 两边都答不了：一样
   assert.equal(c({ ...ok, answerable: false }, { ...ok, answerable: false }, null).outcome, "same");
-  // 硬伤优先于裁判
+  // 严重退步优先于裁判
   assert.equal(c({ ...ok, consistency: 0.2 }, { ...ok, consistency: 0.95 }, "draft").outcome, "hard");
-  // 一致性都低：不算硬伤
+  // 一致性都低：不算严重退步
   assert.equal(c({ ...ok, consistency: 0.2 }, { ...ok, consistency: 0.3 }, "tie").outcome, "same");
 });
 
@@ -67,7 +67,7 @@ const res = (better: number, worse: number, same: number, hard = 0, skipped = 0)
   return { better, worse, same, hard, skipped, cases };
 };
 
-test("compareGate：核心——硬伤拦、变好 ≤ 退步拦、全部持平不拦、通过不出提醒", () => {
+test("compareGate：公共本体——严重退步拦、变好 ≤ 退步拦、全部持平不拦、通过不出提醒", () => {
   const core = { layer: "core" as const, needed: true };
   const hard = compareGate(rec({ result: res(3, 0, 0, 1) }), core);
   assert.equal(hard.block, true);
@@ -88,7 +88,7 @@ test("compareGate：核心——硬伤拦、变好 ≤ 退步拦、全部持平�
   assert.equal(skipped.issue!.severity, "warn");
 });
 
-test("compareGate：没有受影响的题、出错只提醒；还在比较时核心拦；场景一律只提醒；不需要比较时什么都没有", () => {
+test("compareGate：没有受影响的题、出错只提醒；还在比较时公共本体拦；场景一律只提醒；不需要比较时什么都没有", () => {
   const core = { layer: "core" as const, needed: true };
   const none = compareGate(rec({ status: "none" }), core);
   assert.deepEqual([none.block, none.issue!.code, none.issue!.severity], [false, "compare_none", "warn"]);
@@ -109,17 +109,17 @@ test("compareGate：没有受影响的题、出错只提醒；还在比较时核
 });
 
 test("compareLine：三语", () => {
-  assert.equal(compareLine(rec({ result: res(3, 0, 1) }), "zh"), "改前改后：3 道变好 · 0 道退步 · 没有硬伤");
-  assert.equal(compareLine(rec({ result: res(1, 0, 0, 2) }), "zh"), "改前改后：1 道变好 · 0 道退步 · 2 道硬伤");
-  assert.equal(compareLine(rec({ result: res(0, 0, 4) }), "zh"), "改前改后：答案没变化");
-  assert.equal(compareLine(rec({ result: res(1, 0, 0, 0, 2) }), "zh"), "改前改后：1 道变好 · 0 道退步 · 没有硬伤 · 2 道没比较");
-  assert.equal(compareLine(rec({ status: "running" }), "zh"), "改前改后：正在比较…");
-  assert.equal(compareLine(rec({ status: "none" }), "zh"), "改前改后：没有基准题用到这次改动");
-  assert.equal(compareLine(rec({ status: "error" }), "zh"), "改前改后：这次没比较成");
+  assert.equal(compareLine(rec({ result: res(3, 0, 1) }), "zh"), "前后对比：3 道变好 · 0 道退步 · 没有严重退步");
+  assert.equal(compareLine(rec({ result: res(1, 0, 0, 2) }), "zh"), "前后对比：1 道变好 · 0 道退步 · 2 道严重退步");
+  assert.equal(compareLine(rec({ result: res(0, 0, 4) }), "zh"), "前后对比：答案没变化");
+  assert.equal(compareLine(rec({ result: res(1, 0, 0, 0, 2) }), "zh"), "前后对比：1 道变好 · 0 道退步 · 没有严重退步 · 2 道没比较");
+  assert.equal(compareLine(rec({ status: "running" }), "zh"), "前后对比：正在比较…");
+  assert.equal(compareLine(rec({ status: "none" }), "zh"), "前后对比：没有基准题用到这次改动");
+  assert.equal(compareLine(rec({ status: "error" }), "zh"), "前后对比：这次没比较成");
   assert.equal(compareLine(null, "zh"), "");
   assert.equal(compareLine(rec({ result: res(3, 0, 1) }), "en"), "Before / after: 3 better · 0 worse · no regressions");
   assert.equal(compareLine(rec({ result: res(0, 0, 4) }), "en"), "Before / after: answers unchanged");
-  assert.equal(compareLine(rec({ result: res(3, 1, 1, 2) }), "ja"), "変更前後：改善 3 件 · 悪化 1 件 · 重大な誤り 2 件");
+  assert.equal(compareLine(rec({ result: res(3, 1, 1, 2) }), "ja"), "変更前後の比較：改善 3 件 · 悪化 1 件 · 重大な劣化 2 件");
 });
 
 const def = (): OntologyDef => ({

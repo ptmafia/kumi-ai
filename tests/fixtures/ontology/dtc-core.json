@@ -1,5 +1,5 @@
 {
-  "description": "DTC 共享核心（测试夹具，计划 M1-6）：Meta / Google Ads 的广告活动与每日花费、Shopify 订单与客户、GA4 会话，加上人工维护的营销活动。来源只引用标准读动作（shared/ontology/standard-actions.ts）。",
+  "description": "DTC 公共本体（测试夹具，计划 M1-6）：Meta / Google Ads 的广告活动与每日花费、Shopify 订单与客户、GA4 会话，加上团队维护的营销活动。来源只引用标准读动作（shared/ontology/standard-actions.ts）。",
   "types": [
     {
       "name": "ad_account", "title": "广告账户", "kind": "entity", "origin": "source", "storage": "live",

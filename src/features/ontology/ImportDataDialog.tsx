@@ -39,7 +39,7 @@ const SKIP = "__skip__";
 const cellText = (v: unknown) => (v === null || v === undefined ? "" : Array.isArray(v) ? v.join("、") : typeof v === "object" ? JSON.stringify(v) : String(v));
 
 /**
- * 上传文件导入（计划 §F.2「缺什么传什么」，M2-10）：实例页签与类型抽屉的「上传文件导入」。
+ * 上传文件导入（计划 §F.2「缺什么传什么」，M2-10）：对象页签与类型抽屉的「上传文件导入」。
  * ① 选文件：上传 CSV / Excel，或从资产库里选表格；② 对字段 + 预览：每列对应哪个属性（有建议、可改），前几行转换后的样子与逐行校验、
  * 按主键统计新增 / 更新 / 没变 / 有问题；含个人信息时写明同意书，所有者勾选同意，别人提交后等所有者同意；③ 结果。
  * 「让 Agent 帮我对字段」打开本体构建助手的新对话，文件随首页附件一起带过去。
@@ -50,7 +50,7 @@ export function ImportDataDialog({
   onClose,
   onImported,
 }: {
-  /** 能导入的类型（人工维护、已发布、你能编辑的）：全名与标题 */
+  /** 能导入的类型（团队维护、已发布、你能编辑的）：全名与标题 */
   types: { name: string; title: string }[];
   initialType?: string;
   onClose: () => void;
@@ -487,7 +487,7 @@ function ResultView({ result }: { result: { run: ImportRun; waiting: boolean } }
   if (result.waiting)
     return (
       <p className="m-0 text-ui text-ink" data-ontology-import-result="waiting">
-        {t("已提交：工作空间所有者同意后，「{file}」会自动导入「{type}」。你会在这里的实例里看到它们。", { file: r.file.name, type: r.typeTitle })}
+        {t("已提交：工作空间所有者同意后，「{file}」会自动导入「{type}」。你会在这里的「对象」页签里看到它们。", { file: r.file.name, type: r.typeTitle })}
       </p>
     );
   return (

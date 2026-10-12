@@ -17,7 +17,7 @@
 
 ## 本体标准读动作
 
-要给本体（Kumi 的业务模型）用的 GA4 集成，按下面的**动作名、路径、参数名**建，不要改名：本体的 GA4 映射包只认这个名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。
+要给本体（Kumi 的业务模型）用的 GA4 集成，按下面的**动作名、路径、参数名**建，不要改名：本体的 GA4 数据包只认这个名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。
 
 - 建议 `slug`：`ga4`。
 - 动作 `run_report`：`POST /properties/{property_id}:runReport`。

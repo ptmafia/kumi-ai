@@ -3,7 +3,7 @@
 // - 请 Agent 分析（ruleAgent）：建规则时套餐不含 → 402；降级后已有的规则照常检查与通知、跳过分析并写原因；
 // - 每天请 Agent 分析 / 检查几次按套餐（ruleAgentRunsPerDay / ruleChecksPerDay），「内部」套餐 = 环境变量现值；
 // - 写回广告平台（writeActions）：自动执行降级为准备动作并写原因；点「允许执行」402、确认还在，升级后再点执行；
-// - 用量来源：自动规则会话记 rule，改前改后对比发起的评估会话记 compare（sourceRef = 评估任务）。
+// - 用量来源：自动规则会话记 rule，变更前后对比发起的评估会话记 compare（sourceRef = 评估任务）。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 process.env.INTEGRATION_TIMEOUT_MS = "2000";
@@ -203,6 +203,38 @@ test("每天请 Agent 分析、检查几次按套餐；「内部」套餐与不�
   await setPlan("internal");
 });
 
+test("确认卡上的费用上限按套餐读，和执行时 takeAgentRun 用的是同一个数：免费 / 入门 / 专业 / 内部各不相同", async () => {
+  const { rulePreview } = await import("../server/ontology/rule-preview.ts");
+  const { quotaLine, costLine } = await import("../src/features/cards/bodies/ontologyRuleModel.ts");
+  const draft = { title: "活动在投提醒", when: WHERE, then: [{ notify: ["creator"] }] } as Parameters<typeof R.createRule>[2] & { title: string };
+  const checked = await R.checkRuleDraft(ctx, coreId, draft);
+  const card = async () => {
+    const view = await rulePreview(ctx, { op: "create", ontologyId: coreId, ontologyName: "公共本体", draft, createdBy: me, level: checked.level, tz: checked.tz, rt: checked.rt, locale: "zh", agentName: () => "投放分析", agentOption: { id: analyst.id, name: "投放分析" }, sessionId: `ses_${randomUUID()}`, sentenceOnly: true });
+    return view.data as any;
+  };
+  const seen: Record<string, unknown> = {};
+  for (const [plan, overrides] of [["free"], ["starter"], ["pro"], ["starter", { ruleAgentRunsPerDay: 2 }], ["internal"]] as [PlanId, object?][]) {
+    await setPlan(plan, overrides);
+    const d = await card();
+    const ws = await R.ruleQuota(app.workspace, "agentRunsPerDay");
+    assert.equal(d.quota.workspace, ws, `${plan}：卡上工作空间每天的次数 = 执行时的额度`);
+    assert.equal(d.quota.perRule, Math.min(3, ws), `${plan}：每条规则不超过工作空间的`);
+    assert.equal(d.agent.perDay, d.quota.perRule);
+    seen[`${plan}${overrides ? "*" : ""}`] = d.quota;
+  }
+  assert.deepEqual(seen.free, { perRule: 0, workspace: 0 });
+  assert.deepEqual(seen.starter, { perRule: 3, workspace: 20 });
+  assert.deepEqual(seen.pro, { perRule: 3, workspace: 50 });
+  assert.deepEqual(seen["starter*"], { perRule: 2, workspace: 2 });
+  assert.deepEqual(seen.internal, { perRule: 3, workspace: R.ruleEnv().agentRunsPerDay });
+  // 卡上的句子：免费版写「当前套餐不含」，不写「最多 0 次」；其余写各自的数字
+  assert.equal(quotaLine(seen.free as any), "没有请 Agent 分析，不花模型费用；当前套餐不含自动规则请 Agent 分析");
+  assert.equal(costLine({ id: analyst.id, name: "投放分析", on: true, perDay: 0, ask: "" }, seen.free as any), "请「投放分析」分析：当前套餐不含自动规则请 Agent 分析，升级套餐后可用");
+  assert.equal(quotaLine(seen.pro as any), "没有请 Agent 分析，不花模型费用；要是打开，这条规则每天最多分析 3 次（整个工作空间每天合计最多 50 次）");
+  assert.notEqual(quotaLine(seen.starter as any), quotaLine(seen.pro as any));
+  await setPlan("internal");
+});
+
 test("写回广告平台按套餐：免费版建自动执行规则即拦；降级前建好的自动执行降级为准备动作并写原因；点「允许执行」402、确认还在、没调平台；升级后再点就执行", async () => {
   await clearRules();
   reseed();
@@ -236,7 +268,7 @@ test("写回广告平台按套餐：免费版建自动执行规则即拦；降�
   await clearRules();
 });
 
-test("用量来源：自动规则会话记 rule；改前改后对比发起的评估会话记 compare（sourceRef = 评估任务），普通评估仍是 eval", async () => {
+test("用量来源：自动规则会话记 rule；变更前后对比发起的评估会话记 compare（sourceRef = 评估任务），普通评估仍是 eval", async () => {
   assert.equal(M.sourceOfRun("automation", "agent_x", []), "rule");
   assert.equal(M.sourceOfRun("automation", "agent_x", ["agent_x"]), "rule", "构建助手被请来分析也算自动规则");
   const agent = await resource(ctx, analyst.id, "agent");

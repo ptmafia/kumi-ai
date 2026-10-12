@@ -280,7 +280,7 @@ const dict: Record<string, string> = {
   "Agent 最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 {min}–{max}。": "The most steps the agent can take (one step = one round of thinking plus the tools it calls). Range {min}–{max}.",
   "一次运行最多干多久，按分钟填，范围 {min}–{max}。等你确认或回答的时间不算。": "How long one run can work, in minutes. Range {min}–{max}. Time spent waiting for your approval or answer doesn't count.",
   "Agent 请你确认或回答后最多等多久，按分钟填，范围 {min}–{max}。超时后这个操作按不同意处理、提问按没人回答处理，运行接着往下做。": "How long the agent waits after asking for your approval or answer, in minutes. Range {min}–{max}. After that, the action counts as declined and the question as unanswered, and the run continues.",
-  "越低回答越稳定、每次越一致；越高越多变。范围 {min}–{max}，一般不用改。": "Lower gives steadier, more consistent answers; higher gives more varied ones. Range {min}–{max}. Usually no need to change.",
+  "越低回答越稳定、每次越一致；越高越多变。留空 = 用模型默认值（推荐；Claude Sonnet 5 及更新的模型只接受默认值，填了也不会发送）。范围 {min}–{max}。": "Lower gives steadier, more consistent answers; higher gives more varied ones. Leave blank to use the model's default (recommended; Claude Sonnet 5 and newer models only accept the default, so a value here isn't sent). Range {min}–{max}.",
   "模型每一步最多写多长（按 token 计，1 个 token 约 1 个汉字）。长报告被截断时调大。范围 {min}–{max}。": "The most the model can write in one step, in tokens (one token is roughly ¾ of an English word). Raise it if long reports get cut off. Range {min}–{max}.",
   "正文。$1 会换成第 1 个参数、$2 换成第 2 个，$ARGUMENTS 换成全部参数。例如：写一份 $1 部门的周报。": "Body. $1 is replaced by the 1st parameter, $2 by the 2nd, and $ARGUMENTS by all of them. Example: Write a weekly report for the $1 team.",
   // 内置技能与「能做应用」（2026-10-09）
@@ -340,5 +340,7 @@ const dict: Record<string, string> = {
   "在 Agent 设置里开启「集成构建」后可用": "Available after turning on \"Integration builder\" in the agent's settings",
   // 系统集成：OAuth2 客户端凭据（M2-1b）
   "OAuth 2.0（客户端凭据）": "OAuth 2.0 (client credentials)",
+  // 温度留空 = 用模型默认值（走查 11 X1）
+  "默认": "Default",
 };
 export default dict;

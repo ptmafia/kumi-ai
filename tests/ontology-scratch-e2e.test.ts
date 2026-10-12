@@ -1,11 +1,11 @@
 // 没有模板的场景，由构建助手从零搭建本体（计划 M2-11）：脚本化模型端到端，三库都跑。
-// 场景：达人营销（没有模板、没有映射包）。
+// 场景：达人营销（没有模板、没有数据包）。
 // 1. 上传「达人名单.csv」→ propose_type_from_data 长出「达人」（联系人微信标个人信息）→ changes 原样交给 save_ontology（确认）
 //    → 所有者在「待处理」里同意保存个人信息、通过、发布（这里用接口代替界面）；
 // 2. 上传「合作记录.xlsx」→ 发布后的「达人」用原来的文件导入（不用重新上传）→ 长出「合作」并按覆盖率识别和「达人」的关系 → 保存 → 发布；
 // 3. 导入合作记录 → 用 preview_metric 给「单次互动成本 = 费用 ÷ 互动」算出带数字的选项 → 选择题 → 保存指标 → 基准问题 → 检查 → 发布；
 // 4. 绑定的 Agent 回答「上个月各平台达人的单次互动成本」，卡片带来源；
-// 5. 没有映射包的平台：假「小红书」，在同一个对话里用 integration-creator 建非标准读动作 list_notes → 从样本长出类型（map、分页建议）
+// 5. 没有数据包的平台：假「小红书」，在同一个对话里用 integration-creator 建非标准读动作 list_notes → 从样本长出类型（map、分页建议）
 //    → 保存、发布 → 实时查询（按游标翻页）；
 // 6. apply_platform_pack 的 changes 原样交给 save_ontology 能用（带 id、group 不被拒）。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -213,7 +213,7 @@ const scopeQuestion = {
         default: "files",
         oneOf: [
           { const: "files", title: "我们自己的表格（达人名单、合作记录）", description: "上传 CSV / Excel", "x-kumi-recommended": true },
-          { const: "platform", title: "小红书 / 抖音后台", description: "没有现成的映射包：在对话里接" },
+          { const: "platform", title: "小红书 / 抖音后台", description: "没有现成的数据包：在对话里接" },
         ],
       },
     },
@@ -424,10 +424,10 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
   assert.equal(card.isError, false);
   assert.equal(card.details.verification.status, "verified");
   assert.equal(card.details.card.sources[0].stepId, "c_m");
-  assert.match(card.details.card.sources[0].label, /^单次互动成本 · 我方口径 v1 · 人工维护/);
+  assert.match(card.details.card.sources[0].label, /^单次互动成本 · 自有口径 v1 · 团队维护/);
 });
 
-test("没有映射包的平台（假「小红书」）：同一个对话里用集成构建建非标准读动作 → 从样本长出类型（map、分页）→ 发布 → 实时查询", async () => {
+test("没有数据包的平台（假「小红书」）：同一个对话里用集成构建建非标准读动作 → 从样本长出类型（map、分页）→ 发布 → 实时查询", async () => {
   const def = {
     slug: "xiaohongshu",
     description: "小红书笔记数据（只读）",
@@ -453,7 +453,7 @@ test("没有映射包的平台（假「小红书」）：同一个对话里用�
     () => call("x_save", "save_integration", { name: "小红书", ...def }),
     () => ({ text: "小红书的集成建好了（读动作 list_notes）。请点卡片上的「去连接」填令牌，然后发布，好了告诉我。" }),
   ];
-  let runId = await send(sid, "我们还在小红书上发笔记，没有现成的映射包，也想放进本体");
+  let runId = await send(sid, "我们还在小红书上发笔记，没有现成的数据包，也想放进本体");
   let d = await drive(runId);
   assert.equal(d.run.status, "completed", d.run.error);
   assert.deepEqual(d.approved, ["save_integration"]);

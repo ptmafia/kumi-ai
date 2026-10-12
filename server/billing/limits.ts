@@ -29,7 +29,7 @@ const LIMIT_MESSAGE: Partial<Record<keyof Entitlements, string>> = {
   draftsPerDay: msg("{plan}每天最多起草 {limit} 次，今天的已用完：明天再试、手动填写，或升级套餐"),
   membersMax: msg("{plan}最多 {limit} 位成员和查看者：要邀请更多人，请升级套餐"),
   editorSeatsIncluded: msg("{plan}最多 {limit} 位编辑者（含所有者）：要增加编辑者，请升级套餐"),
-  ontologyMaxObjects: msg("{plan}最多 {limit} 个本体实例：现有的照常使用，要新增请升级套餐"),
+  ontologyMaxObjects: msg("{plan}最多 {limit} 个本体对象：现有的照常使用，要新增请升级套餐"),
   ontologyMaxLinks: msg("{plan}最多 {limit} 条本体关系：现有的照常使用，要新增请升级套餐"),
   appTableRows: msg("{plan}每张表最多 {limit} 行：要新增行，请升级套餐"),
   appDataBytes: msg("{plan}的应用数据最多 {mb} MB：要写入更多，请升级套餐"),
@@ -127,7 +127,7 @@ export async function appCount(workspaceId: string): Promise<number> {
   return repo(Assets).count({ where: { workspaceId, kind: "app", deletedAt: IsNull() } });
 }
 
-/** 场景本体数（不含回收站；共享核心不算） */
+/** 场景本体数（不含回收站；公共本体不算） */
 export async function scenarioCount(workspaceId: string): Promise<number> {
   const ds = await repo(AssetOntologies).find({ where: { workspaceId, layer: "scenario" }, select: { id: true } });
   if (!ds.length) return 0;

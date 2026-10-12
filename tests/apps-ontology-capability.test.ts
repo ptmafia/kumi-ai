@@ -96,27 +96,27 @@ test("注册了 kumi.ontology 的能力；授权页多两行：读取本体「�
   for (const n of ["ontology.describe", "ontology.query", "ontology.metric", "ontology.resolve", "ontology.action"]) assert.ok(capabilityNames().includes(n), n);
   const d = await appDetail(owner, coreApp, "zh");
   const labels = d.permissions.map((p: any) => p.label);
-  assert.ok(labels.includes("读取本体「共享核心」（指标、对象）") || labels.some((l: string) => /^读取本体「.+」（指标、对象）$/.test(l)), labels.join(" | "));
+  assert.ok(labels.includes("读取本体「公共本体」（指标、对象）") || labels.some((l: string) => /^读取本体「.+」（指标、对象）$/.test(l)), labels.join(" | "));
   assert.ok(labels.includes("执行本体动作「改预算」（每次会先请你确认）"), labels.join(" | "));
   const en = await appDetail(owner, coreApp, "en");
   assert.ok(en.permissions.some((p: any) => p.label === 'Run the ontology action "改预算" (asks you to confirm every time)'));
 });
 
-test("describe：只看声明并授权的本体（场景只带它用到的核心类型）；动作只有声明的", async () => {
+test("describe：只看声明并授权的本体（场景只带它用到的公共类型）；动作只有声明的", async () => {
   const all: any = await call(owner, coreApp, "ontology.describe");
   assert.equal(all.available, true);
   assert.ok(all.types.some((t: any) => t.name === "marketing_initiative"));
   assert.ok(all.types.some((t: any) => t.name === "customer"));
   assert.deepEqual(all.actions.map((a: any) => a.name).sort(), ["rename", "set_budget"]);
   assert.deepEqual(all.segments.map((s: any) => s.name), ["big_budget"]);
-  // 只声明场景：核心只按场景依赖装进来，看不到核心的动作
+  // 只声明场景：公共本体只按场景依赖装进来，看不到公共本体的动作
   const promoApp = await appWith("onto-promo", { use: ["promo"] });
   await apps.install(owner, promoApp, {});
   const p: any = await call(owner, promoApp, "ontology.describe");
-  // 场景看得到的核心指标和绑场景的 Agent 同一套范围（shared/ontology/scope.ts）：显式复用的 platform_roas、spend，
-  // 加上度量全落在场景引用的核心类型上的（走查 10 阻断 2）
-  assert.deepEqual(p.metrics.map((m: any) => m.name).sort(), ["net_sales", "orders", "platform_conversion_value", "platform_roas", "roas", "spend"], "场景复用的 + 引用的核心类型上的核心指标");
-  assert.ok(!p.types.some((t: any) => t.name === "customer"), "场景没用到的核心类型看不到");
+  // 场景看得到的公共指标和绑场景的 Agent 同一套范围（shared/ontology/scope.ts）：显式复用的 platform_roas、spend，
+  // 加上度量全落在场景引用的公共类型上的（走查 10 阻断 2）
+  assert.deepEqual(p.metrics.map((m: any) => m.name).sort(), ["net_sales", "orders", "platform_conversion_value", "platform_roas", "roas", "spend"], "场景复用的 + 引用的公共类型上的公共指标");
+  assert.ok(!p.types.some((t: any) => t.name === "customer"), "场景没用到的公共类型看不到");
   assert.deepEqual(p.actions, []);
   // 带 type 看细节（与 Agent 的 describe_ontology 同一函数）
   const t: any = await call(owner, coreApp, "ontology.describe", { type: "marketing_initiative" });
@@ -163,14 +163,14 @@ test("query：where 用 kumi.tables 写法；segment；mine（我负责的）；
   const r: any = await call(owner, coreApp, "ontology.query", { type: "marketing_initiative", where: { budget: { gte: 4000 } } });
   assert.deepEqual(r.rows.map((x: any) => x.code), ["d11"]);
   assert.equal(r.mode, "stored");
-  assert.equal(r.source, "营销活动 · 人工维护");
+  assert.equal(r.source, "营销活动 · 团队维护");
   assert.equal(r.answerNotes, undefined, "给模型的说明不给应用");
   const eq: any = await call(owner, coreApp, "ontology.query", { type: "marketing_initiative", where: { code: "x12" } });
   assert.deepEqual(eq.rows.map((x: any) => x.code), ["x12"]);
   const seg: any = await call(owner, coreApp, "ontology.query", { type: "marketing_initiative", segment: "big_budget" });
   assert.deepEqual(seg.rows.map((x: any) => x.code), ["d11"]);
   assert.equal(seg.segment.title, "大预算营销活动");
-  assert.match(seg.source, /^营销活动 · 分群：大预算营销活动 v\d+ · 人工维护$/);
+  assert.match(seg.source, /^营销活动 · 分群：大预算营销活动 v\d+ · 团队维护$/);
   const mine: any = await call(member, coreApp, "ontology.query", { type: "marketing_initiative", mine: true });
   assert.deepEqual(mine.rows.map((x: any) => x.code), ["x12"]);
   // 实时类型：广告活动跟着营销活动的负责人；来源写「实时 · 含 …」

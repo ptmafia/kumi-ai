@@ -48,20 +48,20 @@ export type MetricProvenance = {
   segment?: { name: string; title: string; v: number };
 };
 
-/** 口径：平台口径 / 我方口径 / 「{场景}口径」（场景自己声明的我方口径）；带变体标签时加在后面 */
+/** 口径：平台口径 / 自有口径 / 「{场景}口径」（场景自己声明的自有口径）；带变体标签时加在后面 */
 export function perspectiveLabel(p: Pick<MetricProvenance, "perspective" | "scope" | "scenarioTitle" | "variantLabel">, locale: Locale = "zh"): string {
   const base =
     p.perspective === "platform"
       ? translate(locale, msg("平台口径"))
       : p.scope !== "core" && p.scenarioTitle
         ? translate(locale, msg("{scenario}口径"), { scenario: p.scenarioTitle })
-        : translate(locale, msg("我方口径"));
+        : translate(locale, msg("自有口径"));
   return p.variantLabel ? `${base}（${p.variantLabel}）` : base;
 }
 
-/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；人工维护的数据写「人工维护」；只算某个分群时加「分群：高潜活动 v2」 */
+/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；团队维护的数据写「团队维护」；只算某个分群时加「分群：高潜活动 v2」 */
 export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): string {
-  const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("人工维护"));
+  const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
   const segment = p.segment ? [translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v })] : [];
   return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, ...segment, mode].join(" · ");
 }
@@ -124,7 +124,7 @@ export function ontologyStepName(toolName: string, args: Record<string, unknown>
   if (toolName === "query_objects") {
     const type = str(r?.typeTitle) || str(args?.type);
     if (!r || !Array.isArray(r.rows)) return type ? tr(msg("查询 {type}"), { type }) : tr(msg("查询对象"));
-    const parts = [tr(msg("查询了 {type}"), { type }), r.rows.length === 1 ? tr(msg("ontology-step::1 条")) : tr(msg("ontology-step::{n} 条"), { n: r.rows.length }), r.mode === "live" ? tr(msg("实时")) : tr(msg("人工维护"))];
+    const parts = [tr(msg("查询了 {type}"), { type }), r.rows.length === 1 ? tr(msg("ontology-step::1 条")) : tr(msg("ontology-step::{n} 条"), { n: r.rows.length }), r.mode === "live" ? tr(msg("实时")) : tr(msg("团队维护"))];
     if (r.truncated) parts.push(tr(msg("已截断")));
     return parts.join(" · ");
   }

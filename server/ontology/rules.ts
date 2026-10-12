@@ -1,4 +1,4 @@
-// 自动规则（本体 P1 设计 §4；计划 N5）：挂在本体（核心或场景）下的运行时记录（onto_rules），不进定义、不出版本。
+// 自动规则（本体 P1 设计 §4；计划 N5）：挂在本体（公共本体或场景）下的运行时记录（onto_rules），不进定义、不出版本。
 // 本文件：服务层（建、改、暂停 / 恢复、静默、删、复制、接管、续期）+ 检查（定时任务 ontology_rules，每个本体一个任务）+
 // 每日任务的注册口（ontology_daily：E1 的缺口处理、补基准题、检查变化）。响应（请 Agent 分析、准备 / 自动执行动作）由 N6 经 setRuleResponder 接上。
 //
@@ -32,10 +32,10 @@ import { computeMetric, findMetric, type GroupValue } from "./metrics.ts";
 import { onPublished } from "./publish.ts";
 import { ownerOf, registerMemberRemoved } from "./owners.ts";
 import { recordOf } from "./target.ts";
-import { dateInZone, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
+import { dateInZone, exprCalls, parseExpr, ExprError } from "../../shared/ontology/expr.ts";
 import { resolvePeriod } from "../../shared/ontology/time.ts";
 import { resolveName, scopedName } from "../../shared/ontology/names.ts";
-import { segmentCondition } from "../../shared/ontology/readable.ts";
+import { dimensionLabel, segmentCondition } from "../../shared/ontology/readable.ts";
 import { isMetricReuse, type OntologyDef } from "../../shared/ontology/types.ts";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import {
@@ -241,7 +241,7 @@ const clampLimits = (l: Partial<RuleLimits> | undefined): RuleLimits => {
 async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft): Promise<{ when: RuleWhen; check: RuleCheck; then: RuleThen[]; rt: OntologyRuntime }> {
   const w = draft.when as Record<string, unknown> | undefined;
   const shapes = w ? ["segment", "metric", "where", "gap"].filter((k) => k in w) : [];
-  if (shapes.length !== 1) fail(400, "自动规则的条件要写一种：分群、指标、条件或使用缺口", undefined, { code: "bad_rule" });
+  if (shapes.length !== 1) fail(400, "自动规则的条件要写一种：分群、指标、条件或改进建议", undefined, { code: "bad_rule" });
   const check = (draft.check ?? RULE_DEFAULTS.check) as RuleCheck;
   if (!parseRuleCheck(check)) fail(400, "检查时间要写成 daily@HH:mm（例如 daily@09:00）或 hourly", undefined, { code: "bad_rule_check" });
   if (check === "hourly" && !hourlyAllowed(draft.when)) fail(400, "只有「今天」的整体指标可以每小时检查，其余每天检查一次", undefined, { code: "bad_rule_check" });
@@ -266,12 +266,49 @@ async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft)
       throw e;
     }
     if (m.segment) findSegment(rt, m.segment);
-    if (m.of && !(metric.def.dimensions ?? []).includes(m.of)) fail(400, "「{metric}」不能按「{dim}」逐个看", { metric: metric.def.title, dim: String(m.of).slice(0, 60) }, { code: "bad_rule" });
+    if (m.of && !(metric.def.dimensions ?? []).includes(m.of)) {
+      const ty = rt.types.get(m.of) ?? [...rt.types.values()].find((t) => t.name.endsWith(`.${m.of}`));
+      fail(400, "「{metric}」不能按「{dim}」逐个看", { metric: metric.def.title, dim: (ty?.title || String(m.of)).slice(0, 60) }, { code: "bad_rule" });
+    }
     when = { metric: { ...m, name: metric.name } };
   } else if ("where" in when) {
-    adHocSegment(rt, ontologyId, when.where, when.type);
+    const seg = adHocSegment(rt, ontologyId, when.where, when.type);
+    perObjectCheck(rt, ontologyId, seg);
   }
   return { when, check, then: draft.then, rt };
+}
+
+/**
+ * 临时条件里用到的指标要能按规则挂的类型逐个算（和分群同一条规矩，validate.ts 的 segment_metric_dimension）：
+ * 挂错了类型（用户说「按门店逐个看」，规则挂在「门店活动」上）在出卡前退回，写明这个指标能按哪些类型逐个看（真实模型走查 11 严重 3）。
+ * 文案只写显示名；details.types 给模型看类型名。
+ */
+function perObjectCheck(rt: OntologyRuntime, ontologyId: string, seg: RuntimeSegment): void {
+  let calls: ReturnType<typeof exprCalls>;
+  try {
+    calls = exprCalls(parseExpr(seg.def.where));
+  } catch {
+    return;
+  }
+  const unit = rt.core?.id === ontologyId ? rt.core : rt.scenarios.find((s) => s.id === ontologyId);
+  const core = unit?.layer === "scenario" ? (rt.core?.def ?? null) : null;
+  const on = rt.types.get(seg.on);
+  const localOn = unit?.layer === "scenario" && seg.on.startsWith(`${unit.slug}.`) ? seg.on.slice(unit.slug.length + 1) : seg.on;
+  for (const n of new Set([...calls.metrics.map((x) => x.name), ...calls.daysInRow.map((x) => x.name)])) {
+    const full = seg.metrics[n] ?? n;
+    const m = rt.metrics.get(full) ?? [...rt.metrics.values()].find((x) => x.name.endsWith(`.${n}`) || x.def.name === n);
+    if (!m) continue;
+    const dims = m.def.dimensions ?? [];
+    if (dims.includes(localOn) || dims.includes(seg.on)) continue;
+    const typeOfDim = (d: string) => (d.includes(".") ? undefined : (rt.types.get(d) ?? [...rt.types.values()].find((t) => t.name.endsWith(`.${d}`))));
+    const types = dims.map((d) => ({ d, t: typeOfDim(d) })).filter((x) => !!x.t).map((x) => ({ name: x.d, title: x.t!.title || x.d }));
+    const label = (d: string) => (unit ? dimensionLabel(unit.def, core, m.def, d) : d);
+    throw new ApiError(400, msg("「{metric}」不能按「{type}」逐个看（它能按 {dims} 拆）：规则挂在哪个类型上，就按那个类型逐个看"), {
+      params: { metric: m.def.title || n, type: on?.title || localOn, dims: dims.filter((d) => d !== "date").map(label).join("、") || "—" },
+      code: "rule_type_mismatch",
+      details: { types },
+    });
+  }
 }
 
 /** 临时条件（where + type）当成一个不进本体的分群求值（同一套求值） */
@@ -314,7 +351,7 @@ function defaultTitle(when: RuleWhen, rt: OntologyRuntime, ontologyId: string): 
   if ("segment" in when) return rt.segments?.get(when.segment)?.def.title ?? when.segment;
   if ("metric" in when) return rt.metrics.get(when.metric.name)?.def.title ?? when.metric.name;
   if ("where" in when) return rt.types.get(when.type)?.title ?? when.type;
-  return msg("本体出现新的待处理使用缺口");
+  return msg("本体出现新的改进建议");
 }
 
 const hasAuto = (then: RuleThen[]) => then.some((t) => "action" in t && t.mode === "auto");
@@ -589,7 +626,7 @@ async function pauseRule(rule: RuleRecord, reason: RulePausedReason, ontologyNam
 }
 
 /**
- * 成员离开工作空间（server/assets/ownership.ts 的 removeMember 调用）：暂停他建的规则，通知本体负责人（场景负责人 / 核心维护者）可以接管；
+ * 成员离开工作空间（server/assets/ownership.ts 的 removeMember 调用）：暂停他建的规则，通知本体所有者（场景所有者 / 公共本体的管理者）可以接管；
  * 也从各规则的关注、静音、静默名单里去掉他。
  */
 export async function onMemberRemoved(ctx: Context, userId: string): Promise<number> {
@@ -630,7 +667,7 @@ const tableOwners: RuleOwnerResolver = async (ctx, _rt, _type, oids) => {
   return out;
 };
 /**
- * 默认：N2 的 ownerOf（手动指定 → 属性 → 跟着关系那一端 → 规则；类型没配负责人时为 null）。人工维护的类型读库拿到属性；
+ * 默认：N2 的 ownerOf（手动指定 → 属性 → 跟着关系那一端 → 规则；类型没配负责人时为 null）。团队维护的类型读库拿到属性；
  * 来源类型只给 _oid（手动指定与跟着关系的继承照常，按属性 / 规则的取不到——这时回退到创建者）。出错时退回只读手动指定。
  */
 const ownersOfObjects: RuleOwnerResolver = async (ctx, rt, type, oids) => {
@@ -666,7 +703,7 @@ export function setRuleResponder(fn: RuleResponder | null): void {
   responder = fn;
 }
 
-/** E1：「出现新的待处理使用缺口」的来源；E1 之前没有缺口 */
+/** E1：「出现新的待处理改进建议」的来源；E1 之前没有缺口 */
 export type GapSource = (ctx: Context, ontologyId: string, since: number) => Promise<{ id: string; term: string }[]>;
 let gapSource: GapSource = async () => [];
 export function setGapSource(fn: GapSource | undefined): void {
@@ -965,7 +1002,7 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
     if (pv !== null && pv !== hits.v) notes.push({ message: NEW_VERSION, params: { v: hits.v } });
   }
   if (baseline) notes.push({ message: BASELINE, params: { n: hits.oids.size } });
-  // 标题：没取到的人工维护对象读库
+  // 标题：没取到的团队维护对象读库
   const missing = fire.filter((oid) => !hits.titles.has(oid));
   if (missing.length && hits.type) for (const [oid, t] of await nativeTitles(env.ctx, env.rt, hits.type, missing)) hits.titles.set(oid, t);
   const firedObjects: RuleFired[] = fire.map((oid) => ({ oid, title: hits.titles.get(oid) ?? "", ...(hits.values[oid] ? { values: hits.values[oid] } : {}) }));
@@ -1118,7 +1155,7 @@ export async function runDailySteps(ctx: Context, ontologyId: string, now: numbe
   return { ran, failed, nextAt: dailyAt(tzOf(a), now) };
 }
 
-/** 检查变化（M2-7）挂到核心的每日任务上：以核心的所有者身份跑（读集成要有人的凭据） */
+/** 检查变化（M2-7）挂到公共本体的每日任务上：以公共本体的所有者身份跑（读集成要有人的凭据） */
 registerDailyStep("drift", async (ctx, ontologyId) => {
   const a = await ontologyAsset(ctx.workspaceId, ontologyId);
   if (!a || ontologyData(a).layer !== "core") return;

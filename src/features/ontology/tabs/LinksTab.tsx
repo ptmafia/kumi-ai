@@ -15,6 +15,7 @@ import { mapData } from "../mapModel";
 import { MetricDrawer, type OpenedMetric } from "../MetricDrawer";
 import { BASIS_LABEL, CARDINALITY_LABEL, type DiffMarks } from "../model";
 import { metricDefOf } from "../metricsModel";
+import { fullTypeName } from "../objectsModel";
 import { MarkPill, Say, TechDetails } from "../parts";
 import { linkBasisSentence, linkEnds, linkSentence } from "../readable";
 import type { OntologyDetail, Person } from "../types";
@@ -22,12 +23,12 @@ import { TypeDrawer, type Opened } from "./TypesTab";
 
 type View = "map" | "data" | "table";
 
-/** 窄屏默认表（图在窄屏上要拖着看），宽屏默认业务地图；从实例抽屉「在图上查看」进来的是数据视图 */
+/** 窄屏默认表（图在窄屏上要拖着看），宽屏默认关系图；从对象抽屉「在图上查看」进来的是数据视图 */
 const defaultView = (data: boolean): View => (data ? "data" : typeof window !== "undefined" && window.innerWidth < 768 ? "table" : "map");
 
 /**
- * 关系页签（计划 §F.1）：「业务地图 / 数据视图 / 表」。
- * - 业务地图：按关系排（连通块分层，「一」在上、「多」在下），指标收进类型卡片、点类型在右侧栏看指标与公式，跨类型指标是胶囊；
+ * 关系页签（计划 §F.1）：「关系图 / 数据视图 / 表」。
+ * - 关系图：按关系排（连通块分层，「一」在上、「多」在下），指标收进类型卡片、点类型在右侧栏看指标与公式，跨类型指标是胶囊；
  *   来源只作色条与图例；搜索、大图的连通块概览（BusinessMap）；
  * - 数据视图：从一个具体对象出发看关联的对象与关键指标（DataView）；
  * - 表：每条关系一句话 + 怎么连上的，给读屏和窄屏用。
@@ -48,7 +49,7 @@ export function LinksTab({
   onOpenObject,
 }: {
   detail: OntologyDetail;
-  /** 场景页：共享核心的已发布定义 */
+  /** 场景页：公共本体的已发布定义 */
   core: OntologyDef | null;
   marks: DiffMarks;
   people: Person[];
@@ -116,7 +117,7 @@ export function LinksTab({
         className="flex-none"
         icon={Waypoints}
         title={t("还没有对象类型")}
-        description={t("业务地图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义或者从模板开始。")}
+        description={t("关系图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义或者从模板开始。")}
       />
     );
 
@@ -128,7 +129,7 @@ export function LinksTab({
           value={view}
           onChange={setView}
           options={[
-            { value: "map", label: t("view::业务地图") },
+            { value: "map", label: t("view::关系图") },
             { value: "data", label: t("view::数据视图") },
             { value: "table", label: t("view::表") },
           ]}
@@ -139,13 +140,13 @@ export function LinksTab({
             : view === "data"
               ? t("从一个具体对象出发，看它连着哪些对象、关键数字是多少。")
               : layer === "scenario"
-                ? t("每条关系一句话；标「核心」的来自共享核心。")
+                ? t("每条关系一句话；标「公共」的来自公共本体。")
                 : t("每条关系一句话，以及它是怎么连上的。")}
         </span>
       </div>
       {view === "map" ? (
         <BusinessMap
-          label={t("业务地图")}
+          label={t("关系图")}
           data={data}
           onNode={(id, kind) => {
             if (kind === "metric") return openMetricByName(id.slice("metric:".length));
@@ -175,7 +176,7 @@ export function LinksTab({
                       <Say p={linkSentence(l, en.from, en.to)} className="font-medium" />
                       {e.dashed ? (
                         <StatusPill tone="neutral" icon={null}>
-                          {t("核心")}
+                          {t("公共")}
                         </StatusPill>
                       ) : (
                         <MarkPill mark={marks.links.get(l.name)} />
@@ -213,7 +214,7 @@ export function LinksTab({
           marks={openType.core ? null : marks}
           typeTitle={typeTitle}
           env={env}
-          fullName={layer === "core" || openType.core ? openType.type.name : `${slug}.${openType.type.name}`}
+          fullName={openType.core ? openType.type.name : fullTypeName(layer, slug, openType.type.name)}
           published={!!published}
           onClose={() => setOpenType(null)}
           {...(onImportData ? { onImportData: (name: string) => (setOpenType(null), onImportData(name)) } : {})}
@@ -266,7 +267,7 @@ function LinkDrawer({
     <Drawer
       open
       onClose={onClose}
-      eyebrow={core ? t("共享核心 · 关系") : t("关系")}
+      eyebrow={core ? t("公共本体 · 关系") : t("关系")}
       title={<Say p={linkSentence(l, e.from, e.to)} />}
       description={l.description ? <span data-user-content>{l.description}</span> : undefined}
       footer={

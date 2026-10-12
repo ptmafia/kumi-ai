@@ -14,7 +14,7 @@ import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
+import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, OPTIONAL_NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
 import { isKumiProvider, MINUTE_FIELDS, REASONING_OPTIONS, minutesToSeconds, rangeHelp, readableSeconds, reasoningHint, secondsToMinutes } from "../runtime";
 import { fieldDomId, type AdvancedGroup } from "../sections";
 import { PromptTemplatesEditor } from "./BasicSections";
@@ -223,6 +223,8 @@ function NumberInput({ form, field, readOnly, note }: { form: AgentForm; field: 
           max={minutes ? spec.max / 60 : spec.max}
           step={minutes ? "any" : spec.step}
           value={minutes ? text : stored}
+          // 温度留空 = 不设，用模型默认值（走查 11 X1）
+          placeholder={OPTIONAL_NUMBER_FIELDS.has(field) ? t("默认") : undefined}
           readOnly={readOnly}
           onChange={(e) => {
             if (!minutes) return form.set(field, e.target.value);

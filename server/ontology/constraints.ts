@@ -1,8 +1,8 @@
-// 约束（设计 §1.4、§1.9；计划 M1-5）：
-// - checkWrite：写入前对单个实例在 JS 里检查——对象级表达式、一跳跨对象（link 聚合）、状态流转与 guards；字段级在 normalize.ts。
+// 验证规则（设计 §1.4、§1.9；计划 M1-5）：
+// - checkWrite：写入前对单个对象在 JS 里检查——对象级表达式、一跳跨对象（link 聚合）、状态流转与 guards；字段级在 normalize.ts。
 //   error → 调用方拒绝；warn → 调用方写入并记违反（onto_violations）。
-// - fullCheckSql：把一条约束编成 SQL，对已存实例全量找违反者（发布前检查用）。
-// - ontologyDataCheck：发布时的数据检查（加必填 / 唯一、改类型或收紧取值、去类型、加 error 约束），由 M1-4 的 registerPublishCheck 调用。
+// - fullCheckSql：把一条验证规则编成 SQL，对已存对象全量找违反者（发布前检查用）。
+// - ontologyDataCheck：发布时的数据检查（加必填 / 唯一、改类型或收紧取值、去类型、加 error 验证规则），由 M1-4 的 registerPublishCheck 调用。
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { evalBool, exprRefs, type ExprRecord } from "../../shared/ontology/expr.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
@@ -39,7 +39,7 @@ export function linksUsed(rules: CatRule[]): { link: string; dir: "out" | "in"; 
 }
 
 /**
- * 写入前检查一个实例。next / old 是属性值（含扩展值）加系统字段；old 为 null 表示新建。
+ * 写入前检查一个对象。next / old 是属性值（含扩展值）加系统字段；old 为 null 表示新建。
  * links：按「存储名 + 方向」取对端（写关系时传入变更后的集合）。
  */
 export function checkWrite(
@@ -102,7 +102,7 @@ export function checkWrite(
 const targetProps = (t: ObjectTypeDef): TargetProperty[] => t.properties.filter((p) => !p.retired).map((p) => ({ name: p.name, type: p.type === "phone" || p.type === "identifier" ? "text" : p.type, slot: p.slot }));
 
 /**
- * 一条约束 → 找违反者的 SQL（只看已存、未删的实例）。规则作用在核心类型上但出自场景（用到扩展属性）时返回 null：
+ * 一条验证规则 → 找违反者的 SQL（只看已存、未删的对象）。规则作用在公共类型上但出自场景（用到扩展属性）时返回 null：
  * 扩展值在 onto_extensions，P0 不做全量检查。
  */
 export function fullCheckSql(workspaceId: string, cat: Catalog, rule: CatRule, o: { count?: boolean; limit?: number; now?: number } = {}): { sql: string; params: unknown[] } | null {
@@ -124,7 +124,7 @@ export function fullCheckSql(workspaceId: string, cat: Catalog, rule: CatRule, o
 
 const run = (sql: string, params: unknown[]) => repo(OntoObjects).query(sql, params) as Promise<Record<string, unknown>[]>;
 
-/** 违反一条约束的实例：数量与前若干个 id */
+/** 违反一条验证规则的对象：数量与前若干个 id */
 export async function violators(workspaceId: string, cat: Catalog, rule: CatRule, limit = 20): Promise<{ count: number; ids: string[] } | null> {
   const c = fullCheckSql(workspaceId, cat, rule, { count: true });
   const l = fullCheckSql(workspaceId, cat, rule, { limit });
@@ -143,7 +143,7 @@ export type DataCheckInput = {
   slug: string;
   prev: OntologyDef | null;
   next: OntologyDef;
-  /** 场景发布时：核心的已发布定义 */
+  /** 场景发布时：公共本体的已发布定义 */
   core?: { id: string; def: OntologyDef } | null;
 };
 export type DataCheckResult = { problems: Issue[]; warnings: Issue[] };
@@ -153,12 +153,12 @@ const FIELD_KEYS: (keyof PropertyDef)[] = ["type", "required", "options", "min",
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * 已存实例对新定义的检查（设计 §1.9）：
- * - 加必填、改类型、收紧选项 / 范围 / 长度 / 正则：逐个实例按新定义规范化，有不合法的 → problem（拒绝发布），写明类型、属性、数量；
+ * 已存对象对新定义的检查（设计 §1.9）：
+ * - 加必填、改类型、收紧选项 / 范围 / 长度 / 正则：逐个对象按新定义规范化，有不合法的 → problem（拒绝发布），写明类型、属性、数量；
  * - 加唯一（属性或组合）：已有重复 → problem；
- * - 去掉类型：有实例 → warning（发布后软删，30 天后彻底删除）；
- * - 新加或改过的 error 约束：有违反 → warning（不拒绝，「N 个实例违反……发布后它们不能再被修改，直到改正」）。
- * 只看本本体定义的、人工维护（native）类型；来源类型 P0 没有已存实例。
+ * - 去掉类型：有对象 → warning（发布后软删，30 天后彻底删除）；
+ * - 新加或改过的 error 验证规则：有违反 → warning（不拒绝，「N 个对象违反……发布后它们不能再被修改，直到改正」）。
+ * 只看本本体定义的、团队维护（native）类型；来源类型 P0 没有已存对象。
  */
 export async function ontologyDataCheck(input: DataCheckInput): Promise<DataCheckResult> {
   const problems: Issue[] = [];
@@ -177,7 +177,7 @@ export async function ontologyDataCheck(input: DataCheckInput): Promise<DataChec
   for (const [name, t] of prevTypes) {
     if (cat.types.has(name) || t.origin !== "native") continue;
     const n = await countAlive(name);
-    if (n) warnings.push(issue("type_removed_data", `types.${t.name}`, msg("去掉类型「{type}」：{n} 个实例会在发布后删除，30 天后彻底删除"), { type: t.title || t.name, n }, "warn"));
+    if (n) warnings.push(issue("type_removed_data", `types.${t.name}`, msg("去掉类型「{type}」：{n} 个对象会在发布后删除，30 天后彻底删除"), { type: t.title || t.name, n }, "warn"));
   }
 
   for (const ct of cat.types.values()) {
@@ -208,7 +208,7 @@ export async function ontologyDataCheck(input: DataCheckInput): Promise<DataChec
       for (const p of tightened) {
         const k = bad.get(p.name);
         if (k)
-          problems.push(issue("data_invalid", `types.${ct.def.name}.properties.${p.name}`, msg("「{type}」有 {n} 个实例的「{property}」不符合新的定义，先改正这些实例再发布"), { type: ct.def.title || ct.name, property: p.title || p.name, n: k }));
+          problems.push(issue("data_invalid", `types.${ct.def.name}.properties.${p.name}`, msg("「{type}」有 {n} 个对象的「{property}」不符合新的定义，先改正这些对象再发布"), { type: ct.def.title || ct.name, property: p.title || p.name, n: k }));
       }
     }
     // 新加的唯一（属性 / 组合）
@@ -236,7 +236,7 @@ export async function ontologyDataCheck(input: DataCheckInput): Promise<DataChec
     }
   }
 
-  // 新加或改过的 error 约束
+  // 新加或改过的 error 验证规则
   const prevChecks = new Map((input.prev?.constraints ?? []).map((c) => [full(c.name), c]));
   for (const r of cat.rules) {
     if (r.kind !== "constraint" || r.ontologyId !== input.ontologyId || r.severity !== "error" || !r.def) continue;
@@ -246,7 +246,7 @@ export async function ontologyDataCheck(input: DataCheckInput): Promise<DataChec
     if (!t || t.def.origin !== "native") continue;
     const v = await violators(workspaceId, cat, r);
     if (v?.count)
-      warnings.push(issue("constraint_violations", `constraints.${r.def.name}`, msg("{n} 个实例违反约束「{name}」，发布后它们不能再被修改，直到改正"), { n: v.count, name: r.def.name }, "warn"));
+      warnings.push(issue("constraint_violations", `constraints.${r.def.name}`, msg("{n} 个对象违反验证规则「{name}」，发布后它们不能再被修改，直到改正"), { n: v.count, name: r.def.name }, "warn"));
   }
   return { problems, warnings };
 }

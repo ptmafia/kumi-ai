@@ -1,8 +1,8 @@
 // 本体变更清单走查（计划 M2-5）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts）+ 假模型，在真实界面上走一遍并截图：
-//   1. 发布一个只有人工维护类型的小核心；本体构建助手（换成假模型）提交变更集：口径 1 条（必须评审）、属性 2 条（会自动应用）、设置 1 条；
+//   1. 发布一个只有团队维护类型的小公共本体；本体构建助手（换成假模型）提交变更集：口径 1 条（必须评审）、属性 2 条（会自动应用）、设置 1 条；
 //   2. 会话里的确认卡「本体变更清单」：分组、前后对比、依据、标记；「修改」后改名称、取消勾选一条 →「修改后执行」；
 //   3. 结果卡（已自动应用、必须评审）；工作空间里只有所有者自己能发布：卡片上不给「发起评审」（走查 9 严重 5，请用户在「待处理」里直接通过）；
-//   4. 本体概览「待处理」（拦发布的口径、发起评审、直接通过、撤回）；总览核心卡「待处理 1 项」；
+//   4. 本体概览「待处理」（拦发布的口径、发起评审、直接通过、撤回）；总览公共本体卡「待处理 1 项」；
 //   5. en / ja：结果卡与「待处理」，英文里除用户内容外没有汉字。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，检查不横向溢出、对话框在视口里、卡片的按钮看得见。
 // 用法：npm run build && node --import tsx scripts/ontology-changes-walkthrough.mjs（环境变量：CHROME_PATH、CHANGES_WALK_OUT）
@@ -186,7 +186,7 @@ try {
       }
       return bad.slice(0, 6);
     }, sel);
-  // 卡片标题里的本体名（「共享核心」是新工作空间按创建时的语言起的名字）是用户内容，不算漏翻
+  // 卡片标题里的本体名（「公共本体」是新工作空间按创建时的语言起的名字）是用户内容，不算漏翻
 
   await page.goto(base);
   await page.locator('input[type="email"]').fill(EMAIL);
@@ -196,7 +196,7 @@ try {
   await page.waitForTimeout(800);
 
   let sessionId = "";
-  await step("01 准备：发布核心、构建助手用假模型", async () => {
+  await step("01 准备：发布公共本体、构建助手用假模型", async () => {
     await page.goto(base + "/#/ontology");
     await page.waitForTimeout(600);
     const cur = await api("GET", "/ontology/core");
@@ -241,7 +241,7 @@ try {
     if (await page.locator('[data-card="ontology_changes"]').getByRole("button", { name: "发起评审" }).count()) errors.push("[03] 只有自己能发布时卡片上不该有「发起评审」");
   });
 
-  await step("04 本体概览「待处理」与总览核心卡", async () => {
+  await step("04 本体概览「待处理」与总览公共本体卡", async () => {
     await page.goto(base + "/#/ontology/core");
     await page.locator("[data-ontology-changes-pending]").waitFor({ timeout: 15000 });
     const text = await page.locator("[data-ontology-changes-pending]").innerText();
@@ -254,7 +254,7 @@ try {
     await page.keyboard.press("Escape");
     await page.goto(base + "/#/ontology");
     await page.locator("[data-ontology-core-pending]").waitFor({ timeout: 10000 });
-    await allViewports("08-总览核心卡待处理");
+    await allViewports("08-总览公共本体卡待处理");
   });
 
   for (const lang of ["en", "ja"]) {

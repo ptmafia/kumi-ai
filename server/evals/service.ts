@@ -103,7 +103,7 @@ export function _setCompleterForTests(f: typeof completerOverride): void {
 }
 /**
  * ref：评判记在哪个评估任务、哪个 Agent 上（计费 B2 计量：source = eval，sourceRef = 评估任务 id，记在发起人名下）。
- * source：本体的改前改后对比（compare）与整理没对上的叫法（gap）共用评判模型，用量分开记（计费 B12）
+ * source：本体的变更前后对比（compare）与整理没对上的叫法（gap）共用评判模型，用量分开记（计费 B12）
  */
 const completerFor = (ctx: Context, j: JudgeConfig, ref?: { evalRunId?: string; agentId?: string | null; source?: UsageSource }) =>
   completerOverride
@@ -111,7 +111,7 @@ const completerFor = (ctx: Context, j: JudgeConfig, ref?: { evalRunId?: string; 
     : providerCompleter(ctx, j.providerId, j.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: ref?.source ?? "eval", sourceRef: ref?.evalRunId ?? null, agentId: ref?.agentId ?? null });
 
 /**
- * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：使用缺口的提议、改前改后的 A/B 裁判共用）。
+ * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：改进建议的提议、变更前后的 A/B 裁判共用）。
  * 工作空间没有可用的模型连接、或取补全失败时返回 null（调用方降级）。
  */
 export async function judgeCompleter(ctx: Context, o: { source?: "compare" | "gap" } = {}): Promise<Completer | null> {
@@ -303,7 +303,7 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
  * ontology：本体的基准问题评估（计划 M2-6）——这次评估的每条用例只用这个本体回答（draft = 用草稿），不用 Agent 自己绑定的本体、技能和工具
  * （server/engine/wiring.ts 按评估会话找到这份配置）。
  */
-/** meterSource：用量记成哪个来源（不写 = eval；本体改前改后对比发起的 = compare，计费 B12） */
+/** meterSource：用量记成哪个来源（不写 = eval；本体变更前后对比发起的 = compare，计费 B12） */
 export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number }; ontology?: { id: string; draft: boolean }; meterSource?: "compare" };
 /** errors：出错的条数（含超时）；timeouts：其中超过每条用例时限的条数 */
 export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number; timeouts?: number };
@@ -438,7 +438,7 @@ export async function createEvalRun(
     if (!b.setId) fail(400, "请选择评估集");
     const set = await getEvalSet(ctx, b.setId!);
     // 本体的基准问题：「同意存储后可答」的题现在答不了，不跑、不算进通过率
-    // caseIds（本体 P1 E2 改前改后）：只跑这些题
+    // caseIds（本体 P1 E2 变更前后）：只跑这些题
     const only = b.caseIds ? new Set(b.caseIds) : null;
     const cases: EvalSetCase[] = (set.data.cases ?? []).filter((c: EvalSetCase) => !(b.ontology && c.needsStored) && (!only || only.has(c.id)));
     if (!cases.length) fail(400, "评估集里还没有用例");

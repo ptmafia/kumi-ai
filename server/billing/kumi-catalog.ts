@@ -15,6 +15,7 @@ import { MANAGED_MODELS, UPSTREAM_BASE_URL, UPSTREAM_KEY_ENV, managedModel, tier
 import type { Region } from "../../shared/billing/types.ts";
 import { billingRegion } from "./region.ts";
 import { withMandatoryReasoningRetry } from "../engine/model-retry.ts";
+import { withSamplingGuard } from "../engine/sampling.ts";
 import { llmFetch } from "../network.ts";
 
 /** Models.getAuth 返回的占位凭据：真正的 Key 在 kumiStream 里按模型的上游现取，这个值本身不能用来调用任何上游 */
@@ -121,10 +122,17 @@ export function kumiModel(id: string, maxTokens: number): Model<Api> | undefined
 }
 
 type StreamImpl = (model: any, context: any, options?: any) => any;
+/**
+ * 上游流函数都包一层采样参数守卫（走查 11 X1，server/engine/sampling.ts）：守卫按传进来的 model.id 查能力表，
+ * 这里传的已经是上游模型名（claude-opus-5-5 等），所以包在换名之后、而不是 Kumi 的模型 id 外面。
+ * 计量：守卫把首个事件就是 400 的那次吞掉、去掉参数重试，被吞的那次不往外交事件，usage 也全是 0（上游 400 不收费），
+ * 所以 harness 的 usage 事件与 meteredStream 都只记成功的那次，不会多记（docs/ARCHITECTURE.md「计费 · 计量」）。
+ */
+const guard = (impl: StreamImpl): StreamImpl => withSamplingGuard(impl);
 const IMPL: Record<ManagedModel["api"], { stream: StreamImpl; streamSimple: StreamImpl }> = {
-  "openai-completions": { stream: openaiStream, streamSimple: openaiStreamSimple },
-  "anthropic-messages": { stream: anthropicStream, streamSimple: anthropicStreamSimple },
-  "openai-responses": { stream: responsesStream, streamSimple: responsesStreamSimple },
+  "openai-completions": { stream: guard(openaiStream), streamSimple: guard(openaiStreamSimple) },
+  "anthropic-messages": { stream: guard(anthropicStream), streamSimple: guard(anthropicStreamSimple) },
+  "openai-responses": { stream: guard(responsesStream), streamSimple: guard(responsesStreamSimple) },
 };
 
 function errorStream(model: any, message: string) {

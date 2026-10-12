@@ -105,7 +105,7 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 
 ## 本体标准读动作（Meta 广告）
 
-要给本体（Kumi 的业务模型）用的 Meta 广告集成，按下面的**动作名、路径、参数名**建，不要改名、不要合并：本体的 Meta 映射包只认这些名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。用户只是让 Agent 查报表时也按这个建，以后接本体不用再改。可以在这三个之外再加别的动作。
+要给本体（Kumi 的业务模型）用的 Meta 广告集成，按下面的**动作名、路径、参数名**建，不要改名、不要合并：本体的 Meta 数据包只认这些名字（约定的唯一出处是 Kumi 代码里的 `shared/ontology/standard-actions.ts`）。用户只是让 Agent 查报表时也按这个建，以后接本体不用再改。可以在这三个之外再加别的动作。
 
 - 建议 `slug`：`meta-ads`；`baseUrl`：`https://graph.facebook.com/v{版本}`（写当前版本，例如 `v26.0`）；认证用系统用户令牌（`bearer`、`credentialScope: "workspace"`），权限 `ads_read`。
 - `ad_account_id` 一律**带 `act_` 前缀**（`act_1234567890`），和 `list_ad_accounts` 返回的 `id` 一样，可以直接传。
@@ -198,7 +198,7 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 }
 ```
 
-响应要点（映射包按这些取值）：
+响应要点（数据包按这些取值）：
 
 - 列表都在 `data` 数组里；`paging.cursors.after`、`paging.next`。
 - 金额：insights 的 `spend` 是**账户币种的主单位**、字符串（`"123.45"`）；广告系列的 `daily_budget` / `lifetime_budget` 是**最小单位**（分），日元等无小数币种另说。

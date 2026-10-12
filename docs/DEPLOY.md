@@ -173,7 +173,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 `billingTick` 登记在通用定时任务上（种类 `billing_tick`，平台级一条，`workspaceId = "_platform"`，每小时一次；见下文「定时任务」）：付款通知书 14 天未到账回退、线下续费的下一期通知书、到期未付进入逾期、取消的订阅到期转免费版、逾期 30 天降为免费版；没配 Stripe 时还负责打桩的「续费扣款」。每一步都是条件更新，多实例同时跑只生效一次。
 ### 定时任务（多实例）
 
-自动规则的检查、本体的每日任务（检查变化、整理使用缺口、补基准题、自动规则到期提醒）、改前改后的比较、自动规则的每日汇总邮件、计费的每小时检查（`billing_tick`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`）。**每个实例都启动定时任务，不用指定「主实例」**：
+自动规则的检查、本体的每日任务（检查变化、整理改进建议、补基准题、自动规则到期提醒）、变更前后对比、自动规则的每日汇总邮件、计费的每小时检查（`billing_tick`）跑在通用定时任务上（`server/engine/scheduler.ts`，表 `scheduled_jobs`）。**每个实例都启动定时任务，不用指定「主实例」**：
 
 - 认领是条件更新（`status = 'idle' AND nextRunAt <= now` 才改成 `running` 并写上实例 id），同一个任务同一时刻只会有一个实例在跑；
 - 跑的时候写心跳；实例崩溃 / 被杀后心跳过期（`SCHEDULER_STALE_MS`，默认 3 分钟），别的实例把它放回再跑；连续中断或出错 3 次推迟 1 小时并记 `lastError`；

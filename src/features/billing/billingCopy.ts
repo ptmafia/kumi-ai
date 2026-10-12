@@ -339,14 +339,14 @@ export function checkoutDoneText(inv: InvoiceView | undefined): string {
 
 const WANTED: Partial<Record<string, string>> = {
   apps: msg("新建应用"),
-  ontologyScenarios: msg("新建场景本体"),
+  ontologyScenarios: msg("upgrade-want::新建场景本体"),
   evals: msg("发起评估"),
   apiKeys: msg("创建 API Key"),
   draftsPerDay: msg("用 Agent 起草"),
   model_tier: msg("用更高档位的 Kumi 模型"),
   membersMax: msg("邀请更多成员"),
   editorSeatsIncluded: msg("增加编辑者"),
-  ontologyMaxObjects: msg("新增本体实例"),
+  ontologyMaxObjects: msg("新增本体对象"),
   ontologyMaxLinks: msg("新增本体关系"),
   appTableRows: msg("往数据表里加更多行"),
   appDataBytes: msg("存更多应用数据"),

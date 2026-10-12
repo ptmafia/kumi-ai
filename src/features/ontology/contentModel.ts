@@ -2,8 +2,8 @@
  * 按本体实际的内容生成的文案（真实模型走查 8：从零搭建的本体处处是 DTC 文案——「把广告活动归到营销活动」「指标算法、客户识别、
  * 广告活动归类」、新建 Agent 的指令写 ROAS / 双 11、上传的数据标「只实时查询」）。纯函数，node 测试直接加载
  * （tests/ontology-content-copy.test.ts：模板起步、从零搭建、两者混合）。
- * - dataModeOf：数据怎么存——只实时查询 / 数据存在 Kumi / 实时查询 + 存在 Kumi；
- * - groupingPhrase：定义里有「团队维护的类型 ← 别的类型」的人工关系时才有「把广告活动归到营销活动」这类说法；
+ * - dataModeOf：数据怎么存——只实时查询 / 导入到 Kumi / 实时查询 + 导入；
+ * - groupingPhrase：定义里有「团队维护的类型 ← 别的类型」的手动关联时才有「把广告活动归到营销活动」这类说法；
  * - publishWhy / draftPrefill / reviewWhy：主行动区的说明与交给构建助手的预填；
  * - dataOriginLine：没有平台来源时「这套本体的数据来自你上传的文件」；
  * - agentDefaults：新建 Agent 的说明、指令、开场问题，从类型、指标和基准问题生成。
@@ -14,7 +14,7 @@ import { groupableLinks } from "../../../shared/ontology/grouping.ts";
 import { isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { sampleQuestions, typePlatforms } from "./readable";
 
-/** 这套本体用到的类型（场景引用的核心类型也算），去掉停用的 */
+/** 这套本体用到的类型（场景引用的公共类型也算），去掉停用的 */
 export function typesOf(def: OntologyDef, core: OntologyDef | null = null): ObjectTypeDef[] {
   const used = (def.uses ?? []).map((n) => core?.types.find((x) => x.name === n)).filter((x): x is ObjectTypeDef => !!x);
   return [...def.types, ...used].filter((x) => !x.retired);
@@ -32,11 +32,11 @@ const platformsOf = (types: ObjectTypeDef[]) => [...new Set(types.filter((x) => 
 export type DataModeKey = "live" | "stored" | "mixed";
 const MODE: Record<DataModeKey, { label: () => string; hint: () => string }> = {
   live: { label: () => t("只实时查询"), hint: () => t("同意存储数据之前，来自集成的数据每次实时查询，不保存") },
-  stored: { label: () => t("数据存在 Kumi"), hint: () => t("上传或新建的数据保存在 Kumi 里，团队一起维护") },
-  mixed: { label: () => t("实时查询 + 存在 Kumi"), hint: () => t("来自集成的数据每次实时查询，不保存；上传或新建的数据保存在 Kumi 里") },
+  stored: { label: () => t("导入到 Kumi"), hint: () => t("上传或新建的数据保存在 Kumi 里，团队一起维护") },
+  mixed: { label: () => t("实时查询 + 导入"), hint: () => t("来自集成的数据每次实时查询，不保存；上传或新建的数据保存在 Kumi 里") },
 };
 
-/** 数据怎么存：只有平台来源 → 只实时查询；只有团队维护的 → 存在 Kumi；都有 → 两种都写。还没有类型时 key 为 null */
+/** 数据怎么存：只有平台来源 → 只实时查询；只有团队维护的 → 导入到 Kumi；都有 → 两种都写。还没有类型时 key 为 null */
 export function dataModeOf(def: OntologyDef, core: OntologyDef | null = null): { key: DataModeKey | null; label: string; hint: string } {
   const types = typesOf(def, core);
   const live = types.some((x) => x.origin !== "native");
@@ -45,7 +45,7 @@ export function dataModeOf(def: OntologyDef, core: OntologyDef | null = null): {
   return key ? { key, label: MODE[key].label(), hint: MODE[key].hint() } : { key, label: "", hint: "" };
 }
 
-/** 「把广告活动归到营销活动」：只在定义里有能建分组规则的人工关系时才有 */
+/** 「把广告活动归到营销活动」：只在定义里有能建分组规则的手动关联时才有 */
 export function groupingPhrase(def: OntologyDef): string | null {
   const g = groupableLinks(def)[0];
   return g ? t("把{member}归到{target}", { member: g.member.title || g.member.name, target: g.target.title || g.target.name }) : null;
@@ -59,17 +59,17 @@ export function publishWhy(def: OntologyDef): string {
     : t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、补基准问题。");
 }
 
-/** 共享核心还是草稿时「交给构建助手继续」的预填：按模板起步的写模板，从零搭建的不提模板 */
+/** 公共本体还是草稿时「交给构建助手继续」的预填：按模板起步的写模板，从零搭建的不提模板 */
 export function draftPrefill(def: OntologyDef): string {
   const g = groupingPhrase(def);
   const fromTemplate = def.types.some((x) => (x.sources ?? []).some((s) => s.pack));
-  if (fromTemplate && g) return t("接着搭建本体：共享核心已经按营销起步模板起好草稿。帮我定口径、{grouping}、检查基准问题，然后告诉我能不能发布。", { grouping: g });
-  if (fromTemplate) return t("接着搭建本体：共享核心已经按营销起步模板起好草稿。帮我定口径、检查基准问题，然后告诉我能不能发布。");
-  return t("接着搭建本体：帮我把共享核心草稿里还没定的口径定下来、检查基准问题，然后告诉我能不能发布。");
+  if (fromTemplate && g) return t("接着搭建本体：公共本体已经按营销起步模板起好草稿。帮我定口径、{grouping}、检查基准问题，然后告诉我能不能发布。", { grouping: g });
+  if (fromTemplate) return t("接着搭建本体：公共本体已经按营销起步模板起好草稿。帮我定口径、检查基准问题，然后告诉我能不能发布。");
+  return t("接着搭建本体：帮我把公共本体草稿里还没定的口径定下来、检查基准问题，然后告诉我能不能发布。");
 }
 
 /** 待处理拦着发布时主按钮下面那一句：这次修改里真有的、要评审的那几类 */
-export function reviewWhy(changes: ChangeOp[], def: OntologyDef): string {
+export function reviewWhy(changes: ChangeOp[], def: OntologyDef, pending: { consent: number; blocking: number } = { consent: 0, blocking: 0 }): string {
   const kinds: string[] = [];
   const add = (s: string) => !kinds.includes(s) && kinds.push(s);
   for (const c of changes.filter(mustReview)) {
@@ -81,7 +81,13 @@ export function reviewWhy(changes: ChangeOp[], def: OntologyDef): string {
     } else if (c.group === "action") add(t("动作"));
     else if (touchesPii(c)) add(t("个人信息字段"));
   }
-  const tail = t("要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。");
+  // 待处理里要所有者同意保存的条目，按钮是「同意保存」（所有者同意后这条也算通过）：说明照按钮写（走查 11 G1）
+  const tail =
+    pending.consent > 0 && pending.consent >= pending.blocking
+      ? t("要先处理才能发布：在下面「待处理」里点「同意保存」，工作空间所有者同意后就算通过。")
+      : pending.consent > 0
+        ? t("要先处理才能发布：在下面「待处理」里，个人信息的条目点「同意保存」，其余的「全部通过」，或「发起评审」请同事看。")
+        : t("要先评审通过才能发布：在下面「待处理」里「全部通过」，或「发起评审」请同事看。");
   return kinds.length ? t("助手提的{kinds}", { kinds: joinList(kinds) }) + tail : t("助手提的修改") + tail;
 }
 

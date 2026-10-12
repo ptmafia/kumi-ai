@@ -1,5 +1,5 @@
 // 负责人（P1 N2）在查询里的写法：where 里的 owner 是虚拟属性（值是成员 id，"me" = 查询的人）。
-// - 人工维护的类型、负责人只看属性（或只有手动指定）时编成 SQL：内连自己一次，条件 = COALESCE(手动指定, 属性)；
+// - 团队维护的类型、负责人只看属性（或只有手动指定）时编成 SQL：内连自己一次，条件 = COALESCE(手动指定, 属性)；
 // - 负责人还要沿关系继承、按规则算（或来源类型）时在内存里算（owners.ts 的 ownerOf），再按 id 筛。
 // 这里只放同步的纯函数，objects.ts / live.ts 引用它不会和 owners.ts 互相依赖。
 import { ApiError } from "../store";
@@ -11,8 +11,8 @@ import { compileExprSql, objectSqlTarget, type TargetProperty } from "./expr-sql
 
 /** where 里的 owner 指的是负责人（虚拟属性）：类型配了负责人，且类型自己没有另一个叫 owner 的属性 */
 export const ownerIsVirtual = (t: Pick<ObjectTypeDef, "owner" | "properties">) => !!t.owner && (!t.properties.some((p) => p.name === "owner" && !p.retired) || t.owner.property === "owner");
-/** 负责人能直接编成 SQL：人工维护的类型、不沿关系继承、没有规则 */
-export const ownerPushable = (t: Pick<ObjectTypeDef, "owner" | "origin">) => t.origin === "native" && !!t.owner && !t.owner.from && !t.owner.rules?.length;
+/** 负责人能直接编成 SQL：团队维护的类型、不按姓名对应成员、不沿关系继承、没有规则 */
+export const ownerPushable = (t: Pick<ObjectTypeDef, "owner" | "origin">) => t.origin === "native" && !!t.owner && !t.owner.byName && !t.owner.from && !t.owner.rules?.length;
 
 export type OwnerCond = { op: "eq" | "ne" | "in" | "empty"; value: unknown };
 const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -75,7 +75,7 @@ export function ownerCondExpr(conds: OwnerCond[]): Expr {
 
 const targetProps = (t: ObjectTypeDef): TargetProperty[] => t.properties.filter((p) => !p.retired).map((p) => ({ name: p.name, type: p.type === "phone" || p.type === "identifier" ? "text" : p.type, slot: p.slot }));
 
-/** 在已存实例的查询目标上加负责人条件（内连自己一次，条件里 owner = COALESCE(手动指定, 属性)）。只用于 ownerPushable 的类型 */
+/** 在已存对象的查询目标上加负责人条件（内连自己一次，条件里 owner = COALESCE(手动指定, 属性)）。只用于 ownerPushable 的类型 */
 export function withOwnerFilter<R>(target: QueryTarget<R>, t: ObjectTypeDef, conds: OwnerCond[]): QueryTarget<R> {
   const expr = ownerCondExpr(conds);
   return {

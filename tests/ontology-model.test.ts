@@ -47,7 +47,7 @@ test("parseDef：未知键剥掉、缺的数组补空、形状不对给出路径
   assert.ok(parseChangeSet({ target: "core", changes: [{ op: "add", kind: "synonym", name: "type/campaign", value: ["x"] }] }).ok);
 });
 
-test("示例核心与场景都能通过校验；lint 只有提示", () => {
+test("示例公共本体与场景都能通过校验；lint 只有提示", () => {
   assert.deepEqual(core(), []);
   assert.deepEqual(scen(), []);
   assert.ok(lintDef(coreDef()).every((i) => i.severity === "warn"));
@@ -107,7 +107,7 @@ test("槽位上限在校验里：文本 6、数值 4、时间 2（事件时间�
   has(at(many("text", 2, { unique: true, index: false }), { uniques: [["key", "name"]] }), "too_many_uniques");
 });
 
-test("来源与存储：P0 来源类型只能实时；人工维护的类型不能有个人信息；映射与模板变量", () => {
+test("来源与存储：P0 来源类型只能实时；团队维护的类型不能有个人信息；映射与模板变量", () => {
   const stored = core(mut(coreDef(), (d) => (campaign(d).storage = "stored")));
   has(stored, "stored_unavailable");
   assert.equal(stored.find((i) => i.code === "stored_unavailable")!.message, "同步与存储同意还没开放，这个类型先按实时查询");
@@ -136,7 +136,7 @@ test("关系：端点、外键必须对上目标主键", () => {
   has(core(mut(coreDef(), (d) => (d.links[0].foreignKey = { from: ["platform", "ghost"], to: ["platform", "external_id"] }))), "unknown_prop");
 });
 
-test("约束、说明、分组规则", () => {
+test("验证规则、说明、分组规则", () => {
   has(core(mut(coreDef(), (d) => (d.constraints[0].on = "ghost"))), "unknown_type");
   has(core(mut(coreDef(), (d) => (d.constraints[0].check = "  "))), "expr");
   has(core(mut(coreDef(), (d) => (d.constraints[0].check = "a == 1 ".repeat(200)))), "expr");
@@ -197,7 +197,7 @@ test("度量与指标：引用、必填字段、时区、维度", () => {
   assert.ok(!codes(core(mut(coreDef(), (d) => d.metrics.push({ ...roas(d), name: "roas_boss", variantOf: "platform_roas", variantLabel: "老板版", reason: "含税" })))).includes("variant_fields"));
 });
 
-test("动作：只能改人工维护的类型；link 要人工关系；参数是 object", () => {
+test("动作：只能改团队维护的类型；link 要手动关联；参数是 object", () => {
   has(core(mut(coreDef(), (d) => (d.actions[0].on = "campaign"))), "action_native");
   has(core(mut(coreDef(), (d) => Object.assign(d.actions[0], { op: "update", on: undefined }))), "action_on");
   has(core(mut(coreDef(), (d) => Object.assign(d.actions[0], { op: "link", link: "spend_campaign" }))), "action_link");
@@ -222,16 +222,16 @@ test("集成动作（P1）：可以作用在来源类型上，只做 update；�
   has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, integration: [{ ...pause.integration[0], standard: "meta.list_campaigns" }] } as never))), "action_standard");
   has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, integration: [{ ...pause.integration[0], input: { x: "{{range.from}}" } }] } as never))), "template_var");
   has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, inverse: "ghost" } as never))), "action_inverse");
-  // 内部动作仍然只能改人工维护的类型
+  // 内部动作仍然只能改团队维护的类型
   has(core(mut(coreDef(), (d) => d.actions.push({ ...pause, kind: "internal", integration: undefined } as never))), "action_native");
 });
 
-test("场景规则：不能有来源类型、扩展不能和核心重名、同名指标要复用或声明、约束只碰扩展属性", () => {
+test("场景规则：不能有来源类型、扩展不能和公共本体重名、同名指标要复用或声明、验证规则只碰扩展属性", () => {
   has(scen(mut(scenarioDef(), (d) => d.types.push({ ...campaignType(), name: "big_promo.ads" }))), "scenario_source");
   has(scen(mut(scenarioDef(), (d) => d.extends!.campaign.properties.push(prop("status", "text")))), "extension_clash");
   has(scen(mut(scenarioDef(), (d) => (d.extends!.order = { properties: [prop("x", "text")] }))), "extends_uses");
   has(scen(mut(scenarioDef(), (d) => d.uses!.push("ghost"))), "unknown_type");
-  // 没引用（uses）的核心类型看不到
+  // 没引用（uses）的公共类型看不到
   has(scen(mut(scenarioDef(), (d) => (d.links[0].to = "marketing_initiative"))), "unknown_type");
   // 同名指标
   has(scen(mut(scenarioDef(), (d) => (d.metrics = [{ ...coreDef().metrics[0] }]))), "metric_clash");
@@ -239,7 +239,7 @@ test("场景规则：不能有来源类型、扩展不能和核心重名、同�
   const ok = scen(mut(scenarioDef(), (d) => (d.metrics = [{ ...(coreDef().metrics[0] as MetricDef), dimensions: ["platform"], overrides: "platform_roas", reason: "大促按 14 天" }])));
   assert.deepEqual(codes(ok), []);
   has(scen(mut(scenarioDef(), (d) => (d.metrics = [{ reuse: "ghost" }]))), "unknown_metric");
-  // 场景约束作用在核心类型上时只能用扩展属性
+  // 场景验证规则作用在公共类型上时只能用扩展属性
   has(scen(mut(scenarioDef(), (d) => (d.constraints[0].check = "promo_tier != null && status == 'active'"))), "scenario_constraint");
   // 名字：场景里的名字带自己的前缀或不带；别的场景前缀不行
   has(scen(mut(scenarioDef(), (d) => (d.types[0].name = "other.target"))), "bad_name");
@@ -327,7 +327,7 @@ test("sha256 / base32 / 规范化 JSON", () => {
   assert.equal(canonicalJson({ b: 1, a: { d: undefined, c: [1, undefined] } }), '{"a":{"c":[1,null]},"b":1}');
 });
 
-test("名字：场景前缀、解析引用（场景自己的、核心的要先 uses、复用的指标）", () => {
+test("名字：场景前缀、解析引用（场景自己的、公共本体的要先 uses、复用的指标）", () => {
   assert.equal(scopedName("scenario", "big_promo", "target"), "big_promo.target");
   assert.equal(scopedName("scenario", "big_promo", "big_promo.target"), "big_promo.target");
   assert.equal(scopedName("core", "core", "campaign"), "campaign");
@@ -371,7 +371,7 @@ test("标准读动作：每个平台的动作都在，分页指针以 / 开头",
   for (const a of STANDARD_ACTIONS) if (a.page.style !== "none") for (const p of [a.page.param, a.page.next, a.page.hasNext, a.page.total].filter(Boolean)) assert.match(p!, /^\//);
 });
 
-test("lint：类型、关系、指标、约束缺业务说明时各给一条提醒（列出标题），不阻止发布", () => {
+test("lint：类型、关系、指标、验证规则缺业务说明时各给一条提醒（列出标题），不阻止发布", () => {
   const d = mut(coreDef(), (x) => {
     for (const t of x.types) delete t.description;
     for (const l of x.links) delete l.description;

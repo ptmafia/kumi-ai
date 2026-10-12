@@ -1,4 +1,4 @@
-// 平台映射包跑通假平台（计划 M2-2）：四个包合并成核心并发布，实时查询每个包的类型——映射后的属性值、
+// 平台数据包跑通假平台（计划 M2-2）：四个包合并成公共本体并发布，实时查询每个包的类型——映射后的属性值、
 // 分页（Meta cursor 两页、Google 按 7 天切块且每块翻页、Shopify /variables/after 三页、GA4 offset 三页）、日期切块、
 // 币种（Meta CNY、Google Ads USD 分行不合计），指标数值与手算一致；平台识别与「缺什么连什么」的下一步。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -159,7 +159,7 @@ test("缺什么连什么：没有 Shopify → 用集成构建助手接入（预�
 
 let rt: Awaited<ReturnType<typeof loadRuntime>>;
 
-test("四个包合并成核心草稿并发布（过发布检查）；设置写回本体", async () => {
+test("四个包合并成公共本体草稿并发布（过发布检查）；设置写回本体", async () => {
   await ensureCore(ctx);
   let def: OntologyDef = emptyDef();
   let settings: Record<string, string> = {};

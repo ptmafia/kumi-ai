@@ -1,10 +1,10 @@
-// 真实模型走查 10（R10-2，场景与共享核心的衔接）：用走查的门店数据走一遍脚本化模型，三库都跑。
-// 前提：共享核心里已经有「门店」「门店活动」和单客成本等指标（走查 9 建的），还没有数据；时区上海、币种人民币。
-// - 场景标识和核心类型同名（store_event）被拒，换一个标识才建；场景默认时区 / 币种跟共享核心（不是 UTC / USD）；
-// - 场景从表格长「门店活动」：核心已有同名类型 → 不再建一份，改为引用核心类型，数据直接导入核心类型；硬要 save_ontology 建一份同名的被拒；
-// - 基准题引用核心指标：检查说能答，绑定这个场景的 Agent 真的算得出单客成本（与运行时同一套范围）；
-// - 场景里改核心指标：拆成核心变更，结果写清去共享核心的「待处理」（给链接），场景详情给「有 N 项改动在共享核心里」；
-// - 概览 / Agent 指令里类型名不重复；场景设置里改时区被拒（用共享核心的）。
+// 真实模型走查 10（R10-2，场景与公共本体的衔接）：用走查的门店数据走一遍脚本化模型，三库都跑。
+// 前提：公共本体里已经有「门店」「门店活动」和单客成本等指标（走查 9 建的），还没有数据；时区上海、币种人民币。
+// - 场景标识和公共类型同名（store_event）被拒，换一个标识才建；场景默认时区 / 币种跟公共本体（不是 UTC / USD）；
+// - 场景从表格长「门店活动」：公共本体已有同名类型 → 不再建一份，改为引用公共类型，数据直接导入公共类型；硬要 save_ontology 建一份同名的被拒；
+// - 基准题引用公共本体指标：检查说能答，绑定这个场景的 Agent 真的算得出单客成本（与运行时同一套范围）；
+// - 场景里改公共指标：拆成公共本体变更，结果写清去公共本体的「待处理」（给链接），场景详情给「有 N 项改动在公共本体里」；
+// - 概览 / Agent 指令里类型名不重复；场景设置里改时区被拒（用公共本体的）。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
@@ -123,7 +123,7 @@ async function ownerPublish(ref: string, consentTypes: string[] = []) {
   return p.body;
 }
 
-// ---- 前提：共享核心已有门店、门店活动（走查 9 建的）和单客成本，没有数据 ----
+// ---- 前提：公共本体已有门店、门店活动（走查 9 建的）和单客成本，没有数据 ----
 const stores = table("stores.csv");
 const events = table("store-events.csv");
 const gStore = growType({ table: stores, name: "store", title: "门店", sourceLabel: "走查9-门店.csv", locale: "zh" });
@@ -161,7 +161,7 @@ assert.ok(linkName, "门店活动 → 门店 的关系");
 let session = "";
 let scenarioId = "";
 
-test("建场景：标识和核心类型同名被拒；默认时区 / 币种跟共享核心；从表格长门店活动改为引用核心类型、数据导进核心类型；检查说能答", async () => {
+test("建场景：标识和公共类型同名被拒；默认时区 / 币种跟公共本体；从表格长门店活动改为引用公共类型、数据导进公共类型；检查说能答", async () => {
   session = (await app.request("/sessions", "POST", { agentId })).body.id;
   const fStores = await upload(session, "走查9-门店.csv", raw("stores.csv"));
   const fEvents = await upload(session, "走查9-门店活动.csv", raw("store-events.csv"));
@@ -178,36 +178,36 @@ test("建场景：标识和核心类型同名被拒；默认时区 / 币种跟�
     (r) => call("im_st", "import_objects", r.pi_st.importArgs),
     () => call("bench", "save_benchmark_questions", { questions: [{ input: "9 月各城市门店活动的单客成本", types: ["store_event"], metrics: ["单客成本"] }] }),
     () => call("chk", "run_ontology_checks", {}),
-    () => ({ text: "场景建好了，引用了共享核心的门店和门店活动，数据也导进去了。" }),
+    () => ({ text: "场景建好了，引用了公共本体的门店和门店活动，数据也导进去了。" }),
   ];
   const runId = await send(session, "带我从零搭建门店活动的本体，表在附件里", [fStores, fEvents]);
   const d = await drive(runId);
   assert.equal(d.run.status, "completed", d.run.error);
-  assert.match(errors.s_bad, /场景标识「store_event」和共享核心的类型「门店活动」同名/);
+  assert.match(errors.s_bad, /场景标识「store_event」和公共本体的类型「门店活动」同名/);
   scenarioId = seen.s_ok.id;
   assert.ok(scenarioId, errors.s_ok);
   const sc = await getOntology(owner, scenarioId);
-  assert.equal(sc.data.settings.timezone, "Asia/Shanghai", "场景默认时区跟共享核心");
-  assert.equal(sc.data.settings.currency, "CNY", "场景默认币种跟共享核心");
-  // 核心已有门店活动：不建第二份
+  assert.equal(sc.data.settings.timezone, "Asia/Shanghai", "场景默认时区跟公共本体");
+  assert.equal(sc.data.settings.currency, "CNY", "场景默认币种跟公共本体");
+  // 公共本体已有门店活动：不建第二份
   assert.equal(seen.g_event.useCore?.type, "store_event", errors.g_event);
   assert.equal(seen.g_event.changes.length, 0, "已经引用了：没有要保存的变更");
-  assert.equal(seen.g_store.useCore?.type, "store", "名字不同、主键相同也认得出是核心的门店");
-  assert.match(errors.dup, /共享核心里已经有「门店活动」（store_event，/);
+  assert.equal(seen.g_store.useCore?.type, "store", "名字不同、主键相同也认得出是公共本体的门店");
+  assert.match(errors.dup, /公共本体里已经有「门店活动」（store_event，/);
   assert.ok(!(await getOntology(owner, scenarioId)).data.draft.types.length, "场景里没有重复的类型");
-  // 数据导进核心类型
+  // 数据导进公共类型
   assert.equal(seen.im_ev.status, "done", JSON.stringify(seen.im_ev).slice(0, 300));
   assert.equal(seen.im_ev.type, "store_event");
   assert.equal(seen.im_ev.counts.create, events.rows.length);
   assert.equal(seen.im_st.counts.create, stores.rows.length);
-  // 检查：用核心指标的题能答
+  // 检查：用公共指标的题能答
   assert.equal(seen.chk.benchmark?.answerable ?? seen.chk.answerability?.answerable, 1, JSON.stringify(seen.chk).slice(0, 600));
 });
 
 test("发布场景、绑定场景的 Agent：算得出各城市单客成本（检查说能答的，运行时真的调得到）；指令里类型不重复", async () => {
   await ownerPublish(scenarioId);
   const rt = await loadRuntime(owner, { ids: [scenarioId] });
-  assert.ok(rt.metrics.has("cost_per_visitor"), "只绑场景：核心里度量落在引用类型上的指标看得到");
+  assert.ok(rt.metrics.has("cost_per_visitor"), "只绑场景：公共本体里度量落在引用类型上的指标看得到");
   const bench = (await app.request(`/ontology/${scenarioId}/benchmark`)).body;
   const answerable = bench.answerability.cases.filter((x: any) => x.status === "answerable");
   assert.equal(answerable.length, 1, JSON.stringify(bench.answerability));
@@ -232,7 +232,7 @@ test("发布场景、绑定场景的 Agent：算得出各城市单客成本（�
   assert.ok(!/门店、门店活动、门店、门店活动/.test(sys));
 });
 
-test("场景里改核心指标：拆进共享核心草稿，结果写清去核心的「待处理」并给链接；场景详情显示有几项改动在共享核心里", async () => {
+test("场景里改公共指标：拆进公共本体草稿，结果写清去公共本体的「待处理」并给链接；场景详情显示有几项改动在公共本体里", async () => {
   steps = [
     () =>
       call("sp", "save_ontology", {
@@ -244,16 +244,16 @@ test("场景里改核心指标：拆进共享核心草稿，结果写清去核�
   const d = await drive(await send(session, "单客成本的说明改一下"));
   assert.equal(d.run.status, "completed", d.run.error);
   assert.ok(seen.sp.split, errors.sp);
-  assert.match(seen.sp.next, /共享核心「共享核心」的「待处理」/);
+  assert.match(seen.sp.next, /写进了公共本体的草稿：要在公共本体的「待处理」/, "默认名不重复拼（走查 11 G6）");
   assert.match(seen.sp.next, /\(#\/ontology\/core\?open=pending\)/);
   assert.doesNotMatch(seen.sp.next, new RegExp(`#/ontology/${scenarioId}\\?open=pending`), "不叫用户去场景的待处理");
   const detail = (await app.request(`/ontology/${scenarioId}`)).body;
   assert.equal(detail.corePending, 1, JSON.stringify(Object.keys(detail)));
 });
 
-test("场景设置里改时区被拒：场景用共享核心的时区、币种", async () => {
+test("场景设置里改时区被拒：场景用公共本体的时区、币种", async () => {
   steps = [() => call("tz", "save_ontology", { target: scenarioId, changes: [{ op: "update", kind: "setting", name: "timezone", value: "UTC" }] }), () => ({ text: "好" })];
   const d = await drive(await send(session, "时区改成 UTC"));
   assert.equal(d.run.status, "completed", d.run.error);
-  assert.match(errors.tz, /场景用共享核心的时区、币种/);
+  assert.match(errors.tz, /场景用公共本体的时区、币种/);
 });

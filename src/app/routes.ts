@@ -15,7 +15,7 @@ export type AppTab = (typeof APP_TABS)[number];
 /** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
 export const AGENT_TABS = ["basic", "capabilities", "advanced", "quality"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
-/** 本体核心页 / 场景页的页签（docs/superpowers/specs/2026-10-10-ontology-design.md §5.1） */
+/** 本体公共本体页 / 场景页的页签（docs/superpowers/specs/2026-10-10-ontology-design.md §5.1） */
 export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metrics", "actions", "objects"] as const;
 export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 /** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
@@ -49,9 +49,9 @@ export type Route =
   | { name: "evals"; tab: EvalTab; agentId?: string }
   | { name: "evalRun"; runId: string }
   | { name: "evalSet"; setId: string }
-  /** 本体：总览、共享核心、场景（id 是本体资产 id）；tab 缺省是概览 */
+  /** 本体：总览、公共本体、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 实例页签：选中的类型与打开的实例；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
@@ -234,9 +234,9 @@ function parse(raw: string): Route {
       const type = qs.get("type");
       const oid = qs.get("oid");
       const segment = qs.get("segment");
-      // 类型与实例只在实例页签（选中的类型、打开的实例）和关系页签（数据视图从哪个对象出发）里有意义；分群只在实例页签
+      // 类型与对象只在对象页签（选中的类型、打开的对象）和关系页签（数据视图从哪个对象出发）里有意义；分群只在对象页签
       const t = inList(ONTOLOGY_TABS, tab) && tab !== "overview" ? { tab, ...((tab === "objects" || tab === "links") && type ? { type, ...(oid ? { oid } : {}), ...(tab === "objects" && segment ? { segment } : {}) } : {}) } : {};
-      // 本体设置只在共享核心上（场景用核心的设置）
+      // 本体设置只在公共本体上（场景用公共本体的设置）
       const settings = qs.get("settings");
       // 自动规则抽屉只在概览上（通知点开带 ?rules=<规则 id>）
       const rules = !("tab" in t) ? qs.get("rules") : null;
@@ -261,7 +261,7 @@ function parse(raw: string): Route {
   }
 }
 
-/** 本体页的查询串：?tab=，实例页签与关系页签（数据视图）另带 &type=&oid=；共享核心可以带 &settings=（打开本体设置） */
+/** 本体页的查询串：?tab=，对象页签与关系页签（数据视图）另带 &type=&oid=；公共本体可以带 &settings=（打开本体设置） */
 /** 「回到…」只认站内地址，不认集成页自己（防止绕圈），太长的不要 */
 function safeBack(v: string | null): string | undefined {
   if (!v || !v.startsWith("#/") || v.startsWith("#/connections") || v.length > 300) return undefined;

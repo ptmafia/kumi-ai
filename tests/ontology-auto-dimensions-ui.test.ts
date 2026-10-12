@@ -10,7 +10,7 @@ import type { OntologyChangesData } from "../shared/ontology/changes.ts";
 const data = (off = false): OntologyChangesData =>
   ({
     ontologyId: "o",
-    ontologyName: "共享核心",
+    ontologyName: "公共本体",
     layer: "core",
     target: "core",
     counts: { add: 1, update: 0, remove: 0, mustReview: 1, autoApply: 0, owner: 0 },

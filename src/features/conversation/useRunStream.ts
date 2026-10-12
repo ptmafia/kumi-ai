@@ -320,11 +320,12 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
   const guard = useRef(createInflightGuard()).current;
 
   const steer = useCallback(
-    async (input: string, mode: "steer" | "followUp" | "nextRun") => {
+    async (input: string, mode: "steer" | "followUp" | "nextRun", attachments: string[] = []) => {
       if (!runId || !running) return false;
       const r = await guard.run("steer", async () => {
         try {
-          await post(`/runs/${runId}/steer`, { input, mode });
+          // 附件（上传好的 id）随插话发出；只有附件时不带 input
+          await post(`/runs/${runId}/steer`, { ...(input ? { input } : {}), mode, ...(attachments.length ? { attachments } : {}) });
           toast.success(mode === "steer" ? t("已插入本轮") : mode === "followUp" ? t("已排队，本次任务收尾后执行") : t("已排队，本次运行结束后作为新一轮开始"));
           return true;
         } catch (e) {

@@ -1,5 +1,5 @@
 /**
- * 检查变化（计划 M2-7；设计 §3.7）：只针对共享核心的来源。手动触发（核心页概览「检查变化」）；定时检查在 P1。
+ * 检查变化（计划 M2-7；设计 §3.7）：只针对公共本体的来源。手动触发（公共本体页概览「检查变化」）；定时检查在 P1。
  * 对每个来源用运行者的凭据取 1 页样本，和上次检查记下的基线（只有字段路径与值的种类）比：
  *   字段消失 / 改名、类型变化、新字段、单选的新取值、来源报错（400 / 404 → 待处理，交给助手）；
  * 再看对账突变（同一段时间的合计和上次检查相比变了超过 5%）、命名漂移（UTM 来源的不同写法、新活动归不进任何营销活动），
@@ -101,7 +101,7 @@ export async function checkDrift(ctx: Context, o: { locale?: Locale; usage?: Pro
   const a = await getOntology(ctx, "core", { need: "edit" });
   const data = ontologyData(a);
   const published = data.published;
-  if (!published || !data.v) fail(400, "共享核心还没发布：发布后才能检查变化", undefined, { code: "unpublished" });
+  if (!published || !data.v) fail(400, "公共本体还没发布：发布后才能检查变化", undefined, { code: "unpublished" });
   const pub = published!;
   const state: DriftState = driftStateOf(data.draft?.build);
   const setting = data.settings?.values ?? {};
@@ -245,14 +245,14 @@ export async function checkDrift(ctx: Context, o: { locale?: Locale; usage?: Pro
     return { ...next, build };
   });
   await audit(ctx, "ontology.drift_check", a.id, { sources, items: report.items.length, autoApplied: autoApplied?.v ?? null, pending: report.items.filter((i) => i.status === "pending").length });
-  // 使用缺口与从真实提问补基准题（P1 E1）：结果写在 build.gaps，和这次检查合成同一份报告；出错不影响检查变化
+  // 改进建议与从真实提问补基准题（P1 E1）：结果写在 build.gaps，和这次检查合成同一份报告；出错不影响检查变化
   await runUsageSteps(ctx, a.id, Date.now(), o.usage);
   const fresh = ontologyData(await getOntology(ctx, "core"));
   const merged = withGapItems(report, fresh.draft?.build) ?? report;
   return { ...merged, pending: pendingDriftItems({ draft: fresh.draft, published: fresh.published }).length };
 }
 
-/** 检查变化的报告并上使用缺口的处理结果（P1 E1）：概览「检查变化」的三组一起显示 */
+/** 检查变化的报告并上改进建议的处理结果（P1 E1）：概览「检查变化」的三组一起显示 */
 function withGapItems(report: DriftReport | null, build: unknown): DriftReport | null {
   const gaps = gapReportOf(build);
   if (!gaps?.items.length) return report;

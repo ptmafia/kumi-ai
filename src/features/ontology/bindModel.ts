@@ -49,7 +49,7 @@ export function ontologyBindPayload(latest: Resource<AgentConfig>, ontologyId: s
 }
 
 /**
- * 新建 Agent 的默认名称：场景用场景名（「走查 10 · 门店活动」→「门店活动助手」，取最后一段；走查 10），共享核心用「营销数据助手」；
+ * 新建 Agent 的默认名称：场景用场景名（「走查 10 · 门店活动」→「门店活动助手」，取最后一段；走查 10），公共本体用「营销数据助手」；
  * 被占用时加序号
  */
 export function defaultAgentName(taken: string[], scenarioName?: string): string {

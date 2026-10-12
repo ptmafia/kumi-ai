@@ -1,4 +1,4 @@
-// 本体实例（native）的存储（计划 M1-5，设计 §1.4、§1.7）：增删改与版本、乐观锁、唯一（并发）、状态流转与 guard、一跳约束、
+// 本体对象（native）的存储（计划 M1-5，设计 §1.4、§1.7）：增删改与版本、乐观锁、唯一（并发）、状态流转与 guard、一跳验证规则、
 // 软删、关系撤销软删、基数、场景扩展隔离、warn 记违反、来源类型只读、保留期。三库同一套断言。
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -92,7 +92,7 @@ test("唯一与组合唯一：并发两个写只成功一个，失败的是 409 
   await one("u3", { slug: "same" });
 });
 
-test("对象级约束（error 拒绝、warn 记违反并在改正后关闭）、来源类型只读、配额", async () => {
+test("对象级验证规则（error 拒绝、warn 记违反并在改正后关闭）、来源类型只读、配额", async () => {
   await assert.rejects(
     O.insertObject(ctx, rt, "marketing_initiative", { code: "d1", name: "x", start_date: "2026-11-02", end_date: "2026-11-01" }),
     code("constraint_violation", (e) => e.status === 400 && e.message === "结束日期不能早于开始日期" && e.details.constraint === "dates_ordered"),
@@ -107,14 +107,14 @@ test("对象级约束（error 拒绝、warn 记违反并在改正后关闭）、
   v = await findRows("onto_violations", { workspaceId: ws, objectId: w.object._oid });
   assert.ok(v[0].resolvedAt > 0);
   await assert.rejects(O.insertObject(ctx, rt, "campaign", { platform: "meta", external_id: "1", name: "x" }), code("source_readonly", (e) => e.status === 400 && e.params.source === "meta-ads"));
-  // 配额：工作空间实例数上限
+  // 配额：工作空间对象数上限
   process.env.ONTOLOGY_MAX_OBJECTS = "1";
   await assert.rejects(O.insertObject(ctx, rt, "budget_line", { amount: 1 }), code("quota_exceeded", (e) => e.status === 413));
   delete process.env.ONTOLOGY_MAX_OBJECTS;
   await assert.rejects(O.insertObject(ctx, rt, "nope", {}), code("unknown_type"));
 });
 
-test("状态流转与 guard；一跳约束 count(link.x) 在写关系时也检查", async () => {
+test("状态流转与 guard；一跳验证规则 count(link.x) 在写关系时也检查", async () => {
   const { object: a } = await O.insertObject(ctx, rt, "marketing_initiative", { code: "s1", name: "流转", status: "draft" });
   await assert.rejects(O.updateObject(ctx, rt, a._oid, { status: "paused" }), code("constraint_violation", (e) => e.details.kind === "transition"));
   await assert.rejects(O.updateObject(ctx, rt, a._oid, { status: "active" }), code("constraint_violation", (e) => e.message === "先关联至少一个广告活动"));
@@ -162,7 +162,7 @@ test("关系：撤销软删复用同一行；many_to_one / one_to_many 违反拒
   assert.deepEqual((await L.linkedIds(ctx, "initiative_campaigns", [a._oid])).get(a._oid) ?? [], []);
 });
 
-test("场景扩展：值存在 onto_extensions，只在本场景里可见、可查；场景约束只在本场景生效", async () => {
+test("场景扩展：值存在 onto_extensions，只在本场景里可见、可查；场景验证规则只在本场景生效", async () => {
   const { object: a } = await O.insertObject(ctx, rt, "marketing_initiative", { code: "e1", name: "扩展" });
   const r = await O.updateObject(ctx, rt, a._oid, { tier: "gold" }, { scenario: "promo" });
   assert.equal(r.object.tier, "gold");

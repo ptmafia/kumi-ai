@@ -1,6 +1,6 @@
 // Agent 的本体动作工具（设计 §1.6、§4.3；计划 M1-8）：每个绑定的内部动作一个工具 onto_<全名，点换成下划线>。
 // - 一律要确认（approvalPolicy → true）、不幂等；确认卡是 tc.previews 里的 diff 预览（action-preview.ts），params 下的简单属性可以改。
-// - 预览时就违反 error 约束 / 前置条件：抛 CallRefused，不发确认卡，原因交给模型（改了再调）。
+// - 预览时就违反 error 验证规则 / 前置条件：抛 CallRefused，不发确认卡，原因交给模型（改了再调）。
 // - approval.when 为真：tc.forced 返回 note——自动运行、免确认名单都不跳过（server/engine/approval.ts）。
 // - 集成动作（P1 N3，改广告平台的设置）：每次都要人确认（tc.forced 一律非空，Solo、免确认名单都不放行）；确认卡是集成动作自己的预览
 //   加本体动作的说明（action-preview.ts integrationActionPreview）；执行只调一次集成、不重试，结果不明时如实告诉用户去平台核对。
@@ -99,7 +99,7 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
 export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   const rt = tc.ontology;
   if (!rt) return [];
-  // 基准问题评估（P1 E2 改前改后）：本体里的全部动作都是记录模式——只计划、不执行，不要确认
+  // 基准问题评估（P1 E2 变更前后）：本体里的全部动作都是记录模式——只计划、不执行，不要确认
   if (tc.ontologyEval) return compileRecordTools(tc, kit, rt);
   const tools: AgentHarnessTool<ToolContext>[] = [];
   for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
@@ -170,7 +170,7 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
       a.preconditions?.length ? `前置条件：${a.preconditions.join("；")}。` : "",
       a.kind === "integration"
         ? "会经集成改广告平台里的设置：每次都要用户确认；只调用一次、不会自动重试。结果不明时不要再调，请用户到平台核对。"
-        : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反约束会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
+        : "执行前要用户确认（确认卡上有前后对比，用户可能改参数后再执行）；违反验证规则会直接拒绝并告诉你原因。执行后在回答里说明改了什么。",
     ]
       .filter(Boolean)
       .join("");
@@ -262,8 +262,8 @@ export const evalActionToolNames = (tc: Pick<ToolContext, "ontology" | "ontology
 const RECORDED_NOTE = "评估：已记录计划，没有执行。直接说明你准备了什么，不要重试。";
 
 /**
- * 基准问题评估（tc.ontologyEval，改前改后的动作题）：评估装的本体（草稿或已发布）里每个动作一个工具，名字与平时一样。
- * 不要确认；执行 = 按这份定义 planAction（前置条件、约束照常检查），通过就以记录模式「执行」（不写实例、不调集成），
+ * 基准问题评估（tc.ontologyEval，变更前后的动作题）：评估装的本体（草稿或已发布）里每个动作一个工具，名字与平时一样。
+ * 不要确认；执行 = 按这份定义 planAction（前置条件、验证规则照常检查），通过就以记录模式「执行」（不写对象、不调集成），
  * 结果带 evalAction（动作、对象标题、参数、是否被拦下）给 expected_action 判分；被拦下时结果写原因并标 refused。
  */
 async function compileRecordTools(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext>[]> {

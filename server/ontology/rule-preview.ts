@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { Locale } from "../../shared/i18n/index.ts";
-import { msg } from "../../shared/i18n/index.ts";
+import { msg, translate } from "../../shared/i18n/index.ts";
 import { dateInZone, exprCalls, tryParseExpr } from "../../shared/ontology/expr.ts";
 import { metricTypes, segmentKnobsPhrase, toMsg, typePlatforms, type TextMsg } from "../../shared/ontology/readable.ts";
 import {
@@ -35,7 +35,7 @@ import { In } from "typeorm";
 import { log } from "../log";
 import { computeMetric, type MetricResult } from "./metrics.ts";
 import { unitOf, type OntologyRuntime } from "./runtime.ts";
-import { canNotifyOthers, computeHits, ruleEdges, ruleOwnersOf, stepStates, zonedTime, type EdgeState, type Hits } from "./rules.ts";
+import { canNotifyOthers, computeHits, ruleEdges, ruleOwnersOf, ruleQuota, stepStates, zonedTime, type EdgeState, type Hits } from "./rules.ts";
 import type { DailySource } from "./segments.ts";
 import { schedulerNow } from "../engine/scheduler.ts";
 
@@ -162,6 +162,40 @@ function sourcesOf(rt: OntologyRuntime, cat: ReadableCatalog, when: RuleWhen): R
   return { platforms: [...platforms], calls: Math.max(1, queries) * platforms.size };
 }
 
+/**
+ * 试跑报错里的标识名换成显示名（真实模型走查 11 严重 3：「不能按 store_event 分组（可以按：store, store.city, event_name）」）：
+ * 类型名 → 类型标题；「类型或关系.属性」→「标题 · 属性标题」；属性名 → 属性标题；逗号隔开的列表逐个换。认不出的原样。
+ */
+export function readableParams(rt: OntologyRuntime, params: Record<string, string | number>): Record<string, string | number> {
+  const typeOf = (n: string) => rt.types.get(n) ?? [...rt.types.values()].find((t) => t.name.endsWith(`.${n}`));
+  const linkOf = (n: string) => rt.links.get(n) ?? [...rt.links.values()].find((l) => l.name.endsWith(`.${n}`));
+  const propTitle = (n: string) => {
+    for (const t of rt.types.values()) {
+      const p = t.properties.find((x) => x.name === n && !x.retired);
+      if (p) return p.title || n;
+    }
+    return null;
+  };
+  const one = (raw: string): string => {
+    const v = raw.trim();
+    if (!/^[a-z][a-z0-9_.]*$/.test(v)) return raw;
+    if (v === "date") return msg("日期");
+    const ty = typeOf(v);
+    if (ty) return ty.title || v;
+    const dot = v.lastIndexOf(".");
+    if (dot > 0) {
+      const head = v.slice(0, dot);
+      const tail = v.slice(dot + 1);
+      const ht = typeOf(head);
+      const hl = ht ? null : linkOf(head);
+      const target = ht ?? (hl ? rt.types.get(hl.toType) : undefined);
+      if (target) return `${ht?.title || hl?.title || head} · ${target.properties.find((p) => p.name === tail)?.title || tail}`;
+    }
+    return propTitle(v) ?? raw;
+  };
+  return Object.fromEntries(Object.entries(params).map(([k, val]) => [k, typeof val === "string" ? val.split(/,\s*/).map(one).join(val.includes(",") ? "、" : "") : val]));
+}
+
 export type RulePreviewInput = {
   op: RulePreviewData["op"];
   ruleId?: string;
@@ -183,6 +217,10 @@ export type RulePreviewInput = {
   sessionId: string;
   /** 只要一句话（暂停 / 恢复），不试跑 */
   sentenceOnly?: boolean;
+  /** 同一个对话里上一版卡上的句子（条件变了时写在卡上） */
+  previous?: TextMsg;
+  /** 试跑遇到改得了的错误（接口 4xx：条件、分组写错）时调它：确认卡不出，原因交给模型先改好（真实模型走查 11 严重 3） */
+  onFixable?: (e: ApiError, readable: string) => never;
   signal?: AbortSignal;
   now?: number;
 };
@@ -226,8 +264,10 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
       backtest = result;
     } catch (e) {
       log.warn("自动规则试跑失败", { err: e });
-      // 接口错误：原因也是结构（按界面语言翻）；其余是原始报错，原样
-      const reason: string | TextMsg = e instanceof ApiError ? { message: e.source, ...(e.params ? { params: Object.fromEntries(Object.entries(e.params).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined)) } : {}) } : String(e instanceof Error ? e.message : e).slice(0, 200);
+      // 接口错误：原因也是结构（按界面语言翻），参数里的标识名换成显示名；其余是原始报错，原样
+      const params = e instanceof ApiError && e.params ? readableParams(p.rt, Object.fromEntries(Object.entries(e.params).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined))) : undefined;
+      if (e instanceof ApiError && e.status < 500 && p.onFixable) p.onFixable(e, translate("zh", e.source, params));
+      const reason: string | TextMsg = e instanceof ApiError ? { message: e.source, ...(params ? { params } : {}) } : String(e instanceof Error ? e.message : e).slice(0, 200);
       const note: TextMsg = { message: BACKTEST_FAILED, params: { reason } };
       backtest = { failed: note };
     }
@@ -235,10 +275,15 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
 
   const agentThen = p.draft.then.find((t): t is { agent: string; ask: string } => "agent" in t);
   const limits = { ...RULE_DEFAULTS.limits, ...(p.draft.limits ?? {}) };
+  // 费用上限与实际执行的额度同一个来源（takeAgentRun）：每条规则每天 min(规则的, 默认上限)，工作空间每天按套餐（ruleQuota，计费 B12）；
+  // 每条规则的次数不会超过工作空间的。套餐不含请 Agent 分析时工作空间是 0
+  const showQuota = p.op === "create" || p.op === "update";
+  const workspaceRuns = showQuota ? await ruleQuota(ctx.workspaceId, "agentRunsPerDay") : null;
+  const perRule = Math.min(limits.agentRunsPerDay, RULE_DEFAULTS.limits.agentRunsPerDay, workspaceRuns ?? Infinity);
   const agent = agentThen
-    ? { id: agentThen.agent, name: p.agentName(agentThen.agent) ?? "", on: true, perDay: limits.agentRunsPerDay, ask: agentThen.ask ?? "" }
+    ? { id: agentThen.agent, name: p.agentName(agentThen.agent) ?? "", on: true, perDay: perRule, ask: agentThen.ask ?? "" }
     : p.agentOption && canNotifyOthers(p.level)
-      ? { id: p.agentOption.id, name: p.agentOption.name, on: false, perDay: limits.agentRunsPerDay, ask: "" }
+      ? { id: p.agentOption.id, name: p.agentOption.name, on: false, perDay: perRule, ask: "" }
       : undefined;
   const autoActions = p.draft.then.filter((t): t is Extract<RuleThen, { action: string }> => "action" in t && t.mode === "auto");
   const auto = autoActions.length
@@ -268,6 +313,10 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
     ...(agent ? { agent } : {}),
     ...(auto ? { auto } : {}),
     sources: sourcesOf(p.rt, cat, w),
+    ...(p.previous && JSON.stringify(p.previous) !== JSON.stringify(sentence) ? { previous: p.previous } : {}),
+    // 试跑没能完成就不能开始运行：确认按钮禁用，写原因
+    ...(backtest && "failed" in backtest ? { blocked: backtest.failed } : {}),
+    ...(showQuota && workspaceRuns !== null ? { quota: { perRule, workspace: workspaceRuns } } : {}),
   };
   // 能改的：阈值 / 天数 / 检查时间 → /when、/check；收件人与请 Agent 分析 → /then。暂停 / 恢复没有可改的
   const editable = p.op === "pause" || p.op === "resume" ? [] : ["/when", "/check", "/then"];

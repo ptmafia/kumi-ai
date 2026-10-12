@@ -535,7 +535,7 @@ export const agentSchema = z.object({
   tableWrite: z.boolean().default(false),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
-  /** 绑定的本体（设计 2026-10-10-ontology §4.1）：ids 是本体资产 id（共享核心或场景），actions 是允许执行的动作全名（默认空） */
+  /** 绑定的本体（设计 2026-10-10-ontology §4.1）：ids 是本体资产 id（公共本体或场景），actions 是允许执行的动作全名（默认空） */
   ontology: z
     .object({
       ids: z.array(z.string().max(80)).max(5, "最多绑定 5 个本体").default([]),
@@ -555,7 +555,8 @@ export const agentSchema = z.object({
   reasoningLevel: z
     .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
     .default("off"),
-  temperature: z.number().min(0).max(2).default(0.3),
+  /** null = 不设，用模型默认值（server/engine/sampling.ts：新一代 Claude 不接受自定义温度） */
+  temperature: z.number().min(0).max(2).nullable().default(null),
   starters: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
   promptTemplates: z
     .array(
@@ -743,7 +744,7 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
   return data;
 }
 /**
- * Agent 绑定的本体：「core」换成共享核心的资产 id，去重；新绑定的要调用者看得到（查看权限），已绑定的只要还存在（与其他引用同一规则）。
+ * Agent 绑定的本体：「core」换成公共本体的资产 id，去重；新绑定的要调用者看得到（查看权限），已绑定的只要还存在（与其他引用同一规则）。
  * 动作名去重、去空；不校验动作是否还在定义里（定义会变，运行时按已发布版本过滤）。
  */
 async function validateOntologyBinding(ctx: Context, raw: { ids: string[]; actions: string[] }, boundRefs: Set<string>): Promise<{ ids: string[]; actions: string[] }> {
@@ -753,7 +754,7 @@ async function validateOntologyBinding(ctx: Context, raw: { ids: string[]; actio
     if (ref === "core") {
       const { coreRow } = await import("./ontology/defs.ts");
       const row = await coreRow(ctx);
-      if (!row || row.deletedAt) fail(404, "还没有共享核心");
+      if (!row || row.deletedAt) fail(404, "还没有公共本体");
       rid = row!.id;
     }
     if (ids.includes(rid)) continue;

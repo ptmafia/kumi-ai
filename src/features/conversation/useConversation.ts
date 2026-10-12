@@ -529,7 +529,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     }
   };
   // 服务端的工具标签是运行时写的中文：认得的工具确认卡标题按界面语言用步骤名（labels.ts，N9a-2）
-  const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label);
+  const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label, a.preview);
   const approvalView = (a: PendingApproval): ApprovalView => ({
     ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
@@ -739,7 +739,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const composer = {
     value: draft,
     onChange: setDraft,
-    mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit }),
+    mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
     placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
         ? t("给 {name} 发消息", { name: responderAgent.name })
         : agent && mentionable.length
@@ -821,7 +821,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       });
     },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {
-      if (await steer(draft.trim(), m)) setDraft("");
+      // 运行中加的附件随插话一起发出（走查 11 S7：附件留在输入框，Agent 说 attachments 是空的）
+      const blocker = attachmentsBlocker(attachments);
+      if (blocker) return void toast.error(blocker);
+      const sent = attachments.filter((a) => a.uploadId);
+      if (!(await steer(draft.trim(), m, sent.map((a) => a.uploadId!)))) return;
+      setDraft("");
+      if (sent.length) {
+        setLocalPreviews((cur) => {
+          const next = new Map(cur);
+          for (const a of sent) if (a.previewUrl && a.uploadId) next.set(a.uploadId, a.previewUrl);
+          return next;
+        });
+        handOffAttachments(new Set(sent.map((a) => a.id)));
+      }
     },
     onStop: () => void stop(),
   };

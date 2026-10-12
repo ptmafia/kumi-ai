@@ -1,6 +1,6 @@
 /**
  * 一个构建会话在搭的东西（真实模型走查 9）：
- * - 这个会话建的场景（create_scenario 记在场景草稿的 build.createdInSession）：进度、基准问题、从文件长出的类型默认写进它，不写进共享核心；
+ * - 这个会话建的场景（create_scenario 记在场景草稿的 build.createdInSession）：进度、基准问题、从文件长出的类型默认写进它，不写进公共本体；
  * - 这个会话从文件长出、还没导入的类型：数据没导入时不能出带数字的口径题（先发布、导入）；
  * - 本会话算出来的数（preview_metric、compute_metric、周报核对）：选项与确认卡依据里的数字要能在里面找到。
  * 只读，按运行者本人的权限。
@@ -119,7 +119,9 @@ export async function markUnverifiedPreviews(tc: ToolContext, changes: unknown[]
     if (!isObj(c) || !isObj(c.evidence) || c.evidence.preview === undefined) return c;
     const text = typeof c.evidence.preview === "string" ? c.evidence.preview : JSON.stringify(c.evidence.preview);
     if (text.includes(mark) || text.includes("（未核对）")) return c;
-    const bad = unbackedNumbers([text], values);
+    // 这一条自己定义里写的数（分群的门槛 1000、筛选里的值）不是算出来的，不用核（走查 11 一般 4）
+    const own = [...JSON.stringify(c.value ?? {}).matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+    const bad = unbackedNumbers([text], [...values, ...own]);
     if (!bad.length) return c;
     // i18n-ignore：给模型看的话；预览文字是模型写的内容，标注跟着它的语言（中文）
     notes.push(`「${String(c.name ?? "")}」的预览数字 ${bad.join("、")} 在本会话的试算结果里找不到，确认卡上标了「未核对」：用 preview_metric 算出来再写进 evidence.preview`);
@@ -140,7 +142,7 @@ export const isExcludeChoice = (text: string): boolean => EXCLUDE.test(text) && 
 export type ExcludeChoice = { question: string; option: string; at: number };
 
 /**
- * 这个会话里用户在构建助手的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的约束，
+ * 这个会话里用户在构建助手的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的验证规则，
  * 度量没加 filter，决定没生效）。按回答时间先后。
  */
 export async function sessionExcludeChoices(ctx: Context, sessionId: string): Promise<ExcludeChoice[]> {

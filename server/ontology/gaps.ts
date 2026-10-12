@@ -1,5 +1,5 @@
 /**
- * 使用缺口（P1 E1，设计 §12.1；计划 §A.6 / E1）：Agent 用本体时「没找到 / 分不清 / 缺指标 / 被纠正 / 问过」的记录，攒够次数后
+ * 改进建议（P1 E1，设计 §12.1；计划 §A.6 / E1）：Agent 用本体时「没找到 / 分不清 / 缺指标 / 被纠正 / 问过」的记录，攒够次数后
  * 由评判模型对每条只提一个假设，确定性校验后按检查变化的三档分流。
  *
  * 记（只存叫法、次数、人数，不存整句话；会话内容不出会话）：
@@ -10,7 +10,7 @@
  *   不存原话；detail.runIds 保留最近 3 个、detail.metrics 是规范名），给 E5 的 supplementBenchmark 从真实提问补基准题。
  * - 不记：评估会话（eval）、调试会话（debug）、构建助手的运行、基准问题评估（tc.ontologyEval）。
  *
- * 处理（processGaps，每个本体一次；每天的定时任务、核心「检查变化」都跑；登记在 gap-jobs.ts）：
+ * 处理（processGaps，每个本体一次；每天的定时任务、公共本体「检查变化」都跑；登记在 gap-jobs.ts）：
  * 1. 先对一遍上次的结果（待评审的变更发布了 / 撤回了、缺的指标补上了、自动加的同义词被撤销了）；
  * 2. 取过门槛的 open 缺口（最近 30 天出现过、次数 ≥ 3，纠正 ≥ 2），按次数排、最多 10 条；
  * 3. 评判模型（评估设置里的，judgeCompleter）对每条只选一种：同义词 / 别名 / 说明 / 缺指标 / 不是本体的问题，写一句理由；
@@ -20,7 +20,7 @@
  *    同义词 / 别名要 ≥ GAP_AUTO_USERS_MIN（2）个人用过才自动写，只有一个人的进待处理（Semantica 建议 3）；说明 → 变更进草稿待评审；
  *    缺指标 → 「待处理」提醒，按钮是现有的「让助手处理」（预填写好缺什么）；不是本体的问题 → dismissed，记一条提醒。
  * 结果写草稿 build.gaps.report（条目复用 DriftItem：usage_gap / usage_alias / benchmark_added）与 build.gaps.evidence
- * （来自缺口的变更的依据，评审卡「依据」一行）；待处理并进 pendingDriftItems → 概览「待处理」与核心「检查变化」。
+ * （来自缺口的变更的依据，评审卡「依据」一行）；待处理并进 pendingDriftItems → 概览「待处理」与公共本体「检查变化」。
  */
 import { randomUUID } from "node:crypto";
 import { In, MoreThanOrEqual } from "typeorm";
@@ -159,7 +159,7 @@ export async function upsertGap(workspaceId: string, e: GapEvent, now = Date.now
 }
 
 /**
- * 记一条使用缺口（工具里调）：跳过评估 / 调试 / 构建助手 / 基准问题评估的运行；每次运行最多 10 条；
+ * 记一条改进建议（工具里调）：跳过评估 / 调试 / 构建助手 / 基准问题评估的运行；每次运行最多 10 条；
  * 失败只记日志，不影响工具结果。
  */
 export async function recordGap(tc: ToolContext, e: Omit<GapEvent, "userId" | "runId">): Promise<void> {
@@ -169,7 +169,7 @@ export async function recordGap(tc: ToolContext, e: Omit<GapEvent, "userId" | "r
     st.count++;
     await upsertGap(tc.ctx.workspaceId, { ...e, userId: tc.ctx.userId, runId: tc.runId });
   } catch (err) {
-    log.warn("记使用缺口失败", { err });
+    log.warn("记改进建议失败", { err });
   }
 }
 
@@ -354,7 +354,7 @@ function namesInUse(def: OntologyDef, rt: OntologyRuntime | null): Map<string, s
   }
   for (const m of def.metrics) if (!isMetricReuse(m)) put(`metric/${m.name}`, [m.name, m.title, ...(m.synonyms ?? [])]);
   for (const s of def.segments ?? []) put(`segment/${s.name}`, [s.name, s.title, ...(s.synonyms ?? [])]);
-  // 运行时里别的单元（场景用到的核心类型、核心的指标）也不能撞
+  // 运行时里别的单元（场景用到的公共类型、公共本体的指标）也不能撞
   for (const t of rt?.types.values() ?? []) put(`rt-type/${t.name}`, [t.title, ...(t.synonyms ?? [])]);
   for (const m of rt?.metrics.values() ?? []) put(`rt-metric/${m.name}`, [m.def.title, ...(m.def.synonyms ?? [])]);
   for (const s of rt?.segments?.values() ?? []) put(`rt-segment/${s.name}`, [s.def.title, ...(s.def.synonyms ?? [])]);
@@ -410,7 +410,7 @@ async function actorOf(ctx: Context, ownerId: string): Promise<Context> {
 }
 
 /**
- * 处理一个本体的使用缺口（每天的定时任务、核心「检查变化」）。没发布的本体不处理。
+ * 处理一个本体的改进建议（每天的定时任务、公共本体「检查变化」）。没发布的本体不处理。
  * o.completer：测试注入；不传时取评估设置里的评判模型（没有就 null：全部进「待处理」交给构建助手）。
  */
 export async function processGaps(ctx: Context, ontologyId: string, now = Date.now(), o: ProcessOptions = {}): Promise<ProcessResult> {
@@ -624,12 +624,12 @@ export async function supplementAndReport(ctx: Context, ontologyId: string, now 
   return r;
 }
 
-/** 处理缺口 + 补基准题（核心「检查变化」末尾调）：一步出错不影响另一步，也不影响检查变化本身 */
+/** 处理缺口 + 补基准题（公共本体「检查变化」末尾调）：一步出错不影响另一步，也不影响检查变化本身 */
 export async function runUsageSteps(ctx: Context, ontologyId: string, now = Date.now(), o: ProcessOptions = {}): Promise<void> {
   try {
     await processGaps(ctx, ontologyId, now, o);
   } catch (e) {
-    log.warn("处理使用缺口失败", { ontologyId, err: e });
+    log.warn("处理改进建议失败", { ontologyId, err: e });
   }
   try {
     await supplementAndReport(ctx, ontologyId, now);
@@ -658,7 +658,7 @@ export async function usageStatus(ctx: Context, ref: string): Promise<{ report: 
 
 export type AliasView = { id: string; alias: string; objectId: string; type: string; ontologyId: string; source: string; canRemove: boolean };
 
-/** 一个对象的别名（对象抽屉「也叫」）：只列看得到的本体里的；能编辑那个本体的人可以删 */
+/** 一个对象的别名（对象抽屉「同义词」）：只列看得到的本体里的；能编辑那个本体的人可以删 */
 export async function aliasesOf(ctx: Context, objectId: string): Promise<AliasView[]> {
   const rows = await repo(OntoAliases).find({ where: { workspaceId: ctx.workspaceId, objectId }, order: { at: "ASC" }, take: 50 });
   const out: AliasView[] = [];
@@ -684,7 +684,7 @@ export async function aliasesOf(ctx: Context, objectId: string): Promise<AliasVi
  */
 export async function removeAlias(ctx: Context, aliasId: string): Promise<{ removed: true }> {
   const row = await repo(OntoAliases).findOne({ where: { workspaceId: ctx.workspaceId, id: aliasId } });
-  if (!row) fail(404, "这个别名已经不在了");
+  if (!row) fail(404, "这个同义词已经不在了");
   const r = row!;
   await getOntology(ctx, r.ontologyId, { need: "edit" });
   await repo(OntoAliases).delete({ workspaceId: ctx.workspaceId, id: aliasId });

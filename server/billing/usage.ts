@@ -55,7 +55,7 @@ const SOURCE_LABEL: Record<UsageSource, string> = {
   title: msg("usage::会话标题"),
   sandbox: msg("执行服务（分钟）"),
   rule: msg("usage::自动规则"),
-  compare: msg("usage::改前改后对比"),
+  compare: msg("usage::变更前后对比"),
   gap: msg("usage::整理没对上的叫法"),
 };
 const BYOK_LABEL = msg("自带 API Key（不扣积分）");

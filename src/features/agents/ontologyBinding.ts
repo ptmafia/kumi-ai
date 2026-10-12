@@ -1,7 +1,7 @@
 /**
  * Agent 编辑页「本体」一节的纯函数（docs/superpowers/specs/2026-10-10-ontology-design.md §4.1；计划 M1-7）。
- * - 可选的本体：资源表里的本体摘要（server/resource-summary.ts：layer、slug、v），共享核心排在最前；没发布的也能选（发布后生效）。
- * - 动作：绑定的本体里已发布版本的动作，全名（核心原名，场景「slug.name」）；默认一个都不选。
+ * - 可选的本体：资源表里的本体摘要（server/resource-summary.ts：layer、slug、v），公共本体排在最前；没发布的也能选（发布后生效）。
+ * - 动作：绑定的本体里已发布版本的动作，全名（公共本体原名，场景「slug.name」）；默认一个都不选。
  * - 移除一个本体时，它的动作一并去掉。
  */
 import type { AgentConfig, AgentOntologyBinding, Resource } from "../../../shared/types";
@@ -18,7 +18,7 @@ type SummaryData = { layer?: Layer; slug?: string; v?: number; description?: str
 export const emptyBinding = (): AgentOntologyBinding => ({ ids: [], actions: [] });
 export const bindingOf = (d: Pick<AgentConfig, "ontology">): AgentOntologyBinding => d.ontology ?? emptyBinding();
 
-/** 资源表里的本体（共享核心在前，其余按名字） */
+/** 资源表里的本体（公共本体在前，其余按名字） */
 export function ontologyOptions(resources: Resource[]): OntologyOption[] {
   return resources
     .filter((r) => r.kind === "ontology")
@@ -29,7 +29,7 @@ export function ontologyOptions(resources: Resource[]): OntologyOption[] {
     .sort((a, b) => (a.layer === b.layer ? a.name.localeCompare(b.name) : a.layer === "core" ? -1 : 1));
 }
 
-export const layerLabel = (layer: Layer) => (layer === "core" ? t("共享核心") : t("场景"));
+export const layerLabel = (layer: Layer) => (layer === "core" ? t("公共本体") : t("场景"));
 /** 版本标签：「v3」；没发布过「未发布」 */
 export const versionLabel = (o: Pick<OntologyOption, "v">) => (o.v > 0 ? `v${o.v}` : t("未发布"));
 

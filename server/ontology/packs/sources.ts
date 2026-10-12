@@ -20,7 +20,7 @@ export type PlatformCandidate = {
   ready: boolean;
   /** 调用者连上了没有（不需要凭据的集成是 true） */
   connected: boolean;
-  /** 映射包要用、集成里还没有的标准读动作；同名但写法不对的 */
+  /** 数据包要用、集成里还没有的标准读动作；同名但写法不对的 */
   missing: string[];
   mismatched: StandardMismatch[];
   /** 按约定建好、授权范围也够的标准写动作（"<platform>.<name>"，P1 N3「能读，不能改」）；writeActions = 集成里有的写动作名 */
@@ -46,7 +46,7 @@ export type PlatformSource = {
 
 type Integ = Resource<IntegrationConfig>;
 
-/** 本体设置（共享核心上的 values）；没有核心时是空的 */
+/** 本体设置（公共本体上的 values）；没有公共本体时是空的 */
 async function coreSettingValues(ctx: Context): Promise<Record<string, string>> {
   try {
     const { getOntology } = await import("../defs.ts");
@@ -129,8 +129,8 @@ export async function platformSources(ctx: Context, opts: PlatformSourcesOptions
 }
 
 /**
- * 给一个平台套用映射包：挑这个平台最合适的集成（或指定 integrationId），返回片段、要写回的设置、问题与下一步。
- * 片段合并进核心草稿用 shared/ontology/merge.ts 的 mergeDefs / mergeFragment。
+ * 给一个平台套用数据包：挑这个平台最合适的集成（或指定 integrationId），返回片段、要写回的设置、问题与下一步。
+ * 片段合并进公共本体草稿用 shared/ontology/merge.ts 的 mergeDefs / mergeFragment。
  */
 export async function applyPackFor(
   ctx: Context,

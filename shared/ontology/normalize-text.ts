@@ -1,5 +1,5 @@
 /**
- * 比较用的规范化文本（P1 从 server/ontology/resolve.ts 挪来，实体解析、使用缺口的键、别名的 aliasNorm、前端共用）：
+ * 比较用的规范化文本（P1 从 server/ontology/resolve.ts 挪来，实体解析、改进建议的键、别名的 aliasNorm、前端共用）：
  * 全角转半角（NFKC）、小写、中文数字转阿拉伯数字（十一 → 11）、去掉空白与标点（# 保留一个）。
  */
 const DIGIT: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };

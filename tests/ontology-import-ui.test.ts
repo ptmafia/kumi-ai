@@ -17,7 +17,7 @@ const base = (): ImportPreview => ({
     name: "influencer",
     title: "达人",
     ontologyId: "ontology_x",
-    ontologyTitle: "共享核心",
+    ontologyTitle: "公共本体",
     primaryKey: ["handle"],
     titleProperty: "nickname",
     properties: [
@@ -78,7 +78,7 @@ test("等待同意的导入与同意记录的一句话、撤回说明", () => {
   const title = (_t: string, p: string) => (p === "email" ? "邮箱" : p);
   assert.equal(consentLine(c, title), "「达人」· 邮箱 · 来自「达人.csv」3 行");
   assert.equal(consentLine({ ...c, scope: { ...c.scope, kind: "type" } }, title), "「达人」· 邮箱");
-  assert.match(revokeText(c, title), /所有实例的邮箱会立即清掉/);
+  assert.match(revokeText(c, title), /所有对象的邮箱会立即清掉/);
 });
 
 test("确认卡：schema 里有 oneOf 选项的参数出下拉（可以包在 anyOf 里，键里的 / 按 JSON Pointer 转义）", () => {
@@ -133,9 +133,19 @@ test("个人信息属性的查询限制（纯函数）与界面筛选只给「�
 test("「待处理」里同意保存先看同意书：哪些列、存在哪、谁能看、Agent 只看打码值（走查 8：一键就同意了）", async () => {
   const { typeConsentLines } = await import("../src/features/ontology/ConsentsPanel.tsx");
   const def = { types: [{ name: "talent", title: "达人", kind: "entity", origin: "native", storage: "stored", primaryKey: ["id"], titleProperty: "id", properties: [{ name: "id", title: "编号", type: "identifier" }, { name: "wechat", title: "联系人微信", type: "text", pii: "contact" }] }] } as any;
-  const lines = typeConsentLines(def, "talent", "共享核心");
+  const lines = typeConsentLines(def, "talent", "公共本体");
   assert.ok(lines.some((l) => l.includes("联系人微信")), JSON.stringify(lines));
-  assert.ok(lines.some((l) => l.includes("共享核心")));
+  assert.ok(lines.some((l) => l.includes("公共本体")));
   assert.ok(lines.some((l) => l.includes("谁能看")));
   assert.ok(lines.some((l) => l.includes("Agent 只能看到打码后的值")));
+});
+
+test("「个人信息与同意」只列当前本体的条目：本体自己的，加上场景引用的公共类型；别的本体的不列（走查 11 S5）", async () => {
+  const { consentInScope } = await import("../src/features/ontology/importModel.ts");
+  const scope = { ontologyId: "scene_c", core: { id: "core_1", types: ["store"] } };
+  assert.equal(consentInScope({ ontologyId: "scene_c", type: "scene_c.member" }, scope), true);
+  assert.equal(consentInScope({ ontologyId: "core_1", type: "store" }, scope), true, "场景引用的公共类型");
+  assert.equal(consentInScope({ ontologyId: "core_1", type: "influencer" }, scope), false, "公共本体里场景没引用的类型");
+  assert.equal(consentInScope({ ontologyId: "scene_a", type: "member_points.member" }, scope), false, "别的场景");
+  assert.equal(consentInScope({ ontologyId: "core_1", type: "influencer" }, { ontologyId: "core_1" }), true, "公共本体页看公共本体自己的");
 });

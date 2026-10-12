@@ -1,5 +1,5 @@
 // 「缺什么连什么」的界面一侧（计划 M2-2）：下一步 add_actions 能被认出、按钮文字、两种预填——
-// 缺集成时复用 integrationPrefill（平台标识 + 映射包要的标准读动作），集成已有只缺动作时在这个集成上补（开头同「让 AI 接着完善」）。
+// 缺集成时复用 integrationPrefill（平台标识 + 数据包要的标准读动作），集成已有只缺动作时在这个集成上补（开头同「让 AI 接着完善」）。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildPrefill, nextLabel } from "../src/features/ontology/metricsModel.ts";
@@ -23,7 +23,7 @@ test("按钮文字：缺集成「用集成构建助手接入」，只缺动作�
   assert.equal(nextLabel({ kind: "add_actions", integrationId: "i1", integration: "meta-ads", actions: ["get_insights"] }), "让集成构建助手补上");
 });
 
-test("预填：缺集成时就是 integrationPrefill（映射包给的动作）；只缺动作时开头同「让 AI 接着完善」、写明在这个集成上补", () => {
+test("预填：缺集成时就是 integrationPrefill（数据包给的动作）；只缺动作时开头同「让 AI 接着完善」、写明在这个集成上补", () => {
   const miss = applyPack("shopify", null, {}).problems[0].next as { kind: "build_integration"; integration: string; actions: string[] };
   assert.equal(buildPrefill(miss, null, null), integrationPrefill([{ slug: "shopify", actions: ["count_orders", "get_shop", "list_customers", "list_orders"] }]));
   assert.equal(buildPrefill(miss, null, null), "接入 shopify，给本体用：按标准读动作 count_orders、get_shop、list_customers、list_orders 建");

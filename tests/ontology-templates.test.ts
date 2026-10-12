@@ -1,4 +1,4 @@
-// 营销起步模板（计划 M2-8）的纯函数部分：DTC / B2B 在三种语言、全部或部分平台就绪时拼出的核心与场景都能过
+// 营销起步模板（计划 M2-8）的纯函数部分：DTC / B2B 在三种语言、全部或部分平台就绪时拼出的公共本体与场景都能过
 // schema、validateDef、lint（0 error，没有缺业务说明）；和 M1 手写夹具 dtc-core 的类型、指标名一致；
 // 默认基准问题 ≥ 10 道、营销人员的原话、可答率够发布门槛；订单数 / 订单金额 / 净销售额都不含测试单和取消单。
 import test from "node:test";
@@ -69,7 +69,7 @@ test("DTC：全部平台就绪时，类型和指标名包含 M1 手写夹具 dtc
   // 按营销活动看各渠道的平台口径 ROAS
   const proas = d.metrics.find((m) => !isMetricReuse(m) && m.name === "platform_roas") as MetricDef;
   assert.ok(proas.dimensions.includes("marketing_initiative") && proas.dimensions.includes("platform"));
-  // 我方口径 ROAS 保留，带归因 → 暂不可算（P1）
+  // 自有口径 ROAS 保留，带归因 → 暂不可算（P1）
   const roas = d.metrics.find((m) => !isMetricReuse(m) && m.name === "roas") as MetricDef;
   assert.equal(roas.perspective, "ours");
   assert.ok(roas.attribution);
@@ -77,7 +77,7 @@ test("DTC：全部平台就绪时，类型和指标名包含 M1 手写夹具 dtc
   assert.ok(d.guidance.some((g) => /还会变/.test(g.text)));
 });
 
-test("订单数 / 订单金额 / 净销售额：不含测试单、不含取消单（和映射包的对账同一个口径），说明里写清楚", () => {
+test("订单数 / 订单金额 / 净销售额：不含测试单、不含取消单（和数据包的对账同一个口径），说明里写清楚", () => {
   const d = build("dtc", ["shopify"]);
   for (const n of ["orders", "order_total", "net_sales"]) {
     const m = d.measures.find((x) => x.name === n)!;
@@ -91,7 +91,7 @@ test("订单数 / 订单金额 / 净销售额：不含测试单、不含取消�
   }
 });
 
-test("只接 Meta：能拼出来（没有店铺、GA4 的类型，也没有我方口径 ROAS），营销活动照样有", () => {
+test("只接 Meta：能拼出来（没有店铺、GA4 的类型，也没有自有口径 ROAS），营销活动照样有", () => {
   const d = build("dtc", ["meta"]);
   const types = d.types.map((x) => x.name);
   assert.ok(types.includes("campaign") && types.includes("marketing_initiative"));
@@ -172,7 +172,7 @@ test("内置模板的说明都挂在类型或指标上、带触发词（P1 E3）
   for (const g of promo.guidance) assert.ok((g.on || g.metric) && (g.triggers ?? []).length >= 3, g.name);
 });
 
-test("一道题要用哪些平台：按类型的映射包来源判断（数据接入清单用）", () => {
+test("一道题要用哪些平台：按类型的数据包来源判断（数据接入清单用）", () => {
   const t = templateOf("dtc");
   const full = build("dtc", ["meta", "google_ads", "shopify", "ga4"]);
   assert.deepEqual(questionPlatforms(t, ["customer"], ["repeat_rate"], full), ["shopify"]);

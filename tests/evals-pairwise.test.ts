@@ -1,7 +1,7 @@
 // 匿名 A/B 裁判（本体 P1 E2，设计 §12.2；调研 EvoOntology 第 2 节）：
 // - 问两次，第二次交换 A / B；两次总胜方一致才算，不一致记 tie（防位置偏好）；
 // - 四条判据各自的胜方与总胜方，JSON schema 输出；
-// - 裁判拿不到「哪个是新版」的任何字段：提示词里没有 draft / published / 版本号、改前改后之类的词。
+// - 裁判拿不到「哪个是新版」的任何字段：提示词里没有 draft / published / 版本号、变更前后之类的词。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pairwiseJudge, PAIRWISE_CRITERIA } from "../server/evals/pairwise.ts";

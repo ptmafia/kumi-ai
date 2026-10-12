@@ -1,8 +1,8 @@
 /**
- * 本体实例与关系的接口（/api/ontology/objects、/api/ontology/links；计划 M1-5）。由 server/ontology/routes.ts 的 M1-5 段调用。
+ * 本体对象与关系的接口（/api/ontology/objects、/api/ontology/links；计划 M1-5）。由 server/ontology/routes.ts 的 M1-5 段调用。
  * 权限按定义这个类型（或关系）的本体资产：查看权限能读、能导出；编辑权限能增删改。场景扩展属性的写入要场景的编辑权限。
- * 实例按已发布定义读写（loadInstanceRuntime）；只有人工维护（native）的类型能写。
- * 负责人（P1 N2）：列表与单个实例带 owner（成员 id）与 _ownerVia；where 里可以写 { owner: "me" }；PUT /objects/:oid/owner 改负责人。
+ * 对象按已发布定义读写（loadInstanceRuntime）；只有团队维护（native）的类型能写。
+ * 负责人（P1 N2）：列表与单个对象带 owner（成员 id）与 _ownerVia；where 里可以写 { owner: "me" }；PUT /objects/:oid/owner 改负责人。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -72,7 +72,7 @@ async function readable(ctx: Context, cat: Catalog, type: string, scenarioRef: s
   return { ct, scenario };
 }
 
-/** 写：value 里有核心属性要类型所在本体的编辑权限，有扩展属性要场景的编辑权限 */
+/** 写：value 里有公共属性要类型所在本体的编辑权限，有扩展属性要场景的编辑权限 */
 async function writable(ctx: Context, cat: Catalog, type: string, scenarioRef: string | null, value: unknown) {
   const ct = typeOrFail(cat, type);
   const scenario = scenarioOrFail(cat, scenarioRef);
@@ -95,7 +95,7 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
     return true;
   }
 
-  // ── 实例 ──
+  // ── 对象 ──
   if (parts[1] === "objects" && parts.length >= 3) {
     const type = decodeURIComponent(parts[2]);
     const scenarioRef = url.searchParams.get("scenario");
@@ -123,7 +123,7 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
       h.send(res, await insertObject(ctx, rt, type, b.value, { scenario: b.scenario ?? scenarioRef }), 201);
       return true;
     }
-    // GET /ontology/objects/:type/export.csv?where=&sort=&scenario=：当前筛选与排序下的全部实例，列头用标题，UTF-8 带 BOM
+    // GET /ontology/objects/:type/export.csv?where=&sort=&scenario=：当前筛选与排序下的全部对象，列头用标题，UTF-8 带 BOM
     if (parts.length === 4 && parts[3] === "export.csv" && method === "GET") {
       const { rt, cat } = await runtime(ctx);
       const { ct, scenario } = await readable(ctx, cat, type, scenarioRef);
@@ -156,7 +156,7 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
         const { rt, cat } = await runtime(ctx);
         await readable(ctx, cat, type, scenarioRef);
         const o = await getObject(ctx, rt, oid, { scenario: scenarioRef });
-        if (!o || o._type !== type) fail(404, "找不到这个实例", undefined, { code: "object_not_found" });
+        if (!o || o._type !== type) fail(404, "找不到这个对象，可能已被删除", undefined, { code: "object_not_found" });
         await attachOwnersForUi(ctx, rt, type, [o]);
         h.send(res, o);
         return true;
@@ -177,11 +177,11 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
         await need(ctx, ct.ontologyId, "edit");
         await assertType(ctx, oid, type);
         const deleted = await deleteObject(ctx, rt, oid);
-        if (!deleted) fail(404, "找不到这个实例", undefined, { code: "object_not_found" });
+        if (!deleted) fail(404, "找不到这个对象，可能已被删除", undefined, { code: "object_not_found" });
         h.send(res, { deleted });
         return true;
       }
-      // GET /ontology/objects/:type/:oid/links：这个实例的关系（两个方向）
+      // GET /ontology/objects/:type/:oid/links：这个对象的关系（两个方向）
       if (parts.length === 5 && parts[4] === "links" && method === "GET") {
         const { cat } = await runtime(ctx);
         await readable(ctx, cat, type, null);
@@ -222,8 +222,8 @@ export async function handleOntologyObjectsApi(req: IncomingMessage, res: Server
   return false;
 }
 
-/** 路径里的类型要与实例的类型一致（防止借 A 类型的权限改 B 类型的实例） */
+/** 路径里的类型要与对象的类型一致（防止借 A 类型的权限改 B 类型的对象） */
 async function assertType(ctx: Context, oid: string, type: string) {
   const row = await repo(OntoObjects).findOne({ where: { workspaceId: ctx.workspaceId, id: oid }, select: { id: true, type: true } });
-  if (!row || row.type !== type) fail(404, "找不到这个实例", undefined, { code: "object_not_found" });
+  if (!row || row.type !== type) fail(404, "找不到这个对象，可能已被删除", undefined, { code: "object_not_found" });
 }

@@ -1,8 +1,8 @@
 // 主管评审走查（本体 P1 N4）：生产构建 + 本体走查的准备脚本（ontology-walk-setup.ts）+ 假模型，在真实界面上走一遍并截图：
-//   1. 发布一个小核心：营销活动 + 动作「调整预算」（预算调到 1 万以上时先请主管评审，评审人是王主管）；邀请王主管；Agent 绑定这个动作；
+//   1. 发布一个小公共本体：营销活动 + 动作「调整预算」（预算调到 1 万以上时先请主管评审，评审人是王主管）；邀请王主管；Agent 绑定这个动作；
 //   2. 发起人说「把双 11 预算调到 2 万」→ 不出确认卡，会话里是只读的「交给主管评审」卡片 + 评审中状态条；
 //   3. 王主管打开评审单：卡片只读、只有「通过 / 退回」→ 通过；
-//   4. 发起人的会话：评审结论写回（已执行），实例预算变成 2 万；铃铛通知；
+//   4. 发起人的会话：评审结论写回（已执行），对象预算变成 2 万；铃铛通知；
 //   5. 动作页签：评审的句子；en / ja：会话里的卡片与评审结论，英文里除用户内容外没有汉字。
 // 每一步在 1280×800 / 1280×640 / 420 宽截图，检查不横向溢出、对话框在视口里、按钮看得见。
 // 用法：npm run build && node --import tsx scripts/ontology-action-review-walkthrough.mjs（环境变量：CHROME_PATH、REVIEW_WALK_OUT）
@@ -204,7 +204,7 @@ try {
   await login(page, EMAIL, PASSWORD);
   let sessionId = "";
   let reviewId = "";
-  await step("01 准备：发布核心、邀请王主管、Agent 绑定动作", async () => {
+  await step("01 准备：发布公共本体、邀请王主管、Agent 绑定动作", async () => {
     await page.goto(base + "/#/ontology");
     await page.waitForTimeout(600);
     const cur = await api(page, "GET", "/ontology/core");
@@ -214,7 +214,7 @@ try {
     if (p.status >= 300) throw new Error("发布失败 " + JSON.stringify(p.body));
     const coreId = (await api(page, "GET", "/ontology/core")).body.id;
     const o = await api(page, "POST", "/ontology/objects/initiative", { value: { code: "d11", name: "双 11", budget: 5000 } });
-    if (o.status >= 300) throw new Error("建实例失败 " + JSON.stringify(o.body));
+    if (o.status >= 300) throw new Error("建对象失败 " + JSON.stringify(o.body));
     OID = o.body.object?._oid ?? o.body._oid;
     const inv = await api(page, "POST", "/members", { email: BOSS_EMAIL, role: "editor" });
     if (inv.status >= 300) throw new Error("邀请失败 " + JSON.stringify(inv.body));

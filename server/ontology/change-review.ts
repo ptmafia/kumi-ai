@@ -33,6 +33,7 @@ import {
 } from "../../shared/ontology/changes.ts";
 import { noteText } from "../../shared/ontology/build/profile.ts";
 import { emptyDef, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
+import { withCoreTitles } from "../../shared/ontology/core-titles.ts";
 import type { CardDetails } from "../../shared/cards/types.ts";
 import { canPublishOf, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage, isConsentOwner } from "./consents.ts";
@@ -72,13 +73,15 @@ async function loaded(ctx: Context, ref: string) {
   const a = await getOntology(ctx, ref, { need: "view" });
   const d = ontologyData(a);
   const cov = await consentCoverage(ctx.workspaceId);
-  return { a, d, draft: d.draft ?? emptyDef(), piiConsented: (t: string, p: string) => cov.covers(a.id, t, p) };
+  // 场景：引用的公共类型只在公共本体里有标题（走查 11 G6：「引用的公共类型 · store」）
+  const core = d.layer === "scenario" ? await getOntology(ctx, "core", { need: "view" }).then((c) => ontologyData(c).published, () => null) : null;
+  return { a, d, draft: d.draft ?? emptyDef(), core, piiConsented: (t: string, p: string) => cov.covers(a.id, t, p) };
 }
 
 /** 草稿里要人处理的变更 → 卡片数据（发起评审用：必须评审、还没通过的） */
 export async function pendingChangesData(ctx: Context, ref: string, o: { summary?: string; only?: (i: ChangeItem) => boolean } = {}): Promise<OntologyChangesData> {
-  const { a, d, draft, piiConsented } = await loaded(ctx, ref);
-  const items = draftChangeItems({ published: d.published, draft, layer: d.layer, piiConsented }).filter(o.only ?? (() => true));
+  const { a, d, draft, core, piiConsented } = await loaded(ctx, ref);
+  const items = withCoreTitles(draftChangeItems({ published: d.published, draft, layer: d.layer, piiConsented }), core).filter(o.only ?? (() => true));
   return { ontologyId: a.id, ontologyName: a.name, layer: d.layer, target: d.layer === "core" ? "core" : d.slug, ...(o.summary ? { summary: o.summary } : {}), groups: groupItems(items), counts: changeCounts(items) };
 }
 
@@ -95,17 +98,17 @@ export type ChangeListView = {
   counts: ReturnType<typeof changeCounts>;
   /** 检查变化里不带变更的待处理发现（来源报错、字段消失……；句子已按请求语言翻好） */
   findings: { id: string; text: string; next?: unknown }[];
-  /** 和总览核心卡「待处理 N 项」同一个数 */
+  /** 和总览公共本体卡「待处理 N 项」同一个数 */
   pending: number;
   /** 本页发起的、进行中的评审单 */
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
-  /** 改前改后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
+  /** 变更前后（P1 E2）：口径 / 动作分组的评审卡下多一行；没有要比较的变更时 null */
   compare: CompareView | null;
 };
 
 export async function changeList(ctx: Context, ref: string, locale: Locale): Promise<ChangeListView> {
-  const { a, d, draft, piiConsented } = await loaded(ctx, ref);
+  const { a, d, draft, core, piiConsented } = await loaded(ctx, ref);
   const all = diffDefs(d.published, draft);
   const p = pendingOverview({ published: d.published, draft, layer: d.layer, piiConsented });
   const row = await repo(AssetReviews).findOne({ where: { workspaceId: ctx.workspaceId, sessionId: "", stepId: pageReviewStepId(a.id), status: "open" } });
@@ -120,7 +123,7 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
     name: a.name,
     layer: d.layer,
     total: all.length,
-    groups: groupItems(p.items),
+    groups: groupItems(withCoreTitles(p.items, core)),
     counts: changeCounts(p.items),
     findings: p.drift.map((x) => ({ id: x.id, text: noteText(x.text, locale), ...(x.next ? { next: x.next } : {}) })),
     pending: p.count,
@@ -130,7 +133,7 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
   };
 }
 
-/** 改前改后的一行（读不出来时不显示，不影响清单） */
+/** 变更前后的一行（读不出来时不显示，不影响清单） */
 async function compareOf(ctx: Context, id: string, locale: Locale): Promise<CompareView | null> {
   try {
     const { compareStatus } = await import("./compare.ts");

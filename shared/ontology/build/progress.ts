@@ -1,7 +1,7 @@
 /**
  * 构建进度（计划 M2-4 §0.1「update_build_progress」；设计 §3.4 的第 0–10 步）：存在草稿的 build 字段里（不进定义哈希），
  * 构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」（工具结果带结构化进度，页头按界面语言渲染），检查卡写「还有 N 项按推荐暂定」。
- * 以及「人能看懂」的硬规则（计划 §F.1）：构建出来的类型、属性、关系、指标、约束都要有业务说明——undescribed 列出还缺的。
+ * 以及「人能看懂」的硬规则（计划 §F.1）：构建出来的类型、属性、关系、指标、验证规则都要有业务说明——undescribed 列出还缺的。
  * 前后端共用、纯函数。
  */
 import { msg, translate, type Locale } from "../../i18n/index.ts";
@@ -9,7 +9,7 @@ import { isMetricReuse, type MetricDef, type OntologyDef } from "../types.ts";
 
 /** 第 0–10 步的名字（源文案）；第 0 步只在新建场景时有 */
 export const BUILD_STEPS: readonly string[] = [
-  msg("build-step::复用核心"),
+  msg("build-step::复用公共本体"),
   msg("build-step::定范围"),
   msg("build-step::盘点"),
   msg("build-step::取样"),
@@ -25,10 +25,10 @@ export const LAST_BUILD_STEP = BUILD_STEPS.length - 1;
 
 /**
  * 从零搭建（没有模板）这条路自己的步骤（真实模型走查 8：长出类型那步显示成「第 3 步 · 取样」）。
- * 第 0 步同样是「复用核心」；第 1–7 步对应开场白里说的 7 步。
+ * 第 0 步同样是「复用公共本体」；第 1–7 步对应开场白里说的 7 步。
  */
 export const SCRATCH_STEPS: readonly string[] = [
-  msg("build-step::复用核心"),
+  msg("build-step::复用公共本体"),
   msg("build-step::定范围"),
   msg("build-step::数据从哪来"),
   msg("build-step::长出类型"),
@@ -187,7 +187,7 @@ export function pendingLine(s: BuildState, locale: Locale = "zh"): string | null
 export type UndescribedKind = "type" | "property" | "link" | "metric" | "constraint";
 export type Undescribed = { kind: UndescribedKind; name: string; title: string };
 
-/** 草稿里还没有业务说明的类型、属性、关系、指标、约束（已退役的不算；主键以外的技术属性同样要写——业务人员会在抽屉里看到它） */
+/** 草稿里还没有业务说明的类型、属性、关系、指标、验证规则（已退役的不算；主键以外的技术属性同样要写——业务人员会在抽屉里看到它） */
 export function undescribed(def: Pick<OntologyDef, "types" | "links" | "metrics" | "constraints"> & Partial<Pick<OntologyDef, "extends">>): Undescribed[] {
   const blank = (s: string | undefined) => !s?.trim();
   const out: Undescribed[] = [];

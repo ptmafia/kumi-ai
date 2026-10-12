@@ -1,7 +1,7 @@
-// 关系遍历（设计 §1.8「关系遍历」；计划 M1-6）：live 一跳、stored（P0 只有人工维护的类型）SQL。
+// 关系遍历（设计 §1.8「关系遍历」；计划 M1-6）：live 一跳、stored（P0 只有团队维护的类型）SQL。
 // - 外键关系（foreign_key）出方向：目标主键 = foreignKey.to，值取自本条记录的 foreignKey.from → 直接算出目标 _oid，不用取目标对象；
 //   需要目标的属性时再按键批量取（live：主键下推 + 内存按 _oid 匹配；每步 ≤ 50 个）。
-// - 人工关系（manual）：先查 onto_links（两个方向都行，端点可以是 live 对象的确定性 _oid），再按 id 取对端。
+// - 手动关联（manual）：先查 onto_links（两个方向都行，端点可以是 live 对象的确定性 _oid），再按 id 取对端。
 // - 外键的反方向（从活动找每日花费）live 不支持：要按目标键反查来源，P0 不做。
 import { ApiError, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
@@ -41,7 +41,7 @@ export function foreignKeyValues(l: RuntimeLink, row: Record<string, unknown>): 
 export type FetchedObjects = { objects: Map<string, Record<string, unknown>>; truncated: boolean; mode: "live" | "stored"; fetchedAt?: number; errors?: LiveSourceError[]; platforms?: string[] };
 
 /**
- * 按 _oid 取一批对象。stored（人工维护）：SQL；live：有主键值（keys）时按主键下推，没有就取一页在内存里按 _oid 匹配。
+ * 按 _oid 取一批对象。stored（团队维护）：SQL；live：有主键值（keys）时按主键下推，没有就取一页在内存里按 _oid 匹配。
  * 取不到的 id 不出现在结果里。
  */
 export async function objectsByIds(
@@ -119,4 +119,54 @@ export async function traverse(
   const peers = new Map<string, Record<string, unknown>[]>();
   for (const [from, list] of ids) peers.set(from, list.map((id) => got.objects.get(id)).filter((x): x is Record<string, unknown> => !!x));
   return { peers, peerType, truncated: got.truncated, mode: got.mode, ...(got.errors?.length ? { errors: got.errors } : {}) };
+}
+
+/** 一跳关系两头都是团队维护类型时，最多扫这么多条（与指标的已存扫描同一上限） */
+const PEER_SCAN_MAX = 50_000;
+
+/**
+ * 一跳关系的「对端对象」（只算真的存在的：外键指向的对象不在对端类型里 = 没关联上）。度量的筛选（exists(link.r)）、分群的一跳聚合共用。
+ * - 外键出方向：按键算出对端 _oid，再取对象确认存在；
+ * - 外键反方向：对端（外键所在的类型）要是团队维护的，扫它的已存对象按键分组（最多 50,000 条）；来源类型不支持，报错；
+ * - 手动关联：查 onto_links，再取对象（软删的不算）。
+ */
+export async function peerRecords(
+  ctx: Context,
+  rt: OntologyRuntime,
+  l: RuntimeLink,
+  rows: Record<string, unknown>[],
+  dir: "out" | "in",
+  o: { signal?: AbortSignal } = {},
+): Promise<{ peers: Map<string, Record<string, unknown>[]>; truncated: boolean }> {
+  const peers = new Map<string, Record<string, unknown>[]>();
+  if (!rows.length) return { peers, truncated: false };
+  if (l.basis === "foreign_key" && dir === "in") {
+    const from = rt.types.get(l.fromType);
+    if (!from || from.origin !== "native")
+      throw new ApiError(400, msg("实时查询不能沿外键「{name}」反向查（从{title}找回来）"), { params: { name: l.title || l.name, title: l.inverseTitle || l.name }, code: "fk_reverse" });
+    const want = new Set(rows.map((r) => String(r._oid)));
+    const { scanRaw } = await import("../engine/tables/query.ts");
+    const { storedTarget } = await import("./objects.ts");
+    let n = 0;
+    let truncated = false;
+    for await (const r of scanRaw(storedTarget(ctx, rt, from.name), {}, PEER_SCAN_MAX + 1)) {
+      if (++n > PEER_SCAN_MAX) {
+        truncated = true;
+        break;
+      }
+      const target = foreignKeyTarget(ctx.workspaceId, rt, l, r as Record<string, unknown>);
+      if (!target || !want.has(target)) continue;
+      const list = peers.get(target) ?? [];
+      list.push(r as Record<string, unknown>);
+      peers.set(target, list);
+    }
+    return { peers, truncated };
+  }
+  const ids = await followIds(ctx, rt, l, rows, dir);
+  const peerType = dir === "out" ? l.toType : l.fromType;
+  const all = [...new Set([...ids.values()].flat())];
+  const keys = l.basis === "foreign_key" ? rows.map((r) => foreignKeyValues(l, r)) : undefined;
+  const got = await objectsByIds(ctx, rt, peerType, all, { keys, signal: o.signal, limit: rt.types.get(peerType)?.origin === "native" ? all.length : LIVE_STEP_MAX });
+  for (const [from, list] of ids) peers.set(from, list.map((id) => got.objects.get(id)).filter((x): x is Record<string, unknown> => !!x));
+  return { peers, truncated: got.truncated };
 }

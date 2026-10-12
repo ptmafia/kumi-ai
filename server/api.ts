@@ -6,7 +6,7 @@ import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUpload
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
 import { hiddenAgentIdsOf } from "../shared/builder-agents.ts";
-import { assistantSettingsOf, isKumiApprovalMode, isKumiConfig } from "../shared/assistant.ts";
+import { assistantSettingsOf, isKumiApprovalMode, isKumiConfig, parseSessionBuild } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -301,6 +301,8 @@ function streamRunEvents(
 function wireSession<T extends Partial<SessionRow>>(s: T) {
   return {
     ...s,
+    // 搭建模式标记（server/engine/build-modes.ts）：列里是 JSON 文本，对外是对象（没有 = null）
+    ...(s.build !== undefined ? { build: parseSessionBuild(s.build) } : {}),
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
     ...(s.needsResume !== undefined ? { needsResume: s.needsResume ? 1 : 0 } : {}),
   };
@@ -1391,6 +1393,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             approvalMode: z.enum(APPROVAL_MODES).nullable().optional(),
             // 首页上传的附件（POST /uploads 返回的 id）：认领进新会话，仍是待发送，随第一条消息（POST runs 的 attachments）发出
             attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(32).optional(), // 一条最多 8 个由 peekHomeUploads 校验（提示写明上限）
+            // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
+            build: z
+              .object({
+                kind: z.enum(["ontology", "app", "integration"]),
+                target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
+              })
+              .optional(),
           }),
           await json(req, 5000),
         );
@@ -1403,8 +1412,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (isKumiConfig(agent.data)) {
           if (b.approvalMode && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
         } else if (b.approvalMode) await requireAgentEditable(ctx, agentId);
+        if (b.build && !isKumiConfig(agent.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
         // 先校验附件（是自己的、没过期、没超限），不通过就不建会话
         if (b.attachments?.length) await peekHomeUploads(ctx, b.attachments);
+        // 搭建要编辑者以上（做应用还要执行环境与应用发布）：先查，不通过就不建会话
+        const buildModes = b.build ? await import("./engine/build-modes.ts") : null;
+        if (b.build && (ctx.role === "viewer" || ctx.role === "member")) fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
         const created = await createSession(ctx, agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation", approvalMode: b.approvalMode ?? null });
         if (b.attachments?.length)
           await claimHomeUploads(ctx, created.id, b.attachments).catch(async (e) => {
@@ -1413,6 +1426,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             throw e;
           });
         if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId });
+        if (b.build && buildModes) {
+          try {
+            const build = await buildModes.startBuild(ctx, created.id, b.build.kind, b.build.target ?? null);
+            return send(res, { ...((await wireSessionWithMode(ctx, created, agent.data as AgentConfig)) as object), build }, 201);
+          } catch (e) {
+            // 进不了搭建模式（例如还不能做应用）：不留空会话
+            await purgeAsset(ctx, created.id).catch(() => {});
+            throw e;
+          }
+        }
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
@@ -1426,6 +1449,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true });
       }
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      // 结束搭建（页头「结束搭建」，server/engine/build-modes.ts）：标记留着（会话列表照旧「搭建 · X」），下一条消息起回到日常问答
+      if (method === "POST" && parts[2] === "build" && parts[3] === "end" && parts.length === 4) {
+        const { endBuild } = await import("./engine/build-modes.ts");
+        const { syncRunBuild } = await import("./engine/build-modes.ts");
+        const build = await endBuild(ctx, s.id, "ended", s.activeRun ?? undefined);
+        // 正在跑的运行：搭建提示与工具下一次请求就撤掉
+        if (s.activeRun) await syncRunBuild(s.activeRun, build);
+        return send(res, { build });
+      }
       // 来源会话里各张卡片的评审状态（卡片下方「评审中 · n/total」）
       if (method === "GET" && parts[2] === "reviews" && parts.length === 3) return send(res, { reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id) });
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）

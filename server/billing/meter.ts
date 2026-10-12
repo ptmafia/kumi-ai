@@ -15,6 +15,7 @@ import { SANDBOX_COST_MICROS_PER_MINUTE, SANDBOX_MILLI_PER_MINUTE, type UsageSou
 import { MANAGED_MODELS, type ManagedModel } from "../../shared/billing/models.ts";
 import { creditsMilliFromCost } from "../../shared/billing/credits.ts";
 import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
+import { parseSessionBuild } from "../../shared/assistant.ts";
 import type { AgentConfig, Resource } from "../../shared/types.ts";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
 import { EvalResults, EvalRuns, ModelPrices, Sessions, UsageEvents, Workspaces } from "../db/entities.ts";
@@ -221,9 +222,10 @@ export async function meterSandboxMinutes(m: { workspaceId: string; userId: stri
  * automation（本体 P1 自动规则请 Agent 分析，计费 B12）→ rule（会话以规则创建者身份运行，记在创建者名下）。
  * 变更前后对比跑的评估会话由 runMeterFor 按评估任务改成 compare。
  */
-export function sourceOfRun(kind: string | null | undefined, agentId: string, builderIds: string[]): UsageSource {
+export function sourceOfRun(kind: string | null | undefined, agentId: string, builderIds: string[], build?: string | null): UsageSource {
   if (kind === "automation") return "rule";
-  if (builderIds.includes(agentId)) return "builder";
+  // 搭建模式（单一主助手设计 §3.3）：会话在搭建里时这次运行记 builder
+  if (builderIds.includes(agentId) || parseSessionBuild(build ?? null)?.active) return "builder";
   if (kind === "app") return "app";
   if (kind === "api") return "api";
   if (kind === "eval") return "eval";
@@ -245,9 +247,9 @@ export async function runMeterFor(ctx: Context, agent: Resource<AgentConfig>, se
   const model = String(cfg.model || provider.data.model || "");
   const managed = provider.data.protocol === "kumi";
   if (o.parent) return { ...o.parent, agentId: agent.id, providerId: provider.id, model, managed };
-  const session = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true, appRef: true, appUserId: true } });
+  const session = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true, appRef: true, appUserId: true, build: true } as never })) as { kind?: string; appRef?: string | null; appUserId?: string | null; build?: string | null } | null;
   const ws = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
-  let source = sourceOfRun(session?.kind, agent.id, builderAgentIdsOf(ws?.settings));
+  let source = sourceOfRun(session?.kind, agent.id, builderAgentIdsOf(ws?.settings), session?.build);
   let sourceRef = source === "app" ? (session?.appRef ?? null) : source === "api" ? (ctx.apiKeyId ?? null) : null;
   // 评估会话：记评估任务 id；变更前后对比发起的评估任务（config.meterSource = compare）记成 compare（计费 B12）
   if (session?.kind === "eval") {

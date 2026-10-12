@@ -21,7 +21,7 @@
 //                       按 key 把所有扩展的 section 合成一张表（agent.js），后装的同名 section 覆盖先装的，kumi-prompt 的
 //                       about-you（没给 aboutYou 时恒为空）装在后面，会把这一节整个吞掉
 //   no-one-to-answer    没有人能回答问题（API Key、应用 / 外部发起；Solo 时不加）
-//   build-mode          搭建模式（预留：现在没有搭建模式数据，恒为 undefined；接上后由 buildModeSection 给出文字）
+//   build-mode          搭建模式（server/engine/build-modes.ts buildModeSectionText；只给 Kumi，只在切换模式时变）
 // 本体基准问题评估（tc.ontologyEval）只出 agent-instructions（评估规则）与 ontology 两节。
 //
 // 每个 section 自己兜底：没有当前运行（currentRun）或任何一步失败都返回 undefined，不抛。
@@ -42,6 +42,8 @@ import { NO_ONE_TO_ANSWER_PROMPT } from "../interactive.ts";
 import { localizeSkillDirectory } from "../skills-resources.ts";
 import { appendToLastMessage, LANGUAGE_REMINDERS, messagesLanguage, systemPreamble, type ReplyLanguage } from "../language-reminder.ts";
 import { resource, type Context } from "../../store.ts";
+import { isKumiConfig } from "../../../shared/assistant.ts";
+import { buildModeSectionText } from "../build-modes.ts";
 import type { AgentConfig, Resource } from "../../../shared/types.ts";
 
 /** 本体的基准问题评估（计划 M2-6）：只有 <ontology> 和这句规则，不带 Agent 自己的指令、技能、记忆 */
@@ -165,11 +167,13 @@ const PART_SECTIONS: [string, SystemPromptPartKey][] = [
 export const KUMI_SECTION_KEYS = [...PART_SECTIONS.map(([k]) => k), "personal-memory", "no-one-to-answer", "build-mode"] as const;
 
 /**
- * 搭建模式一节（预留接口）：将来搭建模式有了数据，在这里按 rec 返回那一节的文字；不在搭建模式时返回 undefined。
- * 现在没有搭建模式数据，恒为 undefined。
+ * 搭建模式一节（server/engine/build-modes.ts）：Kumi 自己回答时按会话的搭建标记（tc.build，start_build / end_build 运行中改写）给出；
+ * 进行中写这种搭建的做法，日常问答只有一行怎么进入。被 @ 的 Agent、子 Agent、普通 Agent 没有这一节。
  */
-export function buildModeSection(_rec: RunRecord): string | undefined {
-  return undefined;
+export function buildModeSection(rec: RunRecord): string | undefined {
+  const kumi = isKumiConfig(rec.tc.effectiveCfg) && !rec.parentRunId && rec.mention?.role !== "mentioned";
+  if (!kumi) return undefined;
+  return buildModeSectionText(rec.tc.build, { kumi });
 }
 
 const clean = (t: string | undefined | null): string | undefined => t?.trim() || undefined;

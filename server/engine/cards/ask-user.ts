@@ -13,6 +13,7 @@ import { liveRedactor } from "../../redact.ts";
 import { computeActionId } from "../approval";
 import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
+import { agentCfgOf } from "../agent-cfg.ts";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, fillMissingTypes, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
@@ -235,7 +236,8 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
       // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（default 就是推荐项、补「全部按推荐」……），
       // 不合规退回并写清改法。退回记录与「连续第二次附改好的 form」和通用的 ask_user 是同一套（noteRejection），
       // 构建助手按题目计数、附的是按选择题规则改好的表单（exampleDecisionForm，在 fixFormSchema 之上叠加选择题规则）
-      const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+      // 本体搭建：开了「本体构建」的 Agent，或 Kumi 在本体搭建模式里（有效配置的开关由 build-modes.ts withBuildFlags 打开）
+      const cfg = await agentCfgOf(tc);
       const builder = cfg.ontologyCreator === true;
       const step = builder ? buildStepOf(tc.sessionId) : undefined;
       // 这个对话在搭场景：不问时区、币种（场景跟公共本体；真实模型走查 11 一般 8）

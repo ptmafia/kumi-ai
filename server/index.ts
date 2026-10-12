@@ -168,6 +168,8 @@ await (await import("./billing/kumi-provider")).ensureKumiConnections().catch((e
 await (await import("./engine/kumi-migrate")).ensureKumiAgents().catch((e) => log.error("迁到单一主助手失败", { err: e }));
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./engine/retention")).startRetention();
+// 搭建模式空闲 24 小时自动退出（server/engine/build-modes.ts）
+(await import("./engine/build-modes")).startBuildIdleSweep();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 // 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领

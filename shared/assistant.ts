@@ -78,6 +78,7 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(num(b.total) !== undefined ? { total: num(b.total) } : {}),
     active: b.active === true,
     ...(num(b.startedAt) !== undefined ? { startedAt: num(b.startedAt) } : {}),
+    ...(b.outcome === "published" || b.outcome === "ended" || b.outcome === "idle" ? { outcome: b.outcome } : {}),
   };
 }
 

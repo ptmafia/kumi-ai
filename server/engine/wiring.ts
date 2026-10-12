@@ -20,6 +20,8 @@
 // 注释标注，测试见 tests/engine-wiring.test.ts。
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
+import { activeBuild, expireIdleBuild, readSessionBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
+import { parseSessionBuild } from "../../shared/assistant.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { fireRunFinished } from "./run-hooks";
 import { In, IsNull, LessThan } from "typeorm";
@@ -453,6 +455,14 @@ export async function runWithHarness(
     if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
     if ((session as { approvalMode?: string | null }).approvalMode === "solo") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
     resolved = { ...loadedAgent, data: await resolveKumiConfig(ctx, loadedAgent) };
+    // 搭建模式（server/engine/build-modes.ts）：空闲 24 小时的先退出；进行中的按模式打开有效配置里的搭建开关（首轮就有搭建工具）
+    let build = parseSessionBuild((session as { build?: string | null }).build ?? null);
+    const idle = expireIdleBuild(build, Number(session.updatedAt) || 0, Date.now());
+    if (idle) {
+      await writeSessionBuild(ctx.workspaceId, sessionId, idle);
+      build = idle;
+    }
+    resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind) };
   }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
   const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
@@ -795,6 +805,8 @@ async function driveKumiRun(
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
   };
+  // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
+  if (isKumi(agent) && !mentioned) tc.build = await readSessionBuild(ctx.workspaceId, sessionId).catch(() => null);
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();
   runAbortControllers.set(runId, runAbort);

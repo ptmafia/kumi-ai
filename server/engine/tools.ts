@@ -66,7 +66,9 @@ import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
-import { deferMcpTools, type McpToolMeta } from "./deferred-tools";
+import { deferMcpTools, deferredToolNames, type McpToolMeta } from "./deferred-tools";
+import { compileBuildModeTools } from "./build-modes.ts";
+import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   emit,
   searchMemories,
@@ -306,6 +308,13 @@ export type ToolContext = {
    * 只在 Kumi 的顶层运行上设；子 Agent、被 @ 的 Agent 的 ToolContext 没有。
    */
   effectiveCfg?: AgentConfig;
+  /**
+   * 这个会话的搭建模式标记（sessions.build，server/engine/build-modes.ts）：运行开始时读一次，start_build / end_build 改写。
+   * 只在 Kumi 的顶层运行上有意义（有效配置的搭建开关跟着它）。
+   */
+  build?: import("../../shared/types.ts").SessionBuild | null;
+  /** compileTools 上一次编译出的工具名（搭建模式切换时据此算出要撤掉 / 新加的工具，applyBuildTools） */
+  coreToolNames?: string[];
   /**
    * 主助手 Kumi 的本体目录模式（server/ontology/kumi-scope.ts）：看得到的场景多于一个时，系统提示词只放目录，
    * 本体读工具按 ontology 参数 / 在用的那一套算。普通 Agent、只有公共本体 + 至多一个场景时没有。
@@ -1793,6 +1802,20 @@ export async function compileTools(
     console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
   }
 
+  // 搭建模式（server/engine/build-modes.ts）：只给 Kumi 自己回答的顶层运行（不是评估）；进入 / 退出时重编译并换工具集（applyBuildTools）
+  if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval)
+    tools.push(
+      ...compileBuildModeTools(tc, {
+        check: check as never,
+        textResult: textResult as never,
+        apply: applyBuildTools,
+        skillBody: async (t, name) => {
+          const s = t.skills.find((x) => x.name === name);
+          return s ? { id: s.id, body: (await skillFile(t.ctx, s.id, "SKILL.md")).bytes.toString("utf8") } : null;
+        },
+      }),
+    );
+
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {
     tc.labels.set("call_agent", "调用子 Agent");
@@ -2784,6 +2807,7 @@ export async function compileAllTools(
   tc: ToolContext,
 ): Promise<KumiTool<ToolContext>[]> {
   const tools = await compileTools(tc);
+  tc.coreToolNames = tools.map((t) => t.name);
   const taken = new Set(tools.map((t) => t.name));
   // 每个 MCP 工具属于哪个服务：工具总数超过安全上限时按服务分组、改为按需加载（server/engine/deferred-tools.ts）
   const mcpMeta: McpToolMeta[] = [];
@@ -2931,6 +2955,25 @@ export async function compileAllTools(
   const out = deferMcpTools(tc, tools, mcpMeta, check);
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
   return withReusedResults(withJsonArgs(out));
+}
+
+/**
+ * 搭建模式切换后（start_build / end_build，server/engine/build-modes.ts）：按这次运行现在的有效配置（搭建开关已改）重编译
+ * compileTools 的工具，换进会话的 kumi-tools（同名替换：规则、导入等工具按开关编译出不同的行为），并改当前工具集——
+ * 上一次编译有、这次没有的撤掉，新出现的（按需加载的除外）加上，下一次请求生效（durable configure({ tools })，与 load_mcp_tools
+ * 同一机制）。新开关带来的内置技能（ontology-builder 等）一并加进这次运行可用的技能。没有 durable 把手（单测手搓的运行）时返回 false。
+ */
+export async function applyBuildTools(tc: ToolContext): Promise<boolean> {
+  const d = runOf(tc.runId)?.durable;
+  if (!d?.swapTools) return false;
+  for (const b of await builtinSkillsFor(tc.ctx, await agentCfgOf(tc))) if (!tc.skills.some((s) => s.id === b.id)) tc.skills.push(b);
+  const prev = new Set(tc.coreToolNames ?? []);
+  const tools = withReusedResults(withJsonArgs(await compileTools(tc)));
+  tc.coreToolNames = tools.map((t) => t.name);
+  const deferred = deferredToolNames(tc);
+  const next = new Set(tc.coreToolNames);
+  await d.swapTools(tools, { add: tc.coreToolNames.filter((n) => !prev.has(n) && !deferred.has(n)), remove: [...prev].filter((n) => !next.has(n)) });
+  return true;
 }
 
 /**

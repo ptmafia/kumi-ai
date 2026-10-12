@@ -695,6 +695,25 @@ export async function addRunTools(s: HostedSession, tc: ToolContext, tools: Kumi
   if (missing.length) await conversation.configure({ tools: [...agentNow.tools, ...missing] }, cc);
 }
 
+/**
+ * 搭建模式切换（server/engine/build-modes.ts）：重编译出的工具同名替换进 kumi-tools（没装过的追加），再改这个 conversation 当前的
+ * 工具集——撤掉 remove、加上 add，其余（含已经按需加载的）原样保留。下一次请求生效；运行结束照旧复位到首轮工具集
+ * （下一次运行按会话的搭建标记重新编译）。
+ */
+export async function swapRunTools(s: HostedSession, tc: ToolContext, tools: KumiTool[], diff: { add: string[]; remove: string[] }, conversation: Conversation): Promise<void> {
+  const cur = sessionTools.get(s.sessionId) ?? { tools: [], tc };
+  const by = new Map(tools.map((t) => [t.name, t] as const));
+  const merged = [...cur.tools.map((t) => by.get(t.name) ?? t), ...tools.filter((t) => !cur.tools.some((x) => x.name === t.name))];
+  installKumiTools(s, merged, cur.tc);
+  const installed = new Map((s.registry.snapshot().extension(KUMI_TOOLS)?.tools ?? []).map((t) => [t.name, t] as const));
+  const agentNow = await conversation.agent(cc);
+  const remove = new Set(diff.remove);
+  const keep = agentNow.tools.filter((t) => !remove.has(t.name)).map((t) => installed.get(t.name) ?? t);
+  const have = new Set(keep.map((t) => t.name));
+  const add = diff.add.filter((n) => !have.has(n)).map((n) => installed.get(n)).filter((t): t is ToolRegistration => !!t);
+  await conversation.configure({ tools: [...keep, ...add] }, cc);
+}
+
 /** R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）；子 Agent 的子 conversation 各有自己的 */
 export function setRunParams(params: GenerationParamsRegistry, providerSid: string, rec: RunRecord, meter: RunMeter | undefined, locale: RunRecord["locale"] | undefined): void {
   const cfg = rec.agent.data;
@@ -817,6 +836,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
         void s.root.commit((tx) => noteSourcesTx(tx, s.root.id, refs), cc).catch((e) => warn("记出处失败", e)),
       turnResults: [],
       addTools: (tools) => addRunTools(s, tc, tools as KumiTool[], s.root),
+      swapTools: (tools, diff) => swapRunTools(s, tc, tools as KumiTool[], diff, s.root),
     },
   };
   setRunParams(wm.params, providerSid, rec, o.meter, o.locale);

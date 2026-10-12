@@ -5,6 +5,8 @@
 // 未读（运行状态）：会话行带 unread（最近一次运行结束在我的已读点之后），bootstrap 与 /sessions/active 带未读会话数（server/engine/session-reads.ts）
 // 可见性 = 会话资产的权限（自己的 + 分享给我的 + 所在目录分享给我的；工作空间所有者也看不到别人的私有会话），
 // 与 server/assets/query.ts 是同一套规则的 SQL；当前页再用 visibleConversations 精确核对一遍（两道保险）。
+import { parseSessionBuild } from "../../shared/assistant.ts";
+import type { SessionBuild } from "../../shared/types.ts";
 import type { SelectQueryBuilder } from "typeorm";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -41,9 +43,11 @@ export type ListedSession = {
   lastPreview: string | null;
   /** 最近一次运行在我上次打开之后才结束（只在 true 时出现；从没打开过的会话不算） */
   unread?: true;
+  /** 搭建模式标记（server/engine/build-modes.ts）：会话列表显示「搭建 · X」；没搭建过的会话没有 */
+  build?: SessionBuild;
 };
 
-const COLUMNS = ["id", "agentId", "name", "archived", "activeRun", "createdAt", "updatedAt", "appRef", "kind", "lastPreview", "lastFinishedAt"] as const;
+const COLUMNS = ["id", "agentId", "name", "archived", "activeRun", "createdAt", "updatedAt", "appRef", "kind", "lastPreview", "lastFinishedAt", "build"] as const;
 const VISIBLE = ["view", "edit"];
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
@@ -133,6 +137,7 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
     kind: (SESSION_KINDS as readonly string[]).includes(r.kind) ? (r.kind as SessionKind) : "conversation",
     lastPreview: r.lastPreview ? String(hide(r.lastPreview)) : null,
     ...(isUnread(r) ? { unread: true as const } : {}),
+    ...((b) => (b ? { build: b } : {}))(parseSessionBuild(r.build ?? null)),
   }));
 }
 

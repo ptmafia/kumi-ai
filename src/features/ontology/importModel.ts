@@ -168,11 +168,22 @@ export function consentInScope(rec: { ontologyId: string; type: string }, scope:
   return !!scope.core && rec.ontologyId === scope.core.id && scope.core.types.includes(rec.type);
 }
 
-/** 同意记录的一句话：「达人」· 邮箱、真实姓名 · 来自「达人.csv」2 行 */
-export function consentLine(c: ConsentRecord, propTitle: (type: string, prop: string) => string): string {
+/**
+ * 同意记录的一句话：「达人」· 邮箱、真实姓名 · 来自「达人.csv」2 行。
+ * marked 给了时：属性现在没标成个人信息的，句末写明按原样保存（走查 12 S5：同意列表上方写「只显示打码后的值」，店长却是明文）
+ */
+export function consentLine(c: ConsentRecord, propTitle: (type: string, prop: string) => string, marked?: (type: string, prop: string) => boolean): string {
   const props = joinList(c.scope.properties.map((p) => propTitle(c.scope.type, p)));
-  if (c.scope.kind === "upload_import") return t("「{type}」· {props} · 来自「{file}」{rows} 行", { type: c.scope.typeTitle, props, file: c.scope.file ?? "", rows: c.scope.rows ?? 0 });
-  return t("「{type}」· {props}", { type: c.scope.typeTitle, props });
+  const line = c.scope.kind === "upload_import" ? t("「{type}」· {props} · 来自「{file}」{rows} 行", { type: c.scope.typeTitle, props, file: c.scope.file ?? "", rows: c.scope.rows ?? 0 }) : t("「{type}」· {props}", { type: c.scope.typeTitle, props });
+  const raw = marked ? c.scope.properties.filter((p) => !marked(c.scope.type, p)) : [];
+  if (!raw.length) return line;
+  if (raw.length === c.scope.properties.length) return t("{line} · 没标成个人信息，按原样保存，界面和 Agent 都能看到原值", { line });
+  return t("{line} · {props}没标成个人信息，按原样保存，界面和 Agent 都能看到原值", { line, props: joinList(raw.map((p) => propTitle(c.scope.type, p))) });
+}
+
+/** 「N 项等所有者同意」：等同意的导入 + 草稿里还没同意的个人信息（按类型算，界面每个类型一行「查看并同意」） */
+export function consentsWaiting(pending: number, uncovered: { path: string; params?: Record<string, unknown> }[]): number {
+  return pending + new Set(uncovered.map((i) => String(i.params?.type ?? i.path))).size;
 }
 
 /** 撤回确认框的说明 */

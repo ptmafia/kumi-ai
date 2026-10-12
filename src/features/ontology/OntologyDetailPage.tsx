@@ -19,6 +19,7 @@ import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt, openOntologyAssistant } from "./api";
+import { isPiiProperty } from "../../../shared/ontology/pii.ts";
 import { ImportDialog } from "./ImportDialog";
 import { ImportDataDialog } from "./ImportDataDialog";
 import { ConsentsSection } from "./ConsentsPanel";
@@ -213,7 +214,13 @@ export function OntologyDetailPage({
     ? (detail.data.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => ({ name: fullTypeName(detail.data.layer, detail.data.slug, x.name), title: x.title || x.name }))
     : [];
   const onImportData = importTypes.length ? (type: string) => setImporting({ type }) : undefined;
-  const propTitle = (type: string, prop: string) => [...detail.data.draft.types, ...(core?.types ?? [])].find((x) => x.name === type || fullTypeName(detail.data.layer, detail.data.slug, x.name) === type)?.properties.find((p) => p.name === prop)?.title || prop;
+  const propOf = (type: string, prop: string) => [...detail.data.draft.types, ...(core?.types ?? [])].find((x) => x.name === type || fullTypeName(detail.data.layer, detail.data.slug, x.name) === type)?.properties.find((p) => p.name === prop);
+  const propTitle = (type: string, prop: string) => propOf(type, prop)?.title || prop;
+  // 属性现在标没标成个人信息（找不到的当标了，不乱写「按原样保存」）
+  const propMarked = (type: string, prop: string) => {
+    const p = propOf(type, prop);
+    return !p || isPiiProperty(p);
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -356,7 +363,7 @@ export function OntologyDetailPage({
                     )}
                     {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
                     {detail.data.v > 0 && <RulesRow ontologyRef={ref} ontologyName={detail.name} focus={rules} onFocusDone={() => replaceRoute(routeOf("overview"))} />}
-                    <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
+                    <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} propMarked={propMarked} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
                   </>
                 }
               />

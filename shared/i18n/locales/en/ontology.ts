@@ -229,7 +229,14 @@ const dict: Record<string, string> = {
   "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识": "A scenario with the ID \"{slug}\" already exists (it may be in the trash). Use a different ID",
   "先删除全部场景，再删除公共本体": "Delete all scenarios before deleting the shared ontology",
   "要先把数据同步存储下来才能算，这项功能还没开放": "The data has to be synced and stored first, and that isn't available yet",
+  "引用的度量不存在": "A referenced measure doesn't exist",
   "找不到这个指标用的计算方式": "The calculation this metric uses can't be found",
+  "没标成个人信息的属性按原样保存，界面和 Agent 都能看到原值；要打码，先在类型里把它标成个人信息。": "Properties not marked as personal info are saved as is, and both the app and agents can see the original values. To mask them, mark the property as personal info in the type first.",
+  "（个人信息，打码显示）": "(personal info, masked)",
+  "（像个人信息，不导入，打码显示）": "(looks like personal info; not imported, masked)",
+  "{columns}看起来是个人信息，但「{type}」里对应的属性没标成个人信息：会按原样保存，界面和 Agent 都能看到原值。要打码，先在类型里把它标成个人信息再导入。": "{columns} look like personal info, but the matching properties in “{type}” aren't marked as personal info: they'll be saved as is, and both the app and agents can see the original values. To mask them, mark them as personal info in the type before importing.",
+  "{line} · 没标成个人信息，按原样保存，界面和 Agent 都能看到原值": "{line} · not marked as personal info, saved as is; the app and agents can see the original values",
+  "{line} · {props}没标成个人信息，按原样保存，界面和 Agent 都能看到原值": "{line} · {props} not marked as personal info, saved as is; the app and agents can see the original values",
   "「{name}」没写作用于哪个类型": "\"{name}\" doesn't say which type it applies to",
   "关系「{name}」没写从哪个类型连出（from）": "Relationship \"{name}\" doesn't say which type it starts from (from)",
   "关系「{name}」没写连到哪个类型（to）": "Relationship \"{name}\" doesn't say which type it connects to (to)",
@@ -2742,6 +2749,7 @@ const dict: Record<string, string> = {
   "去连接或检查集成后，在集成详情顶上点「回到本体」，就会回到这里接着起步。": "After connecting or checking an integration, click \"Back to ontology\" at the top of the integration details to return here and continue.",
   "用营销起步模板「{template}」搭建本体。我还没接入平台：先带我接上 {platforms}（有一个就能起步），接好后再按模板起步。": "Build the ontology with the marketing starter template \"{template}\". I haven't connected any platform yet: first help me connect {platforms} (one is enough to start), then start from the template.",
   "回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。": "When answering, refer to types, properties, dimensions and metrics by their titles (e.g. \"Publish date\", \"Influencer · Platform\"), not internal or field names (publish_date, influencer.platform); title, propertyTitle, timeTitle, dimensionTitles and groupByTitles in tool results are the titles.",
+  "分群、计算方式（度量）、动作也一样用标题（「高价值会员」），不写 high_value_member、points_earned 这类内部名称，也不要向用户解释内部名称怎么起的；说指标怎么算时用一句口径（「订单金额合计 ÷ 会员人数」），不要把「度量」当成一类东西讲。": "Segments, calculations (measures) and actions also go by their titles (\"High-value members\"): don't write internal names like high_value_member or points_earned, and don't explain to the user how internal names are formed. When saying how a metric is calculated, use one formula sentence (\"Order amount total ÷ Member count\"); don't talk about \"measures\" as a separate kind of thing.",
   // 已经同意过的个人信息列导入时不再问（走查 8）
   "「{columns}」已经同意过保存，这次不用再同意；界面和 Agent 只看到打码后的值。": "\"{columns}\" already have consent to be saved, so no consent is needed this time; the UI and Agents only see masked values.",
   // R9-2 旧定义规范化与发布检查文案

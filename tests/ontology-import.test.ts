@@ -337,6 +337,22 @@ test("个人信息：所有者导入要勾同意；同意记录写明列与行�
   assert.equal(JSON.parse((await repo(OntoObjects).findOneByOrFail({ id: mei._oid })).value).email, "mei@example.com");
 });
 
+test("走查 12 S5：像个人信息、属性没标的列（已经同意过按原样保存）——预览照实写「按原样保存、Agent 能看到原值」，样例不打码，并给出标成个人信息的改法", async () => {
+  const file = await csv("达人2.csv", "账号,昵称,联系电话\n00123,小美,138 0013 8000\n");
+  const p = await preview({ file, type: "influencer", mapping: { 账号: "handle", 昵称: "nickname", 联系电话: "note" } });
+  assert.equal(p.status, 200, p.text);
+  assert.equal(p.body.pii.needsConsent, false, "上一条已经同意过「备注」按原样保存");
+  assert.deepEqual(p.body.pii.unmarked.map((c: any) => [c.column, c.property, c.propertyTitle]), [["联系电话", "note", "备注"]]);
+  assert.equal(p.body.pii.markChanges[0].kind, "property");
+  assert.equal(p.body.pii.markChanges[0].value.pii, "contact", "按画像的判断标成联系方式");
+  assert.deepEqual(p.body.columns.find((x: any) => x.column === "联系电话").samples, ["138 0013 8000"], "没标个人信息的属性按原样保存：样例不打码");
+  assert.equal(p.body.preview[0].value.note, "138 0013 8000");
+  // 映射到标了个人信息的属性：样例照样打码
+  const q = await preview({ file, type: "influencer", mapping: { 账号: "handle", 昵称: "nickname", 联系电话: "wechat" } });
+  assert.notDeepEqual(q.body.columns.find((x: any) => x.column === "联系电话").samples, ["138 0013 8000"]);
+  assert.deepEqual(q.body.pii.unmarked, []);
+});
+
 test("个人信息属性的查询限制：只能按完整值筛选，不能模糊匹配、排序、分组、求最大最小（对象接口、导出、聚合同一条规则）", async () => {
   const q = (where: unknown, extra = "") => app.request(`/ontology/objects/influencer?where=${encodeURIComponent(JSON.stringify(where))}${extra}`);
   const eq = await q({ email: "mei@example.com" });

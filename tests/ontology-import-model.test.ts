@@ -112,3 +112,13 @@ test("同意书：只有「看起来像个人信息、但属性没标」的列�
   assert.ok(!text.some((x) => /打码后的值/.test(x.key)), "没有标成个人信息的列：不能再说 Agent 只看打码值");
   assert.ok(text.some((x) => /^谁能看/.test(x.key)), "仍写谁能看");
 });
+
+test("走查 12：同意书里列名和属性名一样时不画箭头（「姓名」→「姓名」）；不一样照写", () => {
+  const cols = [
+    { column: "姓名", property: "name", propertyTitle: "姓名", level: "personal" as const },
+    { column: "手机", property: "phone", propertyTitle: "联系电话", level: "contact" as const },
+  ];
+  const text = consentText({ kind: "upload_import", ontologyId: "o", type: "member", typeTitle: "会员", properties: ["name", "phone"], file: "会员.csv", rows: 20 }, cols, "场景");
+  const line = text.find((x) => x.key === "含个人信息的列：{list}")!;
+  assert.equal(line.params?.list, "「姓名」、「手机」→「联系电话」");
+});

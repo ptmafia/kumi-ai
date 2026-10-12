@@ -108,6 +108,13 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
   return row?.kind === "eval";
 }
 
+/** 个人信息列里哪些打码、哪些按原样保存（给模型的说明，只写实际情况） */
+function maskedNote(cols: { column: string; level: string }[]): string {
+  const masked = cols.filter((c) => c.level !== "looks").map((c) => `「${c.column}」`);
+  const raw = cols.filter((c) => c.level === "looks").map((c) => `「${c.column}」`);
+  return [masked.length ? `${masked.join("")}标成了个人信息，Agent 只能看到打码后的值。` : "", raw.length ? `${raw.join("")}对应的属性没标成个人信息，按原样保存，Agent 能看到原值。` : ""].join("");
+}
+
 /** 预览给模型看的精简版：映射、问题、前 10 行、计数、错误前 10 条、个人信息 */
 function previewForModel(p: ImportPreview, args: { file: string; type: string; sheet?: string }) {
   const props = new Map(p.type.properties.map((x) => [x.name, x]));
@@ -136,16 +143,31 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
     personalInfo: p.pii.needsConsent
       ? {
           columns: p.pii.columns.map((c) => ({ column: c.column, property: c.propertyTitle, level: c.level })),
-          note: p.pii.owner
-            ? "这次导入含个人信息：import_objects 的确认卡上有同意书，用户（工作空间所有者）确认即同意保存。Agent 只能看到打码后的值。"
-            : zh("这次导入含个人信息：用户不是工作空间所有者，确认后会通知所有者（{owner}）同意，同意后自动导入。", { owner: p.pii.ownerName || "所有者" }),
+          note:
+            (p.pii.owner
+              ? "这次导入含个人信息：import_objects 的确认卡上有同意书，用户（工作空间所有者）确认即同意保存。"
+              : zh("这次导入含个人信息：用户不是工作空间所有者，确认后会通知所有者（{owner}）同意，同意后自动导入。", { owner: p.pii.ownerName || "所有者" })) + maskedNote(p.pii.columns),
         }
       : p.pii.covered.length
         ? {
             columns: p.pii.covered.map((c) => ({ column: c.column, property: c.propertyTitle, level: c.level })),
-            note: "这些个人信息列所有者已经同意过保存（类型级同意或以前的导入），这次不用再同意，也不要再请用户同意。Agent 只能看到打码后的值。",
+            // 走查 12 S5：这里原来一律写「Agent 只能看到打码后的值」「不要再请用户同意」，盖过了 personalUnmarked 的「先问」——属性没标的列其实按原样保存
+            note: "这些个人信息列所有者已经同意过保存（类型级同意或以前的导入），这次不用再走同意。" + maskedNote(p.pii.covered),
           }
         : null,
+    // 像个人信息、属性没标的列：按原样保存，界面和 Agent 都能看到原值。导入前用选择题问用户要不要先标（走查 12 S5）
+    ...(p.pii.unmarked.length
+      ? {
+          personalUnmarked: {
+            columns: p.pii.unmarked.map((c) => `「${c.column}」→「${c.propertyTitle}」`),
+            markChanges: p.pii.markChanges,
+            note: zh(
+              "{cols} 看起来是个人信息，但「{type}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值（导入确认卡上也会这样写）。调 import_objects 之前先用 ask_user 出一道选择题问用户：「先标成个人信息再导入（界面和 Agent 只看到打码后的值）」还是「按原样导入」。选标：把 personalUnmarked.markChanges 交给 save_ontology（公共类型会拆进公共本体的待处理，通过并发布后再导入）；选按原样：照实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
+              { cols: p.pii.unmarked.map((c) => `「${c.column}」`).join(""), type: p.type.title },
+            ),
+          },
+        }
+      : {}),
     importArgs: { file: args.file, type: p.type.name, mapping: p.mapping, ...(args.sheet ? { sheet: args.sheet } : {}) },
     next:
       p.problems.some((x) => x.blocking)
@@ -187,6 +209,8 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
         errors: p.errors.slice(0, 5),
         problems: p.problems,
         pii: p.pii.needsConsent ? { columns: p.pii.columns, text: p.pii.text, owner, ownerName: p.pii.ownerName } : null,
+        // 像个人信息、属性没标的列：卡上写明按原样保存（走查 12 S5）
+        unmarked: p.pii.unmarked.map((c) => ({ column: c.column, property: c.property, propertyTitle: c.propertyTitle })),
       },
     },
     impact: [],

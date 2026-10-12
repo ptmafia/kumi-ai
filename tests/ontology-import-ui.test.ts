@@ -4,7 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blockingIssues, canSubmit, needsCheck, consentLine, countsLine, pendingLine, propertyOptions, revokeText, submitLabel, waitingNote, type ImportPreview, type ImportRun } from "../src/features/ontology/importModel.ts";
+import { blockingIssues, canSubmit, needsCheck, consentLine, consentsWaiting, countsLine, pendingLine, propertyOptions, revokeText, submitLabel, waitingNote, type ImportPreview, type ImportRun } from "../src/features/ontology/importModel.ts";
 import { choicesAt } from "../src/features/cards/PreviewPanel.tsx";
 import { notificationText, notificationTarget } from "../src/app/notifications.ts";
 import { typeDataStatus } from "../src/features/ontology/dataStatus.ts";
@@ -148,4 +148,15 @@ test("「个人信息与同意」只列当前本体的条目：本体自己的�
   assert.equal(consentInScope({ ontologyId: "core_1", type: "influencer" }, scope), false, "公共本体里场景没引用的类型");
   assert.equal(consentInScope({ ontologyId: "scene_a", type: "member_points.member" }, scope), false, "别的场景");
   assert.equal(consentInScope({ ontologyId: "core_1", type: "influencer" }, { ontologyId: "core_1" }), true, "公共本体页看公共本体自己的");
+});
+
+test("走查 12 S5：同意记录里属性没标成个人信息的，写明按原样保存；「N 项等所有者同意」和列出来的条数一致", () => {
+  const c = { id: "oc", version: 1, scope: { kind: "upload_import" as const, ontologyId: "o", type: "store", typeTitle: "门店", properties: ["manager"], file: "门店.csv", rows: 8 }, text: [], signedBy: "u", signedAt: 0, revokedAt: null };
+  const title = (_t: string, p: string) => (p === "manager" ? "店长" : p);
+  assert.equal(consentLine(c, title, () => false), "「门店」· 店长 · 来自「门店.csv」8 行 · 没标成个人信息，按原样保存，界面和 Agent 都能看到原值");
+  assert.equal(consentLine(c, title, () => true), "「门店」· 店长 · 来自「门店.csv」8 行");
+  // 同一个类型两个属性没同意：界面按类型列一行「查看并同意」，计数也按类型
+  const issue = (type: string, name: string) => ({ code: "native_pii", severity: "error" as const, path: `types.${type}.properties.${name}`, message: "", params: { type, name } });
+  assert.equal(consentsWaiting(0, [issue("member", "name"), issue("member", "phone")]), 1);
+  assert.equal(consentsWaiting(2, [issue("member", "name"), issue("order", "phone")]), 4);
 });

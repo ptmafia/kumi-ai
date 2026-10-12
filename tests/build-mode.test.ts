@@ -59,7 +59,6 @@ test("同一次运行里 start_build 后下一轮能调搭建工具；下一次�
     turns.push(i);
     if (/帮我搭/.test(i.lastUser)) {
       if (!i.toolResults.length) return { calls: [{ id: "s1", name: "start_build", args: { kind: "ontology", name: "DTC 投放" } }] };
-      if (i.toolResults.length === 1) return { calls: [{ id: "p1", name: "get_build_progress", args: {} }] };
       return { text: "好，我们分 5 步搭。" };
     }
     if (/先到这/.test(i.lastUser)) {

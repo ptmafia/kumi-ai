@@ -78,6 +78,8 @@ export type DurableRunHandle = {
   params: import("./durable/generation-params.ts").GenerationParamsRegistry;
   /** 记出处：提交进会话文档 kumi.sources（宿主 watch 到变化发 sources_used） */
   noteSources: (refs: import("../../shared/sources.ts").SourceRef[]) => void;
+  /** 运行中补装并激活工具（本体动作「打开后这次运行马上能用」）：kumi-tools 同名替换成带上它们的版本，再 configure 进当前工具集 */
+  addTools: (tools: unknown[]) => Promise<void>;
   /** 本轮已结束的工具（afterTool 记下、afterTools 交给运行保护判本轮） */
   turnResults: { toolCallId: string; toolName: string; isError: boolean; content: unknown }[];
 };

@@ -64,8 +64,9 @@ import { withToolHistoryGuard } from "../generation.ts";
 import { createAssetHintsBeforeRun } from "../workspace-assets.ts";
 import { createChatHistoryBeforeRun } from "../../memory/inject.ts";
 import { createOntologyIntentHint } from "../../ontology/kumi-scope.ts";
-import { createSourcesBeforeRun } from "../sources.ts";
+import { turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
+import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
 import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission } from "./host.ts";
 import {
   KUMI_TOOLS,
@@ -225,6 +226,25 @@ function stepFirstExtension(): Extension {
   });
 }
 
+/**
+ * 界面状态快照（一次性隐藏提示）在记录里排在用户输入前面（write 提交只能放在输入之前），旧运行时它紧跟在用户消息后面：
+ * 每次请求把它挪回用户消息后面（只改这次请求，挪法每次相同，前缀稳定、不打掉缓存）。
+ */
+function uiContextAfterInput<M extends { role: string; content?: unknown }>(messages: readonly M[]): readonly M[] {
+  const text = (m: M) => (typeof m.content === "string" ? m.content : Array.isArray(m.content) ? (m.content as { type?: string; text?: string }[]).map((b) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "");
+  let out: M[] | null = null;
+  const start = UI_CONTEXT_BLOCK_START.trim();
+  for (let i = 0; i + 1 < messages.length; i++) {
+    const list: readonly M[] = out ?? messages;
+    if (list[i].role === "user" && list[i + 1].role === "user" && text(list[i]).trim().startsWith(start)) {
+      out = [...list];
+      [out[i], out[i + 1]] = [out[i + 1], out[i]];
+      i++;
+    }
+  }
+  return out ?? messages;
+}
+
 /** kumi-run：actions 终态、轮数与运行保护、提醒 / 收尾轮、提问提醒 */
 function runExtension(sessionId: string): Extension {
   const transform = createLoopGuardTransform();
@@ -257,7 +277,7 @@ function runExtension(sessionId: string): Extension {
         async beforeRequest(request) {
           const rec = currentRun(sessionId);
           if (!rec) return undefined;
-          let messages = request.messages;
+          let messages = uiContextAfterInput(request.messages);
           try {
             const r = await transform({ type: "transform_context", runId: rec.runId, lane: "main", messages } as never, cc as never);
             if ((r as { messages?: unknown } | undefined)?.messages) messages = (r as { messages: typeof messages }).messages;
@@ -536,7 +556,8 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
 
   // R1：这次编译出的工具整体替换 kumi-tools；R7：首轮可用的工具（按需加载的不在内），运行结束复位到它
-  const toolsExt = kumiToolsExtension(o.allTools, tc);
+  let installedTools = [...o.allTools];
+  const toolsExt = kumiToolsExtension(installedTools, tc);
   s.registry.install(toolsExt);
   const want = new Set(initialActiveTools(o.tools, tc));
   const initial: ToolRegistration[] = initialToolSelection(toolsExt, tc).filter((t) => want.has(t.name));
@@ -585,6 +606,21 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
       noteSources: (refs: SourceRef[]) =>
         void s.root.commit((tx) => noteSourcesTx(tx, s.root.id, refs), cc).catch((e) => warn("记出处失败", e)),
       turnResults: [],
+      addTools: async (tools) => {
+        const fresh = (tools as typeof installedTools).filter((t) => !installedTools.some((x) => x.name === t.name));
+        if (fresh.length) {
+          installedTools = [...installedTools, ...fresh];
+          s.registry.install(kumiToolsExtension(installedTools, tc));
+        }
+        // 激活：在当前工具集后面追加（下一次请求生效；运行结束复位时撤掉）
+        const ext = s.registry.snapshot().extension(KUMI_TOOLS);
+        const want = new Set((tools as { name: string }[]).map((t) => t.name));
+        const add = (ext?.tools ?? []).filter((t) => want.has(t.name));
+        const agentNow = await s.root.agent(cc);
+        const have = new Set(agentNow.tools.map((t) => t.name));
+        const missing = add.filter((t) => !have.has(t.name));
+        if (missing.length) await s.root.configure({ tools: [...agentNow.tools, ...missing] }, cc);
+      },
     },
   };
   wm.params.set(providerSid, {
@@ -642,10 +678,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     assetHints: hint(createAssetHintsBeforeRun() as never, runId),
     chatHistory: hint(createChatHistoryBeforeRun() as never, runId),
     ontologyHint: hint(createOntologyIntentHint() as never, runId),
-    sources: async (text) => {
-      await (createSourcesBeforeRun() as (e: never, c: never) => Promise<unknown>)({ type: "before_run", runId, prompt: [{ role: "user", content: [{ type: "text", text }] }] } as never, cc as never);
-      return [];
-    },
+    sources: async (text) => turnSources(rec, text),
     uiContext: hint(createUiContextBeforeRun() as never, runId),
   };
   let status: DurableRunResult["status"] = "failed";

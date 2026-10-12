@@ -13,6 +13,7 @@
 //     deferred-tools 的 activateDeferred、本体动作「打开后马上能用」不用改就能在 durable 下工作：
 //     setActiveTools = api.commit(configure(tx, conversationId, { tools }))，下一次请求生效，变化以位置 system 条目进记录，
 //     首条 system 在最前（1.1.0），前缀不变、提示缓存保住。
+import { AsyncLocalStorage } from "node:async_hooks";
 import { configure, defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
 
@@ -79,13 +80,22 @@ export function durableLane(api: Pick<ToolExecutionApi, "agent" | "commit" | "co
 
 /**
  * 给工具的 toolContext 换上这次调用的 lane：读写其余字段都落到原对象上（工具运行中往 tc 里登记的东西不丢），
- * 只有 lane 是这次调用自己的。toolContext 不是对象时原样返回。
+ * 只有 lane 是这次调用自己的。代理对象按 toolContext 缓存、身份稳定（工具里以 tc 为键的 WeakMap——提问退回计数等——
+ * 跨调用仍认得同一个运行）；lane 按当前调用（AsyncLocalStorage）取，并行的调用互不串。toolContext 不是对象时原样返回。
  */
-function withLane<T>(toolContext: T, lane: DurableLane): T {
+const currentLane = new AsyncLocalStorage<DurableLane>();
+const proxies = new WeakMap<object, object>();
+function withLane<T>(toolContext: T): T {
   if (!toolContext || typeof toolContext !== "object") return toolContext;
-  return new Proxy(toolContext as object, {
-    get: (target, prop) => (prop === "lane" ? lane : Reflect.get(target, prop, target)),
-  }) as T;
+  const target = toolContext as object;
+  let p = proxies.get(target);
+  if (!p) {
+    p = new Proxy(target, {
+      get: (t, prop) => (prop === "lane" ? (currentLane.getStore() ?? Reflect.get(t, prop, t)) : Reflect.get(t, prop, t)),
+    });
+    proxies.set(target, p);
+  }
+  return p as T;
 }
 
 export function toDurableTool<TToolContext>(
@@ -101,25 +111,28 @@ export function toDurableTool<TToolContext>(
     ...(tool.executionMode ? { executionMode: tool.executionMode } : {}),
     ...(tool.prepareArguments ? { prepareArguments: tool.prepareArguments as (args: unknown) => any } : {}),
     async execute(args, api, context) {
-      const operationId = `${api.conversationId}:${api.callId}`;
-      const result = await tool.execute(
+      // 运行号（Kumi 的 runId，跨恢复不变）：与旧 harness 的 drive.operationId 同值——审批动作号、HTTP 幂等键、
+      // 运行保护的复用都按它反查这次运行；工具上下文没有运行号（单测手搓）时退回 conversationId:callId
+      const runId = (toolContext as { runId?: unknown } | undefined)?.runId;
+      const operationId = typeof runId === "string" && runId ? runId : `${api.conversationId}:${api.callId}`;
+      const result = await currentLane.run(durableLane(api), () => tool.execute(
         api.callId,
         args,
         (partial) => {
           if (partial.details !== undefined) void api.details(partial.details as JsonValue, context).catch(() => undefined);
         },
-        withLane(toolContext, durableLane(api)),
+        withLane(toolContext),
         {
           invocationId: String(api.taskId),
           operationId,
-          turnId: operationId,
+          turnId: `${api.conversationId}:${api.callId}`,
           getMemo: (name) => api.memo<JsonValue>(name, context),
           async setMemo(name, value) {
             if (value !== undefined) await api.memo<JsonValue>(name, value, context);
           },
         },
         context,
-      );
+      ));
       return {
         content: result.content as any,
         ...(result.details !== undefined ? { details: result.details as JsonValue } : {}),

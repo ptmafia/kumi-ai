@@ -134,6 +134,12 @@ async function injectedMemories(rec: NonNullable<ReturnType<typeof runOf>>): Pro
 }
 
 /** before_run：记下这条消息 @ 的资产、注入的个人记忆（不加消息） */
+/** 一条消息开始时的出处：@ 的资产 + 注入的「关于你」（durable 轨道交给 submitKumiTurn 在清零后记下） */
+export async function turnSources(rec: NonNullable<ReturnType<typeof runOf>>, text: string): Promise<SourceRef[]> {
+  if (rec.parentRunId) return [];
+  return [...referencedAssets([{ role: "user", content: text } as AgentMessage]), ...(await injectedMemories(rec).catch(() => []))];
+}
+
 export function createSourcesBeforeRun(): HookHandler<"before_run"> {
   return async (event) => {
     try {

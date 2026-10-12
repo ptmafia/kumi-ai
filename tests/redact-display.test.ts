@@ -285,7 +285,8 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
   // 流式文本：每段 3 字符，任何一行、以及全部 text_delta 拼起来都不含密钥；
   // 拼起来与落定的 assistant 消息一致（除 [已隐藏] 外原文不变）
   const deltas = events.filter((e) => e.type === "text_delta");
-  assert.ok(deltas.length > 5, "应是多段流式输出");
+  // durable 轨道的部分输出按 progress 间隔（250ms）合批提交，快速的假流可能整段一次到达（迁移计划 B5 D-1）
+  assert.ok(process.env.KUMI_RUNTIME === "durable" ? deltas.length >= 1 : deltas.length > 5, "应是多段流式输出");
   const joined = deltas.map((e) => JSON.parse(e.data).delta).join("");
   assertNoSecret("text_delta 拼接", joined);
   const assistant = events

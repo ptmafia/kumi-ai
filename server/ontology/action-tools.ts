@@ -389,8 +389,13 @@ async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
         const rtNow = toolContext.ontology;
         if (rtNow) rtNow.actions.set(want, action!);
         const tool = rtNow ? await compileActionTool(toolContext, kit, rtNow, want, action!) : null;
-        const entry = peekHarness(toolContext.ctx.workspaceId, toolContext.sessionId);
-        if (tool && entry && toolContext.lane) {
+        const durable = runOf(toolContext.runId)?.durable;
+        const entry = durable ? undefined : peekHarness(toolContext.ctx.workspaceId, toolContext.sessionId);
+        if (tool && durable) {
+          // durable 轨道：工具补装进会话的 kumi-tools 扩展（registry 同名替换）并 configure 激活，下一次请求生效
+          await durable.addTools([tool]);
+          live = true;
+        } else if (tool && entry && toolContext.lane) {
           const existing = await entry.harness.getTools(context);
           if (!existing.some((t) => t.name === tool.name)) await entry.harness.setTools([...existing, tool], context);
           const active = await toolContext.lane.getActiveTools(context);

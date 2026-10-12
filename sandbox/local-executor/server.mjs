@@ -17,8 +17,9 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { NodeExecutionEnv } from "@earendil-works/pi-agent-core/harness/env/nodejs";
-import { FileError, ExecutionError, BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { FileError, ExecutionError } from "@earendil-works/pi-durable/env";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { authorized, badRequest, binaryJson, newlinesIn, readBody, resultJson, safeKey, send, tailWithOmitted } from "../lib/http.mjs";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;

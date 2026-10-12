@@ -50,7 +50,7 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
           <DialogHeader>
             <DialogTitle>{t("新建场景本体")}</DialogTitle>
             <DialogDescription>
-              {t("场景本体在公共本体之上，加某个业务场景自己的对象、口径和动作。单独发布，可以绑定到不同的 Agent。")}
+              {t("场景本体在公共本体之上，加某个业务场景自己的对象、口径和动作。单独发布，发布后 Kumi 就能用。")}
               <span className="mt-1 block">{t("没有合适的模板（例如达人营销、私域社群）？让构建助手从零搭建：它会问几个选择题，再从你的表格或平台数据里长出对象和指标。")}</span>
             </DialogDescription>
           </DialogHeader>

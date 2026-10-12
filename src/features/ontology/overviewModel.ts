@@ -5,20 +5,20 @@ import type { StatusKey } from "./model";
 import type { DataAccessItem } from "./templateModel";
 
 /**
- * publish = 检查并发布；connect = 去接数据（交给本体构建助手，在一个对话里接平台、传表格）；ask = 去问问题（用在用的 Agent 开新会话）；
- * bind = 绑定到 Agent（去 Agent 页）；assistant = 交给构建助手继续；review = 先处理待处理（Agent 提出、还没通过的修改拦着发布）
+ * publish = 检查并发布；connect = 去接数据（在一个对话里接平台、传表格）；ask = 去问问题（打开 Kumi 新会话，问题已经填好）；
+ * assistant = 让 Kumi 完善；review = 先处理待处理（Agent 提出、还没通过的修改拦着发布）。
+ * 单一主助手（设计 §4.4）：发布后 Kumi 就能用这套本体回答，不再有「绑定到 Agent」。
  */
-export type HeroAction = "publish" | "connect" | "ask" | "bind" | "assistant" | "review";
+export type HeroAction = "publish" | "connect" | "ask" | "assistant" | "review";
 
-export function heroPlan(o: { status: StatusKey; canEdit: boolean; canPublish: boolean; gaps: number; agents: number; blocking?: number }): { primary: HeroAction | null; secondary: HeroAction[] } {
+export function heroPlan(o: { status: StatusKey; canEdit: boolean; canPublish: boolean; gaps: number; blocking?: number }): { primary: HeroAction | null; secondary: HeroAction[] } {
   const none = { primary: null, secondary: [] };
   if (o.status === "empty") return none;
-  if (!o.canEdit) return o.status !== "draft" && o.agents > 0 ? { primary: "ask", secondary: [] } : none;
+  if (!o.canEdit) return o.status !== "draft" ? { primary: "ask", secondary: [] } : none;
   if ((o.status === "draft" || o.status === "dirty") && o.blocking) return { primary: "review", secondary: [] };
   if (o.status === "draft" || o.status === "dirty") return o.canPublish ? { primary: "publish", secondary: ["assistant"] } : { primary: "assistant", secondary: [] };
-  // 已发布：有 Agent 在用时问问题最要紧，缺的数据放次要（不一直催用户接他不用的平台）
-  if (o.agents > 0) return { primary: "ask", secondary: o.gaps ? ["connect"] : [] };
-  return o.gaps ? { primary: "connect", secondary: ["bind"] } : { primary: "bind", secondary: [] };
+  // 已发布：问问题最要紧，缺的数据放次要（不一直催用户接他不用的平台）
+  return { primary: "ask", secondary: o.gaps ? ["connect"] : [] };
 }
 
 /** 缺口：接上后能多回答题的项（只有「同意存储后可答」的不算，P0 接不上） */
@@ -46,19 +46,12 @@ export function askableQuestions(questions: string[] | undefined, items: DataAcc
 
 type Count = { a: number; total: number } | null;
 /**
- * 现在能不能用：版本、在用的 Agent，基准问题现在（已发布的版本）能回答几道；有修改时再写发布后能回答几道。
+ * 现在能不能用：版本、Kumi 能不能用，基准问题现在（已发布的版本）能回答几道；有修改时再写发布后能回答几道。
  * total 含只等平台接入、等同意存储的题：只接了 Meta 时写「12 道里能回答 4 道」，不写成「4 / 4」让人以为全齐了。
  */
-export function readinessLine(o: { status: StatusKey; v: number; agents: number; now: Count; after: Count }): string {
-  if (o.status === "draft") return t("还没发布，Agent 还用不了。") + (o.after?.total ? t("发布后，{total} 道基准问题里能回答 {a} 道。", o.after) : "");
-  const head =
-    o.status === "dirty"
-      ? o.agents
-        ? t("v{v} 在用（{n} 个 Agent），有修改还没发布。", { v: o.v, n: o.agents })
-        : t("v{v} 已发布，有修改还没发布。", { v: o.v })
-      : o.agents
-        ? t("v{v} 已发布，{n} 个 Agent 在用。", { v: o.v, n: o.agents })
-        : t("v{v} 已发布，还没有 Agent 在用。", { v: o.v });
+export function readinessLine(o: { status: StatusKey; v: number; now: Count; after: Count }): string {
+  if (o.status === "draft") return t("还没发布，Kumi 还用不了。") + (o.after?.total ? t("发布后，{total} 道基准问题里能回答 {a} 道。", o.after) : "");
+  const head = o.status === "dirty" ? t("v{v} 在用，有修改还没发布。", { v: o.v }) : t("v{v} 已发布，Kumi 现在就能用它回答。", { v: o.v });
   if (!o.now?.total) return head;
   const more = o.status === "dirty" && o.after && o.after.a !== o.now.a;
   return head + (more ? t("{total} 道基准问题里，现在能回答 {a} 道，发布后能回答 {b} 道。", { ...o.now, b: o.after!.a }) : t("{total} 道基准问题里，现在能回答 {a} 道。", o.now));
@@ -75,7 +68,7 @@ export function withData(count: { a: number; total: number } | null, answerable:
   const n = answerable.filter((q) => waiting.has(q)).length;
   return { ...count, a: Math.max(0, count.a - n) };
 }
-/** 「还不能发布」对话框里「交给构建助手处理」的预填：哪套本体、发布检查列出的问题（去重，最多 12 条） */
+/** 「还不能发布」对话框里「交给 Kumi 处理」的预填：哪套本体、发布检查列出的问题（去重，最多 12 条） */
 export function fixPrefill(name: string, problems: string[]): string {
   const list = [...new Set(problems.map((x) => x.trim()).filter(Boolean))];
   const shown = list.slice(0, 12).map((x, i) => `${i + 1}. ${x}`);

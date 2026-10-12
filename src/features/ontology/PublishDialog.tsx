@@ -125,8 +125,8 @@ export function PublishDialog({
               : problems.length
               ? t("有 {n} 个问题要先解决。改好草稿后再发布。", { n: problems.length })
               : detail.data.layer === "core"
-                ? t("发布后，绑定了公共本体或引用它的场景的 Agent 立即用新的定义回答。")
-                : t("发布后，绑定了这个场景的 Agent 立即用新的定义回答。")}
+                ? t("发布后，Kumi 和限定使用公共本体或引用它的场景的 Agent 立即用新的定义回答。")
+                : t("发布后，Kumi 和限定使用这个场景的 Agent 立即用新的定义回答。")}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -183,7 +183,7 @@ export function PublishDialog({
                 </Block>
               )}
               <Block title={t("会用新版本的 Agent")}>
-                <li>{check.plan.affectedAgents.length ? joinList(check.plan.affectedAgents.map((a) => a.name)) : t("还没有 Agent 绑定它")}</li>
+                <li>{joinList(["Kumi", ...check.plan.affectedAgents.map((a) => a.name)])}</li>
               </Block>
               {described > 0 && (
                 <p role="status" data-ontology-described className="m-0 text-caption text-ok-fg">

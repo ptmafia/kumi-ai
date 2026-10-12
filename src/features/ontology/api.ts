@@ -113,7 +113,7 @@ export const loadViolations = (ref: string) => api<{ constraints: ConstraintViol
 
 // ── 本体构建助手（计划 M2-4） ──
 
-/** 「让助手完善」的预填：「接着完善公共本体：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），助手按名字找场景 */
+/** 「让 Kumi 完善」的预填：「接着完善公共本体：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），助手按名字找场景 */
 export const ontologyRefinePrompt = (name: string, id: string) => (id === "core" ? t("接着完善公共本体：") : t("接着完善场景「{name}」：", { name }));
 
 /**
@@ -156,7 +156,7 @@ export type RulePatch = { status?: "active" | "paused"; snooze?: { days: number;
 export const patchRule = (ruleId: string, b: RulePatch) => patch<{ id: string; status: string; snoozedUntil: number | null }>(`/ontology/rules/${enc(ruleId)}`, b);
 export const deleteRule = (ruleId: string) => del(`/ontology/rules/${enc(ruleId)}`);
 export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew") => post<{ id: string; status: string }>(`/ontology/rules/${enc(ruleId)}/${cmd}`, {});
-/** 「在会话里修改」：打开绑定的 Agent，输入框预填「修改自动规则『…』：」 */
+/** 「在会话里修改」：打开 Kumi（rulesOverview 的 editAgent），输入框预填「修改自动规则『…』：」 */
 export const ruleEditPrompt = (title: string) => t("修改自动规则「{title}」：", { title });
 export function openRuleEditor(agentId: string, title: string): void {
   const landing = assistantLanding(workspaceId, agentId, ruleEditPrompt(title));

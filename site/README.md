@@ -1,6 +1,8 @@
 # Kumi 落地页（site/）
 
-纯静态的营销官网首页：HTML + CSS，没有脚本、没有外部字体和图片。三种语言各一个文件：
+纯静态的营销官网首页：HTML + CSS，没有脚本、没有外部字体和图片。三种语言各一个文件。页面按三个真实场景讲（DTC 复盘、门店活动、会员积分），每个场景是「AI 做了什么 / 你做了什么」的五步对照。
+
+
 
 | 文件 | 语言 |
 | --- | --- |
@@ -35,12 +37,13 @@ KUMI_APP_URL=https://<产品地址>/ KUMI_CONTACT_URL=mailto:<联系邮箱> node
 三个 HTML 是由同一个模板生成的，**不要直接改 HTML**：
 
 - 文案：`src/copy.zh.mjs`（中文源文案）、`src/copy.en.mjs`、`src/copy.ja.mjs`，三个文件的结构一样，改一种语言时对照另外两种一起改。
-- 模板：`src/render.mjs`（页面结构、闭环示意图的 SVG）。样式：`styles.css`（颜色、字体取自 `src/styles/tokens.css` 与 `docs/design-system.md`）。
+- 模板：`src/render.mjs`（页面结构）。样式：`styles.css`（颜色、字体取自 `src/styles/tokens.css` 与 `docs/design-system.md`）。
 - 改完运行 `node site/src/render.mjs`，只用 Node 自带模块，不需要安装依赖。
 
 文案规则：
 
 - 术语和 `shared/i18n/locales/{en,ja}` 里的译法一致（本体 / Ontology / オントロジー、公共本体、场景本体、对象、验证规则、AI 指令、同义词、计算方式……），见 `docs/copy-style.md` 第 4 节与 `docs/research/2026-10-11-ontology-terminology.md`。
+- 场景导向：先讲业务目标，再讲 AI 做了什么、人做了什么；不写功能清单。数字只用走查里真实出现过的。
 - 只写已经实现的能力（以 `docs/product-review/2026-10-10-acceptance.md` 和 README 为准）；不编造客户、Logo 和效果数字。
 - 不出现底层供应商和模型厂商的名字；执行环境叫「执行服务」或「Kumi 托管的执行服务」。
 - 价格来自 `shared/billing/plans.ts`：人民币含税，美元不含税，日元税抜（另加 10% 消费税）。改价时三份文案一起改。
@@ -49,19 +52,19 @@ KUMI_APP_URL=https://<产品地址>/ KUMI_CONTACT_URL=mailto:<联系邮箱> node
 
 截图在 `assets/shots/`，命名是 `<名字>-<语言>.webp`，每个名字三种语言各一张（没有该语言的版本时放中文那张的副本）：
 
-| 名字 | 用在 | 现在的来源（产品走查脚本的输出，裁掉了侧栏） |
+| 名字 | 用在 | 现在的来源 |
 | --- | --- | --- |
-| `answer-card` | 首屏 | `scripts/ontology-walkthrough.mjs`：会话里的 ROAS 卡片 |
-| `builder-question` | 构建 · 构建助手提问 | `scripts/ontology-scratch-walkthrough.mjs`：指标选择题（只有中文） |
-| `import-card` | 构建 · 缺什么传什么 | `scripts/ontology-journey-walkthrough.mjs`：导入确认卡（只有中文） |
-| `overview` | 构建 · 两层结构 | journey（中文）/ ontology-walkthrough 术语页（英日）：本体总览 |
-| `graph` | 构建 · 关系图 | journey（中文）/ ontology-walkthrough（英日）：关系图 |
-| `compare` | 构建 · 变更前后对比 | `scripts/ontology-compare-walkthrough.mjs`：发布对话框 |
-| `rule-card` | 处理 · 自动规则 | `scripts/ontology-rules-walkthrough.mjs`：建规则的确认卡 |
-| `source-drawer` | 消费 · 回答带出处 | ontology-walkthrough：点开卡片来源后的指标详情 |
-| `review` | 消费 · 写回平台 | `scripts/ontology-p1-walkthrough.mjs`：主管的评审单 |
-| `changes` | 闭环 | ontology-p1-walkthrough：检查变化（同义词与待处理） |
-| `consent` | 安全与治理 | journey：上传含个人信息的文件时的同意书（只有中文） |
+| `a-answer` | 场景一 · 回答带出处 | `scripts/ontology-walkthrough.mjs`：会话里的 ROAS 卡片（三语） |
+| `a-review` | 场景一 · 主管批准改预算 | `scripts/ontology-p1-walkthrough.mjs`：评审单（三语） |
+| `a-changes` | 场景一 · 同义词自动补上 | ontology-p1-walkthrough：检查变化（三语） |
+| `b-scope` | 场景二 · 从零搭建的选择题 | 真实模型走查 12（门店活动）：第 1 步定范围（只有中文） |
+| `b-answer` | 场景二 · 单客成本的回答 | 真实模型走查 12：问店长与单客成本（只有中文） |
+| `b-rule` | 场景二 · 自动规则试跑 | 真实模型走查 12：自动规则确认卡（只有中文） |
+| `c-metric` | 场景三 · 兑换率两种算法 | 真实模型走查 12（会员积分）：口径题（只有中文） |
+| `c-compare` | 场景三 · 变更前后对比 | 真实模型走查 12：发布对话框逐题（只有中文） |
+| `c-diagnose` | 场景三 · 期望值过期 | 真实模型走查 12：构建助手的提问卡（只有中文） |
+
+真实模型走查的原图里有侧栏（会话名、账号名），裁图时只留中间的卡片或对话框。
 
 步骤：
 

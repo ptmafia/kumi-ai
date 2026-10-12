@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kumi · 業務を一度エージェントに伝えれば、ずっと自社の定義どおりに動く</title>
-  <meta name="description" content="Kumi はマーケティングチームのためのエージェントワークスペースです。会話で業務をオントロジーにまとめ、自社の定義どおりにデータを計算し、エージェントとアプリはすべての数字に出典を付けて回答します。">
+  <title>Kumi · 改善したいことを伝えれば、AI が作業し、判断が必要なときだけ呼びます</title>
+  <meta name="description" content="Kumi はマーケティングチームのためのエージェントワークスペースです。改善したいことを伝えると、AI が業務モデルを作り、データを接続し、自社の定義で計算・監視し、変更後のチェックまで行います。AI が決められないことだけを、あなたが決めます。">
   <meta name="theme-color" content="#faf8f4">
   <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
@@ -18,9 +18,7 @@
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="brand" href="ja.html"><img src="assets/brand/logo.svg" width="85" height="24" alt="Kumi"></a>
-      <nav class="topnav" aria-label="ページ内リンク">
-        <a href="#build">作成</a><a href="#process">計算</a><a href="#consume">エージェント</a><a href="#loop">改善</a><a href="#pricing">料金</a>
-      </nav>
+      <nav class="topnav" aria-label="ページ内リンク"><a href="#scenarios">3 つのシナリオ</a><a href="#why">AI に任せる理由</a><a href="#pricing">料金</a></nav>
       <nav class="langs" aria-label="言語"><a href="index.html" hreflang="zh-CN" lang="zh-CN"><span class="lang-long">中文</span><span class="lang-short" aria-hidden="true">中</span></a><a href="en.html" hreflang="en" lang="en"><span class="lang-long">English</span><span class="lang-short" aria-hidden="true">EN</span></a><a href="ja.html" hreflang="ja" lang="ja" aria-current="page"><span class="lang-long">日本語</span><span class="lang-short" aria-hidden="true">日</span></a></nav>
       <a class="btn btn-primary btn-sm topbar-cta" href="/">無料トライアル</a>
     </div>
@@ -30,219 +28,201 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero-grid">
         <div class="hero-text">
-          <p class="eyebrow">マーケティングチームのためのエージェントワークスペース</p>
-          <h1 id="hero-title"><span class="h-line">業務を一度エージェントに伝えれば、</span><span class="h-line">ずっと自社の定義どおりに動く</span></h1>
-          <p class="lead">Meta、Google Ads、Shopify とチームのスプレッドシートを接続し、自社の計算方法で数字を聞き、見張り、広告を調整できます。Kumi はその計算方法と業務ルールを<strong>オントロジー</strong>として保存し、データの取得も、回答も、通知も、操作も、すべてこれに沿って行います。</p>
-          <div class="plain"><strong>オントロジーとは</strong><span>エージェントが読むための業務マニュアル兼指標ガイドです。扱うもの（キャンペーン、注文、インフルエンサーなど）、そのつながり、数字ごとの計算方法（何を数え、何を除き、どのタイムゾーンと通貨で計算するか）、エージェントが代わりに実行できる操作をまとめます。</span></div>
+          <h1 id="hero-title"><span class="h-line">改善したいことを伝えれば、</span><span class="h-line">AI が作業し、</span><span class="h-line">判断のときだけ呼びます</span></h1>
+          <p class="lead">業務モデルを作る、データを接続する、自社の定義で計算して見張る、変更で何かが壊れていないか確かめる。これらは AI が行います。どの計算方法にするか、広告の変更を承認するかといった AI が決められないことだけ、手を止めてあなたに聞きます。</p>
           <div class="actions">
             <a class="btn btn-primary" href="/">14 日間無料で試す</a>
-            <a class="btn btn-secondary" href="#loop">仕組みを見る</a>
+            <a class="btn btn-secondary" href="#scenarios">3 つの実例を見る</a>
           </div>
-          <p class="fine">プロを 14 日間、2,000 クレジット付きで試せます。お支払い方法の登録は不要です。中文・English・日本語に対応しています。</p>
+          <p class="fine">プロを 14 日間、2,000 クレジット付きで試せます。お支払い方法の登録は不要です。</p>
         </div>
-        <figure class="shot shot-hero"><a class="shot-link" href="assets/shots/answer-card-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/answer-card-ja.webp" width="704" height="406" alt="会話内の指標カード。双 11 のチャネル別 ROAS は Google Ads 2、Meta 3。カード下部に指標名、定義のバージョン、リアルタイム、対象の媒体を示す出典が表示されています。" fetchpriority="high" decoding="async"></a></figure>
-      </div>
-      <div class="wrap">
-        <ol class="flow" aria-label="Kumi の仕組み"><li>業務シナリオ</li><li>オントロジー</li><li>作成</li><li>処理</li><li>活用</li><li class="flow-back">作成に戻る</li></ol>
+        <div class="duo" aria-label="AI が行うこと / あなたが決めること">
+          <div class="duo-col duo-ai"><h2>AI が行うこと</h2><ul><li>何に答えたいのかを確認する</li><li>スプレッドシートと広告媒体から業務モデルを作る</li><li>足りないデータを同じ会話の中で接続する</li><li>自社の定義で計算し、毎日決まった時刻に見張る</li><li>計算方法を変えたら、以前の回答を見直す</li></ul></div>
+          <div class="duo-col duo-you"><h2>あなたが決めること</h2><ul><li>どの計算方法にするか</li><li>顧客の電話番号を保存するか</li><li>広告の変更を承認するか</li><li>このバージョンを公開するか</li></ul></div>
+        </div>
       </div>
     </section>
 
-    <section class="section problem" aria-labelledby="problem-title">
+    <section class="chat" aria-labelledby="chat-title">
       <div class="wrap">
-        <p class="kicker">課題</p>
-        <h2 id="problem-title">マーケティングチームが AI でつまずく 4 つのこと</h2>
-        <ul class="cards cards-4"><li class="card card-problem"><span class="card-index" aria-hidden="true">1</span><h3>数字の定義が合わない</h3><p>同じ ROAS でも、広告管理画面、ストア、週次レポートで数字が違います。AI はどれを使えばいいかわからず、毎回計算方法も変わります。</p></li><li class="card card-problem"><span class="card-index" aria-hidden="true">2</span><h3>毎回業務を説明し直す</h3><p>どのキャンペーンが独身の日セールに入るか、返金は売上に含めるか、新規顧客の定義は何か。新しい会話のたびに説明が必要です。</p></li><li class="card card-problem"><span class="card-index" aria-hidden="true">3</span><h3>数字に出典がない</h3><p>どの媒体の、どの期間の、どの計算式の数字なのかわからず、確認も上司への共有もできません。</p></li><li class="card card-problem"><span class="card-index" aria-hidden="true">4</span><h3>データが各プラットフォームに散らばっている</h3><p>広告媒体、ストア、分析ツール、チームのスプレッドシート。レポート 1 本のために何度もエクスポートが必要です。</p></li></ul>
-        <p class="answer">Kumi のアプローチ：業務を一度きちんと伝えて、オントロジーとして保存します。誰が、どのエージェントやアプリで聞いても、同じ定義でデータを取得し回答します。</p>
-        <h3 class="compare-title">汎用の AI チャットツールとの違い</h3>
-        <div class="compare-wrap">
-          <table class="compare">
+        <h2 id="chat-title">汎用の AI チャットツールに表を渡すのと何が違うか</h2>
+        <div class="table-wrap">
+          <table class="vs">
             <thead><tr><td></td><th scope="col">汎用の AI チャットツール</th><th scope="col" class="col-kumi">Kumi</th></tr></thead>
-            <tbody><tr><th scope="row">業務ルール</th><td data-label="汎用の AI チャットツール">会話のたびに説明し直す</td><td class="col-kumi" data-label="Kumi">一度伝えればオントロジーに保存され、チームとすべてのエージェントで共有</td></tr><tr><th scope="row">データ</th><td data-label="汎用の AI チャットツール">各管理画面からエクスポートして貼り付ける</td><td class="col-kumi" data-label="Kumi">広告媒体、ストア、分析ツールに接続し、必要なときにリアルタイムで照会</td></tr><tr><th scope="row">数字</th><td data-label="汎用の AI チャットツール">どう計算したかわからない</td><td class="col-kumi" data-label="Kumi">数字ごとに使った定義、バージョン、データソースを表示</td></tr><tr><th scope="row">見張り</th><td data-label="汎用の AI チャットツール">自分で思い出して聞くしかない</td><td class="col-kumi" data-label="Kumi">自動ルールが毎日決まった時刻にチェックし、担当者に通知</td></tr><tr><th scope="row">広告の変更</th><td data-label="汎用の AI チャットツール">提案だけで、変更は自分で管理画面から</td><td class="col-kumi" data-label="Kumi">確認カードで変更前後を確認し、許可したときだけ実行。重要な変更は上長がレビュー</td></tr><tr><th scope="row">チーム</th><td data-label="汎用の AI チャットツール">それぞれが個別に使う</td><td class="col-kumi" data-label="Kumi">ロールと権限、操作ログ、個人情報のマスキング</td></tr></tbody>
+            <tbody><tr><th scope="row">業務ルール</th><td data-label="汎用の AI チャットツール">新しい会話のたびに説明し直す</td><td class="col-kumi" data-label="Kumi">一度伝えれば覚えていて、チーム全員が同じ方法で計算</td></tr><tr><th scope="row">データ</th><td data-label="汎用の AI チャットツール">各管理画面からエクスポートして貼り付け</td><td class="col-kumi" data-label="Kumi">Meta、Google Ads、Shopify に接続し、聞いたときに照会</td></tr><tr><th scope="row">数字</th><td data-label="汎用の AI チャットツール">計算方法がわからず、聞くたびに違うことも</td><td class="col-kumi" data-label="Kumi">どの数字も開けば計算方法とデータソースを確認できる</td></tr><tr><th scope="row">広告の変更</th><td data-label="汎用の AI チャットツール">提案だけ</td><td class="col-kumi" data-label="Kumi">変更を準備し、「許可」を押したときだけ実行。大きな変更は上長が承認</td></tr><tr><th scope="row">見張り</th><td data-label="汎用の AI チャットツール">聞かれたときだけ答える</td><td class="col-kumi" data-label="Kumi">毎日決まった時刻にチェックし、異常を担当者に通知</td></tr></tbody>
           </table>
         </div>
       </div>
     </section>
 
-    <section class="section" id="build" aria-labelledby="build-title">
+    <section class="intro" id="scenarios" aria-labelledby="intro-title">
       <div class="wrap">
-        <p class="kicker">01 · 作成：オントロジーを作る</p>
-        <h2 id="build-title">会話で業務をオントロジーにする</h2>
-        <p class="section-lead">フォーム入力もコードも不要です。オントロジー作成アシスタントが 1 つの会話の中で順番に質問し、回答と確認を重ねるだけで業務がオントロジーにまとまります。</p>
-        
-      <div class="feature  ">
-        <div class="feature-text">
-          <h3>アシスタントが順番に質問。テンプレートからでもゼロからでも</h3>
-          <p>マーケティング向けのスターターテンプレート（例：DTC EC）を使えば、よく使うオブジェクト、リレーションシップ、指標がそろいます。インフルエンサー施策、店舗、会員、B2B リードなどテンプレートがない業務でも、アップロードした表からオブジェクトとフィールドを作ります。定義を決めるときは、各選択肢に自社データで計算した結果が付きます。</p>
-        </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/builder-question-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/builder-question-ja.webp" width="704" height="390" alt="オントロジー作成アシスタントの質問カード。エンゲージメント単価の計算方法を尋ね、推奨の「エンゲージメント（いいね + コメント + 保存）」には先月 ¥2.86 / 回、「インプレッション」には先月 ¥0.112 / 回と表示されています。" loading="lazy" decoding="async"></a></figure>
-      </div>
-      <div class="feature feature-flip ">
-        <div class="feature-text">
-          <h3>足りないものは、その場で接続・アップロード</h3>
-          <p>広告媒体やストアのデータが足りなければ、アシスタントが同じ会話の中で連携を作成します。チームで管理しているデータ（施策一覧、インフルエンサー名簿など）が足りなければ、CSV や Excel をドロップするよう案内します。確認カードには、どの列がどの属性に対応し、何行追加されるかが表示されます。ページを移動する必要はありません。</p>
-        </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/import-card-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/import-card-ja.webp" width="704" height="614" alt="インポートの確認カード。施策一覧 CSV の 3 行をインポートし、各列と属性の対応が一覧になっていて、下に許可ボタンがあります。" loading="lazy" decoding="async"></a></figure>
-      </div>
-      <div class="feature feature-wide ">
-        <div class="feature-text">
-          <h3>共通オントロジーとシナリオ別オントロジーの 2 層</h3>
-          <p><strong>共通オントロジー</strong>はチーム全体で使う 1 つの定義で、連携から取り込むタイプはすべてここにあります。<strong>シナリオ別オントロジー</strong>はそれをもとに、特定の業務（例：「セールの振り返り」）に必要なオブジェクト・定義・アクションを追加します。個別に公開し、別々のエージェントに紐付けられます。テンプレートから始めると両方が作成され、新しい業務を始めるたびにシナリオ別オントロジーを追加します。</p>
-        </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/overview-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/overview-ja.webp" width="996" height="780" alt="オントロジーの概要ページ。扱う業務オブジェクト、データの取得元、定義済みの指標の説明、すぐに聞ける質問、共通オントロジーのカードとシナリオ別オントロジーが並んでいます。" loading="lazy" decoding="async"></a></figure>
-      </div>
-      <div class="feature feature-wide ">
-        <div class="feature-text">
-          <h3>読めるグラフ。タイプが 40 を超えても迷わない</h3>
-          <p>グラフは業務上の名前と文章で表示されます（例：「1 つの施策に複数のキャンペーンが含まれる」）。カードの色でデータの取得元がわかり、タイプを選ぶと指標と計算式が見られます。オブジェクトタイプが 40 を超えても、まず全体のまとまりを見てから掘り下げられます。</p>
-        </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/graph-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/graph-ja.webp" width="996" height="612" alt="リレーションシップのグラフ。顧客は複数の注文を持ち、施策は複数のキャンペーンを含み、キャンペーンには複数の日次広告費があります。カードの色で、Kumi で管理しているデータか、広告媒体・ストア・分析ツールからのデータかを示しています。" loading="lazy" decoding="async"></a></figure>
-      </div>
-      <div class="feature  ">
-        <div class="feature-text">
-          <h3>変更前後の比較をしてから、レビューと公開</h3>
-          <p>定義やアクションを変えると、Kumi は新旧それぞれのバージョンでベンチマークの質問に回答させて評価モデルが比較し、「改善 1 件 · 悪化 0 件」のように 1 行でまとめます。共通オントロジーで重大な劣化があれば公開を止め、どの質問かを示します。アシスタントは提案するだけで、公開は人が判断します。</p>
-        </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/compare-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/compare-ja.webp" width="638" height="444" alt="公開ダイアログに「まだ公開できません」と表示。ベンチマークの質問は 3 問中 3 問に回答可能、変更前後の比較は改善 1 件・重大な劣化 1 件で、誤った回答になった質問名が示されています。" loading="lazy" decoding="async"></a></figure>
-      </div>
+        <h2 id="intro-title">3 つの実例</h2>
+        <p class="section-lead">以下の 3 つはいずれも製品で最後まで実行したもので、画面は実行時のものです。どれも 5 つのステップで進みます：モデルを作る、データを接続、計算して見張る、チェック、抜けを補う。</p>
+        <p class="model-note">この「業務モデル」を、Kumi では「オントロジー」と呼びます。扱うもの（キャンペーン、注文、店舗など）、そのつながり、数字ごとの計算方法、実行できる操作をまとめたものです。</p>
+        <ol class="path"><li>モデルを作る</li><li>データを接続</li><li>計算して見張る</li><li>チェック</li><li>抜けを補う</li></ol>
       </div>
     </section>
-
-    <section class="section section-alt" id="process" aria-labelledby="process-title">
+    
+    <section class="scenario" id="s-dtc" aria-labelledby="s-dtc-title">
       <div class="wrap">
-        <p class="kicker">02 · 処理：自社の定義で計算</p>
-        <h2 id="process-title">データを自社の定義どおりに計算する</h2>
-        <p class="section-lead">オントロジーは説明書にとどまりません。データの取り方、指標の計算方法、注視すべきオブジェクトを決めます。</p>
-        <ul class="cards cards-auto"><li class="card"><h3>インポートとリアルタイム照会</h3><p>広告媒体、ストア、分析ツールのデータは必要なときにリアルタイムで照会し、コピーは保存しません。チームで管理するデータは Kumi にインポートします。データの取得元はページ上部に表示されます。</p></li><li class="card"><h3>指標の定義と計算方法</h3><p>指標は「ROAS（媒体報告値）= コンバージョン値（媒体報告）÷ 費用」のように 1 文で表します。媒体報告値と自社計測値を分け、タイムゾーン、通貨、除外対象も明記し、事前に試算できます。</p></li><li class="card"><h3>セグメント</h3><p>「直近 7 日間の ROAS が 3 を超えるキャンペーンを有望キャンペーンとする」と伝えると、確認カードに現在該当するものが表示されます。エージェント、フィルター、自動ルールで使えます。</p></li><li class="card"><h3>担当者</h3><p>オブジェクトごとに担当者がいて、通知はその人に届きます。「自分が担当する施策で ROAS が下がったのは？」と聞けば、自分の担当分だけが表示されます。</p></li><li class="card"><h3>入力規則</h3><p>データの入力・インポート時にチェックします（例：「1 つの施策に含まれるキャンペーンは最大 50」）。保存を止めるか、警告だけにするかを選べます。</p></li><li class="card"><h3>AI 指示</h3><p>エージェントへの指示です（例：「返金は売上に含めない」）。関連する言葉が質問に出たときだけ使われます。</p></li><li class="card"><h3>シノニム</h3><p>「回収率」は ROAS、「ダブルイレブン」は施策「双 11」。言い方が違っても同じものが見つかります。</p></li></ul>
-        
-      <div class="feature feature-flip feature-spaced">
-        <div class="feature-text">
-          <h3>自動ルール：指標を見張り、決まった時刻に通知</h3>
-          <p>「ROAS が 3 日連続で 1.5 を下回ったキャンペーンを担当者に通知し、原因も調べて」と伝えると、確認カードで過去 30 日のデータを使って試し、何回通知されるかを示します。その後は毎日決まった時刻にチェックし、担当者に通知するか、エージェントに分析を任せます。広告媒体の設定を変える必要があるときは、ルールはアクションを準備するだけで、<strong>人が確認してから実行</strong>されます。通知からミュートでき、3 か所から停止できます。</p>
+        <p class="label">シナリオ 1 · DTC ブランド</p>
+        <h2 id="s-dtc-title">独身の日セールが終わった。費用に見合ったのはどのチャネル？</h2>
+        <p class="context">広告は Meta と Google Ads、ストアは Shopify、施策一覧はチームのスプレッドシートにあります。</p>
+        <div class="scenario-body">
+        <div class="split">
+          <div class="split-head" aria-hidden="true"><span>ステップ</span><span class="who who-ai">AI がしたこと</span><span class="who who-you">あなたがしたこと</span></div>
+          <ol class="split-rows"><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">1</span>モデルを作る</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>マーケティング向けスターターテンプレート（DTC EC）でキャンペーン、日次広告費、施策、よく使う指標を用意し、Shopify のデータを読んで注文、顧客、新規顧客のリピート率を追加しました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>テンプレートを選び、Meta アカウントから広告アカウントを選択。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">2</span>データを接続</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>Shopify と施策一覧が足りないと気づき、同じ会話の中で Shopify との接続を作成し、ドロップされた一覧の列を 1 つずつ対応付けました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>Shopify を一度認可し、一覧を会話にドロップ。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">3</span>計算して見張る</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>施策「双 11」を特定し、各媒体が報告したコンバージョン値からチャネル別 ROAS を計算。カード下部に使った計算方法とバージョンを表示します。「春の新規獲得 A を停止して」と伝えると、変更を準備します。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>結果を見る。広告を変える前に「許可」を押す。日予算がレビュー基準を超える場合は上長が承認。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">4</span>チェック</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>予算に関するアクションが変更されると、変更前と変更後の両バージョンにいつもの質問へ回答させ、「双 11 の予算を空にする」が誤りになったことを見つけて公開を止めました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>AI に直させるか、自分で直すかを決める。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">5</span>抜けを補う</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>同僚 2 人が「ダブルイレブン」と 3 回言っても一致しなかったため、翌日「双 11」のシノニムとして追加。「粗利率」はまだないので対応待ちへ。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>違っていれば取り消す。「粗利率」の計算方法を確認する。</p>
+          </li></ol>
         </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/rule-card-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/rule-card-ja.webp" width="704" height="520" alt="自動ルール作成の確認カード。毎日 09:00 に、予算が 4,000 以上の施策があれば自分に通知。過去 30 日のデータで何回通知されるか、現在該当するものにはさかのぼって通知しないこと、広告媒体を呼び出さず Kumi 内のデータを読むことが書かれています。" loading="lazy" decoding="async"></a></figure>
-      </div>
+        <div class="gallery"><figure class="shot"><a class="shot-frame" href="assets/shots/a-answer-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/a-answer-ja.webp" width="704" height="406" alt="会話で双 11 のチャネル別 ROAS を聞くと、カードに Google Ads 2、Meta 3 と表示され、下部に媒体報告値 v1、リアルタイム、Meta と Google Ads を示す出典があります。" loading="lazy" decoding="async"></a><figcaption>数字ごとに、使った定義・バージョン・媒体が表示されます。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/a-review-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/a-review-ja.webp" width="724" height="588" alt="上長向けのレビュー画面：日予算を 500 から 1,500（+200%）に変更し、Meta の設定が変わることが示され、承認・差し戻しの選択と理由の入力欄があります。" loading="lazy" decoding="async"></a><figcaption>日予算 500 から 1,500 への変更はレビュー基準を超えるため、先に上長が承認します。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/a-changes-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/a-changes-ja.webp" width="962" height="385" alt="変更を確認：過去 30 日間に何度も聞かれたがまだない指標が対応待ちに並び、自動適用された 1 件では新しい呼び方で施策「双 11」が見つかるようになり、取り消すリンクがあります。" loading="lazy" decoding="async"></a><figcaption>一致しなかった言い方は翌日自動で追加され、取り消すこともできます。</figcaption></figure></div>
+        </div>
       </div>
     </section>
-
-    <section class="section" id="consume" aria-labelledby="consume-title">
+    <section class="scenario scenario-alt" id="s-store" aria-labelledby="s-store-title">
       <div class="wrap">
-        <p class="kicker">03 · 活用：エージェントが使う</p>
-        <h2 id="consume-title">エージェントとアプリがオントロジーで働く</h2>
-        <p class="section-lead">オントロジーに紐付いたエージェントは、まずオントロジーを調べてから計算します。だから、すべての数字を確かめられます。</p>
-        
-      <div class="feature  ">
-        <div class="feature-text">
-          <h3>回答には出典。数字はすべて突き合わせできる</h3>
-          <p>「双 11 のチャネル別 ROAS（媒体報告値）」と聞くと、エージェントは施策「双 11」を特定し、オントロジーの定義で計算します。カード下部には「出典：ROAS（媒体報告値）· 媒体報告値 v1 · リアルタイム · Meta、Google Ads を含む」と表示されます。「媒体報告値」は各広告媒体が報告した数値で参考値です。ストアのデータを接続すると、自社の注文から「自社計測値」も計算できます。出典を開くと、そのとき使った定義（計算式、データソース、内訳、タイムゾーン）を確認できます。あとで定義が変わった場合もそのことが表示されます。</p>
+        <p class="label">シナリオ 2 · 実店舗</p>
+        <h2 id="s-store-title">どの店もイベントをしている。1 人来店させるのに一番高くつく店は？</h2>
+        <p class="context">データはチームで管理している 2 つの表（店舗表とイベント記録表）だけ。合うテンプレートはありません。</p>
+        <div class="scenario-body">
+        <div class="split">
+          <div class="split-head" aria-hidden="true"><span>ステップ</span><span class="who who-ai">AI がしたこと</span><span class="who who-you">あなたがしたこと</span></div>
+          <ol class="split-rows"><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">1</span>モデルを作る</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>テンプレートがないのでゼロから作成。まず 2 つの表を読み、自社の数字を使った選択式の質問で範囲を決め、表から「店舗」「店舗イベント」の 2 種類のオブジェクトを作りました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>選択式の質問に 2 つ答える。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">2</span>データを接続</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>2 つの表の列を自動で対応付け、エラーのない行をインポート。POS や SNS の管理画面も接続する場合は、同じ会話の中で行います。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>「許可」を押してインポートを確定。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">3</span>計算して見張る</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>「来店単価 = イベント費用 ÷ 来店人数」を定義し、上海の 2 店舗のどちらが高いかに回答。「来店単価が 50 を超えたら通知して」と伝えると、過去 30 日のデータで試し、2 回通知されること、どの店舗かを示しました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>定義を選び、「開始」を押す。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">4</span>チェック</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>指標の計算方法が変わると「レビュー必須」が付き、公開前にいつもの質問に答えられるかを確認します。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>レビューを経て公開する。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">5</span>抜けを補う</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>「店長」の列から各店舗に担当者を割り当て、「自分の担当店舗」と聞けば自分の分だけが表示され、通知も担当者に直接届けられるようにしました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>「担当者は店長」と伝え、一度確認する。</p>
+          </li></ol>
         </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/source-drawer-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/source-drawer-ja.webp" width="718" height="560" alt="カードの出典から開いた指標の詳細。ROAS（媒体報告値）v1 の計算方法がコンバージョン値 ÷ 費用と示され、データソースは Meta、Google Ads、グループ化できる項目、使うタイムゾーン、バージョン履歴が表示されています。" loading="lazy" decoding="async"></a></figure>
-      </div>
-      <div class="feature feature-flip ">
-        <div class="feature-text">
-          <h3>媒体への書き込みは確認してから。重要なものはレビューへ</h3>
-          <p>「春の新規獲得 A を停止して」と伝えると、確認カードにどのオブジェクトをどう変えるか、変更前後の値が表示され、「許可」を押すまで実行されません。変更後の日予算が 1,000 を超えるなどレビュー基準を超える変更は上長のレビューに回り、承認後に依頼者のアカウントで実行されます。媒体への書き込みは 1 回だけ呼び出し、自動で再試行せず、毎回操作ログに残ります。</p>
+        <div class="gallery"><figure class="shot"><a class="shot-frame" href="assets/shots/b-scope-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/b-scope-ja.webp" width="670" height="466" alt="オントロジー作成アシスタントの選択式の質問（中国語）。都市別・店舗別の来店単価、来店転換率、投資対効果を見る範囲が推奨され、16 回のイベントで来店単価が ¥15.9 から ¥100 まであると説明。データソースはチームの 2 つの表が推奨されています。" loading="lazy" decoding="async"></a><figcaption>表を読んですぐに質問が出ます：来店単価は 1 人 ¥15.9 から ¥100 まで差が大きく、都市別・店舗別に見ることを提案。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/b-answer-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/b-answer-ja.webp" width="704" height="444" alt="上海の 2 店舗の 9 月の来店単価を比べた回答カード（中国語）：9.10 と 18.47、出典は自社計測値 v1。" loading="lazy" decoding="async"></a><figcaption>回答には定義と集計期間が書かれています：一方の店は 1 人 ¥9.10、もう一方は ¥18.47。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/b-rule-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/b-rule-ja.webp" width="639" height="208" alt="自動ルールの確認カード（中国語）：毎日 09:00 に前日の来店単価が 50 を超えた店舗をチェックして通知。過去 30 日では 9/26 と 9/23 の 2 回通知され、広告媒体を呼び出さず Kumi 内のデータを読みます。" loading="lazy" decoding="async"></a><figcaption>ルールを始める前に試行：過去 30 日のデータでは 2 回通知されます。</figcaption></figure></div>
         </div>
-        <figure class="shot "><a class="shot-link" href="assets/shots/review-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/review-ja.webp" width="724" height="588" alt="上長向けのレビュー画面。Meta キャンペーンの日予算を 500 から 1,500（+200%）に変更し、Meta の設定が変わることが示され、下に承認・差し戻しの選択と理由の入力欄があります。" loading="lazy" decoding="async"></a></figure>
-      </div>
-        <ul class="cards cards-4 cards-spaced"><li class="card"><h3>カードと表</h3><p>KPI、表、グラフ、変更前後、スケジュール、案の比較、広告プレビューなど 11 種類のインタラクティブカード。数字はすべて、その回の計算結果と突き合わせます。</p></li><li class="card"><h3>アプリも同じオントロジーを読む</h3><p>アプリ作成アシスタントでダッシュボードや小さなツールを作ると、アプリの数字と出典はエージェントのカードと一致します。「停止」などのボタンを押すと、同じ確認カードが開きます。</p></li><li class="card"><h3>オントロジーが大きくても会話は軽いまま</h3><p>エージェントは上限のあるオントロジーの要約だけを持ち、詳細は必要なときに取得します。オブジェクトタイプが多くても会話を圧迫しません。</p></li><li class="card"><h3>レポートやファイルを作成</h3><p>コード実行をオンにすると、エージェントがコードを書いて分析し、PDF、Excel、Web ページを作ってライブラリに保存します。コードは Kumi がホストする実行サービスで動きます。</p></li></ul>
       </div>
     </section>
-
-    <section class="section section-alt" id="loop" aria-labelledby="loop-heading">
+    <section class="scenario" id="s-loyalty" aria-labelledby="s-loyalty-title">
       <div class="wrap">
-        <p class="kicker">04 · ループ：使うほど賢く</p>
-        <h2 id="loop-heading">使うほど、オントロジーが業務を理解する</h2>
-        <p class="section-lead">日々の利用で見つかったことは作成に戻ります。特別な保守作業をしなくても、オントロジーは使いながら少しずつ補われます。</p>
-        <div class="loop-grid">
-          <div class="loop-figure"><svg class="loop-svg" viewBox="-30 0 620 470" role="img" aria-labelledby="loop-title">
-  <title id="loop-title">作成・処理・活用がオントロジーを中心にループし、利用中の発見が作成に戻る</title>
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="loop-arrow"/></marker>
-    <marker id="arrow-back" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="loop-arrow-back"/></marker>
-  </defs>
-  <circle cx="280" cy="225" r="150" class="loop-track"/>
-  <path d="M341 88 A150 150 0 0 1 429.2 240.7" class="loop-arc" marker-end="url(#arrow)"/>
-  <path d="M368.2 346.4 A150 150 0 0 1 191.8 346.4" class="loop-arc" marker-end="url(#arrow)"/>
-  <path d="M130.8 240.7 A150 150 0 0 1 219 88" class="loop-arc loop-arc-back" marker-end="url(#arrow-back)"/>
-  <circle cx="280" cy="225" r="70" class="loop-center"/>
-  <text x="280" y="222" text-anchor="middle" class="loop-center-title">オントロジー</text>
-  <text x="280" y="246" text-anchor="middle" class="loop-center-sub">業務の共通定義</text>
-  <g class="loop-node"><circle cx="280" cy="75" r="48"/><text x="280" y="67" text-anchor="middle" class="loop-num">01</text><text x="280" y="91" text-anchor="middle" class="loop-label">作成</text></g>
-  <g class="loop-node"><circle cx="410" cy="300" r="48"/><text x="410" y="292" text-anchor="middle" class="loop-num">02</text><text x="410" y="316" text-anchor="middle" class="loop-label">処理</text></g>
-  <g class="loop-node"><circle cx="150" cy="300" r="48"/><text x="150" y="292" text-anchor="middle" class="loop-num">03</text><text x="150" y="316" text-anchor="middle" class="loop-label">活用</text></g>
-  <text x="448" y="140" text-anchor="start" class="loop-note"><tspan x="448" dy="0">定義どおり</tspan><tspan x="448" dy="1.35em">に計算</tspan></text>
-  <text x="280" y="412" text-anchor="middle" class="loop-note"><tspan x="280" dy="0">エージェントとアプリが利用</tspan></text>
-  <text x="112" y="118" text-anchor="end" class="loop-note loop-note-back"><tspan x="112" dy="0">シノニム</tspan><tspan x="112" dy="1.35em">改善提案</tspan><tspan x="112" dy="1.35em">ベンチマーク</tspan><tspan x="112" dy="1.35em">↺ 作成に戻る</tspan></text>
-</svg></div>
-          <ul class="loop-list"><li><h3>シノニムを自動で追加</h3><p>2 人以上が繰り返し使っているのに一致しない言い方は、翌日オントロジーに追加されます。取り消しもできます。</p></li><li><h3>改善提案は対応待ちへ</h3><p>エージェントが答えられなかった指標や訂正された点は記録され（言い方と回数だけで、会話の本文は保存しません）、作成アシスタントが定義を補ってレビューに回します。</p></li><li><h3>ベンチマークの質問が増えていく</h3><p>よく聞かれる質問はベンチマークの質問に加わり、次に定義を変えるときの変更前後の比較に使われます。</p></li><li><h3>媒体側の変化にも気づく</h3><p>広告媒体とストアから届くデータを毎日確認します。新しいフィールドは自動で反映し、名前や型が変わったものは確認を待ちます。</p></li></ul>
+        <p class="label">シナリオ 3 · 会員ポイント</p>
+        <h2 id="s-loyalty-title">ポイント交換率の計算方法を変えた。以前の回答はまだ正しい？</h2>
+        <p class="context">会員表とポイント履歴の 2 つの表があり、履歴の 3 行はどの会員にも一致しません。</p>
+        <div class="scenario-body">
+        <div class="split">
+          <div class="split-head" aria-hidden="true"><span>ステップ</span><span class="who who-ai">AI がしたこと</span><span class="who who-you">あなたがしたこと</span></div>
+          <ol class="split-rows"><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">1</span>モデルを作る</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>2 つの表から「会員」と「ポイント履歴」を作り、履歴の 92.5% が会員と一致することを確認。会員表に氏名と電話番号があるため個人情報として示し、同意があるまで保存しません。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>ワークスペースのオーナーとして、個人情報の保存に同意。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">2</span>データを接続</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>2 つの表を同じ会話の中でインポートし、会員と一致しない 3 行の扱いを先に確認しました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>「未関連にまとめる」を選ぶ。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">3</span>計算して見張る</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>交換率の計算方法を 2 つ示し、それぞれに自社の数字を付けました。「交換ポイント ÷ 獲得ポイント」は全体 45.4%、「交換した人数 ÷ ポイントの動きがあった人数」は 35.3%。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>1 つ選ぶ。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">4</span>チェック</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>その後「会員と一致しない履歴は含めない」と伝えると、交換率は 40.1% に。変更前後の両バージョンに 11 問のベンチマークの質問（チームがよく聞き、答えを確認済みの質問）へ回答させると、改善 2 件、記録された答えと合わないものが 2 件。続けて原因を調べ、計算の誤りではなく、質問に記録された期待値が変更前の 45.4% のままだったと突き止めました。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>「期待値を新しい定義の数字に更新」を選び、公開する。</p>
+          </li><li class="split-row">
+            <h3 class="stage"><span class="stage-n" aria-hidden="true">5</span>抜けを補う</h3>
+            <p class="ai"><span class="tag tag-ai">AI がしたこと</span>ベンチマークの質問が更新され、次に計算方法を変えるときも同じように比較されます。</p>
+            <p class="you"><span class="tag tag-you">あなたがしたこと</span>これ以上の作業はなし。</p>
+          </li></ol>
         </div>
-        <figure class="shot shot-wide"><a class="shot-link" href="assets/shots/changes-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/changes-ja.webp" width="962" height="385" alt="オントロジー概要の「変更を確認」。まだない指標についての対応待ちが、過去 30 日間の回数と人数付きで並び、今回自動適用された 1 件では新しい呼び方で施策が見つかるようになり、取り消すリンクがあります。" loading="lazy" decoding="async"></a></figure>
-      </div>
-    </section>
-
-    <section class="section" id="scenarios" aria-labelledby="scenarios-title">
-      <div class="wrap">
-        <p class="kicker">活用シーン</p>
-        <h2 id="scenarios-title">広告運用だけでなく、説明できる業務なら何でも</h2>
-        <p class="section-lead">以下はいずれも製品で実際に作成したシナリオです。質問とオブジェクトはその例から取っています。</p>
-        <ul class="cards cards-auto scenarios"><li class="card"><h3>DTC 広告の振り返り</h3><dl><dt>聞けること</dt><dd>「双 11 のチャネル別 ROAS（媒体報告値）」「新規顧客のリピートは？」</dd><dt>オントロジーの中身</dt><dd>キャンペーン、日次広告費、注文、顧客、施策</dd></dl></li><li class="card"><h3>会員ポイント</h3><dl><dt>聞けること</dt><dd>「先月の会員ランク別の平均注文金額」「ポイント交換率は？」</dd><dt>オントロジーの中身</dt><dd>会員、ポイント履歴、ランク別の指標</dd></dl></li><li class="card"><h3>店舗イベント</h3><dl><dt>聞けること</dt><dd>「店舗ごとのイベント費用合計」「店舗の顧客単価コストが 3 日連続で 50 を超えたら通知」</dd><dt>オントロジーの中身</dt><dd>店舗、店舗イベント、担当者と自動ルール</dd></dl></li><li class="card"><h3>コンテンツ・インフルエンサー施策</h3><dl><dt>聞けること</dt><dd>「先月の媒体別インフルエンサーのエンゲージメント単価」</dd><dt>オントロジーの中身</dt><dd>インフルエンサー、協業記録、投稿、個人情報の同意記録</dd></dl></li><li class="card"><h3>B2B リード</h3><dl><dt>聞けること</dt><dd>「リードから商談への転換率」「商談金額の合計」</dd><dt>オントロジーの中身</dt><dd>リード、商談、そのリレーションシップ</dd></dl></li></ul>
-      </div>
-    </section>
-
-    <section class="section section-alt" id="trust" aria-labelledby="trust-title">
-      <div class="wrap">
-        <p class="kicker">セキュリティとガバナンス</p>
-        <h2 id="trust-title">エージェントにできることは、すべて自社のルールの中で</h2>
-        <div class="trust-grid">
-          <ul class="trust-list"><li><h3>ロールと権限</h3><p>オーナー、編集者、メンバー、閲覧者の 4 つのロール。アセットはフォルダー単位で共有します。エージェントには、実行した人が見られるオントロジーだけが見えます。</p></li><li><h3>操作ログ</h3><p>オントロジーのアクション実行、連携の呼び出し、設定の変更を記録し、絞り込みや CSV エクスポートができます。</p></li><li><h3>個人情報のマスキングと同意</h3><p>氏名、メール、電話番号はワークスペースのオーナーが同意した場合のみ保存されます。画面、エクスポート、エージェントにはマスキングされた値だけが表示され、同意を撤回するとすぐに消去されます。</p></li><li><h3>確認とレビュー</h3><p>書き込みの前には確認カードが表示されます。確認必須の条件は自動実行でも適用されます。定義の変更はレビューを経て、アシスタントが単独で公開することはありません。</p></li><li><h3>3 言語対応</h3><p>中文・English・日本語。表示言語はアカウントごとに設定でき、用語は 3 言語で対応しています。</p></li></ul>
-          <figure class="shot "><a class="shot-link" href="assets/shots/consent-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/consent-ja.webp" width="758" height="678" alt="インフルエンサー名簿のインポートダイアログ。メール列が個人情報として示され、保存場所、閲覧できる人、エージェントにはマスキングされた値だけが見えること、撤回時の扱いが書かれ、ワークスペースのオーナーが同意にチェックしないとインポートできません。" loading="lazy" decoding="async"></a></figure>
+        <div class="gallery"><figure class="shot"><a class="shot-frame" href="assets/shots/c-metric-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/c-metric-ja.webp" width="655" height="184" alt="交換率の計算方法を尋ねる質問カード（中国語）：推奨の「交換ポイント ÷ 獲得ポイント」は全体 45.4%（ランク別 67.9%、51.5%、10.3%）、もう一方の「交換した会員数 ÷ ポイントの動きがあった会員数」は 35.3%。" loading="lazy" decoding="async"></a><figcaption>同じ交換率でも計算方法で 10 ポイント違います。AI が数字を並べ、あなたが選びます。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/c-compare-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/c-compare-ja.webp" width="638" height="383" alt="公開ダイアログ（中国語）：ベンチマークの質問 11 問中 11 問に回答可能。変更前後の比較は改善 2 件、悪化 0 件、重大な劣化 2 件で、質問ごとに新しい数字が期待値と一致しないと示されています。" loading="lazy" decoding="async"></a><figcaption>変更後、両バージョンが同じ質問に回答：改善 2 件、記録された答えと合わないもの 2 件。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/c-diagnose-ja.webp" target="_blank" rel="noopener"><img src="assets/shots/c-diagnose-ja.webp" width="704" height="460" alt="作成アシスタントの質問カード（中国語）：2 つの質問はいま 40.1% と計算されるが、期待値は変更前の 45.4% のまま。選択肢は期待値の更新（推奨）、計算方法を戻す、2 つの質問を削除。" loading="lazy" decoding="async"></a><figcaption>AI が、計算の誤りではなく期待値が古いことを突き止めます。どうするかはあなたが決めます。</figcaption></figure></div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="pricing" aria-labelledby="pricing-title">
+    <section class="why" id="why" aria-labelledby="why-title">
       <div class="wrap">
-        <p class="kicker">料金</p>
-        <h2 id="pricing-title">編集者とクレジットで課金。メンバーは無料</h2>
-        <p class="section-lead">メンバーと閲覧者は人数無制限・無料で、料金はオーナーと編集者の席数にかかります。クレジットは Kumi がホストするモデルと実行サービスに使われます。自社のモデル API キーを使う場合、モデルの呼び出しにはクレジットを消費しません。返信ごとにおおよその消費クレジットが表示され、「使用量」ページでメンバー別・エージェント別に確認できます。</p>
+        <h2 id="why-title">従来のソフトと比べて：モデリング、連携、計算式、テストを先に覚える必要がありません</h2>
+        <p class="section-lead">モデル作成、データ接続、指標の定義、変更のチェック。従来のソフトでは、どれも人が覚えてから一つずつ設定します。Kumi ではまず AI が引き受け、AI にできないことだけが人に回ります。</p>
+        <div class="table-wrap">
+          <table class="vs">
+            <thead><tr><td></td><th scope="col">従来の SaaS</th><th scope="col" class="col-kumi">Kumi</th></tr></thead>
+            <tbody><tr><th scope="row">業務モデル</th><td data-label="従来の SaaS">モデリングを学び、フォームでフィールドとリレーションを入力</td><td class="col-kumi" data-label="Kumi">AI がスプレッドシートと媒体のデータを読み、いくつか質問してモデルを作る</td></tr><tr><th scope="row">データ接続</th><td data-label="従来の SaaS">連携ページでコネクターを探し、項目の対応を自分で設定</td><td class="col-kumi" data-label="Kumi">足りないものは AI が同じ会話の中で接続するか、アップロードを頼む</td></tr><tr><th scope="row">指標</th><td data-label="従来の SaaS">計算式を書き、計算して初めて正しいかわかる</td><td class="col-kumi" data-label="Kumi">AI が複数の計算方法を示し、それぞれ自社データでの結果を付ける</td></tr><tr><th scope="row">変更のチェック</th><td data-label="従来の SaaS">テストを書き、自分で確認</td><td class="col-kumi" data-label="Kumi">AI が新旧の両バージョンに同じ質問を答えさせ、良くなったか悪くなったかを判断</td></tr><tr><th scope="row">日々の利用</th><td data-label="従来の SaaS">レポートを見て、自分で問題を探す</td><td class="col-kumi" data-label="Kumi">聞けば出典付きの答えが返り、異常は決まった時刻に通知</td></tr></tbody>
+          </table>
+        </div>
+        <h3 class="human-title">AI が代わりに決めない 4 つのこと</h3>
+        <ol class="human"><li><h4>計算方法を選ぶ</h4><p>業務上の判断だからです。AI は推奨し、それぞれの結果も計算して見せますが、代わりに決めることはしません。</p></li><li><h4>広告の変更を承認する</h4><p>同意なしに広告アカウントを変えることはありません。変更ごとに変更前後を示し、「許可」を押したときだけ実行し、レビュー基準を超えるものは上長の承認が必要です。レビュー済みで、ルールで自動実行をオンにしたアクションだけが自動で実行され、1 回に最大 5 件、取り消しもできます。</p></li><li><h4>個人情報の保存に同意する</h4><p>顧客の氏名、メール、電話番号は、ワークスペースのオーナーが同意した場合のみ保存されます。画面と AI にはマスキングされた値だけが表示されます。</p></li><li><h4>レビューして公開する</h4><p>チーム全員が見る数字が変わります。AI は提案するだけで、公開は人が決めます。</p></li></ol>
+      </div>
+    </section>
+
+    <section class="trust" aria-labelledby="trust-title">
+      <div class="wrap trust-inner">
+        <h2 id="trust-title">権限とセキュリティ</h2>
+        <ul><li>オーナー、編集者、メンバー、閲覧者の 4 つのロール</li><li>エクスポートできる操作ログ</li><li>個人情報はマスキングし、同意撤回ですぐ消去</li><li>書き込みは確認してから、重要なものはレビューを経て</li><li>中文・English・日本語</li></ul>
+      </div>
+    </section>
+
+    <section class="pricing" id="pricing" aria-labelledby="pricing-title">
+      <div class="wrap">
+        <h2 id="pricing-title">料金</h2>
+        <p class="section-lead">料金はオーナーと編集者の分だけで、メンバーと閲覧者は人数無制限・無料です。クレジットは Kumi がホストするモデルと実行サービスに使われます。自社のモデル API キーを使う場合、モデルの呼び出しにはクレジットを消費しません。</p>
         <ul class="plans"><li class="plan">
             <div class="plan-head"><h3>スターター</h3></div>
             <p class="price"><span class="price-num">¥24,800</span><span class="price-unit">/ 月</span></p>
             <p class="price-yearly">年払いなら月額換算 ¥19,800</p>
-            <ul class="plan-features"><li>編集者 2 人分を含む（追加 1 人 ¥4,980 / 月）</li><li>毎月 10,000 クレジット</li><li>シナリオ別オントロジー 3 個</li><li>アプリ 5 個</li><li>自動ルール 10 件、エージェントによる分析</li><li>評価、広告媒体への書き込み</li></ul>
+            <ul class="plan-features"><li>編集者 2 人分を含む</li><li>毎月 10,000 クレジット</li><li>シナリオ別オントロジー 3 個、自動ルール 10 件</li></ul>
             <a class="btn btn-secondary btn-block" href="/">使ってみる</a>
           </li><li class="plan plan-featured">
-            <div class="plan-head"><h3>プロ</h3><span class="badge">おすすめ</span></div>
+            <div class="plan-head"><h3>プロ</h3><span class="badge">無料トライアル</span></div>
             <p class="price"><span class="price-num">¥79,800</span><span class="price-unit">/ 月</span></p>
             <p class="price-yearly">年払いなら月額換算 ¥64,800</p>
-            <ul class="plan-features"><li>編集者 5 人分を含む（追加 1 人 ¥4,980 / 月）</li><li>毎月 40,000 クレジット</li><li>シナリオ別オントロジー無制限</li><li>アプリ 20 個</li><li>自動ルール 50 件</li><li>API キー：外部システムからエージェントを呼び出し</li></ul>
+            <ul class="plan-features"><li>編集者 5 人分を含む</li><li>毎月 40,000 クレジット</li><li>シナリオ別オントロジー無制限、自動ルール 50 件</li></ul>
             <a class="btn btn-primary btn-block" href="/">14 日間無料で試す</a>
           </li><li class="plan">
             <div class="plan-head"><h3>エンタープライズ</h3></div>
             <p class="price"><span class="price-num">¥300,000〜</span></p>
             <p class="price-yearly">年契約</p>
-            <ul class="plan-features"><li>編集者 15 人分を含む</li><li>毎月 200,000 クレジット</li><li>アプリと自動ルール無制限</li><li>プロのすべての機能</li></ul>
+            <ul class="plan-features"><li>編集者 15 人分を含む</li><li>毎月 200,000 クレジット</li><li>アプリと自動ルール無制限</li></ul>
             <a class="btn btn-secondary btn-block" href="/">お問い合わせ</a>
           </li></ul>
-        <p class="fine pricing-note">価格は税抜です。お支払い時に消費税 10% が加算されます。</p>
-        <p class="fine pricing-note">トライアル終了後にお支払いがない場合は、フリーに切り替わります：編集者 1 人、最大 5 人、毎月 500 クレジット（エコノミーモデルのみ）。</p>
+        <p class="fine">価格は税抜です。お支払い時に消費税 10% が加算されます。</p>
+        <p class="fine">トライアル終了後にお支払いがない場合は、フリーに切り替わります：編集者 1 人、毎月 500 クレジット。</p>
       </div>
     </section>
 
     <section class="final" aria-labelledby="final-title">
       <div class="wrap final-inner">
-        <img src="assets/brand/symbol.svg" width="56" height="56" alt="" class="final-mark">
-        <h2 id="final-title"><span class="h-line">業務を一度、</span><span class="h-line">Kumi に伝えてください</span></h2>
-        <p>テンプレートか表 1 つから始めて、初日から出典付きの数字を手に入れられます。</p>
-        <div class="steps">
-          <h3>初日の進め方</h3>
-          <ol><li>マーケティング向けスターターテンプレート（例：DTC EC）を選び、Meta アカウントから広告アカウントを選択</li><li>内容を確認してオントロジーを公開（広告媒体が 1 つだけでも公開できます）</li><li>作成アシスタントが会話の中で Shopify を接続し、施策一覧を会話にドロップ</li><li>このオントロジーで答えるエージェントを選び、「双 11 のチャネル別 ROAS」を聞いて、カード下部の出典を確認</li></ol>
-          
-        </div>
-        <div class="actions actions-center">
-          <a class="btn btn-primary" href="/">14 日間無料で試す</a>
-          <a class="btn btn-secondary" href="#main">ページ上部へ</a>
-        </div>
+        <img src="assets/brand/symbol.svg" width="48" height="48" alt="" class="final-mark">
+        <h2 id="final-title">14 日間、手元の疑問を 1 つ試してみてください</h2>
+        <p>テンプレートを選ぶか、表を 1 つアップロードするだけ。AI が順番に質問し、初日から出典付きの数字を出せます。</p>
+        <a class="btn btn-primary" href="/">14 日間無料で試す</a>
       </div>
     </section>
   </main>
@@ -250,8 +230,8 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <img src="assets/brand/logo.svg" width="71" height="20" alt="Kumi">
-      <p>Kumi は中国語・日本語の「组 / 組」から。エージェントのチームを組む。</p>
-      <nav class="langs langs-footer" aria-label="言語"><a href="index.html" hreflang="zh-CN" lang="zh-CN"><span class="lang-long">中文</span><span class="lang-short" aria-hidden="true">中</span></a><a href="en.html" hreflang="en" lang="en"><span class="lang-long">English</span><span class="lang-short" aria-hidden="true">EN</span></a><a href="ja.html" hreflang="ja" lang="ja" aria-current="page"><span class="lang-long">日本語</span><span class="lang-short" aria-hidden="true">日</span></a></nav>
+      <p>Kumi は中国語・日本語の「组 / 組」から。</p>
+      <nav class="langs" aria-label="言語"><a href="index.html" hreflang="zh-CN" lang="zh-CN"><span class="lang-long">中文</span><span class="lang-short" aria-hidden="true">中</span></a><a href="en.html" hreflang="en" lang="en"><span class="lang-long">English</span><span class="lang-short" aria-hidden="true">EN</span></a><a href="ja.html" hreflang="ja" lang="ja" aria-current="page"><span class="lang-long">日本語</span><span class="lang-short" aria-hidden="true">日</span></a></nav>
       <p class="fine">© 2026 Kumi</p>
     </div>
   </footer>

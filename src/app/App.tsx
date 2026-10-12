@@ -14,12 +14,15 @@ import { BootScreen, OfflineScreen } from "./StatusScreens";
 import { useBootstrap } from "./useBootstrap";
 import { useRoute } from "./useRoute";
 import { PublicLinkPage } from "./PublicLinkPage";
+import { VerifyEmailLanding, takeVerifyEmailFlash } from "./VerifyEmail";
 import type { Route } from "./routes";
 
 export default function App() {
   const route = useRoute();
   // 公开分享链接：任何人无需登录。必须在登录态与 bootstrap 之前分流——不发 /bootstrap、不弹登录页，也不会触发 401 重新登录
   if (route.name === "publicLink") return <PublicLinkPage key={route.token} token={route.token} />;
+  // 验证邮件里的链接：验证完换回首页（不留历史），结果在下面的外壳 / 登录页上提示（不需要登录）
+  if (route.name === "verifyEmail") return <VerifyEmailLanding token={route.token} />;
   return <Kumi route={route} />;
 }
 
@@ -37,6 +40,12 @@ function Kumi({ route }: { route: Route }) {
     [],
   );
   const ready = state.status === "ready";
+  // 邮箱验证的结果：等外壳或登录页（各自带 Toaster）出来再提示
+  useEffect(() => {
+    if (state.status !== "ready" && state.status !== "auth") return;
+    const f = takeVerifyEmailFlash();
+    if (f) (f.ok ? toast.success : toast.error)(f.text);
+  }, [state.status]);
   useEffect(() => {
     // 退出登录、回到登录页之后，之前的 401 不再算数
     if (!ready) setReauth(false);

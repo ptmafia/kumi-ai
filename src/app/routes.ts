@@ -57,6 +57,8 @@ export type Route =
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   | { name: "invite"; token: string }
+  /** 邮箱验证邮件里的链接（server/email-verify.ts）：处理完立即回首页并提示，不是一个页面 */
+  | { name: "verifyEmail"; token: string }
   /** 空间内分享链接（登录后打开，获得查看权限后跳到资产） */
   | { name: "link"; token: string }
   /** 公开分享链接（无需登录、只读） */
@@ -127,6 +129,8 @@ export function toHash(r: Route): string {
       return `#/apps/${e(r.ref)}`;
     case "invite":
       return `#/invite/${e(r.token)}`;
+    case "verifyEmail":
+      return `#/verify-email/${e(r.token)}`;
     case "link":
       return `#/l/${e(r.token)}`;
     case "publicLink":
@@ -249,6 +253,8 @@ function parse(raw: string): Route {
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;
+    case "verify-email":
+      return seg[1] ? { name: "verifyEmail", token: seg[1] } : HOME;
     case "l":
       return seg[1] ? { name: "link", token: seg[1] } : HOME;
     case "s":

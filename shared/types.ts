@@ -358,7 +358,8 @@ export type Workspace = {
 };
 export type Bootstrap = {
   /** locale：账号上存的界面语言（zh / en / ja），空 = 跟随浏览器 */
-  user: { id: string; name: string; email: string; locale?: string | null };
+  /** emailVerified：邮箱是否已验证（server/email-verify.ts）；账号设置的邮箱旁据此显示「未验证 · 重新发送」 */
+  user: { id: string; name: string; email: string; locale?: string | null; emailVerified?: boolean };
   workspaces: Workspace[];
   workspace: Workspace;
   resources: Resource[];
@@ -401,6 +402,8 @@ export type Bootstrap = {
   apps: { pinned: PinnedApp[] };
   /** 平台管理员（.env 的 PLATFORM_ADMIN_USER_IDS 与已验证的 PLATFORM_ADMIN_EMAILS，server/platform-admin.ts）：可以管理应用商店、订阅与价目 */
   isPlatformAdmin: boolean;
+  /** 平台管理员身份来源（账号设置里显示）：via = 按用户 ID / 按已验证的邮箱；pendingEmail = 邮箱在 PLATFORM_ADMIN_EMAILS 里但还没验证。不相干的人没有 */
+  platformAdmin?: { via: "userId" | "email" | null; pendingEmail: boolean };
   /** 未读的站内通知数 */
   unreadNotifications?: number;
   /** 有新结果的会话数（真实会话、未归档、你看得到的）：浏览器标签标题「（M 个新结果）」 */

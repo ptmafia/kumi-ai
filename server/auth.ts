@@ -43,17 +43,18 @@ function sessionToken(req: Pick<IncomingMessage, "headers">): string | undefined
 }
 export async function getUser(
   req: IncomingMessage,
-): Promise<{ id: string; email: string; name: string; locale: string | null } | undefined> {
+): Promise<{ id: string; email: string; name: string; locale: string | null; emailVerified: boolean } | undefined> {
   const raw = sessionToken(req);
   if (!raw) return undefined;
   const row = await repo(AuthSessions)
     .createQueryBuilder("s")
     .innerJoin("users", "u", "s.userId = u.id")
-    .select(["u.id AS id", "u.email AS email", "u.name AS name", "u.locale AS locale"])
+    .select(["u.id AS id", "u.email AS email", "u.name AS name", "u.locale AS locale", "u.emailVerifiedAt AS verifiedat"])
     .where("s.token = :token", { token: sha(raw) })
     .andWhere("s.expiresAt > :t", { t: now() })
     .getRawOne();
-  return row ? { id: row.id, email: row.email, name: row.name, locale: row.locale ?? null } : undefined;
+  // 邮箱是否已验证（server/email-verify.ts）：账号设置里邮箱旁的「未验证 · 重新发送」据此显示
+  return row ? { id: row.id, email: row.email, name: row.name, locale: row.locale ?? null, emailVerified: row.verifiedat != null } : undefined;
 }
 export async function requireUser(req: IncomingMessage) {
   const u = await getUser(req);
@@ -258,24 +259,31 @@ const PASSWORD_WINDOW_MS = 15 * 60_000;
 const PASSWORD_MAX_FAILURES = 10;
 const passwordFailures = new Map<string, { count: number; since: number }>();
 
+/**
+ * 核对当前密码（改密码、改邮箱共用）。按账号计失败次数（会话被盗时换 IP 猜当前密码也会被挡住）：15 分钟内 10 次失败就暂停。
+ * 不对返回 400 而不是 401：401 会让前端当成登录过期、弹出重新登录。
+ */
+export async function checkCurrentPassword(userId: string, current: string): Promise<void> {
+  const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, password: true } });
+  if (!u) fail(401, "请先登录");
+  const t = now();
+  const f = passwordFailures.get(userId);
+  if (f && t - f.since < PASSWORD_WINDOW_MS && f.count >= PASSWORD_MAX_FAILURES) fail(429, "当前密码输错次数过多，请 15 分钟后再试");
+  if (!checkPassword(current, u!.password)) {
+    const cur = f && t - f.since < PASSWORD_WINDOW_MS ? f : { count: 0, since: t };
+    passwordFailures.set(userId, { count: cur.count + 1, since: cur.since });
+    fail(400, "当前密码不正确");
+  }
+  passwordFailures.delete(userId);
+}
+
 export async function changePassword(
   req: Pick<IncomingMessage, "headers">,
   userId: string,
   input: unknown,
 ): Promise<{ signedOutSessions: number }> {
   const b = parse(z.object({ current: z.string().min(1).max(128), next: accountSchema.shape.password }), input);
-  const u = await repo(Users).findOne({ where: { id: userId }, select: { id: true, password: true } });
-  if (!u) fail(401, "请先登录");
-  // 按账号计失败次数（会话被盗时换 IP 猜当前密码也会被挡住）：15 分钟内 10 次失败就暂停
-  const t = now();
-  const f = passwordFailures.get(userId);
-  if (f && t - f.since < PASSWORD_WINDOW_MS && f.count >= PASSWORD_MAX_FAILURES) fail(429, "当前密码输错次数过多，请 15 分钟后再试");
-  if (!checkPassword(b.current, u!.password)) {
-    const cur = f && t - f.since < PASSWORD_WINDOW_MS ? f : { count: 0, since: t };
-    passwordFailures.set(userId, { count: cur.count + 1, since: cur.since });
-    fail(400, "当前密码不正确");
-  }
-  passwordFailures.delete(userId);
+  await checkCurrentPassword(userId, b.current);
   if (b.current === b.next) fail(400, "新密码不能与当前密码相同");
   // scrypt 是同步计算，放在数据库调用之外
   const password = hashPassword(b.next);

@@ -279,7 +279,7 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <AccountDialog user={user} open={account} onClose={() => setAccount(false)} />
+      <AccountDialog user={user} platformAdmin={data.platformAdmin} open={account} onClose={() => setAccount(false)} />
       <NewWorkspaceDialog open={creating} onClose={() => setCreating(false)} refresh={refresh} platformAdmin={!!data.isPlatformAdmin} />
     </>
   );

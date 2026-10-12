@@ -12,7 +12,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, Events, Idempotency, Invites, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
+import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
 import { pruneNotifications } from "../assets/notifications";
@@ -69,6 +69,8 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   expired += (await repo(OAuthStates).delete({ expiresAt: LessThan(t) })).affected ?? 0;
   expired += (await repo(AppTokens).delete({ expiresAt: LessThan(t) })).affected ?? 0;
   expired += (await repo(Invites).delete({ expiresAt: LessThan(t - 30 * DAY), acceptedAt: IsNull() })).affected ?? 0;
+  // 邮箱验证链接：过期 30 天后删（重新发送的限频只看最近 24 小时）
+  expired += (await repo(EmailVerifications).delete({ expiresAt: LessThan(t - 30 * DAY) })).affected ?? 0;
   // 站内通知：已读 90 天、未读 180 天
   expired += await pruneNotifications(t);
   // 撤销或过期 30 天以上的分享链接

@@ -36,6 +36,9 @@
 | PATCH | /me/membership | `{ ruleMail: boolean }` 自己在当前工作空间收不收自动规则的每日汇总邮件（`memberships.ruleMail`）；API Key 403。返回 `{ ruleMail }` |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
+| POST | /auth/email | 改邮箱：`{ email, password }`（当前密码）。改后变回未验证、给新邮箱发验证邮件，返回 `{ email, emailed }`（`emailed=false`：没配发信，链接写在服务端日志里）。当前密码不对 400、邮箱已被任何账号占用 409 |
+| POST | /auth/verify-email | 点开验证邮件里的链接（`#/verify-email/<token>`）后由前端提交 `{ token }`，**不需要登录**（令牌即凭据，按 IP 限流）。成功返回 `{ email }` 并记审计 `user.email.verified`；令牌无效 404，用过 / 过期（24 小时）/ 邮箱已改过 410 |
+| POST | /auth/verify-email/resend | 重新发送验证邮件（账号设置「未验证 · 重新发送」）：返回 `{ email, emailed }`；已验证 409；1 分钟内发过、24 小时内已发 5 次 429 |
 | GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind` 是 `conversation` 或 `automation`——自动规则建的会话也进「最近」、界面带「自动规则」标记，未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
 | POST | /workspaces | `{ name, plan?: "internal" }` 创建工作空间（仅登录）。同时建订阅与积分余额：套餐按 `KUMI_BILLING_DEFAULT_PLAN`（非生产默认「内部」）；`plan: "internal"` 只对平台管理员生效（别人传了忽略） |
 | GET | /billing/status | 账号菜单那一行（所有角色）：`{ plan, status, trialEndsAt, available }`——`plan` 为 `free / starter / pro / enterprise / agency_client / internal`，`available` 是可用积分（向上取整，可为负 = 透支中；「内部」套餐不限额度为 `null`） |
@@ -152,6 +155,7 @@
 - Agent 的 `data.memoryWrite`（允许保存记忆）要有 `data.memoryEnabled`（记忆，默认开）：两个同时给、`memoryEnabled: false` 时 `memoryWrite` 存成 `false`（`shared/agent-memory.ts`，与编辑页同一条规则）。
 - Agent 的 `data.appCreator`（能做应用，默认关）要有 `data.sandboxTools`（能运行代码、处理文件）：`sandboxTools` 不是 `true` 时 `appCreator` 存成 `false`（`shared/agent-sandbox.ts`，与编辑页同一条规则）。能做应用决定内置技能 `app-creator` 与 `publish_app` 工具（还要工作空间配好执行环境、开通应用发布）；只开沙箱不再带它们。
 - bootstrap 的 `ruleMail`（可选）：账户菜单「自动规则的提醒同时发邮件（每天一封）」的开关值；只在部署配了邮件服务（`KUMI_MAIL_PROVIDER` 不是 none）、且工作空间里至少有一条通知别人（负责人、本体所有者或指定成员）的自动规则时才有，没有这个字段就不显示开关。邮件底部的关闭链接是 `#/?account=mail`，打开账户菜单。
+- bootstrap 的 `user.emailVerified`（`GET /auth/status` 的 `user` 同样带）：邮箱是否已验证；账号设置据此在邮箱旁显示「未验证 · 重新发送」或「已验证」。`platformAdmin`（可选）：`{ via: "userId" | "email" | null, pendingEmail }`——平台管理员身份来源（按 `PLATFORM_ADMIN_USER_IDS` / 按已验证的 `PLATFORM_ADMIN_EMAILS`），或邮箱在名单里但还没验证（`via: null, pendingEmail: true`）；与平台管理员无关的人没有这个字段。
 - bootstrap 的 `settings.sandboxReady`：工作空间的执行环境配好没有（与服务端 `sandboxSettingsFor` 同一判断）；和 `settings.publish.available / enabled` 一起是前端算内置技能条件的依据（`shared/builtin-skills.ts` `builtinEnvOf`）。
 - Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
 - Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（公共本体或场景，最多 5 个；写 `"core"` 时换成公共本体的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（公共本体原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。

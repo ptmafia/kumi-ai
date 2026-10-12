@@ -482,5 +482,7 @@ const dict: Record<string, string> = {
   "Agent 的代码执行默认不用逐次确认（在 Agent 的「代码执行前确认」里改），运行技能里的脚本每次都要确认。": "By default, an agent's code execution doesn't ask for approval each time (change this with the agent's \"Require approval for code execution\"). Running scripts in skills always asks.",
   "推理模型（勾选后可以在 Agent 里设置思考等级）": "Reasoning model (lets you set a thinking level on agents)",
   "回答前会先思考；可以在 Agent 的「高级 → 模型与运行」里设思考等级": "Thinks before answering; set the thinking level in the agent's \"Advanced → Model & run\"",
+  "audit::验证邮箱": "Verified email",
+  "audit::修改邮箱": "Changed email",
 };
 export default dict;

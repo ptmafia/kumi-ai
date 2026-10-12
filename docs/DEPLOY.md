@@ -84,7 +84,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `KUMI_MAIL_PROVIDER` | none | `none`：不发信，邀请时界面给出链接、由所有者自己转发；`ses`：预留的 Amazon SES 发信（**目前是占位**：读配置、记日志、不真正发出，邀请链接照常生成）。实现位置在 `server/mail.ts` 的 `sesSender`，调用方不用改 |
+| `KUMI_MAIL_PROVIDER` | none | `none`：不发信，邀请时界面给出链接、由所有者自己转发；邮箱验证链接写进服务端日志（生产应配发信，否则用户收不到验证邮件）；`ses`：预留的 Amazon SES 发信（**目前是占位**：读配置、记日志、不真正发出，邀请链接照常生成）。实现位置在 `server/mail.ts` 的 `sesSender`，调用方不用改 |
 | `KUMI_MAIL_SES_REGION` | — | `ses` 时必填：SES 所在区域（例如 `ap-northeast-1`） |
 | `KUMI_MAIL_FROM` | — | `ses` 时必填：已在 SES 验证过的发件人地址 |
 
@@ -107,8 +107,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 平台托管的执行环境（部署 `sandbox/cloudflare-executor` 后填）。配了以后，没设置过执行服务的工作空间默认就用它，见 [SANDBOX.md](SANDBOX.md) |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签，见 [APPS.md](APPS.md) |
-| `PLATFORM_ADMIN_USER_IDS` | 平台管理员（超级管理员）的用户 ID，逗号分隔（用户 ID 在「账号菜单 → 账号设置」里能看到） |
-| `PLATFORM_ADMIN_EMAILS` | 平台管理员的邮箱，逗号分隔、不区分大小写；与上一项取并集。**只对邮箱已验证的账号生效**——Kumi 目前还没有邮箱验证流程，上线前请用 `PLATFORM_ADMIN_USER_IDS`（按未验证邮箱认人会被抢注冒充） |
+| `PLATFORM_ADMIN_USER_IDS` | 平台管理员（超级管理员）的用户 ID，逗号分隔（用户 ID 在「账号菜单 → 账号设置」里能看到）。重启后立即生效 |
+| `PLATFORM_ADMIN_EMAILS` | 平台管理员的邮箱，逗号分隔、不区分大小写；与上一项取并集。**只对邮箱已验证的账号生效**（按未验证邮箱认人会被抢注冒充）：名单里的人点开验证邮件后立即成为平台管理员，不用再重启 |
 | `KUMI_REGION` | `global`（默认）或 `cn`：中国区单独部署，只收人民币，「Kumi 模型」只放国产模型（DeepSeek、Qwen、Kimi） |
 | `KUMI_MODEL_KEY_DEEPSEEK` / `_DASHSCOPE` / `_MOONSHOT` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | 「Kumi 模型」（平台托管模型）的上游 Key：配了哪家，那家的模型才出现在每个工作空间的「Kumi 模型」连接里（再按 `KUMI_REGION` 筛）；一个都不配时不建这条连接（与以前一样，新工作空间用演示模型）。各家对应的模型见 `.env.example` |
 | `KUMI_BILLING_DEFAULT_PLAN` | 新建工作空间默认进哪一档：`internal`（内部：不计费、不设限）/ `trial`（专业版试用，不满足试用条件时免费版）/ `free`。不设时生产环境 `trial`，其他环境 `internal` |
@@ -123,17 +123,18 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 - **Kumi 模型的上游 Key**：只放在部署平台的密钥管理里（与 `CF_API_TOKEN` 一样是平台凭据），不进仓库；租户看不到、改不了、删不掉「Kumi 模型」连接，日志与展示路径都会遮掉这些值。出站仍走受控网络出口（`llmFetch`）。改了要重启；启动时给还没有「Kumi 模型」连接的工作空间补建（幂等），原来没有可用默认模型的工作空间会把它设成默认。某一家的 Key 撤掉后，选了那家模型的 Agent 运行时提示「暂时不可用，请换一个模型」。
 
-- 改了 `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` / `KUMI_BILLING_DEFAULT_PLAN` 要**重启服务**才生效（启动时读环境变量，多实例每个实例都要重启）。
+- 改了 `PLATFORM_ADMIN_USER_IDS` / `PLATFORM_ADMIN_EMAILS` / `KUMI_BILLING_DEFAULT_PLAN` 这几个环境变量要**重启服务**才生效（多实例每个实例都要重启）。名单不变、只是有人验证了邮箱，不用重启。
 - 只有平台管理员看得到「账号菜单 → 平台管理」（也在设置左侧导航的「平台管理」一组）：「商店管理」与「订阅」（「订阅」里有「价目」）；不管他在当前工作空间里是什么角色。API Key 永远不是平台管理员。
 - **内部套餐怎么开**：平台管理员在「订阅」里找到工作空间 →「更改」→ 选「内部」，原因必填，写操作审计；平台管理员自己新建工作空间时可以直接选「内部」。已有工作空间升级到计费版本时一律进「内部」（迁移 `1758000050000-Billing`）。
 - **套餐与积分包的价格**：代码里有默认价目（`shared/billing/plans.ts`）；平台管理员在「订阅 → 价目」新建版本（价格、含席位、月积分、权益；积分包的积分数、价格、有效期）并上架后，新购买按新版本，已订阅的按原价到续约。内部套餐的配额也在这里改，上架即生效。
 
 #### 超级管理员：指定、开内部套餐、配积分包（一步步）
 
-1. **指定超级管理员（平台管理员）**：用 `PLATFORM_ADMIN_USER_IDS`（逗号分隔的用户 ID），改完重启服务（多实例每个都重启）。
-   - 查自己的用户 ID：先正常注册 / 登录 Kumi → 左下角账号菜单 →「账号设置」→「用户 ID」一行，点右边的复制按钮（形如 `user_…`）。也可以直接查库：`SELECT id FROM users WHERE email = 'you@company.com';`。
-   - **`PLATFORM_ADMIN_EMAILS` 现在不会生效**：它只认邮箱已验证（`users.emailVerifiedAt` 有值）的账号，而 Kumi 目前没有任何验证邮箱的流程、也没有代码写这一列，所以只配邮箱的人登录后**不是**平台管理员（看不到「平台管理」）。上线邮箱验证之前一律用 `PLATFORM_ADMIN_USER_IDS`（见上线清单「邮箱验证流程」）。
-   - 生效的标志：账号菜单里出现「平台管理」，设置左侧导航最下面多一组「平台管理」：「商店管理」「订阅」。
+1. **指定超级管理员（平台管理员）**：两种方式都可以，取并集；改环境变量后重启服务（多实例每个都重启）。
+   - **按用户 ID（`PLATFORM_ADMIN_USER_IDS`，立即生效）**：先正常注册 / 登录 Kumi → 左下角账号菜单 →「账号设置」→「用户 ID」一行，点右边的复制按钮（形如 `usr_…`）。也可以直接查库：`SELECT id FROM users WHERE email = 'you@company.com';`。填进去、重启，登录后就是平台管理员。
+   - **按邮箱（`PLATFORM_ADMIN_EMAILS`，要先验证邮箱）**：只认邮箱已验证（`users.emailVerifiedAt` 有值）的账号。注册后 Kumi 会给这个邮箱发验证邮件（链接 24 小时有效、只能用一次）；点开后**立即**成为平台管理员，不用再重启。没收到或过期了：「账号设置」里邮箱旁点「重新发送」（1 分钟 1 次、24 小时最多 5 次）。验证之前，「账号设置」里「平台管理员」一行写「验证邮箱后成为平台管理员」。改了邮箱会变回未验证，要重新验证。
+   - **没配发信时**（`KUMI_MAIL_PROVIDER` 不设，或 `ses` 还是占位）：验证邮件不会真的发出，验证链接写进服务端日志（一行 `没有配置发信，邮箱验证链接写在这里…`，字段 `to=` 是收件邮箱、`url=` 是链接）。本地开发直接从日志里复制 `url` 在浏览器打开；生产请配好发信，或改用 `PLATFORM_ADMIN_USER_IDS`。链接地址用 `KUMI_PUBLIC_URL`（没配时按请求的 Host）。
+   - 生效的标志：账号菜单里出现「平台管理」，设置左侧导航最下面多一组「平台管理」：「商店管理」「订阅」；「账号设置」里「平台管理员」一行写明「是 · 按用户 ID 指定」或「是 · 按邮箱指定」。
 2. **把一个工作空间改成内部套餐**（不收费、不限积分、所有功能不设上限）：账号菜单 →「平台管理」→ 左侧「订阅」（地址 `#/subscriptions`）→ 在搜索框输入工作空间名称、ID 或所有者邮箱 → 点那一行 → 右侧抽屉「订阅」一节点「更改」→「套餐」选「内部」→ 填原因 →「保存」。**立即生效**（本周期积分改为不限，被积分用完拦住的运行马上能发），操作记在那个工作空间的「操作审计」里（`billing.subscription.admin_update`）。
    - 想让以后**所有新建**的工作空间都进内部：设 `KUMI_BILLING_DEFAULT_PLAN=internal` 并重启（不设时非生产环境默认就是 `internal`）。只想给自己新建的：平台管理员在「新建工作空间」对话框里勾「使用内部套餐」。
    - 同一个「更改」里也能设「客户工作空间」（代理商客户，每月 8,000 积分）、企业版，以及付款周期、编辑者席位、到期日和「权益覆盖」（企业合同的个别条款，只对这一个工作空间生效）。平台管理员改出来的付费套餐不会自动续费、到期日只作提醒，到期不会自动降级；需要收款时用下面的「登记账单」。正在用银行卡按期自动付款的工作空间，套餐 / 周期 / 席位只能由所有者在「套餐与账单」里改，这里只能改权益覆盖。

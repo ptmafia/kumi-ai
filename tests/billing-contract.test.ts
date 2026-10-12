@@ -38,9 +38,9 @@ test("运行保护：积分用完的收尾轮有自己的提示", () => {
   assert.deepEqual(guardNotices({ wrapUp: "credits" }), [NOTICE_FINAL_CREDITS]);
 });
 
-test("设置分区：所有者 10 个（套餐与账单、用量排在成员后面），成员 3 个；平台管理有「订阅」的名字", () => {
+test("设置分区：所有者 9 个（执行服务并进「数据与存储」）（套餐与账单、用量排在成员后面），成员 3 个；平台管理有「订阅」的名字", () => {
   const owner = settingsSections("owner", false);
-  assert.equal(owner[0].items.length, 10);
+  assert.equal(owner[0].items.length, 9);
   assert.deepEqual(owner[0].items.slice(0, 4), ["models", "members", "billing", "usage"]);
   assert.deepEqual(settingsSections("member", false)[0].items, ["models", "usage", "data"]);
   assert.equal(paneLabel("billing"), "套餐与账单");

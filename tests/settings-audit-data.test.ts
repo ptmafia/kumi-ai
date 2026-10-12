@@ -85,7 +85,6 @@ test("auditTarget：资源写成「类型「名称」」，回滚带版本号；
   assert.deepEqual(auditTarget(entry("member.add", "usr_1", { role: "viewer" }), lookups), { text: "走查员（查看者）", mono: false });
   assert.deepEqual(auditTarget(entry("apikey.revoke", "key_1"), lookups), { text: "CI", mono: false });
   assert.deepEqual(auditTarget(entry("mcp.authorize.start", "mcp_1"), lookups), { text: "MCP 服务「ads-mcp」", mono: false });
-  assert.deepEqual(auditTarget(entry("settings.update", "ws_1", { sandboxUrl: "" }), lookups), { text: "执行服务设置", mono: false });
 });
 
 /** 服务端按 seq 倒序返回：第一页 seq 从 top 往下数 n 条 */
@@ -155,7 +154,7 @@ test("修复 F1：withMoreError 只在 ready 态生效，保留原有 entries/ha
 test("DataPage：运行时版本只给平台管理员看，标签不出现内部组件名；版本来自构建注入，node 里没有注入时显示「未知」", () => {
   assert.equal(PI_CORE_VERSION, "未知");
   const html = renderToStaticMarkup(
-    h(DataPage, { data: { workspace: { id: "w", name: "Martech 工作空间", role: "viewer" }, settings: { sandboxUrl: "", hasSandboxKey: false, allowPrivateIntegrations: false, storage: { database: "postgres", retentionDays: 30 } }, isPlatformAdmin: false } as any }),
+    h(DataPage, { data: { workspace: { id: "w", name: "Martech 工作空间", role: "viewer" }, settings: { sandboxReady: false, allowPrivateIntegrations: false, storage: { database: "postgres", retentionDays: 30 } }, isPlatformAdmin: false } as any }),
   );
   // 普通成员（含工作空间所有者）不显示运行时版本这一行
   assert.doesNotMatch(html, /Pi Core|运行时/);

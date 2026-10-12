@@ -337,7 +337,7 @@ test("规则 7：旧页面与兼容层已经删除，没有残留引用（spec �
   assert.deepEqual(bad, []);
 });
 
-test("规则 5 补充：<object> 只能出现在 PreviewFrame（E2B 预览）与 FileAsset（PDF 的 blob 预览）里", () => {
+test("规则 5 补充：<object> 只能出现在 PreviewFrame（执行环境里的预览）与 FileAsset（PDF 的 blob 预览）里", () => {
   const OBJECT_ALLOWED = new Set(["src/components/PreviewFrame.tsx", "src/features/assets/FileAsset.tsx"]);
   const bad = files.filter((f) => /<object\b/.test(f.s) && !OBJECT_ALLOWED.has(f.p)).map((f) => f.p);
   assert.deepEqual(bad, []);

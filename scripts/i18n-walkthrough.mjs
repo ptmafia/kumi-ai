@@ -27,7 +27,6 @@ const PAGES = [
   ["settings-models", "/#/settings/models"],
   ["settings-members", "/#/settings/members"],
   ["settings-api-keys", "/#/settings/api-keys"],
-  ["settings-sandbox", "/#/settings/sandbox"],
   ["settings-audit", "/#/settings/audit"],
   ["settings-data", "/#/settings/data"],
 ];

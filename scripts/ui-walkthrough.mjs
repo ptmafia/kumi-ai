@@ -433,7 +433,7 @@ try {
   });
   // ---- M3：设置页逐个子页（spec §18.3 第 8 步）
   await page.goto(base + "/#/settings/models");
-  for (const label of ["模型连接", "成员", "API Key", "执行服务", "应用发布", "操作审计", "数据与存储"])
+  for (const label of ["模型连接", "成员", "API Key", "应用发布", "操作审计", "数据与存储"])
     await step(`设置-${label}`, async () => {
       await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: label, exact: true }).click();
       await page.getByRole("heading", { name: label, exact: true }).waitFor();
@@ -461,25 +461,40 @@ try {
     await page.getByRole("list", { name: "API Key", exact: true }).getByRole("listitem").filter({ hasText: "走查 Key" }).waitFor();
     if ((await page.content()).includes(secret)) throw new Error("关掉之后页面上不应再出现明文");
   });
-  // 原 ui-audit-legacy 的 R4：失败提示不能是白底
-  let sandboxModeBefore = "";
+  // 原 ui-audit-legacy 的 R4：失败提示不能是白底。执行服务没有可保存的设置了，改用「创建 API Key」并在浏览器里把请求改成 400
   await step("设置-失败提示", async () => {
     allowHttp400 = true;
-    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "执行服务", exact: true }).click();
-    sandboxModeBefore = (await page.getByRole("radio", { checked: true }).first().textContent()) ?? "";
-    await page.getByRole("radio", { name: "自建执行服务", exact: true }).click();
-    await page.getByLabel("执行服务地址").fill("https://10.0.0.1/execute");
-    await page.getByRole("button", { name: "保存执行服务设置", exact: true }).click();
+    await page.route("**/api/api-keys", (r) =>
+      r.request().method() === "POST" ? r.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "走查：模拟失败" }) }) : r.continue(),
+    );
+    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "API Key", exact: true }).click();
+    await page.getByRole("button", { name: "创建 API Key", exact: true }).first().click();
+    await m3drawer().getByLabel("用途名称").fill("走查失败 Key");
+    await m3drawer().getByRole("button", { name: "创建", exact: true }).click();
     const toast = page.locator('[data-sonner-toast][data-type="error"]').first();
     await toast.waitFor();
     await page.waitForTimeout(400);
     const bg = await toast.evaluate((el) => getComputedStyle(el).backgroundColor);
     if (/^rgba?\(255, 255, 255(, 1)?\)$/.test(bg) || bg === "rgba(0, 0, 0, 0)") throw new Error("失败提示是白底：" + bg);
   });
+  await page.unroute("**/api/api-keys");
   allowHttp400 = false;
-  // 没保存成功的 URL 留在表单里，之后离开这一页会先问"放弃未保存的更改？"（终审 M2）：清回已保存的空值、切回原来的模式
-  await page.getByLabel("执行服务地址").fill("");
-  if (sandboxModeBefore) await page.getByRole("radio", { name: sandboxModeBefore, exact: true }).click();
+  // 没创建成功的抽屉还开着：关掉（有填写内容时会先问是否放弃）
+  await page.keyboard.press("Escape");
+  const discard = page.getByRole("alertdialog").filter({ hasText: "放弃未保存的更改" });
+  if (await discard.waitFor({ timeout: 2000 }).then(() => true, () => false)) {
+    await discard.getByRole("button", { name: "放弃更改", exact: true }).click();
+    await confirmGone();
+  }
+
+  // 执行服务：只读状态在「数据与存储」里，没有输入框和保存按钮
+  await step("设置-执行服务状态", async () => {
+    await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: "数据与存储", exact: true }).click();
+    const sec = page.locator("section#sandbox");
+    await sec.getByRole("heading", { name: "执行服务", exact: true }).waitFor();
+    if (await sec.locator("input, select, textarea, button").count()) throw new Error("执行服务小节不应有可编辑的控件");
+    if (/cloudflare|e2b/i.test(await sec.innerText())) throw new Error("执行服务小节不应出现供应商名");
+  });
 
   await step("搜索弹窗", async () => {
     await page.getByRole("button", { name: "搜索", exact: true }).click();

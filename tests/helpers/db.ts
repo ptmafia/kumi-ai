@@ -157,6 +157,7 @@ const TABLE_ENTITY = {
   run_commands: "RunCommands",
   session_meta: "SessionMeta",
   session_commits: "SessionCommits",
+  session_owners: "SessionOwners",
   app_installs: "AppInstalls",
   store_listings: "StoreListings",
   app_tokens: "AppTokens",

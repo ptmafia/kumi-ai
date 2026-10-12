@@ -48,7 +48,8 @@ import { dataDir, fail, id, now, ownSession, resource, transaction, type Context
 import type { SessionKind } from "../../shared/session-kind.ts";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
-import { Sessions } from "../db/entities.ts";
+import { SessionCommits, SessionMeta, SessionOwners, Sessions } from "../db/entities.ts";
+import { DURABLE_STORAGE_VERSION } from "./durable/storage.ts";
 import { DbSessionRepo, dbSessionPath } from "./db-session/repo";
 
 /** 会话正文存哪里（spec Phase 10）：SESSION_STORE=db 走数据库提交日志，默认 jsonl 文件。运行时读取，测试可切换。 */
@@ -415,6 +416,16 @@ export async function deleteSessionStorage(
   sessionId: string,
 ): Promise<void> {
   const workspaceId = ctx.workspaceId;
+  // 会话所有权租约（durable/ownership.ts）：不论正文是哪种格式都清掉（session_owners 只按 sessionId 记）
+  await dbRepo(SessionOwners).delete({ sessionId });
+  // durable 会话（session_meta.storageVersion = 2）：正文是 session_commits 上的提交日志，连同 session_meta 一起删。
+  // 宿主（durable/host.ts）若还开着这个会话，调用方应先关掉它，否则它之后的提交会因 fencing（所有者行已不在）被拒。
+  const meta = await dbRepo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
+  if (meta && Number(meta.storageVersion) === DURABLE_STORAGE_VERSION) {
+    await dbRepo(SessionCommits).delete({ sessionId, workspaceId });
+    await dbRepo(SessionMeta).delete({ sessionId, workspaceId });
+    return;
+  }
   const row = await dbRepo(Sessions).findOne({
     where: { id: sessionId, workspaceId },
     select: { id: true, storagePath: true },

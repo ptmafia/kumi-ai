@@ -16,6 +16,11 @@ import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
 import { openSessionStore } from "./sessions";
 import type { ChatMessage, SubRun } from "../../shared/types";
+import { durableEntry, durableRootEntries, entryMessage, isDurableSession, isVisibleEntry } from "./durable/read.ts";
+
+type RunSpan = { id: string; createdAt: number; finishedAt: number | null };
+/** durable 会话的消息另带 durationMs（assistant：模型响应耗时；toolResult：工具执行耗时），与 message_saved 同口径 */
+export type DurableChatMessage = ChatMessage & { durationMs?: number };
 
 export const RUN_SUMMARY_COLUMNS = {
   id: true, sessionId: true, status: true, mode: true, inputTokens: true,
@@ -55,13 +60,55 @@ export function runIdForTimestamp(runs: { id: string; createdAt: number; finishe
   return before[0]?.id ?? "";
 }
 
-/** 读某条 lane 分支上的消息（按时间正序），映射成 ChatMessage。分支不存在返回空。 */
+/**
+ * durable 会话根 conversation 上给人看的消息（按先后），映射成 ChatMessage。kumi.hidden、pi.system 等不可见条目不返回。
+ * runId：先按运行事件 message_saved（带条目号与运行号）对，对不上（事件缺失）再按时间戳落到运行区间。
+ */
+export async function durableMessages(ctx: Context, sessionId: string, runs: RunSpan[]): Promise<DurableChatMessage[]> {
+  const entries = (await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId })).filter(isVisibleEntry);
+  if (!entries.length) return [];
+  const runOfEntry = new Map<string, string>();
+  if (runs.length) {
+    const ev = await repo(Events).find({
+      where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: "message_saved" },
+      select: { id: true, runId: true, data: true },
+    });
+    for (const e of ev) {
+      try {
+        const id = JSON.parse(e.data)?.id;
+        if (id !== undefined && id !== null) runOfEntry.set(String(id), e.runId);
+      } catch {
+        /* 坏数据：退回按时间对 */
+      }
+    }
+  }
+  let lastTs = 0;
+  return entries.map((e) => {
+    const m = entryMessage(e);
+    const ts = typeof m.timestamp === "number" ? m.timestamp : lastTs;
+    lastTs = ts;
+    const id = String(e.id);
+    return {
+      id,
+      role: m.role,
+      content: messageText(m),
+      data: stripImageData(m),
+      runId: runOfEntry.get(id) ?? runIdForTimestamp(runs, ts),
+      createdAt: ts,
+      ...((m.role === "assistant" || m.role === "toolResult") && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
+    };
+  });
+}
+
+/** 读某条 lane 分支上的消息（按时间正序），映射成 ChatMessage。分支不存在返回空。
+ * durable 会话：main 读根 conversation（durableMessages）；子 Agent 的 lane 暂不支持（恢复批 V3），返回空。 */
 export async function branchMessages(
   ctx: Context,
   sessionId: string,
   branchName: string,
-  runs: { id: string; createdAt: number; finishedAt: number | null }[],
+  runs: RunSpan[],
 ): Promise<ChatMessage[]> {
+  if (await isDurableSession(ctx.workspaceId, sessionId)) return branchName === "main" ? durableMessages(ctx, sessionId, runs) : [];
   const session = await openSessionStore(ctx, sessionId);
   const branch = await session.branch(branchName, BACKGROUND_CONTEXT);
   if (!branch) return [];
@@ -104,9 +151,15 @@ export async function readEntryImage(
   entryId: string,
   index: number,
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {
-  const session = await openSessionStore(ctx, sessionId);
-  const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);
-  const block = entry && entry.type === "message" ? (entry as any).message?.content?.[index] : undefined;
+  let block: any;
+  if (await isDurableSession(ctx.workspaceId, sessionId)) {
+    const entry = await durableEntry({ workspaceId: ctx.workspaceId, sessionId }, entryId);
+    block = entry && isVisibleEntry(entry) ? entryMessage(entry)?.content?.[index] : undefined;
+  } else {
+    const session = await openSessionStore(ctx, sessionId);
+    const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);
+    block = entry && entry.type === "message" ? (entry as any).message?.content?.[index] : undefined;
+  }
   if (!block || block.type !== "image" || typeof block.data !== "string") {
     throw Object.assign(new Error("图片不存在"), { status: 404 });
   }
@@ -183,6 +236,8 @@ export async function readSessionDetail(
   //   2. 新会话只在 JSONL（storagePath 非空、messages 表没有它）——只读 JSONL 主分支。
   //   3. 两边都有且是不同轮次（运行时切换期）——合并后按 createdAt 排序。
   //   4. 已迁移（migratedAt 非空）——同一段历史的两份拷贝，只读 JSONL。
+  // durable 会话（durable/read.ts 的 isDurableSession）：只读根 conversation，子 Agent 的 subRuns 暂为空（恢复批 V3）。
+  if (await isDurableSession(ctx.workspaceId, s.id)) return { messages: await durableMessages(ctx, s.id, runs), runs, subRuns: [] };
   const messages = s.migratedAt
     ? await branchMessages(ctx, s.id, "main", runs)
     : s.storagePath

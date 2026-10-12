@@ -10,6 +10,7 @@ import type { ToolContext } from "../tools";
 import type { StepSource } from "../../../shared/cards/resolve.ts";
 import type { CardSourceMetric } from "../../../shared/cards/types.ts";
 import { resultText } from "../../../shared/step-marker.ts";
+import { durableRootEntries, entryMessage, isDurableSession } from "../durable/read.ts";
 
 export const SHOW_CARD = "show_card";
 
@@ -140,6 +141,12 @@ async function gather(tc: ToolContext, context: ChordContext): Promise<{ results
       }
     }
   };
+  if (await isDurableSession(tc.ctx.workspaceId, tc.sessionId)) {
+    // durable 会话：根 conversation 的条目（工具结果在提交后即落库）；子 Agent 的 conversation 暂不纳入（恢复批 V3）
+    const entries = await durableRootEntries({ workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId }).catch(() => []);
+    take(entries.filter((e) => e.kind === "pi.user" || e.kind === "pi.tool-result").map((e) => ({ message: entryMessage(e) })));
+    return { results, knownUrls };
+  }
   take(await entriesOf(tc.lane, context));
   const session = await openSessionStore(tc.ctx, tc.sessionId);
   if (!tc.lane || tc.lane.name !== "main") take(await entriesOf(await session.branch("main", BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));

@@ -132,8 +132,7 @@ import { runMeterFor } from "../billing/meter.ts";
  *
  * Task 11 在此基础上补了 `enabledTools`/`approval` 两个字段（照抄
  * server/store.ts 的 mcpSchema，见 mcpSchema 的字段列表），并把 transport 的取值
- * 改成与 mcpSchema 一致的 "streamable-http" | "sse"（原来的 "http" 是错的，从未被
- * server/mcp.ts 实际使用过）——这两个字段是 compileAllTools 的三层权限检查（见下面
+ * 改成与 mcpSchema 一致的取值（pi-mcp 迁移 R10 起只剩 "streamable-http"，旧的 "sse" 已删）——这两个字段是 compileAllTools 的三层权限检查（见下面
  * 函数）都要读的：
  *   - enabledTools：这个 MCP 服务器上，哪些远端工具被允许暴露给 agent。
  *   - approval：这个 MCP 服务器的工具调用是否需要人工审批（运行时可编辑，
@@ -141,7 +140,7 @@ import { runMeterFor } from "../billing/meter.ts";
  */
 export type McpConfig = {
   url: string;
-  transport?: "sse" | "streamable-http";
+  transport?: "streamable-http";
   auth?: "none" | "bearer" | "oauth";
   headers?: Record<string, string>;
   enabledTools: string[];
@@ -3147,8 +3146,8 @@ export async function compileAllTools(
       // Task 17c：与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志）上的
       // 表现——MCP 资源配置了 bearer 密钥时，远端认证失败若在响应体/异常信息里
       // 回显收到的 Authorization 头（真实场景，已用能复现的 fixture 服务器验证：
-      // @modelcontextprotocol/sdk 的 StreamableHTTPClientTransport 在没有
-      // authProvider 的非 2xx 响应上，会把响应体原文拼进抛出的异常 message），
+      // MCP 客户端（R10 起是 pi-mcp 的 streamable-http 传输）在非 2xx 响应上
+      // 可能把响应体原文拼进抛出的异常 message），
       // 未脱敏的原文会直接进 console.warn -> 服务器日志。落库/emit 前已经统一
       // 经过 redactSecrets（见上面 driveKumiRun/call_agent 两处），这里同一套
       // 脱敏也要盖住，日志不该出现明文密钥。

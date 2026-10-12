@@ -48,7 +48,6 @@ import {
 } from "./store";
 import { skillFile } from "./skills";
 import { safeFetch, safeHeaders, readLimited } from "./network";
-import { connectMcp } from "./mcp";
 import { demoStream } from "./demo";
 import { withMandatoryReasoningRetry } from "./engine/model-retry";
 import type { AgentConfig, OpenRouterModel, Resource, SkillConfig } from "../shared/types";

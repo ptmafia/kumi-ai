@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, Brain, Cable, ChevronRight, Lock, Server, Wrench, type LucideIcon } from "lucide-react";
+import { BookOpen, Brain, Cable, ChevronRight, Server, Wrench, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, patch, put } from "@/api";
 import { isOwner } from "@/app/permissions";
@@ -14,11 +14,13 @@ import type { Bootstrap } from "../../../../shared/types";
 import { ASSISTANT_TEAM_NOTE_MAX, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../../../shared/assistant.ts";
 import { personalMemoryEnabled } from "../DataPage";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
-import { assistantModelOptions, draftChanged, draftOf, groupSummary, savePayload, toggleOff, type AssistantDraft } from "./model";
+import { assistantModelOptions, draftChanged, draftOf, groupSummary, permissionsValid, savePayload, toggleOff, type AssistantDraft } from "./model";
+import { PermissionsSection } from "./PermissionsSection";
 
 /**
- * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、写操作每次确认。
- * 所有者、编辑者能看能改（成员、查看者没有这个分区，团队说明在会话页头 Kumi 的小卡片里只读）。保存一次 version + 1，下一次运行就生效。
+ * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、权限与执行（2026-10-13 更正）。
+ * 所有者、编辑者能看能改（成员、查看者没有这个分区，团队说明在会话页头 Kumi 的小卡片里只读）；「权限与执行」只有所有者能改。
+ * 保存一次 version + 1，下一次运行就生效。
  * 「记忆」一行是工作空间个人记忆的总开关（PATCH /settings/personal-memory，只有所有者能改），和其他设置一起保存。
  */
 export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
@@ -43,7 +45,7 @@ export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () 
     if (!view || !draft) return;
     setSaving(true);
     try {
-      const next = await put<AssistantSettingsView>("/settings/assistant", savePayload(draft, view.settings.version));
+      const next = await put<AssistantSettingsView>("/settings/assistant", savePayload(draft, view.settings.version, view.canEditPermissions));
       if (draft.memory !== memoryNow && isOwner(data.workspace.role)) await patch("/settings/personal-memory", { enabled: draft.memory });
       setView(next);
       setDraft(draftOf(data.resources, next.settings, draft.memory));
@@ -211,17 +213,11 @@ export function AssistantSettingsForm({
           </li>
         </ul>
       </Section>
-      <Section id="assistant-writes" title={t("写操作")}>
-        <div role="note" data-assistant-writes className="flex items-start gap-2.5 rounded-md bg-surface-2 px-3.5 py-3">
-          <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-2" />
-          <div className="min-w-0">
-            <p className="m-0 text-ui font-medium text-ink">{t("Kumi 的写操作每次都要你确认")}</p>
-            <p className="m-0 text-caption text-ink-3">{t("改数据、发消息、改本体这类操作，Kumi 每次都先停下来问你。这一项不能关。")}</p>
-          </div>
-        </div>
+      <Section id="assistant-permissions" title={t("权限与执行")} description={t("Kumi 在每个人的会话里怎么执行：确认方式、能做什么、能交给哪些 Agent、最多跑多久。")}>
+        <PermissionsSection data={data} view={view} draft={draft} onChange={onChange} />
       </Section>
       <div className="flex justify-end">
-        <Button onClick={onSave} disabled={!dirty || saving || over}>
+        <Button onClick={onSave} disabled={!dirty || saving || over || !permissionsValid(draft.permissions)}>
           {saving && <Spinner className="size-3.5" />}
           {t("保存")}
         </Button>

@@ -1,14 +1,15 @@
 // 「工作空间设置 → Kumi 助手」的界面（静态渲染，计划 S1-5；效果图 10-settings-kumi）：
-// 默认模型的选项只写连接名、不写厂商与协议；技能 / 工具一组一行的摘要；草稿改没改；保存内容；四节都在、写操作是不可关闭的说明块；
+// 默认模型的选项只写连接名、不写厂商与协议；技能 / 工具一组一行的摘要；草稿改没改；保存内容；四节都在；
+// 「权限与执行」（2026-10-13 更正）：与 Agent 编辑器「高级」同一套控件，只有所有者能改，运行上限校验；
 // 会话页头 Kumi 小卡片里的团队说明（成员只读，能改的人多一个按钮）。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { assistantModelFromValue, assistantModelOptions, assistantModelValue, draftChanged, draftOf, groupSummary, savePayload, toggleOff } from "../src/features/settings/assistant/model.ts";
+import { assistantModelFromValue, assistantModelOptions, assistantModelValue, draftChanged, draftOf, groupSummary, limitError, permissionsValid, savePayload, toggleOff } from "../src/features/settings/assistant/model.ts";
 import { AssistantSettingsForm } from "../src/features/settings/assistant/AssistantPage.tsx";
 import { TeamNoteCard, teamNoteOf } from "../src/features/settings/assistant/TeamNoteCard.tsx";
-import { defaultAssistantSettings } from "../shared/assistant.ts";
+import { DEFAULT_KUMI_PERMISSIONS, defaultAssistantSettings } from "../shared/assistant.ts";
 
 const own = { id: "p_own", kind: "provider", name: "团队 GPT", hasSecret: true, createdAt: 1, data: { protocol: "openai", model: "gpt-5", supportsReasoning: true } } as any;
 const kumi = {
@@ -62,6 +63,14 @@ test("草稿：改没改、保存内容带版本号；开关一项", () => {
   assert.equal(draftChanged({ ...d, memory: false }, d), true);
   assert.equal(draftChanged({ ...d, disabled: { ...d.disabled, tools: ["t1"] } }, d), true);
   assert.deepEqual(savePayload({ ...d, model: "" }, 7), { teamNote: "先给结论", providerId: null, model: null, disabled: d.disabled, baseVersion: 7 });
+  // 权限：所有者保存时才带；数字换回数；改了算改动
+  assert.deepEqual(savePayload(d, 7, true).permissions, DEFAULT_KUMI_PERMISSIONS);
+  assert.equal(draftChanged({ ...d, permissions: { ...d.permissions, approval: "solo" } }, d), true);
+  assert.equal(draftChanged({ ...d, permissions: { ...d.permissions, creators: { ...d.permissions.creators, app: false } } }, d), true);
+  assert.equal(limitError("maxTurns", "0"), "请填写 1–200 之间的整数");
+  assert.equal(limitError("approvalTimeoutSeconds", "1800"), undefined);
+  assert.match(limitError("timeoutSeconds", "")!, /分钟数/);
+  assert.equal(permissionsValid({ ...d.permissions, limits: { ...d.permissions.limits, maxTurns: "" } }), false);
   assert.deepEqual(savePayload({ ...d, model: "p_kumi::pro" }, 7).providerId, "p_kumi");
   assert.deepEqual(toggleOff(["a"], "a", true), []);
   assert.deepEqual(toggleOff([], "a", false), ["a"]);
@@ -77,13 +86,15 @@ const view = {
     skills: [item("s1", "指标计算"), item("s2", "落地页诊断")],
     tools: [item("t1", "查汇率"), item("t2", "发通知")],
   },
+  agents: [item("a1", "周报助手", "每周一汇总上周数据"), item("a2", "投放助手")],
   canEdit: true,
+  canEditPermissions: false,
 } as any;
 
-test("设置页：四节（团队说明、默认模型、可用的连接与技能、写操作）；集成 / MCP 逐个开关，技能 / 工具一组一行带「逐个设置」；写操作是说明块不是开关", () => {
+test("设置页：四节（团队说明、默认模型、可用的连接与技能、权限与执行）；集成 / MCP 逐个开关，技能 / 工具一组一行带「逐个设置」；编辑者看得到权限、改不了", () => {
   const data = boot("editor");
   const html = renderToStaticMarkup(h(AssistantSettingsForm, { data, view, draft: draftOf(data.resources, view.settings, true), onChange() {}, saving: false, dirty: false, onSave() {} }));
-  for (const s of ["团队说明", "默认模型", "可用的连接与技能", "写操作"]) assert.match(html, new RegExp(`<h2[^>]*>${s}</h2>`));
+  for (const s of ["团队说明", "默认模型", "可用的连接与技能", "权限与执行"]) assert.match(html, new RegExp(`<h2[^>]*>${s}</h2>`));
   assert.match(html, /我们是 DTC 护肤品牌的增长团队。/);
   assert.match(html, new RegExp(`${"我们是 DTC 护肤品牌的增长团队。".length} / 4000`));
   assert.match(html, /Meta 广告/);
@@ -93,18 +104,27 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   assert.match(html, /2 个全部开启 · 指标计算、落地页诊断/);
   assert.match(html, /2 个里开启 1 个 · 查汇率/);
   assert.equal(html.match(/逐个设置/g)?.length, 2);
-  assert.match(html, /Kumi 的写操作每次都要你确认/);
-  assert.match(html, /这一项不能关/);
-  const writes = html.slice(html.indexOf("data-assistant-writes"));
-  assert.doesNotMatch(writes.slice(0, writes.indexOf("</section>")), /role="switch"/, "写操作没有开关");
+  assert.doesNotMatch(html, /这一项不能关|每次都要你确认<\/p>/, "不再有「写操作每次确认（不能改）」的说明块");
+  const perm = html.slice(html.indexOf("data-assistant-permissions"));
+  for (const s of ["确认方式", "代码执行", "数据表写入", "保存到资产库", "交互卡片", "读取工作空间资产", "保存记忆", "免确认的工具", "创建能力", "做应用", "接入数据", "搭建本体", "创建技能", "接入 MCP", "委派", "运行上限", "最大轮数", "运行超时（分钟）", "确认超时（分钟）", "思考等级"]) assert.ok(perm.includes(s), `权限与执行里有「${s}」`);
+  assert.match(perm, /关掉后对应的入口按钮不可用，Kumi 也不会进这种搭建/);
+  assert.match(perm, /只有工作空间所有者可以改这一节/, "编辑者：只读说明");
+  assert.match(perm, /role="switch"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*role="switch"/, "编辑者：开关只读");
+  // 指定 Agent：列出看得到的已发布 Agent
+  const some = { ...draftOf(data.resources, view.settings, true) };
+  some.permissions = { ...some.permissions, delegate: { mode: "some", agentIds: ["a1"] } };
+  const withSome = renderToStaticMarkup(h(AssistantSettingsForm, { data, view, draft: some, onChange() {}, saving: false, dirty: false, onSave() {} }));
+  assert.match(withSome, /周报助手/);
+  assert.match(withSome, /投放助手/);
   // 记忆总开关只有所有者能改
   assert.match(html, /只有所有者可以改/);
   // 没改东西时保存按钮不可用
   assert.match(html, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
   // 不出现厂商与协议
   assert.doesNotMatch(html, /OpenAI|Anthropic|兼容/);
-  const owner = renderToStaticMarkup(h(AssistantSettingsForm, { data: boot("owner"), view, draft: draftOf([own], view.settings, true), onChange() {}, saving: false, dirty: true, onSave() {} }));
+  const owner = renderToStaticMarkup(h(AssistantSettingsForm, { data: boot("owner"), view: { ...view, canEditPermissions: true }, draft: draftOf([own], view.settings, true), onChange() {}, saving: false, dirty: true, onSave() {} }));
   assert.doesNotMatch(owner, /只有所有者可以改/);
+  assert.doesNotMatch(owner, /只有工作空间所有者可以改这一节/);
   assert.doesNotMatch(owner, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
 });
 

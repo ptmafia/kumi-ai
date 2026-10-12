@@ -679,9 +679,10 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     error,
     inputTokens: Math.max(0, after.input - before.input) + kids.input,
     outputTokens: Math.max(0, after.output - before.output) + kids.output,
-    cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead) + kids.cacheRead,
-    cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite) + kids.cacheWrite,
-    cost: Math.max(0, after.cost - before.cost) + kids.cost,
+    // 缓存 tokens 与成本只记本运行自己的（与旧运行时一致：子运行各记在子 run 行，父运行不重复计）
+    cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead),
+    cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite),
+    cost: Math.max(0, after.cost - before.cost),
     cleanup,
   });
   // 停止 / 超时发生在提交之前：不提交（与旧路径「拿到 lane 之前就有取消原因」一致）

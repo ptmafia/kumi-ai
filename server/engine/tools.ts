@@ -1987,7 +1987,7 @@ export async function compileTools(
               onLane: (shim) => void cascadeLanes.set(childRunId, shim as unknown as AgentLane),
             });
             unregisterChild = r.cleanup;
-            // 用量上卷：子运行（及其子孙）的 tokens / 成本计入父运行（与旧运行时「同一会话统计」口径一致；计量各记各的）
+            // 用量上卷：子运行（及其子孙）的输入 / 输出 tokens 计入父运行（与旧运行时「同一会话统计」口径一致）；缓存 tokens、成本、计量各记各的
             parentRec?.durable?.childUsage && addUsage(parentRec.durable.childUsage, r);
             const finalStatus = r.status === "aborted" ? "cancelled" : r.status;
             const finalError = redactSecrets(r.status === "aborted" ? harnessCancelReasons.get(childRunId) || r.error || "运行已停止" : r.error);

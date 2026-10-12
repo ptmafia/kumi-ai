@@ -582,5 +582,6 @@ const dict: Record<string, string> = {
   "kind 只能是 {kinds} 之一": "kind must be one of {kinds}",
   "这个 MCP 连接需要重新授权：请在连接列表里点「授权」后再试": "This MCP connection needs to be authorized again: click Authorize in the connection list, then try again",
   "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。": "The authorization response didn't come from this MCP server's authorization server. Go back to Kumi and start authorization again.",
+  "运行已终止，子 Agent 没有开始": "The run was stopped, so the sub-agent didn't start",
 };
 export default dict;

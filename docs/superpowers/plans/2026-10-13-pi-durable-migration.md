@@ -185,6 +185,14 @@
 退出标准：现有 e2e、计费、审批、loop-guard、MCP、本体测试在 durable 轨道全部通过；一次真实模型走查确认 load_mcp_tools 后缓存读 tokens > 0；运行详情显示模型 / 工具耗时。
 风险：events 形状映射（前端依赖的事件字段）——先列字段清单逐项对；慢消费者被合并成快照（run-follow 要能处理 snapshot 事件）；`configure` 是持久的，忘记复位会把按需工具带到下一次运行。
 
+**运行批 R1–R8 落地记录（2026-10-13）**
+- 入口：`KUMI_RUNTIME=durable` 时 `wiring.ts` 的 driveKumiRun 把「建 harness → accept → drive」交给 `server/engine/durable/kumi-run.ts` 的 `driveDurableRun`（进程内 `kumiHost()` 单例，一会话一 Harness）；运行前校验 / 占位、收尾落库 / run_finished / nextRun 接力两轨共用。钩子按 `run-state.ts` 的 `currentRun(sessionId)` 取运行登记。
+- 扩展顺序：kumi-tools（每次运行 `registry.install` 同名替换）→ kumi-guard（运行保护 beforeTool / afterTool）→ kumi-approval（port 接 approval.ts 的审批钩子）→ kumi-edit-note → kumi-sources → kumi-step-order → kumi-system-prompt（`prompt.ts`：13 个 section；回复语言规则与今天在 beforeRequest 复制首条 system 消息前置，只改请求）→ kumi-prompt（界面状态尾巴）→ kumi-run（actions 终态、afterTools 轮数与收尾轮、beforeRequest 提醒 / wrapUp、onYield 提问提醒）。
+- cancel / steer / followUp / 撤回走「lane 外形把手」（登记进 harnessRunLanes / cascadeLanes，命令轮询与 abortRunCascade 不改）；steer / followUp = inbox 提交（运行号传当前运行）；nextRun 本进程排队、收尾接力。
+- 计量与积分闸在 provider 层（generation-params 按 provider sessionId 登记）；runs 的 tokens / 成本按会话 `pi.usage` 前后对比；运行外的 meteredStream 底层改用工作空间 Models。
+- 偏离：一次性隐藏提示（界面状态）在记录里排在用户输入前，每次请求挪回用户消息后；提问提醒 onYield continue 写成普通用户消息，读路径 / 事件按固定文字隐藏；call_agent 过渡做法是独立子会话 `<父会话>~<子运行号>`（无 sessions 行，删除父会话不清，V3 改任务拥有的子会话）；编辑重发 / 重新生成（navigateTo）在 durable 下报错（E1）；只验证旧运行时内部实现的 36 个用例在 durable 轨道跳过（`tests/helpers/runtime.ts` 的 oldRuntimeOnly，写明 V1 / V3 / E1 / E2 / E3）。
+- 结果：sqlite 全量 durable 4374 通过 / 0 失败 / 41 跳过，旧轨道 4410 / 0 / 5；pg（kumi_single）全量 durable 0 失败（63 跳过），旧轨道 pg 0 失败。
+
 ### 5.3 恢复批（约 1 周）
 
 任务：

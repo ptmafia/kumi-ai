@@ -17,7 +17,7 @@ import { t } from "@/lib/i18n";
 import { buildIntegration, useIntegrationConnections } from "./api";
 import { IntegrationDrawer } from "./IntegrationDrawer";
 import { scopedAgents } from "./scoped";
-import { useBuilderAgentIds } from "@/app/builderAgents";
+import { useHiddenAgentIds } from "@/app/hiddenAgents";
 import { useFullResource } from "@/lib/useFullResource";
 import { configOf, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
 
@@ -33,7 +33,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
   const role = data.workspace.role;
   const owner = isOwner(role);
   const editor = canEditRole(role);
-  const hidden = useBuilderAgentIds();
+  const hidden = useHiddenAgentIds();
   const [query, setQuery] = useState(initialQuery);
   const all = data.resources.filter((r) => r.kind === "integration");
   const list = filterIntegrations(all, query);

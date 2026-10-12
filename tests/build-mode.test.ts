@@ -143,10 +143,10 @@ test("POST /sessions 带 build：首轮就是搭建模式；POST /sessions/:id/b
 });
 
 test("计量来源：会话在搭建里记 builder", () => {
-  assert.equal(sourceOfRun("conversation", "a1", [], JSON.stringify({ kind: "ontology", active: true })), "builder");
-  assert.equal(sourceOfRun("conversation", "a1", [], JSON.stringify({ kind: "ontology", active: false })), "conversation");
-  assert.equal(sourceOfRun("conversation", "a1", [], null), "conversation");
-  assert.equal(sourceOfRun("automation", "a1", [], JSON.stringify({ kind: "ontology", active: true })), "rule");
+  assert.equal(sourceOfRun("conversation", JSON.stringify({ kind: "ontology", active: true })), "builder");
+  assert.equal(sourceOfRun("conversation", JSON.stringify({ kind: "ontology", active: false })), "conversation");
+  assert.equal(sourceOfRun("conversation", null), "conversation");
+  assert.equal(sourceOfRun("automation", JSON.stringify({ kind: "ontology", active: true })), "rule");
 });
 
 test("空闲 24 小时退出：纯函数、定时任务、下次发言前", async () => {

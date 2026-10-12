@@ -496,10 +496,10 @@ test("K-44：质量统计里同一条运行记录只算最近一次评分；评�
   assert.equal(q.body.low.length, 0, "旧的不通过评分不再算作「最近未通过」");
   assert.equal(q.body.regression.evaluated, 1, "评估集回归单独统计");
   assert.equal(q.body.daily.reduce((n: number, d: any) => n + d.n, 0), 1, "每天的趋势只算真实运行");
-  // 内置构建助手：工作空间设置里记着的那两个 Agent 不出现在概览
-  const builder = await addResource(owner, "agent", "应用构建助手", agentData);
-  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ appBuilder: { agentId: builder.id } }) });
+  // 主助手 Kumi（工作空间设置 assistant.agentId 记着的）不出现在概览的 Agent 列表
+  const builder = await addResource(owner, "agent", "Kumi 替身", agentData);
+  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ assistant: { agentId: builder.id } }) });
   const ov = await call(EDITOR, "/evals/overview");
   assert.ok(ov.body.agents.some((a: any) => a.agentId === qa.id));
-  assert.ok(!ov.body.agents.some((a: any) => a.agentId === builder.id), "构建助手不在质量概览里");
+  assert.ok(!ov.body.agents.some((a: any) => a.agentId === builder.id), "Kumi 不在质量概览的 Agent 列表里");
 });

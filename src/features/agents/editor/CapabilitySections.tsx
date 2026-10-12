@@ -20,7 +20,7 @@ import { BUILTIN_GROUP_TEXT, bindableSkills, skillDescription, skillDisplayName 
 import { BUILTIN_GROUPS, builtinEnvOf, groupActive, groupReady, setBuiltinGroup } from "../../../../shared/builtin-skills.ts";
 import { AppGapNote } from "../appReadiness";
 import type { AgentForm, SectionProps } from "./useAgentForm";
-import { builderAgentIds } from "@/app/builderAgents";
+import { hiddenAgentIds } from "@/app/hiddenAgents";
 
 type Item = { id: string; title: string; searchText?: string; leading?: ReactNode; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
 
@@ -316,7 +316,7 @@ const builtinFlagsOf = (d: AgentForm["draft"]) => ({ skillCreator: d.skillCreato
 
 /** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置的 Agent 不列（已经勾上的仍列出来，好取消）。 */
 export function SubAgentChoices({ form, readOnly, data, agentId }: SectionProps) {
-  const builders = builderAgentIds(data.settings ?? {});
+  const builders = hiddenAgentIds(data.settings ?? {});
   const others = data.resources.filter(
     (r) => r.kind === "agent" && r.id !== agentId && (!builders.includes(r.id) || form.draft.subAgentIds.includes(r.id)),
   ) as Resource<AgentConfig>[];

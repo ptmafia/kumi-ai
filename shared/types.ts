@@ -464,15 +464,6 @@ export type Bootstrap = {
     sharing?: { publicLinks?: boolean };
     /** 工作空间默认模型（所有者在「工作空间设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */
     defaultProviderId?: string | null;
-    /** @deprecated 单一主助手 S2-6 删除（搭建能力并入 Kumi）。
-     * 应用构建助手、集成构建助手、本体构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们，
-     * 名单见 shared/builder-agents.ts builderAgentIdsOf） */
-    appBuilder?: { agentId?: string };
-    /** @deprecated 单一主助手 S2-6 删除 */
-    integrationBuilder?: { agentId?: string };
-    /** @deprecated 单一主助手 S2-6 删除。
-     * starters：给过的内置开场问题（源文案）；新加的内置问题补进已有助手，用户删掉的不补回来（server/ontology/assistant.ts mergeStarters） */
-    ontologyBuilder?: { agentId?: string; starters?: string[] };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };

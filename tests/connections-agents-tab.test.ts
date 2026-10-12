@@ -17,17 +17,16 @@ const DAY = formatDay(CREATED);
 
 const agent = (id: string, name: string, data: any = {}, extra: any = {}) => ({ id, kind: "agent", name, data: { status: "ready", ...data }, createdAt: CREATED, updatedAt: 1, ...extra }) as any;
 const kumi = agent("kumi", "Kumi", { system: "kumi" });
-const builder = agent("builder_1", "本体构建助手");
 const ontology = { id: "onto_1", kind: "ontology", name: "DTC 投放", data: { layer: "scenario", v: 3 } } as any;
 const rule = agent("a_rule", "单客成本提醒", { description: "单客成本超过 50 时，汇总原因发到投放群。", origin: { kind: "rule", ref: "rule_1" }, ontology: { ids: ["onto_1"], actions: [] } });
 const app = agent("a_app", "周报看板助手", { origin: { kind: "app", ref: "app_1" }, ontology: { ids: ["onto_1"], actions: [] } });
 const conv = agent("a_conv", "双11复盘助手", { status: "draft", origin: { kind: "conversation", ref: "s1" }, scope: { assets: ["asset_1", "asset_gone"] } }, { ownerId: "u1" });
-const boot = (role: string, resources: any[] = [kumi, builder, ontology, rule, app, conv], extra: any = {}) =>
+const boot = (role: string, resources: any[] = [kumi, ontology, rule, app, conv], extra: any = {}) =>
   ({
     user: { id: "u1", name: "林夏" },
     workspace: { id: "w", name: "工作空间", role },
     resources,
-    settings: { ontologyBuilder: { agentId: "builder_1" } },
+    settings: {},
     assistant: { agentId: "kumi", canEdit: role === "owner", version: 1 },
     apps: { pinned: [{ ref: "res:app_1", name: "周报看板", position: 0, available: true }] },
     activeSessions: [],
@@ -36,7 +35,7 @@ const boot = (role: string, resources: any[] = [kumi, builder, ontology, rule, a
   }) as any;
 const render = (role: string, resources?: any[]) => renderToStaticMarkup(h(AgentsTab, { data: boot(role, resources), refresh: async () => {} }));
 
-test("页签是「连接与能力」的最后一个，名字「Agent」；计数不含 Kumi 与构建助手", () => {
+test("页签是「连接与能力」的最后一个，名字「Agent」；计数不含 Kumi", () => {
   assert.equal(CONNECTION_TABS.at(-1), "agents");
   assert.equal(TAB_LABEL.agents, "Agent");
   const data = boot("owner");
@@ -83,7 +82,7 @@ test("列表（效果图 08b）：每行名字、状态、说明、来源 · 范
 });
 
 test("空状态（效果图 08a）：说明 Agent 怎么来的；编辑者仍有「让 Kumi 新建」，没有搜索框", () => {
-  const html = render("editor", [kumi, builder]);
+  const html = render("editor", [kumi]);
   assert.match(html, /还没有 Agent/);
   assert.match(html, /Agent 会在你建自动规则、做应用，或在对话里让 Kumi 存成 Agent 时自动生成。/);
   assert.match(html, /让 Kumi 新建/);

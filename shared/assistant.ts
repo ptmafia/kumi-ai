@@ -176,3 +176,21 @@ export function kumiDelegateDirectory(list: { name: string; description: string 
   out.push({ name: "其他可委派的 Agent", description: tail });
   return out;
 }
+
+/**
+ * 不当普通 Agent 列出的 Agent：只有主助手 Kumi（工作空间设置 assistant.agentId）。三个构建助手已删除（单一主助手 S2-6，
+ * 存量由 server/engine/kumi-migrate.ts retireBuilderAgents 迁走）。Agent 列表、@ 点名的 Agent 组、子 Agent 勾选、起草的能力目录、
+ * 质量概览、@ 的「团队常用」都按它排除。settings 是工作空间设置（对象或 JSON 文本）。
+ */
+export function hiddenAgentIdsOf(settings: unknown): string[] {
+  let s: unknown = settings;
+  if (typeof settings === "string") {
+    try {
+      s = JSON.parse(settings || "{}");
+    } catch {
+      return [];
+    }
+  }
+  const kumi = s && typeof s === "object" ? (s as { assistant?: { agentId?: unknown } | null }).assistant?.agentId : undefined;
+  return typeof kumi === "string" && kumi ? [kumi] : [];
+}

@@ -11,7 +11,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { SidebarFrame } from "./SidebarFrame";
 import { SidebarRail } from "./SidebarRail";
-import { BuilderAgentsProvider, builderAgentIds } from "./builderAgents";
+import { HiddenAgentsProvider, hiddenAgentIds } from "./hiddenAgents";
 import { NewConversationButton } from "./NewConversationButton";
 import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut } from "./search";
@@ -24,14 +24,14 @@ import { t } from "@/lib/i18n";
 
 const KEY = "kumi-sidebar-collapsed";
 
-/** 外壳：内置构建助手的 id 放进上下文（「绑定到 Agent」等深层组件用），再渲染侧栏与主区 */
+/** 外壳：不当普通 Agent 列出的 id（Kumi）放进上下文，再渲染侧栏与主区 */
 export function Shell(props: { data: Bootstrap; route: Route; refresh: () => Promise<void>; onSignedOut: () => void; children: ReactNode }) {
   const settings = props.data.settings;
-  const builders = useMemo(() => builderAgentIds(settings ?? {}), [settings]);
+  const builders = useMemo(() => hiddenAgentIds(settings ?? {}), [settings]);
   return (
-    <BuilderAgentsProvider value={builders}>
+    <HiddenAgentsProvider value={builders}>
       <ShellLayout {...props} />
-    </BuilderAgentsProvider>
+    </HiddenAgentsProvider>
   );
 }
 

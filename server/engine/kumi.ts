@@ -16,7 +16,7 @@ import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
 import { platformSandbox } from "./sandbox";
 import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, KUMI_CREATOR_KINDS, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
-import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
 

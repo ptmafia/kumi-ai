@@ -6,7 +6,7 @@ import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/
 import type { HomeSuggestions } from "../../../shared/home-suggestions.ts";
 import { Button } from "@/components/ui/button";
 import { canEdit as canEditRole } from "@/app/permissions";
-import { builderAgentIds } from "@/app/builderAgents";
+import { hiddenAgentIds } from "@/app/hiddenAgents";
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
 import { locale, t } from "@/lib/i18n";
@@ -48,7 +48,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const kumiRow = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
   // 技能与模型按运行时同一规则补上（kumiView）：/ 选择、推理深度与实际运行一致
   const kumi = useMemo(() => kumiView(kumiRow, data.resources, data.settings), [kumiRow, data.resources, data.settings]);
-  const hidden = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
+  const hidden = useMemo(() => hiddenAgentIds(data.settings ?? {}), [data.settings]);
   // 能 @ 的 Agent：与会话里同一份规则（server/engine/mention.ts）——已发布或我能编辑、不是内置的、不是 Kumi
   const mentionable = useMemo(() => (canEdit ? mentionableAgents(data.resources, { mainAgentId: kumiId, builderIds: hidden }) : []), [canEdit, data.resources, kumiId, hidden]);
   // 路由 ?agent=：能 @ 的预先 @ 它，其余问 Kumi

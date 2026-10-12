@@ -8,13 +8,13 @@
  *   每次运行最多 10 条；dismissed 且 30 天内的不重新打开；失败只记日志，不影响工具结果。
  * - noteMetricComputed + 运行结束钩子 recordAsked：这次顶层运行调过成功的 compute_metric → asked 行（key = gapKey("asked", 用户原话)，
  *   不存原话；detail.runIds 保留最近 3 个、detail.metrics 是规范名），给 E5 的 supplementBenchmark 从真实提问补基准题。
- * - 不记：评估会话（eval）、调试会话（debug）、构建助手的运行、基准问题评估（tc.ontologyEval）。
+ * - 不记：评估会话（eval）、调试会话（debug）、搭建模式的运行、基准问题评估（tc.ontologyEval）。
  *
  * 处理（processGaps，每个本体一次；每天的定时任务、公共本体「检查变化」都跑；登记在 gap-jobs.ts）：
  * 1. 先对一遍上次的结果（待评审的变更发布了 / 撤回了、缺的指标补上了、自动加的同义词被撤销了）；
  * 2. 取过门槛的 open 缺口（最近 30 天出现过、次数 ≥ 3，纠正 ≥ 2），按次数排、最多 10 条；
  * 3. 评判模型（评估设置里的，judgeCompleter）对每条只选一种：同义词 / 别名 / 说明 / 缺指标 / 不是本体的问题，写一句理由；
- *    没配评判模型、回答不合格、校验不过（目标不在、和别的东西撞名）的一律降级为「待处理」交给构建助手；
+ *    没配评判模型、回答不合格、校验不过（目标不在、和别的东西撞名）的一律降级为「待处理」交给搭建模式；
  * 4. 分流：同义词 → 变更交给 autoApply（只新增 → 自动发布新版本并通知编辑者，可撤销；自动应用关着 → 草稿待处理）；
  *    别名 → 写 onto_aliases（不是定义、不出版本，可撤销；撤销后 30 天内不再自动加）；
  *    同义词 / 别名要 ≥ GAP_AUTO_USERS_MIN（2）个人用过才自动写，只有一个人的进待处理（Semantica 建议 3）；说明 → 变更进草稿待评审；
@@ -32,7 +32,6 @@ import { onRunFinished, type RunCompleted } from "../engine/run-hooks";
 import type { ToolContext } from "../engine/tools.ts";
 import type { Completer } from "../evals/deepeval";
 import type { OntologyRuntime } from "./runtime.ts";
-import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import { changeHash } from "../../shared/ontology/changes.ts";
 import { diffDefs } from "../../shared/ontology/diff.ts";
@@ -89,14 +88,14 @@ const runs = new Map<string, RunState>();
 const pendingStates = new Map<string, Promise<RunState>>();
 const RUN_STATE_TTL = 6 * 3600_000;
 
-/** 这次运行记不记：评估 / 调试会话、构建助手、基准问题评估都不记（计划 §0.2 第 8 条） */
+/** 这次运行记不记：评估 / 调试会话、搭建模式、基准问题评估都不记（计划 §0.2 第 8 条） */
 async function shouldSkip(tc: ToolContext): Promise<boolean> {
   if (tc.ontologyEval) return true;
   const ws = tc.ctx.workspaceId;
   const s = await repo(Sessions).findOne({ where: { id: tc.sessionId, workspaceId: ws }, select: { id: true, kind: true } });
   if (s && (s.kind === "eval" || s.kind === "debug")) return true;
-  const w = await repo(Workspaces).findOne({ where: { id: ws }, select: { id: true, settings: true } });
-  return builderAgentIdsOf(w?.settings).includes(tc.agentId);
+  // Kumi 在搭建模式里不记缺口：搭建对话本身就在补
+  return tc.build?.active === true;
 }
 
 async function runState(tc: ToolContext): Promise<RunState> {
@@ -159,7 +158,7 @@ export async function upsertGap(workspaceId: string, e: GapEvent, now = Date.now
 }
 
 /**
- * 记一条改进建议（工具里调）：跳过评估 / 调试 / 构建助手 / 基准问题评估的运行；每次运行最多 10 条；
+ * 记一条改进建议（工具里调）：跳过评估 / 调试 / 搭建模式 / 基准问题评估的运行；每次运行最多 10 条；
  * 失败只记日志，不影响工具结果。
  */
 export async function recordGap(tc: ToolContext, e: Omit<GapEvent, "userId" | "runId">): Promise<void> {
@@ -411,7 +410,7 @@ async function actorOf(ctx: Context, ownerId: string): Promise<Context> {
 
 /**
  * 处理一个本体的改进建议（每天的定时任务、公共本体「检查变化」）。没发布的本体不处理。
- * o.completer：测试注入；不传时取评估设置里的评判模型（没有就 null：全部进「待处理」交给构建助手）。
+ * o.completer：测试注入；不传时取评估设置里的评判模型（没有就 null：全部进「待处理」交给搭建模式）。
  */
 export async function processGaps(ctx: Context, ontologyId: string, now = Date.now(), o: ProcessOptions = {}): Promise<ProcessResult> {
   const result: ProcessResult = { processed: 0, applied: 0, pending: 0, dismissed: 0, items: [] };
@@ -469,7 +468,7 @@ export async function processGaps(ctx: Context, ontologyId: string, now = Date.n
       let proposal = completer && built ? await askJudge(completer, g, built.catalog) : null;
       const mark = (status: "proposed" | "applied" | "dismissed", changeIds: string[] = []) =>
         gaps.update({ workspaceId: ws, id: g.id }, { status, processedAt: now, proposal: proposal ? JSON.stringify(proposal) : null, changeIds: changeIds.length ? JSON.stringify(changeIds) : null });
-      /** 降级：交给构建助手（「让助手处理」） */
+      /** 降级：交给搭建模式（「让助手处理」） */
       const handOff = async () => {
         proposal = null;
         const text = g.kind === "correction" && g.info.expected ? note(GAP_TEXT.correctionPending, { ...f, expected: g.info.expected }) : note(GAP_TEXT.unmatchedPending, f);

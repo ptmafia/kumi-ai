@@ -49,7 +49,7 @@ import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
 import { agentGroup, mentionableAgents, readRecentMentions, recallLast, rememberMention, responderOf } from "./mentionAgents";
-import { builderAgentIds } from "@/app/builderAgents";
+import { hiddenAgentIds } from "@/app/hiddenAgents";
 import { isKumiConfig } from "../../../shared/assistant.ts";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
@@ -452,7 +452,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // Kumi 会话：技能与模型按运行时同一规则补上（kumiView），/ 选择与推理深度才和实际运行一致
   const agent = useMemo(() => kumiView(rawAgent, data.resources, data.settings), [rawAgent, data.resources, data.settings]);
   // 能点名的 Agent：普通会话、能发消息的人；规则与服务端一致（server/engine/mention.ts）
-  const builders = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
+  const builders = useMemo(() => hiddenAgentIds(data.settings ?? {}), [data.settings]);
   const mentionable = useMemo(
     () => (detail && canEdit && (detail.session.kind ?? "conversation") === "conversation" ? mentionableAgents(data.resources, { mainAgentId: detail.session.agentId, builderIds: builders }) : []),
     [detail?.session.agentId, detail?.session.kind, canEdit, data.resources, builders],

@@ -4,7 +4,7 @@
  */
 import type { AgentConfig, Bootstrap, PinnedApp, Resource } from "../../../../shared/types";
 import { isKumiConfig } from "../../../../shared/assistant.ts";
-import { hiddenAgentIdsOf, type BuilderSettings } from "../../../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../../../shared/assistant.ts";
 import type { Route } from "@/app/routes";
 import { draftKey } from "@/features/conversation/drafts";
 import { ontologyOptions } from "@/features/agents/ontologyBinding";
@@ -14,10 +14,10 @@ import { locale, t } from "@/lib/i18n";
 export type AgentResource = Resource<AgentConfig>;
 
 /**
- * 不在页签里列出、也不计数的 Agent：主助手 Kumi 与内置的 Agent——与 @ 点名、子 Agent 勾选同一份名单（shared/builder-agents.ts hiddenAgentIdsOf）。
+ * 不在页签里列出、也不计数的 Agent：主助手 Kumi 与内置的 Agent——与 @ 点名、子 Agent 勾选同一份名单（shared/assistant.ts hiddenAgentIdsOf）。
  * Kumi 的 id 取 bootstrap.assistant（工作空间设置里的 assistant 键不一定带到前端）。
  */
-export function hiddenAgentIds(data: { settings?: BuilderSettings | null; assistant?: { agentId: string } | null }): Set<string> {
+export function hiddenAgentIds(data: { settings?: Record<string, unknown> | null; assistant?: { agentId: string } | null }): Set<string> {
   return new Set(hiddenAgentIdsOf({ ...(data.settings ?? {}), ...(data.assistant ? { assistant: data.assistant } : {}) }));
 }
 

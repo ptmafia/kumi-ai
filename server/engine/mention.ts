@@ -11,7 +11,7 @@ import { Runs, Workspaces, type SessionRow } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { compactionSettingsFor, modelFor } from "../runtime";
 import { sessionKind } from "../../shared/session-kind";
-import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 
 /** demo 模型的上下文窗口（harness.ts registerDemoProvider 同值） */

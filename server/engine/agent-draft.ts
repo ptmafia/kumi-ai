@@ -37,7 +37,7 @@ import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { isSingleEmoji } from "../../shared/agent-avatar.ts";
 import { setAppCreator } from "../../shared/agent-sandbox.ts";
 import { groupReady } from "../../shared/builtin-skills.ts";
-import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { builtinEnvFor } from "./builtin-skills";
 import {
   CAPABILITY_FIELD,

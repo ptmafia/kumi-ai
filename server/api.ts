@@ -5,8 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { hiddenAgentIdsOf } from "../shared/builder-agents.ts";
-import { assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild } from "../shared/assistant.ts";
+import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -719,7 +718,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
       const settings = await workspaceData(ctx);
-      // @ 选择器「交给 Agent 回答」组的团队常用：构建助手与 Kumi 不列
+      // @ 选择器「交给 Agent 回答」组的团队常用：Kumi 不列
       const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
       return send(res, {

@@ -214,15 +214,6 @@ test("校验：草稿、看不到、构建助手、调试会话、运行中、�
   xScript = () => ({ text: "ok" });
   const ownerDraft = await ask(sid, { input: "草稿也能点（我能编辑它）", agentId: draft.id });
   assert.equal(ownerDraft.agentId, draft.id);
-  // 构建助手（工作空间设置里的应用 / 集成构建助手）不能被点名
-  const builder = await agent("应用构建助手", { prompt: "b", providerId: pX.id, model: "x-model" });
-  const { repo } = await import("../server/db/data-source.ts");
-  const { Workspaces } = await import("../server/db/entities.ts");
-  const w = await repo(Workspaces).findOneBy({ id: app.workspace });
-  await repo(Workspaces).update({ id: app.workspace }, { settings: JSON.stringify({ ...JSON.parse(w!.settings || "{}"), appBuilder: { agentId: builder.id } }) });
-  r = await send(sid, { input: "x", agentId: builder.id });
-  assert.equal(r.status, 409, r.text);
-  assert.equal(r.body.code, "mention_not_allowed");
   // 调试会话
   const debug = await newSession(X.id, { kind: "debug" });
   r = await send(debug, { input: "x", agentId: Y.id });

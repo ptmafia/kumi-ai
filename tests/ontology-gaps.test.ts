@@ -51,8 +51,8 @@ await insertObject(ctx, rt, "marketing_initiative", { code: "x618", name: "618 �
 const DAY = 86_400_000;
 const data = async () => (await getOntology(ctx, coreId)).data as unknown as { v: number; published: any; draft: any; layer: "core" };
 const gapRow = async (kind: string, term: string) => repo(OntoGaps).findOne({ where: { workspaceId: ws, ontologyId: coreId, kind, key: gapKey(kind as never, term) } });
-const tcOf = (o: { runId: string; sessionId?: string; agentId?: string; userId?: string; userText?: string; ontologyEval?: { id: string; draft: boolean } }) =>
-  ({ ctx: { workspaceId: ws, userId: o.userId ?? "u_gap_owner", role: "owner" }, runId: o.runId, sessionId: o.sessionId ?? "sess_none", agentId: o.agentId ?? "agent_x", userText: o.userText, ontologyEval: o.ontologyEval }) as never;
+const tcOf = (o: { runId: string; sessionId?: string; agentId?: string; userId?: string; userText?: string; ontologyEval?: { id: string; draft: boolean }; build?: { kind: string; active: boolean } }) =>
+  ({ ctx: { workspaceId: ws, userId: o.userId ?? "u_gap_owner", role: "owner" }, runId: o.runId, sessionId: o.sessionId ?? "sess_none", agentId: o.agentId ?? "agent_x", userText: o.userText, ontologyEval: o.ontologyEval, build: o.build }) as never;
 const session = async (id: string, kind: string) =>
   repo(Sessions).insert({ id, workspaceId: ws, agentId: "agent_x", name: id, archived: false, activeRun: null, createdAt: Date.now(), updatedAt: Date.now(), storagePath: null, activeBranch: null, lastPreview: null, needsResume: false, migratedAt: null, appRef: null, appUserId: null, kind, createdBy: null, approvalMode: null, lastFinishedAt: null } as never);
 /** 同一个叫法被 users 里的人各说一次 */
@@ -89,10 +89,9 @@ test("记：次数与人数去重；叫法截到 80 字；每次运行最多 10 
 
   await session("sess_eval", "eval");
   await session("sess_debug", "debug");
-  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ontologyBuilder: { agentId: "agent_builder" } }) });
   await recordGap(tcOf({ runId: "run_eval", sessionId: "sess_eval" }), { ontologyId: coreId, kind: "resolve_none", term: "评估里的叫法" });
   await recordGap(tcOf({ runId: "run_debug", sessionId: "sess_debug" }), { ontologyId: coreId, kind: "resolve_none", term: "调试里的叫法" });
-  await recordGap(tcOf({ runId: "run_builder", agentId: "agent_builder" }), { ontologyId: coreId, kind: "resolve_none", term: "助手里的叫法" });
+  await recordGap(tcOf({ runId: "run_builder", build: { kind: "ontology", active: true } }), { ontologyId: coreId, kind: "resolve_none", term: "助手里的叫法" });
   await recordGap(tcOf({ runId: "run_onto_eval", ontologyEval: { id: coreId, draft: false } }), { ontologyId: coreId, kind: "resolve_none", term: "基准评估里的叫法" });
   for (const t of ["评估里的叫法", "调试里的叫法", "助手里的叫法", "基准评估里的叫法"]) assert.equal(await gapRow("resolve_none", t), null, t);
   await repo(OntoGaps).delete({ workspaceId: ws });

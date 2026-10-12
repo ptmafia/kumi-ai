@@ -1,6 +1,6 @@
 # Kumi · 组建你的 Agent 团队
 
-Kumi 取自中日文的「组 / 組」：组建团队。这是一个多租户 B2B SaaS 的 Agent 工作空间，基于 **Pi Core Agent SDK** 构建：团队在一个工作空间里搭 Agent、接业务系统、沉淀资产、评估质量，再把做好的东西做成应用给大家用。包含中文 / English / 日本語界面、Node.js API 服务和持久层（默认本地 SQLite，通过 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。
+Kumi 取自中日文的「组 / 組」：组建团队。这是一个多租户 B2B SaaS 的 Agent 工作空间，基于 **Pi Core Agent SDK** 构建：团队在一个工作空间里搭 Agent、接业务系统、沉淀资产、评估质量，再把做好的东西做成应用给大家用。包含中文 / English / 日本語界面、Node.js API 服务和持久层（默认本地 SQLite，通过 `DATABASE_URL` 可切换到 PostgreSQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。
 
 产品落地页（营销官网首页，中文 / English / 日本語三个静态页面）在 [site/](site/)，本地预览、改文案和换截图见 [site/README.md](site/README.md)。
 
@@ -320,7 +320,7 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
 |---|---|---|
 | `HOST` / `PORT` | `127.0.0.1` / `3008` | 监听地址；生产（`NODE_ENV=production`）默认 `0.0.0.0` |
 | `DATA_DIR` | `./data` | 数据目录（见第 7 节） |
-| `DATABASE_URL` | 不设（sqlite） | `postgres://…` 或 `mysql://…` |
+| `DATABASE_URL` | 不设（sqlite） | `postgres://…`；只支持 sqlite 与 PostgreSQL |
 | `ALLOW_SIGNUP` | `false` | 是否开放注册；默认只能通过邀请加入 |
 | `ALLOW_PRIVATE_INTEGRATIONS` / `PRIVATE_INTEGRATION_HOSTS` | `false` / — | 允许访问内网的确切主机（本地模型、本地 MCP、本地执行服务、内网系统集成） |
 | `KUMI_PUBLIC_URL` | — | Kumi 的公网地址：OAuth 回调、邀请链接、应用工具回调都用它；生产必填 |
@@ -349,7 +349,7 @@ PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
 
 运行数据在 `DATA_DIR`（默认 `data/`）：
 
-- `kumi.sqlite` 及其 WAL 文件：默认数据库（配了 `DATABASE_URL` 后表数据改存 PostgreSQL / MySQL）。
+- `kumi.sqlite` 及其 WAL 文件：默认数据库（配了 `DATABASE_URL` 后表数据改存 PostgreSQL）。
 - `.encryption-key`：主密钥，用 AES-256-GCM 加密模型连接、工具、MCP、系统集成的密钥；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量。
 - `sessions/`：会话正文（`.jsonl`；`SESSION_STORE=db` 时新会话存数据库）。
 - `skills/`：技能包文件。`artifacts/`：文件资产正文。`uploads/`：会话附件（`uploads/<空间>/.pending/<用户>/` 是首页还没发出的附件，24 小时后清理）。
@@ -363,7 +363,6 @@ PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
 ```bash
 npm test            # sqlite 全量测试
 npm run test:pg     # PostgreSQL（见 docs/DATABASE.md）
-npm run test:mysql  # MySQL
 npm run check       # 类型检查
 npm run build
 npm run smoke
@@ -397,7 +396,7 @@ Pi Core 负责模型与工具循环；Kumi 补上了工作空间、身份、角�
 
 已经具备的：四种角色与资产级授权、API Key 与作用域、请求幂等、按 Key 限流、操作审计与导出、资源版本与回滚、工具执行幂等账本、提示词缓存与重试、上下文摘要压缩、多实例与滚动发布、Agent 评估与回归。
 
-多实例要同时满足：`DATABASE_URL` 指向 PostgreSQL / MySQL、`SESSION_STORE=db`、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」）。内置模型列表只列只需 API Key 的服务商；其他请用手填的 OpenAI / Anthropic 协议连接。
+多实例要同时满足：`DATABASE_URL` 指向 PostgreSQL、`SESSION_STORE=db`、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」）。内置模型列表只列只需 API Key 的服务商；其他请用手填的 OpenAI / Anthropic 协议连接。
 
 上线前待办见 [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md)（执行服务切换、发信、品牌、应用重新发布）。正式 SaaS 仍需要按业务补齐：SSO / 租户身份映射、密钥托管、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留策略、数据保留策略、真实发信。工作空间是应用层隔离，不是进程或容器隔离。记忆用文本和关键词检索，没有向量库。⌘K 只搜名称与标题，跨会话的全文搜索尚未接入。
 

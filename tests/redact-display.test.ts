@@ -528,7 +528,7 @@ test("密钥来源齐全，资源新建 / 更新后脱敏缓存重载", async ()
   }
 });
 
-test("在事务体里失效：重载等事务落定之后才读，提交的新密钥立即被遮（pg/mysql 不读到提交前的旧值）", async () => {
+test("在事务体里失效：重载等事务落定之后才读，提交的新密钥立即被遮（pg 不读到提交前的旧值）", async () => {
   const { workspaceRedactor, invalidateWorkspaceSecrets } = await import("../server/redact.ts");
   const { encrypt } = await import("../server/store.ts");
   const { setAssetSecret } = await import("./helpers/db.ts");

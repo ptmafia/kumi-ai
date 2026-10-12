@@ -326,7 +326,7 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
 //   后它按下面的保留期自然过期。
 // - 轮换保留：重载时不在新清单里的旧值再保留 10 分钟（OAuth token 刷新后，刚刚还在
 //   用的旧 token 仍可能出现在稍早的工具输出与会话历史里）。
-// - TTL 兜底：多实例部署（pg/mysql）时别的进程改了密钥，本进程收不到失效通知；
+// - TTL 兜底：多实例部署（pg）时别的进程改了密钥，本进程收不到失效通知；
 //   workspaceRedactor() 发现条目超过 60 秒就先重载再返回。
 // - 事件回调是同步的，拿不了 await：workspaceRedactor() 返回的是"活"的函数，每次
 //   调用都读缓存里的最新条目，所以运行中途刷新的 OAuth token 在重载后也会被遮住。
@@ -393,7 +393,7 @@ export function invalidateWorkspaceSecrets(workspaceId?: string): void {
     const e = cache.get(id);
     if (!e) continue;
     e.stale = true;
-    // 在事务体里失效时等事务落定再重载：否则 pg/mysql 的后台重载读到提交前的旧值，又把 stale 清掉，
+    // 在事务体里失效时等事务落定再重载：否则 pg 的后台重载读到提交前的旧值，又把 stale 清掉，
     // 新密钥要等 TTL（60 秒）才会被遮住
     afterTx(() =>
       outsideTx(() => {

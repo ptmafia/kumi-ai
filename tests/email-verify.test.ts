@@ -1,7 +1,7 @@
 /**
  * 邮箱验证（server/email-verify.ts）：注册后发验证邮件（没配发信时链接写进服务端日志），链接带一次性令牌（24 小时、只存哈希、常量时间比对），
  * 点开后标记已验证；改邮箱后变回未验证并重新发；账号设置里「重新发送」限频；PLATFORM_ADMIN_EMAILS 的人验证后立即成为平台管理员；
- * 第三方身份提供方明确说已验证的邮箱直接视为已验证。三方言（TEST_DB=sqlite|pg|mysql）。
+ * 第三方身份提供方明确说已验证的邮箱直接视为已验证。三方言（TEST_DB=sqlite|pg）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";

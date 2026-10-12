@@ -12,8 +12,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   onto_object_versions  对象的变更历史（自增主键）。
  *   onto_violations       验证规则违反（constraint 是保留字，列名 constraintName）。
  *   onto_identities / onto_sync_states / onto_sync_runs / onto_quarantine / onto_consents / onto_suppressions：P1 用，P0 只建表。
- * 每个索引都以 workspaceId 开头。三方言写法同 1758000030000-Reviews / 1758000036000-AppTables：建表前查存在，索引重复（mysql 1061）忽略，可重复执行。
- * mysql 最长的索引 (workspaceId 64 + type 80 + key 255) × 4 字节 ≈ 1.6 KB，在 3,072 字节上限内。
+ * 每个索引都以 workspaceId 开头。写法同 1758000030000-Reviews / 1758000036000-AppTables：建表前查存在，索引 IF NOT EXISTS，可重复执行。
  */
 export const ONTOLOGY_TABLES = [
   "asset_ontologies", "onto_versions", "onto_objects", "onto_links", "onto_extensions", "onto_object_versions", "onto_violations",
@@ -25,16 +24,16 @@ export class Ontology1758000039000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const SECRET = d === "mysql" ? "MEDIUMTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const DOUBLE = d === "postgres" ? "DOUBLE PRECISION" : d === "mysql" ? "DOUBLE" : "REAL";
-    // 二进制排序的文本：区分大小写、按码点，三库比较与排序一致（sqlite 本来就是 BINARY）
-    const BIN = (n = 255) => (d === "mysql" ? `VARCHAR(${n}) COLLATE utf8mb4_bin` : d === "postgres" ? 'TEXT COLLATE "C"' : "TEXT");
-    const SEQ_PK = d === "postgres" ? "BIGSERIAL PRIMARY KEY" : d === "mysql" ? "BIGINT AUTO_INCREMENT PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
+    const VC = (_n: number) => "TEXT";
+    const BIG = "TEXT";
+    const SECRET = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const DOUBLE = d === "postgres" ? "DOUBLE PRECISION" : "REAL";
+    // 二进制排序的文本：区分大小写、按码点，两库比较与排序一致（sqlite 本来就是 BINARY）
+    const BIN = (_n = 255) => (d === "postgres" ? 'TEXT COLLATE "C"' : "TEXT");
+    const SEQ_PK = d === "postgres" ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists = async (t: string) =>
       d === "better-sqlite3" ? (await q.query(`SELECT name FROM sqlite_master WHERE type='table' AND name='${t}'`)).length > 0 : await q.hasTable(t);
@@ -44,11 +43,7 @@ export class Ontology1758000039000 implements MigrationInterface {
     const index = async (name: string, t: string, cols: string[], unique = false) => {
       const on = `${Q(t)}(${cols.map(Q).join(", ")})`;
       const u = unique ? "UNIQUE " : "";
-      try {
-        await q.query(d === "mysql" ? `CREATE ${u}INDEX ${name} ON ${on}` : `CREATE ${u}INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE ${u}INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     const WS = c("workspaceId", `${VC(64)} NOT NULL`);
     const ONTO = c("ontologyId", `${VC(64)} NOT NULL`);
@@ -266,7 +261,7 @@ export class Ontology1758000039000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     for (const t of [...ONTOLOGY_TABLES].reverse()) await q.query(`DROP TABLE IF EXISTS ${QUOTE}${t}${QUOTE}`);
   }
 }

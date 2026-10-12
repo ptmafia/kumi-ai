@@ -5,7 +5,7 @@
 ```mermaid
 flowchart TD
   UI[React 管理与会话界面] --> API[Node API 与身份校验]
-  API --> DB[数据库（默认 SQLite，可选 Postgres/MySQL）与技能文件]
+  API --> DB[数据库（默认 SQLite，可选 Postgres）与技能文件]
   API --> Runtime[Pi Core Agent 运行器]
   Runtime --> Model[Pi AI 模型适配]
   Runtime --> Tools[受控工具与确认记录]
@@ -189,7 +189,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 ## 会话里 @ 资产（引用）
 
-应用的结构化数据表（`server/engine/tables/`，[设计](superpowers/specs/2026-10-09-app-tables-design.md)）：manifest 里声明表结构（`schema.ts` 校验、规范化值、分配索引槽位、算结构变更计划），应用经能力 `tables.*`、资产库经 `/assets/:id/table/*`、Agent 经 `query_table` / `table_insert` / `table_update` 读写，三个入口共用 `store.ts`（建表、写入事务与查重、配额、首访迁移）与 `query.ts`（where / sort / 游标 / 聚合 → 三种数据库的 SQL）。权限由入口检查：应用按 `data.user` / `data.shared`，资产库与 Agent 按资产权限。发布时 `checkTablesForPublish` 拒绝会让已有数据不合法的结构变更；表在下一次被访问时按新结构改写（锁住这张表的明细行，并发访问只迁移一次）。
+应用的结构化数据表（`server/engine/tables/`，[设计](superpowers/specs/2026-10-09-app-tables-design.md)）：manifest 里声明表结构（`schema.ts` 校验、规范化值、分配索引槽位、算结构变更计划），应用经能力 `tables.*`、资产库经 `/assets/:id/table/*`、Agent 经 `query_table` / `table_insert` / `table_update` 读写，三个入口共用 `store.ts`（建表、写入事务与查重、配额、首访迁移）与 `query.ts`（where / sort / 游标 / 聚合 → 两种数据库的 SQL）。权限由入口检查：应用按 `data.user` / `data.shared`，资产库与 Agent 按资产权限。发布时 `checkTablesForPublish` 拒绝会让已有数据不合法的结构变更；表在下一次被访问时按新结构改写（锁住这张表的明细行，并发访问只迁移一次）。
 
 用户在会话里 @ 资产是「精确指定 + 优先」：被 @ 的内容随消息内联、在检索结果里排在最前（`server/engine/references.ts`）。Agent 开着「读取工作空间资产」（默认开）时，不 @ 也能按用户的意图检索、读取他有权查看的资产，见下一节；关掉后只能读 @ 的内容（下面说的就是关掉时的行为）。本体另外可以直接绑定在 Agent 配置上（见「本体 → Agent 消费」）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
 
@@ -504,7 +504,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
   - **价目表**：单价写在 `shared/billing/models.ts`，启动时 `syncModelPrices()` 同步进 `model_prices`（目录 id 与上游模型名各一份；单价或档位变了插新行、`effectiveFrom` = 现在，不改旧行；多实例同时启动撞唯一键忽略）。`costMicros` 按用量发生时的生效价算（整数，向上取整）；自带 Key 的模型按同名（大小写、`服务商/` 前缀不计）找参考价，找不到 0。进程内缓存 10 分钟重读一次。
   - **积分**：Kumi 模型（`managed`）`credits = ⌈成本 × 1.3 ÷ 5000 微美元 × 1000⌉` 毫积分；自带 Key 的调用照样记 tokens 与参考成本，`credits = 0`（不扣积分）。扣减（B3）经 `setDeductor` 挂进插 `usage_events` 的同一事务。
 - **积分池**（`server/billing/credits.ts`，设计第 3 节）：每个工作空间一行 `credit_balances`（毫积分）：`included` 本周期套餐包含的剩余（可以为负 = 透支）、`purchased` 未过期加购批次之和（每批剩余在 `credit_grants.remaining`）、`overdraftLimit` = max(200 积分, 每月积分 × 10%)（「内部」套餐记一个极大值，不拦）。可用 = `included + purchased`；能开始新运行要 > 0，透支用光 = ≤ −`overdraftLimit`。每次变动在 `credit_ledger` 记一笔（`usage` / `period_reset` / `purchase` / `grant` / `expire` / `upgrade` / `clawback` / `adjust`），Σ 流水 = 余额（新余额行第一次被读到时补一笔 `period_reset`「open」）。
-  - **扣减**（`deduct`，在 `meterModelUsage` / `meterSandboxMinutes` 插 `usage_events` 的同一事务里）：顺序是套餐包含（正的部分）→ 加购（先到期先扣，用到哪批就在那批记一笔流水）→ 透支（`included` 往负扣）。多实例：pg / mysql 先 `SELECT … FOR UPDATE` 锁余额行（mysql 可重复读下也读到最新值），再按 `version` 条件更新，`affected = 0` 重读重算（最多 5 次；仍不行记告警、用量照记、这次不扣，由对账发现）；sqlite 单写者。返回 `out`（透支用光）→ 运行登记 `creditsOut`。
+  - **扣减**（`deduct`，在 `meterModelUsage` / `meterSandboxMinutes` 插 `usage_events` 的同一事务里）：顺序是套餐包含（正的部分）→ 加购（先到期先扣，用到哪批就在那批记一笔流水）→ 透支（`included` 往负扣）。多实例：pg 先 `SELECT … FOR UPDATE` 锁余额行，再按 `version` 条件更新，`affected = 0` 重读重算（最多 5 次；仍不行记告警、用量照记、这次不扣，由对账发现）；sqlite 单写者。返回 `out`（透支用光）→ 运行登记 `creditsOut`。
   - **结转**（`ensurePeriod`，不依赖定时任务）：开始前检查、扣减、读余额时顺带——过了 `periodEnd` 就推进到包含现在的那个周期（起点是订阅 `periodStart` 的每月同日，31 日在小月取月末），`included` 设为新周期的每月积分（上期剩余或透支一笔清零，不从下月扣），`notified` 重置；到期的加购批次清零（`expire`）。月积分按 `entitlements(ws).monthlyCredits`；线下付款的订阅在 `pending_payment` / `past_due` 时新周期记 0，到账后 `grantCredits({ kind: "period" })` 补进本周期。同一个条件更新保证多实例同时结转只结转一次。
   - **开始前检查**（`canStart` / `canStartWithProvider`）：不是 Kumi 模型、也不用沙箱 → 放行；套餐不含这个档位 → 402 `plan_required`（`feature: "model_tier"`）；风控暂停 → `models_paused`；逾期超过 14 天 → `payment_overdue`；可用 ≤ 0 → `credits_exhausted`（「内部」套餐不拦）。`sandbox: true` 只看暂停与余额。调用处：`runWithHarness` 写 `runs` 行之前（会话发送、API Key、应用调 Agent 都原样拿到 402）、会话标题（402 静默保留临时标题）、Agent 起草（402）、评估评判 `providerCompleter`（402）；平台托管沙箱见 SANDBOX.md。
   - **运行中用完 → 收尾轮**（`server/engine/loop-guard.ts` 的 `creditsOutReached`）：扣减报告透支用光后，下一次模型请求前（`transform_context`，先等上一次回复的扣减落库——usage 事件经 `lane.watch` 异步送达，运行登记上数 `usageSeen` / `usageDone`，最多等 5 秒）或 `turn_end` 时进收尾轮，原因 `credits`：不给工具、提醒「这个工作空间的积分已用完……写出总结」、提示「积分已用完，这一轮请 Agent 先写出总结」，收尾轮照常记账；收尾也失败 → 「积分已用完，运行已停止」。评估运行不进收尾轮，直接按这句停，评估结果记「积分已用完」并跳过这次评估任务剩下的用例。在跑的运行跑完、等人确认时没有模型调用不扣。
@@ -517,7 +517,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
   - **线下**：付款通知书生成后立即开通（`pending_payment`，`previous` 存开通前的样子），平台管理员确认到账（`open → paid` 条件更新）后按 `applies` 生效、`grantCredits({ kind: "period" })` 补本期积分；每个工作空间同时一张未付的（锁工作空间行后查）。
   - **每小时检查**（`tick.ts`）：登记成通用定时任务的一种（`billing_tick`，平台级一条，`workspaceId = "_platform"`），依次跑 `registerBillingStep` 登记的步骤（B5：打桩续费、付款通知书 14 天回退、线下续费通知书、到期未付进逾期、取消到期转免费版、逾期 30 天降为免费版；B10 追加试用与风控），每步都是条件更新。14–30 天的暂停不落库，`canStart` 按 `pastDueSince` 现算（`overdueStage`）。时钟可注入（`clock.ts`），测试直接调 `billingTick(now)`；积分池（`canStart` / `ensurePeriod` / 扣减 / `balanceView`）与计量不传 now 时也读同一个 `billingNow()`。
 - **试用与风控**（B10，设计第 8 节；`trial.ts`、`risk.ts`，`server/index.ts` 启动时加载）：
-  - **试用**：`KUMI_BILLING_DEFAULT_PLAN=trial`（生产默认）时 `createInitialSubscription` 走 `startTrialIfEligible`——在建工作空间的事务里认领 `trial_claims` 的 `email:<规范化邮箱>` 与企业邮箱的 `domain:<域名>`（`INSERT … 忽略冲突` 再读回，看是不是自己的，三库都不靠唯一冲突异常；同域名同时注册只有一个拿到），都拿到 → 专业版 `trialing` 14 天、每月积分 0、2,000 试用积分（`credit_grants.kind = trial`，到期即作废），否则免费版。免费邮箱域名（`FREE_MAIL_DOMAINS`）不占域名名额，`freeMailTrial = 1`：`canStart` 只放经济 / 标准档，Kumi 模型每天（UTC）最多 500 积分（读 `usage_events`）。`trial` 步骤：到期前 3 天通知 + 邮件（`idempotency` 认领，只发一次），到期 `trialing → 免费版`（条件更新），`restartPeriod` 作废试用积分（流水 `expire`）并按免费版重开周期。试用中 Stripe 结账：`setTrialConversionHandler` → 试用积分作废、按新套餐本周期剩余比例发。
+  - **试用**：`KUMI_BILLING_DEFAULT_PLAN=trial`（生产默认）时 `createInitialSubscription` 走 `startTrialIfEligible`——在建工作空间的事务里认领 `trial_claims` 的 `email:<规范化邮箱>` 与企业邮箱的 `domain:<域名>`（`INSERT … 忽略冲突` 再读回，看是不是自己的，两库都不靠唯一冲突异常；同域名同时注册只有一个拿到），都拿到 → 专业版 `trialing` 14 天、每月积分 0、2,000 试用积分（`credit_grants.kind = trial`，到期即作废），否则免费版。免费邮箱域名（`FREE_MAIL_DOMAINS`）不占域名名额，`freeMailTrial = 1`：`canStart` 只放经济 / 标准档，Kumi 模型每天（UTC）最多 500 积分（读 `usage_events`）。`trial` 步骤：到期前 3 天通知 + 邮件（`idempotency` 认领，只发一次），到期 `trialing → 免费版`（条件更新），`restartPeriod` 作废试用积分（流水 `expire`）并按免费版重开周期。试用中 Stripe 结账：`setTrialConversionHandler` → 试用积分作废、按新套餐本周期剩余比例发。
   - **速度熔断**（`velocity` 步骤）：最近 1 小时 Kumi 模型 > 2,000 积分且 > 近 7 天小时均值 × 10 → `credit_balances.pausedAt`（条件更新 `pausedAt IS NULL`）、审计 `billing.models.pause`（`detail.at` 是计费时钟）、通知所有者与平台管理员（`data.admin`，发到平台管理员自己所在的工作空间，另发邮件）。平台管理员恢复后，「最近 1 小时」从上一次暂停之后算起，不会因为暂停前的用量再停。「内部」套餐不熔断。
   - **拒付与卡指纹**：`charge.dispute.created` → 暂停（原因 `dispute`）+ `trial_claims` 写 `card_block:<指纹>`（取不到指纹时用这个工作空间绑过的卡）；订阅落库时看到默认付款方式的卡指纹（`setCardBoundHandler`）→ 记 `card:<指纹>`（第一个绑这张卡的工作空间），卡在黑名单里同样暂停。
   - **对账**（`reconcile` 步骤，设计 6.6）：Σ `credit_ledger.delta` = `included + purchased`（余额行没动过的不核对）、Σ `usage_events.credits` = −Σ 流水 `usage`、非 `period` 批次剩余之和 = `purchased`、已付积分包账单都有发放批次、已付线下订阅账单的订阅不再 `pending_payment`。不一致只告警（审计 `billing.reconcile` + 通知平台管理员 `reconcile_mismatch`），不改数；同一处（检查项 + 账单 + 两个数）只报一次。
@@ -570,13 +570,13 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |
 | data/skills              | 原始技能包文件                             |
 
-默认所有持久化数据共享本地 SQLite 文件和同一进程；持久层基于 TypeORM（`server/db/`），设置 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL 而不改代码，方言判定与已知差异见 [DATABASE.md](DATABASE.md)。迁移到正式 SaaS 时，应将身份 Context 接入现有系统，并让数据层、密钥层和执行层分别遵守现有租户边界。
+默认所有持久化数据共享本地 SQLite 文件和同一进程；持久层基于 TypeORM（`server/db/`），设置 `DATABASE_URL` 可切换到 PostgreSQL 而不改代码，方言判定与已知差异见 [DATABASE.md](DATABASE.md)。迁移到正式 SaaS 时，应将身份 Context 接入现有系统，并让数据层、密钥层和执行层分别遵守现有租户边界。
 
 ## 多实例部署
 
 单实例仍是默认形态（sqlite、JSONL 会话文件、一个 `DATA_DIR` 一个进程）。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
 
-1. `DATABASE_URL` 指向 PostgreSQL / MySQL；
+1. `DATABASE_URL` 指向 PostgreSQL；
 2. `SESSION_STORE=db`：会话正文写 `session_meta` / `session_commits`（`server/engine/db-session/`），不再落在某台机器的文件里；
 3. 每个实例显式设置 `INSTANCE_ID`（容器编排里用 StatefulSet 序号这类**重启后不变**的名字；不设时缺省值持久化在 `DATA_DIR/.instance-id`，同一个数据目录重启后仍是同一个实例）；`DATA_DIR` 挂同一个共享卷（技能包文件与加密主密钥在那里），进程锁按实例分文件（`.server-lock-<INSTANCE_ID>`）；
 4. 执行服务（若启用沙箱工具）对所有实例可达。

@@ -7,7 +7,7 @@ import { resolveDbConfig, preSeqBackupPath } from "../config.ts";
  * sqlite 不允许 ALTER TABLE ADD COLUMN 带 AUTOINCREMENT，所以走标准的
  * 建新表 → INSERT…SELECT rowid AS seq → DROP → RENAME，在单事务里完成。
  *
- * 新库（含 pg / mysql）的这两张表在基线里已是新结构，本迁移直接跳过。
+ * 新库（含 pg）的这两张表在基线里已是新结构，本迁移直接跳过。
  *
  * 迁移前的完整备份不再由本迁移自己做（2026-09-24 Ruling X，取代原来的
  * copyFileSync 方案）：改由 `server/db/data-source.ts` 的 initDb() 在

@@ -10,10 +10,10 @@ export class RunInstance1758000008000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
+    const KEY = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
     const has = async (col: string) =>
       d === "better-sqlite3"
         ? ((await q.query(`PRAGMA table_info(runs)`)) as any[]).some((c) => c.name === col)
@@ -23,7 +23,7 @@ export class RunInstance1758000008000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`ALTER TABLE ${QUOTE}runs${QUOTE} DROP COLUMN ${QUOTE}heartbeatAt${QUOTE}`);
     await q.query(`ALTER TABLE ${QUOTE}runs${QUOTE} DROP COLUMN ${QUOTE}instanceId${QUOTE}`);
   }

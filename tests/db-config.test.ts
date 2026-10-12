@@ -31,11 +31,9 @@ test("postgres 与 postgresql 两种 scheme 都识别", () => {
   }
 });
 
-test("mysql scheme 识别", () => {
-  const u = "mysql://root:kumi@127.0.0.1:3307/kumi";
-  const c = resolveDbConfig({ DATABASE_URL: u } as any);
-  assert.equal(c.type, "mysql");
-  assert.equal((c as any).url, u);
+test("配置成 MySQL 时启动报错：只支持 sqlite 与 postgres", () => {
+  for (const u of ["mysql://root:x@127.0.0.1:3306/kumi", "mariadb://root:x@127.0.0.1:3306/kumi"])
+    assert.throws(() => resolveDbConfig({ DATABASE_URL: u } as any), /只支持 sqlite 与 postgres/);
 });
 
 test("不认识的 scheme 抛错，且绝不回退 sqlite", () => {

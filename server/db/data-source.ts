@@ -174,7 +174,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
   // Minor 4）。必须在 initialize() 之前取——initialize() 会把文件建出来。
   const sqliteFileExisted = cfg.type === "better-sqlite3" && existsSync(cfg.database);
   const entities = buildEntities(cfg.type);
-  // 连接池（pg / mysql）：DB_POOL_MAX（默认 10）、DB_CONNECT_TIMEOUT_MS（默认 10s）、DB_STATEMENT_TIMEOUT_MS（pg，默认 60s）
+  // 连接池（pg）：DB_POOL_MAX（默认 10）、DB_CONNECT_TIMEOUT_MS（默认 10s）、DB_STATEMENT_TIMEOUT_MS（pg，默认 60s）
   const pool = {
     max: Number(process.env.DB_POOL_MAX) || 10,
     connectMs: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 10_000,
@@ -183,22 +183,14 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
   const source = new DataSource({
     ...(cfg.type === "better-sqlite3"
       ? { type: "better-sqlite3" as const, database: cfg.database }
-      : cfg.type === "mysql"
-        ? {
-            type: "mysql" as const,
-            url: cfg.url,
-            poolSize: pool.max,
-            connectTimeout: pool.connectMs,
-            extra: { enableKeepAlive: true },
-          }
-        : {
-            type: "postgres" as const,
-            url: cfg.url,
-            poolSize: pool.max,
-            connectTimeoutMS: pool.connectMs,
-            // 语句超时 / 事务空闲超时：数据库或网络卡住时请求与运行不会无限期挂着，连接也不会被半截事务长期占住
-            extra: { statement_timeout: pool.statementMs, idle_in_transaction_session_timeout: 120_000, keepAlive: true, idleTimeoutMillis: 30_000 },
-          }),
+      : {
+          type: "postgres" as const,
+          url: cfg.url,
+          poolSize: pool.max,
+          connectTimeoutMS: pool.connectMs,
+          // 语句超时 / 事务空闲超时：数据库或网络卡住时请求与运行不会无限期挂着，连接也不会被半截事务长期占住
+          extra: { statement_timeout: pool.statementMs, idle_in_transaction_session_timeout: 120_000, keepAlive: true, idleTimeoutMillis: 30_000 },
+        }),
     entities,
     synchronize: false,
     dropSchema: opts.dropSchema === true,
@@ -284,7 +276,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
       // 的连接销毁完，再清空 initializing。如果先清空 initializing 再
       // await destroy()，中间有一个窗口期——一次并发的 initDb() 调用会看到
       // initializing 已经是 null，从而在这个失败的连接还没销毁完的时候就去
-      // 新建一个连接（pg/mysql 上是真实存在的竞态：两个连接同时抢着操作同一份
+      // 新建一个连接（pg 上是真实存在的竞态：两个连接同时抢着操作同一份
       // migrations 表）。destroy() 本身失败要吞掉（只记日志），不能让它盖过
       // 原始错误——调用方真正需要看到的是"迁移前置检查为什么失败"，不是
       // "关闭连接又失败了一次"。
@@ -303,7 +295,7 @@ export async function initDb(opts: { dropSchema?: boolean } = {}): Promise<DataS
 }
 
 /**
- * 跨实例安全地执行待跑迁移：pg 用会话级咨询锁、mysql 用 GET_LOCK，同一时刻只有一个实例在迁移，
+ * 跨实例安全地执行待跑迁移：pg 用会话级咨询锁，同一时刻只有一个实例在迁移，
  * 后到的等锁、拿到锁时迁移已完成就什么也不做（多个新实例同时启动不再抢着建表、互相报错）。
  * 迁移连接上关掉语句超时（大表建索引可能很久），但设锁等待超时：DDL 等不到表锁就失败重试，
  * 不会排在长事务后面把所有读写都堵住。
@@ -317,32 +309,25 @@ export async function runMigrationsLocked(source: DataSource): Promise<void> {
   const qr = source.createQueryRunner();
   await qr.connect();
   try {
-    if (d === "postgres") {
-      await qr.query("SET statement_timeout = 0");
-      await qr.query("SET lock_timeout = '15s'");
-      // 用 try 版轮询而不是阻塞等锁：阻塞中的 pg_advisory_lock 是一条一直开着的语句，
-      // 拿到锁的一方执行 CREATE INDEX CONCURRENTLY 时要等所有进行中的事务结束——两边互等，死锁（实测）
-      const deadline = Date.now() + 10 * 60_000;
-      for (;;) {
-        const [r] = await qr.query("SELECT pg_try_advisory_lock(77310001) AS ok");
-        if (r?.ok === true || r?.ok === "t") break;
-        if (Date.now() > deadline) throw new Error("等待迁移锁超时（另一个实例正在迁移）");
-        await new Promise((res) => setTimeout(res, 500));
-      }
-    } else {
-      const [r] = await qr.query("SELECT GET_LOCK('kumi_migrations', 600) AS ok");
-      if (Number(r?.ok) !== 1) throw new Error("等待迁移锁超时（另一个实例正在迁移）");
+    await qr.query("SET statement_timeout = 0");
+    await qr.query("SET lock_timeout = '15s'");
+    // 用 try 版轮询而不是阻塞等锁：阻塞中的 pg_advisory_lock 是一条一直开着的语句，
+    // 拿到锁的一方执行 CREATE INDEX CONCURRENTLY 时要等所有进行中的事务结束——两边互等，死锁（实测）
+    const deadline = Date.now() + 10 * 60_000;
+    for (;;) {
+      const [r] = await qr.query("SELECT pg_try_advisory_lock(77310001) AS ok");
+      if (r?.ok === true || r?.ok === "t") break;
+      if (Date.now() > deadline) throw new Error("等待迁移锁超时（另一个实例正在迁移）");
+      await new Promise((res) => setTimeout(res, 500));
     }
     const executor = new MigrationExecutor(source, qr);
     executor.transaction = "each";
     await executor.executePendingMigrations();
   } finally {
     try {
-      if (d === "postgres") {
-        await qr.query("SELECT pg_advisory_unlock(77310001)");
-        await qr.query("RESET statement_timeout");
-        await qr.query("RESET lock_timeout");
-      } else await qr.query("SELECT RELEASE_LOCK('kumi_migrations')");
+      await qr.query("SELECT pg_advisory_unlock(77310001)");
+      await qr.query("RESET statement_timeout");
+      await qr.query("RESET lock_timeout");
     } catch {
       /* 连接坏了：锁随会话结束自动释放 */
     }
@@ -371,9 +356,9 @@ export function repo<T extends ObjectLiteral>(schema: EntitySchema<T>): Reposito
  * - 嵌套调用直接加入外层事务，不开 SAVEPOINT：内层抛错会让整个外层回滚。
  * - sqlite：整个事务持有进程内互斥锁，事务外的语句也排同一把锁（见
  *   installSqliteStatementLock），所以事务体内禁止 await 任何非数据库操作
- *   （Global Constraints）。pg/mysql：由数据库自身隔离级别兜底。
+ *   （Global Constraints）。pg：由数据库自身隔离级别兜底。
  * - 事务体里的每一次数据库调用都必须 await。发出了却没 await 的调用：事务还没
- *   结束时执行，就会被并进本事务（随它提交或回滚）；pg/mysql 下如果它在提交之后
+ *   结束时执行，就会被并进本事务（随它提交或回滚）；pg 下如果它在提交之后
  *   才真正执行，还可能落到已释放的 queryRunner 上报错。
  * - sqlite 下 tx() 之外不能开隐式事务（save/remove 等），见 installSqliteStatementLock。
  * check-then-act 仍须另行加固（spec §6.3、本计划 Task 9）。
@@ -386,7 +371,7 @@ export function tx<T>(
   if (outer?.manager) return fn(outer.manager);
   const source = getDataSource();
   const needLock = isSqlite(source) && !outer?.holdsSqliteLock;
-  // serializable（Task 9 / N17）：pg/mysql 用 SERIALIZABLE 隔离级别开事务，供"先
+  // serializable（Task 9 / N17）：pg 用 SERIALIZABLE 隔离级别开事务，供"先
   // COUNT/EXISTS 再写入、且没有唯一约束可以裁决"的少数场景用；冲突的一方以
   // isSerializationFailure() 可识别的错误失败，由调用方重试。sqlite 整个事务本就
   // 持进程锁串行，不需要也不传隔离级别。嵌套调用加入外层事务，沿用外层的隔离级别。
@@ -419,7 +404,7 @@ export function outsideTx<T>(fn: () => T): T {
 
 /**
  * 当前事务落定（提交或回滚）之后再执行 fn；不在事务里时立即执行。用于必须读到提交后数据的后台动作
- * （例如重载工作区密钥的脱敏清单：在事务体里就开始重载，pg/mysql 会读到提交前的旧值）。fn 同步调用、不 await。
+ * （例如重载工作区密钥的脱敏清单：在事务体里就开始重载，pg 会读到提交前的旧值）。fn 同步调用、不 await。
  */
 export function afterTx(fn: () => void): void {
   const c = liveCtx();
@@ -427,45 +412,41 @@ export function afterTx(fn: () => void): void {
   else fn();
 }
 
-// 三方言的驱动错误形状不同，且 TypeORM 的 QueryFailedError 会把原始驱动错误包在
+// 两种方言的驱动错误形状不同，且 TypeORM 的 QueryFailedError 会把原始驱动错误包在
 // driverError 里；这里只声明用得到的可选字段，不用 any 换取免检查。
 type DriverErrorLike = {
   code?: unknown;
-  errno?: unknown;
   message?: unknown;
-  driverError?: { code?: unknown; errno?: unknown };
+  driverError?: { code?: unknown };
 };
 
 /**
- * 三方言的唯一键冲突识别。用于把约束冲突翻译回业务语义的 409（spec §6.3）——
+ * 两种方言的唯一键冲突识别。用于把约束冲突翻译回业务语义的 409（spec §6.3）——
  * 让数据库的约束做裁决，应用层只负责把错误翻译回业务语义，比应用层自己抢锁更稳。
  */
 export function isUniqueViolation(e: unknown): boolean {
   if (!e || typeof e !== "object") return false;
   const x = e as DriverErrorLike;
-  // pg: 23505 | mysql: ER_DUP_ENTRY / 1062 | better-sqlite3: SQLITE_CONSTRAINT_UNIQUE /
+  // pg: 23505 | better-sqlite3: SQLITE_CONSTRAINT_UNIQUE /
   // SQLITE_CONSTRAINT_PRIMARYKEY（扩展结果码）。只认这几个精确的码：sqlite 的
   // SQLITE_CONSTRAINT_* 还包括 FOREIGNKEY / NOTNULL / CHECK，以前用 startsWith
-  // 会把它们都误判成唯一冲突，被翻译成 409。也不再按错误信息文本兜底：三个驱动
-  // 都稳定地给出上述码（tests/db-data-source.test.ts 三方言实测），文本匹配只会
+  // 会把它们都误判成唯一冲突，被翻译成 409。也不再按错误信息文本兜底：两个驱动
+  // 都稳定地给出上述码（tests/db-data-source.test.ts 两种方言实测），文本匹配只会
   // 把碰巧含 unique/duplicate 字样的其他错误误吞。
   const code = String(x.code ?? x.driverError?.code ?? "");
-  if (code === "23505" || code === "ER_DUP_ENTRY") return true;
-  if (code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY") return true;
-  return Number(x.errno ?? x.driverError?.errno) === 1062;
+  if (code === "23505") return true;
+  return code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT_PRIMARYKEY";
 }
 
 /**
- * 可重试的并发冲突：pg 的 serialization_failure（40001）/ deadlock_detected（40P01），
- * mysql 的 ER_LOCK_DEADLOCK（1213）。SERIALIZABLE 事务（tx 的 serializable 选项）
+ * 可重试的并发冲突：pg 的 serialization_failure（40001）/ deadlock_detected（40P01）。SERIALIZABLE 事务（tx 的 serializable 选项）
  * 在并发下的正常失败形态——整个事务已回滚，重新执行一遍即可。
  */
 export function isSerializationFailure(e: unknown): boolean {
   if (!e || typeof e !== "object") return false;
   const x = e as DriverErrorLike;
   const code = String(x.code ?? x.driverError?.code ?? "");
-  if (code === "40001" || code === "40P01" || code === "ER_LOCK_DEADLOCK") return true;
-  return Number(x.errno ?? x.driverError?.errno) === 1213;
+  return code === "40001" || code === "40P01";
 }
 
 /**

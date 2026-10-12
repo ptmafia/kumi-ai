@@ -472,7 +472,7 @@ test("授权期间编辑者把基础地址改到别的主机、或改了 Client 
   assert.equal((await wsEnvelope(id))?.oauth, undefined, "回调被拒，不写回 token");
 });
 
-// pg / mysql：刷新锁住凭据所在的行时，另一边在「保存集成说明」（updateAsset：先锁 assets 行再改明细行）。
+// pg：刷新锁住凭据所在的行时，另一边在「保存集成说明」（updateAsset：先锁 assets 行再改明细行）。
 // 两边加锁顺序必须一致，否则刷新持明细行等 assets 行、保存持 assets 行等明细行，死锁、其中一方失败。
 for (const scope of ["workspace", "user"] as const) {
   test(`刷新与保存集成说明并发（${scope}）：不死锁，两边都成功，新 token 存下、说明也改了`, async () => {

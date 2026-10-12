@@ -16,8 +16,7 @@ test("已有同一应用的重复上架行：保留上架中且最早的一条�
   const { AppsHardening1758000013000 } = await import("../server/db/migrations/1758000013000-AppsHardening.ts");
   const q = getDataSource().createQueryRunner();
   try {
-    const d = getDataSource().options.type;
-    await q.query(d === "mysql" ? "DROP INDEX uq_store_listings_source ON `store_listings`" : 'DROP INDEX IF EXISTS "uq_store_listings_source"');
+    await q.query('DROP INDEX IF EXISTS "uq_store_listings_source"');
     await insertRow("store_listings", row("l_late", "listed", 200));
     await insertRow("store_listings", row("l_early", "listed", 100));
     await insertRow("store_listings", row("l_off", "delisted", 50));

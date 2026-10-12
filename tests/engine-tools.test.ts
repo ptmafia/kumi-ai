@@ -1810,7 +1810,7 @@ test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被�
         (value) => (outcome = { status: "fulfilled", value }),
         (reason) => (outcome = { status: "rejected", reason }),
       );
-    // 按时间等（最多 5 秒）而不是按事件循环轮数：pg / mysql 下每次查询都是真实网络往返，
+    // 按时间等（最多 5 秒）而不是按事件循环轮数：pg 下每次查询都是真实网络往返，
     // 占位前的权限查询（批量计算）轮数不固定
     for (let i = 0; i < 500 && !childRunId; i++) await new Promise((r) => setTimeout(r, 10));
     assert.ok(childRunId, "子运行应已登记占位");

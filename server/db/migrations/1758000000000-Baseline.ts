@@ -10,8 +10,8 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * 每个标识符（表名、列名、REFERENCES 目标）一律加引号：postgres 对不加引号的
  * 标识符会折叠成小写存储，而 TypeORM 生成的查询永远带引号、保留原始大小写，
  * 建表时若不加引号，camelCase 列（workspaceId/createdAt/...）建出来是全小写，
- * 之后所有读写都会报 "column \"workspaceId\" does not exist"。mysql/sqlite
- * 的标识符比较本来就大小写不敏感，加引号不影响语义，所以三方言统一加引号，
+ * 之后所有读写都会报 "column \"workspaceId\" does not exist"。sqlite
+ * 的标识符比较本来就大小写不敏感，加引号不影响语义，所以两种方言统一加引号，
  * 不必对哪列特殊处理（连 idempotency.key 这个保留字也不用单独hack）。
  */
 export class Baseline1758000000000 implements MigrationInterface {
@@ -19,36 +19,27 @@ export class Baseline1758000000000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
+    const KEY = "TEXT";
+    const BIG = "TEXT";
     const TXT = "TEXT";
-    const MS = d === "postgres" ? "BIGINT" : d === "mysql" ? "BIGINT" : "INTEGER";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
     const INT = "INTEGER";
     const BOOL = d === "postgres" ? "BOOLEAN" : "INTEGER";
     const FALSE = d === "postgres" ? "FALSE" : "0";
-    const SEQ =
-      d === "postgres" ? "BIGSERIAL PRIMARY KEY"
-      : d === "mysql" ? "BIGINT AUTO_INCREMENT PRIMARY KEY"
-      : "INTEGER PRIMARY KEY AUTOINCREMENT";
+    const SEQ = d === "postgres" ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
 
-    // 统一的引号：postgres/sqlite 用双引号，mysql 用反引号。
-    const QUOTE = d === "mysql" ? "`" : '"';
+    // 统一的引号：postgres/sqlite 都用双引号。
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     // 列定义：`c("workspaceId", "TEXT NOT NULL")` -> `"workspaceId" TEXT NOT NULL`
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
-    // 外键必须写成表级约束，不能写列内联的 `REFERENCES`——mysql 只解析内联
-    // REFERENCES、不建约束，建表不报错，但 information_schema.KEY_COLUMN_USAGE
-    // 里什么也没有，级联删除在 mysql 上完全不生效（postgres/sqlite 不受影响，
-    // 三方言表现不一致，实测发现）。表级 `FOREIGN KEY(col) REFERENCES t(col)`
-    // 三方言语义一致，所以不用按方言分支，作为额外一行拼进 cols 数组里
+    // 外键写成表级约束 `FOREIGN KEY(col) REFERENCES t(col)`，两种方言语义一致，
+    // 不用按方言分支，作为额外一行拼进 cols 数组里
     // （用法见下方各 table() 调用，跟 memberships 的 PRIMARY KEY 行是同一种手法）。
     const fk = (col: string, refTable: string, refCol = "id") =>
       `FOREIGN KEY(${Q(col)}) REFERENCES ${Q(refTable)}(${Q(refCol)}) ON DELETE CASCADE`;
-    // mysql（8.0.13+）不允许 TEXT/BLOB/JSON 列直接 `DEFAULT '字面量'`，报 1101
-    // (ER_BLOB_CANT_HAVE_DEFAULT)；必须写成带括号的表达式默认值
-    // `DEFAULT ('字面量')` 才被接受。postgres/sqlite 不认这种括号写法对 TEXT
-    // 列是必需的，但两者都只接受普通 `DEFAULT '字面量'`，所以按方言分支。
-    const txtDefault = (lit: string) => d === "mysql" ? `DEFAULT (${lit})` : `DEFAULT ${lit}`;
+    // TEXT 列的默认值：postgres/sqlite 都写普通的 `DEFAULT '字面量'`。
+    const txtDefault = (lit: string) => `DEFAULT ${lit}`;
 
     const has = async (t: string) => {
       if (d === "better-sqlite3")
@@ -60,20 +51,14 @@ export class Baseline1758000000000 implements MigrationInterface {
       await q.query(`CREATE TABLE ${Q(name)}(${cols.join(",")})`);
     };
     // 注意：这个 helper 只按索引名判断存在与否（sqlite/postgres 靠 IF NOT
-    // EXISTS，mysql 靠吞掉 1061），不比较索引定义本身。这意味着：如果以后改了
+    // EXISTS），不比较索引定义本身。这意味着：如果以后改了
     // 某个索引覆盖的列（比如把 (a,b) 改成 (a,c)），只要名字没变，存量库上的索引
     // 永远不会被改成新定义——helper 看到名字已存在就跳过，新定义只在全新库上
     // 生效。改索引定义的人必须自己在这里显式 DROP 旧的、再建新的，这里不做
     // 定义级 diff（超出本次范围，风险也大）。
     const index = async (name: string, onTable: string, cols: string[]) => {
       const on = `${Q(onTable)}(${cols.map(Q).join(",")})`;
-      const stmt = d === "mysql"
-        ? `CREATE INDEX ${name} ON ${on}`
-        : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`;
-      try { await q.query(stmt); } catch (e: any) {
-        // mysql 没有 IF NOT EXISTS，重复建索引报 1061，忽略即可
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
 
     await table("users", [

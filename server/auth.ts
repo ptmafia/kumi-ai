@@ -187,7 +187,7 @@ export async function signUp(input: any, isSetup = false) {
   const attempt = () =>
     transaction(async () => {
       // isSetup：COUNT 与下面的 INSERT 同在一个事务里（N17）。sqlite 下整个事务持锁
-      // 串行，两个请求不可能都读到 0；pg/mysql 的默认隔离级别挡不住（两边都读到 0、
+      // 串行，两个请求不可能都读到 0；pg 的默认隔离级别挡不住（两边都读到 0、
       // 各插各的邮箱，实测建出两个初始账户），所以这里开 SERIALIZABLE，由数据库把
       // 后到的一方判为序列化失败，重试时它就会读到 1。
       const count = await repo(Users).count();

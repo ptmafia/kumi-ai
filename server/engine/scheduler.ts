@@ -61,7 +61,7 @@ const systemCtx = (workspaceId: string): Context => ({ workspaceId, userId: "sys
 
 /**
  * 建任务（幂等：工作空间 + 种类 + 键唯一）。已经有了：空闲时 nextRunAt 取较早的那个（不会把到点的任务往后推）；给了 payload 就覆盖。
- * 可以在事务里调（INSERT … ON CONFLICT DO NOTHING / INSERT IGNORE，不靠捕获唯一键冲突）。
+ * 可以在事务里调（INSERT … ON CONFLICT DO NOTHING，不靠捕获唯一键冲突）。
  */
 export async function ensureJob(workspaceId: string, kind: string, key: string, nextRunAt: number, payload?: unknown): Promise<void> {
   await repo(ScheduledJobs)

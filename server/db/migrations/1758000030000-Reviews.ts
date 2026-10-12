@@ -10,19 +10,19 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *                     主键 (reviewId, userId)，索引 (userId, reviewId)。
  *   review_responses  每人每项一条：verdict（approve / reject / abstain）、打星（可空）、批注；itemId 为空串是整体意见；
  *                     主键 (reviewId, userId, itemId)。
- * 三方言写法与 1758000028000-SessionReferences.ts 一致：建表前先查存在，索引重复（mysql 1061）忽略，可重复执行。
+ * 写法与 1758000028000-SessionReferences.ts 一致：建表前先查存在，索引 IF NOT EXISTS，可重复执行。
  */
 export class Reviews1758000030000 implements MigrationInterface {
   name = "Reviews1758000030000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const BOOL = d === "postgres" ? "BOOLEAN" : d === "mysql" ? "TINYINT(1)" : "INTEGER";
+    const VC = (_n: number) => "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const BIG = "TEXT";
+    const BOOL = d === "postgres" ? "BOOLEAN" : "INTEGER";
     const FALSE = d === "postgres" ? "FALSE" : "0";
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists = async (t: string) =>
@@ -32,11 +32,7 @@ export class Reviews1758000030000 implements MigrationInterface {
     };
     const index = async (name: string, t: string, cols: string[]) => {
       const on = `${Q(t)}(${cols.map(Q).join(", ")})`;
-      try {
-        await q.query(d === "mysql" ? `CREATE INDEX ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
 
     await create("asset_reviews", [
@@ -85,7 +81,7 @@ export class Reviews1758000030000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     for (const t of ["review_responses", "review_reviewers", "asset_reviews"]) await q.query(`DROP TABLE ${QUOTE}${t}${QUOTE}`);
   }
 }

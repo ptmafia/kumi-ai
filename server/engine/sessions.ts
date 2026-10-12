@@ -197,7 +197,7 @@ type SessionRow = { storagePath: string | null; createdAt: number } | undefined;
  * 导出仅供测试直接覆盖并发路径。
  *
  * 并发语义（final review batch 2, Minor 2）：查-改-插放在一个事务里，但事务本身
- * 只在 sqlite 上串行（tx() 持进程锁）。pg/mysql 的默认隔离级别下，两个并发调用
+ * 只在 sqlite 上串行（tx() 持进程锁）。pg 的默认隔离级别下，两个并发调用
  * 可以都查不到行、都去 INSERT，后插的一方撞主键——事务挡不住这种 check-then-act。
  * 这里让主键做裁决：撞了唯一冲突就在**事务之外**重跑一遍（此时行已由对方提交，
  * 走"已存在"分支）。不能在同一个事务里 catch 了接着查：pg 上失败的语句会让整个

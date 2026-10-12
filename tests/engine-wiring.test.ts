@@ -270,8 +270,8 @@ async function waitForRunSettled(runId: string, timeoutMs = 10000): Promise<any>
 
 /** 等审批卡真正「出现」：actions 行是 awaiting_approval，并且它的 approval_required
  * 事件已经落库。只看 actions 行不够——审批钩子先 INSERT actions、await 返回后才
- * emit(approval_required)，事件再排队异步写库；pg / mysql 下测试走另一条连接，常常
- * 在钩子恢复执行之前就读到了这一行，紧接着读事件就是空的（A-2 系列用例在 mysql 上
+ * emit(approval_required)，事件再排队异步写库；pg 下测试走另一条连接，常常
+ * 在钩子恢复执行之前就读到了这一行，紧接着读事件就是空的（A-2 系列用例在多连接数据库上
  * 时好时坏的根因）。前端也是看到这个事件才显示审批卡，以它为准。 */
 async function waitForAwaitingApproval(runId: string, timeoutMs = 5000): Promise<any> {
   const start = Date.now();
@@ -720,7 +720,7 @@ test("前置项 5：决策入口能唤醒新运行时的审批等待", async () 
   );
 });
 
-// A-2 系列在 mysql 上时好时坏的复现：把审批钩子卡在「actions 行已可见、钩子还没从
+// A-2 系列在多连接数据库上时好时坏的复现：把审批钩子卡在「actions 行已可见、钩子还没从
 // await insert 继续」这一刻（TypeORM 会等 afterInsert 订阅者返回的 Promise），
 // 确定性地打开当时靠调度碰运气的窗口。窗口里 approval_required 还没发出；
 // waitForAwaitingApproval 必须等到事件，而不是看到行就返回。
@@ -1006,7 +1006,7 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
   // ORM 迁移 Task 8 / 12：store 不再导出裸连接，改为在当前方言 QueryRunner 的
   // query() 上注入——Repository/事务的语句最终都经它执行。sqlite 全进程只有一个
   // queryRunner 实例（且 data-source.ts 已在实例上包了一层语句锁，原型上的 query
-  // 走不到），注入在那个实例上；pg/mysql 每个连接/事务各一个 queryRunner，注入在
+  // 走不到），注入在那个实例上；pg 每个连接/事务各一个 queryRunner，注入在
   // 原型上，事务里的语句也拦得到。匹配 TypeORM 生成的 SQL：标识符引号（" 或 `）
   // 与占位符（? 或 $1）随方言不同。
   const { getDataSource } = await import("../server/db/data-source.ts");

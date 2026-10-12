@@ -121,7 +121,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
 
 /** 等审批真正发起：actions 行是 awaiting_approval，且它的 approval_required 事件已落库。
  * 钩子先 INSERT actions、await 返回后才 emit(approval_required)（事件再排队异步写库），
- * pg / mysql 下测试走另一条连接，可能在钩子恢复执行之前就读到这一行——只等行的话，
+ * pg 下测试走另一条连接，可能在钩子恢复执行之前就读到这一行——只等行的话，
  * 紧接着读事件会时有时无。*/
 async function waitForAwaitingApproval(runId: string, timeoutMs = 2000) {
   const start = Date.now();
@@ -1111,7 +1111,7 @@ test("K-31：等了一会儿还没人确认，给发起人发一条站内通知�
     assert.notEqual((await notified(runId))[0].readAt, null, "确认后提醒标已读");
 
     // 确认得快：决策在提醒计时器启动之前就已发出（actions 行一可见就决策），
-    // 并把决策的落库卡在提醒到点之后——这正是 pg / mysql 上决策落库要几次往返时的
+    // 并把决策的落库卡在提醒到点之后——这正是 pg 上决策落库要几次往返时的
     // 真实时序：人已经点了确认（等待方已被取走），提醒仍不能发。以前提醒只看
     // h.settled（唤醒之后才为 true），这里会多发一条「还在等你确认」。
     const quick = id("run");

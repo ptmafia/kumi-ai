@@ -130,7 +130,7 @@ async function lockTable(id: string, mode: "share" | "update"): Promise<TableDet
 }
 
 /**
- * 首访迁移（§5）：存储的结构与 manifest 不同时，一个事务里改写全部行并更新结构；pg / mysql 先锁住这张表的明细行，
+ * 首访迁移（§5）：存储的结构与 manifest 不同时，一个事务里改写全部行并更新结构；pg 先锁住这张表的明细行，
  * 并发的访问只有一个真正迁移。转不了的值清空（发布时已经检查过，这里只兜住检查之后才写进来的行），记审计。
  */
 export async function reconcile(row: TableDetailRow, spec: TableSpec): Promise<TableHandle> {

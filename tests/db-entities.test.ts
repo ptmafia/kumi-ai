@@ -4,15 +4,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DataSource } from "typeorm";
-import { buildEntities, BIG_TEXT_COLUMNS, Users } from "../server/db/entities.ts";
+import { buildEntities, Users } from "../server/db/entities.ts";
 
-test("三方言产出同样的表集合与列集合", () => {
+test("两种方言产出同样的表集合与列集合", () => {
   const shape = (d: any) =>
     buildEntities(d)
       .map((e: any) => `${e.options.name}:${Object.keys(e.options.columns).sort().join(",")}`)
       .sort();
   const sqlite = shape("better-sqlite3");
-  assert.deepEqual(shape("mysql"), sqlite);
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
@@ -39,26 +38,6 @@ test("共 89 张表", () => {
   // 执行服务只留平台托管：删掉只给内置 E2B 用的 session_sandboxes（迁移 1758000052000，88 → 87）
   // 个人记忆 user_memories、session_digests（迁移 1758000056000，87 → 89）
   assert.equal(buildEntities("better-sqlite3").length, 89);
-});
-
-test("大 JSON 列在 mysql 上是 longtext，其余方言是 text", () => {
-  const byName = (d: any) =>
-    Object.fromEntries(buildEntities(d).map((e: any) => [e.options.name, e.options.columns]));
-  const my = byName("mysql");
-  const lite = byName("better-sqlite3");
-  for (const [table, col] of BIG_TEXT_COLUMNS) {
-    assert.equal(my[table][col].type, "longtext", `${table}.${col} 在 mysql 上必须是 longtext`);
-    assert.equal(lite[table][col].type, "text", `${table}.${col} 在 sqlite 上应为 text`);
-  }
-});
-
-test("所有主键与唯一列都带 length，否则 mysql 建不出索引", () => {
-  for (const e of buildEntities("mysql") as any[]) {
-    for (const [name, col] of Object.entries<any>(e.options.columns)) {
-      if ((col.primary || col.unique) && col.type === String)
-        assert.ok(col.length, `${e.options.name}.${name} 是键列，必须指定 length`);
-    }
-  }
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

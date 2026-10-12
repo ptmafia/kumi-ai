@@ -3,17 +3,17 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
 /**
  * spans：harness 与 AI 的 telemetry span（spec §4 Phase 7）。由 server/engine/telemetry.ts 的
  * TelemetryContext 实现在 span 结束时写入；按 runId 查询（GET /runs/:id/spans）。
- * 属性 JSON 已脱敏。三方言写法与 1758000002000-InterruptedEffects.ts 一致，幂等。
+ * 属性 JSON 已脱敏。两种方言写法与 1758000002000-InterruptedEffects.ts 一致，幂等。
  */
 export class Spans1758000005000 implements MigrationInterface {
   name = "Spans1758000005000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const BIG = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists =
@@ -35,12 +35,12 @@ export class Spans1758000005000 implements MigrationInterface {
     ].join(",")})`);
     const on = `${Q("spans")}(${Q("runId")}, ${Q("startedAt")})`;
     await q.query(
-      d === "mysql" ? `CREATE INDEX idx_spans_run ON ${on}` : `CREATE INDEX IF NOT EXISTS idx_spans_run ON ${on}`,
+      `CREATE INDEX IF NOT EXISTS idx_spans_run ON ${on}`,
     );
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}spans${QUOTE}`);
   }
 }

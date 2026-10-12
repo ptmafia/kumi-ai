@@ -374,9 +374,8 @@ export async function workspaceData(ctx: Context) {
     storage: { database: databaseKind(), retentionDays: Number(process.env.RETENTION_DAYS) || 90 },
   };
 }
-function databaseKind(): "sqlite" | "postgres" | "mysql" {
-  const type = String(getDataSource().options.type);
-  return type === "postgres" ? "postgres" : type === "mysql" || type === "mariadb" ? "mysql" : "sqlite";
+function databaseKind(): "sqlite" | "postgres" {
+  return getDataSource().options.type === "postgres" ? "postgres" : "sqlite";
 }
 export { requestLocale };
 

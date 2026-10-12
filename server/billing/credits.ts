@@ -5,7 +5,7 @@
 //   overdraftLimit：max(200 积分, 每月积分 × 10%)；「内部」套餐记一个极大值（UNLIMITED_MILLI），不拦。
 //   能开始新运行：available = included + purchased > 0；透支用光（进收尾轮）：available ≤ −overdraftLimit。
 //
-// 并发（多实例）：每次改余额都在一个事务里——pg / mysql 先对余额行加行锁（SELECT … FOR UPDATE，mysql 可重复读下也读到最新值），
+// 并发（多实例）：每次改余额都在一个事务里——pg 先对余额行加行锁（SELECT … FOR UPDATE），
 // 再按版本号条件更新（version = version + 1 WHERE version = 读到的值），affected = 0 时重读重算（最多 DEDUCT_MAX_RETRIES 次）；
 // sqlite 单写者。扣减与流水（credit_ledger）、批次剩余（credit_grants.remaining）同一事务，由 meter.ts 的 setDeductor 挂进
 // 写 usage_events 的同一事务。Σ credit_ledger.delta = included + purchased（新余额行第一次被读到时补一笔 period_reset「open」）。
@@ -97,7 +97,7 @@ const parseNotified = (s: string | null | undefined): Notified => {
   }
 };
 
-/** 数值列在 pg / mysql 里可能是字符串：统一成 number */
+/** 数值列在 pg 里可能是字符串：统一成 number */
 function norm(b: CreditBalanceRow): CreditBalanceRow {
   return {
     ...b,
@@ -116,7 +116,7 @@ function norm(b: CreditBalanceRow): CreditBalanceRow {
 
 const lockRows = () => getDataSource().options.type !== "better-sqlite3";
 
-/** 读余额行（pg / mysql 加行锁）。必须在事务里调用 */
+/** 读余额行（pg 加行锁）。必须在事务里调用 */
 async function readLocked(workspaceId: string): Promise<CreditBalanceRow | null> {
   const qb = repo(CreditBalances).createQueryBuilder("b").where("b.workspaceId = :ws", { ws: workspaceId });
   if (lockRows()) qb.setLock("pessimistic_write");

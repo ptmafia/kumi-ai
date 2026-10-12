@@ -216,3 +216,8 @@ test("路由保留「套餐与账单」付款回来的 ?checkout=（别的分区
   assert.deepEqual(parseHash("#/settings/billing?checkout=weird"), { name: "settings", tab: "billing" });
   assert.deepEqual(parseHash("#/settings/members?checkout=success"), { name: "settings", tab: "members" });
 });
+
+test("降级确认框：席位怎么算写成一句（已加的席位带过去、其余超出的照常使用不收费；B11 通读第 4 轮）", () => {
+  const txt = downgradeCopy(NOV11, offer("starter"), { editors: 6, extraSeats: 1, seatPrice: "$35（不含税）", price: "$194（不含税）" });
+  assert.match(txt, /入门版含 2 位编辑者；你之前加的 1 个席位会带过去（每个 \$35（不含税）\/月）；另外 3 位超出的编辑者照常使用、不收费，但不能再把成员改成编辑者。/);
+});

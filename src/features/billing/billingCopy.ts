@@ -209,7 +209,7 @@ export function planTotal(offer: PlanOffer, interval: "month" | "year", extraSea
 }
 
 /** 降级确认框：到哪天生效、之后超出的不能再新建 */
-export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: number; price?: string } = {}): string {
+export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: number; price?: string; extraSeats?: number; seatPrice?: string } = {}): string {
   const date = at ? formatBillingDate(at) : "—";
   const e = to.entitlements;
   const out = [t("到 {date} 生效，在那之前照常使用现在的套餐。", { date })];
@@ -219,7 +219,14 @@ export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: n
   if (e.monthlyCredits !== null) after.push(t("每月 {n} 积分", { n: e.monthlyCredits.toLocaleString(locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US") }));
   if (e.editorSeatsIncluded !== null) after.push(t("含 {n} 位编辑者", { n: e.editorSeatsIncluded }));
   if (after.length) out.push(t("之后：{list}。", { list: after.join(t("、")) }));
-  if (o.editors !== undefined && e.editorSeatsIncluded !== null && o.editors > e.editorSeatsIncluded) out.push(t("现在的 {n} 位编辑者都保留，不会因为超出席位多收钱，但不能再把成员改成编辑者。", { n: o.editors }));
+  if (o.editors !== undefined && e.editorSeatsIncluded !== null && o.editors > e.editorSeatsIncluded) {
+    // 席位怎么算写成一句（B11 通读第 4 轮：看不出为什么只收 1 个额外席位、其余几位怎样）
+    const extra = o.extraSeats ?? 0;
+    const over = Math.max(0, o.editors - e.editorSeatsIncluded - extra);
+    if (extra > 0 && o.seatPrice)
+      out.push(t("{plan}含 {inc} 位编辑者；你之前加的 {extra} 个席位会带过去（每个 {price}/月）；另外 {over} 位超出的编辑者照常使用、不收费，但不能再把成员改成编辑者。", { plan: planName(to.id), inc: e.editorSeatsIncluded, extra, price: o.seatPrice, over }));
+    else out.push(t("现在的 {n} 位编辑者都保留，不会因为超出席位多收钱，但不能再把成员改成编辑者。", { n: o.editors }));
+  }
   const limits: string[] = [];
   if (e.apps !== null) limits.push(t("应用超过 {n} 个", { n: e.apps }));
   if (e.ontologyScenarios !== null) limits.push(t("业务指标库超过 {n} 个", { n: e.ontologyScenarios }));

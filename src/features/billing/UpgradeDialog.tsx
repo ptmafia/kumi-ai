@@ -137,7 +137,7 @@ export function CreditPacksPanel({ overview, busy, onBuy, onShowPlans }: { overv
           </section>
         ))}
       </div>
-      <p className="m-0 text-caption text-ink-3">{t("积分用于 Kumi 模型和平台提供的执行服务；自带 API Key 的模型不扣积分。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("积分用于 Kumi 模型（Kumi 提供的 AI 模型）和执行服务（Agent 在云端跑代码、处理文件的时间，每分钟 1 积分）；用你们公司自己的 OpenAI、Anthropic 等账号（自带 API Key）的对话不扣积分。")}</p>
       <p className="m-0 text-caption text-ink-3">{t(free ? CREDITS_REFERENCE_FREE : CREDITS_REFERENCE)}</p>
     </div>
   );
@@ -291,7 +291,7 @@ export function UpgradeDialog({
               every: interval === "year" ? t("billing::每年") : t("billing::每月"),
               amount: nextText,
             })
-          : downgradeCopy(sub.periodEnd, offer, { editors: sub.editors, ...(next ? { price: nextText } : {}) }),
+          : downgradeCopy(sub.periodEnd, offer, { editors: sub.editors, extraSeats: extra, ...(next?.seat ? { seatPrice: money(next.seat) } : {}), ...(next ? { price: nextText } : {}) }),
       confirmLabel: t("确认更改"),
       tone: "primary",
       errorPrefix: t("更改套餐失败："),
@@ -347,7 +347,7 @@ export function UpgradeDialog({
             : sub?.status === "trialing"
               ? overview?.payment === "bank_transfer"
                 ? t("生成付款通知书后套餐立即开通、试用结束；试用剩下的积分用到原来的试用结束日，套餐的积分在确认到账后发放。")
-                : t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分。")
+                : t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分；买的积分不受影响，12 个月内有效。")
               : t("选择适合团队的套餐，之后随时可以更改。"));
 
   return (

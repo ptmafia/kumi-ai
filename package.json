@@ -25,6 +25,9 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.99.2",
     "@earendil-works/pi-ai": "0.99.2",
+    "@earendil-works/chord": "1.1.0",
+    "@earendil-works/pi-durable": "1.1.0",
+    "pi-ai-next": "npm:@earendil-works/pi-ai@1.1.0",
     "@modelcontextprotocol/sdk": "1.27.1",
     "@sentry/node": "file:vendor/sentry-node-noop",
     "better-sqlite3": "13.0.3",

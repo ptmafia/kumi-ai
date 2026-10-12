@@ -7,7 +7,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { addResource } = await import("../server/store");
-const { builtinCatalog, builtinModel, buildBuiltinProvider, builtinStreamSimple, isBuiltinProvider, _setOutboundFetchForTests, ALLOWED_BUILTIN_APIS } = await import("../server/engine/catalog");
+const { builtinCatalog, builtinModel, buildBuiltinProvider, builtinStreamSimple, isBuiltinProvider, _setOutboundFetchForTests, ALLOWED_BUILTIN_APIS, EXCLUDED_BUILTIN_PROVIDERS } = await import("../server/engine/catalog");
 const { createKumiModels } = await import("../server/engine/models");
 const { modelFor } = await import("../server/runtime");
 import type { Context } from "../server/store";
@@ -86,11 +86,12 @@ test("buildBuiltinProvider：流函数被包了一层受控 fetch（不直连）
 
 test("终审 C4：内置目录只列出支持注入 fetch 且只需 API Key 的 provider；bedrock / google / azure / cloudflare / copilot / codex 不在其中", () => {
   const ids = builtinCatalog().map((p) => p.id);
-  for (const bad of ["amazon-bedrock", "google", "google-vertex", "azure-openai-responses", "cloudflare-ai-gateway", "cloudflare-workers-ai", "github-copilot", "openai-codex", "radius"]) {
+  for (const bad of ["amazon-bedrock", "google", "google-vertex", "azure-openai-responses", "azure", "cloudflare-ai-gateway", "cloudflare-workers-ai", "github-copilot", "openai-codex", "radius"]) {
     assert.ok(!ids.includes(bad), `${bad} 不该出现在目录里`);
     assert.equal(isBuiltinProvider(bad), false, bad);
   }
   for (const good of ["anthropic", "openai", "openrouter", "deepseek", "mistral"]) assert.ok(ids.includes(good), good);
+  assert.ok(EXCLUDED_BUILTIN_PROVIDERS.has("azure"), "pi-ai 1.0.3 起 azure 也有 openai-completions 模型，endpoint 来自运营方环境变量，必须排除");
   for (const p of builtinCatalog()) {
     assert.ok(p.models.length > 0, p.id);
     for (const m of p.models) assert.ok(ALLOWED_BUILTIN_APIS.has(m.api), `${p.id}/${m.id} 的 api ${m.api} 不在白名单`);

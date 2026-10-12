@@ -55,6 +55,9 @@ export const EXCLUDED_BUILTIN_PROVIDERS: ReadonlySet<string> = new Set([
   "cloudflare-ai-gateway", // account id / gateway 从 CLOUDFLARE_* 环境变量来
   "cloudflare-workers-ai",
   "radius", // 目录里没有模型
+  // pi-ai 1.0.3 起 azure-openai-responses 改名 azure，并且也提供 openai-completions 模型（会通过上面的 api 白名单），
+  // 但 endpoint / 部署名来自运营方的 AZURE_OPENAI_* 环境变量——租户不能用，整体排除（pi 1.x 迁移，原型批）
+  "azure",
 ]);
 
 let cache: { providers: Provider[]; catalog: CatalogProvider[] } | undefined;

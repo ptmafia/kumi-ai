@@ -8,26 +8,26 @@ import { Spinner } from "@/components/ui/spinner";
 import { integrationTags } from "@/features/agents/capabilities";
 import { joinList, locale, t } from "@/lib/i18n";
 
-/** GET /integrations/:id/publish-check：problems 不能发布；warnings 只提醒；usage 是绑定它的 Agent / 应用数 */
+/** GET /integrations/:id/publish-check：problems 不能发布；warnings 只提醒；usage 是限定使用它的 Agent / 用它的应用数（Kumi 不算在内：发布后 Kumi 按发起人的权限就能用） */
 export type PublishCheck = { problems: string[]; warnings: string[]; usage: { agents: number; apps: number } };
 
 /** 发布确认的内容：有缺项时列出缺项、不能发布；否则写清影响，并列出提醒 */
 export function publishDialogText(c: PublishCheck): { canPublish: boolean; description: string; items: string[] } {
   if (c.problems.length) return { canPublish: false, description: t("还差这些，补齐后才能发布："), items: c.problems };
-  return { canPublish: true, description: t("发布后，绑定它的 Agent 和应用可以调用这些动作。"), items: c.warnings };
+  return { canPublish: true, description: t("发布后，Kumi、限定使用它的 Agent 和应用可以调用这些动作。"), items: c.warnings };
 }
 
-/** 改回草稿的影响：有几个 Agent / 应用绑定着它 */
+/** 改回草稿的影响：Kumi 不能再用；有几个限定使用它的 Agent / 应用 */
 export function unpublishImpact(u: { agents: number; apps: number }): string {
   const parts = [
     u.agents ? (u.agents === 1 ? t("1 个 Agent") : t("{n} 个 Agent", { n: u.agents })) : "",
     u.apps ? (u.apps === 1 ? t("1 个应用") : t("{n} 个应用", { n: u.apps })) : "",
   ].filter(Boolean);
-  if (!parts.length) return t("目前没有 Agent 或应用绑定它，改回草稿不影响任何人。");
+  if (!parts.length) return t("目前没有限定使用它的 Agent 或应用；改回草稿后 Kumi 也不能再调用它。");
   // 中文里拉丁字母（Agent）和汉字之间留空格：列表以 Agent 结尾时补一个
   const joined = joinList(parts);
   const list = locale() === "zh" && /[A-Za-z]$/.test(joined) ? `${joined} ` : joined;
-  return u.agents + u.apps === 1 ? t("有 {list}绑定了它，改回草稿后它调用会失败。", { list }) : t("有 {list}绑定了它，改回草稿后它们调用会失败。", { list });
+  return u.agents + u.apps === 1 ? t("有 {list}在用它，改回草稿后 Kumi 和它都不能再调用。", { list }) : t("有 {list}在用它，改回草稿后 Kumi 和它们都不能再调用。", { list });
 }
 
 /** 详情头部的状态：徽标；能编辑时草稿给「发布」主按钮、已发布给「改回草稿」 */
@@ -38,7 +38,7 @@ export function IntegrationStatusBar({ resource, canEdit, onPublish, onUnpublish
       <StatusPill tone={tag.draft ? "neutral" : "ok"}>
         {tag.statusLabel}
       </StatusPill>
-      <span className="min-w-0 flex-1 text-caption text-ink-3">{tag.draft ? t("草稿：Agent 和应用还不能调用它的动作。") : t("已发布：绑定的 Agent 和应用可以调用。")}</span>
+      <span className="min-w-0 flex-1 text-caption text-ink-3">{tag.draft ? t("草稿：Kumi、Agent 和应用还不能调用它的动作。") : t("已发布：Kumi、限定使用它的 Agent 和应用可以调用。")}</span>
       {canEdit &&
         (tag.draft ? (
           <Button size="sm" onClick={onPublish}>

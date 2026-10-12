@@ -7,7 +7,6 @@ import {
   requestIntegrationSetup,
   useOAuthDone,
 } from "@/features/connections/integrations/api";
-import { BindAgentsDialog } from "@/features/connections/integrations/BindAgentsDialog";
 import { IntegrationPublishDialog } from "@/features/connections/integrations/IntegrationPublish";
 import { integrationTags } from "@/features/agents/capabilities";
 import {
@@ -58,10 +57,11 @@ const openIntegration = (id: string) =>
 
 export function IntegrationCard({
   integration,
-  canBind = false,
+  canPublish = false,
 }: {
   integration: IntegrationRef;
-  canBind?: boolean;
+  /** 能改配置的人才有「发布…」（发布后 Kumi 就能用，不再「绑定到 Agent」，单一主助手 S1-4） */
+  canPublish?: boolean;
 }) {
   const open = () => openIntegration(integration.id);
   // 发布由人来点（集成构建助手只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
@@ -85,7 +85,6 @@ export function IntegrationCard({
     data: { status: published ? "ready" : "draft" },
   }).statusLabel;
   const live = useLiveConnection(integration.id);
-  const [binding, setBinding] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const status = live
     ? connectionState(live)
@@ -138,14 +137,9 @@ export function IntegrationCard({
           </Button>
         )}
         {/* 还没连接时不给「发布…」：先连接、试调用通过再发布（走查 8：未连接也能点发布） */}
-        {canBind && !published && status === "connected" && (
+        {canPublish && !published && status === "connected" && (
           <Button variant="ghost" size="sm" onClick={() => setPublishing(true)}>
             {t("发布…")}
-          </Button>
-        )}
-        {canBind && published && (
-          <Button variant="ghost" size="sm" onClick={() => setBinding(true)}>
-            {t("绑定到 Agent…")}
           </Button>
         )}
         <Button
@@ -156,14 +150,7 @@ export function IntegrationCard({
           {t("打开集成")}
         </Button>
       </div>
-      {canBind && (
-        <BindAgentsDialog
-          integration={integration}
-          open={binding}
-          onClose={() => setBinding(false)}
-        />
-      )}
-      {canBind && (
+      {canPublish && (
         <IntegrationPublishDialog
           integration={integration}
           mode={publishing ? "publish" : null}

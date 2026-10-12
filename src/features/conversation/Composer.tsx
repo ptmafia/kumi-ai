@@ -843,7 +843,7 @@ function CommandChip({ command, onEdit, onRemove }: { command: SlashCommand; onE
     <span
       data-composer-chip="command"
       data-slash-chip={command.kind}
-      title={adHoc ? t("本次临时使用：只用于这一条消息，不会绑定到 Agent") : command.description || undefined}
+      title={adHoc ? t("本次临时使用：只用于这一条消息") : command.description || undefined}
       className={cn(CHIP, "border-accent-ink/30 bg-accent-soft text-accent-ink")}
     >
       {command.kind === "skill" ? <BookOpen className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}

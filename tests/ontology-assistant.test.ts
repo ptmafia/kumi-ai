@@ -140,10 +140,10 @@ test("起草 Agent 的能力目录、新建页能加的能力：不列构建助�
   assert.deepEqual(cardOptions(res, ids).filter((o: any) => o.kind === "agent").map((o: any) => o.id), ["a1"], "新建页");
 });
 
-test("前端：@ 候选与绑定到 Agent 不列、让 Agent 用它标内置、子 Agent 勾选不列（首页不再选 Agent，单一主助手 S1-3）", async () => {
+test("前端：@ 候选与限定使用它的 Agent 不列、让 Agent 用它标内置、子 Agent 勾选不列（首页不再选 Agent，单一主助手 S1-3）", async () => {
   const { builderAgentIds } = await import("../src/app/builderAgents.tsx");
   const { mentionableAgents } = await import("../src/features/conversation/mentionAgents.ts");
-  const { bindOptions } = await import("../src/features/connections/integrations/bind.ts");
+  const { scopedAgents } = await import("../src/features/connections/integrations/scoped.ts");
   const { applyModelCandidates } = await import("../src/features/settings/providers/applyModel.ts");
   const { SubAgentChoices } = await import("../src/features/agents/editor/CapabilitySections.tsx");
   const { draftFromConfig } = await import("../src/features/agents/model.ts");
@@ -154,7 +154,7 @@ test("前端：@ 候选与绑定到 Agent 不列、让 Agent 用它标内置、�
   const agents = [agent("b3", "本体构建助手"), agent("a1", "投放分析")];
 
   assert.deepEqual(mentionableAgents(agents, { mainAgentId: "x", builderIds: builders }).map((a) => a.id), ["a1"], "@ 候选");
-  assert.deepEqual(bindOptions(agents, "integration_1", builders).map((o) => o.id), ["a1"], "绑定到 Agent");
+  assert.deepEqual(scopedAgents(agents.map((a) => ({ ...a, data: { ...a.data, integrationIds: ["integration_1"] } })), "integration_1", builders).map((o) => o.id), ["a1"], "限定使用它的 Agent");
   assert.deepEqual(applyModelCandidates(agents, "p1", builders).map((c) => [c.agent.id, !!c.builtin]), [["b3", true], ["a1", false]], "让 Agent 用它");
   const data = { resources: agents, settings, sessions: [], runs: [] } as any;
   const form = { draft: draftFromConfig("A", { prompt: "p", subAgentIds: [] }), shown: {}, set() {}, touch() {} } as any;

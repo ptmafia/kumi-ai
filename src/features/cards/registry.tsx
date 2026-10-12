@@ -79,8 +79,8 @@ function artifactCard(s: Step, env: StepCardEnv): ReactNode {
 
 function integrationCard(s: Step, env: StepCardEnv): ReactNode {
   const c = env.integrations.find((x) => x.stepId === s.id);
-  // 「发布…」「绑定到 Agent…」改的是配置：成员能运行会话但不能改配置，不显示
-  return c ? <IntegrationCard key={`${s.id}-integration`} integration={c.integration} canBind={env.canEdit && env.canConfigure} /> : null;
+  // 「发布…」改的是配置：成员能运行会话但不能改配置，不显示
+  return c ? <IntegrationCard key={`${s.id}-integration`} integration={c.integration} canPublish={env.canEdit && env.canConfigure} /> : null;
 }
 
 /** 工具名 → 卡片 */

@@ -21,12 +21,11 @@ const CTA = [/t\("新建 Agent"\)/, /t\("先新建一个 Agent/, /t\("先创建�
 
 /**
  * 还没改完的地方：并行任务会删掉，删掉后从这里去掉（批 1 回归 S1-7 时清空）。
- * 首页的 Agent 选择器与「先创建一个 Agent」空状态 → S1-3（首页：问 Kumi）；集成的「绑定到 Agent」对话框 → S1-4（去掉绑定）。
+ * 首页的 Agent 选择器与「先创建一个 Agent」空状态 → S1-3（首页：问 Kumi）。
  */
 const PENDING: Record<string, string> = {
   "src/features/home/AgentPicker.tsx": "S1-3",
   "src/features/home/HomePage.tsx": "S1-3",
-  "src/features/connections/integrations/BindAgentsDialog.tsx": "S1-4",
 };
 
 const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");

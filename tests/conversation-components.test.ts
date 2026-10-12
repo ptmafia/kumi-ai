@@ -504,7 +504,7 @@ test("UserMessage：调用技能的消息把技能名显示成标签，气泡里
   assert.doesNotMatch(plain, /data-skill-chip/);
 });
 
-test("Transcript（跨分支：集成卡片 × 成员角色）：成员能看集成卡片、去连接，但没有「发布…」「绑定到 Agent…」；能改配置的人有", () => {
+test("Transcript（跨分支：集成卡片 × 成员角色）：成员能看集成卡片、去连接，但没有「发布…」；能改配置的人有；谁都没有「绑定到 Agent…」（S1-4：发布后 Kumi 就能用）", () => {
   const integ = (status: string) => ({
     type: "steps",
     id: "steps-i",
@@ -516,7 +516,7 @@ test("Transcript（跨分支：集成卡片 × 成员角色）：成员能看集
   assert.doesNotMatch(member("draft"), /发布…/);
   assert.doesNotMatch(member("ready"), /绑定到 Agent…/);
   assert.match(editor("draft"), /发布…/);
-  assert.match(editor("ready"), /绑定到 Agent…/);
+  assert.doesNotMatch(editor("ready"), /绑定/);
 });
 
 test("Transcript（运行保护）：达到上限后收尾轮给出了总结 → 「已达到上限 · 已给出总结 · 用时」；runs.guard 的提示重新打开后补上、已有同样的提示不重复", () => {

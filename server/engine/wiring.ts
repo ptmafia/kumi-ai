@@ -86,6 +86,7 @@ import { USER_TEXT_MAX } from "../ontology/notes.ts";
 /** 本体的基准问题评估里留下的工具（计划 M2-6） */
 const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card", "ask_user"]);
 import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
+import { initialActiveTools } from "./deferred-tools";
 import { openRootSpan } from "./telemetry";
 import { openSessionStore, closeSessionStore } from "./sessions";
 import {
@@ -1239,7 +1240,8 @@ async function driveKumiRun(
       // 写进持久化配置的（harness.js createAgentHarness 的 seed.activeToolNames）。
       // 之后 setTools 换了工具，lane 仍只激活旧名单——新绑定的工具模型看不见，被删掉
       // 的工具名还会被 generation 当成 missing。每次运行都对齐到本次编译出的工具名。
-      const wantToolNames = tools.map((t) => t.name);
+      // 工具超过安全上限时 MCP 工具按需加载（server/engine/deferred-tools.ts）：首轮不激活，上一次运行里加载过的也在这里撤掉
+      const wantToolNames = initialActiveTools(tools, tc);
       const activeNow = await lane.getActiveTools(BACKGROUND_CONTEXT);
       if (
         activeNow.length !== wantToolNames.length ||

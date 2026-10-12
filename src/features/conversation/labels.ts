@@ -51,18 +51,24 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 内置技能写业务名（「集成构建」），不写 integration-creator（M2-9 逐页阅读）
   load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) || t("加载技能")) }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
+  // 工具很多时按需加载 MCP 工具（server/engine/deferred-tools.ts）
+  load_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.server) ? t("加载「{server}」的工具", { server: str(a.server) }) : t("加载 MCP 工具") }),
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
-  read_reference: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("read_reference", a, undefined)! }),
+  // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
+  read_reference: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("read_reference", a, undefined)! }),
+  search_assets: (a) => ({ kind: "reference", kindLabel: t("kind::资产"), name: referenceStepName("search_assets", a, undefined)! }),
   read_attachment: (a) => ({ kind: "reference", kindLabel: t("附件"), name: referenceStepName("read_attachment", a, undefined)! }),
   search_references: (a) => ({ kind: "reference", kindLabel: t("引用"), name: referenceStepName("search_references", a, undefined)! }),
   // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）
   query_table: (a) => ({ kind: "reference", kindLabel: t("数据表"), name: referenceStepName("query_table", a, undefined)! }),
   table_insert: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("加一行") }),
   table_update: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("修改一行") }),
-  remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存记忆") }),
+  // 个人记忆的 remember 没有标题：用内容开头（server/engine/tools.ts addPersonalMemoryTools）
+  remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) || str(a.title) ? t("保存「{name}」", { name: str(a.name) || str(a.title) }) : str(a.content) ? t("记住「{name}」", { name: str(a.content).slice(0, 24) }) : t("保存记忆") }),
   update_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("更新「{name}」", { name: str(a.name) }) : t("更新记忆") }),
-  forget_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("停用记忆") }),
+  // 个人记忆（id 以 um_ 开头）是删除；工作空间 / Agent 的记忆是停用
+  forget_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.id).startsWith("um_") ? t("删除记忆") : t("停用记忆") }),
   create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),

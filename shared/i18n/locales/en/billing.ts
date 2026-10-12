@@ -601,6 +601,7 @@ const dict: Record<string, string> = {
   "当前套餐不能经集成改广告平台里的设置，改为准备好等你确认（确认前要先升级套餐）": "Your plan can't change ad platform settings through integrations, so this was prepared for you to confirm instead (upgrade before confirming)",
   "usage::变更前后对比": "Before/after comparison",
   "usage::整理没对上的叫法": "Reviewing unmatched terms",
+  "usage::记忆整理": "Memory updates",
   // B11 walkthrough & read-through fixes
   "试用积分 {n}（{date} 失效）": "Trial credits {n} (expire {date})",
   "试用期间用的是试用积分和加购的积分；升级后按套餐每月发放积分（不结转），加购的 12 个月内有效": "During the trial you use trial credits and purchased credits. After upgrading, your plan grants credits every month (no rollover); purchased credits last 12 months",

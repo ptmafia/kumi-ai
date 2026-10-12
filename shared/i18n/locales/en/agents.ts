@@ -343,5 +343,9 @@ const dict: Record<string, string> = {
   "OAuth 2.0（客户端凭据）": "OAuth 2.0 (client credentials)",
   // 温度留空 = 用模型默认值（走查 11 X1）
   "默认": "Default",
+  // 工作空间资产（server/engine/workspace-assets.ts）
+  "读取工作空间资产": "Read workspace assets",
+  "按你说的话，在你有权查看的页面、文件、数据表、应用和对话里查找并读取，不用 @。关掉后只能读你 @ 的内容。": "Finds and reads the pages, files, tables, apps and conversations you can view, based on what you ask—no @ needed. When off, it can only read what you @.",
+  "工具较多，Kumi 会在需要时再加载 MCP 工具": "This agent has many tools. Kumi loads MCP tools only when they're needed",
 };
 export default dict;

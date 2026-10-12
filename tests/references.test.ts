@@ -165,7 +165,8 @@ async function makeAgent(ctx: Context, extra: Partial<AgentConfig> = {}, provide
     description: "", prompt: "p", color: "blue", providerId, model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
     memoryEnabled: false, memoryWrite: false, artifactEnabled: false, sandboxTools: false, maxTurns: 6, maxTokens: 4096,
     timeoutSeconds: 60, approvalTimeoutSeconds: 5, autoApprove: [], subAgentIds: [], reasoningLevel: "off", temperature: 0.3,
-    starters: [], promptTemplates: [], status: "ready", ...extra,
+    // 这个文件测的是「只读 @ 的内容」：关掉「可以读取工作空间资产」（打开时的行为见 tests/workspace-assets.test.ts）
+    starters: [], promptTemplates: [], status: "ready", workspaceAssets: false, ...extra,
   } as unknown as AgentConfig;
   return addResource(ctx, "agent", "a " + id("a"), cfg);
 }

@@ -33,6 +33,14 @@
 | POST | /auth/signup | 仅 `ALLOW_SIGNUP=true` 时开放 |
 | POST | /auth/logout | 退出 |
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
+| GET | /me/memory | 个性化：`{ settings: { workspaceEnabled, memory, chatHistory }, items }`。`items` 是自己在这个工作空间的「关于你」（新确认的在前）：`{ id, content, category: role \| project \| preference \| routine \| other, origin: auto \| agent \| user, confidence, createdAt, confirmedAt, source: { sessionId, title } \| { deleted: true } \| null }`。只给登录的本人（API Key 403），别人（包括所有者）的看不到 |
+| PATCH | /me/memory/settings | `{ memory?, chatHistory? }` 自己的「参考已保存的记忆」「参考聊天记录」开关；审计 `memory.settings`（只记开关） |
+| PATCH | /me/memory/:id | `{ content?, category? }` 改自己的一条（内容过同样的规则：密钥、个人信息、业务数字、一次性请求 400）；改完 `origin = user` |
+| DELETE | /me/memory/:id | 删自己的一条；不是自己的 404 |
+| DELETE | /me/memory?confirm=1 | 清空全部：删条目、清空对话摘要正文（整理进度保留，旧对话不再被整理）；不带 `confirm=1` 400。返回 `{ memories, summaries }`；审计 `memory.clear`（只记条数） |
+| GET | /me/memory/export | 导出自己的条目与对话摘要（JSON 附件 `kumi-memory.json`） |
+| GET | /me/memory/notice?sessionId= | 这段对话有没有「已更新记忆」的提示：`{ notice: { count, at } \| null }`（只给对话的主人） |
+| POST | /me/memory/notice/dismiss | `{ sessionId }` 看过了，清掉提示 |
 | PATCH | /me/membership | `{ ruleMail: boolean }` 自己在当前工作空间收不收自动规则的每日汇总邮件（`memberships.ruleMail`）；API Key 403。返回 `{ ruleMail }` |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
@@ -119,6 +127,7 @@
 | PATCH | /settings/default-model | `{ providerId \| null }` 工作空间默认模型；null 时回到「最早建的、有密钥的连接」，都没有就是演示模型 |
 | PATCH | /settings/publish | `{ enabled }` 应用发布开关（需要平台配置了发布） |
 | GET / PATCH | /settings/sharing | `{ publicLinks }` 是否允许公开链接；关闭后已有公开链接立即失效 |
+| PATCH | /settings/personal-memory | `{ enabled }` 工作空间整体打开 / 关闭个人记忆（默认开；存在 `settings.personalMemory`，bootstrap 的 `settings` 里能读到）；关掉后不整理、不注入，已有条目保留。审计 `settings.personalMemory` |
 | GET | /audit?limit=&before=&… | 操作审计（默认 100 条、最多 500），可按动作、操作人等筛选 |
 | GET | /audit/export.csv?…&tz= | 审计导出 CSV（最多 5 万行） |
 | GET / POST | /api-keys | 列出 / 创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`。`role` 为 `editor`（默认）/ `member` / `viewer`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |
@@ -153,6 +162,7 @@
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
 - Agent 的 `data.memoryWrite`（允许保存记忆）要有 `data.memoryEnabled`（记忆，默认开）：两个同时给、`memoryEnabled: false` 时 `memoryWrite` 存成 `false`（`shared/agent-memory.ts`，与编辑页同一条规则）。
 - Agent 的 `data.appCreator`（能做应用，默认关）要有 `data.sandboxTools`（能运行代码、处理文件）：`sandboxTools` 不是 `true` 时 `appCreator` 存成 `false`（`shared/agent-sandbox.ts`，与编辑页同一条规则）。能做应用决定内置技能 `app-creator` 与 `publish_app` 工具（还要平台开通执行服务、工作空间开通应用发布）；只开沙箱不再带它们。
+- Agent 的 `data.workspaceAssets`（读取工作空间资产，默认 `true`，老数据没有这个键时按开）：开着时运行带只读、免确认的 `search_assets` / `read_reference` / `query_table`，按运行用户的权限检索、读取页面、文件、消息、数据表、应用、本体（元信息）、对话、目录，每轮用户消息后附一条隐藏的「可能相关的资产」提示；`false` 时只能读用户 @ 的内容（`read_reference` / `search_references` 只在会话有引用范围时提供）。没有新增接口，见 [ARCHITECTURE.md](ARCHITECTURE.md)「工作空间资产：按意图检索与读取」。
 - bootstrap 的 `ruleMail`（可选）：账户菜单「自动规则的提醒同时发邮件（每天一封）」的开关值；只在部署配了邮件服务（`KUMI_MAIL_PROVIDER` 不是 none）、且工作空间里至少有一条通知别人（负责人、本体所有者或指定成员）的自动规则时才有，没有这个字段就不显示开关。邮件底部的关闭链接是 `#/?account=mail`，打开账户菜单。
 - bootstrap 的 `user.emailVerified`（`GET /auth/status` 的 `user` 同样带）：邮箱是否已验证；账号设置据此在邮箱旁显示「未验证 · 重新发送」或「已验证」。`platformAdmin`（可选）：`{ via: "userId" | "email" | null, pendingEmail }`——平台管理员身份来源（按 `PLATFORM_ADMIN_USER_IDS` / 按已验证的 `PLATFORM_ADMIN_EMAILS`），或邮箱在名单里但还没验证（`via: null, pendingEmail: true`）；与平台管理员无关的人没有这个字段。
 - bootstrap 的 `settings.sandboxReady`：平台开通了执行服务没有（服务端 `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 配齐，与 `platformSandbox()` 同一判断；所有工作空间相同，没有修改接口，见 [SANDBOX.md](SANDBOX.md)）；和 `settings.publish.available / enabled` 一起是前端算内置技能条件的依据（`shared/builtin-skills.ts` `builtinEnvOf`）。`settings.platformHosts`：预览窗口可以嵌入的平台主机（执行服务与发布地址的主机），不含凭据。bootstrap 不再有 `sandboxMode` / `sandboxUrl` / `e2bTemplate` / `hasSandboxKey` / `cloudflare`。
@@ -546,7 +556,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /apps/:ref/rollback | `{ version }` 回滚 |
 | POST | /apps/:ref/template | 存为团队模板 |
 | POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
-| POST | /apps/:ref/invoke | `{ capability, args, confirmed? }` 调用 Kumi 能力（也接受应用令牌）；需要使用者确认的调用（系统集成的写动作，见「系统集成 · 确认与审计」）没带 `confirmed: true` 时返回 200 `{ confirm: { label, args, preview?, field } }`、不执行，Kumi 页面弹确认卡、允许后把参数放回 `args[field]` 再发；能力清单含数据表 `tables.*` 与本体 `ontology.describe / query / metric / resolve / action`（P1 N8，见下）；本体动作 `ontology.action` 同样第一次返回 `{ confirm }`（`preview` 是与 Agent 同一张动作确认卡，没有 `field`：允许后整份参数再发），失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
+| POST | /apps/:ref/invoke | `{ capability, args, confirmed? }` 调用 Kumi 能力（也接受应用令牌）；需要使用者确认的调用（系统集成的写动作，见「系统集成 · 确认与审计」）没带 `confirmed: true` 时返回 200 `{ confirm: { label, args, preview?, field } }`、不执行，Kumi 页面弹确认卡、允许后把参数放回 `args[field]` 再发；能力清单含工作空间资产 `assets.search / read / query / file`（权限 `assets.read`，以使用者本人的权限执行、只读，与 Agent 的 `search_assets` / `read_reference` / `query_table` 同一组函数，返回形状相同；`assets.file` 是原来 `assets.read` 的原始内容：HTML 源码、应用地址、文件 base64；没登录的请求与无效的应用令牌 401，见 [APPS.md](APPS.md)「读工作空间资产」）、数据表 `tables.*` 与本体 `ontology.describe / query / metric / resolve / action`（P1 N8，见下）；本体动作 `ontology.action` 同样第一次返回 `{ confirm }`（`preview` 是与 Agent 同一张动作确认卡，没有 `field`：允许后整份参数再发），失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
 | GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
 | PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |
 | POST | /ui/calls | 界面发起的 `tools/call`（交互卡片 §5.6）：`{ appRef | mcpId, sessionId?, stepId?, method: "tools/call", params: { name, arguments }, confirmed? }`；Kumi 应用只能调本应用的工具，外部 MCP 必须带会话、只能调这个资源已启用的工具（没有 `readOnlyHint` 或资源要求确认时先确认）（含 `visibility: ["app"]`）；写工具没确认时返回 `{ status: "confirm", tool, args, preview? }` 不执行，确认后带 `confirmed: true` 再发；完成返回 `{ status: "done", result: CallToolResult }`；审计 `ui.tool_call`。只接受登录 |

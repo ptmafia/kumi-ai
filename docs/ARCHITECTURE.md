@@ -43,11 +43,22 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 1. 检查用户编辑权限与资源归属，原子地设置 session.activeRun，阻止同会话并发运行。
 2. 持久化 Agent 配置快照与运行记录（`runs.agentId` = 这次运行的 Agent，可以不是会话的主 Agent，见「会话里 @ 点名 Agent」），读取本工作空间的模型连接和允许的工具。
 3. 建立 MCP 客户端，转换选中工具的 JSON Schema；加入 Skill 加载、记忆等工具。开启了「沙箱工具」的 Agent 在后台打开这个会话的沙箱（`server/engine/sandbox.ts`：执行服务的 `/env/open`，key 为 `workspaceId/sessionId`），把绑定的技能包与已发送的附件同步进去，并编译 harness 内置的 `bash / read / write / edit`。运行最多等 `SANDBOX_PREP_WAIT_MS`（默认 1.5 秒，期间发 `run_phase`）就开始，沙箱工具第一次执行前再等它就绪；沙箱打不开时工具仍在，调用返回 isError，并向会话发一条 `run_notice`。绑定的已发布系统集成每个动作编译成一个工具（`int_<集成 id 后 8 位>_<动作名>`）。
-4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
+4. 多实例部署下先看这个会话上一次运行是否由别的实例驱动（`runs.instanceId`），是则淘汰本实例缓存的 harness 与会话内存态。然后从会话级注册表（`server/engine/registry.ts`）取得这个会话的 Pi Core `AgentHarness`：同一会话的多次运行复用同一个实例，hooks 只在构造时注册一次；每次运行 `setTools` 并把 lane 的活动工具集对齐到本次工具名（工具超过安全上限时 MCP 工具首轮不激活，见下面「工具数与按需加载」）；模型目录变化时重建实例。运行本身登记进运行注册表（`server/engine/run-context.ts`），harness 的 `toolContext` / `systemPrompt` 以及审批、生成参数、轮数守卫等钩子都按 Context 里的 runId 反查这次运行的配置。
 5. `before_payload` 钩子把 Agent 的 temperature / max_tokens 写进 provider 请求体（温度默认不设，请求里不带、模型用自己的默认值）。**采样参数**（temperature / top_p / top_k）统一在模型调用层处理（`server/engine/sampling.ts`，包在每个 provider 的 stream / streamSimple 与 `streamFor` 外面，Agent 运行、构建助手、起草、标题、评判、评估、自动规则分析、连接测试都经过）：能力表里不接受自定义采样参数的模型（Claude Sonnet 5+、Opus 4.7+、Fable / Mythos，按模型 id 判定，`modelFor` 标 `compat.supportsTemperature=false`）请求前就去掉；能力表外的模型上游第一次回「不支持采样参数」的 400 时，去掉参数自动重试一次并记 warn 日志，同一模型在进程内记住、之后直接不带。同一张能力表另有两列、同样的兜底：**关闭思考**（Opus 5.5+、Sonnet 5.5+、Fable / Mythos 拒绝 `thinking: {type: "disabled"}`）——思考等级为关闭时不带 thinking 字段（`thinkingLevelMap.off` 置 null，模型按自己的默认走）；**强制指定工具**（Opus 5.5+、Sonnet 5.5+、Fable / Mythos 5.1+ 拒绝 `tool_choice` any / tool，OpenAI 兼容的 required / function 同理）——去掉强制、改为默认 auto，Kumi 里只有起草（`agent-draft.ts`）会强制指定提交工具，收尾轮的 `none` 不受影响；每一类最多重试一次；`turn_end` 计轮数，达到 maxTurns 或运行时间上限时先给一轮不带工具的收尾（见下面「运行保护」）。
 6. 持久化消息与工具事件，经 SSE 向页面推送。浏览器可按事件序号重连，后台任务不依赖页面存活。运行中的插话走 harness 的 steer / followUp / nextRun 队列，可取消排队项；收到插话 / 停止请求的实例若不是驱动实例，请求先写 `run_commands` 表，驱动实例每 `COMMAND_POLL_MS` 认领执行（`server/engine/commands.ts`）。排进 `nextRun` 的消息在本次运行结束后接力成新一轮，**以排这条的人的身份**运行（他当前的角色与权限、审计记他；跨实例的命令带上排的人），不是原运行的发起人：连续同一个人排的合成一条，不同的人排的依次接力；接力时已不是成员的那一组丢弃。每次运行的 Context 带 telemetry：`kumi.run` 根 span 与 harness 钩子 span 落进 `spans` 表（`server/engine/telemetry.ts`），会话菜单「查看运行追踪」按父子层级展示。
 7. 需要确认的工具先写操作记录（写操作声明了预览时先生成「发出去的样子」，见「会话内交互界面」），再暂停等待；Agent 用 `ask_user` 提问时同样写一条 `kind=question` 的记录、用同一套机制等人回答（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。会话设置了确认方式（`sessions.approvalMode`，`server/engine/approval-mode.ts`）时以它为准（`solo` 自动放行，`ask` / `sandbox` 照常确认，整条委派链一致）；没设置时，Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
+
+### 工具数与按需加载
+
+常量在 `shared/mcp-tools.ts`，前后端共用。
+
+- **单个 MCP 服务最多勾选 200 个工具**（`MAX_ENABLED_MCP_TOOLS`）：连接抽屉的勾选上限与服务端 `mcpSchema.enabledTools` 用同一个常量，和发现工具时保存的工具清单上限相同。工具列表有「全选 / 全不选」，作用于当前搜索结果，全选补到上限为止；新发现的工具默认不勾选。
+- **一次运行给模型的工具安全上限 100 个**（`TOOL_SAFE_LIMIT`）。理由：OpenAI 兼容协议单次请求最多 128 个工具，留 28 个给运行中再激活的工具（本体动作、按需加载的一批）；工具定义也占上下文（一个 MCP 工具常见 300–800 tokens，100 个已经是 3–8 万 tokens），再多模型更容易选错工具，也更慢、更贵。
+- **超过时 MCP 工具按需加载**（`server/engine/deferred-tools.ts`）：`compileAllTools` 编译完后数一下，超过 100 个时 MCP 工具照常编译、照常进 harness 的工具表，只是按服务分组记在 `ToolContext.deferred`、首轮不激活；另加一个只读元工具 `load_mcp_tools(server, tools?)`，描述里列出每个 MCP 服务的名称、工具数和说明。模型按意图调用后，用 `lane.setActiveTools` 把这个服务的工具加进这次运行的激活名单（与「打开本体动作」后这次运行里马上能用是同一个 harness 机制），下一轮请求就带上它们。每次运行开始时 wiring 把激活名单重置为 `initialActiveTools`（去掉按需加载的），所以加载只在这次运行内有效。一次激活总数不超过 128 个（`TOOL_HARD_LIMIT`）：会超过时不加载，结果列出这个服务的全部工具，模型用 `tools` 只挑要用的再调一次。子 Agent 的工具集各自判断，子 lane 同样只激活 `initialActiveTools`；元工具父子同名、按这次运行自己的分组查。
+- **没超上限时行为不变**：不加元工具，激活名单就是编译出的全部工具。
+- 编辑页「能力」页签按绑定估算工具数（`estimateAgentToolCount`：已勾选的 MCP 工具 + 自定义工具 + 集成动作 + 内置工具约 12 个），超过 100 时写一行「工具较多，Kumi 会在需要时再加载 MCP 工具」。运行时以编译出的真实数量为准。
+- 复用：分组（`DeferredGroup`，family `mcp` / `integration`）、`initialActiveTools`、`activateDeferred` 不绑定 MCP；`deferMcpTools(tc, tools, meta, guard, { force: true })` 可以让某个 Agent 不论数量一律按需加载。
 
 ### 运行保护（重复调用与到上限时的收尾）
 
@@ -163,9 +174,35 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 应用的结构化数据表（`server/engine/tables/`，[设计](superpowers/specs/2026-10-09-app-tables-design.md)）：manifest 里声明表结构（`schema.ts` 校验、规范化值、分配索引槽位、算结构变更计划），应用经能力 `tables.*`、资产库经 `/assets/:id/table/*`、Agent 经 `query_table` / `table_insert` / `table_update` 读写，三个入口共用 `store.ts`（建表、写入事务与查重、配额、首访迁移）与 `query.ts`（where / sort / 游标 / 聚合 → 三种数据库的 SQL）。权限由入口检查：应用按 `data.user` / `data.shared`，资产库与 Agent 按资产权限。发布时 `checkTablesForPublish` 拒绝会让已有数据不合法的结构变更；表在下一次被访问时按新结构改写（锁住这张表的明细行，并发访问只迁移一次）。
 
-资产给 Agent 用的方式是用户在会话里 @（**唯一例外是本体：可以直接绑定在 Agent 配置上**，见「本体 → Agent 消费」）：不在 Agent 构建时圈定访问范围，也不给 Agent 开放整个资产库的搜索（`server/engine/references.ts`）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
+用户在会话里 @ 资产是「精确指定 + 优先」：被 @ 的内容随消息内联、在检索结果里排在最前（`server/engine/references.ts`）。Agent 开着「读取工作空间资产」（默认开）时，不 @ 也能按用户的意图检索、读取他有权查看的资产，见下一节；关掉后只能读 @ 的内容（下面说的就是关掉时的行为）。本体另外可以直接绑定在 Agent 配置上（见「本体 → Agent 消费」）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
 
 前端（`src/features/conversation/`）：输入框里 `@` 或「引用资产」打开资产选择（`ReferencePicker.tsx`，复用 `GET /assets` 的分页与搜索，只列能查看的；「最近使用」存在本机并按 `GET /assets?ids=` 校验）；发送时请求带 `references`（资产 id），首页经 outbox 随第一条输入带过去，「重试」重发同样的引用。历史消息从引用块解析出引用标签，看不到的显示为灰色；页头「本会话引用」读写引用范围（`ReferenceScope.tsx`）。引用工具的步骤名与展开后的摘要（`references.ts` 的 `referenceStepName` / `referenceStepSummary`，接在 `stepSummary.ts` 里）写读了哪一段、搜到了哪些。
+
+## 个人记忆（「关于你」与参考聊天记录）
+
+[设计](superpowers/specs/2026-10-12-personal-memory-design.md)。和记忆资产（团队配置，挂在 Agent 上）是两回事：个人记忆属于这个人，对他在这个工作空间里用的所有 Agent 生效，只有本人看得到（所有者也看不到内容），存在单独的两张表 `user_memories`（「关于你」）、`session_digests`（对话摘要与整理进度），所有读写按 `(workspaceId, userId = 本人)` 过滤（`server/memory/store.ts`）。开关：工作空间 `settings.personalMemory.enabled`（所有者，默认开）× 每人的 `memberships.memoryOn` / `chatRefOn`。
+
+- **后台整理**（`server/memory/consolidate.ts`）：顶层运行结束（`onRunFinished`，只看本人发起的 `kind = conversation` 会话）→ 定时任务 `memory`（键 = 会话 id，`server/engine/scheduler.ts`）在最后一条消息 + 30 分钟到点；处理时期间又聊了就推迟。只读主分支上 `upTo` 之后**用户与助手的文字**（不读工具结果）；模型取 Kumi 经济档或工作空间默认模型，积分用完跳过；一次调用产出摘要、关键词与记忆变更（add / update / retire，过 `shared/personal-memory.ts` 的规则，同类相似 ≥ 0.6 合并，新的为准、来源换成这次）。提交以 `session_digests.version` 为条件（多实例只有一个能提交），和记忆变更同一事务；改了记忆记 `noticeCount`。计量 `usage_events.source = memory`。失败按调度器退避（1 分钟，连续 3 次推迟 1 小时）。
+- **注入**（`server/memory/inject.ts`）：系统提示词回调（`server/engine/harness.ts`）在 `buildSystemPrompt` 之后独立追加「## 关于用户（个人记忆）」一节（约 600 tokens 上限，按类别与新近度裁剪，写明可能过时、以用户现在说的为准）；`before_run` 钩子在新会话第一条消息（或话题明显变了）时用 `ChatHistoryRetriever`（现在是关键词匹配摘要）取最相关的 3 段往期摘要，作为一条隐藏消息（`customType: "kumi.chat_history"`，`display: false`）附在用户消息后。只在本人自己的真实会话里：API Key、应用、评估、试用、自动规则的会话，以及别人发起的会话都不带。
+- **工具**：Agent 有记忆能力时，`remember` 默认写个人记忆（`scope: "agent"` 才写 Agent 记忆）、`forget_memory` 删 `um_` 开头的个人记忆、`search_memory` 一并检索（`server/engine/tools.ts` 的 `addPersonalMemoryTools`）。
+- **生命周期**：彻底删除会话时删摘要与整理任务（记忆保留，来源显示「已删除的对话」）；移出成员时删他在这里的个人记忆；删用户时外键级联。审计只记开关与清空的条数。
+
+## 工作空间资产：按意图检索与读取
+
+用户说「上次那份双 11 复盘」「我们的品牌手册」「那张预算表」时，Agent 自己去找、去读，不需要用户 @（`server/engine/workspace-assets.ts`）。开关是 Agent 配置的 `workspaceAssets`（编辑器「高级 → 权限 → 读取工作空间资产」，默认开，老数据没有这个键时按开）。
+
+- **范围**：当前运行用户有查看权限的页面、文件、消息、数据表（含应用的数据）、应用（说明、地址、版本与它的数据表）、本体（只给元信息：层级、版本、对象类型清单；对象与指标仍走本体工具）、对话（文字记录，只有用户自己能看的）、目录（清单）。模型连接、集成、工具、MCP、技能、Agent 的配置与密钥、记忆（有 `search_memory`）、模板、评估集、评审单都不在范围里。
+- **权限**：和资产库列表同一套（`server/assets/query.ts` 的 `scopedBase` 在数据库里筛，结果页再用 `permissionsOf` 精确确认）；一律按运行用户本人的权限（去掉运行内部的 `trusted` / `system`），所以所有者角色同样看不到成员的私有页面与私人对话。每次调用都重新查权限，也重新读 Agent 配置（运行中关掉开关后，已编译的工具退回只读 @ 的范围）。子 Agent 跑在同一会话、同一用户下，委派时继承发起者的权限。
+- **工具**（都只读、免确认、幂等，登记为 `local` 只读）：
+  - `search_assets(query, kind?, cursor?)`：名称、描述在数据库里 `LIKE`（多个词用空格分开，名称命中 3 分、描述 2 分），正文复用 `search_references` 的做法——只扫最近更新的 2000 篇页面、消息（`BODY_SCAN_MAX`），按词 `LIKE`，命中 1 分；名称 / 描述候选最多 500 个。两路合并后按「@ 过的（含 @ 的目录里的）→ 得分 → 更新时间」排序，按偏移分页，单页最多 20 条（`nextCursor`）。每条返回 id、类型、名称、所在目录（用户看得到时）、更新日期、描述、正文片段。`query` 为空时按更新时间列出；当前这个对话本身不出现。
+  - `read_reference(id, offset?, sheet?)`：复用 @ 引用的读取逻辑（`readReference` 的 `access: "workspace"`），从「只限 @ 范围」放宽为「有查看权限即可」；应用、本体、对话转成给模型看的文本，目录清单列工作空间范围里的类型。
+  - `query_table`：同样放宽到有查看权限的数据表。写工具 `table_insert` / `table_update` 的规则不变（只写 @ 范围里、有编辑权限的表，每次确认）。
+  - 开关打开时 `search_references` 不再单独提供：`search_assets` 覆盖它（同样按名称、描述、正文，@ 的排在最前），模型面对的工具少一个、说法不重复。关掉时和以前一样：有 @ 才有 `read_reference` / `search_references`，范围外读不到。
+- **按意图提示**：每次顶层运行开始时（`before_run` 钩子，与界面状态 `server/engine/ui/context.ts` 同一种写法），用这条用户消息的原文（去掉引用、附件等块）做一次轻量检索：消息与名称归一化（转小写、去空白）后按二字组匹配——名称整个出现在消息里，或名称的二字组至少 70% 出现在消息里；描述和消息有两个以上相同的四字组也算。限权限，排除当前对话与已 @ 的内容，取前 5 条，写成一条隐藏消息（`role: custom`、`display: false`、`customType: kumi.asset_hints`，存进会话、界面不显示）跟在用户消息后面：`<asset_hints>` 块里只有类型、名称、id，整段最多 600 字。没有命中不写；子 Agent 的运行、关了开关的 Agent 不做。每次请求模型前，`transform_context` 钩子（`createAssetHintsTransform`，排在回复语言提醒之前）把提示挪到它所属的用户消息前面，只改这次请求：模型看到的最后一条用户消息仍是用户自己的话，回复语言提醒照旧追加在它末尾；每次挪法相同，前缀稳定。数据库里先用二字组 `LIKE` 筛出候选（最多 100 个，按命中个数排序），覆盖率在内存里算。回复语言判断跳过这条提示（`server/engine/language-reminder.ts`）。
+- **系统提示词**：开关打开时 `buildSystemPrompt` 末尾追加一节「工作空间资产」：用户提到工作空间里的东西时先 `search_assets` 再读取，回答写明出处，不让用户去 @。
+- **规模**：检索全部走数据库查询，不把空间读进内存。`tests/workspace-assets.test.ts` 用 1 万个资产（sqlite）测单次检索与提示都在 300ms 内（本机实测 20–50ms）。
+- **应用**：应用的 `kumi.assets.search / read / query / file` 以打开应用的用户的权限调同一组函数，见 [APPS.md](APPS.md)「读工作空间资产」；应用里 `kumi.agents.chat` 调的 Agent 同样按访问者的权限检索。
+- **界面**：步骤名「搜索资产「词」：n 个结果」「读取「名字」」（类型标签「资产」，三语），展开后列出能点开的资产链接（对话打开会话，其余打开资产详情；`src/features/conversation/references.ts` 的 `stepAssets`）。
 
 ## 幂等、失败和恢复
 
@@ -498,6 +535,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_ontologies / onto_* | 本体：定义（草稿 / 已发布）与发布快照 `onto_versions`；对象 `onto_objects`（槽位 t / n / d / u）、关系 `onto_links`、场景扩展值 `onto_extensions`、对象历史、验证规则违反；ID 映射、同步、同意等 6 张表 P1 才用，见 [DATABASE.md](DATABASE.md) §5「本体的表」 |
 | billing_subscriptions / credit_balances / credit_grants / credit_ledger / usage_events / model_prices / billing_invoices / trial_claims / billing_catalog | 计费：每个工作空间一行订阅与余额、积分发放与流水、用量明细、模型目录价、账单、试用判定键、平台管理员配置的价目版本；单位全是整数（毫积分 / 微美元 / 最小货币单位），见「计费」与 [DATABASE.md](DATABASE.md) §5「计费的表」 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
+| user_memories / session_digests | 个人记忆「关于你」（一人一个工作空间一组，只给本人）与对话摘要、整理进度（一段对话一行）；memberships 上的 `memoryOn` / `chatRefOn` 是个人的两个开关，见「个人记忆」 |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |
 | asset_reviews / review_reviewers / review_responses | 评审单：来源会话与卡片快照、状态与截止时间、结论汇总、写回会话的时间；评审人；每人每项的意见 |

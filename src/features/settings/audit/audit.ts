@@ -68,6 +68,9 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   const d = e.detail ?? {};
   if (e.action === "settings.sharing") return { text: t("分享设置"), mono: false };
   if (e.action === "settings.publish") return { text: t("应用发布设置"), mono: false };
+  if (e.action === "settings.personalMemory") return { text: t("个人记忆设置"), mono: false };
+  // 个人记忆的开关与清空：对象是操作人自己的记忆（内容不进审计）
+  if (e.action === "memory.settings" || e.action === "memory.clear") return { text: t("个人记忆"), mono: false };
   // 清空默认模型时没有具体的连接
   if (e.action === "settings.defaultModel" && !d.providerId) return { text: t("默认模型"), mono: false };
   if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };

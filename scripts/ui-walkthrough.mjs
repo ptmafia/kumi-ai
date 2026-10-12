@@ -602,7 +602,8 @@ try {
     await page.waitForURL((u) => u.hash === "#/settings/models");
     const items = await page.getByRole("navigation", { name: "设置分区" }).getByRole("button").allInnerTexts();
     // 计费 B8：所有角色都有「用量」（成员、查看者只看自己的）
-    if (items.join("|") !== "模型连接|用量|数据与存储") throw new Error("查看者的设置子页不对：" + items.join("|"));
+    // 个人记忆：所有角色都有「个性化」（自己的记忆）
+    if (items.join("|") !== "模型连接|用量|数据与存储|个性化") throw new Error("查看者的设置子页不对：" + items.join("|"));
   });
   await step("查看者-会话页", async () => {
     await page.goto(base + `/#/c/${sessionId}`);

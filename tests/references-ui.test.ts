@@ -219,7 +219,7 @@ test("步骤的人话名：读取「名字」；在引用范围里搜索「词�
   assert.equal(referenceStepName("read_reference", { id: "artifact_p" }, JSON.stringify({ id: "artifact_p", name: "Q3 投放复盘", content: "x" })), "读取「Q3 投放复盘」");
   assert.equal(referenceStepName("read_reference", { id: "artifact_p", offset: 32768 }, JSON.stringify({ name: "Q3 投放复盘" })), "读取「Q3 投放复盘」（续）");
   assert.equal(referenceStepName("read_reference", { id: "artifact_p" }, undefined, new Map([["artifact_p", "Q3 投放复盘"]])), "读取「Q3 投放复盘」");
-  assert.equal(referenceStepName("read_reference", { id: "x" }, undefined), "读取引用的内容");
+  assert.equal(referenceStepName("read_reference", { id: "x" }, undefined), "读取资产");
   assert.equal(referenceStepName("search_references", { query: "转化率" }, JSON.stringify({ query: "转化率", total: 3, results: [] })), "在引用范围里搜索「转化率」：3 个结果");
   assert.equal(referenceStepName("search_references", { query: "转化率" }, undefined), "在引用范围里搜索「转化率」");
   const turns = buildTurns({
@@ -234,6 +234,29 @@ test("步骤的人话名：读取「名字」；在引用范围里搜索「词�
   assert.equal(step.name, "在引用范围里搜索「转化率」：3 个结果");
   assert.equal(step.kindLabel, "引用");
   assert.equal(step.argsSummary, "");
+});
+
+test("搜索资产 / 读取资产的步骤：名字写搜了什么、读了哪一项；展开后有能点开的资产链接（对话打开会话，其余打开资产详情）", async () => {
+  const { StepRow } = await import("../src/features/conversation/Steps.tsx");
+  const { stepAssets, stepAssetHref } = await import("../src/features/conversation/references.ts");
+  const { stepSummary } = await import("../src/features/conversation/stepSummary.ts");
+  const result = JSON.stringify({ query: "双 11 复盘", total: 2, results: [{ id: "artifact_p", kind: "page", name: "双 11 复盘" }, { id: "sess_1", kind: "conversation", name: "预算讨论" }], nextCursor: null });
+  assert.equal(referenceStepName("search_assets", { query: "双 11 复盘" }, result), "搜索资产「双 11 复盘」：2 个结果");
+  assert.equal(referenceStepName("search_assets", { query: "双 11 复盘" }, undefined), "搜索资产「双 11 复盘」");
+  assert.equal(referenceStepName("search_assets", { query: "" }, undefined), "列出最近的资产");
+  assert.equal(stepSummary({ name: "x", status: "done", toolName: "search_assets", result: JSON.stringify({ query: "预算", total: 0, results: [] }) }), "没有找到「预算」");
+  assert.deepEqual(stepAssets("search_assets", result).map((a) => stepAssetHref(a)), ["#/assets/artifact_p", "#/c/sess_1"]);
+  assert.deepEqual(stepAssets("read_reference", JSON.stringify({ id: "artifact_p", kind: "page", name: "双 11 复盘", content: "x" })), [{ id: "artifact_p", kind: "page", name: "双 11 复盘" }]);
+  assert.deepEqual(stepAssets("read_reference", "不是 JSON"), []);
+  const labeler = createLabeler([]);
+  const info = labeler("search_assets", { query: "双 11 复盘" });
+  assert.equal(info.kindLabel, "资产");
+  assert.equal(labeler("read_reference", { id: "x" }).name, "读取资产");
+  const html = renderToStaticMarkup(
+    h(StepRow, { step: { id: "s1", kind: "reference", kindLabel: "资产", name: "读取「双 11 复盘」", toolName: "read_reference", args: { id: "artifact_p" }, argsSummary: "", result: JSON.stringify({ id: "artifact_p", kind: "page", name: "双 11 复盘", offset: 0, length: 10, content: "预算 120 万" }), status: "done", children: [] }, defaultOpen: true }),
+  );
+  assert.match(html, /data-step-assets/);
+  assert.match(html, /href="#\/assets\/artifact_p"[^>]*>双 11 复盘<\/a>/);
 });
 
 test("首页也能 @：引用随第一条输入放进 outbox，会话页取出后一起发送（取一次就没了）", async () => {

@@ -1,4 +1,5 @@
 import type { Resource } from "../../../shared/types";
+import { MAX_ENABLED_MCP_TOOLS } from "../../../shared/mcp-tools.ts";
 import { t } from "@/lib/i18n";
 import type { ConnKind } from "./model";
 
@@ -33,7 +34,8 @@ export type ConnField = "name" | "description" | "url" | "headersText" | "schema
 export type ConnErrors = Partial<Record<ConnField, string>>;
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-export const MAX_ENABLED_TOOLS = 60;
+/** 单个 MCP 服务最多勾选的工具数：与服务端 mcpSchema 共用 shared/mcp-tools.ts */
+export const MAX_ENABLED_TOOLS = MAX_ENABLED_MCP_TOOLS;
 const pretty = (v: unknown) => JSON.stringify(v, null, 2);
 
 /** 新建工具时的参数定义（旧 Resources.tsx 的 toolDefaults）。 */
@@ -127,6 +129,21 @@ export function withClearSecret(d: ConnectionDraft, clearSecret: boolean): Conne
 }
 export function toggleTool(d: ConnectionDraft, name: string): ConnectionDraft {
   return { ...d, enabledTools: d.enabledTools.includes(name) ? d.enabledTools.filter((n) => n !== name) : [...d.enabledTools, name] };
+}
+/**
+ * 「全选 / 全不选」（作用于当前搜索结果，names 由列表给出）：全选按列表顺序补到上限为止，已勾的不动；全不选只取消这些。
+ */
+export function setToolsEnabled(d: ConnectionDraft, names: string[], on: boolean): ConnectionDraft {
+  if (!on) {
+    const drop = new Set(names);
+    return { ...d, enabledTools: d.enabledTools.filter((n) => !drop.has(n)) };
+  }
+  const next = [...d.enabledTools];
+  for (const n of names) {
+    if (next.length >= MAX_ENABLED_TOOLS) break;
+    if (!next.includes(n)) next.push(n);
+  }
+  return { ...d, enabledTools: next };
 }
 
 const SENSITIVE = /authorization|token|secret|api.?key|password/i;

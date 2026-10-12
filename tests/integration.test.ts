@@ -420,6 +420,9 @@ before(async () => {
   accountB = await createAccount("owner-b@example.test");
   const a = await request("/bootstrap", "GET", undefined, accountA);
   workspaceA = a.result.workspace.id;
+  // 这里的用例测 Agent 自己的记忆（remember 写成记忆资产）：关掉工作空间的个人记忆，否则 remember 默认写进个人记忆
+  // （个人记忆的行为见 tests/personal-memory.test.ts）
+  assert.equal((await request("/settings/personal-memory", "PATCH", { enabled: false }, accountA, workspaceA)).status, 200);
   // bootstrap 里是摘要（不带提示词）：拿全文来拼新 Agent
   demoAgent = (await request(`/resources/${a.result.resources.find((r: any) => r.kind === "agent").id}`, "GET", undefined, accountA, workspaceA)).result;
   workspaceB = (await request("/bootstrap", "GET", undefined, accountB)).result

@@ -153,3 +153,16 @@ test("CapabilitiesTab：已添加的能力一张列表（类型、状态、移�
   const viewer = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: true, data, agentId: "a" }));
   assert.doesNotMatch(viewer, /添加能力|移除「/);
 });
+
+test("CapabilitiesTab：工具总数超过安全上限时写一行「工具较多，Kumi 会在需要时再加载 MCP 工具」，没有按钮；没超时不写", async () => {
+  const { TOOL_SAFE_LIMIT, estimateAgentToolCount } = await import("../shared/mcp-tools.ts");
+  const withTools = (n: number) => ({ ...data, resources: data.resources.map((r: any) => (r.id === "mcp_1" ? { ...r, data: { ...r.data, enabledTools: Array.from({ length: n }, (_, i) => `t${i}`) } } : r)) });
+  const many = withTools(TOOL_SAFE_LIMIT);
+  assert.ok(estimateAgentToolCount(form().draft, new Map(many.resources.map((r: any) => [r.id, r]))) > TOOL_SAFE_LIMIT);
+  const html = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: false, data: many, agentId: "a" }));
+  assert.match(html, /<p[^>]*data-many-tools[^>]*>工具较多，Kumi 会在需要时再加载 MCP 工具<\/p>/);
+  const few = renderToStaticMarkup(h(CapabilitiesTab, { form: form(), readOnly: false, data: withTools(66), agentId: "a" }));
+  assert.doesNotMatch(few, /data-many-tools/, "66 个工具（Mixpanel）不到上限");
+  const noMcp = renderToStaticMarkup(h(CapabilitiesTab, { form: form({ mcpIds: [] }), readOnly: false, data: many, agentId: "a" }));
+  assert.doesNotMatch(noMcp, /data-many-tools/, "没绑 MCP 不写");
+});

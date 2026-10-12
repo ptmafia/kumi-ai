@@ -39,6 +39,12 @@ const { ctx: owner } = await seedWorkspace({ workspaceId: ws, userId: "u_ta_owne
 const bob = await addMember(ws, "u_ta_bob");
 const carol = await addMember(ws, "u_ta_carol");
 const agentId = await addAgent(owner, "分析助手");
+// 这个文件测的是 @ 数据表：关掉「可以读取工作空间资产」（打开时 query_table 放宽到有权限的表，见 tests/workspace-assets.test.ts）
+{
+  const row = (await findRows("assets", { id: agentId }))[0];
+  const detail = (await findRows("asset_agents", { id: row.locatorId }))[0];
+  await updateRows("asset_agents", { id: detail.id }, { config: JSON.stringify({ ...JSON.parse(detail.config), workspaceAssets: false }) });
+}
 
 const app = await publishTestApp(owner, "campaign", {
   permissions: ["data.shared", "data.user"],

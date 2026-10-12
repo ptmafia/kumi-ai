@@ -73,6 +73,7 @@ import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
+import { deferMcpTools, initialActiveTools, type McpToolMeta } from "./deferred-tools";
 import {
   emit,
   eventsFlushed,
@@ -101,12 +102,14 @@ import {
 } from "./concurrency";
 import { registerRun, runContext, runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
-import { msg } from "../../shared/i18n/index.ts";
+import { msg, stripContext } from "../../shared/i18n/index.ts";
+import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, normalizeCategory } from "../../shared/personal-memory.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { integrationSavePreview } from "../integrations/save-preview";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
+import { WORKSPACE_KINDS, queryTableOf, searchAssets, workspaceAsset, workspaceAssetsOn } from "./workspace-assets";
 import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateRow } from "./tables/store";
 import { activeColumns } from "../../shared/tables.ts";
 import { readAttachment } from "./attachments-read";
@@ -141,6 +144,7 @@ export type McpConfig = {
   headers?: Record<string, string>;
   enabledTools: string[];
   approval: boolean;
+  description?: string;
   /** 在会话里显示这个 MCP 服务自带的界面（交互卡片 §5.7） */
   uiEnabled?: boolean;
 };
@@ -343,6 +347,11 @@ export type ToolContext = {
   /** 父运行开始时预编译的可达子 Agent 工具集（server/engine/toolsets.ts），call_agent 按
    * 目标 agentId 取用；没有时就地编译。 */
   subToolsets?: Map<string, SubToolset>;
+  /**
+   * 按需加载、这次运行开始时不激活的工具分组（server/engine/deferred-tools.ts）：编译出的工具超过安全上限时，
+   * MCP 工具按服务分组记在这里，模型调 load_mcp_tools 后才激活。没有超上限时是 undefined。
+   */
+  deferred?: import("./deferred-tools").DeferredGroup[];
 };
 
 /** 一个子 Agent 的工具集：模板 tc（runId / chain / depth / lane 在调用时填）+ 编译好的工具。 */
@@ -477,6 +486,7 @@ const IDEMPOTENT_BUILTINS = new Set([
   "query_table",
   "read_attachment",
   "search_references",
+  "search_assets",
   "load_skill",
   "read_skill_file",
   "search_memory",
@@ -863,6 +873,16 @@ const readAttachmentParams = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, description: "最多返回几行，默认 200" })),
 });
 const searchReferencesParams = Type.Object({ query: Type.String({ description: "关键词，多个用空格分隔；留空列出范围里的内容" }) });
+const searchAssetsParams = Type.Object({
+  query: Type.String({ description: "关键词，多个用空格分隔（名称、描述、正文里的词）；留空按更新时间列出" }),
+  kind: Type.Optional(Type.Union(WORKSPACE_KINDS.map((k) => Type.Literal(k)), { description: "只看一种类型：page 页面 / file 文件 / message 消息 / table 数据表 / app 应用 / ontology 本体 / conversation 对话 / folder 目录" })),
+  cursor: Type.Optional(Type.String({ description: "翻页：上一次结果里的 nextCursor" })),
+});
+/** 读工具这次按哪种范围读：编译时是工作空间模式、且 Agent 现在仍开着「可以读取工作空间资产」才按工作空间读（每次调用重新读配置） */
+async function accessNow(t: ToolContext, compiled: "scope" | "workspace"): Promise<"scope" | "workspace"> {
+  if (compiled !== "workspace") return "scope";
+  return workspaceAssetsOn((await resource(t.ctx, t.agentId, "agent")).data as AgentConfig) ? "workspace" : "scope";
+}
 
 // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）
 const whereSchema = Type.Unsafe<Record<string, unknown>>({
@@ -972,6 +992,113 @@ function messageText(m: any): string {
  * 逆变的上下文类型推断，execute() 里的 params 就会被推成 `unknown`，而不是
  * `Static<typeof loadSkillParams>`——哪怕 `parameters` 字段就写在同一个字面量里。
  */
+const personalRememberParams = (agentWrite: boolean) =>
+  Type.Object({
+    content: Type.String({ maxLength: 4000, description: "要记住的事，一句话，第三人称（「用户……」）" }),
+    category: Type.Optional(Type.Union(MEMORY_CATEGORIES.map((c) => Type.Literal(c)), { description: "role 角色 / project 项目 / preference 偏好 / routine 常做的事 / other 其他" })),
+    title: Type.Optional(Type.String({ maxLength: 80 })),
+    ...(agentWrite ? { scope: Type.Optional(Type.Union([Type.Literal("personal"), Type.Literal("agent")], { description: "personal（默认）：记到这位用户的个人记忆，他用的所有 Agent 都知道；agent：记到这个 Agent 的记忆" })) } : {}),
+  });
+
+/**
+ * 个人记忆的三个工具（server/memory）：开关以运行时为准（execute 里再查一次）。已有同名的 Agent 记忆工具时包一层：
+ * remember 默认写个人记忆，scope = agent 才走原来的；forget_memory 的 id 是 um_ 开头的删个人记忆，否则走原来的；search_memory 两边一起查。
+ */
+async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: AgentHarnessTool<ToolContext, any, any>[]): Promise<void> {
+  // 工具跟着 Agent 的「记忆」能力（新建 Agent 默认开）：搭建者关掉记忆的 Agent 不多出记忆工具；「关于你」照样注入（server/memory/inject.ts）
+  if (cfg.memoryEnabled !== true) return;
+  const { runEligibility } = await import("../memory/inject.ts");
+  const active = async () => (await runEligibility({ runId: tc.runId, ctx: tc.ctx, sessionId: tc.sessionId, tc })).memory;
+  if (!(await active())) return;
+  const owner = { workspaceId: tc.ctx.workspaceId, userId: tc.ctx.userId };
+  const store = await import("../memory/store.ts");
+  const take = (name: string) => {
+    const i = tools.findIndex((t) => t.name === name);
+    return i < 0 ? undefined : tools.splice(i, 1)[0];
+  };
+  const agentWrite = cfg.memoryEnabled === true && cfg.memoryWrite === true;
+  const oldSearch = take("search_memory");
+  const oldRemember = take("remember");
+  const oldForget = take("forget_memory");
+  const recheck = async (context: ChordContext) => {
+    await check(tc, context);
+    if (!(await active())) fail(403, "个人记忆已关闭");
+  };
+
+  tc.labels.set("search_memory", "检索记忆");
+  tc.approvalPolicy.set("search_memory", () => false);
+  markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
+  markReadOnly(tc, "search_memory", "local");
+  tools.push({
+    name: "search_memory",
+    label: "检索记忆",
+    description: "按关键词检索记忆：这位用户的个人记忆（关于他的角色、项目、偏好）" + (oldSearch ? "，以及当前工作空间和 Agent 的有效记忆" : "") + "。可以一次给多个关键词，用空格分隔；query 留空则列出全部。",
+    parameters: searchMemoryParams,
+    executionMode: "sequential",
+    async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+      await recheck(context);
+      const mine = (await store.ownMemories(owner)).map((m) => ({ id: m.id, name: stripContext(MEMORY_CATEGORY_LABEL[normalizeCategory(m.category)]), data: { content: m.content }, scope: "personal" as const }));
+      const personal = searchMemories(mine, params.query).map((m) => ({ id: m.id, scope: m.scope, category: m.name, content: m.data.content }));
+      let shared: unknown[] = [];
+      if (oldSearch) {
+        try {
+          const r = await oldSearch.execute(toolCallId, params, onUpdate, toolContext, invocation, context);
+          const text = (r.content[0] as { text?: string } | undefined)?.text ?? "[]";
+          shared = JSON.parse(text);
+        } catch {
+          shared = [];
+        }
+      }
+      return textResult([...personal, ...(shared as unknown[])]);
+    },
+  } as AgentHarnessTool<ToolContext, typeof searchMemoryParams, Record<string, never>>);
+
+  const rememberParamsP = personalRememberParams(agentWrite && !!oldRemember);
+  tc.labels.set("remember", "保存记忆");
+  tc.approvalPolicy.set("remember", () => false);
+  markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
+  tools.push({
+    name: "remember",
+    label: "保存记忆",
+    description:
+      "用户要你记住关于他自己的长期信息（角色、在做的项目、偏好、常做的事）时保存到他的个人记忆；以后他用任何 Agent 都会知道。相似的旧记忆会被新的覆盖。" +
+      "不要保存密钥、密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字或一次性的请求；不要把推测当成事实。" +
+      (agentWrite && oldRemember ? "只和这个 Agent 的工作有关、不属于用户本人的事实，传 scope = agent（需要 title）。" : ""),
+    parameters: rememberParamsP,
+    executionMode: "sequential",
+    async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+      const p = params as { content: string; category?: string; title?: string; scope?: "personal" | "agent" };
+      if (p.scope === "agent" && oldRemember) return oldRemember.execute(toolCallId, { title: p.title || p.content.slice(0, 40), content: p.content }, onUpdate, toolContext, invocation, context);
+      await recheck(context);
+      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90 }, Date.now());
+      if (!w.ok) return { ...textResult({ saved: false, reason: w.reason, message: store.rejectMessage(w.reason) }), isError: true };
+      emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
+      return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
+    },
+  } as AgentHarnessTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
+
+  tc.labels.set("forget_memory", "删除记忆");
+  tc.approvalPolicy.set("forget_memory", () => false);
+  markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
+  tools.push({
+    name: "forget_memory",
+    label: "删除记忆",
+    description: "用户要你忘掉某条记忆时用：先用 search_memory 找到它的 id。个人记忆（id 以 um_ 开头）会被删除" + (oldForget ? "；工作空间或 Agent 的记忆会被停用" : "") + "。",
+    parameters: forgetMemoryParams,
+    executionMode: "sequential",
+    async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+      if (!params.id.startsWith("um_")) {
+        if (oldForget) return oldForget.execute(toolCallId, params, onUpdate, toolContext, invocation, context);
+        fail(404, "这条记忆不存在");
+      }
+      await recheck(context);
+      if (!(await store.deleteMemory(owner, params.id))) fail(404, "这条记忆不存在");
+      emit(toolContext.ctx, toolContext.runId, "memory_forgotten", { id: params.id, personal: true });
+      return textResult({ forgotten: true, id: params.id });
+    },
+  } as AgentHarnessTool<ToolContext, typeof forgetMemoryParams, Record<string, never>>);
+}
+
 export async function compileTools(
   tc: ToolContext,
 ): Promise<AgentHarnessTool<ToolContext>[]> {
@@ -1255,6 +1382,10 @@ export async function compileTools(
     };
     tools.push(forgetMemory);
   }
+
+  // 个人记忆「关于你」（docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：本人在自己的真实会话里、开关开着、Agent 有记忆能力时，
+  // remember 默认写进个人记忆（不需要「保存记忆」）、forget_memory 能删个人记忆、search_memory 一并检索个人记忆
+  await addPersonalMemoryTools(tc, memoryCfg, tools);
 
   // 自定义工具（kind:"tool"，cfg.toolIds 绑定）——业务逻辑照搬 runtime.ts:718-793
   // 的 `for (const tid of cfg.toolIds)` 循环。三层权限检查沿用与 MCP 工具
@@ -1852,7 +1983,8 @@ export async function compileTools(
           // 同一个会话文件里，会话树读取时按 lane 归属区分（Phase 5 的 branches.ts）。
           const lane = await harness.lane(laneName, { createAt: null }, context);
           childTc.lane = lane;
-          await lane.setActiveTools(sub.tools.map((t) => t.name), context);
+          // 子 Agent 的 MCP 工具也可能是按需加载的（server/engine/deferred-tools.ts）：首轮不激活
+          await lane.setActiveTools(initialActiveTools(sub.tools, childTc), context);
           const wantModel = await resolveModelIdentity(toolContext.ctx, target);
           const laneInfo = await lane.inspectExecution(context);
           if (
@@ -2692,28 +2824,42 @@ export async function compileTools(
     tools.push(readAttachmentTool);
   }
 
-  // 会话里 @ 的资产（server/engine/references.ts）：会话有引用范围时才提供两个只读工具。范围由用户在会话里圈定，
-  // 按会话编译——子 Agent 的工具集也按同一个会话编译，委派时继承同一个范围（同一会话、同一用户的权限）。
-  // 只读、只在用户自己圈定的范围内，免确认；每次调用都用当前运行用户的权限复查。
+  // 会话里 @ 的资产（server/engine/references.ts）与工作空间资产（server/engine/workspace-assets.ts）：
+  //   - Agent 开着「可以读取工作空间资产」（默认开）时：search_assets、read_reference、query_table 一直都有，读的是当前运行用户
+  //     有查看权限的工作空间资产；@ 的内容是「精确指定 + 优先」（随消息内联、检索时排在最前）。search_references 不再单独提供
+  //     （search_assets 覆盖它：同样按名称、描述、正文检索，@ 范围里的排在最前）。
+  //   - 关着时：和以前一样，会话有引用范围时才有 read_reference / search_references，只能读 @ 范围里的内容。
+  // 按会话编译——子 Agent 的工具集也按同一个会话、同一个用户编译，委派时继承发起者的权限与范围。
+  // 只读、免确认、幂等；每次调用都用当前运行用户的权限复查。写数据表（table_insert / table_update）的规则不变：只写 @ 范围里的表。
   const scope = await scopeRows(tc.ctx, tc.sessionId);
-  if (scope.length) {
-    const listed = scopeSummary(scope);
-    for (const name of ["read_reference", "search_references"]) {
+  const workspace = workspaceAssetsOn(memoryCfg as AgentConfig);
+  const access = workspace ? ("workspace" as const) : ("scope" as const);
+  if (scope.length || workspace) {
+    const listed = scope.length ? scopeSummary(scope) : "";
+    const readNames = workspace ? ["read_reference", "search_assets"] : ["read_reference", "search_references"];
+    for (const name of readNames) {
       tc.approvalPolicy.set(name, () => false);
       markIdempotent(tc, name, true);
       markReadOnly(tc, name, "local");
     }
-    tc.labels.set("read_reference", "读取引用的内容");
-    tc.labels.set("search_references", "在引用范围里搜索");
+    tc.labels.set("read_reference", workspace ? "读取资产" : "读取引用的内容");
+    if (workspace) tc.labels.set("search_assets", "搜索资产");
+    else tc.labels.set("search_references", "在引用范围里搜索");
     const readReferenceTool: AgentHarnessTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
       name: "read_reference",
-      label: "读取引用的内容",
-      description:
-        "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
-        "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。" +
-        "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
-        "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。\n本会话的引用范围：\n" +
-        listed,
+      label: workspace ? "读取资产" : "读取引用的内容",
+      description: workspace
+        ? "读取工作空间里当前用户有权查看的一项资产：页面、文件、消息、数据表（结构 + 第一页）、应用（说明与它的数据表）、本体（只有元信息）、对话（文字记录）、目录（清单）。" +
+          "id 来自 search_assets 的结果、「可能相关的资产」提示、引用块或目录清单。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；二进制文件在开启沙箱工具时放进沙箱并返回路径。" +
+          "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+          "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。回答时写明出处（资产名）。" +
+          "模型连接、集成、工具、MCP 的配置和记忆读不到；没有权限的内容读不到，也不要猜。" +
+          (listed ? "\n用户在本会话里 @ 的内容（优先）：\n" + listed : "")
+        : "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
+          "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。" +
+          "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+          "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。\n本会话的引用范围：\n" +
+          listed,
       parameters: readReferenceParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2723,31 +2869,54 @@ export async function compileTools(
             env: () => sandboxEnvOf(toolContext),
             context,
             sheet: params.sheet,
+            access: await accessNow(toolContext, access),
           }),
         );
       },
     };
     tools.push(readReferenceTool);
-    const searchReferencesTool: AgentHarnessTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
-      name: "search_references",
-      label: "在引用范围里搜索",
-      description:
-        "只在本会话的引用范围里搜索（被引用的资产，以及被引用目录下的全部页面、文件、消息），按名称、描述与正文匹配；多个关键词用空格分隔，命中越多越靠前。" +
-        "query 留空列出范围里的内容。找到后用 read_reference 读全文。",
-      parameters: searchReferencesParams,
-      executionMode: "sequential",
-      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        await check(toolContext, context);
-        return textResult(await searchScope(toolContext.ctx, toolContext.sessionId, params.query ?? ""));
-      },
-    };
-    tools.push(searchReferencesTool);
+    if (workspace) {
+      const searchAssetsTool: AgentHarnessTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
+        name: "search_assets",
+        label: "搜索资产",
+        description:
+          "在工作空间里当前用户有权查看的资产中检索：页面、文件、消息、数据表、应用、本体、对话、目录，按名称、描述与正文匹配（多个关键词用空格分开，命中越多越靠前，名称命中优先，用户 @ 的排在最前）。" +
+          "用户提到工作空间里的东西（「上次那份周报」「我们的品牌手册」「那张预算表」「之前聊过的方案」）时，先用它找，再用 read_reference 读取（数据表用 query_table）；不要让用户去 @，也不要说看不到。" +
+          "返回 { results: [{ id, kind, name, folder, updated, description, snippet }], nextCursor }，每页最多 20 条，nextCursor 不为空时原样传回继续翻页。query 留空按更新时间列出；kind 只看一种类型。" +
+          "搜不到就换个说法再搜一次（更短的关键词、同义词），仍然没有就如实告诉用户，请他说出名称。",
+        parameters: searchAssetsParams,
+        executionMode: "sequential",
+        async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+          await check(toolContext, context);
+          if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
+          return textResult(await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] }));
+        },
+      };
+      tools.push(searchAssetsTool);
+    } else {
+      const searchReferencesTool: AgentHarnessTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
+        name: "search_references",
+        label: "在引用范围里搜索",
+        description:
+          "只在本会话的引用范围里搜索（被引用的资产，以及被引用目录下的全部页面、文件、消息），按名称、描述与正文匹配；多个关键词用空格分隔，命中越多越靠前。" +
+          "query 留空列出范围里的内容。找到后用 read_reference 读全文。",
+        parameters: searchReferencesParams,
+        executionMode: "sequential",
+        async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+          await check(toolContext, context);
+          return textResult(await searchScope(toolContext.ctx, toolContext.sessionId, params.query ?? ""));
+        },
+      };
+      tools.push(searchReferencesTool);
+    }
 
     // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：范围里有数据表或目录时提供 query_table（只读、免确认）；
     // Agent 开了「数据表写入」时再提供 table_insert / table_update（每次确认，要对表有编辑权限）。都按当前运行用户的权限复查。
-    if (scope.some((r) => r.kind === "table" || r.kind === "folder")) {
+    // 工作空间模式下 query_table 一直都有，查当前用户有查看权限的数据表；写工具仍只写 @ 范围里的表（规则不变）
+    const scopeHasTables = scope.some((r) => r.kind === "table" || r.kind === "folder");
+    if (workspace || scopeHasTables) {
       const openScoped = async (t: ToolContext, id: string, need: "view" | "edit") => {
-        const a = await scopedAsset(t.ctx, t.sessionId, id);
+        const a = need === "view" && (await accessNow(t, access)) === "workspace" ? await workspaceAsset(t.ctx, id) : await scopedAsset(t.ctx, t.sessionId, id);
         if (a.kind !== "table") fail(400, "这项内容不是数据表；数据表以外的内容用 read_reference 读取");
         if (need === "edit" && !["edit", "manage"].includes(a.permission)) fail(403, "你对这张数据表只有查看权限，不能写入");
         const h = a.locatorId ? await openTableById(a.locatorId) : null;
@@ -2763,7 +2932,9 @@ export async function compileTools(
         name: "query_table",
         label: "查询数据表",
         description:
-          "查询用户在本会话里引用的数据表（以及被引用目录里的数据表）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。" +
+          (workspace
+            ? "查询工作空间里当前用户有权查看的数据表（id 来自 search_assets、提示或引用块）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。"
+            : "查询用户在本会话里引用的数据表（以及被引用目录里的数据表）：按条件筛选、排序、翻页，或做统计（count / sum / avg / min / max，可按列分组，日期按 day / month / year 分桶）。") +
           "返回 { columns, total, rows, nextCursor } 或 { columns, groups }；rows 的每一行是 { _id, 列名: 值, … }。" +
           "卡片里的数字用 $ref 引用这次结果，例如 { \"$ref\": \"<这次的 id>#/rows/0/amount\" }、{ \"$ref\": \"<这次的 id>#/groups/1/sum_amount\" }，整列用 \"rows\": { \"$ref\": \"<id>#/groups\", \"map\": { … } }。" +
           "要合计、平均、分组的数字一律用 aggregate 让数据库算，不要自己把行加起来。",
@@ -2772,20 +2943,13 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           const { a, h } = await openScoped(toolContext, params.id, "view");
-          const columns = activeColumns(h.schema).map((c) => ({ name: c.name, title: c.title, type: c.type, ...(c.options ? { options: c.options.map((o) => o.value) } : {}), ...(c.unique || c.name === h.schema.primaryKey ? { unique: true } : {}) }));
-          // 组合唯一：这几列的值合起来不能重复（table_insert 撞上会报 unique_violation）
-          const base = { id: a.id, name: a.name, columns, ...(h.schema.uniques?.length ? { unique: h.schema.uniques.map((u) => u.columns) } : {}) };
-          if (params.aggregate) {
-            const r = await aggregateRows(h, { where: params.where, ...params.aggregate } as Parameters<typeof aggregateRows>[1]);
-            return textResult({ ...base, groups: r.groups, ...(r.truncated ? { truncated: true } : {}) });
-          }
-          const page = await queryRows(h, { where: params.where, sort: params.sort, limit: params.limit ?? 50, cursor: params.cursor });
-          return textResult({ ...base, total: await countRows(h, params.where), ...page, ...(page.nextCursor ? { note: "还有更多行，用 cursor 继续读" } : {}) });
+          // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
+          return textResult(await queryTableOf(a, h, params));
         },
       };
       tools.push(queryTableTool);
 
-      if ((memoryCfg as AgentConfig).tableWrite === true) {
+      if (scopeHasTables && (memoryCfg as AgentConfig).tableWrite === true) {
         const writeOn = async (t: ToolContext) => {
           const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
           if (cfgNow.tableWrite !== true) fail(403, "当前 Agent 已关闭「数据表写入」");
@@ -2937,6 +3101,8 @@ export async function compileAllTools(
 ): Promise<AgentHarnessTool<ToolContext>[]> {
   const tools = await compileTools(tc);
   const taken = new Set(tools.map((t) => t.name));
+  // 每个 MCP 工具属于哪个服务：工具总数超过安全上限时按服务分组、改为按需加载（server/engine/deferred-tools.ts）
+  const mcpMeta: McpToolMeta[] = [];
 
   // B3：多个 MCP 服务器并行连接，整体有一个截止时间（MCP_CONNECT_DEADLINE_MS，默认 30s），并跟随
   // 运行的中止信号——一个挂住的服务器不能把整次运行的启动拖到运行超时。结果仍按绑定顺序处理，
@@ -3002,6 +3168,7 @@ export async function compileAllTools(
       }
       taken.add(name);
       tc.labels.set(name, label);
+      mcpMeta.push({ serverId: mid, serverName: r.name, serverDescription: r.data.description ?? "", tool: { name, title: mt.name, description: mt.description ?? "" } });
       // approval 按这个 MCP 资源自己的字段实时判定，不在编译期固化成快照——见
       // approvalPolicy 字段注释；与自定义工具 tool_* 用同一个模式，运行时改了这个
       // MCP 资源的 approval，下一次调用就该立即生效。
@@ -3084,8 +3251,10 @@ export async function compileAllTools(
       });
     }
   }
+  // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活
+  const out = deferMcpTools(tc, tools, mcpMeta, check);
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
-  return withReusedResults(withJsonArgs(tools));
+  return withReusedResults(withJsonArgs(out));
 }
 
 /**

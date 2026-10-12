@@ -9,7 +9,8 @@
 //   await kumi.tables.signups.insert({ email, name });     // 结构化数据表（kumi-app.json 的 tables）：记录类数据
 //   const { rows, nextCursor } = await kumi.tables.signups.query({ where: { session: "上午" }, sort: "-signed_at" });
 //   const r = await kumi.agents.chat("writer", "写一份周报", { onDelta: (t) => out.append(t) }); // agents.chat:writer
-//   const list = await kumi.assets.list();                 // assets.read；保存用 kumi.assets.save（assets.write）
+//   const { results } = await kumi.assets.search("周报", { kind: "page" }); // assets.read：使用者有权查看的资产
+//   const doc = await kumi.assets.read(results[0].id);     // 页面转成文本（doc.content）、数据表给结构与第一页；保存用 kumi.assets.save（assets.write）
 //   const res = await kumi.integrations.call("google-sheets", "read_range", { spreadsheetId, range }); // integrations.call:google-sheets
 //   const m = await kumi.ontology.metric("platform_roas", { period: "last_7_days", mine: true }); // 本体（kumi-app.json 的 ontology.use）
 //   caption.textContent = kumi.ontology.sourceLabel(m);   // 出处：与 Agent 卡片上的「来源：」逐字相同，必须显示
@@ -289,9 +290,13 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
     },
     data: { user: data("user"), shared: data("shared") },
     tables,
+    // 工作空间资产（assets.read）：以使用者的权限检索、读取（与 Agent 的 search_assets / read_reference / query_table 同一组函数）
     assets: {
+      search: (query = "", { kind, cursor } = {}) => invoke("assets.search", { query, ...(kind ? { kind } : {}), ...(cursor ? { cursor } : {}) }),
+      read: (id, { offset, sheet } = {}) => invoke("assets.read", { id, ...(offset !== undefined ? { offset } : {}), ...(sheet ? { sheet } : {}) }),
+      query: (id, q = {}) => invoke("assets.query", { id, ...q }),
+      file: (id) => invoke("assets.file", { id }),
       list: () => invoke("assets.list", {}),
-      read: (id) => invoke("assets.read", { id }),
       save: (asset) => invoke("assets.save", asset),
     },
     integrations: {

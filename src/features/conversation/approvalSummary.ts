@@ -306,8 +306,8 @@ function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" |
         ? { title: t("提议修改本体「{name}」和{core}（写进各自的草稿，评审后由人发布）", { name, core }), facts: [], code: [] }
         : { title: t("把这些变更分别写进本体「{name}」和{core}的草稿", { name, core }), facts: [], code: [] };
     return kind === "propose"
-      ? { title: t("提议修改{core}（写进{core}的草稿，由{core}的管理者评审和发布）", { core }), facts: [], code: [] }
-      : { title: t("把这些变更写进{core}的草稿（由{core}的管理者评审和发布）", { core }), facts: [], code: [] };
+      ? { title: t("提议修改{core}（写进草稿，由公共本体的管理者评审和发布）", { core }), facts: [], code: [] }
+      : { title: t("把这些变更写进{core}的草稿（由公共本体的管理者评审和发布）", { core }), facts: [], code: [] };
   }
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };

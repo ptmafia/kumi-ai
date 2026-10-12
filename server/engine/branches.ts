@@ -279,5 +279,11 @@ export async function labelEntry(
  * lane 空闲时 appendMessage 直接提交。会话正在运行（或被别的操作占着）时 409，由调用方稍后再写。
  */
 export async function appendToIdleSession(ctx: Context, sessionId: string, agentId: string, message: Parameters<Awaited<ReturnType<Awaited<ReturnType<typeof createHarness>>["lane"]>>["appendMessage"]>[0]): Promise<string> {
+  // durable 会话：经宿主 write 提交（durable/write.ts），不走旧会话存储
+  const { isDurableSession } = await import("./durable/read.ts");
+  if (await isDurableSession(ctx.workspaceId, sessionId)) {
+    const { appendDurableNote } = await import("./durable/write.ts");
+    return appendDurableNote(ctx.workspaceId, sessionId, message as never);
+  }
   return withSessionLock(ctx, sessionId, () => withMainLane(ctx, sessionId, agentId, (lane) => lane.appendMessage(message, BACKGROUND_CONTEXT)));
 }

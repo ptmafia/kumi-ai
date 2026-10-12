@@ -8,14 +8,15 @@
 //   1. session_meta 有这个会话且 storageVersion = 2 → durable；
 //   2. session_meta 有这个会话但版本不是 2（旧 db 存储）→ 旧格式；
 //   3. 没有 session_meta：durableRuntime()（KUMI_RUNTIME=durable）且 sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）
-//      → 按 durable 处理（还没跑过运行，读出来是空）；否则旧格式。
+//      且 messages 表没有它的行（不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则旧格式。
 //      第 3 条的意义：durable 轨道下新会话还没开始跑时，其它读路径不能去调 openSessionStore——它会为会话建出旧格式正文
 //      （JSONL 头或 storageVersion=1 的 session_meta），之后宿主建 durable 存储就会撞主键。
 import { isNudgeText } from "./run-state.ts";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { repo } from "../../db/data-source.ts";
-import { SessionMeta, Sessions } from "../../db/entities.ts";
+import { Messages, SessionMeta, Sessions } from "../../db/entities.ts";
+import { KumiNoteEntry } from "./write.ts";
 import { DURABLE_STORAGE_VERSION, DurableDbStorage, type DurableStoreAddress } from "./storage.ts";
 import { DEFAULT_VISIBLE_KINDS } from "./events-map.ts";
 import { durableRuntime } from "./run-state.ts";
@@ -29,7 +30,8 @@ export async function isDurableSession(workspaceId: string, sessionId: string): 
   if (meta) return Number(meta.storageVersion) === DURABLE_STORAGE_VERSION;
   if (!durableRuntime()) return false;
   const row = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, storagePath: true } });
-  return !row?.storagePath;
+  if (row?.storagePath) return false;
+  return !(await repo(Messages).exists({ where: { sessionId, workspaceId } }));
 }
 
 /** durable 存储有没有建出来（session_meta storageVersion=2） */
@@ -83,12 +85,18 @@ export function entryMessage(entry: EntryRecord): any | undefined {
   return entry.model?.[0];
 }
 
-const VISIBLE = new Set<string>(DEFAULT_VISIBLE_KINDS);
+/** 条目给人看的那条消息：kumi.note（服务端追加的 custom 消息，write.ts）取 data.message 原样还原，其余同 entryMessage */
+export function displayMessage(entry: EntryRecord): any | undefined {
+  if (entry.kind === KumiNoteEntry.kind) return (entry.data as { message?: unknown } | undefined)?.message ?? entryMessage(entry);
+  return entryMessage(entry);
+}
 
-/** 会话里给人看的条目：pi.user / pi.assistant / pi.tool-result（与事件映射器的 message_saved 同口径）；kumi.hidden、pi.system 等不算 */
+const VISIBLE = new Set<string>([...DEFAULT_VISIBLE_KINDS, KumiNoteEntry.kind]);
+
+/** 会话里给人看的条目：pi.user / pi.assistant / pi.tool-result（与事件映射器的 message_saved 同口径）与 kumi.note；kumi.hidden、pi.system 等不算 */
 export function isVisibleEntry(entry: EntryRecord): boolean {
   if (!VISIBLE.has(entry.kind)) return false;
-  const m = entryMessage(entry);
+  const m = displayMessage(entry);
   if (!m) return false;
   if (m.role === "custom" && m.display === false) return false;
   // 运行保护补的隐藏提醒（onYield 续一轮写成普通用户消息）不显示

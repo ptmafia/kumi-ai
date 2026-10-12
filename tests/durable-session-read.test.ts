@@ -46,6 +46,19 @@ async function until(cond: () => boolean | Promise<boolean>, what: string, ms = 
   }
 }
 
+/** 临时设 / 清 KUMI_RUNTIME（undefined = 不在 durable 轨道），跑完复原 */
+async function withRuntime<T>(value: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const prev = process.env.KUMI_RUNTIME;
+  if (value === undefined) delete process.env.KUMI_RUNTIME;
+  else process.env.KUMI_RUNTIME = value;
+  try {
+    return await fn();
+  } finally {
+    if (prev === undefined) delete process.env.KUMI_RUNTIME;
+    else process.env.KUMI_RUNTIME = prev;
+  }
+}
+
 function kumiTool(name: string, run: (params: any) => Promise<string>): KumiToolLike<object> {
   return {
     name,
@@ -91,7 +104,7 @@ test("durable 会话：详情只读出可见消息（无隐藏提示）、runId 
   const startedAt = now();
   await insertRow("runs", { id: runId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: startedAt });
 
-  assert.equal(await R.isDurableSession(workspaceId, sessionId), false, "没有 durable 存储、也不在 durable 轨道：按旧格式");
+  assert.equal(await withRuntime(undefined, () => R.isDurableSession(workspaceId, sessionId)), false, "没有 durable 存储、也不在 durable 轨道：按旧格式");
   const s = await t.host.open({ workspaceId, sessionId });
   assert.equal(await R.isDurableSession(workspaceId, sessionId), true, "session_meta.storageVersion = 2");
 
@@ -164,4 +177,15 @@ test("durable 轨道下还没跑过的新会话按 durable 读（空），不为
     if (prev === undefined) delete process.env.KUMI_RUNTIME;
     else process.env.KUMI_RUNTIME = prev;
   }
+});
+
+test("durable 轨道下只在 messages 表的老会话按旧格式读，不当成 durable", async () => {
+  const sessionId = id("session");
+  await insertRow("sessions", { id: sessionId, workspaceId, agentId: "agent_kumi", name: "老会话", createdAt: now(), updatedAt: now() });
+  await insertRow("messages", { seq: 1, id: id("m"), workspaceId, sessionId, runId: "", role: "user", content: "老问题", data: JSON.stringify({ role: "user", content: "老问题" }), createdAt: now() });
+  await withRuntime("durable", async () => {
+    assert.equal(await R.isDurableSession(workspaceId, sessionId), false);
+    const detail = await SR.readSessionDetail(ctx, sessionId);
+    assert.deepEqual(detail.messages.map((m) => m.content), ["老问题"]);
+  });
 });

@@ -16,7 +16,7 @@ import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
 import { openSessionStore } from "./sessions";
 import type { ChatMessage, SubRun } from "../../shared/types";
-import { durableEntry, durableRootEntries, entryMessage, isDurableSession, isVisibleEntry } from "./durable/read.ts";
+import { displayMessage, durableEntry, durableRootEntries, isDurableSession, isVisibleEntry } from "./durable/read.ts";
 
 type RunSpan = { id: string; createdAt: number; finishedAt: number | null };
 /** durable 会话的消息另带 durationMs（assistant：模型响应耗时；toolResult：工具执行耗时），与 message_saved 同口径 */
@@ -84,7 +84,7 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
   }
   let lastTs = 0;
   return entries.map((e) => {
-    const m = entryMessage(e);
+    const m = displayMessage(e);
     const ts = typeof m.timestamp === "number" ? m.timestamp : lastTs;
     lastTs = ts;
     const id = String(e.id);
@@ -154,7 +154,7 @@ export async function readEntryImage(
   let block: any;
   if (await isDurableSession(ctx.workspaceId, sessionId)) {
     const entry = await durableEntry({ workspaceId: ctx.workspaceId, sessionId }, entryId);
-    block = entry && isVisibleEntry(entry) ? entryMessage(entry)?.content?.[index] : undefined;
+    block = entry && isVisibleEntry(entry) ? displayMessage(entry)?.content?.[index] : undefined;
   } else {
     const session = await openSessionStore(ctx, sessionId);
     const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);

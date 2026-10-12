@@ -184,6 +184,18 @@ async function appendNote(ctx: Ctx, sessionId: string, note: Phrase, locale: Loc
   if (!s) return;
   const message = { role: "custom" as const, customType: RULE_NOTE_TYPE, content: text, display: true, details, timestamp: Date.now() };
   const owner = s.createdBy && s.createdBy !== ctx.userId ? await authorize(s.createdBy, ctx.workspaceId).catch(() => ctx) : ctx;
+  // durable 会话：经宿主 write 提交（空闲时立即落进记录，运行中排到下一个边界）
+  try {
+    const { isDurableSession } = await import("../engine/durable/read.ts");
+    if (await isDurableSession(ctx.workspaceId, s.id)) {
+      const { appendDurableNote } = await import("../engine/durable/write.ts");
+      await appendDurableNote(ctx.workspaceId, s.id, message);
+      return;
+    }
+  } catch (e) {
+    log.warn("自动规则的说明写进会话失败", { sessionId, err: e });
+    return;
+  }
   try {
     if (!s.activeRun) {
       const { appendToIdleSession } = await import("../engine/branches.ts");

@@ -450,6 +450,13 @@ async function continueSession(ctx: Context, sessionId: string, agentId: string,
 
 /** 追加可见的「评审结论」消息：空闲时直接写主分支；本实例正在运行时交给 lane（harness 在本次运行结束时提交）；否则稍后再写 */
 async function appendResult(ctx: Context, sessionId: string, agentId: string, activeRun: string | null, message: any): Promise<boolean> {
+  // durable 会话：经宿主 write 提交（空闲时立即落进记录，运行中排到下一个边界）
+  const { isDurableSession } = await import("./durable/read.ts");
+  if (await isDurableSession(ctx.workspaceId, sessionId)) {
+    const { appendDurableNote } = await import("./durable/write.ts");
+    await appendDurableNote(ctx.workspaceId, sessionId, message);
+    return true;
+  }
   if (!activeRun) {
     const { appendToIdleSession } = await import("./branches");
     try {

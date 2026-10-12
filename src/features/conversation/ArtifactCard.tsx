@@ -78,24 +78,27 @@ export function FileArtifactCard({
 
 /** 沙箱里运行的应用的预览卡（preview_app）：「打开预览」在右侧分栏里嵌入，「新窗口」直接打开公网地址。 */
 export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开预览") }: { title: string; url: string; active: boolean; onOpen: () => void; openLabel?: string }) {
+  // 窄屏（420 宽、或右侧分栏打开后会话栏变窄）：按钮组整体换到第二行，不被挤出卡片；图标框在窄时隐藏
   return (
-    <div className={cn("flex max-w-md items-center gap-3 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")}>
-      <span aria-hidden className="flex h-10 w-13 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-2">
+    <div className={cn("flex max-w-md flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")} data-preview-card>
+      <span aria-hidden className="hidden h-10 w-13 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-2 sm:flex">
         <AppWindow className="size-4 text-ink-3" />
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[10rem] flex-1">
         <p className="m-0 truncate text-ui font-medium text-ink">{title}</p>
         <p className="m-0 truncate font-mono text-caption text-ink-3">{url.replace(/^https:\/\//, "")}</p>
       </div>
-      <Button variant="ghost" size="sm" asChild>
-        <a href={url} target="_blank" rel="noopener noreferrer">
-          <ExternalLink />
-          {t("新窗口")}
-        </a>
-      </Button>
-      <Button variant="secondary" size="sm" onClick={onOpen}>
-        {openLabel}
-      </Button>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <Button variant="ghost" size="sm" asChild>
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            <ExternalLink />
+            {t("新窗口")}
+          </a>
+        </Button>
+        <Button variant="secondary" size="sm" onClick={onOpen} data-preview-open>
+          {openLabel}
+        </Button>
+      </div>
     </div>
   );
 }

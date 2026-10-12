@@ -147,7 +147,16 @@ try {
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`[${width}] ${e}`));
     await page.goto(`${base}/#/c/${session.id}`);
-    await page.getByRole("button", { name: "打开预览" }).first().click();
+    // 预览卡在窄屏不被挤掉：「打开预览」整个在视口与卡片里（420 宽曾被挤出卡片）
+    const openBtn = page.getByRole("button", { name: "打开预览" }).first();
+    await openBtn.waitFor({ timeout: 30_000 });
+    await openBtn.scrollIntoViewIfNeeded();
+    const bb = await openBtn.boundingBox();
+    const card = await page.locator("[data-preview-card]").first().boundingBox();
+    if (!bb || !card || bb.x < 0 || bb.x + bb.width > width + 0.5 || bb.x + bb.width > card.x + card.width + 0.5 || bb.width < 40)
+      errors.push(`[${width}] 「打开预览」被挤掉：按钮 ${JSON.stringify(bb)}，卡片 ${JSON.stringify(card)}`);
+    await page.locator("[data-preview-card]").first().screenshot({ path: join(out, `kumi-preview-card-${width}.png`) });
+    await openBtn.click();
     const frame = page.frameLocator("iframe[title='周报看板']");
     await frame.locator("#status").filter({ hasText: /已连接 Kumi|无法连接 Kumi/ }).waitFor({ timeout: 30_000 });
     await frame.locator("#chat").filter({ hasText: /预览联调|无法/ }).waitFor({ timeout: 30_000 }).catch(() => {});

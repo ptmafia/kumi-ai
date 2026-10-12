@@ -217,7 +217,7 @@ export async function meterSandboxMinutes(m: { workspaceId: string; userId: stri
 // ---------------- harness 运行：记在谁名下、来源、模型 ----------------
 
 /**
- * 会话类型 → 用量来源：conversation / debug → conversation，app → app，api → api，eval → eval；构建助手 → builder；
+ * 会话类型 → 用量来源：conversation / debug → conversation，app → app，api → api，eval → eval；原搭建 Agent → builder；
  * automation（本体 P1 自动规则请 Agent 分析，计费 B12）→ rule（会话以规则创建者身份运行，记在创建者名下）。
  * 变更前后对比跑的评估会话由 runMeterFor 按评估任务改成 compare。
  */

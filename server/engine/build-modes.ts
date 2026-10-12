@@ -1,6 +1,6 @@
 // 搭建模式（单一主助手设计 §3.3；计划 S2-1；迁移计划 §7「批 2 在新运行时上直接用新能力」）。
 //
-// 本体搭建、应用制作、数据接入不再是三个构建助手，而是主助手 Kumi 的三种「搭建模式」：
+// 本体搭建、应用制作、数据接入不再是三个原搭建 Agent，而是主助手 Kumi 的三种「搭建模式」：
 //   - 会话级标记：沿用 sessions.build 列（JSON，shared/assistant.ts parseSessionBuild），不另开 durable 会话文档 kumi.build——
 //     会话列表的「搭建 · X」标签、页头、定时退出都要按 SQL 读它，放在会话行上最直接；运行中由工具改写，运行开始时读一次进 tc.build。
 //   - 工具：进入模式 = 这次运行的有效配置打开对应开关（withBuildFlags：ontologyCreator / integrationCreator / appCreator），
@@ -34,9 +34,9 @@ export type BuildMode = {
   skill: string;
   /** 给模型看的标题（「## 搭建模式：本体」） */
   title: string;
-  /** 这种搭建的做法（迁自原来三个构建助手的指令，去掉身份句） */
+  /** 这种搭建的做法（迁自原来三个原搭建 Agent的指令，去掉身份句） */
   prompt: string;
-  /** 进入时这次运行的有效配置打开的开关（原来三个构建助手开着的） */
+  /** 进入时这次运行的有效配置打开的开关（原来三个原搭建 Agent开着的） */
   flags: Partial<AgentConfig>;
   /** 页头的总步数（本体 5 步；应用与接入不分步） */
   total?: number;
@@ -79,7 +79,7 @@ const SKILL_PROMPT =
 export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
   mcp: { skill: "mcp-creator", title: "接入 MCP", prompt: MCP_PROMPT, flags: { mcpCreator: true } },
   skill: { skill: "skill-creator", title: "创建技能", prompt: SKILL_PROMPT, flags: { skillCreator: true } },
-  // 本体搭建同时开着集成构建：缺平台数据在同一个对话里接（原本体构建助手的做法）
+  // 本体搭建同时开着集成构建：缺平台数据在同一个对话里接（原原本体搭建 Agent的做法）
   ontology: { skill: "ontology-builder", title: "本体", prompt: ONTOLOGY_PROMPT, flags: { ontologyCreator: true, integrationCreator: true }, total: ONTOLOGY_BUILD_TOTAL },
   integration: { skill: "integration-creator", title: "接入数据", prompt: INTEGRATION_PROMPT, flags: { integrationCreator: true } },
   // 做应用要沙箱：沙箱开关跟平台执行服务走（Kumi 的有效配置），这里不强开；没有执行服务时 start_build 先拦下
@@ -113,7 +113,7 @@ export async function writeSessionBuild(workspaceId: string, sessionId: string, 
   await repo(Sessions).update({ id: sessionId, workspaceId }, { build: b ? JSON.stringify(b) : null } as never);
 }
 
-/** 搭建要编辑者以上（原来构建助手的门槛）；做应用还要工作空间配好执行环境与应用发布 */
+/** 搭建要编辑者以上（原来原搭建 Agent的门槛）；做应用还要工作空间配好执行环境与应用发布 */
 async function requireBuildable(ctx: Context, kind: SessionBuildKind): Promise<void> {
   if (ctx.role === "viewer" || ctx.role === "member") fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
   // 「Kumi 助手 → 权限与执行」里关掉的创建能力进不去

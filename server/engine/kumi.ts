@@ -148,7 +148,7 @@ async function kumiCandidates(me: Context): Promise<Record<AssistantDisabledKind
   };
 }
 
-/** 发起人（或查看者）看得到的已发布普通 Agent：排除 Kumi、构建助手与草稿（委派「全部已发布 Agent」的范围） */
+/** 发起人（或查看者）看得到的已发布普通 Agent：排除 Kumi、原搭建 Agent与草稿（委派「全部已发布 Agent」的范围） */
 async function delegableAgents(me: Context): Promise<Resource<AgentConfig>[]> {
   const row = await repo(Workspaces).findOne({ where: { id: me.workspaceId }, select: { id: true, settings: true } });
   const hidden = new Set(hiddenAgentIdsOf(row?.settings ?? null));

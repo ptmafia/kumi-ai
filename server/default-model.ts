@@ -1,6 +1,6 @@
 // 工作空间默认模型（走查 K-03）：工作空间设置里的 defaultProviderId，所有者在「工作空间设置 → 模型连接」里设。
 // 选取规则与前端共用 shared/default-model.ts：设了且还在就用它，否则最早建的、有密钥的连接，都没有就是演示模型。
-// 应用构建助手、集成构建助手建出来（或还在用演示模型）时都用它。
+// 原应用搭建 Agent、原集成搭建 Agent建出来（或还在用演示模型）时都用它。
 import { repo } from "./db/data-source.ts";
 import { Workspaces } from "./db/entities.ts";
 import { pickDefaultProvider } from "../shared/default-model.ts";

@@ -1,6 +1,6 @@
 /**
  * 新建 Agent 的起草（docs/superpowers/specs/2026-10-09-agent-create-design.md §3）：用户写一句话，工作空间默认模型一次结构化输出
- * 名称、介绍、指令、能力、开场问题、是否开交互卡片、头像建议。不走构建助手会话——不需要多轮，确认卡就是修改面。
+ * 名称、介绍、指令、能力、开场问题、是否开交互卡片、头像建议。不走原搭建 Agent会话——不需要多轮，确认卡就是修改面。
  *
  * - 结构化输出：pi-ai 的工具定义（TypeBox）声明 submit_agent_draft，OpenAI 兼容 / Anthropic 协议强制调用它；服务商不接受强制时
  *   去掉强制再试一次（不算重试）。模型没调工具、在正文里给 JSON 也接受。
@@ -868,7 +868,7 @@ export type DraftDeps = {
 
 async function builderIds(workspaceId: string): Promise<string[]> {
   const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  // 构建助手与主助手 Kumi 不进起草的能力目录（不当子 Agent）
+  // 原搭建 Agent与主助手 Kumi 不进起草的能力目录（不当子 Agent）
   return hiddenAgentIdsOf(row?.settings);
 }
 

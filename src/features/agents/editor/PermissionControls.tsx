@@ -1,6 +1,6 @@
 /**
  * 「权限」与「运行上限」的共用控件：Agent 编辑器「高级」页签（AdvancedTab）与「工作空间设置 → Kumi 助手 → 权限与执行」用同一套控件与文案。
- * 控件只管显示与交互（值、回调、只读），不绑定 Agent 表单：编辑器传 form 的值，Kumi 设置传设置草稿。
+ * 控件只管显示与交互（值、回调、只读），不选定 Agent 表单：编辑器传 form 的值，Kumi 设置传设置草稿。
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { Undo2 } from "lucide-react";

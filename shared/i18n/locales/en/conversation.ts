@@ -415,7 +415,6 @@ const dict: Record<string, string> = {
   "本次临时使用": "Just this once",
   "填写参数": "Fill in arguments",
   "跳到对应位置": "Jump to it",
-  "已绑定的技能": "Attached skills",
   "可以使用的技能与模板": "Available skills and templates",
   "搜索技能或模板": "Search skills or templates",
   "↑↓ 选择 · Enter 使用 · Esc 关闭": "↑↓ to choose · Enter to use · Esc to close",

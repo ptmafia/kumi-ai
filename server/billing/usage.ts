@@ -55,7 +55,7 @@ const SOURCE_LABEL: Record<UsageSource, string> = {
   app: msg("usage::应用"),
   api: msg("usage::API Key"),
   eval: msg("usage::评估"),
-  builder: msg("usage::构建助手"),
+  builder: msg("usage::搭建"),
   draft: msg("usage::Agent 起草"),
   title: msg("usage::会话标题"),
   sandbox: msg("执行服务（分钟）"),

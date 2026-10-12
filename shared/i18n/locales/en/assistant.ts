@@ -35,7 +35,6 @@ const dict: Record<string, string> = {
   // Server errors (server/engine/kumi.ts, server/assets/repo.ts, server/api.ts, server/store.ts)
   "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整": 'Kumi is built into the workspace. Adjust it in "Workspace settings → Kumi assistant"',
   "这个 API Key 没有勾选 Kumi": "This API key doesn't include Kumi",
-  "Kumi 的写操作每次都要确认，不能用全自动": "Kumi always asks before making changes, so it can't run fully automatically",
   "Kumi 不能当子 Agent": "Kumi can't be used as a sub-agent",
   // Workspace settings → Kumi assistant (src/features/settings/assistant, server/engine/kumi.ts; plan S1-5)
   "团队说明最多 4000 字": "Team instructions can be at most 4,000 characters",
@@ -60,10 +59,6 @@ const dict: Record<string, string> = {
     "All on by default. Turn one off and Kumi stops using it; specialized agents aren't affected. People can still only use what they have access to.",
   "记下每个人的偏好，只对本人生效": "Remembers each person's preferences, only for them",
   "记下每个人的偏好，只对本人生效 · 只有所有者可以改": "Remembers each person's preferences, only for them · Only the owner can change this",
-  "写操作": "Changes",
-  "Kumi 的写操作每次都要你确认": "Kumi asks you before every change",
-  "改数据、发消息、改本体这类操作，Kumi 每次都先停下来问你。这一项不能关。":
-    "Before changing data, sending messages or editing an ontology, Kumi always stops and asks you first. This can't be turned off.",
   "还没有团队说明。写下团队是谁、常用口径和回答习惯，Kumi 每次回答前都会先读。":
     "No team instructions yet. Write down who the team is, the definitions you use and how you like answers; Kumi reads them before every answer.",
   "还没有团队说明。所有者或编辑者可以在「{path}」里写。": 'No team instructions yet. Owners and editors can add them in "{path}".',

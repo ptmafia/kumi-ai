@@ -172,7 +172,7 @@ export type AgentConfig = {
   /** 允许接入 MCP 服务：带上内置 mcp-creator 技能与建 MCP 连接的工具（找地址 → 建连接 → 授权 → 选工具 → 确认保存）。默认关。 */
   mcpCreator?: boolean;
   /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套数据包、
-   * 对字段、覆盖率、试算、对账、读周报、构建进度）。本体构建助手默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
+   * 对字段、覆盖率、试算、对账、读周报、构建进度）。原本体搭建 Agent默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
   ontologyCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
    * 默认关；老数据按 `=== true` 判定。 */

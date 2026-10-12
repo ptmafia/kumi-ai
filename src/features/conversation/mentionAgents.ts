@@ -1,7 +1,7 @@
 /**
  * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2）：选择器「Agent」组的数据，纯函数（有单测）。
  * - 能点名哪些（与服务端 server/engine/mention.ts 同一套规则，选择器先过滤一遍）：能用它开始会话的（已发布，或草稿但我能编辑），
- *   不是构建助手，不是会话的主 Agent；
+ *   不是原搭建 Agent，不是会话的主 Agent；
  * - 没输入查询词时：最近 @ 过的（本机）+ 团队常用（bootstrap.popularAgentIds），不够 5 个时按名字补齐；
  *   有查询词时：客户端匹配（拼音 / 假名 / 打分，shared/match.ts），最多 5 个。
  */

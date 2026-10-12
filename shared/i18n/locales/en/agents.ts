@@ -216,7 +216,6 @@ const dict: Record<string, string> = {
   "1 个动作": "1 action",
   "{n} 个动作": "{n} actions",
   "草稿，运行时不提供": "Draft — not available when the agent runs",
-  "还没有系统集成。可以在「连接与能力 → 系统集成」里让集成构建助手帮你新建。": "No integrations yet. You can have the integration builder create one in \"Connections → Integrations\".",
   "最多选 {n} 个系统集成": "Select up to {n} integrations",
   "已删除的系统集成": "Deleted integration",
   "配置里还有 1 个已删除的系统集成，保存时会自动移除。": "The configuration still references 1 deleted integration. It will be removed automatically when you save.",

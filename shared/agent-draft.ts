@@ -78,7 +78,7 @@ type ResourceLike = { id: string; kind: string; name: string; updatedAt?: number
  * - 技能：内置技能不列（它们由开关提供）；
  * - 本体：只列已发布过的（没发布的运行时没有工具）；只读，不算「会写」；
  * - 工具：停用的不列；MCP：连接出错的不列；系统集成：只列已发布的（草稿运行时没有工具）；
- * - 其他 Agent：只列已发布、不是构建助手、不是自己的；
+ * - 其他 Agent：只列已发布、不是原搭建 Agent、不是自己的；
  * - 内置能力：三个开关（交互卡片、保存到资产库、记忆）。
  */
 export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?: string[]; selfId?: string } = {}): CapabilityOption[] {

@@ -4,7 +4,7 @@
 //   1. 每个工作空间补建 Kumi 系统 Agent（server/engine/kumi.ts ensureKumiAgent）。
 //   2. 删除示例 Agent「落地页诊断助手」（按三语名称 + 引用示例技能识别）：**先**把它的会话改归 Kumi，**再**删行——
 //      onPurge("agent")（server/assets/hooks.ts）会删掉这个 Agent 名下的全部会话（计划 §0.2-5）。示例技能与示例工具保留。
-//   3. 删除三个构建助手（工作空间设置 appBuilder / integrationBuilder / ontologyBuilder 记着的 Agent；计划 S2-6，设计 §3.7）：
+//   3. 删除三个原搭建 Agent（工作空间设置 appBuilder / integrationBuilder / ontologyBuilder 记着的 Agent；计划 S2-6，设计 §3.7）：
 //      **先**把它们的会话改归 Kumi 并写 sessions.build = { kind, active: false }（会话列表显示「搭建 · …」），指向它们的
 //      自动规则「请 X 分析」改指 Kumi、应用的 Agent 插槽绑定清掉（批 3 S3-3 再补生成应用专属 Agent）、评估记录与抽样策略删除
 //      （eval_* 不在 purge 钩子里），**再**删行与设置键。runs.agentId 保持历史值。
@@ -24,7 +24,7 @@ const sysCtx = async (workspaceId: string): Promise<Context> => ({ workspaceId, 
 
 /**
  * 把 fromAgentId 名下的会话改归 toAgentId：sessions.agentId、会话资产摘要里的 agentId、对话摘要（session_digests）一起改；
- * runs.agentId 保持历史值（那一次是谁回答的）。build 给了时写进 sessions.build（构建助手的会话显示「搭建 · …」）。返回改了几个会话。
+ * runs.agentId 保持历史值（那一次是谁回答的）。build 给了时写进 sessions.build（原搭建 Agent的会话显示「搭建 · …」）。返回改了几个会话。
  */
 export async function reassignAgentSessions(workspaceId: string, fromAgentId: string, toAgentId: string, o: { build?: SessionBuild } = {}): Promise<number> {
   const rows = await repo(Sessions).find({ where: { workspaceId, agentId: fromAgentId }, select: { id: true } });
@@ -63,7 +63,7 @@ async function exampleAgentIds(ctx: Context): Promise<string[]> {
   return out;
 }
 
-/** 已删除的三个构建助手在工作空间设置里的键 → 它们的会话改归 Kumi 后标成哪种搭建 */
+/** 已删除的三个原搭建 Agent在工作空间设置里的键 → 它们的会话改归 Kumi 后标成哪种搭建 */
 export const RETIRED_BUILDER_KEYS: Record<string, SessionBuildKind> = { appBuilder: "app", integrationBuilder: "integration", ontologyBuilder: "ontology" };
 
 const jsonOf = <T>(raw: string | null | undefined, fallback: T): T => {
@@ -76,7 +76,7 @@ const jsonOf = <T>(raw: string | null | undefined, fallback: T): T => {
 };
 
 /**
- * 删除构建助手（S2-6）：会话改归 Kumi（标「搭建 · …」）→ 规则改指 Kumi → 应用插槽清掉 → 评估删除 → 删行 → 删设置键。
+ * 删除原搭建 Agent（S2-6）：会话改归 Kumi（标「搭建 · …」）→ 规则改指 Kumi → 应用插槽清掉 → 评估删除 → 删行 → 删设置键。
  * 设置键里记着、行已经不在的也清键。幂等：没有这些键时什么也不做。返回删掉的助手数。
  */
 export async function retireBuilderAgents(workspaceId: string, kumiId: string): Promise<number> {
@@ -102,7 +102,7 @@ export async function retireBuilderAgents(workspaceId: string, kumiId: string): 
       const next = then.map((t) => (typeof t?.agent === "string" && ids.includes(t.agent as string) ? { ...t, agent: kumiId } : t));
       await repo(OntoRules).update({ id: r.id, workspaceId }, { then: JSON.stringify(next) });
     }
-    // 应用的 Agent 插槽：绑着构建助手的清掉（Kumi 不能当应用的回答者；批 3 S3-3 补生成应用专属 Agent）
+    // 应用的 Agent 插槽：绑着原搭建 Agent的清掉（Kumi 不能当应用的回答者；批 3 S3-3 补生成应用专属 Agent）
     for (const row of await repo(AppInstalls).find({ where: { workspaceId }, select: { id: true, agentBindings: true, toolAgents: true } })) {
       const b = jsonOf<Record<string, string>>(row.agentBindings, {});
       const t = jsonOf<string[]>(row.toolAgents, []);
@@ -124,7 +124,7 @@ export async function retireBuilderAgents(workspaceId: string, kumiId: string): 
         await purgeAsset(ctx, id);
         removed++;
       } catch (e) {
-        log.warn("删除构建助手失败，下次启动再试", { workspaceId, agentId: id, err: e });
+        log.warn("删除原搭建 Agent失败，下次启动再试", { workspaceId, agentId: id, err: e });
         return removed;
       }
     }
@@ -136,7 +136,7 @@ export async function retireBuilderAgents(workspaceId: string, kumiId: string): 
   return removed;
 }
 
-/** 一个工作空间：补建 Kumi，示例 Agent 的会话改归 Kumi 后删掉示例 Agent，删除构建助手。返回 Kumi id 与删掉的示例 Agent / 构建助手数 */
+/** 一个工作空间：补建 Kumi，示例 Agent 的会话改归 Kumi 后删掉示例 Agent，删除原搭建 Agent。返回 Kumi id 与删掉的示例 Agent / 原搭建 Agent数 */
 export async function migrateWorkspaceToKumi(workspaceId: string): Promise<{ kumiId: string; removed: number; builders: number }> {
   const kumiId = await ensureKumiAgent({ workspaceId }, await ownerLocale(workspaceId));
   const ctx = await sysCtx(workspaceId);
@@ -174,6 +174,6 @@ export async function ensureKumiAgents(): Promise<{ workspaces: number; removed:
     }
   }
   if (removed) log.info("已删除示例 Agent（会话已改归 Kumi）", { count: removed });
-  if (builders) log.info("已删除构建助手（会话已改归 Kumi，标为搭建）", { count: builders });
+  if (builders) log.info("已删除原搭建 Agent（会话已改归 Kumi，标为搭建）", { count: builders });
   return { workspaces, removed, builders };
 }

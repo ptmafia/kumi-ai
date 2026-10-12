@@ -1,6 +1,6 @@
 // @ 选择器「交给 Agent 回答」组的「团队常用」（单一主助手计划 S1-3；规模化审查第 5 节）。
 // 会话都属于 Kumi 以后，专用 Agent 主要靠 @ 回答：按**顶层运行实际回答的 Agent**（runs.agentId）算，只数真实会话
-// （sessions.kind = conversation；调试、评估、应用发起、外部调用的不算）；构建助手与 Kumi 不列。
+// （sessions.kind = conversation；调试、评估、应用发起、外部调用的不算）；原搭建 Agent与 Kumi 不列。
 // 最近 30 天用过它的人数最多的在前（人数相同比运行次数，再相同取最近用过的），只列已发布的，≤5。
 // 只返回调用者看得到的 Agent（candidates）；用的是聚合数（谁都看不到别人的会话内容）。
 import { In, IsNull, MoreThan } from "typeorm";
@@ -13,7 +13,7 @@ export const PICK_LIMIT = 5;
 
 export type AgentPicks = { popularAgentIds: string[] };
 
-/** candidates：调用者看得到的 Agent（id → 是否已发布）；exclude：构建助手与 Kumi */
+/** candidates：调用者看得到的 Agent（id → 是否已发布）；exclude：原搭建 Agent与 Kumi */
 export async function agentPicks(workspaceId: string, _userId: string, candidates: Map<string, { ready: boolean }>, exclude: Set<string>): Promise<AgentPicks> {
   const none: AgentPicks = { popularAgentIds: [] };
   if (!candidates.size) return none;

@@ -1,23 +1,25 @@
-// 单一主助手批 2 S2-5：搭建并入 Kumi 后，界面源码里不再出现「构建助手」「用 AI 搭建」「绑定 Agent」（注释也一样）。
-// 先覆盖入口所在的目录；会话页、会话列表、src/app/builderAgents.tsx 由各自的任务清理后再加进来。
+// 单一主助手批 2：搭建并入 Kumi 后，源码（界面、服务端给用户 / 模型看的文案、字典、内置技能）里不再出现
+// 「构建助手」「用 AI 搭建」「绑定 Agent」（注释也一样）。只排除数据库迁移（历史）。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const DIRS = ["src/features/ontology", "src/features/connections", "src/features/apps", "src/features/home", "src/features/agents", "src/features/settings", "src/features/assets", "src/features/evals", "src/lib"];
-const FILES = ["src/app/routes.ts", "src/app/AskKumiCreateRedirect.tsx", "src/app/NewConversationButton.tsx"];
+const DIRS = ["src", "server", "shared"];
+const FILES: string[] = [];
+const SKIP = /server\/db\/migrations\//;
 const BANNED = /构建助手|用 AI 搭建|绑定 Agent/;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
-    return statSync(p).isDirectory() ? walk(p) : /\.(ts|tsx)$/.test(n) ? [p] : [];
+    if (SKIP.test(p)) return [];
+    return statSync(p).isDirectory() ? walk(p) : /\.(ts|tsx|md)$/.test(n) ? [p] : [];
   });
 }
 
-test("入口相关的界面源码里没有「构建助手」「用 AI 搭建」「绑定 Agent」", () => {
+test("源码里没有「构建助手」「用 AI 搭建」「绑定 Agent」", () => {
   const files = [...DIRS.flatMap((d) => walk(join(ROOT, d))), ...FILES.map((f) => join(ROOT, f))];
   const hits = files.flatMap((f) =>
     readFileSync(f, "utf8")

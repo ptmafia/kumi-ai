@@ -108,7 +108,7 @@ export async function stepSourcesFor(
 }
 
 /**
- * 本会话里这些工具的成功结果（解析后的 JSON），按时间先后。本体构建助手核对选项、确认卡依据里的数字用（真实模型走查 9：数字要出自 preview_metric）。
+ * 本会话里这些工具的成功结果（解析后的 JSON），按时间先后。原本体搭建 Agent核对选项、确认卡依据里的数字用（真实模型走查 9：数字要出自 preview_metric）。
  * 确认卡预览时没有运行的 context，用后台 context 读。
  */
 export async function sessionToolResults(tc: ToolContext, tools: string[], context?: ChordContext): Promise<{ toolCallId: string; tool: string; value: unknown }[]> {

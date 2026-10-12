@@ -247,7 +247,7 @@ const dict: Record<string, string> = {
   "usage::会话": "会話",
   "usage::应用": "アプリ",
   "usage::评估": "評価",
-  "usage::构建助手": "構築アシスタント",
+  "usage::搭建": "作成",
   "usage::Agent 起草": "エージェントの下書き",
   "usage::会话标题": "会話のタイトル",
   "usage::自动规则": "自動ルール",

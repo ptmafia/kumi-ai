@@ -22,3 +22,12 @@ export function overdraftLimitMilli(monthlyCredits: number | null): number {
   if (monthlyCredits == null || monthlyCredits <= 0) return 0;
   return Math.max(Math.ceil(monthlyCredits * CREDIT_MILLI * OVERDRAFT_RATIO), OVERDRAFT_MIN_MILLI);
 }
+
+/**
+ * 合计 tokens（走查 12 N14：全站一个口径）= 没命中缓存的输入 + 缓存命中 + 缓存写入 + 输出，等于 pi-ai 每条回复的 usage.totalTokens。
+ * Anthropic 的 input_tokens 不含缓存，长会话里绝大部分输入是缓存命中：只加 input + output 会把 28.7k 写成几十。
+ * 用于 runs（会话页页头）、「用量」表的行；缺的列按 0（pg / mysql 的数值可能是字符串）。
+ */
+export function totalTokens(u: { inputTokens?: number | string | null; cacheReadTokens?: number | string | null; cacheWriteTokens?: number | string | null; outputTokens?: number | string | null }): number {
+  return (Number(u.inputTokens) || 0) + (Number(u.cacheReadTokens) || 0) + (Number(u.cacheWriteTokens) || 0) + (Number(u.outputTokens) || 0);
+}

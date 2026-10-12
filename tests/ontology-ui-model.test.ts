@@ -106,6 +106,9 @@ test("草稿差异：从没发布过全部是新增；改属性把类型标成�
 test("变更摘要：按新增 / 修改 / 删除一句话写清数量", () => {
   const def = coreDef();
   assert.equal(changeSummary(diffDefs(null, def).filter((c) => c.kind === "type" || c.kind === "metric")), "新增 3 个对象类型、2 个指标");
+  // 走查 12：和指标一起改的计算方式（度量）并进指标，不另计「4 个度量」；只改计算方式时写「计算方式」
+  assert.equal(changeSummary(diffDefs(null, def).filter((c) => c.kind === "measure" || c.kind === "metric")), "新增 2 个指标");
+  assert.equal(changeSummary(diffDefs(null, def).filter((c) => c.kind === "measure")), "新增 2 处计算方式");
   const next = mut(coreDef(), (d) => {
     d.types[0].properties.push(prop("objective", "text"));
     d.links.pop();
@@ -122,7 +125,14 @@ test("差异分组：按页签分组，条目用标题（属性写「类型 · �
   const firstGroups = groupChanges(diffDefs(null, def), def, null);
   const label = (sec: string) => firstGroups.find((g) => g.section === sec)!.items.map((i) => i.label);
   assert.deepEqual(label("links"), ["每日花费 属于 → 广告活动", "营销活动 包含 → 广告活动"], "关系写两端");
-  assert.ok(label("metrics").includes("度量：花费"), "度量和指标分得开");
+  // 走查 12：指标写一句口径；度量叫「计算方式」，排在用它的指标下面（缩进）
+  const metrics = firstGroups.find((g) => g.section === "metrics")!.items;
+  assert.deepEqual(metrics.map((i) => [i.label, !!i.under]), [
+    ["ROAS（平台口径） = 转化价值 ÷ 花费", false],
+    ["计算方式：花费", true],
+    ["计算方式：转化价值", true],
+    ["花费 = 每日花费的 spend 合计", false],
+  ]);
   assert.deepEqual(label("constraints"), ["结束日期不能早于开始日期", "日本市场的金额单位是 JPY，不要换算"], "验证规则写给人看的那句话");
   assert.ok(label("other").includes("本体的说明"));
   const all = firstGroups.map((g) => g.section);

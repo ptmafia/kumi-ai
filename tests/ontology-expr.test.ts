@@ -421,7 +421,8 @@ test("分群函数：类型检查（只在分群作用域里能用，参数要�
   // 指标名要存在、期间要是预设、比较符与阈值要是字面量
   assert.match(say("metric('nope') > 1"), /没有指标「nope」/);
   assert.match(say("metric(status) > 1"), /metric 的第 1 个参数要写成带引号的名字/);
-  assert.match(say("metric('roas', 'last_3_days') > 1"), /期间「last_3_days」不认识/);
+  assert.match(say("metric('roas', 'last_three_days') > 1"), /期间「last_three_days」不认识/);
+  assert.equal(say("metric('roas', 'last_3_days') > 1"), "", "last_N_days 认得（走查 12 N5）");
   assert.match(say("daysInRow('roas', '==', 1) > 1"), /daysInRow 的比较要写 <、<=、> 或 >=/);
   assert.match(say("daysInRow('roas', '<', budget) > 1"), /daysInRow 的第 3 个参数要写数字/);
   // 聚合里不能用

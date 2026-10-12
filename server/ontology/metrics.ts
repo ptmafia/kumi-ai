@@ -183,8 +183,8 @@ const local = (n: string) => n.slice(n.indexOf(".") + 1);
 
 /**
  * 维度名 → 怎么取值。找不到返回 null。
- * self：跨对象比率的分母一侧——维度写的是度量所在类型本身（「member_points.member」）或它的属性（「member_points.member.level」）时，
- * 按自己算（分子一侧这两个是沿关系取的，两边按同一个维度名对齐）。
+ * 维度写的是度量所在类型本身（「member_points.member」「member」）或它的属性（「member_points.member.level」「member.level」）时按自己算：
+ * 跨对象比率的分母一侧靠它和分子一侧（沿关系取）按同一个维度名对齐；度量本来就在这个类型上时也一样（走查 12 N6）。self: false 关掉。
  */
 export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: string, o: { self?: boolean } = {}): Dim | null {
   const t = rt.types.get(typeName);
@@ -192,7 +192,8 @@ export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: str
   if (dim === "date") return { kind: "date", name: dim };
   const own = t.properties.find((p) => p.name === dim && !p.retired);
   if (own) return { kind: "prop", name: dim, prop: own };
-  if (o.self) {
+  // 按自身分组（「会员人数」按「member_points.member.level」）：度量就在会员上，维度写的是类型自己或它的属性（走查 12 N6）
+  if (o.self !== false) {
     const isSelf = (h: string) => h === typeName || local(typeName) === h;
     if (isSelf(dim)) return { kind: "self", name: dim, target: t };
     const cut = dim.lastIndexOf(".");
@@ -229,6 +230,39 @@ export function resolveDimension(rt: OntologyRuntime, typeName: string, dim: str
         }
       frontier = next;
     }
+  }
+  return null;
+}
+
+/** 两个维度名指的是不是同一个东西（「member.level」「level」「member_points.member.level」在会员上是同一个属性） */
+function dimKey(d: Dim): string {
+  if (d.kind === "date") return "date";
+  if (d.kind === "prop") return `p:${d.prop.name}`;
+  if (d.kind === "self") return `s:${d.target.name}`;
+  return `h:${d.hops.map((h) => `${h.link.name}/${h.dir}`).join(">")}:${d.prop?.name ?? ""}`;
+}
+
+/**
+ * 分组 / 筛选写的维度名 → 指标声明里的那个维度名（走查 12 N6：短名「member.level」、自己的属性「level」被拒）。
+ * 按解析出来指的是同一个东西认，和读写工具认名字一样不挑写法；对上不止一个时返回 null（调用方按「不能按…分组」报，并列出能写的）。
+ */
+export function declaredDimension(rt: OntologyRuntime, typeName: string, declared: string[], dim: string): string | null {
+  if (declared.includes(dim)) return dim;
+  const want = resolveDimension(rt, typeName, dim);
+  if (!want) return null;
+  const key = dimKey(want);
+  const hits = declared.filter((d) => {
+    const r = resolveDimension(rt, typeName, d);
+    return !!r && dimKey(r) === key;
+  });
+  if (hits.length === 1) return hits[0];
+  // 声明了「campaign」也就能按「campaign.属性」分：找一个声明过的前缀，按它拼出全名
+  if (!hits.length && want.kind === "path" && want.prop) {
+    const heads = declared.filter((d) => {
+      const r = resolveDimension(rt, typeName, d);
+      return !!r && r.kind === "path" && !r.prop && r.target.name === want.target.name && dimKey({ ...r, prop: null }) === dimKey({ ...want, prop: null });
+    });
+    if (heads.length === 1) return `${heads[0]}.${want.prop.name}`;
   }
   return null;
 }
@@ -512,7 +546,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       where[k] = v;
       continue;
     }
-    const d = resolveDimension(rt, t.name, k, { self: a.crossSide });
+    const d = resolveDimension(rt, t.name, k);
     if (!d || d.kind === "date")
       throw new ApiError(400, msg("「{metric}」不能按「{dim}」筛选（可以按：{dims}，或「{type}」自己的属性）"), {
         params: { metric: m.def.title, dim: k.slice(0, 60), dims: (m.def.dimensions ?? []).filter((x) => x !== "date").join(", ") || "-", type: t.title || t.name },
@@ -565,7 +599,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal);
 
   // 维度取值
-  const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g, { self: a.crossSide })!);
+  const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g)!);
   const pathDims = [...new Map([...dims, ...dimFilters.map((f) => f.dim)].filter((d): d is Extract<Dim, { kind: "path" }> => d.kind === "path").map((d) => [d.name, d])).values()];
   const pathVals = new Map<string, Map<string, DimValue[]>>();
   let dimTruncated = false;
@@ -689,6 +723,8 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
     .map(([, g]) => ({ group: g.group, ...valueOf(g.acc), ...(g.currency !== undefined ? { currency: g.currency } : {}) }));
   const warnings: Note[] = [...fetched.warnings];
+  const idle = idleDenominator(m, measures, props, fetched.rows, included);
+  if (idle) warnings.push(idle);
   // 按关系那头拆、有对不上的记录：写明那一组是「未关联到会员」，不是会员的属性为空（走查 11 一般 5）
   for (const [target, ids] of lost) {
     const name = target.title || target.name;
@@ -713,6 +749,34 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     } else if (currencyValued && fixedCurrency) out.currency = fixedCurrency;
   }
   return out;
+}
+
+/**
+ * 分母按人去重（count_distinct 会员号）、分子是某一列的合计（订单金额）：分母里有人这段时间这一列为空或 0（只有兑换、没下单），
+ * 也被算进了分母——「有订单的会员人数」其实是「有任何记录的人数」（真实模型走查 12 N7：普通会员 687.17，应为 824.60）。
+ * 返回提醒（写明多少个、怎么加 filter）；没有这种情况返回 null。
+ */
+function idleDenominator(m: RuntimeMetric, measures: RuntimeMeasure[], props: Map<string, PropertyDef>, rows: Record<string, unknown>[], included: (x: RuntimeMeasure, row: Record<string, unknown>) => boolean): Note | null {
+  if (m.def.type !== "ratio" || measures.length !== 2) return null;
+  const [nx, dx] = measures;
+  if (dx.agg !== "count_distinct" || !dx.property || nx.agg !== "sum" || !nx.property) return null;
+  const all = new Set<string>();
+  const active = new Set<string>();
+  for (const row of rows) {
+    const key = row[dx.property];
+    if (key === null || key === undefined || key === "") continue;
+    const k = typeof key === "object" ? JSON.stringify(key) : String(key);
+    if (included(dx, row)) all.add(k);
+    const v = Number(row[nx.property]);
+    if (included(nx, row) && Number.isFinite(v) && v !== 0) active.add(k);
+  }
+  const n = [...all].filter((k) => !active.has(k)).length;
+  if (!n) return null;
+  const title = (p: string) => props.get(p)?.title || p;
+  return {
+    message: msg("分母「{den}」按「{key}」去重的 {total} 个里，有 {n} 个这段时间「{num}」为空或 0（只有别的记录），也算进了分母。要只算有「{num}」的，给分母的度量写上 filter（例如 {filter}）再算"),
+    params: { den: dx.title || dx.name, key: title(dx.property), total: all.size, n, num: title(nx.property), filter: `${nx.property} > 0` },
+  };
 }
 
 /** 按组合键对齐两个结果（derived、上一期用） */
@@ -825,11 +889,13 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     if (e instanceof ExprError) throw new ApiError(400, e.message, { params: e.params, code: "bad_period" });
     throw e;
   }
-  const groupBy = [...new Set(input.groupBy ?? [])];
+  const base = baseMeasures(rt, m)[0]!;
+  // 分组名按统一规则认（全名、短名、自己的属性都行），换成指标声明里的写法（走查 12 N6）
+  const declaredDims = [...(def.dimensions ?? []), "date"];
+  const groupBy = [...new Set((input.groupBy ?? []).map((g) => declaredDimension(rt, base.onType, declaredDims, g) ?? g))];
   if (input.grain && !groupBy.includes("date")) groupBy.push("date");
   const grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
   if (grain && def.grains?.length && !def.grains.includes(grain)) throw new ApiError(400, msg("「{metric}」不能按「{grain}」分桶（可以按：{grains}）"), { params: { metric: def.title, grain, grains: def.grains.join(", ") }, code: "bad_grain" });
-  const base = baseMeasures(rt, m)[0]!;
   const cross = crossRatio(rt, m);
   // 跨对象比率：分组、筛选都要两边对得齐（分母一侧可以按类型本身）
   const aligned = (g: string) => !cross || !!resolveDimension(rt, cross[1].onType, g, { self: true });

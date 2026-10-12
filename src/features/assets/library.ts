@@ -5,7 +5,15 @@ import type { AssetKind, AssetPermission, AssetVisibility } from "../../../share
 import { locale, t } from "@/lib/i18n";
 import { compareNames } from "../../../shared/match.ts";
 import { formatBytes } from "../../../shared/attachments";
+import { assetDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
+
+/** 列表里公共本体的默认名按界面语言显示（走查 12 N13）；别的资产原样 */
+export const withLocalNames = <T extends { kind: string; name: string }>(items: T[]): T[] =>
+  items.map((a) => {
+    const name = assetDisplayName(a, locale());
+    return name === a.name ? a : { ...a, name };
+  });
 
 /** GET /assets 的列表项（server/assets/api.ts item()） */
 export type LibraryItem = {

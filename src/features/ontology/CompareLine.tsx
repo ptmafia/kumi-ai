@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
+import { localeTag, t } from "@/lib/i18n";
 import type { CompareView } from "../../../shared/ontology/compare.ts";
 import { loadCompare } from "./api";
 
@@ -43,9 +43,15 @@ export function useCompare(ref: string | null, deps: unknown[] = [], pollMs?: nu
   return [v, () => setN((x) => x + 1)];
 }
 
-/** 一行结果；有逐题结论时可以展开 */
-export function CompareLine({ view, className }: { view: CompareView | null; className?: string }) {
-  const [open, setOpen] = useState(false);
+/** 改前改后的一个数：百分比指标算出来是小数，显示成「45.4%」 */
+export function compareNumber(n: number, percent?: boolean): string {
+  return percent ? `${(n * 100).toLocaleString(localeTag(), { maximumFractionDigits: 1 })}%` : n.toLocaleString(localeTag(), { maximumFractionDigits: 2 });
+}
+
+/** 一行结果；有逐题结论时可以展开（defaultOpen：有退步时发布对话框直接展开，看得到「45.4% → 40.1%」，走查 12 N8） */
+export function CompareLine({ view, className, defaultOpen }: { view: CompareView | null; className?: string; defaultOpen?: boolean }) {
+  const [toggled, setOpen] = useState<boolean | null>(null);
+  const open = toggled ?? !!defaultOpen;
   if (!view?.needed || !view.line) return null;
   const tone = view.bad ? "text-err-fg" : "text-ink-2";
   if (!view.cases.length)
@@ -71,6 +77,11 @@ export function CompareLine({ view, className }: { view: CompareView | null; cla
               <span data-user-content className="min-w-0 break-words text-ink">
                 {c.input}
               </span>
+              {c.numbers && (
+                <span data-ontology-compare-numbers className="shrink-0 tabular-nums text-ink-2">
+                  {t("改前 {before} → 改后 {after}", { before: compareNumber(c.numbers.before, c.numbers.percent), after: compareNumber(c.numbers.after, c.numbers.percent) })}
+                </span>
+              )}
               <span className="min-w-0 basis-full break-words text-ink-3">{c.reason}</span>
             </li>
           ))}

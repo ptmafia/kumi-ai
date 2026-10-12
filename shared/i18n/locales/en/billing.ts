@@ -243,7 +243,6 @@ const dict: Record<string, string> = {
   "{n} 分钟": "{n} min",
   "本周期积分": "Credits this period",
   "工作空间本周期的积分": "Workspace credits this period",
-  "已用 {used}（不限额）": "{used} used (no limit)",
   "约 {n} 积分": "About {n} credits",
   "你是{role}：可以查看模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。": "Your role is {role}: you can view model connections, usage, and data & storage. Only the workspace owner can manage other settings.",
   "usage::会话": "Conversations",
@@ -253,7 +252,6 @@ const dict: Record<string, string> = {
   "usage::Agent 起草": "Agent drafting",
   "usage::会话标题": "Conversation titles",
   "usage::自动规则": "Automated rules",
-  "自带 API Key（不扣积分）": "Your own API key (no credits used)",
   "usage::不属于某个 Agent": "Not tied to an agent",
   "usage::已移出的成员": "Removed member",
   "usage::{name}（已移出）": "{name} (removed)",
@@ -466,7 +464,6 @@ const dict: Record<string, string> = {
   "编辑者 {used} / {limit}": "Editors {used} / {limit}",
   "（含所有者；成员和查看者不占席位）": "(including owners; members and viewers don't use seats)",
   "付款方式与开票信息": "Payment method & billing details",
-  "不需要付款": "No payment needed",
   "还没有：选择套餐付款时添加": "None yet. You'll add one when you pay for a plan",
   "还没有填写": "Not provided yet",
   "发票": "Tax invoice",
@@ -650,7 +647,6 @@ const dict: Record<string, string> = {
   "积分用于 Kumi 模型（Kumi 提供的 AI 模型）和执行服务（Agent 在云端跑代码、处理文件的时间，每分钟 1 积分）；用你们公司自己的 OpenAI、Anthropic 等账号（自带 API Key）的对话不扣积分。": "Credits pay for Kumi models (the AI models Kumi provides) and the execution service (time agents spend running code or processing files in the cloud, 1 credit a minute). Conversations that use your company's own OpenAI, Anthropic or similar account (your own API key) don't use credits.",
   "选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分；买的积分不受影响，12 个月内有效。": "Choosing a plan ends the trial now and billing starts today. Leftover trial credits expire and this month's credits come from the new plan; purchased credits aren't affected and last 12 months.",
   "{plan}含 {inc} 位编辑者，加上你之前买的 {extra} 个额外席位（每个 {price}/月，要减少请联系 Kumi）共 {seats} 席。超出的 {over} 位编辑者不会被移除、也不另收费，但人数降到 {seats} 位以内之前不能再新增编辑者。": "{plan} includes {inc} editors, plus the {extra} extra seats you bought ({price} a month each; contact Kumi to reduce them), for {seats} seats. The {over} editors over that aren't removed and aren't charged, but you can't add editors until you're within {seats}.",
-  "「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字）；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；「自带 API Key」是用你们公司自己的模型账号，不扣 Kumi 的积分。积分按实际用量显示（不取整）。": "Usage column: for model rows it's how much text the model read and wrote (tokens; 1k is roughly 750 words); Execution service is the minutes the agent spent running code or processing files in the cloud, 1 credit a minute; Your own API key means your company's own model account, which doesn't use Kumi credits. Credits are shown as actually used (not rounded).",
   "今天约扣 {today} = {plan} {amount} − 现在套餐本期还没用的 {unused}（用当前的付款方式）。": "Today about {today} is charged = {plan} {amount} − {unused} not yet used on your current plan (to your current payment method).",
   "今天约扣 {today}：新旧套餐的差价按本期剩余天数算（用当前的付款方式）。": "Today about {today} is charged: the price difference for the days left in this period (to your current payment method).",
   "积分不变，照旧每月发放。": "Credits don't change and are still granted monthly.",
@@ -658,5 +654,12 @@ const dict: Record<string, string> = {
   "之后{every} {amount}。": "After that: {amount} {every}.",
   "请「{agent}」分析：当前套餐不含自动规则请 Agent 分析，升级套餐后可用": "Analysis by \"{agent}\": your plan doesn't include agent analysis from automated rules. Upgrade to use it",
   "没有请 Agent 分析，不花模型费用；当前套餐不含自动规则请 Agent 分析": "No agent analysis, so no model costs. Your plan doesn't include agent analysis from automated rules",
+  // 走查 12 R12-B：用量页（不限额度、自带 Key 按维度拆开、tokens 与次数）
+  "本周期已用 {used} 积分 · 不限额度": "{used} credits used this period · Unlimited",
+  "不扣积分": "No credits used",
+  "{n} 次": "{n} calls",
+  "「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字，含重复读取的上下文，和会话里显示的一致）和调用次数；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；积分写「不扣积分」的是用你们公司自己的模型账号（自带 API Key），不扣 Kumi 的积分。积分按实际用量显示（不取整）。":
+    "Usage column: for model rows it's how much text the model read and wrote (tokens; 1k is roughly 750 words, including context read again from cache, same as in conversations) and the number of calls; Execution service is the minutes the agent spent running code or processing files in the cloud, 1 credit a minute; rows marked No credits used ran on your company's own model account (your own API key), which doesn't use Kumi credits. Credits are shown as actually used (not rounded).",
+  "当前套餐、积分与编辑者席位": "Your current plan, credits, and editor seats",
 };
 export default dict;

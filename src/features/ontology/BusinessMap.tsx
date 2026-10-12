@@ -606,7 +606,7 @@ export function BusinessMap({
         )}
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <MapLegend statuses={statuses} cross={vis.nodes.some((n) => n.kind === "metric")} />
+        <MapLegend statuses={statuses} cross={vis.nodes.some((n) => n.kind === "metric")} shared={vis.nodes.some((n) => n.kind === "type" && n.dashed)} />
         <div className="flex shrink-0 items-center gap-2">
           <span className={cn("text-micro text-ink-3", size.width < 640 && "hidden")}>{t("拖动画布平移，捏合或按住 ⌘ / Ctrl 滚动缩放")}</span>
           <div className="flex gap-1">
@@ -779,14 +779,20 @@ function MiniMap({ layout, view, box, right, onJump }: { layout: MapLayout; view
   );
 }
 
-/** 图例（画布下面）：卡片、关系线（从「一」指向「多」）、跨类型指标的虚线、状态点 */
-function MapLegend({ statuses, cross }: { statuses: boolean; cross: boolean }) {
+/** 图例（画布下面）：卡片、引用的公共类型（虚线框）、关系线（从「一」指向「多」）、跨类型指标的虚线、状态点 */
+function MapLegend({ statuses, cross, shared = false }: { statuses: boolean; cross: boolean; /** 图上有引用的公共类型（虚线框；走查 12：图例没说明虚线框） */ shared?: boolean }) {
   return (
     <ul aria-label={t("图例")} data-ontology-map-legend className="m-0 flex min-w-0 flex-1 list-none flex-wrap items-center gap-x-4 gap-y-1.5 p-0 text-caption text-ink-3">
       <li className="flex items-center gap-1.5">
         <span aria-hidden className="inline-block h-3 w-4 rounded-xs border border-border-strong bg-surface" />
         {t("对象类型")}
       </li>
+      {shared && (
+        <li className="flex items-center gap-1.5" data-ontology-map-legend-shared>
+          <span aria-hidden className="inline-block h-3 w-4 rounded-xs border border-dashed border-border-strong bg-surface-2" />
+          {t("虚线框：引用的公共类型")}
+        </li>
+      )}
       <li className="flex items-center gap-1.5">
         <svg aria-hidden width="26" height="10">
           <line x1="0" y1="5" x2="20" y2="5" strokeWidth="1.5" style={{ stroke: "var(--ink-3)" }} />

@@ -213,8 +213,10 @@ export type ConsentScope = {
 export type ConsentText = { key: string; params?: Record<string, string | number> }[];
 
 export function consentText(s: ConsentScope, columns: PiiColumn[], ontologyTitle: string): ConsentText {
-  const masked = columns.filter((c) => c.level !== "looks").map((c) => `「${c.column}」→「${c.propertyTitle}」`);
-  const looks = columns.filter((c) => c.level === "looks").map((c) => `「${c.column}」→「${c.propertyTitle}」`);
+  // 列名和属性名一样时不画箭头（走查 12：「姓名」→「姓名」）
+  const pair = (c: PiiColumn) => (c.column === c.propertyTitle ? `「${c.column}」` : `「${c.column}」→「${c.propertyTitle}」`);
+  const masked = columns.filter((c) => c.level !== "looks").map(pair);
+  const looks = columns.filter((c) => c.level === "looks").map(pair);
   const out: ConsentText = [];
   if (s.kind === "upload_import") out.push({ key: msg("把文件「{file}」的 {rows} 行导入「{type}」"), params: { file: s.file ?? "", rows: s.rows ?? 0, type: s.typeTitle } });
   else out.push({ key: msg("允许「{type}」保存个人信息"), params: { type: s.typeTitle } });

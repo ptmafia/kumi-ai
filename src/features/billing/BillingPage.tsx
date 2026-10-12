@@ -71,6 +71,7 @@ export type BillingHandlers = {
 
 /**
  * 「套餐与账单」的五块（设计 7.2，自上而下、不加页签）：当前套餐 · 积分 · 编辑者席位 · 付款方式与开票信息 · 账单。
+ * 不计费的工作空间（内部套餐）只有前三块：不付款、不开票，没有「付款方式与开票信息」；账单没有时也不显示（有过的照常列出）。
  * 纯展示（组件测试直接渲染）；取数、对话框与跳转在 BillingPage。
  */
 export function BillingSections({ overview, now = Date.now(), h, detailsEditor }: { overview: BillingOverview; now?: number; h: BillingHandlers; detailsEditor?: ReactNode }) {
@@ -225,86 +226,91 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
         </p>
       </Block>
 
-      <Block id="payment" title={t("付款方式与开票信息")}>
-        <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-2 text-ui sm:grid-cols-[8rem_1fr_auto] sm:items-center">
-          <dt className="text-ink-3">{t(BILLING_TERMS.paymentMethod)}</dt>
-          <dd className="m-0 min-w-0 text-ink" data-billing-payment-method>
-            {internal ? t("不需要付款") : card4 ? cardLabel(card4) : bank ? t(BILLING_TERMS.bankTransfer) : t("还没有：选择套餐付款时添加")}
-          </dd>
-          <div>
-            {card4 && (
-              <Button variant="secondary" size="sm" disabled={h.busy === "portal"} onClick={h.openPortal}>
-                {h.busy === "portal" ? <Spinner aria-hidden /> : <ExternalLink />}
-                {t("管理")}
-              </Button>
-            )}
-          </div>
-          <dt className="text-ink-3">{t(BILLING_TERMS.billingDetails)}</dt>
-          <dd className="m-0 min-w-0 break-words text-ink" data-billing-details>
-            {details?.name ? [details.name, details.taxId].filter(Boolean).join(" · ") : <span className="text-ink-3">{t("还没有填写")}</span>}
-          </dd>
-          <div>
-            {!detailsEditor && (
-              <Button variant="secondary" size="sm" onClick={h.editDetails}>
-                {t("编辑")}
-              </Button>
-            )}
-          </div>
-        </dl>
-        {detailsEditor}
-      </Block>
+      {/* 不计费（内部套餐，走查 12 建议）：不付款、不开票，「付款方式与开票信息」整块不显示；账单没有时也不显示（有过的照常列出） */}
+      {!internal && (
+        <Block id="payment" title={t("付款方式与开票信息")}>
+          <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-2 text-ui sm:grid-cols-[8rem_1fr_auto] sm:items-center">
+            <dt className="text-ink-3">{t(BILLING_TERMS.paymentMethod)}</dt>
+            <dd className="m-0 min-w-0 text-ink" data-billing-payment-method>
+              {card4 ? cardLabel(card4) : bank ? t(BILLING_TERMS.bankTransfer) : t("还没有：选择套餐付款时添加")}
+            </dd>
+            <div>
+              {card4 && (
+                <Button variant="secondary" size="sm" disabled={h.busy === "portal"} onClick={h.openPortal}>
+                  {h.busy === "portal" ? <Spinner aria-hidden /> : <ExternalLink />}
+                  {t("管理")}
+                </Button>
+              )}
+            </div>
+            <dt className="text-ink-3">{t(BILLING_TERMS.billingDetails)}</dt>
+            <dd className="m-0 min-w-0 break-words text-ink" data-billing-details>
+              {details?.name ? [details.name, details.taxId].filter(Boolean).join(" · ") : <span className="text-ink-3">{t("还没有填写")}</span>}
+            </dd>
+            <div>
+              {!detailsEditor && (
+                <Button variant="secondary" size="sm" onClick={h.editDetails}>
+                  {t("编辑")}
+                </Button>
+              )}
+            </div>
+          </dl>
+          {detailsEditor}
+        </Block>
+      )}
 
-      <Block id="invoices" title={t(BILLING_TERMS.invoices)}>
-        {overview.invoices.length === 0 ? (
-          <p className="m-0 text-ui text-ink-3">{t("还没有账单")}</p>
-        ) : (
-          <div className="-mx-4 overflow-x-auto px-4">
-            <table className="w-full min-w-[34rem] border-collapse text-ui">
-              <thead>
-                <tr className="text-left text-caption text-ink-3">
-                  <th className="py-1.5 pr-3 font-normal">{t("日期")}</th>
-                  <th className="py-1.5 pr-3 font-normal">{t("内容")}</th>
-                  <th className="py-1.5 pr-3 text-right font-normal">{t("金额")}</th>
-                  <th className="py-1.5 pr-3 font-normal">{t("状态")}</th>
-                  <th className="py-1.5 pr-3 font-normal">{t("发票")}</th>
-                  <th className="py-1.5 font-normal">
-                    <span className="sr-only">{t("操作")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.invoices.map((inv) => (
-                  <tr key={inv.id} className="border-t border-divider" data-invoice={inv.number}>
-                    <td className="py-2 pr-3 whitespace-nowrap text-ink-2 tabular-nums">{formatBillingDate(inv.createdAt)}</td>
-                    <td className="py-2 pr-3 text-ink">
-                      <span className="block">{invoiceTitle(inv)}</span>
-                      <span className="block text-caption text-ink-3">{inv.number}</span>
-                    </td>
-                    <td className="py-2 pr-3 text-right whitespace-nowrap text-ink tabular-nums">{formatMoney(inv.total, inv.currency, l)}</td>
-                    <td className="py-2 pr-3 whitespace-nowrap">
-                      <StatusPill tone={inv.status === "paid" ? "ok" : inv.status === "open" ? "warn" : "neutral"}>{invoiceStatusText(inv.status)}</StatusPill>
-                    </td>
-                    <td className="py-2 pr-3 text-caption text-ink-2">{taxInvoiceText(inv)}</td>
-                    <td className="py-2 text-right">
-                      {inv.hostedUrl ? (
-                        <Button variant="ghost" size="sm" asChild>
-                          <a href={inv.hostedUrl} target="_blank" rel="noreferrer">
-                            {t("查看")}
-                          </a>
-                        </Button>
-                      ) : inv.channel === "offline" ? (
-                        <Button variant="ghost" size="sm" disabled={h.busy === inv.id} onClick={() => h.viewInvoice(inv)}>
-                          {t("查看")}
-                        </Button>
-                      ) : null}
-                    </td>
+      {(!internal || overview.invoices.length > 0) && (
+        <Block id="invoices" title={t(BILLING_TERMS.invoices)}>
+          {overview.invoices.length === 0 ? (
+            <p className="m-0 text-ui text-ink-3">{t("还没有账单")}</p>
+          ) : (
+            <div className="-mx-4 overflow-x-auto px-4">
+              <table className="w-full min-w-[34rem] border-collapse text-ui">
+                <thead>
+                  <tr className="text-left text-caption text-ink-3">
+                    <th className="py-1.5 pr-3 font-normal">{t("日期")}</th>
+                    <th className="py-1.5 pr-3 font-normal">{t("内容")}</th>
+                    <th className="py-1.5 pr-3 text-right font-normal">{t("金额")}</th>
+                    <th className="py-1.5 pr-3 font-normal">{t("状态")}</th>
+                    <th className="py-1.5 pr-3 font-normal">{t("发票")}</th>
+                    <th className="py-1.5 font-normal">
+                      <span className="sr-only">{t("操作")}</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Block>
+                </thead>
+                <tbody>
+                  {overview.invoices.map((inv) => (
+                    <tr key={inv.id} className="border-t border-divider" data-invoice={inv.number}>
+                      <td className="py-2 pr-3 whitespace-nowrap text-ink-2 tabular-nums">{formatBillingDate(inv.createdAt)}</td>
+                      <td className="py-2 pr-3 text-ink">
+                        <span className="block">{invoiceTitle(inv)}</span>
+                        <span className="block text-caption text-ink-3">{inv.number}</span>
+                      </td>
+                      <td className="py-2 pr-3 text-right whitespace-nowrap text-ink tabular-nums">{formatMoney(inv.total, inv.currency, l)}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        <StatusPill tone={inv.status === "paid" ? "ok" : inv.status === "open" ? "warn" : "neutral"}>{invoiceStatusText(inv.status)}</StatusPill>
+                      </td>
+                      <td className="py-2 pr-3 text-caption text-ink-2">{taxInvoiceText(inv)}</td>
+                      <td className="py-2 text-right">
+                        {inv.hostedUrl ? (
+                          <Button variant="ghost" size="sm" asChild>
+                            <a href={inv.hostedUrl} target="_blank" rel="noreferrer">
+                              {t("查看")}
+                            </a>
+                          </Button>
+                        ) : inv.channel === "offline" ? (
+                          <Button variant="ghost" size="sm" disabled={h.busy === inv.id} onClick={() => h.viewInvoice(inv)}>
+                            {t("查看")}
+                          </Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Block>
+      )}
     </div>
   );
 }
@@ -402,7 +408,13 @@ export function BillingPage() {
     }
   };
 
-  const header = <SettingsHeader title={paneLabel("billing")} description={t("当前套餐、积分、编辑者席位、付款方式与账单")} />;
+  // 不计费（内部套餐）没有付款方式与账单那两块：说明行也不提
+  const header = (
+    <SettingsHeader
+      title={paneLabel("billing")}
+      description={overview?.subscription.plan === "internal" ? t("当前套餐、积分与编辑者席位") : t("当前套餐、积分、编辑者席位、付款方式与账单")}
+    />
+  );
   if (invoice)
     return (
       <>

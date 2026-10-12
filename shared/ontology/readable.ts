@@ -20,6 +20,7 @@ import { keepNumberWithUnit, LOCALE_TAG, msg, translate, type Locale, type Param
 import { tryParseExpr, type Expr } from "./expr.ts";
 import { PLATFORM_LABELS } from "./labels.ts";
 import { sourcePlatform } from "./standard-actions.ts";
+import { lastNDays } from "./time.ts";
 import { isMetricReuse, metricKey, OWNER_FROM, SEGMENT_DEFAULT_WINDOW, type ConstraintDef, type GuidanceDef, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OwnerRuleDef, type Platform, type PropertyDef, type SegmentDef } from "./types.ts";
 
 // ── 语言 ──
@@ -831,8 +832,14 @@ const PERIOD_INLINE: Record<string, string> = {
   this_month: msg("period-inline::本月"),
   last_month: msg("period-inline::上月"),
 };
-/** 期间的叫法（预设名之外的原样：已经写好的期间文字） */
-const periodArg = (p: string): PhraseArg => (PERIOD_INLINE[p] ? P(PERIOD_INLINE[p]) : p);
+/** 最近 N 天（last_N_days，走查 12 N5） */
+const PERIOD_LAST_N = msg("period-inline::最近 {n} 天");
+/** 期间的叫法（预设名、last_N_days 之外的原样：已经写好的期间文字） */
+const periodArg = (p: string): PhraseArg => {
+  if (PERIOD_INLINE[p]) return P(PERIOD_INLINE[p]);
+  const n = lastNDays(p);
+  return n !== null ? P(PERIOD_LAST_N, { n }) : p;
+};
 
 const METRIC_CMP: Record<string, string> = {
   ">": msg("segment::{period}{metric}高于 {value}"),
@@ -1054,7 +1061,10 @@ export function readKnobs(original: string, knobs: Pick<SegmentKnob, "pos" | "le
 
 // ── 负责人（P1 N2）：规则与「负责人怎么定」写成句子 ──
 
-const OWNER_RULE: Record<"prefix" | "regex" | "both" | "where", [string, string]> = {
+const OWNER_RULE: Record<"prefix" | "regex" | "both" | "where" | "is" | "suffix" | "contains", [string, string]> = {
+  is: [msg("owner::{prop}是{values}的{type} → 负责人 {user}"), msg("owner::{prop}是{values}的 {n} 个{type} → 负责人 {user}")],
+  suffix: [msg("owner::{prop}以「{suffix}」结尾的{type} → 负责人 {user}"), msg("owner::{prop}以「{suffix}」结尾的 {n} 个{type} → 负责人 {user}")],
+  contains: [msg("owner::{prop}包含「{text}」的{type} → 负责人 {user}"), msg("owner::{prop}包含「{text}」的 {n} 个{type} → 负责人 {user}")],
   prefix: [msg("owner::{prop}以「{prefix}」开头的{type} → 负责人 {user}"), msg("owner::{prop}以「{prefix}」开头的 {n} 个{type} → 负责人 {user}")],
   regex: [msg("owner::{prop}符合「{regex}」的{type} → 负责人 {user}"), msg("owner::{prop}符合「{regex}」的 {n} 个{type} → 负责人 {user}")],
   both: [msg("owner::{prop}以「{prefix}」开头、并且符合「{regex}」的{type} → 负责人 {user}"), msg("owner::{prop}以「{prefix}」开头、并且符合「{regex}」的 {n} 个{type} → 负责人 {user}")],
@@ -1067,12 +1077,53 @@ const OWNER_RULE: Record<"prefix" | "regex" | "both" | "where", [string, string]
  */
 export function ownerRuleSentence(rule: Pick<OwnerRuleDef, "match">, o: { type: string; prop: string; user: PhraseArg; count?: number }): Phrase {
   const m = rule.match;
-  const kind = m.prefix && m.regex ? "both" : m.prefix ? "prefix" : m.regex ? "regex" : "where";
   const params: Record<string, PhraseArg> = { type: o.type, prop: o.prop, user: o.user };
+  if (o.count !== undefined) params.n = fmtNum(o.count);
+  const n = o.count === undefined ? 0 : 1;
+  // 简单的正则写成业务话（走查 12 G6：负责人卡上露「^王丽$」）
+  const words = !m.prefix && m.regex ? regexWords(m.regex) : null;
+  if (words?.kind === "is") return P(OWNER_RULE.is[n], { ...params, values: words.values.map((v): PhraseArg => P(msg("owner::「{v}」"), { v })).reduce((a, b) => P(msg("owner::{a}或{b}"), { a, b })) });
+  if (words?.kind === "prefix") return P(OWNER_RULE.prefix[n], { ...params, prefix: words.text });
+  if (words?.kind === "suffix") return P(OWNER_RULE.suffix[n], { ...params, suffix: words.text });
+  if (words?.kind === "contains") return P(OWNER_RULE.contains[n], { ...params, text: words.text });
+  const kind = m.prefix && m.regex ? "both" : m.prefix ? "prefix" : m.regex ? "regex" : "where";
   if (m.prefix) params.prefix = m.prefix;
   if (m.regex) params.regex = m.regex;
-  if (o.count !== undefined) params.n = fmtNum(o.count);
-  return P(OWNER_RULE[kind][o.count === undefined ? 0 : 1], params);
+  return P(OWNER_RULE[kind][n], params);
+}
+
+/** 正则里一段纯文字（转义的符号还原；有别的特殊符号就不是纯文字） */
+function regexLiteral(src: string): string | null {
+  let out = "";
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") {
+      const nx = src[i + 1];
+      if (nx === undefined || /[A-Za-z0-9]/.test(nx)) return null;
+      out += nx;
+      i++;
+    } else if ("^$.|?*+()[]{}".includes(c)) return null;
+    else out += c;
+  }
+  return out || null;
+}
+
+/**
+ * 简单的正则读成业务话：^A$ → 是 A；^(A|B)$ → 是 A 或 B；^A → 以 A 开头；A$ → 以 A 结尾；A → 包含 A。别的写法返回 null（照原样写「符合」）
+ */
+export function regexWords(re: string): { kind: "is"; values: string[] } | { kind: "prefix" | "suffix" | "contains"; text: string } | null {
+  const start = re.startsWith("^");
+  const end = re.endsWith("$") && !re.endsWith("\\$");
+  const body = re.slice(start ? 1 : 0, end ? -1 : undefined);
+  if (start && end) {
+    const alt = /^\((?:\?:)?(.*)\)$/.exec(body);
+    const parts = alt ? alt[1].split("|") : [body];
+    const values = parts.map(regexLiteral);
+    return values.every((v): v is string => !!v) ? { kind: "is", values } : null;
+  }
+  const lit = regexLiteral(body);
+  if (!lit) return null;
+  return start ? { kind: "prefix", text: lit } : end ? { kind: "suffix", text: lit } : { kind: "contains", text: lit };
 }
 
 /** owner.from 指向的关系与对端类型（只走一跳）；认不出返回 null */

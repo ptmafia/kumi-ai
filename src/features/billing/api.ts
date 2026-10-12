@@ -97,8 +97,11 @@ export const billingApi = {
 
 export type UsageRange = "period" | "last_period" | "30d";
 export type UsageBy = "source" | "member" | "agent" | "model";
-/** 用量表的一行（shared/billing/types.ts UsageRow）：credits 是毫积分；inputTokens 含缓存写入、不含缓存命中 */
-export type UsageRowView = { key: string; label: string; credits: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; minutes: number; byok: boolean };
+/**
+ * 用量表的一行（shared/billing/types.ts UsageRow）：credits 是毫积分；inputTokens 不含缓存命中与缓存写入（同 runs），
+ * 合计 tokens 用 totalTokens()；calls 是模型请求次数；byok = 这一行全是自带 API Key 的调用（不扣积分）
+ */
+export type UsageRowView = { key: string; label: string; credits: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; minutes: number; calls: number; byok: boolean };
 /** GET /api/usage（server/billing/usage.ts UsageResponse）：积分都是毫积分 */
 export type UsageResponse = {
   range: { from: number; to: number };

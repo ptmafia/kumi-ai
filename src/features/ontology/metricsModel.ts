@@ -84,7 +84,7 @@ export function metricMeasures(def: OntologyDef, core: OntologyDef | null, m: Me
           [m.denominator, t("分母")],
         ]
       : m.type === "simple"
-        ? [[m.measure, t("度量")]]
+        ? [[m.measure, t("计算方式")]]
         : [];
   const out: MeasureRow[] = [];
   for (const [name, role] of roles) {

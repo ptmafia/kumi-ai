@@ -100,7 +100,7 @@
 | 属性 | 属性 | Properties | プロパティ |
 | 关系 / 手动关联 | 关系（页签与图）/ 手动关联（人在 Kumi 里关联的那种关系，不写「人工关系」）；把两个对象连起来的动作仍叫「关联 / 解除」 | Relationships（单数 relationship；不用 Link types / link 指关系；动作 Link / Unlink 不变）/ Manual relationship | リレーションシップ / 手動のリレーションシップ（動作は「リンク / 解除」「関連付け」） |
 | 验证规则 / AI 指令 | 验证规则（录入或导入数据时检查是否合规，可以设成拦下或只提醒；不会把数据排除出统计；不写「约束」）/ AI 指令（定义里的 guidance：写给绑定了这个本体的 Agent 的提醒，问到相关的词时才用上；对象、字段的 description 仍叫「说明」，两者不混用）。页签写「规则与指令」，里面分「验证规则」「AI 指令」两节。类型的「唯一约束」写「唯一键」。依据：Salesforce Validation Rules、Power BI「AI instructions」、Databricks Genie「instructions」 | Validation rules / AI instructions；页签 Rules & instructions | 入力規則 / AI 指示；タブ ルールと指示 |
-| 指标 / 度量 | 指标 / 度量 | Metrics / Measures | 指標 / メジャー |
+| 指标 / 度量（计算方式） | 指标 / 度量。**面向用户的卡片、对话框、助手回复里不把「度量」当成一类东西单列**（走查 12：页签只有「指标」，营销人员分不清两者）：指标用一句口径说明（「人均订单金额 = 订单金额合计 ÷ 会员人数」）；要列出度量时归在所属指标下面、缩进，标「计算方式」（「计算方式：获得积分（对得上会员）」），没有所属指标时写「用于「积分兑换率」」；变更摘要里和指标一起改的度量并进指标不另计，只改度量时写「N 处计算方式」；前后对比的分子 / 分母写度量的显示名，不写标识。「度量」只留在写定义的地方（构建助手的技能与工具说明、definitions.md、技术细节） | Metrics / Measures（用户界面写 Calculation） | 指標 / メジャー（用户界面写「計算方法」） |
 | 平台口径 / 自有口径 | 平台口径 / 自有口径（「来源：」与回答里都写明；不写「我方口径」） | Platform-reported / First-party | 媒体報告値 / 自社計測値 |
 | 动作 | 动作（本体动作；执行前一律确认） | Actions | アクション |
 | 实时 / 已同步 / 团队维护 / 导入到 Kumi | 实时 / 已同步 / 团队维护（不写「人工维护」）/ 导入到 Kumi（数据状态，不写「数据存在 Kumi」；组合写「实时查询 + 导入」） | Live / Synced / Maintained in Kumi / Imported to Kumi | リアルタイム（照会は「リアルタイム照会」）/ 同期済み / Kumi で管理 / Kumi にインポート |

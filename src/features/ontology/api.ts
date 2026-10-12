@@ -6,7 +6,8 @@ import { api, del, patch, post, put, workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { saveDraft as saveInputDraft } from "@/features/conversation/drafts";
 import { assistantLanding, refreshAgentList } from "@/features/connections/integrations/assistantEntry";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { coreDisplayName } from "../../../shared/ontology/core-titles.ts";
 import type { ApiError } from "@/lib/apiClient";
 import type { OntologyDef, OntologySettings } from "../../../shared/ontology/types.ts";
 import type { ChangeOp } from "../../../shared/ontology/types.ts";
@@ -16,19 +17,29 @@ import type { ConstraintViolations, LiveResult, MetricResult, ObjectRow, ObjectV
 
 const enc = encodeURIComponent;
 
-export const loadOverview = () => api<OntologyOverview>("/ontology");
-export const loadOntology = (ref: string) => api<OntologyDetail>(`/ontology/${enc(ref)}`);
+/**
+ * 公共本体的名字是默认名时按界面语言显示（走查 12 N13：en / ja 界面的页头、总览卡片仍是中文「公共本体」）。
+ * 在取数这一层换好，页头、抽屉、确认框、给助手的预填都用换好的名字。
+ */
+const localCore = <T extends { name: string; data: { layer?: string } }>(d: T): T => (d.data?.layer === "core" ? { ...d, name: coreDisplayName(d.name, locale()) } : d);
+export const loadOverview = () =>
+  api<OntologyOverview>("/ontology").then((o) => ({
+    ...o,
+    core: o.core ? { ...o.core, name: coreDisplayName(o.core.name, locale()) } : o.core,
+    coreTrashed: o.coreTrashed ? { ...o.coreTrashed, name: coreDisplayName(o.coreTrashed.name, locale()) } : o.coreTrashed,
+  }));
+export const loadOntology = (ref: string) => api<OntologyDetail>(`/ontology/${enc(ref)}`).then(localCore);
 export const loadVersions = (ref: string) => api<VersionEntry[]>(`/ontology/${enc(ref)}/versions`);
 export const loadPublishCheck = (ref: string) => api<PublishCheck>(`/ontology/${enc(ref)}/publish-check`);
 
 export const createScenario = (b: { name: string; slug: string; description?: string; uses?: string[] }) => post<OntologyDetail>("/ontology/scenarios", b);
-export const patchOntology = (ref: string, b: { name?: string; description?: string; ownerId?: string; settings?: Partial<OntologySettings> }) => patch<OntologyDetail>(`/ontology/${enc(ref)}`, b);
+export const patchOntology = (ref: string, b: { name?: string; description?: string; ownerId?: string; settings?: Partial<OntologySettings> }) => patch<OntologyDetail>(`/ontology/${enc(ref)}`, b).then(localCore);
 export const deleteOntology = (ref: string) => del(`/ontology/${enc(ref)}`);
 
 export const importDefinition = (ref: string, definition: OntologyDef, expectedDraftHash: string) =>
-  post<OntologyDetail & { changes: ChangeOp[] }>(`/ontology/${enc(ref)}/import`, { definition, expectedDraftHash });
-export const publishOntology = (ref: string, expectedDraftHash: string) => post<OntologyDetail & { v: number }>(`/ontology/${enc(ref)}/publish`, { expectedDraftHash });
-export const rollbackOntology = (ref: string, v: number) => post<OntologyDetail & { v: number }>(`/ontology/${enc(ref)}/rollback`, { v });
+  post<OntologyDetail & { changes: ChangeOp[] }>(`/ontology/${enc(ref)}/import`, { definition, expectedDraftHash }).then(localCore);
+export const publishOntology = (ref: string, expectedDraftHash: string) => post<OntologyDetail & { v: number }>(`/ontology/${enc(ref)}/publish`, { expectedDraftHash }).then(localCore);
+export const rollbackOntology = (ref: string, v: number) => post<OntologyDetail & { v: number }>(`/ontology/${enc(ref)}/rollback`, { v }).then(localCore);
 export const exportOntology = (ref: string, v?: number) => api<{ name: string; v: number | null; definition: OntologyDef }>(`/ontology/${enc(ref)}/export${v ? `?v=${v}` : ""}`);
 
 /** 导出定义：下载成 JSON 文件（文件名：名称-v3.json / 名称-草稿.json） */

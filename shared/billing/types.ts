@@ -128,6 +128,8 @@ export type BalanceView = {
   available: number;
   overdraftLimit: number;
   usedThisPeriod: number;
+  /** 不限额度（「内部」套餐，权益 monthlyCredits === null）：界面不写「还剩」「用完」 */
+  unlimited?: boolean;
   paused: null | { at: number; reason: "velocity" | "dispute" | "overdue" };
 };
 export type SubscriptionView = {
@@ -152,5 +154,9 @@ export type SubscriptionView = {
   price: PriceSnapshot | null;
   entitlements: Entitlements;
 };
-export type UsageRow = { key: string; label: string; credits: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; minutes: number; byok: boolean };
+/**
+ * 「用量」表的一行（server/billing/usage.ts）。tokens 口径同 runs / usage_events：inputTokens 不含缓存命中与缓存写入，
+ * 合计 tokens 用 totalTokens()（shared/billing/credits.ts）；calls = 模型请求次数；byok = 这一行全是自带 API Key 的调用（不扣积分）
+ */
+export type UsageRow = { key: string; label: string; credits: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; minutes: number; calls: number; byok: boolean };
 export type UsageReport = { range: { from: number; to: number }; by: "source" | "member" | "agent" | "model"; total: number; rows: UsageRow[]; runOutAt: number | null };

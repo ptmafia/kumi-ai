@@ -423,7 +423,7 @@ export async function canStart(ctx: Context, o: { managed: boolean; tier?: Model
     if ((await kumiModelMilli(ws, dayStart, at + 1)) >= TRIAL_FREEMAIL_DAILY_CREDITS * CREDIT_MILLI)
       throw billingError("credits_exhausted", FREEMAIL_DAILY, { n: TRIAL_FREEMAIL_DAILY_CREDITS }, { current, limit: TRIAL_FREEMAIL_DAILY_CREDITS });
   }
-  if (b.overdraftLimit >= UNLIMITED_MILLI || (await entitlements(ws)).monthlyCredits === null) return;
+  if (b.overdraftLimit >= UNLIMITED_MILLI || (await creditsUnlimited(ws))) return;
   if (b.included + b.purchased <= 0) throw billingError("credits_exhausted", o.managed ? CREDITS_EXHAUSTED : SANDBOX_EXHAUSTED, {}, { current });
 }
 
@@ -545,10 +545,19 @@ export async function clawbackCredits(workspaceId: string, credits: number, o: {
   });
 }
 
-/** 余额（界面用，积分向上取整）。「内部」套餐：overdraftLimit 记 0，不设限以权益的 monthlyCredits === null 为准 */
+/**
+ * 不限额度（「内部」套餐）：以权益的 monthlyCredits === null 为准。余额行的 overdraftLimit 不能当依据——新建工作空间时
+ * （subscriptions.ts insertInitialRows）内部套餐记的是 0，要等换套餐或周期结转才变成 UNLIMITED_MILLI（走查 12 N2：用量页因此写「还剩 0 · 已用完」）。
+ * 用量页、预计用完、余额视图、能否开始都走这一个判断。
+ */
+export async function creditsUnlimited(workspaceId: string): Promise<boolean> {
+  return (await entitlements(workspaceId)).monthlyCredits === null;
+}
+
+/** 余额（界面用，积分向上取整）。「内部」套餐：overdraftLimit 记 0、unlimited = true（creditsUnlimited） */
 export async function balanceView(workspaceId: string, at: number = billingNow()): Promise<BalanceView> {
   const b = await ensurePeriod(workspaceId, at);
-  const unlimited = b.overdraftLimit >= UNLIMITED_MILLI;
+  const unlimited = b.overdraftLimit >= UNLIMITED_MILLI || (await creditsUnlimited(workspaceId));
   const reason = b.pausedReason === "dispute" || b.pausedReason === "overdue" ? b.pausedReason : "velocity";
   // 试用积分单独算出来（都在加购那一档里）：界面把「试用积分」和真正买的「加购」分开写
   const trialMilli = b.purchased > 0 ? (await repo(CreditGrants).find({ where: { workspaceId, kind: "trial", remaining: MoreThan(0) }, select: { id: true, remaining: true, expiresAt: true } })).filter((g) => g.expiresAt == null || Number(g.expiresAt) > at).reduce((n, g) => n + Number(g.remaining), 0) : 0;
@@ -562,6 +571,7 @@ export async function balanceView(workspaceId: string, at: number = billingNow()
     available: displayCredits(b.included + b.purchased),
     overdraftLimit: unlimited ? 0 : displayCredits(b.overdraftLimit),
     usedThisPeriod: displayCredits(b.usedThisPeriod),
+    unlimited,
     paused: b.pausedAt ? { at: b.pausedAt, reason } : null,
   };
 }

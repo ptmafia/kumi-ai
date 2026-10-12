@@ -19,7 +19,8 @@ import { releaseBlob } from "../engine/retention";
 import { readHomeUpload, readUpload } from "../engine/uploads";
 import { parseTableFile, tableFormatOf, TABLE_MAX_FILE_BYTES } from "../engine/tabular";
 import { objectId, keyOf } from "../../shared/ontology/ids.ts";
-import { maskRecord } from "../../shared/ontology/pii.ts";
+import { isPiiProperty, maskRecord } from "../../shared/ontology/pii.ts";
+import { isBlankCell } from "../../shared/ontology/build/values.ts";
 import { AUTO_KEY, type ObjectTypeDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import {
   IMPORT_BATCH_ROWS,
@@ -145,7 +146,15 @@ function analyze(tg: ImportTarget, f: LoadedFile, given?: ImportMapping): Analys
     const n = table.rows.filter((r) => isBareCnMobile(r[col])).length;
     if (n) notes.push({ message: msg("「{column}」里有 {n} 个手机号没写国家码，按中国大陆号码自动补上 +86 再导入"), params: { column: col, n } });
   }
-  return { profile, columns: suggestion.columns, notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
+  // 像个人信息、但对应的属性没标成个人信息的列：导入后按原样保存，界面和 Agent 都能看到原值——样例也写原值，不显示 ***
+  // （走查 12 S5：导入卡上是 ***，抽屉和回答里却是明文）。映射到标了个人信息的属性、或不导入的列照样打码
+  const columns = suggestion.columns.map((c) => {
+    const prop = mapping[c.column] ? tg.ct.def.properties.find((x) => x.name === mapping[c.column] && !x.retired) : undefined;
+    if (!c.pii || !prop || isPiiProperty(prop)) return c;
+    const raw = table.rows.map((r) => r[c.column]).filter((v) => !isBlankCell(v)).slice(0, 3).map((v) => String(v).trim().slice(0, 80));
+    return { ...c, samples: raw };
+  });
+  return { profile, columns, notes, mapping, problems, pii: piiColumnsOf(mapping, tg.ct.def, profile), skip: new Set(profile.totalRows.map((n) => n - 1)) };
 }
 
 // ---------------------------------------------------------------- 逐行评估（预览与执行共用）
@@ -299,6 +308,12 @@ export type PiiInfo = {
   owner: boolean;
   ownerName: string;
   text: ConsentText;
+  /**
+   * 像个人信息、但属性没标成个人信息的列（不管同意过没有）：按原样保存，界面和 Agent 都能看到原值（走查 12 S5）。
+   * markChanges 是把这些属性标成个人信息的变更（交给 save_ontology；公共类型会拆进公共本体的待处理）
+   */
+  unmarked: PiiColumn[];
+  markChanges: { op: "update"; kind: "property"; type: string; name: string; before: Omit<PropertyDef, "synonyms" | "description">; value: Omit<PropertyDef, "synonyms" | "description"> }[];
 };
 
 export type ImportPreview = {
@@ -334,11 +349,19 @@ async function splitCovered(ctx: Context, tg: ImportTarget, pii: PiiColumn[]): P
   return { uncovered: pii.filter((c) => !hit(c)), covered: pii.filter(hit) };
 }
 
-async function piiInfo(ctx: Context, tg: ImportTarget, all: PiiColumn[], file: string, rows: number): Promise<PiiInfo> {
+async function piiInfo(ctx: Context, tg: ImportTarget, all: PiiColumn[], file: string, rows: number, profile: TableProfile): Promise<PiiInfo> {
   const { uncovered: columns, covered } = await splitCovered(ctx, tg, all);
   const needsConsent = columns.length > 0;
   const scope = consentScopeOf(tg, columns, { file, rows });
-  return { columns, covered, needsConsent, owner: isConsentOwner(ctx), ownerName: needsConsent ? await ownerName(ctx.workspaceId) : "", text: needsConsent ? consentText(scope, columns, tg.ontologyTitle) : [] };
+  const unmarked = all.filter((c) => c.level === "looks");
+  const markChanges = unmarked.flatMap((c) => {
+    const p = tg.ct.def.properties.find((x) => x.name === c.property);
+    if (!p) return [];
+    const { synonyms: _s, description: _d, ...shell } = p;
+    const level = profile.columns.find((x) => x.column === c.column)?.pii?.level === "contact" ? "contact" : "personal";
+    return [{ op: "update" as const, kind: "property" as const, type: tg.ct.name, name: p.name, before: shell, value: { ...shell, pii: level as PropertyDef["pii"] } }];
+  });
+  return { columns, covered, needsConsent, owner: isConsentOwner(ctx), ownerName: needsConsent ? await ownerName(ctx.workspaceId) : "", text: needsConsent ? consentText(scope, columns, tg.ontologyTitle) : [], unmarked, markChanges };
 }
 
 function consentScopeOf(tg: ImportTarget, columns: PiiColumn[], o: { file: string; rows: number; importId?: string }): ConsentScope {
@@ -394,7 +417,7 @@ export async function previewImport(ctx: Context, input: ImportInput, o: { sessi
     preview: evals.slice(0, n).map((r) => ({ row: r.row, action: r.action, value: maskRecord(props, r.value), errors: r.errors, warnings: r.warnings })),
     counts: tally(evals),
     errors: evals.flatMap((r) => r.errors).slice(0, IMPORT_ERROR_SAMPLES),
-    pii: await piiInfo(ctx, tg, a.pii, f.name, Math.min(f.total, IMPORT_MAX_ROWS)),
+    pii: await piiInfo(ctx, tg, a.pii, f.name, Math.min(f.total, IMPORT_MAX_ROWS), a.profile),
     tooMany,
     limits: { maxRows: IMPORT_MAX_ROWS, previewRows: n },
     importArgs: { file: input.file, type: tg.ct.name, mapping, ...(input.sheet ? { sheet: input.sheet } : {}) },

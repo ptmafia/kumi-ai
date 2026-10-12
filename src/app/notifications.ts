@@ -55,9 +55,20 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "approval_pending":
       // 有操作等你确认了一段时间（K-31）：点开回到那个会话
       // 服务端存的标签是运行时写的中文：带了工具名、又是认得的工具时按界面语言写（N9a-2）
-      return t("有一个操作在等你确认：{name}", { name: n.data.tool ? localApprovalLabel({ source: null, label: name }, n.data.tool, {}, toolLabeler()).label : name });
+    {
+      const label = n.data.tool ? localApprovalLabel({ source: null, label: name }, n.data.tool, {}, toolLabeler()).label : name;
+      // 处理过了写结果（走查 12 G7），不再写「在等你确认」
+      if (n.data.outcome === "approved") return t("已同意：{name}", { name: label });
+      if (n.data.outcome === "rejected") return t("已拒绝：{name}", { name: label });
+      if (n.data.outcome === "expired") return t("超时没有确认，已自动拒绝：{name}", { name: label });
+      if (n.data.outcome === "cancelled") return t("运行已停止，没有执行：{name}", { name: label });
+      return t("有一个操作在等你确认：{name}", { name: label });
+    }
     case "question_pending":
-      // Agent 用表单问你、等了一段时间（交互卡片 ask_user）：点开回到那个会话
+      // Agent 用表单问你、等了一段时间（交互卡片 ask_user）：点开回到那个会话；处理过了写结果（走查 12 G7）
+      if (n.data.outcome === "answered") return t("已回答：{name}", { name });
+      if (n.data.outcome === "skipped") return t("已跳过：{name}", { name });
+      if (n.data.outcome === "expired") return t("没有回答，已过期：{name}", { name });
       return t("有一个问题在等你回答：{name}", { name });
     case "review_requested":
       // 评审单（交互卡片 §6.3）：请你评审

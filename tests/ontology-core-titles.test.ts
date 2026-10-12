@@ -22,3 +22,14 @@ test("引用的公共类型、公共类型的负责人：标题换成公共类�
   assert.deepEqual(out.map((i) => [i.title, i.owner ?? null]), [["门店", null], ["门店", null], ["区域", "门店"], ["单客成本", null]]);
   assert.equal(withCoreTitles(items, null), items);
 });
+
+test("走查 12 N13：公共本体是默认名时按界面语言显示（页头、总览、资产列表），改过的名字原样", async () => {
+  const { coreDisplayName, assetDisplayName } = await import("../shared/ontology/core-titles.ts");
+  assert.equal(coreDisplayName("公共本体", "en"), "Shared ontology");
+  assert.equal(coreDisplayName("公共本体", "ja"), "共通オントロジー");
+  assert.equal(coreDisplayName("Shared ontology", "zh"), "公共本体");
+  assert.equal(coreDisplayName("零售业务本体", "en"), "零售业务本体");
+  assert.equal(assetDisplayName({ kind: "ontology", name: "公共本体" }, "en"), "Shared ontology");
+  assert.equal(assetDisplayName({ kind: "page", name: "公共本体" }, "en"), "公共本体", "别的资产不动");
+  assert.equal(assetDisplayName({ kind: "ontology", name: "走查 12 · 门店活动" }, "en"), "走查 12 · 门店活动");
+});

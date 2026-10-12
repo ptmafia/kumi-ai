@@ -19,9 +19,19 @@ export function ontologyLinks(o: { id: string; layer: "core" | "scenario" }): On
   return { ...l, markdown };
 }
 
-/** 收尾时给模型的话：把链接原样给用户，引导绑定 Agent（就地选择或新建），不要说「不能替你创建 Agent」 */
-export function wrapUpText(o: { id: string; layer: "core" | "scenario" }, s: { upToDate?: boolean } = {}): string {
+/**
+ * 收尾时给模型的话：把链接原样给用户，引导绑定 Agent（就地选择或新建），不要说「不能替你创建 Agent」。
+ * bound：已经绑定了这套本体的 Agent 名字——有就不再叫用户去绑定，写明发布后它们直接用新口径（走查 12：绑定后还提示「发布后去绑定」）。
+ */
+export function wrapUpText(o: { id: string; layer: "core" | "scenario" }, s: { upToDate?: boolean; bound?: string[] } = {}): string {
   const l = ontologyLinks(o);
+  if (s.bound?.length) {
+    const agents = s.bound.slice(0, 5).map((n) => `「${n}」`).join("、") + (s.bound.length > 5 ? ` 等 ${s.bound.length} 个` : "");
+    // i18n-ignore：给模型看的话
+    return s.upToDate
+      ? zh("这套本体已经绑定了 Agent{agents}，草稿和已发布的一样，没有要发布的改动：不要叫用户去发布，也不要再叫用户去绑定。收尾时把这一行 Markdown 链接原样给用户（不要放进反引号）：[打开本体]({ontology})；告诉用户可以直接去问{agents}。", { ...l, agents })
+      : zh("这套本体已经绑定了 Agent{agents}：不要再叫用户去绑定。收尾时把这一行 Markdown 链接原样给用户（不要放进反引号）：[打开本体]({ontology}) · [去待处理]({pending}) · [去发布]({publish})。发布、通过待处理由用户点；发布后{agents}马上按新的定义回答，告诉用户发布后直接去问它。", { ...l, agents });
+  }
   // 草稿和已发布的一样（只存了基准问题、导入了数据）：不叫用户去发布（走查 10：点发布报「没有要发布的改动」）
   if (s.upToDate)
     // i18n-ignore：给模型看的话

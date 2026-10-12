@@ -851,10 +851,11 @@ async function runRegion(region) {
         const after = (await owner.ok("GET", "/billing")).balance;
         if (after.available !== before.available || after.usedThisPeriod !== before.usedThisPeriod) errors.push(`[X1] 自带 Key 不应扣积分：${before.available} → ${after.available}`);
         await goSettings(owner, "usage");
-        const byok = owner.page.locator('[data-usage-row="byok"]');
+        // 走查 12 N3：自带 Key 的调用不再合成一行，按所选维度拆开，积分列写「不扣积分」
+        const byok = owner.page.locator("[data-usage-row]").filter({ has: owner.page.locator("[data-usage-credits]", { hasText: "不扣积分" }) }).first();
         await byok.waitFor({ timeout: 10000 });
         const txt = await byok.innerText();
-        if (!txt.includes("自带 API Key（不扣积分）")) errors.push(`[X1] 用量里应有「自带 API Key（不扣积分）」一行：${txt}`);
+        if (!txt.includes("不扣积分")) errors.push(`[X1] 用量里自带 Key 的行积分列应写「不扣积分」：${txt}`);
         notes.push(`X1：用量里的自带 Key 一行「${txt.replace(/\s+/g, " ")}」，余额 ${before.available} → ${after.available}`);
       });
       await step(owner, "X2 执行服务 6 分钟记 6 积分", async () => {

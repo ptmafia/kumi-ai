@@ -297,7 +297,8 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
   const [naming, setNaming] = useState(false);
   const untitled = untitledConstraint(i, title) && !!i.edit?.title && !!onArgs && !editing && !skipped;
   return (
-    <li data-change-item={i.id} data-skipped={skipped || undefined} className={cn("flex min-w-0 gap-2 border-b border-divider py-2 last:border-b-0", skipped && "opacity-60")}>
+    // 计算方式（度量）归在用它的指标下面：缩进、不画分隔线（走查 12「度量」）
+    <li data-change-item={i.id} data-change-under={i.under} data-skipped={skipped || undefined} className={cn("flex min-w-0 gap-2 border-b border-divider py-2 last:border-b-0", i.under && "ml-6 border-l border-l-divider pl-3", skipped && "opacity-60")}>
       {canSkip && <Checkbox className="mt-0.5" checked={!skipped} aria-label={t("保存「{name}」", { name: label })} onCheckedChange={() => onArgs!(toggleSkip(args!, i.arg!))} />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -381,6 +382,17 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
             </dl>
           )
         )}
+        {i.detail?.formula && (
+          <p data-change-formula className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">
+            <span className="text-ink-3">{t("口径")}</span>
+            <SayMsg m={i.detail.formula} className="break-words text-ink-2" />
+          </p>
+        )}
+        {i.kind === "measure" && !i.under && i.usedBy?.length ? (
+          <p data-change-used-by className="m-0 text-caption break-words text-ink-3">
+            {t("用于{metrics}", { metrics: i.usedBy.map((u) => t("「{name}」", { name: u.title })).join(t("、")) })}
+          </p>
+        ) : null}
         {i.detail?.measure && (
           <div data-change-measure className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">
             <span className="text-ink-3">{t("算法")}</span>

@@ -141,7 +141,7 @@ export function PublishDialog({
                   {benchText.text}
                 </p>
               )}
-              <CompareLine view={compare} />
+              <CompareLine view={compare} defaultOpen={!!compare?.bad} />
               {missingIntegrationsLine(ints.missing) && (
                 <p data-ontology-missing-integrations className="m-0 text-ui text-ink">
                   {missingIntegrationsLine(ints.missing)}
@@ -161,7 +161,7 @@ export function PublishDialog({
                   {benchText.text}
                 </p>
               )}
-              <CompareLine view={compare} />
+              <CompareLine view={compare} defaultOpen={!!compare?.bad} />
               <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} core={core} hideSummary />
               {bumps.length > 0 && (
                 <Block title={t("口径变化")}>

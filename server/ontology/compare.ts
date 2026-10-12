@@ -26,11 +26,13 @@ import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import {
   affectedCases,
+  casesFingerprint,
   compareChanges,
   compareFresh,
   compareGate,
   compareLine,
   compareRecordOf,
+  headlineNumbers,
   COMPARE_DEBOUNCE_MS,
   judgeCase,
   summarize,
@@ -110,14 +112,15 @@ export async function scheduleCompare(ctx: Context, ref: string, o: { now?: bool
   const s = await stateOf(sys, id);
   if (!compareChanges(s.published, s.draft).length) return null;
   const affected = await affectedOf(sys, s);
+  const casesHash = casesFingerprint(affected);
   const t = schedulerNow();
   let startAt: number | null = null;
   const rec = await writeRecord(sys, id, (cur, h) => {
     // 已经在跑：不动（跑完发现草稿变了会再来一次）
     if (cur?.status === "running" && !o.replaceRunning) return undefined;
-    const fresh = compareFresh(cur, h);
+    const fresh = compareFresh(cur, { ...h, casesHash });
     if (fresh && cur!.status !== "waiting") return undefined;
-    const base = { draftHash: h.draftHash, baseV: h.v, caseIds: affected.map((c) => c.id), runs: null, startedAt: null, by: ctx.userId };
+    const base = { draftHash: h.draftHash, baseV: h.v, caseIds: affected.map((c) => c.id), casesHash, runs: null, startedAt: null, by: ctx.userId };
     if (!affected.length) return { ...base, status: "none", startAt: t, finishedAt: t, result: null };
     startAt = o.now ? t : t + COMPARE_DEBOUNCE_MS;
     return { ...base, status: "waiting", startAt, finishedAt: null, result: null };
@@ -149,7 +152,10 @@ const parse = <T>(s: string | null | undefined, fallback: T): T => {
 type Score = { id: string; key: string; score?: number; success?: boolean; skipped?: string[]; error?: string };
 
 /** 评估结果行 → 一边的情况 */
-function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: boolean): CaseSide & { answer: string; evidence: string } {
+/** 指标名对得上：全名相同，或一边是另一边去掉作用域前缀 */
+const sameMetricName = (a: string, b: string) => a === b || a.endsWith("." + b) || b.endsWith("." + a);
+
+function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: boolean): CaseSide & { answer: string; evidence: string; percent?: true } {
   if (!row) return { status: "error", answerable, answer: "", evidence: "" };
   const scores = parse<Score[]>(row.scores, []);
   // 评判出错（评判模型不可用）不是回答出错：回答还在
@@ -161,6 +167,11 @@ function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: bo
   const want = c.expectedAction ? c.expectedAction.action.slice(c.expectedAction.action.lastIndexOf(".") + 1) : null;
   const act = (ui?.actions ?? []).find((a) => !want || a.name.slice(a.name.lastIndexOf(".") + 1) === want) ?? ui?.actions?.[0];
   const data = parse<{ retrievalContext?: string[] }>(row.data, {});
+  // 这道题的指标按口径算出的数（期望值写的指标，没有就用题目用到的第一个指标）：前后对比显示「45.4% → 40.1%」，两边一样时评判的偏好不算（走查 12 N8）
+  const metric = c.expectedMetrics?.[0]?.metric ?? c.ontologyRefs?.metrics?.[0];
+  const mv = metric ? (ui?.metricValues ?? []).find((m) => sameMetricName(m.name, metric) || (!!m.title && m.title === metric)) : undefined;
+  const answer = row.actualOutput ?? "";
+  const headline = headlineNumbers(answer);
   return {
     status: done ? "done" : "error",
     answerable,
@@ -168,7 +179,9 @@ function sideOf(row: EvalResultRow | undefined, c: BenchmarkCase, answerable: bo
     ...(exp && !c.expectedAction && c.expectedMetrics?.length ? { computed: c.expectedMetrics.some((m) => computedMetric(ui ?? undefined, m.metric)) } : {}),
     ...(mc && typeof mc.score === "number" ? { consistency: mc.score } : {}),
     ...(act ? { action: { name: act.name, ...(act.object ? { object: act.object } : {}), refused: act.refused } } : {}),
-    answer: row.actualOutput ?? "",
+    ...(mv?.numbers.length ? { values: [...mv.numbers].sort((a, b) => a - b), ...(mv.percent ? { percent: true as const } : {}) } : {}),
+    ...(headline ? { headline } : {}),
+    answer,
     evidence: (data.retrievalContext ?? []).join("\n---\n").slice(0, 3000),
   };
 }
@@ -212,7 +225,10 @@ async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ out
         log.warn("变更前后裁判出错", { err: e });
       }
     }
-    outcomes.push(judgeCase({ id: c.id, input: c.input, draft: d, published: p, pairwise }));
+    const o = judgeCase({ id: c.id, input: c.input, draft: d, published: p, pairwise });
+    // 这道题只算出一个数：发布对话框写「45.4% → 40.1%」
+    if (d.values?.length === 1 && p.values?.length === 1) o.numbers = { before: p.values[0]!, after: d.values[0]!, ...(d.percent || p.percent ? { percent: true as const } : {}) };
+    outcomes.push(o);
   }
   return { outcomes };
 }
@@ -235,7 +251,8 @@ async function handle(sys: Context, id: string, now: number): Promise<void> {
   }
   const rec = compareRecordOf(s.draft.build);
   if (!rec) return;
-  const fresh = compareFresh(rec, { draftHash: s.draftHash, v: s.v });
+  // 基准题（期望值）改了也算过期（走查 12 N8）
+  const fresh = compareFresh(rec, { draftHash: s.draftHash, v: s.v, casesHash: casesFingerprint(await affectedOf(sys, s)) });
   if (rec.status === "waiting") {
     if (rec.startAt > now) return;
     if (!fresh) {
@@ -259,7 +276,7 @@ async function handle(sys: Context, id: string, now: number): Promise<void> {
       await audit(user, "ontology.compare", id, { name: s.name, status: "error", reason });
       return;
     }
-    await writeRecord(sys, id, (cur) => ({ ...(cur ?? rec), draftHash: rec.draftHash, baseV: rec.baseV, caseIds: rec.caseIds, by: rec.by, status: "running", runs, startedAt: now, finishedAt: null, result: null }));
+    await writeRecord(sys, id, (cur) => ({ ...(cur ?? rec), draftHash: rec.draftHash, baseV: rec.baseV, caseIds: rec.caseIds, ...(rec.casesHash ? { casesHash: rec.casesHash } : {}), by: rec.by, status: "running", runs, startedAt: now, finishedAt: null, result: null }));
     return;
   }
   if (rec.status !== "running" || !rec.runs) return;
@@ -316,9 +333,10 @@ registerJobKind(COMPARE_JOB, {
  */
 async function effectiveRecord(ctx: Context, s: State): Promise<CompareRecord | null> {
   const rec = compareRecordOf(s.draft.build);
-  if (compareFresh(rec, { draftHash: s.draftHash, v: s.v })) return rec;
+  const affected = await affectedOf(sysOf(ctx.workspaceId), s);
+  if (compareFresh(rec, { draftHash: s.draftHash, v: s.v, casesHash: casesFingerprint(affected) })) return rec;
   const stub = (status: "none" | "error"): CompareRecord => ({ draftHash: s.draftHash, baseV: s.v, caseIds: [], runs: null, status, startAt: 0, startedAt: null, finishedAt: null, result: null });
-  if (!(await affectedOf(sysOf(ctx.workspaceId), s)).length) return stub("none");
+  if (!affected.length) return stub("none");
   const { evalStatus } = await import("../evals/service.ts");
   const st = await evalStatus({ ...ctx, trusted: true }).catch(() => null);
   return st?.available ? null : stub("error");
@@ -338,7 +356,7 @@ export function compareView(r: CompareRecord | null, o: { needed: boolean; fresh
     line: o.needed ? compareLine(r ?? ({ status: "waiting" } as CompareRecord), o.locale) : "",
     bad: !!r?.result && (r.result.hard > 0 || (r.result.worse >= r.result.better && r.result.worse > 0)),
     etaMinutes: o.needed ? (eta ?? (r ? null : work)) : null,
-    cases: (r?.result?.cases ?? []).map((c) => ({ caseId: c.caseId, input: c.input, outcome: c.outcome, reason: noteText(c.reason, o.locale) })),
+    cases: (r?.result?.cases ?? []).map((c) => ({ caseId: c.caseId, input: c.input, outcome: c.outcome, reason: noteText(c.reason, o.locale), ...(c.numbers ? { numbers: c.numbers } : {}) })),
   };
 }
 
@@ -349,7 +367,8 @@ export async function compareStatus(ctx: Context, ref: string, locale: Locale): 
   const needed = compareChanges(s.published, s.draft).length > 0;
   if (!needed) return compareView(null, { needed, fresh: false, locale });
   const r = await effectiveRecord(ctx, s);
-  return compareView(r, { needed, fresh: compareFresh(compareRecordOf(s.draft.build), { draftHash: s.draftHash, v: s.v }), locale });
+  const casesHash = casesFingerprint(await affectedOf(sysOf(ctx.workspaceId), s));
+  return compareView(r, { needed, fresh: compareFresh(compareRecordOf(s.draft.build), { draftHash: s.draftHash, v: s.v, casesHash }), locale });
 }
 
 // ── 发布检查 ──

@@ -106,7 +106,15 @@ test("句子：负责人规则「名称以 JP_ 开头的 12 个广告活动 → 
   const rule = { match: { property: "name", prefix: "JP_" } };
   assert.equal(say(ownerRuleSentence(rule, { type: "广告活动", prop: "名称", user: "Yuki", count: 12 })), "名称以「JP_」开头的 12 个广告活动 → 负责人 Yuki");
   assert.equal(say(ownerRuleSentence(rule, { type: "广告活动", prop: "名称", user: "Yuki" })), "名称以「JP_」开头的广告活动 → 负责人 Yuki");
-  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "^JP" } }, { type: "广告活动", prop: "名称", user: "Yuki", count: 1 })), "名称符合「^JP」的 1 个广告活动 → 负责人 Yuki");
+  // 走查 12 G6：简单的正则写成业务话（「是」「开头」「结尾」「包含」），不把 ^王丽$ 露给用户；认不出的才写「符合」
+  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "^JP" } }, { type: "广告活动", prop: "名称", user: "Yuki", count: 1 })), "名称以「JP」开头的 1 个广告活动 → 负责人 Yuki");
+  assert.equal(say(ownerRuleSentence({ match: { property: "manager", regex: "^王丽$" } }, { type: "门店", prop: "店长", user: "王丽" })), "店长是「王丽」的门店 → 负责人 王丽");
+  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "^(徐汇店|静安旗舰店)$" } }, { type: "门店", prop: "门店名", user: "Nathan", count: 2 })), "门店名是「徐汇店」或「静安旗舰店」的 2 个门店 → 负责人 Nathan");
+  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "店$" } }, { type: "门店", prop: "门店名", user: "Nathan" })), "门店名以「店」结尾的门店 → 负责人 Nathan");
+  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "旗舰" } }, { type: "门店", prop: "门店名", user: "Nathan" })), "门店名包含「旗舰」的门店 → 负责人 Nathan");
+  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "^JP_\\d+$" } }, { type: "广告活动", prop: "名称", user: "Yuki" })), "名称符合「^JP_\\d+$」的广告活动 → 负责人 Yuki");
+  assert.equal(say(ownerRuleSentence({ match: { property: "name", regex: "^a\\.b$" } }, { type: "广告活动", prop: "名称", user: "Yuki" })), "名称是「a.b」的广告活动 → 负责人 Yuki");
+  assert.equal(inLocale("en", () => say(ownerRuleSentence({ match: { property: "manager", regex: "^王丽$" } }, { type: "stores", prop: "Manager", user: "王丽" }))), "stores whose Manager is “王丽” → owner 王丽");
   assert.equal(say(ownerRuleSentence({ match: { property: "name", where: "x" } }, { type: "广告活动", prop: "名称", user: "Yuki" })), "满足条件的广告活动 → 负责人 Yuki");
   const names = (id: string) => ({ u_yuki: "Yuki" })[id] ?? id;
   const camp = mut(pub, (d) => (d.types.find((t) => t.name === "campaign")!.owner!.rules = [{ ...rule, user: "u_yuki" }])).types.find((t) => t.name === "campaign")!;

@@ -10,7 +10,7 @@ import type { Issue } from "../../../shared/ontology/issues.ts";
 import { splitIssuePath } from "../../../shared/ontology/issue-titles.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { approveImport, grantTypeConsent, listConsents, listImports, rejectImport, requestTypeConsent, revokeConsent } from "./importApi";
-import { consentInScope, consentLine, consentLineText, countsLine, notifyConsentChanged, notifyDataChanged, ONTOLOGY_CONSENT_EVENT, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
+import { consentInScope, consentLine, consentLineText, consentsWaiting, countsLine, notifyConsentChanged, notifyDataChanged, ONTOLOGY_CONSENT_EVENT, pendingLine, revokeText, type ConsentRecord, type ImportRun } from "./importModel";
 import { ManageRow } from "./parts";
 
 /** 同意书里给人看的几句（等待同意的导入：按导入记录写） */
@@ -110,6 +110,7 @@ export function ConsentsSection({
   ontologyTitle,
   def,
   propTitle,
+  propMarked,
   core,
   onChanged,
 }: {
@@ -121,6 +122,8 @@ export function ConsentsSection({
   /** 草稿：里面含个人信息属性、还没同意的团队维护类型，在这里就地同意 */
   def: OntologyDef;
   propTitle: (type: string, prop: string) => string;
+  /** 属性现在标没标成个人信息（同意记录里没标的写明按原样保存；走查 12 S5） */
+  propMarked?: (type: string, prop: string) => boolean;
   /** 场景：引用的公共本体（id 与引用的类型）——数据导进公共类型，那几条同意也在这里列 */
   core?: { id: string; types: string[] } | null;
   onChanged: () => void;
@@ -154,8 +157,9 @@ export function ConsentsSection({
         )
     : [];
   if (!pending || !consents || (!pending.length && !consents.length && !uncovered.length)) return null;
-  /** 要所有者处理的：等同意的导入 + 草稿里还没同意的个人信息属性 */
-  const waiting = pending.length + uncovered.length;
+  /** 要所有者处理的：等同意的导入 + 草稿里还没同意的个人信息（按类型，和下面列出的行数一致；走查 12：写 2 项只列 1 项） */
+  const waiting = consentsWaiting(pending.length, uncovered);
+  const anyRaw = !!propMarked && consents.some((c) => c.scope.properties.some((p) => !propMarked(c.scope.type, p)));
   return (
     <ManageRow
       title={t("个人信息与同意")}
@@ -164,7 +168,10 @@ export function ConsentsSection({
       defaultOpen={waiting > 0}
       data-ontology-consents
     >
-      <p className="m-0 text-caption text-ink-3">{t("含个人信息的数据要工作空间所有者同意才能保存。标成个人信息的属性在界面、导出和 Agent 里都只显示打码后的值。")}</p>
+      <p className="m-0 text-caption text-ink-3">
+        {t("含个人信息的数据要工作空间所有者同意才能保存。标成个人信息的属性在界面、导出和 Agent 里都只显示打码后的值。")}
+        {anyRaw && t("没标成个人信息的属性按原样保存，界面和 Agent 都能看到原值；要打码，先在类型里把它标成个人信息。")}
+      </p>
       {uncovered.length > 0 && <PiiConsentActions problems={uncovered} ontologyRef={ontologyRef} ontologyTitle={ontologyTitle} def={def} isOwner={isOwner} onGranted={load} />}
       {pending.length > 0 && (
         <ul aria-label={t("等你同意的导入")} className="m-0 flex list-none flex-col gap-2 p-0">
@@ -194,7 +201,7 @@ export function ConsentsSection({
             <li key={c.id} className="flex flex-wrap items-center gap-2 border-b border-divider px-3 py-2 last:border-b-0" data-ontology-consent={c.id}>
               <ShieldCheck aria-hidden className="size-4 shrink-0 text-ok-fg" />
               <span data-user-content className="min-w-0 flex-1 text-ui text-ink-2">
-                {consentLine(c, propTitle)}
+                {consentLine(c, propTitle, propMarked)}
               </span>
               {isOwner && (
                 <Button size="sm" variant="ghost" onClick={() => setConfirm({ kind: "revoke", consent: c })}>

@@ -21,7 +21,7 @@
  */
 import { msg, type Params } from "../i18n/index.ts";
 import { SYSTEM_PROPS } from "./types.ts";
-import { PERIOD_PRESETS } from "./time.ts";
+import { isPeriodName } from "./time.ts";
 
 // ---------------------------------------------------------------- AST
 
@@ -635,7 +635,7 @@ export function checkExpr(e: Expr, scope: ExprScope, expect?: ExprType): ExprIss
     if (n.fn === "metric") {
       const p = n.args[1];
       if (p && (p.k !== "lit" || typeof p.v !== "string")) add(p, msg("第 {pos} 个字符：{fn} 的第 {n} 个参数要写成带引号的名字"), { fn: n.fn, n: 2 });
-      else if (p && !(PERIOD_PRESETS as readonly string[]).includes(p.v as string)) add(p, msg("第 {pos} 个字符：期间「{period}」不认识"), { period: String((p as { v: unknown }).v) });
+      else if (p && !isPeriodName(p.v)) add(p, msg("第 {pos} 个字符：期间「{period}」不认识"), { period: String((p as { v: unknown }).v) });
       return out;
     }
     const op = n.args[1];

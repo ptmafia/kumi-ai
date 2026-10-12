@@ -15,7 +15,8 @@ import { decisionKindOf } from "../../../shared/ontology/decisions.ts";
 import { listAssets } from "../../assets/repo";
 import { ontologyData } from "../defs.ts";
 import { sessionToolResults } from "../../engine/cards/sources.ts";
-import { collectNumbers, unbackedNumbers } from "../../../shared/ontology/build/number-provenance.ts";
+import { collectNumbers, stripThresholds, unbackedCounts, unbackedNumbers } from "../../../shared/ontology/build/number-provenance.ts";
+import { backedFormulas, type PreviewShape } from "../../../shared/ontology/build/choice-check.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import type { ToolContext } from "../../engine/tools.ts";
 
@@ -52,22 +53,25 @@ export async function sessionPendingImports(ctx: Context, sessionId: string): Pr
 /** 数字的出处：这些工具算出来的数 */
 export const NUMBER_SOURCES = ["preview_metric", "compute_metric", "propose_mapping", "read_weekly_report"];
 
-/** 本会话算出来的数 */
-export async function sessionNumbers(tc: ToolContext, context?: ChordContext): Promise<number[]> {
+/** 读文件的工具（行数、列的值）：第 1 步定范围的选项里写「20 场活动」这类数时，要出自这些结果（真实模型走查 12 N12） */
+export const FILE_SOURCES = ["read_attachment", "list_import_files", "preview_import", "propose_type_from_data", "read_reference"];
+
+/** 本会话算出来的数（tools 不给时用 NUMBER_SOURCES） */
+export async function sessionNumbers(tc: ToolContext, context?: ChordContext, tools: string[] = NUMBER_SOURCES): Promise<number[]> {
   const out: number[] = [];
-  for (const r of await sessionToolResults(tc, NUMBER_SOURCES, context).catch(() => [])) collectNumbers(r.value, out);
+  for (const r of await sessionToolResults(tc, tools, context).catch(() => [])) collectNumbers(r.value, out);
   return out;
 }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** 一张提问表单里口径题（决定指标怎么算）的选项说明文字；结构题、处理方式题、范围题、认不出种类的不核数字（真实模型走查 10 严重 2） */
-function optionTexts(form: Obj): string[] {
+/** 一张提问表单里某一种题（口径题 metric、范围题 scope）的选项说明文字；结构题、处理方式题、认不出种类的不核数字（真实模型走查 10 严重 2） */
+function optionTexts(form: Obj, kind: "metric" | "scope"): string[] {
   const out: string[] = [];
   for (const [key, f] of Object.entries(isObj(form.properties) ? form.properties : {})) {
     if (!isObj(f)) continue;
-    if (decisionKindOf(form as unknown as FormSchema, key) !== "metric") continue;
+    if (decisionKindOf(form as unknown as FormSchema, key) !== kind) continue;
     const holder = f.type === "array" && isObj(f.items) ? f.items : f;
     for (const o of Array.isArray(holder.oneOf) ? holder.oneOf : []) if (isObj(o) && typeof o.description === "string") out.push(o.description);
   }
@@ -81,8 +85,11 @@ function optionTexts(form: Obj): string[] {
  * - 选项说明里的数字在本会话的试算结果里找不到：退回，写明是哪几个数、怎么改。
  */
 export async function decisionNumberRefusal(tc: ToolContext, context: ChordContext | undefined, form: Obj): Promise<string | null> {
+  const scope = await scopeNumberRefusal(tc, context, form);
+  if (scope) return scope;
   if (form["x-kumi-step"] === 1) return null;
-  const texts = optionTexts(form);
+  // 用户可调的阈值（「低于 1.5 的活动」）是参数、不是试算结果，不核（真实模型走查 12 N11）
+  const texts = optionTexts(form, "metric").map(stripThresholds);
   const values = await sessionNumbers(tc, context);
   const bad = unbackedNumbers(texts, values);
   const pending = await sessionPendingImports(tc.ctx, tc.sessionId);
@@ -99,6 +106,23 @@ export async function decisionNumberRefusal(tc: ToolContext, context: ChordConte
     `选项里这些数字在本会话的试算结果里找不到：${bad.slice(0, 10).join("、")}。选择题里的数字只能出自 preview_metric（用户靠它们做决定，算错了会选错口径）。`,
     "改法：按每个选项的口径调一次 preview_metric（要按销售、门店拆就带 groupBy，要排除某些行就在度量里写 filter），把结果里的数原样写进选项说明（可以四舍五入，但不要自己加减）；",
     "现在算不出来的选项就写明原因、不写数字。",
+  ].join("\n");
+}
+
+/**
+ * 第 1 步定范围（范围题）的选项里写的数：不要求出自试算（数据多半还没导入），但要出自读文件的结果——附件贴在消息里，
+ * 模型自己数行数、心算单客成本会数错（真实模型走查 12 N12：「16 场活动」实际 20 场）。条数（「20 场」「8 家」）也核。
+ */
+async function scopeNumberRefusal(tc: ToolContext, context: ChordContext | undefined, form: Obj): Promise<string | null> {
+  const texts = optionTexts(form, "scope").map(stripThresholds);
+  if (!texts.some((t) => /\d/.test(t))) return null;
+  const values = await sessionNumbers(tc, context, [...NUMBER_SOURCES, ...FILE_SOURCES]);
+  const bad = [...unbackedCounts(texts, values), ...unbackedNumbers(texts, values)];
+  if (!bad.length) return null;
+  // i18n-ignore：给模型看的工具错误
+  return [
+    `定范围的选项里这些数没有出处：${[...new Set(bad)].slice(0, 10).join("、")}。附件虽然贴在消息里，也不要自己数行数、自己算——数错了用户会按错的范围做决定。`,
+    "改法：要写有多少行（多少场活动、多少家门店），先调 read_attachment 读那份附件，用结果里的 totalRows；单客成本、转化率这类要算的数等数据导入后用 preview_metric 算，放到后面的口径题里。定范围的选项也可以不写数字。",
   ].join("\n");
 }
 
@@ -176,7 +200,18 @@ export type MetricChoice = {
   picked: { const: string; title: string; description: string };
   others: { const: string; title: string; description: string }[];
   at: number;
+  /** 本会话里算出了所选那一项数字的 preview_metric 的算法（保存时算法一样就是一致的，真实模型走查 12 N1） */
+  backedFormulas: string[];
 };
+
+/** 本会话 preview_metric 的算法（结果里的 formula）和算出来的数 */
+export async function sessionPreviewShapes(ctx: Context, sessionId: string): Promise<PreviewShape[]> {
+  const results = await sessionToolResults({ ctx, sessionId } as ToolContext, ["preview_metric"]).catch(() => []);
+  return results.flatMap((r) => {
+    const v = r.value as { formula?: unknown } | null;
+    return v && typeof v.formula === "string" ? [{ formula: v.formula, numbers: collectNumbers(v) }] : [];
+  });
+}
 
 /**
  * 这个会话里用户在构建助手的口径题（x-kumi-kind: metric，或按题目内容认出的）里选的项（真实模型走查 10 严重 3：
@@ -206,8 +241,13 @@ export async function sessionMetricChoices(ctx: Context, sessionId: string): Pro
       const question = String(f.title ?? key);
       const at = Number(r.updatedAt);
       const prev = byQuestion.get(question);
-      if (!prev || prev.at <= at) byQuestion.set(question, { question, picked, others: opts.filter((o) => o !== picked), at });
+      if (!prev || prev.at <= at) byQuestion.set(question, { question, picked, others: opts.filter((o) => o !== picked), at, backedFormulas: [] });
     }
   }
-  return [...byQuestion.values()].sort((a, b) => a.at - b.at);
+  const out = [...byQuestion.values()].sort((a, b) => a.at - b.at);
+  if (out.length) {
+    const previews = await sessionPreviewShapes(ctx, sessionId);
+    for (const c of out) c.backedFormulas = backedFormulas(c.picked, previews);
+  }
+  return out;
 }

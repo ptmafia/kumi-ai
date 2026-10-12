@@ -47,6 +47,10 @@ const sidebarSame = ["src/app/Sidebar.tsx", "src/app/SidebarRail.tsx", "src/app/
   }
 });
 const newDialogs = after.dialogs.filter((f) => !before.dialogs.includes(f));
+// 侧栏入口的新基线（2026-10-12，单一主助手计划 S1-6）：侧栏「团队」从 5 个入口（Agent、连接与能力、本体、资产库、评估）改为 4 个
+// （本体、资产库、连接与能力、评估），Agent 列表并进「连接与能力 → Agent」页签（设计 §4.5）。侧栏文件因此和 main 不同，
+// 「侧栏文件与 main 相同」不再成立；本分支改为对比这条新基线：入口（data-nav）不能多于 4 个。合进 main 之后两边相同，回到原来的认定。
+const SIDEBAR_BASELINE = { entries: 4, date: "2026-10-12" };
 
 // ---------------------------------------------------------------- 界面（本分支）
 const freePort = async () => {
@@ -90,7 +94,7 @@ try {
   await page.locator('button[type="submit"]').click();
   await page.locator("textarea[data-composer]").waitFor({ timeout: 20000 });
   ui.sidebar = await page.locator("[data-nav]").count();
-  const routes = ["/", "/agents", "/connections", "/ontology", "/library", "/evals", "/apps", "/apps/mine", ...after.owner ? read(null, "src/app/routes.ts").match(/SETTINGS_TABS = \[([^\]]*)\]/)[1].split(",").map((x) => `/settings/${x.trim().replace(/"/g, "")}`) : []];
+  const routes = ["/", "/connections/agents", "/connections", "/ontology", "/library", "/evals", "/apps", "/apps/mine", ...after.owner ? read(null, "src/app/routes.ts").match(/SETTINGS_TABS = \[([^\]]*)\]/)[1].split(",").map((x) => `/settings/${x.trim().replace(/"/g, "")}`) : []];
   for (const r of routes) {
     await page.goto(base + "/#" + r);
     await page.waitForTimeout(1200);
@@ -115,7 +119,7 @@ try {
 
 // ---------------------------------------------------------------- 对表
 const rows = [
-  ["侧栏入口", sidebarSame ? ui.sidebar : "（侧栏文件有改动）", ui.sidebar, (b, a) => sidebarSame],
+  ["侧栏入口", sidebarSame ? ui.sidebar : `${SIDEBAR_BASELINE.entries}（${SIDEBAR_BASELINE.date} 新基线）`, ui.sidebar, (b, a) => (sidebarSame ? a === b : a <= SIDEBAR_BASELINE.entries)],
   ["工作空间设置分区（所有者）", before.owner, after.owner, (b, a) => a <= b + 2],
   ["工作空间设置分区（成员）", before.member, after.member, (b, a) => a <= b + 1],
   ["平台管理分区", before.platform, after.platform, (b, a) => a <= b + 1],

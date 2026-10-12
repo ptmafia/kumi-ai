@@ -131,7 +131,7 @@ export function SidebarRail({
         </RailButton>
       )}
       <Divider />
-      {teamNav(data.workspace.role).map((item) => (
+      {teamNav().map((item) => (
         <RailButton key={item.key} label={item.label} active={item.active(route)} onClick={() => go(item.route)}>
           <item.icon />
         </RailButton>

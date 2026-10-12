@@ -192,7 +192,7 @@ try {
   });
 
   for (const [hash, name] of [
-    ["#/agents", "Agent 列表"],
+    ["#/connections/agents", "连接-Agent"],
     ["#/connections/tools", "连接-工具"],
     ["#/connections/mcp", "连接-MCP"],
     ["#/connections/skills", "连接-Skills"],
@@ -206,7 +206,8 @@ try {
       await page.waitForLoadState("networkidle");
     });
   await step("旧链接已规范化", async () => {
-    if (!page.url().endsWith("#/agents")) throw new Error("旧链接 #agents 没有被改写为 #/agents：" + page.url());
+    // Agent 列表并进「连接与能力 → Agent」页签（单一主助手 S1-6）：旧链接直接规范到页签
+    if (!page.url().endsWith("#/connections/agents")) throw new Error("旧链接 #agents 没有被改写为 #/connections/agents：" + page.url());
   });
 
   // ---- M2：Agent 列表与编辑器（spec §18.3 第 6 步）
@@ -223,12 +224,12 @@ try {
     const r = await apiCall("PUT", `/resources/${m2metrics.id}`, { kind: "tool", name: m2metrics.name, data: { ...m2metrics.data, approval: false } });
     if (r.error) errors.push("把「示例营销指标」改回无需确认失败：" + r.error);
   }
-  const m2card = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: "落地页诊断助手", exact: true }) });
+  const m2card = () => page.locator("[data-agent-row]").filter({ has: page.getByRole("heading", { name: "落地页诊断助手", exact: true }) });
   const m2header = () => page.locator('header[aria-label="编辑器页头"]');
   const m2bar = () => page.getByRole("status", { name: "未保存的更改" });
-  await step("Agent 列表-卡片", async () => {
-    await page.goto(base + "/#/agents");
-    await page.getByRole("heading", { name: "Agent", exact: true }).waitFor();
+  await step("连接与能力 → Agent 的行", async () => {
+    await page.goto(base + "/#/connections/agents");
+    await page.getByRole("heading", { name: "连接与能力", exact: true }).waitFor();
     await m2card().waitFor();
   });
   await step("Agent 编辑器", async () => {
@@ -554,12 +555,12 @@ try {
     if ((await newBtn.getAttribute("aria-disabled")) !== "true") throw new Error("查看者的「新会话」应不可用（aria-disabled）");
     const why = await newBtn.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent);
     if (why !== "你是查看者，无法发起会话") throw new Error(`查看者的「新会话」应说明原因，实测 ${why}`);
-    await page.goto(base + "/#/agents");
+    await page.goto(base + "/#/connections/agents");
     await newBtn.click({ force: true });
     await page.waitForTimeout(300);
-    if (!page.url().includes("#/agents")) throw new Error("查看者点「新会话」不应跳走");
+    if (!page.url().includes("#/connections/agents")) throw new Error("查看者点「新会话」不应跳走");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
-    if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
+    if (await page.getByRole("button", { name: "让 Kumi 新建" }).count()) throw new Error("查看者不应看到「让 Kumi 新建」");
     // 权限说明各页同一种写法（PermissionNote：纸色底 + 图标），不是一行灰字（M3 验收）
     const look = await page.getByRole("note").filter({ hasText: "你是查看者" }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, icon: !!el.querySelector("svg") }));
     if (look.bg === "rgba(0, 0, 0, 0)" || !look.icon) throw new Error("Agent 列表的权限说明应与其他页面同一写法：" + JSON.stringify(look));

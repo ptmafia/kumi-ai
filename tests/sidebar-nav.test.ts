@@ -70,8 +70,11 @@ const order = (html: string, labels: string[]) => {
 test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "Agent", "连接与能力", "本体", "资产库", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
+  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "本体", "资产库", "连接与能力", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(html, />构建</);
+  // 单一主助手（设计 §4.5、效果图 07）：「团队」恰为本体、资产库、连接与能力、评估，没有 Agent 入口
+  assert.deepEqual([...html.matchAll(/data-nav="([a-z]+)"/g)].map((m) => m[1]), ["ontology", "assets", "connections", "evals"]);
+  assert.doesNotMatch(html, /truncate">Agent</);
   // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
   assert.doesNotMatch(html, /truncate">通知</);
   assert.equal(html.match(/aria-label="通知/g)?.length, 1);
@@ -97,28 +100,30 @@ test("窄屏抽屉里的侧栏不再放铃铛（顶部栏已经有一个）", as
   assert.doesNotMatch(html, /aria-label="通知/);
 });
 
-test("侧栏按角色裁剪：成员、查看者看不到「连接与能力」；查看者的「新会话」保留并说明为什么不能用", async () => {
+test("侧栏「团队」所有角色一样（「连接与能力」对成员、查看者也可见，编辑按钮在页签里按角色显示）；查看者的「新会话」保留并说明为什么不能用", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const render = (role: string) =>
     renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
-  assert.match(render("editor"), /连接与能力/);
-  for (const role of ["member", "viewer"]) {
+  for (const role of ["owner", "editor", "member", "viewer"]) {
     const html = render(role);
-    assert.doesNotMatch(html, /连接与能力/, role);
-    order(html, [">团队<", "Agent", "本体", "资产库", "评估"]);
+    order(html, [">团队<", "本体", "资产库", "连接与能力", "评估"]);
+    assert.doesNotMatch(html, /data-nav="agents"/, role);
   }
   assert.match(render("viewer"), /你是查看者，无法发起会话/);
 });
 
-test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口（按角色裁剪）、应用；底部是账号头像", async () => {
+test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口、应用；底部是账号头像；Agent 编辑页归在「连接与能力」下高亮", async () => {
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
-  const rail = (role: string) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route: { name: "agents" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
+  const rail = (role: string, route: any = { name: "agent", agentId: "a1" }) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   const owner = rail("owner");
-  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="Agent"', 'aria-label="连接与能力"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="连接与能力"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(owner, /aria-label="设置"/);
-  assert.match(owner, /aria-current="page"[^>]*aria-label="Agent"|aria-label="Agent"[^>]*aria-current="page"/);
+  assert.doesNotMatch(owner, /aria-label="Agent"/);
+  const current = /aria-current="page"[^>]*aria-label="连接与能力"|aria-label="连接与能力"[^>]*aria-current="page"/;
+  assert.match(owner, current);
+  assert.match(rail("owner", { name: "connections", tab: "agents" }), current);
   const member = rail("member");
-  assert.doesNotMatch(member, /连接与能力/);
+  assert.match(member, /aria-label="连接与能力"/);
   assert.doesNotMatch(member, /aria-label="设置"/);
 });
 
@@ -148,7 +153,7 @@ test("有等你处理的会话时：侧栏顶部「等你处理」带数量—�
   order(html, ['aria-label="通知"', "新会话", "搜索", 'aria-label="3 项等你处理"', ">等你处理<", ">团队<"]);
   assert.doesNotMatch(html, /待确认/);
   const rail = renderToStaticMarkup(tip(h(SidebarRail, { data, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
-  order(rail, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="3 项等你处理"', 'aria-label="Agent"']);
+  order(rail, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="3 项等你处理"', 'aria-label="本体"']);
   // 图标栏的铃铛与展开时一样有数量红点
   const unread = renderToStaticMarkup(tip(h(SidebarRail, { data: { ...data, unreadNotifications: 4 }, route: { name: "home" }, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   assert.match(unread, /aria-label="通知（4 条未读）"[\s\S]*?data-slot="bell-badge"[^>]*>4</);
@@ -179,6 +184,23 @@ test("「最近」每条会话前有所属 Agent 的小标识（AgentAvatar 的�
   assert.match(html, /aria-label="运行中"/);
   assert.match(html, /待审批/);
   assert.match(html, /truncate/);
+});
+
+test("单一主助手（效果图 07）：和 Kumi 的会话行首是 Kumi 标志、悬停写「Kumi · 标题」；属于某个 Agent 的会话仍是那个 Agent 的头像", () => {
+  const data = {
+    ...boot([session("k1", { name: "双 11 各渠道 ROAS", agentId: "kumi" }), session("k2", { name: "老会话", agentId: "kumi_sys" }), session("w1", { name: "周报看板数据核对", agentId: "w" })]),
+    assistant: { agentId: "kumi", canEdit: true, version: 1 },
+    resources: [
+      { id: "w", kind: "agent", name: "周报看板助手", data: { color: "violet" } },
+      // bootstrap.assistant 缺时按配置上的 system 标记认
+      { id: "kumi_sys", kind: "agent", name: "Kumi", data: { system: "kumi" } },
+    ],
+  };
+  const html = renderToStaticMarkup(h(SessionList, { data, route: { name: "home" }, refresh: noop }));
+  assert.match(html, /title="Kumi · 双 11 各渠道 ROAS"[^>]*>\s*<svg[^>]*viewBox="0 0 240 240"/);
+  assert.match(html, /title="Kumi · 老会话"[^>]*>\s*<svg[^>]*viewBox="0 0 240 240"/);
+  assert.match(html, /title="周报看板助手 · 周报看板数据核对"[\s\S]*?bg-agent-violet-bg/);
+  assert.doesNotMatch(html, /已删除的 Agent/);
 });
 
 // —— 固定的应用很多时 ——

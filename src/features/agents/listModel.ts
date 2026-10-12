@@ -1,64 +1,20 @@
-/** Agent 列表（spec §8）的纯函数：筛选、计数、元信息行、子 Agent 引用、近 7 天运行、复制与删除的文案。 */
+/** Agent 列表（「连接与能力 → Agent」页签）的纯函数：搜索、子 Agent 引用、近 7 天运行、复制与删除的文案。 */
 import type { AgentConfig, Resource, Session } from "../../../shared/types";
-import { agentCapabilities, agentModelLabel } from "@/app/agentInfo";
 import { locale, t } from "@/lib/i18n";
-import { compareNames, searchItems } from "../../../shared/match.ts";
+import { searchItems } from "../../../shared/match.ts";
 import { LIMITS, normalizeAgent, stripDangling } from "./model";
 
 export type AgentResource = Resource<AgentConfig>;
-/** 列表筛选：全部 / 我的（我是所有者）/ 共享给我（别人的）/ 草稿 / 已发布 */
-export type AgentFilter = "all" | "mine" | "shared" | "draft" | "ready";
-/** 排序：最近更新（默认）/ 名称 / 最近使用 */
-export type AgentSort = "updated" | "name" | "used";
 
-const statusOf = (a: AgentResource): "ready" | "draft" => (a.data?.status === "ready" ? "ready" : "draft");
-const inFilter = (a: AgentResource, f: AgentFilter, me: string) =>
-  f === "all" || (f === "mine" ? a.ownerId === me : f === "shared" ? a.ownerId !== me : statusOf(a) === f);
-
-/**
- * 筛选、排序、搜索（共用匹配函数：名称 > 拼音 > 描述）。搜索时按匹配度排，同分时按选定的排序。
- * lastUsed：Agent id → 最近一次会话活动的时间（没用过的排在「最近使用」的最后，再按更新时间）。
- */
-export function filterAgents(agents: AgentResource[], o: { query: string; filter: AgentFilter; sort: AgentSort; me: string; lastUsed: Map<string, number> }): AgentResource[] {
-  const lang = locale();
-  const byUpdated = (a: AgentResource, b: AgentResource) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
-  const cmp =
-    o.sort === "name"
-      ? (a: AgentResource, b: AgentResource) => compareNames(a.name, b.name, lang)
-      : o.sort === "used"
-        ? (a: AgentResource, b: AgentResource) => (o.lastUsed.get(b.id) ?? -1) - (o.lastUsed.get(a.id) ?? -1) || byUpdated(a, b)
-        : byUpdated;
-  const sorted = agents.filter((a) => inFilter(a, o.filter, o.me)).sort(cmp);
-  return searchItems(sorted, o.query, (a) => ({ name: a.name, description: a.data?.description }));
+/** 最近更新的在前；有搜索词时按匹配度排（共用匹配函数：名称 > 拼音 > 描述），同分时仍按更新时间。 */
+export function filterAgents(agents: AgentResource[], query: string): AgentResource[] {
+  const sorted = [...agents].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return searchItems(sorted, query, (a) => ({ name: a.name, description: a.data?.description }));
 }
-
-export function agentFilterCounts(agents: AgentResource[], me: string): Record<AgentFilter, number> {
-  const count = (f: AgentFilter) => agents.filter((a) => inFilter(a, f, me)).length;
-  return { all: agents.length, mine: count("mine"), shared: count("shared"), draft: count("draft"), ready: count("ready") };
-}
-
-/** 每个 Agent 最近一次真实会话的活动时间（「最近使用」排序用）：服务端按 kind = conversation、自己看得到的会话聚合好（bootstrap.agentLastUsed） */
-export const agentLastUsed = (lastUsed: Record<string, number> | undefined): Map<string, number> => new Map(Object.entries(lastUsed ?? {}));
 
 /** 把这个 Agent 当作子 Agent 的其他 Agent（服务端删除时不检查这类引用，spec §21）。 */
 export function subAgentParents(agentId: string, agents: AgentResource[]): AgentResource[] {
   return agents.filter((a) => a.id !== agentId && (a.data?.subAgentIds ?? []).includes(agentId));
-}
-
-/** 卡片元信息行（spec §8）："{模型} · N 技能 · N 工具 · N MCP · N 系统集成 · 记忆 · 被 N 个 Agent 作为子 Agent"，只列非零计数（裁定 M2-14）。 */
-export function agentMetaLine(agent: AgentResource, resources: Resource[]): string {
-  // 老数据兜底集中在 normalizeAgent：先补齐（例如缺 providerId 时补成 demo），再交给 M1 的 agentModelLabel（它的语义有 M1 的测试锁住，不改它）
-  const a = { ...agent, data: normalizeAgent(agent.data) };
-  const c = agentCapabilities(a);
-  const parts = [agentModelLabel(a, resources)];
-  if (c.skills) parts.push(c.skills === 1 ? t("1 技能") : t("{n} 技能", { n: c.skills }));
-  if (c.tools) parts.push(c.tools === 1 ? t("1 工具") : t("{n} 工具", { n: c.tools }));
-  if (c.mcps) parts.push(`${c.mcps} MCP`);
-  if (c.integrations) parts.push(c.integrations === 1 ? t("1 系统集成") : t("{n} 系统集成", { n: c.integrations }));
-  if (a.data.memoryEnabled) parts.push(t("记忆"));
-  const used = subAgentParents(agent.id, resources.filter((r) => r.kind === "agent") as AgentResource[]).length;
-  if (used) parts.push(used === 1 ? t("被 1 个 Agent 作为子 Agent") : t("被 {n} 个 Agent 作为子 Agent", { n: used }));
-  return parts.join(" · ");
 }
 
 /** 近 7 天的运行次数：服务端按自己看得到的会话聚合好（bootstrap.agentRuns7d，规模化审查 S-81） */

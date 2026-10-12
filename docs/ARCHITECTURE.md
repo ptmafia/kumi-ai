@@ -101,7 +101,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 ## 新建 Agent 与起草
 
-[设计](superpowers/specs/2026-10-09-agent-create-design.md)。新建是单独的页面（`#/agents/new`，`src/features/agents/create/`）：描述 → 起草 → 摘要卡上原地改 → 「创建并试用」（`POST /resources` 存成草稿，经 `setEditorHandoff` 把保存结果与「落到试用」交给编辑页）。编辑页（`src/features/agents/editor/`）只编辑已存在的 Agent，左栏 4 个页签，每个设置在哪个页签由 `src/features/agents/sections.ts` 的 `FIELD_PLACE` 决定（保存校验没过时据此切页签、展开「高级」里的组）。
+[设计](superpowers/specs/2026-10-09-agent-create-design.md)。没有表单式新建页了（单一主助手 S1-6，原 `AgentCreatePage` 已删）：「连接与能力 → Agent」的「让 Kumi 新建」与旧地址 `#/agents/new` 都回首页选中 Kumi、预填「帮我新建一个 Agent，用来」（`src/features/connections/agents/model.ts` `askKumiCreateLanding`），起草走 Kumi 对话（批 3 的 `draft_agent_from_session`，复用下面的起草与 `src/features/agents/create/` 的摘要卡）。Agent 列表是「连接与能力 → Agent」页签（`src/features/connections/agents/`），`#/agents` 解析成这个页签。编辑页（`src/features/agents/editor/`）只编辑已存在的 Agent，左栏 4 个页签，每个设置在哪个页签由 `src/features/agents/sections.ts` 的 `FIELD_PLACE` 决定（保存校验没过时据此切页签、展开「高级」里的组）。
 
 起草（`server/engine/agent-draft.ts`）是一次结构化输出的模型调用，不走构建助手会话：
 

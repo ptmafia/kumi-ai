@@ -32,8 +32,9 @@ export type Route =
   | { name: "chat"; sessionId: string }
   /** q：搜索词；kind：类型筛选（⌘K「查看全部」带过来） */
   | { name: "sessions"; q?: string; kind?: SessionPageKind }
-  | { name: "agents"; q?: string }
-  /** agentId = "new" 是新建页；tab：打开这个页签；focus：首页「去选择模型」→ 「基本」页签并聚焦模型（走查 K-05） */
+  /** Agent 编辑页。agentId = "new" 不是页面：打开 Kumi 新会话、预填「帮我新建一个 Agent，用来」（单一主助手设计 §4.5）；
+   * tab：打开这个页签；focus：首页「去选择模型」→ 「基本」页签并聚焦模型（走查 K-05）。
+   * Agent 列表不再是单独的页面：#/agents（含旧书签 #agents）解析成「连接与能力 → Agent」页签 */
   | { name: "agent"; agentId: string; tab?: AgentTab; focus?: "model" }
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
   /** back：从哪里来（站内地址，例如会话 #/c/xxx、模板对话框 #/ontology/core?start=1），集成抽屉里给「回到对话」 */
@@ -94,8 +95,6 @@ export function toHash(r: Route): string {
       const qs = p.toString().replace(/\+/g, "%20");
       return qs ? `#/sessions?${qs}` : "#/sessions";
     }
-    case "agents":
-      return r.q ? `#/agents?q=${e(r.q)}` : "#/agents";
     case "agent":
       return `#/agents/${e(r.agentId)}${r.tab || r.focus ? `?${[r.tab && `tab=${r.tab}`, r.focus && `focus=${r.focus}`].filter(Boolean).join("&")}` : ""}`;
     case "connections":
@@ -145,7 +144,7 @@ export function fromLegacy(view: string, id = ""): Route {
     case "sessions":
       return id ? { name: "chat", sessionId: id } : HOME;
     case "agents":
-      return { name: "agents" };
+      return { name: "connections", tab: "agents" };
     case "agent":
       return { name: "agent", agentId: id || "new" };
     case "tools":
@@ -194,7 +193,7 @@ function parse(raw: string): Route {
     case "agents": {
       if (!seg[1]) {
         const q = new URLSearchParams(query).get("q") || "";
-        return q ? { name: "agents", q } : { name: "agents" };
+        return { name: "connections", tab: "agents", ...(q ? { q } : {}) };
       }
       const qs = new URLSearchParams(query);
       const tab = qs.get("tab") ?? undefined;

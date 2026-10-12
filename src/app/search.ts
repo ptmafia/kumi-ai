@@ -43,7 +43,6 @@ const CONNECTION_KEYWORDS: Record<(typeof CONNECTION_TABS)[number], () => string
 function pageEntries(role: Role): (PageHit & { keywords: string })[] {
   const connections = t("连接与能力");
   const pages: (PageHit & { keywords: string })[] = [
-    { key: "agents", label: t("nav::Agent"), route: { name: "agents" }, kind: "page", keywords: t("search::新建 Agent 编辑") },
     { key: "sessions", label: t("全部会话"), route: { name: "sessions" }, kind: "page", keywords: t("search::会话 归档") },
     { key: "assets", label: t("资产库"), route: { name: "assets" }, kind: "page", keywords: t("search::文件 页面 目录 回收站") },
     { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 公共本体 对象") },
@@ -126,7 +125,7 @@ export function searchItems(query: string, local: SearchResult, sessions: { item
     out.push({ id: "more:sessions", group: "sessions", kind: "more", label: t("查看全部 {n} 个会话", { n: sessions.total ?? 0 }), route: { name: "sessions", q } });
   for (const a of local.agents) out.push({ id: `agent:${a.id}`, group: "agents", kind: "agent", label: a.name, route: { name: "home", agentId: a.id }, color: (a.data as any)?.color, avatar: (a.data as any)?.avatar });
   if (q && local.agentsTotal > local.agents.length)
-    out.push({ id: "more:agents", group: "agents", kind: "more", label: t("查看全部 {n} 个 Agent", { n: local.agentsTotal }), route: { name: "agents", q } });
+    out.push({ id: "more:agents", group: "agents", kind: "more", label: t("查看全部 {n} 个 Agent", { n: local.agentsTotal }), route: { name: "connections", tab: "agents", q } });
   return out;
 }
 

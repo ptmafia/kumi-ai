@@ -253,7 +253,7 @@ const dict: Record<string, string> = {
   "保存后点「连接测试」，发现服务提供的工具。": "Save, then click \"Test connection\" to discover the server's tools.",
   "已选满 {n} 个，先取消几个再选": "Limit of {n} reached. Uncheck some before selecting more",
   "连接与能力": "Connections",
-  "Agent 能用的工具、技能、记忆和系统集成，绑定到 Agent 后生效。": "Tools, skills, memory, and integrations that agents can use. They take effect once attached to an agent.",
+  "Kumi 和 Agent 能用的工具、技能、记忆和系统集成。": "Tools, skills, memory, and integrations that Kumi and agents can use.",
   "连接类型": "Connection type",
   "noun::连接": "connection",
   "noun::记忆": "memory",

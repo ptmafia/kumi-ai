@@ -161,16 +161,6 @@ test("「可以再加」（第四轮走查）：起草挪出来的会写能力�
   assert.deepEqual(cardFromDraft(result, "provider_1").optional, []);
 });
 
-test("取消新建（第四轮走查）：离开确认说的是「放弃这个新 Agent？」，不是「未保存的更改」；三语都有", async () => {
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../src/features/agents/create/AgentCreatePage.tsx", import.meta.url), "utf8");
-  assert.match(src, /discard: \{\s*title: t\("放弃这个新 Agent？"\)/);
-  for (const lang of ["en", "ja"] as const) {
-    assert.ok(DICTS[lang]["放弃这个新 Agent？"], lang);
-    assert.ok(DICTS[lang]["还没有创建，草稿里的内容离开后不会保留。"], lang);
-  }
-});
-
 test("「权限」行（编辑页「高级 · 权限」那一组）：起草推荐的照显示；Solo 永远关、免确认永远空；保存记忆要有记忆；原地开关", async () => {
   const { permissionSummary, setPermission } = await import("../src/features/agents/create/createModel.ts");
   const draft = { ...result, draft: { ...result.draft, permissions: { soloMode: true, memoryWrite: true, sandboxTools: true, sandboxConfirm: false, skillCreator: false, integrationCreator: false, autoApprove: ["tool_x"] } } };

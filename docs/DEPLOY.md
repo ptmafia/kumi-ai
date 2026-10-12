@@ -201,6 +201,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `SETTLE_WAIT_MS` / `STARTUP_SETTLE_BUDGET_MS` | 30000 / 10000 | 一次运行收尾的等待上限 / 启动收尾的时间预算 |
 | `SANDBOX_PREP_WAIT_MS` | 1500 | 运行开始时等沙箱的时间；没就绪就先开始这一轮，沙箱在后台继续打开 |
 | `SANDBOX_RESPONSE_MAX_BYTES` | 4194304 | 执行服务单次响应体上限 |
+| `SANDBOX_WATCH_POLL_MS` | 500 | 监视沙箱文件变化（技能目录等）的轮询间隔 |
 | `ASSET_FILE_MAX_BYTES` | 104857600 | 单个文件资产上限 |
 | `INTEGRATION_TIMEOUT_MS` | 30000 | 系统集成单次调用的时限 |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |

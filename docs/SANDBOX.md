@@ -16,7 +16,7 @@ Agent 跑命令、读写文件、运行技能里的脚本、做应用和项目�
    | `CF_SANDBOX_PREVIEW_DOMAIN` | 可选：桥接 Worker 配了 `PREVIEW_HOSTNAME`（子域名形式的预览）时填同一个域名，预览窗口才会放行嵌入 |
 
    前两项缺一个就视为平台**没有开通**执行服务。改了以后重启 Kumi 生效（`server/engine/cloudflare-platform.ts`）。
-3. 其他可调的环境变量（见 [DEPLOY.md](DEPLOY.md)）：`SANDBOX_EXEC_DEFAULT_TIMEOUT_MS`（命令没给 timeout 时的上限，默认 10 分钟）、`SANDBOX_EXEC_MAX_TIMEOUT_MS`（模型给的 timeout 夹到的上限，默认 15 分钟）、`SANDBOX_RESPONSE_MAX_BYTES`（执行服务单次响应体上限，默认 4 MB）、`SANDBOX_PREP_WAIT_MS`（运行开始时等沙箱就绪的时间，默认 1.5 秒）。
+3. 其他可调的环境变量（见 [DEPLOY.md](DEPLOY.md)）：`SANDBOX_EXEC_DEFAULT_TIMEOUT_MS`（命令没给 timeout 时的上限，默认 10 分钟）、`SANDBOX_EXEC_MAX_TIMEOUT_MS`（模型给的 timeout 夹到的上限，默认 15 分钟）、`SANDBOX_RESPONSE_MAX_BYTES`（执行服务单次响应体上限，默认 4 MB）、`SANDBOX_PREP_WAIT_MS`（运行开始时等沙箱就绪的时间，默认 1.5 秒）、`SANDBOX_WATCH_POLL_MS`（监视沙箱文件变化的轮询间隔，默认 500ms）。
 
 本机开发与走查可以用 `sandbox/local-executor`：实现同一套接口的替身，**没有任何隔离**，命令以你的用户身份直接在本机执行，只监听 127.0.0.1，每个会话的文件限制在 `DATA_DIR/sandbox-local/<workspaceId>/<sessionId>/` 下（工作目录就是它，不是 `/workspace`）。
 
@@ -88,8 +88,8 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 | 请求 | 说明 |
 |---|---|
 | `/env/open {key}` → `{envId, cwd}` | `key` 是 `workspaceId/sessionId`；同一个 key 复用同一个沙箱。`cwd` 是工作目录 `/workspace`。 |
-| `/env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}` | `timeout` 单位秒。成功 `{ok:true, value:{exitCode, stdout, stderr, truncated}}`；超时 / 无法启动 `{ok:false, error:{code:"timeout"\|"spawn_error"\|"unknown", message}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`。 |
-| `/env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines` / `readBinary` / `write` / `append` / `rename` / `info` / `list` / `exists` / `mkdir` / `remove` / `tempDir` / `tempFile` / `canonical` / `absolute` / `join`。失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi-agent-core 的 `FileErrorCode`。 |
+| `/env/exec {envId, command \| argv, cwd?, env?, timeout?, maxOutputBytes?, spill?}` | `command` 经沙箱的 shell 执行；`argv`（字符串数组）直接启动 `argv[0]`，参数原样传入、不经 shell 解析，程序不存在返回 `spawn_error`。`timeout` 单位秒。成功 `{ok:true, value:{exitCode, stdout, stderr, truncated, omitted:{stdout, stderr}, spillPath?}}`；超时 / 中止 / 无法启动 `{ok:false, error:{code:"timeout"\|"aborted"\|"spawn_error"\|"unknown", message, spillPath?}}`。stdout / stderr 各自只保留尾部 `maxOutputBytes`，被截掉的头部以 `omitted.<流>: {bytes, newlines, endsWithNewline}` 报告（Kumi 据此统计输出窗口的 skipped）。`spill: {afterBytes, afterLines}`：合并输出超过任一阈值时，完整输出写到沙箱里的临时文件，路径放在 `spillPath`。调用方断开连接时执行服务杀掉这条命令。 |
+| `/env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines` / `readBinary` / `write` / `append` / `truncate {size}` / `flush` / `rename` / `info` / `list` / `scan` / `exists` / `mkdir` / `remove` / `tempDir` / `tempFile` / `canonical` / `absolute` / `join`。失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi 的 `FileErrorCode`。`scan {targets:[{path, recursive?, exclude?:{hidden?, names?}}], maxEntries?}` → `{entries:[{path, kind, size, mtimeMs, ino}], truncated}`：目标本身跟随符号链接，是目录时列出其下条目（`recursive` 时整棵树、不跟随下面的符号链接，`exclude` 的名字与隐藏条目不列）；Kumi 的 `watch` 每 `SANDBOX_WATCH_POLL_MS`（默认 500ms）用它取一次快照比对。 |
 | `/env/expose {envId, port}` → `{url}` | 沙箱里监听 `port`（绑定 0.0.0.0）的服务的预览地址。 |
 | `/env/close {envId, destroy?}` | 释放本次运行的句柄；`destroy: true` 立即销毁容器。 |
 

@@ -50,7 +50,10 @@ export const tailBytes = (buf, maxBytes) => {
 export const resultJson = (r) =>
   r.ok
     ? { ok: true, value: r.value === undefined ? null : r.value }
-    : { ok: false, error: { code: r.error.code || "unknown", message: r.error.message, ...(r.error.path ? { path: r.error.path } : {}) } };
+    : {
+        ok: false,
+        error: { code: r.error.code || "unknown", message: r.error.message, ...(r.error.path ? { path: r.error.path } : {}), ...(r.error.spillPath ? { spillPath: r.error.spillPath } : {}) },
+      };
 
 /** FileInfo 里的 Uint8Array 等不可 JSON 化的东西：readBinary 走 base64。 */
 export const binaryJson = (r) => (r.ok ? { ok: true, value: Buffer.from(r.value).toString("base64") } : resultJson(r));
@@ -62,3 +65,31 @@ export const safeKey = (key) => {
   if (parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return null;
   return parts.join("/");
 };
+
+const NL = 0x0a;
+const countNewlines = (buf, from = 0, to = buf.length) => {
+  let n = 0;
+  for (let i = from; i < to; i++) if (buf[i] === NL) n++;
+  return n;
+};
+
+/**
+ * 按字节保留尾部，并报告丢掉了多少（字节数 / 换行数），供调用方的输出窗口统计 skipped。
+ * 切点落在 UTF-8 字符边界上（不把一个字符切成两半）。dropped 是此前已经丢掉的部分（流式保留尾部时累计）。
+ */
+export const tailWithOmitted = (buf, maxBytes, dropped = { bytes: 0, newlines: 0 }) => {
+  let start = buf.length > maxBytes ? buf.length - maxBytes : 0;
+  while (start > 0 && start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
+  return {
+    text: buf.subarray(start).toString("utf8"),
+    truncated: start > 0 || dropped.bytes > 0,
+    omitted: {
+      bytes: dropped.bytes + start,
+      newlines: dropped.newlines + countNewlines(buf, 0, start),
+      endsWithNewline: start > 0 ? buf[start - 1] === NL : !!dropped.endsWithNewline,
+    },
+  };
+};
+
+/** 一段输出里的换行数（流式保留尾部时累计丢弃量用）。 */
+export const newlinesIn = (buf) => countNewlines(buf);

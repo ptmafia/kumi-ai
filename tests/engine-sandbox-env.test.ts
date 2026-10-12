@@ -1,6 +1,7 @@
 /**
- * SandboxExecutionEnv（server/engine/sandbox-env.ts，spec Phase 9）：用 /env/* 协议实现 pi-agent-core 的
- * ExecutionEnv。后端是 Task 9 的本地执行器（进程内起、真实 HTTP、经 safeFetch）。
+ * SandboxExecutionEnv（server/engine/sandbox-env.ts，spec Phase 9）：用 /env/* 协议实现 pi 1.1 的 ExecutionEnv
+ * （旧 harness 的 capture / onUpdate 形状仍可用）。后端是本地执行器（进程内起、真实 HTTP、经 safeFetch）。
+ * 上游一致性套件见 tests/engine-sandbox-env-conformance.test.ts；这里测 Kumi 自己的约定（越界、超时、输出上限）。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,9 +16,9 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
 const { openSandboxEnv, SandboxExecutionEnv } = await import("../server/engine/sandbox-env");
-const { BACKGROUND_CONTEXT, FileError, ExecutionError, loadSkills, applyShellOutputUpdate, withAbortSignal } = await import(
-  "@earendil-works/pi-agent-core"
-);
+const { BACKGROUND_CONTEXT, loadSkills, applyShellOutputUpdate, withAbortSignal } = await import("@earendil-works/pi-agent-core");
+// 错误类型取 pi 1.1 的（SandboxExecutionEnv 实现的是 @earendil-works/pi-durable/env 的 ExecutionEnv）
+const { FileError, ExecutionError } = await import("@earendil-works/pi-durable/env");
 type ShellOutputView = import("@earendil-works/pi-agent-core").ShellOutputView;
 
 const rootDir = mkdtempSync(join(tmpdir(), "kumi-sbx-env-root-"));
@@ -199,4 +200,109 @@ test("exposePort：执行服务实现了 /env/expose 时返回预览地址；没
   } finally {
     await new Promise<void>((r) => bare.close(() => r()));
   }
+});
+
+// ---------- pi 1.1 新方法上 Kumi 自己的约定 ----------
+const { deliverOutput } = await import("../server/engine/sandbox-env");
+
+test("新方法同样走路径越界校验：openBinaryReader / openDirReader / truncateFile / flushFile / watch 越出沙箱根目录 → permission_denied", async () => {
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessEscape" });
+  const out = "../../../etc/hosts";
+  const codes = [
+    await env.openBinaryReader(out, undefined, ctx),
+    await env.openDirReader("../..", ctx),
+    await env.truncateFile(out, 0, ctx),
+    await env.flushFile(out, ctx),
+    await env.watch([{ path: "../..", recursive: true }], () => {}, ctx),
+  ].map((r) => (r.ok ? "ok" : r.error.code));
+  assert.deepEqual(codes, ["permission_denied", "permission_denied", "permission_denied", "permission_denied", "permission_denied"]);
+  assert.equal((await env.truncateFile("a.txt", -1, ctx)).ok, false);
+  await env.close();
+});
+
+test("truncateFile / flushFile：截短与补零到指定长度；文件不存在 → not_found", async () => {
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessTrunc" });
+  await env.writeFile("t.txt", "hello world", ctx);
+  assert.ok((await env.truncateFile("t.txt", 5, ctx)).ok);
+  const r = await env.readTextFile("t.txt", ctx);
+  assert.ok(r.ok && r.value === "hello");
+  assert.ok((await env.truncateFile("t.txt", 8, ctx)).ok);
+  const b = await env.readBinaryFile("t.txt", ctx);
+  assert.ok(b.ok && b.value.length === 8 && b.value[7] === 0);
+  assert.ok((await env.flushFile("t.txt", ctx)).ok);
+  const missing = await env.truncateFile("nope.txt", 0, ctx);
+  assert.ok(!missing.ok && missing.error.code === "not_found");
+  const missingFlush = await env.flushFile("nope.txt", ctx);
+  assert.ok(!missingFlush.ok && missingFlush.error.code === "not_found");
+  await env.close();
+});
+
+test("1.1 exec：超时仍按 Kumi 的夹取（最少 1 秒），spill 超过阈值时完整输出落在沙箱里的临时文件；cleanup 中止还在跑的命令", async () => {
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessExec11" });
+  const started = Date.now();
+  const t = await env.exec(["sh", "-c", "sleep 5"], { timeout: 0.01 }, ctx);
+  assert.ok(!t.ok && t.error.code === "timeout");
+  assert.ok(Date.now() - started >= 900, "timeout 被夹到至少 1 秒");
+
+  let out = "";
+  const s = await env.exec("seq 1 3000", { spill: { afterBytes: 1000, afterLines: 100 }, onOutput: (x) => void (out += x) }, ctx);
+  assert.ok(s.ok && s.value.exitCode === 0);
+  assert.ok(s.value.spillPath, "超过阈值应给出 spillPath");
+  const full = await env.readTextFile(s.value.spillPath!, ctx);
+  assert.ok(full.ok);
+  assert.equal(full.value.split("\n").length - 1, 3000);
+  assert.equal(out, full.value);
+  const small = await env.exec("echo hi", { spill: { afterBytes: 1000, afterLines: 100 } }, ctx);
+  assert.ok(small.ok && small.value.spillPath === undefined);
+
+  const running = env.exec(["sh", "-c", "sleep 5"], undefined, ctx);
+  setTimeout(() => void env.cleanup(ctx), 100);
+  const r = await running;
+  assert.ok(!r.ok && r.error.code === "aborted");
+  await env.close();
+});
+
+test("1.1 exec 输出上限：执行服务截掉的头部计入 skipped，窗口内的尾部原样保留，字节数与行数守恒", async () => {
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessWindow" });
+  // 约 1.9MB 输出：超过执行服务的保留量（window.maxBytes×2 与默认 100KB 的较大者）
+  const lines = 200_000;
+  const window = { maxBytes: 300, maxLines: 4, minIntervalMs: 0, bytesPerSecond: 1e9 };
+  let bytes = 0;
+  let newlines = 0;
+  let tail = "";
+  const r = await env.exec(["sh", "-c", `seq 1 ${lines}`], {
+    window,
+    onOutput: (text, _c, info) => {
+      if (info.skipped) {
+        bytes += info.skipped.bytes;
+        newlines += info.skipped.newlines;
+        tail = "";
+      }
+      bytes += Buffer.byteLength(text);
+      newlines += text.split("\n").length - 1;
+      tail += text;
+    },
+  }, ctx);
+  assert.ok(r.ok && r.value.exitCode === 0);
+  let expectedBytes = 0;
+  for (let i = 1; i <= lines; i++) expectedBytes += String(i).length + 1;
+  assert.equal(bytes, expectedBytes);
+  assert.equal(newlines, lines);
+  assert.ok(tail.endsWith("199997\n199998\n199999\n200000\n"));
+  assert.ok(Buffer.byteLength(tail) < 100 * 1024, "交付的只是窗口附近的尾部");
+  await env.close();
+});
+
+test("deliverOutput：没有窗口时按流交付；窗口跨两个流时块的 stream 取最后一个流；没超出窗口不报 skipped", () => {
+  const got: Array<[string, string, unknown]> = [];
+  const emit = (text: string, info: { stream: string; skipped?: unknown }) => void got.push([info.stream, text, info.skipped]);
+  deliverOutput([{ stream: "stdout", text: "a\n" }, { stream: "stderr", text: "b\n" }], undefined, emit);
+  assert.deepEqual(got, [["stdout", "a\n", undefined], ["stderr", "b\n", undefined]]);
+  got.length = 0;
+  const window = { maxBytes: 1000, maxLines: 1, minIntervalMs: 0, bytesPerSecond: 1e9 };
+  deliverOutput([{ stream: "stdout", text: "1\n2\n3\n" }, { stream: "stderr", text: "e\n" }], window, emit);
+  assert.deepEqual(got, [["stderr", "3\ne\n", { bytes: 4, newlines: 2, endsWithNewline: true }]]);
+  got.length = 0;
+  deliverOutput([{ stream: "stdout", text: "x\n" }], window, emit);
+  assert.deepEqual(got, [["stdout", "x\n", undefined]]);
 });

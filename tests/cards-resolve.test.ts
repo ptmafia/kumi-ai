@@ -188,3 +188,43 @@ test("渠道规则的提示随卡片带上（Google 标题超 30 宽度）", () 
   );
   assert.deepEqual(r.card.warnings, [{ path: "headlines/0", rule: "google_headline_length", max: 30, actual: 34 }]);
 });
+
+test("走查 12 N9：表格文字列的 $ref 取到分组键（带点）里的标题；整行引用时分组值是对象也取标题", () => {
+  const metric: StepSource = {
+    stepId: "call_metric",
+    label: "订单金额合计",
+    ok: true,
+    text: "",
+    value: { rows: [{ group: { "member_points_12.member": { id: "o1", title: "M1002" } }, value: 2160 }, { group: { "member_points_12.member": { id: "o2", title: "M1004" } }, value: 1398 }] },
+  };
+  const look = (id: string) => (id === "call_metric" ? metric : undefined);
+  const columns = [
+    { key: "member", label: "会员", type: "text" },
+    { key: "amount", label: "订单金额合计", type: "currency" },
+  ];
+  const cells = resolveCard(
+    spec({
+      type: "table",
+      title: "名单",
+      data: {
+        columns,
+        rows: [0, 1].map((i) => ({ member: { $ref: `call_metric#/rows/${i}/group/member_points_12.member/title` }, amount: { $ref: `call_metric#/rows/${i}/value` } })),
+      },
+    }),
+    look,
+  );
+  assert.deepEqual((cells.card.data as any).rows, [
+    { member: "M1002", amount: 2160 },
+    { member: "M1004", amount: 1398 },
+  ]);
+  assert.equal(cells.verification.status, "verified");
+  // 指到对象本身（少写了 /title）也显示标题
+  const obj = resolveCard(spec({ type: "table", title: "名单", data: { columns, rows: [{ member: { $ref: "call_metric#/rows/0/group/member_points_12.member" }, amount: { $ref: "call_metric#/rows/0/value" } }] } }), look);
+  assert.equal((obj.card.data as any).rows[0].member, "M1002");
+  // 整行引用 + map
+  const whole = resolveCard(spec({ type: "table", title: "名单", data: { columns, rows: { $ref: "call_metric#/rows", map: { member: "/group/member_points_12.member", amount: "/value" } } } }), look);
+  assert.deepEqual((whole.card.data as any).rows, [
+    { member: "M1002", amount: 2160 },
+    { member: "M1004", amount: 1398 },
+  ]);
+});

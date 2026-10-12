@@ -174,6 +174,27 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     return undefined;
   };
 
+  /**
+   * 文字格子：直接写的原样；对象（分组值 { id, title }、关系那头的对象）取 title / name（走查 12 N9：会员列空着）。
+   * $ref 指到文字（分组键带点：group/member_points_12.member/title）时取原文，不按数字解析。
+   */
+  const plainCell = (cell: unknown): string | number | null => {
+    if (typeof cell === "number" || typeof cell === "string" || cell === null) return cell;
+    if (cell === undefined) return null;
+    if (isObject(cell)) {
+      const t = cell.title ?? cell.name ?? cell.label;
+      return typeof t === "string" || typeof t === "number" ? t : null;
+    }
+    return String(cell);
+  };
+  const textCell = (cell: { $ref: string }): string | number | null => {
+    const { stepId, pointer } = splitRef(cell.$ref);
+    const s = source(stepId);
+    if (!s) return null;
+    const x = getPointer(docOf(s), pointer);
+    return Array.isArray(x) ? null : plainCell(x);
+  };
+
   /** 行：数组原样（逐格解析），或整行 $ref + map */
   const resolveRows = (raw: unknown, numericKeys: Set<string>, max: number, path: string): TableRow[] => {
     let rows: Record<string, unknown>[];
@@ -201,8 +222,9 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
             out[k] = n ? n.value : null;
           } else if (cell === null || cell === undefined || cell === "") out[k] = null;
           else out[k] = mark(`${path}/${i}/${k}`, resolveValue(cell));
-        } else if (isRef(cell) || isCalc(cell)) out[k] = resolveValue(cell).value;
-        else out[k] = typeof cell === "number" || typeof cell === "string" || cell === null ? cell : cell === undefined ? null : String(cell);
+        } else if (isRef(cell)) out[k] = textCell(cell);
+        else if (isCalc(cell)) out[k] = resolveValue(cell).value;
+        else out[k] = plainCell(cell);
       }
       return out;
     });

@@ -148,7 +148,7 @@ export function MentionPicker({ current, options, recentIds, popularIds, onChang
       maxHeight={maxHeight}
       footer={t("↑↓ 选择 · Enter 提及 · Esc 关闭")}
     >
-      <PickerGroup first title={t("请它来回答")} />
+      <PickerGroup first title={t("交给 Agent 回答")} />
       {list.map((a, i) => (
         <AgentOption key={a.id} id={`${listId}-${i}`} agent={a} active={i === active} current={a.id === current?.id} onPick={() => pick(i)} onHover={() => setActive(i)} />
       ))}

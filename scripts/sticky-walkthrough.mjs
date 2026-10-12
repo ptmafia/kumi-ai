@@ -186,9 +186,10 @@ try {
   await page.getByText("好，吸顶走查", { exact: false }).first().waitFor({ timeout: 15000 });
 
   const boot = await must("读取 bootstrap", api("GET", "/bootstrap"));
-  const demoAgent = boot.resources.find((r) => r.kind === "agent");
-  const demoData = (await must("读取示例 Agent", api("GET", `/resources/${demoAgent.id}`))).data;
-  const agentCount = () => api("GET", "/bootstrap").then((r) => r.body.resources.filter((x) => x.kind === "agent").length);
+  // 单一主助手 S1-1：新工作空间没有示例 Agent，bootstrap 里只有 Kumi（不在 Agent 列表里）。灌的 Agent 用一份普通配置，计数不算 Kumi
+  const kumiId = boot.assistant?.agentId;
+  const demoData = { prompt: "你是营销分析助手。先弄清用户要什么，再选技能和工具。" };
+  const agentCount = () => api("GET", "/bootstrap").then((r) => r.body.resources.filter((x) => x.kind === "agent" && x.id !== kumiId).length);
   const addAgents = async (total) => {
     for (let i = await agentCount(); i < total; i++)
       await must("建 Agent", api("POST", "/resources", { kind: "agent", name: `走查 Agent ${String(i + 1).padStart(2, "0")}`, data: { ...demoData, status: "draft", description: "走查用：分析转化漏斗与流量质量，给出有依据、可验证的优化建议。" } }));
@@ -215,17 +216,22 @@ try {
 
   // ---- 头号例子：只有 8 个 Agent 的 Agent 列表
   await addAgents(8);
-  await check("Agent列表-8个", "#/agents");
+  // 后面建会话、看编辑页用的 Agent：灌进去的第一个（Kumi 的编辑页不能进）
+  const demoAgent = (await must("读取 bootstrap", api("GET", "/bootstrap"))).resources.find((r) => r.kind === "agent" && r.id !== kumiId);
+  // Agent 列表是「连接与能力 → Agent」页签（单一主助手 S1-6）
+  await check("Agent列表-8个", "#/connections/agents");
   // 精确复现用户实例的几何：把视口调到「原本只长出 7px」，滚到底大标题必须完全滚走
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(base + "/#/agents");
+  await page.goto(base + "/#/connections/agents");
   await page.reload();
   await page.waitForTimeout(1200);
   const contentH = await page.evaluate(() => {
-    const sc = document.querySelector('[data-slot="page-toolbar"]').parentElement;
+    // 与 measure 同一个滚动容器：页头往上找第一个能滚的祖先（「连接与能力 → Agent」页签里页头不再直接挂在滚动容器下）
+    let sc = document.querySelector('[data-slot="page-toolbar"]').parentElement;
+    while (sc && !["auto", "scroll"].includes(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
     return sc.scrollHeight - Number(sc.dataset.collapseRoom || 0) - sc.clientHeight + innerHeight;
   });
-  await check("Agent列表-8个-只长出7px", "#/agents", { viewports: [[1280, contentH - 7]] });
+  await check("Agent列表-8个-只长出7px", "#/connections/agents", { viewports: [[1280, contentH - 7]] });
   const headline = report.at(-1);
   if (headline.natural !== 7) errors.push(`头号例子没复现：原本长出 ${headline.natural}px（应为 7px）`);
 
@@ -249,7 +255,7 @@ try {
   const setId = firstSet.id;
 
   // ---- 每个页面
-  await check("Agent列表-30个", "#/agents");
+  await check("Agent列表-30个", "#/connections/agents");
   for (const tab of ["tools", "mcp", "skills", "memory", "integrations"]) await check(`连接与能力-${tab}`, `#/connections/${tab}`);
   await check("资产库-根", "#/assets");
   await check("资产库-目录内", `#/assets?folder=${folders[0].id}`);
@@ -263,8 +269,8 @@ try {
   await check("探索应用-我的", "#/apps/mine");
   await check("全部会话", "#/sessions");
   for (const tab of ["models", "members", "api-keys", "publish", "sharing", "audit", "data"]) await check(`设置-${tab}`, `#/settings/${tab}`);
+  // #/agents/new 不再是页面（打开 Kumi 会话并预填），不量
   await check("Agent编辑页", `#/agents/${demoAgent.id}`);
-  await check("新建Agent", "#/agents/new");
 
   // ---- 抽屉与通知面板：内容滚到底，头部（标题与关闭）仍在视口里
   const drawerHead = async (name, viewports = VIEWPORTS) => {

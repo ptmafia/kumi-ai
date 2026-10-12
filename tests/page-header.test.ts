@@ -54,12 +54,12 @@ test("表头贴在页头下面：资产库的表头、审计日志的表头用 t
 
 test("列表页与长页面都用吸顶页头；搜索、筛选、页签在页头里（或页头下的 StickyBar），不会滚出视野", () => {
   const pages: [string, RegExp][] = [
-    ["src/features/agents/list/AgentListPage.tsx", /<PageHeader/],
     ["src/features/connections/ConnectionsPage.tsx", /<PageHeader[\s\S]*<TabsList[\s\S]*<\/PageHeader>/],
     ["src/features/connections/ConnectionsTab.tsx", /<StickyBar/],
     ["src/features/connections/skills/SkillsTab.tsx", /<StickyBar/],
     ["src/features/connections/memory/MemoryTab.tsx", /<StickyBar/],
     ["src/features/connections/integrations/IntegrationsTab.tsx", /<StickyBar/],
+    ["src/features/connections/agents/AgentsTab.tsx", /<StickyBar/],
     ["src/features/assets/AssetsPage.tsx", /<PageHeader/],
     ["src/features/evals/EvalsPage.tsx", /<PageHeader/],
     ["src/features/evals/EvalSetPage.tsx", /<StickyPageBar/],

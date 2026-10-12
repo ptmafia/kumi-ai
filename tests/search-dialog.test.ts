@@ -34,7 +34,7 @@ test("有查询：页面 → 会话（服务端结果）→ Agent；被截断的
   assert.deepEqual(more.map((i) => i.route), [
     { name: "connections", tab: "integrations", q: "销售" },
     { name: "sessions", q: "销售" },
-    { name: "agents", q: "销售" },
+    { name: "connections", tab: "agents", q: "销售" },
   ]);
   assert.match(more[1].label, /23/);
   assert.equal(items.find((i) => i.id === "session:会话2")?.archived, true);

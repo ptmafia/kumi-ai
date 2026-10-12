@@ -217,11 +217,11 @@ try {
     await p.goto(base + `/#/?agent=${agent.id}`);
     await p.reload();
     await box().waitFor();
-    check((await box().getAttribute("placeholder")) === "给 Agent 发消息，@ 引用资产，/ 使用技能或模板", "提示语不对");
+    // 单一主助手 S1-3：首页没有 Agent 选择；?agent= 是能 @ 的 Agent 时预先 @ 它（输入框开头「↪ 营销助手 ×」），这一条由它回答
+    check((await box().getAttribute("placeholder")) === "给 营销助手 发消息", "提示语不对：" + (await box().getAttribute("placeholder")));
+    check((await p.locator("[data-mention-token]").innerText()).includes("营销助手"), "输入框开头没有预先 @ 营销助手");
     for (const sel of ['[aria-label="添加附件、引用资产、使用技能或模板"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
-    // 首页选 Agent 在输入框上方「开始新会话 · 和 [X ⌄] 聊」，底栏不放（2026-10-09 @ Agent 方案 A）
-    check(await p.locator('[data-home-start] [aria-label="选择 Agent"]').count(), "输入框上方没有「开始新会话 · 和 X 聊」");
-    check(!(await p.locator('[data-composer-root] [aria-label="选择 Agent"]').count()), "底栏还有 Agent 选择");
+    check(!(await p.locator('[aria-label="选择 Agent"]').count()), "首页还有 Agent 选择");
     await geometry("首页 1280×800");
   });
   await step("首页-输入斜杠打开技能与模板选择", async () => {
@@ -321,8 +321,9 @@ try {
     await box().focus();
     await p.keyboard.type("/");
     await p.locator("[data-slash-picker]").waitFor();
+    // 会话属于 Kumi，首页 @ 的营销助手只答了第一条（发送后改回 Kumi）：会话页的 / 是 Kumi 的——看得到的技能都可用、没有「去开启」
     const convList = await slashNames();
-    check(JSON.stringify(convList) === JSON.stringify(homeList), "会话页 / 与首页不一致：" + JSON.stringify({ home: homeList, conv: convList }));
+    check(convList.usable.includes("/kumi-cards") && convList.usable.includes("/ad-copy") && !convList.locked.length, "会话页 / 不对（Kumi）：" + JSON.stringify(convList));
     await p.keyboard.press("Escape");
     await clear();
     await p.goto(base + `/#/c/${sid}`);
@@ -336,14 +337,14 @@ try {
     check(await p.locator("[data-session-agent]").count(), "页头没有会话的 Agent");
     check(!(await p.locator("[data-agent-badge], [data-responder]").count()), "会话底栏还有 Agent");
     await geometry("会话 1280×800");
+    // 首页建的会话属于 Kumi（单一主助手 S1-3）：写操作每次确认，确认方式里没有「自动运行」，默认就是「始终询问」
     await p.locator("[data-approval-mode]").focus();
     await p.keyboard.press("Enter");
     await p.getByRole("menuitemradio", { name: /始终询问/ }).waitFor();
+    check(!(await p.getByRole("menuitemradio", { name: /自动运行/ }).count()), "Kumi 会话的确认方式不该有「自动运行」");
     await shot("会话-确认方式菜单");
-    await p.getByRole("menuitemradio", { name: /始终询问/ }).focus();
-    await p.keyboard.press("Enter");
-    await until(async () => (await api("GET", `/sessions/${sid}`)).body?.session?.approvalMode === "ask");
-    check((await p.locator("[data-approval-mode]").getAttribute("data-approval-mode")) === "ask", "底栏没有更新");
+    await p.keyboard.press("Escape");
+    check((await p.locator("[data-approval-mode]").getAttribute("data-approval-mode")) === "ask", "Kumi 会话默认应是始终询问");
   });
   await step("会话-推理深度只对这一条生效", async () => {
     await p.locator("[data-reasoning]").focus();
@@ -369,6 +370,15 @@ try {
 
   // ---- 模板参数表单
   await step("会话-选带参数的模板弹出表单", async () => {
+    // 模板是营销助手的：会话属于 Kumi，先 @ 营销助手（这一条由它回答），/ 里才有它的模板
+    await box().focus();
+    await p.keyboard.type("@营销助手");
+    await p.locator("[data-reference-picker]").waitFor();
+    await p.keyboard.press("Enter");
+    await p.locator("[data-mention-token]").waitFor();
+    // 选中后输入框下一帧才把「@营销助手」拿掉、放回光标：等它放完再打字
+    await p.waitForTimeout(300);
+    await box().fill("");
     await box().focus();
     await p.keyboard.type("/week");
     await p.locator("[data-slash-picker]").waitFor();
@@ -413,6 +423,14 @@ try {
     await p.getByRole("button", { name: "拒绝" }).first().click().catch(() => {});
   });
 
+  // 模板表单的尺寸 / 语言截图用一个营销助手自己的会话（首页建的会话属于 Kumi，模板要先 @ 它，上面已走过）
+  let tplSid = "";
+  {
+    const r = await api("POST", "/sessions", { agentId: agent.id });
+    check(r.status === 201, "建营销助手的会话失败：" + JSON.stringify(r.body));
+    tplSid = r.body?.id ?? "";
+  }
+
   // ---- 其他尺寸：1280×640、窄屏；首页居中、会话底部
   for (const [w, h] of [[1280, 640], [390, 844]]) {
     await step(`尺寸 ${w}×${h}-会话 斜杠选择`, async () => {
@@ -428,6 +446,8 @@ try {
       await clear();
     });
     await step(`尺寸 ${w}×${h}-会话 模板表单`, async () => {
+      await p.goto(base + `/#/c/${tplSid}`);
+      await box().waitFor();
       await box().focus();
       await p.keyboard.type("/week");
       // 等选择列表出来再按 Enter（会话页刚载入时会把焦点放回输入框，偶尔吞掉打字）
@@ -614,7 +634,7 @@ try {
       await clear();
     });
     await step(`截图-${lang}-会话 模板表单`, async () => {
-      await p.goto(base + `/#/c/${sid}`);
+      await p.goto(base + `/#/c/${tplSid}`);
       await box().waitFor();
       // 会话页刚打开时技能与模板还没到，这时打的「/week」以前不会弹出选择（第二轮走查 en 这一步超时的根因，Composer 已改成
       // 列表到了再补开）：这里照常一打开就打字，正好覆盖这种情况

@@ -29,7 +29,7 @@ test("没连接时「去连接」是主按钮，「打开集成」是次要按�
 });
 
 test("K-46：卡片文字区占满剩余宽度、按钮另起一组可换行；元信息每一项不在中间断行", () => {
-  const html = renderToStaticMarkup(h(IntegrationCard, { integration: { id: "i1", name: "Sheets", status: "draft", connected: false }, canBind: true }));
+  const html = renderToStaticMarkup(h(IntegrationCard, { integration: { id: "i1", name: "Sheets", status: "draft", connected: false }, canPublish: true }));
   assert.doesNotMatch(html, /max-w-md/);
   assert.match(html, /<span class="whitespace-nowrap">系统集成<\/span>/);
   assert.match(html, /<span class="whitespace-nowrap">草稿<\/span>/);

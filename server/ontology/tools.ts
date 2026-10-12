@@ -5,6 +5,7 @@
 // - 每次执行：check（中断、成员资格、会话、Agent 还在）→ 重读 Agent 配置确认绑定还在 → 运行者仍看得到这个本体。
 // - 只读：describe_ontology 登记 local；其余三个 remote（数据会变）。全部免确认、幂等。结果是 JSON 文本，卡片可以 $ref。
 // - 指标暂不可算、截断、币种分行、集成缺失 / 没连接：结果或错误里写明怎么如实告诉用户、下一步做什么（缺集成 → 集成构建；没连接 → 去连接）。
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type } from "typebox";
 import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
@@ -33,6 +34,7 @@ import { metricNotes, queryNotes } from "./notes.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
+import { entryView, noteOntologyUse, ontologySummaryForScope, pickScope, searchCatalog, useScope, type KumiOntologyCatalog } from "./kumi-scope.ts";
 
 /** compileTools 里的私有工具函数（避免 server/engine/tools.ts ↔ 本文件循环引用） */
 export type OntologyToolKit = {
@@ -132,11 +134,12 @@ function grantingUnits(rt: OntologyRuntime, ontologyId?: string): { id: string; 
 }
 
 /** 执行前：check + 绑定还在 + 运行者还看得到（至少一个给出访问权的单元） */
-export async function guard(kit: OntologyToolKit, tc: ToolContext, context: ChordContext, ontologyId?: string): Promise<OntologyRuntime> {
+export async function guard(kit: OntologyToolKit, tc: ToolContext, context: ChordContext, ontologyId?: string, scoped?: OntologyRuntime): Promise<OntologyRuntime> {
   await kit.check(tc, context);
-  const rt = tc.ontology;
+  // 主助手 Kumi 的目录模式（server/ontology/kumi-scope.ts）：这次调用用的是按需装的那一套
+  const rt = scoped ?? tc.ontology;
   if (!rt) fail(403, "这个 Agent 没有绑定本体");
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   // 基准题评估（变更前后对比）用构建助手跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
   const bound = new Set([...(cfg.ontology?.ids ?? []), ...(tc.ontologyEval ? [tc.ontologyEval.id] : [])]);
   const units = grantingUnits(rt!, ontologyId);
@@ -715,6 +718,39 @@ export function ontologyReadApi(ctx: Context, rt: OntologyRuntime) {
   };
 }
 
+// ---------------------------------------------------------------- 主助手 Kumi 的目录模式
+
+/**
+ * describe_ontology 在目录模式下不需要装运行时的两种情况：带 query 找本体；什么都没指明（不写 ontology、也没有唯一在用的场景）时列出全部本体。
+ * 其余情况返回 null，照常按选中的那一套描述。
+ */
+async function describeCatalog(
+  kit: OntologyToolKit,
+  tc: ToolContext,
+  context: ChordContext,
+  cat: KumiOntologyCatalog,
+  p: DescribeArgs & { ontology?: string; query?: string },
+  detailAsked: boolean,
+): Promise<Record<string, unknown> | null> {
+  if (p.query?.trim() && !p.ontology) {
+    await kit.check(tc, context);
+    const hits = searchCatalog(cat.entries, p.query);
+    return {
+      query: p.query,
+      ontologies: hits.map(entryView),
+      note: hits.length
+        ? zh("用 describe_ontology 带 ontology（上面的标识）看那一套的摘要")
+        : zh("没有找到相关的本体：换个说法再找，或照实告诉用户还没有这方面的本体（可以建议新建）"),
+    };
+  }
+  const inUse = [...(tc.ontologyInUse ?? [])].filter((id) => cat.entries.some((e) => e.id === id && e.layer === "scenario"));
+  if (!p.ontology && !detailAsked && !p.q && inUse.length !== 1) {
+    await kit.check(tc, context);
+    return { ontologies: cat.entries.map(entryView), note: zh("这是全部本体的目录。用 describe_ontology 带 ontology（标识）看某一套的摘要；多个场景都可能相关时先用 ask_user 让用户选") };
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- 编译
 
 /** 编译本体读工具（tc.ontology 已装好时）。登记步骤名、免确认、幂等、只读 */
@@ -728,21 +764,59 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     kit.markIdempotent(tc, name, true);
     kit.markReadOnly(tc, name, name === "describe_ontology" ? "local" : "remote");
   }
+  // 主助手 Kumi 的目录模式（server/ontology/kumi-scope.ts）：四个读工具多一个 ontology 参数，describe_ontology 还能按 query 找本体
+  const catalog = !!tc.ontologyCatalog;
+  const ontologyParam = Type.Optional(Type.String({ maxLength: 120, description: "用哪一套本体：目录里的标识（例如 promo）、名称或 id。这次对话只用过一套时可以不写；用过不止一套时必须写" }));
+  const withOntology = <T extends { properties: Record<string, unknown> }>(schema: T): T => (catalog ? (Type.Object({ ...schema.properties, ontology: ontologyParam } as never) as unknown as T) : schema);
+  const dParams = catalog
+    ? Type.Object({ ...describeParams.properties, ontology: ontologyParam, query: Type.Optional(Type.String({ maxLength: 80, description: "按关键词找本体（名称、说明、触发词、类型与指标的叫法），目录里没列出的用它找；只返回匹配的本体，不带细节" })) })
+    : describeParams;
+  /** 这次调用用哪个运行时：目录模式按 ontology 参数 / 在用的那一套（并记进在用、激活动作）；否则就是绑定的运行时 */
+  const pickedScope = async (t: ToolContext, context: ChordContext, want: string | undefined, name: string | undefined) => {
+    if (!t.ontologyCatalog) return undefined;
+    await kit.check(t, context);
+    const picked = await pickScope(t, await agentCfgOf(t), want, name);
+    await useScope(t, context, picked.entry);
+    return picked;
+  };
+  /** 记本体出处：实际所在的那一套；目录模式下选中的场景也记上（场景复用的公共指标，两套都算用到） */
+  const noteUse = (t: ToolContext, r: OntologyRuntime, picked: { entry: { id: string } } | undefined, ownerId: string | undefined, detail: string[]) => {
+    noteOntologyUse(t, r, ownerId, detail);
+    if (picked && picked.entry.id !== ownerId) noteOntologyUse(t, r, picked.entry.id, detail);
+  };
   const span = <T>(context: ChordContext, attrs: Record<string, string | number>, fn: (s: { setAttributes(a: Record<string, string | number | boolean>): void }) => Promise<T>) =>
     getTelemetryContext(context).startSpan({ name: "kumi.ontology.query", attributes: attrs }, fn as never) as Promise<T>;
 
   tools.push({
     name: "describe_ontology",
     label: ONTOLOGY_TOOL_LABELS.describe_ontology,
-    description:
-      "读绑定的本体：不带参数是概览（类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，可以 q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的全部细节（属性、验证规则、AI 指令、口径、可按的维度、版本、能不能算）。",
-    parameters: describeParams,
+    description: catalog
+      ? "读本体（系统提示词里只有目录）：带 ontology（目录里的标识）不带别的参数，返回那一套的摘要（类型、指标、口径、AI 指令、动作）；再带 type / metric / link / action 之一看那一项的全部细节，带 q 在那一套里按关键词筛。" +
+        "带 query 按关键词找本体（目录里没列出的）。什么都不带时列出全部本体。这次对话只用过一套本体时 ontology 可以不写。"
+      : "读绑定的本体：不带参数是概览（类型、关系、指标、分群、动作的名字与一句话；本体大时只列名字与每类数量，可以 q 按关键词筛、page 翻页）；带 type / metric / link / action 之一看那一项的全部细节（属性、验证规则、AI 指令、口径、可按的维度、版本、能不能算）。",
+    parameters: dParams,
     executionMode: "sequential",
-    async execute(_id, params, _u, toolContext, _inv, context) {
-      const ontologyId = params.type ? toolContext.ontology?.types.get(params.type)?.ontologyId : undefined;
-      const r = await guard(kit, toolContext, context, ontologyId);
+    async execute(_id, raw, _u, toolContext, _inv, context) {
+      const params = raw as DescribeArgs & { ontology?: string; query?: string };
+      const cat = toolContext.ontologyCatalog;
+      const detailAsked = !!(params.type || params.metric || params.link || params.action);
+      if (cat) {
+        const out = await describeCatalog(kit, toolContext, context, cat, params, detailAsked);
+        if (out) return kit.textResult(out);
+      }
+      const picked = await pickedScope(toolContext, context, params.ontology, params.type ?? params.metric);
+      const scoped = picked?.rt;
+      const ontologyId = params.type ? (scoped ?? toolContext.ontology)?.types.get(params.type)?.ontologyId : undefined;
+      const r = await guard(kit, toolContext, context, ontologyId, scoped);
       try {
-        return kit.textResult(await describe(toolContext.ctx, r, params));
+        // 目录模式下只写了 ontology：给那一套的摘要（与系统提示词里的摘要同一份写法，3,000 tokens 上限）
+        if (picked && !detailAsked && !params.q && !params.page) {
+          noteOntologyUse(toolContext, picked.rt, picked.entry.id, ["describe"]);
+          return kit.textResult(ontologySummaryForScope(picked.rt, picked.entry));
+        }
+        const out = await describe(toolContext.ctx, r, params);
+        noteOntologyUse(toolContext, r, (out as { ontology?: { id?: string } }).ontology?.id ?? picked?.entry.id, ["describe"]);
+        return kit.textResult(out);
       } catch (e) {
         await recordMissingMetric(toolContext, r, e, params.metric);
         throw e;
@@ -759,10 +833,12 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       "coverage 为 full 时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
       "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
       "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
-    parameters: resolveParams,
+    parameters: withOntology(resolveParams),
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
-      const r = await guard(kit, toolContext, context, params.type ? toolContext.ontology?.types.get(params.type)?.ontologyId : undefined);
+      const picked = await pickedScope(toolContext, context, (params as { ontology?: string }).ontology, params.type);
+      const scoped = picked?.rt;
+      const r = await guard(kit, toolContext, context, params.type ? (scoped ?? toolContext.ontology)?.types.get(params.type)?.ontologyId : undefined, scoped);
       return span(context, { tool: "resolve_entity", ...(params.type ? { type: params.type } : {}) }, async (s) => {
         let res: ResolveResult;
         let out: Awaited<ReturnType<typeof resolveResult>>["out"];
@@ -786,6 +862,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
               })
               .catch((e) => console.warn("[ontology] recordGap failed", e));
         }
+        const top = res!.candidates[0];
+        noteUse(toolContext, r, picked, (top ? r.types.get(top.type)?.ontologyId : undefined) ?? (params.type ? r.types.get(params.type)?.ontologyId : undefined), top ? [`type:${top.typeTitle}`] : []);
         return kit.textResult(out!);
       });
     },
@@ -799,11 +877,14 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       `一页默认 ${QUERY_DEFAULT_LIMIT} 行、最多 ${QUERY_MAX_LIMIT} 行；实时类型直接查来源（每次最多 1,000 条、不翻页），团队维护的类型用 nextCursor 翻页。` +
       "要合计、比率、分组的数字用 compute_metric，不要自己把行加起来。结果里 truncated 为 true 时回答要说明数据不全；answerNotes 是这次查询的情况，回答时照做；" +
       "notes 是这个口径的注意事项，回答时照做。",
-    parameters: queryParams,
+    parameters: withOntology(queryParams),
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
-      const t = toolContext.ontology ? typeOrFail(toolContext.ontology, params.type) : null;
-      const r = await guard(kit, toolContext, context, t?.ontologyId);
+      const picked = await pickedScope(toolContext, context, (params as { ontology?: string }).ontology, params.type);
+      const scoped = picked?.rt;
+      const base = scoped ?? toolContext.ontology;
+      const t = base ? typeOrFail(base, params.type) : null;
+      const r = await guard(kit, toolContext, context, t?.ontologyId, scoped);
       return span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
         const started = Date.now();
         let out;
@@ -813,6 +894,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
           explain(e);
         }
         s.setAttributes({ rows: (out!.rows as unknown[]).length, ms: Date.now() - started });
+        noteUse(toolContext, r, picked, t!.ontologyId, [`type:${t!.title}`]);
         return kit.textResult(out);
       });
     },
@@ -827,16 +909,19 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
       "列「谁超过 X」这类名单：groupBy 按对象拆，再写 having（{ op: \">\", value: 1000 }），服务端筛好、从高到低排，照 rows 列全并用 show_card 表格带来源，不要自己从 rows 里挑。",
-    parameters: metricParams,
+    parameters: withOntology(metricParams),
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {
+      const picked = await pickedScope(toolContext, context, (params as { ontology?: string }).ontology, params.metric);
+      const scoped = picked?.rt;
+      const base = scoped ?? toolContext.ontology;
       let ontologyId: string | undefined;
       try {
-        ontologyId = toolContext.ontology ? findMetric(toolContext.ontology, params.metric).ontologyId : undefined;
+        ontologyId = base ? findMetric(base, params.metric).ontologyId : undefined;
       } catch {
         ontologyId = undefined;
       }
-      const r = await guard(kit, toolContext, context, ontologyId);
+      const r = await guard(kit, toolContext, context, ontologyId, scoped);
       return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
         let out: Awaited<ReturnType<typeof metricResult>>;
@@ -850,6 +935,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标
         const unit = gapUnit(r, r.metrics.get(out!.metric.name)?.ontologyId);
         if (unit) await noteMetricComputed(toolContext, unit, out!.metric.name);
+        noteUse(toolContext, r, picked, r.metrics.get(out!.metric.name)?.ontologyId ?? ontologyId, [`metric:${out!.metric.title ?? out!.metric.name}`]);
         return kit.textResult(out!);
       });
     },

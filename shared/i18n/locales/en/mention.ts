@@ -14,7 +14,7 @@ const dict: Record<string, string> = {
   "改由「{name}」回答": "Ask {name} instead",
   "这条按「{name}」的设置：{mode}": "This message uses {name}'s setting: {mode}",
   // 2026-10-09 方案 A：点名放进输入框开头、页头「与 X」、首页「开始新会话 · 和 X 聊」
-  "请它来回答": "Ask an agent to answer",
+  "交给 Agent 回答": "Hand off to an agent",
   "这条由 {name} 回答": "This message goes to {name}",
   "改回{name}": "Back to {name}",
   "这条由「{name}」回答": "This message goes to {name}",
@@ -23,6 +23,5 @@ const dict: Record<string, string> = {
   "与 {name}": "with {name}",
   "这个会话的 Agent · 建好后不能更换": "This conversation's agent · can't be changed after the conversation starts",
   "这个会话的 Agent：{name}，查看详情": "This conversation's agent: {name}. Show details",
-  "开始新会话 · 和 {agent} 聊": "New conversation · chat with {agent}",
 };
 export default dict;

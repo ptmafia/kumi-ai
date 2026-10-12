@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { greeting } from "../src/features/home/greeting.ts";
-import { pickAgent, readLastAgent, writeLastAgent } from "../src/features/home/lastAgent.ts";
+import { routeTarget, scopeLine, suggestionView, onboardingPrefill } from "../src/features/home/homeModel.ts";
+import { composeSuggestions } from "../shared/home-suggestions.ts";
 
 const at = (h: number) => new Date(2026, 8, 29, h, 0, 0);
 
@@ -14,43 +15,58 @@ test("greeting：上午 / 下午 / 晚上", () => {
   assert.equal(greeting(at(2)), "晚上好");
 });
 
-const a = (id: string, status = "draft") => ({ id, kind: "agent", name: id, data: { status } }) as any;
-const agents = [a("draft1"), a("ready1", "ready"), a("ready2", "ready")];
+// 单一主助手 S1-3：首页不再选 Agent（pickAgent / 上次用的 Agent 删除），会话都建在 Kumi 名下；?agent= 只决定预先 @ 谁
 
-test("pickAgent：优先用路由参数，其次上次用的，再其次第一个就绪的，最后第一个", () => {
-  assert.equal(pickAgent(agents, { routeAgentId: "ready2", lastAgentId: "draft1" })?.id, "ready2");
-  assert.equal(pickAgent(agents, { routeAgentId: "missing", lastAgentId: "draft1" })?.id, "draft1");
-  assert.equal(pickAgent(agents, { lastAgentId: "gone" })?.id, "ready1");
-  assert.equal(pickAgent([a("x"), a("y")], {})?.id, "x");
-  assert.equal(pickAgent([], {}), undefined);
+test("routeTarget：没给或是 Kumi → 问 Kumi；能 @ 的 → 预先 @ 它；构建助手 → 会话建在它名下（批 2 前）；其余 → 问 Kumi", () => {
+  const o = { kumiId: "kumi", builderIds: ["b1"], mentionable: [{ id: "a1" }] };
+  assert.deepEqual(routeTarget(undefined, o), { kind: "kumi" });
+  assert.deepEqual(routeTarget("kumi", o), { kind: "kumi" });
+  assert.deepEqual(routeTarget("a1", o), { kind: "mention", agentId: "a1" });
+  assert.deepEqual(routeTarget("b1", o), { kind: "builder", agentId: "b1" });
+  assert.deepEqual(routeTarget("draft_or_gone", o), { kind: "kumi" }, "草稿、看不到、删了的不预选，也不当会话的 Agent");
 });
 
-// readLastAgent/writeLastAgent 的 try/catch 是为无痕模式这类场景准备的（Task 10 补充说明 C）。
-
-test("readLastAgent / writeLastAgent：没有 localStorage 时不抛异常，读取返回 null", (t) => {
-  const original = (globalThis as any).localStorage;
-  assert.equal(original, undefined, "本测试假定运行环境本来就没有全局 localStorage");
-  t.after(() => {
-    (globalThis as any).localStorage = original;
-  });
-  assert.equal(readLastAgent("w1"), null);
-  assert.doesNotThrow(() => writeLastAgent("w1", "a"));
+test("scopeLine：按本体「…」回答 · 可用 N 个系统集成、N 个技能、N 个工具；多于 2 个本体写总数；什么都没有时 null", () => {
+  assert.equal(scopeLine({ ontologies: [{ id: "o1", name: "DTC 投放" }, { id: "o2", name: "达人营销" }], integrations: 2, skills: 6, tools: 0 }), "按本体「DTC 投放」「达人营销」回答 · 可用 2 个系统集成、6 个技能");
+  assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 6, tools: 2 }), "可用 6 个技能、2 个工具");
+  assert.equal(scopeLine({ ontologies: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }], integrations: 0, skills: 0, tools: 0 }), "按本体「A」「B」等 3 个回答");
+  assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 0, tools: 0 }), null);
+  assert.equal(scopeLine(null), null);
 });
 
-test("readLastAgent / writeLastAgent：按工作空间区分，key 是 kumi-last-agent:<workspaceId>", (t) => {
-  const original = (globalThis as any).localStorage;
-  const store = new Map<string, string>();
-  (globalThis as any).localStorage = {
-    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k: string, v: string) => void store.set(k, v),
-  };
-  t.after(() => {
-    (globalThis as any).localStorage = original;
-  });
-  writeLastAgent("w1", "a1");
-  assert.equal(readLastAgent("w1"), "a1");
-  assert.equal(readLastAgent("w2"), null);
-  assert.equal(store.get("kumi-last-agent:w1"), "a1");
+test("composeSuggestions：有已发布本体时 基准问题（各本体轮流，≤2）→ 接着最近的会话 → 你建的自动规则 → 再用基准问题补满 4 条", () => {
+  const ontologies = [
+    { ontologyId: "o1", ontologyName: "DTC 投放", questions: ["双 11 各渠道 ROAS（平台口径）", "上周花费多少", "退款率"] },
+    { ontologyId: "o2", ontologyName: "达人营销", questions: ["上个月各平台达人的单次互动成本"] },
+  ];
+  const all = composeSuggestions({ ontologies, hasPublishedOntology: true, session: { sessionId: "s1", name: "双11复盘" }, rule: { ruleId: "r1", title: "单客成本高于 50", ontologyId: "o1" } });
+  assert.deepEqual(all.map((s) => s.kind), ["ontology", "ontology", "session", "rule"]);
+  assert.deepEqual(all.slice(0, 2).map((s) => (s as any).ontologyId), ["o1", "o2"], "先给每个本体一次机会");
+  const noExtras = composeSuggestions({ ontologies, hasPublishedOntology: true });
+  assert.deepEqual(noExtras.map((s) => (s as any).text), ["双 11 各渠道 ROAS（平台口径）", "上个月各平台达人的单次互动成本", "上周花费多少", "退款率"]);
+  assert.equal(composeSuggestions({ ontologies: [{ ontologyId: "o", ontologyName: "x", questions: ["a", "A", " "] }], hasPublishedOntology: true }).length, 1, "重复、空白的题去掉");
+});
+
+test("composeSuggestions：还没有已发布的本体（新用户）——新建本体 / 上传文件 / 接入数据 / 了解 Kumi；有最近的会话时排第二", () => {
+  assert.deepEqual(composeSuggestions({ ontologies: [], hasPublishedOntology: false }).map((s) => (s as any).starter), ["ontology", "upload", "connect", "about"]);
+  const withSession = composeSuggestions({ ontologies: [], hasPublishedOntology: false, session: { sessionId: "s1", name: "复盘" } });
+  assert.deepEqual(withSession.map((s) => s.kind), ["starter", "session", "starter", "starter"]);
+});
+
+test("suggestionView：每条写来源；会话打开原会话，上传文件同时打开选文件，其余填进输入框", () => {
+  const o = suggestionView({ kind: "ontology", text: "双 11 各渠道 ROAS", ontologyId: "o1", ontologyName: "DTC 投放" });
+  assert.equal(o.source, "本体 · DTC 投放");
+  assert.deepEqual(o.action, { kind: "prompt", text: "双 11 各渠道 ROAS" });
+  const s = suggestionView({ kind: "session", sessionId: "s1", name: "10 月投放复盘" });
+  assert.equal(s.text, "接着做：10 月投放复盘");
+  assert.equal(s.source, "接着最近的会话");
+  assert.deepEqual(s.action, { kind: "session", sessionId: "s1" });
+  const r = suggestionView({ kind: "rule", ruleId: "r1", title: "单客成本高于 50", ontologyId: "o1" });
+  assert.equal(r.source, "你建的自动规则");
+  assert.equal(r.text, "「单客成本高于 50」最近有没有触发？");
+  assert.equal(suggestionView({ kind: "starter", starter: "upload" }).action.kind, "upload");
+  assert.deepEqual(["ontology", "upload", "connect", "about"].map((k) => suggestionView({ kind: "starter", starter: k as any }).source), ["新建本体", "上传文件", "接入数据", "了解 Kumi"]);
+  assert.deepEqual(onboardingPrefill(), { ontology: "帮我新建一个本体", connect: "帮我接入数据：" });
 });
 
 test("demoNotice：没有模型连接时只有所有者有「去添加模型」；已有连接时能编辑的人去 Agent 里选模型，查看者不给链接", async () => {
@@ -60,4 +76,20 @@ test("demoNotice：没有模型连接时只有所有者有「去添加模型」�
   assert.match(demoNotice({ role: "editor", hasProvider: false, agentId: "a1" }).text, /联系工作空间所有者/);
   for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201?tab=basic&focus=model" });
   for (const role of ["member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" }, `${role} 不能改 Agent 配置，不给「去选择模型」`);
+});
+
+test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减去设置里关掉的、内置技能除外），不列「去开启」；不是 Kumi 时原样", async () => {
+  const { kumiView, commandsFor } = await import("../src/features/conversation/slash.ts");
+  const skill = (id: string, name: string, builtin = false) => ({ id, kind: "skill", name, data: { description: name, ...(builtin ? { frontmatter: { metadata: { builtin: "true" } } } : {}) } }) as any;
+  const resources = [skill("s1", "team-weekly"), skill("s2", "secret"), skill("b1", "skill-creator", true)];
+  const kumi = { id: "k", kind: "agent", name: "Kumi", data: { system: "kumi", skillIds: [], promptTemplates: [] } } as any;
+  const settings = { assistant: { agentId: "k", disabled: { skills: ["s2"], mcps: [], integrations: [] } } };
+  const env = { sandbox: false, publish: false } as any;
+  const view = kumiView(kumi, resources, settings);
+  assert.deepEqual(view.data.skillIds, ["s1"]);
+  const cmds = commandsFor(view, resources, env);
+  assert.deepEqual(cmds.filter((c: any) => c.group === "bound" && c.kind === "skill" && c.name === "team-weekly").length, 1, "team-weekly 是可用的");
+  assert.ok(!cmds.some((c: any) => c.lock), "Kumi 不列没开启的内置技能");
+  const other = { id: "a", kind: "agent", name: "A", data: { skillIds: [] } } as any;
+  assert.equal(kumiView(other, resources, settings), other);
 });

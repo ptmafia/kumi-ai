@@ -6,6 +6,7 @@ import { PermissionNote } from "@/components/PermissionNote";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ApiKeysPage } from "./apiKeys/ApiKeysPage";
+import { AssistantPage } from "./assistant/AssistantPage";
 import { AuditPage } from "./audit/AuditPage";
 import { DataPage } from "./DataPage";
 import { PersonalizationPage } from "./PersonalizationPage";
@@ -21,7 +22,7 @@ import { paneLabel, resolveSettingsTab, settingsSections, type SettingsPane } fr
 
 /**
  * 工作空间设置 #/settings/:tab（spec §12.1）：左侧二级导航，顶部是工作空间名称。
- * 非所有者只看得到"模型连接"、"用量"和"数据与存储"，页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
+ * 非所有者只看得到"模型连接"、"用量"和"数据与存储"（编辑者另有"Kumi 助手"），页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
  * 平台管理员多一个「平台管理」分区：商店管理（#/store，路由不变，feat/sidebar 从主导航移到这里）。
  */
 export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab: SettingsPane; add?: true; data: Bootstrap; refresh: () => Promise<void>; /** 「订阅」：直接打开这个工作空间的抽屉 */ focusWorkspace?: string }) {
@@ -76,11 +77,11 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
         ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && (
+        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && shown !== "assistant" && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
             {/* 编辑者在「用量」里看整个工作空间，成员与查看者只看自己的（计费 B8） */}
             {role === "editor"
-              ? t("你是{role}：可以查看模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })
+              ? t("你是{role}：可以修改 Kumi 助手，查看模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })
               : t("你是{role}：可以查看模型连接、自己的用量和数据与存储，其他设置只有工作空间所有者可以管理。", { role: ROLE_LABEL[role] })}
           </PermissionNote>
         )}
@@ -88,6 +89,8 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
           <StorePage isPlatformAdmin={admin} />
         ) : shown === "subscriptions" ? (
           <SubscriptionsPage isPlatformAdmin={admin} focusWorkspace={focusWorkspace} />
+        ) : shown === "assistant" ? (
+          <AssistantPage data={data} refresh={refresh} />
         ) : shown === "models" ? (
           <ProvidersPage data={data} refresh={refresh} openAdd={add} />
         ) : shown === "members" ? (

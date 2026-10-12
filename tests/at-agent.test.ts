@@ -367,3 +367,22 @@ test("被点名的 Agent 用 ask_user 提问：提问卡来源是它，回答后
   assert.equal(done.status, "completed", done.error);
   assert.equal(done.agentId, asker.id);
 });
+
+test("首页 @Y（单一主助手 S1-3）：不带 agentId 建的是 Kumi 会话，第一条带 agentId=Y 由 Y 回答、会话仍属于 Kumi；团队常用按 @ 回答的运行算、不列 Kumi", async () => {
+  yScript = () => ({ text: "首页点名的 Y 回答" });
+  const boot = (await app.request("/bootstrap")).body;
+  const kumiId = boot.assistant.agentId as string;
+  const s = await app.request("/sessions", "POST", {});
+  assert.equal(s.status, 201, s.text);
+  assert.equal(s.body.agentId, kumiId, "首页建的会话属于 Kumi");
+  const r = await ask(s.body.id, { input: "帮我看看品牌调性", agentId: Y.id });
+  assert.equal(r.status, "completed", r.error);
+  assert.equal(r.agentId, Y.id, "第一条由首页 @ 的 Y 回答");
+  const row = await findRow("sessions", { id: s.body.id });
+  assert.equal(row.agentId, kumiId, "会话仍属于 Kumi");
+  const after = (await app.request("/bootstrap")).body;
+  assert.ok(after.popularAgentIds.includes(Y.id), "@ 回答过的 Y 进团队常用");
+  assert.ok(!after.popularAgentIds.includes(kumiId), "Kumi 不列");
+  assert.equal(after.recommendedAgentId, undefined, "首页不再有默认推荐的 Agent");
+  assert.equal(after.recentAgentIds, undefined);
+});

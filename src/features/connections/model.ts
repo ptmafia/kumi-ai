@@ -6,6 +6,7 @@ import type { Pill } from "@/components/ResourceRow";
 import { formatTime } from "@/lib/format";
 import { locale, t } from "@/lib/i18n";
 import { draftFromResource, isDraftDirty, type ConnectionDraft } from "./form";
+import { isListedAgent } from "./agents/model";
 
 export type { McpAuthState } from "@/app/mcpStatus";
 
@@ -13,7 +14,7 @@ export type { McpAuthState } from "@/app/mcpStatus";
 export const joinList = (items: string[]) => items.join(locale() === "en" ? ", " : "、");
 
 export type ConnKind = "tool" | "mcp";
-export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("技能"), memory: t("记忆"), integrations: t("系统集成") };
+export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("技能"), memory: t("记忆"), integrations: t("系统集成"), agents: t("nav::Agent") };
 /** 每个页签一句话（走查 K-42）：业务用户分不清工具、MCP、系统集成，说清各自是什么、什么时候用 */
 export const TAB_DESCRIPTION: Record<ConnectionTab, string> = {
   tools: t("工具：Agent 能做的单个动作，比如查一个接口、算一个指标。"),
@@ -21,12 +22,16 @@ export const TAB_DESCRIPTION: Record<ConnectionTab, string> = {
   skills: t("技能：整理好的做法和业务知识，Agent 做相关任务时按需读取。"),
   memory: t("记忆：希望 Agent 长期记住的事实和偏好。"),
   integrations: t("系统集成：连接 Google、Slack 等平台的账号，让 Agent 读写那里的数据。"),
+  agents: t("Agent：有固定范围、权限和指令的专用 Agent，用于自动规则、应用和团队流程。"),
 };
 
-/** Tab 上显示的是未过滤的总数（基线 §4）。 */
-export function tabCounts(resources: Resource[]): Record<ConnectionTab, number> {
+/**
+ * Tab 上显示的是未过滤的总数（基线 §4）。Agent 页签不数 Kumi 与构建助手（hiddenAgents = agents/model.ts hiddenAgentIds，
+ * 与页签里列出的是同一个判断）。
+ */
+export function tabCounts(resources: Resource[], hiddenAgents: ReadonlySet<string> = new Set()): Record<ConnectionTab, number> {
   const n = (kind: string) => resources.filter((r) => r.kind === kind).length;
-  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory"), integrations: n("integration") };
+  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory"), integrations: n("integration"), agents: resources.filter((r) => isListedAgent(r, hiddenAgents)).length };
 }
 
 /** 工具页和 MCP 页的搜索（spec §10.1 新增）：名称、描述、URL，不分大小写。 */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Bot, Download, FileJson, History, MoreHorizontal, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
+import { ArrowLeft, Download, FileJson, History, MoreHorizontal, PencilLine, Rocket, SearchX, Sparkles, Trash2, UserRoundCog } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { ONTOLOGY_TABS, type OntologyOpen, type OntologyTab } from "@/app/routes";
@@ -18,7 +18,8 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt, openOntologyAssistant } from "./api";
+import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt } from "./api";
+import { askKumi } from "./askKumi";
 import { isPiiProperty } from "../../../shared/ontology/pii.ts";
 import { ImportDialog } from "./ImportDialog";
 import { ImportDataDialog } from "./ImportDataDialog";
@@ -79,7 +80,7 @@ export function OntologyDetailPage({
   rules?: string;
   /** 打开「用营销起步模板开始」（从集成抽屉「回到本体」回来时；打开后从地址里去掉） */
   start?: true;
-  /** 打开就做的事（构建助手收尾给的链接 ?open=bind / publish / pending）：做完从地址里去掉 */
+  /** 打开就做的事（搭本体收尾给的链接 ?open=publish / pending）：做完从地址里去掉 */
   open?: OntologyOpen;
   data: Bootstrap;
 }) {
@@ -110,13 +111,10 @@ export function OntologyDetailPage({
     setPending("start");
     replaceRoute({ name: "ontologyCore" });
   }, [start]);
-  /** ?open=bind：概览打开「绑定到 Agent」选择框（就地选择或新建，走查 9） */
-  const [openBind, setOpenBind] = useState(false);
   const loaded = !!detail;
   useEffect(() => {
     if (!open || !loaded) return;
-    if (open === "bind") setOpenBind(true);
-    else if (open === "publish") {
+    if (open === "publish") {
       if (detail?.canPublish) setPending("publish");
     }
     else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }), 300);
@@ -252,11 +250,11 @@ export function OntologyDetailPage({
           }
           titleActions={
             <>
-              {/* 概览在没发布时，主行动区已经有「交给构建助手继续」，页头不再重复 */}
+              {/* 概览在没发布时，主行动区已经有「让 Kumi 完善」，页头不再重复 */}
               {detail.canEdit && !(tab === "overview" && publishable) && (
-                <Button variant="secondary" onClick={() => void openOntologyAssistant(load, ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
-                  <Bot />
-                  {t("让助手完善")}
+                <Button variant="secondary" onClick={() => askKumi(ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
+                  <PencilLine />
+                  {t("让 Kumi 完善")}
                 </Button>
               )}
               {publishable && (
@@ -345,10 +343,6 @@ export function OntologyDetailPage({
                 pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={(n, consent) => (setBlocking(n), setConsentPending(consent))} />}
                 blocking={blocking}
                 consentPending={consentPending}
-                defaultProviderId={data.settings.defaultProviderId}
-                onBound={load}
-                openBind={openBind}
-                onBindClosed={() => setOpenBind(false)}
                 manage={
                   <>
                     {isCore && detail.data.v > 0 && (
@@ -494,8 +488,8 @@ export function OntologyDetailPage({
           title={isCore ? t("删除公共本体？") : t("删除场景？")}
           description={
             isCore
-              ? t("公共本体和它的对象、关系一起移到回收站，绑定它的 Agent 不再能用它。要先删掉全部场景。30 天内可以在回收站恢复。")
-              : t("「{name}」和它的对象、关系一起移到回收站，绑定它的 Agent 不再能用它。30 天内可以在回收站恢复。", { name: detail.name })
+              ? t("公共本体和它的对象、关系一起移到回收站，Kumi 和限定使用它的 Agent 都不再能用它。要先删掉全部场景。30 天内可以在回收站恢复。")
+              : t("「{name}」和它的对象、关系一起移到回收站，Kumi 和限定使用它的 Agent 都不再能用它。30 天内可以在回收站恢复。", { name: detail.name })
           }
           confirmLabel={t("删除")}
           errorPrefix={t("删除失败：")}

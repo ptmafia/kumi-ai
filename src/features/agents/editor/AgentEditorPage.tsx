@@ -45,7 +45,7 @@ type EditorProps = { data: Bootstrap; agentId: string; tab?: TabId; focus?: "mod
 /**
  * bootstrap 里的 Agent 是摘要（不带系统提示词、图片头像只有缩略图，规模化审查 S-81）：编辑器要全文，先按需取回再挂表单——
  * 表单的初始值、未保存判断、远端改动比较都以全文为准。取回之后再刷新时，新全文回来前沿用上一份（不卸载表单）。
- * 新建是单独的页面（#/agents/new → src/features/agents/create），这里只编辑已存在的 Agent。
+ * 没有新建页（#/agents/new 打开 Kumi 新会话并预填，src/app/AskKumiCreateRedirect.tsx），这里只编辑已存在的 Agent。
  */
 export function AgentEditorPage(props: EditorProps) {
   const summary = props.data.resources.find((r) => r.id === props.agentId && r.kind === "agent") as Resource<AgentConfig> | undefined;
@@ -54,7 +54,7 @@ export function AgentEditorPage(props: EditorProps) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
         {error ? (
-          <EmptyState icon={Bot} title={t("没能打开这个 Agent")} description={error} action={<Button onClick={() => go({ name: "agents" })}>{t("返回 Agent 列表")}</Button>} />
+          <EmptyState icon={Bot} title={t("没能打开这个 Agent")} description={error} action={<Button onClick={() => go({ name: "connections", tab: "agents" })}>{t("返回 Agent 列表")}</Button>} />
         ) : (
           <Spinner label={t("正在加载…")} />
         )}
@@ -147,7 +147,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
     refresh,
     onDeleted: () => {
       leaveGuard.release();
-      go({ name: "agents" });
+      go({ name: "connections", tab: "agents" });
     },
   });
 
@@ -193,7 +193,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
   if (!original && !everLoaded.current)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        <EmptyState icon={Bot} title={t("Agent 不存在")} description={t("它可能已被移除。")} action={<Button onClick={() => go({ name: "agents" })}>{t("返回 Agent 列表")}</Button>} />
+        <EmptyState icon={Bot} title={t("Agent 不存在")} description={t("它可能已被移除。")} action={<Button onClick={() => go({ name: "connections", tab: "agents" })}>{t("返回 Agent 列表")}</Button>} />
       </div>
     );
 
@@ -209,7 +209,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
         savedAt={lastSavedAt.current}
         saving={form.saving}
         saveDisabledReason={removed ? t("这个 Agent 已被删除，无法保存") : form.canSave ? null : t("没有需要保存的更改")}
-        onBack={() => go({ name: "agents" })}
+        onBack={() => go({ name: "connections", tab: "agents" })}
         // 成员也能用（K-23），但草稿只有对它有编辑权限的人能用（与首页、列表、服务端一致）
         onStart={original && !removed && canRun(data.workspace.role) && canStartWith(original) ? () => go({ name: "home", agentId: original.id }) : undefined}
         onPublish={original && !removed ? () => setPublishing("publish") : undefined}

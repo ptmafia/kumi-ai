@@ -17,6 +17,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { openIntegrationAssistant, useIntegrationConnections } from "./api";
 import { IntegrationDrawer } from "./IntegrationDrawer";
+import { scopedAgents } from "./scoped";
+import { useBuilderAgentIds } from "@/app/builderAgents";
 import { useFullResource } from "@/lib/useFullResource";
 import { configOf, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
 
@@ -32,6 +34,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
   const role = data.workspace.role;
   const owner = isOwner(role);
   const editor = canEditRole(role);
+  const hidden = useBuilderAgentIds();
   const [query, setQuery] = useState(initialQuery);
   const [creating, setCreating] = useState(false);
   const all = data.resources.filter((r) => r.kind === "integration");
@@ -160,6 +163,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
           onClose={close}
           onDelete={(r) => setDeleting(r)}
           back={back}
+          scoped={scopedAgents(data.resources, drawerResource.id, hidden)}
         />
       )}
       <ConfirmDialog

@@ -32,6 +32,8 @@ import type { OpenArtifact } from "./ArtifactSplit";
 import type { ApprovalDecision } from "./flows";
 import type { ReferenceRef } from "./references";
 import { AgentByline, AssistantText, UserMessage } from "./Messages";
+import { SourcesLine } from "./SourcesLine";
+import type { SourceRef } from "../../../shared/sources";
 import { EndedStatus, LiveStatus, ReasoningLine } from "./RunStatus";
 import { CardPlaceholder } from "../cards/CardPlaceholder";
 import type { RunActivity } from "./runActivity";
@@ -68,7 +70,7 @@ export type ConversationArtifacts = {
 
 /** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
 /** durationMs 不算等你的时间；waitedMs 是等你确认 / 回答的时间（「另等你 N」） */
-export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number };
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[] };
 
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
 
@@ -276,6 +278,8 @@ type TurnViewProps = {
   waitedMs?: number;
   /** 这一轮运行用 Kumi 模型扣的毫积分：最后一段回复旁写「约 X 积分」（计费 B8） */
   credits?: number;
+  /** 这一轮用到的出处（回答上方「用到：」）：同一份数组（运行结束前每次事件换一份，结束后来自会话详情） */
+  sources?: SourceRef[];
   reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
@@ -486,6 +490,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           status={v.activity ? <LiveStatus activity={v.activity} /> : v.ended ? <EndedStatus kind={v.ended} ms={v.durationMs ?? null} waitedMs={v.waitedMs} /> : undefined}
         />
       )}
+      {/* 出处（效果图 03a / 03b）：署名下、步骤与正文之上 */}
+      {(t.items.length > 0 || !!v.activity || !!v.ended) && <SourcesLine sources={v.sources} />}
       {!!v.reasoningMs && <ReasoningLine ms={v.reasoningMs} />}
       {t.items.map((i) => (
         <Fragment key={i.id}>
@@ -563,6 +569,7 @@ export function Transcript(p: TranscriptProps) {
           durationMs={info?.durationMs ?? null}
           waitedMs={info?.waitedMs ?? 0}
           credits={info?.credits}
+          sources={info?.sources}
           agent={agent}
           bylineName={by?.name}
           bylineColor={by?.color}

@@ -27,7 +27,7 @@ export function withoutRecent<T extends { id: string }>(items: T[], recent: Refe
   return items.filter((i) => !seen.has(i.id));
 }
 
-/** 「请它来回答」组（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md §2.1）：按查询词给出要列的 Agent，选中由谁回答 */
+/** 「交给 Agent 回答」组（会话里 @ 点名，docs/superpowers/specs/2026-10-08-at-agent-design.md §2.1）：按查询词给出要列的 Agent，选中由谁回答 */
 export type AgentGroupSource = {
   /** limit：最多几个（不给按组的默认上限；「Agent」筛选下列更多） */
   forQuery: (query: string, limit?: number) => Resource<AgentConfig>[];
@@ -76,7 +76,7 @@ export function ReferencePickerView(p: ViewProps) {
   const recent = showRecent ? p.recent : [];
   const items = agentOnly ? [] : p.items;
   const agents = p.agents ?? [];
-  // 会话里（能点名）：选择器分「请它来回答」「资产」两组，行尾写「点名」/「引用」（2026-10-09 方案 A）；首页与试用只有资产
+  // 会话里（能点名）：选择器分「交给 Agent 回答」「资产」两组，行尾写「点名」/「引用」（2026-10-09 方案 A）；试用只有资产
   const canMention = p.agentFilter ?? agents.length > 0;
   const filters = REFERENCE_FILTERS.filter((f) => f.value !== "agent" || canMention);
   const base = agents.length;
@@ -171,11 +171,11 @@ export function ReferencePickerView(p: ViewProps) {
       toolbar={toolbar}
       footer={agentOnly ? t("↑↓ 选择 · Enter 提及 · Esc 关闭") : canMention ? t("↑↓ 选择 · Enter 提及 / 引用 · → 进入目录 · Esc 关闭") : t("↑↓ 选择 · Enter 引用 · → 进入目录 · Esc 关闭")}
     >
-      {base > 0 && !agentOnly && <PickerGroup first title={t("请它来回答")} />}
+      {base > 0 && !agentOnly && <PickerGroup first title={t("交给 Agent 回答")} />}
       {agents.map((a, i) => (
         <AgentOption key={`agent:${a.id}`} id={`${listId}-${i}`} agent={a} active={i === p.activeIndex} current={a.id === p.currentAgentId} onPick={() => p.onPickAgent?.(a)} onHover={() => p.onHover(i)} />
       ))}
-      {/* 有「请它来回答」时，最近使用与资产库并成一组「资产」（最近使用的排在前面），两组一眼分开 */}
+      {/* 有「交给 Agent 回答」时，最近使用与资产库并成一组「资产」（最近使用的排在前面），两组一眼分开 */}
       {base > 0 && !agentOnly && <PickerGroup title={t("资产")} />}
       {showRecent && !base && <PickerGroup first title={t("最近使用")} />}
       {recent.map((r, i) => row(r, i, REFERENCE_KIND_LABEL[r.kind], "recent"))}

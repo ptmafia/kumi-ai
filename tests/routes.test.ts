@@ -10,7 +10,10 @@ const cases: [string, Route][] = [
   ["#/c/session_1", { name: "chat", sessionId: "session_1" }],
   ["#/c", { name: "home" }],
   ["#/sessions", { name: "sessions" }],
-  ["#/agents", { name: "agents" }],
+  // Agent 列表并进「连接与能力 → Agent」页签（单一主助手设计 §4.5）：旧地址解析到页签，带着搜索词
+  ["#/agents", { name: "connections", tab: "agents" }],
+  ["#/agents?q=%E5%AE%A2%E6%9C%8D", { name: "connections", tab: "agents", q: "客服" }],
+  ["#/connections/agents", { name: "connections", tab: "agents" }],
   ["#/agents/new", { name: "agent", agentId: "new" }],
   ["#/agents/agent_1", { name: "agent", agentId: "agent_1" }],
   ["#/connections", { name: "connections", tab: "tools" }],
@@ -63,7 +66,7 @@ test("parseHash 解析新格式路由", () => {
 
 test("旧链接全部映射到新路由（spec §5.5）", () => {
   const legacy: [string, Route][] = [
-    ["#agents", { name: "agents" }],
+    ["#agents", { name: "connections", tab: "agents" }],
     ["#agent/new", { name: "agent", agentId: "new" }],
     ["#agent", { name: "agent", agentId: "new" }],
     ["#agent/agent_9", { name: "agent", agentId: "agent_9" }],
@@ -83,7 +86,7 @@ test("旧链接全部映射到新路由（spec §5.5）", () => {
 test("fromLegacy 覆盖旧页面里 navigate(view, id) 的全部调用形式", () => {
   assert.deepEqual(fromLegacy("agent", "a1"), { name: "agent", agentId: "a1" });
   assert.deepEqual(fromLegacy("agent"), { name: "agent", agentId: "new" });
-  assert.deepEqual(fromLegacy("agents"), { name: "agents" });
+  assert.deepEqual(fromLegacy("agents"), { name: "connections", tab: "agents" });
   assert.deepEqual(fromLegacy("sessions", "s1"), { name: "chat", sessionId: "s1" });
   assert.deepEqual(fromLegacy("sessions"), { name: "home" });
   assert.deepEqual(fromLegacy("mcp"), { name: "connections", tab: "mcp" });
@@ -112,7 +115,7 @@ test("全部会话 / Agent 列表带搜索词与类型（⌘K「查看全部」�
     ["#/sessions?q=%E5%91%A8%E6%8A%A5", { name: "sessions", q: "周报" }],
     ["#/sessions?kind=debug", { name: "sessions", kind: "debug" }],
     ["#/sessions?q=a%20b&kind=api", { name: "sessions", q: "a b", kind: "api" }],
-    ["#/agents?q=%E5%AE%A2%E6%9C%8D", { name: "agents", q: "客服" }],
+    ["#/connections/agents?q=%E5%AE%A2%E6%9C%8D", { name: "connections", tab: "agents", q: "客服" }],
     ["#/connections/integrations?q=Sheets", { name: "connections", tab: "integrations", q: "Sheets" }],
   ];
   for (const [hash, route] of withQuery) {

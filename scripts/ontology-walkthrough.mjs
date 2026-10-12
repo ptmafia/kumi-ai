@@ -483,7 +483,9 @@ try {
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(800);
     if (await page.locator("[data-ontology-next-publish]").count()) errors.push("[T5] 发布后主行动区不该还是「检查并发布」");
-    if (!(await page.locator('[data-ontology-hero-action="connect"]').count())) errors.push("[T5] 发布后、还缺数据时主按钮应是「去接数据」");
+    // 单一主助手 S1-4：发布后 Kumi 就能用，主按钮「去问问题」；还缺数据时「去接数据」是次要按钮
+    if (!(await page.locator('[data-ontology-hero-action="ask"]').count())) errors.push("[T5] 发布后主按钮应是「去问问题」");
+    if (!(await page.locator("[data-ontology-next-connect]").count())) errors.push("[T5] 发布后、还缺数据时应有次要按钮「去接数据」");
     await page.locator('[data-ontology-access="upload:marketing_initiative"]').waitFor({ timeout: 15000 });
     await allViewports("T07-公共本体-已发布-数据接入");
   });
@@ -591,15 +593,16 @@ try {
     await page.locator("[data-ontology-publish-confirm]").click();
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
-    // 概览开头的业务摘要与可以问的问题（还没有 Agent 绑定：写怎么绑定）
+    // 概览开头的业务摘要与可以问的问题（点一下问 Kumi）
     const summary = await page.locator("[data-ontology-summary-text]").innerText();
     notes.push(`业务摘要：${summary.slice(0, 120)}`);
     for (const want of ["这套本体覆盖 8 类业务对象", "广告数据来自 Meta、Google Ads", "店铺数据来自 Shopify", "营销活动由团队在 Kumi 里维护"]) if (!summary.includes(want)) errors.push(`[04] 业务摘要里没有「${want}」：${summary.slice(0, 200)}`);
     const qs = await page.locator("[data-ontology-question]").allInnerTexts();
     notes.push(`可以问的问题：${qs.join(" | ")}`);
     if (qs.length < 3 || qs.length > 5) errors.push(`[04] 可以问的问题应 3–5 个，实际 ${qs.length}`);
-    // 没有 Agent 绑定：主行动区给「绑定到 Agent」（缺数据时是次要按钮）
-    if (!(await page.locator("[data-ontology-next-bind]").count())) errors.push("[04] 没有 Agent 绑定时没给「绑定到 Agent」");
+    // 发布后不用绑定（单一主助手 S1-4）：主行动区就是「去问问题」，页面上不再有「绑定到 Agent」
+    if (!(await page.locator("[data-ontology-next-ask]").count())) errors.push("[04] 发布后主行动区应有「去问问题」");
+    if (await page.getByText("绑定到 Agent", { exact: false }).count()) errors.push("[04] 本体页还出现「绑定到 Agent」");
     await allViewports("07-公共本体-已发布v1");
   });
 
@@ -1038,15 +1041,23 @@ try {
     await drawer.waitFor({ state: "detached", timeout: 5000 });
   });
 
-  await journey("14 页头 Agent 卡片写本体与版本", async () => {
-    await page.locator("[data-conversation-header] button, header button").filter({ hasText: "投放分析" }).first().click();
-    const line = page.locator("[data-agent-ontology]");
-    await line.waitFor({ timeout: 5000 });
+  // 单一主助手 S1-3 / S1-2：首页 ?agent= 是预先 @ 它，会话属于 Kumi（页头是 Kumi，行上没有本体列表）；
+  // 用了哪套本体、哪个版本写在回答上方的「用到：」一行
+  await journey("14 会话属于 Kumi；回答上方「用到：」写本体与版本", async () => {
+    const who = await page.locator("[data-session-agent]").first().innerText();
+    if (!/Kumi/.test(who)) errors.push(`[14] 首页 @ 投放分析发起的会话应属于 Kumi：${who}`);
+    const line = page.locator("[data-sources-line]").first();
+    await line.waitFor({ timeout: 10000 });
     const t = await line.innerText();
-    notes.push(`页头：${t}`);
-    if (!/公共本体 v1/.test(t)) errors.push(`[14] 页头没写「公共本体 v1」：${t}`);
-    await shot("24-会话-页头本体");
-    await page.keyboard.press("Escape");
+    if (!/公共本体/.test(t)) errors.push(`[14] 「用到：」没写公共本体：${t}`);
+    // 版本写在来源面板里（点本体那一项展开）
+    await line.locator('[data-source-chip="ontology"]').first().click();
+    const item = line.locator('[data-sources-panel] [data-source="ontology"]').first();
+    await item.waitFor({ timeout: 5000 });
+    const it = await item.innerText();
+    notes.push(`用到：${t.replace(/\s+/g, " ")}；来源面板：${it.replace(/\s+/g, " ")}`);
+    if (!/公共本体/.test(it) || !/v1/.test(it)) errors.push(`[14] 来源面板没写「公共本体」与 v1：${it}`);
+    await shot("24-会话-用到本体");
   });
 
   await journey("15 动作：改「双 11」预算 → 确认卡 → 确认后写入", async () => {

@@ -8,6 +8,7 @@
  *   - 集成动作：用运行者的凭据取一页样本，按 JSON Pointer 给 map，按响应字段与动作参数给分页建议，并给出映射后的值（打码）验证映射。
  * - 只写草稿的构建记录（build / profiles），不进定义哈希，不用确认（和 sample_source 一样）。
  */
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
@@ -184,7 +185,7 @@ export function compileOntologyScratchTools(tc: ToolContext, kit: OntologyToolKi
     executionMode: "sequential",
     async execute(_id: string, params: unknown, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
       await kit.check(t, context);
-      const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+      const now = (await agentCfgOf(t));
       if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
       return kit.textResult(await propose(params as Static<typeof proposeParams>, t, context));
     },

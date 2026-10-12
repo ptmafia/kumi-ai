@@ -194,16 +194,16 @@ test("跑一遍基准问题：跑在草稿上，只有本体读工具，提示�
   assert.equal(st.body.lastRun.draft, true);
 });
 
-test("没有构建助手时跑基准问题：自动建好本体构建助手（M2-4 ensureOntologyAssistant）再跑，用户不用先去打开它", async () => {
+test("跑基准问题用 Kumi（单一主助手 S1-4）：不建本体构建助手，评估运行的 Agent 是工作空间的 Kumi", async () => {
   bench.setBenchmarkAgentResolver(null);
   const r = await app.request("/ontology/core/benchmark/run", "POST", { draft: true });
   assert.equal(r.status, 201, r.text);
   const { Workspaces } = await import("../server/db/entities.ts");
   const w = await repo(Workspaces).findOneBy({ id: ctx.workspaceId });
-  const builderId = JSON.parse(w!.settings || "{}").ontologyBuilder?.agentId;
-  assert.ok(builderId, "建了本体构建助手并记进工作空间设置");
+  const settings = JSON.parse(w!.settings || "{}");
+  assert.equal(settings.ontologyBuilder?.agentId, undefined, "不再为跑基准问题建本体构建助手");
   const run = (await app.request(`/evals/runs/${r.body.evalRunId}`)).body;
-  assert.equal(run.agentId, builderId, "评估运行用的是本体构建助手");
+  assert.equal(run.agentId, settings.assistant?.agentId, "评估运行用的是 Kumi");
   await evals._drainEvals(60_000);
 });
 

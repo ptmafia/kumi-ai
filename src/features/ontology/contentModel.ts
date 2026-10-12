@@ -55,11 +55,11 @@ export function groupingPhrase(def: OntologyDef): string | null {
 export function publishWhy(def: OntologyDef): string {
   const g = groupingPhrase(def);
   return g
-    ? t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、{grouping}。", { grouping: g })
-    : t("发布后，绑定它的 Agent 就按这套口径回答。也可以先交给构建助手，接着定口径、补基准问题。");
+    ? t("发布后，Kumi 就按这套口径回答。也可以先让 Kumi 完善，接着定口径、{grouping}。", { grouping: g })
+    : t("发布后，Kumi 就按这套口径回答。也可以先让 Kumi 完善，接着定口径、补基准问题。");
 }
 
-/** 公共本体还是草稿时「交给构建助手继续」的预填：按模板起步的写模板，从零搭建的不提模板 */
+/** 公共本体还是草稿时「让 Kumi 完善」的预填：按模板起步的写模板，从零搭建的不提模板 */
 export function draftPrefill(def: OntologyDef): string {
   const g = groupingPhrase(def);
   const fromTemplate = def.types.some((x) => (x.sources ?? []).some((s) => s.pack));

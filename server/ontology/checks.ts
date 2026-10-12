@@ -7,6 +7,7 @@
  *   run_ontology_checks（免确认、只读）；save_benchmark_questions（免确认：只写这个本体的基准问题评估集，整份替换）。
  *   全部按运行者本人的权限（不用运行内部的 trusted）。M2-4 的构建工具段落好之后可以把注册挪过去。
  */
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { fail, resource, type Context } from "../store";
@@ -18,8 +19,8 @@ import { questionJargon } from "../../shared/ontology/decisions.ts";
 import { publishCheck } from "./publish.ts";
 import { GATE_PLATFORM, benchmarkStatus, mergeBenchmarkCases, normalizeBenchmarkRefs, saveBenchmarkQuestions, storedBenchmarkCases } from "./benchmark.ts";
 import { sessionScenario } from "./build/session-build.ts";
-import { ontologyLinks, wrapUpText } from "./build/links.ts";
-import { boundAgents, getOntology, ontologyData } from "./defs.ts";
+import { ontologyLinks, suggestedQuestions, wrapUpText } from "./build/links.ts";
+import { getOntology, ontologyData } from "./defs.ts";
 import { compareStatus } from "./compare.ts";
 import { reconcileLine, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { buildStateOf, pendingLine, scratchStepOf } from "../../shared/ontology/build/progress.ts";
@@ -59,6 +60,8 @@ export type OntologyChecks = {
   warnings: string[];
   benchmark: { rate: number | null; answerable: number; total: number; excluded: number; awaitingPlatform: number; byPlatform: { platform: string; n: number }[]; failures: { caseId: string; question: string; reasons: string[]; step?: number }[] };
   items: ChecklistItem[];
+  /** 收尾的建议问题：基准问题里（草稿）能回答的前 3 道（设计 §4.4「已发布，现在就可以问」） */
+  questions: string[];
   card: { type: "checklist"; title: string; data: { items: ChecklistItem[] } };
 };
 
@@ -124,6 +127,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
     warnings,
     benchmark: { rate: r.rate, answerable: r.answerable, total: r.total, excluded: r.excluded, awaitingPlatform: r.awaitingPlatform, byPlatform: r.byPlatform, failures: failures.map((c) => ({ caseId: c.caseId, question: c.input, reasons: c.reasons.map((x) => tr(x.message, x.params)), ...(c.step ? { step: c.step } : {}) })) },
     items,
+    questions: suggestedQuestions(r.cases),
     card: { type: "checklist", title: tr(CHECKS_TITLE), data: { items } },
   };
 }
@@ -195,7 +199,7 @@ async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
 /** 本体构建助手的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
 export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_CHECK_TOOLS) tc.labels.set(name, ONTOLOGY_CHECK_LABELS[name]);
   tc.approvalPolicy.set("run_ontology_checks", () => false);
@@ -218,7 +222,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
   kit.markReadOnly(tc, "run_ontology_checks", "remote");
   const still = async (t: ToolContext, context: Parameters<OntologyToolKit["check"]>[1]) => {
     await kit.check(t, context);
-    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    const now = (await agentCfgOf(t));
     if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
   };
   const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
@@ -240,13 +244,12 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const o = { id: a.id, layer: ontologyData(a).layer };
         const d = ontologyData(a);
         const upToDate = d.v > 0 && d.draftHash === d.publishedHash;
-        // 已经绑定了 Agent 的不再叫用户去绑定（走查 12）
-        const bound = (await boundAgents(asUser(t.ctx), [a.id]).catch(() => [])).map((x) => x.name);
+        // 收尾（设计 §4.4）：发布后 Kumi 马上能用，「已发布，现在就可以问」+ 3 个建议问题；不再引导绑定 Agent
         // i18n-ignore：给模型看的话
         const next = r.ok
-          ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o, { upToDate, bound })}`
-          : `把 card 原样用 show_card 给用户看，按没过的条目回到对应步骤补；都过了再收尾（给本体页、待处理、发布、绑定到 Agent 的链接）。`;
-        return kit.textResult({ ...r, ontology: { id: a.id, name: a.name }, links: ontologyLinks(o), boundAgents: bound, next });
+          ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o, { upToDate, questions: r.questions })}`
+          : `把 card 原样用 show_card 给用户看，按没过的条目回到对应步骤补；都过了再收尾（给本体页、待处理、发布的链接）。`;
+        return kit.textResult({ ...r, ontology: { id: a.id, name: a.name }, links: ontologyLinks(o), next });
       },
     },
     {

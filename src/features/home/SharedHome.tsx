@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import type { AssetKind } from "../../../shared/types";
 
 /** 会话页的空状态：查看者不能发起会话，告诉对方能做什么（K-24） */
-export const sessionsEmptyText = (role: Role) => (role === "viewer" ? t("你是查看者，可以查看共享给你的会话和资产。") : t("在首页选一个 Agent，开始第一个会话。"));
+export const sessionsEmptyText = (role: Role) => (role === "viewer" ? t("你是查看者，可以查看共享给你的会话和资产。") : t("在首页问 Kumi，开始第一个会话。"));
 
 /** 配置类（Agent、技能、工具、连接…）对全员可见，不算「共享给我的」内容：只列产出与会话 */
 const CONFIG_KINDS = new Set(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);

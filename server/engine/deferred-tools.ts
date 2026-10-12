@@ -18,7 +18,7 @@ import type { ToolContext } from "./tools";
 /** 一个按需加载的工具 */
 export type DeferredTool = { name: string; title: string; description: string };
 /** 一组按需加载的工具（一个 MCP 服务 / 一个集成）：key 是资源 id，name 是给模型和人看的名称 */
-export type DeferredGroup = { family: "mcp" | "integration"; key: string; name: string; description: string; tools: DeferredTool[] };
+export type DeferredGroup = { family: "mcp" | "integration" | /** 主助手 Kumi 目录模式下的本体动作（server/ontology/kumi-scope.ts） */ "ontology"; key: string; name: string; description: string; tools: DeferredTool[] };
 
 /** 编译 MCP 工具时登记的归属：这个工具属于哪个服务 */
 export type McpToolMeta = { serverId: string; serverName: string; serverDescription: string; tool: DeferredTool };

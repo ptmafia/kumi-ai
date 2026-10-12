@@ -93,11 +93,19 @@ try {
 
   const composer = () => page.getByLabel("发送给 Agent 的消息");
 
-  await step("开场问题", async () => {
-    await page.getByRole("button", { name: /诊断本周落地页的转化漏斗/ }).click();
+  // 单一主助手 S1-3：首页直接问 Kumi——没有 Agent 选择器；新用户「试试」四条（每条写来源）+「先让 Kumi 认识你的业务」卡
+  await step("试试", async () => {
+    if ((await composer().getAttribute("placeholder")) !== "问 Kumi…") throw new Error("输入框占位不是「问 Kumi…」：" + (await composer().getAttribute("placeholder")));
+    const body = await page.locator("main").innerText();
+    for (const s of ["选一个 Agent", "开始新会话 · 和", "先创建一个 Agent", "新建 Agent"]) if (body.includes(s)) throw new Error("首页不该再有：" + s);
+    const cards = page.locator("[data-home-suggestions] button");
+    await cards.first().waitFor({ timeout: 10000 });
+    const texts = await cards.allInnerTexts();
+    for (const src of ["新建本体", "上传文件", "接入数据", "了解 Kumi"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
+    await page.locator("[data-home-onboarding]").getByText("先让 Kumi 认识你的业务").waitFor();
+    await page.getByRole("button", { name: /Kumi 能帮我做什么/ }).click();
     const val = await composer().inputValue();
-    if (val !== "诊断本周落地页的转化漏斗")
-      throw new Error(`点开场问题卡片后输入框内容应为"诊断本周落地页的转化漏斗"，实测"${val}"`);
+    if (val !== "Kumi 能帮我做什么？") throw new Error(`点「试试」后输入框内容应为"Kumi 能帮我做什么？"，实测"${val}"`);
   });
 
   await step("会话-完成", async () => {
@@ -192,7 +200,7 @@ try {
   });
 
   for (const [hash, name] of [
-    ["#/agents", "Agent 列表"],
+    ["#/connections/agents", "连接-Agent"],
     ["#/connections/tools", "连接-工具"],
     ["#/connections/mcp", "连接-MCP"],
     ["#/connections/skills", "连接-Skills"],
@@ -206,10 +214,22 @@ try {
       await page.waitForLoadState("networkidle");
     });
   await step("旧链接已规范化", async () => {
-    if (!page.url().endsWith("#/agents")) throw new Error("旧链接 #agents 没有被改写为 #/agents：" + page.url());
+    // Agent 列表并进「连接与能力 → Agent」页签（单一主助手 S1-6）：旧链接直接规范到页签
+    if (!page.url().endsWith("#/connections/agents")) throw new Error("旧链接 #agents 没有被改写为 #/connections/agents：" + page.url());
   });
 
   // ---- M2：Agent 列表与编辑器（spec §18.3 第 6 步）
+  // 单一主助手 S1-1：新工作空间不再带示例 Agent（只有 Kumi，不在列表里）。这里用 API 建一个专用 Agent 来走编辑器，
+  // 配置照原示例 Agent：示例技能 + 两个示例工具，没有模型连接（调试发送走演示模式）
+  const m2pre = await apiCall("GET", "/bootstrap");
+  const m2skill = m2pre.resources.find((r) => r.kind === "skill" && /landing-page|落地页/.test(r.name));
+  const m2tools = m2pre.resources.filter((r) => r.kind === "tool").map((r) => r.id);
+  const m2created = await apiCall("POST", "/resources", {
+    kind: "agent",
+    name: "落地页诊断助手",
+    data: { prompt: "你是营销分析助手。", description: "定位转化下降的页面和环节", skillIds: m2skill ? [m2skill.id] : [], toolIds: m2tools },
+  });
+  if (m2created.error) errors.push("建走查用的 Agent 失败：" + m2created.error);
   const m2boot = await apiCall("GET", "/bootstrap");
   const m2seed = m2boot.resources.find((r) => r.kind === "agent" && r.name === "落地页诊断助手");
   // 查看者成员先以 owner 身份建好，最后两步用它登录
@@ -223,12 +243,13 @@ try {
     const r = await apiCall("PUT", `/resources/${m2metrics.id}`, { kind: "tool", name: m2metrics.name, data: { ...m2metrics.data, approval: false } });
     if (r.error) errors.push("把「示例营销指标」改回无需确认失败：" + r.error);
   }
-  const m2card = () => page.getByRole("article").filter({ has: page.getByRole("heading", { name: "落地页诊断助手", exact: true }) });
+  const m2card = () => page.locator("[data-agent-row]").filter({ has: page.getByRole("heading", { name: "落地页诊断助手", exact: true }) });
   const m2header = () => page.locator('header[aria-label="编辑器页头"]');
   const m2bar = () => page.getByRole("status", { name: "未保存的更改" });
-  await step("Agent 列表-卡片", async () => {
-    await page.goto(base + "/#/agents");
-    await page.getByRole("heading", { name: "Agent", exact: true }).waitFor();
+  await step("连接与能力 → Agent 的行", async () => {
+    await page.goto(base + "/#/connections/agents");
+    await page.reload(); // Agent 是用 API 建的：重新载入，前端的资源清单才有它
+    await page.getByRole("heading", { name: "连接与能力", exact: true }).waitFor();
     await m2card().waitFor();
   });
   await step("Agent 编辑器", async () => {
@@ -554,12 +575,12 @@ try {
     if ((await newBtn.getAttribute("aria-disabled")) !== "true") throw new Error("查看者的「新会话」应不可用（aria-disabled）");
     const why = await newBtn.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent);
     if (why !== "你是查看者，无法发起会话") throw new Error(`查看者的「新会话」应说明原因，实测 ${why}`);
-    await page.goto(base + "/#/agents");
+    await page.goto(base + "/#/connections/agents");
     await newBtn.click({ force: true });
     await page.waitForTimeout(300);
-    if (!page.url().includes("#/agents")) throw new Error("查看者点「新会话」不应跳走");
+    if (!page.url().includes("#/connections/agents")) throw new Error("查看者点「新会话」不应跳走");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
-    if (await page.getByRole("button", { name: "新建 Agent" }).count()) throw new Error("查看者不应看到「新建 Agent」");
+    if (await page.getByRole("button", { name: "让 Kumi 新建" }).count()) throw new Error("查看者不应看到「让 Kumi 新建」");
     // 权限说明各页同一种写法（PermissionNote：纸色底 + 图标），不是一行灰字（M3 验收）
     const look = await page.getByRole("note").filter({ hasText: "你是查看者" }).evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, icon: !!el.querySelector("svg") }));
     if (look.bg === "rgba(0, 0, 0, 0)" || !look.icon) throw new Error("Agent 列表的权限说明应与其他页面同一写法：" + JSON.stringify(look));

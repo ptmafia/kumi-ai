@@ -134,7 +134,7 @@
 | 有管理权限的人 | 有管理权限的成员（不用「管理者」） | members with manage access | 管理権限を持つメンバー |
 | 构建助手 | 应用构建助手、集成构建助手、本体构建助手（技能标题也用「构建」，不用「创建器」） | app builder、integration builder、ontology builder | アプリ作成アシスタント、連携作成アシスタント、オントロジー作成アシスタント |
 | 请其他 Agent 回答 | 请其他 Agent 回答（「+」菜单项；会话里 @ 提及一个 Agent 回答这一条；不说「转交」「切换 Agent」——会话的 Agent 建好后不能换，页头写「与 X」） | Ask another agent | ほかのエージェントに聞く |
-| 提及 / 引用 | 提及：@ 一个 Agent 请它回答这一条（选择器行尾「提及」、组名「请它来回答」、输入框上方「这条由 X 回答」、署名后的「提及」标签）；引用：@ 一个资产带进这条消息（行尾「引用」）。两者都用 `@`，Agent 只说提及，资产只说引用。依据：Notion、Claude Code「@-mention」，Dify「提及 / メンション」（不再用自造的「点名」） | Mention（行尾、页脚）；Mentioned（署名后的标签）；Reference | メンション；参照 |
+| 提及 / 引用 | 提及：@ 一个 Agent 请它回答这一条（选择器行尾「提及」、组名「交给 Agent 回答」、输入框上方「这条由 X 回答」、署名后的「提及」标签）；引用：@ 一个资产带进这条消息（行尾「引用」）。两者都用 `@`，Agent 只说提及，资产只说引用。依据：Notion、Claude Code「@-mention」，Dify「提及 / メンション」（不再用自造的「点名」） | Mention（行尾、页脚）；Mentioned（署名后的标签）；Reference | メンション；参照 |
 | 读取工作空间资产 / 搜索资产 / 读取资产 | 读取工作空间资产（Agent 的开关：不 @ 也按用户的意图找、读他有权查看的资产；名词短语，不写「能读……」「允许……」）；会话步骤「搜索资产「词」：n 个结果」「读取「名字」」（类型标签「资产」），展开后「打开：」后面是资产链接；没有结果写「没有找到「词」」。「工作空间」沿用工作空间设置的叫法，不说「全库」「知识库」。依据：Notion AI、Microsoft Copilot、ChatGPT 企业版都说在 workspace / work content 里搜索 | Read workspace assets；Search assets for "…"；Read "…"；Open: | ワークスペースのアセットを読む；アセットを検索「…」；「…」を読み込み；開く： |
 | 交互卡片 | 交互卡片（Agent 在会话里展示数据、选项的卡片；「智能 UI」只用于官网 / 销售材料，界面不用） | Interactive cards | インタラクティブカード |
 | 提问 | 提问；待处理状态写「需要你回答」 | question；Needs your answer | 質問；回答が必要です |

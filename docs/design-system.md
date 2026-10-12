@@ -188,7 +188,7 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 与应用�
 | 文本 | `FileText` | md、txt、log |
 | 其他 | `File` | 认不出的 |
 
-- **资产类型处不放 Agent 头像**（表情、图片、首字）：图标说的是「这是什么类型」，Agent 行也是 `Bot`。Agent 自己的头像只用在识别 Agent 本身的地方——侧栏会话行、会话页头、消息署名、Agent 列表卡片、选择 / 点名 Agent（首页选择器、@ 点名、⌘K 的「Agent · 开始新会话」）。
+- **资产类型处不放 Agent 头像**（表情、图片、首字）：图标说的是「这是什么类型」，Agent 行也是 `Bot`。Agent 自己的头像只用在识别 Agent 本身的地方——侧栏会话行、会话页头、消息署名、「连接与能力 → Agent」的行、选择 / 点名 Agent（首页选择器、@ 点名、⌘K 的「Agent · 开始新会话」）。
 - 类型 → 图标的对照只在 `assetIcon.ts` 里定义，别处不再写 `Record<AssetKind, 图标>`；design-lint 规则 15 守住这两条。
 
 ## 7. 动效

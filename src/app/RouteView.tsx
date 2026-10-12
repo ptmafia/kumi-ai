@@ -26,8 +26,6 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>
 const ConnectionsPage = page(() => import("@/features/connections/ConnectionsPage"), "ConnectionsPage");
 const ConversationPage = page(() => import("@/features/conversation/ConversationPage"), "ConversationPage");
 const AgentEditorPage = page(() => import("@/features/agents/editor/AgentEditorPage"), "AgentEditorPage");
-const AgentCreatePage = page(() => import("@/features/agents/create/AgentCreatePage"), "AgentCreatePage");
-const AgentListPage = page(() => import("@/features/agents/list/AgentListPage"), "AgentListPage");
 const AssetDetailPage = page(() => import("@/features/assets/AssetDetailPage"), "AssetDetailPage");
 const AssetsPage = page(() => import("@/features/assets/AssetsPage"), "AssetsPage");
 const SessionsPage = page(() => import("@/features/sessions/SessionsPage"), "SessionsPage");
@@ -43,6 +41,7 @@ const ReviewPage = page(() => import("@/features/reviews/ReviewPage"), "ReviewPa
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
+import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
 
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
 function PageLoading() {
@@ -81,11 +80,9 @@ function RouteSwitch({
       return <SessionsPage key={`${route.q ?? ""}/${route.kind ?? ""}`} data={data} refresh={refresh} q={route.q} kind={route.kind} />;
     case "chat":
       return <ConversationPage key={route.sessionId} data={data} sessionId={route.sessionId} refresh={refresh} />;
-    case "agents":
-      return <AgentListPage key={route.q ?? ""} data={data} refresh={refresh} q={route.q} />;
     case "agent":
-      // 新建是单独的页面（描述 → 起草 → 确认卡 → 创建并试用），编辑器只编辑已存在的 Agent
-      if (route.agentId === "new") return <AgentCreatePage key={ws} data={data} refresh={refresh} />;
+      // 没有表单式新建（单一主助手设计 §4.5）：#/agents/new 打开 Kumi 新会话并预填，编辑器只编辑已存在的 Agent
+      if (route.agentId === "new") return <AskKumiCreateRedirect key={ws} kumiAgentId={data.assistant?.agentId} />;
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} tab={route.tab} focus={route.focus} refresh={refresh} />;
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;

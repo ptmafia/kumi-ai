@@ -9,6 +9,7 @@ import { perspectiveLabel } from "../../shared/ontology/labels.ts";
 import { segmentSentence } from "../../shared/ontology/readable.ts";
 import type { OntologyRuntime, RuntimeMetric, RuntimeType } from "./runtime.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 
 export const SUMMARY_TOKEN_BUDGET = 3000;
 
@@ -118,23 +119,7 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
     actions.push(parts.join(""));
   }
 
-  const rules = [
-    msg("数字一律用 compute_metric 算，不要自己加减乘除，也不要用平台自报的字段代替本体里的指标；卡片里的数字用 $ref 引用 compute_metric 的结果。"),
-    msg("用户提到具体的营销活动、广告活动、客户、订单时，先用 resolve_entity 找到对象（context 传用户的原话）；coverage 为 full 时直接用第一个候选，并在回答里说明选的是哪个；partial 时用 ask_user 让用户选，不要猜；none 时照实说没找到。"),
-    msg("平台口径和自有口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
-    msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
-    msg("类型的属性、指标的完整口径、验证规则用 describe_ontology 查。"),
-    msg("回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。"),
-    // 走查 12 G6 / 度量：提分群后回复里写「内部名称是 high_value_member」；度量当成一类东西讲
-    msg("分群、计算方式（度量）、动作也一样用标题（「高价值会员」），不写 high_value_member、points_earned 这类内部名称，也不要向用户解释内部名称怎么起的；说指标怎么算时用一句口径（「订单金额合计 ÷ 会员人数」），不要把「度量」当成一类东西讲。"),
-    ...(rt.segments?.size ? [msg("用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。")] : []),
-    // 负责人（P1 N2）：有类型配了负责人时才写
-    ...([...rt.types.values()].some((t) => t.owner) ? [msg("用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。")] : []),
-    // 改进建议（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
-    // 自动规则（P1 N7）：有 create_rule 时才写；不列出现有规则（会变，破坏提示缓存）
-    ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。")] : []),
-    ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
-  ].map((r) => `- ${tr(r)}`);
+  const rules = summaryRules(rt, o).map((r) => `- ${tr(r)}`);
 
   const attrs = [rt.core ? `core="v${rt.core.v}"` : "", rt.scenarios.length ? `scenarios="${rt.scenarios.map((s) => `${s.slug}@${s.v}`).join(",")}"` : ""].filter(Boolean).join(" ");
   const title = (s: string) => `## ${tr(s)}`;
@@ -180,6 +165,27 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
   return text;
 }
 
+/** 本体摘要 / 目录末尾的「规则」（源文案，调用方按语言翻译）：rt 决定要不要写分群、负责人两条 */
+export function summaryRules(rt: OntologyRuntime | null, o: { reportGaps?: boolean; rules?: boolean } = {}): string[] {
+  return [
+    msg("数字一律用 compute_metric 算，不要自己加减乘除，也不要用平台自报的字段代替本体里的指标；卡片里的数字用 $ref 引用 compute_metric 的结果。"),
+    msg("用户提到具体的营销活动、广告活动、客户、订单时，先用 resolve_entity 找到对象（context 传用户的原话）；coverage 为 full 时直接用第一个候选，并在回答里说明选的是哪个；partial 时用 ask_user 让用户选，不要猜；none 时照实说没找到。"),
+    msg("平台口径和自有口径不要混在一起比较；回答里写明用的是哪个口径和版本（例如「平台口径 v1」）。"),
+    msg("指标暂不可算、结果被截断、按币种分行、来源没连接时，照工具结果里的说明如实告诉用户，并给出下一步。"),
+    msg("类型的属性、指标的完整口径、验证规则用 describe_ontology 查。"),
+    msg("回答里提到类型、属性、维度、指标时用标题（例如「发布日期」「达人 · 平台」），不用英文名或字段名（publish_date、influencer.platform）；工具结果里的 title、propertyTitle、timeTitle、dimensionTitles、groupByTitles 就是标题。"),
+    // 走查 12 G6 / 度量：提分群后回复里写「内部名称是 high_value_member」；度量当成一类东西讲
+    msg("分群、计算方式（度量）、动作也一样用标题（「高价值会员」），不写 high_value_member、points_earned 这类内部名称，也不要向用户解释内部名称怎么起的；说指标怎么算时用一句口径（「订单金额合计 ÷ 会员人数」），不要把「度量」当成一类东西讲。"),
+    ...(rt?.segments?.size ? [msg("用户说到分群（例如「高潜活动」）时，用 query_objects 的 segment 或 compute_metric 的 filters.segment，不要自己按条件筛。")] : []),
+    // 负责人（P1 N2）：有类型配了负责人时才写
+    ...(rt && [...rt.types.values()].some((t) => t.owner) ? [msg("用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。")] : []),
+    // 改进建议（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
+    // 自动规则（P1 N7）：有 create_rule 时才写；不列出现有规则（会变，破坏提示缓存）
+    ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。")] : []),
+    ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
+    ];
+}
+
 function metricLine(rt: OntologyRuntime, name: string, m: RuntimeMetric, lang: Locale): string {
   const tr = (s: string, p?: Record<string, string | number>) => translate(lang, s, p);
   const d = m.def;
@@ -198,4 +204,151 @@ function metricLine(rt: OntologyRuntime, name: string, m: RuntimeMetric, lang: L
     }
   }
   return parts.join(" · ");
+}
+
+// ---------------------------------------------------------------- 主助手 Kumi 的本体目录（单一主助手设计 §3.2；计划 S1-2）
+// Kumi 能用发起人看得到的全部已发布本体。只有公共本体 + 至多一个场景时照旧放完整摘要；更多时系统提示词里只放目录
+// <ontology_catalog>：每套一行（标识、名称、公共 / 场景、类型数、触发词前 3 个、一句话说明），最多 CATALOG_MAX_LINES 行、
+// 约 CATALOG_TOKEN_BUDGET tokens；细节用 describe_ontology(ontology | query) 按需取（复用 ontologySummary 的 3,000 tokens 上限）。
+// 排序：公共本体在最前（总在范围内），其余按「最近用过 → 触发词命中 → 名称」；超出的末行写「另有 N 个，用 describe_ontology(query) 查」。
+
+export const CATALOG_MAX_LINES = 40;
+export const CATALOG_TOKEN_BUDGET = 800;
+/** 目录里一句话说明最多几个字 */
+const CATALOG_DESC_MAX = 40;
+
+export type CatalogEntry = {
+  id: string;
+  /** 场景标识；公共本体是 "core" */
+  slug: string;
+  layer: "core" | "scenario";
+  title: string;
+  v: number;
+  description: string;
+  /** 类型数（场景：自己的 + 用到的公共类型） */
+  types: number;
+  /** 目录里展示的触发词（最多 3 个） */
+  triggers: string[];
+  /** 匹配用户的话用的词：[词, 权重]（名称 3、触发词 2、类型 / 指标的标题与同义词 1） */
+  terms: [string, number][];
+};
+
+/** 运行时 → 目录条目（只列绑定的单元：绑定了公共本体时有它，加上全部场景） */
+export function catalogEntries(rt: OntologyRuntime | null | undefined): CatalogEntry[] {
+  if (!rt) return [];
+  const units = [...(rt.core && rt.coreBound ? [rt.core] : []), ...rt.scenarios];
+  return units.map((u) => {
+    const def = u.def;
+    const explicit = [...(def.guidance ?? []).flatMap((g) => g.triggers ?? []), ...(def.constraints ?? []).flatMap((c) => c.triggers ?? [])];
+    const metricWords = (def.metrics ?? []).flatMap((m) => ("reuse" in m ? [] : [(m as { title?: string }).title ?? "", ...((m as { synonyms?: string[] }).synonyms ?? [])]));
+    const typeWords = (def.types ?? []).flatMap((t) => [t.title, ...(t.synonyms ?? [])]);
+    const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
+    const triggers = uniq([...explicit, ...(def.metrics ?? []).flatMap((m) => (m as { synonyms?: string[] }).synonyms ?? []), ...(def.types ?? []).flatMap((t) => t.synonyms ?? [])]).slice(0, 3);
+    const terms: [string, number][] = [
+      [u.title, 3],
+      ...(u.layer === "scenario" ? ([[u.slug, 3]] as [string, number][]) : []),
+      ...uniq(explicit).map((w) => [w, 2] as [string, number]),
+      ...uniq([...metricWords, ...typeWords]).map((w) => [w, 1] as [string, number]),
+    ];
+    return {
+      id: u.id,
+      slug: u.layer === "core" ? "core" : u.slug,
+      layer: u.layer,
+      title: u.title,
+      v: u.v,
+      description: firstSentence(def.description),
+      types: (def.types?.length ?? 0) + (u.layer === "scenario" ? (def.uses?.length ?? 0) : 0),
+      triggers,
+      terms,
+    };
+  });
+}
+
+/** 用户这句话命中这套本体的得分（规范化后包含；不到 2 个字的词不算，免得「单」「量」这类误中） */
+export function catalogScore(e: Pick<CatalogEntry, "terms">, userText: string | undefined): number {
+  const hay = normalizeText(userText ?? "");
+  if (!hay) return 0;
+  let score = 0;
+  for (const [w, weight] of e.terms) {
+    const n = normalizeText(w);
+    if (n.length >= 2 && hay.includes(n)) score += weight;
+  }
+  return score;
+}
+
+/** 目录排序：公共本体在最前；其余「最近用过（越近越前）→ 触发词命中（得分高的在前）→ 名称」 */
+export function rankCatalog(entries: CatalogEntry[], o: { userText?: string; recent?: string[] } = {}): (CatalogEntry & { score: number })[] {
+  const recent = o.recent ?? [];
+  const rankOf = (id: string) => {
+    const i = recent.indexOf(id);
+    return i < 0 ? Infinity : i;
+  };
+  return entries
+    .map((e) => ({ ...e, score: catalogScore(e, o.userText) }))
+    .sort((a, b) => {
+      if (a.layer !== b.layer) return a.layer === "core" ? -1 : 1;
+      const r = rankOf(a.id) - rankOf(b.id);
+      if (r) return r;
+      if (a.score !== b.score) return b.score - a.score;
+      return a.title < b.title ? -1 : a.title > b.title ? 1 : a.slug < b.slug ? -1 : 1;
+    });
+}
+
+/** 这句话可能相关的场景（命中最多的那一档；没有命中返回空） */
+export function relevantScenarios(ranked: (CatalogEntry & { score: number })[]): (CatalogEntry & { score: number })[] {
+  const scen = ranked.filter((e) => e.layer === "scenario" && e.score > 0);
+  if (!scen.length) return [];
+  const top = Math.max(...scen.map((e) => e.score));
+  // 名称直接说中了（得分 ≥ 3）只认最高那一档；否则只差 1 分以内的都算可能相关
+  return scen.filter((e) => (top >= 3 ? e.score === top : e.score >= top - 1)).sort((a, b) => b.score - a.score);
+}
+
+const kindLabel = (layer: "core" | "scenario", lang: Locale) => translate(lang, layer === "core" ? msg("公共本体") : msg("ontology-catalog::场景"));
+
+/** 目录一行 */
+function catalogLine(e: CatalogEntry, lang: Locale, withDesc: boolean): string {
+  const tr = (s: string, p?: Record<string, string | number>) => translate(lang, s, p);
+  const parts = [`- ${e.title} \`${e.slug}\` v${e.v}`, kindLabel(e.layer, lang), tr(msg("{n} 个类型"), { n: e.types })];
+  if (e.triggers.length) parts.push(tr(msg("触发词：{list}"), { list: e.triggers.join(sep(lang)) }));
+  let line = parts.join(" · ");
+  if (withDesc && e.description) line += (lang === "en" ? ": " : "：") + (e.description.length > CATALOG_DESC_MAX ? e.description.slice(0, CATALOG_DESC_MAX - 1) + "…" : e.description);
+  return line;
+}
+
+/** 目录行（已排好序）：最多 CATALOG_MAX_LINES 行、约 CATALOG_TOKEN_BUDGET tokens；超了先从后往前去掉说明，再截掉末尾的行 */
+export function catalogLines(ranked: CatalogEntry[], lang: Locale = "zh", o: { maxLines?: number; budget?: number } = {}): { lines: string[]; omitted: number } {
+  const maxLines = o.maxLines ?? CATALOG_MAX_LINES;
+  const budget = o.budget ?? CATALOG_TOKEN_BUDGET;
+  let shown = ranked.slice(0, maxLines);
+  const withDesc = shown.map(() => true);
+  const render = () => shown.map((e, i) => catalogLine(e, lang, withDesc[i]));
+  let lines = render();
+  const size = () => estimateTokens(lines.join("\n"));
+  for (let i = shown.length - 1; i >= 0 && size() > budget; i--) {
+    withDesc[i] = false;
+    lines = render();
+  }
+  while (shown.length > 1 && size() > budget) {
+    shown = shown.slice(0, -1);
+    lines = render();
+  }
+  return { lines, omitted: ranked.length - shown.length };
+}
+
+/** 系统提示词里的 <ontology_catalog> 一节（目录 + 规则）；没有条目返回 "" */
+export function ontologyCatalog(ranked: CatalogEntry[], lang: Locale = "zh", o: { rt?: OntologyRuntime | null; reportGaps?: boolean; rules?: boolean } = {}): string {
+  if (!ranked.length) return "";
+  const tr = (s: string, p?: Record<string, string | number>) => translate(lang, s, p);
+  const { lines, omitted } = catalogLines(ranked, lang);
+  const out = [`<ontology_catalog count="${ranked.length}">`, tr(msg("可以用的本体（已发布、你有权限的；公共本体总在范围内）：")), ...lines];
+  if (omitted > 0) out.push(tr(msg("……另有 {n} 个，用 describe_ontology 带 query 按关键词查"), { n: omitted }));
+  const rules = [
+    msg("这里只有目录。回答业务数据前，先用 describe_ontology 带 ontology（写上面的标识）取那一套的摘要（类型、指标、口径），再取数；目录里没列出的用 describe_ontology 带 query 找。"),
+    msg("多个场景本体都可能相关、用户又没说用哪个时，先用 ask_user 让用户选（单选，每个选项写场景名和一句说明），不要自己猜。"),
+    msg("同一次对话里用过不止一套本体时，query_objects、compute_metric、resolve_entity 都要写 ontology 参数。"),
+    msg("回答里写明用的是哪个本体和版本（例如「场景·双 11 投放 v3」）。"),
+    ...summaryRules(o.rt ?? null, o),
+  ].map((r) => `- ${tr(r)}`);
+  out.push(`## ${tr(msg("ontology-summary::规则"))}`, ...rules, "</ontology_catalog>");
+  return out.join("\n");
 }

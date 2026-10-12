@@ -596,6 +596,8 @@ export function onPurge(kind: AssetKind, hook: PurgeHook) {
  */
 export function assertNotPlatformManaged(ctx: Context, a: Pick<AssetMeta, "kind" | "summary">): void {
   if (!ctx.system && a.kind === "provider" && (a.summary as { protocol?: unknown } | undefined)?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能修改或删除");
+  // 主助手 Kumi（单一主助手设计 §3.1）：工作空间自带，不能删、改名、改配置、改权限、移动；在「Kumi 助手」设置里调整
+  if (!ctx.system && a.kind === "agent" && (a.summary as { system?: unknown } | undefined)?.system === "kumi") fail(403, "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整");
 }
 
 /** 应用只有作者能改名、分享、删除（下线影响所有安装者；与 guardAppUpdate、setVisibility 一致） */

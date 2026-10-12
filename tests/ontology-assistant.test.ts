@@ -96,7 +96,7 @@ test("助手被删了：下次再建一个，按发起人的语言起名（英�
 
 // ── 构建助手不当普通 Agent：每一处都排除 ──
 
-test("服务端：推荐 / 最近 / 团队常用不算它；不能被 @ 点名；不进质量概览；改工作空间设置时保留它的记录", async () => {
+test("服务端：团队常用不算它；不能被 @ 点名；不进质量概览；改工作空间设置时保留它的记录", async () => {
   const normal = await app.request("/resources", "POST", { kind: "agent", name: "投放分析", data: { prompt: "p", providerId: "demo", status: "draft" } });
   assert.equal(normal.status, 201, normal.text);
   // 两边都用过：构建助手用得更多
@@ -104,9 +104,8 @@ test("服务端：推荐 / 最近 / 团队常用不算它；不能被 @ 点名�
   const s = await app.request("/sessions", "POST", { agentId: normal.body.id });
   assert.equal(s.status, 201);
   const boot = (await app.request("/bootstrap")).body;
-  assert.notEqual(boot.recommendedAgentId, builderId, "推荐");
+  // 首页不再选 Agent（单一主助手 S1-3）：没有默认推荐 / 最近用过，只剩 @ 选择器的团队常用
   assert.ok(!boot.popularAgentIds.includes(builderId), "团队常用");
-  assert.ok(!boot.recentAgentIds.includes(builderId), "最近用过");
   assert.equal(boot.workspace && boot.settings.ontologyBuilder?.agentId, builderId, "bootstrap 的设置里带着它（前端据此排除）");
 
   // @ 点名
@@ -141,10 +140,10 @@ test("起草 Agent 的能力目录、新建页能加的能力：不列构建助�
   assert.deepEqual(cardOptions(res, ids).filter((o: any) => o.kind === "agent").map((o: any) => o.id), ["a1"], "新建页");
 });
 
-test("前端：首页默认不选它、@ 候选与绑定到 Agent 不列、让 Agent 用它标内置、子 Agent 勾选不列", async () => {
-  const { builderAgentIds, pickAgent } = await import("../src/features/home/lastAgent.ts");
+test("前端：@ 候选与限定使用它的 Agent 不列、让 Agent 用它标内置、子 Agent 勾选不列（首页不再选 Agent，单一主助手 S1-3）", async () => {
+  const { builderAgentIds } = await import("../src/app/builderAgents.tsx");
   const { mentionableAgents } = await import("../src/features/conversation/mentionAgents.ts");
-  const { bindOptions } = await import("../src/features/connections/integrations/bind.ts");
+  const { scopedAgents } = await import("../src/features/connections/integrations/scoped.ts");
   const { applyModelCandidates } = await import("../src/features/settings/providers/applyModel.ts");
   const { SubAgentChoices } = await import("../src/features/agents/editor/CapabilitySections.tsx");
   const { draftFromConfig } = await import("../src/features/agents/model.ts");
@@ -154,26 +153,13 @@ test("前端：首页默认不选它、@ 候选与绑定到 Agent 不列、让 A
   assert.deepEqual(builders, ["b1", "b2", "b3"]);
   const agents = [agent("b3", "本体构建助手"), agent("a1", "投放分析")];
 
-  assert.equal(pickAgent(agents, { builderIds: builders, lastAgentId: null })?.id, "a1", "首页默认");
-  assert.equal(pickAgent(agents, { builderIds: builders, recommendedAgentId: "b3" })?.id, "a1", "推荐了也不当默认");
   assert.deepEqual(mentionableAgents(agents, { mainAgentId: "x", builderIds: builders }).map((a) => a.id), ["a1"], "@ 候选");
-  assert.deepEqual(bindOptions(agents, "integration_1", builders).map((o) => o.id), ["a1"], "绑定到 Agent");
+  assert.deepEqual(scopedAgents(agents.map((a) => ({ ...a, data: { ...a.data, integrationIds: ["integration_1"] } })), "integration_1", builders).map((o) => o.id), ["a1"], "限定使用它的 Agent");
   assert.deepEqual(applyModelCandidates(agents, "p1", builders).map((c) => [c.agent.id, !!c.builtin]), [["b3", true], ["a1", false]], "让 Agent 用它");
   const data = { resources: agents, settings, sessions: [], runs: [] } as any;
   const form = { draft: draftFromConfig("A", { prompt: "p", subAgentIds: [] }), shown: {}, set() {}, touch() {} } as any;
   const html = renderToStaticMarkup(h(SubAgentChoices, { form, readOnly: false, data, agentId: "a0" }));
   assert.doesNotMatch(html, /本体构建助手/, "子 Agent 勾选");
-});
-
-test("最近用过的 Agent 选择器：构建助手在最近用过 / 团队常用里也不出现（只在「内置助手」）", async () => {
-  const { agentPickerOptions } = await import("../src/features/home/agentPickerModel.tsx");
-  const agent = (id: string, name: string) => ({ id, kind: "agent", name, data: { status: "ready", providerId: "demo" } }) as any;
-  const many = [agent("b3", "本体构建助手"), ...Array.from({ length: 9 }, (_, i) => agent("a" + i, "Agent " + i))];
-  const r = agentPickerOptions(many, { recentIds: ["b3", "a1"], popularIds: ["b3", "a2"], builderIds: ["b3"], resources: many });
-  const groupOf = (id: string) => r.options.find((o) => o.value === id)!.group;
-  assert.notEqual(groupOf("b3"), groupOf("a1"), "不在最近用过");
-  assert.notEqual(groupOf("b3"), groupOf("a2"), "不在团队常用");
-  assert.equal(r.options.filter((o) => o.value === "b3").length, 1);
 });
 
 test("名单只有一份：代码里不再自己拼 [appBuilder, integrationBuilder]（加构建助手时不会漏）", () => {

@@ -27,7 +27,7 @@ import type { ScopeItem } from "./ReferenceScope";
 import { assetRoute } from "@/app/assetRoute";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { sessionTitle } from "./stats";
-import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands, type SlashCommand } from "./slash";
+import { commandRequest, commandsFor, kumiView, lockedCommandOf, looksLikeCommand, usableCommands, type SlashCommand } from "./slash";
 import { enableRouteFor } from "./enableBuiltin";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
@@ -49,10 +49,12 @@ import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
 import { agentGroup, mentionableAgents, readRecentMentions, recallLast, rememberMention, responderOf } from "./mentionAgents";
-import { builderAgentIds } from "@/features/home/lastAgent";
+import { builderAgentIds } from "@/app/builderAgents";
+import { isKumiConfig } from "../../../shared/assistant.ts";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
+import type { SourceRef } from "../../../shared/sources";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -443,7 +445,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 名字与归档状态以 bootstrap 为准（侧栏改名、归档后会话页跟着变）
   const session: Session | null = detail ? { ...detail.session, ...(bootSession ? { archived: bootSession.archived } : {}), name: title } : null;
   const agentOf = (id: string) => data.resources.find((r) => r.id === id) as Resource<AgentConfig> | undefined;
-  const agent = detail ? agentOf(detail.session.agentId) : undefined;
+  const rawAgent = detail ? agentOf(detail.session.agentId) : undefined;
+  // Kumi 会话：技能与模型按运行时同一规则补上（kumiView），/ 选择与推理深度才和实际运行一致
+  const agent = useMemo(() => kumiView(rawAgent, data.resources, data.settings), [rawAgent, data.resources, data.settings]);
   // 能点名的 Agent：普通会话、能发消息的人；规则与服务端一致（server/engine/mention.ts）
   const builders = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
   const mentionable = useMemo(
@@ -575,11 +579,24 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 每一轮由谁回答（会话里 @ 点名）：运行行里的 agentId → 正在跑的这次（run_started）→ 消息里的点名块 → 主 Agent
   const runAgents = useMemo(() => new Map((detail?.runs ?? []).map((r) => [r.id, r] as const)), [detail?.runs]);
   const findAgent = useCallback((id: string) => data.resources.find((r) => r.kind === "agent" && r.id === id) as Resource<AgentConfig> | undefined, [data.resources]);
+  /** 这一轮是不是事件流里正在跑（或刚跑完、详情还没刷新）的那次运行：是就返回事件里的出处 */
+  const liveSourcesFor = (turn: TurnT): SourceRef[] | undefined => {
+    const ls = live.liveSources;
+    if (!ls?.items.length) return undefined;
+    return (turn.runId ? turn.runId === ls.runId : turn === turns.at(-1)) ? ls.items : undefined;
+  };
   const runInfo = (turn: TurnT): TurnRunInfo | undefined => {
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
-    if (!r) return undefined;
+    // 运行行还没回来（刚发出）：只带出处
+    if (!r) {
+      const sources = liveSourcesFor(turn);
+      return sources ? { status: "running", durationMs: null, reasoningMs: 0, sources } : undefined;
+    }
     // 用时不算等你确认 / 回答的时间（runs.waitedMs，server/engine/human-wait.ts）
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}) };
+    // 出处（「用到：」）：正在跑的这次用事件里的，跑完的用会话详情里的 runs[].sources
+    const live = liveSourcesFor(turn);
+    const sources = live ?? (r as { sources?: SourceRef[] }).sources;
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}), ...(sources?.length ? { sources } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;
@@ -722,7 +739,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
   const approvalMode = responderMode ?? sessionMode;
   const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
-  const canChangeApproval = canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
+  // Kumi 会话（单一主助手设计 §3.1）：能发消息的人都能在「始终询问 / 重要操作时询问」之间换，没有「自动运行」
+  const kumiSession = isKumiConfig(agent?.data);
+  const canChangeApproval = kumiSession || (canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage"));
   const changeApproval = (mode: ApprovalMode) => {
     const prev = detail?.session;
     setDetail((d) => (d ? { ...d, session: { ...d.session, approvalMode: mode, effectiveApprovalMode: mode } } : d));
@@ -786,7 +805,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return true;
     },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true, ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(kumiSession ? { noSolo: true } : {}), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {

@@ -66,7 +66,9 @@ test("场景列表：按名称 / 标识搜索，「只看我负责的」", () =>
   assert.deepEqual(filterScenarios(list, { q: "", mine: true, userId: "u1" }).map((s) => s.id), ["o1"]);
   assert.deepEqual(filterScenarios(list, { q: "ads_opt", mine: false, userId: "u1" }).map((s) => s.id), ["o2"]);
   assert.deepEqual(filterScenarios(list, { q: "投放", mine: true, userId: "u1" }), []);
-  assert.deepEqual(scenarioCounts(summary({ uses: 4, types: 1, metrics: 2, actions: 0, agents: 3 })), ["引用 4 个公共类型", "1 个对象类型", "2 个指标", "0 个动作", "3 个 Agent 在用"]);
+  // 单一主助手 S1-4：不再是「在用的 Agent」，而是「限定使用它的 Agent」；没有时不写（Kumi 不受限制）
+  assert.deepEqual(scenarioCounts(summary({ uses: 4, types: 1, metrics: 2, actions: 0, agents: 3 })), ["引用 4 个公共类型", "1 个对象类型", "2 个指标", "0 个动作", "3 个 Agent 限定使用"]);
+  assert.deepEqual(scenarioCounts(summary({ uses: 4, types: 1, metrics: 2, actions: 0, agents: 0 })), ["引用 4 个公共类型", "1 个对象类型", "2 个指标", "0 个动作"]);
 });
 
 test("场景标识：英文名给建议，中文名留空；不合法时说明怎么改", () => {

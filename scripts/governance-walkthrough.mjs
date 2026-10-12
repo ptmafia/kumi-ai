@@ -123,10 +123,14 @@ try {
 
   // ---- 按目录管理权限：Agent 移进私有目录（确认收窄），Bob 看不到；只在目录上授权 Bob 后，Bob 看得到，分享对话框显示跟随目录
   const folder = (await api(owner, "POST", "/assets/folders", { name: "销售组" })).body;
-  const agent = ownerBoot.body.resources.find((r) => r.kind === "agent");
+  // 单一主助手 S1-1：新工作空间没有示例 Agent，bootstrap 里唯一的 Agent 是 Kumi（系统 Agent，不能移动、不能改权限）。建一个专用 Agent 来走目录权限
+  const agent = (await api(owner, "POST", "/resources", { kind: "agent", name: "销售跟进助手", data: { prompt: "你负责跟进销售线索。", description: "跟进销售线索" } })).body;
   await step(owner, "目录-移动 Agent 确认收窄", async () => {
     await owner.goto(base + "/#/assets");
     await owner.getByPlaceholder("搜索资产").fill(agent.name);
+    // 等搜索结果落定再开菜单：结果刷新时整行重新挂载，先打开的菜单会跟着消失
+    await owner.waitForLoadState("networkidle");
+    await owner.waitForTimeout(500);
     await owner.getByRole("button", { name: `${agent.name} 的操作` }).click();
     await owner.getByRole("menuitem", { name: "移动到…" }).click();
     const dlg = owner.getByRole("dialog");
@@ -144,6 +148,7 @@ try {
     const r = await api(bob, "GET", `/resources/${agent.id}`);
     if (r.status !== 200 || r.body.permission !== "edit") throw new Error(`目录授权后 Bob 应可编辑，实际 ${r.status} ${r.body?.permission}`);
     await owner.goto(base + `/#/agents/${agent.id}`);
+    await owner.reload(); // Agent 是用 API 建的：重新载入，前端的资源清单才有它
     await owner.getByRole("button", { name: "分享" }).first().click();
     await owner.getByRole("dialog").getByText("跟随目录「销售组」", { exact: false }).waitFor();
   });

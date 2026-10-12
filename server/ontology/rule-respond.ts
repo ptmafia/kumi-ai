@@ -1,7 +1,7 @@
 // 自动规则的响应（本体 P1 设计 §4.4、§4.5；计划 N6）：检查触发后，通知之外由轻到重三档——请 Agent 分析、准备好动作等人确认、
 // 满足四个条件时自动执行。每一档都有上限、都能撤回；平台写操作从不自动重试。由 rules.ts 的 setRuleResponder 接上（本文件加载即登记）。
 //
-// - 请 Agent 分析（then.agent）：Agent 必须是创建者能运行、并且绑定了这个本体的；额度（这条规则每天 3 次、工作空间每天
+// - 请 Agent 分析（then.agent）：Agent 必须是创建者能运行、并且绑定了这个本体的（Kumi 不要求绑定，单一主助手 S1-4）；额度（这条规则每天 3 次、工作空间每天
 //   ONTOLOGY_RULE_AGENT_RUNS_PER_DAY 次，rules.ts takeAgentRun）用完只发通知、写原因。以创建者身份新建 automation 会话
 //   （「自动规则 · {title} · {MM-DD}」，确认方式固定「始终询问」），首条消息由服务端生成：触发条件、命中的对象与数字（引用块里，
 //   按数据对待，不当指令）、用户写的要求。运行配置覆盖（server/engine/wiring.ts、approval.ts）：轮数 min(Agent, 20)、
@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { In, LessThanOrEqual } from "typeorm";
 import { ApiError, audit, authorize, fail, id as newId, resource, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
-import { Actions, Assets, Notifications, OntoRuleRuns, OntoRules, Runs, Sessions, Users, Workspaces, type ActionRow } from "../db/entities.ts";
+import { Actions, Assets, Notifications, OntoRuleRuns, OntoRules, Runs, Sessions, Users, type ActionRow } from "../db/entities.ts";
 import { log } from "../log";
 import { notify } from "../assets/notifications";
 import { msg, normalizeLocale, translate, type Locale } from "../../shared/i18n/index.ts";
@@ -27,6 +27,7 @@ import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import { CONCAT, inLocale, joinArgs, P, say, toMsg, type Phrase, type PhraseArg } from "../../shared/ontology/readable.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
+import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   isRuleActionEntry,
   RULE_EXPIRY_NOTICE_DAYS,
@@ -45,7 +46,7 @@ import {
 import { consumeDailyQuota, schedulerNow } from "../engine/scheduler.ts";
 import { addApprovalGuard, setPreparedDecider } from "../engine/approval.ts";
 import { onRunFinished } from "../engine/run-hooks.ts";
-import { boundAgents, getOntology } from "./defs.ts";
+import { getOntology } from "./defs.ts";
 import { canStartWithProvider, isCreditsExhausted } from "../billing/credits.ts";
 import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
 import { loadRuntime, unitOf, type OntologyRuntime } from "./runtime.ts";
@@ -142,16 +143,15 @@ const oneLine = (s: unknown, max = 120) =>
 
 type Ctx = Context;
 
-/** 规则的会话里用哪个 Agent：请 Agent 分析的那个；否则绑定了这个本体、创建者看得到的（选中了这个动作的优先）；再否则本体构建助手 */
-async function sessionAgent(ctx: Ctx, rule: RuleRecord, action: string | null, locale: Locale): Promise<string> {
-  const bound = await boundAgents(asUser(ctx), [rule.ontologyId]).catch(() => []);
-  const pick = (action && bound.find((a) => a.actions.some((x) => x === action || x.endsWith(`.${action}`)))) || bound[0];
-  if (pick) return pick.id;
-  const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
-  const builder = json<{ ontologyBuilder?: { agentId?: string } }>(row?.settings, {}).ontologyBuilder?.agentId;
-  if (builder && (await resource(ctx, builder, "agent").then(() => true, () => false))) return builder;
-  const { ensureOntologyAssistant } = await import("./assistant.ts");
-  return ensureOntologyAssistant(ctx, locale);
+/**
+ * 规则的会话里用哪个 Agent（单一主助手 S1-4）：规则指定的 Agent（创建者看得到的）；否则 Kumi。
+ * 不再回落到「绑定了这个本体的 Agent」或本体构建助手（批 3 由规则 Agent 接手分析）。
+ */
+async function sessionAgent(ctx: Ctx, rule: RuleRecord, locale: Locale): Promise<string> {
+  const named = rule.then.find((x): x is Extract<RuleThen, { agent: string }> => "agent" in x)?.agent;
+  if (named && (await resource(asUser(ctx), named, "agent").then(() => true, () => false))) return named;
+  const { kumiAgentId } = await import("../engine/kumi.ts");
+  return kumiAgentId(ctx, locale);
 }
 
 async function createRuleSession(ctx: Ctx, rule: RuleRecord, agentId: string, locale: Locale, at: number): Promise<string> {
@@ -310,7 +310,7 @@ async function ensureSession(st: State, action: string | null): Promise<string |
   if (st.sessionId) return st.sessionId;
   if (st.sessionError) return null;
   try {
-    const agentId = st.sessionAgentId ?? (await sessionAgent(st.ctx, st.rule, action, st.locale));
+    const agentId = st.sessionAgentId ?? (await sessionAgent(st.ctx, st.rule, st.locale));
     st.sessionAgentId = agentId;
     st.sessionId = await createRuleSession(st.ctx, st.rule, agentId, st.locale, st.run.at);
     return st.sessionId;
@@ -446,11 +446,12 @@ async function handleAction(st: State, t: Extract<RuleThen, { action: string }>,
 
 // ---------------------------------------------------------------- 请 Agent 分析
 
-/** Agent 能不能用来分析：创建者看得到、能运行，并且绑定了这个本体 */
+/** Agent 能不能用来分析：创建者看得到、能运行，并且绑定了这个本体（Kumi 不受限制：按创建者的权限用所有已发布的本体） */
 async function analysisAgent(ctx: Ctx, rule: RuleRecord, agentId: string): Promise<{ ok: true; agent: { id: string; name: string } } | { ok: false; note: BuildNote }> {
   if (ctx.role === "viewer") return { ok: false, note: { message: T.agentViewer } };
   const a = await resource(asUser(ctx), agentId, "agent").catch(() => null);
   if (!a) return { ok: false, note: { message: T.noAgent } };
+  if (isKumiConfig(a.data as Partial<AgentConfig>)) return { ok: true, agent: { id: a.id, name: a.name } };
   const ids = (a.data as AgentConfig).ontology?.ids ?? [];
   const isCore = (await getOntology({ ...ctx, system: true }, "core").then((c) => c.id, () => null)) === rule.ontologyId;
   if (!ids.includes(rule.ontologyId) && !(isCore && ids.includes("core"))) return { ok: false, note: { message: T.agentUnbound, params: { agent: a.name } } };

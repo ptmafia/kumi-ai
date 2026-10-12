@@ -4,15 +4,14 @@
  *
  * - 可答性（shared/ontology/answerability.ts）：确定性，发布门槛与「可以问的问题」都用它；
  * - 跑一遍（runBenchmark）：用现有评估模块按评估集跑，评估任务带 config.ontology = { id, draft }，每条用例只用这个本体回答
- *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用本体构建助手（它本来就排除在 Agent 列表、推荐、质量统计之外），
- *   用户不用选 Agent，评估集也不绑 Agent。读工作空间设置 ontologyBuilder.agentId，还没有时用 M2-4 的 ensureOntologyAssistant 建一个；
- *   测试可以用 setBenchmarkAgentResolver 换成别的 Agent。
+ *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用工作空间的 Kumi（单一主助手 S1-4，不再用本体构建助手），
+ *   用户不用选 Agent，评估集也不绑 Agent。测试可以用 setBenchmarkAgentResolver 换成别的 Agent。
  * - 发布门槛（registerPublishCheck）：公共本体可答率 < 80% 拦住发布，场景只提醒；理由写成业务话并给下一步。
  */
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { EvalRuns, Workspaces } from "../db/entities.ts";
-import { fail, resource, type Context } from "../store";
+import { EvalRuns } from "../db/entities.ts";
+import { fail, type Context } from "../store";
 import { reconcileItemText, reconcileOutOfTolerance, storedReconcileOf } from "../../shared/ontology/build/reconcile-record.ts";
 import { getAsset } from "../assets/repo";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
@@ -36,23 +35,15 @@ export const BENCHMARK_SET_DESCRIPTION = msg("这个本体要能回答的问题�
 type AgentResolver = (ctx: Context, locale: Locale) => Promise<string>;
 let resolver: AgentResolver | null = null;
 
-/** M2-4：注册 ensureOntologyAssistant（返回构建助手的 agentId）。测试也用它换成别的 Agent */
+/** 测试用：换成别的 Agent（默认是工作空间的 Kumi） */
 export function setBenchmarkAgentResolver(fn: AgentResolver | null): void {
   resolver = fn;
 }
 
+/** 跑基准问题用的 Agent：工作空间的 Kumi（单一主助手设计 §3.6；没有就建）。只取它的模型，回答只用这个本体 */
 async function benchmarkAgent(ctx: Context, locale: Locale): Promise<string> {
   if (resolver) return resolver(ctx, locale);
-  const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
-  let id: string | null = null;
-  try {
-    id = JSON.parse(row?.settings || "{}").ontologyBuilder?.agentId || null;
-  } catch {
-    /* 设置坏了就当没有 */
-  }
-  if (id && (await resource({ ...ctx, trusted: true }, id, "agent").then(() => true, () => false))) return id;
-  // 还没有构建助手（M2-4）：直接建一个，用户不用先去打开它
-  return (await import("./assistant.ts")).ensureOntologyAssistant(ctx, locale);
+  return (await import("../engine/kumi.ts")).kumiAgentId(ctx, locale);
 }
 
 // ── 读 ──

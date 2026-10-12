@@ -17,6 +17,8 @@ import type { Context } from "../store";
 import { openSessionStore } from "./sessions";
 import type { ChatMessage, SubRun } from "../../shared/types";
 import { displayMessage, durableEntry, durableRootEntries, isDurableSession, isVisibleEntry } from "./durable/read.ts";
+import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
+import type { EntryRecord } from "@earendil-works/pi-durable";
 
 type RunSpan = { id: string; createdAt: number; finishedAt: number | null };
 /** durable 会话的消息另带 durationMs（assistant：模型响应耗时；toolResult：工具执行耗时），与 message_saved 同口径 */
@@ -64,8 +66,8 @@ export function runIdForTimestamp(runs: { id: string; createdAt: number; finishe
  * durable 会话根 conversation 上给人看的消息（按先后），映射成 ChatMessage。kumi.hidden、pi.system 等不可见条目不返回。
  * runId：先按运行事件 message_saved（带条目号与运行号）对，对不上（事件缺失）再按时间戳落到运行区间。
  */
-export async function durableMessages(ctx: Context, sessionId: string, runs: RunSpan[]): Promise<DurableChatMessage[]> {
-  const entries = (await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId })).filter(isVisibleEntry);
+export async function durableMessages(ctx: Context, sessionId: string, runs: RunSpan[], from?: EntryRecord[]): Promise<DurableChatMessage[]> {
+  const entries = (from ?? (await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId }))).filter(isVisibleEntry);
   if (!entries.length) return [];
   const runOfEntry = new Map<string, string>();
   if (runs.length) {
@@ -85,7 +87,9 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
   let lastTs = 0;
   return entries.map((e) => {
     const m = displayMessage(e);
-    const ts = typeof m.timestamp === "number" ? m.timestamp : lastTs;
+    // 从 messages 表迁来的条目（durable/migrate-sessions.ts）带原来的运行号与时间，与旧读法一致
+    const legacy = legacyEntryInfo(e);
+    const ts = legacy?.createdAt ?? (typeof m.timestamp === "number" ? m.timestamp : lastTs);
     lastTs = ts;
     const id = String(e.id);
     return {
@@ -93,7 +97,7 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
       role: m.role,
       content: messageText(m),
       data: stripImageData(m),
-      runId: runOfEntry.get(id) ?? runIdForTimestamp(runs, ts),
+      runId: runOfEntry.get(id) ?? legacy?.runId ?? runIdForTimestamp(runs, ts),
       createdAt: ts,
       ...((m.role === "assistant" || m.role === "toolResult") && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
     };
@@ -237,7 +241,18 @@ export async function readSessionDetail(
   //   3. 两边都有且是不同轮次（运行时切换期）——合并后按 createdAt 排序。
   //   4. 已迁移（migratedAt 非空）——同一段历史的两份拷贝，只读 JSONL。
   // durable 会话（durable/read.ts 的 isDurableSession）：只读根 conversation，子 Agent 的 subRuns 暂为空（恢复批 V3）。
-  if (await isDurableSession(ctx.workspaceId, s.id)) return { messages: await durableMessages(ctx, s.id, runs), runs, subRuns: [] };
+  // 迁来的老会话（durable/migrate-sessions.ts）：子 Agent 的 lane 在各自的 conversation 里，照旧以 subRuns 返回
+  const durable = await isDurableSession(ctx.workspaceId, s.id);
+  if (durable) {
+    const messages = await durableMessages(ctx, s.id, runs);
+    const subRows = await subRunRows(ctx, s.id);
+    if (!subRows.length) return { messages, runs, subRuns: [] };
+    const lanes = await legacyLaneEntries({ workspaceId: ctx.workspaceId, sessionId: s.id }, subRows.map((r) => r.lane));
+    if (!lanes) return { messages, runs, subRuns: [] };
+    const subRuns: SubRun[] = [];
+    for (const r of subRows) subRuns.push(subRunOf(r, await durableMessages(ctx, s.id, [r], lanes.get(r.lane) ?? [])));
+    return { messages, runs, subRuns };
+  }
   const messages = s.migratedAt
     ? await branchMessages(ctx, s.id, "main", runs)
     : s.storagePath
@@ -247,35 +262,41 @@ export async function readSessionDetail(
       : await legacyMessages();
 
   // 子 Agent 运行：runs 里带 lane 的行，各自的条目在同名分支上。
-  const subRows = (await repo(Runs).find({
-    where: { workspaceId: ctx.workspaceId, sessionId: s.id, lane: Not(IsNull()) },
+  const subRuns: SubRun[] = [];
+  for (const r of await subRunRows(ctx, s.id)) subRuns.push(subRunOf(r, await branchMessages(ctx, s.id, r.lane, [r])));
+  return { messages, runs, subRuns };
+}
+
+/** runs 里带 lane 的行（子 Agent 运行），按先后 */
+async function subRunRows(ctx: Context, sessionId: string): Promise<any[]> {
+  return (await repo(Runs).find({
+    where: { workspaceId: ctx.workspaceId, sessionId, lane: Not(IsNull()) },
     select: { id: true, lane: true, parentRunId: true, parentToolCallId: true, status: true, createdAt: true, finishedAt: true, snapshot: true, error: true },
     order: { createdAt: "ASC" },
   })) as any[];
-  const subRuns: SubRun[] = [];
-  for (const r of subRows) {
-    let agentId = "";
-    let agentName = "";
-    try {
-      const snap = JSON.parse(r.snapshot || "{}");
-      agentId = snap.id ?? "";
-      agentName = snap.name ?? "";
-    } catch {
-      /* 快照不可解析就留空 */
-    }
-    subRuns.push({
-      runId: r.id,
-      lane: r.lane,
-      parentRunId: r.parentRunId,
-      parentToolCallId: r.parentToolCallId,
-      agentId,
-      agentName,
-      status: r.status,
-      error: r.error ?? null,
-      messages: await branchMessages(ctx, s.id, r.lane, [r]),
-    });
+}
+
+function subRunOf(r: any, messages: ChatMessage[]): SubRun {
+  let agentId = "";
+  let agentName = "";
+  try {
+    const snap = JSON.parse(r.snapshot || "{}");
+    agentId = snap.id ?? "";
+    agentName = snap.name ?? "";
+  } catch {
+    /* 快照不可解析就留空 */
   }
-  return { messages, runs, subRuns };
+  return {
+    runId: r.id,
+    lane: r.lane,
+    parentRunId: r.parentRunId,
+    parentToolCallId: r.parentToolCallId,
+    agentId,
+    agentName,
+    status: r.status,
+    error: r.error ?? null,
+    messages,
+  };
 }
 
 /**

@@ -424,6 +424,10 @@ export async function deleteSessionStorage(
   if (meta && Number(meta.storageVersion) === DURABLE_STORAGE_VERSION) {
     await dbRepo(SessionCommits).delete({ sessionId, workspaceId });
     await dbRepo(SessionMeta).delete({ sessionId, workspaceId });
+    // 迁来的老会话（durable/migrate-sessions.ts）：迁移前的旧正文（<id>~legacy 提交日志、JSONL 文件）一并删掉
+    const row = await dbRepo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, storagePath: true } });
+    const { deleteLegacySessionData } = await import("./durable/migrate-sessions.ts");
+    await deleteLegacySessionData(workspaceId, sessionId, row?.storagePath);
     return;
   }
   const row = await dbRepo(Sessions).findOne({

@@ -76,6 +76,9 @@ async function idleSession(ctx: Context, sessionId: string) {
 /** 读整棵会话树：节点、各自的 lane 归属、主分支上每条用户消息的兄弟信息。 */
 export async function sessionTree(ctx: Context, sessionId: string): Promise<SessionTree> {
   await ownSession(ctx, sessionId);
+  // durable 会话（含迁来的老会话，旧正文仍留在原处）：分支改 fork 之前（收尾批 E1）没有树，不去打开旧格式正文
+  const { isDurableSession } = await import("./durable/read.ts");
+  if (await isDurableSession(ctx.workspaceId, sessionId)) return { tipId: null, nodes: [], siblings: {} };
   const session = await openSessionStore(ctx, sessionId);
   const entries = await session.findEntries({ order: "asc" }, BACKGROUND_CONTEXT);
   const byId = new Map(entries.map((e) => [e.id, e] as const));

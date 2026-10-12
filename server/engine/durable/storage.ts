@@ -79,8 +79,16 @@ export class DurableDbStorage implements Storage {
     return this.poisoned;
   }
 
-  /** 新建：写 session_meta（storageVersion 2），空内存态。 */
+  /**
+   * 新建：写 session_meta（storageVersion 2），空内存态。
+   * 会话还有旧格式正文没迁（启动迁移失败过，migrate-sessions.ts）时先迁一次、改为打开迁好的存储；再失败就抛错——
+   * 不从空白存储开始，把旧历史盖掉。
+   */
   static async create(address: DurableStoreAddress, options: DurableStoreOptions = {}): Promise<DurableDbStorage> {
+    const { assertMigrated } = await import("./migrate-sessions.ts");
+    await assertMigrated(address.workspaceId, address.sessionId);
+    const migrated = await repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId }, select: { sessionId: true, storageVersion: true } });
+    if (migrated && Number(migrated.storageVersion) === DURABLE_STORAGE_VERSION) return DurableDbStorage.open(address, options);
     const ts = clockNow();
     await repo(SessionMeta).insert({
       sessionId: address.sessionId,

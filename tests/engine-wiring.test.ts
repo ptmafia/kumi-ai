@@ -1,3 +1,4 @@
+import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -602,7 +603,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
 // ============================================================
 // 前置项 3：call_agent 的用量真的上卷到父运行。
 // ============================================================
-test("前置项 3：call_agent 的用量真的上卷到父运行", async () => {
+test("前置项 3：call_agent 的用量真的上卷到父运行", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话"), async () => {
   const childProvider = await makeProvider(childFixtureBase + "/v1");
   const child = await makeAgent(childProvider.id, { model: "child-model-" + id("run") });
   childNameForCallAgent = child.name;
@@ -1153,7 +1154,7 @@ test("问题 1 场景 2（最日常的路径）：没有任何失败，只是把
   }
 });
 
-test("问题 1 场景 3：场景 2 的坏状态是持久化进会话 JSONL 文件本身的，不是内存态——直接读磁盘字节验证", async () => {
+test("问题 1 场景 3：场景 2 的坏状态是持久化进会话 JSONL 文件本身的，不是内存态——直接读磁盘字节验证", oldRuntimeOnly("收尾批 E3：JSONL 会话格式删除"), async () => {
   const fixtureA = await startCountingChatServer("providerA-restart");
   const fixtureB = await startCountingChatServer("providerB-restart");
   try {
@@ -2021,7 +2022,7 @@ async function crashMidToolExecution(
   return staleRunId;
 }
 
-test("Task 17b：工具执行中途崩溃后，陈旧操作被落定（A-1 起改用 lane.abort()），会话不再永久不可用（正常恢复路径）", async () => {
+test("Task 17b：工具执行中途崩溃后，陈旧操作被落定（A-1 起改用 lane.abort()），会话不再永久不可用（正常恢复路径）", oldRuntimeOnly("恢复批 V1：崩溃后 resume"), async () => {
   const toolName = "lanebusy_recovery_tool";
   const mcp = await startHangOnceMcpServer(toolName);
   try {
@@ -2278,7 +2279,7 @@ test("限制 A(a')：陈旧操作挂在永久不响应的工具上时，收尾�
   }
 });
 
-test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没有挂起的审批，旧调用落为 cancelled", async () => {
+test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没有挂起的审批，旧调用落为 cancelled", oldRuntimeOnly("恢复批 V1/V2"), async () => {
   const { onApprovalRequired } = await import("../server/engine/approval");
   let asked = 0;
   const off = onApprovalRequired(() => {
@@ -2324,7 +2325,7 @@ test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没�
   }
 });
 
-test("限制 A(c)：旧运行的工具事件不出现在新运行的 runId 下", async () => {
+test("限制 A(c)：旧运行的工具事件不出现在新运行的 runId 下", oldRuntimeOnly("恢复批 V1"), async () => {
   const toolName = "a1_events_tool";
   const mcp = await startHangOnceMcpServer(toolName);
   try {
@@ -2464,7 +2465,7 @@ test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它
   }
 });
 
-test("限制 A(b')：等审批时崩溃，经启动收尾——动作落为 expired（未执行），runs.error 点名等审批的工具", async () => {
+test("限制 A(b')：等审批时崩溃，经启动收尾——动作落为 expired（未执行），runs.error 点名等审批的工具", oldRuntimeOnly("恢复批 V1/V2"), async () => {
   const { onApprovalRequired } = await import("../server/engine/approval");
   const { settleInterruptedRunsAtStartup } = await import("../server/engine/recovery");
   let asked = 0;
@@ -2654,7 +2655,7 @@ async function retryApprovalOf(runId: string): Promise<any> {
   return e ? JSON.parse(e.data) : undefined;
 }
 
-test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 → 强制审批；拒绝后调用次数仍为 1、记录已确认", async () => {
+test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 → 强制审批；拒绝后调用次数仍为 1、记录已确认", oldRuntimeOnly("恢复批 V1：中断重试守卫的崩溃场景"), async () => {
   const s = await crashedRetryScene("a2-reject");
   try {
     assert.equal(s.mcp.callCount(), 1);
@@ -2694,7 +2695,7 @@ test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 
   }
 });
 
-test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认，之后同参数调用不再被拦", async () => {
+test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认，之后同参数调用不再被拦", oldRuntimeOnly("恢复批 V1"), async () => {
   const s = await crashedRetryScene("a2-approve");
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
@@ -2724,7 +2725,7 @@ test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认�
   }
 });
 
-test("限制 A-2(b)：同一工具、不同参数 → 不触发守卫", async () => {
+test("限制 A-2(b)：同一工具、不同参数 → 不触发守卫", oldRuntimeOnly("恢复批 V1"), async () => {
   const s = await crashedRetryScene("a2-diffargs", { argsSeq: [{ q: "first" }, { q: "second" }] });
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（换个参数）");
@@ -2755,7 +2756,7 @@ test("限制 A-2(c)：声明只读/幂等的工具（MCP annotations.readOnlyHin
   }
 });
 
-test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会被守卫拦下", async () => {
+test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会被守卫拦下", oldRuntimeOnly("恢复批 V1"), async () => {
   const s = await crashedRetryScene("a2-auto", { approval: true, autoApproveTool: true });
   try {
     assert.equal(s.mcp.callCount(), 1, "搭场景：白名单工具自动批准后开始执行");
@@ -2830,7 +2831,7 @@ test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录�
   }
 });
 
-test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同参数调用仍被拦", async () => {
+test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同参数调用仍被拦", oldRuntimeOnly("恢复批 V1"), async () => {
   const s = await crashedRetryScene("a2-timeout", { approvalTimeoutSeconds: 1 });
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（超时）");
@@ -2853,7 +2854,7 @@ test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同�
   }
 });
 
-test("限制 A-2(g)：运行被终止时的强制拒绝（releasePendingWaits）不算确认——记录保留", async () => {
+test("限制 A-2(g)：运行被终止时的强制拒绝（releasePendingWaits）不算确认——记录保留", oldRuntimeOnly("恢复批 V1"), async () => {
   const { releasePendingWaits } = await import("../server/engine/approval");
   const s = await crashedRetryScene("a2-forcereject");
   try {
@@ -3025,7 +3026,7 @@ test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮的工
 // 会话级 harness 注册表（第一部分计划 Task 6，spec §4 Phase 2）
 // ============================================================
 
-test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行结束后实例仍缓存", async () => {
+test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行结束后实例仍缓存", oldRuntimeOnly("收尾批 E3：会话级 harness 注册表由 DurableHost 取代"), async () => {
   const chat = await startRecordingChatServer("text");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3176,7 +3177,7 @@ test("同一 harness 的第二次运行里，工具事件归属到第二次运�
   }
 });
 
-test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟着更新", async () => {
+test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟着更新", oldRuntimeOnly("收尾批 E3：harness resources 不再存在，技能目录在 section"), async () => {
   const chat = await startRecordingChatServer("text");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3256,7 +3257,7 @@ test("运行请求 template：完成 $1 / $ARGUMENTS 替换", async () => {
   }
 });
 
-test("推理深度：每次运行把 lane 的 thinkingLevel 对齐到这次实际生效的值（消息指定的只覆盖这一次；Agent 改了已有会话也跟上）", async () => {
+test("推理深度：每次运行把 lane 的 thinkingLevel 对齐到这次实际生效的值（消息指定的只覆盖这一次；Agent 改了已有会话也跟上）", oldRuntimeOnly("收尾批 E3：lane 设置由 configure 取代"), async () => {
   const chat = await startRecordingChatServer("text");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3478,7 +3479,7 @@ async function startOnceToolChatServer(): Promise<{ base: string; close: () => P
   return { base: "http://127.0.0.1:" + (server.address() as any).port, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test("I4：注册表构造的 harness 不带构造期回退——未登记的 operationId 上需要审批的工具一律被拒，actions 表不写以首次运行为准的记录", async () => {
+test("I4：注册表构造的 harness 不带构造期回退——未登记的 operationId 上需要审批的工具一律被拒，actions 表不写以首次运行为准的记录", oldRuntimeOnly("收尾批 E3"), async () => {
   const chat = await startOnceToolChatServer();
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3541,7 +3542,7 @@ async function startDelegatingChatServer(childName: string): Promise<{ base: str
   return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", async () => {
+test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", oldRuntimeOnly("恢复批 V3"), async () => {
   const child = await makeAgent("demo");
   const { openSessionStore: openStore } = await import("../server/engine/sessions");
   const chat = await startDelegatingChatServer(child.name);
@@ -3613,7 +3614,7 @@ test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并�
   }
 });
 
-test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", async () => {
+test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", oldRuntimeOnly("恢复批 V3"), async () => {
   const child = await makeAgent("demo");
   await updateResource(ctx, child.id, "算术子 Agent", child.data);
   const chat = await startDelegatingChatServer("算术子 Agent");
@@ -3673,7 +3674,7 @@ test("成本：按连接单价（每百万 token）与 usage 累计到 runs.cost
 // ============================================================
 // 可观测性：harness / AI span 落库（第三部分计划 Task 4，spec §4 Phase 7）
 // ============================================================
-test("telemetry：一次运行后 spans 表有 kumi.run 根 span 与挂在其下的 harness 钩子 span，属性里没有 API Key", async () => {
+test("telemetry：一次运行后 spans 表有 kumi.run 根 span 与挂在其下的 harness 钩子 span，属性里没有 API Key", oldRuntimeOnly("收尾批 E2：自建 telemetry"), async () => {
   const chat = await startOnceToolChatServer();
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -4011,7 +4012,7 @@ test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", as
   assert.ok(Number(row.heartbeatAt) > 0);
 });
 
-test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", async () => {
+test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", oldRuntimeOnly("恢复批 V1：所有权租约取代 harness 缓存淘汰"), async () => {
   const { peekHarness } = await import("../server/engine/registry");
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);
@@ -4122,7 +4123,7 @@ test("附件：超出数量 / 大小在发起前 400，不留 run 行", async ()
   assert.equal(await countRows("runs", { sessionId }), 0);
 });
 
-test("Solo：上次中断、结果未知的非幂等调用被同参数重调时直接拒绝（不重复执行、不挂起等人），运行照常完成", async () => {
+test("Solo：上次中断、结果未知的非幂等调用被同参数重调时直接拒绝（不重复执行、不挂起等人），运行照常完成", oldRuntimeOnly("恢复批 V1"), async () => {
   const s = await crashedRetryScene("solo-retry");
   try {
     assert.equal(s.mcp.callCount(), 1, "搭场景：第一次调用已发出");

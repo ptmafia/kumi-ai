@@ -8,6 +8,7 @@
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, eventsOfRun, findRows, findRow, updateRows, stopInflightRuns } from "./helpers/db.ts";
@@ -69,7 +70,8 @@ const ask = async (sessionId: string, body: Record<string, unknown>) => {
 };
 /** 最后一次正式回答的请求（跳过 compaction 的摘要请求） */
 const lastAnthropic = () => [...model.anthropicBodies].reverse().find((b) => !/<previous-summary>|<conversation>/.test(JSON.stringify(b.messages.at(-1))));
-const lastOpenai = () => model.bodies.at(-1);
+/** 最后一次正式回答的请求（跳过压缩的摘要请求：durable 轨道压缩在后台，运行结束后才发，可能排在最后） */
+const lastOpenai = () => [...model.bodies].reverse().find((b) => !/^You are a context summarization assistant/.test(String(b.messages?.[0]?.content ?? "")));
 
 test("@Y：Y 的系统提示词、工具、模型；读得到前面 X 的问答；回答进主分支、署名是 Y", async () => {
   xScript = (i) => (!i.toolResults.length ? { reasoning: "先查数据", calls: [{ id: "call|odd/id", name: (t: string[]) => t.find((n) => n.startsWith("tool_")), args: {} }] } : { reasoning: "看完了", text: "转化率降了，建议换素材" });
@@ -148,7 +150,7 @@ test("被点名的 Agent 一个工具都没有：历史里有工具调用时补�
   assert.deepEqual(body.tool_choice, { type: "none" });
 });
 
-test("harness：第一次 @Y 重建一次，之后 X / Y 交替不重建；compaction 设置按最小窗口", async () => {
+test("harness：第一次 @Y 重建一次，之后 X / Y 交替不重建；compaction 设置按最小窗口", oldRuntimeOnly("收尾批 E3"), async () => {
   xScript = () => ({ text: "X 答" });
   yScript = () => ({ text: "Y 答" });
   const sid = await newSession();
@@ -285,7 +287,7 @@ test("统计口径：近 7 天运行按 runs.agentId；评估输入剥掉点名�
   assert.equal(c.input, "看看文案");
 });
 
-test("重新生成沿用 Y；Y 不可用时 409，带 agentId: null 改由 X；编辑重发换成 Z", async () => {
+test("重新生成沿用 Y；Y 不可用时 409，带 agentId: null 改由 X；编辑重发换成 Z", oldRuntimeOnly("收尾批 E1：重新生成 / 编辑重发改 fork"), async () => {
   xScript = () => ({ text: "X 答" });
   yScript = () => ({ text: "Y 答" });
   zScript = () => ({ text: "Z 答" });

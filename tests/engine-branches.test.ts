@@ -1,3 +1,4 @@
+import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -62,7 +63,7 @@ async function run(agentId: string, sessionId: string, text: string) {
 }
 const texts = async (sessionId: string) => (await readSessionDetail(ctx, sessionId)).messages.map((m) => m.content);
 
-test("两轮对话后：树有 4 个主分支节点，兄弟数都是 1；编辑重发第二问形成兄弟分支；切回旧分支后主转录恢复旧内容", async () => {
+test("两轮对话后：树有 4 个主分支节点，兄弟数都是 1；编辑重发第二问形成兄弟分支；切回旧分支后主转录恢复旧内容", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const chat = await chatServer();
   try {
     const agent = await makeAgent((await makeProvider(chat.base)).id);
@@ -112,7 +113,7 @@ test("两轮对话后：树有 4 个主分支节点，兄弟数都是 1；编辑
   }
 });
 
-test("标签：setLabel 后树节点带 label，清空后消失", async () => {
+test("标签：setLabel 后树节点带 label，清空后消失", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const chat = await chatServer();
   try {
     const agent = await makeAgent((await makeProvider(chat.base)).id);
@@ -131,7 +132,7 @@ test("标签：setLabel 后树节点带 label，清空后消失", async () => {
   }
 });
 
-test("运行中：导航、重发、打标签一律 409，不改树", async () => {
+test("运行中：导航、重发、打标签一律 409，不改树", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const hang = await chatServer({ hang: true });
   try {
     const agent = await makeAgent((await makeProvider(hang.base)).id);
@@ -152,7 +153,7 @@ test("运行中：导航、重发、打标签一律 409，不改树", async () =
   }
 });
 
-test("含子 Agent 的会话：子 lane 的条目标为 sub、不算主分支根级用户消息的兄弟", async () => {
+test("含子 Agent 的会话：子 lane 的条目标为 sub、不算主分支根级用户消息的兄弟", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const child = await makeAgent("demo");
   const chat = (() => {
     let n = 0;
@@ -191,7 +192,7 @@ test("含子 Agent 的会话：子 lane 的条目标为 sub、不算主分支根
 });
 
 // ---- 第二部分终审修复 I1：重发失败不能先动树 ----
-test("I1：会话已归档时 resendFrom 返回 409，主转录与兄弟数都不变", async () => {
+test("I1：会话已归档时 resendFrom 返回 409，主转录与兄弟数都不变", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const chat = await chatServer();
   try {
     const agent = await makeAgent((await makeProvider(chat.base)).id);
@@ -212,7 +213,7 @@ test("I1：会话已归档时 resendFrom 返回 409，主转录与兄弟数都�
   }
 });
 
-test("I1：模型连接没有 API Key 时 resendFrom 返回 400，树不变", async () => {
+test("I1：模型连接没有 API Key 时 resendFrom 返回 400，树不变", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const chat = await chatServer();
   try {
     const keyed = await makeProvider(chat.base);

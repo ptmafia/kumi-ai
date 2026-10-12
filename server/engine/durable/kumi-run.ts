@@ -586,7 +586,9 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
       const r = await resource(ctx, tid, "tool").catch(() => null);
       if (r?.data.builtin === "metrics_demo") metricsTool = "tool_" + tid.slice(-12);
     }
-    demoConfigs.set(providerSid, demoStream(tc.skills[0]?.name, metricsTool) as unknown as ProviderStreams["stream"]);
+    // 演示流按 Agent 绑定的第一个技能（与旧 harness 的 skills[0] 同口径：只看 cfg.skillIds，不含内置 / 临时技能）
+    const firstSkill = tc.skills.find((x) => (cfg.skillIds ?? [])[0] === x.id)?.name;
+    demoConfigs.set(providerSid, demoStream(firstSkill, metricsTool) as unknown as ProviderStreams["stream"]);
   }
   const rec: RunRecord = {
     runId,

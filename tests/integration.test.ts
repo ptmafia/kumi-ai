@@ -1,3 +1,4 @@
+import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -1876,7 +1877,7 @@ test("删除会话时 jsonl 正文一并删除", async () => {
   );
 });
 
-test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", async () => {
+test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", oldRuntimeOnly("收尾批 E3：注册表由 DurableHost 取代"), async () => {
   const { peekHarness } = await import("../server/engine/registry");
   const mk = async (name: string) =>
     (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
@@ -1907,7 +1908,7 @@ test("POST /sessions/:id/runs 接受 skill / template 形态；未知模板 404 
   assert.equal(none.status, 400);
 });
 
-test("分支 API：会话详情附 siblings/label；GET tree；POST resend 形成兄弟并可 navigate 切回；PATCH entries 打标签；跨工作空间 404", async () => {
+test("分支 API：会话详情附 siblings/label；GET tree；POST resend 形成兄弟并可 navigate 切回；PATCH entries 打标签；跨工作空间 404", oldRuntimeOnly("收尾批 E1：分支改 fork"), async () => {
   const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "分支 API" }, accountA, workspaceA)).result;
   const send = async (input: string) => {
     const r = (await request("/sessions/" + s.id + "/runs", "POST", { input }, accountA, workspaceA)).result;

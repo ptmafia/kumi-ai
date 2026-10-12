@@ -9,6 +9,7 @@
 // 引用计数归零后进入空闲计时，超时才 close；会话删除/归档立即 close；停机 close all。
 // 注册表只管生命周期，不知道 harness 怎么构造——构造逻辑由调用方以 build() 传入
 // （server/engine/wiring.ts）。
+import { durableRuntime } from "./durable/run-state.ts";
 import { BACKGROUND_CONTEXT, type AgentHarness } from "@earendil-works/pi-agent-core";
 import type { Context } from "../store";
 
@@ -183,9 +184,6 @@ async function acquireOnce(
 
 /** 会话删除 / 归档时调用：立刻关闭并移除。不存在则 no-op。 */
 export async function closeSessionHarness(workspaceId: string, sessionId: string): Promise<void> {
-  // durable 轨道：同一处关掉宿主里开着的会话（归档、进回收站、彻底删除前；释放所有权租约，删除时不再有提交）
-  const { durableRuntime } = await import("./durable/run-state.ts");
-  if (durableRuntime()) await (await import("./durable/kumi-run.ts")).closeDurableSession(sessionId);
   const key = keyOf(workspaceId, sessionId);
   const prior = closeRequests.get(key);
   const request = (async () => {
@@ -202,6 +200,8 @@ export async function closeSessionHarness(workspaceId: string, sessionId: string
   } finally {
     if (closeRequests.get(key) === request) closeRequests.delete(key);
   }
+  // durable 轨道：同一处关掉宿主里开着的会话（归档、进回收站、彻底删除前；释放所有权租约，删除时不再有提交）
+  if (durableRuntime()) await (await import("./durable/kumi-run.ts")).closeDurableSession(sessionId);
 }
 
 /** 停机时调用：关闭全部实例。 */

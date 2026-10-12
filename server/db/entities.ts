@@ -330,6 +330,8 @@ export type RunCommandRow = { id: string; workspaceId: string; runId: string; ki
 /** 会话正文入库（server/engine/db-session）：元数据行与提交日志行。 */
 export type SessionMetaRow = { sessionId: string; workspaceId: string; createdAt: number; storageVersion: number; updatedAt: number };
 export type SessionCommitRow = { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number };
+/** 会话所有权租约（pi-durable B1，迁移 1758000058000）：epoch 单调递增，提交按 (sessionId, ownerInstance, epoch) 条件更新做 fencing */
+export type SessionOwnerRow = { sessionId: string; ownerInstance: string; epoch: number; leaseUntil: number; updatedAt: number };
 /** 应用即扩展（spec 2026-10-06 §2.2 / §2.3）：安装记录与应用数据。JSON 列存文本。 */
 export type AppInstallRow = {
   id: string;
@@ -455,6 +457,7 @@ export let Spans: EntitySchema<SpanRow>;
 export let RunCommands: EntitySchema<RunCommandRow>;
 export let SessionMeta: EntitySchema<SessionMetaRow>;
 export let SessionCommits: EntitySchema<SessionCommitRow>;
+export let SessionOwners: EntitySchema<SessionOwnerRow>;
 export let AppInstalls: EntitySchema<AppInstallRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
@@ -1593,6 +1596,16 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       timestamp: ms({ nullable: false }),
     },
   });
+  SessionOwners = new EntitySchema<SessionOwnerRow>({
+    name: "session_owners",
+    columns: {
+      sessionId: key({ primary: true }),
+      ownerInstance: key({ nullable: false }),
+      epoch: ms({ nullable: false }),
+      leaseUntil: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
 
   AppInstalls = new EntitySchema<AppInstallRow>({
     name: "app_installs",
@@ -1998,7 +2011,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

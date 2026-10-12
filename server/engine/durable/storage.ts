@@ -9,7 +9,9 @@
 // 旧 harness 的会话是 1，两种格式不会互相打开。
 //
 // 主键 (sessionId, seq) 本身就是一道乐观并发闸：落后的进程用旧内存态分配到已被别人占用的 seq，插入会失败、
-// 内存不变。基础批的会话所有权租约（epoch fencing）在这之上补"谁有权写"，这里只负责"写错了一定失败"。
+// 内存不变。会话所有权租约（ownership.ts，epoch fencing）在这之上补"谁有权写"：带 fence 打开的存储每次提交
+// 在同一个 SQL 事务里先按 (sessionId, ownerInstance, epoch) 条件更新 session_owners，影响 0 行（已被别的实例
+// 接管）就拒绝，并毒化本存储——之后的提交一律以同一个 SessionFencedError 拒绝，宿主应关闭它。
 import {
   MemoryStorage,
   type ConversationId,
@@ -30,9 +32,10 @@ import {
   type TaskId,
   type TaskQuery,
 } from "@earendil-works/pi-durable";
-import { repo } from "../../db/data-source.ts";
-import { SessionCommits, SessionMeta } from "../../db/entities.ts";
+import { repo, tx } from "../../db/data-source.ts";
+import { SessionCommits, SessionMeta, SessionOwners, type SessionOwnerRow } from "../../db/entities.ts";
 import { now as clockNow } from "../../store";
+import type { SessionFence } from "./ownership.ts";
 
 /** pi-agent-core 0.x 的 DbStorage 是 1。 */
 export const DURABLE_STORAGE_VERSION = 2;
@@ -40,6 +43,22 @@ export const DURABLE_STORAGE_VERSION = 2;
 type ChordContext = Parameters<Storage["close"]>[0];
 
 export type DurableStoreAddress = { workspaceId: string; sessionId: string };
+export type DurableStoreOptions = {
+  /** 写入凭据（acquireSession 拿到的 ownerInstance + epoch）；不给就不做 fencing（只靠 seq 主键） */
+  fence?: SessionFence;
+};
+
+/** 提交被 fencing 拒绝：本存储持有的 epoch 已不是当前所有者（会话已被别的实例接管或本实例重新声明过）。 */
+export class SessionFencedError extends Error {
+  readonly code = "session_fenced";
+  constructor(
+    readonly sessionId: string,
+    readonly fence: SessionFence,
+  ) {
+    super(`会话 ${sessionId} 的写入权已转移（实例 ${fence.ownerInstance}、第 ${fence.epoch} 代已失效），本次提交被拒绝`);
+    this.name = "SessionFencedError";
+  }
+}
 
 export class DurableDbStorage implements Storage {
   private readonly memory = new MemoryStorage();
@@ -47,11 +66,21 @@ export class DurableDbStorage implements Storage {
   private closed = false;
   /** 本实例最近落库的 seq；0 = 还没有提交。 */
   lastSeq = 0;
+  /** 被 fencing 拒绝过一次后置上：之后的提交一律拒绝 */
+  private poisoned: SessionFencedError | null = null;
 
-  private constructor(readonly address: DurableStoreAddress) {}
+  private constructor(
+    readonly address: DurableStoreAddress,
+    readonly fence?: SessionFence,
+  ) {}
+
+  /** 已被 fencing 拒绝（会话写入权已转移）时返回那个错误，否则 null。 */
+  get fencedError(): SessionFencedError | null {
+    return this.poisoned;
+  }
 
   /** 新建：写 session_meta（storageVersion 2），空内存态。 */
-  static async create(address: DurableStoreAddress): Promise<DurableDbStorage> {
+  static async create(address: DurableStoreAddress, options: DurableStoreOptions = {}): Promise<DurableDbStorage> {
     const ts = clockNow();
     await repo(SessionMeta).insert({
       sessionId: address.sessionId,
@@ -60,16 +89,16 @@ export class DurableDbStorage implements Storage {
       storageVersion: DURABLE_STORAGE_VERSION,
       updatedAt: ts,
     });
-    return new DurableDbStorage(address);
+    return new DurableDbStorage(address, options.fence);
   }
 
   /** 打开：校验格式版本，按 seq 顺序回放提交日志。 */
-  static async open(address: DurableStoreAddress): Promise<DurableDbStorage> {
+  static async open(address: DurableStoreAddress, options: DurableStoreOptions = {}): Promise<DurableDbStorage> {
     const meta = await repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId } });
     if (!meta) throw new Error(`durable 存储 ${address.sessionId} 不存在`);
     if (Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION)
       throw new Error(`会话 ${address.sessionId} 的存储格式是 ${meta.storageVersion}，不是 durable（${DURABLE_STORAGE_VERSION}）`);
-    const storage = new DurableDbStorage(address);
+    const storage = new DurableDbStorage(address, options.fence);
     const rows = await repo(SessionCommits).find({
       where: { sessionId: address.sessionId, workspaceId: address.workspaceId },
       order: { seq: "ASC" },
@@ -100,14 +129,34 @@ export class DurableDbStorage implements Storage {
 
   private async applyCommit(writes: readonly StorageWrite[], _context: ChordContext): Promise<Seq> {
     this.assertOpen();
+    if (this.poisoned) throw this.poisoned;
     const prepared = this.memory.prepareCommit(writes);
-    await repo(SessionCommits).insert({
+    const ts = clockNow();
+    const row = {
       sessionId: this.address.sessionId,
       seq: prepared.seq,
       workspaceId: this.address.workspaceId,
       writes: JSON.stringify(prepared.writes),
-      timestamp: clockNow(),
-    });
+      timestamp: ts,
+    };
+    const fence = this.fence;
+    if (fence) {
+      // fencing：所有者校验与提交日志同一事务。pg 下这条 UPDATE 持有行锁直到提交，与 acquire / takeover 的条件更新
+      // 互斥——接管要么排在本次提交之后（本次有效），要么在之前（本次影响 0 行被拒）。
+      try {
+        await tx(async () => {
+          const r = await repo(SessionOwners).update(
+            { sessionId: this.address.sessionId, ownerInstance: fence.ownerInstance, epoch: fence.epoch } as Partial<SessionOwnerRow>,
+            { updatedAt: ts },
+          );
+          if (!r.affected) throw new SessionFencedError(this.address.sessionId, fence);
+          await repo(SessionCommits).insert(row);
+        });
+      } catch (e) {
+        if (e instanceof SessionFencedError) this.poisoned = e;
+        throw e;
+      }
+    } else await repo(SessionCommits).insert(row);
     const seq = prepared.apply();
     this.lastSeq = seq;
     return seq;

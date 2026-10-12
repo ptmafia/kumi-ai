@@ -6,6 +6,9 @@
 //   1. 缺省 INSTANCE_ID 必须跨重启稳定，否则短于 INSTANCE_STALE_MS 的重启（dev --watch、崩溃拉起）会把
 //      上一代进程的运行当成"别的活实例"永远不收尾——缺省值持久化在 DATA_DIR/.instance-id。
 //   2. 活着的实例周期性回收心跳过期的运行（reclaimStaleRuns），不用等到下一次有实例启动。
+//
+// pi-durable 会话所有权租约（durable/ownership.ts）也挂在同一个进程心跳上：每拍续一次本进程持有的全部租约，
+// 丢失的回调 onLost（宿主关掉那个会话的 Harness）。租约时长 SESSION_LEASE_MS 不短于 INSTANCE_STALE_MS。
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,6 +19,7 @@ import { Runs } from "../db/entities.ts";
 import { dataDir, now } from "../store";
 import { harnessRuns, requestRunCancel } from "./concurrency";
 import { inc } from "../metrics";
+import { DEFAULT_SESSION_LEASE_MS, renewHeldLeases, type LeaseOptions, type SessionLease } from "./durable/ownership";
 
 /** 缺省实例 id：DATA_DIR/.instance-id 里的值，没有就生成一个并写下（主机名-随机），重启后不变。 */
 export function resolveInstanceId(dir: string): string {
@@ -44,6 +48,14 @@ export const INSTANCE_ID: string = process.env.INSTANCE_ID || resolveInstanceId(
 export const HEARTBEAT_MS = Math.max(1000, Number(process.env.HEARTBEAT_MS) || 15_000);
 /** 心跳超过这么久没刷新，就认为驱动它的实例已经死了 */
 export const INSTANCE_STALE_MS = Math.max(HEARTBEAT_MS * 2, Number(process.env.INSTANCE_STALE_MS) || 60_000);
+
+/** 会话所有权租约时长：至少一个失联判定窗口，心跳停两拍以上别的实例才能接管 */
+export const SESSION_LEASE_MS = Math.max(INSTANCE_STALE_MS, DEFAULT_SESSION_LEASE_MS);
+
+/** 本实例取会话所有权用的选项（acquireSession / takeoverSession 的第二个参数） */
+export function sessionLeaseOptions(onLost?: (lease: SessionLease) => void): LeaseOptions {
+  return { instance: INSTANCE_ID, leaseMs: SESSION_LEASE_MS, onLost };
+}
 
 export const RUNNING_STATUSES = ["running", "awaiting_approval"];
 
@@ -100,12 +112,31 @@ export async function reclaimStaleRuns(): Promise<{ reclaimed: number }> {
   return { reclaimed: n };
 }
 
+/** 续本实例持有的全部会话租约；写库失败记为心跳失败（期间不回收别人），不当作所有权丢失。 */
+export async function heartbeatSessionLeases(): Promise<{ renewed: number; lost: number }> {
+  try {
+    const r = await renewHeldLeases(INSTANCE_ID);
+    if (r.lost.length) {
+      inc("session_leases_lost_total", {}, r.lost.length);
+      console.warn(`[instance] ${r.lost.length} 个会话的所有权已被别的实例接管`);
+    }
+    return { renewed: r.renewed, lost: r.lost.length };
+  } catch (e) {
+    lastHeartbeatFailAt = now();
+    inc("heartbeat_failures_total");
+    console.warn("[instance] 会话租约续租失败：" + (e instanceof Error ? e.message : String(e)));
+    return { renewed: 0, lost: 0 };
+  }
+}
+
 let timer: ReturnType<typeof setInterval> | undefined;
 /** 进程级心跳 + 回收计时器（server/index.ts 启动后调用一次）。unref：不阻止进程退出。 */
 export function startInstanceHeartbeat(): () => void {
   if (!timer) {
     timer = setInterval(() => {
-      void heartbeatOnce().then(() => reclaimStaleRuns().catch((e) => console.warn("[instance] 回收失联运行失败：" + (e instanceof Error ? e.message : String(e)))));
+      void heartbeatOnce()
+        .then(() => heartbeatSessionLeases())
+        .then(() => reclaimStaleRuns().catch((e) => console.warn("[instance] 回收失联运行失败：" + (e instanceof Error ? e.message : String(e)))));
     }, HEARTBEAT_MS);
     timer.unref();
   }

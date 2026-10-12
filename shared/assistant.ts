@@ -38,13 +38,13 @@ export function assistantSettingsOf(settings: unknown): AssistantSettings | null
     teamNote: typeof r.teamNote === "string" ? r.teamNote.slice(0, ASSISTANT_TEAM_NOTE_MAX) : "",
     ...(typeof r.providerId === "string" && r.providerId ? { providerId: r.providerId } : {}),
     ...(typeof r.model === "string" && r.model ? { model: r.model } : {}),
-    disabled: { skills: strList(d.skills), mcps: strList(d.mcps), integrations: strList(d.integrations) },
+    disabled: { skills: strList(d.skills), mcps: strList(d.mcps), integrations: strList(d.integrations), tools: strList(d.tools) },
     version: typeof r.version === "number" && Number.isFinite(r.version) && r.version >= 1 ? Math.floor(r.version) : 1,
   };
 }
 
 /** 新建 Kumi 时的默认设置 */
-export const defaultAssistantSettings = (agentId: string): AssistantSettings => ({ agentId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [] }, version: 1 });
+export const defaultAssistantSettings = (agentId: string): AssistantSettings => ({ agentId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
 
 export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration"];
 
@@ -80,3 +80,11 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(num(b.startedAt) !== undefined ? { startedAt: num(b.startedAt) } : {}),
   };
 }
+
+/** 「Kumi 助手」设置里能逐个开关的一项（按查看者自己的权限列出：看得到的才列） */
+export type AssistantCatalogItem = { id: string; name: string; description: string };
+export type AssistantDisabledKind = keyof AssistantSettings["disabled"];
+export const ASSISTANT_DISABLED_KINDS: readonly AssistantDisabledKind[] = ["integrations", "mcps", "skills", "tools"];
+export type AssistantCatalog = Record<AssistantDisabledKind, AssistantCatalogItem[]>;
+/** GET / PUT /api/settings/assistant 的返回 */
+export type AssistantSettingsView = { settings: AssistantSettings; catalog: AssistantCatalog; canEdit: boolean };

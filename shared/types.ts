@@ -238,7 +238,7 @@ export type SessionBuild = {
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。
- * version 每次保存 +1（评估记录写这个版本号）。disabled 里是设置里关掉的技能 / MCP / 集成 id（默认全开）。
+ * version 每次保存 +1（评估记录写这个版本号）。disabled 里是设置里关掉的技能 / MCP / 集成 / 工具 id（默认全开）。
  */
 export type AssistantSettings = {
   agentId: string;
@@ -247,7 +247,8 @@ export type AssistantSettings = {
   /** 默认模型；不填跟工作空间默认模型 */
   providerId?: string;
   model?: string;
-  disabled: { skills: string[]; mcps: string[]; integrations: string[] };
+  /** tools：自定义工具（S1-5「工具 · 逐个设置」） */
+  disabled: { skills: string[]; mcps: string[]; integrations: string[]; tools: string[] };
   version: number;
 };
 export type SkillConfig = {
@@ -453,7 +454,7 @@ export type Bootstrap = {
   unreadSessions?: number;
   /** 自动规则的提醒同时发邮件（每天一封）：只在部署配了邮件服务、且这个工作空间有通知别人的规则时有，值是自己的开关（本体 P1 N5） */
   ruleMail?: boolean;
-  /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（所有者）；
+  /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
    * version 是 Kumi 配置的当前版本（settings.assistant.version） */
   assistant?: { agentId: string; canEdit: boolean; version: number };
   /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */

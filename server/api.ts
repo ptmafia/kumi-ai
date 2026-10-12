@@ -716,7 +716,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         resources,
         // 默认推荐、首页选择器的「团队常用」「最近用过」（只数 kind = conversation 的会话）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
-        ...(kumiId ? { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: assistantSettingsOf(settings)?.version ?? 1 } } : {}),
+        ...(kumiId ? { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: assistantSettingsOf(settings)?.version ?? 1 } } : {}),
         recentSessions: recent.items,
         activeSessions: await activeSessions(ctx),
         agentRuns7d: await agentRunCounts(ctx, 7),
@@ -732,6 +732,25 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 账户菜单「自动规则的提醒同时发邮件」：配了邮件服务、且有通知别人的规则时才有（本体 P1 N5）
         ...(await (await import("./ontology/rules.ts")).ruleMailSetting(ctx).then((v) => (v === null ? {} : { ruleMail: v }))),
       });
+    }
+    // 「工作空间设置 → Kumi 助手」（server/engine/kumi.ts；单一主助手 S1-5）：编辑者及以上能看能改
+    if (parts[0] === "settings" && parts[1] === "assistant" && parts.length === 2) {
+      const kumi = await import("./engine/kumi.ts");
+      if (method === "GET") return send(res, await kumi.assistantSettingsView(ctx));
+      if (method === "PUT") {
+        const b = parse(
+          z.object({
+            // 超长的由 updateAssistantSettings 给出「最多 4000 字」的说法
+            teamNote: z.string().max(20000).optional(),
+            providerId: z.string().max(120).nullable().optional(),
+            model: z.string().max(200).nullable().optional(),
+            disabled: z.object({ skills: z.array(z.string().max(120)).max(2000), tools: z.array(z.string().max(120)).max(2000), mcps: z.array(z.string().max(120)).max(2000), integrations: z.array(z.string().max(120)).max(2000) }).partial().optional(),
+            baseVersion: z.number().int().optional(),
+          }),
+          await json(req, 200000),
+        );
+        return send(res, await kumi.updateAssistantSettings(ctx, b));
+      }
     }
     // 个性化：个人记忆「关于你」与开关（server/memory/routes.ts）；工作空间整体开关 PATCH /settings/personal-memory
     if ((parts[0] === "me" && parts[1] === "memory") || (parts[0] === "settings" && parts[1] === "personal-memory")) {

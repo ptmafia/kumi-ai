@@ -17,7 +17,9 @@ import {
   primaryConnectionAction,
   startBusy,
 } from "../src/features/connections/model.ts";
-import { MAX_ENABLED_TOOLS, draftFromResource } from "../src/features/connections/form.ts";
+import { MAX_ENABLED_TOOLS, draftFromResource, setToolsEnabled } from "../src/features/connections/form.ts";
+import { MAX_ENABLED_MCP_TOOLS } from "../shared/mcp-tools.ts";
+import { ChoiceList, bulkTargets, visibleChoices } from "../src/components/ChoiceList.tsx";
 import { McpToolsPanel } from "../src/features/connections/McpToolsPanel.tsx";
 import { ConnectionFields } from "../src/features/connections/ConnectionFields.tsx";
 
@@ -94,7 +96,7 @@ test("oauthHint：刚点过授权时提示回来点连接测试；授权待确�
   assert.equal(oauthHint(mcp(), true, "owner"), null);
 });
 
-test("McpToolsPanel：用共用的多选列表——「已选 n / 共 m」、超过 8 个有搜索、限高滚动、已启用的排前面；新发现的工具不勾选；满 60 个后没勾的禁用并写明原因", () => {
+test("McpToolsPanel：用共用的多选列表——「已选 n / 共 m」、超过 8 个有搜索、限高滚动、已启用的排前面；新发现的工具不勾选；满 200 个后没勾的禁用并写明原因", () => {
   const html = renderToStaticMarkup(h(McpToolsPanel, { tools: TOOLS, enabled: [], onToggle() {}, readOnly: false }));
   assert.match(html, /已选 0 \/ 共 2/);
   assert.match(html, /勾选允许 Agent 使用的工具，点「保存」后生效。新发现的工具默认不勾选。/);
@@ -107,10 +109,44 @@ test("McpToolsPanel：用共用的多选列表——「已选 n / 共 m」、超
   assert.equal((html.match(/aria-checked="false"/g) ?? []).length, 2);
   const many = Array.from({ length: MAX_ENABLED_TOOLS + 1 }, (_, i) => ({ name: `t${i}` }));
   const full = renderToStaticMarkup(h(McpToolsPanel, { tools: many, enabled: many.slice(0, MAX_ENABLED_TOOLS).map((t) => t.name), onToggle() {}, readOnly: false }));
-  assert.match(full, /已选满 60 个，先取消几个再选/);
-  assert.match(full, /aria-checked="false"[^>]*disabled=""[^>]*aria-label="t60"/);
+  assert.match(full, /已选满 200 个，先取消几个再选/);
+  assert.match(full, /aria-checked="false"[^>]*disabled=""[^>]*aria-label="t200"/);
   const empty = renderToStaticMarkup(h(McpToolsPanel, { tools: [], enabled: [], onToggle() {}, readOnly: false }));
   assert.match(empty, /还没有发现工具/);
+});
+
+test("上限 200 个，前端与服务端共用 shared/mcp-tools.ts；66 个工具（Mixpanel）能全部勾上", () => {
+  assert.equal(MAX_ENABLED_TOOLS, 200);
+  assert.equal(MAX_ENABLED_TOOLS, MAX_ENABLED_MCP_TOOLS);
+  const tools = Array.from({ length: 66 }, (_, i) => ({ name: `mp_${i}` }));
+  const html = renderToStaticMarkup(h(McpToolsPanel, { tools, enabled: tools.map((t) => t.name), onToggle() {}, onSetMany() {}, readOnly: false }));
+  assert.match(html, /已选 66 \/ 共 66/);
+  assert.doesNotMatch(html, /已选满/);
+});
+
+test("全选 / 全不选：只作用于当前搜索结果；全选补到上限为止；新发现的工具仍默认不勾；只读时没有这两个按钮", () => {
+  const items = ["report_funnel", "report_retention", "query_events", "list_cohorts"].map((id) => ({ id, label: id, checked: id === "query_events" }));
+  const shown = visibleChoices(items, "report", new Set());
+  assert.deepEqual(shown.map((x) => x.id), ["report_funnel", "report_retention"]);
+  assert.deepEqual(bulkTargets(shown, true), ["report_funnel", "report_retention"], "全选只取搜索结果里没勾的");
+  assert.deepEqual(bulkTargets(visibleChoices(items, "query", new Set()), false), ["query_events"], "全不选只取搜索结果里勾着的");
+  assert.deepEqual(bulkTargets([{ id: "x", label: "x", checked: false, disabled: true }], true), [], "不可选的跳过");
+
+  const d = draftFromResource("mcp", mcp({ tools: [{ name: "query_events" }], enabledTools: ["query_events"] }));
+  assert.deepEqual(setToolsEnabled(d, bulkTargets(shown, true), true).enabledTools, ["query_events", "report_funnel", "report_retention"], "搜索结果以外的不动");
+  assert.deepEqual(setToolsEnabled(d, ["query_events"], false).enabledTools, []);
+  const nearFull = { ...d, enabledTools: Array.from({ length: MAX_ENABLED_TOOLS - 1 }, (_, i) => `k${i}`) };
+  assert.equal(setToolsEnabled(nearFull, ["a", "b", "c"], true).enabledTools.length, MAX_ENABLED_TOOLS, "全选补到上限为止");
+
+  const list = renderToStaticMarkup(h(ChoiceList, { items, label: "MCP 工具", onToggle() {}, onSetMany() {}, defaultQuery: "report" }));
+  assert.match(list, /data-bulk-select/);
+  assert.match(list, />全选</);
+  assert.match(list, />全不选</);
+  assert.match(list, /title="勾选搜索结果里的全部项"/);
+  const tools = Array.from({ length: 9 }, (_, i) => ({ name: `tool_${i}` }));
+  assert.match(renderToStaticMarkup(h(McpToolsPanel, { tools, enabled: [], onToggle() {}, onSetMany() {}, readOnly: false })), /data-bulk-select/);
+  assert.doesNotMatch(renderToStaticMarkup(h(McpToolsPanel, { tools, enabled: [], onToggle() {}, onSetMany() {}, readOnly: true })), /data-bulk-select/, "只读没有全选");
+  assert.equal((renderToStaticMarkup(h(McpToolsPanel, { tools, enabled: [], onToggle() {}, onSetMany() {}, readOnly: false })).match(/aria-checked="true"/g) ?? []).length, 0, "新发现的工具默认不勾");
 });
 
 test("McpToolsPanel（只读）：勾选框带 aria-disabled，不置灰", () => {

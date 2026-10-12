@@ -95,5 +95,9 @@ const dict: Record<string, string> = {
   "字段「{key}」的推荐项要同时是默认值（default）": "The recommended option in \"{key}\" must also be its default",
   // 页面里一块渲染不出来（SectionBoundary）
   "这部分内容显示不出来": "This section can't be displayed",
+  "全选": "Select all",
+  "全不选": "Clear all",
+  "勾选搜索结果里的全部项": "Select every item in the search results",
+  "取消勾选搜索结果里的全部项": "Clear every item in the search results",
 };
 export default dict;

@@ -15,6 +15,7 @@ import { connectionState } from "@/features/connections/integrations/model";
 import { BUILTIN_GROUP_TEXT, skillDescription, skillDisplayName } from "@/features/connections/skills/builtin";
 import { BUILTIN_GROUPS, builtinEnvOf, groupActive, setBuiltinGroup, type BuiltinEnv, type BuiltinFlags, type BuiltinGroupId } from "../../../../shared/builtin-skills.ts";
 import { t } from "@/lib/i18n";
+import { TOOL_SAFE_LIMIT, estimateAgentToolCount } from "../../../../shared/mcp-tools.ts";
 import { INTEGRATION_DRAFT_HINT, MCP_UNAVAILABLE_HINT, danglingText, mcpState, toolTags } from "../capabilities";
 import { FIELD_LABEL, danglingRefs, hiddenRefsOf, type IdListKey } from "../model";
 import { fieldDomId } from "../sections";
@@ -54,6 +55,8 @@ export function CapabilitiesTab(props: SectionProps) {
   const hidden = hiddenRefsOf(d, data.resources);
   const rows = LISTS.flatMap((key) => d[key].flatMap((id) => (byId.get(id)?.kind === KIND[key].kind ? [{ key, r: byId.get(id)! }] : [])));
   const subAgents = d.subAgentIds.flatMap((id) => (byId.get(id)?.kind === "agent" ? [byId.get(id) as Resource<AgentConfig>] : []));
+  // 工具总数超过安全上限时运行时 MCP 工具按需加载（server/engine/deferred-tools.ts）：这里按绑定估算，只写一行说明
+  const manyTools = d.mcpIds.some((id) => byId.get(id)?.kind === "mcp") && estimateAgentToolCount(d, byId) > TOOL_SAFE_LIMIT;
   const remove = (key: IdListKey, id: string) => form.set(key, d[key].filter((x) => x !== id));
   // 内置技能（开关的视图）：现在提供给 Agent 的列在已添加里，移除 = 关掉对应开关
   const builtins = activeBuiltinGroups(d, builtinEnvOf(data.settings));
@@ -141,6 +144,11 @@ export function CapabilitiesTab(props: SectionProps) {
             </ul>
           )}
           {notes(LISTS)}
+          {manyTools && (
+            <p className="m-0 text-caption text-ink-3" data-many-tools>
+              {t("工具较多，Kumi 会在需要时再加载 MCP 工具")}
+            </p>
+          )}
         </div>
       </Group>
       <OntologySection {...props} />

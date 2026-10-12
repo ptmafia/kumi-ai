@@ -20,6 +20,7 @@ import {
   savedSecretAfterSave,
   toConnectionPayload,
   toggleTool,
+  setToolsEnabled,
   validateConnection,
   type ConnField,
 } from "./form";
@@ -282,7 +283,7 @@ export function ConnectionDrawer({
           </TabsContent>
           {kind === "mcp" && shown && (
             <TabsContent value="tools">
-              <McpToolsPanel tools={tools} enabled={draft.enabledTools} readOnly={readOnly} onToggle={(name) => setDraft((d) => toggleTool(d, name))} />
+              <McpToolsPanel tools={tools} enabled={draft.enabledTools} readOnly={readOnly} onToggle={(name) => setDraft((d) => toggleTool(d, name))} onSetMany={(names, on) => setDraft((d) => setToolsEnabled(d, names, on))} />
             </TabsContent>
           )}
           {history && (

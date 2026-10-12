@@ -3,237 +3,203 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kumi · 说出你想弄清什么、改什么，AI 去干活，要拍板时再叫你</title>
-  <meta name="description" content="Kumi 是给营销团队用的 Agent 工作空间。你说要优化什么，AI 搭业务模型、接数据、按你的口径算数和盯数、改完自己检查；只有选算法、批准改广告这类它定不了的事，才交给你。">
+  <title>Kumi · 说出想弄清的事，AI 干活，你拍板</title>
+  <meta name="description" content="Kumi：你说出想弄清的事，AI 搭模型、接数据、算数、盯数、自查；你只在选算法、批准改广告、同意存个人信息、发布时拍板。">
   <meta name="theme-color" content="#faf8f4">
   <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
   <link rel="alternate" hreflang="zh-CN" href="index.html">
   <link rel="alternate" hreflang="en" href="en.html">
   <link rel="alternate" hreflang="ja" href="ja.html">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="home.css">
 </head>
 <body>
   <a class="skip" href="#main">跳到正文</a>
-  <header class="topbar">
-    <div class="wrap topbar-inner">
+  <header class="top">
+    <div class="wrap top-in">
       <a class="brand" href="index.html"><img src="assets/brand/logo.svg" width="85" height="24" alt="Kumi"></a>
-      <nav class="topnav" aria-label="页面导航"><a href="#scenarios">三个场景</a><a href="#why">为什么交给 AI</a><a href="#pricing">价格</a></nav>
+      <a class="top-how" href="how.html">怎么做到的</a>
       <nav class="langs" aria-label="语言"><a href="index.html" hreflang="zh-CN" lang="zh-CN" aria-current="page"><span class="lang-long">中文</span><span class="lang-short" aria-hidden="true">中</span></a><a href="en.html" hreflang="en" lang="en"><span class="lang-long">English</span><span class="lang-short" aria-hidden="true">EN</span></a><a href="ja.html" hreflang="ja" lang="ja"><span class="lang-long">日本語</span><span class="lang-short" aria-hidden="true">日</span></a></nav>
-      <a class="btn btn-primary btn-sm topbar-cta" href="/">免费试用</a>
+      <a class="btn btn-dark btn-sm" href="/">免费试用</a>
     </div>
   </header>
-
   <main id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="wrap hero-grid">
+    <section class="hero">
+      <div class="wrap hero-in">
         <div class="hero-text">
-          <h1 id="hero-title"><span class="h-line">说出你想弄清什么、改什么，</span><span class="h-line">AI 去干活，</span><span class="h-line">要拍板时再叫你</span></h1>
-          <p class="lead">搭业务模型、接数据、按你们的算法算数、盯数，改完之后检查有没有改坏，都由 AI 来做。选哪种算法、批不批准改广告，这类该由你拍板的事，才停下来问你。</p>
-          <div class="actions">
-            <a class="btn btn-primary" href="/">免费试用 14 天</a>
-            <a class="btn btn-secondary" href="#scenarios">看三个真实场景</a>
-          </div>
-          <p class="fine">专业版试用 14 天，含 2,000 积分，不需要付款方式。</p>
+          <h1><span class="h-line">说出想弄清的事。</span> <span class="h-line">AI 干活，你拍板。</span></h1>
+          <p class="hero-sub">连上 Meta、Google Ads、Shopify，问 ROAS、盯预算；你批准了才改广告。</p>
+          <p class="hero-cta"><a class="btn btn-dark" href="/">免费试用 14 天</a><span>无需付款方式</span></p>
         </div>
-        <div class="duo" aria-label="AI 做 / 你决定">
-          <div class="duo-col duo-ai"><h2>AI 做</h2><ul><li>问清你要回答什么问题</li><li>从你的表格和广告平台搭出业务模型</li><li>缺数据时，在同一个对话里接上</li><li>按你们的算法算数，每天到点盯数</li><li>改了算法，自己复查以前的答案</li></ul></div>
-          <div class="duo-col duo-you"><h2>你决定</h2><ul><li>用哪种算法</li><li>存不存客户的手机号</li><li>改广告前点不点批准</li><li>这一版发不发布</li></ul></div>
-        </div>
+        <figure class="demo done" data-seq="4" data-gap="2200,2200,1400" data-hold="4200" aria-label="产品演示：问双 11 各渠道 ROAS">
+  <div class="win">
+    <div class="win-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="win-title">投放分析</span><span class="win-linked">已连接 Meta · Google Ads · Shopify</span></div>
+    <div class="win-body">
+      <p class="bubble-user"><span data-at="1" data-type="双 11 各渠道 ROAS 多少？">双 11 各渠道 ROAS 多少？</span><span class="caret" aria-hidden="true"></span></p>
+      <div class="qcard">
+        <p class="qcard-title">ROAS 用哪边的数？</p>
+        <div class="opt opt-pick"><span class="radio" aria-hidden="true"></span><span class="opt-t">广告平台后台报的数 <em>推荐</em></span><b></b></div><div class="opt"><span class="radio" aria-hidden="true"></span><span class="opt-t">按 Shopify 实际订单算</span><b></b></div>
+        <svg class="cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.5L10 19z"/></svg>
+      </div>
+      <div class="acard">
+        <p class="acard-title">双 11 各渠道 ROAS</p>
+        <div class="abars"><div class="abar"><span class="abar-t">Meta</span><i style="--w:1"></i><b data-at="4" data-count="3" data-dec="0">3</b></div><div class="abar"><span class="abar-t">Google Ads</span><i style="--w:0.6666666666666666"></i><b data-at="4" data-count="2" data-dec="0">2</b></div></div>
+        <p class="src">来源：广告平台数据 · 实时</p>
+      </div>
+    </div>
+  </div>
+  <figcaption class="demo-steps"><span class="ds ds1"><i>1</i>你问</span><span class="ds ds2"><i>2</i>AI 问用哪边的数</span><span class="ds ds3"><i>3</i>你点一下</span><span class="ds ds4"><i>4</i>答案带来源</span></figcaption>
+</figure>
       </div>
     </section>
 
-    <section class="chat" aria-labelledby="chat-title">
+    <section class="vs-sec" aria-labelledby="vs-t">
       <div class="wrap">
-        <h2 id="chat-title">和把表格丢给通用 AI 聊天工具有什么不同</h2>
-        <div class="table-wrap">
-          <table class="vs">
-            <thead><tr><td></td><th scope="col">通用 AI 聊天工具</th><th scope="col" class="col-kumi">Kumi</th></tr></thead>
-            <tbody><tr><th scope="row">业务规则</th><td data-label="通用 AI 聊天工具">每开一个新对话，都要重新讲一遍</td><td class="col-kumi" data-label="Kumi">讲一次就记住，全团队都按这一套算</td></tr><tr><th scope="row">数据</th><td data-label="通用 AI 聊天工具">自己从各个后台导出、粘贴</td><td class="col-kumi" data-label="Kumi">直接连 Meta、Google Ads、Shopify，现查现算</td></tr><tr><th scope="row">数字</th><td data-label="通用 AI 聊天工具">看不出怎么算的，两次问可能不一样</td><td class="col-kumi" data-label="Kumi">每个数都能点开看算法和数据来源</td></tr><tr><th scope="row">改广告</th><td data-label="通用 AI 聊天工具">只能给建议</td><td class="col-kumi" data-label="Kumi">准备好改动，你点「允许」才执行；大额先给主管批</td></tr><tr><th scope="row">盯数</th><td data-label="通用 AI 聊天工具">你记得问才会说</td><td class="col-kumi" data-label="Kumi">每天到点检查，异常提醒负责人</td></tr></tbody>
-          </table>
-        </div>
+        <h2 id="vs-t">讲一次，一直记住</h2>
+        <div class="vs">
+    <figure class="vs-col vs-other done" data-seq="3" data-gap="1200" data-hold="2600">
+      <figcaption>通用 AI 聊天</figcaption>
+      <div class="vs-msg m1"><span class="day">周一</span><span class="b">退款不算销售额…</span></div><div class="vs-msg m2"><span class="day">周三</span><span class="b">退款不算销售额…</span></div><div class="vs-msg m3"><span class="day">周五</span><span class="b">退款不算销售额…</span></div>
+      <p class="vs-ans">ROAS？算法不明</p>
+      <ul><li>每次重讲</li><li>看不出怎么算</li><li>只能给建议</li></ul>
+    </figure>
+    <figure class="vs-col vs-kumi done" data-seq="3" data-gap="1200" data-hold="2600">
+      <figcaption>Kumi</figcaption>
+      <div class="vs-msg vs-mem"><span class="b">退款不算销售额</span><span class="mem">已记住</span></div>
+      <div class="vs-hit h1"><span class="day">周一</span><b>ROAS 3</b><span class="srcchip">带来源</span></div><div class="vs-hit h2"><span class="day">周三</span><b>ROAS 3</b><span class="srcchip">带来源</span></div><div class="vs-hit h3"><span class="day">周五</span><b>ROAS 3</b><span class="srcchip">带来源</span></div>
+      <ul><li>讲一次</li><li>数字带出处</li><li>你批准后改广告</li></ul>
+    </figure>
+  </div>
       </div>
     </section>
 
-    <section class="intro" id="scenarios" aria-labelledby="intro-title">
+    <section class="duty" aria-labelledby="duty-t">
       <div class="wrap">
-        <h2 id="intro-title">三个真实场景</h2>
-        <p class="section-lead">下面三个场景都在产品里完整跑过，截图来自当时的界面。每个场景都分五步：建模型、接数据、算和盯、检查、补全（把用的过程中发现的新说法、缺的指标补回去）。</p>
-        <p class="model-note">这里的「业务模型」，在 Kumi 里叫「本体」（Ontology）：你们有哪些东西（广告活动、订单、门店……）、它们怎么关联、每个数怎么算、能做哪些操作。</p>
-        <ol class="path"><li>建模型</li><li>接数据</li><li>算和盯</li><li>检查</li><li>补全</li></ol>
-      </div>
-    </section>
-    
-    <section class="scenario" id="s-dtc" aria-labelledby="s-dtc-title">
-      <div class="wrap">
-        <p class="label">场景一 · DTC 品牌</p>
-        <h2 id="s-dtc-title">双 11 结束了，哪个渠道的钱花得值？</h2>
-        <p class="context">广告投在 Meta 和 Google Ads，店开在 Shopify，营销活动清单在团队自己的表格里。</p>
-        <div class="scenario-body">
-        <div class="split">
-          <div class="split-head" aria-hidden="true"><span>步骤</span><span class="who who-ai">AI 做了什么</span><span class="who who-you">你做了什么</span></div>
-          <ol class="split-rows"><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">1</span>建模型</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>用营销起步模板（DTC 电商）先搭好广告活动、每日花费、营销活动和常用指标；读完 Shopify 的数据，再补上订单、客户和新客复购率。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>选模板，从 Meta 账号里选广告账户。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">2</span>接数据</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>发现还缺 Shopify 和营销活动清单，就在同一个对话里建好 Shopify 的连接，再把你拖进来的清单逐列对上。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>填一次 Shopify 授权，把清单拖进对话。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">3</span>算和盯</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>找到营销活动「双 11」，按平台自报的转化价值算出各渠道 ROAS，卡片底部写明用的是哪套算法、哪个版本；平台自报的数只做参考，接上 Shopify 后，也能按店里的实际订单算 ROAS。你说「把春季拉新 A 暂停」，它把改动准备好。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>看结果；改广告前点「允许执行」。你事先说过「日预算调整后超过 1,000 要请王主管评审」，所以这次交给主管批准。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">4</span>检查</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>有人改了预算相关的动作，AI 让改之前和改之后两个版本各答一遍团队常问的问题，发现「把双 11 的预算清空」这道答错了，先拦下不发布。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>决定交给 AI 修，还是自己改。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">5</span>补全</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>两个同事三次说「光棍节大促」没对上，第二天它把这个说法加成「双 11」的同义词。「毛利率」还没有，放进待处理。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>不对就撤销；「毛利率」怎么算，由你确认。</p>
-          </li></ol>
-        </div>
-        <div class="gallery"><figure class="shot"><a class="shot-frame" href="assets/shots/a-answer-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/a-answer-zh.webp" width="704" height="406" alt="会话里问「双 11 各渠道 ROAS（平台口径）」，回答卡片显示 Google Ads 2、Meta 3，底部写来源：ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads。" loading="lazy" decoding="async"></a><figcaption>每个数字都写明按哪套算法、哪个版本、哪些平台的数据算的。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/a-review-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/a-review-zh.webp" width="724" height="588" alt="主管的评审单：调整日预算，日预算从 500 改为 1,500（+200%），会改 Meta 里的设置，下方是「通过 / 退回」和填写理由的输入框。" loading="lazy" decoding="async"></a><figcaption>日预算从 500 调到 1,500，超过你们定的金额，先交给主管批准。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/a-changes-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/a-changes-zh.webp" width="962" height="305" alt="检查变化：待处理 1 条，还没有「毛利率」这个指标（最近 30 天问到 3 次 · 2 个人）；自动应用了 1 条，现在说「光棍节大促」也能找到营销活动「双 11」，旁边有「撤销」。" loading="lazy" decoding="async"></a><figcaption>没对上的说法第二天自动补上，不对可以撤销。</figcaption></figure></div>
-        </div>
-      </div>
-    </section>
-    <section class="scenario scenario-alt" id="s-store" aria-labelledby="s-store-title">
-      <div class="wrap">
-        <p class="label">场景二 · 线下门店</p>
-        <h2 id="s-store-title">每家店都在做活动，哪家店拉一个人进店最贵？</h2>
-        <p class="context">数据只有自己维护的两张表：门店表和活动记录表。没有现成的模板。</p>
-        <div class="scenario-body">
-        <div class="split">
-          <div class="split-head" aria-hidden="true"><span>步骤</span><span class="who who-ai">AI 做了什么</span><span class="who who-you">你做了什么</span></div>
-          <ol class="split-rows"><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">1</span>建模型</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>没有模板就从零开始。先读你的两张表，用你自己的数出选择题，问这套模型主要回答什么；再从表里长出「门店」「门店活动」两类对象。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>回答两道选择题。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">2</span>接数据</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>两张表的列自动对上，没出错的行直接导入。要是还有 POS 或小红书后台要接，也在这个对话里接。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>确认导入：点「允许执行」。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">3</span>算和盯</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>定出「单客成本 = 活动费用 ÷ 到店人数」，回答上海两家店谁更贵。你说「单客成本高于 50 就提醒我」，它先用过去 30 天的数据试跑，告诉你会提醒 2 次、是哪两家店。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>选算法；点「开始运行」。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">4</span>检查</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>指标的算法有改动，就标上「必须评审」；发布前先检查团队常问的问题还能不能答。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>评审通过后发布。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">5</span>补全</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>按「店长」那一列把门店分给负责人；以后问「我负责的门店」只列自己的，提醒也能直接发给负责人。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>说一句「负责人就是店长」，确认一次。</p>
-          </li></ol>
-        </div>
-        <div class="gallery"><figure class="shot"><a class="shot-frame" href="assets/shots/b-scope-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/b-scope-zh.webp" width="670" height="466" alt="本体构建助手的选择题：推荐「各城市、各门店做活动的单客成本、到店转化率和投入产出，找出哪家店最划算」，说明你传的 16 场活动里单客成本从 ¥15.9/人到 ¥100/人；数据来源推荐「我们自己维护的门店表和门店活动记录表两份表格」。" loading="lazy" decoding="async"></a><figcaption>读完两张表就出选择题：单客成本从 ¥15.9 到 ¥100 一个人，差距很大，建议按城市和门店拆开看。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/b-answer-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/b-answer-zh.webp" width="704" height="444" alt="回答卡片「上海两家店：店长与 9 月单客成本」：静安旗舰店单客成本 9.10 元/人，徐汇店 18.47 元/人，来源写单客成本 · 自有口径 v1；下方说明口径和统计期间。" loading="lazy" decoding="async"></a><figcaption>回答写明算法和统计期间：静安旗舰店 ¥9.10 一个人，徐汇店 ¥18.47。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/b-rule-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/b-rule-zh.webp" width="639" height="208" alt="自动规则确认卡：每天 09:00 检查，当出现昨天单客成本高于 50 的门店时通知我；按过去 30 天的数据会提醒 2 次（9/26 海淀店、9/23 西湖店）；读 Kumi 里的数据，不调用广告平台。" loading="lazy" decoding="async"></a><figcaption>建规则之前先试跑：按过去 30 天的数据，会提醒 2 次。</figcaption></figure></div>
-        </div>
-      </div>
-    </section>
-    <section class="scenario" id="s-loyalty" aria-labelledby="s-loyalty-title">
-      <div class="wrap">
-        <p class="label">场景三 · 会员积分</p>
-        <h2 id="s-loyalty-title">改了积分兑换率的算法，之前的答案还对吗？</h2>
-        <p class="context">一张会员表、一张积分流水表，有 3 行流水对不上会员。</p>
-        <div class="scenario-body">
-        <div class="split">
-          <div class="split-head" aria-hidden="true"><span>步骤</span><span class="who who-ai">AI 做了什么</span><span class="who who-you">你做了什么</span></div>
-          <ol class="split-rows"><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">1</span>建模型</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>从两张表长出「会员」和「积分流水」，算出 92.5% 的流水能对上会员。会员表里有姓名和手机号，它标成个人信息，等你同意才保存。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>作为工作空间所有者，同意保存个人信息。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">2</span>接数据</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>两张表在同一个对话里导入。对不上会员的那 3 行怎么处理，先问你。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>选「归到未关联」。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">3</span>算和盯</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>兑换率有两种算法，每个选项都带上你的数：「兑换积分 ÷ 获得积分」整体 45.4%，「有兑换的人数 ÷ 有积分变动的人数」35.3%。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>选一种。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">4</span>检查</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>后来你说对不上会员的流水不要算，兑换率变成 40.1%。AI 让改前改后两个版本各答一遍 11 道基准问题（团队常问、答案已经确认过的问题）：2 道变好、2 道答得和记录的答案对不上；接着查原因：不是算错了，是题里记的期望值还是改之前的 45.4%。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>选「把期望值改成新口径的数」，再发布。</p>
-          </li><li class="split-row">
-            <h3 class="stage"><span class="stage-n" aria-hidden="true">5</span>补全</h3>
-            <p class="ai"><span class="tag tag-ai">AI 做了什么</span>基准问题跟着更新，下次再改算法，照样拿它们来比。</p>
-            <p class="you"><span class="tag tag-you">你做了什么</span>不用再做什么。</p>
-          </li></ol>
-        </div>
-        <div class="gallery"><figure class="shot"><a class="shot-frame" href="assets/shots/c-metric-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/c-metric-zh.webp" width="655" height="184" alt="选择题「积分兑换率按哪种口径算」：推荐「兑换积分 ÷ 获得积分」整体 45.4%（普通 67.9%、金卡 51.5%、银卡 10.3%）；另一个选项「有过兑换的会员人数 ÷ 有过积分变动的会员人数」整体 35.3%。" loading="lazy" decoding="async"></a><figcaption>同一个兑换率，两种算法差 10 个百分点；AI 把数摆出来，让你选。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/c-compare-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/c-compare-zh.webp" width="638" height="383" alt="发布对话框：基准问题 11 / 11 道能回答；前后对比 2 道变好、0 道退步、2 道严重退步，逐题列出「上个月积分兑换率是多少」等题目，说明改了以后算出的数和期望值对不上。" loading="lazy" decoding="async"></a><figcaption>改完算法，前后两个版本各答一遍：2 道变好，2 道和记录的答案对不上。</figcaption></figure><figure class="shot"><a class="shot-frame" href="assets/shots/c-diagnose-zh.webp" target="_blank" rel="noopener"><img src="assets/shots/c-diagnose-zh.webp" width="704" height="460" alt="构建助手的提问卡「积分兑换率这两道题怎么处理？」：这两道题现在算出来是 40.1%，题里记的期望值还是改口径之前的 45.4%；选项有把期望值改成新口径的数（推荐）、把口径改回含全部流水、删掉这两道题。" loading="lazy" decoding="async"></a><figcaption>AI 查出不是算错，是期望值过期了；怎么处理由你定。</figcaption></figure></div>
-        </div>
+        <h2 id="duty-t">你只做四件事</h2>
+        <p class="sub">其余交给 AI</p>
+        <ol class="track done" data-seq="8" data-gap="900" data-hold="2600"><li class="tk tk-ai st1"><span class="tk-dot" aria-hidden="true"></span><span class="tk-label">AI · 建模型</span></li><li class="tk tk-you st2"><span class="tk-you-badge">你</span><span class="tk-label">怎么算</span><span class="tk-btn">选</span></li><li class="tk tk-ai st3"><span class="tk-dot" aria-hidden="true"></span><span class="tk-label">AI · 接数据</span></li><li class="tk tk-you st4"><span class="tk-you-badge">你</span><span class="tk-label">存客户信息</span><span class="tk-btn">同意</span></li><li class="tk tk-ai st5"><span class="tk-dot" aria-hidden="true"></span><span class="tk-label">AI · 算数 · 盯数</span></li><li class="tk tk-you st6"><span class="tk-you-badge">你</span><span class="tk-label">改广告</span><span class="tk-btn">批准</span></li><li class="tk tk-ai st7"><span class="tk-dot" aria-hidden="true"></span><span class="tk-label">AI · 自查</span></li><li class="tk tk-you st8"><span class="tk-you-badge">你</span><span class="tk-label">新规则上线</span><span class="tk-btn">发布</span></li></ol>
       </div>
     </section>
 
-    <section class="why" id="why" aria-labelledby="why-title">
-      <div class="wrap">
-        <h2 id="why-title">和传统软件比：建模、接数据、写公式、做检查，先由 AI 来做</h2>
-        <p class="section-lead">搭模型、接数据、定指标、检查改动，这些事在传统软件里都要你先学会、再一项项配。在 Kumi 里，它们先交给 AI；只有该由你拍板的事，才停下来问你。</p>
-        <div class="table-wrap">
-          <table class="vs">
-            <thead><tr><td></td><th scope="col">传统 SaaS</th><th scope="col" class="col-kumi">Kumi</th></tr></thead>
-            <tbody><tr><th scope="row">搭业务模型</th><td data-label="传统 SaaS">先学建模，在表单里一项项填字段和关系</td><td class="col-kumi" data-label="Kumi">AI 读你的表格和平台数据，问几道选择题，把模型搭出来</td></tr><tr><th scope="row">接数据</th><td data-label="传统 SaaS">去集成页找连接器，自己配字段映射</td><td class="col-kumi" data-label="Kumi">缺什么，AI 在同一个对话里接上，或请你上传</td></tr><tr><th scope="row">定指标</th><td data-label="传统 SaaS">自己写公式，算出来才知道对不对</td><td class="col-kumi" data-label="Kumi">AI 给出几种算法，每种都附上用你的数据算出的结果</td></tr><tr><th scope="row">检查改动</th><td data-label="传统 SaaS">自己写测试，自己核对</td><td class="col-kumi" data-label="Kumi">AI 让新旧两版回答同一批问题，判断变好还是变坏</td></tr><tr><th scope="row">日常使用</th><td data-label="传统 SaaS">看报表，自己找问题</td><td class="col-kumi" data-label="Kumi">问一句就有带出处的答案，异常到点提醒</td></tr></tbody>
-          </table>
-        </div>
-        <h3 class="human-title">需要你拍板的四件事</h3>
-        <ol class="human"><li><h4>选哪种算法</h4><p>这是业务取舍。AI 会推荐，也会把每种算法的结果算给你看，但不替你定。</p></li><li><h4>批准改广告</h4><p>不经你同意，不会动你的广告账户。每次改动先给你看改前改后，你点「允许」才执行；超过你们定的金额要主管批准（这条线由你们自己定：对 Agent 说一句「日预算调整后超过 1,000 要请王主管评审」，评审发布后生效）。只有评审通过、你又在规则上打开「自动执行」的动作，才会自动做，每次最多 5 个，可以撤回。</p></li><li><h4>同意保存个人信息</h4><p>客户的姓名、邮箱、手机号，要工作空间所有者同意才存；界面和 AI 都只看到打码后的值。</p></li><li><h4>评审并发布新版本</h4><p>一改就影响全团队看到的数。AI 只能提议，发布由人决定。</p></li></ol>
-      </div>
-    </section>
 
-    <section class="trust" aria-labelledby="trust-title">
-      <div class="wrap trust-inner">
-        <h2 id="trust-title">权限与安全</h2>
-        <ul><li>所有者、编辑者、成员、查看者四种角色</li><li>操作审计，可以导出</li><li>个人信息打码，撤回同意后立即清除</li><li>写操作先确认，要紧的先评审</li><li>中文、English、日本語</li></ul>
-      </div>
-    </section>
-
-    <section class="pricing" id="pricing" aria-labelledby="pricing-title">
+    <section class="cases" aria-labelledby="cases-t">
       <div class="wrap">
-        <h2 id="pricing-title">价格</h2>
-        <p class="section-lead">只按所有者和编辑者收费，成员和查看者不收费、不限人数。积分按 AI 的实际用量扣，每条回复下面都写着这次约用了多少，试用期间就能看出你们一个月大概用多少。</p>
-        <ul class="plans"><li class="plan">
-            <div class="plan-head"><h3>入门版</h3></div>
-            <p class="price"><span class="price-num">¥799</span><span class="price-unit">/ 月</span></p>
-            <p class="price-yearly">按年付折合 ¥666 / 月</p>
-            <ul class="plan-features"><li>含 2 位编辑者</li><li>每月 10,000 积分</li><li>3 个业务场景、10 条自动规则</li></ul>
-            <a class="btn btn-secondary btn-block" href="/">开始使用</a>
-          </li><li class="plan plan-featured">
-            <div class="plan-head"><h3>专业版</h3><span class="badge">可免费试用</span></div>
-            <p class="price"><span class="price-num">¥2,999</span><span class="price-unit">/ 月</span></p>
-            <p class="price-yearly">按年付折合 ¥2,499 / 月</p>
-            <ul class="plan-features"><li>含 5 位编辑者</li><li>每月 40,000 积分</li><li>业务场景不限、50 条自动规则</li></ul>
-            <a class="btn btn-primary btn-block" href="/">免费试用 14 天</a>
-          </li><li class="plan">
-            <div class="plan-head"><h3>企业版</h3></div>
-            <p class="price"><span class="price-num">¥12,000 起</span></p>
-            <p class="price-yearly">按年签约</p>
-            <ul class="plan-features"><li>含 15 位编辑者</li><li>每月 200,000 积分</li><li>应用、自动规则不限</li></ul>
-            <a class="btn btn-secondary btn-block" href="/">联系我们</a>
+        <h2 id="cases-t">三个真实场景</h2>
+        <ul class="case-list"><li class="case">
+            <h3>双 11 哪个渠道花得值？</h3>
+            <div class="cv cv-dtc done" data-seq="3" data-gap="1400,1600" data-hold="3000">
+      <div class="bars"><div class="bar"><span class="bar-v"><span class="q">?</span><b data-at="2" data-count="3">3</b></span><i style="--h:1"></i><span class="bar-t">Meta</span></div><div class="bar"><span class="bar-v"><span class="q">?</span><b data-at="2" data-count="2">2</b></span><i style="--h:0.6666666666666666"></i><span class="bar-t">Google Ads</span></div></div>
+      <p class="chip">日预算 500 → 1,500 · 交主管批</p></div>
+            <p class="case-result">每个数都写明出处</p>
+            <a class="case-zoom" href="assets/shots/a-answer-zh.webp" target="_blank" rel="noopener" aria-label="真实截图：回答卡片「双 11 各渠道 ROAS（平台口径）」，Google Ads 2、Meta 3，底部写来源。">看截图 ↗</a>
+          </li><li class="case">
+            <h3>哪家店拉一个人最贵？</h3>
+            <div class="cv cv-store done" data-seq="3" data-gap="1400,1600" data-hold="3000">
+      <div class="row"><span>静安旗舰店</span><span class="row-v"><span class="q">?</span><b>¥9.10</b></span></div><div class="row row-hi"><span>徐汇店</span><span class="row-v"><span class="q">?</span><b>¥18.47</b></span></div>
+      <p class="chip">规则试跑：会提醒 2 次</p></div>
+            <p class="case-result">徐汇店，每人 ¥18.47</p>
+            <a class="case-zoom" href="assets/shots/b-answer-zh.webp" target="_blank" rel="noopener" aria-label="真实截图：上海两家店 9 月单客成本，静安旗舰店 9.10 元/人、徐汇店 18.47 元/人，来源写单客成本 · 自有口径 v1。">看截图 ↗</a>
+          </li><li class="case">
+            <h3>改了算法，旧答案还对吗？</h3>
+            <div class="cv cv-loyalty done" data-seq="3" data-gap="1400,1600" data-hold="3000">
+      <p class="rate"><span class="from">45.4%</span><span class="arrow">→</span><span class="to">40.1%</span></p>
+      <p class="state"><span class="bad">2 道常问的题对不上</span><span class="good">已核对并更新</span></p></div>
+            <p class="case-result">改了算法，AI 自己复查旧答案</p>
+            <a class="case-zoom" href="assets/shots/c-diagnose-zh.webp" target="_blank" rel="noopener" aria-label="真实截图：构建助手说明两道题算出 40.1%，期望值还是改之前的 45.4%，请你选择把期望值改成新口径的数。">看截图 ↗</a>
           </li></ul>
-        <p class="fine">人民币价格含税；增值税发票在确认到账后开具。</p>
-        <p class="fine">试用结束没有付费，会转为免费版：1 位编辑者、每月 500 积分。</p>
       </div>
     </section>
 
-    <section class="final" aria-labelledby="final-title">
-      <div class="wrap final-inner">
-        <img src="assets/brand/symbol.svg" width="48" height="48" alt="" class="final-mark">
-        <h2 id="final-title">拿你手上的一个问题，免费用 14 天</h2>
-        <p>选一个模板，或者传一张表，AI 会一步步问你。上面三个场景，都是这样开始的。</p>
-        <a class="btn btn-primary" href="/">免费试用 14 天</a>
+
+    <section class="loop" aria-labelledby="loop-t">
+      <div class="wrap">
+        <h2 id="loop-t">越用越懂你的说法</h2>
+        <figure class="loopfig done" data-seq="6" data-gap="1100,1100,2000,1100,1100" data-hold="3200">
+  <svg viewBox="0 0 520 430" role="img" aria-label="示意图：业务问题建成本体，数据流入，算出指标，Agent 回答；没对上的说法补回本体，一圈循环">
+    <g class="lf-q"><rect x="20" y="20" width="193" height="44" rx="22"/><text x="116.5" y="47.95" text-anchor="middle" style="font-size:17px">双 11 哪个渠道值？</text></g>
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#736b60"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6b3f"/></marker></defs>
+    <path class="lf-ar ar2" d="M110 66 L110 176" marker-end="url(#ah)"/>
+    <path class="lf-ar ar3" d="M380 92 C 345 110, 320 140, 312 176" marker-end="url(#ah)"/>
+    <path class="lf-ar ar4" d="M356 230 L 386 238" marker-end="url(#ah)"/>
+    <path class="lf-ar ar5" d="M448 284 L 448 364" marker-end="url(#ah)"/>
+    <path class="lf-ar lf-ar-back ar6" d="M70 368 C 40 345, 50 322, 72 312" marker-end="url(#ahg)"/>
+    <g class="lf-graph">
+      <line class="lf-link lk0" x1="110" y1="200" x2="290" y2="200"/><line class="lf-link lk1" x1="290" y1="200" x2="290" y2="290"/><line class="lf-link lk2" x1="110" y1="290" x2="290" y2="290"/><line class="lf-link lk3" x1="110" y1="200" x2="110" y2="290"/>
+      <g class="lf-node nd0"><rect x="46" y="180" width="128" height="40" rx="10"/><text x="110" y="206" text-anchor="middle">营销活动</text></g><g class="lf-node nd1"><rect x="226" y="180" width="128" height="40" rx="10"/><text x="290" y="206" text-anchor="middle">广告活动</text></g><g class="lf-node nd2"><rect x="46" y="270" width="128" height="40" rx="10"/><text x="110" y="296" text-anchor="middle">订单</text></g><g class="lf-node nd3"><rect x="226" y="270" width="128" height="40" rx="10"/><text x="290" y="296" text-anchor="middle">客户</text></g>
+    </g>
+    <g class="lf-feeds"><g class="lf-feed fd0"><rect x="408" y="20" width="96" height="34" rx="17"/><text x="456" y="42.25" text-anchor="middle" style="font-size:15px">广告平台</text></g><g class="lf-feed fd1"><rect x="438" y="64" width="66" height="34" rx="17"/><text x="471" y="86.25" text-anchor="middle" style="font-size:15px">店铺</text></g><g class="lf-feed fd2"><rect x="438" y="108" width="66" height="34" rx="17"/><text x="471" y="130.25" text-anchor="middle" style="font-size:15px">表格</text></g></g>
+    <g class="lf-metric"><rect x="392" y="208" width="112" height="74" rx="12"/><text x="448" y="236" text-anchor="middle" class="lf-m-k">ROAS</text><text x="448" y="268" text-anchor="middle" class="lf-m-v" data-at="4" data-count="3" data-dec="0">3</text></g>
+    <g class="lf-answer"><rect x="276" y="370" width="224" height="44" rx="22"/><text x="388" y="397.6" text-anchor="middle" style="font-size:16px">Meta 3 · Google Ads 2</text></g>
+    <g class="lf-syn"><rect x="20" y="370" width="198" height="44" rx="22"/><text x="119" y="397.25" text-anchor="middle" style="font-size:15px">「光棍节大促」= 双 11</text></g>
+  </svg>
+  <figcaption class="lf-stages"><span class="ls ls1"><i>1</i>问题</span><span class="ls ls2"><i>2</i>业务模型</span><span class="ls ls3"><i>3</i>接数据</span><span class="ls ls4"><i>4</i>算指标</span><span class="ls ls5"><i>5</i>回答</span><span class="ls ls6"><i>6</i>记住新说法</span></figcaption>
+</figure>
+      </div>
+    </section>
+
+    <section class="price" aria-labelledby="price-t">
+      <div class="wrap">
+        <h2 id="price-t">价格</h2>
+        <ul class="plans"><li class="plan"><h3>入门版</h3><p class="pp"><b>¥799</b> <span>/ 月</span></p><p class="pl">2 位编辑者 · 每月 1 万 AI 积分</p></li><li class="plan plan-hi"><h3>专业版</h3><p class="pp"><b>¥2,999</b> <span>/ 月</span></p><p class="pl">5 位编辑者 · 每月 4 万 AI 积分</p><a class="btn btn-dark" href="/">免费试用 14 天</a></li><li class="plan"><h3>企业版</h3><p class="pp"><b>¥12,000 起</b></p><p class="pl">15 位编辑者 · 每月 20 万 AI 积分</p><a class="btn btn-line" href="/">联系我们</a></li></ul>
+        <p class="note">含税 · 成员和查看者免费</p>
+      </div>
+    </section>
+
+    <section class="end">
+      <div class="wrap end-in">
+        <img src="assets/brand/symbol.svg" width="48" height="48" alt="">
+        <h2>拿一个问题来试</h2>
+        <a class="btn btn-dark btn-lg" href="/">免费试用 14 天</a>
+        <a class="end-how" href="how.html">看看怎么做到的 →</a>
       </div>
     </section>
   </main>
-
-  <footer class="footer">
-    <div class="wrap footer-inner">
-      <img src="assets/brand/logo.svg" width="71" height="20" alt="Kumi">
-      <p>Kumi 取自中日文的「组 / 組」。</p>
-      <nav class="langs" aria-label="语言"><a href="index.html" hreflang="zh-CN" lang="zh-CN" aria-current="page"><span class="lang-long">中文</span><span class="lang-short" aria-hidden="true">中</span></a><a href="en.html" hreflang="en" lang="en"><span class="lang-long">English</span><span class="lang-short" aria-hidden="true">EN</span></a><a href="ja.html" hreflang="ja" lang="ja"><span class="lang-long">日本語</span><span class="lang-short" aria-hidden="true">日</span></a></nav>
-      <p class="fine">© 2026 Kumi</p>
-    </div>
-  </footer>
+  <footer class="foot"><div class="wrap foot-in"><img src="assets/brand/logo.svg" width="71" height="20" alt="Kumi"><nav class="langs" aria-label="语言"><a href="index.html" hreflang="zh-CN" lang="zh-CN" aria-current="page"><span class="lang-long">中文</span><span class="lang-short" aria-hidden="true">中</span></a><a href="en.html" hreflang="en" lang="en"><span class="lang-long">English</span><span class="lang-short" aria-hidden="true">EN</span></a><a href="ja.html" hreflang="ja" lang="ja"><span class="lang-long">日本語</span><span class="lang-short" aria-hidden="true">日</span></a></nav><span>© 2026 Kumi</span></div></footer>
+  <script>(function () {
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce || !("IntersectionObserver" in window)) return;
+  function fmt(el, v) {
+    var d = +(el.getAttribute("data-dec") || 0);
+    el.textContent = (el.getAttribute("data-pre") || "") + v.toFixed(d) + (el.getAttribute("data-suf") || "");
+  }
+  function count(el) {
+    var to = +el.getAttribute("data-count"), t0 = performance.now(), dur = 900;
+    (function tick(t) {
+      var p = Math.min(1, Math.max(0, (t - t0) / dur));
+      fmt(el, to * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(tick);
+    })(t0);
+  }
+  function type(el) {
+    var full = el.getAttribute("data-type"), i = 0;
+    el.textContent = "";
+    var id = setInterval(function () {
+      i++; el.textContent = full.slice(0, i);
+      if (i >= full.length) clearInterval(id);
+    }, 70);
+  }
+  document.querySelectorAll("[data-seq]").forEach(function (box) {
+    var steps = +box.getAttribute("data-seq"), gap = (box.getAttribute("data-gap") || "1600").split(",").map(Number);
+    var hold = +(box.getAttribute("data-hold") || 3000), timer = null, step = 0, visible = false;
+    box.classList.remove("done");
+    box.classList.add("run");
+    function clear() { for (var k = 1; k <= steps; k++) box.classList.remove("s" + k); }
+    function next() {
+      if (!visible) { timer = null; return; }
+      if (step >= steps) { step = 0; clear(); timer = setTimeout(next, 500); return; }
+      step++;
+      box.classList.add("s" + step);
+      box.querySelectorAll("[data-at='" + step + "']").forEach(function (el) {
+        if (el.hasAttribute("data-type")) type(el);
+        if (el.hasAttribute("data-count")) count(el);
+      });
+      timer = setTimeout(next, step >= steps ? hold : (gap[step - 1] || gap[gap.length - 1]));
+    }
+    new IntersectionObserver(function (es) {
+      visible = es[0].isIntersecting;
+      if (visible && !timer) { step = 0; clear(); timer = setTimeout(next, 300); }
+    }, { threshold: 0.35 }).observe(box);
+  });
+})();</script>
 </body>
 </html>

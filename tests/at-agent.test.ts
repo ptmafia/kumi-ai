@@ -287,7 +287,7 @@ test("统计口径：近 7 天运行按 runs.agentId；评估输入剥掉点名�
   assert.equal(c.input, "看看文案");
 });
 
-test("重新生成沿用 Y；Y 不可用时 409，带 agentId: null 改由 X；编辑重发换成 Z", oldRuntimeOnly("收尾批 E1：重新生成 / 编辑重发改 fork"), async () => {
+test("重新生成沿用 Y；Y 不可用时 409，带 agentId: null 改由 X；编辑重发换成 Z", async () => {
   xScript = () => ({ text: "X 答" });
   yScript = () => ({ text: "Y 答" });
   zScript = () => ({ text: "Z 答" });

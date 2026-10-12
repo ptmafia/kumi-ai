@@ -107,7 +107,8 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
         title={s.preview.title}
         url={s.preview.url}
         active={env.activeArtifact === s.preview.url}
-        onOpen={() => env.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url })}
+        // Kumi 应用的预览带预览凭据：分栏里起宿主，预览里的 SDK 以当前用户身份调 Kumi（ui-host/PreviewAppView.tsx）
+        onOpen={() => env.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url, ...(s.preview!.appHandle ? { appPreview: s.preview!.appHandle } : {}) })}
       />
     ) : null,
   save_integration: integrationCard,

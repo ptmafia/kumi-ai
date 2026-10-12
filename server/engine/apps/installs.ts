@@ -17,8 +17,8 @@ import type { Resource } from "../../../shared/types";
 import { msg } from "../../../shared/i18n/index.ts";
 import { isKumi } from "../kumi.ts";
 
-/** res:<空间里的应用资产 id> 或 store:<商店上架 id> */
-export type AppRef = `res:${string}` | `store:${string}`;
+/** res:<空间里的应用资产 id> 或 store:<商店上架 id>；preview:<哈希> 是发布前的预览（只在能力管线里用，preview-app.ts） */
+export type AppRef = `res:${string}` | `store:${string}` | `preview:${string}`;
 const REF = /^(res|store):[A-Za-z0-9_-]{1,100}$/;
 
 export function parseAppRef(s: string): AppRef {
@@ -34,7 +34,8 @@ export const storeRefOf = (listingId: string): `store:${string}` => `store:${lis
  */
 export type LoadedApp = {
   ref: AppRef;
-  source: "workspace" | "store";
+  /** preview：发布前的预览（server/engine/apps/preview-app.ts），没有资产与安装记录 */
+  source: "workspace" | "store" | "preview";
   /** source=workspace：应用资产 id */
   assetId?: string;
   /** source=store：上架 id */
@@ -396,7 +397,8 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
     const row = byRef.get(app.ref);
     return {
       ref: app.ref,
-      source: app.source,
+      // 目录只列已发布的应用（预览不会进来）
+      source: app.source === "store" ? "store" : "workspace",
       name: app.name,
       description: app.description,
       ...(app.iconData ? { iconUrl: app.iconData } : {}),

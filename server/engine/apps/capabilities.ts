@@ -92,12 +92,32 @@ export async function invokeCapability(
   /** confirmed：使用者已在 Kumi 的确认卡上允许（只由 Kumi 页面在用户点了「允许执行」后带上；应用的 iframe 碰不到这个接口） */
   opts: { confirmed?: boolean; locale?: Locale } = {},
 ): Promise<unknown> {
-  const cap = registry.get(name);
-  if (!cap) fail(400, "未知能力 {name}", { name });
+  if (!registry.get(name)) fail(400, "未知能力 {name}", { name });
   const app = await loadApp(ctx, ref);
   if (!app.available) fail(403, app.unavailableReason!);
   const install = await getInstall(ctx, ref);
   if (!install.installed) fail(403, "还没有安装这个应用");
+  return invokeLoaded(ctx, app, install, name, rawArgs, emit, signal, token, opts);
+}
+
+/**
+ * 能力管线的后半段（已经确定了应用与安装）：参数 → 速率 → 权限（授权 ∩ manifest，令牌再收窄）→ 以使用者的 Context 执行 → 审计。
+ * 发布后的应用经 invokeCapability 进来；发布前的预览（preview-app.ts）组好应用与「安装」后直接进这里，规则完全相同。
+ */
+export async function invokeLoaded(
+  ctx: Context,
+  app: LoadedApp,
+  install: AppInstallState,
+  name: string,
+  rawArgs: unknown,
+  emit: (chunk: unknown) => void,
+  signal?: AbortSignal,
+  token?: { scopes: string[]; readOnly: boolean },
+  opts: { confirmed?: boolean; locale?: Locale } = {},
+): Promise<unknown> {
+  const ref = app.ref;
+  const cap = registry.get(name);
+  if (!cap) fail(400, "未知能力 {name}", { name });
   const parsed = cap!.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) fail(400, "参数不合法：{details}", { details: parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；") });
   // 限流放在所有拒绝之前：缺权限的调用同样计数，坏掉或恶意的应用刷不爆审计表

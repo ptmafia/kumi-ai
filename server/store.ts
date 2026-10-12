@@ -77,6 +77,8 @@ function loadMasterKey(): Buffer {
 const masterKey = loadMasterKey();
 /** 主密钥指纹（不可逆，用来核对密钥没有换） */
 export const encryptionKeyFingerprint = () => createHmac("sha256", masterKey).update("kumi-encryption-key-check").digest("hex");
+/** 按用途从主密钥派生的签名密钥（不落库；用途不同密钥不同）：应用预览令牌等无状态签名用 */
+export const derivedKey = (purpose: string): Buffer => createHmac("sha256", masterKey).update(`kumi-derived:${purpose}`).digest();
 export const id = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 export const now = () => Date.now();

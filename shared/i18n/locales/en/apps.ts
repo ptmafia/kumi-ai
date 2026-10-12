@@ -286,5 +286,16 @@ const dict: Record<string, string> = {
   "插槽「{slot}」还没有选 Agent，请在应用的授权页里选择": "Slot \"{slot}\" doesn't have an agent yet. Choose one on the app's authorization page",
   "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或不选 Agent，让 Kumi 来做": "This agent can't build apps yet: turn on \"App builder\" in its settings, or don't choose an agent and let Kumi build it",
   "Kumi 不能当应用的回答者，请选一个 Agent": "Kumi can't answer inside apps. Choose an agent",
+  // 发布前的应用预览里调 Kumi（server/engine/apps/preview-app.ts、src/features/ui-host/PreviewAppView.tsx）
+  "预览里的应用暂时调不了 Kumi：{reason}": "The app in this preview can't reach Kumi right now: {reason}",
+  "正在连接 Kumi…": "Connecting to Kumi…",
+  "这个预览不属于当前工作空间": "This preview doesn't belong to the current workspace",
+  "这个预览只给发起预览的人用；要看效果请让对方发布应用": "Only the person who started this preview can use it. Ask them to publish the app to try it",
+  "预览所在的执行环境暂时不可用，请让 Kumi 重新启动预览": "The environment running this preview isn't available right now. Ask Kumi to start the preview again",
+  "预览的项目里找不到 kumi-app.json（执行环境可能已被回收），请让 Kumi 重新启动预览": "Can't find kumi-app.json in the previewed project (the environment may have been recycled). Ask Kumi to start the preview again",
+  "预览凭据无效": "Invalid preview credential",
+  "预览令牌无效": "Invalid preview token",
+  "预览令牌已过期": "The preview token has expired",
+  "{dir} 及其上两级目录里没有 kumi-app.json": "No kumi-app.json in {dir} or the two folders above it",
 };
 export default dict;

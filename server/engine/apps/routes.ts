@@ -7,7 +7,8 @@ import { appHistory, createReadiness, saveAsTemplate, startAppBuild } from "./cr
 import { dismissBuild, listBuilds } from "./builds";
 import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
-import { invokeCapability, isConfirmationRequired, isStreamingCapability } from "./capabilities";
+import { invokeCapability, invokeLoaded, isConfirmationRequired, isStreamingCapability } from "./capabilities";
+import { grantPreview, resolvePreview } from "./preview-app";
 import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { ontologyScopeNames } from "./ontology-capability";
@@ -129,6 +130,21 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     }
     return false;
   }
+  // 发布前的预览（server/engine/apps/preview-app.ts）：Kumi 页面用 preview_app 给的凭据换短期令牌，再把预览里 SDK 的调用转过来。
+  // 只给登录用户本人：应用令牌不能调（API Key 在 server/api.ts 已拦）
+  if (parts[1] === "preview" && parts.length === 3 && method === "POST" && (parts[2] === "grant" || parts[2] === "invoke")) {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    if (parts[2] === "grant") {
+      const b = parse(z.object({ handle: z.string().min(1).max(8000) }).strict(), await h.json(req, 10_000));
+      h.send(res, await grantPreview(ctx, b.handle));
+      return true;
+    }
+    const b = parse(z.object({ token: z.string().min(1).max(8000), capability: z.string().min(1).max(100), args: z.unknown().optional(), confirmed: z.boolean().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
+    const { app, install } = await resolvePreview(ctx, b.token);
+    const opts = { confirmed: b.confirmed === true, locale: requestLocale(req) };
+    await sendInvoke(res, h, b.capability, (emit, signal) => invokeLoaded(ctx, app, install, b.capability, b.args, emit, signal, undefined, opts));
+    return true;
+  }
   if (parts[1] === "pinned-order" && parts.length === 2 && method === "PUT") {
     const b = parse(z.object({ refs: z.array(z.string().max(200)).max(500) }).strict(), await h.json(req, 50_000));
     await reorderPinned(ctx, b.refs);
@@ -214,51 +230,58 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     const b = parse(z.object({ capability: z.string().min(1).max(100), args: z.unknown().optional(), confirmed: z.boolean().optional() }).strict(), await h.json(req, 16 * 1024 * 1024));
     const token = limit ? { scopes: limit.tokenScopes, readOnly: limit.readOnly } : undefined;
     const opts = { confirmed: b.confirmed === true, locale: requestLocale(req) };
-    if (!isStreamingCapability(b.capability)) {
-      try {
-        h.send(res, { value: await invokeCapability(ctx, ref, b.capability, b.args, () => {}, undefined, token, opts) });
-      } catch (e) {
-        // 需要使用者确认：不是错误，返回 { confirm }（与界面 tools/call 的 status: "confirm" 同一流程），宿主弹确认卡后带 confirmed 再发
-        if (!isConfirmationRequired(e)) throw e;
-        h.send(res, { confirm: e.details.confirm });
-      }
-      return true;
-    }
-    // 流式能力：第一次有片段（或结束）时才切成 SSE；在那之前的错误（未安装、缺权限……）照常以 JSON 错误返回
-    const ac = new AbortController();
-    res.on("close", () => {
-      if (!res.writableFinished) ac.abort();
-    });
-    const startSse = () => {
-      if (res.headersSent) return;
-      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-      res.flushHeaders();
-    };
-    const write = (m: unknown) => {
-      startSse();
-      if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
-    };
-    // 长时间没有片段（例如等用户审批）时定期发注释行，防止代理断开空闲连接
-    const heartbeat = setInterval(() => {
-      startSse();
-      if (!res.writableEnded && !res.destroyed) res.write(": ping\n\n");
-    }, sseHeartbeatMs());
-    try {
-      const value = await invokeCapability(ctx, ref, b.capability, b.args, (chunk) => write({ chunk }), ac.signal, token, opts);
-      write({ done: true, value });
-      res.end();
-    } catch (e) {
-      if (!res.headersSent) {
-        if (isConfirmationRequired(e)) return (h.send(res, { confirm: e.details.confirm }), true);
-        throw e;
-      }
-      const err = e as { status?: number; message?: string; code?: string };
-      write({ error: { status: err.status ?? 500, message: err.message ?? String(e), ...(err.code ? { code: err.code } : {}) } });
-      res.end();
-    } finally {
-      clearInterval(heartbeat);
-    }
+    await sendInvoke(res, h, b.capability, (emit, signal) => invokeCapability(ctx, ref, b.capability, b.args, emit, signal, token, opts));
     return true;
   }
   return false;
+}
+
+/**
+ * 能力调用的 HTTP 响应（发布后的应用与预览共用）：非流式能力回 JSON { value }；需要使用者确认时回 { confirm }（不是错误）；
+ * 流式能力第一次有片段（或结束）时才切成 SSE，在那之前的错误（未安装、缺权限……）照常以 JSON 错误返回。
+ */
+async function sendInvoke(res: ServerResponse, h: Helpers, capability: string, run: (emit: (chunk: unknown) => void, signal?: AbortSignal) => Promise<unknown>): Promise<void> {
+  if (!isStreamingCapability(capability)) {
+    try {
+      h.send(res, { value: await run(() => {}) });
+    } catch (e) {
+      // 需要使用者确认：不是错误，返回 { confirm }（与界面 tools/call 的 status: "confirm" 同一流程），宿主弹确认卡后带 confirmed 再发
+      if (!isConfirmationRequired(e)) throw e;
+      h.send(res, { confirm: e.details.confirm });
+    }
+    return;
+  }
+  const ac = new AbortController();
+  res.on("close", () => {
+    if (!res.writableFinished) ac.abort();
+  });
+  const startSse = () => {
+    if (res.headersSent) return;
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+    res.flushHeaders();
+  };
+  const write = (m: unknown) => {
+    startSse();
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(m)}\n\n`);
+  };
+  // 长时间没有片段（例如等用户审批）时定期发注释行，防止代理断开空闲连接
+  const heartbeat = setInterval(() => {
+    startSse();
+    if (!res.writableEnded && !res.destroyed) res.write(": ping\n\n");
+  }, sseHeartbeatMs());
+  try {
+    const value = await run((chunk) => write({ chunk }), ac.signal);
+    write({ done: true, value });
+    res.end();
+  } catch (e) {
+    if (!res.headersSent) {
+      if (isConfirmationRequired(e)) return void h.send(res, { confirm: e.details.confirm });
+      throw e;
+    }
+    const err = e as { status?: number; message?: string; code?: string };
+    write({ error: { status: err.status ?? 500, message: err.message ?? String(e), ...(err.code ? { code: err.code } : {}) } });
+    res.end();
+  } finally {
+    clearInterval(heartbeat);
+  }
 }

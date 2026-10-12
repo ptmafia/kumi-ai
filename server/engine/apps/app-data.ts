@@ -41,7 +41,8 @@ async function ensureTable(w: Where): Promise<string> {
       `${w.appName || "应用"} · ${shared ? "共享数据" : "我的数据"}`,
       { appRef: w.appRef, scope: shared ? "shared" : "user", userId: w.userId, name: "" },
       // 共享表归工作空间所有者（不是第一个写入的成员——否则那个人能删掉、私有化所有人的共享数据）
-      { ownerId: shared ? await workspaceOwner(w.workspaceId) : w.userId },
+      // 发布前的预览（preview:…）只给预览者本人：共享数据也归预览者、私有
+      w.appRef.startsWith("preview:") ? { ownerId: w.ctx!.userId, visibility: "private" } : { ownerId: shared ? await workspaceOwner(w.workspaceId) : w.userId },
     );
     return a.locatorId!;
   } catch (e) {

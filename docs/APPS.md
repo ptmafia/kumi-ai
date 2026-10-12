@@ -30,7 +30,7 @@
 
 ## 运行与能力
 
-- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
+- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
   - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
@@ -66,6 +66,21 @@
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调；**写操作必经使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；规则 `approval ?? true`，集成作者设了 `approval: false` 的写动作与 Agent 里一样免确认，读操作不确认）：`POST /api/apps/:ref/invoke` 没带 `confirmed` 时返回 `{ confirm: { label, args, preview?, field: "input" } }`、不执行，宿主（`src/features/apps/api.ts` 的 `invokeApp`，应用页与会话里的界面共用）用 `useUiPrompts` 的 `confirmTool` 弹确认卡，允许后把改过的参数放回 `input`、带 `confirmed: true` 再发；拒绝时应用收到 `KumiError`（`code: "rejected"`）。`confirmed` 只由 Kumi 页面带，应用的 iframe 经 `kumi/invoke` 只能给 `capability` 与 `args`；工具后端（可写令牌）的调用不再确认——那次工具调用本身已在 Agent 或界面的确认卡上确认过。写操作（成功、平台非 2xx、抛错）记审计 `integration.call`（动作、状态、成败、脱敏后的参数、`via: "app"`、`app`），与 Agent 调写动作同一份格式；读操作不记。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
+
+## 预览里的 SDK（发布前）
+
+发布前的预览与发布后在 Kumi 里打开用**同一套身份与权限**：以打开预览的人的身份调 Kumi，能用的能力与发布后作者自动安装时一样。
+
+- **怎么连**：预览窗口与应用页是同一个宿主（`src/features/ui-host/host.ts`）与同一个运行窗口（`AppFrame`，`preview` 模式按平台可信主机名单判断地址（`isPreviewUrl`））。应用里的 SDK 照常 `kumi.ready()` 握手（扩展 `ai.kumi/app`，`appRef` 是 `preview:<哈希>`、`appVersion` 0、`view: page`），`kumi/invoke` 由 Kumi 页面转发——应用自己拿不到任何凭据，也碰不到 Kumi 的 Cookie。
+  1. `preview_app`（`server/engine/tools.ts`）在沙箱里找到项目的 `kumi-app.json`（参数 `project` 指定项目根目录；不填时按监听这个端口的进程的工作目录往上找两级，先用 `lsof`、再用 Linux 的 `/proc`）时，签一个**预览凭据**（`kpv1.…`，HMAC，密钥从主密钥按用途派生，`server/store.ts` 的 `derivedKey`）：发起人、工作空间、会话、项目目录、插槽绑定。凭据只放在工具结果的 `details.appPreview`（给 Kumi 页面），模型看到的结果里只有 `kumiApp: { name, permissions }`。
+  2. 会话里点「打开预览」：右侧分栏（`src/features/ui-host/PreviewAppView.tsx`）先用凭据换**预览令牌**（`POST /api/apps/preview/grant { handle }`），宿主开始监听后才挂运行窗口（否则应用的握手可能在宿主就绪前发出、没人应答）。
+  3. 预览里的调用 → `POST /api/apps/preview/invoke { token, capability, args, confirmed? }`（`server/engine/apps/routes.ts`），流式与需要确认的调用与 `POST /api/apps/:ref/invoke` 完全相同（同一个 `sendInvoke`、前端同一个 `invokeWithConfirm`，确认卡、应用栏式的审批条都有）。令牌剩不到 30 秒或服务端回 `401 preview_token_expired` 时宿主自动再换一次。
+- **权限怎么算**（`server/engine/apps/preview-app.ts`）：每次调用按项目**当前**的 `kumi-app.json` 组出应用与「安装」——授权 = manifest 申请的全部权限（作者发布后自动安装就是这样，改了 `kumi-app.json` 预览马上按新的算）；插槽绑定与 `publish_app` 同一规则（`slotBindings`：`preview_app` 的 `agents` 优先；Kumi 发起时只绑明确指定的、不是 Kumi 的 Agent），指向已删除的 Agent 或 Kumi 的算未绑定（409，与发布后相同）。然后走与发布后同一条能力管线（`invokeLoaded`：参数校验 → 速率 → 授权 ∩ manifest → 以使用者的 Context 执行 → 审计 `app.invoke`，目标是 `preview:…`），应用权限仍然 ⊆ 使用者本人的权限（查看者不能写共享数据、看不到的本体照样 403……）。
+- **令牌的边界**：短期有效（`APP_PREVIEW_TOKEN_TTL_MS`，默认 15 分钟）；换令牌与每次调用都核对发起人 = 登录用户本人（别人 403「这个预览只给发起预览的人用」）、工作空间 = 请求的工作空间（跨工作空间 403）；换令牌时还要求会话仍可编辑、项目仍在（执行环境被回收时 409，请 Kumi 重新启动预览）。匿名 401；API Key 403（应用接口一律要登录）；应用令牌 403；凭据不能当令牌用；改过的令牌签名不对 401。
+- **数据**：预览的应用标识是 `preview:<哈希>`（工作空间 + 会话 + 项目目录），`kumi.data`、`kumi.tables` 的数据与已发布的应用分开（不会改到线上数据，也不会触发发布时的表结构检查）；预览的表（含共享表）都归预览者本人、私有，资产库里名字是「应用名（预览） · 表名」，可以手动删除。
+- **本地开发**：本地执行器（`sandbox/local-executor`）的预览地址是 `http://127.0.0.1:<端口>/`。平台可信主机名单里有本机（`CF_SANDBOX_URL` 指向本机）时预览窗口接受它，嵌入前换成 `http://preview.localhost:<端口>/`（`previewEmbedUrl`，Chrome 把 `*.localhost` 解析到本机）：主页面 CSP 的 `frame-src` 只放 `https:` 与 `http://*.localhost:*`，不为预览放开 `http://127.0.0.1`（会打穿资产预览的自我导航防线）。Vite 默认允许 `*.localhost`；平台托管的预览地址是 https，不换。走查：`scripts/app-preview-walkthrough.mjs`（真实前端，420 / 1280 截图）。
+- **限制**：预览里调不了本应用的工具（`kumi.callTool`，工具要发布到平台才能运行）；没有工具界面的输入与结果；资产库里打开项目包的预览（没有会话）、以及在新窗口单独打开预览地址时没有宿主，应用会报「没有连上 Kumi」。
+- 测试：`tests/app-preview-sdk.test.ts`（本地执行器新旧两种协议、真实 Chrome 里预览调 user / assets / ontology / tables / agents.chat，以及上面的安全边界）。
 
 ## 读工作空间资产
 

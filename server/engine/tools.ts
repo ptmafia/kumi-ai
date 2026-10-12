@@ -49,6 +49,7 @@ import {
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
+import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
@@ -740,6 +741,12 @@ const previewAppParams = Type.Object({
   path: Type.Optional(Type.String({ description: "预览打开的路径，默认 /" })),
   title: Type.Optional(Type.String({ description: "预览卡片上的标题，例如项目名" })),
   wait_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 300, description: "等服务就绪的最长秒数，默认 30" })),
+  project: Type.Optional(
+    Type.String({ description: "Kumi 应用的项目根目录（kumi-app.json 所在，例如 /home/user/projects/app）：预览里的应用就能以用户身份调 Kumi（与发布后相同）。不填时按监听这个端口的进程的工作目录找" }),
+  ),
+  agents: Type.Optional(
+    Type.Record(Type.String(), Type.String(), { description: "kumi-app.json 里 Agent 插槽 → Agent id（与 publish_app 的 agents 相同规则）：预览里 kumi.agents.chat 用它" }),
+  ),
 });
 
 const publishAppParams = Type.Object({
@@ -2288,8 +2295,29 @@ export async function compileTools(
         const blocked = await hostBlockedHint(env, params.port, url, context);
         if (blocked) fail(400, blocked);
         const title = (params.title?.trim() || `端口 ${params.port}`).slice(0, 80);
-        emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title });
-        return textResult({ preview: true, url, port: params.port, title, note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。" });
+        // Kumi 应用（项目里有 kumi-app.json）：签预览凭据，Kumi 页面用它换短期令牌，预览里的 SDK 就能以用户身份调 Kumi
+        // （server/engine/apps/preview-app.ts）。凭据只放 details（给页面），不进模型看到的结果
+        let appPreview: { handle: string; name: string; permissions: string[] } | undefined;
+        let projectDir = params.project?.trim() ? await env.absolutePath(params.project.trim(), context).then((r) => (r.ok ? r.value : undefined)) : await servedDir(env, params.port, context);
+        if (projectDir) {
+          projectDir = projectDir.replace(/\/+$/, "") || "/";
+          const found = await readSandboxManifest(env, projectDir, context);
+          if (found) {
+            for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
+            const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId, isKumiConfig(toolContext.effectiveCfg));
+            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings }), name: found.manifest.name, permissions: found.manifest.permissions };
+          } else if (params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
+        }
+        emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title, ...(appPreview ? { app: { name: appPreview.name } } : {}) });
+        const out = textResult({
+          preview: true,
+          url,
+          port: params.port,
+          title,
+          ...(appPreview ? { kumiApp: { name: appPreview.name, permissions: appPreview.permissions, note: "预览里的应用以用户身份调用 Kumi（权限与发布后相同）" } } : {}),
+          note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。",
+        });
+        return appPreview ? ({ ...out, details: { appPreview } } as unknown as AgentToolResult<Record<string, never>>) : out;
       },
     };
     tools.push(previewApp);
@@ -2367,12 +2395,7 @@ export async function compileTools(
         const ref = refOf(app.id);
         // Agent 插槽默认绑发布它的 Agent；Kumi 不能当应用的回答者（单一主助手设计 §5.3）：Kumi 发布时只绑模型明确指定的、不是 Kumi 的，
         // 其余留空，授权页提示选择（批 3 S3-3 改为自动生成应用专属 Agent）
-        const kumiPublisher = isKumiConfig(toolContext.effectiveCfg);
-        const bindings = Object.fromEntries(
-          Object.keys(app.data.manifest.agents)
-            .map((slot) => [slot, params.agents?.[slot] ?? (kumiPublisher ? "" : toolContext.agentId)] as const)
-            .filter(([, id]) => !!id && !(kumiPublisher && id === toolContext.agentId)),
-        );
+        const bindings = slotBindings(Object.keys(app.data.manifest.agents), params.agents, toolContext.agentId, isKumiConfig(toolContext.effectiveCfg));
         await autoInstallForCreator(toolContext.ctx, ref, bindings);
         // 应用已经上线、版本已写库：登记失败只记日志，不能把这次发布报成失败（否则 Agent 会重发一版，终审 I5）
         await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id).catch((e) =>

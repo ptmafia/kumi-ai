@@ -1,0 +1,196 @@
+// 发布前的应用预览里调 Kumi（docs/APPS.md「预览里的 SDK」）：与发布后同一套身份与权限。
+//
+// 发布后的应用在 Kumi 页面的 iframe 里，SDK 经 postMessage 交给 Kumi 页面（宿主），宿主以当前登录用户的身份调
+// POST /api/apps/:ref/invoke。预览也走同一条路，只是还没有应用资产与安装记录，所以：
+//   - preview_app 在沙箱里找到项目的 kumi-app.json 时，给这次预览签一个**预览凭据**（handle：发起人、工作空间、会话、
+//     项目目录、插槽绑定；HMAC 签名，不含权限本身），放进工具结果的 details（给 Kumi 页面，不给模型）。
+//   - Kumi 页面打开预览时用 handle 换**预览令牌**（POST /api/apps/preview/grant）：必须是登录用户本人（handle 的发起人）、
+//     同一工作空间、会话仍可编辑；令牌短期有效（默认 15 分钟，宿主过期前自动再换）。
+//   - 宿主把 kumi/invoke 转到 POST /api/apps/preview/invoke { token, capability, args }：令牌与登录态双重核对后，
+//     按项目当前的 kumi-app.json 组出应用与「安装」——授权 = manifest 申请的全部权限（与作者发布后自动安装相同），
+//     插槽 = 与 publish_app 同一规则算出的绑定——再走与发布后同一条能力管线（invokeLoaded）。
+// 预览的应用标识是 preview:<哈希>（工作空间 + 会话 + 项目目录）：应用数据与数据表与已发布的应用分开，只归预览者本人。
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { posix } from "node:path";
+import { BACKGROUND_CONTEXT } from "../agent-types.ts";
+import { derivedKey, fail, ownSession, resources, sha, type Context } from "../../store";
+import { isKumi } from "../kumi.ts";
+import { readSandboxManifest } from "../cloudflare-publish";
+import { openSandboxFor } from "../sandbox";
+import type { AppManifest } from "./manifest";
+import type { AppInstallState, LoadedApp } from "./installs";
+
+export type PreviewRef = `preview:${string}`;
+export const isPreviewRef = (ref: string): ref is PreviewRef => ref.startsWith("preview:");
+
+/** 预览凭据里的内容：发起人、工作空间、会话、项目目录（kumi-app.json 所在）、插槽绑定 */
+type HandleBody = { u: string; w: string; s: string; d: string; b: Record<string, string> };
+type Signed = ({ k: "h" } & HandleBody) | ({ k: "t"; exp: number; j: string } & HandleBody);
+
+const PREFIX = "kpv1";
+const key = () => derivedKey("app-preview");
+const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64url");
+const mac = (body: string) => createHmac("sha256", key()).update(`${PREFIX}.${body}`).digest();
+
+function sign(p: Signed): string {
+  const body = b64(JSON.stringify(p));
+  return `${PREFIX}.${body}.${b64(mac(body))}`;
+}
+
+function verify(s: unknown): Signed | null {
+  if (typeof s !== "string" || s.length > 8000) return null;
+  const [prefix, body, sig] = s.split(".");
+  if (prefix !== PREFIX || !body || !sig) return null;
+  const want = mac(body);
+  const got = Buffer.from(sig, "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  try {
+    return JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Signed;
+  } catch {
+    return null;
+  }
+}
+
+/** 预览令牌的有效期（APP_PREVIEW_TOKEN_TTL_MS，默认 15 分钟，至少 10 秒） */
+export const previewTokenTtlMs = () => Math.max(10_000, Number(process.env.APP_PREVIEW_TOKEN_TTL_MS) || 15 * 60_000);
+
+export const previewRefOf = (workspaceId: string, sessionId: string, dir: string): PreviewRef => `preview:${sha(`${workspaceId}\0${sessionId}\0${dir}`).slice(0, 32)}`;
+
+/** preview_app 用：给这次预览签凭据（只在找到 kumi-app.json 时） */
+export function previewHandle(ctx: Context, o: { sessionId: string; dir: string; bindings: Record<string, string> }): string {
+  return sign({ k: "h", u: ctx.userId, w: ctx.workspaceId, s: o.sessionId, d: o.dir, b: o.bindings });
+}
+
+/** 发起人、工作空间与登录态一致：别的工作空间、别人都不能用 */
+function checkOwner(ctx: Context, p: HandleBody) {
+  if (p.w !== ctx.workspaceId) fail(403, "这个预览不属于当前工作空间");
+  if (p.u !== ctx.userId) fail(403, "这个预览只给发起预览的人用；要看效果请让对方发布应用");
+}
+
+// ---- 项目的 kumi-app.json：从会话沙箱里读，按 (预览, 目录) 缓存几秒（一次界面加载会连发多个调用） ----
+const MANIFEST_CACHE_MS = 5_000;
+const manifests = new Map<string, { at: number; manifest: AppManifest }>();
+export function _resetPreviewCacheForTests() {
+  manifests.clear();
+}
+
+async function readManifest(ctx: Context, p: HandleBody, fresh = false): Promise<AppManifest> {
+  const k = `${p.w}\0${p.s}\0${p.d}`;
+  const hit = manifests.get(k);
+  if (!fresh && hit && Date.now() - hit.at < MANIFEST_CACHE_MS) return hit.manifest;
+  let env;
+  try {
+    env = await openSandboxFor(ctx, p.s);
+  } catch (e) {
+    if ((e as { status?: number }).status === 402) throw e;
+    fail(409, "预览所在的执行环境暂时不可用，请让 Kumi 重新启动预览");
+  }
+  const found = await readSandboxManifest(env!, p.d, BACKGROUND_CONTEXT);
+  // 只认 handle 里记下的那个目录（readSandboxManifest 会往上找两级，换了位置说明项目不是这次预览的）
+  if (!found || posix.normalize(found.dir) !== posix.normalize(p.d)) fail(409, "预览的项目里找不到 kumi-app.json（执行环境可能已被回收），请让 Kumi 重新启动预览");
+  if (manifests.size > 500) manifests.clear();
+  manifests.set(k, { at: Date.now(), manifest: found!.manifest });
+  return found!.manifest;
+}
+
+/** 预览的应用与「安装」：授权 = manifest 申请的全部权限（作者发布后自动安装就是这样）；插槽绑定只留仍存在、不是 Kumi 的 Agent */
+async function previewApp(ctx: Context, p: HandleBody, manifest: AppManifest): Promise<{ app: LoadedApp; install: AppInstallState }> {
+  const ref = previewRefOf(p.w, p.s, p.d);
+  const agents = await resources(ctx, "agent");
+  const usable = new Set(agents.filter((a) => !isKumi(a)).map((a) => a.id));
+  const bindings = Object.fromEntries(Object.entries(p.b).filter(([slot, id]) => manifest.agents[slot] && usable.has(id)));
+  const app: LoadedApp = {
+    ref,
+    source: "preview",
+    name: `${manifest.name}（预览）`,
+    description: manifest.description,
+    manifest,
+    url: "",
+    scriptName: "",
+    version: 0,
+    ownerId: ctx.userId,
+    visibility: "private",
+    available: true,
+  };
+  const install: AppInstallState = {
+    installed: true,
+    pinned: false,
+    position: 0,
+    grantedScopes: [...manifest.permissions],
+    pendingScopes: [],
+    revokedScopes: [],
+    agentBindings: bindings,
+    unboundSlots: Object.keys(manifest.agents).filter((slot) => !bindings[slot]),
+    toolAgents: [],
+    toolsChanged: false,
+  };
+  return { app, install };
+}
+
+export type PreviewGrant = { token: string; expiresAt: number; ref: PreviewRef; name: string; appVersion: 0; scopes: string[] };
+
+/** Kumi 页面打开预览时换令牌：登录用户本人、同一工作空间、会话仍可编辑；每次都重新读 kumi-app.json */
+export async function grantPreview(ctx: Context, handle: unknown): Promise<PreviewGrant> {
+  const p = verify(handle);
+  if (!p || p.k !== "h") fail(400, "预览凭据无效");
+  checkOwner(ctx, p!);
+  await ownSession(ctx, p!.s, "edit");
+  const manifest = await readManifest(ctx, p!, true);
+  const expiresAt = Date.now() + previewTokenTtlMs();
+  const { k: _k, ...body } = p as { k: "h" } & HandleBody;
+  const token = sign({ k: "t", ...body, exp: expiresAt, j: randomBytes(9).toString("base64url") });
+  return { token, expiresAt, ref: previewRefOf(p!.w, p!.s, p!.d), name: manifest.name, appVersion: 0, scopes: [...manifest.permissions] };
+}
+
+/** 能力调用：核对令牌（签名、有效期、本人、工作空间）后给出预览的应用与「安装」 */
+export async function resolvePreview(ctx: Context, token: unknown): Promise<{ app: LoadedApp; install: AppInstallState }> {
+  const p = verify(token);
+  if (!p || p.k !== "t") fail(401, "预览令牌无效", undefined, { code: "preview_token_invalid" });
+  if (p!.k === "t" && p!.exp <= Date.now()) fail(401, "预览令牌已过期", undefined, { code: "preview_token_expired" });
+  checkOwner(ctx, p!);
+  return previewApp(ctx, p!, await readManifest(ctx, p!));
+}
+
+/**
+ * 插槽绑定（预览与发布同一规则）：默认绑发布 / 预览它的 Agent；Kumi 不能当应用的回答者（单一主助手设计 §5.3），
+ * Kumi 发起时只绑模型明确指定的、不是 Kumi 的，其余留空。
+ */
+export function slotBindings(slots: string[], given: Record<string, string> | undefined, agentId: string, kumiPublisher: boolean): Record<string, string> {
+  return Object.fromEntries(
+    slots.map((slot) => [slot, given?.[slot] ?? (kumiPublisher ? "" : agentId)] as const).filter(([, id]) => !!id && !(kumiPublisher && id === agentId)),
+  );
+}
+
+/**
+ * 在端口上监听的进程的工作目录（preview_app 没给 project 时用来找 kumi-app.json）：先用 lsof（本地执行器、装了 lsof 的环境），
+ * 再用 Linux 的 /proc（平台执行环境）。找不到返回 undefined。
+ */
+export async function servedDir(env: import("../sandbox").SandboxEnv, port: number, context: import("../agent-types.ts").ChordContext): Promise<string | undefined> {
+  const { captureExec } = await import("../sandbox-env");
+  const py = [
+    "import os,sys",
+    `port=${port}`,
+    "inodes=set()",
+    "for f in ('/proc/net/tcp','/proc/net/tcp6'):",
+    "    try:",
+    "        for line in open(f).read().splitlines()[1:]:",
+    "            p=line.split()",
+    "            if int(p[1].split(':')[1],16)==port and p[3]=='0A': inodes.add(p[9])",
+    "    except Exception: pass",
+    "for pid in os.listdir('/proc') if inodes else []:",
+    "    if not pid.isdigit(): continue",
+    "    try:",
+    "        for fd in os.listdir('/proc/%s/fd'%pid):",
+    "            l=os.readlink('/proc/%s/fd/%s'%(pid,fd))",
+    "            if l.startswith('socket:[') and l[8:-1] in inodes:",
+    "                print(os.readlink('/proc/%s/cwd'%pid)); sys.exit(0)",
+    "    except Exception: pass",
+  ].join("\n");
+  const cmd =
+    `pid=$(lsof -nP -iTCP:${port} -sTCP:LISTEN -t 2>/dev/null | head -n 1); ` +
+    `if [ -n "$pid" ]; then lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1; else python3 -c '${py.replaceAll("'", `'\\''`)}' 2>/dev/null; fi`;
+  const r = await captureExec(env, cmd, { timeout: 15, maxBytes: 4000, maxLines: 5 }, context);
+  if (!r.ok || r.value.exitCode !== 0) return undefined;
+  const dir = r.value.output.trim().split("\n").pop()?.trim();
+  return dir && dir.startsWith("/") ? dir : undefined;
+}

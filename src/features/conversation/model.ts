@@ -140,10 +140,12 @@ function liveResultText(result: unknown): string | undefined {
   return Array.isArray(content) ? blocksText(content) : JSON.stringify(result);
 }
 
-function parsePreview(resultText: string): { url: string; title: string } | undefined {
+/** details.appPreview.handle：Kumi 应用的预览凭据（server/engine/apps/preview-app.ts），分栏里拿它换令牌、起宿主 */
+function parsePreview(resultText: string, details?: unknown): { url: string; title: string; appHandle?: string } | undefined {
   try {
     const v = JSON.parse(resultText);
-    return v && v.preview === true && typeof v.url === "string" ? { url: v.url, title: String(v.title ?? v.url) } : undefined;
+    const handle = (details as { appPreview?: { handle?: unknown } } | undefined)?.appPreview?.handle;
+    return v && v.preview === true && typeof v.url === "string" ? { url: v.url, title: String(v.title ?? v.url), ...(typeof handle === "string" ? { appHandle: handle } : {}) } : undefined;
   } catch {
     return undefined;
   }
@@ -348,7 +350,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         meta.step.artifactId = a?.id;
         if (a?.version !== undefined) meta.step.artifactVersion = a.version;
       }
-      if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
+      if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText, m.data?.details);
       if (!isError) {
         const refName = referenceStepName(meta.step.toolName, meta.step.args, resultText) ?? ontologyStepName(meta.step.toolName, meta.step.args, resultText, locale());
         if (refName) meta.step.name = refName;

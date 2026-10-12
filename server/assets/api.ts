@@ -13,7 +13,7 @@ import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./
 import { permissionsOf } from "./acl";
 import { LIST_SORTS, type ListSort } from "./query";
 import { listNotifications, markRead, notify, unreadCount } from "./notifications";
-import { createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
+import { assertNotPlatformManaged, createAsset, getAsset, listAssets, pageAssets, patchAsset, purgeAsset, restoreAsset, shareAsset, sharingOf, trashAsset, TRASH_DAYS, type AssetMeta, previewMove } from "./repo";
 
 /** Agent 上不能被删掉的引用列表（子 Agent 不在其中） */
 const BLOCKING_REF_LISTS = ["skillIds", "toolIds", "mcpIds", "integrationIds"] as const;
@@ -433,6 +433,7 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
   // DELETE /assets/:id：可恢复的类型进回收站，?purge=1 或其他类型彻底删除
   if (method === "DELETE") {
     const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
+    assertNotPlatformManaged(ctx, a);
     const purge = url.searchParams.get("purge") === "1" || !TRASHABLE.has(a.kind) || !!a.deletedAt;
     if (!TRASHABLE.has(a.kind)) await assertUnreferenced(ctx, id);
     if (purge) await purgeAsset(ctx, id);

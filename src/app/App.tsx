@@ -7,6 +7,7 @@ import { InvitePage } from "@/features/auth/InvitePage";
 import { emitAppEvent, onAppEvent } from "@/lib/appEvents";
 import { UPDATE_TEXT } from "@/lib/appVersion";
 import { ReauthDialog } from "./ReauthDialog";
+import { UpgradeHost } from "@/features/billing/UpgradeHost";
 import { RouteView } from "./RouteView";
 import { Shell } from "./Shell";
 import { BootScreen, OfflineScreen } from "./StatusScreens";
@@ -78,6 +79,8 @@ function Kumi({ route }: { route: Route }) {
       <Shell data={state.data} route={route} refresh={refresh} onSignedOut={() => void init()}>
         <RouteView route={route} data={state.data} refresh={refresh} />
       </Shell>
+      {/* 计费 402 的统一处理（升级对话框 / 席位确认框 / 已通知所有者），全站只有这一个（计费 B7） */}
+      <UpgradeHost owner={state.data.workspace.role === "owner"} />
       <ReauthDialog
         open={reauth}
         onClose={() => setReauth(false)}

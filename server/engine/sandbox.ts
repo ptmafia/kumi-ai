@@ -18,7 +18,9 @@ import {
 } from "@earendil-works/pi-agent-core";
 import { repo, tx } from "../db/data-source.ts";
 import { SessionSandboxes, Workspaces } from "../db/entities.ts";
-import { decrypt, resource, sha, type Context } from "../store";
+import { ApiError, decrypt, resource, sha, type Context } from "../store";
+import { canStart } from "../billing/credits";
+import { sandboxMeter } from "../billing/sandbox-meter";
 import { skillFile } from "../skills";
 import { SANDBOX_SKILL_HINTS } from "./skills-resources";
 import { openSandboxEnv } from "./sandbox-env";
@@ -91,6 +93,34 @@ export async function sandboxSettingsFor(ctx: Context): Promise<SandboxSettings 
   return parseSandboxSettings(row.settings, decrypt(row.secret) || undefined);
 }
 
+// ---- 平台托管沙箱的计费（计划 B6）：打开前查积分，打开后按醒着的分钟计量（server/billing/sandbox-meter.ts） ----
+
+/** 积分用完时执行类工具返回给模型的话（只拦沙箱，不拦对话；设计 3.4） */
+export const SANDBOX_CREDITS_OUT = "本月积分已用完，执行服务暂停";
+
+/** 平台托管（Cloudflare 桥接 Worker）的沙箱才计费；自带 E2B / 自建执行服务不扣积分 */
+const isPlatformHosted = (s: SandboxSettings): boolean => s.mode === "external" && s.provider === "cloudflare";
+
+/** 打开平台托管沙箱前的积分检查：不允许时抛 402（canStart 的 credits_exhausted / payment_overdue 等） */
+let sandboxGate: (ctx: Context) => Promise<void> = (ctx) => canStart(ctx, { managed: false, sandbox: true });
+/** 测试用：替换积分检查（undefined 复原） */
+export function _setSandboxGateForTests(fn: ((ctx: Context) => Promise<void>) | undefined) {
+  sandboxGate = fn ?? ((ctx) => canStart(ctx, { managed: false, sandbox: true }));
+}
+
+/** 沙箱分钟记在谁名下：运行的沙箱传运行 id 与发起者（记账时才取）；不传时记 ctx.userId */
+export type SandboxMeterMeta = { runId?: string | null; userId?: () => string | undefined };
+
+function meterHosted<E extends object>(ctx: Context, env: E, key: string, meta?: SandboxMeterMeta): E {
+  return sandboxMeter.track(env, {
+    workspaceId: ctx.workspaceId,
+    key,
+    sessionId: key,
+    runId: meta?.runId ?? null,
+    userId: () => meta?.userId?.() || ctx.userId,
+  });
+}
+
 /** 两种实现共用的沙箱句柄形状：ExecutionEnv + 运行结束时的 close()。 */
 export type SandboxEnv = ExecutionEnv & {
   cwd: string;
@@ -154,6 +184,8 @@ function e2bPoolFor(s: { apiKey: string; template: string }): E2bSandboxPool {
  * 没落库的会话沙箱与预览沙箱（无法跨实例重连）照旧 kill。
  */
 export async function closeAllE2bSandboxes(): Promise<void> {
+  // 平台托管沙箱的分钟记到当下（同一会话换到别的实例继续时由那边接着记，按自然分钟去重）
+  await sandboxMeter.closeAll().catch(() => undefined);
   for (const pool of e2bPools.values()) await pool.releaseAll();
   e2bPools.clear();
   for (const pool of previewPools.values()) await pool.closeAll();
@@ -163,6 +195,7 @@ export async function closeAllE2bSandboxes(): Promise<void> {
 /** 删除会话时：kill 它的沙箱（本实例有句柄就直接 kill，否则按落库的 id kill）并删掉记录。失败只记日志。 */
 export async function destroySessionSandbox(ctx: Context, sessionId: string): Promise<void> {
   const key = `${ctx.workspaceId}/${sessionId}`;
+  await sandboxMeter.closeKey(ctx.workspaceId, sessionId).catch(() => undefined);
   try {
     for (const pool of e2bPools.values()) await pool.destroy(key);
     const row = await repo(SessionSandboxes).findOne({ where: { sessionId, workspaceId: ctx.workspaceId } });
@@ -186,7 +219,13 @@ export async function openPreviewSandbox(ctx: Context, key: string): Promise<San
   const s = await sandboxSettingsFor(ctx);
   if (!s) throw Object.assign(new Error("项目预览需要先在「工作空间设置 → 执行服务」里配置 E2B 或 Cloudflare"), { status: 400 });
   // Cloudflare / 自建执行服务：同 key 复用同一个沙箱，空闲回收由执行服务负责
-  if (s.mode === "external") return openSandboxEnv({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${key.replaceAll("/", "-")}` });
+  if (s.mode === "external") {
+    const flat = key.replaceAll("/", "-");
+    if (!isPlatformHosted(s)) return openSandboxEnv({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${flat}` });
+    // 平台托管：积分用完时 402（前端弹升级提示），打开后按分钟计
+    await sandboxGate(ctx);
+    return meterHosted(ctx, await openSandboxEnv({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${flat}` }), flat);
+  }
   const poolKey = `${sha(s.apiKey)}\0${s.template}`;
   let pool = previewPools.get(poolKey);
   if (!pool) {
@@ -205,8 +244,11 @@ function ensureE2bSweeper() {
   e2bSweeper.unref();
 }
 
-/** 按配置打开（或复用）这个会话的沙箱；不同步技能。服务层失败抛出。 */
-export async function openSandboxFor(ctx: Context, sessionId: string, settings?: SandboxSettings, signal?: AbortSignal): Promise<SandboxEnv> {
+/**
+ * 按配置打开（或复用）这个会话的沙箱；不同步技能。服务层失败抛出。
+ * 平台托管：先查积分（不够时抛 402），打开的句柄按分钟计量，meta 决定记在谁名下。
+ */
+export async function openSandboxFor(ctx: Context, sessionId: string, settings?: SandboxSettings, signal?: AbortSignal, meta?: SandboxMeterMeta): Promise<SandboxEnv> {
   const s = settings ?? (await sandboxSettingsFor(ctx));
   if (!s) throw Object.assign(new Error("工作空间没有配置执行服务"), { status: 400 });
   const key = `${ctx.workspaceId}/${sessionId}`;
@@ -214,7 +256,9 @@ export async function openSandboxFor(ctx: Context, sessionId: string, settings?:
     ensureE2bSweeper();
     return e2bPoolFor(s).acquire(key);
   }
-  return openSandboxEnv({ baseUrl: s.url, token: s.token, key, signal });
+  if (!isPlatformHosted(s)) return openSandboxEnv({ baseUrl: s.url, token: s.token, key, signal });
+  await sandboxGate(ctx);
+  return meterHosted(ctx, await openSandboxEnv({ baseUrl: s.url, token: s.token, key, signal }), sessionId, meta);
 }
 
 export type SandboxSetup = { env: SandboxEnv; skills: Skill[]; skillsDir: string };
@@ -228,13 +272,16 @@ export async function prepareSandbox(
   sessionId: string,
   skills: Resource<SkillConfig>[],
   signal?: AbortSignal,
-): Promise<SandboxSetup | { error: string }> {
+  meta?: SandboxMeterMeta,
+): Promise<SandboxSetup | { error: string; creditsOut?: true }> {
   const settings = await sandboxSettingsFor(ctx);
   if (!settings) return { error: "工作空间没有配置执行服务" };
   let env: SandboxEnv;
   try {
-    env = await openSandboxFor(ctx, sessionId, settings, signal);
+    env = await openSandboxFor(ctx, sessionId, settings, signal, meta);
   } catch (e) {
+    // 平台托管沙箱的积分检查没过（402）：只拦沙箱，运行照常进行
+    if (e instanceof ApiError && e.status === 402) return { error: SANDBOX_CREDITS_OUT, creditsOut: true };
     return { error: `${settings.mode === "e2b" ? "E2B 沙箱创建失败" : "执行服务不可达或拒绝打开沙箱"}：${e instanceof Error ? e.message : String(e)}` };
   }
   const ctxChord = BACKGROUND_CONTEXT;
@@ -313,7 +360,7 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
       async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
         // 沙箱在后台打开：第一次用到时等它就绪（含附件同步）
         if (toolContext.sandboxReady) await toolContext.sandboxReady;
-        if (!toolContext.env) return errorResult("沙箱不可用：执行服务没有打开成功，本次运行无法使用 " + t.name + " 工具。");
+        if (!toolContext.env) return errorResult(toolContext.sandboxError ?? "沙箱不可用：执行服务没有打开成功，本次运行无法使用 " + t.name + " 工具。");
         try {
           return await t.execute(toolCallId, params, onUpdate, toolContext, invocation, context);
         } catch (e) {

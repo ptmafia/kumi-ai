@@ -21,11 +21,15 @@
 import { todaySection } from "./language-reminder";
 import { Type } from "typebox";
 import { z } from "zod";
+import { MoreThan } from "typeorm";
 import type { Tool } from "@earendil-works/pi-ai";
 import { repo } from "../db/data-source.ts";
-import { Workspaces } from "../db/entities.ts";
-import { audit, fail, now, resources, resourceSecret, type Context } from "../store";
-import { modelFor, streamFor, streamOptionsFor } from "../runtime";
+import { UsageEvents, Workspaces } from "../db/entities.ts";
+import { requireEntitlement } from "../billing/subscriptions.ts";
+import { audit, fail, id, now, resources, resourceSecret, type Context } from "../store";
+import { modelFor, streamOptionsFor } from "../runtime";
+import { meteredStream } from "../billing/meter.ts";
+import { canStartWithProvider } from "../billing/credits.ts";
 import { safeFetch } from "../network";
 import { workspaceDefaultProvider } from "../default-model";
 import { inc } from "../metrics";
@@ -86,6 +90,15 @@ function take(key: string, max: number, ms: number): boolean {
   return true;
 }
 export const resetDraftLimits = () => windows.clear();
+
+/**
+ * 最近 24 小时的起草次数（计费 B4）：usage_events 里 source = draft 的行。一次起草最多调 3 次模型，同一次起草的行 sourceRef 相同，
+ * 按 sourceRef 去重（没有 sourceRef 的行各算一次）。
+ */
+async function draftsToday(workspaceId: string): Promise<number> {
+  const rows = await repo(UsageEvents).find({ where: { workspaceId, source: "draft", at: MoreThan(Date.now() - 24 * 3600_000) }, select: { id: true, sourceRef: true } });
+  return new Set(rows.map((r) => r.sourceRef || r.id)).size;
+}
 
 // ---- 能力目录
 const KIND_PREFIX: Record<CapabilityKind, string> = { skill: "S", tool: "T", mcp: "M", integration: "I", ontology: "O", agent: "A", builtin: "B" };
@@ -826,11 +839,13 @@ const forcedChoice = (form: ToolChoiceForm) =>
 /** 服务商不接受强制指定工具（部分推理模型、本地兼容服务）的报错 */
 const toolChoiceRefused = (message: string) => /tool_choice|tool choice|toolchoice/i.test(message);
 
-async function callModel(provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal, tool: Tool) {
+/** meterRef：这一次起草的标识（计费 B2 计量的 sourceRef；一次起草最多调 3 次模型，几行同一个 sourceRef） */
+async function callModel(ctx: Context, meterRef: string, provider: Resource, apiKey: string, system: string, user: string, force: boolean, signal: AbortSignal, tool: Tool) {
   const model = modelFor(provider, "", 6000);
   const form = toolChoiceForm(provider, (model as { api?: string }).api);
   const choice = force ? forcedChoice(form) : undefined;
-  const result = await streamFor(provider)(
+  // 计量（计费 B2）：每次起草请求记一行，记在触发的人名下，source = draft
+  const result = await meteredStream(provider, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: "draft", sourceRef: meterRef })(
     model as any,
     { systemPrompt: system, messages: [{ role: "user", content: user, timestamp: now() }], tools: [tool] },
     {
@@ -861,9 +876,13 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   if (!provider) fail(409, "工作空间还没有可用的模型，没法起草。先添加模型，或手动填写", undefined, { code: "no_model" });
   const limits = draftLimits();
   if (!take(`u:${ctx.workspaceId}:${ctx.userId}`, limits.perMinute, 60_000)) fail(429, "起草太频繁，请稍后重试");
+  // 每天次数按套餐（计费 B4）：最近 24 小时的起草用量（usage_events，多实例一致）到了 draftsPerDay → 402；「内部」套餐不按套餐计
+  await requireEntitlement(ctx, "draftsPerDay", () => draftsToday(ctx.workspaceId));
   if (!take(`w:${ctx.workspaceId}`, limits.perDay, 24 * 3600_000)) fail(429, "这个工作空间今天的起草次数已用完，明天再试，或手动填写");
   const apiKey = await resourceSecret({ ...ctx, trusted: true }, provider!.id);
-  if (!apiKey && provider!.data.protocol !== "builtin") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
+  if (!apiKey && provider!.data.protocol !== "builtin" && provider!.data.protocol !== "kumi") fail(400, "默认模型连接没有 API Key，请联系工作空间所有者");
+  // 积分（计费 B3）：Kumi 模型积分用完 → 402 credits_exhausted（起草接口原样返回）
+  await canStartWithProvider(ctx, provider, provider!.data.model);
 
   const lang = draftLanguage(req.description, uiLocale, req.refine);
   // 能做应用要工作空间配好执行环境并开通应用发布：没准备好时起草不推荐（摘要卡上的开关也是灰的）
@@ -877,6 +896,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
   const tool = draftToolFor(supportsReasoning);
 
   const usage: Usage = { input: 0, output: 0, cost: 0 };
+  const meterRef = id("draft");
   const startedAt = Date.now();
   /** 每次被拒的原因类别（审计里量重试是被哪条规则触发的） */
   const rejections: string[] = [];
@@ -893,7 +913,7 @@ export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale:
     attempts++;
     let r;
     try {
-      r = await callModel(provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
+      r = await callModel(ctx, meterRef, provider!, apiKey, system, userPrompt(req, reason), force, signal, tool);
     } catch (e) {
       lastError = (e as Error)?.message ?? String(e);
       break;

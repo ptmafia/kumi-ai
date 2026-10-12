@@ -74,12 +74,15 @@ export function SelectContent({
 export function SelectLabel({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Label>) {
   return <SelectPrimitive.Label data-slot="select-label" className={cn("px-2 py-1.5 text-caption text-ink-3", className)} {...props} />;
 }
-export function SelectItem({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+/** hint：右侧的补充说明（只在下拉列表里显示，不进触发器里的选中值） */
+export function SelectItem({ className, children, hint, ...props }: React.ComponentProps<typeof SelectPrimitive.Item> & { hint?: React.ReactNode }) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
         "relative flex w-full cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-ui outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover",
+        // 有右侧补充时窄屏放不下就折到下一行（不把下拉撑出窗口）
+        hint != null && "flex-wrap gap-y-0",
         className,
       )}
       {...props}
@@ -90,6 +93,7 @@ export function SelectItem({ className, children, ...props }: React.ComponentPro
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {hint != null && <span className="ml-auto shrink-0 pl-3 text-caption text-ink-3">{hint}</span>}
     </SelectPrimitive.Item>
   );
 }

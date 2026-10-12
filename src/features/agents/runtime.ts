@@ -3,6 +3,8 @@ import type { AgentConfig, Resource } from "../../../shared/types";
 import { t } from "@/lib/i18n";
 import { NUMBER_FIELDS, type NumberField } from "./model";
 import { pickDefaultProvider } from "../../../shared/default-model.ts";
+import { TIER_LABEL, type KumiModelOption } from "../../../shared/billing/models.ts";
+import { PLAN_LABEL } from "../../../shared/billing/plans.ts";
 
 /** 协议显示名，与设置页一致（基线 §6） */
 export const PROTOCOL_LABEL: Record<string, string> = { openai: t("OpenAI 兼容"), anthropic: "Anthropic", openrouter: "OpenRouter" };
@@ -17,12 +19,58 @@ export function providerLabel(p: Resource): string {
   return [p.name, d.model, protocol, d.supportsReasoning ? t("推理模型") : null].filter(Boolean).join(" · ");
 }
 
-/** 演示模型排第一；所选连接已被删除时留一个占位选项，否则下拉框显示成空白（校验会提示重新选择）。 */
-export function providerOptions(resources: Resource[], currentId: string, defaultId?: string | null): { value: string; label: string }[] {
+/** 「Kumi 模型」连接（平台托管，计费 B1）：一条连接里有好几个模型，模型选择框里每个模型一项 */
+export const isKumiProvider = (p: Resource | undefined | null): boolean => (p?.data as ProviderData | undefined)?.protocol === "kumi";
+const KUMI_SEP = "::";
+const kumiModels = (p: Resource): KumiModelOption[] => ((p.data as { models?: KumiModelOption[] })?.models ?? []);
+
+/** 模型选择框的值：Kumi 模型是「连接 id::模型 id」（模型留空 = 连接的默认模型），其他连接就是连接 id */
+export function modelChoiceValue(resources: Resource[], providerId: string, model: string): string {
+  const p = resources.find((r) => r.kind === "provider" && r.id === providerId);
+  return isKumiProvider(p) ? `${providerId}${KUMI_SEP}${model || String((p!.data as ProviderData).model ?? "")}` : providerId;
+}
+/** 选了一项 → providerId 与 model。换到别的自带 Key 连接时 model 清空（用连接里设好的模型），同一条连接保留原来的 */
+export function applyModelChoice(value: string, current: { providerId: string; model: string }): { providerId: string; model: string } {
+  const i = value.indexOf(KUMI_SEP);
+  if (i > 0) return { providerId: value.slice(0, i), model: value.slice(i + KUMI_SEP.length) };
+  return { providerId: value, model: value === current.providerId ? current.model : "" };
+}
+
+/** Kumi 模型选项右侧的补充：档位 +「一次分析约 X 积分」；套餐不含这一档时写升级到哪个套餐能用（「入门版可用」；评判模型的选择框共用） */
+export const kumiModelHint = (m: KumiModelOption): string =>
+  m.allowed
+    ? t("{tier} · 一次分析约 {n} 积分", { tier: t(TIER_LABEL[m.tier]), n: m.estimate })
+    : m.requires
+      ? t("{plan}可用", { plan: t(PLAN_LABEL[m.requires]) })
+      : t("当前套餐不可用");
+
+export type ModelOption = { value: string; label: string; hint?: string; disabled?: boolean };
+
+/**
+ * 演示模型排第一；Kumi 模型每个模型一项（右侧标档位与「一次分析约 X 积分」，套餐不含的档位置灰、写升级到哪个套餐可用），
+ * 然后是自带 Key 的连接。所选连接已被删除时留一个占位选项，否则下拉框显示成空白（校验会提示重新选择）。
+ */
+export function providerOptions(resources: Resource[], currentId: string, defaultId?: string | null, currentModel = ""): ModelOption[] {
   const providers = resources.filter((r) => r.kind === "provider");
-  const def = pickDefaultProvider(providers, defaultId)?.id;
-  const opts = [DEMO_OPTION, ...providers.map((p) => ({ value: p.id, label: p.id === def ? t("{label} · 工作空间默认", { label: providerLabel(p) }) : providerLabel(p) }))];
-  if (currentId !== "demo" && !opts.some((o) => o.value === currentId)) opts.push({ value: currentId, label: t("已删除的模型连接") });
+  const def = pickDefaultProvider(providers, defaultId);
+  const kumi = providers.filter(isKumiProvider);
+  const own = providers.filter((p) => !isKumiProvider(p));
+  const kumiOpts = kumi.flatMap((p) =>
+    kumiModels(p).map((m) => {
+      const label = t("Kumi 模型 · {model}", { model: m.label });
+      const isDefault = p.id === def?.id && m.id === (p.data as ProviderData).model;
+      return {
+        value: `${p.id}${KUMI_SEP}${m.id}`,
+        label: isDefault ? t("{label} · 工作空间默认", { label }) : label,
+        hint: kumiModelHint(m),
+        disabled: !m.allowed,
+      };
+    }),
+  );
+  const opts: ModelOption[] = [DEMO_OPTION, ...kumiOpts, ...own.map((p) => ({ value: p.id, label: p.id === def?.id ? t("{label} · 工作空间默认", { label: providerLabel(p) }) : providerLabel(p) }))];
+  const current = modelChoiceValue(resources, currentId, currentModel);
+  if (currentId !== "demo" && !opts.some((o) => o.value === current))
+    opts.push(current.includes(KUMI_SEP) ? { value: current, label: t("Kumi 模型 · {model}（暂时不可用）", { model: current.split(KUMI_SEP)[1] }) } : { value: currentId, label: t("已删除的模型连接") });
   return opts;
 }
 

@@ -8,6 +8,7 @@
 // 值的来源：params 里与类型属性同名的键 + effects.set（值是 {{params.x}} / {{object.x}} 模板，或表达式，解析不了按文字）。
 import { In, IsNull } from "typeorm";
 import { ApiError, audit, type Context } from "../store";
+import { requireEntitlement } from "../billing/subscriptions.ts";
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { parseExpr, evalBool, evalExpr, ExprError, type ExprRecord } from "../../shared/ontology/expr.ts";
 import { renderString } from "../../shared/ontology/template.ts";
@@ -548,6 +549,8 @@ const auditParams = (args: ActionArgs) => Object.fromEntries(Object.entries(isOb
 async function executeIntegration(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
   const ref = plan.integrationRef;
   if (!ref) throw new ApiError(400, msg("这次没有执行：没有可调用的集成写动作"), { code: "action_check" });
+  // 套餐（计费 B12）：不含写回平台 → 402 plan_required（确认卡点「允许执行」时已在 approval.ts 先拦一次，这里兜底自动执行与评审通过后的执行）
+  await requireEntitlement(ctx, "writeActions");
   const r = await callOnce(ctx, ref, { signal: o.signal, action: a.name, via: o.via ?? "agent" });
   const unknown = !r.ok && r.unknown;
   const integration = { id: ref.integrationId, name: ref.integrationName, platform: ref.platform, action: ref.action, status: r.status };

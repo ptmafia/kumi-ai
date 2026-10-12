@@ -1,5 +1,5 @@
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
-import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs } from "./store";
+import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
@@ -119,6 +119,9 @@ import { assertUnreferenced, handleAssetsApi } from "./assets/api";
 import { parseCredentialEnvelope } from "./integrations/schema";
 import { handleEvalsApi } from "./evals/routes";
 import { handleOntologyApi } from "./ontology/routes";
+import { handleBillingApi, isBillingPath } from "./billing/routes";
+import { noteBillingDenied, rememberRequestContext } from "./billing/upgrade-requests";
+import { handleStripeWebhookRequest } from "./billing/payment-routes";
 import { registerGauge } from "./metrics";
 import { changeMemberRole, transferOwnership } from "./members";
 import { sendInviteMail } from "./mail";
@@ -341,7 +344,7 @@ async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
   const { summarizeResource } = await import("./resource-summary");
-  return (await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource))).map(summarizeResource);
+  return (await withKumiAccess(ctx, await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource)))).map(summarizeResource);
 }
 
 /** bootstrap 的 settings（导出给测试：前端的内置技能条件按它算，tests/engine-app-creator.test.ts 校验与服务端一致） */
@@ -440,6 +443,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes, readOnly: t!.readOnly });
       return;
     }
+    // Stripe webhook（计费 B5）：不登录、读原始请求体验签，必须在鉴权与 CSRF 检查之前（server/billing/payment-routes.ts）
+    if (parts[0] === "billing" && parts[1] === "stripe" && (await handleStripeWebhookRequest(req, res, parts, method, send))) return;
     const viaApiKey = !!bearerToken(req);
     // CSRF only applies to ambient cookie auth; a bearer token is never sent automatically.
     if (!viaApiKey && !["GET", "HEAD"].includes(method)) ensureOrigin(req);
@@ -614,12 +619,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // API Key 不能建工作空间（先校验 Key：无效的回 401，有效的回 403）
       if (viaApiKey) requireInteractive(await requestContext(req));
       const body = parse(
-        z.object({ name: z.string().trim().min(1).max(60) }),
+        // plan: "internal"（计费 B4）：平台管理员建的工作空间直接进「内部」套餐；不是平台管理员时忽略
+        z.object({ name: z.string().trim().min(1).max(60), plan: z.literal("internal").optional() }),
         await json(req, 5000),
       );
-      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req))), 201);
+      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, body.plan ? { plan: body.plan } : {})), 201);
     }
     const ctx = await requestContext(req);
+    // 计费 402 时通知所有者要知道是谁发的请求（计费 B7，server/billing/upgrade-requests.ts）
+    rememberRequestContext(req, ctx);
     if (parts[0] === "apps" || parts[0] === "store") {
       // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批
       if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
@@ -660,6 +668,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 本体：定义（草稿 / 发布 / 回滚 / 版本）、场景（server/ontology/routes.ts）
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
+    if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
@@ -938,6 +948,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const old =
           method === "PUT" ? (await resource(ctx, parts[1], b.kind as Kind)) : null;
         if (old) requireAppAuthor(ctx, old);
+        // 「Kumi 模型」连接由平台维护（计费 B1）：在地址检查等之前拒绝，不把租户给的地址拿去解析
+        if (old?.kind === "provider" && old.data?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能新建或修改");
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
@@ -1003,6 +1015,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const r = await resource(ctx, parts[1]);
         // 本体删除进回收站、要先删场景（server/ontology/defs.ts）：走 DELETE /api/ontology/:id
         if (r.kind === "ontology") useOntologyApi();
+        if (r.kind === "provider" && r.data?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能修改或删除");
         await getAsset(ctx, r.id, { need: "manage", withData: false });
         await assertUnreferenced(ctx, r.id);
         // 彻底删除：各类型的清理（会话、记忆、技能文件、应用下线……）在 server/assets/hooks.ts
@@ -1246,6 +1259,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);
+      // Kumi 模型由平台维护与监控，没有「测试」（界面上也不给这个按钮）
+      if ((await resource(ctx, parts[1], "provider")).data?.protocol === "kumi") fail(400, "Kumi 模型由平台提供，不需要测试");
       return send(res, await testProvider(ctx, parts[1]));
     }
     // 新建 Agent 的起草（spec 2026-10-09-agent-create §3）：工作空间默认模型一次结构化输出；要能编辑、要登录（API Key 不能起草）
@@ -1982,6 +1997,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     }
     fail(404, "接口不存在");
   } catch (e) {
+    // 非所有者被计费 402 拦下：通知所有者（同一原因 24 小时一次；失败只记日志）
+    await noteBillingDenied(req, e);
     if (!res.headersSent) {
       if (e instanceof ApiError && e.retryAfter) res.setHeader("Retry-After", String(e.retryAfter));
       const lang = requestLocale(req);

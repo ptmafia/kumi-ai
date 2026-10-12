@@ -1,5 +1,7 @@
 // Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md）：评估任务、队列运行器、自动评估、质量统计、评估集与闭环。
 // 队列就是 eval_results：pending 的行由运行器认领（条件更新 + 心跳），心跳过期的重新认领——多实例安全、重启续跑。
+import type { KumiModelOption } from "../../shared/billing/models.ts";
+import type { UsageSource } from "../../shared/billing/types.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, Not } from "typeorm";
 import { z } from "zod";
@@ -14,7 +16,7 @@ import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
 import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
-import { TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
+import { CREDITS_STOP_REASON, TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
 import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../engine/run-hooks";
 import { makeJudge, providerCompleter, type Completer } from "./deepeval";
@@ -26,6 +28,8 @@ import { BENCHMARK_ORIGINS } from "../../shared/ontology/answerability.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
 import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
+import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
+import { isCreditsExhausted } from "../billing/credits.ts";
 
 /** 用例的 Agent 运行超过每条用例时限：这一条记为出错（不进通过率），汇总里单独算「超时」，不让整个任务失败（shared/eval-ui.ts） */
 export { CASE_TIMEOUT_ERROR };
@@ -35,7 +39,8 @@ export { CASE_TIMEOUT_ERROR };
 export type JudgeConfig = { providerId: string; model: string };
 /** caseTimeoutMinutes：评估集任务里每条用例的时限（分钟，只算 Agent 干活的时间；server/evals/case-limit.ts） */
 /** judge.auto：所有者没选过评判模型（或选的连接已删除），用的是第一个模型连接——界面要写出来（设置清晰度走查 E-06） */
-export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto: boolean }) | null; providers: { id: string; name: string; model: string }[]; isOwner: boolean; caseTimeoutMinutes: number };
+/** providers[].models：「Kumi 模型」连接（计费 B1）可选的托管模型，评判模型在这几个里选，不用手填模型名 */
+export type EvalStatus = { available: boolean; judge: (JudgeConfig & { name: string; auto: boolean }) | null; providers: { id: string; name: string; model: string; models?: KumiModelOption[] }[]; isOwner: boolean; caseTimeoutMinutes: number };
 
 async function workspaceEvalSettings(workspaceId: string): Promise<Partial<JudgeConfig> & { caseTimeoutMinutes?: number }> {
   return (await workspaceEvalSection(workspaceId)) as Partial<JudgeConfig> & { caseTimeoutMinutes?: number };
@@ -43,7 +48,12 @@ async function workspaceEvalSettings(workspaceId: string): Promise<Partial<Judge
 
 /** 评估能不能用：要有模型连接（评判模型）；没有时界面说明不可用并引导去添加模型 */
 export async function evalStatus(ctx: Context): Promise<EvalStatus> {
-  const providers = (await resources({ ...ctx, trusted: true }, "provider")).map((p) => ({ id: p.id, name: p.name, model: String((p.data as { model?: string }).model ?? "") }));
+  const providers = (await resources({ ...ctx, trusted: true }, "provider")).map((p) => ({
+    id: p.id,
+    name: p.name,
+    model: String((p.data as { model?: string }).model ?? ""),
+    ...(p.data?.protocol === "kumi" ? { models: (p.data as { models: KumiModelOption[] }).models } : {}),
+  }));
   const saved = await workspaceEvalSettings(ctx.workspaceId);
   const chosen = providers.find((p) => p.id === saved.providerId) ?? providers[0];
   return {
@@ -91,16 +101,23 @@ let completerOverride: ((ctx: Context, j: JudgeConfig) => Promise<Completer>) | 
 export function _setCompleterForTests(f: typeof completerOverride): void {
   completerOverride = f;
 }
-const completerFor = (ctx: Context, j: JudgeConfig) => (completerOverride ? completerOverride(ctx, j) : providerCompleter(ctx, j.providerId, j.model));
+/**
+ * ref：评判记在哪个评估任务、哪个 Agent 上（计费 B2 计量：source = eval，sourceRef = 评估任务 id，记在发起人名下）。
+ * source：本体的变更前后对比（compare）与整理没对上的叫法（gap）共用评判模型，用量分开记（计费 B12）
+ */
+const completerFor = (ctx: Context, j: JudgeConfig, ref?: { evalRunId?: string; agentId?: string | null; source?: UsageSource }) =>
+  completerOverride
+    ? completerOverride(ctx, j)
+    : providerCompleter(ctx, j.providerId, j.model, { workspaceId: ctx.workspaceId, userId: ctx.userId, source: ref?.source ?? "eval", sourceRef: ref?.evalRunId ?? null, agentId: ref?.agentId ?? null });
 
 /**
  * 评估设置里的评判模型的补全（本体 P1 计划 §0.2 第 6 条：改进建议的提议、变更前后的 A/B 裁判共用）。
  * 工作空间没有可用的模型连接、或取补全失败时返回 null（调用方降级）。
  */
-export async function judgeCompleter(ctx: Context): Promise<Completer | null> {
+export async function judgeCompleter(ctx: Context, o: { source?: "compare" | "gap" } = {}): Promise<Completer | null> {
   try {
     const j = await resolveJudge({ ...ctx, trusted: true });
-    return await completerFor(ctx, j);
+    return await completerFor(ctx, j, o.source ? { source: o.source } : undefined);
   } catch {
     return null;
   }
@@ -286,7 +303,8 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
  * ontology：本体的基准问题评估（计划 M2-6）——这次评估的每条用例只用这个本体回答（draft = 用草稿），不用 Agent 自己绑定的本体、技能和工具
  * （server/engine/wiring.ts 按评估会话找到这份配置）。
  */
-export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number }; ontology?: { id: string; draft: boolean } };
+/** meterSource：用量记成哪个来源（不写 = eval；本体变更前后对比发起的 = compare，计费 B12） */
+export type RunConfig = { metrics: MetricSpec[]; judge: JudgeConfig; setName?: string; filter?: { since?: number; until?: number; limit?: number }; ontology?: { id: string; draft: boolean }; meterSource?: "compare" };
 /** errors：出错的条数（含超时）；timeouts：其中超过每条用例时限的条数 */
 export type EvalRunSummary = { passRate: number | null; metrics: Record<string, { name: string; key: string; avg: number | null; passRate: number | null; n: number }>; errors?: number; timeouts?: number };
 
@@ -380,9 +398,11 @@ const blankResult = (o: Partial<EvalResultRow> & Pick<EvalResultRow, "evalRunId"
 
 export async function createEvalRun(
   ctx: Context,
-  b: { kind: "records" | "dataset"; agentId: string; setId?: string; caseIds?: string[]; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean } },
+  b: { kind: "records" | "dataset"; agentId: string; setId?: string; caseIds?: string[]; runIds?: string[]; since?: number; until?: number; limit?: number; metrics?: unknown; judge?: Partial<JudgeConfig>; ontology?: { id: string; draft: boolean }; meterSource?: "compare" },
 ): Promise<EvalRunRow> {
   requireEdit(ctx);
+  // 套餐不含评估（免费版）→ 402 plan_required（计费 B4）
+  await requireEntitlement(ctx, "evals");
   const agent = await resource(ctx, b.agentId, "agent");
   const judge = await resolveJudge(ctx, b.judge);
   const run: EvalRunRow = {
@@ -406,7 +426,7 @@ export async function createEvalRun(
   };
   let rows: EvalResultRow[];
   let metrics: MetricSpec[];
-  const config: RunConfig = { metrics: [], judge };
+  const config: RunConfig = { metrics: [], judge, ...(b.meterSource ? { meterSource: b.meterSource } : {}) };
   if (b.ontology) {
     if (b.kind !== "dataset") fail(400, "本体的基准问题只能按评估集跑");
     // 运行者要看得到这个本体（之后评估运行按发起人的身份装它）
@@ -826,6 +846,8 @@ export async function getPolicy(ctx: Context, agentId: string): Promise<EvalPoli
 
 export async function savePolicy(ctx: Context, agentId: string, b: { enabled: boolean; samplePercent: number; metrics?: unknown; judge?: Partial<JudgeConfig> }): Promise<EvalPolicy> {
   requireEdit(ctx);
+  // 打开自动评估要套餐含评估（计费 B4）；关掉不拦
+  if (b.enabled) await requireEntitlement(ctx, "evals");
   // 改自动评估策略要能编辑这个 Agent
   const a = await resource(ctx, agentId, "agent");
   if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个 Agent 只有查看权限");
@@ -889,6 +911,8 @@ export async function maybeAutoEval(e: { workspaceId: string; userId: string; ru
   if (e.status !== "completed" || e.demo) return false;
   const policy = await repo(EvalPolicies).findOne({ where: { agentId: e.agentId, workspaceId: e.workspaceId } });
   if (!policy?.enabled || random() * 100 >= policy.samplePercent) return false;
+  // 降级到不含评估的套餐后，已开的自动评估不再发起新的评估（只拦新建，已有结果照常看）
+  if (!(await entitlements(e.workspaceId)).evals) return false;
   if ((await evalSessionIds(e.workspaceId, [e.sessionId])).size) return false;
   // 运行的用户不是成员（应用、公开链接发起的运行等）：取不到它的记录权限，不评
   if (!(await authorize(e.userId, e.workspaceId).catch(() => null))) return false;
@@ -1191,6 +1215,10 @@ async function heartbeat(id: string): Promise<void> {
 
 /** 运行限流 / 排空：放回队列，延后一段时间再认领，不算一次尝试 */
 class RetryLater extends Error {}
+/** 积分用完（计费 B3）：Agent 运行在透支用光时被停下（评估运行不进收尾轮） */
+class CreditsOut extends Error {}
+const CREDITS_OUT_ERROR = msg("积分已用完");
+const CREDITS_SKIPPED_ERROR = msg("积分已用完，剩下的用例没有评估");
 
 async function processRow(id: string): Promise<void> {
   const row = await repo(EvalResults).findOne({ where: { id } });
@@ -1226,7 +1254,7 @@ async function processRow(id: string): Promise<void> {
       ...(d.expectedAction ? { expectedAction: d.expectedAction } : {}),
       ...(rec.ui ? { ui: rec.ui } : {}),
     };
-    const judge = await makeJudge(await completerFor(ctx, judgeCfg), judgeCfg.model || judgeCfg.providerId);
+    const judge = await makeJudge(await completerFor(ctx, judgeCfg, { evalRunId: run.id, agentId: run.agentId, ...(config.meterSource ? { source: config.meterSource } : {}) }), judgeCfg.model || judgeCfg.providerId);
     const scores = await scoreCase(c, metrics, judge);
     // 评判出错（模型不可用、回复不合格式）不是 Agent 的质量问题：这一行记为出错，不进通过率
     const judgeError = scores.find((m) => m.error)?.error;
@@ -1259,6 +1287,10 @@ async function processRow(id: string): Promise<void> {
           .where("id = :id AND status = :st", { id, st: "running" })
           .execute(),
       ).catch(() => undefined);
+    } else if (e instanceof CreditsOut || isCreditsExhausted(e)) {
+      // 积分用完（Agent 运行开始前 / 运行中透支用光 / 评判前）：这一条记「积分已用完」，这次评估任务剩下的用例跳过（设计 3.4）
+      await retryConflict(() => repo(EvalResults).update({ id, status: "running" }, { status: "error", passed: null, error: CREDITS_OUT_ERROR, finishedAt: now() })).catch(() => undefined);
+      await retryConflict(() => repo(EvalResults).update({ evalRunId: row.evalRunId, status: "pending" }, { status: "error", passed: null, error: CREDITS_SKIPPED_ERROR, finishedAt: now() })).catch(() => undefined);
     } else if (e instanceof RetryLater) {
       await repo(EvalResults)
         .createQueryBuilder()
@@ -1349,6 +1381,7 @@ async function waitCaseRun(ctx: Context, run: EvalRunRow, sessionId: string, run
       const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, status: true, error: true } });
       if (r && !RUNNING_STATUSES.includes(r.status)) {
         if (r.status === "cancelled" && r.error === TIME_LIMIT_REASON) throw new Error(CASE_TIMEOUT_ERROR);
+        if (r.status === "cancelled" && r.error === CREDITS_STOP_REASON) throw new CreditsOut(CREDITS_OUT_ERROR);
         if (r.status !== "completed") throw new Error(msg("Agent 运行没有完成"));
         return runId;
       }

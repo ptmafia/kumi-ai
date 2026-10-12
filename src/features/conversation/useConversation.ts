@@ -212,6 +212,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     else return;
     setResponderId(null);
   }, []);
+  /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
+  const [creditsRejected, setCreditsRejected] = useState(false);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
   const doSend = useCallback(
     (input: string, sent?: ComposerAttachment[], sentRefs?: ReferenceRef[], opts: OutboxExtras = {}) =>
@@ -224,6 +226,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
             const r = opts.command
               ? await sendCommand(opts.command, text, { attachments: refs, references: sentRefs, reasoningLevel: opts.reasoningLevel, mention: opts.mention })
               : await send(text, refs, sentRefs, opts.reasoningLevel, opts.mention);
+            // 积分用完（计费 B3）：输入框上方显示提示条；发出去了就收起
+            setCreditsRejected(!r.ok && r.code === "credits_exhausted");
             if (r.ok && opts.reasoningLevel !== undefined) setReasoning(null);
             if (r.ok && opts.mention) {
               rememberMention(workspaceId, opts.mention.id, { read: readStorage, write: writeStorage });
@@ -575,7 +579,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
     if (!r) return undefined;
     // 用时不算等你确认 / 回答的时间（runs.waitedMs，server/engine/human-wait.ts）
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}) };
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;
@@ -857,6 +861,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     composer,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
+    /** 刚才的发送因积分用完被拒绝（计费 B3：输入框上方的提示条） */
+    creditsRejected,
     /** 应用工具界面发来的消息（kumi.sendMessage，交互卡片 §5.6）；没有编辑权限或已归档时没有 */
     sendAppMessage:
       canEdit && !session?.archived

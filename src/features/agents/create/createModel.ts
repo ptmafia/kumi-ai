@@ -48,6 +48,8 @@ export type CardState = {
   reasons: Record<string, string>;
   suggestions: DraftSuggestion[];
   providerId: string;
+  /** 模型（Kumi 模型连接里选的那一个；空 = 连接的默认模型） */
+  model?: string;
   /** 按意图初始化（2026-10-10）：提示词模板（0–2 个，可改可删） */
   templates: DraftTemplate[];
   /** 推理深度：null = 不设（模型不支持推理，或手动填写）；level 与起草理由 */
@@ -134,6 +136,7 @@ export function cardToPayload(c: CardState, resources: Resource[]): { name: stri
     ...(c.avatar ? { avatar: c.avatar } : {}),
     starters: c.starters.map((s) => s.trim()).filter(Boolean),
     providerId: c.providerId,
+    model: c.model ?? "",
     skillIds: ids("skill"),
     toolIds: ids("tool"),
     mcpIds: ids("mcp"),

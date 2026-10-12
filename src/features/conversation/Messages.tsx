@@ -13,6 +13,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { CopyButton } from "@/components/CopyButton";
 import { formatDuration, formatFullTime, formatTime, formatTokens } from "@/lib/format";
 import { waitedText } from "./runActivity";
+import { runCreditsText } from "./stats";
 import { commitChunk, newChunkState, rehypeChunks } from "./chunkFade";
 import { cn } from "@/lib/utils";
 import { currentHash, inAppCodeHref, withBack } from "./inAppLink";
@@ -363,6 +364,7 @@ export const AssistantText = memo(function AssistantText({
   showTokens,
   durationMs,
   waitedMs = 0,
+  credits,
   onSave,
   saved = false,
   onRegenerate,
@@ -378,6 +380,8 @@ export const AssistantText = memo(function AssistantText({
   durationMs?: number;
   /** 这一轮里等你确认 / 回答的时间：悬停「用时」看到「另等你 N」 */
   waitedMs?: number;
+  /** 这一轮用 Kumi 模型扣的毫积分（每轮最后一段回复、运行结束后才有）：「约 X 积分」（计费 B8） */
+  credits?: number;
   /** 把这条回复存到资产库（查看者、调试窄栏不给） */
   onSave?: () => void;
   /** 这条回复已经存进资产库：按钮变「已保存」，点了打开那份资产（onSave 负责） */
@@ -434,7 +438,15 @@ export const AssistantText = memo(function AssistantText({
                 · {t("用时 {time}", { time: formatDuration(durationMs) })}
               </span>
             )}
-            {showTokens && tokens ? <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span> : null}
+            {/* 用 Kumi 模型的回答写「约 X 积分」代替 tokens 数（tokens 仍在时间的悬停提示里）：两样都放时英文、日文界面在 1280 宽也把
+                「重新生成」「评估…」挤到淡出的边缘（计费走查 B11） */}
+            {showTokens && runCreditsText(credits) ? (
+              <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden" data-run-credits>
+                · {runCreditsText(credits)}
+              </span>
+            ) : showTokens && tokens && durationMs !== undefined ? (
+              <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span>
+            ) : null}
             <CopyButton text={markdown} labelClassName={narrowLabel} />
             {onSave &&
               (saved ? (

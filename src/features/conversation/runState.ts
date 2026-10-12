@@ -93,6 +93,8 @@ export type LiveAction =
   | { type: "sending"; input: string; attachments?: AttachmentRef[]; references?: ReferenceRef[]; mention?: MentionRef | null }
   | { type: "sent"; runId: string; input: string }
   | { type: "sendFailed"; input: string; message: string }
+  /** 发送被积分拦下（402 credits_exhausted，计费 B11）：这条没发出去——撤掉乐观显示的提问，不出错误卡片；原因由输入框上方的提示条说，文字留在输入框 */
+  | { type: "sendBlocked" }
   | { type: "streamLost"; message: string }
   | { type: "streamStatus"; reconnecting: boolean }
   | { type: "dismissApproval"; actionId: string }
@@ -164,6 +166,8 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
+    case "sendBlocked":
+      return { ...s, running: false, pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, runStartedAt: null, error: null, errorKind: null };
     case "streamLost":
       return { ...s, error: a.message, errorKind: "stream", reconnecting: false };
     case "streamStatus":

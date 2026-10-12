@@ -17,7 +17,7 @@ import { LessThan } from "typeorm";
 import { repo, isUniqueViolation } from "../db/data-source.ts";
 import { PublishLocks, Users, Workspaces } from "../db/entities.ts";
 import { INSTANCE_ID } from "./instance";
-import { addResource, audit, fail, resource, resources, sha, toResource, updateResource, type Context } from "../store";
+import { addResource, audit, fail, requireAppSlot, resource, resources, sha, toResource, updateResource, type Context } from "../store";
 import { updateAsset } from "../assets/repo";
 import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS, readStoredBytes, storeAssetBytes } from "./assets";
 import { withoutSecrets } from "./apps/project";
@@ -546,6 +546,8 @@ export async function planAppPublish(ctx: Context, name: string, o: { appId?: st
       fail(409, "地址标识「{address}」已经被{owner}的应用「{app}」用了，你不能编辑那个应用：这次不会发布。新应用请换一个地址标识（name）", params);
     }
   }
+  // 新应用：先按套餐查应用数（计费 B4），到了上限在上传之前就 402，确认卡预览也会提前看到
+  if (!existing) await requireAppSlot(ctx);
   const scriptName = existing?.data.scriptName ?? fresh;
   // 显示名与地址标识分开（K-14）：给了 title 用 title；没给时已有应用保留原显示名（用户可能改过），新应用用 manifest 里的名字，再没有用标识
   const title = (o.title?.trim() || (existing ? existing.name : o.manifestName?.trim() || name.trim())).slice(0, 120) || scriptName;

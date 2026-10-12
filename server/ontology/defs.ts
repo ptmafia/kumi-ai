@@ -23,6 +23,7 @@ import { validTimezone } from "../../shared/ontology/validate.ts";
 import { definitionHash } from "../../shared/ontology/version.ts";
 import { parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
+import { requireEntitlement } from "../billing/subscriptions.ts";
 import { coreMetricsInScope } from "../../shared/ontology/scope.ts";
 
 export const CORE_REF = "core";
@@ -502,6 +503,8 @@ export type ScenarioInput = { name: string; slug: string; description?: string; 
 export async function checkScenarioInput(ctx: Context, input: ScenarioInput): Promise<void> {
   if (!input.name?.trim()) fail(400, "名称不能为空");
   if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
+  // 场景数按套餐（计费 B4）：到了上限 402 plan_required；回收站里的不算，已有的照常使用。出确认卡之前也检查
+  await requireEntitlement(ctx, "ontologyScenarios", () => liveScenarios(ctx.workspaceId));
   if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
   const row = await coreRow(ctx);
   const coreDraft = row?.locatorId && !row.deletedAt ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, draft: true, settings: true } }) : null;

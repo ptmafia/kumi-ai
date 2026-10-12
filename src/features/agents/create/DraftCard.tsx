@@ -20,7 +20,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AvatarPicker } from "../avatar/AvatarPicker";
 import { LIMITS } from "../model";
-import { providerOptions } from "../runtime";
+import { applyModelChoice, modelChoiceValue, providerOptions } from "../runtime";
 import { StarterChips } from "../StarterChips";
 import { Switch } from "@/components/ui/switch";
 import { DRAFT_PERMISSION_SWITCHES } from "../../../../shared/agent-draft.ts";
@@ -252,7 +252,7 @@ export function DraftCard({
       </Row>
       <Row label={t("模型")} htmlFor={cardFieldId("model")} last>
         <div className="max-w-sm">
-          <Pick id={cardFieldId("model")} label={t("模型")} value={card.providerId} onChange={(v) => set("providerId", v)} options={providerOptions(data.resources, card.providerId, data.settings.defaultProviderId)} />
+          <Pick id={cardFieldId("model")} label={t("模型")} value={modelChoiceValue(data.resources, card.providerId, card.model ?? "")} onChange={(v) => onChange({ ...card, ...applyModelChoice(v, { providerId: card.providerId, model: card.model ?? "" }) })} options={providerOptions(data.resources, card.providerId, data.settings.defaultProviderId, card.model ?? "")} />
         </div>
       </Row>
     </article>

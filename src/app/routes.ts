@@ -5,7 +5,8 @@
  */
 export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
-export const SETTINGS_TABS = ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"] as const;
+// 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面）
+export const SETTINGS_TABS = ["models", "members", "billing", "usage", "api-keys", "sandbox", "publish", "sharing", "audit", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;
@@ -39,9 +40,11 @@ export type Route =
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
   /** add：模型连接页打开时直接打开「添加模型」表单（首页「去添加模型」） */
-  | { name: "settings"; tab: SettingsTab; add?: true }
+  | { name: "settings"; tab: SettingsTab; add?: true; /** 「套餐与账单」：从付款页（Stripe Checkout / 测试付款页）跳回来的结果（计费 B7） */ checkout?: "success" | "cancel" }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
+  /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
+  | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
   /** Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览 / 评估任务 / 评估集；agentId 打开某个 Agent 的质量 */
   | { name: "evals"; tab: EvalTab; agentId?: string }
   | { name: "evalRun"; runId: string }
@@ -99,11 +102,13 @@ export function toHash(r: Route): string {
     case "asset":
       return `#/assets/${e(r.assetId)}`;
     case "settings":
-      return `#/settings/${r.tab}${r.add ? "?add=1" : ""}`;
+      return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : ""}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
     case "store":
       return "#/store";
+    case "subscriptions":
+      return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
     case "evals":
       return `#/evals${r.tab === "overview" ? "" : `/${r.tab}`}${r.agentId ? `?agent=${e(r.agentId)}` : ""}`;
     case "evalRun":
@@ -202,10 +207,20 @@ function parse(raw: string): Route {
       return new URLSearchParams(query).get("folder") ? { name: "assets", folderId: new URLSearchParams(query).get("folder")! } : { name: "assets" };
     case "settings": {
       const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";
-      return { name: "settings", tab, ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}) };
+      const checkout = new URLSearchParams(query).get("checkout");
+      return {
+        name: "settings",
+        tab,
+        ...(tab === "models" && new URLSearchParams(query).get("add") === "1" ? { add: true as const } : {}),
+        ...(tab === "billing" && (checkout === "success" || checkout === "cancel") ? { checkout } : {}),
+      };
     }
     case "store":
       return { name: "store" };
+    case "subscriptions": {
+      const ws = new URLSearchParams(query).get("ws");
+      return ws ? { name: "subscriptions", ws } : { name: "subscriptions" };
+    }
     case "evals": {
       if (seg[1] === "runs" && seg[2]) return { name: "evalRun", runId: seg[2] };
       if (seg[1] === "sets" && seg[2]) return { name: "evalSet", setId: seg[2] };

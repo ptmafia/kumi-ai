@@ -37,7 +37,61 @@
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
 | GET | /bootstrap | 当前用户、工作空间、配置类资产（**摘要**，见下文）、侧边栏「最近」会话 `recentSessions`（`kind` 是 `conversation` 或 `automation`——自动规则建的会话也进「最近」、界面带「自动规则」标记，未归档、最近 30 个）、正在运行的会话 `activeSessions`（带 `activeRunStatus`，在等人的带 `pendingCount`）、近 7 天各 Agent 的顶层运行数 `agentRuns7d`（只数自己看得到的会话）、工作空间设置、固定的应用、是否平台管理员、未读通知数、未读会话数 `unreadSessions`（见下文「已读与未读」）；首页 Agent 选择器用的 `recommendedAgentId`、`popularAgentIds`（团队常用：最近 30 天发起会话的人数最多的已发布 Agent，≤5）、`recentAgentIds`（本人最近 30 天发起会话的 Agent，新的在前，≤5）。只数 `kind = conversation` 的会话，不含构建助手。不再带会话全量与最近运行：全部会话、⌘K 走 `GET /sessions` |
-| POST | /workspaces | `{ name }` 创建工作空间（仅登录） |
+| POST | /workspaces | `{ name, plan?: "internal" }` 创建工作空间（仅登录）。同时建订阅与积分余额：套餐按 `KUMI_BILLING_DEFAULT_PLAN`（非生产默认「内部」）；`plan: "internal"` 只对平台管理员生效（别人传了忽略） |
+| GET | /billing/status | 账号菜单那一行（所有角色）：`{ plan, status, trialEndsAt, available }`——`plan` 为 `free / starter / pro / enterprise / agency_client / internal`，`available` 是可用积分（向上取整，可为负 = 透支中；「内部」套餐不限额度为 `null`） |
+
+## 套餐与账单（所有者）
+
+只接受登录的所有者（其他角色与 API Key 403；`GET /billing/status` 所有角色可读，见上）。金额一律是**最小货币单位整数**（分 / 円 / cent），积分是积分（向上取整）。海外（`KUMI_REGION=global`）用 Stripe 收卡；没配 `STRIPE_SECRET_KEY` 时是打桩——结账地址是 Kumi 自己的测试付款页，不发生收款。中国区（`cn`）只用对公转账。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /billing?currency= | 总览：`{ subscription: SubscriptionView, balance: BalanceView \| null, invoices: InvoiceView[]（最近 24 张）, plans（升级对话框三列：入门 / 专业 / 企业，按当前币种的月付 / 年付价、额外席位价、企业版「起」价）, packs（积分包：积分数、价格、有效期）, currency, currencies（可选币种：付过款后只有一个；cn 只有 CNY）, payment: "card" \| "bank_transfer", testMode, salesEmail（企业版「联系我们」，`BILLING_SALES_EMAIL`，没配时 null） }`。`currency`（`USD` / `JPY`）：升级对话框切换币种时按这个币种给价格，不在 `currencies` 里的忽略（类型见 `shared/billing/types.ts`、`server/billing/payments.ts`） |
+| POST | /billing/checkout | `{ plan: "starter" \| "pro", interval: "month" \| "year", currency?: "USD" \| "JPY" }` → `{ url }`（Stripe Checkout；打桩时 `/api/billing/fake-checkout/:id`）。席位 = max(套餐包含, 当前编辑者人数)。付完回到 `/#/settings/billing?checkout=success`（取消 `?checkout=cancel`），订阅由 webhook 开通——前端看到 `success` 时轮询 `GET /billing`。cn 400「请选择对公转账」；已有银行卡订阅 409（用 `/billing/change`）；付过款后换币种 400 |
+| POST | /billing/credits/checkout | `{ pack }`（积分包标识，如 `pack_10k`）→ `{ url }`，一次性付款；到账后发放 12 个月有效的加购积分。免费版 402 `plan_required` |
+| POST | /billing/offline-invoice | `{ kind: "subscription" \| "credits", plan?, interval?, pack?, details: { name, taxId?, address?, phone?, bank?, account?, email? } }`（只在 cn）→ 201 付款通知书 `{ invoice, payee: { name, bank, account } \| null, details, workspaceName, jpRegistrationNo }`。`invoice.reference` 是识别码（= 账单编号，付款附言填它），`dueAt` = 14 天后。套餐类**立即开通**（`status: pending_payment`），到账后发本期积分；14 天没到账回到原套餐。已有未付的 409 |
+| POST | /billing/change | `{ plan, interval }`：已有银行卡订阅时改套餐 → `{ when: "now" \| "period_end", at }`。升级（含月付改年付）立即生效、Stripe 按剩余天数补差价、按本周期剩余比例补积分；降级（含年付改月付）本期结束生效（`subscription.scheduled`）。已取消 / 逾期中 409 |
+| POST | /billing/cancel | 取消（本期结束生效，到期前可恢复；到期转免费版，数据保留） |
+| POST | /billing/renew | 恢复已取消的订阅（到期前） |
+| GET | /billing/seats/preview?seats=N | 加到 N 个编辑者席位：`{ seats, amountNow（现在按剩余天数收）, amountNext（之后每期整张账单：套餐加全部席位）, currency, interval（month / year，确认框写「每月 / 每年」） }`。只对银行卡订阅；线下付款 400「请联系我们」 |
+| POST | /billing/seats | `{ seats }` 确认后立即生效（只能增加），返回 `{ seats }`；之后重试原来的改角色 / 邀请 |
+| POST | /billing/portal | → `{ url }`：Stripe Customer Portal（换卡、看 Stripe 发票）。还没绑卡 400 |
+| PUT | /billing/details | 开票信息（同上 `details`） |
+| GET | /billing/invoices/:id | 一张账单：付款通知书可打印页的数据（同 `/billing/offline-invoice` 的返回） |
+| GET · POST | /billing/fake-checkout/:id | 只在打桩模式：GET 是测试付款页（HTML，「支付成功」「支付失败」两个按钮），POST `result=success\|fail`（表单，303 跳回）或 JSON `{ result }`（返回 `{ redirect }`）。只有这次结账所属工作空间的所有者能用 |
+| POST | /billing/stripe/webhook | Stripe webhook（不登录；读原始请求体验 `Stripe-Signature`，`STRIPE_WEBHOOK_SECRET`，打桩用固定的测试密钥）。签名不对 400；同一事件重复推送只处理一次（返回 `{ received: true, duplicate: true }`）；处理出错 500（Stripe 重试）。处理的事件见 [DEPLOY.md](DEPLOY.md)「Stripe」 |
+
+**所有计费 402 的统一处理**（界面）：所有者弹升级对话框（积分用完停在「购买积分」；`seat_required` 且 `details.previewable` 弹席位确认框，确认后 `POST /billing/seats` 再重试原操作；`payment_overdue` 去「套餐与账单」），其他角色提示「已通知工作空间所有者」。服务端在统一错误处理里给**非所有者**（登录用户，不含 API Key）触发的计费 402 发所有者通知：`kind: "billing"`、`data: { event: "upgrade_requested", reason: <402 的 code>, feature? }`，同一工作空间同一原因（code + feature）24 小时内只发一次（已读也算）。
+
+**平台管理员**（`PLATFORM_ADMIN_USER_IDS` / 已验证的 `PLATFORM_ADMIN_EMAILS`；API Key 与其他人 403「只有平台管理员可以操作」）：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | /admin/billing/invoices/:id/paid | `{ paidAt?, channelRef?（银行流水号）, note? }` 确认到账：账单 `open → paid`（已处理过 409），按账单生效——套餐转为正常并发本期积分、积分包发放加购积分；审计 `billing.invoice.paid` 记在客户工作空间，所有者收到通知 |
+| POST | /admin/billing/workspaces/:id/invoices | 登记线下账单（日本請求書 / 合同账单）：`{ currency, subtotal, tax, externalNumber?, description?, dueAt?, applies: { type: "subscription", plan, interval, seats? } \| { type: "credits", pack } \| { type: "none" }, reason }` → 201。不立即改订阅，「确认到账」时按 `applies` 生效 |
+| POST | /admin/billing/stripe/catalog | 按 lookup_key 给当前上架的套餐与积分包建 Stripe 产品与价格（幂等；打桩直接返回）→ `{ lookupKeys, mode }` |
+| GET | /admin/billing/workspaces?q=&filter= | 平台管理「订阅」的列表（最近新建的 50 个）：`q` 搜工作空间名称（包含、不区分大小写）、ID 或所有者邮箱；`filter` = `all` \| `awaiting`（有未确认到账的线下账单）\| `past_due` \| `paused`（Kumi 模型被暂停）。每行 `{ id, name, ownerEmail, plan, status, used（本周期已用积分）, total（本周期套餐积分；null = 不限）, awaiting, pastDue, paused, createdAt }`。实现 `server/billing/admin.ts` |
+| GET | /admin/billing/workspaces/:id | 抽屉：`{ workspace, owners, subscription（SubscriptionView）, planEntitlements（套餐本身）, overrides（权益覆盖）, balance（BalanceView）, grantedThisPeriod, ledger（最近 20 条积分变动，不含每次使用）, invoices }` |
+| PUT | /admin/billing/workspaces/:id | 改订阅 `{ plan, interval?（none \| month \| year）, seats?, periodEnd?（毫秒或 null）, overrides?（Entitlements 的部分键；null / {} 清空）, reason }`：原因必填（400「请填写原因」）；`overrides` 用 `validateCatalogData` 检查，有问题 400 并在 `details.problems` 列出。套餐变了：状态 `active`、清掉试用 / 等待到账 / 逾期 / 预约，由平台管理员管理（不自动续费）；本周期积分按 `applyPlanChangeCredits` 调整（改成「内部」= 不限，立即生效）。正在用银行卡按期自动付款的工作空间只能改 `overrides`，改套餐 / 周期 / 席位 / 到期日 409。审计 `billing.subscription.admin_update` 记在该工作空间。返回同 GET |
+| POST | /admin/billing/workspaces/:id/grant | 发放积分 `{ credits, validDays?（默认 365）, reason }`：进「加购」批次，到期作废；审计 `billing.credits.grant`。返回 BalanceView |
+| POST | /admin/billing/workspaces/:id/clawback | 扣回积分 `{ credits, reason }`：先扣加购（后到期的先扣），不够再扣本周期套餐包含（可以为负）；审计 `billing.credits.clawback`。返回 BalanceView |
+| POST | /admin/billing/workspaces/:id/resume-models | 恢复被暂停的 Kumi 模型与平台托管沙箱（速度熔断、拒付）`{ reason }`：没有被暂停 409；审计 `billing.models.resume`。返回 BalanceView |
+| POST | /admin/billing/invoices/:id/void | 作废未付的账单 `{ reason }`（已付 / 已作废 409）；付款通知书开通、仍在等待到账的套餐回到开通前。审计 `billing.invoice.void` |
+| PUT | /admin/billing/invoices/:id/tax | 登记发票号码 `{ number（空 = 取消登记）, issuedAt?, reason }`，存在账单的 `taxInvoice.number / issuedAt`；审计 `billing.invoice.tax` |
+| GET | /admin/billing/catalog | 价目：`{ plans: CatalogGroup[], packs: CatalogGroup[] }`，每组 `{ kind, key, current（当前上架的版本；积分包全部下架时 null）, versions: [CatalogEntry & { isDefault, current, resolved（合成后的完整套餐 / 积分包定义）}] }`。代码默认的版本用合成 id `default:<plan\|pack>:<key>` 表示 |
+| POST | /admin/billing/catalog | 新建版本（草稿）`{ kind: "plan" \| "pack", key, version, data, note? }` → 201。版本号不合规 400；与已有版本或代码默认版本号重复 409；`data` 用 `validateCatalogData` 检查（负价格、缺币种、未知权益键……），有问题 400 + `details.problems`。审计 `billing.catalog.save` 记在操作人当前的工作空间 |
+| PUT | /admin/billing/catalog/:id/status | 上架 / 下架 `{ status: "active" \| "retired", reason }`（原因必填）。上架：先按这一版建 Stripe 价格（打桩直接返回、中国区不建），再把同一套餐 / 积分包原来上架的版本改为下架——同一键始终只有一个上架版本，同一个草稿并发上架只成功一次（另一个 409）。`:id` 可以是 `default:…`（下架代码自带的积分包、或重新上架代码默认版本）。内部、免费版的权益随上架立即生效；付费套餐的新版本只影响新购买。审计 `billing.catalog.status` |
+
+## 用量（所有角色）
+
+所有者、编辑者看整个工作空间；成员、查看者（含按角色收窄后的 API Key）只看自己名下的用量（服务端强制 `userId = 自己`），`by=member` 403。积分在这两个接口里是**毫积分整数**（1 积分 = 1000），界面显示时向上取整到 1 积分。实现见 `server/billing/usage.ts`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /usage?range=&by= | `range`：`period`（本积分周期，默认）\| `last_period` \| `30d`；`by`：`source`（默认）\| `member` \| `agent` \| `model`；其他值 400。返回 `{ range: { from, to }（[from, to) 毫秒）, by, total, rows: [{ key, label, credits, inputTokens（含缓存写入）, cacheReadTokens, outputTokens, minutes, byok }], runOutAt, scope: "workspace" \| "self", balance: { used, total, unlimited, periodStart, periodEnd } }`。`rows` 按积分从高到低；自带 API Key 的调用合成一行（`key: "byok"`，`byok: true`，积分 0，排最后），平台托管沙箱合成一行（`key: "sandbox"`，「执行服务（分钟）」）——四种分组都一样，所以 `total`（= 各行积分之和）四种分组相等。`label` 按请求语言（成员名、Agent 名、Kumi 模型名；已删除 / 已移出的写明）；超过 200 行时尾部合成一行 `key: "rest"`「其余 N 项」。`runOutAt`：按近 7 天的日均用量（工作空间不满 7 天按实际天数，至少 1 天）估算工作空间积分池什么时候用完；够用到周期结束、近 7 天没用、不限额时 `null`，已经用完时等于现在。`balance` 是整个工作空间本周期的积分池（成员看到的也是工作空间的）：`used` 本周期已用、`total` = 已用 + 剩余（套餐包含 + 加购），`unlimited` 是不计费的工作空间 |
+| GET | /usage/export.csv?range=&tz= | 明细 CSV（UTF-8 带 BOM，按时间从新到旧，逐批写出）：时间（按 `tz` 时区）、成员、来源、Agent、模型、自带 API Key（是 / 否）、输入 / 缓存命中 / 缓存写入 / 输出 tokens、执行服务（分钟）、积分（三位小数，精确到毫积分）、运行 ID。范围与可见性同上；最多 100,000 行，超出时最后一行写「已达到导出上限 100,000 行，请缩小时间范围后再导出」 |
+
+运行行（`GET /sessions/:id` 的 `runs[]`、`GET /runs/:id`）带 `credits`（毫积分；用 Kumi 模型才大于 0，pg / mysql 可能是字符串）、`cacheReadTokens`、`cacheWriteTokens`：会话里每轮最后一段回复旁显示「约 X 积分」，页头统计加上积分，美元费用只算自带 Key 的运行。
 
 ## 成员与邀请（所有者）
 
@@ -49,7 +103,7 @@
 | POST | /members/invites/:id/reissue | 重新生成邀请链接，旧链接失效 |
 | DELETE | /members/invites/:id | 撤销邀请 |
 | PATCH | /members/:userId | `{ role: "owner" \| "editor" \| "member" \| "viewer" }` 改角色。不能改自己；至少保留一位所有者；对方的 API Key 按新角色生效；记审计、通知对方 |
-| POST | /members/:userId/transfer-owner | `{ confirmName }`（要与工作空间名称一致）转让所有者：对方成为所有者，自己改为编辑者 |
+| POST | /members/:userId/transfer-owner | `{ confirmName }`（要与工作空间名称一致）转让所有者：对方成为所有者，自己改为编辑者。转给成员 / 查看者时多出一位编辑者，先查编辑者席位（402 `seat_required` / `plan_required`，同改角色） |
 | GET | /members/:userId/handover | 移出前的交接情况：名下资产（按类型）、API Key、正在运行的会话 |
 | DELETE | /members/:userId?transferTo= | 移出成员：名下有资产时必须指定接收人（同一事务转移资产、撤销授权、吊销其 API Key）；对方的会话不转移，归档并改为私有（返回 `archivedConversations`）；对方的个人 Agent 记忆删除 |
 | GET | /invites/:token | 邀请信息（无需登录） |
@@ -299,7 +353,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /sessions/active | 运行中轮询的轻量接口：`{ active, unreadNotifications, unreadSessions }`，`active` 是自己看得到的、正在运行的会话（带 `activeRunStatus`；在等人的带 `pendingCount`：这个会话里还在跑的运行上等你处理的确认与提问数，含子 Agent 的，侧栏「等你处理 N」按它加总）。别的会话在运行时前端每 5 秒拉一次，有变化才再取「最近」，不再整份重拉 bootstrap |
 | POST | /sessions/:id/read | 标记已读：把自己在这个会话的已读点推到现在（不早于最近一次运行结束），返回 `{ ok: true }`；能查看就能调（查看者也可以），看不到的会话 403 / 404 |
 | POST | /sessions | `{ agentId, name?, kind?, approvalMode?, attachments? }` 创建会话（成员以上）；`attachments` 是首页附件的 id（`POST /uploads` 返回，最多 8 个），先校验（是自己的、没过期、合计不超过 40 MB）再建会话，认领进新会话后仍是待发送、id 不变，随第一条 `POST /sessions/:id/runs` 的 `attachments` 发出；校验或认领失败返回 400，不留下空会话；`kind` 只能是 `conversation`（默认）或 `debug`（编辑页的试用栏；界面上叫「试用」）——评估、应用、外部调用的会话由各自的流程建；`approvalMode` 见下文「确认方式」 |
-| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0；`waitedMs` 是等你确认 / 回答的累计时长，毫秒，重叠的等待只算一次，用时 = `finishedAt − createdAt − waitedMs`；自动规则建的会话（`kind: automation`）多 `prepared`：还没过期、等你确认的挂起动作，形状同 `approval_required`（`actionId, name, tool, agentId, args, preview`）另带 `expiresAt`，以及 `automation`：`{ ruleId, ontologyId, title, status, canManage, why: { count, titles } | null }`——页头一行「由自动规则「…」建立 · 这次 2 个：……」与「暂停这条规则」用；规则删了或看不到时为 null）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
+| GET / PATCH / DELETE | /sessions/:id | 读取（支持分段，见下文「长会话」；`runs[]` 每项带 `agentId` 与 `agentName`——这次运行实际回答的 Agent 与它在运行快照里的名字，Agent 删了也能显示；`reasoningMs` 是这次运行模型推理的累计时长，毫秒，没有推理为 0；`waitedMs` 是等你确认 / 回答的累计时长，毫秒，重叠的等待只算一次，用时 = `finishedAt − createdAt − waitedMs`；`cacheReadTokens` / `cacheWriteTokens` 是缓存命中 / 写入的输入 tokens，`inputTokens` 不含这两项；`credits` 是这次运行扣的毫积分，自带 Key 为 0；`cost` 是美元，连接没填单价时按平台价目表估；自动规则建的会话（`kind: automation`）多 `prepared`：还没过期、等你确认的挂起动作，形状同 `approval_required`（`actionId, name, tool, agentId, args, preview`）另带 `expiresAt`，以及 `automation`：`{ ruleId, ontologyId, title, status, canManage, why: { count, titles } | null }`——页头一行「由自动规则「…」建立 · 这次 2 个：……」与「暂停这条规则」用；规则删了或看不到时为 null）；`{ name?, archived?, approvalMode? }` 重命名、归档或改确认方式；删除进回收站，`?purge=1` 彻底删除；运行中 409 |
 | GET | /sessions/:id/export | JSON 导出 |
 | GET | /sessions/:id/artifacts | 这个会话里产出的页面、文件、应用 |
 | POST | /uploads?name= | 首页附件（还没有会话时上传）：请求体同下面的会话附件，单个不超过 20 MB；返回 `{ id, name, mimeType, size, expiresAt }`。只属于上传人（别人不能认领、移除、预览），24 小时内没认领的由保留期任务删除；查看者 403 |
@@ -316,7 +370,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
 | GET | /sessions/:id/entries/:entryId/images/:index | 取消息里的原图 |
 | GET | /sessions/:id/card-image?url= | 卡片与确认卡里的外链图片：服务端代取（只取这个会话里出现过的 https 地址，只收位图、≤ 5 MB），没出现过 404 |
-| GET | /runs/:id | 运行状态（含 `agentId`：实际回答的 Agent）、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
+| GET | /runs/:id | 运行状态（含 `agentId`：实际回答的 Agent；`inputTokens` / `outputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `credits`〔毫积分〕/ `cost`，含义同上）、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
 | GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
@@ -480,7 +534,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /apps | 能用的应用：工作空间里的、商店里的、已安装但不可用的 |
 | GET | /apps/create/readiness | 能不能做应用、缺什么（角色、应用发布、执行服务、模型） |
 | POST | /apps/create/setup-request | 编辑者请所有者开启前置条件 |
-| POST | /apps/create | `{ mode: "describe" \| "template" \| "iterate", description, agentId?, appId?, templateId?, continueSession? }` 开始做应用（打开应用构建助手的会话） |
+| POST | /apps/create | `{ mode: "describe" \| "template" \| "iterate", description, agentId?, appId?, templateId?, continueSession? }` 开始做应用（打开应用构建助手的会话）。新应用（describe / template）到了套餐的应用数上限时 402 `plan_required`（`feature: "apps"`），开工前就拦 |
 | GET / DELETE | /apps/builds、/apps/builds/:sessionId | 制作中的应用 / 移除 |
 | PUT | /apps/pinned-order | `{ refs }` 侧边栏固定应用的顺序 |
 | GET | /apps/:ref | 应用详情：manifest、权限说明、安装状态 |
@@ -525,6 +579,17 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 前端每个请求还带 `x-time-zone`（浏览器的 IANA 时区名）：`POST /sessions/:id/runs` 据此在系统提示词里写今天的日期（不认识或没有时用服务器时区）。
 
 错误返回 `{ "error": "说明", "code"?: "…", "details"?: {…} }`（`details` 给程序用：校验失败的字段、下一步；带 `code` 的 5xx 业务错误也带，例如本体实时查询全部来源失败的 502 `live_failed` 带每个来源的报告与 `next`），说明按请求语言给出：请求头 `x-locale: zh|en|ja` 优先，其次 `Accept-Language`，都没有时是简体中文。跨工作空间或看不到的资源 404，没有权限 403，未登录 401，并发运行、仍被引用的资源删除、集成未连接 409，对象或工作空间的运行数满了 429（带 `Retry-After`）。工具返回的业务错误作为模型可见的工具结果保存。
+
+**402：套餐与积分**（`shared/billing/errors.ts`；前端统一交给 `useUpgradePrompt()`：所有者弹升级对话框，其他角色提示已通知所有者）。`code` 是下面五种之一，`details` 是 `{ feature?, limit?, used?, plan?, current?, previewable? }`：`feature` 是哪项权益（`apps`、`ontologyScenarios`、`evals`、`apiKeys`、`draftsPerDay`、`membersMax`、`editorSeatsIncluded`、`ontologyMaxObjects`、`ontologyMaxLinks`、`appTableRows`、`appDataBytes`、`rules`、`ruleAgent`、`writeActions`；模型档位为 `model_tier`），`limit` / `used` 是上限与已用，`plan` 是建议升级到的套餐（第一个满足的入门 / 专业 / 企业版），`current` 是当前套餐。提示里写套餐名与上限（「免费版最多 2 个应用：现有的照常使用，要新建请升级套餐」）。
+
+| code | 何时 |
+|---|---|
+| `plan_required` | 到了套餐上限或套餐不含这项：新建应用（发布新应用、确认卡预览也会提前返回）、新建场景本体、发起评估 / 打开自动评估、新建 API Key、当天起草次数（最近 24 小时）、邀请 / 改角色 / 接受邀请时成员与查看者超出 `membersMax`、免费版加第 2 位编辑者、本体实例 / 关系与应用数据（行数、总量）超出套餐值；自动规则条数到了上限（建规则、`POST /ontology/rules/:id/copy`）、套餐不含请 Agent 分析时建规则或给规则新加分析、套餐不含写回广告平台时执行集成动作。确认卡点「允许执行」（`POST /actions/:id/decision`）时先查这几项：402 时确认不变、还在等，升级后再点即可。**只拦新建**：降级后超出的已有资源照常读写。环境变量（`ONTOLOGY_MAX_*`、`APP_TABLE_MAX_ROWS`、`APP_DATA_MAX_BYTES`）是「内部」套餐的值与全局上限，到了它照旧 413 |
+| `seat_required` | 付费套餐加编辑者（邀请编辑者、改为编辑者 / 所有者、接受编辑者邀请、把所有者转让给成员 / 查看者）超出已购席位；`details.previewable = true`（Stripe 订阅，可自助加席位）或 `false`（线下付款，联系我们） |
+| `plan_required`（`feature: "model_tier"`） | 用 Kumi 模型时套餐不含这个档位（免费版只有经济档）：发送消息、API Key 调 Agent、起草、评判；用个人邮箱（免费邮箱域名）注册的专业版试用只有经济、标准档（`details.plan = "pro"`） |
+| `credits_exhausted` | Kumi 模型（或平台托管沙箱）开始前可用积分 ≤ 0：`POST /sessions/:id/runs`、`POST /agents/:id/runs`（API Key）、应用调 Agent（应用 SDK 收到同样的 `code`）、起草、评判；不建运行。自带 Key 的模型不受影响；正在跑的运行跑完（透支用光时进收尾轮，`run_notice`「积分已用完，这一轮请 Agent 先写出总结」）。会话标题此时静默保留临时名。用个人邮箱注册的专业版试用当天（UTC）Kumi 模型已用满 500 积分时同样返回（`details.limit = 500`，第二天恢复） |
+| `payment_overdue` | 订阅逾期超过 14 天：Kumi 模型与平台托管沙箱暂停，自带 Key 照常 |
+| `models_paused` | 风控暂停了 Kumi 模型与平台托管沙箱（速度熔断：最近 1 小时 > 2,000 积分且 > 近 7 天小时均值 10 倍；拒付或绑了拒付黑名单里的卡）；平台管理员在「订阅」里恢复 |
 
 ## 外部调用
 

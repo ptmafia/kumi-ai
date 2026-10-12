@@ -82,8 +82,8 @@
 
 ## 10. 新建 Agent 的起草
 
-- 真实模型走查：用 3008 对象的真实模型连接，三种语言各起草几次（场景示例、自己写的描述、补一句要求换一版），看能力是否只挑了工作空间里有的、指令是否具体可用、`agent.draft` 审计里的 token 与费用。提示词与 schema 在 `server/engine/agent-draft.ts`。
-- **多实例部署前把起草限频改成共享计数**（数据库或 Redis）：现在是每个实例各自的内存计数（`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY`），多实例时实际上限是「每实例 × 实例数」。每日上限暂不按套餐区分（2026-10-09 用户决定）。
+- 真实模型走查：用 3008 实例的真实模型连接，三种语言各起草几次（场景示例、自己写的描述、补一句要求换一版），看能力是否只挑了工作空间里有的、指令是否具体可用、`agent.draft` 审计里的 token 与费用。提示词与 schema 在 `server/engine/agent-draft.ts`。
+- **多实例部署前把起草限频改成共享计数**（数据库或 Redis）：现在是每个实例各自的内存计数（`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY`），多实例时实际上限是「每实例 × 实例数」。每天次数已另按套餐（计费 B4：最近 24 小时 `usage_events` 里的起草用量，多实例一致；免费版 20 / 入门版与客户工作空间 100 / 专业版与企业版 300，到了 402 `plan_required`；「内部」套餐只有 `AGENT_DRAFT_PER_DAY` 这一层）。
 
 ## 11. 长任务与沙箱寿命（运行限制默认 200 轮、6 小时）
 
@@ -104,14 +104,14 @@
 
 ## 12. 应用的数据表：配额与规模
 
-- 现状（[设计](superpowers/specs/2026-10-09-app-tables-design.md) §1 D8，按推荐先实现）：每个应用在每个工作空间的数据总量 `APP_DATA_MAX_BYTES` 默认 20 MB（数据表与键值合计），每张表 `APP_TABLE_MAX_ROWS` 默认 5 万行，每行 ≤ 64 KB；不分套餐。
-- 上线定价时：按套餐定这三个上限（以及是否按工作空间合计而不是按应用），在「数据与存储」里显示每个应用用了多少；超过时的提示里给升级入口。
+- **已按套餐**（计费 B4，`server/engine/tables/store.ts` 的 `maxRows(ws)` / `totalMax(ws)`、键值存储同一个总量）：每个应用在每个工作空间的数据总量（数据表与键值合计）与每张表的行数——免费版 5 MB / 1 万行，入门版与客户工作空间 20 MB / 5 万行，专业版与企业版 100 MB / 20 万行；「内部」套餐 = `APP_DATA_MAX_BYTES`（默认 20 MB）/ `APP_TABLE_MAX_ROWS`（默认 5 万行）。环境变量同时是全局上限：套餐值更小时到了返回 402 `plan_required`（升级对话框），否则照旧 413。每行 ≤ 64 KB 不分套餐。
+- 上线前：专业版的 20 万行 / 100 MB 超过了环境变量默认值，生产要把 `APP_TABLE_MAX_ROWS` / `APP_DATA_MAX_BYTES` 调到 ≥ 专业版的值（否则专业版实际只有 5 万行 / 20 MB），并先做下面的压测。是否按工作空间合计而不是按应用、在「数据与存储」里显示每个应用用了多少，留到二期。
 - 表变大以后：没有索引的列是本表扫描，5 万行以内是毫秒到百毫秒；放宽行数上限前先在 pg / mysql 上压测 `contains` 与无索引排序，必要时加更多槽位或按表建表达式索引。首访迁移在一个事务里改写整张表，表很大时考虑分批迁移。
 
 ## 13. 本体对象：配额
 
-- 现状（[设计](superpowers/specs/2026-10-10-ontology-design.md) §1.7.4，计划 M1-5）：每个工作空间 `ONTOLOGY_MAX_OBJECTS` 默认 200 万个对象、`ONTOLOGY_MAX_LINKS` 默认 400 万条关系，单个对象 ≤ 16 KB；不分套餐，到上限时写入返回 413。
-- 上线定价时：按套餐定这两个上限；到 90% 通知所有者（设计里写了，P0 没做）；在「数据与存储」里显示用量。
+- **已按套餐**（计费 B4，`server/ontology/quota.ts` 的 `maxObjects(ws)` / `maxLinks(ws)`）：每个工作空间的本体对象 / 关系数——免费版 5 万 / 10 万，入门版与客户工作空间 50 万 / 100 万，专业版与企业版 200 万 / 400 万（企业版可按合同用 `overrides` 改）；「内部」套餐 = `ONTOLOGY_MAX_OBJECTS` / `ONTOLOGY_MAX_LINKS`（默认 200 万 / 400 万）。环境变量同时是全局上限：套餐值更小时到了返回 402 `plan_required`，否则照旧 413 `quota_exceeded`。单个对象 ≤ 16 KB 不分套餐。
+- 上线前：到 90% 通知所有者（设计里写了，P0 没做）；在「数据与存储」里显示用量。
 
 ## 14. 本体：实时查询、真实平台与真实模型
 
@@ -149,8 +149,39 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
 - ~~**一体化 P1 走查**：分群的对话入口、写广告平台（集成动作）、越用越懂（改进建议与别名）、应用读本体的看板补界面走查（三视口 × 三语）。~~ 2026-10-11 已做：`scripts/ontology-p1-walkthrough.mjs`，应用读本体补在 `scripts/app-ui-walkthrough.mjs`。
 - **通读清单里留到以后的**：广告活动状态显示平台原值（active / paused，改成「投放中 / 已暂停」要把数据包的状态改成带显示名的单选）；评审单通用样式（两步提交、结束后不写结论）；评审单「说明」显示发起人的理由（动作工具要加理由参数）。详见验收说明。
 - **真实平台的写操作**：用 Meta、Google Ads 的测试广告账户各跑一次暂停 / 恢复 / 调日预算：标准写动作的路径与参数、金额单位换算（Meta 最小货币单位、Google Ads micros）、OAuth 写权限、结果不明（超时）时的提示与「10 分钟内先核对」；确认平台写操作从不自动重试。
-- **自动规则的费用与额度**：请 Agent 分析的费用记在规则创建者名下（每条规则每天 3 次、每个工作空间每天 `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY` 次），检查次数每个工作空间每天 `ONTOLOGY_RULE_CHECKS_PER_DAY` 次；上线定价时按套餐定，并在「数据与存储」或账单里显示用量。
-- **变更前后的费用**：每次口径 / 分群 / 动作改动，后台用评判模型让草稿和已发布版各答一遍受影响的基准题（最多 20 道），费用记在发起改动的人名下。按真实用量看要不要按套餐限次数，或只在评审时跑。
+- ~~**自动规则的费用与额度**~~ 2026-10-12 计费 B12 已做：规则条数、能不能请 Agent 分析、每天请 Agent 分析 / 检查几次、能不能写回广告平台都按套餐（各档数值见 `shared/billing/plans.ts`，「内部」套餐用环境变量现值）；用量在设置「用量」按来源单列「自动规则」。
+- **变更前后的费用**：每次口径 / 分群 / 动作改动，后台用评判模型让草稿和已发布版各答一遍受影响的基准题（最多 20 道），费用记在发起改动的人名下，「用量」里单列「变更前后对比」（2026-10-12 计费 B12）。按真实用量看要不要按套餐限次数，或只在评审时跑。
 - **提醒邮件**：自动规则的每日汇总邮件和邀请邮件共用 `KUMI_MAIL_PROVIDER`（第 2 节）；SES 现在是占位，接上真实发送前账号菜单里不会出现「提醒同时发邮件」的开关。
 - **按负责人限定可见范围**：见第 16 节最后一条（代理商客户上线前）。
 - **导入时的成员列**：表格里的「负责人」按成员的名字或邮箱对上，重名或对不上的留空并提醒；真实团队里常见「小王」这类简称，上线后看要不要在导入预览里给一个「把『小王』对应到哪个成员」的选择。
+
+## 18. 计费：平台管理员与价目
+
+- **邮箱验证流程**：`PLATFORM_ADMIN_EMAILS` 只认 `users.emailVerifiedAt` 有值的账号，而 Kumi 现在没有验证邮箱的流程——上线时先用 `PLATFORM_ADMIN_USER_IDS` 指定平台管理员；做了邮箱验证（注册确认信 / 登录验证码）后邮箱配置才真正生效。
+- **价目复核**：`shared/billing/plans.ts` 的默认价格（美元价、日本 10 万积分包按设计 Q1 推荐值）与 `shared/billing/models.ts` 里标 `TODO(上线前核对)` 的模型单价，上线前逐个确认；要改价时在「订阅 → 价目」建新版本上架，不改代码默认（改代码默认会改到老订阅读到的 `2026-10` 版本的权益）。
+- **Kumi 模型（平台托管模型）**：
+  - 上游 Key：生产配齐要开的 `KUMI_MODEL_KEY_*`（只放在部署平台的密钥管理里，不进仓库、不进 `.env` 文件）；配了哪家，那家的模型才出现在「Kumi 模型」里。上线前用真 Key 在预发环境各跑一次会话（开发与测试一律用假上游，没有调过真实模型）。
+  - 上游模型名：`shared/billing/models.ts` 里标 `TODO(上线前核对)` 的——Claude Sonnet 5.5 / Opus 5.5 的 API 模型名（目前写 `claude-sonnet-5-5` / `claude-opus-5-5`；pi-ai 目录里只有 `claude-sonnet-5` / `claude-opus-5`）、Qwen Flash / Qwen Max（DashScope 的 `qwen-flash` / `qwen3-max`）——按上游官网逐个确认能调通。
+  - 上游地址：Moonshot 用中国站 `api.moonshot.cn`、DashScope 用北京地域；境外部署要换国际站时改 `UPSTREAM_BASE_URL`。
+  - 中国区（`KUMI_REGION=cn`）只放运营主体实际拿到备案 / 接入的国产模型：没拿到的那家不要配它的 Key（不配就不出现）。
+  - 已有工作空间：服务启动时自动补建「Kumi 模型」连接；只有原来没有可用默认模型的工作空间会把它设成默认。
+- **平台托管沙箱计费**：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/index.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
+
+## 19. 计费上线：收款（B5）
+
+- **Stripe test mode 走一遍**（计划 §M.4）：设 `STRIPE_SECRET_KEY=sk_test_…`、`stripe listen` 转发 webhook，跑入门版月付结账、升级、降级、加席位、取消 / 恢复、积分包、扣款失败（测试卡 `4000 0000 0000 0341`）各一次，确认与打桩结果一致；`STRIPE_TEST_SECRET_KEY=sk_test_… node --import tsx --test tests/billing-stripe-live.test.ts` 通过。开发与测试一直用打桩，没有调过真实网关。**B11 验收时本机没有 Stripe test 账号、也不配置任何 Stripe 密钥，这一步记为「待上线前补」**（docs/product-review/2026-10-12-billing.md），由上线负责人拿 test 账号跑一次并把结果补进那份记录。
+- **Stripe 后台配置**（docs/DEPLOY.md「Stripe」）：webhook 端点与 7 个事件、Customer Portal 只开「付款方式」与「发票历史」、扣款重试规则；live 下重新调一次 `POST /api/admin/billing/stripe/catalog` 建价格。
+- **切 live**：`sk_live_…` + live 端点的 `whsec_…` + `BILLING_LIVE=1`（只在 `NODE_ENV=production` 生效）。live 密钥只放在部署平台的密钥管理里。
+- **日本**：適格請求書発行事業者の登録（税理士确认，决定 9）后填 `JP_INVOICE_REGISTRATION_NO`；Stripe 发票上的「登録番号」自定义字段与 10% 消费税单列在 test mode 里核对一张；`BILLING_BANK_ACCOUNT_JP` 填振込先。
+- **中国**：`BILLING_BANK_ACCOUNT_CN` 填对公账户；付款通知书打印样式请财务看一遍；增值税发票 MVP 在外部开、在平台管理登记。
+- **美元税费**：MVP 不代收美欧税（Q2）；上线后按收入看要不要接 Stripe Tax。
+- **减少编辑者席位**：现在只能增加（所有者在 Kumi 里加，按比例收）；减少要联系我们由平台管理员改。上线后看要不要做「本期结束时按编辑者人数自动减」。
+- **对账**：设计 6.6 的每小时对账告警已接进 `billingTick`（B10，`server/billing/risk.ts` 的 `reconcile` 步骤：只告警不改数）。上线前确认 `PLATFORM_ADMIN_USER_IDS` 已设置（没有平台管理员时告警只写审计和日志）；规模大了（全表按工作空间求和）改成每日一次或按最近有变动的工作空间增量核对。
+
+## 20. 计费：试用与风控（B10）
+
+- **免费邮箱域名表复核**：`shared/billing/types.ts` 的 `FREE_MAIL_DOMAINS` 决定谁「不占企业域名名额、试用降档（经济 / 标准档、每天 500 积分）」。上线前按目标市场补全（中国：各省运营商邮箱、企业邮箱托管的个人域名；日本：手机运营商与 ISP 的邮箱域名），上线后按注册数据每季度看一次漏网的高频域名。
+- **手机号试用判定**：设计 8.1 的「每个手机号限一次」要等中国区上线手机号登录——届时在 `server/billing/trial.ts` 的 `trialEligibility` 加 `phone:<规范化手机号>` 键（与邮箱、域名同一个 `trial_claims` 认领），并让免费邮箱注册的中国区用户可以用手机号验证解除降档。
+- **卡指纹黑名单**：真 Stripe 的 `charge.dispute.created` 里拒付对象通常不带卡指纹，现在退回用这个工作空间绑过的卡（订阅回读时 `default_payment_method` 展开得到的 `card.fingerprint`）。test mode 走一次拒付（测试卡 `4000 0000 0000 0259`）确认指纹记上、Kumi 模型暂停；需要更准时改为按 `dispute.charge` 回读 charge 取指纹。
+- **速度熔断阈值**：`VELOCITY_MIN_CREDITS_PER_HOUR`（2,000）与 `VELOCITY_FACTOR`（10）按上线后真实用量调；误停时平台管理员在「订阅」里恢复，恢复后不会因为暂停前的那一小时再停。
+- **试用中线下付款**：中国区试用中开付款通知书（转 `pending_payment`）时试用积分不立即作废，到试用结束日自然过期；到账时按套餐发本期积分。上线后看要不要在开通时就作废。

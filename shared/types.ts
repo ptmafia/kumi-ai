@@ -329,10 +329,14 @@ export type Run = {
   waitedMs?: number;
   /** 平台对这次运行的保护动作（server/engine/loop-guard.ts）；什么都没发生时没有这个键 */
   guard?: RunGuard;
+  /** 计费计量（server/billing/meter.ts）：缓存命中 / 缓存写入的输入 tokens（inputTokens 不含这两项），与这次运行扣的毫积分（自带 Key 为 0） */
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  credits?: number;
 };
 /**
  * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
- * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复），summarized = 收尾轮给出了总结；
+ * wrapUp = 进过收尾轮（达到最大轮数 / 运行时间上限 / 一直重复 / 积分用完——计费设计 3.4），summarized = 收尾轮给出了总结；
  * askNudged = 说要提问却没调 ask_user，补过一轮提醒；toolNudged = 补过一轮调用工具的提醒：intent = 说要出卡片 / 调工具却没调，
  * swallowed = 模型生成的工具调用没有送达（输出 tokens 远多于送回的内容）。每次运行最多补一次提醒（两种共用）。
  */
@@ -342,7 +346,7 @@ export type RunGuard = {
   reminded: boolean;
   /** 因同一个工具反复出同样的错提醒过换做法（真实模型走查 10） */
   remindedFail?: boolean;
-  wrapUp?: "max_turns" | "timeout" | "loop";
+  wrapUp?: "max_turns" | "timeout" | "loop" | "credits";
   summarized?: boolean;
   askNudged?: boolean;
   toolNudged?: "intent" | "swallowed";
@@ -395,7 +399,7 @@ export type Bootstrap = {
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };
-  /** 平台管理员（.env 的 PLATFORM_ADMIN_EMAILS）：可以管理应用商店 */
+  /** 平台管理员（.env 的 PLATFORM_ADMIN_USER_IDS 与已验证的 PLATFORM_ADMIN_EMAILS，server/platform-admin.ts）：可以管理应用商店、订阅与价目 */
   isPlatformAdmin: boolean;
   /** 未读的站内通知数 */
   unreadNotifications?: number;

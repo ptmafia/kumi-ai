@@ -379,7 +379,7 @@ export type RulePreviewData = {
   previous?: TextMsg;
   /** 不能开始运行的原因（试跑没能完成）：确认按钮禁用 */
   blocked?: TextMsg;
-  /** 费用上限（一句话）：这条规则每天最多请 Agent 分析几次、整个工作空间每天最多几次 */
+  /** 费用上限（一句话）：这条规则每天最多请 Agent 分析几次、整个工作空间每天最多几次（按套餐，与执行时 takeAgentRun 用的同一个数；0 = 套餐不含请 Agent 分析） */
   quota?: { perRule: number; workspace: number };
 };
 

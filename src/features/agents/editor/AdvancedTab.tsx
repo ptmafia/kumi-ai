@@ -15,7 +15,7 @@ import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, OPTIONAL_NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
-import { MINUTE_FIELDS, REASONING_OPTIONS, minutesToSeconds, rangeHelp, readableSeconds, reasoningHint, secondsToMinutes } from "../runtime";
+import { isKumiProvider, MINUTE_FIELDS, REASONING_OPTIONS, minutesToSeconds, rangeHelp, readableSeconds, reasoningHint, secondsToMinutes } from "../runtime";
 import { fieldDomId, type AdvancedGroup } from "../sections";
 import { PromptTemplatesEditor } from "./BasicSections";
 import { AutoApproveList } from "./CapabilitySections";
@@ -244,7 +244,8 @@ function Limits({ form, readOnly, data }: SectionProps) {
   const hint = reasoningHint(d.providerId, data.resources);
   return (
     <div className="flex flex-col gap-4 pt-3">
-      {d.providerId !== "demo" && (
+      {/* Kumi 模型在「基本 → 模型」里直接选，不用手填模型名 */}
+      {d.providerId !== "demo" && !isKumiProvider(data.resources.find((r) => r.id === d.providerId)) && (
         <FormField field="model" label={FIELD_LABEL.model} help={t("一般留空，用模型连接里设好的模型。同一个连接下想换另一个模型时，填服务商给的模型名称。")} error={form.shown.model}>
           {(a) => (
             <Input

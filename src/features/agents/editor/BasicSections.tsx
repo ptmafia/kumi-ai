@@ -12,7 +12,7 @@ import { StarterChips } from "../StarterChips";
 import { Pick } from "@/components/Field";
 import { Label } from "@/components/ui/label";
 import { AvatarPicker } from "../avatar/AvatarPicker";
-import { providerOptions } from "../runtime";
+import { applyModelChoice, modelChoiceValue, providerOptions } from "../runtime";
 import { fieldDomId } from "../sections";
 import { FormField, Group } from "./FormField";
 import type { SectionProps } from "./useAgentForm";
@@ -95,7 +95,7 @@ export function BasicTab({ form, readOnly, data }: SectionProps) {
       </div>
       <FormField field="providerId" label={t("模型")} error={form.shown.providerId} help={d.providerId === "demo" ? t("演示模型只走固定流程，处理真实任务请选一个模型连接。") : undefined}>
         {(a) => (
-          <Pick label={FIELD_LABEL.providerId} value={d.providerId} onChange={(v) => form.set("providerId", v)} options={providerOptions(data.resources, d.providerId, data.settings.defaultProviderId)} {...a} {...guard} />
+          <Pick label={FIELD_LABEL.providerId} value={modelChoiceValue(data.resources, d.providerId, d.model)} onChange={(v) => form.update(applyModelChoice(v, d))} options={providerOptions(data.resources, d.providerId, data.settings.defaultProviderId, d.model)} {...a} {...guard} />
         )}
       </FormField>
     </Group>

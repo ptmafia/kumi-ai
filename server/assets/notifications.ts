@@ -14,7 +14,14 @@ import { log } from "../log";
 /** review_requested / review_responded（10 分钟内合并）/ review_closed：评审单（交互卡片 §6.3） */
 /** ontology_auto_apply：本体自动应用了只新增的变更（计划 M2-7），通知能编辑的人，点了去本体概览（可以撤销） */
 /** ontology_rule：自动规则的提醒；ontology_rule_paused：自动规则暂停了（data.reason = "expiring" 是快到期的提醒）（本体 P1） */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused";
+/** billing：套餐与账单的提醒（计费计划 §A.6），data.event 见 BillingNotificationEvent，点了去「套餐与账单」 */
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "billing";
+/** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
+export type BillingNotificationEvent =
+  | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"
+  | "invoice_overdue" | "payment_received" | "models_paused" | "upgrade_requested" | "downgraded"
+  // B10：对账不一致（只发给平台管理员）
+  | "reconcile_mismatch";
 
 export async function notify(n: { workspaceId: string; userId: string; actorId: string; kind: NotificationKind; assetId: string | null; data: Record<string, unknown> }): Promise<void> {
   if (!n.userId || n.userId === n.actorId) return;

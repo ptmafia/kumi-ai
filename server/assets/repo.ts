@@ -304,6 +304,7 @@ export async function updateAsset(
     if (getDataSource().options.type !== "better-sqlite3")
       await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id, ws: ctx.workspaceId }).getOne();
     const old = await getAsset(ctx, id, { need: o.need ?? "edit" });
+    assertNotPlatformManaged(ctx, old);
     const kind = patch.kind ?? old.kind;
     const name = patch.name ?? old.name;
     const fields: Partial<AssetRow> = { updatedBy: ctx.userId || "system" };
@@ -485,6 +486,7 @@ export async function previewMove(ctx: Context, id: string, parentId: string | n
 export async function patchAsset(ctx: Context, id: string, p: { name?: string; description?: string; parentId?: string | null; sharing?: "follow" | "keep" }): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "edit", withData: false });
   assertAppAuthor(ctx, a);
+  assertNotPlatformManaged(ctx, a);
   const fields: Partial<AssetRow> = { updatedAt: now(), updatedBy: ctx.userId || "system" };
   if (p.name !== undefined) {
     const name = p.name.trim();
@@ -515,6 +517,7 @@ export async function shareAsset(
 ): Promise<{ visibility: string; grants: { userId: string; permission: string }[] }> {
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
   assertAppAuthor(ctx, a);
+  assertNotPlatformManaged(ctx, a);
   if (ctx.role === "viewer") fail(403, "查看者不能分享");
   let before = new Map<string, Level>();
   await transaction(async () => {
@@ -587,6 +590,14 @@ export function onPurge(kind: AssetKind, hook: PurgeHook) {
   purgeHooks.set(kind, [...(purgeHooks.get(kind) ?? []), hook]);
 }
 
+/**
+ * 「Kumi 模型」连接（计费 B1；硬约束 2 的例外）由平台维护：租户不能改内容、设密钥、改名、移动、分享、删除。
+ * 系统维护（ctx.system：建连接、保留期清理）不受限。按资产摘要里的 protocol 判断，不用读明细。
+ */
+export function assertNotPlatformManaged(ctx: Context, a: Pick<AssetMeta, "kind" | "summary">): void {
+  if (!ctx.system && a.kind === "provider" && (a.summary as { protocol?: unknown } | undefined)?.protocol === "kumi") fail(403, "Kumi 模型由平台提供，不能修改或删除");
+}
+
 /** 应用只有作者能改名、分享、删除（下线影响所有安装者；与 guardAppUpdate、setVisibility 一致） */
 function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): void {
   if (a.kind === "app" && !ctx.system && a.ownerId !== ctx.userId) fail(403, "应用只有作者能修改、分享或删除");
@@ -614,6 +625,7 @@ export function onTrash(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => P
 export async function trashAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", withData: false });
   assertAppAuthor(ctx, a);
+  assertNotPlatformManaged(ctx, a);
   // 目录结构锁内算「目录里有什么、谁能删」：期间不会有内容被移进 / 移出这个目录
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
@@ -676,6 +688,7 @@ function assertNoStuck(ctx: Context, inside: AssetRow[], perms: Map<string, Leve
 export async function purgeAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true });
   assertAppAuthor(ctx, a);
+  assertNotPlatformManaged(ctx, a);
   const inside = a.kind === "folder" ? await descendantRows(ctx, a.id, true) : [];
   const perms = ctx.system ? null : await permissionsOf(ctx, inside);
   if (!ctx.system) assertNoStuck(ctx, inside, perms);

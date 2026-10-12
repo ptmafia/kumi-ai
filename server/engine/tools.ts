@@ -118,6 +118,7 @@ import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
+import { runMeterFor } from "../billing/meter.ts";
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -255,6 +256,8 @@ export type ToolContext = {
    * 用到 env 的工具先 await 它（sandboxEnvOf）。
    */
   sandboxReady?: Promise<void>;
+  /** 沙箱没打开的原因要原样告诉模型时（平台托管沙箱积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
+  sandboxError?: string;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
   sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
   /**
@@ -369,9 +372,14 @@ export function childToolContextFor(
     activated: new Map(),
     subToolsets: parent.subToolsets,
     env: parent.env,
+    ...(parent.sandboxError ? { sandboxError: parent.sandboxError } : {}),
   };
   // 父运行的沙箱还在后台打开：就绪后子 Agent 也拿到同一个
-  if (parent.sandboxReady) child.sandboxReady = parent.sandboxReady.then(() => void (child.env = parent.env));
+  if (parent.sandboxReady)
+    child.sandboxReady = parent.sandboxReady.then(() => {
+      child.env = parent.env;
+      if (parent.sandboxError) child.sandboxError = parent.sandboxError;
+    });
   return child;
 }
 
@@ -1863,6 +1871,8 @@ export async function compileTools(
           cascadeParent.set(childRunId, parentRunId);
           // 运行注册表：子 lane 的 toolContext / systemPrompt / 审批 / 生成参数钩子按
           // childRunId 反查到子 Agent 的那份（server/engine/run-context.ts）。
+          // 计量（计费 B2）：子运行的用量记在子运行上（usage 事件按 lane 过滤），来源与名下沿用父运行，模型是子 Agent 的
+          const childMeter = await runMeterFor(toolContext.ctx, target, parentSessionId, runOf(parentRunId)?.meter ? { parent: runOf(parentRunId)!.meter } : {}).catch(() => undefined);
           unregisterChild = registerRun({
             runId: childRunId,
             ctx: toolContext.ctx,
@@ -1872,6 +1882,7 @@ export async function compileTools(
             sessionId: parentSessionId,
             parentRunId,
             turns: 0,
+            ...(childMeter ? { meter: childMeter } : {}),
             // 评估运行里的子 Agent 同样不进收尾轮（server/engine/loop-guard.ts）
             ...(runOf(parentRunId)?.noWrapUp ? { noWrapUp: true } : {}),
             ...(runOf(parentRunId)?.locale ? { locale: runOf(parentRunId)!.locale } : {}),
@@ -1959,6 +1970,9 @@ export async function compileTools(
               outputTokens: childOutputTokens,
               toolCalls: toolCallCount,
               cost: runOf(childRunId)?.cost ?? 0,
+              cacheReadTokens: runOf(childRunId)?.cacheReadTokens ?? 0,
+              cacheWriteTokens: runOf(childRunId)?.cacheWriteTokens ?? 0,
+              credits: runOf(childRunId)?.credits ?? 0,
               reasoningMs: Math.round(runOf(childRunId)?.reasoningMs ?? 0),
               guard: ((g) => (g ? JSON.stringify(g) : null))(summarizeGuard(runOf(childRunId))),
               error: finalError || null,

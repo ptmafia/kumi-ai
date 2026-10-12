@@ -7,14 +7,15 @@ const toolLabeler = () => (labeler ??= createLabeler([]));
 import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
 import { ROLE_LABEL, type Role } from "./permissions";
+import { upgradeRequestText } from "@/features/billing/billingCopy";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "billing";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean } };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean; /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string };
   createdAt: number;
   read: boolean;
 };
@@ -106,6 +107,28 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.topic === "ontology_consent") return actor ? t("{actor} 请你同意「{name}」保存个人信息", { actor, name }) : t("有成员请你同意「{name}」保存个人信息", { name });
       // 成员请所有者完成系统集成的设置（K-02）
       return actor ? t("{actor} 请你完成系统集成「{name}」的设置", { actor, name }) : t("有成员请你完成系统集成「{name}」的设置", { name });
+    case "billing":
+      // 计费（计划 §A.6）：各事件的句子由 B3 / B5 / B10 补，其余先给通用句
+      // 积分（B3）：用到 80%、用完、透支也用完
+      if (n.data.event === "credits_80") return t("本月积分已用了 80%");
+      if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
+      if (n.data.event === "credits_out") return t("积分已用完。为了让正在进行的回答写完，又先借用了一点积分，之后发放或购买的积分会先补上这部分；正在进行的会话已请 Agent 写出总结，购买积分或升级后可以继续提问");
+      // 订阅与支付（B5）：续费失败、下一期付款通知书、到期未付 / 通知书过期、已到账、降为免费版
+      if (n.data.event === "payment_failed") return t("续费扣款没有成功，请更新付款方式");
+      if (n.data.event === "renewal_due") return t("下一期的付款通知书已生成，请在到期前完成对公转账");
+      if (n.data.event === "invoice_overdue") return n.data.reverted ? t("付款通知书 14 天未到账，已回到原来的套餐") : t("套餐已到期但还没有收到付款，请尽快完成付款");
+      if (n.data.event === "payment_received") return t("已确认收到付款");
+      if (n.data.event === "downgraded") return t("工作空间已改为免费版，数据都还在");
+      // 试用与风控（B10）：试用快到期 / 已结束；Kumi 模型被暂停（发给所有者，以及带 admin 的发给平台管理员）；对账不一致（只给平台管理员）
+      if (n.data.event === "trial_ending") return t("专业版试用还剩 {n} 天，到期后改为免费版", { n: n.data.days ?? 3 });
+      if (n.data.event === "trial_ended") return t("专业版试用已结束，工作空间已改为免费版，数据都还在");
+      if (n.data.event === "models_paused" && n.data.admin)
+        return n.data.reason === "dispute" ? t("工作空间「{name}」收到拒付，Kumi 模型已暂停，请在平台管理「订阅」里处理", { name: n.data.wsName ?? "" }) : t("工作空间「{name}」的 Kumi 模型用量异常，已自动暂停，请在平台管理「订阅」里核对", { name: n.data.wsName ?? "" });
+      if (n.data.event === "models_paused") return n.data.reason === "dispute" ? t("收到一笔拒付，Kumi 模型已暂停使用，请联系我们处理；自带 API Key 的模型照常可用") : t("Kumi 模型用量异常，已暂停使用，请联系我们恢复；自带 API Key 的模型照常可用");
+      if (n.data.event === "reconcile_mismatch") return t("工作空间「{name}」的积分账目对不上，请在平台管理「订阅」里核对", { name: n.data.wsName ?? "" });
+      // 成员被套餐或积分拦下，请所有者处理（B7；服务端同一原因 24 小时一次）
+      if (n.data.event === "upgrade_requested") return upgradeRequestText(n.data.reason, (n.data as { feature?: string }).feature, actor);
+      return t("套餐与账单有新的提醒");
     default:
       return actor ? t("{actor} 有一条新动态", { actor }) : t("有一条新通知");
   }
@@ -127,6 +150,9 @@ function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
   if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "sandbox" ? "sandbox" : "publish" };
   if (n.kind === "handover") return { name: "assets" };
+  // 发给平台管理员的（Kumi 模型被暂停、对账不一致）：去平台管理「订阅」并打开那个工作空间的抽屉
+  if (n.kind === "billing" && n.data.admin && n.data.workspaceId) return { name: "subscriptions", ws: n.data.workspaceId };
+  if (n.kind === "billing") return { name: "settings", tab: "billing" };
   if (n.kind === "role") return n.data.role === "owner" ? { name: "settings", tab: "members" } : null;
   if (!n.assetId || !n.assetAvailable) return null;
   // 自动规则（P1 N5）：有 Agent 分析 / 准备动作的会话就去会话，否则去本体概览并打开「自动规则」抽屉（?rules=）

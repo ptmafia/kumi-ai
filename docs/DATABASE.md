@@ -116,8 +116,8 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000036000-AppTables`：应用的结构化数据表（[设计](superpowers/specs/2026-10-09-app-tables-design.md) §3）。`asset_tables` 加 `name`（manifest 里的表名，`''` 是应用的键值存储；mysql `VARCHAR(64)`）、`schema`（当前生效的表结构 JSON，大文本、可空）、`schemaHash`；唯一索引从 `(workspaceId, appRef, userId)` 改为 `uq_asset_tables_name (workspaceId, appRef, name, userId)`。`table_rows` 加 `createdAt`（旧行取 `updatedAt`）、`createdBy`、`updatedBy`，与索引槽位 `t1..t4`（文本）、`n1..n4`（`DOUBLE` / `DOUBLE PRECISION` / `REAL`）、`u1`、`u2`（唯一），索引 `idx_table_rows_t1..n4 (tableId, 槽位)`、`idx_table_rows_created (tableId, createdAt)`、唯一 `uq_table_rows_u1/u2 (tableId, 槽位)`。文本槽位与 `key` 改成二进制排序：pg `COLLATE "C"`、mysql `utf8mb4_bin`（sqlite 本来就是 BINARY），三种数据库的比较与排序因此一致（区分大小写、按码点）——mysql 默认的 `utf8mb4_0900_ai_ci` 不区分大小写，主键 `A@x.com` 与 `a@x.com` 会撞。加列、建索引前查存在，可重复执行。
 
 - `1758000039000-Ontology`：本体（[设计](superpowers/specs/2026-10-10-ontology-design.md) §1.7.1，[P0 计划](superpowers/plans/2026-10-10-ontology-p0.md) §A.8），新建 13 张表，见 §5「本体的表」。P0 读写前 7 张，`onto_identities` / `onto_sync_states` / `onto_sync_runs` / `onto_quarantine` / `onto_consents` / `onto_suppressions` 先建好、P1 才用。建表前查存在，索引重复忽略，可重复执行；`down` 删掉 13 张表。
-
 - `1758000040000-OntologyP1`：本体 P1（[设计](superpowers/specs/2026-10-11-ontology-p1-design.md)，[P1 计划](superpowers/plans/2026-10-11-ontology-p1.md) §A.9），新建 7 张表（`scheduled_jobs`、`onto_owners`、`onto_rules`、`onto_rule_states`、`onto_rule_runs`、`onto_gaps`、`onto_aliases`，见 §5「本体 P1 的表」），旧表加列：`actions.detached`（INT NOT NULL DEFAULT 0，脱离会话、等人处理的动作，例如自动规则准备好的动作）与 `actions.expiresAt`（毫秒，可空），索引 `idx_actions_detached (workspaceId, detached, expiresAt)`；`memberships.ruleMail`（INT NOT NULL DEFAULT 1，自动规则每日汇总邮件的个人开关）。旧行由默认值回填。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 先删索引再删列（sqlite 不能删带索引的列），再删 7 张表。
+- `1758000050000-Billing`：计费（[设计](superpowers/specs/2026-10-11-billing-design.md) 第 10 节，[计划](superpowers/plans/2026-10-11-billing.md) §A.4），新建 9 张表（含价目表 `billing_catalog`），见 §5「计费的表」；`users` 加 `emailVerifiedAt`（可空，平台管理员按邮箱识别时只认已验证的）；`runs` 加 `cacheReadTokens`、`cacheWriteTokens`（`INT NOT NULL DEFAULT 0`）与 `credits`（`BIGINT NOT NULL DEFAULT 0`，这次运行扣的毫积分）。同时给每个已有工作空间补一行「内部」套餐的订阅（`plan = internal`、`status = active`、`interval = none`、`channel = none`、`seats = 0`、`periodStart` = 迁移时间；`KUMI_REGION=cn` 时币种 CNY，否则 USD）与一行余额（一个月周期、全 0）——不计费、不设限，行为与计费前一致；已有的不重复补。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 删掉 9 张表与 `runs` 的 3 列、`users.emailVerifiedAt`。时间戳 `1758000050000` 与本体 P1 的 `1758000040000` 错开。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
@@ -297,6 +297,24 @@ pg/mysql。
 - 关系（`server/ontology/links.ts`）的基数检查与建关系在 SERIALIZABLE 事务里（pg / mysql；sqlite 本来串行），并发冲突重试。
 - 配额按工作空间：`ONTOLOGY_MAX_OBJECTS`（默认 2,000,000）、`ONTOLOGY_MAX_LINKS`（默认 4,000,000），软删的行在彻底删除前仍占配额；单个对象 `value` ≤ 16 KB（`server/ontology/quota.ts`）。
 - 保留期（`server/ontology/retention.ts`，`runRetention` 调用）：软删 30 天或 `expiresAt` 到期的对象连同关系、扩展值、历史、违反记录彻底删除；软删 30 天的关系、关闭 30 天的违反记录、7 天的隔离区记录删除；每批 500 个。
+
+### 计费的表（迁移 `1758000050000-Billing`）
+
+单位一律整数（BIGINT，sqlite `INTEGER`）：积分是**毫积分**（1 积分 = 1000），成本是**微美元**（$1 = 1,000,000），账单金额是**最小货币单位**（分 / 円 / cent）。禁止浮点累加。JSON 列（`price`、`overrides`、`scheduled`、`previous`、`paymentMethod`、`billingDetails`、`notified`、`lines`、`applies`、`taxInvoice`、`billing_catalog.data`）在 mysql 上是 `LONGTEXT`。`interval`、`key`、`number`、`by` 是保留字或易冲突，迁移里一律加引号，实体照常用（TypeORM 自己加引号）。
+
+| 表 | 用途 | 唯一索引 / 主键 | 普通索引 |
+|---|---|---|---|
+| `billing_subscriptions` | 每个工作空间一行订阅：`plan` / `planVersion`、价格快照 `price`、企业合同的权益覆盖 `overrides`、`status`（trialing / active / pending_payment / past_due / canceled）、`interval`、`currency`、`region`、`seats`、周期、试用 / 取消 / 逾期时间、计划中的变更 `scheduled`、线下开通的回退点 `previous`、渠道与渠道 id、付款方式摘要、开票信息、`freeMailTrial` | `uq_billing_subscriptions_ws (workspaceId)` | 全局（例外）：`idx_billing_subscriptions_status (status, periodEnd)`（`billingTick` 扫）、`idx_billing_subscriptions_ref (subscriptionRef)`（webhook 查） |
+| `credit_balances` | 每个工作空间一行余额（毫积分）：本周期起止、`monthly` / `included` / `purchased` / `overdraftLimit` / `usedThisPeriod`、已发的阈值通知 `notified`、暂停 `pausedAt` / `pausedReason`、乐观锁 `version` | 主键 `workspaceId` | — |
+| `credit_grants` | 每次发放一批积分（`kind`：period / purchase / trial / grant），`amount` / `remaining`、`expiresAt`、来源账单、原因、操作人 `by` | — | `idx_credit_grants_kind (workspaceId, kind, expiresAt)` |
+| `credit_ledger` | 余额的每一次变化（只追加）：`delta`、`bucket`（included / purchased）、`reason`、关联的发放 / 用量、`balanceAfter` | — | `idx_credit_ledger_at (workspaceId, at)` |
+| `usage_events` | 每次模型请求 / 每段沙箱分钟（只追加）：谁（`userId`，记在谁名下见 ARCHITECTURE「计费 · 计量」）、来源（`source`：conversation / app / api / eval / builder / draft / title / sandbox / rule（自动规则）/ compare（变更前后对比）/ gap（整理没对上的叫法））与 `sourceRef`（应用引用 / API Key id / 评估任务 id / 会话 id / 一次起草）、运行、Agent、连接与模型、是否 Kumi 模型（`managed`）、四类 tokens（`inputTokens` 是未命中缓存的输入）、分钟、成本（微美元，自带 Key 也算作参考）、毫积分（自带 Key 为 0） | — | `(workspaceId, at)`、`(workspaceId, userId, at)`、`(workspaceId, source, at)`、`(workspaceId, runId)` |
+| `model_prices` | 计费用的模型目录价（全局表，微美元 / 百万 tokens，带生效时间）：启动时从 `shared/billing/models.ts` 同步，目录 id 与上游模型名各一行，单价变了插新行、不改旧行；用量按发生时的生效价算 | `uq_model_prices_effective (model, effectiveFrom)`（全局，例外） | — |
+| `billing_invoices` | Kumi 侧的每一笔应收（Stripe 账单的镜像 + 线下付款通知书）：编号 `number`（`KM-<yyMM>-<4 位>`）、种类、渠道、状态、金额、明细 `lines`、到账后生效的内容 `applies`、线下识别码 `reference`、到期 / 到账时间、渠道 id、托管页 `hostedUrl`（`TEXT`）、发票登记 `taxInvoice` | `uq_billing_invoices_number (number)`（全局，例外） | `idx_billing_invoices_created (workspaceId, createdAt)`；全局（例外）：`idx_billing_invoices_due (status, dueAt)`、`idx_billing_invoices_channel_ref (channelRef)` |
+| `trial_claims` | 试用一次的判定键（`email:…`、`domain:…`、`card:…`），插入撞主键 = 已经试用过 | 主键 `key`（`VARCHAR(255)`，utf8mb4 约 1 KB，在 3,072 字节内） | — |
+| `billing_catalog` | 价目表（全局）：平台管理员建的套餐 / 积分包版本（`kind` plan / pack、`key` 套餐 id / 积分包 id、`version`、`status` draft / active / retired、版本数据 `data`），覆盖代码默认目录；每个键同一时间只有一个上架版本（上架时条件更新把旧的改成 retired） | `uq_billing_catalog_version (kind, key, version)`（全局，例外） | `idx_billing_catalog_status (kind, status)` |
+| `runs`（加列） | `cacheReadTokens` / `cacheWriteTokens`：这次运行（不含子运行，子运行在自己那一行）缓存命中 / 缓存写入的输入 tokens，`inputTokens` 不含这两项；`credits`：这次运行扣的毫积分（自带 Key、演示模型为 0）。三列等于这次运行 `usage_events` 之和，运行收尾时写；默认 0，旧运行不回填 | — | — |
+| `users`（加列） | `emailVerifiedAt`（毫秒，可空）：`PLATFORM_ADMIN_EMAILS` 只认已验证邮箱的账号 | — | — |
 
 ### 其他差异
 

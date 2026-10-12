@@ -18,6 +18,7 @@ import { api, del, patch, post, workspaceId } from "@/api";
 import type { ChatMessage, Run, Session, SubRun } from "../../../shared/types";
 import { emitAppEvent } from "@/lib/appEvents";
 import { createInflightGuard } from "@/lib/inflight";
+import { markBillingHandled } from "@/features/billing/useUpgradePrompt";
 import { createDeltaBatcher } from "./eventBatcher";
 import { readRunEvents, runEventEffect, type FreshBoundary, type RunEventsLostReason } from "./runEvents";
 import { initialLive, liveReducer, type RunEvent } from "./runState";
@@ -174,7 +175,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     const status = (e as { status?: number }).status;
     const code = (e as { code?: string }).code;
     const message = status === undefined ? NETWORK_SEND_FAILED : (e as Error).message;
-    dispatch({ type: "sendFailed", input, message });
+    if (status === 402 && code === "credits_exhausted") {
+      // 积分用完：会话页输入框上方的提示条（CreditsBar）就是这次的说明与入口，不再弹升级对话框、不出错误卡片
+      markBillingHandled(e);
+      dispatch({ type: "sendBlocked" });
+    } else dispatch({ type: "sendFailed", input, message });
     return { ok: false, status, message, ...(code ? { code } : {}) };
   };
 

@@ -2,6 +2,7 @@ import { createApiClient, readErrorMessage, type ApiOptions } from "@/lib/apiCli
 import { emitAppEvent } from "@/lib/appEvents";
 import { APP_VERSION, createVersionWatcher } from "@/lib/appVersion";
 import { readStorage, writeStorage } from "@/lib/storage";
+import { isBillingErrorCode } from "../shared/billing/errors.ts";
 
 const WORKSPACE_KEY = "kumi-workspace";
 export let workspaceId = readStorage(WORKSPACE_KEY) || "";
@@ -19,7 +20,16 @@ const client = createApiClient({
 });
 
 export type { ApiOptions };
-export const api = client.request;
+/**
+ * 写操作被计费 402 拦下（plan_required / credits_exhausted / …，计费 B7）：交给外壳的升级对话框兜底——
+ * 调用方用 useUpgradePrompt 认领了就不重复处理（src/features/billing/useUpgradePrompt.ts）。读请求不弹。
+ */
+export const api = <T = any>(path: string, options: ApiOptions = {}): Promise<T> =>
+  client.request<T>(path, options).catch((e: unknown) => {
+    const err = e as { status?: number; code?: unknown } | null;
+    if (err?.status === 402 && isBillingErrorCode(err.code) && (options.method ?? "GET").toUpperCase() !== "GET") emitAppEvent("billingRequired", e);
+    throw e;
+  });
 /** 原样拿回 Response 的请求（下载 blob）：同样带工作空间头、超时与 401 处理 */
 export const apiFetch = client.fetchRaw;
 export { readErrorMessage };

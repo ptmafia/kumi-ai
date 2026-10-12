@@ -1,10 +1,11 @@
 // 应用商店（spec 2026-10-06 §7）：平台管理员把应用上架成快照，任何空间的成员都能安装。
 //
-// 平台管理员：.env 的 PLATFORM_ADMIN_USER_IDS（逗号分隔的用户 ID）。
+// 平台管理员：见 server/platform-admin.ts（PLATFORM_ADMIN_USER_IDS / PLATFORM_ADMIN_EMAILS）。
 // 上架 = 快照：从源应用当前版本的构建产物（bundleSha）重新发布成独立脚本 s-<短 id>，快照 zip 另存在
 // DATA_DIR/artifacts/__store__/<sha>（下架会把脚本换成墓碑，重新上架要从快照恢复）。创建者之后再发布不影响商店，
 // 直到管理员「更新上架版本」。源应用被删除后商店版本照常可用。
 import { zipSync } from "fflate";
+import { isPlatformAdmin } from "../../platform-admin.ts";
 import { isUniqueViolation, repo } from "../../db/data-source.ts";
 import { AppInstalls, StoreListings, Users, type StoreListingRow } from "../../db/entities.ts";
 import { audit, fail, id, now, sha, type Context } from "../../store";
@@ -34,21 +35,8 @@ const unpack = (r: StoreListingRow): StoreListing => ({
   status: r.status === "listed" ? "listed" : r.status === "pending" ? "pending" : "delisted",
 });
 
-/**
- * 平台管理员按用户 ID 指定（PLATFORM_ADMIN_USER_IDS，逗号分隔；用户 ID 在「个人菜单 → 账号设置」里能看到）。
- * 不按邮箱：Kumi 不验证邮箱，空间所有者能用任意邮箱建成员、开放注册时任何人能注册任意邮箱（审查 I1）。
- */
-const adminIds = () =>
-  new Set(
-    String(process.env.PLATFORM_ADMIN_USER_IDS ?? "")
-      .split(",")
-      .map((e) => e.trim())
-      .filter(Boolean),
-  );
-
-export async function isPlatformAdmin(userId: string): Promise<boolean> {
-  return adminIds().has(userId);
-}
+/** 平台管理员的识别统一在 server/platform-admin.ts（PLATFORM_ADMIN_USER_IDS 与已验证的 PLATFORM_ADMIN_EMAILS 取并集） */
+export { isPlatformAdmin };
 
 export async function requirePlatformAdmin(ctx: Context): Promise<void> {
   if (ctx.apiKeyId || !(await isPlatformAdmin(ctx.userId))) fail(403, "只有平台管理员可以管理应用商店");

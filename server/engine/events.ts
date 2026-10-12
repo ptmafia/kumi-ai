@@ -36,11 +36,12 @@
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
 import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { emit, enqueueRunWrite } from "../runtime";
-import { runOf } from "./run-context";
+import { markUsageDone, runOf } from "./run-context";
 import { now, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions } from "../db/entities.ts";
 import { createStreamRedactor, workspaceRedactor, type Redactor } from "../redact.ts";
+import { meterModelUsage } from "../billing/meter.ts";
 
 /** 从 AgentMessage 里抽取纯文本，与 server/runtime.ts 里未导出的 messageText 逻辑
  * 等价（那个不是导出成员，且 runtime.ts 第 3 期要整体删除，不值得为了复用去改它
@@ -288,8 +289,35 @@ export async function subscribeLaneEvents(
         const usageLane = (event as any).lane;
         if (typeof usageLane === "string" && usageLane !== lane.name) break;
         const rec = runOf(runId);
-        const total = (event as any).row?.usage?.cost?.total;
-        if (rec && typeof total === "number" && Number.isFinite(total)) rec.cost = (rec.cost ?? 0) + total;
+        const u = (event as any).row?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } } | undefined;
+        const total = u?.cost?.total;
+        const priced = typeof total === "number" && Number.isFinite(total) && total > 0;
+        if (rec && priced) rec.cost = (rec.cost ?? 0) + total;
+        if (!rec || !u) break;
+        // 计量（计费 B2，设计 4.2）：缓存 tokens 当场累计；每次模型请求记一行 usage_events（按生效价算成本，Kumi 模型记积分）。
+        // 写库排进本运行的事件链（不阻塞事件回调）；收尾前 await eventsFlushed 之后 rec 上的积分与估算成本都已累计完。
+        rec.cacheReadTokens = (rec.cacheReadTokens ?? 0) + (u.cacheRead || 0);
+        rec.cacheWriteTokens = (rec.cacheWriteTokens ?? 0) + (u.cacheWrite || 0);
+        // 计费 B3：记下收到一次 usage，处理完（扣减落库或不用记）再 markUsageDone，下一次请求前据此等扣减落库
+        rec.usageSeen = (rec.usageSeen ?? 0) + 1;
+        const m = rec.meter;
+        const usage = { input: u.input || 0, output: u.output || 0, cacheRead: u.cacheRead || 0, cacheWrite: u.cacheWrite || 0 };
+        if (!m || !(usage.input || usage.output || usage.cacheRead || usage.cacheWrite)) {
+          markUsageDone(rec);
+          break;
+        }
+        const at = now();
+        enqueueRunWrite(runId, "usage_events", async () => {
+          try {
+            const r = await meterModelUsage({ ...m, runId, usage, at });
+            rec.credits = (rec.credits ?? 0) + r.credits;
+            if (r.out) rec.creditsOut = true;
+            // 连接上没填单价（pi-ai 算出 0）：runs.cost 按价目表的参考成本记，不再一直是 0
+            if (!priced) rec.cost = (rec.cost ?? 0) + r.costMicros / 1_000_000;
+          } finally {
+            markUsageDone(rec);
+          }
+        });
         break;
       }
       case "queue_update": {

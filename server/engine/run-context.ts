@@ -48,7 +48,31 @@ export type RunRecord = {
   guard?: import("./loop-guard").LoopGuardState;
   /** 到上限时不进收尾轮、直接停（评估运行：照原上限打分；子运行沿用父运行的） */
   noWrapUp?: boolean;
+  /** 计量（计费 B2，server/billing/meter.ts 的 runMeterFor）：usage 事件记在谁名下、来源、模型；演示模型没有 */
+  meter?: import("../billing/meter").RunMeter;
+  /** usage 事件累计的缓存读 / 写 tokens 与毫积分，运行收尾写进 runs.cacheReadTokens / cacheWriteTokens / credits（server/engine/events.ts） */
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  credits?: number;
+  /** 计量时扣减给出「透支用光」（计费 B3 接收尾轮） */
+  creditsOut?: boolean;
+  /**
+   * 计费 B3：这次运行收到的 usage 事件数 / 已处理完（扣减落库或不用记）的个数、第一次模型请求前上下文里已有的回复条数。
+   * 下一次请求前（loop-guard 的 transform_context）等上一次回复的扣减落库，再判积分是否用完（usage 事件经 lane.watch 异步送达）
+   */
+  usageSeen?: number;
+  usageDone?: number;
+  usageWaiters?: (() => void)[];
+  assistantBase?: number;
 };
+
+/** 一次 usage 事件处理完了（扣减落库，或不用记）：叫醒在等的下一次请求（计费 B3） */
+export function markUsageDone(rec: RunRecord): void {
+  rec.usageDone = (rec.usageDone ?? 0) + 1;
+  const waiters = rec.usageWaiters ?? [];
+  rec.usageWaiters = [];
+  for (const w of waiters) w();
+}
 
 const runs = new Map<string, RunRecord>();
 

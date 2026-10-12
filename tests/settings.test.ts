@@ -24,10 +24,12 @@ import { SandboxFields } from "../src/features/settings/SandboxFields.tsx";
 const provider = (data: any = {}, extra: any = {}) =>
   ({ id: "provider_1", kind: "provider", name: "团队默认模型", workspaceId: "w", hasSecret: true, createdAt: 1, updatedAt: 1, data: { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-5", contextWindow: 128000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: true, supportsImages: false, maxRetries: 2, ...data }, ...extra }) as any;
 
-test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型连接和数据与存储，访问其他子页回到模型连接（spec §12.1）", () => {
-  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"]);
-  assert.deepEqual(visibleSettingsTabs("editor"), ["models", "data"]);
-  assert.deepEqual(visibleSettingsTabs("viewer"), ["models", "data"]);
+test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型连接、用量和数据与存储，访问其他子页回到模型连接（spec §12.1；计费设计 7.2）", () => {
+  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "billing", "usage", "api-keys", "sandbox", "publish", "sharing", "audit", "data"]);
+  assert.deepEqual(visibleSettingsTabs("editor"), ["models", "usage", "data"]);
+  assert.deepEqual(visibleSettingsTabs("viewer"), ["models", "usage", "data"]);
+  assert.equal(resolveSettingsTab("billing", "editor"), "models");
+  assert.equal(resolveSettingsTab("usage", "member"), "usage");
   assert.equal(resolveSettingsTab("members", "viewer"), "models");
   assert.equal(resolveSettingsTab("audit", "editor"), "models");
   assert.equal(resolveSettingsTab("data", "viewer"), "data");

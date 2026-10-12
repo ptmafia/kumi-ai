@@ -35,7 +35,7 @@ import { In } from "typeorm";
 import { log } from "../log";
 import { computeMetric, type MetricResult } from "./metrics.ts";
 import { unitOf, type OntologyRuntime } from "./runtime.ts";
-import { canNotifyOthers, computeHits, ruleEdges, ruleEnv, ruleOwnersOf, stepStates, zonedTime, type EdgeState, type Hits } from "./rules.ts";
+import { canNotifyOthers, computeHits, ruleEdges, ruleOwnersOf, ruleQuota, stepStates, zonedTime, type EdgeState, type Hits } from "./rules.ts";
 import type { DailySource } from "./segments.ts";
 import { schedulerNow } from "../engine/scheduler.ts";
 
@@ -275,10 +275,15 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
 
   const agentThen = p.draft.then.find((t): t is { agent: string; ask: string } => "agent" in t);
   const limits = { ...RULE_DEFAULTS.limits, ...(p.draft.limits ?? {}) };
+  // 费用上限与实际执行的额度同一个来源（takeAgentRun）：每条规则每天 min(规则的, 默认上限)，工作空间每天按套餐（ruleQuota，计费 B12）；
+  // 每条规则的次数不会超过工作空间的。套餐不含请 Agent 分析时工作空间是 0
+  const showQuota = p.op === "create" || p.op === "update";
+  const workspaceRuns = showQuota ? await ruleQuota(ctx.workspaceId, "agentRunsPerDay") : null;
+  const perRule = Math.min(limits.agentRunsPerDay, RULE_DEFAULTS.limits.agentRunsPerDay, workspaceRuns ?? Infinity);
   const agent = agentThen
-    ? { id: agentThen.agent, name: p.agentName(agentThen.agent) ?? "", on: true, perDay: limits.agentRunsPerDay, ask: agentThen.ask ?? "" }
+    ? { id: agentThen.agent, name: p.agentName(agentThen.agent) ?? "", on: true, perDay: perRule, ask: agentThen.ask ?? "" }
     : p.agentOption && canNotifyOthers(p.level)
-      ? { id: p.agentOption.id, name: p.agentOption.name, on: false, perDay: limits.agentRunsPerDay, ask: "" }
+      ? { id: p.agentOption.id, name: p.agentOption.name, on: false, perDay: perRule, ask: "" }
       : undefined;
   const autoActions = p.draft.then.filter((t): t is Extract<RuleThen, { action: string }> => "action" in t && t.mode === "auto");
   const auto = autoActions.length
@@ -311,7 +316,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
     ...(p.previous && JSON.stringify(p.previous) !== JSON.stringify(sentence) ? { previous: p.previous } : {}),
     // 试跑没能完成就不能开始运行：确认按钮禁用，写原因
     ...(backtest && "failed" in backtest ? { blocked: backtest.failed } : {}),
-    ...(p.op === "create" || p.op === "update" ? { quota: { perRule: limits.agentRunsPerDay, workspace: ruleEnv().agentRunsPerDay } } : {}),
+    ...(showQuota && workspaceRuns !== null ? { quota: { perRule, workspace: workspaceRuns } } : {}),
   };
   // 能改的：阈值 / 天数 / 检查时间 → /when、/check；收件人与请 Agent 分析 → /then。暂停 / 恢复没有可改的
   const editable = p.op === "pause" || p.op === "resume" ? [] : ["/when", "/check", "/then"];

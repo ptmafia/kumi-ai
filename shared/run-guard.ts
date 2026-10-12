@@ -30,6 +30,8 @@ export const NOTICE_REMIND_FAIL = "已提醒换个做法：Agent 反复遇到同
 export const NOTICE_FINAL_LOOP = "已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具";
 export const NOTICE_FINAL_TURNS = "已达到最大轮数，最后一轮请 Agent 写出总结";
 export const NOTICE_FINAL_TIME = "已达到运行时间上限，最后一轮请 Agent 写出总结";
+/** 积分用完（透支用光）进收尾轮（计费设计 3.4、计划 §A.6） */
+export const NOTICE_FINAL_CREDITS = "积分已用完，这一轮请 Agent 先写出总结";
 export const NOTICE_ASK = "已提醒提问：Agent 说要先问清信息，但没有发出问题";
 export const NOTICE_TOOL = "已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用";
 export const NOTICE_SWALLOWED = "已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字";
@@ -46,6 +48,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
   else if (guard.wrapUp === "max_turns") out.push(NOTICE_FINAL_TURNS);
   else if (guard.wrapUp === "timeout") out.push(NOTICE_FINAL_TIME);
+  else if (guard.wrapUp === "credits") out.push(NOTICE_FINAL_CREDITS);
   return out;
 }
 
@@ -114,3 +117,15 @@ export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts } = {
     ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。）",
   },
 };
+
+/**
+ * 积分用完（透支用光）进收尾轮时给模型的提醒（计费 B3，server/engine/loop-guard.ts）：外形与上面相同，测试与走查的假模型统一剥掉。
+ * 收尾轮也失败（模型仍调工具 / 超时）时运行按 CREDITS_STOP_REASON 停下。
+ */
+export const CREDITS_REMINDERS: Texts = {
+  zh: "（提醒：这个工作空间的积分已用完，这一轮不再提供工具。请根据目前已有的结果写出总结和下一步建议；没做完的写明没做完。）",
+  en: "(Reminder: this workspace has run out of credits, so no tools are available in this turn. Write a summary of the results so far and suggest next steps; say what is unfinished.)",
+  ja: "（リマインダー：このワークスペースのクレジットを使い切ったため、このターンではツールを使えません。ここまでの結果をもとにまとめと次の一手を書いてください。終わっていないことは終わっていないと書いてください。）",
+};
+/** 停止文案（runs.error）：积分用完、收尾轮也没能写出总结；评估运行不进收尾轮，透支用光时直接按它停 */
+export const CREDITS_STOP_REASON = "积分已用完，运行已停止";

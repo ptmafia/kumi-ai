@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { promptUpgrade } from "@/features/billing/useUpgradePrompt";
 import { api, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { go } from "@/app/useRoute";
@@ -128,6 +129,8 @@ export function CreateAppDialog({
       onClose();
       go({ name: "chat", sessionId: r.sessionId });
     } catch (e) {
+      // 应用数到了套餐上限（402）：交给统一的升级对话框，不再另弹一条错误提示
+      if (promptUpgrade(e)) return;
       toast.error(t("没能开始：{error}", { error: (e as Error).message }));
     } finally {
       setBusy(false);

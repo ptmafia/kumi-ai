@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { E2B_IDLE_MS } from "./e2b-env";
 import { fireRunFinished } from "./run-hooks";
 import {
@@ -111,6 +112,8 @@ import {
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
+import { runMeterFor } from "../billing/meter.ts";
+import { canStartWithProvider } from "../billing/credits.ts";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
@@ -601,7 +604,7 @@ export async function runWithHarness(
   const runFiles = request.kind === "prompt" ? request.files : undefined;
   if (request.kind !== "template" && (request.images?.length || runFiles?.length || request.uploadIds?.length)) {
     const supports =
-      cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
+      cfg.providerId === "demo" || providerSupportsImages(await resource(ctx, cfg.providerId, "provider"), cfg.model);
     validateRunImages(request.images, supports);
     validateRunFiles(runFiles);
     if (runFiles?.length && request.uploadIds?.length) fail(400, "files 与 attachments 只能选一种");
@@ -626,7 +629,7 @@ export async function runWithHarness(
     }
   }
   if (request.kind !== "template" && referenced.length) {
-    const supports = cfg.providerId === "demo" || !!(await resource(ctx, cfg.providerId, "provider")).data.supportsImages;
+    const supports = cfg.providerId === "demo" || providerSupportsImages(await resource(ctx, cfg.providerId, "provider"), cfg.model);
     request.references = referenced;
     request.supportsImages = supports;
     // 引用的图片文件：连接支持图片时作为图片内容发给模型（与附件里的图片共用张数上限）
@@ -646,7 +649,11 @@ export async function runWithHarness(
   }
   const provider = cfg.providerId !== "demo" ? await resource(ctx, cfg.providerId, "provider") : null;
   // 必须 await：resourceSecret 是 async，漏掉的话 Promise 恒为 truthy，这道预检永不触发
-  if (provider && !(await resourceSecret(ctx, provider.id))) fail(400, "这个模型连接还没有设置 API Key");
+  // Kumi 模型（计费 B1）的 Key 在平台，不在连接上
+  if (provider && provider.data?.protocol !== "kumi" && !(await resourceSecret(ctx, provider.id))) fail(400, "这个模型连接还没有设置 API Key");
+  // 积分（计费 B3，设计 3.4）：Kumi 模型在写 runs 行之前检查档位、暂停、逾期与余额，不允许时 402 原样抛给调用方
+  // （会话发送接口、API Key、应用调 Agent 都带着 code 返回）。自带 Key 不拦
+  await canStartWithProvider(ctx, provider, cfg.model);
   // 这次运行实际生效的推理深度（消息里指定的只覆盖这一次；driveKumiRun 据此对齐 lane 的设置）
   request.reasoningLevel = effectiveReasoningLevel(provider, cfg, request.reasoningLevel);
   // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
@@ -840,6 +847,10 @@ async function driveKumiRun(
   let releaseHarness: (() => void) | undefined;
   let mainLane: AgentLane | undefined;
   let runCost = 0;
+  /** 计量（计费 B2）：本运行（不含子运行）的缓存读 / 写 tokens 与毫积分，收尾写进 runs */
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
+  let runCredits = 0;
   /** 模型推理累计时长（毫秒，server/engine/events.ts 记在运行登记上），收尾写进 runs.reasoningMs */
   let reasoningMs = 0;
   /** 运行保护的摘要（server/engine/loop-guard.ts），收尾写进 runs.guard、run_finished 与审计 */
@@ -996,8 +1007,10 @@ async function driveKumiRun(
         sandboxPlanned = true;
         let loadedSkills: Skill[] | undefined;
         const ready = (async () => {
-          const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal);
+          // 平台托管沙箱的分钟记在运行的发起者名下（与模型用量同一个人；运行登记晚于这里，记账时再取）
+          const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal, { runId, userId: () => runOf(runId)?.meter?.userId });
           if (!("env" in setup)) {
+            if (setup.creditsOut) tc.sandboxError = setup.error;
             console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
             if (!runEnded) emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
             return;
@@ -1256,7 +1269,9 @@ async function driveKumiRun(
       if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
       else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
       // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）；isEval 在上面定时间上限时已读过
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(request.timeZone ? { timeZone: request.timeZone } : {}), ...(isEval ? { noWrapUp: true } : {}) });
+      // 计量（计费 B2）：这次运行的用量记在谁名下、来源、模型（演示模型没有）。查不到只记日志，不挡运行
+      const meter = await runMeterFor(ctx, agent, sessionId).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
+      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(meter ? { meter } : {}), ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(request.timeZone ? { timeZone: request.timeZone } : {}), ...(isEval ? { noWrapUp: true } : {}) });
       // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
       // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
       // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
@@ -1422,6 +1437,13 @@ async function driveKumiRun(
       // 这不是假想：Task 17 切换默认运行时之后，integration 的取消用例变成
       // flaky，诊断日志打出 `lane存在=false` 而 DB 状态仍是 running，才定位到
       // 删除排在了 MCP 关闭之前。现在窗口只剩下面几行同步代码。
+      // 计量（计费 B2）：usage 事件的写库排在本运行的事件链上，等它们落库后运行登记上的积分 / 估算成本才完整。
+      // 排在删 lane 之前：这期间到达的取消仍能找到 lane（对已落定的 lane 是空操作），不扩大「lane 已删、终态未落库」的窗口
+      await eventsFlushed(runId).catch(() => undefined);
+      const meterRec = runOf(runId);
+      cacheReadTokens = meterRec?.cacheReadTokens ?? 0;
+      cacheWriteTokens = meterRec?.cacheWriteTokens ?? 0;
+      runCredits = meterRec?.credits ?? 0;
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
       reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
@@ -1539,6 +1561,9 @@ async function driveKumiRun(
             turns,
             toolCalls,
             cost: runCost,
+            cacheReadTokens,
+            cacheWriteTokens,
+            credits: runCredits,
             reasoningMs,
             guard: runGuard ? JSON.stringify(runGuard) : null,
             error: finalError || null,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronsUpDown, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
+import { Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { patch, post, setWorkspace, workspaceId } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
@@ -19,10 +19,14 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SETTINGS_ENTRY, PLATFORM_SECTION } from "@/features/settings/nav";
+import { billingApi, type BillingStatus } from "@/features/billing/api";
+import { accountPlanLine } from "@/features/billing/billingCopy";
+import { onBillingChanged } from "@/features/billing/billingEvents";
 import { AccountDialog } from "./AccountDialog";
 import { requestLeave } from "./leaveGuard";
 import { ROLE_LABEL } from "./permissions";
@@ -66,6 +70,22 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
   useEffect(() => {
     if (/[?&]account=mail\b/.test(location.hash)) setOpen(true);
   }, []);
+  // 套餐状态那一行：菜单打开时查一次（GET /billing/status，所有角色）；套餐变了（升级对话框里改过）清掉重查
+  const [planStatus, setPlanStatus] = useState<BillingStatus | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    billingApi
+      .status()
+      .then((s) => live && setPlanStatus(s))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open, data.workspace.id]);
+  useEffect(() => onBillingChanged(() => setPlanStatus(null)), []);
+  useEffect(() => setPlanStatus(null), [data.workspace.id]);
+  const planLine = accountPlanLine(planStatus);
   const [ruleMailBusy, setRuleMailBusy] = useState(false);
   /** 自动规则的提醒同时发邮件（每天一封）：存在自己在这个工作空间的成员关系上 */
   const toggleRuleMail = async () => {
@@ -195,6 +215,14 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          {/* 工作空间名下一行套餐状态（计费 B7；设计 7.3）：所有者点了去「套餐与账单」，其他人去「用量」；不计费的工作空间不显示 */}
+          {planLine && (
+            <DropdownMenuItem data-account-plan onSelect={() => go({ name: "settings", tab: data.workspace.role === "owner" ? "billing" : "usage" })}>
+              <CreditCard />
+              {/* 不截断：窄屏抽屉里「プロ トライアル · 残り 14 日」被截成「残り …」，剩几天正是要看的（B11 通读） */}
+              <span className="min-w-0 flex-1 break-words">{planLine}</span>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           {/* 所有角色都能进：成员、查看者只看到能看的分区（模型连接、数据与存储） */}
           <DropdownMenuItem onSelect={() => go({ name: "settings", tab: "models" })}>
@@ -252,25 +280,28 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
         </DropdownMenuContent>
       </DropdownMenu>
       <AccountDialog user={user} open={account} onClose={() => setAccount(false)} />
-      <NewWorkspaceDialog open={creating} onClose={() => setCreating(false)} refresh={refresh} />
+      <NewWorkspaceDialog open={creating} onClose={() => setCreating(false)} refresh={refresh} platformAdmin={!!data.isPlatformAdmin} />
     </>
   );
 }
 
 /** 新建工作空间（从账号菜单的工作空间子菜单打开） */
-function NewWorkspaceDialog({ open, onClose, refresh }: { open: boolean; onClose: () => void; refresh: () => Promise<void> }) {
+function NewWorkspaceDialog({ open, onClose, refresh, platformAdmin }: { open: boolean; onClose: () => void; refresh: () => Promise<void>; platformAdmin: boolean }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  // 平台管理员可以把新工作空间直接放进「内部」套餐（计费 B4）；其他人看不到这一项，服务端也会忽略
+  const [internal, setInternal] = useState(false);
   const close = () => {
     // 关掉时清空名称，下次打开是空的（M0 报告遗留第 9 条）
     onClose();
     setName("");
+    setInternal(false);
   };
   const createWorkspace = async () => {
     setBusy(true);
     const from = location.hash;
     try {
-      const w = await post("/workspaces", { name });
+      const w = await post("/workspaces", { name, ...(platformAdmin && internal ? { plan: "internal" } : {}) });
       setWorkspace(w.id);
       await refresh();
       if (location.hash === from) replaceRoute({ name: "home" });
@@ -299,6 +330,12 @@ function NewWorkspaceDialog({ open, onClose, refresh }: { open: boolean; onClose
         >
           <DialogBody>
             <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder={t("工作空间名称")} aria-label={t("工作空间名称")} autoFocus />
+            {platformAdmin && (
+              <label className="mt-3 flex items-start gap-2 text-ui text-ink-2">
+                <Checkbox className="mt-0.5" checked={internal} onCheckedChange={(v) => setInternal(!!v)} />
+                {t("使用内部套餐：不计费、不设限（只有平台管理员能选）")}
+              </label>
+            )}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" disabled={busy} onClick={close}>

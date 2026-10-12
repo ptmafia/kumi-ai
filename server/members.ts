@@ -5,6 +5,7 @@
 import { repo } from "./db/data-source.ts";
 import { Memberships, Workspaces } from "./db/entities.ts";
 import { fail, requireOwner, transaction, type Context } from "./store";
+import { checkEditorSeat, checkMemberSlot } from "./billing/limits.ts";
 import { lockTree } from "./assets/paths";
 import { notify } from "./assets/notifications";
 
@@ -27,6 +28,10 @@ export async function changeMemberRole(ctx: Context, userId: string, role: Role)
     const previous = await memberRole(ctx.workspaceId, userId);
     if (previous === role) return { role, previous, changed: false };
     if (previous === "owner" && (await repo(Memberships).countBy({ workspaceId: ctx.workspaceId, role: "owner" })) <= 1) fail(400, "工作空间至少要有一位所有者");
+    // 套餐（计费 B4，设计 6.4）：升为编辑者 / 所有者占一个编辑者席位，降为成员 / 查看者占一个成员名额（免费版最多 5 人）
+    const seat = (r: Role) => r === "owner" || r === "editor";
+    if (seat(role) && !seat(previous)) await checkEditorSeat(ctx.workspaceId);
+    if (!seat(role) && seat(previous)) await checkMemberSlot(ctx.workspaceId);
     await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId }, { role });
     return { role, previous, changed: true };
   });
@@ -47,6 +52,8 @@ export async function transferOwnership(ctx: Context, userId: string, confirmNam
     const previous = await memberRole(ctx.workspaceId, userId);
     if (previous === "owner") fail(400, "对方已经是所有者");
     if ((confirmName ?? "").trim() !== (w?.name ?? "").trim()) fail(400, "输入的工作空间名称不一致");
+    // 套餐（计费 B5，设计 6.4）：转给成员 / 查看者 = 多一位编辑者（自己从所有者改为编辑者，席位不变），先查席位
+    if (previous !== "editor") await checkEditorSeat(ctx.workspaceId);
     await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId }, { role: "owner" });
     await repo(Memberships).update({ workspaceId: ctx.workspaceId, userId: ctx.userId }, { role: "editor" });
     return previous;

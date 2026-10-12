@@ -13,6 +13,7 @@ import { HistorySkeleton } from "./HistorySkeleton";
 import { useMarkRead } from "@/app/unread";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
+import { CreditsBar, useCreditsOut } from "./CreditsBar";
 import { ReferenceScopeButton } from "./ReferenceScope";
 import { QueuePanel } from "./QueuePanel";
 import { RunTraceDialog } from "./RunTrace";
@@ -35,6 +36,8 @@ import { keepScrollAfterPrepend } from "./history";
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
   const c = useConversation({ sessionId, data, refresh });
+  // 积分用完（计费 B3，设计 3.5）：Agent 用 Kumi 模型时输入框上方一行提示
+  const creditsOut = useCreditsOut(data, c.agent, c.creditsRejected, c.live.running);
   useComposerPrefill(c.setDraft);
   // 评估这次回答 / 加入评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）
   const [evalTarget, setEvalTarget] = useState<{ runId: string; answer: string; mode: "evaluate" | "addToSet" } | null>(null);
@@ -181,6 +184,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
+            {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
             <Composer {...c.composer} status={live.running || live.approvals.length + live.questions.length ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>

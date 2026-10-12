@@ -364,7 +364,7 @@ export async function storedBenchmarkCases(ctx: Context, ref: string): Promise<{
  * 跑一遍基准问题（评估任务，异步）：draft = 用草稿回答；caseIds（P1 E2 变更前后）= 只跑这些题。返回评估任务 id 与当前的可答性。
  * 动作题（expectedAction）在评估里是记录模式（只计划、不执行），用确定性指标 expected_action 判分。
  */
-export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale; caseIds?: string[] } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
+export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boolean; agentId?: string; locale?: Locale; caseIds?: string[]; meterSource?: "compare" } = {}): Promise<{ evalRunId: string; answerability: Answerability }> {
   const draft = o.draft !== false;
   const l = await load(ctx, ref, draft);
   const cases = await casesOf(ctx, l.setId);
@@ -382,7 +382,7 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
     ...(all.some((c) => c.expectedOutput) ? [{ id: "correctness", key: "correctness", threshold: 0.5 }] : []),
     ...(all.some((c) => c.expectedAction) ? [{ id: "expected_action", key: "expected_action", threshold: 1 }] : []),
   ];
-  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft }, ...(only ? { caseIds: [...only] } : {}) });
+  const run = await createEvalRun(ctx, { kind: "dataset", agentId, setId: l.setId!, metrics, ontology: { id: l.id, draft }, ...(only ? { caseIds: [...only] } : {}), ...(o.meterSource ? { meterSource: o.meterSource } : {}) });
   return { evalRunId: run.id, answerability: checkAnswerability(l.def, { layer: l.layer, slug: l.slug, core: l.core }, cases!) };
 }
 

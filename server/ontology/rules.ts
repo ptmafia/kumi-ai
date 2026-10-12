@@ -22,6 +22,8 @@ import { atLeast, permissionOf, type Level } from "../assets/acl";
 import { getAsset, type LoadedAsset } from "../assets/repo";
 import { notify } from "../assets/notifications";
 import { log } from "../log";
+import { requireEntitlement } from "../billing/subscriptions.ts";
+import { ruleDailyQuota } from "../billing/limits.ts";
 import { consumeDailyQuota, ensureJob, registerJobKind, releaseDailyQuota, removeJob, schedulerNow } from "../engine/scheduler.ts";
 import { ontologyData, resolveOntologyId } from "./defs.ts";
 import { loadRuntime, type OntologyRuntime, type RuntimeSegment } from "./runtime.ts";
@@ -75,21 +77,34 @@ const envInt = (name: string, dflt: number) => {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n >= 0 && String(process.env[name] ?? "").trim() !== "" ? Math.floor(n) : dflt;
 };
-/** 每个工作空间每天：最多请 Agent 分析几次、最多检查几次（.env.example 写明） */
+/** 每个工作空间每天：最多请 Agent 分析几次、最多检查几次（.env.example 写明）。计费 B12 起是「内部」套餐的值，其余套餐按权益（ruleQuota） */
 export const ruleEnv = () => ({
   agentRunsPerDay: envInt(RULE_ENV.agentRunsPerDay, RULE_ENV_DEFAULTS.agentRunsPerDay),
   checksPerDay: envInt(RULE_ENV.checksPerDay, RULE_ENV_DEFAULTS.checksPerDay),
 });
 
+/** 工作空间每天的额度：按套餐（ruleAgentRunsPerDay / ruleChecksPerDay）；「内部」套餐与不限的用环境变量现值（计费 B12） */
+export async function ruleQuota(workspaceId: string, key: "agentRunsPerDay" | "checksPerDay"): Promise<number> {
+  return ruleDailyQuota(workspaceId, key === "agentRunsPerDay" ? "ruleAgentRunsPerDay" : "ruleChecksPerDay", ruleEnv()[key]);
+}
+
+/** 工作空间里的自动规则条数（套餐的 rules 上限按它算；到期了的也算，删掉才腾出名额） */
+export async function ruleCount(workspaceId: string): Promise<number> {
+  return repo(OntoRules).countBy({ workspaceId });
+}
+
+const hasAgent = (then: RuleThen[]) => then.some((t) => "agent" in t);
+
 const AGENT_RUNS_NOTE = msg("今天的自动分析次数用完了");
 /**
- * N6 用：请 Agent 分析之前占一次额度（这条规则每天 limits.agentRunsPerDay 次、工作空间每天 ONTOLOGY_RULE_AGENT_RUNS_PER_DAY 次）。
+ * N6 用：请 Agent 分析之前占一次额度（这条规则每天 limits.agentRunsPerDay 次、工作空间每天按套餐 ruleAgentRunsPerDay 次，
+ * 「内部」套餐是 ONTOLOGY_RULE_AGENT_RUNS_PER_DAY）。
  * 拿不到返回原因（运行记录与通知写「今天的自动分析次数用完了」）；占了但没真正跑起来时调 returnAgentRun 退回。
  */
 export async function takeAgentRun(rule: Pick<RuleRecord, "id" | "workspaceId" | "limits">, now = schedulerNow()): Promise<{ ok: true } | { ok: false; reason: BuildNote }> {
   const perRule = Math.min(rule.limits.agentRunsPerDay, RULE_DEFAULTS.limits.agentRunsPerDay);
   if (!(await consumeDailyQuota(rule.workspaceId, `rule_agent:${rule.id}`, perRule, now))) return { ok: false, reason: { message: AGENT_RUNS_NOTE } };
-  if (!(await consumeDailyQuota(rule.workspaceId, "rule_agent", ruleEnv().agentRunsPerDay, now))) {
+  if (!(await consumeDailyQuota(rule.workspaceId, "rule_agent", await ruleQuota(rule.workspaceId, "agentRunsPerDay"), now))) {
     await releaseDailyQuota(rule.workspaceId, `rule_agent:${rule.id}`, now);
     return { ok: false, reason: { message: AGENT_RUNS_NOTE } };
   }
@@ -384,10 +399,27 @@ export async function ontologyAccess(ctx: Context, ontologyRef: string): Promise
 /** 能不能给别人发提醒（确认卡上「通知负责人」能不能选） */
 export const canNotifyOthers = (level: Level) => atLeast(level, "edit");
 
-/** 建规则。权限见 checkRuleDraft */
+/**
+ * 建规则前的套餐检查（计费 B12）：条数到了套餐上限、或要请 Agent 分析而套餐不含 → 402 plan_required（前端弹统一的升级对话框）。
+ * 确认卡点「允许执行」时（server/engine/approval.ts 的确认前检查）与 createRule 都调。
+ */
+export async function requireRulePlan(ctx: Context, then: RuleThen[], rt?: OntologyRuntime): Promise<void> {
+  await requireEntitlement(ctx, "rules", () => ruleCount(ctx.workspaceId));
+  if (hasAgent(then)) await requireEntitlement(ctx, "ruleAgent");
+  // 自动执行写回广告平台的动作（计费走查 B11）：套餐不含 writeActions 时建规则就拦——不让人以为建好了会自动改平台、
+  // 结果每次都只是准备动作。「准备动作」（要人点允许执行）照常能建，点的时候再弹升级对话框
+  if (rt && autoWritesPlatform(rt, then)) await requireEntitlement(ctx, "writeActions");
+}
+
+/** then 里有没有「自动执行」的集成动作（写回广告平台） */
+const autoWritesPlatform = (rt: OntologyRuntime, then: RuleThen[]): boolean =>
+  then.some((t) => "action" in t && t.mode === "auto" && [...rt.actions.values()].find((x) => x.name === t.action || x.name.endsWith(`.${t.action}`))?.kind === "integration");
+
+/** 建规则。权限见 checkRuleDraft；套餐见 requireRulePlan */
 export async function createRule(ctx: Context, ontologyRef: string, draft: RuleDraft, o: CreateRuleOptions = { mode: "tool" }): Promise<RuleRecord> {
   const now = o.now ?? schedulerNow();
   const v = await checkRuleDraft(ctx, ontologyRef, draft);
+  await requireRulePlan(ctx, v.then, v.rt);
   const { ontologyId, asset } = v;
   const tz = v.tz;
   const id = `rule_${randomUUID().replaceAll("-", "")}`;
@@ -437,6 +469,9 @@ export async function updateRule(ctx: Context, id: string, patch: RulePatch, o: 
   const creatorCtx = ctx.userId === rule.createdBy ? ctx : await authorize(rule.createdBy, ctx.workspaceId).catch(() => ctx);
   if (needOf(draft, rule.createdBy) === "edit" && !ctx.system && !atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "通知别人、请 Agent 分析或执行动作需要这个本体的编辑权限；只提醒自己的规则谁都可以建");
   const v = await validateDraft(creatorCtx, rule.ontologyId, draft);
+  // 套餐（计费 B12）：只拦新加的「请 Agent 分析」；降级前就有的照常能改别的
+  if (hasAgent(v.then) && !hasAgent(rule.then)) await requireEntitlement(ctx, "ruleAgent");
+  if (autoWritesPlatform(v.rt, v.then) && !autoWritesPlatform(v.rt, rule.then)) await requireEntitlement(ctx, "writeActions");
   const whenChanged = JSON.stringify(v.when) !== JSON.stringify(rule.when);
   const set: Partial<OntoRuleRow> = {
     title: (patch.title?.trim() || rule.title).slice(0, 200),
@@ -838,7 +873,7 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
       computed.set(key, { failure: { kind: "definition", note: { message: msg("创建者已经离开工作空间，规则暂停了；能编辑这个本体的人可以接管") } } });
       continue;
     }
-    if (!(await consumeDailyQuota(ws, "rule_checks", ruleEnv().checksPerDay, now))) {
+    if (!(await consumeDailyQuota(ws, "rule_checks", await ruleQuota(ws, "checksPerDay"), now))) {
       computed.set(key, { quota: true });
       continue;
     }

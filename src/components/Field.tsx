@@ -47,7 +47,8 @@ export function Pick({
 }: {
   value: string;
   onChange: (v: string) => void;
-  options: { value: string; label: string; description?: string; keywords?: string[]; group?: string }[];
+  /** hint：选项右侧的补充（下拉展开时显示，选中后触发器里只显示 label；选项多时作第二行）；disabled：置灰、不能选 */
+  options: { value: string; label: string; description?: string; hint?: string; disabled?: boolean; keywords?: string[]; group?: string }[];
   /** 选项多时（Combobox）的分组 */
   groups?: { key: string; title: string }[];
   label: string;
@@ -60,7 +61,7 @@ export function Pick({
   // 选项里没有空值时，空值就是「还没选」：交给 Radix 显示占位文字（之前映射成不存在的 "__none"，显示成空白）
   const hasEmptyOption = options.some((o) => !o.value);
   if (options.length > COMBO_SEARCH_THRESHOLD) {
-    const items: ComboOption[] = options.map((o) => ({ ...o, value: o.value || "__none" }));
+    const items: ComboOption[] = options.map(({ hint, ...o }) => ({ ...o, description: o.description ?? hint, value: o.value || "__none" }));
     return (
       <Combobox
         {...(triggerProps as Record<string, unknown>)}
@@ -80,9 +81,9 @@ export function Pick({
       <SelectTrigger className="w-full" aria-label={label} {...triggerProps}>
         <SelectValue placeholder={placeholder ?? label} />
       </SelectTrigger>
-      <SelectContent position="popper">
+      <SelectContent position="popper" className={options.some((o) => o.hint) ? "max-w-[calc(100vw-1rem)]" : undefined}>
         {options.map((o) => (
-          <SelectItem value={o.value || "__none"} key={o.value}>
+          <SelectItem value={o.value || "__none"} key={o.value} disabled={o.disabled} hint={o.hint}>
             {o.label}
           </SelectItem>
         ))}

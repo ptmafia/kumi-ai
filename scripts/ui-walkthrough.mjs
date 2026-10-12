@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { chromium } from "playwright-core";
 import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { bannedCopyOn } from "./walkthrough-copy-guard.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -57,6 +58,8 @@ try {
   const step = async (name, fn) => {
     try {
       await fn();
+      const banned = await bannedCopyOn(page);
+      if (banned.length) throw new Error("界面上出现了不该有的说法：" + banned.join("、"));
       await shot(name);
     } catch (e) {
       errors.push(`[${name}] ${e.message}`);
@@ -337,7 +340,9 @@ try {
   await m3close(2);
   await step("连接-MCP 抽屉", async () => {
     await page.goto(base + "/#/connections/mcp");
-    await page.getByRole("button", { name: "添加 MCP 服务", exact: true }).first().click();
+    // 单一主助手批 2：主按钮「接入 MCP」交给 Kumi 一步步接；手动填表退为次要按钮「手动添加」
+    await page.locator("[data-mcp-connect]").filter({ hasText: "接入 MCP" }).first().waitFor();
+    await page.getByRole("button", { name: "手动添加", exact: true }).first().click();
     await m3drawer().getByLabel("服务地址").waitFor();
     await m3drawer().getByRole("combobox", { name: "认证方式" }).waitFor();
   });

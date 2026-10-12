@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { Bootstrap } from "../../../shared/types";
 import { isOwner, ROLE_LABEL } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
@@ -33,6 +33,15 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
   useEffect(() => {
     if (shown !== tab && shown !== "store" && shown !== "subscriptions") replaceRoute({ name: "settings", tab: shown });
   }, [shown, tab]);
+  // 窄屏的分区是一行横向滚动的页签：当前这一项滚进视野（排在后面的「数据与存储」「个性化」进来时看不见选中的是哪个）
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const reveal = () => navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    reveal();
+    // 窗口从宽变窄（侧栏变成页签行）时也要再滚一次
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [shown]);
   const open = (p: SettingsPane) => {
     if (p === "store") go({ name: "store" });
     else if (p === "subscriptions") go({ name: "subscriptions" });
@@ -42,6 +51,7 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
   return (
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <nav
+        ref={navRef}
         aria-label={t("设置分区")}
         className="flex w-full shrink-0 flex-row gap-px overflow-x-auto max-md:scroll-fade-x border-b border-divider px-3 py-2 md:w-48 md:flex-col md:border-r md:border-b-0 md:py-6"
       >

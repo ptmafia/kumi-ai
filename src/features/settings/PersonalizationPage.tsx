@@ -87,7 +87,7 @@ export function MemoryRow({ item, onSaved, onDelete }: { item: PersonalMemoryIte
         </>
       ) : (
         <div className="flex items-start gap-2">
-          <StatusPill tone="neutral" className="mt-0.5 shrink-0">
+          <StatusPill tone="neutral" icon={null} className="mt-0.5 shrink-0">
             {t(MEMORY_CATEGORY_LABEL[item.category])}
           </StatusPill>
           <div className="min-w-0 flex-1">
@@ -216,7 +216,7 @@ export function PersonalizationPage() {
           open
           onClose={() => setDeleting(null)}
           title={t("删除这条记忆？")}
-          description={deleting.content}
+          description={t("删除后，AI 在新对话里不再知道这一条：「{content}」", { content: deleting.content })}
           confirmLabel={t("删除")}
           errorPrefix={t("删除失败：")}
           successMessage={t("已删除")}

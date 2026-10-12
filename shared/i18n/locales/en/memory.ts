@@ -31,6 +31,7 @@ const dict: Record<string, string> = {
   "修改这条记忆": "Edit this memory",
   "删除这条记忆": "Delete this memory",
   "删除这条记忆？": "Delete this memory?",
+  "删除后，AI 在新对话里不再知道这一条：「{content}」": 'After you delete it, the AI won\'t know this in new conversations: "{content}"',
   "清空全部记忆？": "Clear all memories?",
   "清空": "Clear",
   "清空失败：": "Couldn't clear: ",

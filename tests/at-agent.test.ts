@@ -86,8 +86,8 @@ test("@Y：Y 的系统提示词、工具、模型；读得到前面 X 的问答�
   // 系统提示词开头是回复语言规则与今天的日期（第五轮走查），之后才是 Agent 自己的指令
   assert.match(system, /^## 回复语言\n[\s\S]*\n## 今天\n[^\n]*\n\n你是品牌审核 Y/);
   assert.match(system, /## 被点名回答\n你是被用户点名来回答这一条的，这个会话的主 Agent 是「投放助手」/);
-  // 工具是 Y 的（只有记忆工具），没有 X 绑定的工具
-  assert.deepEqual(body.tools.map((t: any) => t.name), ["search_memory"]);
+  // 工具是 Y 的（只有记忆工具；开着个人记忆时多 remember / forget_memory，管的是用户的个人记忆），没有 X 绑定的工具
+  assert.deepEqual(body.tools.map((t: any) => t.name), ["search_memory", "remember", "forget_memory"]);
   const flat = JSON.stringify(body.messages);
   assert.match(flat, /上周投放怎么样/);
   assert.match(flat, /转化率降了，建议换素材/);

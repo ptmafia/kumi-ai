@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
+import { Brain, Check, ChevronsUpDown, CreditCard, Languages, LogOut, Mail, Plus, Settings, ShieldCheck, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { patch, post, setWorkspace, workspaceId } from "@/api";
 import { applyLocale, locale, t } from "@/lib/i18n";
@@ -232,6 +232,11 @@ export function AccountMenu({ data, refresh, onSignedOut, compact = false }: { d
           <DropdownMenuItem onSelect={() => setAccount(true)}>
             <UserCog />
             {t("账号设置")}
+          </DropdownMenuItem>
+          {/* 个人记忆（工作空间设置里的「个性化」，所有角色都有）：只管自己的 */}
+          <DropdownMenuItem data-account-personalization onSelect={() => go({ name: "settings", tab: "personalization" })}>
+            <Brain />
+            {t("个性化")}
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>

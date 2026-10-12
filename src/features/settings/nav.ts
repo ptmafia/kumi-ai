@@ -33,11 +33,12 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   sharing: t("nav::分享"),
   audit: t("操作审计"),
   data: t("数据与存储"),
+  personalization: t("个性化"),
 };
 
-/** 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）和"数据与存储"。 */
+/** 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）、"数据与存储"和"个性化"（自己的记忆，所有人都有）。 */
 export function visibleSettingsTabs(role: Role): SettingsTab[] {
-  return isOwner(role) ? [...SETTINGS_TABS] : ["models", "usage", "data"];
+  return isOwner(role) ? [...SETTINGS_TABS] : ["models", "usage", "data", "personalization"];
 }
 
 /** 非所有者直接访问其他子页时，重定向到"模型连接"（spec §12.1）。 */

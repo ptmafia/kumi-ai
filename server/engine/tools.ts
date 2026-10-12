@@ -986,6 +986,8 @@ const personalRememberParams = (agentWrite: boolean) =>
  * remember 默认写个人记忆，scope = agent 才走原来的；forget_memory 的 id 是 um_ 开头的删个人记忆，否则走原来的；search_memory 两边一起查。
  */
 async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: AgentHarnessTool<ToolContext, any, any>[]): Promise<void> {
+  // 工具跟着 Agent 的「记忆」能力（新建 Agent 默认开）：搭建者关掉记忆的 Agent 不多出记忆工具；「关于你」照样注入（server/memory/inject.ts）
+  if (cfg.memoryEnabled !== true) return;
   const { runEligibility } = await import("../memory/inject.ts");
   const active = async () => (await runEligibility({ runId: tc.runId, ctx: tc.ctx, sessionId: tc.sessionId, tc })).memory;
   if (!(await active())) return;
@@ -1362,8 +1364,8 @@ export async function compileTools(
     tools.push(forgetMemory);
   }
 
-  // 个人记忆「关于你」（docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：本人在自己的真实会话里、开关开着时，
-  // remember 默认写进个人记忆、forget_memory 能删个人记忆、search_memory 一并检索个人记忆——与 Agent 自己的记忆开关无关
+  // 个人记忆「关于你」（docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：本人在自己的真实会话里、开关开着、Agent 有记忆能力时，
+  // remember 默认写进个人记忆（不需要「保存记忆」）、forget_memory 能删个人记忆、search_memory 一并检索个人记忆
   await addPersonalMemoryTools(tc, memoryCfg, tools);
 
   // 自定义工具（kind:"tool"，cfg.toolIds 绑定）——业务逻辑照搬 runtime.ts:718-793

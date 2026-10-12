@@ -304,7 +304,7 @@ test("个性化接口：列表带来源对话；改、删；开关关了不再�
 });
 
 test("只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆", async () => {
-  const member = await app.addMember("member", "memmember");
+  const member = await app.addMember("member");
   const sid = await talk(writer.id, "我是设计师，负责活动海报", undefined, member);
   C._setMemoryCompleterForTests(async () => async () => ({ text: JSON.stringify({ summary: "设计师。", keywords: ["海报"], memories: [{ action: "add", category: "role", content: "用户是设计师，负责活动海报" }] }) }));
   try {
@@ -327,7 +327,17 @@ test("只看得到自己的：成员的记忆，所有者（管理员）读不�
   assert.deepEqual(e2, { memory: false, chatHistory: false }, "在别人的会话里不带自己的记忆");
 });
 
-test("remember 默认写个人记忆；forget_memory 删个人记忆；被规则拦下的不保存", async () => {
+test("Agent 关了记忆能力：不多出记忆工具（「关于你」照样注入）", async () => {
+  const before = chatBodies().length;
+  await talk(writer.id, "随便聊聊");
+  const req = chatBodies()[before];
+  const names = (req.tools ?? []).map((x: any) => x.function?.name);
+  assert.ok(!names.includes("remember") && !names.includes("search_memory"), names.join(","));
+  assert.match(systemOf(req), /关于用户/);
+});
+
+test("remember 默认写个人记忆（不需要 Agent 的「保存记忆」）；forget_memory 删个人记忆；被规则拦下的不保存", async () => {
+  const helper = await agentOf("记事助手", { memoryEnabled: true, memoryWrite: false });
   let step = 0;
   chat = (i) => {
     if (i.toolResults.length) return { text: "好的。" };
@@ -336,15 +346,15 @@ test("remember 默认写个人记忆；forget_memory 删个人记忆；被规则
     if (step === 2) return { calls: [{ id: "c_rem2", name: "remember", args: { content: "用户的密码是 hunter2hunter2" } }] };
     return { text: "好的。" };
   };
-  await talk(writer.id, "记住：给客户的邮件用日语");
+  await talk(helper.id, "记住：给客户的邮件用日语");
   const row = (await mine()).find((r) => r.content.includes("日语"));
   assert.ok(row, "存进了个人记忆");
   assert.equal(row!.origin, "agent");
   assert.equal(row!.category, "preference");
-  await talk(writer.id, "记住我的密码");
+  await talk(helper.id, "记住我的密码");
   assert.ok(!(await mine()).some((r) => r.content.includes("hunter2")));
   chat = (i) => (i.toolResults.length ? { text: "已经忘掉了。" } : { calls: [{ id: "c_forget", name: "forget_memory", args: { id: row!.id } }] });
-  await talk(writer.id, "忘掉我用日语回复邮件那条");
+  await talk(helper.id, "忘掉我用日语回复邮件那条");
   const res = model.bodies.at(-1).messages.filter((m: any) => m.role === "tool").at(-1);
   assert.match(textOf(res?.content), /forgotten/, textOf(res?.content));
   assert.ok(!(await mine()).some((r) => r.id === row!.id));
@@ -378,7 +388,7 @@ test("导出、清空（需要确认）：清空后摘要正文也清掉，整�
 });
 
 test("工作空间所有者整体关闭：不注入、不排整理；成员的开关显示工作空间已关；非所有者改不了", async () => {
-  const member = await app.addMember("editor", "memeditor");
+  const member = await app.addMember("editor");
   assert.equal((await app.request("/settings/personal-memory", "PATCH", { enabled: false }, member)).status, 403);
   assert.equal((await app.request("/settings/personal-memory", "PATCH", { enabled: false })).status, 200);
   assert.equal((await app.request("/me/memory", "GET", undefined, member)).body.settings.workspaceEnabled, false);

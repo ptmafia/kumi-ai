@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { ApiKeysPage } from "./apiKeys/ApiKeysPage";
 import { AuditPage } from "./audit/AuditPage";
 import { DataPage } from "./DataPage";
+import { PersonalizationPage } from "./PersonalizationPage";
 import { MembersPage } from "./members/MembersPage";
 import { ProvidersPage } from "./providers/ProvidersPage";
 import { PublishPage } from "./PublishPage";
@@ -65,7 +66,7 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
         ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && (
+        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
             {/* 编辑者在「用量」里看整个工作空间，成员与查看者只看自己的（计费 B8） */}
             {role === "editor"
@@ -93,6 +94,8 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
           <SharingPage data={data} refresh={refresh} />
         ) : shown === "audit" ? (
           <AuditPage data={data} />
+        ) : shown === "personalization" ? (
+          <PersonalizationPage />
         ) : (
           <DataPage data={data} />
         )}

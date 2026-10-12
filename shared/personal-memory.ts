@@ -36,6 +36,20 @@ export function normalizeCategory(v: unknown): MemoryCategory {
   return CATEGORY_ALIASES[k] ?? CATEGORY_ALIASES[String(v ?? "").trim()] ?? "other";
 }
 
+/** 个性化页里的一条「关于你」：source = 来自哪段对话（null = 不是对话里来的；deleted = 对话已删除） */
+export type PersonalMemoryItem = {
+  id: string;
+  content: string;
+  category: MemoryCategory;
+  origin: "auto" | "user" | "agent";
+  confidence: number;
+  createdAt: number;
+  confirmedAt: number;
+  source: { sessionId: string; title: string } | { deleted: true } | null;
+};
+/** 个性化的开关：workspaceEnabled = 工作空间所有者有没有整体打开 */
+export type PersonalMemorySettings = { workspaceEnabled: boolean; memory: boolean; chatHistory: boolean };
+
 export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "others_pii" | "business_number" | "one_off";
 
 // i18n-ignore：以下都是匹配规则，不是界面文案

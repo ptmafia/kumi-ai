@@ -62,6 +62,7 @@ const SOURCE_LABEL: Record<UsageSource, string> = {
   rule: msg("usage::自动规则"),
   compare: msg("usage::变更前后对比"),
   gap: msg("usage::整理没对上的叫法"),
+  memory: msg("usage::记忆整理"),
 };
 const SANDBOX_LABEL = msg("执行服务（分钟）");
 const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");

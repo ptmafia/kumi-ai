@@ -74,6 +74,7 @@ import {
   agentMemories,
 } from "../runtime";
 import { demoStream } from "../demo";
+import { createChatHistoryBeforeRun, personalMemoryPrompt } from "../memory/inject";
 import { resource, fail, type Context } from "../store";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
@@ -502,8 +503,10 @@ export async function createHarness(
         }
         // 本体的基准问题评估（计划 M2-6）：只有 <ontology> 和一句规则，不带 Agent 自己的指令、技能、记忆
         if (rec?.tc.ontologyEval) return ONTOLOGY_EVAL_PROMPT + (ontologySection ? "\n\n" + ontologySection : "");
+        // 个人记忆「关于你」（server/memory/inject.ts）：本人在自己的真实会话里才有，独立追加在最后；读不到就不加
+        const aboutYou = await personalMemoryPrompt(runIdOf(context));
         try {
-          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention, ontologySection || undefined);
+          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention, ontologySection || undefined) + aboutYou;
           // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）
           return rec?.tc.noOneToAnswer && promptCfg.soloMode !== true ? prompt + NO_ONE_TO_ANSWER_PROMPT : prompt;
         } catch (e) {
@@ -591,6 +594,8 @@ export async function createHarness(
   harness.hooks.on("before_payload", createLoopGuardPayload());
   // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
   harness.hooks.on("before_run", createUiContextBeforeRun());
+  // 参考聊天记录（server/memory/inject.ts）：新会话第一条消息、或话题明显变了时，把往期对话里最相关的摘要作为隐藏消息附上
+  harness.hooks.on("before_run", createChatHistoryBeforeRun());
   harness.hooks.on("transform_context", createUiContextTransform());
   // 提醒收尾 / 收尾轮的说明追加在上下文最后（排在其它追加之后，离模型的下一句最近）
   harness.hooks.on("transform_context", createLoopGuardTransform());

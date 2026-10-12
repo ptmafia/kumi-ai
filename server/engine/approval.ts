@@ -1,67 +1,16 @@
-// 人在回路审批：把 server/runtime.ts 里内联在工具执行路径中的做法（`perform` 函数，
-// 见 runtime.ts:611-694）改造为挂在 AgentHarness 的 before_tool 钩子上。业务逻辑
-// "照搬"，只改外壳——三处语义变化见下方函数内注释，逐行对照见
-// .superpowers/sdd/2026-09-22-harness-migration-phase2/task-6-brief.md。
+// 人在回路审批：挂在 durable 的 beforeTool 上（server/engine/durable/kumi-run.ts 的审批 port 构造 before_tool 事件调用这里的 handler）。
 //
-// 已确认的接口事实（来自 pi-agent-core dist 里的真实类型/实现，不是待验证的假设）：
+//   - 事件：{ lane, runId（Kumi 运行号）, toolCallId, toolName, args, actionId?, abortSignal? }；动作号按运行号 + 工具名 + 参数内容寻址
+//     （computeActionId），重启后 beforeTool 重跑时由 api.memo 定下的同一个号接着等（恢复批 V2）。
+//   - 返回值：放行 undefined / { args }（修改后执行），拒绝 { block: { reason } }——不抛错（pi-durable 会吞掉钩子的异常）。
+//   - 崩溃语义：beforeTool 在工具执行之前；重开后钩子重跑，先查 actions 表，已有 approved / rejected 的决定直接采用，不必再问人。
+//   - needsApproval(toolName, args) 为 false 的工具压根不经过审批（不查不写 actions、不发 approval_required），
+//     与 autoApprove 命中（自动批准，落一条 decidedBy='auto' 的记录）不同。
 //
-//   1. before_tool 钩子的 event 是
-//      `HookMap["before_tool"]["event"] & {lane: string; runId: string}`
-//      （agent-harness.d.ts:605-609），运行时真实传入的字段见
-//      harness/runtime/drive/tools.js:314-320：
-//      `{lane, runId: drive.operationId, toolCallId, toolName, args}`。
-//      `runId`/`toolName`/`args` 三项齐全，足够重算现有的内容寻址 actionId
-//      （公式与 runtime.ts:621 完全相同，只是 rid 换成 event.runId）。
+// 必须保留的人在回路能力（B 端合规要求）：拒绝理由、autoApprove 白名单、单动作审批超时（approvalTimeoutSeconds，默认 1800s）、
+// 决策落库（actions 表的 decidedBy / reason）、中断重试守卫（结果未知的同参数重调先问人，Solo 下直接拒绝）。
 //
-//   2. before_tool 的返回值形状是
-//      `{args?: Record<string, JsonValue>; block?: {reason: string; terminate?: boolean}} | undefined`
-//      （agent-harness.d.ts:550-563）。拒绝用 `return {block:{reason}}`，不 throw——
-//      spec 早期版本写的"抛出带理由的错误"是 execute() 方案下的写法，这里不适用。
-//
-//   3. 钩子不是通过 `AgentHarnessOptions.hooks` 注册的——AgentHarnessOptions 这个
-//      接口（agent-harness.d.ts 里 `interface AgentHarnessOptions`）根本没有 hooks
-//      字段。真实注册方式是构造完 harness 之后调用
-//      `harness.hooks.on("before_tool", handler)`（Hooks 接口见
-//      agent-harness.d.ts:611-614）。本文件因此把"产出"定义成一个可以直接传给
-//      `harness.hooks.on(...)` 的 handler，用 HookRegistration 包一层，方便
-//      harness.ts 取用，也方便测试直接调 `.handler(event, context)`。
-//      （brief 里"注册进 AgentHarnessOptions.hooks"的表述以此为准做了修正，见
-//      task-6-report.md。）
-//
-//   4. 崩溃语义：before_tool 钩子在 `publishToolIntent()` 把这次调用持久化为
-//      effect_pending **之前**跑（tools.js 305-338 行）。进程崩溃重启后，只要这次
-//      工具调用还没跑完，`startToolInvocation` 就会从头重跑，钩子也就跟着从头重跑
-//      一遍——这正是"崩溃后不重复问人"的机制来源：钩子重跑时先查 actions 表，
-//      已有 approved/rejected 决策直接采用，不必再等一次人类。
-//
-// 语义变化（相对 runtime.ts 的 perform，不是机械照抄）：
-//   - 删除了"查到 old.status==='completed' 就返回缓存结果"的分支：幂等由 Harness
-//     自己的操作模型承担，`actions` 表不再兼任幂等账本（这正是 spec §3.2 要解决的
-//     "actions 表身兼二职"问题）。
-//   - "查到 old 为其它状态就抛错"改成了崩溃去重：old.status==='approved' 直接放行，
-//     'rejected' 直接 block；其余状态（例如崩溃发生在真正等待人类决策的当口，决策
-//     从未落地）视同"还没问过"，往下走同一条"向人发起审批"的路径，但不重新
-//     INSERT（id 是主键，重复 INSERT 会冲突）。
-//   - 拒绝从 `throw new Error(...)` 改成 `return {block:{reason}}`。
-//
-// Task 8b 补的一处架构级缺口：createApprovalHook 最初把"是否需要审批"焊死成
-// "所有工具都需要，只有 autoApprove 能跳过"，这跟 runtime.ts 的 perform() 不等价——
-// 后者的 approval 是调用方按工具类别传入的布尔参数，load_skill/read_skill_file/
-// 四个记忆工具/call_agent 根本不调 perform，天然不需要审批。接入 compileTools 编译
-// 出的真实工具后，若照旧对每次调用都走审批，会是每次 search_memory 都要人工点确认
-// 的严重体验倒退。修法：createApprovalHook 新增第三个可选参数 needsApproval
-// (toolName) => boolean，返回 false 时钩子在最前面直接 `return undefined`——不做权限
-// 复核、不查/写 actions 表、不发 approval_required、不进入等待，是"这类工具压根不
-// 经过审批流程"，不是"自动批准"（自动批准专指 autoApprove 命中，仍会落一条
-// decidedBy='auto' 的记录）。省略第三参时默认 `() => true`，所以 harness.ts 现有的
-// `createApprovalHook(ctx, agent)` 调用点不用跟着改，行为保持原样。
-//
-// 必须原样保留的四项人在回路能力（B 端合规要求）：拒绝理由、autoApprove 白名单、
-// 单动作审批超时（approvalTimeoutSeconds，默认 1800s）、决策落库（actions 表的
-// decidedBy / reason 两列）。
-//
-// 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
-// 名，给表加列后导致全部工具执行中断）。
+// 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经省略列名，给表加列后导致全部工具执行中断）。
 
 import { type HookHandler, type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";

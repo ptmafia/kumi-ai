@@ -1,7 +1,7 @@
 // pi-durable 事件 → Kumi 运行事件（events 表 / SSE）的映射（迁移计划 §4「events.ts / run-follow.ts」、B5）。
 //
-// 目的与 server/engine/events.ts 相同：前端（src/features/conversation/runState.ts）、run-follow、会话详情的出处读取
-// 完全不改，继续按现有的事件名和字段消费；底层从 pi-agent-core 的 lane.watch() 换成 pi-durable 的 watchEvents()。
+// 前端（src/features/conversation/runState.ts）、run-follow、会话详情的出处读取按这里给出的事件名和字段消费；
+// 来源是 pi-durable 的 watchEvents()。
 // 本文件只做纯映射（有状态，但不碰数据库、不调 emit）：wiring 拿到映射结果后照旧写 events 表（toEventRows 给出行的形状）。
 //
 // 实测依据：tests/durable-events-map.test.ts 用 faux provider 跑出真实的 durable 事件，与旧 harness 同场景录下的 Kumi

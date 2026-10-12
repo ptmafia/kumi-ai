@@ -286,31 +286,10 @@ export function runRequestSummary(req: RunRequest): string {
 }
 
 /**
- * cancel 对新旧运行时的分发，模式与上面的 decideKumiAction 完全一致：
- * `liveRuns.has(runId)` 足以分辨这个 runId 属于哪一套运行时（两者的 runId 互斥，
- * 理由见 decideKumiAction 的注释）。
- *
- * harness 分支：调用 `AgentLane.requestAbort(runId, ctx)`——库内部经
- * `drive.gate.signal` 一路传导到具体的 provider fetch 的 AbortSignal（已用
- * pi-agent-core dist/harness/runtime/drive/generation.js:133-137 的源码核实），
- * 与旧运行时 `AbortController.abort()` 中断网络请求的效果等价，是同一层级的取消
- * 原语。不 await 它落定（镜像旧 cancelRun 的"发信号就返回"语义）——真正让
- * driveKumiRun 里那次 `lane.drive()` 落定的是它自己内部的 await，不是这里。
- *
- * 切换前最后一批修复·第四轮·问题 1/2：这里不能只调 `lane.requestAbort()`，
- * 必须换成 `abortRunCascade()`（./concurrency）——原因两条：(a) 如果这次运行
- * 正卡在等待人工审批，`requestAbort` 单独发出去毫无作用（gate.admit() 只在调用
- * 发起那一刻做同步检查，不会去 race 一个已经在途、卡在裸 Promise 里的审批
- * 等待，见 approval.ts 的 releasePendingWaits 注释），必须同时强制拒绝
- * 该 runId 名下所有待决审批；(b) 如果这次运行卡在 call_agent 派生的子运行上，
- * 子运行用的是 tools.ts 自建的另一个独立 AgentLane，只对父运行的 lane 调用
- * requestAbort 完全触达不到它，子运行会变成孤儿、永久占用并发槽位。
- * abortRunCascade 把这两件事、以及对多层委派子孙的递归都做了。
- *
- * 镜像旧 cancelRun 的容错策略：找不到对应运行（已经跑完/这次进程从未跑过这个
- * runId 的 harness 运行）时静默返回 {ok:true}，不报错——"停止一个可能已经结束的
- * 运行"是幂等语义，不是存在性校验（存在性由 ownRun 负责，找不到运行本身会在那里
- * fail(404)）。
+ * 停止一次运行：本实例在跑的，记下原因后 abortRunCascade（./concurrency）——中止 durable 会话里的运行（把手的 requestAbort）、
+ * 强制拒绝这次运行名下待决的审批（卡在等人时单发中止不够）、递归中止 call_agent 派生的子运行（不让它们变成孤儿占着槽位）。
+ * 运行不在本实例但库里仍在途：写命令行交给驱动它的实例。找不到在途运行时静默返回 {ok:true}——「停止一个可能已经结束的运行」
+ * 是幂等语义（存在性由 ownRun 负责）。
  */
 export async function cancelKumiRun(ctx: Context, runId: string) {
   const run = await ownRun(ctx, runId);

@@ -37,7 +37,7 @@ import { SessionCommits, SessionMeta, SessionOwners, type SessionOwnerRow } from
 import { now as clockNow } from "../../store";
 import type { SessionFence } from "./ownership.ts";
 
-/** pi-agent-core 0.x 的 DbStorage 是 1。 */
+/** 旧格式（迁移前的 db:// 提交日志）是 1，只由 legacy-read.ts 读取。 */
 export const DURABLE_STORAGE_VERSION = 2;
 
 type ChordContext = Parameters<Storage["close"]>[0];

@@ -1,4 +1,4 @@
-// Kumi 自己的 Agent 运行类型（收尾批 E3：pi-agent-core 0.x 删除后的落点）。
+// Kumi 自己的 Agent 运行类型（收尾批 E3：旧 Core 包删除后的落点）。
 //
 // 运行时是 pi-durable（server/engine/durable/）。这里只放业务代码共用、与运行时无关的几样东西：
 //   - 工具的形状 KumiTool：compileTools 编出的工具都是这个形状，server/engine/durable/tools.ts 的 toDurableTool 包成 durable 工具；

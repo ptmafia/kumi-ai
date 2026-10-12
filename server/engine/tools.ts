@@ -236,7 +236,7 @@ export type ToolContext = {
   /** 沙箱没打开的原因要原样告诉模型时（积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
   sandboxError?: string;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
-  sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
+  sandboxSkills?: import("./agent-types.ts").Skill[];
   /**
    * 工具名 -> 这个工具是否幂等（限制 A 的 A-2）。与 approvalPolicy 同一处登记：
    * 崩溃中断、结果未知的调用如果被模型用同样的参数再调一次，非幂等工具要先经人
@@ -280,26 +280,9 @@ export type ToolContext = {
   chain: string[];
   mcpServers: Resource<McpConfig>[];
   /**
-   * `compileAllTools`（Task 11）连接过的 MCP 客户端连接，供调用方在这次运行彻底
-   * 结束后逐个关闭。这是一个已知的架构缺口的权宜之计，不是理想设计：
-   *
-   * 实测确认 AgentHarness（`@earendil-works/pi-agent-core` dist 里的
-   * `HookMap`/`Hooks`/`AgentHarness` 类型定义）没有任何"这次运行彻底结束、不会再
-   * 被复用"的生命周期钩子——`before_run_end` 在运行结束*之前*触发且允许通过
-   * `followUp` 继续对话，之后没有对应的"确定结束"事件；`AgentHarness`/`AgentLane`
-   * 也没有 `close`/`dispose` 一类方法。旧架构里 MCP 连接由 `cleanup.push(
-   * connection.close)` 交给 executeRun() 统一收尾，Harness 下没有这个位置。
-   *
-   * 权宜方案：compileAllTools 把每个成功建立的连接 push 进这个数组（同一个
-   * toolContext 引用会被同一个 harness 反复传入，见文件头"三条模式"），真正驱动
-   * 这次 lane.accept/drive 的调用方必须在 try/finally 里、drive() 落定后遍历这个
-   * 数组逐个 `close()`。本文件自己不做这一步——compileAllTools 只负责"编译出可用
-   * 的工具列表"，不负责"驱动一次运行"，把清理时机强行塞进编译函数里反而会在
-   * "同一个 toolContext 被多次 drive（比如同一个会话的下一轮消息）"的场景下过早
-   * 关闭仍在使用的连接。代价很明确：如果未来接线这套 Harness 的代码忘记做这一步，
-   * 连接会一直不关闭（真实的 HTTP/SSE 客户端连接，可能还持有 OAuth 会话），在长期
-   * 运行的服务里逐步累积成资源泄漏——这不是本任务能在 compileAllTools 内部就地
-   * 补上的缺口，见 task-11-report.md。
+   * compileAllTools 连接过的 MCP 客户端连接：编译只负责建连接、出工具，不负责关——驱动运行的一方（wiring.ts driveKumiRun、
+   * 子 Agent 的 durable/subagent.ts）在这次运行彻底结束后的 finally 里逐个 close()（同一个 toolContext 在运行里会被反复使用，
+   * 不能在编译时决定关闭时机）。
    */
   mcpConnections?: Awaited<ReturnType<typeof connectMcp>>[];
   /** 这次运行的中止信号（可选）：compileAllTools 连接 MCP 时跟随它，运行被取消就不再等连接。 */
@@ -1498,9 +1481,7 @@ export async function compileTools(
         }
 
         const content = draft.chunks.join("").trim();
-        // 用 fail() 抛出而不是返回一个带错误标记的结果：AgentToolResult 这个接口
-        // 本身没有 isError 字段（已核对 pi-agent-core 的 types.d.ts:317），框架就是
-        // 靠捕获异常把失败转成模型能看见的错误结果的。文案要写清"为什么被拒、正确
+        // 用 fail() 抛出：工具抛错由运行时转成模型能看见的错误结果。文案要写清"为什么被拒、正确
         // 做法是什么"，模型据此自我纠正的成功率比一句干巴巴的技术错误高得多。
         //
         // 校验的对象是【拼接后的最终内容】，不是每一个片段：中间片段本来就不含
@@ -1876,26 +1857,9 @@ export async function compileTools(
     tools.push(callAgent);
   }
 
-  // Task 10：run_skill_script——业务逻辑照搬 runtime.ts:1019-1084，只是把 perform()
-  // 的审批/幂等外壳换成了 before_tool 钩子（server/engine/approval.ts）：审批本身
-  // 不再由这个工具处理，只需要（a）在 approvalPolicy 里把自己登记成「总是需要审批」
-  // （旧架构 runtime.ts:1040 perform(...,approval=true,...)，四类调用点里唯二总是
-  // 需要审批的两个之一，另一个是 MCP 工具，本任务不涉及），（b）算出与审批钩子
-  // 完全一致的 executionId 传给隔离执行服务做幂等——旧架构里这个值就是 perform()
-  // 传给 fn 的 aid（`perform` 内部的 `"act_" + sha(rid + name + stableStringify(args))
-  // .slice(0,40)`）；新架构里同一个值由 approval.ts 的 computeActionId 在 before_tool
-  // 钩子里算出（`rid` 换成 event.runId = drive.operationId）。已用 pi-agent-core dist
-  // 源码核实：execute() 的第 5 参 invocation.operationId 与 before_tool 钩子的
-  // event.runId 是同一个值（均等于 drive.operationId，见
-  // dist/harness/runtime/drive/tools.js:48-49 与 :316——invocation 由
-  // `{invocationId: call.resultEntryId, operationId: drive.operationId, ...}`
-  // 构造，钩子的 event.runId 同样取自 `drive.operationId`），且 before_tool 放行时
-  // 未改写 args（本文件的钩子只返回 undefined 或 {block}，从不返回 {args}），所以
-  // execute() 收到的 params 与钩子算 actionId 时用的 args 是同一份数据，
-  // `computeActionId(invocation.operationId, "run_skill_script", params)` 与钩子算
-  // 出的 actionId 必然相等——已在 tests/engine-tools.test.ts 的真实 harness 驱动测试
-  // 里，用「隔离执行服务收到的 executionId」与「actions 表里 run_skill_script 那行
-  // 的 id」两者比对，端到端验证过这条断言，不是只在本文件内部自证。
+  // run_skill_script：在 approvalPolicy 里登记成「总是需要审批」，并把与审批钩子同一个动作号
+  // （approval.ts computeActionId(invocation.operationId = 运行号, "run_skill_script", params)）作为 executionId 传给隔离执行服务做幂等
+  // ——崩溃后重跑同一次调用，执行服务认得同一个 executionId，不会再执行一次。
   //
   // 执行服务由平台统一提供（server/engine/sandbox.ts）：平台没开通就没有脚本执行与沙箱工具。
   const sandboxOn = !!platformSandbox();

@@ -1,6 +1,6 @@
 // durable 会话的写入辅助（迁移计划 §5.2 运行批：评审结论、本体动作结果、自动规则说明等服务端往会话里追加的消息）。
 //
-// 旧轨道把这类消息写成 pi-agent-core 的 custom 消息（role "custom"、customType、display、details）。durable 存储里一条
+// 这类消息在 Kumi 里是 custom 消息（role "custom"、customType、display、details，agent-types.ts 的 CustomMessage）。durable 存储里一条
 // 条目的 model 只能是 pi-ai 的 Message，所以写成 kumi.note 条目：
 //   - model：[一条 user 消息]，正文是 custom 消息的文字——下一轮模型看得到（与旧轨道 convertToLlm 把 custom 当 user 一致）；
 //   - data.message：原样的 custom 消息——读路径（read.ts displayMessage）按它还原 role / content / data，

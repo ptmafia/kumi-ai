@@ -1,4 +1,4 @@
-// 运行追踪（spec §4 Phase 7；pi-durable 迁移收尾批 E2：自建，不再依赖 pi-agent-core 的 TelemetryContext）。
+// 运行追踪（spec §4 Phase 7；pi-durable 迁移收尾批 E2：自建，按 durable 钩子与任务记录写 spans）。
 //
 // span 落 spans 表（GET /runs/:id/spans → 会话页「运行追踪」，src/features/conversation/RunTraceList.tsx 按 parentId 排成树）。
 // 层级（durable 轨道由 server/engine/durable/telemetry.ts 用钩子 / 事件打点）：

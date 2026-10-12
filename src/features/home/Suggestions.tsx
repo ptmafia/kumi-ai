@@ -29,6 +29,7 @@ export function Suggestions({ items, personalized, onPick }: { items: Suggestion
               key={s.key}
               type="button"
               data-suggestion={s.icon}
+              title={s.text}
               onClick={() => onPick(s)}
               className="flex min-w-0 flex-col gap-1 rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
             >

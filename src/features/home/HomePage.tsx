@@ -247,9 +247,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 : undefined
             }
           />
-          {/* 输入框下的一行（效果图 01 / 02）：按哪些本体回答 · 可用多少系统集成 / 技能 / 工具 */}
-          {scope && !builder && (
-            <p data-home-scope className="m-0 truncate px-1 text-caption text-ink-3" title={scope}>
+          {/* 输入框下的一行（效果图 01 / 02）：Kumi 按哪些本体回答 · 可用多少系统集成 / 技能 / 工具；@ 了 Agent 时这一条由它回答，不写 Kumi 的 */}
+          {scope && !builder && !mentioned && (
+            <p data-home-scope className="m-0 line-clamp-2 px-1 text-caption text-ink-3" title={scope}>
               {scope}
             </p>
           )}

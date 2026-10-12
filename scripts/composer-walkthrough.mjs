@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
+import { bannedCopyOn } from "./walkthrough-copy-guard.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
@@ -96,6 +97,8 @@ try {
   const step = async (name, fn) => {
     try {
       await fn();
+      const banned = await bannedCopyOn(p);
+      if (banned.length) throw new Error("界面上出现了不该有的说法：" + banned.join("、"));
       passed.push(name);
       await shot(name);
     } catch (e) {
@@ -229,7 +232,10 @@ try {
     await p.keyboard.type("/");
     await p.locator("[data-slash-picker]").waitFor();
     const text = await p.locator("[data-slash-picker]").innerText();
-    for (const s of ["模板", "已绑定的技能", "其他技能 · 本次临时使用", "/ad-copy", "/weekly", "/campaign-analysis"]) check(text.includes(s), "选择列表里缺：" + s);
+    for (const s of ["模板", "其他技能 · 本次临时使用", "/ad-copy", "/weekly", "/campaign-analysis"]) check(text.includes(s), "选择列表里缺：" + s);
+    // 单一主助手批 2：分组名「已绑定的技能」改为「技能」（单独一行的分组标题，别和「其他技能 · …」混淆）
+    check(/(^|\n)\s*技能\s*(\n|$)/.test(text), "选择列表里缺分组：技能");
+    check(!text.includes("已绑定的技能"), "选择列表还写着旧分组名「已绑定的技能」");
     await geometry("首页 / 选择 1280×800", "[data-slash-picker]");
   });
   await step("首页-键盘选中临时技能", async () => {
@@ -337,13 +343,14 @@ try {
     check(await p.locator("[data-session-agent]").count(), "页头没有会话的 Agent");
     check(!(await p.locator("[data-agent-badge], [data-responder]").count()), "会话底栏还有 Agent");
     await geometry("会话 1280×800");
-    // 首页建的会话属于 Kumi（单一主助手 S1-3）：写操作每次确认，确认方式里没有「自动运行」，默认就是「始终询问」
+    // 首页建的会话属于 Kumi（单一主助手 S1-3）：默认「始终询问」；2026-10-13 更正后 Kumi 会话也能选「自动运行」（选时二次确认）
     await p.locator("[data-approval-mode]").focus();
     await p.keyboard.press("Enter");
     await p.getByRole("menuitemradio", { name: /始终询问/ }).waitFor();
-    check(!(await p.getByRole("menuitemradio", { name: /自动运行/ }).count()), "Kumi 会话的确认方式不该有「自动运行」");
+    const hasSolo = !!(await p.getByRole("menuitemradio", { name: /自动运行/ }).count());
     await shot("会话-确认方式菜单");
     await p.keyboard.press("Escape");
+    check(hasSolo, "Kumi 会话的确认方式应有「自动运行」（2026-10-13 更正）");
     check((await p.locator("[data-approval-mode]").getAttribute("data-approval-mode")) === "ask", "Kumi 会话默认应是始终询问");
   });
   await step("会话-推理深度只对这一条生效", async () => {

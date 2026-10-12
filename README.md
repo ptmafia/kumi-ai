@@ -315,11 +315,11 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
 | `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` | — | 平台托管的执行环境；配了以后工作空间默认用它 |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_*` / `CF_DISPATCH_SECRET` | — | 应用发布，见 [docs/APPS.md](docs/APPS.md) |
 | `PLATFORM_ADMIN_USER_IDS` | — | 平台管理员（超级管理员）的用户 ID（「账号菜单 → 账号设置」里能看到），逗号分隔。设好重启后，在「账号菜单 → 平台管理 → 订阅」里把工作空间改成内部套餐、发放积分、配置积分包与套餐价格，步骤见 [docs/DEPLOY.md](docs/DEPLOY.md)「超级管理员：指定、开内部套餐、配积分包」 |
-| `PLATFORM_ADMIN_EMAILS` | — | 平台管理员的邮箱（与上一项取并集，只对已验证邮箱的账号生效）。**Kumi 现在还没有邮箱验证流程，这一项暂时不会让任何人成为平台管理员，请用上一项** |
+| `PLATFORM_ADMIN_EMAILS` | — | 平台管理员的邮箱（与上一项取并集），**只对已验证邮箱的账号生效**：名单里的人点开验证邮件后立即成为平台管理员，不用重启。没配发信时验证链接写在服务端日志里（见下面 `KUMI_MAIL_PROVIDER`） |
 | `KUMI_BILLING_DEFAULT_PLAN` | 生产 `trial`，其他 `internal` | 新建工作空间默认进哪一档（`internal` / `trial` / `free`） |
 | `KUMI_REGION` | `global` | `cn` = 中国区单独部署：只收人民币，Kumi 模型只放国产模型 |
 | `KUMI_MODEL_KEY_DEEPSEEK` / `_DASHSCOPE` / `_MOONSHOT` / `_OPENROUTER` / `_ANTHROPIC` / `_OPENAI` | — | Kumi 模型（平台托管）的上游 Key：配了哪家，那家的模型才出现在「Kumi 模型」里；一个都不配时没有 Kumi 模型（演示模型）。租户看不到，改了要重启（见 [docs/DEPLOY.md](docs/DEPLOY.md)） |
-| `KUMI_MAIL_PROVIDER` | `none` | 邀请邮件与自动规则的每日汇总邮件。默认不发信：邀请时给出链接由所有者转发，自动规则只发站内通知（账号菜单里也没有发邮件的开关）；`ses` 目前是占位，读配置但不真正发出 |
+| `KUMI_MAIL_PROVIDER` | `none` | 邀请邮件、邮箱验证邮件与自动规则的每日汇总邮件。默认不发信：邀请时给出链接由所有者转发，自动规则只发站内通知（账号菜单里也没有发邮件的开关），**邮箱验证链接写进服务端日志**（本地开发从日志里复制 `url=` 打开）；`ses` 目前是占位，读配置但不真正发出（验证链接同样写日志）。生产要配发信 |
 | `ONTOLOGY_RULE_CHECKS_PER_DAY` / `ONTOLOGY_RULE_AGENT_RUNS_PER_DAY` | 200 / 20 | 自动规则：「内部」套餐每个工作空间每天最多检查几次 / 请 Agent 分析几次（其余套餐按套餐；另有每条规则每天 3 次） |
 | `SCHEDULER_CONCURRENCY` / `SCHEDULER_STALE_MS` | 4 / 180000 | 定时任务：每个实例同时跑几个 / 多久没心跳算实例失联、交给别的实例 |
 

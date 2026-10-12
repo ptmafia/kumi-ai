@@ -194,7 +194,7 @@ const dict: Record<string, string> = {
   "读取你的名字与所在工作空间": "Read your name and workspace",
   "保存只属于你的应用数据": "Save app data that only you can access",
   "保存这个工作空间所有使用者共享的应用数据": "Save app data shared by everyone using it in this workspace",
-  "读取这个工作空间的资产": "Read this workspace's assets",
+  "搜索、读取你有权查看的资产（页面、文件、数据表、对话等）": "Search and read the assets you can view (pages, files, tables, conversations and more)",
   "把结果保存成新资产": "Save results as new assets",
   "以你的身份调用 Agent（{agent}）": "Call an agent as you ({agent})",
   "只能上架工作空间里的应用": "Only workspace apps can be listed",

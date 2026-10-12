@@ -137,6 +137,7 @@ test("search_assets：分页——单页最多 20 条，nextCursor 翻页不重�
   const recent = await wa.searchAssets(alice, { query: "" });
   assert.equal(recent.results.length, 20);
   assert.ok(recent.nextCursor);
+  assert.ok(recent.total > 26, "总数是看得到的全部资产");
   await assert.rejects(wa.searchAssets(alice, { query: "周报", cursor: "坏的" }), /cursor 无效/);
 });
 
@@ -370,6 +371,10 @@ test("端到端：不 @ 直接问「上次那份双 11 复盘里说的预算是�
     const text = allText(first);
     assert.match(text, new RegExp(`<asset_hints>[\\s\\S]*- \\[页面\\] 双 11 复盘（id: ${recap.id}）[\\s\\S]*</asset_hints>`));
     assert.ok(first.tools.some((t: any) => t.function.name === "search_assets"));
+    // 请求里提示挪到用户消息前面：最后一条用户消息仍是用户的话，末尾有回复语言提醒
+    const users = first.messages.filter((m: any) => m.role === "user").map((m: any) => (typeof m.content === "string" ? m.content : m.content.map((c: any) => c.text ?? "").join("")));
+    assert.match(users.at(-1), /^上次那份双 11 复盘里说的预算是多少[\s\S]*提醒：用户在用中文/);
+    assert.match(users.at(-2), /^<asset_hints>/);
     assert.match(lastToolText(chat.bodies[2]), /大促总预算是 120 万/);
     assert.equal(chat.bodies.length, 3);
     // 提示是隐藏消息：会话里不显示

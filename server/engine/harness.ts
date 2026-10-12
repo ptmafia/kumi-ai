@@ -36,7 +36,7 @@ import { ontologySummary } from "../ontology/summary.ts";
 // i18n-ignore：给模型看的固定指令（基准问题评估，计划 M2-6）
 const ONTOLOGY_EVAL_PROMPT = "你在回答本体的基准问题。只用本体工具（describe_ontology、resolve_entity、query_objects、compute_metric）回答；数字要来自工具结果。答不了时直接说缺什么（哪个指标、哪类数据、哪个集成），不要编。问题要你改东西（暂停、调预算等）时，先找到对象，再调对应的本体动作工具（onto_…）：评估只记录计划、不执行；被拦下就说明原因。";
 import { createLanguageReminderHook } from "./language-reminder";
-import { createAssetHintsBeforeRun } from "./workspace-assets";
+import { createAssetHintsBeforeRun, createAssetHintsTransform } from "./workspace-assets";
 import {
   AgentHarness,
   BACKGROUND_CONTEXT,
@@ -583,6 +583,8 @@ export async function createHarness(
   // 运行保护记下成功的调用：排在加 [step:id] 标记之前，留的是工具的原始结果
   harness.hooks.on("after_tool", createLoopGuardAfterTool());
   harness.hooks.on("after_tool", createAfterToolHook());
+  // 「可能相关的资产」提示挪到用户消息前面（server/engine/workspace-assets.ts）：排在回复语言提醒之前，提醒仍追加在用户消息末尾
+  harness.hooks.on("transform_context", createAssetHintsTransform());
   // 每次请求模型前在上下文最后加一句回复语言的提醒（server/engine/language-reminder.ts；只改这次请求，不进会话记录）
   // 判断不出用户消息的语言时按发送人的界面语言（运行注册表里的 locale，见 server/engine/run-context.ts）
   // 同一个钩子在系统提示词开头加用户语言写的「回复语言」规则与今天的日期（按发送人的时区），技能目录的框架文字换成用户的语言

@@ -178,9 +178,10 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
   - `read_reference(id, offset?, sheet?)`：复用 @ 引用的读取逻辑（`readReference` 的 `access: "workspace"`），从「只限 @ 范围」放宽为「有查看权限即可」；应用、本体、对话转成给模型看的文本，目录清单列工作空间范围里的类型。
   - `query_table`：同样放宽到有查看权限的数据表。写工具 `table_insert` / `table_update` 的规则不变（只写 @ 范围里、有编辑权限的表，每次确认）。
   - 开关打开时 `search_references` 不再单独提供：`search_assets` 覆盖它（同样按名称、描述、正文，@ 的排在最前），模型面对的工具少一个、说法不重复。关掉时和以前一样：有 @ 才有 `read_reference` / `search_references`，范围外读不到。
-- **按意图提示**：每次顶层运行开始时（`before_run` 钩子，与界面状态 `server/engine/ui/context.ts` 同一种写法），用这条用户消息的原文（去掉引用、附件等块）做一次轻量检索：消息与名称归一化（转小写、去空白）后按二字组匹配——名称整个出现在消息里，或名称的二字组至少 70% 出现在消息里；描述和消息有两个以上相同的四字组也算。限权限，排除当前对话与已 @ 的内容，取前 5 条，写成一条隐藏消息（`role: custom`、`display: false`、`customType: kumi.asset_hints`，存进会话、界面不显示）跟在用户消息后面：`<asset_hints>` 块里只有类型、名称、id，整段最多 600 字。没有命中不写；子 Agent 的运行、关了开关的 Agent 不做。数据库里先用二字组 `LIKE` 筛出候选（最多 100 个，按命中个数排序），覆盖率在内存里算。回复语言判断跳过这条提示（`server/engine/language-reminder.ts`）。
+- **按意图提示**：每次顶层运行开始时（`before_run` 钩子，与界面状态 `server/engine/ui/context.ts` 同一种写法），用这条用户消息的原文（去掉引用、附件等块）做一次轻量检索：消息与名称归一化（转小写、去空白）后按二字组匹配——名称整个出现在消息里，或名称的二字组至少 70% 出现在消息里；描述和消息有两个以上相同的四字组也算。限权限，排除当前对话与已 @ 的内容，取前 5 条，写成一条隐藏消息（`role: custom`、`display: false`、`customType: kumi.asset_hints`，存进会话、界面不显示）跟在用户消息后面：`<asset_hints>` 块里只有类型、名称、id，整段最多 600 字。没有命中不写；子 Agent 的运行、关了开关的 Agent 不做。每次请求模型前，`transform_context` 钩子（`createAssetHintsTransform`，排在回复语言提醒之前）把提示挪到它所属的用户消息前面，只改这次请求：模型看到的最后一条用户消息仍是用户自己的话，回复语言提醒照旧追加在它末尾；每次挪法相同，前缀稳定。数据库里先用二字组 `LIKE` 筛出候选（最多 100 个，按命中个数排序），覆盖率在内存里算。回复语言判断跳过这条提示（`server/engine/language-reminder.ts`）。
 - **系统提示词**：开关打开时 `buildSystemPrompt` 末尾追加一节「工作空间资产」：用户提到工作空间里的东西时先 `search_assets` 再读取，回答写明出处，不让用户去 @。
 - **规模**：检索全部走数据库查询，不把空间读进内存。`tests/workspace-assets.test.ts` 用 1 万个资产（sqlite）测单次检索与提示都在 300ms 内（本机实测 20–50ms）。
+- **应用**：应用的 `kumi.assets.search / read / query / file` 以打开应用的用户的权限调同一组函数，见 [APPS.md](APPS.md)「读工作空间资产」；应用里 `kumi.agents.chat` 调的 Agent 同样按访问者的权限检索。
 - **界面**：步骤名「搜索资产「词」：n 个结果」「读取「名字」」（类型标签「资产」，三语），展开后列出能点开的资产链接（对话打开会话，其余打开资产详情；`src/features/conversation/references.ts` 的 `stepAssets`）。
 
 ## 幂等、失败和恢复

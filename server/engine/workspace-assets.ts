@@ -187,7 +187,8 @@ export async function searchAssets(
     const results = page.map((a) => hitOf(a, names, new Map(), new Set()));
     const ref = await referencedAmong(ctx, p.sessionId, results.map((r) => r.id));
     for (const r of results) if (ref.has(r.id)) r.referenced = true;
-    return { query: "", ...(p.kind ? { kind: p.kind } : {}), total: offset + results.length + (rows.length > SEARCH_PAGE_MAX ? 1 : 0), results, nextCursor: rows.length > SEARCH_PAGE_MAX ? encodeCursor({ o: offset + SEARCH_PAGE_MAX }) : null };
+    const total = rows.length > SEARCH_PAGE_MAX || offset ? await notExcluded(scopedBase(user, { kinds })).getCount() : results.length;
+    return { query: "", ...(p.kind ? { kind: p.kind } : {}), total, results, nextCursor: rows.length > SEARCH_PAGE_MAX ? encodeCursor({ o: offset + SEARCH_PAGE_MAX }) : null };
   }
 
   const score = new Map<string, number>();
@@ -471,4 +472,64 @@ export function createAssetHintsBeforeRun(): HookHandler<"before_run"> {
     if (!block) return undefined;
     return { messages: [{ role: "custom", customType: ASSET_HINTS_MESSAGE_TYPE, content: block, display: false, timestamp: Date.now() } as AgentMessage] };
   };
+}
+
+/**
+ * transform_context：把「可能相关的资产」提示挪到它所属的用户消息前面（只改这次请求，会话里的顺序不变）。
+ * 提示在会话里跟在用户消息后面（before_run 只能往后加）；请求里放在前面，模型看到的最后一条用户消息仍是用户自己的话。
+ * 每次请求挪法相同，前缀稳定，不影响提示缓存。
+ */
+export function createAssetHintsTransform(): HookHandler<"transform_context"> {
+  return (event) => {
+    const msgs = event.messages as AgentMessage[];
+    const isHint = (m: AgentMessage | undefined) => (m as { role?: string; customType?: string } | undefined)?.role === "custom" && (m as { customType?: string }).customType === ASSET_HINTS_MESSAGE_TYPE;
+    if (!msgs.some(isHint)) return undefined;
+    const out = [...msgs];
+    for (let i = 1; i < out.length; i++) {
+      if (!isHint(out[i])) continue;
+      // 往前跳过同一轮里写在用户消息后面的其他隐藏消息（界面状态），找到用户消息
+      let j = i - 1;
+      while (j > 0 && (out[j] as { role?: string }).role === "custom") j--;
+      if ((out[j] as { role?: string }).role !== "user") continue;
+      const [hint] = out.splice(i, 1);
+      out.splice(j, 0, hint);
+    }
+    return { messages: out as typeof event.messages };
+  };
+}
+
+
+// ---------------------------------------------------------------- 数据表查询（Agent 的 query_table 与应用的 kumi.assets.query 共用）
+
+export type TableQuery = {
+  where?: Record<string, unknown>;
+  sort?: string;
+  limit?: number;
+  cursor?: string;
+  aggregate?: { groupBy?: string | { column: string; bucket?: string }; metrics: { op: "count" | "sum" | "avg" | "min" | "max"; column?: string; as?: string }[]; sort?: string; limit?: number };
+};
+
+/** 一张数据表的查询：筛选、排序、翻页，或统计；返回 { id, name, columns, total, rows, nextCursor } 或 { …, groups } */
+export async function queryTableOf(a: { id: string; name: string }, h: import("./tables/store").TableHandle, q: TableQuery): Promise<Record<string, unknown>> {
+  const { activeColumns } = await import("../../shared/tables.ts");
+  const { aggregateRows, countRows, queryRows } = await import("./tables/store");
+  const columns = activeColumns(h.schema).map((c) => ({ name: c.name, title: c.title, type: c.type, ...(c.options ? { options: c.options.map((o) => o.value) } : {}), ...(c.unique || c.name === h.schema.primaryKey ? { unique: true } : {}) }));
+  // 组合唯一：这几列的值合起来不能重复（table_insert 撞上会报 unique_violation）
+  const base = { id: a.id, name: a.name, columns, ...(h.schema.uniques?.length ? { unique: h.schema.uniques.map((u) => u.columns) } : {}) };
+  if (q.aggregate) {
+    const r = await aggregateRows(h, { where: q.where, ...q.aggregate } as Parameters<typeof aggregateRows>[1]);
+    return { ...base, groups: r.groups, ...(r.truncated ? { truncated: true } : {}) };
+  }
+  const page = await queryRows(h, { where: q.where, sort: q.sort, limit: q.limit ?? 50, cursor: q.cursor });
+  return { ...base, total: await countRows(h, q.where), ...page, ...(page.nextCursor ? { note: "还有更多行，用 cursor 继续读" } : {}) };
+}
+
+/** 当前用户有查看权限的一张数据表（应用的键值数据没有表结构，拒绝） */
+export async function workspaceTable(ctx: Context, id: string) {
+  const a = await workspaceAsset(ctx, id);
+  if (a.kind !== "table") fail(400, "这项内容不是数据表；数据表以外的内容用 read_reference 读取");
+  const { openTableById } = await import("./tables/store");
+  const h = a.locatorId ? await openTableById(a.locatorId) : null;
+  if (!h) fail(400, "这是应用的键值数据，没有表结构：用 read_reference 读取");
+  return { a, h: h! };
 }

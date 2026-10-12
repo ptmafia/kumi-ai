@@ -107,7 +107,7 @@ import { connectionOf } from "../integrations/credentials";
 import { integrationSavePreview } from "../integrations/save-preview";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
-import { WORKSPACE_KINDS, searchAssets, workspaceAsset, workspaceAssetsOn } from "./workspace-assets";
+import { WORKSPACE_KINDS, queryTableOf, searchAssets, workspaceAsset, workspaceAssetsOn } from "./workspace-assets";
 import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateRow } from "./tables/store";
 import { activeColumns } from "../../shared/tables.ts";
 import { readAttachment } from "./attachments-read";
@@ -2823,15 +2823,8 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           const { a, h } = await openScoped(toolContext, params.id, "view");
-          const columns = activeColumns(h.schema).map((c) => ({ name: c.name, title: c.title, type: c.type, ...(c.options ? { options: c.options.map((o) => o.value) } : {}), ...(c.unique || c.name === h.schema.primaryKey ? { unique: true } : {}) }));
-          // 组合唯一：这几列的值合起来不能重复（table_insert 撞上会报 unique_violation）
-          const base = { id: a.id, name: a.name, columns, ...(h.schema.uniques?.length ? { unique: h.schema.uniques.map((u) => u.columns) } : {}) };
-          if (params.aggregate) {
-            const r = await aggregateRows(h, { where: params.where, ...params.aggregate } as Parameters<typeof aggregateRows>[1]);
-            return textResult({ ...base, groups: r.groups, ...(r.truncated ? { truncated: true } : {}) });
-          }
-          const page = await queryRows(h, { where: params.where, sort: params.sort, limit: params.limit ?? 50, cursor: params.cursor });
-          return textResult({ ...base, total: await countRows(h, params.where), ...page, ...(page.nextCursor ? { note: "还有更多行，用 cursor 继续读" } : {}) });
+          // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
+          return textResult(await queryTableOf(a, h, params));
         },
       };
       tools.push(queryTableTool);

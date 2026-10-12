@@ -176,7 +176,7 @@ const LABELS: Record<(typeof KNOWN_SCOPES)[number], string> = {
   "user.read": msg("读取你的名字与所在工作空间"),
   "data.user": msg("保存只属于你的应用数据"),
   "data.shared": msg("保存这个工作空间所有使用者共享的应用数据"),
-  "assets.read": msg("读取这个工作空间的资产"),
+  "assets.read": msg("搜索、读取你有权查看的资产（页面、文件、数据表、对话等）"),
   "assets.write": msg("把结果保存成新资产"),
 };
 
